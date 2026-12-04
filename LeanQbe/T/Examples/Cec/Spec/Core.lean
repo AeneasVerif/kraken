@@ -44,11 +44,14 @@ open LeanQbe.T.Examples.Bitblast.Ref
 @[expose] public def ceh2Magic32 : BitVec 32 := 0x32484543#32
 @[expose] public def cecNone32 : BitVec 32 := 0xFFFFFFFF#32
 @[expose] public def cecMaxNodesNat : Nat := 0x04000000
-@[expose] public def cecMaxOutNat : Nat := 65536
+@[expose] public def cecMaxOutNat : Nat := 1048576
 @[expose] public def cecDimacsBoundNat : Nat := 268435456
 @[expose] public def cecKittenMinAvailNat : Nat := 524288
 @[expose] public def cecK6MaxVNat : Nat := 8192
 @[expose] public def cecK6TickLim64 : BitVec 64 := 16384#64
+@[expose] public def cecK6TickMax64 : BitVec 64 := 1048576#64
+@[expose] public def cecKittenQueryFuel64 : BitVec 64 := 1000000#64
+@[expose] public def cecSimMaxCutNat : Nat := 12
 @[expose] public def cecCtxBytesNat : Nat := 240
 @[expose] public def cecAccept64 : BitVec 64 := 20#64
 @[expose] public def cecSat64 : BitVec 64 := 10#64
@@ -211,7 +214,7 @@ public structure CecCtxState where
   (∀ i, 1 ≤ i → i ≤ s.n_pi.toNat → sub[i]? = some (BitVec.ofNat 32 (2 * i))) ∧
   ∀ i, i < s.cur.toNat → ∃ v, sub[i]? = some v ∧ v.toNat / 2 < s.new_len.toNat
 
-/-- Output miter pairs invariant (`1 ≤ n_out ≤ 65536`, literals `< 2 * orig_len`). -/
+/-- Output miter pairs invariant (`1 ≤ n_out ≤ 1048576`, literals `< 2 * orig_len`). -/
 @[expose] public def OutPairsInv (s : CecCtxState) (outW : List (BitVec 64))
     (outs : List (UInt32 × UInt32)) : Prop :=
   1 ≤ s.n_out.toNat ∧ s.n_out.toNat ≤ cecMaxOutNat ∧

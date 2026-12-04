@@ -410,13 +410,19 @@ public theorem sparseWatchesInv_congr {F_cur : List (List Nat)} {h1 h2 : FullHdr
     {ar1 ar2 wvec wstk : List (BitVec 32)}
     (hcv : h2.cur_vars = h1.cur_vars) (hwl : h2.wlen = h1.wlen)
     (hrefs : ∀ r, r ∈ arenaClauseRefs h1 ar1 → r ∈ arenaClauseRefs h2 ar2)
+    (hsrch : arenaLargeSrchOk (arenaClauseRefs h2 ar2) ar2)
+    (hlp : ∀ l < 2 * h2.cur_vars.toNat,
+      arenaWatchLargePairsOk (arenaClauseRefs h2 ar2) ar2 h2.oom h2.cur_vars.toNat l
+        (arenaWatchLargePairs wstk (watchOff wvec l) (watchSize wvec l)))
     (hw : SparseWatchesInv F_cur h1 ar1 wvec wstk) :
     SparseWatchesInv F_cur h2 ar2 wvec wstk :=
   { bounds := fun l hl => hwl ▸ hw.bounds l (hcv ▸ hl)
     pos_off := fun l hl => hw.pos_off l (hcv ▸ hl)
     disjoint := fun l1 l2 h1' h2' => hw.disjoint l1 l2 (hcv ▸ h1') (hcv ▸ h2')
     no_sentinel := fun l hl => hw.no_sentinel l (hcv ▸ hl)
-    slices := fun l hl => sparseWatchSliceOk_congr hcv hrefs (hw.slices l (hcv ▸ hl)) }
+    slices := fun l hl => sparseWatchSliceOk_congr hcv hrefs (hw.slices l (hcv ▸ hl))
+    srch_ok := hsrch
+    large_pairs_ok := hlp }
 
 public theorem lastLearnedWf_congr {h1 h2 : FullHdr} {ar1 ar2 ll : List (BitVec 32)}
     (hrefs : ∀ r, r ∈ arenaClauseRefs h1 ar1 → r ∈ arenaClauseRefs h2 ar2)
@@ -434,7 +440,7 @@ public theorem reduceSparseCoreInvW_with_hdr {F0 : CNF Nat} {F_cur : List (List 
     (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
     (hwl : h'.wlen = h.wlen) (hte : h'.trail_end = h.trail_end)
     (hcl : h'.cur_level = h.cur_level) (hinc : h'.inconsistent = h.inconsistent)
-    (hdm : h'.dense_mode = h.dense_mode) :
+    (hdm : h'.dense_mode = h.dense_mode) (hoom : h'.oom = h.oom) :
     ReduceSparseCoreInvW F0 F_cur h' vs := by
   have hrefs : arenaClauseRefs h' vs.arena = arenaClauseRefs h vs.arena := by
     unfold arenaClauseRefs; rw [hal]
@@ -453,7 +459,10 @@ public theorem reduceSparseCoreInvW_with_hdr {F0 : CNF Nat} {F_cur : List (List 
       dense_zero := hdm.trans hc.dense_zero
       arena := harena
       arena_nodup := fun r hr hng => hc.arena_nodup r (hrefs ▸ hr) hng
-      watches := sparseWatchesInv_congr hcv hwl (fun r hr => hrefs ▸ hr) hc.watches
+      watches := sparseWatchesInv_congr hcv hwl (fun r hr => hrefs ▸ hr)
+        (hrefs ▸ hc.watches.srch_ok)
+        (fun l hl => by simpa only [hrefs, hcv, hoom] using hc.watches.large_pairs_ok l (hcv ▸ hl))
+        hc.watches
       last_learned := lastLearnedWf_congr (fun r hr => hrefs ▸ hr) hc.last_learned
       cur_level_le := hcl ▸ hte ▸ hc.cur_level_le
       trail_lits_lt := hte ▸ hcv ▸ hc.trail_lits_lt
@@ -719,7 +728,48 @@ public theorem setHdrKeep_preserves_core {F0 : CNF Nat} {F_cur : List (List Nat)
   refine ⟨hrefs, hcl_eq, { hc with
     arena := harena'
     arena_nodup := hnodup'
-    watches := sparseWatchesInv_congr rfl rfl (fun r hr => hrefs ▸ hr) hc.watches
+    watches := sparseWatchesInv_congr rfl rfl (fun r hr => hrefs ▸ hr)
+      (fun r hr hng => by
+        rw [hrefs] at hr; have heq := (hcl_eq r hr).2.1
+        unfold arenaClauseGarb arenaHdr at heq
+        have hng0 : ((arenaHdr vs.arena r &&& 0x00080000#32) != 0#32) = false := by
+          unfold arenaHdr; rw [← heq]; exact hng
+        have h12 : vs'.arena[r + 1]? = vs.arena[r + 1]? ∧
+            vs'.arena[r + 2]? = vs.arena[r + 2]? := by
+          by_cases hrc : r = cref
+          · subst r; exact ⟨by rw [hvs'_ar, List.getElem?_set_ne (by omega)],
+              by rw [hvs'_ar, List.getElem?_set_ne (by omega)]⟩
+          · rcases hne_out r hr hrc with ⟨_, _⟩ | ⟨_, _⟩
+            · have := (hc.arena.refs_wf r hr).2.1
+              exact ⟨by rw [hvs'_ar, List.getElem?_set_ne (by omega)],
+                by rw [hvs'_ar, List.getElem?_set_ne (by omega)]⟩
+            · exact ⟨by rw [hvs'_ar, List.getElem?_set_ne (by omega)],
+                by rw [hvs'_ar, List.getElem?_set_ne (by omega)]⟩
+        simpa only [hvs'_ar] using h12.1 ▸ h12.2 ▸ hc.watches.srch_ok r hr hng0)
+      (fun l hl => by
+        obtain ⟨hnd, hall⟩ := hc.watches.large_pairs_ok l hl
+        refine ⟨hnd, fun pr hmem => ?_⟩
+        obtain ⟨h1, h2, h3⟩ := hall pr hmem
+        have hr : pr.2.toNat ∈ arenaClauseRefs h vs.arena := h2
+        refine ⟨h1, hrefs ▸ h2, fun hoom hng => ?_⟩
+        have heq := (hcl_eq _ hr).2.1
+        unfold arenaClauseGarb arenaHdr at heq
+        have hng0 : ((vs.arena[pr.2.toNat]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false := by
+          rw [← heq]; exact hng
+        have h34 : vs'.arena[pr.2.toNat + 3]? = vs.arena[pr.2.toNat + 3]? ∧
+            vs'.arena[pr.2.toNat + 4]? = vs.arena[pr.2.toNat + 4]? := by
+          by_cases hrc : pr.2.toNat = cref
+          · subst hrc; exact ⟨by rw [hvs'_ar, List.getElem?_set_ne (by omega)],
+              by rw [hvs'_ar, List.getElem?_set_ne (by omega)]⟩
+          · rcases hne_out _ hr hrc with ⟨h1', _⟩ | ⟨_, h2'⟩
+            · have := (hc.arena.refs_wf _ hr).2.1
+              have hle5 : pr.2.toNat + 5 ≤ cref := by omega
+              exact ⟨by rw [hvs'_ar, List.getElem?_set_ne (by omega)],
+                by rw [hvs'_ar, List.getElem?_set_ne (by omega)]⟩
+            · exact ⟨by rw [hvs'_ar, List.getElem?_set_ne (by omega)],
+                by rw [hvs'_ar, List.getElem?_set_ne (by omega)]⟩
+        rw [h34.1, h34.2]; exact h3 hoom hng0)
+      hc.watches
     last_learned := lastLearnedWf_congr (fun r hr => hrefs ▸ hr) hc.last_learned
     reason_inv := fun idx hidx hne => by
       have hrs := hc.reason_inv idx hidx hne
@@ -883,7 +933,41 @@ public theorem markGarb_preserves_core {F0 : CNF Nat} {F_cur : List (List Nat)}
   refine ⟨hrefs, { hc with
     arena := harena'
     arena_nodup := hnodup'
-    watches := sparseWatchesInv_congr rfl rfl (fun r hr => hrefs ▸ hr) hc.watches
+    watches := sparseWatchesInv_congr rfl rfl (fun r hr => hrefs ▸ hr)
+      (fun r hr hng => by
+        rw [hrefs] at hr
+        by_cases hrc : r = cref
+        · subst hrc; have hgf : arenaClauseGarb vs'.arena r = true := hgarb_self
+          unfold arenaClauseGarb arenaHdr at hgf; rw [hgf] at hng; cases hng
+        · obtain ⟨hg, _⟩ := hother r hr hrc; unfold arenaClauseGarb arenaHdr at hg
+          have hng0 : ((arenaHdr vs.arena r &&& 0x00080000#32) != 0#32) = false := by
+            unfold arenaHdr; rw [← hg]; exact hng
+          rcases hne_out r hr hrc with ⟨_, _⟩ | ⟨_, _⟩
+          · have := (hc.arena.refs_wf r hr).2.1
+            simpa only [hvs'_ar, List.getElem?_set_ne (by omega : cref ≠ r + 1),
+              List.getElem?_set_ne (by omega : cref ≠ r + 2)] using hc.watches.srch_ok r hr hng0
+          · simpa only [hvs'_ar, List.getElem?_set_ne (by omega : cref ≠ r + 1),
+              List.getElem?_set_ne (by omega : cref ≠ r + 2)] using hc.watches.srch_ok r hr hng0)
+      (fun l hl => by
+        obtain ⟨hnd, hall⟩ := hc.watches.large_pairs_ok l hl
+        refine ⟨hnd, fun pr hmem => ?_⟩
+        obtain ⟨h1, h2, h3⟩ := hall pr hmem
+        have hr : pr.2.toNat ∈ arenaClauseRefs h vs.arena := h2
+        refine ⟨h1, hrefs ▸ h2, fun hoom hng => ?_⟩
+        by_cases hrc : pr.2.toNat = cref
+        · rw [hrc] at hng; have hgf : arenaClauseGarb vs'.arena cref = true := hgarb_self
+          unfold arenaClauseGarb arenaHdr at hgf; rw [hgf] at hng; cases hng
+        · obtain ⟨hg, _⟩ := hother _ hr hrc; unfold arenaClauseGarb arenaHdr at hg
+          have hng0 : ((vs.arena[pr.2.toNat]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false := by
+            rwa [← hg]
+          rcases hne_out _ hr hrc with ⟨_, _⟩ | ⟨_, _⟩
+          · have := (hc.arena.refs_wf _ hr).2.1
+            have hle5 : pr.2.toNat + 5 ≤ cref := by omega
+            rw [hvs'_ar, List.getElem?_set_ne (by omega),
+              List.getElem?_set_ne (by omega)]; exact h3 hoom hng0
+          · rw [hvs'_ar, List.getElem?_set_ne (by omega),
+              List.getElem?_set_ne (by omega)]; exact h3 hoom hng0)
+      hc.watches
     last_learned := lastLearnedWf_congr (fun r hr => hrefs ▸ hr) hc.last_learned
     reason_inv := fun idx hidx hne => by
       have hrs := hc.reason_inv idx hidx hne
@@ -1165,6 +1249,7 @@ private theorem denseWatchSliceOk_to_reduce {F_cur : List (List Nat)} {h : FullH
 public theorem reduceCore_to_denseCore {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hc : ReduceSparseCoreInvW F0 F_cur h vs) :
     Spec.Dense.CoreWitnessInv F0 F_cur h vs ∧
+    Spec.Dense.DenseWatchLargeOk h vs ∧
     Spec.Dense.ArenaVarsNodup h.arena_len.toNat vs.arena ∧
     Spec.Dense.LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned := by
   have hreq := reduce_arenaClauseRefs_eq_dense h vs.arena
@@ -1185,7 +1270,10 @@ public theorem reduceCore_to_denseCore {F0 : CNF Nat} {F_cur : List (List Nat)}
             disjoint := hc.watches.disjoint
             no_sentinel := hc.watches.no_sentinel }
         slices := fun l hl => sparseWatchSliceOk_to_dense (hc.watches.slices l hl) }
-  refine ⟨?_, fun r hr => hc.arena_nodup r (hreq.symm ▸ hr),
+  refine ⟨?_, fun _ l hl => by
+    simpa only [← hreq, Spec.Reduce.watchOff, Spec.Reduce.watchSize,
+      Spec.Dense.watchOff, Spec.Dense.watchSize] using hc.watches.large_pairs_ok l hl,
+    fun r hr => hc.arena_nodup r (hreq.symm ▸ hr),
     fun i hi => by simpa only [← hreq] using hc.last_learned i hi⟩
   exact
     { ext_sound := hc.ext_sound
@@ -1214,11 +1302,13 @@ public theorem reduceCore_to_denseCore {F0 : CNF Nat} {F_cur : List (List Nat)}
             0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32
         · rw [ite_eq_left hb] at hrs ⊢; exact hrs
         · rw [ite_eq_right hb] at hrs ⊢; rw [← hreq]; exact hrs
-      reason_lit_mem := hc.reason_lit_mem }
+      reason_lit_mem := hc.reason_lit_mem
+      srch_ok := by simpa only [← hreq] using hc.watches.srch_ok }
 
 public theorem denseCore_to_reduceCore {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals}
     (hc : Spec.Dense.CoreWitnessInv F0 F_cur h vs)
+    (hwat : Spec.Dense.DenseWatchLargeOk h vs)
     (hnd : Spec.Dense.ArenaVarsNodup h.arena_len.toNat vs.arena)
     (hll : Spec.Dense.LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned)
     (hdm : h.dense_mode = 0#64) :
@@ -1245,7 +1335,11 @@ public theorem denseCore_to_reduceCore {F0 : CNF Nat} {F_cur : List (List Nat)}
           pos_off := hwat0.layout.pos_off
           disjoint := hwat0.layout.disjoint
           no_sentinel := hwat0.layout.no_sentinel
-          slices := fun l hl => denseWatchSliceOk_to_reduce (hwat0.slices l hl) }
+          slices := fun l hl => denseWatchSliceOk_to_reduce (hwat0.slices l hl)
+          srch_ok := by simpa only [hreq] using hc.srch_ok
+          large_pairs_ok := fun l hl => by
+            simpa only [hreq, Spec.Reduce.watchOff, Spec.Reduce.watchSize,
+              Spec.Dense.watchOff, Spec.Dense.watchSize] using hwat hdm l hl }
       last_learned := fun i hi => by simpa only [hreq] using hll i hi
       cur_level_le := hc.cur_level_le
       trail_lits_lt := hc.trail_lits_lt

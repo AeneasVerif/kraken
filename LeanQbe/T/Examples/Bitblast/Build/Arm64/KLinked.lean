@@ -285,9 +285,13 @@ theorem kb_hints_eq : KEmitData.hints = chunksHints kbCert.chunks := by
       kbCoreCert.chunks =
         LeanQbe.T.Examples.Kissat.Build.Arm64.Full.fullCert.chunks ++ Core.coreLC.chunks := rfl
   rw [h1, h2, h3, chunksHints_append, chunksHints_append, List.append_assoc, h_kissat_hints]
-  congr 1
-  rw [KHints.S15.core_hints_eq, KHints.S15.kEntry_hints_eq]
-  rfl
+  have htail :
+      LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.Core.hints ++
+          LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.KEntry.hints =
+        chunksHints Core.coreLC.chunks ++ chunksHints KEntry.kEntryLC.chunks := by
+    rw [KHints.S15.core_hints_eq, KHints.S15.kEntry_hints_eq]
+    rfl
+  rw [htail]
 
 /-- Kernel-proven bridge connecting `KEmitData.{fns, hints}` directly to `kbCert`. -/
 theorem kb_emit_eq :

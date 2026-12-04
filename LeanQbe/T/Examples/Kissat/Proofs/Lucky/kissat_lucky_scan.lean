@@ -157,7 +157,7 @@ private theorem scan_decide_prop_wp {Γ : Env} {F : BitVec 64 → FullHdr → Me
       h.trail_end.toNat < h_asn.trail_end.toNat →
       vs_asn.trail[h.trail_end.toNat]? = some lit →
       vs_asn.level[v]?.getD 0#32 = BitVec.ofNat 32 (h.cur_level.toNat + 1) →
-      (r = 1#64 → LearnConflictOkW F_cur h_p vs_p) →
+      (r = 1#64 → h_p.oom = 0#64 ∧ LearnConflictOkW F_cur h_p vs_p) →
       (LuckyMem hp h_p ext_p vs_p ⋆ F hp h_p ⋆ R) mp →
       wp Γ Q X (k_prop (r, ())) mp) :
     wp Γ Q X (Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_assign"
@@ -251,7 +251,7 @@ private theorem scan_ana_branch_wp {Γ : Env} {F : BitVec 64 → FullHdr → Mem
     (hcfg1 : h0.CfgEq h1) (hcv1 : h1.cur_vars = h0.cur_vars)
     (hfl1 : h1.fuel.toNat ≤ h0.fuel.toNat) (hcl1 : h1.cur_level = 1#64)
     (hinv1 : LuckySparseInvW F0 F_cur hp h1 ext1 vs1)
-    (hcf1 : LearnConflictOkW F_cur h1 vs1)
+    (hcf1 : h1.oom = 0#64 ∧ LearnConflictOkW F_cur h1 vs1)
     (hmp1 : (LuckyMem hp h1 ext1 vs1 ⋆ F hp h1 ⋆ R) mp1)
     (hQ : ∀ (r' : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals)
       (m' : Mem 64), LuckyScanRes true F0 hp h0 h' ext' vs' r' →
@@ -287,7 +287,7 @@ private theorem scan_ana_branch_wp {Γ : Env} {F : BitVec 64 → FullHdr → Mem
                         (Expr.jump Jbt (Arg.var karg, ())))))) mp1 := by
   refine wp_call_of_spec _ _ (hAna _ mp1 _ X ?_)
   dsimp only [luckyAnalyzeSpecWith, vals, Arg.val]
-  refine ⟨F0, F_cur, h1, ext1, vs1, R, hinv1, hcf1, hmp1, ?_⟩
+  refine ⟨F0, F_cur, h1, ext1, vs1, R, hinv1, hcf1.1, hcf1.2, hmp1, ?_⟩
   intro ra h_a ext_a vs_a ma hcfg_a hra hcv_a hfl_a h20_a h0_a h1_a hma
   sym =>
     fsteps_nogrp
@@ -328,7 +328,7 @@ private theorem scan_ana_branch_wp {Γ : Env} {F : BitVec 64 → FullHdr → Mem
               have hr3_1 : r3 = 1#64 := by assumption
               have hcl0_3 : h3.cur_level = 0#64 := hcl3.trans hcl0_a
               have huns : F0.Unsat :=
-                reduceSparse_level0_unsat_of_conflict_ok hinv3.core hcl0_3 (hcf3 hr3_1)
+                reduceSparse_level0_unsat_of_conflict_ok hinv3.core hcl0_3 (hcf3 hr3_1).2
               sym =>
                 fsteps_nogrp
                 ftactic =>

@@ -156,6 +156,7 @@ public structure BtAfterConfl0Post (F0 : CNF Nat) (F_cur : List (List Nat))
   fuel_eq : h'.fuel = h.fuel
   probing_eq : h'.probing = h.probing
   dense_mode_eq : h'.dense_mode = h.dense_mode
+  oom_eq : h'.oom = h.oom
   extend_len_eq : h'.extend_len = h.extend_len
   tmp_len_eq : h'.tmp_len = h.tmp_len
   min_clr_len_eq : h'.min_clr_len = h.min_clr_len
@@ -226,6 +227,7 @@ public structure Deduce1uipPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : B
       (cnfClause ((vs'.tmp_lits.take h'.tmp_len.toNat).map BitVec.toNat))
   on_2 : r = 2#64 → ∃ cut' ≤ h'.trail_end.toNat,
     AnalyzeCutInvW F0 F_cur cut' hp h' ext' vs' ∧
+    SparseWatchLargePairs0 h' vs' ∧
     h'.cur_level = h.cur_level ∧ LearnConflictOkCut F_cur cut' h' vs'
 
 /-- Minimal `35`-array + `M6HdrExt` contract for `kissat_deduce_first_uip_clause(h)`. -/
@@ -234,7 +236,7 @@ public structure Deduce1uipPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : B
   fun (hp, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (cut : Nat) (h : FullHdr)
       (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
-      AnalyzeCutInvW F0 F_cur cut hp h ext vs ∧
+      AnalyzeCutInvW F0 F_cur cut hp h ext vs ∧ SparseWatchLargePairs0 h vs ∧
       0 < h.cur_level.toNat ∧ LearnConflictOkCut F_cur cut h vs ∧
       (AnalyzeMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
@@ -338,6 +340,7 @@ public structure FailedLitPostRel
   fuel_eq : h'.fuel = h.fuel
   probing_eq : h'.probing = h.probing
   dense_mode_eq : h'.dense_mode = h.dense_mode
+  oom_eq : h'.oom = h.oom
   extend_len_eq : h'.extend_len = h.extend_len
   arena_eq : vs'.arena = vs.arena
   frame_dec_eq : vs'.frame_dec = vs.frame_dec
@@ -514,7 +517,8 @@ public structure FailedLitPostRel
   fun (hp, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (cut : Nat) (h : FullHdr)
       (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
-      AnalyzeCutInvW F0 F_cur cut hp h ext vs ∧ LearnConflictOkCut F_cur cut h vs ∧
+      AnalyzeCutInvW F0 F_cur cut hp h ext vs ∧ SparseWatchLargePairs0 h vs ∧
+      LearnConflictOkCut F_cur cut h vs ∧
       (AnalyzeMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         h.CfgEq h' → (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
@@ -526,7 +530,8 @@ public structure FailedLitPostRel
         (r = 2#64 → AnalyzeOtfsInvW F0 F_cur hp h' ext vs') →
         (r = 0#64 → ∃ cut' ≤ h'.trail_end.toNat,
           AnalyzeCutInvW F0 F_cur cut' hp h' ext vs' ∧ 0 < h'.cur_level.toNat ∧
-          h'.cur_level.toNat ≤ h.cur_level.toNat ∧ LearnConflictOkCut F_cur cut' h' vs') →
+          h'.cur_level.toNat ≤ h.cur_level.toNat ∧ LearnConflictOkCut F_cur cut' h' vs' ∧
+          (SparseWatchLargePairs0 h vs → SparseWatchLargePairs0 h' vs')) →
         (AnalyzeMem hp h' ext vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m'
 
 @[expose] public def acFailedLitSpecWith
@@ -551,6 +556,7 @@ public structure FailedLitPostRel
       ∀ (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         RestoreBumpHdrFrame h h' → h'.min_clr_len = h.min_clr_len →
         vs'.work_stk2 = vs.work_stk2 →
+        vs'.arena = vs.arena → vs'.watch_vec = vs.watch_vec → vs'.watch_stk = vs.watch_stk →
         AnalyzeCutInvW F0 F_cur cut hp h' ext' vs' →
         LearnConflictOkCut F_cur cut h' vs' →
         (AnalyzeMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' → Q () m'
@@ -564,6 +570,7 @@ public structure FailedLitPostRel
       (AnalyzeMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
       ∀ (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         RestoreBumpHdrFrame h h' → vs'.work_stk2 = vs.work_stk2 →
+        vs'.arena = vs.arena → vs'.watch_vec = vs.watch_vec → vs'.watch_stk = vs.watch_stk →
         AnalyzeCutInvW F0 F_cur cut hp h' ext' vs' →
         LearnConflictOkCut F_cur cut h' vs' →
         (AnalyzeMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' → Q () m'
@@ -786,8 +793,8 @@ public theorem failedLitSpec_le_framed :
   exact hQ r h' ext' vs' m'
     ⟨hpst.cfg_eq, hpst.m6, hpst.ext_w2a, hpst.lengths, hpst.ret_cases, hpst.cur_vars_eq,
      hpst.arena_len_eq, hpst.wlen_eq, hpst.fuel_eq, hpst.probing_eq, hpst.dense_mode_eq,
-     hpst.extend_len_eq, hpst.arena_eq, hpst.frame_dec_eq, hpst.mrk_zero, hpst.cur_level_le,
-     hpst.on_20, hpst.on_0, hpst.on_1⟩
+     hpst.oom_eq, hpst.extend_len_eq, hpst.arena_eq, hpst.frame_dec_eq, hpst.mrk_zero,
+     hpst.cur_level_le, hpst.on_20, hpst.on_0, hpst.on_1⟩
     (by simpa only [analyzeEmpFrame, sep_emp] using hm')
 
 public theorem flResetSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}

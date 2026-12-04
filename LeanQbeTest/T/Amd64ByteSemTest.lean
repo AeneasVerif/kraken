@@ -153,7 +153,7 @@ theorem collatz_returns_pinned_of_byteSem (n fuel : UInt64) (obs : NativeObs)
     collatzImg.Returns (pinnedSem collatzImg.hostOf) "collatz_check"
       (collatzAbi n fuel) #[] obs :=
   returns_pinned_of_byteSem
-    (spec_of_linkedCert collatzUnit collatzCert (Nat.le_refl _)
+    (spec_of_linkedCert collatzUnit collatzCert (by decide)
       (ImageOk.of_checkValidNat collatzImg.valid) collatzImg.loaded List.mem_cons_self
       (collatz_callSpec n fuel))
     (collatzDom_empty n fuel) collatz_noBareRelLabel hret

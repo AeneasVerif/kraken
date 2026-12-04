@@ -30,6 +30,7 @@ open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Transitive
 
@@ -190,7 +191,8 @@ private theorem tr_post_tail_wp {Γ : Env}
     {hp : BitVec 64} {src : BitVec 32} {failed : Bool}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h_f : FullHdr} {vs0 vs_f : ArrVals}
     {R_ctx R : Mem 64 → Prop} {Q : Post [.bool]} {X : XPost} {m_f : Mem 64}
-    (hw_f : CoreWitnessInv F0 F_cur h_f vs_f) (hb_f : DenseHdrBounds h_f)
+    (hw_f : CoreWitnessInv F0 F_cur h_f vs_f) (hwat_f : DenseWatchLargeOk h_f vs_f)
+    (hb_f : DenseHdrBounds h_f)
     (hl_f : ArrLensOk h_f transLitArrs vs_f) (hst_f : TransLitHdrStep h0 h_f)
     (hdm0 : h0.dense_mode = 0#64) (hcl0 : h0.cur_level = 0#64)
     (hcv_f : h_f.cur_vars = h0.cur_vars) (har_f : vs_f.arena = vs0.arena)
@@ -198,7 +200,8 @@ private theorem tr_post_tail_wp {Γ : Env}
     (hfail : failed = true → (cnfOfClauses F_cur).EntailsClause (cnfClause [src.toNat]))
     (hcx_f : Ctx hp h_f vs_f R_ctx) (hm_f : LitMem hp h_f vs_f R_ctx R m_f)
     (hQ : ∀ ok h' vs' R_ctx' m', TransLitFrame h0 h' → vs'.arena = vs0.arena →
-      DenseHdrBounds h' → ArrLensOk h' transLitArrs vs' → CoreWitnessInv F0 F_cur h' vs' →
+      DenseHdrBounds h' → ArrLensOk h' transLitArrs vs' →
+      CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
       (ok = false → F0.Unsat) → Ctx hp h' vs' R_ctx' →
       (Eq (h'.At hp) ⋆ ArrSet h' transLitArrs vs' ⋆ R_ctx' ⋆ R) m' → Q (ok, ()) m') :
     wp Γ Q X (Expr.jnz (Arg.imm failed)
@@ -222,7 +225,9 @@ private theorem tr_post_tail_wp {Γ : Env}
         have hcx_t := hCtx.hdr_step (h' := h_t) (by cases h_f; rfl) hcx_f
         have hfr_t := transLitFrame_of_hdrStep hst_t hdm0 hcl0
         have hw_t : CoreWitnessInv F0 F_cur h_t vs_f :=
-          coreWitnessInv_congr_hdr hw_f rfl rfl rfl rfl rfl rfl (fun h => h)
+          coreWitnessInv_congr_hdr hw_f rfl rfl rfl rfl rfl rfl fun h => h
+        have hwat_t : DenseWatchLargeOk h_t vs_f :=
+          Proofs.Dense.denseWatchLargeOk_congr hwat_f rfl rfl rfl rfl rfl rfl rfl
         have hb_t : DenseHdrBounds h_t :=
           denseHdrBounds_of_transLitHdrStep (by cases h_f; rfl) hb_f
         have hl_t := arrLensOk_congr_hdr (h' := h_t) (by cases h_f; rfl) hl_f
@@ -239,17 +244,17 @@ private theorem tr_post_tail_wp {Γ : Env}
         apply wp_call_of_spec
         refine hAu (hp, src, ()) _ _ _
           ⟨h_t, F0, F_cur, vs_f, R_ctx, R,
-           hb_t, hl_t, hw_t, (by rw [hfr_t.dense_mode]),
+           hb_t, hl_t, hw_t, hwat_t, (by rw [hfr_t.dense_mode]),
            (fun _ => hfail (by assumption)), hcx_t, (by rw [h_ar_eq]; framecalc), ?_⟩
-        intro ok h' vs' R_ctx' m' hfr' har' hb' hl' hw' huns hcx' hm'
+        intro ok h' vs' R_ctx' m' hfr' har' hb' hl' hw' hwat' huns hcx' hm'
         sym =>
           fsteps
           ftactic =>
-            exact hQ ok h' vs' R_ctx' m' (hfr_t.trans hfr') (har'.trans har_f) hb' hl' hw'
+            exact hQ ok h' vs' R_ctx' m' (hfr_t.trans hfr') (har'.trans har_f) hb' hl' hw' hwat'
               (fun h => huns (hcv_f ▸ hsrc_lt) h) hcx' hm'
     · ftactic =>
         exact hQ true h_f vs_f R_ctx m_f (transLitFrame_of_hdrStep hst_f hdm0 hcl0) har_f
-          hb_f hl_f hw_f (fun h => by cases h) hcx_f (by rw [← litMem_eq_arrSet]; exact hm_f)
+          hb_f hl_f hw_f hwat_f (fun h => by cases h) hcx_f (by rw [← litMem_eq_arrSet]; exact hm_f)
 
 private theorem litMem_set_watch_stk (hp : BitVec 64) (h h_c : FullHdr)
     (heq : h.watch_stk = h_c.watch_stk) (vs : ArrVals) (ws' : List (BitVec 32))
@@ -301,7 +306,7 @@ public theorem tr_lit_post_wp {Γ : Env}
     {vs0 vs_c : ArrVals} {src : BitVec 32} {stop_early : Bool}
     {off sz end_v red : Nat} {w0_64 wend_64 p_fin : Val i64} {failed : Bool}
     {R_ctx R : Mem 64 → Prop} {Q : Post [.bool]} {X : XPost} {mb : Mem 64}
-    (hw0 : CoreWitnessInv F0 F_cur h0 vs0)
+    (hw0 : CoreWitnessInv F0 F_cur h0 vs0) (hwat0 : DenseWatchLargeOk h0 vs0)
     (hdm0 : h0.dense_mode = 0#64) (hcl0 : h0.cur_level = 0#64)
     (hsrc_lt : src.toNat < 2 * h0.cur_vars.toNat)
     (hoff_def : off = watchOff vs0.watch_vec src.toNat)
@@ -313,7 +318,8 @@ public theorem tr_lit_post_wp {Γ : Env}
     (hfail_c : failed = true → (cnfOfClauses F_cur).EntailsClause (cnfClause [src.toNat]))
     (hcx_c : Ctx hp h_c vs_c R_ctx) (hmb : LitMem hp h_c vs_c R_ctx R mb)
     (hQ : ∀ ok h' vs' R_ctx' m', TransLitFrame h0 h' → vs'.arena = vs0.arena →
-      DenseHdrBounds h' → ArrLensOk h' transLitArrs vs' → CoreWitnessInv F0 F_cur h' vs' →
+      DenseHdrBounds h' → ArrLensOk h' transLitArrs vs' →
+      CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
       (ok = false → F0.Unsat) → Ctx hp h' vs' R_ctx' →
       (Eq (h'.At hp) ⋆ ArrSet h' transLitArrs vs' ⋆ R_ctx' ⋆ R) m' → Q (ok, ()) m') :
     wp Γ Q X (trLitPostExpr Val Cont (hp, src, stop_early, ())
@@ -332,10 +338,11 @@ public theorem tr_lit_post_wp {Γ : Env}
   refine wp_join_state (α := Val i64 × FullHdr × ArrVals) (fun (qv, _, _) => (qv, ()))
     (fun (qv, h_f, vs_f) m_au => TransLitHdrStep h0 h_f ∧ DenseHdrBounds h_f ∧
       ArrLensOk h_f transLitArrs vs_f ∧ CoreWitnessInv F0 F_cur h_f vs_f ∧
-      vs_f.arena = vs0.arena ∧ Ctx hp h_f vs_f R_ctx ∧ LitMem hp h_f vs_f R_ctx R m_au)
-    (fun _ (qv, h_f, vs_f) m_au ⟨hst_f, hb_f, hl_f, hw_f, har_f, hcx_f, hm_au⟩ => by
+      DenseWatchLargeOk h_f vs_f ∧ vs_f.arena = vs0.arena ∧ Ctx hp h_f vs_f R_ctx ∧
+      LitMem hp h_f vs_f R_ctx R m_au)
+    (fun _ (qv, h_f, vs_f) m_au ⟨hst_f, hb_f, hl_f, hw_f, hwat_f, har_f, hcx_f, hm_au⟩ => by
       rw [Blocks.get_here]
-      exact tr_post_tail_wp hCtx hAu hw_f hb_f hl_f hst_f hdm0 hcl0
+      exact tr_post_tail_wp hCtx hAu hw_f hwat_f hb_f hl_f hst_f hdm0 hcl0
         (by rw [hst_f]; rfl) har_f hsrc_lt hfail_c hcx_f hm_au hQ)
     (fun Js hJs => by
       sym =>
@@ -538,7 +545,7 @@ public theorem tr_lit_post_wp {Γ : Env}
                 · ftactic =>
                     have hp_eq : p_c = end_v := by grind (instances := 0)
                     subst p_c
-                    obtain ⟨hq_eq, hq_ge, hq_le, hsl_c⟩ := hci.at_end
+                    obtain ⟨hq_eq, hq_ge, hq_le, hsl_c, hpeq_c⟩ := hci.at_end
                     subst hq_eq
                     refine wp_while_state1 (t := i64)
                       (α := Nat × FullHdr × ArrVals)
@@ -548,6 +555,9 @@ public theorem tr_lit_post_wp {Γ : Env}
                         TransOuterBase F0 F_cur h0 vs0 src.toNat off end_v h_s vs_s ∧
                         WatchSliceOk F_cur h_s.cur_vars.toNat h_s.arena_len.toNat vs_s.arena
                           vs_s.watch_stk src.toNat off (end_v - off - red) ∧
+                        arenaWatchLargePairs vs_s.watch_stk off (end_v - off - red) =
+                          arenaWatchLargePairs vs0.watch_stk (watchOff vs0.watch_vec src.toNat)
+                            (watchSize vs0.watch_vec src.toNat) ∧
                         Ctx hp h_s vs_s R_ctx ∧ LitMem hp h_s vs_s R_ctx R ms)
                       ?_ ?_
                     · intro Jq hJq
@@ -555,8 +565,9 @@ public theorem tr_lit_post_wp {Γ : Env}
                         fsteps
                         ftactic =>
                           exact hJq (end_v - red, h_ci, vs_ci) mc
-                            ⟨Nat.le_refl _, hq_le, hci.base, hsl_c, hcx_ci, hmc⟩
-                    · intro Jq ⟨q_s, h_s, vs_s⟩ ms ⟨hq_ge2, hq_le2, hb_s, hsl_s, hcx_s, hms⟩ ihq
+                            ⟨Nat.le_refl _, hq_le, hci.base, hsl_c, hpeq_c, hcx_ci, hmc⟩
+                    · intro Jq ⟨q_s, h_s, vs_s⟩ ms ⟨hq_ge2, hq_le2, hb_s, hsl_s, hpeq_s, hcx_s,
+                        hms⟩ ihq
                       rw [Blocks.get_here]
                       have hqs_bv : (BitVec.ofNat 64 q_s).toNat = q_s := by grind (instances := 0)
                       have hsrc_s : src.toNat < 2 * h_s.cur_vars.toNat := by
@@ -575,7 +586,7 @@ public theorem tr_lit_post_wp {Γ : Env}
                             have hq_wlen : q_s < vs_s.watch_stk.length := by
                               rw [hb_s.wstk_len]; have := hb_s.end_le_wlen
                               have := hb_s.bounds.wlen_le; omega
-                            obtain ⟨hb_s', hsl_s'⟩ := hb_s.sentinel_fill_step hsrc_s
+                            obtain ⟨hb_s', hsl_s', hp_s'⟩ := hb_s.sentinel_fill_step hsrc_s
                               ⟨by have := hb_s.off_le_end; omega, hq_ge2, hq_lt⟩
                               (by rwa [Nat.sub_right_comm] at hsl_s)
                             have hcx_s' := hCtx.set_watch_stk
@@ -602,6 +613,18 @@ public theorem tr_lit_post_wp {Γ : Env}
                                   (vs_s.watch_stk.set q_s 0xFFFFFFFF#32)) _
                                   (by dsimp only; omega)
                                   ⟨by omega, by omega, hb_s', by rwa [Nat.sub_right_comm],
+                                    by have hsub_rc : end_v - off - red = end_v - red - off := by
+                                         omega
+                                       have hp_s'' : arenaWatchLargePairs
+                                           (vs_s.watch_stk.set q_s 0xFFFFFFFF#32) off
+                                           (end_v - red - off) =
+                                         arenaWatchLargePairs vs_s.watch_stk off
+                                           (end_v - red - off) :=
+                                         hp_s'
+                                       change arenaWatchLargePairs
+                                         (vs_s.watch_stk.set q_s 0xFFFFFFFF#32)
+                                         off (end_v - off - red) = _
+                                       rw [hsub_rc, hp_s'', ← hsub_rc]; exact hpeq_s,
                                     hcx_s', by
                                       rw [litMem_set_watch_stk hp h_s h_c h_s_stk]
                                       framecalc⟩
@@ -641,16 +664,16 @@ public theorem tr_lit_post_wp {Γ : Env}
                                   LitMem hp h_fin vs_fin R_ctx R mn) ?_ ?_
                                 · intro Jnb mn ⟨nb', hcx_fin, hmn⟩
                                   rw [Blocks.get_here]
-                                  obtain ⟨hst_fin, hb_fin, hl_fin, hw_fin⟩ :=
-                                    hb_s.of_compact_done hw0 hdm0 hcl0 hsrc_s hred_le hsl_s
-                                      (wu' := h_s.wusable + BitVec.ofNat 64 red) (nb' := nb')
+                                  obtain ⟨hst_fin, hb_fin, hl_fin, hw_fin, hwat_fin⟩ :=
+                                    hb_s.of_compact_done hw0 hwat0 hdm0 hcl0 hsrc_s hred_le hsl_s
+                                      hpeq_s (wu' := h_s.wusable + BitVec.ofNat 64 red) (nb' := nb')
                                   sym =>
                                     fsteps
                                     ftactic =>
                                       exact hJs (BitVec.ofNat 64 end_v,
                                         h_s.set_wusable _ |>.set_num_binary nb',
                                         vs_s.set .watch_vec _) mn
-                                        ⟨hst_fin, hb_fin, hl_fin, hw_fin, hb_s.arena_eq,
+                                        ⟨hst_fin, hb_fin, hl_fin, hw_fin, hwat_fin, hb_s.arena_eq,
                                          hcx_fin, hmn⟩
                                 · intro Jnb hJnb
                                   sym =>
@@ -687,8 +710,8 @@ public theorem tr_lit_post_wp {Γ : Env}
             have hr0 : red = 0 := Classical.byContradiction fun hne => by
               have := hb_c.off_le_end; grind (instances := 0)
             subst hr0
-            have hw_c := hto_c.of_reduced0 hw0 hdm0 hcl0
+            obtain ⟨hw_c, hwat_c⟩ := hto_c.of_reduced0 hw0 hwat0 hdm0 hcl0 hsrc_lt
             exact hJs (p_fin, h_c, vs_c) mb
-              ⟨hb_c.hdr_step, hb_c.bounds, hb_c.lens, hw_c, hb_c.arena_eq, hcx_c, hmb⟩)
+              ⟨hb_c.hdr_step, hb_c.bounds, hb_c.lens, hw_c, hwat_c, hb_c.arena_eq, hcx_c, hmb⟩)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Transitive

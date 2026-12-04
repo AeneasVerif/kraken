@@ -809,7 +809,8 @@ public theorem kissat_vivify_tier_wp (Γ : Env)
                     frame_trail_mono := by rw [hcl2]; exact hw1.frame_trail_mono
                     frame_trail_before_lt := by rw [hcl2]; exact hw1.frame_trail_before_lt
                     reason_inv := by rw [hte2, hcv2, hal2]; exact hw1.reason_inv
-                    reason_lit_mem := by rw [hte2]; exact hw1.reason_lit_mem }
+                    reason_lit_mem := by rw [hte2]; exact hw1.reason_lit_mem
+                    srch_ok := by rw [hal2]; exact hw1.srch_ok }
                 have hm1p' : (Eq (h2.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
                     ArrSet h2 vivFullArrs vs1 ⋆ R) m1p := by
                   rw [← ArrSet.congr_hdr hcfg12]

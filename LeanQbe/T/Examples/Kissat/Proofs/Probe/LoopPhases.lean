@@ -418,8 +418,8 @@ private theorem probeLoop_subst_wp (Γ : Env) (F : ProbeExtraFrame)
       fsteps_nogrp
       · ftactic => {
           clear hmc'
-          refine wp_probe_sparseM6 deps.substitute hsc hmc rfl ?_
-          intro rsb hsb extsb vssb msb hssb _ h20sb hmsb
+          refine wp_probe_subst deps.substitute hsc hmc rfl ?_
+          intro rsb hsb extsb vssb msb hm6sb hcfgsb hbsb hlsb hflsb hrssb h20sb hinvsb hmsb
           have hmsb' : (Eq (hsb.At hp) ⋆ array64 (hp - 2304#64) extsb ⋆
               ArrSet hsb probeArrs vssb ⋆ F hp hsb ⋆ R) msb := by
             unfold ProbeMem at hmsb; simpa only [sep_assoc] using hmsb
@@ -431,13 +431,17 @@ private theorem probeLoop_subst_wp (Γ : Env) (F : ProbeExtraFrame)
                 have hfr := denseHdrFrame_set_probing hsb h0.probing
                 have hm_fin := probeMem_set_hdr_of_frame hF hfr hm_s
                 clear hm_s hmsb' hmsb
-                have hs_fin := probeSpState_set_probing h0.probing hssb
-                exact wp_probe_finish_ret20_sp deps.setWm (by decide) hQ hs_fin
-                  (h20sb (by assumption)) hm_fin rfl rfl rfl rfl rfl
+                exact wp_probe_finish_ret20_setProbing deps.setWm (by decide) hQ hm6sb
+                  hcfgsb hbsb hlsb
+                  hflsb (h20sb (by assumption)) hm_fin rfl rfl rfl rfl rfl
               }
             · ftactic => {
                 clear hmsb'
-                exact ⟨hsb, extsb, vssb, hssb, hmsb⟩
+                exact ⟨hsb, extsb, vssb,
+                  ⟨hm6sb, hcfgsb, hbsb, hlsb,
+                    hinvsb (by rcases hrssb with rfl | h20 <;>
+                      first | exact rfl | exact absurd h20 (by assumption)), hflsb⟩,
+                  hmsb⟩
               }
         }
       · ftactic => {
@@ -778,8 +782,8 @@ private theorem probeLoop_subst2_wp (Γ : Env) (F : ProbeExtraFrame)
       fsteps_nogrp
       · ftactic => {
           clear hmsw'
-          refine wp_probe_sparseM6 deps.substitute hssw hmsw rfl ?_
-          intro rs2 hs2 exts2 vss2 ms2 hss2 _ h20s2 hms2
+          refine wp_probe_subst deps.substitute hssw hmsw rfl ?_
+          intro rs2 hs2 exts2 vss2 ms2 hm6s2 hcfgs2 hbs2 hls2 hfls2 hrss2 h20s2 hinvs2 hms2
           have hms2' : (Eq (hs2.At hp) ⋆ array64 (hp - 2304#64) exts2 ⋆
               ArrSet hs2 probeArrs vss2 ⋆ F hp hs2 ⋆ R) ms2 := by
             unfold ProbeMem at hms2; simpa only [sep_assoc] using hms2
@@ -791,13 +795,17 @@ private theorem probeLoop_subst2_wp (Γ : Env) (F : ProbeExtraFrame)
                 have hfr := denseHdrFrame_set_probing hs2 h0.probing
                 have hm_fin := probeMem_set_hdr_of_frame hF hfr hm_s
                 clear hm_s hms2' hms2
-                have hs_fin := probeSpState_set_probing h0.probing hss2
-                exact wp_probe_finish_ret20_sp deps.setWm (by decide) hQ hs_fin
-                  (h20s2 (by assumption)) hm_fin rfl rfl rfl rfl rfl
+                exact wp_probe_finish_ret20_setProbing deps.setWm (by decide) hQ hm6s2
+                  hcfgs2 hbs2 hls2
+                  hfls2 (h20s2 (by assumption)) hm_fin rfl rfl rfl rfl rfl
               }
             · ftactic => {
                 clear hms2'
-                exact ⟨hs2, exts2, vss2, hss2, hms2⟩
+                exact ⟨hs2, exts2, vss2,
+                  ⟨hm6s2, hcfgs2, hbs2, hls2,
+                    hinvs2 (by rcases hrss2 with rfl | h20 <;>
+                      first | exact rfl | exact absurd h20 (by assumption)), hfls2⟩,
+                  hms2⟩
               }
         }
       · ftactic => {

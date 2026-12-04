@@ -176,6 +176,8 @@ public theorem unwatchLargeSpec_xfree : Spec.XFree unwatchLargeSpec := by xfree
         wstk'.length = h.wcap.toNat →
         wsort'.length = 2 * h.max_vars.toNat →
         ModeWatchesInv F_cur h.cur_vars.toNat alen wlen'.toNat h.dense_mode ar wvec' wstk' →
+        (∀ l < 2 * h.cur_vars.toNat,
+          Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l) = []) →
         (Eq (h'.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
           array (t := i32) h.watch_vec wvec' ⋆ array (t := i32) h.watch_stk wstk' ⋆
           array (t := i32) h.wsort wsort' ⋆ F hp h' ⋆ R) m' →
@@ -332,6 +334,8 @@ public theorem denseFlushUnitsSpecWithFwd_emp_of_spec {Γ : Env}
         let h' := (h.set_wlen wlen').set_wusable wusable'
         FlushLargeOk h' wvec' wstk' wsort' →
         WatchStackLayout h.cur_vars.toNat wlen'.toNat wvec' wstk' →
+        (∀ l < 2 * h.cur_vars.toNat,
+          Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l) = []) →
         (∀ (F_cur : List (List Nat)) (alen : Nat) (ar : List (BitVec 32)),
           ModeWatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat h.dense_mode ar wvec wstk →
           ModeWatchesInv F_cur h.cur_vars.toNat alen wlen'.toNat h.dense_mode ar wvec' wstk') →
@@ -358,6 +362,8 @@ public theorem denseFlushUnitsSpecWithFwd_emp_of_spec {Γ : Env}
         DenseRoundtripOk h' vals lvl lm' wvec' wstk' wsort' scr' →
         LitMarksClear h.max_vars.toNat lm' →
         ModeWatchesInv F_cur h.cur_vars.toNat alen wlen'.toNat h.dense_mode ar wvec' wstk' →
+        (∀ l < 2 * h.cur_vars.toNat,
+          Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l) = []) →
         (Eq (h'.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
           array (t := i8) h.lit_mark lm' ⋆ array (t := i32) h.watch_vec wvec' ⋆
           array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.wsort wsort' ⋆
@@ -373,6 +379,7 @@ public theorem denseFlushUnitsSpecWithFwd_emp_of_spec {Γ : Env}
       ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar ∧
       DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat ar wvec wstk ∧
       ArenaVarsNodup h.arena_len.toNat ar ∧
+      Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar h.arena_len.toNat) ar ∧
       (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.arena ar ⋆
         array (t := i32) h.watch_vec wvec ⋆ array (t := i32) h.watch_stk wstk ⋆
         array (t := i32) h.wsort wsort ⋆ F hp h ⋆ R) m ∧
@@ -384,6 +391,7 @@ public theorem denseFlushUnitsSpecWithFwd_emp_of_spec {Γ : Env}
         DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wlen'.toNat ar' wvec' wstk' →
         ArenaVarsNodup h.arena_len.toNat ar' →
         arenaClauseRefs ar' h.arena_len.toNat = arenaClauseRefs ar h.arena_len.toNat →
+        Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar' h.arena_len.toNat) ar' →
         (Eq (h'.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.arena ar' ⋆
           array (t := i32) h.watch_vec wvec' ⋆ array (t := i32) h.watch_stk wstk' ⋆
           array (t := i32) h.wsort wsort' ⋆ F hp h' ⋆ R) m' →
@@ -400,6 +408,7 @@ public theorem denseFlushUnitsSpecWithFwd_emp_of_spec {Γ : Env}
       ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar ∧
       DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat ar wvec wstk ∧
       ArenaVarsNodup h.arena_len.toNat ar ∧
+      Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar h.arena_len.toNat) ar ∧
       cref.toNat ∈ arenaClauseRefs ar h.arena_len.toNat ∧
       arenaClauseGarb ar cref.toNat = false ∧
       sz.toNat = arenaClauseSize ar cref.toNat ∧
@@ -418,6 +427,7 @@ public theorem denseFlushUnitsSpecWithFwd_emp_of_spec {Γ : Env}
         DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat ar' wvec' wstk' →
         ArenaVarsNodup h.arena_len.toNat ar' →
         arenaClauseRefs ar' h.arena_len.toNat = arenaClauseRefs ar h.arena_len.toNat →
+        Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar' h.arena_len.toNat) ar' →
         arenaHdr ar' cref.toNat = arenaHdr ar cref.toNat →
         arenaClauseGarb ar' cref.toNat = false →
         arenaClauseSize ar' cref.toNat = arenaClauseSize ar cref.toNat →
@@ -461,6 +471,7 @@ public theorem denseFlushUnitsSpecWithFwd_emp_of_spec {Γ : Env}
       CollectSortOk h vals fl ar rr scr ∧
       ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar ∧
       ArenaVarsNodup h.arena_len.toNat ar ∧
+      Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar h.arena_len.toNat) ar ∧
       (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.flags fl ⋆
         array (t := i32) h.arena ar ⋆ array (t := i32) h.red_refs rr ⋆
         array (t := i32) h.scratch_buf scr ⋆ F hp h ⋆ R) m ∧
@@ -470,6 +481,7 @@ public theorem denseFlushUnitsSpecWithFwd_emp_of_spec {Γ : Env}
         ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar' →
         ArenaVarsNodup h.arena_len.toNat ar' →
         arenaClauseRefs ar' h.arena_len.toNat = arenaClauseRefs ar h.arena_len.toNat →
+        Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar' h.arena_len.toNat) ar' →
         ncand.toNat ≤ h.red_cap.toNat / 2 →
         (∀ i < ncand.toNat,
           (rr'[i]?.getD 0#32).toNat ∈ arenaClauseRefs ar' h.arena_len.toNat) →
@@ -544,35 +556,36 @@ public theorem forwardFlushLargeSpecWith_emp_of_spec {Γ : Env}
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨hdr, wvec, wstk, wsort, R, hok, hlay, hm, hQ⟩
   exact h (hp, ()) m Q X
     ⟨hdr, wvec, wstk, wsort, R, hok, hlay, by simpa only [fwdEmpFrame, sep_emp] using hm,
-      fun wlen' wu' wvec' wstk' wsort' m' hok' hlay' hmode hm' =>
-        hQ wlen' wu' wvec' wstk' wsort' m' hok' hlay' hmode
+      fun wlen' wu' wvec' wstk' wsort' m' hok' hlay' hnil' hmode hm' =>
+        hQ wlen' wu' wvec' wstk' wsort' m' hok' hlay' hnil' hmode
           (by simpa only [fwdEmpFrame, sep_emp] using hm')⟩
 
 public theorem forwardReconnectIrredundantSpecWith_emp_of_spec {Γ : Env}
     (h : Γ.Has "kissat_forward_reconnect_irredundant" forwardReconnectIrredundantSpec) :
     Γ.Has "kissat_forward_reconnect_irredundant"
       (forwardReconnectIrredundantSpecWith fwdEmpFrame) := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨hdr, F_cur, vals, ar, wvec, wstk, wsort, R, hok, ha, hw, hnd, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X
+    ⟨hdr, F_cur, vals, ar, wvec, wstk, wsort, R, hok, ha, hw, hnd, hsrch, hm, hQ⟩
   exact h (hp, ()) m Q X
-    ⟨hdr, F_cur, vals, ar, wvec, wstk, wsort, R, hok, ha, hw, hnd,
+    ⟨hdr, F_cur, vals, ar, wvec, wstk, wsort, R, hok, ha, hw, hnd, hsrch,
       by simpa only [fwdEmpFrame, sep_emp] using hm,
-      fun oom' wl' wu' ag' ar' wvec' wstk' wsort' m' hok' ha' hw' hnd' hrefs' hm' =>
-        hQ oom' wl' wu' ag' ar' wvec' wstk' wsort' m' hok' ha' hw' hnd' hrefs'
+      fun oom' wl' wu' ag' ar' wvec' wstk' wsort' m' hok' ha' hw' hnd' hrefs' hsrch' hm' =>
+        hQ oom' wl' wu' ag' ar' wvec' wstk' wsort' m' hok' ha' hw' hnd' hrefs' hsrch'
           (by simpa only [fwdEmpFrame, sep_emp] using hm')⟩
 
 public theorem forwardScanLiteralSpecWith_emp_of_spec {Γ : Env}
     (h : Γ.Has "kissat_forward_scan_literal" forwardScanLiteralSpec) :
     Γ.Has "kissat_forward_scan_literal" (forwardScanLiteralSpecWith fwdEmpFrame) := by
   rintro ⟨hp, cref, sz, scan_lit, cb, ⟨⟩⟩ m Q X
-    ⟨hdr, F_cur, vals, lm, fl, ar, wvec, wstk, R, hok, hvs, ha, hw, hnd, href, hng, hsz,
-      hsl, hcb, hlm, hm, hQ⟩
+    ⟨hdr, F_cur, vals, lm, fl, ar, wvec, wstk, R, hok, hvs, ha, hw, hnd, hsrch, href, hng,
+      hsz, hsl, hcb, hlm, hm, hQ⟩
   exact h (hp, cref, sz, scan_lit, cb, ()) m Q X
-    ⟨hdr, F_cur, vals, lm, fl, ar, wvec, wstk, R, hok, hvs, ha, hw, hnd, href, hng, hsz,
-      hsl, hcb, hlm, by simpa only [fwdEmpFrame, sep_emp] using hm,
-      fun r ag' wu' ant' fl' ar' wvec' wstk' m' hok' ha' hw' hnd' hrefs' hhdr' hng' hsz'
+    ⟨hdr, F_cur, vals, lm, fl, ar, wvec, wstk, R, hok, hvs, ha, hw, hnd, hsrch, href, hng,
+      hsz, hsl, hcb, hlm, by simpa only [fwdEmpFrame, sep_emp] using hm,
+      fun r ag' wu' ant' fl' ar' wvec' wstk' m' hok' ha' hw' hnd' hrefs' hsrch' hhdr' hng' hsz'
           hlits' hr hm' =>
-        hQ r ag' wu' ant' fl' ar' wvec' wstk' m' hok' ha' hw' hnd' hrefs' hhdr' hng' hsz' hlits' hr
-          (by simpa only [fwdEmpFrame, sep_emp] using hm')⟩
+        hQ r ag' wu' ant' fl' ar' wvec' wstk' m' hok' ha' hw' hnd' hrefs' hsrch' hhdr' hng' hsz'
+          hlits' hr (by simpa only [fwdEmpFrame, sep_emp] using hm')⟩
 
 public theorem forwardConnectSubsumerSpecWith_emp_of_spec {Γ : Env}
     (h : Γ.Has "kissat_forward_connect_subsumer" forwardConnectSubsumerSpec) :
@@ -588,12 +601,12 @@ public theorem forwardConnectSubsumerSpecWith_emp_of_spec {Γ : Env}
 public theorem forwardCollectAndSortSpecWith_emp_of_spec {Γ : Env}
     (h : Γ.Has "kissat_forward_collect_and_sort" forwardCollectAndSortSpec) :
     Γ.Has "kissat_forward_collect_and_sort" (forwardCollectAndSortSpecWith fwdEmpFrame) := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨hdr, F_cur, vals, fl, ar, rr, scr, R, hok, ha, hnd, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨hdr, F_cur, vals, fl, ar, rr, scr, R, hok, ha, hnd, hsrch, hm, hQ⟩
   exact h (hp, ()) m Q X
-    ⟨hdr, F_cur, vals, fl, ar, rr, scr, R, hok, ha, hnd,
+    ⟨hdr, F_cur, vals, fl, ar, rr, scr, R, hok, ha, hnd, hsrch,
       by simpa only [fwdEmpFrame, sep_emp] using hm,
-      fun ncand ag' ar' rr' scr' m' hok' ha' hnd' hrefs' hnc hrr hm' =>
-        hQ ncand ag' ar' rr' scr' m' hok' ha' hnd' hrefs' hnc hrr
+      fun ncand ag' ar' rr' scr' m' hok' ha' hnd' hrefs' hsrch' hnc hrr hm' =>
+        hQ ncand ag' ar' rr' scr' m' hok' ha' hnd' hrefs' hsrch' hnc hrr
           (by simpa only [fwdEmpFrame, sep_emp] using hm')⟩
 
 public theorem forwardCheckClauseSpecWith_emp_of_spec {Γ : Env}

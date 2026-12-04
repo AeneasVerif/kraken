@@ -52,7 +52,7 @@ public theorem collatz_noLitAddr :
 `@[expose]` for `runAttested`'s kernel reduction). -/
 @[expose, native_realization] public noncomputable def collatzReal :
     Realization byteSem collatzUnit :=
-  realizeLinked collatzUnit collatzCert (Nat.le_refl _)
+  realizeLinked collatzUnit collatzCert (by decide)
     collatzImg.image ["collatz_check"]
     (ImageOk.of_checkValidNat (checkImageCore_validNat collatzImg.core))
     (imageHostOf collatzImg.core) collatzImg.hosts collatz_abiClean collatz_noLitAddr

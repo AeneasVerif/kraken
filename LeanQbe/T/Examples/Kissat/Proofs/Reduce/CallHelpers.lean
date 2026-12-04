@@ -782,12 +782,13 @@ public theorem redSt_with_hdr {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : Bit
     (hinc : h'.inconsistent = h.inconsistent) (hdm : h'.dense_mode = h.dense_mode)
     (hfu : h'.fuel = h.fuel) (htl : h'.tmp_len = h.tmp_len) (hpb : h'.probing = h.probing)
     (hmcl : h'.min_clr_len = h.min_clr_len) (hel : h'.extend_len = h.extend_len)
+    (hoom : h'.oom = h.oom := by rfl)
     (hm' : (ReduceMem hp h' ext vs ⋆ R) m') :
     RedSt F0 F_cur hp h0 vs0 R h' ext vs m' :=
   ⟨hst.cfg_eq.trans hcfg,
    ⟨hst.invW.m6,
     reduceLengthsOk_with_hdr hst.invW.lengths hcfg hcv hal hwl hte hpr hel,
-    reduceSparseCoreInvW_with_hdr hst.invW.core hcv hal hwl hte hcl hinc hdm,
+    reduceSparseCoreInvW_with_hdr hst.invW.core hcv hal hwl hte hcl hinc hdm hoom,
     fun L h1 h2 => hcv ▸ hst.invW.frame_dec_ok L h1 (hcl ▸ h2)⟩,
    hcl ▸ hst.cur_level_le, hfu ▸ hst.fuel_le, hcv.trans hst.cur_vars_eq,
    htl.trans hst.tmp_len_eq, hpb.trans hst.probing_eq, hmcl.trans hst.min_clr_len_eq,
@@ -1225,14 +1226,14 @@ public theorem red_call_compact {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Na
   refine wp_call_of_spec _ _ (hCmp _ _ _ _ ?_)
   have hdel_eq : h.delayed_cap = h0.delayed_cap := congrArg FullHdrCfg.delayed_cap hst.cfg_eq
   have hdel_h : h.delayed_cap.toNat < dimacsBound := hdel_eq ▸ hdel0
-  obtain ⟨hcoreD, hndD, hllD⟩ := reduceCore_to_denseCore hst.invW.core
+  obtain ⟨hcoreD, hwatD, hndD, hllD⟩ := reduceCore_to_denseCore hst.invW.core
   have hm_carve := reduceMem_carve compactArrs compactArrs_subset_reduce compactArrs_nodup hst.mem
   refine ⟨h, F0, ext, vs,
     ArrSet h (reduceArrays.filter (· ∉ compactArrs)) vs ⋆ R,
     hst.invW.m6, compactHdrBounds_of_reduceLengths hst.invW.lengths hdel_h,
-    compactArrLens_of_reduceLengths hst.invW.lengths, ⟨F_cur, hcoreD⟩, hndD, hllD,
+    compactArrLens_of_reduceLengths hst.invW.lengths, ⟨F_cur, hcoreD⟩, hwatD, hndD, hllD,
     hst.invW.core.dense_zero, sep_eq_mp (by ac_rfl) hm_carve,
-    fun cr h' ext' vs' m' hm6' _ hfr hb' hal' hcw' hnd' hll' hdm' hfd_cases hcr hcv_le hfu_le
+    fun cr h' ext' vs' m' hm6' _ hfr hb' hal' hcw' hwat' hnd' hll' hdm' hfd_cases hcr hcv_le hfu_le
         h20 h1 hm' => ?_⟩
   dsimp only [Arg.val] at hm'
   let vs_m : ArrVals := (vs'.set .red_refs vs.red_refs).set .scratch_buf vs.scratch_buf
@@ -1260,7 +1261,8 @@ public theorem red_call_compact {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Na
   have hl' := reduceLengthsOk_of_compact hst.invW.lengths hfr hb' hal_m rfl rfl
   obtain ⟨F_c', hcw_c'⟩ := hcw'
   have hcore_m : ReduceSparseCoreInvW F0 F_c' h' vs_m :=
-    core_set_scratch (core_set_red (denseCore_to_reduceCore hcw_c' hnd' hll' hdm') vs.red_refs)
+    core_set_scratch
+      (core_set_red (denseCore_to_reduceCore hcw_c' hwat' hnd' hll' hdm') vs.red_refs)
       vs.scratch_buf
   have hfd_m : FrameDecOk h' vs_m.frame_dec := by
     have hfe : vs_m.frame_dec = vs'.frame_dec := rfl

@@ -86,7 +86,21 @@ public theorem viv_rel_arena_hdr {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : 
     fun a ha => by
       cases a <;> first
         | exact (List.length_set ..).trans (r.lens .arena ha) | exact r.lens _ ha,
-    viv_coreWitnessInv_arenaKeep r.core hu.1 hu.2.1 hu.2.2 rfl rfl rfl rfl rfl rfl rfl rfl,
+    viv_coreWitnessInv_arenaKeep r.core hu.1 hu.2.1 hu.2.2
+      (viv_arenaLargeSrchOk_of_pres r.core.srch_ok hu.2.1 fun q hq => by
+        obtain ⟨hg, hs, _⟩ := hu.2.2 q hq
+        have hne1 : sref ≠ q + 1 := by
+          by_cases hqs : q = sref
+          · omega
+          · rcases Nat.lt_or_gt_of_ne hqs with hlt | hgt
+            · have := Dense.arenaScanRefs_disjoint hq href hlt
+              have := (Dense.arenaNextOff_bounds (ar := vs.arena)
+                (r.core.arena.refs_wf q hq).1).1; omega
+            · have := Dense.arenaScanRefs_disjoint href hq hgt
+              have := (Dense.arenaNextOff_bounds (ar := vs.arena)
+                (r.core.arena.refs_wf sref href).1).1; omega
+        exact ⟨hg, hs, congrArg (·.getD 0#32) (List.getElem?_set_ne hne1)⟩)
+      rfl rfl rfl rfl rfl rfl rfl rfl,
     hnd, r.lm, r.mrk, r.dm, rfl, rfl, Nat.le_refl _, rfl, hu.2.1, rfl,
     fun a ha => by cases a <;> first | exact absurd (by decide) ha | rfl⟩
 
@@ -113,7 +127,7 @@ public theorem viv_rel_markgarb_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
         ArrSet h (vivFullArrs.filter (· ∉ vivMarkGarbArrs)) vs ⋆ R,
       r.bounds, viv_arrLensOk_subset hsub r.lens, r.core, r.nodup, hcr,
       viv_carve_x hsub vivFullArrs_nodup vivMarkGarbArrs_nodup hm,
-      fun h' vs' m' hmp hdb' hlen' hw' hnd' _ hrefs hun hm' => ?_⟩)
+      fun h' vs' m' hmp hdb' hlen' hw' hnd' _ hrefs _ hun hm' => ?_⟩)
   have hcfg : h.CfgEq h' := hmp.cfg
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
   have hlm_eq : vs'.lit_mark = vs.lit_mark := hun .lit_mark (by decide)

@@ -45,7 +45,8 @@ private theorem setGlue_preserves_cutCore {F0 : CNF Nat} {F_cur : List (List Nat
     (hwl : h'.wlen = h.wlen) (hte : h'.trail_end = h.trail_end)
     (hcl : h'.cur_level = h.cur_level) (hdm : h'.dense_mode = h.dense_mode)
     (hinc : h'.inconsistent = h.inconsistent)
-    (href : cref ∈ arenaClauseRefs h vs.arena) (hng : ng.toNat < 2 ^ 19) :
+    (href : cref ∈ arenaClauseRefs h vs.arena) (hng : ng.toNat < 2 ^ 19)
+    (hoom : h'.oom = h.oom := by rfl) :
     let hdr' := (arenaHdr vs.arena cref &&& ~~~phGlueMask) ||| ng
     let ar' := vs.arena.set cref hdr'
     let vs' := { vs with arena := ar' }
@@ -57,7 +58,7 @@ private theorem setGlue_preserves_cutCore {F0 : CNF Nat} {F_cur : List (List Nat
       arenaClauseGarb ar' r = arenaClauseGarb vs.arena r := by
   have hbits := bv32_setGlue_bits (arenaHdr vs.arena cref) ng hng
   have hres := arenaHdr_upd_preserves_cutCore hw hal hcv hal_eq hwl hte hcl hdm hinc href
-    hbits.2 (Or.inl hbits.1)
+    hbits.2 (Or.inl hbits.1) hoom
   exact ⟨hres.1, hres.2.1, fun r hr =>
     ⟨(hres.2.2 r hr).1, (hres.2.2 r hr).2.1, (hres.2.2 r hr).2.2.2 hbits.1⟩⟩
 
@@ -69,7 +70,8 @@ private theorem clearRed_preserves_cutCore {F0 : CNF Nat} {F_cur : List (List Na
     (hwl : h'.wlen = h.wlen) (hte : h'.trail_end = h.trail_end)
     (hcl : h'.cur_level = h.cur_level) (hdm : h'.dense_mode = h.dense_mode)
     (hinc : h'.inconsistent = h.inconsistent)
-    (href : cref ∈ arenaClauseRefs h vs.arena) :
+    (href : cref ∈ arenaClauseRefs h vs.arena)
+    (hoom : h'.oom = h.oom := by rfl) :
     let hdr' := arenaHdr vs.arena cref &&& ~~~phRed
     let ar' := vs.arena.set cref hdr'
     let vs' := { vs with arena := ar' }
@@ -81,7 +83,7 @@ private theorem clearRed_preserves_cutCore {F0 : CNF Nat} {F_cur : List (List Na
       arenaClauseGarb ar' r = arenaClauseGarb vs.arena r := by
   have hbits := bv32_clear_red_bits (arenaHdr vs.arena cref)
   have hres := arenaHdr_upd_preserves_cutCore hw hal hcv hal_eq hwl hte hcl hdm hinc href
-    hbits.2.1 (Or.inl hbits.1)
+    hbits.2.1 (Or.inl hbits.1) hoom
   exact ⟨hres.1, hres.2.1, fun r hr =>
     ⟨(hres.2.2 r hr).1, (hres.2.2 r hr).2.1, (hres.2.2 r hr).2.2.2 hbits.1⟩⟩
 

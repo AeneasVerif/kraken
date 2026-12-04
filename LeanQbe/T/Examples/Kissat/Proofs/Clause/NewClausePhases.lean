@@ -930,6 +930,53 @@ private theorem newClausePush_wp
                 simpa only [FullHdr.At, FullHdr.set_arena_len, ArrSet.cons,
                   ArrSet.nil, sep_assoc] using (by assumption)
 
+public theorem pushFail_slices {h : FullHdr} {wvec wstk : List (BitVec 32)}
+    {lit0 w0 w1 cnt : BitVec 32} {wlen1 : BitVec 64} {wvec1 wstk1 wsort1 : List (BitVec 32)}
+    (hp1 : PushWatchPost h wvec wstk lit0 w0 w1 cnt false wlen1 wvec1 wstk1 wsort1) :
+    ∀ l < 2 * h.cur_vars.toNat,
+      watchSize wvec1 l = watchSize wvec l ∧
+      ∀ k < watchSize wvec l, wstk1[watchOff wvec1 l + k]? = wstk[watchOff wvec l + k]? :=
+  fun l hl =>
+    if hle : l = lit0.toNat then
+      hle ▸ hp1.2.2.2.2.2.2.2 rfl (hle ▸ hl)
+    else hp1.2.2.2.2.2.1 l hl hle
+
+public theorem pushFailPop_slices {cv : Nat} {h h1 h2 : FullHdr} {wvec wstk : List (BitVec 32)}
+    {lit0 w0 w1 cnt lit1 w0' w1' : BitVec 32}
+    {wlen1 : BitVec 64} {wvec1 wstk1 wsort1 : List (BitVec 32)}
+    {wlen2 : BitVec 64} {wvec2 wstk2 wsort2 wvec3 wstk3 : List (BitVec 32)}
+    (hcv : h.cur_vars.toNat = cv) (hcv1 : h1.cur_vars = h.cur_vars)
+    (hcv2 : h2.cur_vars = h1.cur_vars)
+    (ha_lt : lit0.toNat < 2 * cv) (hb_lt : lit1.toNat < 2 * cv) (hne : lit0.toNat ≠ lit1.toNat)
+    (hp1 : PushWatchPost h wvec wstk lit0 w0 w1 cnt true wlen1 wvec1 wstk1 wsort1)
+    (hp2 : PushWatchPost h1 wvec1 wstk1 lit1 w0' w1' cnt false wlen2 wvec2 wstk2 wsort2)
+    (hpop : PopWatchPost h2 wvec2 wstk2 lit0 cnt wvec3 wstk3) :
+    ∀ l < 2 * cv,
+      watchSize wvec3 l = watchSize wvec l ∧
+      ∀ k < watchSize wvec l, wstk3[watchOff wvec3 l + k]? = wstk[watchOff wvec l + k]? := by
+  intro l hl
+  by_cases hla : l = lit0.toNat
+  · subst hla
+    have hp1_a := hp1.2.2.2.2.2.2.1 rfl
+    have hp2_a := hp2.2.2.2.2.2.1 lit0.toNat (by rw [hcv1, hcv]; exact ha_lt) hne
+    have hws3 : watchSize wvec3 lit0.toNat = watchSize wvec lit0.toNat := by
+      have h1 := hpop.2.2.2.2.2.1; have h2 := hp2_a.1; have h3 := hp1_a.2.2.1; omega
+    refine ⟨hws3, fun k hk => ?_⟩
+    have h2 := hp2_a.1; have h3 := hp1_a.2.2.1
+    rw [hpop.2.2.2.2.2.2 k (by omega), hp2_a.2 k (by omega), hp1_a.2.2.2.1 k hk]
+  · have h32 := hpop.2.2.2.1 l (by rw [hcv2, hcv1, hcv]; exact hl) hla
+    have h10 := hp1.2.2.2.2.2.1 l (by rw [hcv]; exact hl) hla
+    by_cases hlb : l = lit1.toNat
+    · subst hlb
+      have hp2_b := hp2.2.2.2.2.2.2.2 rfl (by rw [hcv1, hcv]; exact hb_lt)
+      refine ⟨by rw [h32.2.1, hp2_b.1, h10.1], fun k hk => ?_⟩
+      rw [h32.2.2 k (by rw [hp2_b.1, h10.1]; exact hk), hp2_b.2 k (by rw [h10.1]; exact hk),
+        h10.2 k hk]
+    · have hp2_o := hp2.2.2.2.2.2.1 l (by rw [hcv1, hcv]; exact hl) hlb
+      refine ⟨by rw [h32.2.1, hp2_o.1, h10.1], fun k hk => ?_⟩
+      rw [h32.2.2 k (by rw [hp2_o.1, h10.1]; exact hk), hp2_o.2 k (by rw [h10.1]; exact hk),
+        h10.2 k hk]
+
 public theorem watchesInv_of_push_fail_pop
     {F_cur : List (List Nat)} {cv al al' : Nat}
     {h h1 h2 : FullHdr} {ar ar' wvec wstk : List (BitVec 32)}
@@ -949,36 +996,8 @@ public theorem watchesInv_of_push_fail_pop
     WatchesInv F_cur cv al' wlen2.toNat ar' wvec3 wstk3 := by
   have hlay3 : WatchStackLayout cv wlen2.toNat wvec3 wstk3 := by
     simpa only [hcv, hcv1, hcv2, hwl2] using hpop.2.2.1
-  refine watchesInv_of_same_slices hw hlay3 hrefs fun l hl => ?_
-  by_cases hla : l = lit0.toNat
-  · subst hla
-    have hp1_a := hp1.2.2.2.2.2.2.1 rfl
-    have hne_ab : lit0.toNat ≠ lit1.toNat := hne
-    have hp2_a := hp2.2.2.2.2.2.1 lit0.toNat (by rw [hcv1, hcv]; exact ha_lt) hne_ab
-    have hws3 : watchSize wvec3 lit0.toNat = watchSize wvec lit0.toNat := by
-      have h1 := hpop.2.2.2.2.2.1
-      have h2 := hp2_a.1
-      have h3 := hp1_a.2.2.1
-      omega
-    refine ⟨hws3, fun k hk => ?_⟩
-    have hk_pop : k < watchSize wvec2 lit0.toNat - cnt.toNat := by
-      have h2 := hp2_a.1; have h3 := hp1_a.2.2.1; omega
-    have h32 := hpop.2.2.2.2.2.2 k hk_pop
-    have h21 := hp2_a.2 k (by have h3 := hp1_a.2.2.1; omega)
-    have h10 := hp1_a.2.2.2.1 k hk
-    rw [h32, h21, h10]
-  · have h32 := hpop.2.2.2.1 l (by rw [hcv2, hcv1, hcv]; exact hl) hla
-    have h10 := hp1.2.2.2.2.2.1 l (by rw [hcv]; exact hl) hla
-    by_cases hlb : l = lit1.toNat
-    · subst hlb
-      have hp2_b := hp2.2.2.2.2.2.2.2 rfl (by rw [hcv1, hcv]; exact hb_lt)
-      refine ⟨by rw [h32.2.1, hp2_b.1, h10.1], fun k hk => ?_⟩
-      rw [h32.2.2 k (by rw [hp2_b.1, h10.1]; exact hk), hp2_b.2 k (by rw [h10.1]; exact hk),
-        h10.2 k hk]
-    · have hp2_o := hp2.2.2.2.2.2.1 l (by rw [hcv1, hcv]; exact hl) hlb
-      refine ⟨by rw [h32.2.1, hp2_o.1, h10.1], fun k hk => ?_⟩
-      rw [h32.2.2 k (by rw [hp2_o.1, h10.1]; exact hk), hp2_o.2 k (by rw [h10.1]; exact hk),
-        h10.2 k hk]
+  exact watchesInv_of_same_slices hw hlay3 hrefs
+    (pushFailPop_slices hcv hcv1 hcv2 ha_lt hb_lt hne hp1 hp2 hpop)
 
 public theorem newClauseCopyLoop
     (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 → Prop)
@@ -1226,10 +1245,14 @@ public theorem newClauseBinCase
     have hok1 : NewClauseOk F_cur (newClauseBinHdr h wlen1 wu1 h.num_binary) vs1 :=
       ⟨hok.max_vars_lt, hok.arena_cap_lt, hok.wcap_lt, hok.cur_vars_le, hok.arena_len_le,
         hpost1.1, hok.dense_zero, hlen1, hok.arena, hwat1⟩
+    have hwext1 : WatchBinExtendOk F_cur h vs vs1 := fun l hl => by
+      have hps := pushFail_slices hpost1 l hl
+      exact ⟨Nat.le_of_eq hps.1.symm, hps.2, fun k hk1 hk2 => by
+        dsimp [vs1] at hk2; rw [hps.1] at hk2; omega⟩
     have hpost_bin : NewClauseBinPost F_cur h
         (newClauseBinHdr h wlen1 wu1 h.num_binary) vs vs1 0xFFFFFFFF#64 :=
       ⟨Or.inl rfl, hok1,
-        fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha, rfl, rfl⟩
+        fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha, rfl, rfl, hwext1⟩
     rw [← newClauseBinHdr_push1 h wlen1 wu1] at hm'
     exact hRet_bin hsz_nat 0xFFFFFFFF#64 wlen1 wu1 h.num_binary vs1 m' hpost_bin hm'
   · intro wlen1 wu1 wvec1 wstk1 wsort1 wlen2 wu2 wu3 wvec2 wstk2 wsort2 wvec3 wstk3
@@ -1249,10 +1272,16 @@ public theorem newClauseBinCase
     have hok3 : NewClauseOk F_cur (newClauseBinHdr h wlen2 wu3 h.num_binary) vs3 :=
       ⟨hok.max_vars_lt, hok.arena_cap_lt, hok.wcap_lt, hok.cur_vars_le, hok.arena_len_le,
         hpost2.1, hok.dense_zero, hlen3, hok.arena, hwat3⟩
+    have hwext3 : WatchBinExtendOk F_cur h vs vs3 := fun l hl => by
+      have hps := pushFailPop_slices (h := h) (h1 := pushWatchHdr h wlen1 wu1)
+        (h2 := pushWatchHdr (pushWatchHdr h wlen1 wu1) wlen2 wu2)
+        rfl rfl rfl ha_lt hb_lt hne_ab_nat hpost1 hpost2 hpop l hl
+      exact ⟨Nat.le_of_eq hps.1.symm, hps.2, fun k hk1 hk2 => by
+        dsimp [vs3] at hk2; rw [hps.1] at hk2; omega⟩
     have hpost_bin : NewClauseBinPost F_cur h
         (newClauseBinHdr h wlen2 wu3 h.num_binary) vs vs3 0xFFFFFFFF#64 :=
       ⟨Or.inl rfl, hok3,
-        fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha, rfl, rfl⟩
+        fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha, rfl, rfl, hwext3⟩
     rw [← newClauseBinHdr_pop h wlen1 wu1 wlen2 wu2 wu3] at hm'
     exact hRet_bin hsz_nat 0xFFFFFFFF#64 wlen2 wu3 h.num_binary vs3 m' hpost_bin hm'
   · intro wlen1 wu1 wvec1 wstk1 wsort1 wlen2 wu2 wvec2 wstk2 wsort2 flags' m'
@@ -1273,10 +1302,49 @@ public theorem newClauseBinCase
         (newClauseBinHdr h wlen2 wu2 (h.num_binary + 1#64)) vs2 :=
       ⟨hok.max_vars_lt, hok.arena_cap_lt, hok.wcap_lt, hok.cur_vars_le, hok.arena_len_le,
         hpost2.1, hok.dense_zero, hlen2', hok.arena, hwat2⟩
+    have hwext2 : WatchBinExtendOk F_cur h vs vs2 := fun l hl => by
+      have hp1_ok := hpost1.2.2.2.2.2.2.1 rfl
+      have hp2_ok := hpost2.2.2.2.2.2.2.1 rfl
+      have h1_cnt : (1#32 : BitVec 32).toNat = 1 := rfl
+      by_cases hla : l = (vs.tmp_lits[0]?.getD 0#32).toNat
+      · have hp2_a := hpost2.2.2.2.2.2.1 (vs.tmp_lits[0]?.getD 0#32).toNat ha_lt hne_ab_nat
+        subst hla
+        have hsz : watchSize wvec2 (vs.tmp_lits[0]?.getD 0#32).toNat =
+            watchSize vs.watch_vec (vs.tmp_lits[0]?.getD 0#32).toNat + 1 := by
+          rw [hp2_a.1, hp1_ok.2.2.1, h1_cnt]
+        refine ⟨by dsimp [vs2]; omega, fun k hk => ?_, fun k hk1 hk2 => ?_⟩
+        · dsimp [vs2]; rw [hp2_a.2 k (by rw [hp1_ok.2.2.1, h1_cnt]; omega), hp1_ok.2.2.2.1 k hk]
+        · have hke : k = watchSize vs.watch_vec (vs.tmp_lits[0]?.getD 0#32).toNat := by
+            dsimp [vs2] at hk2; omega
+          subst hke
+          refine ⟨_, ?_, hwb.2.1, hwb.1, by rw [hwb.2.2]; exact hb_lt,
+            by rw [hwb.2.2]; exact hent_ab⟩
+          dsimp [vs2]
+          rw [hp2_a.2 _ (by rw [hp1_ok.2.2.1, h1_cnt]; omega), hp1_ok.2.2.2.2.1]
+      · by_cases hlb : l = (vs.tmp_lits[1]?.getD 0#32).toNat
+        · have hp1_b := hpost1.2.2.2.2.2.1 (vs.tmp_lits[1]?.getD 0#32).toNat hb_lt hne_ab_nat.symm
+          subst hlb
+          have hsz : watchSize wvec2 (vs.tmp_lits[1]?.getD 0#32).toNat =
+              watchSize vs.watch_vec (vs.tmp_lits[1]?.getD 0#32).toNat + 1 := by
+            rw [hp2_ok.2.2.1, h1_cnt, hp1_b.1]
+          refine ⟨by dsimp [vs2]; omega, fun k hk => ?_, fun k hk1 hk2 => ?_⟩
+          · dsimp [vs2]; rw [hp2_ok.2.2.2.1 k (by rw [hp1_b.1]; exact hk), hp1_b.2 k hk]
+          · have hke : k = watchSize vs.watch_vec (vs.tmp_lits[1]?.getD 0#32).toNat := by
+              dsimp [vs2] at hk2; omega
+            subst hke
+            refine ⟨_, ?_, hwa.2.1, hwa.1, by rw [hwa.2.2]; exact ha_lt,
+              by rw [hwa.2.2]; exact hent_ba⟩
+            dsimp [vs2]; rw [← hp1_b.1]; exact hp2_ok.2.2.2.2.1
+        · have hp1_o := hpost1.2.2.2.2.2.1 l hl hla
+          have hp2_o := hpost2.2.2.2.2.2.1 l hl hlb
+          refine ⟨by dsimp [vs2]; rw [hp2_o.1, hp1_o.1]; exact Nat.le_refl _,
+            fun k hk => ?_, fun k hk1 hk2 => ?_⟩
+          · dsimp [vs2]; rw [hp2_o.2 k (by rw [hp1_o.1]; exact hk), hp1_o.2 k hk]
+          · dsimp [vs2] at hk2; rw [hp2_o.1, hp1_o.1] at hk2; omega
     have hpost_bin : NewClauseBinPost F_cur h
         (newClauseBinHdr h wlen2 wu2 (h.num_binary + 1#64)) vs vs2 0xFFFFFFFE#64 :=
       ⟨Or.inr rfl, hok2,
-        fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha, rfl, rfl⟩
+        fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha, rfl, rfl, hwext2⟩
     rw [← newClauseBinHdr_ok h wlen1 wu1 wlen2 wu2 (h.num_binary + 1#64)] at hm'
     exact hRet_bin hsz_nat 0xFFFFFFFE#64 wlen2 wu2 (h.num_binary + 1#64) vs2 m' hpost_bin hm'
 

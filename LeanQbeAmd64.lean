@@ -51,8 +51,11 @@ public import LeanQbe.T.Amd64.Bignum
 public import LeanQbe.T.Amd64.BinaryLayout
 public import LeanQbe.T.Amd64.BitblastAriscaCert
 public import LeanQbe.T.Amd64.BitblastFidelityParam
+public import LeanQbe.T.Amd64.BitblastKbNv
 public import LeanQbe.T.Amd64.BitblastPlanFidelity
 public import LeanQbe.T.Amd64.CecCert
+public import LeanQbe.T.Amd64.CecCertKitten
+public import LeanQbe.T.Amd64.CecHybCert
 public import LeanQbe.T.Amd64.ChaCha
 public import LeanQbe.T.Amd64.DebugAsm
 public import LeanQbe.T.Amd64.Examples.NativeAriscaCheck
@@ -79,6 +82,7 @@ public import LeanQbe.T.Amd64.IselZero
 public import LeanQbe.T.Amd64.IselZeroLemmas
 public import LeanQbe.T.Amd64.KissatAbi
 public import LeanQbe.T.Amd64.KissatFidelity
+public import LeanQbe.T.Amd64.KissatFidelityNvPhp
 public import LeanQbe.T.Amd64.KissatFidelityObj
 public import LeanQbe.T.Amd64.KissatFidelityParam
 public import LeanQbe.T.Amd64.KissatPlain
@@ -90,6 +94,7 @@ public import LeanQbe.T.Amd64.KissatPlainCert3
 public import LeanQbe.T.Amd64.KissatPlainCert4
 public import LeanQbe.T.Amd64.KissatPlainCert5
 public import LeanQbe.T.Amd64.KissatPlainCert6
+public import LeanQbe.T.Amd64.KissatPlainOracle
 public import LeanQbe.T.Amd64.LcnfC0ArrayDemoCertX64
 public import LeanQbe.T.Amd64.LcnfC0E2ECertX64
 public import LeanQbe.T.Amd64.LcnfC0FullCertX64
@@ -166,9 +171,13 @@ public import LeanQbe.T.Examples.Bitblast.Build.Amd64.KLinked
 public import LeanQbe.T.Examples.Bitblast.Build.Oracle.Amd64.Art
 public import LeanQbe.T.Examples.Bitblast.Build.Oracle.Amd64.Core
 public import LeanQbe.T.Examples.Bitblast.Build.Oracle.Amd64.KEntry
+public import LeanQbe.T.Examples.Cec.Build.Amd64.Art
 public import LeanQbe.T.Examples.Cec.Build.Amd64.Core
 public import LeanQbe.T.Examples.Cec.Build.Amd64.EmitData
+public import LeanQbe.T.Examples.Cec.Build.Amd64.HybEmitData
+public import LeanQbe.T.Examples.Cec.Build.Amd64.HybLinked
 public import LeanQbe.T.Examples.Cec.Build.Amd64.Linked
+public import LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.Art
 public import LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.Core
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Analyze
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Arena

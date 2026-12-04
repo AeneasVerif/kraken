@@ -1765,7 +1765,7 @@ theorem wp_bve_var_pure_overlim {Γ : Env} {Q : Post [i64]} {X : XPost}
                 refine wp_call_of_spec _ _ (hDelBinSide _ _ _ _ ?_)
                 refine ⟨c, sp, R, rfl, hdwp.1, fun _ => hdwp.2.1.watches.layout.bounds _
                   (by rw [hw0_eq_p]; exact hot_lt), hmp, ?_⟩
-                intro wvec' wstk' wu' m' s_del hlen' hself' hoth' hout' _ _ _ hwat' hm'
+                intro wvec' wstk' wu' m' s_del hlen' hself' hoth' hout' _ _ _ hwat' _ hm'
                 have ⟨hdw', hoff', hsz', hslice'⟩ := bve_pure_del_bin_inv hdwp
                   (ot := sp.core.wstk[p.toNat]'hp_wstk &&& 0x7FFFFFFF#32)
                   (pure_lit := pure_lit) (by rw [hw0_eq_p]; exact hot_lt)

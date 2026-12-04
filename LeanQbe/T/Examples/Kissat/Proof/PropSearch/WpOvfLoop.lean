@@ -177,7 +177,7 @@ theorem s13OuterInv_elim {isBeyond : Bool} {c : FullCfg} {F0 : CNF Nat} {F_cur :
 @[expose] def s13OvfLoopBody (c : FullCfg) (isBeyond : Bool)
     (Bo : Cont [i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, Ty.bool])
     (Lo : Cont (s13LoSig isBeyond))
-    (dlim : Val i64) (ignore_ref : Arg Val i64) (two_cv : Val i64)
+    (dlim : Val i64) (ignore_ref : Arg Val i64) (_two_cv : Val i64)
     (cur_lvl32 not_lit nl_lvl : Val i32) (rec_ph bigbig : Val Ty.bool) (nl64 : Val i64)
     (te_o un_o uf_o tk_o off_o p_o q_o end_o di_o brk_o : Val i64) (ovf_o : Val Ty.bool)
     (searchOnly : Bool := false) :
@@ -195,7 +195,7 @@ theorem s13OuterInv_elim {isBeyond : Bool} {c : FullCfg} {F0 : CNF Nat} {F_cur :
         Blocks.nil)
       (fun J_ovf =>
         s13LpLoopExpr isBeyond c.hdr ignore_ref c.pVals c.pWstk c.pArena c.pLevel c.pReason
-          c.pTrail c.pTrailPos c.pFlags c.pPhases c.pDelayed dlim two_cv cur_lvl32
+          c.pTrail c.pTrailPos c.pFlags c.pPhases c.pDelayed dlim cur_lvl32
           rec_ph bigbig not_lit nl_lvl te_o un_o uf_o tk_o p_o q_o end_o di_o
           (if isBeyond then Arg.imm 0 else Arg.var brk_o) J_ovf.1 searchOnly))
     (Expr.jump Bo (Arg.var te_o, Arg.var un_o, Arg.var uf_o, Arg.var tk_o,
@@ -254,6 +254,7 @@ private theorem s13_ovf_exit_to_join {isBeyond : Bool} {c : FullCfg} {F0 : CNF N
         sem_p not_lit.toNat off_o.toNat q_p.toNat p_p.toNat end_o.toNat ∧
       di_p.toNat = 3 * dlen_p ∧ dlen_p ≤ c.delayed_cap ∧
       DelayedWatchesOk s_base.core sem_p.scratch.delayed dlen_p not_lit.toNat ∧
+      DelayedWatchesPairsOk sem_p.core sem_p.scratch.delayed 0 dlen_p not_lit.toNat ∧
       (c.delayed_cap = 0 → sem_p.scratch.delayed = s.scratch.delayed) ∧
       p_o.toNat ≤ p_p.toNat ∧ s_base.core.trail_end ≤ sem_p.core.trail_end ∧
       te_p.toNat = sem_p.core.trail_end ∧ un_p = sem_p.core.unassigned ∧
@@ -273,9 +274,13 @@ private theorem s13_ovf_exit_to_join {isBeyond : Bool} {c : FullCfg} {F0 : CNF N
         (∃ l0' l1', (l0' = not_lit ∨ l1' = not_lit) ∧ oth_p = l0' ^^^ l1' ^^^ not_lit ∧
           sem_p.core.arena[cr_p.toNat + 3]? = some l0' ∧
           sem_p.core.arena[cr_p.toNat + 4]? = some l1') ∧
-        sem_p.core.arena[cr_p.toNat + 3 + ri_p.toNat]? = some rw_p) ∧
+        sem_p.core.arena[cr_p.toNat + 3 + ri_p.toNat]? = some rw_p ∧
+        cr_p.toNat ∉
+          (watchLargePairs sem_p.core.wstk off_o.toNat (q_p.toNat - off_o.toNat)).map (·.2.toNat) ∧
+        cr_p.toNat ∉
+          (watchLargePairs sem_p.core.wstk p_p.toNat (end_o.toNat - p_p.toNat)).map (·.2.toNat)) ∧
       (FullMem c (fastPropMem s_disk sem_p) ⋆ (m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R)) m' := by
-  rcases hbody with ⟨sem_p, del_p, dlen_p, hmp, hpi_p, hdok_p, hd0_p, hte_p, hun_p, huf_p,
+  rcases hbody with ⟨sem_p, del_p, dlen_p, hmp, hpi_p, hdok_p, hdp_p, hd0_p, hte_p, hun_p, huf_p,
     hdi_p, hdl_p, _hcv_p, _hpr_p, _hsdl_p, _hstk_p, hoom_p, _hsd_len', _hsd_cv', _hsd_pr', htail⟩
   have hdel_eq : del_p = sem_p.scratch.delayed :=
     (congrArg (fun x => x.delayed) hpi_p.sc_eq).symm
@@ -288,7 +293,9 @@ private theorem s13_ovf_exit_to_join {isBeyond : Bool} {c : FullCfg} {F0 : CNF N
       simpa only [hdel_eq] using hdok_p
     exact delayedWatchesOk_congr hdok' (hpi_p'.ag.get FullCoreState.cur_vars).symm
       (fun r hr => hpi_p'.perm.2.1 ▸ hr)
-  refine ⟨sem_p, dlen_p, hpi_p', hdi_p, hdl_p, hdok_b,
+  have hdp_sem : DelayedWatchesPairsOk sem_p.core sem_p.scratch.delayed 0 dlen_p not_lit.toNat := by
+    simpa only [hdel_eq] using hdp_p
+  refine ⟨sem_p, dlen_p, hpi_p', hdi_p, hdl_p, hdok_b, hdp_sem,
     (fun h0 => hdel_eq.symm.trans ((hd0_p h0).trans (hd0_o h0))), hp_le, hpi_p'.tr.1,
     hte_p.symm, hun_p.symm, huf_p.symm, hoom_p.trans hoom_o2, ?_, ?_, hmp⟩
   · intro hov
@@ -301,7 +308,7 @@ private theorem s13_ovf_exit_to_join {isBeyond : Bool} {c : FullCfg} {F0 : CNF N
   · intro hov
     simp only [hov, ↓reduceIte] at htail
     obtain ⟨rfl, hq_pp2, hct_p, hrw_lt, hrw_ne, hcr_lt, hcr_ref, hng, hsz3, hfit, hri2, hri_lt,
-      hwt_p, _hm_oth⟩ := htail
+      hwt_p, _hm_oth, hcr_not_pref, hcr_not_rem, _hcr_not_del, _hcr_not_rw⟩ := htail
     obtain ⟨l0', l1', har3, har4, hwt, hoth, har_ri⟩ := hwt_p
     have hlt_flag := hflag_lt hov
     have hp_end := hpi_p'.sw.p_le_end
@@ -333,7 +340,7 @@ private theorem s13_ovf_exit_to_join {isBeyond : Bool} {c : FullCfg} {F0 : CNF N
           rw [hoth, hl1, BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero]
         rw [heq]; exact hl0_lt
     exact ⟨rfl, hct_p, by omega, hq_pp2, by omega, hcr_lt, hcr_ref, hng, hfit, hoth_lt, hrw_lt,
-      hrw_ne, hri2, hri_lt, ⟨l0', l1', hwt, hoth, har3, har4⟩, har_ri⟩
+      hrw_ne, hri2, hri_lt, ⟨l0', l1', hwt, hoth, har3, har4⟩, har_ri, hcr_not_pref, hcr_not_rem⟩
 
 theorem s13_ovf_loop_body_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : FullCfg}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {ext1 : List (BitVec 64)}
@@ -353,7 +360,7 @@ theorem s13_ovf_loop_body_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : Ful
     (hd0_sem : c.delayed_cap = 0 → sem.scratch.delayed = s.scratch.delayed)
     (hign_val : ignore_ref = Arg.imm ign_v ∨ ignore_ref = Arg.var ign_v)
     (hnot_lt : not_lit.toNat < 2 * sem.core.cur_vars)
-    (htwo_cv : two_cv.toNat = 2 * sem.core.cur_vars) (hcl32 : sem.core.cur_level < 2 ^ 32)
+    (_htwo_cv : two_cv.toNat = 2 * sem.core.cur_vars) (hcl32 : sem.core.cur_level < 2 ^ 32)
     (hcur_lvl : cur_lvl32 = BitVec.ofNat 32 sem.core.cur_level)
     (hnl64 : nl64 = not_lit.setWidth 64 <<< (1 : Nat)) (hnl64_idx : nl64.toNat = 2 * not_lit.toNat)
     (hnl_sbase : ∀ k : FullCoreState, FullTrailExt s_base.core k →
@@ -366,6 +373,7 @@ theorem s13_ovf_loop_body_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : Ful
           xs.2.2.2.2.2.1.toNat xs.2.2.2.2.2.2.2.1.toNat ∧
         xs.2.2.2.2.2.2.2.2.1.toNat = 3 * dlen_b ∧ dlen_b ≤ c.delayed_cap ∧
         DelayedWatchesOk s_base.core sem_b.scratch.delayed dlen_b not_lit.toNat ∧
+        DelayedWatchesPairsOk sem_b.core sem_b.scratch.delayed 0 dlen_b not_lit.toNat ∧
         (c.delayed_cap = 0 → sem_b.scratch.delayed = s.scratch.delayed) ∧
         xs.1.toNat = sem_b.core.trail_end ∧ xs.2.1 = sem_b.core.unassigned ∧
         xs.2.2.1 = sem_b.core.unflushed ∧
@@ -392,13 +400,14 @@ theorem s13_ovf_loop_body_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : Ful
           xs.2.2.2.2.2.1.toNat xs.2.2.2.2.2.2.2.1.toNat ∧
         xs.2.2.2.2.2.2.2.2.1.toNat = 3 * dlen_o' ∧ dlen_o' ≤ c.delayed_cap ∧
         DelayedWatchesOk s_base.core sem_o'.scratch.delayed dlen_o' not_lit.toNat ∧
+        DelayedWatchesPairsOk sem_o'.core sem_o'.scratch.delayed 0 dlen_o' not_lit.toNat ∧
         (c.delayed_cap = 0 → sem_o'.scratch.delayed = s.scratch.delayed) ∧
         xs.1.toNat = sem_o'.core.trail_end ∧ xs.2.1 = sem_o'.core.unassigned ∧
         xs.2.2.1 = sem_o'.core.unflushed ∧
         (isBeyond = true → S13ConflEq s.core sem_o'.core) ∧
         (xs.2.2.2.2.2.2.2.2.2.2.1 = true → xs.2.2.2.2.2.2.2.2.2.1 = 0#64 ∧
           sem_o'.core.oom = 0#64 ∧
-          (isBeyond = false → sem_o'.core.confl_type = s.core.confl_type)) ∧
+          (isBeyond = false → sem_o'.core.confl_type = s.core.confl_type) ∧ dlen_o' = 0) ∧
         (xs.2.2.2.2.2.2.2.2.2.2.1 = false →
           (xs.2.2.2.2.2.2.2.2.2.1 = 0#64 → sem_o'.core.oom = 0#64 ∧
             (isBeyond = false → sem_o'.core.confl_type = s.core.confl_type) ∧
@@ -414,11 +423,12 @@ theorem s13_ovf_loop_body_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : Ful
       sem_o not_lit.toNat off_o.toNat q_o.toNat p_o.toNat end_o.toNat)
     (hdi_o : di_o.toNat = 3 * dlen_o) (hdl_o : dlen_o ≤ c.delayed_cap)
     (hdok_o : DelayedWatchesOk s_base.core sem_o.scratch.delayed dlen_o not_lit.toNat)
+    (hdp_o : DelayedWatchesPairsOk sem_o.core sem_o.scratch.delayed 0 dlen_o not_lit.toNat)
     (hd0_o : c.delayed_cap = 0 → sem_o.scratch.delayed = s.scratch.delayed)
     (hte_o : te_o.toNat = sem_o.core.trail_end) (hun_o : un_o = sem_o.core.unassigned)
     (huf_o : uf_o = sem_o.core.unflushed) (hbcf_o2 : isBeyond = true → S13ConflEq s.core sem_o.core)
     (hov_t : ovf_o = true → brk_o = 0#64 ∧ sem_o.core.oom = 0#64 ∧
-      (isBeyond = false → sem_o.core.confl_type = s.core.confl_type))
+      (isBeyond = false → sem_o.core.confl_type = s.core.confl_type) ∧ dlen_o = 0)
     (hov_f : ovf_o = false →
       (brk_o = 0#64 → sem_o.core.oom = 0#64 ∧
         (isBeyond = false → sem_o.core.confl_type = s.core.confl_type) ∧ p_o = end_o) ∧
@@ -444,7 +454,7 @@ theorem s13_ovf_loop_body_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : Ful
   unfold s13OvfLoopBody
   s13_hsplit
   · have hov_t_eq : ovf_o = true := hc
-    obtain ⟨hbr0_o, hoom_o2, hct_o2⟩ := hov_t hov_t_eq
+    obtain ⟨hbr0_o, hoom_o2, hct_o2, hdlen_o0⟩ := hov_t hov_t_eq
     clear hov_t hov_f hc
     s13_hsteps_nogrp
     refine wp_join_group
@@ -459,6 +469,7 @@ theorem s13_ovf_loop_body_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : Ful
               sem_p not_lit.toNat off_o.toNat q_p.toNat p_p.toNat end_o.toNat ∧
             di_p.toNat = 3 * dlen_p ∧ dlen_p ≤ c.delayed_cap ∧
             DelayedWatchesOk s_base.core sem_p.scratch.delayed dlen_p not_lit.toNat ∧
+            DelayedWatchesPairsOk sem_p.core sem_p.scratch.delayed 0 dlen_p not_lit.toNat ∧
             (c.delayed_cap = 0 → sem_p.scratch.delayed = s.scratch.delayed) ∧
             p_o.toNat ≤ p_p.toNat ∧ s_base.core.trail_end ≤ sem_p.core.trail_end ∧
             te_p.toNat = sem_p.core.trail_end ∧ un_p = sem_p.core.unassigned ∧
@@ -482,12 +493,18 @@ theorem s13_ovf_loop_body_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : Ful
                 ovf_oth_p = l0' ^^^ l1' ^^^ not_lit ∧
                 sem_p.core.arena[ovf_cr_p.toNat + 3]? = some l0' ∧
                 sem_p.core.arena[ovf_cr_p.toNat + 4]? = some l1') ∧
-              sem_p.core.arena[ovf_cr_p.toNat + 3 + ovf_ri_p.toNat]? = some ovf_rw_p) ∧
+              sem_p.core.arena[ovf_cr_p.toNat + 3 + ovf_ri_p.toNat]? = some ovf_rw_p ∧
+              ovf_cr_p.toNat ∉
+                (watchLargePairs sem_p.core.wstk off_o.toNat (q_p.toNat - off_o.toNat)).map
+                  (·.2.toNat) ∧
+              ovf_cr_p.toNat ∉
+                (watchLargePairs sem_p.core.wstk p_p.toNat (end_o.toNat - p_p.toNat)).map
+                  (·.2.toNat)) ∧
             (FullMem c (fastPropMem s_disk sem_p) ⋆
               (m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R)) mbp) ?_ ?_
     · rintro _ x mbp ⟨te_p, un_p, uf_p, tk_p, p_p, q_p, di_p, brk_p, ovf_p,
           ovf_rw_p, ovf_oth_p, ovf_cr_p, ovf_ri_p, rfl, hbrk_p_ib,
-          sem_p, dlen_p, hpi_p, hdi_p, hdl_p, hdok_p, hd0_p, hpo_le_pp, _hte_ge_p,
+          sem_p, dlen_p, hpi_p, hdi_p, hdl_p, hdok_p, hdp_p, hd0_p, hpo_le_pp, _hte_ge_p,
           hte_p, hun_p, huf_p, hoom_p, hnoov, hov_yes, hmbp⟩
       cases ovf_p
       · have ⟨hbrk0_fn, hbrk1_fn, hbrk_disj⟩ := hnoov rfl
@@ -498,7 +515,7 @@ theorem s13_ovf_loop_body_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : Ful
             (te_p, un_p, uf_p, tk_p, off_o, p_p, q_p, end_o, di_p, brk_p, false, ()) mbp
             (by simpa only [hov_t_eq, ↓reduceIte] using by omega)
             ⟨sem_p, dlen_p, fun h => absurd h (by decide), rfl, hpi_p, hdi_p, hdl_p, hdok_p,
-              hd0_p, hte_p, hun_p, huf_p, fun h => absurd h (by decide),
+              hdp_p, hd0_p, hte_p, hun_p, huf_p, fun h => absurd h (by decide),
               fun h => Bool.noConfusion h,
               fun _ => ⟨fun h0 => ⟨hoom_p, fun _ => ((hbrk0_fn h0).2.1).trans (hct_o2 rfl),
                   (hbrk0_fn h0).1⟩,
@@ -509,15 +526,15 @@ theorem s13_ovf_loop_body_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : Ful
           refine hih (end_o.toNat - p_p.toNat)
             (te_p, un_p, uf_p, tk_p, off_o, p_p, q_p, end_o, di_p, 0#64, false, ()) mbp
             (by simpa only [hov_t_eq, ↓reduceIte] using by omega)
-            ⟨sem_p, dlen_p, fun _ => rfl, rfl, hpi_p, hdi_p, hdl_p, hdok_p, hd0_p, hte_p, hun_p,
-              huf_p,
+            ⟨sem_p, dlen_p, fun _ => rfl, rfl, hpi_p, hdi_p, hdl_p, hdok_p, hdp_p, hd0_p, hte_p,
+              hun_p, huf_p,
               fun _ => s13ConflEq_trans ((hbrk0_fn (hbrk_disj.resolve_right
                 (fun h1 => Bool.noConfusion (hbrk1_fn h1).1))).2) (hbcf_o2 rfl),
               fun h => Bool.noConfusion h,
               fun _ => ⟨fun _ => ⟨hoom_p, fun h => absurd h (by decide), (hbrk0_fn rfl).1⟩,
                 fun h1 => let ⟨hb, hc⟩ := hbrk1_fn h1; ⟨hb, hc, hoom_p⟩, hbrk_disj⟩, hmbp⟩
-      · obtain ⟨h_b0, h_cf, h_p2, h_qp2, h_dec, h_cr1, h_cr2, _h_ng, h_cr3, h_o1, h_r1, h_r2,
-            h_ri2, h_ri3, h_wt, h_ar⟩ := hov_yes rfl
+      · obtain ⟨h_b0, h_cf, h_p2, h_qp2, h_dec, h_cr1, h_cr2, h_ng, h_cr3, h_o1, h_r1, h_r2,
+            h_ri2, h_ri3, h_wt, h_ar, hcr_np, hcr_nr⟩ := hov_yes rfl
         have hnot_p : not_lit.toNat < 2 * sem_p.core.cur_vars :=
           (hpi_p.ag.get FullCoreState.cur_vars).symm ▸ (by rw [hs_base]; exact hnot_lt)
         cases isBeyond
@@ -525,44 +542,44 @@ theorem s13_ovf_loop_body_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : Ful
           exact s13_post_lp_ovf_wp (isBeyond := false) (ovf_p := true) (sem := sem)
             (ign_v := ign_v)
             (R := m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R) hOvf hFlush
-            (fun xs mb ⟨sem_b, dlen_b, hpi_b, hdi_b, hdl_b, hdok_b, hd0_b, hte_b, hun_b, huf_b,
-                h0, h1, hds, _hcf_b, hmb⟩ =>
-              hBo xs mb ⟨sem_b, dlen_b, hpi_b, hdi_b, hdl_b, hdok_b, hd0_b, hte_b, hun_b, huf_b,
-                h0, fun hb => Bool.noConfusion hb, h1,
+            (fun xs mb ⟨sem_b, dlen_b, hpi_b, hdi_b, hdl_b, hdok_b, hdp_b, hd0_b, hte_b, hun_b,
+                huf_b, h0, h1, hds, _hcf_b, hmb⟩ =>
+              hBo xs mb ⟨sem_b, dlen_b, hpi_b, hdi_b, hdl_b, hdok_b, hdp_b, hd0_b, hte_b, hun_b,
+                huf_b, h0, fun hb => Bool.noConfusion hb, h1,
                 by rcases hds with h | h | h <;> simp [h], hmb⟩)
-            (fun rem xs m hlt ⟨sem_o', dlen_o', hr, hpi_o', hdi_o', hdl_o', hdok_o', hd0_o',
-                hte_o', hun_o', huf_o', ht', hf', hm'⟩ =>
+            (fun rem xs m hlt ⟨sem_o', dlen_o', hr, hpi_o', hdi_o', hdl_o', hdok_o', hdp_o',
+                hd0_o', hte_o', hun_o', huf_o', ht', hf', hm'⟩ =>
               hih rem xs m (by simpa only [hov_t_eq, ↓reduceIte] using hlt)
                 ⟨sem_o', dlen_o', fun hb => Bool.noConfusion hb, hr, hpi_o', hdi_o', hdl_o',
-                  hdok_o', hd0_o', hte_o', hun_o', huf_o', fun hb => Bool.noConfusion hb,
-                  fun hbt => let ⟨t1, t2, t3⟩ := ht' hbt;
-                    ⟨t1, t2, fun _ => t3.1.trans (hct_o2 rfl)⟩,
+                  hdok_o', hdp_o', hd0_o', hte_o', hun_o', huf_o', fun hb => Bool.noConfusion hb,
+                  fun hbt => let ⟨t1, t2, t3, t4⟩ := ht' hbt;
+                    ⟨t1, t2, (fun _ => t3.1.trans (hct_o2 rfl)), t4⟩,
                   fun hb0 => let ⟨h0a, h0b, h0c⟩ := hf' hb0;
                     ⟨fun hx0 => let x := h0a hx0; ⟨x.1, fun _ => x.2.1.1.trans (hct_o2 rfl),
                       x.2.2⟩,
                      h0b, h0c⟩, hm'⟩)
             c.harena c.hwcap hsd_len hsd_cv hsd_pr hpo_le_pp hnot_p hnl64 hnl64_idx
-            hpi_p.sw.off_eq.symm hpi_p hdi_p hdl_p hdok_p hd0_p hte_p hun_p huf_p hoom_p
+            hpi_p.sw.off_eq.symm hpi_p hdi_p hdl_p hdok_p hdp_p hd0_p hte_p hun_p huf_p hoom_p
             (fun h => Bool.noConfusion h)
-            (fun _ => ⟨h_b0, h_cf, h_p2, h_qp2, h_dec, h_cr1, h_cr2, h_cr3, h_o1, h_r1, h_r2,
-              h_ri2, h_ri3, h_wt, h_ar⟩) hmbp
+            (fun _ => ⟨h_b0, h_cf, h_p2, h_qp2, h_dec, h_cr1, h_cr2, h_ng, h_cr3, h_o1, h_r1,
+              h_r2, h_ri2, h_ri3, h_wt, h_ar, hcr_np, hcr_nr⟩) hmbp
         · obtain rfl := hbrk_p_ib rfl
           dsimp only [Blocks.get, s13OvfTup]
           exact s13_post_lp_ovf_wp (isBeyond := true) (ovf_p := true) (sem := sem)
             (ign_v := ign_v)
             (R := m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R) hOvf hFlush
-            (fun xs mb ⟨sem_b, dlen_b, hpi_b, hdi_b, hdl_b, hdok_b, hd0_b, hte_b, hun_b, huf_b,
-                h0, h1, hds, hcf_b, hmb⟩ =>
-              hBo xs mb ⟨sem_b, dlen_b, hpi_b, hdi_b, hdl_b, hdok_b, hd0_b, hte_b, hun_b, huf_b,
-                fun hb0 => let x := h0 hb0; ⟨x.1, fun hb => Bool.noConfusion hb, x.2.2⟩,
+            (fun xs mb ⟨sem_b, dlen_b, hpi_b, hdi_b, hdl_b, hdok_b, hdp_b, hd0_b, hte_b, hun_b,
+                huf_b, h0, h1, hds, hcf_b, hmb⟩ =>
+              hBo xs mb ⟨sem_b, dlen_b, hpi_b, hdi_b, hdl_b, hdok_b, hdp_b, hd0_b, hte_b, hun_b,
+                huf_b, fun hb0 => let x := h0 hb0; ⟨x.1, fun hb => Bool.noConfusion hb, x.2.2⟩,
                 fun hb => s13ConflEq_trans hcf_b (hbcf_o2 hb),
                 fun hb1 => Bool.noConfusion (h1 hb1).1,
                 by rcases hds with hds0 | hds1 | hds2
                    · exact Or.inl hds0
                    · exact absurd (h1 hds1).1 (by decide)
                    · exact Or.inr hds2, hmb⟩)
-            (fun rem xs m hlt ⟨sem_o', dlen_o', hr, hpi_o', hdi_o', hdl_o', hdok_o', hd0_o',
-                hte_o', hun_o', huf_o', ht', hf', hm'⟩ =>
+            (fun rem xs m hlt ⟨sem_o', dlen_o', hr, hpi_o', hdi_o', hdl_o', hdok_o', hdp_o',
+                hd0_o', hte_o', hun_o', huf_o', ht', hf', hm'⟩ =>
               hih rem xs m (by simpa only [hov_t_eq, ↓reduceIte] using hlt)
                 ⟨sem_o', dlen_o',
                   fun _ => by
@@ -572,26 +589,27 @@ theorem s13_ovf_loop_body_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : Ful
                         Bool.eq_false_iff.mpr hov'
                       have ⟨_, h1b, hdb⟩ := hf' hovf'
                       exact hdb.resolve_right (fun h1 => Bool.noConfusion (h1b h1).1),
-                  hr, hpi_o', hdi_o', hdl_o', hdok_o', hd0_o', hte_o', hun_o', huf_o',
+                  hr, hpi_o', hdi_o', hdl_o', hdok_o', hdp_o', hd0_o', hte_o', hun_o', huf_o',
                   (fun _ => by
                     by_cases hov' : xs.2.2.2.2.2.2.2.2.2.2.1 = true
-                    · exact s13ConflEq_trans (ht' hov').2.2 (hbcf_o2 rfl)
+                    · exact s13ConflEq_trans (ht' hov').2.2.1 (hbcf_o2 rfl)
                     · have hovf' : xs.2.2.2.2.2.2.2.2.2.2.1 = false :=
                         Bool.eq_false_iff.mpr hov'
                       have ⟨h0b, h1b, hdb⟩ := hf' hovf'
                       exact s13ConflEq_trans
                         (h0b (hdb.resolve_right (fun h1 => Bool.noConfusion (h1b h1).1))).2.1
                         (hbcf_o2 rfl)),
-                  fun hbt => let x := ht' hbt; ⟨x.1, x.2.1, fun hb => Bool.noConfusion hb⟩,
+                  fun hbt => let x := ht' hbt; ⟨x.1, x.2.1, (fun hb => Bool.noConfusion hb),
+                    x.2.2.2⟩,
                   fun hb0 => let ⟨h0a, h0b, h0c⟩ := hf' hb0;
                     ⟨fun hx0 => let x := h0a hx0; ⟨x.1, fun hb => Bool.noConfusion hb, x.2.2⟩,
                      fun hx1 => Bool.noConfusion (h0b hx1).1,
                      Or.inl (h0c.resolve_right (fun h1 => Bool.noConfusion (h0b h1).1))⟩, hm'⟩)
             c.harena c.hwcap hsd_len hsd_cv hsd_pr hpo_le_pp hnot_p hnl64 hnl64_idx
-            hpi_p.sw.off_eq.symm hpi_p hdi_p hdl_p hdok_p hd0_p hte_p hun_p huf_p hoom_p
+            hpi_p.sw.off_eq.symm hpi_p hdi_p hdl_p hdok_p hdp_p hd0_p hte_p hun_p huf_p hoom_p
             (fun h => Bool.noConfusion h)
-            (fun _ => ⟨h_b0, h_cf, h_p2, h_qp2, h_dec, h_cr1, h_cr2, h_cr3, h_o1, h_r1, h_r2,
-              h_ri2, h_ri3, h_wt, h_ar⟩) hmbp
+            (fun _ => ⟨h_b0, h_cf, h_p2, h_qp2, h_dec, h_cr1, h_cr2, h_ng, h_cr3, h_o1, h_r1,
+              h_r2, h_ri2, h_ri3, h_wt, h_ar, hcr_np, hcr_nr⟩) hmbp
     · intro J_ovf hJ_ovf
       have hnot_o : not_lit.toNat < 2 * sem_o.core.cur_vars := by
         rw [(hpi_o.ag.get FullCoreState.cur_vars), hs_base]; exact hnot_lt
@@ -611,7 +629,8 @@ theorem s13_ovf_loop_body_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : Ful
           end_o te_o un_o uf_o tk_o p_o q_o di_o mo (m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R) :=
         ⟨sem_o.scratch.delayed, dlen_o, hmo, hpi_o, hdok_o_sem, (fun _ => rfl), hte_o.symm,
           hun_o.symm, huf_o.symm, hdi_o, hdl_o, rfl, rfl, rfl, rfl, rfl, ⟨rfl, rfl, rfl, rfl⟩,
-          hsd_len, hsd_cv.trans (hpi_o.ag.get FullCoreState.cur_vars).symm, hsd_pr_o⟩
+          hsd_len, hsd_cv.trans (hpi_o.ag.get FullCoreState.cur_vars).symm, hsd_pr_o, hdp_o,
+          fun j hj => absurd (hdlen_o0 ▸ hj) (Nat.not_lt_zero _)⟩
       have hbrk_eval : (if isBeyond then Arg.imm 0 else Arg.var brk_o : Arg Val i64) =
           Arg.imm 0#64 ∨ (if isBeyond then Arg.imm 0 else Arg.var brk_o : Arg Val i64) =
           Arg.var (0#64 : Val i64) := by
@@ -619,7 +638,6 @@ theorem s13_ovf_loop_body_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : Ful
         · exact Or.inr (congrArg (fun v : Val i64 => Arg.var v) hbr0_o)
         · exact Or.inl rfl
       refine s13_lp_loop_wp hign_val hbrk_eval hinv_o hnot_o
-        (by rw [htwo_cv, (hpi_o.ag.get FullCoreState.cur_vars), hs_base])
         hcl_cur_o (fun k htr_k => hnl_sbase k htr_k) hdlim rfl ?_ searchOnly hign_sp
       intro xs m' hexit hp_le hflag_lt
       cases isBeyond
@@ -639,11 +657,11 @@ theorem s13_ovf_loop_body_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : Ful
     have ⟨h0, h1, hcs⟩ := hov_f hovf_f_eq
     cases isBeyond
     · s13_hsteps
-      exact hBo _ mo ⟨sem_o, dlen_o, hpi_o, hdi_o, hdl_o, hdok_o, hd0_o, hte_o, hun_o, huf_o,
-        h0, hbcf_o2, h1, by rcases hcs with rfl | rfl <;> simp, hmo⟩
+      exact hBo _ mo ⟨sem_o, dlen_o, hpi_o, hdi_o, hdl_o, hdok_o, hdp_o, hd0_o, hte_o, hun_o,
+        huf_o, h0, hbcf_o2, h1, by rcases hcs with rfl | rfl <;> simp, hmo⟩
     · s13_hsteps
-      exact hBo _ mo ⟨sem_o, dlen_o, hpi_o, hdi_o, hdl_o, hdok_o, hd0_o, hte_o, hun_o, huf_o,
-        (fun _ => h0 (hbrk_ib rfl)), hbcf_o2, (fun h => by simp at h), Or.inl rfl, hmo⟩
+      exact hBo _ mo ⟨sem_o, dlen_o, hpi_o, hdi_o, hdl_o, hdok_o, hdp_o, hd0_o, hte_o, hun_o,
+        huf_o, (fun _ => h0 (hbrk_ib rfl)), hbcf_o2, (fun h => by simp at h), Or.inl rfl, hmo⟩
 
 private structure S13OvfSt where
   sem_o : FullState
@@ -755,6 +773,7 @@ theorem s13_ovf_loop_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : FullCfg}
           b.2.2.2.2.2.1.toNat b.2.2.2.2.2.2.2.1.toNat ∧
         b.2.2.2.2.2.2.2.2.1.toNat = 3 * dlen_b ∧ dlen_b ≤ c.delayed_cap ∧
         DelayedWatchesOk s_base.core sem_b.scratch.delayed dlen_b not_lit.toNat ∧
+        DelayedWatchesPairsOk sem_b.core sem_b.scratch.delayed 0 dlen_b not_lit.toNat ∧
         (c.delayed_cap = 0 → sem_b.scratch.delayed = s.scratch.delayed) ∧
         b.1.toNat = sem_b.core.trail_end ∧ b.2.1 = sem_b.core.unassigned ∧
         b.2.2.1 = sem_b.core.unflushed ∧
@@ -770,14 +789,14 @@ theorem s13_ovf_loop_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : FullCfg}
         (FullMem c (fastPropMem s_disk sem_b) ⋆
           (m6ExtMem (m6ExtAddr c.hdr) ext1 ⋆ R)) mb) ?_ ?_
   · rintro _ ⟨te_b, un_b, uf_b, tk_b, off_b, p_b, q_b, end_b, di_b, brk_b, _ovf_b, ⟨⟩⟩ mb
-      ⟨sem_b, dlen_b, hpi_b, hdi_b, hdl_b, hdok_b, hd0_b, hte_b, hun_b, huf_b, hbr0, hcf_b, hbr1,
-        hbr_cases, hmb⟩
+      ⟨sem_b, dlen_b, hpi_b, hdi_b, hdl_b, hdok_b, hdp_b, hd0_b, hte_b, hun_b, huf_b, hbr0, hcf_b,
+        hbr1, hbr_cases, hmb⟩
     exact s13_compact_post_wp (isBeyond := isBeyond) (sem_b := sem_b) (not_lit := not_lit)
       (ignore_ref := ign_v) (dlen_b := dlen_b) hSlow hAddTicks hQ
       (fun sem_next te_mc mc0 => hJ_out sem_next te_mc mc0)
       hcfg hext1 hw2b1 hwc hmaxv hlen0 hpr_lt hs_base hfuel1 hs_disk htr_o hrsns_o hperm_o hag_o
       hcv_o hcl_o hprob_o halen_o hsc_o hfl_rem_dec hfuel_le hp1_prop hp_lt_o hpr_ge hnl64 hnot_lt
-      hdense_b hpi_b hdi_b hdl_b hdok_b hd0_b hte_b hun_b huf_b
+      hdense_b hpi_b hdi_b hdl_b hdok_b hdp_b hd0_b hte_b hun_b huf_b
       (fun h => let x := hbr0 h; ⟨x.1, x.2.1⟩) hcf_b hbr1 hbr_cases hmb searchOnly
   · intro Bo hBo
     let InvLo : S13OvfSt → Mem 64 → Prop := fun st m =>
@@ -787,11 +806,12 @@ theorem s13_ovf_loop_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : FullCfg}
         st.sem_o not_lit.toNat st.off_o.toNat st.q_o.toNat st.p_o.toNat st.end_o.toNat ∧
       st.di_o.toNat = 3 * st.dlen_o ∧ st.dlen_o ≤ c.delayed_cap ∧
       DelayedWatchesOk s_base.core st.sem_o.scratch.delayed st.dlen_o not_lit.toNat ∧
+      DelayedWatchesPairsOk st.sem_o.core st.sem_o.scratch.delayed 0 st.dlen_o not_lit.toNat ∧
       (c.delayed_cap = 0 → st.sem_o.scratch.delayed = s.scratch.delayed) ∧
       st.te_o.toNat = st.sem_o.core.trail_end ∧ st.un_o = st.sem_o.core.unassigned ∧
       st.uf_o = st.sem_o.core.unflushed ∧ (isBeyond = true → S13ConflEq s.core st.sem_o.core) ∧
       (st.ovf_o = true → st.brk_o = 0#64 ∧ st.sem_o.core.oom = 0#64 ∧
-        (isBeyond = false → st.sem_o.core.confl_type = s.core.confl_type)) ∧
+        (isBeyond = false → st.sem_o.core.confl_type = s.core.confl_type) ∧ st.dlen_o = 0) ∧
       (st.ovf_o = false →
         (st.brk_o = 0#64 → st.sem_o.core.oom = 0#64 ∧
           (isBeyond = false → st.sem_o.core.confl_type = s.core.confl_type) ∧
@@ -816,33 +836,35 @@ theorem s13_ovf_loop_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : FullCfg}
         subst hs_base; exact hct0
       have hsb_cf : isBeyond = true → S13ConflEq s.core s_base.core := by
         subst hs_base; exact hcf0
+      have hdp0 : DelayedWatchesPairsOk s_base.core s_base.scratch.delayed 0 0 not_lit.toNat :=
+        ⟨by simp, fun _ _ hj => absurd hj (Nat.not_lt_zero _)⟩
       cases isBeyond
       · dsimp only [s13LoJump]; s13_hsteps
         exact hLo st0 m0 ⟨fun h => Bool.noConfusion h, hpi_0, rfl, Nat.zero_le _,
-          fun _ hj => absurd hj (Nat.not_lt_zero _), hsb_d0, hsb_te, hsb_un, hsb_uf,
-          fun h => Bool.noConfusion h, fun _ => ⟨rfl, hsb_oom, hsb_ct⟩,
+          fun _ hj => absurd hj (Nat.not_lt_zero _), hdp0, hsb_d0, hsb_te, hsb_un, hsb_uf,
+          fun h => Bool.noConfusion h, fun _ => ⟨rfl, hsb_oom, hsb_ct, rfl⟩,
           fun h => Bool.noConfusion h, hm0⟩
       · dsimp only [s13LoJump]; s13_hsteps
         exact hLo st0 m0 ⟨fun _ => rfl, hpi_0, rfl, Nat.zero_le _,
-          fun _ hj => absurd hj (Nat.not_lt_zero _), hsb_d0, hsb_te, hsb_un, hsb_uf,
-          hsb_cf, fun _ => ⟨rfl, hsb_oom, fun h => Bool.noConfusion h⟩,
+          fun _ hj => absurd hj (Nat.not_lt_zero _), hdp0, hsb_d0, hsb_te, hsb_un, hsb_uf,
+          hsb_cf, fun _ => ⟨rfl, hsb_oom, fun h => Bool.noConfusion h, rfl⟩,
           fun h => Bool.noConfusion h, hm0⟩
-    · intro Lo st m' ⟨hbrk_ib, hpi_o, hdi_o, hdl_o, hdok_o, hd0_o, hte_o, hun_o, huf_o, hbcf_o2,
-        hov_t, hov_f, hmo⟩ hih
+    · intro Lo st m' ⟨hbrk_ib, hpi_o, hdi_o, hdl_o, hdok_o, hdp_o, hd0_o, hte_o, hun_o, huf_o,
+        hbcf_o2, hov_t, hov_f, hmo⟩ hih
       cases isBeyond
       · dsimp only [Blocks.get, s13OvfProj]
         refine s13_ovf_loop_body_wp hOvf hFlush hcfg hlen0 hs_base hs_disk hlen_o hcv_o
           hd0_sem hign_val hnot_lt htwo_cv hcl32 hcur_lvl hnl64 hnl64_idx hnl_sbase hdlim
           hBo (fun rem xs m hlt ⟨sem_o', dlen_o', _hbrk_ib', hr, hpi_o', hdi_o', hdl_o', hdok_o',
-            hd0_o', hte_o', hun_o', huf_o', _hbcf_o2', ht', hf', hm'⟩ => by
+            hdp_o', hd0_o', hte_o', hun_o', huf_o', _hbcf_o2', ht', hf', hm'⟩ => by
             rcases xs with ⟨te', un', uf', tk', off', p', q', end', di', brk', ovf', ⟨⟩⟩
             dsimp only [s13LoTup]
             let st' : S13OvfSt :=
               ⟨sem_o', dlen_o', te', un', uf', tk', off', p', q', end', di', brk', ovf'⟩
             exact hih st' m (by dsimp only [μLo, st']; dsimp only at hr; rw [← hr]; exact hlt)
-              ⟨fun h => Bool.noConfusion h, hpi_o', hdi_o', hdl_o', hdok_o', hd0_o', hte_o',
-                hun_o', huf_o', fun h => Bool.noConfusion h, ht', hf', hm'⟩)
-          hbrk_ib hpi_o hdi_o hdl_o hdok_o hd0_o hte_o hun_o huf_o hbcf_o2 hov_t hov_f hmo
+              ⟨fun h => Bool.noConfusion h, hpi_o', hdi_o', hdl_o', hdok_o', hdp_o', hd0_o',
+                hte_o', hun_o', huf_o', fun h => Bool.noConfusion h, ht', hf', hm'⟩)
+          hbrk_ib hpi_o hdi_o hdl_o hdok_o hdp_o hd0_o hte_o hun_o huf_o hbcf_o2 hov_t hov_f hmo
           searchOnly hign_sp
       · dsimp only [Blocks.get, s13OvfProj]
         have hbr0_st := hbrk_ib rfl
@@ -850,7 +872,7 @@ theorem s13_ovf_loop_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : FullCfg}
         refine s13_ovf_loop_body_wp hOvf hFlush hcfg hlen0 hs_base hs_disk hlen_o hcv_o
           hd0_sem hign_val hnot_lt htwo_cv hcl32 hcur_lvl hnl64 hnl64_idx hnl_sbase hdlim
           hBo (fun rem xs m hlt ⟨sem_o', dlen_o', hbrk_ib', hr, hpi_o', hdi_o', hdl_o', hdok_o',
-            hd0_o', hte_o', hun_o', huf_o', hbcf_o2', ht', hf', hm'⟩ => by
+            hdp_o', hd0_o', hte_o', hun_o', huf_o', hbcf_o2', ht', hf', hm'⟩ => by
             rcases xs with ⟨te', un', uf', tk', off', p', q', end', di', brk', ovf', ⟨⟩⟩
             dsimp only [s13LoTup]
             let st' : S13OvfSt :=
@@ -858,9 +880,9 @@ theorem s13_ovf_loop_wp {Γ : Env} {isBeyond rec_ph bigbig : Bool} {c : FullCfg}
             have hbr0' : brk' = 0#64 := hbrk_ib' rfl
             rw [hbr0'] at ht' hf'
             exact hih st' m (by dsimp only [μLo, st']; dsimp only at hr; rw [← hr]; exact hlt)
-              ⟨fun _ => rfl, hpi_o', hdi_o', hdl_o', hdok_o', hd0_o', hte_o', hun_o', huf_o',
-                hbcf_o2', ht', hf', hm'⟩)
-          (fun _ => rfl) hpi_o hdi_o hdl_o hdok_o hd0_o hte_o hun_o huf_o hbcf_o2 hov_t hov_f hmo
-          searchOnly hign_sp
+              ⟨fun _ => rfl, hpi_o', hdi_o', hdl_o', hdok_o', hdp_o', hd0_o', hte_o', hun_o',
+                huf_o', hbcf_o2', ht', hf', hm'⟩)
+          (fun _ => rfl) hpi_o hdi_o hdl_o hdok_o hdp_o hd0_o hte_o hun_o huf_o hbcf_o2 hov_t hov_f
+          hmo searchOnly hign_sp
 
 end LeanQbe.T.Examples.Kissat.Proof.PropSearch

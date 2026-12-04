@@ -260,7 +260,7 @@ public theorem kissat_assign_unit_wp_framed (Γ : Env) (F0 : CNF Nat) (F_cur : L
           have hne : h.cur_level ≠ 0#64 := by grind
           c0_hcall hBt
           refine ⟨h, vs, R, hok.max_vars_lt, hok.cur_vars_le, hok.trail_end_le, hok.propagated_le,
-            hok.cur_level_lt, hok.arr_lens, hW0, rfl,
+            hok.cur_level_lt, hne, hok.arr_lens, hW0, rfl,
             by simpa only [FullHdr.At] using hm, ?_⟩
           intro te' prop' cl' unass' ta' ba' hl' qsi' qss' vs1 m1 hbt hW1 hm1
           let h1 := backtrackHdr h te' prop' cl' unass' ta' ba' hl' qsi' qss'

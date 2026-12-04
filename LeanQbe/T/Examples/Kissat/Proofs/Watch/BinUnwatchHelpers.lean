@@ -543,4 +543,161 @@ public theorem wt_modeWatchesInv_erase_slice {cv wlen lit d : Nat}
     · obtain ⟨ho, hs⟩ := hoth_eq j hjl; rw [ho, hs]
       exact denseWatchSliceOk_relocate (hoth_stk j hj hjl) (hm.slices j hj)
 
+private theorem arenaScanRefs_lt_alen (ar : List (BitVec 32)) (alen : Nat) :
+    ∀ pos fuel r, r ∈ arenaScanRefs ar alen pos fuel → r < alen
+  | _, 0, _, h => by simp [arenaScanRefs] at h
+  | pos, fuel + 1, r, h => by
+    unfold arenaScanRefs at h; split at h
+    · rcases List.mem_cons.mp h with rfl | h'
+      · omega
+      · exact arenaScanRefs_lt_alen ar alen _ fuel r h'
+    · simp at h
+
+public theorem arenaClauseRefs_lt_of_lt {ar : List (BitVec 32)} {alen : Nat} (hal : alen < 2 ^ 30) :
+    ∀ r ∈ arenaClauseRefs ar alen, r < 2 ^ 30 := fun r hr =>
+  Nat.lt_trans (arenaScanRefs_lt_alen ar alen 0 alen r hr) hal
+
+public theorem watchSliceOk_boundary_of_bit30 {F : List (List Nat)} {cv al : Nat}
+    {ar wstk : List (BitVec 32)} {lit : Nat}
+    (hlt30 : ∀ r ∈ arenaClauseRefs ar al, r < 2 ^ 30) :
+    ∀ {p rem q : Nat} {wq : BitVec 32},
+      WatchSliceOk F cv al ar wstk lit p rem →
+      p ≤ q → q < p + rem → wstk[q]? = some wq →
+      (wq &&& 0xC0000000#32) = 0x40000000#32 →
+      WatchBoundary wstk p rem q
+  | _, _, _, _, .empty, _, hq, _, _ => by omega
+  | p, _, q, wq, .bin hp hf _ _ _ rest, hpq, hq, hwq, htag => by
+    rcases Nat.eq_or_lt_of_le hpq with rfl | hgt
+    · rw [hp] at hwq; cases hwq
+      have h0 : (wq &&& 0x80000000#32) = 0#32 := by
+        rw [show (0x80000000#32 : BitVec 32) = 0xC0000000#32 &&& 0x80000000#32 by decide,
+          ← BitVec.and_assoc, htag]; decide
+      exact absurd h0 hf
+    · exact .bin hp hf (watchSliceOk_boundary_of_bit30 hlt30 rest (by omega) (by omega) hwq htag)
+  | p, _, q, wq, .large hp0 hp1 hnb hlt href rest, hpq, hq, hwq, htag => by
+    rcases Nat.eq_or_lt_of_le hpq with rfl | hgt
+    · exact .here p _
+    · rcases Nat.eq_or_lt_of_le (show p + 1 ≤ q by omega) with rfl | hgt2
+      · rw [hp1] at hwq; cases hwq
+        have h30 := hlt30 _ href
+        have h0 : (wq &&& 0xC0000000#32) = 0#32 := by
+          apply BitVec.eq_of_toNat_eq; apply Nat.eq_of_testBit_eq; intro k
+          rw [BitVec.toNat_and, show (0#32 : BitVec 32).toNat = 0 from rfl,
+            Nat.testBit_and, Nat.zero_testBit]
+          by_cases hk : k < 30
+          · have hc : (0xC0000000#32 : BitVec 32).toNat.testBit k = false := by
+              rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 ∨
+                k = 8 ∨ k = 9 ∨ k = 10 ∨ k = 11 ∨ k = 12 ∨ k = 13 ∨ k = 14 ∨ k = 15 ∨ k = 16 ∨
+                k = 17 ∨ k = 18 ∨ k = 19 ∨ k = 20 ∨ k = 21 ∨ k = 22 ∨ k = 23 ∨ k = 24 ∨ k = 25 ∨
+                k = 26 ∨ k = 27 ∨ k = 28 ∨ k = 29) with
+                rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+                rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+                rfl | rfl <;> decide
+            rw [hc, Bool.and_false]
+          · have hk30 : 30 ≤ k := Nat.le_of_not_lt hk
+            have hwlt : wq.toNat < 2 ^ k :=
+              Nat.lt_of_lt_of_le h30 (Nat.pow_le_pow_right (by decide) hk30)
+            have hwbit : wq.toNat.testBit k = false := by
+              rw [Nat.testBit_eq_decide_div_mod_eq, Nat.div_eq_of_lt hwlt]; rfl
+            rw [hwbit, Bool.false_and]
+        exact absurd (htag.symm.trans h0) (by decide)
+      · exact .large hp0 hp1 hnb hlt
+          (watchSliceOk_boundary_of_bit30 hlt30 rest (by omega) (by omega) hwq htag)
+
+public theorem arenaWatchLargePairs_erase1 {F_cur : List (List Nat)} {cv al : Nat}
+    {ar wstk wstk' : List (BitVec 32)} {lit p rem q : Nat} {wq : BitVec 32}
+    (hq_ge : p ≤ q) (hq_lt : q < p + rem)
+    (hwq : wstk[q]? = some wq) (hqbin : (wq &&& 0x80000000#32) ≠ 0#32)
+    (hpre : ∀ idx, p ≤ idx → idx < q → wstk'[idx]? = wstk[idx]?)
+    (hsh : ∀ idx, q ≤ idx → idx < p + rem - 1 → wstk'[idx]? = wstk[idx + 1]?)
+    (hslice : WatchSliceOk F_cur cv al ar wstk lit p rem) :
+    Spec.Arena.arenaWatchLargePairs wstk' p (rem - 1) =
+      Spec.Arena.arenaWatchLargePairs wstk p rem := by
+  induction hslice with
+  | empty => omega
+  | @bin p rem' w0 hp hf _ _ _ _ ih =>
+    have h2 : Spec.Arena.arenaWatchLargePairs wstk p (rem' + 1) =
+        Spec.Arena.arenaWatchLargePairs wstk (p + 1) rem' := by
+      rw [arenaWatchLargePairs_succ]; simp only [hp, Option.getD_some, hf, ↓reduceIte]
+    rcases Nat.eq_or_lt_of_le hq_ge with rfl | hpq
+    · rw [h2]; exact arenaWatchLargePairs_congr_slice fun j hj => by
+        simpa [Nat.add_assoc, Nat.add_comm 1 j] using hsh (p + j) (by omega) (by omega)
+    · have hp' : wstk'[p]? = some w0 := by rw [hpre p (Nat.le_refl _) hpq, hp]
+      have h1 : Spec.Arena.arenaWatchLargePairs wstk' p (rem' + 1 - 1) =
+          Spec.Arena.arenaWatchLargePairs wstk' (p + 1) (rem' - 1) := by
+        rw [show rem' + 1 - 1 = (rem' - 1) + 1 by omega, arenaWatchLargePairs_succ]
+        simp only [hp', Option.getD_some, hf, ↓reduceIte]
+      rw [h1, h2]
+      exact ih (by omega) (by omega) (fun i h1 h2 => hpre i (by omega) h2)
+        (fun i h1 h2 => hsh i h1 (by omega))
+  | @large p rem' w0 cr hp0 hp1 hnb hlt _ _ ih =>
+    rcases Nat.eq_or_lt_of_le hq_ge with rfl | hgt
+    · rw [hp0] at hwq; cases hwq; exact absurd hnb hqbin
+    · rcases Nat.eq_or_lt_of_le (show p + 1 ≤ q by omega) with rfl | hgt2
+      · rw [hp1] at hwq; cases hwq; exact absurd (wt_bv32_and_8000_of_lt hlt) hqbin
+      · have h1 : Spec.Arena.arenaWatchLargePairs wstk' p (rem' + 2 - 1) =
+            (w0, cr) :: Spec.Arena.arenaWatchLargePairs wstk' (p + 2) (rem' - 1) := by
+          rw [show rem' + 2 - 1 = (rem' - 1 + 1) + 1 by omega, arenaWatchLargePairs_succ]
+          simp [hpre p (Nat.le_refl _) (by omega),
+            hpre (p + 1) (by omega) (by omega), hp0, hp1, hnb]
+        have h2 : Spec.Arena.arenaWatchLargePairs wstk p (rem' + 2) =
+            (w0, cr) :: Spec.Arena.arenaWatchLargePairs wstk (p + 2) rem' := by
+          rw [show rem' + 2 = (rem' + 1) + 1 by omega, arenaWatchLargePairs_succ]
+          simp [hp0, hp1, hnb]
+        rw [h1, h2]; congr 1
+        exact ih (by omega) (by omega) (fun i h1 h2 => hpre i (by omega) h2)
+          (fun i h1 h2 => hsh i h1 (by omega))
+
+public theorem arenaWatchLargePairs_erase2 {F_cur : List (List Nat)} {cv al : Nat}
+    {ar wstk wstk' : List (BitVec 32)} {lit p rem q : Nat} {w0 cref : BitVec 32}
+    (hslice : WatchSliceOk F_cur cv al ar wstk lit p rem)
+    (hbd : WatchBoundary wstk p rem q) (hq : q + 2 ≤ p + rem)
+    (hw0 : wstk[q]? = some w0) (hcr : wstk[q + 1]? = some cref)
+    (hlg : (w0 &&& 0x80000000#32) = 0#32)
+    (hpre : ∀ idx, p ≤ idx → idx < q → wstk'[idx]? = wstk[idx]?)
+    (hsh : ∀ idx, q ≤ idx → idx < p + rem - 2 → wstk'[idx]? = wstk[idx + 2]?) :
+    ∃ pre post,
+      Spec.Arena.arenaWatchLargePairs wstk p rem = pre ++ (w0, cref) :: post ∧
+      Spec.Arena.arenaWatchLargePairs wstk' p (rem - 2) = pre ++ post := by
+  induction hslice with
+  | empty => have := watchBoundary_le hbd; omega
+  | @bin p rem' wbin hw hbin _ _ _ _ ih =>
+    rcases Nat.eq_or_lt_of_le (watchBoundary_le hbd).1 with rfl | hpq
+    · rw [hw] at hw0; cases hw0; exact absurd hlg hbin
+    · have hbd' : WatchBoundary wstk (p + 1) rem' q := by
+        cases hbd with
+        | here => omega
+        | bin _ _ r => exact r
+        | large h => rw [hw] at h; cases h; contradiction
+      obtain ⟨pre, post, h1, h2⟩ := ih hbd' (by omega)
+        (fun i _ h => hpre i (by omega) h) (fun i h _ => hsh i h (by omega))
+      have hp1 : wstk'[p]? = some wbin := by rw [hpre p (Nat.le_refl p) hpq, hw]
+      refine ⟨pre, post, ?_, ?_⟩
+      · rw [arenaWatchLargePairs_succ]; simp [hw, hbin, h1]
+      · rw [show rem' + 1 - 2 = (rem' - 2) + 1 by omega, arenaWatchLargePairs_succ]
+        simp [hp1, hbin, h2]
+  | @large p rem' w0' cr' hw0' hw1' hlg' _ _ _ ih =>
+    rcases Nat.eq_or_lt_of_le (watchBoundary_le hbd).1 with rfl | hpq
+    · rw [hw0'] at hw0; cases hw0; rw [hw1'] at hcr; cases hcr
+      refine ⟨[], Spec.Arena.arenaWatchLargePairs wstk (p + 2) rem', ?_, ?_⟩
+      · rw [show rem' + 2 = (rem' + 1) + 1 by omega, arenaWatchLargePairs_succ]
+        simp [hw0', hw1', hlg']
+      · simp; exact arenaWatchLargePairs_congr_slice fun j hj => by
+          simpa [Nat.add_assoc, Nat.add_comm 2 j] using hsh (p + j) (by omega) (by omega)
+    · have hbd' : WatchBoundary wstk (p + 2) rem' q := by
+        cases hbd with
+        | here => omega
+        | bin h => rw [hw0'] at h; cases h; contradiction
+        | large _ _ _ _ r => exact r
+      have hqge := (watchBoundary_le hbd').1
+      obtain ⟨pre, post, h1, h2⟩ := ih hbd' (by omega)
+        (fun i _ h => hpre i (by omega) h) (fun i h _ => hsh i h (by omega))
+      have hp0 : wstk'[p]? = some w0' := by rw [hpre p (Nat.le_refl p) (by omega), hw0']
+      have hp1 : wstk'[p + 1]? = some cr' := by rw [hpre (p + 1) (by omega) (by omega), hw1']
+      refine ⟨(w0', cr') :: pre, post, ?_, ?_⟩
+      · rw [show rem' + 2 = (rem' + 1) + 1 by omega, arenaWatchLargePairs_succ]
+        simp [hw0', hw1', hlg', h1]
+      · rw [show rem' + 2 - 2 = (rem' - 2 + 1) + 1 by omega, arenaWatchLargePairs_succ]
+        simp [hp0, hp1, hlg', h2]
+
 end LeanQbe.T.Examples.Kissat.Proofs.Watch

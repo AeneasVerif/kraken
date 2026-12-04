@@ -104,6 +104,18 @@ private theorem arenaClauseRefs_eq_legacy (k : FullCoreState) :
     arenaClauseRefs k.arena k.arena_len = fullArenaClauseRefsCore k :=
   arenaScanRefs_eq_legacy k.arena k.arena_len 0 k.arena_len
 
+private theorem arenaWatchLargePairs_eq_legacy (wstk : List (BitVec 32)) :
+    ∀ rem p,
+      Spec.Arena.arenaWatchLargePairs wstk p rem = Proof.Spec.watchLargePairs wstk p rem
+  | 0, _ => rfl
+  | rem + 1, p => by
+    unfold Spec.Arena.arenaWatchLargePairs Proof.Spec.watchLargePairs
+    split
+    · cases rem with
+      | zero => rfl
+      | succ rem' => dsimp only; rw [arenaWatchLargePairs_eq_legacy wstk rem' (p + 2)]
+    · exact arenaWatchLargePairs_eq_legacy wstk rem (p + 1)
+
 private theorem ofNat64_toNat_of_lt {n : Nat} (h : n < 2 ^ 64) :
     (BitVec.ofNat 64 n).toNat = n := by
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
@@ -580,7 +592,7 @@ theorem unwatchLarge_legacy_le :
     hb, arrLensOk_of_legacy hlen watchBaseArrs,
     hcv.symm ▸ hwl.symm ▸ watchStackLayout_of_legacy hlay,
     by simpa only [sep_assoc] using hm, ?_⟩
-  intro wvec' wstk' wu' m' _ _ hlens' hlay' hmode hm'
+  intro wvec' wstk' wu' m' _ _ hlens' hlay' hmode hsub_p hno_cr hm'
   let s0 : FullState :=
     { s with core := { s.core with wvec := wvec', wstk := wstk' } }
   let s' : FullState :=
@@ -600,22 +612,36 @@ theorem unwatchLarge_legacy_le :
       rfl rfl hwl.symm rfl rfl rfl rfl hin hout
   have hlay_leg : Proof.Spec.WatchStackLayout s'.core :=
     watchStackLayout_to_legacy (hcv ▸ hwl ▸ hlay')
+  have hal_lt30 : s.core.arena_len < 2 ^ 30 := by
+    have := c.harena; unfold dimacsBound at this; have := hlen.core_ok.arena_len_le; omega
   refine hQ wvec' wstk' wu' m' hlen' hlay_leg (fun F_cur hwF => ?_)
+    (fun hdm F_cur hwF l hl => ?_) (fun hlit hcr hdm F_cur hwF hnd => ?_)
     (close_fullMem_arrSet watchBaseArrs_nodup hhdr rfl hin hout hm')
-  exact modeWatchesInv_to_legacy (hcv ▸ hwl ▸ hmode F_cur s.core.arena_len s.core.arena
-    (hcv.symm ▸ hwl.symm ▸ modeWatchesInv_of_legacy hwF))
+  · exact modeWatchesInv_to_legacy (hcv ▸ hwl ▸ hmode F_cur s.core.arena_len s.core.arena
+      (hcv.symm ▸ hwl.symm ▸ modeWatchesInv_of_legacy hwF))
+  · have hs_res := hsub_p hdm F_cur s.core.arena_len s.core.arena hal_lt30
+      (hcv.symm ▸ hwl.symm ▸ watchesInv_of_legacy hwF) l (hcv ▸ hl)
+    simpa only [toArrVals, Spec.Dense.watchOff, Spec.Dense.watchSize, fullWatchOff, fullWatchSize,
+      fullWatchOffCore, fullWatchSizeCore, arenaWatchLargePairs_eq_legacy] using hs_res
+  · have hs_cr := hno_cr (hcv ▸ hlit) hcr hdm F_cur s.core.arena_len s.core.arena hal_lt30
+      (hcv.symm ▸ hwl.symm ▸ watchesInv_of_legacy hwF) (by
+        simpa only [toArrVals, Spec.Dense.watchOff, Spec.Dense.watchSize, fullWatchOff,
+          fullWatchSize, fullWatchOffCore, fullWatchSizeCore, arenaWatchLargePairs_eq_legacy]
+          using hnd)
+    simpa only [toArrVals, Spec.Dense.watchOff, Spec.Dense.watchSize, fullWatchOff, fullWatchSize,
+      fullWatchOffCore, fullWatchSizeCore, arenaWatchLargePairs_eq_legacy] using hs_cr
 
 /-- `9`: `kissat_has_binary`. -/
 theorem hasBinary_legacy_le :
     fullHasBinSpec.Le hasBinarySpec := by
-  rintro ⟨hp, a, b, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, hw, hm, hQ⟩
+  rintro ⟨hp, a, b, ⟨⟩⟩ m Q X ⟨c, F0, F_cur, s, R, rfl, hlen, ⟨oom0, hw⟩, hm, hQ⟩
   obtain ⟨_, _, _, _, _, hcv, _, hwl, _, _⟩ := hdr_toNat_eqs c s hlen
   rw [fullMem_carve_arrSet c s watchBaseArrs watchBaseArrs_nodup] at hm
   refine ⟨toFullHdr c s, F_cur, s.core.arena_len, s.core.arena, toArrVals s,
     ArrSet (toFullHdr c s) (ArrayFieldTag.all.filter (· ∉ watchBaseArrs)) (toArrVals s) ⋆
       c.pad ⋆ R,
     watchHdrBounds_of_legacy hlen, arrLensOk_of_legacy hlen watchBaseArrs,
-    hcv.symm ▸ hwl.symm ▸ modeWatchesInv_of_legacy hw.watches,
+    hcv.symm ▸ hwl.symm ▸ modeWatchesInv_of_legacy (k := { s.core with oom := oom0 }) hw.watches,
     by simpa only [sep_assoc] using hm, fun ok hok => hQ ok ?_⟩
   intro ht
   obtain ⟨ha, hb, hne, hopp, hent⟩ := hok ht
@@ -634,7 +660,7 @@ theorem removeBinaryWatch_legacy_le :
     hb, arrLensOk_of_legacy hlen watchBaseArrs,
     fun hlt => hwl.symm ▸ hbd (hcv ▸ hlt),
     by simpa only [sep_assoc] using hm, ?_⟩
-  intro wvec' wstk' wu' m' _ _ hlens' hlit hoth hstk hwsl hdwsl hlay_fn hmode_fn hm'
+  intro wvec' wstk' wu' m' _ _ hlens' hlit hoth hstk hwsl hdwsl hlay_fn hmode_fn hsub_p hm'
   let s0 : FullState :=
     { s with core := { s.core with wvec := wvec', wstk := wstk' } }
   let s' : FullState :=
@@ -665,6 +691,11 @@ theorem removeBinaryWatch_legacy_le :
     (fun F_cur hmF => modeWatchesInv_to_legacy
       (hcv ▸ hwl ▸ hmode_fn F_cur s.core.arena_len s.core.arena
         (hcv.symm ▸ hwl.symm ▸ modeWatchesInv_of_legacy hmF)))
+    (fun F_cur hw => by
+      have hs_res := hsub_p F_cur s.core.arena_len s.core.arena
+        (hcv.symm ▸ watchSliceOk_of_legacy hw)
+      simpa only [toArrVals, Spec.Dense.watchOff, Spec.Dense.watchSize, fullWatchOff, fullWatchSize,
+        fullWatchOffCore, fullWatchSizeCore, arenaWatchLargePairs_eq_legacy] using hs_res)
     (close_fullMem_arrSet watchBaseArrs_nodup hhdr rfl hin hout hm')
 
 /-- `11`: `kissat_delete_binary`. -/
@@ -724,7 +755,7 @@ theorem prioritizeBinaries_legacy_le :
     hb, arrLensOk_of_legacy hlen prioBinArrs, hdm,
     hcv.symm ▸ hwl.symm ▸ watchesInv_of_legacy hwat0,
     by simpa only [sep_assoc] using hm, ?_⟩
-  intro ok wstk' scr' m' _ hlens' hwat' hm'
+  intro ok wstk' scr' m' _ hlens' hwat' hlg' hm'
   let s' : FullState :=
     { core := { s.core with wstk := wstk' }
       scratch := { s.scratch with scratch_buf := scr' } }
@@ -740,11 +771,17 @@ theorem prioritizeBinaries_legacy_le :
   have hwat_leg : Proof.Spec.ModeWatchesInv F_cur s'.core := by
     simp only [Proof.Spec.ModeWatchesInv, s', hdm, ↓reduceIte]
     exact watchesInv_to_legacy (hcv ▸ hwl ▸ hwat')
+  have hbcp' : FullBcpInv s'.core :=
+    hw.bcp_ok.with_wstk rfl rfl rfl rfl fun _ l hl => by
+      have h_eq := hlg' l (hcv ▸ hl)
+      simp only [s', fullWatchOffCore, fullWatchSizeCore, arenaWatchLargePairs_eq_legacy] at h_eq ⊢
+      exact ⟨fun _ hm => h_eq ▸ hm, h_eq ▸ (hw.bcp_ok.watch_ok hdm l hl).1⟩
   have hw' : FullWitnessInv c F0 F_cur s'.core :=
     { hw with
       arena := ⟨hw.arena.len_ok, hw.arena.refs_wf, hw.arena.shrk_term,
         hw.arena.lits_lt, hw.arena.entails⟩
-      watches := hwat_leg }
+      watches := hwat_leg
+      bcp_ok := hbcp' }
   have hinv' : FullSparseInvW c F0 F_cur s' := ⟨hlen', hw', hlm, hnd, hext, hdm⟩
   exact hQ ok wstk' scr' m' hinv'
     (close_fullMem_arrSet prioBinArrs_nodup hhdr rfl hin hout hm')

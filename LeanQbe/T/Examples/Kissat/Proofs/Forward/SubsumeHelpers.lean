@@ -269,9 +269,19 @@ public theorem sub_clear_subsume_bit {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur :
   have hwat' : ModeWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
       h.dense_mode ar' vs.watch_vec vs.watch_stk :=
     modeWatchesInv_congr_refs hrefs' hs.wit.watches
+  have hgb_eq : ((ar'[p]?.getD 0#32 &&& 0x00080000#32) != 0#32) =
+      ((vs.arena[p]?.getD 0#32 &&& 0x00080000#32) != 0#32) := by
+    have hwf := hs.wit.arena.refs_wf p href
+    have hlt : p < vs.arena.length := by have := hs.bounds.arena_len_le; rw [har_len]; omega
+    dsimp only [ar']
+    rw [List.getElem?_set_self hlt, Option.getD_some, hbits.1]
+    unfold arenaHdr; rfl
+  have hsrch' := arenaLargeSrchOk_set_hdr_pres hs.wit.arena href hs.wit.srch_ok hrefs'
+    (fun _ hne => List.getElem?_set_ne hne.symm) hgb_eq
   have hw' : CoreWitnessInv F0 F_cur h vs' :=
     coreWitnessInv_update_arena_watches_lvl0 hs.wit hs.frame.cur_level_zero rfl
       hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound rfl rfl rfl rfl rfl rfl ha' hwat'
+      hsrch'
   have hlen' : ArrLensOk h forwardSubArrs vs' := sub_lens_upd rfl hs.lens fun a _ => by
     cases a with
     | flags =>
@@ -320,8 +330,8 @@ public theorem sub_call_reconnect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   dsimp only [forwardReconnectIrredundantSpecWith, vals, Arg.val]
   refine ⟨h, F_cur, vs.values, vs.arena, vs.watch_vec, vs.watch_stk, vs.wsort,
     ArrSet h (forwardSubArrs.filter (· ∉ subReconnectArrs)) vs ⋆ R,
-    hrok, hs.wit.arena, hs.denseWatches hdm0, hs.nodup, sub_sep_arr5.mp hm, ?_⟩
-  intro oom' wl' wu' ag' ar' wvec' wstk' wsort' m' hrok' ha' hdw' hnd' hrefs' hm'
+    hrok, hs.wit.arena, hs.denseWatches hdm0, hs.nodup, hs.wit.srch_ok, sub_sep_arr5.mp hm, ?_⟩
+  intro oom' wl' wu' ag' ar' wvec' wstk' wsort' m' hrok' ha' hdw' hnd' hrefs' hsrch' hm'
   let h' := (((h.set_oom oom').set_wlen wl').set_wusable wu').set_arena_garbage ag'
   let vs' := { vs with arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
   have hfrStep : ForwardDenseFrame h h' :=
@@ -360,7 +370,8 @@ public theorem sub_call_reconnect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   exact hK h' vs' m' ⟨hs.frame.trans hfrStep, { hs.bounds with wlen_le := hrok'.wlen_le },
     ⟨hs.cap.red_cap_lt, hs.cap.scratch_cap_lt⟩, hlen',
     coreWitnessInv_update_arena_watches_lvl0 hs.wit hs.frame.cur_level_zero rfl
-      hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound rfl rfl rfl rfl rfl rfl ha' hmw',
+      hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound rfl rfl rfl rfl rfl rfl ha' hmw'
+      hsrch',
     hs.lm, hnd', hrefs'.trans hs.refs, hmem'⟩ rfl
 
 public theorem sub_call_dedup {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -511,8 +522,8 @@ public theorem sub_call_collect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   dsimp only [forwardCollectAndSortSpecWith, vals, Arg.val]
   refine ⟨h, F_cur, vs.values, vs.flags, vs.arena, vs.red_refs, vs.scratch_buf,
     ArrSet h (forwardSubArrs.filter (· ∉ subCollectArrs)) vs ⋆ R,
-    hcok, hs.wit.arena, hs.nodup, sub_sep_arr5.mp hm, ?_⟩
-  intro ncand ag' ar' rr' scr' m' hcok' ha' hnd' hrefs' hnc hrr hm'
+    hcok, hs.wit.arena, hs.nodup, hs.wit.srch_ok, sub_sep_arr5.mp hm, ?_⟩
+  intro ncand ag' ar' rr' scr' m' hcok' ha' hnd' hrefs' hsrch' hnc hrr hm'
   let h' := h.set_arena_garbage ag'
   let vs' := { vs with arena := ar', red_refs := rr', scratch_buf := scr' }
   have hwat' : ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
@@ -547,7 +558,8 @@ public theorem sub_call_collect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
      denseHdrBounds_set_arena_garbage hs.bounds ag',
      ⟨hs.cap.red_cap_lt, hs.cap.scratch_cap_lt⟩, hlen',
      coreWitnessInv_update_arena_watches_lvl0 hs.wit hs.frame.cur_level_zero rfl
-       hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound rfl rfl rfl rfl rfl rfl ha' hwat',
+       hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound rfl rfl rfl rfl rfl rfl ha' hwat'
+       hsrch',
      hs.lm, hnd', hrefs'.trans hs.refs, hmem'⟩ hnc hrr
 
 public theorem sub_call_flush_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -573,7 +585,7 @@ public theorem sub_call_flush_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
   refine ⟨h, vs.watch_vec, vs.watch_stk, vs.wsort,
     ArrSet h (forwardSubArrs.filter (· ∉ subFlushArrs)) vs ⋆ R,
     hfok, (hs.denseWatches hdm0).layout, sub_sep_arr3.mp hm, ?_⟩
-  intro wlen' wu' wvec' wstk' wsort' m' hfok' _ hmode' hm'
+  intro wlen' wu' wvec' wstk' wsort' m' hfok' _ _ hmode' hm'
   let h' := (h.set_wlen wlen').set_wusable wu'
   let vs' := { vs with watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
   have hlen' : ArrLensOk h' forwardSubArrs vs' := sub_lens_upd rfl hs.lens fun a _ => by
@@ -606,7 +618,7 @@ public theorem sub_call_flush_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
      ⟨hs.cap.red_cap_lt, hs.cap.scratch_cap_lt⟩, hlen',
      coreWitnessInv_update_arena_watches_lvl0 hs.wit hs.frame.cur_level_zero rfl
        hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound rfl rfl rfl rfl rfl rfl hs.wit.arena
-       (hmode' F_cur h.arena_len.toNat vs.arena hs.wit.watches),
+       (hmode' F_cur h.arena_len.toNat vs.arena hs.wit.watches) hs.wit.srch_ok,
      hs.lm, hs.nodup, hs.refs, hmem'⟩ rfl
 
 public theorem sub_call_check_clause {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -725,7 +737,7 @@ public theorem sub_call_connect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
      ⟨hs.cap.red_cap_lt, hs.cap.scratch_cap_lt⟩, hlen',
      coreWitnessInv_update_arena_watches_lvl0 hs.wit hs.frame.cur_level_zero rfl
        hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound rfl rfl rfl rfl rfl rfl hs.wit.arena
-       hmw',
+       hmw' hs.wit.srch_ok,
      hs.lm, hs.nodup, hs.refs, hmem'⟩ rfl
 
 public theorem sub_call_arena_next {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}

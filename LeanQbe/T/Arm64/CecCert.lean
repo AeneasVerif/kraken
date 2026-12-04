@@ -19,7 +19,7 @@ Derives host-generic `Defined` + `FnSpec`, concrete Kraken AArch64 `Eventually` 
 (`X0 = 20#64 → MiterEquiv`) and counterexample (`X0 = 10#64 → MiterNonEquiv`) soundness, and closed
 concrete-host machine-code non-vacuity runs (`cec_arm64_nv_accept_run`, `cec_arm64_nv_cex_run`)
 directly from the zero-recompilation modular certificate `Cec.Build.Arm64.Linked.cecCert`
-(`KLinked.kbCoreCert.append Core.cecCoreLC`, `519` fns, `0` externs, `0` exits, `0` `ModuleOk`
+(`KLinked.kbCoreCert.append Core.cecCoreLC`, `523` fns, `0` externs, `0` exits, `0` `ModuleOk`
 hypotheses), together with kernel-proven `cec_arm64_emit_eq` bridging `EmitData.{fns, hints}` to
 `cecCert`.
 -/
@@ -39,7 +39,7 @@ open LeanQbe.T.Examples.Cec.Proofs.FullNv
 open LeanQbe.T.Examples.Cec.LinkedPlanBridge
 open LeanQbe.T.Examples.Cec.Build.Arm64
 
-/-- Static signature legality for `Linked.cecMod` (`519` fns) under `armLegalTarget`. -/
+/-- Static signature legality for `Linked.cecMod` (`523` fns) under `armLegalTarget`. -/
 theorem cec_arm64_legalSigAll : LegalSigAll armLegalTarget Linked.cecMod.fns :=
   legalSigAll_of_check (by t_kernel_rfl)
 
@@ -47,15 +47,15 @@ theorem cec_arm64_legalSigAll : LegalSigAll armLegalTarget Linked.cecMod.fns :=
 theorem cec_arm64_bound_le : Linked.cecCert.bound "cec_check_bytes" ≤ 4096 :=
   Linked.cec_bound_le
 
-/-- Exact stack bound (`1776` B, `≤ 2048` B) for `"cec_check_bytes"` in `Linked.cecCert`. -/
-theorem cec_arm64_bound_eq : Linked.cecCert.bound "cec_check_bytes" = 1776 :=
+/-- Exact stack bound (`1824` B, `≤ 2048` B) for `"cec_check_bytes"` in `Linked.cecCert`. -/
+theorem cec_arm64_bound_eq : Linked.cecCert.bound "cec_check_bytes" = 1824 :=
   Linked.cec_bound_eq
 
 /-- Tight stack bound (`≤ 2048` B) for `"cec_check_bytes"` in `Linked.cecCert`. -/
 theorem cec_arm64_bound_le_2048 : Linked.cecCert.bound "cec_check_bytes" ≤ 2048 :=
   Linked.cec_bound_le_2048
 
-/-- Whole-module stack bound check (`≤ 4096` B across all `519` functions). -/
+/-- Whole-module stack bound check (`≤ 4096` B across all `523` functions). -/
 theorem cec_arm64_bounds_le : Linked.cecCert.bounds.all (fun p => Nat.ble p.2 4096) = true :=
   Linked.cec_bounds_le
 

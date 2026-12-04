@@ -17,8 +17,8 @@ public import LeanQbe.T.Examples.Cec.Build.Oracle.Amd64.Core
 /-!
 # Computable Emission Data for `Kissat + Bitblast Core + CEC Core` on SysV x64 (`EmitData`)
 
-Pure computable function list `fns` (`519` fns = `421` Kissat + `63` Bitblast Core + `35` CEC Core)
-and oracle hint list `hints` (`519` entries) with zero arch cert imports (`0` `Kissat.Build.Amd64`,
+Pure computable function list `fns` (`523` fns = `421` Kissat + `63` Bitblast Core + `39` CEC Core)
+and oracle hint list `hints` (`523` entries) with zero arch cert imports (`0` `Kissat.Build.Amd64`,
 `Bitblast.Build.Amd64.{Core,KLinked}`, or `Cec.Build.Amd64.Core` deps), linked directly to
 `Cec.Build.Amd64.Linked.cecCert` via `cec_emit_eq`.
 -/

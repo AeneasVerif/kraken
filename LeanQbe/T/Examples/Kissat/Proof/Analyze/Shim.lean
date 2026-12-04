@@ -46,7 +46,7 @@ private theorem fullOtfsInvW_of_failedLit_post {c : FullCfg} {F0 : CNF Nat}
     (hhdr0 : toFullHdr c s0 = h) (hhdr' : toFullHdr c s' = h') (hlen' : s'.LengthsOk c)
     (hin' : ∀ a ∈ failedLitArrays, (toArrVals s') a = vs' a)
     (hcv_eq : h'.cur_vars = h.cur_vars) (hal_eq : h'.arena_len = h.arena_len)
-    (hwl_eq : h'.wlen = h.wlen) (hel_eq : h'.extend_len = h.extend_len)
+    (hwl_eq : h'.wlen = h.wlen) (hoom_eq : h'.oom = h.oom) (hel_eq : h'.extend_len = h.extend_len)
     (hcl' : s'.core.cur_level = h'.cur_level.toNat)
     (hel' : s'.scratch.extend_len = h'.extend_len.toNat)
     (har' : vs'.arena = s0.core.arena) (hfd' : vs'.frame_dec = s0.core.frame_dec)
@@ -68,10 +68,10 @@ private theorem fullOtfsInvW_of_failedLit_post {c : FullCfg} {F0 : CNF Nat}
   have har_s' : s'.core.arena = s0.core.arena := (hin' .arena (by decide)).trans har'
   have hfd_s' : s'.core.frame_dec = s0.core.frame_dec := (hin' .frame_dec (by decide)).trans hfd'
   have hmk_s' : s'.core.mrk = vs'.mark := hin' .mark (by decide)
-  have hwt0 := sparseWatchesInv_of_legacy hlen0 hdm0 hw0.watches
+  have hwt0 := sparseWatchesInv_of_legacy hlen0 hdm0 hw0.watches hw0.bcp_ok
   have hwt' : SparseWatchesInv F_cur (toFullHdr c s') s'.core.arena s'.core.wvec s'.core.wstk := by
     rw [har_s', hwv, hws, hhdr']
-    exact sparseWatchesInv_congr_hdr hcv_eq hal_eq hwl_eq (hhdr0 ▸ hwt0)
+    exact sparseWatchesInv_congr_hdr hcv_eq hal_eq hwl_eq hoom_eq (hhdr0 ▸ hwt0)
   have hfd_ok' : FrameDecOk (toFullHdr c s') s'.core.frame_dec := fun L h1 hL => by
     rw [hfd_s', hhdr', hcv_eq, ← hhdr0]
     obtain ⟨hcv0, _, _, _, _, _, _⟩ := hdr_cur_toNat_eqs c s0 hlen0
@@ -104,7 +104,7 @@ private theorem fullSparseInvW_of_failedLit_post {c : FullCfg} {F0 : CNF Nat}
     (hhdr0 : toFullHdr c s0 = h) (hhdr' : toFullHdr c s' = h') (hlen' : s'.LengthsOk c)
     (hin' : ∀ a ∈ failedLitArrays, (toArrVals s') a = vs' a)
     (hcv_eq : h'.cur_vars = h.cur_vars) (hal_eq : h'.arena_len = h.arena_len)
-    (hwl_eq : h'.wlen = h.wlen) (hel_eq : h'.extend_len = h.extend_len)
+    (hwl_eq : h'.wlen = h.wlen) (hoom_eq : h'.oom = h.oom) (hel_eq : h'.extend_len = h.extend_len)
     (hcl' : s'.core.cur_level = h'.cur_level.toNat)
     (hel' : s'.scratch.extend_len = h'.extend_len.toNat)
     (har' : vs'.arena = s0.core.arena) (hfd' : vs'.frame_dec = s0.core.frame_dec)
@@ -115,17 +115,17 @@ private theorem fullSparseInvW_of_failedLit_post {c : FullCfg} {F0 : CNF Nat}
     (hs : FailedLitSparseCoreInvW F0 F_cur h' vs') :
     FullSparseInvW c F0 F_cur s' := by
   have hotfs := fullOtfsInvW_of_failedLit_post (Or.inr ⟨cut, hc0⟩) hhdr0 hhdr' hlen' hin'
-    hcv_eq hal_eq hwl_eq hel_eq hcl' hel' har' hfd' hmz' hcl_le hwv hws hlm hll
+    hcv_eq hal_eq hwl_eq hoom_eq hel_eq hcl' hel' har' hfd' hmz' hcl_le hwv hws hlm hll
     hs.toFailedLitOtfsCoreInvW
   obtain ⟨hlen0, hw0, _, _, _, hdm0⟩ := hc0
   have hcl_s0 := hdr_cur_level_toNat hlen0 hw0.cur_level_le
   have hcl_hdr' : (toFullHdr c s').cur_level.toNat = s'.core.cur_level := by rw [hhdr', hcl']
   have har_s' : s'.core.arena = s0.core.arena := (hin' .arena (by decide)).trans har'
   have hfd_s' : s'.core.frame_dec = s0.core.frame_dec := (hin' .frame_dec (by decide)).trans hfd'
-  have hwt0 := sparseWatchesInv_of_legacy hlen0 hdm0 hw0.watches
+  have hwt0 := sparseWatchesInv_of_legacy hlen0 hdm0 hw0.watches hw0.bcp_ok
   have hwt' : SparseWatchesInv F_cur (toFullHdr c s') s'.core.arena s'.core.wvec s'.core.wstk := by
     rw [har_s', hwv, hws, hhdr']
-    exact sparseWatchesInv_congr_hdr hcv_eq hal_eq hwl_eq (hhdr0 ▸ hwt0)
+    exact sparseWatchesInv_congr_hdr hcv_eq hal_eq hwl_eq hoom_eq (hhdr0 ▸ hwt0)
   have hfd_ok' : FrameDecOk (toFullHdr c s') s'.core.frame_dec := fun L h1 hL => by
     rw [hfd_s', hhdr', hcv_eq, ← hhdr0]
     obtain ⟨hcv0, _, _, _, _, _, _⟩ := hdr_cur_toNat_eqs c s0 hlen0
@@ -242,7 +242,7 @@ public theorem legacy_failedLit_of_framed {Γ : Env}
   have hcl_s := hdr_cur_level_toNat hlen hcut.2.1.cur_level_le
   refine hWp c s (c.hdr, ()) m Q X ⟨F0, F_cur, cut, toFullHdr c s, ext, toArrVals s, R,
     failedLitPre_of_legacy hcfg hext hcut hpos hcf,
-    sparseWatchesInv_of_legacy hlen hcut.2.2.2.2.2 hcut.2.1.watches,
+    sparseWatchesInv_of_legacy hlen hcut.2.2.2.2.2 hcut.2.1.watches hcut.2.1.bcp_ok,
     open_failedLitM6 hlen rfl rfl rfl rfl rfl hm, ?_⟩
   intro r h' ext' vs' m' hpst hm'
   obtain ⟨s', _, hhdr', hlen', hin', hcv', _, _, _, _, _, _, hcl', hel', hfl', _, hdm',
@@ -251,16 +251,16 @@ public theorem legacy_failedLit_of_framed {Γ : Env}
     ⟨hpst.ret_cases, by rw [hcv', hpst.cur_vars_eq, hcv_s], hfl'.trans hpst.fuel_eq, hw2',
      fun h20 => let ⟨hu, ho⟩ := hpst.on_20 h20
        ⟨hu, fullOtfsInvW_of_failedLit_post (Or.inr ⟨cut, hcut⟩) rfl hhdr' hlen' hin'
-          hpst.cur_vars_eq hpst.arena_len_eq hpst.wlen_eq hpst.extend_len_eq hcl' hel'
+          hpst.cur_vars_eq hpst.arena_len_eq hpst.wlen_eq hpst.oom_eq hpst.extend_len_eq hcl' hel'
           hpst.arena_eq hpst.frame_dec_eq hpst.mrk_zero hpst.cur_level_le hwv' hws' hlm' hll' ho,
         by rw [hcl', ← hcl_s]; exact hpst.cur_level_le, hdm'.trans hpst.dense_mode_eq⟩,
      fun h0 => fullOtfsInvW_of_failedLit_post (Or.inr ⟨cut, hcut⟩) rfl hhdr' hlen' hin'
-       hpst.cur_vars_eq hpst.arena_len_eq hpst.wlen_eq hpst.extend_len_eq hcl' hel'
+       hpst.cur_vars_eq hpst.arena_len_eq hpst.wlen_eq hpst.oom_eq hpst.extend_len_eq hcl' hel'
        hpst.arena_eq hpst.frame_dec_eq hpst.mrk_zero hpst.cur_level_le hwv' hws' hlm' hll'
        (hpst.on_0 h0),
      fun h1 => let ⟨hs', hclt⟩ := hpst.on_1 h1
        ⟨fullSparseInvW_of_failedLit_post hcut rfl hhdr' hlen' hin'
-          hpst.cur_vars_eq hpst.arena_len_eq hpst.wlen_eq hpst.extend_len_eq hcl' hel'
+          hpst.cur_vars_eq hpst.arena_len_eq hpst.wlen_eq hpst.oom_eq hpst.extend_len_eq hcl' hel'
           hpst.arena_eq hpst.frame_dec_eq hpst.mrk_zero hpst.cur_level_le hwv' hws' hlm' hll' hs',
         by rw [hcl', ← hcl_s]; exact hclt⟩⟩ hm_out
 
@@ -270,11 +270,11 @@ public theorem legacy_analyze_of_framed_body {Γ : Env} {body : Func [i64] [i64]
       Func.wp Γ body a m Q X) :
     ∀ a m Q X, Proof.Analyze.Spec.analyzeSpec a m Q X →
       Func.wp Γ body a m Q X := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨c, ext, s, ⟨F0, F_cur⟩, R, rfl, hcfg, hext, hlen, ⟨hsp, hcf⟩, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨c, ext, s, ⟨F0, F_cur⟩, R, rfl, hcfg, hext, hlen, ⟨hoom, hsp, hcf⟩, hm, hQ⟩
   obtain ⟨hcv_s, _, _, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
   have hcl_s := hdr_cur_level_toNat hlen hsp.2.1.cur_level_le
   refine hWp c (c.hdr, ()) m Q X ⟨F0, F_cur, toFullHdr c s, ext, toArrVals s, R,
-    ⟨analyzeSparseInvW_of_legacy hcfg hext hsp, learnConflictOkW_of_legacy hlen hcf⟩,
+    ⟨hoom, analyzeSparseInvW_of_legacy hcfg hext hsp, learnConflictOkW_of_legacy hlen hcf⟩,
     open_analyzeM6 hlen hm, ?_⟩
   intro r h' ext' vs' m' hpst hm'
   have hotfs' := hpst.otfsInvW
@@ -331,16 +331,16 @@ public theorem failedLit_legacy_le :
     ⟨hpst.ret_cases, by rw [hcv', hpst.cur_vars_eq, hcv_s], hfl'.trans hpst.fuel_eq, hw2',
      fun h20 => let ⟨hu, ho⟩ := hpst.on_20 h20
        ⟨hu, fullOtfsInvW_of_failedLit_post (Or.inr ⟨cut, hcut⟩) rfl hhdr' hlen' hin'
-          hpst.cur_vars_eq hpst.arena_len_eq hpst.wlen_eq hpst.extend_len_eq hcl' hel'
+          hpst.cur_vars_eq hpst.arena_len_eq hpst.wlen_eq hpst.oom_eq hpst.extend_len_eq hcl' hel'
           hpst.arena_eq hpst.frame_dec_eq hpst.mrk_zero hpst.cur_level_le hwv' hws' hlm' hll' ho,
         by rw [hcl', ← hcl_s]; exact hpst.cur_level_le, hdm'.trans hpst.dense_mode_eq⟩,
      fun h0 => fullOtfsInvW_of_failedLit_post (Or.inr ⟨cut, hcut⟩) rfl hhdr' hlen' hin'
-       hpst.cur_vars_eq hpst.arena_len_eq hpst.wlen_eq hpst.extend_len_eq hcl' hel'
+       hpst.cur_vars_eq hpst.arena_len_eq hpst.wlen_eq hpst.oom_eq hpst.extend_len_eq hcl' hel'
        hpst.arena_eq hpst.frame_dec_eq hpst.mrk_zero hpst.cur_level_le hwv' hws' hlm' hll'
        (hpst.on_0 h0),
      fun h1 => let ⟨hs', hclt⟩ := hpst.on_1 h1
        ⟨fullSparseInvW_of_failedLit_post hcut rfl hhdr' hlen' hin'
-          hpst.cur_vars_eq hpst.arena_len_eq hpst.wlen_eq hpst.extend_len_eq hcl' hel'
+          hpst.cur_vars_eq hpst.arena_len_eq hpst.wlen_eq hpst.oom_eq hpst.extend_len_eq hcl' hel'
           hpst.arena_eq hpst.frame_dec_eq hpst.mrk_zero hpst.cur_level_le hwv' hws' hlm' hll' hs',
         by rw [hcl', ← hcl_s]; exact hclt⟩⟩ hm_out
 
@@ -423,12 +423,12 @@ public theorem analyzeReasons_legacy_le :
 
 public theorem analyzeCore_legacy_le :
     Proof.Analyze.Spec.analyzeSpec.Le Spec.Analyze.analyzeCoreSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨c, ext, s, ⟨F0, F_cur⟩, R, rfl, hcfg, hext, hlen, ⟨hsp, hcf⟩, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨c, ext, s, ⟨F0, F_cur⟩, R, rfl, hcfg, hext, hlen, ⟨hoom, hsp, hcf⟩, hm, hQ⟩
   obtain ⟨hcv_s, _, _, _, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
   have hcl_s := hdr_cur_level_toNat hlen hsp.2.1.cur_level_le
   refine ⟨F0, F_cur, toFullHdr c s, ext, toArrVals s,
     analyzeExtraFrame c c.hdr (toFullHdr c s) ⋆ R,
-    ⟨analyzeSparseInvW_of_legacy hcfg hext hsp, learnConflictOkW_of_legacy hlen hcf⟩,
+    ⟨hoom, analyzeSparseInvW_of_legacy hcfg hext hsp, learnConflictOkW_of_legacy hlen hcf⟩,
     by rw [← sep_assoc]; exact open_analyzeM6 hlen hm, ?_⟩
   intro r h' ext' vs' m' hpst hm'
   have hotfs' := hpst.otfsInvW

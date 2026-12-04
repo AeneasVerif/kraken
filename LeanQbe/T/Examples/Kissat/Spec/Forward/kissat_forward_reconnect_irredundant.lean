@@ -33,6 +33,7 @@ irredundant large clauses into dense watch lists, modifying only `oom`, `wlen`, 
       ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar ∧
       DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat ar wvec wstk ∧
       ArenaVarsNodup h.arena_len.toNat ar ∧
+      Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar h.arena_len.toNat) ar ∧
       (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.arena ar ⋆
         array (t := i32) h.watch_vec wvec ⋆ array (t := i32) h.watch_stk wstk ⋆
         array (t := i32) h.wsort wsort ⋆ R) m ∧
@@ -44,6 +45,7 @@ irredundant large clauses into dense watch lists, modifying only `oom`, `wlen`, 
         DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wlen'.toNat ar' wvec' wstk' →
         ArenaVarsNodup h.arena_len.toNat ar' →
         arenaClauseRefs ar' h.arena_len.toNat = arenaClauseRefs ar h.arena_len.toNat →
+        Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar' h.arena_len.toNat) ar' →
         (Eq (h'.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.arena ar' ⋆
           array (t := i32) h.watch_vec wvec' ⋆ array (t := i32) h.watch_stk wstk' ⋆
           array (t := i32) h.wsort wsort' ⋆ R) m' →

@@ -74,7 +74,7 @@ public theorem viv_commit_cw_with_watches {F0 : CNF Nat} {F_cur : List (List Nat
     (hmw : ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
       h'.dense_mode vs'.arena vs'.watch_vec vs'.watch_stk) :
     CoreWitnessInv F0 F_cur h' vs' := by
-  refine CoreWitnessInv.mk ?_ hinc ?_ hmw ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+  refine CoreWitnessInv.mk ?_ hinc ?_ hmw ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   · rw [hcv]; exact hcw.ext_sound
   · rw [hcv, hal, har]; exact hcw.arena
   · rw [hcl, hte]; exact hcw.cur_level_le
@@ -105,6 +105,7 @@ public theorem viv_commit_cw_with_watches {F0 : CNF Nat} {F_cur : List (List Nat
     rw [htrl, hrsn, har]
     rw [hte] at hi
     exact hcw.reason_lit_mem idx hi
+  · rw [har, hal]; exact hcw.srch_ok
 
 public theorem viv_commit_word_off_sub1 (x y : BitVec 32)
     (hy3 : 3 ≤ y.toNat) (hbd : x.toNat + 3 + y.toNat < 2 * dimacsBound) :
@@ -302,9 +303,45 @@ public theorem viv_commit_shrink_cw
       · intro j hj; exact hout_r (r + 3 + j) (by omega) (by omega)
     exact ⟨hlits_r, hgarb_r⟩
   have hmw' := viv_modeWatchesInv_with_refs hcw2.watches hdm2 hglue.2.2
+  have harf_srch : ar_final[cref + 1]? = some 2#32 := by
+    rw [harf_eq, List.getElem?_set_ne (by omega)]
+    by_cases h0 : arenaHdr vs2.arena cref &&& 8388608#32 = 0#32
+    · rw [ite_eq_left_of_eq_true _ _ (eq_true h0), List.getElem?_set_ne (by omega),
+        List.getElem?_set_self (by simp [harL_len]; omega)]
+    · rw [ite_eq_right_of_eq_false _ _ (eq_false h0),
+        List.getElem?_set_self (by simp [harL_len]; omega)]
+  have hsrch' : arenaLargeSrchOk (arenaClauseRefs ar_final h2.arena_len.toNat) ar_final := by
+    intro r hr hng
+    rw [hglue.2.2] at hr
+    by_cases hrc : r = cref
+    · subst hrc
+      change 2 ≤ (ar_final[r + 1]?.getD 0#32).toNat ∧
+        (ar_final[r + 1]?.getD 0#32).toNat < arenaClauseSize ar_final r
+      rw [harf_srch]; unfold arenaClauseSize; rw [harf_sz]
+      simp only [Option.getD_some, BitVec.toNat_ofNat]
+      rw [Nat.mod_eq_of_lt (by omega : nsz < 2 ^ 32)]
+      exact ⟨by decide, by omega⟩
+    · have hwf_r := hcw2.arena.refs_wf r hr
+      have hwf_c := hcw2.arena.refs_wf cref href
+      have hdisj_rc := Forward.arenaRefs_disjoint hr href hrc
+      have hout_r : ∀ q, r ≤ q → q < r + 3 + arenaClauseSize vs2.arena r →
+          ar_final[q]? = vs2.arena[q]? := by
+        intro q hq1 hq2
+        apply hout_fin
+        rcases hdisj_rc with hrc' | hcr'
+        · left; omega
+        · right; omega
+      have hgb0 : ((vs2.arena[r]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false := by
+        change arenaClauseGarb vs2.arena r = false; rw [← (hdisj r hr hrc).2]; exact hng
+      have hs1 : ar_final[r + 1]? = vs2.arena[r + 1]? := hout_r (r + 1) (by omega) (by omega)
+      have hsz_r : arenaClauseSize ar_final r = arenaClauseSize vs2.arena r := by
+        unfold arenaClauseSize; rw [hout_r (r + 2) (by omega) (by omega)]
+      change 2 ≤ (ar_final[r + 1]?.getD 0#32).toNat ∧
+        (ar_final[r + 1]?.getD 0#32).toNat < arenaClauseSize ar_final r
+      rw [hs1, hsz_r]; exact hcw2.srch_ok r hr hgb0
   have hcw' : CoreWitnessInv F0 F_cur h2 vs' := viv_cw_update_arena_watches hcw2 hna2
     rfl rfl rfl rfl (fun hinc => hcw2.inconsistent_sound hinc) rfl rfl rfl rfl rfl rfl
-    hglue.2.2 hdisj hglue.1 hmw'
+    hglue.2.2 hdisj hglue.1 hmw' hsrch'
   have hlen'2 := viv_arrLensOk_set_arena hlen2 (by rw [hlen', har2_cap])
   have href' : cref ∈ arenaClauseRefs ar_final h2.arena_len.toNat := by
     rw [hglue.2.2]; exact href

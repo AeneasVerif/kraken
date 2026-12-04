@@ -9,6 +9,7 @@
 //   3. Per-compare-point output discharge (`OP_EQUIV_SAT`) followed by `OP_OUTPUT_SAT`.
 
 #include "cec_cdcl.hpp"
+#include "cec_sim_cut.hpp"
 #include "cec_wire.hpp"
 
 #include <bit>
@@ -36,9 +37,16 @@ struct SweepConfig {
   uint64_t merge_budget = 4000ULL;
   uint64_t out_budget = 200000ULL;
   uint32_t sim_words = 8u;
+  uint32_t sim_max_cut = kCecSimMaxCut;
+  uint32_t kitten_tick_cap = 0u;
   uint32_t cut_limit = 8192u;
   bool quiet = false;
 };
+
+inline uint32_t equiv_sat_flags(uint32_t tick_cap, bool ref_is_orig) {
+  const uint32_t cap = std::min(tick_cap, 1048576u);
+  return (cap << 1) | (ref_is_orig ? 1u : 0u);
+}
 
 uint64_t splitmix64(uint64_t& x) {
   uint64_t z = (x += 0x9E3779B97F4A7C15ULL);
@@ -565,8 +573,10 @@ bool run_sweeper(const CecProb& prob, const SweepConfig& cfg, Ceh2Writer& writer
   }
 
   ConeScratch scratch;
+  SimCutScratch sim_scratch;
   uint32_t cur = prob.n_pi + 1u;
   const bool do_fraig = (cfg.mode == "fraig");
+  const uint32_t sat_flags = equiv_sat_flags(cfg.kitten_tick_cap, false);
 
   for (uint32_t g = prob.n_pi + 1u; g < orig_len; ++g) {
     const auto [l0, l1] = prob.gates[g - (prob.n_pi + 1u)];
@@ -596,6 +606,31 @@ bool run_sweeper(const CecProb& prob, const SweepConfig& cfg, Ceh2Writer& writer
       if (cex_mask != 0ULL && t_cex != cex_val(r_w)) {
         continue;
       }
+      if (cfg.sim_max_cut > 0u) {
+        const auto sim_res =
+            verify_equiv_sim(waig, sim_scratch, t_w, r_w, cfg.sim_max_cut);
+        if (sim_res.status == SimCutStatus::Proved) {
+          if (cur < g + 1u) {
+            writer.add_strash(g + 1u);
+            cur = g + 1u;
+          }
+          writer.add_equiv_sim(g, r_w, 0u, sim_res.cut_nodes, sim_res.cone_nodes);
+          subst[g] = r_w;
+          ++merges_out;
+          merged = true;
+          break;
+        }
+        if (sim_res.status == SimCutStatus::CexPi) {
+          if (verify_cex_on_orig(prob, sim_res.pi_bits)) {
+            writer.clear();
+            writer.add_cex_pi(pack_pi_cex(prob.n_pi, sim_res.pi_bits));
+            status_out = "SAT_SWEEP";
+            return true;
+          }
+          record_pi_cex(sim_res.pi_bits);
+          continue;
+        }
+      }
       auto res = verify_equiv_sat(waig, scratch, t_w, r_w,
                                   cfg.cut_limit, cfg.merge_budget);
       if (res.status == SatStatus::Unsat) {
@@ -603,7 +638,7 @@ bool run_sweeper(const CecProb& prob, const SweepConfig& cfg, Ceh2Writer& writer
           writer.add_strash(g + 1u);
           cur = g + 1u;
         }
-        writer.add_equiv_sat(g, r_w, 0u, res.cone);
+        writer.add_equiv_sat(g, r_w, sat_flags, res.cone);
         subst[g] = r_w;
         ++merges_out;
         merged = true;
@@ -635,6 +670,34 @@ bool run_sweeper(const CecProb& prob, const SweepConfig& cfg, Ceh2Writer& writer
       const uint32_t nl = subst[ol >> 1] ^ (ol & 1u);
       const uint32_t nr = subst[or_ >> 1] ^ (or_ & 1u);
       if (nl == nr) continue;
+      if (cfg.sim_max_cut > 0u) {
+        const auto sim_res =
+            verify_equiv_sim(waig, sim_scratch, nl, nr, cfg.sim_max_cut);
+        if (sim_res.status == SimCutStatus::CexPi) {
+          if (verify_cex_on_orig(prob, sim_res.pi_bits)) {
+            writer.clear();
+            writer.add_cex_pi(pack_pi_cex(prob.n_pi, sim_res.pi_bits));
+            status_out = "SAT_OUTPUT";
+            return true;
+          }
+        } else if (sim_res.status == SimCutStatus::Proved) {
+          if ((ol >> 1) > prob.n_pi) {
+            const uint32_t tgt = ol >> 1;
+            const uint32_t rw = nr ^ (ol & 1u);
+            writer.add_equiv_sim(tgt, rw, 0u, sim_res.cut_nodes, sim_res.cone_nodes);
+            subst[tgt] = rw;
+            ++merges_out;
+            continue;
+          } else if ((or_ >> 1) > prob.n_pi) {
+            const uint32_t tgt = or_ >> 1;
+            const uint32_t rw = nl ^ (or_ & 1u);
+            writer.add_equiv_sim(tgt, rw, 0u, sim_res.cut_nodes, sim_res.cone_nodes);
+            subst[tgt] = rw;
+            ++merges_out;
+            continue;
+          }
+        }
+      }
       auto res = verify_equiv_sat(waig, scratch, nl, nr,
                                   cfg.cut_limit, cfg.out_budget);
       if (res.status == SatStatus::Sat && res.has_cex) {
@@ -648,13 +711,13 @@ bool run_sweeper(const CecProb& prob, const SweepConfig& cfg, Ceh2Writer& writer
         if ((ol >> 1) > prob.n_pi) {
           const uint32_t tgt = ol >> 1;
           const uint32_t rw = nr ^ (ol & 1u);
-          writer.add_equiv_sat(tgt, rw, 0u, res.cone);
+          writer.add_equiv_sat(tgt, rw, sat_flags, res.cone);
           subst[tgt] = rw;
           ++merges_out;
         } else if ((or_ >> 1) > prob.n_pi) {
           const uint32_t tgt = or_ >> 1;
           const uint32_t rw = nl ^ (or_ & 1u);
-          writer.add_equiv_sat(tgt, rw, 0u, res.cone);
+          writer.add_equiv_sat(tgt, rw, sat_flags, res.cone);
           subst[tgt] = rw;
           ++merges_out;
         }
@@ -703,6 +766,7 @@ bool run_sweeper(const CecProb& prob, const SweepConfig& cfg, Ceh2Writer& writer
 void print_usage() {
   std::cerr << "usage: cec_sweep_gen <problem.cec2> <hints.ceh2> "
             << "[--mode fraig|mono|empty] [--seed N] [--sim-words N] "
+            << "[--sim-max-cut N] [--kitten-tick-cap N] "
             << "[--merge-budget N] [--out-budget N] [-q|--quiet]\n";
 }
 
@@ -746,6 +810,20 @@ int main(int argc, char** argv) {
         return 2;
       }
       cfg.sim_words = static_cast<uint32_t>(sw);
+    } else if (arg == "--sim-max-cut" && i + 1 < argc) {
+      uint64_t mc = 0;
+      if (!parse_u64_arg(argv[++i], mc) || mc > kCecSimMaxCut) {
+        std::cerr << "cec_sweep_gen: --sim-max-cut expects integer in [0, 12]\n";
+        return 2;
+      }
+      cfg.sim_max_cut = static_cast<uint32_t>(mc);
+    } else if (arg == "--kitten-tick-cap" && i + 1 < argc) {
+      uint64_t tc = 0;
+      if (!parse_u64_arg(argv[++i], tc) || tc > 1048576ULL) {
+        std::cerr << "cec_sweep_gen: --kitten-tick-cap expects integer in [0, 1048576]\n";
+        return 2;
+      }
+      cfg.kitten_tick_cap = static_cast<uint32_t>(tc);
     } else if (arg == "--merge-budget" && i + 1 < argc) {
       if (!parse_u64_arg(argv[++i], cfg.merge_budget)) {
         std::cerr << "cec_sweep_gen: invalid --merge-budget\n";

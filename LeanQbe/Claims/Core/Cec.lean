@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Cec.Proofs.Full
 public import LeanQbe.T.Examples.Cec.KissatLink
 public import LeanQbe.T.Examples.Cec.Proofs.FullNv
+public import LeanQbe.T.Examples.Cec.Proofs.FullNvKitten
 
 /-!
 # CEC v2 Kitten+Kissat Combinational Equivalence Checker (`LeanQbe/Claims/Core/Cec.lean`)
@@ -14,14 +15,14 @@ public import LeanQbe.T.Examples.Cec.Proofs.FullNv
 **Assurance Level:** **QBE** (arch-free C0 typed-IR `ModuleOk` and `Func.wp` soundness).
 
 ## Plain-English Claim
-1. `cec_moduleOk` & `cecCoreModule_wf`: The `35`-function CEC v2 C0 core module (`cecCoreModule`,
+1. `cec_moduleOk` & `cecCoreModule_wf`: The `39`-function CEC v2 C0 core module (`cecCoreModule`,
    `12` typed externs into Bitblast Core + Kissat/Kitten, `0` LRAT externs, `0` exits) satisfies
    `ModuleOk cecEnv cecCoreModule` and structural `Fn.Wf` for every function (`0` waivers).
 2. `cec_linked_moduleOk` & `cec_planLinked_moduleOk`: Composing Kissat (`421` fns, un-inlined or
    `inlinePlan fullPlan`), Bitblast Core (`63` fns, with exact `bv_hash_pair` discharge), and CEC
-   Core (`35` fns) produces a closed `519`-function, `0`-extern, `0`-exit module satisfying
+   Core (`39` fns) produces a closed `523`-function, `0`-extern, `0`-exit module satisfying
    `ModuleOk cecLinkedEnv cecLinkedMod` and `ModuleOk cecPlanLinkedEnv cecPlanLinkedMod`.
-3. `cec_check_bytes_linked_sound`: Executing `cec_check_bytes` in the closed `519`-function module
+3. `cec_check_bytes_linked_sound`: Executing `cec_check_bytes` in the closed `523`-function module
    (`Env.ofModule cecLinkedMod cecLinkedEnv`, `XPost := False`) on any disjoint three-buffer layout
    `(probBs, hintsBs, workBs)` returns `res ∈ {0#64, 10#64, 20#64}`, witnesses
    `∃ p, parseCecProb probBs = some p ∧ MiterEquiv p.toMiter` whenever `res = 20#64`, witnesses
@@ -33,6 +34,9 @@ public import LeanQbe.T.Examples.Cec.Proofs.FullNv
    - `cec_check_bytes_accept_nv` / `cec_check_bytes_cex_nv`: kernel-reduced closed-module
      execution on concrete `668 B` `nvMem` and `692 B` `nvCexMem` forces any valid `Func.wp`
      postcondition `Q` to hold at `20#64` (accept) and `10#64` (counterexample), respectively.
+   - `cec_check_bytes_kitten_nv`: kernel-reduced closed-module execution on concrete `532,524 B`
+     `nvKMem` (`2`-PI / `2`-gate equivalent miter, `520 KiB` workspace, zero Kissat calls)
+     forces any valid `Func.wp` postcondition `Q` to hold at `20#64` with `nvKittenEvidence m'`.
 
 ## Trusted Definitions (TCB)
 * `Aig`, `Aig.Wf`, `Aig.evalNode`, `Aig.evalLit` (`Bitblast.Ref.Aig`).
@@ -45,11 +49,11 @@ public import LeanQbe.T.Examples.Cec.Proofs.FullNv
 * **Core IR scope only (no Kraken assembly / machine-byte proof here)**: This file establishes
   arch-free C0 typed-IR `ModuleOk` and `Func.wp` soundness; dual-arch x86-64 / AArch64 `LinkedCert`
   Kraken assembly-level claims belong in `LeanQbe/Claims/{X64,Arm64}/Cec.lean`.
-* **0-gate NV witness, ARiSCA cut-cone & SAT completeness**: `NV-1` (`cec_check_bytes_accept_nv`,
-  `cec_check_bytes_cex_nv`) exercises the closed `519`-function Tier-0 accept (`20#64`) and
-  `CEX_PI` (`10#64`) paths on a `0`-gate miter (`outputs = [(2, 2)]`), exercising neither Kitten
-  nor Kissat SAT search. Bundled ARiSCA cut-cone verification (`CEC_OP_EQUIV_ART_CUT`) is not
-  proved here, and Kitten/Kissat SAT-solver completeness is not claimed.
+* **Tier-1 Kitten NV covered; Tier-2 Kissat NV, ARiSCA cut-cone & SAT completeness**: `NV-1`
+  covers Tier-0 accept (`20#64`), `CEX_PI` (`10#64`), and Tier-1 Kitten refutation
+  (`cec_check_bytes_kitten_nv` on a `2`-PI/`2`-gate miter without `kissat_solve_bytes`). Tier-2
+  Kissat fallback NV is not separately exercised here; ARiSCA cut-cone verification lives in
+  `Claims/Core/CecHybrid.lean`, and Kitten/Kissat SAT-solver completeness is not claimed.
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
   `#guard_msgs in #print axioms`.
 -/
@@ -70,6 +74,7 @@ open LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Proofs.Full
 open LeanQbe.T.Examples.Cec.KissatLink
 open LeanQbe.T.Examples.Cec.Proofs.FullNv
+open LeanQbe.T.Examples.Cec.Proofs.FullNvKitten
 
 public section
 
@@ -185,14 +190,14 @@ theorem Env.ofModule_def (M : Module) (Γ : Env) (f : Sym) (as bs : List Ty)
       ((f, as, bs) ∈ M.sigs ∧ Γ f as bs xs m Q X) :=
   Iff.rfl
 
-/-- CEC v2 core module shape: `35` C0 functions (`cecCoreFns`), `12` typed externs
+/-- CEC v2 core module shape: `39` C0 functions (`cecCoreFns`), `12` typed externs
 (`cecCoreExterns`), and empty exit list (`exits = []`). -/
 theorem cecCoreModule_def :
     cecCoreModule = { fns := cecCoreFns, externs := cecCoreExterns, exits := [] } :=
   rfl
 
-/-- Closed linked CEC v2 module shape: `421` Kissat + `63` Bitblast Core + `35` CEC Core
-(`519` C0 functions total), `0` externs, `0` exits. -/
+/-- Closed linked CEC v2 module shape: `421` Kissat + `63` Bitblast Core + `39` CEC Core
+(`523` C0 functions total), `0` externs, `0` exits. -/
 theorem cecLinkedMod_def :
     cecLinkedMod =
       { fns := (kissatModule.fns ++ bbCoreFns) ++ cecCoreFns
@@ -202,7 +207,7 @@ theorem cecLinkedMod_def :
 
 end KeyDefinitions
 
-/-- The `35`-function CEC v2 C0 core module satisfies `ModuleOk cecEnv cecCoreModule`
+/-- The `39`-function CEC v2 C0 core module satisfies `ModuleOk cecEnv cecCoreModule`
 (see `ModuleOk_def` and `cecCoreModule_def` above). -/
 theorem cec_moduleOk : ModuleOk cecEnv cecCoreModule :=
   LeanQbe.T.Examples.Cec.Proofs.Full.cec_moduleOk
@@ -211,7 +216,7 @@ theorem cec_moduleOk : ModuleOk cecEnv cecCoreModule :=
 theorem cecCoreModule_wf : ∀ f ∈ cecCoreModule.fns, f.Wf :=
   cecCoreFns_wf
 
-/-- Closed `519`-function linked CEC v2 + Bitblast Core + Kissat module satisfies
+/-- Closed `523`-function linked CEC v2 + Bitblast Core + Kissat module satisfies
 `ModuleOk cecLinkedEnv cecLinkedMod` (`0` externs, `0` exits; see `cecLinkedMod_def`). -/
 theorem cec_linked_moduleOk : ModuleOk cecLinkedEnv cecLinkedMod :=
   cecLinked_uninl_moduleOk
@@ -221,7 +226,7 @@ satisfies `ModuleOk cecPlanLinkedEnv cecPlanLinkedMod` (`0` externs, `0` exits).
 theorem cec_planLinked_moduleOk : ModuleOk cecPlanLinkedEnv cecPlanLinkedMod :=
   LeanQbe.T.Examples.Cec.KissatLink.cecPlanLinked_moduleOk
 
-/-- Closed `519`-function IR execution soundness and frame preservation for `cec_check_bytes`
+/-- Closed `523`-function IR execution soundness and frame preservation for `cec_check_bytes`
 under `Env.ofModule cecLinkedMod cecLinkedEnv` (`XPost := False`, `0` externs, `0` exits):
 `ret = 20#64 → MiterEquiv`, `ret = 10#64 → MiterNonEquiv`, for arbitrary untrusted `hintsBs`. -/
 theorem cec_check_bytes_linked_sound
@@ -281,6 +286,18 @@ theorem cec_check_bytes_cex_nv :
       ∃ m' : Mem 64, Q (cecSat64, ()) m' :=
   LeanQbe.T.Examples.Cec.Proofs.FullNv.cec_check_bytes_cex_nv
 
+/-- `NV-1` (Tier-1 Kitten, `ret = 20#64`): any postcondition `Q` valid for `cec_check_bytes` in
+the closed `cecLinkedMod` on the `532,524`-byte `Mem 64` slab `nvKMem` (`2`-PI / `2`-gate miter,
+`520 KiB` workspace) must hold at `(20#64, m')` with `nvKittenEvidence m'` (no Kissat calls). -/
+theorem cec_check_bytes_kitten_nv :
+    ∀ (Q : Post [i64]),
+      Func.wp (Env.ofModule cecLinkedMod cecLinkedEnv)
+        LeanQbe.T.Examples.Cec.Src.Driver.cec_check_bytes_body
+        (nvKProbPtr, nvKProbLen, nvKHintsPtr, nvKHintsLen, nvKWorkPtr, nvKWorkCap, ()) nvKMem
+        Q (fun _ _ _ _ => False) →
+      ∃ m' : Mem 64, Q (cecAccept64, ()) m' ∧ nvKittenEvidence m' :=
+  LeanQbe.T.Examples.Cec.Proofs.FullNvKitten.cec_check_bytes_kitten_nv
+
 end
 
 /-- info: 'LeanQbe.Claims.Core.Cec.cec_moduleOk' depends on axioms:
@@ -319,5 +336,9 @@ end
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.Cec.cec_check_bytes_cex_nv
+/-- info: 'LeanQbe.Claims.Core.Cec.cec_check_bytes_kitten_nv' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Core.Cec.cec_check_bytes_kitten_nv
 
 end LeanQbe.Claims.Core.Cec

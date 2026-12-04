@@ -61,7 +61,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
     [ ⟨"kissat_classify", [i64], [], classifySpecWith probeEmpFrame, true⟩
     , ⟨"kissat_congruence", [i64, i64], [i64],
         probeDenseCallSpec [i64] true probeEmpFrame, true⟩
-    , ⟨"kissat_substitute", [i64], [i64], probeSparseM6CallSpec [] probeEmpFrame, true⟩
+    , ⟨"kissat_substitute", [i64], [i64], probeSparseM6CallSpec [] probeEmpFrame false, true⟩
     , ⟨"kissat_binary_clauses_backbone", [i64, i64], [i64],
         probeSparseM6CallSpec [i64] probeEmpFrame, true⟩
     , ⟨"kissat_vivify", [i64], [i64], probeSparseM6CallSpec [] probeEmpFrame, true⟩
@@ -185,10 +185,10 @@ private theorem enterDense_implies_call {Γ : Env}
   refine hEn (hp, ()) m Q X ⟨h, F0, ext, vs,
     ArrSet h (probeArrs.filter (· ∉ enterDenseArrs)) vs ⋆ probeEmpFrame hp h ⋆ R,
     hm6, hb.dense, hb.caps, arrLensOk_mono enterDenseArrs_subset_probeArrs hl,
-    ⟨F_cur, hspW.witness⟩, hspW.arena_nodup, hspW.last_learned,
+    ⟨F_cur, hspW.witness⟩, hspW.watch_ok, hspW.arena_nodup, hspW.last_learned,
     (fun hc => absurd hspW.dense_zero hc),
     by simpa only [sep_assoc] using hcarve, ?_⟩
-  intro ok h' ext' vs' m' hm6' _ hfr' hd' hl' hnd' hll' hfl' hcl0' hw' hnz h0' hm'
+  intro ok h' ext' vs' m' hm6' _ hfr' hd' hl' hnd' hll' hfl' hcl0' hw' hnz h0' hwat' hm'
   let vs'' := mergeArrVals enterDenseArrs vs' vs
   have hm_all : (ProbeMem hp h' ext' vs'' ⋆ probeEmpFrame hp h' ⋆ R) m' := by
     have hm1 := probeMem_merge_sub enterDenseArrs enterDenseArrs_subset_probeArrs
@@ -198,7 +198,8 @@ private theorem enterDense_implies_call {Γ : Env}
   exact hQ ok h' ext' vs'' m' hm6' hfr'.cfg (probeHdrBounds_of_denseFrame hfr' hd' hb)
     (arrLensOk_merge_sub hfr'.cfg hl' hl) hfr'.cur_vars hfl'
     (fun hok => probeDenseInv_of_enterDense hfr' hsp hw' hnd' hll' hcl0' (hnz hok))
-    (fun hok => probeSparseInv_of_enterDense_fail hfr' hsp hw' hnd' hll' hcl0' (h0' hok))
+    (fun hok =>
+      probeSparseInv_of_enterDense_fail hfr' hsp hw' (hwat' hok) hnd' hll' hcl0' (h0' hok))
     hm_all
 
 private theorem enterDenseEx_implies_call {Γ : Env}
@@ -212,10 +213,10 @@ private theorem enterDenseEx_implies_call {Γ : Env}
   refine hEn (hp, conn, ()) m Q X ⟨h, F0, ext, vs,
     ArrSet h (probeArrs.filter (· ∉ enterDenseArrs)) vs ⋆ probeEmpFrame hp h ⋆ R,
     hm6, hb.dense, hb.caps, arrLensOk_mono enterDenseArrs_subset_probeArrs hl,
-    ⟨F_cur, hspW.witness⟩, hspW.arena_nodup, hspW.last_learned,
+    ⟨F_cur, hspW.witness⟩, hspW.watch_ok, hspW.arena_nodup, hspW.last_learned,
     (fun hc => absurd hspW.dense_zero hc),
     by simpa only [sep_assoc] using hcarve, ?_⟩
-  intro ok h' ext' vs' m' hm6' _ hfr' hd' hl' hnd' hll' hfl' hcl0' hw' hnz h0' hm'
+  intro ok h' ext' vs' m' hm6' _ hfr' hd' hl' hnd' hll' hfl' hcl0' hw' hnz h0' hwat' hm'
   let vs'' := mergeArrVals enterDenseArrs vs' vs
   have hm_all : (ProbeMem hp h' ext' vs'' ⋆ probeEmpFrame hp h' ⋆ R) m' := by
     have hm1 := probeMem_merge_sub enterDenseArrs enterDenseArrs_subset_probeArrs
@@ -225,7 +226,8 @@ private theorem enterDenseEx_implies_call {Γ : Env}
   exact hQ ok h' ext' vs'' m' hm6' hfr'.cfg (probeHdrBounds_of_denseFrame hfr' hd' hb)
     (arrLensOk_merge_sub hfr'.cfg hl' hl) hfr'.cur_vars hfl'
     (fun hok => probeDenseInv_of_enterDense hfr' hsp hw' hnd' hll' hcl0' (hnz hok))
-    (fun hok => probeSparseInv_of_enterDense_fail hfr' hsp hw' hnd' hll' hcl0' (h0' hok))
+    (fun hok =>
+      probeSparseInv_of_enterDense_fail hfr' hsp hw' (hwat' hok) hnd' hll' hcl0' (h0' hok))
     hm_all
 
 private theorem fwdRoundtrip_implies_with {Γ : Env}
@@ -249,7 +251,7 @@ private theorem fwdRoundtrip_implies_with {Γ : Env}
       probeEmpFrame hp h ⋆ R,
     probe_denseRoundtripOk hb hl, hdW.marks_clear.2, hdW.witness.watches, ?_, ?_⟩
   · rw [hsub_arr] at hcarve; framecalc using hcarve
-  · intro oom' wlen' wusable' nb' lm' wvec' wstk' wsort' scr' m' _ hdr' hlm' hmw' hm'
+  · intro oom' wlen' wusable' nb' lm' wvec' wstk' wsort' scr' m' _ hdr' hlm' hmw' _ hm'
     let h' := (((h.set_oom oom').set_wlen wlen').set_wusable wusable').set_num_binary nb'
     let vs' := ((((vs.set .lit_mark lm').set .watch_vec wvec').set .watch_stk wstk').set
       .wsort wsort').set .scratch_buf scr'
@@ -301,7 +303,7 @@ private theorem resumeSparse_implies_with {Γ : Env}
     ⟨F_cur, hdW.witness.toLevel0 hdW.cur_level_zero⟩,
     hdW.arena_nodup, hdW.last_learned, hdW.dense_nz,
     by simpa only [sep_assoc] using hcarve, ?_⟩
-  intro r h' ext' vs' m' hm6' _ hfr' hd' hl' hw' hnd' hll' hdm0 hte_le hfl' hr h20 hm'
+  intro r h' ext' vs' m' hm6' _ hfr' hd' hl' hw' hnd' hll' hdm0 hwat' hte_le hfl' hr h20 hm'
   let vs'' := mergeArrVals resumeSparseArrs vs' vs
   have hm_all : (ProbeMem hp h' ext' vs'' ⋆ probeEmpFrame hp h' ⋆ R) m' := by
     have hm1 := probeMem_merge_sub resumeSparseArrs resumeSparseArrs_subset_probeArrs
@@ -310,7 +312,7 @@ private theorem resumeSparse_implies_with {Γ : Env}
     rw [← probeEmpFrame_ok hp h h' hfr']; simpa only [sep_assoc] using hm1
   exact hQ r h' ext' vs'' m' hm6' hfr'.cfg (probeHdrBounds_of_denseFrame hfr' hd' hb)
     (arrLensOk_merge_sub hfr'.cfg hl' hl)
-    (probeSparseInv_of_resume hfr' hdn hw' hnd' hll' hdm0 hte_le) hfl' hr h20 hm_all
+    (probeSparseInv_of_resume hfr' hdn hw' hwat' hnd' hll' hdm0 hte_le) hfl' hr h20 hm_all
 
 private theorem transRed_implies_with {Γ : Env}
     (hTr : Γ.Has "kissat_transitive_reduction" transitiveReductionSpec) :
@@ -323,8 +325,8 @@ private theorem transRed_implies_with {Γ : Env}
   refine hTr (hp, tl, ()) m Q X ⟨h, F0, F_cur, ext, vs,
     ArrSet h (probeArrs.filter (· ∉ transReductionArrs)) vs ⋆ probeEmpFrame hp h ⋆ R,
     hm6, hb.dense, hb.caps, arrLensOk_mono transReductionArrs_subset_probeArrs hl,
-    hspW.witness, hspW.dense_zero, by simpa only [sep_assoc] using hcarve, ?_⟩
-  intro r h' ext' vs' m' hm6' _ hfr' hd' hl' hw' hperm hr h20 hm'
+    hspW.witness, hspW.watch_ok, hspW.dense_zero, by simpa only [sep_assoc] using hcarve, ?_⟩
+  intro r h' ext' vs' m' hm6' _ hfr' hd' hl' hw' hwat' hperm hr h20 hm'
   let vs'' := mergeArrVals transReductionArrs vs' vs
   have hm_all : (ProbeMem hp h' ext' vs'' ⋆ probeEmpFrame hp h' ⋆ R) m' := by
     have hm1 := probeMem_merge_sub transReductionArrs transReductionArrs_subset_probeArrs
@@ -334,7 +336,7 @@ private theorem transRed_implies_with {Γ : Env}
   exact hQ r h' ext' vs'' m' hm6' hfr'.hdr.cfg
     (probeHdrBounds_of_denseFrame hfr'.hdr hd' hb)
     (arrLensOk_merge_sub hfr'.hdr.cfg hl' hl)
-    (probeSparseInv_of_transReduction hfr' hsp hw' hperm)
+    (probeSparseInv_of_transReduction hfr' hsp hw' hwat' hperm)
     hfr'.fuel_le hfr'.probing hr h20 hm_all
 
 private theorem mkProbeDeps {Γ : Env} (hDeps : Γ.Sat deps) (hOwn : Γ.Sat Spec.Probe.specs) :
@@ -372,8 +374,8 @@ private theorem mkProbeDeps {Γ : Env} (hDeps : Γ.Sat deps) (hOwn : Γ.Sat Spec
         probeDenseCallSpec [i64] true probeEmpFrame, true⟩)
       (by simp [deps]) (probeDenseCallSpec_xfree [i64] true probeEmpFrame)
   , substitute := hDeps.has
-      (e := ⟨"kissat_substitute", [i64], [i64], probeSparseM6CallSpec [] probeEmpFrame, true⟩)
-      (by simp [deps]) (probeSparseM6CallSpec_xfree [] probeEmpFrame)
+      (e := ⟨"kissat_substitute", [i64], [i64], probeSparseM6CallSpec [] probeEmpFrame false, true⟩)
+      (by simp [deps]) (probeSparseM6CallSpec_xfree [] probeEmpFrame false)
   , backbone := hDeps.has
       (e := ⟨"kissat_binary_clauses_backbone", [i64, i64], [i64],
         probeSparseM6CallSpec [i64] probeEmpFrame, true⟩)

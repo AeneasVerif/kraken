@@ -179,6 +179,7 @@ structure NewClauseBinPost (F_cur : List (List Nat)) (h h' : FullHdr)
   unowned_eq : ∀ a, a ∉ newClauseArrs → vs' a = vs a
   arena_eq : vs'.arena = vs.arena
   tmp_eq : vs'.tmp_lits = vs.tmp_lits
+  watch_ext : WatchBinExtendOk F_cur h vs vs'
 
 /-- Postcondition package for `kissat_new_clause` when `len ≥ 3`. -/
 structure NewClauseLargePost (F_cur : List (List Nat)) (h h' : FullHdr)
@@ -200,6 +201,38 @@ structure NewClauseLargePost (F_cur : List (List Nat)) (h h' : FullHdr)
     arenaClauseGarb vs'.arena h.arena_len.toNat = false ∧
     arenaClauseLits vs'.arena h.arena_len.toNat =
       (vs.tmp_lits.take len.toNat).map BitVec.toNat
+  on_fail_watches : r = 0xFFFFFFFF#64 → ∀ l < 2 * h.cur_vars.toNat,
+    watchSize vs'.watch_vec l = watchSize vs.watch_vec l ∧
+    ∀ idx < watchSize vs.watch_vec l,
+      vs'.watch_stk[watchOff vs'.watch_vec l + idx]? =
+        vs.watch_stk[watchOff vs.watch_vec l + idx]?
+  on_ok_srch : r = h.arena_len →
+    (vs'.arena[h.arena_len.toNat + 1]?.getD 0#32).toNat = 2
+  on_ok_watches : r = h.arena_len →
+    let a := vs.tmp_lits[0]?.getD 0#32
+    let b := vs.tmp_lits[1]?.getD 0#32
+    let c32 := BitVec.setWidth 32 h.arena_len
+    watchSize vs'.watch_vec a.toNat = watchSize vs.watch_vec a.toNat + 2 ∧
+    (∀ i < watchSize vs.watch_vec a.toNat,
+      vs'.watch_stk[watchOff vs'.watch_vec a.toNat + i]? =
+        vs.watch_stk[watchOff vs.watch_vec a.toNat + i]?) ∧
+    vs'.watch_stk[watchOff vs'.watch_vec a.toNat + watchSize vs.watch_vec a.toNat]? =
+      some (b &&& 0x7FFFFFFF#32) ∧
+    vs'.watch_stk[watchOff vs'.watch_vec a.toNat + watchSize vs.watch_vec a.toNat + 1]? =
+      some c32 ∧
+    watchSize vs'.watch_vec b.toNat = watchSize vs.watch_vec b.toNat + 2 ∧
+    (∀ i < watchSize vs.watch_vec b.toNat,
+      vs'.watch_stk[watchOff vs'.watch_vec b.toNat + i]? =
+        vs.watch_stk[watchOff vs.watch_vec b.toNat + i]?) ∧
+    vs'.watch_stk[watchOff vs'.watch_vec b.toNat + watchSize vs.watch_vec b.toNat]? =
+      some (a &&& 0x7FFFFFFF#32) ∧
+    vs'.watch_stk[watchOff vs'.watch_vec b.toNat + watchSize vs.watch_vec b.toNat + 1]? =
+      some c32 ∧
+    ∀ l < 2 * h.cur_vars.toNat, l ≠ a.toNat → l ≠ b.toNat →
+      watchSize vs'.watch_vec l = watchSize vs.watch_vec l ∧
+      ∀ i < watchSize vs.watch_vec l,
+        vs'.watch_stk[watchOff vs'.watch_vec l + i]? =
+          vs.watch_stk[watchOff vs.watch_vec l + i]?
 
 /-- Bounds, level-0 trail soundness, and watch-stack layout for `kissat_new_binary_clause*`. -/
 structure AddBinOk (F0 : CNF Nat) (F_cur : List (List Nat))

@@ -355,7 +355,9 @@ private theorem ded_core_post {F0 : CNF Nat} {F_cur : List (List Nat)} {h : Full
       have hb : ¬(vs.reason[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 &&&
           0x80000000#32) ≠ 0#32 := fun hh => hh hlg
       rw [ite_eq_right hb] at h0
-      rw [har.lits h0.1]; exact hw.reason_lit_mem idx hidx hne hlg }
+      rw [har.lits h0.1]; exact hw.reason_lit_mem idx hidx hne hlg
+    srch_ok := viv_arenaLargeSrchOk_of_pres hw.srch_ok har.refs fun r hr =>
+      let p := har.pres.2 r hr; ⟨p.1, p.2.1, p.2.2.2.2.2.2.2⟩ }
 
 /-- Entry-header memory during the `lit_mark` loop. -/
 public abbrev DedMem0 (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) (lm : List (BitVec 8)) :

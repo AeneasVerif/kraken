@@ -142,6 +142,7 @@ structure EagerSubsumeArenaRel (h : FullHdr) (vals : List (BitVec 8))
     (arenaHdr ar' r &&& 0x00800000#32) = (arenaHdr ar r &&& 0x00800000#32)
   next_eq : ∀ r ∈ arenaClauseRefs h ar,
     arenaNextOff ar' h.arena_len.toNat r = arenaNextOff ar h.arena_len.toNat r
+  srch_eq : ∀ r ∈ arenaClauseRefs h ar, ar'[r + 1]? = ar[r + 1]?
   size_eq : ∀ r ∈ arenaClauseRefs h ar,
     arenaClauseSize ar' r = arenaClauseSize ar r
   lits_eq : ∀ r ∈ arenaClauseRefs h ar,
@@ -162,7 +163,7 @@ namespace EagerSubsumeArenaRel
 
 theorem refl (h : FullHdr) (vals : List (BitVec 8)) (lvl rsns ar : List (BitVec 32)) :
     EagerSubsumeArenaRel h vals lvl rsns ar ar :=
-  ⟨rfl, rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl,
+  ⟨rfl, rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl,
    fun _ _ ht => ht, fun _ _ hg => hg, fun _ _ hg _ => hg⟩
 
 theorem trans {h : FullHdr} {vals : List (BitVec 8)} {lvl rsns a1 a2 a3 : List (BitVec 32)}
@@ -173,6 +174,7 @@ theorem trans {h : FullHdr} {vals : List (BitVec 8)} {lvl rsns a1 a2 a3 : List (
   refs_eq := h23.refs_eq.trans h12.refs_eq
   shrk_eq r hr := (h23.shrk_eq r (h12.refs_eq.symm ▸ hr)).trans (h12.shrk_eq r hr)
   next_eq r hr := (h23.next_eq r (h12.refs_eq.symm ▸ hr)).trans (h12.next_eq r hr)
+  srch_eq r hr := (h23.srch_eq r (h12.refs_eq.symm ▸ hr)).trans (h12.srch_eq r hr)
   size_eq r hr := (h23.size_eq r (h12.refs_eq.symm ▸ hr)).trans (h12.size_eq r hr)
   lits_eq r hr := (h23.lits_eq r (h12.refs_eq.symm ▸ hr)).trans (h12.lits_eq r hr)
   shrk_term_pres t ht hEq := h23.shrk_term_pres t ht (h12.shrk_term_pres t ht hEq)
@@ -502,7 +504,8 @@ structure OneLitConflPost (F0 : CNF Nat) (F_cur : List (List Nat))
   on_2 : r = 2#64 → LearnOtfsCoreInvW F0 F_cur h' vs'
   on_0 : r = 0#64 → ∃ cut' ≤ h'.trail_end.toNat,
     LearnCutCoreInvW F0 F_cur cut' h' vs' ∧ 0 < h'.cur_level.toNat ∧
-    LearnConflictOkCut F_cur cut' h' vs'
+    LearnConflictOkCut F_cur cut' h' vs' ∧
+    (SparseWatchLargePairs0 h vs → SparseWatchLargePairs0 h' vs')
 
 /-- Complete witnessed OTFS invariant for `kissat_learn_clause` over `learnClauseArrays` + M6. -/
 structure LearnClauseOtfsInvW (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)

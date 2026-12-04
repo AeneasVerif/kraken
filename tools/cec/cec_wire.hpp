@@ -15,8 +15,9 @@ constexpr uint32_t kCec2Magic = 0x32434543u;
 constexpr uint32_t kCec2Version = 2u;
 constexpr uint32_t kCeh2Magic = 0x32484543u;
 constexpr uint32_t kCecMaxNodes = 0x04000000u;
-constexpr uint32_t kCecMaxOut = 65536u;
+constexpr uint32_t kCecMaxOut = 1048576u;
 constexpr uint32_t kCecMaxArtWidth = 128u;
+constexpr uint32_t kCecSimMaxCut = 12u;
 constexpr uint32_t kCecNone = 0xFFFFFFFFu;
 
 enum Ceh2Tag : uint32_t {
@@ -25,6 +26,7 @@ enum Ceh2Tag : uint32_t {
   OP_EQUIV_ART_CUT = 3u,
   OP_OUTPUT_SAT = 4u,
   OP_CEX_PI = 5u,
+  OP_EQUIV_SIM = 6u,
 };
 
 struct CecProb {
@@ -215,6 +217,21 @@ class Ceh2Writer {
     pl.push_back(static_cast<uint32_t>(cone.size()));
     pl.insert(pl.end(), cone.begin(), cone.end());
     push_record(OP_EQUIV_SAT, pl);
+  }
+
+  void add_equiv_sim(uint32_t target, uint32_t ref_lit, uint32_t flags,
+                     const std::vector<uint32_t>& cut_nodes,
+                     const std::vector<uint32_t>& cone) {
+    std::vector<uint32_t> pl;
+    pl.reserve(5 + cut_nodes.size() + cone.size());
+    pl.push_back(target);
+    pl.push_back(ref_lit);
+    pl.push_back(flags);
+    pl.push_back(static_cast<uint32_t>(cut_nodes.size()));
+    pl.push_back(static_cast<uint32_t>(cone.size()));
+    pl.insert(pl.end(), cut_nodes.begin(), cut_nodes.end());
+    pl.insert(pl.end(), cone.begin(), cone.end());
+    push_record(OP_EQUIV_SIM, pl);
   }
 
   void add_equiv_art_cut(const ArtCutHint& h) {

@@ -614,13 +614,14 @@ public theorem learnSparse_of_set_iterating {F0 : CNF Nat} {F_cur : List (List N
         arena := arenaClausesInv_congr_hdr hi.core.arena rfl rfl
         arena_nodup := arenaVarsNodup_congr_hdr hi.core.arena_nodup rfl
         watches := sparseWatches_of_refs_subset (h' := h.set_iterating v) hi.core.watches rfl rfl
-          (fun _ hr => hr) }
+          (fun _ hr => hr) hi.core.watches.srch_ok (fun _ _ h0 hng => ⟨h0, hng, rfl, rfl⟩) }
     frame_dec_ok := hi.frame_dec_ok
     lit_mark_zero := hi.lit_mark_zero }
 
 public theorem learnSparse_of_set_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
-    (hi : LearnClauseSparseInvW F0 F_cur hp h ext vs) (v : BitVec 64) :
+    (hi : LearnClauseSparseInvW F0 F_cur hp h ext vs) (v : BitVec 64)
+    (hv : v ≠ 0#64 := by decide) :
     LearnClauseSparseInvW F0 F_cur hp (h.set_oom v) ext vs :=
   { m6 := hi.m6
     lengths := lcLengths_of_set_oom hi.lengths v
@@ -629,7 +630,7 @@ public theorem learnSparse_of_set_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
         arena := arenaClausesInv_congr_hdr hi.core.arena rfl rfl
         arena_nodup := arenaVarsNodup_congr_hdr hi.core.arena_nodup rfl
         watches := sparseWatches_of_refs_subset (h' := h.set_oom v) hi.core.watches rfl rfl
-          (fun _ hr => hr) }
+          (fun _ hr => hr) hi.core.watches.srch_ok (fun _ _ h0 => absurd h0 hv) }
     frame_dec_ok := hi.frame_dec_ok
     lit_mark_zero := hi.lit_mark_zero }
 
@@ -653,7 +654,8 @@ public theorem learnSparse_of_defrag {F0 : CNF Nat} {F_cur : List (List Nat)} {h
         arena := arenaClausesInv_congr_hdr hi.core.arena rfl rfl
         arena_nodup := arenaVarsNodup_congr_hdr hi.core.arena_nodup rfl
         watches := sparseWatches_of_same_slices (h' := defragHdr h wlen') hi.core.watches rfl
-          hlay (fun _ hr => hr) hsame }
+          hlay (fun _ hr => hr) hsame hi.core.watches.srch_ok
+          (fun _ _ h0 hng => ⟨h0, hng, rfl, rfl⟩) }
     frame_dec_ok := hi.frame_dec_ok
     lit_mark_zero := hi.lit_mark_zero }
 
@@ -823,6 +825,50 @@ public theorem learnSparse_of_eagerSubsume {F0 : CNF Nat} {F_cur : List (List Na
           arena_nodup := hnd'
           watches := sparseWatches_of_refs_subset (h' := h') hi.core.watches rfl rfl
             (fun r hr => hrefs ▸ hr)
+            (fun r hr hng => by
+              rw [hrefs] at hr
+              have hng0 := hrel.garb_mono r hr (by simpa [arenaClauseGarb, arenaHdr] using hng)
+              have hs := hi.core.watches.srch_ok r hr hng0
+              have hsz := hrel.size_eq r hr
+              unfold arenaClauseSize at hsz
+              dsimp only
+              rw [hrel.srch_eq r hr, hsz]
+              exact hs)
+            (fun r hr hoom hng => by
+              have hng0 := hrel.garb_mono r hr (by simpa [arenaClauseGarb, arenaHdr] using hng)
+              have hwf0 := hi.core.arena.refs_wf r hr
+              have hsz3 : 3 ≤ arenaClauseSize vs.arena r := hwf0.2.1
+              have hsz3' : 3 ≤ arenaClauseSize ar' r := (hrel.size_eq r hr).symm ▸ hsz3
+              have hal : h.arena_len.toNat ≤ vs.arena.length := by
+                rw [hi.lengths.arena_len_arr]; exact hi.lengths.arena_len_le
+              have hbd0 : r + 3 + arenaClauseSize vs.arena r ≤ vs.arena.length := by
+                have := hwf0.2.2.1; have := hwf0.2.2.2.1; omega
+              have hbd' : r + 3 + arenaClauseSize ar' r ≤ ar'.length := by
+                rw [hrel.size_eq r hr, hrel.ar_len]; exact hbd0
+              have hle := hrel.lits_eq r hr
+              have hl3 : ar'[r + 3]? = vs.arena[r + 3]? := by
+                have h3 : (arenaClauseLits ar' r)[0]? = (arenaClauseLits vs.arena r)[0]? := by
+                  rw [hle]
+                unfold arenaClauseLits at h3
+                rw [List.getElem?_map, List.getElem?_take, ite_eq_left (by omega),
+                  List.getElem?_drop, List.getElem?_map, List.getElem?_take, ite_eq_left (by omega),
+                  List.getElem?_drop, List.getElem?_eq_getElem (by omega),
+                  List.getElem?_eq_getElem (by omega)] at h3
+                simp only [Option.map_some, Option.some.injEq] at h3
+                rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)]
+                exact congrArg some (BitVec.eq_of_toNat_eq h3)
+              have hl4 : ar'[r + 4]? = vs.arena[r + 4]? := by
+                have h4 : (arenaClauseLits ar' r)[1]? = (arenaClauseLits vs.arena r)[1]? := by
+                  rw [hle]
+                unfold arenaClauseLits at h4
+                rw [List.getElem?_map, List.getElem?_take, ite_eq_left (by omega),
+                  List.getElem?_drop, List.getElem?_map, List.getElem?_take, ite_eq_left (by omega),
+                  List.getElem?_drop, List.getElem?_eq_getElem (by omega),
+                  List.getElem?_eq_getElem (by omega)] at h4
+                simp only [Option.map_some, Option.some.injEq] at h4
+                rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)]
+                exact congrArg some (BitVec.eq_of_toNat_eq h4)
+              exact ⟨hoom, by simpa [arenaClauseGarb, arenaHdr] using hng0, hl3, hl4⟩)
           last_learned := hll_wf
           reason_inv := fun idx hidx hne => by
             have hrs := hi.core.reason_inv idx hidx hne

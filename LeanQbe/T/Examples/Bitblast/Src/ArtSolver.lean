@@ -261,6 +261,116 @@ theorem baHostMod_wf : ∀ f ∈ baHostMod.fns, f.Wf := by
 
 end
 
+/-! ## Closed-Native ABI Wrapper (`bv_solve_bytes_arisca_native` & `baNativeHostMod`)
+
+Carves the 24-byte (`32`-byte reserved) `vm_ctx = { wmem_ptr, mem_len, wmem_cap }` out of the
+aligned front of `[work_ptr, work_ptr + work_cap)`, computes tier `mem_len` & `fuel` from
+`wmem_cap`, and delegates to `bv_solve_bytes_arisca`. Keeps `baHostMod` (`114` fns) intact while
+exposing `baNativeHostMod` (`115` fns, `externs := [wasmGuestExtern]`) for `NativeProc`. -/
+
+@[expose] public section
+
+bitblast_c0! art_solver_native "
+#include \"bitblast_internal.h\"
+#include \"arisca_internal.h\"
+#include \"arisca_full.h\"
+
+extern u64 bv_solve_bytes_arisca(u64 prog_ptr, u64 prog_len, u64 vm_ctx,
+                                 u64 fuel, u64 work_ptr, u64 work_cap);
+
+u64 bv_solve_bytes_arisca_native(u64 prog_ptr, u64 prog_len,
+                                 u64 wmem_ptr, u64 wmem_cap,
+                                 u64 work_ptr, u64 work_cap) {
+  if (prog_ptr == 0ULL || wmem_ptr == 0ULL || work_ptr == 0ULL) { return AR_REJECT; }
+  if (prog_len > 0xFFFFFFFFFFFFFFFFULL - prog_ptr) { return AR_REJECT; }
+  if (wmem_cap > 0xFFFFFFFFFFFFFFFFULL - wmem_ptr) { return AR_REJECT; }
+  if (work_cap > 0xFFFFFFFFFFFFFFFFULL - work_ptr) { return AR_REJECT; }
+  if (wmem_cap < 0x120000ULL) { return 3ULL; }
+  if (wmem_cap > 0xFFFF0000ULL) { return 3ULL; }
+  u64 pad = (8ULL - (work_ptr & 7ULL)) & 7ULL;
+  if (work_cap < pad + 16384ULL) { return 3ULL; }
+  u64 work_base = work_ptr + pad;
+  u64 avail = work_cap - pad;
+  u64 mem_len = (wmem_cap >> 1) & 0xFFFFFFFFFFFF0000ULL;
+  if (mem_len < 0x110000ULL) { mem_len = 0x110000ULL; }
+  u64 fuel = 2000000000ULL;
+  if (wmem_cap >= 536870912ULL) {
+    fuel = 16000000000ULL;
+  } else {
+    if (wmem_cap >= 268435456ULL) {
+      fuel = 4000000000ULL;
+    }
+  }
+  u64 *ctx = (u64 *)work_base;
+  ctx[0] = wmem_ptr;
+  ctx[1] = mem_len;
+  ctx[2] = wmem_cap;
+  return bv_solve_bytes_arisca(prog_ptr, prog_len, work_base, fuel,
+                               work_base + 32ULL, avail - 32ULL);
+}
+"
+
+/-- Ordered live functions of the native host wrapper (`1` fn). -/
+def artSolverNativeFns : List Fn := art_solver_native_fns
+
+/-- Top-level C0 native-ABI wrapper function `bv_solve_bytes_arisca_native`
+(`[i64 × 6] → [i64]`). -/
+def bvSolveBytesAriscaNativeFn : Fn := bv_solve_bytes_arisca_native
+
+/-- Extended bundled host function list (`baHostFns` `114` + `artSolverNativeFns` `1` = `115`). -/
+def baNativeHostFns : List Fn :=
+  baHostFns ++ artSolverNativeFns
+
+/-- Extended bundled host `LeanQbe.T.Module` (`115` fns, `1` Wasm guest extern, `0` exits). -/
+def baNativeHostMod : LeanQbe.T.Module :=
+  { fns := baNativeHostFns
+    externs := [wasmGuestExtern]
+    exits := [] }
+
+end
+
+#guard artSolverNativeFns.length == 1
+#guard baNativeHostMod.fns.length == 115
+#guard (baNativeHostMod.fns.map Fn.name).eraseDups.length == 115
+#guard baNativeHostMod.checkAcyclic == true
+#guard baNativeHostMod.exits.isEmpty
+#guard baNativeHostMod.externs == [wasmGuestExtern]
+#guard baNativeHostMod.fns.all (fun f => f.as.length <= 6)
+
+public section
+
+theorem bvSolveBytesAriscaNativeFn_at_114 :
+    baNativeHostMod.fns[114]? = some bvSolveBytesAriscaNativeFn := rfl
+
+theorem bvSolveBytesAriscaNativeFn_mem : bvSolveBytesAriscaNativeFn ∈ baNativeHostMod.fns :=
+  List.mem_of_getElem? bvSolveBytesAriscaNativeFn_at_114
+
+theorem bvSolveBytesAriscaNativeFn_name :
+    bvSolveBytesAriscaNativeFn.name = "bv_solve_bytes_arisca_native" := rfl
+
+theorem bvSolveBytesAriscaNativeFn_as :
+    bvSolveBytesAriscaNativeFn.as = [i64, i64, i64, i64, i64, i64] := rfl
+
+theorem bvSolveBytesAriscaNativeFn_rs : bvSolveBytesAriscaNativeFn.rs = [i64] := rfl
+
+theorem baNativeHostMod_checkAcyclic : baNativeHostMod.checkAcyclic = true := by
+  bitblast_kernel_rfl
+
+theorem bv_solve_bytes_arisca_native_wf : Func.Wf bv_solve_bytes_arisca_native_body := by
+  bitblast_wf_reify
+
+theorem artSolverNativeFns_wf : ∀ f ∈ artSolverNativeFns, f.Wf := by
+  intro f hf
+  simp only [artSolverNativeFns, art_solver_native_fns, List.mem_cons, List.not_mem_nil,
+    or_false] at hf
+  rcases hf with rfl
+  exact bv_solve_bytes_arisca_native_wf
+
+theorem baNativeHostMod_wf : ∀ f ∈ baNativeHostMod.fns, f.Wf :=
+  append_wf baHostMod_wf artSolverNativeFns_wf
+
+end
+
 /-! ## PR-3b Legacy Compatibility Exports (Retire in PR-3b)
 
 Retained strictly so `Bitblast/Build/{Amd64,Arm64}/{Art,AEmitData,ALinked}.lean`,

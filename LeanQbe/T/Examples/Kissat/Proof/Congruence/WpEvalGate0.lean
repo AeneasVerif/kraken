@@ -877,10 +877,10 @@ theorem ev_denseInvW_with_mclr {c : FullCfg} {F0 : CNF Nat}
   ⟨⟨{ hd.1.core_ok with min_clr_len_arr := hl }, hd.1.scratch_ok⟩,
    { hd.2.1 with
      arena := { hd.2.1.arena with len_ok := hd.2.1.arena.len_ok }
-     watches := hd.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+     watches := hd.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+     bcp_ok := hd.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
    fullLitMarksClear_of_eq hd.2.2.1 rfl rfl, fullArenaVarsNodup_of_eq hd.2.2.2.1 rfl rfl,
    fullExtScratchOk_of_eq hd.2.2.2.2.1 rfl rfl rfl rfl, hd.2.2.2.2.2.1, hd.2.2.2.2.2.2⟩
-
 theorem evCoreOk_repr {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64}
     {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat} {scr0 scr_in repr' : List (BitVec 32)}
@@ -935,11 +935,11 @@ theorem evCoreOk_and_match {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
     ⟨⟨{ hd.1.core_ok with repr_len := hr, lit_mark_len := hlm }, hd.1.scratch_ok⟩,
      { hd.2.1 with
        arena := { hd.2.1.arena with len_ok := hd.2.1.arena.len_ok }
-       watches := hd.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) },
+       watches := hd.2.1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+       bcp_ok := hd.2.1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl },
      hmk, hd.2.2.2.1, fullExtScratchOk_of_eq hd.2.2.2.2.1 rfl rfl rfl rfl,
      hd.2.2.2.2.2.1, hd.2.2.2.2.2.2⟩
   exact ⟨hd', hcv, hfl, hal, hrepr, hpref, hseq, hin, hstr, hne2, hht, hq, hk⟩
-
 theorem evCoreOk_xor_match {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {cv0 : Nat} {fl0 : BitVec 64}
     {arl0 g_len g_n ctrl_off ht_off ht_sz : Nat} {scr0 scr_in repr' mclr' : List (BitVec 32)}
@@ -1235,7 +1235,7 @@ theorem evCoreOk_oom_antsz {maxA : Nat} {c : FullCfg} {F0 : CNF Nat}
   have hlen' : s'.LengthsOk c :=
     ⟨{ hd.1.core_ok with vals_len := hd.1.core_ok.vals_len },
      { hd.1.scratch_ok with walk_vals_len := hd.1.scratch_ok.walk_vals_len }⟩
-  have hw' := fullWitnessInv_with_oom hd.2.1 0#64
+  have hw' := fullWitnessInv_with_oom hd.2.1 0#64 (fun h0 => absurd h0 hd.2.2.2.2.2.2)
   have hmk' : FullLitMarksClear c s' := fullLitMarksClear_of_eq hd.2.2.1 rfl rfl
   have hnd' : FullArenaVarsNodup s' := fullArenaVarsNodup_of_eq hd.2.2.2.1 rfl rfl
   have hext' : FullExtScratchOk c s' := fullExtScratchOk_of_eq hd.2.2.2.2.1 rfl rfl rfl rfl

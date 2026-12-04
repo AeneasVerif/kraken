@@ -322,4 +322,232 @@ meta def plainPolMidFn? (nm : String) : Option Fn :=
         foldRspCmps asmDef ≤ foldRspCmps asmBase
       | _, _ => false
 
+/-! ## `F4d`: Lazy `trunc` Store-Only Elision & Dead `ubfiz` (`Live.elideAddrTreeDeps`) -/
+
+meta def selfMov32Count (asm : String) : Nat :=
+  ((insnLines asm).filter fun s =>
+    s.startsWith "movl " &&
+    match (s.drop 5).toString.splitOn ", " with
+    | [a, b] => a == b
+    | _ => false).length
+
+meta def countNoFlagsHints (f : Fn) : Nat :=
+  let vs := (hintsOf {} f).variant
+  (List.range 16).foldl (fun n i => if vs.getD i .default == .noFlags then n + 1 else n) 0
+
+/-- Store-only `trunc 64 32` of a non-canonical 64-bit `add`: `Spill` shares the `add` peer and
+marks the `trunc` with `.noFlags`, so `Rega` emits `0` `movl %r, %r`. -/
+meta def lazyTruncStoreFn : Fn :=
+  ⟨"lazyTruncStoreF4d", [i64, i64, i64], [i64], fun _ _ (p, a, b, ()) =>
+    .let_ (op2 (.add i64) (.var a) (.var b)) fun (x, ()) =>
+    .let_ (op1 (.trunc 64 32) (.var x)) fun (t, ()) =>
+    .store (t := i32) (.var t) (.var p) (.ret (.var p, ()))⟩
+
+/-- `trunc 64 32` passed as a `.jump` arg MUST NOT get `.noFlags` and keeps `movl %r, %r`. -/
+meta def lazyTruncJumpFn : Fn :=
+  ⟨"lazyTruncJumpF4d", [i64, i64], [i32], fun _ _ (a, b, ()) =>
+    .let_ (op2 (.add i64) (.var a) (.var b)) fun (x, ()) =>
+    .let_ (op1 (.trunc 64 32) (.var x)) fun (t, ()) =>
+    .group (sig := [[i32]])
+      (fun _ => .cons (fun (r, ()) => .ret (.var r, ())) .nil)
+      (fun (j, ()) => .jump j (.var t, ()))⟩
+
+/-- `trunc 64 32` feeding `.zext 32 64` MUST NOT get `.noFlags` and keeps `movl %r, %r`. -/
+meta def lazyTruncZextFn : Fn :=
+  ⟨"lazyTruncZextF4d", [i64, i64], [i64], fun _ _ (a, b, ()) =>
+    .let_ (op2 (.add i64) (.var a) (.var b)) fun (x, ()) =>
+    .let_ (op1 (.trunc 64 32) (.var x)) fun (t, ()) =>
+    .let_ (op1 (.zext 32 64) (.var t)) fun (z, ()) =>
+    .ret (.var z, ())⟩
+
+/-- `trunc 64 32` feeding an address computation MUST NOT get `.noFlags`. -/
+meta def lazyTruncAddrFn : Fn :=
+  ⟨"lazyTruncAddrF4d", [i64, i64, i64], [i32], fun _ _ (p, a, b, ()) =>
+    .let_ (op2 (.add i64) (.var a) (.var b)) fun (x, ()) =>
+    .let_ (op1 (.trunc 64 32) (.var x)) fun (t, ()) =>
+    .let_ (op1 (.zext 32 64) (.var t)) fun (idx, ()) =>
+    .let_ (op2 (.add i64) (.var p) (.var idx)) fun (addr, ()) =>
+    .load i32 (.var addr) fun v => .ret (.var v, ())⟩
+
+/-- Store-only `trunc 64 32` defined before a `jnz` and used only in `.store i32` inside the
+branch: gets `.noFlags` while NEVER marking `t` statically zero-extended in `entry.liveZ`. -/
+meta def lazyTruncJnzStoreFn : Fn :=
+  ⟨"lazyTruncJnzStoreF4d", [i64, i64, i64, i64], [i64], fun _ _ (p, a, b, c, ()) =>
+    .let_ (op2 (.add i64) (.var a) (.var b)) fun (x, ()) =>
+    .let_ (op1 (.trunc 64 32) (.var x)) fun (t, ()) =>
+    .let_ (op2 (.cmp .ne i64) (.var c) (.imm 0#64)) fun (cond, ()) =>
+    .jnz (.var cond)
+      (.store (t := i32) (.var t) (.var p) (.ret (.var p, ())))
+      (.ret (.var a, ()))⟩
+
+#guard lowers {} lazyTruncStoreFn
+#guard countNoFlagsHints lazyTruncStoreFn == 1
+#guard (lowerAsm? {} lazyTruncStoreFn).map selfMov32Count == some 0
+#guard countNoFlagsHints lazyTruncJumpFn == 0
+#guard (lowerAsm? {} lazyTruncJumpFn).map (fun s => Nat.ble 1 (selfMov32Count s)) == some true
+#guard countNoFlagsHints lazyTruncZextFn == 0
+#guard (lowerAsm? {} lazyTruncZextFn).map (fun s => Nat.ble 1 (selfMov32Count s)) == some true
+#guard countNoFlagsHints lazyTruncAddrFn == 0
+#guard lowers {} lazyTruncJnzStoreFn
+#guard countNoFlagsHints lazyTruncJnzStoreFn == 1
+#guard
+  let h := hintsOf {} lazyTruncJnzStoreFn
+  -- Variable id of `t` is `5` (params 0..3, `x` = 4, `t` = 5): must not have `liveZ = true`
+  (List.range 16).all fun l =>
+    match h.entry.find? l with
+    | none => true
+    | some en =>
+      (en.live.zip en.liveZ).all fun ((sa, _), z) =>
+        match sa with
+        | .var 5 => !z
+        | _ => true
+
+/-- Kept 64-bit `add` (`addr` used twice) over `(zext idx) << 2`:
+- on x64 (`addrZextGprZOnly = true`), `elideAddrTreeDeps` elides `shl` (`v`) and keeps `zext` (`z`);
+- with `addrZextGprZOnly = false` (Arm64 `leaArithZext` model), both `shl` and `zext` are elided. -/
+meta def keptAddScaleZextFn : Fn :=
+  ⟨"keptAddScaleZextF4d", [i64, i32], [i64], fun _ _ (base, idx, ()) =>
+    .let_ (op1 (.zext 32 64) (.var idx)) fun (z, ()) =>
+    .let_ (op2 (.shl i64) (.var z) (.imm 2#64)) fun (v, ()) =>
+    .let_ (op2 (.add i64) (.var base) (.var v)) fun (addr, ()) =>
+    .load i32 (.var addr) fun w1 =>
+    .let_ (op1 (.zext 32 64) (.var w1)) fun (w1x, ()) =>
+    .let_ (op2 (.add i64) (.var addr) (.var w1x)) fun (res, ()) =>
+    .ret (.var res, ())⟩
+
+meta def armLikeZextIsa : Isa :=
+  { x64Target.toIsa with
+    addrZextGprZOnly := false
+    gpr := { x64Target.toIsa.gpr with
+      leaArithZext := fun base? idx sh disp rd =>
+        (AddrScale.ofShift? sh).bind fun sc =>
+          x64Target.toIsa.gpr.leaArith 64 base? idx sc disp rd } }
+
+meta def lowersWith (I : Isa) (cfg : Spill.Cfg) (f : Fn) : Bool :=
+  let h := Spill.hints I f (cfg := cfg)
+  (Rega.lowerFn I h f.ext f).isOk
+
+#guard
+  let (tree, _) := Live.toTreeExpr
+    (keptAddScaleZextFn.body (fun _ => Nat) (fun _ => Nat) (Tup.levels keptAddScaleZextFn.as 0))
+    keptAddScaleZextFn.as.length 0 0 .empty
+  let (_, eipX64, _) := Live.elideAddrTreeDeps x64Target.toIsa tree
+  let (_, eipArm, _) := Live.elideAddrTreeDeps armLikeZextIsa tree
+  -- `ip = 0` is `zext`, `ip = 1` is `shl`
+  !eipX64.getD 0 false && eipX64.getD 1 false &&
+  eipArm.getD 0 false && eipArm.getD 1 false
+
+/-- Regression (`F4d` Part 2): `other = copy b` across a call (so `b` is dead/clobbered while
+`other` survives) must NOT elide `v = z << 2` into `[b, z]` (`ERR: let: op`). -/
+meta def deadBaseCopyCallFn : Fn :=
+  ⟨"deadBaseCopyCallF4d", [i64, i32], [i64], fun _ _ (p, idx, ()) =>
+    .load i64 (.var p) fun b =>
+    .let_ (op1 (.copy i64) (.var b)) fun (other, ()) =>
+    .let_ (op1 (.zext 32 64) (.var idx)) fun (z, ()) =>
+    .let_ (op2 (.shl i64) (.var z) (.imm 2#64)) fun (v, ()) =>
+    .call "sink" (as := []) (bs := [i64]) () fun (c0, ()) =>
+    .let_ (op2 (.add i64) (.var other) (.var v)) fun (addr, ()) =>
+    .load i32 (.var addr) fun w1 =>
+    .let_ (op1 (.zext 32 64) (.var w1)) fun (w1x, ()) =>
+    .let_ (op2 (.add i64) (.var addr) (.var w1x)) fun (res, ()) =>
+    .let_ (op2 (.add i64) (.var res) (.var c0)) fun (tot, ()) =>
+    .ret (.var tot, ())⟩
+
+/-- Regression (`F4d` Part 2): `other = add b 0` across a call must NOT elide `v = z << 2` into
+`[b, z]` (`ERR: let: op`). -/
+meta def deadBaseAddZeroFn : Fn :=
+  ⟨"deadBaseAddZeroF4d", [i64, i32], [i64], fun _ _ (p, idx, ()) =>
+    .load i64 (.var p) fun b =>
+    .let_ (op2 (.add i64) (.var b) (.imm 0#64)) fun (other, ()) =>
+    .let_ (op1 (.zext 32 64) (.var idx)) fun (z, ()) =>
+    .let_ (op2 (.shl i64) (.var z) (.imm 2#64)) fun (v, ()) =>
+    .call "sink" (as := []) (bs := [i64]) () fun (c0, ()) =>
+    .let_ (op2 (.add i64) (.var other) (.var v)) fun (addr, ()) =>
+    .load i32 (.var addr) fun w1 =>
+    .let_ (op1 (.zext 32 64) (.var w1)) fun (w1x, ()) =>
+    .let_ (op2 (.add i64) (.var addr) (.var w1x)) fun (res, ()) =>
+    .let_ (op2 (.add i64) (.var res) (.var c0)) fun (tot, ()) =>
+    .ret (.var tot, ())⟩
+
+/-- Regression (`F4d` Part 2): kept `add (zext idx2) ((zext idx) <<< 2)` on an Arm64-like `Isa`
+must NOT elide `v`/`z` (`extractLeaZext64` tries LHS `other` first and would reference `v`). -/
+meta def zextOtherFirstFn : Fn :=
+  ⟨"zextOtherFirstF4d", [i32, i32], [i64], fun _ _ (idx2, idx, ()) =>
+    .let_ (op1 (.zext 32 64) (.var idx2)) fun (other, ()) =>
+    .let_ (op1 (.zext 32 64) (.var idx)) fun (z, ()) =>
+    .let_ (op2 (.shl i64) (.var z) (.imm 2#64)) fun (v, ()) =>
+    .let_ (op2 (.add i64) (.var other) (.var v)) fun (addr, ()) =>
+    .load i32 (.var addr) fun w1 =>
+    .let_ (op1 (.zext 32 64) (.var w1)) fun (w1x, ()) =>
+    .let_ (op2 (.add i64) (.var addr) (.var w1x)) fun (res, ()) =>
+    .ret (.var res, ())⟩
+
+#guard lowers {} deadBaseCopyCallFn
+#guard lowersWith armLikeZextIsa {} deadBaseCopyCallFn
+#guard lowers {} deadBaseAddZeroFn
+#guard lowersWith armLikeZextIsa {} deadBaseAddZeroFn
+#guard lowers {} zextOtherFirstFn
+#guard lowersWith armLikeZextIsa {} zextOtherFirstFn
+
+/-! ## `X2` (`backEdgeCoal` + `loopRegIn`): Nested Header Memory-Compare Elimination -/
+
+private meta def loads64 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (a : V i64) :
+    Nat → (List (V i64) → Expr V L rs) → Expr V L rs
+  | 0, body => body []
+  | n + 1, body =>
+    .let_ (op2 (.add i64) (.var a) (.imm (BitVec.ofNat 64 (8 * (n + 1))))) fun (ad, ()) =>
+    .load i64 (.var ad) fun x => loads64 a n fun xs => body (x :: xs)
+
+private meta def sumOnce64 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
+    List (V i64) → V i64 → (V i64 → Expr V L rs) → Expr V L rs
+  | [], acc, k => k acc
+  | x :: xs, acc, k =>
+    .let_ (op2 (.add i64) (.var acc) (.var x)) fun (a', ()) => sumOnce64 xs a' k
+
+/-- Three-deep nested loop where inner-header bound `lim` ties outer invariants without X2
+(`{ backEdgeCoal := false }`), causing a folded `cmp (%rsp)` in the innermost loop; default
+`{}` promotes `lim` into a GPR and drops `foldRspCmps` (`3 -> 2`) cleanly. -/
+meta def x2NestedHdrCmpFn : Fn :=
+  ⟨"x2NestedHdrCmpW62", [i64, i64, i64], [i64], fun _ _ (p, m, n, ()) =>
+    .load i64 (.var n) fun lim =>
+    loads64 p 12 fun outer =>
+    loop1 (ts := [i64, i64])
+      (fun L1 (i1, a1, ()) =>
+        .let_ (op2 (.cmp .ult i64) (.var i1) (.var m)) fun (c1, ()) =>
+        .jnz (.var c1)
+          (loop1 (ts := [i64, i64])
+            (fun L2 (i2, a2, ()) =>
+              sumOnce64 outer a2 fun a2m =>
+              .let_ (op2 (.cmp .ult i64) (.var i2) (.var m)) fun (c2, ()) =>
+              .jnz (.var c2)
+                (loop1 (ts := [i64, i64])
+                  (fun L3 (i3, a3, ()) =>
+                    sumOnce64 outer a3 fun aF =>
+                    .let_ (op2 (.cmp .ult i64) (.var i3) (.var lim)) fun (c3, ()) =>
+                    .jnz (.var c3)
+                      (.let_ (op2 (.add i64) (.var p) (.var i3)) fun (addr, ()) =>
+                       .load i64 (.var addr) fun v =>
+                       .let_ (op2 (.cmp .eq i64) (.var v) (.imm 0)) fun (cz, ()) =>
+                       .jnz (.var cz)
+                         (.let_ (op2 (.add i64) (.var i3) (.imm 8)) fun (i3', ()) =>
+                          .jump L3 (.var i3', .var aF, ()))
+                         (.let_ (op2 (.add i64) (.var aF) (.var v)) fun (a3', ()) =>
+                          .let_ (op2 (.add i64) (.var i3) (.imm 8)) fun (i3', ()) =>
+                          .jump L3 (.var i3', .var a3', ())))
+                      (.let_ (op2 (.add i64) (.var i2) (.imm 1)) fun (i2', ()) =>
+                       .jump L2 (.var i2', .var aF, ())))
+                  (fun L3 => .jump L3 (.imm 0, .var a2m, ())))
+                (.let_ (op2 (.add i64) (.var i1) (.imm 1)) fun (i1', ()) =>
+                 .jump L1 (.var i1', .var a2m, ())))
+            (fun L2 => .jump L2 (.imm 0, .var a1, ())))
+          (.ret (.var a1, ())))
+      (fun L1 => .jump L1 (.imm 0, .imm 0, ()))⟩
+
+#guard lowers { backEdgeCoal := false } x2NestedHdrCmpFn
+#guard lowers {} x2NestedHdrCmpFn
+#guard
+  match lowerAsm? { backEdgeCoal := false } x2NestedHdrCmpFn, lowerAsm? {} x2NestedHdrCmpFn with
+  | some asmOff, some asmOn => foldRspCmps asmOff == 3 && foldRspCmps asmOn == 2
+  | _, _ => false
+
 end LeanQbeTest.T.OptW61SpillOracleTest

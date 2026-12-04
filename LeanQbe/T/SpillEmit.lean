@@ -60,6 +60,16 @@ def tupSymArgs (I : Isa) : {ts : List Ty} → Tup (Arg VNat) ts → List (Option
 
 /-! ## Operand Affinity & `VariantHint.disp` Probing -/
 
+/-- Whether an `OpCode` is an integer bitvector comparison yielding `bool`. -/
+def isCmpBitsCode {sig ts : List Ty} : OpCode sig ts → Bool
+  | .cmp _ (.bits _) .bool _ => true
+  | _ => false
+
+/-- Whether `op.code` is a comparison whose operand `I` may fold from a stack slot. -/
+def isFoldCmpCode (I : Isa) {sig ts : List Ty} : OpCode sig ts → Bool
+  | .cmp _ (.bits n) .bool _ => I.supportsCmpMem (.bits n)
+  | _ => false
+
 def firstOpVar {ts : List Ty} (op : Op VNat ts) : Option Nat × Bool :=
   let { sig := _, code, args } := op
   match code, args with
@@ -206,6 +216,7 @@ structure Ctx (I : Isa) where
   (latchIps : Trie Bool := .empty)
   (latchPrefs : Trie (List (Nat × Nat)) := .empty)
   (blkLoops : Trie (List Nat) := .empty)
+  (blkZ32 : Trie (Trie Bool) := .empty)
 
 def isEagerBk (bk : Trie (Nat × SlotWidth × Bool)) (x : Nat) : Bool :=
   match bk.find? x with | some (_, _, e) => e | none => false
@@ -225,6 +236,34 @@ namespace LeanQbe.T
 namespace Spill
 
 open Live Rega SpillFlags
+
+@[inline] def isSelectOpCode {sig ts : List Ty} : OpCode sig ts → Bool
+  | .select _ => true
+  | _ => false
+
+@[inline] def addSegUseW (mult : Nat) (isSel : Bool) (uses seen : List Nat)
+    (ws : List (Nat × List Nat)) : List (Nat × List Nat) × List Nat :=
+  if uses.isEmpty then (ws, seen)
+  else if !isSel then
+    let fresh := uses.filter (!natMem · seen)
+    ((mult, uses) :: ws, fresh ++ seen)
+  else
+    let (fresh, rep) := uses.partition (!natMem · seen)
+    let ws1 := if fresh.isEmpty then ws else (mult, fresh) :: ws
+    let ws2 := if rep.isEmpty then ws1 else (max 1 (mult / 4), rep) :: ws1
+    (ws2, fresh ++ seen)
+
+/-- Boost weights of foldable compare operands live into deeply nested (`>= 3`) non-subloop
+headers so they prefer callee-saved GPRs over stack-slot memory compares on x86-64. -/
+@[inline] def hdrUseMult {I : Isa} (c : Ctx I) (hotVars? : Option (Std.HashSet Nat))
+    (lps : List Nat) (mult : Nat) (xs : List Nat) : Nat :=
+  match hotVars? with
+  | none => mult
+  | some hs =>
+    if I.supportsCmpMem i64 && Nat.ble 3 lps.length && c.cfg.loopRegIn &&
+        c.cfg.backEdgeCoal && xs.any hs.contains then
+      min (mult + mult / 2) 160000
+    else mult
 
 def emitParMovesAux {α β : Type} (mkMov : α → α → β) (toR : Nat → α) (scrOpt : Option Nat) :
     Nat → List (Nat × Nat) → List β → List β
@@ -748,6 +787,9 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
     match zextShare? with
     | some (rx, slotOpt) =>
       let dest := st.dest.insert nv0 (.gpr (c.gReg.getD rx I.frame.sp))
+      let { sig := _, code, args := _ } := op
+      let isTrunc : Bool := match code with | .trunc _ _ => true | _ => false
+      let var' := if isTrunc then st.variant.insert ip .noFlags else st.variant
       let (gSt', df2, gC2) :
           List (Nat × Nat × Nat) × List (Nat × Nat × Nat) × List (Nat × Nat) :=
         match slotOpt with
@@ -764,7 +806,8 @@ def emitAlloc {I : Isa} (c : Ctx I) (home : Trie (Home I.Cond))
       let vC2 := vC1.filter fun (x, _) => natMem x k.lv
       emitAlloc c home bk slotOk clrAt r0 r1 minSlot k { gSt := gSt', gDf := df2 }
         evAfter sv gC2 vC2
-        { st with dest := dest, pre := recordPre ip (clrAt.getD ip false) mvs0 st.pre }
+        { st with dest := dest, pre := recordPre ip (clrAt.getD ip false) mvs0 st.pre,
+                  variant := var' }
     | none =>
       let noLoad := (slotOpNoLoad c home r0 lv laAfter pd rl gC ip nv0 op).filter
         (!natMem · (c.regionReused.getD ip []))

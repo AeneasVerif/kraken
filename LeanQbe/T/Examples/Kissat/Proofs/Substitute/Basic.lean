@@ -234,7 +234,8 @@ public theorem coreWitnessInv_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat)
     frame_trail_mono := hft.symm ▸ hw.frame_trail_mono
     frame_trail_before_lt := hft.symm ▸ hlv.symm ▸ htr.symm ▸ hw.frame_trail_before_lt
     reason_inv := htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hw.reason_inv
-    reason_lit_mem := htr.symm ▸ hrs.symm ▸ har.symm ▸ hw.reason_lit_mem }
+    reason_lit_mem := htr.symm ▸ hrs.symm ▸ har.symm ▸ hw.reason_lit_mem
+    srch_ok := har.symm ▸ hw.srch_ok }
 
 public theorem coreWitnessInv_congr_hdr {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h₁ h₂ : FullHdr} {vs : ArrVals}
@@ -263,7 +264,8 @@ public theorem coreWitnessInv_congr_hdr {F0 : CNF Nat} {F_cur : List (List Nat)}
     frame_trail_mono := hcl.symm ▸ hw.frame_trail_mono
     frame_trail_before_lt := hcl.symm ▸ hw.frame_trail_before_lt
     reason_inv := hte.symm ▸ hcv.symm ▸ hal.symm ▸ hw.reason_inv
-    reason_lit_mem := hte.symm ▸ hw.reason_lit_mem }
+    reason_lit_mem := hte.symm ▸ hw.reason_lit_mem
+    srch_ok := hal.symm ▸ hw.srch_ok }
 
 public theorem coreWitnessInv_set_inconsistent {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
@@ -802,5 +804,88 @@ public theorem arenaClauseRefs_next_or_end {F_cur : List (List Nat)} {cv al : Na
     (hp : p ∈ arenaClauseRefs ar al) :
     arenaNextOff ar al p = al ∨ arenaNextOff ar al p ∈ arenaClauseRefs ar al :=
   arenaClauseRefs_next_mem ha hp
+
+public theorem denseWatchLargeOk_set_oom_congr {h h' : FullHdr} {vs vs' : ArrVals}
+    (hwat : DenseWatchLargeOk (h.set_oom 1#64) vs)
+    (hdm : h'.dense_mode = h.dense_mode) (hcv : h'.cur_vars = h.cur_vars)
+    (hrefs : arenaClauseRefs vs'.arena h'.arena_len.toNat =
+      arenaClauseRefs vs.arena h.arena_len.toNat)
+    (hwv : vs'.watch_vec = vs.watch_vec) (hws : vs'.watch_stk = vs.watch_stk) :
+    DenseWatchLargeOk (h'.set_oom 1#64) vs' := by
+  intro hdm' l hl
+  have h0 := hwat (by change h.dense_mode = 0#64; rw [← hdm]; exact hdm') l
+    (by change l < 2 * h.cur_vars.toNat; rw [← hcv]; exact hl)
+  change arenaWatchLargePairsOk (arenaClauseRefs vs'.arena h'.arena_len.toNat) vs'.arena 1#64
+    h'.cur_vars.toNat l (arenaWatchLargePairs vs'.watch_stk (watchOff vs'.watch_vec l)
+      (watchSize vs'.watch_vec l))
+  rw [hrefs, hcv, hwv, hws]
+  refine ⟨h0.1, fun pr hmem => ⟨(h0.2 pr hmem).1, (h0.2 pr hmem).2.1, fun h1 => ?_⟩⟩
+  cases h1
+
+public theorem denseWatchLargeOk_of_oom_nz_set_oom {h : FullHdr} {vs : ArrVals}
+    (hwat : DenseWatchLargeOk (h.set_oom 1#64) vs) (hoom : h.oom ≠ 0#64) :
+    DenseWatchLargeOk h vs := by
+  intro hdm l hl
+  have h0 := hwat hdm l hl
+  exact ⟨h0.1, fun pr hmem => ⟨(h0.2 pr hmem).1, (h0.2 pr hmem).2.1,
+    fun hz => absurd hz hoom⟩⟩
+
+public theorem arenaWatchLargePairs_append_bin_of_ws {F_cur : List (List Nat)} {cv al : Nat}
+    {ar wstk : List (BitVec 32)} {lit : Nat} :
+    ∀ {p rem : Nat} {w : BitVec 32},
+      WatchSliceOk F_cur cv al ar wstk lit p rem →
+      wstk[p + rem]? = some w → (w &&& 0x80000000#32) ≠ 0#32 →
+      arenaWatchLargePairs wstk p (rem + 1) = arenaWatchLargePairs wstk p rem
+  | p, 0, w, .empty, hwp, hbin => by
+    simp only [Nat.add_zero] at hwp
+    unfold arenaWatchLargePairs
+    simp only [hwp, Option.getD_some, hbin, ↓reduceIte]
+    rfl
+  | _, rem + 1, w, .bin hw0 hfl _ _ _ hrest, hwp, hbin => by
+    unfold arenaWatchLargePairs
+    simp only [hw0, Option.getD_some, hfl, ↓reduceIte]
+    exact arenaWatchLargePairs_append_bin_of_ws hrest
+      (by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hwp) hbin
+  | _, rem + 2, w, .large hw0 _ hfl _ _ hrest, hwp, hbin => by
+    unfold arenaWatchLargePairs
+    simp only [hw0, Option.getD_some, hfl, ↓reduceIte]
+    exact congrArg (_ :: ·) (arenaWatchLargePairs_append_bin_of_ws hrest
+      (by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hwp) hbin)
+
+public theorem arenaWatchLargePairs_append_large_of_ws {F_cur : List (List Nat)} {cv al : Nat}
+    {ar wstk : List (BitVec 32)} {lit : Nat} :
+    ∀ {p rem : Nat} {w0 cref : BitVec 32},
+      WatchSliceOk F_cur cv al ar wstk lit p rem →
+      wstk[p + rem]? = some w0 → wstk[p + rem + 1]? = some cref →
+      (w0 &&& 0x80000000#32) = 0#32 →
+      arenaWatchLargePairs wstk p (rem + 2) = arenaWatchLargePairs wstk p rem ++ [(w0, cref)]
+  | p, 0, w0, cref, .empty, hwp, hcp, hz => by
+    simp only [Nat.add_zero] at hwp hcp
+    unfold arenaWatchLargePairs
+    simp only [hwp, hcp, Option.getD_some, hz, ↓reduceIte]
+    rfl
+  | _, rem + 1, w0, cref, .bin hw0 hfl _ _ _ hrest, hwp, hcp, hz => by
+    unfold arenaWatchLargePairs
+    simp only [hw0, Option.getD_some, hfl, ↓reduceIte]
+    exact arenaWatchLargePairs_append_large_of_ws hrest
+      (by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hwp)
+      (by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hcp) hz
+  | _, rem + 2, w0, cref, .large hw0 _ hfl _ _ hrest, hwp, hcp, hz => by
+    unfold arenaWatchLargePairs
+    simp only [hw0, Option.getD_some, hfl, ↓reduceIte]
+    exact congrArg (_ :: ·) (arenaWatchLargePairs_append_large_of_ws hrest
+      (by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hwp)
+      (by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hcp) hz)
+
+public theorem denseWatchLargeOk_set_oom_of_sublist {h h' : FullHdr} {vs vs' : ArrVals}
+    (hwat : DenseWatchLargeOk (h.set_oom 1#64) vs)
+    (hdm : h'.dense_mode = h.dense_mode) (hcv : h'.cur_vars = h.cur_vars)
+    (hal : h'.arena_len = h.arena_len) (har : vs'.arena = vs.arena)
+    (hsub : ∀ l < 2 * h.cur_vars.toNat,
+      (arenaWatchLargePairs vs'.watch_stk (watchOff vs'.watch_vec l)
+        (watchSize vs'.watch_vec l)).Sublist
+        (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l))) :
+    DenseWatchLargeOk (h'.set_oom 1#64) vs' :=
+  denseWatchLargeOk_of_sublist hwat hdm hcv hal rfl har hsub
 
 end LeanQbe.T.Examples.Kissat.Proofs.Substitute

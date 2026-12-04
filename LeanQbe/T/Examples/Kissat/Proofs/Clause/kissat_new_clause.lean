@@ -176,7 +176,9 @@ public theorem kissat_new_clause_wp_framed
                     have := hok.arena_len_le; c0_grind
                   have hpost_oom : NewClauseLargePost F_cur h h vs vs sz 0xFFFFFFFF#64 :=
                     ⟨Or.inl rfl, hok, fun _ _ => rfl, rfl, rfl,
-                      fun _ hr => ⟨hr, rfl, rfl⟩, fun hnd => hnd, fun hc => absurd hc hne_oom⟩
+                      fun _ hr => ⟨hr, rfl, rfl⟩, fun hnd => hnd, fun hc => absurd hc hne_oom,
+                      fun _ _ _ => ⟨rfl, fun _ _ => rfl⟩,
+                      fun hc => absurd hc hne_oom, fun hc => absurd hc hne_oom⟩
                   have hraw_oom : NewClauseArenaRaw h h vs vs sz 0xFFFFFFFF#64 :=
                     ⟨fun _ _ => rfl, fun _ => rfl, fun hc => absurd hc hne_oom⟩
                   have hpost_oom' := hpost_oom
@@ -184,7 +186,7 @@ public theorem kissat_new_clause_wp_framed
                   exact hRet_large hsz_ge3 0xFFFFFFFF#64 h.arena_len h.wlen h.wusable
                     h.first_reducible h.num_irred h.num_redundant vs m hpost_oom' hraw_oom hm_al
             · rw [ite_eq_right hoom]
-              intro ar1 m1 har1_len hpre1 hbit1_1 hbit2_1 hsz_1 hm1
+              intro ar1 m1 har1_len hpre1 hbit1_1 hbit2_1 hsrch_1 hsz_1 hm1
               let alen1 := h.arena_len + 3#64 + BitVec.setWidth 64 sz
               let h1 := h.set_arena_len alen1
               let vs1 := { vs with arena := ar1 }
@@ -253,7 +255,9 @@ public theorem kissat_new_clause_wp_framed
                           dsimp only [vs', h', FullHdr.set_arena_len]
                           rw [hrb.1]; exact hr, hrb.2.1 r hr⟩),
                         (by dsimp only [vs', h', FullHdr.set_arena_len]; exact hrb.2.2.2),
-                        fun hc => absurd hc.symm hne_cref⟩
+                        fun hc => absurd hc.symm hne_cref,
+                        (fun _ l hl => pushFail_slices hpost1 l hl),
+                        fun hc => absurd hc.symm hne_cref, fun hc => absurd hc.symm hne_cref⟩
                     have hraw_f1 : NewClauseArenaRaw h h' vs vs' sz 0xFFFFFFFF#64 :=
                       ⟨hpre', fun _ => rfl, fun hc => absurd hc.symm hne_cref⟩
                     dsimp only [h', h1] at hm' hpost_l hraw_f1
@@ -299,7 +303,12 @@ public theorem kissat_new_clause_wp_framed
                           dsimp only [vs', h', FullHdr.set_arena_len]
                           rw [hrb.1]; exact hr, hrb.2.1 r hr⟩),
                         (by dsimp only [vs', h', FullHdr.set_arena_len]; exact hrb.2.2.2),
-                        fun hc => absurd hc.symm hne_cref⟩
+                        fun hc => absurd hc.symm hne_cref,
+                        (fun _ l hl =>
+                          pushFailPop_slices (h := h1) (h1 := pushWatchHdr h1 wlen1 wu1)
+                            (h2 := pushWatchHdr (pushWatchHdr h1 wlen1 wu1) wlen2 wu2)
+                            rfl rfl rfl ha_lt hb_lt hne_ab_nat hpost1 hpost2 hpop l hl),
+                        fun hc => absurd hc.symm hne_cref, fun hc => absurd hc.symm hne_cref⟩
                     have hraw_f2 : NewClauseArenaRaw h h' vs vs' sz 0xFFFFFFFF#64 :=
                       ⟨hpre', fun _ => rfl, fun hc => absurd hc.symm hne_cref⟩
                     dsimp only [h', h1] at hm' hpost_l hraw_f2
@@ -319,6 +328,8 @@ public theorem kissat_new_clause_wp_framed
                       rw [hpre h.arena_len.toNat (by omega)]; exact hbit1_1
                     have hbit2 : ar'[h.arena_len.toNat]?.getD 0#32 &&& 524288#32 = 0#32 := by
                       rw [hpre h.arena_len.toNat (by omega)]; exact hbit2_1
+                    have hsrch_get : (ar'[h.arena_len.toNat + 1]?.getD 0#32).toNat = 2 := by
+                      rw [hpre (h.arena_len.toNat + 1) (by omega)]; exact hsrch_1
                     have hsz_get : (ar'[h.arena_len.toNat + 2]?.getD 0#32).toNat = sz.toNat := by
                       rw [hpre (h.arena_len.toNat + 2) (by omega)]; exact hsz_1
                     have har'_cap : ar'.length = h.arena_cap.toNat := har'_len
@@ -390,7 +401,38 @@ public theorem kissat_new_clause_wp_framed
                         rfl, rfl,
                         (fun r hr => ⟨hmem_old r hr, happ.2.1 r hr⟩),
                         (fun hnd_in => by rw [h_al_eq, hal1_nat]; exact happ.2.2.2.2.2 hnd_in),
-                        fun _ => ⟨by rw [h_al_eq, hal1_nat], hmem_new, happ.2.2.1, happ.2.2.2.1⟩⟩
+                        fun _ => ⟨by rw [h_al_eq, hal1_nat], hmem_new, happ.2.2.1, happ.2.2.2.1⟩,
+                        fun hc => absurd hc hne_cref, fun _ => hsrch_get, fun _ => by
+                          let a := vs.tmp_lits[0]?.getD 0#32
+                          let b := vs.tmp_lits[1]?.getD 0#32
+                          have hp1_ok := hpost1.2.2.2.2.2.2.1 rfl
+                          have hp2_ok := hpost2.2.2.2.2.2.2.1 rfl
+                          have h2c : (2#32 : BitVec 32).toNat = 2 := rfl
+                          have hp2_a := hpost2.2.2.2.2.2.1 a.toNat ha_lt hne_ab_nat
+                          have hp1_b := hpost1.2.2.2.2.2.1 b.toNat hb_lt (Ne.symm hne_ab_nat)
+                          refine ⟨by dsimp [vs']; rw [hp2_a.1, hp1_ok.2.2.1, h2c],
+                            fun i hi => by
+                              dsimp [vs'] at *
+                              rw [hp2_a.2 i (by rw [hp1_ok.2.2.1, h2c]; omega),
+                                hp1_ok.2.2.2.1 i hi],
+                            by dsimp [vs', a] at *
+                               rw [hp2_a.2 _ (by rw [hp1_ok.2.2.1, h2c]; omega),
+                                 hp1_ok.2.2.2.2.1],
+                            by dsimp [vs', a] at *
+                               rw [Nat.add_assoc, hp2_a.2 _ (by rw [hp1_ok.2.2.1, h2c]; omega),
+                                 ← Nat.add_assoc, hp1_ok.2.2.2.2.2 rfl],
+                            by dsimp [vs']; rw [hp2_ok.2.2.1, h2c, hp1_b.1],
+                            fun i hi => by
+                              dsimp [vs']
+                              rw [hp2_ok.2.2.2.1 i (by rw [hp1_b.1]; exact hi), hp1_b.2 i hi],
+                            by dsimp [vs']; rw [← hp1_b.1]; exact hp2_ok.2.2.2.2.1,
+                            by dsimp [vs']; rw [← hp1_b.1]; exact hp2_ok.2.2.2.2.2 rfl,
+                            fun l hl hla hlb => ?_⟩
+                          have hp1_o := hpost1.2.2.2.2.2.1 l hl hla
+                          have hp2_o := hpost2.2.2.2.2.2.1 l hl hlb
+                          refine ⟨by dsimp [vs']; rw [hp2_o.1, hp1_o.1], fun i hi => ?_⟩
+                          dsimp [vs']
+                          rw [hp2_o.2 i (by rw [hp1_o.1]; exact hi), hp1_o.2 i hi]⟩
                     let fred' := if red then
                       (if h_pw.first_reducible == 0xFFFFFFFF#64 then h.arena_len
                         else h_pw.first_reducible)

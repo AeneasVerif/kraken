@@ -37,7 +37,7 @@ open LeanQbe.T.Examples.Bitblast.Build.Amd64
 open LeanQbe.T.Examples.Cec.Src.Module
 open LeanQbe.T.Examples.Cec.KissatLink
 
-/-- Closed plan-inlined linked module `KLinked.kbCoreMod.fns ++ cecCoreFns` (`519` fns). -/
+/-- Closed plan-inlined linked module `KLinked.kbCoreMod.fns ++ cecCoreFns` (`523` fns). -/
 @[expose] def cecMod : Module :=
   cecPlanLinkedMod
 
@@ -62,15 +62,11 @@ theorem cec_fns_eq : EmitData.fns = chunksFns cecCert.chunks := by
 theorem cec_bound_le : cecCert.bound "cec_check_bytes" ≤ 4096 :=
   cecCert.bound_le_max "cec_check_bytes"
 
-/-- Exact stack bound (`2040` B, `≤ 2048` B) for `"cec_check_bytes"` in `cecCert`. -/
-theorem cec_bound_eq : cecCert.bound "cec_check_bytes" = 2040 := by
+/-- Exact stack bound (`2056` B, `≤ 4096` B) for `"cec_check_bytes"` in `cecCert`. -/
+theorem cec_bound_eq : cecCert.bound "cec_check_bytes" = 2056 := by
   t_kernel_rfl
 
-/-- Tight stack bound (`≤ 2048` B) for `"cec_check_bytes"` in `cecCert`. -/
-theorem cec_bound_le_2048 : cecCert.bound "cec_check_bytes" ≤ 2048 := by
-  rw [cec_bound_eq]; decide
-
-/-- Whole-module stack bound check (`≤ 4096` B across all `519` functions). -/
+/-- Whole-module stack bound check (`≤ 4096` B across all `523` functions). -/
 theorem cec_bounds_le : cecCert.bounds.all (fun p => Nat.ble p.2 4096) = true := by
   t_kernel_rfl
 

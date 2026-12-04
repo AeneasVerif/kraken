@@ -258,7 +258,8 @@ public theorem luckySparseInvW_set_fuel {F0 : CNF Nat} {F_cur : List (List Nat)}
      ⟨hc.arena.len_ok, hc.arena.refs_wf, hc.arena.shrk_term, hc.arena.lits_lt, hc.arena.entails⟩,
      hc.arena_nodup,
      ⟨hc.watches.bounds, hc.watches.pos_off, hc.watches.disjoint, hc.watches.no_sentinel,
-      fun l hl => hslice (hc.watches.slices l hl)⟩,
+      fun l hl => hslice (hc.watches.slices l hl), hc.watches.srch_ok,
+      hc.watches.large_pairs_ok⟩,
      hc.last_learned, hc.cur_level_le, hc.trail_lits_lt, hc.trail_vars_nodup, hc.vals_domain,
      hc.vals_true_iff, hc.vals_false_iff, hc.lvl_le, hc.dec_earliest, hc.levels_inhabited,
      hc.level0_sound, hc.trail_pos_inv, hc.level0_rsn_none, hc.frame_trail_lt, hc.frame_trail_mono,
@@ -486,7 +487,8 @@ public theorem lucky_decide_preserves_sparseInvW {F0 : CNF Nat} {F_cur : List (L
           hc.arena.lits_lt, hc.arena.entails⟩
         arena_nodup := hc.arena_nodup
         watches := ⟨hc.watches.bounds, hc.watches.pos_off, hc.watches.disjoint,
-          hc.watches.no_sentinel, fun l hl => hslice (hc.watches.slices l hl)⟩
+          hc.watches.no_sentinel, fun l hl => hslice (hc.watches.slices l hl),
+          hc.watches.srch_ok, hc.watches.large_pairs_ok⟩
         last_learned := hc.last_learned
         cur_level_le := by change nlvl_bv.toNat ≤ (h.trail_end + 1#64).toNat; omega
         trail_lits_lt := fun i hi => by
@@ -1161,7 +1163,7 @@ public theorem luckyMem_carve_analyze (hp : BitVec 64) (h : FullHdr)
         h'.fuel.toNat ≤ h.fuel.toNat →
         LuckySparseInvW F0 F_cur hp h' ext' vs' →
         LuckyTrailExt h h' vs vs' →
-        (r = 1#64 → LearnConflictOkW F_cur h' vs') →
+        (r = 1#64 → h'.oom = 0#64 ∧ LearnConflictOkW F_cur h' vs') →
         (LuckyMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
 
@@ -1171,7 +1173,7 @@ public theorem luckyMem_carve_analyze (hp : BitVec 64) (h : FullHdr)
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (ext : List (BitVec 64))
       (vs : ArrVals) (R : Mem 64 → Prop),
       LuckySparseInvW F0 F_cur hp h ext vs ∧
-      LearnConflictOkW F_cur h vs ∧
+      h.oom = 0#64 ∧ LearnConflictOkW F_cur h vs ∧
       (LuckyMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         h.CfgEq h' →
@@ -1297,11 +1299,11 @@ public theorem luckySpec_le_luckyCallSpecWith :
 public theorem luckyAnalyzeSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     (hF : ∀ hp h h', h.CfgEq h' → h'.cur_vars = h.cur_vars → F hp h = F hp h') :
     (luckyAnalyzeSpecWith F).Le Spec.Analyze.analyzeSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, hinv, hcf, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, hinv, hoom, hcf, hm, hQ⟩
   rw [luckyMem_carve_analyze] at hm
   refine ⟨F0, F_cur, h, ext, vs,
     ArrSet h [.tarjan_mark, .tarjan_reach] vs ⋆ F hp h ⋆ R,
-    ⟨luckySparseInvW_toAnalyze hinv, hcf⟩, by simpa only [sep_assoc] using hm, ?_⟩
+    ⟨hoom, luckySparseInvW_toAnalyze hinv, hcf⟩, by simpa only [sep_assoc] using hm, ?_⟩
   intro r h' ext' vs' m' hpst hm'
   let vs'' : ArrVals := { vs' with tarjan_reach := vs.tarjan_reach, tarjan_mark := vs.tarjan_mark }
   have hmv_eq : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hpst.cfg_eq

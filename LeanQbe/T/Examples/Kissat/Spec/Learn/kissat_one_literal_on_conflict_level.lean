@@ -30,6 +30,7 @@ with at most one literal on `cur_level`. -/
       (R : Mem 64 → Prop),
       OneLitLengthsOk h vs ∧
       LearnCutCoreInvW F0 F_cur cut h vs ∧
+      Spec.Reduce.SparseWatchLargePairs0 h vs ∧
       LearnConflictOkCut F_cur cut h vs ∧
       (OneLitMem hp h vs ⋆ R) m ∧
       ∀ r h' vs' m',

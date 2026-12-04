@@ -107,7 +107,7 @@ public theorem kissat_compact_flush_trail_impl (Γ : Env)
   have hFlush' : Γ.Has "kissat_flush_trail"
       (compactFlushSpecWith F compactArrs true M6ExtW2aRelLegacy) := by
     rintro ⟨hp', ⟨⟩⟩ m0 Q0 X0
-      ⟨h0, F0', ext0, vs0, R0, hreq0, hg0, hb0, hdc0, hlen0, ⟨F_cur0, hcw0⟩, hnd0, hdm0, hm0,
+      ⟨h0, F0', ext0, vs0, R0, hreq0, hg0, hb0, hdc0, hlen0, ⟨F_cur0, hcw0⟩, hwat0, hnd0, hdm0, hm0,
         hQ0⟩
     obtain ⟨s_ex, s0, rfl, _, hmk_ex, hhdr0, hlen0_s, hel0, hin0, hout0,
       _, hal0, _, _, _, _, _, hcl0, _, hfl0, hdm0_s, _, _, _, _, _, hm_f⟩ :=
@@ -119,15 +119,20 @@ public theorem kissat_compact_flush_trail_impl (Γ : Env)
         (hin0 .trail (by decide)) (hin0 .trail_pos (by decide))
         (hin0 .frame_trail (by decide)) (hin0 .watch_vec (by decide))
         (hin0 .arena (by decide)) (hin0 .watch_stk (by decide)) hcw0
+    have hwat0_s : DenseWatchLargeOk (toFullHdr c s0) (toArrVals s0) := by
+      rw [hhdr0]
+      exact Proofs.Dense.denseWatchLargeOk_congr hwat0 rfl rfl rfl rfl
+        (hin0 .arena (by decide)) (hin0 .watch_vec (by decide))
+        (hin0 .watch_stk (by decide))
     have hfd0_s : FrameDecOk (toFullHdr c s0) s0.core.frame_dec := by
       have hfd_eq : (toArrVals s0).frame_dec = vs0.frame_dec := hin0 .frame_dec (by decide)
-      rw [hhdr0]; change FrameDecOk h0 (toArrVals s0).frame_dec; rw [hfd_eq]; exact hreq0.2.1
+      rw [hhdr0]; change FrameDecOk h0 (toArrVals s0).frame_dec; rw [hfd_eq]; exact hreq0.2.2.1
     have hcl0_nat : (toFullHdr c s0).cur_level.toNat = s0.core.cur_level := by
       rw [hhdr0, hcl0]
-    have hw0_leg := coreWitnessInv_to_legacy hlen0_s hcl0_nat hfd0_s hcw0_s
+    have hw0_leg := coreWitnessInv_to_legacy hlen0_s hcl0_nat hfd0_s hcw0_s hwat0_s
     have hmk0 := fullLitMarksClear_of_extra (by decide) (by decide) hout0 hmk_ex
     have hnd0_s := fullArenaVarsNodup_compactArrs_to_legacy (hhdr0 ▸ hal0) hin0 hnd0
-    have hll0_s := fullLastLearnedWf_compactArrs_to_legacy (hhdr0 ▸ hal0) hin0 hreq0.2.2.2.1
+    have hll0_s := fullLastLearnedWf_compactArrs_to_legacy (hhdr0 ▸ hal0) hin0 hreq0.2.2.2.2.1
     have hm6_0 : FullM6HdrInv c F0' ext0 s0 :=
       ⟨hcfg, hg0.len, ⟨⟨hlen0_s, F_cur0, hw0_leg⟩, hmk0, hnd0_s, ⟨hll0_s, hel0⟩,
         hdm0_s.trans hdm0⟩⟩
@@ -152,11 +157,13 @@ public theorem kissat_compact_flush_trail_impl (Γ : Env)
     exact hQ0 r (toFullHdr c s') ext' (toArrVals s') m' ⟨hcfg', hext'⟩
       hw2a' ⟨hhdr0 ▸ hhdr_eq', hcv_bv', hel_bv'⟩
       (denseHdrBounds_of_legacy hlen') (arrLensOk_of_legacy hlen' (by decide))
-      ⟨F_cur', coreWitnessInv_of_legacy hlen' hw'⟩ (hcur'.2.1 ▸ arenaVarsNodup_of_legacy hnd')
+      ⟨F_cur', coreWitnessInv_of_legacy hlen' hw'⟩ (denseWatchLargeOk_of_legacy hlen' hw'.bcp_ok)
+      (hcur'.2.1 ▸ arenaVarsNodup_of_legacy hnd')
       hdm' (by rw [hcur'.2.1, hap'.1, ← har0, ← hal0]; exact (arenaPermEq_of_legacy hap').1)
       trivial hr (by dsimp only [toFullHdr]; rw [← hhdr0]; exact hfl') h20' h1_ok
       (fun _ => ⟨hcur'.2.1 ▸ lastLearnedWf_of_legacy hll', frameDecOk_of_legacy hlen' hw'⟩)
       hm_open'
+  obtain ⟨_, hw_orig⟩ := hinv.2.2.1.2
   obtain ⟨hm6g, hb, hlen_vs, hcw, hfd, hnd, hll, hdm, hmk, hlen_s, hel⟩ :=
     fullM6HdrInv_to_compact hinv
   have hcur := hdr_cur_toNat_eqs c s hlen_s
@@ -164,16 +171,18 @@ public theorem kissat_compact_flush_trail_impl (Γ : Env)
   refine kissat_compact_flush_trail_wp_framed Γ F compactArrs true M6ExtW2aRelLegacy hFlush'
     (c.hdr, ()) m Q X
     ⟨toFullHdr c s, F0, ext, toArrVals s, R,
-      ⟨⟨_, hcw⟩, hfd, hnd, hll, hdm, (compactHdrBounds_of_legacy hlen_s hel).extend_len_le⟩,
-      hm6g, hb.dense, hb.delayed_cap_lt, hlen_vs, hcw, hnd, hdm, hm_open, ?_⟩
+      ⟨⟨_, hcw⟩, denseWatchLargeOk_of_legacy hlen_s hw_orig.bcp_ok,
+        hfd, hnd, hll, hdm, (compactHdrBounds_of_legacy hlen_s hel).extend_len_le⟩,
+      hm6g, hb.dense, hb.delayed_cap_lt, hlen_vs, hcw,
+      denseWatchLargeOk_of_legacy hlen_s hw_orig.bcp_ok, hnd, hdm, hm_open, ?_⟩
   intro r h' ext' vs' m' hg' hw2a' ⟨hcfg_rel, hcv', hel'⟩ hb' hlen' ⟨F_cur', hcw'⟩
-    hnd' hdm' _ _ hr hfu' h20' h1' hnw' hm'
+    hwat' hnd' hdm' _ _ hr hfu' h20' h1' hnw' hm'
   have ⟨hll', hfd'⟩ := hnw' rfl
   obtain ⟨s_ex', s', _, _, hmk_ex', hhdr', hlen_s', hel_le', hin', hout',
     hcv_s', hal_s', _, _, _, _, _, hcl_s', _, hfl_s', hdm_s', _, _, _, _, _, hm_f'⟩ :=
     reconstruct_denseM6 compactArrs_nodup compactArrs_min_stk hb' hlen' hm'
   have hinv' := fullM6HdrInv_of_compact hcfg hg'.len hlen_s' hhdr' hcl_s' hel_le'
-    hin' hout' hmk_ex' hcw' hfd' hnd' hll' hdm'
+    hin' hout' hmk_ex' hcw' hwat' hfd' hnd' hll' hdm'
   have hcl_nat' : s'.core.cur_level = 0 → s'.core.cur_level = 0 := id
   have hok_post : r = 1#64 → s'.core.cur_level = 0 ∧ s'.core.inconsistent = 0#64 := fun hr1 => by
     obtain ⟨hcl0, hinc0⟩ := h1' hr1
@@ -663,6 +672,7 @@ public theorem kissat_compact_arena_impl (Γ : Env)
           hpost.arena_ok.refs_wf r (hrefs'.symm ▸ hr),
       fun r hr => hpost.arena_ok.no_shrk r (hrefs'.symm ▸ hr),
       fun r hr => hpost.arena_ok.no_garb r (hrefs'.symm ▸ hr),
+      fun r hr => hpost.arena_ok.srch_2 r (hrefs'.symm ▸ hr),
       fun r hr => hpost.arena_ok.lits_lt r (hrefs'.symm ▸ hr),
       fun r hr => hpost.arena_ok.nodup r (hrefs'.symm ▸ hr),
       fun r hr => hpost.arena_ok.entails r (hrefs'.symm ▸ hr)⟩,
@@ -676,13 +686,14 @@ private theorem adapt_compactFlushCall {Γ : Env} (c0 : FullCfg)
     Γ.Has "kissat_compact_flush_trail"
       (compactFlushCallSpecWith (compactExtraFrame c0) true M6ExtW2aRelLegacy) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
-    ⟨h, F0, ext, vs, R, hreq, hg, hb, hdc, hlen, ⟨F_cur, hcw⟩, hnd, hll, hdm, hm, hQ⟩
+    ⟨h, F0, ext, vs, R, hreq, hg, hb, hdc, hlen, ⟨F_cur, hcw⟩, hwat, hnd, hll, hdm, hm, hQ⟩
   obtain ⟨c, s_ex, s, hcmp, hcfg, rfl, hmk_ex, hhdr, hlen_s, hel_le, hin, hout,
     _, _, hcl_s, hm_f⟩ := reconstruct_compactM6 hb hlen hm
   have hinv := fullM6HdrInv_of_compact hcfg hg.len hlen_s hhdr hcl_s hel_le hin hout hmk_ex
-    hcw hreq.2.1 hnd hll hdm
+    hcw hwat hreq.2.2.1 hnd hll hdm
   refine hFl (c.hdr, ()) m Q X ⟨c, ext, s, F0, R, rfl, hcfg, hg.len, hlen_s, hinv, hm_f, ?_⟩
   intro ⟨r, ⟨⟩⟩ ext' s' m' _ hw2a' _ ⟨hinv', hr, hcv', hfl', h20', h1'⟩ hm'
+  obtain ⟨_, hw_post⟩ := hinv'.2.2.1.2
   obtain ⟨hm6g', hb', hlen_vs', ⟨F_cur', hcw'⟩, hfd', hnd', hll', hdm', hmk', hlen_s', hel'⟩ :=
     fullM6HdrInv_to_compact hinv'
   have hopen' := open_compactM6 hcmp hcfg hlen_s' hel' hmk' hm'
@@ -696,7 +707,8 @@ private theorem adapt_compactFlushCall {Γ : Env} (c0 : FullCfg)
     exact ⟨by dsimp only [toFullHdr]; rw [hcl_z], by dsimp only [toFullHdr]; exact hinc_z⟩
   rw [← hcmp.hdr] at hopen'
   exact hQ r (toFullHdr c s') ext' (toArrVals s') m' hm6g' hw2a'
-    ⟨hhdr ▸ rfl, hcv_bv', hel_bv'⟩ hb'.dense hlen_vs' hfd' ⟨F_cur', hcw'⟩ hnd' hll' hdm' trivial hr
+    ⟨hhdr ▸ rfl, hcv_bv', hel_bv'⟩ hb'.dense hlen_vs' hfd' ⟨F_cur', hcw'⟩
+    (denseWatchLargeOk_of_legacy hlen_s' hw_post.bcp_ok) hnd' hll' hdm' trivial hr
     (by dsimp only [toFullHdr]; rw [← hhdr]; exact hfl') h20' h1_ok' hopen'
 
 private theorem adapt_compactMarkLiveCall {Γ : Env} (c0 : FullCfg)
@@ -718,14 +730,19 @@ private theorem adapt_compactMarkLiveCall {Γ : Env} (c0 : FullCfg)
       (hin .reason (by decide)) (hin .trail (by decide)) (hin .trail_pos (by decide))
       (hin .frame_trail (by decide)) (hin .watch_vec (by decide))
       (hin .arena (by decide)) (hin .watch_stk (by decide)) hcw
+  have hwat_s : DenseWatchLargeOk (toFullHdr c s) (toArrVals s) := by
+    rw [hhdr]
+    exact Proofs.Dense.denseWatchLargeOk_congr hreq.2.1 rfl rfl rfl rfl
+      (hin .arena (by decide)) (hin .watch_vec (by decide))
+      (hin .watch_stk (by decide))
   have hfd_s : FrameDecOk (toFullHdr c s) s.core.frame_dec := by
     have h1 : (toArrVals s).frame_dec = vs.frame_dec := hin .frame_dec (by decide)
-    rw [hhdr]; change FrameDecOk h (toArrVals s).frame_dec; rw [h1]; exact hreq.2.1
-  have hw_s := coreWitnessInv_to_legacy hlen_s (by rw [hhdr, hcl_s]) hfd_s hcw_s
+    rw [hhdr]; change FrameDecOk h (toArrVals s).frame_dec; rw [h1]; exact hreq.2.2.1
+  have hw_s := coreWitnessInv_to_legacy hlen_s (by rw [hhdr, hcl_s]) hfd_s hcw_s hwat_s
   have hmk_s := fullLitMarksClear_of_extra (by decide) (by decide) hout hmk_ex
-  have hnd_s := fullArenaVarsNodup_compactArrs_to_legacy hal_s hin hreq.2.2.1
-  have hll_s := fullLastLearnedWf_compactArrs_to_legacy hal_s hin hreq.2.2.2.1
-  have hdm_s' : s.core.dense_mode = 0#64 := hdm_s.trans hreq.2.2.2.2.1
+  have hnd_s := fullArenaVarsNodup_compactArrs_to_legacy hal_s hin hreq.2.2.2.1
+  have hll_s := fullLastLearnedWf_compactArrs_to_legacy hal_s hin hreq.2.2.2.2.1
+  have hdm_s' : s.core.dense_mode = 0#64 := hdm_s.trans hreq.2.2.2.2.2.1
   have hsp : FullSparseInvW c F0 F_cur s :=
     ⟨hlen_s, hw_s, hmk_s, hnd_s, ⟨hll_s, hel_le⟩, hdm_s'⟩
   refine hMk (c.hdr, ()) m Q X ⟨c, s, (F0, F_cur), R, rfl, hlen_s, hsp, hm_f, ?_⟩
@@ -846,15 +863,20 @@ private theorem adapt_compactBinsCall {Γ : Env} (c0 : FullCfg)
       (hin .reason (by decide)) (hin .trail (by decide)) (hin .trail_pos (by decide))
       (hin .frame_trail (by decide)) (hin .watch_vec (by decide))
       (hin .arena (by decide)) (hin .watch_stk (by decide)) hcw
+  have hwat_s : DenseWatchLargeOk (toFullHdr c s) (toArrVals s) := by
+    rw [hhdr]
+    exact Proofs.Dense.denseWatchLargeOk_congr hbr.2.1 rfl rfl rfl rfl
+      (hin .arena (by decide)) (hin .watch_vec (by decide))
+      (hin .watch_stk (by decide))
   have hfd_s : FrameDecOk (toFullHdr c s) s.core.frame_dec := by
     have h1 : (toArrVals s).frame_dec = vs.frame_dec := hin .frame_dec (by decide)
-    rw [hhdr]; change FrameDecOk h (toArrVals s).frame_dec; rw [h1]; exact hbr.2.1
+    rw [hhdr]; change FrameDecOk h (toArrVals s).frame_dec; rw [h1]; exact hbr.2.2.1
   have hsp : FullSparseInvW c F0 F_cur s :=
-    ⟨hlen_s, coreWitnessInv_to_legacy hlen_s (by rw [hhdr, hcl_s]) hfd_s hcw_s,
+    ⟨hlen_s, coreWitnessInv_to_legacy hlen_s (by rw [hhdr, hcl_s]) hfd_s hcw_s hwat_s,
      fullLitMarksClear_of_extra (by decide) (by decide) hout hmk_ex,
-     fullArenaVarsNodup_compactArrs_to_legacy hal_s hin hbr.2.2.1,
-     ⟨fullLastLearnedWf_compactArrs_to_legacy hal_s hin hbr.2.2.2.1, hel_le⟩,
-     hdm_s.trans hbr.2.2.2.2.1⟩
+     fullArenaVarsNodup_compactArrs_to_legacy hal_s hin hbr.2.2.2.1,
+     ⟨fullLastLearnedWf_compactArrs_to_legacy hal_s hin hbr.2.2.2.2.1, hel_le⟩,
+     hdm_s.trans hbr.2.2.2.2.2.1⟩
   have hbij_s : Proof.Compact.Spec.CompactBijOk old_cv.toNat ncv.toNat
       s.core.vals s.scratch.work_stk1 s.scratch.work_stk2 := by
     have hv : s.core.vals = vs.values := hin .values (by decide)
@@ -1177,11 +1199,23 @@ private theorem adapt_compactHeapCall {Γ : Env} (c0 : FullCfg)
   exact hQ (toFullHdr c s') (toArrVals s') m' (arrLensOk_of_legacy hlen' (by decide))
     (compactPostCorePres_of_heur hhdr hin hco hext hw1 hw2) hopen'
 
+private theorem watchLargePairs_eq_arena_local {wstk : List (BitVec 32)} :
+    ∀ rem p : Nat,
+      watchLargePairs wstk p rem = Spec.Arena.arenaWatchLargePairs wstk p rem
+  | 0, _ => rfl
+  | r + 1, p => by
+    unfold watchLargePairs Spec.Arena.arenaWatchLargePairs
+    by_cases hfl : (wstk[p]?.getD 0#32 &&& 0x80000000#32) = 0#32
+    · simp only [hfl, ↓reduceIte]; cases r with
+      | zero => rfl
+      | succ r' => exact congrArg _ (watchLargePairs_eq_arena_local r' (p + 2))
+    · simp only [hfl, ↓reduceIte]; exact watchLargePairs_eq_arena_local r (p + 1)
+
 private theorem adapt_compactRewatchCall {Γ : Env} (c0 : FullCfg)
     (hRw : Γ.Has "kissat_rewatch_arena" Proof.Spec.fullRewatchArenaSpec) :
     Γ.Has "kissat_rewatch_arena" (compactRewatchSpecWith (compactExtraFrame c0)) := by
   rintro ⟨hp, dst, ⟨⟩⟩ m Q X
-    ⟨h, F0, F_cur, vs, R, hb, hlen, hcw, hdm, hcl, hdst, hflags, hm, hQ⟩
+    ⟨h, F0, F_cur, vs, R, hb, hlen, hcw, hnd_in, hdm, hcl, hdst, hnil, hflags, hm, hQ⟩
   obtain ⟨c, s_ex, s, hcmp, hcfg, rfl, _, hmk_ex, hhdr, hlen_s, hel_le, hin, hout,
     hcv_s, hal_s, _, _, _, _, _, hcl_s, _, _, hdm_s, _, hoom_s, _, _, _, hm_f⟩ :=
     reconstruct_compact hb.dense hlen hm
@@ -1193,9 +1227,28 @@ private theorem adapt_compactRewatchCall {Γ : Env} (c0 : FullCfg)
       (hin .reason (by decide)) (hin .trail (by decide)) (hin .trail_pos (by decide))
       (hin .frame_trail (by decide)) (hin .watch_vec (by decide))
       (hin .arena (by decide)) (hin .watch_stk (by decide)) hcw
-  have hw_s := coreWitnessInv_to_legacy hlen_s (by rw [hhdr, hcl_s]) hfd_s hcw_s
+  have hnil_a : ∀ l < 2 * s.core.cur_vars,
+      Spec.Arena.arenaWatchLargePairs s.core.wstk (watchOff s.core.wvec l)
+        (watchSize s.core.wvec l) = [] := fun l hl => by
+    have hl' : l < 2 * h.cur_vars.toNat := by rw [← hcv_s]; exact hl
+    have hwv_s : s.core.wvec = vs.watch_vec := hin .watch_vec (by decide)
+    have hws_s : s.core.wstk = vs.watch_stk := hin .watch_stk (by decide)
+    rw [hwv_s, hws_s]; exact hnil l hl'
+  have hnil_s : ∀ l < 2 * s.core.cur_vars,
+      watchLargePairs s.core.wstk (fullWatchOff s l) (fullWatchSize s l) = [] := fun l hl => by
+    rw [watchLargePairs_eq_arena_local]
+    simpa only [fullWatchOff, fullWatchOffCore, fullWatchSize, fullWatchSizeCore,
+      watchOff, watchSize] using hnil_a l hl
+  have hwat_s : DenseWatchLargeOk (toFullHdr c s) (toArrVals s) :=
+    Proofs.Dense.denseWatchLargeOk_of_no_large fun _ l hl => by
+      have hl' : l < 2 * s.core.cur_vars := by
+        rw [← (hdr_cur_toNat_eqs c s hlen_s).1]; exact hl
+      exact hnil_a l hl'
+  have hw_s := coreWitnessInv_to_legacy hlen_s (by rw [hhdr, hcl_s]) hfd_s hcw_s hwat_s
   have hrefs := arenaClauseRefs_eq_legacy s.core
   have har_s : s.core.arena = vs.arena := hin .arena (by decide)
+  have hnd_s : FullArenaVarsNodup s :=
+    fullArenaVarsNodup_compactArrs_to_legacy (hhdr ▸ hal_s) hin hnd_in
   have hflags_s : ∀ r ∈ fullArenaClauseRefs s, fullArenaClauseGarb s r = false ∧
       (fullArenaHdr s r &&& 0x00800000#32) = 0#32 := fun r hr => by
     have hr' : r ∈ arenaClauseRefs vs.arena h.arena_len.toNat := by
@@ -1206,8 +1259,8 @@ private theorem adapt_compactRewatchCall {Γ : Env} (c0 : FullCfg)
               rw [har_s]; simp [hg0],
            by unfold fullArenaHdr fullArenaHdrCore; rw [har_s]; exact hs0⟩
   refine hRw (c.hdr, dst, ()) m Q X
-    ⟨c, F0, F_cur, s, R, rfl, hlen_s, hw_s, hdm_s.trans hdm, hdst.trans hal_s.symm, hflags_s,
-      hm_f, ?_⟩
+    ⟨c, F0, F_cur, s, R, rfl, hlen_s, hw_s, hnd_s, hdm_s.trans hdm, hdst.trans hal_s.symm,
+      hnil_s, hflags_s, hm_f, ?_⟩
   intro ok ar' wvec' wstk' wlen' wu' oom' ws' m' s' hlen' hw' hnd' href' hoomF hoomT hm'
   have hmk' : FullLitMarksClear c s' :=
     fullLitMarksClear_of_extra (as := compactArrs) (by decide) (by decide)
@@ -1266,9 +1319,14 @@ private theorem adapt_compactRewatchCall {Γ : Env} (c0 : FullCfg)
         | arena | watch_vec | watch_stk | wsort => rfl
         | _ => exact hin _ ha
       rw [← heq]; exact h0
+  have hwat_c' : DenseWatchLargeOk
+      (((h.set_wlen (BitVec.ofNat 64 wlen')).set_wusable wu').set_oom oom')
+      { vs with arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := ws' } := by
+    have h0 := hhdr' ▸ denseWatchLargeOk_of_legacy hlen' hw'.bcp_ok
+    exact Proofs.Dense.denseWatchLargeOk_congr h0 rfl rfl rfl rfl rfl rfl rfl
   exact hQ ok (BitVec.ofNat 64 wlen') wu' oom' ar' wvec' wstk' ws' m'
     (hhdr' ▸ compactHdrBounds_of_legacy hlen' hel_le)
-    hlen_c' hcw' hnd_c' href_c' hoomF (fun hok => (hoomT hok).trans hoom_s) hopen'
+    hlen_c' hcw' hwat_c' hnd_c' href_c' hoomF (fun hok => (hoomT hok).trans hoom_s) hopen'
 
 /-- Legacy-contract bridge for top-level `kissat_compact`. -/
 public theorem kissat_compact_impl (Γ : Env)
@@ -1298,19 +1356,23 @@ public theorem kissat_compact_impl (Γ : Env)
       queue := adapt_compactQueueCall c0 hQu
       heap := adapt_compactHeapCall c0 hHp
       rewatch := adapt_compactRewatchCall c0 hRw }
+  obtain ⟨_, hw_orig⟩ := hinv.2.2.1.2
   obtain ⟨hm6g, hb, hlen_vs, hcw, hfd, hnd, hll, hdm, hmk, hlen_s, hel⟩ :=
     fullM6HdrInv_to_compact hinv
   have hm_open := open_compactM6 (FullCfgCompat.refl c0) hcfg hlen_s hel hmk hm
   refine kissat_compact_wp_framed Γ (compactExtraFrame c0) (needWit := true)
     (ExtRel := M6ExtW2aRelLegacy) cal (c0.hdr, ()) m Q X
-    ⟨toFullHdr c0 s, F0, ext, toArrVals s, R, ⟨⟨_, hcw⟩, hfd, hnd, hll, hdm, hb.extend_len_le⟩,
-      hm6g, hb, hlen_vs, hcw, hnd, hll, hdm, hm_open, ?_⟩
-  intro r h' ext' vs' m' hg' _ hcmp_h' hb' hlen' ⟨F_cur', hcw'⟩ hnd' hll' hdm' hfd' hr hcv'
+    ⟨toFullHdr c0 s, F0, ext, toArrVals s, R,
+      ⟨⟨_, hcw⟩, denseWatchLargeOk_of_legacy hlen_s hw_orig.bcp_ok,
+        hfd, hnd, hll, hdm, hb.extend_len_le⟩,
+      hm6g, hb, hlen_vs, hcw, denseWatchLargeOk_of_legacy hlen_s hw_orig.bcp_ok,
+      hnd, hll, hdm, hm_open, ?_⟩
+  intro r h' ext' vs' m' hg' _ hcmp_h' hb' hlen' ⟨F_cur', hcw'⟩ hwat' hnd' hll' hdm' hfd' hr hcv'
     hfu' h20' h1' hm'
   obtain ⟨c', s_ex', s', hcmp', hcfg', _, hmk_ex', hhdr', hlen_s', hel_le', hin', hout',
     hcv_s', _, hcl_s', hm_f'⟩ := reconstruct_compactM6 hb'.dense hlen' hm'
   have hinv' := fullM6HdrInv_of_compact hcfg' hg'.len hlen_s' hhdr' hcl_s' hel_le'
-    hin' hout' hmk_ex' hcw' hfd' hnd' hll' hdm'
+    hin' hout' hmk_ex' hcw' hwat' hfd' hnd' hll' hdm'
   have hcl_1 : r = 1#64 → s'.core.cur_level = 0 := fun hr1 => by
     rw [hcl_s', h1' hr1]; rfl
   refine hQ (r, ()) c' ext' s' m' hcmp' hcfg' hg'.len trivial hlen_s'

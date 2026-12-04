@@ -168,16 +168,28 @@ public theorem viv_arena_hdr_update_glue_pres {F_cur : List (List Nat)} {cv al :
   have hnd' := arenaVarsNodup_update_hdr_pres hal ha hnd href h19 h23
   refine ⟨hu.1, hnd', hu.2.1, fun r hr => ?_⟩
   obtain ⟨hg, hsz, hlits⟩ := hu.2.2 r hr
-  refine ⟨hg, hsz, hlits, ?_, ?_, ?_, ?_⟩ <;>
-    (unfold arenaHdr; dsimp only [ar']; by_cases hrc : r = cref)
-  · subst hrc; rw [List.getElem?_set_self hcr, Option.getD_some]; exact h22
-  · rw [List.getElem?_set_ne (Ne.symm hrc)]
-  · subst hrc; rw [List.getElem?_set_self hcr, Option.getD_some]; exact h21
-  · rw [List.getElem?_set_ne (Ne.symm hrc)]
-  · subst hrc; rw [List.getElem?_set_self hcr, Option.getD_some]; exact h23
-  · rw [List.getElem?_set_ne (Ne.symm hrc)]
-  · subst hrc; rw [List.getElem?_set_self hcr, Option.getD_some]; exact h24
-  · rw [List.getElem?_set_ne (Ne.symm hrc)]
+  have hne1 : cref ≠ r + 1 := by
+    by_cases hrc : r = cref
+    · omega
+    · rcases Nat.lt_or_gt_of_ne hrc with hlt | hgt
+      · have := arenaScanRefs_disjoint hr href hlt
+        have := (Dense.arenaNextOff_bounds (ar := ar) (ha.refs_wf r hr).1).1; omega
+      · have := arenaScanRefs_disjoint href hr hgt
+        have := (Dense.arenaNextOff_bounds (ar := ar) (ha.refs_wf cref href).1).1; omega
+  refine ⟨hg, hsz, hlits, ?_, ?_, ?_, ?_, ?_⟩
+  · unfold arenaHdr; dsimp only [ar']; by_cases hrc : r = cref
+    · subst hrc; rw [List.getElem?_set_self hcr, Option.getD_some]; exact h22
+    · rw [List.getElem?_set_ne (Ne.symm hrc)]
+  · unfold arenaHdr; dsimp only [ar']; by_cases hrc : r = cref
+    · subst hrc; rw [List.getElem?_set_self hcr, Option.getD_some]; exact h21
+    · rw [List.getElem?_set_ne (Ne.symm hrc)]
+  · unfold arenaHdr; dsimp only [ar']; by_cases hrc : r = cref
+    · subst hrc; rw [List.getElem?_set_self hcr, Option.getD_some]; exact h23
+    · rw [List.getElem?_set_ne (Ne.symm hrc)]
+  · unfold arenaHdr; dsimp only [ar']; by_cases hrc : r = cref
+    · subst hrc; rw [List.getElem?_set_self hcr, Option.getD_some]; exact h24
+    · rw [List.getElem?_set_ne (Ne.symm hrc)]
+  · dsimp only [ar']; rw [List.getElem?_set_ne hne1]
 
 public theorem viv_arena_hdr_update_viv_pres {F_cur : List (List Nat)} {cv al : Nat}
     {ar : List (BitVec 32)} {cref : Nat} {v : BitVec 32}
@@ -196,42 +208,72 @@ public theorem viv_arena_hdr_update_viv_pres {F_cur : List (List Nat)} {cv al : 
   have hnd' := arenaVarsNodup_update_hdr_pres hal ha hnd href h19 h23
   refine ⟨hu.1, hnd', hu.2.1, fun r hr => ?_⟩
   obtain ⟨hgb, hsz, hlits⟩ := hu.2.2 r hr
-  refine ⟨hgb, hsz, hlits, ?_, ?_, ?_, ?_⟩ <;>
-    (unfold arenaHdr; dsimp only [ar']; by_cases hrc : r = cref)
-  · subst hrc; rw [List.getElem?_set_self hcr, Option.getD_some]; exact h23
-  · rw [List.getElem?_set_ne (Ne.symm hrc)]
-  · subst hrc; rw [List.getElem?_set_self hcr, Option.getD_some]; exact h22
-  · rw [List.getElem?_set_ne (Ne.symm hrc)]
-  · subst hrc; rw [List.getElem?_set_self hcr, Option.getD_some]; exact h21
-  · rw [List.getElem?_set_ne (Ne.symm hrc)]
-  · subst hrc; rw [List.getElem?_set_self hcr, Option.getD_some]; exact hg
-  · rw [List.getElem?_set_ne (Ne.symm hrc)]
+  have hne1 : cref ≠ r + 1 := by
+    by_cases hrc : r = cref
+    · omega
+    · rcases Nat.lt_or_gt_of_ne hrc with hlt | hgt
+      · have := arenaScanRefs_disjoint hr href hlt
+        have := (Dense.arenaNextOff_bounds (ar := ar) (ha.refs_wf r hr).1).1; omega
+      · have := arenaScanRefs_disjoint href hr hgt
+        have := (Dense.arenaNextOff_bounds (ar := ar) (ha.refs_wf cref href).1).1; omega
+  refine ⟨hgb, hsz, hlits, ?_, ?_, ?_, ?_, ?_⟩
+  · unfold arenaHdr; dsimp only [ar']; by_cases hrc : r = cref
+    · subst hrc; rw [List.getElem?_set_self hcr, Option.getD_some]; exact h23
+    · rw [List.getElem?_set_ne (Ne.symm hrc)]
+  · unfold arenaHdr; dsimp only [ar']; by_cases hrc : r = cref
+    · subst hrc; rw [List.getElem?_set_self hcr, Option.getD_some]; exact h22
+    · rw [List.getElem?_set_ne (Ne.symm hrc)]
+  · unfold arenaHdr; dsimp only [ar']; by_cases hrc : r = cref
+    · subst hrc; rw [List.getElem?_set_self hcr, Option.getD_some]; exact h21
+    · rw [List.getElem?_set_ne (Ne.symm hrc)]
+  · unfold arenaHdr; dsimp only [ar']; by_cases hrc : r = cref
+    · subst hrc; rw [List.getElem?_set_self hcr, Option.getD_some]; exact hg
+    · rw [List.getElem?_set_ne (Ne.symm hrc)]
+  · dsimp only [ar']; rw [List.getElem?_set_ne hne1]
 
 public theorem viv_arenaVivPres_refl (al : Nat) (ar : List (BitVec 32)) :
     VivArenaVivPres al ar ar :=
-  ⟨rfl, fun _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  ⟨rfl, fun _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
 public theorem viv_arenaVivPres_trans {al : Nat} {ar0 ar1 ar2 : List (BitVec 32)}
     (h01 : VivArenaVivPres al ar0 ar1) (h12 : VivArenaVivPres al ar1 ar2) :
     VivArenaVivPres al ar0 ar2 := by
   refine ⟨h12.1.trans h01.1, fun r hr => ?_⟩
-  obtain ⟨a1, b1, c1, d1, e1, f1, g1⟩ := h01.2 r hr
-  obtain ⟨a2, b2, c2, d2, e2, f2, g2⟩ := h12.2 r (h01.1.symm ▸ hr)
+  obtain ⟨a1, b1, c1, d1, e1, f1, g1, s1⟩ := h01.2 r hr
+  obtain ⟨a2, b2, c2, d2, e2, f2, g2, s2⟩ := h12.2 r (h01.1.symm ▸ hr)
   exact ⟨a2.trans a1, b2.trans b1, c2.trans c1, d2.trans d1, e2.trans e1,
-    f2.trans f1, g2.trans g1⟩
+    f2.trans f1, g2.trans g1, s2.trans s1⟩
 
 public theorem viv_arenaGluePres_refl (al : Nat) (ar : List (BitVec 32)) :
     VivArenaGluePres al ar ar :=
-  ⟨rfl, fun _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  ⟨rfl, fun _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
 public theorem viv_arenaGluePres_trans {al : Nat} {ar0 ar1 ar2 : List (BitVec 32)}
     (h01 : VivArenaGluePres al ar0 ar1) (h12 : VivArenaGluePres al ar1 ar2) :
     VivArenaGluePres al ar0 ar2 := by
   refine ⟨h12.1.trans h01.1, fun r hr => ?_⟩
-  obtain ⟨a1, b1, c1, d1, e1, f1, g1⟩ := h01.2 r hr
-  obtain ⟨a2, b2, c2, d2, e2, f2, g2⟩ := h12.2 r (h01.1.symm ▸ hr)
+  obtain ⟨a1, b1, c1, d1, e1, f1, g1, s1⟩ := h01.2 r hr
+  obtain ⟨a2, b2, c2, d2, e2, f2, g2, s2⟩ := h12.2 r (h01.1.symm ▸ hr)
   exact ⟨a2.trans a1, b2.trans b1, c2.trans c1, d2.trans d1, e2.trans e1,
-    f2.trans f1, g2.trans g1⟩
+    f2.trans f1, g2.trans g1, s2.trans s1⟩
+
+public theorem viv_arenaLargeSrchOk_of_pres {al : Nat} {ar ar' : List (BitVec 32)}
+    (hsrch : arenaLargeSrchOk (arenaClauseRefs ar al) ar)
+    (hrefs : arenaClauseRefs ar' al = arenaClauseRefs ar al)
+    (hkeep : ∀ r ∈ arenaClauseRefs ar al,
+      arenaClauseGarb ar' r = arenaClauseGarb ar r ∧
+      arenaClauseSize ar' r = arenaClauseSize ar r ∧
+      ar'[r + 1]?.getD 0#32 = ar[r + 1]?.getD 0#32) :
+    arenaLargeSrchOk (arenaClauseRefs ar' al) ar' := by
+  intro r hr hng
+  rw [hrefs] at hr
+  obtain ⟨hgb, hsz, hsrch_w⟩ := hkeep r hr
+  have hgb0 : ((ar[r]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false := by
+    change arenaClauseGarb ar r = false; rw [← hgb]; exact hng
+  change 2 ≤ (ar'[r + 1]?.getD 0#32).toNat ∧
+    (ar'[r + 1]?.getD 0#32).toNat < arenaClauseSize ar' r
+  rw [hsrch_w, hsz]
+  exact hsrch r hr hgb0
 
 /-! ## 4. `CoreWitnessInv` Projections & `BacktrackPost` Preservation -/
 
@@ -640,6 +682,7 @@ public theorem coreWitnessInv_of_backtrack {F0 : CNF Nat} {F_cur : List (List Na
         rw [hf_rsns_eq idx hidx] at hne hmask
         rw [hf_rsns_eq idx hidx, hf_elem idx hidx]
         have hm := hw.reason_lit_mem _ hspec.1 hne hmask
-        unfold arenaClauseLits arenaClauseSize at hm ⊢; rwa [har] }
+        unfold arenaClauseLits arenaClauseSize at hm ⊢; rwa [har]
+      srch_ok := by rw [har, hal]; exact hw.srch_ok }
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

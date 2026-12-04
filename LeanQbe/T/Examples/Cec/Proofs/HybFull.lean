@@ -16,9 +16,9 @@ import LeanQbe.T.Logic.FrameCalc
 /-!
 # CEC v2 Hybrid Module Composition & Top-Level WP Soundness (`Cec.Proofs.HybFull`)
 
-Composes `Proofs.Full.cec_moduleOk` (`35` core functions) and `Proofs.ArtBridge.cert` (`10`
+Composes `Proofs.Full.cec_moduleOk` (`39` core functions) and `Proofs.ArtBridge.cert` (`10`
 certificate-opaque ARiSCA cut-cone bridge functions) into
-`cecHyb_moduleOk : ModuleOk cecHybEnv cecHybModule` (`45` defined functions + `13` `FullMem`-free
+`cecHyb_moduleOk : ModuleOk cecHybEnv cecHybModule` (`49` defined functions + `13` `FullMem`-free
 extern rows, `0` waivers, `0` `Kissat.Proof.*` imports, `0` `public section`) and derives
 `cec_check_bytes_hybrid_sound` (`XPost := False`).
 -/
@@ -38,10 +38,10 @@ open LeanQbe.T.Examples.Cec.Spec.ArtBridge
 open LeanQbe.T.Examples.Cec.Proofs.Full
 open LeanQbe.T.Examples.Arisca.Spec.Module
 
-/-! ## 1. Canonical `58`-Row Hybrid Specification Table (`45` Own + `13` Externs) -/
+/-! ## 1. Canonical `62`-Row Hybrid Specification Table (`49` Own + `13` Externs) -/
 
-/-- Own `45`-row specification table matching `cecHybModule.fns` 1-to-1 (`0..34` core + `35..44`
-`ArtBridge`, with slot `44 = cec_check_bytes_hybrid`). -/
+/-- Own `49`-row specification table matching `cecHybModule.fns` 1-to-1 (`0..38` core + `39..48`
+`ArtBridge`, with slot `48 = cec_check_bytes_hybrid`). -/
 @[expose] public def cecHybOwnSpecs : List SpecEntry :=
   cecOwnSpecs ++ Spec.ArtBridge.specs
 
@@ -52,7 +52,7 @@ open LeanQbe.T.Examples.Arisca.Spec.Module
     [⟨"arisca_full_solve_and_check_aig", [i64, i64, i64, i64, i64, i64], [i64],
       ariscaFullSolveAndCheckAigSpec, true⟩]
 
-/-- Full `58`-row canonical hybrid specification table (`45` own + `13` externs). -/
+/-- Full `62`-row canonical hybrid specification table (`49` own + `13` externs). -/
 @[expose] public def cecHybSpecTable : List SpecEntry :=
   cecHybOwnSpecs ++ cecHybExternRows
 
@@ -60,22 +60,22 @@ open LeanQbe.T.Examples.Arisca.Spec.Module
 @[expose] public def cecHybEnv : Env :=
   Env.ofTable cecHybSpecTable
 
-/-- Callee prefix before `cec_check_bytes_hybrid` inside `cecHybModule.fns` (`44` functions). -/
+/-- Callee prefix before `cec_check_bytes_hybrid` inside `cecHybModule.fns` (`48` functions). -/
 @[expose] public def cecHybPre : List Fn :=
   cecCoreFns ++ cec_art_fns.take 9
 
-/-- Top-level `cec_check_bytes_hybrid` entry function matching slot `44` of `cecHybModule.fns`. -/
+/-- Top-level `cec_check_bytes_hybrid` entry function matching slot `48` of `cecHybModule.fns`. -/
 @[expose] public def cecCheckBytesHybridFn : Fn :=
   ⟨"cec_check_bytes_hybrid", [i64, i64, i64, i64, i64, i64], [i64],
     Src.ArtBridge.cec_check_bytes_hybrid_body⟩
 
-/-- Restricted `Env` visible to `cec_check_bytes_hybrid` (`44` internal callees + `13` externs). -/
+/-- Restricted `Env` visible to `cec_check_bytes_hybrid` (`48` internal callees + `13` externs). -/
 @[expose] public def cecHybSolvedEnv : Env :=
   Env.restrict cecHybEnv (cecHybPre.map Fn.sig ++ cecHybExterns.map Extern.sig)
 
 /-! ## 2. Table Structural Lemmas (`length`, `nodup`, `noExit`, Row Intro/Elim) -/
 
-public theorem cecHybSpecTable_length : cecHybSpecTable.length = 58 := rfl
+public theorem cecHybSpecTable_length : cecHybSpecTable.length = 62 := rfl
 
 public theorem cecHybSpecTable_nodup : (cecHybSpecTable.map SpecEntry.name).Nodup := by
   show ([ "cec_rd32", "cec_rd32_at", "cec_next_u32", "cec_hint_u32", "cec_subst_lit"
@@ -84,6 +84,7 @@ public theorem cecHybSpecTable_nodup : (cecHybSpecTable.map SpecEntry.name).Nodu
     , "cec_fill_gate_lits", "cec_cone_refute_kitten", "cec_cone_dimacs_bytes"
     , "cec_write_cone_dimacs", "cec_cone_refute_kissat", "cec_cone_refute"
     , "cec_check_equiv_sat", "cec_fold_miter_xor", "cec_check_output_sat"
+    , "cec_sim_cut_word", "cec_sim_map_cut_cone", "cec_sim_chunk", "cec_check_equiv_sim"
     , "cec_compute_layout", "cec_init_tables", "cec_parse_gates", "cec_parse_outs"
     , "cec_parse_problem", "cec_eval_orig_cex", "cec_check_cex_pi", "cec_exec_hint_op"
     , "cec_check_empty_hints", "cec_init_ctx", "cec_run_ctx", "cec_check_bytes"
@@ -216,10 +217,10 @@ private theorem cecHybEnv_sat_artDeps : cecHybEnv.Sat Proofs.ArtBridge.deps := b
   · exact cecHybEnv_row_at 3 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
   · exact cecHybEnv_row_at 5 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
   · exact cecHybEnv_row_at 11 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
-  · exact cecHybEnv_row_at 30 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
-  · exact cecHybEnv_row_at 32 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
-  · exact cecHybEnv_row_at 33 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
-  · exact cecHybEnv_row_at 57 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
+  · exact cecHybEnv_row_at 34 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
+  · exact cecHybEnv_row_at 36 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
+  · exact cecHybEnv_row_at 37 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
+  · exact cecHybEnv_row_at 61 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
 
 private theorem tableImpl_append_trailing {Γ : Env} :
     ∀ {fs : List Fn} {r₁ r₂ : List SpecEntry},
@@ -232,15 +233,15 @@ private theorem tableImpl_append_trailing {Γ : Env} :
 private theorem cecHybModule_fns_nodup : (cecHybModule.fns.map Fn.name).Nodup :=
   Module.fns_namesNodup_of_checkAcyclic cecHybModule_checkAcyclic
 
-/-- All `45` C0 functions of `cecHybModule` implement `cecHybSpecTable`. -/
+/-- All `49` C0 functions of `cecHybModule` implement `cecHybSpecTable`. -/
 public theorem cecHyb_tableImpl : TableImpl cecHybEnv cecHybModule.fns cecHybSpecTable := by
   have hOwn := Env.Sat.left cecHybEnv_sat_self
   have hArt := Proofs.ArtBridge.cert cecHybEnv cecHybEnv_sat_artDeps (Env.Sat.right hOwn)
-  have hAll45 := TableImpl.append_sigs cecHyb_tableImpl_core cecOwnSpecs_sigs hArt
+  have hAll49 := TableImpl.append_sigs cecHyb_tableImpl_core cecOwnSpecs_sigs hArt
   have hLen : cecHybModule.fns.length = cecHybOwnSpecs.length := rfl
-  exact tableImpl_append_trailing hLen hAll45
+  exact tableImpl_append_trailing hLen hAll49
 
-/-- Closed-to-externs `ModuleOk` for `cecHybModule` (`45` fns + `13` `FullMem`-free externs). -/
+/-- Closed-to-externs `ModuleOk` for `cecHybModule` (`49` fns + `13` `FullMem`-free externs). -/
 public theorem cecHyb_moduleOk : ModuleOk cecHybEnv cecHybModule :=
   Module.moduleOk_of_checkAcyclic cecHybModule_checkAcyclic cecHybModule_wf
     (Env.ofTable_sound cecHybModule_fns_nodup cecHyb_tableImpl)
@@ -250,7 +251,7 @@ public theorem cecHybModule_fns_split :
   rfl
 
 /-- Top-level `cec_check_bytes_hybrid` WP soundness (`XPost := False`) under `cecHybEnv` restricted
-to the `44` internal callees and `13` declared externs. -/
+to the `48` internal callees and `13` declared externs. -/
 public theorem cec_check_bytes_hybrid_sound
     (probPtr probLen hintsPtr hintsLen vmCtx hdPtr : BitVec 64)
     (d : CecHybDescState) (probBs hintsBs workBs : List UInt8)
@@ -273,7 +274,7 @@ public theorem cec_check_bytes_hybrid_sound
     Func.wp cecHybSolvedEnv Src.ArtBridge.cec_check_bytes_hybrid_body
       (probPtr, probLen, hintsPtr, hintsLen, vmCtx, hdPtr, ()) m Q (fun _ _ _ _ => False) :=
   cecHyb_moduleOk.wp_restrict (fn := cecCheckBytesHybridFn) cecHybModule_fns_split
-    (cecHybEnv_row_at 44
+    (cecHybEnv_row_at 48
       ⟨"cec_check_bytes_hybrid", [i64, i64, i64, i64, i64, i64], [i64],
         cecCheckBytesHybridSpec, true⟩
       (by rfl) (by intro _ _ _ _ h; exact h)

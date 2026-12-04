@@ -138,6 +138,7 @@ public theorem viv_coreWitnessInv_arenaKeep {F0 : CNF Nat} {F_cur : List (List N
       arenaClauseGarb vs'.arena r = arenaClauseGarb vs.arena r ∧
       arenaClauseSize vs'.arena r = arenaClauseSize vs.arena r ∧
       arenaClauseLits vs'.arena r = arenaClauseLits vs.arena r)
+    (hsrch' : arenaLargeSrchOk (arenaClauseRefs vs'.arena h.arena_len.toNat) vs'.arena)
     (hwv : vs'.watch_vec = vs.watch_vec) (hws : vs'.watch_stk = vs.watch_stk)
     (hvl : vs'.values = vs.values) (hll : vs'.level = vs.level)
     (hrs : vs'.reason = vs.reason) (htr : vs'.trail = vs.trail)
@@ -214,7 +215,8 @@ public theorem viv_coreWitnessInv_arenaKeep {F0 : CNF Nat} {F_cur : List (List N
         have hm := hw.reason_lit_mem idx hidx hne hmask
         have hr := hw.reason_inv idx hidx hne
         simp only [hmask, ne_eq, not_true_eq_false, ↓reduceIte] at hr
-        rw [(hkeep _ hr.1).2.2]; exact hm }
+        rw [(hkeep _ hr.1).2.2]; exact hm
+      srch_ok := hsrch' }
 
 /-- `CoreWitnessInv` transport across a `VivArenaGluePres` arena update. -/
 public theorem viv_coreWitnessInv_arenaGluePres {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -229,6 +231,8 @@ public theorem viv_coreWitnessInv_arenaGluePres {F0 : CNF Nat} {F_cur : List (Li
     CoreWitnessInv F0 F_cur h vs' :=
   viv_coreWitnessInv_arenaKeep hw ha' hvp.1
     (fun r hr => ⟨(hvp.2 r hr).1, (hvp.2 r hr).2.1, (hvp.2 r hr).2.2.1⟩)
+    (viv_arenaLargeSrchOk_of_pres hw.srch_ok hvp.1 fun r hr =>
+      let p := hvp.2 r hr; ⟨p.1, p.2.1, p.2.2.2.2.2.2.2⟩)
     hwv hws hvl hll hrs htr htp hft
 
 /-! ## 3. Backtrack -/

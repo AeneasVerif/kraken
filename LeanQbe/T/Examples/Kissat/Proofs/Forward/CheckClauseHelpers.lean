@@ -356,6 +356,7 @@ public theorem cc_mark_garb_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hw' := coreWitnessInv_update_arena_watches_lvl0 (h' := h') (vs' := vs') hw
     hfr.cur_level_zero rfl hfr.cur_level_zero rfl hw.inconsistent_sound
     rfl rfl rfl rfl rfl rfl hmg.2.1 hwat'
+    (arenaLargeSrchOk_markGarb hal' hw.arena href hw.srch_ok)
   exact ⟨hfr', hb', hlen', hw', hlm, hmg.2.2.1 hnd, hmg.1.trans hrefs⟩
 
 public theorem cc_set_flags_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -473,6 +474,7 @@ public theorem cc_assign_unit_post {F0 : CNF Nat} {F_cur : List (List Nat)}
       exact hlen a ha
   have hw' := coreWitnessInv_of_clauseTrailOk_lvl0 hpost.ok_post.trail_ok hpost.cur_level_zero
     (har_eq.symm ▸ hw.arena) (har_eq.symm ▸ hwv_eq.symm ▸ hws_eq.symm ▸ hw.watches)
+    (har_eq.symm ▸ hw.srch_ok)
   exact ⟨hfr', hb', hlen', hw', hlm_eq.symm ▸ hlm, har_eq.symm ▸ hnd, har_eq.symm ▸ hrefs⟩
 
 public theorem cc_add_bin_pre {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -509,7 +511,7 @@ public theorem cc_add_bin_post {F0 : CNF Nat} {F_cur : List (List Nat)}
       exact hlen a ha
   have hwat' := modeWatchesInv_of_bin_extend hw.watches hpost.ok.layout hpost.watch_ext
   have hw' := coreWitnessInv_of_clauseTrailOk_lvl0 hpost.ok.trail_ok hfr.cur_level_zero
-    (har_eq.symm ▸ hw.arena) (har_eq.symm ▸ hwat')
+    (har_eq.symm ▸ hw.arena) (har_eq.symm ▸ hwat') (har_eq.symm ▸ hw.srch_ok)
   exact ⟨hfr', hb', hlen', hw', hlm_eq.symm ▸ hlm, har_eq.symm ▸ hnd, har_eq.symm ▸ hrefs⟩
 
 public theorem cc_flush_post {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -561,10 +563,24 @@ public theorem cc_nsz2_garb_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
       change ar'.length = expectedArrLen h .arena
       dsimp only [ar']; simp only [List.length_set]; exact hlen .arena ha
     | _ => exact hlen _ ha
+  have hwf := hw.arena.refs_wf cref href
+  have hgarb_set : ((ar'[cref]?.getD 0#32 &&& 0x00080000#32) != 0#32) = true := by
+    dsimp only [ar']
+    rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+      List.getElem?_set_self (by have := hwf.1; omega), Option.getD_some, bne_iff_ne]
+    intro heq
+    have := congrArg (BitVec.getLsbD · 19) heq
+    simp at this
+  have hsrch' := arenaLargeSrchOk_disj_upd hw.arena href hw.srch_ok hrefs'
+    (fun idx hidx => by
+      have hsz3 := hwf.2.1
+      rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+        List.getElem?_set_ne (by omega)])
+    (fun hf => absurd hgarb_set (by rw [hf]; decide))
   have hwat' := modeWatchesInv_congr_refs hrefs' hw.watches
   have hw' := coreWitnessInv_update_arena_watches_lvl0 (h' := h') (vs' := vs') hw
     hfr.cur_level_zero rfl hfr.cur_level_zero rfl hw.inconsistent_sound
-    rfl rfl rfl rfl rfl rfl ha' hwat'
+    rfl rfl rfl rfl rfl rfl ha' hwat' hsrch'
   exact ⟨hfr', denseHdrBounds_set_arena_garbage hb ag', hlen', hw', hlm, hnd', hrefs'.trans hrefs⟩
 
 /-! ## 4. Filter, Copy, and In-Place Shrink Helpers -/
@@ -642,6 +658,7 @@ public theorem cc_shrink_post {F0 : CNF Nat} {F_cur : List (List Nat)}
       (cnfClause ((vs.tmp_lits.take nsz).map BitVec.toNat)))
     (hhdr_s : hdr' = (if (hdr &&& 0x00800000#32) = 0#32 then hdr ||| 0x00800000#32 else hdr))
     (har_hdr : ar'[cref]? = some hdr')
+    (har_srch : ar'[cref + 1]? = some 2#32)
     (har_sz : ar'[cref + 2]? = some (BitVec.ofNat 32 nsz))
     (har_lits : ∀ idx < nsz, ar'[cref + 3 + idx]? = ar_c[cref + 3 + idx]?)
     (har_pad_new : (hdr &&& 0x00800000#32) = 0#32 →
@@ -698,9 +715,18 @@ public theorem cc_shrink_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     | arena => exact hlen'.trans (hlen .arena ha)
     | _ => exact hlen _ ha
   have hwat' := modeWatchesInv_congr_refs hsh.2.2 hw.watches
+  have hsrch' := arenaLargeSrchOk_disj_upd hw.arena href hw.srch_ok hsh.2.2
+    (fun idx hidx => by
+      rcases hidx with h1 | h2
+      · exact (har_out idx (Or.inl (by omega))).trans (hout_c idx (Or.inl (by omega)))
+      · exact (har_out idx (Or.inr (by omega))).trans (hout_c idx (Or.inr (by omega))))
+    (fun _ => by
+      rw [har_srch, har_sz, Option.getD_some, Option.getD_some, bv32_ofNat_toNat hnsz32]
+      change 2 ≤ 2 ∧ 2 < nsz
+      omega)
   have hw' := coreWitnessInv_update_arena_watches_lvl0 (h' := h) (vs' := vs') hw
     hfr.cur_level_zero rfl hfr.cur_level_zero rfl hw.inconsistent_sound
-    rfl rfl rfl rfl rfl rfl hsh.1 hwat'
+    rfl rfl rfl rfl rfl rfl hsh.1 hwat' hsrch'
   have hhdr_eq' : hdr' = arenaHdr ar' cref := by
     unfold arenaHdr; rw [har_hdr, Option.getD_some]
   have hng' : arenaClauseGarb ar' cref = false := by
@@ -742,10 +768,17 @@ public theorem cc_nsz3_sub_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
       change ar'.length = expectedArrLen h .arena
       dsimp only [ar']; rw [List.length_set]; exact hlen .arena ha
     | _ => exact hlen _ ha
+  have hgb_eq : ((ar'[cref]?.getD 0#32 &&& 0x00080000#32) != 0#32) =
+      ((vs.arena[cref]?.getD 0#32 &&& 0x00080000#32) != 0#32) := by
+    dsimp only [ar']
+    rw [List.getElem?_set_self (by omega : cref < vs.arena.length), Option.getD_some, hgb]
+    unfold arenaHdr; rfl
+  have hsrch' := arenaLargeSrchOk_set_hdr_pres hw.arena href hw.srch_ok hu.2.1
+    (fun _ hne => List.getElem?_set_ne hne.symm) hgb_eq
   have hwat' := modeWatchesInv_congr_refs hu.2.1 hw.watches
   have hw' := coreWitnessInv_update_arena_watches_lvl0 (h' := h) (vs' := vs') hw
     hfr.cur_level_zero rfl hfr.cur_level_zero rfl hw.inconsistent_sound
-    rfl rfl rfl rfl rfl rfl hu.1 hwat'
+    rfl rfl rfl rfl rfl rfl hu.1 hwat' hsrch'
   have hhdr' : v' = arenaHdr ar' cref := by
     unfold arenaHdr; dsimp only [ar']
     rw [List.getElem?_set_self (by omega), Option.getD_some]
@@ -802,6 +835,7 @@ public theorem cc_scan_loop_step {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hdw' : DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat ar' wvec' wstk')
     (hnd' : ArenaVarsNodup h.arena_len.toNat ar')
     (hrefs' : arenaClauseRefs ar' h.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat)
+    (hsrch' : Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar' h.arena_len.toNat) ar')
     (hhdr' : arenaHdr ar' cref = arenaHdr vs.arena cref)
     (hng' : arenaClauseGarb ar' cref = false)
     (hsz' : arenaClauseSize ar' cref = arenaClauseSize vs.arena cref)
@@ -827,7 +861,7 @@ public theorem cc_scan_loop_step {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hwat' := cc_modeWatches_of_dense hdm hdw'
   have hw' := coreWitnessInv_update_arena_watches_lvl0 (h' := h') (vs' := vs') hw
     hfr.cur_level_zero rfl hfr.cur_level_zero rfl hw.inconsistent_sound
-    rfl rfl rfl rfl rfl rfl ha' hwat'
+    rfl rfl rfl rfl rfl rfl ha' hwat' hsrch'
   exact ⟨hfr', hb', hlen', hw', hnd', hrefs'.trans hrefs, hval, hlm, hhdr'.trans hhdr, hng',
     hsz'.trans hsz, hlits'.trans hlits⟩
 
@@ -1360,18 +1394,19 @@ public theorem cc_mark_scan_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F
                             level0ValsSound_of_core hms_s.2.2.2.1 hms_s.1.cur_level_zero,
                             hms_s.2.2.2.1.arena,
                             cc_denseWatches_of_core hms_s.2.2.2.1 hdm_s,
-                            hms_s.2.2.2.2.1, href_s, hng_s, hsz_s.symm, hl_lt,
+                            hms_s.2.2.2.2.1, hms_s.2.2.2.1.srch_ok, href_s, hng_s, hsz_s.symm,
+                              hl_lt,
                             fun _ => hlits_s.symm ▸ hl_mem, hlm_ss,
                             cc_carve_scan hm_s, ?_⟩
                           intro r1 ag1 wu1 ant1 fl1 ar1 wv1 ws1 m1' hok1 ha1 hdw1 hnd1
-                            hrefs1 hhdr1 hng1 hsz1 hlits1 hr1 hm1'
+                            hrefs1 hsrch1 hhdr1 hng1 hsz1 hlits1 hr1 hm1'
                           let h1 := ((hs.set_arena_garbage ag1).set_wusable wu1).set_ant_sz
                             ant1
                           let vs1 : ArrVals :=
                             { vss with flags := fl1, arena := ar1,
                                        watch_vec := wv1, watch_stk := ws1 }
                           have hms1 := cc_scan_loop_step ag1 wu1 ant1 hms_s hdm_s hok1.fl_len
-                            hok1.ar_len hok1.wvec_len hok1.wstk_len ha1 hdw1 hnd1 hrefs1
+                            hok1.ar_len hok1.wvec_len hok1.wstk_len ha1 hdw1 hnd1 hrefs1 hsrch1
                             hhdr1 hng1 hsz1 hlits1
                           have hm1_u : CcMem F hp h1 vs1 R m1' :=
                             cc_uncarve_scan (h := hs) (h' := h1) rfl hm1'
@@ -1409,12 +1444,12 @@ public theorem cc_mark_scan_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F
                                         ArrSet h1 ccScanRest vs1 ⋆ R, hok1,
                                         level0ValsSound_of_core hms1.2.2.2.1
                                           hms1.1.cur_level_zero,
-                                        ha1, hdw1, hnd1, hrefs1.symm ▸ href_s, hng1,
+                                        ha1, hdw1, hnd1, hsrch1, hrefs1.symm ▸ href_s, hng1,
                                         (hsz1.trans hsz_s).symm, hln_lt1,
                                         fun h => False.elim (Bool.noConfusion h), hlm_s1,
                                         cc_carve_scan hm1_u, ?_⟩
                                       intro r2 ag2 wu2 ant2 fl2 ar2 wv2 ws2 m2' hok2 ha2
-                                        hdw2 hnd2 hrefs2 hhdr2 hng2 hsz2 hlits2 hr2 hm2'
+                                        hdw2 hnd2 hrefs2 hsrch2 hhdr2 hng2 hsz2 hlits2 hr2 hm2'
                                       let h2 := ((h1.set_arena_garbage ag2).set_wusable
                                         wu2).set_ant_sz ant2
                                       let vs2 : ArrVals :=
@@ -1422,7 +1457,7 @@ public theorem cc_mark_scan_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F
                                                    watch_vec := wv2, watch_stk := ws2 }
                                       have hms2 := cc_scan_loop_step ag2 wu2 ant2 hms1 hdm_s
                                         hok2.fl_len hok2.ar_len hok2.wvec_len
-                                        hok2.wstk_len ha2 hdw2 hnd2 hrefs2 hhdr2 hng2
+                                        hok2.wstk_len ha2 hdw2 hnd2 hrefs2 hsrch2 hhdr2 hng2
                                         hsz2 hlits2
                                       have hm2_u : CcMem F hp h2 vs2 R m2' :=
                                         cc_uncarve_scan (h := h1) (h' := h2) rfl hm2'

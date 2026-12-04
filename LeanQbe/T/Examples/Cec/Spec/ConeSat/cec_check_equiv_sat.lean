@@ -50,8 +50,8 @@ open LeanQbe.T.Examples.Bitblast.Ref
           array (t := i32) s.subst sub' ⋆ bytesMem s.hints_ptr hintsBs ⋆ R) m' →
         (ok = true →
           s.n_pi.toNat < target.toNat ∧ target.toNat < s.cur.toNat ∧
-          ((flags = 0#32 ∧ (refLit >>> 1).toNat < s.new_len.toNat) ∨
-           (flags = 1#32 ∧ (refLit >>> 1).toNat < s.cur.toNat)) ∧
+          (((flags &&& 1#32) = 0#32 ∧ (refLit >>> 1).toNat < s.new_len.toNat) ∨
+           ((flags &&& 1#32) = 1#32 ∧ (refLit >>> 1).toNat < s.cur.toNat)) ∧
           ConeBufValid s.n_pi.toNat s.new_len.toNat nCone.toNat cone') →
         Q (ok, ()) m'
 

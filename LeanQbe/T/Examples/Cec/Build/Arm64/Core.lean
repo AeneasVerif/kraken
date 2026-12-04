@@ -19,7 +19,7 @@ meta import LeanQbe.T.Examples.Cec.Build.Oracle.Arm64.Core
 /-!
 # CEC v2 Core Certificate (`Cec.Build.Arm64.Core`)
 
-Certifies all `35` C0 functions of `Cec.Src.Module.cecCoreModule` against
+Certifies all `39` C0 functions of `Cec.Src.Module.cecCoreModule` against
 `Oracle.Arm64.Core.ext` (`6` Bitblast Core + `6` Kissat/Kitten externs from
 `KLinked.kbCoreCert.bounds`) on AAPCS64 Arm64 (`maxBound = 4096`).
 -/
@@ -49,7 +49,7 @@ theorem cecCore_link :
     checkLinkList armLayout Oracle.Arm64.Core.ext (SegChunks.allChunks [cert]) = true := by
   t_kernel_rfl
 
-/-- `LinkedCert` for `cecCoreModule` (`35` fns, `12` externs, `maxBound = 4096`). -/
+/-- `LinkedCert` for `cecCoreModule` (`39` fns, `12` externs, `maxBound = 4096`). -/
 @[expose] noncomputable def cecCoreLC :
     LinkedCert armTarget armLayout armLegalTarget armLabelClean
       cecCoreModule Oracle.Arm64.Core.ext [] 0 4096 :=

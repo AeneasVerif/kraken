@@ -33,37 +33,21 @@ open scoped LeanQbe.T.Examples.Kissat.Proof.Spec.FullArenaTactics
 
 /-! ## 1. Pure BitVec & Trail-Backtrack Witness Helpers -/
 
-theorem bv64_ofNat_toNat' {n : Nat} (hn : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
+theorem bv64_ofNat_toNat' {n : Nat} (hn : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
-
-theorem bv64_add1_toNat' {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by
+theorem bv64_add1_toNat' {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) : (x + 1#64).toNat = x.toNat +
+    1 := by
   rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
-
-theorem bv64_ule_true_le' {a b : BitVec 64} (h : a.ule b = true) :
-    a.toNat ≤ b.toNat := by
-  rw [BitVec.ule_iff_le] at h
-  exact h
-
-theorem bv64_ult_true_lt' {a b : BitVec 64} (h : a.ult b = true) :
-    a.toNat < b.toNat := by
-  rw [BitVec.ult_iff_lt] at h
-  exact h
-
-theorem bv64_ule_false_lt' {a b : BitVec 64} (h : a.ule b = false) :
-    b.toNat < a.toNat := by
+theorem bv64_ule_true_le' {a b : BitVec 64} (h : a.ule b = true) : a.toNat ≤ b.toNat := by
+  rw [BitVec.ule_iff_le] at h; exact h
+theorem bv64_ult_true_lt' {a b : BitVec 64} (h : a.ult b = true) : a.toNat < b.toNat := by
+  rw [BitVec.ult_iff_lt] at h; exact h
+theorem bv64_ule_false_lt' {a b : BitVec 64} (h : a.ule b = false) : b.toNat < a.toNat := by
   have h1 : ¬ (a.ule b = true) := by simp [h]
-  rw [BitVec.ule_iff_le] at h1
-  have h2 : ¬ a.toNat ≤ b.toNat := fun hle => h1 hle
-  omega
-
-theorem bv64_ult_false_le' {a b : BitVec 64} (h : a.ult b = false) :
-    b.toNat ≤ a.toNat := by
+  rw [BitVec.ule_iff_le] at h1; have h2 : ¬ a.toNat ≤ b.toNat := fun hle => h1 hle; omega
+theorem bv64_ult_false_le' {a b : BitVec 64} (h : a.ult b = false) : b.toNat ≤ a.toNat := by
   have h1 : ¬ (a.ult b = true) := by simp [h]
-  rw [BitVec.ult_iff_lt] at h1
-  have h2 : ¬ a.toNat < b.toNat := fun hlt => h1 hlt
-  omega
+  rw [BitVec.ult_iff_lt] at h1; have h2 : ¬ a.toNat < b.toNat := fun hlt => h1 hlt; omega
 
 theorem bv32_xor1_toNat' (x : BitVec 32) :
     (x ^^^ (1 : BitVec 32)).toNat = x.toNat ^^^ 1 := by
@@ -262,6 +246,7 @@ theorem bt_otfsWitness_with_probing {c : FullCfg} {F0 : CNF Nat}
     arena := ⟨hw.arena.len_ok, hw.arena.refs_wf, hw.arena.shrk_term,
       hw.arena.lits_lt, hw.arena.entails⟩
     watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+    bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
     cur_level_le := hw.cur_level_le
     trail_lits_lt := hw.trail_lits_lt
     trail_vars_nodup := hw.trail_vars_nodup
@@ -290,6 +275,7 @@ theorem bt_witness_with_probing {c : FullCfg} {F0 : CNF Nat}
     arena := ⟨hw.arena.len_ok, hw.arena.refs_wf, hw.arena.shrk_term,
       hw.arena.lits_lt, hw.arena.entails⟩
     watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+    bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl
     cur_level_le := hw.cur_level_le
     trail_lits_lt := hw.trail_lits_lt
     trail_vars_nodup := hw.trail_vars_nodup
@@ -346,7 +332,9 @@ theorem bt_otfs_preserves_fullWitness {c : FullCfg} {F0 : CNF Nat}
           s.core.rsns[v]?.getD 4294967295#32
         else 4294967295#32)
     (htp_inv : ∀ i < s'.core.trail_end,
-      (s'.core.trail_pos[(s'.core.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = i) :
+      (s'.core.trail_pos[(s'.core.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = i)
+    (hoom : s'.core.dense_mode = 0#64 → s'.core.oom = 0#64 → s.core.oom = 0#64 := by
+      intro _ h; exact h) :
     FullWitnessInv c F0 F_cur s'.core := by
   have hcl := hlen_s.core_ok
   have hte_le_trl : s.core.trail_end ≤ s.core.trl.length :=
@@ -493,6 +481,7 @@ theorem bt_otfs_preserves_fullWitness {c : FullCfg} {F0 : CNF Nat}
       inconsistent_sound := hinc ▸ hw.inconsistent_sound
       arena := harena'
       watches := hwat'
+      bcp_ok := hw.bcp_ok.with_eq hs' hdm har hal hwv hws hoom
       cur_level_le := by
         rw [hcle]
         exact bt_nodup_card_le

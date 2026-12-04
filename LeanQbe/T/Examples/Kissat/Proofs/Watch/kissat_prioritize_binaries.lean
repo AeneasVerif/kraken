@@ -199,6 +199,31 @@ private theorem prio_replace_slice_watches {F_cur : List (List Nat)} {cv al wl :
             · exact Or.inl (by omega)
             · exact Or.inr (by omega))) (hwat.slices l2 hl2)
 
+private theorem prio_replace_slice_largePairs {F_cur : List (List Nat)} {cv al wl : Nat}
+    {ar wvec wstk_l wstk_k : List (BitVec 32)}
+    (hwat : WatchesInv F_cur cv al wl ar wvec wstk_l) {l : Nat} (hl : l < 2 * cv)
+    (hout : ∀ idx, idx < watchOff wvec l ∨ watchOff wvec l + watchSize wvec l ≤ idx →
+      wstk_k[idx]? = wstk_l[idx]?)
+    (hlarge : Spec.Arena.arenaWatchLargePairs wstk_k (watchOff wvec l) (watchSize wvec l) =
+      Spec.Arena.arenaWatchLargePairs wstk_l (watchOff wvec l) (watchSize wvec l)) :
+    ∀ l2 < 2 * cv,
+      Spec.Arena.arenaWatchLargePairs wstk_k (watchOff wvec l2) (watchSize wvec l2) =
+        Spec.Arena.arenaWatchLargePairs wstk_l (watchOff wvec l2) (watchSize wvec l2) := by
+  intro l2 hl2
+  by_cases heq : l2 = l
+  · subst heq; exact hlarge
+  · by_cases hsz2 : watchSize wvec l2 = 0
+    · rw [hsz2]; rfl
+    · by_cases hsz0 : watchSize wvec l = 0
+      · exact arenaWatchLargePairs_congr_slice fun k _ => hout (watchOff wvec l2 + k) (by omega)
+      · have hd := hwat.layout.disjoint l2 l hl2 hl heq (Nat.pos_of_ne_zero hsz2)
+          (Nat.pos_of_ne_zero hsz0)
+        exact arenaWatchLargePairs_congr_slice fun k hk =>
+          hout (watchOff wvec l2 + k) (by
+            rcases hd with h1 | h2
+            · exact Or.inl (by omega)
+            · exact Or.inr (by omega))
+
 private def PrioPartInv (F_cur : List (List Nat)) (cv al wc scap : Nat)
     (ar wstk_l : List (BitVec 32)) (l off sz : Nat)
     (st : Nat × Nat × Nat × List (BitVec 32) × List (BitVec 32)) : Prop :=
@@ -208,7 +233,11 @@ private def PrioPartInv (F_cur : List (List Nat)) (cv al wc scap : Nat)
   (∀ idx, idx < off ∨ p ≤ idx → wstk_p[idx]? = wstk_l[idx]?) ∧
   WatchSliceOk F_cur cv al ar wstk_p l off (q - off) ∧
   WatchSliceOk F_cur cv al ar wstk_p l p (off + sz - p) ∧
-  LargeWatchBufOk al ar scr_p ln
+  LargeWatchBufOk al ar scr_p ln ∧
+  Spec.Arena.arenaWatchLargePairs wstk_p off (q - off) = [] ∧
+  Spec.Arena.arenaWatchLargePairs wstk_l off sz =
+    Spec.Arena.arenaWatchLargePairs scr_p 0 ln ++
+      Spec.Arena.arenaWatchLargePairs wstk_p p (off + sz - p)
 
 private theorem prio_part_step_bin {F_cur : List (List Nat)} {cv al wc scap : Nat}
     {ar wstk_l : List (BitVec 32)} {l off sz p q ln : Nat}
@@ -218,7 +247,8 @@ private theorem prio_part_step_bin {F_cur : List (List Nat)} {cv al wc scap : Na
     (hbin : (wstk_p[p]'hw_lt &&& 0x80000000#32) ≠ 0#32) :
     PrioPartInv F_cur cv al wc scap ar wstk_l l off sz
       (p + 1, q + 1, ln, wstk_p.set q (wstk_p[p]'hw_lt), scr_p) := by
-  rcases hinv with ⟨hq_ge, hq_le, hp_le, hsum, hwpl, hspl, hout, hbin_p, hrem_p, hbuf_p⟩
+  rcases hinv with
+    ⟨hq_ge, hq_le, hp_le, hsum, hwpl, hspl, hout, hbin_p, hrem_p, hbuf_p, hbin_nil, hsplit⟩
   have hw0_at : wstk_p[p]? = some (wstk_p[p]'hw_lt) := List.getElem?_eq_getElem hw_lt
   generalize hrem_eq : off + sz - p = rem_n at hrem_p
   cases hrem_p with
@@ -229,21 +259,37 @@ private theorem prio_part_step_bin {F_cur : List (List Nat)} {cv al wc scap : Na
     have hw0_eq : wstk_p[p]'hw_lt = w0' := Option.some.inj (hw0_at.symm.trans hw0')
     let wstk_n := wstk_p.set q (wstk_p[p]'hw_lt)
     have hq_lt : q < wstk_p.length := by omega
+    have hpref : WatchSliceOk F_cur cv al ar wstk_n l off (q - off) :=
+      watchSliceOk_mono (fun k hk => List.getElem?_set_ne (by omega)) hbin_p
+    have hsn := watchSliceOk_snoc_bin hpref (by
+      rw [show off + (q - off) = q by omega]
+      dsimp only [wstk_n]
+      rw [List.getElem?_set_self hq_lt, hw0_eq])
+      (hw0_eq ▸ hbin) hne_ff hlt_ot hent_ot
+    have heq_r : rem1 = off + sz - (p + 1) := by omega
     refine ⟨by omega, by omega, by omega, by omega, by simp [hwpl], hspl,
-      fun idx hidx => ?_, ?_, ?_, hbuf_p⟩
+      fun idx hidx => ?_, by simpa [show q - off + 1 = q + 1 - off by omega] using hsn,
+      by rw [← heq_r]; exact watchSliceOk_mono (fun _ _ => List.getElem?_set_ne (by omega)) htail,
+      hbuf_p, ?_, ?_⟩
     · rw [List.getElem?_set_ne (by rcases hidx with h1 | h2 <;> omega)]
       exact hout idx (by rcases hidx with h1 | h2; exact Or.inl h1; exact Or.inr (by omega))
-    · have hpref : WatchSliceOk F_cur cv al ar wstk_n l off (q - off) :=
-        watchSliceOk_mono (fun k hk => List.getElem?_set_ne (by omega)) hbin_p
-      have hsn := watchSliceOk_snoc_bin hpref (by
-        rw [show off + (q - off) = q by omega]
-        dsimp only [wstk_n]
-        rw [List.getElem?_set_self hq_lt, hw0_eq])
-        (hw0_eq ▸ hbin) hne_ff hlt_ot hent_ot
-      simpa [show q - off + 1 = q + 1 - off by omega] using hsn
-    · have heq_r : rem1 = off + sz - (p + 1) := by omega
-      rw [← heq_r]
-      exact watchSliceOk_mono (fun _ _ => List.getElem?_set_ne (by omega)) htail
+    · have hnil1 : Spec.Arena.arenaWatchLargePairs wstk_n off (q - off) = [] := by
+        rw [arenaWatchLargePairs_congr_slice (w2 := wstk_p)
+          (fun k hk => List.getElem?_set_ne (by omega)), hbin_nil]
+      rw [show q + 1 - off = (q - off) + 1 by omega, arenaWatchLargePairs_append_slice 1 hpref,
+        hnil1, List.nil_append, show (1 : Nat) = 0 + 1 by rfl, arenaWatchLargePairs_succ,
+        show off + (q - off) = q by omega]
+      have hq_get : wstk_n[q]? = some w0' := by
+        dsimp only [wstk_n]; rw [List.getElem?_set_self hq_lt, hw0_eq]
+      simp [hq_get, Spec.Arena.arenaWatchLargePairs, hw0_eq ▸ hbin]
+    · have hrem_eq' : off + sz - p = rem1 + 1 := hrem_eq
+      have hp_pairs : Spec.Arena.arenaWatchLargePairs wstk_p p (off + sz - p) =
+          Spec.Arena.arenaWatchLargePairs wstk_n (p + 1) (off + sz - (p + 1)) := by
+        rw [hrem_eq', arenaWatchLargePairs_succ, hw0', Option.getD_some,
+          ite_eq_right (hw0_eq ▸ hbin), ← heq_r]
+        exact arenaWatchLargePairs_congr_slice fun j _ =>
+          (List.getElem?_set_ne (by omega)).symm
+      rw [hsplit, hp_pairs]
 
 private theorem prio_part_step_large {F_cur : List (List Nat)} {cv al wc scap : Nat}
     {ar wstk_l : List (BitVec 32)} {l off sz p q ln : Nat}
@@ -257,11 +303,14 @@ private theorem prio_part_step_large {F_cur : List (List Nat)} {cv al wc scap : 
         (p + 2, q, ln + 2, wstk_p,
           (scr_p.set ln (wstk_p[p]'(by have := hinv.2.2.2.2.1; omega))).set (ln + 1)
             (wstk_p[p + 1]'hp1_w)) := by
-  rcases hinv with ⟨hq_ge, hq_le, hp_le, hsum, hwpl, hspl, hout, hbin_p, hrem_p, hbuf_p⟩
+  rcases hinv with
+    ⟨hq_ge, hq_le, hp_le, hsum, hwpl, hspl, hout, hbin_p, hrem_p, hbuf_p, hbin_nil, hsplit⟩
   have hw_lt : p < wstk_p.length := by omega
   have hw0_at : wstk_p[p]? = some (wstk_p[p]'hw_lt) := List.getElem?_eq_getElem hw_lt
-  generalize hrem_eq : off + sz - p = rem_n at hrem_p
-  cases hrem_p with
+  have hrem_p' : ∃ rem_n, off + sz - p = rem_n ∧ WatchSliceOk F_cur cv al ar wstk_p l p rem_n :=
+    ⟨off + sz - p, rfl, hrem_p⟩
+  obtain ⟨rem_n, hrem_eq, hrem_p''⟩ := hrem_p'
+  cases hrem_p'' with
   | empty => omega
   | @bin _ _ w0' hw0' hfl' =>
     exact absurd (Option.some.inj (hw0_at.symm.trans hw0') ▸ hlg) hfl'
@@ -274,13 +323,38 @@ private theorem prio_part_step_large {F_cur : List (List Nat)} {cv al wc scap : 
     have hcr_eq : wstk_p[p + 1]'hp1_w = cr' := by
       change wstk_p[p + 1]? = some cr' at hcr'
       rw [List.getElem?_eq_getElem hp1_w] at hcr'; exact Option.some.inj hcr'
+    let scr_n := (scr_p.set ln (wstk_p[p]'hw_lt)).set (ln + 1) (wstk_p[p + 1]'hp1_w)
     refine ⟨hp1_w, hp1_lt, hln1_scr, hq_ge, by omega, by omega, by omega, hwpl, by simp [hspl],
       fun idx hidx => hout idx
         (by rcases hidx with h1 | h2; exact Or.inl h1; exact Or.inr (by omega)),
       hbin_p, ?_, prio_largeBuf_snoc hbuf_p hln1_scr (hw0_eq ▸ hlg) (hcr_eq ▸ hlt_cr)
-        (hcr_eq ▸ href_cr)⟩
-    have heq_r : rem2 = off + sz - (p + 2) := by omega
-    rw [← heq_r]; exact htail
+        (hcr_eq ▸ href_cr), hbin_nil, ?_⟩
+    · have heq_r : rem2 = off + sz - (p + 2) := by omega
+      rw [← heq_r]; exact htail
+    · have hbuf_sl : WatchSliceOk F_cur cv al ar scr_n l 0 ln :=
+        largeWatchBuf_to_slice hbuf_p fun j hj => by
+          dsimp only [scr_n]
+          rw [Nat.zero_add, List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+      have hscr_pre : Spec.Arena.arenaWatchLargePairs scr_n 0 ln =
+          Spec.Arena.arenaWatchLargePairs scr_p 0 ln :=
+        arenaWatchLargePairs_congr_slice fun j hj => by
+          dsimp only [scr_n]; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+      have hscr_n : Spec.Arena.arenaWatchLargePairs scr_n 0 (ln + 2) =
+          Spec.Arena.arenaWatchLargePairs scr_p 0 ln ++ [(w0', cr')] := by
+        rw [arenaWatchLargePairs_append_slice 2 hbuf_sl, hscr_pre, Nat.zero_add,
+          show (2 : Nat) = (0 + 1) + 1 by rfl, arenaWatchLargePairs_succ]
+        have hs0 : scr_n[ln]? = some w0' := by
+          dsimp only [scr_n]; rw [List.getElem?_set_ne (by omega),
+            List.getElem?_set_self (by omega), hw0_eq]
+        have hs1 : scr_n[ln + 1]? = some cr' := by
+          dsimp only [scr_n]; rw [List.getElem?_set_self (by simp [hspl]; omega), hcr_eq]
+        simp [hs0, hs1, hw0_eq ▸ hlg, Spec.Arena.arenaWatchLargePairs]
+      have hrem_p_eq : Spec.Arena.arenaWatchLargePairs wstk_p p (off + sz - p) =
+          (w0', cr') :: Spec.Arena.arenaWatchLargePairs wstk_p (p + 2) (off + sz - (p + 2)) := by
+        rw [hrem_eq, show rem2 + 2 = (rem2 + 1) + 1 by omega, arenaWatchLargePairs_succ]
+        simp [hw0', hcr', hw0_eq ▸ hlg, show rem2 = off + sz - (p + 2) by omega]
+      rw [hscr_n, List.append_assoc, List.singleton_append, ← hrem_p_eq]
+      exact hsplit
 
 private theorem prio_part_large_bad {F_cur : List (List Nat)} {cv al wc scap : Nat}
     {ar wstk_l : List (BitVec 32)} {l off sz p q ln : Nat}
@@ -289,11 +363,12 @@ private theorem prio_part_large_bad {F_cur : List (List Nat)} {cv al wc scap : N
     (hend : off + sz ≤ wc) (hlt : p < off + sz)
     (hlg : (wstk_p[p]'(by have := hinv.2.2.2.2.1; omega) &&& 0x80000000#32) = 0#32)
     (hge : off + sz ≤ p + 1) : False := by
-  rcases hinv with ⟨_, _, _, _, hwpl, _, _, _, hrem_p, _⟩
+  rcases hinv with ⟨_, _, _, _, hwpl, _, _, _, hrem_p, _, _, _⟩
   have hw_lt : p < wstk_p.length := by omega
   have hw0_at : wstk_p[p]? = some (wstk_p[p]'hw_lt) := List.getElem?_eq_getElem hw_lt
-  generalize hrem_eq : off + sz - p = rem_n at hrem_p
-  cases hrem_p with
+  obtain ⟨rem_n, _, hrem_p''⟩ := (⟨off + sz - p, rfl, hrem_p⟩ :
+    ∃ rem_n, off + sz - p = rem_n ∧ WatchSliceOk F_cur cv al ar wstk_p l p rem_n)
+  cases hrem_p'' with
   | empty => omega
   | @bin _ _ w0' hw0' hfl' => exact absurd (Option.some.inj (hw0_at.symm.trans hw0') ▸ hlg) hfl'
   | @large => omega
@@ -307,8 +382,11 @@ private theorem prio_copy_post {F_cur : List (List Nat)} {cv al wl wc scap : Nat
     (hout_k : ∀ idx, idx < off ∨ off + sz ≤ idx → wstk_k[idx]? = wstk_l[idx]?)
     (hpref_k : ∀ idx, off ≤ idx → idx < q → wstk_k[idx]? = wstk_p[idx]?)
     (hcp_k : ∀ j < ln, wstk_k[q + j]? = scr_p[j]?) :
-    WatchesInv F_cur cv al wl ar wvec wstk_k := by
-  rcases hinv_end with ⟨hq_ge, hq_le, _, hsum, _, _, _, hbin_p, _, hbuf_p⟩
+    WatchesInv F_cur cv al wl ar wvec wstk_k ∧
+    ∀ l2 < 2 * cv,
+      Spec.Arena.arenaWatchLargePairs wstk_k (watchOff wvec l2) (watchSize wvec l2) =
+        Spec.Arena.arenaWatchLargePairs wstk_l (watchOff wvec l2) (watchSize wvec l2) := by
+  rcases hinv_end with ⟨hq_ge, hq_le, _, hsum, _, _, _, hbin_p, _, hbuf_p, hbin_nil, hsplit⟩
   have hq_add : off + (q - off) = q := by omega
   have hsz_add : (q - off) + ln = sz := by omega
   have hbin_k : WatchSliceOk F_cur cv al ar wstk_k l off (q - off) :=
@@ -317,8 +395,24 @@ private theorem prio_copy_post {F_cur : List (List Nat)} {cv al wl wc scap : Nat
     largeWatchBuf_to_slice hbuf_p (fun j hj => hcp_k j hj)
   have hwa := watchSliceOk_append hbin_k (by rwa [hq_add])
   rw [hsz_add, hoff, hsz] at hwa
-  exact prio_replace_slice_watches hwat hl
-    (fun idx hidx => hout_k idx (by rw [← hoff, ← hsz] at hidx; exact hidx)) hwa
+  have hlarge_l : Spec.Arena.arenaWatchLargePairs wstk_k (watchOff wvec l) (watchSize wvec l) =
+      Spec.Arena.arenaWatchLargePairs wstk_l (watchOff wvec l) (watchSize wvec l) := by
+    rw [← hoff, ← hsz]
+    rw [show Spec.Arena.arenaWatchLargePairs wstk_k off sz =
+        Spec.Arena.arenaWatchLargePairs wstk_k off ((q - off) + ln) by rw [hsz_add]]
+    rw [arenaWatchLargePairs_append_slice ln hbin_k, hq_add]
+    have h1 : Spec.Arena.arenaWatchLargePairs wstk_k off (q - off) = [] := by
+      rw [arenaWatchLargePairs_congr_slice (w2 := wstk_p)
+        (fun j hj => hpref_k (off + j) (by omega) (by omega)), hbin_nil]
+    have h2 : Spec.Arena.arenaWatchLargePairs wstk_k q ln =
+        Spec.Arena.arenaWatchLargePairs scr_p 0 ln :=
+      arenaWatchLargePairs_congr_slice fun j hj => by simpa using hcp_k j hj
+    rw [Nat.sub_self] at hsplit
+    simpa [h1, h2, Spec.Arena.arenaWatchLargePairs] using hsplit.symm
+  exact ⟨prio_replace_slice_watches hwat hl
+      (fun idx hidx => hout_k idx (by rw [← hoff, ← hsz] at hidx; exact hidx)) hwa,
+    prio_replace_slice_largePairs hwat hl
+      (fun idx hidx => hout_k idx (by rw [← hoff, ← hsz] at hidx; exact hidx)) hlarge_l⟩
 
 /-- FrameCalc WP soundness proof for `kissat_prioritize_binaries` against
 `Spec.Watch.prioritizeBinariesSpec`. -/
@@ -349,14 +443,19 @@ public theorem kissat_prioritize_binaries_wp (Γ : Env) :
             PrioMem hp h vs.watch_vec wstk_l scr_l R ml ∧
             l ≤ 2 * h.cur_vars.toNat ∧ wstk_l.length = h.wcap.toNat ∧
             scr_l.length = h.scratch_cap.toNat ∧
-            WatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat ar vs.watch_vec wstk_l) ?_ ?_
+            WatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat ar vs.watch_vec wstk_l ∧
+            ∀ l2 < 2 * h.cur_vars.toNat,
+              Spec.Arena.arenaWatchLargePairs wstk_l (watchOff vs.watch_vec l2)
+                (watchSize vs.watch_vec l2) =
+                Spec.Arena.arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l2)
+                  (watchSize vs.watch_vec l2)) ?_ ?_
         · intro J hJ
           sym =>
             fsteps
             ftactic =>
               exact hJ (true, 0, vs.watch_stk, vs.scratch_buf) m0
-                ⟨hmem0, Nat.zero_le _, hwl, hscl, hwat⟩
-        · intro J ⟨ok_l, l, wstk_l, scr_l⟩ ml ⟨hml, hl_le, hwll, hspl, hwat_l⟩ ih
+                ⟨hmem0, Nat.zero_le _, hwl, hscl, hwat, fun _ _ => rfl⟩
+        · intro J ⟨ok_l, l, wstk_l, scr_l⟩ ml ⟨hml, hl_le, hwll, hspl, hwat_l, hlg_l⟩ ih
           rw [Blocks.get_here]
           dsimp only
           sym =>
@@ -383,8 +482,13 @@ public theorem kissat_prioritize_binaries_wp (Γ : Env) :
                           PrioMem hp h vs.watch_vec wstk_n scr_n R mn ∧
                           wstk_n.length = h.wcap.toNat ∧ scr_n.length = h.scratch_cap.toNat ∧
                           WatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat ar
-                            vs.watch_vec wstk_n) ?_ ?_
-                      · intro _ ⟨all_p, wstk_n, scr_n⟩ mn ⟨hmn, hwln, hspn, hwat_n⟩
+                            vs.watch_vec wstk_n ∧
+                          ∀ l2 < 2 * h.cur_vars.toNat,
+                            Spec.Arena.arenaWatchLargePairs wstk_n (watchOff vs.watch_vec l2)
+                              (watchSize vs.watch_vec l2) =
+                              Spec.Arena.arenaWatchLargePairs wstk_l (watchOff vs.watch_vec l2)
+                                (watchSize vs.watch_vec l2)) ?_ ?_
+                      · intro _ ⟨all_p, wstk_n, scr_n⟩ mn ⟨hmn, hwln, hspn, hwat_n, hlg_n⟩
                         rw [Blocks.get_here]
                         dsimp only
                         sym =>
@@ -393,7 +497,8 @@ public theorem kissat_prioritize_binaries_wp (Γ : Env) :
                             rw [show BitVec.ofNat 64 l + 1 = BitVec.ofNat 64 (l + 1) from
                               (BitVec.ofNat_add _ _).symm]
                             exact ih (all_p, l + 1, wstk_n, scr_n) mn (by dsimp only; omega)
-                              ⟨hmn, by omega, hwln, hspn, hwat_n⟩
+                              ⟨hmn, by omega, hwln, hspn, hwat_n,
+                                fun l2 hl2 => (hlg_n l2 hl2).trans (hlg_l l2 hl2)⟩
                       · intro Js hJs
                         sym =>
                           fsteps_nogrp
@@ -407,21 +512,27 @@ public theorem kissat_prioritize_binaries_wp (Γ : Env) :
                                   wstk_n.length = h.wcap.toNat ∧
                                   scr_n.length = h.scratch_cap.toNat ∧
                                   WatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat ar
-                                    vs.watch_vec wstk_n) ?_ ?_
-                              · intro _ ⟨all_p, wstk_n, scr_n⟩ mn ⟨hmn, hwln, hspn, hwat_n⟩
+                                    vs.watch_vec wstk_n ∧
+                                  ∀ l2 < 2 * h.cur_vars.toNat,
+                                    Spec.Arena.arenaWatchLargePairs wstk_n
+                                      (watchOff vs.watch_vec l2) (watchSize vs.watch_vec l2) =
+                                      Spec.Arena.arenaWatchLargePairs wstk_l
+                                        (watchOff vs.watch_vec l2) (watchSize vs.watch_vec l2))
+                                ?_ ?_
+                              · intro _ ⟨all_p, wstk_n, scr_n⟩ mn ⟨hmn, hwln, hspn, hwat_n, hlg_n⟩
                                 rw [Blocks.get_here]
                                 dsimp only
                                 sym =>
                                   fsteps
                                   ftactic =>
                                     exact hJs (all_p, wstk_n, scr_n) mn
-                                      ⟨hmn, hwln, hspn, hwat_n⟩
+                                      ⟨hmn, hwln, hspn, hwat_n, hlg_n⟩
                               · intro Js1 hJs1
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
                                       exact hJs1 (false, wstk_l, scr_l) ml
-                                        ⟨hml, hwll, hspl, hwat_l⟩
+                                        ⟨hml, hwll, hspl, hwat_l, fun _ _ => rfl⟩
                                   · ftactic =>
                                       have hsz_cap : sz ≤ h.scratch_cap.toNat := by
                                         rw [hsz_eq]; omega
@@ -451,7 +562,10 @@ public theorem kissat_prioritize_binaries_wp (Γ : Env) :
                                               by rw [Nat.sub_self]; exact .empty,
                                               by rw [show off + sz - off = sz by omega]
                                                  exact hwat_l.slices l hl_lt,
-                                              ⟨rfl, fun _ hi => by omega⟩⟩
+                                              ⟨rfl, fun _ hi => by omega⟩,
+                                              by rw [Nat.sub_self]; rfl,
+                                              by simp [show off + sz - off = sz by omega]
+                                                 exact rfl⟩
                                       · intro Jp ⟨p, q, ln, wstk_p, scr_p⟩ mp ⟨hmp, hinv_p⟩ ihp
                                         rw [Blocks.get_here]
                                         dsimp only
@@ -701,12 +815,13 @@ public theorem kissat_prioritize_binaries_wp (Γ : Env) :
                                                           at hkc
                                                         omega
                                                       subst hk_eq
+                                                      have hcp := prio_copy_post hl_lt hwat_l rfl
+                                                        rfl hinv_p hout_k hpref_k hcp_k
                                                       exact hJs1 (ok_l, wstk_k, scr_p) mk
-                                                        ⟨hmk, hwkl, hspl_p,
-                                                          prio_copy_post hl_lt hwat_l rfl rfl
-                                                            hinv_p hout_k hpref_k hcp_k⟩
+                                                        ⟨hmk, hwkl, hspl_p, hcp.1, hcp.2⟩
                           · ftactic =>
-                              exact hJs (ok_l, wstk_l, scr_l) ml ⟨hml, hwll, hspl, hwat_l⟩
+                              exact hJs (ok_l, wstk_l, scr_l) ml
+                                ⟨hml, hwll, hspl, hwat_l, fun _ _ => rfl⟩
             · ftactic =>
                 have hl_eq : l = 2 * h.cur_vars.toNat := by omega
                 subst hl_eq
@@ -716,6 +831,6 @@ public theorem kissat_prioritize_binaries_wp (Γ : Env) :
                   have hwl_len : wstk_l.length = expectedArrLen h .watch_stk := hwll
                   have hsc_len : scr_l.length = expectedArrLen h .scratch_buf := hspl
                   exact wt_arrLensOk_set (wt_arrLensOk_set hlen hwl_len) hsc_len
-                exact hQ ok_l wstk_l scr_l ml hlen' hwat_l (prioMem_to_arrSet hml)
+                exact hQ ok_l wstk_l scr_l ml hlen' hwat_l hlg_l (prioMem_to_arrSet hml)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Watch

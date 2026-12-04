@@ -174,7 +174,8 @@ inductive FullResBufOkW (F_cur : List (List Nat)) (s : FullState) (r_end : Nat) 
 
 @[expose] def fullHasBinSpec : Spec [i64, i32, i32] [.bool] := fun (h, a, b, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧ (FullMem c s ⋆ R) m ∧
+    h = c.hdr ∧ s.LengthsOk c ∧
+    (∃ oom0, FullWitnessInv c F0 F_cur { s.core with oom := oom0 }) ∧ (FullMem c s ⋆ R) m ∧
     ∀ ok : Bool,
       (ok = true → a.toNat < 2 * s.core.cur_vars ∧ b.toNat < 2 * s.core.cur_vars ∧
         a ≠ b ∧ a ≠ (b ^^^ 1#32) ∧
@@ -183,7 +184,10 @@ inductive FullResBufOkW (F_cur : List (List Nat)) (s : FullState) (r_end : Nat) 
 
 @[expose] def fullAddBinSpec : Spec [i64, i32, i32] [i64] := fun (h, a, b, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧ s.core.cur_level = 0 ∧
+    h = c.hdr ∧ s.LengthsOk c ∧
+    (∃ oom0, (s.core.oom ≠ 0#64 → oom0 = s.core.oom) ∧
+      FullWitnessInv c F0 F_cur { s.core with oom := oom0 }) ∧
+    s.core.cur_level = 0 ∧
     (a.toNat < 2 * s.core.cur_vars → b.toNat < 2 * s.core.cur_vars →
       (cnfOfClauses F_cur).EntailsClause (cnfClause [a.toNat, b.toNat])) ∧
     (FullMem c s ⋆ R) m ∧
@@ -197,7 +201,10 @@ inductive FullResBufOkW (F_cur : List (List Nat)) (s : FullState) (r_end : Nat) 
                                 wstk := wstk', wlen := wlen', wusable := wu', num_binary := nb',
                                 oom := oom', inconsistent := inc' }
           scratch := { s.scratch with phases := phases', wsort := wsort' } }
-      s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core →
+      s'.LengthsOk c →
+      (∃ oom0', (oom' ≠ 0#64 → oom0' = oom') ∧
+        FullWitnessInv c F0 F_cur { s'.core with oom := oom0' }) →
+      (FullWitnessInv c F0 F_cur s.core → FullWitnessInv c F0 F_cur s'.core) →
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
       (r = 20#64 → F0.Unsat ∧ inc' ≠ 0#64) →
       (r = 2#64 → oom' ≠ 0#64) →
@@ -223,16 +230,21 @@ inductive FullResBufOkW (F_cur : List (List Nat)) (s : FullState) (r_end : Nat) 
           idx < fullWatchOff s lit.toNat ∨
           fullWatchOff s lit.toNat + fullWatchSize s lit.toNat ≤ idx) →
         wstk'[idx]? = s.core.wstk[idx]?) →
-      (∀ F_cur, WatchSliceOk F_cur s.core lit.toNat (fullWatchOff s lit.toNat)
-          (fullWatchSize s lit.toNat) →
+      (∀ F_cur,
+        WatchSliceOk F_cur s.core lit.toNat (fullWatchOff s lit.toNat) (fullWatchSize s lit.toNat) →
         WatchSliceOk F_cur s'.core lit.toNat (fullWatchOff s' lit.toNat)
           (fullWatchSize s' lit.toNat)) →
-      (∀ F_cur, DenseWatchSliceOk F_cur s.core lit.toNat (fullWatchOff s lit.toNat)
+      (∀ F_cur,
+        DenseWatchSliceOk F_cur s.core lit.toNat (fullWatchOff s lit.toNat)
           (fullWatchSize s lit.toNat) →
         DenseWatchSliceOk F_cur s'.core lit.toNat (fullWatchOff s' lit.toNat)
           (fullWatchSize s' lit.toNat)) →
       (WatchStackLayout s.core → WatchStackLayout s'.core) →
       (∀ F_cur, ModeWatchesInv F_cur s.core → ModeWatchesInv F_cur s'.core) →
+      (∀ F_cur,
+        WatchSliceOk F_cur s.core lit.toNat (fullWatchOff s lit.toNat) (fullWatchSize s lit.toNat) →
+        (watchLargePairs wstk' (fullWatchOff s' lit.toNat) (fullWatchSize s' lit.toNat)).Sublist
+          (watchLargePairs s.core.wstk (fullWatchOff s lit.toNat) (fullWatchSize s lit.toNat))) →
       (FullMem c s' ⋆ R) m' → Q () m'
 
 @[expose] def fullDeleteBinarySpec : Spec [i64, i32, i32] [] := fun (h, _a, _b, ()) m Q _ =>
@@ -260,7 +272,9 @@ inductive FullResBufOkW (F_cur : List (List Nat)) (s : FullState) (r_end : Nat) 
 
 @[expose] def fullAddUnitSpec : Spec [i64, i32] [.bool] := fun (h, lit, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ s.LengthsOk c ∧ FullWitnessInv c F0 F_cur s.core ∧
+    h = c.hdr ∧ s.LengthsOk c ∧
+    (∃ oom0, (s.core.oom ≠ 0#64 ∨ s.core.cur_level ≠ 0 → oom0 = s.core.oom) ∧
+      FullWitnessInv c F0 F_cur { s.core with oom := oom0 }) ∧
     (lit.toNat < 2 * s.core.cur_vars → (cnfOfClauses F_cur).EntailsClause (cnfClause [lit.toNat])) ∧
     (FullMem c s ⋆ R) m ∧
     ∀ (ok : Bool) vals' flags' lvl' rsns' trl' tp' te' prop' cl' unass' unfl' inc'
@@ -276,7 +290,11 @@ inductive FullResBufOkW (F_cur : List (List Nat)) (s : FullState) (r_end : Nat) 
                                       phases_best := pb', heap := hp', pos := ps',
                                       heap_len := hl', q_search_idx := qsi',
                                       q_search_stamp := qss' } }
-      s'.LengthsOk c → FullWitnessInv c F0 F_cur s'.core → cl' = 0 →
+      s'.LengthsOk c →
+      (∃ oom0', (s.core.oom ≠ 0#64 → oom0' = s.core.oom) ∧
+        FullWitnessInv c F0 F_cur { s'.core with oom := oom0' }) →
+      (FullWitnessInv c F0 F_cur s.core → FullWitnessInv c F0 F_cur s'.core) →
+      cl' = 0 →
       (lit.toNat < 2 * s.core.cur_vars → ok = false → F0.Unsat ∧ inc' ≠ 0#64) →
       (ok = false → 2 * s.core.cur_vars ≤ lit.toNat ∨ (F0.Unsat ∧ inc' ≠ 0#64)) →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
@@ -339,20 +357,39 @@ inductive FullResBufOkW (F_cur : List (List Nat)) (s : FullState) (r_end : Nat) 
 
 @[expose] def fullSubstRewriteBinsSpec : Spec [i64] [.bool] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ FullSparseInvW c F0 F_cur s ∧ s.core.cur_level = 0 ∧ FullReprEquiv F_cur s ∧
+    h = c.hdr ∧ s.LengthsOk c ∧ FullLitMarksClear c s ∧ FullArenaVarsNodup s ∧
+      FullExtScratchOk c s ∧
+    s.core.dense_mode = 0#64 ∧
+    (∃ oom0, (s.core.oom ≠ 0#64 → oom0 = s.core.oom) ∧
+      FullWitnessInv c F0 F_cur { s.core with oom := oom0 }) ∧
+    s.core.cur_level = 0 ∧ FullReprEquiv F_cur s ∧
     (FullMem c s ⋆ R) m ∧
     ∀ (ok : Bool) s' m',
-      FullSparseInvW c F0 F_cur s' → s'.core.cur_level = 0 → s'.core.cur_vars = s.core.cur_vars →
+      s'.LengthsOk c → FullLitMarksClear c s' → FullArenaVarsNodup s' → FullExtScratchOk c s' →
+      s'.core.dense_mode = 0#64 →
+      (∃ oom0, (s'.core.oom ≠ 0#64 → oom0 = s'.core.oom) ∧
+        FullWitnessInv c F0 F_cur { s'.core with oom := oom0 }) →
+      s'.core.cur_level = 0 → s'.core.cur_vars = s.core.cur_vars →
       s'.core.fuel = s.core.fuel → FullReprEquiv F_cur s' → (ok = false → F0.Unsat) →
       (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
 @[expose] def fullSubstRewriteArSpec : Spec [i64] [.bool] := fun (h, ()) m Q _ =>
   ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (s : FullState) (R : Mem 64 → Prop),
-    h = c.hdr ∧ FullSparseInvW c F0 F_cur s ∧ s.core.cur_level = 0 ∧ FullReprEquiv F_cur s ∧
+    h = c.hdr ∧ s.LengthsOk c ∧ FullLitMarksClear c s ∧ FullArenaVarsNodup s ∧
+      FullExtScratchOk c s ∧
+    s.core.dense_mode = 0#64 ∧
+    (∃ oom0, (s.core.oom ≠ 0#64 → oom0 = s.core.oom) ∧
+      FullWitnessInv c F0 F_cur { s.core with oom := oom0 }) ∧
+    s.core.cur_level = 0 ∧ FullReprEquiv F_cur s ∧
     (FullMem c s ⋆ R) m ∧
     ∀ (ok : Bool) s' m',
-      FullSparseInvW c F0 F_cur s' → s'.core.cur_level = 0 → s'.core.cur_vars = s.core.cur_vars →
-      s'.core.fuel = s.core.fuel → (ok = false → F0.Unsat) → (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
+      s'.LengthsOk c → FullLitMarksClear c s' → FullArenaVarsNodup s' → FullExtScratchOk c s' →
+      s'.core.dense_mode = 0#64 →
+      (∃ oom0, (s'.core.oom ≠ 0#64 → oom0 = s'.core.oom) ∧
+        FullWitnessInv c F0 F_cur { s'.core with oom := oom0 }) →
+      s'.core.cur_level = 0 → s'.core.cur_vars = s.core.cur_vars → s'.core.fuel = s.core.fuel →
+      s'.scratch.extend_len ≤ c.extend_cap →
+      (ok = false → F0.Unsat) → (FullMem c s' ⋆ R) m' → Q (ok, ()) m'
 
 /-! ## 4. Active `Full` congruence closure specs -/
 

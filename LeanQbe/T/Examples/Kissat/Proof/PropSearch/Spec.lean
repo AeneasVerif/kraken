@@ -47,6 +47,22 @@ def DelayedWatchesOk (k : FullCoreState) (del : List (BitVec 32))
     (w0 &&& 0x80000000#32) = 0#32 ∧ cref.toNat < 0x80000000 ∧
     cref.toNat ∈ fullArenaClauseRefsCore k
 
+/-- Pair-disjointness & watched-slot invariant for pending delayed entries
+`del[3*idx ..< 3*dlen)`. -/
+def DelayedWatchesPairsOk (k : FullCoreState) (del : List (BitVec 32))
+    (idx dlen skip_lit : Nat) : Prop :=
+  ((List.range (dlen - idx)).map fun m => (del[3 * (idx + m) + 2]?.getD 0#32).toNat).Nodup ∧
+  ∀ j, idx ≤ j → j < dlen →
+    let repl := (del[3 * j]?.getD 0#32).toNat
+    let w0 := (del[3 * j + 1]?.getD 0#32).toNat
+    let cref := (del[3 * j + 2]?.getD 0#32).toNat
+    w0 < 2 * k.cur_vars ∧ repl ≠ skip_lit ∧
+    cref ∉ (watchLargePairs k.wstk (fullWatchOffCore k repl) (fullWatchSizeCore k repl)).map
+      (·.2.toNat) ∧
+    (fullArenaClauseGarbCore k cref = false →
+      (k.arena[cref + 3]?.getD 0#32).toNat = repl ∨
+      (k.arena[cref + 4]?.getD 0#32).toNat = repl)
+
 /-- Mid-compaction watch invariant for `kissat_search_propagate*`: `not_lit`'s slice `[off, end_v)`
 is
 split into valid compacted prefix `[off, q)` and valid uninspected suffix `[p, end_v)`. -/
@@ -111,6 +127,23 @@ def fidPropFlushSlowSpec : Spec [i64, i64, i64] [.bool] :=
             let off' := fullWatchOffCore st'.core skip_lit
             SplitWatchesInv F_cur st'.core skip_lit off'
               (off' + (q - off)) (off' + (p - off)) (off' + (end_v - off))) →
+        (DelayedWatchesPairsOk st.core st.scratch.delayed idx dlen skip_lit →
+          (∀ l < 2 * st.core.cur_vars, l ≠ skip_lit →
+            WatchSliceOk F_cur st.core l (fullWatchOffCore st.core l)
+              (fullWatchSizeCore st.core l)) →
+          (∀ l < 2 * st.core.cur_vars, l ≠ skip_lit →
+            WatchLargePairsOk { st.core with oom := 0#64 } l
+              (watchLargePairs st.core.wstk (fullWatchOffCore st.core l)
+                (fullWatchSizeCore st.core l))) →
+          ∀ l < 2 * st'.core.cur_vars, l ≠ skip_lit →
+            WatchLargePairsOk { st'.core with oom := 0#64 } l
+              (watchLargePairs st'.core.wstk (fullWatchOffCore st'.core l)
+                (fullWatchSizeCore st'.core l))) →
+        (skip_lit < 2 * st.core.cur_vars →
+          fullWatchSizeCore st'.core skip_lit = fullWatchSizeCore st.core skip_lit ∧
+          ∀ j < fullWatchSizeCore st.core skip_lit,
+            st'.core.wstk[fullWatchOffCore st'.core skip_lit + j]? =
+              st.core.wstk[fullWatchOffCore st.core skip_lit + j]?) →
         (FullMem c st' ⋆ R) m' → Q (ok, ()) m'
 
 /-- Canonical contract for hot delayed-watch flush `kissat_flush_delayed_watches(h, di)`. -/
@@ -134,6 +167,23 @@ def fidPropFlushDelSpec : Spec [i64, i64] [.bool] :=
             let off' := fullWatchOffCore st'.core skip_lit
             SplitWatchesInv F_cur st'.core skip_lit off'
               (off' + (q - off)) (off' + (p - off)) (off' + (end_v - off))) →
+        (DelayedWatchesPairsOk st.core st.scratch.delayed 0 dlen skip_lit →
+          (∀ l < 2 * st.core.cur_vars, l ≠ skip_lit →
+            WatchSliceOk F_cur st.core l (fullWatchOffCore st.core l)
+              (fullWatchSizeCore st.core l)) →
+          (∀ l < 2 * st.core.cur_vars, l ≠ skip_lit →
+            WatchLargePairsOk { st.core with oom := 0#64 } l
+              (watchLargePairs st.core.wstk (fullWatchOffCore st.core l)
+                (fullWatchSizeCore st.core l))) →
+          ∀ l < 2 * st'.core.cur_vars, l ≠ skip_lit →
+            WatchLargePairsOk { st'.core with oom := 0#64 } l
+              (watchLargePairs st'.core.wstk (fullWatchOffCore st'.core l)
+                (fullWatchSizeCore st'.core l))) →
+        (skip_lit < 2 * st.core.cur_vars →
+          fullWatchSizeCore st'.core skip_lit = fullWatchSizeCore st.core skip_lit ∧
+          ∀ j < fullWatchSizeCore st.core skip_lit,
+            st'.core.wstk[fullWatchOffCore st'.core skip_lit + j]? =
+              st.core.wstk[fullWatchOffCore st.core skip_lit + j]?) →
         (FullMem c st' ⋆ R) m' → Q (ok, ()) m'
 
 /-- Canonical `FullM6HdrMem`-threaded contract for `kissat_propagate_ignore_hot` and
@@ -143,7 +193,7 @@ def propIgnoreM6Spec : Spec [i64, i64] [i64] :=
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
       (s : FullState) (R : Mem 64 → Prop),
       h = c.hdr ∧ FullM6HdrCfgOk c ∧ M6HdrExtOk ext ∧ s.LengthsOk c ∧
-      FullWitnessInv c F0 F_cur s.core ∧ s.core.dense_mode = 0#64 ∧
+      FullWitnessInv c F0 F_cur s.core ∧ FullArenaVarsNodup s ∧ s.core.dense_mode = 0#64 ∧
       (FullM6HdrMem c ext s ⋆ R) m ∧
       ∀ r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk' wlen'
         wu' fuel' ctype' cref' c0' c1' oom' (sc' : FullScratch) m',
@@ -185,7 +235,7 @@ def propagateM6Spec : Spec [i64] [i64] :=
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
       (s : FullState) (R : Mem 64 → Prop),
       h = c.hdr ∧ FullM6HdrCfgOk c ∧ M6HdrExtOk ext ∧ s.LengthsOk c ∧
-      FullWitnessInv c F0 F_cur s.core ∧ s.core.dense_mode = 0#64 ∧
+      FullWitnessInv c F0 F_cur s.core ∧ FullArenaVarsNodup s ∧ s.core.dense_mode = 0#64 ∧
       (FullM6HdrMem c ext s ⋆ R) m ∧
       ∀ r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk' wlen'
         wu' fuel' ctype' cref' c0' c1' oom' (sc' : FullScratch) m',
@@ -254,7 +304,7 @@ def propagateBeyondM6Spec : Spec [i64] [i64] :=
     ∃ (c : FullCfg) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
       (s : FullState) (R : Mem 64 → Prop),
       h = c.hdr ∧ FullM6HdrCfgOk c ∧ M6HdrExtOk ext ∧ s.LengthsOk c ∧
-      FullWitnessInv c F0 F_cur s.core ∧ s.core.dense_mode = 0#64 ∧
+      FullWitnessInv c F0 F_cur s.core ∧ FullArenaVarsNodup s ∧ s.core.dense_mode = 0#64 ∧
       (FullM6HdrMem c ext s ⋆ R) m ∧
       ∀ r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk' wlen'
         wu' fuel' oom' (sc' : FullScratch) m',

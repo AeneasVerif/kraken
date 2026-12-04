@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -70,9 +71,9 @@ public theorem prepCompactSpecWith_of_spec
     simpa only [sep_assoc] using hm
   refine ⟨h, F0, ext, vs, ArrSet h (preprocessArrs.filter (· ∉ compactArrs)) vs ⋆ F hp h ⋆ R,
     hm6, hb.toCompactHdrBounds hw.extend_len_le,
-    arrLensOk_subset compactArrs_subset_preprocessArrs hl, ⟨F_cur, hw.witness⟩, hw.arena_nodup,
-    hw.last_learned, hw.dense_zero, hm_carved, ?_⟩
-  intro r h' ext' vs' m' hm6' _ hfrm hcb hl' hw' hnd' hll' hdm' _ hr _ hfl' h20 h1 hm'
+    arrLensOk_subset compactArrs_subset_preprocessArrs hl, ⟨F_cur, hw.witness⟩, hw.watch_ok,
+    hw.arena_nodup, hw.last_learned, hw.dense_zero, hm_carved, ?_⟩
+  intro r h' ext' vs' m' hm6' _ hfrm hcb hl' hw' hwat' hnd' hll' hdm' _ hr _ hfl' h20 h1 hm'
   let vs'' : ArrVals := ArrVals.ofFn fun a => if a ∈ compactArrs then vs' a else vs a
   have hcomp : CompactCfgCompat h h' := hfrm.compat
   have heq_sub : ∀ a ∈ compactArrs, vs'' a = vs' a := fun _ ha => arrVals_merge_eq_left ha
@@ -101,10 +102,14 @@ public theorem prepCompactSpecWith_of_spec
   have hl0' := h1 eq1
   obtain ⟨Fc, hwc⟩ := hw'
   have har_eq : vs''.arena = vs'.arena := heq_sub .arena (by decide)
+  have hwv_eq : vs''.watch_vec = vs'.watch_vec := heq_sub .watch_vec (by decide)
+  have hws_eq : vs''.watch_stk = vs'.watch_stk := heq_sub .watch_stk (by decide)
   have hll_eq : vs''.last_learned = vs'.last_learned := heq_sub .last_learned (by decide)
+  have hwat'' : DenseWatchLargeOk h' vs'' :=
+    Proofs.Dense.denseWatchLargeOk_congr hwat' rfl rfl rfl rfl har_eq hwv_eq hws_eq
   have hsp'' : SearchSparseInv F0 h' vs'' :=
     searchSparseInv_of_compact hcomp hw.marks_clear heq_out hcb
-      ⟨Fc, coreWitnessInv_congr_compact heq_sub hwc⟩
+      ⟨Fc, coreWitnessInv_congr_compact heq_sub hwc⟩ hwat''
       (har_eq ▸ hnd') (har_eq ▸ hll_eq ▸ hll') hdm' hl0'
   exact ⟨hsp'', hl0'⟩
 

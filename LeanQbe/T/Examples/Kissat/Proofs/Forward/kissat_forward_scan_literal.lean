@@ -403,7 +403,7 @@ private theorem sl_occ_scan_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} {
             F hp (slHdr h ag' h.wusable h.ant_sz) ⋆ R) m') → Jlp xs m') :
     wp Γ Q X (slOccScanExpr hp h.arena h.lit_mark h.values h.watch_stk (steps + 1) (p + 1 + 1) q
       res w0 cr (ar_p[cr.toNat]'hcr_ar) dsz Jbrk Jlp) mp := by
-  have hp2_le : p.toNat + 2 ≤ end_s.toNat := hinv_skip.2.2.2.2.2.2.2.2.2.2.1
+  have hp2_le : p.toNat + 2 ≤ end_s.toNat := hinv_skip.2.2.2.2.2.2.2.2.2.2.2.1
   unfold slOccScanExpr
   refine wp_join_group (ts := [i32, i32, .bool, i32])
     (fun (mb, cb, sb, jb, ()) ms =>
@@ -445,8 +445,8 @@ private theorem sl_occ_scan_wp {Γ : Env} {F : FwdExtraFrame} {Q : Post [i32]} {
                   obtain ⟨_, hcand⟩ := hpost hm0
                   have hne_c : cand_b ≠ 0xFFFFFFFF#32 := by assumption
                   obtain ⟨hmemC, hnegD, hallD⟩ := hcand hne_c
-                  have hss := sl_occ_subsumed hvs hinv_p.2.1 hinv_p.2.2.1 hinv_p.2.2.2.1
-                    hinv_p.2.2.2.2.2.2.2.1 href0 hinv_p.2.2.2.2.2.1 hcr_dsz hcr_mem hng_cr
+                  have hss := sl_occ_subsumed hvs hinv_p.2.1 hinv_p.2.2.1 hinv_p.2.2.2.2.1
+                    hinv_p.2.2.2.2.2.2.2.2.1 href0 hinv_p.2.2.2.2.2.2.1 hcr_dsz hcr_mem hng_cr
                     hdsz_eq hnegD hallD
                   exact ⟨Or.inr (Or.inr ⟨hmemC, hss⟩), by framecalc⟩
               · ftactic => exact ⟨hres_p, by framecalc⟩
@@ -466,8 +466,8 @@ public theorem kissat_forward_scan_literal_wp_framed (Γ : Env) (F : FwdExtraFra
     ∀ a m Q X, forwardScanLiteralSpecWith F a m Q X →
       Func.wp Γ kissat_forward_scan_literal_body a m Q X := by
   rintro ⟨hp, cref, sz, scan_lit, check_bins, ⟨⟩⟩ m0 Q X
-    ⟨h, F_cur, vals, lm, fl0, ar0, wvec0, wstk0, R, hok0, hvs, ha0, hdw0, hnd0, href0, hng0,
-      hsz0, hscan_lt, hcb_mem, hlm_iff, hm0, hQ⟩
+    ⟨h, F_cur, vals, lm, fl0, ar0, wvec0, wstk0, R, hok0, hvs, ha0, hdw0, hnd0, hsrch0, href0,
+      hng0, hsz0, hscan_lt, hcb_mem, hlm_iff, hm0, hQ⟩
   have hmx := hok0.max_vars_lt; have harc := hok0.arena_cap_lt; have hwc := hok0.wcap_lt
   have hcv := hok0.cur_vars_le; have hal_le := hok0.arena_len_le; have hwl_le := hok0.wlen_le
   unfold dimacsBound at hmx harc hwc
@@ -478,7 +478,7 @@ public theorem kissat_forward_scan_literal_wp_framed (Γ : Env) (F : FwdExtraFra
   have hbd_sl := hdw0.layout.bounds scan_lit.toNat hscan_lt
   have hret_same : Q (0xFFFFFFFF#32, ()) m0 :=
     hQ 0xFFFFFFFF#32 h.arena_garbage h.wusable h.ant_sz fl0 ar0 wvec0 wstk0 m0
-      (by rw [hself]; exact hok0) ha0 hdw0 hnd0 rfl rfl hng0 rfl rfl (Or.inl rfl)
+      (by rw [hself]; exact hok0) ha0 hdw0 hnd0 rfl hsrch0 rfl hng0 rfl rfl (Or.inl rfl)
       (by rw [hself]; exact hm0)
   unfold Func.wp kissat_forward_scan_literal_body
   sym =>
@@ -543,8 +543,9 @@ public theorem kissat_forward_scan_literal_wp_framed (Γ : Env) (F : FwdExtraFra
                           (hF hp h _ (slHdr_frame h ag_b wu' h.ant_sz))
                       refine hQ res_b ag_b wu' (h.ant_sz + steps_b) fl_b ar_b wvec' wstk' _
                         (sl_ok_of_hdr hpost.1) hpost.2.1 hpost.2.2.1 hpost.2.2.2.1
-                        hpost.2.2.2.2.1 hpost.2.2.2.2.2.1 hpost.2.2.2.2.2.2.1
-                        hpost.2.2.2.2.2.2.2.1 hpost.2.2.2.2.2.2.2.2 hres_b ?_
+                        hpost.2.2.2.2.2.1 hpost.2.2.2.2.1 hpost.2.2.2.2.2.2.1
+                        hpost.2.2.2.2.2.2.2.1 hpost.2.2.2.2.2.2.2.2.1 hpost.2.2.2.2.2.2.2.2.2
+                        hres_b ?_
                       dsimp only [slHdr] at hF_eq hasz_hdr
                       rw [hF_eq, ← hasz_hdr]; framecalc
                 · intro _ hJf
@@ -569,8 +570,8 @@ public theorem kissat_forward_scan_literal_wp_framed (Γ : Env) (F : FwdExtraFra
                     ftactic =>
                       refine ⟨h.arena_garbage, fl0, ar0, wstk0, ?_, Or.inl rfl,
                         by rw [hself]; exact hm0⟩
-                      refine ⟨by rw [slHdr_self h]; exact hok0, ha0, hnd0, rfl, rfl, hng0, rfl, rfl,
-                        Nat.le_refl _, Nat.le_refl _,
+                      refine ⟨by rw [slHdr_self h]; exact hok0, ha0, hnd0, hsrch0, rfl, rfl, hng0,
+                        rfl, rfl, Nat.le_refl _, Nat.le_refl _,
                         by dsimp only [off_s, end_s] at hend_eq ⊢; omega,
                         fun _ _ => rfl, fun _ _ _ => rfl,
                         by rw [Nat.sub_self]; exact .empty, ?_⟩
@@ -579,9 +580,9 @@ public theorem kissat_forward_scan_literal_wp_framed (Γ : Env) (F : FwdExtraFra
                     ⟨ag_p, fl_p, ar_p, wstk_p, hinv_p, hres_p, hmp⟩ hLoop
                   rw [Blocks.get_here]; dsimp only
                   have hok_p := sl_ok_to_base hinv_p.1
-                  have hq_ge := hinv_p.2.2.2.2.2.2.2.2.1
-                  have hq_le := hinv_p.2.2.2.2.2.2.2.2.2.1
-                  have hp_le := hinv_p.2.2.2.2.2.2.2.2.2.2.1
+                  have hq_ge := hinv_p.2.2.2.2.2.2.2.2.2.1
+                  have hq_le := hinv_p.2.2.2.2.2.2.2.2.2.2.1
+                  have hp_le := hinv_p.2.2.2.2.2.2.2.2.2.2.2.1
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
@@ -611,6 +612,30 @@ public theorem kissat_forward_scan_literal_wp_framed (Γ : Env) (F : FwdExtraFra
                                   refine (fun {ws1} (hws1 : ws1 = wstk_p.set q.toNat w0) => ?_)
                                     (by assumption)
                                   subst hws1
+                                  have hm_ws : ∀ (ws : List (BitVec 32)) m_x,
+                                      ws = wstk_p.set q.toNat w0 →
+                                      (Eq ((((h.set_arena_garbage ag_p).set_wusable
+                                        h.wusable).set_ant_sz h.ant_sz).toBytes.At hp) ⋆
+                                        (array (t := i8) h.values vals ⋆
+                                        (array (t := i8) h.lit_mark lm ⋆
+                                        (array (t := i32) h.flags fl_p ⋆
+                                        (array (t := i32) h.arena ar_p ⋆
+                                        (array (t := i32) h.watch_vec wvec0 ⋆
+                                        (array (t := i32) h.watch_stk ws ⋆
+                                        (F hp (((h.set_arena_garbage ag_p).set_wusable
+                                          h.wusable).set_ant_sz h.ant_sz) ⋆ R)))))))) m_x →
+                                      (Eq ((slHdr h ag_p h.wusable h.ant_sz).At hp) ⋆
+                                        array (t := i8) h.values vals ⋆
+                                        array (t := i8) h.lit_mark lm ⋆
+                                        array (t := i32) h.flags fl_p ⋆
+                                        array (t := i32) h.arena ar_p ⋆
+                                        array (t := i32) h.watch_vec wvec0 ⋆
+                                        array (t := i32) h.watch_stk (wstk_p.set q.toNat w0) ⋆
+                                        F hp (slHdr h ag_p h.wusable h.ant_sz) ⋆ R) m_x := by
+                                    intro ws m_x hws hm_in
+                                    rw [hws] at hm_in
+                                    dsimp only [slHdr]
+                                    simpa only [sep_assoc] using hm_in
                                   refine wp_join_group (ts := [i32])
                                     (fun (res_n, ()) mJ => ScanResOk F_cur ar0 cref res_n ∧
                                       (Eq ((slHdr h ag_p h.wusable h.ant_sz).At hp) ⋆
@@ -637,7 +662,8 @@ public theorem kissat_forward_scan_literal_wp_framed (Γ : Env) (F : FwdExtraFra
                                       · ftactic =>
                                           exact ⟨ag_p, fl_p, ar_p, wstk_p.set q.toNat w0,
                                             by rw [hp1, hq1]; exact hinv_bin,
-                                            Or.inr (Or.inl rfl), by framecalc⟩
+                                            Or.inr (Or.inl rfl),
+                                            hm_ws _ _ (by assumption) (by assumption)⟩
                                       · ftactic =>
                                           have hcb_t : check_bins = true := by
                                             cases check_bins <;> simp_all
@@ -651,10 +677,14 @@ public theorem kissat_forward_scan_literal_wp_framed (Γ : Env) (F : FwdExtraFra
                                             (hcb_mem hcb_t) hne_sl
                                           exact ⟨ag_p, fl_p, ar_p, wstk_p.set q.toNat w0,
                                             by rw [hp1, hq1]; exact hinv_bin,
-                                            Or.inr (Or.inr ⟨hmem, hss⟩), by framecalc⟩
-                                      · ftactic => exact ⟨hres_p, by framecalc⟩
-                                      · ftactic => exact ⟨hres_p, by framecalc⟩
-                                      · ftactic => exact ⟨hres_p, by framecalc⟩
+                                            Or.inr (Or.inr ⟨hmem, hss⟩),
+                                            hm_ws _ _ (by assumption) (by assumption)⟩
+                                      · ftactic =>
+                                          exact ⟨hres_p, hm_ws _ _ (by assumption) (by assumption)⟩
+                                      · ftactic =>
+                                          exact ⟨hres_p, hm_ws _ _ (by assumption) (by assumption)⟩
+                                      · ftactic =>
+                                          exact ⟨hres_p, hm_ws _ _ (by assumption) (by assumption)⟩
                           · ftactic =>
                               exfalso
                               have hflag : (wstk_p[p.toNat]'hp_ws &&& 0x80000000#32) = 0#32 := by
@@ -754,15 +784,15 @@ public theorem kissat_forward_scan_literal_wp (Γ : Env)
     ∀ a m Q X, forwardScanLiteralSpec a m Q X →
       Func.wp Γ kissat_forward_scan_literal_body a m Q X := by
   rintro ⟨hp, cref, sz, scan_lit, check_bins, ⟨⟩⟩ m Q X
-    ⟨h, F_cur, vals, lm, fl, ar, wvec, wstk, R, hok, hvs, ha, hdw, hnd, href, hng, hsz, hsl,
-      hcb, hlm, hm, hQ⟩
+    ⟨h, F_cur, vals, lm, fl, ar, wvec, wstk, R, hok, hvs, ha, hdw, hnd, hsrch, href, hng, hsz,
+      hsl, hcb, hlm, hm, hQ⟩
   exact kissat_forward_scan_literal_wp_framed Γ fwdEmpFrame fwdEmpFrame_ok
     (countOccurrencesSpecWith_emp_of_spec hOcc) (hp, cref, sz, scan_lit, check_bins, ()) m Q X
-    ⟨h, F_cur, vals, lm, fl, ar, wvec, wstk, R, hok, hvs, ha, hdw, hnd, href, hng, hsz, hsl,
-      hcb, hlm, by simpa only [fwdEmpFrame, sep_emp] using hm,
-      fun r ag' wu' asz' fl' ar' wvec' wstk' m' hok' ha' hdw' hnd' hrefs' hhdr' hng' hsz' hlits'
-          hr hm' =>
-        hQ r ag' wu' asz' fl' ar' wvec' wstk' m' hok' ha' hdw' hnd' hrefs' hhdr' hng' hsz' hlits'
-          hr (by simpa only [fwdEmpFrame, sep_emp] using hm')⟩
+    ⟨h, F_cur, vals, lm, fl, ar, wvec, wstk, R, hok, hvs, ha, hdw, hnd, hsrch, href, hng, hsz,
+      hsl, hcb, hlm, by simpa only [fwdEmpFrame, sep_emp] using hm,
+      fun r ag' wu' asz' fl' ar' wvec' wstk' m' hok' ha' hdw' hnd' hrefs' hsrch' hhdr' hng' hsz'
+          hlits' hr hm' =>
+        hQ r ag' wu' asz' fl' ar' wvec' wstk' m' hok' ha' hdw' hnd' hrefs' hsrch' hhdr' hng' hsz'
+          hlits' hr (by simpa only [fwdEmpFrame, sep_emp] using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Forward

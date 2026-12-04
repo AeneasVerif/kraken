@@ -87,7 +87,12 @@ public theorem kissat_vivify_sort_sift_wp (Γ : Env)
     ⟨F_cur, h, vs, R, hdb, hcb, hdm, hlen, ha, hnd, hw, hbn_le, hmode, hmem0, hm, hQ⟩
   have hself : h = ((h.set_wlen h.wlen).set_wusable h.wusable).set_oom h.oom := by cases h; rfl
   by_cases h10 : mode = 10#64
-  · have hSC := vivSortCountsArrSetSpec_of_spec (as := vivSortSiftArrs)
+  · have hoom0 : h.oom = 0#64 := by
+      rcases hmode with ⟨h1, _⟩ | ⟨h1, _⟩ | ⟨_, h2⟩
+      · exact absurd (h1.symm.trans h10) (by decide)
+      · exact absurd (h1.symm.trans h10) (by decide)
+      · exact h2
+    have hSC := vivSortCountsArrSetSpec_of_spec (as := vivSortSiftArrs)
       (by decide) (by decide) hSortCounts
     have hWR := vivWatchRankArrSetSpec_of_spec (as := vivSortSiftArrs)
       (by decide) (by decide) hWatchRank
@@ -100,7 +105,8 @@ public theorem kissat_vivify_sort_sift_wp (Γ : Env)
       fsteps_nogrp
       · ftactic =>
           exact hQ h vs m hself hdb.wlen_le hlen ha hnd hw
-            ⟨rfl, fun _ _ => ⟨rfl, rfl, .refl _⟩⟩ hmem0 (fun _ _ => rfl) rfl rfl
+            ⟨rfl, fun _ _ => ⟨rfl, rfl, .refl _⟩⟩ (fun hs => hs) (fun hw0 => hw0)
+            hmem0 (fun _ _ => rfl) rfl rfl
             (fun _ => ⟨vs.red_refs, vs.scratch_buf, hlen .red_refs (by decide),
               hlen .scratch_buf (by decide), rfl, rfl⟩) hm
       · ftactic =>
@@ -108,14 +114,16 @@ public theorem kissat_vivify_sort_sift_wp (Γ : Env)
           sym =>
             fsteps_nogrp
             · ftactic =>
-                refine sift_red_loop1_wp hSC hWR hUW hWP hdb hcb hdm hlen ha hnd hw hbn_le hmem0
-                  (by rw [← sift_arrset_redmem]; exact hm)
-                  (fun h' vs' m' h'eq hwl' hlen' ha' hnd' hw' hpe' hmem' hoth' hm' =>
-                    hQ h' vs' m' h'eq hwl' hlen' ha' hnd' hw' hpe' hmem'
+                refine sift_red_loop1_wp hSC hWR hUW hWP hdb hcb hdm hoom0 hlen ha hnd hw
+                  hbn_le hmem0 (by rw [← sift_arrset_redmem]; exact hm)
+                  (fun h' vs' m' h'eq hwl' hlen' ha' hnd' hw' hpe' hsrch' hwat'
+                      hmem' hoth' hm' =>
+                    hQ h' vs' m' h'eq hwl' hlen' ha' hnd' hw' hpe' hsrch' hwat' hmem'
                       (fun a ha' => hoth' a (.inl ha'))
                       (hoth' .values (.inr (.inl rfl))) (hoth' .level (.inr (.inr rfl)))
                       (fun hm10 => absurd h10 hm10) hm')
-                  fun h1 vs1 m1 h1eq hwl1 hlen1 ha1 hnd1 hw1 hpe1 hmem1 hoth1 hm1 => ?_
+                  fun h1 vs1 m1 h1eq hwl1 hlen1 ha1 hnd1 hw1 hpe1 hsrch1 hwat1
+                      hmem1 hoth1 hm1 => ?_
                 have hrr1 : h1.red_refs = h.red_refs := by rw [h1eq]; cases h; rfl
                 have har1 : h1.arena = h.arena := by rw [h1eq]; cases h; rfl
                 have htr1 : h1.tarjan_reach = h.tarjan_reach := by rw [h1eq]; cases h; rfl
@@ -140,7 +148,11 @@ public theorem kissat_vivify_sort_sift_wp (Γ : Env)
                   (hoth2 .level (by decide)).trans (hoth1 .level (.inr (.inr rfl)))
                 rw [← sift_arrset_redmem] at hm2
                 exact hQ h1 vs2 m2 h1eq hwl1 hlen2 (har_eq ▸ ha1) (har_eq ▸ hnd1)
-                  (har_eq ▸ hwv_eq ▸ hws_eq ▸ hw1) (har_eq ▸ hpe1) hmem2' hoth2' hval2' hlvl2'
+                  (har_eq ▸ hwv_eq ▸ hws_eq ▸ hw1) (har_eq ▸ hpe1)
+                  (fun hs0 => har_eq ▸ hsrch1 hs0)
+                  (fun hw0 => Dense.denseWatchLargeOk_congr (hwat1 hw0) rfl rfl rfl rfl
+                    har_eq hwv_eq hws_eq)
+                  hmem2' hoth2' hval2' hlvl2'
                   (fun hm10 => absurd h10 hm10) hm2
   · by_cases hbn1 : bn.toNat ≤ 1
     · unfold Func.wp kissat_vivify_sort_sift_body; dsimp only
@@ -148,7 +160,8 @@ public theorem kissat_vivify_sort_sift_wp (Γ : Env)
         fsteps_nogrp
         ftactic =>
           exact hQ h vs m hself hdb.wlen_le hlen ha hnd hw
-            ⟨rfl, fun _ _ => ⟨rfl, rfl, .refl _⟩⟩ hmem0 (fun _ _ => rfl) rfl rfl
+            ⟨rfl, fun _ _ => ⟨rfl, rfl, .refl _⟩⟩ (fun hs => hs) (fun hw0 => hw0)
+            hmem0 (fun _ _ => rfl) rfl rfl
             (fun _ => ⟨vs.red_refs, vs.scratch_buf, hlen .red_refs (by decide),
               hlen .scratch_buf (by decide), rfl, rfl⟩) hm
     · have hbn_gt1 : 1 < bn.toNat := by omega
@@ -157,7 +170,7 @@ public theorem kissat_vivify_sort_sift_wp (Γ : Env)
         rcases hmode with h1 | h2 | h10'
         · exact Or.inl h1
         · exact Or.inr h2
-        · exact absurd h10' h10
+        · exact absurd h10'.1 h10
       have hsub : ([.arena, .red_refs, .tarjan_reach, .scratch_buf] : List ArrayFieldTag) ⊆
           vivSortSiftArrs := by decide
       rw [ArrSet.carve (h := h) (as := vivSortSiftArrs) (vs := vs)
@@ -177,7 +190,9 @@ public theorem kissat_vivify_sort_sift_wp (Γ : Env)
         simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
         simpa only [sep_assoc] using hm'
       exact hQ h vs' m' hself hdb.wlen_le (sift_twokey_arrLens hlen hrr' hsc') ha hnd hw
-        ⟨rfl, fun _ _ => ⟨rfl, rfl, .refl _⟩⟩ hmem'
+        ⟨rfl, fun _ _ => ⟨rfl, rfl, .refl _⟩⟩ (fun hs => hs)
+        (fun hw0 => Dense.denseWatchLargeOk_congr hw0 rfl rfl rfl rfl rfl rfl rfl)
+        hmem'
         (fun a ha' => by cases a <;> first | exact absurd (by decide) ha' | rfl) rfl rfl
         (fun _ => ⟨rr', scr', hrr', hsc', rfl, rfl⟩) hm''
 

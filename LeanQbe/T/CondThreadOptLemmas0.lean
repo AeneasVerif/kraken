@@ -949,7 +949,7 @@ private theorem pcCmpBitsSym_wp {ρ : PEnv} {next w : Nat} {G : Ctx (PVal Val) V
     rw [hga0.1, hgb0.1]
     exact ⟨hw, hG.freshPVals _⟩
 
-private theorem pcStep_wp {ρ : PEnv} {next : Nat} {G : Ctx (PVal Val) Val}
+theorem pcStep_wp {ρ : PEnv} {next : Nat} {G : Ctx (PVal Val) Val}
     (hG : PGoodCtx ρ next G) {F : List BoolFact} (hF : FactsOk ρ next F)
     {sig ts : List Ty} {code : OpCode sig ts}
     {args₁ : Tup (Arg (PVal Val)) sig} {args₂ : Tup (Arg Val) sig}

@@ -30,6 +30,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Reduce
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (cut idx_u : Nat)
       (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       OtfsLargeOk h vs ∧ DeduceCutCoreInvW F0 F_cur cut h vs ∧
+      SparseWatchLargePairs0 h vs ∧
       cref.toNat ∈ arenaClauseRefs h vs.arena ∧
       arenaClauseGarb vs.arena cref.toNat = false ∧
       uip.toNat < 2 * h.cur_vars.toNat ∧ idx_u < cut ∧
@@ -49,6 +50,9 @@ open LeanQbe.T.Examples.Kissat.Spec.Reduce
         OtfsLargeHdrPres h h' → OtfsLargeOk h' vs' →
         DeduceCutCoreInvW F0 F_cur idx_u h' vs' →
         arenaClauseRefs h' arena' = arenaClauseRefs h vs.arena →
+        SparseWatchLargePairs0 h' vs' →
+        (∀ r ∈ arenaClauseRefs h vs.arena, r ≠ cref.toNat →
+          arenaClauseGarb arena' r = arenaClauseGarb vs.arena r) →
         (ok = true →
           cref.toNat ∈ arenaClauseRefs h' arena' ∧
           arenaClauseGarb arena' cref.toNat = false ∧

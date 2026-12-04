@@ -577,6 +577,141 @@ public theorem sparseWatchSliceOk_append_large {F_cur : List (List Nat)} {h : Fu
       (by rwa [show p + 2 + rem + 1 = p + (rem + 2) + 1 by omega])
       hb hlt href)
 
+private theorem arenaWatchLargePairs_succ (wstk : List (BitVec 32)) (p rem : Nat) :
+    arenaWatchLargePairs wstk p (rem + 1) =
+      if (wstk[p]?.getD 0#32 &&& 0x80000000#32) = 0#32 then
+        match rem with
+        | 0 => []
+        | rem' + 1 =>
+          (wstk[p]?.getD 0#32, wstk[p + 1]?.getD 0#32) :: arenaWatchLargePairs wstk (p + 2) rem'
+      else arenaWatchLargePairs wstk (p + 1) rem := by cases rem <;> rfl
+
+public theorem arenaWatchLargePairs_congr_slice {w1 w2 : List (BitVec 32)} :
+    ∀ {rem p1 p2 : Nat}, (∀ j < rem, w1[p1 + j]? = w2[p2 + j]?) →
+      arenaWatchLargePairs w1 p1 rem = arenaWatchLargePairs w2 p2 rem
+  | 0, _, _, _ => rfl
+  | r + 1, p1, p2, heq => by
+    have h0 : w1[p1]?.getD 0#32 = w2[p2]?.getD 0#32 := by
+      have := heq 0 (by omega); simp only [Nat.add_zero] at this; rw [this]
+    rw [arenaWatchLargePairs_succ, arenaWatchLargePairs_succ, h0]
+    by_cases hfl : (w2[p2]?.getD 0#32 &&& 0x80000000#32) = 0#32
+    · simp only [hfl, ↓reduceIte]; cases r with
+      | zero => rfl
+      | succ r' =>
+        dsimp only
+        rw [show w1[p1 + 1]?.getD 0#32 = w2[p2 + 1]?.getD 0#32 by rw [heq 1 (by omega)]]
+        congr 1; exact arenaWatchLargePairs_congr_slice fun j hj => by
+          simpa [Nat.add_assoc, Nat.add_comm 2 j] using heq (j + 2) (by omega)
+    · simp only [hfl, ↓reduceIte]
+      exact arenaWatchLargePairs_congr_slice fun j hj => by
+        simpa [Nat.add_assoc, Nat.add_comm 1 j] using heq (j + 1) (by omega)
+
+public theorem arenaWatchLargePairs_append_bin {F_cur : List (List Nat)} {h : FullHdr}
+    {ar wstk : List (BitVec 32)} {lit : Nat} {w0 : BitVec 32} :
+    ∀ {p rem : Nat},
+      SparseWatchSliceOk F_cur h ar wstk lit p rem →
+      wstk[p + rem]? = some w0 → (w0 &&& 0x80000000#32) ≠ 0#32 →
+      arenaWatchLargePairs wstk p (rem + 1) = arenaWatchLargePairs wstk p rem
+  | p, 0, .empty, hw0, hhi => by
+    rw [Nat.add_zero] at hw0
+    rw [arenaWatchLargePairs_succ]; simp only [hw0, Option.getD_some, hhi, ↓reduceIte]; rfl
+  | p, rem + 1, .bin hp hhi _ _ _ htail, hw0, hhi0 => by
+    have hhi' : (wstk[p]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32 := by
+      rw [hp, Option.getD_some]; exact hhi
+    rw [show rem + 1 + 1 = (rem + 1) + 1 from rfl, arenaWatchLargePairs_succ,
+      ite_eq_right hhi']
+    conv => rhs; rw [arenaWatchLargePairs_succ, ite_eq_right hhi']
+    exact arenaWatchLargePairs_append_bin htail
+      (by rwa [Nat.add_assoc, Nat.add_comm 1 rem, ← Nat.add_assoc]) hhi0
+  | p, rem + 2, .large hp0 hp1 hlo _ _ htail, hw0, hhi0 => by
+    have hlo' : (wstk[p]?.getD 0#32 &&& 0x80000000#32) = 0#32 := by
+      rw [hp0, Option.getD_some]; exact hlo
+    rw [show rem + 2 + 1 = (rem + 1 + 1) + 1 by omega, arenaWatchLargePairs_succ,
+      ite_eq_left hlo']
+    dsimp only
+    conv => rhs; rw [show rem + 2 = (rem + 1) + 1 by omega, arenaWatchLargePairs_succ,
+      ite_eq_left hlo']
+    dsimp only; congr 1
+    exact arenaWatchLargePairs_append_bin htail
+      (by rwa [Nat.add_assoc, Nat.add_comm 2 rem, ← Nat.add_assoc]) hhi0
+
+public theorem arenaWatchLargePairs_append_large {F_cur : List (List Nat)} {h : FullHdr}
+    {ar wstk : List (BitVec 32)} {lit : Nat} {w0 cref : BitVec 32} :
+    ∀ {p rem : Nat},
+      SparseWatchSliceOk F_cur h ar wstk lit p rem →
+      wstk[p + rem]? = some w0 → wstk[p + rem + 1]? = some cref →
+      (w0 &&& 0x80000000#32) = 0#32 →
+      arenaWatchLargePairs wstk p (rem + 2) = arenaWatchLargePairs wstk p rem ++ [(w0, cref)]
+  | p, 0, .empty, hw0, hw1, hlo => by
+    rw [Nat.add_zero] at hw0 hw1
+    rw [show (2 : Nat) = (0 + 1) + 1 from rfl, arenaWatchLargePairs_succ]
+    simp [hw0, hlo, hw1, arenaWatchLargePairs]
+  | p, rem + 1, .bin hp hhi _ _ _ htail, hw0, hw1, hlo => by
+    have hhi' : (wstk[p]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32 := by
+      rw [hp, Option.getD_some]; exact hhi
+    rw [show rem + 1 + 2 = (rem + 2) + 1 by omega, arenaWatchLargePairs_succ, ite_eq_right hhi']
+    conv => rhs; rw [arenaWatchLargePairs_succ, ite_eq_right hhi']
+    exact arenaWatchLargePairs_append_large htail
+      (by rwa [Nat.add_assoc, Nat.add_comm 1 rem, ← Nat.add_assoc])
+      (by rwa [show p + 1 + rem + 1 = p + (rem + 1) + 1 by omega]) hlo
+  | p, rem + 2, .large hp0 hp1 hlo0 _ _ htail, hw0, hw1, hlo => by
+    have hlo' : (wstk[p]?.getD 0#32 &&& 0x80000000#32) = 0#32 := by
+      rw [hp0, Option.getD_some]; exact hlo0
+    rw [show rem + 2 + 2 = (rem + 2 + 1) + 1 by omega, arenaWatchLargePairs_succ, ite_eq_left hlo']
+    dsimp only
+    conv => rhs; rw [show rem + 2 = (rem + 1) + 1 by omega, arenaWatchLargePairs_succ,
+      ite_eq_left hlo']
+    dsimp only; rw [hp0, hp1, Option.getD_some, Option.getD_some, List.cons_append]
+    congr 1
+    exact arenaWatchLargePairs_append_large htail
+      (by rwa [Nat.add_assoc, Nat.add_comm 2 rem, ← Nat.add_assoc])
+      (by rwa [show p + 2 + rem + 1 = p + (rem + 2) + 1 by omega]) hlo
+
+public theorem sparseWatchesInv_of_sublist {F_cur : List (List Nat)} {h h' : FullHdr}
+    {ar wvec wvec' wstk wstk' : List (BitVec 32)}
+    (hw : SparseWatchesInv F_cur h ar wvec wstk)
+    (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
+    (hoom : h'.oom = h.oom)
+    (hsl : SparseWatchSlicesInv F_cur h' ar wvec' wstk')
+    (hsub : ∀ l < 2 * h.cur_vars.toNat,
+      (arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l)).Sublist
+        (arenaWatchLargePairs wstk (watchOff wvec l) (watchSize wvec l))) :
+    SparseWatchesInv F_cur h' ar wvec' wstk' :=
+  { bounds := hsl.bounds
+    pos_off := hsl.pos_off
+    disjoint := hsl.disjoint
+    no_sentinel := hsl.no_sentinel
+    slices := hsl.slices
+    srch_ok := by unfold arenaClauseRefs; rw [hal]; exact hw.srch_ok
+    large_pairs_ok := fun l hl => by
+      have hl0 : l < 2 * h.cur_vars.toNat := hcv ▸ hl
+      have hp0 := hw.large_pairs_ok l hl0
+      have hs := hsub l hl0
+      refine ⟨(hs.map _).nodup hp0.1, fun pr hmem => ?_⟩
+      have hpr := hp0.2 pr (hs.mem hmem)
+      refine ⟨hcv ▸ hpr.1, ?_, ?_⟩
+      · unfold arenaClauseRefs at *; rw [hal]; exact hpr.2.1
+      · intro ho; exact hpr.2.2 (hoom ▸ ho) }
+
+public theorem sparseWatchLargePairs0_of_sublist {h h' : FullHdr} {vs vs' : ArrVals}
+    (hp : SparseWatchLargePairs0 h vs)
+    (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
+    (hdm : h'.dense_mode = h.dense_mode) (har : vs'.arena = vs.arena)
+    (hsub : ∀ l < 2 * h.cur_vars.toNat,
+      (arenaWatchLargePairs vs'.watch_stk (watchOff vs'.watch_vec l)
+        (watchSize vs'.watch_vec l)).Sublist
+        (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l)
+          (watchSize vs.watch_vec l))) :
+    SparseWatchLargePairs0 h' vs' := fun hdm' l hl => by
+  have hl0 : l < 2 * h.cur_vars.toNat := hcv ▸ hl
+  have h0 := hp (hdm ▸ hdm') l hl0
+  have hs := hsub l hl0
+  refine ⟨(hs.map _).nodup h0.1, fun pr hmem => ?_⟩
+  have hpr := h0.2 pr (hs.mem hmem)
+  refine ⟨hcv ▸ hpr.1, ?_, fun h0' hng => ?_⟩
+  · unfold arenaClauseRefs; rw [hal, har]; exact hpr.2.1
+  · rw [har] at hng ⊢; exact hpr.2.2 h0' hng
+
 private theorem deduceReasonInv_with_hdr {F_cur : List (List Nat)} {h h' : FullHdr}
     {vs : ArrVals} {idx : Nat} (hcv : h'.cur_vars = h.cur_vars)
     (har_refs : arenaClauseRefs h' vs.arena = arenaClauseRefs h vs.arena)
@@ -617,7 +752,8 @@ public theorem deduceCutCoreInvW_with_hdr {F0 : CNF Nat} {F_cur : List (List Nat
     (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
     (hwl : h'.wlen = h.wlen) (hte : h'.trail_end = h.trail_end)
     (hcl : h'.cur_level = h.cur_level) (hdm : h'.dense_mode = h.dense_mode)
-    (hinc : h'.inconsistent = h.inconsistent) :
+    (hinc : h'.inconsistent = h.inconsistent)
+    (hoom : h'.oom = h.oom := by rfl) :
     DeduceCutCoreInvW F0 F_cur cut h' vs := by
   have har_refs : arenaClauseRefs h' vs.arena = arenaClauseRefs h vs.arena := by
     unfold arenaClauseRefs; rw [hal]
@@ -641,7 +777,13 @@ public theorem deduceCutCoreInvW_with_hdr {F0 : CNF Nat} {F_cur : List (List Nat
       slices := fun l hl => by
         rw [hcv] at hl
         exact sparseWatchSliceOk_mono (by rw [hcv]; exact Nat.le_refl _)
-          (fun r hr => by rw [har_refs]; exact hr) (fun _ _ _ => rfl) (hw.watches.slices l hl) }
+          (fun r hr => by rw [har_refs]; exact hr) (fun _ _ _ => rfl) (hw.watches.slices l hl)
+      srch_ok := har_refs ▸ hw.watches.srch_ok
+      large_pairs_ok := fun l hl => by
+        have hp := hw.watches.large_pairs_ok l (hcv ▸ hl)
+        refine ⟨hp.1, fun pr hmem => ?_⟩
+        have hpr := hp.2 pr hmem
+        exact ⟨hcv ▸ hpr.1, har_refs ▸ hpr.2.1, fun ho => hpr.2.2 (hoom ▸ ho)⟩ }
   exact
     { ext_sound := by rw [hcv]; exact hw.ext_sound
       inconsistent_sound := fun hne => hw.inconsistent_sound (hinc ▸ hne)
@@ -805,7 +947,8 @@ public theorem arenaHdr_upd_preserves_cutCore {F0 : CNF Nat} {F_cur : List (List
         let v := (vs.trail[idx]?.getD 0#32).toNat / 2
         let rsn := vs.reason[v]?.getD 0xFFFFFFFF#32
         (idx < cut ∨ (vs.level[v]?.getD 0#32).toNat < h.cur_level.toNat) →
-        rsn ≠ 0xFFFFFFFF#32 → (rsn &&& pwBinFlag) = 0#32 → rsn.toNat ≠ cref)) :
+        rsn ≠ 0xFFFFFFFF#32 → (rsn &&& pwBinFlag) = 0#32 → rsn.toNat ≠ cref))
+    (hoom : h'.oom = h.oom := by rfl) :
     let ar' := vs.arena.set cref hdr'
     let vs' := { vs with arena := ar' }
     DeduceCutCoreInvW F0 F_cur cut h' vs' ∧
@@ -965,7 +1108,14 @@ public theorem arenaHdr_upd_preserves_cutCore {F0 : CNF Nat} {F_cur : List (List
     rw [hrefs_eq] at hr; rw [(hprops r hr).2.1]
     exact hw.arena_nodup r hr ((hprops r hr).2.2.2.2 hng)
   have hw0 : DeduceCutCoreInvW F0 F_cur cut h' vs :=
-    deduceCutCoreInvW_with_hdr hw hcv hal_eq hwl hte hcl hdm hinc
+    deduceCutCoreInvW_with_hdr hw hcv hal_eq hwl hte hcl hdm hinc hoom
+  have hne_slot : ∀ r ∈ arenaClauseRefs h vs.arena, ∀ off, 1 ≤ off → off ≤ 4 →
+      (r = cref → off ≤ 4) → cref ≠ r + off := fun r hr off h1 h4 _ => by
+    by_cases hrc : r = cref
+    · omega
+    · rcases (hdisj r hr hrc).1 with hlt | hle
+      · omega
+      · have := (hw.arena.refs_wf r hr).2.1; have := (hw.arena.refs_wf r hr).2.2.1; omega
   have hwat' : SparseWatchesInv F_cur h' ar' vs.watch_vec vs.watch_stk :=
     { hw0.watches with
       slices := fun l hl => sparseWatchSliceOk_mono (Nat.le_refl _)
@@ -973,7 +1123,31 @@ public theorem arenaHdr_upd_preserves_cutCore {F0 : CNF Nat} {F_cur : List (List
           have : r ∈ arenaClauseRefs h vs.arena := by
             unfold arenaClauseRefs at hr ⊢; rw [hal_eq] at hr; exact hr
           rw [hrefs_eq]; exact this)
-        (fun _ _ _ => rfl) (hw0.watches.slices l hl) }
+        (fun _ _ _ => rfl) (hw0.watches.slices l hl)
+      srch_ok := fun r hr hng => by
+        have hr0 : r ∈ arenaClauseRefs h vs.arena := hrefs_eq ▸ hr
+        have hng0 : ((vs.arena[r]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false :=
+          (hprops r hr0).2.2.2.2 hng
+        have hs0 := hw.watches.srch_ok r hr0 hng0
+        have hne1 : cref ≠ r + 1 := hne_slot r hr0 1 (by decide) (by decide) (fun _ => by omega)
+        have hne2 : cref ≠ r + 2 := hne_slot r hr0 2 (by decide) (by decide) (fun _ => by omega)
+        dsimp only [ar']; rwa [List.getElem?_set_ne hne1, List.getElem?_set_ne hne2]
+      large_pairs_ok := fun l hl => by
+        have hp0 := hw0.watches.large_pairs_ok l hl
+        refine ⟨hp0.1, fun pr hmem => ?_⟩
+        have hpr := hp0.2 pr hmem
+        have hr0 : pr.2.toNat ∈ arenaClauseRefs h vs.arena := by
+          unfold arenaClauseRefs at hpr ⊢; rw [← hal_eq]; exact hpr.2.1
+        refine ⟨hpr.1, hrefs_eq.symm ▸ hr0, ?_⟩
+        intro ho hng'
+        have hng0 : ((vs.arena[pr.2.toNat]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false :=
+          (hprops pr.2.toNat hr0).2.2.2.2 hng'
+        have h34 := hpr.2.2 ho hng0
+        have hne3 : cref ≠ pr.2.toNat + 3 :=
+          hne_slot pr.2.toNat hr0 3 (by decide) (by decide) (fun _ => by omega)
+        have hne4 : cref ≠ pr.2.toNat + 4 :=
+          hne_slot pr.2.toNat hr0 4 (by decide) (by decide) (fun _ => by omega)
+        dsimp only [ar']; rwa [List.getElem?_set_ne hne3, List.getElem?_set_ne hne4] }
   refine ⟨⟨{ hw0.toDeduceOtfsCoreInvW with
       arena := har_inv
       arena_nodup := har_nd
@@ -1050,7 +1224,8 @@ public theorem markGarb_preserves_cutCore {F0 : CNF Nat} {F_cur : List (List Nat
       let v := (vs.trail[idx]?.getD 0#32).toNat / 2
       let rsn := vs.reason[v]?.getD 0xFFFFFFFF#32
       (idx < cut ∨ (vs.level[v]?.getD 0#32).toNat < h.cur_level.toNat) →
-      rsn ≠ 0xFFFFFFFF#32 → (rsn &&& pwBinFlag) = 0#32 → rsn.toNat ≠ cref) :
+      rsn ≠ 0xFFFFFFFF#32 → (rsn &&& pwBinFlag) = 0#32 → rsn.toNat ≠ cref)
+    (hoom : h'.oom = h.oom := by rfl) :
     let hdr' := arenaHdr vs.arena cref ||| phGarb
     let ar' := vs.arena.set cref hdr'
     let vs' := { vs with arena := ar' }
@@ -1062,7 +1237,7 @@ public theorem markGarb_preserves_cutCore {F0 : CNF Nat} {F_cur : List (List Nat
       (r ≠ cref → arenaClauseGarb ar' r = arenaClauseGarb vs.arena r) := by
   have hbits := bv32_or_garb_bits (arenaHdr vs.arena cref)
   have hres := arenaHdr_upd_preserves_cutCore hw hal hcv hal_eq hwl hte hcl hdm hinc href
-    hbits.2.2 (Or.inr ⟨hbits.1, hunused⟩)
+    hbits.2.2 (Or.inr ⟨hbits.1, hunused⟩) hoom
   exact ⟨hres.1, hres.2.1, fun r hr =>
     ⟨(hres.2.2 r hr).1, (hres.2.2 r hr).2.1, (hres.2.2 r hr).2.2.1⟩⟩
 
@@ -1073,19 +1248,26 @@ public theorem sparseWatchesInv_of_defrag {F_cur : List (List Nat)} {h h' : Full
     (hal : h'.arena_len = h.arena_len) (hlay : WatchStackLayout h' wvec' wstk')
     (hslices : ∀ l < 2 * h.cur_vars.toNat,
       watchSize wvec' l = watchSize wvec l ∧
-      ∀ k < watchSize wvec l, wstk'[watchOff wvec' l + k]? = wstk[watchOff wvec l + k]?) :
-    SparseWatchesInv F_cur h' ar wvec' wstk' :=
-  { bounds := hlay.bounds
-    pos_off := hlay.pos_off
-    disjoint := hlay.disjoint
-    no_sentinel := hlay.no_sentinel
-    slices := fun l hl => by
-      rw [hcv] at hl
-      obtain ⟨hsz, hk⟩ := hslices l hl
-      rw [hsz]
-      have hrefs : ∀ r ∈ arenaClauseRefs h ar, r ∈ arenaClauseRefs h' ar := fun r hr => by
-        unfold arenaClauseRefs at hr ⊢; rwa [hal]
-      exact sparseWatchSliceOk_reloc (by rw [hcv]; exact Nat.le_refl _) hrefs hk (hw.slices l hl) }
+      ∀ k < watchSize wvec l, wstk'[watchOff wvec' l + k]? = wstk[watchOff wvec l + k]?)
+    (hoom : h'.oom = h.oom := by rfl) :
+    SparseWatchesInv F_cur h' ar wvec' wstk' := by
+  have hsl : SparseWatchSlicesInv F_cur h' ar wvec' wstk' :=
+    { bounds := hlay.bounds
+      pos_off := hlay.pos_off
+      disjoint := hlay.disjoint
+      no_sentinel := hlay.no_sentinel
+      slices := fun l hl => by
+        rw [hcv] at hl
+        obtain ⟨hsz, hk⟩ := hslices l hl
+        rw [hsz]
+        have hrefs : ∀ r ∈ arenaClauseRefs h ar, r ∈ arenaClauseRefs h' ar := fun r hr => by
+          unfold arenaClauseRefs at hr ⊢; rwa [hal]
+        exact sparseWatchSliceOk_reloc (by rw [hcv]; exact Nat.le_refl _)
+          hrefs hk (hw.slices l hl) }
+  exact sparseWatchesInv_of_sublist hw hcv hal hoom hsl fun l hl => by
+    obtain ⟨hsz, hk⟩ := hslices l hl
+    rw [hsz, arenaWatchLargePairs_congr_slice hk]
+    exact List.Sublist.refl _
 
 /-- Pushing a binary watch entry `(w0)` onto `lit` preserves `SparseWatchesInv`. -/
 public theorem sparseWatchesInv_push_bin {F_cur : List (List Nat)} {h h' : FullHdr}
@@ -1102,20 +1284,33 @@ public theorem sparseWatchesInv_push_bin {F_cur : List (List Nat)} {h h' : FullH
     (hsz_lit : watchSize wvec' lit.toNat = watchSize wvec lit.toNat + 1)
     (hpref : ∀ k < watchSize wvec lit.toNat,
       wstk'[watchOff wvec' lit.toNat + k]? = wstk[watchOff wvec lit.toNat + k]?)
-    (hnew : wstk'[watchOff wvec' lit.toNat + watchSize wvec lit.toNat]? = some w0) :
+    (hnew : wstk'[watchOff wvec' lit.toNat + watchSize wvec lit.toNat]? = some w0)
+    (hoom : h'.oom = h.oom := by rfl) :
     SparseWatchesInv F_cur h' ar wvec' wstk' := by
   have hrefs : ∀ r ∈ arenaClauseRefs h ar, r ∈ arenaClauseRefs h' ar := fun r hr => by
     unfold arenaClauseRefs at hr ⊢; rwa [hal]
-  refine ⟨hlay.bounds, hlay.pos_off, hlay.disjoint, hlay.no_sentinel, fun l hl => ?_⟩
-  rw [hcv] at hl
-  by_cases hle : l = lit.toNat
-  · subst hle; rw [hsz_lit]
-    have hpre := sparseWatchSliceOk_reloc (by rw [hcv]; exact Nat.le_refl _) hrefs hpref
-      (hw.slices lit.toNat hlit)
-    exact sparseWatchSliceOk_append_bin hpre hnew hw0_bin hw0_ne (by rw [hcv]; exact hw0_lt) hent
-  · obtain ⟨hsz, hk⟩ := hother l hl hle
-    rw [hsz]
-    exact sparseWatchSliceOk_reloc (by rw [hcv]; exact Nat.le_refl _) hrefs hk (hw.slices l hl)
+  have hpre := sparseWatchSliceOk_reloc (by rw [hcv]; exact Nat.le_refl _) hrefs hpref
+    (hw.slices lit.toNat hlit)
+  have hsl : SparseWatchSlicesInv F_cur h' ar wvec' wstk' :=
+    { bounds := hlay.bounds, pos_off := hlay.pos_off, disjoint := hlay.disjoint,
+      no_sentinel := hlay.no_sentinel, slices := fun l hl => by
+        rw [hcv] at hl
+        by_cases hle : l = lit.toNat
+        · subst hle; rw [hsz_lit]
+          exact sparseWatchSliceOk_append_bin hpre hnew hw0_bin hw0_ne
+            (by rw [hcv]; exact hw0_lt) hent
+        · obtain ⟨hsz, hk⟩ := hother l hl hle
+          rw [hsz]
+          exact sparseWatchSliceOk_reloc (by rw [hcv]; exact Nat.le_refl _)
+            hrefs hk (hw.slices l hl) }
+  exact sparseWatchesInv_of_sublist hw hcv hal hoom hsl fun l hl => by
+    by_cases hle : l = lit.toNat
+    · subst hle; rw [hsz_lit]
+      rw [arenaWatchLargePairs_append_bin hpre hnew hw0_bin, arenaWatchLargePairs_congr_slice hpref]
+      exact List.Sublist.refl _
+    · obtain ⟨hsz, hk⟩ := hother l hl hle
+      rw [hsz, arenaWatchLargePairs_congr_slice hk]
+      exact List.Sublist.refl _
 
 /-- Pushing a 2-word large watch `(w0, cref)` onto `lit` preserves `SparseWatchesInv`. -/
 public theorem sparseWatchesInv_push_large {F_cur : List (List Nat)} {h h' : FullHdr}
@@ -1123,8 +1318,13 @@ public theorem sparseWatchesInv_push_large {F_cur : List (List Nat)} {h h' : Ful
     (hw : SparseWatchesInv F_cur h ar wvec wstk) (hcv : h'.cur_vars = h.cur_vars)
     (hal : h'.arena_len = h.arena_len) (hlay : WatchStackLayout h' wvec' wstk')
     (hlit : lit.toNat < 2 * h.cur_vars.toNat)
-    (hw0_nobin : (w0 &&& pwBinFlag) = 0#32) (hcr_lt : cref.toNat < 0x80000000)
-    (href : cref.toNat ∈ arenaClauseRefs h ar)
+    (hw0_nobin : (w0 &&& pwBinFlag) = 0#32) (hw0_lt : w0.toNat < 2 * h.cur_vars.toNat)
+    (hcr_lt : cref.toNat < 0x80000000) (href : cref.toNat ∈ arenaClauseRefs h ar)
+    (hnot_in : ∀ pr ∈ arenaWatchLargePairs wstk (watchOff wvec lit.toNat)
+      (watchSize wvec lit.toNat), pr.2.toNat ≠ cref.toNat)
+    (hslot : h'.oom = 0#64 → ((ar[cref.toNat]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false →
+      (ar[cref.toNat + 3]?.getD 0#32).toNat = lit.toNat ∨
+      (ar[cref.toNat + 4]?.getD 0#32).toNat = lit.toNat)
     (hother : ∀ l < 2 * h.cur_vars.toNat, l ≠ lit.toNat →
       watchSize wvec' l = watchSize wvec l ∧
       ∀ k < watchSize wvec l, wstk'[watchOff wvec' l + k]? = wstk[watchOff wvec l + k]?)
@@ -1132,20 +1332,45 @@ public theorem sparseWatchesInv_push_large {F_cur : List (List Nat)} {h h' : Ful
     (hpref : ∀ k < watchSize wvec lit.toNat,
       wstk'[watchOff wvec' lit.toNat + k]? = wstk[watchOff wvec lit.toNat + k]?)
     (hnew0 : wstk'[watchOff wvec' lit.toNat + watchSize wvec lit.toNat]? = some w0)
-    (hnew1 : wstk'[watchOff wvec' lit.toNat + watchSize wvec lit.toNat + 1]? = some cref) :
+    (hnew1 : wstk'[watchOff wvec' lit.toNat + watchSize wvec lit.toNat + 1]? = some cref)
+    (hoom : h'.oom = h.oom := by rfl) :
     SparseWatchesInv F_cur h' ar wvec' wstk' := by
   have hrefs : ∀ r ∈ arenaClauseRefs h ar, r ∈ arenaClauseRefs h' ar := fun r hr => by
     unfold arenaClauseRefs at hr ⊢; rwa [hal]
-  refine ⟨hlay.bounds, hlay.pos_off, hlay.disjoint, hlay.no_sentinel, fun l hl => ?_⟩
-  rw [hcv] at hl
-  by_cases hle : l = lit.toNat
-  · subst hle; rw [hsz_lit]
-    have hpre := sparseWatchSliceOk_reloc (by rw [hcv]; exact Nat.le_refl _) hrefs hpref
-      (hw.slices lit.toNat hlit)
-    exact sparseWatchSliceOk_append_large hpre hnew0 hnew1 hw0_nobin hcr_lt (hrefs _ href)
-  · obtain ⟨hsz, hk⟩ := hother l hl hle
-    rw [hsz]
-    exact sparseWatchSliceOk_reloc (by rw [hcv]; exact Nat.le_refl _) hrefs hk (hw.slices l hl)
+  have hpre := sparseWatchSliceOk_reloc (by rw [hcv]; exact Nat.le_refl _) hrefs hpref
+    (hw.slices lit.toNat hlit)
+  refine ⟨hlay.bounds, hlay.pos_off, hlay.disjoint, hlay.no_sentinel, ?_, ?_, ?_⟩
+  · intro l hl; rw [hcv] at hl
+    by_cases hle : l = lit.toNat
+    · subst hle; rw [hsz_lit]
+      exact sparseWatchSliceOk_append_large hpre hnew0 hnew1 hw0_nobin hcr_lt (hrefs _ href)
+    · obtain ⟨hsz, hk⟩ := hother l hl hle
+      rw [hsz]
+      exact sparseWatchSliceOk_reloc (by rw [hcv]; exact Nat.le_refl _) hrefs hk (hw.slices l hl)
+  · unfold arenaClauseRefs; rw [hal]; exact hw.srch_ok
+  · intro l hl; rw [hcv] at hl
+    by_cases hle : l = lit.toNat
+    · subst hle; rw [hsz_lit, arenaWatchLargePairs_append_large hpre hnew0 hnew1 hw0_nobin,
+        arenaWatchLargePairs_congr_slice hpref]
+      have hprev := hw.large_pairs_ok lit.toNat hlit
+      refine ⟨?_, fun pr hmem => ?_⟩
+      · rw [List.map_append, List.map_singleton, List.nodup_append]
+        refine ⟨hprev.1, by simp, fun x hx y hy heq => ?_⟩
+        simp only [List.mem_singleton] at hy
+        obtain ⟨pr, hpr_mem, hpr_eq⟩ := List.mem_map.mp hx
+        exact hnot_in pr hpr_mem (hpr_eq.trans (heq.trans hy))
+      · rw [List.mem_append, List.mem_singleton] at hmem
+        rcases hmem with hmem | rfl
+        · have hpr := hprev.2 pr hmem
+          refine ⟨hcv ▸ hpr.1, ?_, fun ho => hpr.2.2 (hoom ▸ ho)⟩
+          unfold arenaClauseRefs; rw [hal]; exact hpr.2.1
+        · exact ⟨hcv ▸ hw0_lt, hrefs _ href, hslot⟩
+    · obtain ⟨hsz, hk⟩ := hother l hl hle
+      rw [hsz, arenaWatchLargePairs_congr_slice hk]
+      have hprev := hw.large_pairs_ok l hl
+      refine ⟨hprev.1, fun pr hmem => ?_⟩
+      have hpr := hprev.2 pr hmem
+      exact ⟨hcv ▸ hpr.1, hrefs _ hpr.2.1, fun ho => hpr.2.2 (hoom ▸ ho)⟩
 
 public theorem anaLitHdr_max_vars (h : FullHdr) (mcl tc tl ant res : BitVec 64) :
     (Spec.Deduce.anaLitHdr h mcl tc tl ant res).max_vars = h.max_vars := by cases h; rfl

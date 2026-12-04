@@ -158,7 +158,8 @@ public theorem andExtract_fullDenseInvW {c : FullCfg} {F0 : CNF Nat}
       { s.core with tmp := tmp', lit_mark := lm', min_clr := mclr' } :=
     { hw1 with
       arena := { hw1.arena with len_ok := hw1.arena.len_ok }
-      watches := hw1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+      watches := hw1.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+      bcp_ok := hw1.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
   let hc := hl1.core_ok
   refine ⟨⟨⟨hc.vals_len, hlm, hc.mrk_len, hc.flags_len, hc.lvl_len, hc.rsns_len, hc.trl_len,
       hc.trail_pos_len, htmp, hmclr, hc.frame_trail_len, hc.frame_dec_len, hc.wvec_len,
@@ -168,7 +169,6 @@ public theorem andExtract_fullDenseInvW {c : FullCfg} {F0 : CNF Nat}
     { hl1.scratch_ok with wsort_len := hws }⟩, hw', ⟨hm1.1, hclr⟩,
     fullArenaVarsNodup_of_eq hn1 rfl rfl, fullExtScratchOk_of_eq he1 rfl rfl rfl rfl,
     hc1, hd_mode⟩
-
 private theorem andExtract_countP_inc {n i k : Nat} {f g : Nat → Bool}
     (hk : k < n) (hki : k ≠ i) (hf : f k = false) (hg : g k = true)
     (hother : ∀ j, j < n → j ≠ k → g j = f j) :

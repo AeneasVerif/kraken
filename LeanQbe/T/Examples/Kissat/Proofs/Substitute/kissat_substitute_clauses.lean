@@ -55,7 +55,7 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
     (hAddBin : Γ.Has "kissat_new_binary_clause" (addBinSpecWith substClausesArrs F)) :
     ∀ args m Q X, substClausesSpecWith F args m Q X →
       Func.wp Γ kissat_substitute_clauses_body args m Q X := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h0, vs0, R, hb0, hlen0, hinv0, hrepr0, hm0, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h0, vs0, R, hb0, hlen0, hinv0, hwat0, hrepr0, hm0, hQ⟩
   have hmx0 : h0.max_vars.toNat < 2 * dimacsBound := hb0.dense.max_vars_lt
   have hcv_le0 : h0.cur_vars.toNat ≤ h0.max_vars.toNat := hb0.dense.cur_vars_le
   have hac0 : h0.arena_cap.toNat < 2 * dimacsBound := hb0.dense.arena_cap_lt
@@ -67,7 +67,7 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
   sym =>
     fsteps_nogrp
     · ftactic =>
-        exact hQ true h0 vs0 m (DenseHdrFrame.refl h0) hb0 hlen0 hinv0 rfl rfl rfl
+        exact hQ true h0 vs0 m (DenseHdrFrame.refl h0) hb0 hlen0 hinv0 hwat0 rfl rfl rfl
           (fun h => by cases h) hm0
     · ftactic =>
         clear hm0'
@@ -87,7 +87,7 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
           sym =>
             fsteps_nogrp
             ftactic =>
-              exact ⟨h0, vs0, ⟨DenseHdrFrame.refl h0, hb0, hlen0, hinv0, rfl, rfl, rfl, rfl,
+              exact ⟨h0, vs0, ⟨DenseHdrFrame.refl h0, hb0, hlen0, hinv0, hwat0, rfl, rfl, rfl, rfl,
                 hp0_pos⟩, hm0⟩
         rintro _ ⟨p, ⟨⟩⟩ ml ⟨h_out, vs_out, ho, hml⟩ hJ
         have hcv_out : h_out.cur_vars = h0.cur_vars := ho.fr.cur_vars
@@ -150,7 +150,7 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
                     fsteps_nogrp
                     · ftactic => rw [hnp_bv, ← halen_out]; omega
                     · ftactic =>
-                        exact ⟨h_out, vs_out, ⟨ho.fr, ho.hb, ho.len, ho.inv, ho.fuel_eq,
+                        exact ⟨h_out, vs_out, ⟨ho.fr, ho.hb, ho.len, ho.inv, ho.wat, ho.fuel_eq,
                           ho.alen_eq, ho.repr_eq, ho.refs_eq, by rw [hnp_bv]; exact hnp_pos⟩, hml⟩
                     · ftactic =>
                         -- Not garb and sz >= 3: Loop 1 (check if any literal changes)
@@ -168,8 +168,8 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
                                 fsteps_nogrp
                                 · ftactic => rw [hnp_bv, ← halen_out]; omega
                                 · ftactic =>
-                                    exact ⟨h_out, vs_out, ⟨ho.fr, ho.hb, ho.len, ho.inv, ho.fuel_eq,
-                                      ho.alen_eq, ho.repr_eq, ho.refs_eq,
+                                    exact ⟨h_out, vs_out, ⟨ho.fr, ho.hb, ho.len, ho.inv, ho.wat,
+                                      ho.fuel_eq, ho.alen_eq, ho.repr_eq, ho.refs_eq,
                                       by rw [hnp_bv]; exact hnp_pos⟩, hml⟩
                             · -- chg = true: rewrite clause
                               have hp2_get : vs_out.arena[p.toNat + 2]? = some sz := by
@@ -183,8 +183,9 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
                                       vs_out.arena h_out.arena_len.toNat
                                       (BitVec.setWidth 32 p).toNat)), ()) m5
                                     (by dsimp only; rw [hnp_bv, ← halen_out]; omega)
-                                    ⟨h5, vs5, ⟨hd5.fr, hd5.hb, hd5.len, hd5.inv, hd5.fuel_eq,
-                                      hd5.alen_eq, hd5.repr_eq, hd5.refs_eq.trans ho.refs_eq,
+                                    ⟨h5, vs5, ⟨hd5.fr, hd5.hb, hd5.len, hd5.inv, hd5.wat,
+                                      hd5.fuel_eq, hd5.alen_eq, hd5.repr_eq,
+                                      hd5.refs_eq.trans ho.refs_eq,
                                       by rw [hnp_bv, hd5.refs_eq, hd5.alen_eq, ← halen_out]
                                          exact hnp_pos⟩, hm5⟩), fun h => by cases h⟩)
                           (fun _ hB1 => ?_)
@@ -233,7 +234,7 @@ public theorem kissat_substitute_clauses_wp_framed (F : SubstExtraFrame)
                                     · ftactic => rfl
                           · ftactic => rfl
           · ftactic =>
-              exact hQ true h_out vs_out ml ho.fr ho.hb ho.len ho.inv ho.fuel_eq ho.alen_eq
+              exact hQ true h_out vs_out ml ho.fr ho.hb ho.len ho.inv ho.wat ho.fuel_eq ho.alen_eq
                 ho.refs_eq (fun h => by cases h) hml
 
 /-- Canonical standalone WP soundness theorem for `kissat_substitute_clauses` against
@@ -244,12 +245,12 @@ public theorem kissat_substitute_clauses_wp (Γ : Env)
     (hAddBin : Γ.Has "kissat_new_binary_clause" (addBinSpecWith substClausesArrs substEmpFrame)) :
     ∀ args m Q X, substClausesSpec args m Q X →
       Func.wp Γ kissat_substitute_clauses_body args m Q X := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h0, vs0, R, hb0, hlen0, hinv0, hrepr0, hm0, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h0, vs0, R, hb0, hlen0, hinv0, hwat0, hrepr0, hm0, hQ⟩
   exact kissat_substitute_clauses_wp_framed substEmpFrame substEmpFrame_ok Γ hArenaNext hAddUnit
-    hAddBin (hp, ()) m Q X ⟨F0, F_cur, h0, vs0, R, hb0, hlen0, hinv0, hrepr0,
+    hAddBin (hp, ()) m Q X ⟨F0, F_cur, h0, vs0, R, hb0, hlen0, hinv0, hwat0, hrepr0,
       by unfold substEmpFrame; framecalc using hm0,
-      fun ok h' vs' m' hfr hb' hlen' hinv' hfl hal har hfail hm' =>
-        hQ ok h' vs' m' hfr hb' hlen' hinv' hfl hal har hfail
+      fun ok h' vs' m' hfr hb' hlen' hinv' hwat' hfl hal har hfail hm' =>
+        hQ ok h' vs' m' hfr hb' hlen' hinv' hwat' hfl hal har hfail
           (by unfold substEmpFrame at hm'; framecalc using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Substitute

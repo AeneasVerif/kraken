@@ -54,7 +54,7 @@ private theorem fl_early_ret {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat
     { cfg_eq := rfl, m6 := hpre.m6, ext_w2a := hExtRefl ext
       lengths := hpre.lengths, ret_cases := Or.inl rfl
       cur_vars_eq := rfl, arena_len_eq := rfl, wlen_eq := rfl, fuel_eq := rfl
-      probing_eq := rfl, dense_mode_eq := rfl, extend_len_eq := rfl
+      probing_eq := rfl, dense_mode_eq := rfl, oom_eq := rfl, extend_len_eq := rfl
       arena_eq := rfl, frame_dec_eq := rfl, mrk_zero := hpre.mrk_zero
       cur_level_le := Nat.le_refl _, on_20 := (fun h => by cases h)
       on_0 := fun _ => hpre.core.toFailedLitOtfsCoreInvW, on_1 := (fun h => by cases h) }
@@ -197,7 +197,8 @@ public theorem kissat_analyze_failed_literal_wp_framed (Γ : Env)
     (hF : ∀ hp h1 h2, h1.CfgEq h2 → h2.cur_vars = h1.cur_vars → h2.wlen = h1.wlen →
       F hp h1 = F hp h2)
     (hPw_hdr : ∀ F_cur h1 h2 ar, h1.CfgEq h2 → h2.cur_vars = h1.cur_vars →
-      h2.arena_len = h1.arena_len → h2.wlen = h1.wlen → P_w F_cur h1 ar → P_w F_cur h2 ar)
+      h2.arena_len = h1.arena_len → h2.wlen = h1.wlen → h2.oom = h1.oom →
+      P_w F_cur h1 ar → P_w F_cur h2 ar)
     (hReset : ∀ a m Q X, flResetSpecWith F a m Q X →
       Γ "kissat_reset_analyzed" [i64] [] a m Q X)
     (hBump : ∀ a m Q X, flBumpSpecWith F ExtRel a m Q X →
@@ -640,7 +641,7 @@ public theorem kissat_analyze_failed_literal_wp (Γ : Env)
   fun a m Q X hspec =>
     kissat_analyze_failed_literal_wp_framed Γ (F := analyzeEmpFrame)
       (P_w := fun _ _ _ => True) (ExtRel := M6ExtW2aRel) M6ExtW2aRel.refl
-      (fun _ _ _ _ _ _ => rfl) (fun _ _ _ _ _ _ _ _ h => h)
+      (fun _ _ _ _ _ _ => rfl) (fun _ _ _ _ _ _ _ _ _ h => h)
       (fun a m Q X hs => hReset a m Q X
         (flResetSpecWith_of_spec (fun _ _ _ _ _ _ => rfl) a m Q X hs))
       (fun a m Q X hs => hBump a m Q X

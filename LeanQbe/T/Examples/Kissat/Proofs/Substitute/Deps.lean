@@ -125,13 +125,17 @@ public theorem sparseCollect_sub_subst : sparseCollectArrs ⊆ substArrs := by d
   fun (hp, lit, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       DenseHdrBounds h ∧ ArrLensOk h denseUnitArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
+      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk (h.set_oom 1#64) vs ∧
+      h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
       (lit.toNat < 2 * h.cur_vars.toNat →
         (cnfOfClauses F_cur).EntailsClause (cnfClause [lit.toNat])) ∧
       (SubstMem hp h denseUnitArrs vs ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         DenseHdrFrame h h' → DenseHdrBounds h' → ArrLensOk h' denseUnitArrs vs' →
-        CoreWitnessInv F0 F_cur h' vs' → h'.cur_level = 0#64 → h'.dense_mode = 0#64 →
+        CoreWitnessInv F0 F_cur h' vs' →
+        (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
+        (DenseWatchLargeOk (h.set_oom 1#64) vs → DenseWatchLargeOk (h'.set_oom 1#64) vs') →
+        h'.cur_level = 0#64 → h'.dense_mode = 0#64 →
         h'.fuel = h.fuel → h'.arena_len = h.arena_len → vs'.arena = vs.arena →
         (lit.toNat < 2 * h.cur_vars.toNat → ok = false → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
         (SubstMem hp h' denseUnitArrs vs' ⋆ R) m' →
@@ -145,13 +149,17 @@ public theorem substAssignUnitSpec_xfree : Spec.XFree substAssignUnitSpec := by 
   fun (hp, a, b, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       DenseHdrBounds h ∧ ArrLensOk h addBinArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
+      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk (h.set_oom 1#64) vs ∧
+      h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
       (a.toNat < 2 * h.cur_vars.toNat → b.toNat < 2 * h.cur_vars.toNat →
         (cnfOfClauses F_cur).EntailsClause (cnfClause [a.toNat, b.toNat])) ∧
       (SubstMem hp h addBinArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         DenseHdrFrame h h' → DenseHdrBounds h' → ArrLensOk h' addBinArrs vs' →
-        CoreWitnessInv F0 F_cur h' vs' → h'.cur_level = 0#64 → h'.dense_mode = 0#64 →
+        CoreWitnessInv F0 F_cur h' vs' →
+        (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
+        (DenseWatchLargeOk (h.set_oom 1#64) vs → DenseWatchLargeOk (h'.set_oom 1#64) vs') →
+        h'.cur_level = 0#64 → h'.dense_mode = 0#64 →
         h'.fuel = h.fuel → h'.arena_len = h.arena_len → vs'.arena = vs.arena →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
@@ -170,7 +178,9 @@ public theorem substAddBinSpec_xfree : Spec.XFree substAddBinSpec := by xfree
       (SubstMem hp h denseUnitArrs vs ⋆ R) m ∧
       ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         DenseHdrFrame h h' → DenseHdrBounds h' → ArrLensOk h' denseUnitArrs vs' →
-        CoreWitnessInv F0 F_cur h' vs' → h'.cur_level = 0#64 → h'.dense_mode = h.dense_mode →
+        CoreWitnessInv F0 F_cur h' vs' →
+        (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
+        h'.cur_level = 0#64 → h'.dense_mode = h.dense_mode →
         h'.fuel = h.fuel → h'.arena_len = h.arena_len → vs'.arena = vs.arena →
         (SubstMem hp h' denseUnitArrs vs' ⋆ R) m' →
         Q () m'
@@ -198,7 +208,7 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
         SubstHdrFrame h h' → SubstHdrBounds h' → ArrLensOk h' substElimArrs vs' →
         h'.inconsistent = h.inconsistent → h'.arena_len = h.arena_len → h'.wlen = h.wlen →
         h'.dense_mode = h.dense_mode → h'.cur_level = h.cur_level →
-        h'.trail_end = h.trail_end → h'.fuel = h.fuel →
+        h'.trail_end = h.trail_end → h'.fuel = h.fuel → h'.oom = h.oom →
         vs'.values = vs.values → vs'.level = vs.level → vs'.reason = vs.reason →
         vs'.trail = vs.trail → vs'.trail_pos = vs.trail_pos →
         vs'.frame_trail = vs.frame_trail → vs'.watch_vec = vs.watch_vec →
@@ -216,7 +226,7 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
         SubstHdrFrame h h' → SubstHdrBounds h' → ArrLensOk h' substElimArrs vs' →
         h'.inconsistent = h.inconsistent → h'.arena_len = h.arena_len → h'.wlen = h.wlen →
         h'.dense_mode = h.dense_mode → h'.cur_level = h.cur_level →
-        h'.trail_end = h.trail_end → h'.fuel = h.fuel →
+        h'.trail_end = h.trail_end → h'.fuel = h.fuel → h'.oom = h.oom →
         vs'.values = vs.values → vs'.level = vs.level → vs'.reason = vs.reason →
         vs'.trail = vs.trail → vs'.trail_pos = vs.trail_pos →
         vs'.frame_trail = vs.frame_trail → vs'.watch_vec = vs.watch_vec →
@@ -230,13 +240,17 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
   fun (hp, lit, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       SubstHdrBounds h ∧ ArrLensOk h as vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
+      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk (h.set_oom 1#64) vs ∧
+      h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
       (lit.toNat < 2 * h.cur_vars.toNat →
         (cnfOfClauses F_cur).EntailsClause (cnfClause [lit.toNat])) ∧
       (SubstMem hp h as vs ⋆ F hp h ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         DenseHdrFrame h h' → SubstHdrBounds h' → ArrLensOk h' as vs' →
-        CoreWitnessInv F0 F_cur h' vs' → h'.cur_level = 0#64 → h'.dense_mode = 0#64 →
+        CoreWitnessInv F0 F_cur h' vs' →
+        (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
+        (DenseWatchLargeOk (h.set_oom 1#64) vs → DenseWatchLargeOk (h'.set_oom 1#64) vs') →
+        h'.cur_level = 0#64 → h'.dense_mode = 0#64 →
         h'.fuel = h.fuel → h'.arena_len = h.arena_len → vs'.arena = vs.arena →
         (∀ a ∈ as, a ∉ denseUnitArrs → vs' a = vs a) →
         (lit.toNat < 2 * h.cur_vars.toNat → ok = false → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
@@ -249,13 +263,17 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
   fun (hp, a, b, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       SubstHdrBounds h ∧ ArrLensOk h as vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
+      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk (h.set_oom 1#64) vs ∧
+      h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
       (a.toNat < 2 * h.cur_vars.toNat → b.toNat < 2 * h.cur_vars.toNat →
         (cnfOfClauses F_cur).EntailsClause (cnfClause [a.toNat, b.toNat])) ∧
       (SubstMem hp h as vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         DenseHdrFrame h h' → SubstHdrBounds h' → ArrLensOk h' as vs' →
-        CoreWitnessInv F0 F_cur h' vs' → h'.cur_level = 0#64 → h'.dense_mode = 0#64 →
+        CoreWitnessInv F0 F_cur h' vs' →
+        (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
+        (DenseWatchLargeOk (h.set_oom 1#64) vs → DenseWatchLargeOk (h'.set_oom 1#64) vs') →
+        h'.cur_level = 0#64 → h'.dense_mode = 0#64 →
         h'.fuel = h.fuel → h'.arena_len = h.arena_len → vs'.arena = vs.arena →
         (∀ a ∈ as, a ∉ addBinArrs → vs' a = vs a) →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
@@ -272,11 +290,13 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (ext : List (BitVec 64))
       (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ SubstHdrBounds h ∧ ArrLensOk h as vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
+      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
       (SubstM6Mem hp h ext as vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → ExtRel ext ext' → DenseHdrFrame h h' → SubstHdrBounds h' →
-        ArrLensOk h' as vs' → CoreWitnessInv F0 F_cur h' vs' →
+        ArrLensOk h' as vs' → CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
         h'.cur_level = 0#64 → h'.dense_mode = 0#64 →
         h'.arena_len = h.arena_len → ArenaPermEq h.arena_len.toNat vs.arena vs'.arena →
         (.repr ∈ as → vs'.repr = vs.repr) → (.lit_mark ∈ as → vs'.lit_mark = vs.lit_mark) →
@@ -292,11 +312,13 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
   fun (hp, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       SubstHdrBounds h ∧ ArrLensOk h substArrs vs ∧
-      SubstSparseInvW F0 F_cur h vs ∧ h.cur_level = 0#64 ∧
+      SubstSparseInvW F0 F_cur h vs ∧ DenseWatchLargeOk (h.set_oom 1#64) vs ∧
+      h.cur_level = 0#64 ∧
       (SubstMem hp h substArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         HFr h h' → SubstHdrBounds h' → ArrLensOk h' substArrs vs' →
-        SubstSparseInvW F0 F_cur h' vs' → h'.cur_level = 0#64 → h'.fuel = h.fuel →
+        SubstSparseInvW F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
+        h'.cur_level = 0#64 → h'.fuel = h.fuel →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) → (r = 2#64 → F0.Unsat) →
         (SubstMem hp h' substArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
@@ -307,11 +329,13 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
   fun (hp, target_lvl, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       SubstHdrBounds h ∧ ArrLensOk h substArrs vs ∧
-      SubstSparseInvW F0 F_cur h vs ∧ target_lvl = 0#64 ∧ h.cur_level ≠ 0#64 ∧
+      SubstSparseInvW F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      target_lvl = 0#64 ∧ h.cur_level ≠ 0#64 ∧
       (SubstMem hp h substArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         HFr h h' → SubstHdrBounds h' → ArrLensOk h' substArrs vs' →
-        SubstSparseInvW F0 F_cur h' vs' → h'.cur_level = 0#64 → h'.fuel = h.fuel →
+        SubstSparseInvW F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
+        h'.cur_level = 0#64 → h'.fuel = h.fuel →
         (SubstMem hp h' substArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q () m'
 
@@ -401,11 +425,12 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
   fun (hp, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       SubstHdrBounds h ∧ ArrLensOk h substArrs vs ∧
-      SubstSparseInvW F0 F_cur h vs ∧ h.cur_level = 0#64 ∧
+      SubstSparseInvW F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧ h.cur_level = 0#64 ∧
       (SubstMem hp h substArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         HFr h h' → SubstHdrBounds h' → ArrLensOk h' substArrs vs' →
-        SubstSparseInvW F0 F_cur h' vs' → h'.cur_level = 0#64 → h'.fuel = h.fuel →
+        SubstSparseInvW F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
+        h'.cur_level = 0#64 → h'.fuel = h.fuel →
         r.toNat ≤ h.max_vars.toNat →
         UnitsSoundInv F_cur h'.cur_vars.toNat vs'.shrink_stk r.toNat →
         (h'.inconsistent = 0#64 → ReprEquiv F_cur h'.cur_vars.toNat vs'.repr) →
@@ -420,14 +445,15 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (ext : List (BitVec 64))
       (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ SubstHdrBounds h ∧ ArrLensOk h substElimArrs vs ∧
-      SubstCoreInvW F0 F_cur h vs ∧ ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧
+      SubstCoreInvW F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧
       ucnt.toNat ≤ h.max_vars.toNat ∧
       UnitsSoundInv F_cur h.cur_vars.toNat vs.shrink_stk ucnt.toNat ∧
       (SubstM6Mem hp h ext substElimArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → ExtRel ext ext' → SubstHdrFrame h h' → SubstHdrBounds h' →
         ArrLensOk h' substElimArrs vs' → SubstCoreInvW F0 F_cur h' vs' →
-        h'.fuel.toNat ≤ h.fuel.toNat → h'.arena_len = h.arena_len →
+        DenseWatchLargeOk h' vs' → h'.fuel.toNat ≤ h.fuel.toNat → h'.arena_len = h.arena_len →
         arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
         ReprEquiv F_cur h'.cur_vars.toNat vs'.repr → (ok = false → F0.Unsat) →
         (SubstM6Mem hp h' ext' substElimArrs vs' ⋆ F hp h' ⋆ R) m' →
@@ -443,13 +469,14 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (ext : List (BitVec 64))
       (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ SubstHdrBounds h ∧ ArrLensOk h substArrs vs ∧
-      SubstSparseInvW F0 F_cur h vs ∧ h.cur_level = 0#64 ∧
+      SubstSparseInvW F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧ h.cur_level = 0#64 ∧
       ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧ ucnt.toNat ≤ h.max_vars.toNat ∧
       UnitsSoundInv F_cur h.cur_vars.toNat vs.shrink_stk ucnt.toNat ∧
       (SubstM6Mem hp h ext substArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → ExtRel ext ext' → HFr h h' → SubstHdrBounds h' →
-        ArrLensOk h' substArrs vs' → SubstSparseInvW F0 F_cur h' vs' → h'.cur_level = 0#64 →
+        ArrLensOk h' substArrs vs' → SubstSparseInvW F0 F_cur h' vs' →
+        DenseWatchLargeOk h' vs' → h'.cur_level = 0#64 →
         h'.fuel.toNat ≤ h.fuel.toNat → ReprEquiv F_cur h'.cur_vars.toNat vs'.repr →
         (ok = false → F0.Unsat) →
         (SubstM6Mem hp h' ext' substArrs vs' ⋆ F hp h' ⋆ R) m' →
@@ -460,11 +487,13 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
   fun (hp, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       SubstHdrBounds h ∧ ArrLensOk h substBinsArrs vs ∧
-      SubstRewriteInvW F0 F_cur h vs ∧ ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧
+      SubstRewriteInvW F0 F_cur h vs ∧ DenseWatchLargeOk (h.set_oom 1#64) vs ∧
+      ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧
       (SubstMem hp h substBinsArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         DenseHdrFrame h h' → SubstHdrBounds h' → ArrLensOk h' substBinsArrs vs' →
-        SubstRewriteInvW F0 F_cur h' vs' → h'.fuel = h.fuel →
+        SubstRewriteInvW F0 F_cur h' vs' → DenseWatchLargeOk (h'.set_oom 1#64) vs' →
+        h'.fuel = h.fuel →
         h'.arena_len = h.arena_len → vs'.arena = vs.arena →
         ReprEquiv F_cur h'.cur_vars.toNat vs'.repr → (ok = false → F0.Unsat) →
         (SubstMem hp h' substBinsArrs vs' ⋆ F hp h' ⋆ R) m' →
@@ -477,12 +506,13 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
   fun (hp, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       SubstHdrBounds h ∧ ArrLensOk h substArrs vs ∧
-      SubstSparseInvW F0 F_cur h vs ∧ h.cur_level = 0#64 ∧
-      ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧
+      SubstSparseInvW F0 F_cur h vs ∧ DenseWatchLargeOk (h.set_oom 1#64) vs ∧
+      h.cur_level = 0#64 ∧ ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧
       (SubstMem hp h substArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         HFr h h' → SubstHdrBounds h' → ArrLensOk h' substArrs vs' →
-        SubstSparseInvW F0 F_cur h' vs' → h'.cur_level = 0#64 → h'.fuel = h.fuel →
+        SubstSparseInvW F0 F_cur h' vs' → DenseWatchLargeOk (h'.set_oom 1#64) vs' →
+        h'.cur_level = 0#64 → h'.fuel = h.fuel →
         ReprEquiv F_cur h'.cur_vars.toNat vs'.repr → (ok = false → F0.Unsat) →
         (SubstMem hp h' substArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (ok, ()) m'
@@ -492,11 +522,13 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
   fun (hp, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       SubstHdrBounds h ∧ ArrLensOk h substClausesArrs vs ∧
-      SubstRewriteInvW F0 F_cur h vs ∧ ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧
+      SubstRewriteInvW F0 F_cur h vs ∧ DenseWatchLargeOk (h.set_oom 1#64) vs ∧
+      ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧
       (SubstMem hp h substClausesArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         DenseHdrFrame h h' → SubstHdrBounds h' → ArrLensOk h' substClausesArrs vs' →
-        SubstRewriteInvW F0 F_cur h' vs' → h'.fuel = h.fuel →
+        SubstRewriteInvW F0 F_cur h' vs' → DenseWatchLargeOk (h'.set_oom 1#64) vs' →
+        h'.fuel = h.fuel →
         h'.arena_len = h.arena_len →
         arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
         (ok = false → F0.Unsat) →
@@ -510,12 +542,13 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
   fun (hp, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       SubstHdrBounds h ∧ ArrLensOk h substArrs vs ∧
-      SubstSparseInvW F0 F_cur h vs ∧ h.cur_level = 0#64 ∧
-      ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧
+      SubstSparseInvW F0 F_cur h vs ∧ DenseWatchLargeOk (h.set_oom 1#64) vs ∧
+      h.cur_level = 0#64 ∧ ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧
       (SubstMem hp h substArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         HFr h h' → SubstHdrBounds h' → ArrLensOk h' substArrs vs' →
-        SubstSparseInvW F0 F_cur h' vs' → h'.cur_level = 0#64 → h'.fuel = h.fuel →
+        SubstSparseInvW F0 F_cur h' vs' → DenseWatchLargeOk (h'.set_oom 1#64) vs' →
+        h'.cur_level = 0#64 → h'.fuel = h.fuel →
         (ok = false → F0.Unsat) →
         (SubstMem hp h' substArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (ok, ()) m'
@@ -527,11 +560,12 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
   fun (hp, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ SubstHdrBounds h ∧ ArrLensOk h substArrs vs ∧
-      SubstSparseInv F0 h vs ∧
+      SubstSparseInv F0 h vs ∧ DenseWatchLargeOk h vs ∧
       (SubstM6Mem hp h ext substArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → ExtRel ext ext' → HFr h h' → SubstHdrBounds h' →
-        ArrLensOk h' substArrs vs' → SubstSparseInv F0 h' vs' → h'.cur_level = 0#64 →
+        ArrLensOk h' substArrs vs' → SubstSparseInv F0 h' vs' →
+        (r = 1#64 → DenseWatchLargeOk h' vs') → h'.cur_level = 0#64 →
         h'.fuel.toNat ≤ h.fuel.toNat → (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
         (SubstM6Mem hp h' ext' substArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
@@ -597,7 +631,7 @@ public theorem weakenBinarySpecWith_of_spec :
     cases a with
     | extend_stk => exact hel_len.trans (hlen .extend_stk (by decide))
     | _ => exact hlen _ ha
-  exact hQ ok h' vs' m' hfr hb' hlen' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+  exact hQ ok h' vs' m' hfr hb' hlen' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
     rfl rfl rfl (by framecalc using hm3)
 
 public theorem deactivateVarSpecWith_of_spec :
@@ -654,66 +688,76 @@ public theorem deactivateVarSpecWith_of_spec :
   rw [hvs_eq] at hm3
   exact hQ h' vs' m' (substHdrFrame_of_dense hfr)
     (substHdrBounds_of_denseFrame hfr { hb.dense with } hb)
-    hlen' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    hlen' rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
     (by framecalc using hm3)
 
 public theorem assignUnitSpecWith_of_spec {as : List ArrayFieldTag}
     (hnd : as.Nodup) (hsub : denseUnitArrs ⊆ as) :
     (assignUnitSpecWith as substEmpFrame).Le substAssignUnitSpec := by
-  rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hw, hl0, hdm, hent, hm, hQ⟩
+  rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hw, hwat, hl0, hdm, hent, hm, hQ⟩
   have hm1 := substMem_carve_sub hnd hsub denseUnitArrs_nodup hp h vs (substEmpFrame hp h ⋆ R)
     (by simpa only [sep_assoc] using hm)
   refine ⟨F0, F_cur, h, vs,
     ArrSet h (as.filter (· ∉ denseUnitArrs)) vs ⋆ substEmpFrame hp h ⋆ R,
-    hb.dense, arrLensOk_mono hsub hlen, hw, hl0, hdm, hent,
+    hb.dense, arrLensOk_mono hsub hlen, hw, hwat, hl0, hdm, hent,
     by simpa only [sep_assoc] using hm1, ?_⟩
-  intro ok h' vs' m' hfr hd' hlen' hw' hl0' hdm' hfl' hal' har' hfail hm'
+  intro ok h' vs' m' hfr hd' hlen' hw' hwat_fn hwat_so_fn hl0' hdm' hfl' hal' har' hfail hm'
   let vs'' := mergeArrVals denseUnitArrs vs' vs
   have hm2 := substMem_merge_sub hnd hsub denseUnitArrs_nodup hp hfr.cfg
     (by simpa only [sep_assoc] using hm')
+  have e_wv : vs''.watch_vec = vs'.watch_vec := mergeArrVals_mem (a := .watch_vec) (by decide)
+  have e_ar : vs''.arena = vs'.arena := mergeArrVals_mem (a := .arena) (by decide)
+  have e_ws : vs''.watch_stk = vs'.watch_stk := mergeArrVals_mem (a := .watch_stk) (by decide)
   have hw'' : CoreWitnessInv F0 F_cur h' vs'' :=
     coreWitnessInv_congr_vals
       (mergeArrVals_mem (a := .values) (by decide)) (mergeArrVals_mem (a := .level) (by decide))
       (mergeArrVals_mem (a := .reason) (by decide)) (mergeArrVals_mem (a := .trail) (by decide))
       (mergeArrVals_mem (a := .trail_pos) (by decide))
-      (mergeArrVals_mem (a := .frame_trail) (by decide))
-      (mergeArrVals_mem (a := .watch_vec) (by decide)) (mergeArrVals_mem (a := .arena) (by decide))
-      (mergeArrVals_mem (a := .watch_stk) (by decide)) hw'
-  have har'' : vs''.arena = vs.arena :=
-    (mergeArrVals_mem (a := .arena) (by decide)).trans har'
+      (mergeArrVals_mem (a := .frame_trail) (by decide)) e_wv e_ar e_ws hw'
+  have hwat_fn'' : DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs'' := fun hwat =>
+    denseWatchLargeOk_congr (hwat_fn hwat) rfl rfl rfl rfl e_ar e_wv e_ws
+  have hwat_so_fn'' :
+      DenseWatchLargeOk (h.set_oom 1#64) vs → DenseWatchLargeOk (h'.set_oom 1#64) vs'' :=
+    fun hwat => denseWatchLargeOk_congr (hwat_so_fn hwat) rfl rfl rfl rfl e_ar e_wv e_ws
+  have har'' : vs''.arena = vs.arena := e_ar.trans har'
   refine hQ ok h' vs'' m' hfr (substHdrBounds_of_denseFrame hfr hd' hb)
-    (arrLensOk_merge_sub hfr.cfg hlen' hlen) hw'' hl0' hdm' hfl' hal' har''
-    (fun a _ hnot => mergeArrVals_not_mem hnot) hfail ?_
+    (arrLensOk_merge_sub hfr.cfg hlen' hlen) hw'' hwat_fn'' hwat_so_fn'' hl0' hdm' hfl' hal'
+    har'' (fun a _ hnot => mergeArrVals_not_mem hnot) hfail ?_
   dsimp only [substEmpFrame] at hm2 ⊢
   framecalc using hm2
 
 public theorem addBinSpecWith_of_spec {as : List ArrayFieldTag}
     (hnd : as.Nodup) (hsub : addBinArrs ⊆ as) :
     (addBinSpecWith as substEmpFrame).Le substAddBinSpec := by
-  rintro ⟨hp, a, b, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hw, hl0, hdm, hent, hm, hQ⟩
+  rintro ⟨hp, a, b, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hw, hwat, hl0, hdm, hent, hm, hQ⟩
   have hm1 := substMem_carve_sub hnd hsub addBinArrs_nodup hp h vs (substEmpFrame hp h ⋆ R)
     (by simpa only [sep_assoc] using hm)
   refine ⟨F0, F_cur, h, vs,
     ArrSet h (as.filter (· ∉ addBinArrs)) vs ⋆ substEmpFrame hp h ⋆ R,
-    hb.dense, arrLensOk_mono hsub hlen, hw, hl0, hdm, hent,
+    hb.dense, arrLensOk_mono hsub hlen, hw, hwat, hl0, hdm, hent,
     by simpa only [sep_assoc] using hm1, ?_⟩
-  intro r h' vs' m' hfr hd' hlen' hw' hl0' hdm' hfl' hal' har' hr h20 h2 hm'
+  intro r h' vs' m' hfr hd' hlen' hw' hwat_fn hwat_so_fn hl0' hdm' hfl' hal' har' hr h20 h2 hm'
   let vs'' := mergeArrVals addBinArrs vs' vs
   have hm2 := substMem_merge_sub hnd hsub addBinArrs_nodup hp hfr.cfg
     (by simpa only [sep_assoc] using hm')
+  have e_wv : vs''.watch_vec = vs'.watch_vec := mergeArrVals_mem (a := .watch_vec) (by decide)
+  have e_ar : vs''.arena = vs'.arena := mergeArrVals_mem (a := .arena) (by decide)
+  have e_ws : vs''.watch_stk = vs'.watch_stk := mergeArrVals_mem (a := .watch_stk) (by decide)
   have hw'' : CoreWitnessInv F0 F_cur h' vs'' :=
     coreWitnessInv_congr_vals
       (mergeArrVals_mem (a := .values) (by decide)) (mergeArrVals_mem (a := .level) (by decide))
       (mergeArrVals_mem (a := .reason) (by decide)) (mergeArrVals_mem (a := .trail) (by decide))
       (mergeArrVals_mem (a := .trail_pos) (by decide))
-      (mergeArrVals_mem (a := .frame_trail) (by decide))
-      (mergeArrVals_mem (a := .watch_vec) (by decide)) (mergeArrVals_mem (a := .arena) (by decide))
-      (mergeArrVals_mem (a := .watch_stk) (by decide)) hw'
-  have har'' : vs''.arena = vs.arena :=
-    (mergeArrVals_mem (a := .arena) (by decide)).trans har'
+      (mergeArrVals_mem (a := .frame_trail) (by decide)) e_wv e_ar e_ws hw'
+  have hwat_fn'' : DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs'' := fun hwat =>
+    denseWatchLargeOk_congr (hwat_fn hwat) rfl rfl rfl rfl e_ar e_wv e_ws
+  have hwat_so_fn'' :
+      DenseWatchLargeOk (h.set_oom 1#64) vs → DenseWatchLargeOk (h'.set_oom 1#64) vs'' :=
+    fun hwat => denseWatchLargeOk_congr (hwat_so_fn hwat) rfl rfl rfl rfl e_ar e_wv e_ws
+  have har'' : vs''.arena = vs.arena := e_ar.trans har'
   refine hQ r h' vs'' m' hfr (substHdrBounds_of_denseFrame hfr hd' hb)
-    (arrLensOk_merge_sub hfr.cfg hlen' hlen) hw'' hl0' hdm' hfl' hal' har''
-    (fun t _ hnot => mergeArrVals_not_mem hnot) hr h20 h2 ?_
+    (arrLensOk_merge_sub hfr.cfg hlen' hlen) hw'' hwat_fn'' hwat_so_fn'' hl0' hdm' hfl' hal'
+    har'' (fun t _ hnot => mergeArrVals_not_mem hnot) hr h20 h2 ?_
   dsimp only [substEmpFrame] at hm2 ⊢
   framecalc using hm2
 
@@ -745,20 +789,22 @@ private theorem level0WitnessInv_merge {F0 : CNF Nat} {F_cur : List (List Nat)}
       lvl_zero := e_lv.symm ▸ e_tr.symm ▸ hw.lvl_zero
       level0_sound := e_tr.symm ▸ hw.level0_sound
       trail_pos_inv := e_tp.symm ▸ e_tr.symm ▸ hw.trail_pos_inv
-      level0_rsn_none := e_rs.symm ▸ e_tr.symm ▸ hw.level0_rsn_none }
+      level0_rsn_none := e_rs.symm ▸ e_tr.symm ▸ hw.level0_rsn_none
+      srch_ok := e_ar.symm ▸ hw.srch_ok }
 
 public theorem propSearchSpecWith_of_spec {as : List ArrayFieldTag}
     (hnd : as.Nodup) (hsub : propSearchArrs ⊆ as) (_hft : .frame_trail ∈ as) :
     (propSearchSpecWith as substEmpFrame).Le searchPropagateSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hlen, hw, hl0, hdm, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hlen, hw, hwat, _hnd_ar, hl0, hdm, hm,
+    hQ⟩
   have hm1 := substM6Mem_carve_sub hnd hsub propSearchArrs_nodup hp h ext vs
     (substEmpFrame hp h ⋆ R) (by simpa only [sep_assoc] using hm)
   unfold SubstM6Mem substEmpFrame at hm1
   refine ⟨h, F0, F_cur, ext, vs,
     ArrSet h (as.filter (· ∉ propSearchArrs)) vs ⋆ R,
-    hm6, hb.dense, hb.caps, arrLensOk_mono hsub hlen, hw.toLevel0 hl0, hdm,
+    hm6, hb.dense, hb.caps, arrLensOk_mono hsub hlen, hw.toLevel0 hl0, hwat, hdm,
     by framecalc using hm1, ?_⟩
-  intro r h' ext' vs' m' hm6' hm6r' hfr hd' hlen' hw' hdm' hal' hperm' hte' hfl' hr hr1 hm'
+  intro r h' ext' vs' m' hm6' hm6r' hfr hd' hlen' hw' hwat' hdm' hal' hperm' hte' hfl' hr hr1 hm'
   let vs'' := mergeArrVals propSearchArrs vs' vs
   have hft_eq : vs''.frame_trail = vs.frame_trail :=
     mergeArrVals_not_mem (a := .frame_trail) (by decide)
@@ -767,39 +813,45 @@ public theorem propSearchSpecWith_of_spec {as : List ArrayFieldTag}
   have hw_l0 : Level0WitnessInv F0 F_cur h' vs'' :=
     level0WitnessInv_merge (by decide) (by decide) (by decide) (by decide)
       (by decide) (by decide) (by decide) (by decide) hw'
+  have e_wv : vs''.watch_vec = vs'.watch_vec := mergeArrVals_mem (a := .watch_vec) (by decide)
+  have e_ar : vs''.arena = vs'.arena := mergeArrVals_mem (a := .arena) (by decide)
+  have e_ws : vs''.watch_stk = vs'.watch_stk := mergeArrVals_mem (a := .watch_stk) (by decide)
+  have hwat'' : DenseWatchLargeOk h' vs'' :=
+    denseWatchLargeOk_congr hwat' rfl rfl rfl rfl e_ar e_wv e_ws
   have hm2 : (SubstM6Mem hp h' ext' propSearchArrs vs' ⋆
       ArrSet h (as.filter (· ∉ propSearchArrs)) vs ⋆ substEmpFrame hp h' ⋆ R) m' := by
     unfold SubstM6Mem substEmpFrame; framecalc using hm'
   have hm3 := substM6Mem_merge_sub hnd hsub propSearchArrs_nodup hp hfr.cfg
     (by simpa only [sep_assoc] using hm2)
-  have har_eq : vs''.arena = vs'.arena := mergeArrVals_mem (a := .arena) (by decide)
   have hperm'' : ArenaPermEq h.arena_len.toNat vs.arena vs''.arena := by
-    rw [har_eq]; exact hperm'
+    rw [e_ar]; exact hperm'
   exact hQ r h' ext' vs'' m' hm6' hm6r' hfr (substHdrBounds_of_denseFrame hfr hd' hb)
-    (arrLensOk_merge_sub hfr.cfg hlen' hlen) (hw_l0.toCore hft0) hw'.cur_level_zero hdm' hal'
-    hperm'' (fun _ => mergeArrVals_not_mem (a := .repr) (by decide))
+    (arrLensOk_merge_sub hfr.cfg hlen' hlen) (hw_l0.toCore hft0) hwat'' hw'.cur_level_zero
+    hdm' hal' hperm'' (fun _ => mergeArrVals_not_mem (a := .repr) (by decide))
     (fun _ => mergeArrVals_not_mem (a := .lit_mark) (by decide))
     (fun _ => mergeArrVals_not_mem (a := .last_learned) (by decide)) hfl' hr hr1
     (by framecalc using hm3)
 
 public theorem sparseCollectSpecWith_of_spec :
     (sparseCollectSpecWith substEmpFrame).Le sparseCollectSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hsp, hl0, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hsp, hwat, hl0, hm, hQ⟩
   have hm1 := substMem_carve_sub substArrs_nodup sparseCollect_sub_subst sparseCollectArrs_nodup
     hp h vs (substEmpFrame hp h ⋆ R) (by simpa only [sep_assoc] using hm)
   unfold SubstMem substEmpFrame at hm1
   refine ⟨h, F0, F_cur, vs,
     ArrSet h (substArrs.filter (· ∉ sparseCollectArrs)) vs ⋆ R,
     hb.dense, hb.caps, arrLensOk_mono sparseCollect_sub_subst hlen,
-    hsp.witness.toLevel0 hl0, hsp.arena_nodup, hsp.dense_zero,
+    hsp.witness.toLevel0 hl0, Or.inl hwat, hsp.arena_nodup, hsp.dense_zero,
     by framecalc using hm1, ?_⟩
-  intro r h' vs' m' hfr hd' hlen' hw' hnd' hll' hdm' hfl' hte' hr _ hr2 hm'
+  intro r h' vs' m' hfr hd' hlen' hw' hwat' hnd' hll' hdm' hfl' hte' hr _ hr2 hm'
   let vs'' := mergeArrVals sparseCollectArrs vs' vs
   have hft_eq : vs''.frame_trail = vs.frame_trail :=
     mergeArrVals_not_mem (a := .frame_trail) (by decide)
   have hlm_eq : vs''.lit_mark = vs.lit_mark :=
     mergeArrVals_not_mem (a := .lit_mark) (by decide)
+  have e_wv : vs''.watch_vec = vs'.watch_vec := mergeArrVals_mem (a := .watch_vec) (by decide)
   have har_eq : vs''.arena = vs'.arena := mergeArrVals_mem (a := .arena) (by decide)
+  have e_ws : vs''.watch_stk = vs'.watch_stk := mergeArrVals_mem (a := .watch_stk) (by decide)
   have hll_eq : vs''.last_learned = vs'.last_learned :=
     mergeArrVals_mem (a := .last_learned) (by decide)
   have hft0 : (vs''.frame_trail[0]?.getD 0#32).toNat ≤ h'.trail_end.toNat := by
@@ -807,6 +859,8 @@ public theorem sparseCollectSpecWith_of_spec :
   have hw_l0 : Level0WitnessInv F0 F_cur h' vs'' :=
     level0WitnessInv_merge (by decide) (by decide) (by decide) (by decide)
       (by decide) (by decide) (by decide) (by decide) hw'
+  have hwat'' : DenseWatchLargeOk h' vs'' :=
+    denseWatchLargeOk_congr hwat' rfl rfl rfl rfl har_eq e_wv e_ws
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfr.cfg
   have hsp'' : SubstSparseInvW F0 F_cur h' vs'' :=
     { witness := hw_l0.toCore hft0
@@ -820,33 +874,35 @@ public theorem sparseCollectSpecWith_of_spec :
   have hm3 := substMem_merge_sub substArrs_nodup sparseCollect_sub_subst sparseCollectArrs_nodup
     hp hfr.cfg (by simpa only [sep_assoc] using hm2)
   exact hQ r h' vs'' m' (substHdrFrame_of_dense hfr) (substHdrBounds_of_denseFrame hfr hd' hb)
-    (arrLensOk_merge_sub hfr.cfg hlen' hlen) hsp'' hw'.cur_level_zero hfl' hr hr2
+    (arrLensOk_merge_sub hfr.cfg hlen' hlen) hsp'' hwat'' hw'.cur_level_zero hfl' hr hr2
     (by framecalc using hm3)
 
 public theorem backtrackSpecWith_of_spec :
     (backtrackSpecWith substEmpFrame).Le substBacktrackSpec := by
-  rintro ⟨hp, tlvl, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hsp, htl, hcl, hm, hQ⟩
+  rintro ⟨hp, tlvl, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hsp, hwat, htl, hcl, hm, hQ⟩
   have hm1 := substMem_carve_sub substArrs_nodup denseUnit_sub_subst denseUnitArrs_nodup
     hp h vs (substEmpFrame hp h ⋆ R) (by simpa only [sep_assoc] using hm)
   refine ⟨F0, F_cur, h, vs,
     ArrSet h (substArrs.filter (· ∉ denseUnitArrs)) vs ⋆ substEmpFrame hp h ⋆ R,
     hb.dense, arrLensOk_mono denseUnit_sub_subst hlen, hsp.witness, htl, hcl,
     by simpa only [sep_assoc] using hm1, ?_⟩
-  intro h' vs' m' hfr hd' hlen' hw' hl0' hdm' hfl' hal' har' hm'
+  intro h' vs' m' hfr hd' hlen' hw' hwat_fn hl0' hdm' hfl' hal' har' hm'
   let vs'' := mergeArrVals denseUnitArrs vs' vs
   have hm2 := substMem_merge_sub substArrs_nodup denseUnit_sub_subst denseUnitArrs_nodup
     hp hfr.cfg (by simpa only [sep_assoc] using hm')
+  have e_wv : vs''.watch_vec = vs'.watch_vec := mergeArrVals_mem (a := .watch_vec) (by decide)
+  have e_ar : vs''.arena = vs'.arena := mergeArrVals_mem (a := .arena) (by decide)
+  have e_ws : vs''.watch_stk = vs'.watch_stk := mergeArrVals_mem (a := .watch_stk) (by decide)
   have hw'' : CoreWitnessInv F0 F_cur h' vs'' :=
     coreWitnessInv_congr_vals
       (mergeArrVals_mem (a := .values) (by decide)) (mergeArrVals_mem (a := .level) (by decide))
       (mergeArrVals_mem (a := .reason) (by decide)) (mergeArrVals_mem (a := .trail) (by decide))
       (mergeArrVals_mem (a := .trail_pos) (by decide))
-      (mergeArrVals_mem (a := .frame_trail) (by decide))
-      (mergeArrVals_mem (a := .watch_vec) (by decide)) (mergeArrVals_mem (a := .arena) (by decide))
-      (mergeArrVals_mem (a := .watch_stk) (by decide)) hw'
+      (mergeArrVals_mem (a := .frame_trail) (by decide)) e_wv e_ar e_ws hw'
+  have hwat'' : DenseWatchLargeOk h' vs'' :=
+    denseWatchLargeOk_congr (hwat_fn hwat) rfl rfl rfl rfl e_ar e_wv e_ws
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfr.cfg
-  have har'' : vs''.arena = vs.arena :=
-    (mergeArrVals_mem (a := .arena) (by decide)).trans har'
+  have har'' : vs''.arena = vs.arena := e_ar.trans har'
   have hlm'' : vs''.lit_mark = vs.lit_mark := mergeArrVals_not_mem (a := .lit_mark) (by decide)
   have hll'' : vs''.last_learned = vs.last_learned :=
     mergeArrVals_not_mem (a := .last_learned) (by decide)
@@ -857,7 +913,7 @@ public theorem backtrackSpecWith_of_spec :
       last_learned := by rw [hal', har'', hll'']; exact hsp.last_learned
       dense_zero := hdm'.trans hsp.dense_zero }
   refine hQ h' vs'' m' (substHdrFrame_of_dense hfr) (substHdrBounds_of_denseFrame hfr hd' hb)
-    (arrLensOk_merge_sub hfr.cfg hlen' hlen) hsp'' hl0' hfl' ?_
+    (arrLensOk_merge_sub hfr.cfg hlen' hlen) hsp'' hwat'' hl0' hfl' ?_
   dsimp only [substEmpFrame] at hm2 ⊢
   framecalc using hm2
 
@@ -900,38 +956,39 @@ public theorem tarjanSccSpec_to_emp :
 public theorem substElimVarsSpec_to_emp :
     (substElimVarsSpecWith substEmpFrame).Le substElimVarsSpec := by
   rintro ⟨hp, ucnt, ⟨⟩⟩ m Q X
-    ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hlen, hcore, hrep, huc, hus, hm, hQ⟩
-  refine ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hlen, hcore, hrep, huc, hus,
+    ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hlen, hcore, hwat, hrep, huc, hus, hm, hQ⟩
+  refine ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hlen, hcore, hwat, hrep, huc, hus,
     by dsimp only [substEmpFrame] at hm; framecalc using hm,
-    fun ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hcore' hfl' hal' hrefs' hrep' hfail hm' =>
-      hQ ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hcore' hfl' hal' hrefs' hrep' hfail
+    fun ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hcore' hwat' hfl' hal' hrefs' hrep' hfail
+        hm' =>
+      hQ ok h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hcore' hwat' hfl' hal' hrefs' hrep' hfail
         (by dsimp only [substEmpFrame]; framecalc using hm')⟩
 
 public theorem substBinsSpec_to_emp :
     (substBinsSpecWith substEmpFrame).Le substBinsSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hrw, hrep, hm, hQ⟩
-  refine ⟨F0, F_cur, h, vs, R, hb, hlen, hrw, hrep,
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hrw, hwat, hrep, hm, hQ⟩
+  refine ⟨F0, F_cur, h, vs, R, hb, hlen, hrw, hwat, hrep,
     by dsimp only [substEmpFrame] at hm; framecalc using hm,
-    fun ok h' vs' m' hfr' hb' hlen' hrw' hfl' hal' har' hrep' hfail hm' =>
-      hQ ok h' vs' m' hfr' hb' hlen' hrw' hfl' hal' har' hrep' hfail
+    fun ok h' vs' m' hfr' hb' hlen' hrw' hwat' hfl' hal' har' hrep' hfail hm' =>
+      hQ ok h' vs' m' hfr' hb' hlen' hrw' hwat' hfl' hal' har' hrep' hfail
         (by dsimp only [substEmpFrame]; framecalc using hm')⟩
 
 public theorem substClausesSpec_to_emp :
     (substClausesSpecWith substEmpFrame).Le substClausesSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hrw, hrep, hm, hQ⟩
-  refine ⟨F0, F_cur, h, vs, R, hb, hlen, hrw, hrep,
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hrw, hwat, hrep, hm, hQ⟩
+  refine ⟨F0, F_cur, h, vs, R, hb, hlen, hrw, hwat, hrep,
     by dsimp only [substEmpFrame] at hm; framecalc using hm,
-    fun ok h' vs' m' hfr' hb' hlen' hrw' hfl' hal' hrefs' hfail hm' =>
-      hQ ok h' vs' m' hfr' hb' hlen' hrw' hfl' hal' hrefs' hfail
+    fun ok h' vs' m' hfr' hb' hlen' hrw' hwat' hfl' hal' hrefs' hfail hm' =>
+      hQ ok h' vs' m' hfr' hb' hlen' hrw' hwat' hfl' hal' hrefs' hfail
         (by dsimp only [substEmpFrame]; framecalc using hm')⟩
 
 public theorem substituteSpec_to_emp :
     (substituteSpecWith substEmpFrame).Le substituteSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hlen, hsp, hm, hQ⟩
-  refine ⟨F0, h, ext, vs, R, hm6, hb, hlen, hsp,
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hlen, hsp, hwat, hm, hQ⟩
+  refine ⟨F0, h, ext, vs, R, hm6, hb, hlen, hsp, hwat,
     by dsimp only [substEmpFrame] at hm; framecalc using hm,
-    fun r h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hsp' hl0' hfl' hr h20 hm' =>
-      hQ r h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hsp' hl0' hfl' hr h20
+    fun r h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hsp' hwat' hl0' hfl' hr h20 hm' =>
+      hQ r h' ext' vs' m' hm6' hm6r' hfr' hb' hlen' hsp' hwat' hl0' hfl' hr h20
         (by dsimp only [substEmpFrame]; framecalc using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Substitute

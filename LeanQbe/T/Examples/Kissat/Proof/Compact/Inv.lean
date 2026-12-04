@@ -760,6 +760,7 @@ structure CompactArenaPrefix (c : FullCfg) (ncv : Nat) (inv : List (BitVec 32))
     (fullArenaNextOff ar dst r = dst ∨ fullArenaNextOff ar dst r + 3 ≤ dst)
   no_shrk : ∀ r ∈ fullArenaScanRefs ar dst 0 dst, (ar[r]?.getD 0#32 &&& 0x00800000#32) = 0#32
   no_garb : ∀ r ∈ fullArenaScanRefs ar dst 0 dst, (ar[r]?.getD 0#32 &&& 0x00080000#32) = 0#32
+  srch_2 : ∀ r ∈ fullArenaScanRefs ar dst 0 dst, (ar[r + 1]?.getD 0#32).toNat = 2
   lits_lt : ∀ r ∈ fullArenaScanRefs ar dst 0 dst,
     ∀ j < (ar[r + 2]?.getD 0#32).toNat, (ar[r + 3 + j]?.getD 0#32).toNat < 2 * ncv
   nodup : ∀ r ∈ fullArenaScanRefs ar dst 0 dst,
@@ -775,7 +776,7 @@ theorem compactArenaPrefix_empty (c : FullCfg) (ncv : Nat) (inv : List (BitVec 3
   ⟨Or.inl rfl, Nat.zero_le _, fun _ h => by simp [fullArenaScanRefs] at h,
    fun _ h => by simp [fullArenaScanRefs] at h, fun _ h => by simp [fullArenaScanRefs] at h,
    fun _ h => by simp [fullArenaScanRefs] at h, fun _ h => by simp [fullArenaScanRefs] at h,
-   fun _ h => by simp [fullArenaScanRefs] at h⟩
+   fun _ h => by simp [fullArenaScanRefs] at h, fun _ h => by simp [fullArenaScanRefs] at h⟩
 
 theorem compactArenaPrefix_congr {c : FullCfg} {ncv : Nat} {inv : List (BitVec 32)}
     {F_cur : List (List Nat)} {ar1 ar2 : List (BitVec 32)} {dst : Nat}
@@ -813,18 +814,14 @@ theorem compactArenaPrefix_congr {c : FullCfg} {ncv : Nat} {inv : List (BitVec 3
     apply Option.some.inj
     rw [← List.getElem?_eq_getElem (by omega), ← List.getElem?_eq_getElem (by omega)]
     exact hpre (r + 3 + j) (by omega)
-  refine ⟨h.dst_ok, hle, fun r hr => ?_, fun r hr => ?_, fun r hr => ?_,
+  refine ⟨h.dst_ok, hle, fun r hr => ?_, fun r hr => ?_, fun r hr => ?_, fun r hr => ?_,
     fun r hr j hj => ?_, fun r hr => ?_, fun r hr => ?_⟩
-  · rw [hrefs] at hr
-    have hwf := h.refs_wf r hr
-    rw [hpre (r + 2) (by omega), hnxt r hr]
-    exact hwf
+  · rw [hrefs] at hr; have hwf := h.refs_wf r hr; rw [hpre (r + 2) (by omega), hnxt r hr]; exact hwf
   · rw [hrefs] at hr; have hwf := h.refs_wf r hr; rw [hpre r (by omega)]; exact h.no_shrk r hr
   · rw [hrefs] at hr; have hwf := h.refs_wf r hr; rw [hpre r (by omega)]; exact h.no_garb r hr
+  · rw [hrefs] at hr; have hwf := h.refs_wf r hr; rw [hpre (r + 1) (by omega)]; exact h.srch_2 r hr
   · rw [hrefs] at hr; have hwf := h.refs_wf r hr
-    rw [hpre (r + 2) (by omega)] at hj
-    rw [hpre (r + 3 + j) (by omega)]
-    exact h.lits_lt r hr j hj
+    rw [hpre (r + 2) (by omega)] at hj; rw [hpre (r + 3 + j) (by omega)]; exact h.lits_lt r hr j hj
   · rw [hrefs] at hr; rw [hsl r hr]; exact h.nodup r hr
   · rw [hrefs] at hr; rw [hsl r hr]; exact h.entails r hr
 
@@ -834,6 +831,7 @@ theorem compactArenaPrefix_append {c : FullCfg} {ncv nsz dst : Nat}
     (hle : dst + 3 + nsz ≤ ar'.length) (hhold : ∀ i < dst, ar'[i]? = ar[i]?)
     (hns : (ar'[dst]?.getD 0#32 &&& 0x00800000#32) = 0#32)
     (hng : (ar'[dst]?.getD 0#32 &&& 0x00080000#32) = 0#32)
+    (hsrch : (ar'[dst + 1]?.getD 0#32).toNat = 2)
     (hsz : (ar'[dst + 2]?.getD 0#32).toNat = nsz)
     (hlts : ∀ j < nsz, (ar'[dst + 3 + j]?.getD 0#32).toNat < 2 * ncv)
     (hnd : ((((ar'.drop (dst + 3)).take nsz).map BitVec.toNat).map (· / 2)).Nodup)
@@ -866,29 +864,19 @@ theorem compactArenaPrefix_append {c : FullCfg} {ncv nsz dst : Nat}
   have hnxt_new : fullArenaNextOff ar' (dst + 3 + nsz) dst = dst + 3 + nsz := by
     have h1 : ¬ (dst + 3 > dst + 3 + nsz) := by omega
     unfold fullArenaNextOff; simp [h1, hsz, hns]
-  refine ⟨Or.inr (by omega), hle, fun r hr => ?_, fun r hr => ?_, fun r hr => ?_,
+  refine ⟨Or.inr (by omega), hle, fun r hr => ?_, fun r hr => ?_, fun r hr => ?_, fun r hr => ?_,
     fun r hr j hj => ?_, fun r hr => ?_, fun r hr => ?_⟩
   all_goals rw [hrefs, List.mem_append, List.mem_singleton] at hr
   · rcases hr with hr | rfl
-    · have hwf := hpre.refs_wf r hr
-      rw [hnxts r hr]
+    · have hwf := hpre.refs_wf r hr; rw [hnxts r hr]
       exact ⟨by omega, hwf.2.1, hwf.2.2.1, by omega, Or.inr (by omega)⟩
     · rw [hsz, hnxt_new]; exact ⟨by omega, hnsz, rfl, Nat.le_refl _, Or.inl rfl⟩
-  · rcases hr with hr | rfl
-    · exact hpre.no_shrk r hr
-    · exact hns
-  · rcases hr with hr | rfl
-    · exact hpre.no_garb r hr
-    · exact hng
-  · rcases hr with hr | rfl
-    · exact hpre.lits_lt r hr j hj
-    · rw [hsz] at hj; exact hlts j hj
-  · rcases hr with hr | rfl
-    · exact hpre.nodup r hr
-    · rw [hsz]; exact hnd
-  · rcases hr with hr | rfl
-    · exact hpre.entails r hr
-    · rw [hsz]; exact hent
+  · rcases hr with hr | rfl; exact hpre.no_shrk r hr; exact hns
+  · rcases hr with hr | rfl; exact hpre.no_garb r hr; exact hng
+  · rcases hr with hr | rfl; exact hpre.srch_2 r hr; exact hsrch
+  · rcases hr with hr | rfl; exact hpre.lits_lt r hr j hj; rw [hsz] at hj; exact hlts j hj
+  · rcases hr with hr | rfl; exact hpre.nodup r hr; rw [hsz]; exact hnd
+  · rcases hr with hr | rfl; exact hpre.entails r hr; rw [hsz]; exact hent
 
 theorem compactArenaPrefix_to_ok {c : FullCfg} {ncv : Nat} {inv : List (BitVec 32)}
     {F_cur : List (List Nat)} {k : FullCoreState}
@@ -897,19 +885,19 @@ theorem compactArenaPrefix_to_ok {c : FullCfg} {ncv : Nat} {inv : List (BitVec 3
     CompactArenaOk ncv inv F_cur k := by
   have hle := h.dst_le
   refine ⟨h.dst_ok, fun r hr => ?_, fun r hr => h.no_shrk r hr, fun r hr => h.no_garb r hr,
-    fun r hr l hl => ?_, fun r hr => h.nodup r hr, fun r hr => h.entails r hr⟩
+    fun r hr => h.srch_2 r hr, fun r hr l hl => ?_, fun r hr => h.nodup r hr,
+      fun r hr => h.entails r hr⟩
   · have hwf := h.refs_wf r hr
-    exact ⟨hwf.1, hwf.2.1, by unfold fullArenaClauseSizeCore; exact le_of_eq hwf.2.2.1,
-      hwf.2.2.2.1, hwf.2.2.2.2⟩
+    exact ⟨hwf.1, hwf.2.1, by
+        unfold fullArenaClauseSizeCore; exact le_of_eq hwf.2.2.1, hwf.2.2.2.1, hwf.2.2.2.2⟩
   · have hwf := h.refs_wf r hr
     have hbd : r + 3 + fullArenaClauseSizeCore k r ≤ k.arena.length := by
       unfold fullArenaClauseSizeCore; omega
     obtain ⟨j, hj, rfl⟩ := (mem_fullArenaClauseLitsCore_iff hbd).mp hl
     unfold fullArenaClauseSizeCore at hj
     have hlt := h.lits_lt r hr j hj
-    have hj_lt : r + 3 + j < k.arena.length := by omega
-    rw [List.getElem?_eq_getElem hj_lt, Option.getD_some] at hlt
-    exact hlt
+    rw [List.getElem?_eq_getElem (by
+        omega : r + 3 + j < k.arena.length), Option.getD_some] at hlt; exact hlt
 
 theorem Spec.CompactArenaOk.with_core {ncv : Nat} {inv : List (BitVec 32)}
     {F_cur : List (List Nat)} {k k' : FullCoreState}
@@ -917,13 +905,11 @@ theorem Spec.CompactArenaOk.with_core {ncv : Nat} {inv : List (BitVec 32)}
     (hal : k'.arena_len = k.arena_len) : CompactArenaOk ncv inv F_cur k' := by
   have href : fullArenaClauseRefsCore k' = fullArenaClauseRefsCore k := by
     simp only [fullArenaClauseRefsCore, har, hal]
-  refine ⟨hal ▸ h.len_ok, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro r hr; rw [href] at hr
-    simpa [hal, fullArenaClauseSizeCore, har] using h.refs_wf r hr
-  · intro r hr; rw [href] at hr
-    simpa [fullArenaHdrCore, har] using h.no_shrk r hr
-  · intro r hr; rw [href] at hr
-    simpa [fullArenaHdrCore, har] using h.no_garb r hr
+  refine ⟨hal ▸ h.len_ok, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro r hr; rw [href] at hr; simpa [hal, fullArenaClauseSizeCore, har] using h.refs_wf r hr
+  · intro r hr; rw [href] at hr; simpa [fullArenaHdrCore, har] using h.no_shrk r hr
+  · intro r hr; rw [href] at hr; simpa [fullArenaHdrCore, har] using h.no_garb r hr
+  · intro r hr; rw [href] at hr; simpa [har] using h.srch_2 r hr
   · intro r hr l hl; rw [href] at hr
     simpa [fullArenaClauseLitsCore, fullArenaClauseSizeCore, har] using
       h.lits_lt r hr l (by simpa [fullArenaClauseLitsCore, fullArenaClauseSizeCore, har] using hl)
@@ -1016,7 +1002,33 @@ private theorem compactArena_to_fullArena {c : FullCfg} {ncv : Nat} {inv : List 
   · intro r hr _ l hl; exact hcv ▸ har.lits_lt r hr l hl
   · intro r hr _; exact hent r hr
 
-/-- Builds a full post-compaction `FullWitnessInv` for `stateClausesCore k` from
+private theorem compactUnmapBinSlice_wlp {ncv : Nat} {inv : List (BitVec 32)}
+    {F_cur : List (List Nat)}
+    {k : FullCoreState} {nlit p r : Nat} (h : CompactUnmapBinSliceOk ncv inv F_cur k nlit p r) :
+    watchLargePairs k.wstk p r = [] := by
+  induction h with
+  | empty => rfl
+  | bin hp hfl _ _ _ _ ih =>
+    unfold watchLargePairs; rw [hp, Option.getD_some, ite_eq_right hfl]; exact ih
+
+theorem compactUnmapBinsOk_watchLargePairs_nil {ncv : Nat} {inv : List (BitVec 32)}
+    {F_cur : List (List Nat)}
+    {k : FullCoreState} (h : CompactUnmapBinsOk ncv inv F_cur k) {l : Nat} (hl : l < 2 * ncv) :
+    watchLargePairs k.wstk (fullWatchOffCore k l) (fullWatchSizeCore k l) = [] :=
+  compactUnmapBinSlice_wlp (h.slices l hl)
+
+private theorem compactBcpInv {ncv : Nat} {inv : List (BitVec 32)} {F_cur : List (List Nat)}
+    {k : FullCoreState}
+    (hbin : CompactUnmapBinsOk ncv inv F_cur k) (har : CompactArenaOk ncv inv F_cur k)
+      (hcv : k.cur_vars = ncv) :
+    FullBcpInv k :=
+  ⟨fun r hr _ => ⟨by
+      rw [har.srch_2 r hr]; omega, by have := (har.refs_wf r hr).2.1; rw [har.srch_2 r hr]; omega⟩,
+   fun _ l hl => by
+     rw [compactUnmapBinSlice_wlp (hbin.slices l (hcv ▸ hl))]; exact ⟨List.nodup_nil, fun _ h => by
+         cases h⟩⟩
+
+/-- Builds a post-compaction `FullWitnessInv` for `stateClausesCore k` from
 `CompactUnmapBinsOk` and `CompactArenaOk` at root level (`trail_end = 0`, `cur_level = 0`,
 all `vals = 0#8`). -/
 theorem fullWitnessInv_compact_build {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -1086,27 +1098,22 @@ theorem fullWitnessInv_compact_build {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
     compactArena_to_fullArena har hcv fun r hr =>
       entails_clause_of_cnfOfClauses_mem
         (List.mem_append_right _ (by unfold arenaClausesCore; exact List.mem_map.mpr ⟨r, hr, rfl⟩))
-  exact ⟨⟨hvars_b, hunsat⟩, fun hne => absurd hinc hne, hfa, hwat, by omega,
+  exact ⟨⟨hvars_b, hunsat⟩, fun hne => absurd hinc hne, hfa, hwat, compactBcpInv hbin har hcv, by
+      omega,
     fun _ h => by omega, fun _ _ h => by omega, fun l hl => Or.inl (hvals l (hcv ▸ hl)),
-    fun l hl =>
-      ⟨(fun h1 => by rw [hvals l (hcv ▸ hl)] at h1; cases h1),
-       (fun hex => by obtain ⟨_, hi, _⟩ := hex; omega)⟩,
-    fun l hl =>
-      ⟨(fun h1 => by rw [hvals l (hcv ▸ hl)] at h1; cases h1),
-       (fun hex => by obtain ⟨_, hi, _⟩ := hex; omega)⟩,
-    fun _ h => by omega, fun _ _ _ h => by omega, fun _ _ h2 => by omega,
-    fun _ h => by omega, fun _ h => by omega, fun _ h => by omega,
-    fun L hL => by
-      have : L = 0 := by omega
-      subst this; rw [hft0]; omega,
+    fun l hl => ⟨(fun h1 => by
+        rw [hvals l (hcv ▸ hl)] at h1; cases h1), (fun hex => by obtain ⟨_, hi, _⟩ := hex; omega)⟩,
+    fun l hl => ⟨(fun h1 => by
+        rw [hvals l (hcv ▸ hl)] at h1; cases h1), (fun hex => by obtain ⟨_, hi, _⟩ := hex; omega)⟩,
+    fun _ h => by
+      omega, fun _ _ _ h => by
+        omega, fun _ _ h2 => by omega, fun _ h => by omega, fun _ h => by omega,
+    fun _ h => by omega, fun L hL => by have : L = 0 := (by omega); subst this; rw [hft0]; omega,
     fun L1 L2 _ hL2 => by
-      have : L1 = 0 := by omega
-      have : L2 = 0 := by omega
-      subst L1; subst L2; exact Nat.le_refl _,
-    fun L hL1 hL2 _ _ => by omega,
-    fun L hL1 hL2 => by omega,
-    fun _ h => by omega,
-    fun _ h => by omega⟩
+      have : L1 = 0 := (by
+          omega); have : L2 = 0 := (by omega); subst L1; subst L2; exact Nat.le_refl _,
+    fun L hL1 hL2 _ _ => by
+      omega, fun L hL1 hL2 => by omega, fun _ h => by omega, fun _ h => by omega⟩
 
 /-- Builds a post-compaction `FullWitnessInv` for `[[]]` when `F0.Unsat` (e.g. root empty clause
 discovered during arena compaction). -/
@@ -1119,34 +1126,27 @@ theorem fullWitnessInv_compact_unsat {c : FullCfg} {F0 : CNF Nat} {F_cur : List 
     (hvals : ∀ l < 2 * ncv, k.vals[l]?.getD 0#8 = 0#8) :
     FullWitnessInv c F0 [[]] k := by
   have hwat : ModeWatchesInv [[]] k := by
-    simp only [ModeWatchesInv, hdm, ↓reduceIte]
-    refine ⟨hbin.layout, fun l hl => ?_⟩
+    simp only [ModeWatchesInv, hdm, ↓reduceIte]; refine ⟨hbin.layout, fun l hl => ?_⟩
     exact compactUnmapBinSliceOk_to_watch hcv (hbin.slices l (hcv ▸ hl)) fun cl _ =>
       entails_of_unsat unsat_nil_clauses _
   have hfa : FullArenaClausesInv c [[]] k :=
     compactArena_to_fullArena har hcv fun _ _ => entails_of_unsat unsat_nil_clauses _
   exact ⟨⟨fun _ hc => by simp at hc; subst hc; exact fun _ h => by simp at h, fun _ => hu⟩,
-    fun _ => unsat_nil_clauses, hfa, hwat, by omega,
+    fun _ => unsat_nil_clauses, hfa, hwat, compactBcpInv hbin har hcv, by omega,
     fun _ h => by omega, fun _ _ h => by omega, fun l hl => Or.inl (hvals l (hcv ▸ hl)),
-    fun l hl =>
-      ⟨(fun h1 => by rw [hvals l (hcv ▸ hl)] at h1; cases h1),
-       (fun hex => by obtain ⟨_, hi, _⟩ := hex; omega)⟩,
-    fun l hl =>
-      ⟨(fun h1 => by rw [hvals l (hcv ▸ hl)] at h1; cases h1),
-       (fun hex => by obtain ⟨_, hi, _⟩ := hex; omega)⟩,
-    fun _ h => by omega, fun _ _ _ h => by omega, fun _ _ h2 => by omega,
-    fun _ h => by omega, fun _ h => by omega, fun _ h => by omega,
-    fun L hL => by
-      have : L = 0 := by omega
-      subst this; rw [hft0]; omega,
+    fun l hl => ⟨(fun h1 => by
+        rw [hvals l (hcv ▸ hl)] at h1; cases h1), (fun hex => by obtain ⟨_, hi, _⟩ := hex; omega)⟩,
+    fun l hl => ⟨(fun h1 => by
+        rw [hvals l (hcv ▸ hl)] at h1; cases h1), (fun hex => by obtain ⟨_, hi, _⟩ := hex; omega)⟩,
+    fun _ h => by
+      omega, fun _ _ _ h => by
+        omega, fun _ _ h2 => by omega, fun _ h => by omega, fun _ h => by omega,
+    fun _ h => by omega, fun L hL => by have : L = 0 := (by omega); subst this; rw [hft0]; omega,
     fun L1 L2 _ hL2 => by
-      have : L1 = 0 := by omega
-      have : L2 = 0 := by omega
-      subst L1; subst L2; exact Nat.le_refl _,
-    fun L hL1 hL2 _ _ => by omega,
-    fun L hL1 hL2 => by omega,
-    fun _ h => by omega,
-    fun _ h => by omega⟩
+      have : L1 = 0 := (by
+          omega); have : L2 = 0 := (by omega); subst L1; subst L2; exact Nat.le_refl _,
+    fun L hL1 hL2 _ _ => by
+      omega, fun L hL1 hL2 => by omega, fun _ h => by omega, fun _ h => by omega⟩
 
 /-! ## 5. `FullMem` / `FullM6HdrMem` Focus & Config Compatibility Helpers -/
 

@@ -56,7 +56,7 @@ public theorem curve25519_noBareRelLabel :
 `@[expose]` for `runAttested`'s kernel reduction), shared across all three Curve25519 entries. -/
 @[expose, native_realization] public noncomputable def curve25519Real :
     Realization byteSem curve25519Unit :=
-  realizeLinked curve25519Unit curve25519Cert (Nat.le_refl _)
+  realizeLinked curve25519Unit curve25519Cert (by decide)
     curve25519Img ["mul4x4_limbs", "addMod25519_limbs", "subMod25519_limbs"]
     (ImageOk.of_checkValidNat curve25519Img.valid)
     curve25519Img.hostOf curve25519Img.loaded curve25519_abiClean curve25519_noBareRelLabel

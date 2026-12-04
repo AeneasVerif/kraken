@@ -88,6 +88,7 @@ public theorem kissat_analyze_core_wp_framed (Γ : Env)
       refine wp_loop_inv (ts := [i64])
         (fun (iter, ()) m1 => ∃ cut1 h1 ext1 vs1, cut1 ≤ h1.trail_end.toNat ∧
           h.CfgEq h1 ∧ AnalyzeCutInvW F0 F_cur cut1 hp h1 ext1 vs1 ∧
+          SparseWatchLargePairs0 h1 vs1 ∧
           LearnConflictOkCut F_cur cut1 h1 vs1 ∧ h1.cur_vars = h.cur_vars ∧
           h1.fuel = h.fuel ∧ h1.cur_level.toNat ≤ h.cur_level.toNat ∧
           vs1.work_stk2 = vs.work_stk2 ∧ iter.toNat ≤ iter_lim.toNat ∧
@@ -100,10 +101,11 @@ public theorem kissat_analyze_core_wp_framed (Γ : Env)
             ftactic =>
               exact ⟨h.trail_end.toNat, h, ext, vs, Nat.le_refl _, rfl,
                 ac_sparse_to_cut hpre.sparse_inv,
+                SparseWatchLargePairs0.of_watches hpre.oom_zero hpre.sparse_inv.core.watches,
                 ac_confl_to_cut hpre.sparse_inv.core hpre.conflict_ok,
                 rfl, rfl, Nat.le_refl _, rfl, Nat.zero_le _, hm0⟩)
         (by
-          rintro _ ⟨iter, ⟨⟩⟩ m1 ⟨cut1, h1, ext1, vs1, hcut1_le, hcfg1, hcut1, hcf1, hcv1,
+          rintro _ ⟨iter, ⟨⟩⟩ m1 ⟨cut1, h1, ext1, vs1, hcut1_le, hcfg1, hcut1, hlp1, hcf1, hcv1,
             hfl1, hcl1, hws1, hil1, hm1⟩ ih
           rw [Blocks.get_here]
           sym =>
@@ -114,10 +116,10 @@ public theorem kissat_analyze_core_wp_framed (Γ : Env)
                   exact h1'
                 have hit1_to : (iter + 1#64).toNat = iter.toNat + 1 := bv64_add1_toNat hit_lt
                 refine wp_call_of_spec _ _ (hOneLit (hp, PUnit.unit) m1 _ _
-                  ⟨F0, F_cur, cut1, h1, ext1, vs1, R, hcut1, hcf1, hm1, ?_⟩)
+                  ⟨F0, F_cur, cut1, h1, ext1, vs1, R, hcut1, hlp1, hcf1, hm1, ?_⟩)
                 intro ol h2 vs2 m2 hcfg2 hol hcv2 hfl2 hws2 h20_2 h1_2 h2_2 h0_2 hm2
                 rcases hol with rfl | rfl | rfl | rfl
-                · rcases h0_2 rfl with ⟨cut2, hcut2_le, hcut2, hlvl2, hlle2, hcf2⟩
+                · rcases h0_2 rfl with ⟨cut2, hcut2_le, hcut2, hlvl2, hlle2, hcf2, hlp_imp⟩
                   dsimp only [AnalyzeMem] at hm2
                   sym =>
                     fsteps_nogrp
@@ -145,7 +147,8 @@ public theorem kissat_analyze_core_wp_framed (Γ : Env)
                     · ftactic =>
                         change (AnalyzeMem hp h2 ext1 vs2 ⋆ F hp h2 ⋆ R) m2 at hm2
                         refine wp_call_of_spec _ _ (hDeduce (hp, PUnit.unit) m2 _ _
-                          ⟨F0, F_cur, cut2, h2, ext1, vs2, R, hcut2, hlvl2, hcf2, hm2, ?_⟩)
+                          ⟨F0, F_cur, cut2, h2, ext1, vs2, R, hcut2, hlp_imp hlp1, hlvl2, hcf2,
+                            hm2, ?_⟩)
                         intro dst h3 ext3 vs3 m3 hp3 hm3
                         rcases hp3.ret_cases with rfl | rfl | rfl | rfl
                         · sym =>
@@ -174,7 +177,7 @@ public theorem kissat_analyze_core_wp_framed (Γ : Env)
                                 (hp3.work_stk2_eq.trans (hws2.trans hws1))
                                 (hcl3.symm ▸ hlvl2) ho3 htl1 htlle hnd3 hfals3 htail3 huip3 hent3
                                 hm3 hQ
-                        · rcases hp3.on_2 rfl with ⟨cut3, hcut3_le, hcut3, hcl3, hcf3⟩
+                        · rcases hp3.on_2 rfl with ⟨cut3, hcut3_le, hcut3, hlp3, hcl3, hcf3⟩
                           sym =>
                             fsteps_nogrp
                             ftactic =>
@@ -182,12 +185,16 @@ public theorem kissat_analyze_core_wp_framed (Γ : Env)
                                 (fun () mc => ∃ h3c ext3c vs3c, cut3 ≤ h3c.trail_end.toNat ∧
                                   h.CfgEq h3c ∧ AnalyzeCutInvW F0 F_cur cut3 hp h3c ext3c vs3c ∧
                                   LearnConflictOkCut F_cur cut3 h3c vs3c ∧
-                                  h3c.cur_vars = h.cur_vars ∧ h3c.fuel = h.fuel ∧
-                                  h3c.cur_level.toNat ≤ h.cur_level.toNat ∧
+                                  h3c.cur_vars = h.cur_vars ∧
+                                  h3c.arena_len = h3.arena_len ∧ h3c.dense_mode = h3.dense_mode ∧
+                                  vs3c.arena = vs3.arena ∧ vs3c.watch_vec = vs3.watch_vec ∧
+                                  vs3c.watch_stk = vs3.watch_stk ∧
+                                  h3c.fuel = h.fuel ∧ h3c.cur_level.toNat ≤ h.cur_level.toNat ∧
                                   vs3c.work_stk2 = vs.work_stk2 ∧
                                   (AnalyzeMem hp h3c ext3c vs3c ⋆ F hp h3c ⋆ R) mc)
                                 (fun _ ⟨⟩ mc ⟨h3c, ext3c, vs3c, hcut3c_le, hcfg3c, hcut3c, hcf3c,
-                                    hcv3c, hfl3c, hcl3c, hws3c, hmc⟩ => by
+                                    hcv3c, hal3c, hdm3c, har3c, hwv3c, hws_c, hfl3c, hcl3c,
+                                    hws3c, hmc⟩ => by
                                   rw [Blocks.get_here]
                                   sym =>
                                     fsteps_nogrp
@@ -195,8 +202,11 @@ public theorem kissat_analyze_core_wp_framed (Γ : Env)
                                       have : (iter + 1).toNat = iter.toNat + 1 := hit1_to; omega
                                     ftactic =>
                                       have : (iter + 1).toNat = iter.toNat + 1 := hit1_to
+                                      have hlp3c := SparseWatchLargePairs0.congr
+                                        (hcv3c.trans (hp3.cur_vars_eq.trans (hcv2.trans hcv1)).symm)
+                                        hal3c hdm3c har3c hwv3c hws_c hlp3
                                       exact ⟨cut3, h3c, ext3c, vs3c, hcut3c_le, hcfg3c, hcut3c,
-                                        hcf3c, hcv3c, hfl3c, hcl3c, hws3c, by omega, hmc⟩)
+                                        hlp3c, hcf3c, hcv3c, hfl3c, hcl3c, hws3c, by omega, hmc⟩)
                                 (fun Js hJs =>
                                   ac_post_deduce2_wp Γ hF hUpdTier hRestore hac_lt hcut3_le
                                     (FullHdr.CfgEq.trans (FullHdr.CfgEq.trans hcfg1 hcfg2)

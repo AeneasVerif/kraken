@@ -157,7 +157,7 @@ def constArgSplit : Func [.bool, i64, i64] [i64] := fun _ _ (d, x, y, ()) =>
            (.jump J (.imm false, .var y, ()))
            (.jump J (.var d, .var y, ()))))
 
-theorem constArgSplit_ct : Func.condThreadOpt constArgSplit = fun _ _ (d, x, y, ()) =>
+theorem constArgSplit_ct : Func.condThreadPass constArgSplit = fun _ _ (d, x, y, ()) =>
     .group (sig := [[i64], [i64]])
       (fun _ =>
         .cons (fun (v, ()) =>

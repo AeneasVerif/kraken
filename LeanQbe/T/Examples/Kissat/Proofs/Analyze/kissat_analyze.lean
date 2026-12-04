@@ -68,7 +68,7 @@ public theorem kissat_analyze_wp_framed (Γ : Env)
             ftactic =>
               refine wp_call_of_spec _ _ (hAnaCore (hp, ()) m2 _ X ?_)
               have hpre2 : AnalyzePre F0 F_cur hp h ext2 vs :=
-                ⟨{ hpre.sparse_inv with m6 := hm6_2 }, hpre.conflict_ok⟩
+                ⟨hpre.oom_zero, { hpre.sparse_inv with m6 := hm6_2 }, hpre.conflict_ok⟩
               exact ⟨F0, F_cur, h, ext2, vs, R, hpre2, hm2,
                 fun r h' ext' vs' m' hpst hm' => hQ r h' ext' vs' m' hpst hm'⟩
         · intro _ hJp

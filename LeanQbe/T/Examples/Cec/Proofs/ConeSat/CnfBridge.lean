@@ -286,7 +286,7 @@ private theorem gateCls_sat {s : CecCtxState} {newW : List (BitVec 64)}
   rcases haig with ⟨hwf, hnpi, hnewlen, hle_cap, hcap_bd, _, hgates⟩
   rcases hinv with ⟨_, _, _, hpm, _, hmap, _, _, _⟩
   have hcn : cecMaxNodesNat = 0x04000000 := rfl
-  have hco : cecMaxOutNat = 65536 := rfl
+  have hco : cecMaxOutNat = 1048576 := rfl
   have hcap_lt : s.new_cap.toNat < 0xFFFFFFFF := by omega
   have hnv_lt : nv < 0x80000000 := by
     have := hpm.2.2.1; have := hpm.2.2.2; omega
@@ -361,7 +361,7 @@ private theorem targetCls_sat {s : CecCtxState} {newW : List (BitVec 64)}
   rcases haig with ⟨_, _, _, _, hcap_bd, _, _⟩
   rcases hinv with ⟨_, _, _, hpm, _, _, hmap_lhs, hmap_rhs, _⟩
   have hcn : cecMaxNodesNat = 0x04000000 := rfl
-  have hco : cecMaxOutNat = 65536 := rfl
+  have hco : cecMaxOutNat = 1048576 := rfl
   have hcap_lt : s.new_cap.toNat < 0xFFFFFFFF := by omega
   have hnv_lt : nv < 0x80000000 := by
     have := hpm.2.2.1; have := hpm.2.2.2; omega

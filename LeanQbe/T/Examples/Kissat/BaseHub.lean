@@ -129,6 +129,7 @@ public import LeanQbe.T.Examples.Kissat.PlainAnalyzeLemmas
 public import LeanQbe.T.Examples.Kissat.PlainAnalyzeLemmas1
 public import LeanQbe.T.Examples.Kissat.PlainArena
 public import LeanQbe.T.Examples.Kissat.PlainArena1
+public import LeanQbe.T.Examples.Kissat.PlainFlat
 public import LeanQbe.T.Examples.Kissat.PlainHeurLemmas
 public import LeanQbe.T.Examples.Kissat.PlainHeurLemmas1
 public import LeanQbe.T.Examples.Kissat.PlainIngestLemmas
@@ -319,6 +320,7 @@ public import LeanQbe.T.Examples.Kissat.Proof.Forward.Wp4
 public import LeanQbe.T.Examples.Kissat.Proof.Full
 public import LeanQbe.T.Examples.Kissat.Proof.FullNv
 public import LeanQbe.T.Examples.Kissat.Proof.FullNvCec
+public import LeanQbe.T.Examples.Kissat.Proof.FullNvPhp
 public import LeanQbe.T.Examples.Kissat.Proof.Gates.Cert
 public import LeanQbe.T.Examples.Kissat.Proof.Gates.ShimG1
 public import LeanQbe.T.Examples.Kissat.Proof.Gates.ShimG2

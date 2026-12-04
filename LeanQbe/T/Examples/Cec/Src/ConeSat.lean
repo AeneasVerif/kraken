@@ -160,11 +160,12 @@ void cec_fill_gate_lits(const u64 *aig, const u32 *n2l, u32 nd, u32 *lits) {
   lits[2] = b_loc;
 }
 
-bool cec_cone_refute_kitten(CecCtx *cx, u32 lhs, u32 rhs, u32 n_cone, u32 nv) {
+bool cec_cone_refute_kitten(CecCtx *cx, u32 lhs, u32 rhs, u32 n_cone, u32 nv, u64 tick_lim) {
   if (cx->kitten_ok == 0u || nv == 0u || nv > cx->kitten_max_v || nv > CEC_K6_MAX_V) {
     return false;
   }
   u64 kh = cx->kissat_hdr;
+  *(u64 *)(kh + CEC_KISSAT_FUEL_OFF) = CEC_KITTEN_QUERY_FUEL;
   u32 *gu = (u32 *)(*(u64 *)(kh + CEC_KISSAT_GLUE_USED_OFF));
   gu[33] = 0xFFFFFFFFu;
   kitten_init(kh, nv);
@@ -188,14 +189,14 @@ bool cec_cone_refute_kitten(CecCtx *cx, u32 lhs, u32 rhs, u32 n_cone, u32 nv) {
   if (rhs <= 1u) {
     lits[0] = tl ^ (rhs & 1u);
     if (!kitten_add_clause(kh, lits, 1u)) { return false; }
-    return kitten_solve(kh, CEC_K6_TICK_LIM) == CEC_ACCEPT;
+    return kitten_solve(kh, tick_lim) == CEC_ACCEPT;
   }
   u32 rl = (n2l[rhs >> 1] << 1) | (rhs & 1u);
   lits[0] = tl; lits[1] = rl;
   if (!kitten_add_clause(kh, lits, 2u)) { return false; }
   lits[0] = tl ^ 1u; lits[1] = rl ^ 1u;
   if (!kitten_add_clause(kh, lits, 2u)) { return false; }
-  return kitten_solve(kh, CEC_K6_TICK_LIM) == CEC_ACCEPT;
+  return kitten_solve(kh, tick_lim) == CEC_ACCEPT;
 }
 
 u64 cec_cone_dimacs_bytes(CecCtx *cx, u32 lhs, u32 rhs, u32 n_cone, u32 nv) {
@@ -275,7 +276,7 @@ bool cec_cone_refute_kissat(CecCtx *cx, u32 lhs, u32 rhs, u32 n_cone, u32 nv) {
   return res == CEC_ACCEPT;
 }
 
-bool cec_cone_refute(CecCtx *cx, u32 lhs, u32 rhs, u32 n_cone) {
+bool cec_cone_refute(CecCtx *cx, u32 lhs, u32 rhs, u32 n_cone, u64 tick_lim) {
   if (lhs == rhs) { return true; }
   if (lhs == (rhs ^ 1u)) { return false; }
   u32 a = lhs;
@@ -287,7 +288,7 @@ bool cec_cone_refute(CecCtx *cx, u32 lhs, u32 rhs, u32 n_cone) {
   u32 nv = 0u;
   C0_TIE2(ok, nv, cec_assign_cone_vars(cx, a, b, n_cone));
   if (!ok) { return false; }
-  bool refuted = cec_cone_refute_kitten(cx, a, b, n_cone, nv);
+  bool refuted = cec_cone_refute_kitten(cx, a, b, n_cone, nv, tick_lim);
   if (!refuted) {
     refuted = cec_cone_refute_kissat(cx, a, b, n_cone, nv);
   }
@@ -297,20 +298,22 @@ bool cec_cone_refute(CecCtx *cx, u32 lhs, u32 rhs, u32 n_cone) {
 
 bool cec_check_equiv_sat(CecCtx *cx, u32 target, u32 ref_lit, u32 flags, u32 n_cone) {
   if (target <= cx->n_pi || target >= cx->cur) { return false; }
+  u32 ref_is_orig = flags & 1u;
+  u64 tick_lim = (u64)(flags >> 1);
+  if (tick_lim == 0ULL) { tick_lim = CEC_K6_TICK_LIM; }
+  else if (tick_lim > CEC_K6_TICK_MAX) { tick_lim = CEC_K6_TICK_MAX; }
   u32 r_w = 0u;
   u32 *sub = (u32 *)cx->subst;
-  if (flags == 0u) {
+  if (ref_is_orig == 0u) {
     if ((ref_lit >> 1) >= cx->new_len) { return false; }
     r_w = ref_lit;
-  } else if (flags == 1u) {
+  } else {
     if ((ref_lit >> 1) >= cx->cur) { return false; }
     r_w = cec_subst_lit(sub, ref_lit);
-  } else {
-    return false;
   }
   if (!cec_read_cone(cx, n_cone)) { return false; }
   u32 t_w = sub[target];
-  if (!cec_cone_refute(cx, t_w, r_w, n_cone)) { return false; }
+  if (!cec_cone_refute(cx, t_w, r_w, n_cone, tick_lim)) { return false; }
   sub[target] = r_w;
   return true;
 }
@@ -340,7 +343,7 @@ bool cec_check_output_sat(CecCtx *cx, u32 n_cone) {
   u32 acc = cec_fold_miter_xor(cx);
   if (acc == CEC_NONE) { return false; }
   if (!cec_read_cone(cx, n_cone)) { return false; }
-  if (!cec_cone_refute(cx, acc, 0u, n_cone)) { return false; }
+  if (!cec_cone_refute(cx, acc, 0u, n_cone, CEC_K6_TICK_LIM)) { return false; }
   cx->out_ok = 1u;
   return true;
 }

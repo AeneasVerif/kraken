@@ -147,10 +147,15 @@ theorem x64UniformLayout_small (p : List Directive) (h : x64ProgSmall p = true) 
 
 /-! ## 3. Concrete Initial Machine State (`x64Init : TargetInit x64Target 2048 8192`) -/
 
+/-- `n`-byte zero stack below `rsp = sp0`, return address `ra` at `sp0`, and payload `bs`
+at `sp0 + 8`. -/
+@[expose] def x64InitMemAt (sp0 : BitVec 64) (n : Nat) (ra : Int64) (bs : List UInt8) : Mem 64 :=
+  ((stackZeros n ++ Int.toBytes 8 ra.toBitVec.toInt) ++ bs).At (sp0 - BitVec.ofNat 64 n)
+
 /-- `n`-byte zero stack below `rsp = 0x0ff8`, return address `ra` at `0x0ff8`, and payload `bs`
 at `0x1000`. -/
 @[expose] def x64InitMem (n : Nat) (ra : Int64) (bs : List UInt8) : Mem 64 :=
-  ((stackZeros n ++ Int.toBytes 8 ra.toBitVec.toInt) ++ bs).At (0x0ff8#64 - BitVec.ofNat 64 n)
+  x64InitMemAt 0x0ff8#64 n ra bs
 
 theorem x64InitMem_entry (n : Nat) (ra : Int64) (bs : List UInt8)
     (hn : n ≤ 2048) (hbs : bs.length ≤ 8192) :
@@ -198,15 +203,20 @@ theorem x64InitMem_entry (n : Nat) (ra : Int64) (bs : List UInt8)
   | .bits _, v => v.setWidth 64
   | _, _ => 0
 
-/-- Populate SysV x64 GPR and vector argument registers with `rsp = 0x0ff8`. -/
-@[expose] def setX64AbiRegs :
+/-- Populate SysV x64 GPR and vector argument registers with `rsp = sp0`. -/
+@[expose] def setX64AbiRegsAt (sp0 : BitVec 64) :
     {ts : List Ty} → Tup (AbiReg Reg64 RegMm) ts → Tup Val ts → Reg64s × RegZmms
-  | [], _, _ => ({ rsp := 0x0ff8 }, {})
+  | [], _, _ => ({ rsp := UInt64.ofBitVec sp0 }, {})
   | t :: _, (loc, locs), (v, vs) =>
-    let p := setX64AbiRegs locs vs
+    let p := setX64AbiRegsAt sp0 locs vs
     match loc with
     | .gpr r => (p.1.set64 r (valToGpr t v), p.2)
     | .vec vr => (p.1, p.2.set512 vr ((toBits t v).setWidth 512))
+
+/-- Populate SysV x64 GPR and vector argument registers with `rsp = 0x0ff8`. -/
+@[expose] def setX64AbiRegs :
+    {ts : List Ty} → Tup (AbiReg Reg64 RegMm) ts → Tup Val ts → Reg64s × RegZmms :=
+  setX64AbiRegsAt 0x0ff8#64
 
 private theorem x64AbiVec_size_le_512 {a b : Ty} (h : x64Vec.isAbiVec (.pair a b) = true) :
     (Ty.pair a b).size ≤ 512 := by
@@ -264,25 +274,25 @@ private theorem x64AssignSig_cons {t : Ty} {ts : List Ty} {loc : AbiReg Reg64 Re
         exact ⟨vs', a, b, rfl, rfl, h', x64AbiVec_size_le_512 ‹_›⟩
       · cases h
 
-private theorem setX64AbiRegs_get_rsp :
+theorem setX64AbiRegsAt_get_rsp (sp0 : BitVec 64) :
     ∀ {ts : List Ty} {locs : Tup (AbiReg Reg64 RegMm) ts} {args : Tup Val ts}
       {gs : List Reg64} {vs : List RegMm},
       .rsp ∉ gs → x64Target.toIsa.assignSig ts gs vs = some locs →
-      (setX64AbiRegs locs args).1.get64 .rsp = 0x0ff8#64
-  | [], (), (), _, _, _, _ => rfl
+      (setX64AbiRegsAt sp0 locs args).1.get64 .rsp = sp0
+  | [], (), (), _, _, _, _ => by simp [setX64AbiRegsAt, Reg64s.get64]
   | t :: ts, (loc, locs), (v, vs), gs, vs', hrsp, h => by
     have hc := x64AssignSig_cons h
     cases loc with
     | gpr r =>
       obtain ⟨gs', rfl, h', _⟩ := hc
       have hne : r ≠ .rsp := fun e => hrsp (e ▸ List.mem_cons_self)
-      dsimp only [setX64AbiRegs]
+      dsimp only [setX64AbiRegsAt]
       rw [Reg64s.get64_set64_of_ne _ _ _ _ hne]
-      exact setX64AbiRegs_get_rsp (fun hm => hrsp (List.mem_cons_of_mem _ hm)) h'
+      exact setX64AbiRegsAt_get_rsp sp0 (fun hm => hrsp (List.mem_cons_of_mem _ hm)) h'
     | vec vr =>
       obtain ⟨vs'', _, _, rfl, rfl, h', _⟩ := hc
-      dsimp only [setX64AbiRegs]
-      exact setX64AbiRegs_get_rsp hrsp h'
+      dsimp only [setX64AbiRegsAt]
+      exact setX64AbiRegsAt_get_rsp sp0 hrsp h'
 
 private theorem x64Abi_frame {g g' : Reg64s} {vf vf' : RegZmms} :
     ∀ {ts : List Ty} {locs : Tup (AbiReg Reg64 RegMm) ts} {args : Tup Val ts}
@@ -310,13 +320,13 @@ private theorem x64Abi_frame {g g' : Reg64s} {vf vf' : RegZmms} :
         exact .cons (by simpa [hv vr List.mem_cons_self] using h1)
           (x64Abi_frame hg (fun x hm => hv x (List.mem_cons_of_mem _ hm)) h' h2)
 
-private theorem setX64AbiRegs_holds :
+theorem setX64AbiRegsAt_holds (sp0 : BitVec 64) :
     ∀ {ts : List Ty} {locs : Tup (AbiReg Reg64 RegMm) ts} {args : Tup Val ts}
       {gs : List Reg64} {vs : List RegMm},
       gs.Nodup → vs.Nodup → x64Target.toIsa.assignSig ts gs vs = some locs →
       TRel (fun t loc val => match loc with
-        | .gpr r => AbiGprHolds ((setX64AbiRegs locs args).1.get64 r) t val
-        | .vec vr => VecHolds ((setX64AbiRegs locs args).2.get512 vr) t val) locs args
+        | .gpr r => AbiGprHolds ((setX64AbiRegsAt sp0 locs args).1.get64 r) t val
+        | .vec vr => VecHolds ((setX64AbiRegsAt sp0 locs args).2.get512 vr) t val) locs args
   | [], (), (), _, _, _, _, _ => .nil
   | t :: ts, (loc, locs), (v, vs), gs, vs', hgs, hvs, h => by
     have hc := x64AssignSig_cons h
@@ -326,41 +336,50 @@ private theorem setX64AbiRegs_holds :
       obtain ⟨hnmem, hgs'⟩ := List.nodup_cons.mp hgs
       have hhead :
           AbiGprHolds
-            ((setX64AbiRegs (ts := t :: ts) (AbiReg.gpr r, locs) (v, vs)).1.get64 r) t v := by
+            ((setX64AbiRegsAt sp0 (ts := t :: ts) (AbiReg.gpr r, locs) (v, vs)).1.get64 r)
+            t v := by
         rcases hty with rfl | ⟨n, rfl, hn⟩
-        · dsimp only [setX64AbiRegs, valToGpr, AbiGprHolds]
+        · dsimp only [setX64AbiRegsAt, valToGpr, AbiGprHolds]
           simp
-        · dsimp only [setX64AbiRegs, valToGpr, AbiGprHolds]
+        · dsimp only [setX64AbiRegsAt, valToGpr, AbiGprHolds]
           simp [hn]
-      refine .cons hhead (x64Abi_frame ?_ (fun _ _ => rfl) h' (setX64AbiRegs_holds hgs' hvs h'))
+      refine .cons hhead
+        (x64Abi_frame ?_ (fun _ _ => rfl) h' (setX64AbiRegsAt_holds sp0 hgs' hvs h'))
       intro x hx
-      dsimp only [setX64AbiRegs]
+      dsimp only [setX64AbiRegsAt]
       exact Reg64s.get64_set64_of_ne _ _ _ _ (fun e => hnmem (e ▸ hx))
     | vec vr =>
       obtain ⟨vs'', a, b, rfl, rfl, h', hsz⟩ := hc
       obtain ⟨hnmem, hvs'⟩ := List.nodup_cons.mp hvs
       have hhead :
           VecHolds
-            ((setX64AbiRegs (ts := .pair a b :: ts)
+            ((setX64AbiRegsAt sp0 (ts := .pair a b :: ts)
               (AbiReg.vec vr, locs) (v, vs)).2.get512 vr)
             (.pair a b) v := by
-        dsimp only [setX64AbiRegs, VecHolds]
+        dsimp only [setX64AbiRegsAt, VecHolds]
         simp only [RegZmms.get512_set512_same, hsz, true_and]
         exact x64SetWidth_512_cancel hsz (toBits (.pair a b) v)
-      refine .cons hhead (x64Abi_frame (fun _ _ => rfl) ?_ h' (setX64AbiRegs_holds hgs hvs' h'))
+      refine .cons hhead
+        (x64Abi_frame (fun _ _ => rfl) ?_ h' (setX64AbiRegsAt_holds sp0 hgs hvs' h'))
       intro x hx
-      dsimp only [setX64AbiRegs]
+      dsimp only [setX64AbiRegsAt]
       exact RegZmms.get512_set512_of_ne _ (fun (e : vr = x) => hnmem (e ▸ hx)) _
+
+/-- Concrete initial `MachineData` with `n`-byte stack below `sp0`, return address `0x1234` at
+`sp0`, payload `bs` at `sp0 + 8`, and SysV ABI argument registers populated from `args`. -/
+@[expose] def x64InitStateAt (sp0 : BitVec 64) (n : Nat) (bs : List UInt8) {as : List Ty}
+    (args : Tup Val as) : MachineData :=
+  let rv :=
+    match x64Target.toIsa.assignArgs as with
+    | some locs => setX64AbiRegsAt sp0 locs args
+    | none => ({ rsp := UInt64.ofBitVec sp0 }, {})
+  { regs := rv.1, zmms := rv.2, dmem := x64InitMemAt sp0 n 0x1234 bs }
 
 /-- Concrete initial `MachineData` with `n`-byte stack, return address `0x1234` at `0x0ff8#64`,
 payload `bs` at `0x1000#64`, and SysV ABI argument registers populated from `args`. -/
 @[expose] def x64InitState (n : Nat) (bs : List UInt8) {as : List Ty} (args : Tup Val as) :
     MachineData :=
-  let rv :=
-    match x64Target.toIsa.assignArgs as with
-    | some locs => setX64AbiRegs locs args
-    | none => ({ rsp := 0x0ff8 }, {})
-  { regs := rv.1, zmms := rv.2, dmem := x64InitMem n 0x1234 bs }
+  x64InitStateAt 0x0ff8#64 n bs args
 
 private theorem trel_x64_imp {P Q : ∀ t, AbiReg Reg64 RegMm t → Val t → Prop}
     (h : ∀ t a v, P t a v → Q t a v) :
@@ -369,6 +388,23 @@ private theorem trel_x64_imp {P Q : ∀ t, AbiReg Reg64 RegMm t → Val t → Pr
   | [], _, _, .nil => .nil
   | _ :: _, _, _, .cons hx hxs => .cons (h _ _ _ hx) (trel_x64_imp h hxs)
 
+theorem x64InitStateAt_get_sp (sp0 : BitVec 64) (n : Nat) (bs : List UInt8) {as : List Ty}
+    (args : Tup Val as) :
+    x64Target.mach.getGpr (x64InitStateAt sp0 n bs args) x64Target.frame.sp = sp0 := by
+  dsimp only [x64Target, x64Mach, x64InitStateAt]
+  cases h : x64Target.toIsa.assignArgs as with
+  | none => simp [Reg64s.get64]
+  | some locs => exact setX64AbiRegsAt_get_rsp sp0 (by simp) h
+
+theorem x64InitStateAt_argsIn (sp0 : BitVec 64) (n : Nat) (bs : List UInt8) {as : List Ty}
+    (args : Tup Val as) (his : (x64Target.toIsa.assignArgs as).isSome) :
+    x64Target.ArgsIn args (x64InitStateAt sp0 n bs args) := by
+  obtain ⟨locs, hlocs⟩ := Option.isSome_iff_exists.mp his
+  refine ⟨locs, hlocs, ?_⟩
+  dsimp only [x64InitStateAt]; rw [hlocs]; dsimp only
+  exact trel_x64_imp (fun t loc v h => by cases loc <;> exact h)
+    (setX64AbiRegsAt_holds sp0 (by simp) (by simp) hlocs)
+
 /-- Closed concrete execution harness for `x64Target` (`sp0 = 0x0ff8#64`, `ra0 = 0x1234`). -/
 @[expose] def x64Init : TargetInit x64Target 2048 8192 where
   sp0 := 0x0ff8#64
@@ -376,18 +412,8 @@ private theorem trel_x64_imp {P Q : ∀ t, AbiReg Reg64 RegMm t → Val t → Pr
   ret0 := .rax
   arg0 := .rdi
   initState := x64InitState
-  get_sp := fun n bs {as} args => by
-    dsimp only [x64Target, x64Mach, x64InitState]
-    cases h : x64Target.toIsa.assignArgs as with
-    | none => rfl
-    | some locs =>
-      exact setX64AbiRegs_get_rsp (by simp) h
-  argsIn := fun n bs {as} args his => by
-    obtain ⟨locs, hlocs⟩ := Option.isSome_iff_exists.mp his
-    refine ⟨locs, hlocs, ?_⟩
-    dsimp only [x64InitState]; rw [hlocs]; dsimp only
-    exact trel_x64_imp (fun t loc v h => by cases loc <;> exact h)
-      (setX64AbiRegs_holds (by simp) (by simp) hlocs)
+  get_sp := x64InitStateAt_get_sp 0x0ff8#64
+  argsIn := x64InitStateAt_argsIn 0x0ff8#64
   raReg _ _ := by intros; trivial
   spEntry := by dsimp only [x64Target, x64FrameTarget, x64FramePreds]; decide
   mem_entry n bs {_} _ hn hbs := x64InitMem_entry n 0x1234 bs hn hbs

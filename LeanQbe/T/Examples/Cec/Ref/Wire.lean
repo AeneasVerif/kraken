@@ -13,10 +13,10 @@ public import LeanQbe.T.Examples.Cec.Ref.Miter
 Defines the cleanly separated two-buffer wire format for CEC v2:
 - Immutable problem buffer `CEC2` (`parseCecProb`):
   `[magic=0x32434543, ver=2, n_pi, n_gates, n_out]`
-  (`20 B`, zero `n_ops`/`opsPos`) + topological gates + output pairs (`1 ≤ n_out ≤ 65536`).
+  (`20 B`, zero `n_ops`/`opsPos`) + topological gates + output pairs (`1 ≤ n_out ≤ 1048576`).
 - Untrusted guidance stream `CEH2` (`parseCecHints`): `[magic=0x32484543, n_ops]` followed by
   length-prefixed `[tag:u32, len:u32, payload...]` records (`STRASH`, `EQUIV_SAT`, `EQUIV_ART_CUT`,
-  `OUTPUT_SAT`, `CEX_PI`) — zero LRAT opcodes.
+  `OUTPUT_SAT`, `CEX_PI`, `EQUIV_SIM`) — zero LRAT opcodes.
 
 Strictly pure (`0` theorems/lemmas, `P-Ref = 0`, `0` C0/WP/Proof imports).
 -/
@@ -40,10 +40,12 @@ def ceh2Magic : UInt32 := 0x32484543
 
 /-- Maximum node count (`orig_len < 2^26`). -/
 def cecMaxNodes : Nat := 0x04000000
-/-- Maximum output pair count (`1 ≤ n_out ≤ 65536`). -/
-def cecMaxOut : Nat := 65536
+/-- Maximum output pair count (`1 ≤ n_out ≤ 1048576`). -/
+def cecMaxOut : Nat := 1048576
 /-- Maximum ARiSCA cut width (`1 ≤ w ≤ 128`). -/
 def cecMaxArtWidth : Nat := 128
+/-- Maximum exhaustive cut-simulation width (`k ≤ 12`). -/
+def cecSimMaxCut : Nat := 12
 
 /-- `CEH2` opcode: advance structural hashing up to `stop_node`. -/
 def cecOpStrash : UInt32 := 1
@@ -55,6 +57,8 @@ def cecOpEquivArtCut : UInt32 := 3
 def cecOpOutputSat : UInt32 := 4
 /-- `CEH2` opcode: verify a candidate primary-input counterexample on `orig`. -/
 def cecOpCexPi : UInt32 := 5
+/-- `CEH2` opcode: verify `t = r` on a local cut-cone (`k ≤ 12`) via 64-bit truth-table sim. -/
+def cecOpEquivSim : UInt32 := 6
 
 /-- Return code for parse failure, OOM, fuel limit, or rejected check. -/
 def cecReject : UInt64 := 0
@@ -189,6 +193,7 @@ inductive Ceh2Op where
   | equivArtCut (lhs rhs : List UInt32) (cutNodes cone origTargets : List Nat)
   | outputSat (cone : List Nat)
   | cexPi (piBits : Array UInt32)
+  | equivSim (target : Nat) (refLit flags : UInt32) (cutNodes cone : List Nat)
   deriving Repr, DecidableEq
 
 /-- Decode one length-prefixed `CEH2` payload (`tag`, `payload` slice of exact byte length). -/
@@ -257,6 +262,24 @@ def parseCeh2Payload (tag : UInt32) (payload : List UInt8) : Option Ceh2Op :=
         match rd32List payload nWords p1 #[] with
         | some (words, _) => some (.cexPi words)
         | none => none
+      else none
+  else if tag == cecOpEquivSim then
+    match rd32List payload 5 0 #[] with
+    | none => none
+    | some (hdr, p1) =>
+      let target := (hdr.getD 0 0).toNat
+      let refLit := hdr.getD 1 0
+      let flags := hdr.getD 2 0
+      let nCut := (hdr.getD 3 0).toNat
+      let nCone := (hdr.getD 4 0).toNat
+      if nCut ≤ cecSimMaxCut && payload.length == 20 + 4 * (nCut + nCone) then
+        match rdNatList payload nCut p1 [] with
+        | none => none
+        | some (cutNodes, p2) =>
+          match rdNatList payload nCone p2 [] with
+          | none => none
+          | some (cone, _) =>
+            some (.equivSim target refLit flags cutNodes cone)
       else none
   else
     none
@@ -328,6 +351,9 @@ def encodeCeh2Op : Ceh2Op → List UInt8
     encodeCeh2Record cecOpOutputSat ([cone.length] ++ cone)
   | .cexPi piBits =>
     encodeCeh2Record cecOpCexPi ([piBits.size] ++ piBits.toList.map UInt32.toNat)
+  | .equivSim target refLit flags cutNodes cone =>
+    encodeCeh2Record cecOpEquivSim
+      ([target, refLit.toNat, flags.toNat, cutNodes.length, cone.length] ++ cutNodes ++ cone)
 
 /-- Encode a `CEH2` guidance stream from a list of `Ceh2Op` records. -/
 def encodeCecHints (ops : List Ceh2Op) : List UInt8 :=

@@ -19,8 +19,8 @@ open LeanQbe.T.Examples.Cec.Spec
 open LeanQbe.T.Examples.Bitblast.Ref
 
 /-- Three-tier (Tier 0 O(1) -> Tier 1 Kitten -> Tier 2 Kissat) cone refutation contract. -/
-@[expose] public def cecConeRefuteSpec : Spec [i64, i32, i32, i32] [.bool] :=
-  fun (cxPtr, lhs, rhs, nCone, ()) m Q _ =>
+@[expose] public def cecConeRefuteSpec : Spec [i64, i32, i32, i32, i64] [.bool] :=
+  fun (cxPtr, lhs, rhs, nCone, _tickLim, ()) m Q _ =>
     ∃ (s : CecCtxState) (newW : List (BitVec 64)) (n2l l2n cone lits : List (BitVec 32))
       (dimBs : List UInt8) (ng : Aig) (R : Mem 64 → Prop),
       cxPtr = s.work_base ∧

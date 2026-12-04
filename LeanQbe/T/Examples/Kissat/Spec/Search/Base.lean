@@ -124,6 +124,7 @@ independent of whether the enclosing footprint is `preprocessArrs` (`39`) or `se
 structure SearchSparseInvW (F0 : CNF Nat) (F_cur : List (List Nat))
     (h : FullHdr) (vs : ArrVals) : Prop where
   witness : CoreWitnessInv F0 F_cur h vs
+  watch_ok : DenseWatchLargeOk h vs
   frame_dec_ok : SearchFrameDecOk h vs.frame_dec
   marks_clear : MarksClear h vs
   arena_nodup : ArenaVarsNodup h.arena_len.toNat vs.arena

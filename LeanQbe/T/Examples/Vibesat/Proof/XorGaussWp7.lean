@@ -405,8 +405,8 @@ public theorem vg_commit_tail_wp {Γ : Env}
     c0_hfast
     · refine wp_call_of_spec (as := [i64]) (bs := [i64]) _ _ ?_
       refine hProp _ _ _ _ ⟨c, F0, F_cur, ext, s, wasmMemBytes memBase wmem ⋆ R,
-        rfl, hInv.cfgOk, hInv.extOk, hInv.sparseW.1, hInv.sparseW.2.1, hInv.sparseW.2.2.2.2.2,
-        sep_cast hm (by ac_rfl), ?_⟩
+        rfl, hInv.cfgOk, hInv.extOk, hInv.sparseW.1, hInv.sparseW.2.1, hInv.sparseW.2.2.2.1,
+        hInv.sparseW.2.2.2.2.2, sep_cast hm (by ac_rfl), ?_⟩
       intro r ext' vals' flags' lvl' rsns' trl' tp' te' prop' unass' unfl' wvec' arena' wstk'
         wlen' wu' fuel' ctype' cref' c0' c1' oom' sc' m' s' hExtOk' hInit' hLen' hWit'
         hTrExt hRsns hPerm hProbePres hRedRefs hDelLen hSc0 hDel0 hFuelLe hrCases
@@ -568,15 +568,15 @@ private theorem vg_commit_add_bin_step_wp {Γ : Env}
   · have hm0 := m6Wasm_to_full hm
     refine wp_call_of_spec (as := [i64, i32, i32]) (bs := [i64]) _ _ ?_
     refine hAddB _ _ _ _ ⟨c, F0, F_cur, s,
-      (m6ExtMem (m6ExtAddr c.hdr) ext ⋆ wasmMemBytes memBase wmem ⋆ R),
-      rfl, hInv.sparseW.1, hInv.sparseW.2.1, hLev, fun _ _ => hEnt, hm0, ?_⟩
+      (m6ExtMem (m6ExtAddr c.hdr) ext ⋆ wasmMemBytes memBase wmem ⋆ R), rfl, hInv.sparseW.1,
+      ⟨s.core.oom, fun _ => rfl, hInv.sparseW.2.1⟩, hLev, fun _ _ => hEnt, hm0, ?_⟩
     intro r _vals' _flags' _lvl' _rsns' _trl' _tp' _te' _unass' _unfl'
       _wvec' _wstk' _wlen' _wu' _nb' _oom' _inc' _phases' _wsort' m' _s'
-      hLen' hWit' hr h20 _h2 hm'
+      hLen' _hWitEx' hWitPres' hr h20 _h2 hm'
+    have hWit' := hWitPres' hInv.sparseW.2.1
     dsimp only at hLen' hWit' hm' ⊢
     have hInv' : FullM6HdrInvW c F0 F_cur ext _ :=
-      fullM6HdrInvW_pres_arena hInv hLen' hWit' rfl rfl rfl rfl ⟨rfl, rfl⟩
-        hInv.sparseW.2.2.2.2.2
+      fullM6HdrInvW_pres_arena hInv hLen' hWit' rfl rfl rfl rfl ⟨rfl, rfl⟩ hInv.sparseW.2.2.2.2.2
     have hm'W := full_to_m6Wasm hm'
     c0_hfast
     · exact hExit 20#64 _ m' hInv'.toInv (Or.inr rfl) hLev (Nat.le_refl _)
@@ -641,15 +641,15 @@ public theorem vg_commit_case_unit_wp {Γ : Env}
   have hm0 := m6Wasm_to_full hm
   refine wp_call_of_spec (as := [i64, i32]) (bs := [.bool]) _ _ ?_
   refine hAddU _ _ _ _ ⟨c, F0, F_cur, s,
-    (m6ExtMem (m6ExtAddr c.hdr) ext ⋆ wasmMemBytes memBase wmem ⋆ R),
-      rfl, hInv.sparseW.1, hInv.sparseW.2.1, fun _ => hEnt, hm0, ?_⟩
+    (m6ExtMem (m6ExtAddr c.hdr) ext ⋆ wasmMemBytes memBase wmem ⋆ R), rfl, hInv.sparseW.1,
+    ⟨s.core.oom, fun _ => rfl, hInv.sparseW.2.1⟩, fun _ => hEnt, hm0, ?_⟩
   intro ok _vals' _flags' _lvl' _rsns' _trl' _tp' _te' _prop' cl' _unass' _unfl' inc'
     _phases' _ta' _ba' _pt' _pb' _hp' _ps' _hl' _qsi' _qss' m' _s'
-    hLen' hWit' hCl' hFalse1 _hFalse2 hm'
+    hLen' _hWitEx' hWitPres' hCl' hFalse1 _hFalse2 hm'
+  have hWit' := hWitPres' hInv.sparseW.2.1
   dsimp only at hLen' hWit' hm' ⊢
   have hInv' : FullM6HdrInvW c F0 F_cur ext _ :=
-    fullM6HdrInvW_pres_arena hInv hLen' hWit' rfl rfl rfl rfl ⟨rfl, rfl⟩
-      hInv.sparseW.2.2.2.2.2
+    fullM6HdrInvW_pres_arena hInv hLen' hWit' rfl rfl rfl rfl ⟨rfl, rfl⟩ hInv.sparseW.2.2.2.2.2
   c0_hfast
   · exact hJ _ _ hInv' hCl' rfl (Nat.le_refl _) (full_to_m6Wasm hm')
   · obtain ⟨hF0U, hIncNe⟩ := hFalse1 hLitLt ‹ok = false›

@@ -235,7 +235,10 @@ public theorem coreWitnessInv_compact_build {F0 : CNF Nat} {F_cur : List (List N
       have h1 : L1 = 0 := by omega
       have h2 : L2 = 0 := by omega
       subst h1; subst h2; exact Nat.le_refl _,
-    fun L hL1 hL2 _ _ => by omega, fun _ hj => by omega, fun _ hj => by omega⟩
+    fun L hL1 hL2 _ _ => by omega, fun _ hj => by omega, fun _ hj => by omega,
+    fun r hr _ => by
+      have hwf := har.refs_wf r hr; have h2 := har.srch_2 r hr
+      unfold arenaClauseSize at hwf; omega⟩
 
 /-- Builds a post-compaction `CoreWitnessInv` for `[[]]` when `F0.Unsat` (root empty clause
 discovered during `kissat_compact_arena`). -/
@@ -279,6 +282,9 @@ public theorem coreWitnessInv_compact_unsat {F0 : CNF Nat} {F_cur : List (List N
       have h1 : L1 = 0 := by omega
       have h2 : L2 = 0 := by omega
       subst h1; subst h2; exact Nat.le_refl _,
-    fun L hL1 hL2 _ _ => by omega, fun _ hj => by omega, fun _ hj => by omega⟩
+    fun L hL1 hL2 _ _ => by omega, fun _ hj => by omega, fun _ hj => by omega,
+    fun r hr _ => by
+      have hwf := har.refs_wf r hr; have h2 := har.srch_2 r hr
+      unfold arenaClauseSize at hwf; omega⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Compact

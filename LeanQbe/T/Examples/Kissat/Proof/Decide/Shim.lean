@@ -301,6 +301,11 @@ private theorem coreWitnessInv_of_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur : L
       inconsistent_sound := hw.inconsistent_sound
       arena := by rw [hcv, hal]; exact ha
       watches := by rw [hcv, hal, hwl]; exact modeWatchesInv_of_legacy hw.watches
+      srch_ok := by
+        rw [hal]; dsimp only [toArrVals]
+        change Spec.Arena.arenaLargeSrchOk
+          (Spec.Dense.arenaClauseRefs s.core.arena s.core.arena_len) s.core.arena
+        rw [hrefs]; exact hw.bcp_ok.srch_ok
       cur_level_le := by rw [hcl, hte]; exact hw.cur_level_le
       trail_lits_lt := by rw [hte, hcv]; exact hw.trail_lits_lt
       trail_vars_nodup := by rw [hte]; exact hw.trail_vars_nodup

@@ -538,6 +538,10 @@ public theorem pb_prop_step_common {strict : Bool} {hp cnf_ptr : BitVec 64}
       (propSearchHdr h_pre unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom_bv' te' prop' st')
       (propSearchVs vs_post vals' phases' flags' lvl' rsns'
         trl' tp' wvec' arena' wstk' wsort' delayed'))
+    (hwat_pr : DenseWatchLargeOk
+      (propSearchHdr h_pre unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom_bv' te' prop' st')
+      (propSearchVs vs_post vals' phases' flags' lvl' rsns'
+        trl' tp' wvec' arena' wstk' wsort' delayed'))
     (hperm : ArenaPermEq h_pre.arena_len.toNat vs_post.arena arena')
     (hsp_pre : ParseSparseInvW
       (CNF.relabel (tumblePi (parseBodyTum h) vs_post.frame_dec) (shiftDownCnf (accCnf.add cl)))
@@ -579,7 +583,7 @@ public theorem pb_prop_step_common {strict : Bool} {hp cnf_ptr : BitVec 64}
     rw [hdiff, parseClauses_step hpc0, ← hdrop'] at h1
     exact h1
   have hpos' : CnfVarsPos (accCnf.add cl) := cnfVarsPos_add (st.vars_pos rfl rfl) hcl_pos
-  have hsp_pr := parseSparseInvW_of_propSearch hsp_pre hcw_pr hperm
+  have hsp_pr := parseSparseInvW_of_propSearch hsp_pre hcw_pr hwat_pr hperm
   have hsp_f := parseSparseInvW_set_fuel_ticks hsp_pr h_pre.fuel h_pre.search_ticks
   have hfd_eq : vs_pr.frame_dec = vs_post.frame_dec := rfl
   have hcfg_f : h_init.CfgEq h_f := st.cfg.trans hpres.cfg

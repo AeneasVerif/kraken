@@ -90,6 +90,7 @@ private theorem unowned_arrSet_eq {h : FullHdr} {as sub : List ArrayFieldTag}
           (∀ i < a, arena'[i]? = vs.arena[i]?) →
           arena'[a]?.getD 0#32 &&& 0x00800000#32 = 0#32 →
           arena'[a]?.getD 0#32 &&& 0x00080000#32 = 0#32 →
+          (arena'[a + 1]?.getD 0#32).toNat = 2 →
           (arena'[a + 2]?.getD 0#32).toNat = sz.toNat →
           (Eq ((h.set_arena_len (h.arena_len + 3#64 + sz.setWidth 64)).At hp) ⋆
             ArrSet (h.set_arena_len (h.arena_len + 3#64 + sz.setWidth 64)) as
@@ -137,11 +138,16 @@ public theorem allocClauseSpecWith_of_spec {as : List ArrayFieldTag}
         rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
           List.getElem?_set_self (by omega)]
       rw [hget]; exact hbits.2
+    have hsrch : (arena'[a + 1]?.getD 0#32).toNat = 2 := by
+      have hget : arena'[a + 1]? = some 2#32 := by
+        simp only [arena']
+        rw [List.getElem?_set_ne (by omega), List.getElem?_set_self (by simp [hcap]; omega)]
+      rw [hget]; rfl
     have hsz : (arena'[a + 2]?.getD 0#32).toNat = sz.toNat := by
       have hget : arena'[a + 2]? = some sz :=
         List.getElem?_set_self (by simp [hcap]; omega)
       rw [hget]; rfl
-    refine hQ arena' m' har'_len hpre hbit1 hbit2 hsz ?_
+    refine hQ arena' m' har'_len hpre hbit1 hbit2 hsrch hsz ?_
     rw [ArrSet.carve (h := h') (as := as) (vs := vs') [.arena] hsub hnd (by decide)]
     rw [← ArrSet.congr_hdr hcfg, ← ArrSet.congr_hdr hcfg, ← hF hp h h' hcfg,
       unowned_arrSet_eq (vs := vs)
@@ -489,7 +495,8 @@ public theorem backtrackSpec_xfree : Spec.XFree backtrackSpec := by xfree
     ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       h.max_vars.toNat < 2 * dimacsBound ∧ h.cur_vars.toNat ≤ h.max_vars.toNat ∧
       h.trail_end.toNat ≤ h.cur_vars.toNat ∧ h.propagated.toNat ≤ h.trail_end.toNat ∧
-      h.cur_level.toNat < 2 ^ 64 ∧ ArrLensOk h as vs ∧ W h vs ∧ target_lvl = 0#64 ∧
+      h.cur_level.toNat < 2 ^ 64 ∧ h.cur_level ≠ 0#64 ∧ ArrLensOk h as vs ∧ W h vs ∧
+      target_lvl = 0#64 ∧
       (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ F hp h ⋆ R) m ∧
       ∀ te' prop' cl' unass' ta' ba' hl' qsi' qss' (vs' : ArrVals) (m' : Mem 64),
         BacktrackPostOk h (backtrackHdr h te' prop' cl' unass' ta' ba' hl' qsi' qss') vs vs' →
@@ -503,7 +510,7 @@ public theorem backtrackSpecWith_of_spec {F0 : CNF Nat} {F_cur : List (List Nat)
     {as : List ArrayFieldTag} (hnd : as.Nodup) (hsub : backtrackArrs ⊆ as) :
     (backtrackSpecWith as clauseEmpFrame (ClauseTrailOk F0 F_cur)
       (fun _ _ h' vs' => ClauseTrailOk F0 F_cur h' vs')).Le backtrackSpec := by
-  rintro ⟨hp, tl, ⟨⟩⟩ m Q X ⟨h, vs, R, hmv, hcv, hte, hpr, hcl, hlen, htr, htl, hm, hQ⟩
+  rintro ⟨hp, tl, ⟨⟩⟩ m Q X ⟨h, vs, R, hmv, hcv, hte, hpr, hcl, _, hlen, htr, htl, hm, hQ⟩
   rw [ArrSet.carve (h := h) (as := as) (vs := vs) backtrackArrs hsub hnd backtrackArrs_nodup] at hm
   simp only [clauseEmpFrame, sep_emp, sep_assoc] at hm
   refine ⟨F0, F_cur, h, vs, ArrSet h (as.filter (· ∉ backtrackArrs)) vs ⋆ R,

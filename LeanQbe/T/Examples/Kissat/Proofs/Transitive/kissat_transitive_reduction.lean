@@ -127,6 +127,7 @@ private theorem tr_red_collect_sort_wp {Γ : Env}
     (_hfr : TransRedLoopFrame h0 h_c) (hb : DenseHdrBounds h_c)
     (hl : ArrLensOk h_c transReductionArrs vs_c)
     (hw : CoreWitnessInv F0 F_cur h_c vs_c)
+    (hwat : DenseWatchLargeOk h_c vs_c)
     (hcv_eq : h_c.cur_vars = h0.cur_vars)
     (hflg_eq : h_c.flags = h0.flags) (hval_eq : h_c.values = h0.values)
     (hws1_eq : h_c.work_stk1 = h0.work_stk1)
@@ -303,8 +304,8 @@ private theorem tr_red_collect_sort_wp {Γ : Env}
                   have hw_cur : CoreWitnessInv F0 F_cur h_c (vs_c.set .work_stk1 ws1) :=
                     coreWitnessInv_congr_arrs hw rfl rfl rfl rfl rfl rfl rfl rfl rfl
                   refine hSort (hp, pn, ()) mv _ _ ⟨h_c, vs_c.set .work_stk1 ws1, R_ctx_c,
-                    array64 (hp - 2304#64) ext0 ⋆ R, hb, hl_cur, ⟨F0, F_cur, hw_cur⟩, hpn_le_cv,
-                    hlt_ws1, hcx_cur, hm_sort, fun ws1' m' hlen' hlt' _ hm' => ?_⟩
+                    array64 (hp - 2304#64) ext0 ⋆ R, hb, hl_cur, ⟨F0, F_cur, hw_cur, hwat⟩,
+                    hpn_le_cv, hlt_ws1, hcx_cur, hm_sort, fun ws1' m' hlen' hlt' _ hm' => ?_⟩
                   have hset_eq : (vs_c.set .work_stk1 ws1).set .work_stk1 ws1' =
                       vs_c.set .work_stk1 ws1' := by
                     apply ArrVals.ext; intro a; cases a <;> rfl
@@ -332,15 +333,16 @@ public theorem kissat_transitive_reduction_wp_mode {Γ : Env} {strict : Bool}
     ∀ a m Q X, transitiveReductionModeCtxSpec strict ExtRel Ctx a m Q X →
       Func.wp Γ kissat_transitive_reduction_body a m Q X := by
   rintro ⟨hp, tick_lim, ⟨⟩⟩ m0 Q X
-    ⟨h0, F0, F_cur, ext0, vs0, R_ctx0, R, hm6, hb0, hcap0, hl0, hw0, hdm0, hcx0, hm0, hQ⟩
+    ⟨h0, F0, F_cur, ext0, vs0, R_ctx0, R, hm6, hb0, hcap0, hl0, hw0, hwat0, hdm0, hcx0, hm0, hQ⟩
   have hrm0 : RedMem hp h0 ext0 vs0 R_ctx0 R m0 := hm0
   unfold Func.wp kissat_transitive_reduction_body
   refine wp_join0 (fun m_bt => ∃ h_bt vs_bt R_ctx_bt,
     TransReductionFrame h0 h_bt ∧ DenseHdrBounds h_bt ∧ DenseM6CapBounds h_bt ∧
-    ArrLensOk h_bt transReductionArrs vs_bt ∧ CoreWitnessInv F0 F_cur h_bt vs_bt ∧
+    ArrLensOk h_bt transReductionArrs vs_bt ∧
+    CoreWitnessInv F0 F_cur h_bt vs_bt ∧ DenseWatchLargeOk h_bt vs_bt ∧
     ArenaPermEq h0.arena_len.toNat vs0.arena vs_bt.arena ∧
     Ctx hp h_bt vs_bt R_ctx_bt ∧ RedMem hp h_bt ext0 vs_bt R_ctx_bt R m_bt) ?_ ?_
-  · rintro _ m_bt ⟨h_bt, vs_bt, R_ctx_bt, hfr_bt, hb_bt, hcap_bt, hl_bt, hw_bt, hperm_bt,
+  · rintro _ m_bt ⟨h_bt, vs_bt, R_ctx_bt, hfr_bt, hb_bt, hcap_bt, hl_bt, hw_bt, hwat_bt, hperm_bt,
       hcx_bt, hm_bt⟩
     rw [Blocks.get_here]
     have hfr_lbt := transRedLoopFrame_of_transReductionFrame hfr_bt
@@ -351,15 +353,15 @@ public theorem kissat_transitive_reduction_wp_mode {Γ : Env} {strict : Bool}
       fsteps_nogrp
       · ftactic =>
           exact hQ 1#64 h_bt ext0 vs_bt F_cur R_ctx_bt m_bt hm6 (hExtRefl ext0)
-            hbase_bt hfr_bt.probing (fun _ => ⟨hfr_bt, hperm_bt, rfl⟩) hb_bt hl_bt hw_bt
+            hbase_bt hfr_bt.probing (fun _ => ⟨hfr_bt, hperm_bt, rfl⟩) hb_bt hl_bt hw_bt hwat_bt
             (Or.inl rfl) (fun h => by cases h) hcx_bt hm_bt_s
       · ftactic =>
           exact hQ 1#64 h_bt ext0 vs_bt F_cur R_ctx_bt m_bt hm6 (hExtRefl ext0)
-            hbase_bt hfr_bt.probing (fun _ => ⟨hfr_bt, hperm_bt, rfl⟩) hb_bt hl_bt hw_bt
+            hbase_bt hfr_bt.probing (fun _ => ⟨hfr_bt, hperm_bt, rfl⟩) hb_bt hl_bt hw_bt hwat_bt
             (Or.inl rfl) (fun h => by cases h) hcx_bt hm_bt_s
       · ftactic =>
           exact hQ 1#64 h_bt ext0 vs_bt F_cur R_ctx_bt m_bt hm6 (hExtRefl ext0)
-            hbase_bt hfr_bt.probing (fun _ => ⟨hfr_bt, hperm_bt, rfl⟩) hb_bt hl_bt hw_bt
+            hbase_bt hfr_bt.probing (fun _ => ⟨hfr_bt, hperm_bt, rfl⟩) hb_bt hl_bt hw_bt hwat_bt
             (Or.inl rfl) (fun h => by cases h) hcx_bt hm_bt_s
       · ftactic =>
           apply wp_call_of_spec
@@ -376,7 +378,9 @@ public theorem kissat_transitive_reduction_wp_mode {Γ : Env} {strict : Bool}
           have hcap_pr := denseM6CapBounds_of_cfgEq hcap_bt (transRedHdrStep_cfgEq hstep_pr)
           have hl_pr := arrLensOk_congr_hdr (transRedHdrStep_cfgEq hstep_pr) hl_bt
           have hw_pr : CoreWitnessInv F0 F_cur h_pr vs_bt :=
-            coreWitnessInv_congr_hdr hw_bt rfl rfl rfl rfl rfl rfl (fun h => h)
+            coreWitnessInv_congr_hdr hw_bt rfl rfl rfl rfl rfl rfl fun h => h
+          have hwat_pr : DenseWatchLargeOk h_pr vs_bt :=
+            Proofs.Dense.denseWatchLargeOk_congr hwat_bt rfl rfl rfl rfl rfl rfl rfl
           have hcx_pr := hCtx.hdr_step hstep_pr hcx_bt
           have h_rest_pr : ArrSet h_pr transReductionArrs vs_bt =
               ArrSet h_bt transReductionArrs vs_bt := ArrSet.congr_hdr (by cases h_bt; rfl)
@@ -386,9 +390,10 @@ public theorem kissat_transitive_reduction_wp_mode {Γ : Env} {strict : Bool}
             simp only [FullHdr.At] at hm_pr ⊢
             framecalc
           refine hPri (hp, ()) m_pr _ _ ⟨h_pr, F0, F_cur, vs_bt, R_ctx_bt,
-            array64 (hp - 2304#64) ext0 ⋆ R, hb_pr, hl_pr, hw_pr, hfr_pr.cur_level_zero,
+            array64 (hp - 2304#64) ext0 ⋆ R, hb_pr, hl_pr, hw_pr, hwat_pr, hfr_pr.cur_level_zero,
             hfr_pr.dense_mode, hcx_pr, hm_pr',
-            fun stop_early vs_pb R_ctx_pb m_pb h_ar h_val _ _ hl_pb hw_pb hcx_pb hm_pb => ?_⟩
+            fun stop_early vs_pb R_ctx_pb m_pb h_ar h_val _ _ hl_pb hw_pb hwat_pb hcx_pb
+              hm_pb => ?_⟩
           have hperm_pb : ArenaPermEq h0.arena_len.toNat vs0.arena vs_pb.arena := by
             rw [h_ar]; exact hperm_bt
           have hm_pb' : RedMem hp h_pr ext0 vs_pb R_ctx_pb R m_pb := by
@@ -414,12 +419,14 @@ public theorem kissat_transitive_reduction_wp_mode {Γ : Env} {strict : Bool}
                     trRedPostExpr Val Cont hp h_bt.probing p_17) Blocks.nil) fun Js =>
                     trRedLoop2Expr Val Cont Js.fst hp stop_early h0.flags h0.values h0.work_stk1
                       (pn, 0#64, ())))
-                hCtx hSort hfr_pr hb_pr hl_pb hw_pb hcv_pr hflg_pr
+                hCtx hSort hfr_pr hb_pr hl_pb hw_pb hwat_pb hcv_pr hflg_pr
                 hval_pr hws1_pr hcx_pb hm_pb' (fun pn ws1' m_cs hpn_le hlen' hlt' hm_cs => ?_)
               let vs_cs := vs_pb.set .work_stk1 ws1'
               have hl_cs := arrLensOk_set (a := .work_stk1) hl_pb hlen'
               have hw_cs : CoreWitnessInv F0 F_cur h_pr vs_cs :=
                 coreWitnessInv_congr_arrs hw_pb rfl rfl rfl rfl rfl rfl rfl rfl rfl
+              have hwat_cs : DenseWatchLargeOk h_pr vs_cs :=
+                Proofs.Dense.denseWatchLargeOk_congr hwat_pb rfl rfl rfl rfl rfl rfl rfl
               have hcx_cs := hCtx.set_work_stk1 hlen' hcx_pb
               dsimp only [RedMem] at hm_cs
               sym =>
@@ -442,7 +449,9 @@ public theorem kissat_transitive_reduction_wp_mode {Γ : Env} {strict : Bool}
                     (transRedHdrStep_cfgEq hstep_as)
                   have hl_as := arrLensOk_congr_hdr (transRedHdrStep_cfgEq hstep_as) hl_cs
                   have hw_as : CoreWitnessInv F0 F_cur h_as vs_cs :=
-                    coreWitnessInv_congr_hdr hw_cs rfl rfl rfl rfl rfl rfl (fun h => h)
+                    coreWitnessInv_congr_hdr hw_cs rfl rfl rfl rfl rfl rfl fun h => h
+                  have hwat_as : DenseWatchLargeOk h_as vs_cs :=
+                    Proofs.Dense.denseWatchLargeOk_congr hwat_cs rfl rfl rfl rfl rfl rfl rfl
                   have hcx_as := hCtx.hdr_step hstep_as hcx_cs
                   have hperm_as : ArenaPermEq h0.arena_len.toNat vs0.arena vs_cs.arena := hperm_pb
                   have h_rest_as : ArrSet h_as transReductionArrs vs_cs =
@@ -460,41 +469,42 @@ public theorem kissat_transitive_reduction_wp_mode {Γ : Env} {strict : Bool}
                       M6Geom hp ext_ex ∧ ExtRel ext0 ext_ex ∧
                       TransRedLoopBase h0 h_ex ∧ DenseHdrBounds h_ex ∧
                       ArrLensOk h_ex transReductionArrs vs_ex ∧
-                      CoreWitnessInv F0 F_cur_ex h_ex vs_ex ∧
+                      CoreWitnessInv F0 F_cur_ex h_ex vs_ex ∧ DenseWatchLargeOk h_ex vs_ex ∧
                       (strict = true → F_cur_ex = F_cur ∧ TransRedLoopFrame h0 h_ex ∧
                         ArenaPermEq h0.arena_len.toNat vs0.arena vs_ex.arena) ∧
                       (res = 1#64 ∨ res = 20#64) ∧ (res = 20#64 → F0.Unsat) ∧
                       Ctx hp h_ex vs_ex R_ctx_ex ∧
                       RedMem hp h_ex ext_ex vs_ex R_ctx_ex R m_ex) ?_ ?_
                   · rintro _ ⟨res, pi_b, ext_ex, h_ex, vs_ex, F_cur_ex, R_ctx_ex⟩ m_ex
-                      ⟨hm6_e, hrel_e, hbase_e, hb_e, hl_e, hw_e, hstr_e, hres_e, hu_e, hcx_e,
-                        hm_e⟩
+                      ⟨hm6_e, hrel_e, hbase_e, hb_e, hl_e, hw_e, hwat_e, hstr_e, hres_e, hu_e,
+                        hcx_e, hm_e⟩
                     rw [Blocks.get_here]
                     exact tr_red_post_wp hCtx hDefrag (by rw [hfr_bt.probing]) hm6_e hrel_e
-                      hbase_e hb_e hl_e hw_e hstr_e hres_e hu_e hcx_e hm_e hQ
+                      hbase_e hb_e hl_e hw_e hwat_e hstr_e hres_e hu_e hcx_e hm_e hQ
                   · intro Jbrk hJbrk
                     exact tr_red_loop2_wp hExtRefl hExtTrans hCtx hLit hProp rfl (hcv_pr ▸ hpn_le)
-                      hm6 hbase_as hb_as hcap_as hl_as hw_as (fun _ => ⟨rfl, hfr_as, hperm_as⟩) hlt'
-                      hcx_as hm_as'
+                      hm6 hbase_as hb_as hcap_as hl_as hw_as hwat_as
+                      (fun _ => ⟨rfl, hfr_as, hperm_as⟩) hlt' hcx_as hm_as'
                       (fun res pi_b ext' h' vs' F_cur' R_ctx' m' hm6' hrel' hbase' hb' hl' hw'
-                        hstr' hr' hu' hcx' hm' =>
+                        hwat' hstr' hr' hu' hcx' hm' =>
                         hJbrk (res, pi_b, ext', h', vs', F_cur', R_ctx') m'
-                          ⟨hm6', hrel', hbase', hb', hl', hw', hstr', hr', hu', hcx', hm'⟩)
+                          ⟨hm6', hrel', hbase', hb', hl', hw', hwat', hstr', hr', hu', hcx', hm'⟩)
   · intro J0 hJ0
     sym =>
       fsteps_nogrp
       · ftactic =>
           apply wp_call_of_spec
           refine hBt (hp, 0#64, ()) m0 _ _ ⟨h0, F0, F_cur, vs0, R_ctx0,
-            array64 (hp - 2304#64) ext0 ⋆ R, hb0, hl0, hw0, hdm0, rfl, hcx0,
-            by framecalc, fun h_bt vs_bt R_ctx_bt m_bt htf h_ar _ _ _ hb_bt hl_bt hw_bt hcx_bt
+            array64 (hp - 2304#64) ext0 ⋆ R, hb0, hl0, hw0, hwat0, hdm0, rfl, hcx0,
+            by framecalc,
+            fun h_bt vs_bt R_ctx_bt m_bt htf h_ar _ _ _ hb_bt hl_bt hw_bt hwat_bt hcx_bt
               hm_bt => ?_⟩
           exact hJ0 m_bt ⟨h_bt, vs_bt, R_ctx_bt, htf, hb_bt,
-            denseM6CapBounds_of_cfgEq hcap0 htf.hdr.cfg, hl_bt, hw_bt, h_ar ▸ arenaPermEq_refl _ _,
-            hcx_bt, by dsimp only [RedMem]; framecalc⟩
+            denseM6CapBounds_of_cfgEq hcap0 htf.hdr.cfg, hl_bt, hw_bt, hwat_bt,
+            h_ar ▸ arenaPermEq_refl _ _, hcx_bt, by dsimp only [RedMem]; framecalc⟩
       · ftactic =>
           exact ⟨h0, vs0, R_ctx0, TransReductionFrame.refl hdm0 (by assumption),
-            hb0, hcap0, hl0, hw0, arenaPermEq_refl _ _, hcx0, hrm0⟩
+            hb0, hcap0, hl0, hw0, hwat0, arenaPermEq_refl _ _, hcx0, hrm0⟩
 
 /-- Context-parameterized soundness proof for `kissat_transitive_reduction`. -/
 public theorem kissat_transitive_reduction_wp_ctx {Γ : Env}
@@ -530,13 +540,13 @@ public theorem kissat_transitive_reduction_wp_ctx {Γ : Env}
   have hLit_mode : ∀ vs_ref, Γ.Has "kissat_transitive_reduce_literal"
       (transitiveReduceLiteralModeCtxSpec true Ctx vs_ref) := by
     intro vs_ref a_l m_l Q_l X_l
-      ⟨h_l, F0_l, F_c_l, vs_l, R_l, R_rest, hb_l, hl_l, hw_l, hcl_l, hdm_l, hsrc_l, hvs_ar_eq,
-        ⟨vs_f, R_r, hagr, har, hws1, hl_ex, hcx_f, hR_l_eq⟩, hm_l, hQ_l⟩
+      ⟨h_l, F0_l, F_c_l, vs_l, R_l, R_rest, hb_l, hl_l, hw_l, hwat_l, hcl_l, hdm_l, hsrc_l,
+        hvs_ar_eq, ⟨vs_f, R_r, hagr, har, hws1, hl_ex, hcx_f, hR_l_eq⟩, hm_l, hQ_l⟩
     rw [hR_l_eq] at hm_l
     refine hLit vs_ref a_l m_l Q_l X_l ⟨h_l, F0_l, F_c_l, vs_l,
-      ArrSet h_l transRedExtraArrs vs_f ⋆ R_r, R_rest, hb_l, hl_l, hw_l, hcl_l, hdm_l, hsrc_l,
-      ⟨vs_f, R_r, hagr, har vs_ref.arena rfl, hws1, hl_ex, hcx_f, rfl⟩, hm_l,
-      fun ok h' vs' R_l' m' htf har' hb' hl' hw' hu hcx' hm' => ?_⟩
+      ArrSet h_l transRedExtraArrs vs_f ⋆ R_r, R_rest, hb_l, hl_l, hw_l, hwat_l, hcl_l, hdm_l,
+      hsrc_l, ⟨vs_f, R_r, hagr, har vs_ref.arena rfl, hws1, hl_ex, hcx_f, rfl⟩, hm_l,
+      fun ok h' vs' R_l' m' htf har' hb' hl' hw' hwat' hu hcx' hm' => ?_⟩
     rcases hcx' with ⟨vs_f', R_r', hagr', har_f', hws1', hl_ex', hcx_r', rfl⟩
     refine hQ_l ok h' vs' vs_l.arena F_c_l (ArrSet h' transRedExtraArrs vs_f' ⋆ R_r') m'
       (TransRedLoopBase.of_transLitFrame htf) (fun _ => ⟨htf, rfl, rfl⟩) hb' hl'
@@ -544,16 +554,18 @@ public theorem kissat_transitive_reduction_wp_ctx {Γ : Env}
         refine coreWitnessInv_congr_arrs hw' rfl rfl rfl rfl rfl rfl rfl ?_ rfl
         show (vs'.set .arena vs_l.arena).arena = vs'.arena
         exact har'.symm)
+      (Proofs.Dense.denseWatchLargeOk_congr hwat' rfl rfl rfl rfl har'.symm rfl rfl)
       hu ⟨vs_f', R_r', hagr',
         fun ar har_eq => (Option.some.inj har_eq) ▸ har_f'.trans hvs_ar_eq.symm,
         hws1', hl_ex', hcx_r', rfl⟩ hm'
-  rintro a m Q X ⟨h, F0, F_cur, ext, vs, R_ctx, R, hm6, hb, hcap, hl, hw, hdm, hcx, hm, hQ⟩
+  rintro a m Q X ⟨h, F0, F_cur, ext, vs, R_ctx, R, hm6, hb, hcap, hl, hw, hwat, hdm, hcx, hm, hQ⟩
   refine kissat_transitive_reduction_wp_mode m6ExtW2aRel_refl m6ExtW2aRel_trans hCtx
     hBt hPri hSort_ctx hLit_mode hProp hDefrag
-    a m Q X ⟨h, F0, F_cur, ext, vs, R_ctx, R, hm6, hb, hcap, hl, hw, hdm, hcx, hm,
-      fun r h' ext' vs' F_cur' R_ctx' m' hm6' hrel hbase _ hstr hb' hl' hw' hr hu hcx' hm' => ?_⟩
+    a m Q X ⟨h, F0, F_cur, ext, vs, R_ctx, R, hm6, hb, hcap, hl, hw, hwat, hdm, hcx, hm,
+      fun r h' ext' vs' F_cur' R_ctx' m' hm6' hrel hbase _ hstr hb' hl' hw' hwat' hr hu hcx'
+        hm' => ?_⟩
   obtain ⟨hfr', hperm', rfl⟩ := hstr rfl
-  exact hQ r h' ext' vs' R_ctx' m' hm6' hrel hfr' hb' hl' hw' hperm' hr hu hcx' hm'
+  exact hQ r h' ext' vs' R_ctx' m' hm6' hrel hfr' hb' hl' hw' hwat' hperm' hr hu hcx' hm'
 
 /-- Standalone soundness proof for `kissat_transitive_reduction` against
 `Spec.Transitive.transitiveReductionSpec`. -/
@@ -566,17 +578,17 @@ public theorem kissat_transitive_reduction_wp (Γ : Env)
     (hDefrag : Γ.Has "kissat_defrag_vectors" (defragVectorsCtxSpec EmpCtx)) :
     ∀ a m Q X, transitiveReductionSpec a m Q X →
       Func.wp Γ kissat_transitive_reduction_body a m Q X := by
-  rintro a m Q X ⟨h, F0, F_cur, ext, vs, R, hm6, hb, hcap, hl, hw, hdm, hm, hQ⟩
+  rintro a m Q X ⟨h, F0, F_cur, ext, vs, R, hm6, hb, hcap, hl, hw, hwat, hdm, hm, hQ⟩
   have hLit_ctx : ∀ vs_ref, Γ.Has "kissat_transitive_reduce_literal"
       (transitiveReduceLiteralCtxSpec (liftTransLitCtxAt EmpCtx vs_ref)) := by
     intro vs_ref a_l m_l Q_l X_l
-      ⟨h_l, F0_l, F_c_l, vs_l, R_lit_l, R_l, hb_l, hl_l, hw_l, hcl_l, hdm_l, hsrc_l,
+      ⟨h_l, F0_l, F_c_l, vs_l, R_lit_l, R_l, hb_l, hl_l, hw_l, hwat_l, hcl_l, hdm_l, hsrc_l,
         ⟨vs_full, R_red, hagr, har, hws1, hl_ex, hred_emp, hrl⟩, hm_l, hQ_l⟩
     have hr_emp : R_red = emp := hred_emp
     subst hr_emp; subst hrl
     refine hLit a_l m_l Q_l X_l ⟨h_l, F0_l, F_c_l, vs_l,
-      ArrSet h_l transRedExtraArrs vs_full ⋆ emp ⋆ R_l, hb_l, hl_l, hw_l, hcl_l, hdm_l, hsrc_l,
-      by framecalc, fun ok h' vs' m' htf har' hb' hl' hw' hu hmem' => ?_⟩
+      ArrSet h_l transRedExtraArrs vs_full ⋆ emp ⋆ R_l, hb_l, hl_l, hw_l, hwat_l, hcl_l, hdm_l,
+      hsrc_l, by framecalc, fun ok h' vs' m' htf har' hb' hl' hw' hwat' hu hmem' => ?_⟩
     have hc : h_l.CfgEq h' := htf.hdr.cfg
     let vs_full' := ((((vs'.set .arena vs_full.arena).set .wsort vs_full.wsort).set
       .work_stk1 vs_full.work_stk1).set .delayed vs_full.delayed).set
@@ -608,18 +620,18 @@ public theorem kissat_transitive_reduction_wp (Γ : Env)
       simp only [transRedExtraArrs, List.mem_cons, List.not_mem_nil, or_false] at hb_e
       rcases hb_e with rfl | rfl | rfl | rfl | rfl <;> rfl
     refine hQ_l ok h' vs' (ArrSet h' transRedExtraArrs vs_full' ⋆ emp) m'
-      htf har' hb' hl' hw' hu
+      htf har' hb' hl' hw' hwat' hu
       ⟨vs_full', emp, hagr', har_f', hws1_f', hl_ex', rfl, rfl⟩ ?_
     rw [h_ex_eq]
     simp only [sep_assoc] at hmem' ⊢
     exact hmem'
   refine kissat_transitive_reduction_wp_ctx transRedCtxOk_emp hBt hPri hSort hLit_ctx hProp
-    hDefrag a m Q X ⟨h, F0, F_cur, ext, vs, emp, R, hm6, hb, hcap, hl, hw, hdm, rfl,
+    hDefrag a m Q X ⟨h, F0, F_cur, ext, vs, emp, R, hm6, hb, hcap, hl, hw, hwat, hdm, rfl,
       by framecalc,
-      fun r h' ext' vs' R' m' hm6' hrel hfr hb' hl' hw' hperm hr hu hcx' hm' => ?_⟩
+      fun r h' ext' vs' R' m' hm6' hrel hfr hb' hl' hw' hwat' hperm hr hu hcx' hm' => ?_⟩
   unfold RedMem at hm'
   have h_emp : R' = emp := hcx'
   subst h_emp
-  exact hQ r h' ext' vs' m' hm6' hrel hfr hb' hl' hw' hperm hr hu (by framecalc)
+  exact hQ r h' ext' vs' m' hm6' hrel hfr hb' hl' hw' hwat' hperm hr hu (by framecalc)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Transitive

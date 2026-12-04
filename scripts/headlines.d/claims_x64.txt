@@ -1,4 +1,4 @@
-# Headline claims and Kernel-checked KeyDefinitions for LeanQbe/Claims/X64/*.lean (206 theorems)
+# Headline claims and Kernel-checked KeyDefinitions for LeanQbe/Claims/X64/*.lean (207 theorems)
 # Format: <LeanModule> <FullyQualifiedTheoremName>
 # LeanQbe.Claims.X64.Compiler
 LeanQbe.Claims.X64.Compiler LeanQbe.Claims.X64.Compiler.x64Target_Defined_def
@@ -33,6 +33,7 @@ LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.unsat_correc
 LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.run_unsat
 LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.fid_x64_emit_eq
 LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.fid_x64_obj_sound
+LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.run_unsat_php
 # LeanQbe.Claims.X64.KissatPlain
 LeanQbe.Claims.X64.KissatPlain LeanQbe.Claims.X64.KissatPlain.x64Target_Defined_def
 LeanQbe.Claims.X64.KissatPlain LeanQbe.Claims.X64.KissatPlain.x64Target_FnSpec_def
@@ -62,6 +63,14 @@ LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.ba_x64_emit_eq
 LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.ba_x64_linked_certScc_fnSpec
 LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.ba_x64_unsat_eventually
 LeanQbe.Claims.X64.Bitblast LeanQbe.Claims.X64.Bitblast.ba_x64_unsat_nv
+# LeanQbe.Claims.X64.BitblastKb
+LeanQbe.Claims.X64.BitblastKb LeanQbe.Claims.X64.BitblastKb.x64Target_Defined_def
+LeanQbe.Claims.X64.BitblastKb LeanQbe.Claims.X64.BitblastKb.x64Target_FnSpec_def
+LeanQbe.Claims.X64.BitblastKb LeanQbe.Claims.X64.BitblastKb.bvSolveTrivialUnsatCond_def
+LeanQbe.Claims.X64.BitblastKb LeanQbe.Claims.X64.BitblastKb.BVLogicalExpr_Unsat_def
+LeanQbe.Claims.X64.BitblastKb LeanQbe.Claims.X64.BitblastKb.nvAbsorpBytes_parse
+LeanQbe.Claims.X64.BitblastKb LeanQbe.Claims.X64.BitblastKb.nvAbsorp_not_trivialUnsat
+LeanQbe.Claims.X64.BitblastKb LeanQbe.Claims.X64.BitblastKb.kb_x64_nv_absorp_run
 # LeanQbe.Claims.X64.Lrat
 LeanQbe.Claims.X64.Lrat LeanQbe.Claims.X64.Lrat.x64Target_Defined_def
 LeanQbe.Claims.X64.Lrat LeanQbe.Claims.X64.Lrat.x64Target_FnSpec_def
@@ -201,6 +210,22 @@ LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_accept_sound
 LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_cex_sound
 LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_nv_accept_run
 LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_nv_cex_run
+# LeanQbe.Claims.X64.CecHybrid
+LeanQbe.Claims.X64.CecHybrid LeanQbe.Claims.X64.CecHybrid.x64Target_Defined_def
+LeanQbe.Claims.X64.CecHybrid LeanQbe.Claims.X64.CecHybrid.x64Target_FnSpec_def
+LeanQbe.Claims.X64.CecHybrid LeanQbe.Claims.X64.CecHybrid.MiterEquiv_def
+LeanQbe.Claims.X64.CecHybrid LeanQbe.Claims.X64.CecHybrid.MiterNonEquiv_def
+LeanQbe.Claims.X64.CecHybrid LeanQbe.Claims.X64.CecHybrid.cecWasmMem_def
+LeanQbe.Claims.X64.CecHybrid LeanQbe.Claims.X64.CecHybrid.cecHybDescMem_def
+LeanQbe.Claims.X64.CecHybrid LeanQbe.Claims.X64.CecHybrid.cecCheckBytesHybridSpec_def
+LeanQbe.Claims.X64.CecHybrid LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_legalSigAll
+LeanQbe.Claims.X64.CecHybrid LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_bound_le
+LeanQbe.Claims.X64.CecHybrid LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_bound_eq
+LeanQbe.Claims.X64.CecHybrid LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_bounds_le
+LeanQbe.Claims.X64.CecHybrid LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_emit_eq
+LeanQbe.Claims.X64.CecHybrid LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_fnSpec
+LeanQbe.Claims.X64.CecHybrid LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_accept_sound
+LeanQbe.Claims.X64.CecHybrid LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_cex_sound
 # LeanQbe.Claims.X64.ByteSem
 LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.byteSem_mayReturn_def
 LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaCircuitProp_def
@@ -211,3 +236,4 @@ LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaX64_byteSem_returns_
 LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaX64_byteSem_consistent
 LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaProc_x64_returns_accept_mul2
 LeanQbe.Claims.X64.ByteSem LeanQbe.Claims.X64.ByteSem.ariscaProc_x64_returns_reject
+LeanQbe.Claims.X64.Cec LeanQbe.Claims.X64.Cec.cec_x64_nv_kitten_run

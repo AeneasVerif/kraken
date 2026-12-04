@@ -213,7 +213,7 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Arbitrary-host x86-64 Kissat solver UNSAT soundness (421 functions, <= 1784 B stack).",
+      "notes": "Arbitrary-host x86-64 Kissat solver UNSAT soundness (421 functions, <= 1752 B stack).",
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
@@ -221,7 +221,7 @@
         "10_unverified",
         "0_unknown_unverified"
       ],
-      "witness": "run_unsat (unit_forced (x1)&(~x1))"
+      "witness": "run_unsat (unit_forced (x1)&(~x1)) + run_unsat_php (PHP(3,2), lucky)"
     },
     {
       "id": "kissat_fidelity_x64_nv",
@@ -230,7 +230,8 @@
       "file": "LeanQbe/Claims/X64/KissatFidelity.lean",
       "module": "LeanQbe.Claims.X64.KissatFidelity",
       "theorems": [
-        "LeanQbe.Claims.X64.KissatFidelity.run_unsat"
+        "LeanQbe.Claims.X64.KissatFidelity.run_unsat",
+        "LeanQbe.Claims.X64.KissatFidelity.run_unsat_php"
       ],
       "layout": "cert_host",
       "forbid_hypotheses": [
@@ -238,13 +239,13 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Concrete certificate-host non-vacuity run for x86-64 Kissat.",
+      "notes": "Concrete certificate-host non-vacuity runs for x86-64 Kissat (unit-forced and PHP(3,2) ¬UnitUnsatTrace solved in kissat_lucky).",
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "20_unsat"
       ],
-      "witness": "run_unsat (unit_forced (x1)&(~x1) on fullCert.host)"
+      "witness": "run_unsat (unit_forced (x1)&(~x1)) + run_unsat_php (PHP(3,2), ¬UnitUnsatTrace, kissat_lucky, conflicts=0) on fullCert.host"
     },
     {
       "id": "kissat_fidelity_x64_obj",
@@ -296,7 +297,7 @@
         "10_unverified",
         "0_unknown_unverified"
       ],
-      "witness": "run_unsat + run_unsat_maxB (unit_forced)"
+      "witness": "run_unsat + run_unsat_maxB (unit_forced) + run_unsat_php (PHP(3,2), lucky)"
     },
     {
       "id": "kissat_fidelity_arm64_nv",
@@ -306,7 +307,8 @@
       "module": "LeanQbe.Claims.Arm64.KissatFidelity",
       "theorems": [
         "LeanQbe.Claims.Arm64.KissatFidelity.run_unsat",
-        "LeanQbe.Claims.Arm64.KissatFidelity.run_unsat_maxB"
+        "LeanQbe.Claims.Arm64.KissatFidelity.run_unsat_maxB",
+        "LeanQbe.Claims.Arm64.KissatFidelity.run_unsat_php"
       ],
       "layout": "cert_host",
       "forbid_hypotheses": [
@@ -314,13 +316,13 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Unconditional concrete certificate-host non-vacuity runs (ret0 = 20#64) for AArch64 Kissat.",
+      "notes": "Unconditional concrete certificate-host non-vacuity runs (ret0 = 20#64) for AArch64 Kissat (unit-forced and PHP(3,2) ¬UnitUnsatTrace solved in kissat_lucky).",
       "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "20_unsat"
       ],
-      "witness": "run_unsat + run_unsat_maxB (unit_forced (x1)&(~x1))"
+      "witness": "run_unsat + run_unsat_maxB (unit_forced) + run_unsat_php (PHP(3,2), ¬UnitUnsatTrace, kissat_lucky, conflicts=0) on fullCert.host"
     },
     {
       "id": "kissat_fidelity_arm64_obj",
@@ -525,6 +527,31 @@
       "witness": "kb_x64_nv_unsat_run (BCONST false on kbCert.host)"
     },
     {
+      "id": "bitblast_kb_x64_nv_absorp",
+      "workstream": "BitblastPlanFidelity",
+      "status": "landed",
+      "file": "LeanQbe/Claims/X64/BitblastKb.lean",
+      "module": "LeanQbe.Claims.X64.BitblastKb",
+      "theorems": [
+        "LeanQbe.Claims.X64.BitblastKb.nvAbsorpBytes_parse",
+        "LeanQbe.Claims.X64.BitblastKb.nvAbsorp_not_trivialUnsat",
+        "LeanQbe.Claims.X64.BitblastKb.kb_x64_nv_absorp_run"
+      ],
+      "layout": "cert_host",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Concrete certificate-host Kissat-invoking UNSAT execution witness (bv1Absorp, w=1, 8,192 B work, invoking kissat_solve_bytes) for kbCert on x86-64.",
+      "level": "Assembly",
+      "arch": "x64",
+      "verdicts": [
+        "20_unsat"
+      ],
+      "witness": "kb_x64_nv_absorp_run (bv1Absorp on kbCert.host)"
+    },
+    {
       "id": "bitblast_kb_arm64_host",
       "workstream": "BitblastPlanFidelity",
       "status": "landed",
@@ -571,6 +598,31 @@
         "20_unsat"
       ],
       "witness": "kb_arm64_nv_unsat_run (BCONST false on kbCert.host)"
+    },
+    {
+      "id": "bitblast_kb_arm64_nv_absorp",
+      "workstream": "BitblastPlanFidelity",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Arm64/BitblastKb.lean",
+      "module": "LeanQbe.Claims.Arm64.BitblastKb",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.BitblastKb.nvAbsorpBytes_parse",
+        "LeanQbe.Claims.Arm64.BitblastKb.nvAbsorp_not_trivialUnsat",
+        "LeanQbe.Claims.Arm64.BitblastKb.kb_arm64_nv_absorp_run"
+      ],
+      "layout": "cert_host",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Concrete certificate-host Kissat-invoking UNSAT execution witness (bv1Absorp, w=1, 8,192 B work, invoking kissat_solve_bytes) for kbCert on AArch64.",
+      "level": "Assembly",
+      "arch": "arm64",
+      "verdicts": [
+        "20_unsat"
+      ],
+      "witness": "kb_arm64_nv_absorp_run (bv1Absorp on kbCert.host)"
     },
     {
       "id": "bitblast_ba_x64_bounds",
@@ -1166,11 +1218,11 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "SysV x86-64 entry stack bound (1832 <= 2048 B) for vibesat_solve_bytes.",
+      "notes": "SysV x86-64 entry stack bound (1800 <= 2048 B) for vibesat_solve_bytes.",
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
-        "stack_bound_1832"
+        "stack_bound_1800"
       ],
       "witness": "vibesat_x64_entry_bound"
     },
@@ -1903,7 +1955,8 @@
         "LeanQbe.Claims.Core.Cec.cec_nv_parse_equiv",
         "LeanQbe.Claims.Core.Cec.cec_nv_parse_nonequiv",
         "LeanQbe.Claims.Core.Cec.cec_check_bytes_accept_nv",
-        "LeanQbe.Claims.Core.Cec.cec_check_bytes_cex_nv"
+        "LeanQbe.Claims.Core.Cec.cec_check_bytes_cex_nv",
+        "LeanQbe.Claims.Core.Cec.cec_check_bytes_kitten_nv"
       ],
       "layout": "n/a",
       "forbid_hypotheses": [
@@ -1911,7 +1964,7 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
-      "notes": "CEC v2 Kitten+Kissat 35-fn core ModuleOk, closed 519-fn linked ModuleOk (un-inlined and plan-inlined), two-buffer IR soundness (ret=20 -> MiterEquiv, ret=10 -> MiterNonEquiv), and NV-0 + kernel-verified NV-1 accept/CEX witnesses (machine-code LinkedCerts belong in M4).",
+      "notes": "CEC v2 Kitten+Kissat 39-fn core ModuleOk, closed 523-fn linked ModuleOk (un-inlined and plan-inlined), two-buffer IR soundness (ret=20 -> MiterEquiv, ret=10 -> MiterNonEquiv), and NV-0 + kernel-verified NV-1 accept/CEX/Tier-1-Kitten witnesses (machine-code LinkedCerts live in Claims/{X64,Arm64}/Cec).",
       "level": "QBE",
       "arch": "core",
       "verdicts": [
@@ -1919,7 +1972,7 @@
         "10_nonequiv",
         "0_unknown"
       ],
-      "witness": "cec_check_bytes_accept_nv + cex_nv (0-gate miter)"
+      "witness": "cec_check_bytes_accept_nv + cex_nv (0-gate) + cec_check_bytes_kitten_nv (2-gate Tier-1 Kitten)"
     },
     {
       "id": "cec_hybrid_core",
@@ -1943,7 +1996,7 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
-      "notes": "CEC v2 hybrid Kitten+Kissat+ARiSCA 45-fn ModuleOk, 579-fn linked ModuleOk (un-inlined and plan-inlined, sole extern arisca_wasm_solve_aig), guest-parameterized IR soundness (ret=20 -> MiterEquiv, ret=10 -> MiterNonEquiv), and kernel-verified NV-1 accept/CEX witnesses (machine-code LinkedCerts and Wasm guest linking belong in M4d).",
+      "notes": "CEC v2 hybrid Kitten+Kissat+ARiSCA 49-fn ModuleOk, 583-fn linked ModuleOk (un-inlined and plan-inlined, sole extern arisca_wasm_solve_aig), guest-parameterized IR soundness (ret=20 -> MiterEquiv, ret=10 -> MiterNonEquiv), and kernel-verified NV-1 accept/CEX witnesses (machine-code LinkedCerts and Wasm guest linking belong in M4d).",
       "level": "QBE",
       "arch": "core",
       "verdicts": [
@@ -1971,12 +2024,12 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Zero-recompilation SysV x86-64 CEC v2 SAT-only LinkedCert (519 fns = 421 Kissat + 63 Bitblast Core + 35 CEC Core, 0 externs) legality, 2040 B entry bound (<= 4096 B), and kernel compileModule emit_eq.",
+      "notes": "Zero-recompilation SysV x86-64 CEC v2 SAT-only LinkedCert (523 fns = 421 Kissat + 63 Bitblast Core + 39 CEC Core, 0 externs) legality, 2056 B entry bound (<= 4096 B), and kernel compileModule emit_eq.",
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "sig_legality",
-        "stack_bound_2040",
+        "stack_bound_2056",
         "emit_eq"
       ],
       "witness": "cec_x64_emit_eq"
@@ -2016,7 +2069,8 @@
       "module": "LeanQbe.Claims.X64.Cec",
       "theorems": [
         "LeanQbe.Claims.X64.Cec.cec_x64_nv_accept_run",
-        "LeanQbe.Claims.X64.Cec.cec_x64_nv_cex_run"
+        "LeanQbe.Claims.X64.Cec.cec_x64_nv_cex_run",
+        "LeanQbe.Claims.X64.Cec.cec_x64_nv_kitten_run"
       ],
       "layout": "cert_host",
       "forbid_hypotheses": [
@@ -2024,14 +2078,14 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_x64.txt",
-      "notes": "Unconditional concrete-host x86-64 machine-code non-vacuity runs on Linked.cecCert.host returning %rax = 20#64 (MiterEquiv) and %rax = 10#64 (MiterNonEquiv).",
+      "notes": "Unconditional concrete-host x86-64 machine-code non-vacuity runs on Linked.cecCert.host returning %rax = 20#64 (MiterEquiv, 0-gate & 2-gate Tier-1 Kitten with nvKittenEvidence) and %rax = 10#64 (MiterNonEquiv).",
       "level": "Assembly",
       "arch": "x64",
       "verdicts": [
         "20_equiv",
         "10_nonequiv"
       ],
-      "witness": "cec_x64_nv_accept_run (nvProbBs) + cec_x64_nv_cex_run (nvBadProbBs)"
+      "witness": "cec_x64_nv_accept_run (nvProbBs) + cec_x64_nv_cex_run (nvBadProbBs) + cec_x64_nv_kitten_run (nvKProbBs)"
     },
     {
       "id": "cec_arm64_bounds",
@@ -2052,12 +2106,12 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Zero-recompilation AAPCS64 Arm64 CEC v2 SAT-only LinkedCert (519 fns = 421 Kissat + 63 Bitblast Core + 35 CEC Core, 0 externs) legality, 1776 B entry bound (<= 4096 B), and kernel compileModule emit_eq.",
+      "notes": "Zero-recompilation AAPCS64 Arm64 CEC v2 SAT-only LinkedCert (523 fns = 421 Kissat + 63 Bitblast Core + 39 CEC Core, 0 externs) legality, 1824 B entry bound (<= 4096 B), and kernel compileModule emit_eq.",
       "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "sig_legality",
-        "stack_bound_1776",
+        "stack_bound_1824",
         "emit_eq"
       ],
       "witness": "cec_arm64_emit_eq"
@@ -2097,7 +2151,8 @@
       "module": "LeanQbe.Claims.Arm64.Cec",
       "theorems": [
         "LeanQbe.Claims.Arm64.Cec.cec_arm64_nv_accept_run",
-        "LeanQbe.Claims.Arm64.Cec.cec_arm64_nv_cex_run"
+        "LeanQbe.Claims.Arm64.Cec.cec_arm64_nv_cex_run",
+        "LeanQbe.Claims.Arm64.Cec.cec_arm64_nv_kitten_run"
       ],
       "layout": "cert_host",
       "forbid_hypotheses": [
@@ -2105,14 +2160,14 @@
       ],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_arm64.txt",
-      "notes": "Unconditional concrete-host AAPCS64 Arm64 machine-code non-vacuity runs on Linked.cecCert.host returning X0 = 20#64 (MiterEquiv) and X0 = 10#64 (MiterNonEquiv).",
+      "notes": "Unconditional concrete-host AAPCS64 Arm64 machine-code non-vacuity runs on Linked.cecCert.host returning X0 = 20#64 (MiterEquiv, 0-gate & 2-gate Tier-1 Kitten with nvKittenEvidence) and X0 = 10#64 (MiterNonEquiv).",
       "level": "Assembly",
       "arch": "arm64",
       "verdicts": [
         "20_equiv",
         "10_nonequiv"
       ],
-      "witness": "cec_arm64_nv_accept_run (nvProbBs) + cec_arm64_nv_cex_run (nvBadProbBs)"
+      "witness": "cec_arm64_nv_accept_run (nvProbBs) + cec_arm64_nv_cex_run (nvBadProbBs) + cec_arm64_nv_kitten_run (nvKProbBs)"
     },
     {
       "id": "x64v2_asm_codeimage_bridge",
@@ -2283,6 +2338,142 @@
         "0_reject"
       ],
       "witness": "lratArm64_returns_accept + lratArm64_returns_rat_accept + lratArm64_returns_reject"
+    },
+    {
+      "id": "cec_hybrid_x64_bounds",
+      "workstream": "Cec",
+      "status": "landed",
+      "file": "LeanQbe/Claims/X64/CecHybrid.lean",
+      "module": "LeanQbe.Claims.X64.CecHybrid",
+      "theorems": [
+        "LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_legalSigAll",
+        "LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_bound_le",
+        "LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_bound_eq",
+        "LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_bounds_le",
+        "LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_emit_eq"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Zero-recompilation SysV x86-64 hybrid cecHybCert (583 fns = ALinked.baCert + deduplicated Kissat + Core.cecCoreLC + Art.cecArtLC, sole extern wasmGuestExtern) legality, 31104 B entry bound (<= 34816 B), and kernel compileModule emit_eq.",
+      "level": "Assembly",
+      "arch": "x64",
+      "verdicts": [
+        "sig_legality",
+        "stack_bound_31104",
+        "emit_eq"
+      ],
+      "witness": "cecHyb_x64_emit_eq"
+    },
+    {
+      "id": "cec_hybrid_x64_host",
+      "workstream": "Cec",
+      "status": "parametric",
+      "file": "LeanQbe/Claims/X64/CecHybrid.lean",
+      "module": "LeanQbe.Claims.X64.CecHybrid",
+      "theorems": [
+        "LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_fnSpec",
+        "LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_accept_sound",
+        "LeanQbe.Claims.X64.CecHybrid.cecHyb_x64_cex_sound"
+      ],
+      "layout": "arbitrary_host",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_x64.txt",
+      "notes": "Arbitrary-host SysV x86-64 hybrid CEC soundness: 0 ModuleOk hypotheses, no LRAT, strictly .checked Wasm32 guest LinkedCertScc (<= 30720 B), %rax = 20#64 -> MiterEquiv and %rax = 10#64 -> MiterNonEquiv with callee-saved, rsp+8, descriptor, and Wasm SFI memory framing.",
+      "level": "Assembly",
+      "arch": "x64",
+      "verdicts": [
+        "20_equiv",
+        "10_nonequiv",
+        "0_unknown"
+      ],
+      "witness": "cecHyb_x64_accept_sound + cecHyb_x64_cex_sound (parametric over validated <= 30720 B Wasm32 guestCert)",
+      "undischarged_for_shipped": [
+        "hdec",
+        "hsub",
+        "hwf",
+        "hname",
+        "hmem",
+        "hft",
+        "hmemTopo",
+        "guestCert",
+        "hacyc",
+        "hbound"
+      ]
+    },
+    {
+      "id": "cec_hybrid_arm64_bounds",
+      "workstream": "Cec",
+      "status": "landed",
+      "file": "LeanQbe/Claims/Arm64/CecHybrid.lean",
+      "module": "LeanQbe.Claims.Arm64.CecHybrid",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.CecHybrid.cecHyb_arm64_legalSigAll",
+        "LeanQbe.Claims.Arm64.CecHybrid.cecHyb_arm64_bound_le",
+        "LeanQbe.Claims.Arm64.CecHybrid.cecHyb_arm64_bound_eq",
+        "LeanQbe.Claims.Arm64.CecHybrid.cecHyb_arm64_bounds_le",
+        "LeanQbe.Claims.Arm64.CecHybrid.cecHyb_arm64_emit_eq"
+      ],
+      "layout": "n/a",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Zero-recompilation AAPCS64 Arm64 hybrid cecHybCert (583 fns = ALinked.baCert + deduplicated Kissat + Core.cecCoreLC + Art.cecArtLC, sole extern wasmGuestExtern) legality, 31104 B entry bound (<= 34816 B), and kernel compileModule emit_eq.",
+      "level": "Assembly",
+      "arch": "arm64",
+      "verdicts": [
+        "sig_legality",
+        "stack_bound_31104",
+        "emit_eq"
+      ],
+      "witness": "cecHyb_arm64_emit_eq"
+    },
+    {
+      "id": "cec_hybrid_arm64_host",
+      "workstream": "Cec",
+      "status": "parametric",
+      "file": "LeanQbe/Claims/Arm64/CecHybrid.lean",
+      "module": "LeanQbe.Claims.Arm64.CecHybrid",
+      "theorems": [
+        "LeanQbe.Claims.Arm64.CecHybrid.cecHyb_arm64_fnSpec",
+        "LeanQbe.Claims.Arm64.CecHybrid.cecHyb_arm64_accept_sound",
+        "LeanQbe.Claims.Arm64.CecHybrid.cecHyb_arm64_cex_sound"
+      ],
+      "layout": "arbitrary_host",
+      "forbid_hypotheses": [
+        "ModuleOk"
+      ],
+      "axioms": "std3",
+      "headlines_file": "scripts/headlines.d/claims_arm64.txt",
+      "notes": "Arbitrary-host AAPCS64 Arm64 hybrid CEC soundness: 0 ModuleOk hypotheses, no LRAT, strictly .checked Wasm32 guest LinkedCertScc (<= 30720 B), X0 = 20#64 -> MiterEquiv and X0 = 10#64 -> MiterNonEquiv with X19..X29, SP, descriptor, and Wasm SFI memory framing.",
+      "level": "Assembly",
+      "arch": "arm64",
+      "verdicts": [
+        "20_equiv",
+        "10_nonequiv",
+        "0_unknown"
+      ],
+      "witness": "cecHyb_arm64_accept_sound + cecHyb_arm64_cex_sound (parametric over validated <= 30720 B Wasm32 guestCert)",
+      "undischarged_for_shipped": [
+        "hdec",
+        "hsub",
+        "hwf",
+        "hname",
+        "hmem",
+        "hft",
+        "hmemTopo",
+        "guestCert",
+        "hacyc",
+        "hbound"
+      ]
     },
     {
       "id": "arisca_x64v2_native",

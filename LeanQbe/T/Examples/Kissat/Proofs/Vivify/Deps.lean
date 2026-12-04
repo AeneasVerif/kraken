@@ -65,7 +65,7 @@ public theorem vivEmpFrame_ok : VivFrameOk vivEmpFrame := fun _ _ _ _ => rfl
 
 /-- Small-footprint `2`-array framed contract for `kissat_unwatch_large(h, lit, cref)`. -/
 @[expose] public def unwatchLargeSpecWith (F : VivExtraFrame) : Spec [i64, i32, i32] [] :=
-  fun (hp, _lit, _cref, ()) m Q _ =>
+  fun (hp, lit, cref, ()) m Q _ =>
     ∃ (h : FullHdr) (wvec wstk : List (BitVec 32)) (R : Mem 64 → Prop),
       h.max_vars.toNat < 2 * dimacsBound ∧ h.wcap.toNat < 2 * dimacsBound ∧
       h.cur_vars.toNat ≤ h.max_vars.toNat ∧ h.wlen.toNat ≤ h.wcap.toNat ∧
@@ -81,6 +81,24 @@ public theorem vivEmpFrame_ok : VivFrameOk vivEmpFrame := fun _ _ _ _ => rfl
         (∀ (F_cur : List (List Nat)) (alen : Nat) (ar : List (BitVec 32)),
           ModeWatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat h.dense_mode ar wvec wstk →
           ModeWatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat h.dense_mode ar wvec' wstk') →
+        (h.dense_mode = 0#64 →
+          ∀ (F_cur : List (List Nat)) (alen : Nat) (ar : List (BitVec 32)),
+            alen < 2 ^ 30 →
+            WatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat ar wvec wstk →
+            ∀ l < 2 * h.cur_vars.toNat,
+              (Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' l)
+                (watchSize wvec' l)).Sublist
+                (Spec.Arena.arenaWatchLargePairs wstk (watchOff wvec l)
+                  (watchSize wvec l))) →
+        (lit.toNat < 2 * h.cur_vars.toNat → (cref &&& 0xC0000000#32) = 0#32 →
+          h.dense_mode = 0#64 →
+          ∀ (F_cur : List (List Nat)) (alen : Nat) (ar : List (BitVec 32)),
+            alen < 2 ^ 30 →
+            WatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat ar wvec wstk →
+            ((Spec.Arena.arenaWatchLargePairs wstk (watchOff wvec lit.toNat)
+              (watchSize wvec lit.toNat)).map (·.2.toNat)).Nodup →
+            ∀ pr ∈ Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' lit.toNat)
+              (watchSize wvec' lit.toNat), pr.2 ≠ cref) →
         (Eq (h'.At hp) ⋆ array (t := i32) h.watch_vec wvec' ⋆
           array (t := i32) h.watch_stk wstk' ⋆ F hp h' ⋆ R) m' →
         Q () m'
@@ -93,7 +111,7 @@ public theorem unwatchLargeSpec_xfree : Spec.XFree unwatchLargeSpec := by xfree
 /-- `ArrSet`-indexed wrapper for `unwatchLargeSpec` over any `as ⊇ [.watch_vec, .watch_stk]`. -/
 @[expose] public def unwatchLargeArrSetSpec (as : List ArrayFieldTag) :
     Spec [i64, i32, i32] [] :=
-  fun (hp, _lit, _cref, ()) m Q _ =>
+  fun (hp, lit, cref, ()) m Q _ =>
     ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       h.max_vars.toNat < 2 * dimacsBound ∧ h.wcap.toNat < 2 * dimacsBound ∧
       h.cur_vars.toNat ≤ h.max_vars.toNat ∧ h.wlen.toNat ≤ h.wcap.toNat ∧
@@ -110,6 +128,24 @@ public theorem unwatchLargeSpec_xfree : Spec.XFree unwatchLargeSpec := by xfree
           ModeWatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat h.dense_mode ar vs.watch_vec
             vs.watch_stk →
           ModeWatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat h.dense_mode ar wvec' wstk') →
+        (h.dense_mode = 0#64 →
+          ∀ (F_cur : List (List Nat)) (alen : Nat) (ar : List (BitVec 32)),
+            alen < 2 ^ 30 →
+            WatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat ar vs.watch_vec vs.watch_stk →
+            ∀ l < 2 * h.cur_vars.toNat,
+              (Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' l)
+                (watchSize wvec' l)).Sublist
+                (Spec.Arena.arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l)
+                  (watchSize vs.watch_vec l))) →
+        (lit.toNat < 2 * h.cur_vars.toNat → (cref &&& 0xC0000000#32) = 0#32 →
+          h.dense_mode = 0#64 →
+          ∀ (F_cur : List (List Nat)) (alen : Nat) (ar : List (BitVec 32)),
+            alen < 2 ^ 30 →
+            WatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat ar vs.watch_vec vs.watch_stk →
+            ((Spec.Arena.arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec lit.toNat)
+              (watchSize vs.watch_vec lit.toNat)).map (·.2.toNat)).Nodup →
+            ∀ pr ∈ Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' lit.toNat)
+              (watchSize wvec' lit.toNat), pr.2 ≠ cref) →
         (Eq (h'.At hp) ⋆ ArrSet h' as vs' ⋆ R) m' →
         Q () m'
 
@@ -131,7 +167,7 @@ public theorem unwatchLargeArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTa
       ArrSet hdr (as.filter (· ∉ [.watch_vec, .watch_stk])) vs ⋆ R,
       hmv, hwc, hcv, hwl, hwv, hws, hlay,
       by simpa only [vivEmpFrame, sep_emp, sep_assoc] using hm,
-      fun wu' wvec' wstk' m' hwv' hws' hlay' hmode hm' => ?_⟩
+      fun wu' wvec' wstk' m' hwv' hws' hlay' hmode hsublist hne hm' => ?_⟩
   let hdr' := hdr.set_wusable wu'
   let vs' := { vs with watch_vec := wvec', watch_stk := wstk' }
   have hcfg : hdr.CfgEq hdr' := rfl
@@ -142,7 +178,7 @@ public theorem unwatchLargeArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTa
       (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha)]
     simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
     simpa only [hdr', vs', vivEmpFrame, FullHdr.set_wusable, sep_emp, sep_assoc] using hm'
-  exact hQ wu' wvec' wstk' m' hwv' hws' hlay' hmode hm''
+  exact hQ wu' wvec' wstk' m' hwv' hws' hlay' hmode hsublist hne hm''
 
 /-- `ArrSet`-indexed wrapper for `Dense.Deps.pushWatchSpec` over any
 `as ⊇ [.watch_vec, .watch_stk, .wsort]`. -/

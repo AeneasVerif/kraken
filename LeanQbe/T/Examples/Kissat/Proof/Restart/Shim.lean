@@ -296,6 +296,11 @@ private theorem coreWitnessInv_of_legacy {c : FullCfg} {F0 : CNF Nat} {F_cur : L
       inconsistent_sound := hw.inconsistent_sound
       arena := by rw [hcv, hal]; exact ha
       watches := by rw [hcv, hal, hwl]; exact modeWatchesInv_of_legacy hw.watches
+      srch_ok := by
+        rw [hal]; dsimp only [toArrVals]
+        change Spec.Arena.arenaLargeSrchOk
+          (Spec.Dense.arenaClauseRefs s.core.arena s.core.arena_len) s.core.arena
+        rw [hrefs]; exact hw.bcp_ok.srch_ok
       cur_level_le := by rw [hcl, hte]; exact hw.cur_level_le
       trail_lits_lt := by rw [hte, hcv]; exact hw.trail_lits_lt
       trail_vars_nodup := by rw [hte]; exact hw.trail_vars_nodup
@@ -361,7 +366,8 @@ private theorem legacyWitnessInv_of_core {c : FullCfg} {F0 : CNF Nat} {F_cur : L
     (hcw : CoreWitnessInv F0 F_cur (toFullHdr c s) vs)
     (hcl_le : s.core.cur_level ≤ s.core.trail_end)
     (hfd : ∀ L, 1 ≤ L → L ≤ s.core.cur_level →
-      (s.core.frame_dec[L]?.getD 0#32).toNat < 2 * s.core.cur_vars) :
+      (s.core.frame_dec[L]?.getD 0#32).toNat < 2 * s.core.cur_vars)
+    (hbcp : FullBcpInv s.core) :
     LegacyWit c F0 F_cur s.core := by
   obtain ⟨hcv, hal, hwl, hte, _, _, _⟩ := hdr_cur_toNat_eqs c s hlen
   have hcl := hdr_cur_level_toNat hlen hcl_le
@@ -395,6 +401,7 @@ private theorem legacyWitnessInv_of_core {c : FullCfg} {F0 : CNF Nat} {F_cur : L
       inconsistent_sound := hcw.inconsistent_sound
       arena := ha
       watches := modeWatchesInv_to_legacy hw_m
+      bcp_ok := hbcp
       cur_level_le := hcl_le
       trail_lits_lt := by rw [← hte, ← hcv, ← htr]; exact hcw.trail_lits_lt
       trail_vars_nodup := by rw [← hte, ← htr]; exact hcw.trail_vars_nodup
@@ -679,7 +686,8 @@ private theorem adapt_rsBack {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
     rw [← hdr_cur_level_toNat hlen hw.cur_level_le]; exact hok.lvl_le
   have hw' := hw_bt F0 F_cur hw hcl_le
   have hw'_bt := hw_bt F0' F_cur'
-    (legacyWitnessInv_of_core hlen hagr hok.witness hw.cur_level_le hw.frame_dec_lt) hcl_le
+    (legacyWitnessInv_of_core hlen hagr hok.witness hw.cur_level_le hw.frame_dec_lt hw.bcp_ok)
+    hcl_le
   have hinv' : FullCoreInv c F0 s' := ⟨hlen', F_cur, hw'⟩
   have hrest : ArrSet (toFullHdr c s') (ArrayFieldTag.all.filter (· ∉ restartArrs))
         (toArrVals s') =
@@ -700,15 +708,8 @@ private theorem adapt_rsBack {c : FullCfg} {F0 : CNF Nat} {F_cur : List (List Na
       dsimp only [toArrVals, s']; rw [hsc_eq]
       exact ⟨(hagr .flags).symm, (hagr .frame_trail).symm,
         (hagr .score).symm, (hagr .q_stamp).symm⟩
-    have hcw := coreWitnessInv_of_legacy hlen' hw'_bt
     have hcw' : CoreWitnessInv F0' F_cur' (toFullHdr c s') (toArrVals s') :=
-      ⟨hcw.ext_sound, hcw.inconsistent_sound, hcw.arena, hcw.watches,
-       hcw.cur_level_le, hcw.trail_lits_lt, hcw.trail_vars_nodup,
-       hcw.vals_domain, hcw.vals_true_iff, hcw.vals_false_iff,
-       hcw.lvl_le, hcw.dec_earliest, hcw.levels_inhabited, hcw.level0_sound,
-       hcw.trail_pos_inv, hcw.level0_rsn_none, hcw.frame_trail_lt,
-       hcw.frame_trail_mono, hcw.frame_trail_before_lt,
-       hcw.reason_inv, hcw.reason_lit_mem⟩
+      coreWitnessInv_of_legacy hlen' hw'_bt
     have hbt_hl : (toFullHdr c s').heap_len = BitVec.ofNat 64 hl' := by
       dsimp only [toFullHdr, s']; rw [hsc_eq]
     have hbt_qsi : (toFullHdr c s').q_search_idx = qsi' := by

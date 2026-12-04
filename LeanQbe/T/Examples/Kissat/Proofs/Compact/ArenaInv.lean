@@ -267,6 +267,7 @@ public structure CompactArenaPrefix (ncv : Nat) (inv : List (BitVec 32))
     (arenaNextOff ar dst r = dst ∨ arenaNextOff ar dst r + 3 ≤ dst)
   no_shrk : ∀ r ∈ arenaScanRefs ar dst 0 dst, (ar[r]?.getD 0#32 &&& 0x00800000#32) = 0#32
   no_garb : ∀ r ∈ arenaScanRefs ar dst 0 dst, (ar[r]?.getD 0#32 &&& 0x00080000#32) = 0#32
+  srch_2 : ∀ r ∈ arenaScanRefs ar dst 0 dst, (ar[r + 1]?.getD 0#32).toNat = 2
   lits_lt : ∀ r ∈ arenaScanRefs ar dst 0 dst,
     ∀ j < (ar[r + 2]?.getD 0#32).toNat, (ar[r + 3 + j]?.getD 0#32).toNat < 2 * ncv
   nodup : ∀ r ∈ arenaScanRefs ar dst 0 dst,
@@ -283,7 +284,7 @@ public theorem compactArenaPrefix_empty (ncv : Nat) (inv : List (BitVec 32))
   ⟨Or.inl rfl, Nat.zero_le _, fun _ h => by simp [arenaScanRefs] at h,
    fun _ h => by simp [arenaScanRefs] at h, fun _ h => by simp [arenaScanRefs] at h,
    fun _ h => by simp [arenaScanRefs] at h, fun _ h => by simp [arenaScanRefs] at h,
-   fun _ h => by simp [arenaScanRefs] at h⟩
+   fun _ h => by simp [arenaScanRefs] at h, fun _ h => by simp [arenaScanRefs] at h⟩
 
 /-- Preserves `CompactArenaPrefix` when `[0 ..< dst)` is unchanged in `ar2`. -/
 public theorem compactArenaPrefix_congr {ncv : Nat} {inv : List (BitVec 32)}
@@ -322,7 +323,7 @@ public theorem compactArenaPrefix_congr {ncv : Nat} {inv : List (BitVec 32)}
     apply Option.some.inj
     rw [← List.getElem?_eq_getElem (by omega), ← List.getElem?_eq_getElem (by omega)]
     exact hpre (r + 3 + j) (by omega)
-  refine ⟨h.dst_ok, hle, fun r hr => ?_, fun r hr => ?_, fun r hr => ?_,
+  refine ⟨h.dst_ok, hle, fun r hr => ?_, fun r hr => ?_, fun r hr => ?_, fun r hr => ?_,
     fun r hr j hj => ?_, fun r hr => ?_, fun r hr => ?_⟩
   · rw [hrefs] at hr
     have hwf := h.refs_wf r hr
@@ -330,6 +331,8 @@ public theorem compactArenaPrefix_congr {ncv : Nat} {inv : List (BitVec 32)}
     exact hwf
   · rw [hrefs] at hr; have hwf := h.refs_wf r hr; rw [hpre r (by omega)]; exact h.no_shrk r hr
   · rw [hrefs] at hr; have hwf := h.refs_wf r hr; rw [hpre r (by omega)]; exact h.no_garb r hr
+  · rw [hrefs] at hr; have hwf := h.refs_wf r hr; rw [hpre (r + 1) (by omega)]
+    exact h.srch_2 r hr
   · rw [hrefs] at hr; have hwf := h.refs_wf r hr
     rw [hpre (r + 2) (by omega)] at hj
     rw [hpre (r + 3 + j) (by omega)]
@@ -344,6 +347,7 @@ public theorem compactArenaPrefix_append {ncv nsz dst : Nat}
     (hle : dst + 3 + nsz ≤ ar'.length) (hhold : ∀ i < dst, ar'[i]? = ar[i]?)
     (hns : (ar'[dst]?.getD 0#32 &&& 0x00800000#32) = 0#32)
     (hng : (ar'[dst]?.getD 0#32 &&& 0x00080000#32) = 0#32)
+    (hsrch : (ar'[dst + 1]?.getD 0#32).toNat = 2)
     (hsz : (ar'[dst + 2]?.getD 0#32).toNat = nsz)
     (hlts : ∀ j < nsz, (ar'[dst + 3 + j]?.getD 0#32).toNat < 2 * ncv)
     (hnd : ((((ar'.drop (dst + 3)).take nsz).map BitVec.toNat).map (· / 2)).Nodup)
@@ -375,7 +379,7 @@ public theorem compactArenaPrefix_append {ncv nsz dst : Nat}
   have hnxt_new : arenaNextOff ar' (dst + 3 + nsz) dst = dst + 3 + nsz := by
     have h1 : ¬ (dst + 3 > dst + 3 + nsz) := by omega
     unfold arenaNextOff; simp [h1, hsz, hns]
-  refine ⟨Or.inr (by omega), hle, fun r hr => ?_, fun r hr => ?_, fun r hr => ?_,
+  refine ⟨Or.inr (by omega), hle, fun r hr => ?_, fun r hr => ?_, fun r hr => ?_, fun r hr => ?_,
     fun r hr j hj => ?_, fun r hr => ?_, fun r hr => ?_⟩
   all_goals rw [hrefs, List.mem_append, List.mem_singleton] at hr
   · rcases hr with hr | rfl
@@ -389,6 +393,9 @@ public theorem compactArenaPrefix_append {ncv nsz dst : Nat}
   · rcases hr with hr | rfl
     · exact hpre.no_garb r hr
     · exact hng
+  · rcases hr with hr | rfl
+    · exact hpre.srch_2 r hr
+    · exact hsrch
   · rcases hr with hr | rfl
     · exact hpre.lits_lt r hr j hj
     · rw [hsz] at hj; exact hlts j hj
@@ -406,7 +413,8 @@ public theorem compactArenaPrefix_to_ok {ncv alen : Nat} {inv : List (BitVec 32)
     CompactArenaOk ncv inv F_cur alen ar := by
   have hle := h.dst_le
   refine ⟨h.dst_ok, fun r hr => ?_, fun r hr => h.no_shrk r hr, fun r hr => h.no_garb r hr,
-    fun r hr l hl => ?_, fun r hr => h.nodup r hr, fun r hr => h.entails r hr⟩
+    fun r hr => h.srch_2 r hr, fun r hr l hl => ?_, fun r hr => h.nodup r hr,
+    fun r hr => h.entails r hr⟩
   · have hwf := h.refs_wf r hr
     exact ⟨hwf.1, hwf.2.1, by unfold arenaClauseSize; exact le_of_eq hwf.2.2.1,
       hwf.2.2.2.1, hwf.2.2.2.2⟩

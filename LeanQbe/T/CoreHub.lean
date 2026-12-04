@@ -26,10 +26,15 @@ public import LeanQbe.T.CanonLemmas
 public import LeanQbe.T.CleanCode
 public import LeanQbe.T.CompileGuard
 public import LeanQbe.T.CondThreadOpt
+public import LeanQbe.T.CondThreadOptBase
+public import LeanQbe.T.CondThreadOptCross
 public import LeanQbe.T.CondThreadOptLemmas
 public import LeanQbe.T.CondThreadOptLemmas0
 public import LeanQbe.T.CondThreadOptLemmas1
 public import LeanQbe.T.CondThreadOptLemmas2
+public import LeanQbe.T.CondThreadOptLemmas3
+public import LeanQbe.T.CondThreadOptLemmas4
+public import LeanQbe.T.CondThreadOptLemmas5
 public import LeanQbe.T.Copy
 public import LeanQbe.T.CopyLemmas
 public import LeanQbe.T.Dce
@@ -232,6 +237,7 @@ public import LeanQbe.T.Native.Std3GuardElab
 public import LeanQbe.T.Native.VerifiedImage
 public import LeanQbe.T.Notation
 public import LeanQbe.T.NotationSugar
+public import LeanQbe.T.NvKit.InterpPin
 public import LeanQbe.T.Ops
 public import LeanQbe.T.OpsLemmas
 public import LeanQbe.T.Opt
@@ -265,6 +271,7 @@ public import LeanQbe.T.OptLemmas
 public import LeanQbe.T.OptPolicy
 public import LeanQbe.T.OptUtil
 public import LeanQbe.T.OptUtilLemmas
+public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.PassEnvKit
 public import LeanQbe.T.PassFlatKit
 public import LeanQbe.T.Peel

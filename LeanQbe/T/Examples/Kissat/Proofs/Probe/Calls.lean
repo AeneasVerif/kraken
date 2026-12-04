@@ -127,6 +127,12 @@ public theorem probeSparseInv_of_core {F0 : CNF Nat} {h h' : FullHdr} {vs vs' : 
   refine ⟨F_cur,
     { witness := coreWitnessInv_congr_vals hval hlvl hrsn htrl htp hft hwv har hwst
         (coreWitnessInv_of_view hv hw.witness)
+      watch_ok := by
+        have hal : h'.arena_len = h.arena_len := congrArg ProbeCoreView.arena_len hv
+        have hcv : h'.cur_vars = h.cur_vars := congrArg ProbeCoreView.cur_vars hv
+        have hdm : h'.dense_mode = h.dense_mode := congrArg ProbeCoreView.dense_mode hv
+        have hoom : h'.oom = h.oom := congrArg ProbeCoreView.oom hv
+        exact denseWatchLargeOk_congr hw.watch_ok hdm hcv hal hoom har hwv hwst
       cur_level_zero := by
         have hcl : h'.cur_level = h.cur_level := congrArg ProbeCoreView.cur_level hv
         rw [hcl]; exact hw.cur_level_zero
@@ -153,6 +159,12 @@ public theorem probeDenseInv_of_core {F0 : CNF Nat} {h h' : FullHdr} {vs vs' : A
   refine ⟨F_cur,
     { witness := coreWitnessInv_congr_vals hval hlvl hrsn htrl htp hft hwv har hwst
         (coreWitnessInv_of_view hv hw.witness)
+      watch_ok := by
+        have hal : h'.arena_len = h.arena_len := congrArg ProbeCoreView.arena_len hv
+        have hcv : h'.cur_vars = h.cur_vars := congrArg ProbeCoreView.cur_vars hv
+        have hdm : h'.dense_mode = h.dense_mode := congrArg ProbeCoreView.dense_mode hv
+        have hoom : h'.oom = h.oom := congrArg ProbeCoreView.oom hv
+        exact denseWatchLargeOk_congr hw.watch_ok hdm hcv hal hoom har hwv hwst
       cur_level_zero := by
         have hcl : h'.cur_level = h.cur_level := congrArg ProbeCoreView.cur_level hv
         rw [hcl]; exact hw.cur_level_zero
@@ -528,6 +540,27 @@ public theorem wp_probe_sparseM6 {Γ : Env} {fn : String} {args : List Ty}
     fun r h' ext' vs' m' hm6' hcfg' hb' hl' hfl' hr h20 hsp' hm' =>
       hpost r h' ext' vs' m'
         ⟨hm6', hs.cfg.trans hcfg', hb', hl', hsp', Nat.le_trans hfl' hs.fuel⟩ hr h20 hm'⟩
+
+public theorem wp_probe_subst {Γ : Env} {F : ProbeExtraFrame}
+    (hCall : Γ.Has "kissat_substitute" (probeSparseM6CallSpec [] F false))
+    {F0 : CNF Nat} {hp : BitVec 64} {hpArg : Arg Val i64}
+    {h0 h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
+    (hs : ProbeSpState F0 hp h0 h ext vs)
+    (hm : (ProbeMem hp h ext vs ⋆ F hp h ⋆ R) m)
+    (hhp : hpArg.val = hp)
+    {ret : List Ty} {k : Tup Val [i64] → Expr Val Cont ret} {Q : Post ret} {X : XPost}
+    (hpost : ∀ (r : BitVec 64) h' ext' vs' m',
+      M6Geom hp ext' → h0.CfgEq h' → ProbeHdrBounds h' → ArrLensOk h' probeArrs vs' →
+      h'.fuel.toNat ≤ h0.fuel.toNat → (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      (r = 1#64 → ProbeSparseInv F0 h' vs') →
+      (ProbeMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' → wp Γ Q X (k (r, PUnit.unit)) m') :
+    wp Γ Q X (Expr.call (as := [i64]) "kissat_substitute" (hpArg, PUnit.unit) k) m := by
+  refine wp_call_of_spec _ _ (hCall _ _ _ _ ?_)
+  dsimp only [vals]; rw [hhp]
+  refine ⟨F0, h, ext, vs, R, hs.m6, hs.bounds, hs.lens, hs.inv, hm,
+    fun r h' ext' vs' m' hm6' hcfg' hb' hl' hfl' hr h20 hsp' hm' =>
+      hpost r h' ext' vs' m' hm6' (hs.cfg.trans hcfg') hb' hl' (Nat.le_trans hfl' hs.fuel)
+        hr h20 hsp' hm'⟩
 
 public theorem wp_probe_dense {Γ : Env} {fn : String} {args : List Ty} {r20Ok : Bool}
     {F : ProbeExtraFrame} (hCall : Γ.Has fn (probeDenseCallSpec args r20Ok F))

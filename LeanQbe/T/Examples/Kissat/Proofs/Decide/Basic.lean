@@ -536,7 +536,8 @@ public theorem decide_preserves_coreWitness {F0 : CNF Nat} {F_cur : List (List N
           have hi_te : idx < h.trail_end.toNat := by omega
           have hi_lt := hw.trail_lits_lt idx hi_te
           rw [hrsn_get _ (by omega), ite_eq_right (hnot_var idx hi_te)] at hrs hbin ⊢
-          exact hw.reason_lit_mem idx hi_te hrs hbin }
+          exact hw.reason_lit_mem idx hi_te hrs hbin
+      srch_ok := hw.srch_ok }
   have hfd' : DecideFrameDecOk h' vs'.frame_dec := fun L hL1 hLle => by
     rw [hcl'] at hLle; rw [hcv']
     change (fdec'[L]?.getD 0#32).toNat < 2 * h.cur_vars.toNat

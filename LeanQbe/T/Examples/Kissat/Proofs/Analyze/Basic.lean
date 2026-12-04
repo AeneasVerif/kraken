@@ -754,11 +754,17 @@ public theorem lastLearnedWf_congr_hdr {h h' : FullHdr} {ar ll : List (BitVec 32
 public theorem sparseWatchesInv_congr_hdr {F_cur : List (List Nat)} {h h' : FullHdr}
     {ar wvec wstk : List (BitVec 32)}
     (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
-    (hwl : h'.wlen = h.wlen) (hw : SparseWatchesInv F_cur h ar wvec wstk) :
+    (hwl : h'.wlen = h.wlen) (hoom : h'.oom = h.oom)
+    (hw : SparseWatchesInv F_cur h ar wvec wstk) :
     SparseWatchesInv F_cur h' ar wvec wstk :=
   ⟨hcv.symm ▸ hwl.symm ▸ hw.bounds, hcv.symm ▸ hw.pos_off, hcv.symm ▸ hw.disjoint,
    hcv.symm ▸ hw.no_sentinel,
-   fun l hl => sparseWatchSliceOk_congr_hdr hcv hal (hw.slices l (hcv ▸ hl))⟩
+   fun l hl => sparseWatchSliceOk_congr_hdr hcv hal (hw.slices l (hcv ▸ hl)),
+   by unfold arenaClauseRefs; rw [hal]; exact hw.srch_ok,
+   fun l hl => by
+     have hlp := hw.large_pairs_ok l (hcv ▸ hl)
+     unfold arenaClauseRefs at hlp ⊢
+     rw [hoom, hal, hcv]; exact hlp⟩
 
 public theorem failedLitLengthsOk_congr_hdr {h h' : FullHdr} {vs : ArrVals}
     (hcfg : h.CfgEq h') (hcore : coreHdrExceptMcl h' = coreHdrExceptMcl h)
@@ -885,13 +891,14 @@ public theorem learnOtfsCoreInvW_congr_hdr {F0 : CNF Nat} {F_cur : List (List Na
   have hte : h'.trail_end = h.trail_end := congrArg CoreHdrExceptMcl.trail_end hcore
   have hcl : h'.cur_level = h.cur_level := congrArg CoreHdrExceptMcl.cur_level hcore
   have hdm : h'.dense_mode = h.dense_mode := congrArg CoreHdrExceptMcl.dense_mode hcore
+  have hoom : h'.oom = h.oom := congrArg CoreHdrExceptMcl.oom hcore
   have hinc : h'.inconsistent = h.inconsistent := congrArg CoreHdrExceptMcl.inconsistent hcore
   have hrefs : arenaClauseRefs h' vs.arena = arenaClauseRefs h vs.arena := by
     unfold arenaClauseRefs; rw [hal]
   exact
     ⟨hcv.symm ▸ hc.ext_sound, hinc.symm ▸ hc.inconsistent_sound, hdm.symm ▸ hc.dense_zero,
      arenaClausesInv_congr_hdr hcv hal hc.arena, arenaVarsNodup_congr_hdr hal hc.arena_nodup,
-     sparseWatchesInv_congr_hdr hcv hal hwl hc.watches,
+     sparseWatchesInv_congr_hdr hcv hal hwl hoom hc.watches,
      hcl.symm ▸ hte.symm ▸ hc.cur_level_le, hte.symm ▸ hcv.symm ▸ hc.trail_lits_lt,
      hte.symm ▸ hc.trail_vars_nodup, hcv.symm ▸ hc.vals_domain,
      hcv.symm ▸ hte.symm ▸ hc.vals_true_iff, hcv.symm ▸ hte.symm ▸ hc.vals_false_iff,

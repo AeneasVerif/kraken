@@ -40,6 +40,24 @@ shift, preserving `WatchStackLayout` and `ModeWatchesInv` for any `F_cur`, `alen
             vs.watch_vec vs.watch_stk →
           ModeWatchesInv F_cur h'.cur_vars.toNat alen h'.wlen.toNat h'.dense_mode ar
             wvec' wstk') →
+        (h.dense_mode = 0#64 →
+          ∀ (F_cur : List (List Nat)) (alen : Nat) (ar : List (BitVec 32)),
+            alen < 2 ^ 30 →
+            WatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat ar vs.watch_vec vs.watch_stk →
+            ∀ l < 2 * h.cur_vars.toNat,
+              (Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' l)
+                (watchSize wvec' l)).Sublist
+                (Spec.Arena.arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l)
+                  (watchSize vs.watch_vec l))) →
+        (_lit.toNat < 2 * h.cur_vars.toNat → (_cref &&& 0xC0000000#32) = 0#32 →
+          h.dense_mode = 0#64 →
+          ∀ (F_cur : List (List Nat)) (alen : Nat) (ar : List (BitVec 32)),
+            alen < 2 ^ 30 →
+            WatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat ar vs.watch_vec vs.watch_stk →
+            ((Spec.Arena.arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec _lit.toNat)
+              (watchSize vs.watch_vec _lit.toNat)).map (·.2.toNat)).Nodup →
+            ∀ pr ∈ Spec.Arena.arenaWatchLargePairs wstk' (watchOff wvec' _lit.toNat)
+              (watchSize wvec' _lit.toNat), pr.2 ≠ _cref) →
         (Eq (h'.At hp) ⋆ ArrSet h' watchBaseArrs vs' ⋆ R) m' →
         Q () m'
 

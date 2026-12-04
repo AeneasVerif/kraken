@@ -39,7 +39,7 @@ lexicographic Shell sort (`mode = 10`). -/
       bn.toNat ≤ h.red_cap.toNat ∧
       ((mode = 1#64 ∧ 3 * bn.toNat ≤ h.red_cap.toNat) ∨
        (mode = 2#64 ∧ 2 * bn.toNat ≤ h.scratch_cap.toNat) ∨
-       mode = 10#64) ∧
+       (mode = 10#64 ∧ h.oom = 0#64)) ∧
       (∀ k < bn.toNat, (vs.red_refs[k]?.getD 0#32).toNat ∈
         arenaClauseRefs vs.arena h.arena_len.toNat) ∧
       (Eq (h.At hp) ⋆ ArrSet h vivSortSiftArrs vs ⋆ R) m ∧
@@ -52,6 +52,9 @@ lexicographic Shell sort (`mode = 10`). -/
         ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat h'.dense_mode
           vs'.arena vs'.watch_vec vs'.watch_stk →
         ArenaPermEq h.arena_len.toNat vs.arena vs'.arena →
+        (Spec.Arena.arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena →
+          Spec.Arena.arenaLargeSrchOk (arenaClauseRefs vs'.arena h'.arena_len.toNat) vs'.arena) →
+        (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
         (∀ k < bn.toNat, (vs'.red_refs[k]?.getD 0#32).toNat ∈
           arenaClauseRefs vs'.arena h'.arena_len.toNat) →
         (∀ a, a ∉ vivSortSiftArrs → vs' a = vs a) →

@@ -105,6 +105,7 @@ private structure ElimUnitsPure (F0 : CNF Nat) (F_cur : List (List Nat))
   hb : SubstHdrBounds h
   len : ArrLensOk h substElimArrs vs
   inv : SubstCoreInvW F0 F_cur h vs
+  wat : DenseWatchLargeOk h vs
   fuel_le : h.fuel.toNat ≤ h0.fuel.toNat
   alen_eq : h.arena_len = h0.arena_len
   ar_eq : vs.arena = vs0.arena
@@ -118,6 +119,7 @@ private structure ElimVarsPure (F0 : CNF Nat) (F_cur : List (List Nat))
   hb : SubstHdrBounds h
   len : ArrLensOk h substElimArrs vs
   inv : SubstCoreInvW F0 F_cur h vs
+  wat : DenseWatchLargeOk h vs
   fuel_le : h.fuel.toNat ≤ h0.fuel.toNat
   alen_eq : h.arena_len = h0.arena_len
   refs_eq : arenaClauseRefs vs.arena h.arena_len.toNat =
@@ -162,7 +164,7 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
     ∀ args m Q X, substElimVarsSpecWith F ExtRel args m Q X →
       Func.wp Γ kissat_substitute_eliminate_vars_body args m Q X := by
   rintro ⟨hp, ucnt, ⟨⟩⟩ m Q X
-    ⟨F0, F_cur, h0, ext0, vs0, R, hgeom0, hb0, hlen0, hinv0, hrepr0, huc_le, hus0, hm0, hQ⟩
+    ⟨F0, F_cur, h0, ext0, vs0, R, hgeom0, hb0, hlen0, hinv0, hwat0, hrepr0, huc_le, hus0, hm0, hQ⟩
   have hmx := hb0.dense.max_vars_lt; unfold dimacsBound at hmx
   have hcv_le := hb0.dense.cur_vars_le
   have hsh_p : h0.shrink_stk = h0.shrink_stk := rfl
@@ -182,7 +184,7 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
           fsteps_nogrp
           ftactic =>
             exact ⟨h0, vs0,
-              ⟨substHdrFrame_refl h0, hb0, hlen0, hinv0, Nat.le_refl _, rfl, rfl, rfl, rfl,
+              ⟨substHdrFrame_refl h0, hb0, hlen0, hinv0, hwat0, Nat.le_refl _, rfl, rfl, rfl, rfl,
                Nat.zero_le _⟩, elim_uncarve_shrink hm0_o⟩
       rintro _ ⟨k, ⟨⟩⟩ ml ⟨h, vs, hpu, hml⟩ hJ1
       clear hm0_o
@@ -215,15 +217,17 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
               (hAddUnit _ _ _ _ ?_) (fun ⟨ok1, ⟨⟩⟩ m1 ⟨h1, vs1, hpu1, hfail1, hm1⟩ => ?_)
             · dsimp only [vals, Arg.val]
               refine ⟨F0, F_cur, h, vs, array64 (hp - 2304#64) ext0 ⋆ R,
-                hpu.hb, hpu.len, hpu.inv.witness, hpu.inv.cur_level_zero, hpu.inv.dense_zero,
+                hpu.hb, hpu.len, hpu.inv.witness, denseWatchLargeOk_set_oom hpu.wat,
+                hpu.inv.cur_level_zero, hpu.inv.dense_zero,
                 fun _ => by rw [hlit_i]; exact (hus0 k.toNat hk_lt).2, hml_u, ?_⟩
-              intro ok1 h1 vs1 m1 hfr1 hb1 hlen1 hw1 hl01 hdm1 hfl1 hal1 har1 hpres1 hfail1 hm1
+              intro ok1 h1 vs1 m1 hfr1 hb1 hlen1 hw1 hwat_fn1 _ hl01 hdm1 hfl1 hal1 har1 hpres1
+                hfail1 hm1
               have hinv1 : SubstCoreInvW F0 F_cur h1 vs1 :=
                 ⟨hw1, hl01, by rw [hal1, har1]; exact hpu.inv.arena_nodup, hdm1⟩
               have hpu1 : ElimUnitsPure F0 F_cur h0 h1 vs0 vs1 ucnt.toNat k.toNat :=
                 ⟨substHdrFrame_trans hpu.fr (substHdrFrame_of_dense hfr1), hb1, hlen1, hinv1,
-                 by rw [hfl1]; exact hpu.fuel_le, hal1.trans hpu.alen_eq, har1.trans hpu.ar_eq,
-                 (hpres1 .repr (by decide) (by decide)).trans hpu.repr_eq,
+                 hwat_fn1 hpu.wat, by rw [hfl1]; exact hpu.fuel_le, hal1.trans hpu.alen_eq,
+                 har1.trans hpu.ar_eq, (hpres1 .repr (by decide) (by decide)).trans hpu.repr_eq,
                  (hpres1 .shrink_stk (by decide) (by decide)).trans hpu.sh_eq, hpu.k_le⟩
               have hlit_lt : (vs.shrink_stk[(k * 4#64).toNat / 4]'(by rw [hk_i]; omega)).toNat <
                   2 * h.cur_vars.toNat := by
@@ -237,7 +241,7 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
                   fsteps_nogrp
                   ftactic =>
                     exact hQ false h1 ext0 vs1 m1 hgeom0 (hExt_refl ext0)
-                      hpu1.fr hpu1.hb hpu1.len hpu1.inv hpu1.fuel_le hpu1.alen_eq
+                      hpu1.fr hpu1.hb hpu1.len hpu1.inv hpu1.wat hpu1.fuel_le hpu1.alen_eq
                       (by rw [hpu1.alen_eq, hpu1.ar_eq])
                       (by rw [hpu1.fr.cur_vars, hpu1.repr_eq]; exact hrepr0)
                       (fun _ => hfail1 rfl) hm1
@@ -258,10 +262,10 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
               (hProp _ _ _ _ ?_)
               (fun ⟨pr, ⟨⟩⟩ m1 ⟨h1, ext1, vs1, hgeom1, hext1, hpv1, hpr1, hm1⟩ => ?_)
             · dsimp only [vals, Arg.val]
-              refine ⟨F0, F_cur, h, ext0, vs, R, hgeom0, hpu.hb, hpu.len, hpu.inv.witness,
-                hpu.inv.cur_level_zero, hpu.inv.dense_zero, hml, ?_⟩
-              intro pr h1 ext1 vs1 m1 hgeom1 hext1 hfr1 hb1 hlen1 hw1 hl01 hdm1 hal1 hperm1 hrp1
-                _ _ hfl1 _ hpr1 hm1
+              refine ⟨F0, F_cur, h, ext0, vs, R, hgeom0, hpu.hb, hpu.len, hpu.inv.witness, hpu.wat,
+                hpu.inv.arena_nodup, hpu.inv.cur_level_zero, hpu.inv.dense_zero, hml, ?_⟩
+              intro pr h1 ext1 vs1 m1 hgeom1 hext1 hfr1 hb1 hlen1 hw1 hwat1 hl01 hdm1 hal1 hperm1
+                hrp1 _ _ hfl1 _ hpr1 hm1
               have hinv1 : SubstCoreInvW F0 F_cur h1 vs1 :=
                 ⟨hw1, hl01, by rw [hal1]; exact arenaPermEq_pres_nodup hperm1 hpu.inv.arena_nodup,
                  hdm1⟩
@@ -273,7 +277,7 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
               have hrepr1 : ReprEquiv F_cur h1.cur_vars.toNat vs1.repr := by
                 rw [hfr_tot.cur_vars, hr1, hpu.repr_eq]; exact hrepr0
               exact ⟨h1, ext1, vs1, hgeom1, hext1,
-                ⟨hfr_tot, hb1, hlen1, hinv1, Nat.le_trans hfl1 hpu.fuel_le,
+                ⟨hfr_tot, hb1, hlen1, hinv1, hwat1, Nat.le_trans hfl1 hpu.fuel_le,
                  hal1.trans hpu.alen_eq, hrefs1, hrepr1, Nat.zero_le _⟩, hpr1, hm1⟩
             · clear hml hpu
               have hm1_o := elim_carve_fl_repr hm1
@@ -281,12 +285,12 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
                 fsteps_nogrp
                 · ftactic =>
                     exact hQ false h1 ext1 vs1 m1 hgeom1 hext1 hpv1.fr hpv1.hb hpv1.len hpv1.inv
-                      hpv1.fuel_le hpv1.alen_eq hpv1.refs_eq hpv1.repr_ok
+                      hpv1.wat hpv1.fuel_le hpv1.alen_eq hpv1.refs_eq hpv1.repr_ok
                       (fun _ => hpr1 (by assumption)) hm1
                 · ftactic =>
                     have hinc_nz : h1.inconsistent ≠ 0#64 := by assumption
                     exact hQ false h1 ext1 vs1 m1 hgeom1 hext1 hpv1.fr hpv1.hb hpv1.len hpv1.inv
-                      hpv1.fuel_le hpv1.alen_eq hpv1.refs_eq hpv1.repr_ok
+                      hpv1.wat hpv1.fuel_le hpv1.alen_eq hpv1.refs_eq hpv1.repr_ok
                       (fun _ => hpv1.inv.witness.ext_sound.2
                         (hpv1.inv.witness.inconsistent_sound hinc_nz)) hm1
                 · ftactic =>
@@ -388,13 +392,15 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
                                               refine ⟨hv, vsv, array64 (hp - 2304#64) ext1 ⋆ R,
                                                 hpv.hb, hpv.len, hmv_u, ?_⟩
                                               intro _ hp1 vsp1 mp1 hfr1 hb1 hlen1 hinc1 hal1 hwl1
-                                                hdm1 hcl1 hte1 hfl1 hva1 hlv1 hrs1 htr1 htp1 hft1
-                                                hwv1 har1 hws1 hrp1 hm1'
+                                                hdm1 hcl1 hte1 hfl1 hoom1 hva1 hlv1 hrs1 htr1 htp1
+                                                hft1 hwv1 har1 hws1 hrp1 hm1'
                                               exact ⟨hp1, vsp1,
                                                 ⟨substHdrFrame_trans hpv.fr hfr1, hb1, hlen1,
                                                  elim_core_inv_of_pres hpv.inv hfr1 hinc1 hal1
                                                    hwl1 hdm1 hcl1 hte1 hva1 hlv1 hrs1 htr1 htp1
                                                    hft1 hwv1 har1 hws1,
+                                                 denseWatchLargeOk_congr hpv.wat hdm1 hfr1.cur_vars
+                                                   hal1 hoom1 har1 hwv1 hws1,
                                                  by rw [hfl1]; exact hpv.fuel_le,
                                                  hal1.trans hpv.alen_eq,
                                                  by rw [hal1, har1]; exact hpv.refs_eq,
@@ -417,7 +423,7 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
                                                       array64 (hp - 2304#64) ext1 ⋆ R,
                                                       hpv_p1.hb, hpv_p1.len, hm_p1, ?_⟩
                                                     intro _ hp2 vsp2 mp2 hfr2 hb2 hlen2 hinc2
-                                                      hal2 hwl2 hdm2 hcl2 hte2 hfl2 hva2 hlv2
+                                                      hal2 hwl2 hdm2 hcl2 hte2 hfl2 hoom2 hva2 hlv2
                                                       hrs2 htr2 htp2 hft2 hwv2 har2 hws2 hrp2
                                                       hm2'
                                                     exact ⟨hp2, vsp2,
@@ -426,6 +432,8 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
                                                        elim_core_inv_of_pres hpv_p1.inv hfr2
                                                          hinc2 hal2 hwl2 hdm2 hcl2 hte2 hva2 hlv2
                                                          hrs2 htr2 htp2 hft2 hwv2 har2 hws2,
+                                                       denseWatchLargeOk_congr hpv_p1.wat hdm2
+                                                         hfr2.cur_vars hal2 hoom2 har2 hwv2 hws2,
                                                        by rw [hfl2]; exact hpv_p1.fuel_le,
                                                        hal2.trans hpv_p1.alen_eq,
                                                        by rw [hal2, har2]; exact hpv_p1.refs_eq,
@@ -454,8 +462,8 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
                                                                exact hv_lt, hm_p2, ?_⟩
                                                           intro hs vss ms hfr_s hb_s hlen_s
                                                             hinc_s hal_s hwl_s hdm_s hcl_s hte_s
-                                                            hfl_s hva_s hlv_s hrs_s htr_s htp_s
-                                                            hft_s hwv_s har_s hws_s hrp_s hm_s
+                                                            hfl_s hoom_s hva_s hlv_s hrs_s htr_s
+                                                            htp_s hft_s hwv_s har_s hws_s hrp_s hm_s
                                                           have hinv_s := elim_core_inv_of_pres
                                                             hpv_p2.inv hfr_s hinc_s hal_s hwl_s
                                                             hdm_s hcl_s hte_s hva_s hlv_s hrs_s
@@ -468,6 +476,9 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
                                                           exact ⟨hs, vss,
                                                             ⟨substHdrFrame_trans hpv_p2.fr hfr_s,
                                                              hb_s, hlen_s, hinv_s,
+                                                             denseWatchLargeOk_congr hpv_p2.wat
+                                                               hdm_s hfr_s.cur_vars hal_s hoom_s
+                                                               har_s hwv_s hws_s,
                                                              by rw [hfl_s]; exact hpv_p2.fuel_le,
                                                              hal_s.trans hpv_p2.alen_eq,
                                                              by rw [hal_s, har_s]
@@ -502,6 +513,7 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
                                                                   hpv_s.inv.cur_level_zero,
                                                                   hpv_s.inv.arena_nodup,
                                                                   hpv_s.inv.dense_zero⟩,
+                                                                 hpv_s.wat,
                                                                  hpv_s.fuel_le, hpv_s.alen_eq,
                                                                  hpv_s.refs_eq, hpv_s.repr_ok,
                                                                  hpv_s.v_le⟩, ?_⟩
@@ -557,6 +569,7 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
                                                   hpv.inv.witness,
                                                 hpv.inv.cur_level_zero, hpv.inv.arena_nodup,
                                                 hpv.inv.dense_zero⟩,
+                                               hpv.wat,
                                                hpv.fuel_le, hpv.alen_eq, hpv.refs_eq, hrepr_r,
                                                hpv.v_le⟩, ?_⟩
                                             refine elim_uncarve_fl_repr ?_
@@ -566,7 +579,8 @@ public theorem kissat_substitute_eliminate_vars_wp_framed (Γ : Env) (F : SubstE
                             · ftactic => exact ⟨hv, vsv, hpv, hmv⟩
                       · ftactic =>
                           exact hQ true hv ext1 vsv mv hgeom1 hext1 hpv.fr hpv.hb hpv.len hpv.inv
-                            hpv.fuel_le hpv.alen_eq hpv.refs_eq hpv.repr_ok (fun h => by cases h)
+                            hpv.wat hpv.fuel_le hpv.alen_eq hpv.refs_eq hpv.repr_ok (fun h => by
+                                cases h)
                             hmv
 
 /-- Canonical FrameCalc WP soundness proof for `kissat_substitute_eliminate_vars`. -/
@@ -578,7 +592,7 @@ public theorem kissat_substitute_eliminate_vars_wp (Γ : Env)
     ∀ args m Q X, substElimVarsSpec args m Q X →
       Func.wp Γ kissat_substitute_eliminate_vars_body args m Q X := by
   rintro ⟨hp, ucnt, ⟨⟩⟩ m Q X
-    ⟨F0, F_cur, h0, ext0, vs0, R, hgeom0, hb0, hlen0, hinv0, hrepr0, huc_le, hus0, hm0, hQ⟩
+    ⟨F0, F_cur, h0, ext0, vs0, R, hgeom0, hb0, hlen0, hinv0, hwat0, hrepr0, huc_le, hus0, hm0, hQ⟩
   refine kissat_substitute_eliminate_vars_wp_framed Γ substEmpFrame M6ExtW2aRel m6ExtW2aRel_refl
     substEmpFrame_ok
     (fun a m' Q' X' hs => hAddUnit a m' Q' X'
@@ -589,10 +603,10 @@ public theorem kissat_substitute_eliminate_vars_wp (Γ : Env)
     (fun a m' Q' X' hs => hExtPush2 a m' Q' X' (weakenBinarySpecWith_of_spec a m' Q' X' hs))
     (fun a m' Q' X' hs => hSetInact a m' Q' X' (deactivateVarSpecWith_of_spec a m' Q' X' hs))
     (hp, ucnt, ()) m Q X
-    ⟨F0, F_cur, h0, ext0, vs0, R, hgeom0, hb0, hlen0, hinv0, hrepr0, huc_le, hus0,
+    ⟨F0, F_cur, h0, ext0, vs0, R, hgeom0, hb0, hlen0, hinv0, hwat0, hrepr0, huc_le, hus0,
       (by dsimp only [substEmpFrame]; framecalc using hm0),
-      fun ok h' ext' vs' m' hg he hfr hb hl hi hfl hal href hr hok hm' =>
-        hQ ok h' ext' vs' m' hg he hfr hb hl hi hfl hal href hr hok
+      fun ok h' ext' vs' m' hg he hfr hb hl hi hwat' hfl hal href hr hok hm' =>
+        hQ ok h' ext' vs' m' hg he hfr hb hl hi hwat' hfl hal href hr hok
           (by dsimp only [substEmpFrame] at hm'; framecalc using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Substitute

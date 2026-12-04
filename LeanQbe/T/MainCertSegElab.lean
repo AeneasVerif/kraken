@@ -405,7 +405,7 @@ private def evalOptBoolOpt (opt? : Option Term) : TermElabM (Option Bool) := do
   | none => pure none
   | some t => some <$> evalBoolOpt (some t) false
 
-private def stagedAutoThreshold : Nat := 400
+private def stagedAutoThreshold : Nat := 200
 
 private structure StagedRunCtx where
   flatExprs : Array Lean.Expr
@@ -634,7 +634,7 @@ scoped elab_rules : command
 [(ext := ...)] [(exits := ...)] [(nX := ...)] [(maxBound := ...)] [(pruneExt := true)]
 [(compile := false)] [(staged := auto)]` compiles a single isolated heavy `TFlatFn` using oracle
 `hintExpr` and `ext`, emitting `fnCertId : SegChunks ...` covering `[flatFnExpr.toFn]`. Uses
-staged per-pass `TFlat` kernel equalities automatically when `tflatSize ≥ 400` or
+staged per-pass `TFlat` kernel equalities automatically when `tflatSize ≥ 200` or
 `(staged := true)`. -/
 scoped syntax "fn_cert! " ident
     term:arg term:arg term:arg term:arg term:arg ("(" ident " := " term ")")* : command

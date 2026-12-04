@@ -52,8 +52,8 @@ def cecHybModule : Module where
 
 end
 
-#guard cecHybModule.fns.length == 45
-#guard (cecHybModule.fns.map Fn.name).eraseDups.length == 45
+#guard cecHybModule.fns.length == 49
+#guard (cecHybModule.fns.map Fn.name).eraseDups.length == 49
 #guard cecHybModule.checkAcyclic == true
 #guard cecHybModule.exits.isEmpty
 #guard cecHybModule.fns.all (fun f => f.as.length <= 6)
@@ -74,8 +74,8 @@ theorem cecHybModule_wf : ∀ f ∈ cecHybModule.fns, Fn.Wf f :=
 
 theorem cecHybModule_namesNodup : cecHybModule.namesNodup := by
   simp only [Module.namesNodup, Module.names, cecHybModule, cecHybFns, cecCoreFns,
-    Header.cec_hdr_fns, AigStrash.cec_strash_fns, ConeSat.cec_cone_fns, Driver.cec_driver_fns,
-    cec_art_fns]
+    Header.cec_hdr_fns, AigStrash.cec_strash_fns, ConeSat.cec_cone_fns, ConeSim.cec_sim_fns,
+    Driver.cec_driver_fns, cec_art_fns]
   decide
 
 end

@@ -8,7 +8,7 @@ ARISCA_OBJ  = $(BUILD)/arisca_circuit.o $(BUILD)/arisca_poly.o $(BUILD)/arisca_a
 
 all: $(BUILD)/cec_sweep_gen $(BUILD)/cec_hyb_gen
 
-$(BUILD)/cec_sweep_gen: cec_sweep_gen.cpp cec_wire.hpp cec_cdcl.hpp
+$(BUILD)/cec_sweep_gen: cec_sweep_gen.cpp cec_wire.hpp cec_cdcl.hpp cec_sim_cut.hpp
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) cec_sweep_gen.cpp -o $@
 

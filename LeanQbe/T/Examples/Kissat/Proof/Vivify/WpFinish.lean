@@ -649,7 +649,7 @@ private theorem finish_nonsub_branch_wp (Γ : Env)
     {R : Mem 64 → Prop} {cref sz olen implied : Val i32}
     {has_ded used_red is_red confl all_done : Val .bool}
     {m1 : Mem 64} {Q : Post [i64]} {X : XPost}
-    (hcfg : FullM6HdrCfgOk c)
+    (hcfg : FullM6HdrCfgOk c) (hoom1 : s1.core.oom = 0#64)
     (hst1 : VivFinishStateOk c F0 F_cur ext0 s0 ext s1)
     (hsz_le : sz.toNat ≤ c.max_vars)
     (hcref : cref.toNat ∈ fullArenaClauseRefs s1)
@@ -706,7 +706,7 @@ private theorem finish_nonsub_branch_wp (Γ : Env)
           viv_hsteps_nogrp
           · exact hJ21 m1 ⟨ext, s1, hst1, hcref, fullM6HdrMem_unfocus_full hm1⟩
           · viv_call hInst
-            refine ⟨c, F0, F_cur, ext, s1, R, rfl, hcfg, hst1.1, hst1.2.2.1,
+            refine ⟨c, F0, F_cur, ext, s1, R, rfl, hcfg, hst1.1, hst1.2.2.1, hoom1,
               hcref, hng1, hsz1, hsz_le, hperm1, fullM6HdrMem_unfocus_full hm1, ?_⟩
             intro ir ext2 s2 m2 hext2 hpr_ext2 hsp2 hcv2 hpr2 hfu2 hal2 hrefs2 hrr2
               hir hunsat2 hm2
@@ -753,7 +753,7 @@ private theorem finish_nonsub_branch_wp (Γ : Env)
       (fun _ (imp_c, ()) m' hm' => by
         subst m'; rw [Blocks.get_here]; try dsimp only
         viv_call hCommit
-        refine ⟨c, F0, F_cur, s1, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, rfl, hst1.2.2.1,
+        refine ⟨c, F0, F_cur, s1, m6ExtMem (m6ExtAddr c.hdr) ext ⋆ R, rfl, hoom1, hst1.2.2.1,
           hcref, hng1, by omega, fun _ => ⟨hws2_lt, hws2_nd, hws2_ent⟩, hm1, ?_⟩
         intro cr s2 m2 hsp2 hcv2 hal2 hpr2 hfu2 hrefs2 hrr2 _ hcr hunsat2 hm2
         have hst2 : VivFinishStateOk c F0 F_cur ext0 s0 ext s2 :=
@@ -782,7 +782,7 @@ theorem kissat_vivify_finish_wp (Γ : Env)
     ∀ a m Q X, Spec.vivFinishM6Spec a m Q X →
       Func.wp Γ kissat_vivify_finish_body a m Q X := by
   rintro ⟨h, cref, sz, confl, implied, all_done, ⟨⟩⟩ m0 Q X
-    ⟨c, F0, F_cur, ext, s0, R, rfl, hcfg, hext, hsp0, hsz_le, href0, hng0, hsz0, hperm0,
+    ⟨c, F0, F_cur, ext, s0, R, rfl, hcfg, hext, hsp0, hoom0, hsz_le, href0, hng0, hsz0, hperm0,
       hconfl0, himp0, hall0, hm0, hQ0⟩
   have hQ : VivFinishQ c F0 F_cur ext s0 R Q :=
     fun r ext' s' m' hst hr hunsat hm' =>
@@ -802,6 +802,7 @@ theorem kissat_vivify_finish_wp (Γ : Env)
   let J4Inv : Tup Val [i32, .bool] → Mem 64 → Prop := fun (olen, has_ded, ()) m1 =>
     ∃ s1 : FullState,
       VivFinishStateOk c F0 F_cur ext s0 ext s1 ∧
+      s1.core.oom = 0#64 ∧
       s1.core.tmp = s0.core.tmp ∧
       cref.toNat ∈ fullArenaClauseRefs s1 ∧
       fullArenaClauseGarb s1 cref.toNat = false ∧
@@ -818,7 +819,7 @@ theorem kissat_vivify_finish_wp (Γ : Env)
           (cnfClause ((s1.scratch.work_stk2.take olen.toNat).map BitVec.toNat))) ∧
       (FullMem c s1 ⋆ R') m1
   refine wp_join_group (ts := [i32, .bool]) J4Inv
-    (fun _ (olen, has_ded, ()) m1 ⟨s1, hst1, htmp1, hcr1, hng1, hsz1, hlits1, hasz_ref,
+    (fun _ (olen, has_ded, ()) m1 ⟨s1, hst1, hoom1, htmp1, hcr1, hng1, hsz1, hlits1, hasz_ref,
         hded1, hm1⟩ => by
       rw [Blocks.get_here]; dsimp only
       have hsp1 := hst1.2.2.1
@@ -832,7 +833,7 @@ theorem kissat_vivify_finish_wp (Γ : Env)
       · have hsub_eq1 : s1.scratch.ant_sz = 0xFFFFFFFFFFFFFFFF#64 := by c0_bound
         have hperm1 : ((s1.core.tmp.take sz.toNat).map BitVec.toNat).Perm
             (fullArenaClauseLits s1 cref.toNat) := by rw [htmp1, hlits1]; exact hperm0
-        exact finish_nonsub_branch_wp Γ hMark hBt hCommit hReest hInst hcfg hst1 hsz_le
+        exact finish_nonsub_branch_wp Γ hMark hBt hCommit hReest hInst hcfg hoom1 hst1 hsz_le
           hcr1 hng1 hsz1 hperm1 (fun hd => hded1 hd hsub_eq1) hm1 hQ)
     (fun _ hJ4 => ?_)
   refine wp_join0
@@ -869,7 +870,7 @@ theorem kissat_vivify_finish_wp (Γ : Env)
           obtain ⟨hg1, hsz1_eq, hl1⟩ := hcl1 cref.toNat href0
           viv_hsteps_nogrp
           refine hJ4 (olen, decide (olen ≠ 0xFFFFFFFF#32), ()) m1
-            ⟨s1, hst1, rfl, hrefs1.symm ▸ href0, hg1.trans hng0, hsz1_eq.trans hsz0, hl1,
+            ⟨s1, hst1, hoom0, rfl, hrefs1.symm ▸ href0, hg1.trans hng0, hsz1_eq.trans hsz0, hl1,
               hasz_ref, fun hhd hasz => hent1 hasz (of_decide_eq_true hhd), hm1⟩)
         (fun _ hJ6 => by
           viv_hsteps_nogrp
@@ -892,7 +893,7 @@ theorem kissat_vivify_finish_wp (Γ : Env)
   · have had : all_done = true := by c0_bound
     exact hJ5 _ ⟨Or.inr (Or.inr had), by assumption⟩
   · exact hJ4 (sz, false, ()) _
-      ⟨s_pre, hst_pre, rfl, href0, hng0, hsz0, rfl,
+      ⟨s_pre, hst_pre, hoom0, rfl, href0, hng0, hsz0, rfl,
         fun h => absurd rfl h, fun h => Bool.noConfusion h, by assumption⟩
 
 end

@@ -42,9 +42,9 @@ private theorem fullOtfsWitness_with_min {c : FullCfg} {F0 : CNF Nat}
     FullOtfsWitnessInv c F0 F_cur
       { k with tmp := tmp1, tmp_len := tl1, mrk := mrk1, min_stk := mstk1,
                min_clr := mclr1, min_clr_len := mcl1, min_clr_full := mcf1 } :=
-  { hw with
-    arena := { hw.arena with len_ok := hw.arena.len_ok }
-    watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr) }
+  { hw with arena := { hw.arena with len_ok := hw.arena.len_ok }
+            watches := hw.watches.with_wstk rfl rfl rfl rfl rfl (fun _ hr => hr)
+            bcp_ok := hw.bcp_ok.with_eq rfl rfl rfl rfl rfl rfl }
 
 private theorem fullOtfsCoreInv_with_min_tmp {c : FullCfg} {F0 : CNF Nat} {s : FullState}
     (hcore : FullOtfsCoreInv c F0 s) {tmp1 : List (BitVec 32)} {tl1 : Nat}

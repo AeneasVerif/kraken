@@ -151,7 +151,7 @@ public theorem cert :
       (by simp [Spec.ConeSat.specs]) (fun _ _ _ _ _ h => h)
   have hKitten : Γ.Has "cec_cone_refute_kitten" cecConeRefuteKittenSpec :=
     Env.Sat.has hSat
-      (e := ⟨"cec_cone_refute_kitten", [i64, i32, i32, i32, i32], [.bool],
+      (e := ⟨"cec_cone_refute_kitten", [i64, i32, i32, i32, i32, i64], [.bool],
         cecConeRefuteKittenSpec, true⟩)
       (by simp [Spec.ConeSat.specs]) (fun _ _ _ _ _ h => h)
   have hDimacsBytes : Γ.Has "cec_cone_dimacs_bytes" cecConeDimacsBytesSpec :=
@@ -170,7 +170,7 @@ public theorem cert :
         cecConeRefuteKissatSpec, true⟩)
       (by simp [Spec.ConeSat.specs]) (fun _ _ _ _ _ h => h)
   have hRefute : Γ.Has "cec_cone_refute" cecConeRefuteSpec :=
-    Env.Sat.has hSat (e := ⟨"cec_cone_refute", [i64, i32, i32, i32], [.bool],
+    Env.Sat.has hSat (e := ⟨"cec_cone_refute", [i64, i32, i32, i32, i64], [.bool],
         cecConeRefuteSpec, true⟩)
       (by simp [Spec.ConeSat.specs]) (fun _ _ _ _ _ h => h)
   have hFold : Γ.Has "cec_fold_miter_xor" cecFoldMiterXorSpec :=

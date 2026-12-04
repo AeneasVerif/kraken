@@ -68,7 +68,7 @@ private theorem luckySparseInvW_set_probing {F0 : CNF Nat} {F_cur : List (List N
      ⟨hc.arena.len_ok, hc.arena.refs_wf, hc.arena.shrk_term, hc.arena.lits_lt, hc.arena.entails⟩,
      hc.arena_nodup,
      ⟨hc.watches.bounds, hc.watches.pos_off, hc.watches.disjoint, hc.watches.no_sentinel,
-      fun l hl => hslice (hc.watches.slices l hl)⟩,
+      fun l hl => hslice (hc.watches.slices l hl), hc.watches.srch_ok, hc.watches.large_pairs_ok⟩,
      hc.last_learned, hc.cur_level_le, hc.trail_lits_lt, hc.trail_vars_nodup, hc.vals_domain,
      hc.vals_true_iff, hc.vals_false_iff, hc.lvl_le, hc.dec_earliest, hc.levels_inhabited,
      hc.level0_sound, hc.trail_pos_inv, hc.level0_rsn_none, hc.frame_trail_lt, hc.frame_trail_mono,
@@ -688,7 +688,7 @@ public theorem kissat_lucky_wp_framed (Γ : Env) (strong : Bool)
                     · ftactic =>
                         have hpr1 : pr0 = 1#64 := by assumption
                         have hunsat : F0.Unsat :=
-                          reduceSparse_level0_unsat_of_conflict_ok hinv_p.core hcl0_p (hcf_p hpr1)
+                          reduceSparse_level0_unsat_of_conflict_ok hinv_p.core hcl0_p (hcf_p hpr1).2
                         let h' := (h_p.set_inconsistent 1#64).set_probing 0#64
                         exact hQ 20#64 h' ext_p vs_p _
                           { cfg_eq := hcfg0_p

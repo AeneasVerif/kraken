@@ -39,11 +39,27 @@ open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Src.Learn
 
 /-! ## 1. Pure Arithmetic & Small Postcondition Helpers -/
+
+private theorem bv32_and_c0_mask : ∀ j : Fin 32, j.1 < 30 → (0xC0000000#32)[j.1] = false := by
+  decide
+
+private theorem bv32_and_c0_of_lt {x : BitVec 32} (h : x.toNat < 2 ^ 30) :
+    (x &&& 0xC0000000#32) = 0#32 := by
+  ext i hi
+  simp only [BitVec.getElem_and, BitVec.getElem_zero]
+  by_cases h30 : i < 30
+  · simp [bv32_and_c0_mask ⟨i, hi⟩ h30]
+  · have hx : x[i] = false := by
+      rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit, Nat.shiftRight_eq_div_pow,
+        Nat.div_eq_of_lt (Nat.lt_of_lt_of_le h (Nat.pow_le_pow_right (by omega) (by omega)))]
+      rfl
+    simp [hx]
 
 private theorem oneLit_large_off3_bds {F0 : CNF Nat} {F_cur : List (List Nat)}
     {cut1 csz_val idx_n : Nat} {h_c : FullHdr} {vs_c : ArrVals} {cref : BitVec 32}
@@ -113,7 +129,7 @@ private theorem oneLit_large_ret0_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     on_1 := fun hc => by cases hc
     on_2 := fun hc => by cases hc
     on_0 := fun _ => ⟨cut1, hpi.te.symm ▸ hobt.hw1.cut_le, hpi.hw, hpi.cl.symm ▸ hcl_pos,
-      oneLit_large_exit0_confl hbin hobt hcref_eq hpi⟩ }
+      oneLit_large_exit0_confl hbin hobt hcref_eq hpi, fun _ => hpi.lp0⟩ }
 
 private theorem oneLit_bv32_add1 {k : Nat} : BitVec.ofNat 32 k + 1 = BitVec.ofNat 32 (k + 1) :=
   BitVec.eq_of_toNat_eq (by
@@ -289,6 +305,7 @@ private theorem oneLit_wstack_ensure2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List
     (hQ : OneLitPostF F0 F_cur hp h vs F R Q)
     (hJd : ∀ (h_d : FullHdr) (vs_d : ArrVals) (m_d : Mem 64),
       OneLitWState F_cur h_in vs_in h_d vs_d →
+      SparseWatchLargePairs0 h_d vs_d →
       (OneLitMem hp h_d vs_d ⋆ (F hp h_d ⋆ R)) m_d → Jd () m_d) :
     wp Γ Q X (oneLitEnsure2Ast hp Jd) m_in := by
   dsimp only [oneLitEnsure2Ast]
@@ -301,8 +318,9 @@ private theorem oneLit_wstack_ensure2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List
     · ftactic =>
         refine wp_join_state0 (fun st : FullHdr × ArrVals => fun m_i =>
           OneLitWState F_cur h_in vs_in st.1 st.2 ∧
+          SparseWatchLargePairs0 st.1 st.2 ∧
           (OneLitMem hp st.1 st.2 ⋆ (F hp st.1 ⋆ R)) m_i) ?_ ?_
-        · intro _ ⟨h_i, vs_i⟩ m_i ⟨hwi, hm_i⟩
+        · intro _ ⟨h_i, vs_i⟩ m_i ⟨hwi, _, hm_i⟩
           dsimp only [OneLitMem] at hwi hm_i; rw [Blocks.get_here]
           sym =>
             fsteps_nogrp
@@ -315,7 +333,7 @@ private theorem oneLit_wstack_ensure2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List
                   rw [← hF hp h_i (h_i.set_oom 1#64) ⟨rfl, rfl, rfl, rfl, rfl⟩,
                     ← ArrSet.congr_hdr (h := h_i) (h' := h_i.set_oom 1#64) rfl]
                   framecalc)
-            · ftactic => exact hJd h_i vs_i m_i hwi hm_i
+            · ftactic => exact hJd h_i vs_i m_i hwi (by assumption) hm_i
         · intro Ji hJi
           sym =>
             fsteps_nogrp
@@ -327,16 +345,19 @@ private theorem oneLit_wstack_ensure2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List
                 let h' := defragHdr h_in wl'
                 let vs' := { vs_in with watch_vec := wv', watch_stk := ws', wsort := wso' }
                 have hsw' := sparseWatches_of_same_slices (h' := h') hpi.hw.watches rfl hlay'
-                  (fun _ hr => hr) hsame
+                  (fun _ hr => hr) hsame hpi.hw.watches.srch_ok
+                  (fun _ _ h0 hng => ⟨h0, hng, rfl, rfl⟩)
+                have hlp' := sparseWatchLargePairs0_of_same_slices (h' := h') (vs' := vs')
+                  hpi.lp0 rfl rfl (fun _ hr => hr) hsame (fun _ _ hng => ⟨hng, rfl, rfl⟩)
                 sym =>
                   fsteps_nogrp
                   ftactic =>
                     exact hJi (h', vs') m'
                       ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
                         rfl, rfl, rfl, rfl, rfl, rfl, oneLitLengths_of_defrag hpi.len hlen',
-                        hsw'⟩, hm'⟩
-            · ftactic => exact hJi (h_in, vs_in) m_in ⟨hws0, hm_in⟩
-    · ftactic => exact hJd h_in vs_in m_in hws0 hm_in
+                        hsw'⟩, hlp', hm'⟩
+            · ftactic => exact hJi (h_in, vs_in) m_in ⟨hws0, hpi.lp0, hm_in⟩
+    · ftactic => exact hJd h_in vs_in m_in hws0 hpi.lp0 hm_in
 
 private abbrev oneLitLargeSwapAst (hp ar_ptr : BitVec 64)
     (cref lit_pos high_lit posv hpv : BitVec 32)
@@ -427,12 +448,14 @@ private theorem oneLit_posInv_of_wstate {F0 : CNF Nat} {F_cur : List (List Nat)}
     {cut1 csz_val : Nat} {cref : BitVec 32} {clvlv : BitVec 64}
     {h h1 h_in h_w : FullHdr} {vs vs1 vs_in vs_w : ArrVals}
     (hpi : OneLitPosInv F0 F_cur cut1 csz_val cref clvlv h h1 h_in vs vs1 vs_in)
-    (hw : OneLitWState F_cur h_in vs_in h_w vs_w) :
+    (hw : OneLitWState F_cur h_in vs_in h_w vs_w)
+    (hlp_w : SparseWatchLargePairs0 h_w vs_w) :
     OneLitPosInv F0 F_cur cut1 csz_val cref clvlv h h1 h_w vs vs1 vs_w :=
   { cfg_eq := hpi.cfg_eq.trans hw.cfg_eq
     len := hw.len
     hw := oneLit_cut_with_watches hpi.hw hw.cv_eq hw.inc_eq hw.dm_eq hw.al_eq hw.cl_eq hw.te_eq
       hw.ar_eq hw.trl_eq hw.vals_eq hw.lvl_eq hw.rsn_eq hw.tp_eq hw.ft_eq hw.watches
+    lp0 := hlp_w
     cv := hw.cv_eq.trans hpi.cv
     cl := by rw [hw.cl_eq]; exact hpi.cl
     al := hw.al_eq.trans hpi.al
@@ -502,6 +525,11 @@ private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
       ((BitVec.ofNat 32 pos_n) ^^^ 1#32).setWidth 64) * 4#64).toNat / 4 <
       vs_in.arena.length := by rw [hoth_idx']; omega
   replace hm_in := oneLitMem_extract_arena_level hm_in
+  have hhp_gt1_or : (1 < hp_n) ∨ (hp_n < 2) := by omega
+  obtain ⟨_, hpos_lt, _⟩ := (oneLit_large_off3_bds hpi.len hpi.hw hpi.cref_mem hpi.ng hpi.sz
+    (show pos_n < csz_val by omega) hcr32 hcsz_bd).2
+  have hcr_30 : (cref &&& 0xC0000000#32) = 0#32 :=
+    bv32_and_c0_of_lt (by have := hpi.len.arena_len_le; omega)
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -519,9 +547,10 @@ private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
         replace hm_in := oneLitMem_repack_arena_level hm_in
         refine wp_join_state0 (fun st : FullHdr × ArrVals => fun m_d =>
           OneLitWState F_cur h_in vs_in st.1 st.2 ∧
+          SparseWatchLargePairs0 st.1 st.2 ∧
           (OneLitMem hp st.1 st.2 ⋆ (F hp st.1 ⋆ R)) m_d) ?_ ?_
-        · intro _ ⟨h_d, vs_d⟩ m_d ⟨hwd, hm_d⟩
-          dsimp only at hwd hm_d; rw [Blocks.get_here]
+        · intro _ ⟨h_d, vs_d⟩ m_d ⟨hwd, hlp_d, hm_d⟩
+          dsimp only at hwd hlp_d hm_d; rw [Blocks.get_here]
           sym =>
             fsteps_nogrp
             ftactic =>
@@ -537,67 +566,204 @@ private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
               have hlen_p' : OneLitLengthsOk h_p vs_p := oneLitLengths_of_pushWatch hwd.len hlen_p
               have hcref_d : cref.toNat ∈ arenaClauseRefs h_d vs_d.arena := by
                 unfold arenaClauseRefs; rw [hwd.al_eq, hwd.ar_eq]; exact hpi.cref_mem
+              have hng_d : arenaClauseGarb vs_d.arena cref.toNat = false := by
+                rw [hwd.ar_eq]; exact hpi.ng
+              have hw_cut_d : LearnCutCoreInvW F0 F_cur cut1 h_d vs_d :=
+                oneLit_cut_with_watches hpi.hw hwd.cv_eq hwd.inc_eq hwd.dm_eq hwd.al_eq hwd.cl_eq
+                  hwd.te_eq hwd.ar_eq hwd.trl_eq hwd.vals_eq hwd.lvl_eq hwd.rsn_eq hwd.tp_eq
+                  hwd.ft_eq hwd.watches
               dsimp only [OneLitMem] at hm_p
               sym =>
                 fsteps_nogrp
                 · ftactic =>
                     have hok_t : ok_p = true := by assumption
+                    have hhp_gt1 : 1 < hp_n := by
+                      have hg1 : (1#32).toNat < (BitVec.ofNat 32 hp_n).toNat := by assumption
+                      have hall := hpi.len.arena_len_le
+                      simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : hp_n < 2 ^ 32),
+                        Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 32)] at hg1
+                      exact hg1
                     obtain ⟨_, _, hsz_p, hsame_p, hw0_p, hw1_p⟩ := hT hok_t
-                    have hsw_p := sparseWatches_of_push_large (h' := h_p) hwd.watches rfl rfl
-                      hlay_p hoth_p hsz_p hsame_p hw0_p (hw1_p rfl) hoth_m.2.1 (by omega) hcref_d
-                    have hwp : OneLitWState F_cur h_in vs_in h_p vs_p :=
-                      ⟨hwd.cfg_eq, hwd.cv_eq, hwd.inc_eq, hwd.dm_eq, hwd.al_eq, hwd.cl_eq,
-                       hwd.te_eq, hwd.fuel_eq, hwd.prob_eq, hwd.tl_eq, hwd.mcl_eq, hwd.el_eq,
-                       hwd.ct_eq, hwd.cr_eq, hwd.ar_eq, hwd.trl_eq, hwd.vals_eq, hwd.lvl_eq,
-                       hwd.rsn_eq, hwd.tp_eq, hwd.ft_eq, hlen_p', hsw_p⟩
-                    have hpi_p := oneLit_posInv_of_wstate hpi hwp
-                    have hpi_sw := oneLit_swap_arena_inv hpi_p (show pos_n < csz_val by omega)
-                      hhp_lt (hwp.ar_eq.symm ▸ hlit_pos) (hwp.ar_eq.symm ▸ hhigh)
+                    obtain ⟨hsl_sw, hsrch_sw, hrefs_sw, hsz_sw, hng_sw, hperm_sw, hother_sw,
+                      hbuild_sw⟩ :=
+                      swapCl_preserves_slices_parts (i := pos_n) (j := hp_n)
+                        (by rw [hwd.len.arena_len_arr]; exact hwd.len.arena_len_le) hw_cut_d
+                        hcref_d (by
+                            rw [hwd.ar_eq, hpi.sz]; omega) (by rw [hwd.ar_eq, hpi.sz]; exact hhp_lt)
+                    have hlit_pos_d : lit_pos = vs_d.arena[cref.toNat + 3 + pos_n]?.getD 0#32 := by
+                      rw [hwd.ar_eq]; exact hlit_pos
+                    have hhigh_d : high_lit = vs_d.arena[cref.toNat + 3 + hp_n]?.getD 0#32 := by
+                      rw [hwd.ar_eq]; exact hhigh
+                    have hsw_sl_sw_p : SparseWatchSlicesInv F_cur h_p
+                        ((vs_d.arena.set (cref.toNat + 3 + pos_n) high_lit).set
+                          (cref.toNat + 3 + hp_n) lit_pos) wv_p ws_p := by
+                      rw [← hlit_pos_d, ← hhigh_d] at hsl_sw hrefs_sw
+                      exact sparseWatchSlices_of_push_large hsl_sw rfl rfl hlay_p
+                        (fun l hl hne => by
+                          rcases hoth_p l hl hne with ⟨hszl, hsl⟩
+                          exact ⟨hszl, hsl⟩)
+                        hsz_p hsame_p hw0_p (hw1_p rfl) hoth_m.2.1 (by omega)
+                        (hrefs_sw.symm ▸ hcref_d)
                     have har_p_ptr : h_p.arena = h_in.arena :=
-                      congrArg FullHdrCfg.arena hwp.cfg_eq
+                      congrArg FullHdrCfg.arena (hwd.cfg_eq)
                     replace hm_p := oneLitMem_extract_arena_level hm_p
                     rw [har_p_ptr] at hm_p
                     have hpos_bd_p : ((cref.setWidth 64 + 3#64 +
                         (BitVec.ofNat 32 pos_n).setWidth 64) * 4#64).toNat / 4 <
-                        vs_p.arena.length := by rw [hwp.ar_eq]; exact hpos_bd
+                        vs_p.arena.length := by rw [hwd.ar_eq]; exact hpos_bd
                     have hhp_bd_p : ((cref.setWidth 64 + 3#64 +
                         (BitVec.ofNat 32 hp_n).setWidth 64) * 4#64).toNat / 4 <
                         (vs_p.arena.set (((cref.setWidth 64 + 3#64 +
                           (BitVec.ofNat 32 pos_n).setWidth 64) * 4#64).toNat / 4)
                           high_lit).length := by
-                      rw [List.length_set, hwp.ar_eq]; exact hhp_bd
+                      rw [List.length_set, hwd.ar_eq]; exact hhp_bd
                     sym =>
                       fsteps_nogrp
                       ftactic =>
-                        let ar_sw := (vs_p.arena.set (cref.toNat + 3 + pos_n) high_lit).set
+                        let ar_sw := (vs_d.arena.set (cref.toNat + 3 + pos_n) high_lit).set
                           (cref.toNat + 3 + hp_n) lit_pos
                         let vs_sw := { vs_p with arena := ar_sw }
+                        have hlen_sw : OneLitLengthsOk h_p vs_sw :=
+                          oneLitLengths_with_arena hlen_p' (by
+                              simp [ar_sw, vs_p, hlen_p'.arena_len_arr])
                         apply wp_call_of_spec; apply hUnw
                         dsimp only [vals, Arg.val]
-                        refine ⟨F_cur, h_p, vs_sw, R, hpi_sw.len, hpi_sw.hw.dense_zero,
-                          hpi_sw.hw.watches,
+                        refine ⟨F_cur, h_p, vs_sw, R, hlen_sw, hw_cut_d.dense_zero,
+                          hsw_sl_sw_p,
                           oneLitMem_repack_arena_level (by
-                            rw [har_p_ptr]; dsimp only [ar_sw]; rw [← hpos_idx, ← hhp_idx]
+                            rw [har_p_ptr]; dsimp only [ar_sw, vs_sw, vs_p]
+                            rw [← hpos_idx, ← hhp_idx]
                             framecalc),
-                          fun wv_u ws_u wu_u m_u hwv_u hws_u _ hsw_u hm_u => ?_⟩
+                          fun wv_u ws_u wu_u m_u hwv_u hws_u hlay_u hsl_u hsub_u hnot_u hm_u => ?_⟩
                         let h_u := h_p.set_wusable wu_u
                         let vs_u := { vs_sw with watch_vec := wv_u, watch_stk := ws_u }
-                        have hwu : OneLitWState F_cur h_p vs_sw h_u vs_u :=
-                          ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-                           rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-                           oneLitLengths_of_unwatchLarge hpi_sw.len hwv_u hws_u, hsw_u⟩
+                        have hpos_lt' : lit_pos.toNat < 2 * h_d.cur_vars.toNat := by
+                          rw [hlit_pos, hwd.cv_eq]; exact hpos_lt
+                        have hnot_u' : ∀ pr ∈ arenaWatchLargePairs ws_u
+                          (watchOff wv_u lit_pos.toNat)
+                            (watchSize wv_u lit_pos.toNat), pr.2 ≠ cref :=
+                          hnot_u hpos_lt' hcr_30
+                            (by
+                              have hlp_d0 := (hwd.watches.large_pairs_ok lit_pos.toNat hpos_lt').1
+                              have hne_pos_hi : lit_pos.toNat ≠ high_lit.toNat := by
+                                intro heq; have hne_idx : pos_n ≠ hp_n := by omega
+                                apply hne_idx
+                                have hndc := hw_cut_d.arena_nodup cref.toNat hcref_d hng_d
+                                have hbd_c : cref.toNat + 3 + arenaClauseSize vs_d.arena cref.toNat
+                                  ≤
+                                    vs_d.arena.length := by
+                                  have hc := hw_cut_d.arena.refs_wf cref.toNat hcref_d
+                                  have hal_bd : h_d.arena_len.toNat ≤ vs_d.arena.length := by
+                                    rw [hwd.len.arena_len_arr]; exact hwd.len.arena_len_le
+                                  have := hc.2.2.1; have := hc.2.2.2.1; omega
+                                have hsz_c : arenaClauseSize vs_d.arena cref.toNat = csz_val := by
+                                  rw [hwd.ar_eq]; exact hpi.sz
+                                let xs := (arenaClauseLits vs_d.arena cref.toNat).map (· / 2)
+                                have hxs_len : xs.length = arenaClauseSize vs_d.arena cref.toNat :=
+                                  by
+                                  simp [xs, arenaClauseLits, List.length_take, List.length_drop]
+                                  omega
+                                change xs.Nodup at hndc
+                                have h1 : xs[pos_n]'(by omega) = lit_pos.toNat / 2 := by
+                                  simp [xs, arenaClauseLits, hlit_pos_d,
+                                    List.getElem?_eq_getElem (by
+                                        omega : cref.toNat + 3 + pos_n < vs_d.arena.length)]
+                                have h2 : xs[hp_n]'(by omega) = high_lit.toNat / 2 := by
+                                  simp [xs, arenaClauseLits, hhigh_d,
+                                    List.getElem?_eq_getElem (by
+                                        omega : cref.toNat + 3 + hp_n < vs_d.arena.length)]
+                                exact (List.Nodup.getElem_inj hndc (i := pos_n) (j := hp_n)
+                                  (hi := by omega) (hj := by omega)).mp (by simp only [h1, h2, heq])
+                              obtain ⟨hsz_p0, hsl_p0⟩ := hoth_p lit_pos.toNat hpos_lt' hne_pos_hi
+                              dsimp only [vs_sw, vs_p]
+                              rw [hsz_p0, arenaWatchLargePairs_congr_slice hsl_p0]; exact hlp_d0)
+                        have ⟨hwat_u, hlp_u⟩ := oneLit_push_swap_unw_watches
+                          (h_p := h_p) (ar_sw := ar_sw) (wu_u := wu_u)
+                          hwd.watches hlp_d hw_cut_d.arena hw_cut_d.arena_nodup
+                          (by rw [hwd.len.arena_len_arr]; exact hwd.len.arena_len_le)
+                          hw_cut_d.dense_zero rfl rfl rfl rfl
+                          hoth_p hsz_p hsame_p hw0_p (hw1_p rfl) hoth_m.2.1
+                          (by rw [hoth_m.1, hoth_eq, hwd.cv_eq]; exact hoth_lt)
+                          (hwd.cv_eq ▸ hpi.cv ▸ hhi_lt) hcref_d hng_d hpos_lt2 hhp_gt1
+                          (by rw [hwd.ar_eq, hpi.sz]; exact hhp_lt) hlit_pos_d hhigh_d rfl
+                          (by simpa [vs_sw, vs_p, ar_sw, hlit_pos_d, hhigh_d] using hsl_u)
+                          (by simpa [arenaClauseRefs, h_p, pushWatchHdr, FullHdr.set_wlen,
+                            FullHdr.set_wusable, ar_sw, hlit_pos_d, hhigh_d] using hsrch_sw)
+                          (by simpa [arenaClauseRefs, h_p, pushWatchHdr, FullHdr.set_wlen,
+                            FullHdr.set_wusable, ar_sw, hlit_pos_d, hhigh_d] using hrefs_sw)
+                          (by simpa [ar_sw, hlit_pos_d, hhigh_d, hng_d] using hng_sw)
+                          (by simpa [ar_sw, hlit_pos_d, hhigh_d] using hother_sw)
+                          hsub_u hnot_u'
+                        have hw_u0 : LearnCutCoreInvW F0 F_cur cut1 h_u
+                            { vs_d with arena := ar_sw, watch_vec := wv_u, watch_stk := ws_u } := by
+                          rw [← hlit_pos_d, ← hhigh_d] at hbuild_sw
+                          exact hbuild_sw rfl rfl rfl rfl rfl rfl hwat_u
+                        have hw_u : LearnCutCoreInvW F0 F_cur cut1 h_u vs_u :=
+                          oneLit_cut_with_watches hw_u0 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+                            rfl rfl (by simpa [vs_u, vs_sw] using hwat_u)
+                        have hlp_u' : SparseWatchLargePairs0 h_u vs_u :=
+                          SparseWatchLargePairs0.congr rfl rfl rfl rfl rfl rfl hlp_u
+                        have hpi_u : OneLitPosInv F0 F_cur cut1 csz_val cref clvlv h h1 h_u vs vs1
+                          vs_u :=
+                          { cfg_eq := hpi.cfg_eq.trans hwd.cfg_eq
+                            len := oneLitLengths_of_unwatchLarge hlen_sw hwv_u hws_u
+                            hw := hw_u
+                            lp0 := hlp_u'
+                            cv := hwd.cv_eq.trans hpi.cv
+                            cl := by change h_d.cur_level.toNat = _; rw [hwd.cl_eq]; exact hpi.cl
+                            al := hwd.al_eq.trans hpi.al
+                            fuel := hwd.fuel_eq.trans hpi.fuel
+                            prob := hwd.prob_eq.trans hpi.prob
+                            tl := hwd.tl_eq.trans hpi.tl
+                            mcl := hwd.mcl_eq.trans hpi.mcl
+                            el := hwd.el_eq.trans hpi.el
+                            vals := hwd.vals_eq.trans hpi.vals
+                            lvl := hwd.lvl_eq.trans hpi.lvl
+                            trl := hwd.trl_eq.trans hpi.trl
+                            te := hwd.te_eq.trans hpi.te
+                            ct := hwd.ct_eq.trans hpi.ct
+                            cr := hwd.cr_eq.trans hpi.cr
+                            refs_eq := by
+                              rw [show arenaClauseRefs h_u vs_u.arena = arenaClauseRefs h_d
+                                vs_d.arena from
+                                by simpa [arenaClauseRefs, h_u, h_p, pushWatchHdr, FullHdr.set_wlen,
+                                  FullHdr.set_wusable, vs_u, vs_sw, vs_p, ar_sw, hlit_pos_d,
+                                    hhigh_d] using hrefs_sw]
+                              unfold arenaClauseRefs; rw [hwd.al_eq, hwd.ar_eq]; exact hpi.refs_eq
+                            cref_mem := by
+                              rw [show arenaClauseRefs h_u vs_u.arena = arenaClauseRefs h_d
+                                vs_d.arena from
+                                by simpa [arenaClauseRefs, h_u, h_p, pushWatchHdr, FullHdr.set_wlen,
+                                  FullHdr.set_wusable, vs_u, vs_sw, vs_p, ar_sw, hlit_pos_d,
+                                    hhigh_d] using hrefs_sw]
+                              exact hcref_d
+                            ng := by
+                              simpa [vs_u, vs_sw, vs_p, ar_sw, hlit_pos_d, hhigh_d,
+                                hng_d] using hng_sw
+                            sz := by
+                              have hsz_eq : arenaClauseSize ar_sw cref.toNat =
+                                  arenaClauseSize vs_d.arena cref.toNat := by
+                                simpa [ar_sw, hlit_pos_d, hhigh_d] using hsz_sw
+                              dsimp only [vs_u, vs_sw]; rw [hsz_eq, hwd.ar_eq]; exact hpi.sz
+                            lits := fun q => by
+                              have hpe : (arenaClauseLits ar_sw cref.toNat).Perm
+                                  (arenaClauseLits vs_d.arena cref.toNat) := by
+                                simpa [ar_sw, hlit_pos_d, hhigh_d] using hperm_sw
+                              dsimp only [vs_u, vs_sw]
+                              exact hpe.mem_iff.trans (by rw [hwd.ar_eq]; exact hpi.lits q) }
                         sym =>
                           fsteps_nogrp
                           ftactic =>
-                            exact hJs h_u vs_u m_u (oneLit_posInv_of_wstate hpi_sw hwu) hm_u
+                            exact hJs h_u vs_u m_u hpi_u hm_u
                 · ftactic =>
                     have hok_f : ok_p = false := by
                       first | assumption | exact Bool.eq_false_iff.mpr (by assumption)
                     have hsame_f := hF_p hok_f
                     have hsw_pf := sparseWatches_of_same_slices (h' := h_p) hwd.watches rfl hlay_p
-                      (fun _ hr => hr) fun l hl =>
+                      (fun _ hr => hr) (fun l hl =>
                         if hle : l = high_lit.toNat then hle ▸ hsame_f (hwd.cv_eq ▸ hhi_lt)
-                        else hoth_p l hl hle
+                        else hoth_p l hl hle)
+                      hwd.watches.srch_ok (fun _ _ h0 hng => ⟨h0, hng, rfl, rfl⟩)
                     have hpost := oneLit_oom2_post (h_w := h_p) (vs_w := vs_p) hpi hcl_le
                       hwd.cfg_eq hwd.cv_eq hwd.inc_eq hwd.dm_eq hwd.al_eq hwd.cl_eq hwd.te_eq
                       hwd.fuel_eq hwd.prob_eq hwd.tl_eq hwd.mcl_eq hwd.el_eq hwd.ar_eq hwd.trl_eq
@@ -607,11 +773,18 @@ private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
                         ← ArrSet.congr_hdr (h := h_p) (h' := h_p.set_oom 1#64) rfl]
                       framecalc)
         · intro Jd hJd
-          exact oneLit_wstack_ensure2_wp hF hDefrag hpi hcl_le hm_in hQ fun h_d vs_d m_d hwd hm_d =>
-            hJd (h_d, vs_d) m_d ⟨hwd, hm_d⟩
+          exact oneLit_wstack_ensure2_wp hF hDefrag hpi hcl_le hm_in hQ fun h_d vs_d m_d hwd hlp_d
+            hm_d =>
+            hJd (h_d, vs_d) m_d ⟨hwd, hlp_d, hm_d⟩
     · ftactic =>
-        have hpi_sw := oneLit_swap_arena_inv hpi (show pos_n < csz_val by omega) hhp_lt
-          hlit_pos hhigh
+        have hhp_lt2 : hp_n < 2 := by
+          have hnot : ¬ (1#32).toNat < (BitVec.ofNat 32 hp_n).toNat := by assumption
+          have hall := hpi.len.arena_len_le
+          simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : hp_n < 2 ^ 32),
+            Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 32)] at hnot
+          omega
+        have hpi_sw := oneLit_swap_arena_inv hpi (show pos_n < csz_val by omega) hhp_lt hpos_lt2
+          hhp_lt2 hlit_pos hhigh
         sym =>
           fsteps_nogrp
           ftactic =>
@@ -743,6 +916,7 @@ private theorem oneLit_large_pos_loop_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List
     (hPush : ∀ a m Q X, oneLitPushSpecWith F a m Q X →
       Γ "kissat_push_watch" [i64, i32, i32, i32, i32] [.bool] a m Q X)
     (hbin : h.confl_type ≠ 1#64) (hobt : OneLitBtInv F0 F_cur h h1 vs vs1 cut1 clvlv.toNat)
+    (hlp : SparseWatchLargePairs0 h vs)
     (hcr_ref : h.confl_ref.toNat ∈ arenaClauseRefs h vs.arena)
     (hcr_ng : arenaClauseGarb vs.arena h.confl_ref.toNat = false)
     (hcr_f : ∀ l ∈ arenaClauseLits vs.arena h.confl_ref.toNat, vs.values[l]?.getD 0#8 = 0xFF#8)
@@ -770,6 +944,8 @@ private theorem oneLit_large_pos_loop_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List
   dsimp only [oneLitLargePosLoopAst]
   have hpi0 : OneLitPosInv F0 F_cur cut1 csz_val cref clvlv h h1 h1 vs vs1 vs1 :=
     { cfg_eq := hobt.cfg_eq, len := hobt.len1, hw := hobt.hw1,
+      lp0 := SparseWatchLargePairs0.congr hobt.cv_eq hobt.al_eq hobt.dm_eq
+        hobt.ar_eq hobt.wv_eq hobt.ws_eq hlp,
       cv := hobt.cv_eq, cl := hobt.cl1_eq, al := hobt.al_eq,
       fuel := hobt.fuel_eq, prob := hobt.prob_eq, tl := hobt.tl_eq,
       mcl := hobt.mcl_eq, el := hobt.el_eq,
@@ -978,6 +1154,7 @@ public theorem oneLit_large_branch_wp (Γ : Env) (F : OneLitExtraFrame)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat} {hp : BitVec 64}
     {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     (hlen : OneLitLengthsOk h vs) (hw : LearnCutCoreInvW F0 F_cur cut h vs)
+    (hlp : SparseWatchLargePairs0 h vs)
     (hconfl : LearnConflictOkCut F_cur cut h vs) (hbin : h.confl_type ≠ 1#64)
     (hm : (OneLitMem hp h vs ⋆ (F hp h ⋆ R)) m)
     (hQ : OneLitPostF F0 F_cur hp h vs F R Q) :
@@ -1297,7 +1474,7 @@ public theorem oneLit_large_branch_wp (Γ : Env) (F : OneLitExtraFrame)
                   (OneLitMem hp st.1 st.2.1 ⋆ (F hp st.1 ⋆ R)) m1) ?_ ?_
                 · intro _ ⟨h1, vs1, cut1⟩ m1 ⟨hobt, hm1⟩
                   dsimp only at hobt hm1; rw [Blocks.get_here]
-                  exact oneLit_large_pos_loop_wp hF hDefrag hDet hBt hAss hUnw hPush hbin hobt
+                  exact oneLit_large_pos_loop_wp hF hDefrag hDet hBt hAss hUnw hPush hbin hobt hlp
                     hcr_ref hcr_ng hcr_f hcref_eq hcr32 rfl hcsz_ge3 hcsz_bd hcsz_lt32 hscan_lits
                     hcl_pos hcl_le (hipos (by omega)).1 (huniq (by omega)) hm1 hQ
                 · intro Jbt hJbt

@@ -91,7 +91,7 @@ private theorem bv64_step_add {p a : BitVec 64} (pNat aNat : Nat)
 
 private theorem bv64_lits_toNat {wb we : BitVec 64} {ol nc hc no : BitVec 32} {tLen : Nat}
     (hw : wb.toNat + 240 + tLen = we.toNat)
-    (hol : ol.toNat < cecMaxNodesNat) (hnc : nc.toNat ≤ 67371008)
+    (hol : ol.toNat < cecMaxNodesNat) (hnc : nc.toNat ≤ 71303168)
     (hhc : hc.toNat ≤ 268435456) (heven : hc.toNat % 2 = 0) (hno : no.toNat ≤ cecMaxOutNat)
     (htail : 8 * ol.toNat + 8 * nc.toNat + (4 * ol.toNat + 4 * (ol.toNat % 2)) +
       4 * hc.toNat + 8 * no.toNat + 12 * nc.toNat + 16 + 128 ≤ tLen) :
@@ -112,7 +112,7 @@ private theorem bv64_lits_toNat {wb we : BitVec 64} {ol nc hc no : BitVec 32} {t
     (we - pDim).toNat = tLen - needNat ∧ pDim.toNat = wb.toNat + 240 + needNat := by
   have hwe64 := we.isLt
   have hcn : cecMaxNodesNat = 67108864 := rfl
-  have hco : cecMaxOutNat = 65536 := rfl
+  have hco : cecMaxOutNat = 1048576 := rfl
   have haS := bv64_align8_4mul_toNat ol
   have haH : ((BitVec.setWidth 64 hc * 4#64 + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64).toNat =
       4 * hc.toNat := by rw [bv64_align8_4mul_toNat hc, heven]; omega
@@ -154,7 +154,7 @@ private theorem bv64_lits_toNat {wb we : BitVec 64} {ol nc hc no : BitVec 32} {t
 
 private theorem bv64_need_toNat {wb we : BitVec 64} {ol nc hc no : BitVec 32} {tLen : Nat}
     (hw : wb.toNat + 240 + tLen = we.toNat)
-    (hol : ol.toNat < cecMaxNodesNat) (hnc : nc.toNat ≤ 67371008)
+    (hol : ol.toNat < cecMaxNodesNat) (hnc : nc.toNat ≤ 71303168)
     (hhc : hc.toNat ≤ 268435456) (heven : hc.toNat % 2 = 0) (hno : no.toNat ≤ cecMaxOutNat)
     (hnlt : ¬ (2 ^ 64 - (wb.toNat + BitVec.toNat (240 : BitVec 64)) % 2 ^ 64 + we.toNat) %
         2 ^ 64 <
@@ -174,7 +174,7 @@ private theorem bv64_need_toNat {wb we : BitVec 64} {ol nc hc no : BitVec 32} {t
   have hnc64 := nc.isLt
   have hno64 := no.isLt
   have hcn : cecMaxNodesNat = 67108864 := rfl
-  have hco : cecMaxOutNat = 65536 := rfl
+  have hco : cecMaxOutNat = 1048576 := rfl
   have haS : (BitVec.setWidth 64 ol * 4#64 + 7#64 &&& 18446744073709551608#64).toNat =
       4 * ol.toNat + 4 * (ol.toNat % 2) :=
     bv64_align8_4mul_toNat ol
@@ -278,7 +278,7 @@ private theorem cec_layout_finish (s : CecCtxState) (htCap : BitVec 32) (k : Nat
     (hkok : s.kitten_ok = 0#32)
     (holLt : s.orig_len.toNat < cecMaxNodesNat)
     (hnewEvenNat : s.new_cap.toNat % 2 = 0)
-    (hnewLe : s.new_cap.toNat ≤ 67371008)
+    (hnewLe : s.new_cap.toNat ≤ 71303168)
     (hnoLe : s.n_out.toNat ≤ cecMaxOutNat)
     (hhtLo : 16 ≤ htCap.toNat) (hhtHi : htCap.toNat ≤ 268435456)
     (hhtNat : htCap.toNat = 2 ^ k) (hhtEven : htCap.toNat % 2 = 0)
@@ -300,7 +300,7 @@ private theorem cec_layout_finish (s : CecCtxState) (htCap : BitVec 32) (k : Nat
   have hcb : cecCtxBytesNat = 240 := rfl
   have ht1 : s.work_base.toNat + 240 + tailBs.length = s.work_end.toNat := hcb ▸ htailLen
   have hcn : cecMaxNodesNat = 67108864 := rfl
-  have hco : cecMaxOutNat = 65536 := rfl
+  have hco : cecMaxOutNat = 1048576 := rfl
   have hcbnd : cecDimacsBoundNat = 268435456 := rfl
   have hsubAl := bv64_align8_4mul_toNat s.orig_len
   have hhtAl : ((BitVec.setWidth 64 htCap * 4#64 + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64).toNat =
@@ -432,7 +432,7 @@ private theorem cec_layout_j1_wp (Γ : Env) (s : CecCtxState) (htCap : BitVec 32
     (hkok : s.kitten_ok = 0#32)
     (holLt : s.orig_len.toNat < cecMaxNodesNat)
     (hnewEvenNat : s.new_cap.toNat % 2 = 0)
-    (hnewLe : s.new_cap.toNat ≤ 67371008)
+    (hnewLe : s.new_cap.toNat ≤ 71303168)
     (hnoLe : s.n_out.toNat ≤ cecMaxOutNat)
     (hhtLo : 16 ≤ htCap.toNat) (hhtHi : htCap.toNat ≤ 268435456)
     (hhtNat : htCap.toNat = 2 ^ k) (hhtEven : htCap.toNat % 2 = 0)
@@ -575,7 +575,7 @@ public theorem cec_compute_layout_wp (Γ : Env) :
   rintro ⟨cxPtr, ⟨⟩⟩ m Q X ⟨s, tailBs, R, hcx, hbase, htailLen, hkok, horig, hnewEven, hnewCap,
     hout, hm, hQ⟩
   subst hcx
-  have hnewLe : s.new_cap.toNat ≤ 67371008 := by
+  have hnewLe : s.new_cap.toNat ≤ 71303168 := by
     have h1 := hnewCap; unfold cecMaxNodesNat cecMaxOutNat at h1; exact h1
   have hneedLt : (2#32 * s.new_cap).toNat < 268435456 := by
     have h1 := hnewLe; rw [BitVec.toNat_mul]; simp; omega
