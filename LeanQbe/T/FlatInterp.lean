@@ -51,7 +51,7 @@ inductive InterpResult (rs : List Ty) where
   | exit (f : Sym) {as : List Ty} (args : Tup Val as) (m : Mem 64)
 
 /-- Postcondition satisfaction for an interpreter result. -/
-def InterpOk {rs : List Ty} (Q : Post rs) (X : XPost) : InterpResult rs → Prop
+@[expose] def InterpOk {rs : List Ty} (Q : Post rs) (X : XPost) : InterpResult rs → Prop
   | .ok res m' => Q res m'
   | .outOfFuel => True
   | .ub => False
@@ -72,18 +72,18 @@ structure GroupFrame (rs : List Ty) where
   vs : List ((t : Ty) × Val t)
 
 /-- Convert mutually recursive `TBlocks` into a flat list of entries prepended to `acc`. -/
-def pushTBlocks {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig →
+@[expose] def pushTBlocks {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig →
     List ((ts : List Ty) × TFlat rs) → List ((ts : List Ty) × TFlat rs)
   | [], .nil, acc => acc
   | _ :: _, .cons (ts := ts) b bs, acc => pushTBlocks bs (⟨ts, b⟩ :: acc)
 
 /-- Construct a `GroupFrame` from `TBlocks` and current environment `vs`. -/
-def GroupFrame.ofTBlocks {rs : List Ty} {sig : List (List Ty)}
+@[expose] def GroupFrame.ofTBlocks {rs : List Ty} {sig : List (List Ty)}
     (bodies : TBlocks rs sig) (vs : List ((t : Ty) × Val t)) : GroupFrame rs :=
   ⟨pushTBlocks bodies [], vs⟩
 
 /-- Dynamic label lookup traversing lexical group frames using relative de Bruijn index `j`. -/
-def lookupLabel {rs : List Ty} : List (GroupFrame rs) → Nat →
+@[expose] def lookupLabel {rs : List Ty} : List (GroupFrame rs) → Nat →
     Option ((ts : List Ty) × TFlat rs × List ((t : Ty) × Val t) × List (GroupFrame rs))
   | [], _ => none
   | frame :: rest, j =>
@@ -95,12 +95,13 @@ def lookupLabel {rs : List Ty} : List (GroupFrame rs) → Nat →
       lookupLabel rest (j - frame.entries.length)
 
 /-- Evaluate an argument in the runtime environment `vs`. -/
-def evalArg (vs : List ((t : Ty) × Val t)) {t : Ty} : Arg K t → Option (Val t)
+@[expose] def evalArg (vs : List ((t : Ty) × Val t)) {t : Ty} : Arg K t → Option (Val t)
   | .var i => lookupV vs t i
   | .imm c => some c
 
 /-- Evaluate a tuple of arguments in the runtime environment `vs`. -/
-def evalArgs (vs : List ((t : Ty) × Val t)) : {ts : List Ty} → Tup (Arg K) ts → Option (Tup Val ts)
+@[expose] def evalArgs (vs : List ((t : Ty) × Val t)) :
+    {ts : List Ty} → Tup (Arg K) ts → Option (Tup Val ts)
   | [], () => some ()
   | _ :: _, (a, as) => do
     let v ← evalArg vs a
@@ -108,12 +109,13 @@ def evalArgs (vs : List ((t : Ty) × Val t)) : {ts : List Ty} → Tup (Arg K) ts
     some (v, vs')
 
 /-- Evaluate an operation using the deterministic `OpCode.eval?`. -/
-def evalOp (vs : List ((t : Ty) × Val t)) {rs : List Ty} (op : Op K rs) : Option (Tup Val rs) := do
+@[expose] def evalOp (vs : List ((t : Ty) × Val t)) {rs : List Ty} (op : Op K rs) :
+    Option (Tup Val rs) := do
   let args ← evalArgs vs op.args
   op.code.eval? args
 
 /-- Look up a function by symbol name and signature in a `Module`. -/
-def lookupFn (M : Module) (f : Sym) (as bs : List Ty) : Option (Func as bs) :=
+@[expose] def lookupFn (M : Module) (f : Sym) (as bs : List Ty) : Option (Func as bs) :=
   match M.fns.find? (fun fn => fn.name == f && Ty.listBeq fn.as as && Ty.listBeq fn.rs bs) with
   | some fn =>
     match listTyDecEq fn.as as, listTyDecEq fn.rs bs with
@@ -122,7 +124,7 @@ def lookupFn (M : Module) (f : Sym) (as bs : List Ty) : Option (Func as bs) :=
   | none => none
 
 /-- Core fuel-indexed interpreter for flat first-order IL terms (`TFlat`). -/
-def interpFlat (M : Module) (fuel : Nat) {rs : List Ty}
+@[expose] def interpFlat (M : Module) (fuel : Nat) {rs : List Ty}
     (ls : List (GroupFrame rs)) (vs : List ((t : Ty) × Val t))
     (tf : TFlat rs) (m : Mem 64) : InterpResult rs :=
   match fuel with
@@ -191,17 +193,17 @@ def interpFlat (M : Module) (fuel : Nat) {rs : List Ty}
       interpFlat M fuel (frame :: ls) vs k m
 
 /-- Interpret a `Func` by reifying to `TFlat` and initializing arguments. -/
-def interpFunc (M : Module) (fuel : Nat) {as rs : List Ty}
+@[expose] def interpFunc (M : Module) (fuel : Nat) {as rs : List Ty}
     (f : Func as rs) (args : Tup Val as) (m : Mem 64) : InterpResult rs :=
   interpFlat M fuel [] (pushTup args []) (reifyFunc f) m
 
 /-- Interpret a top-level `Fn`. -/
-def interpFn (M : Module) (fuel : Nat) (fn : Fn)
+@[expose] def interpFn (M : Module) (fuel : Nat) (fn : Fn)
     (args : Tup Val fn.as) (m : Mem 64) : InterpResult fn.rs :=
   interpFunc M fuel fn.body args m
 
 /-- Interpret a whole module from a designated entry symbol. -/
-def interpModule (M : Module) (fuel : Nat) (entry : Sym)
+@[expose] def interpModule (M : Module) (fuel : Nat) (entry : Sym)
     (as rs : List Ty) (args : Tup Val as) (m : Mem 64) : InterpResult rs :=
   match lookupFn M entry as rs with
   | some f => interpFunc M fuel f args m

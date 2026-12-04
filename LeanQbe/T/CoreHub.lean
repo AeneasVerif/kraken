@@ -42,6 +42,9 @@ public import LeanQbe.T.DceLemmas
 public import LeanQbe.T.DceParam
 public import LeanQbe.T.DceParamLemmas
 public import LeanQbe.T.DebugAsmCommon
+public import LeanQbe.T.Det.FlatInterpDet
+public import LeanQbe.T.Det.OpDet
+public import LeanQbe.T.Det.TargetLift
 public import LeanQbe.T.DivConst
 public import LeanQbe.T.DivConstLemmas
 public import LeanQbe.T.Driver
