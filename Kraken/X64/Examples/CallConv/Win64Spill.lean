@@ -3,7 +3,7 @@ module
 import Kraken.Tactics
 import Kraken.X64.Parser
 import Kraken.X64.Sep
-public import Kraken.X64.ProcSpec
+public import Kraken.X64.OmniSemantics
 public import Kraken.X64.Win64
 
 /-!
@@ -42,11 +42,10 @@ theorem reserve24_eq (r : BitVec 64) :
 variable [WellFormedLayout prog]
 
 theorem spill_spec (R : Mem 64 → Prop) (ra : Int64) :
-    prog.toExecutable.ProcSpec
-      (@Labels.label! (Executable.labels prog.toExecutable) "win64_spill") ra
-      (fun t => Win64.Call 24 R ra t)
+    CallSpec prog "win64_spill" ra
+      (Win64.Call 24 R ra)
       (fun t s => Win64.Ret 24 R ra t s ∧ s.zmms.get (.xmm .mm1) = t.zmms.get (.xmm .mm0)) := by
-  rw [Labels.label!_of_label? (label?_eq_some_addrOf (p := prog) (k := 0) rfl)]
+  rw [CallSpec.eq rfl]
   rintro t ⟨hal, hdf, hmem⟩
   rw [reserve24_eq, sep_assoc, sep_comm_l (Shadow _) (Owned 16 _),
     sep_comm_l (RetCell _ _) (Owned 16 _)] at hmem

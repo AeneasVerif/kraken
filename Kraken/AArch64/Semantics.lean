@@ -164,9 +164,7 @@ instance (w : RegWidth) : NondetSupportingType w.type := .bitvec w
 instance : NondetSupportingType Bool := .bool
 instance : NondetSupportingType StatusFlags := .statusFlags
 
-structure MachineState where
-  data : MachineData
-  pc : Int64
+abbrev MachineState := Kraken.MachineState MachineData
 
 inductive Effects
   | done (a : MachineState)
@@ -994,8 +992,7 @@ theorem inert_of_size_zero {prog : Program} [layout : Layout prog] [Labels] {i :
 
 @[instance_reducible]
 def Executable.labels (e : Executable) : Labels :=
-  { label? l := e.withAddresses.findSome?
-      (fun {directive, addr, ..} => if directive = .label l then .some addr else .none) }
+  { label? := e.label? }
 
 def Executable.directivesFromLabel (e : Executable) (l : Label) : List (Kraken.Sized Directive) :=
   e.program.dropWhile (·.directive != .label l)

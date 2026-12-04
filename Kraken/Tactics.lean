@@ -418,9 +418,7 @@ partial def evalSymKStep : Grind.GrindTactic :=
     unless trans.isAppOfArity `step1 1 do return none
     let exe := trans.getArg! 0
     let_expr Kraken.Layout.apply _ _ p _ := exe | return none
-    unless state.isAppOfArity `MachineState.mk 2 do return none
-    let s := state.getArg! 0
-    let pc := state.getArg! 1
+    let_expr Kraken.MachineState.mk _ s pc := state | return none
     let_expr Kraken.Executable.addrOf _ _ pcExe kExpr := pc | return none
     let some k := kExpr.nat? <|> kExpr.rawNatLit? | return none
     let some d ← goal.withContext do

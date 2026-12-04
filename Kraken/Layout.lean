@@ -41,6 +41,10 @@ structure Executable (Instr Const : Type) where
   startAddr : Int64
   program : List (Sized (Directive Instr Const))
 
+structure MachineState (Data : Type) where
+  data : Data
+  pc : Int64
+
 variable {Instr Const : Type}
 
 /-- A placement of a program in memory. We have `instrSize` implemented as a `Nat → Nat` because on X64 the same directive might be encoded in different ways in different parts of the program. -/
@@ -272,6 +276,29 @@ theorem Program.map_size_toExecutable_eq (p : Program Instr Const) [l : Layout p
   generalize (l.size) = sz
   induction p generalizing sz <;> simp [List.mapIdx_cons, *]
 
+private theorem Program.addrOf_length (p : Program Instr Const) [l : Layout p] :
+    p.toExecutable.addrOf p.length = l.start + .ofNat p.size := by
+  have hlen : p.toExecutable.program.length = p.length := by simp [Layout.apply]
+  change l.start + .ofNat (p.toExecutable.sizeBefore p.length) = l.start + .ofNat p.size
+  rw [Executable.sizeBefore, ← hlen, List.take_length, Program.map_size_toExecutable_eq]
+
+theorem Program.addrOf_take_length (p₁ p₂ : Program Instr Const) [l : Layout (p₁ ++ p₂)] :
+    (letI := l.take p₁; p₁.toExecutable.addrOf p₁.length) = (l.drop p₁).start := by
+  letI := l.take p₁
+  rw [Program.addrOf_length p₁]
+  change l.start + .ofNat p₁.size = l.start + .ofNat (p₁.mapIdx fun i _ => l.size i).sum
+  simp only [Program.size, Layout.mapIdx_size_take_const]
+
+theorem Program.addrOf_drop_length (p₁ p₂ : Program Instr Const) [l : Layout (p₁ ++ p₂)] :
+    (letI := l.drop p₁; p₂.toExecutable.addrOf p₂.length) =
+      (p₁ ++ p₂).toExecutable.addrOf (p₁ ++ p₂).length := by
+  letI := l.drop p₁
+  rw [Program.addrOf_length p₂, Program.addrOf_length (p₁ ++ p₂),
+    Program.size_append p₁ p₂ (layout := l)]
+  change (l.start + .ofNat (p₁.mapIdx fun i _ => l.size i).sum) + .ofNat p₂.size = _
+  simp only [Program.size, Layout.mapIdx_size_take_const]
+  grind
+
 theorem Executable.sizeBefore_le (n : Nat) :
     e.sizeBefore n ≤ (e.program.map (·.size)).sum := by
   simpa [sizeBefore, List.take_of_length_le (Nat.le_max_right n e.program.length)] using
@@ -327,45 +354,51 @@ def Directive.isLabel (lbl : Label) : Directive Instr Const → Bool
     d.isLabel lbl = true ↔ d = .label lbl := by
   cases d <;> simp [Directive.isLabel]
 
-theorem Executable.withAddresses_findSome?_label_mk [DecidableEq Instr] [DecidableEq Const] :
+def Executable.label? (lbl : Label) : Option Int64 :=
+  e.withAddresses.findSome? fun {directive, addr, ..} =>
+    if directive.isLabel lbl then some addr else none
+
+private theorem Executable.label?_mk_eq_some_addrOf :
     ∀ (program : List (Sized (Directive Instr Const))) (startAddr : Int64) (lbl : Label) (k : Nat),
       program.findIdx? (·.directive.isLabel lbl) = some k →
-      (Executable.withAddresses {startAddr, program}).findSome?
-        (fun {directive, addr, ..} => if directive = .label lbl then .some addr else .none) =
+      Executable.label? {startAddr, program} lbl =
         some (Executable.addrOf {startAddr, program} k)
   | [], _, _, _, hk => by simp at hk
   | c :: program, startAddr, lbl, k, hk => by
-    rw [Executable.withAddresses, List.findSome?_cons]
+    rw [Executable.label?, Executable.withAddresses, List.findSome?_cons]
     rw [List.findIdx?_cons] at hk
-    by_cases h : c.directive = .label lbl
-    · have his : c.directive.isLabel lbl = true := Directive.isLabel_iff.mpr h
-      simp [his] at hk
-      subst hk
-      simp [h]
-    · have his : c.directive.isLabel lbl = false :=
-        Bool.eq_false_iff.mpr (mt Directive.isLabel_iff.mp h)
-      simp [his] at hk
+    cases h : c.directive.isLabel lbl
+    · simp only [h, Bool.false_eq_true, ↓reduceIte, Option.map_eq_some_iff] at hk
       obtain ⟨k', hk', rfl⟩ := hk
-      simp only [h, ↓reduceIte, withAddresses_findSome?_label_mk program _ lbl k' hk']
+      simp only [h, Bool.false_eq_true, ↓reduceIte]
+      rw [← Executable.label?, label?_mk_eq_some_addrOf program _ lbl k' hk']
       simp only [addrOf, sizeBefore, List.take_succ_cons, List.map_cons, List.sum_cons]
       grind
+    · simp only [h, ↓reduceIte, Option.some.injEq] at hk
+      subst hk
+      simp [h]
 
 theorem Layout.map_directive_apply (prog : Program Instr Const) [l : Layout prog] :
     prog.toExecutable.program.map (·.directive) = prog := by
   apply List.ext_getElem?
   simp [Layout.apply, Function.comp_def]
 
-/-- If `k` is the index of the first `.label lbl` directive in `prog`, looking up `lbl` in
-`prog.toExecutable.withAddresses` yields `some (prog.toExecutable.addrOf k)`. -/
-theorem Layout.withAddresses_findSome?_label [DecidableEq Instr] [DecidableEq Const]
-    (prog : Program Instr Const) [l : Layout prog] (lbl : Label) {k : Nat}
-    (hk : prog.findIdx? (·.isLabel lbl) = some k) :
-    (prog.toExecutable.withAddresses.findSome?
-      (fun {directive, addr, ..} => if directive = .label lbl then .some addr else .none)) =
-      some (prog.toExecutable.addrOf k) := by
-  apply Executable.withAddresses_findSome?_label_mk
-  rw [← l.map_directive_apply prog, List.findIdx?_map] at hk
+/-- If `k` is the index of the first `.label lbl` directive in `p`, looking up `lbl` via
+`p.toExecutable.label?` yields `some (p.toExecutable.addrOf k)`. -/
+theorem Program.label?_eq_some_addrOf
+    {p : Program Instr Const} [l : Layout p] {lbl : Label} {k : Nat}
+    (hk : p.findIdx? (·.isLabel lbl) = some k) :
+    p.toExecutable.label? lbl = some (p.toExecutable.addrOf k) := by
+  apply Executable.label?_mk_eq_some_addrOf
+  rw [← l.map_directive_apply p, List.findIdx?_map] at hk
   exact hk
+
+theorem Program.label?_isSome_of_mem {p : Program Instr Const} [l : Layout p] {lbl : Label}
+    (h : lbl ∈ p.labels) : (p.toExecutable.label? lbl).isSome := by
+  obtain ⟨k, hk⟩ := Option.isSome_iff_exists.mp (show (p.findIdx? (·.isLabel lbl)).isSome by
+    obtain ⟨d, hd, hdl⟩ := List.mem_filterMap.mp h
+    cases d <;> simp_all [List.findIdx?_isSome])
+  simp [Program.label?_eq_some_addrOf hk]
 
 theorem Executable.withAddresses_eq_mapIdx (e : Executable Instr Const) :
     e.withAddresses = e.program.mapIdx fun idx c => {c with addr := e.addrOf idx} :=

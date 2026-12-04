@@ -26,6 +26,8 @@ open Kraken (Layout WellFormedLayout)
 def step1 (e : Executable) (s : MachineState) (post : @Post MachineState) : Prop :=
   (Executable.step e s .done).All post
 
+@[reducible] instance : StepSemantics Instr ConstExpr MachineData := ⟨step1⟩
+
 theorem Directives.interp_directivesAtAddress_of_zeroSizePrefix {_ : Labels}
     {p : Program} [l : Layout p] {pc : Int64} {rest : List (Kraken.Sized Directive)}
     (h : Kraken.ZeroSizePrefix (p.toExecutable.directivesAtAddress pc) rest)
@@ -84,4 +86,4 @@ theorem step_at {p : Program} [WellFormedLayout p] {k : Nat} {d : Directive}
 theorem label?_eq_some_addrOf {p : Program} [l : Layout p] {lbl : Label} {k : Nat}
     (hk : p.findIdx? (·.isLabel lbl) = some k) :
     @Labels.label? (Executable.labels p.toExecutable) lbl = some (p.toExecutable.addrOf k) :=
-  Kraken.Layout.withAddresses_findSome?_label p lbl hk
+  Kraken.Program.label?_eq_some_addrOf hk

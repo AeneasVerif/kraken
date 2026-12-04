@@ -3,7 +3,7 @@ module
 import Kraken.Tactics
 import Kraken.X64.Parser
 import Kraken.X64.Sep
-public import Kraken.X64.ProcSpec
+public import Kraken.X64.OmniSemantics
 public import Kraken.X64.Win64
 
 /-!
@@ -40,30 +40,23 @@ win64_caller:
 
 variable [WellFormedLayout prog]
 
-/-- The address of label `l` in `prog`. -/
-abbrev lbl (l : String) : Int64 := @Labels.label! (Executable.labels prog.toExecutable) l
-
-private theorem lbl_inc : lbl "win64_inc" = prog.toExecutable.addrOf 0 :=
-  Labels.label!_of_label? (label?_eq_some_addrOf rfl)
-
-private theorem lbl_caller : lbl "win64_caller" = prog.toExecutable.addrOf 5 :=
-  Labels.label!_of_label? (label?_eq_some_addrOf rfl)
-
 omit [WellFormedLayout prog] in
 private theorem shadow_split (r : BitVec 64) : Shadow r = Owned 8 (r + 8) ⋆ Owned 24 (r + 16) := by
   rw [Shadow, show (32 : Nat) = 8 + 24 from rfl, Owned.split 8 24 _ (by omega)]
   congr 2
   bv_omega
 
-abbrev IncSpec (d : Nat) (entry : Int64) : Prop :=
+abbrev IncSpec (d : Nat) (entry : Label)
+    (h : entry ∈ Kraken.Program.labels prog := by decide) : Prop :=
   ∀ (n : BitVec 64) (R : Mem 64 → Prop) (ra : Int64),
-    prog.toExecutable.ProcSpec entry ra
+    CallSpec prog entry ra
       (fun t => Win64.Call d R ra t ∧ ArgU64 t n)
-      (fun t s => Win64.Ret d R ra t s ∧ RetU64 s (n + 1))
+      (fun t s => Win64.Ret d R ra t s ∧ RetU64 s (n + 1)) h
 
-theorem inc_spec : IncSpec 0 (lbl "win64_inc") := by
-  rw [lbl_inc]
-  rintro n R ra t ⟨⟨-, hdf, hmem⟩, harg⟩
+theorem inc_spec : IncSpec 0 "win64_inc" := by
+  intro n R ra
+  rw [CallSpec.eq rfl]
+  rintro t ⟨⟨-, hdf, hmem⟩, harg⟩
   rw [shadow_split, sep_assoc, sep_comm_l] at hmem
   obtain ⟨bs, hbs, hmem⟩ := Owned.elim hmem
   have hmem' := Mem.storeInt_sep _ 8 bs _ _ ⟨hmem, hbs⟩ t.regs.rcx.toBitVec.toInt
@@ -113,10 +106,11 @@ private theorem frame_eq (r : BitVec 64) :
     Owned.split 32 8 _ (by omega), show r - 40 - 8 = r - BitVec.ofNat 64 48 by bv_omega]
   congr 3 <;> bv_omega
 
-theorem caller_spec (hinc : IncSpec 0 (lbl "win64_inc")) : IncSpec 48 (lbl "win64_caller") := by
-  rw [lbl_inc] at hinc
-  rw [lbl_caller]
-  rintro n R ra t ⟨⟨hal, hdf, hmem⟩, harg⟩
+theorem caller_spec (hinc : IncSpec 0 "win64_inc") : IncSpec 48 "win64_caller" := by
+  intro n R ra
+  rw [CallSpec.eq rfl]
+  simp only [IncSpec, CallSpec.eq (p := prog) (entry := "win64_inc") rfl] at hinc
+  rintro t ⟨⟨hal, hdf, hmem⟩, harg⟩
   rw [frame_eq] at hmem
   replace hmem : t.dmem =⋆ Owned 8 (t.regs.rsp.toBitVec - 40 - 8)
       ⋆ (Shadow (t.regs.rsp.toBitVec - 40 - 8) ⋆ (RetCell ra t.regs.rsp.toBitVec

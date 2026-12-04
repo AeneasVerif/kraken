@@ -1,5 +1,8 @@
 module
 
+import Kraken.Attribute
+public import Kraken.Layout
+
 public section
 
 /-
@@ -63,3 +66,42 @@ theorem tailrec_loop {State : Type} {Ghost : Sort _}
     rintro mid_s (⟨hQ⟩ | ⟨g', hP', hlt, hQ'⟩)
     · exact .done mid_s (hpost mid_s hQ)
     · exact ih g' hlt hP' (fun t h => hpost t (hQ' t h))
+
+class StepSemantics (Instr Const : Type) (Data : outParam Type) where
+  step : Kraken.Executable Instr Const → Kraken.MachineState Data →
+    @Post (Kraken.MachineState Data) → Prop
+
+attribute [reducible, kstep] StepSemantics.step
+
+@[expose] def FragmentSpec {Instr Const Data : Type}
+    (p : Kraken.Program Instr Const) [sem : StepSemantics Instr Const Data]
+    [layout : Kraken.WellFormedLayout p]
+    (Pre : Data → Prop) (Post : Data → Data → Prop) : Prop :=
+  ∀ s : Data, Pre s →
+    Eventually (sem.step p.toExecutable)
+      (fun st => st.pc = p.toExecutable.addrOf p.length ∧ Post s st.data)
+      ⟨s, layout.start⟩
+
+@[expose] def CallSpec {Instr Const Data : Type}
+    (p : Kraken.Program Instr Const) [sem : StepSemantics Instr Const Data]
+    [Kraken.WellFormedLayout p]
+    (entry : Kraken.Label) (ra : Int64)
+    (Pre : Data → Prop) (Post : Data → Data → Prop)
+    (h : entry ∈ p.labels := by decide) : Prop :=
+  ∀ s : Data, Pre s →
+    Eventually (sem.step p.toExecutable)
+      (fun st => st.pc = ra ∧ Post s st.data)
+      ⟨s, (p.toExecutable.label? entry).get (Kraken.Program.label?_isSome_of_mem h)⟩
+
+theorem CallSpec.eq {Instr Const Data : Type}
+    {p : Kraken.Program Instr Const} [sem : StepSemantics Instr Const Data]
+    [Kraken.WellFormedLayout p] {entry : Kraken.Label} {k : Nat}
+    (hk : p.findIdx? (·.isLabel entry) = some k) {ra : Int64}
+    {Pre : Data → Prop} {Post : Data → Data → Prop}
+    {h : entry ∈ p.labels} :
+    CallSpec p entry ra Pre Post h =
+      ∀ s : Data, Pre s →
+        Eventually (sem.step p.toExecutable)
+          (fun st => st.pc = ra ∧ Post s st.data)
+          ⟨s, p.toExecutable.addrOf k⟩ := by
+  simp [CallSpec, Kraken.Program.label?_eq_some_addrOf hk]

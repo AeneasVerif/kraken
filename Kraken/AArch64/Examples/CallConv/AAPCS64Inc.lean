@@ -3,7 +3,7 @@ module
 import Kraken.Tactics
 import Kraken.AArch64.Parser
 import Kraken.AArch64.Sep
-public import Kraken.AArch64.ProcSpec
+public import Kraken.AArch64.OmniSemantics
 public import Kraken.AArch64.AAPCS64
 
 /-!
@@ -37,25 +37,18 @@ aapcs64_caller:
 
 variable [WellFormedLayout prog]
 
-/-- The address of label `l` in `prog`. -/
-abbrev lbl (l : String) : Int64 := @Labels.label! (Executable.labels prog.toExecutable) l
-
-private theorem lbl_inc : lbl "aapcs64_inc" = prog.toExecutable.addrOf 0 :=
-  Labels.label!_of_label? (label?_eq_some_addrOf rfl)
-
-private theorem lbl_caller : lbl "aapcs64_caller" = prog.toExecutable.addrOf 3 :=
-  Labels.label!_of_label? (label?_eq_some_addrOf rfl)
-
 /-- The specification of an increment procedure at `entry` that needs `d` bytes of stack. -/
-abbrev IncSpec (d : Nat) (entry : Int64) : Prop :=
+abbrev IncSpec (d : Nat) (entry : Label)
+    (h : entry ∈ Kraken.Program.labels prog := by decide) : Prop :=
   ∀ (n : BitVec 64) (R : Mem 64 → Prop) (ra : Int64),
-    prog.toExecutable.ProcSpec entry ra
+    CallSpec prog entry ra
       (fun t => AAPCS64.Call d R ra t ∧ ArgU64 t n)
-      (fun t s => AAPCS64.Ret d R ra t s ∧ RetU64 s (n + 1))
+      (fun t s => AAPCS64.Ret d R ra t s ∧ RetU64 s (n + 1)) h
 
-theorem inc_spec : IncSpec 0 (lbl "aapcs64_inc") := by
-  rw [lbl_inc]
-  rintro n R ra t ⟨⟨-, hlr, hmem⟩, harg⟩
+theorem inc_spec : IncSpec 0 "aapcs64_inc" := by
+  intro n R ra
+  rw [CallSpec.eq rfl]
+  rintro t ⟨⟨-, hlr, hmem⟩, harg⟩
   sym => kstep; tactic =>
   refine Eventually.done _ ⟨?_, ⟨rfl, ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
     hmem⟩, ?_⟩
@@ -71,11 +64,12 @@ private theorem reserve16_eq (r : BitVec 64) :
   congr 2 <;> bv_omega
 
 /-- The caller needs 16 bytes of stack to save and restore `x29` and `x30`. -/
-theorem caller_spec (hinc : IncSpec 0 (lbl "aapcs64_inc")) :
-    IncSpec 16 (lbl "aapcs64_caller") := by
-  rw [lbl_inc] at hinc
-  rw [lbl_caller]
-  rintro n R ra t ⟨⟨hal, hlr, hmem⟩, harg⟩
+theorem caller_spec (hinc : IncSpec 0 "aapcs64_inc") :
+    IncSpec 16 "aapcs64_caller" := by
+  intro n R ra
+  rw [CallSpec.eq rfl]
+  simp only [IncSpec, CallSpec.eq (p := prog) (entry := "aapcs64_inc") rfl] at hinc
+  rintro t ⟨⟨hal, hlr, hmem⟩, harg⟩
   rw [reserve16_eq, sep_assoc] at hmem
   obtain ⟨bs1, hbs1, hmem⟩ := Owned.elim hmem
   rw [sep_comm_l] at hmem
