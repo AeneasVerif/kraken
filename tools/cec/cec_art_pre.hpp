@@ -1203,7 +1203,8 @@ struct PreArtSwept {
               const ArtDetectConfig& cfg,
               const std::vector<uint64_t>* orig_sim,
               uint32_t sim_words,
-              const std::vector<UnknownOrigPair>& force_merges = {})
+              const std::vector<UnknownOrigPair>& force_merges = {},
+              bool allow_normal_sweep = true)
       : n_pi(prob.n_pi),
         orig_len(prob.orig_len()),
         pre_waig(prob.n_pi, std::max<uint32_t>(1024u, prob.n_gates)),
@@ -1215,7 +1216,8 @@ struct PreArtSwept {
     std::vector<uint8_t> in_B;
     mark_reachable(AigView::from_prob(prob), roots, in_B);
 
-    if (!cfg.pre_art_sweep || roots.empty()) {
+    const bool do_normal_sweep = (cfg.pre_art_sweep && allow_normal_sweep);
+    if ((!do_normal_sweep && force_merges.empty()) || roots.empty()) {
       for (uint32_t g = n_pi + 1u; g < orig_len; ++g) {
         if (!in_B[g]) continue;
         const auto [l0, l1] = prob.gates[g - (n_pi + 1u)];
@@ -1483,8 +1485,43 @@ struct PreArtSwept {
       }
     }
 
+    std::vector<uint32_t> cone_stamp(do_normal_sweep ? orig_len : 0u, 0u);
+    std::vector<uint32_t> cone_stk;
+    uint32_t cur_cone_stamp = 0u;
+    auto is_small_orig_cone = [&](uint32_t root, uint32_t max_gates) -> bool {
+      if (root <= n_pi) return true;
+      if (++cur_cone_stamp == 0u) {
+        std::fill(cone_stamp.begin(), cone_stamp.end(), 0u);
+        cur_cone_stamp = 1u;
+      }
+      const uint32_t sv = cur_cone_stamp;
+      cone_stk.clear();
+      cone_stamp[root] = sv;
+      cone_stk.push_back(root);
+      uint32_t cnt = 0u;
+      while (!cone_stk.empty()) {
+        const uint32_t nd = cone_stk.back();
+        cone_stk.pop_back();
+        ++cnt;
+        if (cnt > max_gates) return false;
+        const auto [c0, c1] = prob.gates[nd - (n_pi + 1u)];
+        const uint32_t n0 = c0 >> 1;
+        const uint32_t n1 = c1 >> 1;
+        if (n0 > n_pi && cone_stamp[n0] != sv) {
+          cone_stamp[n0] = sv;
+          cone_stk.push_back(n0);
+        }
+        if (n1 > n_pi && cone_stamp[n1] != sv) {
+          cone_stamp[n1] = sv;
+          cone_stk.push_back(n1);
+        }
+      }
+      return true;
+    };
+
     ConeScratch scratch;
     uint32_t pre_unknown_sat = 0u;
+    uint32_t high_fo_unknown_sat = 0u;
     for (uint32_t g = n_pi + 1u; g < orig_len; ++g) {
       if (!in_B[g]) continue;
       const auto [l0, l1] = prob.gates[g - (n_pi + 1u)];
@@ -1501,10 +1538,17 @@ struct PreArtSwept {
       }
 
       const bool has_forced = (force_map[g] != kCecNone);
-      const bool can_sweep_normal =
-          (!is_core_arith[g] &&
-           (supp_sz[g] <= cfg.pre_art_max_supp || is_mux_node[g]));
-      if (!has_forced && !can_sweep_normal) continue;
+      const bool hfo_budget_ok = (high_fo_unknown_sat < 16u);
+      const bool small_cone =
+          (do_normal_sweep && hfo_budget_ok && fanout_B[g] >= 2u &&
+           is_small_orig_cone(g, 768u));
+      const bool high_fo_small = (small_cone && fanout_B[g] >= 4u);
+      const bool can_sweep_std =
+          do_normal_sweep && !is_core_arith[g] &&
+          (supp_sz[g] <= cfg.pre_art_max_supp || is_mux_node[g]);
+      const bool can_sweep_base = can_sweep_std || high_fo_small;
+      const bool probe_existing_small = (!can_sweep_base && small_cone);
+      if (!has_forced && !can_sweep_base && !probe_existing_small) continue;
 
       bool merged = false;
       auto try_direct_target = [&](uint32_t target_orig_lit) {
@@ -1527,11 +1571,14 @@ struct PreArtSwept {
 
       if (has_forced) try_direct_target(force_map[g]);
 
-      if (!merged && can_sweep_normal) {
+      if (!merged && (can_sweep_base || probe_existing_small)) {
         uint32_t t_pol = 0u;
         const SigKey key = norm_key(t_w, t_pol);
-        auto& bucket = sig_map[key];
+        auto it_b = sig_map.find(key);
+        if (!can_sweep_base && it_b == sig_map.end()) continue;
+        auto& bucket = can_sweep_base ? sig_map[key] : it_b->second;
         const uint64_t t_cex = cex_val(t_w);
+        const bool is_hfo_only = !can_sweep_std;
         for (uint32_t cand_norm : bucket) {
           const uint32_t r_w = cand_norm ^ t_pol;
           if (r_w == t_w) {
@@ -1539,10 +1586,14 @@ struct PreArtSwept {
             break;
           }
           if (cex_mask != 0ULL && t_cex != cex_val(r_w)) continue;
-          const bool fast_pre = (pre_unknown_sat >= 4u);
+          const bool fast_pre = is_hfo_only
+                                    ? (high_fo_unknown_sat >= 4u)
+                                    : (pre_unknown_sat >= 4u);
           const uint64_t eff_budget =
-              fast_pre ? std::min<uint64_t>(cfg.pre_art_merge_budget, 250ULL)
-                       : cfg.pre_art_merge_budget;
+              is_hfo_only
+                  ? std::min<uint64_t>(cfg.pre_art_merge_budget, fast_pre ? 250ULL : 800ULL)
+                  : (fast_pre ? std::min<uint64_t>(cfg.pre_art_merge_budget, 250ULL)
+                              : cfg.pre_art_merge_budget);
           auto res = verify_equiv_sat(pre_waig, scratch, t_w, r_w,
                                       cfg.pre_art_cut_limit, eff_budget, !fast_pre);
           if (res.status == SatStatus::Unsat) {
@@ -1554,10 +1605,11 @@ struct PreArtSwept {
           if (res.status == SatStatus::Sat && res.has_cex) {
             record_pi_cex(res.pi_bits);
           } else if (res.status == SatStatus::Unknown) {
-            ++pre_unknown_sat;
+            if (is_hfo_only) ++high_fo_unknown_sat;
+            else ++pre_unknown_sat;
           }
         }
-        if (!merged && bucket.size() < 16u) {
+        if (can_sweep_base && !merged && bucket.size() < 16u) {
           bucket.push_back(t_w ^ t_pol);
         }
       }

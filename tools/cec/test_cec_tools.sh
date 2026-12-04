@@ -24,7 +24,7 @@ echo "== [1/5] Build cec_cli and cec_sweep_gen into $TMP =="
 if [ ! -x "$CEC_CLI" ]; then
   timeout 600 bash "$ROOT/tools/cec/build_cec_cli.sh" -o "$CEC_CLI"
 fi
-timeout 60 make -C "$ROOT/tools/cec" BUILD="$TMP/build"
+timeout 180 make -C "$ROOT/tools/cec" BUILD="$TMP/build"
 
 echo "== [2/5] Generate parametric adders (w=16,64,256,512), mutants, and AIGER fixtures =="
 mkdir -p "$TMP/cases" "$TMP/aiger"
@@ -258,7 +258,7 @@ set -e
 echo "PASS: shard add_bug_carry_256 (8 shards, --trim-coi) -> rc=$rc_bug"
 
 echo "== [6/6] ASan+UBSan --sim-words 1 (n_pi=9,7,0) & CLI validation =="
-timeout 60 make -C "$ROOT/tools/cec" BUILD="$TMP/asan_build" \
+timeout 180 make -C "$ROOT/tools/cec" BUILD="$TMP/asan_build" \
   CXXFLAGS="-std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined"
 ASAN_SWEEPER="$TMP/asan_build/cec_sweep_gen"
 timeout 30 python3 -B - "$ROOT" "$TMP/cases" <<'PY'

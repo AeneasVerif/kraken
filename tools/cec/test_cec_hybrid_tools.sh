@@ -1002,6 +1002,113 @@ if shutil.which("yosys"):
              "-o", str(cec2_p)],
             check=True,
         )
+
+# PR 3A tests:
+# (p1) High-fanout small-cone pre-adder (`b + d` with `is_core_arith` & `supp > 12`, `fanout >= 4`)
+def emit_hfo_pre_adder_16(name: str, bug: bool = False) -> None:
+    w = 16
+    g = Aig(3 * w)
+    xs = [g.pi(i) for i in range(w)]
+    bs = [g.pi(w + i) for i in range(w)]
+    ds = [g.pi(2 * w + i) for i in range(w)]
+    z_l = add_ripple(g, bs, ds)
+    z_r = add_cla(g, bs, ds)
+    if bug:
+        z_r[w - 2] ^= 1
+    o0 = mul_array(g, xs, z_l, 2 * w)
+    o1 = mul_booth_r4(g, xs, z_r, 2 * w)
+    (tmp / "cases" / f"{name}.cec2").write_bytes(
+        a2c.encode_cec2(g.n_pi, g.gates, list(zip(o0, o1)))
+    )
+
+emit_hfo_pre_adder_16("mul_hfo_pre_adder_16", bug=False)
+emit_hfo_pre_adder_16("mul_hfo_pre_adder_16_bug", bug=True)
+
+# (p2) No-shrink COI merge + clean-strashed fallback (`PreArtSwept` finds COI merge, cut >= orig_pi_coi_cnt)
+def emit_pre_no_shrink_16() -> None:
+    w = 16
+    g = Aig(2 * w + 2)
+    xs = [g.pi(i) for i in range(w)]
+    ys = [g.pi(w + i) for i in range(w)]
+    s0, s1 = g.pi(2 * w), g.pi(2 * w + 1)
+    # Differently-synthesized 2-PI gate merged inside COI while leaving cut >= 2*w.
+    tag_l = g.mk_and(s0, s1)
+    tag_r = g.mk_or(s0 ^ 1, s1 ^ 1) ^ 1
+    xs_l = [g.mk_xor(xs[0], tag_l)] + xs[1:]
+    xs_r = [g.mk_xor(xs[0], tag_r)] + xs[1:]
+    o0 = mul_array(g, xs_l, ys, 2 * w)
+    o1 = mul_booth_r4(g, xs_r, ys, 2 * w)
+    (tmp / "cases" / "mul_pre_no_shrink_16.cec2").write_bytes(
+        a2c.encode_cec2(g.n_pi, g.gates, list(zip(o0, o1)))
+    )
+
+emit_pre_no_shrink_16()
+
+# (p3) Internal multiplier bundle `(p ^ e) + f` (`detect_internal_bundles` + `OP_RE_STRASH`)
+def emit_internal_xor_add_16(name: str, bug: bool = False) -> None:
+    w = 16
+    g = Aig(2 * w + 2 * (2 * w))
+    xs = [g.pi(i) for i in range(w)]
+    ys = [g.pi(w + i) for i in range(w)]
+    es = [g.pi(2 * w + i) for i in range(2 * w)]
+    fs = [g.pi(4 * w + i) for i in range(2 * w)]
+    p0 = mul_array(g, xs, ys, 2 * w)
+    xo0 = [g.mk_xor(p0[i], es[i]) for i in range(2 * w)]
+    p1 = mul_booth_r4(g, xs, ys, 2 * w, bug=bug)
+    xo1 = [g.mk_xor(p1[i], es[i]) for i in range(2 * w)]
+    o0 = add_cla(g, xo0, fs)
+    o1 = add_cla(g, xo1, fs)
+    (tmp / "cases" / f"{name}.cec2").write_bytes(
+        a2c.encode_cec2(g.n_pi, g.gates, list(zip(o0, o1)))
+    )
+
+emit_internal_xor_add_16("mul_internal_xor_add_16", bug=False)
+emit_internal_xor_add_16("mul_internal_xor_add_16_bug", bug=True)
+
+# (p4) Minimal-frontier DAG separating two sequential internal multipliers `(a*b ^ e) + (c*d)`
+def emit_two_internal_dag_16(name: str, bug: bool = False) -> None:
+    w = 16
+    g = Aig(4 * w + 2 * w)
+    a = [g.pi(i) for i in range(w)]
+    b = [g.pi(w + i) for i in range(w)]
+    c = [g.pi(2 * w + i) for i in range(w)]
+    d = [g.pi(3 * w + i) for i in range(w)]
+    es = [g.pi(4 * w + i) for i in range(2 * w)]
+    p1_l = mul_array(g, a, b, 2 * w)
+    p2_l = mul_array(g, c, d, 2 * w)
+    xo0 = [g.mk_xor(p1_l[i], es[i]) for i in range(2 * w)]
+    p1_r = mul_booth_r4(g, a, b, 2 * w, bug=bug)
+    p2_r = mul_wallace(g, c, d, 2 * w)
+    xo1 = [g.mk_xor(p1_r[i], es[i]) for i in range(2 * w)]
+    o0 = add_cla(g, xo0, p2_l)
+    o1 = add_cla(g, xo1, p2_r)
+    (tmp / "cases" / f"{name}.cec2").write_bytes(
+        a2c.encode_cec2(g.n_pi, g.gates, list(zip(o0, o1)))
+    )
+
+emit_two_internal_dag_16("mul_two_internal_dag_16", bug=False)
+emit_two_internal_dag_16("mul_two_internal_dag_16_bug", bug=True)
+
+# (p5) Outer bitwise-XOR peeling `mul(x, y) ^ g` with differently-synthesized multi-gate glue `g`
+def emit_outer_xor_peel_16(name: str, bug: bool = False) -> None:
+    w = 16
+    g = Aig(2 * w + 2 * (2 * w))
+    xs = [g.pi(i) for i in range(w)]
+    ys = [g.pi(w + i) for i in range(w)]
+    u = [g.pi(2 * w + i) for i in range(2 * w)]
+    v = [g.pi(4 * w + i) for i in range(2 * w)]
+    m0 = mul_array(g, xs, ys, 2 * w)
+    m1 = mul_booth_r4(g, xs, ys, 2 * w, bug=bug)
+    gl = add_ripple(g, u, v)
+    gr = add_cla(g, u, v)
+    o0 = [g.mk_xor(m0[i], gl[i]) for i in range(2 * w)]
+    o1 = [g.mk_xor(m1[i], gr[i]) for i in range(2 * w)]
+    (tmp / "cases" / f"{name}.cec2").write_bytes(
+        a2c.encode_cec2(g.n_pi, g.gates, list(zip(o0, o1)))
+    )
+
+emit_outer_xor_peel_16("mul_outer_xor_peel_16", bug=False)
+emit_outer_xor_peel_16("mul_outer_xor_peel_16_bug", bug=True)
 PY
 
 echo "== [3/5] Validate cec_hyb_gen + CEH2 ArtBridge invariants + --no-art-cut A/B =="
@@ -1241,6 +1348,11 @@ eq_cases = [
     ("mul_fused_pp_lut4_16", 1),
     ("mul_corr_widen_24", 1),
     ("mac_booth_w4_16", 1),
+    ("mul_hfo_pre_adder_16", 1),
+    ("mul_pre_no_shrink_16", 1),
+    ("mul_internal_xor_add_16", 1),
+    ("mul_two_internal_dag_16", 2),
+    ("mul_outer_xor_peel_16", 1),
     ("trivial_w2_no_art", 0),
     ("add_eq_64", 0),
 ]
@@ -1281,6 +1393,15 @@ for name, min_arts in eq_cases:
     if name == "mul_four_lanes_hold_mux_32":
         assert widths == [32, 32, 32, 32], f"expected [32, 32, 32, 32], got {widths}"
         assert dt < 20.0, f"mul_four_lanes_hold_mux_32 took {dt:.2f}s >= 20s"
+    if name in ("mul_hfo_pre_adder_16", "mul_pre_no_shrink_16",
+                "mul_internal_xor_add_16", "mul_outer_xor_peel_16"):
+        assert "status=UNSAT_ART_STRASH" in res.stdout, res.stdout
+        assert widths == [32], f"{name}: expected [32], got {widths}"
+        assert dt < 15.0, f"{name} took {dt:.2f}s >= 15s"
+    if name == "mul_two_internal_dag_16":
+        assert "status=UNSAT_ART_STRASH" in res.stdout, res.stdout
+        assert widths == [32, 32], f"{name}: expected [32, 32], got {widths}"
+        assert dt < 20.0, f"{name} took {dt:.2f}s >= 20s"
     if cec_hyb_cli:
         cli_res = subprocess.run([cec_hyb_cli, str(prob), str(ceh2)], capture_output=True, text=True)
         assert cli_res.returncode == 20, (
@@ -1307,6 +1428,16 @@ res_nopre = subprocess.run(
 )
 assert "status=UNKNOWN" in res_nopre.stdout and "art_cuts=0" in res_nopre.stdout, res_nopre.stdout
 print("PASS A/B --no-pre-art-sweep -> UNKNOWN while --pre-art-sweep -> UNSAT_ART_STRASH")
+
+# A/B check: high-fanout small-cone pre-adder requires --pre-art-sweep
+hfo_nopre_ceh2 = tmp / "cases" / "mul_hfo_pre_adder_16_nopre.ceh2"
+res_hfo_nopre = subprocess.run(
+    [hyb_gen, str(tmp / "cases" / "mul_hfo_pre_adder_16.cec2"), str(hfo_nopre_ceh2),
+     "--no-pre-art-sweep", "--art-timeout-ms", "500"],
+    capture_output=True, text=True, check=True,
+)
+assert "status=UNKNOWN" in res_hfo_nopre.stdout and "art_cuts=0" in res_hfo_nopre.stdout, res_hfo_nopre.stdout
+print("PASS A/B mul_hfo_pre_adder_16 --no-pre-art-sweep -> UNKNOWN while --pre-art-sweep -> UNSAT_ART_STRASH")
 
 # A/B check: --no-art-cut leaves wide Booth/Wallace multiplier UNKNOWN
 no_art_ceh2 = tmp / "cases" / "mul_booth_32_noart.ceh2"
@@ -1489,7 +1620,9 @@ print("PASS mul_upper_lcu_16_rare_bug: 0 false accepts")
 for name in ("mul_bug_pp_16", "mul_bug_booth_32", "mul_muxed_operands_32_bug",
              "mul_hold_mux_wide_sel_32_bug", "mul_hold_mux_eq_low_mixed_pol_32_bug",
              "mul_hold_mux_promoted_34_bug", "mul_four_lanes_mixed_hold_mux_32_34_bug",
-             "mul_fused_pp_lut4_16_bug", "mul_upper_lcu_16_bug"):
+             "mul_fused_pp_lut4_16_bug", "mul_upper_lcu_16_bug",
+             "mul_hfo_pre_adder_16_bug", "mul_internal_xor_add_16_bug",
+             "mul_two_internal_dag_16_bug", "mul_outer_xor_peel_16_bug"):
     prob = tmp / "cases" / f"{name}.cec2"
     ceh2 = tmp / "cases" / f"{name}.ceh2"
     res = subprocess.run([hyb_gen, str(prob), str(ceh2)], capture_output=True, text=True, check=True)
@@ -1540,6 +1673,25 @@ run_asan_bg "$TMP/cases/mul_corr_widen_24.cec2" "$TMP/cases/asan_widen24.ceh2"
 for pid in "${asan_pids[@]}"; do
   wait "$pid"
 done
+asan_pids=()
+timeout 180 "$ASAN_HYB_GEN" "$TMP/cases/mul_hfo_pre_adder_16.cec2" "$TMP/cases/asan_hfo16.ceh2" &
+asan_pids+=($!)
+timeout 180 "$ASAN_HYB_GEN" "$TMP/cases/mul_pre_no_shrink_16.cec2" "$TMP/cases/asan_noshrink16.ceh2" &
+asan_pids+=($!)
+timeout 180 "$ASAN_HYB_GEN" "$TMP/cases/mul_outer_xor_peel_16.cec2" "$TMP/cases/asan_xorpeel16.ceh2" &
+asan_pids+=($!)
+for pid in "${asan_pids[@]}"; do
+  wait "$pid"
+done
+asan_pids=()
+timeout 180 "$ASAN_HYB_GEN" "$TMP/cases/mul_internal_xor_add_16.cec2" "$TMP/cases/asan_int16.ceh2" &
+asan_pids+=($!)
+timeout 180 "$ASAN_HYB_GEN" "$TMP/cases/mul_two_internal_dag_16.cec2" "$TMP/cases/asan_twodag16.ceh2" &
+asan_pids+=($!)
+for pid in "${asan_pids[@]}"; do
+  wait "$pid"
+done
+timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_internal_xor_add_16_bug.cec2" "$TMP/cases/asan_int16_bug.ceh2"
 timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_bug_booth_32.cec2" "$TMP/cases/asan_bug32.ceh2"
 timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_hold_mux_promoted_34_bug.cec2" "$TMP/cases/asan_promo34_bug.ceh2"
 timeout 120 "$ASAN_HYB_GEN" "$TMP/cases/mul_four_lanes_mixed_hold_mux_32_34_bug.cec2" "$TMP/cases/asan_4mix_bug.ceh2"

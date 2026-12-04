@@ -189,6 +189,7 @@ struct SweepPassOutput {
   std::vector<uint32_t> unresolved_pos;
   std::vector<UnknownOrigPair> unknown_pairs;
   std::vector<UnknownOrigPair> merges_list;
+  std::vector<UnknownOrigPair> strashes_list;
 };
 
 SweepPassOutput run_sweep_pass(
@@ -358,63 +359,68 @@ SweepPassOutput run_sweep_pass(
       if (waig_origin.size() <= nid) waig_origin.resize(nid + 1u, 0u);
       waig_origin[nid] = g << 1;
       append_new_sim(nid, s0, s1, g_frozen);
+    } else if (is_pass1 && cfg.art_cut && (t_w >> 1) > prob.n_pi) {
+      const uint32_t orig_lit = lit_to_orig(t_w);
+      if ((orig_lit >> 1) > prob.n_pi && (orig_lit >> 1) < g) {
+        out.strashes_list.push_back({g, orig_lit});
+      }
     }
 
-    if (do_fraig && !g_frozen) {
-      uint32_t t_pol = 0;
-      const SigKey key = norm_key(t_w, t_pol);
-      auto& bucket = sig_map[key];
-      bool merged = false;
-      const uint64_t t_cex = cex_val(t_w);
-
-      if (!pre_art_merge_target.empty() && pre_art_merge_target[g] != kCecNone) {
-        const uint32_t p_lit = pre_art_merge_target[g];
-        const uint32_t r_w = subst[p_lit >> 1] ^ (p_lit & 1u);
-        if (r_w == t_w) {
+    bool merged = false;
+    if (do_fraig && !pre_art_merge_target.empty() && pre_art_merge_target[g] != kCecNone) {
+      const uint32_t p_lit = pre_art_merge_target[g];
+      const uint32_t r_w = subst[p_lit >> 1] ^ (p_lit & 1u);
+      if (r_w == t_w) {
+        merged = true;
+      } else {
+        auto sres = verify_equiv_sim(waig, sim_scratch, t_w, r_w, 8u, 256u);
+        if (sres.status == SimCutStatus::Proved) {
+          if (cur < g + 1u) {
+            writer.add_strash(g + 1u);
+            cur = g + 1u;
+          }
+          writer.add_equiv_sim(g, r_w, 0u, sres.cut_nodes, sres.cone_nodes);
+          subst[g] = r_w;
+          ++out.merges;
           merged = true;
-        } else if (waig_frozen.empty() || !waig_frozen[r_w >> 1]) {
-          auto sres = verify_equiv_sim(waig, sim_scratch, t_w, r_w, 8u, 256u);
-          if (sres.status == SimCutStatus::Proved) {
+        } else if (sres.status == SimCutStatus::CexPi) {
+          if (verify_cex_on_orig(prob, sres.pi_bits)) {
+            writer.clear();
+            writer.add_cex_pi(pack_pi_cex(prob.n_pi, sres.pi_bits));
+            out.status = "SAT_SWEEP";
+            return out;
+          }
+          record_pi_cex(sres.pi_bits);
+        } else {
+          auto res = verify_equiv_sat(waig, scratch, t_w, r_w,
+                                      cfg.cut_limit, cfg.merge_budget, true);
+          if (res.status == SatStatus::Unsat) {
             if (cur < g + 1u) {
               writer.add_strash(g + 1u);
               cur = g + 1u;
             }
-            writer.add_equiv_sim(g, r_w, 0u, sres.cut_nodes, sres.cone_nodes);
+            writer.add_equiv_sat(g, r_w, 0u, res.cone);
             subst[g] = r_w;
             ++out.merges;
             merged = true;
-          } else if (sres.status == SimCutStatus::CexPi) {
-            if (verify_cex_on_orig(prob, sres.pi_bits)) {
+          } else if (res.status == SatStatus::Sat && res.has_cex) {
+            if (verify_cex_on_orig(prob, res.pi_bits)) {
               writer.clear();
-              writer.add_cex_pi(pack_pi_cex(prob.n_pi, sres.pi_bits));
+              writer.add_cex_pi(pack_pi_cex(prob.n_pi, res.pi_bits));
               out.status = "SAT_SWEEP";
               return out;
             }
-            record_pi_cex(sres.pi_bits);
-          } else {
-            auto res = verify_equiv_sat(waig, scratch, t_w, r_w,
-                                        cfg.cut_limit, cfg.merge_budget, true);
-            if (res.status == SatStatus::Unsat) {
-              if (cur < g + 1u) {
-                writer.add_strash(g + 1u);
-                cur = g + 1u;
-              }
-              writer.add_equiv_sat(g, r_w, 0u, res.cone);
-              subst[g] = r_w;
-              ++out.merges;
-              merged = true;
-            } else if (res.status == SatStatus::Sat && res.has_cex) {
-              if (verify_cex_on_orig(prob, res.pi_bits)) {
-                writer.clear();
-                writer.add_cex_pi(pack_pi_cex(prob.n_pi, res.pi_bits));
-                out.status = "SAT_SWEEP";
-                return out;
-              }
-              record_pi_cex(res.pi_bits);
-            }
+            record_pi_cex(res.pi_bits);
           }
         }
       }
+    }
+
+    if (do_fraig && !g_frozen && !merged) {
+      uint32_t t_pol = 0;
+      const SigKey key = norm_key(t_w, t_pol);
+      auto& bucket = sig_map[key];
+      const uint64_t t_cex = cex_val(t_w);
 
       for (uint32_t cand_norm : bucket) {
         if (merged) break;
@@ -486,7 +492,20 @@ SweepPassOutput run_sweep_pass(
         ++out.art_cuts;
         if (!b.re_strash_gates.empty()) {
           const uint32_t new_cap = (orig_len + 4u * prob.n_out + 1u) & 0xFFFFFFFEu;
-          if (waig.new_len() + b.re_strash_gates.size() <= new_cap) {
+          bool can_re_strash = (waig.new_len() + b.re_strash_gates.size() <= new_cap);
+          if (!can_re_strash) {
+            WorkingAig dry_waig = waig;
+            std::vector<uint32_t> dry_subst = subst;
+            for (uint32_t g_rs : b.re_strash_gates) {
+              const auto [rl0, rl1] = prob.gates[g_rs - (prob.n_pi + 1u)];
+              const uint32_t rs0 = dry_subst[rl0 >> 1] ^ (rl0 & 1u);
+              const uint32_t rs1 = dry_subst[rl1 >> 1] ^ (rl1 & 1u);
+              dry_subst[g_rs] = dry_waig.mk_and(rs0, rs1);
+              if (dry_waig.new_len() > new_cap) break;
+            }
+            can_re_strash = (dry_waig.new_len() <= new_cap);
+          }
+          if (can_re_strash) {
             writer.add_re_strash(b.re_strash_gates);
             for (uint32_t g_rs : b.re_strash_gates) {
               const auto [rl0, rl1] = prob.gates[g_rs - (prob.n_pi + 1u)];
@@ -693,13 +712,55 @@ SweepPassOutput run_hybrid_sweeper(const CecProb& prob, const HybridConfig& cfg,
   art_cfg.pre_art_cut_limit = cfg.cut_limit;
   std::vector<ArtBundleCandidate> bundles = detect_art_word_bundles(
       prob, out.unresolved_pos, out.unknown_pairs, out.merges_list,
-      art_cfg, &orig_sim, cfg.sim_words);
+      art_cfg, &orig_sim, cfg.sim_words, out.strashes_list);
   std::vector<UpperArtBundle> upper_bundles;
   if (cfg.art_cfg.spec_path.empty()) {
     std::vector<uint8_t> cov_po(prob.n_out, 0u);
+    std::vector<uint8_t> int_tgt_mark;
+    bool has_internal_bundle = false;
     for (const auto& b : bundles) {
+      if (b.covered_out_indices.empty() && !b.orig_targets.empty()) {
+        has_internal_bundle = true;
+        if (int_tgt_mark.empty()) int_tgt_mark.assign(prob.orig_len(), 0u);
+        for (uint32_t t : b.orig_targets) {
+          if (t < int_tgt_mark.size()) int_tgt_mark[t] = 1u;
+        }
+      }
       for (uint32_t idx : b.covered_out_indices) {
         if (idx < cov_po.size()) cov_po[idx] = 1u;
+      }
+    }
+    if (has_internal_bundle) {
+      std::vector<uint8_t> vis_po(prob.orig_len(), 0u);
+      std::vector<uint32_t> stk_po;
+      for (uint32_t idx : out.unresolved_pos) {
+        if (idx >= cov_po.size() || cov_po[idx]) continue;
+        std::fill(vis_po.begin(), vis_po.end(), 0u);
+        stk_po.clear();
+        for (uint32_t r : {prob.outs[idx].first >> 1, prob.outs[idx].second >> 1}) {
+          if (r > prob.n_pi && r < prob.orig_len() && !vis_po[r]) {
+            vis_po[r] = 1u;
+            stk_po.push_back(r);
+          }
+        }
+        bool hits_int = false;
+        while (!stk_po.empty() && !hits_int) {
+          const uint32_t nd = stk_po.back();
+          stk_po.pop_back();
+          if (int_tgt_mark[nd]) {
+            hits_int = true;
+            break;
+          }
+          if (nd <= prob.n_pi) continue;
+          const auto [l0, l1] = prob.gates[nd - (prob.n_pi + 1u)];
+          for (uint32_t ch : {l0 >> 1, l1 >> 1}) {
+            if (ch > prob.n_pi && !vis_po[ch]) {
+              vis_po[ch] = 1u;
+              stk_po.push_back(ch);
+            }
+          }
+        }
+        if (hits_int) cov_po[idx] = 1u;
       }
     }
     std::vector<uint32_t> rem_unres;
