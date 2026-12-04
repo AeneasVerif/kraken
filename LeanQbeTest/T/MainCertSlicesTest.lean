@@ -361,7 +361,7 @@ theorem abi_solve5_x64 [hh : Host] (k₀ : Nat)
 /-! ## 4. Parametric `KissatUnsatPkg` Compatibility on `x64KissatAbi` -/
 
 theorem pkg_module_fnspec
-    (P : LeanQbe.T.Examples.Kissat.Proof.Spec.KissatUnsatPkg)
+    (P : LeanQbe.T.Examples.Kissat.Spec.KissatUnsatPkg)
     (cert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       (P.mod.optInlinePolicy P.inlPolicy))
     (hleg : LegalSigAll x64LegalTarget P.mod.fns)
@@ -373,7 +373,7 @@ theorem pkg_module_fnspec
   module_fnspec_of_abi x64KissatAbi P cert hleg hh k₀ hc hu hf
 
 theorem pkg_solve_bytes_unsat_x64
-    (P : LeanQbe.T.Examples.Kissat.Proof.Spec.KissatUnsatPkg)
+    (P : LeanQbe.T.Examples.Kissat.Spec.KissatUnsatPkg)
     (cert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       (P.mod.optInlinePolicy P.inlPolicy))
     (hleg : LegalSigAll x64LegalTarget P.mod.fns)
@@ -415,7 +415,7 @@ theorem pkg_solve_bytes_unsat_x64
       ⟨hrdi, hrsi, hrdx, hrcx, hr8⟩ hsp hmem)
 
 theorem pkg_unsat_correct_x64
-    (P : LeanQbe.T.Examples.Kissat.Proof.Spec.KissatUnsatPkg)
+    (P : LeanQbe.T.Examples.Kissat.Spec.KissatUnsatPkg)
     (cert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       (P.mod.optInlinePolicy P.inlPolicy))
     (hleg : LegalSigAll x64LegalTarget P.mod.fns)
@@ -449,7 +449,7 @@ theorem pkg_unsat_correct_x64
     ⟨hrdi, hrsi, hrdx, hrcx, hr8⟩ hsp hmem
 
 theorem pkg_unsat_nv_x64
-    (P : LeanQbe.T.Examples.Kissat.Proof.Spec.KissatUnsatPkg)
+    (P : LeanQbe.T.Examples.Kissat.Spec.KissatUnsatPkg)
     (cert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       (P.mod.optInlinePolicy P.inlPolicy))
     (hleg : LegalSigAll x64LegalTarget P.mod.fns)
@@ -479,7 +479,7 @@ theorem pkg_unsat_nv_x64
   exact ⟨cp, wp, fu, cb, wl, s, ra, R, hcf, hwf, h0, h1, h2, h3, h4, hsp, hdm, hev⟩
 
 theorem pkg_run_unsat_x64
-    (P : LeanQbe.T.Examples.Kissat.Proof.Spec.KissatUnsatPkg)
+    (P : LeanQbe.T.Examples.Kissat.Spec.KissatUnsatPkg)
     (cert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       (P.mod.optInlinePolicy P.inlPolicy))
     (hleg : LegalSigAll x64LegalTarget P.mod.fns) :

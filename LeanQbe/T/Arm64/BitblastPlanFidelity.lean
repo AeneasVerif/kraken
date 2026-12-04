@@ -29,7 +29,7 @@ namespace LeanQbe.T.Arm64.BitblastPlanFidelity
 open Std.Sat Std.Tactic.BVDecide
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbe.T.Examples.Kissat.Src.Full
-open LeanQbe.T.Examples.Kissat.Proof.Full
+open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Kissat.Build.Inl.Full
 open LeanQbe.T.Examples.Bitblast.Src.Full
 open LeanQbe.T.Examples.Bitblast.Ref

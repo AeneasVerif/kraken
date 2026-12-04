@@ -14,12 +14,12 @@ import Kraken.Separation
 
 Proves end-to-end SysV x86-64 machine-code UNSAT soundness (`rax = 20#64 -> ∀ prog, parse = some
 prog → prog.Unsat`) and concrete closed-host non-vacuity for `bv_solve_bytes`, parameterized over
-ANY legacy-free `P : Proof.Spec.KissatUnsatPkg`:
+ANY legacy-free `P : Spec.KissatUnsatPkg`:
 1. Raw `compileModuleOptInlinePolicy` on `bitblastLinkedModOfPkg P` (any `InlinePolicy`).
 2. Raw `compileModule` on `(bitblastInlLinkedModOfPkg P).fns` (`(P.mod.optInlinePolicy
    P.inlPolicy).fns ++ bitblastModule.fns` — exact assembly emitted by `bv_decide_qbe`).
 3. Concrete `BitblastFidCertX64 P` (`LinkedCert` over `bitblastInlLinkedModOfPkg P`, ready for
-   1-line instantiation at `Proof.Full.kissatUnsatPkg` + `fullCert.append bitblastTailX64Cert`).
+   1-line instantiation at `Proofs.Full.kissatUnsatPkg` + `fullCert.append bitblastTailX64Cert`).
 
 Imports zero `Kissat.Full*`, zero `*Cert*`, zero `*Inl*`, and zero `MainCertElab` modules
 (`<= std3`).
@@ -33,7 +33,7 @@ namespace LeanQbe.T.Amd64.BitblastFidelityParam
 
 open Std Std.ExtHashMap Std.Tactic.BVDecide
 open LeanQbe.T LeanQbe.T.Amd64 Kraken
-open LeanQbe.T.Examples.Kissat.Proof.Spec
+open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg
 open LeanQbe.T.Examples.Bitblast.Src.Full

@@ -10,7 +10,7 @@ public import LeanQbe.T.MainCertSlices
 public import LeanQbe.T.InlinePlanLemmas
 public import LeanQbe.T.Examples.Bitblast.Build.CertHelpers
 public import LeanQbe.T.Examples.Kissat.Src.Full
-public import LeanQbe.T.Examples.Kissat.Proof.Full
+public import LeanQbe.T.Examples.Kissat.Proofs.Full
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Full
 import LeanQbe.T.FlatLemmas
 
@@ -31,7 +31,7 @@ namespace LeanQbe.T.Examples.Cec.Build.HybHelpers
 open LeanQbe.T
 open LeanQbe.T.Examples.Bitblast.Build.CertHelpers
 open LeanQbe.T.Examples.Kissat.Src.Full
-open LeanQbe.T.Examples.Kissat.Proof.Full
+open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Kissat.Build.Inl.Full
 
 /-- Generic list flattening helper matching `chunksFns` and `chunksHints`. -/

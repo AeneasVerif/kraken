@@ -468,8 +468,8 @@ if [ "${CHECK_TIMES:-0}" = "1" ]; then
   [ "$RESOLVED_SCOPE" != "arm64" ] && cand_arches+=(Amd64)
   [ "$RESOLVED_SCOPE" != "x64" ] && cand_arches+=(Arm64)
   for rel in \
-      LeanQbe/T/Examples/Kissat/Proof/Full.lean \
-      LeanQbe/T/Examples/Kissat/Proof/FullNv.lean \
+      LeanQbe/T/Examples/Kissat/Proofs/Full.lean \
+      LeanQbe/T/Examples/Kissat/Proofs/FullNv.lean \
       LeanQbe/T/Examples/Kissat/Build/Inl/Full.lean; do
     [ -f "$rel" ] && echo "$rel" >>"$TMP/timed.txt"
   done

@@ -14,6 +14,12 @@ LeanQbe.Claims.Arm64.Compiler LeanQbe.Claims.Arm64.Compiler.tracer_arm64_nonvacu
 LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.armFnSpec_def
 LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.armExit_def
 LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.fullEnv_def
+LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.SolveBytesPost_def
+LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.solveBytesSpec_def
+LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.fullEnv_entry_of_solveBytesSpec
+LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.SolveBytesPostDual_def
+LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.solveBytesDualSpec_def
+LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.fullEnv_entry_of_solveBytesDualSpec
 LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.entry_bound
 LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.module_fnspec
 LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.solve_bytes_unsat_arm64
@@ -24,6 +30,7 @@ LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.fid_arm6
 LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.fid_arm64_obj_sound
 LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.run_unsat_php
 LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.run_unsat_cdcl
+LeanQbe.Claims.Arm64.KissatFidelity LeanQbe.Claims.Arm64.KissatFidelity.run_sat
 LeanQbe.Claims.Arm64.KissatPlain LeanQbe.Claims.Arm64.KissatPlain.plainEnv_def
 LeanQbe.Claims.Arm64.KissatPlain LeanQbe.Claims.Arm64.KissatPlain.plainSolveBytesSpec_def
 LeanQbe.Claims.Arm64.KissatPlain LeanQbe.Claims.Arm64.KissatPlain.armFnSpec_def

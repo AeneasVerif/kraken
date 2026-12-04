@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.KissatAbiCommon
 public import LeanQbe.T.Examples.Cec.KissatLink
 public import LeanQbe.T.Examples.Cec.Proofs.FullNv
 import LeanQbe.T.Examples.Cec.NvSlabWp
+import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 
 /-!
 # Arch-Free Plan-Linked Certificate Bridge for CEC v2 (`Cec.LinkedPlanBridge`)
@@ -51,10 +52,8 @@ open Kraken
 /-! ## 1. `ModuleOk` Projections & Arbitrary-Host `FnSpec` -/
 
 private theorem moduleOk_checkAcyclic {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
-    M.checkAcyclic = true := by
-  simp only [Module.checkAcyclic, Bool.and_eq_true]
-  refine ⟨listNodup_iff.mpr hM.nodup, checkFnsCallsOk_of_forall _ _ [] _ fun pre fn post hsp => ?_⟩
-  simpa using (hM.fnsOk pre fn post hsp).2.1
+    M.checkAcyclic = true :=
+  LeanQbe.T.Examples.Kissat.Spec.moduleCheckAcyclic_of_moduleOk hM
 
 private theorem moduleOk_wf {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
     ∀ f ∈ M.fns, f.Wf := fun f hf => by

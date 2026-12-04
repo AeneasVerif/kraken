@@ -6,17 +6,19 @@ module
 
 public import LeanQbe.T.Arm64.KissatAbi
 public import LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
+public import LeanQbe.T.Examples.Kissat.Build.Common.CertParamDual
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Full
-public import LeanQbe.T.Examples.Kissat.Proof.Full
+public import LeanQbe.T.Examples.Kissat.Proofs.Full
 import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.FlatLemmas
 
 /-!
-# Materialized AAPCS64 AArch64 UNSAT Soundness & Non-Vacuity for Kissat 4.0.4 (`421` fns)
-Composes `Build.Arm64.Full.fullCert` with `Proof.Full.full_moduleOk` (`421` fns, `<= std3`,
-`XPost := False`): whole-module `FnSpec`, entry UNSAT soundness, exact stack bound (`1520` B),
-and concrete `Mem 64` UNSAT non-vacuity (`run_unsat`, `run_unsat_maxB`).
+# Materialized AAPCS64 AArch64 Dual SAT+UNSAT Soundness & Non-Vacuity for Kissat 4.0.4 (`421` fns)
+Composes `Build.Arm64.Full.fullCert` with `Proofs.Full.full_moduleOk` (`421` fns, `<= std3`,
+`XPost := False`): whole-module `FnSpec`, entry dual SAT+UNSAT soundness (`20 → Unsat`,
+`10 → ∃ cnf α, Sat`), exact stack bound (`1520` B), and concrete `Mem 64` UNSAT non-vacuity
+(`run_unsat`, `run_unsat_maxB`).
 -/
 
 set_option autoImplicit false
@@ -24,7 +26,8 @@ public section
 namespace LeanQbe.T.Arm64.KissatFidelity
 
 open Std Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64 Kraken LeanQbe.T.Examples.Kissat
-open Ref Src.Full Proof.Spec Proof.Full Build.Arm64.Full Build.Common.CertParamCommon
+open Ref Src.Full Spec Proofs.Full Build.Arm64.Full
+open Build.Common.CertParamCommon Build.Common.CertParamDual
 
 private theorem mem_allChunks {s : SegChunks armTarget armLegalTarget [] 0 2048}
     {c : CompiledChunk armTarget armLegalTarget [] 0} (hc : c ∈ s.chunks) :
@@ -58,7 +61,8 @@ theorem module_fnspec [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Hos
   fullCert.fnSpec_noExit_of_legalSigAll_inlinePlan hh fullEnv k₀ hc hu full_moduleOk legalSigAll
     hf (fullEnv_noExit f hf)
 
-/-- Unconditional AAPCS64 AArch64 UNSAT soundness + ABI/memory framing (`XPost := False`). -/
+/-- Unconditional AAPCS64 AArch64 dual SAT+UNSAT soundness + ABI/memory framing
+(`XPost := False`). -/
 theorem solve_bytes_unsat_arm64 [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Host.prog k₀)
     (hu : Host.LabelsUnique) (cnf_ptr work_ptr fuel : BitVec 64) (cnfBytes : List UInt8)
     (wlen : Nat) (hcfit : cnf_ptr.toNat + cnfBytes.length < 2 ^ 64)
@@ -77,18 +81,20 @@ theorem solve_bytes_unsat_arm64 [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsI
           (st.data.regs.getXReg .X0).toBitVec = 20#64) ∧
         ((st.data.regs.getXReg .X0).toBitVec = 20#64 →
           ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
+        ((st.data.regs.getXReg .X0).toBitVec = 10#64 →
+          ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α) ∧
         (∀ r ∈ [XReg.X19, .X20, .X21, .X22, .X23, .X24, .X25, .X26, .X27, .X28, .X29],
           st.data.regs.getXReg r = s.regs.getXReg r) ∧ st.data.regs.SP = s.regs.SP ∧
         (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆
           region (s.regs.SP.toBitVec - BitVec.ofNat 64 (fullCert.bound "kissat_solve_bytes"))
             (fullCert.bound "kissat_solve_bytes") ⋆ R) st.data.dmem)
       ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
-  eventually_weaken _ _ _ _ (fun _ ⟨h1, h2, h3, ⟨h4, h5⟩, h6⟩ => ⟨h1, h2, h3, h4, h5, h6⟩)
-    (solve_bytes_unsat_entry_of_cert arm64KissatAbi kissatUnsatPkg fullCert hh
+  eventually_weaken _ _ _ _ (fun _ ⟨h1, h2, h3, h3s, ⟨h4, h5⟩, h6⟩ => ⟨h1, h2, h3, h3s, h4, h5, h6⟩)
+    (solve_bytes_dual_entry_of_cert arm64KissatAbi kissatDualPkg fullCert hh
       (entry_fnSpec hh k₀ hc hu) cnf_ptr work_ptr fuel cnfBytes wlen hcfit hwfit s ra R
       ⟨hx0, hx1, hx2, hx3, hx4⟩ ⟨hra, hsp⟩ hmem)
 
-/-- Answer-only AAPCS64 AArch64 UNSAT soundness (`X0 = 20 → ∃ cnf, parse = some cnf ∧ Unsat`). -/
+/-- Answer-only AAPCS64 AArch64 dual SAT+UNSAT soundness (`20 → Unsat`, `10 → ∃ cnf α, Sat`). -/
 theorem unsat_correct [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Host.prog k₀)
     (hu : Host.LabelsUnique) (cnf_ptr work_ptr fuel : BitVec 64) (cnfBytes : List UInt8)
     (wlen : Nat) (hcfit : cnf_ptr.toNat + cnfBytes.length < 2 ^ 64)
@@ -106,9 +112,11 @@ theorem unsat_correct [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Hos
         ((st.data.regs.getXReg .X0).toBitVec = 0#64 ∨ (st.data.regs.getXReg .X0).toBitVec = 10#64 ∨
           (st.data.regs.getXReg .X0).toBitVec = 20#64) ∧
         ((st.data.regs.getXReg .X0).toBitVec = 20#64 →
-          ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat))
+          ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
+        ((st.data.regs.getXReg .X0).toBitVec = 10#64 →
+          ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α))
       ⟨s, Labels.label "kissat_solve_bytes"⟩ :=
-  eventually_weaken _ _ _ _ (fun _ h => ⟨h.1, h.2.1, h.2.2.1⟩)
+  eventually_weaken _ _ _ _ (fun _ h => ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1⟩)
     (solve_bytes_unsat_arm64 k₀ hc hu cnf_ptr work_ptr fuel cnfBytes wlen
       hcfit hwfit s ra R hx0 hx1 hx2 hx3 hx4 hra hsp hmem)
 

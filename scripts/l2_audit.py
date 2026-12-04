@@ -87,8 +87,8 @@ CANARY_FRONTIER: tuple[str, ...] = (
     "LeanQbe.T.Arm64.KissatFidelityParam",
     "LeanQbeTest.T.KissatFidelityCompileGuardX64",
     "LeanQbeTest.T.KissatFidelityCompileGuardArm64",
-    "LeanQbe.T.Examples.Kissat.Proof.Vivify.Cert",
-    "LeanQbe.T.Examples.Kissat.Proof.Factor.Cert",
+    "LeanQbe.T.Examples.Kissat.Proofs.Vivify",
+    "LeanQbe.T.Examples.Kissat.Proofs.Factor",
 )
 
 CORE_TRIGGER_RE = re.compile(

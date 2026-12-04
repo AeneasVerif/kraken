@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.MainCertInlineProof
 public import LeanQbe.T.Examples.Kissat.KissatAbiCommon
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.SatNv1
+public import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 public import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 public import LeanQbe.T.Examples.Bitblast.Src.Full
@@ -19,7 +19,7 @@ import Kraken.Separation
 /-!
 # Legacy-Free Parametric `Bitblast` + `KissatUnsatPkg` Linked Bridge (`FidelityBridgeLemmas`)
 
-Composes ANY closed legacy-free `P : Proof.Spec.KissatUnsatPkg` (e.g. future `Proof.Full`)
+Composes ANY closed legacy-free `P : Spec.KissatUnsatPkg` (e.g. `Proofs.Full`)
 with the `64`-function `Bitblast` module (`bitblast_moduleOk`) with **zero** `Kissat.Full*`,
 `PatchModule`, or `Solver` imports:
 1. `bitblastLinkedModOfPkg P` (`P.mod.fns ++ bitblastModule.fns`, `0` externs, `0` exits) and
@@ -43,7 +43,7 @@ open LeanQbe.T
 open LeanQbe.T.Examples
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat.KissatCertCommon
-open LeanQbe.T.Examples.Kissat.Proof.Spec
+open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Ref.BVProg
 open LeanQbe.T.Examples.Bitblast.Src.Full LeanQbe.T.Examples.Bitblast.Proofs.Full
 open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.Driver
@@ -75,7 +75,7 @@ private theorem ofTable_mem_of_nodup {tbl : List SpecEntry} {e : SpecEntry}
       exact ih hmem hnd.2 ((Env.ofTable_cons_ne hne _ _ _ _).mp h)
 
 /-- Refinement from Bitblast's UNSAT-only `kissat_solve_bytes` extern contract to ANY
-legacy-free `P : Proof.Spec.KissatUnsatPkg`'s `P.solve_intro`. -/
+legacy-free `P : Spec.KissatUnsatPkg`'s `P.solve_intro`. -/
 theorem kissatSolveBytesUnsatSpec_refines_pkg (P : KissatUnsatPkg)
     (hEntry : P.entryFn = "kissat_solve_bytes")
     {xs : Tup Val [i64, i64, i64, i64, i64]} {m : Mem 64} {Q : Post [i64]} {X : XPost}

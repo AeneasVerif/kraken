@@ -8,7 +8,7 @@ public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Amd64.TargLemmas
 public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.Examples.Kissat.Src.Full
-public import LeanQbe.T.Examples.Kissat.Proof.Full
+public import LeanQbe.T.Examples.Kissat.Proofs.Full
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Full
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Full
 public import LeanQbe.T.Examples.Bitblast.Src.Split
@@ -52,7 +52,7 @@ namespace LeanQbe.T.Examples.Bitblast.Build.Amd64.KLinked
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Examples
 open LeanQbe.T.Examples.Kissat.Src.Full
-open LeanQbe.T.Examples.Kissat.Proof.Full
+open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Kissat.Build.Inl.Full
 open LeanQbe.T.Examples.Bitblast.Src.Split
 open LeanQbe.T.Examples.Bitblast.FidelityPlanBridge

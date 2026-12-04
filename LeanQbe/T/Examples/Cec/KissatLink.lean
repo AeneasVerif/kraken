@@ -7,26 +7,23 @@ module
 public import LeanQbe.T.ModuleLink
 public import LeanQbe.T.InlinePlanLemmas
 public import LeanQbe.T.Examples.Kissat.Src.Full
-public import LeanQbe.T.Examples.Kissat.Proof.Full
+public import LeanQbe.T.Examples.Kissat.Proofs.Full
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Full
 public import LeanQbe.T.Examples.Bitblast.Src.Split
 public import LeanQbe.T.Examples.Cec.Src.Module
 public import LeanQbe.T.Examples.Cec.Proofs.Full
 public import LeanQbe.T.Examples.Cec.Proofs.BvLink
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Examples.Kissat.Proof.Internal.SpecBridge
-import LeanQbe.T.Examples.Kissat.Proof.Kitten.SpecBridge
 
 /-!
 # Closed CEC v2 + Bitblast Core + Kissat Linking (`Cec.KissatLink`)
 
-Lives **outside `Cec/Proofs/`** (per R3, keeping `Cec/Proofs/*` free of legacy `Kissat.Proof.*`
-imports). Composes any verified Kissat module `K` (`ModuleOk Kissat.Proof.Full.fullEnv K` with
+Composes any verified Kissat module `K` (`ModuleOk Kissat.Proofs.Full.fullEnv K` with
 `K.fns.map Fn.sig = kissatModule.fns.map Fn.sig`, `K.externs = []`, `K.exits = []`), the
 `63`-function Bitblast core (`bbCoreX_moduleOk`), and the `35`-function CEC core (`cec_moduleOk`)
 into a closed `0`-extern, `0`-exit module `(K.fns ++ bbCoreFns) ++ cecCoreFns`:
 - `cecLinkedModOf K`, `cecLinkedEnvOf K`, `cecLinked_moduleOk` (parametric over `K`),
-- `cecLinkedMod` / `cecLinked_uninl_moduleOk` (`K := kissatModule`, `419 + 63 + 35 = 517` fns),
+- `cecLinkedMod` / `cecLinked_uninl_moduleOk` (`K := kissatModule`, `421 + 63 + 35 = 519` fns),
 - `cecPlanLinkedMod` / `cecPlanLinked_moduleOk` (`K := kissatModule.inlinePlan fullPlan`),
 - `cec_check_bytes_linked_sound` (`Env.ofModule`, `XPost := False`, `<= std3`).
 -/
@@ -39,7 +36,7 @@ namespace LeanQbe.T.Examples.Cec.KissatLink
 
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Src.Full
-open LeanQbe.T.Examples.Kissat.Proof.Full
+open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Kissat.Build.Inl.Full
 open LeanQbe.T.Examples.Bitblast.Src.Split
 open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
@@ -57,7 +54,7 @@ open LeanQbe.T.Examples.Cec.Proofs.BvLink
 @[expose] def cecKbCoreModOf (K : Module) : Module :=
   K.link bbCoreModule
 
-/-- Intermediate linked environment combining `Kissat.Proof.Full.fullEnv` and `bbCoreEnvX`. -/
+/-- Intermediate linked environment combining `Kissat.Proofs.Full.fullEnv` and `bbCoreEnvX`. -/
 @[expose] def cecKbCoreEnvOf (K : Module) : Env :=
   Env.linkUnion K fullEnv bbCoreModule bbCoreEnvX
 
@@ -141,21 +138,6 @@ private theorem cec_disj_bb :
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at h2
   rw [h1] at h2
   cases h2.2
-
-private theorem unitUnsatTrace_to_legacy {mv : Nat} {vals : List (BitVec 8)}
-    {bs : List UInt8} {nc : Nat} (h : Kissat.Spec.UnitUnsatTrace mv vals bs nc) :
-    Kissat.Proof.Spec.UnitUnsatTrace mv vals bs nc := by
-  induction h with
-  | conflict hl hpc hv htail => exact Kissat.Proof.Spec.UnitUnsatTrace.conflict hl hpc hv htail
-  | step hl hpc hv _ ih => exact Kissat.Proof.Spec.UnitUnsatTrace.step hl hpc hv ih
-
-private theorem solveBytes_spec_to_legacy :
-    Kissat.Spec.Search.solveBytesSpec.Le Kissat.Proof.Spec.Solver.solveBytesSpec := by
-  rintro ⟨cp, cl, wp, wl, fuel, ⟨⟩⟩ m Q X ⟨⟨bs, w⟩, R, hpre, hm, hQ⟩
-  refine ⟨⟨bs, w⟩, R, hpre, hm, fun ⟨r, ()⟩ () m' hp hm' => ?_⟩
-  refine hQ (r, ()) () m' ⟨hp.1, hp.2.1, fun hu => hp.2.2 ?_⟩ hm'
-  rcases hu with ⟨mv, nc, i0, h1, h2, h3, h4, h5, h6, h7⟩
-  exact ⟨mv, nc, i0, h1, h2, h3, h4, h5, h6, unitUnsatTrace_to_legacy h7⟩
 
 private theorem mem_fn_sig_of_getElem? {fs : List Fn} {i : Nat} {fn : Fn}
     (h : fs[i]? = some fn) : fn.sig ∈ fs.map Fn.sig :=
@@ -339,23 +321,17 @@ theorem cecLinked_moduleOk (K : Module)
     · exact Env.linkUnion_inr sig_bb_write_clause_end
         (bbCoreEnvX_row_at 21 _ rfl (fun _ _ _ _ hs => hs) xs m Q X (cecEnv_elim_at 44 _ rfl h))
     · exact Env.linkUnion_inl (mem_k_sigs hSigs sig_k_init_ws)
-        (Kissat.Proof.Internal.fullEnv_has_kissat_init_workspace xs m Q X
-          (cecEnv_elim_at 45 _ rfl h))
+        (fullEnv_has_kissat_init_workspace xs m Q X (cecEnv_elim_at 45 _ rfl h))
     · exact Env.linkUnion_inl (mem_k_sigs hSigs sig_k_kitten_max_vars)
-        (Kissat.Proof.Kitten.fullEnv_has_kitten_max_vars xs m Q X
-          (cecEnv_elim_at 46 _ rfl h))
+        (fullEnv_has_kitten_max_vars xs m Q X (cecEnv_elim_at 46 _ rfl h))
     · exact Env.linkUnion_inl (mem_k_sigs hSigs sig_k_kitten_init)
-        (Kissat.Proof.Kitten.fullEnv_has_kitten_init xs m Q X
-          (cecEnv_elim_at 47 _ rfl h))
+        (fullEnv_has_kitten_init xs m Q X (cecEnv_elim_at 47 _ rfl h))
     · exact Env.linkUnion_inl (mem_k_sigs hSigs sig_k_kitten_add_clause)
-        (Kissat.Proof.Kitten.fullEnv_has_kitten_add_clause xs m Q X
-          (cecEnv_elim_at 48 _ rfl h))
+        (fullEnv_has_kitten_add_clause xs m Q X (cecEnv_elim_at 48 _ rfl h))
     · exact Env.linkUnion_inl (mem_k_sigs hSigs sig_k_kitten_solve)
-        (Kissat.Proof.Kitten.fullEnv_has_kitten_solve xs m Q X
-          (cecEnv_elim_at 49 _ rfl h))
+        (fullEnv_has_kitten_solve xs m Q X (cecEnv_elim_at 49 _ rfl h))
     · exact Env.linkUnion_inl (mem_k_sigs hSigs sig_k_solve_bytes)
-        (Kissat.Proof.Full.fullEnv_solve_bytes_of
-          (solveBytes_spec_to_legacy xs m Q X (cecEnv_elim_at 50 _ rfl h)))
+        (fullEnv_solve_bytes_of (cecEnv_elim_at 50 _ rfl h))
 
 /-- Un-inlined closed `ModuleOk` (`K := kissatModule`). -/
 theorem cecLinked_uninl_moduleOk : ModuleOk cecLinkedEnv cecLinkedMod :=

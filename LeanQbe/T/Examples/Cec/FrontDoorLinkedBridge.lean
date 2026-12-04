@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Cec.FrontDoor.Link
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.FullNv
 import LeanQbe.T.NvKit.InterpPin
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 
 /-!
 # Arch-Free Front-Door Linked Certificate Bridge (`Cec.FrontDoorLinkedBridge`)
@@ -54,10 +55,8 @@ open LeanQbe.T.Examples.Cec.FrontDoor.Proofs.FullNv
     bytesMem hintsPtr hintsBs ⋆ bytesMem d.work_ptr workBs
 
 private theorem moduleOk_checkAcyclic {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
-    M.checkAcyclic = true := by
-  simp only [Module.checkAcyclic, Bool.and_eq_true]
-  refine ⟨listNodup_iff.mpr hM.nodup, checkFnsCallsOk_of_forall _ _ [] _ fun pre fn post hsp => ?_⟩
-  simpa using (hM.fnsOk pre fn post hsp).2.1
+    M.checkAcyclic = true :=
+  LeanQbe.T.Examples.Kissat.Spec.moduleCheckAcyclic_of_moduleOk hM
 
 private theorem moduleOk_wf {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
     ∀ f ∈ M.fns, f.Wf := fun f hf => by

@@ -28,8 +28,8 @@ open Std Std.Sat Std.ExtHashMap Kraken
 open LeanQbe.T LeanQbe.T.NvKit LeanQbe.T.Amd64 LeanQbe.T.Amd64.KissatFidelity
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Build.Amd64.Full
-open LeanQbe.T.Examples.Kissat.Proof.Spec
-open LeanQbe.T.Examples.Kissat.Proof.Full
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Kissat.NvCdcl
 
 /-- Extended environment combining `fullEnv` with `uSlabRunEnv kissatModule`. -/

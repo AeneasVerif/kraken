@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Logic.FrameCalc.Tactic
-meta import Lean
+meta import Lean.Elab.Tactic
 meta import Lean.Meta.Sym.Simp
 meta import Lean.Meta.Sym.Grind
 meta import Lean.Meta.Tactic.Grind.Arith.Cutsat.Action

@@ -12,7 +12,7 @@ public import LeanQbe.T.Examples.Arisca.WasmFull.Spec
 public import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 public import LeanQbe.T.Examples.Bitblast.Proofs.AriscaFull
 public import LeanQbe.T.Examples.Kissat.Src.Full
-public import LeanQbe.T.Examples.Kissat.Proof.Full
+public import LeanQbe.T.Examples.Kissat.Proofs.Full
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Full
 public import LeanQbe.T.Examples.Cec.Src.HybModule
 public import LeanQbe.T.Examples.Cec.Proofs.HybFull
@@ -22,14 +22,11 @@ import LeanQbe.T.Examples.Cec.HybSlab
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
-import LeanQbe.T.Examples.Kissat.Proof.Internal.SpecBridge
-import LeanQbe.T.Examples.Kissat.Proof.Kitten.SpecBridge
 
 /-!
 # Hybrid CEC v2 + Bitblast/ARiSCA + Kissat Linking & Non-Vacuity (`Cec.HybLink`)
 
-Lives **outside `Cec/Proofs/`** (per R3, keeping `Cec/Proofs/*` free of legacy `Kissat.Proof.*`
-imports). Composes:
+Composes:
 1. `baHostMod` (`114` fns = `47` WasmFull ARiSCA + `63` Bitblast Core + `4` ArtSolver, `1` Wasm
    extern `wasmGuestExtern`, with `baFullEnvX` discharging CEC's exact `cecBvHashPairSpec`),
 2. any verified Kissat module `K` (`419` fns, un-inlined `kissatModule` or
@@ -64,7 +61,7 @@ open LeanQbe.T.Examples.Arisca.Spec.Lib
 open LeanQbe.T.Examples.Arisca.Spec.Module
 open LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 open LeanQbe.T.Examples.Kissat.Src.Full
-open LeanQbe.T.Examples.Kissat.Proof.Full
+open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Kissat.Build.Inl.Full
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Src.Module
@@ -139,7 +136,7 @@ theorem baHostModX_moduleOk : ModuleOk baFullEnvX baHostMod := by
 
 /-- Shared 64×64→128 multiply extern signature deduplicated between `baHostMod` (slot `3`,
 exact `Arisca.Spec.Header.u64Mul128Spec`) and `kissatModule` (slot `10`, pure
-`Kissat.Proof.Float64.Spec.u64Mul128Spec`). -/
+`Kissat.Spec.Float64.u64Mul128Spec`). -/
 @[expose] def u64Mul128Extern : Extern :=
   ⟨"u64_mul128", [i64, i64], [i64, i64]⟩
 
@@ -154,9 +151,9 @@ exact `Arisca.Spec.Header.u64Mul128Spec`) and `kissatModule` (slot `10`, pure
 @[expose] def cecBaKModOf (K : Module) : Module :=
   baHostMod.link (kissatNoMul128ModOf K)
 
-/-- Step-1 linked environment combining `baFullEnvX` and `Kissat.Proof.Full.fullEnv`. -/
+/-- Step-1 linked environment combining `baFullEnvX` and `Kissat.Proofs.Full.fullEnv`. -/
 @[expose] def cecBaKEnvOf (K : Module) : Env :=
-  Env.linkUnion baHostMod baFullEnvX (kissatNoMul128ModOf K) Kissat.Proof.Full.fullEnv
+  Env.linkUnion baHostMod baFullEnvX (kissatNoMul128ModOf K) Kissat.Proofs.Full.fullEnv
 
 /-- Linked hybrid CEC v2 module `(baHostMod.link (kissatNoMul128ModOf K)).link cecHybModule`
 (`(baHostMod.fns ++ (kissatNoMul128ModOf K).fns) ++ cecHybFns`, `externs = [wasmGuestExtern]`,
@@ -246,12 +243,12 @@ private theorem cecHyb_all_cec :
   t_kernel_rfl
 
 private theorem kissat_no_ba_except_mul128 :
-    (Kissat.Proof.Full.fullSpecs.map SpecEntry.name).all
+    (Kissat.Proofs.Full.fullSpecs.map SpecEntry.name).all
       (fun s => (if isExactU64Mul128 s then true else !isBaName s) && !isCecName s) = true := by
   t_kernel_rfl
 
 private theorem kissat_u64_only :
-    (Kissat.Proof.Full.fullSpecs.map SpecEntry.name).filter isExactU64Mul128 =
+    (Kissat.Proofs.Full.fullSpecs.map SpecEntry.name).filter isExactU64Mul128 =
       ["u64_mul128"] := by
   t_kernel_rfl
 
@@ -259,13 +256,13 @@ private theorem kissat_disj_baHost_ne {s : String}
     (hs : s ∈ kissatModule.fns.map Fn.name) (hne : s ≠ "u64_mul128") :
     s ∉ baHostMod.names := by
   intro hBa
-  rw [← Kissat.Proof.Full.fullSpecs_names] at hs
+  rw [← Kissat.Proofs.Full.fullSpecs_names] at hs
   have h1 := List.all_eq_true.mp kissat_no_ba_except_mul128 s hs
   have h2 := List.all_eq_true.mp baHost_all_ba_not_cec s hBa
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1 h2
   cases hu : isExactU64Mul128 s with
   | true =>
-    have hmem : s ∈ (Kissat.Proof.Full.fullSpecs.map SpecEntry.name).filter isExactU64Mul128 :=
+    have hmem : s ∈ (Kissat.Proofs.Full.fullSpecs.map SpecEntry.name).filter isExactU64Mul128 :=
       List.mem_filter.mpr ⟨hs, hu⟩
     rw [kissat_u64_only, List.mem_singleton] at hmem
     exact hne hmem
@@ -277,7 +274,7 @@ private theorem kissat_disj_baHost_ne {s : String}
 private theorem cecHyb_disj_kissat :
     ∀ s ∈ cecHybModule.fns.map Fn.name, s ∉ kissatModule.fns.map Fn.name := by
   intro s hs hK
-  rw [← Kissat.Proof.Full.fullSpecs_names] at hK
+  rw [← Kissat.Proofs.Full.fullSpecs_names] at hK
   have h1 := List.all_eq_true.mp cecHyb_all_cec s hs
   have h2 := List.all_eq_true.mp kissat_no_ba_except_mul128 s hK
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at h2
@@ -292,21 +289,6 @@ private theorem cecHyb_disj_baHost :
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at h2
   rw [h1] at h2
   cases h2.2
-
-private theorem unitUnsatTrace_to_legacy {mv : Nat} {vals : List (BitVec 8)}
-    {bs : List UInt8} {nc : Nat} (h : Kissat.Spec.UnitUnsatTrace mv vals bs nc) :
-    Kissat.Proof.Spec.UnitUnsatTrace mv vals bs nc := by
-  induction h with
-  | conflict hl hpc hv htail => exact Kissat.Proof.Spec.UnitUnsatTrace.conflict hl hpc hv htail
-  | step hl hpc hv _ ih => exact Kissat.Proof.Spec.UnitUnsatTrace.step hl hpc hv ih
-
-private theorem solveBytes_spec_to_legacy :
-    Kissat.Spec.Search.solveBytesSpec.Le Kissat.Proof.Spec.Solver.solveBytesSpec := by
-  rintro ⟨cp, cl, wp, wl, fuel, ⟨⟩⟩ m Q X ⟨⟨bs, w⟩, R, hpre, hm, hQ⟩
-  refine ⟨⟨bs, w⟩, R, hpre, hm, fun ⟨r, ()⟩ () m' hp hm' => ?_⟩
-  refine hQ (r, ()) () m' ⟨hp.1, hp.2.1, fun hu => hp.2.2 ?_⟩ hm'
-  rcases hu with ⟨mv, nc, i0, h1, h2, h3, h4, h5, h6, h7⟩
-  exact ⟨mv, nc, i0, h1, h2, h3, h4, h5, h6, unitUnsatTrace_to_legacy h7⟩
 
 private theorem mem_fn_sig_of_getElem? {fs : List Fn} {i : Nat} {fn : Fn}
     (h : fs[i]? = some fn) : fn.sig ∈ fs.map Fn.sig :=
@@ -445,11 +427,11 @@ private theorem ofTable_elim_nodup {tbl : List SpecEntry} {e : SpecEntry}
     · have hne : e'.name ≠ e.name := fun h' => hnd.1 (h' ▸ List.mem_map_of_mem hmem)
       exact ih hmem hnd.2 ((Env.ofTable_cons_ne hne _ _ _ _).mp h)
 
-/-- Deduplicating `u64_mul128` out of `K` preserves `ModuleOk Kissat.Proof.Full.fullEnv`. -/
+/-- Deduplicating `u64_mul128` out of `K` preserves `ModuleOk Kissat.Proofs.Full.fullEnv`. -/
 theorem kissatNoMul128_moduleOk (K : Module)
-    (hOk : ModuleOk Kissat.Proof.Full.fullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
+    (hOk : ModuleOk Kissat.Proofs.Full.fullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
     (hSigs : K.fns.map Fn.sig = kissatModule.fns.map Fn.sig) :
-    ModuleOk Kissat.Proof.Full.fullEnv (kissatNoMul128ModOf K) := by
+    ModuleOk Kissat.Proofs.Full.fullEnv (kissatNoMul128ModOf K) := by
   have hndK : (K.fns.map Fn.name).Nodup := (List.nodup_append.mp hOk.nodup).1
   refine ⟨?_, fun pre' fn post' hsplit' => ?_⟩
   · change ((K.fns.filter (fun fn => fn.name != "u64_mul128")).map Fn.name ++ ["u64_mul128"]).Nodup
@@ -477,8 +459,8 @@ theorem kissatNoMul128_moduleOk (K : Module)
       have hndSig : ((kissatModule.fns.map Fn.sig).map Prod.fst).Nodup := by
         have : (kissatModule.fns.map Fn.sig).map Prod.fst = kissatModule.fns.map Fn.name := by
           simp [List.map_map, Function.comp_def, Fn.sig]
-        rw [this, ← Kissat.Proof.Full.fullSpecs_names]
-        exact Kissat.Proof.Full.fullSpecs_nodup
+        rw [this, ← Kissat.Proofs.Full.fullSpecs_names]
+        exact Kissat.Proofs.Full.fullSpecs_nodup
       have hpair := mem_unique_fst hndSig hgSig' sig_k_u64_mul128
       have hseq : g.sig = u64Mul128Extern.sig := by
         simp only [Fn.sig, u64Mul128Extern, Extern.sig, hnm, hpair.1, hpair.2]
@@ -487,10 +469,10 @@ theorem kissatNoMul128_moduleOk (K : Module)
       rw [← hpre']
       exact List.mem_map_of_mem (List.mem_filter.mpr ⟨hgPre, bne_iff_ne.mpr hnm⟩)
 
-/-- Step 1: Link `(baHostMod, baFullEnvX)` with `(kissatNoMul128ModOf K, Kissat.Proof.Full.fullEnv)`
+/-- Step 1: Link `(baHostMod, baFullEnvX)` with `(kissatNoMul128ModOf K, fullEnv)`,
 discharging the deduplicated `u64_mul128` extern via ARiSCA's exact `u64Mul128Spec`. -/
 theorem cecBaK_moduleOk (K : Module)
-    (hOk : ModuleOk Kissat.Proof.Full.fullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
+    (hOk : ModuleOk Kissat.Proofs.Full.fullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
     (hSigs : K.fns.map Fn.sig = kissatModule.fns.map Fn.sig) :
     ModuleOk (cecBaKEnvOf K) (cecBaKModOf K) := by
   have hK' := kissatNoMul128_moduleOk K hOk hExt hEx hSigs
@@ -512,8 +494,8 @@ theorem cecBaK_moduleOk (K : Module)
       or_false] at he
     subst he
     have heff := ofTable_elim_nodup
-      (e := ⟨"u64_mul128", [i64, i64], [i64, i64], Kissat.Proof.Float64.Spec.u64Mul128Spec, true⟩)
-      (List.mem_of_getElem? (i := 10) rfl) Kissat.Proof.Full.fullSpecs_nodup h
+      (e := ⟨"u64_mul128", [i64, i64], [i64, i64], Kissat.Spec.Float64.u64Mul128Spec, true⟩)
+      (List.mem_of_getElem? (i := 10) rfl) Kissat.Proofs.Full.fullSpecs_nodup h
     rcases xs with ⟨a, b, ⟨⟩⟩
     exact baFullEnvX_row_at 3
       ⟨"u64_mul128", [i64, i64], [i64, i64], Arisca.Spec.Header.u64Mul128Spec, true⟩
@@ -547,14 +529,14 @@ private theorem mem_ba_sigs {s : SigEntry} (h : s ∈ baHostMod.fns.map Fn.sig) 
 
 private theorem kissatFullEnv_noExit_all :
     ∀ f as bs xs m Q X X',
-      Kissat.Proof.Full.fullEnv f as bs xs m Q X →
-      Kissat.Proof.Full.fullEnv f as bs xs m Q X' :=
-  Env.ofTable_noExit Kissat.Proof.Full.fullSpecs_noExit
+      Kissat.Proofs.Full.fullEnv f as bs xs m Q X →
+      Kissat.Proofs.Full.fullEnv f as bs xs m Q X' :=
+  Env.ofTable_noExit Kissat.Proofs.Full.fullSpecs_noExit
 
 /-- Parametric `ModuleOk` for `cecHybLinkedModOf K` over any verified Kissat module `K` having the
 same function signatures as `kissatModule` (sole remaining extern: `wasmGuestExtern`). -/
 theorem cecHybLinked_moduleOk_of (K : Module)
-    (hOk : ModuleOk Kissat.Proof.Full.fullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
+    (hOk : ModuleOk Kissat.Proofs.Full.fullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
     (hSigs : K.fns.map Fn.sig = kissatModule.fns.map Fn.sig) :
     ModuleOk (cecHybLinkedEnvOf K) (cecHybLinkedModOf K) := by
   have hBaK := cecBaK_moduleOk K hOk hExt hEx hSigs
@@ -604,23 +586,22 @@ theorem cecHybLinked_moduleOk_of (K : Module)
     · exact Env.linkUnion_inl (mem_ba_sigs sig_ba_write_clause_end)
         (baFullEnvX_row_at 68 _ rfl (fun _ _ _ _ hs => hs) xs m Q X (cecHybEnv_elim_at 58 _ rfl h))
     · exact Env.linkUnion_inr (mem_k_fn_sigs hSigs sig_k_init_ws (by decide))
-        (Kissat.Proof.Internal.fullEnv_has_kissat_init_workspace xs m Q X
+        (Kissat.Proofs.Full.fullEnv_has_kissat_init_workspace xs m Q X
           (cecHybEnv_elim_at 59 _ rfl h))
     · exact Env.linkUnion_inr (mem_k_fn_sigs hSigs sig_k_kitten_max_vars (by decide))
-        (Kissat.Proof.Kitten.fullEnv_has_kitten_max_vars xs m Q X
+        (Kissat.Proofs.Full.fullEnv_has_kitten_max_vars xs m Q X
           (cecHybEnv_elim_at 60 _ rfl h))
     · exact Env.linkUnion_inr (mem_k_fn_sigs hSigs sig_k_kitten_init (by decide))
-        (Kissat.Proof.Kitten.fullEnv_has_kitten_init xs m Q X
+        (Kissat.Proofs.Full.fullEnv_has_kitten_init xs m Q X
           (cecHybEnv_elim_at 61 _ rfl h))
     · exact Env.linkUnion_inr (mem_k_fn_sigs hSigs sig_k_kitten_add_clause (by decide))
-        (Kissat.Proof.Kitten.fullEnv_has_kitten_add_clause xs m Q X
+        (Kissat.Proofs.Full.fullEnv_has_kitten_add_clause xs m Q X
           (cecHybEnv_elim_at 62 _ rfl h))
     · exact Env.linkUnion_inr (mem_k_fn_sigs hSigs sig_k_kitten_solve (by decide))
-        (Kissat.Proof.Kitten.fullEnv_has_kitten_solve xs m Q X
+        (Kissat.Proofs.Full.fullEnv_has_kitten_solve xs m Q X
           (cecHybEnv_elim_at 63 _ rfl h))
     · exact Env.linkUnion_inr (mem_k_fn_sigs hSigs sig_k_solve_bytes (by decide))
-        (Kissat.Proof.Full.fullEnv_solve_bytes_of
-          (solveBytes_spec_to_legacy xs m Q X (cecHybEnv_elim_at 64 _ rfl h)))
+        (Kissat.Proofs.Full.fullEnv_solve_bytes_of (cecHybEnv_elim_at 64 _ rfl h))
     · exact Env.linkUnion_inl (mem_ba_sigs sig_ba_arisca_aig)
         (baFullEnvX_row_at 45 _ rfl (fun _ _ _ _ hs => hs) xs m Q X
           (cecHybEnv_elim_at 65 _ rfl h))
@@ -793,7 +774,7 @@ private theorem sccStep_wp_of_mem {M : Module} (hnd : M.namesNodup) (Γext : Env
 /-- Parametric guest-parameterized linked WP soundness for `cec_check_bytes_hybrid` under
 `cecHybExecEnvOf K Γguest` (`XPost := False`). -/
 theorem cec_check_bytes_hybrid_linked_sound_of (K : Module)
-    (hOk : ModuleOk Kissat.Proof.Full.fullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
+    (hOk : ModuleOk Kissat.Proofs.Full.fullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
     (hSigs : K.fns.map Fn.sig = kissatModule.fns.map Fn.sig)
     (Γguest : Env)
     (hGuest : Γguest.Has "arisca_wasm_solve_aig" wasmSolveAigSpec)

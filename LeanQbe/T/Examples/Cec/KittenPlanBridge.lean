@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Cec.Proofs.FullNvKitten
 import LeanQbe.T.NvKit.InterpPin
 import LeanQbe.T.Examples.Kissat.Build.Inl.Full
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 
 /-!
 # Arch-Free Plan-Linked Tier-1 Kitten Witness Bridge (`Cec.KittenPlanBridge`)
@@ -100,10 +101,8 @@ private noncomputable def nvKittenPlanEnv : Env :=
     cecPlanLinkedEnv f as bs xs m Q X ∨ slabEnv inlKittenOnlyTbl f as bs xs m Q X
 
 private theorem moduleOk_checkAcyclic {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
-    M.checkAcyclic = true := by
-  simp only [Module.checkAcyclic, Bool.and_eq_true]
-  refine ⟨listNodup_iff.mpr hM.nodup, checkFnsCallsOk_of_forall _ _ [] _ fun pre fn post hsp => ?_⟩
-  simpa using (hM.fnsOk pre fn post hsp).2.1
+    M.checkAcyclic = true :=
+  LeanQbe.T.Examples.Kissat.Spec.moduleCheckAcyclic_of_moduleOk hM
 
 private theorem moduleOk_wf {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
     ∀ f ∈ M.fns, f.Wf := fun f hf => by

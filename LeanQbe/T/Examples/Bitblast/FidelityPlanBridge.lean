@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas
 public import LeanQbe.T.InlinePlanLemmas
 public import LeanQbe.T.Examples.Kissat.KissatAbiCommon
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.SatNv1
+public import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 public import LeanQbe.T.Examples.Bitblast.Proofs.Full
 import LeanQbe.T.InlineLemmas
 import LeanQbe.T.AbiLemmas
@@ -35,7 +35,7 @@ open LeanQbe.T.Examples.Bitblast.Spec.Driver LeanQbe.T.Examples.Bitblast.Proofs.
 open LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.KissatCertCommon
-open LeanQbe.T.Examples.Kissat.Proof.Spec
+open LeanQbe.T.Examples.Kissat.Spec
 open Kraken
 
 /-- Plan-inlined linked module `(P.mod.inlinePlan plan).fns ++ bitblastModule.fns`. -/

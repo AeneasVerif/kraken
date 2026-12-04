@@ -33,7 +33,7 @@ namespace LeanQbe.T.Arm64.BitblastFidelityParam
 
 open Std Std.ExtHashMap Std.Tactic.BVDecide
 open LeanQbe.T LeanQbe.T.Arm64 Kraken
-open LeanQbe.T.Examples.Kissat.Proof.Spec
+open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Ref.BVProg
 open LeanQbe.T.Examples.Bitblast.Src.Full

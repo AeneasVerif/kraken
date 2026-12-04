@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 public import LeanQbe.T.Logic.FrameCalc.Tactic
-meta import Lean
+meta import Lean.Elab.Tactic
 meta import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
 

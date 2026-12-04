@@ -5,16 +5,16 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas
-import LeanQbe.T.Examples.Kissat.Proof.Full
+import LeanQbe.T.Examples.Kissat.Proofs.Full
 meta import LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas
-meta import LeanQbe.T.Examples.Kissat.Proof.Full
+meta import LeanQbe.T.Examples.Kissat.Proofs.Full
 
 /-!
 # Shared Arch-Free Linked Proof Bridge for `Bitblast` + `Kissat` (`BitblastFidelityCommon`)
 
-Re-exports the legacy-free parametric `Bitblast` + `Proof.Spec.KissatUnsatPkg` linked WP bridge
+Re-exports the legacy-free parametric `Bitblast` + `Spec.KissatUnsatPkg` linked WP bridge
 from `LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas` and instantiates it on the canonical
-`421 + 64 = 485`-function `Proof.Full` + `Bitblast.Src.Full` linked module (`<= std3`,
+`421 + 64 = 485`-function `Proofs.Full` + `Bitblast.Src.Full` linked module (`<= std3`,
 `0` externs, `0` exits, `0` legacy `Full*` imports), alongside concrete `#guard` sanity checks.
 -/
 
@@ -28,8 +28,7 @@ open LeanQbe.T
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Src.InlPolicy
-open LeanQbe.T.Examples.Kissat.Proof
-open LeanQbe.T.Examples.Kissat.Proof.Full
+open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Bitblast.Src.Full
 
 export LeanQbe.T.Examples.Bitblast.FidelityBridgeLemmas

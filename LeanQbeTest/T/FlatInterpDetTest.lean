@@ -14,7 +14,7 @@ import LeanQbeTest.T.Common.Fixtures
 import LeanQbe.T.Examples.Cec.Src.Module
 import LeanQbe.T.Examples.Bitblast.Src.Full
 import LeanQbe.T.Examples.Kissat.Src.Full
-import LeanQbe.T.Examples.Kissat.Proof.Full
+import LeanQbe.T.Examples.Kissat.Proofs.Full
 meta import Lean
 meta import LeanQbe.T.Det.OpDet
 meta import LeanQbe.T.FlatLemmas
@@ -59,7 +59,7 @@ open LeanQbe.T.Examples.Cec.Src.Module
 open LeanQbe.T.Examples.Bitblast.Src.Full
 open LeanQbe.T.Examples.Kissat.Src
 open LeanQbe.T.Examples.Kissat.Src.Full
-open LeanQbe.T.Examples.Kissat.Proof.Full
+open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbeTest.T.Common.Fixtures
 open Kraken
 

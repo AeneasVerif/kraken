@@ -36,7 +36,7 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
 open Std Std.Sat Std.ExtHashMap Std.Tactic.BVDecide
 open LeanQbe.T LeanQbe.T.NvKit LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Examples.Kissat.Src.Full
-open LeanQbe.T.Examples.Kissat.Proof.Spec
+open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Build.Inl.Full
 open LeanQbe.T.Examples.Bitblast.Src.Full
 open LeanQbe.T.Examples.Bitblast.Ref
@@ -314,10 +314,8 @@ private noncomputable def nvAbsorpPlanEnv (pkg : KissatUnsatPkg) : Env :=
     kbPlanLinkedEnv pkg f as bs xs m Q X ∨ slabEnv kbFlatTbl f as bs xs m Q X
 
 private theorem moduleOk_checkAcyclic {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
-    M.checkAcyclic = true := by
-  simp only [Module.checkAcyclic, Bool.and_eq_true]
-  refine ⟨listNodup_iff.mpr hM.nodup, checkFnsCallsOk_of_forall _ _ [] _ fun pre fn post hsp => ?_⟩
-  simpa using (hM.fnsOk pre fn post hsp).2.1
+    M.checkAcyclic = true :=
+  moduleCheckAcyclic_of_moduleOk hM
 
 private theorem moduleOk_wf {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
     ∀ f ∈ M.fns, f.Wf := fun f hf => by

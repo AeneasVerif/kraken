@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Arm64.BitblastPlanFidelity
 public import LeanQbe.T.Examples.Bitblast.NvCdcl.FullNvCdcl
-import LeanQbe.T.Examples.Kissat.Proof.Full
+import LeanQbe.T.Examples.Kissat.Proofs.Full
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -26,7 +26,7 @@ namespace LeanQbe.T.Arm64.BitblastKbNvCdcl
 open Std Std.ExtHashMap Std.Tactic.BVDecide Kraken
 open LeanQbe.T LeanQbe.T.NvKit LeanQbe.T.Arm64 LeanQbe.T.Arm64.BitblastPlanFidelity
 open LeanQbe.T.Examples.Kissat.Src.Full
-open LeanQbe.T.Examples.Kissat.Proof.Full
+open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Kissat.Build.Inl.Full
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Src.Full
@@ -77,10 +77,8 @@ private noncomputable def bvCdclLinkEnv : Env :=
     bitblastModule (uSlabRunEnv kbRawMod)
 
 private theorem moduleOk_checkAcyclic {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
-    M.checkAcyclic = true := by
-  simp only [Module.checkAcyclic, Bool.and_eq_true]
-  refine ⟨listNodup_iff.mpr hM.nodup, checkFnsCallsOk_of_forall _ _ [] _ fun pre fn post hsp => ?_⟩
-  simpa using (hM.fnsOk pre fn post hsp).2.1
+    M.checkAcyclic = true :=
+  LeanQbe.T.Examples.Kissat.Spec.moduleCheckAcyclic_of_moduleOk hM
 
 public section
 

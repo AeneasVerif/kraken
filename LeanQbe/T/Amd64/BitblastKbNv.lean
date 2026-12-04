@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Amd64.BitblastPlanFidelity
 public import LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
 import LeanQbe.T.Amd64.BenchAbi
-import LeanQbe.T.Examples.Kissat.Proof.Full
+import LeanQbe.T.Examples.Kissat.Proofs.Full
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -30,7 +30,7 @@ open LeanQbe.T.BenchmarkCertKit Kraken
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
 open LeanQbe.T.Examples.Bitblast.Build.Amd64
-open LeanQbe.T.Examples.Kissat.Proof.Full
+open LeanQbe.T.Examples.Kissat.Proofs.Full
 
 private theorem x64InitMem_entry_16K (n : Nat) (ra : Int64) (bs : List UInt8)
     (hn : n ≤ 2048) (hbs : bs.length ≤ 16384) :

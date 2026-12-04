@@ -6,18 +6,18 @@ module
 
 public import LeanQbe.T.Amd64.KissatAbi
 public import LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
-public import LeanQbe.T.Examples.Kissat.Proof.Full
+public import LeanQbe.T.Examples.Kissat.Proofs.Full
 import Kraken.Mem
 import Kraken.Separation
 
 /-!
-# KissatFidelity (`Src.Full.kissatModule`, `418` fns) Parameterized SysV x64 Theorems
+# KissatFidelity (`Src.Full.kissatModule`, `421` fns) Parameterized SysV x64 Theorems
 
 Proves full-module `FnSpec`, concrete Kraken x64 `Eventually` UNSAT soundness, non-vacuity,
 and closed-host `run_unsat` parameterized over both raw
 `compileModuleOptInlinePolicy ... = .ok (code, bounds)` and `cert : FidCertX64`
 (exposing both exact `cert.bound` and fixed `2048`-byte stack contracts) over
-`Src.Full.kissatModule` (`418` fns) and `Proof.Full.fullEnv`.
+`Src.Full.kissatModule` (`421` fns) and `Proofs.Full.fullEnv`.
 Imports zero `Kissat.Full*`, zero `*Cert*`, zero materialized `*Inl*`, and zero `MainCertElab`
 modules (`<= std3`).
 -/
@@ -35,9 +35,8 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Src
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Src.InlPolicy
-open LeanQbe.T.Examples.Kissat.Proof
-open LeanQbe.T.Examples.Kissat.Proof.Spec
-open LeanQbe.T.Examples.Kissat.Proof.Full
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
 open LeanQbe.T.Amd64 Kraken
 

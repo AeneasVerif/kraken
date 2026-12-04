@@ -4,10 +4,10 @@ public import Std.Tactic.BVDecide.Reflect
 public import LeanQbe.T.Examples.LratBytes
 public import LeanQbe.T.Examples.LratBytesDimacsLemmas
 public import LeanQbe.T.FlatInterp
-public import LeanQbe.T.Examples.Kissat.Proof.Full
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.Solver
+public import LeanQbe.T.Examples.Kissat.Proofs.Full
+public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
 import LeanQbe.T.Examples.DimacsLratBridge
-import LeanQbe.T.Examples.Kissat.Proof.Lib.ContractLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.SeparationMem
 import Kraken.Separation
@@ -35,9 +35,9 @@ open Std.Tactic.BVDecide
 open LeanQbe.T
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat.Src.Full
-open LeanQbe.T.Examples.Kissat.Proof
-open LeanQbe.T.Examples.Kissat.Proof.Spec
-open LeanQbe.T.Examples.Kissat.Proof.Full
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Lib
+open LeanQbe.T.Examples.Kissat.Proofs.Full
 
 /-! ## 1. Decidable `ValidDimacsCnf` and fast `ByteArray` DIMACS encoder -/
 
@@ -198,8 +198,8 @@ private theorem fullBridge_mem_sep (cnfPtr : BitVec 64) (cnfBytes : List UInt8) 
     sep_mono_r (fun _ hf => ⟨List.replicate wlen 0, hwlen, hf.symm⟩) h0
   rwa [sep_emp]
 
-/-- Zero-axiom UNSAT soundness of `solveFullInterp`: combines `Proof.Full.full_moduleOk`,
-`Proof.Spec.Solver.solveBytesSpec`, `ModuleOk.env_sound`, and `interpModule_ok_witness`
+/-- Zero-axiom UNSAT soundness of `solveFullInterp`: combines `Proofs.Full.full_moduleOk`,
+`Spec.Solver.solveBytesSpec`, `ModuleOk.env_sound`, and `interpModule_ok_witness`
 (`<= std3`). -/
 theorem solveFullInterp_sound (ba : ByteArray) (fuel : UInt64)
     (h : solveFullInterp ba fuel = 20) :
@@ -283,7 +283,7 @@ theorem unsat_of_verifyBVExprFullInterp (bv : BVLogicalExpr) (fuel : UInt64)
 /-- Compatibility alias forwarding `plainBridgeWorkLen` to `fullBridgeWorkLen`. -/
 abbrev plainBridgeWorkLen : Nat → Nat := fullBridgeWorkLen
 
-/-- Compatibility alias forwarding `solvePlainInterp` to `solveFullInterp` (`Proof.Full`). -/
+/-- Compatibility alias forwarding `solvePlainInterp` to `solveFullInterp` (`Proofs.Full`). -/
 abbrev solvePlainInterp : ByteArray → UInt64 → UInt64 := solveFullInterp
 
 /-- Compatibility alias forwarding `solvePlainInterp_sound` to `solveFullInterp_sound`. -/

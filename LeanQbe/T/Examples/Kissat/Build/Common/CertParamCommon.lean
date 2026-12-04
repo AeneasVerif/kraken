@@ -6,7 +6,8 @@ module
 
 public import LeanQbe.T.MainCertInlineProof
 public import LeanQbe.T.Examples.Kissat.KissatAbiCommon
-public import LeanQbe.T.Examples.Kissat.Proof.Spec.SatNv1
+public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
+public import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 import LeanQbe.T.AbiLemmas
 
 /-!
@@ -14,7 +15,7 @@ import LeanQbe.T.AbiLemmas
 
 Clean, `Full*`-free, `PatchModule`-free, `Solver`-free target-parametric UNSAT soundness &
 concrete `Mem 64` non-vacuity combinators parameterized strictly over
-`Proof.Spec.KissatUnsatPkg` and `KissatCertCommon.ArchKissatAbi`:
+`Spec.KissatUnsatPkg` and `KissatCertCommon.ArchKissatAbi`:
 1. **`FnSpec`-level combinators** (`*_of_fnspec`): work for any compiled module `M'` whose
    entry `FnSpec` refines `pkg.mod`.
 2. **Generic `Module` / `LinkedCert` combinators** (`*_of_cert`, `*_of_cert_moduleOk`,
@@ -34,7 +35,7 @@ open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.KissatCertCommon
-open LeanQbe.T.Examples.Kissat.Proof.Spec
+open LeanQbe.T.Examples.Kissat.Spec
 open Kraken
 
 /-! ## 1. `FnSpec`-Level UNSAT Soundness & Concrete `Mem 64` NV Combinators -/

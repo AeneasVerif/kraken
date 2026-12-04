@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Arm64.CecCert
 public import LeanQbe.T.Examples.Cec.NvTier2.FullNvTier2
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 
 /-!
 # AAPCS64 Arm64 `xor6` Tier-2 Kissat `cecCert` Non-Vacuity Certificate (`Arm64.CecNvTier2`)
@@ -72,10 +73,8 @@ private noncomputable def armInit1M : TargetInit armTarget 4096 1048576 where
   argsIn_singleton := armInit.argsIn_singleton
 
 private theorem moduleOk_checkAcyclic {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
-    M.checkAcyclic = true := by
-  simp only [Module.checkAcyclic, Bool.and_eq_true]
-  refine ⟨listNodup_iff.mpr hM.nodup, checkFnsCallsOk_of_forall _ _ [] _ fun pre fn post hsp => ?_⟩
-  simpa using (hM.fnsOk pre fn post hsp).2.1
+    M.checkAcyclic = true :=
+  LeanQbe.T.Examples.Kissat.Spec.moduleCheckAcyclic_of_moduleOk hM
 
 public section
 
