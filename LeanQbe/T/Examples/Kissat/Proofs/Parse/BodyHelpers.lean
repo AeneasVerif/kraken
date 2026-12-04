@@ -56,21 +56,24 @@ public theorem relabel_shiftDownEmpty (f : Nat → Nat) :
     CNF.relabel f (shiftDownCnf CNF.empty) = shiftDownCnf CNF.empty := by
   simp [CNF.relabel, shiftDownCnf, CNF.empty]
 
+private theorem dimacs_skipWsComments_eq : Dimacs.skipWsComments = skipWsComments := rfl
+private theorem dimacs_parseClause_eq : Dimacs.parseClause = parseClause := rfl
+
 public theorem parseClauses_step {mv k : Nat} {acc : CNF Nat} {bs rest : List UInt8}
     {cl : CNF.Clause Nat} (hp : parseClause mv bs = some (cl, rest)) :
     parseClauses mv (k + 1) acc bs = parseClauses mv k (acc.add cl) rest := by
-  simp [parseClauses, hp]
+  simp [parseClauses, Dimacs.parseClauses, dimacs_parseClause_eq, hp]
 
 public theorem parseClauses_isSome_indep (mv : Nat) :
     ∀ (k : Nat) (c1 c2 : CNF Nat) (bs : List UInt8),
       (∃ r, parseClauses mv k c1 bs = some r) → ∃ r, parseClauses mv k c2 bs = some r
   | 0, c1, c2, bs, ⟨r, hr⟩ => by
-    simp only [parseClauses] at hr ⊢
-    split at hr
-    · rename_i he; simp [he]
-    · simp at hr
+    simp only [parseClauses, Dimacs.parseClauses, dimacs_skipWsComments_eq] at hr ⊢
+    by_cases he : (skipWsComments bs).isEmpty
+    · simp [he]
+    · simp [he] at hr
   | k + 1, c1, c2, bs, ⟨r, hr⟩ => by
-    simp only [parseClauses] at hr ⊢
+    simp only [parseClauses, Dimacs.parseClauses, dimacs_parseClause_eq] at hr ⊢
     cases hpc : parseClause mv bs with
     | none => simp [hpc] at hr
     | some p =>
@@ -83,7 +86,7 @@ public theorem parseClauses_succ_unfold {mv k : Nat} {bs : List UInt8}
     ∃ cl rest, parseClause mv bs = some (cl, rest) ∧
       ∃ cnf', parseClauses mv k CNF.empty rest = some cnf' := by
   obtain ⟨cnf, hcnf⟩ := h
-  simp only [parseClauses] at hcnf
+  simp only [parseClauses, Dimacs.parseClauses, dimacs_parseClause_eq] at hcnf
   cases hpc : parseClause mv bs with
   | none => simp [hpc] at hcnf
   | some p =>
@@ -96,15 +99,15 @@ public theorem parseClauses_zero_skipEmpty {mv : Nat} {bs : List UInt8}
     (h : ∃ cnf, parseClauses mv 0 CNF.empty bs = some cnf) :
     (skipWsComments bs).isEmpty = true := by
   obtain ⟨cnf, hcnf⟩ := h
-  simp only [parseClauses] at hcnf
-  split at hcnf
-  · assumption
-  · simp at hcnf
+  simp only [parseClauses, Dimacs.parseClauses, dimacs_skipWsComments_eq] at hcnf
+  by_cases he : (skipWsComments bs).isEmpty
+  · exact he
+  · simp [he] at hcnf
 
 public theorem parseClauses_zero_of_skipEmpty {mv : Nat} {acc : CNF Nat} {bs : List UInt8}
     (hs : (skipWsComments bs).isEmpty = true) :
     parseClauses mv 0 acc bs = some acc := by
-  simp [parseClauses, hs]
+  simp [parseClauses, Dimacs.parseClauses, dimacs_skipWsComments_eq, hs]
 
 public theorem skipWsComments_drop_eq_len {cnfBytes : List UInt8} {j j' : Nat}
     (hj' : j' ≤ cnfBytes.length)

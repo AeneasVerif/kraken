@@ -12,7 +12,7 @@ public import LeanQbe.T.Examples.Cec.Src.ConeSat
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.ConeSat.CnfBridge
-import LeanQbe.T.Examples.Cec.Proofs.ConeSat.DimacsBridge
+import LeanQbe.T.Examples.Dimacs.RoundTrip
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.TailrecLoop
@@ -43,7 +43,6 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
-open LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 open LeanQbe.T.Examples.Cec.Spec
 open LeanQbe.T.Examples.Cec.Spec.ConeSat
 open LeanQbe.T.Examples.Cec.Src.ConeSat
@@ -551,7 +550,7 @@ private theorem coneFullBs_parse {s : CecCtxState} {newW : List (BitVec 64)}
     (UInt32.ofBitVec lhs) (UInt32.ofBitVec rhs) nCone
   simp only [UInt32.toNat_ofBitVec] at hlen_cls
   rw [← hlen_cls]
-  exact parseDimacs_coneCnf1 nv _ hnv_db hnc_cls_lt
+  exact Dimacs.parseDimacs_encodeDimacsWithMv nv _ hnv_db hnc_cls_lt
     (coneCnfClauses1_lit_bounds hinv hnv_half hlhs_ge2)
 
 /-! ## `cec_write_cone_dimacs_wp` -/

@@ -116,7 +116,8 @@ private def nvDimacsLit : List UInt8 :=
 
 private theorem nvDimacsBytes_eq : nvDimacsBytes = nvDimacsLit := by
   simp [nvDimacsBytes, nvBytesCnf, nvDimacsLit, encodeDimacs, cnfMaxVar,
-    encodeDimacsClause, encodeDimacsLit, natToBytes, natToBytesAux, CNF.empty, CNF.add]
+    encodeDimacsClause, encodeDimacsLit, natToBytes, natToBytesAux,
+    LeanQbe.T.Examples.Dimacs.natToBytesAux, CNF.empty, CNF.add]
 
 private def nvRatDimacsLit : List UInt8 :=
   [112, 32, 99, 110, 102, 32, 51, 32, 54, 10,

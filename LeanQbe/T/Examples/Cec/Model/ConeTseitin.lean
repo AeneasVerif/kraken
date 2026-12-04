@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Kissat.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Examples.Cec.Ref.Miter
+import LeanQbe.T.Examples.Dimacs.RoundTrip
 
 /-!
 # Local-Cone Renumbering & Single `t ≠ r` Tseitin Soundness (`Cec.Model.ConeTseitin`)
@@ -39,11 +40,11 @@ section Defs
 @[expose] public section
 
 /-- Maximum variable index occurring in a `CNF Nat`. -/
-def cnfMaxVar (cnf : CNF Nat) : Nat :=
+abbrev cnfMaxVar (cnf : CNF Nat) : Nat :=
   cnf.clauses.foldl (fun m cl => cl.literals.foldl (fun m' l => Nat.max m' l.1) m) 0
 
 /-- Validity predicate for DIMACS encoding (`cnfMaxVar`, clause count `< 2^28`, vars `≥ 1`). -/
-def ValidDimacsCnf (cnf : CNF Nat) : Prop :=
+abbrev ValidDimacsCnf (cnf : CNF Nat) : Prop :=
   cnfMaxVar cnf < dimacsBound ∧ cnf.clauses.size < dimacsBound ∧
   ∀ cl ∈ cnf.clauses.toList, ∀ l ∈ cl.literals, 1 ≤ l.1
 
@@ -882,33 +883,6 @@ theorem miterLocalClauses_lit_lt {g : Aig} {st : LocalMapState} (cone : List Nat
     subst hl
     exact localLit_lt hroot
 
-private theorem mem_foldl_lit_max_le {ls : List (Literal Nat)} {bound : Nat}
-    (h : ∀ l ∈ ls, l.1 ≤ bound) (m0 : Nat) (hm0 : m0 ≤ bound) :
-    ls.foldl (fun m' l => Nat.max m' l.1) m0 ≤ bound := by
-  induction ls generalizing m0 with
-  | nil => exact hm0
-  | cons l ls ih =>
-    simp only [List.foldl_cons]
-    exact ih (fun x hx => h x (by simp [hx])) _ (Nat.max_le.mpr ⟨hm0, h l (by simp)⟩)
-
-private theorem cnfMaxVar_le_of_all {cnf : CNF Nat} {bound : Nat}
-    (h : ∀ cl ∈ cnf.clauses.toList, ∀ l ∈ cl.literals, l.1 ≤ bound) :
-    cnfMaxVar cnf ≤ bound := by
-  unfold cnfMaxVar
-  rw [← Array.foldl_toList]
-  suffices ∀ (cls : List (CNF.Clause Nat)) (m0 : Nat),
-      m0 ≤ bound → (∀ cl ∈ cls, ∀ l ∈ cl.literals, l.1 ≤ bound) →
-      cls.foldl (fun m cl => cl.literals.foldl (fun m' l => Nat.max m' l.1) m) m0 ≤ bound from
-    this cnf.clauses.toList 0 (Nat.zero_le _) h
-  intro cls
-  induction cls with
-  | nil => intro m0 hm0 _; exact hm0
-  | cons cl cls ih =>
-    intro m0 hm0 hcls
-    simp only [List.foldl_cons]
-    exact ih _ (mem_foldl_lit_max_le (hcls cl (by simp)) m0 hm0)
-      (fun c hc => hcls c (by simp [hc]))
-
 private theorem validDimacs_localCnfToDimacs {cs : List (List Nat)} {nv : Nat}
     (hvars : ∀ cl ∈ cs, ∀ l ∈ cl, l < 2 * nv)
     (hnv : nv < dimacsBound) (hcls : cs.length < dimacsBound) :
@@ -926,7 +900,8 @@ private theorem validDimacs_localCnfToDimacs {cs : List (List Nat)} {nv : Nat}
     simp only [kissatLitToDimacsLiteral, litVar]
     omega
   refine ⟨?_, ?_, fun cl hcl l hl => (hlit_all cl hcl l hl).1⟩
-  · have hmax := cnfMaxVar_le_of_all (fun cl hcl l hl => (hlit_all cl hcl l hl).2)
+  · have hmax : cnfMaxVar (localCnfToDimacs cs) ≤ nv :=
+      Dimacs.cnfMaxVar_le_of_all (fun cl hcl l hl => (hlit_all cl hcl l hl).2)
     omega
   · simp [localCnfToDimacs, hcls]
 

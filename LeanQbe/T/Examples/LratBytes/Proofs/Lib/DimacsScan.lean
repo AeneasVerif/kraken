@@ -51,7 +51,8 @@ public theorem skipWsCommentsAux_true_cons (c : UInt8) (bs : List UInt8) :
       if c = 10 then skipWsCommentsAux false bs else skipWsCommentsAux true bs := by
   by_cases h : c = 10
   · subst h; rfl
-  · simp only [h, ↓reduceIte]; rw [skipWsCommentsAux.eq_3]; exact h
+  · simp only [h, ↓reduceIte]; dsimp only [skipWsCommentsAux]
+    rw [Dimacs.skipWsCommentsAux.eq_3]; exact h
 
 public theorem skipWsCommentsAux_false_cons (b : UInt8) (bs : List UInt8) :
     skipWsCommentsAux false (b :: bs) =
@@ -121,7 +122,8 @@ public theorem skipWsCommentsQbe_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X
   refine cursor_loadu8_branch hbase hi2 hm
     (fun heq hnil => by
       subst heq
-      exact hJdone bs.length ⟨hi1, Nat.le_refl _, by simpa [hnil, skipWsCommentsAux] using hinv⟩)
+      exact hJdone bs.length ⟨hi1, Nat.le_refl _,
+        by simpa [hnil, skipWsCommentsAux, Dimacs.skipWsCommentsAux] using hinv⟩)
     (fun hlt hdrop_i => ?_)
   rw [setWidth64_ofNat8, ptr_step_1]
   refine isWsByte_spec (wp_jnz_decide (isDimacsWs bs[i] = true) rfl
@@ -142,8 +144,8 @@ public theorem skipWsCommentsQbe_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X
         wp_unfold
         refine cursor_loadu8_branch hbase hk2 hm
           (fun hkeq hnil => by
-            subst hkeq; exact hJdone bs.length
-              ⟨by omega, Nat.le_refl _, by simpa [hnil, skipWsCommentsAux] using hinv2⟩)
+            subst hkeq; exact hJdone bs.length ⟨by omega, Nat.le_refl _,
+              by simpa [hnil, skipWsCommentsAux, Dimacs.skipWsCommentsAux] using hinv2⟩)
           (fun hklt hdrop_k => ?_)
         rw [setWidth64_ofNat8, ptr_step_1]
         exact ⟨fun hisnl => by
@@ -188,16 +190,21 @@ public theorem skipWs1Qbe_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   wp_unfold
   refine cursor_loadu8_branch hbase hi2 hm
     (fun heq hnil => by
-      subst heq; exact hJdone bs.length ⟨hi1, Nat.le_refl _, by simpa [hnil, skipWs] using hinv⟩)
+      subst heq; exact hJdone bs.length
+        ⟨hi1, Nat.le_refl _, by simpa [hnil, skipWs, Dimacs.skipWs] using hinv⟩)
     (fun hlt hdrop_i => ?_)
   rw [setWidth64_ofNat8]; refine isWsByte_spec ?_
   refine wp_jnz_decide (isDimacsWs bs[i] = true) rfl
     (fun hws => by
       c0_hstraight; rw [ptr_step_1]
-      exact ih (i + 1) (by omega) ⟨by omega, hlt,
-        by rw [hdrop_i, skipWs] at hinv; simpa [hws] using hinv⟩)
-    (fun hnws => hJdone i ⟨hi1, hi2,
-      by rw [hdrop_i, skipWs] at hinv; simpa [hnws, ← hdrop_i] using hinv⟩)
+      exact ih (i + 1) (by omega) ⟨by omega, hlt, by
+        dsimp only [skipWs] at hinv ⊢; rw [hdrop_i, Dimacs.skipWs.eq_2] at hinv
+        have hws' : Dimacs.isDimacsWs bs[i] = true := hws
+        simpa [hws'] using hinv⟩)
+    (fun hnws => hJdone i ⟨hi1, hi2, by
+      dsimp only [skipWs] at hinv ⊢; rw [hdrop_i, Dimacs.skipWs.eq_2] at hinv
+      have hnws' : ¬ Dimacs.isDimacsWs bs[i] = true := hnws
+      simpa [hnws', ← hdrop_i] using hinv⟩)
 
 public theorem readDimacsNat_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {fail : Cont []}
@@ -238,13 +245,21 @@ public theorem readDimacsNat_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   refine cursor_loadu8_branch hbase hi2 hm
     (fun heq hnil => by
       subst heq; exact hJdone (acc, bs.length, [])
-        ⟨by simpa [hnil, parseDigitsAux] using hinv.symm, hacc, hi1, Nat.le_refl _, by simp⟩)
+        ⟨by simpa [hnil, parseDigitsAux, Dimacs.parseDigitsAux] using hinv.symm,
+          hacc, hi1, Nat.le_refl _, by simp⟩)
     (fun hlt hdrop_i => ?_)
   rw [setWidth64_ofNat8, u8_sub48_ult10]
   refine ⟨fun hd => ?_, fun hnd => isWsByte_spec (by
+    have hnd' : Dimacs.isDimacsDigit bs[i] = false := hnd
     wp_unfold; exact ⟨fun hws => hJdone (acc, i, bs.drop i)
-        ⟨by rw [← hinv, hdrop_i]; simp [parseDigitsAux, hnd, hws], hacc, hi1, hi2, rfl⟩,
-      fun hnws => hfail (by rw [← hinv, hdrop_i]; simp [parseDigitsAux, hnd, hnws])⟩)⟩
+        ⟨by
+          have hws' : Dimacs.isDimacsWs bs[i] = true := hws
+          rw [← hinv, hdrop_i]; dsimp only [parseDigitsAux]
+          simp [Dimacs.parseDigitsAux, hnd', hws'], hacc, hi1, hi2, rfl⟩,
+      fun hnws => hfail (by
+        have hnws' : Dimacs.isDimacsWs bs[i] = false := hnws
+        rw [← hinv, hdrop_i]; dsimp only [parseDigitsAux]
+        simp [Dimacs.parseDigitsAux, hnd', hnws'])⟩)⟩
   obtain ⟨_, _, hd_bv⟩ := digit_bounds hd; rw [hd_bv]
   let acc2 := acc * 10 + (bs[i].toNat - 48)
   have hmul : BitVec.ofNat 64 acc * 10 + BitVec.ofNat 64 (bs[i].toNat - 48) =
@@ -256,18 +271,24 @@ public theorem readDimacsNat_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   refine ult_branch (a := acc2) (b := 268435456) (by omega) (by decide)
     (fun hokb => by
       rw [ptr_step_1]; have hokb' : acc * 10 + (bs[i].toNat - 48) < dimacsBound := hokb
+      have hokb'' : acc * 10 + (bs[i].toNat - 48) < Dimacs.dimacsBound := hokb'
+      have hd' : Dimacs.isDimacsDigit bs[i] = true := hd
       exact ih (i + 1, acc2) (by omega) ⟨by omega, hlt, hokb', by
-        rw [hdrop_i, parseDigitsAux] at hinv; simpa [hd, acc2, hokb'] using hinv⟩)
+        dsimp only [parseDigitsAux] at hinv ⊢
+        rw [hdrop_i, Dimacs.parseDigitsAux.eq_2] at hinv
+        simpa [hd', acc2, hokb''] using hinv⟩)
     (fun hnokb => hfail (by
-      have hnokb' : ¬ acc * 10 + (bs[i].toNat - 48) < dimacsBound := hnokb
-      rw [← hinv, hdrop_i, parseDigitsAux]; simp [hd, hnokb']))
+      have hnokb' : ¬ acc * 10 + (bs[i].toNat - 48) < Dimacs.dimacsBound := hnokb
+      have hd' : Dimacs.isDimacsDigit bs[i] = true := hd
+      rw [← hinv, hdrop_i]; dsimp only [parseDigitsAux]
+      rw [Dimacs.parseDigitsAux.eq_2]; simp [hd', hnokb']))
 
 /-! ## 3. Pure length bounds, fuel irrelevance, and `toLiteral` lemmas -/
 
 private theorem skipWsCommentsAux_length_le (inC : Bool) (bs : List UInt8) :
     (skipWsCommentsAux inC bs).length ≤ bs.length := by
   induction bs generalizing inC with
-  | nil => cases inC <;> simp [skipWsCommentsAux]
+  | nil => cases inC <;> simp [skipWsCommentsAux, Dimacs.skipWsCommentsAux]
   | cons b bs ih =>
     cases inC
     · rw [skipWsCommentsAux_false_cons]; grind
@@ -280,14 +301,17 @@ private theorem parseDigitsAux_length_le {acc : Nat} {bs : List UInt8} {v : Nat}
     {rest : List UInt8} (h : parseDigitsAux acc bs = some (v, rest)) :
     rest.length ≤ bs.length := by
   induction bs generalizing acc with
-  | nil => simp [parseDigitsAux] at h; obtain ⟨_, rfl⟩ := h; exact Nat.le_refl _
+  | nil =>
+    simp [parseDigitsAux, Dimacs.parseDigitsAux] at h
+    obtain ⟨_, rfl⟩ := h; exact Nat.le_refl _
   | cons b bs ih =>
-    rw [parseDigitsAux] at h
-    by_cases hd : isDimacsDigit b
+    dsimp only [parseDigitsAux] at h
+    rw [Dimacs.parseDigitsAux.eq_2] at h
+    by_cases hd : Dimacs.isDimacsDigit b
     · simp only [hd, ↓reduceIte] at h; split at h
       · exact Nat.le_trans (ih h) (Nat.le_succ _)
       · cases h
-    · by_cases hws : isDimacsWs b <;>
+    · by_cases hws : Dimacs.isDimacsWs b <;>
         simp only [hd, hws, Bool.false_eq_true, ↓reduceIte] at h <;> cases h; exact Nat.le_refl _
 
 public theorem parseNat_length_lt {bs : List UInt8} {v : Nat} {rest : List UInt8}

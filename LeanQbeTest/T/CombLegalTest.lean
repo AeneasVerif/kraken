@@ -285,7 +285,7 @@ theorem skipWs1Qbe_spec_comb {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       (fun heq hnil => by
         subst heq
         exact hJdone bs.length m
-          ⟨hi1, Nat.le_refl _, by simpa [hnil, skipWs] using hinv, rfl⟩)
+          ⟨hi1, Nat.le_refl _, by simpa [hnil, skipWs, Examples.Dimacs.skipWs] using hinv, rfl⟩)
       (fun _ hdrop_i => ?_)
     rw [setWidth64_ofNat8]; refine isWsByte_spec ?_
     refine wp_jnz_decide (isDimacsWs bs[i] = true) ?_ ?_ ?_
@@ -293,13 +293,17 @@ theorem skipWs1Qbe_spec_comb {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     · intro hws
       wp_unfold; rw [ptr_step_1]
       exact ih (i + 1) m (by omega)
-        ⟨by omega, by omega,
-          by rw [hdrop_i, skipWs] at hinv; simpa [hws] using hinv, rfl⟩
+        ⟨by omega, by omega, by
+          dsimp only [skipWs] at hinv ⊢; rw [hdrop_i, Examples.Dimacs.skipWs.eq_2] at hinv
+          have hws' : Examples.Dimacs.isDimacsWs bs[i] = true := hws
+          simpa [hws'] using hinv, rfl⟩
     · intro hnws
       wp_unfold
       exact hJdone i m
-        ⟨hi1, hi2, by rw [hdrop_i, skipWs] at hinv; simpa [hnws, ← hdrop_i] using hinv,
-          rfl⟩
+        ⟨hi1, hi2, by
+          dsimp only [skipWs] at hinv ⊢; rw [hdrop_i, Examples.Dimacs.skipWs.eq_2] at hinv
+          have hnws' : ¬ Examples.Dimacs.isDimacsWs bs[i] = true := hnws
+          simpa [hnws', ← hdrop_i] using hinv, rfl⟩
   · intro hnws0; wp_unfold; exact hfail (by rw [hdrop0]; simp [skipWs1, hnws0])
 
 private theorem lo7_shift_lt_test {x sh : Nat} (hsh : sh ≤ 21) :

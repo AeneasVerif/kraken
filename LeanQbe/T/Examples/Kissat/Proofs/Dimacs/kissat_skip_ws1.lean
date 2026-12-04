@@ -98,20 +98,23 @@ theorem kissat_skip_ws1_wp (Γ : Env)
                                     rw [← isWsWord_ofUInt8, ← u8_toBitVec_zext64,
                                       ← ofInt_ofBytes_take1 bs k hk_lt]
                                     assumption
-                                  exact ⟨k + 1, by omega, hk_lt, bv64_add1_eq_add_succ,
-                                    by rw [skipWs_drop_ws hk_lt hws_k, hdrop], rfl⟩
+                                  exact ⟨k + 1, by omega, hk_lt, bv64_add1_eq_add_succ, by
+                                    rw [show Dimacs.skipWs = skipWs from rfl] at hdrop ⊢
+                                    rw [skipWs_drop_ws hk_lt hws_k, hdrop], rfl⟩
                               · ftactic =>
                                   have hnw_k : isDimacsWs bs[k] = false := by
                                     rw [← isWsWord_ofUInt8, ← u8_toBitVec_zext64,
                                       ← ofInt_ofBytes_take1 bs k hk_lt]
                                     assumption
-                                  exact ⟨k, by omega, hkl, rfl,
-                                    by rw [← hdrop, skipWs_drop_stop hk_lt hnw_k], rfl⟩
+                                  exact ⟨k, by omega, hkl, rfl, by
+                                    rw [show Dimacs.skipWs = skipWs from rfl] at hdrop ⊢
+                                    rw [← hdrop, skipWs_drop_stop hk_lt hnw_k], rfl⟩
                       · ftactic =>
                           have hk_eq : k = bs.length :=
                             cursor_eq_of_not_mod_lt hbound hkl (by assumption)
-                          exact ⟨k, by omega, hkl, rfl,
-                            by rw [← hdrop, skipWs_eof hk_eq, hk_eq, List.drop_length], rfl⟩
+                          exact ⟨k, by omega, hkl, rfl, by
+                            rw [show Dimacs.skipWs = skipWs from rfl] at hdrop ⊢
+                            rw [← hdrop, skipWs_eof hk_eq, hk_eq, List.drop_length], rfl⟩
             · ftactic =>
                 have hnw : isDimacsWs bs[i0] = false := by
                   rw [← isWsWord_ofUInt8, ← u8_toBitVec_zext64,

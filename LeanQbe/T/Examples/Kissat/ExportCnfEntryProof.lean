@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.ExportCnfEntryProof0
-import LeanQbe.T.Examples.DimacsLratBridge
 import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Base
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -165,7 +164,6 @@ private theorem simplify_export_after_mem_init
         i0 ≤ cnfBytes.length ∧
         fullAlignPad work_ptr + fullM6ExtBytes + fullFixedBytes mv + nc * 40 + 136 ≤ wlen := by
       rintro ⟨mv, nc, i0, hph0, hi0, hfx0⟩
-      rw [← Examples.DimacsLratBridge.ref_parseHeader_eq cnfBytes] at hph0
       rcases hfail with hsmall | hbody
       · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at hsmall; omega
       · have hlt := hbody mv nc (cnfBytes.drop i0) hph0
@@ -196,7 +194,7 @@ private theorem simplify_export_after_mem_init
   · let hp := fullM6WorkBase work_ptr + BitVec.ofNat 64 fullM6ExtBytes
     have hph_lrat :
         parseHeader cnfBytes = some (h0.d.mv.toNat, h0.d.nc.toNat, cnfBytes.drop j) := by
-      rw [← Examples.DimacsLratBridge.ref_parseHeader_eq cnfBytes, hph0, hrest0]
+      rw [show parseHeader = Ref.parseHeader from rfl, hph0, hrest0]
     have hsub : preprocessArrs ⊆ ArrayFieldTag.all := by decide
     have hpre_nd : preprocessArrs.Nodup := preprocessArrs_nodup
     rw [ArrSet.carve preprocessArrs hsub ArrayFieldTag.all_nodup hpre_nd] at hm2

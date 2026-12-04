@@ -6,7 +6,6 @@ public import LeanQbe.T.Examples.LratBytesDimacsLemmas
 public import LeanQbe.T.FlatInterp
 public import LeanQbe.T.Examples.Kissat.Proofs.Full
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
-import LeanQbe.T.Examples.DimacsLratBridge
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.SeparationMem
@@ -270,7 +269,7 @@ theorem solveFullInterp_sound (ba : ByteArray) (fuel : UInt64)
         hEnv "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64] args m0 Q X
         Kissat.Src.Search.kissat_solve_bytes_body hlook hwf hwp fuel.toNat (r, ()) m' hrun
       obtain ⟨cnf, hparse, hunsat⟩ := hpost.2.1 hr20
-      exact ⟨cnf, by rwa [← DimacsLratBridge.ref_parseDimacs_eq_lratBytes], hunsat⟩
+      exact ⟨cnf, hparse, hunsat⟩
   · simp at h
 
 /-- End-to-end zero-axiom `BVLogicalExpr` reflection theorem backed by `interpModule` running

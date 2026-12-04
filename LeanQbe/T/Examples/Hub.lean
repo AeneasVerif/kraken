@@ -528,7 +528,6 @@ public import LeanQbe.T.Examples.Cec.Proofs.Common.ConeGate
 public import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 public import LeanQbe.T.Examples.Cec.Proofs.ConeSat
 public import LeanQbe.T.Examples.Cec.Proofs.ConeSat.CnfBridge
-public import LeanQbe.T.Examples.Cec.Proofs.ConeSat.DimacsBridge
 public import LeanQbe.T.Examples.Cec.Proofs.ConeSat.KittenBridge
 public import LeanQbe.T.Examples.Cec.Proofs.ConeSat.cec_assign_cone_vars
 public import LeanQbe.T.Examples.Cec.Proofs.ConeSat.cec_check_equiv_sat
@@ -669,7 +668,8 @@ public import LeanQbe.T.Examples.Cec.Src.HybModule
 public import LeanQbe.T.Examples.Cec.Src.Module
 public import LeanQbe.T.Examples.ChaCha
 public import LeanQbe.T.Examples.ChaChaProg
-public import LeanQbe.T.Examples.DimacsLratBridge
+public import LeanQbe.T.Examples.Dimacs.Format
+public import LeanQbe.T.Examples.Dimacs.RoundTrip
 public import LeanQbe.T.Examples.LinkRec
 public import LeanQbe.T.Examples.LitmusProgs
 public import LeanQbe.T.Examples.LitmusProgsLemmas

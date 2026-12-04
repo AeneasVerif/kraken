@@ -980,7 +980,9 @@ private theorem parse_body_skip_step {c : PlainCfg} {s st st' : PlainState}
     by rw [hst']; exact hp.cl0, by rw [hst']; exact hp.fuel_eq, by rw [hst']; exact hp.oom_eq,
     by rw [hst']; exact hp.prb_eq, by rw [hst']; exact hp.rt_eq,
     cnfVarsPos_add hp.vars_pos hcl_pos,
-    by rw [← hp.pc_eq, hsub, parseClauses, hpc1, ← hdrop]; rfl,
+    by rw [← hp.pc_eq, hsub]; dsimp only [parseClauses]
+       rw [Dimacs.parseClauses.eq_2, show Dimacs.parseClause = parseClause from rfl, hpc1,
+         ← hdrop]; rfl,
     (fun _ => by rw [shiftDownCnf_add]; exact cnf_unsat_add (hp.uns_inv rfl)),
     (fun hc => by cases hc),
     (fun vals' te' hst => by have h1 := (hp.sat_tr vals' te' hst).1; cases h1),
@@ -988,7 +990,10 @@ private theorem parse_body_skip_step {c : PlainCfg} {s st st' : PlainState}
       obtain ⟨hoom, hdisj⟩ := hp.uns_tr hut; refine ⟨hoom, Or.inr ⟨rfl, ?_⟩⟩
       rcases hdisj with ⟨hf, _⟩ | ⟨_, cnf_r, hr⟩
       · cases hf
-      · rw [hsub, parseClauses, hpc1, ← hdrop] at hr; exact parseClauses_some_of_acc hr)⟩
+      · rw [hsub] at hr; dsimp only [parseClauses] at hr
+        rw [Dimacs.parseClauses.eq_2, show Dimacs.parseClause = parseClause from rfl, hpc1,
+          ← hdrop] at hr
+        exact parseClauses_some_of_acc hr)⟩
 
 private theorem parse_body_ingest_step {c : PlainCfg} {s st st' : PlainState}
     {cnf_ptr : BitVec 64} {cnfBytes rest : List UInt8} {i0 i idx j : Nat} {accCnf : CNF Nat}
@@ -1014,7 +1019,10 @@ private theorem parse_body_ingest_step {c : PlainCfg} {s st st' : PlainState}
       (decide (r_in = 2#64)) (decide (r_in = 3#64)) st' := by
   have hsub : c.nc - i = (c.nc - (i + 1)) + 1 := by omega
   have hpc_next : parseClauses c.mv (c.nc - (i + 1)) (accCnf.add cl) (cnfBytes.drop j) =
-      parseDimacs cnfBytes := by rw [← hp.pc_eq, hsub, parseClauses, hpc1, ← hdrop]; rfl
+      parseDimacs cnfBytes := by
+    rw [← hp.pc_eq, hsub]; dsimp only [parseClauses]
+    rw [Dimacs.parseClauses.eq_2, show Dimacs.parseClause = parseClause from rfl, hpc1, ← hdrop]
+    rfl
   rcases hr_dom with rfl | rfl | rfl <;>
     refine ⟨by omega, hj, hd', hlen', hcl', hfu'.trans hp.fuel_eq, hoom'.trans hp.oom_eq,
       hprb'.trans hp.prb_eq, hrt'.trans hp.rt_eq,
@@ -1121,7 +1129,9 @@ private theorem parse_body_eof_ne {c : PlainCfg} {s st : PlainState}
       rcases (hp.uns_tr hut).2 with ⟨_, htr⟩ | ⟨_, _, hr⟩
       · rw [Nat.sub_self] at htr; cases htr
       · rw [Nat.sub_self] at hr
-        simp only [parseClauses, hne_emp, Bool.false_eq_true, ↓reduceIte] at hr; cases hr) hm
+        simp only [Dimacs.parseClauses, show Dimacs.skipWsComments = skipWsComments from rfl,
+          hne_emp, Bool.false_eq_true, ↓reduceIte] at hr
+        cases hr) hm
 
 private theorem parse_body_eof_done {c : PlainCfg} {s st : PlainState}
     {cnf_ptr : BitVec 64} {cnfBytes : List UInt8} {i0 idx j : Nat} {accCnf : CNF Nat}
@@ -1138,7 +1148,9 @@ private theorem parse_body_eof_done {c : PlainCfg} {s st : PlainState}
   have hj_len : j = cnfBytes.length := (cursor_eq_iff (by omega) (by omega)).mp heq
   have hemp : (skipWsComments (cnfBytes.drop idx)).isEmpty = true := by
     rw [← hsw, hj_len, List.drop_length]; rfl
-  have hpc_eq := hp.pc_eq; simp only [Nat.sub_self, parseClauses] at hpc_eq
+  have hpc_eq := hp.pc_eq
+  simp only [Nat.sub_self, Dimacs.parseClauses,
+    show Dimacs.skipWsComments = skipWsComments from rfl] at hpc_eq
   have hpd_some : parseDimacs cnfBytes = some accCnf := by rw [← hpc_eq]; simp [hemp]
   let sf : PlainState := { st with d_cur := cnf_ptr + BitVec.ofNat 64 j }
   have hlen_sf : sf.LengthsOk c := { hp.len_ok with vals_len := hp.len_ok.vals_len }
@@ -1201,7 +1213,10 @@ theorem plain_parse_body_wp (Γ : Env)
             (fun vals' te' hst => by cases (hp.sat_tr vals' te' hst).1)
             (fun hut => by rcases (hp.uns_tr hut).2 with ⟨hf, _⟩ | ⟨_, _, hr⟩
                            · cases hf
-                           · rw [hsub_eq, parseClauses, hpc1] at hr; cases hr)
+                           · rw [hsub_eq] at hr; dsimp only [parseClauses] at hr
+                             rw [Dimacs.parseClauses.eq_2,
+                               show Dimacs.parseClause = parseClause from rfl, hpc1] at hr
+                             cases hr)
             (plain_dimacs_to_mem hm')
       | some p =>
         rcases p with ⟨cl, rest⟩; intro j m' hcl_pos _ hj hdrop hm'; pi_steps

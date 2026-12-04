@@ -16,7 +16,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_preprocess
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.SolveBytesHelpers
-import LeanQbe.T.Examples.DimacsLratBridge
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Base
 import LeanQbe.T.Logic.FrameCalc
@@ -165,7 +164,10 @@ private theorem parseClauseAux_vars_pos :
       ∀ l ∈ cl.literals, 1 ≤ l.1
   | 0, _, _, _, _, _, _, h => by cases h
   | fuel + 1, mv, acc, bs, cl, rest, hacc, h => by
-    unfold parseClauseAux at h
+    dsimp only [parseClauseAux] at h
+    rw [Dimacs.parseClauseAux.eq_2,
+      show Dimacs.skipWsComments = skipWsComments from rfl,
+      show Dimacs.parseNat = parseNat from rfl] at h
     cases hs : skipWsComments bs with
     | nil => simp [hs] at h
     | cons b bs' =>
@@ -214,13 +216,15 @@ private theorem parseClauses_vars_pos {mv : Nat} :
     ∀ {nc : Nat} {acc : CNF Nat} {bs : List UInt8} {cnf : CNF Nat},
       CnfVarsPos acc → parseClauses mv nc acc bs = some cnf → CnfVarsPos cnf
   | 0, acc, bs, cnf, hacc, h => by
-    unfold parseClauses at h
+    dsimp only [parseClauses] at h
+    rw [Dimacs.parseClauses.eq_1, show Dimacs.skipWsComments = skipWsComments from rfl] at h
     by_cases he : (skipWsComments bs).isEmpty
     · simp only [he, ↓reduceIte, Option.some.injEq] at h
       exact h ▸ hacc
     · simp [he] at h
   | nc + 1, acc, bs, cnf, hacc, h => by
-    unfold parseClauses at h
+    dsimp only [parseClauses] at h
+    rw [Dimacs.parseClauses.eq_2, show Dimacs.parseClause = parseClause from rfl] at h
     cases hc : parseClause mv bs with
     | none => simp [hc] at h
     | some p =>
@@ -808,7 +812,7 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
       cnf_ptr cnfBytes i0 h ext vs :=
     { m6 := hm6, bounds := hpb, lens := Proofs.Full.arrLensOk_sub hsub hlen
       cend_eq := rfl, cnf_fit := hcfit, i0_le := hi0_le
-      header_ok := (Examples.DimacsLratBridge.ref_parseHeader_eq cnfBytes).trans hph
+      header_ok := hph
       cur_vars_eq := hcv, d_cur_eq := hdcur, cur_level_zero := hcl0, trail_end_zero := hte0
       propagated_zero := hprop0, arena_len_zero := hal0, oom_zero := hoom0
       probing_zero := hprb0, inconsistent_zero := hinc0
@@ -877,7 +881,6 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
     · ftactic =>
         have hp20 : pb = 20#64 := ‹_›
         obtain ⟨F0, hparse0, hunsat0⟩ := hpst.r20_unsat hp20
-        rw [Examples.DimacsLratBridge.ref_parseDimacs_eq_lratBytes] at hparse0
         refine call_emit_triv hTriv hcap (hp := hp) (h := h1) (ext := ext1) (vs := vs1)
           (cnf_ptr := cnf_ptr) (cnfBytes := cnfBytes) (old_len := 0#64) (R := R)
           (by dsimp only [SearchPrepMem]; framecalc using hm1_full) fun r m2 ha hb => ?_
@@ -907,7 +910,6 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
           · exact absurd rfl ‹_›
         obtain ⟨cnfIn, hparse_in, hsp_p, hcl1⟩ := hpst.r1_inv hp1
         obtain ⟨F_cur1, hw1⟩ := hsp_p
-        rw [Examples.DimacsLratBridge.ref_parseDimacs_eq_lratBytes] at hparse_in
         have hcnf_pos : CnfVarsPos cnfIn := parseDimacs_vars_pos hparse_in
         have hnot_ut := hnot_ut_of (by decide) hp1
         have e_ar : vs1.arena = vs1_sub.arena := Proofs.Full.patchArr_mem (a := .arena) (by decide)

@@ -230,7 +230,7 @@ theorem parseClauseAux_vars_pos {fuel mv : Nat} {acc : List (Literal Nat)}
     (h : parseClauseAux fuel mv acc bs = some (cl, rest)) :
     ∀ lit ∈ cl.literals, 1 ≤ lit.1 := by
   induction fuel generalizing acc bs with
-  | zero => simp [parseClauseAux] at h
+  | zero => simp [Dimacs.parseClauseAux] at h
   | succ fuel ih =>
     rw [parseClauseAux_eq_nextLitPure] at h
     cases hn : nextLitPure mv bs with
@@ -308,13 +308,13 @@ theorem parseClauses_some_of_acc {mv k : Nat} {bs : List UInt8}
     ∃ cnf2, parseClauses mv k acc2 bs = some cnf2 := by
   induction k generalizing bs acc1 acc2 with
   | zero =>
-    simp only [parseClauses] at h ⊢
+    simp only [Dimacs.parseClauses] at h ⊢
     split at h
     · exact ⟨acc2, by simp_all⟩
     · cases h
   | succ k ih =>
-    simp only [parseClauses] at h ⊢
-    cases hpc : parseClause mv bs with
+    simp only [Dimacs.parseClauses] at h ⊢
+    cases hpc : Dimacs.parseClause mv bs with
     | none => rw [hpc] at h; cases h
     | some p =>
       rcases p with ⟨cl, rest⟩

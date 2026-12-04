@@ -127,6 +127,7 @@ theorem kissat_skip_ws_comments_wp (Γ : Env)
                                 ftactic =>
                                   refine ⟨k + 1, Nat.le_refl _, hk_lt,
                                     bv64_add1_eq_add_succ, ?_, rfl⟩
+                                  rw [show Dimacs.skipWsCommentsAux = skipWsCommentsAux from rfl]
                                   rw [skipWsComments_drop_comment hk_lt hc99, hdrop]
                             · subst hr_eq; subst hmr
                               rw [Blocks.get_here]; dsimp only
@@ -142,6 +143,8 @@ theorem kissat_skip_ws_comments_wp (Γ : Env)
                                       bv64_add1_eq_add_succ, ?_, rfl⟩
                                     have hs := skipWsCommentsAux_true_step hk'_lt
                                     simp only [hc10, ↓reduceIte] at hs
+                                    rw [show Dimacs.skipWsCommentsAux =
+                                      skipWsCommentsAux from rfl] at hdrop'
                                     rw [hs, hdrop']
                                 · ftactic =>
                                     have hk'_lt : k' < bs.length :=
@@ -157,11 +160,15 @@ theorem kissat_skip_ws_comments_wp (Γ : Env)
                                       bv64_add1_eq_add_succ, ?_, rfl⟩
                                     have hs := skipWsCommentsAux_true_step hk'_lt
                                     simp only [hne10, ↓reduceIte] at hs
+                                    rw [show Dimacs.skipWsCommentsAux =
+                                      skipWsCommentsAux from rfl] at hdrop' ⊢
                                     rw [hs, hdrop']
                                 · ftactic =>
                                     have hk'_eq : k' = bs.length :=
                                       cursor_eq_of_not_mod_lt hbound hk'l (by assumption)
                                     refine ⟨k', by omega, hk'l, rfl, ?_, rfl⟩
+                                    rw [show Dimacs.skipWsCommentsAux =
+                                      skipWsCommentsAux from rfl] at hdrop'
                                     rw [← hdrop', skipWsCommentsAux_true_eof hk'_eq,
                                       skipWsComments_eof hk'_eq]
                       · ftactic =>

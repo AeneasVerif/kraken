@@ -115,6 +115,8 @@ theorem kissat_read_nat_wp (Γ : Env)
                                     assumption
                                   have heq := parseDigitsAux_digit_step (acc := acc) hk_lt hdig_k
                                   simp only [hacc', ↓reduceIte] at heq
+                                  rw [show Dimacs.parseDigitsAux =
+                                    parseDigitsAux from rfl] at hpd hparse0
                                   rw [heq] at hpd
                                   rw [hparse0, ← hpd] at hQ; dsimp only at hQ; exact hQ
                               · ftactic =>
@@ -136,6 +138,8 @@ theorem kissat_read_nat_wp (Γ : Env)
                                       ← ofInt_ofBytes_take1 bs k hk_lt]; rfl
                                   · have heq := parseDigitsAux_digit_step (acc := acc) hk_lt hdig_k
                                     simp only [hlt_b, ↓reduceIte] at heq
+                                    rw [show Dimacs.parseDigitsAux =
+                                      parseDigitsAux from rfl] at hpd ⊢
                                     rw [← heq, hpd]
                               · ftactic =>
                                   have hnd_k : isDimacsDigit bs[k] = false := by
@@ -153,12 +157,16 @@ theorem kissat_read_nat_wp (Γ : Env)
                                             assumption
                                           refine ⟨k, acc, bs.drop k, by omega, hkl, hacc, rfl,
                                             rfl, ?_, rfl, rfl⟩
+                                          rw [show Dimacs.parseDigitsAux =
+                                      parseDigitsAux from rfl] at hpd ⊢
                                           rw [← hpd, parseDigitsAux_ws_stop hk_lt hnd_k hws_k]
                                       · ftactic =>
                                           have hnw_k : isDimacsWs bs[k] = false := by
                                             rw [← isWsWord_ofUInt8, ← u8_toBitVec_zext64,
                                               ← ofInt_ofBytes_take1 bs k hk_lt]
                                             assumption
+                                          rw [show Dimacs.parseDigitsAux =
+                                    parseDigitsAux from rfl] at hpd hparse0
                                           rw [parseDigitsAux_other_fail hk_lt hnd_k hnw_k] at hpd
                                           rw [hparse0, ← hpd] at hQ; dsimp only at hQ; exact hQ
                       · ftactic =>
@@ -166,6 +174,7 @@ theorem kissat_read_nat_wp (Γ : Env)
                             cursor_eq_of_not_mod_lt hbound hkl (by assumption)
                           refine ⟨k, acc, [], by omega, hkl, hacc, rfl, rfl, ?_,
                             by rw [hk_eq, List.drop_length], rfl⟩
+                          rw [show Dimacs.parseDigitsAux = parseDigitsAux from rfl] at hpd ⊢
                           rw [← hpd, parseDigitsAux_eof hk_eq]
             · ftactic =>
                 have hnd : isDimacsDigit bs[i0] = false := by

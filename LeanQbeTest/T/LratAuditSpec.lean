@@ -185,13 +185,14 @@ def cnfEmpty : CNF Nat := CNF.empty
 
 theorem cnfEmpty_dimacs_eq :
     encodeDimacs cnfEmpty = [112, 32, 99, 110, 102, 32, 48, 32, 48, 10] := by
-  simp [cnfEmpty, encodeDimacs, cnfMaxVar, natToBytes, natToBytesAux, CNF.empty]
+  simp [cnfEmpty, encodeDimacs, cnfMaxVar, natToBytes, natToBytesAux,
+    Examples.Dimacs.natToBytesAux, CNF.empty]
 
 theorem nvBytesCnf_dimacs_eq :
     encodeDimacs nvBytesCnf =
       [112, 32, 99, 110, 102, 32, 49, 32, 50, 10, 49, 32, 48, 10, 45, 49, 32, 48, 10] := by
   simp [nvBytesCnf, encodeDimacs, cnfMaxVar, encodeDimacsClause, encodeDimacsLit,
-    natToBytes, natToBytesAux, CNF.empty, CNF.add]
+    natToBytes, natToBytesAux, Examples.Dimacs.natToBytesAux, CNF.empty, CNF.add]
 
 /-! ## 5. Logical Foundations Audit (`#print axioms`) -/
 

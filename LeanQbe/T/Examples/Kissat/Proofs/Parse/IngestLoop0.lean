@@ -473,7 +473,10 @@ private structure Loop0State (accCnf : CNF Nat) (F_cur : List (List Nat))
 private theorem parseClauseAux_err {k mv : Nat} {acc : List (Literal Nat)} {bs : List UInt8}
     (hnl : Dimacs.nextLitPure mv bs = .err) :
     parseClauseAux (k + 1) mv acc bs = none := by
-  unfold parseClauseAux
+  dsimp only [parseClauseAux]
+  rw [Dimacs.parseClauseAux.eq_2,
+    show Dimacs.skipWsComments = skipWsComments from rfl,
+    show Dimacs.parseNat = parseNat from rfl]
   unfold Dimacs.nextLitPure at hnl
   split <;> rename_i hskip
   · rfl

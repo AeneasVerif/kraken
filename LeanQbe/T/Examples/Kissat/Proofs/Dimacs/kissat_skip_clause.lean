@@ -82,6 +82,7 @@ theorem kissat_skip_clause_wp (Γ : Env)
             c0_hcall hNL
             · refine ⟨{ d with cur := cnf_ptr + BitVec.ofNat 64 j, val := curVal },
                 cnf_ptr, bs, j, R, rfl, rfl, hbound, hjl, hmL, ?_⟩
+              rw [show Dimacs.parseClauseAux = parseClauseAux from rfl] at hpc
               rw [parseClauseAux_eq_nextLitPure] at hpc
               cases hn : nextLitPure d.mv.toNat (bs.drop j) with
               | err =>

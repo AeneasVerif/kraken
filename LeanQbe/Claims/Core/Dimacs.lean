@@ -2,8 +2,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Examples.LratBytes
-public import LeanQbe.T.Examples.DimacsLratBridge
-public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsRoundTrip
+public import LeanQbe.T.Examples.Dimacs.RoundTrip
 
 /-!
 # ASCII DIMACS CNF Decoder & Round-Trip TCB (`LeanQbe/Claims/Core/Dimacs.lean`)
@@ -150,19 +149,18 @@ end KeyDefinitions
 (`Kissat.Ref.parseDimacs` and `LratBytes.parseDimacs`). -/
 theorem ref_parseDimacs_eq_lratBytes (bs : List UInt8) :
     Kissat.Ref.parseDimacs bs = LratBytes.parseDimacs bs :=
-  DimacsLratBridge.ref_parseDimacs_eq_lratBytes bs
+  rfl
 
 /-- Exact round-trip: `LratBytes.parseDimacs (encodeDimacs cnf) = some cnf` for every
 `ValidDimacsCnf cnf`. -/
 theorem parseDimacs_encodeDimacs {cnf : CNF Nat} (h : LratBytes.ValidDimacsCnf cnf) :
     LratBytes.parseDimacs (LratBytes.encodeDimacs cnf) = some cnf :=
-  LratBytes.parseDimacs_encodeDimacs h
+  LeanQbe.T.Examples.Dimacs.parseDimacs_encodeDimacs h
 
 /-- Exact round-trip corollary for `Kissat.Ref.parseDimacs`. -/
 theorem ref_parseDimacs_encodeDimacs {cnf : CNF Nat} (h : LratBytes.ValidDimacsCnf cnf) :
-    Kissat.Ref.parseDimacs (LratBytes.encodeDimacs cnf) = some cnf := by
-  rw [ref_parseDimacs_eq_lratBytes]
-  exact parseDimacs_encodeDimacs h
+    Kissat.Ref.parseDimacs (LratBytes.encodeDimacs cnf) = some cnf :=
+  LeanQbe.T.Examples.Dimacs.parseDimacs_encodeDimacs h
 
 /-! ## Concrete Non-Vacuity Witnesses -/
 

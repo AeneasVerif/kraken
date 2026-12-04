@@ -135,12 +135,19 @@ theorem bv_lit_sign_zero_iff {l : Nat} (hl : l < 2 * dimacsBound) :
 
 /-! ## 2. Pure DIMACS parser bounds & stepping helpers -/
 
+private theorem dimacs_isDimacsWs_eq : Dimacs.isDimacsWs = isDimacsWs := rfl
+private theorem dimacs_isDimacsDigit_eq : Dimacs.isDimacsDigit = isDimacsDigit := rfl
+private theorem dimacs_dimacsBound_eq : Dimacs.dimacsBound = dimacsBound := rfl
+private theorem dimacs_skipWsComments_eq : Dimacs.skipWsComments = skipWsComments := rfl
+private theorem dimacs_parseNat_eq : Dimacs.parseNat = parseNat := rfl
+
 theorem skipWsCommentsAux_true_cons (c : UInt8) (bs : List UInt8) :
     skipWsCommentsAux true (c :: bs) =
       if c = 10 then skipWsCommentsAux false bs else skipWsCommentsAux true bs := by
   by_cases h : c = 10
   · subst h; rfl
-  · simp only [h, ↓reduceIte]; rw [skipWsCommentsAux.eq_3]; exact h
+  · simp only [h, ↓reduceIte]; dsimp only [skipWsCommentsAux]
+    rw [Dimacs.skipWsCommentsAux.eq_3]; exact h
 
 theorem skipWsCommentsAux_false_cons (b : UInt8) (bs : List UInt8) :
     skipWsCommentsAux false (b :: bs) =
@@ -150,7 +157,7 @@ theorem skipWsCommentsAux_false_cons (b : UInt8) (bs : List UInt8) :
 private theorem skipWsCommentsAux_length_le (inC : Bool) (bs : List UInt8) :
     (skipWsCommentsAux inC bs).length ≤ bs.length := by
   induction bs generalizing inC with
-  | nil => cases inC <;> simp [skipWsCommentsAux]
+  | nil => cases inC <;> simp [skipWsCommentsAux, Dimacs.skipWsCommentsAux]
   | cons b bs ih =>
     cases inC
     · rw [skipWsCommentsAux_false_cons]; grind
@@ -188,29 +195,32 @@ theorem skipWsCommentsAux_true_step {bs : List UInt8} {k : Nat} (hk : k < bs.len
   rw [drop_eq_cons_of_lt hk]
   by_cases h10 : bs[k] = 10
   · simp only [h10, ↓reduceIte]; rfl
-  · simp only [h10, ↓reduceIte]; symm; exact skipWsCommentsAux.eq_3 _ _ h10
+  · simp only [h10, ↓reduceIte]; symm
+    dsimp only [skipWsCommentsAux]; exact Dimacs.skipWsCommentsAux.eq_3 _ _ h10
 
 theorem skipWsCommentsAux_true_eof {bs : List UInt8} {k : Nat} (hk : k = bs.length) :
     skipWsCommentsAux true (bs.drop k) = [] := by
-  subst hk; simp [skipWsCommentsAux]
+  subst hk; simp [skipWsCommentsAux, Dimacs.skipWsCommentsAux]
 
 theorem skipWsComments_eof {bs : List UInt8} {k : Nat} (hk : k = bs.length) :
     skipWsComments (bs.drop k) = [] := by
-  subst hk; simp [skipWsComments, skipWsCommentsAux]
+  subst hk; simp [skipWsComments, skipWsCommentsAux, Dimacs.skipWsCommentsAux]
 
 theorem skipWs_eof {bs : List UInt8} {k : Nat} (hk : k = bs.length) :
     skipWs (bs.drop k) = [] := by
-  subst hk; simp [skipWs]
+  subst hk; simp [skipWs, Dimacs.skipWs]
 
 theorem skipWs_drop_ws {bs : List UInt8} {k : Nat}
     (hk : k < bs.length) (hws : isDimacsWs bs[k] = true) :
     skipWs (bs.drop (k + 1)) = skipWs (bs.drop k) := by
-  rw [drop_eq_cons_of_lt hk]; simp [skipWs, hws]
+  rw [drop_eq_cons_of_lt hk]
+  simp [skipWs, Dimacs.skipWs, dimacs_isDimacsWs_eq, hws]
 
 theorem skipWs_drop_stop {bs : List UInt8} {k : Nat}
     (hk : k < bs.length) (hnw : isDimacsWs bs[k] = false) :
     skipWs (bs.drop k) = bs.drop k := by
-  rw [drop_eq_cons_of_lt hk]; simp [skipWs, hnw]
+  rw [drop_eq_cons_of_lt hk]
+  simp [skipWs, Dimacs.skipWs, dimacs_isDimacsWs_eq, hnw]
 
 theorem skipWs1_eof {bs : List UInt8} {k : Nat} (hk : k = bs.length) :
     skipWs1 (bs.drop k) = none := by
@@ -228,7 +238,7 @@ theorem skipWs1_cons_nonws {bs : List UInt8} {k : Nat}
 
 theorem parseDigitsAux_eof {acc : Nat} {bs : List UInt8} {k : Nat} (hk : k = bs.length) :
     parseDigitsAux acc (bs.drop k) = some (acc, []) := by
-  subst hk; simp [parseDigitsAux]
+  subst hk; simp [parseDigitsAux, Dimacs.parseDigitsAux]
 
 theorem parseDigitsAux_digit_step {acc : Nat} {bs : List UInt8} {k : Nat}
     (hk : k < bs.length) (hd : isDimacsDigit bs[k] = true) :
@@ -236,17 +246,23 @@ theorem parseDigitsAux_digit_step {acc : Nat} {bs : List UInt8} {k : Nat}
       if acc * 10 + (bs[k].toNat - 48) < dimacsBound then
         parseDigitsAux (acc * 10 + (bs[k].toNat - 48)) (bs.drop (k + 1))
       else none := by
-  rw [drop_eq_cons_of_lt hk]; simp [parseDigitsAux, hd]
+  rw [drop_eq_cons_of_lt hk]; dsimp only [parseDigitsAux]
+  rw [Dimacs.parseDigitsAux.eq_2, dimacs_isDimacsDigit_eq, dimacs_dimacsBound_eq]
+  simp [hd]
 
 theorem parseDigitsAux_ws_stop {acc : Nat} {bs : List UInt8} {k : Nat}
     (hk : k < bs.length) (hd : isDimacsDigit bs[k] = false) (hws : isDimacsWs bs[k] = true) :
     parseDigitsAux acc (bs.drop k) = some (acc, bs.drop k) := by
-  rw [drop_eq_cons_of_lt hk]; simp [parseDigitsAux, hd, hws]
+  rw [drop_eq_cons_of_lt hk]
+  simp [parseDigitsAux, Dimacs.parseDigitsAux, dimacs_isDimacsDigit_eq, dimacs_isDimacsWs_eq,
+    hd, hws]
 
 theorem parseDigitsAux_other_fail {acc : Nat} {bs : List UInt8} {k : Nat}
     (hk : k < bs.length) (hd : isDimacsDigit bs[k] = false) (hnw : isDimacsWs bs[k] = false) :
     parseDigitsAux acc (bs.drop k) = none := by
-  rw [drop_eq_cons_of_lt hk]; simp [parseDigitsAux, hd, hnw]
+  rw [drop_eq_cons_of_lt hk]
+  simp [parseDigitsAux, Dimacs.parseDigitsAux, dimacs_isDimacsDigit_eq, dimacs_isDimacsWs_eq,
+    hd, hnw]
 
 theorem bv64_digit_sub48 (b : UInt8) (hd : isDimacsDigit b = true) :
     BitVec.ofNat 64 b.toNat - 48#64 = BitVec.ofNat 64 (b.toNat - 48) := by
@@ -376,8 +392,19 @@ theorem parseDigitsAux_lt_bound {acc : Nat} {bs : List UInt8} {v : Nat} {rest : 
     (hacc : acc < dimacsBound) (h : parseDigitsAux acc bs = some (v, rest)) :
     v < dimacsBound := by
   induction bs generalizing acc with
-  | nil => simp [parseDigitsAux] at h; obtain ⟨rfl, _⟩ := h; exact hacc
-  | cons b bs ih => simp only [parseDigitsAux] at h; grind
+  | nil => simp [parseDigitsAux, Dimacs.parseDigitsAux] at h; obtain ⟨rfl, _⟩ := h; exact hacc
+  | cons b bs ih =>
+    dsimp only [parseDigitsAux] at h
+    rw [Dimacs.parseDigitsAux.eq_2, dimacs_isDimacsDigit_eq, dimacs_isDimacsWs_eq,
+      dimacs_dimacsBound_eq] at h
+    by_cases hd : isDimacsDigit b
+    · simp only [hd, ↓reduceIte] at h; split at h
+      · exact ih ‹_› h
+      · cases h
+    · simp only [hd, Bool.false_eq_true, ↓reduceIte] at h
+      split at h
+      · simp at h; obtain ⟨rfl, _⟩ := h; exact hacc
+      · cases h
 
 theorem parseNat_lt_bound {bs : List UInt8} {v : Nat} {rest : List UInt8}
     (h : parseNat bs = some (v, rest)) : v < dimacsBound := by
@@ -395,7 +422,19 @@ theorem parseNat_lt_bound {bs : List UInt8} {v : Nat} {rest : List UInt8}
 private theorem parseDigitsAux_length_le {acc : Nat} {bs : List UInt8} {v : Nat}
     {rest : List UInt8} (h : parseDigitsAux acc bs = some (v, rest)) :
     rest.length ≤ bs.length := by
-  induction bs generalizing acc <;> grind [parseDigitsAux]
+  induction bs generalizing acc with
+  | nil =>
+    simp [parseDigitsAux, Dimacs.parseDigitsAux] at h
+    obtain ⟨_, rfl⟩ := h; exact Nat.le_refl _
+  | cons b bs ih =>
+    dsimp only [parseDigitsAux] at h
+    rw [Dimacs.parseDigitsAux.eq_2, dimacs_isDimacsDigit_eq, dimacs_isDimacsWs_eq] at h
+    by_cases hd : isDimacsDigit b
+    · simp only [hd, ↓reduceIte] at h; split at h
+      · exact Nat.le_trans (ih h) (Nat.le_succ _)
+      · cases h
+    · by_cases hws : isDimacsWs b <;>
+        simp only [hd, hws, Bool.false_eq_true, ↓reduceIte] at h <;> cases h; exact Nat.le_refl _
 
 theorem parseNat_length_lt {bs : List UInt8} {v : Nat} {rest : List UInt8}
     (h : parseNat bs = some (v, rest)) : rest.length < bs.length := by
@@ -484,10 +523,12 @@ private theorem parseClauseAux_succ_pos' {fuel mv : Nat} {acc : List (Literal Na
         if 1 ≤ v && v ≤ mv then parseClauseAux fuel mv ((v, true) :: acc) rest' else none
       | none => none := by
   have := hb
-  simp only [parseClauseAux, hsw]
-  rcases parseNat (b :: tail) with _ | ⟨v, rest'⟩
-  · simp
-  · cases v <;> simp
+  dsimp only [parseClauseAux]
+  rw [Dimacs.parseClauseAux.eq_2, dimacs_skipWsComments_eq, dimacs_parseNat_eq, hsw]
+  split
+  · cases ‹_ = []›
+  · exact absurd (List.cons.inj ‹_›).1 hb
+  · cases ‹b :: tail = _ :: _›; rfl
 
 theorem parseClauseAux_eq_nextLitPure (fuel mv : Nat) (acc : List (Literal Nat))
     (bs : List UInt8) :
@@ -497,11 +538,15 @@ theorem parseClauseAux_eq_nextLitPure (fuel mv : Nat) (acc : List (Literal Nat))
       | .endClause rest' => some (CNF.Clause.ofLiterals acc.reverse, rest')
       | .lit l rest' => parseClauseAux fuel mv (kissatLitToDimacsLiteral l :: acc) rest' := by
   cases hsw : skipWsComments bs with
-  | nil => simp [parseClauseAux, nextLitPure, hsw]
+  | nil =>
+    dsimp only [parseClauseAux]
+    simp [Dimacs.parseClauseAux, dimacs_skipWsComments_eq, nextLitPure, hsw]
   | cons b tail =>
     by_cases hb : b = 45
     · subst hb
-      simp only [parseClauseAux, nextLitPure, hsw, beq_self_eq_true, ↓reduceIte]
+      dsimp only [parseClauseAux]
+      rw [Dimacs.parseClauseAux.eq_2, dimacs_skipWsComments_eq, dimacs_parseNat_eq, hsw]
+      simp only [nextLitPure, hsw, beq_self_eq_true, ↓reduceIte]
       cases hpn : parseNat tail with
       | none => rfl
       | some p =>
@@ -552,7 +597,7 @@ theorem parseClauseAux_vars_pos {fuel mv : Nat} {acc : List (Literal Nat)} {bs :
     (hacc : ∀ lit ∈ acc, 1 ≤ lit.1) (h : parseClauseAux fuel mv acc bs = some (cl, rest)) :
     ∀ lit ∈ cl.literals, 1 ≤ lit.1 := by
   induction fuel generalizing acc bs with
-  | zero => simp [parseClauseAux] at h
+  | zero => simp [parseClauseAux, Dimacs.parseClauseAux] at h
   | succ f ih =>
     rw [parseClauseAux_eq_nextLitPure] at h
     cases hn : nextLitPure mv bs <;>

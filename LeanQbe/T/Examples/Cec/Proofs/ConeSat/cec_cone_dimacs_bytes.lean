@@ -10,7 +10,6 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.bv_lit_bytes
 public import LeanQbe.T.Examples.Cec.Src.ConeSat
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.ConeSat.CnfBridge
-import LeanQbe.T.Examples.Cec.Proofs.ConeSat.DimacsBridge
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.TailrecLoop

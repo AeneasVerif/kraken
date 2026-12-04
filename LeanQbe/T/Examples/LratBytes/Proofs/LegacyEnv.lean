@@ -175,7 +175,7 @@ public theorem nvBytesCnf_valid : ValidDimacsCnf nvBytesCnf := by
 public theorem nvDimacsBytes_eq : nvDimacsBytes =
     [112, 32, 99, 110, 102, 32, 49, 32, 50, 10, 49, 32, 48, 10, 45, 49, 32, 48, 10] := by
   simp [nvDimacsBytes, nvBytesCnf, encodeDimacs, cnfMaxVar, encodeDimacsClause,
-    encodeDimacsLit, natToBytes, natToBytesAux, CNF.empty, CNF.add]
+    encodeDimacsLit, natToBytes, natToBytesAux, Dimacs.natToBytesAux, CNF.empty, CNF.add]
 
 @[simp] public theorem nvDimacsBytes_length : nvDimacsBytes.length = 19 := by
   rw [nvDimacsBytes_eq]; rfl
@@ -367,7 +367,7 @@ public theorem nvRatDimacsBytes_eq : nvRatDimacsBytes =
      49, 32, 50, 32, 48, 10,
      49, 32, 45, 50, 32, 48, 10] := by
   simp [nvRatDimacsBytes, nvRatCnf, encodeDimacs, cnfMaxVar, encodeDimacsClause,
-    encodeDimacsLit, natToBytes, natToBytesAux, CNF.empty, CNF.add]
+    encodeDimacsLit, natToBytes, natToBytesAux, Dimacs.natToBytesAux, CNF.empty, CNF.add]
 
 public theorem nvRatAcceptBytes_eq : nvRatAcceptBytes =
     [0x61, 14, 3, 0, 11, 2, 4, 13, 6, 8, 0, 0x61, 16, 0, 14, 10, 12, 0] := by

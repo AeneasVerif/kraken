@@ -31,10 +31,19 @@ public theorem parseDigitsAux_lt_bound {acc : Nat} {bs : List UInt8} {v : Nat} {
     (hacc : acc < dimacsBound) (h : parseDigitsAux acc bs = some (v, rest)) :
     v < dimacsBound := by
   induction bs generalizing acc with
-  | nil => simp [parseDigitsAux] at h; obtain ⟨rfl, _⟩ := h; exact hacc
+  | nil => simp [Dimacs.parseDigitsAux] at h; obtain ⟨rfl, _⟩ := h; exact hacc
   | cons b bs ih =>
-    simp only [parseDigitsAux] at h
-    grind
+    dsimp only [parseDigitsAux] at h
+    rw [Dimacs.parseDigitsAux.eq_2] at h
+    by_cases hd : Dimacs.isDimacsDigit b
+    · simp only [hd, ↓reduceIte] at h
+      split at h
+      · exact ih ‹_› h
+      · cases h
+    · simp only [hd, Bool.false_eq_true, ↓reduceIte] at h
+      split at h
+      · simp at h; obtain ⟨rfl, _⟩ := h; exact hacc
+      · cases h
 
 public theorem parseNat_lt_bound {bs : List UInt8} {v : Nat} {rest : List UInt8}
     (h : parseNat bs = some (v, rest)) : v < dimacsBound := by

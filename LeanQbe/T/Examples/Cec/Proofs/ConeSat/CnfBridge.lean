@@ -6,9 +6,11 @@ module
 
 public import Std.Sat.CNF
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
+public import LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 public import LeanQbe.T.Examples.Cec.Spec.Core
 public import LeanQbe.T.Examples.Cec.Spec.ConeSat.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
+import LeanQbe.T.Examples.Dimacs.RoundTrip
 
 /-!
 # Soundness & Clause-Bound Bridge for `coneCnf1` (`Cec.Proofs.ConeSat.CnfBridge`)
@@ -18,8 +20,8 @@ Proves `coneCnf1_unsat_sound` (`m3`): from `NewAigInv`, `ConeBufValid`, `ConeAss
 `∀ ρ : Nat → Bool, ng.evalLit ρ lhs = ng.evalLit ρ rhs` using the canonical 1-based
 witness assignment `β v := ng.evalNode ρ (l2n[v - 1]?.getD 0#32).toNat`.
 
-Also exports `ConePartialMap` lookup/round-trip helpers and `coneCnfClauses1` literal/length
-bounds shared by `DimacsBridge` and `KittenBridge`.
+Also exports `ConePartialMap` lookup/round-trip helpers, `coneCnfClauses1` literal/length
+bounds shared by `cec_cone_dimacs_bytes` and `KittenBridge`, and byte-count length bridges.
 -/
 
 set_option autoImplicit false
@@ -546,5 +548,189 @@ public theorem coneCnfClauses1_lit_bounds
       · rcases hl with rfl | rfl
         · exact dimacsLitOf0_xor1_bounds (by omega)
         · exact dimacsLitOf0_xor1_bounds (by omega)
+
+/-! ## 6. DIMACS Length & Byte-Serialization Equalities -/
+
+section DimacsLengths
+open LeanQbe.T.Examples.LratBytes
+open LeanQbe.T.Examples.Bitblast.Ref.Tseitin
+
+private theorem lrat_natToBytes_eq : natToBytes = Dimacs.natToBytes := rfl
+private theorem lrat_encodeDimacsClause_eq :
+    encodeDimacsClause = Dimacs.encodeDimacsClause := rfl
+private theorem lrat_encodeDimacsLit_eq : encodeDimacsLit = Dimacs.encodeDimacsLit := rfl
+
+public theorem decLenNat_eq_natToBytes_length (n : Nat) :
+    decLenNat n = (natToBytes n).length := by
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    unfold decLenNat
+    by_cases h10 : n < 10
+    · simp only [h10, ↓reduceIte, lrat_natToBytes_eq, Dimacs.natToBytes_lt_10 h10,
+        List.length_singleton]
+    · simp only [h10, ↓reduceIte, lrat_natToBytes_eq,
+        Dimacs.natToBytes_ge_10 (Nat.le_of_not_lt h10), List.length_append, List.length_singleton]
+      rw [← lrat_natToBytes_eq, ih (n / 10) (Nat.div_lt_self (by omega) (by decide)), Nat.add_comm]
+
+public theorem litToDimacs_ofNat {loc : Nat} (hloc : loc < 2 ^ 32) :
+    litToDimacs (UInt32.ofBitVec (BitVec.ofNat 32 loc)) = dimacsLitOf0 loc := by
+  unfold litToDimacs dimacsLitOf0
+  have hto : (UInt32.ofBitVec (BitVec.ofNat 32 loc)).toNat = loc := by
+    change (BitVec.ofNat 32 loc).toNat = loc
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hloc]
+  have hlsr : (UInt32.ofBitVec (BitVec.ofNat 32 loc) >>> 1).toNat = loc / 2 := by
+    rw [UInt32.toNat_shiftRight, show (1 : UInt32).toNat = 1 from rfl,
+      Nat.mod_eq_of_lt (by decide : 1 < 32), Nat.shiftRight_eq_div_pow, Nat.pow_one, hto]
+  have hand : (UInt32.ofBitVec (BitVec.ofNat 32 loc) &&& 1 == 0) = (loc % 2 == 0) := by
+    have ha : (UInt32.ofBitVec (BitVec.ofNat 32 loc) &&& (1 : UInt32)).toNat = loc % 2 := by
+      rw [UInt32.toNat_and, show (1 : UInt32).toNat = 1 from rfl, Nat.and_one_is_mod, hto]
+    rcases Nat.mod_two_eq_zero_or_one loc with hm | hm
+    · have hz : UInt32.ofBitVec (BitVec.ofNat 32 loc) &&& (1 : UInt32) = 0 := by
+        apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
+        change (UInt32.ofBitVec (BitVec.ofNat 32 loc) &&& (1 : UInt32)).toNat = 0
+        rw [ha, hm]
+      rw [hz, hm]; decide
+    · have h1 : UInt32.ofBitVec (BitVec.ofNat 32 loc) &&& (1 : UInt32) = 1 := by
+        apply UInt32.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
+        change (UInt32.ofBitVec (BitVec.ofNat 32 loc) &&& (1 : UInt32)).toNat = 1
+        rw [ha, hm]
+      rw [h1, hm]; decide
+  rw [hlsr, hand]
+
+public theorem litBytesNat_eq_encodeDimacsLit_length (loc : Nat) :
+    litBytesNat loc = (encodeDimacsLit (dimacsLitOf0 loc)).length := by
+  unfold litBytesNat encodeDimacsLit dimacsLitOf0
+  rw [decLenNat_eq_natToBytes_length (loc / 2 + 1)]
+  rcases Nat.mod_two_eq_zero_or_one loc with hm | hm
+  · simp [hm]
+  · simp [hm]; omega
+
+public theorem encodeDimacsLit_length_bv_loc (loc : Nat) (hloc : loc < 2 ^ 32) :
+    (encodeDimacsLit (litToDimacs (UInt32.ofBitVec (BitVec.ofNat 32 loc)))).length =
+      litBytesNat loc := by
+  rw [litToDimacs_ofNat hloc, litBytesNat_eq_encodeDimacsLit_length]
+
+public theorem andGateClauses1_encode (o a b : Nat) :
+    (andGateClauses1 o a b).flatMap encodeDimacsClause =
+      (encodeDimacsLit (dimacsLitOf0 (o ^^^ 1)) ++ encodeDimacsLit (dimacsLitOf0 a) ++
+        [asciiZero, asciiNewline]) ++
+      (encodeDimacsLit (dimacsLitOf0 (o ^^^ 1)) ++ encodeDimacsLit (dimacsLitOf0 b) ++
+        [asciiZero, asciiNewline]) ++
+      (encodeDimacsLit (dimacsLitOf0 o) ++ encodeDimacsLit (dimacsLitOf0 (a ^^^ 1)) ++
+        encodeDimacsLit (dimacsLitOf0 (b ^^^ 1)) ++ [asciiZero, asciiNewline]) := by
+  simp only [andGateClauses1, List.flatMap_cons, List.flatMap_nil, List.append_nil,
+    lrat_encodeDimacsClause_eq, Dimacs.encodeDimacsClause_ofLiterals,
+    ← lrat_encodeDimacsLit_eq, List.append_assoc]
+
+public theorem targetClauses1_encode (tl rl rhs : Nat) :
+    (targetClauses1 tl rl rhs).flatMap encodeDimacsClause =
+      if rhs ≤ 1 then
+        encodeDimacsLit (dimacsLitOf0 (tl ^^^ (rhs % 2))) ++ [asciiZero, asciiNewline]
+      else
+        (encodeDimacsLit (dimacsLitOf0 tl) ++ encodeDimacsLit (dimacsLitOf0 rl) ++
+          [asciiZero, asciiNewline]) ++
+        (encodeDimacsLit (dimacsLitOf0 (tl ^^^ 1)) ++ encodeDimacsLit (dimacsLitOf0 (rl ^^^ 1)) ++
+          [asciiZero, asciiNewline]) := by
+  unfold targetClauses1
+  split <;> simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil,
+    lrat_encodeDimacsClause_eq, Dimacs.encodeDimacsClause_ofLiterals,
+    ← lrat_encodeDimacsLit_eq, List.append_assoc]
+
+public theorem coneDimacsHdr_length (nv nc : Nat) :
+    (dimacsHeaderPrefix ++ natToBytes nv ++ [asciiSpace] ++
+      natToBytes nc ++ [asciiNewline]).length =
+      8 + decLenNat nv + decLenNat nc := by
+  simp only [List.length_append, List.length_cons, List.length_nil,
+    decLenNat_eq_natToBytes_length]
+  have hpfx : dimacsHeaderPrefix.length = 6 := rfl
+  omega
+
+public theorem coneDimacsLenNat_eq_encode_length
+    (newW : List (BitVec 64)) (n2l cone : List (BitVec 32))
+    (lhs rhs : UInt32) (nCone nv : Nat) :
+    coneDimacsLenNat newW n2l cone lhs rhs nCone nv =
+      (dimacsHeaderPrefix ++ natToBytes nv ++ [asciiSpace] ++
+        natToBytes (3 * nCone + (if rhs.toNat ≤ 1 then 1 else 2)) ++ [asciiNewline] ++
+        (coneCnfClauses1 newW n2l cone lhs rhs nCone).flatMap encodeDimacsClause).length := by
+  unfold coneDimacsLenNat coneCnfClauses1
+  rw [List.length_append, coneDimacsHdr_length, List.flatMap_append, List.length_append]
+  have hgates :
+      (List.range nCone).foldl (fun acc i =>
+        let nd := (cone[i]?.getD 0#32).toNat
+        let (l0, l1) := decodeGate64 (newW[nd]?.getD 0#64)
+        let oLoc := ((n2l[nd]?.getD 0#32).toNat) * 2
+        let aLoc := (mapLocalLit n2l l0).toNat
+        let bLoc := (mapLocalLit n2l l1).toNat
+        acc +
+          litBytesNat (oLoc ^^^ 1) + litBytesNat aLoc + 2 +
+          litBytesNat (oLoc ^^^ 1) + litBytesNat bLoc + 2 +
+          litBytesNat oLoc + litBytesNat (aLoc ^^^ 1) + litBytesNat (bLoc ^^^ 1) + 2) 0 =
+      (((List.range nCone).flatMap (fun i =>
+        let nd := (cone[i]?.getD 0#32).toNat
+        let (l0, l1) := decodeGate64 (newW[nd]?.getD 0#64)
+        let oLoc := ((n2l[nd]?.getD 0#32).toNat) * 2
+        let aLoc := (mapLocalLit n2l l0).toNat
+        let bLoc := (mapLocalLit n2l l1).toNat
+        andGateClauses1 oLoc aLoc bLoc)).flatMap encodeDimacsClause).length := by
+    suffices hgen : ∀ (xs : List Nat) (acc : Nat),
+        xs.foldl (fun a i =>
+          let nd := (cone[i]?.getD 0#32).toNat
+          let (l0, l1) := decodeGate64 (newW[nd]?.getD 0#64)
+          let oLoc := ((n2l[nd]?.getD 0#32).toNat) * 2
+          let aLoc := (mapLocalLit n2l l0).toNat
+          let bLoc := (mapLocalLit n2l l1).toNat
+          a +
+            litBytesNat (oLoc ^^^ 1) + litBytesNat aLoc + 2 +
+            litBytesNat (oLoc ^^^ 1) + litBytesNat bLoc + 2 +
+            litBytesNat oLoc + litBytesNat (aLoc ^^^ 1) + litBytesNat (bLoc ^^^ 1) + 2) acc =
+        acc + ((xs.flatMap (fun i =>
+          let nd := (cone[i]?.getD 0#32).toNat
+          let (l0, l1) := decodeGate64 (newW[nd]?.getD 0#64)
+          let oLoc := ((n2l[nd]?.getD 0#32).toNat) * 2
+          let aLoc := (mapLocalLit n2l l0).toNat
+          let bLoc := (mapLocalLit n2l l1).toNat
+          andGateClauses1 oLoc aLoc bLoc)).flatMap encodeDimacsClause).length from by
+      simpa using hgen (List.range nCone) 0
+    intro xs acc
+    induction xs generalizing acc with
+    | nil => simp
+    | cons x xs ih =>
+      simp only [List.foldl_cons, List.flatMap_cons, List.flatMap_append, List.length_append]
+      rw [ih]
+      dsimp only
+      have hgate_len : ((andGateClauses1
+          (((n2l[(cone[x]?.getD 0#32).toNat]?.getD 0#32).toNat) * 2)
+          (mapLocalLit n2l
+            (decodeGate64 (newW[(cone[x]?.getD 0#32).toNat]?.getD 0#64)).1).toNat
+          (mapLocalLit n2l
+            (decodeGate64 (newW[(cone[x]?.getD 0#32).toNat]?.getD 0#64)).2).toNat).flatMap
+            encodeDimacsClause).length =
+          litBytesNat ((((n2l[(cone[x]?.getD 0#32).toNat]?.getD 0#32).toNat) * 2) ^^^ 1) +
+            litBytesNat (mapLocalLit n2l
+              (decodeGate64 (newW[(cone[x]?.getD 0#32).toNat]?.getD 0#64)).1).toNat + 2 +
+          litBytesNat ((((n2l[(cone[x]?.getD 0#32).toNat]?.getD 0#32).toNat) * 2) ^^^ 1) +
+            litBytesNat (mapLocalLit n2l
+              (decodeGate64 (newW[(cone[x]?.getD 0#32).toNat]?.getD 0#64)).2).toNat + 2 +
+          litBytesNat (((n2l[(cone[x]?.getD 0#32).toNat]?.getD 0#32).toNat) * 2) +
+            litBytesNat ((mapLocalLit n2l
+              (decodeGate64 (newW[(cone[x]?.getD 0#32).toNat]?.getD 0#64)).1).toNat ^^^ 1) +
+            litBytesNat ((mapLocalLit n2l
+              (decodeGate64 (newW[(cone[x]?.getD 0#32).toNat]?.getD 0#64)).2).toNat ^^^ 1) + 2 := by
+        rw [andGateClauses1_encode]
+        simp only [List.length_append, List.length_cons, List.length_nil,
+          litBytesNat_eq_encodeDimacsLit_length]
+        omega
+      rw [hgate_len]
+      omega
+  rw [hgates, targetClauses1_encode]
+  by_cases hr1 : rhs.toNat ≤ 1
+  · simp only [hr1, ↓reduceIte, List.length_append, List.length_cons, List.length_nil,
+      litBytesNat_eq_encodeDimacsLit_length]
+    omega
+  · simp only [hr1, ↓reduceIte, List.length_append, List.length_cons, List.length_nil,
+      litBytesNat_eq_encodeDimacsLit_length]
+    omega
+
+end DimacsLengths
 
 end LeanQbe.T.Examples.Cec.Proofs.ConeSat

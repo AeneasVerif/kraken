@@ -87,7 +87,9 @@ private theorem checkClausesVals_sound {mv k : Nat} {valsBytes bs : List UInt8}
   induction k generalizing accCnf bs with
   | zero =>
     simp only [checkClausesVals] at h
-    exact ⟨accCnf, by simp [parseClauses, h], hacc⟩
+    exact ⟨accCnf, by
+      dsimp only [parseClauses]
+      simp [Dimacs.parseClauses, show Dimacs.skipWsComments = skipWsComments from rfl, h], hacc⟩
   | succ k ih =>
     simp only [checkClausesVals] at h
     cases hc : checkClauseValsAux (bs.length + 1) mv valsBytes false bs with
@@ -103,7 +105,10 @@ private theorem checkClausesVals_sound {mv k : Nat} {valsBytes bs : List UInt8}
         have hadd_sat : (accCnf.add cl).Sat (evalVar (modelOfVals mv valsBytes)) :=
           CNF.sat_add.mpr ⟨hcl_sat rfl, hacc⟩
         obtain ⟨cnf, hpc', hsat'⟩ := ih hadd_sat h
-        exact ⟨cnf, by simp [parseClauses, hpc, hpc'], hsat'⟩
+        exact ⟨cnf, by
+          dsimp only [parseClauses]
+          simp [Dimacs.parseClauses, show Dimacs.parseClause = parseClause from rfl, hpc,
+            hpc'], hsat'⟩
 
 /-- Pure soundness of `Spec.Dimacs.runKissatCheckModel`, bridging `Ref.parseDimacs` directly to
 `Ref.checkModel_sound`. -/

@@ -12,7 +12,6 @@ public import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 public import LeanQbe.T.Examples.Bitblast.Src.Full
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver
 public import LeanQbe.T.Examples.Bitblast.Proofs.Full
-import LeanQbe.T.Examples.DimacsLratBridge
 import Kraken.Mem
 import Kraken.Separation
 
@@ -54,7 +53,7 @@ open Kraken Kraken.Bedrock2.Test
 /-- Extensional equality between `Kissat.Ref.parseDimacs` and `LratBytes.parseDimacs`. -/
 theorem ref_parseDimacs_eq_lratBytes (bs : List UInt8) :
     Kissat.Ref.parseDimacs bs = LratBytes.parseDimacs bs :=
-  DimacsLratBridge.ref_parseDimacs_eq_lratBytes bs
+  rfl
 
 /-! ## 2. Parametric `Bitblast` + `KissatUnsatPkg` Linked Module & `ModuleOk` -/
 

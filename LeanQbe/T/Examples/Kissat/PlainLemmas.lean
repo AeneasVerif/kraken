@@ -44,12 +44,14 @@ private theorem parseClauses_vars_pos {mv : Nat} :
     ∀ {n : Nat} {acc : CNF Nat} {bs : List UInt8} {cnf : CNF Nat},
       CnfVarsPos acc → parseClauses mv n acc bs = some cnf → CnfVarsPos cnf
   | 0, acc, bs, cnf, hacc, h => by
-    unfold parseClauses at h
+    dsimp only [parseClauses] at h
+    rw [Dimacs.parseClauses.eq_1, show Dimacs.skipWsComments = skipWsComments from rfl] at h
     cases hsw : skipWsComments bs with
     | nil => rw [hsw] at h; cases Option.some.inj h; exact hacc
     | cons _ _ => rw [hsw] at h; cases h
   | n + 1, acc, bs, cnf, hacc, h => by
-    unfold parseClauses at h
+    dsimp only [parseClauses] at h
+    rw [Dimacs.parseClauses.eq_2, show Dimacs.parseClause = parseClause from rfl] at h
     cases hpc : parseClause mv bs with
     | none => rw [hpc] at h; cases h
     | some p =>
@@ -89,6 +91,362 @@ private theorem bv64_and7_eq_ofNat (p : BitVec 64) :
   rw [h, bv64_ofNat_toNat (by omega)]
 
 /-! ## 2. Parametric `Func.wp` proofs for `kissat_solve_bytes` -/
+
+private theorem plain_hdr_eq {cnfBytes : List UInt8} {mv nc mv' nc' : Nat}
+    {rest0 rest : List UInt8}
+    (hhdr0 : parseHeader cnfBytes = some (mv', nc', rest0))
+    (hhdr : parseHeader cnfBytes = some (mv, nc, rest)) :
+    mv = mv' ∧ nc = nc' ∧ rest = rest0 := by
+  rw [hhdr0] at hhdr
+  rcases Prod.mk.inj (Option.some.inj hhdr) with ⟨rfl, hnc_rest⟩
+  rcases Prod.mk.inj hnc_rest with ⟨rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl⟩
+
+private def PlainSatFast (mv nc : Nat) (cnfBytes : List UInt8) (fuel : BitVec 64)
+    (j0 : Nat) (st : PlainState) : Prop :=
+  ∀ vals' te',
+    te' < fuel.toNat →
+    UnitSatTrace mv (List.replicate (2 * mv) 0#8) 0 (cnfBytes.drop j0) nc vals' te' →
+    (∀ v < mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
+    runKissatCheckModel cnfBytes (vals'.map UInt8.ofBitVec) mv = true →
+    st.vals = vals' ∧ st.trail_end = te' ∧ st.propagated = te' ∧
+    mv ≤ te' ∧ 0 < st.fuel.toNat
+
+private def PlainLoopPost (cnf : CNF Nat) (cnf_ptr work_ptr : BitVec 64) (wlen : Nat)
+    (fuel : BitVec 64) (cnfBytes : List UInt8) (j0 mv nc : Nat) (R : Mem 64 → Prop)
+    (res_v : BitVec 64) (mb : Mem 64) : Prop :=
+  (res_v = 0#64 ∨ res_v = 10#64 ∨ res_v = 20#64) ∧
+  (res_v = 20#64 → cnf.Unsat) ∧
+  (res_v = 10#64 → ¬ cnf.Unsat ∧ ∃ α, cnf.Sat α) ∧
+  (∀ vals' te',
+    te' < fuel.toNat →
+    UnitSatTrace mv (List.replicate (2 * mv) 0#8) 0 (cnfBytes.drop j0) nc vals' te' →
+    (∀ v < mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
+    runKissatCheckModel cnfBytes (vals'.map UInt8.ofBitVec) mv = true →
+    res_v = 10#64) ∧
+  (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) mb
+
+private theorem plain_loop_post_to_Q {cnf : CNF Nat} {cnf_ptr work_ptr : BitVec 64}
+    {wlen : Nat} {fuel : BitVec 64} {cnfBytes rest0 : List UInt8} {j0 mv nc : Nat}
+    {R : Mem 64 → Prop} {Q : Post [i64]}
+    (hparse : parseDimacs cnfBytes = some cnf)
+    (hhdr0 : parseHeader cnfBytes = some (mv, nc, rest0))
+    (hdrop0 : cnfBytes.drop j0 = rest0)
+    (hnot_unsat : ¬ UnitUnsatTrace mv (List.replicate (2 * mv) 0#8) (cnfBytes.drop j0) nc)
+    (hQ : ∀ r m',
+      (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
+      (r = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) →
+      (r = 10#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ ¬ cnf.Unsat ∧ ∃ α, cnf.Sat α) →
+      (∀ mv nc i0, 0 < fuel.toNat → plainFixedBytes mv + nc * 40 + 136 + 8 ≤ wlen →
+        i0 ≤ cnfBytes.length → parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) →
+        UnitUnsatTrace mv (List.replicate (2 * mv) 0#8) (cnfBytes.drop i0) nc → r = 20#64) →
+      (∀ mv nc i0 vals' te', te' < fuel.toNat →
+        plainFixedBytes mv + nc * 40 + 136 + 8 ≤ wlen → i0 ≤ cnfBytes.length →
+        parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) →
+        UnitSatTrace mv (List.replicate (2 * mv) 0#8) 0 (cnfBytes.drop i0) nc vals' te' →
+        (∀ v < mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
+        runKissatCheckModel cnfBytes (vals'.map UInt8.ofBitVec) mv = true → r = 10#64) →
+      (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' → Q (r, ()) m')
+    {res_v : BitVec 64} {mb : Mem 64}
+    (hp : PlainLoopPost cnf cnf_ptr work_ptr wlen fuel cnfBytes j0 mv nc R res_v mb) :
+    Q (res_v, ()) mb :=
+  hQ res_v mb hp.1 (fun h20 => ⟨cnf, hparse, hp.2.1 h20⟩) (fun h10 => ⟨cnf, hparse, hp.2.2.1 h10⟩)
+    (fun _ _ _ _ _ _ hhdr hut => by
+      obtain ⟨rfl, rfl, hrest⟩ := plain_hdr_eq hhdr0 hhdr
+      exact absurd (by rwa [hdrop0, ← hrest]) hnot_unsat)
+    (fun _ _ _ vals' te' hte _ _ hhdr hst hnz hcm => by
+      obtain ⟨rfl, rfl, hrest⟩ := plain_hdr_eq hhdr0 hhdr
+      exact hp.2.2.2.1 vals' te' hte (by rwa [hdrop0, ← hrest]) hnz hcm)
+    hp.2.2.2.2
+
+private theorem plain_loop_post_abort {cnf : CNF Nat} {cnf_ptr work_ptr : BitVec 64}
+    {wlen : Nat} {fuel : BitVec 64} {cnfBytes : List UInt8} {j0 mv nc : Nat}
+    {R : Mem 64 → Prop} {mb : Mem 64}
+    (hsf : ∀ vals' te', te' < fuel.toNat →
+      UnitSatTrace mv (List.replicate (2 * mv) 0#8) 0 (cnfBytes.drop j0) nc vals' te' →
+      (∀ v < mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
+      runKissatCheckModel cnfBytes (vals'.map UInt8.ofBitVec) mv = true → False)
+    (hm : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) mb) :
+    PlainLoopPost cnf cnf_ptr work_ptr wlen fuel cnfBytes j0 mv nc R 0#64 mb :=
+  ⟨Or.inl rfl, (fun h => by cases h), (fun h => by cases h),
+    fun vals' te' hte hst hnz hcm => (hsf vals' te' hte hst hnz hcm).elim, hm⟩
+
+private theorem plain_loop_post_unsat {cnf : CNF Nat} {cnf_ptr work_ptr : BitVec 64}
+    {wlen : Nat} {fuel : BitVec 64} {cnfBytes : List UInt8} {j0 mv nc : Nat}
+    {R : Mem 64 → Prop} {mb : Mem 64}
+    (huns : cnf.Unsat)
+    (hsf : ∀ vals' te', te' < fuel.toNat →
+      UnitSatTrace mv (List.replicate (2 * mv) 0#8) 0 (cnfBytes.drop j0) nc vals' te' →
+      (∀ v < mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
+      runKissatCheckModel cnfBytes (vals'.map UInt8.ofBitVec) mv = true → False)
+    (hm : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) mb) :
+    PlainLoopPost cnf cnf_ptr work_ptr wlen fuel cnfBytes j0 mv nc R 20#64 mb :=
+  ⟨Or.inr (Or.inr rfl), fun _ => huns, (fun h => by cases h),
+    fun vals' te' hte hst hnz hcm => (hsf vals' te' hte hst hnz hcm).elim, hm⟩
+
+private theorem plain_merge_reg {cnf_ptr work_ptr hdr_addr : BitVec 64}
+    {cnfBytes : List UInt8} {pNat availNat wlen : Nat} {R : Mem 64 → Prop}
+    (hwfit_sub : pNat + availNat ≤ 2 ^ 64)
+    (hpad : pNat + availNat = wlen) (hhdr : hdr_addr = work_ptr + BitVec.ofNat 64 pNat)
+    {m' : Mem 64}
+    (hm' : (bytes cnf_ptr cnfBytes ⋆ region hdr_addr availNat ⋆ (region work_ptr pNat ⋆ R)) m') :
+    (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' := by
+  subst hdr_addr hpad
+  have h1 : ((region work_ptr pNat ⋆ region (work_ptr + BitVec.ofNat 64 pNat) availNat) ⋆
+      (bytes cnf_ptr cnfBytes ⋆ R)) m' := sep_ac hm'
+  have h2 : (region work_ptr (pNat + availNat) ⋆ (bytes cnf_ptr cnfBytes ⋆ R)) m' :=
+    sep_mono (fun _ f => pad_region_merge hwfit_sub f) h1
+  exact sep_ac h2
+
+private theorem plain_merge_arena {cnf_ptr work_ptr hdr_addr : BitVec 64}
+    {cnfBytes : List UInt8} {pNat availNat wlen : Nat} {R : Mem 64 → Prop}
+    (hwfit_sub : pNat + availNat ≤ 2 ^ 64)
+    (hpad : pNat + availNat = wlen) (hhdr : hdr_addr = work_ptr + BitVec.ofNat 64 pNat)
+    (c : PlainCfg) (st : PlainState) (m' : Mem 64)
+    (hch : c.hdr = hdr_addr) (hca : c.avail = availNat) (hlen : st.LengthsOk c)
+    (hm' : (bytes cnf_ptr cnfBytes ⋆ PlainMem c st ⋆ (region work_ptr pNat ⋆ R)) m') :
+    (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' := by
+  apply plain_merge_reg hwfit_sub hpad hhdr
+  have h1 : (PlainMem c st ⋆ (bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R)) m' :=
+    sep_ac hm'
+  have h2 : (region hdr_addr availNat ⋆
+      (bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R)) m' :=
+    sep_mono (fun _ f => by rw [← hch, ← hca]; exact PlainArenaInv.to_region ⟨hlen, f⟩) h1
+  exact sep_ac h2
+
+private theorem plain_check_model_post {cnf : CNF Nat} {cnf_ptr work_ptr : BitVec 64}
+    {wlen : Nat} {fuel : BitVec 64} {cnfBytes : List UInt8} {j0 mv nc : Nat}
+    {R : Mem 64 → Prop} {valsBytes : List UInt8} {ok res_v : BitVec 64} {m7 m8 : Mem 64}
+    (hparse : parseDimacs cnfBytes = some cnf)
+    (hok : ok = if runKissatCheckModel cnfBytes valsBytes mv then 1#64 else 0#64)
+    (hrv : res_v = (if ok = (1 : BitVec 64) then 10#64 else 0#64)) (hm8 : m8 = m7)
+    (hfalse : runKissatCheckModel cnfBytes valsBytes mv = false → ∀ vals' te',
+      te' < fuel.toNat →
+      UnitSatTrace mv (List.replicate (2 * mv) 0#8) 0 (cnfBytes.drop j0) nc vals' te' →
+      (∀ v < mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
+      runKissatCheckModel cnfBytes (vals'.map UInt8.ofBitVec) mv = true → False)
+    (hm7_reg : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m7) :
+    PlainLoopPost cnf cnf_ptr work_ptr wlen fuel cnfBytes j0 mv nc R res_v m8 := by
+  subst hm8 hrv
+  cases hrun : runKissatCheckModel cnfBytes valsBytes mv with
+  | false =>
+    rw [hrun] at hok; simp at hok; subst hok
+    exact plain_loop_post_abort (hfalse hrun) hm7_reg
+  | true =>
+    rw [hrun] at hok; simp at hok; subst hok
+    obtain ⟨cnf', _, hparse', _, hnu, hsat⟩ := runKissatCheckModel_sound hrun
+    rw [hparse] at hparse'; cases Option.some.inj hparse'
+    exact ⟨Or.inr (Or.inl rfl), (fun h => by cases h), fun _ => ⟨hnu, hsat⟩,
+      fun _ _ _ _ _ _ => rfl, hm7_reg⟩
+
+private theorem plain_sat_s2 {c : PlainCfg} {s0 s1 s2 : PlainState}
+    {cnf : CNF Nat} {cnfBytes : List UInt8} {fuel pr0 : BitVec 64} {j0 : Nat}
+    {vals2 : List (BitVec 8)} {te2 prop2 : Nat} {wvec2 : List (BitVec 32)}
+    {fuel2 oom2 : BitVec 64}
+    (hvs2 : s2.vals = vals2) (htes2 : s2.trail_end = te2)
+    (hprs2 : s2.propagated = prop2) (hfus2 : s2.fuel = fuel2)
+    (hvals0 : s0.vals = List.replicate (2 * c.mv) 0#8)
+    (hwvec0 : s0.wvec = List.replicate (4 * c.mv) 0#32)
+    (hsat_tr : ∀ vals' te', UnitSatTrace c.mv s0.vals 0 (cnfBytes.drop j0) c.nc vals' te' →
+      1#64 = 1#64 ∧ s1.vals = vals' ∧ s1.trail_end = te' ∧ s1.propagated = 0 ∧
+      s1.arena_len = 0 ∧ s1.wvec = s0.wvec)
+    (hfu1 : s1.fuel = s0.fuel) (hfu0 : s0.fuel = fuel) (hoom1 : s1.oom = 0#64)
+    (hcore2 : PlainCoreInv c (shiftDownCnf cnf) s2)
+    (hpr0_empty : s1.oom = 0#64 → (∀ l < 2 * c.mv, watchSize s1 l = 0) →
+      s1.trail_end - s1.propagated ≤ s1.fuel.toNat →
+      pr0 = 0#64 ∧ vals2 = s1.vals ∧ te2 = s1.trail_end ∧ prop2 = s1.trail_end ∧
+      wvec2 = s1.wvec ∧ oom2 = 0#64 ∧
+      fuel2.toNat = s1.fuel.toNat - (s1.trail_end - s1.propagated)) :
+    ∀ vals' te', te' < fuel.toNat →
+      UnitSatTrace c.mv (List.replicate (2 * c.mv) 0#8) 0 (cnfBytes.drop j0) c.nc vals' te' →
+      (∀ v < c.mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
+      runKissatCheckModel cnfBytes (vals'.map UInt8.ofBitVec) c.mv = true →
+      pr0 = 0#64 ∧ s2.vals = vals' ∧ s2.trail_end = te' ∧ s2.propagated = te' ∧
+      c.mv ≤ te' ∧ 0 < s2.fuel.toNat := by
+  intro vals' te' hte hst hnz _
+  obtain ⟨_, hvs, htes, hprs, _, hwvs⟩ := hsat_tr vals' te' (by rwa [hvals0])
+  have hws0 : ∀ l < 2 * c.mv, watchSize s1 l = 0 := by
+    intro l hl; unfold watchSize; rw [hwvs, hwvec0, List.getElem?_replicate]
+    simp [show 2 * l + 1 < 4 * c.mv by omega]
+  have hres := hpr0_empty hoom1 hws0 (by rw [htes, hprs, hfu1, hfu0]; omega)
+  have hmv_le : c.mv ≤ te' := by
+    have hle := hcore2.mv_le_te (fun v hv => by rw [hvs2, hres.2.1, hvs]; exact hnz v hv)
+    rwa [htes2, hres.2.2.1, htes] at hle
+  refine ⟨hres.1, by rw [hvs2, hres.2.1, hvs], by rw [htes2, hres.2.2.1, htes],
+    by rw [hprs2, hres.2.2.2.1, htes], hmv_le, ?_⟩
+  have hfeq := hres.2.2.2.2.2.2
+  rw [hfus2, hfeq, htes, hprs, hfu1, hfu0]; omega
+
+private theorem plain_sf_s3 {c : PlainCfg} {st s3 : PlainState} {cnfBytes : List UInt8}
+    {fuel pr : BitVec 64} {j0 : Nat}
+    (hsf : PlainSatFast c.mv c.nc cnfBytes fuel j0 st)
+    (hpr_noop : st.propagated = st.trail_end → pr = 0#64 ∧ s3 = st) :
+    ∀ vals' te', te' < fuel.toNat →
+      UnitSatTrace c.mv (List.replicate (2 * c.mv) 0#8) 0 (cnfBytes.drop j0) c.nc vals' te' →
+      (∀ v < c.mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
+      runKissatCheckModel cnfBytes (vals'.map UInt8.ofBitVec) c.mv = true →
+      pr = 0#64 ∧ s3 = st ∧ st.vals = vals' ∧ st.trail_end = te' ∧
+      c.mv ≤ te' ∧ 0 < st.fuel.toNat := by
+  intro vals' te' hte hst hnz hcm
+  obtain ⟨hvs, htes, hprs, hmv_le, hfpos_st⟩ := hsf vals' te' hte hst hnz hcm
+  obtain ⟨hpr0', heq⟩ := hpr_noop (by omega)
+  exact ⟨hpr0', heq, hvs, htes, hmv_le, hfpos_st⟩
+
+private abbrev PlainSatFastContra (mv nc : Nat) (cnfBytes : List UInt8) (fuel : BitVec 64)
+    (j0 : Nat) : Prop :=
+  ∀ vals' te', te' < fuel.toNat →
+    UnitSatTrace mv (List.replicate (2 * mv) 0#8) 0 (cnfBytes.drop j0) nc vals' te' →
+    (∀ v < mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
+    runKissatCheckModel cnfBytes (vals'.map UInt8.ofBitVec) mv = true → False
+
+private theorem plain_init_fail {cnf_ptr work_ptr : BitVec 64} {wlen availNat : Nat}
+    {fuel : BitVec 64} {cnfBytes : List UInt8} {R : Mem 64 → Prop} {Q : Post [i64]} {m' : Mem 64}
+    (hav_lt : availNat < 2 ^ 64) (hwav : wlen ≤ availNat + 7)
+    (hQ : ∀ r m',
+      (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
+      (r = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) →
+      (r = 10#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ ¬ cnf.Unsat ∧ ∃ α, cnf.Sat α) →
+      (∀ mv nc i0, 0 < fuel.toNat → plainFixedBytes mv + nc * 40 + 136 + 8 ≤ wlen →
+        i0 ≤ cnfBytes.length → parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) →
+        UnitUnsatTrace mv (List.replicate (2 * mv) 0#8) (cnfBytes.drop i0) nc → r = 20#64) →
+      (∀ mv nc i0 vals' te', te' < fuel.toNat →
+        plainFixedBytes mv + nc * 40 + 136 + 8 ≤ wlen → i0 ≤ cnfBytes.length →
+        parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) →
+        UnitSatTrace mv (List.replicate (2 * mv) 0#8) 0 (cnfBytes.drop i0) nc vals' te' →
+        (∀ v < mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
+        runKissatCheckModel cnfBytes (vals'.map UInt8.ofBitVec) mv = true → r = 10#64) →
+      (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' → Q (r, ()) m')
+    (hfail : ∀ mv nc rest, parseHeader cnfBytes = some (mv, nc, rest) →
+      (BitVec.ofNat 64 availNat).toNat < plainFixedBytes mv + nc * 40 + 136)
+    (hm'_r : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m') : Q (0#64, ()) m' :=
+  hQ 0#64 m' (Or.inl rfl) (fun h => by cases h) (fun h => by cases h)
+    (fun mv nc i0 _ hsz _ hhdr _ => by
+      have hlt := hfail mv nc (cnfBytes.drop i0) hhdr; rw [bv64_ofNat_toNat hav_lt] at hlt; omega)
+    (fun mv nc i0 _ _ _ hsz _ hhdr _ _ _ => by
+      have hlt := hfail mv nc (cnfBytes.drop i0) hhdr; rw [bv64_ofNat_toNat hav_lt] at hlt; omega)
+    hm'_r
+
+private theorem plain_parse_fail {c : PlainCfg} {s0 s1 : PlainState} {cnf_ptr work_ptr : BitVec 64}
+    {wlen j0 : Nat} {fuel pst : BitVec 64} {cnfBytes rest0 : List UInt8}
+    {R : Mem 64 → Prop} {Q : Post [i64]} {m' : Mem 64}
+    (hhdr0 : parseHeader cnfBytes = some (c.mv, c.nc, rest0)) (hdrop0 : cnfBytes.drop j0 = rest0)
+    (hvals0 : s0.vals = List.replicate (2 * c.mv) 0#8) (hp0 : pst = 0#64)
+    (hsat_tr : ∀ vals' te', UnitSatTrace c.mv s0.vals 0 (cnfBytes.drop j0) c.nc vals' te' →
+      pst = 1#64 ∧ s1.vals = vals' ∧ s1.trail_end = te' ∧ s1.propagated = 0 ∧
+      s1.arena_len = 0 ∧ s1.wvec = s0.wvec)
+    (huns_tr : UnitUnsatTrace c.mv s0.vals (cnfBytes.drop j0) c.nc → pst = 20#64)
+    (hQ : ∀ r m',
+      (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
+      (r = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) →
+      (r = 10#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ ¬ cnf.Unsat ∧ ∃ α, cnf.Sat α) →
+      (∀ mv nc i0, 0 < fuel.toNat → plainFixedBytes mv + nc * 40 + 136 + 8 ≤ wlen →
+        i0 ≤ cnfBytes.length → parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) →
+        UnitUnsatTrace mv (List.replicate (2 * mv) 0#8) (cnfBytes.drop i0) nc → r = 20#64) →
+      (∀ mv nc i0 vals' te', te' < fuel.toNat →
+        plainFixedBytes mv + nc * 40 + 136 + 8 ≤ wlen → i0 ≤ cnfBytes.length →
+        parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) →
+        UnitSatTrace mv (List.replicate (2 * mv) 0#8) 0 (cnfBytes.drop i0) nc vals' te' →
+        (∀ v < mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
+        runKissatCheckModel cnfBytes (vals'.map UInt8.ofBitVec) mv = true → r = 10#64) →
+      (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' → Q (r, ()) m')
+    (hm'_r : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m') : Q (0#64, ()) m' :=
+  hQ 0#64 m' (Or.inl rfl) (fun h => by cases h) (fun h => by cases h)
+    (fun _ _ _ _ _ _ hhdr hut => by
+      obtain ⟨rfl, rfl, hrest⟩ := plain_hdr_eq hhdr0 hhdr
+      have h20 := huns_tr (by rw [hvals0, hdrop0, ← hrest]; exact hut); rw [hp0] at h20; cases h20)
+    (fun _ _ _ vals' te' _ _ _ hhdr hst _ _ => by
+      obtain ⟨rfl, rfl, hrest⟩ := plain_hdr_eq hhdr0 hhdr
+      have h1 := (hsat_tr vals' te' (by rw [hvals0, hdrop0, ← hrest]; exact hst)).1
+      rw [hp0] at h1; cases h1) hm'_r
+
+private theorem plain_parse_unsat {c : PlainCfg} {s0 s1 : PlainState} {cnf_ptr work_ptr : BitVec 64}
+    {wlen j0 : Nat} {fuel pst : BitVec 64} {cnfBytes rest0 : List UInt8}
+    {R : Mem 64 → Prop} {Q : Post [i64]} {m' : Mem 64}
+    (hhdr0 : parseHeader cnfBytes = some (c.mv, c.nc, rest0)) (hdrop0 : cnfBytes.drop j0 = rest0)
+    (hvals0 : s0.vals = List.replicate (2 * c.mv) 0#8) (hp20 : pst = 20#64)
+    (hpst20 : pst = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat)
+    (hsat_tr : ∀ vals' te', UnitSatTrace c.mv s0.vals 0 (cnfBytes.drop j0) c.nc vals' te' →
+      pst = 1#64 ∧ s1.vals = vals' ∧ s1.trail_end = te' ∧ s1.propagated = 0 ∧
+      s1.arena_len = 0 ∧ s1.wvec = s0.wvec)
+    (hQ : ∀ r m',
+      (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) →
+      (r = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) →
+      (r = 10#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ ¬ cnf.Unsat ∧ ∃ α, cnf.Sat α) →
+      (∀ mv nc i0, 0 < fuel.toNat → plainFixedBytes mv + nc * 40 + 136 + 8 ≤ wlen →
+        i0 ≤ cnfBytes.length → parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) →
+        UnitUnsatTrace mv (List.replicate (2 * mv) 0#8) (cnfBytes.drop i0) nc → r = 20#64) →
+      (∀ mv nc i0 vals' te', te' < fuel.toNat →
+        plainFixedBytes mv + nc * 40 + 136 + 8 ≤ wlen → i0 ≤ cnfBytes.length →
+        parseHeader cnfBytes = some (mv, nc, cnfBytes.drop i0) →
+        UnitSatTrace mv (List.replicate (2 * mv) 0#8) 0 (cnfBytes.drop i0) nc vals' te' →
+        (∀ v < mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
+        runKissatCheckModel cnfBytes (vals'.map UInt8.ofBitVec) mv = true → r = 10#64) →
+      (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' → Q (r, ()) m')
+    (hm'_r : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m') : Q (20#64, ()) m' :=
+  hQ 20#64 m' (Or.inr (Or.inr rfl)) (fun _ => hpst20 hp20) (fun h => by cases h)
+    (fun _ _ _ _ _ _ _ _ => rfl)
+    (fun _ _ _ vals' te' _ _ _ hhdr hst _ _ => by
+      obtain ⟨rfl, rfl, hrest⟩ := plain_hdr_eq hhdr0 hhdr
+      have h1 := (hsat_tr vals' te' (by rw [hvals0, hdrop0, ← hrest]; exact hst)).1
+      rw [hp20] at h1; cases h1) hm'_r
+
+private theorem plain_cm_spec {c : PlainCfg} {st : PlainState} {cnf_ptr work_ptr : BitVec 64}
+    {pNat : Nat} {cnfBytes : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
+    {Q : Post [i64]} {X : XPost}
+    (hcfit : cnf_ptr.toNat + cnfBytes.length < 2 ^ 64)
+    (hmv_bd : c.mv < dimacsBound) (hlen : st.LengthsOk c)
+    (hm : (bytes cnf_ptr cnfBytes ⋆ PlainMem c st ⋆ (region work_ptr pNat ⋆ R)) m)
+    (hpost : ∀ ok mv' nc' cur' val' m7,
+      ok = (if runKissatCheckModel cnfBytes (st.vals.map UInt8.ofBitVec) c.mv
+            then 1#64 else 0#64) →
+      (bytes cnf_ptr cnfBytes ⋆ dimacsState c.hdr mv' nc' cur' val' ⋆
+        bytes c.pVals (st.vals.map UInt8.ofBitVec) ⋆
+          (PlainCheckRest c st ⋆ (region work_ptr pNat ⋆ R))) m7 →
+      Q (ok, ()) m7) :
+    kissatCheckModelExactSpec
+      (cnf_ptr, cnf_ptr + BitVec.ofNat 64 cnfBytes.length, c.hdr, c.pVals,
+        BitVec.ofNat 64 c.mv, ()) m Q X :=
+  ⟨BitVec.ofNat 64 c.mv, BitVec.ofNat 64 c.nc, st.d_cur, st.d_val,
+    cnfBytes, st.vals.map UInt8.ofBitVec, c.mv, PlainCheckRest c st ⋆ (region work_ptr pNat ⋆ R),
+    rfl, rfl, hcfit, by unfold dimacsBound at hmv_bd; omega, by simp [hlen.vals_len],
+    by simp [hlen.vals_len]; unfold dimacsBound at hmv_bd; omega,
+    by simpa [sep_assoc] using plainMem_to_checkModel hlen hm, hpost⟩
+
+private theorem plain_cm_reg {cnf_ptr work_ptr hdr_addr : BitVec 64}
+    {cnfBytes : List UInt8} {pNat availNat wlen : Nat} {R : Mem 64 → Prop}
+    (hwfit_sub : pNat + availNat ≤ 2 ^ 64)
+    (hpad : pNat + availNat = wlen) (hhdr : hdr_addr = work_ptr + BitVec.ofNat 64 pNat)
+    (c : PlainCfg) (st : PlainState) {mv' nc' cur' val' : BitVec 64} {m' : Mem 64}
+    (hch : c.hdr = hdr_addr) (hca : c.avail = availNat) (hlen : st.LengthsOk c)
+    (hm' : (bytes cnf_ptr cnfBytes ⋆ dimacsState c.hdr mv' nc' cur' val' ⋆
+      bytes c.pVals (st.vals.map UInt8.ofBitVec) ⋆ (PlainCheckRest c st ⋆
+        (region work_ptr pNat ⋆ R))) m') :
+    (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' :=
+  plain_merge_reg hwfit_sub hpad hhdr (by
+    rw [← hch, ← hca]; exact checkModel_post_to_region hlen hm')
+
+private theorem plain_bv64_eq0_iff {n : Nat} (hn : n < 2 ^ 64) :
+    BitVec.ofNat 64 n = (0 : BitVec 64) ↔ n = 0 := by
+  constructor
+  · intro h; have ht := congrArg BitVec.toNat h; rwa [bv64_ofNat_toNat hn] at ht
+  · intro h; rw [h]; rfl
+
+private theorem plain_bv64_pos_sub1 {v : BitVec 64} (hne : v ≠ 0#64) :
+    0 < v.toNat ∧ (v - 1).toNat = v.toNat - 1 := by
+  have hpos : 0 < v.toNat :=
+    Nat.pos_of_ne_zero fun h0 => hne (BitVec.eq_of_toNat_eq (by simpa using h0))
+  refine ⟨hpos, ?_⟩
+  rw [BitVec.toNat_sub, show (1 : BitVec 64).toNat = 1 from rfl]; omega
+
+private theorem plain_cm_jc_arms {ok : BitVec 64} {m7 : Mem 64} {Jc : Cont [i64]}
+    (hJc : ∀ (xs : Tup Val [i64]) (m8 : Mem 64),
+      (match xs with
+        | (rv, ()) => rv = (if ok = (1 : BitVec 64) then 10#64 else 0#64) ∧ m8 = m7) →
+      Jc xs m8) :
+    (ok = (1 : BitVec 64) → Jc (10#64, ()) m7) ∧
+    (ok ≠ (1 : BitVec 64) → Jc (0#64, ()) m7) :=
+  ⟨fun h1 => hJc (10#64, ()) m7 ⟨by simp only [h1, ↓reduceIte], rfl⟩,
+   fun hn => hJc (0#64, ()) m7 ⟨by simp only [hn, ↓reduceIte], rfl⟩⟩
 
 theorem plain_solve_core_wp (Γ : Env)
     (hInit : ∀ args m Q X, plainInitStateSpec args m Q X →
@@ -160,31 +518,12 @@ theorem plain_solve_core_wp (Γ : Env)
           rw [← region_merge_eq (a := work_ptr) (n1 := pNat) (n2 := availNat) (n := wlen)
             (by omega) (by omega)] at h1
           exact sep_ac h1
-        have hmerge_reg : ∀ m',
-            (bytes cnf_ptr cnfBytes ⋆ region hdr_addr availNat ⋆
-              (region work_ptr pNat ⋆ R)) m' →
-            (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' := by
-          intro m' hm'
-          have h1 : ((region work_ptr pNat ⋆ region hdr_addr availNat) ⋆
-              (bytes cnf_ptr cnfBytes ⋆ R)) m' := sep_ac hm'
-          have h2 : (region work_ptr (pNat + availNat) ⋆
-              (bytes cnf_ptr cnfBytes ⋆ R)) m' :=
-            sep_mono (fun _ f => pad_region_merge (by omega) f) h1
-          rw [show pNat + availNat = wlen by omega] at h2
-          exact sep_ac h2
-        have hmerge_arena : ∀ (c : PlainCfg) (st : PlainState) (m' : Mem 64),
-            c.hdr = hdr_addr → c.avail = availNat → st.LengthsOk c →
-            (bytes cnf_ptr cnfBytes ⋆ PlainMem c st ⋆ (region work_ptr pNat ⋆ R)) m' →
-            (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' := by
-          intro c st m' hch hca hlen hm'
-          apply hmerge_reg
-          have h1 : (PlainMem c st ⋆
-              (bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R)) m' := sep_ac hm'
-          have h2 : (region hdr_addr availNat ⋆
-              (bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R)) m' :=
-            sep_mono (fun _ f => by
-              rw [← hch, ← hca]; exact PlainArenaInv.to_region ⟨hlen, f⟩) h1
-          exact sep_ac h2
+        have hmerge_arena := plain_merge_arena (pNat := pNat) (availNat := availNat) (wlen := wlen)
+          (R := R) (cnf_ptr := cnf_ptr) (work_ptr := work_ptr) (hdr_addr := hdr_addr)
+          (cnfBytes := cnfBytes) (by omega) (by omega) rfl
+        have hcm_reg := plain_cm_reg (pNat := pNat) (availNat := availNat) (wlen := wlen)
+          (R := R) (cnf_ptr := cnf_ptr) (work_ptr := work_ptr) (hdr_addr := hdr_addr)
+          (cnfBytes := cnfBytes) (by omega) (by omega) rfl
         -- 5. plain_init_state
         apply wp_call_of_spec; apply hInit
         dsimp only [plainInitStateSpec, vals, Arg.val]
@@ -192,17 +531,11 @@ theorem plain_solve_core_wp (Γ : Env)
           by simpa [hdr_addr, bv64_ofNat_toNat (by omega : availNat < 2 ^ 64)] using hhdr_fit,
           by rw [bv64_ofNat_toNat (by omega)]; omega,
           by simpa [bv64_ofNat_toNat (by omega : availNat < 2 ^ 64)] using hsplit, ?_, ?_⟩
-        · intro m' hm' hfail
-          wp_unfold
-          have hm'_r := hmerge_reg m'
-            (by simpa [bv64_ofNat_toNat (by omega : availNat < 2 ^ 64)] using hm')
-          refine hQ 0#64 m' (Or.inl rfl) (fun h => by cases h) (fun h => by cases h)
-            (fun mv nc i0 _ hsz _ hhdr _ => by
-              have hlt := hfail mv nc (cnfBytes.drop i0) hhdr
-              rw [bv64_ofNat_toNat (by omega)] at hlt; omega)
-            (fun mv nc i0 _ _ _ hsz _ hhdr _ _ _ => by
-              have hlt := hfail mv nc (cnfBytes.drop i0) hhdr
-              rw [bv64_ofNat_toNat (by omega)] at hlt; omega) hm'_r
+        · intro m' hm' hfail; wp_unfold
+          exact plain_init_fail (by omega) (by omega) hQ hfail
+            (plain_merge_reg (pNat := pNat) (availNat := availNat) (wlen := wlen)
+              (by omega) (by omega) rfl
+              (by simpa [bv64_ofNat_toNat (by omega : availNat < 2 ^ 64)] using hm'))
         · intro c s0 j0 rest0 m0 hch hca0 hhdr0 hj0 hdrop0 hinv0 hdcur0
             hal0 _ hte0 hpr0 hcl0 hfu0 _ hprob0 _ _ hoom0 hvals0 hwvec0 _ _ hm0
           have hca : c.avail = availNat := by rw [hca0, bv64_ofNat_toNat (by omega)]
@@ -214,51 +547,27 @@ theorem plain_solve_core_wp (Γ : Env)
             rfl, rfl, hcfit, hj0, by rwa [hdrop0], hdcur0, hcl0, hte0, hpr0, hal0,
             hoom0, hprob0, hinv0, hm0, ?_⟩
           intro pst s1 m1 hlen1 hpst_dom hfu1 hoom1 _ _ hpst20 hpst1 hsat_tr huns_tr hm1
-          wp_unfold
-          refine ⟨fun hp0 => ?_, fun hpne0 => ?_⟩
-          · refine hQ 0#64 m1 (Or.inl rfl) (fun h => by cases h) (fun h => by cases h)
-              (fun mv nc i0 _ _ _ hhdr hut => by
-                rw [hhdr0] at hhdr
-                rcases Prod.mk.inj (Option.some.inj hhdr) with ⟨rfl, hnc_rest⟩
-                rcases Prod.mk.inj hnc_rest with ⟨rfl, hrest_eq⟩
-                have h20 := huns_tr (by rw [hvals0, hdrop0, hrest_eq]; exact hut)
-                rw [hp0] at h20; cases h20)
-              (fun mv nc i0 vals' te' _ _ _ hhdr hst _ _ => by
-                rw [hhdr0] at hhdr
-                rcases Prod.mk.inj (Option.some.inj hhdr) with ⟨rfl, hnc_rest⟩
-                rcases Prod.mk.inj hnc_rest with ⟨rfl, hrest_eq⟩
-                have h1 := (hsat_tr vals' te'
-                  (by rw [hvals0, hdrop0, hrest_eq]; exact hst)).1
-                rw [hp0] at h1; cases h1)
+          wp_unfold; refine ⟨fun hp0 => ?_, fun hpne0 => ?_⟩
+          · exact plain_parse_fail hhdr0 hdrop0 hvals0 hp0 hsat_tr huns_tr hQ
               (hmerge_arena c s1 m1 hch hca hlen1 hm1)
           refine ⟨fun hp20 => ?_, fun hpne20 => ?_⟩
-          · refine hQ 20#64 m1 (Or.inr (Or.inr rfl)) (fun _ => hpst20 hp20)
-              (fun h => by cases h) (fun _ _ _ _ _ _ _ _ => rfl)
-              (fun mv nc i0 vals' te' _ _ _ hhdr hst _ _ => by
-                rw [hhdr0] at hhdr
-                rcases Prod.mk.inj (Option.some.inj hhdr) with ⟨rfl, hnc_rest⟩
-                rcases Prod.mk.inj hnc_rest with ⟨rfl, hrest_eq⟩
-                have h1 := (hsat_tr vals' te'
-                  (by rw [hvals0, hdrop0, hrest_eq]; exact hst)).1
-                rw [hp20] at h1; cases h1)
+          · exact plain_parse_unsat hhdr0 hdrop0 hvals0 hp20 hpst20 hsat_tr hQ
               (hmerge_arena c s1 m1 hch hca hlen1 hm1)
           have hpst_eq1 : pst = 1#64 := by
-            rcases hpst_dom with h | h | h
-            · exact absurd h hpne0
-            · exact h
-            · exact absurd h hpne20
+            rcases hpst_dom with rfl | rfl | rfl <;>
+              first | exact absurd rfl hpne0 | rfl | exact absurd rfl hpne20
           obtain ⟨cnf, hparse, hinv1, hcl1⟩ := hpst1 hpst_eq1
           have hcnf_pos : CnfVarsPos cnf := parseDimacs_vars_pos hparse
           have hnot_unsat_trace :
               ¬ UnitUnsatTrace c.mv (List.replicate (2 * c.mv) 0#8) (cnfBytes.drop j0) c.nc :=
-            fun hut => by
-              have h20 := huns_tr (by rwa [hvals0]); rw [hpst_eq1] at h20; cases h20
+            fun hut => by have h20 := huns_tr (by rwa [hvals0]); rw [hpst_eq1] at h20; cases h20
+          let htoQ {res_v mb} := plain_loop_post_to_Q
+            hparse hhdr0 hdrop0 hnot_unsat_trace hQ (res_v := res_v) (mb := mb)
           -- 7. Initial plain_propagate(h)
           have hm1_a : (PlainMem c s1 ⋆
               (bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R)) m1 := sep_ac hm1
           apply wp_call_of_spec; apply hProp
-          refine ⟨c, shiftDownCnf cnf, s1,
-            bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R,
+          refine ⟨c, shiftDownCnf cnf, s1, bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R,
             rfl, hinv1.core, hm1_a, ?_⟩
           intro pr0 vals2 lvl2 rsns2 trl2 tp2 te2 prop2 unfl2 wvec2 arena2 wstk2 wlen2 wu2
             fuel2 ctype2 cref2 c0_2 c1_2 oom2 heur2 m2 s2 hcore2 _ _ _ _ _ _ hpr0_dom _ hpr0_1
@@ -266,71 +575,23 @@ theorem plain_solve_core_wp (Γ : Env)
           have hinv2 : PlainInv c (shiftDownCnf cnf) s2 := ⟨hcore2, hinv1.marks⟩
           have hm2_b : (bytes cnf_ptr cnfBytes ⋆ PlainMem c s2 ⋆
               (region work_ptr pNat ⋆ R)) m2 := sep_ac hm2
-          have hsat_s2 : ∀ vals' te',
-              te' < fuel.toNat →
-              UnitSatTrace c.mv (List.replicate (2 * c.mv) 0#8) 0
-                (cnfBytes.drop j0) c.nc vals' te' →
-              (∀ v < c.mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
-              runKissatCheckModel cnfBytes (vals'.map UInt8.ofBitVec) c.mv = true →
-              pr0 = 0#64 ∧ s2.vals = vals' ∧ s2.trail_end = te' ∧ s2.propagated = te' ∧
-              c.mv ≤ te' ∧ 0 < s2.fuel.toNat := by
-            intro vals' te' hte hst hnz _
-            obtain ⟨_, hvs, htes, hprs, _, hwvs⟩ := hsat_tr vals' te' (by rwa [hvals0])
-            have hws0 : ∀ l < 2 * c.mv, watchSize s1 l = 0 := by
-              intro l hl
-              unfold watchSize
-              rw [hwvs, hwvec0, List.getElem?_replicate]
-              simp [show 2 * l + 1 < 4 * c.mv by omega]
-            have hres := hpr0_empty hoom1 hws0 (by rw [htes, hprs, hfu1, hfu0]; omega)
-            have hmv_le : c.mv ≤ te' := by
-              have hle := hcore2.mv_le_te (by
-                intro v hv; dsimp only [s2]; rw [hres.2.1, hvs]; exact hnz v hv)
-              dsimp only [s2] at hle; rwa [hres.2.2.1, htes] at hle
-            refine ⟨hres.1, by dsimp [s2]; rw [hres.2.1, hvs],
-              by dsimp [s2]; rw [hres.2.2.1, htes],
-              by dsimp [s2]; rw [hres.2.2.2.1, htes],
-              hmv_le, ?_⟩
-            dsimp only [s2]
-            have hfeq := hres.2.2.2.2.2.2
-            rw [htes, hprs, hfu1, hfu0] at hfeq; omega
-          wp_unfold
-          refine ⟨fun hpr0_2 => ?_, fun _ => ?_⟩
-          · refine hQ 0#64 m2 (Or.inl rfl) (fun h => by cases h) (fun h => by cases h)
-              (fun mv nc i0 _ _ _ hhdr hut => by
-                rw [hhdr0] at hhdr
-                rcases Prod.mk.inj (Option.some.inj hhdr) with ⟨rfl, hnc_rest⟩
-                rcases Prod.mk.inj hnc_rest with ⟨rfl, hrest_eq⟩
-                exact absurd (by rwa [hdrop0, hrest_eq]) hnot_unsat_trace)
-              (fun mv nc i0 vals' te' hte _ _ hhdr hst hnz hcm => by
-                rw [hhdr0] at hhdr
-                rcases Prod.mk.inj (Option.some.inj hhdr) with ⟨rfl, hnc_rest⟩
-                rcases Prod.mk.inj hnc_rest with ⟨rfl, hrest_eq⟩
-                have h0 := (hsat_s2 vals' te' hte (by rwa [hdrop0, hrest_eq]) hnz hcm).1
-                rw [hpr0_2] at h0; cases h0)
-              (hmerge_arena c s2 m2 hch hca hcore2.lengths hm2_b)
+          have hsat_s2 := plain_sat_s2 rfl rfl rfl rfl hvals0 hwvec0
+            (fun vals' te' hst => by
+              have := hsat_tr vals' te' hst
+              exact ⟨rfl, this.2.1, this.2.2.1, this.2.2.2.1, this.2.2.2.2.1, this.2.2.2.2.2⟩)
+            hfu1 hfu0 hoom1 hcore2 hpr0_empty
+          wp_unfold; refine ⟨fun hpr0_2 => ?_, fun _ => ?_⟩
+          · exact htoQ (plain_loop_post_abort (fun vals' te' hte hst hnz hcm => by
+              have h0 := (hsat_s2 vals' te' hte hst hnz hcm).1; rw [hpr0_2] at h0; cases h0)
+              (hmerge_arena c s2 m2 hch hca hcore2.lengths hm2_b))
           refine ⟨fun hpr0_1eq => ?_, fun _ => ?_⟩
           · obtain ⟨_, _, hconfl⟩ := hpr0_1 hpr0_1eq
             have huns := shiftDownCnf_unsat hcnf_pos
               (level0_unsat_of_prop_conflict hcore2 hcl1 hconfl)
-            refine hQ 20#64 m2 (Or.inr (Or.inr rfl)) (fun _ => ⟨cnf, hparse, huns⟩)
-              (fun h => by cases h) (fun _ _ _ _ _ _ _ _ => rfl)
-              (fun mv nc i0 vals' te' hte _ _ hhdr hst hnz hcm => by
-                rw [hhdr0] at hhdr
-                rcases Prod.mk.inj (Option.some.inj hhdr) with ⟨rfl, hnc_rest⟩
-                rcases Prod.mk.inj hnc_rest with ⟨rfl, hrest_eq⟩
-                have h0 := (hsat_s2 vals' te' hte (by rwa [hdrop0, hrest_eq]) hnz hcm).1
-                rw [hpr0_1eq] at h0; cases h0)
-              (hmerge_arena c s2 m2 hch hca hcore2.lengths hm2_b)
-          -- Helper invariant for UnitSatTrace fast path into the main CDCL loop
-          let SatFast (st : PlainState) : Prop :=
-            ∀ vals' te',
-              te' < fuel.toNat →
-              UnitSatTrace c.mv (List.replicate (2 * c.mv) 0#8) 0
-                (cnfBytes.drop j0) c.nc vals' te' →
-              (∀ v < c.mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
-              runKissatCheckModel cnfBytes (vals'.map UInt8.ofBitVec) c.mv = true →
-              st.vals = vals' ∧ st.trail_end = te' ∧ st.propagated = te' ∧
-              c.mv ≤ te' ∧ 0 < st.fuel.toNat
+            exact htoQ (plain_loop_post_unsat huns (fun vals' te' hte hst hnz hcm => by
+              have h0 := (hsat_s2 vals' te' hte hst hnz hcm).1; rw [hpr0_1eq] at h0; cases h0)
+              (hmerge_arena c s2 m2 hch hca hcore2.lengths hm2_b))
+          let SatFast := PlainSatFast c.mv c.nc cnfBytes fuel j0
           have hsf2 : SatFast s2 := fun vals' te' hte hst hnz hcm =>
             (hsat_s2 vals' te' hte hst hnz hcm).2
           -- 8. Optional plain_lucky(h) block before the main loop
@@ -344,38 +605,11 @@ theorem plain_solve_core_wp (Γ : Env)
               wp_unfold
               refine wp_loop_break_group
                 (fun (res_v, ()) mb =>
-                  (res_v = 0#64 ∨ res_v = 10#64 ∨ res_v = 20#64) ∧
-                  (res_v = 20#64 → cnf.Unsat) ∧
-                  (res_v = 10#64 → ¬ cnf.Unsat ∧ ∃ α, cnf.Sat α) ∧
-                  (∀ vals' te',
-                    te' < fuel.toNat →
-                    UnitSatTrace c.mv (List.replicate (2 * c.mv) 0#8) 0
-                      (cnfBytes.drop j0) c.nc vals' te' →
-                    (∀ v < c.mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
-                    runKissatCheckModel cnfBytes (vals'.map UInt8.ofBitVec) c.mv = true →
-                    res_v = 10#64) ∧
-                  (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) mb)
+                  PlainLoopPost cnf cnf_ptr work_ptr wlen fuel cnfBytes j0 c.mv c.nc R res_v mb)
                 (fun rem () ml => ∃ st : PlainState,
-                  rem = st.fuel.toNat ∧
-                  PlainInv c (shiftDownCnf cnf) st ∧
-                  SatFast st ∧
-                  (bytes cnf_ptr cnfBytes ⋆ PlainMem c st ⋆
-                    (region work_ptr pNat ⋆ R)) ml) ?_ ?_ ?_
-              · rintro _ ⟨res_v, ⟨⟩⟩ mb ⟨hdom, hu, hs, hsf, hmb⟩
-                wp_unfold
-                exact hQ res_v mb hdom
-                  (fun h20 => ⟨cnf, hparse, hu h20⟩)
-                  (fun h10 => ⟨cnf, hparse, hs h10⟩)
-                  (fun mv nc i0 _ _ _ hhdr hut => by
-                    rw [hhdr0] at hhdr
-                    rcases Prod.mk.inj (Option.some.inj hhdr) with ⟨rfl, hnc_rest⟩
-                    rcases Prod.mk.inj hnc_rest with ⟨rfl, hrest_eq⟩
-                    exact absurd (by rwa [hdrop0, hrest_eq]) hnot_unsat_trace)
-                  (fun mv nc i0 vals' te' hte _ _ hhdr hst hnz hcm => by
-                    rw [hhdr0] at hhdr
-                    rcases Prod.mk.inj (Option.some.inj hhdr) with ⟨rfl, hnc_rest⟩
-                    rcases Prod.mk.inj hnc_rest with ⟨rfl, hrest_eq⟩
-                    exact hsf vals' te' hte (by rwa [hdrop0, hrest_eq]) hnz hcm) hmb
+                  rem = st.fuel.toNat ∧ PlainInv c (shiftDownCnf cnf) st ∧ SatFast st ∧
+                  (bytes cnf_ptr cnfBytes ⋆ PlainMem c st ⋆ (region work_ptr pNat ⋆ R)) ml) ?_ ?_ ?_
+              · exact fun _ ⟨res_v, ⟨⟩⟩ mb hp => htoQ hp
               · rintro B L rem ⟨⟩ ml hB ih ⟨st, rfl, hst_inv, hsf, hml⟩
                 wp_unfold
                 have hml_a : (PlainMem c st ⋆
@@ -391,115 +625,67 @@ theorem plain_solve_core_wp (Γ : Env)
                 have hs3_inv : PlainInv c (shiftDownCnf cnf) s3 := ⟨hcore3, hst_inv.marks⟩
                 have hm3_b : (bytes cnf_ptr cnfBytes ⋆ PlainMem c s3 ⋆
                     (region work_ptr pNat ⋆ R)) m3 := sep_ac hm3
-                have hsf_s3 : ∀ vals' te',
-                    te' < fuel.toNat →
-                    UnitSatTrace c.mv (List.replicate (2 * c.mv) 0#8) 0
-                      (cnfBytes.drop j0) c.nc vals' te' →
-                    (∀ v < c.mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
-                    runKissatCheckModel cnfBytes (vals'.map UInt8.ofBitVec) c.mv = true →
-                    pr = 0#64 ∧ s3 = st ∧ st.vals = vals' ∧ st.trail_end = te' ∧
-                    c.mv ≤ te' ∧ 0 < st.fuel.toNat := by
-                  intro vals' te' hte hst hnz hcm
-                  obtain ⟨hvs, htes, hprs, hmv_le, hfpos_st⟩ := hsf vals' te' hte hst hnz hcm
-                  obtain ⟨hpr0', heq⟩ := hpr_noop (by omega)
-                  exact ⟨hpr0', heq, hvs, htes, hmv_le, hfpos_st⟩
+                have hsf_s3 := plain_sf_s3 hsf hpr_noop
                 wp_unfold
                 -- if (pr == 2ULL) { res = 0ULL; break; }
                 refine ⟨fun hpr2 => ?_, fun _ => ?_⟩
-                · exact hB (0#64, ()) m3 ⟨Or.inl rfl, (fun h => by cases h),
-                    (fun h => by cases h),
-                    (fun vals' te' hte hst hnz hcm => by
-                      have h0 := (hsf_s3 vals' te' hte hst hnz hcm).1
-                      rw [hpr2] at h0; cases h0),
-                    hmerge_arena c s3 m3 hch hca hcore3.lengths hm3_b⟩
+                · exact hB (0#64, ()) m3 (plain_loop_post_abort (fun vals' te' hte hst hnz hcm => by
+                      have h0 := (hsf_s3 vals' te' hte hst hnz hcm).1; rw [hpr2] at h0; cases h0)
+                    (hmerge_arena c s3 m3 hch hca hcore3.lengths hm3_b))
                 -- if (pr == 1ULL) { ... } else { ... }
                 refine wp_join_group
                   (fun (_res, ()) m_next => ∃ s_next : PlainState,
-                    s_next.fuel.toNat < st.fuel.toNat ∧
-                    PlainInv c (shiftDownCnf cnf) s_next ∧
-                    SatFast s_next ∧
-                    (bytes cnf_ptr cnfBytes ⋆ PlainMem c s_next ⋆
+                    s_next.fuel.toNat < st.fuel.toNat ∧ PlainInv c (shiftDownCnf cnf) s_next ∧
+                    SatFast s_next ∧ (bytes cnf_ptr cnfBytes ⋆ PlainMem c s_next ⋆
                       (region work_ptr pNat ⋆ R)) m_next)
                   (fun _ ⟨_res, ⟨⟩⟩ m_next ⟨s_next, hlt_next, hinv_next, hsf_next, hm_next⟩ => by
-                    wp_unfold
-                    exact ih s_next.fuel.toNat () m_next hlt_next
+                    wp_unfold; exact ih s_next.fuel.toNat () m_next hlt_next
                       ⟨s_next, rfl, hinv_next, hsf_next, hm_next⟩)
                   (fun J2 hJ2 => by
-                    wp_unfold
-                    refine ⟨fun hpr1_eq => ?_, fun _ => ?_⟩
+                    wp_unfold; refine ⟨fun hpr1_eq => ?_, fun _ => ?_⟩
                     · obtain ⟨hfuel_lt, _, hconfl⟩ := hpr1 hpr1_eq
-                      have hsf_false : ∀ vals' te',
-                          te' < fuel.toNat →
-                          UnitSatTrace c.mv (List.replicate (2 * c.mv) 0#8) 0
-                            (cnfBytes.drop j0) c.nc vals' te' →
-                          (∀ v < c.mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
-                          runKissatCheckModel cnfBytes (vals'.map UInt8.ofBitVec) c.mv = true →
-                          False := fun vals' te' hte hst hnz hcm => by
-                        have h0 := (hsf_s3 vals' te' hte hst hnz hcm).1
-                        rw [hpr1_eq] at h0; cases h0
+                      have hsf_false : PlainSatFastContra c.mv c.nc cnfBytes fuel j0 :=
+                        fun vals' te' hte hst hnz hcm => by
+                          have h0 := (hsf_s3 vals' te' hte hst hnz hcm).1
+                          rw [hpr1_eq] at h0; cases h0
                       refine ⟨_, load_arena_cur_level hm3, ?_⟩
                       have hcl_lt : s3.cur_level < 2 ^ 64 := by
                         have := hcore3.cur_level_le; have := hcore3.lengths.trail_end_le; omega
-                      have hcl0_iff :
-                          BitVec.ofNat 64 s3.cur_level = (0 : BitVec 64) ↔ s3.cur_level = 0 := by
-                        constructor
-                        · intro h; have ht := congrArg BitVec.toNat h
-                          simpa [bv64_ofNat_toNat hcl_lt] using ht
-                        · intro h; rw [h]; rfl
-                      rw [hcl0_iff]
-                      refine ⟨fun hcl0 => ?_, fun _ => ?_⟩
-                      · have huns := shiftDownCnf_unsat hcnf_pos
-                          (level0_unsat_of_prop_conflict hcore3 hcl0 hconfl)
-                        exact hB (20#64, ()) m3 ⟨Or.inr (Or.inr rfl), fun _ => huns,
-                          (fun h => by cases h),
-                          fun vals' te' hte hst hnz hcm =>
-                            (hsf_false vals' te' hte hst hnz hcm).elim,
-                          hmerge_arena c s3 m3 hch hca hcore3.lengths hm3_b⟩
+                      rw [plain_bv64_eq0_iff hcl_lt]; refine ⟨fun hcl0 => ?_, fun _ => ?_⟩
+                      · exact hB (20#64, ()) m3 (plain_loop_post_unsat (shiftDownCnf_unsat hcnf_pos
+                          (level0_unsat_of_prop_conflict hcore3 hcl0 hconfl))
+                          hsf_false (hmerge_arena c s3 m3 hch hca hcore3.lengths hm3_b))
                       · apply wp_call_of_spec; apply hAnalyze
                         refine ⟨c, shiftDownCnf cnf, s3,
                           bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R,
                           rfl, hs3_inv, analyze_confl_of_prop hconfl, hm3, ?_⟩
                         intro ast vals4 lvl4 rsns4 trl4 tp4 te4 prop4 cl4 fuel4 tc4 tl4 mrk4 tmp4
                           wvec4 arena4 alen4 wstk4 wlen4 wu4 ag4 fred4 ni4 nr4 nb4 unfl4 ctype4
-                          cref4 c0_4 c1_4 oom4 mstk4 mclr4 mcl4 mcf4 heur4 m4 s4 hlen4 hast_dom
-                          hfu4_le _ hast20 hast1 hm4
+                          cref4 c0_4 c1_4 oom4 mstk4 mclr4 mcl4 mcf4 heur4 m4 s4 hlen4 _ hfu4_le _
+                          hast20 hast1 hm4
                         have hm4_b : (bytes cnf_ptr cnfBytes ⋆ PlainMem c s4 ⋆
                             (region work_ptr pNat ⋆ R)) m4 := sep_ac hm4
-                        wp_unfold
-                        refine ⟨fun ha20 => ?_, fun _ => ?_⟩
-                        · have huns := shiftDownCnf_unsat hcnf_pos (hast20 ha20)
-                          exact hB (20#64, ()) m4 ⟨Or.inr (Or.inr rfl), fun _ => huns,
-                            (fun h => by cases h),
-                            fun vals' te' hte hst hnz hcm =>
-                              (hsf_false vals' te' hte hst hnz hcm).elim,
-                            hmerge_arena c s4 m4 hch hca hlen4 hm4_b⟩
-                        · have habort : B (0#64, ()) m4 :=
-                            hB (0#64, ()) m4 ⟨Or.inl rfl, (fun h => by cases h),
-                              (fun h => by cases h),
-                              fun vals' te' hte hst hnz hcm =>
-                                (hsf_false vals' te' hte hst hnz hcm).elim,
-                              hmerge_arena c s4 m4 hch hca hlen4 hm4_b⟩
-                          refine ⟨fun _ => habort, fun heq1 => ?_⟩
-                          refine ⟨_, load_arena_oom hm4, fun _ => habort, fun _ => ?_⟩
-                          exact hJ2 _ m4 ⟨s4, by dsimp only [s4, s3] at hfu4_le ⊢; omega,
-                            (hast1 heq1).1,
-                            fun vals' te' hte hst hnz hcm =>
-                              (hsf_false vals' te' hte hst hnz hcm).elim, hm4_b⟩
+                        wp_unfold; refine ⟨fun ha20 => ?_, fun _ => ?_⟩
+                        · exact hB (20#64, ()) m4 (plain_loop_post_unsat
+                            (shiftDownCnf_unsat hcnf_pos (hast20 ha20)) hsf_false
+                            (hmerge_arena c s4 m4 hch hca hlen4 hm4_b))
+                        · have habort := hB (0#64, ()) m4 (plain_loop_post_abort hsf_false
+                            (hmerge_arena c s4 m4 hch hca hlen4 hm4_b))
+                          refine ⟨fun _ => habort, fun heq1 => ⟨_, load_arena_oom hm4,
+                            fun _ => habort, fun _ => hJ2 _ m4 ⟨s4, by
+                              dsimp only [s4, s3] at hfu4_le ⊢; omega,
+                            (hast1 heq1).1, fun vals' te' hte hst hnz hcm =>
+                              (hsf_false vals' te' hte hst hnz hcm).elim, hm4_b⟩⟩⟩
                     · -- pr == 0: check fuel, decrement, branch on trail_end < mv
-                      refine ⟨_, load_arena_fuel hm3, ?_⟩
-                      refine ⟨fun hf3_0 => ?_, fun hf3_ne => ?_⟩
-                      · exact hB (0#64, ()) m3 ⟨Or.inl rfl, (fun h => by cases h),
-                          (fun h => by cases h),
+                      refine ⟨_, load_arena_fuel hm3, fun hf3_0 => ?_, fun hf3_ne => ?_⟩
+                      · exact hB (0#64, ()) m3 (plain_loop_post_abort
                           (fun vals' te' hte hst hnz hcm => by
-                            obtain ⟨_, heq, _, _, _, hfpos_st⟩ := hsf_s3 vals' te' hte hst hnz hcm
+                            obtain ⟨_, heq, _, _, _, hfpos_st⟩ :=
+                              hsf_s3 vals' te' hte hst hnz hcm
                             have hfz3 : s3.fuel.toNat = 0 := by rw [hf3_0]; rfl
-                            rw [heq] at hfz3; omega),
-                          hmerge_arena c s3 m3 hch hca hcore3.lengths hm3_b⟩
-                      · have hf3_pos : 0 < s3.fuel.toNat :=
-                          Nat.pos_of_ne_zero fun h0 =>
-                            hf3_ne (BitVec.eq_of_toNat_eq (by simpa using h0))
-                        have hf3_sub : (s3.fuel - 1).toNat = s3.fuel.toNat - 1 := by
-                          rw [BitVec.toNat_sub, show (1 : BitVec 64).toNat = 1 from rfl]; omega
+                            rw [heq] at hfz3; omega)
+                          (hmerge_arena c s3 m3 hch hca hcore3.lengths hm3_b))
+                      · obtain ⟨hf3_pos, hf3_sub⟩ := plain_bv64_pos_sub1 hf3_ne
                         refine ⟨_, load_arena_fuel hm3, ?_⟩
                         obtain ⟨okf, hmf⟩ := store_arena_fuel (s3.fuel - 1) hm3
                         refine ⟨okf, ?_⟩
@@ -507,276 +693,142 @@ theorem plain_solve_core_wp (Γ : Env)
                         have hs3'_inv : PlainInv c (shiftDownCnf cnf) s3' :=
                           plainInv_with_fuel hs3_inv (s3.fuel - 1)
                         have hf3'_lt : s3'.fuel.toNat < st.fuel.toNat := by
-                          dsimp only [s3']; rw [hf3_sub]
-                          dsimp only [s3] at hf3_pos ⊢; omega
+                          dsimp only [s3']; rw [hf3_sub]; dsimp only [s3] at hf3_pos ⊢; omega
                         refine ⟨_, load_arena_trail_end hmf, _, load_arena_mv hmf, ?_⟩
                         have hte_le := hcore3.lengths.trail_end_le
-                        dsimp only [s3']
-                        rw [bv_ult_eq (by omega) (by omega)]
+                        dsimp only [s3']; rw [bv_ult_eq (by omega) (by omega)]
                         simp only [decide_eq_true_eq, decide_eq_false_iff_not]
                         refine ⟨fun hte_lt => ?_, fun hte_ge => ?_⟩
                         · -- trail_end < mv: contradicts SatFast
-                          have hsf_false : ∀ vals' te',
-                              te' < fuel.toNat →
-                              UnitSatTrace c.mv (List.replicate (2 * c.mv) 0#8) 0
-                                (cnfBytes.drop j0) c.nc vals' te' →
-                              (∀ v < c.mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
-                              runKissatCheckModel cnfBytes (vals'.map UInt8.ofBitVec) c.mv = true →
-                              False := fun vals' te' hte hst hnz hcm => by
-                            obtain ⟨_, heq, _, htes, hmv_le, _⟩ := hsf_s3 vals' te' hte hst hnz hcm
-                            rw [heq, htes] at hte_lt; omega
-                          -- plain_switch_mode(h)
+                          have hsf_false : PlainSatFastContra c.mv c.nc cnfBytes fuel j0 :=
+                            fun vals' te' hte hst hnz hcm => by
+                              obtain ⟨_, heq, _, htes, hmv_le, _⟩ :=
+                                hsf_s3 vals' te' hte hst hnz hcm
+                              rw [heq, htes] at hte_lt; omega
+                          let hsf_e {s : PlainState} : SatFast s :=
+                            fun vals' te' hte hst hnz hcm =>
+                              (hsf_false vals' te' hte hst hnz hcm).elim
                           apply wp_call_of_spec; apply hSwitch
                           refine ⟨c, s3', bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R,
                             rfl, hs3'_inv.core.lengths, hmf, ?_⟩
                           intro heur4 m4 hok4 hm4
                           let s4 : PlainState := { s3' with heur := heur4 }
-                          have hs4_inv : PlainInv c (shiftDownCnf cnf) s4 :=
-                            hs3'_inv.with_heur hok4
-                          -- Outer `if_join` for `if (num_redundant > 0 && ...) ... else ...`
+                          have hs4_inv : PlainInv c (shiftDownCnf cnf) s4 := hs3'_inv.with_heur hok4
                           refine wp_join_group (fun xs m => J2 xs m)
-                            (fun _ ⟨_, ⟨⟩⟩ _ h => by wp_unfold; exact h)
-                            (fun Jred hJred =>
-                              -- `sc_false` for `num_redundant > 0 && conflicts >= reduce_limit`
-                              wp_join_group (fun () m4' => m4' = m4)
-                                (fun _ () m4' hm4' => by
-                                  subst m4'
-                                  -- `if_join` for `else if (stable != 0 && ...)`
-                                  refine wp_join_group (fun xs m => Jred xs m)
-                                    (fun _ ⟨_, ⟨⟩⟩ _ h => by wp_unfold; exact h)
-                                    (fun Jrep0 hJrep0 =>
-                                      -- `sc_false` for `stable != 0 && conflicts > rephase_limit`
-                                      wp_join_group (fun () m4'' => m4'' = m4)
-                                        (fun _ () m4'' hm4'' => by
-                                          subst m4''
-                                          -- `if_join` for `else if (plain_restart_due(h) != 0)`
-                                          refine wp_join_group (fun xs m => Jrep0 xs m)
-                                            (fun _ ⟨_, ⟨⟩⟩ _ h => by wp_unfold; exact h)
-                                            (fun Jrd hJrd => by
-                                              apply wp_call_of_spec; apply hRestart
-                                              refine ⟨c, s4,
-                                                bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R,
-                                                rfl, hs4_inv.core.lengths, hm4, ?_⟩
-                                              intro rdue heur5 m5 hok5 _ hm5
-                                              let s5 : PlainState := { s4 with heur := heur5 }
-                                              have hs5_inv : PlainInv c (shiftDownCnf cnf) s5 :=
-                                                hs4_inv.with_heur hok5
-                                              wp_unfold
-                                              refine ⟨fun _ => ?_, fun _ => ?_⟩
-                                              · refine ⟨_, load_arena_restarts hm5, ?_⟩
-                                                obtain ⟨okr, hm5'⟩ :=
-                                                  store_arena_restarts (heur5.restarts + 1#64) hm5
-                                                refine ⟨okr, ?_⟩
-                                                let s5' : PlainState :=
-                                                  { s5 with
-                                                    heur :=
-                                                      { heur5 with
-                                                        restarts := heur5.restarts + 1#64 } }
-                                                have hs5'_inv :
-                                                    PlainInv c (shiftDownCnf cnf) s5' :=
-                                                  hs5_inv.with_heur { hok5 with }
-                                                apply wp_call_of_spec; apply hBt
-                                                refine ⟨c, s5',
-                                                  bytes cnf_ptr cnfBytes ⋆
-                                                    region work_ptr pNat ⋆ R,
-                                                  rfl, hs5'_inv.core.lengths,
-                                                  hs5'_inv.core.trail_lits_lt, hm5', ?_⟩
-                                                intro vals6 lvl6 rsns6 te6 prop6 heur6 m6 s6 _ _ _
-                                                  _ _ hcore_fn hm6
-                                                have hcore6 :=
-                                                  (hcore_fn _ hs5'_inv.core (Nat.zero_le _)).1
-                                                exact hJrd _ m6 (hJrep0 _ m6 (hJred _ m6
-                                                  (hJ2 _ m6 ⟨s6, hf3'_lt,
-                                                    ⟨hcore6, hs5'_inv.marks⟩,
-                                                    fun vals' te' hte hst hnz hcm =>
-                                                      (hsf_false vals' te' hte hst hnz hcm).elim,
-                                                    sep_ac hm6⟩)))
-                                              · -- else: plain_decide(h)
-                                                apply wp_call_of_spec; apply hDecide
-                                                refine ⟨c, shiftDownCnf cnf, s5,
-                                                  bytes cnf_ptr cnfBytes ⋆
-                                                    region work_ptr pNat ⋆ R,
-                                                  rfl, hs5_inv, hm5, ?_⟩
-                                                intro dst vals6 lvl6 rsns6 trl6 tp6 te6 cl6 unfl6
-                                                  heur6 m6 s6 hs6_inv _ _ _ _ hm6
-                                                have hm6_b :
-                                                    (bytes cnf_ptr cnfBytes ⋆ PlainMem c s6 ⋆
-                                                      (region work_ptr pNat ⋆ R)) m6 := sep_ac hm6
+                            (fun _ ⟨_, ⟨⟩⟩ _ h => by wp_unfold; exact h) (fun Jred hJred =>
+                            wp_join_group (fun () m4' => m4' = m4) (fun _ () m4' hm4' => by
+                              subst m4'; refine wp_join_group (fun xs m => Jred xs m)
+                                (fun _ ⟨_, ⟨⟩⟩ _ h => by wp_unfold; exact h) (fun Jrep0 hJrep0 =>
+                                wp_join_group (fun () m4'' => m4'' = m4) (fun _ () m4'' hm4'' => by
+                                  subst m4''; refine wp_join_group (fun xs m => Jrep0 xs m)
+                                    (fun _ ⟨_, ⟨⟩⟩ _ h => by wp_unfold; exact h) (fun Jrd hJrd => by
+                                      apply wp_call_of_spec; apply hRestart
+                                      refine ⟨c, s4, bytes cnf_ptr cnfBytes ⋆
+                                        region work_ptr pNat ⋆ R,
+                                        rfl, hs4_inv.core.lengths, hm4, ?_⟩
+                                      intro rdue heur5 m5 hok5 _ hm5
+                                      let s5 : PlainState := { s4 with heur := heur5 }
+                                      have hs5_inv := hs4_inv.with_heur hok5
+                                      wp_unfold; refine ⟨fun _ => ?_, fun _ => ?_⟩
+                                      · refine ⟨_, load_arena_restarts hm5, ?_⟩
+                                        obtain ⟨okr, hm5'⟩ :=
+                                          store_arena_restarts (heur5.restarts + 1#64) hm5
+                                        let h5' := { heur5 with restarts := heur5.restarts + 1#64 }
+                                        let s5' : PlainState := { s5 with heur := h5' }
+                                        have hs5'_inv : PlainInv c (shiftDownCnf cnf) s5' :=
+                                          hs5_inv.with_heur { hok5 with }
+                                        refine ⟨okr, ?_⟩; apply wp_call_of_spec; apply hBt
+                                        refine ⟨c, s5', bytes cnf_ptr cnfBytes ⋆
+                                          region work_ptr pNat ⋆ R, rfl, hs5'_inv.core.lengths,
+                                          hs5'_inv.core.trail_lits_lt, hm5', ?_⟩
+                                        intro _ _ _ _ _ _ m6 s6 _ _ _ _ _ hcf hm6
+                                        exact hJrd _ m6 (hJrep0 _ m6 (hJred _ m6 (hJ2 _ m6 ⟨s6,
+                                          hf3'_lt,
+                                          ⟨(hcf (shiftDownCnf cnf) hs5'_inv.core
+                                            (Nat.zero_le _)).1, hs5'_inv.marks⟩,
+                                          hsf_e, sep_ac hm6⟩)))
+                                      · apply wp_call_of_spec; apply hDecide
+                                        refine ⟨c, shiftDownCnf cnf, s5, bytes cnf_ptr cnfBytes ⋆
+                                          region work_ptr pNat ⋆ R, rfl, hs5_inv, hm5, ?_⟩
+                                        intro _ _ _ _ _ _ _ _ _ _ m6 s6 hs6_inv _ _ _ _ hm6
+                                        have hm6_b : (bytes cnf_ptr cnfBytes ⋆ PlainMem c s6 ⋆
+                                            (region work_ptr pNat ⋆ R)) m6 := sep_ac hm6
+                                        wp_unfold; refine ⟨fun _ => ?_, fun _ => ?_⟩
+                                        · refine ⟨_, load_arena_values hm6,
+                                            _, load_arena_mv hm6, ?_⟩
+                                          apply wp_call_of_spec; apply hCheck
+                                          exact plain_cm_spec hcfit c.hmv hs6_inv.core.lengths hm6_b
+                                            fun ok _ _ _ _ m7 hok hm7 =>
+                                            let hm7_reg := hcm_reg c s6 hch hca hs6_inv.core.lengths
+                                              (by simpa [sep_assoc] using hm7)
+                                            wp_join_group (fun (rv, ()) m8 =>
+                                              rv = (if ok = (1 : BitVec 64) then 10#64 else 0#64) ∧
+                                              m8 = m7)
+                                              (fun _ ⟨rv, ⟨⟩⟩ m8 ⟨hrv, hm8⟩ => by
                                                 wp_unfold
-                                                refine ⟨fun _ => ?_, fun _ => ?_⟩
-                                                · -- dst == 0: kissat_check_model
-                                                  refine ⟨_, load_arena_values hm6,
-                                                    _, load_arena_mv hm6, ?_⟩
-                                                  have hcm_mem :=
-                                                    plainMem_to_checkModel hs6_inv.core.lengths
-                                                      hm6_b
-                                                  apply wp_call_of_spec; apply hCheck
-                                                  refine ⟨BitVec.ofNat 64 c.mv,
-                                                    BitVec.ofNat 64 c.nc, s6.d_cur, s6.d_val,
-                                                    cnfBytes, s6.vals.map UInt8.ofBitVec, c.mv,
-                                                    PlainCheckRest c s6 ⋆
-                                                      (region work_ptr pNat ⋆ R),
-                                                    rfl, rfl, hcfit, by omega,
-                                                    by simp [hs6_inv.core.lengths.vals_len],
-                                                    by simp [hs6_inv.core.lengths.vals_len]; omega,
-                                                    by simpa [sep_assoc] using hcm_mem, ?_⟩
-                                                  intro ok mv' nc' cur' val' m7 hok hm7
-                                                  have hm7_reg :
-                                                      (bytes cnf_ptr cnfBytes ⋆
-                                                        region work_ptr wlen ⋆ R) m7 :=
-                                                    hmerge_reg m7 (by
-                                                      dsimp only [hdr_addr]; rw [← hch, ← hca]
-                                                      exact checkModel_post_to_region
-                                                        hs6_inv.core.lengths
-                                                        (by simpa [sep_assoc] using hm7))
-                                                  refine wp_join_group
-                                                    (fun (res_v, ()) m8 =>
-                                                      res_v =
-                                                        (if ok = (1 : BitVec 64) then 10#64
-                                                         else 0#64) ∧ m8 = m7)
-                                                    (fun _ ⟨res_v, ⟨⟩⟩ m8 ⟨hrv, hm8⟩ => by
-                                                      subst res_v m8; wp_unfold
-                                                      cases hrun : runKissatCheckModel cnfBytes
-                                                          (s6.vals.map UInt8.ofBitVec) c.mv with
-                                                      | false =>
-                                                        rw [hrun] at hok; simp at hok; subst hok
-                                                        exact hB (0#64, ()) m7 ⟨Or.inl rfl,
-                                                          (fun h => by cases h),
-                                                          (fun h => by cases h),
-                                                          fun vals' te' hte hst hnz hcm =>
-                                                            (hsf_false vals' te' hte hst hnz
-                                                              hcm).elim, hm7_reg⟩
-                                                      | true =>
-                                                        rw [hrun] at hok; simp at hok; subst hok
-                                                        obtain ⟨cnf', _, hparse', _, hnu, hsat⟩ :=
-                                                          runKissatCheckModel_sound hrun
-                                                        rw [hparse] at hparse'
-                                                        cases Option.some.inj hparse'
-                                                        exact hB (10#64, ()) m7
-                                                          ⟨Or.inr (Or.inl rfl),
-                                                            (fun h => by cases h),
-                                                            fun _ => ⟨hnu, hsat⟩,
-                                                            fun _ _ _ _ _ _ => rfl, hm7_reg⟩)
-                                                    (fun Jc hJc => by
-                                                      wp_unfold
-                                                      exact ⟨fun h1 => hJc (10#64, ()) m7
-                                                          ⟨by simp only [h1, ↓reduceIte], rfl⟩,
-                                                        fun hne => hJc (0#64, ()) m7
-                                                          ⟨by simp only [hne, ↓reduceIte], rfl⟩⟩)
-                                                · exact hJrd _ m6 (hJrep0 _ m6 (hJred _ m6
-                                                    (hJ2 _ m6 ⟨s6, hf3'_lt, hs6_inv,
-                                                      fun vals' te' hte hst hnz hcm =>
-                                                        (hsf_false vals' te' hte hst hnz hcm).elim,
-                                                      hm6_b⟩)))))
-                                        (fun Jrep hJrep => by
-                                          wp_unfold
-                                          refine ⟨_, load_arena_stable hm4, ?_⟩
-                                          refine ⟨fun _ => ?_, fun _ => hJrep () m4 rfl⟩
-                                          refine ⟨_, load_arena_conflicts hm4,
-                                            _, load_arena_rephase_limit hm4, ?_⟩
-                                          refine ⟨fun _ => ?_, fun _ => hJrep () m4 rfl⟩
-                                          -- plain_rephase(h)
-                                          apply wp_call_of_spec; apply hRephase
-                                          refine ⟨c, shiftDownCnf cnf, s4,
-                                            bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R,
-                                            rfl, hs4_inv, hm4, ?_⟩
-                                          intro vals5 lvl5 rsns5 te5 prop5 heur5 m5 s5 hs5_inv hm5
-                                          exact hJrep0 _ m5 (hJred _ m5 (hJ2 _ m5
-                                            ⟨s5, hf3'_lt, hs5_inv,
-                                              fun vals' te' hte hst hnz hcm =>
-                                                (hsf_false vals' te' hte hst hnz hcm).elim,
-                                              sep_ac hm5⟩)))))
-                                (fun JredE hJredE => by
-                                  wp_unfold
-                                  refine ⟨_, load_arena_num_redundant hm4, ?_⟩
-                                  refine ⟨fun _ => ?_, fun _ => hJredE () m4 rfl⟩
-                                  refine ⟨_, load_arena_conflicts hm4,
-                                    _, load_arena_reduce_limit hm4, ?_⟩
-                                  refine ⟨fun _ => ?_, fun _ => hJredE () m4 rfl⟩
-                                  -- plain_reduce(h, false)
-                                  apply wp_call_of_spec; apply hReduce
-                                  refine ⟨c, shiftDownCnf cnf, s4,
-                                    bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R,
-                                    rfl, hs4_inv.core, hm4, ?_⟩
-                                  intro rr vals5 lvl5 rsns5 trl5 tp5 te5 prop5 cl5 fuel5 unfl5
-                                    wvec5 wstk5 arena5 alen5 wlen5 wu5 ag5 fred5 ni5 nr5 nb5
-                                    ctype5 cref5 c0_5 c1_5 oom5 heur5 m5 s5 hlen5 hrr_dom
-                                    hfu5_le _ hrr20 hrr1 _ hm5
-                                  have hm5_b : (bytes cnf_ptr cnfBytes ⋆ PlainMem c s5 ⋆
-                                      (region work_ptr pNat ⋆ R)) m5 := sep_ac hm5
-                                  wp_unfold
-                                  refine ⟨fun h20 => ?_, fun _ => ?_⟩
-                                  · have huns := shiftDownCnf_unsat hcnf_pos (hrr20 h20)
-                                    exact hB (20#64, ()) m5 ⟨Or.inr (Or.inr rfl), fun _ => huns,
-                                      (fun h => by cases h),
-                                      fun vals' te' hte hst hnz hcm =>
-                                        (hsf_false vals' te' hte hst hnz hcm).elim,
-                                      hmerge_arena c s5 m5 hch hca hlen5 hm5_b⟩
-                                  · refine ⟨fun _ => hB (0#64, ()) m5 ⟨Or.inl rfl,
-                                      (fun h => by cases h), (fun h => by cases h),
-                                      fun vals' te' hte hst hnz hcm =>
-                                        (hsf_false vals' te' hte hst hnz hcm).elim,
-                                      hmerge_arena c s5 m5 hch hca hlen5 hm5_b⟩, fun h1 => ?_⟩
-                                    exact hJred _ m5 (hJ2 _ m5
-                                      ⟨s5, by dsimp [s5, s4] at hfu5_le ⊢; omega,
-                                        ⟨(hrr1 h1).1, hs4_inv.marks⟩,
-                                        fun vals' te' hte hst hnz hcm =>
-                                          (hsf_false vals' te' hte hst hnz hcm).elim, hm5_b⟩)))
+                                                exact hB (rv, ()) m8 (plain_check_model_post hparse
+                                                  hok hrv hm8 (fun _ => hsf_false) hm7_reg))
+                                              fun Jc hJc => by wp_unfold; exact plain_cm_jc_arms hJc
+                                        · exact hJrd _ m6 (hJrep0 _ m6 (hJred _ m6 (hJ2 _ m6
+                                            ⟨s6, hf3'_lt, hs6_inv, hsf_e, hm6_b⟩)))))
+                                (fun Jrep hJrep => by
+                                  wp_unfold; refine ⟨_, load_arena_stable hm4, ?_⟩
+                                  refine ⟨fun _ => ?_, fun _ => hJrep () m4 rfl⟩
+                                  refine ⟨_, load_arena_conflicts hm4, _,
+                                    load_arena_rephase_limit hm4, ?_⟩
+                                  refine ⟨fun _ => ?_, fun _ => hJrep () m4 rfl⟩
+                                  apply wp_call_of_spec; apply hRephase
+                                  refine ⟨c, shiftDownCnf cnf, s4, bytes cnf_ptr cnfBytes ⋆
+                                    region work_ptr pNat ⋆ R, rfl, hs4_inv, hm4, ?_⟩
+                                  intro _ _ _ _ _ _ m5 s5 hs5_inv hm5
+                                  exact hJrep0 _ m5 (hJred _ m5 (hJ2 _ m5
+                                    ⟨s5, hf3'_lt, hs5_inv, hsf_e, sep_ac hm5⟩)))))
+                            (fun JredE hJredE => by
+                              wp_unfold; refine ⟨_, load_arena_num_redundant hm4, ?_⟩
+                              refine ⟨fun _ => ?_, fun _ => hJredE () m4 rfl⟩
+                              refine ⟨_, load_arena_conflicts hm4, _, load_arena_reduce_limit hm4,
+                                ?_⟩
+                              refine ⟨fun _ => ?_, fun _ => hJredE () m4 rfl⟩
+                              apply wp_call_of_spec; apply hReduce
+                              refine ⟨c, shiftDownCnf cnf, s4, bytes cnf_ptr cnfBytes ⋆
+                                region work_ptr pNat ⋆ R, rfl, hs4_inv.core, hm4, ?_⟩
+                              intro _ _ _ _ _ _ _ _ _ fuel5 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+                                m5 s5 hlen5 _ hfu5_le _ hrr20 hrr1 _ hm5
+                              have hm5_b : (bytes cnf_ptr cnfBytes ⋆ PlainMem c s5 ⋆
+                                  (region work_ptr pNat ⋆ R)) m5 := sep_ac hm5
+                              wp_unfold; refine ⟨fun h20 => ?_, fun _ => ?_⟩
+                              · exact hB (20#64, ()) m5 (plain_loop_post_unsat
+                                  (shiftDownCnf_unsat hcnf_pos (hrr20 h20)) hsf_false
+                                  (hmerge_arena c s5 m5 hch hca hlen5 hm5_b))
+                              · refine ⟨fun _ => hB (0#64, ()) m5 (plain_loop_post_abort hsf_false
+                                    (hmerge_arena c s5 m5 hch hca hlen5 hm5_b)), fun h1 => ?_⟩
+                                exact hJred _ m5 (hJ2 _ m5 ⟨s5, by
+                                  dsimp [s5, s4] at hfu5_le ⊢; omega, ⟨(hrr1 h1).1, hs4_inv.marks⟩,
+                                  hsf_e, hm5_b⟩)))
                         · -- trail_end >= mv: kissat_check_model (UnitSatTrace lands here)
                           have hmf_b : (bytes cnf_ptr cnfBytes ⋆ PlainMem c s3' ⋆
                               (region work_ptr pNat ⋆ R)) _ := sep_ac hmf
                           refine ⟨_, load_arena_values hmf, _, load_arena_mv hmf, ?_⟩
-                          have hcm_mem := plainMem_to_checkModel hs3'_inv.core.lengths hmf_b
                           apply wp_call_of_spec; apply hCheck
-                          refine ⟨BitVec.ofNat 64 c.mv, BitVec.ofNat 64 c.nc, s3'.d_cur, s3'.d_val,
-                            cnfBytes, s3'.vals.map UInt8.ofBitVec, c.mv,
-                            PlainCheckRest c s3' ⋆ (region work_ptr pNat ⋆ R),
-                            rfl, rfl, hcfit, by omega,
-                            by simp [hs3'_inv.core.lengths.vals_len],
-                            by simp [hs3'_inv.core.lengths.vals_len]; omega,
-                            by simpa [sep_assoc] using hcm_mem, ?_⟩
-                          intro ok mv' nc' cur' val' m7 hok hm7
-                          have hm7_reg :
-                              (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m7 :=
-                            hmerge_reg m7 (by
-                              dsimp only [hdr_addr]; rw [← hch, ← hca]
-                              exact checkModel_post_to_region hs3'_inv.core.lengths
-                                (by simpa [sep_assoc] using hm7))
-                          refine wp_join_group
-                            (fun (res_v, ()) m8 =>
-                              res_v = (if ok = (1 : BitVec 64) then 10#64 else 0#64) ∧ m8 = m7)
-                            (fun _ ⟨res_v, ⟨⟩⟩ m8 ⟨hrv, hm8⟩ => by
-                              subst res_v m8; wp_unfold
-                              cases hrun : runKissatCheckModel cnfBytes
-                                  (s3'.vals.map UInt8.ofBitVec) c.mv with
-                              | false =>
-                                rw [hrun] at hok; simp at hok; subst hok
-                                refine hB (0#64, ()) m7 ⟨Or.inl rfl, (fun h => by cases h),
-                                  (fun h => by cases h), ?_, hm7_reg⟩
-                                intro vals' te' hte hst hnz hcm
-                                obtain ⟨_, heq, hvs, _, _, _⟩ := hsf_s3 vals' te' hte hst hnz hcm
-                                have hvs3 : s3'.vals = vals' := by dsimp [s3']; rw [heq, hvs]
-                                rw [hvs3, hcm] at hrun; cases hrun
-                              | true =>
-                                rw [hrun] at hok; simp at hok; subst hok
-                                obtain ⟨cnf', _, hparse', _, hnu, hsat⟩ :=
-                                  runKissatCheckModel_sound hrun
-                                rw [hparse] at hparse'
-                                cases Option.some.inj hparse'
-                                exact hB (10#64, ()) m7 ⟨Or.inr (Or.inl rfl),
-                                  (fun h => by cases h), fun _ => ⟨hnu, hsat⟩,
-                                  fun _ _ _ _ _ _ => rfl, hm7_reg⟩)
-                            (fun Jc hJc => by
-                              wp_unfold
-                              exact ⟨fun h1 => hJc (10#64, ()) m7
-                                  ⟨by simp only [h1, ↓reduceIte], rfl⟩,
-                                fun hne => hJc (0#64, ()) m7
-                                  ⟨by simp only [hne, ↓reduceIte], rfl⟩⟩))
+                          exact plain_cm_spec hcfit c.hmv hs3'_inv.core.lengths hmf_b
+                            fun ok _ _ _ _ m7 hok hm7 =>
+                            let hm7_reg := hcm_reg c s3' hch hca hs3'_inv.core.lengths
+                              (by simpa [sep_assoc] using hm7)
+                            wp_join_group (fun (rv, ()) m8 =>
+                              rv = (if ok = (1 : BitVec 64) then 10#64 else 0#64) ∧ m8 = m7)
+                              (fun _ ⟨rv, ⟨⟩⟩ m8 ⟨hrv, hm8⟩ => by
+                                wp_unfold
+                                exact hB (rv, ()) m8 (plain_check_model_post hparse hok hrv hm8
+                                  (fun hrun vals' te' hte hst hnz hcm => by
+                                    obtain ⟨_, heq, hvs, _, _, _⟩ :=
+                                      hsf_s3 vals' te' hte hst hnz hcm
+                                    have hvs3 : s3'.vals = vals' := by dsimp [s3']; rw [heq, hvs]
+                                    rw [hvs3, hcm] at hrun; cases hrun) hm7_reg))
+                              fun Jc hJc => by wp_unfold; exact plain_cm_jc_arms hJc)
               · intro B L _ hL; wp_unfold
                 exact hL s_pre.fuel.toNat () m_pre ⟨s_pre, rfl, hinv_pre, hsf_pre, hm_pre⟩)
             (fun Jpre hJpre => by
               wp_unfold
-              -- `if (h->trail_end < h->d.mv && h->fuel > 0ULL)`
               refine ⟨_, load_arena_trail_end hm2, _, load_arena_mv hm2, ?_⟩
               have hte_le := hcore2.lengths.trail_end_le
               rw [bv_ult_eq (by omega) (by omega)]
@@ -784,131 +836,46 @@ theorem plain_solve_core_wp (Γ : Env)
               refine ⟨fun hte_lt => ?_, fun _ => hJpre () m2 ⟨s2, hinv2, hsf2, hm2_b⟩⟩
               refine ⟨_, load_arena_fuel hm2, ?_⟩
               refine ⟨fun _ => ?_, fun _ => hJpre () m2 ⟨s2, hinv2, hsf2, hm2_b⟩⟩
-              have hsf_false : ∀ vals' te',
-                  te' < fuel.toNat →
-                  UnitSatTrace c.mv (List.replicate (2 * c.mv) 0#8) 0
-                    (cnfBytes.drop j0) c.nc vals' te' →
-                  (∀ v < c.mv, vals'[2 * v]?.getD 0#8 ≠ 0#8) →
-                  runKissatCheckModel cnfBytes (vals'.map UInt8.ofBitVec) c.mv = true →
-                  False := fun vals' te' hte hst hnz hcm => by
-                obtain ⟨_, htes, _, hmv_le, _⟩ := hsf2 vals' te' hte hst hnz hcm
-                omega
+              have hsf_false : PlainSatFastContra c.mv c.nc cnfBytes fuel j0 :=
+                fun vals' te' hte hst hnz hcm => by
+                  obtain ⟨_, htes, _, hmv_le, _⟩ := hsf2 vals' te' hte hst hnz hcm; omega
               apply wp_call_of_spec; apply hLucky
-              refine ⟨c, shiftDownCnf cnf, s2,
-                bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R,
+              refine ⟨c, shiftDownCnf cnf, s2, bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R,
                 rfl, hinv2, hm2, ?_⟩
-              intro lr vals3 lvl3 rsns3 trl3 tp3 te3 prop3 cl3 tc3 tl3 mrk3 tmp3 wvec3
-                arena3 alen3 wstk3 wlen3 wu3 ag3 fred3 ni3 nr3 nb3 unfl3 fuel3 ctype3 cref3
-                c0_3 c1_3 oom3 mstk3 mclr3 mcl3 mcf3 heur3 m3 s3 hlen3 hlr_dom hlr20 hlr10
-                hlr0 hm3
+              intro lr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+                m3 s3 hlen3 hlr_dom hlr20 hlr10 hlr0 hm3
               have hm3_b : (bytes cnf_ptr cnfBytes ⋆ PlainMem c s3 ⋆
                   (region work_ptr pNat ⋆ R)) m3 := sep_ac hm3
-              wp_unfold
-              refine ⟨fun h20 => ?_, fun hne20 => ?_⟩
-              · have huns := shiftDownCnf_unsat hcnf_pos (hlr20 h20)
-                exact hQ 20#64 m3 (Or.inr (Or.inr rfl)) (fun _ => ⟨cnf, hparse, huns⟩)
-                  (fun h => by cases h) (fun _ _ _ _ _ _ _ _ => rfl)
-                  (fun mv nc i0 vals' te' hte _ _ hhdr hst hnz hcm => by
-                    rw [hhdr0] at hhdr
-                    rcases Prod.mk.inj (Option.some.inj hhdr) with ⟨rfl, hnc_rest⟩
-                    rcases Prod.mk.inj hnc_rest with ⟨rfl, hrest_eq⟩
-                    exact (hsf_false vals' te' hte (by rwa [hdrop0, hrest_eq]) hnz hcm).elim)
-                  (hmerge_arena c s3 m3 hch hca hlen3 hm3_b)
-              · have habort : Q (0#64, ()) m3 :=
-                  hQ 0#64 m3 (Or.inl rfl) (fun h => by cases h) (fun h => by cases h)
-                    (fun mv nc i0 _ _ _ hhdr hut => by
-                      rw [hhdr0] at hhdr
-                      rcases Prod.mk.inj (Option.some.inj hhdr) with ⟨rfl, hnc_rest⟩
-                      rcases Prod.mk.inj hnc_rest with ⟨rfl, hrest_eq⟩
-                      exact absurd (by rwa [hdrop0, hrest_eq]) hnot_unsat_trace)
-                    (fun mv nc i0 vals' te' hte _ _ hhdr hst hnz hcm => by
-                      rw [hhdr0] at hhdr
-                      rcases Prod.mk.inj (Option.some.inj hhdr) with ⟨rfl, hnc_rest⟩
-                      rcases Prod.mk.inj hnc_rest with ⟨rfl, hrest_eq⟩
-                      exact (hsf_false vals' te' hte
-                        (by rwa [hdrop0, hrest_eq]) hnz hcm).elim)
-                    (hmerge_arena c s3 m3 hch hca hlen3 hm3_b)
-                refine ⟨fun _ => habort, fun hne2 => ?_⟩
-                refine ⟨_, load_arena_oom hm3, fun _ => habort, fun _ => ?_⟩
+              wp_unfold; refine ⟨fun h20 => ?_, fun hne20 => ?_⟩
+              · exact htoQ (plain_loop_post_unsat (shiftDownCnf_unsat hcnf_pos (hlr20 h20))
+                  hsf_false (hmerge_arena c s3 m3 hch hca hlen3 hm3_b))
+              · have habort := htoQ (plain_loop_post_abort hsf_false
+                  (hmerge_arena c s3 m3 hch hca hlen3 hm3_b))
+                refine ⟨fun _ => habort, fun hne2 => ⟨_, load_arena_oom hm3,
+                  fun _ => habort, fun _ => ?_⟩⟩
                 refine ⟨fun h10 => ?_, fun hne10 => ?_⟩
                 · have hs3_inv := hlr10 h10
                   refine ⟨_, load_arena_values hm3, _, load_arena_mv hm3, ?_⟩
-                  have hcm_mem := plainMem_to_checkModel hs3_inv.core.lengths hm3_b
                   apply wp_call_of_spec; apply hCheck
-                  refine ⟨BitVec.ofNat 64 c.mv, BitVec.ofNat 64 c.nc, s3.d_cur,
-                    s3.d_val, cnfBytes, s3.vals.map UInt8.ofBitVec, c.mv,
-                    PlainCheckRest c s3 ⋆ (region work_ptr pNat ⋆ R),
-                    rfl, rfl, hcfit, by omega,
-                    by simp [hs3_inv.core.lengths.vals_len],
-                    by simp [hs3_inv.core.lengths.vals_len]; omega,
-                    by simpa [sep_assoc] using hcm_mem, ?_⟩
-                  intro ok mv' nc' cur' val' m4 hok hm4
-                  have hm4_reg :
-                      (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m4 :=
-                    hmerge_reg m4 (by
-                      dsimp only [hdr_addr]; rw [← hch, ← hca]
-                      exact checkModel_post_to_region hs3_inv.core.lengths
-                        (by simpa [sep_assoc] using hm4))
-                  refine wp_join_group
-                    (fun (res_v, ()) m5 =>
-                      res_v = (if ok = (1 : BitVec 64) then 10#64 else 0#64) ∧ m5 = m4)
-                    (fun _ ⟨res_v, ⟨⟩⟩ m5 ⟨hrv, hm5⟩ => by
-                      subst res_v m5; wp_unfold
-                      cases hrun : runKissatCheckModel cnfBytes
-                          (s3.vals.map UInt8.ofBitVec) c.mv with
-                      | false =>
-                        rw [hrun] at hok; simp at hok; subst hok
-                        exact hQ 0#64 m4 (Or.inl rfl) (fun h => by cases h)
-                          (fun h => by cases h)
-                          (fun mv nc i0 _ _ _ hhdr hut => by
-                            rw [hhdr0] at hhdr
-                            rcases Prod.mk.inj (Option.some.inj hhdr) with ⟨rfl, hnc_rest⟩
-                            rcases Prod.mk.inj hnc_rest with ⟨rfl, hrest_eq⟩
-                            exact absurd (by rwa [hdrop0, hrest_eq]) hnot_unsat_trace)
-                          (fun mv nc i0 vals' te' hte _ _ hhdr hst hnz hcm => by
-                            rw [hhdr0] at hhdr
-                            rcases Prod.mk.inj (Option.some.inj hhdr) with ⟨rfl, hnc_rest⟩
-                            rcases Prod.mk.inj hnc_rest with ⟨rfl, hrest_eq⟩
-                            exact (hsf_false vals' te' hte
-                              (by rwa [hdrop0, hrest_eq]) hnz hcm).elim) hm4_reg
-                      | true =>
-                        rw [hrun] at hok; simp at hok; subst hok
-                        obtain ⟨cnf', _, hparse', _, hnu, hsat⟩ :=
-                          runKissatCheckModel_sound hrun
-                        rw [hparse] at hparse'
-                        cases Option.some.inj hparse'
-                        exact hQ 10#64 m4 (Or.inr (Or.inl rfl))
-                          (fun h => by cases h)
-                          (fun _ => ⟨cnf, hparse, hnu, hsat⟩)
-                          (fun mv nc i0 _ _ _ hhdr hut => by
-                            rw [hhdr0] at hhdr
-                            rcases Prod.mk.inj (Option.some.inj hhdr) with ⟨rfl, hnc_rest⟩
-                            rcases Prod.mk.inj hnc_rest with ⟨rfl, hrest_eq⟩
-                            exact absurd (by rwa [hdrop0, hrest_eq]) hnot_unsat_trace)
-                          (fun _ _ _ _ _ _ _ _ _ _ _ _ => rfl) hm4_reg)
-                    (fun Jc hJc => by
-                      wp_unfold
-                      exact ⟨fun h1 => hJc (10#64, ()) m4 ⟨by simp only [h1, ↓reduceIte], rfl⟩,
-                        fun hne => hJc (0#64, ()) m4 ⟨by simp only [hne, ↓reduceIte], rfl⟩⟩)
+                  exact plain_cm_spec hcfit c.hmv hs3_inv.core.lengths hm3_b
+                    fun ok _ _ _ _ m4 hok hm4 =>
+                    let hm4_reg := hcm_reg c s3 hch hca hs3_inv.core.lengths
+                      (by simpa [sep_assoc] using hm4)
+                    wp_join_group (fun (rv, ()) m5 =>
+                      rv = (if ok = (1 : BitVec 64) then 10#64 else 0#64) ∧ m5 = m4)
+                      (fun _ ⟨rv, ⟨⟩⟩ m5 ⟨hrv, hm5⟩ => by
+                        wp_unfold
+                        exact htoQ (plain_check_model_post hparse hok hrv hm5
+                          (fun _ => hsf_false) hm4_reg))
+                      fun Jc hJc => by wp_unfold; exact plain_cm_jc_arms hJc
                 · have hlr_eq0 : lr = 0#64 := by
-                    rcases hlr_dom with h | h | h | h
-                    · exact h
-                    · exact absurd h hne2
-                    · exact absurd h hne10
-                    · exact absurd h hne20
-                  exact hJpre () m3 ⟨s3, hlr0 hlr_eq0,
-                    fun vals' te' hte hst hnz hcm =>
-                      (hsf_false vals' te' hte hst hnz hcm).elim, hm3_b⟩))
+                    rcases hlr_dom with rfl | rfl | rfl | rfl <;> first
+                      | rfl | exact absurd rfl hne2
+                      | exact absurd rfl hne10 | exact absurd rfl hne20
+                  exact hJpre () m3 ⟨s3, hlr0 hlr_eq0, fun vals' te' hte hst hnz hcm =>
+                    (hsf_false vals' te' hte hst hnz hcm).elim, hm3_b⟩))
     (fun Jp hJp => by
-      wp_unfold
-      rw [bv64_and7_eq_ofNat work_ptr]
-      have hmod0 :
-          BitVec.ofNat 64 (work_ptr.toNat % 8) = (0 : BitVec 64) ↔ work_ptr.toNat % 8 = 0 := by
-        constructor
-        · intro h; have ht := congrArg BitVec.toNat h
-          rwa [bv64_ofNat_toNat (by omega)] at ht
-        · intro h; rw [h]; rfl
-      rw [hmod0]
+      wp_unfold; rw [bv64_and7_eq_ofNat work_ptr, plain_bv64_eq0_iff (by omega)]
       refine ⟨fun hm0 => hJp (0#64, ()) m ⟨by simp [pNat, plainAlignPad, hm0], rfl⟩,
         fun hmne => ?_⟩
       have hsub : (8 : BitVec 64) - BitVec.ofNat 64 (work_ptr.toNat % 8) =

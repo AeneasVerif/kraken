@@ -293,7 +293,9 @@ private theorem parseClauseAux_succ_pos' {fuel mv : Nat} {acc : List (Literal Na
         if 1 ≤ v && v ≤ mv then parseClauseAux fuel mv ((v, true) :: acc) rest' else none
       | none => none := by
   have := hb
-  simp only [parseClauseAux, hsw]
+  have hsw' : Dimacs.skipWsComments bs = b :: tail := hsw
+  have hpn' : Dimacs.parseNat (b :: tail) = parseNat (b :: tail) := rfl
+  simp only [Dimacs.parseClauseAux, hsw', hpn']
   rcases parseNat (b :: tail) with _ | ⟨v, rest'⟩
   · simp
   · cases v <;> simp
@@ -307,11 +309,14 @@ theorem parseClauseAux_eq_nextLitPure (fuel mv : Nat) (acc : List (Literal Nat))
       | .endClause rest' => some (CNF.Clause.ofLiterals acc.reverse, rest')
       | .lit l rest' => parseClauseAux fuel mv (kissatLitToDimacsLiteral l :: acc) rest' := by
   cases hsw : skipWsComments bs with
-  | nil => simp [parseClauseAux, nextLitPure, hsw]
+  | nil =>
+    simp [Dimacs.parseClauseAux, nextLitPure, hsw, show Dimacs.skipWsComments bs = [] from hsw]
   | cons b tail =>
     by_cases hb : b = 45
     · subst hb
-      simp only [parseClauseAux, nextLitPure, hsw, beq_self_eq_true, ↓reduceIte]
+      simp only [Dimacs.parseClauseAux, nextLitPure, hsw,
+        show Dimacs.skipWsComments bs = 45 :: tail from hsw,
+        show Dimacs.parseNat tail = parseNat tail from rfl, beq_self_eq_true, ↓reduceIte]
       cases hpn : parseNat tail with
       | none => rfl
       | some p =>
@@ -449,7 +454,8 @@ private theorem checkClausesVals_sound {mv k : Nat} {valsBytes bs : List UInt8}
   induction k generalizing accCnf bs with
   | zero =>
     simp only [checkClausesVals] at h
-    exact ⟨accCnf, by simp [parseClauses, h], hacc⟩
+    exact ⟨accCnf,
+      by simp [Dimacs.parseClauses, show (Dimacs.skipWsComments bs).isEmpty = true from h], hacc⟩
   | succ k ih =>
     simp only [checkClausesVals] at h
     cases hc : checkClauseValsAux (bs.length + 1) mv valsBytes false bs with
@@ -465,7 +471,10 @@ private theorem checkClausesVals_sound {mv k : Nat} {valsBytes bs : List UInt8}
         have hadd_sat : (accCnf.add cl).Sat (evalVar (modelOfVals mv valsBytes)) :=
           CNF.sat_add.mpr ⟨hcl_sat rfl, hacc⟩
         obtain ⟨cnf, hpc', hsat'⟩ := ih hadd_sat h
-        exact ⟨cnf, by simp [parseClauses, hpc, hpc'], hsat'⟩
+        exact ⟨cnf,
+          by simp [Dimacs.parseClauses, show Dimacs.parseClause mv bs = some (cl, rest) from hpc,
+            hpc'],
+          hsat'⟩
 
 /-- Pure soundness of `runKissatCheckModel`, bridging `LratBytes.parseDimacs` directly to
 `Ref.Base.checkModel_sound`. -/
@@ -675,7 +684,7 @@ theorem kissat_is_digit_wp (Γ : Env) :
 private theorem skipWsCommentsAux_true_cons' (c : UInt8) (bs : List UInt8) :
     skipWsCommentsAux true (c :: bs) =
       if c = 10 then skipWsCommentsAux false bs else skipWsCommentsAux true bs := by
-  by_cases h : c = 10 <;> simp [skipWsCommentsAux, h]
+  by_cases h : c = 10 <;> simp [Dimacs.skipWsCommentsAux, h]
 
 theorem kissat_skip_ws_comments_wp (Γ : Env)
     (hWs : ∀ args m Q X, kissatIsWsSpec args m Q X → Γ "kissat_is_ws" [i64] [.bool] args m Q X) :
@@ -713,13 +722,15 @@ theorem kissat_skip_ws_comments_wp (Γ : Env)
         refine ⟨fun hws => ?_, fun hnws => ?_⟩
         · rw [ptr_step_1]
           exact hJif _ m ⟨i + 1, by omega, by omega,
-            by rw [hd_i, skipWsCommentsAux] at hinv; simpa [hws] using hinv, rfl, rfl⟩
+            by dsimp only [skipWsCommentsAux] at hinv; rw [hd_i, Dimacs.skipWsCommentsAux] at hinv
+               simpa [show Dimacs.isDimacsWs bs[i] = true from hws] using hinv, rfl, rfl⟩
         · refine ⟨fun h99 => ?_, fun hn99 => ?_⟩
           · have hb99 : bs[i] = 99 := (bv64_u8_eq (k := 99)).mp h99
             have hinv_c : skipWsCommentsAux true (bs.drop (i + 1)) =
                 skipWsComments (bs.drop i0) := by
-              rw [hd_i, skipWsCommentsAux, hb99] at hinv
-              simpa [show isDimacsWs 99 = false by decide] using hinv
+              dsimp only [skipWsCommentsAux] at hinv
+              rw [hd_i, Dimacs.skipWsCommentsAux, hb99] at hinv
+              simpa [show Dimacs.isDimacsWs 99 = false by decide] using hinv
             rw [ptr_step_1]
             refine wp_loop_break_group
               (fun (q_v, ()) m2 => ∃ i', i < i' ∧ i' ≤ bs.length ∧
@@ -751,19 +762,22 @@ theorem kissat_skip_ws_comments_wp (Γ : Env)
               · have hkeq : k = bs.length := by omega
                 subst hkeq
                 exact hB2 _ m ⟨bs.length, by omega, Nat.le_refl _,
-                  by simpa [skipWsCommentsAux] using hinv2, rfl, rfl⟩
+                  by simpa [Dimacs.skipWsCommentsAux] using hinv2, rfl, rfl⟩
             · intro B2 L2 _ hL2; wp_unfold
               exact hL2 (bs.length - (i + 1)) _ m
                 ⟨i + 1, Nat.le_refl _, by omega, rfl, hinv_c, rfl, rfl⟩
           · have hb99 : (bs[i] == 99) = false :=
               beq_eq_false_iff_ne.mpr (fun h => hn99 ((bv64_u8_eq (k := 99)).mpr h))
             exact hB _ m ⟨i, hi1, hi2,
-              by rw [hd_i, skipWsCommentsAux, hnws, hb99] at hinv; simpa [← hd_i] using hinv,
+              by dsimp only [skipWsCommentsAux] at hinv
+                 rw [hd_i, Dimacs.skipWsCommentsAux,
+                   show Dimacs.isDimacsWs bs[i] = false from hnws, hb99] at hinv
+                 simpa [← hd_i] using hinv,
               rfl, rfl⟩
     · have hieq : i = bs.length := by omega
       subst hieq
       exact hB _ m ⟨bs.length, hi1, Nat.le_refl _,
-        by simpa [skipWsCommentsAux] using hinv, rfl, rfl⟩
+        by simpa [Dimacs.skipWsCommentsAux] using hinv, rfl, rfl⟩
   · intro B L _ hL; wp_unfold
     exact hL (bs.length - i0) _ m ⟨i0, Nat.le_refl _, hi0, rfl, rfl, rfl, rfl⟩
 
@@ -820,12 +834,15 @@ theorem kissat_skip_ws1_wp (Γ : Env)
       refine ⟨fun hws => by
           rw [ptr_step_1]
           exact ih (bs.length - (i + 1)) _ m (by omega) ⟨i + 1, by omega, by omega, rfl,
-            by rw [hd_i, skipWs] at hinv; simpa [hws] using hinv, rfl, rfl⟩,
+            by dsimp only [skipWs] at hinv; rw [hd_i, Dimacs.skipWs] at hinv
+               simpa [show Dimacs.isDimacsWs bs[i] = true from hws] using hinv, rfl, rfl⟩,
         fun hnws => hB _ m ⟨i, hi1, hi2,
-          by rw [hd_i, skipWs, hnws] at hinv; simpa [← hd_i] using hinv, rfl, rfl⟩⟩
+          by dsimp only [skipWs] at hinv
+             rw [hd_i, Dimacs.skipWs, show Dimacs.isDimacsWs bs[i] = false from hnws] at hinv
+             simpa [← hd_i] using hinv, rfl, rfl⟩⟩
     · have hieq : i = bs.length := by omega
       subst hieq
-      exact hB _ m ⟨bs.length, hi1, Nat.le_refl _, by simpa [skipWs] using hinv, rfl, rfl⟩
+      exact hB _ m ⟨bs.length, hi1, Nat.le_refl _, by simpa [Dimacs.skipWs] using hinv, rfl, rfl⟩
   · intro B L _ hL; wp_unfold
     exact hL (bs.length - (i0 + 1)) _ m ⟨i0 + 1, by omega, by omega, rfl, rfl, rfl, rfl⟩
 
@@ -911,28 +928,35 @@ theorem kissat_read_nat_wp (Γ : Env)
         simp only [decide_eq_true_eq, decide_eq_false_iff_not]
         refine ⟨fun hge => ?_, fun hlt28 => ?_⟩
         · have hnone : parseNat (bs.drop i0) = none := by
-            have hnb : ¬ acc2 < dimacsBound := by unfold dimacsBound; omega
-            rw [← hinv, hd_i, parseDigitsAux]; simp [hdig, hnb, acc2]
+            have hnb : ¬ acc2 < Dimacs.dimacsBound := by unfold Dimacs.dimacsBound; omega
+            rw [← hinv, hd_i]; dsimp only [parseDigitsAux]; rw [Dimacs.parseDigitsAux]
+            simp [show Dimacs.isDimacsDigit bs[i] = true from hdig, hnb, acc2]
           simpa [hnone] using hQ
         · rw [ptr_step_1]
           have hok : acc2 < dimacsBound := by unfold dimacsBound; omega
           exact ih (bs.length - (i + 1)) _ m (by omega)
             ⟨i + 1, acc2, by omega, by omega, rfl, hok,
-              by rw [hd_i, parseDigitsAux] at hinv; simpa [hdig, hok, acc2] using hinv,
+              by dsimp only [parseDigitsAux] at hinv; rw [hd_i, Dimacs.parseDigitsAux] at hinv
+                 simpa [show Dimacs.isDimacsDigit bs[i] = true from hdig,
+                   show acc2 < Dimacs.dimacsBound from hok, acc2] using hinv,
               rfl, rfl, rfl⟩
       · apply wp_call_of_spec; apply hWs
         wp_unfold; dsimp only [kissatIsWsSpec]; rw [isWsWord_ofUInt8]
         refine ⟨fun hws => hB _ m ⟨acc, i, bs.drop i,
-            by rw [← hinv, hd_i, parseDigitsAux]; simp [hndig, hws],
+            by rw [← hinv, hd_i]; dsimp only [parseDigitsAux]; rw [Dimacs.parseDigitsAux]
+               simp [show Dimacs.isDimacsDigit bs[i] = false from hndig,
+                 show Dimacs.isDimacsWs bs[i] = true from hws],
             hacc, hi1, hi2, rfl, rfl, rfl, rfl⟩,
           fun hnws => by
             have hnone : parseNat (bs.drop i0) = none := by
-              rw [← hinv, hd_i, parseDigitsAux]; simp [hndig, hnws]
+              rw [← hinv, hd_i]; dsimp only [parseDigitsAux]; rw [Dimacs.parseDigitsAux]
+              simp [show Dimacs.isDimacsDigit bs[i] = false from hndig,
+                show Dimacs.isDimacsWs bs[i] = false from hnws]
             simpa [hnone] using hQ⟩
     · have hieq : i = bs.length := by omega
       subst hieq
       exact hB _ m ⟨acc, bs.length, [],
-        by simpa [parseDigitsAux] using hinv.symm, hacc, hi1, Nat.le_refl _,
+        by simpa [Dimacs.parseDigitsAux] using hinv.symm, hacc, hi1, Nat.le_refl _,
         by simp, rfl, rfl, rfl⟩
   · intro B L _ hL; wp_unfold
     exact hL (bs.length - (i0 + 1)) _ m ⟨i0 + 1, bs[i0].toNat - 48, by omega, by omega, rfl,

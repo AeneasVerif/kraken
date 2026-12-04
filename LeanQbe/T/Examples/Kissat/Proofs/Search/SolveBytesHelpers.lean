@@ -118,7 +118,10 @@ private theorem parseClauseAux_vars_pos : ∀ (fuel mv : Nat) (acc : List (Liter
   | zero => intro _ _ _ _ _ _ h; cases h
   | succ k ih =>
     intro mv acc bs cl rest hacc h
-    rw [Ref.parseClauseAux.eq_2] at h
+    dsimp only [Ref.parseClauseAux] at h
+    rw [Dimacs.parseClauseAux.eq_2,
+      show Dimacs.skipWsComments = Ref.skipWsComments from rfl,
+      show Dimacs.parseNat = Ref.parseNat from rfl] at h
     cases hsk : Ref.skipWsComments bs with
     | nil => simp [hsk] at h
     | cons b bs1 =>
@@ -175,13 +178,15 @@ private theorem parseClauses_vars_pos : ∀ (nc mv : Nat) (cnf0 : CNF Nat) (bs :
   induction nc with
   | zero =>
     intro mv cnf0 bs cnf h0 h
-    rw [Ref.parseClauses.eq_1] at h
+    dsimp only [Ref.parseClauses] at h
+    rw [Dimacs.parseClauses.eq_1, show Dimacs.skipWsComments = Ref.skipWsComments from rfl] at h
     split at h
     · cases h; exact h0
     · cases h
   | succ k ih =>
     intro mv cnf0 bs cnf h0 h
-    rw [Ref.parseClauses.eq_2] at h
+    dsimp only [Ref.parseClauses] at h
+    rw [Dimacs.parseClauses.eq_2, show Dimacs.parseClause = Ref.parseClause from rfl] at h
     cases hpc : Ref.parseClause mv bs with
     | none => simp [hpc] at h
     | some cr =>
