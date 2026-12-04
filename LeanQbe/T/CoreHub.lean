@@ -63,6 +63,10 @@ public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.LayoutLemmas
 public import LeanQbe.T.FastInterp.Mem
 public import LeanQbe.T.FastInterp.MemLemmas
+public import LeanQbe.T.FastInterp.OpSimLemmas
+public import LeanQbe.T.FastInterp.Word
+public import LeanQbe.T.FastInterp.WordArithLemmas
+public import LeanQbe.T.FastInterp.WordLemmas
 public import LeanQbe.T.Flat
 public import LeanQbe.T.FlatDirect
 public import LeanQbe.T.FlatDirectLemmas
