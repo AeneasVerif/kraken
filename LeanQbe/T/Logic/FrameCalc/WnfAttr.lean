@@ -130,3 +130,28 @@ def simpAtLocationSym {δ : Type} (tacName : String) (mvarId : MVarId) (loc : Lo
 end FC.SymSimp
 
 end
+
+public section
+
+namespace LeanQbe.T.FC.Wnf
+
+theorem bv_ne_toNat {w : Nat} (a b : BitVec w) : (a ≠ b) = (a.toNat ≠ b.toNat) :=
+  propext BitVec.toNat_ne
+
+theorem nat_or_le_pow2_const {a b ha hb k c : Nat} (h1 : a ≤ ha) (h2 : b ≤ hb)
+    (hA : Nat.ble (ha + 1) (2 ^ k) = true) (hB : Nat.ble (hb + 1) (2 ^ k) = true)
+    (hc : Nat.ble (2 ^ k - 1) c = true) : a ||| b ≤ c :=
+  Nat.le_trans (Nat.le_sub_one_of_lt (Nat.or_lt_two_pow
+    (Nat.lt_of_le_of_lt h1 (Nat.le_of_ble_eq_true hA))
+    (Nat.lt_of_le_of_lt h2 (Nat.le_of_ble_eq_true hB)))) (Nat.le_of_ble_eq_true hc)
+
+theorem nat_xor_le_pow2_const {a b ha hb k c : Nat} (h1 : a ≤ ha) (h2 : b ≤ hb)
+    (hA : Nat.ble (ha + 1) (2 ^ k) = true) (hB : Nat.ble (hb + 1) (2 ^ k) = true)
+    (hc : Nat.ble (2 ^ k - 1) c = true) : a ^^^ b ≤ c :=
+  Nat.le_trans (Nat.le_sub_one_of_lt (Nat.xor_lt_two_pow
+    (Nat.lt_of_le_of_lt h1 (Nat.le_of_ble_eq_true hA))
+    (Nat.lt_of_le_of_lt h2 (Nat.le_of_ble_eq_true hB)))) (Nat.le_of_ble_eq_true hc)
+
+end LeanQbe.T.FC.Wnf
+
+end

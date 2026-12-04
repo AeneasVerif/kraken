@@ -70,10 +70,12 @@ namespace LeanQbe.T.FC.Wnf
 attribute [wnf]
   BitVec.toNat_add BitVec.toNat_sub BitVec.toNat_mul
   BitVec.toNat_udiv BitVec.toNat_umod BitVec.toNat_neg
-  BitVec.toNat_and BitVec.toNat_setWidth BitVec.toNat_ofNat
-  BitVec.toNat_ofBool BitVec.setWidth_eq BitVec.ofNat_toNat
+  BitVec.toNat_and BitVec.toNat_or BitVec.toNat_xor
+  BitVec.toNat_setWidth BitVec.truncate_eq_setWidth BitVec.toNat_cast
+  BitVec.toNat_ofNat BitVec.toNat_ofBool BitVec.setWidth_eq BitVec.ofNat_toNat
   BitVec.toInt_add BitVec.toInt_sub BitVec.toInt_mul
   BitVec.toInt_neg BitVec.toInt_setWidth BitVec.toInt_ofInt
+  UInt8.toNat_toBitVec UInt8.toNat_ofBitVec
 
 @[wnf] theorem toNat_shiftLeft_nat {w : Nat} (x : BitVec w) (n : Nat) :
     (x <<< n).toNat = (2 ^ n * x.toNat) % 2 ^ w := by
@@ -427,7 +429,6 @@ theorem int_mul_bounds {a b la ha lb hb lo hi : Int}
       · exact Int.le_trans hb1 (Int.le_trans (Int.mul_le_mul_of_nonpos_right h1 (by omega)) hh1)
 
 end LeanQbe.T.FC.Wnf
-
 end
 
 public meta section
@@ -583,8 +584,11 @@ private def natDivArgs? (e : Expr) : Option (Expr × Expr) :=
 private def natModArgs? (e : Expr) : Option (Expr × Expr) :=
   natBinArgs? ``HMod.hMod e <|> natRawBinArgs? ``Nat.mod e
 
-private def natAndArgs? (e : Expr) : Option (Expr × Expr) :=
-  natBinArgs? ``HAnd.hAnd e
+private def natAndArgs? (e : Expr) : Option (Expr × Expr) := natBinArgs? ``HAnd.hAnd e
+private def natOrArgs? (e : Expr) : Option (Expr × Expr) :=
+  natBinArgs? ``HOr.hOr e <|> natRawBinArgs? ``Nat.lor e
+private def natXorArgs? (e : Expr) : Option (Expr × Expr) :=
+  natBinArgs? ``HXor.hXor e <|> natRawBinArgs? ``Nat.xor e
 
 private def natLeArgs? (e : Expr) : Option (Expr × Expr) :=
   if e.isAppOfArity ``LE.le 4 && (e.getArg! 0).isConstOf ``Nat then
@@ -910,10 +914,26 @@ partial def natIntervalOf (env : IntervalEnv) (e : Expr) : MetaM NatInterval := 
           a m (mkNatLit hi) mkBoolTrueRefl mkBoolTrueRefl
         return tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? := some (hi, pfHi) }
   if let some (a, b) := natAndArgs? e then
-    if let some bv := evalConstNat? b then
-      let pfHi := mkApp4 (mkConst ``LeanQbe.T.FC.Wnf.nat_and_le_right_const)
-        a b (mkNatLit bv) mkBoolTrueRefl
-      return tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? := some (bv, pfHi) }
+    let ia ← natIntervalOf env a; let ib ← natIntervalOf env b
+    let mkAnd (thm : Name) (x : Expr) (hx : Nat) (px : Expr) :=
+      (hx, mkApp5 (mkConst ``Nat.le_trans) e x (mkNatLit hx) (mkApp2 (mkConst thm) a b) px)
+    let hi? := match ia.hi?, ib.hi? with
+      | some (ha, pa), some (hb, pb) =>
+        some (if ha ≤ hb then mkAnd ``Nat.and_le_left a ha pa else mkAnd ``Nat.and_le_right b hb pb)
+      | some (ha, pa), none => some (mkAnd ``Nat.and_le_left a ha pa)
+      | none, some (hb, pb) => some (mkAnd ``Nat.and_le_right b hb pb)
+      | none, none => none
+    return tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? }
+  if let some (thmName, a, b) :=
+      ((natOrArgs? e).map fun (a, b) => (``LeanQbe.T.FC.Wnf.nat_or_le_pow2_const, a, b)) <|>
+      ((natXorArgs? e).map fun (a, b) => (``LeanQbe.T.FC.Wnf.nat_xor_le_pow2_const, a, b)) then
+    let ia ← natIntervalOf env a; let ib ← natIntervalOf env b
+    let hi? := (ia.hi?.bind fun (ha, pfa) => ib.hi?.bind fun (hb, pfb) =>
+      let m := max ha hb; let k := if m == 0 then 0 else Nat.log2 m + 1
+      if k ≤ 256 then let hi := 2 ^ k - 1; some (hi, mkAppN (mkConst thmName) #[a, b,
+        mkNatLit ha, mkNatLit hb, mkNatLit k, mkNatLit hi, pfa, pfb,
+        mkBoolTrueRefl, mkBoolTrueRefl, mkBoolTrueRefl]) else none)
+    return tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? }
   return tightenWithEnv env e { lo := 0, pfLo := zeroLo, hi? := none }
 
 private partial def collectToNatAtoms (e : Expr) (acc : Array Expr := #[]) : Array Expr :=
@@ -1129,18 +1149,23 @@ private def wnfEvalGround : Sym.Simp.Simproc := fun e => do
       return .step vE pf (done := true)
   Sym.Simp.evalGround {} e0
 
-/-- Rule N3: send non-atom `BitVec` equations to `.toNat`, keeping atom/literal equations intact. -/
-private def wnfBvEq : Sym.Simp.Simproc := fun e => do
-  let some (α, lhs, rhs) := e.consumeMData.eq? | return .rfl
-  let some _ := bvWidth? α | return .rfl
-  if isWordAtomOrLit lhs && isWordAtomOrLit rhs then
-    return .rfl
-  let w := α.appArg!
-  let lhsN ← Sym.share (mkApp2 (mkConst ``BitVec.toNat) w lhs)
-  let rhsN ← Sym.share (mkApp2 (mkConst ``BitVec.toNat) w rhs)
-  let e' ← Sym.share (mkApp3 (mkConst ``Eq [Level.one]) (mkConst ``Nat) lhsN rhsN)
-  let pf := mkApp3 (mkConst ``LeanQbe.T.FC.Wnf.bv_eq_toNat) w lhs rhs
-  return .step e' pf
+/-- Rule N3: send non-atom `BitVec` equations to `.toNat` (or all `Eq`/`Ne` when `atomEqs`). -/
+private def wnfBvEq (atomEqs : Bool := false) : Sym.Simp.Simproc := fun e => do
+  let e0 := e.consumeMData
+  let stepFor (rel thm : Name) (α lhs rhs : Expr) : Sym.SymM Sym.Simp.Result := do
+    let some _ := bvWidth? α | return .rfl
+    let w := α.appArg!
+    let lhsN ← Sym.share (mkApp2 (mkConst ``BitVec.toNat) w lhs)
+    let rhsN ← Sym.share (mkApp2 (mkConst ``BitVec.toNat) w rhs)
+    let e' ← Sym.share (mkApp3 (mkConst rel [Level.one]) (mkConst ``Nat) lhsN rhsN)
+    return .step e' (mkApp3 (mkConst thm) w lhs rhs)
+  if let some (α, lhs, rhs) := e0.eq? then
+    if !atomEqs && isWordAtomOrLit lhs && isWordAtomOrLit rhs then return .rfl
+    return ← stepFor ``Eq ``LeanQbe.T.FC.Wnf.bv_eq_toNat α lhs rhs
+  if atomEqs && e0.isAppOfArity ``Ne 3 then
+    return ← stepFor ``Ne ``LeanQbe.T.FC.Wnf.bv_ne_toNat
+      (e0.getArg! 0) (e0.getArg! 1) (e0.getArg! 2)
+  return .rfl
 
 /-- Canonicalize literal scaling factors (`t * c ↦ c * t`, `c1 * (c2 * t) ↦ (c1 * c2) * t`) and
 power-of-two bitmasks (`a &&& (2^k - 1) ↦ a % 2^k`). -/
@@ -1262,7 +1287,8 @@ def mkWnfDischarger (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr)
 `mkWnfDischarger`. Using `<|>` ensures `Sym.simp` simplifies newly created subterms bottom-up
 before checking outer wraps. -/
 def mkWnfMethods (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr))
-    (retainedRef : IO.Ref (Array RetainedWrap)) : MetaM Sym.Simp.Methods := do
+    (retainedRef : IO.Ref (Array RetainedWrap)) (atomEqs : Bool := false) :
+    MetaM Sym.Simp.Methods := do
   let wnfThms ← wnfExt.getTheorems
   let wrapThms ← wnfWrapExt.getTheorems
   let curRedexRef ← IO.mkRef (mkConst ``True)
@@ -1272,7 +1298,7 @@ def mkWnfMethods (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr))
     wrapThms.rewrite disch e
   let pre := Sym.Simp.simpControl >> Sym.Simp.simpArrowTelescope
   let post :=
-    wnfEvalGround <|> wnfBvEq <|> wnfThms.rewrite <|> wnfCanonScaleAndMask <|> wrapProc
+    wnfEvalGround <|> wnfBvEq atomEqs <|> wnfThms.rewrite <|> wnfCanonScaleAndMask <|> wrapProc
   return { pre, post }
 
 private def filterActiveWraps (e' : Expr) (wraps : Array RetainedWrap) : Array RetainedWrap :=
@@ -1360,10 +1386,10 @@ def mkGrindTier2Factory (initGoal? : Option Meta.Grind.Goal := none) :
 /-! ## Core Expression & Location Entry Points -/
 
 /-- Normalize expression `e` in `SymM`, returning `(e', eqPf?, activeWraps)`. -/
-def wnfExprSym (e : Expr) (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr)) :
-    Sym.SymM (Expr × Option Expr × Array RetainedWrap) := do
+def wnfExprSym (e : Expr) (env : IntervalEnv) (tier2 : Expr → Sym.SymM (Option Expr))
+    (atomEqs : Bool := false) : Sym.SymM (Expr × Option Expr × Array RetainedWrap) := do
   let retainedRef ← IO.mkRef (#[] : Array RetainedWrap)
-  let methods ← mkWnfMethods env tier2 retainedRef
+  let methods ← mkWnfMethods env tier2 retainedRef atomEqs
   let e0 ← instantiateMVars e
   let ePre ← Sym.preprocessExpr e0
   let res ← Sym.simp ePre methods
@@ -1391,7 +1417,8 @@ def wnfExprOnSession (egoal : Meta.Grind.Goal) (e : Expr)
 /-- Run `wnf` over a `Location` on `mvarId` inside `SymM`, refreshing Tier 1 `IntervalEnv` and
 Tier 2 `Grind.Goal` whenever hypothesis normalization advances `cur`. -/
 def wnfAtLocationSym (mvarId : MVarId) (loc : Location) (strict : Bool)
-    (tier2For : MVarId → Expr → Sym.SymM (Option Expr)) : Sym.SymM MVarId := do
+    (tier2For : MVarId → Expr → Sym.SymM (Option Expr)) (atomEqs : Bool := false) :
+    Sym.SymM MVarId := do
   let envCacheRef ← IO.mkRef (none : Option (MVarId × IntervalEnv))
   let getEnv (cur : MVarId) : Sym.SymM IntervalEnv := do
     if let some (mid, env) ← envCacheRef.get then
@@ -1401,7 +1428,7 @@ def wnfAtLocationSym (mvarId : MVarId) (loc : Location) (strict : Bool)
     return env
   let (cur, allWraps) ← FC.SymSimp.simpAtLocationSym "wnf" mvarId loc fun cur e => do
     let env ← getEnv cur
-    wnfExprSym e env (tier2For cur)
+    wnfExprSym e env (tier2For cur) atomEqs
   if strict && !allWraps.isEmpty then
     cur.withContext do
       throwError "{← formatRetainedWraps allWraps}"
@@ -1412,21 +1439,32 @@ def wnfAtLocationSym (mvarId : MVarId) (loc : Location) (strict : Bool)
 private def parseStrictFlag (optStx : Syntax) : Bool :=
   !optStx.isNone && optStx.getNumArgs ≥ 4 && optStx[3][0].getAtomVal == "true"
 
+private def runTacWnf (strict atomEqs : Bool) (locStx : Syntax) : TacticM Unit := do
+  let loc := expandOptLocation locStx; let mvarId ← getMainGoal
+  let params ← Meta.Grind.mkDefaultParams (wnfGrindConfig {})
+  let mvarId' ← Meta.Grind.GrindM.run (params := params) do
+    wnfAtLocationSym mvarId loc strict (← mkGrindTier2Factory none) atomEqs
+  replaceMainGoal [mvarId']
+
 /-- Normalize machine-word arithmetic and comparisons into canonical `Nat`/`Int` word normal form.
 Pass `(strict := true)` to fail with a detailed interval diagnostic if any wrap remains. -/
 syntax (name := tacWnf) "wnf"
   (ppSpace "(" &"strict" " := " (&"true" <|> &"false") ")")?
   (ppSpace Parser.Tactic.location)? : tactic
 
-@[tactic tacWnf] def evalTacWnf : Tactic := fun stx => do
-  let strict := parseStrictFlag stx[1]
-  let loc := expandOptLocation stx[2]
-  let mvarId ← getMainGoal
-  let params ← Meta.Grind.mkDefaultParams (wnfGrindConfig {})
-  let mvarId' ← Meta.Grind.GrindM.run (params := params) do
-    let tier2For ← mkGrindTier2Factory none
-    wnfAtLocationSym mvarId loc strict tier2For
-  replaceMainGoal [mvarId']
+@[tactic tacWnf] def evalTacWnf : Tactic := fun stx =>
+  runTacWnf (parseStrictFlag stx[1]) false stx[2]
+
+/-- Internal `wnf` normalization for `wnf_omega`: converts all `BitVec` `Eq`/`Ne` to `Nat`. -/
+syntax (name := tacWnfNorm) "wnf_norm" (ppSpace Parser.Tactic.location)? : tactic
+
+@[tactic tacWnfNorm] def evalTacWnfNorm : Tactic := fun stx =>
+  runTacWnf false true stx[1]
+
+/-- Normalize word arithmetic at the given location (default target `⊢`), then close with `omega`.
+Bounded and linear in named hypotheses; introduces no backtracking checkpoints. -/
+macro "wnf_omega" loc:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| (wnf_norm $[$loc]?; omega))
 
 /-- `wnf` in `sym =>` mode: shares the ambient `Sym` hash-consing table and `Grind.Goal` E-graph. -/
 syntax (name := grindWnf) "wnf"

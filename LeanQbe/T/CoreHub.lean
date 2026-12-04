@@ -138,6 +138,7 @@ public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.AC
 public import LeanQbe.T.Logic.FrameCalc.C0Stepper
 public import LeanQbe.T.Logic.FrameCalc.FastProp
+public import LeanQbe.T.Logic.FrameCalc.FcFields
 public import LeanQbe.T.Logic.FrameCalc.Frame
 public import LeanQbe.T.Logic.FrameCalc.Heap
 public import LeanQbe.T.Logic.FrameCalc.KStep

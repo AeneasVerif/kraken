@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Logic.FrameCalc.Std
+public import LeanQbe.T.Logic.FrameCalc.FcFields
 
 /-!
 # `framecalc`: Separation-Logic Framing and Repacking
