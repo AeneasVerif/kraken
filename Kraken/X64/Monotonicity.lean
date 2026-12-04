@@ -12,43 +12,24 @@ instance : HasSubset Labels where
 variable {L₁ L₂ : Labels} (hL : L₁ ⊆ L₂)
 include hL
 
-theorem ConstExpr.interp?_mono {e : ConstExpr} {p : Std.Rco Int64} {v : Int64}
-    (h : @ConstExpr.interp? L₁ e p = some v) : @ConstExpr.interp? L₂ e p = some v := by
-  induction e generalizing v with
-  | label l => exact hL l v h
-  | add e1 e2 ih1 ih2 | sub e1 e2 ih1 ih2 =>
-    simp only [interp?, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at h ⊢
-    obtain ⟨v1, h1, v2, h2, rfl⟩ := h
-    exact ⟨v1, ih1 h1, v2, ih2 h2, rfl⟩
-  | _ => exact h
-
-omit hL in
-theorem ConstExpr.interp?_isSome {L : Labels} {e : ConstExpr}
-    (hb : ∀ l ∈ e.usedLabels, (L.label? l).isSome) (p : Std.Rco Int64) :
-    (e.interp? p).isSome := by
-  induction e with
-  | label l => exact hb l (by simp [usedLabels])
-  | add e1 e2 ih1 ih2 | sub e1 e2 ih1 ih2 =>
-    simp only [usedLabels, List.mem_append] at hb
-    obtain ⟨v1, h1⟩ := Option.isSome_iff_exists.mp (ih1 fun l hl => hb l (.inl hl))
-    obtain ⟨v2, h2⟩ := Option.isSome_iff_exists.mp (ih2 fun l hl => hb l (.inr hl))
-    simp [interp?, h1, h2]
-  | _ => rfl
+theorem Labels.label!_mono {l : Label} (h : (L₁.label? l).isSome) :
+    @Labels.label! L₁ l = @Labels.label! L₂ l := by
+  obtain ⟨a, ha⟩ := Option.isSome_iff_exists.mp h
+  rw [Labels.label!_of_label? ha, Labels.label!_of_label? (hL l a ha)]
 
 theorem ConstExpr.interp!_mono (e : ConstExpr) (hb : ∀ l ∈ e.usedLabels, (L₁.label? l).isSome)
     (p : Std.Rco Int64) : @ConstExpr.interp! L₁ e p = @ConstExpr.interp! L₂ e p := by
-  obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp (ConstExpr.interp?_isSome hb p)
-  rw [ConstExpr.interp!_of_interp? hv, ConstExpr.interp!_of_interp? (ConstExpr.interp?_mono hL hv)]
+  induction e with
+  | label l => exact Labels.label!_mono hL (hb l List.mem_cons_self)
+  | add e1 e2 ih1 ih2 | sub e1 e2 ih1 ih2 =>
+    simp only [usedLabels, List.mem_append] at hb
+    simp only [interp!, ih1 fun l hl => hb l (.inl hl), ih2 fun l hl => hb l (.inr hl)]
+  | _ => rfl
 
 theorem AddrExpr.interp_mono [AddressSize] (a : AddrExpr)
     (hb : ∀ l ∈ a.usedLabels, (L₁.label? l).isSome) (s : Reg64s) (p : Std.Rco Int64) :
     @AddrExpr.interp L₁ _ a s p = @AddrExpr.interp L₂ _ a s p := by
   simp only [AddrExpr.interp, ConstExpr.interp!_mono hL a.disp hb]
-
-theorem Labels.label!_mono {l : Label} (h : (L₁.label? l).isSome) :
-    @Labels.label! L₁ l = @Labels.label! L₂ l := by
-  obtain ⟨a, ha⟩ := Option.isSome_iff_exists.mp h
-  rw [Labels.label!_of_label? ha, Labels.label!_of_label? (hL l a ha)]
 
 theorem RegOrMem.interp_mono {w} [AddressSize] (o : RegOrMem w)
     (hb : ∀ l ∈ o.usedLabels, (L₁.label? l).isSome) (s : MachineData) (p : Std.Rco Int64)

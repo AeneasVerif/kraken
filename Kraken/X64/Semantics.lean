@@ -484,14 +484,6 @@ theorem Labels.label!_of_label? {_ : Labels} {l : Label} {a : Int64} (h : label?
     label! l = a := by
   simp [label!, h]
 
-def ConstExpr.interp? [Labels] : ConstExpr → Std.Rco _root_.Int64 → Option _root_.Int64
-  | .label l, _ => label? l
-  | .int64 i, _ => some i
-  | .before_current_instruction, r => some r.lower
-  | .after_current_instruction, r => some r.upper
-  | .add e1 e2, p => do return (← e1.interp? p) + (← e2.interp? p)
-  | .sub e1 e2, p => do return (← e1.interp? p) - (← e2.interp? p)
-
 @[kstep] def ConstExpr.interp! [Labels] : ConstExpr → Std.Rco _root_.Int64 → _root_.Int64
   | .label l, _ => label! l
   | .int64 i, _ => i
@@ -499,16 +491,6 @@ def ConstExpr.interp? [Labels] : ConstExpr → Std.Rco _root_.Int64 → Option _
   | .after_current_instruction, r => r.upper
   | .add e1 e2, p => e1.interp! p + e2.interp! p
   | .sub e1 e2, p => e1.interp! p - e2.interp! p
-
-theorem ConstExpr.interp!_of_interp? {_ : Labels} {e : ConstExpr} {p : Std.Rco _root_.Int64}
-    {v : _root_.Int64} (h : e.interp? p = some v) : e.interp! p = v := by
-  induction e generalizing v with
-  | label l => exact Labels.label!_of_label? h
-  | add e1 e2 ih1 ih2 | sub e1 e2 ih1 ih2 =>
-    simp only [interp?, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at h
-    obtain ⟨v1, h1, v2, h2, rfl⟩ := h
-    simp only [interp!, ih1 h1, ih2 h2]
-  | _ => simpa [interp?, interp!] using h
 
 @[kstep] def AddrExpr.interp [Labels] [address_size : AddressSize] (a : AddrExpr) (s : Reg64s) (p : Std.Rco Int64) :=
   let base := match a.base with

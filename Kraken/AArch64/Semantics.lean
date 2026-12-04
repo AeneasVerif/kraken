@@ -240,22 +240,6 @@ theorem Labels.label!_of_label? {_ : Labels} {l : Label} {a : Int64} (h : label?
     label! l = a := by
   simp [label!, h]
 
-def ConstExpr.interp? [Labels] : ConstExpr → Std.Rco Int64 → Option Int64
-  | .label l, _ => label? l
-  | .int64 i, _ => some i
-  | .before_current_instruction, r => some r.lower
-  | .after_current_instruction, r => some r.upper
-  | .add e1 e2, p => do return (← e1.interp? p) + (← e2.interp? p)
-  | .sub e1 e2, p => do return (← e1.interp? p) - (← e2.interp? p)
-  | .pg_hi21 e, p => do
-    let val := BitVec.ofInt 64 (Int64.toInt (← e.interp? p))
-    let page := val &&& ~~~0xFFF#64
-    return Int64.ofNat page.toNat
-  | .lo12 e, p => do
-    let val := BitVec.ofInt 64 (Int64.toInt (← e.interp? p))
-    let lo := val &&& 0xFFF#64
-    return Int64.ofNat lo.toNat
-
 @[kstep] def ConstExpr.interp! [Labels] : ConstExpr → Std.Rco Int64 → Int64
   | .label l, _ => label! l
   | .int64 i, _ => i
