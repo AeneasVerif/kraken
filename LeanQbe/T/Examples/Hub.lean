@@ -692,6 +692,7 @@ public import LeanQbe.T.Examples.Native.AriscaCheck
 public import LeanQbe.T.Examples.Native.AriscaInterp
 public import LeanQbe.T.Examples.Native.AriscaWasm
 public import LeanQbe.T.Examples.Native.BvSolve
+public import LeanQbe.T.Examples.Native.CecCircuit
 public import LeanQbe.T.Examples.Native.CecProc
 public import LeanQbe.T.Examples.Native.Collatz
 public import LeanQbe.T.Examples.Native.Curve25519Limbs
