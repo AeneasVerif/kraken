@@ -94,20 +94,20 @@ meta def countDirs (p : Directive → Bool) (ds : List Directive) : Nat := (ds.f
 /-! ## 1. Macro-Fusable `testl`/`testq %r, %r; js/jns` Sign-Bit Branches -/
 
 meta def signBit32NeFn : Fn :=
-  ⟨"signBit32Ne", [i32, i64, i32, i32], [i32], fun _ _ (x, p, a, b, ()) =>
+  ⟨"signBit32Ne", [i32, i64, i64, i32, i32], [i32], fun _ _ (x, p1, p2, a, b, ()) =>
     .let_ (op2 (.and i32) (.var x) (.imm 0x80000000#32)) fun (m, ()) =>
     .let_ (op2 (.cmp .ne i32) (.var m) (.imm 0#32)) fun (c, ()) =>
     .jnz (.var c)
-      (.store (t := i32) (.var a) (.var p) (.ret (.var a, ())))
-      (.store (t := i32) (.var b) (.var p) (.ret (.var b, ())))⟩
+      (.store (t := i32) (.var a) (.var p1) (.ret (.var a, ())))
+      (.store (t := i32) (.var b) (.var p2) (.ret (.var b, ())))⟩
 
 meta def signBit32EqFn : Fn :=
-  ⟨"signBit32Eq", [i32, i64, i32, i32], [i32], fun _ _ (x, p, a, b, ()) =>
+  ⟨"signBit32Eq", [i32, i64, i64, i32, i32], [i32], fun _ _ (x, p1, p2, a, b, ()) =>
     .let_ (op2 (.and i32) (.var x) (.imm 0x80000000#32)) fun (m, ()) =>
     .let_ (op2 (.cmp .eq i32) (.var m) (.imm 0#32)) fun (c, ()) =>
     .jnz (.var c)
-      (.store (t := i32) (.var a) (.var p) (.ret (.var a, ())))
-      (.store (t := i32) (.var b) (.var p) (.ret (.var b, ())))⟩
+      (.store (t := i32) (.var a) (.var p1) (.ret (.var a, ())))
+      (.store (t := i32) (.var b) (.var p2) (.ret (.var b, ())))⟩
 
 meta def signBit32InvertFn : Fn :=
   ⟨"signBit32Invert", [i32, i64, i32, i32], [i32], fun _ _ (x, p, a, b, ()) =>
@@ -123,31 +123,40 @@ meta def signBit32InvertFn : Fn :=
         .jnz (.var c) (.jump j0 ()) (.jump j1 ())⟩
 
 meta def signBit64NeFn : Fn :=
-  ⟨"signBit64Ne", [i64, i64, i64, i64], [i64], fun _ _ (x, p, a, b, ()) =>
+  ⟨"signBit64Ne", [i64, i64, i64, i64, i64], [i64], fun _ _ (x, p1, p2, a, b, ()) =>
     .let_ (op2 (.and i64) (.var x) (.imm 0x8000000000000000#64)) fun (m, ()) =>
     .let_ (op2 (.cmp .ne i64) (.var m) (.imm 0#64)) fun (c, ()) =>
     .jnz (.var c)
-      (.store (t := i64) (.var a) (.var p) (.ret (.var a, ())))
-      (.store (t := i64) (.var b) (.var p) (.ret (.var b, ())))⟩
+      (.store (t := i64) (.var a) (.var p1) (.ret (.var a, ())))
+      (.store (t := i64) (.var b) (.var p2) (.ret (.var b, ())))⟩
 
 meta def signBit64EqFn : Fn :=
-  ⟨"signBit64Eq", [i64, i64, i64, i64], [i64], fun _ _ (x, p, a, b, ()) =>
+  ⟨"signBit64Eq", [i64, i64, i64, i64, i64], [i64], fun _ _ (x, p1, p2, a, b, ()) =>
     .let_ (op2 (.and i64) (.var x) (.imm 0x8000000000000000#64)) fun (m, ()) =>
     .let_ (op2 (.cmp .eq i64) (.var m) (.imm 0#64)) fun (c, ()) =>
     .jnz (.var c)
-      (.store (t := i64) (.var a) (.var p) (.ret (.var a, ())))
-      (.store (t := i64) (.var b) (.var p) (.ret (.var b, ())))⟩
+      (.store (t := i64) (.var a) (.var p1) (.ret (.var a, ())))
+      (.store (t := i64) (.var b) (.var p2) (.ret (.var b, ())))⟩
 
 meta def bit31In64NeFn : Fn :=
-  ⟨"bit31In64Ne", [i64, i64, i64, i64], [i64], fun _ _ (x, p, a, b, ()) =>
+  ⟨"bit31In64Ne", [i64, i64, i64, i64, i64], [i64], fun _ _ (x, p1, p2, a, b, ()) =>
     .let_ (op2 (.and i64) (.var x) (.imm 0x80000000#64)) fun (m, ()) =>
     .let_ (op2 (.cmp .ne i64) (.var m) (.imm 0#64)) fun (c, ()) =>
     .jnz (.var c)
-      (.store (t := i64) (.var a) (.var p) (.ret (.var a, ())))
-      (.store (t := i64) (.var b) (.var p) (.ret (.var b, ())))⟩
+      (.store (t := i64) (.var a) (.var p1) (.ret (.var a, ())))
+      (.store (t := i64) (.var b) (.var p2) (.ret (.var b, ())))⟩
+
+/-- Common-address sign-bit store diamond is sunk by `IfOpt` to branchless `cmov`. -/
+meta def signBit32DiaFn : Fn :=
+  ⟨"signBit32Dia", [i32, i64, i32, i32], [i32], fun _ _ (x, p, a, b, ()) =>
+    .let_ (op2 (.and i32) (.var x) (.imm 0x80000000#32)) fun (m, ()) =>
+    .let_ (op2 (.cmp .ne i32) (.var m) (.imm 0#32)) fun (c, ()) =>
+    .jnz (.var c)
+      (.store (t := i32) (.var a) (.var p) (.ret (.var a, ())))
+      (.store (t := i32) (.var b) (.var p) (.ret (.var b, ())))⟩
 
 #guard chk [signBit32NeFn] && chk [signBit32EqFn] && chk [signBit32InvertFn]
-#guard chk [signBit64NeFn] && chk [signBit64EqFn] && chk [bit31In64NeFn]
+#guard chk [signBit64NeFn] && chk [signBit64EqFn] && chk [bit31In64NeFn] && chk [signBit32DiaFn]
 
 #guard countDirs isTestSelf32 (codeOf [signBit32NeFn]) == 1 &&
   countDirs isTestImmSign32 (codeOf [signBit32NeFn]) == 0 &&
@@ -171,6 +180,8 @@ meta def bit31In64NeFn : Fn :=
   hasSubstr (asmOf [signBit32NeFn]) "testl %" && hasSubstr (asmOf [signBit32NeFn]) "js "
 #guard !hasSubstr (asmOf [signBit32EqFn]) "-2147483648" &&
   hasSubstr (asmOf [signBit32EqFn]) "testl %" && hasSubstr (asmOf [signBit32EqFn]) "jns "
+#guard hasSubstr (asmOf [signBit32DiaFn]) "cmov" &&
+  !hasSubstr (asmOf [signBit32DiaFn]) "js " && !hasSubstr (asmOf [signBit32DiaFn]) "jns "
 
 /-! ## 2. 1-Cycle `lea` Multiplication (`3, 5, 6, 9, 10, 12`) & Guards -/
 
@@ -236,7 +247,7 @@ meta def mulFns64 : List Fn :=
 
 meta def allFns : List Fn :=
   [signBit32NeFn, signBit32EqFn, signBit32InvertFn, signBit64NeFn, signBit64EqFn,
-   bit31In64NeFn] ++ mulFns32 ++ mulFns64
+   bit31In64NeFn, signBit32DiaFn] ++ mulFns32 ++ mulFns64
 
 meta def toTFlatFn (f : Fn) : TFlatFn :=
   ⟨f.name, f.as, f.rs, reifyFunc f.body⟩
@@ -259,12 +270,13 @@ meta def flatParityCheck (f : Fn) : Bool :=
 meta def execHarnessC : String :=
   "#include <stdint.h>\n" ++
   "#include <stdio.h>\n" ++
-  "int32_t signBit32Ne(int32_t, int32_t*, int32_t, int32_t);\n" ++
-  "int32_t signBit32Eq(int32_t, int32_t*, int32_t, int32_t);\n" ++
+  "int32_t signBit32Ne(int32_t, int32_t*, int32_t*, int32_t, int32_t);\n" ++
+  "int32_t signBit32Eq(int32_t, int32_t*, int32_t*, int32_t, int32_t);\n" ++
   "int32_t signBit32Invert(int32_t, int32_t*, int32_t, int32_t);\n" ++
-  "int64_t signBit64Ne(int64_t, int64_t*, int64_t, int64_t);\n" ++
-  "int64_t signBit64Eq(int64_t, int64_t*, int64_t, int64_t);\n" ++
-  "int64_t bit31In64Ne(int64_t, int64_t*, int64_t, int64_t);\n" ++
+  "int64_t signBit64Ne(int64_t, int64_t*, int64_t*, int64_t, int64_t);\n" ++
+  "int64_t signBit64Eq(int64_t, int64_t*, int64_t*, int64_t, int64_t);\n" ++
+  "int64_t bit31In64Ne(int64_t, int64_t*, int64_t*, int64_t, int64_t);\n" ++
+  "int32_t signBit32Dia(int32_t, int32_t*, int32_t, int32_t);\n" ++
   "uint32_t mul32_3(uint32_t); uint32_t mul32_5(uint32_t); uint32_t mul32_6(uint32_t);\n" ++
   "uint32_t mul32_9(uint32_t); uint32_t mul32_10(uint32_t); uint32_t mul32_12(uint32_t);\n" ++
   "uint32_t mulComm32(uint32_t); uint64_t mul32Zext(uint32_t);\n" ++
@@ -274,14 +286,17 @@ meta def execHarnessC : String :=
   "int main(void) {\n" ++
   "  int32_t xs32[] = {0, 1, -1, 0x7fffffff, (int32_t)0x80000000u, (int32_t)0x80000001u};\n" ++
   "  for (int i = 0; i < 6; i++) {\n" ++
-  "    int32_t x = xs32[i], slot = 0; uint32_t u = (uint32_t)x;\n" ++
+  "    int32_t x = xs32[i], slot = 0, s1 = -1, s2 = -1; uint32_t u = (uint32_t)x;\n" ++
   "    int neg = (u & 0x80000000u) != 0;\n" ++
-  "    if (signBit32Ne(x, &slot, 11, 22) != (neg ? 11 : 22) ||\n" ++
-  "        slot != (neg ? 11 : 22)) return 1;\n" ++
-  "    if (signBit32Eq(x, &slot, 11, 22) != (neg ? 22 : 11) ||\n" ++
-  "        slot != (neg ? 22 : 11)) return 2;\n" ++
+  "    if (signBit32Ne(x, &s1, &s2, 11, 22) != (neg ? 11 : 22) ||\n" ++
+  "        (neg ? s1 : s2) != (neg ? 11 : 22)) return 1;\n" ++
+  "    s1 = -1; s2 = -1;\n" ++
+  "    if (signBit32Eq(x, &s1, &s2, 11, 22) != (neg ? 22 : 11) ||\n" ++
+  "        (neg ? s2 : s1) != (neg ? 22 : 11)) return 2;\n" ++
   "    if (signBit32Invert(x, &slot, 10, 99) != (neg ? 10 : 100) ||\n" ++
   "        slot != (neg ? 10 : 100)) return 3;\n" ++
+  "    if (signBit32Dia(x, &slot, 11, 22) != (neg ? 11 : 22) ||\n" ++
+  "        slot != (neg ? 11 : 22)) return 14;\n" ++
   "    if (mul32_3(u) != u * 3u || mul32_5(u) != u * 5u || mul32_6(u) != u * 6u) return 4;\n" ++
   "    if (mul32_9(u) != u * 9u || mul32_10(u) != u * 10u || mul32_12(u) != u * 12u) return 5;\n" ++
   "    if (mulComm32(u) != u * 5u || mul32Zext(u) != (uint64_t)(u * 6u)) return 6;\n" ++
@@ -289,14 +304,16 @@ meta def execHarnessC : String :=
   "  uint64_t xs64[] = {0ULL, 1ULL, 0x7fffffffULL, 0x80000000ULL,\n" ++
   "    0x8000000000000000ULL, 0xffffffffffffffffULL, 0x123456789abcdef0ULL};\n" ++
   "  for (int i = 0; i < 7; i++) {\n" ++
-  "    uint64_t x = xs64[i]; int64_t s64 = 0;\n" ++
+  "    uint64_t x = xs64[i]; int64_t s1 = -1, s2 = -1;\n" ++
   "    int neg64 = (x >> 63) != 0; int b31 = ((x >> 31) & 1) != 0;\n" ++
-  "    if (signBit64Ne((int64_t)x, &s64, 100, 200) != (neg64 ? 100 : 200) ||\n" ++
-  "        s64 != (neg64 ? 100 : 200)) return 7;\n" ++
-  "    if (signBit64Eq((int64_t)x, &s64, 100, 200) != (neg64 ? 200 : 100) ||\n" ++
-  "        s64 != (neg64 ? 200 : 100)) return 8;\n" ++
-  "    if (bit31In64Ne((int64_t)x, &s64, 100, 200) != (b31 ? 100 : 200) ||\n" ++
-  "        s64 != (b31 ? 100 : 200)) return 9;\n" ++
+  "    if (signBit64Ne((int64_t)x, &s1, &s2, 100, 200) != (neg64 ? 100 : 200) ||\n" ++
+  "        (neg64 ? s1 : s2) != (neg64 ? 100 : 200)) return 7;\n" ++
+  "    s1 = -1; s2 = -1;\n" ++
+  "    if (signBit64Eq((int64_t)x, &s1, &s2, 100, 200) != (neg64 ? 200 : 100) ||\n" ++
+  "        (neg64 ? s2 : s1) != (neg64 ? 200 : 100)) return 8;\n" ++
+  "    s1 = -1; s2 = -1;\n" ++
+  "    if (bit31In64Ne((int64_t)x, &s1, &s2, 100, 200) != (b31 ? 100 : 200) ||\n" ++
+  "        (b31 ? s1 : s2) != (b31 ? 100 : 200)) return 9;\n" ++
   "    if (mul64_3(x) != x * 3ULL || mul64_5(x) != x * 5ULL ||\n" ++
   "        mul64_6(x) != x * 6ULL) return 10;\n" ++
   "    if (mul64_9(x) != x * 9ULL || mul64_10(x) != x * 10ULL ||\n" ++

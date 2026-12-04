@@ -18,7 +18,7 @@ Regression suite for Wave `W3` x64 `Rega`/`Isel` optimizations (`x64Target`):
    forwarding (`findGroupFwds`).
 4. **#6**: Zero-compare canonicalization (`normCmpZero1`: `x >=s 1` -> `x >s 0`,
    `x <u 1` -> `x == 0`), sequential compare & ALU-zero flag reuse
-   (`SymState.flags` / `tryReuseFlagCmp`), and `elideTrunc?`.
+   (`SymState.flags` / `tryReuseFlagCmp`), and `Rega.elideRegOp?`.
 -/
 
 set_option autoImplicit false
@@ -145,9 +145,10 @@ meta def trampolineChainFn : Fn :=
 #guard chk [trampolineChainFn]
 #guard countDirs isLabelDir (codeOf [trampolineChainFn]) <= 2
 
-/-! ## 3. #6: Zero-Compare Canonicalization, Flag Reuse, and `elideTrunc?` -/
+/-! ## 3. #6: Zero-Compare Canonicalization, Flag Reuse, and `Rega.elideRegOp?` -/
 
-/-- `x >=s 1` in GPR canonicalizes to `x >s 0`, lowering to `testq` (`0` `cmp`), and `x == 0` reuses its flags. -/
+/-- `x >=s 1` in GPR canonicalizes to `x >s 0`, lowering to `testq` (`0` `cmp`), and `x == 0` reuses
+its flags. -/
 meta def normSge1Fn : Fn :=
   ⟨"normSge1X64", [i64, i64, i64], [i64], fun _ _ (x, a, b, ()) =>
     .let_ (op2 (.cmp .sge i64) (.var x) (.imm 1#64)) fun (c1, ()) =>
@@ -179,7 +180,7 @@ meta def aluZeroReuseFn : Fn :=
     .let_ (op2 (.cmp .slt i64) (.var d) (.imm 0#64)) fun (c, ()) =>
     .jnz (.var c) (.ret (.var d, ())) (.ret (.var b, ()))⟩
 
-/-- `trunc 64 32` / `trunc 32 16` into the same GPR elides via `Rega.elideTrunc?`. -/
+/-- `trunc 64 32` / `trunc 32 16` into the same GPR elides via `Rega.elideRegOp?`. -/
 meta def truncChainFn : Fn :=
   ⟨"truncChainX64", [i64, i32, i16], [i32], fun _ _ (a, x, y, ()) =>
     .let_ (op1 (.trunc 64 32) (.var a)) fun (t32, ()) =>
@@ -198,8 +199,16 @@ meta def truncChainFn : Fn :=
 #guard chk [aluZeroReuseFn] && countDirs isCmpDir (codeOf [aluZeroReuseFn]) == 0 &&
   countDirs isTestDir (codeOf [aluZeroReuseFn]) == 0
 #guard chk [truncChainFn]
-#guard Rega.elideTrunc? x64Target.toIsa [(.var 0, .gpr .rdi)]
-  (.trunc 64 32) (.var 0, ()) (.gpr .rdi, ())
+#guard
+  let st0 : Rega.SymState x64Isa :=
+    { regs := [(.var 0, .gpr .rdi)], slots := .empty, defs := .empty, vecWidths := .empty }
+  let stZ : Rega.SymState x64Isa := { st0 with zeroExt32 := [.rdi] }
+  Rega.elideRegOp? x64Target.toIsa st0 false (.trunc 32 16) (.var 0, ()) (.gpr .rdi, ()) ==
+    some (.rdi, false, false) &&
+  Rega.elideRegOp? x64Target.toIsa st0 false (.trunc 64 32) (.var 0, ()) (.gpr .rdi, ()) ==
+    some (.rdi, false, false) &&
+  Rega.elideRegOp? x64Target.toIsa stZ false (.trunc 64 32) (.var 0, ()) (.gpr .rdi, ()) ==
+    some (.rdi, true, true)
 
 /-! ## 4. Axiom Audit -/
 

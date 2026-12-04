@@ -137,8 +137,11 @@ meta def liveFlagCmpZeroJnzFn : Fn :=
     .let_ (op3 (.select i64) (.var c) (.var a) (.var z)) fun (s, ()) =>
     .jnz (.var c) (.ret (.var s, ())) (.ret (.var z, ()))⟩
 
-/-- Zero constant between `c = (x == y)` and `ofBool`: preserves live status flags across zero
-load (`xorZero = 0`, `moviZero >= 1`). -/
+/-- Zero constant between `c = (x == y)` and `ofBool`:
+- without `earlyOpt` copy-prop (`Rega.lowerFn` directly), `copy 0` stays before `ofBool` and
+  preserves live status flags (`xorZero = 0`, `moviZero >= 1`);
+- through full `Fn.mid` (`codeOf`), `earlyOpt` copy-propagates `0#64` into `.ret` after `ofBool`,
+  where `c` is dead so `Hints.deadFlags` emits 2-byte `xorl` (`xorZero = 1`, `moviZero = 0`). -/
 meta def liveFlagCmpOfBoolZeroFn : Fn :=
   ⟨"liveFlagCmpOfBoolZero", [i64, i64], [i64, i64], fun _ _ (x, y, ()) =>
     .let_ (op2 (.cmp .eq i64) (.var x) (.var y)) fun (c, ()) =>
@@ -150,8 +153,13 @@ meta def liveFlagCmpOfBoolZeroFn : Fn :=
 #guard countDirs isXorZeroDir (codeOf [liveFlagCmpZeroJnzFn]) == 0
 #guard countDirs isMoviZeroDir (codeOf [liveFlagCmpZeroJnzFn]) >= 1
 #guard countDirs isTestDir (codeOf [liveFlagCmpZeroJnzFn]) == 0
-#guard countDirs isXorZeroDir (codeOf [liveFlagCmpOfBoolZeroFn]) == 0
-#guard countDirs isMoviZeroDir (codeOf [liveFlagCmpOfBoolZeroFn]) >= 1
+#guard countDirs isXorZeroDir (codeOf [liveFlagCmpOfBoolZeroFn]) == 1
+#guard countDirs isMoviZeroDir (codeOf [liveFlagCmpOfBoolZeroFn]) == 0
+#guard
+  let h := Spill.hints x64Target.toIsa liveFlagCmpOfBoolZeroFn
+  match Rega.lowerFn x64Target.toIsa h liveFlagCmpOfBoolZeroFn.ext liveFlagCmpOfBoolZeroFn with
+  | .ok ds => countDirs isXorZeroDir ds == 0 && countDirs isMoviZeroDir ds >= 1
+  | .error _ => false
 
 /-! ## 5. Untrusted `Hints.deadFlags` Fails Closed & `MainFlat` Parity Check -/
 

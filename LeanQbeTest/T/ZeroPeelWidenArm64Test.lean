@@ -58,6 +58,12 @@ open Lean in
 def countAsmLines (asm : String) (sub : String) : Nat :=
   ((asm.splitOn "\n").filter fun s => (s.splitOn sub).length > 1).length
 
+def countWideStores (asm : String) : Nat :=
+  countAsmLines asm "str x" + 2 * countAsmLines asm "stp x"
+
+def countZeroWideStores (asm : String) : Nat :=
+  countAsmLines asm "str xzr," + 2 * countAsmLines asm "stp xzr, xzr,"
+
 def hasSubstring (asm sub : String) : Bool :=
   (asm.splitOn sub).length > 1
 
@@ -126,19 +132,24 @@ def k6Loop1Shape : Func [i64, i64, i64, i64, i64, i64, i32] [i32] :=
 #guard match compileArm64Asm "plain_zero_tables" [i64] []
     Examples.Kissat.Plain.plain_zero_tables_body with
   | .ok optAsm =>
-    countAsmLines optAsm "str xzr," >= 19 &&
-    countAsmLines optAsm "str x" >= 21
+    countAsmLines optAsm "stp xzr, xzr," >= 8 &&
+    countZeroWideStores optAsm >= 19 &&
+    countWideStores optAsm >= 21
   | .error _ => false
 
 #guard match compileArm64Asm "u32_multi_fill2" [i64, i64, i32] [i64] u32MultiFill2 with
-  | .ok optAsm => countAsmLines optAsm "str xzr," == 4 && countAsmLines optAsm "str x" >= 8
+  | .ok optAsm =>
+    countAsmLines optAsm "stp xzr, xzr," == 2 &&
+    countAsmLines optAsm "stp x" == 4 &&
+    countWideStores optAsm >= 8
   | .error _ => false
 
 #guard match compileArm64Asm "plain_rephase" [i64] []
     Examples.Kissat.Plain.plain_rephase_body with
   | .ok optAsm =>
     countAsmLines optAsm "str xzr," >= 4 &&
-    countAsmLines optAsm "str x" >= 24
+    countAsmLines optAsm "stp x17, x17," >= 8 &&
+    countWideStores optAsm >= 24
   | .error _ => false
 
 #guard match compileArm64Asm "plain_sweep" [i64] [i64]

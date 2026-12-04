@@ -4,6 +4,7 @@ import LeanQbe.T.IfOptLemmas
 import LeanQbe.T.OptFlatCfgLemmas
 import LeanQbe.T.SimplifyGroupPlanLemmas
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.PassFlatKit
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.MainFlat
 import LeanQbe.T.Amd64.Targ

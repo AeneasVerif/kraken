@@ -72,13 +72,42 @@ private meta def rematElidedIps (f : Fn) : List Nat :=
   let h := Spill.hints I f
   (List.range nip).filter fun ip => h.elide.getD ip false && !eBase.getD ip false
 
-private meta def spillMoveCount (h : x64Target.toIsa.Hints) (nip : Nat) : Nat :=
-  (List.range nip).foldl (fun n ip =>
-    match h.pre.find? ip with
-    | none => n
-    | some ps =>
-      n + (ps.moves.filter fun | .st .. | .ld .. | .vst .. | .vld .. => true | _ => false).length)
-    0
+private meta def weightedSpillCost (f : Fn) (h : x64Target.toIsa.Hints) : Nat :=
+  let I := x64Target.toIsa
+  let (t0, fnPs, _, _, nip, _) := Live.Tree.ofFn f
+  let initZ32 := fnPs.foldl (fun z (p, ty) => if !ty.hasFloat then z.insert p true else z) .empty
+  let (t1a, e0, ad0) := Live.elideAddrTreeDeps I t0 initZ32
+  let (t1b, e1, ad1) := Live.elideCmpTreeDeps I t1a e0 ad0 (Live.zextAddrVars I t0)
+  let (t1c, e2, ad2) := Live.elideLoadTruncDeps I t0 t1b e1 ad1
+  let (t1r, eR, rmwD) := Live.elideRmwTreeDeps I t1c e2 ad2
+  let (t1, _, ad, _) := Live.elideAluMemTreeDeps I t1r eR ad2
+  let bs0 := t1.blocks
+  let lTrie := Live.liveLabels bs0 ad rmwD
+  let (_, t) := Live.fillLive lTrie ad rmwD t1
+  let bs := t.blocks
+  let (loops, loopReach) := Spill.loopBlocksScoped (Spill.blocksWithMin t)
+  let loopHdrs := bs.filterMap fun (l, _, _) => if loops.getD l false then some l else none
+  let blkLoops := loopHdrs.foldl (fun m lh =>
+    (Live.union [lh] (loopReach.getD lh [])).foldl (fun m b =>
+      if Live.natMem lh (m.getD b []) then m else Spill.triePush m b lh) m)
+    (.empty : Trie (List Nat))
+  let bparamsTrie := bs.foldl (fun a (l, ps, _) => a.insert l (ps.map Prod.fst)) .empty
+  let c : Spill.Ctx I :=
+    { allGpr := [], allVec := [], gReg := .empty, vReg := .empty,
+      nGpr := I.frame.allocatable.length, nVec := I.vec.vecAllocatable.length,
+      gAlloc := [], csIds := [], vAlloc := [], gScr := none, vScr := none, cross := .empty,
+      loops, loopReach, blkLoops, banks := .empty, flagHome := .empty,
+      bparams := bparamsTrie, lTrie, addrDeps := ad, rmwDeps := rmwD }
+  let acc := Spill.gather c [] [] Spill.baseMult .empty t {}
+  (List.range nip).foldl (fun s ip =>
+    let n := match h.pre.find? ip with
+      | none => 0
+      | some ps =>
+        (ps.moves.filter fun | .st .. | .ld .. | .vst .. | .vld .. => true | _ => false).length
+    if n == 0 then s
+    else
+      let w := (acc.ipW.find? ip <|> (acc.brW.find? ip).map (·.1) <|> acc.jmpW.find? ip).getD 1
+      s + n * w) 0
 
 /-! ## Fixtures -/
 
@@ -191,8 +220,8 @@ theorem remat_x64_bounds_eq : rematX64Leg.bounds = rematX64Flat.bounds := rfl
   fnNegBigDispX64.ext fnNegBigDispX64).isOk
 
 -- Real Kissat `Plain` x64 hot functions: remat structurally fires on `plain_analyze`,
--- `plain_analyze_lit`, `plain_assign`, `plain_queue_mtf`, `plain_prop_lit` beats legacy spill
--- moves, and all lower cleanly.
+-- `plain_analyze_lit`, `plain_assign`, `plain_queue_mtf`, `plain_prop_lit` beats legacy
+-- loop-weighted spill cost (`391 < 1574`), and all lower cleanly.
 #guard
   ["plain_prop_lit", "plain_analyze", "plain_analyze_lit", "plain_assign",
     "plain_queue_mtf"].all fun nm =>
@@ -200,12 +229,11 @@ theorem remat_x64_bounds_eq : rematX64Leg.bounds = rematX64Flat.bounds := rfl
     | none => false
     | some f =>
       let fm := f.mid x64LegalTarget
-      let nip := (Live.Tree.ofFn fm).2.2.2.2.1
       let h := Spill.hints x64Target.toIsa fm
       let okSpec :=
         if nm == "plain_prop_lit" then
           let hLeg := Spill.hints x64Target.toIsa fm (cfg := .legacy)
-          spillMoveCount h nip < spillMoveCount hLeg nip
+          weightedSpillCost fm h < weightedSpillCost fm hLeg
         else
           !(rematElidedIps fm).isEmpty
       okSpec && (Rega.lowerFn x64Target.toIsa h fm.ext fm).isOk

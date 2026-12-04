@@ -2,6 +2,7 @@ module
 
 import LeanQbe.T.IfOptLemmas
 import LeanQbe.T.OptFlatCfgLemmas
+import LeanQbe.T.PassFlatKit
 import LeanQbe.T.MainFlat
 import LeanQbe.T.Arm64.Targ
 import Kraken.AArch64.Print
