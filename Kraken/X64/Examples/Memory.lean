@@ -63,6 +63,7 @@ theorem heapTwoSlots_correct [layout : WellFormedLayout heapTwoSlots]
   case h_mem =>
     tactic =>
       simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
+        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
         show BitVec.ofInt 64 (Int64.toInt 0) = 0#64 from rfl, BitVec.add_zero]
       ecancel
   case h_len => exact UInt64.toBytes_length _
@@ -70,6 +71,7 @@ theorem heapTwoSlots_correct [layout : WellFormedLayout heapTwoSlots]
   case h_mem =>
     tactic =>
       simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
+        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
         show BitVec.ofInt 64 (Int64.toInt 0) = 0#64 from rfl,
         show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl, BitVec.add_zero]
       rw [Std.ExtHashMap.sep_comm_l] at h_mem1
@@ -79,6 +81,7 @@ theorem heapTwoSlots_correct [layout : WellFormedLayout heapTwoSlots]
   case h_mem =>
     tactic =>
       simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
+        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
         show BitVec.ofInt 64 (Int64.toInt 0) = 0#64 from rfl,
         show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl, BitVec.add_zero]
       simpa only [Std.ExtHashMap.sep_comm_l] using h_mem2
@@ -87,6 +90,7 @@ theorem heapTwoSlots_correct [layout : WellFormedLayout heapTwoSlots]
   case h_mem =>
     tactic =>
       simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
+        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
         show BitVec.ofInt 64 (Int64.toInt 0) = 0#64 from rfl,
         show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl, BitVec.add_zero]
       exact h_mem2
@@ -120,6 +124,7 @@ theorem sibAddressing_correct [layout : WellFormedLayout sibAddressing] (s : Mac
   case h_mem =>
     tactic =>
       simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
+        BitVec.ofInt_toInt,
         show BitVec.ofInt 64 (Int64.toInt 0) = 0#64 from rfl, BitVec.add_zero]
       exact h_mem
   case h_len => exact UInt64.toBytes_length _
@@ -127,6 +132,7 @@ theorem sibAddressing_correct [layout : WellFormedLayout sibAddressing] (s : Mac
   case h_mem =>
     tactic =>
       simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
+        BitVec.ofInt_toInt,
         show BitVec.ofInt 64 (Int64.toInt 0) = 0#64 from rfl, BitVec.add_zero]
       exact h_mem1
   case h_len => exact Int.toBytes_length 8 _
@@ -156,14 +162,16 @@ theorem aluMemOperand_correct [layout : WellFormedLayout aluMemOperand] (s : Mac
   case h_mem =>
     tactic =>
       simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        show BitVec.ofInt 64 (Int64.toInt 136) = 136#64 from rfl]
+        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+        show BitVec.ofInt 64 (Int64.toInt 136) = 136#64 from rfl, BitVec.add_zero]
       exact h_mem
   case h_len => exact UInt64.toBytes_length _
   kstep
   case h_mem =>
     tactic =>
       simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        show BitVec.ofInt 64 (Int64.toInt 136) = 136#64 from rfl]
+        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+        show BitVec.ofInt 64 (Int64.toInt 136) = 136#64 from rfl, BitVec.add_zero]
       exact h_mem1
   case h_len => exact Int.toBytes_length 8 _
   kstep
@@ -192,14 +200,16 @@ theorem negDisp_correct [layout : WellFormedLayout negDisp] (s : MachineData)
   case h_mem =>
     tactic =>
       simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        show Int64.toInt (-8) = -8 from rfl]
+        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+        show Int64.toInt (-8) = -8 from rfl, BitVec.add_zero]
       exact h_mem
   case h_len => exact UInt64.toBytes_length _
   kstep
   case h_mem =>
     tactic =>
       simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        show Int64.toInt (-8) = -8 from rfl]
+        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+        show Int64.toInt (-8) = -8 from rfl, BitVec.add_zero]
       exact h_mem1
   case h_len => exact Int.toBytes_length 8 _
   kstep
@@ -249,6 +259,7 @@ theorem dynamicBufferSlice_correct [layout : WellFormedLayout dynamicBufferSlice
   case h_mem =>
     tactic =>
       simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
+        BitVec.ofInt_toInt,
         show BitVec.ofInt 64 (Int64.toInt 0) = 0#64 from rfl, BitVec.add_zero]
       exact h_mem0
   case h_len => exact h_slot
@@ -256,6 +267,7 @@ theorem dynamicBufferSlice_correct [layout : WellFormedLayout dynamicBufferSlice
   case h_mem =>
     tactic =>
       simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
+        BitVec.ofInt_toInt,
         show BitVec.ofInt 64 (Int64.toInt 0) = 0#64 from rfl, BitVec.add_zero]
       exact h_mem1
   case h_len => exact Int.toBytes_length 8 _

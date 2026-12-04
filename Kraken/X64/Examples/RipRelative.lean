@@ -38,7 +38,8 @@ theorem ripRelativeData_correct [layout : WellFormedLayout ripRelativeData] (s :
           UInt64.ofBitVec (((label! "end" - label! "start").toBitVec.setWidth 32).setWidth 64))
       ⟨s, layout.start⟩ := by
   have h_addr (X Y : Int64) :
-      (BitVec.ofInt 64 X.toInt + BitVec.ofInt 64 (Y - X).toInt).setWidth 64 = Y.toBitVec := by
+      (BitVec.ofInt 64 X.toInt + BitVec.ofInt 64 0 + BitVec.ofInt 64 (Y - X).toInt).setWidth 64 =
+        Y.toBitVec := by
     grind
   have h_val (v : Int64) :
       BitVec.ofInt 32 (Int.ofBytes (Int.toBytes 4 v.toInt)) = v.toBitVec.setWidth 32 := by

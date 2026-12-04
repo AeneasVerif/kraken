@@ -74,14 +74,16 @@ theorem inc_spec : IncSpec 0 (lbl "win64_inc") := by
   case h_mem =>
     tactic =>
       simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl]
+        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+        show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl, BitVec.add_zero]
       exact hmem
   case h_len => exact hbs
   kstep 1
   case h_mem =>
     tactic =>
       simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-        show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl]
+        BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+        show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl, BitVec.add_zero]
       exact hmem'
   case h_len => exact Int.toBytes_length _ _
   kstep
@@ -94,7 +96,8 @@ theorem inc_spec : IncSpec 0 (lbl "win64_inc") := by
   · rw [BitVec.ofInt_ofBytes_toBytes 64 8 rfl, Int64.ofBitVec_toBitVec]
   · simp (config := { zetaDelta := true })
   · simp only [BitVec.setWidth_eq, BitVec.ofNat_uInt64ToNat,
-      show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl]
+      BitVec.ofInt_toInt, BitVec.ofInt_ofNat,
+      show BitVec.ofInt 64 (Int64.toInt 8) = 8#64 from rfl, BitVec.add_zero]
     show (Owned 8 _ ⋆ (Shadow _ ⋆ _)) _
     refine Owned.intro (sep_mono (fun _ h => h) (fun m hm => ?_) hmem'') (Int.toBytes_length _ _)
     rw [shadow_split, sep_assoc]
