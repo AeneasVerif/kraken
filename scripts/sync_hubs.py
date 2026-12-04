@@ -2,8 +2,8 @@
 """Check and generate LeanQbe barrel and subsystem hub modules.
 
 Inspects tracked `.lean` files under `LeanQbe/` and validates or generates the
-12 pure re-export barrel/hub files (`LeanQbe.lean`, `LeanQbeAmd64.lean`,
-`LeanQbeArm64.lean`, `LeanQbeBootstrap0.lean`, and the 8 subsystem `*Hub.lean`
+11 pure re-export barrel/hub files (`LeanQbe.lean`, `LeanQbeAmd64.lean`,
+`LeanQbeArm64.lean`, `LeanQbeBootstrap0.lean`, and the 7 subsystem `*Hub.lean`
 files), respecting the exact arch-isolation partition from `lakefile.toml` and
 `scripts/check.sh`.
 
@@ -70,10 +70,6 @@ HUB_DOCSTRINGS: dict[str, str] = {
     "LeanQbe.T.Logic.ExtraHub": (
         "/-! Subsystem hub re-exporting non-core Logic helper and layout "
         "modules. -/"
-    ),
-    "LeanQbe.T.Unified.Hub": (
-        "/-! Subsystem hub re-exporting Unified CFG recovery and contification "
-        "modules (`LeanQbe.T.Unified.*`). -/"
     ),
     "LeanQbe.T.Wasm.Hub": (
         "/-! Subsystem hub re-exporting WebAssembly AST, decoder, lowering, and "
@@ -271,8 +267,6 @@ def classify_module(mod: str) -> str | None:
         return "LeanQbeArm64"
     if mod in NONCORE_LOGIC_MODULES:
         return "LeanQbe.T.Logic.ExtraHub"
-    if mod.startswith("LeanQbe.T.Unified."):
-        return "LeanQbe.T.Unified.Hub"
     if mod.startswith("LeanQbe.T.Wasm."):
         return "LeanQbe.T.Wasm.Hub"
     if mod == "LeanQbe.T.Frontend.C0" or mod.startswith("LeanQbe.T.Frontend.C0."):

@@ -805,7 +805,7 @@ def audit_lean_source(
 
 
 SUBSYSTEM_HUBS: tuple[str, ...] = (
-    "LeanQbe.T.CoreHub", "LeanQbe.T.Logic.ExtraHub", "LeanQbe.T.Unified.Hub",
+    "LeanQbe.T.CoreHub", "LeanQbe.T.Logic.ExtraHub",
     "LeanQbe.T.Wasm.Hub", "LeanQbe.T.Frontend.C0.Hub", "LeanQbe.T.LeanLCNF.Hub",
     "LeanQbe.T.Examples.Hub", "LeanQbe.T.Examples.Kissat.BaseHub",
 )

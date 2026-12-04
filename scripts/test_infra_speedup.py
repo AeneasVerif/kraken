@@ -26,7 +26,7 @@ import sync_hubs as sh  # noqa: E402
 
 class TestHubIsolationAndNoLegacy(unittest.TestCase):
     def test_no_legacy_libs_or_imports(self) -> None:
-        self.assertEqual(len(sh.ALL_HUBS), 12)
+        self.assertEqual(len(sh.ALL_HUBS), 11)
         for hub in sh.ALL_HUBS:
             self.assertNotIn("Legacy", hub)
         self.assertFalse((REPO_ROOT / "LeanQbeLegacyTest").exists())
@@ -421,14 +421,14 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
             cl = local_closure(test_mod)
             # CoreHub includes pure decoupling helpers (`CompileGuard`, `MainCertInlineProof`),
             # N5 `OptFlat*`/`MainFlat*`, and split lemma modules (still decoupled from Kissat,
-            # Unified, Wasm, and non-core Logic helpers).
+            # Wasm, and non-core Logic helpers).
             self.assertLess(len(cl), 320, f"{test_mod} closure too large: {len(cl)}")
             kissat = [m for m in cl if "Examples.Kissat" in m]
             self.assertEqual(kissat, [], f"{test_mod} leaked Kissat modules: {kissat[:5]}")
             trimmed = [
                 m
                 for m in cl
-                if m.startswith(("LeanQbe.T.Unified.", "LeanQbe.T.Wasm."))
+                if m.startswith("LeanQbe.T.Wasm.")
                 or m
                 in {
                     "LeanQbe.T.Logic.CanonicalEnv",
@@ -437,16 +437,15 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
             self.assertEqual(trimmed, [], f"{test_mod} leaked trimmed modules: {trimmed[:5]}")
 
     def test_trimmed_hub_classification_and_corehub_separation(self) -> None:
-        self.assertEqual(sh.classify_module("LeanQbe.T.Unified.Ssa"), "LeanQbe.T.Unified.Hub")
         self.assertEqual(sh.classify_module("LeanQbe.T.Wasm.Ast"), "LeanQbe.T.Wasm.Hub")
         for mod in ("LeanQbe.T.Logic.CanonicalEnv",):
             self.assertEqual(sh.classify_module(mod), "LeanQbe.T.Logic.ExtraHub")
-        for hub in ("LeanQbe.T.Unified.Hub", "LeanQbe.T.Wasm.Hub", "LeanQbe.T.Logic.ExtraHub"):
+        for hub in ("LeanQbe.T.Wasm.Hub", "LeanQbe.T.Logic.ExtraHub"):
             self.assertIn(hub, sh.ALL_HUBS)
             self.assertIn(hub, rs.BARRELS)
         core_cl = li.compute_import_closure(["LeanQbe.T.CoreHub"], REPO_ROOT)
         for mod in core_cl:
-            self.assertFalse(mod.startswith(("LeanQbe.T.Unified.", "LeanQbe.T.Wasm.")), mod)
+            self.assertFalse(mod.startswith("LeanQbe.T.Wasm."), mod)
             self.assertNotIn(
                 mod,
                 {

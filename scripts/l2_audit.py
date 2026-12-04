@@ -80,7 +80,6 @@ CANARY_FRONTIER: tuple[str, ...] = (
     "LeanQbe.T.PassFlatKit",
     "LeanQbe.T.Wasm.BulkSafety",
     "LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap",
-    "LeanQbe.T.Bedrock2.ToT",
     "LeanQbe.T.MainLinkReuseLegalCalls",
     "LeanQbe.T.Amd64.Targ",
     "LeanQbe.T.Arm64.Targ",
