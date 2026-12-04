@@ -43,6 +43,8 @@ LeanQbe.Claims.Core.VibesatGf2 LeanQbe.Claims.Core.VibesatGf2.unsat_of_xorVars_n
 LeanQbe.Claims.Core.VibesatGf2 LeanQbe.Claims.Core.VibesatGf2.xorPackedRowSound_xor
 LeanQbe.Claims.Core.VibesatGf2 LeanQbe.Claims.Core.VibesatGf2.valid_wasm_semScc
 LeanQbe.Claims.Core.VibesatGf2 LeanQbe.Claims.Core.VibesatGf2.host_wf
+LeanQbe.Claims.Core.VibesatGf2 LeanQbe.Claims.Core.VibesatGf2.vibesat_verify_vxg1_accept_nv
+LeanQbe.Claims.Core.VibesatGf2 LeanQbe.Claims.Core.VibesatGf2.vibesat_commit_vxg1_accept_nv
 LeanQbe.Claims.Core.Cec LeanQbe.Claims.Core.Cec.cec_moduleOk
 LeanQbe.Claims.Core.Cec LeanQbe.Claims.Core.Cec.cecCoreModule_wf
 LeanQbe.Claims.Core.Cec LeanQbe.Claims.Core.Cec.cec_linked_moduleOk

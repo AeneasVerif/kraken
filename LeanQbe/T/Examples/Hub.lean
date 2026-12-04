@@ -675,6 +675,10 @@ public import LeanQbe.T.Examples.UnionFindLemmas
 public import LeanQbe.T.Examples.UnionFindProg
 public import LeanQbe.T.Examples.Vibesat.Link.Common
 public import LeanQbe.T.Examples.Vibesat.Link.TailInl
+public import LeanQbe.T.Examples.Vibesat.NvVxg1.UTbl0
+public import LeanQbe.T.Examples.Vibesat.NvVxg1.UTbl1
+public import LeanQbe.T.Examples.Vibesat.NvVxg1.Vxg1AcceptNv
+public import LeanQbe.T.Examples.Vibesat.NvVxg1.Vxg1Trace
 public import LeanQbe.T.Examples.Vibesat.Proof.Full
 public import LeanQbe.T.Examples.Vibesat.Proof.Search
 public import LeanQbe.T.Examples.Vibesat.Proof.Search0

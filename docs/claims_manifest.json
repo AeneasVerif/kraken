@@ -955,17 +955,19 @@
         "LeanQbe.Claims.Core.VibesatGf2.vibesat_solve_bytes_unsat",
         "LeanQbe.Claims.Core.VibesatGf2.vibesat_unsat_nv",
         "LeanQbe.Claims.Core.VibesatGf2.valid_wasm_semScc",
-        "LeanQbe.Claims.Core.VibesatGf2.host_wf"
+        "LeanQbe.Claims.Core.VibesatGf2.host_wf",
+        "LeanQbe.Claims.Core.VibesatGf2.vibesat_verify_vxg1_accept_nv",
+        "LeanQbe.Claims.Core.VibesatGf2.vibesat_commit_vxg1_accept_nv"
       ],
       "layout": "n/a",
       "forbid_hypotheses": ["ModuleOk"],
       "axioms": "std3",
       "headlines_file": "scripts/headlines.d/claims_core.txt",
-      "notes": "Vibesat 436-fn C0 host ModuleOk, IR execution UNSAT soundness/NV, and Wasm XorGauss SFI isolation (machine-code LinkedCerts are in LeanQbe/Claims/{X64,Arm64}/Vibesat.lean).",
+      "notes": "Vibesat 439-fn C0 host ModuleOk, IR execution UNSAT soundness/NV, Wasm XorGauss SFI isolation, and concrete 3v8c + 212 B VXG1 accepting NV witness (machine-code LinkedCerts are in LeanQbe/Claims/{X64,Arm64}/Vibesat.lean).",
       "level": "QBE",
       "arch": "core",
       "verdicts": ["20_unsat", "10_unverified", "0_unknown_unverified"],
-      "witness": "vibesat_unsat_nv (unit_forced, host only)"
+      "witness": "vibesat_unsat_nv (unit_forced) + vibesat_verify_vxg1_accept_nv / vibesat_commit_vxg1_accept_nv (3v8c + 212 B VXG1 -> res=2#32 ACCEPT, 20#64 UNSAT)"
     },
     {
       "id": "vibesat_x64_bounds",

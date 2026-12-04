@@ -4,6 +4,7 @@ public import LeanQbe.T.Examples.Vibesat.Ref.XorF2
 public import LeanQbe.T.Examples.Vibesat.Wasm.GuestBytes
 public import LeanQbe.T.Examples.Vibesat.Src.Full
 public import LeanQbe.T.Examples.Vibesat.Proof.Full
+public import LeanQbe.T.Examples.Vibesat.NvVxg1.Vxg1AcceptNv
 import LeanQbe.T.Examples.Vibesat.Proof.XorF2
 import LeanQbe.T.Examples.Vibesat.Proof.XorGaussWp6
 
@@ -39,21 +40,15 @@ parametric over an undischarged guest certificate).
 * `vibesatHostModule`, `vibesatHostEnv`, `vibesat_solve_bytes` (`Vibesat.{Src,Proof}.Full`).
 
 ## Explicit Non-Claims / Known Gaps
-* **Reject-vacuity of the `VXG1` verifier (`vibesat_verify_vxg1_wp`)**: `vibesatVerifyVxg1Spec`
-  unconditionally permits returning `res = 0#32` (reject) with the memory frame preserved; it
-  proves soundness of accepted witnesses (`res = 1#32` / `2#32`), NOT completeness or reachability
-  of an accepting `VXG1` return.
-* **`#guard` status of `validLoweredRes` (`valid_wasm_semScc`)**: `valid_wasm_semScc` assumes
-  `(h : validLoweredRes = .ok (wm, mod))` as a hypothesis; `validLoweredRes = .ok ...` is checked
-  only by elaboration-time `#guard`, NOT proved in the Lean kernel, and no Wasm guest `LinkedCert`
-  is discharged here.
-* **Parse-time unit non-vacuity (`vibesat_unsat_nv`)**: witnesses `r = 20#64` on `(x1) ∧ (¬x1)`
-  (`nvM6UnsatBytes`) via `UnitUnsatForced` on an `8,192 B` workspace (`< 1 MiB` Wasm threshold),
-  never invoking Wasm or `vibesat_verify_vxg1`.
-* **Core IR & UNSAT-only scope**: `vibesat_solve_bytes_unsat` proves typed-IR UNSAT soundness
-  (`r = 20#64`), NOT SAT model soundness (`r = 10#64`) or functional Wasm conformance. Standard
-  Lean kernel axioms (`≤ std3`, checked below via `#guard_msgs in #print axioms`).
--/
+* **Reject-vacuity of `VXG1` retired (`vibesat_verify_vxg1_accept_nv`)**:
+  `vibesatVerifyVxg1Spec` allows returning `res = 0#32`, so accept reachability is closed by
+  `vibesat_verify_vxg1_accept_nv` (`3v8c` + `212 B` `VXG1` -> `res = 2#32` ACCEPT) and
+  `vibesat_commit_vxg1_accept_nv` (`20#64` UNSAT, `h->inconsistent = 1#64`).
+* **`#guard` status of `validLoweredRes` (`valid_wasm_semScc`)**: assumes
+  `(h : validLoweredRes = .ok (wm, mod))`, checked by `#guard` (no Wasm `LinkedCert` here).
+* **Parse-time unit NV (`vibesat_unsat_nv`)**: witnesses `20#64` on `(x1) ∧ (¬x1)` (`8,192 B`).
+* **Core IR & UNSAT-only scope**: `vibesat_solve_bytes_unsat` proves UNSAT (`r = 20#64`), NOT SAT
+  (`10#64`) or Wasm conformance; axioms `≤ std3` checked below. -/
 
 set_option autoImplicit false
 
@@ -65,6 +60,7 @@ open LeanQbe.T
 open LeanQbe.T.Wasm
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Proof.Spec
+open LeanQbe.T.Examples.Vibesat
 open LeanQbe.T.Examples.Vibesat.Ref
 open LeanQbe.T.Examples.Vibesat.Wasm
 open LeanQbe.T.Examples.Vibesat.Src
@@ -95,10 +91,8 @@ theorem parityMask_def (k : Nat) (p : Bool) :
       else if k = 5 then if p then 0x96696996#32 else 0x69969669#32
       else 0#32 := rfl
 
-/-- Phase-3 `VXG1` witness verifier contract (`vibesatVerifyVxg1Spec`): validates a witness buffer
-in `region memBase memCap` against solver state `(c, F0, F_cur, ext, s)` at decision level `0`,
-returning `res ∈ {0, 1, 2}` (`res = 0` reject-vacuous with frame preserved; `res = 2` certifies
-`(cnfOfClauses F_cur).Unsat`; `res ≠ 0` certifies `CommitStepTableOk` when `nSteps ≠ 0`). -/
+/-- Phase-3 `VXG1` witness verifier contract (`res = 0` rejects with frame preserved; `res = 2`
+certifies `Unsat`; `res ≠ 0` certifies `CommitStepTableOk` when `nSteps ≠ 0`). -/
 theorem vibesatVerifyVxg1Spec_def
     (h memBase memBytes outOff : BitVec 64) (outLen : BitVec 32)
     (m : Mem 64) (Q : Post [i32, i64, i32]) (X : XPost) :
@@ -298,9 +292,8 @@ theorem xorVarsSound_of_parityMask {F : CNF Nat} {vs : List Nat} {seen : BitVec 
     XorVarsSound F vs (!p) :=
   LeanQbe.T.Examples.Vibesat.Ref.xorVarsSound_of_parityMask hk3 hk5 hpm hent
 
-/-- Load-bearing Phase-3 host `VXG1` witness verifier WP soundness (`vibesatVerifyVxg1Spec_def`;
-reject-vacuous at `res = 0#32`, certifies `Unsat` at `res = 2#32` and `CommitStepTableOk` when
-`res ≠ 0#32`). -/
+/-- Phase-3 host `VXG1` verifier WP soundness (`vibesatVerifyVxg1Spec_def`; accept reachability
+witnessed below by `vibesat_verify_vxg1_accept_nv` returning `res = 2#32`). -/
 theorem vibesat_verify_vxg1_wp (Γ : Env) (hDeps : Γ.Sat xorGaussDeps)
     (hSpecs : Γ.Sat xorGaussSpecs) (a : Tup Val [i64, i64, i64, i64, i32]) (m : Mem 64)
     (Q : Post [i32, i64, i32]) (X : XPost) (hPre : vibesatVerifyVxg1Spec a m Q X) :
@@ -329,69 +322,70 @@ theorem xorPackedRowSound_xor {F : CNF Nat} {c2v scr1 scr2 scr' : List (BitVec 3
     XorPackedRowSound F c2v scr' b' ncols :=
   LeanQbe.T.Examples.Vibesat.Ref.xorPackedRowSound_xor hw h1 h2 hxor
 
+/-- NV `VXG1` accept (`3v8c` + `212 B` `VXG1`): pins `vibesat_verify_vxg1` -> `res = 2#32`. -/
+theorem vibesat_verify_vxg1_accept_nv (Q : Post [i32, i64, i32]) (X : XPost)
+    (hwp : Func.wp (Env.ofModule vibesatHostModule vibesatHostEnv)
+      XorGaussWasm.Part2.vibesat_verify_vxg1_body NvVxg1.vxgVerifyArgs NvVxg1.vxgVerifyInitMem
+      Q X) :
+    ∃ m' : Mem 64, NvVxg1.vxgVerifyOutSlab.Rel m' ∧
+      m'.loadBytes NvVxg1.vxgWasmBase 212 = some NvVxg1.vxg212Bytes ∧
+      Q (2#32, NvVxg1.vxgStepOffAddr, 1#32, ()) m' :=
+  NvVxg1.vibesat_verify_vxg1_accept_nv Q X hwp
+
+/-- NV `VXG1` commit (`20#64` UNSAT, `h->inconsistent = 1#64`). -/
+theorem vibesat_commit_vxg1_accept_nv (Q : Post [i64]) (X : XPost)
+    (hwp : Func.wp (Env.ofModule vibesatHostModule vibesatHostEnv)
+      XorGaussWasm.Part2.vibesat_commit_vxg1_body NvVxg1.vxgCommitArgs NvVxg1.vxgCommitInitMem
+      Q X) :
+    ∃ m' : Mem 64, NvVxg1.vxgCommitOutSlab.Rel m' ∧
+      loadVal m' i64 (NvVxg1.vxgHdrAddr + 1024#64) = some 1#64 ∧ Q (20#64, ()) m' :=
+  NvVxg1.vibesat_commit_vxg1_accept_nv Q X hwp
+
 end
 
-/-- info:
-'LeanQbe.Claims.Core.VibesatGf2.vibesatHostModule_ok' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
+/-- info: 'LeanQbe.Claims.Core.VibesatGf2.vibesatHostModule_ok' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.VibesatGf2.vibesatHostModule_ok
-
-/-- info:
-'LeanQbe.Claims.Core.VibesatGf2.vibesat_solve_bytes_unsat' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
+/-- info: 'LeanQbe.Claims.Core.VibesatGf2.vibesat_solve_bytes_unsat' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.VibesatGf2.vibesat_solve_bytes_unsat
-
-/-- info:
-'LeanQbe.Claims.Core.VibesatGf2.vibesat_unsat_nv' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
+/-- info: 'LeanQbe.Claims.Core.VibesatGf2.vibesat_unsat_nv' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.VibesatGf2.vibesat_unsat_nv
-
-/-- info:
-'LeanQbe.Claims.Core.VibesatGf2.unsat_of_xorVars_nil' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
+/-- info: 'LeanQbe.Claims.Core.VibesatGf2.unsat_of_xorVars_nil' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.VibesatGf2.unsat_of_xorVars_nil
-
-/-- info:
-'LeanQbe.Claims.Core.VibesatGf2.xorVarsSound_of_parityMask' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
+/-- info: 'LeanQbe.Claims.Core.VibesatGf2.xorVarsSound_of_parityMask' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.VibesatGf2.xorVarsSound_of_parityMask
-
-/-- info:
-'LeanQbe.Claims.Core.VibesatGf2.vibesat_verify_vxg1_wp' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
+/-- info: 'LeanQbe.Claims.Core.VibesatGf2.vibesat_verify_vxg1_wp' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.VibesatGf2.vibesat_verify_vxg1_wp
-
-/-- info:
-'LeanQbe.Claims.Core.VibesatGf2.valid_wasm_semScc' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
+/-- info: 'LeanQbe.Claims.Core.VibesatGf2.valid_wasm_semScc' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.VibesatGf2.valid_wasm_semScc
-
-/-- info:
-'LeanQbe.Claims.Core.VibesatGf2.host_wf' depends on axioms:
-[propext, Classical.choice]
--/
+/-- info: 'LeanQbe.Claims.Core.VibesatGf2.host_wf' depends on axioms:
+[propext, Classical.choice] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.VibesatGf2.host_wf
-
-/-- info:
-'LeanQbe.Claims.Core.VibesatGf2.xorPackedRowSound_xor' depends on axioms:
-[propext, Classical.choice, Quot.sound]
--/
+/-- info: 'LeanQbe.Claims.Core.VibesatGf2.xorPackedRowSound_xor' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.VibesatGf2.xorPackedRowSound_xor
+/-- info: 'LeanQbe.Claims.Core.VibesatGf2.vibesat_verify_vxg1_accept_nv' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Core.VibesatGf2.vibesat_verify_vxg1_accept_nv
+/-- info: 'LeanQbe.Claims.Core.VibesatGf2.vibesat_commit_vxg1_accept_nv' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Core.VibesatGf2.vibesat_commit_vxg1_accept_nv
 
 end LeanQbe.Claims.Core.VibesatGf2
