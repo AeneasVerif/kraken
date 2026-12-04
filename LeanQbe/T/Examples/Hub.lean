@@ -1,5 +1,6 @@
 module
 
+public import LeanQbe.T.Examples.ArchClaimBundle
 public import LeanQbe.T.Examples.Arisca.ArtCore
 public import LeanQbe.T.Examples.Arisca.ArtCoreB
 public import LeanQbe.T.Examples.Arisca.ArtSound
@@ -183,6 +184,7 @@ public import LeanQbe.T.Examples.Bitblast.Build.ArtFlat
 public import LeanQbe.T.Examples.Bitblast.Build.BaCommon
 public import LeanQbe.T.Examples.Bitblast.Build.CertElab
 public import LeanQbe.T.Examples.Bitblast.Build.CertHelpers
+public import LeanQbe.T.Examples.Bitblast.Build.Common.KbNvCommon
 public import LeanQbe.T.Examples.Bitblast.Build.Flat
 public import LeanQbe.T.Examples.Bitblast.Build.LinkedElab
 public import LeanQbe.T.Examples.Bitblast.DetReloc.BoundaryReloc
@@ -434,10 +436,12 @@ public import LeanQbe.T.Examples.Bitblast.Src.Split
 public import LeanQbe.T.Examples.Bitblast.Src.Tseitin
 public import LeanQbe.T.Examples.Bitblast.Src.Validate
 public import LeanQbe.T.Examples.BvDecideBridge
+public import LeanQbe.T.Examples.Cec.Build.Common.CecCertCommon
 public import LeanQbe.T.Examples.Cec.Build.Flat
 public import LeanQbe.T.Examples.Cec.Build.FlatArt
 public import LeanQbe.T.Examples.Cec.Build.FrontDoorFlat
 public import LeanQbe.T.Examples.Cec.Build.HybHelpers
+public import LeanQbe.T.Examples.Cec.FrontDoor.Build.CertCommon
 public import LeanQbe.T.Examples.Cec.FrontDoor.Link
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Common
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Full

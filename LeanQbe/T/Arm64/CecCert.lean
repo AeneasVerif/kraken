@@ -4,24 +4,15 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Arm64.Isa
-public import LeanQbe.T.Arm64.TargLemmas
-public import LeanQbe.T.Examples.Cec.LinkedPlanBridge
 public import LeanQbe.T.Examples.Cec.Build.Arm64.Linked
-import LeanQbe.T.Arm64.KissatAbi
-import LeanQbe.T.Arm64.BenchAbi
-import LeanQbe.T.FlatLemmas
+public import LeanQbe.T.Examples.Cec.Build.Common.CecCertCommon
+import LeanQbe.T.Arm64.Examples.BenchWindow
 
 /-!
-# AAPCS64 Arm64 End-to-End Certificate for SAT-Only CEC v2 (`Arm64.CecCert`)
+# Closed AAPCS64 `cecCert` Machine-Code Theorem & Non-Vacuity (`Arm64.CecCert`)
 
-Derives host-generic `Defined` + `FnSpec`, concrete Kraken AArch64 `Eventually` accept
-(`X0 = 20#64 → MiterEquiv`) and counterexample (`X0 = 10#64 → MiterNonEquiv`) soundness, and closed
-concrete-host machine-code non-vacuity runs (`cec_arm64_nv_accept_run`, `cec_arm64_nv_cex_run`)
-directly from the zero-recompilation modular certificate `Cec.Build.Arm64.Linked.cecCert`
-(`KLinked.kbCoreCert.append Core.cecCoreLC`, `523` fns, `0` externs, `0` exits, `0` `ModuleOk`
-hypotheses), together with kernel-proven `cec_arm64_emit_eq` bridging `EmitData.{fns, hints}` to
-`cecCert`.
+Packages `Build.Arm64.Linked.cecCert` (`519`-fn `cecPlanLinkedMod`, `1,824 B <= 2,048 B` stack)
+and delegates `FnSpec`, host soundness, and `NV-1` witnesses to `CecCertCommon` + `arm64ArchTarget`.
 -/
 
 set_option autoImplicit false
@@ -31,206 +22,197 @@ public section
 namespace LeanQbe.T.Arm64.CecCert
 
 open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Arm64 Kraken
+open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Arm64.Examples.BenchWindow
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Spec
 open LeanQbe.T.Examples.Cec.Spec.Driver
+open LeanQbe.T.Examples.Cec.KissatLink
 open LeanQbe.T.Examples.Cec.Proofs.FullNv
-open LeanQbe.T.Examples.Cec.LinkedPlanBridge
-open LeanQbe.T.Examples.Cec.Build.Arm64
+open LeanQbe.T.Examples.Cec.Build.Arm64.EmitData
+open LeanQbe.T.Examples.Cec.Build.Arm64.Linked
+open LeanQbe.T.Examples.Cec.Build.Common.CecCertCommon
 
-/-- Static signature legality for `Linked.cecMod` (`523` fns) under `armLegalTarget`. -/
-theorem cec_arm64_legalSigAll : LegalSigAll armLegalTarget Linked.cecMod.fns :=
+/-- All `519` functions in `cecMod` have Arm64 identity-legalized signatures. -/
+theorem cec_arm64_legalSigAll : LegalSigAll armLegalTarget cecMod.fns :=
   legalSigAll_of_check (by t_kernel_rfl)
 
-/-- Stack bound guarantee (`≤ 4096` B) for `"cec_check_bytes"` in `Linked.cecCert`. -/
-theorem cec_arm64_bound_le : Linked.cecCert.bound "cec_check_bytes" ≤ 4096 :=
-  Linked.cec_bound_le
+/-- Kernel-checked stack upper bound (`cecCert.bound "cec_check_bytes" ≤ 4096`). -/
+theorem cec_arm64_bound_le : cecCert.bound "cec_check_bytes" ≤ 4096 := cec_bound_le
 
-/-- Exact stack bound (`1824` B, `≤ 2048` B) for `"cec_check_bytes"` in `Linked.cecCert`. -/
-theorem cec_arm64_bound_eq : Linked.cecCert.bound "cec_check_bytes" = 1824 :=
-  Linked.cec_bound_eq
+/-- Kernel-checked AAPCS64 stack bound (`cecCert.bound "cec_check_bytes" ≤ 2048`). -/
+theorem cec_arm64_bound_le_2048 : cecCert.bound "cec_check_bytes" ≤ 2048 := cec_bound_le_2048
 
-/-- Tight stack bound (`≤ 2048` B) for `"cec_check_bytes"` in `Linked.cecCert`. -/
-theorem cec_arm64_bound_le_2048 : Linked.cecCert.bound "cec_check_bytes" ≤ 2048 :=
-  Linked.cec_bound_le_2048
+/-- Exact kernel-checked AAPCS64 frame size (`cecCert.bound "cec_check_bytes" = 1824`). -/
+theorem cec_arm64_bound_eq : cecCert.bound "cec_check_bytes" = 1824 := cec_bound_eq
 
-/-- Whole-module stack bound check (`≤ 4096` B across all `523` functions). -/
-theorem cec_arm64_bounds_le : Linked.cecCert.bounds.all (fun p => Nat.ble p.2 4096) = true :=
-  Linked.cec_bounds_le
+/-- Every compiled function in `cecCert.bounds` satisfies `bound ≤ 4096`. -/
+theorem cec_arm64_bounds_le : cecCert.bounds.all (fun p => p.2.ble 4096) = true := cec_bounds_le
 
-/-- Kernel-proven emission equality tying `EmitData.{fns, hints}` to `Linked.cecCert`. -/
+/-- `compileModule` emission identity reproducing `(cecCert.code, cecCert.bounds)`. -/
 theorem cec_arm64_emit_eq :
-    compileModule armIsa armLegalTarget armTarget.frame.raBytes [] [] 0
-        EmitData.fns EmitData.hints =
-      Except.ok (Linked.cecCert.code, Linked.cecCert.bounds) :=
-  Linked.cec_emit_eq
+    compileModule armIsa armLegalTarget armTarget.frame.raBytes [] [] 0 fns hints =
+      Except.ok (cecCert.code, cecCert.bounds) :=
+  cec_emit_eq
 
-/-- Arbitrary-host `Defined` + `FnSpec` for `"cec_check_bytes"` from `Linked.cecCert`. -/
-theorem cec_arm64_fnSpec
-    [hh : Host] (k₀ : Nat) (hc : Linked.cecCert.code.IsInfixAt Host.prog k₀)
-    (hu : Host.LabelsUnique) :
+/-- Host-parametric Arm64 `T.Defined` + `T.FnSpec` for `"cec_check_bytes"`. -/
+theorem cec_arm64_fnSpec [hh : Host] (k₀ : Nat)
+    (hc : cecCert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique) :
     armTarget.Defined hh "cec_check_bytes" ∧
       armTarget.FnSpec hh "cec_check_bytes" cecCheckBytesSpec
-        (Linked.cecCert.bound "cec_check_bytes") 0 :=
-  cec_check_bytes_fnSpec_of_plan_cert arm64KissatAbi Linked.cecCert cec_arm64_legalSigAll
-    hh k₀ hc hu
+        (cecCert.bound "cec_check_bytes") 0 :=
+  cec_fnSpec_of_target arm64ArchTarget cecCert cec_arm64_legalSigAll hh k₀ hc hu
 
-/-- Arbitrary-host AAPCS64 Arm64 combined accept + counterexample soundness + framing for
-`Linked.cecCert` (`X0 ∈ {20#64, 10#64, 0#64}`, `20 → MiterEquiv`, `10 → MiterNonEquiv`). -/
-theorem cec_arm64_sound_of_host
-    [hh : Host] (k₀ : Nat) (hc : Linked.cecCert.code.IsInfixAt Host.prog k₀)
-    (hu : Host.LabelsUnique)
+/-- Arbitrary-host AAPCS64 soundness for `"cec_check_bytes"`: returns `20 | 10 | 0`,
+`20#64 → MiterEquiv`, `10#64 → MiterNonEquiv`, preserves `X19..X29`, `SP`, and frame. -/
+theorem cec_arm64_sound_of_host [hh : Host] (k₀ : Nat)
+    (hc : cecCert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
     (probPtr probLen hintsPtr hintsLen workPtr workCap : BitVec 64)
     (probBs hintsBs workBs : List UInt8) (m : Mem 64) (Rm R : Mem 64 → Prop)
     (s : MachineData) (ra : Int64)
-    (hplen : probBs.length = probLen.toNat)
-    (hhlen : hintsBs.length = hintsLen.toNat)
-    (hwlen : workBs.length = workCap.toNat)
+    (hp : probBs.length = probLen.toNat) (hhint : hintsBs.length = hintsLen.toNat)
+    (hwork : workBs.length = workCap.toNat)
     (hm : (bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆ bytesMem workPtr workBs ⋆ Rm) m)
-    (hx0 : (s.regs.getXReg .X0).toBitVec = probPtr)
-    (hx1 : (s.regs.getXReg .X1).toBitVec = probLen)
-    (hx2 : (s.regs.getXReg .X2).toBitVec = hintsPtr)
-    (hx3 : (s.regs.getXReg .X3).toBitVec = hintsLen)
-    (hx4 : (s.regs.getXReg .X4).toBitVec = workPtr)
-    (hx5 : (s.regs.getXReg .X5).toBitVec = workCap)
-    (hra : s.regs.X30 = ra.toUInt64) (hsp : s.regs.SP.toNat % 16 = 0)
-    (hmem : s.dmem =⋆ Eq m ⋆
-      region (s.regs.SP.toBitVec - BitVec.ofNat 64 (Linked.cecCert.bound "cec_check_bytes"))
-        (Linked.cecCert.bound "cec_check_bytes") ⋆ R) :
+    (h0 : (s.regs.getXReg .X0).toBitVec = probPtr)
+    (h1 : (s.regs.getXReg .X1).toBitVec = probLen)
+    (h2 : (s.regs.getXReg .X2).toBitVec = hintsPtr)
+    (h3 : (s.regs.getXReg .X3).toBitVec = hintsLen)
+    (h4 : (s.regs.getXReg .X4).toBitVec = workPtr)
+    (h5 : (s.regs.getXReg .X5).toBitVec = workCap)
+    (h30 : s.regs.X30 = ra.toUInt64) (hsp : s.regs.SP.toNat % 16 = 0)
+    (hs : (Eq m ⋆ region (s.regs.SP.toBitVec -
+        BitVec.ofNat 64 (cecCert.bound "cec_check_bytes"))
+        (cecCert.bound "cec_check_bytes") ⋆ R) s.dmem) :
     Eventually (step1 Host.exe)
-      (fun st => st.pc = ra ∧
+      (fun st =>
+        st.pc = ra ∧
         (∀ r ∈ [XReg.X19, .X20, .X21, .X22, .X23, .X24, .X25, .X26, .X27, .X28, .X29],
           st.data.regs.getXReg r = s.regs.getXReg r) ∧
         st.data.regs.SP = s.regs.SP ∧
-        ∃ (workBs' : List UInt8) (m' : Mem 64),
+        ∃ workBs' m',
           workBs'.length = workCap.toNat ∧
           ((st.data.regs.getXReg .X0).toBitVec = 20#64 ∨
             (st.data.regs.getXReg .X0).toBitVec = 10#64 ∨
             (st.data.regs.getXReg .X0).toBitVec = 0#64) ∧
           ((st.data.regs.getXReg .X0).toBitVec = 20#64 →
-            ∃ p : CecProb, parseCecProb probBs = some p ∧ MiterEquiv p.toMiter) ∧
+            ∃ p, parseCecProb probBs = some p ∧ MiterEquiv p.toMiter) ∧
           ((st.data.regs.getXReg .X0).toBitVec = 10#64 →
-            ∃ p : CecProb, parseCecProb probBs = some p ∧ MiterNonEquiv p.toMiter) ∧
-          (bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆ bytesMem workPtr workBs' ⋆ Rm) m' ∧
-          (st.data.dmem =⋆ Eq m' ⋆
-            region (s.regs.SP.toBitVec - BitVec.ofNat 64 (Linked.cecCert.bound "cec_check_bytes"))
-              (Linked.cecCert.bound "cec_check_bytes") ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes"⟩ :=
-  cec_check_bytes_sound_of_plan_cert arm64BenchAbi Linked.cecCert cec_arm64_legalSigAll hh k₀ hc hu
+            ∃ p, parseCecProb probBs = some p ∧ MiterNonEquiv p.toMiter) ∧
+          (bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆
+            bytesMem workPtr workBs' ⋆ Rm) m' ∧
+          (Eq m' ⋆ region (s.regs.SP.toBitVec -
+              BitVec.ofNat 64 (cecCert.bound "cec_check_bytes"))
+              (cecCert.bound "cec_check_bytes") ⋆ R) st.data.dmem)
+      { data := s, pc := label "cec_check_bytes" } :=
+  cec_sound_of_target arm64ArchTarget cecCert cec_arm64_legalSigAll hh k₀ hc hu
     probPtr probLen hintsPtr hintsLen workPtr workCap probBs hintsBs workBs m Rm R s ra
-    hplen hhlen hwlen hm hx0 hx1 hx2 hx3 hx4 hx5 ⟨hra, hsp⟩ hmem
+    hp hhint hwork hm h0 h1 h2 h3 h4 h5 ⟨h30, hsp⟩ hs
 
-/-- Arbitrary-host AAPCS64 Arm64 accept soundness (`X0 = 20#64 → MiterEquiv`) + framing for
-`Linked.cecCert`. -/
-theorem cec_arm64_accept_sound
-    [hh : Host] (k₀ : Nat) (hc : Linked.cecCert.code.IsInfixAt Host.prog k₀)
-    (hu : Host.LabelsUnique)
+/-- Accept-focused specialization: `X0 = 20#64 → MiterEquiv`. -/
+theorem cec_arm64_accept_sound [hh : Host] (k₀ : Nat)
+    (hc : cecCert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
     (probPtr probLen hintsPtr hintsLen workPtr workCap : BitVec 64)
     (probBs hintsBs workBs : List UInt8) (m : Mem 64) (Rm R : Mem 64 → Prop)
     (s : MachineData) (ra : Int64)
-    (hplen : probBs.length = probLen.toNat)
-    (hhlen : hintsBs.length = hintsLen.toNat)
-    (hwlen : workBs.length = workCap.toNat)
+    (hp : probBs.length = probLen.toNat) (hhint : hintsBs.length = hintsLen.toNat)
+    (hwork : workBs.length = workCap.toNat)
     (hm : (bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆ bytesMem workPtr workBs ⋆ Rm) m)
-    (hx0 : (s.regs.getXReg .X0).toBitVec = probPtr)
-    (hx1 : (s.regs.getXReg .X1).toBitVec = probLen)
-    (hx2 : (s.regs.getXReg .X2).toBitVec = hintsPtr)
-    (hx3 : (s.regs.getXReg .X3).toBitVec = hintsLen)
-    (hx4 : (s.regs.getXReg .X4).toBitVec = workPtr)
-    (hx5 : (s.regs.getXReg .X5).toBitVec = workCap)
-    (hra : s.regs.X30 = ra.toUInt64) (hsp : s.regs.SP.toNat % 16 = 0)
-    (hmem : s.dmem =⋆ Eq m ⋆
-      region (s.regs.SP.toBitVec - BitVec.ofNat 64 (Linked.cecCert.bound "cec_check_bytes"))
-        (Linked.cecCert.bound "cec_check_bytes") ⋆ R) :
+    (h0 : (s.regs.getXReg .X0).toBitVec = probPtr)
+    (h1 : (s.regs.getXReg .X1).toBitVec = probLen)
+    (h2 : (s.regs.getXReg .X2).toBitVec = hintsPtr)
+    (h3 : (s.regs.getXReg .X3).toBitVec = hintsLen)
+    (h4 : (s.regs.getXReg .X4).toBitVec = workPtr)
+    (h5 : (s.regs.getXReg .X5).toBitVec = workCap)
+    (h30 : s.regs.X30 = ra.toUInt64) (hsp : s.regs.SP.toNat % 16 = 0)
+    (hs : (Eq m ⋆ region (s.regs.SP.toBitVec -
+        BitVec.ofNat 64 (cecCert.bound "cec_check_bytes"))
+        (cecCert.bound "cec_check_bytes") ⋆ R) s.dmem) :
     Eventually (step1 Host.exe)
-      (fun st => st.pc = ra ∧
+      (fun st =>
+        st.pc = ra ∧
         (∀ r ∈ [XReg.X19, .X20, .X21, .X22, .X23, .X24, .X25, .X26, .X27, .X28, .X29],
           st.data.regs.getXReg r = s.regs.getXReg r) ∧
         st.data.regs.SP = s.regs.SP ∧
         ((st.data.regs.getXReg .X0).toBitVec = 20#64 →
-          ∃ p : CecProb, parseCecProb probBs = some p ∧ MiterEquiv p.toMiter) ∧
-        ∃ (workBs' : List UInt8) (m' : Mem 64),
+          ∃ p, parseCecProb probBs = some p ∧ MiterEquiv p.toMiter) ∧
+        ∃ workBs' m',
           workBs'.length = workCap.toNat ∧
-          (bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆ bytesMem workPtr workBs' ⋆ Rm) m' ∧
-          (st.data.dmem =⋆ Eq m' ⋆
-            region (s.regs.SP.toBitVec - BitVec.ofNat 64 (Linked.cecCert.bound "cec_check_bytes"))
-              (Linked.cecCert.bound "cec_check_bytes") ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes"⟩ :=
-  cec_check_bytes_accept_sound_of_plan_cert arm64BenchAbi Linked.cecCert cec_arm64_legalSigAll
-    hh k₀ hc hu probPtr probLen hintsPtr hintsLen workPtr workCap probBs hintsBs workBs m Rm R s ra
-    hplen hhlen hwlen hm hx0 hx1 hx2 hx3 hx4 hx5 ⟨hra, hsp⟩ hmem
+          (bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆
+            bytesMem workPtr workBs' ⋆ Rm) m' ∧
+          (Eq m' ⋆ region (s.regs.SP.toBitVec -
+              BitVec.ofNat 64 (cecCert.bound "cec_check_bytes"))
+              (cecCert.bound "cec_check_bytes") ⋆ R) st.data.dmem)
+      { data := s, pc := label "cec_check_bytes" } :=
+  cec_accept_sound_of_target arm64ArchTarget cecCert cec_arm64_legalSigAll hh k₀ hc hu
+    probPtr probLen hintsPtr hintsLen workPtr workCap probBs hintsBs workBs m Rm R s ra
+    hp hhint hwork hm h0 h1 h2 h3 h4 h5 ⟨h30, hsp⟩ hs
 
-/-- Arbitrary-host AAPCS64 Arm64 counterexample soundness (`X0 = 10#64 → MiterNonEquiv`) + framing
-for `Linked.cecCert`. -/
-theorem cec_arm64_cex_sound
-    [hh : Host] (k₀ : Nat) (hc : Linked.cecCert.code.IsInfixAt Host.prog k₀)
-    (hu : Host.LabelsUnique)
+/-- Counterexample-focused specialization: `X0 = 10#64 → MiterNonEquiv`. -/
+theorem cec_arm64_cex_sound [hh : Host] (k₀ : Nat)
+    (hc : cecCert.code.IsInfixAt Host.prog k₀) (hu : Host.LabelsUnique)
     (probPtr probLen hintsPtr hintsLen workPtr workCap : BitVec 64)
     (probBs hintsBs workBs : List UInt8) (m : Mem 64) (Rm R : Mem 64 → Prop)
     (s : MachineData) (ra : Int64)
-    (hplen : probBs.length = probLen.toNat)
-    (hhlen : hintsBs.length = hintsLen.toNat)
-    (hwlen : workBs.length = workCap.toNat)
+    (hp : probBs.length = probLen.toNat) (hhint : hintsBs.length = hintsLen.toNat)
+    (hwork : workBs.length = workCap.toNat)
     (hm : (bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆ bytesMem workPtr workBs ⋆ Rm) m)
-    (hx0 : (s.regs.getXReg .X0).toBitVec = probPtr)
-    (hx1 : (s.regs.getXReg .X1).toBitVec = probLen)
-    (hx2 : (s.regs.getXReg .X2).toBitVec = hintsPtr)
-    (hx3 : (s.regs.getXReg .X3).toBitVec = hintsLen)
-    (hx4 : (s.regs.getXReg .X4).toBitVec = workPtr)
-    (hx5 : (s.regs.getXReg .X5).toBitVec = workCap)
-    (hra : s.regs.X30 = ra.toUInt64) (hsp : s.regs.SP.toNat % 16 = 0)
-    (hmem : s.dmem =⋆ Eq m ⋆
-      region (s.regs.SP.toBitVec - BitVec.ofNat 64 (Linked.cecCert.bound "cec_check_bytes"))
-        (Linked.cecCert.bound "cec_check_bytes") ⋆ R) :
+    (h0 : (s.regs.getXReg .X0).toBitVec = probPtr)
+    (h1 : (s.regs.getXReg .X1).toBitVec = probLen)
+    (h2 : (s.regs.getXReg .X2).toBitVec = hintsPtr)
+    (h3 : (s.regs.getXReg .X3).toBitVec = hintsLen)
+    (h4 : (s.regs.getXReg .X4).toBitVec = workPtr)
+    (h5 : (s.regs.getXReg .X5).toBitVec = workCap)
+    (h30 : s.regs.X30 = ra.toUInt64) (hsp : s.regs.SP.toNat % 16 = 0)
+    (hs : (Eq m ⋆ region (s.regs.SP.toBitVec -
+        BitVec.ofNat 64 (cecCert.bound "cec_check_bytes"))
+        (cecCert.bound "cec_check_bytes") ⋆ R) s.dmem) :
     Eventually (step1 Host.exe)
-      (fun st => st.pc = ra ∧
+      (fun st =>
+        st.pc = ra ∧
         (∀ r ∈ [XReg.X19, .X20, .X21, .X22, .X23, .X24, .X25, .X26, .X27, .X28, .X29],
           st.data.regs.getXReg r = s.regs.getXReg r) ∧
         st.data.regs.SP = s.regs.SP ∧
         ((st.data.regs.getXReg .X0).toBitVec = 10#64 →
-          ∃ p : CecProb, parseCecProb probBs = some p ∧ MiterNonEquiv p.toMiter) ∧
-        ∃ (workBs' : List UInt8) (m' : Mem 64),
+          ∃ p, parseCecProb probBs = some p ∧ MiterNonEquiv p.toMiter) ∧
+        ∃ workBs' m',
           workBs'.length = workCap.toNat ∧
-          (bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆ bytesMem workPtr workBs' ⋆ Rm) m' ∧
-          (st.data.dmem =⋆ Eq m' ⋆
-            region (s.regs.SP.toBitVec - BitVec.ofNat 64 (Linked.cecCert.bound "cec_check_bytes"))
-              (Linked.cecCert.bound "cec_check_bytes") ⋆ R))
-      ⟨s, Labels.label "cec_check_bytes"⟩ :=
-  cec_check_bytes_cex_sound_of_plan_cert arm64BenchAbi Linked.cecCert cec_arm64_legalSigAll
-    hh k₀ hc hu probPtr probLen hintsPtr hintsLen workPtr workCap probBs hintsBs workBs m Rm R s ra
-    hplen hhlen hwlen hm hx0 hx1 hx2 hx3 hx4 hx5 ⟨hra, hsp⟩ hmem
+          (bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆
+            bytesMem workPtr workBs' ⋆ Rm) m' ∧
+          (Eq m' ⋆ region (s.regs.SP.toBitVec -
+              BitVec.ofNat 64 (cecCert.bound "cec_check_bytes"))
+              (cecCert.bound "cec_check_bytes") ⋆ R) st.data.dmem)
+      { data := s, pc := label "cec_check_bytes" } :=
+  cec_cex_sound_of_target arm64ArchTarget cecCert cec_arm64_legalSigAll hh k₀ hc hu
+    probPtr probLen hintsPtr hintsLen workPtr workCap probBs hintsBs workBs m Rm R s ra
+    hp hhint hwork hm h0 h1 h2 h3 h4 h5 ⟨h30, hsp⟩ hs
 
-/-- Closed concrete-host AAPCS64 Arm64 accepting (`X0 = 20#64`) non-vacuity run on
-`Linked.cecCert.host` for `nvProbBs` (`0`-gate equivalent miter, empty hints, `640` B workspace). -/
+/-- Unconditional concrete-host `NV-1` accept run (`20#64 → MiterEquiv`). -/
 theorem cec_arm64_nv_accept_run :
-    let args : Tup Val [i64, i64, i64, i64, i64, i64] :=
-      (nvProbPtr, nvProbLen, nvHintsPtr, nvHintsLen, nvWorkPtr, nvWorkCap, ())
-    Eventually (armTarget.mach.step Linked.cecCert.host)
+    have args := (nvProbPtr, nvProbLen, nvHintsPtr, nvHintsLen, nvWorkPtr, nvWorkCap, ())
+    Eventually (armTarget.mach.step cecCert.host)
       (fun st =>
         armTarget.mach.pc st = armInit.ra0 ∧
         armTarget.mach.getGpr (armTarget.mach.data st) armInit.ret0 = 20#64 ∧
-        ∃ p : CecProb, parseCecProb nvProbBs = some p ∧ MiterEquiv p.toMiter)
+        ∃ p, parseCecProb nvProbBs = some p ∧ MiterEquiv p.toMiter)
       (armTarget.mach.mkState
-        (armInit.initState (Linked.cecCert.bound "cec_check_bytes") nvSlabBytes args)
-        (armTarget.mach.labelAddr Linked.cecCert.host "cec_check_bytes")) :=
-  cec_check_bytes_nv_accept_run_of_plan_cert arm64BenchAbi Linked.cecCert cec_arm64_legalSigAll
-    cec_arm64_bound_le_2048
+        (armInit.initState (as := [i64, i64, i64, i64, i64, i64])
+          (cecCert.bound "cec_check_bytes") nvSlabBytes args)
+        (armTarget.mach.labelAddr cecCert.host "cec_check_bytes")) :=
+  cec_nv_accept_run_of_target arm64ArchTarget cecCert cec_arm64_legalSigAll
+    (by show cecCert.bound "cec_check_bytes" ≤ 2048; exact cec_arm64_bound_le_2048)
 
-/-- Closed concrete-host AAPCS64 Arm64 counterexample (`X0 = 10#64`) non-vacuity run on
-`Linked.cecCert.host` for `nvBadProbBs` + `nvCexHintsBs` (`0`-gate non-equivalent miter). -/
+/-- Unconditional concrete-host `NV-1` CEX run (`10#64 → MiterNonEquiv`). -/
 theorem cec_arm64_nv_cex_run :
-    let args : Tup Val [i64, i64, i64, i64, i64, i64] :=
-      (nvProbPtr, nvProbLen, nvHintsPtr, nvCexHintsLen, nvWorkPtr, nvWorkCap, ())
-    Eventually (armTarget.mach.step Linked.cecCert.host)
+    have args := (nvProbPtr, nvProbLen, nvHintsPtr, nvCexHintsLen, nvWorkPtr, nvWorkCap, ())
+    Eventually (armTarget.mach.step cecCert.host)
       (fun st =>
         armTarget.mach.pc st = armInit.ra0 ∧
         armTarget.mach.getGpr (armTarget.mach.data st) armInit.ret0 = 10#64 ∧
-        ∃ p : CecProb, parseCecProb nvBadProbBs = some p ∧ MiterNonEquiv p.toMiter)
+        ∃ p, parseCecProb nvBadProbBs = some p ∧ MiterNonEquiv p.toMiter)
       (armTarget.mach.mkState
-        (armInit.initState (Linked.cecCert.bound "cec_check_bytes") nvCexSlabBytes args)
-        (armTarget.mach.labelAddr Linked.cecCert.host "cec_check_bytes")) :=
-  cec_check_bytes_nv_cex_run_of_plan_cert arm64BenchAbi Linked.cecCert cec_arm64_legalSigAll
-    cec_arm64_bound_le_2048
+        (armInit.initState (as := [i64, i64, i64, i64, i64, i64])
+          (cecCert.bound "cec_check_bytes") nvCexSlabBytes args)
+        (armTarget.mach.labelAddr cecCert.host "cec_check_bytes")) :=
+  cec_nv_cex_run_of_target arm64ArchTarget cecCert cec_arm64_legalSigAll
+    (by show cecCert.bound "cec_check_bytes" ≤ 2048; exact cec_arm64_bound_le_2048)
 
 end LeanQbe.T.Arm64.CecCert
