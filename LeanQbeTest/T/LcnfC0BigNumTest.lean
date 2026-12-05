@@ -6,6 +6,7 @@ import LeanQbe.T.LeanLCNF.LcnfC0BigNumMath
 import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 import LeanQbe.T.FlatInterp
+import LeanQbe.T.FastInterp.Compile
 import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.LeanLCNF.LcnfC0Rt
 meta import LeanQbe.T.LeanLCNF.LcnfC0BigNum
@@ -13,6 +14,7 @@ meta import LeanQbe.T.LeanLCNF.LcnfC0BigNumMath
 meta import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
 meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 meta import LeanQbe.T.FlatInterp
+meta import LeanQbe.T.FastInterp.Compile
 meta import LeanQbe.T.PrintCpp
 
 /-!
@@ -48,6 +50,12 @@ def rtR0R1Mod : LeanQbe.T.Module :=
 #guard rtR1Mod.fns.length == 34
 #guard rtR0R1Mod.fns.length == 39
 #guard rtR1Mod.exits == ["lcnf_panic"]
+#guard (rtR1Mod.fns.countP (LeanQbe.T.FastInterp.fnFiSupported
+  (rtR1Mod.fns.map Fn.sig ++ rtR1Mod.externs.map Extern.sig))) == 34
+#guard rtR0R1Mod.fiSupported == true
+#guard match LeanQbe.T.FastInterp.compile rtR0R1Mod with
+  | .ok P => P.wf && P.fns.size == 39
+  | .error _ => false
 #guard LcnfC0BaseRt.sizeof == 33672
 #guard LcnfC0BigNumRt.sizeof == 33688
 #guard LcnfC0BaseRt.sizeof + 16 == LcnfC0BigNumRt.sizeof

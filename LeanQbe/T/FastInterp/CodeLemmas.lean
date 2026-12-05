@@ -719,7 +719,7 @@ private theorem tflatFiSupported_of_checkTFlatErr (sigs : List SigEntry) (fnName
   | _, .jump _ _, _ => rfl
   | _, .ret _, _ => rfl
   | _, .hlt, _ => rfl
-  | _, .exit _ _, h => by simp [checkTFlatErr] at h
+  | _, .exit _ _, _ => rfl
   | _, .group bodies k, h => by
     dsimp only [checkTFlatErr, bind, Except.bind] at h
     cases hb : checkTBlocksErr sigs fnName bodies with
@@ -856,7 +856,7 @@ private theorem emit_wfMeta (sigs : List SigEntry) (fnTable : List FnEntry)
         (tgtInRange_of_bounds hbd.1 hbd.2 h32) hmem hreq
   | _, _, ctx, .ret vs, _, _, _, _, _, _, hmem, hreq =>
     emitRet_wfMeta fnMeta caller ctx.depth vs hmem hreq
-  | _, _, _, .exit _ _, _, _, _, _, hsup, _, _, _ => by simp [tflatFiSupported] at hsup
+  | _, _, _, .exit _ _, _, _, _, _, _, ins, hmem, hreq
   | _, _, _, .hlt, _, _, _, _, _, ins, hmem, hreq => by
     simp only [emit, List.mem_singleton] at hmem; subst hmem
     exact instr_nonCall_wf_of_reqSlots fnMeta caller hreq trivial
@@ -1247,7 +1247,7 @@ private theorem compile_meta_aux {M : Module} {P : Prog} (h : compile M = .ok P)
     let sigs := M.fns.map Fn.sig
     let fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
     let fnMeta := (M.fns.map fun fn => (fn.as.length, fn.rs.length)).toArray
-    M.externs = [] ∧ M.exits = [] ∧ (P.fnNames.toList).Nodup ∧
+    M.externs = [] ∧ (P.fnNames.toList).Nodup ∧
     (∀ fn ∈ M.fns, fn.as.all tyFiSupported = true ∧ fn.rs.all tyFiSupported = true ∧
       fn.as.length < 65536 ∧ fn.rs.length < 65536 ∧
       (reifyFunc fn.body).wfCheck (pushTypes fn.as []) [] = true ∧
@@ -1260,62 +1260,57 @@ private theorem compile_meta_aux {M : Module} {P : Prog} (h : compile M = .ok P)
   split at h; · cases h
   · rename_i hex
     split at h; · cases h
-    · rename_i hexs
+    · rename_i hnd
+      have hexEmpty : M.externs = [] := by
+        have := bool_eq_true_of_not_eq_false hex
+        cases h0 : M.externs <;> simp_all [List.isEmpty]
+      have hnodup : M.namesNodup :=
+        Module.namesNodup_of_checkNamesNodup (bool_eq_true_of_not_eq_false hnd)
+      let sigs := M.fns.map Fn.sig
       split at h; · cases h
-      · rename_i hnd
-        have hexEmpty : M.externs = [] := by
-          have := bool_eq_true_of_not_eq_false hex
-          cases h0 : M.externs <;> simp_all [List.isEmpty]
-        have hexsEmpty : M.exits = [] := by
-          have := bool_eq_true_of_not_eq_false hexs
-          cases h0 : M.exits <;> simp_all [List.isEmpty]
-        have hnodup : M.namesNodup :=
-          Module.namesNodup_of_checkNamesNodup (bool_eq_true_of_not_eq_false hnd)
-        let sigs := M.fns.map Fn.sig
-        split at h; · cases h
-        · rename_i v hfor
-          cases v
-          have hallCheck : ∀ fn ∈ M.fns, checkFnErr sigs fn = .ok () := by
-            intro fn hfn
-            have hy := forIn_list_all_yield _ (fun fn _ d hc => by split at hc <;> cases hc)
-              M.fns PUnit.unit hfor fn hfn
-            cases hc : checkFnErr sigs fn with
-            | error e => rw [hc] at hy; cases hy
-            | ok u => cases u; rfl
-          have hallSpec : ∀ fn ∈ M.fns, fn.as.all tyFiSupported = true ∧
-              fn.rs.all tyFiSupported = true ∧ fn.as.length < 65536 ∧
-              fn.rs.length < 65536 ∧ (reifyFunc fn.body).wfCheck (pushTypes fn.as []) [] = true ∧
-              tflatFiSupported sigs (reifyFunc fn.body) = true :=
-            fun fn hmem => checkFnErr_ok_iff sigs fn (hallCheck fn hmem)
-          have hloop := compileFnsLoop_spec
-            (M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs))
-            (M.fns.map fun fn => (fn.as.length, fn.rs.length)).toArray
-            M.fns #[] #[] #[] rfl (fun fn hm => ⟨(hallSpec fn hm).2.2.1, (hallSpec fn hm).2.2.2.1⟩)
-            (fun i hi => by simp at hi) h
-          rcases hloop with ⟨hc32, hf32, hfLen, hnLen, _, _, _, hspec⟩
-          simp only [Array.size_empty, Nat.zero_add] at hfLen hnLen hspec
-          have hnamesEq : P.fnNames.toList = M.fns.map Fn.name := by
-            apply List.ext_getElem?
-            intro i
-            rw [Array.getElem?_toList]
-            by_cases hi : i < M.fns.length
-            · have hfg := List.getElem?_eq_getElem hi
-              rcases hspec i (M.fns[i]) hi hfg with ⟨_, hs⟩
-              rw [hs.getName, List.getElem?_map, hfg]; rfl
-            · have h1 : P.fnNames[i]? = none := Array.getElem?_eq_none (by omega)
-              have h2 : (M.fns.map Fn.name)[i]? = none := List.getElem?_eq_none (by simp; omega)
-              rw [h1, h2]
-          have hnodupNames : (P.fnNames.toList).Nodup := by
-            rw [hnamesEq]
-            dsimp only [Module.namesNodup, Module.names] at hnodup
-            rw [hexEmpty, List.map_nil, List.append_nil] at hnodup
-            exact hnodup
-          exact ⟨hexEmpty, hexsEmpty, hnodupNames, hallSpec, hc32, hf32, hfLen, hnLen, hspec⟩
+      · rename_i v hfor
+        cases v
+        have hallCheck : ∀ fn ∈ M.fns, checkFnErr sigs fn = .ok () := by
+          intro fn hfn
+          have hy := forIn_list_all_yield _ (fun fn _ d hc => by split at hc <;> cases hc)
+            M.fns PUnit.unit hfor fn hfn
+          cases hc : checkFnErr sigs fn with
+          | error e => rw [hc] at hy; cases hy
+          | ok u => cases u; rfl
+        have hallSpec : ∀ fn ∈ M.fns, fn.as.all tyFiSupported = true ∧
+            fn.rs.all tyFiSupported = true ∧ fn.as.length < 65536 ∧
+            fn.rs.length < 65536 ∧ (reifyFunc fn.body).wfCheck (pushTypes fn.as []) [] = true ∧
+            tflatFiSupported sigs (reifyFunc fn.body) = true :=
+          fun fn hmem => checkFnErr_ok_iff sigs fn (hallCheck fn hmem)
+        have hloop := compileFnsLoop_spec
+          (M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs))
+          (M.fns.map fun fn => (fn.as.length, fn.rs.length)).toArray
+          M.fns #[] #[] #[] rfl (fun fn hm => ⟨(hallSpec fn hm).2.2.1, (hallSpec fn hm).2.2.2.1⟩)
+          (fun i hi => by simp at hi) h
+        rcases hloop with ⟨hc32, hf32, hfLen, hnLen, _, _, _, hspec⟩
+        simp only [Array.size_empty, Nat.zero_add] at hfLen hnLen hspec
+        have hnamesEq : P.fnNames.toList = M.fns.map Fn.name := by
+          apply List.ext_getElem?
+          intro i
+          rw [Array.getElem?_toList]
+          by_cases hi : i < M.fns.length
+          · have hfg := List.getElem?_eq_getElem hi
+            rcases hspec i (M.fns[i]) hi hfg with ⟨_, hs⟩
+            rw [hs.getName, List.getElem?_map, hfg]; rfl
+          · have h1 : P.fnNames[i]? = none := Array.getElem?_eq_none (by omega)
+            have h2 : (M.fns.map Fn.name)[i]? = none := List.getElem?_eq_none (by simp; omega)
+            rw [h1, h2]
+        have hnodupNames : (P.fnNames.toList).Nodup := by
+          rw [hnamesEq]
+          dsimp only [Module.namesNodup, Module.names] at hnodup
+          rw [hexEmpty, List.map_nil, List.append_nil] at hnodup
+          exact hnodup
+        exact ⟨hexEmpty, hnodupNames, hallSpec, hc32, hf32, hfLen, hnLen, hspec⟩
 
 /-- Compiled bytecode programs satisfy `Prog.wf P = true`. -/
 theorem compile_wf {M : Module} {P : Prog} (h : compile M = .ok P) : Prog.wf P = true := by
   have hm := compile_meta_aux h
-  rcases hm with ⟨_, _, hnodupNames, hallSpec, hc32, hf32, hfLen, hnLen, hspec⟩
+  rcases hm with ⟨_, hnodupNames, hallSpec, hc32, hf32, hfLen, hnLen, hspec⟩
   let sigs := M.fns.map Fn.sig
   let fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
   let fnMeta := (M.fns.map fun fn => (fn.as.length, fn.rs.length)).toArray
@@ -1457,7 +1452,7 @@ theorem compile_fn_info {M : Module} {P : Prog} (h : compile M = .ok P) {fn : Fn
           fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs) }
         (reifyFunc fn.body) := by
   have hm := compile_meta_aux h
-  rcases hm with ⟨_, _, hnodupNames, hallSpec, _, _, hfLen, hnLen, hspec⟩
+  rcases hm with ⟨_, hnodupNames, hallSpec, _, _, hfLen, hnLen, hspec⟩
   rcases List.getElem_of_mem hfn with ⟨idx, hlt, hfeq⟩
   have hfnGet : M.fns[idx]? = some fn := by rw [← hfeq]; exact List.getElem?_eq_getElem hlt
   rcases hspec idx fn hlt hfnGet with ⟨info, hs⟩

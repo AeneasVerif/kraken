@@ -11,7 +11,8 @@ Pure, single-pass compiler from `LeanQbe.T.Module` (`TFlat`) to flat `FastInterp
 label back-patching:
 * `Module.fiSupported : Bool` and `compile : Module → Except CompileError Prog` validate the
   supported scalar fragment (`.bool` and `.bits n` with `n ≤ 64`, `mem` byte widths `1/2/4/8`,
-  no floats, pairs/SIMD, `ternlog`, `fshl/fshr`, `cls`, `rbit`, `blend`, `.exit`, or externs).
+  no floats, pairs/SIMD, `ternlog`, `fshl/fshr`, `cls`, `rbit`, `blend`, or externs; `.exit`
+  lowers to `.trap`).
 * `size (dctx : DepthCtx) : TFlat rs → Nat` and `emit (base : Nat) (ctx : Ctx) : TFlat rs →
   List Instr` lay out `group` blocks as `[k][body₁][body₂]…` so `(emit base ctx tf).length =
   size ctx.toDepth tf` holds unconditionally without label back-patching.
@@ -98,7 +99,7 @@ def tflatFiSupported (sigs : List SigEntry) {rs : List Ty} : TFlat rs → Bool
   | .jnz _ t e => tflatFiSupported sigs t && tflatFiSupported sigs e
   | .jump _ _ => true
   | .ret _ => true
-  | .exit _ _ => false
+  | .exit _ _ => true
   | .hlt => true
   | .group bodies k => tblocksFiSupported sigs bodies && tflatFiSupported sigs k
 
@@ -117,11 +118,10 @@ def fnFiSupported (sigs : List SigEntry) (fn : Fn) : Bool :=
   tf.wfCheck (pushTypes fn.as []) [] &&
   tflatFiSupported sigs tf
 
-/-- Supported `Module` predicate: no externs, no exits, unique fn names, all fns supported. -/
+/-- Supported `Module` predicate: no externs, unique fn names, all fns supported. -/
 def moduleFiSupported (M : Module) : Bool :=
   let sigs := M.fns.map Fn.sig
   M.externs.isEmpty &&
-  M.exits.isEmpty &&
   M.checkNamesNodup &&
   M.fns.all (fnFiSupported sigs)
 
@@ -732,8 +732,7 @@ def checkTFlatErr (sigs : List SigEntry) (fnName : String) {rs : List Ty} :
   | .jnz _ t e => do
     checkTFlatErr sigs fnName t
     checkTFlatErr sigs fnName e
-  | .jump _ _ | .ret _ | .hlt => .ok ()
-  | .exit f _ => .error (.unsupportedConstruct fnName s!"exit {f}")
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => .ok ()
   | .group bodies k => do
     checkTBlocksErr sigs fnName bodies
     checkTFlatErr sigs fnName k
@@ -789,8 +788,6 @@ def compileFnsLoop (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat)) :
 def compile (M : Module) : Except CompileError Prog := do
   if !M.externs.isEmpty then
     throw (.hasExterns (M.externs.map (·.name)))
-  if !M.exits.isEmpty then
-    throw (.hasExits M.exits)
   if !M.checkNamesNodup then
     throw .duplicateFnNames
   let sigs := M.fns.map Fn.sig

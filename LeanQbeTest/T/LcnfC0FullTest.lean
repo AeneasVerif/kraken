@@ -7,6 +7,7 @@ import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.LeanLCNF.Coverage
 import LeanQbe.T.LeanLCNF.Lower1
 import LeanQbe.T.FlatInterp
+import LeanQbe.T.FastInterp.Compile
 import LeanQbe.T.PrintCpp
 meta import LeanQbe.T.LeanLCNF.LcnfC0Full
 meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
@@ -15,6 +16,7 @@ meta import LeanQbe.T.LeanLCNF.Demo
 meta import LeanQbe.T.LeanLCNF.Coverage
 meta import LeanQbe.T.LeanLCNF.Lower1
 meta import LeanQbe.T.FlatInterp
+meta import LeanQbe.T.FastInterp.Compile
 meta import LeanQbe.T.PrintCpp
 
 /-!
@@ -54,6 +56,12 @@ def modSyms (m : Module) : List String :=
 #guard rtC0CoreMod.fns.length == 80
 #guard rtC0CoreMod.externs.isEmpty
 #guard rtC0CoreMod.exits == ["lcnf_panic"]
+#guard rtC0CoreMod.fiSupported == true
+#guard (rtC0CoreMod.fns.countP (LeanQbe.T.FastInterp.fnFiSupported
+  (rtC0CoreMod.fns.map Fn.sig))) == 80
+#guard match LeanQbe.T.FastInterp.compile rtC0CoreMod with
+  | .ok P => P.wf && P.fns.size == 80
+  | .error _ => false
 #guard rtC0CoreMod.checkAcyclic
 #guard rtC0WithFloatExternsMod.checkAcyclic
 #guard (rtC0CoreMod.fns.map (·.name)).Nodup

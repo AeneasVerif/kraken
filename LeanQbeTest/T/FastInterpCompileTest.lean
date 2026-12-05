@@ -28,13 +28,14 @@ across:
 1. `Prog.wf` and `emit_length` invariants across all test modules.
 2. `Collatz` (`collatzMod`) and 6-argument ABI entry shapes (`[i64×6] → [i64]` and `[]`).
 3. Small existing example modules (`Litmus`: `tracer`, `ifelse`, `sumto`, `evenodd`, `nested`,
-   `swap`, `spill10`, `callinc`, `sumcall`).
+   `swap`, `spill10`, `callinc`, `twice`, `sumcall`).
 4. Nested `.group`s with multiple labels and mutual recursion.
 5. Two-function `.call` + `ret` (including void, multi-arg, and multi-result internal helpers).
 6. Parallel-move swap (`jump` swapping `(a, b) -> (b, a)`), immediate overwrite, and self-move drop.
 7. Memory `load`/`store` across widths 1/2/4/8 and `bool` (plus `ldBool`/unmapped traps).
 8. Width-generic scalar `OpCode` coverage across widths `1, 8, 16, 32, 64` and `.bool`.
-9. Rejection of unsupported modules (externs, exits, `.exit`, `.float`, `.pair`, unsupported ops).
+9. Rejection of unsupported modules (externs, `.float`, `.pair`, unsupported ops) and
+   `.exit` lowering to `.trap`.
 -/
 
 set_option autoImplicit false
@@ -112,7 +113,8 @@ private def mkZeroRegion (base : BitVec 64) (n : Nat) : Mem 64 :=
 #guard Litmus.allSingleModules.all Module.fiSupported
 #guard Litmus.callincModule.fiSupported == true
 #guard Litmus.sumcallModule.fiSupported == true
-#guard !Litmus.twiceModule.fiSupported
+#guard Litmus.twiceModule.fiSupported == true
+#guard checkEmitLengths Litmus.twiceModule
 
 #guard diffRunOk Litmus.ifelseModule "ifelse" [i64, i64] [i64] (0#64, 9#64, ()) ∅ 100
 #guard diffRunOk Litmus.ifelseModule "ifelse" [i64, i64] [i64] (5#64, 9#64, ()) ∅ 100
@@ -125,6 +127,7 @@ private def mkZeroRegion (base : BitVec 64) (n : Nat) : Mem 64 :=
 #guard diffRunOk Litmus.spill10Module "spill10" [i64, i64] [i64] (17#64, 99#64, ()) ∅ 500
 #guard diffRunOk Litmus.callincModule "callinc" [i64, i64] [i64] (41#64, 100#64, ()) ∅ 500
 #guard diffRunOk Litmus.sumcallModule "sumcall" [i64, i64] [i64] (5#64, 1000#64, ()) ∅ 500
+#guard diffRunOk Litmus.twiceModule "twice" [i64, i64] [i64] (5#64, 7#64, ()) ∅ 500
 #guard diffRunOk Litmus.tracerModule "tracer" [i64, i64, i64] [i64]
   (13#64, 29#64, 0x1000#64, ()) (mkZeroRegion 0x1000#64 8) 500
   (fun m => loadVal m i64 0x1000#64 == some 42#64)
@@ -551,17 +554,31 @@ private def badMemFn : Fn := ⟨"m24", [i64], [.bits 24], fun _ _ (p, ()) =>
 private def exitOnlyFn : Fn := ⟨"ex", [i64], [i64], fun _ _ (x, ()) =>
   .exit "fail" (as := [i64]) (.var x, ())⟩
 
+private def diffRunExitToTrap (M : Module) (entry : Sym) (as rs : List Ty) (args : Tup Val as)
+    (m : Mem 64) (fuel : Nat) : Bool :=
+  match compile M with
+  | .error _ => false
+  | .ok P =>
+    if !P.wf then false
+    else
+      match interpModule M fuel entry as rs args m,
+            AVM.run P fuel (AVM.init P entry (encTup args) m) with
+      | .exit _ _ _, .trap => true
+      | _, _ => false
+
 private def isCompileErr (M : Module) : Bool :=
   match compile M with
   | .error _ => true
   | .ok _ => false
 
 #guard !extMod.fiSupported && isCompileErr extMod
-#guard !Litmus.twiceModule.fiSupported && isCompileErr Litmus.twiceModule
 #guard !(Module.mk [floatFn] [] []).fiSupported && isCompileErr ⟨[floatFn], [], []⟩
 #guard !(Module.mk [pairFn] [] []).fiSupported && isCompileErr ⟨[pairFn], [], []⟩
 #guard !(Module.mk [badMemFn] [] []).fiSupported && isCompileErr ⟨[badMemFn], [], []⟩
-#guard !(Module.mk [exitOnlyFn] [] []).fiSupported && isCompileErr ⟨[exitOnlyFn], [], []⟩
+#guard (Module.mk [exitOnlyFn] [] []).fiSupported
+#guard (Module.mk [exitOnlyFn] [] ["fail"]).fiSupported
+#guard diffRunExitToTrap ⟨[exitOnlyFn], [], ["fail"]⟩ "ex" [i64] [i64] (42#64, ()) ∅ 500
+#guard diffRunExitToTrap Litmus.twiceModule "twice" [i64, i64] [i64] (0#64, 7#64, ()) ∅ 500
 
 /-! ## 9. Axiom Cleanliness Check (`<= std3`) -/
 

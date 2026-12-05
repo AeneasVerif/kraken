@@ -69,17 +69,16 @@ theorem compile_namesNodup {M : Module} {P : Prog} (h : compile M = .ok P) :
   split at h; · cases h
   · rename_i hex
     split at h; · cases h
-    · split at h; · cases h
-      · have hexEmpty : M.externs = [] := by
-          have hb : (!M.externs.isEmpty) = false := by
-            cases hb0 : (!M.externs.isEmpty) <;> simp_all
-          cases h0 : M.externs <;> simp_all [List.isEmpty]
-        have hndTrue : M.checkNamesNodup = true := by
-          cases hb0 : M.checkNamesNodup <;> simp_all
-        have hnodup := Module.namesNodup_of_checkNamesNodup hndTrue
-        dsimp only [Module.namesNodup, Module.names] at hnodup
-        rw [hexEmpty, List.map_nil, List.append_nil] at hnodup
-        exact hnodup
+    · have hexEmpty : M.externs = [] := by
+        have hb : (!M.externs.isEmpty) = false := by
+          cases hb0 : (!M.externs.isEmpty) <;> simp_all
+        cases h0 : M.externs <;> simp_all [List.isEmpty]
+      have hndTrue : M.checkNamesNodup = true := by
+        cases hb0 : M.checkNamesNodup <;> simp_all
+      have hnodup := Module.namesNodup_of_checkNamesNodup hndTrue
+      dsimp only [Module.namesNodup, Module.names] at hnodup
+      rw [hexEmpty, List.map_nil, List.append_nil] at hnodup
+      exact hnodup
 
 private theorem lsDepthOk_lookupLabel {rs : List Ty} :
     ∀ {ls : List (GroupFrame rs)} {j : Nat} {ts : List Ty} {b : TFlat rs}
@@ -527,7 +526,11 @@ theorem interpFlat_simCont (M : Module) (P : Prog) (hc : compile M = .ok P)
         rw [← hmem]
         exact simCont_emitRet hwf h65 s vs vs' rets hcode hlo hhi hrel hdepLe hlen hretc hretLen
           heva
-    | exit _ _ => simp [tflatFiSupported] at hsup
+    | exit _ vs' =>
+      dsimp only [interpFlat] at hinterp
+      cases heva : evalArgs vs vs' with
+      | none => rw [heva] at hinterp; cases hinterp
+      | some _ => rw [heva] at hinterp; cases hinterp
     | hlt => simp [interpFlat] at hinterp
     | group bodies k =>
       dsimp only [interpFlat] at hinterp

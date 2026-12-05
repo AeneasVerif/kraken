@@ -262,8 +262,7 @@ private theorem compile_fns_size {M : Module} {P : Prog} (hc : compile M = .ok P
   split at hc; · cases hc
   · split at hc; · cases hc
     · split at hc; · cases hc
-      · split at hc; · cases hc
-        · simpa using compileFnsLoop_fns_size _ _ M.fns #[] #[] #[] hc
+      · simpa using compileFnsLoop_fns_size _ _ M.fns #[] #[] #[] hc
 
 /-- Compiled bytecode programs always satisfy `Prog.closed P = true` (every function ends with
 a terminator instruction `jmp` / `ret` / `trap`). -/
