@@ -174,12 +174,21 @@ public structure LearnEsubPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : Bi
           vs.values[lit.toNat]?.getD 0#8 ≠ 0#8 then
         Q () m
       else
-        ∀ (flags' : List (BitVec 32)) (unass' : BitVec 64) (phases' : List (BitVec 8))
+        ∀ (unass' unfl' qsi' qss' qf' ql' hl' : BitVec 64)
+          (flags' qp' qn' hp' ps' : List (BitVec 32)) (phases' : List (BitVec 8))
           (m' : Mem 64),
           flags'.length = h.max_vars.toNat →
           phases'.length = h.max_vars.toNat →
-          let h' := assignLvlHdr h alvl unass'
-          let vs' := assignLvlArrVals h vs lit rsn alvl flags' phases'
+          qp'.length = h.max_vars.toNat →
+          qn'.length = h.max_vars.toNat →
+          hp'.length = h.max_vars.toNat →
+          ps'.length = h.max_vars.toNat →
+          (alvl ≠ 0#32 →
+            unfl' = h.unflushed ∧ qsi' = h.q_search_idx ∧ qss' = h.q_search_stamp ∧
+            qf' = h.q_first ∧ ql' = h.q_last ∧ hl' = h.heap_len ∧
+            qp' = vs.q_prev ∧ qn' = vs.q_next ∧ hp' = vs.heap ∧ ps' = vs.pos) →
+          let h' := assignLvlDeactHdr h unass' unfl' qsi' qss' qf' ql' hl'
+          let vs' := assignLvlDeactArrVals h vs lit rsn alvl flags' qp' qn' hp' ps' phases'
           (LearnClauseMem hp h' ext vs' ⋆ (F hp h' ⋆ R)) m' →
           Q () m'
 
@@ -296,8 +305,10 @@ public theorem learnAsgn_of_small {Γ : Env}
       vs.values[lit.toNat]?.getD 0#8 ≠ 0#8
   · simp only [hc, ↓reduceIte] at hQ ⊢; exact hQ
   · simp only [hc, ↓reduceIte] at hQ ⊢
-    intro fl' un' ph' m' hfl hph hm'
-    exact hQ fl' un' ph' m' hfl hph
+    intro un' unfl' qsi' qss' qf' ql' hl' fl' qp' qn' hp' ps' ph' m'
+      hfl hph hqp hqn hhp hps hpres hm'
+    exact hQ un' unfl' qsi' qss' qf' ql' hl' fl' qp' qn' hp' ps' ph' m'
+      hfl hph hqp hqn hhp hps hpres
       (learnMem_merge_sub assignLvlArrays_subset_learn assignLvlArrays_nodup rfl
         (fun a ha => by cases a <;> first | (exfalso; exact ha (by decide)) | rfl) hm')
 

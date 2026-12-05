@@ -213,12 +213,18 @@ private theorem oneLit_large_tail_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
       have hng : ¬ (h2.cur_vars.toNat ≤ forcedv.toNat / 2 ∨
           h2.max_vars.toNat ≤ h2.trail_end.toNat ∨ vs2.values[forcedv.toNat]?.getD 0#8 ≠ 0#8) :=
         (oneLit_assign_ret1_post hpre rfl hjl_le_nl hnl_lt hbt2
-          (flags3 := vs2.flags) (phases3 := vs2.phases) (unass3 := h2.unassigned)
-          hlen2.flags_len hlen2.phases_len).1
+          (flags3 := vs2.flags) (qp3 := vs2.q_prev) (qn3 := vs2.q_next)
+          (hp3 := vs2.heap) (ps3 := vs2.pos) (phases3 := vs2.phases)
+          (unass3 := h2.unassigned) (unfl3 := h2.unflushed) (qsi3 := h2.q_search_idx)
+          (qss3 := h2.q_search_stamp) (qf3 := h2.q_first) (ql3 := h2.q_last) (hl3 := h2.heap_len)
+          hlen2.flags_len hlen2.phases_len hlen2.q_prev_len hlen2.q_next_len
+          hlen2.heap_len_arr hlen2.pos_len).1
       simp only [hng, ↓reduceIte]
-      intro flags3 unass3 phases3 m3 hfl3 hph3 hm3
+      intro unass3 unfl3 qsi3 qss3 qf3 ql3 hl3 flags3 qp3 qn3 hp3 ps3 phases3 m3
+        hfl3 hph3 hqp3 hqn3 hhp3 hps3 _ hm3
       have hpost := (oneLit_assign_ret1_post hpre rfl hjl_le_nl hnl_lt hbt2
-        (unass3 := unass3) hfl3 hph3).2
+        (unass3 := unass3) (unfl3 := unfl3) (qsi3 := qsi3) (qss3 := qss3)
+        (qf3 := qf3) (ql3 := ql3) (hl3 := hl3) hfl3 hph3 hqp3 hqn3 hhp3 hps3).2
       sym =>
         fsteps_nogrp
         ftactic => exact hQ 1#64 _ _ m3 hpost hm3

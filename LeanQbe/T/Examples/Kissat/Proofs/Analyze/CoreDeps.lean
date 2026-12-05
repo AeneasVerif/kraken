@@ -129,8 +129,8 @@ private theorem analyzeLengthsOk_patch_oneLit {h h' : FullHdr} {vs vs' : ArrVals
         eq_len (hin .phases_best (by decide)) hl1.phases_best_len,
         eq_len (hin .heap (by decide)) hl1.heap_len_arr,
         eq_len (hin .pos (by decide)) hl1.pos_len,
-        eq_len (hout .q_prev (by decide)) (hmv.symm ▸ hl0.q_prev_len),
-        eq_len (hout .q_next (by decide)) (hmv.symm ▸ hl0.q_next_len),
+        eq_len (hin .q_prev (by decide)) hl1.q_prev_len,
+        eq_len (hin .q_next (by decide)) hl1.q_next_len,
         eq_len (hin .q_stamp (by decide)) hl1.q_stamp_len,
         eq_len (hin .wsort (by decide)) hl1.wsort_len,
         eq_len (hin .score (by decide)) hl1.score_len,
@@ -169,7 +169,8 @@ public theorem acOneLitSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 �
      hi.lengths.frame_trail_len, hi.lengths.watch_vec_len, hi.lengths.arena_len_arr,
      hi.lengths.watch_stk_len, hi.lengths.phases_len, hi.lengths.phases_target_len,
      hi.lengths.phases_best_len, hi.lengths.heap_len_arr, hi.lengths.pos_len,
-     hi.lengths.q_stamp_len, hi.lengths.wsort_len, hi.lengths.score_len⟩
+     hi.lengths.q_stamp_len, hi.lengths.wsort_len, hi.lengths.score_len,
+     hi.lengths.q_prev_len, hi.lengths.q_next_len⟩
   refine ⟨F0, F_cur, cut, h, vs,
     (array64 (hp - 2304#64) ext ⋆ ArrSet h analyzeOneLitRestTags vs) ⋆ F hp h ⋆ R,
     hl1, hi.core, hlp, hcf,

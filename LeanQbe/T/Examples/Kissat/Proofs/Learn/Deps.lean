@@ -42,9 +42,10 @@ open LeanQbe.T.Examples.Kissat.Spec.Learn
   [.values, .flags, .level, .reason, .trail, .trail_pos, .frame_trail,
    .phases_target, .phases_best, .heap, .pos, .q_stamp, .score]
 
-/-- Exact `7`-array footprint of `kissat_assign_at_level`. -/
+/-- Exact `13`-array footprint of `kissat_assign_at_level`. -/
 @[expose] public def assignLvlArrays : List ArrayFieldTag :=
-  [.values, .flags, .level, .reason, .trail, .trail_pos, .phases]
+  [.values, .flags, .level, .reason, .trail, .trail_pos, .phases,
+   .q_prev, .q_next, .q_stamp, .heap, .pos, .score]
 
 /-- Exact `3`-array footprint of `kissat_defrag_vectors` and `kissat_push_watch`. -/
 @[expose] public def watchSortArrays : List ArrayFieldTag :=
@@ -90,11 +91,18 @@ public theorem reducePurgeArrays_subset_learn : reducePurgeArrays ⊆ learnClaus
     unass).set_target_assigned ta).set_best_assigned ba).set_heap_len hl).set_q_search_idx
     qsi).set_q_search_stamp qss
 
-/-- Exact `FullHdr` update of `kissat_assign_at_level` on the non-noop path. -/
+/-- Exact `FullHdr` update of `kissat_assign_at_level` (`InvHelpers` core view). -/
 @[expose] public noncomputable def assignLvlHdr (h : FullHdr)
     (alvl : BitVec 32) (unass' : BitVec 64) : FullHdr :=
   ((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed
     (if alvl = 0#32 then h.unflushed + 1#64 else h.unflushed)
+
+/-- Full `FullHdr` update of `kissat_assign_at_level` including VMTF/VSIDS deactivation scalars. -/
+@[expose] public noncomputable def assignLvlDeactHdr (h : FullHdr)
+    (unass' unfl' qsi' qss' qf' ql' hl' : BitVec 64) : FullHdr :=
+  (((((((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed
+    unfl').set_q_search_idx qsi').set_q_search_stamp qss').set_q_first qf').set_q_last
+    ql').set_heap_len hl'
 
 /-- Exact `FullHdr` update of `kissat_defrag_vectors`. -/
 @[expose] public noncomputable def defragHdr (h : FullHdr) (wlen' : BitVec 64) : FullHdr :=
@@ -195,7 +203,7 @@ public structure BacktrackPost (F0 : CNF Nat) (F_cur : List (List Nat))
 
 public theorem backtrackAfterConflictSpec_xfree : Spec.XFree backtrackAfterConflictSpec := by xfree
 
-/-! ## 5. `kissat_assign_at_level` (`7` Arrays) -/
+/-! ## 5. `kissat_assign_at_level` (`13` Arrays) -/
 
 /-- Capacity and array-length bounds for `assignLvlArrays`. -/
 public structure AssignLvlLengthsOk (h : FullHdr) (vs : ArrVals) : Prop where
@@ -209,8 +217,14 @@ public structure AssignLvlLengthsOk (h : FullHdr) (vs : ArrVals) : Prop where
   trail_len : vs.trail.length = h.max_vars.toNat
   trail_pos_len : vs.trail_pos.length = h.max_vars.toNat
   phases_len : vs.phases.length = h.max_vars.toNat
+  q_prev_len : vs.q_prev.length = h.max_vars.toNat
+  q_next_len : vs.q_next.length = h.max_vars.toNat
+  q_stamp_len : vs.q_stamp.length = h.max_vars.toNat
+  heap_len_arr : vs.heap.length = h.max_vars.toNat
+  pos_len : vs.pos.length = h.max_vars.toNat
+  score_len : vs.score.length = h.max_vars.toNat
 
-/-- Exact `ArrVals` update of `kissat_assign_at_level` on the non-noop path. -/
+/-- Exact `ArrVals` update of `kissat_assign_at_level` (`InvHelpers` core view). -/
 @[expose] public def assignLvlArrVals (h : FullHdr) (vs : ArrVals)
     (lit rsn alvl : BitVec 32) (flags' : List (BitVec 32)) (phases' : List (BitVec 8)) : ArrVals :=
   let v := lit.toNat / 2
@@ -224,7 +238,70 @@ public structure AssignLvlLengthsOk (h : FullHdr) (vs : ArrVals) : Prop where
     trail_pos := vs.trail_pos.set v (BitVec.ofNat 32 h.trail_end.toNat)
     phases := phases' }
 
-/-- Small-footprint (`7`-array) specification of `kissat_assign_at_level`. -/
+/-- Full `ArrVals` update of `kissat_assign_at_level` including VMTF/VSIDS deactivation arrays. -/
+@[expose] public def assignLvlDeactArrVals (h : FullHdr) (vs : ArrVals)
+    (lit rsn alvl : BitVec 32) (flags' qp' qn' hp' ps' : List (BitVec 32))
+    (phases' : List (BitVec 8)) : ArrVals :=
+  { assignLvlArrVals h vs lit rsn alvl flags' phases' with
+    q_prev := qp', q_next := qn', heap := hp', pos := ps' }
+
+private theorem sparseWatchSliceOk_congr_hdr {F_cur : List (List Nat)} {h h' : FullHdr}
+    {ar wstk : List (BitVec 32)} {lit p rem : Nat}
+    (hs : SparseWatchSliceOk F_cur h ar wstk lit p rem)
+    (hcv : h'.cur_vars = h.cur_vars := by rfl)
+    (hal : h'.arena_len = h.arena_len := by rfl) :
+    SparseWatchSliceOk F_cur h' ar wstk lit p rem := by
+  have hrefs : arenaClauseRefs h' ar = arenaClauseRefs h ar := by
+    simp only [arenaClauseRefs, hal]
+  induction hs with
+  | empty => exact .empty
+  | bin hw0 hbit hne hlt hent _ ih =>
+    exact .bin hw0 hbit hne (hcv ▸ hlt) hent ih
+  | large hw0 hcref hbit hlt hmem _ ih =>
+    exact .large hw0 hcref hbit hlt (hrefs ▸ hmem) ih
+
+/-- Transfer `LearnSparseCoreInvW` from `assignLvlHdr`/`assignLvlArrVals` to
+`assignLvlDeactHdr`/`assignLvlDeactArrVals`. -/
+public theorem learnSparse_of_assignLvlDeact {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} {lit rsn alvl : BitVec 32}
+    {unass' unfl' qsi' qss' qf' ql' hl' : BitVec 64}
+    {flags' qp' qn' hp' ps' : List (BitVec 32)} {phases' : List (BitVec 8)}
+    (hw : LearnSparseCoreInvW F0 F_cur (assignLvlHdr h alvl unass')
+      (assignLvlArrVals h vs lit rsn alvl flags' phases')) :
+    LearnSparseCoreInvW F0 F_cur (assignLvlDeactHdr h unass' unfl' qsi' qss' qf' ql' hl')
+      (assignLvlDeactArrVals h vs lit rsn alvl flags' qp' qn' hp' ps' phases') :=
+  { ext_sound := hw.ext_sound
+    inconsistent_sound := hw.inconsistent_sound
+    dense_zero := hw.dense_zero
+    arena := ⟨hw.arena.len_ok, hw.arena.refs_wf, hw.arena.shrk_term,
+      hw.arena.lits_lt, hw.arena.entails⟩
+    arena_nodup := hw.arena_nodup
+    watches := ⟨hw.watches.bounds, hw.watches.pos_off, hw.watches.disjoint,
+      hw.watches.no_sentinel,
+      fun l hl => sparseWatchSliceOk_congr_hdr (hw.watches.slices l hl),
+      hw.watches.srch_ok, hw.watches.large_pairs_ok⟩
+    cur_level_le := hw.cur_level_le
+    trail_lits_lt := hw.trail_lits_lt
+    trail_vars_nodup := hw.trail_vars_nodup
+    vals_domain := hw.vals_domain
+    vals_neg_iff := hw.vals_neg_iff
+    trail_vals_true := hw.trail_vals_true
+    vals_pos_on_trail := hw.vals_pos_on_trail
+    vals_lvl_le := hw.vals_lvl_le
+    dec_earliest := hw.dec_earliest
+    levels_inhabited := hw.levels_inhabited
+    vals_level0_sound := hw.vals_level0_sound
+    trail_pos_inv := hw.trail_pos_inv
+    vals_level0_rsn_none := hw.vals_level0_rsn_none
+    frame_trail_lt := hw.frame_trail_lt
+    frame_trail_mono := hw.frame_trail_mono
+    frame_trail_before_lt := hw.frame_trail_before_lt
+    reason_inv_below := hw.reason_inv_below
+    reason_lit_mem_below := hw.reason_lit_mem_below
+    reason_inv := hw.reason_inv
+    reason_lit_mem := hw.reason_lit_mem }
+
+/-- Small-footprint (`13`-array) specification of `kissat_assign_at_level`. -/
 @[expose] public def assignAtLevelSpec : Spec [i64, i32, i32, i32] [] :=
   fun (hp, lit, rsn, alvl, ()) m Q _ =>
     ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
@@ -234,12 +311,21 @@ public structure AssignLvlLengthsOk (h : FullHdr) (vs : ArrVals) : Prop where
           vs.values[lit.toNat]?.getD 0#8 ≠ 0#8 then
         Q () m
       else
-        ∀ (flags' : List (BitVec 32)) (unass' : BitVec 64) (phases' : List (BitVec 8))
+        ∀ (unass' unfl' qsi' qss' qf' ql' hl' : BitVec 64)
+          (flags' qp' qn' hp' ps' : List (BitVec 32)) (phases' : List (BitVec 8))
           (m' : Mem 64),
           flags'.length = h.max_vars.toNat →
           phases'.length = h.max_vars.toNat →
-          let h' := assignLvlHdr h alvl unass'
-          let vs' := assignLvlArrVals h vs lit rsn alvl flags' phases'
+          qp'.length = h.max_vars.toNat →
+          qn'.length = h.max_vars.toNat →
+          hp'.length = h.max_vars.toNat →
+          ps'.length = h.max_vars.toNat →
+          (alvl ≠ 0#32 →
+            unfl' = h.unflushed ∧ qsi' = h.q_search_idx ∧ qss' = h.q_search_stamp ∧
+            qf' = h.q_first ∧ ql' = h.q_last ∧ hl' = h.heap_len ∧
+            qp' = vs.q_prev ∧ qn' = vs.q_next ∧ hp' = vs.heap ∧ ps' = vs.pos) →
+          let h' := assignLvlDeactHdr h unass' unfl' qsi' qss' qf' ql' hl'
+          let vs' := assignLvlDeactArrVals h vs lit rsn alvl flags' qp' qn' hp' ps' phases'
           (Eq (h'.At hp) ⋆ ArrSet h' assignLvlArrays vs' ⋆ R) m' →
           Q () m'
 

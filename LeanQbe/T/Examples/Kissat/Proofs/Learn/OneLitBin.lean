@@ -44,7 +44,8 @@ open LeanQbe.T.Examples.Kissat.Src.Learn
 private theorem bin_jr_ret1_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h1 : FullHdr} {te2 prop2 cl2 unass2 ta2 ba2 hl2 qsi2 qss2 : BitVec 64}
     {vs vs1 vs2 : ArrVals} {cut1 clvl : Nat} {forced jr : BitVec 32}
-    {jlvlv nlvl unass3 : BitVec 64} {flags3 : List (BitVec 32)} {phases3 : List (BitVec 8)}
+    {jlvlv nlvl unass3 unfl3 qsi3 qss3 qf3 ql3 hl3 : BitVec 64}
+    {flags3 qp3 qn3 hp3 ps3 : List (BitVec 32)} {phases3 : List (BitVec 8)}
     (hobt : OneLitBtInv F0 F_cur h h1 vs vs1 cut1 clvl)
     (hjl_le : jlvlv.toNat ≤ nlvl.toNat) (hnl_lt : nlvl.toNat < clvl)
     (hbt : BacktrackPost F0 F_cur h1 (backtrackHdr h1 te2 prop2 cl2 unass2 ta2 ba2 hl2 qsi2 qss2)
@@ -57,11 +58,13 @@ private theorem bin_jr_ret1_post {F0 : CNF Nat} {F_cur : List (List Nat)}
       (cnfClause [forced.toNat, (jr &&& 0x7FFFFFFF#32).toNat]))
     (hot_f : vs2.values[(jr &&& 0x7FFFFFFF#32).toNat]?.getD 0#8 = 0xFF#8)
     (hot_lv : (vs2.level[(jr &&& 0x7FFFFFFF#32).toNat / 2]?.getD 0#32).toNat ≤ jlvlv.toNat)
-    (hfl3 : flags3.length = h1.max_vars.toNat) (hph3 : phases3.length = h1.max_vars.toNat) :
+    (hfl3 : flags3.length = h1.max_vars.toNat) (hph3 : phases3.length = h1.max_vars.toNat)
+    (hqp3 : qp3.length = h1.max_vars.toNat) (hqn3 : qn3.length = h1.max_vars.toNat)
+    (hhp3 : hp3.length = h1.max_vars.toNat) (hps3 : ps3.length = h1.max_vars.toNat) :
     let h2 := backtrackHdr h1 te2 prop2 cl2 unass2 ta2 ba2 hl2 qsi2 qss2
     let alvl := jlvlv.setWidth 32
-    let h3 := assignLvlHdr h2 alvl unass3
-    let vs3 := assignLvlArrVals h2 vs2 forced jr alvl flags3 phases3
+    let h3 := assignLvlDeactHdr h2 unass3 unfl3 qsi3 qss3 qf3 ql3 hl3
+    let vs3 := assignLvlDeactArrVals h2 vs2 forced jr alvl flags3 qp3 qn3 hp3 ps3 phases3
     (¬ (h2.cur_vars.toNat ≤ forced.toNat / 2 ∨ h2.max_vars.toNat ≤ h2.trail_end.toNat ∨
       vs2.values[forced.toNat]?.getD 0#8 ≠ 0#8)) ∧
     OneLitConflPost F0 F_cur h h3 vs vs3 1#64 := by
@@ -121,16 +124,17 @@ private theorem bin_jr_ret1_post {F0 : CNF Nat} {F_cur : List (List Nat)}
         ((hw2.vals_neg_iff _ hot_lt).mp hot_f) (by rwa [nat_xor1_div2])
       exact Or.inr ⟨m, hm, hmeq, hot_lv⟩
   have hw3 : LearnSparseCoreInvW F0 F_cur h3 vs3 :=
-    chronoAssign_preserves_learnSparse hw2 (OneLitLengthsOk.toAssignLvl hlen2) hforced_lt hf_un
-      (by rw [halvl_eq, hcl2]; exact hjl_le) (fun _ => hjr_ne) hl0 hrsn2
-      (fun _ _ hlg => absurd hlg hjr_hi)
+    learnSparse_of_assignLvlDeact
+      (chronoAssign_preserves_learnSparse hw2 (OneLitLengthsOk.toAssignLvl hlen2) hforced_lt hf_un
+        (by rw [halvl_eq, hcl2]; exact hjl_le) (fun _ => hjr_ne) hl0 hrsn2
+        (fun _ _ hlg => absurd hlg hjr_hi))
   have hrefs3 : arenaClauseRefs h3 vs3.arena = arenaClauseRefs h vs.arena := by
     unfold arenaClauseRefs
     rw [show h3.arena_len = h.arena_len from hobt.al_eq,
       show vs3.arena = vs.arena from har2.trans hobt.ar_eq]
   exact ⟨hng,
     { cfg_eq := hobt.cfg_eq
-      lengths := oneLitLengths_of_assignLvl hlen2 hte2_lt hfl3 hph3
+      lengths := oneLitLengths_of_assignLvl hlen2 hte2_lt hfl3 hph3 hqp3 hqn3 hhp3 hps3
       ret_cases := Or.inr (Or.inl rfl)
       cur_vars_eq := hobt.cv_eq
       arena_len_eq := hobt.al_eq
@@ -479,14 +483,22 @@ public theorem oneLit_bin_branch_wp (Γ : Env) (F : OneLitExtraFrame)
                                           vs2.values[forced.toNat]?.getD 0#8 ≠ 0#8) :=
                                         (bin_jr_ret1_post hobt hjl_le_nl hnl_lt hbt2 hforced_lt
                                           hforced_lvl hjr_ne hjr_hi hot_lt hent_j hot_f hot_lv
-                                          (flags3 := vs2.flags) (phases3 := vs2.phases)
-                                          (unass3 := h2.unassigned) hlen2.flags_len
-                                          hlen2.phases_len).1
+                                          (flags3 := vs2.flags) (qp3 := vs2.q_prev)
+                                          (qn3 := vs2.q_next) (hp3 := vs2.heap) (ps3 := vs2.pos)
+                                          (phases3 := vs2.phases) (unass3 := h2.unassigned)
+                                          (unfl3 := h2.unflushed) (qsi3 := h2.q_search_idx)
+                                          (qss3 := h2.q_search_stamp) (qf3 := h2.q_first)
+                                          (ql3 := h2.q_last) (hl3 := h2.heap_len)
+                                          hlen2.flags_len hlen2.phases_len hlen2.q_prev_len
+                                          hlen2.q_next_len hlen2.heap_len_arr hlen2.pos_len).1
                                       simp only [hng, ↓reduceIte]
-                                      intro flags3 unass3 phases3 m3 hfl3 hph3 hm3
+                                      intro unass3 unfl3 qsi3 qss3 qf3 ql3 hl3 flags3 qp3 qn3
+                                        hp3 ps3 phases3 m3 hfl3 hph3 hqp3 hqn3 hhp3 hps3 _ hm3
                                       have hpost := (bin_jr_ret1_post hobt hjl_le_nl hnl_lt hbt2
                                         hforced_lt hforced_lvl hjr_ne hjr_hi hot_lt hent_j hot_f
-                                        hot_lv (unass3 := unass3) hfl3 hph3).2
+                                        hot_lv (unass3 := unass3) (unfl3 := unfl3) (qsi3 := qsi3)
+                                        (qss3 := qss3) (qf3 := qf3) (ql3 := ql3) (hl3 := hl3)
+                                        hfl3 hph3 hqp3 hqn3 hhp3 hps3).2
                                       sym =>
                                         fsteps_nogrp
                                         ftactic => exact hQ 1#64 _ _ m3 hpost hm3

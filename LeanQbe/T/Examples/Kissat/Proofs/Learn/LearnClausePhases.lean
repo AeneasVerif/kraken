@@ -177,11 +177,14 @@ public theorem learn_unit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           simp only [huip_z, ne_eq, not_true_eq_false, or_false] at hbad
           change h.cur_vars.toNat ≤ uip.toNat / 2 ∨ h.max_vars.toNat ≤ h_bt.trail_end.toNat at hbad
           change h_bt.trail_end.toNat < h.cur_vars.toNat at hte_lt; omega)]
-        intro flags' unass' phases' m_f hfl' hph' _ _ hm_f
-        let h_fin := assignLvlHdr h_bt 0#32 unass'
-        let vs_fin := assignLvlArrVals h_bt vs_bt uip 0xFFFFFFFF#32 0#32 flags' phases'
+        intro unass' unfl' qsi' qss' qf' ql' hl' flags' qp' qn' hp' ps' phases' m_f
+          hfl' hph' hqp' hqn' hhp' hps' _ _ _ hm_f
+        let h_fin := assignLvlDeactHdr h_bt unass' unfl' qsi' qss' qf' ql' hl'
+        let vs_fin :=
+          assignLvlDeactArrVals h_bt vs_bt uip 0xFFFFFFFF#32 0#32 flags' qp' qn' hp' ps' phases'
         have hfin_sp := learnSparse_of_assignLvl hbt_sp (rsn := 0xFFFFFFFF#32) (alvl := 0#32)
-          (unass' := unass') hfl' hph' huip_lt huip_z (Nat.zero_le _)
+          (unass' := unass') (unfl' := unfl') (qsi' := qsi') (qss' := qss') (qf' := qf')
+          (ql' := ql') (hl' := hl') hfl' hph' hqp' hqn' hhp' hps' huip_lt huip_z (Nat.zero_le _)
           (fun h0 => by simp at h0) (fun _ => hent_unit)
           (fun h0 _ => by simp at h0) (fun h0 _ _ => by simp at h0)
         have hm_f' : (LearnClauseMem hp h_fin ext vs_fin ⋆ (F hp h_fin ⋆ R)) m_f := hm_f

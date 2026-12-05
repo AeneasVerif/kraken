@@ -49,7 +49,8 @@ public theorem OneLitLengthsOk.toBacktrack {h : FullHdr} {vs : ArrVals}
 public theorem OneLitLengthsOk.toAssignLvl {h : FullHdr} {vs : ArrVals}
     (hl : OneLitLengthsOk h vs) : AssignLvlLengthsOk h vs :=
   ⟨hl.max_vars_lt, hl.cur_vars_le, hl.trail_end_le, hl.values_len, hl.flags_len, hl.level_len,
-   hl.reason_len, hl.trail_len, hl.trail_pos_len, hl.phases_len⟩
+   hl.reason_len, hl.trail_len, hl.trail_pos_len, hl.phases_len, hl.q_prev_len, hl.q_next_len,
+   hl.q_stamp_len, hl.heap_len_arr, hl.pos_len, hl.score_len⟩
 
 public theorem OneLitLengthsOk.toWatchSort {h : FullHdr} {vs : ArrVals}
     (hl : OneLitLengthsOk h vs) : WatchSortLengthsOk h vs :=
@@ -76,15 +77,19 @@ public theorem oneLitLengths_of_backtrack {F0 : CNF Nat} {F_cur : List (List Nat
     by rw [show vs'.phases = vs.phases from hu .phases (by decide)]; exact hlen.phases_len,
     hb.phases_target_len, hb.phases_best_len, hb.heap_len_arr, hb.pos_len, hb.q_stamp_len,
     by rw [show vs'.wsort = vs.wsort from hu .wsort (by decide)]; exact hlen.wsort_len,
-    hb.score_len⟩
+    hb.score_len,
+    by rw [show vs'.q_prev = vs.q_prev from hu .q_prev (by decide)]; exact hlen.q_prev_len,
+    by rw [show vs'.q_next = vs.q_next from hu .q_next (by decide)]; exact hlen.q_next_len⟩
 
 public theorem oneLitLengths_of_assignLvl {h : FullHdr} {vs : ArrVals}
-    {lit rsn alvl : BitVec 32} {unass' : BitVec 64}
-    {flags' : List (BitVec 32)} {phases' : List (BitVec 8)}
+    {lit rsn alvl : BitVec 32} {unass' unfl' qsi' qss' qf' ql' hl' : BitVec 64}
+    {flags' qp' qn' hp' ps' : List (BitVec 32)} {phases' : List (BitVec 8)}
     (hlen : OneLitLengthsOk h vs) (hte_lt : h.trail_end.toNat < h.cur_vars.toNat)
-    (hfl : flags'.length = h.max_vars.toNat) (hph : phases'.length = h.max_vars.toNat) :
-    OneLitLengthsOk (assignLvlHdr h alvl unass')
-      (assignLvlArrVals h vs lit rsn alvl flags' phases') := by
+    (hfl : flags'.length = h.max_vars.toNat) (hph : phases'.length = h.max_vars.toNat)
+    (hqp : qp'.length = h.max_vars.toNat) (hqn : qn'.length = h.max_vars.toNat)
+    (hhp : hp'.length = h.max_vars.toNat) (hps : ps'.length = h.max_vars.toNat) :
+    OneLitLengthsOk (assignLvlDeactHdr h unass' unfl' qsi' qss' qf' ql' hl')
+      (assignLvlDeactArrVals h vs lit rsn alvl flags' qp' qn' hp' ps' phases') := by
   have hmv := hlen.max_vars_lt; unfold dimacsBound at hmv
   have hcv := hlen.cur_vars_le
   have hte1 : (h.trail_end + 1#64).toNat = h.trail_end.toNat + 1 := bv64_add1_toNat (by omega)
@@ -104,8 +109,8 @@ public theorem oneLitLengths_of_assignLvl {h : FullHdr} {vs : ArrVals}
     by change (vs.trail_pos.set (lit.toNat / 2) _).length = h.max_vars.toNat
        simp [hlen.trail_pos_len],
     hlen.frame_trail_len, hlen.watch_vec_len, hlen.arena_len_arr, hlen.watch_stk_len, hph,
-    hlen.phases_target_len, hlen.phases_best_len, hlen.heap_len_arr, hlen.pos_len,
-    hlen.q_stamp_len, hlen.wsort_len, hlen.score_len⟩
+    hlen.phases_target_len, hlen.phases_best_len, hhp, hps,
+    hlen.q_stamp_len, hlen.wsort_len, hlen.score_len, hqp, hqn⟩
 
 public theorem oneLitLengths_of_defrag {h : FullHdr} {vs : ArrVals}
     {wvec' wstk' wsort' : List (BitVec 32)} {wlen' : BitVec 64}
@@ -119,7 +124,7 @@ public theorem oneLitLengths_of_defrag {h : FullHdr} {vs : ArrVals}
    hlen.level_len, hlen.reason_len, hlen.trail_len, hlen.trail_pos_len, hlen.frame_trail_len,
    hws.watch_vec_len, hlen.arena_len_arr, hws.watch_stk_len, hlen.phases_len,
    hlen.phases_target_len, hlen.phases_best_len, hlen.heap_len_arr, hlen.pos_len, hlen.q_stamp_len,
-   hws.wsort_len, hlen.score_len⟩
+   hws.wsort_len, hlen.score_len, hlen.q_prev_len, hlen.q_next_len⟩
 
 public theorem oneLitLengths_of_pushWatch {h : FullHdr} {vs : ArrVals}
     {wvec' wstk' wsort' : List (BitVec 32)} {wlen' wu' : BitVec 64}
@@ -133,7 +138,7 @@ public theorem oneLitLengths_of_pushWatch {h : FullHdr} {vs : ArrVals}
    hlen.level_len, hlen.reason_len, hlen.trail_len, hlen.trail_pos_len, hlen.frame_trail_len,
    hws.watch_vec_len, hlen.arena_len_arr, hws.watch_stk_len, hlen.phases_len,
    hlen.phases_target_len, hlen.phases_best_len, hlen.heap_len_arr, hlen.pos_len, hlen.q_stamp_len,
-   hws.wsort_len, hlen.score_len⟩
+   hws.wsort_len, hlen.score_len, hlen.q_prev_len, hlen.q_next_len⟩
 
 public theorem oneLitLengths_of_unwatchLarge {h : FullHdr} {vs : ArrVals}
     {wvec' wstk' : List (BitVec 32)} {wu' : BitVec 64}
@@ -144,7 +149,8 @@ public theorem oneLitLengths_of_unwatchLarge {h : FullHdr} {vs : ArrVals}
    hlen.wlen_le, hlen.trail_end_le, hlen.propagated_le, hlen.values_len, hlen.flags_len,
    hlen.level_len, hlen.reason_len, hlen.trail_len, hlen.trail_pos_len, hlen.frame_trail_len,
    hwv, hlen.arena_len_arr, hws, hlen.phases_len, hlen.phases_target_len, hlen.phases_best_len,
-   hlen.heap_len_arr, hlen.pos_len, hlen.q_stamp_len, hlen.wsort_len, hlen.score_len⟩
+   hlen.heap_len_arr, hlen.pos_len, hlen.q_stamp_len, hlen.wsort_len, hlen.score_len,
+   hlen.q_prev_len, hlen.q_next_len⟩
 
 public theorem oneLitLengths_with_oom {h : FullHdr} {vs : ArrVals}
     (hlen : OneLitLengthsOk h vs) (v : BitVec 64) : OneLitLengthsOk (h.set_oom v) vs :=
@@ -153,7 +159,7 @@ public theorem oneLitLengths_with_oom {h : FullHdr} {vs : ArrVals}
    hlen.level_len, hlen.reason_len, hlen.trail_len, hlen.trail_pos_len, hlen.frame_trail_len,
    hlen.watch_vec_len, hlen.arena_len_arr, hlen.watch_stk_len, hlen.phases_len,
    hlen.phases_target_len, hlen.phases_best_len, hlen.heap_len_arr, hlen.pos_len, hlen.q_stamp_len,
-   hlen.wsort_len, hlen.score_len⟩
+   hlen.wsort_len, hlen.score_len, hlen.q_prev_len, hlen.q_next_len⟩
 
 public theorem oneLitLengths_with_arena {h : FullHdr} {vs : ArrVals} {ar' : List (BitVec 32)}
     (hlen : OneLitLengthsOk h vs) (har : ar'.length = h.arena_cap.toNat) :
@@ -163,7 +169,7 @@ public theorem oneLitLengths_with_arena {h : FullHdr} {vs : ArrVals} {ar' : List
    hlen.level_len, hlen.reason_len, hlen.trail_len, hlen.trail_pos_len, hlen.frame_trail_len,
    hlen.watch_vec_len, har, hlen.watch_stk_len, hlen.phases_len, hlen.phases_target_len,
    hlen.phases_best_len, hlen.heap_len_arr, hlen.pos_len, hlen.q_stamp_len, hlen.wsort_len,
-   hlen.score_len⟩
+   hlen.score_len, hlen.q_prev_len, hlen.q_next_len⟩
 
 /-! ## 2. `OneLitMem` Array Extraction & Sub-Footprint Carve / Merge -/
 
@@ -247,12 +253,14 @@ public theorem oneLitMem_carve_assign {hp : BitVec 64} {h : FullHdr} {vs : ArrVa
   arrSet_carve_mem assignLvlArrays_subset_oneLit oneLitArrays_nodup assignLvlArrays_nodup hm
 
 public theorem oneLitMem_merge_assign {hp : BitVec 64} {h h' : FullHdr} {vs : ArrVals}
-    {lit rsn alvl : BitVec 32} {flags' : List (BitVec 32)} {phases' : List (BitVec 8)}
-    {R : Mem 64 → Prop} {m' : Mem 64} (hcfg : h.CfgEq h')
+    {lit rsn alvl : BitVec 32} {flags' qp' qn' hp' ps' : List (BitVec 32)}
+    {phases' : List (BitVec 8)} {R : Mem 64 → Prop} {m' : Mem 64} (hcfg : h.CfgEq h')
     (hm' : (Eq (h'.At hp) ⋆
-      ArrSet h' assignLvlArrays (assignLvlArrVals h vs lit rsn alvl flags' phases') ⋆
+      ArrSet h' assignLvlArrays
+        (assignLvlDeactArrVals h vs lit rsn alvl flags' qp' qn' hp' ps' phases') ⋆
       (ArrSet h (oneLitArrays.filter (· ∉ assignLvlArrays)) vs ⋆ R)) m') :
-    (OneLitMem hp h' (assignLvlArrVals h vs lit rsn alvl flags' phases') ⋆ R) m' := by
+    (OneLitMem hp h'
+      (assignLvlDeactArrVals h vs lit rsn alvl flags' qp' qn' hp' ps' phases') ⋆ R) m' := by
   refine arrSet_merge_mem assignLvlArrays_subset_oneLit oneLitArrays_nodup assignLvlArrays_nodup
     hcfg (fun a ha => ?_) hm'
   cases a <;> first | rfl | exact absurd (by decide) ha
@@ -513,16 +521,19 @@ public structure OneLitTailPre (F0 : CNF Nat) (F_cur : List (List Nat))
 public theorem oneLit_assign_ret1_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h1 : FullHdr} {te2 prop2 cl2 unass2 ta2 ba2 hl2 qsi2 qss2 : BitVec 64}
     {vs vs1 vs2 : ArrVals} {cut1 clvl jlvl : Nat} {forced rsn : BitVec 32}
-    {jlvlv nlvl unass3 : BitVec 64} {flags3 : List (BitVec 32)} {phases3 : List (BitVec 8)}
+    {jlvlv nlvl unass3 unfl3 qsi3 qss3 qf3 ql3 hl3 : BitVec 64}
+    {flags3 qp3 qn3 hp3 ps3 : List (BitVec 32)} {phases3 : List (BitVec 8)}
     (hpre : OneLitTailPre F0 F_cur h h1 vs vs1 cut1 clvl jlvl forced rsn)
     (hjv : jlvlv.toNat = jlvl) (hjl_le : jlvl ≤ nlvl.toNat) (hnl_lt : nlvl.toNat < clvl)
     (hbt : BacktrackPost F0 F_cur h1 (backtrackHdr h1 te2 prop2 cl2 unass2 ta2 ba2 hl2 qsi2 qss2)
       vs1 vs2 nlvl)
-    (hfl3 : flags3.length = h1.max_vars.toNat) (hph3 : phases3.length = h1.max_vars.toNat) :
+    (hfl3 : flags3.length = h1.max_vars.toNat) (hph3 : phases3.length = h1.max_vars.toNat)
+    (hqp3 : qp3.length = h1.max_vars.toNat) (hqn3 : qn3.length = h1.max_vars.toNat)
+    (hhp3 : hp3.length = h1.max_vars.toNat) (hps3 : ps3.length = h1.max_vars.toNat) :
     let h2 := backtrackHdr h1 te2 prop2 cl2 unass2 ta2 ba2 hl2 qsi2 qss2
     let alvl := jlvlv.setWidth 32
-    let h3 := assignLvlHdr h2 alvl unass3
-    let vs3 := assignLvlArrVals h2 vs2 forced rsn alvl flags3 phases3
+    let h3 := assignLvlDeactHdr h2 unass3 unfl3 qsi3 qss3 qf3 ql3 hl3
+    let vs3 := assignLvlDeactArrVals h2 vs2 forced rsn alvl flags3 qp3 qn3 hp3 ps3 phases3
     (¬ (h2.cur_vars.toNat ≤ forced.toNat / 2 ∨ h2.max_vars.toNat ≤ h2.trail_end.toNat ∨
       vs2.values[forced.toNat]?.getD 0#8 ≠ 0#8)) ∧
     OneLitConflPost F0 F_cur h h3 vs vs3 1#64 := by
@@ -626,8 +637,9 @@ public theorem oneLit_assign_ret1_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     rw [ite_eq_right (fun hc => absurd hlg hc)] at hrsn_pre
     simpa [har2] using hrsn_pre.2.2.1
   have hw3 : LearnSparseCoreInvW F0 F_cur h3 vs3 :=
-    chronoAssign_preserves_learnSparse hw2 (OneLitLengthsOk.toAssignLvl hlen2) hpre.forced_lt hf_un
-      (by rw [halvl_eq, hcl2]; exact hjl_le) (fun _ => hpre.rsn_ne) hl0 hrsn2 hrsn_mem2
+    learnSparse_of_assignLvlDeact
+      (chronoAssign_preserves_learnSparse hw2 (OneLitLengthsOk.toAssignLvl hlen2) hpre.forced_lt
+        hf_un (by rw [halvl_eq, hcl2]; exact hjl_le) (fun _ => hpre.rsn_ne) hl0 hrsn2 hrsn_mem2)
   have hrefs3 : arenaClauseRefs h3 vs3.arena = arenaClauseRefs h vs.arena := by
     have h1 : arenaClauseRefs h3 vs3.arena = arenaClauseRefs h2 vs2.arena := by
       unfold arenaClauseRefs
@@ -635,7 +647,7 @@ public theorem oneLit_assign_ret1_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     exact h1.trans (hrefs2.trans hpre.refs_eq)
   refine ⟨hng,
     { cfg_eq := hpre.cfg_eq
-      lengths := oneLitLengths_of_assignLvl hlen2 hte2_lt hfl3 hph3
+      lengths := oneLitLengths_of_assignLvl hlen2 hte2_lt hfl3 hph3 hqp3 hqn3 hhp3 hps3
       ret_cases := Or.inr (Or.inl rfl)
       cur_vars_eq := hpre.cv_eq
       arena_len_eq := hpre.al_eq

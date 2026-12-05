@@ -43,6 +43,30 @@ open LeanQbe.T.Examples.Kissat.Spec.Analyze
 @[expose] public def analyzeEmpFrame : BitVec 64 → FullHdr → Mem 64 → Prop :=
   fun _ _ => emp
 
+@[expose] public def assign0Arrays : List ArrayFieldTag :=
+  assignArrays ++ [.q_prev, .q_next, .q_stamp, .heap, .pos, .score]
+
+@[expose] public def failedLitAssign0RestTags : List ArrayFieldTag :=
+  failedLitArrays.filter (· ∉ assign0Arrays)
+
+public theorem assign0Arrays_nodup : assign0Arrays.Nodup := by decide
+public theorem assign0Arrays_subset_failedLit : assign0Arrays ⊆ failedLitArrays := by decide
+
+private theorem sep_swap_23 (A B C D : Mem 64 → Prop) :
+    ((A ⋆ B) ⋆ (C ⋆ D)) = ((A ⋆ C) ⋆ (B ⋆ D)) := by
+  rw [sep_assoc A B, ← sep_assoc B C, sep_comm B C, sep_assoc C B, ← sep_assoc A C]
+
+public theorem failedLitMem_carve_assign0 (hp : BitVec 64) (h : FullHdr)
+    (ext : List (BitVec 64)) (vs : ArrVals) :
+    FailedLitMem hp h ext vs =
+      ((Eq (h.At hp) ⋆ ArrSet h assign0Arrays vs) ⋆
+        (array64 (hp - 2304#64) ext ⋆ ArrSet h failedLitAssign0RestTags vs)) := by
+  have hc := ArrSet.carve (h := h) (as := failedLitArrays) (vs := vs) assign0Arrays
+    assign0Arrays_subset_failedLit failedLitArrays_nodup assign0Arrays_nodup
+  dsimp only [FailedLitMem]; rw [hc]
+  simp only [failedLitAssign0RestTags]
+  rw [sep_swap_23 (Eq (h.At hp)) (array64 (hp - 2304#64) ext)]
+
 /-- Pure `0`-array `M6HdrExt` W2a delay/rate contract (`kissat_delaying`,
 `kissat_decision_rate_allow`, `kissat_bump_delay`, `kissat_reduce_delay`). -/
 @[expose] public def m6DelayW2aSpec (extraArgs rs : List Ty) : Spec (i64 :: extraArgs) rs :=
@@ -173,7 +197,7 @@ public structure BtAfterConfl0Post (F0 : CNF Nat) (F_cur : List (List Nat))
         BtAfterConfl0Post F0 F_cur h h' vs vs' →
         (Eq (h'.At hp) ⋆ ArrSet h' backtrackArrays vs' ⋆ R) m' → Q () m'
 
-/-- Minimal `7`-array contract for `kissat_assign_at_level(h, lit, rsn, 0)`. -/
+/-- Minimal `13`-array contract for `kissat_assign_at_level(h, lit, rsn, 0)`. -/
 @[expose] public def assignAtLevel0Spec : Spec [i64, i32, i32, i32] [] :=
   fun (hp, lit, _rsn, alvl, ()) m Q _ =>
     ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
@@ -181,14 +205,17 @@ public structure BtAfterConfl0Post (F0 : CNF Nat) (F_cur : List (List Nat))
       lit.toNat / 2 < h.cur_vars.toNat ∧
       h.trail_end.toNat < h.max_vars.toNat ∧
       vs.values[lit.toNat]?.getD 0#8 = 0#8 ∧
-      (Eq (h.At hp) ⋆ ArrSet h assignArrays vs ⋆ R) m ∧
-      ∀ (flags' : List (BitVec 32)) (phases' : List (BitVec 8)) (unass' : BitVec 64)
-        (m' : Mem 64),
+      (Eq (h.At hp) ⋆ ArrSet h assign0Arrays vs ⋆ R) m ∧
+      ∀ (flags' qp' qn' hp' ps' : List (BitVec 32)) (phases' : List (BitVec 8))
+        (unass' unfl' qsi' qss' qf' ql' hl' : BitVec 64) (m' : Mem 64),
         flags'.length = h.max_vars.toNat → phases'.length = h.max_vars.toNat →
+        qp'.length = h.max_vars.toNat → qn'.length = h.max_vars.toNat →
+        hp'.length = h.max_vars.toNat → ps'.length = h.max_vars.toNat →
         let v := lit.toNat / 2
         let h' : FullHdr :=
           { h with trail_end := h.trail_end + 1#64, unassigned := unass',
-                   unflushed := h.unflushed + 1#64 }
+                   unflushed := unfl', q_search_idx := qsi', q_search_stamp := qss',
+                   q_first := qf', q_last := ql', heap_len := hl' }
         let vs' : ArrVals :=
           { vs with
             values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
@@ -197,8 +224,12 @@ public structure BtAfterConfl0Post (F0 : CNF Nat) (F_cur : List (List Nat))
             reason := vs.reason.set v 0xFFFFFFFF#32
             trail := vs.trail.set h.trail_end.toNat lit
             trail_pos := vs.trail_pos.set v (h.trail_end.setWidth 32)
-            phases := phases' }
-        (Eq (h'.At hp) ⋆ ArrSet h' assignArrays vs' ⋆ R) m' → Q () m'
+            phases := phases'
+            q_prev := qp'
+            q_next := qn'
+            heap := hp'
+            pos := ps' }
+        (Eq (h'.At hp) ⋆ ArrSet h' assign0Arrays vs' ⋆ R) m' → Q () m'
 
 /-- Postcondition package for `kissat_deduce_first_uip_clause(h)` over `AnalyzeMem`. -/
 public structure Deduce1uipPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
@@ -468,13 +499,16 @@ public structure FailedLitPostRel
       lit.toNat / 2 < h.cur_vars.toNat ∧ h.trail_end.toNat < h.max_vars.toNat ∧
       vs.values[lit.toNat]?.getD 0#8 = 0#8 ∧
       (FailedLitMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
-      ∀ (flags' : List (BitVec 32)) (phases' : List (BitVec 8)) (unass' : BitVec 64)
-        (m' : Mem 64),
+      ∀ (flags' qp' qn' hp' ps' : List (BitVec 32)) (phases' : List (BitVec 8))
+        (unass' unfl' qsi' qss' qf' ql' hl' : BitVec 64) (m' : Mem 64),
         flags'.length = h.max_vars.toNat → phases'.length = h.max_vars.toNat →
+        qp'.length = h.max_vars.toNat → qn'.length = h.max_vars.toNat →
+        hp'.length = h.max_vars.toNat → ps'.length = h.max_vars.toNat →
         let v := lit.toNat / 2
         let h' : FullHdr :=
           { h with trail_end := h.trail_end + 1#64, unassigned := unass',
-                   unflushed := h.unflushed + 1#64 }
+                   unflushed := unfl', q_search_idx := qsi', q_search_stamp := qss',
+                   q_first := qf', q_last := ql', heap_len := hl' }
         let vs' : ArrVals :=
           { vs with
             values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
@@ -483,7 +517,11 @@ public structure FailedLitPostRel
             reason := vs.reason.set v 0xFFFFFFFF#32
             trail := vs.trail.set h.trail_end.toNat lit
             trail_pos := vs.trail_pos.set v (h.trail_end.setWidth 32)
-            phases := phases' }
+            phases := phases'
+            q_prev := qp'
+            q_next := qn'
+            heap := hp'
+            pos := ps' }
         (FailedLitMem hp h' ext vs' ⋆ F hp h' ⋆ R) m' → Q () m'
 
 @[expose] public def flHdrVoidSpecWith
@@ -926,28 +964,33 @@ public theorem flAssign0SpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 �
     (hF : ∀ hp h h', h.CfgEq h' → h'.cur_vars = h.cur_vars → h'.wlen = h.wlen → F hp h = F hp h') :
     (flAssign0SpecWith F).Le assignAtLevel0Spec := by
   rintro ⟨hp, lit, rsn, alvl, ⟨⟩⟩ m Q X ⟨h, ext, vs, R, _, hl, hal0, hlt, hte, hval0, hm, hQ⟩
-  rw [failedLitMem_carve_assign] at hm
-  refine ⟨h, vs, (array64 (hp - 2304#64) ext ⋆ ArrSet h failedLitAssignRestTags vs) ⋆ F hp h ⋆ R,
+  rw [failedLitMem_carve_assign0] at hm
+  refine ⟨h, vs, (array64 (hp - 2304#64) ext ⋆ ArrSet h failedLitAssign0RestTags vs) ⋆ F hp h ⋆ R,
     hl, hal0, hlt, hte, hval0, by simpa only [sep_assoc] using hm, ?_⟩
-  intro flags' phases' unass' m' hfll hphl
+  intro flags' qp' qn' hp' ps' phases' unass' unfl' qsi' qss' qf' ql' hl' m'
+    hfll hphl hqpl hqnl hhpl hpsl
   dsimp only
   intro hm'
   let v := lit.toNat / 2
   let h' : FullHdr :=
     { h with trail_end := h.trail_end + 1#64, unassigned := unass',
-             unflushed := h.unflushed + 1#64 }
+             unflushed := unfl', q_search_idx := qsi', q_search_stamp := qss',
+             q_first := qf', q_last := ql', heap_len := hl' }
   let vs' : ArrVals :=
     { vs with
       values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
       flags := flags', level := vs.level.set v 0#32, reason := vs.reason.set v 0xFFFFFFFF#32
       trail := vs.trail.set h.trail_end.toNat lit
-      trail_pos := vs.trail_pos.set v (h.trail_end.setWidth 32), phases := phases' }
-  have hrest_eq : ArrSet h' failedLitAssignRestTags vs' = ArrSet h failedLitAssignRestTags vs := by
+      trail_pos := vs.trail_pos.set v (h.trail_end.setWidth 32), phases := phases',
+      q_prev := qp', q_next := qn', heap := hp', pos := ps' }
+  have hrest_eq : ArrSet h' failedLitAssign0RestTags vs' =
+      ArrSet h failedLitAssign0RestTags vs := by
     rw [ArrSet.congr_hdr (h := h') (h' := h) rfl]
     exact ArrSet.congr_vals fun a ha => by
       cases a <;> first | rfl | exact absurd ha (by decide)
-  refine hQ flags' phases' unass' m' hfll hphl ?_
-  rw [failedLitMem_carve_assign, hrest_eq, ← hF hp h h' rfl rfl rfl]
+  refine hQ flags' qp' qn' hp' ps' phases' unass' unfl' qsi' qss' qf' ql' hl' m'
+    hfll hphl hqpl hqnl hhpl hpsl ?_
+  rw [failedLitMem_carve_assign0, hrest_eq, ← hF hp h h' rfl rfl rfl]
   simpa only [h', vs', sep_assoc] using hm'
 
 public theorem flHdrVoidSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}

@@ -77,7 +77,13 @@ public theorem LearnClauseLengthsOk.toAssignLvl {h : FullHdr} {vs : ArrVals}
     reason_len := hl.reason_len
     trail_len := hl.trail_len
     trail_pos_len := hl.trail_pos_len
-    phases_len := hl.phases_len }
+    phases_len := hl.phases_len
+    q_prev_len := hl.q_prev_len
+    q_next_len := hl.q_next_len
+    q_stamp_len := hl.q_stamp_len
+    heap_len_arr := hl.heap_len_arr
+    pos_len := hl.pos_len
+    score_len := hl.score_len }
 
 public theorem LearnClauseLengthsOk.toWatchSort {h : FullHdr} {vs : ArrVals}
     (hl : LearnClauseLengthsOk h vs) : WatchSortLengthsOk h vs :=
@@ -216,21 +222,24 @@ public theorem lcLengths_of_backtrack {F0 : CNF Nat} {F_cur : List (List Nat)}
       tmp_lits_len := len_eq_of (hun .tmp_lits (by decide)) hl.tmp_lits_len }
 
 public theorem lcLengths_of_assignLvl {h : FullHdr} {vs : ArrVals}
-    (hl : LearnClauseLengthsOk h vs) {lit rsn alvl : BitVec 32} {unass' : BitVec 64}
-    {flags' : List (BitVec 32)} {phases' : List (BitVec 8)}
+    (hl : LearnClauseLengthsOk h vs) {lit rsn alvl : BitVec 32}
+    {unass' unfl' qsi' qss' qf' ql' hl' : BitVec 64}
+    {flags' qp' qn' hp' ps' : List (BitVec 32)} {phases' : List (BitVec 8)}
     (hte : h.trail_end.toNat < h.cur_vars.toNat)
-    (hfl : flags'.length = h.max_vars.toNat) (hph : phases'.length = h.max_vars.toNat) :
-    LearnClauseLengthsOk (assignLvlHdr h alvl unass')
-      (assignLvlArrVals h vs lit rsn alvl flags' phases') := by
+    (hfl : flags'.length = h.max_vars.toNat) (hph : phases'.length = h.max_vars.toNat)
+    (hqp : qp'.length = h.max_vars.toNat) (hqn : qn'.length = h.max_vars.toNat)
+    (hhp : hp'.length = h.max_vars.toNat) (hps : ps'.length = h.max_vars.toNat) :
+    LearnClauseLengthsOk (assignLvlDeactHdr h unass' unfl' qsi' qss' qf' ql' hl')
+      (assignLvlDeactArrVals h vs lit rsn alvl flags' qp' qn' hp' ps' phases') := by
   have hmv := hl.max_vars_lt; unfold dimacsBound at hmv
   have hcv := hl.cur_vars_le
-  have hte1 : (assignLvlHdr h alvl unass').trail_end.toNat = h.trail_end.toNat + 1 :=
-    bv64_add1_toNat (by omega)
-  have hte_le' : (assignLvlHdr h alvl unass').trail_end.toNat ≤
-      (assignLvlHdr h alvl unass').cur_vars.toNat := by
+  have hte1 : (assignLvlDeactHdr h unass' unfl' qsi' qss' qf' ql' hl').trail_end.toNat =
+      h.trail_end.toNat + 1 := bv64_add1_toNat (by omega)
+  have hte_le' : (assignLvlDeactHdr h unass' unfl' qsi' qss' qf' ql' hl').trail_end.toNat ≤
+      (assignLvlDeactHdr h unass' unfl' qsi' qss' qf' ql' hl').cur_vars.toNat := by
     rw [hte1]; change h.trail_end.toNat + 1 ≤ h.cur_vars.toNat; omega
-  have hpr_le' : (assignLvlHdr h alvl unass').propagated.toNat ≤
-      (assignLvlHdr h alvl unass').trail_end.toNat := by
+  have hpr_le' : (assignLvlDeactHdr h unass' unfl' qsi' qss' qf' ql' hl').propagated.toNat ≤
+      (assignLvlDeactHdr h unass' unfl' qsi' qss' qf' ql' hl').trail_end.toNat := by
     rw [hte1]; change h.propagated.toNat ≤ h.trail_end.toNat + 1
     have := hl.propagated_le; omega
   refine
@@ -254,7 +263,11 @@ public theorem lcLengths_of_assignLvl {h : FullHdr} {vs : ArrVals}
       trail_pos_len := by
         change (vs.trail_pos.set (lit.toNat / 2) _).length = h.max_vars.toNat
         simp [hl.trail_pos_len]
-      phases_len := hph }
+      phases_len := hph
+      q_prev_len := hqp
+      q_next_len := hqn
+      heap_len_arr := hhp
+      pos_len := hps }
 
 public theorem lcLengths_of_defrag {h : FullHdr} {vs : ArrVals}
     (hl : LearnClauseLengthsOk h vs) {wvec' wstk' wsort' : List (BitVec 32)} {wlen' : BitVec 64}
@@ -571,8 +584,11 @@ public theorem learnSparse_of_backtrack {F0 : CNF Nat} {F_cur : List (List Nat)}
 public theorem learnSparse_of_assignLvl {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
     (hi : LearnClauseSparseInvW F0 F_cur hp h ext vs) {lit rsn alvl : BitVec 32}
-    {flags' : List (BitVec 32)} {phases' : List (BitVec 8)} {unass' : BitVec 64}
+    {flags' qp' qn' hp' ps' : List (BitVec 32)} {phases' : List (BitVec 8)}
+    {unass' unfl' qsi' qss' qf' ql' hl' : BitVec 64}
     (hfl : flags'.length = h.max_vars.toNat) (hph : phases'.length = h.max_vars.toNat)
+    (hqp : qp'.length = h.max_vars.toNat) (hqn : qn'.length = h.max_vars.toNat)
+    (hhp : hp'.length = h.max_vars.toNat) (hps : ps'.length = h.max_vars.toNat)
     (hlit : lit.toNat < 2 * h.cur_vars.toNat) (hun : vs.values[lit.toNat]?.getD 0#8 = 0#8)
     (halvl_le : alvl.toNat ≤ h.cur_level.toNat) (hpos_rsn : 0 < alvl.toNat → rsn ≠ 0xFFFFFFFF#32)
     (hl0 : alvl = 0#32 → (cnfOfClauses F_cur).EntailsClause (cnfClause [lit.toNat]))
@@ -593,17 +609,19 @@ public theorem learnSparse_of_assignLvl {F0 : CNF Nat} {F_cur : List (List Nat)}
             (vs.level[q / 2]?.getD 0#32).toNat ≤ alvl.toNat)
     (hrsn_mem : 0 < alvl.toNat → rsn ≠ 0xFFFFFFFF#32 → (rsn &&& 0x80000000#32) = 0#32 →
       lit.toNat ∈ arenaClauseLits vs.arena rsn.toNat) :
-    LearnClauseSparseInvW F0 F_cur hp (assignLvlHdr h alvl unass') ext
-      (assignLvlArrVals h vs lit rsn alvl flags' phases') := by
+    LearnClauseSparseInvW F0 F_cur hp (assignLvlDeactHdr h unass' unfl' qsi' qss' qf' ql' hl')
+      ext (assignLvlDeactArrVals h vs lit rsn alvl flags' qp' qn' hp' ps' phases') := by
   have hls := ReduceSparseCoreInvW.toLearnSparse hi.core
   have hte := learnOtfs_trail_end_lt_of_unassigned hls.toLearnOtfsCoreInvW hlit hun
-  have hcore' := chronoAssign_preserves_learnSparse hls
-    (LearnClauseLengthsOk.toAssignLvl hi.lengths)
-    (flags' := flags') (phases' := phases') (unass' := unass')
-    hlit hun halvl_le hpos_rsn hl0 hrsn hrsn_mem
+  have hcore' := learnSparse_of_assignLvlDeact
+    (unfl' := unfl') (qsi' := qsi') (qss' := qss') (qf' := qf') (ql' := ql') (hl' := hl')
+    (qp' := qp') (qn' := qn') (hp' := hp') (ps' := ps')
+    (chronoAssign_preserves_learnSparse hls (LearnClauseLengthsOk.toAssignLvl hi.lengths)
+      (flags' := flags') (phases' := phases') (unass' := unass')
+      hlit hun halvl_le hpos_rsn hl0 hrsn hrsn_mem)
   refine
     { m6 := hi.m6
-      lengths := lcLengths_of_assignLvl hi.lengths hte hfl hph
+      lengths := lcLengths_of_assignLvl hi.lengths hte hfl hph hqp hqn hhp hps
       core := hcore'.toReduce hi.core.last_learned
       frame_dec_ok := hi.frame_dec_ok
       lit_mark_zero := hi.lit_mark_zero }

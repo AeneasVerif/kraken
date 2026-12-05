@@ -767,4 +767,65 @@ public theorem fl_post_bump_clear_otfs {F0 : CNF Nat} {F_cur : List (List Nat)} 
   exact ⟨hlen_c, hotfs_c, hcfg, hcl, hcv, hal, hwl, hfu, hpb, hdm, hoom, hext,
     har_eq, hfd, hbp.tmp_lits_eq⟩
 
+/-- Deactivation-aware wrapper around `fl_assign0_preserves_failedLitSparse`. -/
+public theorem fl_assign0_deact_preserves_failedLitSparse {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hlen : FailedLitLengthsOk h vs)
+    (hc : FailedLitSparseCoreInvW F0 F_cur h vs) (hl0 : h.cur_level = 0#64)
+    {lit : BitVec 32} (hlt : lit.toNat < 2 * h.cur_vars.toNat)
+    (hun : vs.values[lit.toNat]?.getD 0#8 = 0#8)
+    (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [lit.toNat]))
+    {flags' qp' qn' hp' ps' : List (BitVec 32)} {phases' : List (BitVec 8)}
+    {unass' unfl' qsi' qss' qf' ql' hl' : BitVec 64}
+    (hfll : flags'.length = h.max_vars.toNat) (hphl : phases'.length = h.max_vars.toNat)
+    (hqpl : qp'.length = h.max_vars.toNat) (hqnl : qn'.length = h.max_vars.toNat)
+    (hhpl : hp'.length = h.max_vars.toNat) (hpsl : ps'.length = h.max_vars.toNat) :
+    let v := lit.toNat / 2
+    let h' : FullHdr :=
+      { h with trail_end := h.trail_end + 1#64, unassigned := unass',
+               unflushed := unfl', q_search_idx := qsi', q_search_stamp := qss',
+               q_first := qf', q_last := ql', heap_len := hl' }
+    let vs' : ArrVals :=
+      { vs with
+        values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
+        flags := flags'
+        level := vs.level.set v 0#32
+        reason := vs.reason.set v 0xFFFFFFFF#32
+        trail := vs.trail.set h.trail_end.toNat lit
+        trail_pos := vs.trail_pos.set v (h.trail_end.setWidth 32)
+        phases := phases'
+        q_prev := qp'
+        q_next := qn'
+        heap := hp'
+        pos := ps' }
+    FailedLitLengthsOk h' vs' ∧ FailedLitSparseCoreInvW F0 F_cur h' vs' := by
+  obtain ⟨hlen0, hsp0⟩ := fl_assign0_preserves_failedLitSparse hlen hc hl0 hlt hun hent hfll hphl
+    (unass' := unass')
+  exact ⟨{ hlen0 with
+      heap_len_arr := hhpl, pos_len := hpsl, q_prev_len := hqpl, q_next_len := hqnl },
+    { ext_sound := hsp0.ext_sound
+      inconsistent_sound := hsp0.inconsistent_sound
+      dense_zero := hsp0.dense_zero
+      arena := ⟨hsp0.arena.len_ok, hsp0.arena.refs_wf, hsp0.arena.shrk_term,
+        hsp0.arena.lits_lt, hsp0.arena.entails⟩
+      cur_level_le := hsp0.cur_level_le
+      trail_lits_lt := hsp0.trail_lits_lt
+      trail_vars_nodup := hsp0.trail_vars_nodup
+      vals_domain := hsp0.vals_domain
+      vals_neg_iff := hsp0.vals_neg_iff
+      trail_vals_true := hsp0.trail_vals_true
+      vals_pos_on_trail := hsp0.vals_pos_on_trail
+      vals_lvl_le := hsp0.vals_lvl_le
+      dec_earliest := hsp0.dec_earliest
+      levels_inhabited := hsp0.levels_inhabited
+      vals_level0_sound := hsp0.vals_level0_sound
+      trail_pos_inv := hsp0.trail_pos_inv
+      vals_level0_rsn_none := hsp0.vals_level0_rsn_none
+      frame_trail_lt := hsp0.frame_trail_lt
+      frame_trail_mono := hsp0.frame_trail_mono
+      frame_trail_before_lt := hsp0.frame_trail_before_lt
+      reason_inv_below := hsp0.reason_inv_below
+      reason_lit_mem_below := hsp0.reason_lit_mem_below
+      reason_inv := hsp0.reason_inv
+      reason_lit_mem := hsp0.reason_lit_mem }⟩
+
 end LeanQbe.T.Examples.Kissat.Proofs.Analyze

@@ -370,11 +370,14 @@ private theorem learn_post_assign_esub_wp {Γ : Env} {Q : Post [i64]} {X : XPost
   rw [ite_eq_right (fun hbad => by
     simp only [huip_z, ne_eq, not_true_eq_false, or_false] at hbad
     rw [hcv_eq] at hbad hte_lt hcv_le; omega)]
-  intro flags' unass' phases' m_as hfl' hph' _ _ hm_as
-  let h_as := assignLvlHdr h_u (max_lvl.setWidth 32) unass'
-  let vs_as := assignLvlArrVals h_u vs_u uip_lit rsn_bv (max_lvl.setWidth 32) flags' phases'
+  intro unass' unfl' qsi' qss' qf' ql' hl' flags' qp' qn' hp' ps' phases' m_as
+    hfl' hph' hqp' hqn' hhp' hps' _ _ _ hm_as
+  let h_as := assignLvlDeactHdr h_u unass' unfl' qsi' qss' qf' ql' hl'
+  let vs_as := assignLvlDeactArrVals h_u vs_u uip_lit rsn_bv (max_lvl.setWidth 32)
+    flags' qp' qn' hp' ps' phases'
   have has_sp : LearnClauseSparseInvW F0 F_cur hp h_as ext_u vs_as :=
-    learnSparse_of_assignLvl hsp hfl' hph' (hcv_eq ▸ huip_lt) huip_z (by rw [hml_tr]; exact hml_le)
+    learnSparse_of_assignLvl hsp hfl' hph' hqp' hqn' hhp' hps' (hcv_eq ▸ huip_lt) huip_z
+      (by rw [hml_tr]; exact hml_le)
       (fun _ => hrsn_ok.1) (fun h0 => absurd h0 hml_nz)
       (fun _ _ => by
         have hp := hrsn_ok.2; dsimp only at hp ⊢

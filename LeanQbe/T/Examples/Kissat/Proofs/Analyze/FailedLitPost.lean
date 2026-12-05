@@ -536,11 +536,14 @@ private theorem fl_post_assign_step_wp {Γ Q X}
                     ⟨h_k, ext_b, vs_k, R, hm6_b, hinv_k.len, rfl,
                      by rw [hu_get]; exact Nat.div_lt_of_lt_mul hu_lt,
                      hte_lt, by rw [hu_get]; exact hu_z, hm_k_f, ?_⟩)
-                  intro flags' phases' unass' m_n hfll' hphl'; dsimp only; intro hm_n
+                  intro flags' qp' qn' hp' ps' phases' unass' unfl' qsi' qss' qf' ql' hl' m_n
+                    hfll' hphl' hqpl' hqnl' hhpl' hpsl'
+                  dsimp only; intro hm_n
                   simp only [hu_get] at hm_n
                   let h_n : FullHdr :=
                     { h_k with trail_end := h_k.trail_end + 1#64, unassigned := unass',
-                               unflushed := h_k.unflushed + 1#64 }
+                               unflushed := unfl', q_search_idx := qsi', q_search_stamp := qss',
+                               q_first := qf', q_last := ql', heap_len := hl' }
                   let vs_n : ArrVals :=
                     { vs_k with
                       values := (vs_k.values.set u.toNat 1#8).set (u.toNat ^^^ 1) 0xFF#8
@@ -548,10 +551,12 @@ private theorem fl_post_assign_step_wp {Γ Q X}
                       reason := vs_k.reason.set (u.toNat / 2) 0xFFFFFFFF#32
                       trail := vs_k.trail.set h_k.trail_end.toNat u
                       trail_pos := vs_k.trail_pos.set (u.toNat / 2) (h_k.trail_end.setWidth 32)
-                      phases := phases' }
+                      phases := phases', q_prev := qp', q_next := qn', heap := hp', pos := ps' }
                   have ⟨hlen_n, hsp_n⟩ :=
-                    fl_assign0_preserves_failedLitSparse hinv_k.len hinv_k.sp hinv_k.cl0 hu_lt hu_z
-                      hu_ent hfll' hphl' (unass' := unass')
+                    fl_assign0_deact_preserves_failedLitSparse hinv_k.len hinv_k.sp hinv_k.cl0
+                      hu_lt hu_z hu_ent hfll' hphl' hqpl' hqnl' hhpl' hpsl'
+                      (unass' := unass') (unfl' := unfl') (qsi' := qsi') (qss' := qss')
+                      (qf' := qf') (ql' := ql') (hl' := hl')
                   sym =>
                     fsteps_nogrp
                     ftactic => exact ⟨h_n, vs_n, { hinv_k with len := hlen_n, sp := hsp_n }, hm_n⟩
