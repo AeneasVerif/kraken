@@ -15,6 +15,8 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Binary-Conflict Branch for `kissat_one_literal_on_conflict_level` (`Proofs.Learn.OneLitBin`)

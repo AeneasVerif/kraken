@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.MinShrinkHelpers
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.ControlComb
 
 private theorem ms_get_div2_toNat {xs : List (BitVec 32)} {x : BitVec 32}
     {m : Nat} (hm : x.toNat / 2 = m) (hx : m < xs.length) :

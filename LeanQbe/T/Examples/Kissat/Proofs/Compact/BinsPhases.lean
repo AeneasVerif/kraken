@@ -13,6 +13,7 @@ public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # Binary-Watch Compaction Phase Helpers (`Proofs.Compact.BinsPhases`)

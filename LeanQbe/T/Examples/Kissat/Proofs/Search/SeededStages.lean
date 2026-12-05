@@ -19,6 +19,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0Step
 
 /-!
 # Staged FrameCalc WP Helpers for `kissat_solve_bytes_seeded`

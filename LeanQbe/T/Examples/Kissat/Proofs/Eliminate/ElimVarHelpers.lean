@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Core Invariant & First-Half Callee Bridges for `kissat_eliminate_variable`

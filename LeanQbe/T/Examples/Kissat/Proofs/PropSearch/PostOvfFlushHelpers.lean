@@ -21,6 +21,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.PostOvfTail
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Overflow Flush Expressions, Invariants & Helpers (`Proofs.PropSearch.PostOvfFlushHelpers`)

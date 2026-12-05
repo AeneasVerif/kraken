@@ -228,7 +228,7 @@ public theorem def_findIteGateM7_le :
       (· ∉ [.arena, .values, .scratch_buf])) vs ⋆
       Proofs.Definition.defGatesEmpFrame hp h vs ⋆ R,
     hvals, hscrl, hn0, hn1, hge0, hge1, by framecalc using hm1, ?_⟩
-  intro ok scr' m' hscr hm'
+  intro ok scr' m' hscr h1059 hm'
   let vs' := vs.set .scratch_buf scr'
   have hunw : ∀ a ∈ Spec.Definition.defGateCallArrs.filter
       (· ∉ [.arena, .values, .scratch_buf]), vs' a = vs a := by
@@ -246,7 +246,7 @@ public theorem def_findIteGateM7_le :
       ArrayFieldTag.ptr, ArrVals.get, vs', ArrVals.set]
     framecalc using hm'
   have hm_post := defGate_merge hsub (by decide) hunw hm_sub
-  exact hQ ok scr' m' hscr
+  exact hQ ok scr' m' hscr (fun _ => h1059)
     (by simp only [vs', ArrVals.set] at hm_post; framecalc using hm_post)
 
 public theorem def_findXorGateM7_le :

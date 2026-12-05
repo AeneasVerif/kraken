@@ -16,6 +16,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Compact.BinsInv
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # FrameCalc Phase Helpers for `kissat_compact_arena` (`Proofs.Compact.ArenaPhases`)

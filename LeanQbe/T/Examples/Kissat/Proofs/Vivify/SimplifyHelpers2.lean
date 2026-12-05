@@ -20,6 +20,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Forward.Basic
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Branch Postcondition & Compaction Helpers for `kissat_vivify_simplify`

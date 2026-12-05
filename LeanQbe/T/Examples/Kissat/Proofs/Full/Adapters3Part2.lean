@@ -801,7 +801,8 @@ public theorem dense_assignUnit_le :
     { hdr := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       arena_len := rfl, wlen := rfl, fuel := rfl, dense_mode := rfl
       watch_vec := hunown .watch_vec (by decide), watch_stk := hunown .watch_stk (by decide)
-      arena_refs := by rw [har]; rfl }
+      arena_refs := by rw [har]; rfl
+      arena_tail := fun _ _ => by rw [har] }
   refine hQ ok h' vs' m' hdpf hb' hlen' hcw' hcl0' har (hfail hlit) ?_
   dsimp only [Proofs.Dense.denseEmpFrame]
   simpa only [sep_emp, sep_assoc] using hm'

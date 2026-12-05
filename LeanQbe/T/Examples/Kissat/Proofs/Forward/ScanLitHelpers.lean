@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Forward.Deps
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Helpers & Sub-Phase WP Lemmas for `kissat_forward_scan_literal`

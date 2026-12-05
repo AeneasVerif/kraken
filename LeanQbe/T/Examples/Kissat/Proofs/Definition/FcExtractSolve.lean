@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # FrameCalc Watch/Solve/Core Helpers for `kissat_def_kitten_extract_and_solve`

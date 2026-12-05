@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Shared Invariants, Memory View, & Post Helpers for `kitten_solve` (`Proofs.Kitten.K2Solve`)

@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # FrameCalc WP Proof for `kissat_compact_binaries` (`Proofs.Compact.kissat_compact_binaries`)

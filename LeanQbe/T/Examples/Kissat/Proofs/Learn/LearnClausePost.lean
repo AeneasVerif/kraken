@@ -9,6 +9,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Add-Clause & Post-Add-Clause Phases for `kissat_learn_clause` (`Proofs.Learn.LearnClausePost`)

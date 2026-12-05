@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Forward Subsumption Sub-Loop WP Lemmas, Part 2 (`Proofs.Congruence.FwdSubsumePhases2`)

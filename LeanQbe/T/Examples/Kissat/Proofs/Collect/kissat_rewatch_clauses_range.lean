@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # WP Soundness Proof for `kissat_rewatch_clauses_range`

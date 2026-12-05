@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Congruence Top-Level Worklist Setup Proof (`Proofs.Congruence.CongTopWorklist`)

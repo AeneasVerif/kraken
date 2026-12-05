@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Shared Sub-Phase & Heap-Pack Helpers for `kissat_probe` (`Proofs.Probe.CommonPhases`)

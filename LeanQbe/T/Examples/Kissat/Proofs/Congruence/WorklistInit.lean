@@ -22,6 +22,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.TailrecLoop
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Congruence Worklist-Merge Phase Helpers (`Proofs.Congruence.WorklistInit`)

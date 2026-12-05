@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Walk.kissat_walk_enter_dense
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.Deps
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Shared Memory, Call Wrappers & Exit Helpers for `kissat_walk_run`

@@ -773,7 +773,8 @@ private theorem leafCerts_deps_sat {Γ : Env} (hLeaf : Γ.Sat fullLeafSpecs)
     · exact transitive_deps_sat s hPS
     · exact substitute_deps_sat s hPS
     · exact dense_deps_sat s hPS
-    · exact (((s.arena.append s.clause).append s.limits).append s.watch).append s.dense
+    · exact ((((s.arena.append s.clause).append s.collect).append s.limits).append
+        s.watch).append s.dense
     · exact Env.Sat.nil Γ
     · exact sweep_deps_sat s
     · refine ((s.arena.append s.clause).append s.dense).append ?_

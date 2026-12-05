@@ -21,6 +21,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.PostOvfHandle
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # `J1`/`J2` Overflow-Flush Bridges & Flat State Structs (`Proofs.PropSearch.PostOvfFlushBase`)

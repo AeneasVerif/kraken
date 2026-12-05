@@ -9,6 +9,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # Post-Loop Compaction & Unit-Assignment Proof for `kissat_transitive_reduce_literal`

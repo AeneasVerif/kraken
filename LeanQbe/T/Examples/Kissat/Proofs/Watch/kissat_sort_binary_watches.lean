@@ -8,6 +8,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_sort_binary_watches
 public import LeanQbe.T.Examples.Kissat.Src.Watch
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_sort_binary_watches`
