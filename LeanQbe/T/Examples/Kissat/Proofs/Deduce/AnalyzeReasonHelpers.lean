@@ -753,7 +753,8 @@ public abbrev RsnGlueLoopInv (h : FullHdr) (vs : ArrVals) (glue ng : BitVec 64)
   ftrl1.length = h.max_vars.toNat + 1 ∧ mclr1.length = h.max_vars.toNat ∧
   ng.toNat ≤ h.max_vars.toNat ∧ ng.toNat ≤ glue.toNat ∧
   (∀ j < ng.toNat, (mclr1[j]?.getD 0#32).toNat ≤ h.cur_level.toNat ∧
-    (h.cur_level.toNat = h.max_vars.toNat → 1 ≤ (mclr1[j]?.getD 0#32).toNat)) ∧
+    (h.cur_level.toNat = h.max_vars.toNat → 1 ≤ (mclr1[j]?.getD 0#32).toNat) ∧
+    (vs.frame_trail[(mclr1[j]?.getD 0#32).toNat]?.getD 0#32 &&& pwBinFlag) = 0#32) ∧
   (∀ j1 j2, j1 < j2 → j2 < ng.toNat →
     (mclr1[j1]?.getD 0#32).toNat ≠ (mclr1[j2]?.getD 0#32).toNat) ∧
   (∀ l ≤ h.cur_level.toNat, (∃ j < ng.toNat, (mclr1[j]?.getD 0#32).toNat = l) →
@@ -800,13 +801,13 @@ public theorem rsn_glue_step {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat
         (fun j1 j2 hj1 hj2 heq => by
           by_cases h12 : j1 = j2
           · exact h12
-          · have h1 := (hbd j1 hj1).2 hfull; have h2 := (hbd j2 hj2).2 hfull
+          · have h1 := (hbd j1 hj1).2.1 hfull; have h2 := (hbd j2 hj2).2.1 hfull
             rcases Nat.lt_or_gt_of_ne h12 with hlt | hgt
             · exact absurd (by omega) (hnodup j1 j2 hlt hj2)
             · exact absurd (by omega) (hnodup j2 j1 hgt hj1))
-        (fun j hj => by have := (hbd j hj).1; have := (hbd j hj).2 hfull; omega)
+        (fun j hj => by have := (hbd j hj).1; have := (hbd j hj).2.1 hfull; omega)
         (show kl.toNat - 1 < h.cur_level.toNat by omega)
-        (fun j hj heq => by have := (hbd j hj).2 hfull; exact hmiss ⟨j, hj, by omega⟩)
+        (fun j hj heq => by have := (hbd j hj).2.1 hfull; exact hmiss ⟨j, hj, by omega⟩)
       omega
     · have hlt := inj_lt_of_missing (fun j => (mclr1[j]?.getD 0#32).toNat)
         (fun j1 j2 hj1 hj2 heq => by
@@ -831,7 +832,8 @@ public theorem rsn_glue_step {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat
     fun l hl hex => ?_, fun l hl hnex => ?_, fun l hl => ?_⟩
   · by_cases hj_n : j = ng.toNat
     · subst hj_n; rw [List.getElem?_set_self (by omega), Option.getD_some]
-      exact ⟨hkl_le, hkl_full⟩
+      refine ⟨hkl_le, hkl_full, ?_⟩
+      rwa [← hf_k_orig]
     · rw [List.getElem?_set_ne (Ne.symm hj_n)]; exact hbd j (by omega)
   · by_cases hj2_n : j2 = ng.toNat
     · subst hj2_n; rw [List.getElem?_set_self (by omega), Option.getD_some,
@@ -889,14 +891,10 @@ public theorem rsn_unmark_step {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : N
   have hmv_lt := hok.max_vars_lt
   have hml_bd := hglue.2.2.2.2.1 ui.toNat hui_lt
   have hml_le : ml.toNat ≤ h.cur_level.toNat := hml_bd.1
+  have horig_lo : (vs.frame_trail[ml.toNat]?.getD 0#32 &&& pwBinFlag) = 0#32 := hml_bd.2.2
   have hng_mv : ng.toNat ≤ h.max_vars.toNat := hglue.2.2.1
   have hui64 : ui.toNat + 1 < 2 ^ 64 := by unfold dimacsBound at hmv_lt; omega
   have hui1 : (ui + 1#64).toNat = ui.toNat + 1 := bv64_add1_toNat hui64
-  have hfl_orig := hw.frame_trail_lt ml.toNat hml_le
-  have hte_mv : h.trail_end.toNat ≤ h.max_vars.toNat :=
-    Nat.le_trans hok.trail_end_le hok.cur_vars_le
-  have horig_lo : (vs.frame_trail[ml.toNat]?.getD 0#32 &&& pwBinFlag) = 0#32 :=
-    (bv32_lt_highbit_iff _).mp (by unfold dimacsBound at hmv_lt; omega)
   have hft2_ml : ftrl2[ml.toNat]? = some (vs.frame_trail[ml.toNat]?.getD 0#32 ||| pwBinFlag) :=
     hunm.2.2.1 ml.toNat hml_le ⟨ui.toNat, Nat.le_refl _, hui_lt, rfl⟩
   have hml_ft : ml.toNat < vs.frame_trail.length := by rw [hok.frame_trail_len]; omega
