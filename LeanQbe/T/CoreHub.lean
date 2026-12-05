@@ -84,6 +84,9 @@ public import LeanQbe.T.FastInterp.OpBridgeLemmas
 public import LeanQbe.T.FastInterp.OpEmitLemmas
 public import LeanQbe.T.FastInterp.OpSimLemmas
 public import LeanQbe.T.FastInterp.RelLemmas
+public import LeanQbe.T.FastInterp.SlotAlloc
+public import LeanQbe.T.FastInterp.SlotAllocLemmas
+public import LeanQbe.T.FastInterp.SlotAllocWfLemmas
 public import LeanQbe.T.FastInterp.Tier3.Core
 public import LeanQbe.T.FastInterp.Tier3.CoreElab
 public import LeanQbe.T.FastInterp.Tier3.CoreLemmas
