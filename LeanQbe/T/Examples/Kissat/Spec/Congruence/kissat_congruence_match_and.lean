@@ -41,6 +41,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
        (scr0[ent.toNat + 1]?.getD 0#32 >>> 28) = 3#32) ∧
       (raw = false → ∀ k < congGateArity (scr0[ent.toNat + 1]?.getD 0#32),
         ∃ r : BitVec 32, scr0[ent.toNat + 2 + k]? = some r ∧ r.toNat < 2 * h.cur_vars.toNat) ∧
+      (raw = true → ∀ k < ua.toNat, (vs.tmp_lits[k]?.getD 0#32).toNat < 2 * h.cur_vars.toNat) ∧
       ua.toNat ≤ h.cur_vars.toNat ∧
       (Eq (h.At hp) ⋆ ArrSet h congMatchAndArrs vs ⋆ R) m ∧
       ∀ (ok : Bool) (repr' : List (BitVec 32)) (lm' : List (BitVec 8)) (m' : Mem 64),

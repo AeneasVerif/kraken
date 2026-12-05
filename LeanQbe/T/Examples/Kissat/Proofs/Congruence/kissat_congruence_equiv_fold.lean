@@ -144,11 +144,8 @@ private theorem ef_witness_to_merge {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs) :
     ClauseTrailOk F0 F_cur h vs ∧
     ModeWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
-      h.dense_mode vs.arena vs.watch_vec vs.watch_stk := by
-  rcases hw with ⟨hext, hinc, _har, hwt, hcl_le, htl, htn, hvd, hvt, hvf, hlv_le,
-    hdec, hli, hls, htp, hrsn, hft1, hft2, hft3, _hr1, _hr2⟩
-  exact ⟨⟨hext, hinc, hcl_le, htl, htn, hvd, hvt, hvf, hlv_le, hdec, hli, hls, htp, hrsn,
-    hft1, hft2, hft3⟩, hwt⟩
+      h.dense_mode vs.arena vs.watch_vec vs.watch_stk :=
+  ⟨Forward.coreWitnessInv_to_clauseTrailOk hw, hw.watches⟩
 
 private theorem ef_mark_var_step (Γ : Env) (Q : Post [i64]) (X : XPost)
     (hp : BitVec 64) (v ep : BitVec 32) (cur_vars tmk_ptr : BitVec 64)
@@ -275,7 +272,8 @@ private theorem ef_unit_assign_step (Γ : Env)
     (hJout : ∀ b h' vs' m', CongCoreState F0 F_cur congEquivFoldArrs h0 h' vs0 vs' →
       (Eq (h'.At hp) ⋆ ArrSet h' congEquivFoldArrs vs' ⋆ R) m' → J_out (b, PUnit.unit) m')
     (hQ_unsat : ∀ h' vs' m', CongCoreState F0 F_cur congEquivFoldArrs h0 h' vs0 vs' →
-      F0.Unsat → (Eq (h'.At hp) ⋆ ArrSet h' congEquivFoldArrs vs' ⋆ R) m' → Q (2#64, ()) m') :
+      h'.inconsistent ≠ 0#64 ∧ F0.Unsat →
+      (Eq (h'.At hp) ⋆ ArrSet h' congEquivFoldArrs vs' ⋆ R) m' → Q (2#64, ()) m') :
     wp Γ Q X
       (Expr.group
         (fun _ => Blocks.cons
@@ -349,7 +347,8 @@ private theorem ef_unit_assign_step (Γ : Env)
           rw [← ef_carve_values] at hm
           let FailPost : Mem 64 → Prop := fun m' =>
             ∃ h' vs', CongCoreState F0 F_cur congEquivFoldArrs h0 h' vs0 vs' ∧
-              F0.Unsat ∧ (Eq (h'.At hp) ⋆ ArrSet h' congEquivFoldArrs vs' ⋆ R) m'
+              (h'.inconsistent ≠ 0#64 ∧ F0.Unsat) ∧
+              (Eq (h'.At hp) ⋆ ArrSet h' congEquivFoldArrs vs' ⋆ R) m'
           refine wp_join0 FailPost ?_ ?_
           · rintro J_f m_f ⟨hf, vsf, hstf, hunsf, hmf⟩
             rw [Blocks.get_here]
@@ -365,7 +364,7 @@ private theorem ef_unit_assign_step (Γ : Env)
               cg_assignUnitOk_of_core hst.core.bounds
                 (fun a ha => hst.arr_lens a (assignUnitArrs_sub_equivFold ha)) hst.core.witness,
               fun _ => hu_ent, hm_au, ?_⟩
-            intro ok te1 prop1 cl1 unass1 unfl1 inc1 ta1 ba1 hl1 qsi1 qss1
+            intro ok te1 prop1 cl1 unass1 unfl1 inc1 ta1 ba1 hl1 qsi1 qss1 qf1 ql1
               vs1 m1 h1 hpost1 hm1
             clear hm hm_au
             have hst1 := cg_coreState_of_assignUnit hst hpost1
@@ -410,11 +409,11 @@ private theorem ef_unit_assign_step (Γ : Env)
                   clear hm2
                   sym =>
                     fsteps_nogrp
-                    · ftactic => exact ⟨h2, vs2, hst2, (hr2_2 (by assumption)).2, hm2_pack⟩
+                    · ftactic => exact ⟨h2, vs2, hst2, hr2_2 (by assumption), hm2_pack⟩
                     · ftactic => exact ⟨h2, vs2, hst2, hm2_pack⟩
               · ftactic =>
                   have hfail := hpost1.on_false_lt hu_lt (by assumption)
-                  exact ⟨h1, vs1, hst1, hfail.1, hm1_pack⟩
+                  exact ⟨h1, vs1, hst1, ⟨hfail.2, hfail.1⟩, hm1_pack⟩
       · ftactic =>
           rw [← ef_carve_values] at hm
           exact ⟨h, vs, hst, hm⟩
@@ -438,21 +437,16 @@ private theorem ef_val_entails_of_ne {F0 : CNF Nat} {F_cur : List (List Nat)}
   rcases hdom with h0 | h1 | hff
   · exact absurd h0 hv_ne
   · refine Or.inl ⟨h1, ?_⟩
-    have h1_iff := hst.core.witness.vals_true_iff r_chk.toNat hchk_lt
-    rw [hget] at h1_iff
-    obtain ⟨i, hi, hitr⟩ := h1_iff.mp h1
-    have hle0 : (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
-      have := hst.core.witness.lvl_le i hi
-      rw [hst.core.cur_level_zero] at this; exact Nat.le_zero.mp this
-    simpa only [hitr] using hst.core.witness.level0_sound i hi hle0
+    have h1' : vs.values[r_chk.toNat]?.getD 0#8 = 1#8 := by rw [hget]; exact h1
+    have hle0 := hst.core.witness.vals_lvl_le r_chk.toNat hchk_lt h1'
+    rw [hst.core.cur_level_zero] at hle0
+    exact hst.core.witness.vals_level0_sound r_chk.toNat hchk_lt h1' (Nat.le_zero.mp hle0)
   · refine Or.inr ⟨hff, ?_⟩
-    have hff_iff := hst.core.witness.vals_false_iff r_chk.toNat hchk_lt
-    rw [hget] at hff_iff
-    obtain ⟨i, hi, hitr⟩ := hff_iff.mp hff
-    have hle0 : (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
-      have := hst.core.witness.lvl_le i hi
-      rw [hst.core.cur_level_zero] at this; exact Nat.le_zero.mp this
-    simpa only [hitr] using hst.core.witness.level0_sound i hi hle0
+    have hneg := (hst.core.witness.vals_neg_iff r_chk.toNat hchk_lt).mp (by rw [hget]; exact hff)
+    have hxor_lt : r_chk.toNat ^^^ 1 < 2 * h.cur_vars.toNat := xor1_lt_two_mul hchk_lt
+    have hle0 := hst.core.witness.vals_lvl_le (r_chk.toNat ^^^ 1) hxor_lt hneg
+    rw [hst.core.cur_level_zero] at hle0
+    exact hst.core.witness.vals_level0_sound (r_chk.toNat ^^^ 1) hxor_lt hneg (Nat.le_zero.mp hle0)
 
 private theorem ef_implied_pos {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -503,12 +497,12 @@ public theorem kissat_congruence_equiv_fold_wp (Γ : Env)
     ⟨F0, F_cur, h, vs, R, hlen, hdc, hrepr, ha_lt, hb_lt, heqv_ab, hm0, hQ⟩
   have hst0 := cg_coreState_init hlen hdc hrepr
   have hfinish : ∀ r h' vs' m', CongCoreState F0 F_cur congEquivFoldArrs h h' vs vs' →
-      r = 0#64 ∨ r = 1#64 ∨ r = 2#64 → (r = 2#64 → F0.Unsat) →
+      r = 0#64 ∨ r = 1#64 ∨ r = 2#64 → (r = 2#64 → h'.inconsistent ≠ 0#64 ∧ F0.Unsat) →
       (Eq (h'.At hp) ⋆ ArrSet h' congEquivFoldArrs vs' ⋆ R) m' → Q (r, ()) m' := by
     intro r h' vs' m' hst' hr h2 hm'
     exact hQ r h' vs' m' hst'.hdr.cfg hst'.arr_lens hst'.core hst'.hdr.cur_vars hst'.hdr.fuel
       hst'.hdr.arena_len hst'.hdr.tmp_len hst'.hdr.min_clr_len hst'.hdr.extend_len
-      hst'.hdr.delayed_len hst'.hdr.d_eq hst'.arena_refs hst'.repr_inv hr h2 hm'
+      hst'.hdr.delayed_len hst'.hdr.d_eq hst'.arena_refs hst'.repr_inv hr h2 hst'.glue_used23_eq hm'
   have hmx_bd := hdc.bounds.max_vars_lt
   unfold dimacsBound at hmx_bd
   have hcv_le := hdc.bounds.cur_vars_le
@@ -561,7 +555,8 @@ public theorem kissat_congruence_equiv_fold_wp (Γ : Env)
               (hun2 .frame_trail (by decide)) (hun2 .arena (by decide))
               (hun2 .watch_vec (by decide)) (hun2 .watch_stk (by decide))
             exact ⟨hlen2_all, hcore2, UnitHdrFrame.refl h,
-              by rw [show vs2.arena = vs.arena from hun2 .arena (by decide)], hinv2⟩
+              by rw [show vs2.arena = vs.arena from hun2 .arena (by decide)], hinv2,
+              by rw [show vs2.glue_used = vs.glue_used from hun2 .glue_used (by decide)]⟩
           have hm2_pack : (Eq (h.At hp) ⋆ ArrSet h congEquivFoldArrs vs2 ⋆ R) m2 := by
             have hrest : ArrSet h (congEquivFoldArrs.filter (· ∉ [.repr])) vs2 =
                 ArrSet h (congEquivFoldArrs.filter (· ∉ [.repr])) vs1 :=
@@ -587,200 +582,90 @@ public theorem kissat_congruence_equiv_fold_wp (Γ : Env)
                 ∃ h_j vs_j, CongCoreState F0 F_cur congEquivFoldArrs h h_j vs vs_j ∧
                   (Eq (h_j.At hp) ⋆ ArrSet h_j congEquivFoldArrs vs_j ⋆ R) m_j
               refine wp_join_group UnitBranchPost ?_ ?_
-              · rintro J_1 ⟨u, ⟨⟩⟩ m_j ⟨hj, vsj, hstj, hmj⟩
+              · rintro J_1 ⟨chg, ⟨⟩⟩ m_j ⟨hj, vsj, hstj, hmj⟩
                 rw [Blocks.get_here]
-                let MergeOutPost : Tup Val [.bool] → Mem 64 → Prop := fun (chg, _) m_m =>
-                  ∃ h_m vs_m, CongCoreState F0 F_cur congEquivFoldArrs h h_m vs vs_m ∧
-                    (Eq (h_m.At hp) ⋆ ArrSet h_m congEquivFoldArrs vs_m ⋆ R) m_m
-                refine wp_join_group MergeOutPost ?_ ?_
-                · rintro J_m ⟨chg, ⟨⟩⟩ m_m ⟨hm_hdr, vsm, hstm, hmm⟩
+                let MarkTrailPost : Mem 64 → Prop := fun m_t =>
+                  ∃ vs_t, CongCoreState F0 F_cur congEquivFoldArrs h hj vs vs_t ∧
+                    (Eq (hj.At hp) ⋆ ArrSet hj congEquivFoldArrs vs_t ⋆ R) m_t
+                refine wp_join0 MarkTrailPost ?_ ?_
+                · rintro J_t m_t ⟨vs_t, hst_t, hm_t⟩
                   rw [Blocks.get_here]
-                  let MarkTrailPost : Mem 64 → Prop := fun m_t =>
-                    ∃ vs_t, CongCoreState F0 F_cur congEquivFoldArrs h hm_hdr vs vs_t ∧
-                      (Eq (hm_hdr.At hp) ⋆ ArrSet hm_hdr congEquivFoldArrs vs_t ⋆ R) m_t
-                  refine wp_join0 MarkTrailPost ?_ ?_
-                  · rintro J_t m_t ⟨vs_t, hst_t, hm_t⟩
+                  let RetPost : Tup Val [i64] → Mem 64 → Prop := fun (rv, _) m_r =>
+                    (rv = 0#64 ∨ rv = 1#64 ∨ rv = 2#64) ∧
+                      (rv = 2#64 → hj.inconsistent ≠ 0#64 ∧ F0.Unsat) ∧
+                      ∃ vs_r, CongCoreState F0 F_cur congEquivFoldArrs h hj vs vs_r ∧
+                        (Eq (hj.At hp) ⋆ ArrSet hj congEquivFoldArrs vs_r ⋆ R) m_r
+                  refine wp_join_group RetPost ?_ ?_
+                  · rintro J_r ⟨rv, ⟨⟩⟩ m_r ⟨hrv, h2, vs_r, hst_r, hm_r⟩
                     rw [Blocks.get_here]
-                    let RetPost : Tup Val [i64] → Mem 64 → Prop := fun (rv, _) m_r =>
-                      (rv = 0#64 ∨ rv = 1#64 ∨ rv = 2#64) ∧ (rv = 2#64 → F0.Unsat) ∧
-                        ∃ vs_r, CongCoreState F0 F_cur congEquivFoldArrs h hm_hdr vs vs_r ∧
-                          (Eq (hm_hdr.At hp) ⋆ ArrSet hm_hdr congEquivFoldArrs vs_r ⋆ R) m_r
-                    refine wp_join_group RetPost ?_ ?_
-                    · rintro J_r ⟨rv, ⟨⟩⟩ m_r ⟨hrv, h2, vs_r, hst_r, hm_r⟩
-                      rw [Blocks.get_here]
-                      sym =>
-                        fsteps_nogrp
-                        ftactic => exact hfinish rv hm_hdr vs_r m_r hst_r hrv h2 hm_r
-                    · intro J_r hJr
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic =>
-                            have hinc_ne : hm_hdr.inconsistent ≠ 0#64 := by assumption
-                            have huns_f0 : F0.Unsat :=
-                              cg_unsat_of_inconsistent hst_t.core.witness hinc_ne
-                            exact ⟨Or.inr (Or.inr rfl), fun _ => huns_f0, vs_t, hst_t, hm_t⟩
-                        · ftactic =>
-                            refine wp_join_group RetPost ?_ ?_
-                            · rintro J_r2 ⟨rv2, ⟨⟩⟩ m_r2 hpost_r2
-                              rw [Blocks.get_here]
-                              sym => fsteps_nogrp
-                            · intro J_r2 hJr2
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic =>
-                                    exact ⟨Or.inr (Or.inl rfl),
-                                      fun h => absurd h (by decide), vs_t, hst_t, hm_t⟩
-                                · ftactic =>
-                                    exact ⟨Or.inl rfl,
-                                      fun h => absurd h (by decide), vs_t, hst_t, hm_t⟩
-                  · intro J_t hJt
+                    sym =>
+                      fsteps_nogrp
+                      ftactic => exact hfinish rv hj vs_r m_r hst_r hrv h2 hm_r
+                  · intro J_r hJr
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have hm_mt : (Eq (hm_hdr.At hp) ⋆ ArrSet hm_hdr congMarkTrailArrs vsm ⋆
-                              (ArrSet hm_hdr
-                                (congEquivFoldArrs.filter (· ∉ congMarkTrailArrs)) vsm ⋆ R))
-                              m_m := by
-                            rw [ef_carve_markTrail] at hmm; framecalc
-                          c0_hcall hMark
-                          refine ⟨F_cur, hm_hdr, vsm, _, hstm.core.bounds.max_vars_lt,
-                            hstm.core.bounds.cur_vars_le, hstm.core.bounds.trail_end_le,
-                            fun a ha => hstm.arr_lens a
-                              (congUnitFoldArrs_sub_equivFold (congMarkTrailArrs_sub_unitFold ha)),
-                            hstm.repr_inv, hm_mt, ?_⟩
-                          intro repr' tmk' m_t _ hlen_mt hrepr_mt hm_t'
-                          let vs_t := (vsm.set .repr repr').set .tarjan_mark tmk'
-                          have hst_t := cg_coreState_of_markTrail hstm hlen_mt hrepr_mt
-                          have hm_pack :
-                              (Eq (hm_hdr.At hp) ⋆ ArrSet hm_hdr congEquivFoldArrs vs_t ⋆ R)
-                                m_t := by
-                            have hrest :
-                                ArrSet hm_hdr (congEquivFoldArrs.filter (· ∉ congMarkTrailArrs))
-                                  vs_t =
-                                ArrSet hm_hdr (congEquivFoldArrs.filter (· ∉ congMarkTrailArrs))
-                                  vsm :=
-                              ArrSet.congr_vals fun c hc => by
-                                have hf := (List.mem_filter.mp hc).2
-                                simp only [decide_eq_true_eq] at hf
-                                have hnr : c ≠ .repr := fun he => hf (he ▸ (by decide))
-                                have hnt : c ≠ .tarjan_mark := fun he => hf (he ▸ (by decide))
-                                dsimp only [vs_t]
-                                rw [ArrVals.get_set_ne _ hnt tmk', ArrVals.get_set_ne _ hnr repr']
-                            have hmt_eq : ArrSet hm_hdr congMarkTrailArrs vs_t =
-                                ArrSet hm_hdr congMarkTrailArrs
-                                  ((vsm.set .repr repr').set .tarjan_mark tmk') := rfl
-                            rw [ef_carve_markTrail, hrest, hmt_eq]
-                            framecalc
-                          sym =>
-                            fsteps_nogrp
-                            ftactic => exact ⟨vs_t, hst_t, hm_pack⟩
-                      · ftactic => exact ⟨vsm, hstm, hmm⟩
-                · intro J_m hJm
+                          have hinc_ne : hj.inconsistent ≠ 0#64 := by assumption
+                          have huns_f0 : F0.Unsat :=
+                            cg_unsat_of_inconsistent hst_t.core.witness hinc_ne
+                          exact ⟨Or.inr (Or.inr rfl), fun _ => ⟨hinc_ne, huns_f0⟩,
+                            vs_t, hst_t, hm_t⟩
+                      · ftactic =>
+                          refine wp_join_group RetPost ?_ ?_
+                          · rintro J_r2 ⟨rv2, ⟨⟩⟩ m_r2 hpost_r2
+                            rw [Blocks.get_here]
+                            sym => fsteps_nogrp
+                          · intro J_r2 hJr2
+                            sym =>
+                              fsteps_nogrp
+                              · ftactic =>
+                                  exact ⟨Or.inr (Or.inl rfl),
+                                    fun h => absurd h (by decide), vs_t, hst_t, hm_t⟩
+                              · ftactic =>
+                                  exact ⟨Or.inl rfl,
+                                    fun h => absurd h (by decide), vs_t, hst_t, hm_t⟩
+                · intro J_t hJt
                   sym =>
                     fsteps_nogrp
-                    ftactic =>
-                      have hm_mg : (Eq (hj.At hp) ⋆ ArrSet hj congMergeArrs vsj ⋆
-                          (ArrSet hj (congEquivFoldArrs.filter (· ∉ congMergeArrs)) vsj ⋆ R))
-                          m_j := by
-                        rw [ef_carve_merge] at hmj; framecalc
-                      c0_hcall hMerge
-                      have hwm := ef_witness_to_merge hstj.core.witness
-                      refine ⟨F0, F_cur, hj, vsj, vsj.arena, _,
-                        hstj.core.bounds,
-                        fun a ha => hstj.arr_lens a (congMergeArrs_sub_equivFold ha),
-                        hwm.1, hwm.2,
-                        hstj.core.cur_level_zero, hstj.core.dense_nonzero,
-                        hstj.repr_inv,
-                        (by rw [hstj.hdr.cur_vars]; exact hra_lt),
-                        (by rw [hstj.hdr.cur_vars]; exact hrb_lt),
-                        heqv_rarb, hm_mg, ?_⟩
-                      intro mrg h_mg vs_mg_raw m_mg hcfg_mg hdb_mg hlen_mg htr_mg hmw_mg
-                        hcl_mg hdm_mg hcv_mg hfu_mg hal_mg htl_mg hmc_mg hex_mg hdel_mg hd_mg
-                        hft_mg hrepr_mg hm_mg'
-                      clear hmj hm_mg
-                      have hhdr_mg : UnitHdrFrame hj h_mg :=
-                        ⟨hcfg_mg, hcv_mg, hfu_mg, hal_mg, htl_mg, hmc_mg, hex_mg, hdel_mg, hd_mg⟩
-                      let vs_mg := cgOverlay congMergeArrs vs_mg_raw vsj
-                      have hst_mg := cg_coreState_of_merge hstj hhdr_mg hdb_mg hlen_mg htr_mg
-                        hmw_mg hcl_mg hdm_mg hrepr_mg fun L hL => by
-                          rw [← hft_mg]
-                          exact htr_mg.frame_trail_lt L
-                            (by simpa only [hcl_mg, BitVec.toNat_ofNat] using hL)
-                      have hm_mg_pack :
-                          (Eq (h_mg.At hp) ⋆ ArrSet h_mg congEquivFoldArrs vs_mg ⋆ R) m_mg := by
-                        have hrest : ArrSet hj (congEquivFoldArrs.filter (· ∉ congMergeArrs)) vsj =
-                            ArrSet h_mg (congEquivFoldArrs.filter (· ∉ congMergeArrs)) vsj :=
-                          ArrSet.congr_hdr hcfg_mg
-                        rw [cgOverlay_arrSet congMergeArrs_sub_equivFold
-                          congEquivFoldArrs_nodup (by decide)]
-                        rw [← hrest]
-                        framecalc
-                      clear hm_mg'
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic =>
-                            refine wp_join0
-                              (fun m1' => ∃ tmk', tmk'.length = 2 * h_mg.max_vars.toNat ∧
-                                (Eq (h_mg.At hp) ⋆
-                                  ArrSet h_mg congEquivFoldArrs (vs_mg.set .tarjan_mark tmk') ⋆ R)
-                                  m1')
-                              ?_ ?_
-                            · rintro J_a ma ⟨tmka, hlen_a, hma⟩
-                              rw [Blocks.get_here]
-                              refine wp_join0
-                                (fun mb' => ∃ tmkb, tmkb.length = 2 * h_mg.max_vars.toNat ∧
-                                  (Eq (h_mg.At hp) ⋆
-                                    ArrSet h_mg congEquivFoldArrs (vs_mg.set .tarjan_mark tmkb) ⋆
-                                    R) mb') ?_ ?_
-                              · rintro J_b mb ⟨tmkb, hlen_b, hmb⟩
-                                rw [Blocks.get_here]
-                                refine wp_join0 (fun mc' => ∃ tmkc,
-                                  tmkc.length = 2 * h_mg.max_vars.toNat ∧
-                                  (Eq (h_mg.At hp) ⋆
-                                    ArrSet h_mg congEquivFoldArrs (vs_mg.set .tarjan_mark tmkc) ⋆
-                                    R) mc') ?_ ?_
-                                · rintro J_c mc ⟨tmkc, hlen_c, hmc⟩
-                                  rw [Blocks.get_here]
-                                  refine wp_join0 (fun md' => ∃ tmkd,
-                                    tmkd.length = 2 * h_mg.max_vars.toNat ∧
-                                    (Eq (h_mg.At hp) ⋆
-                                      ArrSet h_mg congEquivFoldArrs (vs_mg.set .tarjan_mark tmkd) ⋆
-                                      R) md') ?_ ?_
-                                  · rintro J_d md ⟨tmkd, hlen_d, hmd⟩
-                                    rw [Blocks.get_here]
-                                    sym =>
-                                      fsteps_nogrp
-                                      ftactic =>
-                                        exact ⟨h_mg, vs_mg.set .tarjan_mark tmkd,
-                                          cg_coreState_set_tarjan hst_mg hlen_d, hmd⟩
-                                  · intro J_d hJd
-                                    exact ef_mark_var_step Γ Q X hp (rb >>> 1#32) ep h_mg.cur_vars
-                                      h.tarjan_mark hst_mg.core.bounds.max_vars_lt rfl
-                                      (congrArg (fun x => x.tarjan_mark) hst_mg.hdr.cfg.symm)
-                                      hst_mg.core.bounds.cur_vars_le
-                                      (fun c hc => ArrVals.get_set_ne vs_mg hc tmkc)
-                                      hlen_c hmc hJd
-                                · intro J_c hJc
-                                  exact ef_mark_var_step Γ Q X hp (ra >>> 1#32) ep h_mg.cur_vars
-                                    h.tarjan_mark hst_mg.core.bounds.max_vars_lt rfl
-                                    (congrArg (fun x => x.tarjan_mark) hst_mg.hdr.cfg.symm)
-                                    hst_mg.core.bounds.cur_vars_le
-                                    (fun c hc => ArrVals.get_set_ne vs_mg hc tmkb)
-                                    hlen_b hmb hJc
-                              · intro J_b hJb
-                                exact ef_mark_var_step Γ Q X hp (b >>> 1#32) ep h_mg.cur_vars
-                                  h.tarjan_mark hst_mg.core.bounds.max_vars_lt rfl
-                                  (congrArg (fun x => x.tarjan_mark) hst_mg.hdr.cfg.symm)
-                                  hst_mg.core.bounds.cur_vars_le
-                                  (fun c hc => ArrVals.get_set_ne vs_mg hc tmka)
-                                  hlen_a hma hJb
-                            · intro J_a hJa
-                              exact ef_mark_var_step Γ Q X hp (a >>> 1#32) ep h_mg.cur_vars
-                                h.tarjan_mark hst_mg.core.bounds.max_vars_lt rfl
-                                (congrArg (fun x => x.tarjan_mark) hst_mg.hdr.cfg.symm)
-                                hst_mg.core.bounds.cur_vars_le (fun _ _ => rfl)
-                                (hst_mg.arr_lens .tarjan_mark (by decide)) hm_mg_pack hJa
-                        · ftactic => exact ⟨h_mg, vs_mg, hst_mg, hm_mg_pack⟩
+                    · ftactic =>
+                        have hm_mt : (Eq (hj.At hp) ⋆ ArrSet hj congMarkTrailArrs vsj ⋆
+                            (ArrSet hj
+                              (congEquivFoldArrs.filter (· ∉ congMarkTrailArrs)) vsj ⋆ R))
+                            m_j := by
+                          rw [ef_carve_markTrail] at hmj; framecalc
+                        c0_hcall hMark
+                        refine ⟨F_cur, hj, vsj, _, hstj.core.bounds.max_vars_lt,
+                          hstj.core.bounds.cur_vars_le, hstj.core.bounds.trail_end_le,
+                          fun a ha => hstj.arr_lens a
+                            (congUnitFoldArrs_sub_equivFold (congMarkTrailArrs_sub_unitFold ha)),
+                          hstj.repr_inv, hm_mt, ?_⟩
+                        intro repr' tmk' m_t _ hlen_mt hrepr_mt hm_t'
+                        let vs_t := (vsj.set .repr repr').set .tarjan_mark tmk'
+                        have hst_t := cg_coreState_of_markTrail hstj hlen_mt hrepr_mt
+                        have hm_pack :
+                            (Eq (hj.At hp) ⋆ ArrSet hj congEquivFoldArrs vs_t ⋆ R)
+                              m_t := by
+                          have hrest :
+                              ArrSet hj (congEquivFoldArrs.filter (· ∉ congMarkTrailArrs))
+                                vs_t =
+                              ArrSet hj (congEquivFoldArrs.filter (· ∉ congMarkTrailArrs))
+                                vsj :=
+                            ArrSet.congr_vals fun c hc => by
+                              have hf := (List.mem_filter.mp hc).2
+                              simp only [decide_eq_true_eq] at hf
+                              have hnr : c ≠ .repr := fun he => hf (he ▸ (by decide))
+                              have hnt : c ≠ .tarjan_mark := fun he => hf (he ▸ (by decide))
+                              dsimp only [vs_t]
+                              rw [ArrVals.get_set_ne _ hnt tmk', ArrVals.get_set_ne _ hnr repr']
+                          have hmt_eq : ArrSet hj congMarkTrailArrs vs_t =
+                              ArrSet hj congMarkTrailArrs
+                                ((vsj.set .repr repr').set .tarjan_mark tmk') := rfl
+                          rw [ef_carve_markTrail, hrest, hmt_eq]
+                          framecalc
+                        sym =>
+                          fsteps_nogrp
+                          ftactic => exact ⟨vs_t, hst_t, hm_pack⟩
+                    · ftactic => exact ⟨vsj, hstj, hmj⟩
               · intro J_1 hJ1
                 sym =>
                   fsteps_nogrp
@@ -846,6 +731,126 @@ public theorem kissat_congruence_equiv_fold_wp (Γ : Env)
                                       obtain ⟨hra1_lt, hent_ra1⟩ := ef_implied_neg hst2 hrb_lt
                                         hra_lt hrb_vlen heqv_rarb.symm hvb_ne (by assumption)
                                       exact ⟨rfl, hra1_lt, hent_ra1⟩
-                          · ftactic => exact ⟨h, vs2, hst2, hm2_pack⟩
+                          · ftactic =>
+                              refine wp_join_group UnitBranchPost ?_ ?_
+                              · rintro J_3 ⟨b_u, ⟨⟩⟩ m_3 hpost_3
+                                rw [Blocks.get_here]
+                                sym => fsteps_nogrp
+                              · intro J_3 hJ3
+                                have hm_mg : (Eq (h.At hp) ⋆ ArrSet h congMergeArrs vs2 ⋆
+                                    (ArrSet h (congEquivFoldArrs.filter (· ∉ congMergeArrs)) vs2 ⋆
+                                      R)) m2 := by
+                                  rw [ef_carve_merge] at hm2_pack; framecalc
+                                c0_hcall hMerge
+                                have hwm := ef_witness_to_merge hst2.core.witness
+                                refine ⟨F0, F_cur, h, vs2, vs2.arena, _,
+                                  hst2.core.bounds,
+                                  fun a ha => hst2.arr_lens a (congMergeArrs_sub_equivFold ha),
+                                  hwm.1, hwm.2,
+                                  hst2.core.cur_level_zero, hst2.core.dense_nonzero,
+                                  hst2.repr_inv,
+                                  (by rw [hst2.hdr.cur_vars]; exact hra_lt),
+                                  (by rw [hst2.hdr.cur_vars]; exact hrb_lt),
+                                  heqv_rarb, hm_mg, ?_⟩
+                                intro mrg h_mg vs_mg_raw m_mg hcfg_mg hdb_mg hlen_mg htr_mg hmw_mg
+                                  hcl_mg hdm_mg hcv_mg hfu_mg hal_mg htl_mg hmc_mg hex_mg hdel_mg
+                                  hd_mg hft_mg hrepr_mg hgu_mg hm_mg'
+                                clear hm2_pack hm_mg
+                                have hhdr_mg : UnitHdrFrame h h_mg :=
+                                  ⟨hcfg_mg, hcv_mg, hfu_mg, hal_mg, htl_mg, hmc_mg, hex_mg, hdel_mg,
+                                    hd_mg⟩
+                                let vs_mg := cgOverlay congMergeArrs vs_mg_raw vs2
+                                have hst_mg := cg_coreState_of_merge hst2 hhdr_mg hdb_mg hlen_mg
+                                  htr_mg hmw_mg hcl_mg hdm_mg hrepr_mg (fun L hL => by
+                                    rw [← hft_mg]
+                                    exact htr_mg.frame_trail_lt L
+                                      (by simpa only [hcl_mg, BitVec.toNat_ofNat] using hL))
+                                  hgu_mg
+                                have hm_mg_pack :
+                                    (Eq (h_mg.At hp) ⋆ ArrSet h_mg congEquivFoldArrs vs_mg ⋆ R)
+                                      m_mg := by
+                                  have hrest :
+                                      ArrSet h (congEquivFoldArrs.filter (· ∉ congMergeArrs)) vs2 =
+                                      ArrSet h_mg (congEquivFoldArrs.filter (· ∉ congMergeArrs))
+                                        vs2 :=
+                                    ArrSet.congr_hdr hcfg_mg
+                                  rw [cgOverlay_arrSet congMergeArrs_sub_equivFold
+                                    congEquivFoldArrs_nodup (by decide)]
+                                  rw [← hrest]
+                                  framecalc
+                                clear hm_mg'
+                                sym =>
+                                  fsteps_nogrp
+                                  · ftactic =>
+                                      refine wp_join0
+                                        (fun m1' => ∃ tmk', tmk'.length = 2 * h_mg.max_vars.toNat ∧
+                                          (Eq (h_mg.At hp) ⋆
+                                            ArrSet h_mg congEquivFoldArrs
+                                              (vs_mg.set .tarjan_mark tmk') ⋆ R) m1')
+                                        ?_ ?_
+                                      · rintro J_a ma ⟨tmka, hlen_a, hma⟩
+                                        rw [Blocks.get_here]
+                                        refine wp_join0
+                                          (fun mb' => ∃ tmkb,
+                                            tmkb.length = 2 * h_mg.max_vars.toNat ∧
+                                            (Eq (h_mg.At hp) ⋆
+                                              ArrSet h_mg congEquivFoldArrs
+                                                (vs_mg.set .tarjan_mark tmkb) ⋆ R) mb') ?_ ?_
+                                        · rintro J_b mb ⟨tmkb, hlen_b, hmb⟩
+                                          rw [Blocks.get_here]
+                                          refine wp_join0 (fun mc' => ∃ tmkc,
+                                            tmkc.length = 2 * h_mg.max_vars.toNat ∧
+                                            (Eq (h_mg.At hp) ⋆
+                                              ArrSet h_mg congEquivFoldArrs
+                                                (vs_mg.set .tarjan_mark tmkc) ⋆ R) mc') ?_ ?_
+                                          · rintro J_c mc ⟨tmkc, hlen_c, hmc⟩
+                                            rw [Blocks.get_here]
+                                            refine wp_join0 (fun md' => ∃ tmkd,
+                                              tmkd.length = 2 * h_mg.max_vars.toNat ∧
+                                              (Eq (h_mg.At hp) ⋆
+                                                ArrSet h_mg congEquivFoldArrs
+                                                  (vs_mg.set .tarjan_mark tmkd) ⋆ R) md') ?_ ?_
+                                            · rintro J_d md ⟨tmkd, hlen_d, hmd⟩
+                                              rw [Blocks.get_here]
+                                              sym =>
+                                                fsteps_nogrp
+                                                ftactic =>
+                                                  exact ⟨h_mg, vs_mg.set .tarjan_mark tmkd,
+                                                    cg_coreState_set_tarjan hst_mg hlen_d, hmd⟩
+                                            · intro J_d hJd
+                                              exact ef_mark_var_step Γ Q X hp (rb >>> 1#32) ep
+                                                h_mg.cur_vars h.tarjan_mark
+                                                hst_mg.core.bounds.max_vars_lt rfl
+                                                (congrArg (fun x => x.tarjan_mark)
+                                                  hst_mg.hdr.cfg.symm)
+                                                hst_mg.core.bounds.cur_vars_le
+                                                (fun c hc => ArrVals.get_set_ne vs_mg hc tmkc)
+                                                hlen_c hmc hJd
+                                          · intro J_c hJc
+                                            exact ef_mark_var_step Γ Q X hp (ra >>> 1#32) ep
+                                              h_mg.cur_vars h.tarjan_mark
+                                              hst_mg.core.bounds.max_vars_lt rfl
+                                              (congrArg (fun x => x.tarjan_mark)
+                                                hst_mg.hdr.cfg.symm)
+                                              hst_mg.core.bounds.cur_vars_le
+                                              (fun c hc => ArrVals.get_set_ne vs_mg hc tmkb)
+                                              hlen_b hmb hJc
+                                        · intro J_b hJb
+                                          exact ef_mark_var_step Γ Q X hp (b >>> 1#32) ep
+                                            h_mg.cur_vars h.tarjan_mark
+                                            hst_mg.core.bounds.max_vars_lt rfl
+                                            (congrArg (fun x => x.tarjan_mark) hst_mg.hdr.cfg.symm)
+                                            hst_mg.core.bounds.cur_vars_le
+                                            (fun c hc => ArrVals.get_set_ne vs_mg hc tmka)
+                                            hlen_a hma hJb
+                                      · intro J_a hJa
+                                        exact ef_mark_var_step Γ Q X hp (a >>> 1#32) ep
+                                          h_mg.cur_vars h.tarjan_mark
+                                          hst_mg.core.bounds.max_vars_lt rfl
+                                          (congrArg (fun x => x.tarjan_mark) hst_mg.hdr.cfg.symm)
+                                          hst_mg.core.bounds.cur_vars_le (fun _ _ => rfl)
+                                          (hst_mg.arr_lens .tarjan_mark (by decide)) hm_mg_pack hJa
+                                  · ftactic =>
+                                      exact ⟨h_mg, vs_mg, hst_mg, hm_mg_pack⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

@@ -24,13 +24,13 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Clause
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
-/-- Small-footprint `ArrSet` (`13` header arrays + `array (t := i32) buf_p buf`) specification of
+/-- Small-footprint `ArrSet` (`14` header arrays + `array (t := i32) buf_p buf`) specification of
 `kissat_cong_restore_bins(h, buf, nb_words)`. -/
 @[expose] def congRestoreBinsSpec : Spec [i64, i64, i64] [] :=
   fun (hp, buf_p, nb_words, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
       (ar buf : List (BitVec 32)) (R : Mem 64 → Prop),
-      DenseHdrBounds h ∧ ArrLensOk h congRestoreBinsArrs vs ∧
+      DenseHdrBounds h ∧ ArrLensOk h (congRestoreBinsArrs ++ [.wsort]) vs ∧
       ClauseTrailOk F0 F_cur h vs ∧
       ModeWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat h.dense_mode
         ar vs.watch_vec vs.watch_stk ∧
@@ -41,19 +41,20 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
         (buf[2 * k + 1]?.getD 0#32).toNat < 2 * h.cur_vars.toNat ∧
         (cnfOfClauses F_cur).EntailsClause
           (cnfClause [(buf[2 * k]?.getD 0#32).toNat, (buf[2 * k + 1]?.getD 0#32).toNat])) ∧
-      (Eq (h.At hp) ⋆ ArrSet h congRestoreBinsArrs vs ⋆ array (t := i32) buf_p buf ⋆ R) m ∧
+      (Eq (h.At hp) ⋆ ArrSet h (congRestoreBinsArrs ++ [.wsort]) vs ⋆
+        array (t := i32) buf_p buf ⋆ R) m ∧
       ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-        h.CfgEq h' → DenseHdrBounds h' → ArrLensOk h' congRestoreBinsArrs vs' →
+        h.CfgEq h' → DenseHdrBounds h' → ArrLensOk h' (congRestoreBinsArrs ++ [.wsort]) vs' →
         h'.cur_vars = h.cur_vars → h'.fuel = h.fuel → h'.arena_len = h.arena_len →
         h'.tmp_len = h.tmp_len → h'.min_clr_len = h.min_clr_len →
         h'.extend_len = h.extend_len → h'.delayed_len = h.delayed_len → h'.d = h.d →
         h'.cur_level = 0#64 → h'.dense_mode = h.dense_mode →
-        vs'.frame_trail = vs.frame_trail →
         ClauseTrailOk F0 F_cur h' vs' →
         ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat h'.dense_mode
           ar vs'.watch_vec vs'.watch_stk →
         (h'.inconsistent ≠ 0#64 → F0.Unsat) →
-        (Eq (h'.At hp) ⋆ ArrSet h' congRestoreBinsArrs vs' ⋆ array (t := i32) buf_p buf ⋆ R) m' →
+        (Eq (h'.At hp) ⋆ ArrSet h' (congRestoreBinsArrs ++ [.wsort]) vs' ⋆
+          array (t := i32) buf_p buf ⋆ R) m' →
         Q () m'
 
 end LeanQbe.T.Examples.Kissat.Spec.Congruence

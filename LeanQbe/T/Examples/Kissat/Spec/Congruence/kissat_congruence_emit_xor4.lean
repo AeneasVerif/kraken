@@ -25,7 +25,7 @@ open LeanQbe.T.Examples.Kissat.Ref
   fun (scr_ptr, g_len, x0, x1, x2, x3, ()) m Q _ =>
     ∃ (maxA : Nat) (F_cur : List (List Nat)) (cur_vars : Nat) (scr : List (BitVec 32))
       (R : Mem 64 → Prop),
-      3 ≤ maxA ∧ maxA ≤ 64 ∧
+      3 ≤ maxA ∧ maxA ≤ congAndArityMax ∧
       x0.toNat < 2 * cur_vars ∧ x1.toNat < 2 * cur_vars ∧
       x2.toNat < 2 * cur_vars ∧ x3.toNat < 2 * cur_vars ∧
       3 ≤ cur_vars ∧ g_len.toNat + 5 ≤ scr.length ∧ scr.length < 2 ^ 32 ∧

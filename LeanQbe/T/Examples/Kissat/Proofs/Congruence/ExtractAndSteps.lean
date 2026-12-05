@@ -325,7 +325,8 @@ public theorem ae_emit_gate_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                     have hk5_eq : k5.toNat = usz.toNat := by omega
                     have hgk0' : scrk[g_cur.toNat]? = some (vs.work_stk2[isel]'hisel_cv) := by
                       rwa [← hlhs_ws]
-                    have hpost := ae_gateLoop_done hisel_lt husz_maxA husz_cv hg_c1 hg_room hg_cap
+                    have hpost := ae_gateLoop_done hisel_lt husz_maxA husz_cv
+                      (by omega) hg_c1 hg_room hg_cap
                       hscrk hws2_lt hisel_cv hent hall_m2 hmok1 hmok2 hno_flag hpre2 hhi2 hseq2
                       hpk hhi_k hgk0' hgk1 hk5_eq hoi hk_has hk_mem
                     have hmk' : (Eq (h.At hp) ⋆ ae_mem h vs tmp mclr wsort scrk lmw ⋆ R) mk := by

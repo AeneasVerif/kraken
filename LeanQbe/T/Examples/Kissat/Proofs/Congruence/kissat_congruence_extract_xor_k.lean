@@ -374,7 +374,7 @@ private theorem exk_k4_finish {Γ : Env}
     {hp g_len g_cap : BitVec 64} {k : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : BitVec 64 × PUnit → Mem 64 → Prop}
     {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
-    (hmax4 : 4 ≤ maxA) (hmax64 : maxA ≤ 64)
+    (hmax4 : 4 ≤ maxA) (hmax64 : maxA ≤ congAndArityMax)
     (hsc : h.scratch_cap.toNat < 2 ^ 28)
     (hlen4 : ArrLensOk h congExtractXorKArrs vs4)
     (hfr4 : ∀ t, t ≠ .tmp_lits → t ≠ .lit_mark → vs4.get t = vs.get t)
@@ -1096,10 +1096,6 @@ public theorem kissat_congruence_extract_xor_k_wp (Γ : Env)
         have hm_p3_r := exk_sep_l2r2 hm_p3_3
         clear hc; c0_hsteps_nogrp
         refine exk_load32 rfl hi3_ws2 hm_p3_r ?_
-        c0_hsteps_nogrp
-        refine exk_load32 rfl hw1_x1' (exk_sep_swap2 hm_p3_r) ?_
-        c0_hsteps_nogrp
-        refine exk_load32 rfl hw1_o1' (exk_sep_swap2 hm_p3_r) ?_
         c0_hsteps_nogrp
         refine exk_load32 rfl htrj_pos' (exk_sep_swap3 hm_p3_r) ?_
         c0_hsteps_nogrp

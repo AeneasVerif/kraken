@@ -41,7 +41,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
         h'.cur_vars = h.cur_vars → h'.fuel = h.fuel → h'.arena_len = h.arena_len →
         h'.tmp_len = h.tmp_len → h'.min_clr_len = h.min_clr_len →
         h'.extend_len = h.extend_len → h'.delayed_len = h.delayed_len → h'.d = h.d →
-        h'.res_sz = h.res_sz →
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
         CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
@@ -67,6 +66,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
             ¬ (inq_off ≤ idx ∧ idx < inq_off + congInqWords h.cur_vars.toNat) →
             vs'.scratch_buf[idx]? = vs.scratch_buf[idx]?)) →
         (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ ArrSet h' congFindUnitsArrs vs' ⋆ R) m' → Q (r, ()) m'
 
 end LeanQbe.T.Examples.Kissat.Spec.Congruence

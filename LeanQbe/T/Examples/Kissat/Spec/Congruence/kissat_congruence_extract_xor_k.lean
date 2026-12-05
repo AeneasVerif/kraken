@@ -31,7 +31,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
     let neg_p : BitVec 32 := (k_neg >>> 32).setWidth 32
     ∃ (maxA : Nat) (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
       (R : Mem 64 → Prop),
-      4 ≤ maxA ∧ maxA ≤ 64 ∧
+      4 ≤ maxA ∧ maxA ≤ congAndArityMax ∧
       DenseHdrBounds h ∧ CongCapBounds h ∧ ArrLensOk h congExtractXorKArrs vs ∧
       ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧

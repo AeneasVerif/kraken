@@ -100,11 +100,12 @@ private theorem ev_ring_ne {a k c m : Nat} (hkc : k < c) (hcm : c < m) :
     omega
 
 private def EnqPostPred (h : FullHdr) (vs : ArrVals) (hp ctrl_off : BitVec 64)
-    (g_len occ_bkt bkt_off inq_off q_off ht_off ht_sz : Nat) (R : Mem 64 → Prop) :
+    (g_len occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz : Nat) (R : Mem 64 → Prop) :
     Mem 64 → Prop := fun m' =>
   ∃ scr' : List (BitVec 32),
     scr'.length = h.scratch_cap.toNat ∧
-    CongCtrlLayout h scr' g_len ctrl_off.toNat occ_bkt bkt_off inq_off q_off ht_off ht_sz ∧
+    CongCtrlLayout h scr' g_len ctrl_off.toNat occ_bkt bkt_off tail_off inq_off q_off
+      ht_off ht_sz ∧
     scr'[ctrl_off.toNat]? = some (BitVec.ofNat 32 occ_bkt) ∧
     scr'[ctrl_off.toNat + 1]? = some (BitVec.ofNat 32 bkt_off) ∧
     scr'[ctrl_off.toNat + 2]? = some (BitVec.ofNat 32 inq_off) ∧
@@ -112,51 +113,58 @@ private def EnqPostPred (h : FullHdr) (vs : ArrVals) (hp ctrl_off : BitVec 64)
     scr'[ctrl_off.toNat + 4]? = vs.scratch_buf[ctrl_off.toNat + 4]? ∧
     scr'[ctrl_off.toNat + 6]? = some (BitVec.ofNat 32 ht_off) ∧
     scr'[ctrl_off.toNat + 7]? = some (BitVec.ofNat 32 ht_sz) ∧
+    scr'[ctrl_off.toNat + 8]? = vs.scratch_buf[ctrl_off.toNat + 8]? ∧
+    scr'[ctrl_off.toNat + 9]? = some (BitVec.ofNat 32 tail_off) ∧
+    scr'[ctrl_off.toNat + 10]? = vs.scratch_buf[ctrl_off.toNat + 10]? ∧
+    scr'[ctrl_off.toNat + 11]? = vs.scratch_buf[ctrl_off.toNat + 11]? ∧
     (∀ idx, idx ≠ ctrl_off.toNat + 5 →
       ¬ (q_off ≤ idx ∧ idx < q_off + occ_bkt) →
-      ¬ (inq_off ≤ idx ∧ idx < inq_off + occ_bkt) →
+      ¬ (inq_off ≤ idx ∧ idx < inq_off + congInqWords h.cur_vars.toNat) →
       scr'[idx]? = vs.scratch_buf[idx]?) ∧
     (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m'
 
 private theorem ev_post_same {h : FullHdr} {vs : ArrVals} {hp ctrl_off : BitVec 64}
-    {g_len occ_bkt bkt_off inq_off q_off ht_off ht_sz : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    {g_len occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz : Nat} {R : Mem 64 → Prop}
+    {m : Mem 64}
     (hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat)
-    (hlay : CongCtrlLayout h vs.scratch_buf g_len ctrl_off.toNat occ_bkt bkt_off inq_off q_off
-      ht_off ht_sz)
+    (hlay : CongCtrlLayout h vs.scratch_buf g_len ctrl_off.toNat occ_bkt bkt_off tail_off inq_off
+      q_off ht_off ht_sz)
     (hm : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R) m) :
-    EnqPostPred h vs hp ctrl_off g_len occ_bkt bkt_off inq_off q_off ht_off ht_sz R m := by
+    EnqPostPred h vs hp ctrl_off g_len occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz R m := by
   have hlay_orig := hlay
-  rcases hlay with ⟨_, hc8, _, _, h0, h1, h2, h3, h6, h7, _⟩
+  rcases hlay with ⟨_, _, hc12, _, _, h0, h1, h2, h3, h6, h7, h9, _⟩
   exact ⟨vs.scratch_buf, hscr_len, hlay_orig,
     ev_ctrl_some (by omega) h0, ev_ctrl_some (by omega) h1,
     ev_ctrl_some (by omega) h2, ev_ctrl_some (by omega) h3, rfl,
-    ev_ctrl_some (by omega) h6, ev_ctrl_some (by omega) h7,
-    fun _ _ _ _ => rfl, hm⟩
+    ev_ctrl_some (by omega) h6, ev_ctrl_some (by omega) h7, rfl,
+    ev_ctrl_some (by omega) h9, rfl, rfl, fun _ _ _ _ => rfl, hm⟩
 
 private theorem ev_post_updated {h : FullHdr} {vs : ArrVals} {hp ctrl_off : BitVec 64}
-    {g_len occ_bkt bkt_off inq_off q_off ht_off ht_sz : Nat} {R : Mem 64 → Prop} {m3 : Mem 64}
-    {i1 i2 i3 : Nat} {bv cnt32 head32 : BitVec 32} {scr1 scr2 scr3 : List (BitVec 32)}
-    (hsc_bd : h.scratch_cap.toNat < 2 ^ 28)
+    {g_len occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz : Nat} {R : Mem 64 → Prop}
+    {m3 : Mem 64} {i1 i2 i3 : Nat} {new_w lit cnt32 head32 : BitVec 32}
+    {scr1 scr2 scr3 : List (BitVec 32)}
     (hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat)
-    (hlay0 : CongCtrlLayout h vs.scratch_buf g_len ctrl_off.toNat occ_bkt bkt_off inq_off q_off
-      ht_off ht_sz)
-    (hbv_lt : bv.toNat < occ_bkt) (hcnt_lt : cnt32.toNat < occ_bkt)
-    (hi1_eq : i1 = inq_off + bv.toNat)
+    (hlay0 : CongCtrlLayout h vs.scratch_buf g_len ctrl_off.toNat occ_bkt bkt_off tail_off inq_off
+      q_off ht_off ht_sz)
+    (hlit_lt : lit.toNat < 2 * h.cur_vars.toNat) (hcnt_lt : cnt32.toNat < occ_bkt)
+    (hi1_lt : i1 < inq_off + congInqWords h.cur_vars.toNat)
+    (hi1_ge : inq_off ≤ i1)
     (hi2_eq : i2 = q_off + (head32.toNat + cnt32.toNat) % occ_bkt)
     (hi3_eq : i3 = ctrl_off.toNat + 5)
     (hhead_eq : (vs.scratch_buf[ctrl_off.toNat + 4]?.getD 0#32).toNat = head32.toNat)
     (hcnt_eq : (vs.scratch_buf[ctrl_off.toNat + 5]?.getD 0#32).toNat = cnt32.toNat)
-    (hscr1_eq : scr1 = vs.scratch_buf.set i1 1#32)
-    (hscr2_eq : scr2 = scr1.set i2 bv)
+    (hscr1_eq : scr1 = vs.scratch_buf.set i1 new_w)
+    (hscr2_eq : scr2 = scr1.set i2 lit)
     (hscr3_eq : scr3 = scr2.set i3 (cnt32 + 1#32))
     (hscr1_len : scr1.length = vs.scratch_buf.length)
     (hscr2_len : scr2.length = scr1.length)
     (hscr3_len : scr3.length = scr2.length)
     (hm3 : (Eq (h.At hp) ⋆ (array (t := i32) h.scratch_buf scr3 ⋆ R)) m3) :
-    EnqPostPred h vs hp ctrl_off g_len occ_bkt bkt_off inq_off q_off ht_off ht_sz R m3 := by
+    EnqPostPred h vs hp ctrl_off g_len occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz R
+      m3 := by
   have hlay_orig := hlay0
-  rcases hlay0 with ⟨_, hc8, _, _, h0, h1, h2, h3, h6, h7, hocc_pos, _, hp2, _, hc_q, hq_inq,
-    hinq_bkt, hbkt_ht, hht_sc, _, _, hq_elts⟩
+  rcases hlay0 with ⟨_, _, hc12, _, _, h0, h1, h2, h3, h6, h7, h9, hocc_pos, _, hp2, _, hc_q,
+    hq_inq, hinq_tail, htail_bkt, hbkt_ht, hht_sc, _, _, hq_elts⟩
   have hslot_lt := Nat.mod_lt (head32.toNat + cnt32.toNat) hocc_pos
   have hi1_len : i1 < vs.scratch_buf.length := by omega
   have hi2_len : i2 < scr1.length := by omega
@@ -169,25 +177,27 @@ private theorem ev_post_updated {h : FullHdr} {vs : ArrVals} {hp ctrl_off : BitV
       hscr1_eq, List.getElem?_set_ne (Ne.symm hn1)]
   have hrest : ∀ idx, idx ≠ ctrl_off.toNat + 5 →
       ¬ (q_off ≤ idx ∧ idx < q_off + occ_bkt) →
-      ¬ (inq_off ≤ idx ∧ idx < inq_off + occ_bkt) →
+      ¬ (inq_off ≤ idx ∧ idx < inq_off + congInqWords h.cur_vars.toNat) →
       scr3[idx]? = vs.scratch_buf[idx]? := by
     intro idx hn5 hnq hninq
     apply hget_other
-    · intro he; apply hninq; subst he; rw [hi1_eq]; omega
+    · intro he; apply hninq; subst he; omega
     · intro he; apply hnq; subst he; rw [hi2_eq]; omega
     · rwa [hi3_eq]
-  have hctrl_pres : ∀ i, i < 8 → i ≠ 5 →
+  have hctrl_pres : ∀ i, i < 12 → i ≠ 5 →
       scr3[ctrl_off.toNat + i]? = vs.scratch_buf[ctrl_off.toNat + i]? := fun i hi hne5 =>
     hrest (ctrl_off.toNat + i) (by omega) (by omega) (by omega)
   have hcnt_new : scr3[ctrl_off.toNat + 5]?.getD 0#32 = cnt32 + 1#32 := by
     rw [← hi3_eq, hscr3_eq, List.getElem?_set_self hi3_len]; rfl
   have hcnt_nat : (scr3[ctrl_off.toNat + 5]?.getD 0#32).toNat = cnt32.toNat + 1 := by
+    unfold congOccBktMax at hlay_orig
+    have hocc_bd : occ_bkt ≤ 4194304 := hlay_orig.2.2.2.2.2.2.2.2.2.2.2.2.2.1
     rw [hcnt_new, BitVec.toNat_add, BitVec.toNat_ofNat]
     exact Nat.mod_eq_of_lt (by omega)
   have hhead_nat : (scr3[ctrl_off.toNat + 4]?.getD 0#32).toNat = head32.toNat := by
     rw [hctrl_pres 4 (by omega) (by omega)]
     exact hhead_eq
-  have hlay3 : CongCtrlLayout h scr3 g_len ctrl_off.toNat occ_bkt bkt_off inq_off q_off
+  have hlay3 : CongCtrlLayout h scr3 g_len ctrl_off.toNat occ_bkt bkt_off tail_off inq_off q_off
       ht_off ht_sz := by
     refine congCtrlLayout_same_tail hlay_orig (by omega) (by omega) hctrl_pres ?_
     intro k hk
@@ -198,21 +208,24 @@ private theorem ev_post_updated {h : FullHdr} {vs : ArrVals} {hp ctrl_off : BitV
       have hidx_eq : q_off + (head32.toNat + cnt32.toNat) % occ_bkt = i2 := hi2_eq.symm
       rw [hidx_eq, hscr3_eq, List.getElem?_set_ne (by omega : i3 ≠ i2),
         hscr2_eq, List.getElem?_set_self hi2_len]
-      exact hbv_lt
+      exact hlit_lt
     · have hklt : k < cnt32.toNat := by omega
       have hne_mod := ev_ring_ne (a := head32.toNat) hklt hcnt_lt
       have hne2 : q_off + (head32.toNat + k) % occ_bkt ≠ i2 := by
         rw [hi2_eq]; intro he; exact hne_mod (by omega)
-      have hne1 : q_off + (head32.toNat + k) % occ_bkt ≠ i1 := by
-        rw [hi1_eq]; have := Nat.mod_lt (head32.toNat + k) hocc_pos; omega
+      have _ := Nat.mod_lt (head32.toNat + k) hocc_pos
+      have hne1 : q_off + (head32.toNat + k) % occ_bkt ≠ i1 := by omega
       have hne3 : q_off + (head32.toNat + k) % occ_bkt ≠ i3 := by
         rw [hi3_eq]; omega
       rw [hget_other _ hne1 hne2 hne3]
       have hq_k := hq_elts k (by omega)
-      rwa [hhead_eq] at hq_k
+      have hq_k' : (vs.scratch_buf[q_off + (head32.toNat + k) % occ_bkt]?.getD 0#32).toNat <
+          2 * h.cur_vars.toNat := by
+        rwa [← hhead_eq]
+      exact hq_k'
   have hp0 := hctrl_pres 0 (by omega) (by omega)
   rw [Nat.add_zero] at hp0
-  refine ⟨scr3, hlen3, hlay3, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hrest, ?_⟩
+  refine ⟨scr3, hlen3, hlay3, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hrest, ?_⟩
   · exact ev_ctrl_some (by omega) (by rw [hp0]; exact h0)
   · exact ev_ctrl_some (by omega) (by rw [hctrl_pres 1 (by omega) (by omega)]; exact h1)
   · exact ev_ctrl_some (by omega) (by rw [hctrl_pres 2 (by omega) (by omega)]; exact h2)
@@ -220,33 +233,38 @@ private theorem ev_post_updated {h : FullHdr} {vs : ArrVals} {hp ctrl_off : BitV
   · exact hctrl_pres 4 (by omega) (by omega)
   · exact ev_ctrl_some (by omega) (by rw [hctrl_pres 6 (by omega) (by omega)]; exact h6)
   · exact ev_ctrl_some (by omega) (by rw [hctrl_pres 7 (by omega) (by omega)]; exact h7)
+  · exact hctrl_pres 8 (by omega) (by omega)
+  · exact ev_ctrl_some (by omega) (by rw [hctrl_pres 9 (by omega) (by omega)]; exact h9)
+  · exact hctrl_pres 10 (by omega) (by omega)
+  · exact hctrl_pres 11 (by omega) (by omega)
   · simpa only [sep_assoc] using hm3
 
 private theorem ev_stores_step (Γ : Env) (Q : Post []) (X : XPost)
-    (hp ctrl_off : BitVec 64) (v : BitVec 32)
-    {h : FullHdr} {vs : ArrVals} {g_len occ_bkt bkt_off inq_off q_off ht_off ht_sz : Nat}
+    (hp ctrl_off : BitVec 64) (lit new_w : BitVec 32)
+    {h : FullHdr} {vs : ArrVals} {g_len occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz : Nat}
     {R : Mem 64 → Prop} {m1 : Mem 64} {i1 : Nat} {scr1 : List (BitVec 32)}
     (hsc_bd : h.scratch_cap.toNat < 2 ^ 28)
     (hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat)
-    (hlay0 : CongCtrlLayout h vs.scratch_buf g_len ctrl_off.toNat occ_bkt bkt_off inq_off q_off
-      ht_off ht_sz)
+    (hlay0 : CongCtrlLayout h vs.scratch_buf g_len ctrl_off.toNat occ_bkt bkt_off tail_off inq_off
+      q_off ht_off ht_sz)
     (h0_lt : (ctrl_off * 4#64).toNat / 4 < vs.scratch_buf.length)
     (h3_lt : ((ctrl_off + 3#64) * 4#64).toNat / 4 < vs.scratch_buf.length)
     (h4_lt : ((ctrl_off + 4#64) * 4#64).toNat / 4 < vs.scratch_buf.length)
     (h5_lt : ((ctrl_off + 5#64) * 4#64).toNat / 4 < vs.scratch_buf.length)
     (h0_val : vs.scratch_buf[(ctrl_off * 4#64).toNat / 4] = BitVec.ofNat 32 occ_bkt)
     (h3_val : vs.scratch_buf[((ctrl_off + 3#64) * 4#64).toNat / 4] = BitVec.ofNat 32 q_off)
-    (hbv_lt : (v &&& (vs.scratch_buf[(ctrl_off * 4#64).toNat / 4] - 1#32)).toNat < occ_bkt)
-    (hi1_eq : i1 = inq_off + (v &&& (vs.scratch_buf[(ctrl_off * 4#64).toNat / 4] - 1#32)).toNat)
-    (hscr1_eq : scr1 = vs.scratch_buf.set i1 1#32)
+    (hlit_lt : lit.toNat < 2 * h.cur_vars.toNat)
+    (hi1_ge : inq_off ≤ i1)
+    (hi1_lt : i1 < inq_off + congInqWords h.cur_vars.toNat)
+    (hscr1_eq : scr1 = vs.scratch_buf.set i1 new_w)
     (hscr1_len : scr1.length = vs.scratch_buf.length)
     (hcnt_lt : (vs.scratch_buf[((ctrl_off + 5#64) * 4#64).toNat / 4]).toNat < occ_bkt)
     (hm1 : (Eq (h.At hp) ⋆ (array (t := i32) h.scratch_buf scr1 ⋆ R)) m1)
-    (J_2 : Cont []) (hJ2 : ∀ m', EnqPostPred h vs hp ctrl_off g_len occ_bkt bkt_off inq_off q_off
-      ht_off ht_sz R m' → J_2 PUnit.unit m') :
+    (J_2 : Cont []) (hJ2 : ∀ m', EnqPostPred h vs hp ctrl_off g_len occ_bkt bkt_off tail_off
+      inq_off q_off ht_off ht_sz R m' → J_2 PUnit.unit m') :
     wp Γ Q X
       (Expr.store
-        (Arg.var (t := i32) (v &&& (vs.scratch_buf[(ctrl_off * 4#64).toNat / 4] - 1#32)))
+        (Arg.var (t := i32) lit)
         (Arg.var (h.scratch_buf +
           (BitVec.setWidth 64 vs.scratch_buf[((ctrl_off + 3#64) * 4#64).toNat / 4] +
             BitVec.setWidth 64
@@ -272,10 +290,9 @@ private theorem ev_stores_step (Γ : Env) (Q : Post []) (X : XPost)
                 fun p_1 => Expr.store (Arg.var p_1.fst) (Arg.var p.fst)
                   (Expr.jump J_2 PUnit.unit))) m1 := by
   have hlay_cp := hlay0
-  rcases hlay_cp with ⟨_, hc8, _, _, _, _, _, _, _, _, hocc_pos, hocc_le, hp2, _, hc_q, hq_inq,
-    hinq_bkt, hbkt_ht, hht_sc, _, _, _⟩
+  rcases hlay_cp with ⟨_, _, hc12, _, _, _, _, _, _, _, _, _, hocc_pos, hocc_le, hp2, _, hc_q,
+    hq_inq, hinq_tail, htail_bkt, hbkt_ht, hht_sc, _, _, _⟩
   unfold congOccBktMax at hocc_le
-  let bv := v &&& (vs.scratch_buf[(ctrl_off * 4#64).toNat / 4] - 1#32)
   let head32 := vs.scratch_buf[((ctrl_off + 4#64) * 4#64).toNat / 4]
   let cnt32 := vs.scratch_buf[((ctrl_off + 5#64) * 4#64).toNat / 4]
   let slot := (head32 + cnt32) &&& (vs.scratch_buf[(ctrl_off * 4#64).toNat / 4] - 1#32)
@@ -309,7 +326,7 @@ private theorem ev_stores_step (Γ : Env) (Q : Post []) (X : XPost)
     fsteps_nogrp
     ftactic =>
       rename_i m2 scr2 hscr2_eq hscr2_len hm2 m3 scr3 hscr3_eq hscr3_len hm3
-      exact ev_post_updated hsc_bd hscr_len hlay0 hbv_lt hcnt_lt hi1_eq hi2_eq hi3_eq
+      exact ev_post_updated hscr_len hlay0 hlit_lt hcnt_lt hi1_lt hi1_ge hi2_eq hi3_eq
         hhead_eq hcnt_eq hscr1_eq hscr2_eq hscr3_eq hscr1_len hscr2_len hscr3_len
         (show (Eq (h.At hp) ⋆ (array (t := i32) h.scratch_buf scr3 ⋆ R)) m3 from hm3)
 
@@ -317,19 +334,20 @@ private theorem ev_stores_step (Γ : Env) (Q : Post []) (X : XPost)
 public theorem kissat_congruence_enqueue_var_wp (Γ : Env) :
     ∀ a m Q X, congEnqVarSpec a m Q X →
       Func.wp Γ kissat_congruence_enqueue_var_body a m Q X := by
-  rintro ⟨hp, ctrl_off, v, ⟨⟩⟩ m0 Q X
-    ⟨h, vs, g_len, ht_off, ht_sz, R, hsc_bd, hlen, hctx, hm0, hQ⟩
+  rintro ⟨hp, ctrl_off, lit, ⟨⟩⟩ m0 Q X
+    ⟨h, vs, g_len, ht_off, ht_sz, R, hcv_bd, hsc_bd, hlen, hctx, hm0, hQ⟩
   unfold dimacsBound at hsc_bd
   have hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat := hlen .scratch_buf (by decide)
   have hret_same : ∀ m', (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R) m' →
       Q () m' := by
     intro m' hm'
     refine hQ vs.scratch_buf m' hscr_len hctx (fun _ => rfl) ?_ ?_
-    · intro o bo io qo hlay
-      rcases hlay with ⟨_, hc8, _, _, h0, h1, h2, h3, h6, h7, _⟩
+    · intro o bo to io qo hlay
+      rcases hlay with ⟨_, _, hc12, _, _, h0, h1, h2, h3, h6, h7, h9, _⟩
       exact ⟨ev_ctrl_some (by omega) h0, ev_ctrl_some (by omega) h1,
         ev_ctrl_some (by omega) h2, ev_ctrl_some (by omega) h3, rfl,
-        ev_ctrl_some (by omega) h6, ev_ctrl_some (by omega) h7, fun _ _ _ _ => rfl⟩
+        ev_ctrl_some (by omega) h6, ev_ctrl_some (by omega) h7, rfl,
+        ev_ctrl_some (by omega) h9, rfl, rfl, fun _ _ _ _ => rfl⟩
     · rw [ev_arrSet_eq, show (vs.set .scratch_buf vs.scratch_buf).scratch_buf = vs.scratch_buf
         from rfl]
       exact hm'
@@ -339,15 +357,18 @@ public theorem kissat_congruence_enqueue_var_wp (Γ : Env) :
     fsteps_nogrp
     · ftactic => exact hret_same m0 hm0
     · ftactic => exact hret_same m0 hm0
+    · ftactic => exact hret_same m0 hm0
     · ftactic =>
         have hlt_cap : ctrl_off.toNat < h.scratch_cap.toNat := by
           have hge : ¬ h.scratch_cap.toNat ≤ ctrl_off.toNat := by assumption
           omega
-        rcases hctx with hcap | ⟨occ_bkt, bkt_off, inq_off, q_off, hlay⟩
+        rcases hctx with h0c | hcap | ⟨occ_bkt, bkt_off, tail_off, inq_off, q_off, hlay⟩
+        · have hz : ctrl_off = 0#64 := BitVec.eq_of_toNat_eq h0c
+          exact absurd hz (by assumption)
         · exact absurd hcap (by omega)
         have hlay0 := hlay
-        rcases hlay with ⟨_, hc8, _, _, h0, _, h2, h3, _, _, hocc_pos, _, hp2, _, hc_q,
-          hq_inq, hinq_bkt, hbkt_ht, hht_sc, _, _, _⟩
+        rcases hlay with ⟨_, _, hc12, _, _, h0, _, h2, h3, _, _, _, hocc_pos, _, hp2, _, hc_q,
+          hq_inq, hinq_tail, htail_bkt, hbkt_ht, hht_sc, _, _, _⟩
         have hidx0 : ctrl_off.toNat < vs.scratch_buf.length := by omega
         have hidx2 : ctrl_off.toNat + 2 < vs.scratch_buf.length := by omega
         have hidx3 : ctrl_off.toNat + 3 < vs.scratch_buf.length := by omega
@@ -356,23 +377,39 @@ public theorem kissat_congruence_enqueue_var_wp (Γ : Env) :
         sym =>
           fsteps_nogrp
           ftactic =>
-            refine wp_join0 (EnqPostPred h vs hp ctrl_off g_len occ_bkt bkt_off inq_off q_off
-              ht_off ht_sz R) ?_ ?_
-            · rintro J_r m_r ⟨scr', hlen_r, hlay_r, hp0, hp1, hp2', hp3, hp4, hp6, hp7, hrest,
-                hm_r⟩
+            refine wp_join0 (EnqPostPred h vs hp ctrl_off g_len occ_bkt bkt_off tail_off inq_off
+              q_off ht_off ht_sz R) ?_ ?_
+            · rintro J_r m_r ⟨scr', hlen_r, hlay_r, hp0, hp1, hp2', hp3, hp4, hp6, hp7, hp8,
+                hp9, hp10, hp11, hrest, hm_r⟩
               rw [Blocks.get_here]
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  refine hQ scr' m_r hlen_r (Or.inr ⟨occ_bkt, bkt_off, inq_off, q_off, hlay_r⟩)
+                  refine hQ scr' m_r hlen_r
+                    (Or.inr (Or.inr ⟨occ_bkt, bkt_off, tail_off, inq_off, q_off, hlay_r⟩))
                     (fun hEq => absurd hEq (by omega)) ?_ ?_
-                  · intro o bo io qo hlay'
-                    obtain ⟨ho, hbo, hio, hqo, _, _⟩ := congCtrlLayout_unique hsc_bd hlay' hlay0
-                    subst ho; subst hbo; subst hio; subst hqo
-                    exact ⟨hp0, hp1, hp2', hp3, hp4, hp6, hp7, hrest⟩
+                  · intro o bo to io qo hlay'
+                    obtain ⟨ho, hbo, hto, hio, hqo, _, _⟩ :=
+                      congCtrlLayout_unique hsc_bd hlay' hlay0
+                    subst ho; subst hbo; subst hto; subst hio; subst hqo
+                    exact ⟨hp0, hp1, hp2', hp3, hp4, hp6, hp7, hp8, hp9, hp10, hp11, hrest⟩
                   · rw [ev_arrSet_eq]; exact hm_r
             · intro J_r hJr
               have henq_same := ev_post_same hscr_len hlay0 hm0
+              have hv_lt : (lit >>> (1 : Nat)).toNat < h.cur_vars.toNat := by
+                have hge : ¬ h.cur_vars.toNat ≤ (lit >>> (1 : Nat)).toNat % 2 ^ 64 := by assumption
+                have h32 : (lit >>> (1 : Nat)).toNat < 2 ^ 32 := (lit >>> (1 : Nat)).isLt
+                omega
+              have hlit_lt : lit.toNat < 2 * h.cur_vars.toNat := by
+                have hv_lt' := hv_lt
+                rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at hv_lt'
+                omega
+              have hvw_lt : ((lit >>> (1 : Nat)) >>> (5 : Nat)).toNat <
+                  congInqWords h.cur_vars.toNat := by
+                rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
+                  BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+                unfold congInqWords
+                omega
               have h0_lt : (ctrl_off * 4#64).toNat / 4 < vs.scratch_buf.length := by
                 rw [ev_idx0_eq h ctrl_off hlt_cap hsc_bd]; exact hidx0
               have h2_lt : ((ctrl_off + 2#64) * 4#64).toNat / 4 < vs.scratch_buf.length := by
@@ -404,21 +441,16 @@ public theorem kissat_congruence_enqueue_var_wp (Γ : Env) :
                 rw [List.getElem?_eq_getElem hidx3] at this
                 simp only [Option.getD_some] at this
                 rw [ev_idx_eq h ctrl_off 3 (by omega) hsc_bd, List.getElem?_eq_getElem hidx3, this]
-              have hbv_lt : (v &&& (vs.scratch_buf[(ctrl_off * 4#64).toNat / 4] - 1#32)).toNat <
-                  occ_bkt := by
-                rw [h0_val, cong_and_sub1_u32_eq_mod hp2]
-                exact Nat.mod_lt _ hocc_pos
               have hinq_vlen :
                   ((BitVec.setWidth 64 vs.scratch_buf[((ctrl_off + 2#64) * 4#64).toNat / 4] +
-                    BitVec.setWidth 64
-                      (v &&& (vs.scratch_buf[(ctrl_off * 4#64).toNat / 4] - 1#32))) *
-                    4#64).toNat / 4 < vs.scratch_buf.length := by
+                    BitVec.setWidth 64 ((lit >>> (1 : Nat)) >>> (5 : Nat))) * 4#64).toNat / 4 <
+                    vs.scratch_buf.length := by
                 rw [h2_val, ev_add_mul_div4 _ _ (by omega)]; omega
               sym =>
                 fsteps_nogrp
                 · ftactic =>
                     refine wp_join0
-                      (EnqPostPred h vs hp ctrl_off g_len occ_bkt bkt_off inq_off q_off
+                      (EnqPostPred h vs hp ctrl_off g_len occ_bkt bkt_off tail_off inq_off q_off
                         ht_off ht_sz R) ?_ ?_
                     · rintro J_2 m_2 hm_2
                       rw [Blocks.get_here]
@@ -431,16 +463,13 @@ public theorem kissat_congruence_enqueue_var_wp (Γ : Env) :
                         · ftactic =>
                             rename_i m1 scr1 hscr1_eq hscr1_len hm1
                             clear hm0
+                            dsimp only at hm1 ⊢
                             have hi1_eq :
                                 ((BitVec.setWidth 64
                                     vs.scratch_buf[((ctrl_off + 2#64) * 4#64).toNat / 4] +
                                   BitVec.setWidth 64
-                                    (v &&&
-                                      (vs.scratch_buf[(ctrl_off * 4#64).toNat / 4] - 1#32))) *
-                                  4#64).toNat / 4 =
-                                inq_off +
-                                  (v &&& (vs.scratch_buf[(ctrl_off * 4#64).toNat / 4] -
-                                    1#32)).toNat := by
+                                    ((lit >>> (1 : Nat)) >>> (5 : Nat))) * 4#64).toNat / 4 =
+                                inq_off + ((lit >>> (1 : Nat)) >>> (5 : Nat)).toNat := by
                               rw [h2_val, ev_add_mul_div4 _ _ (by omega)]
                             have h5_raw_lt :
                                 (ctrl_off.toNat + 5) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 <
@@ -475,10 +504,9 @@ public theorem kissat_congruence_enqueue_var_wp (Γ : Env) :
                                     2 ^ 64 / 4].toNat := by assumption
                               rw [h5_eq, h0_eq, h0_val, BitVec.toNat_ofNat] at hc'
                               omega
-                            exact ev_stores_step Γ Q X hp ctrl_off v hsc_bd hscr_len hlay0
-                              h0_lt h3_lt h4_lt h5_lt h0_val h3_val hbv_lt hi1_eq hscr1_eq
-                              hscr1_len hcnt_lt hm1 J_2 hJ2
+                            exact ev_stores_step Γ Q X hp ctrl_off lit _ hsc_bd hscr_len hlay0
+                              h0_lt h3_lt h4_lt h5_lt h0_val h3_val hlit_lt
+                              (by rw [hi1_eq]; omega) (by rw [hi1_eq]; omega)
+                              hscr1_eq hscr1_len hcnt_lt hm1 J_2 hJ2
                         · ftactic => exact henq_same
                 · ftactic => exact henq_same
-
-end LeanQbe.T.Examples.Kissat.Proofs.Congruence

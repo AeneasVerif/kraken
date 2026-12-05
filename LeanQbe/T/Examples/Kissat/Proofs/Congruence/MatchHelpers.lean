@@ -135,40 +135,130 @@ public theorem mh_congLitMarksClear_of_clear {mv : Nat} {lm : List (BitVec 8)} {
   · exact h0
   · obtain ⟨_, hp1, hp2, _⟩ := hnz x h0; omega
 
+public theorem mh_eff_eq_arity_of_all_lt {cur_vars arity eff_arity ent : Nat}
+    {scr0 : List (BitVec 32)} (hcv_bd : 2 * cur_vars < (0xFFFFFFFF#32).toNat)
+    (heff_le : eff_arity ≤ arity)
+    (heff_term : eff_arity < arity → scr0[ent + 2 + eff_arity]? = some 0xFFFFFFFF#32)
+    (hall : ∀ k < arity, ∃ r : BitVec 32,
+      scr0[ent + 2 + k]? = some r ∧ r.toNat < 2 * cur_vars) :
+    eff_arity = arity := by
+  by_cases heq : eff_arity = arity
+  · exact heq
+  · exfalso
+    have hlt : eff_arity < arity := by omega
+    have hterm := heff_term hlt
+    obtain ⟨r, hr, hr_lt⟩ := hall eff_arity hlt
+    rw [hterm, Option.some.injEq] at hr
+    subst hr
+    omega
+
 public theorem mh_andMatch_gate_facts {maxA : Nat} {F_cur : List (List Nat)}
     {cur_vars g_len ent : Nat} {scr0 : List (BitVec 32)}
     (hgat : CongGateAt maxA F_cur cur_vars scr0 g_len ent)
     (htag_mword : scr0[ent + 1]?.getD 0#32 >>> 28 = 0#32 ∨
       scr0[ent + 1]?.getD 0#32 >>> 28 = 3#32) :
-    ∃ lhs mword, scr0[ent]? = some lhs ∧ scr0[ent + 1]? = some mword ∧
+    ∃ lhs mword eff_arity,
+      scr0[ent]? = some lhs ∧ scr0[ent + 1]? = some mword ∧
       lhs.toNat < 2 * cur_vars ∧ ent + 2 + congGateArity mword ≤ g_len ∧
       congGateArity mword ≤ cur_vars ∧ congGateArity mword ≤ maxA ∧
-      2 ≤ congGateArity mword ∧ ent + 2 + congGateArity mword ≤ scr0.length ∧
-      (∀ k, k < congGateArity mword → ∃ r, scr0[ent + 2 + k]? = some r ∧ r.toNat < 2 * cur_vars) ∧
-      AndGateDef (cnfOfClauses F_cur) lhs.toNat
-        (List.map BitVec.toNat (List.take (congGateArity mword) (List.drop (ent + 2) scr0))) := by
-  rcases hgat with ⟨lhs, mword, hlhs, hmword, hlhs_lt, hge_g, hst, har_le, har_max, _hfl,
-    hrhs, hcase⟩
+      eff_arity ≤ congGateArity mword ∧
+      (eff_arity < congGateArity mword → scr0[ent + 2 + eff_arity]? = some 0xFFFFFFFF#32) ∧
+      (∀ k < eff_arity, ∃ r : BitVec 32,
+        scr0[ent + 2 + k]? = some r ∧ r ≠ 0xFFFFFFFF#32 ∧ r.toNat < 2 * cur_vars) ∧
+      ((mword &&& congGarbFlag) = 0#32 →
+        2 ≤ eff_arity ∧
+        AndGateDef (cnfOfClauses F_cur) lhs.toNat
+          (((scr0.drop (ent + 2)).take eff_arity).map BitVec.toNat)) := by
+  rcases hgat with ⟨lhs, mword, eff_arity, hlhs, hmword, hlhs_lt, hge_g, hst, har_le,
+    har_max, heff_le, _hfl, heff_term, heff_rhs, hcase⟩
   have hmw_get : scr0[ent + 1]?.getD 0#32 = mword := by rw [hmword, Option.getD_some]
   have ht03 : (mword >>> 28).toNat = 0 ∨ (mword >>> 28).toNat = 3 := by
     rcases htag_mword with h0 | h3
     · left; rw [← hmw_get, h0]; rfl
     · right; rw [← hmw_get, h3]; rfl
-  have h2_and : 2 ≤ congGateArity mword ∧ AndGateDef (cnfOfClauses F_cur) lhs.toNat
-      (List.map BitVec.toNat (List.take (congGateArity mword) (List.drop (ent + 2) scr0))) := by
-    rcases hcase with h03 | h1 | h2
-    · rcases h03 with ⟨h0 | h3, ha⟩
-      · exact ⟨h0.2.1, ha⟩
-      · exact ⟨by omega, ha⟩
-    · exact absurd ht03 (by omega)
-    · exact absurd ht03 (by omega)
-  have hscr_len : ent + 2 + congGateArity mword ≤ scr0.length := by
-    obtain ⟨_, hr, _⟩ := hrhs (congGateArity mword - 1) (by omega)
-    by_cases hb : ent + 2 + (congGateArity mword - 1) < scr0.length
-    · omega
-    · rw [List.getElem?_eq_none (by omega)] at hr; cases hr
-  exact ⟨lhs, mword, hlhs, hmword, hlhs_lt, by omega, har_le, har_max, h2_and.1,
-    hscr_len, hrhs, h2_and.2⟩
+  refine ⟨lhs, mword, eff_arity, hlhs, hmword, hlhs_lt, by omega, har_le, har_max,
+    heff_le, heff_term, heff_rhs, fun hng => ?_⟩
+  obtain ⟨heff2, hs⟩ := hcase hng
+  refine ⟨heff2, ?_⟩
+  rcases hs with ⟨_, ha⟩ | ⟨ht1, _⟩ | ⟨ht2, _⟩
+  · exact ha
+  · exact absurd ht03 (by omega)
+  · exact absurd ht03 (by omega)
+
+public theorem mh_andMatch_raw_post {F_cur : List (List Nat)} {scr0 tmp : List (BitVec 32)}
+    {ent arity eff_arity ua cv : Nat} {lhs : BitVec 32}
+    (hcv_bd : 2 * cv < (0xFFFFFFFF#32).toNat)
+    (heff_ge2 : 2 ≤ eff_arity) (heff_le : eff_arity ≤ arity) (hua_le : ua ≤ arity)
+    (hscr_len : ent + 2 + ua ≤ scr0.length)
+    (hua_term : ua < arity → scr0[ent + 2 + ua]? = some 0xFFFFFFFF#32)
+    (heff_term : eff_arity < arity → scr0[ent + 2 + eff_arity]? = some 0xFFFFFFFF#32)
+    (heff_rhs : ∀ k < eff_arity, ∃ r : BitVec 32,
+      scr0[ent + 2 + k]? = some r ∧ r ≠ 0xFFFFFFFF#32 ∧ r.toNat < 2 * cv)
+    (htmp_lt : ∀ k < ua, (tmp[k]?.getD 0#32).toNat < 2 * cv)
+    (hmatch : ∀ j < ua, scr0[ent + 2 + j]?.getD 0#32 = tmp[j]?.getD 0#32)
+    (hand : AndGateDef (cnfOfClauses F_cur) lhs.toNat
+      (((scr0.drop (ent + 2)).take eff_arity).map BitVec.toNat)) :
+    eff_arity = ua ∧ 2 ≤ ua ∧
+    ∀ α : Nat → Bool, (cnfOfClauses F_cur).Sat α →
+      evalLitVal α lhs.toNat =
+        (List.range ua).all (fun k => evalLitVal α (tmp[k]?.getD 0#32).toNat) := by
+  have heff_eq : eff_arity = ua := by
+    rcases Nat.lt_trichotomy eff_arity ua with hlt | heq | hgt
+    · exfalso
+      have ht := heff_term (by omega)
+      have hm := hmatch eff_arity hlt
+      rw [ht, Option.getD_some] at hm
+      have htl := htmp_lt eff_arity hlt
+      rw [← hm] at htl
+      omega
+    · exact heq
+    · exfalso
+      have ht := hua_term (by omega)
+      obtain ⟨r, hr, hne_ff, _⟩ := heff_rhs ua hgt
+      rw [ht, Option.some.injEq] at hr
+      exact hne_ff hr.symm
+  subst heff_eq
+  refine ⟨rfl, heff_ge2, fun α hα => ?_⟩
+  rw [andGateDef_eval hα hand]
+  by_cases hall :
+      (List.range eff_arity).all (fun k => evalLitVal α (tmp[k]?.getD 0#32).toNat) = true
+  · rw [hall, List.all_eq_true]
+    intro l hl
+    rw [List.mem_map] at hl
+    rcases hl with ⟨bv, hbv, rfl⟩
+    rw [List.mem_iff_getElem] at hbv
+    rcases hbv with ⟨idx, hidx_lt, hbv_eq⟩
+    simp only [List.length_take, List.length_drop] at hidx_lt
+    have hidx : idx < eff_arity := by omega
+    have hm := hmatch idx hidx
+    rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at hm
+    have hget : bv = tmp[idx]?.getD 0#32 := by
+      rw [← hbv_eq]; simp only [List.getElem_take, List.getElem_drop]; exact hm
+    rw [hget]
+    rw [List.all_eq_true] at hall
+    exact hall idx (List.mem_range.mpr hidx)
+  · have hallf : (List.range eff_arity).all
+        (fun k => evalLitVal α (tmp[k]?.getD 0#32).toNat) = false :=
+      Bool.eq_false_iff.mpr hall
+    rw [hallf, Bool.eq_false_iff]
+    rw [List.all_eq_false] at hallf
+    rcases hallf with ⟨idx, hmem, hidx_f⟩
+    rw [List.mem_range] at hmem
+    have hm := hmatch idx hmem
+    rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at hm
+    intro hall2
+    rw [List.all_eq_true] at hall2
+    have hmem2 : (tmp[idx]?.getD 0#32).toNat ∈
+        (((scr0.drop (ent + 2)).take eff_arity).map BitVec.toNat) := by
+      rw [List.mem_map]
+      refine ⟨scr0[ent + 2 + idx]'(by omega), ?_, congrArg BitVec.toNat hm⟩
+      rw [List.mem_iff_getElem]
+      exact ⟨idx, by simp only [List.length_take, List.length_drop]; omega,
+        by simp only [List.getElem_take, List.getElem_drop]⟩
+    have ht := hall2 _ hmem2
+    simp only [Bool.not_eq_true] at hidx_f
+    rw [ht] at hidx_f
+    cases hidx_f
 
 public theorem mh_andMatch_loop1_mark_inv {lm1 : List (BitVec 8)}
     {tmp : List (BitVec 32)} {i cur_vars max_vars : Nat} {marked l : BitVec 32}
@@ -453,34 +543,79 @@ public theorem mh_xorMatch_gate_facts {maxA : Nat} {F_cur : List (List Nat)}
     {cur_vars g_len ent : Nat} {scr0 : List (BitVec 32)}
     (hgat : CongGateAt maxA F_cur cur_vars scr0 g_len ent)
     (htag_mword : scr0[ent + 1]?.getD 0#32 >>> 28 = 1#32) :
-    ∃ lhs mword, scr0[ent]? = some lhs ∧ scr0[ent + 1]? = some mword ∧
+    ∃ lhs mword eff_arity,
+      scr0[ent]? = some lhs ∧ scr0[ent + 1]? = some mword ∧
       lhs.toNat < 2 * cur_vars ∧ ent + 2 + congGateArity mword ≤ g_len ∧
       congGateArity mword ≤ cur_vars ∧
-      2 ≤ congGateArity mword ∧ congGateArity mword ≤ 4 ∧
-      ent + 2 + congGateArity mword ≤ scr0.length ∧
+      eff_arity ≤ congGateArity mword ∧
+      (eff_arity < congGateArity mword → scr0[ent + 2 + eff_arity]? = some 0xFFFFFFFF#32) ∧
       (mword &&& 255#32).toNat = congGateArity mword ∧
-      (∀ k, k < congGateArity mword → ∃ r, scr0[ent + 2 + k]? = some r ∧ r.toNat < 2 * cur_vars) ∧
-      XorListGateDef (cnfOfClauses F_cur) lhs.toNat
-        (List.map BitVec.toNat (List.take (congGateArity mword) (List.drop (ent + 2) scr0))) := by
-  rcases hgat with ⟨lhs, mword, hlhs, hmword, hlhs_lt, hge_g, hst, har_le, _, _hfl, hrhs, hcase⟩
+      (∀ k < eff_arity, ∃ r : BitVec 32,
+        scr0[ent + 2 + k]? = some r ∧ r ≠ 0xFFFFFFFF#32 ∧ r.toNat < 2 * cur_vars) ∧
+      ((mword &&& congGarbFlag) = 0#32 →
+        2 ≤ eff_arity ∧ 2 ≤ congGateArity mword ∧ congGateArity mword ≤ 4 ∧
+        XorListGateDef (cnfOfClauses F_cur) lhs.toNat
+          (((scr0.drop (ent + 2)).take eff_arity).map BitVec.toNat)) := by
+  rcases hgat with ⟨lhs, mword, eff_arity, hlhs, hmword, hlhs_lt, hge_g, hst, har_le,
+    _, heff_le, _hfl, heff_term, heff_rhs, hcase⟩
   have hmw_get : scr0[ent + 1]?.getD 0#32 = mword := by rw [hmword, Option.getD_some]
   have ht1 : (mword >>> 28).toNat = 1 := by rw [← hmw_get, htag_mword]; rfl
-  have h2_xor : (2 ≤ congGateArity mword ∧ congGateArity mword ≤ 4) ∧
-      XorListGateDef (cnfOfClauses F_cur) lhs.toNat
-        (List.map BitVec.toNat (List.take (congGateArity mword) (List.drop (ent + 2) scr0))) := by
-    rcases hcase with h03 | ⟨_, h2, h4, hx⟩ | h2
-    · rcases h03 with ⟨⟨ht0, _⟩ | ⟨ht3, _⟩, _⟩ <;> exact absurd ht1 (by omega)
-    · exact ⟨⟨h2, h4⟩, hx⟩
-    · exact absurd ht1 (by omega)
-  have hscr_len : ent + 2 + congGateArity mword ≤ scr0.length := by
-    obtain ⟨_, hr, _⟩ := hrhs (congGateArity mword - 1) (by omega)
-    by_cases hb : ent + 2 + (congGateArity mword - 1) < scr0.length
-    · omega
-    · rw [List.getElem?_eq_none (by omega)] at hr; cases hr
   have har_bv : (mword &&& 255#32).toNat = congGateArity mword := by
     rw [congGateArity_of_ne3 (by rw [← hmw_get, htag_mword]; decide)]
-  exact ⟨lhs, mword, hlhs, hmword, hlhs_lt, by omega, har_le, h2_xor.1.1, h2_xor.1.2,
-    hscr_len, har_bv, hrhs, h2_xor.2⟩
+  refine ⟨lhs, mword, eff_arity, hlhs, hmword, hlhs_lt, by omega, har_le,
+    heff_le, heff_term, har_bv, heff_rhs, fun hng => ?_⟩
+  obtain ⟨heff2, hs⟩ := hcase hng
+  rcases hs with ⟨⟨⟨ht0, _⟩ | ⟨ht3, _⟩, _⟩⟩ | ⟨_, h2, h4, hx⟩ | ⟨ht2, _⟩
+  · exact absurd ht1 (by omega)
+  · exact absurd ht1 (by omega)
+  · exact ⟨heff2, h2, h4, hx⟩
+  · exact absurd ht1 (by omega)
+
+public theorem mh_xorMatch_raw_post {F_cur : List (List Nat)} {scr0 tmp : List (BitVec 32)}
+    {ent arity eff_arity ua cv : Nat} {lhs : BitVec 32}
+    (hcv_bd : 2 * cv < (0xFFFFFFFF#32).toNat)
+    (heff_ge2 : 2 ≤ eff_arity) (heff_le : eff_arity ≤ arity)
+    (hua_le : ua ≤ arity) (har_le4 : arity ≤ 4)
+    (hscr_len : ent + 2 + ua ≤ scr0.length) (hua_tmp : ua ≤ tmp.length)
+    (hua_term : ua < arity → scr0[ent + 2 + ua]? = some 0xFFFFFFFF#32)
+    (heff_term : eff_arity < arity → scr0[ent + 2 + eff_arity]? = some 0xFFFFFFFF#32)
+    (heff_rhs : ∀ k < eff_arity, ∃ r : BitVec 32,
+      scr0[ent + 2 + k]? = some r ∧ r ≠ 0xFFFFFFFF#32 ∧ r.toNat < 2 * cv)
+    (htmp_lt : ∀ k < ua, (tmp[k]?.getD 0#32).toNat < 2 * cv)
+    (hmatch : ∀ j < ua, scr0[ent + 2 + j]?.getD 0#32 = tmp[j]?.getD 0#32)
+    (hxor : XorListGateDef (cnfOfClauses F_cur) lhs.toNat
+      (((scr0.drop (ent + 2)).take eff_arity).map BitVec.toNat)) :
+    2 ≤ ua ∧ ua ≤ 4 ∧
+    ∀ α : Nat → Bool, (cnfOfClauses F_cur).Sat α →
+      evalLitVal α lhs.toNat = xorEvalList α ((tmp.take ua).map BitVec.toNat) := by
+  have heff_eq : eff_arity = ua := by
+    rcases Nat.lt_trichotomy eff_arity ua with hlt | heq | hgt
+    · exfalso
+      have ht := heff_term (by omega)
+      have hm := hmatch eff_arity hlt
+      rw [ht, Option.getD_some] at hm
+      have htl := htmp_lt eff_arity hlt
+      rw [← hm] at htl
+      omega
+    · exact heq
+    · exfalso
+      have ht := hua_term (by omega)
+      obtain ⟨r, hr, hne_ff, _⟩ := heff_rhs ua hgt
+      rw [ht, Option.some.injEq] at hr
+      exact hne_ff hr.symm
+  subst heff_eq
+  refine ⟨heff_ge2, by omega, fun α hα => ?_⟩
+  rw [hxor α hα]
+  have htake : (scr0.drop (ent + 2)).take eff_arity = tmp.take eff_arity := by
+    apply List.ext_getElem (by simp only [List.length_take, List.length_drop]; omega)
+    intro j hj1 hj2
+    have hje : j < eff_arity := by simp only [List.length_take] at hj2; omega
+    have hm := hmatch j hje
+    simp only [List.getElem_take, List.getElem_drop]
+    rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega),
+      Option.getD_some, Option.getD_some] at hm
+    exact hm
+  rw [htake]
 
 public theorem mh_xorMatch_dedup_push_inv {mclr3 mclr2 : List (BitVec 32)}
     {k w ua_out max_vars : Nat}

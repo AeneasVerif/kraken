@@ -19,6 +19,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.ExtractGatesHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.ExtractGatesHelpers2
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.ExtractGatesSteps
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.ExtractGatesSteps2
+import LeanQbe.T.Examples.Kissat.Proofs.Congruence.ExtractGatesSteps3
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -74,7 +75,7 @@ public theorem kissat_congruence_extract_gates_wp {Γ : Env}
     fsteps_nogrp
     ftactic =>
       refine eg_call_countBins hCountBins inv0 hm0 fun ws1' m1 _hws1' inv1 hm1 => ?_
-      dsimp only
+      dsimp only at hm1 ⊢
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -89,10 +90,12 @@ public theorem kissat_congruence_extract_gates_wp {Γ : Env}
               _hpref2 hm2 => ?_
           let rhs : Expr Val Cont [i64] := egPass0Expr hp tick_lim g_cap p_sz.1 p_sz.2.1 h.cur_vars
             h.arena h.values h.tarjan_reach h.scratch_buf fun (_, (_, (tk0, ()))) =>
-              egPass1Expr hp g_start g_cap tick_lim p_sz.1 h.arena h.work_stk1 h.work_stk2
+              egPass1Expr hp g_start g_cap tick_lim h.arena h.work_stk1 h.work_stk2
                 h.red_refs h.values h.cur_vars h.red_cap tk0 fun (gl1, (tk1, (wn, ()))) =>
               egPass2Expr hp g_cap tick_lim h.arena h.work_stk1 h.work_stk2 h.red_refs h.values
-                h.cur_vars gl1 tk1 wn
+                h.cur_vars gl1 tk1 wn fun (gl2, (tk2, ())) =>
+              egPass3Expr hp g_cap tick_lim p_sz.1 h.arena h.work_stk2 h.values h.cur_vars
+                gl2 tk2
           have hpass : wp Γ Q X rhs m2 := by
             refine eg_pass0_wp hNext inv2 hgs hgcap rfl hht2 hlim2 hseq2 hm2
               fun ht_cnt p0 tk0 vs0 m0' inv0' ha0 hv0 hwv0 hws0
@@ -101,17 +104,20 @@ public theorem kissat_congruence_extract_gates_wp {Γ : Env}
                 ArrSet h congExtractGatesArrs vs0 ⋆ R) m0' := by
               rwa [eg_hdr_set_res_sz_id]
             dsimp only
-            refine eg_pass1_wp hNext hExtAnd hTryXorIte hExtractXorK inv0'
+            refine eg_pass1_wp hNext hExtAnd inv0'
               (ha0.trans ha2) (hv0.trans hv2) (hwv0.trans hwv2) (hws0.trans hws2)
               hgs hgcap hht0 hseq0' hm0''
               fun gl1 tk1 wn rsz1 vs' m' inv' ha' hv' hwv' hws' hlo1 hhi1 hwn_le hrr'
-                hseq' hm' => ?_
+                hht1 hseq' hm' => ?_
             dsimp only
-            exact eg_pass2_wp hExtAnd inv' ha' hv' hwv' hws' hlo1 hhi1 hgcap hwn_le hrr'
-              hseq' hm' hQ
+            refine eg_pass2_wp hExtAnd inv' ha' hv' hwv' hws' hlo1 hhi1 hgcap hwn_le hrr'
+              hht1 hseq' hm'
+              fun gl2 tk2 rsz2 vs'' m'' inv'' ha'' hv'' hwv'' hws'' hlo2 hhi2 hht2'
+                hseq2' hm'' => ?_
+            dsimp only
+            exact eg_pass3_wp hNext hTryXorIte hExtractXorK inv'' ha'' hv'' hwv'' hws''
+              hlo2 hhi2 hgcap hht2' hseq2' hm'' hQ
           refine (congrArg (fun e : Expr Val Cont [i64] => wp Γ Q X e m2) ?_).mpr hpass
-          unfold rhs egPass0Expr egPass1Expr egPass2Expr
-          dsimp only
-          congr 1
+          rfl
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

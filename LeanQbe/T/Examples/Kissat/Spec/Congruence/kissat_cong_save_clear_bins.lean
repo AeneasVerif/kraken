@@ -42,7 +42,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Watch
       (Eq (h.At hp) ⋆ ArrSet h congSaveClearBinsArrs vs ⋆ array (t := i32) buf_p buf ⋆ R) m ∧
       ∀ (nb nb_bin' oom' : BitVec 64) (wv' : List (BitVec 32)) (lm' : List (BitVec 8))
         (buf' : List (BitVec 32)) (m' : Mem 64),
-        let h' := (((h.set_wlen 1#64).set_wusable 0#64).set_num_binary nb_bin').set_oom oom'
+        let wlen' : BitVec 64 := if 0 < h.wcap.toNat then 1#64 else 0#64
+        let h' := (((h.set_wlen wlen').set_wusable 0#64).set_num_binary nb_bin').set_oom oom'
         let vs' := (vs.set .watch_vec wv').set .lit_mark lm'
         ArrLensOk h' congSaveClearBinsArrs vs' →
         ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat h'.dense_mode

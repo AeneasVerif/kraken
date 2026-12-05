@@ -285,30 +285,177 @@ private theorem mx_dedup_push_step {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     · rw [List.getElem?_set_ne (by omega)]; exact hm3_lt j (by bv_omega)
   · rw [hk1, hw1]; exact hpush.2
 
+private abbrev mxRawTrueExpr {V : Ty → Type} {L : List Ty → Type}
+    (scr_p tmp_p : V i64) (ent ua ea_bv : V i32) : Expr V L [i32] :=
+  .group (sig := [[]]) (fun _Js => .cons (fun _ =>
+  .group (sig := [[i32]]) (fun Jl => .cons (fun pj =>
+  .let_ ⟨.cmp .ult i32 .bool rfl, (.var pj.fst, (.var ua, ()))⟩ fun cj =>
+  .jnz (.var cj.fst) (
+    .let_ ⟨.zext 32 64, (.var ent, ())⟩ fun e0 =>
+    .let_ ⟨.add i64, (.var e0.fst, (.imm 2, ()))⟩ fun e1 =>
+    .let_ ⟨.zext 32 64, (.var pj.fst, ())⟩ fun j0 =>
+    .let_ ⟨.add i64, (.var e1.fst, (.var j0.fst, ()))⟩ fun e2 =>
+    .let_ ⟨.mul i64, (.var e2.fst, (.imm 4, ()))⟩ fun e3 =>
+    .let_ ⟨.add i64, (.var scr_p, (.var e3.fst, ()))⟩ fun e4 =>
+    .load i32 (.var e4.fst) fun ld_s =>
+    .let_ ⟨.zext 32 64, (.var pj.fst, ())⟩ fun j1 =>
+    .let_ ⟨.mul i64, (.var j1.fst, (.imm 4, ()))⟩ fun t0 =>
+    .let_ ⟨.add i64, (.var tmp_p, (.var t0.fst, ()))⟩ fun t1 =>
+    .load i32 (.var t1.fst) fun ld_t =>
+    .let_ ⟨.cmp .ne i32 .bool rfl, (.var ld_s, (.var ld_t, ()))⟩ fun cne =>
+    .jnz (.var cne.fst) (.ret (.imm 4294967295, ())) (
+      .let_ ⟨.add i32, (.var pj.fst, (.imm 1, ()))⟩ fun j2 =>
+      .jump Jl.fst (.var j2.fst, ()))
+  ) (
+    .let_ ⟨.zext 32 64, (.var ent, ())⟩ fun e0 =>
+    .let_ ⟨.mul i64, (.var e0.fst, (.imm 4, ()))⟩ fun e1 =>
+    .let_ ⟨.add i64, (.var scr_p, (.var e1.fst, ()))⟩ fun e2 =>
+    .load i32 (.var e2.fst) fun ld_lhs =>
+    .ret (.var ld_lhs, ()))
+  ) .nil) fun Jl => .jump Jl.fst (.imm 0, ())
+  ) .nil) fun Js =>
+  .let_ ⟨.cmp .ult i32 .bool rfl, (.var ua, (.var ea_bv, ()))⟩ fun c1 =>
+  .jnz (.var c1.fst) (
+    .let_ ⟨.zext 32 64, (.var ent, ())⟩ fun e0 =>
+    .let_ ⟨.add i64, (.var e0.fst, (.imm 2, ()))⟩ fun e1 =>
+    .let_ ⟨.zext 32 64, (.var ua, ())⟩ fun u0 =>
+    .let_ ⟨.add i64, (.var e1.fst, (.var u0.fst, ()))⟩ fun e2 =>
+    .let_ ⟨.mul i64, (.var e2.fst, (.imm 4, ()))⟩ fun e3 =>
+    .let_ ⟨.add i64, (.var scr_p, (.var e3.fst, ()))⟩ fun e4 =>
+    .load i32 (.var e4.fst) fun ld =>
+    .let_ ⟨.cmp .ne i32 .bool rfl, (.var ld, (.imm 4294967295, ()))⟩ fun c2 =>
+    .jnz (.var c2.fst) (.ret (.imm 4294967295, ())) (.jump Js.fst ())
+  ) (.jump Js.fst ())
+
+private theorem mx_raw_true_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
+    {F_cur : List (List Nat)} {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
+    {scr0 : List (BitVec 32)} {g_len eff_arity : Nat} {ent ua ea_bv lhs mword : BitVec 32}
+    {R : Mem 64 → Prop} {m0 : Mem 64}
+    (hcv_bd : 2 * h.cur_vars.toNat < (0xFFFFFFFF#32).toNat)
+    (hsl : vs.scratch_buf.length = h.scratch_cap.toNat) (hg_le : g_len ≤ h.scratch_cap.toNat)
+    (htl : vs.tmp_lits.length = h.max_vars.toNat) (hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat)
+    (hua_ge2 : 2 ≤ ua.toNat) (hua_le4 : ua.toNat ≤ 4)
+    (hua_le : ua.toNat ≤ h.cur_vars.toNat) (hua_ar : ua.toNat ≤ congGateArity mword)
+    (hea_eq : ea_bv.toNat = congGateArity mword)
+    (hge_g : ent.toNat + 2 + congGateArity mword ≤ g_len)
+    (hscr_len : ent.toNat + 2 + congGateArity mword ≤ scr0.length)
+    (hlhs : scr0[ent.toNat]? = some lhs) (hlhs_lt : lhs.toNat < 2 * h.cur_vars.toNat)
+    (hscr_eq : ∀ idx < g_len, vs.scratch_buf[idx]? = scr0[idx]?)
+    (heff_ge2 : 2 ≤ eff_arity) (heff_le : eff_arity ≤ congGateArity mword)
+    (har_le4 : congGateArity mword ≤ 4)
+    (heff_term : eff_arity < congGateArity mword →
+      scr0[ent.toNat + 2 + eff_arity]? = some 0xFFFFFFFF#32)
+    (heff_rhs : ∀ k < eff_arity, ∃ r : BitVec 32,
+      scr0[ent.toNat + 2 + k]? = some r ∧ r ≠ 0xFFFFFFFF#32 ∧ r.toNat < 2 * h.cur_vars.toNat)
+    (hxor : XorListGateDef (cnfOfClauses F_cur) lhs.toNat
+      (((scr0.drop (ent.toNat + 2)).take eff_arity).map BitVec.toNat))
+    (htmp_lt : ∀ k < ua.toNat, (vs.tmp_lits[k]?.getD 0#32).toNat < 2 * h.cur_vars.toNat)
+    (hm0 : mxHeap h hp vs vs.repr vs.min_clr R m0)
+    (hfail : ∀ m', mxHeap h hp vs vs.repr vs.min_clr R m' → Q (0xFFFFFFFF#32, ()) m')
+    (hsucc : ∀ m', (2 ≤ ua.toNat ∧ ua.toNat ≤ 4 ∧ lhs.toNat < 2 * h.cur_vars.toNat ∧
+      ∀ α, CNF.Sat α (cnfOfClauses F_cur) →
+        evalLitVal α lhs.toNat =
+          xorEvalList α ((vs.tmp_lits.take ua.toNat).map BitVec.toNat)) →
+      mxHeap h hp vs vs.repr vs.min_clr R m' → Q (lhs, ()) m') :
+    wp Γ Q X (mxRawTrueExpr h.scratch_buf h.tmp_lits ent ua ea_bv) m0 := by
+  unfold mxRawTrueExpr
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+        refine wp_join_group (ts := [])
+          (fun _ m => m = m0 ∧ (ua.toNat < congGateArity mword →
+            scr0[ent.toNat + 2 + ua.toNat]? = some 0xFFFFFFFF#32)) ?_ ?_
+        · rintro _ ⟨⟩ mj ⟨rfl, hua_term⟩
+          rw [Blocks.get_here]
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              refine wp_loop_inv (ts := [i32])
+                (fun (j, ()) mc => j.toNat ≤ ua.toNat ∧
+                  (∀ idx < j.toNat,
+                    scr0[ent.toNat + 2 + idx]?.getD 0#32 = vs.tmp_lits[idx]?.getD 0#32) ∧
+                  mc = mj)
+                (fun (j, ()) _ => ua.toNat - j.toNat)
+                (fun Jj hJj => by
+                  sym =>
+                    fsteps_nogrp
+                    ftactic =>
+                      exact ⟨Nat.zero_le _, fun _ hi => absurd hi (Nat.not_lt_zero _), rfl⟩)
+                (fun Jj ⟨j, ()⟩ mc ⟨hj_le, hmatch, rfl⟩ ihj => by
+                  rw [Blocks.get_here]
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic => exact hfail mc hm0
+                    · ftactic => bv_omega
+                    · ftactic =>
+                        have hj_lt : j.toNat < ua.toNat := by bv_omega
+                        have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_omega
+                        refine ⟨by rw [hj1]; omega, fun idx hidx => ?_, rfl⟩
+                        by_cases he : idx = j.toNat
+                        · subst he
+                          rw [← hscr_eq (ent.toNat + 2 + j.toNat) (by omega),
+                            List.getElem?_eq_getElem (by omega),
+                            List.getElem?_eq_getElem (by omega),
+                            Option.getD_some, Option.getD_some]
+                          simpa only [show ent.toNat + 2 + j.toNat = ent.toNat + j.toNat + 2
+                            by omega] using hc
+                        · exact hmatch idx (by omega)
+                    · ftactic =>
+                        have hj_eq : j.toNat = ua.toNat := by bv_omega
+                        rw [hj_eq] at hmatch
+                        have hpost := mh_xorMatch_raw_post hcv_bd heff_ge2 heff_le hua_ar
+                          har_le4 (by omega) (by omega) hua_term heff_term heff_rhs htmp_lt
+                          hmatch hxor
+                        have hlhs_buf : vs.scratch_buf[ent.toNat]'(by omega) = lhs := by
+                          have hs := hscr_eq ent.toNat (by omega)
+                          rw [List.getElem?_eq_getElem (by omega), hlhs, Option.some_inj] at hs
+                          exact hs
+                        rw [hlhs_buf]
+                        exact hsucc mc ⟨hua_ge2, hua_le4, hlhs_lt, hpost.2.2⟩ hm0)
+        · intro Jp hJp
+          sym =>
+            fsteps_nogrp
+            · ftactic => exact hfail m0 hm0
+            · ftactic =>
+                refine ⟨rfl, fun hlt => ?_⟩
+                have hscr_u := hscr_eq (ent.toNat + 2 + ua.toNat) (by omega)
+                rw [List.getElem?_eq_getElem (by omega)] at hscr_u
+                rw [← hscr_u]
+                have hc' := hc
+                simp only [show ent.toNat + ua.toNat + 2 =
+                  ent.toNat + 2 + ua.toNat by omega] at hc'
+                rw [hc']; rfl
+            · ftactic => exact ⟨rfl, fun hlt => absurd hlt (by rw [← hea_eq]; bv_omega)⟩
+
 public theorem kissat_congruence_match_xor_wp {Γ : Env}
     (hFind : Γ.Has "kissat_congruence_find" congFindSpec)
     (hSort : Γ.Has "kissat_sort_u32" sortU32Spec) :
     ∀ args m Q X,
       congMatchXorSpec args m Q X →
         Func.wp Γ kissat_congruence_match_xor_body args m Q X := by
-  rintro ⟨hp, ent, ua, _⟩ m0 Q X ⟨maxA, F_cur, h, vs, scr0, g_len, R,
+  rintro ⟨hp, ent, ua, raw, _⟩ m0 Q X ⟨maxA, F_cur, h, vs, scr0, g_len, R,
     _, hmaxv, hcv_le, hscap, hlen, hvals, hrepr, hcv2, hg_le, hscr_eq, hgat, htag,
-    hua_le, _, hm0, hQ⟩
+    hraw_false, hua_le, htmp_lt, hm0, hQ⟩
   unfold dimacsBound at hmaxv hscap
-  obtain ⟨lhs, mword, hlhs, hmword, hlhs_lt, hge_g, har_le, har_ge2, har_le4, hscr_len,
-    har_bv, hrhs, hxor⟩ := mh_xorMatch_gate_facts hgat htag
+  obtain ⟨lhs, mword, eff_arity, hlhs, hmword, hlhs_lt, hge_g, har_le, heff_le, heff_term,
+    har_bv, heff_rhs, hxor_ng⟩ := mh_xorMatch_gate_facts hgat htag
   have hrl : vs.repr.length = 2 * h.max_vars.toNat := hlen .repr (by decide)
   have hml : vs.min_clr.length = h.max_vars.toNat := hlen .min_clr (by decide)
   have htl : vs.tmp_lits.length = h.max_vars.toNat := hlen .tmp_lits (by decide)
   have hvl : vs.values.length = 2 * h.max_vars.toNat := hlen .values (by decide)
   have hsl : vs.scratch_buf.length = h.scratch_cap.toNat := hlen .scratch_buf (by decide)
+  have hscr_len : ent.toNat + 2 + congGateArity mword ≤ scr0.length := by
+    have hidx : ent.toNat + 2 + congGateArity mword - 1 < g_len := by omega
+    have hs := hscr_eq _ hidx
+    rw [List.getElem?_eq_getElem (by omega)] at hs
+    by_cases hl : ent.toNat + 2 + congGateArity mword ≤ scr0.length
+    · exact hl
+    · rw [List.getElem?_eq_none (by omega)] at hs; cases hs
   have hcv_u64 : h.cur_vars.toNat < 2 ^ 64 := h.cur_vars.isLt
   have hmword_buf : vs.scratch_buf[ent.toNat + 1]'(by omega) = mword := by
     apply Option.some.inj
     rw [← List.getElem?_eq_getElem (by omega), hscr_eq _ (by omega), hmword]
-  have hm0' : mxHeap h hp vs vs.repr vs.min_clr R m0 := by
-    dsimp only [mxHeap]; rw [← mx_arrSet0_eq]; exact hm0
-  clear hm0
+  rw [mx_arrSet0_eq] at hm0
   have hfail : ∀ (repr' mclr' : List (BitVec 32)) (m' : Mem 64),
       repr'.length = 2 * h.max_vars.toNat → mclr'.length = h.max_vars.toNat →
       CongReprInv F_cur (2 * h.cur_vars.toNat) repr' →
@@ -320,19 +467,55 @@ public theorem kissat_congruence_match_xor_wp {Γ : Env}
   dsimp only [Func.wp, kissat_congruence_match_xor_body]
   sym =>
     fsteps_nogrp
-    · ftactic => exact hfail vs.repr vs.min_clr m0 hrl hml hrepr hm0'
-    · ftactic => exact hfail vs.repr vs.min_clr m0 hrl hml hrepr hm0'
+    · ftactic => exact hfail vs.repr vs.min_clr m0 hrl hml hrepr hm0
+    · ftactic => exact hfail vs.repr vs.min_clr m0 hrl hml hrepr hm0
+    · ftactic => exact hfail vs.repr vs.min_clr m0 hrl hml hrepr hm0
+    · ftactic => exact hfail vs.repr vs.min_clr m0 hrl hml hrepr hm0
+    · ftactic => exact hfail vs.repr vs.min_clr m0 hrl hml hrepr hm0
+    · ftactic => exact hfail vs.repr vs.min_clr m0 hrl hml hrepr hm0
+    · ftactic => exact hfail vs.repr vs.min_clr m0 hrl hml hrepr hm0
     · ftactic =>
         have hua_ge2 : 2 ≤ ua.toNat := by bv_omega
         have hua_le4 : ua.toNat ≤ 4 := by bv_omega
-        clear hc
+        have hng : (mword &&& congGarbFlag) = 0#32 := by
+          unfold congGarbFlag
+          have hc_garb : vs.scratch_buf[ent.toNat + 1] &&& 67108864#32 = 0#32 := by assumption
+          rw [hmword_buf] at hc_garb
+          exact hc_garb
+        obtain ⟨heff_ge2, har_ge2, har_le4, hxor⟩ := hxor_ng hng
         have hm_mod : mword.toNat % 256 = congGateArity mword := by
           rw [show (256 : Nat) = 2 ^ 8 by rfl, ← Nat.and_two_pow_sub_one_eq_mod]
           simpa [BitVec.toNat_and] using har_bv
-        sym =>
-          fsteps_nogrp
-          · ftactic => exact hfail vs.repr vs.min_clr m0 hrl hml hrepr hm0'
-          · ftactic =>
+        have hua_ar : ua.toNat ≤ congGateArity mword := by
+          rw [hmword_buf, hm_mod] at hc; bv_omega
+        have hcv_bd : 2 * h.cur_vars.toNat < (0xFFFFFFFF#32).toNat := by
+          rw [show (0xFFFFFFFF#32).toNat = 4294967295 from rfl]; omega
+        exact mx_raw_true_wp hcv_bd hsl hg_le htl hcv_le hua_ge2 hua_le4 hua_le hua_ar
+          (by rw [hmword_buf]; exact har_bv)
+          hge_g hscr_len hlhs hlhs_lt hscr_eq heff_ge2 heff_le har_le4 heff_term heff_rhs hxor
+          htmp_lt hm0 (fun m' hm' => hfail vs.repr vs.min_clr m' hrl hml hrepr hm')
+          (fun m' hsound hm' => hQ lhs vs.repr vs.min_clr m' hrl hml hrepr
+            (fun _ => hsound) (by rw [mx_arrSet_eq]; exact hm'))
+    · ftactic =>
+              have hua_ge2 : 2 ≤ ua.toNat := by bv_omega
+              have hua_le4 : ua.toNat ≤ 4 := by bv_omega
+              have hng : (mword &&& congGarbFlag) = 0#32 := by
+                unfold congGarbFlag
+                have hc_garb : vs.scratch_buf[ent.toNat + 1] &&& 67108864#32 = 0#32 := by
+                  assumption
+                rw [hmword_buf] at hc_garb
+                exact hc_garb
+              obtain ⟨heff_ge2, har_ge2, har_le4, hxor⟩ := hxor_ng hng
+              have hm_mod : mword.toNat % 256 = congGateArity mword := by
+                rw [show (256 : Nat) = 2 ^ 8 by rfl, ← Nat.and_two_pow_sub_one_eq_mod]
+                simpa [BitVec.toNat_and] using har_bv
+              have hrhs := hraw_false hc
+              rw [hmword, Option.getD_some] at hrhs
+              have hcv_bd : 2 * h.cur_vars.toNat < (0xFFFFFFFF#32).toNat := by
+                rw [show (0xFFFFFFFF#32).toNat = 4294967295 from rfl]; omega
+              have heff_eq : eff_arity = congGateArity mword :=
+                mh_eff_eq_arity_of_all_lt hcv_bd heff_le heff_term hrhs
+              rw [heff_eq] at hxor
               refine wp_loop_group
                 (fun n xs mc => n = congGateArity mword - xs.snd.snd.fst.toNat ∧
                   xs.snd.snd.fst.toNat ≤ congGateArity mword ∧
@@ -602,6 +785,6 @@ public theorem kissat_congruence_match_xor_wp {Γ : Env}
                 exact hJ (congGateArity mword) (0#32, 0#32, 0#32, ()) m0
                   ⟨rfl, Nat.zero_le _, Nat.zero_le _, vs.repr, vs.min_clr, hrl, hml, hrepr,
                     Or.inl rfl, fun _ hh => absurd hh (Nat.not_lt_zero _),
-                    fun α _ => by simp [xorEvalList], hm0'⟩
+                    fun α _ => by simp [xorEvalList], hm0⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

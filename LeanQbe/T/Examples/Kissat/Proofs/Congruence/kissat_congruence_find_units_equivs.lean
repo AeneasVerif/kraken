@@ -6,8 +6,9 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_find_units_equivs
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_unit_fold
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_equiv_fold
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_eval_equiv
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_sort_u32
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
@@ -46,6 +47,7 @@ open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Clause
 open LeanQbe.T.Examples.Kissat.Spec.Watch
@@ -98,7 +100,7 @@ private def fueJnzF : Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
   | .jnz _ _ f => f
   | e => e
 
-private def fueAfterPrologue (hp cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64) :
+private def fueAfterPrologue (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64) :
     Expr Val Cont [Ty.bits 64] :=
   fueUnLoad64 pFlags <| fueUnLet64 0#64 <|
   fueUnLoad64 pTmp <| fueUnLet64 0#64 <|
@@ -108,11 +110,11 @@ private def fueAfterPrologue (hp cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVe
   fueUnLoad64 pWvec <| fueUnLet64 0#64 <|
   fueUnLet64 nl <| fueUnLet64 1#64 <|
   fueUnLoad64 cv <| fueUnLet64 0#64 <|
-  kissat_congruence_find_units_equivs_body Val Cont (hp, ())
+  kissat_congruence_find_units_equivs_body Val Cont (hp, (ctrl_off, ()))
 
-private def fuePass2Expr (hp cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64) :
+private def fuePass2Expr (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64) :
     Expr Val Cont [Ty.bits 64] :=
-  match fueAfterPrologue hp cv nl pWvec pWstk pLm pVals pTmp pFlags with
+  match fueAfterPrologue hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags with
   | .group (sig := [[Ty.bits 64]]) blks _ =>
     match blks ((fun _ _ => True), ()) with
     | .cons b1 .nil =>
@@ -123,10 +125,10 @@ private def fuePass2Expr (hp cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64
       | _ => .ret (.imm 0#64, ())
   | _ => .ret (.imm 0#64, ())
 
-private def fuePass2MarkExpr (hp cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64)
+private def fuePass2MarkExpr (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64)
     (Jp2_l : Cont [Ty.bits 64]) (v2 : BitVec 64) (lit2 : BitVec 32) (off0 end0 : BitVec 64) :
     Expr Val Cont [Ty.bits 64] :=
-  let e_v := match fuePass2Expr hp cv nl pWvec pWstk pLm pVals pTmp pFlags with
+  let e_v := match fuePass2Expr hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags with
     | .group (sig := [[Ty.bits 64]]) blks _ =>
       match blks (Jp2_l, ()) with
       | .cons b1 .nil => b1 (v2, ())
@@ -151,11 +153,11 @@ private def fuePass2MarkExpr (hp cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVe
     fueUnLet64 0#64 <| fueUnLet64 0#64 <| fueUnLet64 0#64 <| fueUnLet64 0#64 <|
     fueUnLet64 0#64 e_off
 
-private def fuePass2SceProj (hp cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64)
+private def fuePass2SceProj (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64)
     (Jp2_l : Cont [Ty.bits 64]) (v2 : BitVec 64) (lit2 : BitVec 32)
     (off0 end0 off1 nend : BitVec 64) (Jc_p2 : Cont [Ty.bits 64, Ty.bits 64]) :
     Expr Val Cont [Ty.bits 64] :=
-  let e_m := match fuePass2MarkExpr hp cv nl pWvec pWstk pLm pVals pTmp pFlags
+  let e_m := match fuePass2MarkExpr hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags
       Jp2_l v2 lit2 off0 end0 with
     | .group (sig := [[Ty.bits 64, .bool]]) blks _ =>
       match blks ((fun _ _ => True), ()) with
@@ -172,9 +174,9 @@ private def fuePass2SceProj (hp cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec
     fueUnLet64 0#64 <| fueUnLet64 0#64 <| fueUnLet64 0#64 <| fueUnLet64 0#64 <|
     fueUnLet64 0#64 e_off1
 
-private def fuePass1BodyExpr (hp cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64)
+private def fuePass1BodyExpr (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64)
     (Jp1 : Cont [Ty.bits 64]) (Jp2 : Cont []) (v1 : BitVec 64) : Expr Val Cont [Ty.bits 64] :=
-  match fueAfterPrologue hp cv nl pWvec pWstk pLm pVals pTmp pFlags with
+  match fueAfterPrologue hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags with
   | .group (sig := [[Ty.bits 64]]) blks _ =>
     match blks (Jp1, ()) with
     | .cons b1 .nil =>
@@ -183,11 +185,11 @@ private def fuePass1BodyExpr (hp cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVe
       | _ => .ret (.imm 0#64, ())
   | _ => .ret (.imm 0#64, ())
 
-private def fuePass1SgnExpr (hp cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64)
+private def fuePass1SgnExpr (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64)
     (Jp1 : Cont [Ty.bits 64]) (Jp2 : Cont []) (v1 : BitVec 64) (Jc1 : Cont []) :
     Expr Val Cont [Ty.bits 64] :=
-  let e_v := fueJnzT <| fueUnLetBool true <| fuePass1BodyExpr hp cv nl pWvec pWstk pLm pVals pTmp
-    pFlags Jp1 Jp2 v1
+  let e_v := fueJnzT <| fueUnLetBool true <|
+    fuePass1BodyExpr hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags Jp1 Jp2 v1
   let e_inc := fueJnzT <| fueUnLetBool true <| fueUnLoad64 0#64 <| fueUnLet64 0#64 e_v
   let e_fv := match e_inc with
     | .group (sig := [[]]) _ k => k (Jc1, ())
@@ -198,21 +200,49 @@ private def fuePass1SgnExpr (hp cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec
     fueUnLet8 0#8 <| fueUnLoad8 0#8 <| fueUnLet64 0#64 <| fueUnLet64 0#64 <|
     fueUnLet64 0#64 e_fl
 
+private theorem fue_sort_u32_tmp_ok {F_cur : List (List Nat)} {cv v2 n : Nat}
+    {tmp tmp' : List (BitVec 32)} (hn_le : n ≤ tmp.length)
+    (hperm : List.Perm (tmp'.take n) (tmp.take n))
+    (hold : ∀ k < n, (tmp[k]?.getD 0#32).toNat < 2 * cv ∧
+      LitEquiv (cnfOfClauses F_cur) (2 * v2) (tmp[k]?.getD 0#32).toNat) :
+    ∀ k < n, (tmp'[k]?.getD 0#32).toNat < 2 * cv ∧
+      LitEquiv (cnfOfClauses F_cur) (2 * v2) (tmp'[k]?.getD 0#32).toNat := by
+  intro k hk
+  have hk_take : k < (tmp'.take n).length := by
+    rw [hperm.length_eq, List.length_take]; omega
+  have hmem := hperm.mem_iff.mp (List.getElem_mem hk_take)
+  rw [List.mem_iff_getElem] at hmem
+  rcases hmem with ⟨j, hj, heq⟩
+  have hj_n : j < n := by rw [List.length_take] at hj; omega
+  have hlen' : n ≤ tmp'.length := by
+    have := hperm.length_eq
+    rw [List.length_take, List.length_take] at this
+    omega
+  have heq' : tmp'[k]? = tmp[j]? := by
+    rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)]
+    congr 1
+    simpa [List.getElem_take] using heq.symm
+  rw [heq']
+  exact hold j hj_n
+
 private theorem fue_p2_sce_wp (Γ : Env)
-    (hEquiv : Γ.Has "kissat_congruence_equiv_fold" congEquivFoldSpec)
-    {hp : BitVec 64} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    (hSort : Γ.Has "kissat_sort_u32" sortU32Spec)
+    (hEval : Γ.Has "kissat_congruence_eval_equiv" congEvalEquivSpec)
+    {hp ctrl_off : BitVec 64} {g_len ht_off ht_sz : Nat}
+    {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h hp2p : FullHdr} {vs0 vp2p : ArrVals} {v2 : BitVec 64}
     {off0 sz0 off1 sz1 : Nat}
     {off1_bv nend_bv nlits_bv off0_bv end0_bv : BitVec 64} {lit2_bv : BitVec 32}
     {lm' : List (BitVec 8)} {R : Mem 64 → Prop} {mm : Mem 64}
     {Q : Post [i64]} {X : XPost} {Jp2_l : Cont [i64]} {Jc_p2 : Cont [i64, i64]}
     (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      FueState F0 F_cur h h' vs0 vs' → (r = 1#64 ∨ r = 20#64) →
-      (r = 20#64 → F0.Unsat) →
+      FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h h' vs0 vs' →
+      (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (Eq (h'.At hp) ⋆ ArrSet h' congFindUnitsArrs vs' ⋆ R) m' → Q (r, ()) m')
-    (hJc_p2 : ∀ xs m, (∃ hst vst, FueState F0 F_cur h hst vs0 vst ∧
+    (hJc_p2 : ∀ xs m, (∃ hst vst,
+      FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hst vs0 vst ∧
       (Eq (hst.At hp) ⋆ ArrSet hst congFindUnitsArrs vst ⋆ R) m) → Jc_p2 xs m)
-    (hst2p : FueState F0 F_cur h hp2p vs0 vp2p)
+    (hst2p : FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hp2p vs0 vp2p)
     (hcfg2 : h.CfgEq hp2p)
     (hlit2_bv : lit2_bv.toNat = 2 * v2.toNat)
     (hlit2_lt : 2 * v2.toNat < 2 * hp2p.cur_vars.toNat)
@@ -228,8 +258,9 @@ private theorem fue_p2_sce_wp (Γ : Env)
     (hpref : FueMarkPrefix vp2p.watch_stk off0 (off0 + sz0) hp2p.max_vars.toNat
       hp2p.cur_vars.toNat (2 * v2.toNat) (fun l => v2.toNat < l / 2) F_cur lm')
     (hmm : (Eq (hp2p.At hp) ⋆ fue_watch_mem h vp2p lm' vp2p.tmp_lits ⋆ R) mm) :
-    wp Γ Q X (fuePass2SceProj hp h.cur_vars nlits_bv h.watch_vec h.watch_stk h.lit_mark
-      h.values h.tmp_lits h.flags Jp2_l v2 lit2_bv off0_bv end0_bv off1_bv nend_bv Jc_p2) mm := by
+    wp Γ Q X (fuePass2SceProj hp ctrl_off h.cur_vars nlits_bv h.watch_vec h.watch_stk
+      h.lit_mark h.values h.tmp_lits h.flags Jp2_l v2 lit2_bv off0_bv end0_bv
+      off1_bv nend_bv Jc_p2) mm := by
   have hmx2 := hst2p.coreSt.core.bounds.max_vars_lt
   have hwc2 := hst2p.coreSt.core.bounds.wcap_lt
   unfold dimacsBound at hmx2 hwc2
@@ -443,117 +474,140 @@ private theorem fue_p2_sce_wp (Γ : Env)
                                 (vp2p.watch_stk[ic2.toNat]'hic_len &&& 2147483647#32).toNat / 2
                               rw [hand_mod]; exact Nat.not_lt.mpr ‹_›), hmc2⟩
               · ftactic =>
-                  have hic_eq : ic2.toNat = off0 + sz0 := by rw [← hend0_bv]; omega
-                  rw [hic_eq] at hpref_c
-                  have hmc2_pack : (Eq (hp2p.At hp) ⋆
-                      ArrSet hp2p congFindUnitsArrs
-                        ((vp2p.set .lit_mark lm_c).set .tmp_lits tmp_s) ⋆
-                      R) mc2 := by
-                    rw [← ArrSet.congr_hdr hcfg2, ← fue_merge_watch]; exact hmc2
-                  have hst_c := fue_state_with_tmp_lm hst2p hlmc htmps (fueClear_done hpref_c)
-                  let I_eq : Tup Val [i64] → Mem 64 → Prop := fun xs meq =>
-                    ∃ heq veq, FueState F0 F_cur h heq vs0 veq ∧
-                      heq.cur_vars = hp2p.cur_vars ∧ veq.tmp_lits = tmp_s ∧
-                      xs.1.toNat ≤ mcnt.toNat ∧
-                      (Eq (heq.At hp) ⋆ ArrSet heq congFindUnitsArrs veq ⋆ R) meq
-                  refine wp_loop_inv I_eq (fun xs _ => mcnt.toNat - xs.1.toNat) ?_ ?_
-                  · intro Jeq hJeq
-                    sym =>
-                      fsteps
-                      ftactic => exact ⟨hp2p, _, hst_c, rfl, rfl, Nat.zero_le _, hmc2_pack⟩
-                  · rintro Jeq ⟨k, ⟨⟩⟩ meq ⟨heq, veq, hste, hcv_e, htmp_e, hk_le, hmeq⟩ iheq
+                  have hmc2_base := hmc2
+                  refine wp_join_group (ts := []) (fun _ ms => ∃ tmp_s',
+                    tmp_s'.length = hp2p.max_vars.toNat ∧
+                    (∀ k < mcnt.toNat,
+                      (tmp_s'[k]?.getD 0#32).toNat < 2 * hp2p.cur_vars.toNat ∧
+                      LitEquiv (cnfOfClauses F_cur) (2 * v2.toNat)
+                        (tmp_s'[k]?.getD 0#32).toNat) ∧
+                    (Eq (hp2p.At hp) ⋆ fue_watch_mem h vp2p lm_c tmp_s' ⋆ R) ms) ?_ ?_
+                  · rintro _ ⟨⟩ ms ⟨tmp_s', htmps', htmp_eq', hms⟩
                     rw [Blocks.get_here]
-                    rw [← ArrSet.congr_hdr hste.coreSt.hdr.cfg, fue_carve_watch] at hmeq
+                    have hic_eq : ic2.toNat = off0 + sz0 := by rw [← hend0_bv]; omega
+                    rw [hic_eq] at hpref_c
+                    have hmc2_pack : (Eq (hp2p.At hp) ⋆
+                        ArrSet hp2p congFindUnitsArrs
+                          ((vp2p.set .lit_mark lm_c).set .tmp_lits tmp_s') ⋆
+                        R) ms := by
+                      rw [← ArrSet.congr_hdr hcfg2, ← fue_merge_watch]; exact hms
+                    have hst_c := fue_state_with_tmp_lm hst2p hlmc htmps' (fueClear_done hpref_c)
+                    let I_eq : Tup Val [i64] → Mem 64 → Prop := fun xs meq =>
+                      ∃ heq veq,
+                        FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h heq vs0 veq ∧
+                        heq.cur_vars = hp2p.cur_vars ∧ veq.tmp_lits = tmp_s' ∧
+                        xs.1.toNat ≤ mcnt.toNat ∧
+                        (Eq (heq.At hp) ⋆ ArrSet heq congFindUnitsArrs veq ⋆ R) meq
+                    refine wp_loop_inv I_eq (fun xs _ => mcnt.toNat - xs.1.toNat) ?_ ?_
+                    · intro Jeq hJeq
+                      sym =>
+                        fsteps
+                        ftactic => exact ⟨hp2p, _, hst_c, rfl, rfl, Nat.zero_le _, hmc2_pack⟩
+                    · rintro Jeq ⟨k, ⟨⟩⟩ meq ⟨heq, veq, hste, hcv_e, htmp_e, hk_le, hmeq⟩ iheq
+                      rw [Blocks.get_here]
+                      rw [← ArrSet.congr_hdr hste.coreSt.hdr.cfg, fue_carve_watch] at hmeq
+                      sym =>
+                        fsteps_nogrp
+                        · ftactic =>
+                            have hk_lt : k.toNat < mcnt.toNat := by assumption
+                            have hveq_len := hste.coreSt.arr_lens .tmp_lits (by decide)
+                            change veq.tmp_lits.length = heq.max_vars.toNat at hveq_len
+                            have hmx_e : heq.max_vars = h.max_vars :=
+                              congrArg FullHdrCfg.max_vars hste.coreSt.hdr.cfg
+                            have hmx_p : hp2p.max_vars = h.max_vars :=
+                              congrArg FullHdrCfg.max_vars hst2p.coreSt.hdr.cfg
+                            have hktmp : k.toNat < veq.tmp_lits.length := by
+                              rw [hveq_len, hmx_e, ← hmx_p]; omega
+                            let ek := veq.tmp_lits[k.toNat]'hktmp
+                            have hek_eq : ek = tmp_s'[k.toNat]'(by omega) := by
+                              dsimp only [ek]; simp only [htmp_e]
+                            have ⟨hek_lt, hek_eqv⟩ := htmp_eq' k.toNat hk_lt
+                            rw [List.getElem?_eq_getElem (by omega), Option.getD_some,
+                              ← hek_eq] at hek_lt hek_eqv
+                            rw [← hcv_e] at hek_lt
+                            have hlit_lt_e : lit2_bv.toNat < 2 * heq.cur_vars.toNat := by
+                              rw [hlit2_bv, hcv_e]; exact hlit2_lt
+                            rw [← hlit2_bv] at hek_eqv
+                            sym =>
+                              fsteps_nogrp
+                              ftactic =>
+                                rw [← fue_carve_watch,
+                                  ArrSet.congr_hdr hste.coreSt.hdr.cfg] at hmeq
+                                refine fue_call_evalEquiv hEval hste hlit_lt_e hek_lt hek_eqv
+                                  hmeq fun r h' vs' m' hst' hcv htmp_keep hr2 hm_pack => ?_
+                                have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
+                                sym =>
+                                  fsteps_nogrp
+                                  · ftactic =>
+                                      exact hQ 20#64 h' vs' m' hst' (Or.inr rfl)
+                                        (fun _ => hr2 (by assumption)) hm_pack
+                                  · ftactic => rw [hk1]; omega
+                                  · ftactic =>
+                                      exact ⟨h', vs', hst', by rw [hcv, hcv_e],
+                                        htmp_keep.trans htmp_e, by rw [hk1]; omega, hm_pack⟩
+                        · ftactic =>
+                            rw [← fue_carve_watch, ArrSet.congr_hdr hste.coreSt.hdr.cfg] at hmeq
+                            exact ⟨heq, veq, hste, hmeq⟩
+                        · ftactic =>
+                            rw [← fue_carve_watch, ArrSet.congr_hdr hste.coreSt.hdr.cfg] at hmeq
+                            exact ⟨heq, veq, hste, hmeq⟩
+                  · intro Jsort hJsort
+                    unfold fue_watch_mem at hmc2_base
+                    let R_sort : Mem 64 → Prop :=
+                      Eq (hp2p.At hp) ⋆
+                        ArrSet h (List.filter (fun x => decide ¬x ∈ fueWatchTags)
+                          congFindUnitsArrs) vp2p ⋆
+                        array (t := i8) h.lit_mark lm_c ⋆
+                        array (t := i32) h.watch_stk vp2p.watch_stk ⋆
+                        array (t := i32) h.watch_vec vp2p.watch_vec ⋆ R
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have hk_lt : k.toNat < mcnt.toNat := by assumption
-                          have hveq_len := hste.coreSt.arr_lens .tmp_lits (by decide)
-                          change veq.tmp_lits.length = heq.max_vars.toNat at hveq_len
-                          have hmx_e : heq.max_vars = h.max_vars :=
-                            congrArg FullHdrCfg.max_vars hste.coreSt.hdr.cfg
-                          have hmx_p : hp2p.max_vars = h.max_vars :=
-                            congrArg FullHdrCfg.max_vars hst2p.coreSt.hdr.cfg
-                          have hktmp : k.toNat < veq.tmp_lits.length := by
-                            rw [hveq_len, hmx_e, ← hmx_p]; omega
-                          let ek := veq.tmp_lits[k.toNat]'hktmp
-                          have hek_eq : ek = tmp_s[k.toNat]'(by omega) := by
-                            dsimp only [ek]; simp only [htmp_e]
-                          have ⟨hek_lt, hek_eqv⟩ := htmp_eq k.toNat hk_lt
-                          rw [List.getElem?_eq_getElem (by omega), Option.getD_some,
-                            ← hek_eq] at hek_lt hek_eqv
-                          rw [← hcv_e] at hek_lt
-                          have hlit_lt_e : lit2_bv.toNat < 2 * heq.cur_vars.toNat := by
-                            rw [hlit2_bv, hcv_e]; exact hlit2_lt
-                          rw [← hlit2_bv] at hek_eqv
-                          sym =>
-                            fsteps_nogrp
-                            ftactic =>
-                              rw [← fue_carve_watch, ArrSet.congr_hdr hste.coreSt.hdr.cfg] at hmeq
-                              have hmeq_ef : (Eq (heq.At hp) ⋆ ArrSet heq congEquivFoldArrs veq ⋆
-                                  (ArrSet heq (congFindUnitsArrs.filter (· ∉ congEquivFoldArrs))
-                                    veq ⋆ R)) meq := by
-                                rw [fue_carve_equivFold] at hmeq; exact sep_cast hmeq (by ac_rfl)
-                              c0_hcall hEquiv
-                              refine ⟨F0, F_cur, heq, veq, _,
-                                fun t ht => hste.coreSt.arr_lens t
-                                  (congEquivFoldArrs_sub_findUnits ht),
-                                hste.coreSt.core, hste.coreSt.repr_inv, hlit_lt_e, hek_lt, hek_eqv,
-                                hmeq_ef, ?_⟩
-                              intro r h' vs_ef m' hcfg hlen_ef hcore_ef hcv hfu hal htl hmc hex hdel
-                                hd har hrepr _ hr2 hm'
-                              have hhdr : UnitHdrFrame heq h' :=
-                                ⟨hcfg, hcv, hfu, hal, htl, hmc, hex, hdel, hd⟩
-                              let vs' := cgOverlay congEquivFoldArrs vs_ef veq
-                              have hst' :=
-                                fue_state_of_equivFold hste hhdr hlen_ef hcore_ef har hrepr
-                              have htmp_keep : vs'.tmp_lits = veq.tmp_lits := by
-                                change (cgOverlay congEquivFoldArrs vs_ef veq).get .tmp_lits =
-                                  veq.get .tmp_lits
-                                exact cgOverlay_not_mem (a := .tmp_lits) (by decide)
-                              have hm_pack : (Eq (h'.At hp) ⋆ ArrSet h' congFindUnitsArrs vs' ⋆ R)
-                                  m' := by
-                                have hrest : ArrSet heq
-                                    (congFindUnitsArrs.filter (· ∉ congEquivFoldArrs)) veq =
-                                    ArrSet h' (congFindUnitsArrs.filter (· ∉ congEquivFoldArrs))
-                                      veq :=
-                                  ArrSet.congr_hdr hcfg
-                                rw [cgOverlay_arrSet congEquivFoldArrs_sub_findUnits
-                                  congFindUnitsArrs_nodup (by decide), ← hrest]
-                                exact sep_cast hm' (by ac_rfl)
-                              have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic =>
-                                    exact hQ 20#64 h' vs' m' hst' (Or.inr rfl)
-                                      (fun _ => hr2 (by assumption)) hm_pack
-                                · ftactic => rw [hk1]; omega
-                                · ftactic =>
-                                    exact ⟨h', vs', hst', by rw [hcv, hcv_e],
-                                      htmp_keep.trans htmp_e, by rw [hk1]; omega, hm_pack⟩
+                          c0_hcall hSort
+                          have hmc_tr : (mcnt.setWidth 32).toNat = mcnt.toNat :=
+                            Dense.bv64_setWidth32_toNat (by omega)
+                          refine ⟨tmp_s, R_sort, by rw [hmc_tr, htmps]; omega, ?_, ?_⟩
+                          · dsimp only [R_sort]
+                            exact sep_cast hmc2_base (by
+                              simp only [sep_assoc]
+                              rw [← sep_assoc (array (t := i8) h.lit_mark lm_c)
+                                (array (t := i32) h.tmp_lits tmp_s),
+                                sep_comm (array (t := i8) h.lit_mark lm_c)]
+                              ac_rfl)
+                          · intro tmp_s' m' hlen' hperm' _ hm'
+                            rw [hmc_tr] at hperm'
+                            dsimp only [R_sort] at hm'
+                            sym =>
+                              fsteps_nogrp
+                              ftactic =>
+                                exact ⟨tmp_s', by rw [hlen', htmps],
+                                  fue_sort_u32_tmp_ok (by omega) hperm' htmp_eq,
+                                  sep_cast hm' (by ac_rfl)⟩
                       · ftactic =>
-                          rw [← fue_carve_watch, ArrSet.congr_hdr hste.coreSt.hdr.cfg] at hmeq
-                          exact ⟨heq, veq, hste, hmeq⟩
+                          exact ⟨tmp_s, htmps, htmp_eq, sep_cast hmc2_base (by ac_rfl)⟩
                       · ftactic =>
-                          rw [← fue_carve_watch, ArrSet.congr_hdr hste.coreSt.hdr.cfg] at hmeq
-                          exact ⟨heq, veq, hste, hmeq⟩
+                          exact ⟨tmp_s, htmps, htmp_eq, sep_cast hmc2_base (by ac_rfl)⟩
 
 private theorem fue_p2_mark_wp (Γ : Env)
-    (hEquiv : Γ.Has "kissat_congruence_equiv_fold" congEquivFoldSpec)
-    {hp : BitVec 64} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    (hSort : Γ.Has "kissat_sort_u32" sortU32Spec)
+    (hEval : Γ.Has "kissat_congruence_eval_equiv" congEvalEquivSpec)
+    {hp ctrl_off : BitVec 64} {g_len ht_off ht_sz : Nat}
+    {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h hp2p : FullHdr} {vs0 vp2p : ArrVals} {v2 : BitVec 64}
     {off0 sz0 off1 sz1 : Nat} {off0_bv end0_bv nlits_bv : BitVec 64} {lit2_bv : BitVec 32}
     {R : Mem 64 → Prop} {mp2 : Mem 64} {Q : Post [i64]} {X : XPost} {Jp2_l : Cont [i64]}
     (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      FueState F0 F_cur h h' vs0 vs' → (r = 1#64 ∨ r = 20#64) →
-      (r = 20#64 → F0.Unsat) →
+      FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h h' vs0 vs' →
+      (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (Eq (h'.At hp) ⋆ ArrSet h' congFindUnitsArrs vs' ⋆ R) m' → Q (r, ()) m')
     (ihp2 : ∀ (ys : Tup Val [i64]) (m' : Mem 64),
       h.cur_vars.toNat - ys.1.toNat < h.cur_vars.toNat - v2.toNat →
-      (∃ hp2q vp2q, FueState F0 F_cur h hp2q vs0 vp2q ∧ ys.1.toNat ≤ hp2q.cur_vars.toNat ∧
+      (∃ hp2q vp2q,
+        FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hp2q vs0 vp2q ∧
+        ys.1.toNat ≤ hp2q.cur_vars.toNat ∧
         (Eq (hp2q.At hp) ⋆ ArrSet hp2q congFindUnitsArrs vp2q ⋆ R) m') →
       Jp2_l ys m')
-    (hst2p : FueState F0 F_cur h hp2p vs0 vp2p)
+    (hst2p : FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hp2p vs0 vp2p)
     (hcfg2 : h.CfgEq hp2p)
     (hv2_lt_h : v2.toNat < h.cur_vars.toNat)
     (hv2_shl_eq : (v2 <<< (1 : Nat)) = BitVec.ofNat 64 (2 * v2.toNat))
@@ -573,7 +627,7 @@ private theorem fue_p2_mark_wp (Γ : Env)
     (hsl2_1 : DenseWatchSliceOk F_cur hp2p.cur_vars.toNat hp2p.arena_len.toNat
       vp2p.arena vp2p.watch_stk (2 * v2.toNat + 1) off1 sz1)
     (hmp2p_w : (Eq (hp2p.At hp) ⋆ fue_watch_mem h vp2p vp2p.lit_mark vp2p.tmp_lits ⋆ R) mp2) :
-    wp Γ Q X (fuePass2MarkExpr hp h.cur_vars nlits_bv h.watch_vec h.watch_stk h.lit_mark
+    wp Γ Q X (fuePass2MarkExpr hp ctrl_off h.cur_vars nlits_bv h.watch_vec h.watch_stk h.lit_mark
       h.values h.tmp_lits h.flags Jp2_l v2 lit2_bv off0_bv end0_bv) mp2 := by
   have hmx2 := hst2p.coreSt.core.bounds.max_vars_lt
   have hwc2 := hst2p.coreSt.core.bounds.wcap_lt
@@ -595,7 +649,7 @@ private theorem fue_p2_mark_wp (Γ : Env)
     rw [cg_bv32_xor1_eq_litNeg]; change lit2_bv.toNat ^^^ 1 = _
     rw [hlit2_nat, fue_two_mul_xor_one]
   let P_st : Tup Val [] → Mem 64 → Prop := fun _ mst =>
-    ∃ hst vst, FueState F0 F_cur h hst vs0 vst ∧
+    ∃ hst vst, FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hst vs0 vst ∧
       (Eq (hst.At hp) ⋆ ArrSet hst congFindUnitsArrs vst ⋆ R) mst
   unfold fuePass2MarkExpr fuePass2Expr fueAfterPrologue
     fueUnLoad64 fueUnLoad32 fueUnLoad8 fueUnLet64 fueUnLet32 fueUnLet8 fueUnLetBool fueJnzT fueJnzF
@@ -705,7 +759,7 @@ private theorem fue_p2_mark_wp (Γ : Env)
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  exact fue_p2_sce_wp (Jp2_l := Jp2_l) (lit2_bv := lit2_bv) Γ hEquiv hQ
+                  exact fue_p2_sce_wp (Jp2_l := Jp2_l) (lit2_bv := lit2_bv) Γ hSort hEval hQ
                     (fun xs m ⟨hst, vst, hst_s, hm_s⟩ =>
                       hJc_p2 xs m ⟨hst, vst, hst_s, hm_s⟩)
                     hst2p hcfg2 hlit2_nat (by omega)
@@ -722,23 +776,28 @@ private theorem fue_p2_mark_wp (Γ : Env)
                     hmm_pack⟩
 
 private theorem fue_p2_wp (Γ : Env)
-    (hEquiv : Γ.Has "kissat_congruence_equiv_fold" congEquivFoldSpec)
-    {hp : BitVec 64} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    (hSort : Γ.Has "kissat_sort_u32" sortU32Spec)
+    (hEval : Γ.Has "kissat_congruence_eval_equiv" congEvalEquivSpec)
+    {hp ctrl_off : BitVec 64} {g_len ht_off ht_sz : Nat}
+    {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h hp2 : FullHdr} {vs0 vp2 : ArrVals} {R : Mem 64 → Prop} {mp2_0 : Mem 64}
     {Q : Tup Val [i64] → Mem 64 → Prop} {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
     (hQ : ∀ r h' vs' m',
-      FueState F0 F_cur h h' vs0 vs' → (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h h' vs0 vs' →
+      (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (Eq (h'.At hp) ⋆ ArrSet h' congFindUnitsArrs vs' ⋆ R) m' → Q (r, ()) m')
-    (hst2 : FueState F0 F_cur h hp2 vs0 vp2)
+    (hst2 : FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hp2 vs0 vp2)
     (hmp2 : (Eq (hp2.At hp) ⋆ ArrSet hp2 congFindUnitsArrs vp2 ⋆ R) mp2_0) :
-    wp Γ Q X (fuePass2Expr hp h.cur_vars (h.cur_vars <<< (1 : Nat))
+    wp Γ Q X (fuePass2Expr hp ctrl_off h.cur_vars (h.cur_vars <<< (1 : Nat))
       h.watch_vec h.watch_stk h.lit_mark h.values h.tmp_lits h.flags) mp2_0 := by
   unfold fuePass2Expr fueAfterPrologue fueUnLoad64 fueUnLet64
   let I_p2 : Tup Val [i64] → Mem 64 → Prop := fun xs mp2 =>
-    ∃ hp2p vp2p, FueState F0 F_cur h hp2p vs0 vp2p ∧ xs.1.toNat ≤ hp2p.cur_vars.toNat ∧
+    ∃ hp2p vp2p,
+      FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hp2p vs0 vp2p ∧
+      xs.1.toNat ≤ hp2p.cur_vars.toNat ∧
       (Eq (hp2p.At hp) ⋆ ArrSet hp2p congFindUnitsArrs vp2p ⋆ R) mp2
   let P_st : Tup Val [] → Mem 64 → Prop := fun _ mst =>
-    ∃ hst vst, FueState F0 F_cur h hst vs0 vst ∧
+    ∃ hst vst, FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hst vs0 vst ∧
       (Eq (hst.At hp) ⋆ ArrSet hst congFindUnitsArrs vst ⋆ R) mst
   refine wp_loop_inv I_p2 (fun xs _ => h.cur_vars.toNat - xs.1.toNat) ?_ ?_
   · intro Jp2_l hJp2_l
@@ -750,8 +809,8 @@ private theorem fue_p2_wp (Γ : Env)
     · rintro _ ⟨⟩ me ⟨he, ve, hste, hme⟩
       rw [Blocks.get_here]
       let P_ret : Tup Val [i64] → Mem 64 → Prop := fun xs mf =>
-        ∃ hf vf, FueState F0 F_cur h hf vs0 vf ∧ (xs.1 = 1#64 ∨ xs.1 = 20#64) ∧
-          (xs.1 = 20#64 → F0.Unsat) ∧
+        ∃ hf vf, FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hf vs0 vf ∧
+          (xs.1 = 1#64 ∨ xs.1 = 20#64) ∧ (xs.1 = 20#64 → F0.Unsat) ∧
           (Eq (hf.At hp) ⋆ ArrSet hf congFindUnitsArrs vf ⋆ R) mf
       refine wp_join_group (ts := [i64]) P_ret ?_ ?_
       · rintro _ ⟨r, ⟨⟩⟩ mf ⟨hf, vf, hstf, hr, h20, hmf⟩
@@ -917,7 +976,7 @@ private theorem fue_p2_wp (Γ : Env)
                           sym =>
                             fsteps_nogrp
                             ftactic =>
-                              exact fue_p2_mark_wp Γ hEquiv hQ
+                              exact fue_p2_mark_wp Γ hSort hEval hQ
                                 (fun ys m' hdec hy => ihp2 ys m' hdec hy)
                                 hst2p hcfg2 ‹BitVec.toNat v2 < h.cur_vars.toNat›
                                 hv2_shl_eq rfl hoff0_eq hend0_bv hnl_eq hnl_toNat
@@ -930,29 +989,33 @@ private theorem fue_p2_wp (Γ : Env)
 private theorem fue_p1_sgn_wp (Γ : Env)
     (hAddUnit : Γ.Has "kissat_assign_unit" assignUnitSpec)
     (hUnit : Γ.Has "kissat_congruence_unit_fold" congUnitFoldSpec)
-    {hp : BitVec 64} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp ctrl_off : BitVec 64} {g_len ht_off ht_sz : Nat}
+    {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h hp1 : FullHdr} {vs0 vp1 : ArrVals} {v1 : BitVec 64}
     {R : Mem 64 → Prop} {mp1 : Mem 64}
     {Q : Post [i64]} {X : XPost} {Jp1 : Cont [i64]} {Jp2 : Cont []} {Jc1 : Cont []}
     (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      FueState F0 F_cur h h' vs0 vs' → (r = 1#64 ∨ r = 20#64) →
-      (r = 20#64 → F0.Unsat) →
+      FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h h' vs0 vs' →
+      (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (Eq (h'.At hp) ⋆ ArrSet h' congFindUnitsArrs vs' ⋆ R) m' → Q (r, ()) m')
     (ihp1 : ∀ (ys : Tup Val [i64]) (m' : Mem 64),
       h.cur_vars.toNat - ys.1.toNat < h.cur_vars.toNat - v1.toNat →
-      (∃ hp1q vp1q, FueState F0 F_cur h hp1q vs0 vp1q ∧ ys.1.toNat ≤ hp1q.cur_vars.toNat ∧
+      (∃ hp1q vp1q,
+        FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hp1q vs0 vp1q ∧
+        ys.1.toNat ≤ hp1q.cur_vars.toNat ∧
         (Eq (hp1q.At hp) ⋆ ArrSet hp1q congFindUnitsArrs vp1q ⋆ R) m') →
       Jp1 ys m')
-    (hst1 : FueState F0 F_cur h hp1 vs0 vp1)
+    (hst1 : FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hp1 vs0 vp1)
     (hv1_lt_h : v1.toNat < h.cur_vars.toNat)
     (hmp1 : (Eq (hp1.At hp) ⋆ ArrSet hp1 congFindUnitsArrs vp1 ⋆ R) mp1) :
-    wp Γ Q X (fuePass1SgnExpr hp h.cur_vars (h.cur_vars <<< (1 : Nat))
+    wp Γ Q X (fuePass1SgnExpr hp ctrl_off h.cur_vars (h.cur_vars <<< (1 : Nat))
       h.watch_vec h.watch_stk h.lit_mark h.values h.tmp_lits h.flags Jp1 Jp2 v1 Jc1) mp1 := by
   let I_sgn : Tup Val [i64] → Mem 64 → Prop := fun xs ms =>
-    ∃ hs vs_s, FueState F0 F_cur h hs vs0 vs_s ∧ xs.1.toNat ≤ 2 ∧
+    ∃ hs vs_s, FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hs vs0 vs_s ∧
+      xs.1.toNat ≤ 2 ∧
       (Eq (hs.At hp) ⋆ ArrSet hs congFindUnitsArrs vs_s ⋆ R) ms
   let P_st : Tup Val [] → Mem 64 → Prop := fun _ mst =>
-    ∃ hst vst, FueState F0 F_cur h hst vs0 vst ∧
+    ∃ hst vst, FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hst vs0 vst ∧
       (Eq (hst.At hp) ⋆ ArrSet hst congFindUnitsArrs vst ⋆ R) mst
   unfold fuePass1SgnExpr fuePass1BodyExpr fueAfterPrologue
     fueUnLoad64 fueUnLoad32 fueUnLoad8 fueUnLet64 fueUnLet32 fueUnLet8 fueUnLetBool fueJnzT fueJnzF
@@ -1343,25 +1406,29 @@ private theorem fue_p1_sgn_wp (Γ : Env)
 private theorem fue_p1_wp (Γ : Env)
     (hAddUnit : Γ.Has "kissat_assign_unit" assignUnitSpec)
     (hUnit : Γ.Has "kissat_congruence_unit_fold" congUnitFoldSpec)
-    {hp : BitVec 64} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp ctrl_off : BitVec 64} {g_len ht_off ht_sz : Nat}
+    {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h hp1 : FullHdr} {vs0 vp1 : ArrVals} {v1 : BitVec 64}
     {R : Mem 64 → Prop} {mp1 : Mem 64}
     {Q : Post [i64]} {X : XPost} {Jp1 : Cont [i64]} {Jp2 : Cont []}
     (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      FueState F0 F_cur h h' vs0 vs' → (r = 1#64 ∨ r = 20#64) →
-      (r = 20#64 → F0.Unsat) →
+      FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h h' vs0 vs' →
+      (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (Eq (h'.At hp) ⋆ ArrSet h' congFindUnitsArrs vs' ⋆ R) m' → Q (r, ()) m')
     (ihp1 : ∀ (ys : Tup Val [i64]) (m' : Mem 64),
       h.cur_vars.toNat - ys.1.toNat < h.cur_vars.toNat - v1.toNat →
-      (∃ hp1q vp1q, FueState F0 F_cur h hp1q vs0 vp1q ∧ ys.1.toNat ≤ hp1q.cur_vars.toNat ∧
+      (∃ hp1q vp1q,
+        FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hp1q vs0 vp1q ∧
+        ys.1.toNat ≤ hp1q.cur_vars.toNat ∧
         (Eq (hp1q.At hp) ⋆ ArrSet hp1q congFindUnitsArrs vp1q ⋆ R) m') →
       Jp1 ys m')
-    (hJp2 : ∀ xs m, (∃ hst vst, FueState F0 F_cur h hst vs0 vst ∧
+    (hJp2 : ∀ xs m, (∃ hst vst,
+      FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hst vs0 vst ∧
       (Eq (hst.At hp) ⋆ ArrSet hst congFindUnitsArrs vst ⋆ R) m) → Jp2 xs m)
-    (hst1 : FueState F0 F_cur h hp1 vs0 vp1)
+    (hst1 : FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hp1 vs0 vp1)
     (_hv1_le : v1.toNat ≤ hp1.cur_vars.toNat)
     (hmp1 : (Eq (hp1.At hp) ⋆ ArrSet hp1 congFindUnitsArrs vp1 ⋆ R) mp1) :
-    wp Γ Q X (fuePass1BodyExpr hp h.cur_vars (h.cur_vars <<< (1 : Nat))
+    wp Γ Q X (fuePass1BodyExpr hp ctrl_off h.cur_vars (h.cur_vars <<< (1 : Nat))
       h.watch_vec h.watch_stk h.lit_mark h.values h.tmp_lits h.flags Jp1 Jp2 v1) mp1 := by
   have hmxs := hst1.coreSt.core.bounds.max_vars_lt
   unfold dimacsBound at hmxs
@@ -1372,7 +1439,7 @@ private theorem fue_p1_wp (Γ : Env)
   have hval_len : vp1.values.length = 2 * hp1.max_vars.toNat :=
     hst1.coreSt.arr_lens .values (by decide)
   let P_st : Tup Val [] → Mem 64 → Prop := fun _ mst =>
-    ∃ hst vst, FueState F0 F_cur h hst vs0 vst ∧
+    ∃ hst vst, FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hst vs0 vst ∧
       (Eq (hst.At hp) ⋆ ArrSet hst congFindUnitsArrs vst ⋆ R) mst
   unfold fuePass1BodyExpr fueAfterPrologue fueUnLoad64 fueUnLet64
   sym =>
@@ -1416,16 +1483,21 @@ private theorem fue_p1_wp (Γ : Env)
 public theorem kissat_congruence_find_units_equivs_wp (Γ : Env)
     (hAddUnit : Γ.Has "kissat_assign_unit" assignUnitSpec)
     (hUnit : Γ.Has "kissat_congruence_unit_fold" congUnitFoldSpec)
-    (hEquiv : Γ.Has "kissat_congruence_equiv_fold" congEquivFoldSpec) :
+    (hSort : Γ.Has "kissat_sort_u32" sortU32Spec)
+    (hEval : Γ.Has "kissat_congruence_eval_equiv" congEvalEquivSpec) :
     ∀ a m Q X, congFindUnitsEquivsSpec a m Q X →
       Func.wp Γ kissat_congruence_find_units_equivs_body a m Q X := by
-  rintro ⟨hp, ⟨⟩⟩ m0 Q X ⟨F0, F_cur, h, vs, R, hlen, hdc, hlm, hrepr, hm0, hQ⟩
-  have hst0 : FueState F0 F_cur h h vs vs := ⟨cg_coreState_init hlen hdc hrepr, hlm⟩
+  rintro ⟨hp, ctrl_off, ⟨⟩⟩ m0 Q X
+    ⟨F0, F_cur, h, vs, g_len, ht_off, ht_sz, R, hlen, hdc, hlm, hrepr, hqctx, hm0, hQ⟩
+  have hst0 : FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h h vs vs :=
+    ⟨cg_coreState_init hlen hdc hrepr, hlm,
+     fue_queuePreserved_init (hlen .scratch_buf (by decide)) hqctx⟩
   let I_p1 : Tup Val [i64] → Mem 64 → Prop := fun xs mp1 =>
-    ∃ hp1 vp1, FueState F0 F_cur h hp1 vs vp1 ∧ xs.1.toNat ≤ hp1.cur_vars.toNat ∧
+    ∃ hp1 vp1, FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hp1 vs vp1 ∧
+      xs.1.toNat ≤ hp1.cur_vars.toNat ∧
       (Eq (hp1.At hp) ⋆ ArrSet hp1 congFindUnitsArrs vp1 ⋆ R) mp1
   let P_st : Tup Val [] → Mem 64 → Prop := fun _ mst =>
-    ∃ hst vst, FueState F0 F_cur h hst vs vst ∧
+    ∃ hst vst, FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h hst vs vst ∧
       (Eq (hst.At hp) ⋆ ArrSet hst congFindUnitsArrs vst ⋆ R) mst
   unfold Func.wp kissat_congruence_find_units_equivs_body
   sym =>
@@ -1440,7 +1512,7 @@ public theorem kissat_congruence_find_units_equivs_wp (Γ : Env)
         refine wp_join_group (ts := []) P_st ?_ ?_
         · rintro _ ⟨⟩ mp2_0 ⟨hp2, vp2, hst2, hmp2⟩
           rw [Blocks.get_here]
-          exact fue_p2_wp Γ hEquiv (fun _ _ _ _ hst hr h20 hm => fue_finish hst hr h20 hm hQ)
+          exact fue_p2_wp Γ hSort hEval (fun _ _ _ _ hst hr h20 hm => fue_finish hst hr h20 hm hQ)
             hst2 hmp2
         · intro Jp2 hJp2
           exact fue_p1_wp Γ hAddUnit hUnit

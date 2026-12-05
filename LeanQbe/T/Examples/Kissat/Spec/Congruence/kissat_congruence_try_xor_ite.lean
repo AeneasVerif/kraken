@@ -33,7 +33,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
     let g_cap : BitVec 64 := g_len_cap >>> 32
     ∃ (maxA : Nat) (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
       (R : Mem 64 → Prop),
-      2 ≤ maxA ∧ maxA ≤ 64 ∧
+      2 ≤ maxA ∧ maxA ≤ congAndArityMax ∧
       DenseHdrBounds h ∧ CongCapBounds h ∧ ArrLensOk h congHasClauseKArrs vs ∧
       ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧

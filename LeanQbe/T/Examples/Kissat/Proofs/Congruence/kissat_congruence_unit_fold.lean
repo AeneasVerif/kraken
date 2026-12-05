@@ -241,7 +241,7 @@ public theorem kissat_congruence_unit_fold_wp (Γ : Env)
                       cg_assignUnitOk_of_core hst0.core.bounds
                         (fun a ha => hlen a (assignUnitArrs_sub_unitFold ha)) hst0.core.witness,
                       fun _ => hent_lit, hm_au, ?_⟩
-                    intro ok te1 prop1 cl1 unass1 unfl1 inc1 ta1 ba1 hl1 qsi1 qss1
+                    intro ok te1 prop1 cl1 unass1 unfl1 inc1 ta1 ba1 hl1 qsi1 qss1 qf1 ql1
                       vs1 m1 h1 hpost1 hm1
                     clear hm0 hm_au
                     have hst1 := cg_coreState_of_assignUnit hst0 hpost1

@@ -19,6 +19,7 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Congruence
 
 open Std.Sat
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
@@ -44,6 +45,10 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
         g_len ht_off.toNat ht_sz.toNat ∧
       CongCtrlLayout h vs.scratch_buf g_len ctrl_off.toNat occ_bkt bkt_off tail_off
         inq_off q_off ht_off.toNat ht_sz.toNat ∧
+      let mode := vs.scratch_buf[ctrl_off.toNat + 10]?.getD 0#32
+      let dst := vs.scratch_buf[ctrl_off.toNat + 11]?.getD 0#32
+      ((mode ≠ 0xFFFFFFFF#32 ∧ mode ≠ 0xFFFFFFFE#32 ∧ mode ≠ 0xFFFFFFFD#32) →
+        dst.toNat < 2 * h.cur_vars.toNat ∧ LitEquiv (cnfOfClauses F_cur) mode.toNat dst.toNat) ∧
       (Eq (h.At hp) ⋆ ArrSet h congEvalGateArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         h.CfgEq h' → ArrLensOk h' congEvalGateArrs vs' →
@@ -60,23 +65,25 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
           vs'.scratch_buf[idx]? = scr0[idx]?) →
         CongGateSeqOk maxA F_cur h'.cur_vars.toNat vs'.scratch_buf g_len 0 →
         congGateStride (vs'.scratch_buf[g.toNat + 1]?.getD 0#32) = stride0 →
+        congGateArity (vs'.scratch_buf[g.toNat + 1]?.getD 0#32) ≤
+          congGateArity (scr0[g.toNat + 1]?.getD 0#32) →
         CongHtInv maxA F_cur h'.cur_vars.toNat vs'.scratch_buf vs'.scratch_buf
           g_len ht_off.toNat ht_sz.toNat →
         CongCtrlLayout h' vs'.scratch_buf g_len ctrl_off.toNat occ_bkt bkt_off tail_off
           inq_off q_off ht_off.toNat ht_sz.toNat →
-        ((r &&& 2#64) = 0#64 →
-          vs'.scratch_buf[ctrl_off.toNat + 4]? = vs.scratch_buf[ctrl_off.toNat + 4]? ∧
-          vs'.scratch_buf[ctrl_off.toNat + 8]? = vs.scratch_buf[ctrl_off.toNat + 8]? ∧
-          vs'.scratch_buf[ctrl_off.toNat + 9]? = some (BitVec.ofNat 32 tail_off) ∧
-          vs'.scratch_buf[ctrl_off.toNat + 10]? = vs.scratch_buf[ctrl_off.toNat + 10]? ∧
-          vs'.scratch_buf[ctrl_off.toNat + 11]? = vs.scratch_buf[ctrl_off.toNat + 11]? ∧
-          (∀ idx < h.scratch_cap.toNat, idx < ht_off.toNat →
-            (idx < g.toNat ∨ g.toNat + 2 + stride0 ≤ idx) →
-            idx ≠ ctrl_off.toNat + 5 →
-            ¬ (q_off ≤ idx ∧ idx < q_off + occ_bkt) →
-            ¬ (inq_off ≤ idx ∧ idx < inq_off + congInqWords h.cur_vars.toNat) →
-            vs'.scratch_buf[idx]? = vs.scratch_buf[idx]?)) →
+        vs'.scratch_buf[ctrl_off.toNat + 4]? = vs.scratch_buf[ctrl_off.toNat + 4]? ∧
+        vs'.scratch_buf[ctrl_off.toNat + 8]? = vs.scratch_buf[ctrl_off.toNat + 8]? ∧
+        vs'.scratch_buf[ctrl_off.toNat + 9]? = some (BitVec.ofNat 32 tail_off) ∧
+        vs'.scratch_buf[ctrl_off.toNat + 10]? = vs.scratch_buf[ctrl_off.toNat + 10]? ∧
+        vs'.scratch_buf[ctrl_off.toNat + 11]? = vs.scratch_buf[ctrl_off.toNat + 11]? ∧
+        (∀ idx < h.scratch_cap.toNat, idx < ht_off.toNat →
+          (idx < g.toNat ∨ g.toNat + 2 + stride0 ≤ idx) →
+          idx ≠ ctrl_off.toNat + 5 →
+          ¬ (q_off ≤ idx ∧ idx < q_off + occ_bkt) →
+          ¬ (inq_off ≤ idx ∧ idx < inq_off + congInqWords h.cur_vars.toNat) →
+          vs'.scratch_buf[idx]? = vs.scratch_buf[idx]?) →
         ((r &&& 2#64) ≠ 0#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ ArrSet h' congEvalGateArrs vs' ⋆ R) m' → Q (r, ()) m'
 
 end LeanQbe.T.Examples.Kissat.Spec.Congruence

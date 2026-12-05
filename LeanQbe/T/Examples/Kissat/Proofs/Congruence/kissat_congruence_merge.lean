@@ -156,7 +156,8 @@ private theorem cg_repr_union_inv {F_cur : List (List Nat)} {nlits : Nat}
       · simp only [h1, h2, ↓reduceIte]; exact hsound x hx
 
 private structure MergeStateOk (F0 : CNF Nat) (F_cur : List (List Nat))
-    (h0 h : FullHdr) (ar ft0 : List (BitVec 32)) (vs : ArrVals) : Prop where
+    (h0 h : FullHdr) (ar ft0 : List (BitVec 32)) (gu0 : Option (BitVec 32)) (vs : ArrVals) :
+    Prop where
   cfg : h0.CfgEq h
   bounds : DenseHdrBounds h
   arr_lens : ArrLensOk h congMergeArrs vs
@@ -176,10 +177,11 @@ private structure MergeStateOk (F0 : CNF Nat) (F_cur : List (List Nat))
   d_eq : h.d = h0.d
   frame_trail : vs.frame_trail = ft0
   repr_inv : CongReprInv F_cur (2 * h.cur_vars.toNat) vs.repr
+  glue_used23_eq : vs.glue_used[23]? = gu0
 
 private theorem mergeState_to_addBinOk {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {ar ft0 : List (BitVec 32)} {vs : ArrVals}
-    (hm : MergeStateOk F0 F_cur h0 h ar ft0 vs) :
+    {h0 h : FullHdr} {ar ft0 : List (BitVec 32)} {gu0 : Option (BitVec 32)} {vs : ArrVals}
+    (hm : MergeStateOk F0 F_cur h0 h ar ft0 gu0 vs) :
     AddBinOk F0 F_cur h (vs.set .arena ar) := by
   have hdw : DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
       ar vs.watch_vec vs.watch_stk := by
@@ -195,14 +197,16 @@ private theorem mergeState_to_addBinOk {F0 : CNF Nat} {F_cur : List (List Nat)}
     { hm.trail_ok with }, hdw.layout⟩
 
 private theorem mergeState_of_addBin {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {ar ft0 : List (BitVec 32)} {vs : ArrVals}
-    {r te' unass' unfl' wlen' wu' nb' oom' inc' : BitVec 64} {vs' : ArrVals}
-    (hm : MergeStateOk F0 F_cur h0 h ar ft0 vs)
+    {h0 h : FullHdr} {ar ft0 : List (BitVec 32)} {gu0 : Option (BitVec 32)} {vs : ArrVals}
+    {r te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' : BitVec 64} {vs' : ArrVals}
+    (hm : MergeStateOk F0 F_cur h0 h ar ft0 gu0 vs)
     (hpost : AddBinPost F0 F_cur h
-      (addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc') (vs.set .arena ar) vs' r) :
-    MergeStateOk F0 F_cur h0 (addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc')
-      ar ft0 vs' := by
-  let h' := addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc'
+      (addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl')
+      (vs.set .arena ar) vs' r) :
+    MergeStateOk F0 F_cur h0
+      (addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl')
+      ar ft0 gu0 vs' := by
+  let h' := addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl'
   have hcfg : h.CfgEq h' := rfl
   have hna : ArrayFieldTag.arena ∉ addBinArrs := by decide
   have hnr : ArrayFieldTag.repr ∉ addBinArrs := by decide
@@ -242,44 +246,41 @@ private theorem mergeState_of_addBin {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hcv' : h'.cur_vars = h.cur_vars := rfl
   have hri' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr := by
     rw [hcv', hrepr']; exact hm.repr_inv
+  have hgu' : vs'.glue_used[23]? = gu0 := by
+    have h1 := hpost.glue_used23_eq
+    rw [show (vs.set .arena ar).glue_used = vs.glue_used from
+      ArrVals.get_set_ne (a := .arena) (b := .glue_used) vs (by decide) ar] at h1
+    exact h1.trans hm.glue_used23_eq
   exact ⟨hm.cfg.trans hcfg, hdb', hlen', hpost.ok.trail_ok, hmw', hpost.ok.cur_level_zero,
     hm.dense_mode, hm.dense_ne, hm.cur_vars, hm.fuel, hm.arena_len, hm.tmp_len, hm.min_clr_len,
-    hm.extend_len, hm.delayed_len, hm.d_eq, hft'.trans hm.frame_trail, hri'⟩
+    hm.extend_len, hm.delayed_len, hm.d_eq, hft'.trans hm.frame_trail, hri', hgu'⟩
 
 private theorem mergeState_set_inconsistent {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {ar ft0 : List (BitVec 32)} {vs : ArrVals}
-    (hm : MergeStateOk F0 F_cur h0 h ar ft0 vs)
+    {h0 h : FullHdr} {ar ft0 : List (BitVec 32)} {gu0 : Option (BitVec 32)} {vs : ArrVals}
+    (hm : MergeStateOk F0 F_cur h0 h ar ft0 gu0 vs)
     (huns : (cnfOfClauses F_cur).Unsat) :
-    MergeStateOk F0 F_cur h0 (h.set_inconsistent 1#64) ar ft0 vs :=
+    MergeStateOk F0 F_cur h0 (h.set_inconsistent 1#64) ar ft0 gu0 vs :=
   ⟨hm.cfg, cg_denseHdrBounds_of_same hm.bounds rfl rfl rfl rfl rfl rfl, hm.arr_lens,
     clauseTrailOk_set_inconsistent hm.trail_ok huns, hm.watches_ok, hm.cur_level, hm.dense_mode,
     hm.dense_ne, hm.cur_vars, hm.fuel, hm.arena_len, hm.tmp_len, hm.min_clr_len, hm.extend_len,
-    hm.delayed_len, hm.d_eq, hm.frame_trail, hm.repr_inv⟩
+    hm.delayed_len, hm.d_eq, hm.frame_trail, hm.repr_inv, hm.glue_used23_eq⟩
 
 private theorem mergeState_set_oom_ant {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {ar ft0 : List (BitVec 32)} {vs : ArrVals}
-    (hm : MergeStateOk F0 F_cur h0 h ar ft0 vs) :
-    MergeStateOk F0 F_cur h0 ((h.set_oom 0#64).set_ant_sz 1#64) ar ft0 vs :=
+    {h0 h : FullHdr} {ar ft0 : List (BitVec 32)} {gu0 : Option (BitVec 32)} {vs : ArrVals}
+    (hm : MergeStateOk F0 F_cur h0 h ar ft0 gu0 vs) :
+    MergeStateOk F0 F_cur h0 ((h.set_oom 0#64).set_ant_sz 1#64) ar ft0 gu0 vs :=
   ⟨hm.cfg, cg_denseHdrBounds_of_same hm.bounds rfl rfl rfl rfl rfl rfl, hm.arr_lens,
     { hm.trail_ok with }, hm.watches_ok, hm.cur_level, hm.dense_mode, hm.dense_ne, hm.cur_vars,
     hm.fuel, hm.arena_len, hm.tmp_len, hm.min_clr_len, hm.extend_len, hm.delayed_len, hm.d_eq,
-    hm.frame_trail, hm.repr_inv⟩
-
-private theorem mergeState_set_cong_cnt {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {ar ft0 : List (BitVec 32)} {vs : ArrVals}
-    (hm : MergeStateOk F0 F_cur h0 h ar ft0 vs) :
-    MergeStateOk F0 F_cur h0 (h.set_cong_cnt (h.cong_cnt + 1#64)) ar ft0 vs :=
-  ⟨hm.cfg, cg_denseHdrBounds_of_same hm.bounds rfl rfl rfl rfl rfl rfl, hm.arr_lens,
-    { hm.trail_ok with }, hm.watches_ok, hm.cur_level, hm.dense_mode, hm.dense_ne, hm.cur_vars,
-    hm.fuel, hm.arena_len, hm.tmp_len, hm.min_clr_len, hm.extend_len, hm.delayed_len, hm.d_eq,
-    hm.frame_trail, hm.repr_inv⟩
+    hm.frame_trail, hm.repr_inv, hm.glue_used23_eq⟩
 
 private theorem mergeState_set_repr {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {ar ft0 : List (BitVec 32)} {vs : ArrVals} {repr' : List (BitVec 32)}
-    (hm : MergeStateOk F0 F_cur h0 h ar ft0 vs)
+    {h0 h : FullHdr} {ar ft0 : List (BitVec 32)} {gu0 : Option (BitVec 32)} {vs : ArrVals}
+    {repr' : List (BitVec 32)}
+    (hm : MergeStateOk F0 F_cur h0 h ar ft0 gu0 vs)
     (hlen' : repr'.length = 2 * h.max_vars.toNat)
     (hinv' : CongReprInv F_cur (2 * h.cur_vars.toNat) repr') :
-    MergeStateOk F0 F_cur h0 h ar ft0 (vs.set .repr repr') := by
+    MergeStateOk F0 F_cur h0 h ar ft0 gu0 (vs.set .repr repr') := by
   have harr : ArrLensOk h congMergeArrs (vs.set .repr repr') := by
     intro a ha
     by_cases he : a = .repr
@@ -288,9 +289,13 @@ private theorem mergeState_set_repr {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hft' : (vs.set .repr repr').frame_trail = ft0 :=
     (ArrVals.get_set_ne (a := .repr) (b := .frame_trail) vs (by decide) repr').trans
       hm.frame_trail
+  have hgu' : (vs.set .repr repr').glue_used[23]? = gu0 := by
+    rw [show (vs.set .repr repr').glue_used = vs.glue_used from
+      ArrVals.get_set_ne (a := .repr) (b := .glue_used) vs (by decide) repr']
+    exact hm.glue_used23_eq
   exact ⟨hm.cfg, hm.bounds, harr, { hm.trail_ok with }, hm.watches_ok, hm.cur_level,
     hm.dense_mode, hm.dense_ne, hm.cur_vars, hm.fuel, hm.arena_len, hm.tmp_len, hm.min_clr_len,
-    hm.extend_len, hm.delayed_len, hm.d_eq, hft', hinv'⟩
+    hm.extend_len, hm.delayed_len, hm.d_eq, hft', hinv', hgu'⟩
 
 private theorem mg_carve_repr (h : FullHdr) (vs : ArrVals) :
     ArrSet h congMergeArrs vs =
@@ -318,14 +323,17 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
   rintro ⟨hp, a, b, ⟨⟩⟩ m0 Q X
     ⟨F0, F_cur, h, vs, ar, R, hdb, hlen, htr, hmw, hcl, hdm, hrepr,
       ha_lt, hb_lt, heqv_ab, hm0, hQ⟩
-  have hst0 : MergeStateOk F0 F_cur h h ar vs.frame_trail vs :=
-    ⟨rfl, hdb, hlen, htr, hmw, hcl, rfl, hdm, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hrepr⟩
-  have hfinish : ∀ ch h' vs' m', MergeStateOk F0 F_cur h h' ar vs.frame_trail vs' →
+  have hst0 : MergeStateOk F0 F_cur h h ar vs.frame_trail vs.glue_used[23]? vs :=
+    ⟨rfl, hdb, hlen, htr, hmw, hcl, rfl, hdm, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hrepr,
+      rfl⟩
+  have hfinish : ∀ ch h' vs' m',
+      MergeStateOk F0 F_cur h h' ar vs.frame_trail vs.glue_used[23]? vs' →
       (Eq (h'.At hp) ⋆ ArrSet h' congMergeArrs vs' ⋆ R) m' → Q (ch, ()) m' := by
     intro ch h' vs' m' hm' hm_mem
     exact hQ ch h' vs' m' hm'.cfg hm'.bounds hm'.arr_lens hm'.trail_ok hm'.watches_ok
       hm'.cur_level hm'.dense_mode hm'.cur_vars hm'.fuel hm'.arena_len hm'.tmp_len
-      hm'.min_clr_len hm'.extend_len hm'.delayed_len hm'.d_eq hm'.frame_trail hm'.repr_inv hm_mem
+      hm'.min_clr_len hm'.extend_len hm'.delayed_len hm'.d_eq hm'.frame_trail hm'.repr_inv
+      hm'.glue_used23_eq hm_mem
   unfold Func.wp kissat_congruence_merge_body
   sym =>
     fsteps_nogrp
@@ -451,7 +459,8 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
                         ⟨F_cur, h.arena_len.toNat, ar, hst3.watches_ok⟩, ?_, hm3_bin, ?_⟩
                       · intro _ _
                         simpa [litNeg] using Clause.entails_swap2 heqv_hilo.2
-                      · intro st1 te1 unass1 unfl1 wlen1 wu1 nb1 oom1 inc1 vs4 m4 h4 hpost1 hm4
+                      · intro st1 te1 unass1 unfl1 wlen1 wu1 nb1 oom1 inc1 qsi1 qss1 qf1 ql1 hl1
+                          vs4 m4 h4 hpost1 hm4
                         clear hm3_bin
                         have hst4 := mergeState_of_addBin hst3 hpost1
                         have hm4_pack : (Eq (h4.At hp) ⋆ ArrSet h4 congMergeArrs vs4 ⋆ R) m4 := by
@@ -476,21 +485,14 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
                                   simpa only [FullHdr.At, sep_assoc] using hm4')
                           · ftactic =>
                               let Join2 : Mem 64 → Prop := fun m' =>
-                                ∃ h' vs', MergeStateOk F0 F_cur h h' ar vs.frame_trail vs' ∧
+                                ∃ h' vs',
+                                  MergeStateOk F0 F_cur h h' ar vs.frame_trail vs.glue_used[23]?
+                                    vs' ∧
                                   (Eq (h'.At hp) ⋆ ArrSet h' congMergeArrs vs' ⋆ R) m'
                               refine wp_join0 Join2 ?_ ?_
                               · rintro J_2 m_j ⟨hj, vsj, hstj, hmj⟩
                                 rw [Blocks.get_here]
-                                sym =>
-                                  fsteps_nogrp
-                                  ftactic =>
-                                    rename_i m_f hm_f
-                                    exact hfinish true (hj.set_cong_cnt (hj.cong_cnt + 1#64))
-                                      vsj m_f (mergeState_set_cong_cnt hstj)
-                                      (by
-                                        rw [← ArrSet.congr_hdr (h := hj)
-                                          (h' := hj.set_cong_cnt (hj.cong_cnt + 1#64)) rfl]
-                                        simpa only [FullHdr.At, sep_assoc] using hm_f)
+                                exact hfinish true hj vsj m_j hstj hmj
                               · intro J_2 hJ2
                                 sym =>
                                   fsteps_nogrp
@@ -522,7 +524,7 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
                                       · intro _ _
                                         simpa [litNeg] using Clause.entails_swap2 heqv_hilo.1
                                       · intro st2 te2 unass2 unfl2 wlen2 wu2 nb2 oom2 inc2
-                                          vs5 m5 h5 hpost2 hm5
+                                          qsi2 qss2 qf2 ql2 hl2 vs5 m5 h5 hpost2 hm5
                                         clear hm4_bin
                                         have hst5 := mergeState_of_addBin hst4 hpost2
                                         have hm5_pack : (Eq (h5.At hp) ⋆

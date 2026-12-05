@@ -1258,11 +1258,11 @@ public theorem eg_call_extractAnd {Γ : Env}
 
 public theorem eg_call_tryXorIte {Γ : Env}
     (hTryXorIte : Γ.Has "kissat_congruence_try_xor_ite" congTryXorIteSpec)
-    {hp rsz g_len g_cap ht_off ht_sz : BitVec 64} {a b cl : BitVec 32}
+    {maxA : Nat} {hp rsz g_len g_cap ht_off ht_sz : BitVec 64} {a b cl : BitVec 32}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     {bs : List Ty} {Q : Post bs} {X : XPost} {cont : Tup Val [i64] → Expr Val Cont bs}
-    (inv : EgInv F0 F_cur h vs)
+    (hmaxA : 2 ≤ maxA) (hmaxA_hi : maxA ≤ congAndArityMax) (inv : EgInv F0 F_cur h vs)
     (ha : a.toNat < 2 * h.cur_vars.toNat) (hb : b.toNat < 2 * h.cur_vars.toNat)
     (hc : cl.toNat < 2 * h.cur_vars.toNat)
     (hab : a.toNat / 2 ≠ b.toNat / 2) (hac : a.toNat / 2 ≠ cl.toNat / 2)
@@ -1271,7 +1271,7 @@ public theorem eg_call_tryXorIte {Γ : Env}
     (hg5 : g_len.toNat + 5 ≤ g_cap.toNat) (hgcap : g_cap.toNat ≤ h.scratch_cap.toNat)
     (hg_ht : g_cap.toNat ≤ ht_off.toNat)
     (hht : CongClHtInv h vs ht_off.toNat ht_sz.toNat)
-    (hseq : CongGateSeqOk 64 F_cur h.cur_vars.toNat vs.scratch_buf g_len.toNat 0)
+    (hseq : CongGateSeqOk maxA F_cur h.cur_vars.toNat vs.scratch_buf g_len.toNat 0)
     (hm : (Eq ((h.set_res_sz rsz).At hp) ⋆ ArrSet h congExtractGatesArrs vs ⋆ R) m)
     (hcont : ∀ (ret : BitVec 64) (vs' : ArrVals) (m' : Mem 64),
       EgInv F0 F_cur h vs' →
@@ -1283,7 +1283,7 @@ public theorem eg_call_tryXorIte {Γ : Env}
       (∀ idx < g_len.toNat, vs'.scratch_buf[idx]? = vs.scratch_buf[idx]?) →
       (∀ idx, g_cap.toNat ≤ idx → vs'.scratch_buf[idx]? = vs.scratch_buf[idx]?) →
       CongClHtInv h vs' ht_off.toNat ht_sz.toNat →
-      CongGateSeqOk 64 F_cur h.cur_vars.toNat vs'.scratch_buf ret.toNat 0 →
+      CongGateSeqOk maxA F_cur h.cur_vars.toNat vs'.scratch_buf ret.toNat 0 →
       (Eq ((h.set_res_sz rsz).At hp) ⋆ ArrSet h congExtractGatesArrs vs' ⋆ R) m' →
       wp Γ Q X (cont (ret, ())) m') :
     wp Γ Q X (.call (as := [i64, i64, i32, i64, i64, i64]) (bs := [i64])
@@ -1305,7 +1305,7 @@ public theorem eg_call_tryXorIte {Γ : Env}
   c0_hcall hTryXorIte
   dsimp only [congTryXorIteSpec]
   rw [eg_pack32_lo, eg_pack32_hi, eg_pack64_lo (by omega), eg_pack64_hi (by omega) (by omega)]
-  refine ⟨64, F0, F_cur, h_cur, vs, _, by decide, Nat.le_refl _, hdb, hcb, hlen_hk,
+  refine ⟨maxA, F0, F_cur, h_cur, vs, _, hmaxA, hmaxA_hi, hdb, hcb, hlen_hk,
     inv.arena_inv, inv.arena_nodup, inv.watches, inv.vals_sound.domain, inv.vals_sound.false_sound,
     inv.ext_sound, inv.marks_clr, inv.lvl0, ha, hb, hc, hab, hac, hbc, hent, hg5, hgcap, hht,
     hseq, hm_hk, ?_⟩
@@ -1377,16 +1377,16 @@ public theorem eg_call_tryXorIte {Γ : Env}
 
 public theorem eg_call_extractXorK {Γ : Env}
     (hExtractXorK : Γ.Has "kissat_congruence_extract_xor_k" congExtractXorKSpec)
-    {hp rsz g_len g_cap ht_off ht_sz : BitVec 64} {usz neg_p : BitVec 32}
+    {maxA : Nat} {hp rsz g_len g_cap ht_off ht_sz : BitVec 64} {usz neg_p : BitVec 32}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     {bs : List Ty} {Q : Post bs} {X : XPost} {cont : Tup Val [i64] → Expr Val Cont bs}
-    (inv : EgInv F0 F_cur h vs)
+    (hmaxA : 4 ≤ maxA) (hmaxA_hi : maxA ≤ congAndArityMax) (inv : EgInv F0 F_cur h vs)
     (hu4 : 4 ≤ usz.toNat) (hu5 : usz.toNat ≤ 5) (hucv : usz.toNat ≤ h.cur_vars.toNat)
     (hgl : g_len.toNat ≤ g_cap.toNat) (hgcap : g_cap.toNat ≤ h.scratch_cap.toNat)
     (hg_ht : g_cap.toNat ≤ ht_off.toNat)
     (hht : CongClHtInv h vs ht_off.toNat ht_sz.toNat)
-    (hseq : CongGateSeqOk 64 F_cur h.cur_vars.toNat vs.scratch_buf g_len.toNat 0)
+    (hseq : CongGateSeqOk maxA F_cur h.cur_vars.toNat vs.scratch_buf g_len.toNat 0)
     (hlt : ∀ j < usz.toNat, (vs.work_stk2[j]?.getD 0#32).toNat < 2 * h.cur_vars.toNat)
     (hneg : egNegPBit vs.work_stk2 usz neg_p)
     (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause
@@ -1402,7 +1402,7 @@ public theorem eg_call_extractXorK {Γ : Env}
       (∀ idx < g_len.toNat, vs'.scratch_buf[idx]? = vs.scratch_buf[idx]?) →
       (∀ idx, g_cap.toNat ≤ idx → vs'.scratch_buf[idx]? = vs.scratch_buf[idx]?) →
       CongClHtInv h vs' ht_off.toNat ht_sz.toNat →
-      CongGateSeqOk 64 F_cur h.cur_vars.toNat vs'.scratch_buf ret.toNat 0 →
+      CongGateSeqOk maxA F_cur h.cur_vars.toNat vs'.scratch_buf ret.toNat 0 →
       (Eq ((h.set_res_sz rsz).At hp) ⋆ ArrSet h congExtractGatesArrs vs' ⋆ R) m' →
       wp Γ Q X (cont (ret, ())) m') :
     wp Γ Q X (.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
@@ -1423,7 +1423,7 @@ public theorem eg_call_extractXorK {Γ : Env}
   c0_hcall hExtractXorK
   dsimp only [congExtractXorKSpec]
   rw [eg_pack32_lo, eg_pack32_hi]
-  refine ⟨64, F0, F_cur, h_cur, vs, _, by decide, Nat.le_refl _, hdb, hcb, hlen_xk,
+  refine ⟨maxA, F0, F_cur, h_cur, vs, _, hmaxA, hmaxA_hi, hdb, hcb, hlen_xk,
     inv.arena_inv, inv.arena_nodup, inv.watches, inv.vals_sound.domain, inv.vals_sound.false_sound,
     inv.ext_sound, inv.marks_clr, inv.lvl0, by omega, hu5, hucv, hgl, hgcap, hht, hseq, hlt,
     hneg, hent, hm_xk, ?_⟩

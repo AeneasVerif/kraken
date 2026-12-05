@@ -259,11 +259,12 @@ public theorem eb_core_with_scr {F0 : CNF Nat} {F_cur : List (List Nat)}
 
 public theorem eb_addBin_dense {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs vs' : ArrVals}
-    {r te' unass' unfl' wlen' wu' nb' oom' inc' : BitVec 64}
+    {r te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' : BitVec 64}
     (hc : CongDenseCore F0 F_cur h vs) (hlen : ArrLensOk h congExtractBinsArrs vs)
-    (hpost : AddBinPost F0 F_cur h (addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc')
+    (hpost : AddBinPost F0 F_cur h
+      (addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl')
       vs vs' r) :
-    let h' := addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc'
+    let h' := addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl'
     h.CfgEq h' ∧ ArrLensOk h' congExtractBinsArrs vs' ∧ CongDenseCore F0 F_cur h' vs' ∧
     h'.cur_vars = h.cur_vars ∧ h'.fuel = h.fuel ∧ h'.arena_len = h.arena_len ∧
     h'.tmp_len = h.tmp_len ∧ h'.min_clr_len = h.min_clr_len ∧

@@ -107,39 +107,32 @@ public structure CongCoreState (F0 : CNF Nat) (F_cur : List (List Nat))
   arena_refs : arenaClauseRefs vs.arena h.arena_len.toNat =
     arenaClauseRefs vs0.arena h0.arena_len.toNat
   repr_inv : CongReprInv F_cur (2 * h.cur_vars.toNat) vs.repr
+  glue_used23_eq : vs.glue_used[23]? = vs0.glue_used[23]?
 
 public theorem cg_coreDense_to_level0 {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hdc : CongDenseCore F0 F_cur h vs) :
-    Level0WitnessInv F0 F_cur h vs := by
-  have hcl := hdc.cur_level_zero
-  rcases hdc.witness with ⟨hext, hinc, har_inv, hwt_inv, _hcl_le, htl, htn, hvd, hvt, hvf,
-    hlv_le, _hdec, _hli, hls, htp, hrsn, _hft1, _hft2, _hft3, _hr1, _hr2, hsrch⟩
-  have hlvl0 : ∀ i < h.trail_end.toNat,
-      (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
-    intro i hi
-    have hle := hlv_le i hi
-    rw [hcl] at hle
-    exact Nat.le_zero.mp hle
-  exact ⟨hcl, hext, hinc, har_inv, hwt_inv, htl, htn, hvd, hvt, hvf, hlvl0,
-    fun i hi => hls i hi (hlvl0 i hi), htp, fun i hi => hrsn i hi (hlvl0 i hi), hsrch⟩
+    Level0WitnessInv F0 F_cur h vs :=
+  hdc.witness.toLevel0 hdc.cur_level_zero
 
 public theorem cg_coreState_init {F0 : CNF Nat} {F_cur : List (List Nat)}
     {big : List ArrayFieldTag} {h : FullHdr} {vs : ArrVals}
     (hlen : ArrLensOk h big vs) (hcore : CongDenseCore F0 F_cur h vs)
     (hrepr : CongReprInv F_cur (2 * h.cur_vars.toNat) vs.repr) :
     CongCoreState F0 F_cur big h h vs vs :=
-  ⟨hlen, hcore, UnitHdrFrame.refl h, rfl, hrepr⟩
+  ⟨hlen, hcore, UnitHdrFrame.refl h, rfl, hrepr, rfl⟩
 
 public theorem cg_coreState_of_assignUnit {F0 : CNF Nat} {F_cur : List (List Nat)}
     {big : List ArrayFieldTag} {h0 h : FullHdr} {vs0 vs vs' : ArrVals}
-    {te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' : BitVec 64}
+    {te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' : BitVec 64}
     {lit : BitVec 32} {ok : Bool}
     (hst : CongCoreState F0 F_cur big h0 h vs0 vs)
     (hpost : AssignUnitPost F0 F_cur h
-      (assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss') vs vs' lit ok) :
+      (assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql')
+      vs vs' lit ok) :
     CongCoreState F0 F_cur big h0
-      (assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss') vs0 vs' := by
-  let h' := assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss'
+      (assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql')
+      vs0 vs' := by
+  let h' := assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql'
   have hhdr : UnitHdrFrame h h' := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hna_ar : ArrayFieldTag.arena ∉ assignUnitArrs := by decide
   have hna_wv : ArrayFieldTag.watch_vec ∉ assignUnitArrs := by decide
@@ -159,13 +152,16 @@ public theorem cg_coreState_of_assignUnit {F0 : CNF Nat} {F_cur : List (List Nat
     rw [har', show h'.arena_len = h.arena_len from rfl]; exact hst.arena_refs
   have hrepr' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr := by
     rw [hrp', show h'.cur_vars = h.cur_vars from rfl]; exact hst.repr_inv
-  exact ⟨hlen', hcore', hst.hdr.trans hhdr, hrefs', hrepr'⟩
+  have hgu' : vs'.glue_used[23]? = vs0.glue_used[23]? := by
+    rw [show vs'.glue_used = vs.glue_used from hpost.unowned_eq .glue_used (by decide)]
+    exact hst.glue_used23_eq
+  exact ⟨hlen', hcore', hst.hdr.trans hhdr, hrefs', hrepr', hgu'⟩
 
 private theorem cg_level0WitnessInv_overlay_denseProp {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h' : FullHdr} {vs' vs : ArrVals}
     (hlw : Level0WitnessInv F0 F_cur h' vs') :
     Level0WitnessInv F0 F_cur h' (cgOverlay densePropArrs vs' vs) := by
-  rcases hlw with ⟨h0, hext, hinc, har_inv, hwt_inv, htl, htn, hvd, hvt, hvf, hlv, hls, htp,
+  rcases hlw with ⟨h0, hext, hinc, har_inv, hwt_inv, htl, htn, hvd, hvf, hvt, hlv, hls, htp,
     hrsn, hsrch⟩
   have hva : (cgOverlay densePropArrs vs' vs).values = vs'.values :=
     cgOverlay_mem (a := .values) (by decide)
@@ -189,12 +185,12 @@ private theorem cg_level0WitnessInv_overlay_denseProp {F0 : CNF Nat} {F_cur : Li
     by simpa only [htr] using htl,
     by simpa only [htr] using htn,
     by simpa only [hva] using hvd,
+    by simpa only [hva] using hvf,
     by simpa only [hva, htr] using hvt,
-    by simpa only [hva, htr] using hvf,
-    by simpa only [hlv_eq, htr] using hlv,
-    by simpa only [htr] using hls,
+    by simpa only [hva, hlv_eq] using hlv,
+    by simpa only [hva, hlv_eq] using hls,
     by simpa only [htp_eq, htr] using htp,
-    by simpa only [hrs, htr] using hrsn,
+    by simpa only [hva, hlv_eq, hrs] using hrsn,
     by simpa only [har] using hsrch⟩
 
 public theorem cg_coreState_of_denseProp {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -217,7 +213,8 @@ public theorem cg_coreState_of_denseProp {F0 : CNF Nat} {F_cur : List (List Nat)
   have hd_m : DensePropFrame h h' vs vs_m :=
     ⟨hd.hdr, hd.arena_len, hd.wlen, hd.fuel, hd.dense_mode,
       hwv_eq.trans hd.watch_vec, hws_eq.trans hd.watch_stk,
-      by rw [har_eq]; exact hd.arena_refs⟩
+      by rw [har_eq]; exact hd.arena_refs,
+      fun idx hi => by rw [har_eq]; exact hd.arena_tail idx hi⟩
   have hlw_m := cg_level0WitnessInv_overlay_denseProp (vs := vs) hlw'
   have hnodup_m : ArenaVarsNodup h'.arena_len.toNat vs_m.arena := by
     rw [har_eq]; exact hnodup'
@@ -240,7 +237,10 @@ public theorem cg_coreState_of_denseProp {F0 : CNF Nat} {F_cur : List (List Nat)
     rw [hd_m.arena_refs]; exact hst.arena_refs
   have hrepr' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs_m.repr := by
     rw [hrp_eq, hd.hdr.cur_vars]; exact hst.repr_inv
-  exact ⟨hlen', hcore', hst.hdr.trans hhdr', hrefs', hrepr'⟩
+  have hgu' : vs_m.glue_used[23]? = vs0.glue_used[23]? := by
+    rw [show vs_m.glue_used = vs.glue_used from cgOverlay_not_mem (a := .glue_used) (by decide)]
+    exact hst.glue_used23_eq
+  exact ⟨hlen', hcore', hst.hdr.trans hhdr', hrefs', hrepr', hgu'⟩
 
 public theorem cg_coreState_of_markTrail {F0 : CNF Nat} {F_cur : List (List Nat)}
     {big : List ArrayFieldTag} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -273,7 +273,10 @@ public theorem cg_coreState_of_markTrail {F0 : CNF Nat} {F_cur : List (List Nat)
       arenaClauseRefs vs0.arena h0.arena_len.toNat := by
     rw [show vs'.arena = vs.arena from hun .arena (by decide)]
     exact hst.arena_refs
-  exact ⟨hlen', hcore', hst.hdr, hrefs', hrepr'⟩
+  have hgu' : vs'.glue_used[23]? = vs0.glue_used[23]? := by
+    rw [show vs'.glue_used = vs.glue_used from hun .glue_used (by decide)]
+    exact hst.glue_used23_eq
+  exact ⟨hlen', hcore', hst.hdr, hrefs', hrepr', hgu'⟩
 
 public theorem cg_coreState_of_unitFold {F0 : CNF Nat} {F_cur : List (List Nat)}
     {big : List ArrayFieldTag} {h0 h h' : FullHdr} {vs0 vs vs' : ArrVals}
@@ -300,7 +303,10 @@ public theorem cg_coreState_of_unitFold {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hrepr_m : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs_m.repr := by
     rw [show vs_m.repr = vs'.repr from heq_uf .repr (by decide)]
     exact hrepr'
-  exact ⟨hlen_m, hcore_m, hst.hdr.trans hhdr, hrefs_m, hrepr_m⟩
+  have hgu_m : vs_m.glue_used[23]? = vs0.glue_used[23]? := by
+    rw [show vs_m.glue_used = vs.glue_used from cgOverlay_not_mem (a := .glue_used) (by decide)]
+    exact hst.glue_used23_eq
+  exact ⟨hlen_m, hcore_m, hst.hdr.trans hhdr, hrefs_m, hrepr_m, hgu_m⟩
 
 public theorem cg_coreState_of_merge {F0 : CNF Nat} {F_cur : List (List Nat)}
     {big : List ArrayFieldTag} {h0 h h' : FullHdr} {vs0 vs vs_m : ArrVals}
@@ -313,7 +319,8 @@ public theorem cg_coreState_of_merge {F0 : CNF Nat} {F_cur : List (List Nat)}
       h'.dense_mode vs.arena vs_m.watch_vec vs_m.watch_stk)
     (hcl' : h'.cur_level = 0#64) (hdm' : h'.dense_mode = h.dense_mode)
     (hrepr' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs_m.repr)
-    (h_ft_le : ∀ L ≤ 0, (vs.frame_trail[L]?.getD 0#32).toNat ≤ h'.trail_end.toNat) :
+    (h_ft_le : ∀ L ≤ 0, (vs.frame_trail[L]?.getD 0#32).toNat ≤ h'.trail_end.toNat)
+    (hgu' : vs_m.glue_used[23]? = vs.glue_used[23]?) :
     CongCoreState F0 F_cur big h0 h' vs0 (cgOverlay congMergeArrs vs_m vs) := by
   let vs' := cgOverlay congMergeArrs vs_m vs
   have hva : vs'.values = vs_m.values := cgOverlay_mem (a := .values) (by decide)
@@ -333,12 +340,12 @@ public theorem cg_coreState_of_merge {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hwt_inv' : ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
       h'.dense_mode vs'.arena vs'.watch_vec vs'.watch_stk := by
     rw [har, hwv, hws]; exact hmw'
-  rcases htr' with ⟨hext, hinc, hcl_le, htl, htn, hvd, hvt, hvf, hlv_le, hdec, hl_inh,
+  rcases htr' with ⟨hext, hinc, hcl_le, htl, htn, hvd, hneg, htvt, hpon, hlv_le, hdec, hl_inh,
     hls, htp_inv, hrsn, _, _, _⟩
   have hzero : ∀ i < h'.trail_end.toNat,
       (vs_m.level[(vs_m.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
     intro i hi
-    have hle := hlv_le i hi
+    have hle := hlv_le _ (htl i hi) (htvt i hi)
     rw [hcl'] at hle
     exact Nat.le_zero.mp hle
   have hwit' : CoreWitnessInv F0 F_cur h' vs' := by
@@ -346,14 +353,15 @@ public theorem cg_coreState_of_merge {F0 : CNF Nat} {F_cur : List (List Nat)}
       by simpa only [htr] using htl,
       by simpa only [htr] using htn,
       by simpa only [hva] using hvd,
-      by simpa only [hva, htr] using hvt,
-      by simpa only [hva, htr] using hvf,
-      by simpa only [hlv, htr] using hlv_le,
+      by simpa only [hva] using hneg,
+      by simpa only [hva, htr] using htvt,
+      by simpa only [hva, hlv, htr] using hpon,
+      by simpa only [hva, hlv] using hlv_le,
       by simpa only [hlv, htr, hrs] using hdec,
       by simpa only [hlv, htr] using hl_inh,
-      by simpa only [hlv, htr] using hls,
+      by simpa only [hva, hlv] using hls,
       by simpa only [htp, htr] using htp_inv,
-      by simpa only [hrs, hlv, htr] using hrsn,
+      by simpa only [hrs, hlv, hva] using hrsn,
       ?_, ?_, ?_, ?_, ?_, by rw [har, hhdr.arena_len]; exact hst.core.witness.srch_ok⟩
     · intro L hL
       rw [hcl'] at hL
@@ -371,14 +379,14 @@ public theorem cg_coreState_of_merge {F0 : CNF Nat} {F_cur : List (List Nat)}
       intro hne
       have hrz : vs'.reason[(vs'.trail[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 =
           0xFFFFFFFF#32 := by
-        rw [hrs, htr]; exact hrsn idx hi (hzero idx hi)
+        rw [hrs, htr]; exact hrsn _ (htl idx hi) (htvt idx hi) (hzero idx hi)
       exact absurd hrz hne
     · intro idx hi
       dsimp only
       intro hne
       have hrz : vs'.reason[(vs'.trail[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 =
           0xFFFFFFFF#32 := by
-        rw [hrs, htr]; exact hrsn idx hi (hzero idx hi)
+        rw [hrs, htr]; exact hrsn _ (htl idx hi) (htvt idx hi) (hzero idx hi)
       exact absurd hrz hne
   have hdnz' : h'.dense_mode ≠ 0#64 := by rw [hdm']; exact hst.core.dense_nonzero
   have hnodup' : ArenaVarsNodup h'.arena_len.toNat vs'.arena := by
@@ -391,7 +399,10 @@ public theorem cg_coreState_of_merge {F0 : CNF Nat} {F_cur : List (List Nat)}
     rw [har, hhdr.arena_len]; exact hst.arena_refs
   have hrepr_out : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr := by
     rw [hrp]; exact hrepr'
-  exact ⟨hlen', hcore', hst.hdr.trans hhdr, hrefs', hrepr_out⟩
+  have hgu_out : vs'.glue_used[23]? = vs0.glue_used[23]? := by
+    rw [show vs'.glue_used = vs_m.glue_used from cgOverlay_mem (a := .glue_used) (by decide), hgu']
+    exact hst.glue_used23_eq
+  exact ⟨hlen', hcore', hst.hdr.trans hhdr, hrefs', hrepr_out, hgu_out⟩
 
 public theorem cg_coreState_set_tarjan {F0 : CNF Nat} {F_cur : List (List Nat)}
     {big : List ArrayFieldTag} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -416,6 +427,8 @@ public theorem cg_coreState_set_tarjan {F0 : CNF Nat} {F_cur : List (List Nat)}
     rw [show vs'.arena = vs.arena from hun .arena (by decide)]; exact hst.arena_refs
   have hrepr' : CongReprInv F_cur (2 * h.cur_vars.toNat) vs'.repr := by
     rw [show vs'.repr = vs.repr from hun .repr (by decide)]; exact hst.repr_inv
-  exact ⟨hlen', hcore', hst.hdr, hrefs', hrepr'⟩
+  have hgu' : vs'.glue_used[23]? = vs0.glue_used[23]? := by
+    rw [show vs'.glue_used = vs.glue_used from hun .glue_used (by decide)]; exact hst.glue_used23_eq
+  exact ⟨hlen', hcore', hst.hdr, hrefs', hrepr', hgu'⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

@@ -49,6 +49,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
         h'.d = h.d →
         vs'.frame_trail = vs.frame_trail →
         CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ ArrSet h' congMergeArrs vs' ⋆ R) m' → Q (ch, ()) m'
 
 end LeanQbe.T.Examples.Kissat.Spec.Congruence

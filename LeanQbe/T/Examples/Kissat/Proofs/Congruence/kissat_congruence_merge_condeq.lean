@@ -161,7 +161,7 @@ private theorem merge_inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {Jc : Con
     {neg_n wk2Ptr scrPtr w1Expr w1 i2 : BitVec 64}
     {cond g_len g_cap a1Expr a1 g : BitVec 32}
     {wk2 : List (BitVec 64)} {scr0 scr : List (BitVec 32)} {R' : Mem 64 → Prop} {m1 : Mem 64}
-    (hmaxA : 3 ≤ maxA) (hcv : 3 ≤ cv)
+    (hmaxA : 3 ≤ maxA) (hcv : 3 ≤ cv) (hcv_bd : 2 * cv < 0xFFFFFFFF)
     (hcond : cond.toNat < 2 * cv)
     (hcap_scr : g_cap.toNat ≤ scr.length)
     (hn2 : neg_n.toNat ≤ wk2.length) (hw2_bd : wk2.length < 2 ^ 61)
@@ -303,8 +303,9 @@ private theorem merge_inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {Jc : Con
                           exact List.getElem?_set_self (by simp [hls]; omega)
                         have hsq2 : CongGateSeqOk maxA F_cur cv scr2 (g' + 5#32).toNat 0 := by
                           rw [hg5]
-                          exact congGateSeqOk_push_ite hmaxA hcv (by omega) hpf_step hsq
-                            hs0 hs1 hs2 hs3 hs4 hop0 hcond hop1 hop2 hite
+                          exact congGateSeqOk_push_ite hmaxA hcv hcv_bd
+                            (by rw [hls2, ← hlen]; omega) hpf_step hsq hs0 hs1 hs2 hs3 hs4
+                            hop0 hcond hop1 hop2 hite
                         refine hJcont (g' + 5#32, scr2) _
                           ⟨by rw [hg5]; omega, by rw [hg5]; omega, hls2, hpf2, hsq2, ?_⟩
                         dsimp only [scr2]; framecalc
@@ -343,6 +344,8 @@ public theorem kissat_congruence_merge_condeq_wp (Γ : Env) :
     ⟨maxA, F_cur, h, scr, wk1, wk2, R, hmaxA, hmaxA_hi, hmv, hcv_mv, hsc_bd, hcv,
       hcond, hscr_len, hgcap_bd, hpos_len, hneg_len, hwk1_bd, hwk2_bd,
       hwk1_ok, hwk2_ok, hseq0, hm0, hQ⟩
+  have hcv_bd : 2 * h.cur_vars.toNat < 0xFFFFFFFF := by
+    unfold dimacsBound at hmv; omega
   unfold Func.wp kissat_congruence_merge_condeq_body
   sym =>
     fsteps_nogrp
@@ -475,7 +478,7 @@ public theorem kissat_congruence_merge_condeq_wp (Γ : Env) :
                                       Option.getD_some] at h0
                                   refine merge_inner_wp (R' := Eq (h.At hp) ⋆
                                       array64 h.work_stk1 wk1 ⋆ R)
-                                    hmaxA hcv hcond (by rw [hlen1]; exact hgcap_bd)
+                                    hmaxA hcv hcv_bd hcond (by rw [hlen1]; exact hgcap_bd)
                                     hneg_len hwk2_bd hwk2_ok hw1_ok' ha1_w1 rfl rfl
                                     hi2_le hg_lo hg_hi (by rw [hlen1, hscr_len]) hpref1 hseq1
                                     (by framecalc)
