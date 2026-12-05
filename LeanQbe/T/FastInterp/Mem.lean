@@ -4,6 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.FastInterp.ByteArrayLE
+
 /-!
 # Linear Memory & Deterministic Layout (`LeanQbe.T.FastInterp.Mem`)
 
@@ -87,41 +89,16 @@ def extractOut (len1 len2 outlen : Nat) (mem : ByteArray) : ByteArray :=
   b0 ||| (b1 <<< 8)
 
 /-- Load 4 bytes little-endian at `USize` offset `off` using erased bounds proofs. -/
-@[inline] def ld4 (mem : ByteArray) (off : USize)
+@[always_inline] def ld4 (mem : ByteArray) (off : USize)
     (h : off.toNat + 3 < mem.size) (hsz : mem.size < USize.size) : UInt64 :=
-  have hsz' : mem.size < 2 ^ System.Platform.numBits := hsz
-  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
-  have h0 : off.toNat < mem.size := by omega
-  have hadd : ∀ j : Nat, j ≤ 3 → (off + OfNat.ofNat j).toNat < mem.size := fun j hj => by
-    rw [USize.toNat_add, USize.toNat_ofNat, Nat.mod_eq_of_lt (a := j) (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-    omega
-  let b0 := (mem.uget off h0).toUInt64
-  let b1 := (mem.uget (off + 1) (hadd 1 (by decide))).toUInt64
-  let b2 := (mem.uget (off + 2) (hadd 2 (by decide))).toUInt64
-  let b3 := (mem.uget (off + 3) (hadd 3 (by decide))).toUInt64
-  b0 ||| (b1 <<< 8) ||| (b2 <<< 16) ||| (b3 <<< 24)
+  let _ := hsz
+  (mem.ugetUInt32LE off (by omega)).toUInt64
 
 /-- Load 8 bytes little-endian at `USize` offset `off` using erased bounds proofs. -/
-@[inline] def ld8 (mem : ByteArray) (off : USize)
+@[always_inline] def ld8 (mem : ByteArray) (off : USize)
     (h : off.toNat + 7 < mem.size) (hsz : mem.size < USize.size) : UInt64 :=
-  have hsz' : mem.size < 2 ^ System.Platform.numBits := hsz
-  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
-  have h0 : off.toNat < mem.size := by omega
-  have hadd : ∀ j : Nat, j ≤ 7 → (off + OfNat.ofNat j).toNat < mem.size := fun j hj => by
-    rw [USize.toNat_add, USize.toNat_ofNat, Nat.mod_eq_of_lt (a := j) (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-    omega
-  let b0 := (mem.uget off h0).toUInt64
-  let b1 := (mem.uget (off + 1) (hadd 1 (by decide))).toUInt64
-  let b2 := (mem.uget (off + 2) (hadd 2 (by decide))).toUInt64
-  let b3 := (mem.uget (off + 3) (hadd 3 (by decide))).toUInt64
-  let b4 := (mem.uget (off + 4) (hadd 4 (by decide))).toUInt64
-  let b5 := (mem.uget (off + 5) (hadd 5 (by decide))).toUInt64
-  let b6 := (mem.uget (off + 6) (hadd 6 (by decide))).toUInt64
-  let b7 := (mem.uget (off + 7) (hadd 7 (by decide))).toUInt64
-  b0 ||| (b1 <<< 8) ||| (b2 <<< 16) ||| (b3 <<< 24) |||
-    (b4 <<< 32) ||| (b5 <<< 40) ||| (b6 <<< 48) ||| (b7 <<< 56)
+  let _ := hsz
+  mem.ugetUInt64LE off (by omega)
 
 /-- Store 1 byte at `USize` offset `off` using an erased bounds proof. -/
 @[inline] def st1 (mem : ByteArray) (off : USize) (v : UInt64)
@@ -143,48 +120,16 @@ def extractOut (len1 len2 outlen : Nat) (mem : ByteArray) : ByteArray :=
   m0.uset (off + 1) (v >>> 8).toUInt8 (hs0 ▸ h1)
 
 /-- Store 4 bytes little-endian at `USize` offset `off` using erased bounds proofs. -/
-@[inline] def st4 (mem : ByteArray) (off : USize) (v : UInt64)
+@[always_inline] def st4 (mem : ByteArray) (off : USize) (v : UInt64)
     (h : off.toNat + 3 < mem.size) (hsz : mem.size < USize.size) : ByteArray :=
-  have hsz' : mem.size < 2 ^ System.Platform.numBits := hsz
-  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
-  have h0 : off.toNat < mem.size := by omega
-  have hadd : ∀ j : Nat, j ≤ 3 → (off + OfNat.ofNat j).toNat < mem.size := fun j hj => by
-    rw [USize.toNat_add, USize.toNat_ofNat, Nat.mod_eq_of_lt (a := j) (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-    omega
-  let m0 := mem.uset off v.toUInt8 h0
-  have hs0 : m0.size = mem.size := Array.size_uset h0
-  let m1 := m0.uset (off + 1) (v >>> 8).toUInt8 (hs0 ▸ hadd 1 (by decide))
-  have hs1 : m1.size = mem.size := (Array.size_uset _).trans hs0
-  let m2 := m1.uset (off + 2) (v >>> 16).toUInt8 (hs1 ▸ hadd 2 (by decide))
-  have hs2 : m2.size = mem.size := (Array.size_uset _).trans hs1
-  m2.uset (off + 3) (v >>> 24).toUInt8 (hs2 ▸ hadd 3 (by decide))
+  let _ := hsz
+  mem.usetUInt32LE off v.toUInt32 (by omega)
 
 /-- Store 8 bytes little-endian at `USize` offset `off` using erased bounds proofs. -/
-@[inline] def st8 (mem : ByteArray) (off : USize) (v : UInt64)
+@[always_inline] def st8 (mem : ByteArray) (off : USize) (v : UInt64)
     (h : off.toNat + 7 < mem.size) (hsz : mem.size < USize.size) : ByteArray :=
-  have hsz' : mem.size < 2 ^ System.Platform.numBits := hsz
-  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
-  have h0 : off.toNat < mem.size := by omega
-  have hadd : ∀ j : Nat, j ≤ 7 → (off + OfNat.ofNat j).toNat < mem.size := fun j hj => by
-    rw [USize.toNat_add, USize.toNat_ofNat, Nat.mod_eq_of_lt (a := j) (by omega),
-      Nat.mod_eq_of_lt (by omega)]
-    omega
-  let m0 := mem.uset off v.toUInt8 h0
-  have hs0 : m0.size = mem.size := Array.size_uset h0
-  let m1 := m0.uset (off + 1) (v >>> 8).toUInt8 (hs0 ▸ hadd 1 (by decide))
-  have hs1 : m1.size = mem.size := (Array.size_uset _).trans hs0
-  let m2 := m1.uset (off + 2) (v >>> 16).toUInt8 (hs1 ▸ hadd 2 (by decide))
-  have hs2 : m2.size = mem.size := (Array.size_uset _).trans hs1
-  let m3 := m2.uset (off + 3) (v >>> 24).toUInt8 (hs2 ▸ hadd 3 (by decide))
-  have hs3 : m3.size = mem.size := (Array.size_uset _).trans hs2
-  let m4 := m3.uset (off + 4) (v >>> 32).toUInt8 (hs3 ▸ hadd 4 (by decide))
-  have hs4 : m4.size = mem.size := (Array.size_uset _).trans hs3
-  let m5 := m4.uset (off + 5) (v >>> 40).toUInt8 (hs4 ▸ hadd 5 (by decide))
-  have hs5 : m5.size = mem.size := (Array.size_uset _).trans hs4
-  let m6 := m5.uset (off + 6) (v >>> 48).toUInt8 (hs5 ▸ hadd 6 (by decide))
-  have hs6 : m6.size = mem.size := (Array.size_uset _).trans hs5
-  m6.uset (off + 7) (v >>> 56).toUInt8 (hs6 ▸ hadd 7 (by decide))
+  let _ := hsz
+  mem.usetUInt64LE off v (by omega)
 
 /-! ## 3. 40-Bit BasicAA Masked Stores (`st2Mask40`, `st4Mask40`, `st8Mask40`) -/
 
@@ -218,21 +163,19 @@ theorem mask40USize_eq {off : USize} (h40 : off.toNat < 2 ^ 40) :
   have hEq : off40 = off := mask40USize_eq (by omega)
   st2 mem off40 v (hEq.symm ▸ h) hsz
 
-/-- Store 4 bytes little-endian at 40-bit masked `USize` offset `off` (1 RC check). -/
-@[inline] def st4Mask40 (mem : ByteArray) (off : USize) (v : UInt64)
+/-- Store 4 bytes little-endian at offset `off` (`h40` retained for caller parity; single-op C). -/
+@[always_inline] def st4Mask40 (mem : ByteArray) (off : USize) (v : UInt64)
     (h : off.toNat + 3 < mem.size) (hsz : mem.size < USize.size)
     (h40 : mem.size < 2 ^ 40) : ByteArray :=
-  let off40 := mask40USize off
-  have hEq : off40 = off := mask40USize_eq (by omega)
-  st4 mem off40 v (hEq.symm ▸ h) hsz
+  let _ := h40
+  st4 mem off v h hsz
 
-/-- Store 8 bytes little-endian at 40-bit masked `USize` offset `off` (1 RC check). -/
-@[inline] def st8Mask40 (mem : ByteArray) (off : USize) (v : UInt64)
+/-- Store 8 bytes little-endian at offset `off` (`h40` retained for caller parity; single-op C). -/
+@[always_inline] def st8Mask40 (mem : ByteArray) (off : USize) (v : UInt64)
     (h : off.toNat + 7 < mem.size) (hsz : mem.size < USize.size)
     (h40 : mem.size < 2 ^ 40) : ByteArray :=
-  let off40 := mask40USize off
-  have hEq : off40 = off := mask40USize_eq (by omega)
-  st8 mem off40 v (hEq.symm ▸ h) hsz
+  let _ := h40
+  st8 mem off v h hsz
 
 theorem st2Mask40_eq_st2 (mem : ByteArray) (off : USize) (v : UInt64)
     (h : off.toNat + 1 < mem.size) (hsz : mem.size < USize.size)
@@ -247,21 +190,11 @@ theorem st2Mask40_eq_st2 (mem : ByteArray) (off : USize) (v : UInt64)
 theorem st4Mask40_eq_st4 (mem : ByteArray) (off : USize) (v : UInt64)
     (h : off.toNat + 3 < mem.size) (hsz : mem.size < USize.size)
     (h40 : mem.size < 2 ^ 40) :
-    st4Mask40 mem off v h hsz h40 = st4 mem off v h hsz := by
-  have helper : ∀ (o : USize) (ho : o.toNat + 3 < mem.size),
-      o = off → st4 mem o v ho hsz = st4 mem off v h hsz := by
-    rintro _ _ rfl; rfl
-  unfold st4Mask40
-  exact helper (mask40USize off) _ (mask40USize_eq (by omega))
+    st4Mask40 mem off v h hsz h40 = st4 mem off v h hsz := rfl
 
 theorem st8Mask40_eq_st8 (mem : ByteArray) (off : USize) (v : UInt64)
     (h : off.toNat + 7 < mem.size) (hsz : mem.size < USize.size)
     (h40 : mem.size < 2 ^ 40) :
-    st8Mask40 mem off v h hsz h40 = st8 mem off v h hsz := by
-  have helper : ∀ (o : USize) (ho : o.toNat + 7 < mem.size),
-      o = off → st8 mem o v ho hsz = st8 mem off v h hsz := by
-    rintro _ _ rfl; rfl
-  unfold st8Mask40
-  exact helper (mask40USize off) _ (mask40USize_eq (by omega))
+    st8Mask40 mem off v h hsz h40 = st8 mem off v h hsz := rfl
 
 end LeanQbe.T.FastInterp

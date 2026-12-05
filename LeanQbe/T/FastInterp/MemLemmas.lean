@@ -222,16 +222,52 @@ public theorem ld2_eq_spec (mem : ByteArray) (off : USize)
     exact Nat.mod_eq_of_lt hlt
   exact UInt64.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (s1.1.trans hspec.symm))
 
+private theorem u32_or_toUInt64 (a b : UInt32) :
+    (a ||| b).toUInt64 = a.toUInt64 ||| b.toUInt64 := by
+  apply UInt64.toNat.inj
+  simp [UInt32.toNat_toUInt64]
+
+private theorem u8_toUInt32_shl_toUInt64 (b : UInt8) (s : Nat) (hs : s ≤ 24) :
+    (b.toUInt32 <<< UInt32.ofNat s).toUInt64 = b.toUInt64 <<< UInt64.ofNat s := by
+  apply UInt64.toNat.inj
+  have hs32 : (UInt32.ofNat s).toNat % 32 = s := by
+    have : (UInt32.ofNat s).toNat = s := by simp; omega
+    omega
+  have hs64 : (UInt64.ofNat s).toNat % 64 = s := by
+    have : (UInt64.ofNat s).toNat = s := by simp; omega
+    omega
+  rw [UInt32.toNat_toUInt64, UInt32.toNat_shiftLeft, UInt64.toNat_shiftLeft, hs32, hs64,
+    UInt8.toNat_toUInt32, UInt8.toNat_toUInt64, Nat.shiftLeft_eq]
+  have hb : b.toNat < 2 ^ 8 := b.toNat_lt
+  have h32 : b.toNat * 2 ^ s < 2 ^ 32 := by
+    calc b.toNat * 2 ^ s < 2 ^ 8 * 2 ^ 24 :=
+        Nat.mul_lt_mul_of_lt_of_le hb (Nat.pow_le_pow_right (by omega) hs) (by decide)
+      _ = 2 ^ 32 := by decide
+  have h64 : b.toNat * 2 ^ s < 2 ^ 64 := Nat.lt_trans h32 (by decide)
+  rw [Nat.mod_eq_of_lt h32, Nat.mod_eq_of_lt h64]
+
 public theorem ld4_eq_spec (mem : ByteArray) (off : USize)
     (h : off.toNat + 3 < mem.size) (hsz : mem.size < USize.size) :
     ld4 mem off h hsz = ld4Spec mem off.toNat := by
+  let _ := hsz
   unfold ld4 ld4Spec ldKSpec
-  dsimp only
   have hfit : off.toNat + 4 ≤ mem.size := by omega
-  rw [uget_eq_get!,
-    uget_add_eq_get! (off := off) (j := 1) _ (by omega) (by decide),
-    uget_add_eq_get! (off := off) (j := 2) _ (by omega) (by decide),
-    uget_add_eq_get! (off := off) (j := 3) _ (by omega) (by decide)]
+  rw [ByteArray.ugetUInt32LE_eq_bytes,
+    u32_or_toUInt64, u32_or_toUInt64, u32_or_toUInt64,
+    show (mem[off.toNat].toUInt32).toUInt64 = mem[off.toNat].toUInt64 from rfl,
+    show ((8 : UInt32)) = UInt32.ofNat 8 from rfl,
+    show ((16 : UInt32)) = UInt32.ofNat 16 from rfl,
+    show ((24 : UInt32)) = UInt32.ofNat 24 from rfl,
+    u8_toUInt32_shl_toUInt64 _ 8 (by decide),
+    u8_toUInt32_shl_toUInt64 _ 16 (by decide),
+    u8_toUInt32_shl_toUInt64 _ 24 (by decide),
+    show (UInt64.ofNat 8) = 8 from rfl,
+    show (UInt64.ofNat 16) = 16 from rfl,
+    show (UInt64.ofNat 24) = 24 from rfl,
+    ← ba_get!_eq mem off.toNat (by omega),
+    ← ba_get!_eq mem (off.toNat + 1) (by omega),
+    ← ba_get!_eq mem (off.toNat + 2) (by omega),
+    ← ba_get!_eq mem (off.toNat + 3) (by omega)]
   have s0 : (mem.get! off.toNat).toUInt64.toNat = (mem.get! off.toNat).toNat ∧
       (mem.get! off.toNat).toUInt64.toNat < 2 ^ 8 := by
     rw [UInt8.toNat_toUInt64]; exact ⟨rfl, (mem.get! off.toNat).toNat_lt⟩
@@ -261,17 +297,18 @@ public theorem ld4_eq_spec (mem : ByteArray) (off : USize)
 public theorem ld8_eq_spec (mem : ByteArray) (off : USize)
     (h : off.toNat + 7 < mem.size) (hsz : mem.size < USize.size) :
     ld8 mem off h hsz = ld8Spec mem off.toNat := by
+  let _ := hsz
   unfold ld8 ld8Spec ldKSpec
-  dsimp only
   have hfit : off.toNat + 8 ≤ mem.size := by omega
-  rw [uget_eq_get!,
-    uget_add_eq_get! (off := off) (j := 1) _ (by omega) (by decide),
-    uget_add_eq_get! (off := off) (j := 2) _ (by omega) (by decide),
-    uget_add_eq_get! (off := off) (j := 3) _ (by omega) (by decide),
-    uget_add_eq_get! (off := off) (j := 4) _ (by omega) (by decide),
-    uget_add_eq_get! (off := off) (j := 5) _ (by omega) (by decide),
-    uget_add_eq_get! (off := off) (j := 6) _ (by omega) (by decide),
-    uget_add_eq_get! (off := off) (j := 7) _ (by omega) (by decide)]
+  rw [ByteArray.ugetUInt64LE_eq_bytes,
+    ← ba_get!_eq mem off.toNat (by omega),
+    ← ba_get!_eq mem (off.toNat + 1) (by omega),
+    ← ba_get!_eq mem (off.toNat + 2) (by omega),
+    ← ba_get!_eq mem (off.toNat + 3) (by omega),
+    ← ba_get!_eq mem (off.toNat + 4) (by omega),
+    ← ba_get!_eq mem (off.toNat + 5) (by omega),
+    ← ba_get!_eq mem (off.toNat + 6) (by omega),
+    ← ba_get!_eq mem (off.toNat + 7) (by omega)]
   have s0 : (mem.get! off.toNat).toUInt64.toNat = (mem.get! off.toNat).toNat ∧
       (mem.get! off.toNat).toUInt64.toNat < 2 ^ 8 := by
     rw [UInt8.toNat_toUInt64]; exact ⟨rfl, (mem.get! off.toNat).toNat_lt⟩
@@ -348,28 +385,149 @@ public theorem st2_eq_spec (mem : ByteArray) (off : USize) (v : UInt64)
   rw [usize_add_lit off 1 (by omega) (by decide)]
   simp [writeBytesNatIn, writeU16LE]
 
+private theorem u64_toUInt32_shr_toUInt8 (v : UInt64) (s : Nat) (hs : s ≤ 24) :
+    (v.toUInt32 >>> UInt32.ofNat s).toUInt8 = (v >>> UInt64.ofNat s).toUInt8 := by
+  apply UInt8.toNat.inj
+  apply Nat.eq_of_testBit_eq
+  intro idx
+  simp only [UInt32.toNat_toUInt8, UInt64.toNat_toUInt8, UInt32.toNat_shiftRight,
+    UInt64.toNat_shiftRight, UInt64.toNat_toUInt32]
+  have hs32 : (UInt32.ofNat s).toNat % 32 = s := by
+    have : (UInt32.ofNat s).toNat = s := by simp; omega
+    omega
+  have hs64 : (UInt64.ofNat s).toNat % 64 = s := by
+    have : (UInt64.ofNat s).toNat = s := by simp; omega
+    omega
+  rw [hs32, hs64, Nat.testBit_mod_two_pow, Nat.testBit_mod_two_pow,
+    Nat.testBit_shiftRight, Nat.testBit_shiftRight, Nat.testBit_mod_two_pow]
+  by_cases hidx : idx < 8
+  · simp [hidx, show s + idx < 32 by omega]
+  · simp [hidx]
+
+private theorem ba_getElem_eq_getElem! (a : ByteArray) (j : Nat) (hj : j < a.size) :
+    a[j]'hj = a[j]! :=
+  (getElem!_pos a j hj).symm
+
+private theorem usetUInt32LE_eq_writeU32LE (mem : ByteArray) (off : USize) (v : UInt64)
+    (h : off.toNat + 4 ≤ mem.size) :
+    mem.usetUInt32LE off v.toUInt32 h = writeU32LE mem off.toNat v := by
+  apply ByteArray.ext_getElem
+  · simp [ByteArray.size_usetUInt32LE, writeU32LE]
+  · intro j hj1 hj2
+    have hj : j < mem.size := by rwa [ByteArray.size_usetUInt32LE] at hj1
+    rw [ByteArray.getElem_usetUInt32LE, ba_getElem_eq_getElem! _ j hj2]
+    unfold writeU32LE
+    by_cases h3 : off.toNat + 3 = j
+    · subst h3
+      split
+      · have hsub : (off.toNat + 3 - off.toNat) * 8 = 24 := by omega
+        rw [hsub, ByteArray.getElem!_set!_self _ _ _ (by simp; omega)]
+        exact u64_toUInt32_shr_toUInt8 v 24 (by omega)
+      · omega
+    · rw [ByteArray.getElem!_set!_ne _ _ _ _ h3]
+      by_cases h2 : off.toNat + 2 = j
+      · subst h2
+        split
+        · have hsub : (off.toNat + 2 - off.toNat) * 8 = 16 := by omega
+          rw [hsub, ByteArray.getElem!_set!_self _ _ _ (by simp; omega)]
+          exact u64_toUInt32_shr_toUInt8 v 16 (by omega)
+        · omega
+      · rw [ByteArray.getElem!_set!_ne _ _ _ _ h2]
+        by_cases h1 : off.toNat + 1 = j
+        · subst h1
+          split
+          · have hsub : (off.toNat + 1 - off.toNat) * 8 = 8 := by omega
+            rw [hsub, ByteArray.getElem!_set!_self _ _ _ (by simp; omega)]
+            exact u64_toUInt32_shr_toUInt8 v 8 (by omega)
+          · omega
+        · rw [ByteArray.getElem!_set!_ne _ _ _ _ h1]
+          by_cases h0 : off.toNat = j
+          · subst h0
+            split
+            · have hsub : (off.toNat - off.toNat) * 8 = 0 := by omega
+              rw [hsub, ByteArray.getElem!_set!_self _ _ _ (by omega)]
+              exact u64_toUInt32_shr_toUInt8 v 0 (by omega)
+            · omega
+          · rw [ByteArray.getElem!_set!_ne _ _ _ _ h0, getElem!_pos mem j hj]
+            split
+            · omega
+            · rfl
+
+private theorem usetUInt64LE_eq_writeU64LE (mem : ByteArray) (off : USize) (v : UInt64)
+    (h : off.toNat + 8 ≤ mem.size) :
+    mem.usetUInt64LE off v h = writeU64LE mem off.toNat v := by
+  apply ByteArray.ext_getElem
+  · simp [ByteArray.size_usetUInt64LE, writeU64LE]
+  · intro j hj1 hj2
+    have hj : j < mem.size := by rwa [ByteArray.size_usetUInt64LE] at hj1
+    rw [ByteArray.getElem_usetUInt64LE, ba_getElem_eq_getElem! _ j hj2]
+    unfold writeU64LE
+    by_cases h7 : off.toNat + 7 = j
+    · subst h7; split
+      · have hsub : (off.toNat + 7 - off.toNat) * 8 = 56 := by omega
+        rw [hsub, ByteArray.getElem!_set!_self _ _ _ (by simp; omega)]; rfl
+      · omega
+    · rw [ByteArray.getElem!_set!_ne _ _ _ _ h7]
+      by_cases h6 : off.toNat + 6 = j
+      · subst h6; split
+        · have hsub : (off.toNat + 6 - off.toNat) * 8 = 48 := by omega
+          rw [hsub, ByteArray.getElem!_set!_self _ _ _ (by simp; omega)]; rfl
+        · omega
+      · rw [ByteArray.getElem!_set!_ne _ _ _ _ h6]
+        by_cases h5 : off.toNat + 5 = j
+        · subst h5; split
+          · have hsub : (off.toNat + 5 - off.toNat) * 8 = 40 := by omega
+            rw [hsub, ByteArray.getElem!_set!_self _ _ _ (by simp; omega)]; rfl
+          · omega
+        · rw [ByteArray.getElem!_set!_ne _ _ _ _ h5]
+          by_cases h4 : off.toNat + 4 = j
+          · subst h4; split
+            · have hsub : (off.toNat + 4 - off.toNat) * 8 = 32 := by omega
+              rw [hsub, ByteArray.getElem!_set!_self _ _ _ (by simp; omega)]; rfl
+            · omega
+          · rw [ByteArray.getElem!_set!_ne _ _ _ _ h4]
+            by_cases h3 : off.toNat + 3 = j
+            · subst h3; split
+              · have hsub : (off.toNat + 3 - off.toNat) * 8 = 24 := by omega
+                rw [hsub, ByteArray.getElem!_set!_self _ _ _ (by simp; omega)]; rfl
+              · omega
+            · rw [ByteArray.getElem!_set!_ne _ _ _ _ h3]
+              by_cases h2 : off.toNat + 2 = j
+              · subst h2; split
+                · have hsub : (off.toNat + 2 - off.toNat) * 8 = 16 := by omega
+                  rw [hsub, ByteArray.getElem!_set!_self _ _ _ (by simp; omega)]; rfl
+                · omega
+              · rw [ByteArray.getElem!_set!_ne _ _ _ _ h2]
+                by_cases h1 : off.toNat + 1 = j
+                · subst h1; split
+                  · have hsub : (off.toNat + 1 - off.toNat) * 8 = 8 := by omega
+                    rw [hsub, ByteArray.getElem!_set!_self _ _ _ (by simp; omega)]; rfl
+                  · omega
+                · rw [ByteArray.getElem!_set!_ne _ _ _ _ h1]
+                  by_cases h0 : off.toNat = j
+                  · subst h0; split
+                    · have hsub : (off.toNat - off.toNat) * 8 = 0 := by omega
+                      rw [hsub, ByteArray.getElem!_set!_self _ _ _ (by omega)]; rfl
+                    · omega
+                  · rw [ByteArray.getElem!_set!_ne _ _ _ _ h0, getElem!_pos mem j hj]
+                    split
+                    · omega
+                    · rfl
+
 public theorem st4_eq_spec (mem : ByteArray) (off : USize) (v : UInt64)
     (h : off.toNat + 3 < mem.size) (hsz : mem.size < USize.size) :
     st4 mem off v h hsz = st4Spec mem off.toNat v := by
+  let _ := hsz
   unfold st4 st4Spec stKSpec
-  simp only [ba_uset_eq_set!]
-  rw [usize_add_lit off 1 (by omega) (by decide),
-    usize_add_lit off 2 (by omega) (by decide),
-    usize_add_lit off 3 (by omega) (by decide)]
+  rw [usetUInt32LE_eq_writeU32LE mem off v (by omega)]
   simp [writeBytesNatIn, writeU32LE]
 
 public theorem st8_eq_spec (mem : ByteArray) (off : USize) (v : UInt64)
     (h : off.toNat + 7 < mem.size) (hsz : mem.size < USize.size) :
     st8 mem off v h hsz = st8Spec mem off.toNat v := by
+  let _ := hsz
   unfold st8 st8Spec stKSpec
-  simp only [ba_uset_eq_set!]
-  rw [usize_add_lit off 1 (by omega) (by decide),
-    usize_add_lit off 2 (by omega) (by decide),
-    usize_add_lit off 3 (by omega) (by decide),
-    usize_add_lit off 4 (by omega) (by decide),
-    usize_add_lit off 5 (by omega) (by decide),
-    usize_add_lit off 6 (by omega) (by decide),
-    usize_add_lit off 7 (by omega) (by decide)]
+  rw [usetUInt64LE_eq_writeU64LE mem off v (by omega)]
   simp [writeBytesNatIn, writeU64LE]
 
 public theorem st1_size (mem : ByteArray) (off : USize) (v : UInt64)

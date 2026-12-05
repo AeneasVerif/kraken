@@ -57,13 +57,13 @@ public theorem slotOff_toNat (s : UInt16) :
 /-! ## 2. Inline Flat Frame Read / Write (`slotGet` / `slotSet`) -/
 
 /-- Read slot `s` from flat frame `hi` (`8` bytes LE, zero runtime bounds checks). -/
-@[expose, inline] public def slotGet (hi : ByteArray) (s : Slot)
+@[expose, always_inline] public def slotGet (hi : ByteArray) (s : Slot)
     (h : SlotOk hi s) (hsz : hi.size < USize.size) : UInt64 :=
   have hoff : (slotOff s).toNat + 7 < hi.size := by rw [slotOff_toNat]; exact h
   ld8 hi (slotOff s) hoff hsz
 
 /-- Write slot `s` in flat frame `hi` (`8` bytes LE, zero runtime bounds checks, 1 RC check). -/
-@[expose, inline] public def slotSet (hi : ByteArray) (s : Slot) (v : UInt64)
+@[expose, always_inline] public def slotSet (hi : ByteArray) (s : Slot) (v : UInt64)
     (h : SlotOk hi s) (hsz : hi.size < USize.size) : ByteArray :=
   have hoff : (slotOff s).toNat + 7 < hi.size := by rw [slotOff_toNat]; exact h
   st8 hi (slotOff s) v hoff hsz
@@ -74,16 +74,11 @@ public abbrev get := slotGet
 /-- Write slot `s` in flat frame `hi` (alias for `slotSet`). -/
 public abbrev set := slotSet
 
-private theorem uset_size_eq (ba : ByteArray) (i : USize) (b : UInt8)
-    (h : i.toNat < ba.size) : (ba.uset i b h).size = ba.size :=
-  Array.size_uset h
-
 public theorem slotSet_size (hi : ByteArray) (s : Slot) (v : UInt64)
     (h : SlotOk hi s) (hsz : hi.size < USize.size) :
     (slotSet hi s v h hsz).size = hi.size := by
   unfold slotSet st8
-  dsimp only
-  simp only [uset_size_eq]
+  exact ByteArray.size_usetUInt64LE hi (slotOff s) v _
 
 public theorem set_size (hi : ByteArray) (s : Slot) (v : UInt64)
     (h : SlotOk hi s) (hsz : hi.size < USize.size) :
@@ -628,58 +623,34 @@ public theorem BytePrefix.sliceOk {a b : ByteArray} (hp : BytePrefix a b) {base 
     (hs : SliceOk a base count) : SliceOk b base count :=
   ⟨hs.1, fun i hi => by have := hp.1; have := hs.2 i hi; omega⟩
 
-private theorem ba_uget_eq_getElem (a : ByteArray) (i : USize) (h : i.toNat < a.size) :
-    a.uget i h = a[i.toNat]'h :=
-  rfl
-
 public theorem BytePrefix.get_eq {a b : ByteArray} (hp : BytePrefix a b) {s : Slot}
     (ha : SlotOk a s) (hb : SlotOk b s)
     (hsza : a.size < USize.size) (hszb : b.size < USize.size) :
     slotGet b s hb hszb = slotGet a s ha hsza := by
   unfold slotGet ld8
-  dsimp only
-  simp only [ba_uget_eq_getElem]
-  have heq0 : ∀ (h1 : (slotOff s).toNat < a.size) (h2 : (slotOff s).toNat < b.size),
-      b[(slotOff s).toNat]'h2 = a[(slotOff s).toNat]'h1 :=
-    fun h1 h2 => (hp.2.2 _ h1 h2).symm
-  have heq : ∀ (j : USize) (h1 : (slotOff s + j).toNat < a.size)
-      (h2 : (slotOff s + j).toNat < b.size),
-      b[(slotOff s + j).toNat]'h2 = a[(slotOff s + j).toNat]'h1 :=
-    fun j h1 h2 => (hp.2.2 _ h1 h2).symm
-  rw [heq0, heq 1, heq 2, heq 3, heq 4, heq 5, heq 6, heq 7]
-
-private theorem uset_prefix {a b : ByteArray} (hp : BytePrefix a b) (i : USize) (v : UInt8)
-    (ha : i.toNat < a.size) (hb : i.toNat < b.size) :
-    BytePrefix (a.uset i v ha) (b.uset i v hb) := by
-  refine ⟨?_, ?_, fun j hj1 hj2 => ?_⟩
-  · rw [uset_size_eq, uset_size_eq]; exact hp.1
-  · rw [uset_size_eq]; exact hp.2.1
-  · have hja : j < a.size := by simpa [uset_size_eq] using hj1
-    have hjb : j < b.size := by simpa [uset_size_eq] using hj2
-    have hget : ∀ (x : ByteArray) (hx : i.toNat < x.size) (hj : j < (x.uset i v hx).size),
-        (x.uset i v hx)[j]'hj = if j = i.toNat then v else x[j]'(by
-          rw [← uset_size_eq x i v hx]; exact hj) := by
-      intro x hx hj
-      have hj' : j < x.size := by rw [← uset_size_eq x i v hx]; exact hj
-      change (x.data.set i.toNat v hx)[j]'(by rw [Array.size_set]; exact hj') = _
-      by_cases hji : j = i.toNat
-      · subst hji; simp [Array.getElem_set_self]
-      · simp only [hji, ↓reduceIte]
-        exact Array.getElem_set_ne hx hj' (Ne.symm hji)
-    rw [hget a ha hj1, hget b hb hj2]
-    split
-    · rfl
-    · exact hp.2.2 j hja hjb
+  rw [ByteArray.ugetUInt64LE_eq_bytes, ByteArray.ugetUInt64LE_eq_bytes]
+  have hoffa : (slotOff s).toNat + 7 < a.size := by rw [slotOff_toNat]; exact ha
+  have heq0 : ∀ (h2 : (slotOff s).toNat < b.size),
+      b[(slotOff s).toNat]'h2 = a[(slotOff s).toNat]'(by omega) :=
+    fun h2 => (hp.2.2 _ (by omega) h2).symm
+  have heq : ∀ (k : Nat) (hk : k < 8) (h2 : (slotOff s).toNat + k < b.size),
+      b[(slotOff s).toNat + k]'h2 = a[(slotOff s).toNat + k]'(by omega) :=
+    fun k hk h2 => (hp.2.2 _ (by omega) h2).symm
+  rw [heq0, heq 1 (by omega), heq 2 (by omega), heq 3 (by omega),
+    heq 4 (by omega), heq 5 (by omega), heq 6 (by omega), heq 7 (by omega)]
 
 public theorem BytePrefix.set_pres {a b : ByteArray} (hp : BytePrefix a b) {s : Slot}
     (v : UInt64) (ha : SlotOk a s) (hb : SlotOk b s)
     (hsza : a.size < USize.size) (hszb : b.size < USize.size) :
     BytePrefix (slotSet a s v ha hsza) (slotSet b s v hb hszb) := by
   unfold slotSet st8
-  dsimp only
-  exact uset_prefix (uset_prefix (uset_prefix (uset_prefix (uset_prefix (uset_prefix
-    (uset_prefix (uset_prefix hp _ _ _ _) _ _ _ _) _ _ _ _) _ _ _ _)
-    _ _ _ _) _ _ _ _) _ _ _ _) _ _ _ _
+  refine ⟨?_, ?_, fun j hj1 hj2 => ?_⟩
+  · rw [ByteArray.size_usetUInt64LE, ByteArray.size_usetUInt64LE]; exact hp.1
+  · rw [ByteArray.size_usetUInt64LE]; exact hp.2.1
+  · rw [ByteArray.getElem_usetUInt64LE, ByteArray.getElem_usetUInt64LE]
+    split
+    · rfl
+    · exact hp.2.2 j _ _
 
 private theorem readSliceAux_of_prefix {a b : ByteArray} (hp : BytePrefix a b)
     (base count i rem : UInt16)

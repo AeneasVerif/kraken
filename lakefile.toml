@@ -305,6 +305,11 @@ roots = [
 ]
 
 [[lean_lib]]
+name = "LeanQbeByteArrayLE"
+roots = ["LeanQbe.T.FastInterp.ByteArrayLE"]
+precompileLibrary = true
+
+[[lean_lib]]
 name = "LeanQbeFrameCalc"
 roots = ["LeanQbe.T.Logic.FrameCalc"]
 globs = ["LeanQbe.T.Logic.FrameCalc", "LeanQbe.T.Logic.FrameCalc.+"]

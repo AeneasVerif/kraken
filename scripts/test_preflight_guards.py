@@ -21,6 +21,7 @@ if str(SCRIPTS_DIR) not in sys.path:
 import c0_layout  # noqa: E402
 import check_readme_claims as crc  # noqa: E402
 import l2_audit  # noqa: E402
+import lean_imports as li  # noqa: E402
 from lean_imports import parse_imports_text, strip_lean_code  # noqa: E402
 
 
@@ -1823,6 +1824,113 @@ class TestL2AuditNativeExclusion(unittest.TestCase):
             )
             errs = crc.check_claims_dir_hygiene(root)
             self.assertTrue(any("bare '#print axioms'" in e for e in errs), errs)
+
+
+class TestByteArrayLEPolyfillAllowlist(unittest.TestCase):
+    """Covers `EXTERN_C_INLINE_POLYFILL_ALLOWLIST` in `lean_imports.py`."""
+
+    _POLYFILL_REL = "LeanQbe/T/FastInterp/ByteArrayLE.lean"
+    _GOOD_SRC = (
+        "module\n"
+        "public import Init\n"
+        "namespace ByteArray\n"
+        "@[expose, extern c inline\n"
+        '  "({ uint32_t _v; __builtin_memcpy(&_v, #1, 4); _v; })"]\n'
+        "public def okUget32 (a : @& ByteArray) : UInt32 := 0\n"
+        "@[expose, inline, extern c inline\n"
+        '  "({ lean_object *_r = lean_sarray_ensure_exclusive(#1); _r; })"]\n'
+        "public def okUset32 (a : ByteArray) : ByteArray := a\n"
+        "end ByteArray\n"
+    )
+
+    def test_allowlisted_extern_c_inline_passes_audits(self) -> None:
+        rep = li.audit_lean_source(self._POLYFILL_REL, self._GOOD_SRC)
+        self.assertEqual(rep["banned_hits"], [])
+        self.assertEqual(li.collect_hygiene_violations(self._POLYFILL_REL, rep), [])
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            p = root / self._POLYFILL_REL
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(self._GOOD_SRC, encoding="utf-8")
+            self.assertEqual(li.scan_forbidden_tokens(root), [])
+
+        res = _run_preflight({"README.md": "ok\n"}, {self._POLYFILL_REL: self._GOOD_SRC})
+        self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+
+    def test_polyfill_file_still_rejects_banned_constructs(self) -> None:
+        bad_audit_cases = [
+            (
+                "implemented_by",
+                "module\n@[implemented_by c_impl]\ndef f : UInt32 := 0\n",
+            ),
+            (
+                "bare_extern",
+                'module\n@[extern "foo"]\ndef f : UInt32 := 0\n',
+            ),
+            (
+                "mixed_extern_c_inline_and_implemented_by",
+                'module\n@[expose, extern c inline "0", implemented_by c_impl]\n'
+                "def f : UInt32 := 0\n",
+            ),
+            (
+                "mixed_extern_c_inline_and_bare_extern",
+                'module\n@[extern c inline "0", extern "bar"]\ndef f : UInt32 := 0\n',
+            ),
+            (
+                "opaque",
+                'module\n@[expose, extern c inline "0"]\nopaque f : UInt32\n',
+            ),
+            (
+                "axiom",
+                "module\naxiom bad : False\n",
+            ),
+            (
+                "sorry",
+                "module\ntheorem bad : True := by sorry\n",
+            ),
+        ]
+        for label, src in bad_audit_cases:
+            with self.subTest(label=label):
+                rep = li.audit_lean_source(self._POLYFILL_REL, src)
+                self.assertTrue(rep["banned_hits"], f"expected banned_hits for {label}")
+                self.assertTrue(
+                    li.collect_hygiene_violations(self._POLYFILL_REL, rep),
+                    f"expected hygiene violations for {label}",
+                )
+                with tempfile.TemporaryDirectory() as td:
+                    root = Path(td)
+                    p = root / self._POLYFILL_REL
+                    p.parent.mkdir(parents=True, exist_ok=True)
+                    p.write_text(src, encoding="utf-8")
+                    self.assertTrue(
+                        li.scan_forbidden_tokens(root),
+                        f"expected scan_forbidden_tokens hit for {label}",
+                    )
+                res = _run_preflight({"README.md": "ok\n"}, {self._POLYFILL_REL: src})
+                self.assertNotEqual(res.returncode, 0, label)
+
+        # `unsafe` in ByteArrayLE.lean must still be rejected by preflight TCB guard.
+        unsafe_src = "module\nunsafe def badUnsafe : UInt32 := 0\n"
+        res_unsafe = _run_preflight({"README.md": "ok\n"}, {self._POLYFILL_REL: unsafe_src})
+        self.assertNotEqual(res_unsafe.returncode, 0)
+        self.assertIn("forbidden TCB token `unsafe`", res_unsafe.stderr)
+
+    def test_other_file_with_extern_c_inline_fails(self) -> None:
+        other_rel = "LeanQbe/T/FastInterp/Other.lean"
+        rep = li.audit_lean_source(other_rel, self._GOOD_SRC)
+        self.assertTrue(rep["banned_hits"])
+        self.assertTrue(li.collect_hygiene_violations(other_rel, rep))
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            p = root / other_rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(self._GOOD_SRC, encoding="utf-8")
+            self.assertTrue(li.scan_forbidden_tokens(root))
+
+        res = _run_preflight({"README.md": "ok\n"}, {other_rel: self._GOOD_SRC})
+        self.assertNotEqual(res.returncode, 0)
 
 
 if __name__ == "__main__":

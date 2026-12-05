@@ -975,12 +975,12 @@ private theorem vm_st2_size (mem : ByteArray) (off : USize) (v : UInt64)
 private theorem vm_st4_size (mem : ByteArray) (off : USize) (v : UInt64)
     (h : off.toNat + 3 < mem.size) (hsz : mem.size < USize.size) :
     (st4 mem off v h hsz).size = mem.size := by
-  unfold st4; dsimp only; simp only [ByteArray.uset, ByteArray.size, Array.size_uset]
+  unfold st4; exact ByteArray.size_usetUInt32LE mem off v.toUInt32 (by omega)
 
 private theorem vm_st8_size (mem : ByteArray) (off : USize) (v : UInt64)
     (h : off.toNat + 7 < mem.size) (hsz : mem.size < USize.size) :
     (st8 mem off v h hsz).size = mem.size := by
-  unfold st8; dsimp only; simp only [ByteArray.uset, ByteArray.size, Array.size_uset]
+  unfold st8; exact ByteArray.size_usetUInt64LE mem off v (by omega)
 
 private theorem stepCold_mem_size (P : Prog) (pc : USize) (hi mem : ByteArray) (ctl : CallStk)
     (hmem : mem.size < USize.size) (hhi : hi.size < USize.size)

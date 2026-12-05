@@ -48,6 +48,17 @@ BANNED_TOKEN_RE = re.compile(
     r"|decide\s+\+native"
 )
 BANNED_ATTR_RE = re.compile(r"@\[[^\]]*\b(?:implemented_by|extern)\b")
+# Temporary pure-Lean-reference + `@[extern c inline "..."]` polyfill for fixed-width
+# `ByteArray` LE load/store primitives (until upstream `leanprover/lean4#16763` lands).
+EXTERN_C_INLINE_POLYFILL_ALLOWLIST: frozenset[str] = frozenset({
+    "LeanQbe/T/FastInterp/ByteArrayLE.lean",
+})
+_ATTR_BLOCK_RE = re.compile(r"@\[[^\]]*\]")
+_EXTERN_C_INLINE_ATTR_RE = re.compile(
+    r'^@\[(?:\s*(?:expose|inline)\s*,)*\s*extern\s+c\s+inline\s+""'
+    r'(?:\s*,\s*(?:expose|inline))*\s*\]$'
+)
+_POLYFILL_OPAQUE_RE = re.compile(r"\bopaque\b")
 # Per-file exemptions from the hygiene checks, for `examples/wordloop`: its language definitions
 # are kept as originally written, and `word_exec!` is the documented compiled-evaluation tactic.
 LONG_LINE_ALLOWLIST: frozenset[str] = frozenset({"examples/wordloop/WordLoop.lean"})
@@ -57,6 +68,14 @@ BANNED_TOKEN_ALLOWLIST: Mapping[str, frozenset[str]] = {
 # `word_exec` finds a run's value with `Meta.evalExpr`, an `unsafe` API; the run is then proved by
 # a standard tactic, so the `unsafe` code is not trusted.
 UNSAFE_ALLOWLIST: frozenset[str] = frozenset({"examples/wordloop/WordLoopExec.lean"})
+
+
+def is_allowed_extern_attr(rel_path: str, cleaned_attr: str) -> bool:
+    """True when `cleaned_attr` is an allowlisted `@[... extern c inline ""]` attribute."""
+    return (
+        rel_path.lstrip("./") in EXTERN_C_INLINE_POLYFILL_ALLOWLIST
+        and bool(_EXTERN_C_INLINE_ATTR_RE.match(cleaned_attr.strip()))
+    )
 
 
 def is_allowed_banned_line(rel_path: str, line: str) -> bool:
@@ -635,6 +654,9 @@ def audit_lean_source(
 
     cleaned, doc_opens = _strip_lean_lines(text)
     for m in BANNED_ATTR_RE.finditer(cleaned):
+        full = _ATTR_BLOCK_RE.match(cleaned, m.start())
+        if full is not None and is_allowed_extern_attr(rel_path, full.group(0)):
+            continue
         lineno = cleaned[: m.start()].count("\n") + 1
         banned_by_line.setdefault(lineno, m.group(0).replace("\n", " ")[:90])
 
@@ -715,7 +737,14 @@ def audit_lean_source(
             total_import_all += 1
             if is_proof_shard:
                 proof_import_all.append(idx)
-        if BANNED_TOKEN_RE.search(code) or AXIOM_DECL_RE.search(code):
+        if (
+            BANNED_TOKEN_RE.search(code)
+            or AXIOM_DECL_RE.search(code)
+            or (
+                rel_path.lstrip("./") in EXTERN_C_INLINE_POLYFILL_ALLOWLIST
+                and _POLYFILL_OPAQUE_RE.search(code)
+            )
+        ):
             banned_by_line.setdefault(idx, code[:90])
 
         # Track section/namespace/mutual scopes when not inside a declaration body.
@@ -1539,15 +1568,22 @@ def scan_forbidden_tokens(root: Path) -> list[str]:
             hits.append(f"{rel}: tracked file missing from working tree")
             continue
         raw_txt = p.read_text(encoding="utf-8")
-        if not FORBIDDEN_TOKENS_PRE_RE.search(raw_txt):
+        rel_str = rel.as_posix() if isinstance(rel, Path) else str(rel)
+        is_polyfill = rel_str.lstrip("./") in EXTERN_C_INLINE_POLYFILL_ALLOWLIST
+        if not is_polyfill and not FORBIDDEN_TOKENS_PRE_RE.search(raw_txt):
             continue
         cleaned = strip_lean_code(raw_txt)
         for lineno, line in enumerate(cleaned.splitlines(), 1):
-            if AXIOM_DECL_RE.search(line) or (
-                BANNED_TOKEN_RE.search(line) and not is_allowed_banned_line(rel, line)
+            if (
+                AXIOM_DECL_RE.search(line)
+                or (BANNED_TOKEN_RE.search(line) and not is_allowed_banned_line(rel_str, line))
+                or (is_polyfill and _POLYFILL_OPAQUE_RE.search(line))
             ):
                 hits.append(f"{rel}:{lineno}: {line.strip()}")
         for m in BANNED_ATTR_RE.finditer(cleaned):
+            full = _ATTR_BLOCK_RE.match(cleaned, m.start())
+            if full is not None and is_allowed_extern_attr(rel_str, full.group(0)):
+                continue
             hits.append(f"{rel}:{cleaned[: m.start()].count(chr(10)) + 1}: {m.group(0)}")
     return hits
 
