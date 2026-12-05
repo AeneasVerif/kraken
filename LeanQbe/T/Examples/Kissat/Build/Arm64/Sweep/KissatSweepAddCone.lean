@@ -22,7 +22,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Arm64.Sweep.KissatSweepAddCone
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat.Build
 open scoped LeanQbe.T
 
-fn_cert! cert armTarget armLayout armLegalTarget armLabelClean Inl.Sweep.inl.flat.f0
+fn_cert! cert armTarget armLayout armLegalTarget armLabelClean Inl.Sweep.inl.flat.f2
   (hints := Oracle.Arm64.Sweep.hint_kissat_sweep_add_cone)
   (ext := Oracle.Arm64.Sweep.ext_kissat_sweep_add_cone) (maxBound := 2048) (pruneExt := true)
 

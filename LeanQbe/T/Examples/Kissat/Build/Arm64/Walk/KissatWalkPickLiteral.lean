@@ -22,7 +22,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Arm64.Walk.KissatWalkPickLiteral
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat.Build
 open scoped LeanQbe.T
 
-fn_cert! cert armTarget armLayout armLegalTarget armLabelClean Inl.Walk.inl.flat.f6
+fn_cert! cert armTarget armLayout armLegalTarget armLabelClean Inl.Walk.inl.flat.f7
   (hints := Oracle.Arm64.Walk.hint_kissat_walk_pick_literal)
   (ext := Oracle.Arm64.Walk.ext_kissat_walk_pick_literal) (maxBound := 2048) (pruneExt := true)
 

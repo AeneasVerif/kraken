@@ -193,6 +193,7 @@ _Static_assert(offsetof(FullHdr, res_sz) == 1144, \"FullHdr.res_sz offset must b
 #define PH_SHRK               0x00800000u
 #define PH_SUBSUME            0x01000000u
 #define PH_BVA_Q              0x02000000u
+#define PH_SWEPT              0x04000000u
 #define PW_BIN_FLAG           0x80000000u
 #define PW_LIT_MASK           0x7FFFFFFFu
 
@@ -246,13 +247,19 @@ _Static_assert(offsetof(FullHdr, res_sz) == 1144, \"FullHdr.res_sz offset must b
 #define M6_WM_PROBE_TICKS     0ULL
 #define M6_WM_REDUCE_CONFL    2ULL
 #define M6_WM_REDUCE_TICKS    3ULL
+#define M6_WM_ELIM_TICKS      4ULL
 #define M6_WM_PROBING_TICKS   5ULL
 #define M6_WM_FOCUSED_TICKS   6ULL
 #define M6_WM_STABLE_TICKS    7ULL
 
+#define SWP_GU_FIRST          6u
+#define SWP_GU_LAST           7u
+#define SWP_GU_SCHED_LEN      23u
 #define SWP_GU_COMPLETED      28u
 #define SWP_GU_INCOMPLETE     29u
 #define SWP_GU_CURSOR         30u
+#define FCT_GU_MARKED         24ULL
+#define FCT_GU_LAST           26ULL
 #define TUM_GU_ACTIVATED      31ULL
 #define SWP_GU_SWEPT          32u
 
@@ -274,7 +281,8 @@ _Static_assert(offsetof(FullHdr, res_sz) == 1144, \"FullHdr.res_sz offset must b
 
 #define CONG_AND_ARITY_MAX    1000000u
 #define CONG_AND_USZ_MAX      1000001u
-#define CONG_ARITY_MASK       0x0FFFFFFFu
+#define CONG_ARITY_MASK       0x03FFFFFFu
+#define CONG_GARB_FLAG        0x04000000u
 
 #define PHT_HEAD              256u
 #define PHT_SZ                1024u
@@ -299,6 +307,9 @@ _Static_assert(offsetof(FullHdr, res_sz) == 1144, \"FullHdr.res_sz offset must b
 #define K6_MV                 64u
 #define K6_MC                 256u
 #define K6_MAX_ORIG           128u
+#define K6_CL_SZ_MASK         0x3FFFu
+#define K6_CL_LEARNED         0x4000u
+#define K6_CL_CORE            0x8000u
 
 #define K6H_NV                0u
 #define K6H_NC                1u
@@ -325,12 +336,17 @@ _Static_assert(offsetof(FullHdr, res_sz) == 1144, \"FullHdr.res_sz offset must b
 #define K6H_MAX_ORIG          22u
 #define K6H_MAX_CL            23u
 #define K6H_NEQ               24u
+#define K6H_FAIL_CID          26u
+#define K6H_NUNITS            29u
 
 #define FID_K6_MAX_V          8192ULL
 #define FID_K6_MIN_SCR        16384ULL
 #define FID_K6_TICK_P1        1000000u
 #define FID_K6_TICK_P2        10000000u
 
+#define FKH_INIT_CNT          4188u
+#define FKH_GEN_LO            4189u
+#define FKH_GEN_HI            4190u
 #define FKH_NV                4192u
 #define FKH_NC                4193u
 #define FKH_ORIG_NC           4194u

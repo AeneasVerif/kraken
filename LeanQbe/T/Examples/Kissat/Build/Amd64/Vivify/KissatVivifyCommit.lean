@@ -22,7 +22,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifyCommit
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Kissat.Build
 open scoped LeanQbe.T
 
-fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Vivify.inl.flat.f4
+fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Vivify.inl.flat.f3
   (hints := Oracle.Amd64.Vivify.hint_kissat_vivify_commit)
   (ext := Oracle.Amd64.Vivify.ext_kissat_vivify_commit) (maxBound := 2048) (pruneExt := true)
 

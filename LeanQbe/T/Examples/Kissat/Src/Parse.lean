@@ -28,28 +28,28 @@ open LeanQbe.T.Examples.Kissat.Src
 
 @[expose] public section
 
-kissat_c0! parse "
-#include \"kissat_internal.h\"
+kissat_c0! parse "#include \"kissat_internal.h\"
 
 extern u64 f64u_sub(u64 a, u64 b);
 extern u64 f64u_inv_u64(u64 k);
-extern void kissat_push_heap(FullHdr *h, u32 v);
+extern u64 kissat_skip_ws_comments(u64 p, u64 end);
 extern u64 kissat_next_lit(u64 cnf_end, KissatDimacs *d);
+extern bool kissat_skip_clause(u64 cnf_end, KissatDimacs *d);
+extern void kissat_mark_added_literal(FullHdr *h, u32 lit);
+extern void kissat_defrag_vectors(FullHdr *h);
+extern void kissat_push_heap(FullHdr *h, u32 v);
 extern void kissat_assign_at_level(FullHdr *h, u32 lit, u32 rsn, u32 alvl);
 extern u64 kissat_new_clause(FullHdr *h, u32 len, u32 glue, bool red);
-extern bool kissat_skip_clause(u64 cnf_end, KissatDimacs *d);
 extern u64 kissat_search_propagate(FullHdr *h);
-extern u64 kissat_skip_ws_comments(u64 p, u64 end);
-extern void kissat_defrag_vectors(FullHdr *h);
 
 void kissat_activate_literal(FullHdr *h, u32 v) {
   u64 cv = h->cur_vars;
   if ((u64)v >= cv) { return; }
   u32 *fl = (u32 *)h->flags;
   if ((fl[v] & FL_ACTIVE) != 0u) { return; }
-  u32 all_c = FL_ACTIVE | FL_SUBSUME | FL_ELIM_C | FL_FACT_P | FL_FACT_N |
-              FL_BONE0 | FL_BONE1 | FL_TRANS | FL_SWEEP;
+  u32 all_c = FL_ACTIVE | FL_SUBSUME | FL_ELIM_C | FL_SWEEP;
   fl[v] = fl[v] | all_c;
+  kissat_mark_added_literal(h, v << 1);
   h->unassigned = h->unassigned + 1ULL;
   u32 *gu = (u32 *)h->glue_used;
   u32 k = gu[TUM_GU_ACTIVATED];
@@ -204,10 +204,8 @@ u64 kissat_parse_dimacs_body_impl(FullHdr *h, u64 cnf_end) {
         if (h->trail_end == old_te) { has_cl = true; }
         if (has_cl && h->propagated < h->trail_end) {
           u64 saved_fuel = h->fuel;
-          u64 saved_ticks = h->search_ticks;
           u64 pr = kissat_search_propagate(h);
           h->fuel = saved_fuel;
-          h->search_ticks = saved_ticks;
           if (pr == 1ULL) { unsat_seen = true; }
           else if (pr == 2ULL) { oom_seen = true; }
         }

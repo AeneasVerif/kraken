@@ -757,14 +757,7 @@ open LeanQbe.T
       TBlocks.nil) <|
     TFlat.jump (ts := [i64]) 0 (.var 10, ()) }
 
-@[expose] def flat6 : TFlatFn := {
-  name := "kissat_sort_binary_watches",
-  as := [i64],
-  rs := [],
-  body :=
-    TFlat.ret () }
-
 @[expose] def fns : List Fn := [flat0.toFn, flat1.toFn, flat2.toFn, flat3.toFn, flat4.toFn,
-    flat5.toFn, flat6.toFn]
+    flat5.toFn]
 
 end LeanQbe.T.Examples.Kissat.Build.Inl.Watch.Exports

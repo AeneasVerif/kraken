@@ -24,11 +24,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 
 @[expose] def hint_kissat_arena_next : x64Isa.Hints := _decH #[
   "M30110203046505030416030436130436140503030101300130010319113101002917015201001XE51XuWy",
-  "Wmlu50aYWXYWWW00YXXWnaWY00YWeWaWXce00/vxyz+zmlvV00000"]
+  "Wmlu50aYWXYWWW00YXXWnaWY00YWeWaWXce00/vxyz+zmlvV0000000"]
 @[expose] def ext_kissat_arena_next : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_allocate_clause : x64Isa.Hints := _decH #[
-  "C4702101300040218090125011001300101020010ZtZYWK000a00XpXWY10X///lmN00000"]
+  "C4702101300040218090125011001300101020010ZtZYWK000a00XpXWY10X///lmN0000000"]
 @[expose] def ext_kissat_allocate_clause : List (SigEntry × Nat) := []
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_arena_next, hint_kissat_allocate_clause]

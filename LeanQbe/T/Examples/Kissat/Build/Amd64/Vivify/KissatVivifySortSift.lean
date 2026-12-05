@@ -22,7 +22,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Amd64.Vivify.KissatVivifySortSift
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Kissat.Build
 open scoped LeanQbe.T
 
-fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Vivify.inl.flat.f24
+fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Vivify.inl.flat.f22
   (hints := Oracle.Amd64.Vivify.hint_kissat_vivify_sort_sift)
   (ext := Oracle.Amd64.Vivify.ext_kissat_vivify_sort_sift) (maxBound := 2048) (pruneExt := true)
 

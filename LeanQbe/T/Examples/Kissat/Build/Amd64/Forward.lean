@@ -32,6 +32,6 @@ seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   (exclude := [
     "kissat_forward_dense_roundtrip",
     "kissat_forward_check_clause",
-    "kissat_forward_subsume_during_elimination"])
+    "kissat_forward_collect_and_sort"])
 
 end LeanQbe.T.Examples.Kissat.Build.Amd64.Forward

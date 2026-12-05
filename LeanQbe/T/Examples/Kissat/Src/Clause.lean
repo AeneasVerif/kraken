@@ -27,14 +27,13 @@ open LeanQbe.T.Examples.Kissat.Src
 
 @[expose] public section
 
-kissat_c0! clause "
-#include \"kissat_internal.h\"
+kissat_c0! clause "#include \"kissat_internal.h\"
 
+extern void kissat_mark_added_literal(FullHdr *h, u32 lit);
+extern u64 kissat_allocate_clause(FullHdr *h, u32 sz, u32 glue, bool red);
 extern bool kissat_push_watch(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
 extern void kissat_pop_watch(FullHdr *h, u32 lit, u32 cnt);
-extern u64 kissat_allocate_clause(FullHdr *h, u32 sz, u32 glue, bool red);
 extern void kissat_assign_at_level(FullHdr *h, u32 lit, u32 rsn, u32 alvl);
-extern bool kissat_has_binary(FullHdr *h, u32 a, u32 b);
 extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
 
 u64 kissat_new_clause(FullHdr *h, u32 len, u32 glue, bool red) {
@@ -47,10 +46,9 @@ u64 kissat_new_clause(FullHdr *h, u32 len, u32 glue, bool red) {
       kissat_pop_watch(h, tmp[0], 1u);
       return 0xFFFFFFFFULL;
     }
-    u32 *fl_b = (u32 *)h->flags;
-    u32 v0 = tmp[0] >> 1; u32 v1 = tmp[1] >> 1;
-    fl_b[v0] = fl_b[v0] | 8u | 16u | (((tmp[0] & 1u) != 0u) ? 64u : 32u);
-    fl_b[v1] = fl_b[v1] | 8u | 16u | (((tmp[1] & 1u) != 0u) ? 64u : 32u);
+
+    kissat_mark_added_literal(h, tmp[0]);
+    kissat_mark_added_literal(h, tmp[1]);
     h->num_binary = h->num_binary + 1ULL;
     return 0xFFFFFFFEULL;
   }
@@ -74,6 +72,8 @@ u64 kissat_new_clause(FullHdr *h, u32 len, u32 glue, bool red) {
     if (h->first_reducible == 0xFFFFFFFFULL) { h->first_reducible = cref; }
   } else {
     h->num_irred = h->num_irred + 1ULL;
+    u32 mi = 0u;
+    while (mi < len) { kissat_mark_added_literal(h, tmp[mi]); mi = mi + 1u; }
   }
   return cref;
 }
@@ -86,17 +86,27 @@ u64 kissat_new_binary_clause_impl(FullHdr *h, u32 a, u32 b) {
   if (vals[a] < (i8)0 && vals[b] < (i8)0) { h->inconsistent = 1ULL; return 20ULL; }
   if (vals[a] < (i8)0 || a == b) { kissat_assign_at_level(h, b, 0xFFFFFFFFu, 0u); return 1ULL; }
   if (vals[b] < (i8)0) { kissat_assign_at_level(h, a, 0xFFFFFFFFu, 0u); return 1ULL; }
-  if (kissat_has_binary(h, a, b)) { return 0ULL; }
   u32 b0 = (b & PW_LIT_MASK) | PW_BIN_FLAG;
   u32 b1 = (a & PW_LIT_MASK) | PW_BIN_FLAG;
   if (!kissat_push_watch(h, a, b0, 0u, 1u) || !kissat_push_watch(h, b, b1, 0u, 1u)) {
     h->oom = 1ULL; return 2ULL;
   }
-  u32 *fl = (u32 *)h->flags;
-  u32 va = a >> 1; u32 vb = b >> 1;
-  u32 addf = FL_TRANS | FL_BONE0 | FL_BONE1 | FL_SUBSUME | FL_ELIM_C;
-  fl[va] = fl[va] | addf | (((a & 1u) != 0u) ? 64u : 32u);
-  fl[vb] = fl[vb] | addf | (((b & 1u) != 0u) ? 64u : 32u);
+  kissat_mark_added_literal(h, a);
+  kissat_mark_added_literal(h, b);
+  h->num_binary = h->num_binary + 1ULL;
+  return 1ULL;
+}
+
+u64 kissat_new_binary_clause_raw(FullHdr *h, u32 a, u32 b) {
+  u64 nlits = h->cur_vars << 1;
+  if ((u64)a >= nlits || (u64)b >= nlits) { return 0ULL; }
+  u32 b0 = (b & PW_LIT_MASK) | PW_BIN_FLAG;
+  u32 b1 = (a & PW_LIT_MASK) | PW_BIN_FLAG;
+  if (!kissat_push_watch(h, a, b0, 0u, 1u) || !kissat_push_watch(h, b, b1, 0u, 1u)) {
+    h->oom = 1ULL; return 2ULL;
+  }
+  kissat_mark_added_literal(h, a);
+  kissat_mark_added_literal(h, b);
   h->num_binary = h->num_binary + 1ULL;
   return 1ULL;
 }

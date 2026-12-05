@@ -31,13 +31,14 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (maxDirs := 600) (maxBound := 2048) (pruneExt := true)
   (exclude := [
     "kissat_def_kitten_analyze_fallback",
-    "kissat_def_kitten_solve_fallback",
     "kissat_def_kitten_core_fallback",
     "kissat_def_certify_unit",
     "kissat_find_definition_fallback",
+    "kissat_def_kitten_propagate",
     "kissat_def_kitten_analyze",
     "kissat_def_kitten_solve",
     "kissat_def_kitten_core",
+    "kissat_def_kitten_shrink_and_shuffle",
     "kissat_def_kitten_extract_and_solve"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Definition

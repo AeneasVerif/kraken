@@ -28,25 +28,24 @@ open LeanQbe.T.Examples.Kissat.Src
 
 @[expose] public section
 
-kissat_c0! analyze "
-#include \"kissat_internal.h\"
+kissat_c0! analyze "#include \"kissat_internal.h\"
 
-extern void kissat_reset_analyzed(FullHdr *h);
-extern void kissat_bump_analyzed(FullHdr *h, bool allow_reasons);
-extern void kissat_backtrack_after_conflict(FullHdr *h, u64 target_lvl);
-extern void kissat_assign_at_level(FullHdr *h, u32 lit, u32 rsn, u32 alvl);
 extern void kissat_tick_reluctant(FullHdr *h);
 extern void kissat_update_smooth(FullHdr *h, u64 glue);
+extern void kissat_assign_at_level(FullHdr *h, u32 lit, u32 rsn, u32 alvl);
+extern void kissat_backtrack_after_conflict(FullHdr *h, u64 target_lvl);
+extern void kissat_update_tier_limits(FullHdr *h);
 extern bool kissat_delaying(FullHdr *h, u64 id);
-extern bool kissat_decision_rate_allow(FullHdr *h);
 extern void kissat_bump_delay(FullHdr *h, u64 id);
 extern void kissat_reduce_delay(FullHdr *h, u64 id);
-extern u64 kissat_one_literal_on_conflict_level(FullHdr *h);
-extern u64 kissat_deduce_first_uip_clause(FullHdr *h);
-extern void kissat_update_tier_limits(FullHdr *h);
-extern void kissat_shrink_and_minimize_impl(FullHdr *h);
-extern u64 kissat_learn_clause(FullHdr *h, u64 glue);
 extern void kissat_decision_rate_update(FullHdr *h);
+extern bool kissat_decision_rate_allow(FullHdr *h);
+extern void kissat_bump_analyzed(FullHdr *h, bool allow_reasons);
+extern void kissat_reset_analyzed(FullHdr *h);
+extern u64 kissat_deduce_first_uip_clause(FullHdr *h);
+extern u64 kissat_shrink_and_minimize_impl(FullHdr *h);
+extern u64 kissat_one_literal_on_conflict_level(FullHdr *h);
+extern u64 kissat_learn_clause(FullHdr *h, u64 glue);
 
 u64 kissat_analyze_failed_literal(FullHdr *h) {
   u64 cv = h->cur_vars;
@@ -346,14 +345,8 @@ u64 kissat_analyze_core(FullHdr *h) {
       }
       continue;
     }
-    kissat_shrink_and_minimize_impl(h);
+    u64 glue = kissat_shrink_and_minimize_impl(h);
     if (h->probing == 0ULL) { kissat_analyze_reason_side_literals(h); kissat_tick_reluctant(h); }
-    u64 glue = 0ULL; u32 last_lvl = 0u; u64 gi = 1ULL;
-    while (gi < h->tmp_len) {
-      u32 gl = lvl[tmp[gi] >> 1];
-      if (gl != last_lvl) { glue = glue + 1ULL; last_lvl = gl; }
-      gi = gi + 1ULL;
-    }
     if (h->probing == 0ULL) { kissat_update_smooth(h, glue); }
     u64 lret = kissat_learn_clause(h, glue);
     if (h->probing == 0ULL && h->min_clr_len > 0ULL) {
@@ -366,7 +359,11 @@ u64 kissat_analyze_core(FullHdr *h) {
 }
 
 u64 kissat_analyze(FullHdr *h) {
-  if (h->cur_level == 0ULL) { return 20ULL; }
+  if (h->cur_level == 0ULL) {
+    if (h->probing == 0ULL) { h->conflicts = h->conflicts + 1ULL; }
+    h->inconsistent = 1ULL;
+    return 20ULL;
+  }
   if (h->probing == 0ULL) {
     kissat_decision_rate_update(h);
   }
