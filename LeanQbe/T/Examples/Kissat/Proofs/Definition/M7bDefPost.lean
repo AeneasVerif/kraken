@@ -127,7 +127,7 @@ public theorem m7b_trivial_mark_exit
       (vs := { vs0 with tmp_lits := tmp, wsort := exp, tarjan_mark := tmk, scratch_buf := scr })
       (fuel' := h.fuel) (tmp' := tmp) (wsort' := exp)
       (tmk' := tmk) (gu' := vs0.glue_used) (scr' := scr2)
-      (Nat.le_refl _) htmp_len hexp_len htmk_len (hl .glue_used (by decide)) hscr2_len hm1
+      (Nat.le_refl _) htmp_len hexp_len htmk_len (hl .glue_used (by decide)) hscr2_len rfl hm1
     rwa [hhdr] at h1
   refine ⟨hpost, htmk_z, fun i hi => hpres2 i (Or.inl (by omega)),
     fun j hj => hpres2 (m7NegOff + j) (Or.inl (by omega)), hpres2 1059 (Or.inr rfl), ?_⟩
@@ -242,7 +242,7 @@ public theorem m7bSlabInv_init_of_scan
       (vs := { vs0 with tmp_lits := tmp, wsort := exp, tarjan_mark := tmk, scratch_buf := scr })
       (fuel' := h.fuel) (tmp' := tmp) (wsort' := exp)
       (tmk' := tmk) (gu' := vs0.glue_used) (scr' := scr.take k6Base ++ slab')
-      (Nat.le_refl _) htmp_len hexp_len htmk_len (hl .glue_used (by decide)) hfull_len hm1
+      (Nat.le_refl _) htmp_len hexp_len htmk_len (hl .glue_used (by decide)) hfull_len rfl hm1
   have hcongr : ArrSet h (defUnitArrs.filter (· ≠ .scratch_buf))
       { vs0 with tmp_lits := tmp, wsort := exp, tarjan_mark := tmk, scratch_buf := scr } =
       ArrSet h (defUnitArrs.filter (· ≠ .scratch_buf)) vsNew :=
@@ -329,7 +329,7 @@ public theorem m7bSlabInv_update_slab
       (tmk' := tmk) (gu' := vs0.glue_used) (scr' := scrPre ++ slab')
       (by rw [hfuel_h]; exact Nat.le_refl _) (by rw [hmv_h]; exact htmp_len)
       (by rw [hmv_h]; exact hexp_len) (by rw [hmv_h]; exact htmk_len)
-      (hl .glue_used (by decide)) (by rw [hcap_h]; exact hfull_len') hm1
+      (hl .glue_used (by decide)) (by rw [hcap_h]; exact hfull_len') rfl hm1
     rwa [hhdr] at h1
   have hcongr : ArrSet h (defUnitArrs.filter (· ≠ .scratch_buf))
       { vs0 with tmp_lits := tmp, wsort := exp, tarjan_mark := tmk,
@@ -412,7 +412,7 @@ public theorem m7bSlabInv_solve
                         scratch_buf := scrPre ++ slab })
       (by rw [hfuel_h]; exact hfuel) (by rw [hmv_h]; exact htmp_len)
       (by rw [hmv_h]; exact hexp_len) (by rw [hmv_h]; exact htmk_len)
-      (hl .glue_used (by decide)) (by rw [hcap_h]; exact hfull_len') hm1
+      (hl .glue_used (by decide)) (by rw [hcap_h]; exact hfull_len') rfl hm1
     rwa [hhdr_eq] at h1
   have hcongr_v : ArrSet h (defUnitArrs.filter (· ≠ .scratch_buf))
       { vs0 with tmp_lits := tmp, wsort := exp, tarjan_mark := tmk,
@@ -495,7 +495,7 @@ public theorem m7bSlabInv_mark_core
       (tmk' := tmk) (gu' := vs0.glue_used) (scr' := scrPre.set widx val ++ slab)
       (by rw [hfuel_h]; exact Nat.le_refl _) (by rw [hmv_h]; exact htmp_len)
       (by rw [hmv_h]; exact hexp_len) (by rw [hmv_h]; exact htmk_len)
-      (hl .glue_used (by decide)) (by rw [hcap_h]; exact hfull_len') hm1
+      (hl .glue_used (by decide)) (by rw [hcap_h]; exact hfull_len') rfl hm1
     rwa [hhdr] at h1
   have hcongr : ArrSet h (defUnitArrs.filter (· ≠ .scratch_buf))
       { vs0 with tmp_lits := tmp, wsort := exp, tarjan_mark := tmk,
@@ -583,7 +583,7 @@ public theorem m7b_cert_fail_reset
       (fuel' := h2.fuel) (tmp' := vs2.tmp_lits) (wsort' := vs2.wsort)
       (tmk' := vs2.tarjan_mark) (gu' := vs2.glue_used) (scr' := scr')
       (Nat.le_refl _) (hl2 .tmp_lits (by decide)) (hl2 .wsort (by decide))
-      (hl2 .tarjan_mark (by decide)) (hl2 .glue_used (by decide)) hscr'_len hm1
+      (hl2 .tarjan_mark (by decide)) (hl2 .glue_used (by decide)) hscr'_len rfl hm1
     have hvs2_eq :
         ({ vs2 with tmp_lits := vs2.tmp_lits, wsort := vs2.wsort,
                     tarjan_mark := vs2.tarjan_mark, glue_used := vs2.glue_used,

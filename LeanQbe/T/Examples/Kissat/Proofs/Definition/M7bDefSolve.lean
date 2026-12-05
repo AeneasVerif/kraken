@@ -682,7 +682,7 @@ private theorem m7b_tmk_clr_mem_step
     have h1 := hF.pres_workScr (hp := hp) (h := h0) (vs := vsOld)
       (fuel' := h0.fuel) (tmp' := tmp) (wsort' := exp) (tmk' := tm)
       (gu' := vs0.glue_used) (scr' := scr) (Nat.le_refl _) htmp_len hexp_len0
-      htm_len (hl .glue_used (by decide)) hscr_len hm1
+      htm_len (hl .glue_used (by decide)) hscr_len rfl hm1
     have hhdr0 : h0.set_fuel h0.fuel = h0 := by cases h0; rfl
     rwa [hhdr0] at h1
   have hcongr_tm :
@@ -1071,7 +1071,7 @@ private theorem m7b_triv_zero_wp
                   (fuel' := h0.fuel) (tmp' := tmp) (wsort' := exp) (tmk' := tm)
                   (gu' := vs0.glue_used) (scr' := scr_z')
                   (Nat.le_refl _) htmp_len hexp_len htm_len
-                  (hl .glue_used (by decide)) hscrz'_len hmf
+                  (hl .glue_used (by decide)) hscrz'_len rfl hmf
                 have hvs_eq :
                     ({ vsZ with tmp_lits := tmp, wsort := exp, tarjan_mark := tm,
                                 glue_used := vs0.glue_used, scratch_buf := scr_z' } : ArrVals) =

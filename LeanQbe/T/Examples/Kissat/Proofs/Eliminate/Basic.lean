@@ -366,7 +366,8 @@ public theorem defUnitStep_preserves_elimVar {F0 : CNF Nat} {F_cur : List (List 
     ElimVarFrame h h' ∧ DenseHdrBounds h' ∧ ArrLensOk h' elimVarArrs vs' ∧
     CoreWitnessInv F0 F_cur h' vs' ∧ LitMarksClear h'.max_vars.toNat vs'.lit_mark ∧
     ArenaVarsNodup h'.arena_len.toNat vs'.arena ∧
-    vs'.arena = vs.arena ∧ h'.arena_len = h.arena_len := by
+    vs'.arena = vs.arena ∧ h'.arena_len = h.arena_len ∧
+    vs'.glue_used[23]? = vs.glue_used[23]? := by
   cases hstep with
   | @assignL0 _ _ lit flags' qp' qn' qs' hp' ps' sc' phases'
       unass' unfl' qsi' qss' qf' ql' hl' hlit hun hent hfl hqp hqn hqs hhp hps hsc hph =>
@@ -405,7 +406,7 @@ public theorem defUnitStep_preserves_elimVar {F0 : CNF Nat} {F_cur : List (List 
     have hfr : ElimVarFrame h h' :=
       ⟨rfl, rfl, rfl, rfl, rfl, rfl, hcap.extend_len_le, hcap.tmp_len_le,
        Nat.le_refl _, rfl, hl0⟩
-    refine ⟨hfr, hb', ?_, hw', hlm, hnd, rfl, rfl⟩
+    refine ⟨hfr, hb', ?_, hw', hlm, hnd, rfl, rfl, rfl⟩
     intro a ha
     by_cases hmem : a ∈ densePropArrs
     · have h0 := hl0'.2.1 a hmem
@@ -423,8 +424,8 @@ public theorem defUnitStep_preserves_elimVar {F0 : CNF Nat} {F_cur : List (List 
     have hfr : ElimVarFrame h (h.set_inconsistent 1#64) :=
       ⟨rfl, rfl, rfl, rfl, rfl, rfl, hcap.extend_len_le, hcap.tmp_len_le,
        Nat.le_refl _, rfl, hl0⟩
-    exact ⟨hfr, denseHdrBounds_set_inconsistent hb 1#64, hlens, hw', hlm, hnd, rfl, rfl⟩
-  | @workScr _ _ fuel' tmp' wsort' tmk' gu' scr' hfuel htmp hwsort htmk hgu hscr =>
+    exact ⟨hfr, denseHdrBounds_set_inconsistent hb 1#64, hlens, hw', hlm, hnd, rfl, rfl, rfl⟩
+  | @workScr _ _ fuel' tmp' wsort' tmk' gu' scr' hfuel htmp hwsort htmk hgu hscr hgu23 =>
     have hlens' : ArrLensOk (h.set_fuel fuel') elimVarArrs
         { vs with tmp_lits := tmp', wsort := wsort', tarjan_mark := tmk',
                   glue_used := gu', scratch_buf := scr' } := by
@@ -439,7 +440,7 @@ public theorem defUnitStep_preserves_elimVar {F0 : CNF Nat} {F_cur : List (List 
         rfl rfl rfl rfl rfl rfl rfl rfl rfl
     have hfr : ElimVarFrame h (h.set_fuel fuel') :=
       ⟨rfl, rfl, rfl, rfl, rfl, rfl, hcap.extend_len_le, hcap.tmp_len_le, hfuel, rfl, hl0⟩
-    exact ⟨hfr, { hb with max_vars_lt := hb.max_vars_lt }, hlens', hw', hlm, hnd, rfl, rfl⟩
+    exact ⟨hfr, { hb with max_vars_lt := hb.max_vars_lt }, hlens', hw', hlm, hnd, rfl, rfl, hgu23⟩
   | @litMarkScr _ _ lm' scr' _ hlm_len hlm_clr hscr =>
     have hlens' : ArrLensOk h elimVarArrs { vs with lit_mark := lm', scratch_buf := scr' } := by
       intro a ha
@@ -451,7 +452,7 @@ public theorem defUnitStep_preserves_elimVar {F0 : CNF Nat} {F_cur : List (List 
         rfl rfl rfl rfl rfl rfl rfl rfl rfl
     have hlm' : LitMarksClear h.max_vars.toNat lm' := fun l hl => hlm_clr l (by omega)
     exact ⟨ElimVarFrame.refl hcap.extend_len_le hcap.tmp_len_le hl0, hb, hlens', hw', hlm', hnd,
-      rfl, rfl⟩
+      rfl, rfl, rfl⟩
 
 public theorem defUnitExt_preserves_elimVar {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs vs' : ArrVals}
@@ -465,19 +466,20 @@ public theorem defUnitExt_preserves_elimVar {F0 : CNF Nat} {F_cur : List (List N
     ElimVarFrame h h' ∧ DenseHdrBounds h' ∧ ArrLensOk h' elimVarArrs vs' ∧
     CoreWitnessInv F0 F_cur h' vs' ∧ LitMarksClear h'.max_vars.toNat vs'.lit_mark ∧
     ArenaVarsNodup h'.arena_len.toNat vs'.arena ∧
-    vs'.arena = vs.arena ∧ h'.arena_len = h.arena_len := by
+    vs'.arena = vs.arena ∧ h'.arena_len = h.arena_len ∧
+    vs'.glue_used[23]? = vs.glue_used[23]? := by
   generalize hp1 : (h, vs) = st1 at hext
   generalize hp2 : (h', vs') = st2 at hext
   induction hext generalizing h' vs' with
   | refl =>
     rw [← hp1] at hp2; cases hp2
     exact ⟨ElimVarFrame.refl hcap.extend_len_le hcap.tmp_len_le hl0, hb, hlens, hw, hlm, hnd,
-      rfl, rfl⟩
+      rfl, rfl, rfl⟩
   | tail _ hstep ih =>
     cases hp2
     rename_i stMid _
     rcases stMid with ⟨hm, vsm⟩
-    obtain ⟨hfr1, hb1, hlens1, hw1, hlm1, hnd1, har1, hal1⟩ := ih rfl
+    obtain ⟨hfr1, hb1, hlens1, hw1, hlm1, hnd1, har1, hal1, hgu1⟩ := ih rfl
     have hcap1 : ElimCapBounds hm :=
       { scratch_cap_lt := by
           have hsc : hm.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hfr1.cfg
@@ -487,9 +489,10 @@ public theorem defUnitExt_preserves_elimVar {F0 : CNF Nat} {F_cur : List (List N
           rw [hec]; exact hcap.extend_cap_lt
         extend_len_le := hfr1.extend_len_le
         tmp_len_le := hfr1.tmp_len_le }
-    obtain ⟨hfr2, hb2, hlens2, hw2, hlm2, hnd2, har2, hal2⟩ :=
+    obtain ⟨hfr2, hb2, hlens2, hw2, hlm2, hnd2, har2, hal2, hgu2⟩ :=
       defUnitStep_preserves_elimVar hb1 hcap1 hlens1 hw1 hlm1 hnd1 hfr1.cur_level_zero hstep
-    exact ⟨hfr1.trans hfr2, hb2, hlens2, hw2, hlm2, hnd2, har2.trans har1, hal2.trans hal1⟩
+    exact ⟨hfr1.trans hfr2, hb2, hlens2, hw2, hlm2, hnd2, har2.trans har1, hal2.trans hal1,
+      hgu2.trans hgu1⟩
 
 public theorem m6ExtW2aRel_wm4Write (ext : List (BitVec 64)) (v : BitVec 64) :
     M6ExtW2aRel ext (wm4Write ext v) := by

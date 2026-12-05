@@ -200,6 +200,7 @@ public structure ElimVarsInv (F : ElimExtraFrame) (F0 : CNF Nat) (F_cur : List (
   nodup : ArenaVarsNodup h.arena_len.toNat vs.arena
   ll : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned
   dense : h.dense_mode ≠ 0#64
+  gu23 : vs.glue_used[23]? = vs0.glue_used[23]?
   mem : (Eq (h.At hp) ⋆ ArrSet h elimVarsArrs vs ⋆ F hp h ⋆ R) m
 
 public theorem elimVars_unsat_of_inc {F : ElimExtraFrame} {F0 : CNF Nat}
@@ -220,11 +221,13 @@ public theorem elimVars_finish {F : ElimExtraFrame} {F0 : CNF Nat}
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarsArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
     (hs : ElimVarsInv F F0 F_cur hp h0 vs0 R h vs m)
     (r : BitVec 64) (hr : r = 1#64 ∨ r = 20#64) (huns : r = 20#64 → F0.Unsat) :
     Q (r, ()) m :=
-  hQ r h vs m hs.frame hs.bounds hs.lens hs.wit hs.lm hs.tmk hs.nodup hs.ll hr huns hs.mem
+  hQ r h vs m hs.frame hs.bounds hs.lens hs.wit hs.lm hs.tmk hs.nodup hs.ll hr huns
+    hs.gu23 hs.mem
 
 public theorem elimVars_carve_mclr {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -332,7 +335,7 @@ public theorem elimVars_set_scalar {F : ElimExtraFrame} (hF : ElimFrameOk F)
     rw [← ArrSet.congr_hdr hcfg, ← hF hp h h' hcfg]; exact hm_l
   exact ⟨hfr', hb', hcap', hl', hw', by rw [hmv]; exact hs.lm, by rw [hcv]; exact hs.tmk,
     by rw [hal]; exact hs.nodup, by rw [hal]; exact hs.ll,
-    by rw [hdm]; exact hs.dense, hmem'⟩
+    by rw [hdm]; exact hs.dense, hs.gu23, hmem'⟩
 
 public theorem elimVars_update_mclr {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -355,7 +358,7 @@ public theorem elimVars_update_mclr {F : ElimExtraFrame} {F0 : CNF Nat}
         cases a <;> first | rfl | exact absurd (by decide) ha)]
     exact sep_carve1.mpr hm'
   exact ⟨hs.frame, hs.bounds, hs.cap, hl', hw', hs.lm, hs.tmk, hs.nodup, hs.ll,
-    hs.dense, hmem'⟩
+    hs.dense, hs.gu23, hmem'⟩
 
 public theorem elimVars_update_ws1 {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -378,7 +381,7 @@ public theorem elimVars_update_ws1 {F : ElimExtraFrame} {F0 : CNF Nat}
         cases a <;> first | rfl | exact absurd (by decide) ha)]
     exact sep_carve1.mpr hm'
   exact ⟨hs.frame, hs.bounds, hs.cap, hl', hw', hs.lm, hs.tmk, hs.nodup, hs.ll,
-    hs.dense, hmem'⟩
+    hs.dense, hs.gu23, hmem'⟩
 
 public theorem elimVars_update_flags {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -401,7 +404,7 @@ public theorem elimVars_update_flags {F : ElimExtraFrame} {F0 : CNF Nat}
         cases a <;> first | rfl | exact absurd (by decide) ha)]
     exact sep_carve1.mpr hm'
   exact ⟨hs.frame, hs.bounds, hs.cap, hl', hw', hs.lm, hs.tmk, hs.nodup, hs.ll,
-    hs.dense, hmem'⟩
+    hs.dense, hs.gu23, hmem'⟩
 
 public theorem elimVars_update_scr {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -424,7 +427,7 @@ public theorem elimVars_update_scr {F : ElimExtraFrame} {F0 : CNF Nat}
         cases a <;> first | rfl | exact absurd (by decide) ha)]
     exact sep_carve1.mpr hm'
   exact ⟨hs.frame, hs.bounds, hs.cap, hl', hw', hs.lm, hs.tmk, hs.nodup, hs.ll,
-    hs.dense, hmem'⟩
+    hs.dense, hs.gu23, hmem'⟩
 
 public theorem elimVars_update_flags_fuel {F : ElimExtraFrame} (hF : ElimFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
@@ -461,7 +464,8 @@ public theorem elimVars_update_flags_fuel {F : ElimExtraFrame} (hF : ElimFrameOk
       arrSet_rest_congr (sub := elimFlValArrs) (vs := vs) (vs' := vs') (fun a ha => by
         cases a <;> first | rfl | exact absurd (by decide) ha)]
     exact sep_carve2.mpr hm'
-  exact ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense, hmem'⟩
+  exact ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hs.nodup, hs.ll, hs.dense,
+    hs.gu23, hmem'⟩
 
 /-! ## 4. Callee Transition Bridges on `ElimVarsInv` -/
 
@@ -486,7 +490,7 @@ public theorem elimVars_call_fwd {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
     hs.bounds, ⟨hs.cap.red_cap_lt, hs.cap.elim.scratch_cap_lt⟩,
     fun a ha => hs.lens a (elimVars_fwd_sub ha), hs.wit, hs.lm,
     hs.nodup, hs.frame.cur_level_zero, hs.dense, sep_carve_sub.mp hm_c,
-    fun fs h' vs' m' hfr' hb' hl' hw' hlm' hnd' hmono _ huns hm' => ?_⟩
+    fun fs h' vs' m' hfr' hb' hl' hw' hlm' hnd' hmono _ huns hgu23' hm' => ?_⟩
   let vsU := mergeArrVals forwardSubArrs vs' vs
   have hlU : ArrLensOk h' elimVarsArrs vsU := fun a ha => by
     by_cases hm : a ∈ forwardSubArrs
@@ -550,9 +554,12 @@ public theorem elimVars_call_fwd {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
      hcap'.elim.extend_len_le, hcap'.elim.tmp_len_le,
      by rw [hfr'.fuel]; exact hs.frame.fuel_le,
      hfr'.dense_mode.trans hs.frame.dense_mode, hfr'.cur_level_zero⟩
+  have hguU : vsU.glue_used[23]? = vs0.glue_used[23]? := by
+    have h1 : vsU.glue_used = vs'.glue_used := mergeArrVals_mem (a := .glue_used) (by decide)
+    rw [h1, hgu23']; exact hs.gu23
   exact hK fs h' vsU m'
     ⟨hefr', hb', hcap', hlU, hwU, hlmU, htmkU, hndU, hllU,
-     by rw [hfr'.dense_mode]; exact hs.dense, hmemU⟩ huns
+     by rw [hfr'.dense_mode]; exact hs.dense, hguU, hmemU⟩ huns
 
 public theorem elimVars_call_flush_connected {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {has_heap : Bool}
@@ -648,9 +655,10 @@ public theorem elimVars_call_flush_connected {Γ : Env} {F : ElimExtraFrame} {F0
       mergeArrVals_mem (a := .scratch_buf) (by decide)
     rw [hscrU]
     exact (hhi_post hht (by rw [← hsc]; exact h2048)).2
+  have hguU : vsU.glue_used = vs.glue_used := mergeArrVals_not_mem (a := .glue_used) (by decide)
   exact hK ok h' vsU m'
     ⟨hefr', hb', hcap', hlU, hwU, hlmU, htmkU, hndU, hllU,
-     by rw [hfr'.dense_mode]; exact hs.dense, hmemU⟩ hhiU huns hfr'.fuel
+     by rw [hfr'.dense_mode]; exact hs.dense, by rw [hguU]; exact hs.gu23, hmemU⟩ hhiU huns hfr'.fuel
 
 public theorem elimVars_call_push {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp hlen : BitVec 64} {v : BitVec 32}
@@ -700,7 +708,7 @@ public theorem elimVars_call_push {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
     exact sep_carve_push.mpr hm'
   exact hK hlen' vs' m' (hle hhlen)
     ⟨hs.frame, hs.bounds, hs.cap, hl', hw', hs.lm, hs.tmk, hs.nodup, hs.ll,
-     hs.dense, hmem'⟩ rfl
+     hs.dense, hs.gu23, hmem'⟩ rfl
 
 public theorem elimVars_call_pop {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp hlen : BitVec 64}
@@ -736,7 +744,7 @@ public theorem elimVars_call_pop {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
     exact sep_carve_pop.mpr hm'
   exact hK v vs' m'
     ⟨hs.frame, hs.bounds, hs.cap, hl', hw', hs.lm, hs.tmk, hs.nodup, hs.ll,
-     hs.dense, hmem'⟩
+     hs.dense, hs.gu23, hmem'⟩
 
 public theorem elimVars_call_elimVar {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {v : BitVec 32}
@@ -763,7 +771,7 @@ public theorem elimVars_call_elimVar {Γ : Env} {F : ElimExtraFrame} {F0 : CNF N
   refine ⟨h, F0, F_cur, vs, ArrSet h (elimVarsArrs.filter (· ∉ elimVarArrs)) vs ⋆ R,
     hs.bounds, hs.cap.elim, fun a ha => hs.lens a (elimVars_var_sub ha), hs.wit, hs.lm, hs.tmk,
     hs.nodup, hs.frame.cur_level_zero, hs.dense, hv, hval0, hhi, sep_carve_sub.mp hm_c,
-    fun st h' vs' m' hfr' hb' hl' hw' hlm' htmk' hnd' hhi' hmono _ huns hm' => ?_⟩
+    fun st h' vs' m' hfr' hb' hl' hw' hlm' htmk' hnd' hhi' hmono _ huns hgu23' hm' => ?_⟩
   let vsU := mergeArrVals elimVarArrs vs' vs
   have hlU : ArrLensOk h' elimVarsArrs vsU := fun a ha => by
     by_cases hm : a ∈ elimVarArrs
@@ -823,9 +831,12 @@ public theorem elimVars_call_elimVar {Γ : Env} {F : ElimExtraFrame} {F0 : CNF N
     have : vsU.scratch_buf = vs'.scratch_buf :=
       mergeArrVals_mem (a := .scratch_buf) (by decide)
     rw [this]; exact hhi' h2048
+  have hguU : vsU.glue_used[23]? = vs0.glue_used[23]? := by
+    have : vsU.glue_used = vs'.glue_used := mergeArrVals_mem (a := .glue_used) (by decide)
+    rw [this, hgu23']; exact hs.gu23
   exact hK st h' vsU m'
     ⟨hs.frame.trans hfr', hb', hcap', hlU, hwU, hlmU, htmkU, hndU, hllU,
-     by rw [hfr'.dense_mode]; exact hs.dense, hmemU⟩ hhiU huns hfr'.fuel_le
+     by rw [hfr'.dense_mode]; exact hs.dense, hguU, hmemU⟩ hhiU huns hfr'.fuel_le
 
 private theorem denseWatchSliceOk_of_binOnly {F_cur : List (List Nat)} {cv alen : Nat}
     {ar wstk : List (BitVec 32)} {lit p rem : Nat}
@@ -1002,8 +1013,12 @@ public theorem elimVars_call_flush_and_collect {Γ : Env} {F : ElimExtraFrame} {
   have hcap2 : ElimVarsCapBounds h2 :=
     ⟨⟨hs.cap.elim.scratch_cap_lt, hs.cap.elim.extend_cap_lt,
       hs.cap.elim.extend_len_le, hs.cap.elim.tmp_len_le⟩, hs.cap.red_cap_lt⟩
+  have hgu2 : vs2.glue_used = vs.glue_used :=
+    (mergeArrVals_not_mem (a := .glue_used) (by decide)).trans
+      (mergeArrVals_not_mem (a := .glue_used) (by decide))
   exact hK h2 vs2 m2
     ⟨hfr2, hb2, hcap2, hl2_all, hw2, by rw [hlm2]; exact hs.lm, by rw [htmk2]; exact hs.tmk,
-     by rw [har2]; exact hnd2, by rw [har2, hll2_eq]; exact hll2, hs.dense, hmem2⟩
+     by rw [har2]; exact hnd2, by rw [har2, hll2_eq]; exact hll2, hs.dense,
+     by rw [hgu2]; exact hs.gu23, hmem2⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Eliminate

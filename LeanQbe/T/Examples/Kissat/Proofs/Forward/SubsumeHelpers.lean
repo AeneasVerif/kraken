@@ -117,6 +117,7 @@ public structure SubsumeInv (F : FwdExtraFrame) (F0 : CNF Nat) (F_cur : List (Li
   lm : LitMarksClear h.max_vars.toNat vs.lit_mark
   nodup : ArenaVarsNodup h.arena_len.toNat vs.arena
   refs : arenaClauseRefs vs.arena h.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat
+  gu23 : vs.glue_used[23]? = vs0.glue_used[23]?
   mem : (Eq (h.At hp) ⋆ ArrSet h forwardSubArrs vs ⋆ F hp h ⋆ R) m
 
 public theorem SubsumeInv.dense_nz {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -206,7 +207,7 @@ public theorem sub_set_flags {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (L
   exact ⟨hs.frame, hs.bounds, hs.cap, hlen',
     coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
       rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-    hs.lm, hs.nodup, hs.refs, hmem'⟩
+    hs.lm, hs.nodup, hs.refs, hs.gu23, hmem'⟩
 
 public theorem sub_set_ant_sz {F : FwdExtraFrame} (hF : FwdFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
@@ -224,7 +225,7 @@ public theorem sub_set_ant_sz {F : FwdExtraFrame} (hF : FwdFrameOk F)
     denseHdrBounds_set_ant_sz hs.bounds a, ⟨hs.cap.red_cap_lt, hs.cap.scratch_cap_lt⟩, hs.lens,
     coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
       rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-    hs.lm, hs.nodup, hs.refs, hmem'⟩
+    hs.lm, hs.nodup, hs.refs, hs.gu23, hmem'⟩
 
 public theorem sub_set_propagated {F : FwdExtraFrame} (hF : FwdFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
@@ -243,7 +244,7 @@ public theorem sub_set_propagated {F : FwdExtraFrame} (hF : FwdFrameOk F)
     { hs.bounds with propagated_le := hsp_le }, ⟨hs.cap.red_cap_lt, hs.cap.scratch_cap_lt⟩, hs.lens,
     coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
       rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-    hs.lm, hs.nodup, hs.refs, hmem'⟩
+    hs.lm, hs.nodup, hs.refs, hs.gu23, hmem'⟩
 
 public theorem sub_clear_subsume_bit {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals} {R : Mem 64 → Prop} {m m' : Mem 64}
@@ -301,7 +302,8 @@ public theorem sub_clear_subsume_bit {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur :
         cases a <;> first | rfl | exact absurd (by decide) hnot
     rw [hrest]; simp only [subFlArArrs, ArrSet.cons, ArrSet.nil, arrAtom]
     exact sub_sep_arr2.mpr hm'
-  exact ⟨hs.frame, hs.bounds, hs.cap, hlen', hw', hs.lm, hnd', hrefs'.trans hs.refs, hmem'⟩
+  exact ⟨hs.frame, hs.bounds, hs.cap, hlen', hw', hs.lm, hnd', hrefs'.trans hs.refs,
+    hs.gu23, hmem'⟩
 
 /-! ## 4. One-Shot Callee Bridges (`SubsumeInv` → `SubsumeInv`) -/
 
@@ -373,7 +375,7 @@ public theorem sub_call_reconnect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     coreWitnessInv_update_arena_watches_lvl0 hs.wit hs.frame.cur_level_zero rfl
       hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound rfl rfl rfl rfl rfl rfl ha' hmw'
       hsrch',
-    hs.lm, hnd', hrefs'.trans hs.refs, hmem'⟩ rfl
+    hs.lm, hnd', hrefs'.trans hs.refs, hs.gu23, hmem'⟩ rfl
 
 public theorem sub_call_dedup {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -434,7 +436,7 @@ public theorem sub_call_dedup {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     change arenaClauseRefs vs.arena h'.arena_len.toNat = _
     rw [hfr'.arena_len]; exact hs.refs
   exact hK ok h' vs'' m' ⟨hs.frame.trans hfr', hb', forwardCapBounds_of_cfg hfr'.hdr.cfg hs.cap,
-    hlen'', hw'', hlm', hnd'', hrefs'', hmem''⟩ huns
+    hlen'', hw'', hlm', hnd'', hrefs'', hs.gu23, hmem''⟩ huns
 
 public theorem sub_call_flush_units {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -494,7 +496,7 @@ public theorem sub_call_flush_units {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     change arenaClauseRefs vs'.arena h'.arena_len.toNat = _
     rw [hdp'.arena_refs]; exact hs.refs
   exact hK ok h' vs'' m' ⟨hs.frame.trans hfr', hb', forwardCapBounds_of_cfg hfr'.hdr.cfg hs.cap,
-    hlen'', hw'', by rw [hmv']; exact hs.lm, hnd', hrefs'', hmem''⟩ huns
+    hlen'', hw'', by rw [hmv']; exact hs.lm, hnd', hrefs'', hs.gu23, hmem''⟩ huns
 
 public theorem sub_call_collect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -564,7 +566,7 @@ public theorem sub_call_collect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
      coreWitnessInv_update_arena_watches_lvl0 hs.wit hs.frame.cur_level_zero rfl
        hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound rfl rfl rfl rfl rfl rfl ha' hwat'
        hsrch',
-     hs.lm, hnd', hrefs'.trans hs.refs, hmem'⟩ hnc hrr
+     hs.lm, hnd', hrefs'.trans hs.refs, hs.gu23, hmem'⟩ hnc hrr
 
 public theorem sub_call_flush_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -623,7 +625,7 @@ public theorem sub_call_flush_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
      coreWitnessInv_update_arena_watches_lvl0 hs.wit hs.frame.cur_level_zero rfl
        hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound rfl rfl rfl rfl rfl rfl hs.wit.arena
        (hmode' F_cur h.arena_len.toNat vs.arena hs.wit.watches) hs.wit.srch_ok,
-     hs.lm, hs.nodup, hs.refs, hmem'⟩ rfl
+     hs.lm, hs.nodup, hs.refs, hs.gu23, hmem'⟩ rfl
 
 public theorem sub_call_check_clause {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -646,7 +648,7 @@ public theorem sub_call_check_clause {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
   refine ⟨h, F0, F_cur, vs, ArrSet h (forwardSubArrs.filter (· ∉ checkClauseArrs)) vs ⋆ R,
     hs.bounds, fun a ha => hs.lens a (checkClauseArrs_subset_forwardSubArrs ha), hs.wit, hs.lm,
     hs.nodup, hs.frame.cur_level_zero, hs.dense_nz hdm0, href, sub_sep_carve.mp hm, ?_⟩
-  intro ok h' vs' m' hfr' hb' hlen' hw' hlm' hnd' hrefs' huns hm'
+  intro ok h' vs' m' hfr' hb' hlen' hw' hlm' hnd' hrefs' huns hgu23' hm'
   let vs'' : ArrVals := { vs' with red_refs := vs.red_refs, scratch_buf := vs.scratch_buf }
   have hfr_sub : ∀ a ∈ checkClauseArrs, vs'' a = vs' a := fun a ha => by
     cases a <;> first | rfl | exact absurd ha (by decide)
@@ -676,7 +678,9 @@ public theorem sub_call_check_clause {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
     coreWitnessInv_congr hw' rfl rfl rfl rfl rfl rfl hw'.inconsistent_sound
       rfl rfl rfl rfl rfl rfl rfl rfl rfl
   exact hK ok h' vs'' m' ⟨hs.frame.trans hfr', hb', forwardCapBounds_of_cfg hfr'.hdr.cfg hs.cap,
-    hlen'', hw'', hlm', hnd', hrefs'.trans hs.refs, hmem''⟩ rfl huns
+    hlen'', hw'', hlm', hnd', hrefs'.trans hs.refs,
+    by change vs'.glue_used[23]? = vs0.glue_used[23]?; rw [hgu23']; exact hs.gu23,
+    hmem''⟩ rfl huns
 
 public theorem sub_call_connect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -742,7 +746,7 @@ public theorem sub_call_connect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
      coreWitnessInv_update_arena_watches_lvl0 hs.wit hs.frame.cur_level_zero rfl
        hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound rfl rfl rfl rfl rfl rfl hs.wit.arena
        hmw' hs.wit.srch_ok,
-     hs.lm, hs.nodup, hs.refs, hmem'⟩ rfl
+     hs.lm, hs.nodup, hs.refs, hs.gu23, hmem'⟩ rfl
 
 public theorem sub_call_arena_next {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}

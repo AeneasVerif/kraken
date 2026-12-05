@@ -45,6 +45,7 @@ and self-subsuming resolution pass returning `20#64` only on `F0.Unsat`, while f
           arenaClauseRefs vs.arena h.arena_len.toNat →
         (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ ArrSet h' forwardSubArrs vs' ⋆ R) m' →
         Q (r, ()) m'
 

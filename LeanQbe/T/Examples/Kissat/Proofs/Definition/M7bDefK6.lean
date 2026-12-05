@@ -260,7 +260,7 @@ private theorem m7b_solve_and_core_wp
               (gu' := vs0.glue_used) (scr' := scrPre ++ sl)
               (by cases h0; exact Nat.le_refl _) (by rw [hmv_eq]; exact htmp_len0)
               (by rw [hmv_eq]; exact hexp_len0) (by rw [hmv_eq]; exact htmk_len0)
-              (hl .glue_used (by decide)) hlen_sl hm1
+              (hl .glue_used (by decide)) hlen_sl rfl hm1
             have hset_idem : (h0.set_fuel fuel').set_fuel fuel' = h0.set_fuel fuel' := by
               cases h0; rfl
             rwa [hset_idem] at hF_step
@@ -319,7 +319,7 @@ private theorem m7b_solve_and_core_wp
               (gu' := vs0.glue_used) (scr' := scrPre ++ sl_s)
               (by cases h0; exact Nat.le_refl _) (by rw [hmv_eq]; exact htmp_len0)
               (by rw [hmv_eq]; exact hexp_len0) (by rw [hmv_eq]; exact htmk_len0)
-              (hl .glue_used (by decide)) (by rw [hcap_eq]; exact hlen_full_s) hm1
+              (hl .glue_used (by decide)) (by rw [hcap_eq]; exact hlen_full_s) rfl hm1
             have hset_idem : (h0.set_fuel fuel').set_fuel fuel' = h0.set_fuel fuel' := by
               cases h0; rfl
             rwa [hset_idem] at hF_step

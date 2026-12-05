@@ -44,6 +44,7 @@ in dense mode, returning `false` only on `F0.Unsat`, while framing `red_refs`, `
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
         (ok = false → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ ArrSet h' checkClauseArrs vs' ⋆ R) m' →
         Q (ok, ()) m'
 

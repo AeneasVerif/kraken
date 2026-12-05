@@ -542,6 +542,7 @@ public theorem def_kitten_init_le :
     framecalc using hm'
   exact hQ gu' scr' m' hpost.gu_len hpost.scr_len hpost.prefix_eq hpost.hwmClean hpost.inv
     hpost.sync hpost.lvl_eq hpost.nv_eq hpost.nassump_eq
+    (hpost.gu_other 23 (by decide) (by decide) (by decide))
     (defUnit_merge rfl hsub (by decide) hunw hm_sub)
 
 public theorem def_kitten_addClause_le :
@@ -581,6 +582,7 @@ public theorem def_kitten_addClause_le :
     framecalc using hm'
   exact hQ ok gu' scr' m' hpost.gu_len hpost.scr_len hpost.prefix_eq hpost.hwmClean hpost.inv
     hpost.sync hpost.lvl_zero hpost.nv_eq (hpost.nassump_eq.trans hna)
+    (hpost.gu_other 23 (by decide) (by decide) (by decide))
     (defUnit_merge rfl hsub (by decide) hunw hm_sub)
 
 public theorem def_kitten_solve_le :

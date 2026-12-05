@@ -210,7 +210,8 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
                       (fuel' := h.fuel) (tmp' := vs0.tmp_lits) (wsort' := vs0.wsort)
                       (tmk' := vs0.tarjan_mark) (gu' := vs0.glue_used) (scr' := scr')
                       (Nat.le_refl _) (hlen0 .tmp_lits (by decide)) (hlen0 .wsort (by decide))
-                      (hlen0 .tarjan_mark (by decide)) (hlen0 .glue_used (by decide)) hscr' (m := m)
+                      (hlen0 .tarjan_mark (by decide)) (hlen0 .glue_used (by decide)) hscr' rfl
+                      (m := m)
                     have hhdr_eq : h.set_fuel h.fuel = h := by cases h; rfl
                     rw [hhdr_eq] at h1
                     exact h1

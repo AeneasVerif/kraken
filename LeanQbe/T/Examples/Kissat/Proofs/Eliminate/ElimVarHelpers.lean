@@ -159,6 +159,7 @@ public structure ElimVarInv (F : ElimExtraFrame) (F0 : CNF Nat) (F_cur : List (L
   refs_mono : ∀ cr ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat,
     cr ∈ arenaClauseRefs vs.arena h.arena_len.toNat
   dense : h.dense_mode ≠ 0#64
+  gu23 : vs.glue_used[23]? = vs0.glue_used[23]?
   mem : (Eq (h.At hp) ⋆ ArrSet h elimVarArrs vs ⋆ F hp h ⋆ R) m
 
 public theorem elimVar_unsat_of_inc {F : ElimExtraFrame} {F0 : CNF Nat}
@@ -191,11 +192,13 @@ public theorem elimVar_finish {F : ElimExtraFrame} {F0 : CNF Nat}
       (∀ cr ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat,
         cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
     (hs : ElimVarInv F F0 F_cur hp h0 vs0 R h vs m)
     (r : BitVec 64) (hr : r = 1#64 ∨ r = 2#64 ∨ r = 20#64) (huns : r = 20#64 → F0.Unsat) :
     Q (r, ()) m :=
-  hQ r h vs m hs.frame hs.bounds hs.lens hs.wit hs.lm hs.tmk hs.nodup hs.refs_mono hr huns hs.mem
+  hQ r h vs m hs.frame hs.bounds hs.lens hs.wit hs.lm hs.tmk hs.nodup hs.refs_mono hr huns
+    hs.gu23 hs.mem
 
 public theorem elimVar_set_scalar {F : ElimExtraFrame} (hF : ElimFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h h' : FullHdr}
@@ -240,7 +243,7 @@ public theorem elimVar_set_scalar {F : ElimExtraFrame} (hF : ElimFrameOk F)
     rw [← ArrSet.congr_hdr hcfg, ← hF hp h h' hcfg]; exact hm_l
   exact ⟨hfr', hb', hcap', hl', hw', by rw [hmv]; exact hs.lm, by rw [hcv]; exact hs.tmk,
     by rw [hal]; exact hs.nodup, by rw [hal]; exact hs.refs_mono,
-    by rw [hdm]; exact hs.dense, hmem'⟩
+    by rw [hdm]; exact hs.dense, hs.gu23, hmem'⟩
 
 public theorem elimVar_carve_pure {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -298,7 +301,8 @@ public theorem elimVar_update_ext {F : ElimExtraFrame} (hF : ElimFrameOk F)
       ev_rest_congr (sub := evExtArrs) (vs := vs) (vs' := vs') (fun a ha => by
         cases a <;> first | rfl | exact absurd (by decide) ha)]
     exact ev_sep_carve1.mpr hm'
-  exact ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense, hmem'⟩
+  exact ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense,
+    hs.gu23, hmem'⟩
 
 public theorem elimVar_mark_garb {F : ElimExtraFrame} (hF : ElimFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
@@ -362,7 +366,7 @@ public theorem elimVar_mark_garb {F : ElimExtraFrame} (hF : ElimFrameOk F)
       ev_rest_congr (sub := evPureArrs) (vs := vs) (vs' := vs') (fun a ha => by
         cases a <;> first | rfl | exact absurd (by decide) ha)]
     exact ev_sep_carve3.mpr hm'
-  exact ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hnd', hrefs', hs.dense, hmem'⟩
+  exact ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hnd', hrefs', hs.dense, hs.gu23, hmem'⟩
 
 public theorem elimVar_clear_pure_watches {F : ElimExtraFrame} (hF : ElimFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
@@ -425,7 +429,8 @@ public theorem elimVar_clear_pure_watches {F : ElimExtraFrame} (hF : ElimFrameOk
       ev_rest_congr (sub := evPureArrs) (vs := vs) (vs' := vs') (fun a ha => by
         cases a <;> first | rfl | exact absurd (by decide) ha)]
     exact ev_sep_carve3.mpr hm'
-  exact ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense, hmem'⟩
+  exact ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense,
+    hs.gu23, hmem'⟩
 
 /-! ## 3. First-Half Callee Transition Bridges on `ElimVarInv` -/
 
@@ -537,9 +542,10 @@ public theorem elimVar_call_collect {Γ : Env} {F : ElimExtraFrame} (hF : ElimFr
       (Eq (h'.At hp) ⋆ ArrSet h' bveCollectArrs vs' ⋆
         (ArrSet h (elimVarArrs.filter (· ∉ bveCollectArrs)) vs ⋆ F hp h ⋆ R)) by ac_rfl]
     exact hm'
+  have hguU : vsU.glue_used = vs.glue_used := evMergeArrVals_not_mem (a := .glue_used) (by decide)
   exact hK r h' vsU m'
     ⟨hfrU, hbU, hcapU, hlU, hwU, hlmU, htmkU, harU ▸ hs.nodup,
-     harU ▸ hs.refs_mono, hs.dense, hmemU⟩
+     harU ▸ hs.refs_mono, hs.dense, hguU ▸ hs.gu23, hmemU⟩
     hcfg rfl rfl rfl hvalU (fun i hi hnr hnb => by rw [hscrU]; exact hpres' i hi hnr hnb)
     (fun hsc => by rw [hscrU]; exact hhi' hsc)
     (har' ▸ hscrU ▸ hent) harU
@@ -605,7 +611,8 @@ public theorem elimVar_call_remove_bin {Γ : Env} {F : ElimExtraFrame}
   have hne_nat : plit.toNat ≠ ot.toNat := fun heq => hne (BitVec.eq_of_toNat_eq heq.symm)
   have hps := hoth plit.toNat hplit hne_nat
   refine hK wu' vs' m'
-    ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense, hmem'⟩
+    ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense,
+     hs.gu23, hmem'⟩
     rfl rfl rfl rfl hps.1 hps.2 fun idx hidx hlo hhi => ?_
   refine hstk idx hidx fun hot_lt => ?_
   by_cases hpos_ot : 0 < watchSize vs.watch_vec ot.toNat
@@ -713,7 +720,8 @@ public theorem elimVar_call_deactivate {Γ : Env} {F : ElimExtraFrame}
         cases a <;> first | rfl | exact absurd (by decide) ha)]
     exact ev_sep_carve8_deact.mpr hm'
   exact hK h' vs' m'
-    ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense, hmem'⟩
+    ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense,
+     hs.gu23, hmem'⟩
     rfl rfl rfl rfl rfl
 
 public theorem elimVar_call_weaken_unit {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
@@ -816,10 +824,11 @@ public theorem elimVar_call_weaken_unit {Γ : Env} {F : ElimExtraFrame} {F0 : CN
   have hcapU : ElimCapBounds h' :=
     ⟨by rw [hsc]; exact hs.cap.scratch_cap_lt, by rw [hec]; exact hs.cap.extend_cap_lt,
      hfr'.extend_len_le, by rw [hfr'.tmp_len, hmv]; exact hs.cap.tmp_len_le⟩
+  have hguU : vsU.glue_used = vs.glue_used := evMergeArrVals_not_mem (a := .glue_used) (by decide)
   exact hK ok h' vsU m'
     ⟨hfrU, hbU, hcapU, hlU, hwU, hlmU, htmkU, harU ▸ hnd',
      by rw [harU, hrefs']; exact hs.refs_mono,
-     by rw [hfr'.dense_mode]; exact hs.dense, hmemU⟩ (hscrU ▸ hscr') (hscrU ▸ hhi')
+     by rw [hfr'.dense_mode]; exact hs.dense, hguU ▸ hs.gu23, hmemU⟩ (hscrU ▸ hscr') (hscrU ▸ hhi')
     (by rw [harU]; exact hrefs') hfr'.cur_vars hsc
 
 public theorem elimVar_call_weaken_clauses {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
@@ -925,10 +934,11 @@ public theorem elimVar_call_weaken_clauses {Γ : Env} {F : ElimExtraFrame} {F0 :
   have hcapU : ElimCapBounds h' :=
     ⟨by rw [hsc]; exact hs.cap.scratch_cap_lt, by rw [hec]; exact hs.cap.extend_cap_lt,
      hfr'.extend_len_le, by rw [hfr'.tmp_len, hmv]; exact hs.cap.tmp_len_le⟩
+  have hguU : vsU.glue_used = vs.glue_used := evMergeArrVals_not_mem (a := .glue_used) (by decide)
   exact hK ok h' vsU m'
     ⟨hfrU, hbU, hcapU, hlU, hwU, hlmU, htmkU, harU ▸ hnd',
      by rw [harU, hrefs']; exact hs.refs_mono,
-     by rw [hfr'.dense_mode]; exact hs.dense, hmemU⟩ (hscrU ▸ hscr') (hscrU ▸ hhi')
+     by rw [hfr'.dense_mode]; exact hs.dense, hguU ▸ hs.gu23, hmemU⟩ (hscrU ▸ hscr') (hscrU ▸ hhi')
     (by rw [harU]; exact hrefs') hfr'.cur_vars hsc
 
 end LeanQbe.T.Examples.Kissat.Proofs.Eliminate

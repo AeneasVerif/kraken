@@ -804,6 +804,7 @@ public theorem weakenClauseSpecWith_emp_of_spec {Γ : Env}
           arenaClauseRefs vs.arena h.arena_len.toNat →
         (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ ArrSet h' forwardSubArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
 
@@ -815,8 +816,8 @@ public theorem forwardSubsumeDuringEliminationSpecWith_emp_of_spec {Γ : Env}
   exact h (hp, bud, ()) m Q X
     ⟨hdr, F0, F_cur, vs, R, hb, hcap, hl, hw, hlm, hnd, hl0, hdm,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun r h' vs' m' hfr hb' hl' hw' hlm' hnd' hrefs hrdom huns hm' =>
-        hQ r h' vs' m' hfr hb' hl' hw' hlm' hnd' hrefs hrdom huns
+      fun r h' vs' m' hfr hb' hl' hw' hlm' hnd' hrefs hrdom huns hgu23' hm' =>
+        hQ r h' vs' m' hfr hb' hl' hw' hlm' hnd' hrefs hrdom huns hgu23'
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def deactivateVariableSpecWith (F : ElimExtraFrame) :
@@ -1025,6 +1026,7 @@ public theorem bveWeakenUnitSpecWith_emp_of_spec {Γ : Env}
           cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
         (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ ArrSet h' bveCommitArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
 
@@ -1036,8 +1038,8 @@ public theorem bveCommitResolventsSpecWith_emp_of_spec {Γ : Env}
   exact h (hp, ro, re, ()) m Q X
     ⟨hdr, F0, F_cur, vs, R, hb, hsc0, hsc, hl, hw, hnd, hl0, hdm, hle, hre, hhi, hbuf,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun r h' vs' m' hfr hb' hl' hw' hnd' hscr' hmono hrdom huns hm' =>
-        hQ r h' vs' m' hfr hb' hl' hw' hnd' hscr' hmono hrdom huns
+      fun r h' vs' m' hfr hb' hl' hw' hnd' hscr' hmono hrdom huns hgu23 hm' =>
+        hQ r h' vs' m' hfr hb' hl' hw' hnd' hscr' hmono hrdom huns hgu23
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def elimHeapUpdateSpecWith (F : ElimExtraFrame) :
@@ -1189,6 +1191,7 @@ public theorem elimHeapPushSpecWith_emp_of_spec {Γ : Env}
           cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
         (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ ArrSet h' elimVarArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
 
@@ -1200,8 +1203,8 @@ public theorem eliminateVariableSpecWith_emp_of_spec {Γ : Env}
   exact h (hp, v, ()) m Q X
     ⟨hdr, F0, F_cur, vs, R, hb, hcap, hl, hw, hlm, htmk, hnd, hl0, hdm, hv, hval0, hhi,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun r h' vs' m' hfr hb' hl' hw' hlm' htmk' hnd' hhi' hmono hrdom huns hm' =>
-        hQ r h' vs' m' hfr hb' hl' hw' hlm' htmk' hnd' hhi' hmono hrdom huns
+      fun r h' vs' m' hfr hb' hl' hw' hlm' htmk' hnd' hhi' hmono hrdom huns hgu23 hm' =>
+        hQ r h' vs' m' hfr hb' hl' hw' hlm' htmk' hnd' hhi' hmono hrdom huns hgu23
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def eliminateVariablesSpecWith (F : ElimExtraFrame) :
@@ -1226,6 +1229,7 @@ public theorem eliminateVariableSpecWith_emp_of_spec {Γ : Env}
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
         (r = 1#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ ArrSet h' elimVarsArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
 
@@ -1237,8 +1241,8 @@ public theorem eliminateVariablesSpecWith_emp_of_spec {Γ : Env}
   exact h (hp, lim, ()) m Q X
     ⟨hdr, F0, F_cur, vs, R, hb, hcap, hl, hw, hlm, htmk, hnd, hll, hl0, hdm,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun r h' vs' m' hfr hb' hl' hw' hlm' htmk' hnd' hll' hrdom huns hm' =>
-        hQ r h' vs' m' hfr hb' hl' hw' hlm' htmk' hnd' hll' hrdom huns
+      fun r h' vs' m' hfr hb' hl' hw' hlm' htmk' hnd' hll' hrdom huns hgu23 hm' =>
+        hQ r h' vs' m' hfr hb' hl' hw' hlm' htmk' hnd' hll' hrdom huns hgu23
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def eliminateSpecWith (F : ElimExtraFrame) : Spec [i64, .bool] [i64] :=
@@ -1264,6 +1268,7 @@ public theorem eliminateVariablesSpecWith_emp_of_spec {Γ : Env}
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
         (r = 1#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' eliminateArrs vs' ⋆
           F hp h' ⋆ R) m' →
         Q (r, ()) m'

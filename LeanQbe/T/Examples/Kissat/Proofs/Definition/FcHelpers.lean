@@ -263,7 +263,7 @@ public theorem defUnitStep_scr_only {F : List (List Nat)} {allowLm : Bool}
   have hst := DefUnitStep.workScr (F := F) (allowLm := allowLm) (h := h) (vs := vs)
     h.fuel vs.tmp_lits vs.wsort vs.tarjan_mark vs.glue_used scr'
     (Nat.le_refl _) (hl .tmp_lits (by decide)) (hl .wsort (by decide))
-    (hl .tarjan_mark (by decide)) (hl .glue_used (by decide)) hscr
+    (hl .tarjan_mark (by decide)) (hl .glue_used (by decide)) hscr rfl
   simpa only [h1] using hst
 
 public theorem defUnitStep_extract_work {F : List (List Nat)} {allowLm : Bool}
@@ -276,7 +276,7 @@ public theorem defUnitStep_extract_work {F : List (List Nat)} {allowLm : Bool}
       (h.set_fuel fuel',
         { vs with tmp_lits := tmp', wsort := wsort', tarjan_mark := tmk', scratch_buf := scr' }) :=
   DefUnitStep.workScr fuel' tmp' wsort' tmk' vs.glue_used scr'
-    hfuel htmp hwsort htmk (hl .glue_used (by decide)) hscr
+    hfuel htmp hwsort htmk (hl .glue_used (by decide)) hscr rfl
 
 public theorem defEntryOk_gateBinEntryOk {F : List (List Nat)} {ar : List (BitVec 32)}
     {nv lit : Nat} {w : BitVec 32} (he : DefEntryOk F ar nv lit w) :

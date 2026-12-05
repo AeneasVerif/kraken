@@ -213,7 +213,7 @@ public theorem elimVar_update_scr_res {F : ElimExtraFrame} {F0 : CNF Nat}
         cases a <;> first | rfl | exact absurd (by decide) ha)]
     exact ev_sep_carve3.mpr hm'
   exact ⟨hs.frame, hs.bounds, hs.cap, hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono,
-    hs.dense, hmem'⟩
+    hs.dense, hs.gu23, hmem'⟩
 
 public theorem elimVar_unsat_of_empty_clause {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
@@ -262,7 +262,7 @@ private theorem elimVar_def_post_inv {F : ElimExtraFrame} {F0 : CNF Nat}
       h'.cur_vars = h.cur_vars ∧ h'.scratch_cap = h.scratch_cap ∧
       vsU.scratch_buf = vs'.scratch_buf := by
   dsimp only
-  obtain ⟨hfr', hb', hl', hw', hlm', hnd', har', hal'⟩ :=
+  obtain ⟨hfr', hb', hl', hw', hlm', hnd', har', hal', hgu23'⟩ :=
     defUnitExt_preserves_elimVar hs.bounds hs.cap hs.lens hs.wit hs.lm hs.nodup
       hs.frame.cur_level_zero hext
   let vsU := evMergeArrVals defGatesArrs vs' vs
@@ -288,6 +288,9 @@ private theorem elimVar_def_post_inv {F : ElimExtraFrame} {F0 : CNF Nat}
     ⟨by rw [hsc]; exact hs.cap.scratch_cap_lt, by rw [hec]; exact hs.cap.extend_cap_lt,
      hfr'.extend_len_le, hfr'.tmp_len_le⟩
   have harU : vsU.arena = vs'.arena := evMergeArrVals_mem (a := .arena) (by decide)
+  have hguU23 : vsU.glue_used[23]? = vs0.glue_used[23]? := by
+    have h1 : vsU.glue_used = vs'.glue_used := evMergeArrVals_mem (a := .glue_used) (by decide)
+    rw [h1, hgu23']; exact hs.gu23
   have hscrU : vsU.scratch_buf = vs'.scratch_buf :=
     evMergeArrVals_mem (a := .scratch_buf) (by decide)
   have hlmU : LitMarksClear h'.max_vars.toNat vsU.lit_mark := by
@@ -321,7 +324,7 @@ private theorem elimVar_def_post_inv {F : ElimExtraFrame} {F0 : CNF Nat}
       (by rw [harU]; exact hw'.srch_ok)
   refine ⟨⟨hs.frame.trans hfr', hb', hcap', hlU, hwU, hlmU, htmkU, harU ▸ hnd',
     by rw [harU, har', hal']; exact hs.refs_mono,
-    by rw [hfr'.dense_mode]; exact hs.dense, hmemU⟩,
+    by rw [hfr'.dense_mode]; exact hs.dense, hguU23, hmemU⟩,
     harU.trans har', hal', hfr'.cur_vars, hsc, hscrU⟩
 
 @[expose] public def BveResItemOk (F_cur : List (List Nat)) (cur_vars alen : Nat)
@@ -509,7 +512,7 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
     ArenaVarsNodup h'.arena_len.toNat vsU.arena ∧
     arenaClauseRefs vsU.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat ∧
     h'.arena_len = h.arena_len ∧ h'.cur_vars = h.cur_vars ∧
-    h'.scratch_cap = h.scratch_cap := by
+    h'.scratch_cap = h.scratch_cap ∧ vsU.glue_used[23]? = vs.glue_used[23]? := by
   generalize hp1 : (h, vs) = st1 at hext
   generalize hp2 : (h', vs') = st2 at hext
   induction hext generalizing h' vs' with
@@ -526,16 +529,17 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
         (hU .frame_trail) (hU .arena) (hU .watch_vec) (hU .watch_stk)
     have hU_lm : vsU.lit_mark = vs.lit_mark := hU .lit_mark
     have hU_ar : vsU.arena = vs.arena := hU .arena
+    have hU_gu : vsU.glue_used = vs.glue_used := hU .glue_used
     exact ⟨ElimVarFrame.refl hcap.extend_len_le hcap.tmp_len_le hl0, hb,
       fun a ha => by rw [hU a]; exact hlens a ha, hwU,
       by rw [hU_lm]; exact hlm, by rw [hU_ar]; exact hnd,
-      by rw [hU_ar], rfl, rfl, rfl⟩
+      by rw [hU_ar], rfl, rfl, rfl, congrArg (·[23]?) hU_gu⟩
   | tail _ hstep ih =>
     cases hp2
     rename_i stMid _
     rcases stMid with ⟨hm, vsm⟩
     let vsmU := evMergeArrVals defGatesM8Arrs vsm vs
-    obtain ⟨hfr1, hb1, hlens1, hw1, hlm1, hnd1, hrefs1, hal1, hcv1, hsc1⟩ := ih rfl
+    obtain ⟨hfr1, hb1, hlens1, hw1, hlm1, hnd1, hrefs1, hal1, hcv1, hsc1, hgu1⟩ := ih rfl
     have hcap1 : ElimCapBounds hm :=
       { scratch_cap_lt := by
           have hsc : hm.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hfr1.cfg
@@ -688,8 +692,14 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
           rw [h1, ← h2eq]; exact hlm1
         have hnd2 : ArenaVarsNodup h2.arena_len.toNat vsU.arena := by
           rw [harU]; exact hnd1
+        have hU_gu23 : vsU.glue_used[23]? = vs.glue_used[23]? := by
+          have h1 : vsU.glue_used = vsm.glue_used :=
+            evMergeArrVals_mem (sub := defGatesM8Arrs) (a := .glue_used) (by decide)
+          have h2eq : vsmU.glue_used = vsm.glue_used :=
+            evMergeArrVals_mem (sub := defGatesM8Arrs) (a := .glue_used) (by decide)
+          rw [h1, ← h2eq]; exact hgu1
         exact ⟨hfr1.trans hfr2, hb2, hlens2, hw2, hlm2, hnd2,
-          by rw [harU]; exact hrefs1, hal1, hcv1, hsc1⟩
+          by rw [harU]; exact hrefs1, hal1, hcv1, hsc1, hU_gu23⟩
       | @setInconsistent _ _ lit hlit hfalse hent =>
         let h2 := hm.set_inconsistent 1#64
         have hvU_eq : vsmU.values = vs'.values :=
@@ -706,8 +716,8 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
           ⟨rfl, rfl, rfl, rfl, rfl, rfl, hcap1.extend_len_le, hcap1.tmp_len_le,
            Nat.le_refl _, rfl, hfr1.cur_level_zero⟩
         exact ⟨hfr1.trans hfr2, denseHdrBounds_set_inconsistent hb1 1#64,
-          hlens1, hw2, hlm1, hnd1, hrefs1, hal1, hcv1, hsc1⟩
-      | @workScr _ _ fuel' tmp' wsort' tmk' gu' scr' hfuel htmp hwsort htmk hgu hscr =>
+          hlens1, hw2, hlm1, hnd1, hrefs1, hal1, hcv1, hsc1, hgu1⟩
+      | @workScr _ _ fuel' tmp' wsort' tmk' gu' scr' hfuel htmp hwsort htmk hgu hscr hgu23 =>
         let h2 := hm.set_fuel fuel'
         let vsW : ArrVals :=
           { vsm with tmp_lits := tmp', wsort := wsort', tarjan_mark := tmk',
@@ -723,6 +733,12 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
           · exact (evMergeArrVals_not_mem hgm).trans (evMergeArrVals_not_mem hgm).symm
         have hU_lm : vsU.lit_mark = vsmU.lit_mark := hUnot .lit_mark (by decide)
         have hU_ar : vsU.arena = vsmU.arena := hUnot .arena (by decide)
+        have hU_gu23 : vsU.glue_used[23]? = vs.glue_used[23]? := by
+          have h1 : vsU.glue_used = gu' :=
+            evMergeArrVals_mem (sub := defGatesM8Arrs) (a := .glue_used) (by decide)
+          have h2eq : vsmU.glue_used = vsm.glue_used :=
+            evMergeArrVals_mem (sub := defGatesM8Arrs) (a := .glue_used) (by decide)
+          rw [h1, hgu23, ← h2eq]; exact hgu1
         have hw2 : CoreWitnessInv F0 F_cur h2 vsU :=
           coreWitnessInv_congr hw1 rfl rfl rfl rfl rfl rfl hw1.inconsistent_sound
             (hUnot .values (by decide)) (hUnot .level (by decide)) (hUnot .reason (by decide))
@@ -745,7 +761,7 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
         exact ⟨hfr1.trans hfr2, { hb1 with max_vars_lt := hb1.max_vars_lt }, hlens2, hw2,
           by rw [hU_lm]; exact hlm1,
           by rw [hU_ar]; exact hnd1,
-          by rw [hU_ar]; exact hrefs1, hal1, hcv1, hsc1⟩
+          by rw [hU_ar]; exact hrefs1, hal1, hcv1, hsc1, hU_gu23⟩
       | @litMarkScr _ _ lm' scr' _ hlm_len hlm_clr hscr =>
         let vsL : ArrVals := { vsm with lit_mark := lm', scratch_buf := scr' }
         let vsU := evMergeArrVals defGatesM8Arrs vsL vs
@@ -758,6 +774,8 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
             cases a <;> first | rfl | exact absurd ha (by decide)
           · exact (evMergeArrVals_not_mem hgm).trans (evMergeArrVals_not_mem hgm).symm
         have hU_ar : vsU.arena = vsmU.arena := hUnot .arena (by decide)
+        have hU_gu : vsU.glue_used = vsmU.glue_used := hUnot .glue_used (by decide)
+        have hU_gu23 : vsU.glue_used[23]? = vs.glue_used[23]? := hU_gu ▸ hgu1
         have hw2 : CoreWitnessInv F0 F_cur h' vsU :=
           coreWitnessInv_congr hw1 rfl rfl rfl rfl rfl rfl hw1.inconsistent_sound
             (hUnot .values (by decide)) (hUnot .level (by decide)) (hUnot .reason (by decide))
@@ -778,7 +796,7 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
           exact hlm_clr l (by omega)
         exact ⟨hfr1, hb1, hlens2, hw2, hlm2,
           by rw [hU_ar]; exact hnd1,
-          by rw [hU_ar]; exact hrefs1, hal1, hcv1, hsc1⟩
+          by rw [hU_ar]; exact hrefs1, hal1, hcv1, hsc1, hU_gu23⟩
     | bveElim hhdr hval hlvl hrsn htrl htpos hph htmp hws htmk hgu hwvec hwstk hqs hsc
         hqp hqn hhp hps hlml hlmc hflrel hgarb hws1 hss hscrlen _hp _hn _hhi =>
       rcases hhdr with ⟨ag', ni', nr', rfl⟩
@@ -899,7 +917,13 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
          hb1.arena_len_le, hb1.wlen_le, hb1.trail_end_le, hb1.propagated_le⟩
       exact ⟨hfr1.trans hfr2, hb2, hlens2, hw2, hlm2, hnd2 hnd1,
         by change arenaClauseRefs vsU.arena hm.arena_len.toNat = _; rw [hrefs2, hrefs1],
-        hal1, hcv1, hsc1⟩
+        hal1, hcv1, hsc1,
+        by
+          have h1 : vsU.glue_used = vs'.glue_used :=
+            evMergeArrVals_mem (sub := defGatesM8Arrs) (a := .glue_used) (by decide)
+          have h2eq : vsmU.glue_used = vsm.glue_used :=
+            evMergeArrVals_mem (sub := defGatesM8Arrs) (a := .glue_used) (by decide)
+          rw [h1, hgu, ← h2eq]; exact hgu1⟩
 
 private theorem elimVar_def_m8_post_inv {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h h' : FullHdr} {vs0 vs vs' : ArrVals}
@@ -919,7 +943,7 @@ private theorem elimVar_def_m8_post_inv {F : ElimExtraFrame} {F0 : CNF Nat}
       h'.scratch_cap = h.scratch_cap ∧ vsU.scratch_buf = vs'.scratch_buf := by
   dsimp only
   let vsU := evMergeArrVals defGatesM8Arrs vs' vs
-  obtain ⟨hfr', hb', hlU, hwU, hlmU, hnd', hrefs', hal', hcv', hsc'⟩ :=
+  obtain ⟨hfr', hb', hlU, hwU, hlmU, hnd', hrefs', hal', hcv', hsc', hgu23'⟩ :=
     elimVar_def_m8_pure_inv hs.bounds hs.cap hs.lens hs.wit hs.lm hs.nodup
       hs.frame.cur_level_zero hs.dense hscr0 hext
   have hmemU : (Eq (h'.At hp) ⋆ ArrSet h' elimVarArrs vsU ⋆ F hp h' ⋆ R) m' := by
@@ -944,7 +968,7 @@ private theorem elimVar_def_m8_post_inv {F : ElimExtraFrame} {F0 : CNF Nat}
     rw [this, hcv']; exact htmk'
   refine ⟨⟨hs.frame.trans hfr', hb', hcap', hlU, hwU, hlmU, htmkU, hnd',
     fun cr hcr => by rw [hrefs']; exact hs.refs_mono cr hcr,
-    by rw [hfr'.dense_mode]; exact hs.dense, hmemU⟩,
+    by rw [hfr'.dense_mode]; exact hs.dense, hgu23'.trans hs.gu23, hmemU⟩,
     hrefs', hal', hcv', hsc', hscrU⟩
 
 public theorem elimVar_call_find_gates_dir {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
@@ -1258,11 +1282,14 @@ public theorem elimVar_call_gen_pair_lit {Γ : Env} {F : ElimExtraFrame} (hF : E
         (ArrSet h (elimVarArrs.filter (· ∉ bveResolvePairArrs)) vs ⋆ F hp h ⋆ R)) by ac_rfl]
     exact hm'
   have htmpU : vsU.tmp_lits = vs'.tmp_lits := evMergeArrVals_mem (a := .tmp_lits) (by decide)
+  have hguU : vsU.glue_used = vs.glue_used :=
+    evMergeArrVals_not_mem (sub := bveResolvePairArrs) (a := .glue_used) (by decide)
   exact hK gr tl' h' vsU m' htl_le
     ⟨hfrU, hbU, hcapU, hlU, hwU, hlmU, htmkU, harU ▸ hnd' hs.nodup,
      fun cr hcr => by
        have hal_eq : h'.arena_len = h.arena_len := rfl
-       rw [hal_eq, harU, hrefs]; exact hs.refs_mono cr hcr, hs.dense, hmemU⟩
+       rw [hal_eq, harU, hrefs]; exact hs.refs_mono cr hcr, hs.dense,
+     hguU ▸ hs.gu23, hmemU⟩
     rfl rfl rfl rfl hcfg hvalU
     (by have hal_eq : h'.arena_len = h.arena_len := rfl; rw [hal_eq, harU, hrefs])
     (fun hnb => by
@@ -1324,7 +1351,7 @@ public theorem elimVar_call_heap_push {Γ : Env} {F : ElimExtraFrame} {F0 : CNF 
     exact ev_sep_carve6_f.mpr hm'
   exact hK hlen' vs' m' (hle hhlen)
     ⟨hs.frame, hs.bounds, hs.cap, hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono,
-     hs.dense, hmem'⟩ rfl rfl rfl rfl rfl rfl
+     hs.dense, hs.gu23, hmem'⟩ rfl rfl rfl rfl rfl rfl
 
 public theorem elimVar_call_assign_l0 {Γ : Env} {F : ElimExtraFrame}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {ul : BitVec 32}
@@ -1475,7 +1502,8 @@ public theorem elimVar_call_assign_l0 {Γ : Env} {F : ElimExtraFrame}
     rw [← sep_assoc] at hm'
     exact ev_sep_carve13_assign_out hm'
   exact hK h' vs' m'
-    ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense, hmem'⟩
+    ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense,
+     hs.gu23, hmem'⟩
     rfl rfl rfl rfl rfl rfl
 
 public theorem elimVar_call_defrag {Γ : Env} {F : ElimExtraFrame}
@@ -1536,7 +1564,8 @@ public theorem elimVar_call_defrag {Γ : Env} {F : ElimExtraFrame}
         cases a <;> first | rfl | exact absurd (by decide) ha)]
     exact ev_sep_carve3_f.mpr hm'
   exact hK h' vs' m'
-    ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense, hmem'⟩
+    ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense,
+     hs.gu23, hmem'⟩
     rfl rfl rfl rfl rfl
 
 public theorem elimVar_call_commit {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
@@ -1568,7 +1597,7 @@ public theorem elimVar_call_commit {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat
     hs.bounds, hscr_min, hs.cap.scratch_cap_lt, fun a ha => hs.lens a (ev_commit_sub ha),
     hs.wit, hs.nodup, hs.frame.cur_level_zero, hs.dense, hlo, hhi, hhi_ok, hres,
     ev_sep_carve_sub.mp hm_c,
-    fun r h' vs' m' hfr' hb' hl' hw' hnd' hscr' hmono hrdom huns hm' => ?_⟩
+    fun r h' vs' m' hfr' hb' hl' hw' hnd' hscr' hmono hrdom huns hgu23' hm' => ?_⟩
   let vsU := evMergeArrVals bveCommitArrs vs' vs
   have hlU : ArrLensOk h' elimVarArrs vsU := fun a ha => by
     by_cases hm : a ∈ bveCommitArrs
@@ -1621,10 +1650,13 @@ public theorem elimVar_call_commit {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat
      hfr'.dense_mode.trans hs.frame.dense_mode, hfr'.cur_level_zero⟩
   have hscrU : vsU.scratch_buf = vs.scratch_buf :=
     (evMergeArrVals_mem (a := .scratch_buf) (by decide)).trans hscr'
+  have hguU : vsU.glue_used[23]? = vs0.glue_used[23]? := by
+    have h1 : vsU.glue_used = vs'.glue_used := evMergeArrVals_mem (a := .glue_used) (by decide)
+    rw [h1, hgu23']; exact hs.gu23
   exact hK r h' vsU m'
     ⟨hfrU, hb', hcap', hlU, hwU, hlmU, htmkU, harU ▸ hnd',
      fun cr hcr => harU ▸ hmono cr (hs.refs_mono cr hcr),
-     by rw [hfr'.dense_mode]; exact hs.dense, hmemU⟩
+     by rw [hfr'.dense_mode]; exact hs.dense, hguU, hmemU⟩
     hscrU (fun cr hcr => harU ▸ hmono cr hcr) hfr'.hdr.cur_vars hsc hrdom huns
 
 public theorem elimVar_call_flush {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
@@ -1697,9 +1729,12 @@ public theorem elimVar_call_flush {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
      hfr'.hdr.d_cur.trans hs.frame.d_cur, hfr'.hdr.d_val.trans hs.frame.d_val,
      hcap'.extend_len_le, hcap'.tmp_len_le, by rw [hfr'.fuel]; exact hs.frame.fuel_le,
      hfr'.dense_mode.trans hs.frame.dense_mode, hl0'⟩
+  have hguU : vsU.glue_used = vs.glue_used :=
+    evMergeArrVals_not_mem (sub := denseUnitArrs) (a := .glue_used) (by decide)
   exact hK ok h' vsU m'
     ⟨hfrU, hb', hcap', hlU, hwU, hlmU, htmkU, harU ▸ hnd',
      by rw [harU, hfr'.arena_refs]; exact hs.refs_mono,
-     by rw [hfr'.dense_mode]; exact hs.dense, hmemU⟩ huns
+     by rw [hfr'.dense_mode]; exact hs.dense,
+     hguU ▸ hs.gu23, hmemU⟩ huns
 
 end LeanQbe.T.Examples.Kissat.Proofs.Eliminate

@@ -284,7 +284,7 @@ private theorem m7bSlabInv_set_1056_1057
       (gu' := vs0.glue_used) (scr' := scrPre' ++ slab)
       (by rw [hfuel_h]; exact Nat.le_refl _) (by rw [hmv_h]; exact htmp_len)
       (by rw [hmv_h]; exact hexp_len) (by rw [hmv_h]; exact htmk_len)
-      (hl .glue_used (by decide)) (by rw [hcap_h]; exact hfull_len') hm1
+      (hl .glue_used (by decide)) (by rw [hcap_h]; exact hfull_len') rfl hm1
     rwa [hhdr] at h1
   have hcongr : ArrSet h (defUnitArrs.filter (· ≠ .scratch_buf))
       { vs0 with tmp_lits := tmp, wsort := exp, tarjan_mark := tmk,

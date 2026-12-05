@@ -76,6 +76,7 @@ and all non-Kitten arrays in `defUnitArrs`. -/
         KittenHwmClean L (gu'[33]?.getD 0#32) ks' →
         (∀ P : (Nat → Bool) → Prop, KittenInv L P ks') →
         KittenTrailSynced ks' → ks'.lvl = 0#32 → ks'.nv = nv → ks'.nassump = 0#32 →
+        gu'[23]? = vs.glue_used[23]? →
         (Eq (h.At hp) ⋆ ArrSet h defUnitArrs vs' ⋆ F hp h ⋆ R) m' →
         Q () m'
 
@@ -103,6 +104,7 @@ and all non-Kitten arrays in `defUnitArrs`. -/
         KittenHwmClean L (gu'[33]?.getD 0#32) ks' →
         KittenInv L P ks' → KittenTrailSynced ks' → ks'.lvl = 0#32 →
         ks'.nv = ks.nv → ks'.nassump = 0#32 →
+        gu'[23]? = vs.glue_used[23]? →
         (Eq (h.At hp) ⋆ ArrSet h defUnitArrs vs' ⋆ F hp h ⋆ R) m' →
         Q (ok, ()) m'
 

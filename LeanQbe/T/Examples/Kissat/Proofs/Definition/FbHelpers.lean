@@ -421,11 +421,12 @@ public theorem fb_defUnitStep_work {F : List (List Nat)} {h : FullHdr} {vs : Arr
     (hfuel : fuel'.toNat ≤ h.fuel.toNat)
     (htmp : tmp'.length = h.max_vars.toNat) (hwsort : wsort'.length = 2 * h.max_vars.toNat)
     (htmk : tmk'.length = 2 * h.max_vars.toNat) (hgu : gu'.length = 64)
-    (hscr : scr'.length = h.scratch_cap.toNat) :
+    (hscr : scr'.length = h.scratch_cap.toNat)
+    (hgu23 : gu'[23]? = vs.glue_used[23]? := by rfl) :
     DefUnitStep F false (h, vs)
       (h.set_fuel fuel',
        { vs with tmp_lits := tmp', wsort := wsort', tarjan_mark := tmk',
                  glue_used := gu', scratch_buf := scr' }) :=
-  DefUnitStep.workScr fuel' tmp' wsort' tmk' gu' scr' hfuel htmp hwsort htmk hgu hscr
+  DefUnitStep.workScr fuel' tmp' wsort' tmk' gu' scr' hfuel htmp hwsort htmk hgu hscr hgu23
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

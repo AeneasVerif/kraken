@@ -82,6 +82,7 @@ private theorem ev_finish_hhi {F : ElimExtraFrame} {F0 : CNF Nat}
       (∀ cr ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat,
         cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
     (hs : ElimVarInv F F0 F_cur hp h0 vs0 R h vs m)
     (hhi : 2048 ≤ h.scratch_cap.toNat →
@@ -89,7 +90,7 @@ private theorem ev_finish_hhi {F : ElimExtraFrame} {F0 : CNF Nat}
     (r : BitVec 64) (hr : r = 1#64 ∨ r = 2#64 ∨ r = 20#64) (huns : r = 20#64 → F0.Unsat) :
     Q (r, ()) m :=
   hQ r h vs m hs.frame hs.bounds hs.lens hs.wit hs.lm hs.tmk hs.nodup hhi hs.refs_mono
-    hr huns hs.mem
+    hr huns hs.gu23 hs.mem
 
 private abbrev evPureWeakenExpr (p : Tup Val [i64, i32]) (pl nl neg_off np nn : BitVec 32)
     (ext_ok : Bool) (Jnonpure : Cont []) : Expr Val Cont [i64] :=
@@ -149,6 +150,7 @@ private theorem ev_pure_weaken_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFram
       (∀ cr ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat,
         cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
     (hJnp : Jnonpure () m2) :
     wp Γ Q X (evPureWeakenExpr (hp, v, ()) pl nl neg_off np nn ext_ok Jnonpure) m2 := by
@@ -351,6 +353,7 @@ private theorem ev_gates_and_res_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFr
       (∀ cr ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat,
         cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
     (hJtail : ∀ (rp r_cnt w_est : BitVec 64) (fit : Bool) (hT : FullHdr) (vsT : ArrVals)
       (mT : Mem 64),
@@ -557,7 +560,7 @@ public theorem kissat_eliminate_variable_wp_framed {Γ : Env} {F : ElimExtraFram
      hval0, hhi0, hm0, hQ⟩
   have hs0 : ElimVarInv F F0 F_cur hp h0 vs0 R h0 vs0 m :=
     ⟨ElimVarFrame.refl hcap0.extend_len_le hcap0.tmp_len_le hl00,
-     hb0, hcap0, hlen0, hw0, hlm0, htmk0, hnd0, fun _ h => h, hd0, hm0⟩
+     hb0, hcap0, hlen0, hw0, hlm0, htmk0, hnd0, fun _ h => h, hd0, rfl, hm0⟩
   have hmv0 : h0.max_vars.toNat < 2 * dimacsBound := hb0.max_vars_lt
   have hcv0 : h0.cur_vars.toNat ≤ h0.max_vars.toNat := hb0.cur_vars_le
   have hpl_toNat : (v <<< (1 : Nat)).toNat = 2 * v.toNat := by
@@ -677,14 +680,15 @@ public theorem kissat_eliminate_variable_wp_framed {Γ : Env} {F : ElimExtraFram
             have hs2_self : ElimVarInv F F0 F_cur hp h2 vs2 R h2 vs2 m2 :=
               ⟨ElimVarFrame.refl hs2.cap.extend_len_le hs2.cap.tmp_len_le hs2.frame.cur_level_zero,
                hs2.bounds, hs2.cap, hs2.lens, hs2.wit, hs2.lm, hs2.tmk, hs2.nodup,
-               fun _ h => h, hs2.dense, hs2.mem⟩
+               fun _ h => h, hs2.dense, rfl, hs2.mem⟩
             exact elimVar_pure_fast_wp hF hRem hDeact hDec hPush hs2_self
               (by rw [hsc20]; exact hscap_ge) hhi2'
               (by rw [hcv20]; exact hv0) (by rw [hcv20, hpl_toNat]; omega)
               (by rw [hcv20, hnl_toNat]; omega)
-              fun r h' vs' m' hfr' hb' hl' hw' hlm' htmk' hnd' hhi' hrm' hrdom huns hm' =>
+              fun r h' vs' m' hfr' hb' hl' hw' hlm' htmk' hnd' hhi' hrm' hrdom huns hgu23' hm' =>
                 hQ r h' vs' m' (hs2.frame.trans hfr') hb' hl' hw' hlm' htmk' hnd' hhi'
-                  (fun cr hcr => hrm' cr (hs2.refs_mono cr hcr)) hrdom huns hm'
+                  (fun cr hcr => hrm' cr (hs2.refs_mono cr hcr)) hrdom huns
+                  (hgu23'.trans hs2.gu23) hm'
           · intro _ hJpure
             refine wp_join_state (ts := []) (α := Unit) (fun _ => ())
               (fun _ m' => m' = m2) ?_ ?_
@@ -978,8 +982,8 @@ public theorem kissat_eliminate_variable_wp {Γ : Env}
     ⟨h0, F0, F_cur, vs0, R, hb0, hcap0, hlen0, hw0, hlm0, htmk0, hnd0, hl00, hd0, hv0,
      hval0, hhi0, hm0, hQ⟩
   refine ⟨h0, F0, F_cur, vs0, R, hb0, hcap0, hlen0, hw0, hlm0, htmk0, hnd0, hl00, hd0, hv0,
-    hval0, hhi0, ?_, fun r h' vs' m' hfr hb hl hw hlm htmk hnd hhi hrefs hr huns hm' =>
-      hQ r h' vs' m' hfr hb hl hw hlm htmk hnd hhi hrefs hr huns ?_⟩
+    hval0, hhi0, ?_, fun r h' vs' m' hfr hb hl hw hlm htmk hnd hhi hrefs hr huns hgu23 hm' =>
+      hQ r h' vs' m' hfr hb hl hw hlm htmk hnd hhi hrefs hr huns hgu23 ?_⟩
   · simpa only [elimEmpFrame, sep_emp] using hm0
   · simpa only [elimEmpFrame, sep_emp] using hm'
 

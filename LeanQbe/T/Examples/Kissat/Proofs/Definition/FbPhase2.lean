@@ -458,6 +458,7 @@ private theorem fb_phase2_bin_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hlvl1 : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr1).lvl = 0#32)
     (hnv1 : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr1).nv = nv)
     (hnas1 : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr1).nassump = 0#32)
+    (hgu1_23 : gu1[23]? = vs0.glue_used[23]?)
     (hm : (Eq (h.At hp) ⋆ ArrSet h defUnitArrs
       { vs0 with tmp_lits := tmp1, wsort := wsort, tarjan_mark := tmk,
                  glue_used := gu1, scratch_buf := scr1 } ⋆ F hp h ⋆ R) m)
@@ -468,6 +469,7 @@ private theorem fb_phase2_bin_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
         (fbCertP Fg wsort nv.toNat unit.toNat)
         (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr') →
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').nassump = 0#32 →
+      gu'[23]? = vs0.glue_used[23]? →
       (Eq (h.At hp) ⋆ ArrSet h defUnitArrs
         { vs0 with tmp_lits := tmp', wsort := wsort, tarjan_mark := tmk,
                    glue_used := gu', scratch_buf := scr' } ⋆ F hp h ⋆ R) m' →
@@ -484,6 +486,7 @@ private theorem fb_phase2_bin_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').lvl = 0#32 →
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').nv = nv →
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').nassump = 0#32 →
+      gu'[23]? = vs0.glue_used[23]? →
       (Eq (h.At hp) ⋆ ArrSet h defUnitArrs
         { vs0 with tmp_lits := tmp', wsort := wsort, tarjan_mark := tmk,
                    glue_used := gu', scratch_buf := scr' } ⋆ F hp h ⋆ R) m' →
@@ -526,24 +529,25 @@ private theorem fb_phase2_bin_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').lvl = 0#32 ∧
           (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').nv = nv ∧
           (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').nassump = 0#32 ∧
+          gu'[23]? = vs0.glue_used[23]? ∧
           (Eq (h.At hp) ⋆ ArrSet h defUnitArrs
             { vs0 with tmp_lits := tmp', wsort := wsort, tarjan_mark := tmk,
                        glue_used := gu', scratch_buf := scr' } ⋆ F hp h ⋆ R) m')
         ?_ ?_
       · rintro _ ⟨ab', ⟨⟩⟩ m' ⟨tmp', gu', scr', hab, htp', hgu', hscr', hpre', hhwm', hk', hts',
-          hlvl', hnv', hnas', hm'⟩
+          hlvl', hnv', hnas', hgu23', hm'⟩
         dsimp only at hab; subst hab
         rw [Blocks.get_here]
         sym =>
           fsteps_nogrp
           ftactic =>
             exact hJs3 tmp' gu' scr' m' htp' hgu' hscr' hpre' hhwm' hk' hts'
-              hlvl' hnv' hnas' hm'
+              hlvl' hnv' hnas' hgu23' hm'
       · intro Js_4 hJs_4
         sym =>
           fsteps_nogrp
-          · ftactic => exact hL241 false tmp1 gu1 scr1 m htp1 hgu1 hscr1 hpre1 hk1 hnas1 hm
-          · ftactic => exact hL241 false tmp1 gu1 scr1 m htp1 hgu1 hscr1 hpre1 hk1 hnas1 hm
+          · ftactic => exact hL241 false tmp1 gu1 scr1 m htp1 hgu1 hscr1 hpre1 hk1 hnas1 hgu1_23 hm
+          · ftactic => exact hL241 false tmp1 gu1 scr1 m htp1 hgu1 hscr1 hpre1 hk1 hnas1 hgu1_23 hm
           · ftactic =>
               rename_i htz_ne m_st pk hpk hlen_pk hm_st
               let tv := tmk[bl.toNat / 2]'htm_bl
@@ -594,20 +598,21 @@ private theorem fb_phase2_bin_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                 subst hi0; rw [hpk0, hnv1]; exact hmap.1
               · intro ok gu' scr' m'
                 dsimp only
-                intro hgu' hscr' hpre_step hhwm' hk' hts' hlvl' hnv' hnas' hm'
+                intro hgu' hscr' hpre_step hhwm' hk' hts' hlvl' hnv' hnas' hgu_step hm'
                 have hpre' : ∀ i < (kittenLayoutOfCap h.scratch_cap.toNat).k6Base,
                     scr'[i]? = scr_init[i]? := fun i hi => by
                   rw [hpre_step i hi]; exact hpre1 i hi
+                have hgu23' : gu'[23]? = vs0.glue_used[23]? := hgu_step.trans hgu1_23
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
                       exact ⟨pk, gu', scr', rfl, htp2, hgu', hscr', hpre', hhwm', hk', hts',
-                        hlvl', hnv'.trans hnv1, hnas', hm'⟩
+                        hlvl', hnv'.trans hnv1, hnas', hgu23', hm'⟩
                   · ftactic =>
-                      exact hL241 false pk gu' scr' m' htp2 hgu' hscr' hpre' hk' hnas' hm'
+                      exact hL241 false pk gu' scr' m' htp2 hgu' hscr' hpre' hk' hnas' hgu23' hm'
           · ftactic =>
               exact ⟨tmp1, gu1, scr1, rfl, htp1, hgu1, hscr1, hpre1, hhwm1, hk1, hts1,
-                hlvl1, hnv1, hnas1, hm⟩
+                hlvl1, hnv1, hnas1, hgu1_23, hm⟩
 
 @[expose] public def fbPhase2LargeBranchExpr (hp valsPtr arPtr tmkPtr tmpPtr : BitVec 64)
     (nv unit v24 j w : BitVec 32) (all_ok : Bool)
@@ -665,6 +670,7 @@ private theorem fb_phase2_large_branch_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
     (hlvl1 : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr1).lvl = 0#32)
     (hnv1 : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr1).nv = nv)
     (hnas1 : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr1).nassump = 0#32)
+    (hgu1_23 : gu1[23]? = vs0.glue_used[23]?)
     (hm : (Eq (h.At hp) ⋆ ArrSet h defUnitArrs
       { vs0 with tmp_lits := tmp1, wsort := wsort, tarjan_mark := tmk,
                  glue_used := gu1, scratch_buf := scr1 } ⋆ F hp h ⋆ R) m)
@@ -675,6 +681,7 @@ private theorem fb_phase2_large_branch_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
         (fbCertP Fg wsort nv.toNat unit.toNat)
         (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr') →
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').nassump = 0#32 →
+      gu'[23]? = vs0.glue_used[23]? →
       (Eq (h.At hp) ⋆ ArrSet h defUnitArrs
         { vs0 with tmp_lits := tmp', wsort := wsort, tarjan_mark := tmk,
                    glue_used := gu', scratch_buf := scr' } ⋆ F hp h ⋆ R) m' →
@@ -691,6 +698,7 @@ private theorem fb_phase2_large_branch_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').lvl = 0#32 →
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').nv = nv →
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').nassump = 0#32 →
+      gu'[23]? = vs0.glue_used[23]? →
       (Eq (h.At hp) ⋆ ArrSet h defUnitArrs
         { vs0 with tmp_lits := tmp', wsort := wsort, tarjan_mark := tmk,
                    glue_used := gu', scratch_buf := scr' } ⋆ F hp h ⋆ R) m' →
@@ -765,25 +773,26 @@ private theorem fb_phase2_large_branch_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
                   (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr'').nv = nv ∧
                   (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr'').nassump =
                     0#32 ∧
+                  gu''[23]? = vs0.glue_used[23]? ∧
                   (Eq (h.At hp) ⋆ ArrSet h defUnitArrs
                     { vs0 with tmp_lits := tmp'', wsort := wsort, tarjan_mark := tmk,
                                glue_used := gu'', scratch_buf := scr'' } ⋆ F hp h ⋆ R) m'')
                 ?_ ?_
               · rintro _ ⟨ab'', ⟨⟩⟩ m'' ⟨tmp'', gu'', scr'', hab'', htp'', hgu'', hscr'', hpre'',
-                  hhwm'', hk'', hts'', hlvl'', hnv'', hnas'', hm''⟩
+                  hhwm'', hk'', hts'', hlvl'', hnv'', hnas'', hgu23'', hm''⟩
                 dsimp only at hab''; subst hab''
                 rw [Blocks.get_here]
                 sym =>
                   fsteps_nogrp
                   ftactic =>
                     exact hJs3 tmp'' gu'' scr'' m'' htp'' hgu'' hscr'' hpre''
-                      hhwm'' hk'' hts'' hlvl'' hnv'' hnas'' hm''
+                      hhwm'' hk'' hts'' hlvl'' hnv'' hnas'' hgu23'' hm''
               · intro Js_5 hJs_5
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
                       exact ⟨tmp', gu1, scr1, rfl, htp', hgu1, hscr1, hpre1, hhwm1, hk1, hts1,
-                        hlvl1, hnv1, hnas1, hm'_u⟩
+                        hlvl1, hnv1, hnas1, hgu1_23, hm'_u⟩
                   · ftactic =>
                       have hsat_f : sat' = false := hc
                       rcases hcov' rfl hsat_f with ⟨hu_tp, hu_v24, _, hu_bd, hcov_q⟩
@@ -801,19 +810,20 @@ private theorem fb_phase2_large_branch_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
                         by rw [hnv1]; exact hu_bd, hsem, hm'_u, ?_⟩
                       intro ok gu' scr' m''
                       dsimp only
-                      intro hgu' hscr' hpre_step hhwm' hk' hts' hlvl' hnv' hnas' hm''
+                      intro hgu' hscr' hpre_step hhwm' hk' hts' hlvl' hnv' hnas' hgu_step hm''
                       have hpre' : ∀ i < (kittenLayoutOfCap h.scratch_cap.toNat).k6Base,
                           scr'[i]? = scr_init[i]? := fun i hi => by
                         rw [hpre_step i hi]; exact hpre1 i hi
+                      have hgu23' : gu'[23]? = vs0.glue_used[23]? := hgu_step.trans hgu1_23
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
                             exact ⟨tmp', gu', scr', rfl, htp', hgu', hscr', hpre', hhwm', hk', hts',
-                              hlvl', hnv'.trans hnv1, hnas', hm''⟩
+                              hlvl', hnv'.trans hnv1, hnas', hgu23', hm''⟩
                         · ftactic =>
-                            exact hL241 false tmp' gu' scr' m'' htp' hgu' hscr' hpre' hk' hnas' hm''
+                            exact hL241 false tmp' gu' scr' m'' htp' hgu' hscr' hpre' hk' hnas' hgu23' hm''
           · ftactic =>
-              exact hL241 ab' tmp' gu1 scr1 m' htp' hgu1 hscr1 hpre1 hk1 hnas1 hm'_u
+              exact hL241 ab' tmp' gu1 scr1 m' htp' hgu1 hscr1 hpre1 hk1 hnas1 hgu1_23 hm'_u
       clear hL868_raw
       exact fb_phase2_large_wp (L868 := L868) (R := Rrest)
         (nv := nv) (unit := unit) (v24 := v24) (w := w)
@@ -917,6 +927,7 @@ public theorem fb_phase2_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hknv0 : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr_init).nv = nv)
     (hknas0 :
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr_init).nassump = 0#32)
+    (hgu0_23 : gu0[23]? = vs0.glue_used[23]?)
     (hm : (Eq (h.At hp) ⋆ ArrSet h defUnitArrs
       { vs0 with tmp_lits := tmp0, wsort := wsort, tarjan_mark := tmk,
                  glue_used := gu0, scratch_buf := scr_init } ⋆ F hp h ⋆ R) m)
@@ -927,6 +938,7 @@ public theorem fb_phase2_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
         (fbCertP Fg wsort nv.toNat unit.toNat)
         (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr') →
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').nassump = 0#32 →
+      gu'[23]? = vs0.glue_used[23]? →
       (Eq (h.At hp) ⋆ ArrSet h defUnitArrs
         { vs0 with tmp_lits := tmp', wsort := wsort, tarjan_mark := tmk,
                    glue_used := gu', scratch_buf := scr' } ⋆ F hp h ⋆ R) m' →
@@ -953,6 +965,7 @@ public theorem fb_phase2_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr1).lvl = 0#32 ∧
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr1).nv = nv ∧
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr1).nassump = 0#32 ∧
+      gu1[23]? = vs0.glue_used[23]? ∧
       (Eq (h.At hp) ⋆ ArrSet h defUnitArrs
         { vs0 with tmp_lits := tmp1, wsort := wsort, tarjan_mark := tmk,
                    glue_used := gu1, scratch_buf := scr1 } ⋆ F hp h ⋆ R) m1)
@@ -962,10 +975,10 @@ public theorem fb_phase2_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       fsteps_nogrp
       ftactic =>
         exact ⟨tmp0, gu0, scr_init, Nat.zero_le _, htp0, hgu0, hscr0, fun _ _ => rfl,
-          hhwm0, hkinv0, hkts0, hklvl0, hknv0, hknas0, hm⟩
+          hhwm0, hkinv0, hkts0, hklvl0, hknv0, hknas0, hgu0_23, hm⟩
   · rintro J ⟨j1, ab1, ⟨⟩⟩ m1
       ⟨tmp1, gu1, scr1, hj_le, htp1, hgu1, hscr1, hpre1, hhwm1, hk1, hts1, hlvl1, hnv1,
-       hnas1, hm1⟩ hcont
+       hnas1, hgu1_23, hm1⟩ hcont
     dsimp only at hj_le
     rw [Blocks.get_here]
     sym =>
@@ -1003,11 +1016,12 @@ public theorem fb_phase2_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
               (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').lvl = 0#32 ∧
               (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').nv = nv ∧
               (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').nassump = 0#32 ∧
+              gu'[23]? = vs0.glue_used[23]? ∧
               (Eq (h.At hp) ⋆ ArrSet h defUnitArrs
                 { vs0 with tmp_lits := tmp', wsort := wsort, tarjan_mark := tmk,
                            glue_used := gu', scratch_buf := scr' } ⋆ F hp h ⋆ R) m')
             (fun _ ⟨ab', ⟨⟩⟩ m' ⟨tmp', gu', scr', htp', hgu', hscr', hpre', hhwm', hk', hts',
-                hlvl', hnv', hnas', hm'⟩ => by
+                hlvl', hnv', hnas', hgu23', hm'⟩ => by
               rw [Blocks.get_here]
               sym =>
                 fsteps_nogrp
@@ -1017,7 +1031,7 @@ public theorem fb_phase2_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                 · ftactic =>
                     exact ⟨tmp', gu', scr',
                       by change (j1 + 1#32).toNat ≤ side_cnt.toNat; rw [hj1]; omega,
-                      htp', hgu', hscr', hpre', hhwm', hk', hts', hlvl', hnv', hnas', hm'⟩)
+                      htp', hgu', hscr', hpre', hhwm', hk', hts', hlvl', hnv', hnas', hgu23', hm'⟩)
             ?_
           intro Js_2 hJs_2
           sym =>
@@ -1067,6 +1081,7 @@ public theorem fb_phase2_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                         (kittenStateOfScratch
                           (kittenLayoutOfCap h.scratch_cap.toNat) scr').nassump =
                           0#32 ∧
+                        gu'[23]? = vs0.glue_used[23]? ∧
                         (Eq (h.At hp) ⋆ ArrSet h defUnitArrs
                           { vs0 with tmp_lits := tmp', wsort := wsort, tarjan_mark := tmk,
                                      glue_used := gu', scratch_buf := scr' } ⋆ F hp h ⋆ R) m')
@@ -1087,13 +1102,14 @@ public theorem fb_phase2_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                           have hsub := fb_phase2_bin_wp (Γ := Γ) (Q := Q) (X := X) (F := F)
                             (L241 := L241) (Js_3 := Js_3) hAdd hb hlen0 htp1 hws htm hgu1 hscr1
                             hmin hmax_pos hnv_cv htreg hent_w.1 hent_w.2 hpre1 hhwm1 hk1 hts1
-                            hlvl1 hnv1 hnas1 hm1
-                            (fun ab' tmp' gu' scr' m' htp' hgu' hscr' hpre' hk' hnas' hm' =>
-                              hL241 j1 ab' tmp' gu' scr' m' htp' hgu' hscr' hpre' hk' hnas' hm')
+                            hlvl1 hnv1 hnas1 hgu1_23 hm1
+                            (fun ab' tmp' gu' scr' m' htp' hgu' hscr' hpre' hk' hnas' hgu23' hm' =>
+                              hL241 j1 ab' tmp' gu' scr' m' htp' hgu' hscr' hpre' hk' hnas'
+                                hgu23' hm')
                             (fun tmp' gu' scr' m' htp' hgu' hscr' hpre' hhwm' hk' hts' hlvl' hnv'
-                                hnas' hm' =>
+                                hnas' hgu23' hm' =>
                               hJs_3 (true, ()) m' ⟨tmp', gu', scr', htp', hgu', hscr', hpre',
-                                hhwm', hk', hts', hlvl', hnv', hnas', hm'⟩)
+                                hhwm', hk', hts', hlvl', hnv', hnas', hgu23', hm'⟩)
                           simpa only [hw_eq_scr3] using hsub
                       · ftactic =>
                           have hw_nbin : ¬ ((w &&& 0x80000000#32) ≠ 0#32) := by
@@ -1103,21 +1119,22 @@ public theorem fb_phase2_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                           have hsub := fb_phase2_large_branch_wp (Γ := Γ) (Q := Q) (X := X)
                             (F := F) (L241 := L241) (Js_3 := Js_3) hAdd hb hlen0 htp1 hws htm
                             hgu1 hscr1 hvals hmin hv24 hv24_le hnv_cv htreg hent_w.1 hent_w.2
-                            hpre1 hhwm1 hk1 hts1 hlvl1 hnv1 hnas1 hm1
-                            (fun ab' tmp' gu' scr' m' htp' hgu' hscr' hpre' hk' hnas' hm' =>
-                              hL241 j1 ab' tmp' gu' scr' m' htp' hgu' hscr' hpre' hk' hnas' hm')
+                            hpre1 hhwm1 hk1 hts1 hlvl1 hnv1 hnas1 hgu1_23 hm1
+                            (fun ab' tmp' gu' scr' m' htp' hgu' hscr' hpre' hk' hnas' hgu23' hm' =>
+                              hL241 j1 ab' tmp' gu' scr' m' htp' hgu' hscr' hpre' hk' hnas'
+                                hgu23' hm')
                             (fun tmp' gu' scr' m' htp' hgu' hscr' hpre' hhwm' hk' hts' hlvl' hnv'
-                                hnas' hm' =>
+                                hnas' hgu23' hm' =>
                               hJs_3 (true, ()) m' ⟨tmp', gu', scr', htp', hgu', hscr', hpre',
-                                hhwm', hk', hts', hlvl', hnv', hnas', hm'⟩)
+                                hhwm', hk', hts', hlvl', hnv', hnas', hgu23', hm'⟩)
                           simpa only [hw_eq_scr3] using hsub
             · ftactic =>
                 exact ⟨tmp1, gu1, scr1, htp1, hgu1, hscr1, hpre1, hhwm1, hk1, hts1,
-                  hlvl1, hnv1, hnas1, hm1⟩
+                  hlvl1, hnv1, hnas1, hgu1_23, hm1⟩
       · ftactic =>
-          exact hL241 j1 ab1 tmp1 gu1 scr1 m1 htp1 hgu1 hscr1 hpre1 hk1 hnas1 hm1
+          exact hL241 j1 ab1 tmp1 gu1 scr1 m1 htp1 hgu1 hscr1 hpre1 hk1 hnas1 hgu1_23 hm1
       · ftactic =>
-          exact hL241 j1 ab1 tmp1 gu1 scr1 m1 htp1 hgu1 hscr1 hpre1 hk1 hnas1 hm1
+          exact hL241 j1 ab1 tmp1 gu1 scr1 m1 htp1 hgu1 hscr1 hpre1 hk1 hnas1 hgu1_23 hm1
 
 /-! ## 4. Solve & Clear Tail (`@L241`) -/
 
@@ -1158,6 +1175,7 @@ public theorem fb_tail_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       (fbCertP Fg wsort nv.toNat unit.toNat)
       (kittenStateOfScratch (kittenLayoutOfCap h0.scratch_cap.toNat) scr))
     (hknas : (kittenStateOfScratch (kittenLayoutOfCap h0.scratch_cap.toNat) scr).nassump = 0#32)
+    (hgu23 : gu[23]? = vs0.glue_used[23]?)
     (hm : (Eq (h0.At hp) ⋆ ArrSet h0 defUnitArrs
       { vs0 with tmp_lits := tmp, wsort := wsort, tarjan_mark := tmk,
                  glue_used := gu, scratch_buf := scr } ⋆ F hp h0 ⋆ R) m)
@@ -1193,7 +1211,7 @@ public theorem fb_tail_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       fsteps_nogrp
       ftactic =>
         have hstep : DefUnitStep Fg false (h0, vs0) (h0.set_fuel h0.fuel, vs_clr) :=
-          fb_defUnitStep_work (Nat.le_refl _) htp hws htm' hgu hscr
+          fb_defUnitStep_work (Nat.le_refl _) htp hws htm' hgu hscr hgu23
         have hfuel_id : h0.set_fuel h0.fuel = h0 := by
           cases h0; rfl
         rw [hfuel_id] at hstep
@@ -1218,7 +1236,7 @@ public theorem fb_tail_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
             exact hscr_pre i hi
         have hext_sol : DefUnitExt Fg false (h0, vs0) (h_sol, vs_sol) :=
           DefUnitExt.tail (DefUnitExt.refl _)
-            (fb_defUnitStep_work hfuel htp hws htm' hgu hscr')
+            (fb_defUnitStep_work hfuel htp hws htm' hgu hscr' hgu23)
         rw [wp_let]
         simp only [Op.wp, OpCode.wp, vals, Arg.val, liftCmp, CmpOp.evalBits]
         rw [wp_jnz]

@@ -238,7 +238,7 @@ public theorem ev_set_fl_elim_c {F : ElimExtraFrame} {F0 : CNF Nat}
         cases a <;> first | rfl | exact absurd (by decide) ha)]
     exact ev_sep_carve1.mpr hm'
   exact ⟨hs.frame, hs.bounds, hs.cap, hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono,
-    hs.dense, hmem'⟩
+    hs.dense, hs.gu23, hmem'⟩
 
 public theorem ev_set_scr_hidx {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -260,7 +260,7 @@ public theorem ev_set_scr_hidx {F : ElimExtraFrame} {F0 : CNF Nat}
         cases a <;> first | rfl | exact absurd (by decide) ha)]
     exact ev_sep_carve1.mpr hm'
   exact ⟨hs.frame, hs.bounds, hs.cap, hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono,
-    hs.dense, hmem'⟩
+    hs.dense, hs.gu23, hmem'⟩
 
 public abbrev evPureMarkPushBody (hp fl vals scr cv : BitVec 64) (v ov hidx : BitVec 32)
     (Js : Cont []) : Expr Val Cont [i64] :=
@@ -1211,6 +1211,7 @@ private theorem ev_pure_clear_deact_wp {Γ : Env} {F : ElimExtraFrame} (hF : Eli
       (∀ cr ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat,
         cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X (evPureClearDeactExpr hp h0.watch_vec h0.watch_stk v pure_lit poff psz pend) mL := by
   have hcvL : hL.cur_vars = h0.cur_vars := hsL.frame.cur_vars
@@ -1293,7 +1294,7 @@ private theorem ev_pure_clear_deact_wp {Γ : Env} {F : ElimExtraFrame} (hF : Eli
                 rw [hcvD]; dsimp only [bveHeapIdx]; rw [hscD, hscrD]; exact hhiL
               exact hQ 1#64 _ _ _ hsFin.frame hsFin.bounds hsFin.lens hsFin.wit
                 hsFin.lm hsFin.tmk hsFin.nodup (fun _ => hhiFin) hsFin.refs_mono
-                (Or.inl rfl) (fun h => by cases h) hsFin.mem
+                (Or.inl rfl) (fun h => by cases h) hsFin.gu23 hsFin.mem
 
 private theorem ev_pure_loop_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
@@ -1323,6 +1324,7 @@ private theorem ev_pure_loop_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameO
       (∀ cr ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat,
         cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X
       (evPureLoopExpr hp h0.arena h0.watch_vec h0.watch_stk h0.flags h0.values h0.scratch_buf
@@ -1460,6 +1462,7 @@ public theorem elimVar_pure_fast_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFr
       (∀ cr ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat,
         cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X (evPureFastExpr (hp, v, ()) h0.watch_vec h0.values h0.scratch_buf pl nl nn) m2 := by
   have hm2_4 := ev_sep_lr4.mpr hs2.mem
@@ -1471,7 +1474,7 @@ public theorem elimVar_pure_fast_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFr
       have hsOom := ev_set_oom hF hs2 hmOom
       exact hQ 2#64 _ _ _ hsOom.frame hsOom.bounds hsOom.lens hsOom.wit hsOom.lm hsOom.tmk
         hsOom.nodup (fun _ => hhi_ok) hsOom.refs_mono (Or.inr (Or.inl rfl)) (fun h => by cases h)
-        hsOom.mem
+        hsOom.gu23 hsOom.mem
    · ftactic =>
       have hel_lt : h0.extend_len.toNat < h0.extend_cap.toNat := by
         have : ¬ h0.extend_cap.toNat ≤ h0.extend_len.toNat := by assumption

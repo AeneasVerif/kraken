@@ -272,7 +272,7 @@ public theorem defUnitStep_pres_arrLensOk {Fg : List (List Nat)} {allowLm : Bool
     intro a ha
     rw [defArrLen_congr_hdr (h := h) (h' := h.set_inconsistent 1#64) rfl]
     exact hlen a ha
-  | workScr fuel' tmp' wsort' tmk' gu' scr' _ htmp hwsort htmk hgu hscr =>
+  | workScr fuel' tmp' wsort' tmk' gu' scr' _ htmp hwsort htmk hgu hscr _ =>
     intro a ha
     rw [defArrLen_congr_hdr (h := h) (h' := h.set_fuel fuel') rfl]
     cases a with
@@ -485,7 +485,7 @@ public theorem defUnitCallOps_canon (Fg : List (List Nat)) :
   step_scr := fun hl hscr _ => ⟨defUnitExt_single (defUnitStep_scr_only hl hscr), id⟩
   step_fuel_scr := fun hl hfuel hscr _ =>
     ⟨defUnitExt_single (DefUnitStep.workScr _ _ _ _ _ _ hfuel (hl .tmp_lits (by decide))
-      (hl .wsort (by decide)) (hl .tarjan_mark (by decide)) (hl .glue_used (by decide)) hscr),
+      (hl .wsort (by decide)) (hl .tarjan_mark (by decide)) (hl .glue_used (by decide)) hscr rfl),
      id⟩
 
 public theorem adapt_extract_canon {Γ : Env} (Fg : List (List Nat))
@@ -563,7 +563,7 @@ public theorem adapt_shrink_canon {Γ : Env} (Fg : List (List Nat))
     refine hQ ok fuel' scr' m'
       (defUnitExt_single (DefUnitStep.workScr fuel' vs.tmp_lits vs.wsort vs.tarjan_mark
         vs.glue_used scr' hfuel (hlen .tmp_lits (by decide)) (hlen .wsort (by decide))
-        (hlen .tarjan_mark (by decide)) (hlen .glue_used (by decide)) hscr'))
+        (hlen .tarjan_mark (by decide)) (hlen .glue_used (by decide)) hscr' rfl))
       (defArrLensOk_set_scr (h := h')
         (fun a ha => by rw [defArrLen_congr_hdr (h := h) (h' := h') rfl]; exact hlen a ha) hscr')
       hfuel hp0 hp1 ?_

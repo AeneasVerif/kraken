@@ -42,11 +42,12 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-- Bundled invariant preserved throughout `kissat_forward_check_clause`. -/
 @[expose] public def CcStateOk (F0 : CNF Nat) (F_cur : List (List Nat))
-    (h0 : FullHdr) (refs0 : List Nat) (h : FullHdr) (vs : ArrVals) : Prop :=
+    (h0 : FullHdr) (refs0 : List Nat) (gu23 : Option (BitVec 32))
+    (h : FullHdr) (vs : ArrVals) : Prop :=
   ForwardDenseFrame h0 h ∧ DenseHdrBounds h ∧ ArrLensOk h checkClauseArrs vs ∧
   CoreWitnessInv F0 F_cur h vs ∧ LitMarksClear h.max_vars.toNat vs.lit_mark ∧
   ArenaVarsNodup h.arena_len.toNat vs.arena ∧
-  arenaClauseRefs vs.arena h.arena_len.toNat = refs0
+  arenaClauseRefs vs.arena h.arena_len.toNat = refs0 ∧ vs.glue_used[23]? = gu23
 
 /-- Spatial assertion for `kissat_forward_check_clause`. -/
 public abbrev CcMem (F : FwdExtraFrame) (hp : BitVec 64)
@@ -290,16 +291,16 @@ public theorem cc_modeWatches_of_dense {F_cur : List (List Nat)} {cv al wl : Nat
 /-! ## 3. State-Transition Helpers (`CcStateOk`) -/
 
 public theorem cc_mark_garb_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {vs : ArrVals} {cref : Nat} {hdr : BitVec 32}
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {cref : Nat} {hdr : BitVec 32}
     {ag' fsc' : BitVec 64}
-    (hok : CcStateOk F0 F_cur h0 refs0 h vs)
+    (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs)
     (href : cref ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
     (hhdr : hdr = arenaHdr vs.arena cref) :
     let h' := (h.set_arena_garbage ag').set_fwd_sub_cnt fsc'
     let vs' := { vs with arena := vs.arena.set cref (hdr ||| 0x00080000#32) }
-    CcStateOk F0 F_cur h0 refs0 h' vs' := by
+    CcStateOk F0 F_cur h0 refs0 gu23 h' vs' := by
   intro h' vs'
-  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs⟩ := hok
+  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩ := hok
   have hal' : h.arena_len.toNat ≤ vs.arena.length := by
     have h1 := hb.arena_len_le
     have h2 : vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)
@@ -324,13 +325,13 @@ public theorem cc_mark_garb_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
     hfr.cur_level_zero rfl hfr.cur_level_zero rfl hw.inconsistent_sound
     rfl rfl rfl rfl rfl rfl hmg.2.1 hwat'
     (arenaLargeSrchOk_markGarb hal' hw.arena href hw.srch_ok)
-  exact ⟨hfr', hb', hlen', hw', hlm, hmg.2.2.1 hnd, hmg.1.trans hrefs⟩
+  exact ⟨hfr', hb', hlen', hw', hlm, hmg.2.2.1 hnd, hmg.1.trans hrefs, hgu23⟩
 
 public theorem cc_set_flags_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {vs : ArrVals} {fl' : List (BitVec 32)}
-    (hok : CcStateOk F0 F_cur h0 refs0 h vs) (hfl : fl'.length = h.max_vars.toNat) :
-    CcStateOk F0 F_cur h0 refs0 h { vs with flags := fl' } := by
-  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs⟩ := hok
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {fl' : List (BitVec 32)}
+    (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs) (hfl : fl'.length = h.max_vars.toNat) :
+    CcStateOk F0 F_cur h0 refs0 gu23 h { vs with flags := fl' } := by
+  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩ := hok
   let vs' := { vs with flags := fl' }
   have hlen' : ArrLensOk h checkClauseArrs vs' := fun a ha => by
     cases a with
@@ -338,13 +339,13 @@ public theorem cc_set_flags_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
     | _ => exact hlen _ ha
   have hw' := coreWitnessInv_congr (h' := h) (vs' := vs') hw rfl rfl rfl rfl rfl rfl
     hw.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
-  exact ⟨hfr, hb, hlen', hw', hlm, hnd, hrefs⟩
+  exact ⟨hfr, hb, hlen', hw', hlm, hnd, hrefs, hgu23⟩
 
 public theorem cc_set_tmp_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {vs : ArrVals} {tmp' : List (BitVec 32)}
-    (hok : CcStateOk F0 F_cur h0 refs0 h vs) (htmp : tmp'.length = h.max_vars.toNat) :
-    CcStateOk F0 F_cur h0 refs0 h { vs with tmp_lits := tmp' } := by
-  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs⟩ := hok
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {tmp' : List (BitVec 32)}
+    (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs) (htmp : tmp'.length = h.max_vars.toNat) :
+    CcStateOk F0 F_cur h0 refs0 gu23 h { vs with tmp_lits := tmp' } := by
+  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩ := hok
   let vs' := { vs with tmp_lits := tmp' }
   have hlen' : ArrLensOk h checkClauseArrs vs' := fun a ha => by
     cases a with
@@ -352,55 +353,55 @@ public theorem cc_set_tmp_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
     | _ => exact hlen _ ha
   have hw' := coreWitnessInv_congr (h' := h) (vs' := vs') hw rfl rfl rfl rfl rfl rfl
     hw.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
-  exact ⟨hfr, hb, hlen', hw', hlm, hnd, hrefs⟩
+  exact ⟨hfr, hb, hlen', hw', hlm, hnd, hrefs, hgu23⟩
 
 public theorem cc_set_fwd_str_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {vs : ArrVals} (fsc' : BitVec 64)
-    (hok : CcStateOk F0 F_cur h0 refs0 h vs) :
-    CcStateOk F0 F_cur h0 refs0 (h.set_fwd_str_cnt fsc') vs := by
-  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs⟩ := hok
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} (fsc' : BitVec 64)
+    (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs) :
+    CcStateOk F0 F_cur h0 refs0 gu23 (h.set_fwd_str_cnt fsc') vs := by
+  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩ := hok
   let h' := h.set_fwd_str_cnt fsc'
   exact ⟨hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hfr.cur_level_zero⟩,
     { hb with max_vars_lt := hb.max_vars_lt },
     fun a ha => by rw [expectedArrLen_congr_hdr (h := h) (h' := h') rfl]; exact hlen a ha,
     coreWitnessInv_congr (h' := h') (vs' := vs) hw rfl rfl rfl rfl rfl rfl hw.inconsistent_sound
       rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-    hlm, hnd, hrefs⟩
+    hlm, hnd, hrefs, hgu23⟩
 
 public theorem cc_set_fwd_sub_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {vs : ArrVals} (fsc' : BitVec 64)
-    (hok : CcStateOk F0 F_cur h0 refs0 h vs) :
-    CcStateOk F0 F_cur h0 refs0 (h.set_fwd_sub_cnt fsc') vs := by
-  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs⟩ := hok
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} (fsc' : BitVec 64)
+    (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs) :
+    CcStateOk F0 F_cur h0 refs0 gu23 (h.set_fwd_sub_cnt fsc') vs := by
+  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩ := hok
   let h' := h.set_fwd_sub_cnt fsc'
   exact ⟨hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hfr.cur_level_zero⟩,
     { hb with max_vars_lt := hb.max_vars_lt },
     fun a ha => by rw [expectedArrLen_congr_hdr (h := h) (h' := h') rfl]; exact hlen a ha,
     coreWitnessInv_congr (h' := h') (vs' := vs) hw rfl rfl rfl rfl rfl rfl hw.inconsistent_sound
       rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-    hlm, hnd, hrefs⟩
+    hlm, hnd, hrefs, hgu23⟩
 
 public theorem cc_set_inc_unsat_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {vs : ArrVals}
-    (hok : CcStateOk F0 F_cur h0 refs0 h vs) (huns : (cnfOfClauses F_cur).Unsat) :
-    CcStateOk F0 F_cur h0 refs0 (h.set_inconsistent 1#64) vs ∧ F0.Unsat := by
-  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs⟩ := hok
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals}
+    (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs) (huns : (cnfOfClauses F_cur).Unsat) :
+    CcStateOk F0 F_cur h0 refs0 gu23 (h.set_inconsistent 1#64) vs ∧ F0.Unsat := by
+  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩ := hok
   let h' := h.set_inconsistent 1#64
   refine ⟨⟨hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hfr.cur_level_zero⟩,
     denseHdrBounds_set_inconsistent hb 1#64,
     fun a ha => by rw [expectedArrLen_congr_hdr (h := h) (h' := h') rfl]; exact hlen a ha,
     coreWitnessInv_congr (h' := h') (vs' := vs) hw rfl rfl rfl rfl rfl rfl (fun _ => huns)
       rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-    hlm, hnd, hrefs⟩, hw.ext_sound.2 huns⟩
+    hlm, hnd, hrefs, hgu23⟩, hw.ext_sound.2 huns⟩
 
 public theorem cc_dec_count_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {vs : ArrVals} (chdr : BitVec 32)
-    (hok : CcStateOk F0 F_cur h0 refs0 h vs) :
-    CcStateOk F0 F_cur h0 refs0 (decClauseCountHdr h chdr) vs := by
-  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs⟩ := hok
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} (chdr : BitVec 32)
+    (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs) :
+    CcStateOk F0 F_cur h0 refs0 gu23 (decClauseCountHdr h chdr) vs := by
+  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩ := hok
   unfold decClauseCountHdr; cases h
   split
-  · exact ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs⟩
+  · exact ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩
   · split
     · split
       · refine ⟨hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
@@ -411,8 +412,8 @@ public theorem cc_dec_count_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
             exact hlen a ha,
           coreWitnessInv_congr (h' := FullHdr.set_num_redundant _ _) (vs' := vs) hw rfl rfl rfl
             rfl rfl rfl hw.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-          hlm, hnd, hrefs⟩
-      · exact ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs⟩
+          hlm, hnd, hrefs, hgu23⟩
+      · exact ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩
     · split
       · refine ⟨hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
             hfr.cur_level_zero⟩,
@@ -422,12 +423,12 @@ public theorem cc_dec_count_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
             exact hlen a ha,
           coreWitnessInv_congr (h' := FullHdr.set_num_irred _ _) (vs' := vs) hw rfl rfl rfl
             rfl rfl rfl hw.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl,
-          hlm, hnd, hrefs⟩
-      · exact ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs⟩
+          hlm, hnd, hrefs, hgu23⟩
+      · exact ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩
 
 public theorem cc_assign_unit_pre {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {vs : ArrVals}
-    (hok : CcStateOk F0 F_cur h0 refs0 h vs) :
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals}
+    (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs) :
     AssignUnitOk F0 F_cur h vs := by
   obtain ⟨_, hb, hlen, hw, _, _, _⟩ := hok
   exact ⟨hb.max_vars_lt, hb.cur_vars_le, hb.trail_end_le, hb.propagated_le,
@@ -435,21 +436,22 @@ public theorem cc_assign_unit_pre {F0 : CNF Nat} {F_cur : List (List Nat)}
     coreWitnessInv_to_clauseTrailOk hw⟩
 
 public theorem cc_assign_unit_post {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {vs vs' : ArrVals}
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs vs' : ArrVals}
     {te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' : BitVec 64}
     {lit : BitVec 32} {ok : Bool}
-    (hok : CcStateOk F0 F_cur h0 refs0 h vs)
+    (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs)
     (hpost : AssignUnitPost F0 F_cur h
       (assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql')
       vs vs' lit ok) :
-    CcStateOk F0 F_cur h0 refs0
+    CcStateOk F0 F_cur h0 refs0 gu23
       (assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql') vs' := by
-  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs⟩ := hok
+  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩ := hok
   let h' := assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql'
   have har_eq : vs'.arena = vs.arena := hpost.unowned_eq .arena (by decide)
   have hwv_eq : vs'.watch_vec = vs.watch_vec := hpost.unowned_eq .watch_vec (by decide)
   have hws_eq : vs'.watch_stk = vs.watch_stk := hpost.unowned_eq .watch_stk (by decide)
   have hlm_eq : vs'.lit_mark = vs.lit_mark := hpost.unowned_eq .lit_mark (by decide)
+  have hgu_eq : vs'.glue_used = vs.glue_used := hpost.unowned_eq .glue_used (by decide)
   have hfr' := hfr.trans (forwardDenseFrame_of_assignUnitHdr te' prop' cl' unass' unfl' inc' ta'
     ba' hl' qsi' qss' qf' ql' hpost.cur_level_zero)
   have hb' : DenseHdrBounds h' :=
@@ -464,11 +466,12 @@ public theorem cc_assign_unit_post {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hw' := coreWitnessInv_of_clauseTrailOk_lvl0 hpost.ok_post.trail_ok hpost.cur_level_zero
     (har_eq.symm ▸ hw.arena) (har_eq.symm ▸ hwv_eq.symm ▸ hws_eq.symm ▸ hw.watches)
     (har_eq.symm ▸ hw.srch_ok)
-  exact ⟨hfr', hb', hlen', hw', hlm_eq.symm ▸ hlm, har_eq.symm ▸ hnd, har_eq.symm ▸ hrefs⟩
+  exact ⟨hfr', hb', hlen', hw', hlm_eq.symm ▸ hlm, har_eq.symm ▸ hnd, har_eq.symm ▸ hrefs,
+    by rw [hgu_eq]; exact hgu23⟩
 
 public theorem cc_add_bin_pre {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {vs : ArrVals}
-    (hok : CcStateOk F0 F_cur h0 refs0 h vs) :
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals}
+    (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs) :
     AddBinOk F0 F_cur h vs := by
   obtain ⟨hfr, hb, hlen, hw, _, _, _⟩ := hok
   exact ⟨hb.max_vars_lt, hb.wcap_lt, hb.cur_vars_le, hb.wlen_le, hb.trail_end_le, hb.propagated_le,
@@ -476,17 +479,18 @@ public theorem cc_add_bin_pre {F0 : CNF Nat} {F_cur : List (List Nat)}
     coreWitnessInv_to_clauseTrailOk hw, modeWatchesInv_layout hw.watches⟩
 
 public theorem cc_add_bin_post {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {vs vs' : ArrVals}
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs vs' : ArrVals}
     {r te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' : BitVec 64}
-    (hok : CcStateOk F0 F_cur h0 refs0 h vs)
+    (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs)
     (hpost : AddBinPost F0 F_cur h
       (addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl') vs vs' r) :
-    CcStateOk F0 F_cur h0 refs0
+    CcStateOk F0 F_cur h0 refs0 gu23
       (addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl') vs' := by
-  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs⟩ := hok
+  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩ := hok
   let h' := addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl'
   have har_eq : vs'.arena = vs.arena := hpost.unowned_eq .arena (by decide)
   have hlm_eq : vs'.lit_mark = vs.lit_mark := hpost.unowned_eq .lit_mark (by decide)
+  have hgu_eq : vs'.glue_used[23]? = vs.glue_used[23]? := hpost.glue_used_23_eq
   have hfr' := hfr.trans (forwardDenseFrame_of_addBinHdr te' unass' unfl' wlen' wu' nb' oom' inc'
     qsi' qss' qf' ql' hl' hfr.cur_level_zero)
   have hb' : DenseHdrBounds h' :=
@@ -502,19 +506,20 @@ public theorem cc_add_bin_post {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hwat' := modeWatchesInv_of_bin_extend hw.watches hpost.ok.layout hpost.watch_ext
   have hw' := coreWitnessInv_of_clauseTrailOk_lvl0 hpost.ok.trail_ok hfr.cur_level_zero
     (har_eq.symm ▸ hw.arena) (har_eq.symm ▸ hwat') (har_eq.symm ▸ hw.srch_ok)
-  exact ⟨hfr', hb', hlen', hw', hlm_eq.symm ▸ hlm, har_eq.symm ▸ hnd, har_eq.symm ▸ hrefs⟩
+  exact ⟨hfr', hb', hlen', hw', hlm_eq.symm ▸ hlm, har_eq.symm ▸ hnd, har_eq.symm ▸ hrefs,
+    by rw [hgu_eq]; exact hgu23⟩
 
 public theorem cc_call_mark_rem {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {hp : BitVec 64} {h0 h : FullHdr} {refs0 : List Nat} {vs : ArrVals}
+    {hp : BitVec 64} {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64} {cref : BitVec 32}
     {k : Tup Val [] → Expr Val Cont rs}
     (hMarkRem : Γ.Has "kissat_forward_mark_removed_clause" (forwardMarkRemovedClauseSpecWith F))
-    (hok : CcStateOk F0 F_cur h0 refs0 h vs)
+    (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs)
     (href : cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
     (hm : CcMem F hp h vs R m)
     (hK : ∀ fl' m', fl'.length = h.max_vars.toNat →
-      CcStateOk F0 F_cur h0 refs0 h { vs with flags := fl' } →
+      CcStateOk F0 F_cur h0 refs0 gu23 h { vs with flags := fl' } →
       CcMem F hp h { vs with flags := fl' } R m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (.call (as := [i64, i32]) (bs := []) "kissat_forward_mark_removed_clause"
@@ -546,13 +551,13 @@ public theorem cc_call_mark_rem {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
 
 public theorem cc_call_dec_count {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F : FwdExtraFrame} (hF : FwdFrameOk F) {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {hp : BitVec 64} {h0 h : FullHdr} {refs0 : List Nat} {vs : ArrVals}
+    {hp : BitVec 64} {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64} {hdr : BitVec 32}
     {k : Tup Val [] → Expr Val Cont rs}
     (hDec : Γ.Has "kissat_dec_clause_count" (decClauseCountSpecWith F hF))
-    (hok : CcStateOk F0 F_cur h0 refs0 h vs) (hm : CcMem F hp h vs R m)
+    (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs) (hm : CcMem F hp h vs R m)
     (hK : ∀ m', let h' := decClauseCountHdr h hdr
-      CcStateOk F0 F_cur h0 refs0 h' vs → CcMem F hp h' vs R m' →
+      CcStateOk F0 F_cur h0 refs0 gu23 h' vs → CcMem F hp h' vs R m' →
       wp Γ Q X (k ()) m') :
     wp Γ Q X (.call (as := [i64, i32]) (bs := []) "kissat_dec_clause_count"
       (Arg.var hp, Arg.var hdr, ()) k) m := by
@@ -570,12 +575,12 @@ public theorem cc_call_dec_count {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
 
 public theorem cc_call_mark_added {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {hp : BitVec 64} {h0 h : FullHdr} {refs0 : List Nat} {vs : ArrVals}
+    {hp : BitVec 64} {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64} {lit : BitVec 32}
     {k : Tup Val [] → Expr Val Cont rs}
     (hMarkAdd : Γ.Has "kissat_mark_added_literal" (markAddedLiteralSpecWith F))
-    (hok : CcStateOk F0 F_cur h0 refs0 h vs) (hm : CcMem F hp h vs R m)
-    (hK : ∀ vs' m', CcStateOk F0 F_cur h0 refs0 h vs' →
+    (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs) (hm : CcMem F hp h vs R m)
+    (hK : ∀ vs' m', CcStateOk F0 F_cur h0 refs0 gu23 h vs' →
       (∀ a, a ≠ .flags → a ≠ .glue_used → vs' a = vs a) →
       CcMem F hp h vs' R m' → wp Γ Q X (k ()) m') :
     wp Γ Q X (.call (as := [i64, i32]) (bs := []) "kissat_mark_added_literal"
@@ -614,8 +619,17 @@ public theorem cc_call_mark_added {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       | _ => exact hlen _ ha
     have hw' := coreWitnessInv_congr (h' := h) (vs' := vs') hok.2.2.2.1 rfl rfl rfl rfl rfl rfl
       hok.2.2.2.1.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
-    have hok' : CcStateOk F0 F_cur h0 refs0 h vs' :=
-      ⟨hok.1, hb, hlen', hw', hok.2.2.2.2.1, hok.2.2.2.2.2.1, hok.2.2.2.2.2.2⟩
+    have hgu'_23 : vs'.glue_used[23]? = gu23 := by
+      change gu'[23]? = gu23
+      dsimp only [gu']
+      split
+      · simp only [extSet64List]
+        rw [List.getElem?_set_ne (by decide : 24 + 1 ≠ 23),
+          List.getElem?_set_ne (by decide : 24 ≠ 23)]
+        exact hok.2.2.2.2.2.2.2
+      · exact hok.2.2.2.2.2.2.2
+    have hok' : CcStateOk F0 F_cur h0 refs0 gu23 h vs' :=
+      ⟨hok.1, hb, hlen', hw', hok.2.2.2.2.1, hok.2.2.2.2.2.1, hok.2.2.2.2.2.2.1, hgu'_23⟩
     have hm_u' : (Eq (h.At hp) ⋆ ArrSet h [.flags, .glue_used] vs' ⋆ F hp h ⋆
         (ArrSet h (checkClauseArrs.filter (· ∉ [.flags, .glue_used])) vs ⋆ R)) m' := by
       simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, vs']
@@ -626,16 +640,17 @@ public theorem cc_call_mark_added {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
         (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha) hm_u')
 
 public theorem cc_flush_post {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h h' : FullHdr} {refs0 : List Nat} {vs vs' : ArrVals}
-    (hok : CcStateOk F0 F_cur h0 refs0 h vs)
+    {h0 h h' : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs vs' : ArrVals}
+    (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs)
     (hpfr : DenseFlushFrame h h' vs vs') (hb' : DenseHdrBounds h')
     (hlen_u : ArrLensOk h' denseUnitArrs vs') (hw' : CoreWitnessInv F0 F_cur h' vs')
     (hnd' : ArenaVarsNodup h'.arena_len.toNat vs'.arena) (hl0' : h'.cur_level = 0#64)
     (hout : ∀ a, a ∉ denseUnitArrs → vs' a = vs a) :
-    CcStateOk F0 F_cur h0 refs0 h' vs' := by
-  obtain ⟨hfr, _, hlen, _, hlm, _, hrefs⟩ := hok
+    CcStateOk F0 F_cur h0 refs0 gu23 h' vs' := by
+  obtain ⟨hfr, _, hlen, _, hlm, _, hrefs, hgu23⟩ := hok
   have hfr' := hfr.trans (ForwardDenseFrame.of_denseFlushFrame hpfr hl0')
   have hlm_eq : vs'.lit_mark = vs.lit_mark := hout .lit_mark (by decide)
+  have hgu_eq : vs'.glue_used = vs.glue_used := hout .glue_used (by decide)
   have hmv_eq : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hpfr.hdr.cfg
   have hlen' : ArrLensOk h' checkClauseArrs vs' := fun a ha => by
     by_cases hmem : a ∈ denseUnitArrs
@@ -644,21 +659,21 @@ public theorem cc_flush_post {F0 : CNF Nat} {F_cur : List (List Nat)}
       exact hlen a ha
   have hrefs' : arenaClauseRefs vs'.arena h'.arena_len.toNat = refs0 :=
     hpfr.arena_refs.trans hrefs
-  exact ⟨hfr', hb', hlen', hw', hmv_eq ▸ hlm_eq.symm ▸ hlm, hnd', hrefs'⟩
+  exact ⟨hfr', hb', hlen', hw', hmv_eq ▸ hlm_eq.symm ▸ hlm, hnd', hrefs', by rw [hgu_eq]; exact hgu23⟩
 
 public theorem cc_nsz2_garb_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {vs : ArrVals} {cref : Nat}
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {cref : Nat}
     {hdr b0 b1 : BitVec 32} {ag' : BitVec 64}
-    (hok : CcStateOk F0 F_cur h0 refs0 h vs)
+    (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs)
     (href : cref ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
     (hhdr : hdr = arenaHdr vs.arena cref) :
     let h' := h.set_arena_garbage ag'
     let ar' := ((vs.arena.set cref ((hdr ||| 0x00080000#32) ||| 0x01000000#32)).set
       (cref + 3) b0).set (cref + 4) b1
-    CcStateOk F0 F_cur h0 refs0 h' { vs with arena := ar' } := by
+    CcStateOk F0 F_cur h0 refs0 gu23 h' { vs with arena := ar' } := by
   intro h' ar'
   let vs' := { vs with arena := ar' }
-  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs⟩ := hok
+  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩ := hok
   have hal : h.arena_len.toNat ≤ vs.arena.length := by
     have := hb.arena_len_le; have : vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)
     omega
@@ -692,7 +707,8 @@ public theorem cc_nsz2_garb_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hw' := coreWitnessInv_update_arena_watches_lvl0 (h' := h') (vs' := vs') hw
     hfr.cur_level_zero rfl hfr.cur_level_zero rfl hw.inconsistent_sound
     rfl rfl rfl rfl rfl rfl ha' hwat' hsrch'
-  exact ⟨hfr', denseHdrBounds_set_arena_garbage hb ag', hlen', hw', hlm, hnd', hrefs'.trans hrefs⟩
+  exact ⟨hfr', denseHdrBounds_set_arena_garbage hb ag', hlen', hw', hlm, hnd',
+    hrefs'.trans hrefs, hgu23⟩
 
 /-! ## 4. Filter, Copy, and In-Place Shrink Helpers -/
 
@@ -753,9 +769,9 @@ public theorem cc_pad_orig {F_cur : List (List Nat)} {cv al cref sz nsz : Nat}
   exact fwd_bv32_ne_sent_of_lt (by omega)
 
 public theorem cc_shrink_post {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {vs : ArrVals}
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals}
     {ar_c ar' : List (BitVec 32)} {cref sz nsz : Nat} {hdr hdr' : BitVec 32}
-    (hok : CcStateOk F0 F_cur h0 refs0 h vs)
+    (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs)
     (href : cref ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
     (hng : arenaClauseGarb vs.arena cref = false)
     (hsz : arenaClauseSize vs.arena cref = sz) (hhdr : hdr = arenaHdr vs.arena cref)
@@ -779,11 +795,11 @@ public theorem cc_shrink_post {F0 : CNF Nat} {F_cur : List (List Nat)}
       ∀ idx, cref + 3 + nsz ≤ idx → idx < cref + 3 + sz → ar'[idx]? = ar_c[idx]?)
     (har_out : ∀ idx, idx < cref ∨ cref + 3 + sz ≤ idx → ar'[idx]? = ar_c[idx]?) :
     let vs' := { vs with arena := ar' }
-    CcStateOk F0 F_cur h0 refs0 h vs' ∧
+    CcStateOk F0 F_cur h0 refs0 gu23 h vs' ∧
     hdr' = arenaHdr ar' cref ∧ arenaClauseSize ar' cref = nsz ∧
     arenaClauseGarb ar' cref = false := by
   intro vs'
-  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs⟩ := hok
+  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩ := hok
   have hwf := hw.arena.refs_wf cref href
   have hal : h.arena_len.toNat ≤ vs.arena.length := by
     have := hb.arena_len_le; have : vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)
@@ -845,22 +861,22 @@ public theorem cc_shrink_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     split
     · rw [(fwd_bv32_or_shrk_bits hdr).2, hhdr]; exact hng
     · rw [hhdr]; exact hng
-  exact ⟨⟨hfr, hb, hlen_vs', hw', hlm, hsh.2.1, hsh.2.2.trans hrefs⟩, hhdr_eq', hsz', hng'⟩
+  exact ⟨⟨hfr, hb, hlen_vs', hw', hlm, hsh.2.1, hsh.2.2.trans hrefs, hgu23⟩, hhdr_eq', hsz', hng'⟩
 
 public theorem cc_nsz3_sub_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {vs : ArrVals} {cref sz : Nat} {hdr : BitVec 32}
-    (hok : CcStateOk F0 F_cur h0 refs0 h vs)
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {cref sz : Nat} {hdr : BitVec 32}
+    (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs)
     (href : cref ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
     (hng : arenaClauseGarb vs.arena cref = false)
     (hsz : arenaClauseSize vs.arena cref = sz) (hhdr : hdr = arenaHdr vs.arena cref) :
     let v' := hdr ||| 0x01000000#32
     let ar' := vs.arena.set cref v'
-    CcStateOk F0 F_cur h0 refs0 h { vs with arena := ar' } ∧
+    CcStateOk F0 F_cur h0 refs0 gu23 h { vs with arena := ar' } ∧
     v' = arenaHdr ar' cref ∧ arenaClauseSize ar' cref = sz ∧
     arenaClauseGarb ar' cref = false := by
   intro v' ar'
   let vs' := { vs with arena := ar' }
-  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs⟩ := hok
+  obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩ := hok
   have hwf := hw.arena.refs_wf cref href
   have hal : h.arena_len.toNat ≤ vs.arena.length := by
     have := hb.arena_len_le; have : vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)
@@ -893,7 +909,7 @@ public theorem cc_nsz3_sub_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hhdr' : v' = arenaHdr ar' cref := by
     unfold arenaHdr; dsimp only [ar']
     rw [List.getElem?_set_self (by omega), Option.getD_some]
-  exact ⟨⟨hfr, hb, hlen', hw', hlm, hnd', hu.2.1.trans hrefs⟩, hhdr',
+  exact ⟨⟨hfr, hb, hlen', hw', hlm, hnd', hu.2.1.trans hrefs, hgu23⟩, hhdr',
     hper.2.1.trans hsz, hper.1.trans hng⟩
 
 /-! ## 5. Mark-Scan Invariant & Step Helper -/
@@ -909,17 +925,18 @@ public theorem cc_nsz3_sub_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
   arenaHdr vs.arena cref = arenaHdr vs_st.arena cref ∧
   arenaClauseGarb vs.arena cref = false ∧
   arenaClauseSize vs.arena cref = arenaClauseSize vs_st.arena cref ∧
-  arenaClauseLits vs.arena cref = arenaClauseLits vs_st.arena cref
+  arenaClauseLits vs.arena cref = arenaClauseLits vs_st.arena cref ∧
+  vs.glue_used[23]? = vs_st.glue_used[23]?
 
 public theorem cc_scan_loop_init {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h_st : FullHdr} {refs0 : List Nat} {vs_st : ArrVals} {cref : Nat}
+    {h0 h_st : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs_st : ArrVals} {cref : Nat}
     {lm' : List (BitVec 8)} {ant' : BitVec 64}
-    (hok : CcStateOk F0 F_cur h0 refs0 h_st vs_st)
+    (hok : CcStateOk F0 F_cur h0 refs0 gu23 h_st vs_st)
     (hng : arenaClauseGarb vs_st.arena cref = false)
     (hlm_len : lm'.length = 2 * h_st.max_vars.toNat) :
     CcScanLoopOk F0 F_cur h0 refs0 vs_st cref lm'
       (h_st.set_ant_sz ant') { vs_st with lit_mark := lm' } := by
-  obtain ⟨hfr, hb, hlen, hw, _, hnd, hrefs⟩ := hok
+  obtain ⟨hfr, hb, hlen, hw, _, hnd, hrefs, _⟩ := hok
   let h' := h_st.set_ant_sz ant'
   let vs' := { vs_st with lit_mark := lm' }
   have hfr' : ForwardDenseFrame h0 h' := hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
@@ -932,7 +949,7 @@ public theorem cc_scan_loop_init {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hw' := coreWitnessInv_congr (h' := h') (vs' := vs') hw rfl rfl rfl rfl rfl rfl
     hw.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
   exact ⟨hfr', denseHdrBounds_set_ant_sz hb ant', hlen', hw', hnd, hrefs, rfl, rfl, rfl, hng,
-    rfl, rfl⟩
+    rfl, rfl, rfl⟩
 
 public theorem cc_scan_loop_step {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {refs0 : List Nat} {vs_st vs : ArrVals} {cref : Nat}
@@ -956,7 +973,7 @@ public theorem cc_scan_loop_step {F0 : CNF Nat} {F_cur : List (List Nat)}
     let vs' := { vs with flags := fl', arena := ar', watch_vec := wvec', watch_stk := wstk' }
     CcScanLoopOk F0 F_cur h0 refs0 vs_st cref lm_cur h' vs' := by
   intro h' vs'
-  obtain ⟨hfr, hb, hlen, hw, _, hrefs, hval, hlm, hhdr, _, hsz, hlits⟩ := hs
+  obtain ⟨hfr, hb, hlen, hw, _, hrefs, hval, hlm, hhdr, _, hsz, hlits, hgu23⟩ := hs
   have hfr' : ForwardDenseFrame h0 h' := hfr.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
     rfl, rfl, rfl, hfr.cur_level_zero⟩
   have hb' : DenseHdrBounds h' :=
@@ -975,7 +992,7 @@ public theorem cc_scan_loop_step {F0 : CNF Nat} {F_cur : List (List Nat)}
     hfr.cur_level_zero rfl hfr.cur_level_zero rfl hw.inconsistent_sound
     rfl rfl rfl rfl rfl rfl ha' hwat' hsrch'
   exact ⟨hfr', hb', hlen', hw', hnd', hrefs'.trans hrefs, hval, hlm, hhdr'.trans hhdr, hng',
-    hsz'.trans hsz, hlits'.trans hlits⟩
+    hsz'.trans hsz, hlits'.trans hlits, hgu23⟩
 
 public theorem cc_scan_loop_finish {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {refs0 : List Nat} {vs_st vs : ArrVals} {cref : Nat}
@@ -983,8 +1000,8 @@ public theorem cc_scan_loop_finish {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hs : CcScanLoopOk F0 F_cur h0 refs0 vs_st cref lm_cur h vs)
     (hlm_len : lm_clr.length = 2 * h.max_vars.toNat)
     (hlm_clr : LitMarksClear h.max_vars.toNat lm_clr) :
-    CcStateOk F0 F_cur h0 refs0 h { vs with lit_mark := lm_clr } := by
-  obtain ⟨hfr, hb, hlen, hw, hnd, hrefs, _, _, _, _, _, _⟩ := hs
+    CcStateOk F0 F_cur h0 refs0 vs_st.glue_used[23]? h { vs with lit_mark := lm_clr } := by
+  obtain ⟨hfr, hb, hlen, hw, hnd, hrefs, _, _, _, _, _, _, hgu23⟩ := hs
   let vs' := { vs with lit_mark := lm_clr }
   have hlen' : ArrLensOk h checkClauseArrs vs' := fun a ha => by
     cases a with
@@ -992,7 +1009,7 @@ public theorem cc_scan_loop_finish {F0 : CNF Nat} {F_cur : List (List Nat)}
     | _ => exact hlen _ ha
   have hw' := coreWitnessInv_congr (h' := h) (vs' := vs') hw rfl rfl rfl rfl rfl rfl
     hw.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
-  exact ⟨hfr, hb, hlen', hw', hlm_clr, hnd, hrefs⟩
+  exact ⟨hfr, hb, hlen', hw', hlm_clr, hnd, hrefs, hgu23⟩
 
 /-! ## 6. Shared AST Shorthands & Literal-Mark Clear Helper (`cc_lm_clear_wp`) -/
 
@@ -1181,7 +1198,7 @@ public theorem cc_scan_loop_wp (Γ : Env) (F : FwdExtraFrame)
   have hlm_len0 : vs_st.lit_mark.length = 2 * h_st.max_vars.toNat := hlen_st .lit_mark (by decide)
   have hms0 : CcScanLoopOk F0 F_cur h0 refs0 vs_st cref.toNat vs_st.lit_mark h_st vs_st :=
     ⟨hfr_st, hb_st, hlen_st, hw_st, hnd_st, hrefs_st,
-     rfl, rfl, rfl, hng, rfl, rfl⟩
+     rfl, rfl, rfl, hng, rfl, rfl, rfl⟩
   let DropOk : BitVec 32 → Prop := fun d => d ≠ 0xFFFFFFFF#32 →
     (cnfOfClauses F_cur).EntailsClause
       (cnfClause ((arenaClauseLits vs_st.arena cref.toNat).filter (· != d.toNat))) ∧
@@ -1212,7 +1229,7 @@ public theorem cc_scan_loop_wp (Γ : Env) (F : FwdExtraFrame)
     have hsz_s : arenaClauseSize vss.arena cref.toNat = sz.toNat :=
       hms_s.2.2.2.2.2.2.2.2.2.2.1.trans hsz
     have hlits_s : arenaClauseLits vss.arena cref.toNat =
-        arenaClauseLits vs_st.arena cref.toNat := hms_s.2.2.2.2.2.2.2.2.2.2.2
+        arenaClauseLits vs_st.arena cref.toNat := hms_s.2.2.2.2.2.2.2.2.2.2.2.1
     have hng_s := hms_s.2.2.2.2.2.2.2.2.2.1
     have hm_sc := cc_carve_body hcfg_s hm_s
     sym =>

@@ -202,6 +202,8 @@ public theorem kissat_def_certify_unit_wp_framed (Γ : Env)
                           ftactic =>
                             rename_i m_gu pk_gu hpk_gu hlen_gu hm_gu
                             have hgu_len' : pk_gu.length = 64 := hlen_gu.trans hgu0
+                            have hgu_pk23 : pk_gu[23]? = vs0.glue_used[23]? := by
+                              rw [hpk_gu, List.getElem?_set_ne (by decide)]
                             have hgu_33 : pk_gu[33]?.getD 0#32 = 0xFFFFFFFF#32 := by
                               rw [hpk_gu, List.getElem?_set_self (by omega), Option.getD_some]
                             let vs_pre : ArrVals :=
@@ -221,7 +223,8 @@ public theorem kissat_def_certify_unit_wp_framed (Γ : Env)
                               Or.inl hgu_33, hm_init_pre, ?_⟩
                             intro gu_init scr_init m_init
                             dsimp only
-                            intro hgu_i hscr_i hpre_i hhwm_i hkinv_i hts_i hlvl_i hnv_i hnas_i hm_i
+                            intro hgu_i hscr_i hpre_i hhwm_i hkinv_i hts_i hlvl_i hnv_i hnas_i
+                              hgu_i23 hm_i
                             apply wp_unroll_group
                             intro L241 hL241_raw
                             have hL241 : ∀ (j'' : BitVec 32) (ab'' : Bool)
@@ -237,6 +240,7 @@ public theorem kissat_def_certify_unit_wp_framed (Γ : Env)
                                 (kittenStateOfScratch
                                   (kittenLayoutOfCap h0.scratch_cap.toNat) scr'').nassump =
                                   0#32 →
+                                gu''[23]? = vs0.glue_used[23]? →
                                 (Eq (h0.At hp) ⋆ ArrSet h0 defUnitArrs
                                   { vs0 with
                                     tmp_lits := tmp'', wsort := wsort', tarjan_mark := tmk',
@@ -244,7 +248,7 @@ public theorem kissat_def_certify_unit_wp_framed (Γ : Env)
                                   F hp h0 ⋆ R) m'' →
                                 L241 (j'', ab'', ()) m'' := by
                               intro j'' ab'' tmp'' gu'' scr'' m'' ht'' hg'' hs'' hp''
-                                hk'' hna'' hm''
+                                hk'' hna'' hgu23'' hm''
                               apply hL241_raw; rw [Blocks.get_here]
                               have hscr_pre' : ∀ i < fidK6Base, scr''[i]? = vs0.scratch_buf[i]? :=
                                 fun i hi => by
@@ -252,7 +256,7 @@ public theorem kissat_def_certify_unit_wp_framed (Γ : Env)
                                     hpre_i i (Nat.lt_of_lt_of_le hi hL_base)]
                               exact fb_tail_wp (all_ok := ab'') hOps hSolve hAssign hb0 hlen0 hvals0
                                 ht'' hws' htm' hg'' hs'' hmin hL_base hscr_pre' hunit hnv_cv htreg'
-                                hk'' hna'' hm'' hQ
+                                hk'' hna'' hgu23'' hm'' hQ
                             clear hL241_raw
                             have hmax_pos : 0 < h0.max_vars.toNat := by omega
                             exact fb_phase2_wp hAdd hb0 hlen0 htp0 hws' htm' hgu_i hscr_i
@@ -261,7 +265,7 @@ public theorem kissat_def_certify_unit_wp_framed (Γ : Env)
                               (fun i hi => hpre_i i (Nat.lt_of_lt_of_le hi hL_base))
                               h8k hcnt hoff hmask hcnt_m7 hent hv24 hv24_le hnv_cv hmax_pos htreg'
                               hhwm_i (hkinv_i (fbCertP Fg wsort' nv'.toNat unit.toNat)) hts_i hlvl_i
-                              hnv_i hnas_i hm_i hL241
+                              hnv_i hnas_i (hgu_i23.trans hgu_pk23) hm_i hL241
             clear hL25_raw
             exact fb_phase1_wp (v24 := v24) hb0 hvl0 har0 hws0 htm0 hscr0 hvals0 htmk0 h8k
               hcnt hoff hmask hcnt_m7 hent hm0_p1 hL25

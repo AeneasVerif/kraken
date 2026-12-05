@@ -58,7 +58,7 @@ public theorem kissat_forward_subsume_during_elimination_wp_framed (Γ : Env)
   intro ⟨hp, budget, ()⟩ m Q X
   rintro ⟨h0, F0, F_cur, vs0, R, hb0, hcap0, hlen0, hw0, hlm0, hnd0, hl0, hdm0, hm0, hQ⟩
   have hs0 : SubsumeInv F F0 F_cur hp h0 vs0 R h0 vs0 m :=
-    ⟨ForwardDenseFrame.refl hl0, hb0, hcap0, hlen0, hw0, hlm0, hnd0, rfl, hm0⟩
+    ⟨ForwardDenseFrame.refl hl0, hb0, hcap0, hlen0, hw0, hlm0, hnd0, rfl, rfl, hm0⟩
   unfold Func.wp kissat_forward_subsume_during_elimination_body
   dsimp only [vals, Arg.val]
   sym =>
@@ -481,8 +481,8 @@ public theorem kissat_forward_subsume_during_elimination_wp (Γ : Env)
     (hp, budget, ()) m Q X
     ⟨h0, F0, F_cur, vs0, R, hb0, hcap0, hlen0, hw0, hlm0, hnd0, hl0, hdm0,
       by simpa only [fwdEmpFrame, sep_emp] using hm0,
-      fun r h' vs' m' hfr hb' hlen' hw' hlm' hnd' hrefs' hr huns hm' =>
-        hQ r h' vs' m' hfr hb' hlen' hw' hlm' hnd' hrefs' hr huns
+      fun r h' vs' m' hfr hb' hlen' hw' hlm' hnd' hrefs' hr huns hgu23' hm' =>
+        hQ r h' vs' m' hfr hb' hlen' hw' hlm' hnd' hrefs' hr huns hgu23'
           (by simpa only [fwdEmpFrame, sep_emp] using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Forward

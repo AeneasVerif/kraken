@@ -510,6 +510,7 @@ private theorem ev_res_unit_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk
       (∀ cr ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat,
         cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
     (hJ466 : ∀ (hU : FullHdr) (vsU : ArrVals) (mU : Mem 64),
       EvResState F F0 F_cur hp r_off h0 vs0 vs2 vsG R rpI hU vsU mU →
@@ -556,7 +557,7 @@ private theorem ev_res_unit_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk
       rw [← htmp_pP, ← hval_pP] at hmU2
       have hsU := ev_set_res_sz_inc_tv hF hsP hu hmU2
       exact hQ 20#64 _ _ _ hsU.frame hsU.bounds hsU.lens hsU.wit hsU.lm hsU.tmk hsU.nodup
-        (fun _ => hstP.hhi) hsU.refs_mono (Or.inr (Or.inr rfl)) (fun _ => hf0) hsU.mem
+        (fun _ => hstP.hhi) hsU.refs_mono (Or.inr (Or.inr rfl)) (fun _ => hf0) hsU.gu23 hsU.mem
    · ftactic =>
       refine wp_join_state (ts := []) (α := FullHdr × ArrVals) (fun _ => ())
         (fun (hU, vsU) mU =>
@@ -760,6 +761,7 @@ private theorem ev_res_pair_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk
       (∀ cr ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat,
         cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
     (hJ430 : ∀ (rp' rc' we' : BitVec 64) (fit' : Bool) (rs' cls' : BitVec 64) (sat' : Bool)
       (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
@@ -867,7 +869,8 @@ private theorem ev_res_pair_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk
               obtain ⟨hu, hf0⟩ := elimVar_unsat_of_empty_clause hsP.wit hnil_ent
               have hsU := ev_set_res_sz_inc hF hsP hu hmU2
               exact hQ 20#64 _ _ _ hsU.frame hsU.bounds hsU.lens hsU.wit hsU.lm hsU.tmk hsU.nodup
-                (fun _ => hstP.hhi) hsU.refs_mono (Or.inr (Or.inr rfl)) (fun _ => hf0) hsU.mem
+                (fun _ => hstP.hhi) hsU.refs_mono (Or.inr (Or.inr rfl)) (fun _ => hf0)
+                hsU.gu23 hsU.mem
            · ftactic =>
               have hrl1 : rlen = 1#64 := by
                 have : hP.tmp_len = 1#64 := by assumption
@@ -984,6 +987,7 @@ private theorem ev_res_inner_loop_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimF
       (∀ cr ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat,
         cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
     (hJ420 : ∀ (rp' rc' we' : BitVec 64) (fit' : Bool) (rs' cls' : BitVec 64)
       (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
@@ -1242,6 +1246,7 @@ private theorem ev_res_mid_loop_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFra
       (∀ cr ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat,
         cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
     (hJ390 : ∀ (rp' rc' we' : BitVec 64) (fit' : Bool) (rs' cls' : BitVec 64)
       (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
@@ -1410,6 +1415,7 @@ private theorem ev_res_groups_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrame
       (∀ cr ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat,
         cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
     (hJtail : ∀ (rp r_cnt w_est : BitVec 64) (fit : Bool) (hT : FullHdr) (vsT : ArrVals)
       (mT : Mem 64),
@@ -1537,6 +1543,7 @@ public theorem elimVar_res_loops_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFr
       (∀ cr ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat,
         cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
     (hJtail : ∀ (rp r_cnt w_est : BitVec 64) (fit : Bool) (hT : FullHdr) (vsT : ArrVals)
       (mT : Mem 64),

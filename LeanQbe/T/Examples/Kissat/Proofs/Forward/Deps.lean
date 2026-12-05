@@ -627,6 +627,7 @@ public theorem denseFlushUnitsSpecWithFwd_emp_of_spec {Γ : Env}
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
         (ok = false → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ ArrSet h' checkClauseArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (ok, ()) m'
 
@@ -651,6 +652,7 @@ public theorem denseFlushUnitsSpecWithFwd_emp_of_spec {Γ : Env}
           arenaClauseRefs vs.arena h.arena_len.toNat →
         (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ ArrSet h' forwardSubArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
 
@@ -735,8 +737,8 @@ public theorem forwardCheckClauseSpecWith_emp_of_spec {Γ : Env}
   exact h (hp, cref, ()) m Q X
     ⟨hdr, F0, F_cur, vs, R, hb, hlen, hw, hlm, hnd, hl0, hdm, href,
       by simpa only [fwdEmpFrame, sep_emp] using hm,
-      fun ok h' vs' m' hfr hb' hlen' hw' hlm' hnd' hrefs' huns hm' =>
-        hQ ok h' vs' m' hfr hb' hlen' hw' hlm' hnd' hrefs' huns
+      fun ok h' vs' m' hfr hb' hlen' hw' hlm' hnd' hrefs' huns hgu23' hm' =>
+        hQ ok h' vs' m' hfr hb' hlen' hw' hlm' hnd' hrefs' huns hgu23'
           (by simpa only [fwdEmpFrame, sep_emp] using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Forward

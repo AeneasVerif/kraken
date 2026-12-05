@@ -258,8 +258,8 @@ public theorem defUnitStep_mono_lm {F : List (List Nat)} {st1 st2 : FullHdr × A
       hlit hun hent hfl hqp hqn hqs hhp hps hsc hph
   | setInconsistent lit hlit hf hent =>
     exact DefUnitStep.setInconsistent lit hlit hf hent
-  | workScr fuel' tmp' ws' tmk' gu' scr' hfuel htmp hws htmk hgu hscr =>
-    exact DefUnitStep.workScr fuel' tmp' ws' tmk' gu' scr' hfuel htmp hws htmk hgu hscr
+  | workScr fuel' tmp' ws' tmk' gu' scr' hfuel htmp hws htmk hgu hscr hgu23 =>
+    exact DefUnitStep.workScr fuel' tmp' ws' tmk' gu' scr' hfuel htmp hws htmk hgu hscr hgu23
   | litMarkScr _ _ hallow => exact Bool.noConfusion hallow
 
 public theorem defUnitExt_mono_lm {F : List (List Nat)} {st1 st2 : FullHdr × ArrVals}

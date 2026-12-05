@@ -106,11 +106,12 @@ public theorem sub_finish {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' forwardSubArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
     (hs : SubsumeInv F F0 F_cur hp h0 vs0 R h vs m) (r : BitVec 64)
     (hr : r = 1#64 ∨ r = 2#64 ∨ r = 20#64) (huns : r = 20#64 → F0.Unsat) :
     Q (r, ()) m :=
-  hQ r h vs m hs.frame hs.bounds hs.lens hs.wit hs.lm hs.nodup hs.refs hr huns hs.mem
+  hQ r h vs m hs.frame hs.bounds hs.lens hs.wit hs.lm hs.nodup hs.refs hr huns hs.gu23 hs.mem
 
 /-! ## 2. Helper 1: `while (v < cv) { fl[v] = fl[v] & (~FL_SUBSUME); v++; }` -/
 
@@ -260,6 +261,7 @@ public theorem sub_epilogue_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' forwardSubArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X (subEpilogueAst hp saved_prop react) mP := by
   unfold subEpilogueAst

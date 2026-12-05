@@ -162,6 +162,7 @@ public theorem elimVar_tail_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk
       (∀ cr ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat,
         cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X (evTailExpr (hp, v, ()) acap wcap r_off pl nl np nn neg_off push_pos
       (rp, r_cnt, w_est, fit, ())) m := by
@@ -183,7 +184,7 @@ public theorem elimVar_tail_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk
        fsteps_nogrp
        ftactic =>
         exact hQ 1#64 _ _ _ hs1.frame hs1.bounds hs1.lens hs1.wit hs1.lm hs1.tmk hs1.nodup
-          (fun _ => hhi1) hs1.refs_mono (Or.inl rfl) (fun h => by cases h) hs1.mem
+          (fun _ => hhi1) hs1.refs_mono (Or.inl rfl) (fun h => by cases h) hs1.gu23 hs1.mem
     | true =>
       sym =>
        fsteps_nogrp
@@ -201,7 +202,7 @@ public theorem elimVar_tail_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk
          fsteps_nogrp
          · ftactic =>
             exact hQ cr _ _ _ hs2.frame hs2.bounds hs2.lens hs2.wit hs2.lm hs2.tmk hs2.nodup
-              (fun _ => hhi2) hs2.refs_mono hcr_dom hcr_uns hs2.mem
+              (fun _ => hhi2) hs2.refs_mono hcr_dom hcr_uns hs2.gu23 hs2.mem
          · ftactic =>
             refine elimVar_call_deactivate hDeact hs2
               (by rw [hs2.frame.cur_vars]; exact hv0) ?_
@@ -226,7 +227,7 @@ public theorem elimVar_tail_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk
                    ftactic =>
                     exact hQ 1#64 _ _ _ hsW.frame hsW.bounds hsW.lens hsW.wit hsW.lm hsW.tmk
                       hsW.nodup (fun _ => hhiW) hsW.refs_mono (Or.inl rfl) (fun h => by cases h)
-                      hsW.mem
+                      hsW.gu23 hsW.mem
                 | false =>
                   have hmW_4 := ev_sep_lr4.mpr hsW.mem
                   sym =>
@@ -236,7 +237,7 @@ public theorem elimVar_tail_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk
                     have hsOom := ev_set_oom hF hsW hmOom
                     exact hQ 2#64 _ _ _ hsOom.frame hsOom.bounds hsOom.lens hsOom.wit hsOom.lm
                       hsOom.tmk hsOom.nodup (fun _ => hhiW) hsOom.refs_mono (Or.inr (Or.inl rfl))
-                      (fun h => by cases h) hsOom.mem
+                      (fun h => by cases h) hsOom.gu23 hsOom.mem
               · intro _ hJwok
                 let h3b := h3.set_bve_cnt (h3.bve_cnt + 1#64)
                 have href_mono3 : ∀ c ∈ arenaClauseRefs vs.arena h.arena_len.toNat,

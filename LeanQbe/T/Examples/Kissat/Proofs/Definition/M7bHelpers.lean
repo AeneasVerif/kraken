@@ -208,6 +208,7 @@ public structure DefUnitFrameOps
     tmk'.length = 2 * h.max_vars.toNat →
     gu'.length = 64 →
     scr'.length = h.scratch_cap.toNat →
+    gu'[23]? = vs.glue_used[23]? →
     F hp h vs m →
     F hp (h.set_fuel fuel')
       { vs with tmp_lits := tmp', wsort := wsort', tarjan_mark := tmk',
@@ -215,7 +216,7 @@ public structure DefUnitFrameOps
 
 public theorem defUnitEmpFrame_ops :
     DefUnitFrameOps (fun _ _ _ => emp) :=
-  ⟨fun _ _ _ _ _ _ hm => hm⟩
+  ⟨fun _ _ _ _ _ _ _ hm => hm⟩
 
 /-- Operations required on an abstract post-state relation `Post` for
 `kissat_find_definition_fallback`. -/
@@ -230,6 +231,7 @@ public structure DefUnitPostOps
     tmk'.length = 2 * h.max_vars.toNat →
     gu'.length = 64 →
     scr'.length = h.scratch_cap.toNat →
+    (hgu23 : gu'[23]? = vs.glue_used[23]? := by rfl) →
     Post F (h, vs)
       (h.set_fuel fuel',
        { vs with tmp_lits := tmp', wsort := wsort', tarjan_mark := tmk',
@@ -308,7 +310,7 @@ public theorem defUnitStep_preserves_lens {F : List (List Nat)} {allowLm : Bool}
       | (change sc.length = _; exact hsc)
       | (change ph.length = _; exact hph)
   | setInconsistent => exact hlen
-  | workScr fuel' tmp' wsort' tmk' gu' scr' _ htmp hws htmk hgu hscr =>
+  | workScr fuel' tmp' wsort' tmk' gu' scr' _ htmp hws htmk hgu hscr _ =>
     cases a <;> first
       | exact hlen
       | (change tmp'.length = _; exact htmp)
@@ -335,8 +337,8 @@ public theorem defUnitExt_preserves_lens {F : List (List Nat)} {allowLm : Bool}
 public theorem defUnitExt_postOps (allowLm : Bool) :
     DefUnitPostOps (fun F st1 st2 => DefUnitExt F allowLm st1 st2) :=
   ⟨fun _ st => DefUnitExt.refl st, defUnitExt_trans,
-   fun hfuel htmp hws htmk hgu hscr =>
-     defUnitExt_single (DefUnitStep.workScr _ _ _ _ _ _ hfuel htmp hws htmk hgu hscr),
+   fun hfuel htmp hws htmk hgu hscr hgu23 =>
+     defUnitExt_single (DefUnitStep.workScr _ _ _ _ _ _ hfuel htmp hws htmk hgu hscr hgu23),
    defUnitExt_fuel_le⟩
 
 public theorem defGatesExt_postOps :
@@ -352,7 +354,7 @@ public theorem defGatesExt_postOps :
      exact defUnitExt_single
        (DefUnitStep.workScr h.fuel vs.tmp_lits vs.wsort vs.tarjan_mark vs.glue_used scr'
          (Nat.le_refl _) (hl .tmp_lits (by decide)) (hl .wsort (by decide))
-         (hl .tarjan_mark (by decide)) (hl .glue_used (by decide)) hscr)⟩
+         (hl .tarjan_mark (by decide)) (hl .glue_used (by decide)) hscr rfl)⟩
 
 /-- Framed contract for `kissat_def_certify_unit` (`defUnitArrs`). -/
 @[expose] public def defCertifyUnitSpecWith
@@ -501,11 +503,11 @@ public theorem findGatesFallbackSpec_le_framed :
 
 public theorem defFromGatesFrame_ops {F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop}
     (hF : DefUnitFrameOps F) : DefUnitFrameOps (defFromGatesFrame F) := by
-  refine ⟨fun {hp h vs fuel' tmp' wsort' tmk' gu' scr' m} hf ht hw htm hgu hs hm => ?_⟩
+  refine ⟨fun {hp h vs fuel' tmp' wsort' tmk' gu' scr' m} hf ht hw htm hgu hs hgu23 hm => ?_⟩
   unfold defFromGatesFrame at hm ⊢
   have hcfg : h.CfgEq (h.set_fuel fuel') := rfl
   rw [arrAtom_congr_hdr hcfg .lit_mark, arrAtom_congr_vals (by rfl)]
-  exact sep_mono_r (fun _ => hF.pres_workScr hf ht hw htm hgu hs) hm
+  exact sep_mono_r (fun _ => hF.pres_workScr hf ht hw htm hgu hs hgu23) hm
 
 public theorem defFromGates_to_gates {F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop}
     {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}

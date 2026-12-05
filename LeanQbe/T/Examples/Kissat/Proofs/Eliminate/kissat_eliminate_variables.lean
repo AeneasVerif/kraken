@@ -60,6 +60,7 @@ private theorem elimVars_post_loop_wp (Γ : Env) (F : ElimExtraFrame) (hF : Elim
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarsArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
     (hsb : ElimVarsInv F F0 F_cur hp h0 vs0 R hb vsb mb) :
     wp Γ Q X
@@ -328,6 +329,7 @@ private theorem elimVars_post_elimVar_wp (Γ : Env) (F : ElimExtraFrame)
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' elimVarsArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m')
     (hInBr : ∀ (hln_v : BitVec 64),
       ElimVarsInv F F0 F_cur hp h0 vs0 R hv_h vsv mv → JinBr (hl, hln_v, rei, ()) mv)
@@ -523,7 +525,7 @@ public theorem kissat_eliminate_variables_wp_framed (Γ : Env) (F : ElimExtraFra
     ⟨h0, F0, F_cur, vs0, R, hb0, hcap0, hl0, hw0, hlm0, htmk0, hnd0, hll0, hcl0, hdm0, hm0, hQ⟩
   have hs0 : ElimVarsInv F F0 F_cur hp h0 vs0 R h0 vs0 m :=
     ⟨ElimVarFrame.refl hcap0.elim.extend_len_le hcap0.elim.tmp_len_le hcl0,
-     hb0, hcap0, hl0, hw0, hlm0, htmk0, hnd0, hll0, hdm0, hm0⟩
+     hb0, hcap0, hl0, hw0, hlm0, htmk0, hnd0, hll0, hdm0, rfl, hm0⟩
   have hmv0 : h0.max_vars.toNat < 2 * dimacsBound := hb0.max_vars_lt
   have hcv0 : h0.cur_vars.toNat ≤ h0.max_vars.toNat := hb0.cur_vars_le
   have hsc0_lt : h0.scratch_cap.toNat < dimacsBound := hcap0.elim.scratch_cap_lt
@@ -967,8 +969,8 @@ public theorem kissat_eliminate_variables_wp (Γ : Env)
     (hp, res_lim, ()) m Q X
     ⟨h, F0, F_cur, vs, R, hb, hcap, hl, hw, hlm, htmk, hnd, hll, hcl, hdm,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun r h' vs' m' hfr' hb' hl' hw' hlm' htmk' hnd' hll' hr huns hm' =>
-        hQ r h' vs' m' hfr' hb' hl' hw' hlm' htmk' hnd' hll' hr huns
+      fun r h' vs' m' hfr' hb' hl' hw' hlm' htmk' hnd' hll' hr huns hgu23' hm' =>
+        hQ r h' vs' m' hfr' hb' hl' hw' hlm' htmk' hnd' hll' hr huns hgu23'
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Eliminate

@@ -126,7 +126,7 @@ public theorem m7bScanInv_reg_var
           (fuel' := h.fuel) (tmp' := tmp) (wsort' := exp.set nv.toNat lv)
           (tmk' := tmk.set lv.toNat (nv + 1#32)) (gu' := vs0.glue_used) (scr' := scr)
           (Nat.le_refl _) htmp (by rw [List.length_set]; exact htmk.2.2.2.1)
-          (by rw [List.length_set]; exact htmk.2.2.1) (hl .glue_used (by decide)) hk6.1 hm1
+          (by rw [List.length_set]; exact htmk.2.2.1) (hl .glue_used (by decide)) hk6.1 rfl hm1
         rwa [hhdr] at h1
     rw [du_arrSet_congr_workScr] at hm' ⊢
     exact du_frame_step_scan hF1 hm'
@@ -172,7 +172,7 @@ public theorem m7bScanInv_set_tmp
                           tarjan_mark := tmk, scratch_buf := scr })
         (fuel' := h.fuel) (tmp' := tmp.set idx val) (wsort' := exp)
         (tmk' := tmk) (gu' := vs0.glue_used) (scr' := scr)
-        (Nat.le_refl _) htmp' htmk.2.2.2.1 htmk.2.2.1 (hl .glue_used (by decide)) hk6.1 hm1
+        (Nat.le_refl _) htmp' htmk.2.2.2.1 htmk.2.2.1 (hl .glue_used (by decide)) hk6.1 rfl hm1
       rwa [hhdr] at h1
     rw [du_arrSet_congr_workScr] at hm' ⊢
     exact du_frame_step_scan hF1 hm'
@@ -225,7 +225,7 @@ public theorem m7bScanInv_set_scr_arena
                           tarjan_mark := tmk, scratch_buf := scr })
         (fuel' := h.fuel) (tmp' := tmp) (wsort' := exp)
         (tmk' := tmk) (gu' := vs0.glue_used) (scr' := scr.set idx val)
-        (Nat.le_refl _) htmp htmk.2.2.2.1 htmk.2.2.1 (hl .glue_used (by decide)) hk6'.1 hm1
+        (Nat.le_refl _) htmp htmk.2.2.2.1 htmk.2.2.1 (hl .glue_used (by decide)) hk6'.1 rfl hm1
       rwa [hhdr] at h1
     rw [du_arrSet_congr_workScr] at hm' ⊢
     exact du_frame_step_scan hF1 hm'
@@ -330,7 +330,7 @@ public theorem m7bScanInv_push_clause
                           tarjan_mark := tmk, scratch_buf := scr })
         (fuel' := h.fuel) (tmp' := tmp) (wsort' := exp)
         (tmk' := tmk) (gu' := vs0.glue_used) (scr' := scr3)
-        (Nat.le_refl _) htmp htmk.2.2.2.1 htmk.2.2.1 (hl .glue_used (by decide)) hk6'.1 hm1
+        (Nat.le_refl _) htmp htmk.2.2.2.1 htmk.2.2.1 (hl .glue_used (by decide)) hk6'.1 rfl hm1
       rwa [hhdr] at h1
     rw [du_arrSet_congr_workScr] at hm' ⊢
     exact du_frame_step_scan hF1 hm'
@@ -448,7 +448,7 @@ public theorem m7bScanInv_push_unit
                           tarjan_mark := tmk, scratch_buf := scr })
         (fuel' := h.fuel) (tmp' := tmp) (wsort' := exp)
         (tmk' := tmk) (gu' := vs0.glue_used) (scr' := scr4)
-        (Nat.le_refl _) htmp htmk.2.2.2.1 htmk.2.2.1 (hl .glue_used (by decide)) hk6'.1 hm1
+        (Nat.le_refl _) htmp htmk.2.2.2.1 htmk.2.2.1 (hl .glue_used (by decide)) hk6'.1 rfl hm1
       rwa [hhdr] at h1
     rw [du_arrSet_congr_workScr] at hm' ⊢
     exact du_frame_step_scan hF1 hm'
