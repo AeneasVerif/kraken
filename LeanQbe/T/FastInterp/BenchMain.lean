@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.FastInterp.Entry
+import LeanQbe.T.FastInterp.ParallelCompile
 import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Examples.FastInterp.SolverInstances
 import LeanQbe.T.Examples.FastInterp.KissatFiPrepass
@@ -175,17 +176,38 @@ preserving single-owner `RC = 1` on `ByteArray` linear memory. -/
     (f : α → β) (x : α) (k : (y : β) → y = f x → IO γ) : IO γ :=
   k (f x) rfl
 
+private def runSlotAllocMode (doParallel : Bool) (P : Prog) : Prog :=
+  if doParallel then slotAllocPar P else FastInterp.slotAlloc P
+
+private theorem runSlotAllocMode_eq (doParallel : Bool) (P : Prog) :
+    runSlotAllocMode doParallel P = FastInterp.slotAlloc P := by
+  cases doParallel <;> simp [runSlotAllocMode, slotAllocPar_eq]
+
+private def runFuseMode (doParallel : Bool) (P : Prog) : Prog :=
+  if doParallel then fusePar P else FastInterp.fuse P
+
+private theorem runFuseMode_eq (doParallel : Bool) (P : Prog) :
+    runFuseMode doParallel P = FastInterp.fuse P := by
+  cases doParallel <;> simp [runFuseMode, fusePar_eq]
+
+private def runCompileMode (doParallel : Bool) (M : Module) : Except CompileError Prog :=
+  if doParallel then compilePar M else FastInterp.compile M
+
+private theorem runCompileMode_eq (doParallel : Bool) (M : Module) :
+    runCompileMode doParallel M = FastInterp.compile M := by
+  cases doParallel <;> simp [runCompileMode, compilePar_eq]
+
 /-- Optionally run `FastInterp.slotAlloc` on `P` inside `IO` with wall-clock timing, returning
 the precomputed register-allocated `Prog` and equality witness for `Verified6.slotAllocWith`. -/
-private def timedSlotAllocProg (doSlotAlloc : Bool) (P : Prog) :
+private def timedSlotAllocProg (doSlotAlloc doParallel : Bool) (P : Prog) :
     IO (Nat × Option { P' : Prog // P' = FastInterp.slotAlloc P }) := do
   if !doSlotAlloc then
     pure (0, none)
   else
     let t0 ← IO.monoNanosNow
-    let ⟨Ps, hPs⟩ ← ioApplyBarrierEq FastInterp.slotAlloc P
+    let ⟨Ps, hPs⟩ ← ioApplyBarrierEq (runSlotAllocMode doParallel) P
     let t1 ← IO.monoNanosNow
-    pure (t1 - t0, some ⟨Ps, hPs⟩)
+    pure (t1 - t0, some ⟨Ps, hPs.trans (runSlotAllocMode_eq doParallel P)⟩)
 
 private def applySlotAllocOpt (V0 : Verified6)
     (opt : Option { P' : Prog // P' = FastInterp.slotAlloc V0.P }) : Verified6 :=
@@ -201,15 +223,15 @@ private theorem applySlotAllocOpt_pre (V0 : Verified6)
 /-- Optionally run `FastInterp.fuse` on `P` inside `IO` with wall-clock timing, returning the
 precomputed fused `Prog` and propositional witness `P' = FastInterp.fuse P` for `Verified6.fuseWith`
 (avoiding double fusion and staying in `Type 0`). -/
-private def timedFuseProg (doFuse : Bool) (P : Prog) :
+private def timedFuseProg (doFuse doParallel : Bool) (P : Prog) :
     IO (Nat × Option { P' : Prog // P' = FastInterp.fuse P }) := do
   if !doFuse then
     pure (0, none)
   else
     let t0 ← IO.monoNanosNow
-    let ⟨Pf, hPf⟩ ← ioApplyBarrierEq FastInterp.fuse P
+    let ⟨Pf, hPf⟩ ← ioApplyBarrierEq (runFuseMode doParallel) P
     let t1 ← IO.monoNanosNow
-    pure (t1 - t0, some ⟨Pf, hPf⟩)
+    pure (t1 - t0, some ⟨Pf, hPf.trans (runFuseMode_eq doParallel P)⟩)
 
 private def applyFuseOpt (V0 : Verified6)
     (opt : Option { P' : Prog // P' = FastInterp.fuse V0.P }) : Verified6 :=
@@ -224,11 +246,11 @@ private theorem applyFuseOpt_pre (V0 : Verified6)
 
 /-- Run `slotAlloc` (right BEFORE `fuse`, matching `FastInterpSlotAllocTest`) and `fuse` inside
 timed `IO` barriers, passing `(slotNs, saIns, fuseNs, V, hPreEq)` CPS in `Type 0`. -/
-private def prepareVerified6 {α : Type} (doSlotAlloc doFuse : Bool) (V0 : Verified6)
+private def prepareVerified6 {α : Type} (doSlotAlloc doFuse doParallel : Bool) (V0 : Verified6)
     (k : Nat → Nat → Nat → (V : Verified6) → V.Pre = V0.Pre → IO α) : IO α := do
-  let (slotNs, saOpt) ← timedSlotAllocProg doSlotAlloc V0.P
+  let (slotNs, saOpt) ← timedSlotAllocProg doSlotAlloc doParallel V0.P
   let V1 := applySlotAllocOpt V0 saOpt
-  let (fuseNs, fuseOpt) ← timedFuseProg doFuse V1.P
+  let (fuseNs, fuseOpt) ← timedFuseProg doFuse doParallel V1.P
   let V := applyFuseOpt V1 fuseOpt
   have hPre : V.Pre = V0.Pre :=
     (applyFuseOpt_pre V1 fuseOpt).trans (applySlotAllocOpt_pre V0 saOpt)
@@ -243,14 +265,15 @@ private structure RunStats where
 
 /-- Compile `M` at runtime with wall-clock timing, returning the erased proof `compile M = .ok P`.
 -/
-private def timedCompile (M : Module) :
+private def timedCompile (doParallel : Bool) (M : Module) :
     IO (Except String (Nat × { P : Prog // FastInterp.compile M = .ok P })) := do
   let t0 ← IO.monoNanosNow
-  let ⟨res, hres⟩ ← ioBarrierEq (FastInterp.compile M)
+  let ⟨res, hres⟩ ← ioBarrierEq (runCompileMode doParallel M)
   let t1 ← IO.monoNanosNow
   match h : res with
   | .error e => pure (.error (reprStr e))
-  | .ok P => pure (.ok (t1 - t0, ⟨P, hres.symm.trans h⟩))
+  | .ok P =>
+    pure (.ok (t1 - t0, ⟨P, (runCompileMode_eq doParallel M).symm.trans (hres.symm.trans h)⟩))
 
 private def lratBytesOptNoInl_verified6 {M' : Module}
     (hEq : M' = fiPrepassNoInl lratBytesModule) {P : Prog}
@@ -277,8 +300,9 @@ private def bvFiOptNoInl_verified6 {M' : Module}
     (bvFiModOf_entry_mem (kbPlanLinkedMod kissatUnsatPkg))
     bvFi_spec6At hc
 
-private def withPreparedMod {α : Type} (doPrepass doSlotAlloc doFuse : Bool)
-    (M : Module) (prepassFn : Module → Module)
+private def withPreparedMod {α : Type} (doPrepass doSlotAlloc doFuse doParallel : Bool)
+    (M : Module) (prepassFn parPrepassFn : Module → Module)
+    (hParPre : parPrepassFn M = prepassFn M)
     (vRaw : ∀ {P : Prog}, FastInterp.compile M = .ok P → Verified6)
     (hPreRaw : ∀ {P : Prog} (hc : FastInterp.compile M = .ok P) a b c, (vRaw hc).Pre a b c)
     (vOpt : ∀ {M' : Module}, M' = prepassFn M →
@@ -290,22 +314,35 @@ private def withPreparedMod {α : Type} (doPrepass doSlotAlloc doFuse : Bool)
       (∀ a b c, V.Pre a b c) → IO α) : IO α := do
   if doPrepass then
     let t0 ← IO.monoNanosNow
-    ioApplyBarrierCPS prepassFn M fun M' hM' => do
-      let t1 ← IO.monoNanosNow
-      let optNs := t1 - t0
-      match ← timedCompile M' with
-      | .error e => onErr s!"compile {lbl} (prepass) failed: {e}"
-      | .ok (rawCompNs, ⟨_, hc⟩) =>
-        let V0 := vOpt hM' hc
-        prepareVerified6 doSlotAlloc doFuse V0 fun slotNs saIns fuseNs V hPreEq =>
-          k optNs rawCompNs slotNs fuseNs V0.P.code.size saIns V
-            (fun a b c => hPreEq ▸ hPreOpt hM' hc a b c)
+    if doParallel then
+      ioApplyBarrierCPS parPrepassFn M fun M' hM' => do
+        let t1 ← IO.monoNanosNow
+        let optNs := t1 - t0
+        match ← timedCompile true M' with
+        | .error e => onErr s!"compile {lbl} (prepass) failed: {e}"
+        | .ok (rawCompNs, ⟨_, hc⟩) =>
+          let hM'Seq : M' = prepassFn M := hM'.trans hParPre
+          let V0 := vOpt hM'Seq hc
+          prepareVerified6 doSlotAlloc doFuse true V0 fun slotNs saIns fuseNs V hPreEq =>
+            k optNs rawCompNs slotNs fuseNs V0.P.code.size saIns V
+              (fun a b c => hPreEq ▸ hPreOpt hM'Seq hc a b c)
+    else
+      ioApplyBarrierCPS prepassFn M fun M' hM' => do
+        let t1 ← IO.monoNanosNow
+        let optNs := t1 - t0
+        match ← timedCompile false M' with
+        | .error e => onErr s!"compile {lbl} (prepass) failed: {e}"
+        | .ok (rawCompNs, ⟨_, hc⟩) =>
+          let V0 := vOpt hM' hc
+          prepareVerified6 doSlotAlloc doFuse false V0 fun slotNs saIns fuseNs V hPreEq =>
+            k optNs rawCompNs slotNs fuseNs V0.P.code.size saIns V
+              (fun a b c => hPreEq ▸ hPreOpt hM' hc a b c)
   else
-    match ← timedCompile M with
+    match ← timedCompile doParallel M with
     | .error e => onErr s!"compile {lbl} failed: {e}"
     | .ok (rawCompNs, ⟨_, hc⟩) =>
       let V0 := vRaw hc
-      prepareVerified6 doSlotAlloc doFuse V0 fun slotNs saIns fuseNs V hPreEq =>
+      prepareVerified6 doSlotAlloc doFuse doParallel V0 fun slotNs saIns fuseNs V hPreEq =>
         k 0 rawCompNs slotNs fuseNs V0.P.code.size saIns V
           (fun a b c => hPreEq ▸ hPreRaw hc a b c)
 
@@ -554,15 +591,16 @@ private def parseBigNumArgs : List String → BigNumCfg → Except String BigNum
 
 /-! ## 5. Subcommand Implementations -/
 
-private def runCollatzCmd (doSlotAlloc doFuse : Bool) (args : List String) : IO UInt32 := do
+private def runCollatzCmd (doSlotAlloc doFuse doParallel : Bool) (args : List String) :
+    IO UInt32 := do
   let cfg ← match parseCollatzArgs args {} with
     | .ok c => pure c
     | .error e => IO.eprintln s!"ERROR: {e}"; return 2
-  match ← timedCompile collatzFiMod with
+  match ← timedCompile doParallel collatzFiMod with
   | .error e => IO.eprintln s!"ERROR: compile collatzFiMod failed: {e}"; return 1
   | .ok (rawCompNs, ⟨_, hc⟩) =>
     let V0 := collatzFi_verified6 hc
-    prepareVerified6 doSlotAlloc doFuse V0 fun slotNs _saIns fuseNs V hPreEq => do
+    prepareVerified6 doSlotAlloc doFuse doParallel V0 fun slotNs _saIns fuseNs V hPreEq => do
       let compNs := rawCompNs + slotNs + fuseNs
       let bs1 := mkFiInput1 cfg.n cfg.fuel ByteArray.empty
       let bs2 := ByteArray.empty
@@ -581,7 +619,8 @@ private def runCollatzCmd (doSlotAlloc doFuse : Bool) (args : List String) : IO 
         IO.eprintln "ERROR: collatz buffer exceeds USize.size"
         return 1
 
-private def runLratCmd (doPrepass doSlotAlloc doFuse : Bool) (args : List String) : IO UInt32 := do
+private def runLratCmd (doPrepass doSlotAlloc doFuse doParallel : Bool) (args : List String) :
+    IO UInt32 := do
   let cfg ← match parseLratArgs args {} with
     | .ok c => pure c
     | .error e => IO.eprintln s!"ERROR: {e}"; return 2
@@ -592,7 +631,8 @@ private def runLratCmd (doPrepass doSlotAlloc doFuse : Bool) (args : List String
       IO.eprintln "ERROR: lrat requires both --cnf and --lrat (or neither for built-in vector)"
       return 2
   let workBytes := cfg.workBytes.getD (fiLratOutlenPolicy.sizeFor (cnf.size + prf.size))
-  withPreparedMod doPrepass doSlotAlloc doFuse lratBytesModule fiPrepassNoInl
+  withPreparedMod doPrepass doSlotAlloc doFuse doParallel lratBytesModule
+    fiPrepassNoInl (fun m => fiPrepassNoInlPar m) (fiPrepassNoInlPar_eq lratBytesModule)
     lratBytes_verified6 (by intros; trivial)
     lratBytesOptNoInl_verified6 (by intros; trivial)
     "lratBytesModule" (fun e => do IO.eprintln s!"ERROR: {e}"; return 1)
@@ -615,7 +655,7 @@ private def runLratCmd (doPrepass doSlotAlloc doFuse : Bool) (args : List String
         IO.eprintln "ERROR: lrat buffer exceeds USize.size"
         return 1
 
-private def runAriscaCmd (doPrepass doSlotAlloc doFuse : Bool) (args : List String) :
+private def runAriscaCmd (doPrepass doSlotAlloc doFuse doParallel : Bool) (args : List String) :
     IO UInt32 := do
   let cfg ← match parseAriscaArgs args {} with
     | .ok c => pure c
@@ -628,7 +668,8 @@ private def runAriscaCmd (doPrepass doSlotAlloc doFuse : Bool) (args : List Stri
       return 2
   let bs1 := ariscaFiInput1 aig
   let workBytes := cfg.workBytes.getD (fiAriscaOutlenPolicy.sizeFor (aig.size + art.size))
-  withPreparedMod doPrepass doSlotAlloc doFuse ariscaFiMod fiPrepassNoInl
+  withPreparedMod doPrepass doSlotAlloc doFuse doParallel ariscaFiMod
+    fiPrepassNoInl (fun m => fiPrepassNoInlPar m) (fiPrepassNoInlPar_eq ariscaFiMod)
     ariscaFi_verified6 (by intros; trivial)
     ariscaFiOptNoInl_verified6 (by intros; trivial)
     "ariscaFiMod" (fun e => do IO.eprintln s!"ERROR: {e}"; return 1)
@@ -651,7 +692,8 @@ private def runAriscaCmd (doPrepass doSlotAlloc doFuse : Bool) (args : List Stri
         IO.eprintln "ERROR: arisca buffer exceeds USize.size"
         return 1
 
-private def runBvCmd (doPrepass doSlotAlloc doFuse : Bool) (args : List String) : IO UInt32 := do
+private def runBvCmd (doPrepass doSlotAlloc doFuse doParallel : Bool) (args : List String) :
+    IO UInt32 := do
   let cfg ← match parseBvArgs args {} with
     | .ok c => pure c
     | .error e => IO.eprintln s!"ERROR: {e}"; return 2
@@ -663,7 +705,8 @@ private def runBvCmd (doPrepass doSlotAlloc doFuse : Bool) (args : List String) 
   let workBytes := cfg.workBytes.getD defWork
   let bs1 := bvFiInput1 cfg.fuel prog
   let bs2 := ByteArray.empty
-  withPreparedMod doPrepass doSlotAlloc doFuse bvFiConcreteMod fiPrepassNoInl
+  withPreparedMod doPrepass doSlotAlloc doFuse doParallel bvFiConcreteMod
+    fiPrepassNoInl (fun m => fiPrepassNoInlPar m) (fiPrepassNoInlPar_eq bvFiConcreteMod)
     bvFi_verified6 (by intros; trivial)
     bvFiOptNoInl_verified6 (by intros; trivial)
     "bvFiMod" (fun e => do IO.eprintln s!"ERROR: {e}"; return 1)
@@ -686,12 +729,13 @@ private def runBvCmd (doPrepass doSlotAlloc doFuse : Bool) (args : List String) 
         IO.eprintln "ERROR: bv buffer exceeds USize.size"
         return 1
 
-private def withPreparedKissat {α : Type} (doPrepass doSlotAlloc doFuse : Bool)
+private def withPreparedKissat {α : Type} (doPrepass doSlotAlloc doFuse doParallel : Bool)
     (onErr : String → IO α)
     (k : Nat → Nat → Nat → Nat → Nat → Nat → (V : Verified6) →
       (∀ a b c, V.Pre a b c) → IO α) : IO α :=
-  withPreparedMod doPrepass doSlotAlloc doFuse kissatFiMod
-    (fiPrepass kissatFiPlan)
+  withPreparedMod doPrepass doSlotAlloc doFuse doParallel kissatFiMod
+    (fiPrepass kissatFiPlan) (fun m => fiPrepassPar kissatFiPlan m)
+    (fiPrepassPar_eq kissatFiPlan kissatFiMod)
     kissatFiDual_full_verified6 (by intros; trivial)
     kissatFiOptDual_verified6_of (by intros; trivial)
     "kissatFiMod" onErr k
@@ -740,7 +784,7 @@ private def runKissatFiles (V : Verified6) (hPre : ∀ a b c, V.Pre a b c)
     if rc != 0 then pure rc
     else runKissatFiles V hPre doPrepass doSlotAlloc doFuse optNs compNs slotNs fuseNs cfg rest
 
-private def runKissatCmd (doPrepass doSlotAlloc doFuse : Bool) (args : List String) :
+private def runKissatCmd (doPrepass doSlotAlloc doFuse doParallel : Bool) (args : List String) :
     IO UInt32 := do
   let cfg ← match parseKissatArgs args {} with
     | .ok c => pure c
@@ -748,7 +792,7 @@ private def runKissatCmd (doPrepass doSlotAlloc doFuse : Bool) (args : List Stri
   if cfg.cnfPaths.isEmpty then
     IO.eprintln "ERROR: kissat requires at least one DIMACS .cnf file"
     return 2
-  withPreparedKissat doPrepass doSlotAlloc doFuse
+  withPreparedKissat doPrepass doSlotAlloc doFuse doParallel
     (fun e => do IO.eprintln s!"ERROR: {e}"; return 1)
     fun optNs rawCompNs slotNs fuseNs _rawIns _saIns V hPre => do
       let compNs := optNs + rawCompNs + slotNs + fuseNs
@@ -834,12 +878,13 @@ private def runBigNumCase (V : Verified6) (hPre : ∀ a b c, V.Pre a b c)
     IO.eprintln s!"ERROR ({name}): bignum buffer exceeds USize.size"
     return 1
 
-private def runBigNumCmd (doPrepass doSlotAlloc doFuse : Bool) (args : List String) :
+private def runBigNumCmd (doPrepass doSlotAlloc doFuse doParallel : Bool) (args : List String) :
     IO UInt32 := do
   let cfg ← match parseBigNumArgs args {} with
     | .ok c => pure c
     | .error e => IO.eprintln s!"ERROR: {e}"; return 2
-  withPreparedMod doPrepass doSlotAlloc doFuse bignumFiMod (fiPrepass bignumFiPlan)
+  withPreparedMod doPrepass doSlotAlloc doFuse doParallel bignumFiMod (fiPrepass bignumFiPlan)
+    (fun m => fiPrepassPar bignumFiPlan m) (fiPrepassPar_eq bignumFiPlan bignumFiMod)
     bignumFi_verified6 (by intros; trivial)
     bignumFiOpt_verified6_of (by intros; trivial)
     "bignumFiMod" (fun e => do IO.eprintln s!"ERROR: {e}"; return 1)
@@ -884,14 +929,14 @@ private def checkEq (label : String) (got exp : UInt64) : IO Bool := do
     IO.eprintln s!"FAIL [{label}]: expected rc={exp}, got rc={got}"
     pure false
 
-private def runSelfTest (doPrepass doSlotAlloc doFuse : Bool) : IO UInt32 := do
+private def runSelfTest (doPrepass doSlotAlloc doFuse doParallel : Bool) : IO UInt32 := do
   let mut ok := true
   -- 1. Collatz (`Verified6.ofSpec` + optional `slotAlloc` + `fuse` + `runFastInterpRc`).
-  let rc1 ← match ← timedCompile collatzFiMod with
+  let rc1 ← match ← timedCompile doParallel collatzFiMod with
   | .error e => IO.eprintln s!"FAIL [collatz compile]: {e}"; return 1
   | .ok (rawCompNs, ⟨_, hc⟩) =>
     let V0 := collatzFi_verified6 hc
-    prepareVerified6 doSlotAlloc doFuse V0 fun slotNs saIns fuseNs V hPreEq => do
+    prepareVerified6 doSlotAlloc doFuse doParallel V0 fun slotNs saIns fuseNs V hPreEq => do
       let mut ok1 := ok
       let compNs := rawCompNs + slotNs + fuseNs
       let cases : List (String × UInt64 × UInt64 × UInt64) :=
@@ -918,7 +963,8 @@ private def runSelfTest (doPrepass doSlotAlloc doFuse : Bool) : IO UInt32 := do
   ok := ok && rc1
 
   -- 2. LRAT (`lratBytes_verified6` + optional `fiPrepassNoInl` + `slotAlloc` + `fuse`).
-  let rc2 ← withPreparedMod doPrepass doSlotAlloc doFuse lratBytesModule fiPrepassNoInl
+  let rc2 ← withPreparedMod doPrepass doSlotAlloc doFuse doParallel lratBytesModule
+    fiPrepassNoInl (fun m => fiPrepassNoInlPar m) (fiPrepassNoInlPar_eq lratBytesModule)
     lratBytes_verified6 (by intros; trivial)
     lratBytesOptNoInl_verified6 (by intros; trivial)
     "lratBytesModule" (fun e => do IO.eprintln s!"FAIL [lrat compile]: {e}"; return false)
@@ -951,7 +997,8 @@ private def runSelfTest (doPrepass doSlotAlloc doFuse : Bool) : IO UInt32 := do
   ok := ok && rc2
 
   -- 3. Arisca (`ariscaFi_verified6` + optional `fiPrepassNoInl` + `slotAlloc` + `fuse`).
-  let rc3 ← withPreparedMod doPrepass doSlotAlloc doFuse ariscaFiMod fiPrepassNoInl
+  let rc3 ← withPreparedMod doPrepass doSlotAlloc doFuse doParallel ariscaFiMod
+    fiPrepassNoInl (fun m => fiPrepassNoInlPar m) (fiPrepassNoInlPar_eq ariscaFiMod)
     ariscaFi_verified6 (by intros; trivial)
     ariscaFiOptNoInl_verified6 (by intros; trivial)
     "ariscaFiMod" (fun e => do IO.eprintln s!"FAIL [arisca compile]: {e}"; return false)
@@ -976,7 +1023,8 @@ private def runSelfTest (doPrepass doSlotAlloc doFuse : Bool) : IO UInt32 := do
   ok := ok && rc3
 
   -- 4. Bitblast (`486`-fn `bvFi_verified6` + optional `fiPrepassNoInl` + `slotAlloc` + `fuse`).
-  let rc4 ← withPreparedMod doPrepass doSlotAlloc doFuse bvFiConcreteMod fiPrepassNoInl
+  let rc4 ← withPreparedMod doPrepass doSlotAlloc doFuse doParallel bvFiConcreteMod
+    fiPrepassNoInl (fun m => fiPrepassNoInlPar m) (fiPrepassNoInlPar_eq bvFiConcreteMod)
     bvFi_verified6 (by intros; trivial)
     bvFiOptNoInl_verified6 (by intros; trivial)
     "bvFiMod" (fun e => do IO.eprintln s!"FAIL [bv compile]: {e}"; return false)
@@ -1001,7 +1049,7 @@ private def runSelfTest (doPrepass doSlotAlloc doFuse : Bool) : IO UInt32 := do
   ok := ok && rc4
 
   -- 5. Kissat (`422`-fn `kissatFiMod` + optional `fiPrepass` + `slotAlloc` + `fuse` on SAT + PHP).
-  let kissatRc ← withPreparedKissat doPrepass doSlotAlloc doFuse
+  let kissatRc ← withPreparedKissat doPrepass doSlotAlloc doFuse doParallel
     (fun e => do IO.eprintln s!"FAIL [kissat compile]: {e}"; return 1)
     fun optNs rawCompNs slotNs fuseNs rawIns saIns V hPre => do
       let mut ok := ok
@@ -1041,7 +1089,9 @@ private def runSelfTest (doPrepass doSlotAlloc doFuse : Bool) : IO UInt32 := do
       if ok then return 0 else return 1
 
   -- 6. BigNum (`81`-fn `bignumFiMod` + optional `fiPrepass bignumFiPlan` + `slotAlloc` + `fuse`).
-  let bnRc ← withPreparedMod doPrepass doSlotAlloc doFuse bignumFiMod (fiPrepass bignumFiPlan)
+  let bnRc ← withPreparedMod doPrepass doSlotAlloc doFuse doParallel bignumFiMod
+    (fiPrepass bignumFiPlan) (fun m => fiPrepassPar bignumFiPlan m)
+    (fiPrepassPar_eq bignumFiPlan bignumFiMod)
     bignumFi_verified6 (by intros; trivial)
     bignumFiOpt_verified6_of (by intros; trivial)
     "bignumFiMod" (fun e => do IO.eprintln s!"FAIL [bignum compile]: {e}"; pure (1 : UInt32))
@@ -1060,63 +1110,71 @@ private def runSelfTest (doPrepass doSlotAlloc doFuse : Bool) : IO UInt32 := do
 
   if ok && kissatRc == 0 && bnRc == 0 then
     IO.println (s!"self-test (prepass={doPrepass} slot_alloc={doSlotAlloc} " ++
-      s!"fused={doFuse}): ALL PASSED")
+      s!"fused={doFuse} parallel={doParallel}): ALL PASSED")
     return 0
   else
     IO.eprintln (s!"self-test (prepass={doPrepass} slot_alloc={doSlotAlloc} " ++
-      s!"fused={doFuse}): FAILED")
+      s!"fused={doFuse} parallel={doParallel}): FAILED")
     return 1
 
 private def usageText : String :=
   "usage: fastinterp_bench [--no-prepass | --prepass] [--no-slot-alloc | --slot-alloc] " ++
-  "[--no-fuse | --fuse] <subcommand>\n" ++
-  "  self-test [--no-prepass] [--no-slot-alloc] [--no-fuse]\n" ++
-  "  collatz   [--no-slot-alloc] [--no-fuse] [--n <N>] [--fuel <F>] [--iters <K>]\n" ++
-  "  lrat      [--no-prepass] [--no-slot-alloc] [--no-fuse] [--cnf <f> --lrat <f>] " ++
+  "[--no-fuse | --fuse] [--parallel | --serial] <subcommand>\n" ++
+  "  self-test [--no-prepass] [--no-slot-alloc] [--no-fuse] [--serial]\n" ++
+  "  collatz   [--no-slot-alloc] [--no-fuse] [--serial] [--n <N>] [--fuel <F>] [--iters <K>]\n" ++
+  "  lrat      [--no-prepass] [--no-slot-alloc] [--no-fuse] [--serial] [--cnf <f> --lrat <f>] " ++
   "[--work-bytes <B>] [--iters <K>]\n" ++
-  "  arisca    [--no-prepass] [--no-slot-alloc] [--no-fuse] [--aig <f> --art <f>] " ++
+  "  arisca    [--no-prepass] [--no-slot-alloc] [--no-fuse] [--serial] [--aig <f> --art <f>] " ++
   "[--work-bytes <B>] [--iters <K>]\n" ++
-  "  bv        [--no-prepass] [--no-slot-alloc] [--no-fuse] [--prog <f>] [--fuel <F>] " ++
-  "[--work-bytes <B>] [--iters <K>]\n" ++
-  "  bignum    [--no-prepass] [--no-slot-alloc] [--no-fuse] [--case <name>] [--iters <K>]\n" ++
-  "  kissat    [--no-prepass] [--no-slot-alloc] [--no-fuse] " ++
+  "  bv        [--no-prepass] [--no-slot-alloc] [--no-fuse] [--serial] " ++
+  "[--prog <f>] [--fuel <F>] [--work-bytes <B>] [--iters <K>]\n" ++
+  "  bignum    [--no-prepass] [--no-slot-alloc] [--no-fuse] [--serial] [--case <name>] " ++
+  "[--iters <K>]\n" ++
+  "  kissat    [--no-prepass] [--no-slot-alloc] [--no-fuse] [--serial] " ++
   "[--work-mib <M> | --work-bytes <B>]\n" ++
   "            [--fuel <F>] [--iters <K>] [--check-model | --no-check-model] <cnf-file>..."
 
 private def extractModeFlags :
-    List String → Bool → Bool → Bool → List String → Bool × Bool × Bool × List String
-  | [], doPrepass, doSlotAlloc, doFuse, acc => (doPrepass, doSlotAlloc, doFuse, acc.reverse)
-  | "--no-prepass" :: rest, _, doSA, doFuse, acc =>
-    extractModeFlags rest false doSA doFuse acc
-  | "--prepass" :: rest, _, doSA, doFuse, acc =>
-    extractModeFlags rest true doSA doFuse acc
-  | "--no-slot-alloc" :: rest, doPre, _, doFuse, acc =>
-    extractModeFlags rest doPre false doFuse acc
-  | "--slot-alloc" :: rest, doPre, _, doFuse, acc =>
-    extractModeFlags rest doPre true doFuse acc
-  | "--no-fuse" :: rest, doPre, doSA, _, acc =>
-    extractModeFlags rest doPre doSA false acc
-  | "--fuse" :: rest, doPre, doSA, _, acc =>
-    extractModeFlags rest doPre doSA true acc
-  | a :: rest, doPre, doSA, doFuse, acc =>
-    extractModeFlags rest doPre doSA doFuse (a :: acc)
+    List String → Bool → Bool → Bool → Bool → List String →
+    Bool × Bool × Bool × Bool × List String
+  | [], doPrepass, doSlotAlloc, doFuse, doParallel, acc =>
+    (doPrepass, doSlotAlloc, doFuse, doParallel, acc.reverse)
+  | "--no-prepass" :: rest, _, doSA, doFuse, doPar, acc =>
+    extractModeFlags rest false doSA doFuse doPar acc
+  | "--prepass" :: rest, _, doSA, doFuse, doPar, acc =>
+    extractModeFlags rest true doSA doFuse doPar acc
+  | "--no-slot-alloc" :: rest, doPre, _, doFuse, doPar, acc =>
+    extractModeFlags rest doPre false doFuse doPar acc
+  | "--slot-alloc" :: rest, doPre, _, doFuse, doPar, acc =>
+    extractModeFlags rest doPre true doFuse doPar acc
+  | "--no-fuse" :: rest, doPre, doSA, _, doPar, acc =>
+    extractModeFlags rest doPre doSA false doPar acc
+  | "--fuse" :: rest, doPre, doSA, _, doPar, acc =>
+    extractModeFlags rest doPre doSA true doPar acc
+  | "--serial" :: rest, doPre, doSA, doFuse, _, acc =>
+    extractModeFlags rest doPre doSA doFuse false acc
+  | "--parallel" :: rest, doPre, doSA, doFuse, _, acc =>
+    extractModeFlags rest doPre doSA doFuse true acc
+  | a :: rest, doPre, doSA, doFuse, doPar, acc =>
+    extractModeFlags rest doPre doSA doFuse doPar (a :: acc)
 
 private def runMain (args : List String) : IO UInt32 := do
-  let (doPrepass, doSlotAlloc, doFuse, restArgs) := extractModeFlags args true true true []
+  let (doPrepass, doSlotAlloc, doFuse, doParallel, restArgs) :=
+    extractModeFlags args true true true true []
   match restArgs with
   | [] | ["-h"] | ["--help"] =>
     IO.println usageText
     return 0
-  | "self-test" :: [] => runSelfTest doPrepass doSlotAlloc doFuse
+  | "self-test" :: [] => runSelfTest doPrepass doSlotAlloc doFuse doParallel
   | "self-test" :: bad :: _ =>
     IO.eprintln s!"ERROR: self-test: unexpected argument '{bad}'"
     return 2
-  | "collatz" :: rest => runCollatzCmd doSlotAlloc doFuse rest
-  | "lrat" :: rest => runLratCmd doPrepass doSlotAlloc doFuse rest
-  | "arisca" :: rest => runAriscaCmd doPrepass doSlotAlloc doFuse rest
-  | "bv" :: rest => runBvCmd doPrepass doSlotAlloc doFuse rest
-  | "bignum" :: rest => runBigNumCmd doPrepass doSlotAlloc doFuse rest
-  | "kissat" :: rest => runKissatCmd doPrepass doSlotAlloc doFuse rest
+  | "collatz" :: rest => runCollatzCmd doSlotAlloc doFuse doParallel rest
+  | "lrat" :: rest => runLratCmd doPrepass doSlotAlloc doFuse doParallel rest
+  | "arisca" :: rest => runAriscaCmd doPrepass doSlotAlloc doFuse doParallel rest
+  | "bv" :: rest => runBvCmd doPrepass doSlotAlloc doFuse doParallel rest
+  | "bignum" :: rest => runBigNumCmd doPrepass doSlotAlloc doFuse doParallel rest
+  | "kissat" :: rest => runKissatCmd doPrepass doSlotAlloc doFuse doParallel rest
   | cmd :: _ =>
     IO.eprintln s!"ERROR: unknown subcommand '{cmd}'"
     IO.eprintln usageText
