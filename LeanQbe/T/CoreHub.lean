@@ -64,6 +64,8 @@ public import LeanQbe.T.FastInterp.CompileSound
 public import LeanQbe.T.FastInterp.CompileSoundCall
 public import LeanQbe.T.FastInterp.CompileWfLemmas
 public import LeanQbe.T.FastInterp.Descr
+public import LeanQbe.T.FastInterp.DetBridgeLemmas
+public import LeanQbe.T.FastInterp.Entry
 public import LeanQbe.T.FastInterp.EnvRelLemmas
 public import LeanQbe.T.FastInterp.Frame
 public import LeanQbe.T.FastInterp.FrameLemmas

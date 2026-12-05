@@ -685,6 +685,7 @@ public import LeanQbe.T.Examples.FastInterp.KissatFiLemmas
 public import LeanQbe.T.Examples.FastInterp.Kit
 public import LeanQbe.T.Examples.FastInterp.KitLemmas
 public import LeanQbe.T.Examples.FastInterp.LratFiLemmas
+public import LeanQbe.T.Examples.FastInterp.SolverInstances
 public import LeanQbe.T.Examples.LinkRec
 public import LeanQbe.T.Examples.LitmusProgs
 public import LeanQbe.T.Examples.LitmusProgsLemmas

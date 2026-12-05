@@ -1,0 +1,749 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.Module
+public import LeanQbe.T.FastInterp.Instr
+public import LeanQbe.T.FastInterp.Mem
+public import LeanQbe.T.FastInterp.VM
+public import LeanQbe.T.FastInterp.Compile
+public import LeanQbe.T.FastInterp.MemLemmas
+public import LeanQbe.T.FastInterp.VMLemmas
+public import LeanQbe.T.Det.FlatInterpDet
+public import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.FastInterp.Descr
+import LeanQbe.T.FastInterp.CodeLemmas
+import LeanQbe.T.FastInterp.CompileSound
+import LeanQbe.T.FastInterp.CompileSoundCall
+import LeanQbe.T.FastInterp.LayoutLemmas
+
+/-!
+# Verified Base-0 Fuel-Free FastInterp Entry API (`LeanQbe.T.FastInterp.Entry`)
+
+Provides the fuel-free, proof-carrying, base-0 FastInterp runtime entry API and end-to-end
+soundness theorems (`<= std3`, zero runtime `Nat` fuel, zero kernel evaluation of `compile`):
+- `Spec6At`: canonical base-0 specification package at `(0, l1, l1, l2, l1+l2, n)` over
+  `((bs1 ++ bs2 ++ List.replicate n 0).At 0#64)` with `XPost := fun _ _ _ _ => False`.
+- `Verified6` and `Verified6.ofSpec`: proof-carrying bundle built from `Spec6At`, `ModuleOk`,
+  and runtime `hc : compile M = .ok P` (`compile_wf`, `compile_closed`, `compile_sound`,
+  `vm_refines`, `interpFn_terminates_of_wp`).
+- `runFastInterpWith`: zero-copy continuation-passing entry over `VM.runSafe`.
+- `runFastInterpRc` / `runFastInterp`: return-code-only and `(rc, out)` slice wrappers.
+- `runFastInterpWith_sound`, `runFastInterpRc_post`, `runFastInterp_post`, and
+  `runFastInterp_eq_expected`.
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.FastInterp
+
+open Std.ExtHashMap
+open LeanQbe.T
+
+/-! ## 1. Canonical Base-0 Arguments & `Spec6At` -/
+
+/-- Canonical 6-argument `base = 0` IR tuple `(0, len1, len1, len2, len1 + len2, outlen)`. -/
+@[expose] public def canonArgs (len1 len2 outlen : Nat) :
+    Tup Val [i64, i64, i64, i64, i64, i64] :=
+  (p1, p2 len1, p2 len1, BitVec.ofNat 64 len2, po len1 len2, BitVec.ofNat 64 outlen, ())
+
+/-- Canonical 6-argument `base = 0` encoded `UInt64` argument list for `initVMState`. -/
+@[expose] public def canonArgsList (len1 len2 outlen : Nat) : List UInt64 :=
+  [p1U64, p2U64 len1, p2U64 len1, UInt64.ofNat len2, poU64 len1 len2, UInt64.ofNat outlen]
+
+/-- Canonical `base = 0` FastInterp specification package for a 6-argument function `fn` in `M`
+evaluated at `(0, len1, len1, len2, len1 + len2, n)` over `(bs1 ++ bs2 ++ zeros n).At 0#64`. -/
+public structure Spec6At (Γ : Env) (M : Module) (fn : Fn)
+    (Pre : List UInt8 → List UInt8 → Nat → Prop)
+    (Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop) : Prop where
+  sig : fn.as = [i64, i64, i64, i64, i64, i64] ∧ fn.rs = [i64]
+  wp  : ∀ bs1 bs2 n, Pre bs1 bs2 n → bs1.length + bs2.length + n < 2 ^ 64 →
+    Func.wp (Env.ofModule M Γ) fn.body
+      (sig.1 ▸ canonArgs bs1.length bs2.length n)
+      ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64)
+      (fun r m' => Post bs1 bs2 n (sig.2 ▸ r).1 m')
+      (fun _ _ _ _ => False)
+
+/-- Build a `Spec6At` directly from any address-polymorphic specification. -/
+public theorem Spec6At.ofAllAddrs {Γ : Env} {M : Module} {fn : Fn}
+    {AddrOk : BitVec 64 → BitVec 64 → BitVec 64 → Prop}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (hsig : fn.as = [i64, i64, i64, i64, i64, i64] ∧ fn.rs = [i64])
+    (haddr : ∀ l1 l2 n, l1 + l2 + n < 2 ^ 64 → AddrOk p1 (p2 l1) (po l1 l2))
+    (hwp : ∀ bs1 bs2 n p1' p2' po' m,
+      Pre bs1 bs2 n → AddrOk p1' p2' po' →
+      p1'.toNat + bs1.length < 2 ^ 64 →
+      p2'.toNat + bs2.length < 2 ^ 64 →
+      po'.toNat + n < 2 ^ 64 →
+      (bytes p1' bs1 ⋆ bytes p2' bs2 ⋆ region po' n) m →
+      Func.wp (Env.ofModule M Γ) fn.body
+        (hsig.1 ▸ (p1', BitVec.ofNat 64 bs1.length, p2', BitVec.ofNat 64 bs2.length,
+          po', BitVec.ofNat 64 n, ()))
+        m (fun r m' => Post bs1 bs2 n (hsig.2 ▸ r).1 m') (fun _ _ _ _ => False)) :
+    Spec6At Γ M fn Pre Post := by
+  refine ⟨hsig, fun bs1 bs2 n hPre hfit => ?_⟩
+  have h0 : p1.toNat + bs1.length < 2 ^ 64 := by change 0 + bs1.length < 2 ^ 64; omega
+  have h1 : (p2 bs1.length).toNat + bs2.length < 2 ^ 64 := by
+    rw [p2, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
+  have h2 : (po bs1.length bs2.length).toNat + n < 2 ^ 64 := by
+    rw [po, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
+  exact hwp bs1 bs2 n p1 (p2 bs1.length) (po bs1.length bs2.length)
+    ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64)
+    hPre (haddr bs1.length bs2.length n hfit) h0 h1 h2
+    (by simpa [p1] using layout_sep bs1 bs2 n (by omega))
+
+/-! ## 2. Compilation Closure (`compile_closed`) & `VM.runSafe` Helpers -/
+
+private theorem list_getLast?_append_right {α : Type} (xs ys : List α) (hne : ys ≠ []) :
+    (xs ++ ys).getLast? = ys.getLast? := by
+  have hpos : 0 < ys.length := List.length_pos_iff.mpr hne
+  rw [List.getLast?_eq_getElem?, List.getLast?_eq_getElem?, List.length_append,
+    show xs.length + ys.length - 1 = xs.length + (ys.length - 1) by omega,
+    List.getElem?_append_right (by omega), Nat.add_sub_cancel_left]
+
+private theorem emitJumpMoves_last_isTerminator (depth dstBase tgtPc : Nat) :
+    {ts : List Ty} → (args : Tup (Arg K) ts) →
+    emitJumpMoves depth dstBase tgtPc args ≠ [] ∧
+      ∃ ins, (emitJumpMoves depth dstBase tgtPc args).getLast? = some ins ∧
+        ins.isTerminator = true := by
+  intro ts args
+  dsimp only [emitJumpMoves]
+  split
+  · refine ⟨by simp, .jmp (UInt32.ofNat tgtPc), ?_, rfl⟩
+    rw [list_getLast?_append_right _ [Instr.jmp (UInt32.ofNat tgtPc)] (by simp)]
+    simp
+  · refine ⟨by simp, .jmp (UInt32.ofNat tgtPc), ?_, rfl⟩
+    rw [list_getLast?_append_right _ [Instr.jmp (UInt32.ofNat tgtPc)] (by simp)]
+    simp
+
+private theorem emitRet_last_isTerminator (depth : Nat) :
+    {rs : List Ty} → (vs : Tup (Arg K) rs) →
+    emitRet depth vs ≠ [] ∧
+      ∃ ins, (emitRet depth vs).getLast? = some ins ∧ ins.isTerminator = true
+  | [], () => ⟨by simp [emitRet], .ret 0, by simp [emitRet], rfl⟩
+  | [_], (.var i, ()) => ⟨by simp [emitRet], .ret (slotOf depth i), by simp [emitRet], rfl⟩
+  | [t], (.imm c, ()) => by
+    refine ⟨by simp [emitRet], .ret (UInt16.ofNat depth), ?_, rfl⟩
+    dsimp only [emitRet]
+    rw [list_getLast?_append_right _ [Instr.ret (UInt16.ofNat depth)] (by simp)]
+    simp
+  | _ :: _ :: _, vs => by
+    refine ⟨by simp [emitRet], .ret (UInt16.ofNat depth), ?_, rfl⟩
+    dsimp only [emitRet]
+    rw [list_getLast?_append_right _ [Instr.ret (UInt16.ofNat depth)] (by simp)]
+    simp
+
+mutual
+private theorem emit_last_isTerminator (base : Nat) (ctx : Ctx) :
+    {rs : List Ty} → (tf : TFlat rs) →
+    emit base ctx tf ≠ [] ∧
+      ∃ ins, (emit base ctx tf).getLast? = some ins ∧ ins.isTerminator = true
+  | _, .let_ (ts := ts) op k => by
+    have hk := emit_last_isTerminator
+      (base + (emitOp ctx.depth op).length) (ctx.pushDepth ts.length) k
+    refine ⟨by simp [emit, hk.1], ?_⟩
+    dsimp only [emit]
+    rw [list_getLast?_append_right _ _ hk.1]
+    exact hk.2
+  | _, .load t a k => by
+    have hk := emit_last_isTerminator (base + (emitLoad ctx.depth t a).length) (ctx.pushDepth 1) k
+    refine ⟨by simp [emit, hk.1], ?_⟩
+    dsimp only [emit]
+    rw [list_getLast?_append_right _ _ hk.1]
+    exact hk.2
+  | _, .store v a k => by
+    have hk := emit_last_isTerminator (base + (emitStore ctx.depth v a).length) ctx k
+    refine ⟨by simp [emit, hk.1], ?_⟩
+    dsimp only [emit]
+    rw [list_getLast?_append_right _ _ hk.1]
+    exact hk.2
+  | _, .call f bs args k => by
+    let pre := emitArgsTo ctx.depth ctx.depth args
+    have hk := emit_last_isTerminator (base + pre.length + 1) (ctx.pushDepth bs.length) k
+    refine ⟨by simp [emit], ?_⟩
+    dsimp only [emit]
+    rw [list_getLast?_append_right _ _ hk.1]
+    exact hk.2
+  | _, .jnz (.imm true) t _ => emit_last_isTerminator base ctx t
+  | _, .jnz (.imm false) _ e => emit_last_isTerminator base ctx e
+  | _, .jnz (.var _) t e => by
+    let szE := size ctx.toDepth e
+    have ht := emit_last_isTerminator (base + 1 + szE) ctx t
+    refine ⟨by simp [emit], ?_⟩
+    dsimp only [emit]
+    rw [list_getLast?_append_right _ _ ht.1]
+    exact ht.2
+  | _, .jump j args => by
+    dsimp only [emit]
+    cases listLblGet? ctx.lbls j with
+    | none => exact ⟨by simp, .trap, by simp, rfl⟩
+    | some info => exact emitJumpMoves_last_isTerminator ctx.depth info.savedDepth info.pc args
+  | _, .ret vs => emitRet_last_isTerminator ctx.depth vs
+  | _, .exit _ _ => ⟨by simp [emit], .trap, by simp [emit], rfl⟩
+  | _, .hlt => ⟨by simp [emit], .trap, by simp [emit], rfl⟩
+  | rs, .group (sig := sig) bodies k => by
+    match sig, bodies with
+    | [], .nil =>
+      let dctx' : DepthCtx :=
+        { depth := ctx.depth, lbls := pushGroupDepths ctx.depth [] (ctx.lbls.map (·.savedDepth)) }
+      let kSize := size dctx' k
+      let lbls' := collectGroupLbls dctx' ctx.depth (TBlocks.nil (rs := rs)) (base + kSize) ctx.lbls
+      let ctx' : Ctx := { ctx with lbls := lbls' }
+      have hk := emit_last_isTerminator base ctx' k
+      dsimp only [emit, emitBlocks]
+      rw [List.append_nil]
+      exact hk
+    | ts :: sig', .cons b bs =>
+      let dctx' : DepthCtx :=
+        { depth := ctx.depth,
+          lbls := pushGroupDepths ctx.depth (ts :: sig') (ctx.lbls.map (·.savedDepth)) }
+      let kSize := size dctx' k
+      let lbls' := collectGroupLbls dctx' ctx.depth (.cons (ts := ts) b bs) (base + kSize) ctx.lbls
+      let ctx' : Ctx := { ctx with lbls := lbls' }
+      have hk := emit_last_isTerminator base ctx' k
+      have hb := emitBlocks_last_isTerminator (base + kSize) ctx' (.cons (ts := ts) b bs) (by simp)
+      dsimp only [emit]
+      refine ⟨fun h => absurd (List.append_eq_nil_iff.mp h).2 hb.1, ?_⟩
+      rw [list_getLast?_append_right _ _ hb.1]
+      exact hb.2
+
+private theorem emitBlocks_last_isTerminator (base : Nat) (ctx : Ctx) :
+    {rs : List Ty} → {sig : List (List Ty)} → (bodies : TBlocks rs sig) →
+    sig ≠ [] →
+    emitBlocks base ctx bodies ≠ [] ∧
+      ∃ ins, (emitBlocks base ctx bodies).getLast? = some ins ∧ ins.isTerminator = true
+  | _, _, .nil, hne => absurd rfl hne
+  | _, _, .cons (ts := ts) (sig := sig') b bs, _ => by
+    let codeB := emit base (ctx.pushDepth ts.length) b
+    have hb := emit_last_isTerminator base (ctx.pushDepth ts.length) b
+    match sig', bs with
+    | [], .nil =>
+      simpa [emitBlocks] using hb
+    | ts2 :: sig2, .cons b2 bs2 =>
+      have hrest := emitBlocks_last_isTerminator (base + codeB.length) ctx
+        (.cons (ts := ts2) (sig := sig2) b2 bs2) (by simp)
+      refine ⟨fun h => ?_, ?_⟩
+      · rw [emitBlocks] at h
+        exact hb.1 (List.append_eq_nil_iff.mp h).1
+      · rw [emitBlocks, list_getLast?_append_right _ _ hrest.1]
+        exact hrest.2
+end
+
+private theorem compileFnsLoop_fns_size (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat)) :
+    ∀ (fns : List Fn) (c : Array Instr) (i : Array FnInfo) (nm : Array String) {P : Prog},
+      compileFnsLoop fnTable fnMeta fns c i nm = .ok P →
+      P.fns.size = i.size + fns.length
+  | [], c, i, nm, P, h => by
+    dsimp only [compileFnsLoop, bind, Except.bind, pure, Except.pure, Pure.pure] at h
+    split at h
+    · cases h
+    · cases h; simp
+  | fn :: rest, c, i, nm, P, h => by
+    dsimp only [compileFnsLoop, bind, Except.bind] at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · have ih := compileFnsLoop_fns_size fnTable fnMeta rest _ (i.push _) (nm.push _) h
+        rw [Array.size_push] at ih
+        simp only [List.length_cons]
+        omega
+
+private theorem compile_fns_size {M : Module} {P : Prog} (hc : compile M = .ok P) :
+    P.fns.size = M.fns.length := by
+  dsimp only [compile, bind, Except.bind] at hc
+  split at hc; · cases hc
+  · split at hc; · cases hc
+    · split at hc; · cases hc
+      · split at hc; · cases hc
+        · simpa using compileFnsLoop_fns_size _ _ M.fns #[] #[] #[] hc
+
+/-- Compiled bytecode programs always satisfy `Prog.closed P = true` (every function ends with
+a terminator instruction `jmp` / `ret` / `trap`). -/
+public theorem compile_closed {M : Module} {P : Prog} (hc : compile M = .ok P) :
+    P.closed = true := by
+  have hfsz := compile_fns_size hc
+  have hnd := compile_namesNodup hc
+  unfold Prog.closed
+  rw [Array.all_eq_true]
+  intro i hi
+  have hiM : i < M.fns.length := by omega
+  let fn := M.fns[i]
+  have hfnMem : fn ∈ M.fns := List.getElem_mem hiM
+  rcases compile_fn_info hc hfnMem with
+    ⟨idx, info, hfnIdx, hpfns, _, _, _, _, _, _, _, _, hlenEq, _, _, _, _, _, _, hcode⟩
+  have hidxEq : i = idx := nodup_getElem?_inj hnd
+    (by rw [List.getElem?_map, List.getElem?_eq_getElem hiM]; rfl)
+    (by rw [List.getElem?_map, hfnIdx]; rfl)
+  subst hidxEq
+  have hPfi : P.fns[i] = info := by
+    rw [Array.getElem?_eq_getElem hi] at hpfns
+    exact Option.some.inj hpfns
+  rw [hPfi]
+  let ctx : Ctx :=
+    { depth := fn.as.length, lbls := [],
+      fnTable := M.fns.mapIdx fun j f => (f.name, j, f.as, f.rs) }
+  let xs := emit info.entry.toNat ctx (reifyFunc fn.body)
+  have hlast := emit_last_isTerminator info.entry.toNat ctx (reifyFunc fn.body)
+  obtain ⟨hne, ins, hgetLast, hterm⟩ := hlast
+  have hlenPos : 0 < xs.length := List.length_pos_iff.mpr hne
+  have hlenEq' : info.codeLen.toNat = xs.length := by
+    dsimp only [xs]; rw [emit_length]; exact hlenEq
+  have hgetXs : xs[xs.length - 1]? = some ins := by
+    rw [← List.getLast?_eq_getElem?]; exact hgetLast
+  have hgetCode : P.code[info.entry.toNat + info.codeLen.toNat - 1]? = some ins := by
+    rw [hlenEq']
+    have hidxLast : info.entry.toNat + xs.length - 1 =
+        info.entry.toNat + (xs.length - 1) :=
+      Nat.add_sub_assoc hlenPos info.entry.toNat
+    rw [hidxLast]
+    have hslice := hcode.2 (xs.length - 1) (Nat.sub_lt hlenPos Nat.one_pos)
+    rw [hslice, hgetXs]
+  unfold FnInfo.closed
+  rw [hgetCode]
+  exact hterm
+
+/-- Proof irrelevance of `VM.runSafe` with respect to the `SafeHalts` certificate. -/
+public theorem runSafe_irrel {P : Prog} {s : VM.State}
+    (h1 h2 : VM.SafeHalts P s) :
+    VM.runSafe P s.pc s.lo s.hi s.mem s.stk s.retCount h1 =
+    VM.runSafe P s.pc s.lo s.hi s.mem s.stk s.retCount h2 :=
+  congrArg (VM.runSafe P s.pc s.lo s.hi s.mem s.stk s.retCount) (Subsingleton.elim h1 h2)
+
+private theorem entry_st1_size (mem : ByteArray) (off : USize) (v : UInt64)
+    (h : off.toNat < mem.size) :
+    (st1 mem off v h).size = mem.size := Array.size_uset h
+
+private theorem entry_st2_size (mem : ByteArray) (off : USize) (v : UInt64)
+    (h : off.toNat + 1 < mem.size) (hsz : mem.size < USize.size) :
+    (st2 mem off v h hsz).size = mem.size := by
+  unfold st2; dsimp only; simp only [ByteArray.uset, ByteArray.size, Array.size_uset]
+
+private theorem entry_st4_size (mem : ByteArray) (off : USize) (v : UInt64)
+    (h : off.toNat + 3 < mem.size) (hsz : mem.size < USize.size) :
+    (st4 mem off v h hsz).size = mem.size := by
+  unfold st4; dsimp only; simp only [ByteArray.uset, ByteArray.size, Array.size_uset]
+
+private theorem entry_st8_size (mem : ByteArray) (off : USize) (v : UInt64)
+    (h : off.toNat + 7 < mem.size) (hsz : mem.size < USize.size) :
+    (st8 mem off v h hsz).size = mem.size := by
+  unfold st8; dsimp only; simp only [ByteArray.uset, ByteArray.size, Array.size_uset]
+
+private theorem withSet_mem_size (lo : R16) (hi : ByteArray) (s : Slot) (v : UInt64)
+    (h : Frame.SlotOk hi s) (hsz : hi.size < USize.size)
+    (f : R16 → ByteArray → VM.State) (m : ByteArray) (hm : ∀ l h', (f l h').mem = m) :
+    match Frame.withSet lo hi s v h hsz (fun l h' _ => VM.StepOut.next (f l h')) with
+    | VM.StepOut.done _ mem' => mem'.size = m.size
+    | VM.StepOut.next s' => s'.mem.size = m.size := by
+  by_cases hs : s < 16 <;> simp [Frame.withSet, hs, hm]
+
+private theorem withSetCold_mem_size (lo : R16) (hi : ByteArray) (s : Slot) (v : UInt64)
+    (h : Frame.SlotOk hi s) (hsz : hi.size < USize.size)
+    (f : R16 → ByteArray → VM.State) (m : ByteArray) (hm : ∀ l h', (f l h').mem = m) :
+    match Frame.withSetCold lo hi s v h hsz (fun l h' _ => VM.StepOut.next (f l h')) with
+    | VM.StepOut.done _ mem' => mem'.size = m.size
+    | VM.StepOut.next s' => s'.mem.size = m.size := by
+  by_cases hs : s < 16 <;> simp [Frame.withSetCold, hs, hm]
+
+private theorem withSetCold2_mem_size (lo : R16) (hi : ByteArray) (s0 s1 : Slot)
+    (v0 v1 : UInt64) (h0 : Frame.SlotOk hi s0) (h1 : Frame.SlotOk hi s1)
+    (hsz : hi.size < USize.size)
+    (f : R16 → ByteArray → VM.State) (m : ByteArray) (hm : ∀ l h', (f l h').mem = m) :
+    match Frame.withSetCold lo hi s0 v0 h0 hsz (fun lo1 hi1 hsz1 =>
+      Frame.withSetCold lo1 hi1 s1 v1 (fun hs => by rw [hsz1]; exact h1 hs)
+        (by rw [hsz1]; exact hsz) (fun l h' _ => VM.StepOut.next (f l h'))) with
+    | VM.StepOut.done _ mem' => mem'.size = m.size
+    | VM.StepOut.next s' => s'.mem.size = m.size := by
+  by_cases hs0 : s0 < 16 <;> by_cases hs1 : s1 < 16 <;>
+    simp [Frame.withSetCold, hs0, hs1, hm]
+
+private theorem stepSafeAux_mem_size (P : Prog) (s : VM.State)
+    (hmem : s.mem.size < USize.size) (hhi : s.hi.size < USize.size)
+    (ins : Instr) (hins : VM.InstrSafe P s ins) :
+    match VM.stepSafeAux P s hmem hhi ins hins with
+    | .done _ mem' => mem'.size = s.mem.size
+    | .next s' => s'.mem.size = s.mem.size := by
+  cases ins
+  case jmp => rfl
+  case jnz => rfl
+  case call => rfl
+  case ret =>
+    rcases s with ⟨pc, lo, hi, mem, stk, retCount⟩
+    cases stk <;> rfl
+  case trap => exact False.elim hins
+  case st1 => exact entry_st1_size ..
+  case st2 => exact entry_st2_size _ _ _ (hins.2.2 hhi hins.2.1) hmem
+  case st4 => exact entry_st4_size _ _ _ (hins.2.2 hhi hins.2.1) hmem
+  case st8 => exact entry_st8_size _ _ _ (hins.2.2 hhi hins.2.1) hmem
+  case addc | subb | umulw | smulw =>
+    dsimp only [VM.stepSafeAux]
+    exact withSetCold2_mem_size _ _ _ _ _ _ _ hins.2.1 _ _ _ (fun _ _ => rfl)
+  all_goals
+    dsimp only [VM.stepSafeAux]
+    first
+    | exact withSet_mem_size _ _ _ _ _ _ _ _ (fun _ _ => rfl)
+    | exact withSetCold_mem_size _ _ _ _ _ _ _ _ (fun _ _ => rfl)
+
+private theorem stepSafe_mem_size (P : Prog) (s : VM.State) (hs : VM.SafeStep P s) :
+    match VM.stepSafe P s hs with
+    | .done _ mem' => mem'.size = s.mem.size
+    | .next s' => s'.mem.size = s.mem.size :=
+  stepSafeAux_mem_size P s hs.hmem hs.hhi (P.code.uget s.pc hs.hpc) hs.hins
+
+private theorem runSafeIn_mem_size {P : Prog} :
+    ∀ {n : Nat} {s : VM.State} (_hn : VM.SafeHaltsIn P n s) (h : VM.SafeHalts P s),
+      (VM.runSafe P s.pc s.lo s.hi s.mem s.stk s.retCount h).2.size = s.mem.size
+  | 0, s, .zero hs hdone, h => by
+    obtain ⟨rs, mem, hd⟩ := hdone
+    have hstep := stepSafe_mem_size P s hs
+    have hd' : VM.stepSafe P ⟨s.pc, s.lo, s.hi, s.mem, s.stk, s.retCount⟩ h.safeStep =
+        .done rs mem := by
+      simpa [Subsingleton.elim h.safeStep hs] using hd
+    rw [hd] at hstep
+    rw [VM.runSafe]; split
+    · next rs1 mem1 heq => cases heq.symm.trans hd'; exact hstep
+    · next pc1 lo1 hi1 mem1 stk1 rc1 heq => cases heq.symm.trans hd'
+  | n + 1, s, .succ hs hnext, h => by
+    rw [VM.runSafe]; split
+    · next rs1 mem1 heq =>
+      have hsz := stepSafe_mem_size P s h.safeStep
+      rw [heq] at hsz; exact hsz
+    · next pc1 lo1 hi1 mem1 stk1 rc1 heq =>
+      have hs' : VM.stepSafe P s hs = .next ⟨pc1, lo1, hi1, mem1, stk1, rc1⟩ := by
+        simpa [Subsingleton.elim h.safeStep hs] using heq
+      have hszStep := stepSafe_mem_size P s hs
+      rw [hs'] at hszStep
+      have ih := runSafeIn_mem_size (hnext _ hs') (h.next heq)
+      exact ih.trans hszStep
+
+/-- Fuel-free `VM.runSafe` preserves linear memory `ByteArray.size`. -/
+public theorem runSafe_mem_size {P : Prog} {s : VM.State} (h : VM.SafeHalts P s) :
+    (VM.runSafe P s.pc s.lo s.hi s.mem s.stk s.retCount h).2.size = s.mem.size := by
+  obtain ⟨n, hn⟩ := h
+  exact runSafeIn_mem_size hn ⟨n, hn⟩
+
+/-! ## 3. `Verified6` Bundle & `Verified6.ofSpec` Constructor -/
+
+/-- Proof-carrying verified base-0 FastInterp bundle (`<= std3`, zero runtime `Nat` fuel). -/
+public structure Verified6 where
+  M : Module
+  P : Prog
+  fn : Fn
+  entryIdx : Nat
+  entryInfo : FnInfo
+  Pre : List UInt8 → List UInt8 → Nat → Prop
+  Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop
+  hComp : compile M = .ok P
+  hfn : fn ∈ M.fns
+  hSig : fn.as = [i64, i64, i64, i64, i64, i64] ∧ fn.rs = [i64]
+  hFind : P.findFn fn.name = some entryIdx
+  hEntry : P.fns[entryIdx]? = some entryInfo
+  hHalts : ∀ (bs1 bs2 : ByteArray) (n : Nat),
+    Pre bs1.data.toList bs2.data.toList n →
+    bs1.size + bs2.size + n < USize.size →
+    VM.SafeHalts P
+      (initVMState entryInfo (canonArgsList bs1.size bs2.size n) (initMemRaw bs1 bs2 n))
+  hSound : ∀ (bs1 bs2 : ByteArray) (n : Nat)
+    (_hPre : Pre bs1.data.toList bs2.data.toList n)
+    (_hFit : bs1.size + bs2.size + n < USize.size)
+    (hs : VM.SafeHalts P
+      (initVMState entryInfo (canonArgsList bs1.size bs2.size n) (initMemRaw bs1 bs2 n))),
+    let s0 := initVMState entryInfo (canonArgsList bs1.size bs2.size n) (initMemRaw bs1 bs2 n)
+    let res := VM.runSafe P s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hs
+    ∃ (rc : UInt64) (m' : Mem 64),
+      res.1 = [rc] ∧ MemRefines res.2 m' ∧
+      Post bs1.data.toList bs2.data.toList n rc.toBitVec m'
+
+private theorem u64_ofNat_mod64 (k : Nat) :
+    UInt64.ofNat (k % 2 ^ 64) = UInt64.ofNat k := by
+  apply UInt64.eq_of_toBitVec_eq
+  apply BitVec.eq_of_toNat_eq
+  simp [UInt64.toNat_ofNat']
+
+private theorem encTup_canonArgs (len1 len2 outlen : Nat) :
+    encTup (canonArgs len1 len2 outlen) = canonArgsList len1 len2 outlen := by
+  simp only [canonArgs, canonArgsList, encTup, encVal, p1, p2, po, p1U64, p2U64, poU64,
+    BitVec.toNat_ofNat, u64_ofNat_mod64]
+  rfl
+
+private theorem encTup_cast_eq {ts : List Ty} (h : ts = [i64, i64, i64, i64, i64, i64])
+    (xs : Tup Val [i64, i64, i64, i64, i64, i64]) :
+    encTup (h ▸ xs) = encTup xs := by
+  cases h; rfl
+
+private theorem encTup_ret_i64 {rs : List Ty} (h : rs = [i64]) (r : Tup Val rs) :
+    encTup r = [UInt64.ofBitVec (h ▸ r).1] := by
+  cases h
+  rcases r with ⟨v, ⟨⟩⟩
+  simp only [encTup, encVal]
+  congr 1
+  apply UInt64.eq_of_toBitVec_eq
+  apply BitVec.eq_of_toNat_eq
+  simp
+
+private theorem u64_ofBitVec_toBitVec (x : BitVec 64) : (UInt64.ofBitVec x).toBitVec = x := rfl
+
+private theorem ofSpec_core {Γ : Env} {M : Module} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    {P : Prog} (hc : compile M = .ok P)
+    {entryIdx : Nat} {entryInfo : FnInfo}
+    (hFind : P.findFn fn.name = some entryIdx)
+    (hEntry : P.fns[entryIdx]? = some entryInfo)
+    (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size) :
+    ∃ (hs : VM.SafeHalts P
+      (initVMState entryInfo (canonArgsList bs1.size bs2.size n) (initMemRaw bs1 bs2 n))),
+      let s0 := initVMState entryInfo (canonArgsList bs1.size bs2.size n) (initMemRaw bs1 bs2 n)
+      let res := VM.runSafe P s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hs
+      ∃ (rc : UInt64) (m' : Mem 64),
+        res.1 = [rc] ∧ MemRefines res.2 m' ∧
+        Post bs1.data.toList bs2.data.toList n rc.toBitVec m' := by
+  have husize : USize.size ≤ 2 ^ 64 := USize.size_le
+  have hl1 : bs1.data.toList.length = bs1.size := Array.length_toList
+  have hl2 : bs2.data.toList.length = bs2.size := Array.length_toList
+  have hfit64 : bs1.data.toList.length + bs2.data.toList.length + n < 2 ^ 64 := by omega
+  have hwp := hspec.wp bs1.data.toList bs2.data.toList n hPre hfit64
+  rw [hl1, hl2] at hwp
+  obtain ⟨fuel, res, m', hrun, hpost⟩ := interpFn_terminates_of_wp hM hext hfn hwp
+  have hAVM := compile_sound hc hfn hrun
+  rw [encTup_cast_eq hspec.sig.1, encTup_canonArgs] at hAVM
+  obtain ⟨steps, hrunAVM⟩ := hAVM
+  have hwf := compile_wf hc
+  have hclosed := compile_closed hc
+  rcases compile_fn_info hc hfn with
+    ⟨idx', info', _, hpfns', _, hfind', _, _, _, _, _, _, _, _, _, harEq, _, _, _, _⟩
+  have hidxEq : entryIdx = idx' := Option.some.inj (hFind.symm.trans hfind')
+  subst hidxEq
+  have hinfoEq : entryInfo = info' := Option.some.inj (hEntry.symm.trans hpfns')
+  subst hinfoEq
+  have hargsLen : (canonArgsList bs1.size bs2.size n).length ≤ entryInfo.arity.toNat := by
+    rw [harEq, hspec.sig.1]; exact Nat.le_refl _
+  have hmemSz : (initMemRaw bs1 bs2 n).size < USize.size := by
+    rw [initMemRaw_size]; exact hFit
+  have hmemRef : MemRefines (initMemRaw bs1 bs2 n)
+      ((bs1.data.toList ++ bs2.data.toList ++ List.replicate n 0).At 0#64) := by
+    simpa [p1] using initMemRaw_refines bs1 bs2 n hFit
+  have hRel := stateRel_of_init hwf hclosed hFind hEntry hargsLen hmemSz hmemRef
+  obtain ⟨hs, hrs, href'⟩ := vm_refines hwf hRel hrunAVM
+  refine ⟨hs, UInt64.ofBitVec (hspec.sig.2 ▸ res).1, m', ?_, href', ?_⟩
+  · exact hrs.trans (encTup_ret_i64 hspec.sig.2 res)
+  · rw [u64_ofBitVec_toBitVec]
+    exact hpost
+
+/-- `SafeHalts` proof obligation for `Verified6.ofSpec`. -/
+public theorem ofSpec_halts {Γ : Env} {M : Module} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    {P : Prog} (hc : compile M = .ok P)
+    {entryIdx : Nat} {entryInfo : FnInfo}
+    (hFind : P.findFn fn.name = some entryIdx)
+    (hEntry : P.fns[entryIdx]? = some entryInfo) :
+    ∀ (bs1 bs2 : ByteArray) (n : Nat),
+      Pre bs1.data.toList bs2.data.toList n →
+      bs1.size + bs2.size + n < USize.size →
+      VM.SafeHalts P
+        (initVMState entryInfo (canonArgsList bs1.size bs2.size n) (initMemRaw bs1 bs2 n)) :=
+  fun bs1 bs2 n hPre hFit =>
+    (ofSpec_core hM hext hfn hspec hc hFind hEntry bs1 bs2 n hPre hFit).1
+
+/-- End-to-end soundness proof obligation for `Verified6.ofSpec`. -/
+public theorem ofSpec_sound {Γ : Env} {M : Module} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    {P : Prog} (hc : compile M = .ok P)
+    {entryIdx : Nat} {entryInfo : FnInfo}
+    (hFind : P.findFn fn.name = some entryIdx)
+    (hEntry : P.fns[entryIdx]? = some entryInfo) :
+    ∀ (bs1 bs2 : ByteArray) (n : Nat)
+      (_hPre : Pre bs1.data.toList bs2.data.toList n)
+      (_hFit : bs1.size + bs2.size + n < USize.size)
+      (hs : VM.SafeHalts P
+        (initVMState entryInfo (canonArgsList bs1.size bs2.size n) (initMemRaw bs1 bs2 n))),
+      let s0 := initVMState entryInfo (canonArgsList bs1.size bs2.size n) (initMemRaw bs1 bs2 n)
+      let res := VM.runSafe P s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hs
+      ∃ (rc : UInt64) (m' : Mem 64),
+        res.1 = [rc] ∧ MemRefines res.2 m' ∧
+        Post bs1.data.toList bs2.data.toList n rc.toBitVec m' := by
+  intro bs1 bs2 n hPre hFit hs
+  obtain ⟨hs0, rc, m', hrs, href, hpost⟩ :=
+    ofSpec_core hM hext hfn hspec hc hFind hEntry bs1 bs2 n hPre hFit
+  have hirr := runSafe_irrel hs hs0
+  refine ⟨rc, m', ?_, ?_, hpost⟩
+  · exact (congrArg Prod.fst hirr).trans hrs
+  · exact (congrArg Prod.snd hirr) ▸ href
+
+public theorem ofSpec_findFn {M : Module} {P : Prog} {fn : Fn}
+    (hc : compile M = .ok P) (hfn : fn ∈ M.fns) :
+    P.findFn fn.name = some ((P.findFn fn.name).getD 0) := by
+  obtain ⟨idx, _, _, _, _, hfind, _⟩ := compile_fn_info hc hfn
+  simp [hfind]
+
+public theorem ofSpec_entryInfo {M : Module} {P : Prog} {fn : Fn}
+    (hc : compile M = .ok P) (hfn : fn ∈ M.fns) :
+    let idx := (P.findFn fn.name).getD 0
+    P.fns[idx]? = some (P.fns[idx]?.getD default) := by
+  obtain ⟨idx, info, _, hpfns, _, hfind, _⟩ := compile_fn_info hc hfn
+  simp [hfind, hpfns]
+
+/-- Construct a `Verified6` bundle directly from `Spec6At`, `ModuleOk`, and runtime
+`hc : compile M = .ok P` (zero kernel evaluation of `compile`). -/
+@[expose] public def Verified6.ofSpec {Γ : Env} {M : Module} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    {P : Prog} (hc : compile M = .ok P) : Verified6 :=
+  let entryIdx := (P.findFn fn.name).getD 0
+  let entryInfo := P.fns[entryIdx]?.getD default
+  let hFind := ofSpec_findFn hc hfn
+  let hEntry := ofSpec_entryInfo hc hfn
+  { M := M
+    P := P
+    fn := fn
+    entryIdx := entryIdx
+    entryInfo := entryInfo
+    Pre := Pre
+    Post := Post
+    hComp := hc
+    hfn := hfn
+    hSig := hspec.sig
+    hFind := hFind
+    hEntry := hEntry
+    hHalts := ofSpec_halts hM hext hfn hspec hc hFind hEntry
+    hSound := ofSpec_sound hM hext hfn hspec hc hFind hEntry }
+
+/-! ## 4. Fuel-Free Entry Functions (`runFastInterpWith`, `runFastInterpRc`, `runFastInterp`) -/
+
+/-- Execute `V : Verified6` at canonical `base = 0` via fuel-free `VM.runSafe` on
+`initMemRaw bs1 bs2 n`, passing `(rc, finalMem)` directly to continuation `k` without copying the
+output workspace. -/
+@[expose] public def runFastInterpWith {α : Type} (V : Verified6)
+    (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size)
+    (k : UInt64 → ByteArray → α) : α :=
+  let mem0 := initMemRaw bs1 bs2 n
+  let s0 := initVMState V.entryInfo (canonArgsList bs1.size bs2.size n) mem0
+  let res := VM.runSafe V.P s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount
+    (V.hHalts bs1 bs2 n hPre hFit)
+  k (res.1.headD 0) res.2
+
+/-- Execute `V : Verified6` at canonical `base = 0` and return only the `UInt64` return code
+without copying memory. -/
+@[expose] public def runFastInterpRc (V : Verified6) (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size) : UInt64 :=
+  runFastInterpWith V bs1 bs2 n hPre hFit fun rc _ => rc
+
+/-- Execute `V : Verified6` at canonical `base = 0` and return `(rc, out)` where `out` is the
+extracted slice `[len1 + len2 .. len1 + len2 + n)`. -/
+@[expose] public def runFastInterp (V : Verified6) (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size) : UInt64 × ByteArray :=
+  runFastInterpWith V bs1 bs2 n hPre hFit fun rc mem' =>
+    (rc, extractOut bs1.size bs2.size n mem')
+
+/-! ## 5. End-to-End Soundness Theorems -/
+
+/-- End-to-end soundness of `runFastInterpWith`: `k` receives `(rc, mem')` refining a logical
+memory `m'` that satisfies `V.Post` and preserves `mem'.size = bs1.size + bs2.size + n`. -/
+public theorem runFastInterpWith_sound {α : Type} (V : Verified6)
+    (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size)
+    (k : UInt64 → ByteArray → α) :
+    ∃ (rc : UInt64) (mem' : ByteArray) (m' : Mem 64),
+      runFastInterpWith V bs1 bs2 n hPre hFit k = k rc mem' ∧
+      mem'.size = bs1.size + bs2.size + n ∧
+      MemRefines mem' m' ∧
+      V.Post bs1.data.toList bs2.data.toList n rc.toBitVec m' := by
+  let s0 := initVMState V.entryInfo (canonArgsList bs1.size bs2.size n) (initMemRaw bs1 bs2 n)
+  have hs := V.hHalts bs1 bs2 n hPre hFit
+  obtain ⟨rc, m', hrs, href, hpost⟩ := V.hSound bs1 bs2 n hPre hFit hs
+  have hsz : (VM.runSafe V.P s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hs).2.size =
+      bs1.size + bs2.size + n := by
+    rw [runSafe_mem_size hs]
+    exact initMemRaw_size bs1 bs2 n
+  refine ⟨rc, (VM.runSafe V.P s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hs).2, m',
+    ?_, hsz, href, hpost⟩
+  dsimp only [runFastInterpWith]
+  change k ((VM.runSafe V.P s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hs).1.headD 0) _ = _
+  rw [hrs]
+  rfl
+
+/-- End-to-end postcondition soundness for `runFastInterpRc`. -/
+public theorem runFastInterpRc_post (V : Verified6) (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size) :
+    ∃ (mem' : ByteArray) (m' : Mem 64),
+      mem'.size = bs1.size + bs2.size + n ∧
+      MemRefines mem' m' ∧
+      V.Post bs1.data.toList bs2.data.toList n
+        (runFastInterpRc V bs1 bs2 n hPre hFit).toBitVec m' := by
+  obtain ⟨rc, mem', m', heq, hsz, href, hpost⟩ :=
+    runFastInterpWith_sound V bs1 bs2 n hPre hFit (fun rc _ => rc)
+  have hrc : runFastInterpRc V bs1 bs2 n hPre hFit = rc := heq
+  rw [hrc]
+  exact ⟨mem', m', hsz, href, hpost⟩
+
+/-- End-to-end postcondition soundness for `runFastInterp`. -/
+public theorem runFastInterp_post (V : Verified6) (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size) :
+    let res := runFastInterp V bs1 bs2 n hPre hFit
+    ∃ (mem' : ByteArray) (m' : Mem 64),
+      res.2 = extractOut bs1.size bs2.size n mem' ∧
+      mem'.size = bs1.size + bs2.size + n ∧
+      MemRefines mem' m' ∧
+      V.Post bs1.data.toList bs2.data.toList n res.1.toBitVec m' := by
+  obtain ⟨rc, mem', m', heq, hsz, href, hpost⟩ :=
+    runFastInterpWith_sound V bs1 bs2 n hPre hFit
+      (fun rc mem' => (rc, extractOut bs1.size bs2.size n mem'))
+  have hres : runFastInterp V bs1 bs2 n hPre hFit = (rc, extractOut bs1.size bs2.size n mem') :=
+    heq
+  dsimp only
+  rw [hres]
+  exact ⟨mem', m', rfl, hsz, href, hpost⟩
+
+/-- Specialization of `runFastInterp_post` for functional postconditions pinning `(rc, out)` to
+`expected bs1 bs2 n`. -/
+public theorem runFastInterp_eq_expected (V : Verified6) (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size)
+    (expected : List UInt8 → List UInt8 → Nat → BitVec 64 × List UInt8)
+    (hPost : ∀ (r : BitVec 64) (m' : Mem 64),
+      V.Post bs1.data.toList bs2.data.toList n r m' →
+      ∃ out, m'.loadBytes (po bs1.size bs2.size) n = some out ∧
+        (r, out) = expected bs1.data.toList bs2.data.toList n) :
+    runFastInterp V bs1 bs2 n hPre hFit =
+      (UInt64.ofBitVec (expected bs1.data.toList bs2.data.toList n).1,
+        ⟨(expected bs1.data.toList bs2.data.toList n).2.toArray⟩) := by
+  obtain ⟨mem', m', hout, hsz, href, hpost⟩ := runFastInterp_post V bs1 bs2 n hPre hFit
+  obtain ⟨out, hload, hexp⟩ := hPost _ m' hpost
+  have hmemLt : mem'.size < USize.size := by omega
+  have hle : bs1.size + bs2.size + n ≤ mem'.size := by omega
+  have houtEq := extractOut_of_loadBytes href hmemLt hle hload
+  have hrcEq : (runFastInterp V bs1 bs2 n hPre hFit).1 =
+      UInt64.ofBitVec (expected bs1.data.toList bs2.data.toList n).1 := by
+    apply UInt64.eq_of_toBitVec_eq
+    have hr := congrArg Prod.fst hexp
+    simpa [u64_ofBitVec_toBitVec] using hr
+  apply Prod.ext hrcEq
+  have ho2 : (runFastInterp V bs1 bs2 n hPre hFit).2 = extractOut bs1.size bs2.size n mem' := hout
+  rw [ho2, houtEq]
+  have hr2 := congrArg Prod.snd hexp
+  simp only at hr2
+  rw [hr2]
+
+end LeanQbe.T.FastInterp
