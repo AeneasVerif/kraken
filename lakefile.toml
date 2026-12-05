@@ -240,6 +240,11 @@ name = "audit_axioms"
 root = "scripts.AuditAxioms"
 supportInterpreter = true
 
+# Standalone verified fuel-free FastInterp real-solver benchmark executable (`Verified6.ofSpec`).
+[[lean_exe]]
+name = "fastinterp_bench"
+root = "LeanQbe.T.FastInterp.BenchMain"
+
 # Kraken (same repository). Not in defaultTargets: build explicitly with
 # `lake build Kraken KrakenAArch64 ...` when needed.
 

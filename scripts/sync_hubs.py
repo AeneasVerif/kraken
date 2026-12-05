@@ -247,6 +247,15 @@ NONCORE_LOGIC_MODULES: frozenset[str] = frozenset(
         "LeanQbe.T.Logic.CanonicalEnv",
     }
 )
+# Standalone verified FastInterp benchmark executable root under `LeanQbe/T/` that imports
+# solver instances (`SolverInstances` / `Kissat` / `Wasm`). Routed to `LeanQbe.T.Examples.Hub`
+# instead of `LeanQbe.T.CoreHub` so `CoreHub` stays free of `Wasm.*` and `Examples.Kissat.*`
+# while preserving full `LeanQbe.lean` reachability (`_common.check_import_closures`).
+EXAMPLE_EXE_MODULES: frozenset[str] = frozenset(
+    {
+        "LeanQbe.T.FastInterp.BenchMain",
+    }
+)
 
 
 def classify_module(mod: str) -> str | None:
@@ -255,6 +264,8 @@ def classify_module(mod: str) -> str | None:
         return None
     if mod.startswith("LeanQbe.Claims."):
         return None
+    if mod in EXAMPLE_EXE_MODULES:
+        return "LeanQbe.T.Examples.Hub"
     if mod.startswith((
         "LeanQbe.T.Amd64.", *KISSAT_X64_PFX, *BITBLAST_X64_PFX, *ARISCA_X64_PFX,
         *VIBESAT_X64_PFX, *CEC_X64_PFX,

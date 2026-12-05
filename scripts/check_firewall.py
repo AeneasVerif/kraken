@@ -251,6 +251,15 @@ M1_DIRECT_EXEC_ROOTS: tuple[str, ...] = (
     "LeanQbe/T/Arm64/Isa.lean",
     "LeanQbe/T/Frontend/C0/Elab.lean",
 )
+# Narrow explicit allowlist solely for the verified fuel-free FastInterp benchmark executable:
+# `fastinterp_bench` (`LeanQbe.T.FastInterp.BenchMain`) MUST pass erased `ModuleOk`/`Spec6At`
+# proofs into `Verified6.ofSpec` so `VM.runSafe` executes fuel-free without `unsafe`.
+# ZERO relaxation for compiler/CLI/ISA roots in `M1_DIRECT_EXEC_ROOTS` or `*Cert*Elab*` modules.
+M1_VERIFIED_EXEC_ALLOWLIST: frozenset[str] = frozenset(
+    {
+        "LeanQbe/T/FastInterp/BenchMain.lean",
+    }
+)
 M1_EXTRA_CERT_ELAB_FILES: tuple[str, ...] = (
     "LeanQbe/T/MainCertSegStaged.lean",
     "LeanQbe/T/MainCertInline.lean",
@@ -1349,7 +1358,11 @@ def check_m1_exec_meta_firewall(
     cache: dict[Path, list[ImportStmt]],
 ) -> tuple[list[str], list[Violation]]:
     """M1: Executable-root zero-proof `metaTransTrace` firewall (walks private imports!)."""
-    exec_files = [rel for rel in M1_DIRECT_EXEC_ROOTS if (root / rel).is_file()]
+    exec_files = [
+        rel
+        for rel in M1_DIRECT_EXEC_ROOTS
+        if rel not in M1_VERIFIED_EXEC_ALLOWLIST and (root / rel).is_file()
+    ]
     cert_elab_set: set[str] = set()
     t_dir = root / "LeanQbe" / "T"
     if t_dir.is_dir():

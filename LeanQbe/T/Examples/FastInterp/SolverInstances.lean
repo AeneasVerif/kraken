@@ -12,11 +12,13 @@ public import LeanQbe.T.Examples.FastInterp.CecFiLemmas
 public import LeanQbe.T.Examples.FastInterp.KissatFiLemmas
 public import LeanQbe.T.Examples.FastInterp.BvFiLemmas
 public import LeanQbe.T.Examples.FastInterp.BvAriscaFiLemmas
+public import LeanQbe.T.Examples.FastInterp.CecHybridFiLemmas
+import LeanQbe.T.FlatLemmas
 
 /-!
 # Verified Base-0 FastInterp Solver Instances & Soundness Theorems (`FastInterp.SolverInstances`)
 
-Wires all six landed base-0 solver suites into `FastInterp.Entry` (`Spec6At` + `Verified6.ofSpec`)
+Wires all seven landed base-0 solver suites into `FastInterp.Entry` (`Spec6At` + `Verified6.ofSpec`)
 with runtime compilation (`hc : FastInterp.compile M = .ok P`, zero kernel evaluation of
 `compile`) and end-to-end `runFastInterpRc` / `runFastInterpWith` / `detOutcome` headline
 theorems (`<= std3`):
@@ -27,13 +29,17 @@ theorems (`<= std3`):
    `rc = 20 → ariscaCircuitProp` on the decoded AIGER payload + ART certificate.
 3. **CEC v2 & Front-Door** (`cecFi_verified6`, `cecFdFi_verified6`): `rc ∈ {20, 10, 0}`,
    `20 → MiterEquiv` / `FdStepEquiv`, `10 → MiterNonEquiv` / `FdStepSat`.
-4. **Kissat** (`kissatFi_verified6`, `kissatFiDual_verified6`): parametric over any closed
-   `KissatUnsatPkg` / `KissatDualPkg`; `rc = 20 → CNF.Unsat`, `10 → CNF.Sat` (dual), zero-copy
-   `runFastInterpWith`, and `detOutcome` equivalence.
+4. **Kissat** (`kissatFi_verified6`, `kissatFiDual_verified6`, `kissatFiDual_full_verified6`):
+   parametric over any closed `KissatUnsatPkg` / `KissatDualPkg` plus concrete `422`-fn
+   `kissatFiMod`; `rc = 20 → CNF.Unsat`, `10 → CNF.Sat` (dual), zero-copy `runFastInterpWith`,
+   and `detOutcome` equivalence.
 5. **Bitblast** (`bvFi_verified6`, `bvFi_verified6_pkg`): parametric & concrete `486`-fn
    `kbPlanLinkedMod kissatUnsatPkg`; `rc = 20 → BVProg.Unsat` + trivial-UNSAT liveness.
 6. **Bitblast+Arisca** (`bvAriscaFi_verified6`): parametric over any validated
    `pkg : AriscaWasmGuestPkg`; `rc = 20 → BVProg.Unsat`.
+7. **CEC v2 Hybrid + ARiSCA Wasm** (`cecHybFi_spec6At`, `cecHybFi_verified6`): parametric over any
+   validated `pkg : AriscaWasmGuestPkg`; `rc ∈ {20, 10, 0}`, `20 → MiterEquiv`,
+   `10 → MiterNonEquiv`.
 -/
 
 set_option autoImplicit false
@@ -56,6 +62,8 @@ open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Spec
 open LeanQbe.T.Examples.Cec.Proofs.Full
 open LeanQbe.T.Examples.Cec.KissatLink
+open LeanQbe.T.Examples.Cec.Src.HybModule
+open LeanQbe.T.Examples.Cec.HybLink
 open LeanQbe.T.Examples.Cec.FrontDoor.Src.Module
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec
 open LeanQbe.T.Examples.Cec.FrontDoor.Link
@@ -414,6 +422,42 @@ public theorem kissatFiDual_runFastInterpRc_sound (P : KissatDualPkg)
   · exact Or.inr (Or.inl (u64_eq_of_bv64 h10'))
   · exact Or.inr (Or.inr (u64_eq_of_bv64 h20'))
 
+private theorem fullSpecs_no_kissat_solve_fi :
+    !(fullSpecs.map SpecEntry.name).elem "kissat_solve_fi" = true := by
+  t_kernel_rfl
+
+/-- Freshness of `"kissat_solve_fi"` in the `421`-function `kissatDualPkg` (without unfolding
+`kissatModule`). -/
+public theorem kissatDualPkg_fresh_fi : "kissat_solve_fi" ∉ kissatDualPkg.mod.names := by
+  intro hm
+  change "kissat_solve_fi" ∈ kissatModule.fns.map Fn.name ++ kissatModule.externs.map Extern.name
+    at hm
+  rw [kissatModule_noExterns, List.map_nil, List.append_nil, ← fullSpecs_names] at hm
+  have h := fullSpecs_no_kissat_solve_fi
+  rw [List.elem_eq_true_of_mem hm] at h
+  cases h
+
+/-- Concrete `422`-function base-0 Kissat FastInterp module (`421`-fn `kissatModule` +
+`kissat_solve_fi`). -/
+@[expose] public def kissatFiMod : Module :=
+  kissatFiModOfDual kissatDualPkg
+
+/-- Concrete runtime-compiled dual SAT+UNSAT `Verified6` bundle for `422`-fn `kissatFiMod`. -/
+@[expose] public def kissatFiDual_full_verified6 {prog : Prog}
+    (hc : FastInterp.compile kissatFiMod = .ok prog) : Verified6 :=
+  kissatFiDual_verified6 kissatDualPkg rfl rfl rfl kissatDualPkg_fresh_fi hc
+
+/-- Concrete dual SAT+UNSAT soundness of `runFastInterpRc` on `422`-fn `kissatFiMod`. -/
+public theorem kissatFiDual_full_runFastInterpRc_sound {prog : Prog}
+    (hc : FastInterp.compile kissatFiMod = .ok prog)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    let rc := runFastInterpRc (kissatFiDual_full_verified6 hc) bs1 bs2 n trivial hFit
+    (rc = 0 ∨ rc = 10 ∨ rc = 20) ∧
+    (rc = 20 → ∃ cnf, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Unsat) ∧
+    (rc = 10 → ∃ cnf α, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Sat α) :=
+  kissatFiDual_runFastInterpRc_sound kissatDualPkg rfl rfl rfl kissatDualPkg_fresh_fi hc
+    bs1 bs2 n hFit
+
 /-! ## 5. Bitblast (`bvFiModOf (kbPlanLinkedMod pkg)`) -/
 
 /-- `Spec6At` contract for `bvFiModOf (kbPlanLinkedMod pkg)` (`486` fns, parametric in `pkg`). -/
@@ -516,5 +560,81 @@ public theorem bvAriscaFi_runFastInterpRc_eq_detOutcome (pkg : AriscaWasmGuestPk
     ((bvAriscaFiModOf_externs (baClosedMod pkg)).trans (baClosedMod_externs pkg))
     (bvAriscaFiModOf_entry_mem (baClosedMod pkg))
     (bvAriscaFi_spec6At pkg hFreshGuest) hc bs1 bs2 n trivial hFit
+
+/-! ## 7. CEC v2 Hybrid + ARiSCA Wasm (`cecHybFiClosedModOf pkg.topoMod cecHybPlanLinkedMod`) -/
+
+/-- `Spec6At` contract for `cecHybFiClosedModOf pkg.topoMod cecHybPlanLinkedMod`, parametric over
+any validated `pkg : AriscaWasmGuestPkg` with disjoint guest names. -/
+public theorem cecHybFi_spec6At (pkg : AriscaWasmGuestPkg)
+    (hDisjK : ∀ nm ∈ fullSpecs.map SpecEntry.name, nm ∉ pkg.topoMod.names)
+    (hDisjCec : ∀ nm ∈ cecHybModule.fns.map Fn.name, nm ∉ pkg.topoMod.names)
+    (hFreshGuest : "cec_hyb_check_fi" ∉ pkg.topoMod.names) :
+    Spec6At
+      (cecHybFiClosedEnvOf pkg.topoMod (Wasm.WasmSandboxEnvAny pkg.wm)
+        cecHybPlanLinkedMod cecHybPlanLinkedEnv)
+      (cecHybFiClosedModOf pkg.topoMod cecHybPlanLinkedMod)
+      cec_hyb_check_fi (fun _ _ _ => True) CecHybFiBase0Post := by
+  refine ⟨⟨rfl, rfl⟩, fun bs1 bs2 n _ hfit => ?_⟩
+  exact cec_hyb_check_fi_base0_wp pkg hDisjK hDisjCec hFreshGuest bs1 bs2 n hfit
+
+/-- Runtime-compiled `Verified6` bundle for
+`cecHybFiClosedModOf pkg.topoMod cecHybPlanLinkedMod`. -/
+@[expose] public def cecHybFi_verified6 (pkg : AriscaWasmGuestPkg)
+    (hDisjK : ∀ nm ∈ fullSpecs.map SpecEntry.name, nm ∉ pkg.topoMod.names)
+    (hDisjCec : ∀ nm ∈ cecHybModule.fns.map Fn.name, nm ∉ pkg.topoMod.names)
+    (hFreshGuest : "cec_hyb_check_fi" ∉ pkg.topoMod.names)
+    {P : Prog} (hc : FastInterp.compile (cecHybFiClosedModOf pkg.topoMod cecHybPlanLinkedMod) =
+      .ok P) : Verified6 :=
+  Verified6.ofSpec (cecHybFiMod_moduleOk pkg hDisjK hDisjCec hFreshGuest)
+    ((cecHybFiClosedModOf_externs pkg.topoMod cecHybPlanLinkedMod).trans pkg.externs_nil)
+    (cecHybFiClosedModOf_entry_mem pkg.topoMod cecHybPlanLinkedMod)
+    (cecHybFi_spec6At pkg hDisjK hDisjCec hFreshGuest) hc
+
+/-- End-to-end soundness of `runFastInterpRc` on
+`cecHybFiClosedModOf pkg.topoMod cecHybPlanLinkedMod`: `rc ∈ {20, 10, 0}`, `20 → MiterEquiv`,
+and `10 → MiterNonEquiv`. -/
+public theorem cecHybFi_runFastInterpRc_sound (pkg : AriscaWasmGuestPkg)
+    (hDisjK : ∀ nm ∈ fullSpecs.map SpecEntry.name, nm ∉ pkg.topoMod.names)
+    (hDisjCec : ∀ nm ∈ cecHybModule.fns.map Fn.name, nm ∉ pkg.topoMod.names)
+    (hFreshGuest : "cec_hyb_check_fi" ∉ pkg.topoMod.names)
+    {P : Prog} (hc : FastInterp.compile (cecHybFiClosedModOf pkg.topoMod cecHybPlanLinkedMod) =
+      .ok P)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    let rc := runFastInterpRc (cecHybFi_verified6 pkg hDisjK hDisjCec hFreshGuest hc)
+      bs1 bs2 n trivial hFit
+    (rc = 20 ∨ rc = 10 ∨ rc = 0) ∧
+    (rc = 20 → ∃ p : CecProb,
+      parseCecProb (FiHdr.payload bs1.data.toList) = some p ∧ MiterEquiv p.toMiter) ∧
+    (rc = 10 → ∃ p : CecProb,
+      parseCecProb (FiHdr.payload bs1.data.toList) = some p ∧ MiterNonEquiv p.toMiter) := by
+  intro rc
+  obtain ⟨_, _, _, _, ⟨hrcDom, h20, h10⟩, _⟩ :=
+    runFastInterpRc_post (cecHybFi_verified6 pkg hDisjK hDisjCec hFreshGuest hc)
+      bs1 bs2 n trivial hFit
+  refine ⟨?_, fun h => h20 (congrArg UInt64.toBitVec h),
+    fun h => h10 (congrArg UInt64.toBitVec h)⟩
+  rcases hrcDom with h20' | h10' | h0'
+  · exact Or.inl (u64_eq_of_bv64 h20')
+  · exact Or.inr (Or.inl (u64_eq_of_bv64 h10'))
+  · exact Or.inr (Or.inr (u64_eq_of_bv64 h0'))
+
+/-- Return-code agreement with `detOutcome` for
+`cecHybFiClosedModOf pkg.topoMod cecHybPlanLinkedMod`. -/
+public theorem cecHybFi_runFastInterpRc_eq_detOutcome (pkg : AriscaWasmGuestPkg)
+    (hDisjK : ∀ nm ∈ fullSpecs.map SpecEntry.name, nm ∉ pkg.topoMod.names)
+    (hDisjCec : ∀ nm ∈ cecHybModule.fns.map Fn.name, nm ∉ pkg.topoMod.names)
+    (hFreshGuest : "cec_hyb_check_fi" ∉ pkg.topoMod.names)
+    {P : Prog} (hc : FastInterp.compile (cecHybFiClosedModOf pkg.topoMod cecHybPlanLinkedMod) =
+      .ok P)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    (runFastInterpRc (cecHybFi_verified6 pkg hDisjK hDisjCec hFreshGuest hc)
+      bs1 bs2 n trivial hFit).toBitVec =
+      (detOutcome (cecHybFiClosedModOf pkg.topoMod cecHybPlanLinkedMod) cec_hyb_check_fi
+        (canonArgs bs1.size bs2.size n)
+        ((bs1.data.toList ++ bs2.data.toList ++ List.replicate n 0).At 0#64)).1.1 :=
+  runFastInterp_eq_detOutcome_of_spec (cecHybFiMod_moduleOk pkg hDisjK hDisjCec hFreshGuest)
+    ((cecHybFiClosedModOf_externs pkg.topoMod cecHybPlanLinkedMod).trans pkg.externs_nil)
+    (cecHybFiClosedModOf_entry_mem pkg.topoMod cecHybPlanLinkedMod)
+    (cecHybFi_spec6At pkg hDisjK hDisjCec hFreshGuest) hc bs1 bs2 n trivial hFit
 
 end LeanQbe.T.Examples.FastInterp

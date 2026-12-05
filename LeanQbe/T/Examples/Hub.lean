@@ -841,6 +841,7 @@ public import LeanQbe.T.Examples.Xed.Spec.MetaParser3
 public import LeanQbe.T.Examples.Xed.Spec.PatParser
 public import LeanQbe.T.Examples.Xed.Spec.PatTokParser
 public import LeanQbe.T.Examples.Xed.Summary
+public import LeanQbe.T.FastInterp.BenchMain
 
 set_option autoImplicit false
 
