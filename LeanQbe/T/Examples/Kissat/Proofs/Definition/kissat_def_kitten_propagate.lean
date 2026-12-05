@@ -49,7 +49,7 @@ public theorem kissat_def_kitten_propagate_wp_framed (Γ : Env) (Fr : Fa1Frame)
   have hmin : fidK6MinLen ≤ scr0.length := fidK6BufOk_min_len hok
   have hmv_lo : 256 ≤ (scr0[fkhMaxV]?.getD 0#32).toNat := fidK6BufOk_mv_lo hok
   have hmv_hi : (scr0[fkhMaxV]?.getD 0#32).toNat ≤ 8192 := fidK6BufOk_mv_hi hok
-  have hfit : 4224 + 45 * (scr0[fkhMaxV]?.getD 0#32).toNat + (scr0[fkhAcap]?.getD 0#32).toNat ≤
+  have hfit : 4224 + 47 * (scr0[fkhMaxV]?.getD 0#32).toNat + (scr0[fkhAcap]?.getD 0#32).toNat ≤
       scr0.length := fidK6BufOk_fit hok
   have hcap_lt : scr0.length < 2 ^ 30 := fidK6BufOk_len_lt hok
   have hnc_le : (scr0[fkhNc]?.getD 0#32).toNat ≤ 4 * (scr0[fkhMaxV]?.getD 0#32).toNat :=
@@ -72,7 +72,7 @@ public theorem kissat_def_kitten_propagate_wp_framed (Γ : Env) (Fr : Fa1Frame)
   rw [hmv_eq] at hmv_lo hmv_hi hfit hnc_le
   rw [hac_eq] at hfit
   rw [hnc_eq] at hnc_le
-  have hbge : 4224 + 45 * mv.toNat ≤ scr0.length := by omega
+  have hbge : 4224 + 47 * mv.toNat ≤ scr0.length := by omega
   have hret_noop : Q (4294967295#32, ()) m0 :=
     hQ 4294967295#32 scr0 m0 hok rfl (fun _ _ => rfl) (fun _ _ _ => rfl)
       (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) hm0

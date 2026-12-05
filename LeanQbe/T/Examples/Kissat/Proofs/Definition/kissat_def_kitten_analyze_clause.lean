@@ -159,7 +159,7 @@ private theorem anaCl_vlvl0_wp (Γ : Env) (h : FullHdr) (hp : BitVec 64) (R : Me
     (Q : Post []) (X : XPost) (scr scr_in : List (BitVec 32))
     (mv nv clvl l v vlvl : BitVec 32) (ma : Mem 64) (Jstep : Cont [])
     (hmv_hi : mv.toNat ≤ 8192) (hnv_le : nv.toNat ≤ mv.toNat)
-    (hbase : 4224 + 45 * mv.toNat ≤ scr.length) (hv_lt : v.toNat < nv.toNat)
+    (hbase : 4224 + 47 * mv.toNat ≤ scr.length) (hv_lt : v.toNat < nv.toNat)
     (hka : AnaClKeep scr mv.toNat scr_in)
     (hma : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr_in ⋆ R) ma)
     (hJstep : ∀ mj, (∃ scrb : List (BitVec 32), AnaClKeep scr mv.toNat scrb ∧
@@ -263,7 +263,7 @@ private def anaClLoopExpr (pScr : BitVec 64)
   let o_ana := 4224#32 + 7#32 * mv
   let o_kl := 4224#32 + 8#32 * mv
   let o_res := 4224#32 + 43#32 * mv
-  let o_arena := 4224#32 + 45#32 * mv
+  let o_arena := 4224#32 + 47#32 * mv
   Expr.group (sig := [[i32]]) (fun Js => Blocks.cons (fun p =>
     Expr.let_ { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool (by decide),
                 args := (Arg.var p.fst, Arg.var sz, ()) } fun p_1 =>
@@ -324,8 +324,8 @@ private theorem anaCl_loop_wp (Γ : Env) (h : FullHdr) (hp : BitVec 64) (R : Mem
     (mv nv clvl off sz skip_v acap : BitVec 32) (m1 : Mem 64)
     (hmv_lo : 256 ≤ mv.toNat) (hmv_hi : mv.toNat ≤ 8192) (hnv_le : nv.toNat ≤ mv.toNat)
     (hsz_le : sz.toNat ≤ 65535) (hos_le : off.toNat + sz.toNat ≤ acap.toNat)
-    (hfit : 4224 + 45 * mv.toNat + acap.toNat ≤ scr.length)
-    (hbase : 4224 + 45 * mv.toNat ≤ scr.length) (hlt30 : scr.length < 2 ^ 30)
+    (hfit : 4224 + 47 * mv.toNat + acap.toNat ≤ scr.length)
+    (hbase : 4224 + 47 * mv.toNat ≤ scr.length) (hlt30 : scr.length < 2 ^ 30)
     (hk1 : AnaClKeep scr mv.toNat scr1)
     (hm1 : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr1 ⋆ R) m1)
     (hQ_fin : ∀ (scrl : List (BitVec 32)) (ml : Mem 64),
@@ -356,12 +356,12 @@ private theorem anaCl_loop_wp (Γ : Env) (h : FullHdr) (hp : BitVec 64) (R : Mem
         · ftactic =>
             have hi_lt : i.toNat < sz.toNat := by assumption
             have hi1 : (i + 1#32).toNat = i.toNat + 1 := fa1_bv32_add1 (by omega)
-            have har_n : (4224#32 + 45#32 * mv + off + i).toNat =
-                4224 + 45 * mv.toNat + off.toNat + i.toNat :=
+            have har_n : (4224#32 + 47#32 * mv + off + i).toNat =
+                4224 + 47 * mv.toNat + off.toNat + i.toNat :=
               fa1_k6_off_add2 mv off i hmv_hi (by decide) (by omega)
-            have har_lt : (4224#32 + 45#32 * mv + off + i).toNat < scrl.length := by
+            have har_lt : (4224#32 + 47#32 * mv + off + i).toNat < scrl.length := by
               rw [hll, har_n]; omega
-            let l := scrl[(4224#32 + 45#32 * mv + off + i).toNat]'har_lt
+            let l := scrl[(4224#32 + 47#32 * mv + off + i).toNat]'har_lt
             let v := l >>> 1#32
             refine wp_join0 invA
               (fun _ mj ⟨scrj, hkj, hmj⟩ => by
@@ -375,16 +375,16 @@ private theorem anaCl_loop_wp (Γ : Env) (h : FullHdr) (hp : BitVec 64) (R : Mem
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  have har_mod : (4224 + 45 % 2 ^ 32 * mv.toNat + off.toNat + i.toNat) % 2 ^ 32 =
-                      (4224#32 + 45#32 * mv + off + i).toNat := by
+                  have har_mod : (4224 + 47 % 2 ^ 32 * mv.toNat + off.toNat + i.toNat) % 2 ^ 32 =
+                      (4224#32 + 47#32 * mv + off + i).toNat := by
                     rw [har_n]; apply Nat.mod_eq_of_lt; omega
-                  have hget_l : scrl[(4224 + 45 % 2 ^ 32 * mv.toNat + off.toNat + i.toNat) %
+                  have hget_l : scrl[(4224 + 47 % 2 ^ 32 * mv.toNat + off.toNat + i.toNat) %
                         2 ^ 32]'(by rw [har_mod]; exact har_lt) = l := by
                     rw [← Option.some_inj,
                       ← List.getElem?_eq_getElem (by rw [har_mod]; exact har_lt),
                       har_mod, List.getElem?_eq_getElem har_lt]
                   have hv_lt : v.toNat < nv.toNat := by
-                    have hhc : (scrl[(4224 + 45 % 2 ^ 32 * mv.toNat + off.toNat + i.toNat) %
+                    have hhc : (scrl[(4224 + 47 % 2 ^ 32 * mv.toNat + off.toNat + i.toNat) %
                           2 ^ 32]'(by rw [har_mod]; exact har_lt) >>> 1#32).toNat < nv.toNat := by
                       assumption
                     rw [hget_l] at hhc; exact hhc
@@ -438,7 +438,7 @@ public theorem kissat_def_kitten_analyze_clause_wp (Γ : Env) :
   rintro ⟨hp, cid, skip_v, ⟨⟩⟩ m Q X ⟨h, scr, R, hok, hm, hQ⟩
   have hmv_lo : 256 ≤ (scr[fkhMaxV]?.getD 0#32).toNat := fidK6BufOk_mv_lo hok
   have hmv_hi : (scr[fkhMaxV]?.getD 0#32).toNat ≤ 8192 := fidK6BufOk_mv_hi hok
-  have hfit : 4224 + 45 * (scr[fkhMaxV]?.getD 0#32).toNat + (scr[fkhAcap]?.getD 0#32).toNat ≤
+  have hfit : 4224 + 47 * (scr[fkhMaxV]?.getD 0#32).toNat + (scr[fkhAcap]?.getD 0#32).toNat ≤
       scr.length := fidK6BufOk_fit hok
   have hlt30 : scr.length < 2 ^ 30 := fidK6BufOk_len_lt hok
   have hnc_le : (scr[fkhNc]?.getD 0#32).toNat ≤ 4 * (scr[fkhMaxV]?.getD 0#32).toNat :=
@@ -496,7 +496,7 @@ public theorem kissat_def_kitten_analyze_clause_wp (Γ : Env) :
           dsimp only [cm]; congr 1; exact hcm_n.symm
         rw [hoff_eq, hcm_eq] at hcl_ok
         have hos_le : off.toNat + sz.toNat ≤ acap.toNat := hcl_ok.1
-        have hbase : 4224 + 45 * mv.toNat ≤ scr.length := by omega
+        have hbase : 4224 + 47 * mv.toNat ≤ scr.length := by omega
         have hQ_fin : ∀ (scrl : List (BitVec 32)) (ml : Mem 64),
             scrl.length = scr.length → AnaClKeep scr mv.toNat scrl →
             (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrl ⋆ R) ml → Q () ml := by

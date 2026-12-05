@@ -56,7 +56,7 @@ public abbrev SolveFrame :=
       ∀ (scr' : List (BitVec 32)) (m' : Mem 64),
         scr'.length = scr.length →
         (∀ idx < scr.length,
-          (idx < 4195 ∨ (4199 ≤ idx ∧ idx < 4224) ∨
+          (idx < 4195 ∨ (4199 ≤ idx ∧ idx < 4202) ∨ (4203 ≤ idx ∧ idx < 4224) ∨
             (4224 + 2 * mv ≤ idx ∧ idx < 4224 + 9 * mv) ∨ 4224 + 11 * mv ≤ idx) →
           scr'[idx]? = scr[idx]?) →
         (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ Fr ⋆ R) m' → Q () m'
@@ -129,6 +129,7 @@ public abbrev SolveFrame :=
         (scr[fkhOrigNc]?.getD 0#32).toNat ≤ (scr'[fkhNc]?.getD 0#32).toNat →
         (∀ cid < (scr[fkhOrigNc]?.getD 0#32).toNat,
           scr'[4224 + 37 * mv + cid]? = scr[4224 + 37 * mv + cid]?) →
+        scr'[fkhNv]? = scr[fkhNv]? →
         fuel'.toNat ≤ h.fuel.toNat →
         (Eq (h'.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ Fr ⋆ R) m' →
         Q (r, ()) m'
@@ -164,8 +165,8 @@ public theorem solve_canon_le_with :
     defKittenSolveSpec.Le (defKittenSolveSpecWith (fun _ _ _ _ => True)) := by
   rintro ⟨hp, tl, ⟨⟩⟩ m Q X ⟨h, scr, R, hok, hnc, hm, hQ⟩
   refine ⟨h, scr, emp, R, trivial, hok, hnc, by simpa only [sep_emp, sep_assoc] using hm,
-    fun r scr' fl' m' h1 h2 h3 h4 h5 h6 h7 h8 hm' =>
-      hQ r scr' fl' m' h1 h2 h3 h4 h5 h6 h7 h8 (by simpa only [sep_emp, sep_assoc] using hm')⟩
+    fun r scr' fl' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 hm' =>
+      hQ r scr' fl' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 (by simpa only [sep_emp, sep_assoc] using hm')⟩
 
 /-! ## 2. Call-Site & Store-Step Helpers -/
 
@@ -290,7 +291,7 @@ public theorem solve_call_analyze {Γ : Env} {P : SolveFrame} {hp : BitVec 64} {
 @[expose] public def solveUnitLoopExpr (pScr hp : BitVec 64)
     (mv nv nc acap nuni : BitVec 32) (cont : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   let o_vals2 : BitVec 32 := 4224 + 9 * mv; let o_off : BitVec 32 := 4224 + 29 * mv
-  let o_uni : BitVec 32 := 4224 + 41 * mv; let o_ar : BitVec 32 := 4224 + 45 * mv
+  let o_uni : BitVec 32 := 4224 + 41 * mv; let o_ar : BitVec 32 := 4224 + 47 * mv
   Expr.group (sig := [[i32]]) (fun Js => Blocks.cons (fun p_47 =>
    Expr.let_ { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool (by decide),
                args := (Arg.var p_47.fst, Arg.var nuni, ()) } fun p_48 =>
@@ -345,7 +346,7 @@ public theorem solve_unit_loop_wp {Γ : Env} {P : SolveFrame} {hp : BitVec 64} {
     (hmv_lo : 256 ≤ mv.toNat) (hmv_hi : mv.toNat ≤ 8192)
     (hnv_le : nv.toNat ≤ mv.toNat) (hnc_le : nc.toNat ≤ 4 * mv.toNat)
     (hnuni_le : nuni.toNat ≤ 2 * mv.toNat)
-    (hfit : 4224 + 45 * mv.toNat + acap.toNat ≤ scr0.length)
+    (hfit : 4224 + 47 * mv.toNat + acap.toNat ≤ scr0.length)
     (hlt_cap : scr0.length < 2 ^ 30)
     (hnc_in : scr_in[fkhNc]? = some nc) (hac_in : scr_in[fkhAcap]? = some acap)
     (hk_in : FidSolveInv scr0 (scr0[fkhMaxV]?.getD 0#32).toNat
@@ -522,7 +523,7 @@ private theorem solve_scan_heap_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr}
     {Fr R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {J_exit : Cont [i32, i32, i32]}
     {scr : List (BitVec 32)} {mv nv miss start : BitVec 32} {m_in : Mem 64}
     (hmv_hi : mv.toNat ≤ 8192) (hnv_le : nv.toNat ≤ mv.toNat)
-    (hlen : 4224 + 45 * mv.toNat ≤ scr.length)
+    (hlen : 4224 + 47 * mv.toNat ≤ scr.length)
     (hm : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆ Fr ⋆ R) m_in)
     (hmiss : miss = 4294967295#32)
     (hJ : ∀ cur best cnt, (best ≠ 4294967295#32 → best.toNat < nv.toNat) →
@@ -571,7 +572,7 @@ public theorem solve_pick_wp {Γ : Env} {P : SolveFrame} {hp : BitVec 64} {h : F
       J_main (confl, ()) mb) :
     wp Γ Q X (solvePickExpr J_main h.scratch_buf hp mv nv cur0) ma := by
   have hmv_s : scra[fkhMaxV]?.getD 0#32 = mv := by rw [hka.2.2.2.2.1, hmv_eq]
-  have hlen_scr : 4224 + 45 * mv.toNat ≤ scra.length := by
+  have hlen_scr : 4224 + 47 * mv.toNat ≤ scra.length := by
     have := hka.1.2.2.1; rw [hmv_s] at this; omega
   dsimp only [solvePickExpr, solveScrOffPtr, solveScrImmPtr, solveScrPtr]
   refine wp_join_state_pure (ts := [i32, i32, i32]) (α := BitVec 32 × BitVec 32 × BitVec 32)

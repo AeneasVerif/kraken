@@ -332,6 +332,13 @@ structure DefGatesM8Bounds (h : FullHdr) : Prop where
   wlen_le : h.wlen.toNat ≤ h.wcap.toNat
   m8_cap : m8MinCap ≤ h.scratch_cap.toNat
 
+/-- Non-overlapping arena clause-body invariant for non-binary occurrence entries in
+`scr[0 ..< np)` and `scr[m8NegOff ..< m8NegOff + nn)`. -/
+@[expose] def DefNonBinDisjoint (scr ar : List (BitVec 32)) (np nn : Nat) : Prop :=
+  ∀ cr, ScrMaskNonBinBoth scr np nn cr →
+    ¬ ScrMaskNonBinBoth scr np nn (cr + 2) ∧
+    ∀ k < (ar[cr + 2]?.getD 0#32).toNat, ¬ ScrMaskNonBinBoth scr np nn (cr + 3 + k)
+
 /-- Single witness-free transition performed by V2 `kissat_find_gates` / `kissat_find_gates_dir`:
 either a `DefUnitStep F true` transition or a `bve_elim_clause` step marking non-binary
 occurrence clauses from `scr0` garbage and updating `flags`/`work_stk1`/`sim_sig`/heap length. -/

@@ -46,6 +46,17 @@ structure KittenAssignPost (E : KittenSub) (P : (Nat → Bool) → Prop)
   lvl_old : ∀ v < ks.nv.toNat, v ≠ (lit >>> 1).toNat → ks'.lvlArr[v]? = ks.lvlArr[v]?
   lvl_new : ks'.lvlArr[(lit >>> 1).toNat]? = some ks.lvl
   rsn_old : ∀ v < ks.nv.toNat, v ≠ (lit >>> 1).toNat → ks'.rsn[v]? = ks.rsn[v]?
+  prop_pres : KittenPropPreserved ks ks'
+  whead_eq : ks'.whead = ks.whead
+  wnext_eq : ks'.wnext = ks.wnext
+  wblit_eq : ks'.wblit = ks.wblit
+  wtail_eq : ks'.wtail = ks.wtail
+  vals_eq : ks'.vals = (ks.vals.set lit.toNat 1#8).set (lit ^^^ 1#32).toNat 2#8
+  rsn_new_ne : rsn ≠ 0xFFFFFFFF#32 → ks'.rsn[(lit >>> 1).toNat]?.getD 0#32 ≠ 0xFFFFFFFF#32
+  clOff_old : ∀ c < ks.nc.toNat, ks'.clOff[c]? = ks.clOff[c]?
+  clSz_old : ∀ c < ks.nc.toNat, ks'.clSz[c]? = ks.clSz[c]?
+  arena_old : ∀ j < ks.alen.toNat, ks'.arena[j]? = ks.arena[j]?
+  nunits_ge : (ks.hdrTail[4]?.getD 0#32).toNat ≤ (ks'.hdrTail[4]?.getD 0#32).toNat
 
 /-- `FullMem`-free contract for `kitten_assign(k, lit, rsn_cid)`. -/
 @[expose] def kittenAssignSpec : Spec [i64, i32, i32] [] :=
@@ -55,6 +66,9 @@ structure KittenAssignPost (E : KittenSub) (P : (Nat → Bool) → Prop)
       ks.max_v = E.mv32 ∧
       lit.toNat < 2 * ks.nv.toNat ∧ ks.trl_end.toNat < ks.nv.toNat ∧
       ks.vals[lit.toNat]? = some 0#8 ∧
+      (ks.lvl = 0#32 → rsn = 0xFFFFFFFF#32 → kittenSemEntails P [lit.toNat]) ∧
+      (0 < ks.lvl.toNat → rsn = 0xFFFFFFFF#32 →
+        ∀ i < ks.trl_end.toNat, ks.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32 ≠ ks.lvl) ∧
       (rsn = 0xFFFFFFFF#32 ∨
         (rsn.toNat < ks.nc.toNat ∧
          (∀ x ∈ kittenClauseLits ks rsn.toNat, x = lit.toNat ∨ ks.vals[x]? = some 2#8) ∧

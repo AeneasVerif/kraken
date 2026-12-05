@@ -50,7 +50,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oAna)) ks.ana ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oKl)) ks.kl ⋆
-  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oAssump)) ks.assump
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oAssump)) ks.assump ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units
 
 @[expose, reducible] public def K1FlipMem (E : KittenSub) (kPtr : BitVec 64)
     (ks : KittenState) (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -62,8 +63,9 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
             (kittenInterleave ks.wnext ks.wblit) ⋆
             (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
               (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
-                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
-                  (kittenFlipRest E kPtr ks ⋆ R))))))))
+                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks.wtail ⋆
+                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
+                    (kittenFlipRest E kPtr ks ⋆ R)))))))))
 
 public theorem k1f_pull1 {A0 A1 R : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ R)) = (A1 ⋆ (A0 ⋆ R)) := by
@@ -81,23 +83,35 @@ public theorem k1f_pull4 {A0 A1 A2 A3 A4 R : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R))))) = (A4 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R))))) := by
   rw [k1f_pull2 (A0 := A2), k1f_pull2]
 
-private theorem k1f_pull_wh_wl {A0 A1 A2 A3 A4 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R))))) = (A3 ⋆ (A4 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ R))))) := by
-  rw [k1f_pull4, k1f_pull4 (A0 := A4)]
-
-private theorem k1f_pull_v_wl {A0 A1 A2 A3 A4 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R))))) = (A2 ⋆ (A4 ⋆ (A0 ⋆ (A1 ⋆ (A3 ⋆ R))))) := by
-  rw [k1f_pull4, k1f_pull3 (A0 := A4)]
-
 private theorem k1f_pull7 {A0 A1 A2 A3 A4 A5 A6 A7 R : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R)))))))) =
       (A7 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ R)))))))) := by
   rw [k1f_pull4 (A0 := A3), k1f_pull2 (A0 := A1), k1f_pull1]
 
+private theorem k1f_pull8 {A0 A1 A2 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop} :
+    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
+      (A8 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R))))))))) := by
+  rw [k1f_pull7 (A0 := A1), k1f_pull1]
+
 private theorem k1f_pull9 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 R : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ R)))))))))) =
       (A9 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R)))))))))) := by
   rw [k1f_pull4 (A0 := A5), k1f_pull4 (A0 := A1), k1f_pull1]
+
+private theorem k1f_pull10 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 R : Mem 64 → Prop} :
+    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆ R))))))))))) =
+      (A10 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ R))))))))))) := by
+  rw [k1f_pull9 (A0 := A1), k1f_pull1]
+
+private theorem k1f_pull5 {A0 A1 A2 A3 A4 A5 R : Mem 64 → Prop} :
+    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ R)))))) =
+      (A5 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R)))))) := by
+  rw [k1f_pull4 (A0 := A1), k1f_pull1]
+
+private theorem k1f_pull_wh_wl_wt {A0 A1 A2 A3 A4 A5 A6 A7 R : Mem 64 → Prop} :
+    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R)))))))) =
+      (A3 ⋆ (A4 ⋆ (A7 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A5 ⋆ (A6 ⋆ R)))))))) := by
+  rw [k1f_pull7, k1f_pull5 (A0 := A7), k1f_pull5 (A0 := A4)]
 
 public theorem kittenMem_eq_flip_fr (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (R : Mem 64 → Prop) :
@@ -110,6 +124,7 @@ public theorem kittenMem_eq_flip_fr (E : KittenSub) (kPtr : BitVec 64) (ks : Kit
   congr 1; rw [k1f_pull9]
   congr 1; rw [k1f_pull9]
   congr 1; rw [k1f_pull9]
+  congr 1; rw [k1f_pull10]
 
 public theorem k1_flip_post_sep_in (E A K R : Mem 64 → Prop) :
     ((E ⋆ (A ⋆ K)) ⋆ R) = (K ⋆ (A ⋆ (E ⋆ R))) := by
@@ -355,6 +370,142 @@ public theorem k1_flip_break {Γ : Env} {Q : Post [.bool]} {X : XPost}
         (Expr.jump B2 (Arg.var p_98.fst, Arg.imm 4294967295, Arg.imm 0, ()))) Blocks.nil)
     fun Js => Expr.jump Js.fst (Arg.imm 2, ())
 
+@[expose, reducible] public def k1FlipTailWalkExpr
+    (B : Cont [i32, i32, i64, i64, Ty.bool]) (E : KittenSub) (kPtr : BitVec 64)
+    (w prev nxt : BitVec 32) (visits ticks : BitVec 64) : Expr Val Cont [.bool] :=
+  Expr.group (sig := [[i64, i32]])
+    (fun Js_3 => Blocks.cons (fun p =>
+      Expr.let_
+        { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool rfl,
+          args := (Arg.var p.snd.fst, Arg.imm 4294967295, ()) } fun p_91 =>
+      Expr.jnz (Arg.var p_91.fst)
+        (Expr.let_
+           { sig := [i64, i64], code := OpCode.add i64,
+             args := (Arg.var p.fst, Arg.imm 1, ()) } fun p_92 =>
+        Expr.let_
+          { sig := [i32, i32], code := OpCode.shl i32,
+            args := (Arg.var p.snd.fst, Arg.imm 1, ()) } fun p =>
+        Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) }
+          fun p =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.mul i64,
+            args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.add i64,
+            args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWLink)), Arg.var p.fst, ()) }
+          fun p =>
+        Expr.load i32 (Arg.var p.fst) fun ld =>
+        Expr.jump Js_3.fst (Arg.var p_92.fst, Arg.var ld, ()))
+        (Expr.jump B (Arg.var w, Arg.var prev, Arg.var p.fst, Arg.var ticks,
+          Arg.imm false, ()))) Blocks.nil)
+    fun Js => Expr.jump Js.fst (Arg.var visits, Arg.var nxt, ())
+
+public theorem k1_flip_tail_walk {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {E : KittenSub} {kPtr : BitVec 64} {ksW : KittenState}
+    {w prev nxt : BitVec 32} {visits ticks : BitVec 64} {todo' : List Nat}
+    {Rfr : Mem 64 → Prop} {m : Mem 64}
+    (B : Cont [i32, i32, i64, i64, Ty.bool])
+    (hE : E.Valid) (hshW : ksW.ShapesOk E)
+    (htail : KittenWChain ksW.wnext nxt todo')
+    (hm : K1FlipMem E kPtr ksW Rfr m)
+    (hB : ∀ vis' : BitVec 64, B (w, prev, vis', ticks, false, ()) m) :
+    wp Γ Q X (k1FlipTailWalkExpr B E kPtr w prev nxt visits ticks) m := by
+  have hmc := kittenSub_maxCl_bounds hE
+  have hwl_eq : ksW.wnext.length = ksW.wblit.length := hshW.wnext_len.trans hshW.wblit_len.symm
+  dsimp only [k1FlipTailWalkExpr]
+  refine wp_while_state (ts := [i64, i32]) (α := BitVec 64 × BitVec 32 × List Nat)
+    (fun s => (s.1, s.2.1, ())) (fun s => s.2.2.length)
+    (fun s m' => m' = m ∧ KittenWChain ksW.wnext s.2.1 s.2.2) ?_ ?_
+  · intro L hL
+    exact wp_jump_state (proj := fun s : BitVec 64 × BitVec 32 × List Nat => (s.1, s.2.1, ()))
+      (visits, nxt, todo') rfl (hL _ m ⟨rfl, htail⟩)
+  · rintro L ⟨vis, rw0, rem⟩ m1 ⟨rfl, hwc⟩ ih
+    rw [Blocks.get_here]; dsimp only at hwc ⊢
+    sym =>
+      fstep; fstep
+      · ftactic =>
+          have hrw_ne : rw0 ≠ 0xFFFFFFFF#32 := by assumption
+          obtain ⟨u, rem', hu_len, rfl, rfl, hwc'⟩ := k1_wchain_getElem_of_eq hwc hrw_ne
+          have hshl : (BitVec.ofNat 32 u <<< (1 : Nat)).toNat = 2 * u := by
+            rw [hshW.wnext_len] at hu_len; grind
+          have hwl_lt : (BitVec.ofNat 32 u <<< (1 : Nat)).toNat <
+              (kittenInterleave ksW.wnext ksW.wblit).length := by
+            rw [kittenInterleave_length hwl_eq, hshl]; omega
+          rw [k1f_pull4] at hm
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              have hld : (kittenInterleave ksW.wnext ksW.wblit)[
+                  (BitVec.ofNat 32 u <<< (1 : Nat)).toNat]'hwl_lt =
+                  ksW.wnext[u]'hu_len := by
+                simp only [hshl]; exact kittenInterleave_getElem_even hwl_eq hu_len
+              change L (vis + 1#64, (kittenInterleave ksW.wnext ksW.wblit)[
+                (BitVec.ofNat 32 u <<< (1 : Nat)).toNat]'hwl_lt, ()) m1
+              rw [hld]
+              exact ih (vis + 1#64, ksW.wnext[u]'hu_len, rem') m1 (by simp) ⟨rfl, hwc'⟩
+      · ftactic => exact hB vis
+
+private theorem k1f_flatten_nodup_disj {α : Type} :
+    ∀ {xs : List (List α)}, xs.flatten.Nodup →
+      ∀ i j (hi : i < xs.length) (hj : j < xs.length), i ≠ j →
+        ∀ a ∈ xs[i]'hi, a ∉ xs[j]'hj
+  | [], _, _, _, hi, _, _, _, _ => absurd hi (Nat.not_lt_zero _)
+  | c :: cs, hnd, i, j, hi, hj, hne, a, ha => by
+    rw [List.flatten_cons, List.nodup_append] at hnd
+    cases i with
+    | zero =>
+      cases j with
+      | zero => exact absurd rfl hne
+      | succ j' =>
+        intro haj
+        exact hnd.2.2 a ha a (List.mem_flatten.mpr ⟨cs[j']'(Nat.lt_of_succ_lt_succ hj),
+          List.getElem_mem _, haj⟩) rfl
+    | succ i' =>
+      cases j with
+      | zero =>
+        intro haj
+        exact hnd.2.2 a haj a (List.mem_flatten.mpr ⟨cs[i']'(Nat.lt_of_succ_lt_succ hi),
+          List.getElem_mem _, ha⟩) rfl
+      | succ j' =>
+        exact k1f_flatten_nodup_disj hnd.2.1 i' j' (Nat.lt_of_succ_lt_succ hi)
+          (Nat.lt_of_succ_lt_succ hj) (fun h => hne (congrArg Nat.succ h)) a ha
+
+private theorem k1_flip_wtail_ne_of_cursor {E : KittenSub} {ksW : KittenState}
+    {lit w prev repl : BitVec 32} {chains : List (List Nat)} {wslot : Nat → Nat}
+    {done todo' : List Nat}
+    (hE : E.Valid) (hshW : ksW.ShapesOk E)
+    (hwc : K1WChainCursor ksW lit.toNat chains wslot done (w.toNat :: todo') prev w)
+    (hlit_lt : lit.toNat < 2 * ksW.nv.toNat) (hrepl_lt : repl.toNat < 2 * ksW.nv.toNat)
+    (hrepl_ne : repl.toNat ≠ lit.toNat)
+    (htl_ne : ksW.wtail[repl.toNat]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32) :
+    let tl := ksW.wtail[repl.toNat]?.getD 0xFFFFFFFF#32
+    tl.toNat < ksW.wnext.length ∧ tl.toNat ≠ w.toNat := by
+  intro tl
+  have hmc := kittenSub_maxCl_bounds hE
+  have hlast := (hwc.chains_wc repl.toNat hrepl_lt).2
+  cases hgl : (chains[repl.toNat]?.getD []).getLast? with
+  | none => rw [hgl] at hlast; exact absurd hlast htl_ne
+  | some u =>
+    have hu_mem : u ∈ chains[repl.toNat]?.getD [] := List.mem_of_getLast? hgl
+    have hu_lt : u < ksW.wnext.length :=
+      k1_wchain_lt_length (hwc.chains_wc repl.toNat hrepl_lt).1 u hu_mem
+    have hwn_32 : ksW.wnext.length < 2 ^ 32 := by rw [hshW.wnext_len]; omega
+    have htl_eq : tl = BitVec.ofNat 32 u := by dsimp only [tl]; rw [hlast, hgl]
+    have htl_to : tl.toNat = u := by
+      rw [htl_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hu_lt hwn_32)]
+    refine ⟨htl_to ▸ hu_lt, ?_⟩
+    rw [htl_to]
+    have hl_ch : lit.toNat < chains.length := by rw [hwc.len_eq]; exact hlit_lt
+    have hr_ch : repl.toNat < chains.length := by rw [hwc.len_eq]; exact hrepl_lt
+    have hu_in_r : u ∈ chains[repl.toNat]'hr_ch := by
+      simpa [List.getElem?_eq_getElem hr_ch] using hu_mem
+    have hw_in_l : w.toNat ∈ chains[lit.toNat]'hl_ch := by
+      have hc := hwc.chain_l
+      rw [List.getElem?_eq_getElem hl_ch, Option.getD_some] at hc
+      rw [hc]; exact List.mem_append_right _ List.mem_cons_self
+    exact fun h => k1f_flatten_nodup_disj hwc.nodup repl.toNat lit.toNat hr_ch hl_ch hrepl_ne
+      u hu_in_r (h ▸ hw_in_l)
+
 private theorem k1_flip_scan {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64} {ksW : KittenState}
     {lit w off sz : BitVec 32} {Rfr : Mem 64 → Prop} {m : Mem 64}
@@ -362,14 +513,14 @@ private theorem k1_flip_scan {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hE : E.Valid) (hinvW : KittenInv E.cap P ksW) (w_mv : ksW.max_v = E.mv32)
     (hw0_nc : w.toNat / 2 < ksW.nc.toNat)
     (hoff : off = ksW.clOff[w.toNat / 2]?.getD 0#32)
-    (hsz : sz = ksW.clSz[w.toNat / 2]?.getD 0#32)
+    (hsz : sz = (ksW.clSz[w.toNat / 2]?.getD 0#32) &&& 0x3FFF#32)
     (hsz_ge : 2 ≤ kittenClauseSize ksW (w.toNat / 2))
     (har_ok : ∀ idx < kittenClauseSize ksW (w.toNat / 2),
       kittenClauseOff ksW (w.toNat / 2) + idx < E.acap ∧
       (ksW.arena[kittenClauseOff ksW (w.toNat / 2) + idx]?.getD 0#32).toNat < 2 * ksW.nv.toNat)
     (hm : K1FlipMem E kPtr ksW Rfr m)
     (hB2 : ∀ b m', (m' = m ∧ (b.2.1 = 0xFFFFFFFF#32 ∨
-      (2 ≤ b.2.1.toNat ∧ b.2.1.toNat < (ksW.clSz[w.toNat / 2]?.getD 0#32).toNat ∧
+      (2 ≤ b.2.1.toNat ∧ b.2.1.toNat < kittenClauseSize ksW (w.toNat / 2) ∧
         b.2.2.1 = ksW.arena[(ksW.clOff[w.toNat / 2]?.getD 0#32).toNat + b.2.1.toNat]?.getD 0#32 ∧
         b.2.2.1 ≠ lit ∧ ksW.vals[b.2.2.1.toNat]? = some 1#8))) → B2 b m') :
     wp Γ Q X (k1FlipScanExpr B2 E kPtr lit off sz) m := by
@@ -378,12 +529,11 @@ private theorem k1_flip_scan {Γ : Env} {Q : Post [.bool]} {X : XPost}
   have hshW := kittenInv_shapes_at hE hinvW w_mv
   have hclW := kittenInv_clauses_at hE hinvW w_mv
   have hnvW := hclW.nv_le; have hncW := hclW.nc_le
-  have hcid_co : w.toNat / 2 < ksW.clOff.length := by rw [hshW.clOff_len]; omega
-  have hcid_cs : w.toNat / 2 < ksW.clSz.length := by rw [hshW.clSz_len]; omega
   dsimp only [k1FlipScanExpr]
   subst hoff hsz
-  let sz := ksW.clSz[w.toNat / 2]?.getD 0#32
+  let sz := (ksW.clSz[w.toNat / 2]?.getD 0#32) &&& 0x3FFF#32
   let off := ksW.clOff[w.toNat / 2]?.getD 0#32
+  have hsz_eq : sz.toNat = kittenClauseSize ksW (w.toNat / 2) := rfl
   refine wp_while_state (ts := [i32]) (α := BitVec 32)
     (fun r => (r, ())) (fun r => sz.toNat - r.toNat)
     (fun r mb => mb = m ∧ r.toNat ≤ sz.toNat ∧ 2 ≤ r.toNat) ?_ ?_
@@ -403,7 +553,7 @@ private theorem k1_flip_scan {Γ : Env} {Q : Post [.bool]} {X : XPost}
           have hr_ar : (off + r).toNat < ksW.arena.length := by
             rw [hshW.arena_len, hco]; exact hr_cap
           have hcand_mv2 : (ksW.arena[(off + r).toNat]'hr_ar).toNat < ksW.vals.length := by
-            rw [hshW.vals_len]; have := har_ok r.toNat hr_lt
+            rw [hshW.vals_len]
             have har_g : ksW.arena[(off + r).toNat]?.getD 0#32 =
                 ksW.arena[(off + r).toNat]'hr_ar := by
               rw [List.getElem?_eq_getElem hr_ar, Option.getD_some]
@@ -411,9 +561,9 @@ private theorem k1_flip_scan {Γ : Env} {Q : Post [.bool]} {X : XPost}
               rw [← har_g, hco]; exact hr_lit
             omega
           have hr1_wrap : (r + 1#32).toNat = r.toNat + 1 := by
-            have := (hclW.cl_wf (w.toNat / 2) hw0_nc).2.1
+            have := (hclW.cl_wf (w.toNat / 2) hw0_nc).1
             have := hclW.alen_le; unfold dimacsBound at hac_b
-            have : sz.toNat < 2 ^ 28 := by change kittenClauseSize ksW (w.toNat / 2) < 2 ^ 28; omega
+            have : sz.toNat < 2 ^ 28 := by rw [hsz_eq]; omega
             grind
           let cand := ksW.arena[(off + r).toNat]'hr_ar
           have hcand_get : ksW.arena[off.toNat + r.toNat]?.getD 0#32 = cand := by
@@ -448,113 +598,260 @@ private theorem k1_flip_scan {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 · c0_hfast; exact hJs5 _ rfl
       · ftactic => exact ⟨hm_eq, Or.inl rfl⟩
 
-private theorem k1_flip_reloc_stores {Γ : Env} {Q : Post [.bool]} {X : XPost}
-    {E : KittenSub} {kPtr : BitVec 64} {clOffVal wSlot ri repl lit : BitVec 32}
+private theorem k1_flip_reloc_stores {Γ : Env} {ts : List Ty} {Q : Post ts} {X : XPost}
+    {E : KittenSub} {kPtr : BitVec 64} {clOffVal other repl ri lit : BitVec 32}
     {ar : List (BitVec 32)} {Rtail : Mem 64 → Prop} {m : Mem 64}
-    {k : Expr Val Cont [.bool]}
-    (h1 : (clOffVal + wSlot).toNat < ar.length)
-    (h2 : (clOffVal + ri).toNat < (ar.set (clOffVal + wSlot).toNat repl).length)
+    {k : Expr Val Cont ts}
+    (h0 : clOffVal.toNat < ar.length)
+    (h1 : (clOffVal + 1#32).toNat < (ar.set clOffVal.toNat other).length)
+    (h2 : (clOffVal + ri).toNat <
+      ((ar.set clOffVal.toNat other).set (clOffVal + 1#32).toNat repl).length)
     (hm : (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ar ⋆ Rtail) m)
     (hk : ∀ m',
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena))
-        ((ar.set (clOffVal + wSlot).toNat repl).set (clOffVal + ri).toNat lit) ⋆ Rtail) m' →
+        (((ar.set clOffVal.toNat other).set (clOffVal + 1#32).toNat repl).set
+          (clOffVal + ri).toNat lit) ⋆ Rtail) m' →
       wp Γ Q X k m') :
     wp Γ Q X
-      (Expr.store (Arg.var (t := i32) repl)
-        (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena) +
-          BitVec.setWidth 64 (clOffVal + wSlot) * 4))
+      (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var clOffVal, ()) }
+        fun p_111 =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.mul i64,
+          args := (Arg.var p_111.fst, Arg.imm 4, ()) } fun p_112 =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.add i64,
+          args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena)), Arg.var p_112.fst, ()) }
+        fun p_113 =>
+      Expr.store (Arg.var (t := i32) other) (Arg.var p_113.fst)
         (Expr.let_
-          { sig := [i32, i32], code := OpCode.add i32,
-            args := (Arg.var clOffVal, Arg.var ri, ()) } fun p_104 =>
-          Expr.let_
-            { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_104.fst, ()) }
-            fun p_105 =>
+           { sig := [i32, i32], code := OpCode.add i32,
+             args := (Arg.var clOffVal, Arg.imm 1, ()) } fun p_114 =>
+        Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_114.fst, ()) }
+          fun p_115 =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.mul i64,
+            args := (Arg.var p_115.fst, Arg.imm 4, ()) } fun p_116 =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.add i64,
+            args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena)), Arg.var p_116.fst, ()) }
+          fun p_117 =>
+        Expr.store (Arg.var (t := i32) repl) (Arg.var p_117.fst)
+          (Expr.let_
+             { sig := [i32, i32], code := OpCode.add i32,
+               args := (Arg.var clOffVal, Arg.var ri, ()) } fun p_118 =>
+          Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_118.fst, ()) }
+            fun p_119 =>
           Expr.let_
             { sig := [i64, i64], code := OpCode.mul i64,
-              args := (Arg.var p_105.fst, Arg.imm 4, ()) } fun p_106 =>
+              args := (Arg.var p_119.fst, Arg.imm 4, ()) } fun p_120 =>
           Expr.let_
             { sig := [i64, i64], code := OpCode.add i64,
-              args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena)), Arg.var p_106.fst, ()) }
-            fun p_107 =>
-          Expr.store (Arg.var (t := i32) lit) (Arg.var p_107.fst) k)) m := by
+              args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena)), Arg.var p_120.fst, ()) }
+            fun p_121 =>
+          Expr.store (Arg.var (t := i32) lit) (Arg.var p_121.fst) k))) m := by
   sym =>
     fsteps_nogrp
     ftactic =>
-      rename_i p1_h _ _ _ _ p2_h _ hm_out
-      rw [p2_h, p1_h] at hm_out
+      rename_i _ p0_h _ _ _ _ p1_h _ _ _ _ p2_h _ hm_out
+      rw [p2_h, p1_h, p0_h] at hm_out
       exact hk _ hm_out
 
-private theorem k1_flip_reloc_wsteps {Γ : Env} {Q : Post [.bool]} {X : XPost}
+private theorem k1_flip_reloc_wsteps {Γ : Env} {ts : List Ty} {Q : Post ts} {X : XPost}
     {E : KittenSub} {kPtr : BitVec 64} {w repl otherVal : BitVec 32}
-    {wh wl : List (BitVec 32)} {Rtail : Mem 64 → Prop} {m : Mem 64}
-    {k : Expr Val Cont [.bool]}
+    {wh wl wt : List (BitVec 32)} {Rtail : Mem 64 → Prop} {m : Mem 64}
+    {k : Expr Val Cont ts}
     (hwh : repl.toNat < wh.length)
+    (hwt : repl.toNat < wt.length)
     (hev : (w <<< (1 : BitVec 32)).toNat < wl.length)
     (hod : ((w <<< (1 : BitVec 32)) + 1#32).toNat <
-      (wl.set (w <<< (1 : BitVec 32)).toNat (wh[repl.toNat]'hwh)).length)
+      (wl.set (w <<< (1 : BitVec 32)).toNat 0xFFFFFFFF#32).length)
+    (htl_ev : wt[repl.toNat]'hwt ≠ 0xFFFFFFFF#32 →
+      ((wt[repl.toNat]'hwt) <<< (1 : BitVec 32)).toNat <
+        ((wl.set (w <<< (1 : BitVec 32)).toNat 0xFFFFFFFF#32).set
+          ((w <<< (1 : BitVec 32)) + 1#32).toNat otherVal).length)
     (hm : (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) wh ⋆
-      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink)) wl ⋆ Rtail)) m)
+      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink)) wl ⋆
+        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) wt ⋆ Rtail))) m)
     (hk : ∀ m',
-      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) (wh.set repl.toNat w) ⋆
+      let tl := wt[repl.toNat]'hwt
+      let wl1 := (wl.set (w <<< (1 : BitVec 32)).toNat 0xFFFFFFFF#32).set
+        ((w <<< (1 : BitVec 32)) + 1#32).toNat otherVal
+      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead))
+          (if tl = 0xFFFFFFFF#32 then wh.set repl.toNat w else wh) ⋆
         (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
-          ((wl.set (w <<< (1 : BitVec 32)).toNat (wh[repl.toNat]'hwh)).set
-            ((w <<< (1 : BitVec 32)) + 1#32).toNat otherVal) ⋆ Rtail)) m' →
+          (if tl = 0xFFFFFFFF#32 then wl1 else wl1.set (tl <<< (1 : BitVec 32)).toNat w) ⋆
+          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) (wt.set repl.toNat w) ⋆
+            Rtail))) m' →
       wp Γ Q X k m') :
     wp Γ Q X
       (Expr.let_
-        { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var (w <<< (1 : BitVec 32)), ()) }
-        fun p =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
+         { sig := [i32], code := OpCode.zext 32 64,
+           args := (Arg.var (w <<< (1 : BitVec 32)), ()) } fun p =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.mul i64,
+          args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.add i64,
+          args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWLink)), Arg.var p.fst, ()) } fun p =>
+      Expr.store (Arg.imm (t := i32) 4294967295) (Arg.var p.fst)
+        (Expr.let_
+           { sig := [i32, i32], code := OpCode.add i32,
+             args := (Arg.var (w <<< (1 : BitVec 32)), Arg.imm 1, ()) } fun p =>
+        Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) }
           fun p =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.mul i64,
+            args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
         Expr.let_
           { sig := [i64, i64], code := OpCode.add i64,
             args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWLink)), Arg.var p.fst, ()) } fun p =>
-        Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var repl, ()) }
-          fun p_108 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_108.fst, Arg.imm 4, ()) }
-          fun p_109 =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.add i64,
-            args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWHead)), Arg.var p_109.fst, ()) }
-          fun p_110 =>
-        Expr.load i32 (Arg.var p_110.fst) fun ld_10 =>
-        Expr.store (Arg.var ld_10) (Arg.var p.fst)
-          (Expr.let_
-            { sig := [i32, i32], code := OpCode.add i32,
-              args := (Arg.var (w <<< (1 : BitVec 32)), Arg.imm 1, ()) } fun p =>
-          Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) }
-            fun p =>
-          Expr.let_
-            { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
-            fun p =>
-          Expr.let_
-            { sig := [i64, i64], code := OpCode.add i64,
-              args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWLink)), Arg.var p.fst, ()) }
-            fun p =>
-          Expr.store (Arg.var (t := i32) otherVal) (Arg.var p.fst)
-            (Expr.let_
-              { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var repl, ()) } fun p =>
-            Expr.let_
-              { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
+        Expr.store (Arg.var (t := i32) otherVal) (Arg.var p.fst)
+          (Expr.group (sig := [[]])
+            (fun _Js => Blocks.cons (fun _p =>
+              Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var repl, ()) }
+                fun p =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.mul i64,
+                  args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.add i64,
+                  args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWTail)), Arg.var p.fst, ()) }
+                fun p =>
+              Expr.store (Arg.var (t := i32) w) (Arg.var p.fst) k) Blocks.nil)
+            fun Js =>
+            Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var repl, ()) }
               fun p =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.mul i64,
+                args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
             Expr.let_
               { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWHead)), Arg.var p.fst, ()) }
+                args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWTail)), Arg.var p.fst, ()) }
               fun p =>
-            Expr.store (Arg.var (t := i32) w) (Arg.var p.fst) k))) m := by
+            Expr.load i32 (Arg.var p.fst) fun ld =>
+            Expr.let_
+              { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
+                args := (Arg.var ld, Arg.imm 4294967295, ()) } fun p =>
+            Expr.jnz (Arg.var p.fst)
+              (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var repl, ()) }
+                fun p =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.mul i64,
+                  args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.add i64,
+                  args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWHead)), Arg.var p.fst, ()) }
+                fun p =>
+              Expr.store (Arg.var (t := i32) w) (Arg.var p.fst) (Expr.jump Js.fst ()))
+              (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var repl, ()) }
+                fun p =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.mul i64,
+                  args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.add i64,
+                  args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWTail)), Arg.var p.fst, ()) }
+                fun p =>
+              Expr.load i32 (Arg.var p.fst) fun ld =>
+              Expr.let_
+                { sig := [i32, i32], code := OpCode.shl i32,
+                  args := (Arg.var ld, Arg.imm 1, ()) } fun p =>
+              Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) }
+                fun p =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.mul i64,
+                  args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.add i64,
+                  args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWLink)), Arg.var p.fst, ()) }
+                fun p =>
+              Expr.store (Arg.var (t := i32) w) (Arg.var p.fst) (Expr.jump Js.fst ()))))) m := by
   sym =>
     fsteps_nogrp
     ftactic =>
-      sym =>
-        fsteps_nogrp
-        ftactic =>
-          rename_i pk2_h _ _ _ _ pk1_h _ _ _ _ pk0_h _ hm_out
-          rw [pk0_h, pk1_h, pk2_h] at hm_out
-          exact hk _ hm_out
+      rename_i _ pk0_h _ _ _ _ pk1_h _ hm1
+      rw [pk1_h, pk0_h] at hm1
+      let tl := wt[repl.toNat]'hwt
+      let wl1 := (wl.set (w <<< (1 : BitVec 32)).toNat 0xFFFFFFFF#32).set
+        ((w <<< (1 : BitVec 32)) + 1#32).toNat otherVal
+      refine wp_join0 (fun m2 =>
+        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead))
+            (if tl = 0xFFFFFFFF#32 then wh.set repl.toNat w else wh) ⋆
+          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
+            (if tl = 0xFFFFFFFF#32 then wl1 else wl1.set (tl <<< (1 : BitVec 32)).toNat w) ⋆
+            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) wt ⋆ Rtail))) m2) ?_ ?_
+      · intro _Js m2 hm2
+        rw [Blocks.get_here]
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            subst_vars
+            exact hk _ (by assumption)
+      · intro _Js hJs
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              have hteq : tl = 0xFFFFFFFF#32 := by assumption
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  subst_vars
+                  have hte : (tl = 0xFFFFFFFF#32) = True := eq_true hteq
+                  simp only [hte, ↓reduceIte]
+                  assumption
+          · ftactic =>
+              have htne : tl ≠ 0xFFFFFFFF#32 := by assumption
+              have htl_w := htl_ev htne
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  subst_vars
+                  have htn : (tl = 0xFFFFFFFF#32) = False := eq_false htne
+                  simp only [htn, ↓reduceIte]
+                  assumption
 
-private theorem k1_flip_reloc_unlink {Γ : Env} {Q : Post [.bool]} {X : XPost}
+private theorem k1_flip_reloc_unlink_tail {Γ : Env} {ts : List Ty} {Q : Post ts} {X : XPost}
+    {E : KittenSub} {kPtr : BitVec 64} {prev lit nxt : BitVec 32}
+    {wt : List (BitVec 32)} {Rtail : Mem 64 → Prop} {m : Mem 64}
+    {Js : Cont []}
+    (hlit : lit.toNat < wt.length)
+    (hm : (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) wt ⋆ Rtail) m)
+    (hJs : ∀ m',
+      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail))
+        (if nxt = 0xFFFFFFFF#32 then wt.set lit.toNat prev else wt) ⋆ Rtail) m' → Js () m') :
+    wp Γ Q X
+      (Expr.let_
+         { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
+           args := (Arg.var nxt, Arg.imm 4294967295, ()) } fun p_123 =>
+      Expr.jnz (Arg.var p_123.fst)
+        (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var lit, ()) } fun p =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.mul i64,
+            args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.add i64,
+            args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWTail)), Arg.var p.fst, ()) } fun p =>
+        Expr.store (Arg.var (t := i32) prev) (Arg.var p.fst) (Expr.jump Js ()))
+        (Expr.jump Js ())) m := by
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hneq : nxt = 0xFFFFFFFF#32 := by assumption
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            rename_i _ pk_h _ hm_wt
+            rw [pk_h] at hm_wt
+            have hne : (nxt = 0xFFFFFFFF#32) = True := eq_true hneq
+            simp only [hne, ↓reduceIte]
+            exact hm_wt
+    · ftactic =>
+        have hnne : nxt ≠ 0xFFFFFFFF#32 := by assumption
+        have hnn : (nxt = 0xFFFFFFFF#32) = False := eq_false hnne
+        simp only [hnn, ↓reduceIte]
+        exact hm
+
+private theorem k1_flip_reloc_unlink {Γ : Env} {ts : List Ty} {Q : Post ts} {X : XPost}
     {E : KittenSub} {kPtr : BitVec 64} {prev lit nxt : BitVec 32}
     {wh wl : List (BitVec 32)} {Rtail : Mem 64 → Prop} {m : Mem 64}
     {Js : Cont []}
@@ -619,283 +916,543 @@ private theorem k1_flip_reloc_unlink {Γ : Env} {Q : Post [.bool]} {X : XPost}
             simp only [hp_ne, ↓reduceIte]
             exact hm_wn
 
-private theorem k1_flip_reloc_keep_steps {Γ : Env} {Q : Post [.bool]} {X : XPost}
-    {E : KittenSub} {kPtr : BitVec 64} {w lit otherVal : BitVec 32}
-    {vals : List (BitVec 8)} {wl : List (BitVec 32)} {Rtail : Mem 64 → Prop} {m : Mem 64}
-    {Js3 : Cont []} {k : Expr Val Cont [.bool]}
-    (hoth_vals : otherVal.toNat < vals.length)
-    (hw_wl_odd : ((w <<< (1 : BitVec 32)) + 1#32).toNat < wl.length)
-    (hm : (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) vals ⋆
-      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink)) wl ⋆ Rtail)) m)
-    (hJs3 : Js3 () m)
-    (hk : ∀ m',
-      (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) vals ⋆
-        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
-          (wl.set ((w <<< (1 : BitVec 32)) + 1#32).toNat otherVal) ⋆ Rtail)) m' →
-      wp Γ Q X k m') :
-    wp Γ Q X
-      (Expr.let_
-        { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool rfl,
-          args := (Arg.var otherVal, Arg.var lit, ()) } fun p =>
-        Expr.jnz (Arg.var p.fst)
-          (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var otherVal, ()) }
-            fun p =>
-            Expr.let_
-              { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oVals)), Arg.var p.fst, ()) }
-              fun p =>
-            Expr.load i8 (Arg.var p.fst) fun ld_10 =>
-            Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 1, ()) } fun p =>
-            Expr.let_ { sig := [i8], code := OpCode.zext 8 32, args := (Arg.var ld_10, ()) }
-              fun p_97 =>
-            Expr.let_ { sig := [i8], code := OpCode.zext 8 32, args := (Arg.var p.fst, ()) }
-              fun p =>
-            Expr.let_
-              { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
-                args := (Arg.var p_97.fst, Arg.var p.fst, ()) } fun p =>
-            Expr.jnz (Arg.var p.fst)
-              (Expr.let_
-                { sig := [i32, i32], code := OpCode.add i32,
-                  args := (Arg.var (w <<< (1 : BitVec 32)), Arg.imm 1, ()) } fun p =>
-              Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) }
-                fun p =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWLink)), Arg.var p.fst, ()) }
-                fun p =>
-              Expr.store (Arg.var (t := i32) otherVal) (Arg.var p.fst) k)
-              (Expr.jump Js3 ()))
-          (Expr.jump Js3 ())) m := by
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              rw [k1f_pull1] at hm
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  rename_i _ pk_h _ hm_k
-                  rw [pk_h, show (w <<< 1#32) = w <<< (1 : Nat) from rfl] at hm_k
-                  exact hk _ hm_k
-
 /-! ## 4. Non-Binary Relocation Helper (`k1_flip_reloc`) -/
 
-@[expose] public def k1FlipRelocExpr
-    (L1 : Cont [i32, i32, i64, i64]) (B : Cont [i32, i32, i64, i64, Ty.bool])
-    (E : KittenSub) (kPtr : BitVec 64) (lit prev w nxt : BitVec 32)
-    (visits ticks : BitVec 64) : Expr Val Cont [.bool] :=
-  (Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var ticks, Arg.imm 1, ()) }
-    fun p_83 =>
-    Expr.let_ { sig := [i32, i32], code := OpCode.lshr i32, args := (Arg.var w, Arg.imm 1, ()) }
-      fun p_84 =>
-    Expr.let_ { sig := [i32, i32], code := OpCode.and i32, args := (Arg.var w, Arg.imm 1, ()) }
-      fun p_85 =>
-    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_84.fst, ()) }
-      fun p_86 =>
+public structure K1FlipL1St where
+  prev : BitVec 32
+  w : BitVec 32
+  visits : BitVec 64
+  ticks : BitVec 64
+  done : List Nat
+  todo : List Nat
+  ks : KittenState
+  chains : List (List Nat)
+  wslot : Nat → Nat
+
+@[expose] public def k1FlipRelocDoExpr (L1 : Cont [i32, i32, i64, i64])
+    (E : KittenSub) (kPtr : BitVec 64)
+    (lit prev w nxt : BitVec 32) (visits1 ticks1 : BitVec 64)
+    (off other ri repl : BitVec 32) : Expr Val Cont [.bool] :=
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var off, ()) } fun p_111 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64,
+      args := (Arg.var p_111.fst, Arg.imm 4, ()) } fun p_112 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64,
+      args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena)), Arg.var p_112.fst, ()) }
+    fun p_113 =>
+  Expr.store (Arg.var (t := i32) other) (Arg.var p_113.fst)
+    (Expr.let_
+       { sig := [i32, i32], code := OpCode.add i32,
+         args := (Arg.var off, Arg.imm 1, ()) } fun p_114 =>
+    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_114.fst, ()) }
+      fun p_115 =>
     Expr.let_
-      { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_86.fst, Arg.imm 4, ()) }
-      fun p_87 =>
-    Expr.let_
-      { sig := [i64, i64], code := OpCode.add i64,
-        args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oClOff)), Arg.var p_87.fst, ()) }
-      fun p_88 =>
-    Expr.load i32 (Arg.var p_88.fst) fun ld_7 =>
-    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_84.fst, ()) }
-      fun p_89 =>
-    Expr.let_
-      { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_89.fst, Arg.imm 4, ()) }
-      fun p_90 =>
-    Expr.let_
-      { sig := [i64, i64], code := OpCode.add i64,
-        args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oClSz)), Arg.var p_90.fst, ()) } fun p_91 =>
-    Expr.load i32 (Arg.var p_91.fst) fun _ld_8 =>
-    Expr.let_
-      { sig := [i32, i32], code := OpCode.xor i32, args := (Arg.var p_85.fst, Arg.imm 1, ()) }
-      fun p_92 =>
-    Expr.let_
-      { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var ld_7, Arg.var p_92.fst, ()) }
-      fun p_93 =>
-    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_93.fst, ()) }
-      fun p_94 =>
-    Expr.let_
-      { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_94.fst, Arg.imm 4, ()) }
-      fun p_95 =>
+      { sig := [i64, i64], code := OpCode.mul i64,
+        args := (Arg.var p_115.fst, Arg.imm 4, ()) } fun p_116 =>
     Expr.let_
       { sig := [i64, i64], code := OpCode.add i64,
-        args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena)), Arg.var p_95.fst, ()) }
-      fun p_96 =>
-    Expr.load i32 (Arg.var p_96.fst) fun ld_9 =>
-    Expr.group (sig := [[]])
-      (fun _Js_3 => Blocks.cons (fun _p_97 =>
-        Expr.group (sig := [[i32, i32, i32]])
-          (fun _Js_4 => Blocks.cons (fun p_98 =>
-            Expr.let_
-              { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
-                args := (Arg.var p_98.snd.fst, Arg.imm 4294967295, ()) } fun p_99 =>
-            Expr.jnz (Arg.var p_99.fst)
-              (Expr.jump B (Arg.var w, Arg.var prev, Arg.var (visits + 1#64),
-                Arg.var p_83.fst, Arg.imm false, ()))
-              (Expr.let_
-                { sig := [i32, i32], code := OpCode.add i32,
-                  args := (Arg.var ld_7, Arg.var p_85.fst, ()) } fun p_100 =>
-              Expr.let_
-                { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_100.fst, ()) }
-                fun p_101 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.mul i64,
-                  args := (Arg.var p_101.fst, Arg.imm 4, ()) } fun p_102 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.add i64,
-                  args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena)),
-                    Arg.var p_102.fst, ()) } fun p_103 =>
-              Expr.store (Arg.var p_98.snd.snd.fst) (Arg.var p_103.fst)
-                (Expr.let_
-                  { sig := [i32, i32], code := OpCode.add i32,
-                    args := (Arg.var ld_7, Arg.var p_98.snd.fst, ()) } fun p_104 =>
+        args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena)), Arg.var p_116.fst, ()) }
+      fun p_117 =>
+    Expr.store (Arg.var (t := i32) repl) (Arg.var p_117.fst)
+      (Expr.let_
+         { sig := [i32, i32], code := OpCode.add i32,
+           args := (Arg.var off, Arg.var ri, ()) } fun p_118 =>
+      Expr.let_
+        { sig := [i32], code := OpCode.zext 32 64,
+          args := (Arg.var p_118.fst, ()) } fun p_119 =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.mul i64,
+          args := (Arg.var p_119.fst, Arg.imm 4, ()) } fun p_120 =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.add i64,
+          args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena)),
+            Arg.var p_120.fst, ()) }
+        fun p_121 =>
+      Expr.store (Arg.var (t := i32) lit) (Arg.var p_121.fst)
+        (Expr.group (sig := [[]])
+          (fun _Js => Blocks.cons (fun _p_122 =>
+            Expr.group (sig := [[]])
+              (fun _Js => Blocks.cons (fun _p =>
                 Expr.let_
-                  { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_104.fst, ()) }
-                  fun p_105 =>
+                  { sig := [i32], code := OpCode.zext 32 64,
+                    args := (Arg.var (w <<< (1 : BitVec 32)), ()) } fun p =>
                 Expr.let_
                   { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var p_105.fst, Arg.imm 4, ()) } fun p_106 =>
+                    args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
                 Expr.let_
                   { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena)),
-                      Arg.var p_106.fst, ()) } fun p_107 =>
-                Expr.store (Arg.var (t := i32) lit) (Arg.var p_107.fst)
-                  (Expr.group (sig := [[]])
-                    (fun _Js => Blocks.cons (fun _p =>
+                    args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWLink)),
+                    Arg.var p.fst, ()) } fun p =>
+                Expr.store (Arg.imm (t := i32) 4294967295) (Arg.var p.fst)
+                  (Expr.let_
+                     { sig := [i32, i32], code := OpCode.add i32,
+                       args := (Arg.var (w <<< (1 : BitVec 32)), Arg.imm 1, ()) } fun p =>
+                  Expr.let_
+                    { sig := [i32], code := OpCode.zext 32 64,
+                      args := (Arg.var p.fst, ()) } fun p =>
+                  Expr.let_
+                    { sig := [i64, i64], code := OpCode.mul i64,
+                      args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
+                  Expr.let_
+                    { sig := [i64, i64], code := OpCode.add i64,
+                      args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWLink)),
+                      Arg.var p.fst, ()) } fun p =>
+                  Expr.store (Arg.var (t := i32) other) (Arg.var p.fst)
+                    (Expr.group (sig := [[]])
+                      (fun _Js => Blocks.cons (fun _p =>
+                        Expr.let_
+                          { sig := [i32], code := OpCode.zext 32 64,
+                            args := (Arg.var repl, ()) } fun p =>
+                        Expr.let_
+                          { sig := [i64, i64], code := OpCode.mul i64,
+                            args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
+                        Expr.let_
+                          { sig := [i64, i64], code := OpCode.add i64,
+                            args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWTail)),
+                            Arg.var p.fst, ()) } fun p =>
+                        Expr.store (Arg.var (t := i32) w) (Arg.var p.fst)
+                          (Expr.jump L1 (Arg.var nxt, Arg.var prev,
+                            Arg.var visits1, Arg.var ticks1, ()))) Blocks.nil)
+                      fun Js =>
                       Expr.let_
                         { sig := [i32], code := OpCode.zext 32 64,
-                          args := (Arg.var (w <<< (1 : BitVec 32)), ()) } fun p =>
+                          args := (Arg.var repl, ()) } fun p =>
                       Expr.let_
                         { sig := [i64, i64], code := OpCode.mul i64,
                           args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
                       Expr.let_
                         { sig := [i64, i64], code := OpCode.add i64,
-                          args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWLink)),
-                            Arg.var p.fst, ()) } fun p =>
+                          args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWTail)),
+                          Arg.var p.fst, ()) } fun p =>
+                      Expr.load i32 (Arg.var p.fst) fun ld =>
                       Expr.let_
-                        { sig := [i32], code := OpCode.zext 32 64,
-                          args := (Arg.var p_98.snd.snd.fst, ()) } fun p_108 =>
-                      Expr.let_
-                        { sig := [i64, i64], code := OpCode.mul i64,
-                          args := (Arg.var p_108.fst, Arg.imm 4, ()) } fun p_109 =>
-                      Expr.let_
-                        { sig := [i64, i64], code := OpCode.add i64,
-                          args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWHead)),
-                            Arg.var p_109.fst, ()) } fun p_110 =>
-                      Expr.load i32 (Arg.var p_110.fst) fun ld_10 =>
-                      Expr.store (Arg.var ld_10) (Arg.var p.fst)
+                        { sig := [i32, i32],
+                          code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
+                          args := (Arg.var ld, Arg.imm 4294967295, ()) } fun p =>
+                      Expr.jnz (Arg.var p.fst)
                         (Expr.let_
-                          { sig := [i32, i32], code := OpCode.add i32,
-                            args := (Arg.var (w <<< (1 : BitVec 32)), Arg.imm 1, ()) } fun p =>
+                           { sig := [i32], code := OpCode.zext 32 64,
+                             args := (Arg.var repl, ()) } fun p =>
                         Expr.let_
-                          { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) }
-                          fun p =>
+                          { sig := [i64, i64], code := OpCode.mul i64,
+                            args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
+                        Expr.let_
+                          { sig := [i64, i64], code := OpCode.add i64,
+                            args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWHead)),
+                            Arg.var p.fst, ()) } fun p =>
+                        Expr.store (Arg.var (t := i32) w) (Arg.var p.fst)
+                          (Expr.jump Js.fst ()))
+                        (Expr.let_
+                           { sig := [i32], code := OpCode.zext 32 64,
+                             args := (Arg.var repl, ()) } fun p =>
+                        Expr.let_
+                          { sig := [i64, i64], code := OpCode.mul i64,
+                            args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
+                        Expr.let_
+                          { sig := [i64, i64], code := OpCode.add i64,
+                            args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWTail)),
+                            Arg.var p.fst, ()) } fun p =>
+                        Expr.load i32 (Arg.var p.fst) fun ld =>
+                        Expr.let_
+                          { sig := [i32, i32], code := OpCode.shl i32,
+                            args := (Arg.var ld, Arg.imm 1, ()) } fun p =>
+                        Expr.let_
+                          { sig := [i32], code := OpCode.zext 32 64,
+                            args := (Arg.var p.fst, ()) } fun p =>
                         Expr.let_
                           { sig := [i64, i64], code := OpCode.mul i64,
                             args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
                         Expr.let_
                           { sig := [i64, i64], code := OpCode.add i64,
                             args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWLink)),
-                              Arg.var p.fst, ()) } fun p =>
-                        Expr.store (Arg.var ld_9) (Arg.var p.fst)
-                          (Expr.let_
-                            { sig := [i32], code := OpCode.zext 32 64,
-                              args := (Arg.var p_98.snd.snd.fst, ()) } fun p =>
-                          Expr.let_
-                            { sig := [i64, i64], code := OpCode.mul i64,
-                              args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                            Expr.let_
-                              { sig := [i64, i64], code := OpCode.add i64,
-                                args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWHead)),
-                                  Arg.var p.fst, ()) } fun p =>
-                            Expr.store (Arg.var (t := i32) w) (Arg.var p.fst)
-                              (Expr.jump L1 (Arg.var nxt, Arg.var prev,
-                                Arg.var (visits + 1#64), Arg.var p_83.fst, ()))))) Blocks.nil)
-                    fun Js =>
-                    Expr.let_
-                      { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
-                        args := (Arg.var prev, Arg.imm 4294967295, ()) } fun p_108 =>
-                    Expr.jnz (Arg.var p_108.fst)
-                      (Expr.let_
-                        { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var lit, ()) }
-                        fun p =>
-                      Expr.let_
-                        { sig := [i64, i64], code := OpCode.mul i64,
-                          args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                      Expr.let_
-                        { sig := [i64, i64], code := OpCode.add i64,
-                          args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWHead)),
                             Arg.var p.fst, ()) } fun p =>
-                      Expr.store (Arg.var (t := i32) nxt)
-                        (Arg.var p.fst)
-                        (Expr.jump Js.fst ()))
-                      (Expr.let_
-                        { sig := [i32, i32], code := OpCode.shl i32,
-                          args := (Arg.var prev, Arg.imm 1, ()) } fun p =>
-                      Expr.let_
-                        { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) }
-                        fun p =>
-                      Expr.let_
-                        { sig := [i64, i64], code := OpCode.mul i64,
-                          args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                      Expr.let_
-                        { sig := [i64, i64], code := OpCode.add i64,
-                          args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWLink)),
-                            Arg.var p.fst, ()) } fun p =>
-                      Expr.store (Arg.var (t := i32) nxt)
-                        (Arg.var p.fst)
-                        (Expr.jump Js.fst ())))))) Blocks.nil)
+                        Expr.store (Arg.var (t := i32) w) (Arg.var p.fst)
+                          (Expr.jump Js.fst ()))))) Blocks.nil)
+              fun Js =>
+              Expr.let_
+                { sig := [i32, i32],
+                  code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
+                  args := (Arg.var nxt, Arg.imm 4294967295, ()) } fun p_123 =>
+              Expr.jnz (Arg.var p_123.fst)
+                (Expr.let_
+                   { sig := [i32], code := OpCode.zext 32 64,
+                     args := (Arg.var lit, ()) } fun p =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.mul i64,
+                    args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWTail)),
+                    Arg.var p.fst, ()) } fun p =>
+                Expr.store (Arg.var (t := i32) prev) (Arg.var p.fst)
+                  (Expr.jump Js.fst ()))
+                (Expr.jump Js.fst ())) Blocks.nil)
           fun Js =>
-          k1FlipScanExpr Js.fst E kPtr lit ld_7 _ld_8) Blocks.nil)
-      fun Js =>
-      Expr.let_
-        { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool rfl,
-          args := (Arg.var ld_9, Arg.var lit, ()) } fun p =>
-      Expr.jnz (Arg.var p.fst)
-        (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld_9, ()) } fun p =>
-          Expr.let_
-            { sig := [i64, i64], code := OpCode.add i64,
-              args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oVals)), Arg.var p.fst, ()) } fun p =>
-          Expr.load i8 (Arg.var p.fst) fun ld_10 =>
-          Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 1, ()) } fun p =>
-          Expr.let_ { sig := [i8], code := OpCode.zext 8 32, args := (Arg.var ld_10, ()) }
-            fun p_97 =>
-          Expr.let_ { sig := [i8], code := OpCode.zext 8 32, args := (Arg.var p.fst, ()) } fun p =>
           Expr.let_
             { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
-              args := (Arg.var p_97.fst, Arg.var p.fst, ()) } fun p =>
-          Expr.jnz (Arg.var p.fst)
+              args := (Arg.var prev, Arg.imm 4294967295, ()) } fun p_122 =>
+          Expr.jnz (Arg.var p_122.fst)
             (Expr.let_
-              { sig := [i32, i32], code := OpCode.add i32,
-                args := (Arg.var (w <<< (1 : BitVec 32)), Arg.imm 1, ()) } fun p =>
-            Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) }
-              fun p =>
+               { sig := [i32], code := OpCode.zext 32 64,
+                 args := (Arg.var lit, ()) } fun p =>
             Expr.let_
               { sig := [i64, i64], code := OpCode.mul i64,
-                args := (Arg.var p.fst, Arg.imm 4, ()) }
-              fun p =>
+                args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
             Expr.let_
               { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWLink)), Arg.var p.fst, ()) }
-              fun p =>
-            Expr.store (Arg.var ld_9) (Arg.var p.fst)
-              (Expr.jump L1 (Arg.var nxt, Arg.var w,
-                Arg.var (visits + 1#64), Arg.var p_83.fst, ())))
-            (Expr.jump Js.fst ()))
+                args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWHead)),
+                Arg.var p.fst, ()) } fun p =>
+            Expr.store (Arg.var (t := i32) nxt) (Arg.var p.fst) (Expr.jump Js.fst ()))
+            (Expr.let_
+               { sig := [i32, i32], code := OpCode.shl i32,
+                 args := (Arg.var prev, Arg.imm 1, ()) } fun p =>
+            Expr.let_
+              { sig := [i32], code := OpCode.zext 32 64,
+                args := (Arg.var p.fst, ()) } fun p =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.mul i64,
+                args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWLink)),
+                Arg.var p.fst, ()) } fun p =>
+            Expr.store (Arg.var (t := i32) nxt) (Arg.var p.fst)
+              (Expr.jump Js.fst ())))))
+
+private theorem k1_flip_reloc_do {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64} {ks ksW : KittenState}
+    {lit prev w nxt off other ri repl : BitVec 32} {visits1 ticks1 : BitVec 64}
+    {chains : List (List Nat)} {wslot : Nat → Nat} {done todo' : List Nat}
+    {Rfr : Mem 64 → Prop} {m : Mem 64}
+    (L1 : Cont [i32, i32, i64, i64])
+    (hE : E.Valid) (hinvW : KittenInv E.cap P ksW) (w_mv : ksW.max_v = E.mv32)
+    (w_nv : ksW.nv = ks.nv) (w_tl : kittenTailEq E.cap ks ksW)
+    (w_na : ksW.nassump = ks.nassump) (w_as : ksW.assump = ks.assump)
+    (w_va : ksW.vals = ks.vals) (w_la : ksW.lvlArr = ks.lvlArr) (w_nq : ksW.neq = ks.neq)
+    (hlit_ltW : lit.toNat < 2 * ksW.nv.toNat)
+    (hw_len : w.toNat < ksW.wnext.length)
+    (hnxt : nxt = ksW.wnext[w.toNat]?.getD 0#32)
+    (hwc : K1WChainCursor ksW lit.toNat chains wslot done (w.toNat :: todo') prev w)
+    (hw0_2mc : w.toNat < 2 * E.maxCl)
+    (hw_div2_nat : (w >>> (1 : Nat)).toNat = w.toNat / 2)
+    (hoff_eq : off = ksW.clOff[w.toNat / 2]?.getD 0#32)
+    (hoff_ar0 : off.toNat < ksW.arena.length)
+    (hoff_ar1 : (off + 1#32).toNat < ksW.arena.length)
+    (hoff1_nat : (off + 1#32).toNat = off.toNat + 1)
+    (hoff1_cap : kittenClauseOff ksW (w.toNat / 2) + 1 < E.acap)
+    (hother_eq : other =
+      ksW.arena[kittenClauseOff ksW (w.toNat / 2) + (wslot w.toNat ^^^ 1)]?.getD 0#32)
+    (hri_ge : 2 ≤ ri.toNat) (hri_lt : ri.toNat < kittenClauseSize ksW (w.toNat / 2))
+    (hri_cap : kittenClauseOff ksW (w.toNat / 2) + ri.toNat < E.acap)
+    (hri_lit : (ksW.arena[kittenClauseOff ksW (w.toNat / 2) + ri.toNat]?.getD 0#32).toNat <
+      2 * ksW.nv.toNat)
+    (hrepl_eq : repl = ksW.arena[kittenClauseOff ksW (w.toNat / 2) + ri.toNat]?.getD 0#32)
+    (hrepl_ne : repl ≠ lit)
+    (hm : K1FlipMem E kPtr ksW Rfr m)
+    (hL1 : ∀ (st' : K1FlipL1St) m',
+      st'.todo.length < (w.toNat :: todo').length →
+      (K1WChainCursor st'.ks lit.toNat st'.chains st'.wslot st'.done st'.todo st'.prev st'.w ∧
+        KittenInv E.cap P st'.ks ∧ st'.ks.nv = ks.nv ∧
+        kittenTailEq E.cap ks st'.ks ∧
+        st'.ks.nassump = ks.nassump ∧ st'.ks.assump = ks.assump ∧
+        st'.ks.vals = ks.vals ∧ st'.ks.lvlArr = ks.lvlArr ∧
+        st'.ks.neq = ks.neq ∧ st'.ks.max_v = E.mv32 ∧
+        K1FlipMem E kPtr st'.ks Rfr m') →
+      L1 (st'.w, st'.prev, st'.visits, st'.ticks, ()) m') :
+    wp Γ Q X (k1FlipRelocDoExpr L1 E kPtr lit prev w nxt visits1 ticks1 off other ri repl) m := by
+  have hev := kittenSub_effV_bounds hE; have hmc_b := kittenSub_maxCl_bounds hE
+  have hshW := kittenInv_shapes_at hE hinvW w_mv
+  have hclW := kittenInv_clauses_at hE hinvW w_mv
+  have hnvW := hclW.nv_le
+  have hw_bn : BitVec.ofNat 32 w.toNat = w := by simp
+  have hlit_bn : BitVec.ofNat 32 lit.toNat = lit := by simp
+  have hw_div2 : (BitVec.ofNat 32 w.toNat >>> (1 : Nat)).toNat = w.toNat / 2 := by
+    rw [hw_bn]; exact hw_div2_nat
+  have hoff_nat : off.toNat = kittenClauseOff ksW (w.toNat / 2) := by rw [hoff_eq]; rfl
+  have hshl_w : (w <<< (1 : BitVec 32)).toNat = 2 * w.toNat := by grind
+  have hshl_w1 : ((w <<< (1 : BitVec 32)) + 1#32).toNat = 2 * w.toNat + 1 := by grind
+  have hwl_eq : ksW.wnext.length = ksW.wblit.length :=
+    hshW.wnext_len.trans hshW.wblit_len.symm
+  obtain ⟨_, _, hri_off_eq, hri_ar⟩ := k1_reloc_addrs hE hw_div2 hoff1_cap hri_cap
+  have hri_ar_nat : (off + ri).toNat < ksW.arena.length := by
+    rw [hshW.arena_len, hoff_eq, ← hw_div2, ← hw_bn] at *; exact hri_ar
+  have har'_eq :
+      (((ksW.arena.set off.toNat other).set (off + 1#32).toNat repl).set
+        (off + ri).toNat lit) =
+      ((ksW.arena.set (kittenClauseOff ksW (w.toNat / 2)) other).set
+        (kittenClauseOff ksW (w.toNat / 2) + 1) repl).set
+        (kittenClauseOff ksW (w.toNat / 2) + ri.toNat)
+        (BitVec.ofNat 32 lit.toNat) := by
+    rw [hoff_nat, hoff1_nat, hoff_nat, hoff_eq, hri_off_eq, hlit_bn]; rfl
+  have hrepl_wh : repl.toNat < ksW.whead.length := by
+    rw [hshW.whead_len, hrepl_eq]; omega
+  have hlit_wh : lit.toNat < ksW.whead.length := by rw [hshW.whead_len]; omega
+  have hlit_wt : lit.toNat < ksW.wtail.length := by rw [hshW.wtail_len]; omega
+  have hprv_lt : prev ≠ 0xFFFFFFFF#32 → prev.toNat < ksW.wnext.length := fun hp => by
+    rcases hwc.prev_rel with ⟨_, hpf, _⟩ | ⟨_, u, _, hp_eq, hu_len, _⟩
+    · exact absurd hpf hp
+    · rw [hshW.wnext_len] at hu_len ⊢; grind
+  dsimp only [k1FlipRelocDoExpr]
+  dsimp only [K1FlipMem] at hm
+  rw [k1f_pull8] at hm
+  refine k1_flip_reloc_stores hoff_ar0 (by rw [List.length_set]; exact hoff_ar1)
+    (by rw [List.length_set, List.length_set]; exact hri_ar_nat) hm
+    fun m_ar hm_ar => ?_
+  rw [har'_eq, ← k1f_pull8] at hm_ar
+  let ar' := ((ksW.arena.set (kittenClauseOff ksW (w.toNat / 2)) other).set
+    (kittenClauseOff ksW (w.toNat / 2) + 1) repl).set
+    (kittenClauseOff ksW (w.toNat / 2) + ri.toNat) (BitVec.ofNat 32 lit.toNat)
+  let wh1 :=
+    if prev = 0xFFFFFFFF#32 then ksW.whead.set lit.toNat nxt else ksW.whead
+  let wn1 :=
+    if prev = 0xFFFFFFFF#32 then ksW.wnext else ksW.wnext.set prev.toNat nxt
+  let wt1 :=
+    if nxt = 0xFFFFFFFF#32 then ksW.wtail.set lit.toNat prev else ksW.wtail
+  let ks1u : KittenState :=
+    { ksW with arena := ar', whead := wh1, wnext := wn1 }
+  let ks1r : KittenState :=
+    { ksW with arena := ar', whead := wh1, wnext := wn1, wtail := wt1 }
+  refine wp_join0 (fun m1 => K1FlipMem E kPtr ks1u Rfr m1) ?_ ?_
+  · intro _Js1 m1 hm1
+    rw [Blocks.get_here]
+    refine wp_join0 (fun m2 => K1FlipMem E kPtr ks1r Rfr m2) ?_ ?_
+    · intro _Js2 m2 hm2
+      rw [Blocks.get_here]
+      have hwl1_len : ks1r.wnext.length = ks1r.wblit.length := by
+        dsimp only [ks1r, wn1]; split <;> simp [hshW.wnext_len, hshW.wblit_len]
+      have hrepl_wh1 : repl.toNat < ks1r.whead.length := by
+        dsimp only [ks1r, wh1]; split <;> simp [hrepl_wh]
+      have hrepl_wt1 : repl.toNat < ks1r.wtail.length := by
+        dsimp only [ks1r, wt1]
+        split <;> simp [hshW.wtail_len] <;> rw [hshW.whead_len] at hrepl_wh <;> omega
+      have hw_wn1 : w.toNat < ks1r.wnext.length := by
+        dsimp only [ks1r, wn1]; split <;> simp [hw_len]
+      have hw_wl1_ev : (w <<< (1 : BitVec 32)).toNat <
+          (kittenInterleave ks1r.wnext ks1r.wblit).length := by
+        rw [kittenInterleave_length hwl1_len, hshl_w]
+        dsimp only [ks1r, wn1]; split <;> simp [hshW.wnext_len] <;> omega
+      have hw_wl1_od : ((w <<< (1 : BitVec 32)) + 1#32).toNat <
+          ((kittenInterleave ks1r.wnext ks1r.wblit).set
+            (w <<< (1 : BitVec 32)).toNat 0xFFFFFFFF#32).length := by
+        rw [List.length_set, kittenInterleave_length hwl1_len, hshl_w1]
+        dsimp only [ks1r, wn1]; split <;> simp [hshW.wnext_len] <;> omega
+      have hrepl_ne_nat : repl.toNat ≠ lit.toNat :=
+        fun h => hrepl_ne (BitVec.eq_of_toNat_eq h)
+      have hwt1_repl : ks1r.wtail[repl.toNat]'hrepl_wt1 =
+          ksW.wtail[repl.toNat]?.getD 0xFFFFFFFF#32 := by
+        have h1 : ks1r.wtail[repl.toNat]? = ksW.wtail[repl.toNat]? := by
+          dsimp only [ks1r, wt1]; split
+          · exact List.getElem?_set_ne hrepl_ne_nat.symm
+          · rfl
+        rw [← Option.getD_some (a := ks1r.wtail[repl.toNat]'hrepl_wt1)
+          (b := 0xFFFFFFFF#32), ← List.getElem?_eq_getElem hrepl_wt1, h1]
+      have htl_info : ks1r.wtail[repl.toNat]'hrepl_wt1 ≠ 0xFFFFFFFF#32 →
+          (ks1r.wtail[repl.toNat]'hrepl_wt1).toNat < ksW.wnext.length ∧
+          (ks1r.wtail[repl.toNat]'hrepl_wt1).toNat ≠ w.toNat := fun htne => by
+        rw [hwt1_repl] at htne ⊢
+        exact k1_flip_wtail_ne_of_cursor hE hshW hwc hlit_ltW
+          (by rw [hrepl_eq]; exact hri_lit) hrepl_ne_nat htne
+      have htl_ev : ks1r.wtail[repl.toNat]'hrepl_wt1 ≠ 0xFFFFFFFF#32 →
+          ((ks1r.wtail[repl.toNat]'hrepl_wt1) <<< (1 : BitVec 32)).toNat <
+            (((kittenInterleave ks1r.wnext ks1r.wblit).set
+              (w <<< (1 : BitVec 32)).toNat 0xFFFFFFFF#32).set
+              ((w <<< (1 : BitVec 32)) + 1#32).toNat other).length := fun htne => by
+        have hti := (htl_info htne).1
+        rw [List.length_set, List.length_set, kittenInterleave_length hwl1_len]
+        rw [hshW.wnext_len] at hti
+        have hwn1_l : ks1r.wnext.length = 2 * E.maxCl := by
+          dsimp only [ks1r, wn1]; split <;> simp [hshW.wnext_len]
+        rw [hwn1_l]; grind
+      dsimp only [K1FlipMem] at hm2
+      rw [k1f_pull_wh_wl_wt] at hm2
+      refine k1_flip_reloc_wsteps hrepl_wh1 hrepl_wt1 hw_wl1_ev hw_wl1_od htl_ev hm2
+        fun m_final hm_final => ?_
+      rw [← k1f_pull_wh_wl_wt] at hm_final
+      have htl_get : ks1r.wtail[repl.toNat]'hrepl_wt1 =
+          ks1r.wtail[repl.toNat]?.getD 0xFFFFFFFF#32 := by
+        rw [List.getElem?_eq_getElem hrepl_wt1, Option.getD_some]
+      have hwl_step :
+          (if ks1r.wtail[repl.toNat]'hrepl_wt1 = 0xFFFFFFFF#32 then
+            ((kittenInterleave ks1r.wnext ks1r.wblit).set
+              (w <<< (1 : BitVec 32)).toNat 0xFFFFFFFF#32).set
+              ((w <<< (1 : BitVec 32)) + 1#32).toNat other
+          else (((kittenInterleave ks1r.wnext ks1r.wblit).set
+              (w <<< (1 : BitVec 32)).toNat 0xFFFFFFFF#32).set
+              ((w <<< (1 : BitVec 32)) + 1#32).toNat other).set
+              ((ks1r.wtail[repl.toNat]'hrepl_wt1) <<< (1 : BitVec 32)).toNat w) =
+          kittenInterleave (kittenWatchStep0 ks1r w repl other).wnext
+            (kittenWatchStep0 ks1r w repl other).wblit := by
+        have hev1 : (kittenInterleave ks1r.wnext ks1r.wblit).set
+            (w <<< (1 : BitVec 32)).toNat 0xFFFFFFFF#32 =
+            kittenInterleave (ks1r.wnext.set w.toNat 0xFFFFFFFF#32) ks1r.wblit := by
+          rw [hshl_w]; exact kittenInterleave_set_even _ hwl1_len hw_wn1
+        have hod1 : (kittenInterleave (ks1r.wnext.set w.toNat 0xFFFFFFFF#32)
+            ks1r.wblit).set ((w <<< (1 : BitVec 32)) + 1#32).toNat other =
+            kittenInterleave (ks1r.wnext.set w.toNat 0xFFFFFFFF#32)
+              (ks1r.wblit.set w.toNat other) := by
+          rw [hshl_w1]
+          exact kittenInterleave_set_odd _ (by simp [hwl1_len]) (by simp [hw_wn1])
+        rw [hev1, hod1]
+        by_cases hteq : ks1r.wtail[repl.toNat]'hrepl_wt1 = 0xFFFFFFFF#32
+        · simp only [hteq, ↓reduceIte, kittenWatchStep0, ← htl_get]
+        · simp only [hteq, ↓reduceIte, kittenWatchStep0, ← htl_get]
+          obtain ⟨htl_lt, htl_ne_w⟩ := htl_info hteq
+          have htl_wn1 : (ks1r.wtail[repl.toNat]'hrepl_wt1).toNat <
+              ks1r.wnext.length := by
+            dsimp only [ks1r, wn1]; split
+            · exact htl_lt
+            · rw [List.length_set]; exact htl_lt
+          have hshl_tl : ((ks1r.wtail[repl.toNat]'hrepl_wt1) <<<
+              (1 : BitVec 32)).toNat =
+              2 * (ks1r.wtail[repl.toNat]'hrepl_wt1).toNat := by
+            rw [hshW.wnext_len] at htl_lt; grind
+          rw [hshl_tl, kittenInterleave_set_even _ (by simp [hwl1_len])
+            (by simp [htl_wn1])]
+          congr 1
+          exact List.set_comm 0xFFFFFFFF#32 w htl_ne_w.symm
+      have hm_step : K1FlipMem E kPtr
+          (kittenWatchStep0 ks1r w repl other) Rfr m_final := by
+        rw [hwl_step] at hm_final
+        dsimp only [K1FlipMem, kittenWatchStep0] at hm_final ⊢
+        rw [← htl_get] at hm_final ⊢; exact hm_final
+      have hwc_bn : K1WChainCursor ksW lit.toNat chains wslot done
+          (w.toNat :: todo') prev (BitVec.ofNat 32 w.toNat) := by
+        simpa [hw_bn] using hwc
+      obtain ⟨hrl_inv, ⟨chW', wsW', hwc'⟩⟩ :=
+        k1WatchReloc_preserves hinvW hlit_ltW hwc_bn hri_ge hri_lt
+          hE.1 hrepl_ne_nat hother_eq hrepl_eq
+      rw [hw_bn, ← hnxt] at hrl_inv hwc'
+      have htlR := k1_reloc_tailEq
+        (w := w) (repl := repl) (other := other)
+        (nxt := nxt) (prev := prev)
+        (arOff := kittenClauseOff ksW (w.toNat / 2)) (ri := ri.toNat)
+        w_tl hlit_ltW (by rw [hrepl_eq]; exact hri_lit)
+      exact hL1 ⟨prev, nxt, visits1, ticks1, done, todo',
+        kittenWatchStep0 ks1r w repl other, chW', wsW'⟩ m_final (by simp)
+        ⟨hwc', hrl_inv, w_nv, htlR, w_na, w_as, w_va, w_la, w_nq, w_mv, hm_step⟩
+    · intro _Js2 hJs2
+      dsimp only [K1FlipMem] at hm1
+      rw [k1f_pull7] at hm1
+      refine k1_flip_reloc_unlink_tail hlit_wt hm1 fun m_wt hm_wt => ?_
+      rw [← k1f_pull7] at hm_wt
+      exact hJs2 _ hm_wt
+  · intro _Js1 hJs1
+    have hprv_ev : prev ≠ 0xFFFFFFFF#32 →
+        (prev <<< (1 : BitVec 32)).toNat <
+          (kittenInterleave ksW.wnext ksW.wblit).length := fun hpne => by
+      have := hprv_lt hpne
+      rw [kittenInterleave_length hwl_eq, hshW.wnext_len] at *; grind
+    rw [k1f_pull_wh_wl_wt] at hm_ar
+    refine k1_flip_reloc_unlink hlit_wh hprv_ev hm_ar fun m_un hm_un => ?_
+    rw [← k1f_pull_wh_wl_wt] at hm_un
+    have hks_eq : K1FlipMem E kPtr ks1u Rfr m_un := by
+      by_cases hp : prev = 0xFFFFFFFF#32
+      · simp only [hp, ↓reduceIte] at hm_un
+        dsimp only [ks1u, ar', wh1, wn1]; simp only [hp, ↓reduceIte]; exact hm_un
+      · simp only [hp, ↓reduceIte] at hm_un
+        have hprv_wn := hprv_lt hp
+        have hshl_p : (prev <<< (1 : BitVec 32)).toNat = 2 * prev.toNat := by
+          rw [hshW.wnext_len] at hprv_wn; grind
+        have hev_p : (kittenInterleave ksW.wnext ksW.wblit).set
+            (prev <<< (1 : BitVec 32)).toNat nxt =
+            kittenInterleave (ksW.wnext.set prev.toNat nxt) ksW.wblit := by
+          rw [hshl_p]; exact kittenInterleave_set_even _ hwl_eq hprv_wn
+        rw [hev_p] at hm_un
+        dsimp only [ks1u, ar', wh1, wn1]; simp only [hp, ↓reduceIte]; exact hm_un
+    exact hJs1 _ hks_eq
+
+@[expose] public def k1FlipRelocExpr
+    (L1 : Cont [i32, i32, i64, i64]) (B : Cont [i32, i32, i64, i64, Ty.bool])
+    (E : KittenSub) (kPtr : BitVec 64) (lit prev w nxt : BitVec 32)
+    (visits1 ticks1 : BitVec 64) : Expr Val Cont [.bool] :=
+  Expr.let_ { sig := [i32, i32], code := OpCode.lshr i32, args := (Arg.var w, Arg.imm 1, ()) }
+    fun p_91 =>
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_91.fst, ()) } fun p_92 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64,
+      args := (Arg.var p_92.fst, Arg.imm 4, ()) } fun p_93 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64,
+      args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oClOff)), Arg.var p_93.fst, ()) } fun p_94 =>
+  Expr.load i32 (Arg.var p_94.fst) fun ld_7 =>
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_91.fst, ()) } fun p_95 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64,
+      args := (Arg.var p_95.fst, Arg.imm 4, ()) } fun p_96 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64,
+      args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oClSz)), Arg.var p_96.fst, ()) } fun p_97 =>
+  Expr.load i32 (Arg.var p_97.fst) fun ld_8 =>
+  Expr.let_
+    { sig := [i32, i32], code := OpCode.and i32,
+      args := (Arg.var ld_8, Arg.imm 16383, ()) } fun p_98 =>
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld_7, ()) } fun p_99 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64,
+      args := (Arg.var p_99.fst, Arg.imm 4, ()) } fun p_100 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64,
+      args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena)), Arg.var p_100.fst, ()) }
+    fun p_101 =>
+  Expr.load i32 (Arg.var p_101.fst) fun ld_9 =>
+  Expr.let_
+    { sig := [i32, i32], code := OpCode.add i32,
+      args := (Arg.var ld_7, Arg.imm 1, ()) } fun p_102 =>
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_102.fst, ()) }
+    fun p_103 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64,
+      args := (Arg.var p_103.fst, Arg.imm 4, ()) } fun p_104 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64,
+      args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena)), Arg.var p_104.fst, ()) }
+    fun p_105 =>
+  Expr.load i32 (Arg.var p_105.fst) fun ld_10 =>
+  Expr.let_
+    { sig := [i32, i32], code := OpCode.xor i32,
+      args := (Arg.var ld_9, Arg.var ld_10, ()) } fun p_106 =>
+  Expr.let_
+    { sig := [i32, i32], code := OpCode.xor i32,
+      args := (Arg.var p_106.fst, Arg.var lit, ()) } fun p_107 =>
+  Expr.group (sig := [[]])
+    (fun _Js_3 => Blocks.cons (fun _p_108 =>
+      Expr.group (sig := [[i32, i32, i32]])
+        (fun _Js_4 => Blocks.cons (fun p_109 =>
+          Expr.let_
+            { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
+              args := (Arg.var p_109.snd.fst, Arg.imm 4294967295, ()) } fun p_110 =>
+          Expr.jnz (Arg.var p_110.fst)
+            (k1FlipTailWalkExpr B E kPtr w prev nxt visits1 ticks1)
+            (k1FlipRelocDoExpr L1 E kPtr lit prev w nxt visits1 ticks1
+              ld_7 p_107.fst p_109.snd.fst p_109.snd.snd.fst)) Blocks.nil)
+        fun Js => k1FlipScanExpr Js.fst E kPtr lit ld_7 p_98.fst) Blocks.nil)
+    fun Js =>
+    Expr.let_
+      { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 Ty.bool rfl,
+        args := (Arg.var p_107.fst, Arg.var lit, ()) } fun p =>
+    Expr.jnz (Arg.var p.fst)
+      (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_107.fst, ()) }
+        fun p =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.add i64,
+          args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oVals)), Arg.var p.fst, ()) } fun p =>
+      Expr.load i8 (Arg.var p.fst) fun ld_11 =>
+      Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 1, ()) } fun p =>
+      Expr.let_ { sig := [i8], code := OpCode.zext 8 32, args := (Arg.var ld_11, ()) } fun p_108 =>
+      Expr.let_ { sig := [i8], code := OpCode.zext 8 32, args := (Arg.var p.fst, ()) } fun p =>
+      Expr.let_
+        { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
+          args := (Arg.var p_108.fst, Arg.var p.fst, ()) } fun p =>
+      Expr.jnz (Arg.var p.fst)
+        (Expr.jump L1 (Arg.var nxt, Arg.var w, Arg.var visits1, Arg.var ticks1, ()))
         (Expr.jump Js.fst ()))
+      (Expr.jump Js.fst ())
 
 public theorem k1_flip_reloc {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64} {ks ksW : KittenState}
-    {lit prev w nxt : BitVec 32} {visits ticks : BitVec 64}
-    {chains : List (List Nat)} {done todo' : List Nat}
+    {lit prev w nxt : BitVec 32} {visits1 ticks1 : BitVec 64}
+    {chains : List (List Nat)} {wslot : Nat → Nat} {done todo' : List Nat}
     {Rfr : Mem 64 → Prop} {m : Mem 64}
     (L1 : Cont [i32, i32, i64, i64])
     (B : Cont [i32, i32, i64, i64, Ty.bool])
@@ -906,11 +1463,12 @@ public theorem k1_flip_reloc {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hlit_ltW : lit.toNat < 2 * ksW.nv.toNat)
     (_hw_ne : w ≠ 0xFFFFFFFF#32) (hw_len : w.toNat < ksW.wnext.length)
     (hnxt : nxt = ksW.wnext[w.toNat]?.getD 0#32)
-    (hwc : K1WChainCursor ksW lit.toNat chains done (w.toNat :: todo') prev w)
+    (htail_wc : KittenWChain ksW.wnext nxt todo')
+    (hwc : K1WChainCursor ksW lit.toNat chains wslot done (w.toNat :: todo') prev w)
     (hwc_unfold : w.toNat < 2 * ksW.nc.toNat ∧ w.toNat < 2 * E.maxCl ∧
-      (w >>> (1 : Nat)).toNat = w.toNat / 2 ∧ (w &&& 1#32).toNat = w.toNat % 2 ∧
-      2 ≤ kittenClauseSize ksW (w.toNat / 2))
-    (hnonbin : kittenClauseSize ksW (w.toNat / 2) ≠ 2)
+      (w >>> (1 : Nat)).toNat = w.toNat / 2 ∧ wslot w.toNat < 2 ∧
+      2 ≤ kittenClauseSize ksW (w.toNat / 2) ∧
+      (ksW.arena[kittenClauseOff ksW (w.toNat / 2) + wslot w.toNat]?.getD 0#32).toNat = lit.toNat)
     (hm : K1FlipMem E kPtr ksW Rfr m)
     (hB : ∀ (bst : BitVec 32 × BitVec 32 × BitVec 64 × BitVec 64 × Bool × KittenState) m',
       (KittenInv E.cap P bst.2.2.2.2.2 ∧
@@ -920,335 +1478,118 @@ public theorem k1_flip_reloc {Γ : Env} {Q : Post [.bool]} {X : XPost}
       bst.2.2.2.2.2.neq = ks.neq ∧ bst.2.2.2.2.2.max_v = E.mv32 ∧
       K1FlipMem E kPtr bst.2.2.2.2.2 Rfr m') →
       B (bst.2.1, bst.1, bst.2.2.1, bst.2.2.2.1, bst.2.2.2.2.1, ()) m')
-    (hL1 : ∀ (st' : BitVec 32 × BitVec 32 × BitVec 64 × BitVec 64 ×
-      List Nat × List Nat × KittenState × List (List Nat)) m',
-      st'.2.2.2.2.2.1.length < (w.toNat :: todo').length →
-      (K1WChainCursor st'.2.2.2.2.2.2.1 lit.toNat st'.2.2.2.2.2.2.2
-          st'.2.2.2.2.1 st'.2.2.2.2.2.1 st'.1 st'.2.1 ∧
-        KittenInv E.cap P st'.2.2.2.2.2.2.1 ∧ st'.2.2.2.2.2.2.1.nv = ks.nv ∧
-        kittenTailEq E.cap ks st'.2.2.2.2.2.2.1 ∧
-        st'.2.2.2.2.2.2.1.nassump = ks.nassump ∧ st'.2.2.2.2.2.2.1.assump = ks.assump ∧
-        st'.2.2.2.2.2.2.1.vals = ks.vals ∧ st'.2.2.2.2.2.2.1.lvlArr = ks.lvlArr ∧
-        st'.2.2.2.2.2.2.1.neq = ks.neq ∧ st'.2.2.2.2.2.2.1.max_v = E.mv32 ∧
-        K1FlipMem E kPtr st'.2.2.2.2.2.2.1 Rfr m') →
-      L1 (st'.2.1, st'.1, st'.2.2.1, st'.2.2.2.1, ()) m') :
-    wp Γ Q X (k1FlipRelocExpr L1 B E kPtr lit prev w nxt visits ticks) m := by
+    (hL1 : ∀ (st' : K1FlipL1St) m',
+      st'.todo.length < (w.toNat :: todo').length →
+      (K1WChainCursor st'.ks lit.toNat st'.chains st'.wslot st'.done st'.todo st'.prev st'.w ∧
+        KittenInv E.cap P st'.ks ∧ st'.ks.nv = ks.nv ∧
+        kittenTailEq E.cap ks st'.ks ∧
+        st'.ks.nassump = ks.nassump ∧ st'.ks.assump = ks.assump ∧
+        st'.ks.vals = ks.vals ∧ st'.ks.lvlArr = ks.lvlArr ∧
+        st'.ks.neq = ks.neq ∧ st'.ks.max_v = E.mv32 ∧
+        K1FlipMem E kPtr st'.ks Rfr m') →
+      L1 (st'.w, st'.prev, st'.visits, st'.ticks, ()) m') :
+    wp Γ Q X (k1FlipRelocExpr L1 B E kPtr lit prev w nxt visits1 ticks1) m := by
   have hev := kittenSub_effV_bounds hE; have hmc_b := kittenSub_maxCl_bounds hE
   have hac_b := kittenSub_acap_bounds hE
   have hshW := kittenInv_shapes_at hE hinvW w_mv
   have hclW := kittenInv_clauses_at hE hinvW w_mv
   have hnvW := hclW.nv_le; have hncW := hclW.nc_le
-  rcases hwc_unfold with ⟨hw0_2nc, hw0_2mc, hw_div2_nat, hw_mod2_nat, hsz_ge⟩
+  rcases hwc_unfold with ⟨hw0_2nc, hw0_2mc, hw_div2_nat, hws_lt, hsz_ge, har_slot⟩
   have hw_bn : BitVec.ofNat 32 w.toNat = w := by simp
+  have hlit_bn : BitVec.ofNat 32 lit.toNat = lit := by simp
   have hw_div2 : (BitVec.ofNat 32 w.toNat >>> (1 : Nat)).toNat = w.toNat / 2 := by
     rw [hw_bn]; exact hw_div2_nat
-  have hw_mod2 : (BitVec.ofNat 32 w.toNat &&& 1#32).toNat = w.toNat % 2 := by
-    rw [hw_bn]; exact hw_mod2_nat
   have hcid_lt : w.toNat / 2 < ksW.nc.toNat := by omega
-  have hcid_co : (w >>> (1 : BitVec 32)).toNat < ksW.clOff.length := by
-    rw [hshW.clOff_len]; change (w >>> (1 : Nat)).toNat < E.maxCl; rw [hw_div2_nat]; omega
-  have hcid_co_n : (w >>> (1 : Nat)).toNat < ksW.clOff.length := hcid_co
-  have hcid_cs : (w >>> (1 : BitVec 32)).toNat < ksW.clSz.length := by
-    rw [hshW.clSz_len]; change (w >>> (1 : Nat)).toNat < E.maxCl; rw [hw_div2_nat]; omega
-  have hcid_cs_n : (w >>> (1 : Nat)).toNat < ksW.clSz.length := hcid_cs
-  have hw_sh1 : (w >>> (1 : BitVec 32)).toNat = w.toNat / 2 := hw_div2_nat
-  have hw_and1 : (w &&& 1#32) = (BitVec.ofNat 32 w.toNat &&& (1 : BitVec 32)) := by
-    rw [hw_bn]; rfl
-  obtain ⟨har_ok, hother_nv, hot_mem, hslot_bv, hslot_other_bv, hcl_off_add, hcl_off_ar,
-    hother_mv2, har_other_eq⟩ :=
-    k1_nonbin_setup hE hinvW w_mv hcid_lt hw_div2 hw_mod2
+  have hcid_co : (w >>> (1 : Nat)).toNat < ksW.clOff.length := by
+    rw [hshW.clOff_len, hw_div2_nat]; omega
+  have hcid_co_bv : (w >>> (1 : BitVec 32)).toNat < ksW.clOff.length := hcid_co
+  have hcid_cs : (w >>> (1 : Nat)).toNat < ksW.clSz.length := by
+    rw [hshW.clSz_len, hw_div2_nat]; omega
+  have hcid_cs_bv : (w >>> (1 : BitVec 32)).toNat < ksW.clSz.length := hcid_cs
+  obtain ⟨har_ok, hother_nv, _, hother_mv2, hoff0_cap, hoff1_cap, hxor_other⟩ :=
+    k1_nonbin_setup hE hinvW w_mv hcid_lt hsz_ge hws_lt hlit_ltW har_slot
+  let off := ksW.clOff[(w >>> (1 : Nat)).toNat]'hcid_co
+  have hoff_eq : off = ksW.clOff[w.toNat / 2]?.getD 0#32 := by
+    dsimp only [off]; rw [← hw_div2_nat, List.getElem?_eq_getElem hcid_co, Option.getD_some]
+  have hoff_nat : off.toNat = kittenClauseOff ksW (w.toNat / 2) := by
+    rw [hoff_eq]; rfl
+  have hoff_ar0 : off.toNat < ksW.arena.length := by
+    rw [hshW.arena_len, hoff_nat]; exact hoff0_cap
+  have hoff1_nat : (off + 1#32).toNat = off.toNat + 1 := by
+    unfold dimacsBound at hac_b; rw [← hoff_nat] at hoff1_cap; grind
+  have hoff_ar1 : (off + 1#32).toNat < ksW.arena.length := by
+    rw [hshW.arena_len, hoff1_nat, hoff_nat]; exact hoff1_cap
+  let other := ksW.arena[kittenClauseOff ksW (w.toNat / 2) + (wslot w.toNat ^^^ 1)]?.getD 0#32
+  have hxor_eq : ((ksW.arena[off.toNat]'hoff_ar0) ^^^ (ksW.arena[(off + 1#32).toNat]'hoff_ar1) ^^^
+      lit) = other := by
+    have ha0 : ksW.arena[off.toNat]'hoff_ar0 =
+        ksW.arena[kittenClauseOff ksW (w.toNat / 2)]?.getD 0#32 := by
+      rw [← hoff_nat, List.getElem?_eq_getElem hoff_ar0, Option.getD_some]
+    have ha1 : ksW.arena[(off + 1#32).toNat]'hoff_ar1 =
+        ksW.arena[kittenClauseOff ksW (w.toNat / 2) + 1]?.getD 0#32 := by
+      rw [← hoff_nat, ← hoff1_nat, List.getElem?_eq_getElem hoff_ar1, Option.getD_some]
+    rw [ha0, ha1, ← hlit_bn]; exact hxor_other
   have hshl_w : (w <<< (1 : BitVec 32)).toNat = 2 * w.toNat := by grind
   have hshl_w1 : ((w <<< (1 : BitVec 32)) + 1#32).toNat = 2 * w.toNat + 1 := by grind
-  have hw_other_ar : (ksW.clOff[(w >>> (1 : BitVec 32)).toNat]?.getD 0#32 +
-      ((w &&& 1#32) ^^^ 1#32)).toNat < ksW.arena.length := by
-    rw [hshW.arena_len, hw_sh1, ← hw_bn]; exact hcl_off_ar
-  have hw_other_ar_n : (ksW.clOff[(w >>> (1 : Nat)).toNat]?.getD 0#32 +
-      ((w &&& 1#32) ^^^ 1#32)).toNat < ksW.arena.length := hw_other_ar
-  have hw_other_ar_get :
-      (ksW.clOff[(w >>> (1 : BitVec 32)).toNat]'hcid_co +
-        ((w &&& 1#32) ^^^ 1#32)).toNat < ksW.arena.length := by
-    rwa [List.getElem?_eq_getElem hcid_co, Option.getD_some] at hw_other_ar
-  have hw_other_ar_get_n :
-      (ksW.clOff[(w >>> (1 : Nat)).toNat]'hcid_co_n +
-        ((w &&& (1 : BitVec 32)) ^^^ (1 : BitVec 32))).toNat < ksW.arena.length :=
-    hw_other_ar_get
   have hwl_eq : ksW.wnext.length = ksW.wblit.length :=
     hshW.wnext_len.trans hshW.wblit_len.symm
-  have hw_wl_odd : ((w <<< (1 : BitVec 32)) + 1#32).toNat <
-      (kittenInterleave ksW.wnext ksW.wblit).length := by
-    rw [kittenInterleave_length hwl_eq, hshW.wnext_len, hshl_w1]; omega
-  let other := ksW.arena[kittenClauseOff ksW (w.toNat / 2) + (w.toNat % 2 ^^^ 1)]?.getD 0#32
-  have hother_get : ksW.arena[(ksW.clOff[(w >>> (1 : BitVec 32)).toNat]?.getD 0#32 +
-      ((w &&& 1#32) ^^^ 1#32)).toNat]?.getD 0#32 = other := by
-    have h1 : (w >>> (1 : BitVec 32)).toNat = w.toNat / 2 := hw_sh1
-    have h2 : ((w &&& 1#32) ^^^ 1#32) = BitVec.ofNat 32 (w.toNat % 2 ^^^ 1) := by
-      conv => lhs; rw [← hw_bn]
-      exact hslot_other_bv
-    have hcap := (har_ok (w.toNat % 2 ^^^ 1) (by
-      have := Nat.mod_lt w.toNat (by decide : 0 < 2)
-      rcases Nat.mod_two_eq_zero_or_one w.toNat with h | h <;> simp [h] at * <;> omega)).1
-    unfold kittenClauseOff at hcap
-    have hm2_xor_lt : w.toNat % 2 ^^^ 1 < 2 ^ 32 := by
-      rcases Nat.mod_two_eq_zero_or_one w.toNat with h | h <;> simp [h]
-    dsimp only [other, kittenClauseOff]
-    rw [h1, h2, BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hm2_xor_lt,
-      Nat.mod_eq_of_lt (by unfold dimacsBound at hac_b; omega)]
   dsimp only [K1FlipMem] at hm
   dsimp only [k1FlipRelocExpr]
-  rw [hnxt]
   sym =>
     fsteps_nogrp
     ftactic =>
+      have hoth_cast : (ksW.arena[(ksW.clOff[(w >>> (1 : Nat)).toNat]'hcid_co).toNat]'hoff_ar0 ^^^
+          ksW.arena[(ksW.clOff[(w >>> (1 : Nat)).toNat]'hcid_co + 1#32).toNat]'hoff_ar1 ^^^
+          lit) = other := hxor_eq
+      rw [hoth_cast]
       refine wp_join0 (fun m2 => m2 = m) ?_ ?_
       · intro _Js3 m2 hm2
-        rw [hm2]
-        rw [Blocks.get_here]
+        rw [hm2, Blocks.get_here]
         refine wp_join_group (ts := [i32, i32, i32])
           (fun (b : Tup Val [i32, i32, i32]) mb => mb = m ∧ (b.2.1 = 0xFFFFFFFF#32 ∨
-            (2 ≤ b.2.1.toNat ∧ b.2.1.toNat < (ksW.clSz[w.toNat / 2]?.getD 0#32).toNat ∧
+            (2 ≤ b.2.1.toNat ∧ b.2.1.toNat < kittenClauseSize ksW (w.toNat / 2) ∧
               b.2.2.1 = ksW.arena[(ksW.clOff[w.toNat / 2]?.getD 0#32).toNat + b.2.1.toNat]?.getD
                 0#32 ∧
               b.2.2.1 ≠ lit ∧ ksW.vals[b.2.2.1.toNat]? = some 1#8)))
           ?_ ?_
-        { rintro B2 ⟨_, ri, repl, ⟨⟩⟩ mb ⟨rfl, hbrk⟩
+        · rintro B2 ⟨_, ri, repl, ⟨⟩⟩ mb ⟨hmb, hbrk⟩
+          subst mb
           dsimp only at hbrk ⊢
           rw [Blocks.get_here]
           sym =>
             fsteps_nogrp
             · ftactic =>
-                exact hB (prev, w, visits + 1#64, ticks + 1, false, ksW) mb
-                  ⟨hinvW, w_nv, w_tl, w_na, w_as, w_va, w_la, w_nq, w_mv, hm⟩
+                exact k1_flip_tail_walk B hE hshW htail_wc hm fun vis' =>
+                  hB (prev, w, vis', ticks1, false, ksW) m
+                    ⟨hinvW, w_nv, w_tl, w_na, w_as, w_va, w_la, w_nq, w_mv, hm⟩
             · ftactic =>
                 have hri_ne : ri ≠ 0xFFFFFFFF#32 := by assumption
                 obtain ⟨hri_ge, hri_lt, hrepl_eq, hrepl_ne, _⟩ := hbrk.resolve_left hri_ne
                 obtain ⟨hri_cap, hri_lit⟩ := har_ok ri.toNat hri_lt
-                obtain ⟨hslot_cap, _⟩ :=
-                  har_ok (w.toNat % 2) (by have := Nat.mod_lt w.toNat (by decide : 0 < 2); omega)
-                obtain ⟨hslot_off_eq, hslot_ar, hri_off_eq, hri_ar⟩ :=
-                  k1_reloc_addrs hE hw_div2 hslot_bv hslot_cap hri_cap
-                have hslot_ar_len : (ksW.clOff[(w >>> (1 : BitVec 32)).toNat]?.getD 0#32 +
-                    (w &&& 1#32)).toNat < ksW.arena.length := by
-                  rw [hshW.arena_len, hw_sh1, ← hw_bn]; exact hslot_ar
-                have hslot_ar_get : (ksW.clOff[(w >>> (1 : Nat)).toNat]'hcid_co_n +
-                    (w &&& (1 : BitVec 32))).toNat < ksW.arena.length := by
-                  rwa [List.getElem?_eq_getElem hcid_co, Option.getD_some] at hslot_ar_len
-                have hri_ar_len : (ksW.clOff[(w >>> (1 : BitVec 32)).toNat]?.getD 0#32 +
-                    ri).toNat < (ksW.arena.set ((ksW.clOff[(w >>> (1 : BitVec 32)).toNat]?.getD
-                    0#32 + (w &&& 1#32)).toNat) repl).length := by
-                  rw [List.length_set, hshW.arena_len, hw_sh1, ← hw_bn]; exact hri_ar
-                have hri_ar_get : (ksW.clOff[(w >>> (1 : Nat)).toNat]'hcid_co_n + ri).toNat <
-                    (ksW.arena.set ((ksW.clOff[(w >>> (1 : Nat)).toNat]'hcid_co_n +
-                      (w &&& (1 : BitVec 32))).toNat) repl).length := by
-                  rwa [List.getElem?_eq_getElem hcid_co, Option.getD_some] at hri_ar_len
-                have hlit_bn : BitVec.ofNat 32 lit.toNat = lit := by simp
-                have hw1_bv : (w >>> (1 : BitVec 32)).toNat = w.toNat / 2 := hw_sh1
-                have hwa_bv : (w &&& 1#32) = BitVec.ofNat 32 (w.toNat % 2) := by
-                  rw [show (1#32 : BitVec 32) = 1 from rfl]
-                  simpa only [hw_bn] using hslot_bv
-                have har'_eq :
-                    ((ksW.arena.set ((ksW.clOff[(w >>> (1 : BitVec 32)).toNat]?.getD 0#32 +
-                      (w &&& 1#32)).toNat) repl).set
-                      ((ksW.clOff[(w >>> (1 : BitVec 32)).toNat]?.getD 0#32 + ri).toNat) lit) =
-                      (ksW.arena.set (kittenClauseOff ksW (w.toNat / 2) + w.toNat % 2) repl).set
-                        (kittenClauseOff ksW (w.toNat / 2) + ri.toNat)
-                        (BitVec.ofNat 32 lit.toNat) := by
-                  rw [hw1_bv, hwa_bv, hlit_bn]
-                  exact k1_reloc_arena_slot (w0 := w.toNat) hE rfl rfl rfl
-                    rfl hslot_cap hri_cap
-                have har'_eq_get :
-                    ((ksW.arena.set ((ksW.clOff[(w >>> (1 : Nat)).toNat]'hcid_co_n +
-                      (w &&& (1 : BitVec 32))).toNat) repl).set
-                      ((ksW.clOff[(w >>> (1 : Nat)).toNat]'hcid_co_n + ri).toNat) lit) =
-                      (ksW.arena.set (kittenClauseOff ksW (w.toNat / 2) + w.toNat % 2) repl).set
-                        (kittenClauseOff ksW (w.toNat / 2) + ri.toNat)
-                        (BitVec.ofNat 32 lit.toNat) := by
-                  have h := har'_eq
-                  rw [List.getElem?_eq_getElem hcid_co, Option.getD_some] at h
-                  simpa only [show (w >>> (1 : BitVec 32)) = (w >>> (1 : Nat)) from rfl,
-                    show (1#32 : BitVec 32) = 1 from rfl] using h
-                have hrepl_lt : repl.toNat < ksW.whead.length := by
-                  rw [hshW.whead_len]; change repl =
-                    ksW.arena[kittenClauseOff ksW (w.toNat / 2) + ri.toNat]?.getD 0#32 at hrepl_eq
-                  rw [hrepl_eq]; omega
-                have hlit_wh : lit.toNat < ksW.whead.length := by
-                  rw [hshW.whead_len]; omega
-                have hprv_lt : prev ≠ 0xFFFFFFFF#32 → prev.toNat < ksW.wnext.length := fun hp => by
-                  rcases hwc.prev_rel with ⟨_, hpf, _⟩ | ⟨_, u, _, hp_eq, hu_len, _⟩
-                  · exact absurd hpf hp
-                  · rw [hshW.wnext_len] at hu_len ⊢; grind
-                rw [k1f_pull7] at hm
-                refine k1_flip_reloc_stores hslot_ar_get hri_ar_get hm fun m_ar hm_ar => ?_
-                clear hm
-                rw [← k1f_pull7] at hm_ar
-                let ar' := (ksW.arena.set (kittenClauseOff ksW (w.toNat / 2) +
-                  w.toNat % 2) repl).set (kittenClauseOff ksW (w.toNat / 2) + ri.toNat)
-                  (BitVec.ofNat 32 lit.toNat)
-                let nxt := ksW.wnext[w.toNat]?.getD 0#32
-                let wh1 :=
-                  if prev = 0xFFFFFFFF#32 then ksW.whead.set lit.toNat nxt else ksW.whead
-                let wn1 :=
-                  if prev = 0xFFFFFFFF#32 then ksW.wnext else ksW.wnext.set prev.toNat nxt
-                let ks1r : KittenState :=
-                  { ksW with arena := ar', whead := wh1, wnext := wn1 }
-                refine wp_join0 (fun m1 => K1FlipMem E kPtr ks1r Rfr m1) ?_ ?_
-                · intro _Js m1 hm1
-                  rw [Blocks.get_here]
-                  have hwl1_len : ks1r.wnext.length = ks1r.wblit.length := by
-                    dsimp only [ks1r, wn1]; split <;> simp [hshW.wnext_len, hshW.wblit_len]
-                  have hw_wl1_even : (w <<< (1 : BitVec 32)).toNat <
-                      (kittenInterleave ks1r.wnext ks1r.wblit).length := by
-                    rw [kittenInterleave_length hwl1_len, hshl_w]
-                    dsimp only [ks1r, wn1]
-                    split <;> simp [hshW.wnext_len] <;> omega
-                  have hrepl_wh1 : repl.toNat < ks1r.whead.length := by
-                    dsimp only [ks1r, wh1]; split <;> simp [hrepl_lt]
-                  have hw_wl1_odd : ((w <<< (1 : BitVec 32)) + 1#32).toNat <
-                      ((kittenInterleave ks1r.wnext ks1r.wblit).set
-                        (w <<< (1 : BitVec 32)).toNat
-                        (ks1r.whead[repl.toNat]'hrepl_wh1)).length := by
-                    rw [List.length_set, kittenInterleave_length hwl1_len, hshl_w1]
-                    dsimp only [ks1r, wn1]
-                    split <;> simp [hshW.wnext_len] <;> omega
-                  have hw_wn1 : w.toNat < ks1r.wnext.length := by
-                    dsimp only [ks1r, wn1]; split <;> simp [hw_len]
-                  dsimp only [K1FlipMem] at hm1
-                  rw [k1f_pull_wh_wl] at hm1
-                  refine k1_flip_reloc_wsteps hrepl_wh1 hw_wl1_even hw_wl1_odd hm1
-                    fun m_final hm_final => ?_
-                  clear hm1
-                  dsimp only at hm_final
-                  rw [← k1f_pull_wh_wl] at hm_final
-                  have hev_wl : (kittenInterleave ks1r.wnext ks1r.wblit).set
-                      (w <<< (1 : BitVec 32)).toNat
-                      (ks1r.whead[repl.toNat]'hrepl_wh1) =
-                      kittenInterleave (ks1r.wnext.set w.toNat
-                        (ks1r.whead[repl.toNat]'hrepl_wh1)) ks1r.wblit := by
-                    rw [hshl_w]
-                    exact kittenInterleave_set_even _ hwl1_len hw_wn1
-                  rw [hev_wl] at hm_final
-                  have hother_get_ar : ∀ (h1 : (w >>> (1 : Nat)).toNat < ksW.clOff.length)
-                      (h2 : (ksW.clOff[(w >>> (1 : Nat)).toNat]'h1 +
-                        ((w &&& 1#32) ^^^ 1#32)).toNat < ksW.arena.length),
-                      ksW.arena[(ksW.clOff[(w >>> (1 : Nat)).toNat]'h1 +
-                        ((w &&& 1#32) ^^^ 1#32)).toNat]'h2 = other := fun h1 h2 => by
-                    have h := hother_get
-                    rw [show (w >>> (1 : BitVec 32)) = w >>> (1 : Nat) from rfl,
-                      List.getElem?_eq_getElem h1, Option.getD_some,
-                      List.getElem?_eq_getElem h2, Option.getD_some] at h
-                    exact h
-                  simp only [hother_get_ar] at hm_final
-                  have hodd_wl : (kittenInterleave (ks1r.wnext.set w.toNat
-                      (ks1r.whead[repl.toNat]'hrepl_wh1)) ks1r.wblit).set
-                      ((w <<< (1 : BitVec 32)) + 1#32).toNat other =
-                      kittenInterleave (ks1r.wnext.set w.toNat
-                        (ks1r.whead[repl.toNat]'hrepl_wh1))
-                        (ks1r.wblit.set w.toNat other) := by
-                    rw [hshl_w1]
-                    exact kittenInterleave_set_odd _
-                      (by simp [hwl1_len]) (by simp [hw_wn1])
-                  rw [hodd_wl] at hm_final
-                  have hwn_get_eq : ks1r.whead[repl.toNat]'hrepl_wh1 =
-                      ks1r.whead[repl.toNat]?.getD 0#32 := by
-                    rw [List.getElem?_eq_getElem hrepl_wh1, Option.getD_some]
-                  have hm_step : K1FlipMem E kPtr
-                      (kittenWatchStep0 ks1r w repl other) Rfr m_final := by
-                    dsimp only [K1FlipMem, kittenWatchStep0]
-                    rw [← hwn_get_eq]
-                    exact hm_final
-                  have hwc_bn : K1WChainCursor ksW lit.toNat chains done
-                      (w.toNat :: todo') prev (BitVec.ofNat 32 w.toNat) := by
-                    simpa [hw_bn] using hwc
-                  obtain ⟨hrl_inv, ⟨chW', hwc'⟩⟩ :=
-                    k1WatchReloc_preserves hinvW hlit_ltW hwc_bn hri_ge hri_lt
-                      hE.1 (fun h => hrepl_ne (BitVec.eq_of_toNat_eq h)) rfl hrepl_eq
-                  rw [hw_bn] at hrl_inv hwc'
-                  have htlR := k1_reloc_tailEq
-                    (w := w) (repl := repl) (other := other)
-                    (nxt := ksW.wnext[w.toNat]?.getD 0#32) (prev := prev)
-                    (arOff := kittenClauseOff ksW (w.toNat / 2))
-                    (slot := w.toNat % 2) (ri := ri.toNat)
-                    w_tl hlit_ltW (by rw [hrepl_eq]; exact hri_lit)
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      exact hL1 (prev, nxt, visits + 1#64, ticks + 1#64,
-                        done, todo', kittenWatchStep0 ks1r w repl other, chW') _
-                        (by simp) ⟨hwc', hrl_inv, w_nv, htlR, w_na, w_as, w_va, w_la, w_nq,
-                          w_mv, hm_step⟩
-                · intro _Js hJs
-                  have hprv_ev : prev ≠ 0xFFFFFFFF#32 →
-                      (prev <<< (1 : BitVec 32)).toNat <
-                        (kittenInterleave ksW.wnext ksW.wblit).length := fun hpne => by
-                    have := hprv_lt hpne
-                    rw [kittenInterleave_length hwl_eq, hshW.wnext_len] at *; grind
-                  rw [k1f_pull_wh_wl] at hm_ar
-                  refine k1_flip_reloc_unlink hlit_wh hprv_ev hm_ar fun m_un hm_un => ?_
-                  clear hm_ar
-                  rw [← k1f_pull_wh_wl] at hm_un
-                  have hks_eq : K1FlipMem E kPtr ks1r Rfr m_un := by
-                    by_cases hp : prev = 0xFFFFFFFF#32
-                    · simp only [hp, ↓reduceIte] at hm_un
-                      dsimp only [ks1r, ar', wh1, wn1, nxt]
-                      simp only [hp, ↓reduceIte, ← har'_eq_get]
-                      exact hm_un
-                    · simp only [hp, ↓reduceIte] at hm_un
-                      have hprv_wn := hprv_lt hp
-                      have hshl_p : (prev <<< (1 : BitVec 32)).toNat = 2 * prev.toNat := by
-                        rw [hshW.wnext_len] at hprv_wn; grind
-                      have hev_p : (kittenInterleave ksW.wnext ksW.wblit).set
-                          (prev <<< (1 : BitVec 32)).toNat nxt =
-                          kittenInterleave (ksW.wnext.set prev.toNat nxt) ksW.wblit := by
-                        rw [hshl_p]
-                        exact kittenInterleave_set_even _ hwl_eq hprv_wn
-                      rw [hev_p] at hm_un
-                      dsimp only [ks1r, ar', wh1, wn1, nxt]
-                      simp only [hp, ↓reduceIte, ← har'_eq_get]
-                      exact hm_un
-                  exact hJs _ hks_eq }
-        { exact fun Js4 hB2 => k1_flip_scan Js4 hE hinvW w_mv hcid_lt
-            (by rw [← hw_sh1, List.getElem?_eq_getElem hcid_co, Option.getD_some]; rfl)
-            (by rw [← hw_sh1, List.getElem?_eq_getElem hcid_cs, Option.getD_some]; rfl)
-            hsz_ge har_ok hm hB2 }
+                exact k1_flip_reloc_do L1 hE hinvW w_mv w_nv w_tl w_na w_as w_va w_la w_nq
+                  hlit_ltW hw_len hnxt hwc hw0_2mc hw_div2_nat hoff_eq hoff_ar0 hoff_ar1
+                  hoff1_nat hoff1_cap rfl hri_ge hri_lt hri_cap hri_lit hrepl_eq hrepl_ne hm hL1
+        · exact fun Js4 hB2 => k1_flip_scan Js4 hE hinvW w_mv hcid_lt
+            (by rw [← hw_div2_nat, List.getElem?_eq_getElem hcid_co, Option.getD_some])
+            (by rw [← hw_div2_nat, List.getElem?_eq_getElem hcid_cs, Option.getD_some]; rfl)
+            hsz_ge har_ok hm hB2
       · intro _Js3 hJs3
-        have hoth_ar : ∀ (h1 : (w >>> (1 : Nat)).toNat < ksW.clOff.length)
-            (h2 : (ksW.clOff[(w >>> (1 : Nat)).toNat]'h1 +
-              ((w &&& 1#32) ^^^ 1#32)).toNat < ksW.arena.length),
-            ksW.arena[(ksW.clOff[(w >>> (1 : Nat)).toNat]'h1 +
-              ((w &&& 1#32) ^^^ 1#32)).toNat]'h2 = other := fun h1 h2 => by
-          have h := hother_get
-          rw [show (w >>> (1 : BitVec 32)) = w >>> (1 : Nat) from rfl,
-            List.getElem?_eq_getElem h1, Option.getD_some,
-            List.getElem?_eq_getElem h2, Option.getD_some] at h
-          exact h
-        have hoth_vals : other.toNat < ksW.vals.length := by
-          rw [hshW.vals_len]; exact hother_mv2
-        simp only [hoth_ar]
-        rw [k1f_pull_v_wl] at hm
-        refine k1_flip_reloc_keep_steps hoth_vals hw_wl_odd hm (hJs3 _ rfl)
-          fun m_k hm_k => ?_
-        rw [← k1f_pull_v_wl] at hm_k
-        let ksKeep : KittenState := { ksW with wblit := ksW.wblit.set w.toNat other }
-        have hwc_bn : K1WChainCursor ksW lit.toNat chains done (w.toNat :: todo') prev
-            (BitVec.ofNat 32 w.toNat) := by simpa [hw_bn] using hwc
-        have hkp : KittenInv E.cap P ksKeep ∧
-            K1WChainCursor ksKeep lit.toNat chains (done ++ [w.toNat]) todo' w
-              (ksW.wnext[w.toNat]?.getD 0#32) := by
-          have hres := k1WatchKeep_preserves hinvW hlit_ltW hwc_bn
-            hE.1 hother_nv hot_mem hnonbin
-          rw [hw_bn] at hres; exact hres
-        have htlK := kittenTailEq_trans w_tl ⟨rfl, rfl, fun _ _ _ =>
-          ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
-        have hodd_k : (kittenInterleave ksW.wnext ksW.wblit).set
-            ((w <<< (1 : BitVec 32)) + 1#32).toNat other =
-            kittenInterleave ksW.wnext (ksW.wblit.set w.toNat other) := by
-          rw [hshl_w1]
-          exact kittenInterleave_set_odd _ hwl_eq hw_len
-        rw [hodd_k] at hm_k
+        have hoth_vals : other.toNat < ksW.vals.length := by rw [hshW.vals_len]; exact hother_mv2
+        have hm_v := hm
+        rw [k1f_pull2] at hm_v
+        clear hm
         sym =>
           fsteps_nogrp
-          ftactic =>
-            exact hL1 (w, ksW.wnext[w.toNat]?.getD 0#32, visits + 1#64, ticks + 1#64,
-              done ++ [w.toNat], todo', ksKeep, chains) _ (by simp) ⟨hkp.2, hkp.1, w_nv, htlK,
-              w_na, w_as, w_va, w_la, w_nq, w_mv, hm_k⟩
+          · ftactic =>
+              have hsk : K1WChainCursor ksW lit.toNat chains wslot (done ++ [w.toNat]) todo' w
+                  nxt := by
+                rw [hnxt]
+                simpa only [hw_bn] using k1WatchSkip_cursor hE hshW
+                  (by simpa only [hw_bn] using hwc) hw_len
+              rw [← k1f_pull2] at hm_v
+              exact hL1 ⟨w, nxt, visits1, ticks1, done ++ [w.toNat], todo', ksW, chains, wslot⟩
+                m (by simp) ⟨hsk, hinvW, w_nv, w_tl, w_na, w_as, w_va, w_la, w_nq, w_mv, hm_v⟩
+          · ftactic => exact rfl
+          · ftactic => exact rfl
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

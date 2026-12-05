@@ -41,7 +41,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
   let o_wblk : BitVec 32 := 4224 + 21 * mv
   let o_cl_off : BitVec 32 := 4224 + 29 * mv
   let o_cl_meta : BitVec 32 := 4224 + 33 * mv
-  let o_arena : BitVec 32 := 4224 + 45 * mv
+  let o_arena : BitVec 32 := 4224 + 47 * mv
   Expr.group (sig := [[i64, i64, i32, i32, i32]]) (fun Js_2 =>
     Blocks.cons (fun p_69 =>
       Expr.group (sig := [[]]) (fun _ =>
@@ -236,7 +236,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
                                    (Expr.jump Js_2.fst (Arg.var p_116.fst, Arg.var p_79.fst,
                                       Arg.var p_69.snd.snd.snd.fst, Arg.var ld_12,
                                       Arg.var p_74.fst, ())))
-                                (fidPropReplExpr pScr hp mv nv nc flit
+                                (fidPropReplExpr pScr hp mv mv4 nv nc flit
                                    p_69.snd.snd.snd.fst p_69.snd.snd.fst ld_12 p_74.fst ld_17
                                    p_95.fst ld_15 p_104.fst p_92.fst p_116.fst p_79.fst
                                    Js_2.fst))))))))
@@ -257,8 +257,8 @@ public theorem fidProp_watch_loop_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (h
     let nc := scr0[4193]'(by have := fidK6BufOk_fit hok; omega)
     let acap := scr0[4207]'(by have := fidK6BufOk_fit hok; omega)
     256 ≤ mv.toNat → mv.toNat ≤ 8192 → nv.toNat ≤ mv.toNat → nc.toNat ≤ 4 * mv.toNat →
-    4224 + 45 * mv.toNat + acap.toNat ≤ scr0.length →
-    4224 + 45 * mv.toNat ≤ scr0.length → scr0.length < 2 ^ 30 →
+    4224 + 47 * mv.toNat + acap.toNat ≤ scr0.length →
+    4224 + 47 * mv.toNat ≤ scr0.length → scr0.length < 2 ^ 30 →
     mv4.toNat = 4 * mv.toNat → flit.toNat < 2 * nv.toNat →
     FidPropKeep scr0 mv.toNat scr_in →
     (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr_in ⋆ R) m_in →
@@ -447,16 +447,16 @@ public theorem fidProp_watch_loop_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (h
                       omega
                     have hslotx_lt : ((cid &&& 1#32) ^^^ 1#32).toNat < 2 :=
                       fa1_slot_xor1_lt cid
-                    have hoi_n : (4224#32 + 45#32 * mv + off +
+                    have hoi_n : (4224#32 + 47#32 * mv + off +
                         ((cid &&& 1#32) ^^^ 1#32)).toNat =
-                        4224 + 45 * mv.toNat + off.toNat +
+                        4224 + 47 * mv.toNat + off.toNat +
                           ((cid &&& 1#32) ^^^ 1#32).toNat :=
                       fa1_k6_off_add2 mv off ((cid &&& 1#32) ^^^ 1#32)
-                        (k := 45) hmv_hi (by decide) (by omega)
-                    have hoi_lt : (4224#32 + 45#32 * mv + off +
+                        (k := 47) hmv_hi (by decide) (by omega)
+                    have hoi_lt : (4224#32 + 47#32 * mv + off +
                         ((cid &&& 1#32) ^^^ 1#32)).toNat < scra.length := by
                       rw [hla, hoi_n]; omega
-                    let other := scra[(4224#32 + 45#32 * mv + off +
+                    let other := scra[(4224#32 + 47#32 * mv + off +
                       ((cid &&& 1#32) ^^^ 1#32)).toNat]'hoi_lt
                     sym =>
                       fsteps_nogrp
@@ -488,13 +488,13 @@ public theorem fidProp_watch_loop_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (h
                             rw [← Option.some_inj,
                               ← List.getElem?_eq_getElem (by rw [hco_mod]; exact hco_lt),
                               hco_mod, List.getElem?_eq_getElem hco_lt]
-                          have hoi_mod : (4224 + 45 % 2 ^ 32 * mv.toNat + off.toNat +
+                          have hoi_mod : (4224 + 47 % 2 ^ 32 * mv.toNat + off.toNat +
                               ((cid &&& 1#32) ^^^ 1#32).toNat) % 2 ^ 32 =
-                              (4224#32 + 45#32 * mv + off + ((cid &&& 1#32) ^^^ 1#32)).toNat := by
-                            show (4224 + 45 * mv.toNat + off.toNat +
+                              (4224#32 + 47#32 * mv + off + ((cid &&& 1#32) ^^^ 1#32)).toNat := by
+                            show (4224 + 47 * mv.toNat + off.toNat +
                               ((cid &&& 1#32) ^^^ 1#32).toNat) % 2 ^ 32 = _
                             rw [hoi_n]; apply Nat.mod_eq_of_lt; omega
-                          have hoi_get : scra[(4224 + 45 % 2 ^ 32 * mv.toNat + off.toNat +
+                          have hoi_get : scra[(4224 + 47 % 2 ^ 32 * mv.toNat + off.toNat +
                               ((cid &&& 1#32) ^^^ 1#32).toNat) % 2 ^ 32]'(by
                                 rw [hoi_mod]; exact hoi_lt) = other := by
                             rw [← Option.some_inj,
@@ -502,7 +502,7 @@ public theorem fidProp_watch_loop_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (h
                               hoi_mod, List.getElem?_eq_getElem hoi_lt]
                           have hother_lt : other.toNat < 2 * nv.toNat := by
                             have hnot : ¬ (nv <<< 1#32).toNat ≤
-                                (scra[(4224 + 45 % 2 ^ 32 * mv.toNat +
+                                (scra[(4224 + 47 % 2 ^ 32 * mv.toNat +
                                   (scra[(4224 + 29 % 2 ^ 32 * mv.toNat + (cid >>> 1).toNat) %
                                     2 ^ 32]'(by rw [hco_mod]; exact hco_lt)).toNat +
                                   ((cid &&& 1#32) ^^^ 1#32).toNat) % 2 ^ 32]'(by
@@ -511,11 +511,11 @@ public theorem fidProp_watch_loop_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (h
                             rw [hoi_get, fa1_bv32_shl1 (x := nv) (by omega)] at hnot
                             omega
                           exact fidProp_repl_wp Γ Fr h hp R Q X scr0
-                            scra flit cid prev next (wsteps + 1#32)
+                            scra mv4 flit cid prev next (wsteps + 1#32)
                             other (cid &&& 1#32) off sz (cid >>> 1#32)
                             (ticks + 1#64) (props + 1#64) L2 m
                             hTicks hAssign hFr hok h4214 hmv_lo hmv_hi
-                            hnv_le hnc_le hlen_scr hbge hcap_lt hflit
+                            hnv_le hnc_le hlen_scr hbge hcap_lt hmv4 hflit
                             hcid hother_lt hslot_lt hsz_ge hsz_le
                             hos_le hka hma
                             (fun scrb prev' mb hkb h4196b hmb =>

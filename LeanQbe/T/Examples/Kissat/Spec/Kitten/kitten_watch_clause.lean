@@ -28,6 +28,12 @@ open LeanQbe.T
     ∃ (E : KittenSub) (ks : KittenState) (R : Mem 64 → Prop),
       E.Valid ∧ ks.ShapesOk E ∧ ks.max_v = E.mv32 ∧ ks.max_cl = E.mc32 ∧
       cid.toNat < E.maxCl ∧ l0.toNat < 2 * E.effV ∧ l1.toNat < 2 * E.effV ∧
+      (ks.wtail[l0.toNat]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 ∨
+        ((ks.wtail[l0.toNat]?.getD 0xFFFFFFFF#32).toNat < 2 * E.maxCl ∧
+          ks.wtail[l0.toNat]?.getD 0xFFFFFFFF#32 ≠ cid <<< 1)) ∧
+      (ks.wtail[l1.toNat]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 ∨
+        ((ks.wtail[l1.toNat]?.getD 0xFFFFFFFF#32).toNat < 2 * E.maxCl ∧
+          ks.wtail[l1.toNat]?.getD 0xFFFFFFFF#32 ≠ ((cid <<< 1) ||| 1#32))) ∧
       (kittenMem E kPtr ks ⋆ R) m ∧
       ∀ m', (kittenMem E kPtr (kittenWatchStep ks cid l0 l1) ⋆ R) m' → Q () m'
 

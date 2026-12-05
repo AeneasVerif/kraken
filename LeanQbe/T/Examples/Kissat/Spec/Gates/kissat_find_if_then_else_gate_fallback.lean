@@ -34,6 +34,7 @@ Reads `arena`/`values` and writes only `scratch_buf[1024..1066)`. -/
         array (t := i32) h.scratch_buf scr ⋆ R) m ∧
       ∀ (ok : Bool) (scr' : List (BitVec 32)) (m' : Mem 64),
         ScrFrame scr scr' 1024 1066 →
+        scr'[1059]? = scr[1059]? →
         (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
           array (t := i32) h.scratch_buf scr' ⋆ R) m' →
         Q (ok, ()) m'

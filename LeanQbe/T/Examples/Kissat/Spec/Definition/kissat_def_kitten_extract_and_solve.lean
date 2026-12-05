@@ -50,7 +50,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Gates
           FidK6BufOk scr' ∧
           0 < (scr'[fkhNv]?.getD 0#32).toNat ∧
           (scr'[fkhNv]?.getD 0#32).toNat ≤ mv ∧
-          (scr'[fkhOrigNc]?.getD 0#32).toNat ≤ 2 * mv) →
+          (scr'[fkhOrigNc]?.getD 0#32).toNat ≤ 2 * mv ∧
+          (scr'[fkhOrigNc]?.getD 0#32).toNat ≤ (scr'[fkhNc]?.getD 0#32).toNat) →
         (∀ i < m8PosMask, scr'[i]? = vs.scratch_buf[i]?) →
         (∀ i, 4132 ≤ i → i < fidK6Base → scr'[i]? = vs.scratch_buf[i]?) →
         (Eq (h'.At hp) ⋆ ArrSet h' defExtractArrs vs' ⋆ R) m' →

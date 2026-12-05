@@ -52,18 +52,22 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
 
 /-! ## 1. Continuation-Abstracted Prologue & Side-Switch Helpers -/
 
-private abbrev fcExtractPrologueExpr (hp : BitVec 64)
+private abbrev fcExtractPrologueExpr (hp : BitVec 64) (mode : BitVec 32)
     (K : BitVec 32 → BitVec 32 → BitVec 32 →
       BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 →
-      BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 →
-      BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
-      BitVec 32 → BitVec 32 → Expr Val Cont [Ty.bool]) : Expr Val Cont [Ty.bool] :=
+      BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 →
+      BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
+      BitVec 32 → BitVec 32 → Bool → Bool → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  Expr.let_ (Op.mk (OpCode.and i32) (Arg.var mode, Arg.imm 1, ())) fun p_m1 =>
+  Expr.let_ (Op.mk (OpCode.cmp .ne i32 .bool rfl) (Arg.var p_m1.fst, Arg.imm 0, ())) fun p_flip =>
+  Expr.let_ (Op.mk (OpCode.and i32) (Arg.var mode, Arg.imm 2, ())) fun p_m2 =>
+  Expr.let_ (Op.mk (OpCode.cmp .ne i32 .bool rfl) (Arg.var p_m2.fst, Arg.imm 0, ())) fun p_sec =>
   Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 928, ())) fun p_1 =>
   Expr.load i64 (Arg.var p_1.fst) fun ld =>
   Expr.call (as := [i64]) (bs := [i64]) "kissat_def_kitten_max_vars" (Arg.var ld, ()) fun p_2 =>
   Expr.let_ (Op.mk (OpCode.trunc 64 32) (Arg.var p_2.fst, ())) fun p_3 =>
   Expr.let_ (Op.mk (OpCode.cmp .eq i32 .bool rfl) (Arg.var p_3.fst, Arg.imm 0, ())) fun p_4 =>
-  Expr.jnz (Arg.var p_4.fst) (Expr.ret (Arg.imm false, ()))
+  Expr.jnz (Arg.var p_4.fst) (Expr.ret (Arg.imm (t := i64) 0, ()))
     (Expr.let_ (Op.mk (OpCode.shl i32) (Arg.var p_3.fst, Arg.imm 2, ())) fun p_5 =>
     Expr.let_ (Op.mk (OpCode.shl i32) (Arg.var p_3.fst, Arg.imm 1, ())) fun p_6 =>
     Expr.let_ (Op.mk (OpCode.add i32) (Arg.imm 4224, Arg.var p_3.fst, ())) fun p_7 =>
@@ -89,12 +93,12 @@ private abbrev fcExtractPrologueExpr (hp : BitVec 64)
     Expr.let_ (Op.mk (OpCode.add i32) (Arg.imm 4224, Arg.var p_26.fst, ())) fun p_27 =>
     Expr.let_ (Op.mk (OpCode.mul i32) (Arg.imm 45, Arg.var p_3.fst, ())) fun p_28 =>
     Expr.let_ (Op.mk (OpCode.add i32) (Arg.imm 4224, Arg.var p_28.fst, ())) fun p_29 =>
+    Expr.let_ (Op.mk (OpCode.mul i32) (Arg.imm 47, Arg.var p_3.fst, ())) fun p_28b =>
+    Expr.let_ (Op.mk (OpCode.add i32) (Arg.imm 4224, Arg.var p_28b.fst, ())) fun p_29b =>
     Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 920, ())) fun p_30 =>
     Expr.load i64 (Arg.var p_30.fst) fun ld_scr =>
     Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 112, ())) fun p_31 =>
     Expr.load i64 (Arg.var p_31.fst) fun ld_ar =>
-    Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 64, ())) fun p_32 =>
-    Expr.load i64 (Arg.var p_32.fst) fun ld_vals =>
     Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 864, ())) fun p_33 =>
     Expr.load i64 (Arg.var p_33.fst) fun ld_tmk =>
     Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 408, ())) fun p_34 =>
@@ -103,15 +107,15 @@ private abbrev fcExtractPrologueExpr (hp : BitVec 64)
     Expr.load i64 (Arg.var p_35.fst) fun ld_tmp =>
     Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 928, ())) fun p_36 =>
     Expr.load i64 (Arg.var p_36.fst) fun ld_cap =>
-    Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_29.fst, ())) fun p_37 =>
+    Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var p_29b.fst, ())) fun p_37 =>
     Expr.let_ (Op.mk (OpCode.sub i64) (Arg.var ld_cap, Arg.var p_37.fst, ())) fun p_38 =>
     Expr.let_ (Op.mk (OpCode.trunc 64 32) (Arg.var p_38.fst, ())) fun p_39 =>
     Expr.group (fun _ : Tup Cont [[i32]] =>
       Blocks.cons (fun p_mc : Tup Val [i32] =>
         K p_3.fst p_5.fst p_6.fst
           p_7.fst p_9.fst p_11.fst p_13.fst p_15.fst p_17.fst p_19.fst
-          p_21.fst p_23.fst p_25.fst p_27.fst p_29.fst
-          ld_scr ld_ar ld_vals ld_tmk ld_exp ld_tmp p_39.fst p_mc.fst)
+          p_21.fst p_23.fst p_25.fst p_27.fst p_29.fst p_29b.fst
+          ld_scr ld_ar ld_tmk ld_exp ld_tmp p_39.fst p_mc.fst p_flip.fst p_sec.fst)
       Blocks.nil)
     fun Js =>
     Expr.let_ (Op.mk (OpCode.add i64) (Arg.var hp, Arg.imm 768, ())) fun p_40 =>
@@ -125,9 +129,9 @@ private abbrev fcExtractPrologueExpr (hp : BitVec 64)
       Expr.jump Js.fst (Arg.var p_43.fst, ()))
       (Expr.jump Js.fst (Arg.imm 65535, ())))
 
-private abbrev fcSideSwitchExpr (np nn pl nl v_st : BitVec 32) (second_pass : Bool)
-    (K : BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → Expr Val Cont [Ty.bool]) :
-    Expr Val Cont [Ty.bool] :=
+private abbrev fcSideSwitchExpr (np nn pl nl v_st : BitVec 32) (flip_sides : Bool)
+    (K : BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → Expr Val Cont [i64]) :
+    Expr Val Cont [i64] :=
   Expr.group (fun _ : Tup Cont [[i32]] =>
     Blocks.cons (fun p_sd : Tup Val [i32] =>
       Expr.group (fun _ : Tup Cont [[i32]] =>
@@ -168,16 +172,16 @@ private abbrev fcSideSwitchExpr (np nn pl nl v_st : BitVec 32) (second_pass : Bo
         (Expr.jump Js_c.fst (Arg.var nn, ())))
     Blocks.nil)
   fun Js_s =>
-  Expr.jnz (Arg.var second_pass)
+  Expr.jnz (Arg.var flip_sides)
     (Expr.let_ (Op.mk (OpCode.sub i32) (Arg.imm 1, Arg.var v_st, ())) fun p_1 =>
     Expr.jump Js_s.fst (Arg.var p_1.fst, ()))
     (Expr.jump Js_s.fst (Arg.var v_st, ()))
 
 private abbrev fcExtractOuterExpr
-    (hp scrPtr arPtr valsPtr tmkPtr expPtr tmpPtr : BitVec 64)
+    (hp scrPtr arPtr tmkPtr expPtr tmpPtr : BitVec 64)
     (mv_s mv4 mv2 o_rsn o_qprev o_qnext o_qst o_flags o_vals o_whead
-      o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena acap_s max_csz
-      v np nn tick_lim : BitVec 32) (second_pass : Bool) : Expr Val Cont [Ty.bool] :=
+      o_cl_off o_cl_meta o_cl_aux o_cl_units o_wtail o_arena acap_s max_csz
+      v np nn tick_lim : BitVec 32) (flip_sides second_pass : Bool) : Expr Val Cont [i64] :=
   Expr.let_ (Op.mk (OpCode.shl i32) (Arg.var v, Arg.imm 1, ())) fun p_pl =>
   Expr.let_ (Op.mk (OpCode.or i32) (Arg.var p_pl.fst, Arg.imm 1, ())) fun p_nl =>
   Expr.group (fun L_out : Tup Cont [[i32, i32, i32, i32, i32, Ty.bool, i32]] =>
@@ -191,16 +195,16 @@ private abbrev fcExtractOuterExpr
             (Expr.let_ (Op.mk (OpCode.cmp .ne i32 .bool rfl)
               (Arg.var v_tv, Arg.imm 4294967295, ())) fun p_73 =>
             Expr.jnz (Arg.var p_73.fst) (fcTrivUnitExpr scrPtr v_tv)
-              (Expr.jnz (Arg.var v_ab) (Expr.ret (Arg.imm false, ()))
+              (Expr.jnz (Arg.var v_ab) (Expr.ret (Arg.imm (t := i64) 0, ()))
                 (Expr.let_ (Op.mk (OpCode.cmp .eq i32 .bool rfl) (Arg.var v_nv, Arg.imm 0, ()))
                   fun p_74 =>
-                Expr.jnz (Arg.var p_74.fst) (Expr.ret (Arg.imm false, ()))
+                Expr.jnz (Arg.var p_74.fst) (Expr.ret (Arg.imm (t := i64) 0, ()))
                   (Expr.let_ (Op.mk (OpCode.cmp .ult i32 .bool rfl) (Arg.var v_nc, Arg.imm 2, ()))
                     fun p_75 =>
-                  Expr.jnz (Arg.var p_75.fst) (Expr.ret (Arg.imm false, ()))
+                  Expr.jnz (Arg.var p_75.fst) (Expr.ret (Arg.imm (t := i64) 0, ()))
                     (fcScalarsExpr scrPtr mv_s mv4 mv2 acap_s v_nv v_nc v_al v_nu tick_lim
                       (fcInitVarsExpr scrPtr v_nv o_rsn o_qprev o_qnext o_qst o_flags
-                        (fcInitLitsExpr scrPtr v_nv o_vals o_whead
+                        (fcInitLitsExpr scrPtr v_nv o_vals o_whead o_wtail
                           (fcWatchSolveExpr hp scrPtr v_nc tick_lim
                             o_cl_off o_cl_meta o_cl_aux o_arena)))))))))
         Blocks.nil)
@@ -211,7 +215,7 @@ private abbrev fcExtractOuterExpr
           (Expr.let_ (Op.mk (OpCode.cmp .eq i32 .bool rfl)
             (Arg.var v_tv, Arg.imm 4294967295, ())) fun p_5 =>
           Expr.jnz (Arg.var p_5.fst)
-            (fcSideSwitchExpr np nn p_pl.fst p_nl.fst v_st second_pass
+            (fcSideSwitchExpr np nn p_pl.fst p_nl.fst v_st flip_sides
               (fun side cnt off_s mb lit_c =>
                 Expr.group (fun _ : Tup Cont [[i32, i32, i32, i32, i32, Ty.bool, i32]] =>
                   Blocks.cons (fun q : Tup Val [i32, i32, i32, i32, i32, Ty.bool, i32] =>
@@ -221,7 +225,7 @@ private abbrev fcExtractOuterExpr
                       Arg.var q.snd.snd.snd.snd.snd.fst, Arg.var p_st1.fst, ()))
                   Blocks.nil)
                 fun K284 =>
-                fcInnerLoopExpr hp valsPtr tmpPtr arPtr expPtr tmkPtr scrPtr
+                fcInnerLoopExpr hp tmpPtr arPtr expPtr tmkPtr scrPtr
                   mv_s mv2 acap_s max_csz o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena
                   v_nv v_nc v_al v_nu v_tv v_ab side cnt off_s mb lit_c second_pass K284.fst))
             (Expr.jump Js_exit.fst ())))
@@ -255,34 +259,37 @@ private theorem fc_side_setup {ar scr : List (BitVec 32)} {cv : Nat}
     rw [hoff.2 hne, show (2001#32 : BitVec 32).toNat = 2001 from rfl]
     exact hneg k hk
 
-private theorem fc_extract_prologue_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
+private theorem fc_extract_prologue_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hMv : Γ.Has "kissat_def_kitten_max_vars" defKittenMaxVarsSpec)
-    {hp : BitVec 64} {h : FullHdr} {R : Mem 64 → Prop} {m : Mem 64}
+    {hp : BitVec 64} {h : FullHdr} {mode : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
     {K : BitVec 32 → BitVec 32 → BitVec 32 →
       BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 →
-      BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 →
-      BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
-      BitVec 32 → BitVec 32 → Expr Val Cont [Ty.bool]}
+      BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 →
+      BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
+      BitVec 32 → BitVec 32 → Bool → Bool → Expr Val Cont [i64]}
     (hb : DefHdrBounds h) (h16k : m8MinCap ≤ h.scratch_cap.toNat)
     (hm : (Eq (h.At hp) ⋆ R) m)
-    (hK : ∀ (mv_s mv4 mv2 o1 o2 o3 o4 o6 o9 o11 o29 o33 o37 o41 o45 acap_s max_csz : BitVec 32),
+    (hK : ∀ (mv_s mv4 mv2 o1 o2 o3 o4 o6 o9 o11 o29 o33 o37 o41 o45 o47 acap_s max_csz :
+        BitVec 32) (flip_sides second_pass : Bool),
       256 ≤ mv_s.toNat → mv_s.toNat ≤ 8192 → mv2.toNat = 2 * mv_s.toNat →
-      4224 + 45 * mv_s.toNat + acap_s.toNat ≤ h.scratch_cap.toNat →
+      4224 + 47 * mv_s.toNat + acap_s.toNat ≤ h.scratch_cap.toNat →
       max_csz.toNat ≤ h.max_vars.toNat ∧ max_csz.toNat ≤ 65535 →
       o1 = 4224#32 + mv_s → o2 = 4224#32 + 2#32 * mv_s → o3 = 4224#32 + 3#32 * mv_s →
       o4 = 4224#32 + 4#32 * mv_s → o6 = 4224#32 + 6#32 * mv_s → o9 = 4224#32 + 9#32 * mv_s →
       o11 = 4224#32 + 11#32 * mv_s → o29 = 4224#32 + 29#32 * mv_s →
       o33 = 4224#32 + 33#32 * mv_s → o37 = 4224#32 + 37#32 * mv_s →
       o41 = 4224#32 + 41#32 * mv_s → o45 = 4224#32 + 45#32 * mv_s →
-      wp Γ Q X (K mv_s mv4 mv2 o1 o2 o3 o4 o6 o9 o11 o29 o33 o37 o41 o45
-        h.scratch_buf h.arena h.values h.tarjan_mark h.wsort h.tmp_lits acap_s max_csz) m) :
-    wp Γ Q X (fcExtractPrologueExpr hp K) m := by
+      o47 = 4224#32 + 47#32 * mv_s →
+      wp Γ Q X (K mv_s mv4 mv2 o1 o2 o3 o4 o6 o9 o11 o29 o33 o37 o41 o45 o47
+        h.scratch_buf h.arena h.tarjan_mark h.wsort h.tmp_lits
+        acap_s max_csz flip_sides second_pass) m) :
+    wp Γ Q X (fcExtractPrologueExpr hp mode K) m := by
   have hmv_lt := hb.max_vars_lt
   have hsc_lt := hb.scratch_cap_lt
   have hdb : Ref.dimacsBound = 2 ^ 28 := rfl
   have hmv_lo0 : 256 ≤ fidK6MaxV h.scratch_cap.toNat := fidK6MaxV_ge_256 h16k
   have hmv_hi0 : fidK6MaxV h.scratch_cap.toNat ≤ 8192 := fidK6MaxV_le_8192 _
-  have hmv_fit0 : 4224 + 45 * fidK6MaxV h.scratch_cap.toNat ≤ h.scratch_cap.toNat :=
+  have hmv_fit0 : 4224 + 47 * fidK6MaxV h.scratch_cap.toNat ≤ h.scratch_cap.toNat :=
     fidK6MaxV_fit h16k
   sym =>
     fsteps_nogrp
@@ -295,7 +302,7 @@ private theorem fc_extract_prologue_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPos
       clear hmv64_def
       have hmv_lo : 256 ≤ (BitVec.setWidth 32 mv64).toNat := by rw [hmv_eq0]; exact hmv_lo0
       have hmv_hi : (BitVec.setWidth 32 mv64).toNat ≤ 8192 := by rw [hmv_eq0]; exact hmv_hi0
-      have hmv_le_cap : 4224 + 45 * (BitVec.setWidth 32 mv64).toNat ≤ h.scratch_cap.toNat := by
+      have hmv_le_cap : 4224 + 47 * (BitVec.setWidth 32 mv64).toNat ≤ h.scratch_cap.toNat := by
         rw [hmv_eq0]; exact hmv_fit0
       have hmv_ne : BitVec.setWidth 32 mv64 ≠ 0#32 := fun heq => by
         have := congrArg BitVec.toNat heq; rw [show (0#32 : BitVec 32).toNat = 0 from rfl] at this
@@ -309,9 +316,9 @@ private theorem fc_extract_prologue_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPos
             have := fc_shl_bv32 (k := 1) (x := mv_s) (by decide) (by omega)
             simpa [Nat.mul_comm] using this
           have hacap : (BitVec.setWidth 32
-              (h.scratch_cap - BitVec.setWidth 64 (4224#32 + 45#32 * mv_s))).toNat =
-              h.scratch_cap.toNat - (4224 + 45 * mv_s.toNat) := by
-            have h45 : (4224#32 + 45#32 * mv_s).toNat = 4224 + 45 * mv_s.toNat :=
+              (h.scratch_cap - BitVec.setWidth 64 (4224#32 + 47#32 * mv_s))).toNat =
+              h.scratch_cap.toNat - (4224 + 47 * mv_s.toNat) := by
+            have h47 : (4224#32 + 47#32 * mv_s).toNat = 4224 + 47 * mv_s.toNat :=
               fc_off_mul hmv_hi (by decide)
             grind
           refine wp_join_group (ts := [i32])
@@ -323,9 +330,11 @@ private theorem fc_extract_prologue_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPos
               (4224#32 + 4#32 * mv_s) (4224#32 + 6#32 * mv_s) (4224#32 + 9#32 * mv_s)
               (4224#32 + 11#32 * mv_s) (4224#32 + 29#32 * mv_s) (4224#32 + 33#32 * mv_s)
               (4224#32 + 37#32 * mv_s) (4224#32 + 41#32 * mv_s) (4224#32 + 45#32 * mv_s)
-              (BitVec.setWidth 32 (h.scratch_cap - BitVec.setWidth 64 (4224#32 + 45#32 * mv_s)))
-              p_mc.fst hmv_lo hmv_hi hmv2 (by rw [hacap]; omega) ⟨hmc1, hmc2⟩
-              rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+              (4224#32 + 47#32 * mv_s)
+              (BitVec.setWidth 32 (h.scratch_cap - BitVec.setWidth 64 (4224#32 + 47#32 * mv_s)))
+              p_mc.fst ((mode &&& 1#32) != 0#32) ((mode &&& 2#32) != 0#32)
+              hmv_lo hmv_hi hmv2 (by rw [hacap]; omega) ⟨hmc1, hmc2⟩
+              rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
           · intro _ hJm
             sym =>
               fsteps_nogrp
@@ -339,9 +348,9 @@ private theorem fc_extract_prologue_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPos
                   exact ⟨by change (65535#32).toNat ≤ h.max_vars.toNat; rw [h65]; omega,
                     by change (65535#32).toNat ≤ 65535; rw [h65]; omega, rfl⟩
 
-private theorem fc_side_switch_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
-    {m : Mem 64} {np nn pl nl v_st : BitVec 32} {second_pass : Bool}
-    {K : BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → Expr Val Cont [Ty.bool]}
+private theorem fc_side_switch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {m : Mem 64} {np nn pl nl v_st : BitVec 32} {flip_sides : Bool}
+    {K : BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → Expr Val Cont [i64]}
     (hst_lt : v_st.toNat < 2)
     (hK : ∀ side cnt off_s mb lit_c : BitVec 32,
       (side = 0#32 ∨ side = 1#32) →
@@ -349,7 +358,7 @@ private theorem fc_side_switch_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       ((side = 0#32 → off_s = 0#32) ∧ (side ≠ 0#32 → off_s = 2001#32)) →
       ((side = 0#32 → mb = 4002#32) ∧ (side ≠ 0#32 → mb = 4066#32)) →
       wp Γ Q X (K side cnt off_s mb lit_c) m) :
-    wp Γ Q X (fcSideSwitchExpr np nn pl nl v_st second_pass K) m := by
+    wp Γ Q X (fcSideSwitchExpr np nn pl nl v_st flip_sides K) m := by
   refine wp_join_group (ts := [i32])
     (fun p m_a => (p.fst = 0#32 ∨ p.fst = 1#32) ∧ m_a = m) ?_ ?_
   · intro _ p_sd m_a ⟨hside, hma⟩
@@ -395,7 +404,7 @@ private theorem fc_side_switch_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
         · ftactic => exact ⟨fun _ => rfl, fun hn => absurd (by assumption) hn, rfl⟩
         · ftactic => exact ⟨fun he => absurd he (by assumption), fun _ => rfl, rfl⟩
   · intro _ hJs
-    cases second_pass
+    cases flip_sides
     · sym =>
         fsteps_nogrp
         ftactic => exact ⟨by grind, rfl⟩
@@ -405,7 +414,7 @@ private theorem fc_side_switch_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
 
 /-! ## 2. Outer Extraction Loop WP Lemma -/
 
-private theorem fc_extract_outer_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
+private theorem fc_extract_outer_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop}
     (hOps : DefExtractFrameOps F)
     (hWatch : Γ.Has "kissat_def_kitten_watch" (defKittenWatchCallSpecWith F))
@@ -413,8 +422,8 @@ private theorem fc_extract_outer_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hCore : Γ.Has "kissat_def_kitten_core" (defKittenCoreCallSpecWith F))
     {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop} {m0 : Mem 64}
     {mv_s mv4 mv2 o_rsn o_qprev o_qnext o_qst o_flags o_vals o_whead
-      o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena acap_s max_csz
-      v np nn tick_lim : BitVec 32} {second_pass : Bool}
+      o_cl_off o_cl_meta o_cl_aux o_cl_units o_wtail o_arena acap_s max_csz
+      v np nn tick_lim : BitVec 32} {flip_sides second_pass : Bool}
     (hb : DefHdrBounds h) (hlen : DefArrLensOk h defExtractArrs vs)
     (htmk0 : TmkZeroArr vs.tarjan_mark h.cur_vars.toNat)
     (h16k : m8MinCap ≤ h.scratch_cap.toNat)
@@ -424,30 +433,38 @@ private theorem fc_extract_outer_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       GateEntryOk vs.arena h.cur_vars.toNat (vs.scratch_buf[m8NegOff + j]?.getD 0#32))
     (hmv_lo : 256 ≤ mv_s.toNat) (hmv_hi : mv_s.toNat ≤ 8192)
     (hmv2 : mv2.toNat = 2 * mv_s.toNat)
-    (hcap_eq : 4224 + 45 * mv_s.toNat + acap_s.toNat ≤ h.scratch_cap.toNat)
+    (hcap_eq : 4224 + 47 * mv_s.toNat + acap_s.toNat ≤ h.scratch_cap.toNat)
     (hmax_csz : max_csz.toNat ≤ h.max_vars.toNat ∧ max_csz.toNat ≤ 65535)
     (ho1 : o_rsn = 4224#32 + mv_s) (ho2 : o_qprev = 4224#32 + 2#32 * mv_s)
     (ho3 : o_qnext = 4224#32 + 3#32 * mv_s) (ho4 : o_qst = 4224#32 + 4#32 * mv_s)
     (ho6 : o_flags = 4224#32 + 6#32 * mv_s) (ho9 : o_vals = 4224#32 + 9#32 * mv_s)
     (ho11 : o_whead = 4224#32 + 11#32 * mv_s) (ho29 : o_cl_off = 4224#32 + 29#32 * mv_s)
     (ho33 : o_cl_meta = 4224#32 + 33#32 * mv_s) (ho37 : o_cl_aux = 4224#32 + 37#32 * mv_s)
-    (ho41 : o_cl_units = 4224#32 + 41#32 * mv_s) (ho45 : o_arena = 4224#32 + 45#32 * mv_s)
+    (ho41 : o_cl_units = 4224#32 + 41#32 * mv_s) (ho45 : o_wtail = 4224#32 + 45#32 * mv_s)
+    (ho47 : o_arena = 4224#32 + 47#32 * mv_s)
     (hm0 : (Eq (h.At hp) ⋆ ArrSet h defExtractArrs vs ⋆ F hp h vs ⋆ R) m0)
-    (hQ : ∀ (ok : Bool) (fuel' : BitVec 64)
+    (hQ : ∀ (r : BitVec 64) (fuel' : BitVec 64)
       (tmp' wsort' tmk' scr' : List (BitVec 32)) (m' : Mem 64),
       let h' := h.set_fuel fuel'
       let vs' :=
         { vs with tmp_lits := tmp', wsort := wsort', tarjan_mark := tmk', scratch_buf := scr' }
       DefArrLensOk h' defExtractArrs vs' → TmkZeroArr tmk' h.cur_vars.toNat →
       fuel'.toNat ≤ h.fuel.toNat →
+      (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
+      (r = 1#64 →
+        let mv := (scr'[fkhMaxV]?.getD 0#32).toNat
+        FidK6BufOk scr' ∧
+        0 < (scr'[fkhNv]?.getD 0#32).toNat ∧
+        (scr'[fkhNv]?.getD 0#32).toNat ≤ mv ∧
+        (scr'[fkhOrigNc]?.getD 0#32).toNat ≤ 2 * mv ∧
+        (scr'[fkhOrigNc]?.getD 0#32).toNat ≤ (scr'[fkhNc]?.getD 0#32).toNat) →
       (∀ i < m8PosMask, scr'[i]? = vs.scratch_buf[i]?) →
       (∀ i, 4132 ≤ i → i < fidK6Base → scr'[i]? = vs.scratch_buf[i]?) →
-      (Eq (h'.At hp) ⋆ ArrSet h' defExtractArrs vs' ⋆ F hp h' vs' ⋆ R) m' → Q (ok, ()) m') :
-    wp Γ Q X (fcExtractOuterExpr hp h.scratch_buf h.arena h.values h.tarjan_mark h.wsort h.tmp_lits
+      (Eq (h'.At hp) ⋆ ArrSet h' defExtractArrs vs' ⋆ F hp h' vs' ⋆ R) m' → Q (r, ()) m') :
+    wp Γ Q X (fcExtractOuterExpr hp h.scratch_buf h.arena h.tarjan_mark h.wsort h.tmp_lits
       mv_s mv4 mv2 o_rsn o_qprev o_qnext o_qst o_flags o_vals o_whead
-      o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena acap_s max_csz
-      v np nn tick_lim second_pass) m0 := by
-  have hvals_len : vs.values.length = 2 * h.max_vars.toNat := hlen .values (by decide)
+      o_cl_off o_cl_meta o_cl_aux o_cl_units o_wtail o_arena acap_s max_csz
+      v np nn tick_lim flip_sides second_pass) m0 := by
   have htmp_len : vs.tmp_lits.length = h.max_vars.toNat := hlen .tmp_lits (by decide)
   have har_len : vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)
   have hexp_len : vs.wsort.length = 2 * h.max_vars.toNat := hlen .wsort (by decide)
@@ -514,7 +531,7 @@ private theorem fc_extract_outer_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
         · intro _ _ m_e hme
           cases hme; rw [Blocks.get_here]
           exact fc_init_solve_wp hOps hWatch hSolve hCore hb hlen h16k
-            hmv_lo hmv_hi hcap_eq ho1 ho2 ho3 ho4 ho6 ho9 ho11 ho29 ho33 ho37 ho45
+            hmv_lo hmv_hi hcap_eq ho1 ho2 ho3 ho4 ho6 ho9 ho11 ho29 ho33 ho37 ho45 ho47
             htp1 hex1 htm1 hs1 h1 h3 h4 hr1 htv hc1 hp0 hp1 hm1 hQ
         · intro _ hExit
           sym =>
@@ -536,7 +553,7 @@ private theorem fc_extract_outer_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                             Arg.var q.snd.snd.snd.snd.snd.fst, Arg.var p_st1.fst, ()))
                       Blocks.nil)
                     fun K284 =>
-                    fcInnerLoopExpr hp h.values h.tmp_lits h.arena h.wsort h.tarjan_mark
+                    fcInnerLoopExpr hp h.tmp_lits h.arena h.wsort h.tarjan_mark
                       h.scratch_buf mv_s mv2 acap_s max_csz
                       o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena
                       v_nv v_nc v_al v_nu v_tv v_ab side cnt off_s mb lit_c second_pass K284.fst)
@@ -559,8 +576,9 @@ private theorem fc_extract_outer_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                           ha, hb2, hd, he, hf, hg, ht', hw', htm', hs', hr, hc', p0, p1, hm'⟩
                         change (v_st + 1#32).toNat ≤ 2; rw [hst1]; omega
                 · intro _ hK284
-                  exact fc_inner_loop_wp (R := F hp h vs ⋆ R) hb hvals_len htp1 har_len hex1 htm1
-                    hs1 hmv_lo hmv_hi hmv2 hcap_eq hmax_csz ho29 ho33 ho37 ho41 ho45
+                  exact fc_inner_loop_wp (R := array (t := i8) h.values vs.values ⋆ F hp h vs ⋆ R)
+                    hb htp1 har_len hex1 htm1
+                    hs1 hmv_lo hmv_hi hmv2 hcap_eq hmax_csz ho29 ho33 ho37 ho41 ho47
                     h1 h2 h3 h4 h5 htv hside hcnt_le hoff_val hent hr1 hc1 hp0 hp1
                     (by framecalc)
                     (fun a b d e f g j t' ex' tk' s' m'
@@ -583,23 +601,24 @@ public theorem kissat_def_kitten_extract_and_solve_wp_framed (Γ : Env)
     (hCore : Γ.Has "kissat_def_kitten_core" (defKittenCoreCallSpecWith F)) :
     ∀ a m Q X, defKittenExtractAndSolveSpecWith F a m Q X →
       Func.wp Γ kissat_def_kitten_extract_and_solve_body a m Q X := by
-  rintro ⟨hp, v, np, nn, second_pass, tick_lim, ⟨⟩⟩ m0 Q X
+  rintro ⟨hp, v, np, nn, mode, tick_lim, ⟨⟩⟩ m0 Q X
     ⟨h, vs, R, hb, hlen, htmk0, h16k, _hv, hnp, hnn, hpos, hneg, hm0, hQ⟩
   unfold Func.wp kissat_def_kitten_extract_and_solve_body
   dsimp only
   have hm0_p : (Eq (h.At hp) ⋆ (ArrSet h defExtractArrs vs ⋆ F hp h vs ⋆ R)) m0 := by
     simpa only [sep_assoc] using hm0
   refine fc_extract_prologue_wp
-    (K := fun mv_s mv4 mv2 o1 o2 o3 o4 o6 o9 o11 o29 o33 o37 o41 o45
-        scrPtr arPtr valsPtr tmkPtr expPtr tmpPtr acap_s max_csz =>
-      fcExtractOuterExpr hp scrPtr arPtr valsPtr tmkPtr expPtr tmpPtr
-        mv_s mv4 mv2 o1 o2 o3 o4 o6 o9 o11 o29 o33 o37 o41 o45 acap_s max_csz
-        v np nn tick_lim second_pass)
+    (K := fun mv_s mv4 mv2 o1 o2 o3 o4 o6 o9 o11 o29 o33 o37 o41 o45 o47
+        scrPtr arPtr tmkPtr expPtr tmpPtr acap_s max_csz flip_sides second_pass =>
+      fcExtractOuterExpr hp scrPtr arPtr tmkPtr expPtr tmpPtr
+        mv_s mv4 mv2 o1 o2 o3 o4 o6 o9 o11 o29 o33 o37 o41 o45 o47 acap_s max_csz
+        v np nn tick_lim flip_sides second_pass)
     hMv hb h16k hm0_p ?_
-  intro mv_s mv4 mv2 o1 o2 o3 o4 o6 o9 o11 o29 o33 o37 o41 o45 acap_s max_csz
-    hmv_lo hmv_hi hmv2 hcap_eq hmax_csz ho1 ho2 ho3 ho4 ho6 ho9 ho11 ho29 ho33 ho37 ho41 ho45
+  intro mv_s mv4 mv2 o1 o2 o3 o4 o6 o9 o11 o29 o33 o37 o41 o45 o47 acap_s max_csz
+    flip_sides second_pass
+    hmv_lo hmv_hi hmv2 hcap_eq hmax_csz ho1 ho2 ho3 ho4 ho6 ho9 ho11 ho29 ho33 ho37 ho41 ho45 ho47
   exact fc_extract_outer_wp hOps hWatch hSolve hCore hb hlen htmk0 h16k hnp hnn hpos hneg
-    hmv_lo hmv_hi hmv2 hcap_eq hmax_csz ho1 ho2 ho3 ho4 ho6 ho9 ho11 ho29 ho33 ho37 ho41 ho45
+    hmv_lo hmv_hi hmv2 hcap_eq hmax_csz ho1 ho2 ho3 ho4 ho6 ho9 ho11 ho29 ho33 ho37 ho41 ho45 ho47
     hm0 hQ
 
 /-- Canonical unframed FrameCalc WP proof for `kissat_def_kitten_extract_and_solve`,
@@ -611,17 +630,17 @@ public theorem kissat_def_kitten_extract_and_solve_wp (Γ : Env)
     (hCore : Γ.Has "kissat_def_kitten_core" defKittenCoreSpec) :
     ∀ a m Q X, defKittenExtractAndSolveSpec a m Q X →
       Func.wp Γ kissat_def_kitten_extract_and_solve_body a m Q X := by
-  rintro ⟨hp, v, np, nn, second_pass, tick_lim, ⟨⟩⟩ m Q X
+  rintro ⟨hp, v, np, nn, mode, tick_lim, ⟨⟩⟩ m Q X
     ⟨h, vs, R, hb, hlen, htmk0, h16k, hv, hnp, hnn, hpos, hneg, hm, hQ⟩
   refine kissat_def_kitten_extract_and_solve_wp_framed Γ defExtractEmpFrame_ops hMv
     (adapt_watch_emp hWatch) (adapt_solve_emp hSolve) (adapt_core_emp hCore)
-    (hp, v, np, nn, second_pass, tick_lim, ()) m Q X
+    (hp, v, np, nn, mode, tick_lim, ()) m Q X
     ⟨h, vs, R, hb, hlen, htmk0, h16k, hv, hnp, hnn, hpos, hneg, ?_, ?_⟩
   · unfold defGatesEmpFrame; simpa only [emp_sep, sep_assoc] using hm
-  · intro ok fuel' tmp' wsort' tmk' scr' m'
+  · intro r fuel' tmp' wsort' tmk' scr' m'
     dsimp only
-    intro hlen' htmk' hfuel' hp0' hp1' hm'
-    refine hQ ok fuel' tmp' wsort' tmk' scr' m' hlen' htmk' hfuel' hp0' hp1' ?_
+    intro hlen' htmk' hfuel' hr_eq hr1 hp0' hp1' hm'
+    refine hQ r fuel' tmp' wsort' tmk' scr' m' hlen' htmk' hfuel' hr_eq hr1 hp0' hp1' ?_
     unfold defGatesEmpFrame at hm'; simpa only [emp_sep, sep_assoc] using hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

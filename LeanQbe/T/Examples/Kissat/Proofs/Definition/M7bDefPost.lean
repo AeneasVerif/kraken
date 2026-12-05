@@ -58,7 +58,10 @@ private theorem m7b_frame_step_P {P F1 F2 R : Mem 64 → Prop} (hF : ∀ m1, F1 
   tmk.length = 2 * h0.max_vars.toNat ∧
   TmkZeroArr tmk h0.cur_vars.toNat ∧
   Post F_cur (h0, vs0) (h, vs) ∧
-  (∀ i < 1024, (scrPre ++ slab)[i]? = vs0.scratch_buf[i]?) ∧
+  ((∀ i, (i < 1024 ∨ i = 1059) → (scrPre ++ slab)[i]? = vs0.scratch_buf[i]?) ∧
+    (slab[khOrigNc]?.getD 0#32).toNat ≤ (slab[khNc]?.getD 0#32).toNat ∧
+    ∀ cid < (slab[khOrigNc]?.getD 0#32).toNat,
+      (slab[2400 + cid]?.getD 0#32 &&& 1023#32).toNat < 512) ∧
   (Eq (h.At hp) ⋆ array (t := i32) h0.scratch_buf scrPre ⋆
     array (t := i32) (h0.scratch_buf + 4384#64) slab ⋆
     ArrSet h (defUnitArrs.filter (· ≠ .scratch_buf)) vs ⋆ F hp h vs ⋆ R) m
@@ -76,9 +79,9 @@ public theorem m7b_trivial_mark_exit
     (hexp_len : exp.length = 2 * h.max_vars.toNat)
     (htmp_len : tmp.length = h.max_vars.toNat)
     (hscr_len : scr.length = h.scratch_cap.toNat)
-    (hpres : ∀ i < 1024, scr[i]? = vs0.scratch_buf[i]?)
+    (hpres : ∀ i, (i < 1024 ∨ i = 1059) → scr[i]? = vs0.scratch_buf[i]?)
     (htmk_z : TmkZeroArr tmk h.cur_vars.toNat)
-    (hwidx : 1024 ≤ widx.toNat ∧ widx.toNat < k6Base)
+    (hwidx : 1024 ≤ widx.toNat ∧ widx.toNat < k6Base ∧ widx.toNat ≠ 1059)
     (hnp : np.toNat ≤ m7NegOff) (hnn : nn.toNat ≤ m7NegOff)
     (hm :
       let scr1 := scr.set widx.toNat bit
@@ -97,15 +100,17 @@ public theorem m7b_trivial_mark_exit
     TmkZeroArr vs2.tarjan_mark h.cur_vars.toNat ∧
     (∀ i < np.toNat, vs2.scratch_buf[i]? = vs0.scratch_buf[i]?) ∧
     (∀ j < nn.toNat, vs2.scratch_buf[m7NegOff + j]? = vs0.scratch_buf[m7NegOff + j]?) ∧
+    (vs2.scratch_buf[1059]? = vs0.scratch_buf[1059]?) ∧
     (Eq (h.At hp) ⋆ ArrSet h defUnitArrs vs2 ⋆ F hp h vs2 ⋆ R) m := by
   intro scr1 scr2 vs2
   have hm7neg : m7NegOff = 512 := rfl
   have hscr2_len : scr2.length = h.scratch_cap.toNat := by
     simp only [scr2, scr1, List.length_set, hscr_len]
-  have hpres2 : ∀ i < 1024, scr2[i]? = vs0.scratch_buf[i]? := fun i hi => by
+  have hpres2 : ∀ i, (i < 1024 ∨ i = 1059) → scr2[i]? = vs0.scratch_buf[i]? := fun i hi => by
     simp only [scr2, scr1]
-    rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
-      List.getElem?_set_ne (by omega)]
+    rw [List.getElem?_set_ne (by rcases hi with hi | rfl <;> omega),
+      List.getElem?_set_ne (by rcases hi with hi | rfl <;> omega),
+      List.getElem?_set_ne (by rcases hi with hi | rfl <;> omega)]
     exact hpres i hi
   have hhdr : h.set_fuel h.fuel = h := by cases h; rfl
   have hpost : Post F_cur (h, vs0) (h, vs2) := by
@@ -124,8 +129,8 @@ public theorem m7b_trivial_mark_exit
       (tmk' := tmk) (gu' := vs0.glue_used) (scr' := scr2)
       (Nat.le_refl _) htmp_len hexp_len htmk_len (hl .glue_used (by decide)) hscr2_len hm1
     rwa [hhdr] at h1
-  refine ⟨hpost, htmk_z, fun i hi => hpres2 i (by omega),
-    fun j hj => hpres2 (m7NegOff + j) (by omega), ?_⟩
+  refine ⟨hpost, htmk_z, fun i hi => hpres2 i (Or.inl (by omega)),
+    fun j hj => hpres2 (m7NegOff + j) (Or.inl (by omega)), hpres2 1059 (Or.inr rfl), ?_⟩
   have hm' := hm
   dsimp only at hm'
   rw [du_arrSet_congr_workScr] at hm'
@@ -194,7 +199,10 @@ public theorem m7bSlabInv_init_of_scan
     (hscr_len : scr.length = h.scratch_cap.toNat)
     (hcap : m7DefMinCap ≤ h.scratch_cap.toNat)
     (htmk_z : TmkZeroArr tmk h.cur_vars.toNat)
-    (hpres : ∀ i < 1024, scr[i]? = vs0.scratch_buf[i]?)
+    (hpres : (∀ i, (i < 1024 ∨ i = 1059) → scr[i]? = vs0.scratch_buf[i]?) ∧
+      ∀ cid < (slab'[khOrigNc]?.getD 0#32).toNat,
+        (slab'[2400 + cid]?.getD 0#32 &&& 1023#32).toNat < 512)
+    (hnc_le : (slab'[khOrigNc]?.getD 0#32).toNat ≤ (slab'[khNc]?.getD 0#32).toNat)
     (hk6' : K6BufOk slab') (hslab'_len : slab'.length = (scr.drop k6Base).length)
     (hm :
       let vsOld :=
@@ -207,11 +215,16 @@ public theorem m7bSlabInv_init_of_scan
   have hpre_len : (scr.take k6Base).length = k6Base := List.length_take_of_le hk6_le
   have hfull_len : (scr.take k6Base ++ slab').length = h.scratch_cap.toNat := by
     rw [List.length_append, hpre_len, hslab'_len, List.length_drop, hscr_len]; omega
-  have hpres' : ∀ i < 1024, (scr.take k6Base ++ slab')[i]? = vs0.scratch_buf[i]? :=
-    fun i hi => by
+  have hpres' : (∀ i, (i < 1024 ∨ i = 1059) →
+        (scr.take k6Base ++ slab')[i]? = vs0.scratch_buf[i]?) ∧
+      (slab'[khOrigNc]?.getD 0#32).toNat ≤ (slab'[khNc]?.getD 0#32).toNat ∧
+      ∀ cid < (slab'[khOrigNc]?.getD 0#32).toNat,
+        (slab'[2400 + cid]?.getD 0#32 &&& 1023#32).toNat < 512 :=
+    ⟨fun i hi => by
       rw [du_take_k6_pres (by rw [hscr_len, ← hfull_len, List.length_append, hpre_len]) i
-        (by unfold k6Base; omega)]
-      exact hpres i hi
+        (by unfold k6Base; rcases hi with hi | rfl <;> omega)]
+      exact hpres.1 i hi,
+     hnc_le, hpres.2⟩
   have hhdr : h.set_fuel h.fuel = h := by cases h; rfl
   let vsNew : ArrVals :=
     { vs0 with tmp_lits := tmp, wsort := exp, tarjan_mark := tmk,
@@ -261,6 +274,9 @@ public theorem m7bSlabInv_update_slab
     (hl : DefArrLensOk h0 defUnitArrs vs0)
     (hs : ∃ m0, M7bSlabInv Post F F_cur hp h0 vs0 R fuel tmp exp tmk scrPre slab m0)
     (hk6' : K6BufOk slab') (hslab'_len : slab'.length = slab.length)
+    (horig : slab'[khOrigNc]? = slab[khOrigNc]?)
+    (hnc_mono : (slab'[khOrigNc]?.getD 0#32).toNat ≤ (slab'[khNc]?.getD 0#32).toNat)
+    (haux : ∀ cid < (slab[khOrigNc]?.getD 0#32).toNat, slab'[2400 + cid]? = slab[2400 + cid]?)
     (hm' :
       let h := h0.set_fuel fuel
       let vsOld :=
@@ -275,11 +291,21 @@ public theorem m7bSlabInv_update_slab
   let h := h0.set_fuel fuel
   have hfull_len' : (scrPre ++ slab').length = h0.scratch_cap.toNat := by
     rw [List.length_append, hslab'_len, ← List.length_append, hfull_len]
-  have hpres' : ∀ i < 1024, (scrPre ++ slab')[i]? = vs0.scratch_buf[i]? := fun i hi => by
-    have hlt1 : i < scrPre.length := by rw [hpre_len]; unfold k6Base; omega
-    have heq : (scrPre ++ slab')[i]? = (scrPre ++ slab)[i]? := by
-      rw [List.getElem?_append_left hlt1, List.getElem?_append_left hlt1]
-    rw [heq]; exact hpres i hi
+  have hpres' : (∀ i, (i < 1024 ∨ i = 1059) → (scrPre ++ slab')[i]? = vs0.scratch_buf[i]?) ∧
+      (slab'[khOrigNc]?.getD 0#32).toNat ≤ (slab'[khNc]?.getD 0#32).toNat ∧
+      ∀ cid < (slab'[khOrigNc]?.getD 0#32).toNat,
+        (slab'[2400 + cid]?.getD 0#32 &&& 1023#32).toNat < 512 :=
+    ⟨fun i hi => by
+      have hlt1 : i < scrPre.length := by
+        rw [hpre_len]; unfold k6Base; rcases hi with hi | rfl <;> omega
+      have heq : (scrPre ++ slab')[i]? = (scrPre ++ slab)[i]? := by
+        rw [List.getElem?_append_left hlt1, List.getElem?_append_left hlt1]
+      rw [heq]; exact hpres.1 i hi,
+     hnc_mono,
+     fun cid hcid => by
+      rw [horig] at hcid
+      rw [haux cid hcid]
+      exact hpres.2.2 cid hcid⟩
   let vsNew : ArrVals :=
     { vs0 with tmp_lits := tmp, wsort := exp, tarjan_mark := tmk,
                scratch_buf := scrPre ++ slab' }
@@ -332,6 +358,9 @@ public theorem m7bSlabInv_solve
     (hs : ∃ m0, M7bSlabInv Post F F_cur hp h0 vs0 R fuel tmp exp tmk scrPre slab m0)
     (hfuel : fuel'.toNat ≤ fuel.toNat)
     (hk6' : K6BufOk slab') (hslab'_len : slab'.length = slab.length)
+    (horig : slab'[khOrigNc]? = slab[khOrigNc]?)
+    (hnc_mono : (slab[khNc]?.getD 0#32).toNat ≤ (slab'[khNc]?.getD 0#32).toNat)
+    (haux : ∀ cid < (slab[khNc]?.getD 0#32).toNat, slab'[2400 + cid]? = slab[2400 + cid]?)
     (hm' :
       let h := h0.set_fuel fuel
       let h' := h0.set_fuel fuel'
@@ -350,11 +379,21 @@ public theorem m7bSlabInv_solve
   have hfuel_le' : fuel'.toNat ≤ h0.fuel.toNat := Nat.le_trans hfuel hfuel_le
   have hfull_len' : (scrPre ++ slab').length = h0.scratch_cap.toNat := by
     rw [List.length_append, hslab'_len, ← List.length_append, hfull_len]
-  have hpres' : ∀ i < 1024, (scrPre ++ slab')[i]? = vs0.scratch_buf[i]? := fun i hi => by
-    have hlt1 : i < scrPre.length := by rw [hpre_len]; unfold k6Base; omega
-    have heq : (scrPre ++ slab')[i]? = (scrPre ++ slab)[i]? := by
-      rw [List.getElem?_append_left hlt1, List.getElem?_append_left hlt1]
-    rw [heq]; exact hpres i hi
+  have hpres' : (∀ i, (i < 1024 ∨ i = 1059) → (scrPre ++ slab')[i]? = vs0.scratch_buf[i]?) ∧
+      (slab'[khOrigNc]?.getD 0#32).toNat ≤ (slab'[khNc]?.getD 0#32).toNat ∧
+      ∀ cid < (slab'[khOrigNc]?.getD 0#32).toNat,
+        (slab'[2400 + cid]?.getD 0#32 &&& 1023#32).toNat < 512 :=
+    ⟨fun i hi => by
+      have hlt1 : i < scrPre.length := by
+        rw [hpre_len]; unfold k6Base; rcases hi with hi | rfl <;> omega
+      have heq : (scrPre ++ slab')[i]? = (scrPre ++ slab)[i]? := by
+        rw [List.getElem?_append_left hlt1, List.getElem?_append_left hlt1]
+      rw [heq]; exact hpres.1 i hi,
+     by rw [horig]; exact Nat.le_trans hpres.2.1 hnc_mono,
+     fun cid hcid => by
+      rw [horig] at hcid
+      rw [haux cid (Nat.lt_of_lt_of_le hcid hpres.2.1)]
+      exact hpres.2.2 cid hcid⟩
   let vsNew : ArrVals :=
     { vs0 with tmp_lits := tmp, wsort := exp, tarjan_mark := tmk,
                scratch_buf := scrPre ++ slab' }
@@ -401,7 +440,7 @@ public theorem m7bSlabInv_mark_core
     {widx : Nat} {val : BitVec 32} {m' : Mem 64}
     (hl : DefArrLensOk h0 defUnitArrs vs0)
     (hs : ∃ m0, M7bSlabInv Post F F_cur hp h0 vs0 R fuel tmp exp tmk scrPre slab m0)
-    (hwidx : 1024 ≤ widx ∧ widx < k6Base)
+    (hwidx : 1024 ≤ widx ∧ widx < k6Base ∧ widx ≠ 1059)
     (hm' :
       let h := h0.set_fuel fuel
       let vsOld :=
@@ -418,13 +457,21 @@ public theorem m7bSlabInv_mark_core
     rw [List.length_set]; exact hpre_len
   have hfull_len' : (scrPre.set widx val ++ slab).length = h0.scratch_cap.toNat := by
     rw [List.length_append, hpre_len', ← hpre_len, ← List.length_append, hfull_len]
-  have hpres' : ∀ i < 1024, (scrPre.set widx val ++ slab)[i]? = vs0.scratch_buf[i]? :=
-    fun i hi => by
-      have hlt1 : i < (scrPre.set widx val).length := by rw [hpre_len']; unfold k6Base; omega
-      have hlt0 : i < scrPre.length := by rw [hpre_len]; unfold k6Base; omega
-      rw [List.getElem?_append_left hlt1, List.getElem?_set_ne (by omega),
+  have hpres' : (∀ i, (i < 1024 ∨ i = 1059) →
+        (scrPre.set widx val ++ slab)[i]? = vs0.scratch_buf[i]?) ∧
+      (slab[khOrigNc]?.getD 0#32).toNat ≤ (slab[khNc]?.getD 0#32).toNat ∧
+      ∀ cid < (slab[khOrigNc]?.getD 0#32).toNat,
+        (slab[2400 + cid]?.getD 0#32 &&& 1023#32).toNat < 512 :=
+    ⟨fun i hi => by
+      have hlt1 : i < (scrPre.set widx val).length := by
+        rw [hpre_len']; unfold k6Base; rcases hi with hi | rfl <;> omega
+      have hlt0 : i < scrPre.length := by
+        rw [hpre_len]; unfold k6Base; rcases hi with hi | rfl <;> omega
+      rw [List.getElem?_append_left hlt1,
+        List.getElem?_set_ne (by rcases hi with hi | rfl <;> omega),
         ← List.getElem?_append_left hlt0]
-      exact hpres i hi
+      exact hpres.1 i hi,
+     hpres.2⟩
   let vsNew : ArrVals :=
     { vs0 with tmp_lits := tmp, wsort := exp, tarjan_mark := tmk,
                scratch_buf := scrPre.set widx val ++ slab }
@@ -495,7 +542,7 @@ public theorem m7b_cert_fail_reset
     (hl2 : DefArrLensOk h2 defUnitArrs vs2)
     (hpost1 : Post F_cur (h0, vs0) (h1, vs1))
     (hpost2 : Post F_cur (h1, vs1) (h2, vs2))
-    (hpres1 : ∀ i < 1024, vs1.scratch_buf[i]? = vs0.scratch_buf[i]?)
+    (hpres1 : ∀ i, (i < 1024 ∨ i = 1059) → vs1.scratch_buf[i]? = vs0.scratch_buf[i]?)
     (hpres2 : ∀ i < fidK6Base, vs2.scratch_buf[i]? = vs1.scratch_buf[i]?)
     (htmk2 : TmkZeroArr vs2.tarjan_mark h0.cur_vars.toNat)
     (hm' :
@@ -509,6 +556,7 @@ public theorem m7b_cert_fail_reset
     (∀ i < np.toNat, np.toNat ≤ m7NegOff → vs'.scratch_buf[i]? = vs0.scratch_buf[i]?) ∧
     (∀ j < nn.toNat, nn.toNat ≤ m7NegOff →
       vs'.scratch_buf[m7NegOff + j]? = vs0.scratch_buf[m7NegOff + j]?) ∧
+    (vs'.scratch_buf[1059]? = vs0.scratch_buf[1059]?) ∧
     (Eq (h2.At hp) ⋆ ArrSet h2 defUnitArrs vs' ⋆ F hp h2 vs' ⋆ R) m' := by
   intro scr' vs'
   have hm7neg : m7NegOff = 512 := rfl
@@ -541,18 +589,20 @@ public theorem m7b_cert_fail_reset
                     tarjan_mark := vs2.tarjan_mark, glue_used := vs2.glue_used,
                     scratch_buf := scr' } : ArrVals) = vs' := by cases vs2; rfl
     rwa [hhdr2, hvs2_eq] at h1
-  have hpres_all : ∀ i < 1024, scr'[i]? = vs0.scratch_buf[i]? := fun i hi => by
+  have hpres_all : ∀ i, (i < 1024 ∨ i = 1059) → scr'[i]? = vs0.scratch_buf[i]? := fun i hi => by
     simp only [scr']
-    rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
-    exact (hpres2 i (by omega)).trans (hpres1 i hi)
+    rw [List.getElem?_set_ne (by rcases hi with hi | rfl <;> omega),
+      List.getElem?_set_ne (by rcases hi with hi | rfl <;> omega)]
+    exact (hpres2 i (by rcases hi with hi | rfl <;> omega)).trans (hpres1 i hi)
   have hcongr : ArrSet h2 (defUnitArrs.filter (· ≠ .scratch_buf)) vs2 =
       ArrSet h2 (defUnitArrs.filter (· ≠ .scratch_buf)) vs' :=
     ArrSet.congr_vals (fun a ha => by
       have hna : a ≠ .scratch_buf := by
         simp only [List.mem_filter, decide_eq_true_eq] at ha; exact ha.2
       cases a <;> first | exact absurd rfl hna | rfl)
-  refine ⟨hpost_03, htmk2, fun i hi hnp => hpres_all i (by omega),
-    fun j hj hnn => hpres_all (m7NegOff + j) (by omega), ?_⟩
+  refine ⟨hpost_03, htmk2, fun i hi hnp => hpres_all i (Or.inl (by omega)),
+    fun j hj hnn => hpres_all (m7NegOff + j) (Or.inl (by omega)),
+    hpres_all 1059 (Or.inr rfl), ?_⟩
   rw [du_def_carve_scr]
   have hm'' := hm'
   dsimp only at hm''

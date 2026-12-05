@@ -54,9 +54,11 @@ private theorem k2i_sep_scr_to_front (H G A K R : Mem 64 → Prop) :
   funext m; apply propext
   exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
 
-private theorem k2i_hdr_hp_sep (H A1 A2 A3 A4 A5 A6 A7 A8 K HP G S R : Mem 64 → Prop) :
-    (H ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (K ⋆ (HP ⋆ (G ⋆ (S ⋆ R))))))))))))) =
-    (H ⋆ (HP ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (K ⋆ (G ⋆ (S ⋆ R))))))))))))) := by
+private theorem k2i_hdr_hp_sep (H A1 A2 A3 A4 A5 A6 A7 A8 A9 K HP G S R : Mem 64 → Prop) :
+    (H ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆
+      (K ⋆ (HP ⋆ (G ⋆ (S ⋆ R)))))))))))))) =
+    (H ⋆ (HP ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆
+      (A9 ⋆ (K ⋆ (G ⋆ (S ⋆ R)))))))))))))) := by
   funext m; apply propext
   exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
 
@@ -76,24 +78,27 @@ private def k2iHdrState (E : KittenSub) (ks0 : KittenState) (nv : BitVec 32) : K
     ticks := 0#32, tick_lim := 16384#32, alen := 0#32, acap := BitVec.ofNat 32 E.acap,
     nassump := 0#32, nkl := 0#32, nana := 0#32, status := 0#32, phase := 0#32,
     openCnt := 0#32, max_v := E.mv32, max_orig := BitVec.ofNat 32 E.maxOrig,
-    max_cl := E.mc32, neq := 0#32, hdrTail := List.replicate 7 0#32 }
+    max_cl := E.mc32, neq := 0#32,
+    hdrTail := [0#32, 0xFFFFFFFF#32, 0#32, 0#32, 0#32, 0#32, 0#32] }
 
 private def k2iHdrMid (E : KittenSub) (nv : BitVec 32) : List (BitVec 32) :=
   [ nv, 0#32, 0#32, 0#32, 0#32, nv, 0#32,
     0#32, 0#32, 0#32, 0#32, 0#32, 16384#32,
     0#32, BitVec.ofNat 32 E.acap, 0#32, 0#32, 0#32, 0#32, 0#32,
-    0#32, E.mv32, BitVec.ofNat 32 E.maxOrig, E.mc32, 0#32 ] ++ List.replicate 7 0#32
+    0#32, E.mv32, BitVec.ofNat 32 E.maxOrig, E.mc32, 0#32,
+    0#32, 0xFFFFFFFF#32, 0#32, 0#32, 0#32, 0#32, 0#32 ]
 
 private theorem k2i_hdr_mid_eq {E : KittenSub} {cap : BitVec 64} {nv : BitVec 32}
     (hmax_orig : E.cap.mv32 * 3#32 = BitVec.ofNat 32 E.maxOrig)
     (hacap_eq :
       ((cap - ((((((1280#32 + (E.cap.mv32 <<< (1#32 : BitVec 32))) + 32#32) +
-        12#32 * E.mv32) + (E.mv32 >>> (1#32 : BitVec 32))) + 6#32 * E.mc32).setWidth 64)).setWidth
+        15#32 * E.mv32) + (E.mv32 >>> (1#32 : BitVec 32))) + 6#32 * E.mc32).setWidth 64)).setWidth
         32) = BitVec.ofNat 32 E.acap) :
-    (((((((List.replicate 32 0#32).set (0 / 4) nv).set (20 / 4) nv).set (48 / 4) 16384#32).set
-      (84 / 4) E.mv32).set (88 / 4) (E.cap.mv32 * 3#32)).set (92 / 4) E.mc32).set (56 / 4)
+    ((((((((List.replicate 32 0#32).set (0 / 4) nv).set (20 / 4) nv).set (48 / 4) 16384#32).set
+      (104 / 4) 0xFFFFFFFF#32).set (84 / 4) E.mv32).set (88 / 4) (E.cap.mv32 * 3#32)).set
+      (92 / 4) E.mc32).set (56 / 4)
       ((cap - ((((((1280#32 + (E.cap.mv32 <<< (1#32 : BitVec 32))) + 32#32) +
-        12#32 * E.mv32) + (E.mv32 >>> (1#32 : BitVec 32))) + 6#32 * E.mc32).setWidth 64)).setWidth
+        15#32 * E.mv32) + (E.mv32 >>> (1#32 : BitVec 32))) + 6#32 * E.mc32).setWidth 64)).setWidth
         32) = k2iHdrMid E nv := by
   rw [hmax_orig, hacap_eq]; rfl
 
@@ -122,7 +127,7 @@ private def K2InitVarsPost (E : KittenSub) (kPtr : BitVec 64) (ks0 ksHdr : Kitte
     (∀ v < lim0.toNat, flags'[v]? = some 0#32) ∧
     (∀ v, lim0.toNat ≤ v → v < E.effV → flags'[v]? = ks0.flags[v]?) ∧
     K2InitMem E kPtr (kittenHdrWords ksHdr) lvl' rsn' qprev' qnext' qst' flags'
-      ks0.vals ks0.whead R_tail m2
+      ks0.vals ks0.whead ks0.wtail R_tail m2
 
 private theorem k2i_zero_hdr_eq {hdr0 : List (BitVec 32)}
     (hlen : hdr0.length = 32) (hzero : ∀ j < 32, hdr0[j]? = some (0 : BitVec 32)) :
@@ -134,7 +139,7 @@ private theorem k2i_zero_hdr_eq {hdr0 : List (BitVec 32)}
 
 private theorem k2i_finish_pack {h : FullHdr} {hp : BitVec 64} {E : KittenSub}
     {ks0_raw ks0 : KittenState} {nv prev_mv hw lim0 : BitVec 32}
-    {gu scr lvl' rsn' qprev' qnext' qst' flags' wh' : List (BitVec 32)}
+    {gu scr lvl' rsn' qprev' qnext' qst' flags' wh' wt' : List (BitVec 32)}
     {vals' : List (BitVec 8)} {R : Mem 64 → Prop} {m_w : Mem 64} {Q : Post []}
     (hE : E.Valid) (hEcap : E.cap = kittenLayoutOfCap h.scratch_cap.toNat)
     (hge : kittenMinScr ≤ h.scratch_cap.toNat)
@@ -148,6 +153,7 @@ private theorem k2i_finish_pack {h : FullHdr} {hp : BitVec 64} {E : KittenSub}
     (hpl : qprev'.length = E.effV) (hnl : qnext'.length = E.effV)
     (hql : qst'.length = E.effV) (hfl : flags'.length = E.effV)
     (hvl : vals'.length = 2 * E.effV) (hwl : wh'.length = 2 * E.effV)
+    (hwtl : wt'.length = 2 * E.effV)
     (hlvl_p : ∀ v < lim0.toNat, lvl'[v]? = some 0#32)
     (hlvl_t : ∀ v, lim0.toNat ≤ v → v < E.effV → lvl'[v]? = ks0.lvlArr[v]?)
     (hrsn_p : ∀ v < lim0.toNat, rsn'[v]? = some 0xFFFFFFFF#32)
@@ -158,8 +164,10 @@ private theorem k2i_finish_pack {h : FullHdr} {hp : BitVec 64} {E : KittenSub}
     (hval_t : ∀ l, 2 * lim0.toNat ≤ l → l < 2 * E.effV → vals'[l]? = ks0.vals[l]?)
     (hwh_p : ∀ l < 2 * lim0.toNat, wh'[l]? = some 0xFFFFFFFF#32)
     (hwh_t : ∀ l, 2 * lim0.toNat ≤ l → l < 2 * E.effV → wh'[l]? = ks0.whead[l]?)
+    (hwt_p : ∀ l < 2 * lim0.toNat, wt'[l]? = some 0xFFFFFFFF#32)
+    (hwt_t : ∀ l, 2 * lim0.toNat ≤ l → l < 2 * E.effV → wt'[l]? = ks0.wtail[l]?)
     (hm_w : K2InitMem E (E.cap.kPtr h.scratch_buf) (kittenHdrWords (k2iHdrState E ks0 nv))
-      lvl' rsn' qprev' qnext' qst' flags' vals' wh'
+      lvl' rsn' qprev' qnext' qst' flags' vals' wh' wt'
       (kittenInitRest E (E.cap.kPtr h.scratch_buf) ks0 ⋆
         (Eq (h.At hp) ⋆ (array (t := i32) h.glue_used gu ⋆
           (array (t := i32) h.scratch_buf (scr.take E.cap.k6Base) ⋆ R)))) m_w)
@@ -170,12 +178,13 @@ private theorem k2i_finish_pack {h : FullHdr} {hp : BitVec 64} {E : KittenSub}
     let ks' : KittenState :=
       { k2iHdrState E ks0 nv with
         lvlArr := lvl', rsn := rsn', qprev := qprev', qnext := qnext',
-        qstampArr := qst', flags := flags', vals := vals', whead := wh' }
+        qstampArr := qst', flags := flags', vals := vals', whead := wh', wtail := wt' }
     let scr' := scr.take E.cap.k6Base ++ kittenToSlab ks'
     (array (t := i32) h.glue_used gu ⋆
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R)) m_w ∧
     ∀ (gu' : List (BitVec 32)) (mF : Mem 64),
-      gu'.length = 64 → (∀ i < 64, i ≠ 33 → gu'[i]? = gu[i]?) →
+      gu'.length = 64 → (∀ i < 64, i ≠ 5 → i ≠ 33 → gu'[i]? = gu[i]?) →
+      gu'[5]? = some 0#32 →
       gu'[33]? = some (if nv = E.mv32 then 0#32 else if prev_mv ≠ E.mv32 then 0xFFFFFFFF#32
         else if hw.ult nv then nv else hw) →
       (array (t := i32) h.glue_used gu' ⋆
@@ -183,13 +192,13 @@ private theorem k2i_finish_pack {h : FullHdr} {hp : BitVec 64} {E : KittenSub}
   intro ks' scr'
   have hsh' : ks'.ShapesOk E :=
     { hsh0 with
-      hdrTail_len := List.length_replicate, lvlArr_len := hll, rsn_len := hrl
+      hdrTail_len := rfl, lvlArr_len := hll, rsn_len := hrl
       qprev_len := hpl, qnext_len := hnl, qstampArr_len := hql, flags_len := hfl
-      vals_len := hvl, whead_len := hwl }
+      vals_len := hvl, whead_len := hwl, wtail_len := hwtl }
   have ⟨hinvF, hsyncF, hhwmF⟩ :=
     k2i_finish_inv_hwm hE hsh0 hsh' hprev_raw hprev_eq hnv_mv hlim_eq (hhw_eq ▸ hhwm0)
-      rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-      hlvl_p hlvl_t hrsn_p hrsn_t hfl_p hfl_t hval_p hval_t hwh_p hwh_t
+      rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+      hlvl_p hlvl_t hrsn_p hrsn_t hfl_p hfl_t hval_p hval_t hwh_p hwh_t hwt_p hwt_t
   have hL_scr : E.cap.scrLen = h.scratch_cap.toNat := by
     rw [hEcap]; exact kittenLayoutOfCap_scrLen hge
   have hkb_le : E.cap.k6Base ≤ scr.length := by
@@ -208,10 +217,10 @@ private theorem k2i_finish_pack {h : FullHdr} {hp : BitVec 64} {E : KittenSub}
         (array (t := i32) h.scratch_buf (scr.take E.cap.k6Base) ⋆
           kittenMem E (E.cap.kPtr h.scratch_buf) ks') ⋆ R)) m_w := sep_cast hm_k (by ac_rfl)
     rwa [hjoin] at hm_j
-  exact ⟨hm_pack, fun gu' mF hlen_g hoth h33e hmF =>
+  exact ⟨hm_pack, fun gu' mF hlen_g hoth h5z h33e hmF =>
     hcont gu' scr' mF
       (k2i_build_full_post hE hEcap hge hscr_len hsh' hinvF hsyncF hhwmF
-        rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hlen_g hoth h33e)
+        rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hlen_g hoth h5z h33e)
       (sep_cast hmF (by ac_rfl))⟩
 
 private theorem k2i_mv_mc_phase {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
@@ -347,7 +356,14 @@ private theorem k2i_mv_mc_phase {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64
 
 private def k2iHwmUpdateExpr (guPtr : BitVec 64) (nv mv prev_mv hw : BitVec 32) :
     Expr Val Cont [] :=
-  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => Expr.ret ()) Blocks.nil)
+  Expr.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 5, ()) } fun p =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
+    fun p =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var guPtr, Arg.var p.fst, ()) }
+    fun p =>
+  Expr.store (t := i32) (Arg.imm 0) (Arg.var p.fst)
+  (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => Expr.ret ()) Blocks.nil)
     fun Js =>
     Expr.let_
       { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
@@ -403,7 +419,7 @@ private def k2iHwmUpdateExpr (guPtr : BitVec 64) (nv mv prev_mv hw : BitVec 32) 
                           fun p =>
                           Expr.store (t := i32) (Arg.var nv) (Arg.var p.fst)
                             (Expr.jump Js.fst ()))
-                    (Expr.jump Js.fst ())))
+                    (Expr.jump Js.fst ()))))
 
 private theorem k2i_hwm_update_phase {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
     {guPtr : BitVec 64} {gu : List (BitVec 32)} {nv mv prev_mv hw : BitVec 32}
@@ -411,50 +427,64 @@ private theorem k2i_hwm_update_phase {Γ : Env} {Q : Post []} {X : XPost} {m : M
     (hgu_len : gu.length = 64) (hhw : gu[33]'(by omega) = hw)
     (hm : (array (t := i32) guPtr gu ⋆ Rest) m)
     (hgo : ∀ (gu' : List (BitVec 32)) (mF : Mem 64),
-      gu'.length = 64 → (∀ i < 64, i ≠ 33 → gu'[i]? = gu[i]?) →
+      gu'.length = 64 → (∀ i < 64, i ≠ 5 → i ≠ 33 → gu'[i]? = gu[i]?) →
+      gu'[5]? = some 0#32 →
       gu'[33]? = some (if nv = mv then 0#32 else if prev_mv ≠ mv then 0xFFFFFFFF#32
         else if hw.ult nv then nv else hw) →
       (array (t := i32) guPtr gu' ⋆ Rest) mF → Q () mF) :
     wp Γ Q X (k2iHwmUpdateExpr guPtr nv mv prev_mv hw) m := by
   dsimp only [k2iHwmUpdateExpr]
-  have hgu_set : ∀ x : BitVec 32, (gu.set 33 x)[33]? = some x :=
-    fun x => List.getElem?_set_self (by omega)
-  refine wp_unroll_group fun _ _ => ?_
   sym =>
     fsteps_nogrp
-    · ftactic =>
-        have h1 : nv = mv := by assumption
-        rename_i _ pa pa_h _ hmF; rw [pa_h] at hmF
-        exact hgo (gu.set 33 0#32) _ (by simp [hgu_len])
-          (fun _ _ hne => List.getElem?_set_ne (Ne.symm hne))
-          (by rw [hgu_set]; simp [h1]) hmF
-    · ftactic =>
-        have h1 : nv ≠ mv := by assumption
-        refine wp_unroll_group fun _ _ => ?_
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have h2 : prev_mv ≠ mv := by assumption
-              rename_i _ pa pa_h _ hmF; rw [pa_h] at hmF
-              exact hgo (gu.set 33 0xFFFFFFFF#32) _ (by simp [hgu_len])
-                (fun _ _ hne => List.getElem?_set_ne (Ne.symm hne))
-                (by rw [hgu_set]; simp [h1, h2]) hmF
-          · ftactic =>
-              have h2 : prev_mv = mv := by assumption
-              refine wp_unroll_group fun _ _ => ?_
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    have h3 : hw.ult nv = true := decide_eq_true (by assumption)
-                    rename_i _ pa pa_h _ hmF; rw [pa_h] at hmF
-                    exact hgo (gu.set 33 nv) _ (by simp [hgu_len])
-                      (fun _ _ hne => List.getElem?_set_ne (Ne.symm hne))
-                      (by rw [hgu_set]; simp [h1, h2, h3]) hmF
-                · ftactic =>
-                    have h3 : hw.ult nv = false := Bool.eq_false_iff.mpr fun hc =>
-                      (by assumption : ¬ hw.toNat < nv.toNat) (decide_eq_true_iff.mp hc)
-                    exact hgo gu _ hgu_len (fun _ _ _ => rfl)
-                      (by rw [List.getElem?_eq_getElem (by omega), hhw]; simp [h1, h2, h3]) hm
+    ftactic =>
+      rename_i _ p5 p5_h _ hm5; rw [p5_h] at hm5
+      let gu1 := gu.set 5 0#32
+      have hgu1_len : gu1.length = 64 := by simp [gu1, hgu_len]
+      have hgu1_5 : gu1[5]? = some 0#32 := List.getElem?_set_self (by omega)
+      have hgu1_33 : gu1[33]? = some hw := by
+        rw [List.getElem?_set_ne (by decide), List.getElem?_eq_getElem (by omega), hhw]
+      have hgu1_set : ∀ x : BitVec 32, (gu1.set 33 x)[33]? = some x :=
+        fun x => List.getElem?_set_self (by omega)
+      have hgu1_set5 : ∀ x : BitVec 32, (gu1.set 33 x)[5]? = some 0#32 := fun x => by
+        rw [List.getElem?_set_ne (by decide)]; exact hgu1_5
+      have hgu1_oth : ∀ x : BitVec 32, ∀ i < 64, i ≠ 5 → i ≠ 33 → (gu1.set 33 x)[i]? = gu[i]? :=
+        fun x i _ h5 h33 => by
+          rw [List.getElem?_set_ne (Ne.symm h33), List.getElem?_set_ne (Ne.symm h5)]
+      refine wp_unroll_group fun _ _ => ?_
+      sym =>
+        fsteps_nogrp
+        · ftactic =>
+            have h1 : nv = mv := by assumption
+            rename_i _ pa pa_h _ hmF; rw [pa_h] at hmF
+            exact hgo (gu1.set 33 0#32) _ (by simp [hgu1_len]) (hgu1_oth 0#32)
+              (hgu1_set5 0#32) (by rw [hgu1_set]; simp [h1]) hmF
+        · ftactic =>
+            have h1 : nv ≠ mv := by assumption
+            refine wp_unroll_group fun _ _ => ?_
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  have h2 : prev_mv ≠ mv := by assumption
+                  rename_i _ pa pa_h _ hmF; rw [pa_h] at hmF
+                  exact hgo (gu1.set 33 0xFFFFFFFF#32) _ (by simp [hgu1_len])
+                    (hgu1_oth 0xFFFFFFFF#32) (hgu1_set5 0xFFFFFFFF#32)
+                    (by rw [hgu1_set]; simp [h1, h2]) hmF
+              · ftactic =>
+                  have h2 : prev_mv = mv := by assumption
+                  refine wp_unroll_group fun _ _ => ?_
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic =>
+                        have h3 : hw.ult nv = true := decide_eq_true (by assumption)
+                        rename_i _ pa pa_h _ hmF; rw [pa_h] at hmF
+                        exact hgo (gu1.set 33 nv) _ (by simp [hgu1_len]) (hgu1_oth nv)
+                          (hgu1_set5 nv) (by rw [hgu1_set]; simp [h1, h2, h3]) hmF
+                    · ftactic =>
+                        have h3 : hw.ult nv = false := Bool.eq_false_iff.mpr fun hc =>
+                          (by assumption : ¬ hw.toNat < nv.toNat) (decide_eq_true_iff.mp hc)
+                        exact hgo gu1 _ hgu1_len
+                          (fun _ _ h5 _ => List.getElem?_set_ne (Ne.symm h5)) hgu1_5
+                          (by rw [hgu1_33]; simp [h1, h2, h3]) hm5
 
 private theorem k2i_vals_whead_hwm_phase {Γ : Env} {Q : Post []} {X : XPost} {m2 : Mem 64}
     {h : FullHdr} {hp : BitVec 64} {E : KittenSub} {ks0_raw ks0 : KittenState}
@@ -479,7 +509,7 @@ private theorem k2i_vals_whead_hwm_phase {Γ : Env} {Q : Post []} {X : XPost} {m
     (hfl_p : ∀ v < lim0.toNat, flags'[v]? = some 0#32)
     (hfl_t : ∀ v, lim0.toNat ≤ v → v < E.effV → flags'[v]? = ks0.flags[v]?)
     (hm2 : K2InitMem E (E.cap.kPtr h.scratch_buf) (kittenHdrWords (k2iHdrState E ks0 nv))
-      lvl' rsn' qprev' qnext' qst' flags' ks0.vals ks0.whead
+      lvl' rsn' qprev' qnext' qst' flags' ks0.vals ks0.whead ks0.wtail
       (kittenInitRest E (E.cap.kPtr h.scratch_buf) ks0 ⋆
         (Eq (h.At hp) ⋆ (array (t := i32) h.glue_used gu ⋆
           (array (t := i32) h.scratch_buf (scr.take E.cap.k6Base) ⋆ R)))) m2)
@@ -538,9 +568,25 @@ private theorem k2i_vals_whead_hwm_phase {Γ : Env} {Q : Post []} {X : XPost} {m
                                     fun a =>
                                     Expr.store (t := i32) (Arg.imm 4294967295) (Arg.var a.fst)
                                       (Expr.let_
-                                        { sig := [i32, i32], code := OpCode.add i32,
-                                          args := (Arg.var p.fst, Arg.imm 1, ()) }
-                                        fun n => Expr.jump Js.fst (Arg.var n.fst, ())))
+                                        { sig := [i32], code := OpCode.zext 32 64,
+                                          args := (Arg.var p.fst, ()) }
+                                        fun e2 =>
+                                        Expr.let_
+                                          { sig := [i64, i64], code := OpCode.mul i64,
+                                            args := (Arg.var e2.fst, Arg.imm 4, ()) }
+                                          fun o2 =>
+                                          Expr.let_
+                                            { sig := [i64, i64], code := OpCode.add i64,
+                                              args :=
+                                                (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oWTail)),
+                                                  Arg.var o2.fst, ()) }
+                                            fun a2 =>
+                                            Expr.store (t := i32) (Arg.imm 4294967295)
+                                              (Arg.var a2.fst)
+                                              (Expr.let_
+                                                { sig := [i32, i32], code := OpCode.add i32,
+                                                  args := (Arg.var p.fst, Arg.imm 1, ()) }
+                                                fun n => Expr.jump Js.fst (Arg.var n.fst, ()))))
                               (k2iHwmUpdateExpr h.glue_used nv E.mv32 prev_mv hw))
                         Blocks.nil)
                     fun Js => Expr.jump Js.fst (Arg.imm 0, ())))
@@ -557,21 +603,22 @@ private theorem k2i_vals_whead_hwm_phase {Γ : Env} {Q : Post []} {X : XPost} {m
   rw [hsh0.vals_len] at hvl
   rw [hlim2] at hval_p
   rw [hlim2, hsh0.vals_len] at hval_t
-  rw [← k2i_pull7, k2i_pull8] at hm_v
-  refine k2i_fill_i32_loop (limArg := Arg.var nl) (valArg := Arg.imm 4294967295)
-    (by dsimp only [Arg.val]; rw [hlim2, hsh0.whead_len]; omega)
-    (by dsimp only [Arg.val]; rw [hlim2]; omega) hm_v ?_
-  intro wh' m_w hwl hwh_p hwh_t hm_w
-  dsimp only [Arg.val] at hwh_p hwh_t
+  rw [← k2i_pull7, k2i_pull9, k2i_pull9] at hm_v
+  refine k2i_fill_pair_i32_loop (lim := nl) (val := 4294967295#32)
+    (by rw [hlim2, hsh0.whead_len]; omega) (by rw [hlim2, hsh0.wtail_len]; omega)
+    (by rw [hlim2]; omega) hm_v ?_
+  intro wh' wt' m_w hwl hwtl hwh_p hwh_t hwt_p hwt_t hm_w
   rw [hsh0.whead_len] at hwl
-  rw [hlim2] at hwh_p
+  rw [hsh0.wtail_len] at hwtl
+  rw [hlim2] at hwh_p hwt_p
   rw [hlim2, hsh0.whead_len] at hwh_t
-  rw [← k2i_pull8] at hm_w
+  rw [hlim2, hsh0.wtail_len] at hwt_t
+  rw [← k2i_pull9, ← k2i_pull9] at hm_w
   have hgu33_get : gu[33]?.getD 0#32 = hw := by
     rw [List.getElem?_eq_getElem (by omega), Option.getD_some, hhw]
   obtain ⟨hm_pack, hgo⟩ := k2i_finish_pack (ks0_raw := ks0_raw) hE hEcap hge hscr_len hsh0
-    hprev_raw hprev_eq hnv_mv hlim_eq hhwm0 hgu33_get hll hrl hpl hnl hql hfl hvl hwl
-    hlvl_p hlvl_t hrsn_p hrsn_t hfl_p hfl_t hval_p hval_t hwh_p hwh_t hm_w hcont
+    hprev_raw hprev_eq hnv_mv hlim_eq hhwm0 hgu33_get hll hrl hpl hnl hql hfl hvl hwl hwtl
+    hlvl_p hlvl_t hrsn_p hrsn_t hfl_p hfl_t hval_p hval_t hwh_p hwh_t hwt_p hwt_t hm_w hcont
   exact k2i_hwm_update_phase hgu_len hhw hm_pack hgo
 
 private def k2iStoreIdx (kPtr : BitVec 64) (idx : BitVec 32)
@@ -708,7 +755,7 @@ public theorem kitten_init_full_wp (Γ : Env) (hMaxV : Γ.Has "kitten_max_vars" 
                 (Eq (h.At hp) ⋆ (array (t := i32) h.glue_used gu ⋆
                   (array (t := i32) h.scratch_buf (scr.take L.k6Base) ⋆ R)))
             have hmSplit : K2InitMem E kPtr (kittenHdrWords ks0) ks0.lvlArr ks0.rsn ks0.qprev
-                ks0.qnext ks0.qstampArr ks0.flags ks0.vals ks0.whead R_tail m := by
+                ks0.qnext ks0.qstampArr ks0.flags ks0.vals ks0.whead ks0.wtail R_tail m := by
               have hs := array_scratch_eq_kittenAt (E := E) (p := h.scratch_buf) hE hscr_lenL
               rw [hEcapL] at hs
               rw [hs, k2i_sep_scr_to_front, kittenMem_eq_init] at hm
@@ -742,9 +789,10 @@ public theorem kitten_init_full_wp (Γ : Env) (hMaxV : Γ.Has "kitten_max_vars" 
                         (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks0.flags ⋆
                         (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks0.vals ⋆
                         (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) ks0.whead ⋆
+                        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks0.wtail ⋆
                         (kittenInitRest E kPtr ks0 ⋆
                           (array (t := i32) h.glue_used gu ⋆
-                            (array (t := i32) h.scratch_buf (scr.take L.k6Base) ⋆ R))))))))))
+                            (array (t := i32) h.scratch_buf (scr.take L.k6Base) ⋆ R)))))))))))
                       rw [k2i_hdr_hp_sep] at hm_hdr
                       have hm_hdr0 : (array (t := i32) kPtr (List.replicate 32 0#32) ⋆
                           (Eq (h.toBytes.At hp) ⋆ RestHdr)) m_hdr := hm_hdr
@@ -760,8 +808,9 @@ public theorem kitten_init_full_wp (Γ : Env) (hMaxV : Γ.Has "kitten_max_vars" 
                             _ p3 p3_h _ _
                             _ p4 p4_h _ _
                             _ p5 p5_h _ _
-                            m_mid p6 p6_h _ hm_mid
-                          rw [p6_h, p5_h, p4_h, p3_h, p2_h, p1_h, p0_h] at hm_mid
+                            _ p6 p6_h _ _
+                            m_mid p7 p7_h _ hm_mid
+                          rw [p7_h, p6_h, p5_h, p4_h, p3_h, p2_h, p1_h, p0_h] at hm_mid
                           have hm_mid' : (array (t := i32) kPtr (k2iHdrMid E nv) ⋆
                               (Eq (h.toBytes.At hp) ⋆ R0)) m_mid := by
                             have hme := k2i_hdr_mid_eq (nv := nv) hmax_orig hacap_eq
@@ -778,7 +827,7 @@ public theorem kitten_init_full_wp (Γ : Env) (hMaxV : Γ.Has "kitten_max_vars" 
                             rw [← k2i_hdr_hp_sep] at hm1
                             have hm1 : K2InitMem E kPtr (kittenHdrWords ksHdr) ks0.lvlArr ks0.rsn
                                 ks0.qprev ks0.qnext ks0.qstampArr ks0.flags ks0.vals ks0.whead
-                                R_tail m1 := hm1
+                                ks0.wtail R_tail m1 := hm1
                             have hlim_le : lim0.toNat ≤ E.effV := by
                               dsimp only [lim0]; split
                               · rename_i hc; rw [← hmv_toNat]
@@ -789,7 +838,7 @@ public theorem kitten_init_full_wp (Γ : Env) (hMaxV : Γ.Has "kitten_max_vars" 
                                 kPtr + BitVec.ofNat 64 (4 * E.oLvl) := rfl
                             generalize hM1 : K2InitMem E kPtr (kittenHdrWords ksHdr) ks0.lvlArr
                               ks0.rsn ks0.qprev ks0.qnext ks0.qstampArr ks0.flags ks0.vals
-                              ks0.whead R_tail = M1 at hm1
+                              ks0.whead ks0.wtail R_tail = M1 at hm1
                             sym =>
                               fsteps_nogrp
                               ftactic =>
@@ -805,17 +854,18 @@ public theorem kitten_init_full_wp (Γ : Env) (hMaxV : Γ.Has "kitten_max_vars" 
                                     hfl_p, hfl_t, hm2⟩
                                   rw [Blocks.get_here]
                                   generalize hM2 : K2InitMem E kPtr (kittenHdrWords ksHdr) lvl'
-                                    rsn' qprev' qnext' qst' flags' ks0.vals ks0.whead R_tail = M2
-                                    at hm2
+                                    rsn' qprev' qnext' qst' flags' ks0.vals ks0.whead ks0.wtail
+                                    R_tail = M2 at hm2
                                   sym =>
                                     fsteps_nogrp
                                     ftactic =>
                                       subst hM2
-                                      rw [k1_ptr_vals kPtr hE, k1_ptr_whead kPtr hE]
+                                      rw [k1_ptr_vals kPtr hE, k1_ptr_whead kPtr hE,
+                                        k2i_ptr_wtail_of_whead kPtr hE]
                                       dsimp only
                                       have hm2' : K2InitMem E (E.cap.kPtr h.scratch_buf)
                                           (kittenHdrWords (k2iHdrState E ks0 nv)) lvl' rsn' qprev'
-                                          qnext' qst' flags' ks0.vals ks0.whead
+                                          qnext' qst' flags' ks0.vals ks0.whead ks0.wtail
                                           (kittenInitRest E (E.cap.kPtr h.scratch_buf) ks0 ⋆
                                             (Eq (h.At hp) ⋆ (array (t := i32) h.glue_used gu ⋆
                                               (array (t := i32) h.scratch_buf
@@ -832,7 +882,7 @@ public theorem kitten_init_full_wp (Γ : Env) (hMaxV : Γ.Has "kitten_max_vars" 
                                 · intro Jv hJv
                                   generalize hM1' : K2InitMem E kPtr (kittenHdrWords ksHdr)
                                     ks0.lvlArr ks0.rsn ks0.qprev ks0.qnext ks0.qstampArr
-                                    ks0.flags ks0.vals ks0.whead R_tail = M1' at hm1
+                                    ks0.flags ks0.vals ks0.whead ks0.wtail R_tail = M1' at hm1
                                   sym =>
                                     fsteps_nogrp
                                     · ftactic =>

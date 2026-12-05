@@ -29,9 +29,9 @@ satisfied at level 0. -/
   fun (hp, _v_lit, cr, out_off, ()) m Q _ =>
     ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       GatesBveBounds h ∧ ArrLensOk h bveElimClauseArrs vs ∧
-      GateClauseOk vs.arena h.cur_vars.toNat cr.toNat ∧
       WatchStackLayout h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk ∧
       out_off.toNat + 2 ≤ h.scratch_cap.toNat ∧ out_off.toNat + 2 ≤ 2 ^ 32 ∧
+      bveHeapIdx h ≠ out_off.toNat ∧ bveHeapIdx h ≠ out_off.toNat + 1 ∧
       (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat ∧
       (Eq (h.At hp) ⋆ ArrSet h bveElimClauseArrs vs ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),

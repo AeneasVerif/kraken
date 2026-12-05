@@ -65,7 +65,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
       ∀ (scr' : List (BitVec 32)) (m' : Mem 64),
         scr'.length = scr.length →
         (∀ idx < scr.length,
-          (idx < 4195 ∨ (4199 ≤ idx ∧ idx < 4224) ∨
+          (idx < 4195 ∨ (4199 ≤ idx ∧ idx < 4202) ∨ (4203 ≤ idx ∧ idx < 4224) ∨
             (4224 + 2 * mv ≤ idx ∧ idx < 4224 + 9 * mv) ∨ 4224 + 11 * mv ≤ idx) →
           scr'[idx]? = scr[idx]?) →
         (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' → Q () m'
@@ -92,7 +92,9 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆ R) m ∧
       ∀ (scr' : List (BitVec 32)) (m' : Mem 64),
         scr'.length = scr.length →
-        (∀ idx < scr.length, (idx < 4224 + 11 * mv ∨ 4224 + 29 * mv ≤ idx) →
+        (∀ idx < scr.length,
+          (idx < 4224 + 11 * mv ∨
+            (4224 + 29 * mv ≤ idx ∧ idx < 4224 + 45 * mv) ∨ 4224 + 47 * mv ≤ idx) →
           scr'[idx]? = scr[idx]?) →
         (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' → Q () m'
 
@@ -168,7 +170,7 @@ public theorem fidAnaInv_to_post {scr0 scra : List (BitVec 32)} {mv : Nat}
 public theorem fidAnaInv_eq_set {scr0 scra scr' : List (BitVec 32)} {mv idx : Nat}
     {v : BitVec 32} (heq : scr' = scra.set idx v)
     (hidx : (4208 ≤ idx ∧ idx < 4211) ∨ idx = 4212 ∨
-      (4224 + 6 * mv ≤ idx ∧ idx < 4224 + 9 * mv) ∨ 4224 + 45 * mv ≤ idx)
+      (4224 + 6 * mv ≤ idx ∧ idx < 4224 + 9 * mv) ∨ 4224 + 47 * mv ≤ idx)
     (hk : FidAnaInv scr0 mv scra) :
     FidAnaInv scr0 mv scr' := by
   refine heq ▸ ⟨by simp [hk.1], fun i hi => ?_, ?_, fun i h1 h2 => ?_, ?_,
@@ -250,7 +252,7 @@ public theorem fidAnaInv_of_backtrack {scr0 scra scrb : List (BitVec 32)} {mv : 
     (hmv_eq : scr0[4214]?.getD 0#32 = BitVec.ofNat 32 mv) (hmv_hi : mv ≤ 8192)
     (hlb : scrb.length = scra.length)
     (hb : ∀ idx < scra.length,
-      (idx < 4195 ∨ (4199 ≤ idx ∧ idx < 4224) ∨
+      (idx < 4195 ∨ (4199 ≤ idx ∧ idx < 4202) ∨ (4203 ≤ idx ∧ idx < 4224) ∨
         (4224 + 2 * (scra[fkhMaxV]?.getD 0#32).toNat ≤ idx ∧
           idx < 4224 + 9 * (scra[fkhMaxV]?.getD 0#32).toNat) ∨
         4224 + 11 * (scra[fkhMaxV]?.getD 0#32).toNat ≤ idx) → scrb[idx]? = scra[idx]?) :
@@ -264,14 +266,14 @@ public theorem fidAnaInv_of_backtrack {scr0 scra scrb : List (BitVec 32)} {mv : 
     fun i h1 h2 => ?_, fun i h1 h2 => ?_⟩
   · rw [hb i (by omega) (Or.inl hi)]; exact hk.2.1 i hi
   · rw [hb 4199 (by omega) (Or.inr (Or.inl ⟨by omega, by omega⟩))]; exact hk.2.2.1
-  · rw [hb i (by omega) (Or.inr (Or.inl ⟨by omega, by omega⟩))]; exact hk.2.2.2.1 i h1 h2
-  · rw [hb 4211 (by omega) (Or.inr (Or.inl ⟨by omega, by omega⟩))]; exact hk.2.2.2.2.1
+  · rw [hb i (by omega) (Or.inr (Or.inr (Or.inl ⟨by omega, by omega⟩)))]; exact hk.2.2.2.1 i h1 h2
+  · rw [hb 4211 (by omega) (Or.inr (Or.inr (Or.inl ⟨by omega, by omega⟩)))]; exact hk.2.2.2.2.1
   · by_cases hi : i < scra.length
-    · rw [hb i hi (Or.inr (Or.inl ⟨by omega, by omega⟩))]; exact hk.2.2.2.2.2.1 i h1 h2
+    · rw [hb i hi (Or.inr (Or.inr (Or.inl ⟨by omega, by omega⟩)))]; exact hk.2.2.2.2.2.1 i h1 h2
     · rw [List.getElem?_eq_none (by omega), ← hk.2.2.2.2.2.1 i h1 h2,
         List.getElem?_eq_none (by omega)]
   · by_cases hi : i < scra.length
-    · rw [hb i hi (Or.inr (Or.inr (Or.inr (by omega))))]; exact hk.2.2.2.2.2.2 i h1 h2
+    · rw [hb i hi (Or.inr (Or.inr (Or.inr (Or.inr (by omega)))))]; exact hk.2.2.2.2.2.2 i h1 h2
     · rw [List.getElem?_eq_none (by omega), ← hk.2.2.2.2.2.2 i h1 h2,
         List.getElem?_eq_none (by omega)]
 
@@ -305,12 +307,14 @@ public theorem fidAnaInv_of_mtf {scr0 scra scrb : List (BitVec 32)} {mv : Nat}
 
 public theorem fidAnaPost_of_watch {scr0 scra scrb : List (BitVec 32)} {mv : Nat}
     (hp : FidAnaPost scr0 mv scra) (hok : FidK6BufOk scra)
-    (h4214 : 4214 < scr0.length) (hbge : 4224 + 45 * mv ≤ scr0.length)
+    (h4214 : 4214 < scr0.length) (hbge : 4224 + 47 * mv ≤ scr0.length)
     (hmv_eq : scr0[4214]?.getD 0#32 = BitVec.ofNat 32 mv)
     (_hmv_hi : mv ≤ 8192) (hlb : scrb.length = scra.length)
     (hw : ∀ idx < scra.length,
       (idx < 4224 + 11 * (scra[fkhMaxV]?.getD 0#32).toNat ∨
-        4224 + 29 * (scra[fkhMaxV]?.getD 0#32).toNat ≤ idx) → scrb[idx]? = scra[idx]?) :
+        (4224 + 29 * (scra[fkhMaxV]?.getD 0#32).toNat ≤ idx ∧
+          idx < 4224 + 45 * (scra[fkhMaxV]?.getD 0#32).toNat) ∨
+        4224 + 47 * (scra[fkhMaxV]?.getD 0#32).toNat ≤ idx) → scrb[idx]? = scra[idx]?) :
     FidAnaPost scr0 mv scrb ∧ FidK6BufOk scrb := by
   have _ := h4214
   have hla : scra.length = scr0.length := hp.1
@@ -324,7 +328,13 @@ public theorem fidAnaPost_of_watch {scr0 scra scrb : List (BitVec 32)} {mv : Nat
       by rw [hw 4193 (by omega) (Or.inl (by omega))]; exact hp.2.2.2.1,
       fun cid hcid => by
         by_cases hlt : 4224 + 37 * mv + cid < scra.length
-        · rw [hw _ hlt (Or.inr (by omega))]; exact hp.2.2.2.2.1 cid hcid
+        · have hnc_le := fidK6BufOk_nc_le hok
+          unfold fkhNc fkhMaxV at hnc_le
+          have hmva' : (scra[4214]?.getD 0#32).toNat = mv := by simpa [fkhMaxV] using hmva
+          rw [hmva'] at hnc_le
+          have hcid_le : cid < 4 * mv := by
+            have := hp.2.2.2.1; unfold fkhNc at *; omega
+          rw [hw _ hlt (Or.inr (Or.inl ⟨by omega, by omega⟩))]; exact hp.2.2.2.2.1 cid hcid
         · rw [List.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)],
       by rw [hw 4199 (by omega) (Or.inl (by omega))]; exact hp.2.2.2.2.2.1,
       by rw [hw 4205 (by omega) (Or.inl (by omega))]; exact hp.2.2.2.2.2.2.1,
@@ -335,7 +345,7 @@ public theorem fidAnaPost_of_watch {scr0 scra scrb : List (BitVec 32)} {mv : Nat
       by rw [hw 4215 (by omega) (Or.inl (by omega))]; exact hp.2.2.2.2.2.2.2.2.2.2.2.1,
       by rw [hw 4216 (by omega) (Or.inl (by omega))]; exact hp.2.2.2.2.2.2.2.2.2.2.2.2.1,
       fun i h1 h2 => by
-        rw [hw i (by omega) (Or.inr (by omega))]
+        rw [hw i (by omega) (Or.inr (Or.inl ⟨by omega, by omega⟩))]
         exact hp.2.2.2.2.2.2.2.2.2.2.2.2.2 i h1 h2⟩
   refine ⟨h1, fidK6BufOk_of_pres hok hlb ?_
     (hw 4193 (by omega) (Or.inl (by omega))) (hw 4206 (by omega) (Or.inl (by omega)))
@@ -348,12 +358,14 @@ public theorem fidAnaPost_of_watch {scr0 scra scrb : List (BitVec 32)} {mv : Nat
     unfold fkhNc at hcid
     rw [hmva'] at hnc_le
     unfold fkhMaxV; rw [hmva']
-    refine ⟨hw _ (by omega) (Or.inr (by omega)), by rw [hw _ (by omega) (Or.inr (by omega))],
-      by rw [hw _ (by omega) (Or.inr (by omega))], hw _ (by omega) (Or.inr (by omega))⟩
+    refine ⟨hw _ (by omega) (Or.inr (Or.inl ⟨by omega, by omega⟩)),
+      by rw [hw _ (by omega) (Or.inr (Or.inl ⟨by omega, by omega⟩))],
+      by rw [hw _ (by omega) (Or.inr (Or.inl ⟨by omega, by omega⟩))],
+      hw _ (by omega) (Or.inr (Or.inl ⟨by omega, by omega⟩))⟩
 
 public theorem fidAnaPost_of_assign {scr0 scra scrb : List (BitVec 32)} {mv : Nat}
     (hp : FidAnaPost scr0 mv scra) (hok : FidK6BufOk scra)
-    (h4214 : 4214 < scr0.length) (_hbge : 4224 + 45 * mv ≤ scr0.length)
+    (h4214 : 4214 < scr0.length) (_hbge : 4224 + 47 * mv ≤ scr0.length)
     (hmv_eq : scr0[4214]?.getD 0#32 = BitVec.ofNat 32 mv)
     (_hmv_hi : mv ≤ 8192) (hlb : scrb.length = scra.length)
     (ha : ∀ idx < scra.length, idx ≠ fkhTrlEnd → idx ≠ fkhUnass →
@@ -424,7 +436,7 @@ public theorem fidAnaCommit_fin {scr0 scrb : List (BitVec 32)}
     {mv nc alen acap nkl nres : BitVec 32}
     (hok : FidK6BufOk scr0) (hk : FidAnaInv scr0 mv.toNat scrb) (h4214 : 4214 < scr0.length)
     (hmv_eq : scr0[4214]?.getD 0#32 = mv) (hmv_lo : 256 ≤ mv.toNat) (hmv_hi : mv.toNat ≤ 8192)
-    (_hbge : 4224 + 45 * mv.toNat ≤ scr0.length) (hnc_eq : scr0[4193]? = some nc)
+    (_hbge : 4224 + 47 * mv.toNat ≤ scr0.length) (hnc_eq : scr0[4193]? = some nc)
     (hac_eq : scr0[4207]? = some acap) (hnc_lt : nc.toNat < 4 * mv.toNat)
     (hnkl_lo : 1 ≤ nkl.toNat) (hnkl_hi : nkl.toNat ≤ mv.toNat)
     (_hnres_hi : nres.toNat ≤ 2 * mv.toNat)
@@ -603,7 +615,7 @@ public theorem fidAna_call_watch {Γ : Env} {Fr : Fa1Frame} {h : FullHdr} {hp : 
   refine wp_call_of_spec _ _ (hWatch (hp, cid, l0, l1, sz, ()) m _ X
     ⟨h, scra, R, hok, by rw [hp_a.1]; exact hFr, hm, fun scrb mb hlb hw hmb => ?_⟩)
   have hmv_nat : scr0[4214]?.getD 0#32 = BitVec.ofNat 32 mv.toNat := by grind
-  have hbge : 4224 + 45 * mv.toNat ≤ scr0.length := by
+  have hbge : 4224 + 47 * mv.toNat ≤ scr0.length := by
     have := fidK6BufOk_fit hok; unfold fkhMaxV at this
     rw [hp_a.2.2.2.2.2.2.2.2.2.2.1, hmv_eq] at this; rw [hp_a.1] at this; omega
   obtain ⟨hp', hok'⟩ := fidAnaPost_of_watch hp_a hok h4214 hbge hmv_nat hmv_hi hlb hw
@@ -625,7 +637,7 @@ public theorem fidAna_call_assign {Γ : Env} {Fr : Fa1Frame} {h : FullHdr} {hp :
   refine wp_call_of_spec _ _ (hAssign (hp, lit, rsn, ()) m _ X
     ⟨h, scra, R, hok, by rw [hp_a.1]; exact hFr, hm, fun scrb mb hlb ha hmb => ?_⟩)
   have hmv_nat : scr0[4214]?.getD 0#32 = BitVec.ofNat 32 mv.toNat := by grind
-  have hbge : 4224 + 45 * mv.toNat ≤ scr0.length := by
+  have hbge : 4224 + 47 * mv.toNat ≤ scr0.length := by
     have := fidK6BufOk_fit hok; unfold fkhMaxV at this
     rw [hp_a.2.2.2.2.2.2.2.2.2.2.1, hmv_eq] at this; rw [hp_a.1] at this; omega
   obtain ⟨hp', hok'⟩ := fidAnaPost_of_assign hp_a hok h4214 hbge hmv_nat hmv_hi hlb ha
@@ -658,7 +670,7 @@ public theorem fidAna_call_assign {Γ : Env} {Fr : Fa1Frame} {h : FullHdr} {hp :
 @[expose] public def fidAnaCommitExpr (pScr cHdr : BitVec 64)
     (mv nres nkl nc alen uip : BitVec 32) : Expr Val Cont [Ty.bool] :=
   let o_kl := 4224 + 8 * mv; let o_off := 4224 + 29 * mv; let o_mt := 4224 + 33 * mv
-  let o_ax := 4224 + 37 * mv; let o_res := 4224 + 43 * mv; let o_ar := 4224 + 45 * mv
+  let o_ax := 4224 + 37 * mv; let o_res := 4224 + 43 * mv; let o_ar := 4224 + 47 * mv
   Expr.group (sig := [[i32]]) (fun Js => Blocks.cons (fun p_93 =>
    Expr.let_ { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool (by decide),
                args := (Arg.var p_93.fst, Arg.var nkl, ()) } fun p_94 =>
@@ -736,7 +748,7 @@ public theorem fidAna_commit_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp : B
     (hFr : Fr hp h scr0.length R) (hok : FidK6BufOk scr0) (h4214 : 4214 < scr0.length) :
     let mv := scr0[4214]'h4214
     let acap := scr0[4207]'(by have := fidK6BufOk_fit hok; unfold fkhMaxV at *; omega)
-    256 ≤ mv.toNat → mv.toNat ≤ 8192 → 4224 + 45 * mv.toNat + acap.toNat ≤ scr0.length →
+    256 ≤ mv.toNat → mv.toNat ≤ 8192 → 4224 + 47 * mv.toNat + acap.toNat ≤ scr0.length →
     scr0.length < 2 ^ 30 → scr0[4193]? = some nc → scr0[4207]? = some acap →
     nc.toNat < 4 * mv.toNat → 1 ≤ nkl.toNat → nkl.toNat ≤ mv.toNat →
     nres.toNat ≤ 2 * mv.toNat → alen.toNat + nkl.toNat + nres.toNat ≤ acap.toNat →
@@ -770,14 +782,14 @@ public theorem fidAna_commit_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp : B
         · ftactic =>
             have hi_lt : i.toNat < nkl.toNat := by assumption
             have hi1 : (i + 1#32).toNat = i.toNat + 1 := fa1_bv32_add1 (by omega)
-            have har_n : (4224#32 + 45#32 * mv + alen + i).toNat =
-                4224 + 45 * mv.toNat + alen.toNat + i.toNat :=
-              fa1_k6_off_add2 mv alen i (k := 45) hmv_hi (by decide) (by omega)
+            have har_n : (4224#32 + 47#32 * mv + alen + i).toNat =
+                4224 + 47 * mv.toNat + alen.toNat + i.toNat :=
+              fa1_k6_off_add2 mv alen i (k := 47) hmv_hi (by decide) (by omega)
             have hkl_n : (4224#32 + 8#32 * mv + i).toNat = 4224 + 8 * mv.toNat + i.toNat :=
               fa1_k6_off_add mv i (k := 8) hmv_hi (by decide) (by omega)
             have hkl_lt : (4224#32 + 8#32 * mv + i).toNat < scra.length := by
               rw [hla, hkl_n]; omega
-            have har_lt : (4224#32 + 45#32 * mv + alen + i).toNat < scra.length := by
+            have har_lt : (4224#32 + 47#32 * mv + alen + i).toNat < scra.length := by
               rw [hla, har_n]; omega
             sym =>
               fsteps
@@ -823,11 +835,11 @@ public theorem fidAna_commit_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp : B
                   have hj_lt : j.toNat < nres.toNat := by assumption
                   have hj1 : (j + 1#32).toNat = j.toNat + 1 := fa1_bv32_add1 (by omega)
                   have h2_n : (alen + nkl).toNat = alen.toNat + nkl.toNat := by grind
-                  have har_n : (4224#32 + 45#32 * mv + (alen + nkl) + j).toNat =
-                      4224 + 45 * mv.toNat + (alen.toNat + nkl.toNat) + j.toNat := by grind
-                  have har_eq : 4224#32 + 45#32 * mv + alen + nkl + j =
-                      4224#32 + 45#32 * mv + (alen + nkl) + j := by
-                    rw [BitVec.add_assoc (4224#32 + 45#32 * mv) alen nkl]
+                  have har_n : (4224#32 + 47#32 * mv + (alen + nkl) + j).toNat =
+                      4224 + 47 * mv.toNat + (alen.toNat + nkl.toNat) + j.toNat := by grind
+                  have har_eq : 4224#32 + 47#32 * mv + alen + nkl + j =
+                      4224#32 + 47#32 * mv + (alen + nkl) + j := by
+                    rw [BitVec.add_assoc (4224#32 + 47#32 * mv) alen nkl]
                   refine hL2 (nres.toNat - (j + 1#32).toNat) (j + 1#32, ()) _ (by omega)
                     ⟨_, ?_, by omega, rfl, by framecalc⟩
                   exact fidAnaInv_eq_set (by assumption)

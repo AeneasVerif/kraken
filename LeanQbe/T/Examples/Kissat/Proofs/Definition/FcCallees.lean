@@ -9,9 +9,12 @@ public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_max_va
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_watch
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_solve
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_core
+public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_shrink_and_shuffle
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_extract_and_solve
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_certify_unit
+public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_definition_dir
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_definition
+public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_gates_dir
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_gates
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Deps
@@ -74,7 +77,9 @@ public theorem defExtractEmpFrame_ops : DefExtractFrameOps defGatesEmpFrame :=
       ∀ (scr' : List (BitVec 32)) (m' : Mem 64),
         let vs' := { vs with scratch_buf := scr' }
         scr'.length = vs.scratch_buf.length →
-        (∀ idx < vs.scratch_buf.length, (idx < 4224 + 11 * mv ∨ 4224 + 29 * mv ≤ idx) →
+        (∀ idx < vs.scratch_buf.length,
+          (idx < 4224 + 11 * mv ∨ (4224 + 29 * mv ≤ idx ∧ idx < 4224 + 45 * mv) ∨
+            4224 + 47 * mv ≤ idx) →
           scr'[idx]? = vs.scratch_buf[idx]?) →
         (Eq (h.At hp) ⋆ ArrSet h defExtractArrs vs' ⋆ F hp h vs' ⋆ R) m' → Q () m'
 
@@ -98,6 +103,7 @@ public theorem defExtractEmpFrame_ops : DefExtractFrameOps defGatesEmpFrame :=
         (scr[fkhOrigNc]?.getD 0#32).toNat ≤ (scr'[fkhNc]?.getD 0#32).toNat →
         (∀ cid < (scr[fkhOrigNc]?.getD 0#32).toNat,
           scr'[4224 + 37 * mv + cid]? = scr[4224 + 37 * mv + cid]?) →
+        scr'[fkhNv]? = scr[fkhNv]? →
         fuel'.toNat ≤ h.fuel.toNat →
         (Eq (h'.At hp) ⋆ ArrSet h' defExtractArrs vs' ⋆ F hp h' vs' ⋆ R) m' →
         Q (r, ()) m'
@@ -125,8 +131,8 @@ public theorem defExtractEmpFrame_ops : DefExtractFrameOps defGatesEmpFrame :=
 /-- Framed `defExtractArrs` specification for `kissat_def_kitten_extract_and_solve`. -/
 @[expose] public def defKittenExtractAndSolveSpecWith
     (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
-    Spec [i64, i32, i32, i32, .bool, i32] [.bool] :=
-  fun (hp, v, np, nn, _second_pass, _tick_lim, ()) m Q _ =>
+    Spec [i64, i32, i32, i32, i32, i32] [i64] :=
+  fun (hp, v, np, nn, _mode, _tick_lim, ()) m Q _ =>
     ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       DefHdrBounds h ∧ DefArrLensOk h defExtractArrs vs ∧
       TmkZeroArr vs.tarjan_mark h.cur_vars.toNat ∧ m8MinCap ≤ h.scratch_cap.toNat ∧
@@ -136,7 +142,7 @@ public theorem defExtractEmpFrame_ops : DefExtractFrameOps defGatesEmpFrame :=
       (∀ j < nn.toNat,
         GateEntryOk vs.arena h.cur_vars.toNat (vs.scratch_buf[m8NegOff + j]?.getD 0#32)) ∧
       (Eq (h.At hp) ⋆ ArrSet h defExtractArrs vs ⋆ F hp h vs ⋆ R) m ∧
-      ∀ (ok : Bool) (fuel' : BitVec 64)
+      ∀ (r : BitVec 64) (fuel' : BitVec 64)
         (tmp' wsort' tmk' scr' : List (BitVec 32)) (m' : Mem 64),
         let h' := h.set_fuel fuel'
         let vs' :=
@@ -144,10 +150,18 @@ public theorem defExtractEmpFrame_ops : DefExtractFrameOps defGatesEmpFrame :=
         DefArrLensOk h' defExtractArrs vs' →
         TmkZeroArr tmk' h.cur_vars.toNat →
         fuel'.toNat ≤ h.fuel.toNat →
+        (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
+        (r = 1#64 →
+          let mv := (scr'[fkhMaxV]?.getD 0#32).toNat
+          FidK6BufOk scr' ∧
+          0 < (scr'[fkhNv]?.getD 0#32).toNat ∧
+          (scr'[fkhNv]?.getD 0#32).toNat ≤ mv ∧
+          (scr'[fkhOrigNc]?.getD 0#32).toNat ≤ 2 * mv ∧
+          (scr'[fkhOrigNc]?.getD 0#32).toNat ≤ (scr'[fkhNc]?.getD 0#32).toNat) →
         (∀ i < m8PosMask, scr'[i]? = vs.scratch_buf[i]?) →
         (∀ i, 4132 ≤ i → i < fidK6Base → scr'[i]? = vs.scratch_buf[i]?) →
         (Eq (h'.At hp) ⋆ ArrSet h' defExtractArrs vs' ⋆ F hp h' vs' ⋆ R) m' →
-        Q (ok, ()) m'
+        Q (r, ()) m'
 
 public theorem adapt_watch_emp {Γ : Env}
     (hW : Γ.Has "kissat_def_kitten_watch" defKittenWatchSpec) :
@@ -179,8 +193,8 @@ public theorem adapt_solve_emp {Γ : Env}
     simpa only [emp_sep, sep_assoc] using hm
   · intro r scr' fuel' m'
     dsimp only
-    intro hok' hlen' h1 h2 h3 h4 h5 hfuel hm'
-    refine hQ r scr' fuel' m' hok' hlen' h1 h2 h3 h4 h5 hfuel ?_
+    intro hok' hlen' h1 h2 h3 h4 h5 h6 hfuel hm'
+    refine hQ r scr' fuel' m' hok' hlen' h1 h2 h3 h4 h5 h6 hfuel ?_
     rw [arrSet_carve_extract_scr]
     unfold defGatesEmpFrame
     have hrest : ArrSet (h.set_fuel fuel') extractNonScrArrs { vs with scratch_buf := scr' } =
@@ -302,16 +316,48 @@ public structure DefUnitCallOps
     (∀ i < m8PosMask, scr'[i]? = vs.scratch_buf[i]?) →
     Rel (h, vs) (h, { vs with scratch_buf := scr' }) ∧
     (F hp h vs m → F hp h { vs with scratch_buf := scr' } m)
+  step_fuel_scr : ∀ {hp h vs fuel' scr' m}, DefArrLensOk h defUnitArrs vs →
+    fuel'.toNat ≤ h.fuel.toNat → scr'.length = h.scratch_cap.toNat →
+    (∀ i < m8PosMask, scr'[i]? = vs.scratch_buf[i]?) →
+    Rel (h, vs) (h.set_fuel fuel', { vs with scratch_buf := scr' }) ∧
+    (F hp h vs m → F hp (h.set_fuel fuel') { vs with scratch_buf := scr' } m)
+
+/-- Framed `defUnitArrs` call contract for `kissat_def_kitten_shrink_and_shuffle` inside
+`kissat_find_definition_dir`. -/
+@[expose] public def defKittenShrinkAndShuffleUnitSpecWith
+    (Rel : (FullHdr × ArrVals) → (FullHdr × ArrVals) → Prop)
+    (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
+    Spec [i64, i32] [.bool] :=
+  fun (hp, _tick_lim, ()) m Q _ =>
+    ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
+      let scr := vs.scratch_buf
+      let mv := (scr[fkhMaxV]?.getD 0#32).toNat
+      DefArrLensOk h defUnitArrs vs ∧ FidK6BufOk scr ∧
+      0 < (scr[fkhNv]?.getD 0#32).toNat ∧
+      (scr[fkhNv]?.getD 0#32).toNat ≤ mv ∧
+      (scr[fkhOrigNc]?.getD 0#32).toNat ≤ 2 * mv ∧
+      (scr[fkhOrigNc]?.getD 0#32).toNat ≤ (scr[fkhNc]?.getD 0#32).toNat ∧
+      (Eq (h.At hp) ⋆ ArrSet h defUnitArrs vs ⋆ F hp h vs ⋆ R) m ∧
+      ∀ (ok : Bool) (fuel' : BitVec 64) (scr' : List (BitVec 32)) (m' : Mem 64),
+        let h' := h.set_fuel fuel'
+        let vs' := { vs with scratch_buf := scr' }
+        Rel (h, vs) (h', vs') →
+        DefArrLensOk h' defUnitArrs vs' →
+        fuel'.toNat ≤ h.fuel.toNat →
+        (∀ i < m8PosMask, scr'[i]? = scr[i]?) →
+        (∀ i, 4132 ≤ i → i < fkhGenLo → scr'[i]? = scr[i]?) →
+        (Eq (h'.At hp) ⋆ ArrSet h' defUnitArrs vs' ⋆ F hp h' vs' ⋆ R) m' →
+        Q (ok, ()) m'
 
 /-- Framed `defUnitArrs` call contract for `kissat_def_kitten_extract_and_solve` inside
-`kissat_find_definition`. -/
+`kissat_find_definition*`. -/
 @[expose] public def defKittenExtractAndSolveUnitSpecWith
     (Fg : List (List Nat))
     (Entry : FullHdr → ArrVals → Nat → BitVec 32 → Prop)
     (Rel : (FullHdr × ArrVals) → (FullHdr × ArrVals) → Prop)
     (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
-    Spec [i64, i32, i32, i32, .bool, i32] [.bool] :=
-  fun (hp, v, np, nn, _second_pass, _tick_lim, ()) m Q _ =>
+    Spec [i64, i32, i32, i32, i32, i32] [i64] :=
+  fun (hp, v, np, nn, _mode, _tick_lim, ()) m Q _ =>
     ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       DefHdrBounds h ∧ DefArrLensOk h defUnitArrs vs ∧
       DefValsOk Fg h.cur_vars.toNat h.trail_end.toNat vs.values ∧
@@ -320,15 +366,24 @@ public structure DefUnitCallOps
       (∀ i < np.toNat, Entry h vs (2 * v.toNat) (vs.scratch_buf[i]?.getD 0#32)) ∧
       (∀ j < nn.toNat, Entry h vs (2 * v.toNat + 1) (vs.scratch_buf[m8NegOff + j]?.getD 0#32)) ∧
       (Eq (h.At hp) ⋆ ArrSet h defUnitArrs vs ⋆ F hp h vs ⋆ R) m ∧
-      ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+      ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         Rel (h, vs) (h', vs') →
         DefHdrBounds h' → DefArrLensOk h' defUnitArrs vs' →
         DefValsOk Fg h'.cur_vars.toNat h'.trail_end.toNat vs'.values →
         TmkZeroArr vs'.tarjan_mark h.cur_vars.toNat →
+        (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
+        (r = 1#64 →
+          let mv := (vs'.scratch_buf[fkhMaxV]?.getD 0#32).toNat
+          FidK6BufOk vs'.scratch_buf ∧
+          0 < (vs'.scratch_buf[fkhNv]?.getD 0#32).toNat ∧
+          (vs'.scratch_buf[fkhNv]?.getD 0#32).toNat ≤ mv ∧
+          (vs'.scratch_buf[fkhOrigNc]?.getD 0#32).toNat ≤ 2 * mv ∧
+          (vs'.scratch_buf[fkhOrigNc]?.getD 0#32).toNat ≤
+            (vs'.scratch_buf[fkhNc]?.getD 0#32).toNat) →
         (∀ i < m8PosMask, vs'.scratch_buf[i]? = vs.scratch_buf[i]?) →
         (∀ i, 4132 ≤ i → i < fidK6Base → vs'.scratch_buf[i]? = vs.scratch_buf[i]?) →
         (Eq (h'.At hp) ⋆ ArrSet h' defUnitArrs vs' ⋆ F hp h' vs' ⋆ R) m' →
-        Q (ok, ()) m'
+        Q (r, ()) m'
 
 /-- Framed `defUnitArrs` call contract for `kissat_def_certify_unit`. -/
 @[expose] public def defCertifyUnitCallSpecWith
@@ -358,6 +413,31 @@ public structure DefUnitCallOps
         (Eq (h'.At hp) ⋆ ArrSet h' defUnitArrs vs' ⋆ F hp h' vs' ⋆ R) m' →
         Q (ok, ()) m'
 
+/-- Framed specification for `kissat_find_definition_dir`. -/
+@[expose] public def findDefinitionDirSpecWith
+    (Fg : List (List Nat))
+    (Entry : FullHdr → ArrVals → Nat → BitVec 32 → Prop)
+    (Rel : (FullHdr × ArrVals) → (FullHdr × ArrVals) → Prop)
+    (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
+    Spec [i64, i32, i32, i32, .bool] [] :=
+  fun (hp, v, np, nn, _swap, ()) m Q _ =>
+    ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
+      DefHdrBounds h ∧ DefArrLensOk h defUnitArrs vs ∧
+      DefValsOk Fg h.cur_vars.toNat h.trail_end.toNat vs.values ∧
+      TmkZeroArr vs.tarjan_mark h.cur_vars.toNat ∧ m8MinCap ≤ h.scratch_cap.toNat ∧
+      v.toNat < h.cur_vars.toNat ∧ np.toNat ≤ m8NegOff ∧ nn.toNat ≤ m8NegOff ∧
+      (∀ i < np.toNat, Entry h vs (2 * v.toNat) (vs.scratch_buf[i]?.getD 0#32)) ∧
+      (∀ j < nn.toNat, Entry h vs (2 * v.toNat + 1) (vs.scratch_buf[m8NegOff + j]?.getD 0#32)) ∧
+      (Eq (h.At hp) ⋆ ArrSet h defUnitArrs vs ⋆ F hp h vs ⋆ R) m ∧
+      ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+        Rel (h, vs) (h', vs') →
+        TmkZeroArr vs'.tarjan_mark h.cur_vars.toNat →
+        (∀ i < np.toNat, vs'.scratch_buf[i]? = vs.scratch_buf[i]?) →
+        (∀ j < nn.toNat, vs'.scratch_buf[m8NegOff + j]? = vs.scratch_buf[m8NegOff + j]?) →
+        (∀ i, 4132 ≤ i → i < fkhInitCnt → vs'.scratch_buf[i]? = vs.scratch_buf[i]?) →
+        (Eq (h'.At hp) ⋆ ArrSet h' defUnitArrs vs' ⋆ F hp h' vs' ⋆ R) m' →
+        Q () m'
+
 /-- Framed specification for `kissat_find_definition`. -/
 @[expose] public def findDefinitionSpecWith
     (Fg : List (List Nat))
@@ -379,6 +459,7 @@ public structure DefUnitCallOps
         TmkZeroArr vs'.tarjan_mark h.cur_vars.toNat →
         (∀ i < np.toNat, vs'.scratch_buf[i]? = vs.scratch_buf[i]?) →
         (∀ j < nn.toNat, vs'.scratch_buf[m8NegOff + j]? = vs.scratch_buf[m8NegOff + j]?) →
+        (∀ i, 4132 ≤ i → i < fkhInitCnt → vs'.scratch_buf[i]? = vs.scratch_buf[i]?) →
         (Eq (h'.At hp) ⋆ ArrSet h' defUnitArrs vs' ⋆ F hp h' vs' ⋆ R) m' →
         Q () m'
 
@@ -393,6 +474,10 @@ public theorem defUnitCallOps_canon (Fg : List (List Nat)) :
     obtain ⟨_, hcv, _, har, _⟩ := defUnitExt_pres_core hrel
     rw [har, hcv]; exact he
   step_scr := fun hl hscr _ => ⟨defUnitExt_single (defUnitStep_scr_only hl hscr), id⟩
+  step_fuel_scr := fun hl hfuel hscr _ =>
+    ⟨defUnitExt_single (DefUnitStep.workScr _ _ _ _ _ _ hfuel (hl .tmp_lits (by decide))
+      (hl .wsort (by decide)) (hl .tarjan_mark (by decide)) (hl .glue_used (by decide)) hscr),
+     id⟩
 
 public theorem adapt_extract_canon {Γ : Env} (Fg : List (List Nat))
     (hEx : Γ.Has "kissat_def_kitten_extract_and_solve" defKittenExtractAndSolveSpec) :
@@ -409,9 +494,9 @@ public theorem adapt_extract_canon {Γ : Env} (Fg : List (List Nat))
   · rw [arrSet_carve_unit_extract] at hm
     unfold defGatesEmpFrame at hm
     simpa only [emp_sep, sep_assoc] using hm
-  · intro ok fuel' tmp' wsort' tmk' scr' m'
+  · intro r fuel' tmp' wsort' tmk' scr' m'
     dsimp only
-    intro hlen' htmk' hfuel hp0 hp1 hm'
+    intro hlen' htmk' hfuel hr hr1 hp0 hp1 hm'
     let h' := h.set_fuel fuel'
     let vs' :=
       { vs with tmp_lits := tmp', wsort := wsort', tarjan_mark := tmk', scratch_buf := scr' }
@@ -419,11 +504,11 @@ public theorem adapt_extract_canon {Γ : Env} (Fg : List (List Nat))
     have hws' : wsort'.length = 2 * h.max_vars.toNat := hlen' .wsort (by decide)
     have htmk_l' : tmk'.length = 2 * h.max_vars.toNat := hlen' .tarjan_mark (by decide)
     have hscr' : scr'.length = h.scratch_cap.toNat := hlen' .scratch_buf (by decide)
-    refine hQ ok h' vs' m'
+    refine hQ r h' vs' m'
       (defUnitExt_single (defUnitStep_extract_work hlen hfuel htmp' hws' htmk_l' hscr'))
       (defHdrBounds_set_fuel hb fuel')
       (defArrLensOk_set_extract_work hlen htmp' hws' htmk_l' hscr')
-      hvals htmk' hp0 hp1 ?_
+      hvals htmk' hr hr1 hp0 hp1 ?_
     rw [arrSet_carve_unit_extract]
     unfold defGatesEmpFrame
     have hrest : ArrSet h' unitNonExtractArrs vs' = ArrSet h unitNonExtractArrs vs := by
@@ -448,6 +533,39 @@ public theorem adapt_certify_canon {Γ : Env} (Fg : List (List Nat))
     refine hQ ok h' vs' m' hext
       (defUnitExt_pres_arrLensOk hlen hext) htmk' hpres ?_
     unfold defGatesEmpFrame
+    simpa only [emp_sep, sep_assoc] using hm'
+
+public theorem adapt_shrink_canon {Γ : Env} (Fg : List (List Nat))
+    (hShr : Γ.Has "kissat_def_kitten_shrink_and_shuffle" defKittenShrinkAndShuffleSpec) :
+    Γ.Has "kissat_def_kitten_shrink_and_shuffle"
+      (defKittenShrinkAndShuffleUnitSpecWith (DefUnitExt Fg false) defGatesEmpFrame) := by
+  rintro ⟨hp, tl, ⟨⟩⟩ m Q X ⟨h, vs, R, hlen, hfid, hnv0, hnvmv, honc, hnc, hm, hQ⟩
+  refine hShr (hp, tl, ()) m Q X
+    ⟨h, vs.scratch_buf, ArrSet h unitNonScrArrs vs ⋆ R, hfid, hnv0, hnvmv, honc, hnc, ?_, ?_⟩
+  · rw [arrSet_carve_unit_scr] at hm
+    unfold defGatesEmpFrame at hm
+    simpa only [emp_sep, sep_assoc] using hm
+  · intro ok fuel' scr' m'
+    dsimp only
+    intro hlen' hfuel hp0 hp1 hm'
+    let h' := h.set_fuel fuel'
+    let vs' := { vs with scratch_buf := scr' }
+    have hscr' : scr'.length = h.scratch_cap.toNat := hlen'.trans (hlen .scratch_buf (by decide))
+    refine hQ ok fuel' scr' m'
+      (defUnitExt_single (DefUnitStep.workScr fuel' vs.tmp_lits vs.wsort vs.tarjan_mark
+        vs.glue_used scr' hfuel (hlen .tmp_lits (by decide)) (hlen .wsort (by decide))
+        (hlen .tarjan_mark (by decide)) (hlen .glue_used (by decide)) hscr'))
+      (defArrLensOk_set_scr (h := h')
+        (fun a ha => by rw [defArrLen_congr_hdr (h := h) (h' := h') rfl]; exact hlen a ha) hscr')
+      hfuel hp0 hp1 ?_
+    rw [arrSet_carve_unit_scr]
+    unfold defGatesEmpFrame
+    have hrest : ArrSet h' unitNonScrArrs vs' = ArrSet h unitNonScrArrs vs := by
+      rw [← ArrSet.congr_hdr (h := h) (h' := h') rfl]
+      exact ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
+    rw [hrest]
+    change (Eq (h'.At hp) ⋆ (array (t := i32) h.scratch_buf scr' ⋆
+      ArrSet h unitNonScrArrs vs) ⋆ emp ⋆ R) m'
     simpa only [emp_sep, sep_assoc] using hm'
 
 /-! ## 3. Framed Contracts & Ops for `kissat_find_gates` -/
@@ -631,7 +749,7 @@ public theorem adapt_ite_m8_canon {Γ : Env} (Fg : List (List Nat))
     simpa only [emp_sep, sep_assoc] using hm
   · intro ok scr' m'
     dsimp only
-    intro hfr hm'
+    intro hfr _ hm'
     refine hQ ok scr' m' hfr ?_
     unfold gatesCallFrame
     unfold defGatesEmpFrame at hm' ⊢
@@ -654,7 +772,7 @@ public theorem adapt_find_def_canon {Γ : Env} (Fg : List (List Nat))
       hb, hlen, hvals, htmk, hcap, hv, hnp, hnn, hpos, hneg, ?_, ?_⟩
   · unfold gatesDefFrame defGatesEmpFrame at hm
     simpa only [emp_sep, sep_assoc] using hm
-  · intro h' vs' m' hext htmk' hsp hsn hm'
+  · intro h' vs' m' hext htmk' hsp hsn hhi hm'
     obtain ⟨hcfg, _, _, _, _⟩ := defUnitExt_pres_core hext
     have hlm_eq : vs'.lit_mark = vs.lit_mark := by
       suffices ∀ st1 st2, DefUnitExt Fg false st1 st2 → st2.2.lit_mark = st1.2.lit_mark from
@@ -668,7 +786,7 @@ public theorem adapt_find_def_canon {Γ : Env} (Fg : List (List Nat))
         | setInconsistent => exact ih
         | workScr => exact ih
         | litMarkScr _ _ hallow => exact Bool.noConfusion hallow
-    refine hQ h' vs' m' (defUnitExt_mono_lm hext) htmk' hsp hsn ?_
+    refine hQ h' vs' m' (defUnitExt_mono_lm hext) htmk' hsp hsn hhi ?_
     unfold gatesDefFrame defGatesEmpFrame
     have hptr : h'.lit_mark = h.lit_mark := congrArg FullHdrCfg.lit_mark hcfg
     rw [hptr, hlm_eq]

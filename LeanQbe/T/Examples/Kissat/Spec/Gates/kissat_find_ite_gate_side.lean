@@ -33,9 +33,9 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
       v.toNat < h.cur_vars.toNat ∧
       np.toNat ≤ gatesM8Ite.half ∧ nn.toNat ≤ gatesM8Ite.half ∧
       (∀ i < np.toNat,
-        GateEntryOk vs.arena h.cur_vars.toNat (vs.scratch_buf[i]?.getD 0#32)) ∧
+        GateHdrEntryOk vs.arena (vs.scratch_buf[i]?.getD 0#32)) ∧
       (∀ j < nn.toNat,
-        GateEntryOk vs.arena h.cur_vars.toNat
+        GateHdrEntryOk vs.arena
           (vs.scratch_buf[gatesM8Ite.half + j]?.getD 0#32)) ∧
       (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat ∧
       (Eq (h.At hp) ⋆ ArrSet h bveElimClauseArrs vs ⋆ R) m ∧

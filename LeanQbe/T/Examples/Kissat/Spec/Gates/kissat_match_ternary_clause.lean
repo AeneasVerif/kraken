@@ -32,7 +32,7 @@ clauses garbage via `kissat_bve_elim_clause` and writes at most `scratch_buf[413
       WatchStackLayout h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk ∧
       opp_off.toNat + opp_n.toNat ≤ gatesM8.winLo ∧ opp_n.toNat ≤ gatesM8.half ∧
       (∀ j < opp_n.toNat,
-        GateEntryOk vs.arena h.cur_vars.toNat (vs.scratch_buf[opp_off.toNat + j]?.getD 0#32)) ∧
+        GateHdrEntryOk vs.arena (vs.scratch_buf[opp_off.toNat + j]?.getD 0#32)) ∧
       (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat ∧
       (Eq (h.At hp) ⋆ ArrSet h bveElimClauseArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 32) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),

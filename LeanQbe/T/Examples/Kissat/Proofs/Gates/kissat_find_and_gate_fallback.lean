@@ -90,207 +90,43 @@ private def m7AndClearOppExpr (pScr pLm : Val i64) (oppOff oppN : Val i32)
     Blocks.nil) fun Js =>
     Expr.jump Js.fst (Arg.imm 0, ())
 
-private def m7AndUnmarkTailExpr (pAr pScr pLm : Val i64)
-    (litMask oppMask foundI wf fsz lit matched uniqNeed : Val i32) :
+private def m7AndTailExpr (pScr : Val i64) (litMask foundI : Val i32) :
     Expr Val Cont [.bool] :=
-  Expr.group (sig := [[i32]]) (fun Js =>
-    Blocks.cons (fun p_30 =>
-    Expr.let_
-    { sig := [i32, i32], code := OpCode.ult i32, args := (Arg.var p_30.fst, Arg.var fsz, ()) }
-    fun p_31 =>
-    Expr.jnz (Arg.var p_31.fst) (Expr.let_
-    { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var wf, ()) } fun p_32 =>
-    Expr.let_
-    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p_32.fst, Arg.imm 3, ()) }
-    fun p_33 =>
-    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_30.fst, ()) } fun
-    p_34 =>
-    Expr.let_
-    { sig := [i64, i64],
-      code := OpCode.add i64,
-      args := (Arg.var p_33.fst, Arg.var p_34.fst, ()) }
-     fun p_35 =>
-    Expr.let_
-    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_35.fst, Arg.imm 4, ()) }
-    fun p_36 =>
-    Expr.let_
-    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pAr, Arg.var p_36.fst, ()) }
-    fun p_37 =>
-    Expr.load i32 (Arg.var p_37.fst) fun ld =>
-    Expr.group (sig := [[]]) (fun _Js_1 =>
-    Blocks.cons (fun _p =>
-    Expr.let_
-    { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var p_30.fst, Arg.imm 1, ()) }
+  Expr.let_ { sig := [i32, i32], code := OpCode.lshr i32, args := (Arg.var foundI, Arg.imm 5, ()) }
     fun p =>
-    Expr.jump Js.fst (Arg.var p.fst, ()))
-    Blocks.nil) fun Js =>
-    Expr.let_
-    { sig := [i32, i32], code := OpCode.ne i32, args := (Arg.var ld, Arg.var lit, ()) } fun p
-    =>
-    Expr.jnz (Arg.var p.fst) (Expr.let_
-    { sig := [i32, i32], code := OpCode.xor i32, args := (Arg.var ld, Arg.imm 1, ()) } fun p
-    =>
-    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) } fun p
-    =>
-    Expr.let_
-    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pLm, Arg.var p.fst, ()) }
-    fun p =>
-    Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 0, ()) } fun p_38 =>
-    Expr.store (Arg.var p_38.fst) (Arg.var p.fst) (Expr.jump Js.fst ())) (Expr.jump Js.fst
-    ()))
-    (Expr.group (sig := [[]]) (fun _Js =>
-    Blocks.cons (fun __ =>
-    Expr.group (sig := [[i32]]) (fun Js =>
-    Blocks.cons (fun p =>
-    Expr.let_
-    { sig := [i32, i32], code := OpCode.ult i32, args := (Arg.var p.fst, Arg.imm 16, ()) } fun
-    p_32 =>
-    Expr.jnz (Arg.var p_32.fst) (Expr.let_
-    { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var oppMask, Arg.var p.fst, ()) }
-    fun p_33 =>
-    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_33.fst, ()) } fun
-    p_34 =>
-    Expr.let_
-    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_34.fst, Arg.imm 4, ()) }
-    fun p_35 =>
-    Expr.let_
-    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pScr, Arg.var p_35.fst, ()) }
-    fun p_36 =>
-    Expr.store (Arg.imm (t := i32) 0) (Arg.var p_36.fst) (Expr.let_
-    { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var p.fst, Arg.imm 1, ()) } fun
-    p =>
-    Expr.jump Js.fst (Arg.var p.fst, ()))) (Expr.ret (Arg.imm false, ())))
-    Blocks.nil) fun Js =>
-    Expr.jump Js.fst (Arg.imm 0, ()))
-    Blocks.nil) fun Js =>
-    Expr.let_
-    { sig := [i32, i32], code := OpCode.eq i32, args := (Arg.var matched, Arg.var uniqNeed, ()) }
-    fun p =>
-    Expr.jnz (Arg.var p.fst) (Expr.let_
-    { sig := [i32, i32], code := OpCode.uge i32, args := (Arg.var uniqNeed, Arg.imm 2, ()) }
-    fun p =>
-    Expr.jnz (Arg.var p.fst) (Expr.let_
-    { sig := [i32, i32], code := OpCode.lshr i32, args := (Arg.var foundI, Arg.imm 5, ()) }
-    fun p =>
-    Expr.let_
+  Expr.let_
     { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var litMask, Arg.var p.fst, ()) }
     fun p =>
-    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) } fun p
-    =>
-    Expr.let_
-    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) } fun p =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
     fun p =>
-    Expr.let_
+  Expr.let_
     { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pScr, Arg.var p.fst, ()) }
     fun p =>
-    Expr.let_
+  Expr.let_
     { sig := [i32, i32], code := OpCode.and i32, args := (Arg.var foundI, Arg.imm 31, ()) }
     fun p_32 =>
-    Expr.let_
-    { sig := [i32, i32], code := OpCode.shl i32, args := (Arg.imm 1, Arg.var p_32.fst, ()) }
+  Expr.let_ { sig := [i32, i32], code := OpCode.shl i32, args := (Arg.imm 1, Arg.var p_32.fst, ()) }
     fun p_33 =>
-    Expr.store (Arg.var p_33.fst) (Arg.var p.fst) (Expr.let_
-    { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 1056, ()) } fun p =>
-    Expr.let_
-    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
+  Expr.store (Arg.var p_33.fst) (Arg.var p.fst) (Expr.let_
+  { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 1056, ()) } fun p =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
     fun p =>
-    Expr.let_
+  Expr.let_
     { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pScr, Arg.var p.fst, ()) }
     fun p =>
-    Expr.store (Arg.imm (t := i32) 1) (Arg.var p.fst) (Expr.let_
-    { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 1057, ()) } fun p =>
-    Expr.let_
-    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
+  Expr.store (Arg.imm (t := i32) 1) (Arg.var p.fst) (Expr.let_
+  { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 1057, ()) } fun p =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
     fun p =>
-    Expr.let_
+  Expr.let_
     { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pScr, Arg.var p.fst, ()) }
     fun p =>
-    Expr.store (Arg.imm (t := i32) 0) (Arg.var p.fst) (Expr.ret (Arg.imm true, ())))))
-    (Expr.jump Js.fst ())) (Expr.jump Js.fst ())))
-    Blocks.nil) fun Js =>
-    Expr.jump Js.fst (Arg.imm 0, ())
+  Expr.store (Arg.imm (t := i32) 0) (Arg.var p.fst) (Expr.ret (Arg.imm true, ()))))
 
-private def m7AndCandExpr (pAr pScr pLm pVals : Val i64)
-    (oppOff oppN litMask oppMask foundI wf fsz lit : Val i32) :
-    Expr Val Cont [.bool] :=
-  Expr.group (sig := [[i32, i32]]) (fun Js =>
-    Blocks.cons (fun p_26 =>
-    Expr.let_
-    { sig := [i32, i32], code := OpCode.ult i32, args := (Arg.var p_26.snd.fst, Arg.var fsz, ()) }
-    fun p_27 =>
-    Expr.jnz (Arg.var p_27.fst) (Expr.let_
-    { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var wf, ()) } fun p_28 =>
-    Expr.let_
-    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p_28.fst, Arg.imm 3, ()) }
-    fun p_29 =>
-    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_26.snd.fst, ()) }
-    fun p_30 =>
-    Expr.let_
-    { sig := [i64, i64],
-      code := OpCode.add i64,
-      args := (Arg.var p_29.fst, Arg.var p_30.fst, ()) }
-     fun p_31 =>
-    Expr.let_
-    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_31.fst, Arg.imm 4, ()) }
-    fun p_32 =>
-    Expr.let_
-    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pAr, Arg.var p_32.fst, ()) }
-    fun p_33 =>
-    Expr.load i32 (Arg.var p_33.fst) fun ld =>
-    Expr.group (sig := [[i32]]) (fun _Js_1 =>
-    Blocks.cons (fun p =>
-    Expr.let_
-    { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var p_26.snd.fst, Arg.imm 1, ()) }
-    fun p_34 =>
-    Expr.jump Js.fst (Arg.var p.fst, Arg.var p_34.fst, ()))
-    Blocks.nil) fun Js =>
-    Expr.let_
-    { sig := [i32, i32], code := OpCode.ne i32, args := (Arg.var ld, Arg.var lit, ()) } fun p
-    =>
-    Expr.jnz (Arg.var p.fst) (Expr.let_
-    { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld, ()) } fun p =>
-    Expr.let_
-    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pVals, Arg.var p.fst, ()) }
-    fun p =>
-    Expr.load i8 (Arg.var p.fst) fun ld_6 =>
-    Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 0, ()) } fun p =>
-    Expr.let_ { sig := [i8], code := OpCode.sext 8 32, args := (Arg.var ld_6, ()) } fun p_34
-    =>
-    Expr.let_ { sig := [i8], code := OpCode.sext 8 32, args := (Arg.var p.fst, ()) } fun p =>
-    Expr.let_
-    { sig := [i32, i32], code := OpCode.eq i32, args := (Arg.var p_34.fst, Arg.var p.fst, ()) }
-    fun p =>
-    Expr.jnz (Arg.var p.fst) (Expr.let_
-    { sig := [i32, i32], code := OpCode.xor i32, args := (Arg.var ld, Arg.imm 1, ()) } fun p
-    =>
-    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) } fun p
-    =>
-    Expr.let_
-    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pLm, Arg.var p.fst, ()) }
-    fun p =>
-    Expr.load i8 (Arg.var p.fst) fun ld_7 =>
-    Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 0, ()) } fun p =>
-    Expr.let_ { sig := [i8], code := OpCode.zext 8 32, args := (Arg.var ld_7, ()) } fun p_35
-    =>
-    Expr.let_ { sig := [i8], code := OpCode.zext 8 32, args := (Arg.var p.fst, ()) } fun p =>
-    Expr.let_
-    { sig := [i32, i32], code := OpCode.eq i32, args := (Arg.var p_35.fst, Arg.var p.fst, ()) }
-    fun p =>
-    Expr.jnz (Arg.var p.fst) (Expr.let_
-    { sig := [i32, i32], code := OpCode.xor i32, args := (Arg.var ld, Arg.imm 1, ()) } fun p
-    =>
-    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) } fun p
-    =>
-    Expr.let_
-    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pLm, Arg.var p.fst, ()) }
-    fun p =>
-    Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 1, ()) } fun p_36 =>
-    Expr.store (Arg.var p_36.fst) (Arg.var p.fst) (Expr.let_
-    { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var p_26.fst, Arg.imm 1, ()) }
-    fun p =>
-    Expr.jump Js.fst (Arg.var p.fst, ()))) (Expr.jump Js.fst (Arg.var p_26.fst, ())))
-    (Expr.jump Js.fst (Arg.var p_26.fst, ()))) (Expr.jump Js.fst (Arg.var p_26.fst, ())))
-    (Expr.group (sig := [[i32, i32]]) (fun Js =>
+private def m7AndMarkOppExpr (pScr pLm : Val i64)
+    (oppOff oppN litMask oppMask foundI : Val i32) : Expr Val Cont [.bool] :=
+  Expr.group (sig := [[i32]]) (fun Js =>
     Blocks.cons (fun p_28 =>
     Expr.let_
     { sig := [i32, i32], code := OpCode.ult i32, args := (Arg.var p_28.fst, Arg.var oppN, ()) }
@@ -298,73 +134,62 @@ private def m7AndCandExpr (pAr pScr pLm pVals : Val i64)
     Expr.jnz (Arg.var p_29.fst) (Expr.let_
     { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var oppOff, Arg.var p_28.fst, ()) }
     fun p =>
-    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) } fun p
-    =>
+    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) } fun p =>
     Expr.let_
-    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) } fun
-    p =>
+    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
     Expr.let_
     { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pScr, Arg.var p.fst, ()) }
     fun p =>
     Expr.load i32 (Arg.var p.fst) fun ld =>
-    Expr.group (sig := [[i32]]) (fun _Js_1 =>
-    Blocks.cons (fun p =>
+    Expr.group (sig := [[]]) (fun _Js_1 =>
+    Blocks.cons (fun _p =>
     Expr.let_
     { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var p_28.fst, Arg.imm 1, ()) }
-    fun p_30 =>
-    Expr.jump Js.fst (Arg.var p_30.fst, Arg.var p.fst, ()))
+    fun p =>
+    Expr.jump Js.fst (Arg.var p.fst, ()))
     Blocks.nil) fun Js =>
     Expr.let_
     { sig := [i32, i32], code := OpCode.and i32, args := (Arg.var ld, Arg.imm 2147483648, ()) }
     fun p =>
     Expr.let_
-    { sig := [i32, i32], code := OpCode.ne i32, args := (Arg.var p.fst, Arg.imm 0, ()) } fun p
-    =>
+    { sig := [i32, i32], code := OpCode.ne i32, args := (Arg.var p.fst, Arg.imm 0, ()) } fun p =>
     Expr.jnz (Arg.var p.fst) (Expr.let_
     { sig := [i32, i32], code := OpCode.and i32, args := (Arg.var ld, Arg.imm 2147483647, ()) }
     fun p =>
-    Expr.group (sig := [[i32]]) (fun _Js_1 =>
-    Blocks.cons (fun p =>
-    Expr.jump Js.fst (Arg.var p.fst, ()))
-    Blocks.nil) fun Js =>
-    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) } fun
-    p_30 =>
+    Expr.group (sig := [[]]) (fun _Js_1 =>
+    Blocks.cons (fun _p => Expr.jump Js.fst ()) Blocks.nil) fun Js =>
+    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) } fun p_30 =>
     Expr.let_
     { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pLm, Arg.var p_30.fst, ()) }
     fun p_31 =>
     Expr.load i8 (Arg.var p_31.fst) fun ld =>
-    Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 1, ()) } fun p_32 =>
+    Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 0, ()) } fun p_32 =>
     Expr.let_ { sig := [i8], code := OpCode.zext 8 32, args := (Arg.var ld, ()) } fun p_33 =>
-    Expr.let_ { sig := [i8], code := OpCode.zext 8 32, args := (Arg.var p_32.fst, ()) } fun
-    p_34 =>
+    Expr.let_ { sig := [i8], code := OpCode.zext 8 32, args := (Arg.var p_32.fst, ()) } fun p_34 =>
     Expr.let_
-    { sig := [i32, i32], code := OpCode.eq i32, args := (Arg.var p_33.fst, Arg.var p_34.fst, ()) }
+    { sig := [i32, i32], code := OpCode.ne i32, args := (Arg.var p_33.fst, Arg.var p_34.fst, ()) }
     fun p_35 =>
     Expr.jnz (Arg.var p_35.fst) (Expr.let_
     { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) } fun p =>
     Expr.let_
-    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pLm, Arg.var p.fst, ()) }
-    fun p =>
+    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pLm, Arg.var p.fst, ()) } fun p =>
     Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 0, ()) } fun p_36 =>
-    Expr.store (Arg.var p_36.fst) (Arg.var p.fst) (Expr.let_
+    Expr.store (Arg.var p_36.fst) (Arg.var p.fst) (Expr.jump Js.fst ())) (Expr.let_
     { sig := [i32, i32], code := OpCode.lshr i32, args := (Arg.var p_28.fst, Arg.imm 5, ()) }
     fun p =>
     Expr.let_
     { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var oppMask, Arg.var p.fst, ()) }
     fun p =>
-    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) } fun
-    p_37 =>
+    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) } fun p_37 =>
     Expr.let_
     { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_37.fst, Arg.imm 4, ()) }
     fun p_38 =>
     Expr.let_
     { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pScr, Arg.var p_38.fst, ()) }
     fun p_39 =>
-    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) } fun p
-    =>
-    Expr.let_
-    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) } fun
-    p =>
+    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) } fun p =>
+    Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
+    fun p =>
     Expr.let_
     { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pScr, Arg.var p.fst, ()) }
     fun p =>
@@ -372,22 +197,73 @@ private def m7AndCandExpr (pAr pScr pLm pVals : Val i64)
     Expr.let_
     { sig := [i32, i32], code := OpCode.and i32, args := (Arg.var p_28.fst, Arg.imm 31, ()) }
     fun p =>
-    Expr.let_
-    { sig := [i32, i32], code := OpCode.shl i32, args := (Arg.imm 1, Arg.var p.fst, ()) } fun
-    p =>
-    Expr.let_
-    { sig := [i32, i32], code := OpCode.or i32, args := (Arg.var ld, Arg.var p.fst, ()) } fun
-    p =>
-    Expr.store (Arg.var p.fst) (Arg.var p_39.fst) (Expr.let_
-    { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var p_28.snd.fst, Arg.imm 1, ()) }
+    Expr.let_ { sig := [i32, i32], code := OpCode.shl i32, args := (Arg.imm 1, Arg.var p.fst, ()) }
     fun p =>
-    Expr.jump Js.fst (Arg.var p.fst, ())))) (Expr.jump Js.fst (Arg.var p_28.snd.fst, ())))
-    (Expr.jump Js.fst (Arg.var p_28.snd.fst, ()))) (m7AndUnmarkTailExpr pAr pScr pLm litMask
-    oppMask foundI wf fsz lit p_28.snd.fst p_26.fst))
+    Expr.let_ { sig := [i32, i32], code := OpCode.or i32, args := (Arg.var ld, Arg.var p.fst, ()) }
+    fun p =>
+    Expr.store (Arg.var p.fst) (Arg.var p_39.fst) (Expr.jump Js.fst ())))
+    (Expr.jump Js.fst ()))
+    (m7AndTailExpr pScr litMask foundI))
     Blocks.nil) fun Js =>
-    Expr.jump Js.fst (Arg.imm 0, Arg.imm 0, ())))
+    Expr.jump Js.fst (Arg.imm 0, ())
+
+private def m7AndCandExpr (pAr pScr pLm pVals : Val i64)
+    (oppOff oppN litMask oppMask foundI wf fsz lit : Val i32) :
+    Expr Val Cont [.bool] :=
+  Expr.group (sig := [[i32]]) (fun Js =>
+    Blocks.cons (fun p_26 =>
+    Expr.let_
+    { sig := [i32, i32], code := OpCode.ult i32, args := (Arg.var p_26.fst, Arg.var fsz, ()) }
+    fun p_27 =>
+    Expr.jnz (Arg.var p_27.fst) (Expr.let_
+    { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var wf, ()) } fun p_28 =>
+    Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p_28.fst, Arg.imm 3, ()) }
+    fun p_29 =>
+    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_26.fst, ()) }
+      fun p_30 =>
+    Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p_29.fst, Arg.var p_30.fst, ()) }
+    fun p_31 =>
+    Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_31.fst, Arg.imm 4, ()) }
+    fun p_32 =>
+    Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pAr, Arg.var p_32.fst, ()) }
+    fun p_33 =>
+    Expr.load i32 (Arg.var p_33.fst) fun ld =>
+    Expr.group (sig := [[]]) (fun _Js_1 =>
+    Blocks.cons (fun _p =>
+    Expr.let_
+    { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var p_26.fst, Arg.imm 1, ()) }
+    fun p_34 =>
+    Expr.jump Js.fst (Arg.var p_34.fst, ()))
     Blocks.nil) fun Js =>
-    Expr.jump Js.fst (Arg.imm 0, Arg.imm 0, ())
+    Expr.let_
+    { sig := [i32, i32], code := OpCode.ne i32, args := (Arg.var ld, Arg.var lit, ()) } fun p =>
+    Expr.jnz (Arg.var p.fst) (Expr.let_
+    { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld, ()) } fun p =>
+    Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pVals, Arg.var p.fst, ()) }
+    fun p =>
+    Expr.load i8 (Arg.var p.fst) fun ld_6 =>
+    Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 0, ()) } fun p =>
+    Expr.let_ { sig := [i8], code := OpCode.sext 8 32, args := (Arg.var ld_6, ()) } fun p_34 =>
+    Expr.let_ { sig := [i8], code := OpCode.sext 8 32, args := (Arg.var p.fst, ()) } fun p =>
+    Expr.let_
+    { sig := [i32, i32], code := OpCode.eq i32, args := (Arg.var p_34.fst, Arg.var p.fst, ()) }
+    fun p =>
+    Expr.jnz (Arg.var p.fst) (Expr.let_
+    { sig := [i32, i32], code := OpCode.xor i32, args := (Arg.var ld, Arg.imm 1, ()) } fun p =>
+    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) } fun p =>
+    Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var pLm, Arg.var p.fst, ()) } fun p =>
+    Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 0, ()) } fun p_36 =>
+    Expr.store (Arg.var p_36.fst) (Arg.var p.fst) (Expr.jump Js.fst ())) (Expr.jump Js.fst ()))
+    (Expr.jump Js.fst ()))
+    (m7AndMarkOppExpr pScr pLm oppOff oppN litMask oppMask foundI))
+    Blocks.nil) fun Js =>
+    Expr.jump Js.fst (Arg.imm 0, ())
 
 private theorem m7_and_clear_opp_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
     (ar : List (BitVec 32)) (vals lm0 : List (BitVec 8)) (scr : List (BitVec 32))
@@ -491,31 +367,30 @@ private theorem m7_and_clear_opp_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
       ⟨lm1, hlm1, Nat.zero_le _, by simp, fun x hx hnz => by
         obtain ⟨u, hu, hw⟩ := hmk1 x hx hnz; exact ⟨u, Nat.zero_le _, hu, hw⟩, hm1⟩
 
-private theorem m7_and_unmark_tail_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
+private theorem m7_and_mark_opp_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
     (ar : List (BitVec 32)) (vals lm0 : List (BitVec 8)) (scr0 : List (BitVec 32))
     (nv : Nat) (R : Mem 64 → Prop)
-    (lit_mask opp_mask found_i wf fsz lit matched uniq_need : BitVec 32)
-    (lm4 : List (BitVec 8)) (scr4 : List (BitVec 32)) (m4 : Mem 64)
-    (Q : Post [.bool]) (X : XPost)
+    (opp_off opp_n lit_mask opp_mask found_i : BitVec 32)
+    (lm3 : List (BitVec 8)) (m3 : Mem 64) (Q : Post [.bool]) (X : XPost)
     (hlm0 : 2 * nv ≤ lm0.length) (hscr0 : 1058 ≤ scr0.length)
+    (hoo : opp_off.toNat + opp_n.toNat ≤ 1024) (hon : opp_n.toNat ≤ 512)
     (hfi_lt : found_i.toNat < 512)
     (hlm_bd : lit_mask.toNat = 1024 ∨ lit_mask.toNat = 1040)
     (hom_bd : opp_mask.toNat = 1024 ∨ opp_mask.toNat = 1040)
-    (hcl_wf : GateClauseOk ar nv wf.toNat)
-    (hfsz_eq : fsz.toNat = (ar[wf.toNat + 2]?.getD 0#32).toNat)
-    (hlm4 : lm4.length = lm0.length) (hf4 : ScrFrame scr0 scr4 1024 1058)
-    (hmk4 : ∀ x < lm4.length, lm4[x]?.getD 0#8 ≠ 0#8 →
-      ∃ u < fsz.toNat, let lu := ar[wf.toNat + 3 + u]?.getD 0#32;
-        lu ≠ lit ∧ x = (lu ^^^ 1#32).toNat)
-    (hm4 : (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
-      array (t := i8) h.lit_mark lm4 ⋆ array (t := i32) h.scratch_buf scr4 ⋆ R) m4)
+    (hn_ok : ∀ j < opp_n.toNat, GateEntryOk ar nv (scr0[opp_off.toNat + j]?.getD 0#32))
+    (hlm3 : lm3.length = lm0.length)
+    (hmk3 : ∀ x < lm3.length, lm3[x]?.getD 0#8 ≠ 0#8 →
+      ∃ u < opp_n.toNat, let w := scr0[opp_off.toNat + u]?.getD 0#32;
+        (w &&& 0x80000000#32) ≠ 0#32 ∧ x = (w &&& 0x7FFFFFFF#32).toNat)
+    (hm3 : (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
+      array (t := i8) h.lit_mark lm3 ⋆ array (t := i32) h.scratch_buf scr0 ⋆ R) m3)
     (hQ : ∀ (ok : Bool) (lm' : List (BitVec 8)) (scr' : List (BitVec 32)) (m' : Mem 64),
       lm'.length = lm0.length → LitMarkClear lm' → ScrFrame scr0 scr' 1024 1058 →
       (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
         array (t := i8) h.lit_mark lm' ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' →
       Q (ok, ()) m') :
-    wp Γ Q X (m7AndUnmarkTailExpr h.arena h.scratch_buf h.lit_mark lit_mask opp_mask found_i wf
-      fsz lit matched uniq_need) m4 := by
+    wp Γ Q X (m7AndMarkOppExpr h.scratch_buf h.lit_mark opp_off opp_n lit_mask opp_mask found_i)
+      m3 := by
   have hQw : False ∨
       ∀ (ok : Bool) (lm' : List (BitVec 8)) (scr' : List (BitVec 32)) (m' : Mem 64),
         lm'.length = lm0.length → LitMarkClear lm' → ScrFrame scr0 scr' 1024 1058 →
@@ -523,156 +398,146 @@ private theorem m7_and_unmark_tail_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
           array (t := i8) h.lit_mark lm' ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' →
         Q (ok, ()) m' := Or.inr hQ
   clear hQ
-  unfold m7AndUnmarkTailExpr
+  unfold m7AndMarkOppExpr
   refine wp_loop_group (ts := [i32])
-    (fun rem5 (ku, ()) m5 => ∃ lm5 : List (BitVec 8),
-      lm5.length = lm0.length ∧ ku.toNat ≤ fsz.toNat ∧ rem5 = fsz.toNat - ku.toNat ∧
-      (∀ x < lm5.length, lm5[x]?.getD 0#8 ≠ 0#8 →
-        ∃ u, ku.toNat ≤ u ∧ u < fsz.toNat ∧
-          let lu := ar[wf.toNat + 3 + u]?.getD 0#32;
-          lu ≠ lit ∧ x = (lu ^^^ 1#32).toNat) ∧
+    (fun rem4 (j, ()) m4 => ∃ (lm4 : List (BitVec 8)) (scr4 : List (BitVec 32)),
+      lm4.length = lm0.length ∧ ScrFrame scr0 scr4 1024 1058 ∧
+      j.toNat ≤ opp_n.toNat ∧ rem4 = opp_n.toNat - j.toNat ∧
+      (∀ x < lm4.length, lm4[x]?.getD 0#8 ≠ 0#8 →
+        ∃ u, j.toNat ≤ u ∧ u < opp_n.toNat ∧ let w := scr0[opp_off.toNat + u]?.getD 0#32;
+          (w &&& 0x80000000#32) ≠ 0#32 ∧ x = (w &&& 0x7FFFFFFF#32).toNat) ∧
       (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
-        array (t := i8) h.lit_mark lm5 ⋆ array (t := i32) h.scratch_buf scr4 ⋆ R) m5)
+        array (t := i8) h.lit_mark lm4 ⋆ array (t := i32) h.scratch_buf scr4 ⋆ R) m4)
     ?_ ?_
-  · rintro L5 rem5 ⟨ku, ⟨⟩⟩ m5 hL5 ⟨lm5, hlm5, hku_le, rfl, hrem5, hm5⟩
+  · rintro L4 rem4 ⟨j, ⟨⟩⟩ m4 hL4 ⟨lm4, scr4, hlm4, hf4, hj_le, rfl, hmk4, hm4⟩
+    have hscr4_len : 1058 ≤ scr4.length := by rw [hf4.1]; exact hscr0
     sym =>
       fsteps_nogrp
       · ftactic => (
-          have hku_lt : ku.toNat < fsz.toNat := by assumption
-          have ⟨hku_ar, hlu_lt⟩ := gateClauseOk_lit_lt hcl_wf (i := ku) (by omega)
-          have hku_idx :
-              ((wf.setWidth 64 + 3#64 + ku.setWidth 64) * 4#64).toNat / 4 =
-                wf.toNat + 3 + ku.toNat := by grind
-          have hku_ar' :
-              ((wf.setWidth 64 + 3#64 + ku.setWidth 64) * 4#64).toNat / 4 < ar.length := by
-            rw [hku_idx]; exact hku_ar
-          have hlu_lt' :
-              (ar[((wf.setWidth 64 + 3#64 + ku.setWidth 64) * 4#64).toNat / 4]'hku_ar').toNat <
-                2 * nv := by
-            rw [getElem_congr hku_idx hku_ar' hku_ar]; exact hlu_lt
-          have hlu_xor_lt :
-              ((ar[((wf.setWidth 64 + 3#64 + ku.setWidth 64) * 4#64).toNat / 4]'hku_ar') ^^^
-                1#32).toNat < 2 * nv := xor1_lt _ hlu_lt'
-          have hlu_get : ar[wf.toNat + 3 + ku.toNat]?.getD 0#32 =
-              ar[((wf.setWidth 64 + 3#64 + ku.setWidth 64) * 4#64).toNat / 4]'hku_ar' := by
-            rw [List.getElem?_eq_getElem hku_ar, Option.getD_some]
-            exact getElem_congr hku_idx.symm _ _
-          have hku1 : (ku + 1#32).toNat = ku.toNat + 1 := by grind
-          sym =>
-            fsteps_nogrp
-            ftactic => (
-              refine wp_join_group (ts := [])
-                (fun _ m5' => ∃ lm5' : List (BitVec 8),
-                  lm5'.length = lm0.length ∧
-                  (∀ x < lm5'.length, lm5'[x]?.getD 0#8 ≠ 0#8 →
-                    ∃ u, ku.toNat + 1 ≤ u ∧ u < fsz.toNat ∧
-                      let lu := ar[wf.toNat + 3 + u]?.getD 0#32;
-                      lu ≠ lit ∧ x = (lu ^^^ 1#32).toNat) ∧
-                  (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
-                    array (t := i8) h.lit_mark lm5' ⋆ array (t := i32) h.scratch_buf scr4 ⋆ R) m5')
-                ?_ ?_
-              · rintro _ ⟨⟩ m5' ⟨lm5', hlm5', hrem5', hm5'⟩
-                rw [Blocks.get_here]; dsimp only
-                sym =>
-                  fsteps
-                  ftactic => (
-                    exact hL5 (fsz.toNat - (ku + 1#32).toNat) (ku + 1#32, ()) m5' (by omega)
-                      ⟨lm5', hlm5', by omega, rfl, fun y hy hnz => by
-                        obtain ⟨u, hu1, hu2, hne, hyeq⟩ := hrem5' y hy hnz
-                        exact ⟨u, by omega, hu2, hne, hyeq⟩, hm5'⟩)
-              · intro _ hJ5
-                sym =>
-                  fsteps_nogrp
-                  · ftactic => (
-                      refine ⟨_, ?_, ?_, by simp only [sep_assoc]; assumption⟩
-                      · subst_vars; simp [hlm5]
-                      · subst_vars
-                        refine lm_clear_step (by omega) (fun y hy hnz => ?_)
-                        obtain ⟨u, hu1, hu2, hne, hyeq⟩ := hrem5 y hy hnz
-                        rcases Nat.eq_or_lt_of_le hu1 with rfl | hgt
-                        · left; rw [hyeq, hlu_get]
-                        · right; exact ⟨u, by omega, hu2, hne, hyeq⟩)
-                  · ftactic => (
-                      have hlu_eq : ar[wf.toNat + 3 + ku.toNat]'hku_ar = lit := by
-                        have hraw :
-                            ar[(wf.toNat + 3 + ku.toNat) % 2 ^ 64 * (4 % 2 ^ 64) %
-                              2 ^ 64 / 4]'(by have := wf.isLt; have := ku.isLt; omega) = lit := by
-                          assumption
-                        rwa [getElem_congr (by have := wf.isLt; have := ku.isLt; omega) _ hku_ar]
-                          at hraw
-                      refine ⟨lm5, hlm5, fun y hy hnz => ?_, hm5⟩
-                      obtain ⟨u, hu1, hu2, hne, hyeq⟩ := hrem5 y hy hnz
-                      rcases Nat.eq_or_lt_of_le hu1 with rfl | hgt
-                      · rw [List.getElem?_eq_getElem hku_ar, Option.getD_some] at hne
-                        exact absurd hlu_eq hne
-                      · exact ⟨u, by omega, hu2, hne, hyeq⟩)))
-      · ftactic => (
-          have hku_eq : ku.toNat = fsz.toNat := by
-            have hge : ¬ ku.toNat < fsz.toNat := by assumption
-            omega
-          have hclr5 : LitMarkClear lm5 := fun x hx =>
-            Classical.byContradiction fun hnz => by
-              obtain ⟨u, hu1, hu2, _⟩ := hrem5 x hx hnz; omega
-          refine wp_join_group (ts := []) (fun _ mf => mf = m5) ?_ ?_
-          · rintro _ ⟨⟩ m5' rfl
-            rw [Blocks.get_here]
-            refine wp_loop_group (ts := [i32])
-              (fun rem6 (kz, ()) m6 => ∃ scr6 : List (BitVec 32),
-                ScrFrame scr0 scr6 1024 1058 ∧ kz.toNat ≤ 16 ∧ rem6 = 16 - kz.toNat ∧
-                (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
-                  array (t := i8) h.lit_mark lm5 ⋆ array (t := i32) h.scratch_buf scr6 ⋆ R) m6)
-              ?_ ?_
-            · rintro L6 rem6 ⟨kz, ⟨⟩⟩ m6 hL6 ⟨scr6, hf6, hkz_le, rfl, hm6⟩
-              sym =>
-                fsteps_nogrp
-                · ftactic => (
-                    have hkz_lt : kz.toNat < 16 := by assumption
-                    have hkz1 : (kz + 1#32).toNat = kz.toNat + 1 := by grind
-                    have hidx_bd : 1024 ≤ (opp_mask + kz).toNat ∧
-                        (opp_mask + kz).toNat < 1056 := by grind
-                    have hscr6_len : 1058 ≤ scr6.length := by rw [hf6.1]; exact hscr0
-                    sym =>
-                      fsteps
-                      ftactic => (
-                        refine hL6 (16 - (kz + 1#32).toNat) (kz + 1#32, ()) _ (by omega)
-                          ⟨_, ?_, by omega, rfl, by simp only [sep_assoc]; assumption⟩
-                        subst_vars
-                        exact scrFrame_set_trans hf6 (by omega) (by omega)))
-                · ftactic => (
-                    rcases hQw with hF | hQ
-                    · exact hF.elim
-                    exact hQ false lm5 scr6 m6 hlm5 hclr5 hf6 hm6)
-            · intro L6 hL6
-              simp only [wp_jump]
-              exact hL6 16 (0#32, ()) m5' ⟨scr4, hf4, Nat.zero_le _, by simp, hm5⟩
-          · intro _ hJfail
-            have hfi_m := m7_mask_idx_lo lit_mask found_i hlm_bd hfi_lt
-            have hsc4_len : 1058 ≤ scr4.length := by rw [hf4.1]; exact hscr0
+          have hj_lt : j.toNat < opp_n.toNat := by assumption
+          have hj1 : (j + 1#32).toNat = j.toNat + 1 := by grind
+          have hoj_eq : (opp_off + j).toNat = opp_off.toNat + j.toNat := by grind
+          have hoj_sc : (opp_off + j).toNat < scr4.length := by rw [hf4.1]; omega
+          let wj := scr4[(opp_off + j).toNat]'hoj_sc
+          have hwj_orig : wj = scr0[opp_off.toNat + j.toNat]?.getD 0#32 := by
+            have hg := hf4.2 (opp_off.toNat + j.toNat) (by omega) (Or.inl (by omega))
+            rw [List.getElem?_eq_getElem (by rw [hf4.1]; omega)] at hg
+            rw [← hg, Option.getD_some]
+            exact getElem_congr hoj_eq _ _
+          refine wp_join_group (ts := [])
+            (fun _ mj => ∃ (lm' : List (BitVec 8)) (scr' : List (BitVec 32)),
+              lm'.length = lm0.length ∧ ScrFrame scr0 scr' 1024 1058 ∧
+              (∀ z < lm'.length, lm'[z]?.getD 0#8 ≠ 0#8 →
+                ∃ u, j.toNat + 1 ≤ u ∧ u < opp_n.toNat ∧
+                  let w := scr0[opp_off.toNat + u]?.getD 0#32;
+                  (w &&& 0x80000000#32) ≠ 0#32 ∧ z = (w &&& 0x7FFFFFFF#32).toNat) ∧
+              (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
+                array (t := i8) h.lit_mark lm' ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) mj)
+            ?_ ?_
+          · rintro _ ⟨⟩ mj ⟨lm', scr', hlm', hf', hmk', hmj⟩
+            rw [Blocks.get_here]; dsimp only
+            sym =>
+              fsteps
+              ftactic => (
+                exact hL4 (opp_n.toNat - (j + 1#32).toNat) (j + 1#32, ()) mj (by omega)
+                  ⟨lm', scr', hlm', hf', by omega, rfl, fun z hz hnz => by
+                    obtain ⟨u, hu1, hu2, hwu⟩ := hmk' z hz hnz
+                    exact ⟨u, by omega, hu2, hwu⟩, hmj⟩)
+          · intro _ hJ4
             sym =>
               fsteps_nogrp
               · ftactic => (
-                  rcases hQw with hF | hQ
-                  · exact hF.elim
-                  refine hQ true lm5 _ _ hlm5 hclr5 ?_ (by simp only [sep_assoc]; assumption)
-                  subst_vars
-                  exact scrFrame_set_trans
-                    (scrFrame_set_trans
-                      (scrFrame_set_trans hf4 (by omega) (by omega))
-                      (by omega) (by omega))
-                    (by omega) (by omega))
-              · ftactic => exact rfl
-              · ftactic => exact rfl)
-  · intro L5 hL5
+                  have hwj_bin : (wj &&& 0x80000000#32) ≠ 0#32 := by assumption
+                  have hot_lt : (wj &&& 0x7FFFFFFF#32).toNat < 2 * nv := by
+                    have h1 := hn_ok j.toNat hj_lt; rw [← hwj_orig] at h1
+                    exact gateEntryOk_bin h1 hwj_bin
+                  have hjm_bd := m7_mask_idx_lo opp_mask j hom_bd (by omega)
+                  refine wp_join_group (ts := [])
+                    (fun _ mj => ∃ (lm' : List (BitVec 8)) (scr' : List (BitVec 32)),
+                      lm'.length = lm0.length ∧ ScrFrame scr0 scr' 1024 1058 ∧
+                      (∀ z < lm'.length, lm'[z]?.getD 0#8 ≠ 0#8 →
+                        ∃ u, j.toNat + 1 ≤ u ∧ u < opp_n.toNat ∧
+                          let w := scr0[opp_off.toNat + u]?.getD 0#32;
+                          (w &&& 0x80000000#32) ≠ 0#32 ∧ z = (w &&& 0x7FFFFFFF#32).toNat) ∧
+                      (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
+                        array (t := i8) h.lit_mark lm' ⋆
+                        array (t := i32) h.scratch_buf scr' ⋆ R) mj)
+                    ?_ ?_
+                  · rintro _ ⟨⟩ mj hmj
+                    rw [Blocks.get_here]
+                    simp only [wp_jump]
+                    exact hJ4 () mj hmj
+                  · intro _ _hJ4_in
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic => (
+                          refine ⟨_, scr4, ?_, hf4, ?_, by simp only [sep_assoc]; assumption⟩
+                          · subst_vars; simp [hlm4]
+                          · subst_vars
+                            refine lm_clear_step (by dsimp only [wj] at hot_lt; omega)
+                              (fun y hy hnz => ?_)
+                            obtain ⟨u, hu1, hu2, hwu, hyeq⟩ := hmk4 y hy hnz
+                            rcases Nat.eq_or_lt_of_le hu1 with rfl | hgt
+                            · left; rw [hyeq, ← hwj_orig]
+                            · right; exact ⟨u, by omega, hu2, hwu, hyeq⟩)
+                      · ftactic => (
+                          have hlm_ot0 :
+                              (lm4[(wj &&& 0x7FFFFFFF#32).toNat]?.getD 0#8) = 0#8 := by
+                            have hraw :
+                                (lm4[(wj &&& 0x7FFFFFFF#32).toNat]'(by omega)).setWidth 32 =
+                                  (0#8).setWidth 32 := by
+                              assumption
+                            have h8 : lm4[(wj &&& 0x7FFFFFFF#32).toNat]'(by omega) = 0#8 := by
+                              have := congrArg (BitVec.truncate 8) hraw; simpa using this
+                            rw [List.getElem?_eq_getElem (by omega), Option.getD_some]; exact h8
+                          refine ⟨lm4, _, hlm4, ?_, ?_, by simp only [sep_assoc]; assumption⟩
+                          · subst_vars; exact scrFrame_set_trans hf4 (by omega) (by omega)
+                          · intro y hy hnz
+                            obtain ⟨u, hu1, hu2, hwu, hyeq⟩ := hmk4 y hy hnz
+                            rcases Nat.eq_or_lt_of_le hu1 with rfl | hgt
+                            · rw [← hwj_orig] at hyeq
+                              have : lm4[y]?.getD 0#8 = 0#8 := by rw [hyeq]; exact hlm_ot0
+                              exact absurd this hnz
+                            · exact ⟨u, by omega, hu2, hwu, hyeq⟩))
+              · ftactic => (
+                  have hwj_nb : (wj &&& 0x80000000#32) = 0#32 := by assumption
+                  refine ⟨lm4, scr4, hlm4, hf4, fun y hy hnz => ?_, hm4⟩
+                  obtain ⟨u, hu1, hu2, hwu, hyeq⟩ := hmk4 y hy hnz
+                  rcases Nat.eq_or_lt_of_le hu1 with rfl | hgt
+                  · rw [← hwj_orig] at hwu; exact absurd hwj_nb hwu
+                  · exact ⟨u, by omega, hu2, hwu, hyeq⟩))
+      · ftactic => (
+          have hj_eq : j.toNat = opp_n.toNat := by
+            have hge : ¬ j.toNat < opp_n.toNat := by assumption
+            omega
+          have hclr4 : LitMarkClear lm4 := fun x hx =>
+            Classical.byContradiction fun hnz => by
+              obtain ⟨u, hu1, hu2, _⟩ := hmk4 x hx hnz; omega
+          have hfi_m := m7_mask_idx_lo lit_mask found_i hlm_bd hfi_lt
+          unfold m7AndTailExpr
+          sym =>
+            fsteps_nogrp
+            ftactic => (
+              rcases hQw with hF | hQ
+              · exact hF.elim
+              refine hQ true lm4 _ _ hlm4 hclr4 ?_ (by simp only [sep_assoc]; assumption)
+              subst_vars
+              exact scrFrame_set_trans
+                (scrFrame_set_trans
+                  (scrFrame_set_trans hf4 (by omega) (by omega))
+                  (by omega) (by omega))
+                (by omega) (by omega)))
+  · intro L4 hL4
     simp only [wp_jump]
-    exact hL5 fsz.toNat (0#32, ()) m4
-      ⟨lm4, hlm4, Nat.zero_le _, by simp, fun x hx hnz => by
-        obtain ⟨u, hu, hne, hxeq⟩ := hmk4 x hx hnz; exact ⟨u, Nat.zero_le _, hu, hne, hxeq⟩, hm4⟩
+    exact hL4 opp_n.toNat (0#32, ()) m3
+      ⟨lm3, scr0, hlm3, scrFrame_refl scr0 _ _, Nat.zero_le _, by simp, fun x hx hnz => by
+        obtain ⟨u, hu, hw⟩ := hmk3 x hx hnz; exact ⟨u, Nat.zero_le _, hu, hw⟩, hm3⟩
 
 private theorem m7_and_cand_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
     (ar : List (BitVec 32)) (vals lm0 : List (BitVec 8)) (scr0 : List (BitVec 32))
     (nv : Nat) (R : Mem 64 → Prop)
     (opp_off opp_n lit_mask opp_mask found_i wf fsz lit : BitVec 32)
-    (lm2 : List (BitVec 8)) (m2 : Mem 64) (Q : Post [.bool]) (X : XPost)
+    (lm1 : List (BitVec 8)) (m1 : Mem 64) (Q : Post [.bool]) (X : XPost)
     (hvals : 2 * nv ≤ vals.length) (hlm0 : 2 * nv ≤ lm0.length) (hscr0 : 1058 ≤ scr0.length)
     (hoo : opp_off.toNat + opp_n.toNat ≤ 1024) (hon : opp_n.toNat ≤ 512)
     (hlm_bd : lit_mask.toNat = 1024 ∨ lit_mask.toNat = 1040)
@@ -681,27 +546,30 @@ private theorem m7_and_cand_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
     (hcl_wf : GateClauseOk ar nv wf.toNat)
     (hfsz_eq : fsz.toNat = (ar[wf.toNat + 2]?.getD 0#32).toNat)
     (hn_ok : ∀ j < opp_n.toNat, GateEntryOk ar nv (scr0[opp_off.toNat + j]?.getD 0#32))
-    (hlm2 : lm2.length = lm0.length) (hclr2 : LitMarkClear lm2)
-    (hm2 : (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
-      array (t := i8) h.lit_mark lm2 ⋆ array (t := i32) h.scratch_buf scr0 ⋆ R) m2)
+    (hlm1 : lm1.length = lm0.length)
+    (hmk1 : ∀ x < lm1.length, lm1[x]?.getD 0#8 ≠ 0#8 →
+      ∃ u < opp_n.toNat, let w := scr0[opp_off.toNat + u]?.getD 0#32;
+        (w &&& 0x80000000#32) ≠ 0#32 ∧ x = (w &&& 0x7FFFFFFF#32).toNat)
+    (hm1 : (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
+      array (t := i8) h.lit_mark lm1 ⋆ array (t := i32) h.scratch_buf scr0 ⋆ R) m1)
     (hQ : ∀ (ok : Bool) (lm' : List (BitVec 8)) (scr' : List (BitVec 32)) (m' : Mem 64),
       lm'.length = lm0.length → LitMarkClear lm' → ScrFrame scr0 scr' 1024 1058 →
       (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
         array (t := i8) h.lit_mark lm' ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' →
       Q (ok, ()) m') :
     wp Γ Q X (m7AndCandExpr h.arena h.scratch_buf h.lit_mark h.values opp_off opp_n lit_mask
-      opp_mask found_i wf fsz lit) m2 := by
+      opp_mask found_i wf fsz lit) m1 := by
   unfold m7AndCandExpr
-  refine wp_loop_group (ts := [i32, i32])
-    (fun rem3 (uniq_need, k, ()) m3 => ∃ lm3 : List (BitVec 8),
+  refine wp_loop_group (ts := [i32])
+    (fun rem3 (k, ()) m3 => ∃ lm3 : List (BitVec 8),
       lm3.length = lm0.length ∧ k.toNat ≤ fsz.toNat ∧ rem3 = fsz.toNat - k.toNat ∧
       (∀ x < lm3.length, lm3[x]?.getD 0#8 ≠ 0#8 →
-        ∃ u < k.toNat, let lu := ar[wf.toNat + 3 + u]?.getD 0#32;
-          lu ≠ lit ∧ x = (lu ^^^ 1#32).toNat) ∧
+        ∃ u < opp_n.toNat, let w := scr0[opp_off.toNat + u]?.getD 0#32;
+          (w &&& 0x80000000#32) ≠ 0#32 ∧ x = (w &&& 0x7FFFFFFF#32).toNat) ∧
       (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
         array (t := i8) h.lit_mark lm3 ⋆ array (t := i32) h.scratch_buf scr0 ⋆ R) m3)
     ?_ ?_
-  · rintro L3 rem3 ⟨uniq_need, k, ⟨⟩⟩ m3 hL3 ⟨lm3, hlm3, hk_le, rfl, hmk3, hm3⟩
+  · rintro L3 rem3 ⟨k, ⟨⟩⟩ m3 hL3 ⟨lm3, hlm3, hk_le, rfl, hmk3, hm3⟩
     sym =>
       fsteps_nogrp
       · ftactic => (
@@ -720,167 +588,42 @@ private theorem m7_and_cand_wp (Γ : Env) (hp : BitVec 64) (h : FullHdr)
           have hlf_xor_lt :
               ((ar[((wf.setWidth 64 + 3#64 + k.setWidth 64) * 4#64).toNat / 4]'hk_ar') ^^^
                 1#32).toNat < 2 * nv := xor1_lt _ hlf_lt'
-          have hlf_get : ar[wf.toNat + 3 + k.toNat]?.getD 0#32 =
-              ar[((wf.setWidth 64 + 3#64 + k.setWidth 64) * 4#64).toNat / 4]'hk_ar' := by
-            rw [List.getElem?_eq_getElem hk_ar, Option.getD_some]
-            exact getElem_congr hk_idx.symm _ _
           have hk1 : (k + 1#32).toNat = k.toNat + 1 := by grind
           sym =>
             fsteps_nogrp
             ftactic => (
-              refine wp_join_state (ts := [i32]) (α := BitVec 32 × List (BitVec 8))
-                (fun x => (x.1, ()))
-                (fun ⟨_, lm⟩ mj => lm.length = lm0.length ∧
-                  (∀ z < lm.length, lm[z]?.getD 0#8 ≠ 0#8 →
-                    ∃ u < k.toNat + 1, let lu := ar[wf.toNat + 3 + u]?.getD 0#32;
-                      lu ≠ lit ∧ z = (lu ^^^ 1#32).toNat) ∧
+              refine wp_join_group (ts := [])
+                (fun _ mj => ∃ lm' : List (BitVec 8),
+                  lm'.length = lm0.length ∧
+                  (∀ z < lm'.length, lm'[z]?.getD 0#8 ≠ 0#8 →
+                    ∃ u < opp_n.toNat, let w := scr0[opp_off.toNat + u]?.getD 0#32;
+                      (w &&& 0x80000000#32) ≠ 0#32 ∧ z = (w &&& 0x7FFFFFFF#32).toNat) ∧
                   (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
-                    array (t := i8) h.lit_mark lm ⋆ array (t := i32) h.scratch_buf scr0 ⋆ R) mj)
+                    array (t := i8) h.lit_mark lm' ⋆ array (t := i32) h.scratch_buf scr0 ⋆ R) mj)
                 ?_ ?_
-              · rintro _ ⟨un', lm'⟩ mj ⟨hlm', hmk', hmj⟩
+              · rintro _ ⟨⟩ mj ⟨lm', hlm', hmk', hmj⟩
                 rw [Blocks.get_here]; dsimp only
                 sym =>
                   fsteps
                   ftactic => (
-                    exact hL3 (fsz.toNat - (k + 1#32).toNat) (un', k + 1#32, ()) mj (by omega)
-                      ⟨lm', hlm', by omega, rfl, fun z hz hnz => by
-                        obtain ⟨u, hu, hw⟩ := hmk' z hz hnz; exact ⟨u, by omega, hw⟩, hmj⟩)
+                    exact hL3 (fsz.toNat - (k + 1#32).toNat) (k + 1#32, ()) mj (by omega)
+                      ⟨lm', hlm', by omega, rfl, hmk', hmj⟩)
               · intro _ hJ3
                 sym =>
                   fsteps_nogrp
                   · ftactic => (
-                      have hne : ar[wf.toNat + 3 + k.toNat]'hk_ar ≠ lit := by
-                        have hraw :
-                            ¬ ar[(wf.toNat + 3 + k.toNat) % 2 ^ 64 * (4 % 2 ^ 64) %
-                              2 ^ 64 / 4]'(by have := wf.isLt; have := k.isLt; omega) = lit := by
-                          assumption
-                        rwa [getElem_congr (by have := wf.isLt; have := k.isLt; omega) _ hk_ar]
-                          at hraw
-                      refine hJ3 (uniq_need + 1#32, _) _
-                        ⟨?_, ?_, by simp only [sep_assoc]; assumption⟩
+                      refine ⟨_, ?_, ?_, by simp only [sep_assoc]; assumption⟩
                       · subst_vars; simp [hlm3]
                       · subst_vars
-                        refine lm_set_at
-                          (fun z hz hnz => by
-                            obtain ⟨u, hu, hw⟩ := hmk3 z hz hnz; exact ⟨u, by omega, hw⟩)
-                          ⟨k.toNat, by omega, by
-                            rw [List.getElem?_eq_getElem hk_ar, Option.getD_some]
-                            exact ⟨hne, congrArg (fun t => (t ^^^ 1#32).toNat)
-                              (getElem_congr hk_idx hk_ar' hk_ar)⟩⟩)
-                  · ftactic => (
-                      exact hJ3 (uniq_need, lm3) m3 ⟨hlm3, fun z hz hnz => by
-                        obtain ⟨u, hu, hw⟩ := hmk3 z hz hnz; exact ⟨u, by omega, hw⟩, hm3⟩)
-                  · ftactic => (
-                      exact hJ3 (uniq_need, lm3) m3 ⟨hlm3, fun z hz hnz => by
-                        obtain ⟨u, hu, hw⟩ := hmk3 z hz hnz; exact ⟨u, by omega, hw⟩, hm3⟩)
-                  · ftactic => (
-                      exact hJ3 (uniq_need, lm3) m3 ⟨hlm3, fun z hz hnz => by
-                        obtain ⟨u, hu, hw⟩ := hmk3 z hz hnz; exact ⟨u, by omega, hw⟩, hm3⟩)))
+                        refine lm_clear_step (by omega) (fun y hy hnz => Or.inr (hmk3 y hy hnz)))
+                  · ftactic => exact ⟨lm3, hlm3, hmk3, hm3⟩
+                  · ftactic => exact ⟨lm3, hlm3, hmk3, hm3⟩))
       · ftactic => (
-          have hk_eq : k.toNat = fsz.toNat := by
-            have hge : ¬ k.toNat < fsz.toNat := by assumption
-            omega
-          have hmk3' : ∀ x < lm3.length, lm3[x]?.getD 0#8 ≠ 0#8 →
-              ∃ u < fsz.toNat, let lu := ar[wf.toNat + 3 + u]?.getD 0#32;
-                lu ≠ lit ∧ x = (lu ^^^ 1#32).toNat := by
-            intro x hx hnz; obtain ⟨u, hu, hw⟩ := hmk3 x hx hnz; exact ⟨u, by omega, hw⟩
-          refine wp_loop_group (ts := [i32, i32])
-            (fun rem4 (j, matched, ()) m4 => ∃ (lm4 : List (BitVec 8)) (scr4 : List (BitVec 32)),
-              lm4.length = lm0.length ∧ ScrFrame scr0 scr4 1024 1058 ∧
-              j.toNat ≤ opp_n.toNat ∧ rem4 = opp_n.toNat - j.toNat ∧
-              (∀ x < lm4.length, lm4[x]?.getD 0#8 ≠ 0#8 →
-                ∃ u < fsz.toNat, let lu := ar[wf.toNat + 3 + u]?.getD 0#32;
-                  lu ≠ lit ∧ x = (lu ^^^ 1#32).toNat) ∧
-              (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
-                array (t := i8) h.lit_mark lm4 ⋆ array (t := i32) h.scratch_buf scr4 ⋆ R) m4)
-            ?_ ?_
-          · rintro L4 rem4 ⟨j, matched, ⟨⟩⟩ m4 hL4 ⟨lm4, scr4, hlm4, hf4, hj_le, rfl, hmk4, hm4⟩
-            have hscr4_len : 1058 ≤ scr4.length := by rw [hf4.1]; exact hscr0
-            sym =>
-              fsteps_nogrp
-              · ftactic => (
-                  have hj_lt : j.toNat < opp_n.toNat := by assumption
-                  have hj1 : (j + 1#32).toNat = j.toNat + 1 := by grind
-                  have hoj_eq : (opp_off + j).toNat = opp_off.toNat + j.toNat := by grind
-                  have hoj_sc : (opp_off + j).toNat < scr4.length := by rw [hf4.1]; omega
-                  let wj := scr4[(opp_off + j).toNat]'hoj_sc
-                  have hwj_orig : wj = scr0[opp_off.toNat + j.toNat]?.getD 0#32 := by
-                    have hg := hf4.2 (opp_off.toNat + j.toNat) (by omega) (Or.inl (by omega))
-                    rw [List.getElem?_eq_getElem (by rw [hf4.1]; omega)] at hg
-                    rw [← hg, Option.getD_some]
-                    exact getElem_congr hoj_eq _ _
-                  refine wp_join_state (ts := [i32])
-                    (α := BitVec 32 × List (BitVec 8) × List (BitVec 32))
-                    (fun x => (x.1, ()))
-                    (fun ⟨_, lm, scr⟩ mj => lm.length = lm0.length ∧
-                      ScrFrame scr0 scr 1024 1058 ∧
-                      (∀ z < lm.length, lm[z]?.getD 0#8 ≠ 0#8 →
-                        ∃ u < fsz.toNat, let lu := ar[wf.toNat + 3 + u]?.getD 0#32;
-                          lu ≠ lit ∧ z = (lu ^^^ 1#32).toNat) ∧
-                      (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
-                        array (t := i8) h.lit_mark lm ⋆ array (t := i32) h.scratch_buf scr ⋆ R) mj)
-                    ?_ ?_
-                  · rintro _ ⟨m', lm', scr'⟩ mj ⟨hlm', hf', hmk', hmj⟩
-                    rw [Blocks.get_here]
-                    sym =>
-                      fsteps
-                      ftactic => (
-                        exact hL4 (opp_n.toNat - (j + 1#32).toNat) (j + 1#32, m', ()) mj
-                          (by omega) ⟨lm', scr', hlm', hf', by omega, rfl, hmk', hmj⟩)
-                  · intro _ hJ4
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic => (
-                          have hwj_bin : (wj &&& 0x80000000#32) ≠ 0#32 := by assumption
-                          have hot_lt : (wj &&& 0x7FFFFFFF#32).toNat < 2 * nv := by
-                            have h1 := hn_ok j.toNat hj_lt; rw [← hwj_orig] at h1
-                            exact gateEntryOk_bin h1 hwj_bin
-                          have hjm_bd := m7_mask_idx_lo opp_mask j hom_bd (by omega)
-                          have hsc4_len : 1058 ≤ scr4.length := by rw [hf4.1]; exact hscr0
-                          refine wp_join_state (ts := [i32])
-                            (α := BitVec 32 × List (BitVec 8) × List (BitVec 32))
-                            (fun x => (x.1, ()))
-                            (fun ⟨_, lm, scr⟩ mj => lm.length = lm0.length ∧
-                              ScrFrame scr0 scr 1024 1058 ∧
-                              (∀ z < lm.length, lm[z]?.getD 0#8 ≠ 0#8 →
-                                ∃ u < fsz.toNat, let lu := ar[wf.toNat + 3 + u]?.getD 0#32;
-                                  lu ≠ lit ∧ z = (lu ^^^ 1#32).toNat) ∧
-                              (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
-                                array (t := i8) h.values vals ⋆ array (t := i8) h.lit_mark lm ⋆
-                                array (t := i32) h.scratch_buf scr ⋆ R) mj)
-                            ?_ ?_
-                          · rintro _ ⟨m', lm', scr'⟩ mj hst
-                            rw [Blocks.get_here]; dsimp only
-                            simp only [wp_jump]
-                            exact hJ4 (m', lm', scr') mj hst
-                          · intro _ hJ4i
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic => (
-                                  refine hJ4i (matched + 1#32, _, _) _
-                                    ⟨?_, ?_, ?_, by simp only [sep_assoc]; assumption⟩
-                                  · subst_vars; simp [hlm4]
-                                  · subst_vars
-                                    exact scrFrame_set_trans hf4 (by omega) (by omega)
-                                  · subst_vars
-                                    refine lm_clear_step (by dsimp only [wj] at hot_lt; omega)
-                                      (fun y hy hnz => Or.inr (hmk4 y hy hnz)))
-                              · ftactic => (
-                                  exact hJ4i (matched, lm4, scr4) m4 ⟨hlm4, hf4, hmk4, hm4⟩))
-                      · ftactic => (
-                          exact hJ4 (matched, lm4, scr4) m4 ⟨hlm4, hf4, hmk4, hm4⟩))
-              · ftactic => (
-                  exact m7_and_unmark_tail_wp Γ hp h ar vals lm0 scr0 nv R lit_mask opp_mask
-                    found_i wf fsz lit matched uniq_need lm4 scr4 m4 Q X hlm0 hscr0 hfi_lt
-                    hlm_bd hom_bd hcl_wf hfsz_eq hlm4 hf4 hmk4 hm4 hQ)
-          · intro L4 hL4
-            simp only [wp_jump]
-            exact hL4 opp_n.toNat (0#32, 0#32, ()) m3
-              ⟨lm3, scr0, hlm3, scrFrame_refl scr0 _ _, Nat.zero_le _, by simp, hmk3', hm3⟩)
+          exact m7_and_mark_opp_wp Γ hp h ar vals lm0 scr0 nv R opp_off opp_n lit_mask opp_mask
+            found_i lm3 m3 Q X hlm0 hscr0 hoo hon hfi_lt hlm_bd hom_bd hn_ok hlm3 hmk3 hm3 hQ)
   · intro L3 hL3
     simp only [wp_jump]
-    exact hL3 fsz.toNat (0#32, 0#32, ()) m2
-      ⟨lm2, hlm2, Nat.zero_le _, by simp, fun x hx hnz => absurd (hclr2 x hx) hnz, hm2⟩
+    exact hL3 fsz.toNat (0#32, ()) m1 ⟨lm1, hlm1, Nat.zero_le _, by simp, hmk1, hm1⟩
 
 public theorem kissat_find_and_gate_fallback_wp (Γ : Env) :
     ∀ a m Q X, findAndGateFallbackSpec a m Q X →
@@ -1029,12 +772,14 @@ public theorem kissat_find_and_gate_fallback_wp (Γ : Env) :
                 ?_ ?_ ?_
               · rintro _ ⟨found_i, _, ⟨⟩⟩ mb ⟨rfl, hfound⟩
                 rw [Blocks.get_here]; dsimp only
-                refine m7_and_clear_opp_wp Γ hp h ar vals lm scr nv R opp_off opp_n lm1 mb Q X _
-                  hlm hscr hlm1 hoo hon hn_ok hmk1' hm1 ?_
-                intro lm2 m2 hlm2 hclr2 hm2
                 sym =>
                   fsteps_nogrp
-                  · ftactic => exact hQ false lm2 scr m2 hlm2 hclr2 (scrFrame_refl scr _ _) hm2
+                  · ftactic => (
+                      refine m7_and_clear_opp_wp Γ hp h ar vals lm scr nv R opp_off opp_n lm1 mb Q X
+                        _ hlm hscr hlm1 hoo hon hn_ok hmk1' hm1 ?_
+                      intro lm2 m2 hlm2 hclr2 hm2
+                      simp only [wp_ret]
+                      exact hQ false lm2 scr m2 hlm2 hclr2 (scrFrame_refl scr _ _) hm2)
                   · ftactic => (
                       have hfi_ne : found_i ≠ 0xFFFFFFFF#32 := by assumption
                       obtain ⟨hfi_lt, hw_bin0⟩ := hfound.resolve_left hfi_ne
@@ -1050,16 +795,21 @@ public theorem kissat_find_and_gate_fallback_wp (Γ : Env) :
                         dsimp only at hw_bin0; rw [hwf_get] at h1 hw_bin0
                         exact gateEntryOk_clause h1 hw_bin0
                       have ⟨hwf2_lt, hfsz_eq⟩ := gateClauseOk_sz_lt hcl_wf
+                      have hwf2_mul4 :
+                          ((wf.setWidth 64 + 2#64) * 4#64).toNat / 4 = wf.toNat + 2 := by grind
+                      have hwf2_ar : ((wf.setWidth 64 + 2#64) * 4#64).toNat / 4 < ar.length := by
+                        rw [hwf2_mul4]; exact hwf2_lt
+                      let fsz := ar[((wf.setWidth 64 + 2#64) * 4#64).toNat / 4]'hwf2_ar
+                      have hfsz_eq' : fsz.toNat = (ar[wf.toNat + 2]?.getD 0#32).toNat := by
+                        dsimp only [fsz]
+                        rw [getElem_congr hwf2_mul4 hwf2_ar hwf2_lt]; exact hfsz_eq
                       sym =>
                         fsteps_nogrp
                         ftactic => (
                           exact m7_and_cand_wp Γ hp h ar vals lm scr nv R opp_off opp_n lit_mask
-                            opp_mask found_i wf _ lit lm2 m2 Q X hvals hlm hscr hoo hon hlm_bd
-                            hom_bd (by omega) hcl_wf
-                            (by
-                              rw [getElem_congr (by grind) _ hwf2_lt]
-                              exact hfsz_eq)
-                            hn_ok hlm2 hclr2 hm2 hQ))
+                            opp_mask found_i wf fsz lit lm1 mb Q X hvals
+                            hlm hscr hoo hon hlm_bd hom_bd (by omega) hcl_wf hfsz_eq'
+                            hn_ok hlm1 hmk1' hm1 hQ))
               · rintro Bi Li rem_i ⟨i, ⟨⟩⟩ mi hBi hLi ⟨rfl, hi_le, rfl⟩
                 sym =>
                   fsteps_nogrp
@@ -1098,12 +848,12 @@ public theorem kissat_find_and_gate_fallback_wp (Γ : Env) :
                               sym =>
                                 fsteps_nogrp
                                 ftactic => (
-                                  refine wp_loop_break_group (brkTs := [.bool, i32, i32])
-                                    (lpTs := [i32, i32]) (fun _ mb => mb = mi)
-                                    (fun rem_k (need, k, ()) mk => mk = mi ∧ k.toNat ≤ sz.toNat ∧
+                                  refine wp_loop_break_group (brkTs := [.bool, i32])
+                                    (lpTs := [i32]) (fun _ mb => mb = mi)
+                                    (fun rem_k (k, ()) mk => mk = mi ∧ k.toNat ≤ sz.toNat ∧
                                       rem_k = sz.toNat - k.toNat)
                                     ?_ ?_ ?_
-                                  · rintro _ ⟨ok_b, need_b, _, ⟨⟩⟩ _ rfl
+                                  · rintro _ ⟨ok_b, _, ⟨⟩⟩ _ rfl
                                     rw [Blocks.get_here]; dsimp only
                                     sym =>
                                       fsteps
@@ -1111,8 +861,7 @@ public theorem kissat_find_and_gate_fallback_wp (Γ : Env) :
                                           exact ⟨rfl, Or.inr ⟨hi_lt, by
                                             rw [hwi_get]; exact hwi_nb⟩⟩)
                                       · ftactic => exact rfl
-                                      · ftactic => exact rfl
-                                  · rintro Bk Lk rem_k ⟨need, k, ⟨⟩⟩ _ hBk hLk ⟨rfl, hk_le, rfl⟩
+                                  · rintro Bk Lk rem_k ⟨k, ⟨⟩⟩ mk0 hBk hLk ⟨hmk, hk_le, rfl⟩
                                     sym =>
                                       fsteps_nogrp
                                       · ftactic => (
@@ -1135,6 +884,11 @@ public theorem kissat_find_and_gate_fallback_wp (Γ : Env) :
                                               (ar[((wi.setWidth 64 + 3#64 + k.setWidth 64) *
                                                 4#64).toNat / 4]'hwk_ar).toNat < vals.length := by
                                             rw [getElem_congr hwk_idx hwk_ar hwk_lt]; omega
+                                          have hl_v64 :
+                                              ((ar[((wi.setWidth 64 + 3#64 + k.setWidth 64) *
+                                                4#64).toNat / 4]'hwk_ar).setWidth 64).toNat <
+                                                vals.length := by
+                                            rw [zext32_toNat]; exact hl_v
                                           have hln_lm :
                                               ((ar[((wi.setWidth 64 + 3#64 + k.setWidth 64) *
                                                 4#64).toNat / 4]'hwk_ar) ^^^ 1#32).toNat <
@@ -1144,46 +898,40 @@ public theorem kissat_find_and_gate_fallback_wp (Γ : Env) :
                                                 2 * nv := by
                                               rw [getElem_congr hwk_idx hwk_ar hwk_lt]; exact hl_lt
                                             have := xor1_lt _ h1; omega
-                                          dsimp only [wi] at hwk_lt hl_lt hwk_idx hwk_ar hl_v hln_lm
+                                          have hln_lm64 :
+                                              (((ar[((wi.setWidth 64 + 3#64 + k.setWidth 64) *
+                                                4#64).toNat / 4]'hwk_ar) ^^^
+                                                1#32).setWidth 64).toNat < lm1.length := by
+                                            rw [zext32_toNat]; exact hln_lm
+                                          dsimp only [wi] at hwk_lt hl_lt hwk_idx hwk_ar hl_v
+                                          dsimp only [wi] at hl_v64 hln_lm hln_lm64
                                           have hk1 : (k + 1#32).toNat = k.toNat + 1 := by grind
                                           sym =>
                                             fsteps_nogrp
                                             ftactic => (
-                                              refine wp_join_state_pure (ts := [.bool, i32])
-                                                (α := BitVec 32) (fun nd' => (true, nd', ()))
-                                                (fun _ => True) ?_ ?_
-                                              · rintro _ nd' _
+                                              refine wp_join_group (ts := [.bool])
+                                                (fun _ mk' => mk' = mk0) ?_ ?_
+                                              · rintro _ ⟨_, ⟨⟩⟩ mk1 hmk1
                                                 rw [Blocks.get_here]; dsimp only
                                                 sym =>
                                                   fsteps
                                                   ftactic => (
                                                     exact hLk (sz.toNat - (k + 1#32).toNat)
-                                                      (nd', k + 1#32, ()) _ (by omega)
-                                                      ⟨rfl, by omega, rfl⟩)
+                                                      (k + 1#32, ()) mk1 (by omega)
+                                                      ⟨hmk1.trans hmk, by omega, rfl⟩)
                                               · intro _ hJk
+                                                subst hmk
                                                 sym =>
                                                   fsteps_nogrp
                                                   · ftactic => exact rfl
-                                                  · ftactic => (
-                                                      refine wp_join_state_pure
-                                                        (ts := [.bool, i32]) (α := BitVec 32)
-                                                        (fun nd' => (true, nd', ()))
-                                                        (fun _ => True) ?_ ?_
-                                                      · rintro _ nd' _
-                                                        rw [Blocks.get_here]; dsimp only
-                                                        simp only [wp_jump]
-                                                        exact hJk nd' trivial
-                                                      · intro _ hJkn
-                                                        sym =>
-                                                          fsteps
-                                                          · ftactic => exact rfl
-                                                          · ftactic => exact trivial
-                                                          · ftactic => exact trivial)
-                                                  · ftactic => exact trivial))
-                                      · ftactic => exact rfl
+                                                  · ftactic => exact rfl
+                                                  · ftactic => exact rfl
+                                                  · ftactic => exact rfl
+                                                  · ftactic => exact rfl))
+                                      · ftactic => exact hmk
                                   · intro _ Lk _ hLk
                                     simp only [wp_jump]
-                                    exact hLk sz.toNat (0#32, 0#32, ()) mi
+                                    exact hLk sz.toNat (0#32, ()) mi
                                       ⟨rfl, Nat.zero_le _, by simp⟩))
                           · ftactic => exact rfl)
                   · ftactic => exact ⟨rfl, Or.inl rfl⟩

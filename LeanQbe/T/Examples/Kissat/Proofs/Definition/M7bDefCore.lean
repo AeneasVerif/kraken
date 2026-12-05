@@ -247,14 +247,22 @@ private theorem m7bSlabInv_set_1056_1057
   have hpre_len' : scrPre'.length = k6Base := by simp [scrPre', hpre_len]
   have hfull_len' : (scrPre' ++ slab).length = h0.scratch_cap.toNat := by
     rw [List.length_append, hpre_len', ← hpre_len, ← List.length_append, hfull_len]
-  have hpres' : ∀ i < 1024, (scrPre' ++ slab)[i]? = vs0.scratch_buf[i]? := fun i hi => by
-    have hlt1 : i < scrPre'.length := by rw [hpre_len']; unfold k6Base; omega
-    have hlt0 : i < scrPre.length := by rw [hpre_len]; unfold k6Base; omega
-    rw [List.getElem?_append_left hlt1]
-    dsimp only [scrPre']
-    rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
-      ← List.getElem?_append_left hlt0]
-    exact hpres i hi
+  have hpres' : (∀ i, (i < 1024 ∨ i = 1059) → (scrPre' ++ slab)[i]? = vs0.scratch_buf[i]?) ∧
+      (slab[khOrigNc]?.getD 0#32).toNat ≤ (slab[khNc]?.getD 0#32).toNat ∧
+      ∀ cid < (slab[khOrigNc]?.getD 0#32).toNat,
+        (slab[2400 + cid]?.getD 0#32 &&& 1023#32).toNat < 512 :=
+    ⟨fun i hi => by
+      have hlt1 : i < scrPre'.length := by
+        rw [hpre_len']; unfold k6Base; rcases hi with hi | rfl <;> omega
+      have hlt0 : i < scrPre.length := by
+        rw [hpre_len]; unfold k6Base; rcases hi with hi | rfl <;> omega
+      rw [List.getElem?_append_left hlt1]
+      dsimp only [scrPre']
+      rw [List.getElem?_set_ne (by rcases hi with hi | rfl <;> omega),
+        List.getElem?_set_ne (by rcases hi with hi | rfl <;> omega),
+        ← List.getElem?_append_left hlt0]
+      exact hpres.1 i hi,
+     hpres.2⟩
   let vsNew : ArrVals :=
     { vs0 with tmp_lits := tmp, wsort := exp, tarjan_mark := tmk, scratch_buf := scrPre' ++ slab }
   have hhdr : h.set_fuel fuel = h := by cases h0; rfl
@@ -327,9 +335,9 @@ public theorem du_core_reassemble_1056_1057 (p : BitVec 64) (xs pk : List (BitVe
 private theorem du_core_eid_and_lt (eid : BitVec 32) : (eid &&& 1023#32).toNat < 1024 := by grind
 
 private theorem du_core_mark_widx (eid mbase : BitVec 32)
-    (hm : mbase = 1024#32 ∨ mbase = 1040#32) :
+    (hm : mbase = 1024#32 ∨ mbase = 1040#32) (heid : (eid &&& 1023#32).toNat < 512) :
     let widx := mbase + ((eid &&& 1023#32) >>> 5)
-    1024 ≤ widx.toNat ∧ widx.toNat < k6Base := by
+    1024 ≤ widx.toNat ∧ widx.toNat < k6Base ∧ widx.toNat ≠ 1059 := by
   have : k6Base = 1096 := rfl
   rcases hm with rfl | rfl <;> grind
 
@@ -345,7 +353,7 @@ public theorem du_core_exit_scan
     (hexp_len : exp.length = 2 * h.max_vars.toNat)
     (htmk_len : tmk.length = 2 * h.max_vars.toNat)
     (hscr_len : scr.length = h.scratch_cap.toNat)
-    (hpres : ∀ i < 1024, scr[i]? = vs0.scratch_buf[i]?)
+    (hpres : ∀ i, (i < 1024 ∨ i = 1059) → scr[i]? = vs0.scratch_buf[i]?)
     (htmk_z : TmkZeroArr tmk h.cur_vars.toNat)
     (hnp : np.toNat ≤ m7NegOff) (hnn : nn.toNat ≤ m7NegOff)
     (hm :
@@ -361,6 +369,7 @@ public theorem du_core_exit_scan
     TmkZeroArr vs1.tarjan_mark h.cur_vars.toNat ∧
     (∀ i < np.toNat, vs1.scratch_buf[i]? = vs0.scratch_buf[i]?) ∧
     (∀ j < nn.toNat, vs1.scratch_buf[m7NegOff + j]? = vs0.scratch_buf[m7NegOff + j]?) ∧
+    (vs1.scratch_buf[1059]? = vs0.scratch_buf[1059]?) ∧
     (Eq (h.At hp) ⋆ ArrSet h defUnitArrs vs1 ⋆ F hp h vs1 ⋆ R) m := by
   intro vs1
   have hm7neg : m7NegOff = 512 := rfl
@@ -371,8 +380,9 @@ public theorem du_core_exit_scan
       (tmk' := tmk) (gu' := vs0.glue_used) (scr' := scr)
       (Nat.le_refl _) htmp_len hexp_len htmk_len (hl .glue_used (by decide)) hscr_len
     rwa [hhdr] at h1
-  refine ⟨hpost, htmk_z, fun i hi => hpres i (by omega),
-    fun j hj => hpres (m7NegOff + j) (by omega), du_mem_uncarve_scan hm⟩
+  refine ⟨hpost, htmk_z, fun i hi => hpres i (Or.inl (by omega)),
+    fun j hj => hpres (m7NegOff + j) (Or.inl (by omega)),
+    hpres 1059 (Or.inr rfl), du_mem_uncarve_scan hm⟩
 
 private theorem m7b_mark_core_step
     {Post : List (List Nat) → (FullHdr × ArrVals) → (FullHdr × ArrVals) → Prop}
@@ -384,7 +394,7 @@ private theorem m7b_mark_core_step
     {eid mbase : BitVec 32} {m' : Mem 64}
     (hl : DefArrLensOk h0 defUnitArrs vs0)
     (hs : ∃ m0, M7bSlabInv Post F F_cur hp h0 vs0 R fuel tmp exp tmk scrPre slab m0)
-    (hmbase : mbase = 1024#32 ∨ mbase = 1040#32)
+    (hmbase : mbase = 1024#32 ∨ mbase = 1040#32) (heid : (eid &&& 1023#32).toNat < 512)
     (hm' :
       let widx := mbase + ((eid &&& 1023#32) >>> 5)
       let oldv := scrPre[widx.toNat]?.getD 0#32
@@ -401,7 +411,7 @@ private theorem m7b_mark_core_step
     let bit := 1#32 <<< (eid &&& 1023#32 &&& 31#32)
     M7bSlabInv Post F F_cur hp h0 vs0 R fuel tmp exp tmk
       (scrPre.set widx.toNat (oldv ||| bit)) slab m' :=
-  m7bSlabInv_mark_core hPost hF hl hs (du_core_mark_widx eid mbase hmbase) hm'
+  m7bSlabInv_mark_core hPost hF hl hs (du_core_mark_widx eid mbase hmbase heid) hm'
 
 private theorem m7b_cert_call_branch
     {Entry : List (List Nat) → FullHdr → ArrVals → Nat → BitVec 32 → Prop}
@@ -430,6 +440,7 @@ private theorem m7b_cert_call_branch
       (∃ h' vs', Post F_cur (h0, vs0) (h', vs') ∧ TmkZeroArr vs'.tarjan_mark h0.cur_vars.toNat ∧
         (∀ i < np.toNat, vs'.scratch_buf[i]? = vs0.scratch_buf[i]?) ∧
         (∀ j < nn.toNat, vs'.scratch_buf[m7NegOff + j]? = vs0.scratch_buf[m7NegOff + j]?) ∧
+        (vs'.scratch_buf[1059]? = vs0.scratch_buf[1059]?) ∧
         (Eq (h'.At hp) ⋆ ArrSet h' defUnitArrs vs' ⋆ F hp h' vs' ⋆ R) m') →
       wp Γ Q X retExpr m') :
     let scr := h0.scratch_buf
@@ -483,6 +494,7 @@ private theorem m7b_cert_call_branch
     ∃ h' vs', Post F_cur (h0, vs0) (h', vs') ∧ TmkZeroArr vs'.tarjan_mark h0.cur_vars.toNat ∧
       (∀ i < np.toNat, vs'.scratch_buf[i]? = vs0.scratch_buf[i]?) ∧
       (∀ j < nn.toNat, vs'.scratch_buf[m7NegOff + j]? = vs0.scratch_buf[m7NegOff + j]?) ∧
+      (vs'.scratch_buf[1059]? = vs0.scratch_buf[1059]?) ∧
       (Eq (h'.At hp) ⋆ ArrSet h' defUnitArrs vs' ⋆ F hp h' vs' ⋆ R) m') ?_ ?_
   · intro _ m' h_all
     exact hRet m' h_all
@@ -498,14 +510,16 @@ private theorem m7b_cert_call_branch
           fun _ => hsc_le, fun i hi => ?_, hm_cu, ?_⟩
         · have hpres_i : vs1.scratch_buf[side_off.toNat + i]?.getD 0#32 =
               vs0.scratch_buf[side_off.toNat + i]?.getD 0#32 := by
-            dsimp only [vs1]; rw [hpres1 (side_off.toNat + i) (by omega)]
+            dsimp only [vs1]; rw [hpres1.1 (side_off.toNat + i) (Or.inl (by omega))]
           rw [hpres_i]
           exact hE.pres_core (h := h0) (h' := h1hdr) (vs := vs0) (vs' := vs1)
             (by cases h0; rfl) (by cases h0; rfl) rfl (hent_side i hi)
         · intro ok h2 vs2 m2 hpost2 htmk2 hpres2 hcfg2 hl2 hm2
           have hpost_02 := hPost.trans hpost1 hpost2
-          have hpres_all : ∀ i < 1024, vs2.scratch_buf[i]? = vs0.scratch_buf[i]? := fun i hi =>
-            (hpres2 i (by unfold fidK6Base; omega)).trans (hpres1 i hi)
+          have hpres_all : ∀ i, (i < 1024 ∨ i = 1059) →
+              vs2.scratch_buf[i]? = vs0.scratch_buf[i]? := fun i hi =>
+            (hpres2 i (by unfold fidK6Base; rcases hi with hi | rfl <;> omega)).trans
+              (hpres1.1 i hi)
           have htmk2' : TmkZeroArr vs2.tarjan_mark h0.cur_vars.toNat := by
             change TmkZeroArr vs2.tarjan_mark h1hdr.cur_vars.toNat; exact htmk2
           by_cases hok : ok = true
@@ -514,8 +528,9 @@ private theorem m7b_cert_call_branch
               fsteps_nogrp
               ftactic =>
                 exact ⟨h2, vs2, hpost_02, htmk2',
-                  fun i hi => hpres_all i (by omega),
-                  fun j hj => hpres_all (m7NegOff + j) (by omega), hm2⟩
+                  fun i hi => hpres_all i (Or.inl (by omega)),
+                  fun j hj => hpres_all (m7NegOff + j) (Or.inl (by omega)),
+                  hpres_all 1059 (Or.inr rfl), hm2⟩
           · have hok_f : ok = false := Bool.eq_false_iff.mpr hok
             subst hok_f
             have hsb1 : h1hdr.scratch_buf = h0.scratch_buf := by cases h0; rfl
@@ -545,13 +560,14 @@ private theorem m7b_cert_call_branch
                   rw [hsb2, du_core_reassemble_1056_1057 h0.scratch_buf vs2.scratch_buf pk_r 0#32
                     (by omega) hpk_r]
                   framecalc
-                have hpres_12 : ∀ i < 1024, vs1.scratch_buf[i]? = vs0.scratch_buf[i]? := hpres1
+                have hpres_12 : ∀ i, (i < 1024 ∨ i = 1059) →
+                    vs1.scratch_buf[i]? = vs0.scratch_buf[i]? := hpres1.1
                 have hpres_23 : ∀ i < fidK6Base, vs2.scratch_buf[i]? = vs1.scratch_buf[i]? := hpres2
                 have htmk2_0 : TmkZeroArr vs2.tarjan_mark h0.cur_vars.toNat := htmk2'
-                obtain ⟨hp_r, ht_r, hpi_r, hnj_r, hm'_r⟩ :=
+                obtain ⟨hp_r, ht_r, hpi_r, hnj_r, h1059_r, hm'_r⟩ :=
                   m7b_cert_fail_reset hPost hF hl2 hpost1 hpost2 hpres_12 hpres_23 htmk2_0 hm_r
                 exact ⟨h2, { vs2 with scratch_buf := scr_r }, hp_r, ht_r,
-                  fun i hi => hpi_r i hi hnp, fun j hj => hnj_r j hj hnn, hm'_r⟩
+                  fun i hi => hpi_r i hi hnp, fun j hj => hnj_r j hj hnn, h1059_r, hm'_r⟩
 
 private theorem m7b_cert_tail_wp
     {Entry : List (List Nat) → FullHdr → ArrVals → Nat → BitVec 32 → Prop}
@@ -578,6 +594,7 @@ private theorem m7b_cert_tail_wp
       TmkZeroArr vs'.tarjan_mark h0.cur_vars.toNat →
       (∀ i < np.toNat, vs'.scratch_buf[i]? = vs0.scratch_buf[i]?) →
       (∀ j < nn.toNat, vs'.scratch_buf[m7NegOff + j]? = vs0.scratch_buf[m7NegOff + j]?) →
+      (vs'.scratch_buf[1059]? = vs0.scratch_buf[1059]?) →
       (Eq (h'.At hp) ⋆ ArrSet h' defUnitArrs vs' ⋆ F hp h' vs' ⋆ R) m' →
       Q () m') :
     let scr := h0.scratch_buf
@@ -646,12 +663,13 @@ private theorem m7b_cert_tail_wp
     ∃ h' vs', Post F_cur (h0, vs0) (h', vs') ∧ TmkZeroArr vs'.tarjan_mark h0.cur_vars.toNat ∧
       (∀ i < np.toNat, vs'.scratch_buf[i]? = vs0.scratch_buf[i]?) ∧
       (∀ j < nn.toNat, vs'.scratch_buf[m7NegOff + j]? = vs0.scratch_buf[m7NegOff + j]?) ∧
+      (vs'.scratch_buf[1059]? = vs0.scratch_buf[1059]?) ∧
       (Eq (h'.At hp) ⋆ ArrSet h' defUnitArrs vs' ⋆ F hp h' vs' ⋆ R) m'
   refine wp_join0 OutCond ?_ ?_
-  · intro _ m' ⟨h', vs', hp', ht', hpi', hnj', hm'⟩
+  · intro _ m' ⟨h', vs', hp', ht', hpi', hnj', h1059', hm'⟩
     sym =>
       fsteps_nogrp
-      ftactic => exact hQ h' vs' m' hp' ht' hpi' hnj' hm'
+      ftactic => exact hQ h' vs' m' hp' ht' hpi' hnj' h1059' hm'
   · intro J_out hJ_out
     sym =>
       fsteps_nogrp
@@ -688,8 +706,9 @@ private theorem m7b_cert_tail_wp
                 have hs2' := hs2
                 rcases hs2' with ⟨_, _, _, _, _, _, _, ht2, hpost2, hpres2, _⟩
                 exact ⟨_, _, hpost2, ht2,
-                  fun i hi => hpres2 i (by omega),
-                  fun j hj => hpres2 (m7NegOff + j) (by omega),
+                  fun i hi => hpres2.1 i (Or.inl (by omega)),
+                  fun j hj => hpres2.1 (m7NegOff + j) (Or.inl (by omega)),
+                  hpres2.1 1059 (Or.inr rfl),
                   m7bSlabInv_to_defUnit hs2⟩
               refine wp_join0 OutCond ?_ ?_
               · intro _ m' h_ret
@@ -738,8 +757,9 @@ private theorem m7b_cert_tail_wp
                     · ftactic => rfl
       · ftactic =>
           exact ⟨_, _, hpost_m, htmk_z,
-            fun i hi => hpres_m i (by omega),
-            fun j hj => hpres_m (m7NegOff + j) (by omega), m7bSlabInv_to_defUnit hs0⟩
+            fun i hi => hpres_m.1 i (Or.inl (by omega)),
+            fun j hj => hpres_m.1 (m7NegOff + j) (Or.inl (by omega)),
+            hpres_m.1 1059 (Or.inr rfl), m7bSlabInv_to_defUnit hs0⟩
 
 public theorem m7b_mark_core_loop_wp
     {Entry : List (List Nat) → FullHdr → ArrVals → Nat → BitVec 32 → Prop}
@@ -760,7 +780,7 @@ public theorem m7b_mark_core_loop_wp
     (hent_p : ∀ i < np.toNat, Entry F_cur h0 vs0 pl.toNat (vs0.scratch_buf[0 + i]?.getD 0#32))
     (hent_n : ∀ j < nn.toNat,
       Entry F_cur h0 vs0 nl.toNat (vs0.scratch_buf[512 + j]?.getD 0#32))
-    (hnc : nc.toNat ≤ 128) (_hsl_c2 : sl_c[khOrigNc]? = some nc)
+    (hnc : nc.toNat ≤ 128) (hsl_c2 : sl_c[khOrigNc]? = some nc)
     (hpre_len0 : scrPre.length = k6Base)
     (hs_c : M7bSlabInv Post F F_cur hp h0 vs0 R fuel' tmp exp tmk scrPre sl_c m_c)
     (hQ : ∀ h' vs' m',
@@ -768,6 +788,7 @@ public theorem m7b_mark_core_loop_wp
       TmkZeroArr vs'.tarjan_mark h0.cur_vars.toNat →
       (∀ i < np.toNat, vs'.scratch_buf[i]? = vs0.scratch_buf[i]?) →
       (∀ j < nn.toNat, vs'.scratch_buf[m7NegOff + j]? = vs0.scratch_buf[m7NegOff + j]?) →
+      (vs'.scratch_buf[1059]? = vs0.scratch_buf[1059]?) →
       (Eq (h'.At hp) ⋆ ArrSet h' defUnitArrs vs' ⋆ F hp h' vs' ⋆ R) m' →
       Q () m') :
     let scr := h0.scratch_buf
@@ -950,11 +971,13 @@ public theorem m7b_mark_core_loop_wp
                     · rintro J_pn ⟨hp', hn'⟩ m2 hs_2
                       rw [Blocks.get_here]; dsimp only
                       have hs_2' := hs_2
-                      rcases hs_2 with ⟨_, _, _, _, _, _, _, _, _, _, hm_2⟩
-                      have hwidx := du_core_mark_widx eid mb hmb
+                      rcases hs_2 with ⟨_, _, _, _, _, _, _, _, _, hpres_2, hm_2⟩
+                      have heid_lt : (eid &&& 1023#32).toNat < 512 :=
+                        hpres_2.2.2 ci_m.toNat (by rw [hsl_c2, Option.getD_some]; exact hci_m_lt)
+                      have hwidx := du_core_mark_widx eid mb hmb heid_lt
                       let widx := mb + ((eid &&& 1023#32) >>> 5)
                       have hw_len : widx.toNat < sp_m.length := by
-                        rw [hsp_len]; exact hwidx.2
+                        rw [hsp_len]; exact hwidx.2.1
                       dsimp only [id]
                       rw [(FC.array_isArray i32 4 rfl).split_mul h0.scratch_buf sp_m widx.toNat
                         hw_len, du_core_zext_ptr widx, cell_i32_eq_bytes] at hm_2
@@ -975,7 +998,7 @@ public theorem m7b_mark_core_loop_wp
                           dsimp only [widx, eid] at holdv hsh_eq
                           refine hJ_step (true, hp', hn', sp_m.set widx.toNat (oldv ||| bit)) _
                             ⟨by rw [List.length_set]; exact hsp_len,
-                             m7b_mark_core_step hPost hF hl ⟨m2, hs_2'⟩ hmb (by
+                             m7b_mark_core_step hPost hF hl ⟨m2, hs_2'⟩ hmb heid_lt (by
                               dsimp only
                               rw [(FC.array_isArray i32 4 rfl).split_replace_mul h0.scratch_buf
                                 sp_m _ widx.toNat hw_len, du_core_zext_ptr widx,

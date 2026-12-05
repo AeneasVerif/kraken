@@ -44,7 +44,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
 /-! ## 1. C0 Expression Abbreviations -/
 
 public abbrev fcCoreBitmapExpr (scrPtr : BitVec 64) (o_cl_meta o_cl_aux : BitVec 32) :
-    Expr Val Cont [Ty.bool] :=
+    Expr Val Cont [i64] :=
   Expr.group (fun Js_1 : Tup Cont [[i32]] => Blocks.cons (fun pz : Tup Val [i32] =>
     Expr.let_ (Op.mk (OpCode.cmp .ult i32 .bool rfl) (Arg.var pz.fst, Arg.imm 128, ())) fun p_3 =>
     Expr.jnz (Arg.var p_3.fst)
@@ -113,7 +113,13 @@ public abbrev fcCoreBitmapExpr (scrPtr : BitVec 64) (o_cl_meta o_cl_aux : BitVec
                 (Expr.jump Js_4.fst (Arg.imm 4066, ())))
               (Expr.jump Js_3.fst (Arg.var pc.snd.fst, ())))
             (Expr.group (fun _ : Tup Cont [[]] =>
-              Blocks.cons (fun _ => Expr.ret (Arg.var pc.snd.fst, ())) Blocks.nil)
+              Blocks.cons (fun _ =>
+                Expr.group (fun _ : Tup Cont [[i64]] =>
+                  Blocks.cons (fun p => Expr.ret (Arg.var p.fst, ())) Blocks.nil)
+                fun Js_ret =>
+                Expr.jnz (Arg.var pc.snd.fst)
+                  (Expr.jump Js_ret.fst (Arg.imm (t := i64) 1, ()))
+                  (Expr.jump Js_ret.fst (Arg.imm (t := i64) 0, ()))) Blocks.nil)
               fun Js_3 =>
             Expr.jnz (Arg.var pc.snd.fst)
               (Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.imm 4130, ())) fun p_8 =>
@@ -132,7 +138,7 @@ public abbrev fcCoreBitmapExpr (scrPtr : BitVec 64) (o_cl_meta o_cl_aux : BitVec
 
 public abbrev fcWatchSolveExpr (hp scrPtr : BitVec 64)
     (nc tick_lim o_cl_off o_cl_meta o_cl_aux o_arena : BitVec 32) :
-    Expr Val Cont [Ty.bool] :=
+    Expr Val Cont [i64] :=
   Expr.group (fun Js : Tup Cont [[i32]] => Blocks.cons (fun p : Tup Val [i32] =>
     Expr.let_ (Op.mk (OpCode.cmp .ult i32 .bool rfl) (Arg.var p.fst, Arg.var nc, ())) fun p_1 =>
     Expr.jnz (Arg.var p_1.fst)
@@ -172,14 +178,14 @@ public abbrev fcWatchSolveExpr (hp scrPtr : BitVec 64)
         (Arg.var hp, Arg.var tick_lim, ()) fun ret : Tup Val [i64] =>
       Expr.let_ (Op.mk (OpCode.cmp .ne i64 .bool rfl) (Arg.var ret.fst, Arg.imm 20, ()))
         fun p_2 =>
-      Expr.jnz (Arg.var p_2.fst) (Expr.ret (Arg.imm false, ()))
+      Expr.jnz (Arg.var p_2.fst) (Expr.ret (Arg.imm (t := i64) 0, ()))
         (Expr.call (as := [i64]) (bs := []) "kissat_def_kitten_core" (Arg.var hp, ())
           fun _ : Tup Val [] => fcCoreBitmapExpr scrPtr o_cl_meta o_cl_aux))) Blocks.nil)
   fun Js => Expr.jump Js.fst (Arg.imm 0, ())
 
 /-! ## 2. Core Bitmap & Watch/Solve WP Lemmas -/
 
-public theorem fc_core_bitmap_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
+public theorem fc_core_bitmap_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {scrPtr : BitVec 64} {scr : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     {mv_s nc o_cl_meta o_cl_aux : BitVec 32}
     (hcap : m8MinCap ≤ scr.length) (hok : FidK6BufOk scr)
@@ -190,15 +196,16 @@ public theorem fc_core_bitmap_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       let raw := scr[4224 + 37 * mv_s.toNat + cid]?.getD 0#32
       raw.toNat < 4096 ∧ (raw &&& 2047#32).toNat < 2001)
     (hm : (array (t := i32) scrPtr scr ⋆ R) m)
-    (hQ : ∀ (ok : Bool) (scr' : List (BitVec 32)) (m' : Mem 64),
+    (hQ : ∀ (r : BitVec 64) (scr' : List (BitVec 32)) (m' : Mem 64),
+      (r = 0#64 ∨ r = 1#64) →
       scr'.length = scr.length →
       (∀ i < m8PosMask, scr'[i]? = scr[i]?) →
       (∀ i, 4132 ≤ i → scr'[i]? = scr[i]?) →
-      (array (t := i32) scrPtr scr' ⋆ R) m' → Q (ok, ()) m') :
+      (array (t := i32) scrPtr scr' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X (fcCoreBitmapExpr scrPtr o_cl_meta o_cl_aux) m := by
   have hmv_lo : 256 ≤ mv_s.toNat := by have := hok.1; rw [hmv] at this; exact this
   have hmv_hi : mv_s.toNat ≤ 8192 := by have := hok.2.1; rw [hmv] at this; exact this
-  have hfit : 4224 + 45 * mv_s.toNat ≤ scr.length := by
+  have hfit : 4224 + 47 * mv_s.toNat ≤ scr.length := by
     have := hok.2.2.1; rw [hmv] at this; dsimp only [Option.getD_some] at this; omega
   have hscr_lt : scr.length < 2 ^ 30 := hok.2.2.2.1
   have hnc_4mv : nc.toNat ≤ 4 * mv_s.toNat := by
@@ -371,9 +378,18 @@ public theorem fc_core_bitmap_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                           (array (t := i32) scrPtr scr3 ⋆ R) m3)
                         (fun _ _ m3 ⟨scr3, hl3, hlo3, hhi3, hm3⟩ => by
                           rw [Blocks.get_here]
-                          sym =>
-                            fsteps_nogrp
-                            ftactic => exact hQ pc.snd.fst scr3 m3 hl3 hlo3 hhi3 hm3)
+                          refine wp_join_group (ts := [i64])
+                            (fun r' m_r => (r'.fst = 1#64 ∨ r'.fst = 0#64) ∧ m_r = m3)
+                            (fun _ r' m_r ⟨hr', hmr⟩ => by
+                              cases hmr; rw [Blocks.get_here]
+                              sym =>
+                                fsteps_nogrp
+                                ftactic => exact hQ r'.fst scr3 m3 hr'.symm hl3 hlo3 hhi3 hm3)
+                            (fun _ hJr => by
+                              sym =>
+                                fsteps_nogrp
+                                · ftactic => exact ⟨Or.inl rfl, rfl⟩
+                                · ftactic => exact ⟨Or.inr rfl, rfl⟩))
                         (fun _ hJ3 => by
                           have h4130 : (BitVec.ofNat (OfNat.ofNat 64) (OfNat.ofNat 4130) *
                               4#64).toNat / 4 = 4130 := by decide
@@ -395,7 +411,7 @@ public theorem fc_core_bitmap_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                                     List.getElem?_set_ne (by omega), hhi2 i hi]
                             · ftactic => exact ⟨scr2, hlen2, hlo2, hhi2, hm2⟩)
 
-public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
+public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop}
     (hOps : DefExtractFrameOps F)
     (hWatch : Γ.Has "kissat_def_kitten_watch" (defKittenWatchCallSpecWith F))
@@ -408,7 +424,7 @@ public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (htmk : TmkZeroArr vs.tarjan_mark h.cur_vars.toNat)
     (hmv_lo : 256 ≤ mv_s.toNat) (hmv_hi : mv_s.toNat ≤ 8192)
     (ho29 : o_cl_off = 4224#32 + 29#32 * mv_s) (ho33 : o_cl_meta = 4224#32 + 33#32 * mv_s)
-    (ho37 : o_cl_aux = 4224#32 + 37#32 * mv_s) (ho45 : o_arena = 4224#32 + 45#32 * mv_s)
+    (ho37 : o_cl_aux = 4224#32 + 37#32 * mv_s) (ho47 : o_arena = 4224#32 + 47#32 * mv_s)
     (hok : FidK6BufOk vs.scratch_buf)
     (h4193 : vs.scratch_buf[fkhNc]? = some nc) (h4194 : vs.scratch_buf[fkhOrigNc]? = some nc)
     (h4214 : vs.scratch_buf[fkhMaxV]? = some mv_s)
@@ -418,14 +434,19 @@ public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hpre0 : ∀ i < m8PosMask, vs.scratch_buf[i]? = scr0[i]?)
     (hpre1 : ∀ i, 4132 ≤ i → i < fidK6Base → vs.scratch_buf[i]? = scr0[i]?)
     (hm : (Eq (h.At hp) ⋆ ArrSet h defExtractArrs vs ⋆ F hp h vs ⋆ R) m)
-    (hQ : ∀ (ok : Bool) (fuel' : BitVec 64) (scr' : List (BitVec 32)) (m' : Mem 64),
+    (hQ : ∀ (r : BitVec 64) (fuel' : BitVec 64) (scr' : List (BitVec 32)) (m' : Mem 64),
       let h' := h.set_fuel fuel'
       let vs' := { vs with scratch_buf := scr' }
       DefArrLensOk h' defExtractArrs vs' → TmkZeroArr vs'.tarjan_mark h.cur_vars.toNat →
       fuel'.toNat ≤ h.fuel.toNat →
+      (r = 0#64 ∨ r = 1#64) →
+      (r = 1#64 →
+        FidK6BufOk scr' ∧ scr'[fkhMaxV]? = some mv_s ∧ scr'[fkhOrigNc]? = some nc ∧
+        nc.toNat ≤ (scr'[fkhNc]?.getD 0#32).toNat ∧
+        scr'[fkhNv]? = vs.scratch_buf[fkhNv]?) →
       (∀ i < m8PosMask, scr'[i]? = scr0[i]?) →
       (∀ i, 4132 ≤ i → i < fidK6Base → scr'[i]? = scr0[i]?) →
-      (Eq (h'.At hp) ⋆ ArrSet h' defExtractArrs vs' ⋆ F hp h' vs' ⋆ R) m' → Q (ok, ()) m') :
+      (Eq (h'.At hp) ⋆ ArrSet h' defExtractArrs vs' ⋆ F hp h' vs' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X (fcWatchSolveExpr hp h.scratch_buf nc tick_lim o_cl_off o_cl_meta o_cl_aux o_arena)
       m := by
   have hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat := hlen .scratch_buf (by decide)
@@ -434,8 +455,8 @@ public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     rw [ho29]; exact fc_off_mul hmv_hi (by decide)
   have h33 : o_cl_meta.toNat = 4224 + 33 * mv_s.toNat := by
     rw [ho33]; exact fc_off_mul hmv_hi (by decide)
-  have h45 : o_arena.toNat = 4224 + 45 * mv_s.toNat := by
-    rw [ho45]; exact fc_off_mul hmv_hi (by decide)
+  have h47 : o_arena.toNat = 4224 + 47 * mv_s.toNat := by
+    rw [ho47]; exact fc_off_mul hmv_hi (by decide)
   have hnc_4mv : nc.toNat ≤ 4 * mv_s.toNat := by
     have := hok.2.2.2.2.1; rw [h4193, h4214] at this; exact this
   refine wp_loop_inv
@@ -443,8 +464,11 @@ public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       let vs1 := { vs with scratch_buf := scr1 }
       p.1.toNat ≤ nc.toNat ∧ scr1.length = vs.scratch_buf.length ∧
       FidK6BufOk scr1 ∧
-      (∀ idx < vs.scratch_buf.length, (idx < 4224 + 11 * mv_s.toNat ∨
-        4224 + 29 * mv_s.toNat ≤ idx) → scr1[idx]? = vs.scratch_buf[idx]?) ∧
+      (∀ idx < vs.scratch_buf.length,
+        (idx < 4224 + 11 * mv_s.toNat ∨
+          (4224 + 29 * mv_s.toNat ≤ idx ∧ idx < 4224 + 45 * mv_s.toNat) ∨
+          4224 + 47 * mv_s.toNat ≤ idx) →
+        scr1[idx]? = vs.scratch_buf[idx]?) ∧
       (Eq (h.At hp) ⋆ ArrSet h defExtractArrs vs1 ⋆ F hp h vs1 ⋆ R) m1)
     (μ := fun (p : BitVec 32 × Unit) _ => nc.toNat - p.1.toNat) ?_ ?_
   · intro J hJ
@@ -465,7 +489,7 @@ public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     have h4194_1 : scr1[fkhOrigNc]? = some nc := by
       rw [hag1 fkhOrigNc (by unfold fkhOrigNc m8MinCap at *; omega)
         (Or.inl (by unfold fkhOrigNc; omega)), h4194]
-    have hfit1 : 4224 + 45 * mv_s.toNat + (scr1[fkhAcap]?.getD 0#32).toNat ≤ scr1.length := by
+    have hfit1 : 4224 + 47 * mv_s.toNat + (scr1[fkhAcap]?.getD 0#32).toNat ≤ scr1.length := by
       have := hok1.2.2.1; rw [h4214_1] at this; exact this
     sym =>
       fsteps_nogrp
@@ -486,8 +510,11 @@ public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                 (fun _ m2 => ∃ scr2 : List (BitVec 32),
                   let vs2 := { vs with scratch_buf := scr2 }
                   scr2.length = vs.scratch_buf.length ∧ FidK6BufOk scr2 ∧
-                  (∀ idx < vs.scratch_buf.length, (idx < 4224 + 11 * mv_s.toNat ∨
-                    4224 + 29 * mv_s.toNat ≤ idx) → scr2[idx]? = vs.scratch_buf[idx]?) ∧
+                  (∀ idx < vs.scratch_buf.length,
+                    (idx < 4224 + 11 * mv_s.toNat ∨
+                      (4224 + 29 * mv_s.toNat ≤ idx ∧ idx < 4224 + 45 * mv_s.toNat) ∨
+                      4224 + 47 * mv_s.toNat ≤ idx) →
+                    scr2[idx]? = vs.scratch_buf[idx]?) ∧
                   (Eq (h.At hp) ⋆ ArrSet h defExtractArrs vs2 ⋆ F hp h vs2 ⋆ R) m2)
                 (fun _ _ m2 ⟨scr2, hlen2, hok2, hag2, hm2⟩ => by
                   rw [Blocks.get_here]
@@ -524,16 +551,16 @@ public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                         let off_p := scr1[4224 + 29 * mv_s.toNat + p.fst.toNat]
                         have hoff_le : off_p.toNat + 2 ≤ (scr1[fkhAcap]?.getD 0#32).toNat := by
                           dsimp only [off_p]; omega
-                        have ha45_0 : (o_arena + off_p).toNat =
-                            4224 + 45 * mv_s.toNat + off_p.toNat := by grind
-                        have ha45_1 : (o_arena + off_p + 1#32).toNat =
-                            4224 + 45 * mv_s.toNat + off_p.toNat + 1 := by grind
-                        have hi45_0 : (BitVec.setWidth 64 (o_arena + off_p) * 4#64).toNat / 4 =
-                            4224 + 45 * mv_s.toNat + off_p.toNat := by grind
-                        have hi45_1 : (BitVec.setWidth 64 (o_arena + off_p + 1#32) *
-                            4#64).toNat / 4 = 4224 + 45 * mv_s.toNat + off_p.toNat + 1 := by grind
-                        have hl45_0 : 4224 + 45 * mv_s.toNat + off_p.toNat < scr1.length := by omega
-                        have hl45_1 : 4224 + 45 * mv_s.toNat + off_p.toNat + 1 < scr1.length := by
+                        have ha47_0 : (o_arena + off_p).toNat =
+                            4224 + 47 * mv_s.toNat + off_p.toNat := by grind
+                        have ha47_1 : (o_arena + off_p + 1#32).toNat =
+                            4224 + 47 * mv_s.toNat + off_p.toNat + 1 := by grind
+                        have hi47_0 : (BitVec.setWidth 64 (o_arena + off_p) * 4#64).toNat / 4 =
+                            4224 + 47 * mv_s.toNat + off_p.toNat := by grind
+                        have hi47_1 : (BitVec.setWidth 64 (o_arena + off_p + 1#32) *
+                            4#64).toNat / 4 = 4224 + 47 * mv_s.toNat + off_p.toNat + 1 := by grind
+                        have hl47_0 : 4224 + 47 * mv_s.toNat + off_p.toNat < scr1.length := by omega
+                        have hl47_1 : 4224 + 47 * mv_s.toNat + off_p.toNat + 1 < scr1.length := by
                           omega
                         sym =>
                           fsteps_nogrp
@@ -545,8 +572,11 @@ public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                             dsimp only [vs1] at hlen2 hag12 hm2
                             have hmv_eq : mv_s.toNat = (scr1[fkhMaxV]?.getD 0#32).toNat := by
                               rw [h4214_1]; rfl
-                            have hag12' : ∀ idx < scr1.length, (idx < 4224 + 11 * mv_s.toNat ∨
-                                4224 + 29 * mv_s.toNat ≤ idx) → scr2[idx]? = scr1[idx]? := by
+                            have hag12' : ∀ idx < scr1.length,
+                                (idx < 4224 + 11 * mv_s.toNat ∨
+                                  (4224 + 29 * mv_s.toNat ≤ idx ∧ idx < 4224 + 45 * mv_s.toNat) ∨
+                                  4224 + 47 * mv_s.toNat ≤ idx) →
+                                scr2[idx]? = scr1[idx]? := by
                               simpa only [← hmv_eq] using hag12
                             have hok2 : FidK6BufOk scr2 :=
                               fc_bufOk_watch_frame hok1 hlen2 hmv_eq hag12'
@@ -562,7 +592,7 @@ public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           dsimp only [defKittenSolveCallSpecWith, vals, Arg.val]
           refine ⟨h, vs1, R, hlen_vs1, hok1, by rw [h4194_1, h4193_1]; exact Nat.le_refl _,
             hm1, ?_⟩
-          intro r scr2 fuel' m2 hok2 hlen2 hpre_s honc_s hmv_s hnc_s haux_s hfuel hm2
+          intro r scr2 fuel' m2 hok2 hlen2 hpre_s honc_s hmv_s hnc_s haux_s hnv_s hfuel hm2
           dsimp only [vs1] at hlen2 hpre_s honc_s hmv_s hnc_s haux_s hm2
           let h2 := h.set_fuel fuel'
           let vs2 : ArrVals := { vs with scratch_buf := scr2 }
@@ -580,7 +610,9 @@ public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                 (Or.inl (by unfold fidK6Base at h2; omega)), hpre1 i h1 h2]
           sym =>
             fsteps_nogrp
-            · ftactic => exact hQ false fuel' scr2 m2 hlen_vs2 htmk hfuel hpre0_2 hpre1_2 hm2
+            · ftactic =>
+                exact hQ 0#64 fuel' scr2 m2 hlen_vs2 htmk hfuel (Or.inl rfl)
+                  (fun h0 => absurd h0 (by decide)) hpre0_2 hpre1_2 hm2
             · ftactic =>
                 refine wp_call_of_spec _ _ (hCore _ _ _ X ?_)
                 dsimp only [defKittenCoreCallSpecWith, vals, Arg.val]
@@ -610,7 +642,7 @@ public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                     raw.toNat < 4096 ∧ (raw &&& 2047#32).toNat < 2001 := fun cid hcid => by
                   have hmv1_eq : (scr1[fkhMaxV]?.getD 0#32).toNat = mv_s.toNat := by
                     rw [h4214_1]; rfl
-                  have hfit2 : 4224 + 45 * mv_s.toNat ≤ scr2.length := by
+                  have hfit2 : 4224 + 47 * mv_s.toNat ≤ scr2.length := by
                     have := hok2.2.2.1; rw [hmv2] at this; dsimp only [Option.getD_some] at this
                     omega
                   have h1 : scr3[4224 + 37 * mv_s.toNat + cid]? =
@@ -622,7 +654,7 @@ public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                     simpa only [hmv1_eq] using hs
                   have h3 : scr1[4224 + 37 * mv_s.toNat + cid]? =
                       vs.scratch_buf[4224 + 37 * mv_s.toNat + cid]? :=
-                    hag1 _ (by omega) (Or.inr (by omega))
+                    hag1 _ (by omega) (Or.inr (Or.inl ⟨by omega, by omega⟩))
                   dsimp only; rw [h1, h2, h3]; exact haux cid hcid
                 let vs3 : ArrVals := { vs with scratch_buf := scr3 }
                 have hm3' : (Eq (h2.At hp) ⋆ ArrSet h2 defExtractArrs vs3 ⋆
@@ -633,7 +665,7 @@ public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                   have hsp2 : h2.scratch_buf = h.scratch_buf := rfl
                   rw [hsp2] at hm3'; framecalc
                 refine fc_core_bitmap_wp (by omega) hok3 hmv3 honc3 hnc3 ho33 ho37 haux3 hm3_c ?_
-                intro ok scr4 m4 hlen4 hlo4 hhi4 hm4
+                intro r scr4 m4 hr_eq hlen4 hlo4 hhi4 hm4
                 have hlen4_cap : scr4.length = h.scratch_cap.toNat := by rw [hlen4, hlen3_cap]
                 let vs4 : ArrVals := { vs with scratch_buf := scr4 }
                 have hm4_f : (Eq (h2.At hp) ⋆ ArrSet h2 defExtractArrs vs4 ⋆
@@ -652,7 +684,34 @@ public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                   have hm4'' : (F hp h2 vs4 ⋆ (Eq (h2.At hp) ⋆ array (t := i32) h.scratch_buf scr4 ⋆
                       ArrSet h2 extractNonScrArrs vs3 ⋆ R)) m4 := sep_mono hF4 (by framecalc)
                   framecalc
-                refine hQ ok fuel' scr4 m4 (defArrLensOk_set_scr hlen hlen4_cap) htmk hfuel
+                have hmv4 : scr4[fkhMaxV]? = some mv_s := by
+                  rw [hhi4 fkhMaxV (by decide), hmv3]
+                have honc4 : scr4[fkhOrigNc]? = some nc := by
+                  rw [hhi4 fkhOrigNc (by decide), honc3]
+                have hnc4 : nc.toNat ≤ (scr4[fkhNc]?.getD 0#32).toNat := by
+                  rw [hhi4 fkhNc (by decide)]; exact hnc3
+                have hnv4 : scr4[fkhNv]? = vs.scratch_buf[fkhNv]? := by
+                  rw [hhi4 fkhNv (by decide),
+                    hag23' fkhNv (by unfold fkhNv; unfold m8MinCap at hcap; omega)
+                      (Or.inl (by unfold fkhNv; omega)),
+                    hnv_s,
+                    hag1 fkhNv (by unfold fkhNv; unfold m8MinCap at hcap; omega)
+                      (Or.inl (by unfold fkhNv; omega))]
+                have hok4 : FidK6BufOk scr4 := by
+                  refine fidK6BufOk_of_pres hok3 hlen4
+                    (hhi4 fkhMaxV (by decide)) (hhi4 fkhNc (by decide))
+                    (hhi4 fkhAlen (by decide)) (hhi4 fkhAcap (by decide)) fun cid _ => ?_
+                  have hmv_ge : (scr3[fkhMaxV]?.getD 0#32).toNat = mv_s.toNat := by rw [hmv3]; rfl
+                  dsimp only
+                  rw [hmv_ge]
+                  exact ⟨hhi4 (4224 + 29 * mv_s.toNat + cid) (by omega),
+                    congrArg (· &&& 0xFFFF#32) (congrArg (Option.getD · 0#32)
+                      (hhi4 (4224 + 33 * mv_s.toNat + cid) (by omega))),
+                    congrArg (· &&& 0x40000000#32) (congrArg (Option.getD · 0#32)
+                      (hhi4 (4224 + 33 * mv_s.toNat + cid) (by omega))),
+                    hhi4 (4224 + 37 * mv_s.toNat + cid) (by omega)⟩
+                refine hQ r fuel' scr4 m4 (defArrLensOk_set_scr hlen hlen4_cap) htmk hfuel hr_eq
+                  (fun _ => ⟨hok4, hmv4, honc4, hnc4, hnv4⟩)
                   ?_ ?_ hm4_f
                 · intro i hi
                   rw [hlo4 i hi,
@@ -665,29 +724,29 @@ public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
 
 /-! ## 3. Full Post-Loop Driver -/
 
-private theorem fc_init_guards_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
+private theorem fc_init_guards_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {triv_unit nv nc : BitVec 32} {abort : Bool}
-    {K_triv K_solve : Expr Val Cont [Ty.bool]} {m : Mem 64}
+    {K_triv K_solve : Expr Val Cont [i64]} {m : Mem 64}
     (hTriv : triv_unit ≠ 4294967295#32 → wp Γ Q X K_triv m)
-    (hRetFalse : Q (false, ()) m)
-    (hSolve : wp Γ Q X K_solve m) :
+    (hRetZero : Q (0#64, ()) m)
+    (hSolve : nv ≠ 0#32 → wp Γ Q X K_solve m) :
     wp Γ Q X
       (Expr.let_ (Op.mk (OpCode.cmp .ne i32 .bool rfl)
         (Arg.var triv_unit, Arg.imm 4294967295, ())) fun p_73 =>
       Expr.jnz (Arg.var p_73.fst) K_triv
-        (Expr.jnz (Arg.var abort) (Expr.ret (Arg.imm false, ()))
+        (Expr.jnz (Arg.var abort) (Expr.ret (Arg.imm (t := i64) 0, ()))
           (Expr.let_ (Op.mk (OpCode.cmp .eq i32 .bool rfl) (Arg.var nv, Arg.imm 0, ()))
             fun p_74 =>
-          Expr.jnz (Arg.var p_74.fst) (Expr.ret (Arg.imm false, ()))
+          Expr.jnz (Arg.var p_74.fst) (Expr.ret (Arg.imm (t := i64) 0, ()))
             (Expr.let_ (Op.mk (OpCode.cmp .ult i32 .bool rfl) (Arg.var nc, Arg.imm 2, ()))
               fun p_75 =>
-            Expr.jnz (Arg.var p_75.fst) (Expr.ret (Arg.imm false, ())) K_solve)))) m := by
+            Expr.jnz (Arg.var p_75.fst) (Expr.ret (Arg.imm (t := i64) 0, ())) K_solve)))) m := by
   sym =>
     fsteps_nogrp
     · ftactic => exact hTriv (by assumption)
-    · ftactic => exact hSolve
+    · ftactic => exact hSolve (by assumption)
 
-public theorem fc_init_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
+public theorem fc_init_solve_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop}
     (hOps : DefExtractFrameOps F)
     (hWatch : Γ.Has "kissat_def_kitten_watch" (defKittenWatchCallSpecWith F))
@@ -696,18 +755,19 @@ public theorem fc_init_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     {tmp wsort tmk scr : List (BitVec 32)}
     {mv_s mv4 mv2 o_rsn o_qprev o_qnext o_qst o_flags o_vals o_whead
-      o_cl_off o_cl_meta o_cl_aux o_arena acap_s nv nc alen n_units triv_unit tick_lim : BitVec 32}
+      o_cl_off o_cl_meta o_cl_aux o_wtail o_arena acap_s nv nc alen n_units triv_unit tick_lim :
+      BitVec 32}
     {abort : Bool}
     (hb : DefHdrBounds h) (hlen0 : DefArrLensOk h defExtractArrs vs)
     (hcap : m8MinCap ≤ h.scratch_cap.toNat)
     (hmv_lo : 256 ≤ mv_s.toNat) (hmv_hi : mv_s.toNat ≤ 8192)
-    (hacap : 4224 + 45 * mv_s.toNat + acap_s.toNat ≤ h.scratch_cap.toNat)
+    (hacap : 4224 + 47 * mv_s.toNat + acap_s.toNat ≤ h.scratch_cap.toNat)
     (ho1 : o_rsn = 4224#32 + mv_s) (ho2 : o_qprev = 4224#32 + 2#32 * mv_s)
     (ho3 : o_qnext = 4224#32 + 3#32 * mv_s) (ho4 : o_qst = 4224#32 + 4#32 * mv_s)
     (ho6 : o_flags = 4224#32 + 6#32 * mv_s) (ho9 : o_vals = 4224#32 + 9#32 * mv_s)
     (ho11 : o_whead = 4224#32 + 11#32 * mv_s) (ho29 : o_cl_off = 4224#32 + 29#32 * mv_s)
     (ho33 : o_cl_meta = 4224#32 + 33#32 * mv_s) (ho37 : o_cl_aux = 4224#32 + 37#32 * mv_s)
-    (ho45 : o_arena = 4224#32 + 45#32 * mv_s)
+    (ho45 : o_wtail = 4224#32 + 45#32 * mv_s) (ho47 : o_arena = 4224#32 + 47#32 * mv_s)
     (htmp : tmp.length = h.max_vars.toNat) (hwsort : wsort.length = 2 * h.max_vars.toNat)
     (htmk : tmk.length = 2 * h.max_vars.toNat) (hscr : scr.length = h.scratch_cap.toNat)
     (hnv_le : nv.toNat ≤ mv_s.toNat) (hnc_le : nc.toNat ≤ 2 * mv_s.toNat)
@@ -721,31 +781,39 @@ public theorem fc_init_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.arena vs.arena ⋆
       array (t := i32) h.wsort wsort ⋆ array (t := i32) h.tarjan_mark tmk ⋆
       array (t := i32) h.scratch_buf scr ⋆ F hp h vs ⋆ R) m)
-    (hQ : ∀ (ok : Bool) (fuel' : BitVec 64)
+    (hQ : ∀ (r : BitVec 64) (fuel' : BitVec 64)
       (tmp' wsort' tmk' scr' : List (BitVec 32)) (m' : Mem 64),
       let h' := h.set_fuel fuel'
       let vs' :=
         { vs with tmp_lits := tmp', wsort := wsort', tarjan_mark := tmk', scratch_buf := scr' }
       DefArrLensOk h' defExtractArrs vs' → TmkZeroArr tmk' h.cur_vars.toNat →
       fuel'.toNat ≤ h.fuel.toNat →
+      (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
+      (r = 1#64 →
+        let mv := (scr'[fkhMaxV]?.getD 0#32).toNat
+        FidK6BufOk scr' ∧
+        0 < (scr'[fkhNv]?.getD 0#32).toNat ∧
+        (scr'[fkhNv]?.getD 0#32).toNat ≤ mv ∧
+        (scr'[fkhOrigNc]?.getD 0#32).toNat ≤ 2 * mv ∧
+        (scr'[fkhOrigNc]?.getD 0#32).toNat ≤ (scr'[fkhNc]?.getD 0#32).toNat) →
       (∀ i < m8PosMask, scr'[i]? = vs.scratch_buf[i]?) →
       (∀ i, 4132 ≤ i → i < fidK6Base → scr'[i]? = vs.scratch_buf[i]?) →
-      (Eq (h'.At hp) ⋆ ArrSet h' defExtractArrs vs' ⋆ F hp h' vs' ⋆ R) m' → Q (ok, ()) m') :
+      (Eq (h'.At hp) ⋆ ArrSet h' defExtractArrs vs' ⋆ F hp h' vs' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X
       (fcTmkClearExpr h.wsort h.tarjan_mark nv
         (Expr.let_ (Op.mk (OpCode.cmp .ne i32 .bool rfl)
           (Arg.var triv_unit, Arg.imm 4294967295, ())) fun p_73 =>
         Expr.jnz (Arg.var p_73.fst) (fcTrivUnitExpr h.scratch_buf triv_unit)
-          (Expr.jnz (Arg.var abort) (Expr.ret (Arg.imm false, ()))
+          (Expr.jnz (Arg.var abort) (Expr.ret (Arg.imm (t := i64) 0, ()))
             (Expr.let_ (Op.mk (OpCode.cmp .eq i32 .bool rfl) (Arg.var nv, Arg.imm 0, ()))
               fun p_74 =>
-            Expr.jnz (Arg.var p_74.fst) (Expr.ret (Arg.imm false, ()))
+            Expr.jnz (Arg.var p_74.fst) (Expr.ret (Arg.imm (t := i64) 0, ()))
               (Expr.let_ (Op.mk (OpCode.cmp .ult i32 .bool rfl) (Arg.var nc, Arg.imm 2, ()))
                 fun p_75 =>
-              Expr.jnz (Arg.var p_75.fst) (Expr.ret (Arg.imm false, ()))
+              Expr.jnz (Arg.var p_75.fst) (Expr.ret (Arg.imm (t := i64) 0, ()))
                 (fcScalarsExpr h.scratch_buf mv_s mv4 mv2 acap_s nv nc alen n_units tick_lim
                   (fcInitVarsExpr h.scratch_buf nv o_rsn o_qprev o_qnext o_qst o_flags
-                    (fcInitLitsExpr h.scratch_buf nv o_vals o_whead
+                    (fcInitLitsExpr h.scratch_buf nv o_vals o_whead o_wtail
                       (fcWatchSolveExpr hp h.scratch_buf nc tick_lim
                         o_cl_off o_cl_meta o_cl_aux o_arena))))))))) m := by
   have hcur_le := hb.cur_vars_le
@@ -794,26 +862,33 @@ public theorem fc_init_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
   have hlen_w : DefArrLensOk h defExtractArrs
       { vs with tmp_lits := tmp, wsort := wsort, tarjan_mark := tmk1, scratch_buf := scr } :=
     defArrLensOk_set_extract_work hlen0 htmp hwsort htmk1_mv hscr
-  have hSolveBranch :
+  have hSolveBranch : nv ≠ 0#32 →
       wp Γ Q X (fcScalarsExpr h.scratch_buf mv_s mv4 mv2 acap_s nv nc alen n_units tick_lim
         (fcInitVarsExpr h.scratch_buf nv o_rsn o_qprev o_qnext o_qst o_flags
-          (fcInitLitsExpr h.scratch_buf nv o_vals o_whead
+          (fcInitLitsExpr h.scratch_buf nv o_vals o_whead o_wtail
             (fcWatchSolveExpr hp h.scratch_buf nc tick_lim
-              o_cl_off o_cl_meta o_cl_aux o_arena)))) m1 := by
+              o_cl_off o_cl_meta o_cl_aux o_arena)))) m1 := fun hnv_nz => by
     refine fc_scalars_wp (by omega) hp1_m ?_
-    intro scr_sc m_sc hlen_sc hpre_sc hhi_sc h4193_sc h4194_sc h4206_sc h4207_sc h4214_sc hm_sc
+    intro scr_sc m_sc hlen_sc hpre_sc hhi_sc h4192_sc h4193_sc h4194_sc h4206_sc h4207_sc
+      h4214_sc hm_sc
     refine fc_init_vars_wp hmv_hi (by omega) hnv_le ho1 ho2 ho3 ho4 ho6 hm_sc ?_
     intro scr_v m_v hlen_v hag_v hm_v
-    refine fc_init_lits_wp hmv_hi (by omega) (by omega) hnv_le ho9 ho11 hm_v ?_
+    refine fc_init_lits_wp hmv_hi (by omega) (by omega) hnv_le ho9 ho11 ho45 hm_v ?_
     intro scr_l m_l hlen_l hag_l hm_l
     have hlen_l_cap : scr_l.length = h.scratch_cap.toNat := by
       rw [hlen_l, hlen_v, hlen_sc, hscr]
-    have hag_top : ∀ idx, 4224 + 29 * mv_s.toNat ≤ idx → idx < scr.length →
+    have hag_top : ∀ idx, 4224 + 29 * mv_s.toNat ≤ idx → idx < 4224 + 41 * mv_s.toNat →
         scr_l[idx]? = scr[idx]? := fun idx h1 h2 => by
-      rw [hag_l idx (by omega) (Or.inr h1), hag_v idx (by omega) (Or.inr (by omega)),
-        hhi_sc idx (by omega)]
+      rw [hag_l idx (by omega) (Or.inr (Or.inl ⟨h1, by omega⟩)),
+        hag_v idx (by omega) (Or.inr (by omega)), hhi_sc idx (by omega)]
     have hcls_l : FcClsOk mv_s.toNat nc.toNat alen.toNat n_units.toNat scr_l :=
-      fc_clsOk_frame hcls fun idx h1 h2 => hag_top idx (by omega) (by omega)
+      fc_clsOk_frame hcls fun idx h1 h2 => hag_top idx h1 h2
+    have h4192_l : scr_l[fkhNv]? = some nv := by
+      rw [hag_l fkhNv (by unfold fkhNv; unfold m8MinCap at hcap; omega)
+          (Or.inl (by unfold fkhNv; omega)),
+        hag_v fkhNv (by unfold fkhNv; unfold m8MinCap at hcap; omega)
+          (Or.inl (by unfold fkhNv; omega)),
+        h4192_sc]
     have h4193_l : scr_l[fkhNc]? = some nc := by
       rw [hag_l fkhNc (by unfold fkhNc; unfold m8MinCap at hcap; omega)
           (Or.inl (by unfold fkhNc; omega)),
@@ -867,21 +942,31 @@ public theorem fc_init_solve_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       exact ⟨hc'.2.2.1, hc'.2.2.2⟩
     exact fc_watch_solve_wp hOps hWatch hSolve hCore
       (defArrLensOk_set_extract_work hlen0 htmp hwsort htmk1_mv hlen_l_cap)
-      hcap htmk1_z hmv_lo hmv_hi ho29 ho33 ho37 ho45 hok_l
+      hcap htmk1_z hmv_lo hmv_hi ho29 ho33 ho37 ho47 hok_l
       h4193_l h4194_l h4214_l haux_l hpre0_l hpre1_l (hpack scr_l m_l hlen_l_cap hm_l)
-      (fun ok fuel' scr' m' hl' ht' hf' hp0' hp1' hm' =>
-        hQ ok fuel' tmp wsort tmk1 scr' m' hl' ht' hf' hp0' hp1' hm')
+      (fun r fuel' scr' m' hl' ht' hf' hr_eq h1_eq hp0' hp1' hm' =>
+        hQ r fuel' tmp wsort tmk1 scr' m' hl' ht' hf'
+          (by rcases hr_eq with rfl | rfl <;> simp)
+          (fun hr1 => by
+            obtain ⟨hok', hmv', honc', hnc', hnv'⟩ := h1_eq hr1
+            dsimp only
+            rw [hmv', honc', hnv', h4192_l, Option.getD_some, Option.getD_some]
+            have hnv_pos : 0 < nv.toNat := by grind
+            exact ⟨hok', hnv_pos, hnv_le, hnc_le, hnc'⟩)
+          hp0' hp1' hm')
   refine fc_init_guards_wp (fun hne => ?_) ?_ hSolveBranch
   · refine fc_triv_unit_wp (by omega) hscr_lt (htriv hne) hp1_m ?_
     intro scr' m' hlen' hlo' hhi' hm'
     have hlen'_cap : scr'.length = h.scratch_cap.toNat := by rw [hlen', hscr]
-    exact hQ true h.fuel tmp wsort tmk1 scr' m'
+    exact hQ 2#64 h.fuel tmp wsort tmk1 scr' m'
       (defArrLensOk_set_extract_work hlen0 htmp hwsort htmk1_mv hlen'_cap)
-      htmk1_z (Nat.le_refl _)
+      htmk1_z (Nat.le_refl _) (Or.inr (Or.inr rfl))
+      (fun h1 => absurd h1 (by decide))
       (fun i hi => by rw [hlo' i hi, hpre0 i hi])
       (fun i h1 h2 => by rw [hhi' i h1, hpre1 i h1 h2])
       (hpack scr' m' hlen'_cap hm')
-  · exact hQ false h.fuel tmp wsort tmk1 scr m1 hlen_w htmk1_z (Nat.le_refl _)
+  · exact hQ 0#64 h.fuel tmp wsort tmk1 scr m1 hlen_w htmk1_z (Nat.le_refl _)
+      (Or.inl rfl) (fun h1 => absurd h1 (by decide))
       hpre0 hpre1 (hpack scr m1 hscr hp1_m)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

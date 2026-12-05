@@ -69,7 +69,7 @@ public theorem kissat_def_kitten_solve_wp_framed (Γ : Env) (P : SolveFrame)
       (Eq ((h.set_fuel fl).At hp) ⋆ array (t := i32) h.scratch_buf scrf ⋆ Fr ⋆ R) mf →
       Q (r, ()) mf := fun r fl scrf mf hkf hfl hmf =>
     hQ r scrf fl mf hkf.1 hkf.2.1 hkf.2.2.1 hkf.2.2.2.1 hkf.2.2.2.2.1
-      hkf.2.2.2.2.2.1 hkf.2.2.2.2.2.2 hfl hmf
+      hkf.2.2.2.2.2.1 hkf.2.2.2.2.2.2.1 hkf.2.2.2.2.2.2.2 hfl hmf
   have hfin0 : ∀ (r : BitVec 64) (scrf : List (BitVec 32)) (mf : Mem 64),
       FidSolveInv scr0 (scr0[fkhMaxV]?.getD 0#32).toNat (scr0[fkhOrigNc]?.getD 0#32).toNat scrf →
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrf ⋆ Fr ⋆ R) mf →
@@ -132,7 +132,7 @@ public theorem kissat_def_kitten_solve_wp_framed (Γ : Env) (P : SolveFrame)
           have hnuni_le : nuni.toNat ≤ 2 * mv.toNat := by
             have : ¬ (mv <<< 1#32).toNat < nuni.toNat := by assumption
             omega
-          have hfit2 : 4224 + 45 * mv.toNat + acap.toNat ≤ scr0.length := by
+          have hfit2 : 4224 + 47 * mv.toNat + acap.toNat ≤ scr0.length := by
             have hf := hstep2.1.1.2.2.1
             have hmv2 := hstep2.1.2.2.2.2.1
             have hac2 := fa2_list_getElem?_getD_eq (hl2 ▸ (by omega : 4207 < scr0.length))

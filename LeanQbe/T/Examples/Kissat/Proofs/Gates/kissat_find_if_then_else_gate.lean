@@ -27,50 +27,14 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Gates
 open LeanQbe.T.Examples.Kissat.Src.Gates
 
-/-- Framed FrameCalc WP proof for `kissat_find_if_then_else_gate`. -/
-public theorem kissat_find_if_then_else_gate_wp_framed (Γ : Env)
-    (hp : BitVec 64) (v np nn : BitVec 32) (m0 : Mem 64) (Q : Post [.bool]) (X : XPost)
-    (h : FullHdr) (ar : List (BitVec 32)) (vals : List (BitVec 8)) (scr : List (BitVec 32))
-    (R : Mem 64 → Prop)
-    (hm0 : (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
-      array (t := i32) h.scratch_buf scr ⋆ R) m0)
-    (hFindIteSide : ∀ (neg : Bool) (scr_c : List (BitVec 32)) (m_c : Mem 64)
-      (Qc : Post [.bool]) (Xc : XPost),
-      ScrFrame scr scr_c 4002 4138 →
-      (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
-        array (t := i32) h.scratch_buf scr_c ⋆ R) m_c →
-      (∀ (ok : Bool) (scr' : List (BitVec 32)) (m' : Mem 64),
-        ScrFrame scr_c scr' 4002 4138 →
-        (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
-          array (t := i32) h.scratch_buf scr' ⋆ R) m' →
-        Qc (ok, ()) m') →
-      Γ "kissat_find_ite_gate_side" [i64, i32, i32, i32, .bool] [.bool]
-        (hp, v, np, nn, neg, ()) m_c Qc Xc)
-    (hQ : ∀ (ok : Bool) (scr' : List (BitVec 32)) (m' : Mem 64),
-      ScrFrame scr scr' gatesM8Ite.winLo gatesM8Ite.winHi →
-      (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
-        array (t := i32) h.scratch_buf scr' ⋆ R) m' →
-      Q (ok, ()) m') :
-    Func.wp Γ kissat_find_if_then_else_gate_body (hp, v, np, nn, ()) m0 Q X := by
-  unfold Func.wp kissat_find_if_then_else_gate_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine wp_call_of_spec _ _
-        (hFindIteSide false scr m0 _ X (scrFrame_refl scr _ _) hm0 ?_)
-      intro ok1 scr1 m1 hf1 hm1
-      sym =>
-        fsteps_nogrp
-        · ftactic => exact hQ true scr1 m1 hf1 hm1
-        · ftactic =>
-            refine wp_call_of_spec _ _ (hFindIteSide true scr1 m1 _ X hf1 hm1 ?_)
-            intro ok2 scr2 m2 hf2 hm2
-            sym =>
-              fsteps_nogrp
-              ftactic => exact hQ ok2 scr2 m2 (scrFrame_trans hf1 hf2) hm2
+private theorem gatesBveHdrRel_ite {h h' : FullHdr} (hr : GatesBveHdrRel h h') :
+    h'.cur_vars = h.cur_vars ∧ h'.wlen = h.wlen ∧ h'.scratch_cap = h.scratch_cap := by
+  rcases hr with ⟨ag, ni, nr, rfl⟩
+  exact ⟨rfl, rfl, rfl⟩
 
 /-- Canonical FrameCalc WP proof for `kissat_find_if_then_else_gate`. -/
 public theorem kissat_find_if_then_else_gate_wp (Γ : Env)
@@ -78,26 +42,79 @@ public theorem kissat_find_if_then_else_gate_wp (Γ : Env)
     ∀ a m Q X, findIfThenElseGateSpec a m Q X →
       Func.wp Γ kissat_find_if_then_else_gate_body a m Q X := by
   rintro ⟨hp, v, np, nn, ⟨⟩⟩ m0 Q X
-    ⟨h, ar, scr, vals, nv, R, hvals, hnv, hv, hscr, hnp, hnn, hp_ok, hn_ok, hm0, hQ⟩
-  have hscr_ge : 16384 ≤ scr.length := hscr
-  have hnp_le : np.toNat ≤ 2001 := hnp
-  have hnn_le : nn.toNat ≤ 2001 := hnn
-  exact kissat_find_if_then_else_gate_wp_framed Γ hp v np nn m0 Q X h ar vals scr R hm0
-    (fun neg scr_c m_c Qc Xc hf hm_c hQc =>
-      hSide (hp, v, np, nn, neg, ()) m_c Qc Xc
-        ⟨h, ar, scr_c, vals, nv, R, hvals, hnv, hv, by rw [hf.1]; exact hscr_ge, hnp_le, hnn_le,
-          fun i hi => by
-            rw [getElem?_getD_eq scr_c (by have := hf.1; omega),
-              scrFrame_getElem hf (by omega) (Or.inl (by change i < 4002; omega)),
-              ← getElem?_getD_eq scr (by omega)]
-            exact hp_ok i hi,
-          fun j hj => by
-            change GateEntryOk ar nv (scr_c[2001 + j]?.getD 0#32)
-            rw [getElem?_getD_eq scr_c (by have := hf.1; omega),
-              scrFrame_getElem hf (by omega) (Or.inl (by change 2001 + j < 4002; omega)),
-              ← getElem?_getD_eq scr (by omega)]
-            exact hn_ok j hj,
-          hm_c, hQc⟩)
-    hQ
+    ⟨h, vs, R, hb, hcap, hlen, hlay, hv, hnp, hnn, hp_ok, hn_ok, hhidx, hm0, hQ⟩
+  unfold Func.wp kissat_find_if_then_else_gate_body
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      refine wp_call_of_spec _ _
+        (hSide (hp, v, np, nn, false, ()) m0 _ X
+          ⟨h, vs, R, hb, hcap, hlen, hlay, hv, hnp, hnn,
+            fun i hi => gateEntryOk_to_hdr (hp_ok i hi),
+            fun j hj => gateEntryOk_to_hdr (hn_ok j hj), hhidx, hm0, ?_⟩)
+      intro ok1 h1 vs1 m1 hrel1 hlen1 hval1 hwv1 hws1 hqs1 hsc1 hfl1 hgarb1 hfr1 hhidx1 hm1
+      sym =>
+        fsteps_nogrp
+        · ftactic =>
+            exact hQ true h1 vs1 m1 hrel1 hlen1 hval1 hwv1 hws1 hqs1 hsc1
+              hfl1 hgarb1 hfr1 hhidx1 hm1
+        · ftactic =>
+            have hf1 := gatesBveHdrRel_ite hrel1
+            have hscr0 : vs.scratch_buf.length = h.scratch_cap.toNat :=
+              hlen .scratch_buf (by decide)
+            have h16 : 16384 ≤ vs.scratch_buf.length := by
+              rw [hscr0]; exact hcap
+            have hcap1 : gatesM8Ite.capMin ≤ h1.scratch_cap.toNat := by
+              rw [hf1.2.2]; exact hcap
+            have hlay1 : WatchStackLayout h1.cur_vars.toNat h1.wlen.toNat
+                vs1.watch_vec vs1.watch_stk := by
+              rw [hf1.1, hf1.2.1, hwv1, hws1]; exact hlay
+            have hv1 : v.toNat < h1.cur_vars.toNat := by rw [hf1.1]; exact hv
+            have hp1_ok : ∀ i < np.toNat,
+                GateHdrEntryOk vs1.arena (vs1.scratch_buf[i]?.getD 0#32) := by
+              intro i hi
+              have hi4 : i < 4002 := by dsimp [gatesM8Ite] at hnp; omega
+              rw [hfr1.2 i (by omega) (Or.inl hi4)]
+              exact gateHdrEntryOk_garb hgarb1 (gateEntryOk_to_hdr (hp_ok i hi))
+            have hn1_ok : ∀ j < nn.toNat,
+                GateHdrEntryOk vs1.arena
+                  (vs1.scratch_buf[gatesM8Ite.half + j]?.getD 0#32) := by
+              intro j hj
+              have hj4 : gatesM8Ite.half + j < 4002 := by dsimp [gatesM8Ite] at hnn ⊢; omega
+              rw [hfr1.2 (gatesM8Ite.half + j) (by omega) (Or.inl hj4)]
+              exact gateHdrEntryOk_garb hgarb1 (gateEntryOk_to_hdr (hn_ok j hj))
+            have hhidx1' : (vs1.scratch_buf[bveHeapIdx h1]?.getD 0#32).toNat ≤
+                h1.cur_vars.toNat := by
+              rw [bveHeapIdx_eq_of_hdrRel hrel1, hf1.1]; exact hhidx1
+            refine wp_call_of_spec _ _
+              (hSide (hp, v, np, nn, true, ()) m1 _ X
+                ⟨h1, vs1, R, gatesBveHdrRel_bounds hb hrel1, hcap1, hlen1, hlay1, hv1,
+                  hnp, hnn, hp1_ok, hn1_ok, hhidx1', hm1, ?_⟩)
+            intro ok2 h2 vs2 m2 hrel2 hlen2 hval2 hwv2 hws2 hqs2 hsc2 hfl2 hgarb2 hfr2
+              hhidx2 hm2
+            have hgarb2_m : GateClausesMarkedGarb
+                (ScrMaskNonBinBoth vs.scratch_buf np.toNat nn.toNat) vs1.arena vs2.arena := by
+              refine gateClausesMarkedGarb_mono hgarb2 fun cr hcr => ?_
+              rcases hcr with ⟨i, hi, hnb, hcri⟩ | ⟨j, hj, hnb, hcrj⟩
+              · have hi4 : i < 4002 := by dsimp [gatesM8Ite] at hnp; omega
+                have heq := hfr1.2 i (by omega) (Or.inl hi4)
+                rw [Nat.zero_add] at hnb hcri
+                rw [heq] at hnb hcri
+                exact Or.inl ⟨i, hi, by simpa using hnb, by simpa using hcri⟩
+              · have hj4 : gatesM8.half + j < 4002 := by dsimp [gatesM8Ite, gatesM8] at hnn ⊢; omega
+                have heq := hfr1.2 (gatesM8.half + j) (by omega) (Or.inl hj4)
+                change vs1.scratch_buf[gatesM8.half + j]? = vs.scratch_buf[gatesM8.half + j]? at heq
+                rw [heq] at hnb hcrj
+                exact Or.inr ⟨j, hj, hnb, hcrj⟩
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                exact hQ ok2 h2 vs2 m2 (gatesBveHdrRel_trans hrel1 hrel2) hlen2
+                  (hval2.trans hval1) (hwv2.trans hwv1) (hws2.trans hws1)
+                  (hqs2.trans hqs1) (hsc2.trans hsc1)
+                  (bveFlagsRel_trans hfl1 (hval1 ▸ hfl2))
+                  (gateClausesMarkedGarb_trans hgarb1 hgarb2_m)
+                  (scrFrame_trans hfr1 hfr2)
+                  (by rw [← bveHeapIdx_eq_of_hdrRel hrel1, ← hf1.1]; exact hhidx2) hm2
 
 end LeanQbe.T.Examples.Kissat.Proofs.Gates

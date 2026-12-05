@@ -219,7 +219,7 @@ bool kitten_add_clause(FullHdr *h, u32 *lits, u32 sz) {
     return true;
   }
   u32 nc = k[K6H_NC]; u32 off = k[K6H_ALEN];
-  if (nc >= mc || off + sz > k[K6H_ACAP]) { return false; }
+  if (nc >= mc || sz > K6_CL_SZ_MASK || off + sz > k[K6H_ACAP]) { return false; }
   u32 *cl_off = k + (32u + 12u * mv + (mv >> 1) + (mc << 2));
   u32 *cl_sz = cl_off + mc;
   u32 *arena = cl_sz + mc + 3u * mv;
@@ -772,9 +772,6 @@ u64 kitten_solve(FullHdr *h, u64 tick_lim) {
       if (!kitten_analyze(k, confl)) { h->fuel = fuel; k[K6H_STATUS] = 0u; return 0ULL; }
       confl = kitten_propagate(k);
       continue;
-    }
-    if (k[K6H_LVL] == 0u && k[K6H_TRL_END] > 0u) {
-      k[K6H_TRL_END] = 0u; k[K6H_PROP] = 0u;
     }
     u32 dec_lit = 0xFFFFFFFFu;
     while (k[K6H_LVL] < na) {

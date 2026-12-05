@@ -303,8 +303,8 @@ public theorem kittenInv_cast {L : KittenLayout} {P : (Nat → Bool) → Prop} {
     (by rw [h2]; exact kittenClausesOk_cast hinv.clauses h1 h2 h3 h4 h5 h6 h7 h8 h9 h17 h22 h23 h24
           h_nkl h_nana h_fl h_ht h_un),
     ?_, kittenBaseAssignOk_cast hinv.assign h5 h12 h11 h13 h18 h16 h10 h14 h15, ?_⟩
-  · obtain ⟨ch, hch1, hch2, hch3, hch4⟩ := hinv.watches
-    refine ⟨ch, h5 ▸ hch1, hch2,
+  · obtain ⟨ch, ws, hch1, hch2, hws, hch3, hch4⟩ := hinv.watches
+    refine ⟨ch, ws, h5 ▸ hch1, hch2, h6 ▸ hws,
       fun l hl => by rw [h5] at hl; rw [h20, h19, h_wt]; exact hch3 l hl,
       fun l hl w hw => by
         rw [h5] at hl

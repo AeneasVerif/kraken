@@ -23,7 +23,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
 attribute [local grind =] KittenSub.oLvl KittenSub.oRsn KittenSub.oQPrev KittenSub.oQNext
   KittenSub.oQStamp KittenSub.oTrl KittenSub.oFlags KittenSub.oAna KittenSub.oKl
   KittenSub.oVals KittenSub.oWHead KittenSub.oWLink KittenSub.oClOff KittenSub.oClSz
-  KittenSub.oArena
+  KittenSub.oWTail KittenSub.oUnits KittenSub.oArena
 
 public theorem k1_ptr_lvl (kPtr : BitVec 64) {E : KittenSub} :
     kPtr + BitVec.setWidth 64 (32 : BitVec 32) * 4 = kPtr + BitVec.ofNat 64 (4 * E.oLvl) := by
@@ -100,10 +100,22 @@ public theorem k1_ptr_clsz_step (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid
       kPtr + BitVec.ofNat 64 (4 * E.oClSz) := by
   grind [kittenSub_effV_bounds, kittenSub_maxCl_bounds, kittenSub_mc32_toNat]
 
-public theorem k1_ptr_arena_step (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
+public theorem k1_ptr_wtail_step (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
     (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) + BitVec.setWidth 64 E.mc32 * 4 =
-      kPtr + BitVec.ofNat 64 (4 * E.oArena) := by
+      kPtr + BitVec.ofNat 64 (4 * E.oWTail) := by
   grind [kittenSub_effV_bounds, kittenSub_maxCl_bounds, kittenSub_mc32_toNat]
+
+public theorem k1_ptr_units_step (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
+    (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) + BitVec.setWidth 64 E.mc32 * 4 +
+        BitVec.setWidth 64 (E.mv32 <<< (1 : Nat)) * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oUnits) := by
+  grind [kittenSub_effV_bounds, kittenSub_maxCl_bounds, kittenSub_mv32_toNat, kittenSub_mc32_toNat]
+
+public theorem k1_ptr_arena_step (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
+    (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) + BitVec.setWidth 64 E.mc32 * 4 +
+        BitVec.setWidth 64 ((3 : BitVec 32) * E.mv32) * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oArena) := by
+  grind [kittenSub_effV_bounds, kittenSub_maxCl_bounds, kittenSub_mv32_toNat, kittenSub_mc32_toNat]
 
 public theorem k1_ptr_rsn_of_lvl (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
     (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) + BitVec.setWidth 64 E.mv32 * 4 =

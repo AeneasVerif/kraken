@@ -51,11 +51,13 @@ public structure K1BtUnchanged (ks st : KittenState) : Prop where
   wb_eq : st.wblit = ks.wblit
   co_eq : st.clOff = ks.clOff
   cs_eq : st.clSz = ks.clSz
+  wt_eq : st.wtail = ks.wtail
+  un_eq : st.units = ks.units
   ar_eq : st.arena = ks.arena
 
 public theorem k1BtUnchanged_refl (ks : KittenState) : K1BtUnchanged ks ks :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 public theorem k1BtUnchanged_step {ks st : KittenState} (h : K1BtUnchanged ks st)
     (lit unass' : BitVec 32) :
@@ -69,14 +71,14 @@ public theorem k1BtUnchanged_step {ks st : KittenState} (h : K1BtUnchanged ks st
   ⟨h.nv_eq, h.nc_eq, h.lvl_eq, h.prop_eq, h.te_hdr, h.inc_eq, h.alen_eq, h.acap_eq, h.na_eq,
    h.nk_eq, h.nan_eq, h.st_eq, h.ph_eq, h.op_eq, h.mv_eq, h.mo_eq, h.mc_eq, h.nq_eq, h.ht_eq,
    h.qs_eq, h.trl_eq, h.fl_eq, h.ass_eq, h.ana_eq, h.kl_eq, h.wh_eq, h.wn_eq, h.wb_eq, h.co_eq,
-   h.cs_eq, h.ar_eq⟩
+   h.cs_eq, h.wt_eq, h.un_eq, h.ar_eq⟩
 
 public theorem k1BtUnchanged_qsearch {ks st : KittenState} (h : K1BtUnchanged ks st)
     (qs : BitVec 32) : K1BtUnchanged ks { st with qsearch := qs } :=
   ⟨h.nv_eq, h.nc_eq, h.lvl_eq, h.prop_eq, h.te_hdr, h.inc_eq, h.alen_eq, h.acap_eq, h.na_eq,
    h.nk_eq, h.nan_eq, h.st_eq, h.ph_eq, h.op_eq, h.mv_eq, h.mo_eq, h.mc_eq, h.nq_eq, h.ht_eq,
    h.qs_eq, h.trl_eq, h.fl_eq, h.ass_eq, h.ana_eq, h.kl_eq, h.wh_eq, h.wn_eq, h.wb_eq, h.co_eq,
-   h.cs_eq, h.ar_eq⟩
+   h.cs_eq, h.wt_eq, h.un_eq, h.ar_eq⟩
 
 public structure K1BtLoopInv (E : KittenSub) (ks : KittenState) (target_lvl te : BitVec 32)
     (st : KittenState) : Prop where
@@ -260,7 +262,7 @@ public theorem k1BtLoopInv_finish {E : KittenSub} {P : (Nat → Bool) → Prop} 
   have hpres : KittenBtPreserved ks st' :=
     ⟨e.nv_eq, e.nc_eq, e.inc_eq, e.alen_eq, e.acap_eq, e.na_eq, e.nk_eq, e.nan_eq, e.st_eq,
      e.ph_eq, e.op_eq, e.mv_eq, e.mo_eq, e.mc_eq, e.nq_eq, e.ht_eq, e.ass_eq, e.ana_eq,
-     e.kl_eq, e.wh_eq, e.wn_eq, e.wb_eq, e.co_eq, e.cs_eq, e.ar_eq,
+     e.kl_eq, e.wh_eq, e.wn_eq, e.wb_eq, e.co_eq, e.cs_eq, e.wt_eq, e.un_eq, e.ar_eq,
      fun _ _ => by dsimp only [st']; rw [e.fl_eq],
      fun i hi => by
        rw [e_te] at hi
@@ -276,11 +278,11 @@ public theorem k1BtLoopInv_finish {E : KittenSub} {P : (Nat → Bool) → Prop} 
     kittenClausesOk_cast hcl hpres.acap hpres.max_v hpres.max_orig hpres.max_cl
       hpres.nv hpres.nc hpres.alen hpres.nassump (Or.inl hpres.incons) hpres.assump
       hpres.clOff hpres.clSz hpres.arena (Or.inl hpres.nkl) (Or.inl hpres.nana)
-      (Or.inl (by dsimp only [st']; exact e.fl_eq))
+      (Or.inl (by dsimp only [st']; exact e.fl_eq)) hpres.hdrTail hpres.units
   have hw' : KittenWatchesOk st' := by
-    obtain ⟨ch, hch_len, hch_nd, hch_wc, hch_bnd⟩ := hinv.watches
-    refine ⟨ch, hpres.nv ▸ hch_len, hch_nd, fun l hl => ?_, fun l hl w hw => ?_⟩
-    · rw [hpres.nv] at hl; rw [hpres.wnext, hpres.whead]; exact hch_wc l hl
+    obtain ⟨ch, ws, hch_len, hch_nd, hws, hch_wc, hch_bnd⟩ := hinv.watches
+    refine ⟨ch, ws, hpres.nv ▸ hch_len, hch_nd, hpres.nc ▸ hws, fun l hl => ?_, fun l hl w hw => ?_⟩
+    · rw [hpres.nv] at hl; rw [hpres.wnext, hpres.whead, hpres.wtail]; exact hch_wc l hl
     · rw [hpres.nv] at hl
       simp only [kittenClauseSize, kittenClauseOff, kittenClauseLits, hpres.nv, hpres.nc,
         hpres.clSz, hpres.clOff, hpres.arena, hpres.wblit]; exact hch_bnd l hl w hw

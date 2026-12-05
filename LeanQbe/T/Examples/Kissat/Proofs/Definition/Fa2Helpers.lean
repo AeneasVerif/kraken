@@ -87,62 +87,68 @@ public theorem fa2_list_getElem?_getD_eq {xs : List (BitVec 32)} {i : Nat} (hi :
   scr[fkhOrigNc]? = scr0[fkhOrigNc]? ∧
   scr[fkhMaxV]? = scr0[fkhMaxV]? ∧
   nc0 ≤ (scr[fkhNc]?.getD 0#32).toNat ∧
-  (∀ cid < nc0, scr[4224 + 37 * mv + cid]? = scr0[4224 + 37 * mv + cid]?)
+  (∀ cid < nc0, scr[4224 + 37 * mv + cid]? = scr0[4224 + 37 * mv + cid]?) ∧
+  scr[fkhNv]? = scr0[fkhNv]?
 
 public theorem fidSolveInv_refl {scr0 : List (BitVec 32)}
     (hok : FidK6BufOk scr0)
     (hnc : (scr0[fkhOrigNc]?.getD 0#32).toNat ≤ (scr0[fkhNc]?.getD 0#32).toNat) :
     FidSolveInv scr0 (scr0[fkhMaxV]?.getD 0#32).toNat (scr0[fkhOrigNc]?.getD 0#32).toNat scr0 :=
-  ⟨hok, rfl, fun _ _ => rfl, rfl, rfl, hnc, fun _ _ => rfl⟩
+  ⟨hok, rfl, fun _ _ => rfl, rfl, rfl, hnc, fun _ _ => rfl, rfl⟩
 
 public theorem fidSolveInv_set {scr0 scr : List (BitVec 32)} {mv nc0 : Nat}
     (hk : FidSolveInv scr0 mv nc0 scr) (idx : Nat) (v : BitVec 32)
     (hlo : 4195 ≤ idx) (hhi : idx < 4224)
     (h4206 : idx ≠ fkhAlen) (h4207 : idx ≠ fkhAcap) (h4214 : idx ≠ fkhMaxV) :
     FidSolveInv scr0 mv nc0 (scr.set idx v) := by
-  rcases hk with ⟨hok, hlen, hbase, horig, hmv, hnc, haux⟩
+  rcases hk with ⟨hok, hlen, hbase, horig, hmv, hnc, haux, hnv⟩
   have := hok.1; have := hok.2.2.1
   refine ⟨fidK6BufOk_of_pres hok List.length_set (by grind) (by grind [fkhNc]) (by grind)
     (by grind) (fun _ _ => by grind [List.getElem?_set_ne]),
-    by grind [FidSolveInv, fidK6Base, fkhOrigNc, fkhNc]⟩
+    by grind [FidSolveInv, fidK6Base, fkhNv, fkhOrigNc, fkhNc]⟩
 
 public theorem fidSolveInv_of_backtrack {scr0 scra scrb : List (BitVec 32)}
     (hka : FidSolveInv scr0 (scr0[fkhMaxV]?.getD 0#32).toNat
       (scr0[fkhOrigNc]?.getD 0#32).toNat scra)
     (hlen : scrb.length = scra.length)
     (hpres : ∀ idx < scra.length,
-      (idx < 4195 ∨ (4199 ≤ idx ∧ idx < 4224) ∨
+      (idx < 4195 ∨ (4199 ≤ idx ∧ idx < 4202) ∨ (4203 ≤ idx ∧ idx < 4224) ∨
         (4224 + 2 * (scra[fkhMaxV]?.getD 0#32).toNat ≤ idx ∧
           idx < 4224 + 9 * (scra[fkhMaxV]?.getD 0#32).toNat) ∨
         4224 + 11 * (scra[fkhMaxV]?.getD 0#32).toNat ≤ idx) →
       scrb[idx]? = scra[idx]?) :
     FidSolveInv scr0 (scr0[fkhMaxV]?.getD 0#32).toNat
       (scr0[fkhOrigNc]?.getD 0#32).toNat scrb := by
-  rcases hka with ⟨hoka, hla, hbase, horig, hmv, hnc, haux⟩
+  rcases hka with ⟨hoka, hla, hbase, horig, hmv, hnc, haux, hnv⟩
   have hmv_eq : scra[fkhMaxV]?.getD 0#32 = scr0[fkhMaxV]?.getD 0#32 := by rw [hmv]
   have hmv_lo := hoka.1; have hfit := hoka.2.2.1; have hnc_le := hoka.2.2.2.2.1
   have hokb : FidK6BufOk scrb := by
     refine fidK6BufOk_of_pres hoka hlen
-      (hpres fkhMaxV (by unfold fkhMaxV; omega) (Or.inr (Or.inl (by unfold fkhMaxV; omega))))
+      (hpres fkhMaxV (by unfold fkhMaxV; omega)
+        (Or.inr (Or.inr (Or.inl (by unfold fkhMaxV; omega)))))
       (hpres fkhNc (by unfold fkhNc; omega) (Or.inl (by unfold fkhNc; omega)))
-      (hpres fkhAlen (by unfold fkhAlen; omega) (Or.inr (Or.inl (by unfold fkhAlen; omega))))
-      (hpres fkhAcap (by unfold fkhAcap; omega) (Or.inr (Or.inl (by unfold fkhAcap; omega)))) ?_
+      (hpres fkhAlen (by unfold fkhAlen; omega)
+        (Or.inr (Or.inr (Or.inl (by unfold fkhAlen; omega)))))
+      (hpres fkhAcap (by unfold fkhAcap; omega)
+        (Or.inr (Or.inr (Or.inl (by unfold fkhAcap; omega))))) ?_
     intro cid hcid
-    refine ⟨hpres _ (by omega) (Or.inr (Or.inr (Or.inr (by omega)))),
-      by rw [hpres _ (by omega) (Or.inr (Or.inr (Or.inr (by omega))))],
-      by rw [hpres _ (by omega) (Or.inr (Or.inr (Or.inr (by omega))))],
-      hpres _ (by omega) (Or.inr (Or.inr (Or.inr (by omega))))⟩
-  refine ⟨hokb, hlen.trans hla, fun i hi => ?_, ?_, ?_, ?_, fun cid hc => ?_⟩
+    refine ⟨hpres _ (by omega) (Or.inr (Or.inr (Or.inr (Or.inr (by omega))))),
+      by rw [hpres _ (by omega) (Or.inr (Or.inr (Or.inr (Or.inr (by omega)))))],
+      by rw [hpres _ (by omega) (Or.inr (Or.inr (Or.inr (Or.inr (by omega)))))],
+      hpres _ (by omega) (Or.inr (Or.inr (Or.inr (Or.inr (by omega)))))⟩
+  refine ⟨hokb, hlen.trans hla, fun i hi => ?_, ?_, ?_, ?_, fun cid hc => ?_, ?_⟩
   · rw [hpres i (by unfold fidK6Base at hi; omega) (Or.inl (by unfold fidK6Base at hi; omega))]
     exact hbase i hi
   · rw [hpres fkhOrigNc (by unfold fkhOrigNc; omega) (Or.inl (by unfold fkhOrigNc; omega))]
     exact horig
-  · rw [hpres fkhMaxV (by unfold fkhMaxV; omega) (Or.inr (Or.inl (by unfold fkhMaxV; omega)))]
+  · rw [hpres fkhMaxV (by unfold fkhMaxV; omega)
+      (Or.inr (Or.inr (Or.inl (by unfold fkhMaxV; omega))))]
     exact hmv
   · rw [hpres fkhNc (by unfold fkhNc; omega) (Or.inl (by unfold fkhNc; omega))]; exact hnc
   · rw [hpres _ (by rw [hmv_eq] at hfit hnc_le; omega)
-      (Or.inr (Or.inr (Or.inr (by rw [hmv_eq]; omega))))]
+      (Or.inr (Or.inr (Or.inr (Or.inr (by rw [hmv_eq]; omega)))))]
     exact haux cid hc
+  · rw [hpres fkhNv (by unfold fkhNv; omega) (Or.inl (by unfold fkhNv; omega))]; exact hnv
 
 public theorem fidSolveInv_of_assign {scr0 scra scrb : List (BitVec 32)}
     (hka : FidSolveInv scr0 (scr0[fkhMaxV]?.getD 0#32).toNat
@@ -157,7 +163,7 @@ public theorem fidSolveInv_of_assign {scr0 scra scrb : List (BitVec 32)}
       scrb[idx]? = scra[idx]?) :
     FidSolveInv scr0 (scr0[fkhMaxV]?.getD 0#32).toNat
       (scr0[fkhOrigNc]?.getD 0#32).toNat scrb := by
-  rcases hka with ⟨hoka, hla, hbase, horig, hmv, hnc, haux⟩
+  rcases hka with ⟨hoka, hla, hbase, horig, hmv, hnc, haux, hnv⟩
   have hmv_eq : scra[fkhMaxV]?.getD 0#32 = scr0[fkhMaxV]?.getD 0#32 := by rw [hmv]
   have hmv_lo := hoka.1; have hfit := hoka.2.2.1; have hnc_le := hoka.2.2.2.2.1
   have hlo : ∀ i < 4224, i ≠ fkhTrlEnd → i ≠ fkhUnass → scrb[i]? = scra[i]? :=
@@ -178,7 +184,7 @@ public theorem fidSolveInv_of_assign {scr0 scra scrb : List (BitVec 32)}
       by rw [hhi _ (by omega) (by omega)],
       by rw [hhi _ (by omega) (by omega)],
       hhi _ (by omega) (by omega)⟩
-  refine ⟨hokb, hlen.trans hla, fun i hi => ?_, ?_, ?_, ?_, fun cid hc => ?_⟩
+  refine ⟨hokb, hlen.trans hla, fun i hi => ?_, ?_, ?_, ?_, fun cid hc => ?_, ?_⟩
   · rw [hlo i (by unfold fidK6Base at hi; omega)
       (by unfold fidK6Base fkhTrlEnd at *; omega)
       (by unfold fidK6Base fkhUnass at *; omega)]
@@ -188,6 +194,7 @@ public theorem fidSolveInv_of_assign {scr0 scra scrb : List (BitVec 32)}
   · rw [hlo fkhNc (by decide) (by decide) (by decide)]; exact hnc
   · rw [hhi _ (by rw [hmv_eq]; omega) (by rw [hmv_eq] at hfit hnc_le; omega)]
     exact haux cid hc
+  · rw [hlo fkhNv (by decide) (by decide) (by decide)]; exact hnv
 
 public theorem fidSolveInv_of_propagate {scr0 scra scrb : List (BitVec 32)}
     (hka : FidSolveInv scr0 (scr0[fkhMaxV]?.getD 0#32).toNat
@@ -199,9 +206,9 @@ public theorem fidSolveInv_of_propagate {scr0 scra scrb : List (BitVec 32)}
       i < 4224 + 45 * (scra[fkhMaxV]?.getD 0#32).toNat → scrb[i]? = scra[i]?) :
     FidSolveInv scr0 (scr0[fkhMaxV]?.getD 0#32).toNat
       (scr0[fkhOrigNc]?.getD 0#32).toNat scrb := by
-  rcases hka with ⟨hoka, hla, hbase, horig, hmv, hnc, haux⟩
+  rcases hka with ⟨hoka, hla, hbase, horig, hmv, hnc, haux, hnv⟩
   have := hoka.2.2.2.2.1
-  grind [FidSolveInv, fidK6Base, fkhOrigNc, fkhMaxV, fkhNc]
+  grind [FidSolveInv, fidK6Base, fkhNv, fkhOrigNc, fkhMaxV, fkhNc]
 
 public theorem fidSolveInv_of_analyze {scr0 scra scrb : List (BitVec 32)}
     (hka : FidSolveInv scr0 (scr0[fkhMaxV]?.getD 0#32).toNat
@@ -216,8 +223,8 @@ public theorem fidSolveInv_of_analyze {scr0 scra scrb : List (BitVec 32)}
     (h4214 : scrb[fkhMaxV]? = scra[fkhMaxV]?) :
     FidSolveInv scr0 (scr0[fkhMaxV]?.getD 0#32).toNat
       (scr0[fkhOrigNc]?.getD 0#32).toNat scrb := by
-  rcases hka with ⟨_, hla, hbase, horig, hmv, hnc, haux⟩
-  grind [FidSolveInv, fidK6Base, fkhOrigNc, fkhMaxV, fkhNc]
+  rcases hka with ⟨_, hla, hbase, horig, hmv, hnc, haux, hnv⟩
+  grind [FidSolveInv, fidK6Base, fkhNv, fkhOrigNc, fkhMaxV, fkhNc]
 
 /-! ## 3. `FidCoreInv` & Preservation Lemmas -/
 
