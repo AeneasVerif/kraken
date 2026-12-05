@@ -106,7 +106,10 @@ public theorem expectedArrLen_mul_bytes_le {h : FullHdr} (hb : SearchHdrBounds h
         ArrLensOk h' preprocessArrs vs' →
         SearchSparseInvW F0 F_cur h' vs' →
         h'.cur_vars = h.cur_vars → h'.cur_level = h.cur_level →
-        h'.fuel.toNat ≤ h.fuel.toNat → h.trail_end.toNat ≤ h'.trail_end.toNat →
+        h'.fuel.toNat ≤ h.fuel.toNat →
+        (h.cur_level ≠ 0#64 → h.trail_end.toNat ≤ h'.trail_end.toNat) →
+        (∀ l < 2 * h.cur_vars.toNat,
+          vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?) →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
         (r = 0#64 → h'.propagated = h'.trail_end ∧ (h.oom = 0#64 → h'.oom = 0#64) ∧
           (h.propagated.toNat < h.trail_end.toNat → h'.fuel.toNat < h.fuel.toNat)) →
@@ -130,7 +133,10 @@ public theorem expectedArrLen_mul_bytes_le {h : FullHdr} (hb : SearchHdrBounds h
         h'.cur_vars = h.cur_vars → h'.cur_level = 0#64 → h'.fuel = h.fuel →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) →
         (r = 0#64 ∨ r = 1#64 → h'.oom = 0#64) →
-        (r = 1#64 → h.trail_end.toNat < h'.trail_end.toNat) →
+        (∀ l < 2 * h.cur_vars.toNat,
+          vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?) →
+        (r = 1#64 → ∃ l < 2 * h'.cur_vars.toNat,
+          vs'.values[l]?.getD 0#8 = 1#8 ∧ vs.values[l]?.getD 0#8 = 0#8) →
         (r = 2#64 → F0.Unsat) →
         (r = 3#64 → h'.oom ≠ 0#64) →
         (SearchPrepMem hp h' ext' vs' ⋆ R) m' →
@@ -401,7 +407,10 @@ public theorem extraArrFrame_ok
         ArrLensOk h' preprocessArrs vs' →
         SearchSparseInvW F0 F_cur h' vs' →
         h'.cur_vars = h.cur_vars → h'.cur_level = h.cur_level →
-        h'.fuel.toNat ≤ h.fuel.toNat → h.trail_end.toNat ≤ h'.trail_end.toNat →
+        h'.fuel.toNat ≤ h.fuel.toNat →
+        (h.cur_level ≠ 0#64 → h.trail_end.toNat ≤ h'.trail_end.toNat) →
+        (∀ l < 2 * h.cur_vars.toNat,
+          vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?) →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
         (r = 0#64 → h'.propagated = h'.trail_end ∧ (h.oom = 0#64 → h'.oom = 0#64) ∧
           (h.propagated.toNat < h.trail_end.toNat → h'.fuel.toNat < h.fuel.toNat)) →
@@ -426,7 +435,10 @@ public theorem extraArrFrame_ok
         h'.cur_vars = h.cur_vars → h'.cur_level = 0#64 → h'.fuel = h.fuel →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) →
         (r = 0#64 ∨ r = 1#64 → h'.oom = 0#64) →
-        (r = 1#64 → h.trail_end.toNat < h'.trail_end.toNat) →
+        (∀ l < 2 * h.cur_vars.toNat,
+          vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?) →
+        (r = 1#64 → ∃ l < 2 * h'.cur_vars.toNat,
+          vs'.values[l]?.getD 0#8 = 1#8 ∧ vs.values[l]?.getD 0#8 = 0#8) →
         (r = 2#64 → F0.Unsat) →
         (r = 3#64 → h'.oom ≠ 0#64) →
         (SearchPrepMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' →
@@ -593,7 +605,8 @@ public theorem extraArrFrame_ok
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → h.CfgEq h' → SearchHdrBounds h' → ArrLensOk h' searchArrs vs' →
         SearchSparseInvW F0 F_cur h' vs' →
-        h'.fuel.toNat ≤ h.fuel.toNat → h.trail_end.toNat ≤ h'.trail_end.toNat →
+        h'.fuel.toNat ≤ h.fuel.toNat →
+        (h.cur_level ≠ 0#64 → h.trail_end.toNat ≤ h'.trail_end.toNat) →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
         (r = 1#64 → h'.fuel.toNat < h.fuel.toNat ∧ h'.oom = 0#64 ∧ LearnConflictOkW F_cur h' vs') →
         (SearchMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' →
@@ -880,8 +893,8 @@ public theorem searchPropagateSpecWith_of_spec {F : BitVec 64 → FullHdr → Me
     (searchPropagateSpecWith F).Le searchPropagateSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hl, hw, hm, hQ⟩
   refine ⟨F0, F_cur, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hw, sep_cast hm (by ac_rfl),
-    fun r h' ext' vs' m' hm6' hc' hb' hl' hw' hcv' hcl' hfl' hte' hr' h0 h1 h2 hm' => ?_⟩
-  exact hQ r h' ext' vs' m' hm6' hc' hb' hl' hw' hcv' hcl' hfl' hte' hr' h0 h1 h2
+    fun r h' ext' vs' m' hm6' hc' hb' hl' hw' hcv' hcl' hfl' hte' hvp' hr' h0 h1 h2 hm' => ?_⟩
+  exact hQ r h' ext' vs' m' hm6' hc' hb' hl' hw' hcv' hcl' hfl' hte' hvp' hr' h0 h1 h2
     (lift_frame_sep1 (hF hp h h' (.of_cfgEq hc')) hm')
 
 public theorem sparseCollectSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
@@ -889,8 +902,8 @@ public theorem sparseCollectSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 
     (sparseCollectSpecWith F).Le sparseCollectSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hcl0, hm, hQ⟩
   refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, hcl0, sep_cast hm (by ac_rfl),
-    fun r h' ext' vs' m' hm6' hc' hb' hl' hsp' hcv' hcl' hfl' hr' h01 h1 h2 h3 hm' => ?_⟩
-  exact hQ r h' ext' vs' m' hm6' hc' hb' hl' hsp' hcv' hcl' hfl' hr' h01 h1 h2 h3
+    fun r h' ext' vs' m' hm6' hc' hb' hl' hsp' hcv' hcl' hfl' hr' h01 hvp' h1 h2 h3 hm' => ?_⟩
+  exact hQ r h' ext' vs' m' hm6' hc' hb' hl' hsp' hcv' hcl' hfl' hr' h01 hvp' h1 h2 h3
     (lift_frame_sep1 (hF hp h h' (.of_cfgEq hc')) hm')
 
 public theorem prepScaleDeltaSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop} :

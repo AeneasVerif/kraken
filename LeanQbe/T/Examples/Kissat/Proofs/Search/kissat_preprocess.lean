@@ -363,7 +363,8 @@ private theorem prepSweep_wp {Γ : Env}
           framecalc
     · intro Jb hJb
       refine wp_while_state0
-        (fun st : PrepLoopSt => st.h.cur_vars.toNat - st.h.trail_end.toNat)
+        (fun st : PrepLoopSt =>
+          2 * st.h.cur_vars.toNat - searchAssignedLitCount (2 * st.h.cur_vars.toNat) st.vs.values)
         (fun st ma => PrepInv F0 hp h0 st.h st.ext st.vs ∧
           (SearchPrepMem hp st.h st.ext st.vs ⋆ F hp st.h ⋆ R) ma)
         (fun Jw hJw => hJw ⟨h2, ext2, vs2⟩ _ ⟨hinv_s, hms⟩)
@@ -371,7 +372,7 @@ private theorem prepSweep_wp {Γ : Env}
       refine wp_jnz_true rfl ?_
       c0_hcall hSparse
       refine ⟨F0, ha, exta, vsa, R, hm6a, hba, hla, hspa, hcla, hma,
-        fun r_s hs exts vss ms' hm6s hcfs hbs hls hsps hcvs hcls hfls hrs _ hte_s h20s _
+        fun r_s hs exts vss ms' hm6s hcfs hbs hls hsps hcvs hcls hfls hrs _ hvp_s h1u_s h20s _
           hms' => ?_⟩
       have hcs := hca.trans (.of_cfgEq hcfs)
       have hfls_le := hfls ▸ hfla
@@ -386,7 +387,7 @@ private theorem prepSweep_wp {Γ : Env}
             obtain ⟨Fcs, hws⟩ := hsps
             c0_hcall hProp
             refine ⟨F0, Fcs, hs, exts, vss, R, hm6s, hbs, hls, hws, hms',
-              fun r_p hp_s extp vsp mp hm6p hcfp hbp hlp hwp hcvp hclp hflp htep hrp h0p h1p _
+              fun r_p hp_s extp vsp mp hm6p hcfp hbp hlp hwp hcvp hclp hflp _htep hvp_p hrp h0p h1p _
                 hmp => ?_⟩
             have hcp := hcs.trans (.of_cfgEq hcfp)
             have hclp' := hclp.trans hcls
@@ -408,13 +409,26 @@ private theorem prepSweep_wp {Γ : Env}
                     · rfl
                     · exact absurd rfl (by assumption)
                     · exact absurd rfl (by assumption)
-                  have hte_lt : ha.trail_end.toNat < hp_s.trail_end.toNat :=
-                    Nat.lt_of_lt_of_le (hte_s hr1s) htep
-                  have hte_le_cv : hp_s.trail_end.toNat ≤ hp_s.cur_vars.toNat :=
-                    hbp.dense.trail_end_le
-                  have hcv_eq : hp_s.cur_vars.toNat = ha.cur_vars.toNat := by rw [hcvp, hcvs]
-                  have hmeas : hp_s.cur_vars.toNat - hp_s.trail_end.toNat <
-                      ha.cur_vars.toNat - ha.trail_end.toNat := by omega
+                  obtain ⟨l_u, hl_u_lt, hv_u1, hv_u0⟩ := h1u_s hr1s
+                  have hcv_p_s : hp_s.cur_vars.toNat = hs.cur_vars.toNat := by rw [hcvp]
+                  have hcv_s_a : hs.cur_vars.toNat = ha.cur_vars.toNat := by rw [hcvs]
+                  have hvp_s' : ∀ l < 2 * hs.cur_vars.toNat,
+                      vsa.values[l]?.getD 0#8 ≠ 0#8 → vss.values[l]? = vsa.values[l]? := by
+                    simpa [hcv_s_a] using hvp_s
+                  have hvp_p' : ∀ l < 2 * hs.cur_vars.toNat,
+                      vss.values[l]?.getD 0#8 ≠ 0#8 → vsp.values[l]? = vss.values[l]? := hvp_p
+                  have hlt_s := searchAssignedLitCount_lt hvp_s' hl_u_lt hv_u0
+                    (by rw [hv_u1]; decide)
+                  have hle_p := searchAssignedLitCount_mono hvp_p'
+                  have hcnt_le := searchAssignedLitCount_le (2 * hp_s.cur_vars.toNat) vsp.values
+                  have hmeas :
+                      2 * hp_s.cur_vars.toNat -
+                          searchAssignedLitCount (2 * hp_s.cur_vars.toNat) vsp.values <
+                        2 * ha.cur_vars.toNat -
+                          searchAssignedLitCount (2 * ha.cur_vars.toNat) vsa.values := by
+                    rw [hcv_p_s] at hcnt_le ⊢
+                    rw [hcv_s_a] at hlt_s hle_p hcnt_le ⊢
+                    omega
                   exact ih ⟨hp_s, extp, vsp⟩ mp hmeas
                     ⟨⟨hm6p, hcp, hbp, hlp, hspp, hclp', hflp_le⟩, hmp⟩
   · intro Js hJs
@@ -682,7 +696,7 @@ public theorem kissat_preprocess_wp_framed (Γ : Env)
               obtain ⟨F_cur1, hw1s⟩ := hsp1s
               c0_hcall hProp
               refine ⟨F0, F_cur1, h1s, ext1, vs1, R, hm61, hb1s, hl1s, hw1s, ?_,
-                fun r2 h2 ext2 vs2 m2 hm62 hcfg2 hb2 hl2 hw2 _ hcl2 hfl2 _ hr2 h0_2 h1_2 _
+                fun r2 h2 ext2 vs2 m2 hm62 hcfg2 hb2 hl2 hw2 _ hcl2 hfl2 _ _ hr2 h0_2 h1_2 _
                   hm2 => ?_⟩
               · refine prepFrame_set_hdr hF h1 h1s rfl ?_
                 framecalc

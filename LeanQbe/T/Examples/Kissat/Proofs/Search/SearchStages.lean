@@ -58,24 +58,28 @@ private theorem searchMeasure_lt_of_fuel_rel {hs h' : FullHdr}
   have h2 := hb'.dense.cur_vars_le
   rw [hmv] at h2 ⊢
   have hm : h'.fuel.toNat + 1 ≤ hs.fuel.toNat := hfl
-  have hmul := Nat.mul_le_mul_right (hs.max_vars.toNat + 2) hm
+  have hmul := Nat.mul_le_mul_right (2 * hs.max_vars.toNat + 4) hm
   rw [Nat.add_mul, Nat.one_mul] at hmul
-  omega
+  split <;> split <;> omega
 
 private theorem searchMeasure_lt_of_trail_rel {hs h' : FullHdr}
     (hmv : h'.max_vars = hs.max_vars) (hb' : SearchHdrBounds h')
-    (hfl : h'.fuel.toNat ≤ hs.fuel.toNat) (hte : hs.trail_end.toNat < h'.trail_end.toNat) :
+    (hfl : h'.fuel.toNat ≤ hs.fuel.toNat)
+    (hc0 : h'.cur_level ≠ 0#64) (hte : hs.cur_level = 0#64 ∨ hs.trail_end.toNat < h'.trail_end.toNat) :
     searchMeasure h' < searchMeasure hs := by
   unfold searchMeasure
   have h1 := hb'.dense.trail_end_le
   have h2 := hb'.dense.cur_vars_le
   rw [hmv] at h2 ⊢
   rcases Nat.eq_or_lt_of_le hfl with heq | hlt
-  · rw [heq]; omega
+  · rw [heq, ite_eq_right hc0]
+    rcases hte with hcs0 | hlt_te
+    · rw [hcs0, ite_eq_left rfl]; omega
+    · split <;> omega
   · have hm : h'.fuel.toNat + 1 ≤ hs.fuel.toNat := hlt
-    have hmul := Nat.mul_le_mul_right (hs.max_vars.toNat + 2) hm
+    have hmul := Nat.mul_le_mul_right (2 * hs.max_vars.toNat + 4) hm
     rw [Nat.add_mul, Nat.one_mul] at hmul
-    omega
+    split <;> split <;> omega
 
 public abbrev decFuelExpr (h : Val i64) (k : Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
@@ -357,7 +361,7 @@ private theorem search_decide_wp {Γ : Env}
     (hcs : CompactCfgCompat h0 hs) (hm6 : M6Geom hp ext) (hcomp : CompactCfgCompat h0 h)
     (hb : SearchHdrBounds h) (hl : ArrLensOk h searchArrs vs)
     (hsp : SearchSparseInv F0 h vs) (hfl_le : h.fuel.toNat ≤ hs.fuel.toNat)
-    (hte_le : hs.trail_end.toNat ≤ h.trail_end.toNat)
+    (hte_le : hs.cur_level = 0#64 ∨ hs.trail_end.toNat ≤ h.trail_end.toNat)
     (hm : (SearchMem hp h ext vs ⋆ F hp h ⋆ R) m)
     (hBack : ∀ h' ext' vs' m', StageBackInv F F0 hp h0 hs R h' ext' vs' m' → J_el0 () m')
     (hk : SearchPostQ F F0 hp h0 R Q) :
@@ -387,11 +391,13 @@ private theorem search_decide_wp {Γ : Env}
             · ftactic => exact ⟨rfl, .inr rfl⟩
             · ftactic => exact ⟨rfl, .inl rfl⟩
     · ftactic =>
-        have ⟨_, hte'⟩ := h1 (Or.resolve_left hr (by assumption))
+        have ⟨hc', hte'⟩ := h1 (Or.resolve_left hr (by assumption))
         have hcomp' := hcomp.trans (.of_cfgEq hce')
         have hfl'_le : h'.fuel.toNat ≤ hs.fuel.toNat := hfl'.symm ▸ hfl_le
+        have hc0 : h'.cur_level ≠ 0#64 := fun he => by rw [he] at hc'; simp at hc'
         have hlt := searchMeasure_lt_of_trail_rel
-          (hcomp'.max_vars_eq.trans hcs.max_vars_eq.symm) hb' hfl'_le (by omega)
+          (hcomp'.max_vars_eq.trans hcs.max_vars_eq.symm) hb' hfl'_le hc0
+          (hte_le.elim Or.inl fun hle => Or.inr (by omega))
         exact hBack h' ext' vs' m' ⟨hm6', hcomp', hb', hl', hsp', hlt, hm'⟩
 
 private theorem search_elim_wp {Γ : Env}
@@ -405,7 +411,8 @@ private theorem search_elim_wp {Γ : Env}
     (hcs : CompactCfgCompat h0 hs) (hm6 : M6Geom hp ext) (hcomp : CompactCfgCompat h0 h)
     (hb : SearchHdrBounds h) (hl : ArrLensOk h searchArrs vs)
     (hsp : SearchSparseInv F0 h vs) (hfl0 : h.fuel ≠ 0#64)
-    (hfl_le : h.fuel.toNat ≤ hs.fuel.toNat) (hte_le : hs.trail_end.toNat ≤ h.trail_end.toNat)
+    (hfl_le : h.fuel.toNat ≤ hs.fuel.toNat)
+    (hte_le : hs.cur_level = 0#64 ∨ hs.trail_end.toNat ≤ h.trail_end.toNat)
     (hm : (SearchMem hp h ext vs ⋆ F hp h ⋆ R) m)
     (hBack : ∀ h' ext' vs' m', StageBackInv F F0 hp h0 hs R h' ext' vs' m' → J_pr0 () m')
     (hk : SearchPostQ F F0 hp h0 R Q) :
@@ -478,7 +485,8 @@ private theorem search_probe_wp {Γ : Env}
     (hcs : CompactCfgCompat h0 hs) (hm6 : M6Geom hp ext) (hcomp : CompactCfgCompat h0 h)
     (hb : SearchHdrBounds h) (hl : ArrLensOk h searchArrs vs)
     (hsp : SearchSparseInv F0 h vs) (hfl0 : h.fuel ≠ 0#64)
-    (hfl_le : h.fuel.toNat ≤ hs.fuel.toNat) (hte_le : hs.trail_end.toNat ≤ h.trail_end.toNat)
+    (hfl_le : h.fuel.toNat ≤ hs.fuel.toNat)
+    (hte_le : hs.cur_level = 0#64 ∨ hs.trail_end.toNat ≤ h.trail_end.toNat)
     (hm : (SearchMem hp h ext vs ⋆ F hp h ⋆ R) m)
     (hBack : ∀ h' ext' vs' m', StageBackInv F F0 hp h0 hs R h' ext' vs' m' → J_rp0 () m')
     (hk : SearchPostQ F F0 hp h0 R Q) :
@@ -543,7 +551,8 @@ private theorem search_rephase_wp {Γ : Env}
     (hcs : CompactCfgCompat h0 hs) (hm6 : M6Geom hp ext) (hcomp : CompactCfgCompat h0 h)
     (hb : SearchHdrBounds h) (hl : ArrLensOk h searchArrs vs)
     (hsp : SearchSparseInv F0 h vs) (hfl0 : h.fuel ≠ 0#64)
-    (hfl_le : h.fuel.toNat ≤ hs.fuel.toNat) (hte_le : hs.trail_end.toNat ≤ h.trail_end.toNat)
+    (hfl_le : h.fuel.toNat ≤ hs.fuel.toNat)
+    (hte_le : hs.cur_level = 0#64 ∨ hs.trail_end.toNat ≤ h.trail_end.toNat)
     (hm : (SearchMem hp h ext vs ⋆ F hp h ⋆ R) m)
     (hBack : ∀ nr' rc' h' ext' vs' m',
       StageBackInv F F0 hp h0 hs R h' ext' vs' m' → J_ro (nr', rc', ()) m')
@@ -601,7 +610,8 @@ private theorem search_reorder_wp {Γ : Env}
     (hcs : CompactCfgCompat h0 hs) (hm6 : M6Geom hp ext) (hcomp : CompactCfgCompat h0 h)
     (hb : SearchHdrBounds h) (hl : ArrLensOk h searchArrs vs)
     (hsp : SearchSparseInv F0 h vs) (hfl0 : h.fuel ≠ 0#64)
-    (hfl_le : h.fuel.toNat ≤ hs.fuel.toNat) (hte_le : hs.trail_end.toNat ≤ h.trail_end.toNat)
+    (hfl_le : h.fuel.toNat ≤ hs.fuel.toNat)
+    (hte_le : hs.cur_level = 0#64 ∨ hs.trail_end.toNat ≤ h.trail_end.toNat)
     (hm : (SearchMem hp h ext vs ⋆ F hp h ⋆ R) m)
     (hBack : ∀ nr' rc' h' ext' vs' m',
       StageBackInv F F0 hp h0 hs R h' ext' vs' m' → J_rst (nr', rc', ()) m')
@@ -664,7 +674,8 @@ private theorem search_restart_wp {Γ : Env}
     (hcs : CompactCfgCompat h0 hs) (hm6 : M6Geom hp ext) (hcomp : CompactCfgCompat h0 h)
     (hb : SearchHdrBounds h) (hl : ArrLensOk h searchArrs vs)
     (hsp : SearchSparseInv F0 h vs) (hfl0 : h.fuel ≠ 0#64)
-    (hfl_le : h.fuel.toNat ≤ hs.fuel.toNat) (hte_le : hs.trail_end.toNat ≤ h.trail_end.toNat)
+    (hfl_le : h.fuel.toNat ≤ hs.fuel.toNat)
+    (hte_le : hs.cur_level = 0#64 ∨ hs.trail_end.toNat ≤ h.trail_end.toNat)
     (hm : (SearchMem hp h ext vs ⋆ F hp h ⋆ R) m)
     (hBack : ∀ nr' rc' h' ext' vs' m',
       StageBackInv F F0 hp h0 hs R h' ext' vs' m' → J_nr_rc (nr', rc', ()) m')
@@ -687,7 +698,8 @@ private theorem search_restart_wp {Γ : Env}
     have hcomp1 := hcomp.trans (.of_cfgEq hce1)
     have hfl1_nz : h1.fuel ≠ 0#64 := hfl1.symm ▸ hfl0
     have hfl1_le : h1.fuel.toNat ≤ hs.fuel.toNat := by rw [hfl1]; exact hfl_le
-    have hte1_le : hs.trail_end.toNat ≤ h1.trail_end.toNat := by rw [hte1]; exact hte_le
+    have hte1_le : hs.cur_level = 0#64 ∨ hs.trail_end.toNat ≤ h1.trail_end.toNat :=
+      hte_le.elim Or.inl fun h => Or.inr (by rw [hte1]; exact h)
     sym =>
       fsteps_nogrp
       · ftactic =>
@@ -734,7 +746,8 @@ private theorem search_mode_wp {Γ : Env}
     (hcs : CompactCfgCompat h0 hs) (hm6 : M6Geom hp ext) (hcomp : CompactCfgCompat h0 h)
     (hb : SearchHdrBounds h) (hl : ArrLensOk h searchArrs vs)
     (hsp : SearchSparseInv F0 h vs) (hfl0 : h.fuel ≠ 0#64)
-    (hfl_le : h.fuel.toNat ≤ hs.fuel.toNat) (hte_le : hs.trail_end.toNat ≤ h.trail_end.toNat)
+    (hfl_le : h.fuel.toNat ≤ hs.fuel.toNat)
+    (hte_le : hs.cur_level = 0#64 ∨ hs.trail_end.toNat ≤ h.trail_end.toNat)
     (hm : (SearchMem hp h ext vs ⋆ F hp h ⋆ R) m)
     (hBack : ∀ nr' rc' ls' h' ext' vs' m',
       StageBackInv F F0 hp h0 hs R h' ext' vs' m' → J_outer (nr', rc', ls', ()) m')
@@ -807,7 +820,8 @@ public theorem search_post_prop_wp {Γ : Env}
     (hcs : CompactCfgCompat h0 hs) (hm6 : M6Geom hp ext) (hcomp : CompactCfgCompat h0 h)
     (hb : SearchHdrBounds h) (hl : ArrLensOk h searchArrs vs)
     (hsp : SearchSparseInv F0 h vs) (hfl0 : h.fuel ≠ 0#64)
-    (hfl_le : h.fuel.toNat ≤ hs.fuel.toNat) (hte_le : hs.trail_end.toNat ≤ h.trail_end.toNat)
+    (hfl_le : h.fuel.toNat ≤ hs.fuel.toNat)
+    (hte_le : hs.cur_level = 0#64 ∨ hs.trail_end.toNat ≤ h.trail_end.toNat)
     (hm : (SearchMem hp h ext vs ⋆ F hp h ⋆ R) m)
     (hBack : ∀ nr' rc' ls' h' ext' vs' m',
       M6Geom hp ext' → CompactCfgCompat h0 h' → SearchHdrBounds h' →

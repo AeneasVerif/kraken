@@ -898,4 +898,50 @@ public theorem searchSparseInv_of_analyze {F0 : CNF Nat} {F_cur : List (List Nat
       dense_zero := hsp.core.dense_zero
       swp_sched_len_le := hgu }⟩
 
+/-- Number of literals `< n` with nonzero `values` entry (`values[l]?.getD 0 ≠ 0`). -/
+@[expose] public def searchAssignedLitCount (n : Nat) (vals : List (BitVec 8)) : Nat :=
+  (List.range n).countP fun l => vals[l]?.getD 0#8 != 0#8
+
+public theorem searchAssignedLitCount_le (n : Nat) (vals : List (BitVec 8)) :
+    searchAssignedLitCount n vals ≤ n := by
+  unfold searchAssignedLitCount
+  exact Nat.le_trans List.countP_le_length (by simp)
+
+public theorem searchAssignedLitCount_mono {n : Nat} {vals vals' : List (BitVec 8)}
+    (hpres : ∀ l < n, vals[l]?.getD 0#8 ≠ 0#8 → vals'[l]? = vals[l]?) :
+    searchAssignedLitCount n vals ≤ searchAssignedLitCount n vals' := by
+  unfold searchAssignedLitCount
+  induction n with
+  | zero => simp
+  | succ k ih =>
+    rw [List.range_succ, List.countP_append, List.countP_append]
+    have h1 := ih (fun l hl => hpres l (Nat.lt_succ_of_lt hl))
+    simp only [List.countP_cons, List.countP_nil, bne_iff_ne, ne_eq]
+    by_cases hz : vals[k]?.getD 0#8 = 0#8
+    · simp [hz]; omega
+    · have hkeq := hpres k (Nat.lt_succ_self k) hz
+      simp [hz, hkeq]; omega
+
+public theorem searchAssignedLitCount_lt {n : Nat} {vals vals' : List (BitVec 8)}
+    (hpres : ∀ l < n, vals[l]?.getD 0#8 ≠ 0#8 → vals'[l]? = vals[l]?)
+    {l0 : Nat} (hl0 : l0 < n) (hz : vals[l0]?.getD 0#8 = 0#8)
+    (hnz : vals'[l0]?.getD 0#8 ≠ 0#8) :
+    searchAssignedLitCount n vals < searchAssignedLitCount n vals' := by
+  unfold searchAssignedLitCount
+  induction n with
+  | zero => exact absurd hl0 (Nat.not_lt_zero _)
+  | succ k ih =>
+    rw [List.range_succ, List.countP_append, List.countP_append]
+    simp only [List.countP_cons, List.countP_nil, bne_iff_ne, ne_eq]
+    rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hl0) with hlt | rfl
+    · have hsub := ih (fun l hl => hpres l (Nat.lt_succ_of_lt hl)) hlt
+      by_cases hzk : vals[k]?.getD 0#8 = 0#8
+      · simp [hzk]; omega
+      · have hkeq := hpres k (Nat.lt_succ_self k) hzk
+        simp [hzk, hkeq]; omega
+    · have hsub := searchAssignedLitCount_mono (n := l0) (vals := vals) (vals' := vals')
+        (fun l hl => hpres l (Nat.lt_succ_of_lt hl))
+      simp only [searchAssignedLitCount] at hsub
+      simp [hz, hnz]; omega
+
 end LeanQbe.T.Examples.Kissat.Proofs.Search

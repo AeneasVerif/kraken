@@ -60,9 +60,11 @@ public def SearchInv (F0 : CNF Nat) (hp : BitVec 64) (h0 h : FullHdr)
     SearchSparseInv F0 h vs
 
 /-- Lexicographic termination measure for `kissat_search`:
-`fuel * (max_vars + 2) + (max_vars + 1 - trail_end)`. -/
+`fuel * (2 * max_vars + 4) + (if cur_level = 0 then max_vars + 2 else 0) + (max_vars + 1 - trail_end)`. -/
 @[expose] public def searchMeasure (h : FullHdr) : Nat :=
-  h.fuel.toNat * (h.max_vars.toNat + 2) + (h.max_vars.toNat + 1 - h.trail_end.toNat)
+  h.fuel.toNat * (2 * h.max_vars.toNat + 4) +
+    (if h.cur_level = 0#64 then h.max_vars.toNat + 2 else 0) +
+    (h.max_vars.toNat + 1 - h.trail_end.toNat)
 
 public theorem searchMeasure_lt_of_fuel {h h' : FullHdr} (hc : CompactCfgCompat h h')
     (hb' : SearchHdrBounds h') (hfl : h'.fuel.toNat < h.fuel.toNat) :
@@ -72,24 +74,27 @@ public theorem searchMeasure_lt_of_fuel {h h' : FullHdr} (hc : CompactCfgCompat 
   have h2 := hb'.dense.cur_vars_le
   rw [hc.max_vars_eq] at h2 ⊢
   have hm : h'.fuel.toNat + 1 ≤ h.fuel.toNat := hfl
-  have hmul := Nat.mul_le_mul_right (h.max_vars.toNat + 2) hm
+  have hmul := Nat.mul_le_mul_right (2 * h.max_vars.toNat + 4) hm
   rw [Nat.add_mul, Nat.one_mul] at hmul
-  omega
+  split <;> split <;> omega
 
 public theorem searchMeasure_lt_of_trail {h h' : FullHdr} (hc : CompactCfgCompat h h')
     (hb' : SearchHdrBounds h') (hfl : h'.fuel.toNat ≤ h.fuel.toNat)
-    (hte : h.trail_end.toNat < h'.trail_end.toNat) :
+    (hc0 : h'.cur_level ≠ 0#64) (hte : h.cur_level = 0#64 ∨ h.trail_end.toNat < h'.trail_end.toNat) :
     searchMeasure h' < searchMeasure h := by
   unfold searchMeasure
   have h1 := hb'.dense.trail_end_le
   have h2 := hb'.dense.cur_vars_le
   rw [hc.max_vars_eq] at h2 ⊢
   rcases Nat.eq_or_lt_of_le hfl with heq | hlt
-  · rw [heq]; omega
+  · rw [heq, ite_eq_right hc0]
+    rcases hte with hc_eq | hlt_te
+    · rw [hc_eq, ite_eq_left rfl]; omega
+    · split <;> omega
   · have hm : h'.fuel.toNat + 1 ≤ h.fuel.toNat := hlt
-    have hmul := Nat.mul_le_mul_right (h.max_vars.toNat + 2) hm
+    have hmul := Nat.mul_le_mul_right (2 * h.max_vars.toNat + 4) hm
     rw [Nat.add_mul, Nat.one_mul] at hmul
-    omega
+    split <;> split <;> omega
 
 private theorem searchSparseInvW_congr_prep {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs vs' : ArrVals} (heq : ∀ a ∈ preprocessArrs, vs' a = vs a)
@@ -321,7 +326,7 @@ public theorem searchPropagateSrchSpecWith_of_spec
   refine ⟨F0, F_cur, h, ext, vs,
     ArrSet h (searchArrs.filter (· ∉ preprocessArrs)) vs ⋆ F hp h ⋆ R,
     hm6, hb, hl_prep, hw, hm_carved,
-    fun r h' ext' vs' m' hm6' hc' hb' hl' hw' _ _ hfl' hte' hr' _ h1' _ hm' => ?_⟩
+    fun r h' ext' vs' m' hm6' hc' hb' hl' hw' _ _ hfl' hte' _hvp' hr' _ h1' _ hm' => ?_⟩
   let vs'' : ArrVals := ArrVals.ofFn fun a => if a ∈ preprocessArrs then vs' a else vs a
   have heq_sub : ∀ a ∈ preprocessArrs, vs'' a = vs' a := fun _ ha => arrVals_merge_eq_left ha
   have heq_out : ∀ a ∉ preprocessArrs, vs'' a = vs a := fun _ ha => arrVals_merge_eq_right ha
@@ -695,7 +700,8 @@ public theorem search_call_propagate {Γ : Env}
         (m' : Mem 64),
       M6Geom hp ext' → h.CfgEq h' → SearchHdrBounds h' → ArrLensOk h' searchArrs vs' →
       SearchSparseInvW F0 F_cur h' vs' →
-      h'.fuel.toNat ≤ h.fuel.toNat → h.trail_end.toNat ≤ h'.trail_end.toNat →
+      h'.fuel.toNat ≤ h.fuel.toNat →
+      (h.cur_level ≠ 0#64 → h.trail_end.toNat ≤ h'.trail_end.toNat) →
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
       (r = 1#64 → h'.fuel.toNat < h.fuel.toNat ∧ h'.oom = 0#64 ∧ LearnConflictOkW F_cur h' vs') →
       (SearchMem hp h' ext' vs' ⋆ R) m' →

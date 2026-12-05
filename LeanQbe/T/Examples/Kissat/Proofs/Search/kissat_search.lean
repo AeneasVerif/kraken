@@ -240,9 +240,14 @@ public theorem kissat_search_wp_framed (Γ : Env)
                                     (fun h => absurd h (by decide)) hmp
                               · ftactic =>
                                   have hflp0 : hp_p.fuel ≠ 0#64 := by assumption
+                                  have htep' : hs.cur_level = 0#64 ∨
+                                      hs.trail_end.toNat ≤ hp_p.trail_end.toNat := by
+                                    by_cases hcl0 : hs.cur_level = 0#64
+                                    · exact Or.inl hcl0
+                                    · exact Or.inr (htep hcl0)
                                   exact search_post_prop_wp hF hDec hSimp hHasElim hRephase
                                     hReorder hRestarting hRestart hSwitch hReduce hcs hm6p hcomp_p
-                                    hbp hlp hspp hflp0 hflp htep hmp
+                                    hbp hlp hspp hflp0 hflp htep' hmp
                                     (fun nr' rc' ls' h' ext' vs' m'' hm6' hcomp' hb' hl'
                                         hsp' hlt hm'' =>
                                       hJb (nr', rc', ls') m''
