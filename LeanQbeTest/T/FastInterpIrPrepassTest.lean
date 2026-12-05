@@ -312,8 +312,24 @@ private theorem kissatOptDualNoInl_opaque_inst {prog : Prog}
     (rc = 10 → ∃ cnf α, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Sat α) :=
   kissatFiOptDualNoInl_runFastInterpRc_sound rfl hc bs1 bs2 n hFit
 
+/-! ## 3b. Fast Doubling `fiZerosBA` & `initMemRawFast` `#guard` Tests -/
+
+#guard
+  let b1 := toBA [1, 2, 3]
+  let b2 := toBA [4, 5]
+  [0, 1, 7, 64, 4097].all fun n =>
+    (FastInterp.fiZerosBA n == zeroBytes n) &&
+    (FastInterp.fiZerosBA n).size == n &&
+    (initMemRawFast b1 b2 n == initMemRaw b1 b2 n) &&
+    (initMemRawFast b1 b2 n).size == b1.size + b2.size + n
+
 /-! ## 4. Single-Line Axiom Audit (`<= std3`) -/
 
+#print axioms LeanQbe.T.FastInterp.fiZerosBA_eq_zeroBytes
+#print axioms LeanQbe.T.FastInterp.initMemRawFast_eq
+#print axioms LeanQbe.T.FastInterp.initMemRawFast_size
+#print axioms LeanQbe.T.FastInterp.initMemRawFast_refines
+#print axioms LeanQbe.T.FastInterp.runFastInterpWith_sound
 #print axioms LeanQbe.T.FastInterp.fiOptFlat_eq
 #print axioms LeanQbe.T.FastInterp.fiPrepassFlat_eq
 

@@ -18,6 +18,24 @@ WORK_MIB="${FI_BENCH_WORK_MIB:-4}"
 WORK_BYTES="$((WORK_MIB * 1024 * 1024))"
 FUEL="${FI_BENCH_FUEL:-1000000000}"
 
+MODE_FLAGS=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --no-prepass|--prepass|--no-fuse|--fuse)
+      MODE_FLAGS+=("$1")
+      shift
+      ;;
+    -h|--help)
+      echo "usage: $0 [--no-prepass | --prepass] [--no-fuse | --fuse]"
+      exit 0
+      ;;
+    *)
+      echo "ERROR: unknown argument '$1'" >&2
+      exit 2
+      ;;
+  esac
+done
+
 if [ "${SKIP_BUILD:-0}" != "1" ] || [ ! -x "$BIN" ]; then
   echo "== 0. Building fastinterp_bench (bounded) =="
   env -u LAKE_CACHE_DIR bash "$ROOT/scripts/build_bounded.sh" \
@@ -44,8 +62,8 @@ run_bounded() {
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-fi-bench.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
-echo "== 1. Running fastinterp_bench self-test =="
-run_bounded 120 "$BIN" self-test
+echo "== 1. Running fastinterp_bench self-test (${MODE_FLAGS[*]:-default prepass+fuse}) =="
+run_bounded 120 "$BIN" "${MODE_FLAGS[@]}" self-test
 
 echo ""
 echo "== 2. Building native C (-O3) baselines in $TMP =="
@@ -149,19 +167,19 @@ C_LOG="$TMP/c.log"
 : >"$C_LOG"
 
 # Collatz (pure-register loop throughput)
-run_bounded 60 "$BIN" collatz --n 27 --fuel 200 --iters 10000 >>"$FI_LOG"
+run_bounded 60 "$BIN" "${MODE_FLAGS[@]}" collatz --n 27 --fuel 200 --iters 10000 >>"$FI_LOG"
 printf 'collatz_27_200x10000\t%s\n' "$(run_bounded 30 "$TMP/collatz_c" 27 200 10000)" >>"$C_LOG"
-run_bounded 60 "$BIN" collatz --n 837799 --fuel 1000 --iters 2000 >>"$FI_LOG"
+run_bounded 60 "$BIN" "${MODE_FLAGS[@]}" collatz --n 837799 --fuel 1000 --iters 2000 >>"$FI_LOG"
 printf 'collatz_837799_1000x2000\t%s\n' \
   "$(run_bounded 30 "$TMP/collatz_c" 837799 1000 2000)" >>"$C_LOG"
 
 # Non-Kissat verified solvers/checkers (LRAT, Arisca, 486-fn Bitblast)
-run_bounded 60 "$BIN" lrat --work-bytes 512 --iters 1000 >>"$FI_LOG"
-run_bounded 60 "$BIN" arisca --work-bytes 16384 --iters 50 >>"$FI_LOG"
-run_bounded 60 "$BIN" bv --fuel 16 --work-bytes 4096 --iters 200 >>"$FI_LOG"
+run_bounded 60 "$BIN" "${MODE_FLAGS[@]}" lrat --work-bytes 512 --iters 1000 >>"$FI_LOG"
+run_bounded 60 "$BIN" "${MODE_FLAGS[@]}" arisca --work-bytes 16384 --iters 50 >>"$FI_LOG"
+run_bounded 60 "$BIN" "${MODE_FLAGS[@]}" bv --fuel 16 --work-bytes 4096 --iters 200 >>"$FI_LOG"
 
 # 422-fn Kissat real SAT/UNSAT + canary CNFs (compiled once per batch)
-run_bounded 180 "$BIN" kissat --work-mib "$WORK_MIB" --fuel "$FUEL" \
+run_bounded 180 "$BIN" "${MODE_FLAGS[@]}" kissat --work-mib "$WORK_MIB" --fuel "$FUEL" \
   --check-model "${KISSAT_CNFS[@]}" >>"$FI_LOG"
 run_bounded 60 "$TMP/kissat_c" "$WORK_BYTES" "$FUEL" "${KISSAT_CNFS[@]}" >>"$C_LOG"
 
