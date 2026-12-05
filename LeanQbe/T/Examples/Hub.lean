@@ -675,12 +675,16 @@ public import LeanQbe.T.Examples.FastInterp.AriscaFiLemmas
 public import LeanQbe.T.Examples.FastInterp.BvAriscaFi
 public import LeanQbe.T.Examples.FastInterp.BvAriscaFiLemmas
 public import LeanQbe.T.Examples.FastInterp.BvFi
+public import LeanQbe.T.Examples.FastInterp.BvFiDet
+public import LeanQbe.T.Examples.FastInterp.BvFiDetOverlay
+public import LeanQbe.T.Examples.FastInterp.BvFiDetReloc
 public import LeanQbe.T.Examples.FastInterp.BvFiLemmas
 public import LeanQbe.T.Examples.FastInterp.CecFi
 public import LeanQbe.T.Examples.FastInterp.CecFiLemmas
 public import LeanQbe.T.Examples.FastInterp.CecHybridFi
 public import LeanQbe.T.Examples.FastInterp.CecHybridFiLemmas
 public import LeanQbe.T.Examples.FastInterp.KissatFi
+public import LeanQbe.T.Examples.FastInterp.KissatFiDet
 public import LeanQbe.T.Examples.FastInterp.KissatFiLemmas
 public import LeanQbe.T.Examples.FastInterp.Kit
 public import LeanQbe.T.Examples.FastInterp.KitLemmas
