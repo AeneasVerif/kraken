@@ -162,9 +162,10 @@ open LeanQbe.T
   let (dj, c7) := rBTrie c6; let (dl, c8) := rBTrie c7
   let (df, c9) := rBTrie c8; let (mh, c10) := rBTrie c9
   let (ns, c11) := rNat c10; let (sn, c12) := rNat c11
-  let (sv, _) := rList (fun s => let (i, s1) := rNat s; (regs[i]?, s1)) sn c12
+  let (sv, c13) := rList (fun s => let (i, s1) := rNat s; (regs[i]?, s1)) sn c12
+  let fb := if c13.isEmpty then .empty else (rBTrie c13).1
   { dest := dt, entry := et, pre := pt, variant := vt, elide := el, invertJnz := ij
-    deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh
+    deferJnz := dj, deferLea := dl, deadFlags := df, mulHiIps := mh, flagOnlyBool := fb
     nslots := ns, saved := sv.filterMap id }
 
 end LeanQbe.T.OracleDecoder

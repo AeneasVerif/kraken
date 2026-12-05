@@ -912,15 +912,16 @@ theorem lowerOp_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState I} {ts : Li
     · obtain ⟨⟨_, _, _⟩, hm, rfl, -⟩ := Option.map_eq_some_iff.mp hmul
       exact tryMulHi_clean hcl hm
     · simp at hmul
-  obtain ⟨dsts, -, hl⟩ := Option.bind_eq_some_iff.mp hl
-  rcases orElse_eq_some hl with hbody | hrem
-  · exact lowerOpBody_clean hcl hbody
-  · obtain ⟨_, -, hrem⟩ := Option.bind_eq_some_iff.mp hrem
-    obtain ⟨_, -, hrem⟩ := List.exists_of_findSome?_eq_some hrem
-    obtain ⟨cPre, hrm, hrem⟩ := Option.bind_eq_some_iff.mp hrem
-    obtain ⟨⟨cOp, _⟩, hbody, he⟩ := Option.map_eq_some_iff.mp hrem
-    simp only [Prod.mk.injEq] at he; rw [← he.1]
-    exact (rematAddImm64_clean hcl hrm).append (lowerOpBody_clean hcl hbody)
+  rcases orElse_eq_some hl with hl | hl <;>
+  · obtain ⟨dsts, -, hl⟩ := Option.bind_eq_some_iff.mp hl
+    rcases orElse_eq_some hl with hbody | hrem
+    · exact lowerOpBody_clean hcl hbody
+    · obtain ⟨_, -, hrem⟩ := Option.bind_eq_some_iff.mp hrem
+      obtain ⟨_, -, hrem⟩ := List.exists_of_findSome?_eq_some hrem
+      obtain ⟨cPre, hrm, hrem⟩ := Option.bind_eq_some_iff.mp hrem
+      obtain ⟨⟨cOp, _⟩, hbody, he⟩ := Option.map_eq_some_iff.mp hrem
+      simp only [Prod.mk.injEq] at he; rw [← he.1]
+      exact (rematAddImm64_clean hcl hrm).append (lowerOpBody_clean hcl hbody)
 
 theorem lowerLoad_clean {h : I.Hints} {nv ip : Nat} {st st' : SymState I} {t : Ty}
     {a : Arg VNat i64} {fz : Bool} {c : List I.Directive}

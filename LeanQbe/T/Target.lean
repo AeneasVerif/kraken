@@ -112,6 +112,8 @@ structure Hints (Reg VReg Cond : Type) where
   deadFlags : Trie Bool := .empty
   /-- Untrusted hint: `true` at `umulw`/`smulw` `ip`s whose low result is dead (`mulHi?`). -/
   mulHiIps : Trie Bool := .empty
+  /-- Untrusted hint: `true` at `cmp` `ip`s whose `.bool` result is only consumed as a flag. -/
+  flagOnlyBool : Trie Bool := .empty
   nslots : Nat := 0
   saved : List Reg := []
   /-- Optional RLE-encoded precomputed `CrossPlan`s `(p1, p2 [, p3, p4])` for
@@ -159,7 +161,8 @@ instance {R V C : Type} [Lean.ToExpr R] [Lean.ToExpr V] [Lean.ToExpr C] :
     #[Lean.toTypeExpr R, Lean.toTypeExpr V, Lean.toTypeExpr C,
       Lean.toExpr h.dest, Lean.toExpr h.entry, Lean.toExpr h.pre, Lean.toExpr h.variant,
       Lean.toExpr h.elide, Lean.toExpr h.invertJnz, Lean.toExpr h.deferJnz, Lean.toExpr h.deferLea,
-      Lean.toExpr h.deadFlags, Lean.toExpr h.mulHiIps, Lean.toExpr h.nslots, Lean.toExpr h.saved,
+      Lean.toExpr h.deadFlags, Lean.toExpr h.mulHiIps, Lean.toExpr h.flagOnlyBool,
+      Lean.toExpr h.nslots, Lean.toExpr h.saved,
       balancedListNatToExpr h.crossData]
 
 def Hints.totalSlots {R V C : Type} (h : Hints R V C) : Nat :=

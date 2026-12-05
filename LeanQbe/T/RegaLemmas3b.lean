@@ -1399,7 +1399,7 @@ private theorem lowerOpBody_subZext_ok {zl : Bool}
     {st st' : SymState T.toIsa} {c : List T.Directive} {k : Nat} {s : T.mach.MData}
     {σ : List (BitVec 64)} {m : Mem 64} {ts : List Ty} {op₁ : Op Val ts} {op : Op VNat ts}
     {dsts : Tup (PDst T.Reg T.VReg T.Cond) ts} {mc : Nat × BitVec 64}
-    (hop : OpRel G op₁ op) (hdst : resolveDsts T.toIsa hints ts nv = some dsts)
+    (hop : OpRel G op₁ op) (hdg : ∀ r ∈ tupDstGprs dsts, isAllocGpr T.toIsa hints.saved r = true)
     (hsf : subGprZFact? T.toIsa st (hints.variant.getD ip .default) op.code op.args dsts = some mc)
     (hl : lowerOpBody T.toIsa hints nv ip st op dsts = some (c, st'))
     (hc : c.IsInfixAt (T.mach.prog host) k)
@@ -1433,7 +1433,7 @@ private theorem lowerOpBody_subZext_ok {zl : Bool}
   cases b0 <;> try (dsimp only at hsf; cases hsf; done)
   cases d0 <;> try (dsimp only at hsf; cases hsf; done)
   rename_i x ci rd
-  obtain ⟨hdg, _, _⟩ := resolveDsts_spec hdst
+  have _ := hdg; have hdg' := hdg
   have hdg' : ∀ r ∈ [rd], r ∉ T.frame.scratch :=
     fun r hr => not_scratch_of_isAllocGpr hsv (hdg r (by simpa [tupDstGprs] using hr))
   dsimp only at hsf
@@ -2070,7 +2070,9 @@ private theorem lowerOpBody_ok {zl : Bool}
     {st st' : SymState T.toIsa} {c : List T.Directive} {k : Nat} {s : T.mach.MData}
     {σ : List (BitVec 64)} {m : Mem 64} {ts : List Ty} {op₁ : Op Val ts} {op : Op VNat ts}
     {dsts : Tup (PDst T.Reg T.VReg T.Cond) ts}
-    (hop : OpRel G op₁ op) (hdst : resolveDsts T.toIsa hints ts nv = some dsts)
+    (hop : OpRel G op₁ op) (hdg : ∀ r ∈ tupDstGprs dsts, isAllocGpr T.toIsa hints.saved r = true)
+    (hdv : ∀ v ∈ tupDstVecs dsts, isAllocVec T.toIsa v = true)
+    (hdo : DstsOk T.toIsa dsts)
     (hl : lowerOpBody T.toIsa hints nv ip st op dsts = some (c, st'))
     (hc : c.IsInfixAt (T.mach.prog host) k)
     (hA : Agree T G nv st s σ) (hM : MemDefsOk G m nv st.memDefs)
@@ -2091,7 +2093,6 @@ private theorem lowerOpBody_ok {zl : Bool}
       (fun p hp => (zip_levels_mem hp).imp id (·.1))
       (fun _ h => List.mem_append_right _ h)
   unfold lowerOpBody at hl
-  obtain ⟨hdg, hdv, hdo⟩ := resolveDsts_spec hdst
   have hdg' : ∀ r ∈ tupDstGprs dsts, r ∉ T.frame.scratch :=
     fun r hr => not_scratch_of_isAllocGpr hsv (hdg r hr)
   let G' : Tup Val ts → VCtx := fun rvs => Tup.zip rvs (Tup.levels ts nv) ++ G
@@ -2123,7 +2124,7 @@ private theorem lowerOpBody_ok {zl : Bool}
         fun rvs hP hA' hM' hI' => kont rvs s hP hA' hM' hI'
   cases hsf : subGprZFact? T.toIsa st (hints.variant.getD ip .default) code args dsts with
   | some mc =>
-    exact lowerOpBody_subZext_ok hsv (OpRel.mk code hargs) hdst hsf hl0 hc hA hM hI hwp kont
+    exact lowerOpBody_subZext_ok hsv (OpRel.mk code hargs) hdg hsf hl0 hc hA hM hI hwp kont
   | none =>
   try dsimp only at hl
   rw [hsf] at hl; dsimp only at hl
@@ -2433,21 +2434,48 @@ theorem lowerOp_ok {zl : Bool} (hspE : T.frameSpec.spEntry (T.mach.getGpr s₀ T
       rcases he with ⟨rfl, rfl⟩
       exact tryMulHi_ok hsv hA hM hI hargs hwp hm hc kont
     · simp at hmul
-  obtain ⟨dsts, hdst, hl⟩ := Option.bind_eq_some_iff.mp hl
-  rcases orElse_eq_some hl with hbody | hrem
-  · exact lowerOpBody_ok hsv hop hdst hbody hc hA hM hI hwp kont
-  · obtain ⟨⟨x, base, disp, rb⟩, hmiss, hrem⟩ := Option.bind_eq_some_iff.mp hrem
-    obtain ⟨hdef, hrb⟩ := findMissingRematArg_ok hmiss
-    obtain ⟨tmp, htmp_mem, hrem⟩ := List.exists_of_findSome?_eq_some hrem
-    obtain ⟨cPre, hcPre, hrem⟩ := Option.bind_eq_some_iff.mp hrem
-    obtain ⟨⟨cOp, st2⟩, hbody, heq⟩ := Option.map_eq_some_iff.mp hrem
-    simp only [Prod.mk.injEq] at heq; obtain ⟨rfl, rfl⟩ := heq
-    have htmp_alloc : isAllocGpr T.toIsa hints.saved tmp = true :=
-      rematTempCands_isAllocGpr (resolveDsts_spec hdst).1 htmp_mem
-    have hc' := hc.append
-    exact rematAddImm64_ok hA hI htmp_alloc hdef hrb hcPre hc'.1 fun s1 hA1 hI1 =>
-      lowerOpBody_ok hsv hop hdst hbody hc'.2 hA1 hM hI1 hwp fun rvs s2 hP hA2 hM2 hI2 => by
-        simpa [List.length_append, Nat.add_assoc] using kont rvs s2 hP hA2 hM2 hI2
+  have tryBody_ok : ∀ {dsts : Tup (PDst T.Reg T.VReg T.Cond) ts},
+      (∀ r ∈ tupDstGprs dsts, isAllocGpr T.toIsa hints.saved r = true) →
+      (∀ v ∈ tupDstVecs dsts, isAllocVec T.toIsa v = true) →
+      DstsOk T.toIsa dsts →
+      (lowerOpBody T.toIsa hints nv ip st op dsts <|>
+        (findMissingRematArg T.toIsa st op.args).bind fun (x, _, disp, rb) =>
+          (rematTempCands T.toIsa hints.saved st dsts ++
+            extraRematCands T.toIsa hints nv ts).findSome? fun tmp =>
+            (rematAddImm64 T.toIsa rb tmp disp).bind fun cPre =>
+              let clob := tmp :: T.frame.scratch
+              let stTmp := { st with
+                regs := (.var x, .gpr tmp) :: killRegs T.toIsa clob [] FlagMask.none st.regs
+                zeroExt32 := killZeroExt clob st.zeroExt32
+                scrConsts := []
+                scrAddr := none }
+              (lowerOpBody T.toIsa hints nv ip stTmp op dsts).map fun (cOp, st2) =>
+                (cPre ++ cOp, st2)) = some (c, st') →
+      T.mach.Run host k s post := by
+    intro dsts hdg hdv hdo htry
+    rcases orElse_eq_some htry with hbody | hrem
+    · exact lowerOpBody_ok hsv hop hdg hdv hdo hbody hc hA hM hI hwp kont
+    · obtain ⟨⟨x, base, disp, rb⟩, hmiss, hrem⟩ := Option.bind_eq_some_iff.mp hrem
+      obtain ⟨hdef, hrb⟩ := findMissingRematArg_ok hmiss
+      obtain ⟨tmp, htmp_mem, hrem⟩ := List.exists_of_findSome?_eq_some hrem
+      obtain ⟨cPre, hcPre, hrem⟩ := Option.bind_eq_some_iff.mp hrem
+      obtain ⟨⟨cOp, st2⟩, hbody, heq⟩ := Option.map_eq_some_iff.mp hrem
+      simp only [Prod.mk.injEq] at heq; obtain ⟨rfl, rfl⟩ := heq
+      have htmp_alloc : isAllocGpr T.toIsa hints.saved tmp = true := by
+        rcases List.mem_append.mp htmp_mem with hmem | hmem
+        · exact rematTempCands_isAllocGpr hdg hmem
+        · exact extraRematCands_isAllocGpr hmem
+      have hc' := hc.append
+      exact rematAddImm64_ok hA hI htmp_alloc hdef hrb hcPre hc'.1 fun s1 hA1 hI1 =>
+        lowerOpBody_ok hsv hop hdg hdv hdo hbody hc'.2 hA1 hM hI1 hwp fun rvs s2 hP hA2 hM2 hI2 =>
+          by simpa [List.length_append, Nat.add_assoc] using kont rvs s2 hP hA2 hM2 hI2
+  rcases orElse_eq_some hl with hflag | hres
+  · obtain ⟨dsts, hdst, htry⟩ := Option.bind_eq_some_iff.mp hflag
+    obtain ⟨hdg, hdv, hdo⟩ := flagOnlyCmpDst?_spec hdst
+    exact tryBody_ok hdg hdv hdo htry
+  · obtain ⟨dsts, hdst, htry⟩ := Option.bind_eq_some_iff.mp hres
+    obtain ⟨hdg, hdv, hdo⟩ := resolveDsts_spec hdst
+    exact tryBody_ok hdg hdv hdo htry
 
 end Lemmas
 

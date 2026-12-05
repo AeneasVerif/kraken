@@ -878,6 +878,28 @@ def lowerOpBody (I : Isa) (h : I.Hints) (nv ip : Nat) (st1 : SymState I) {ts : L
         flags := flagsPost, scrConsts := scrOut, scrAddr := killScrAddr dstGprs saOut,
         subZext := subZext1 })
 
+def flagOnlyCmpDst? (I : Isa) (h : I.Hints) (ip : Nat) :
+    {ts : List Ty} → Op VNat ts → Option (Tup (PDst I.Reg I.VReg I.Cond) ts)
+  | [.bool], op =>
+    if !h.flagOnlyBool.getD ip false then none
+    else
+      let { sig := _, code, args } := op
+      match code with
+      | .cmp co t _ _ =>
+        match t, args with
+        | .bits n, (a, b, ()) =>
+          let (co', _, _) := normCmpExpr co n a b
+          (I.gpr.condOfCmp? co').map fun cc => (.flag cc, ())
+        | _, _ => none
+      | _ => none
+  | _, _ => none
+
+def extraRematCands (I : Isa) (h : I.Hints) (nv : Nat) : List Ty → List I.Reg
+  | [_] => match h.dest.find? nv with
+    | some (.gpr rd) => if isAllocGpr I h.saved rd then [rd] else []
+    | _ => []
+  | _ => []
+
 def lowerOp (I : Isa) (h : I.Hints) (nv ip : Nat) (st1 : SymState I) {ts : List Ty}
     (op : Op VNat ts) (deferFuse : Bool := false) (mulHiOk : Bool := false) :
     Option (List I.Directive × SymState I) :=
@@ -901,10 +923,10 @@ def lowerOp (I : Isa) (h : I.Hints) (nv ip : Nat) (st1 : SymState I) {ts : List 
           scrConsts := []
           scrAddr := none })
      else none) <|>
-    (resolveDsts I h ts nv).bind fun dsts =>
+    let tryBody (dsts : Tup (PDst I.Reg I.VReg I.Cond) ts) :=
       lowerOpBody I h nv ip st1 op dsts <|>
         (findMissingRematArg I st1 op.args).bind fun (x, _, disp, rb) =>
-          (rematTempCands I h.saved st1 dsts).findSome? fun tmp =>
+          (rematTempCands I h.saved st1 dsts ++ extraRematCands I h nv ts).findSome? fun tmp =>
             (rematAddImm64 I rb tmp disp).bind fun cPre =>
               let clob := tmp :: I.frame.scratch
               let stTmp := { st1 with
@@ -914,6 +936,8 @@ def lowerOp (I : Isa) (h : I.Hints) (nv ip : Nat) (st1 : SymState I) {ts : List 
                 scrAddr := none }
               (lowerOpBody I h nv ip stTmp op dsts).map fun (cOp, st2) =>
                 (cPre ++ cOp, st2)
+    ((flagOnlyCmpDst? I h ip op).bind tryBody) <|>
+      ((resolveDsts I h ts nv).bind tryBody)
 
 /-! ## Block Entry, Jumps, and Core PHOAS Lowering -/
 

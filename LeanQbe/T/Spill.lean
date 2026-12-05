@@ -2485,12 +2485,14 @@ def hints (I : Isa) (f : Fn)
       nslots := outF.finalSlots, saved := outF.usedCs.map fun r => c.gReg.getD r I.frame.sp }
   let h1 := fastAddDeferHints h0 t0 nv nl
   let mulHiIps := computeMulHiIps I elideIps destT h1.saved tFinal
+  let flagOnlyBool := SpillFlags.computeFlagOnlyBool I elideIps h1.deferJnz h1.deferLea
+    fh.deadFlags h1.variant destT tFinal
   let (_, lazyTruncIpsF) := storeOnlyTruncScan c.addrDeps c.rmwDeps nv tFinal
   let entryZ := computeZextEntries I c.r0? tys fnPs elideIps h1.deferJnz h1.deferLea
     c.lTrie entryT tFinal tBlocksFinal lazyTruncIpsF
   let entryFinal := hoistLoopConsts I c.gReg gAlloc outF.usedCs loops loopReach elideIps
     destT preT entryZ tBlocksFinal
-  { h1 with mulHiIps := mulHiIps, entry := entryFinal }
+  { h1 with mulHiIps := mulHiIps, flagOnlyBool := flagOnlyBool, entry := entryFinal }
 
 end Spill
 end LeanQbe.T

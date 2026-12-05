@@ -600,6 +600,8 @@ private def encHintsStream {R V C : Type} (fR : R → String) (fV : V → String
   out := encNat h.saved.length out
   for r in h.saved do
     out := encNat (regIdx r) out
+  let (fbTm, fbFm) := boolTrieMasks h.flagOnlyBool
+  out := encNat fbFm (encNat fbTm out)
   return String.ofList out.toList
 
 private def decoderHelperLines (isaExpr : String) : List String :=

@@ -340,6 +340,48 @@ theorem resolveDsts_spec {I : Isa} {h : I.Hints} :
       cases hr; have := resolveDsts_spec ‹resolveDsts _ _ _ _ = _›
       simp_all [tupDstGprs, tupDstVecs, DstsOk]
 
+theorem flagOnlyCmpDst?_spec {I : Isa} {h : I.Hints} {ip : Nat} :
+    ∀ {ts : List Ty} {op : Op VNat ts} {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts},
+    flagOnlyCmpDst? I h ip op = some dsts →
+    (∀ r ∈ tupDstGprs dsts, isAllocGpr I h.saved r = true) ∧
+      (∀ v ∈ tupDstVecs dsts, isAllocVec I v = true) ∧ DstsOk I dsts
+  | [.bool], ⟨code, args⟩, dsts, hf => by
+    cases code with
+    | cmp co t r hpf =>
+      cases t with
+      | bits n =>
+        rcases args with ⟨a, b, ⟨⟩⟩
+        by_cases hfb : h.flagOnlyBool.getD ip false
+        · simp only [flagOnlyCmpDst?, hfb, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hf
+          obtain ⟨cc, _, rfl⟩ := Option.map_eq_some_iff.mp hf
+          simp [tupDstGprs, tupDstVecs, DstsOk]
+        · simp [flagOnlyCmpDst?, hfb] at hf
+      | _ => simp [flagOnlyCmpDst?] at hf
+    | _ => simp [flagOnlyCmpDst?] at hf
+  | [], _, _, hf | .bits _ :: _, _, _, hf | .float _ :: _, _, _, hf | .pair _ _ :: _, _, _, hf
+  | .bool :: _ :: _, _, _, hf => by simp [flagOnlyCmpDst?] at hf
+
+theorem extraRematCands_isAllocGpr {I : Isa} {h : I.Hints} {nv : Nat} {ts : List Ty}
+    {tmp : I.Reg} (hmem : tmp ∈ extraRematCands I h nv ts) :
+    isAllocGpr I h.saved tmp = true := by
+  unfold extraRematCands at hmem
+  cases ts with
+  | nil => simp at hmem
+  | cons t0 ts0 =>
+    cases ts0 with
+    | cons _ _ => simp at hmem
+    | nil =>
+      cases hfd : h.dest.find? nv with
+      | none => simp [hfd] at hmem
+      | some loc =>
+        cases loc with
+        | gpr rd =>
+          simp only [hfd] at hmem
+          split at hmem
+          · simp only [List.mem_singleton] at hmem; subst hmem; assumption
+          · simp at hmem
+        | vec _ | flag _ | slot _ => simp [hfd] at hmem
+
 /-- Conclusion of `bindDsts_ok` for new binders `[nv, nv + len)`, old state `(regs, vw)`,
   result `r`. -/
 @[expose]

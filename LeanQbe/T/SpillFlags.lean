@@ -1681,5 +1681,139 @@ def gatherFlags (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List 
     { flagHome := fhTrie, variant := vhTrie, clearAt := clrTrie,
       deadFlags := arrayToDeadTrie df2, distinctOps := distTrie }
 
+private def isFlagOnlyCmpUse (nv0 : Nat) {ts : List Ty} (op : Op VNat ts) : Bool :=
+  let { sig := _, code, args } := op
+  match ts, code, args with
+  | [_], .select (.bits _), (.var c, _, _, ()) => Nat.beq c nv0
+  | _, _, _ => false
+
+private def isZeroImmCopy {ts : List Ty} (op : Op VNat ts) : Bool :=
+  let { sig := _, code, args } := op
+  match ts, code, args with
+  | [_], .copy (.bits _), (.imm c, ()) => c == 0#_
+  | _, _, _ => false
+
+private def checkFlagOnlyUses (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
+    (elide deferJnz deferLea deadFlags : Trie Bool) (variant : Trie VariantHint)
+    (dest : Trie I.Loc) (nv0 : Nat) (reqMask : FlagMask) : Tree → Bool
+  | .let_ lv ip2 nv2 _ op2 k2 =>
+    if !natMem nv0 lv then true
+    else if natMem nv0 (opVarIds op2) && !isFlagOnlyCmpUse nv0 op2 then false
+    else if !natMem nv0 k2.lv then true
+    else if elide.getD ip2 false then
+      checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0
+        reqMask k2
+    else if deadFlags.getD ip2 false && isZeroImmCopy op2 then false
+    else
+      let vh := variant.getD ip2 .default
+      let fArg := fun x => match dest.find? x with | some (.flag c) => some c | _ => none
+      let fDst := fun x => match dest.find? x with | some (.flag c) => some c | _ => none
+      match probeOp I r0 r1 v0 v1 fArg fDst none nv2 op2 vh with
+      | some cl =>
+        FlagMask.disjoint reqMask cl &&
+          checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0
+            reqMask k2
+      | none => false
+  | .load lv _ _ t a k2 =>
+    if !natMem nv0 lv then true
+    else if natMem nv0 (argVarIds a) then false
+    else if !natMem nv0 k2.lv then true
+    else
+      match I.gpr.load t r0 (.baseDisp r0 0) <|> v0.bind (I.vec.vload t · (.baseDisp r0 0)) with
+      | some (_, cl) =>
+        FlagMask.disjoint reqMask cl &&
+          checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0
+            reqMask k2
+      | none => false
+  | .store lv _ _ v a k2 =>
+    if !natMem nv0 lv then true
+    else if natMem nv0 (argVarIds v) || natMem nv0 (argVarIds a) then false
+    else if !natMem nv0 k2.lv then true
+    else
+      match I.gpr.store (.bits 64) (.gpr r0) (.baseDisp r0 0) with
+      | some (_, cl) =>
+        FlagMask.disjoint reqMask cl &&
+          checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0
+            reqMask k2
+      | none => false
+  | .jnz lv _ cx _ t2 e2 =>
+    if !natMem nv0 lv then true
+    else if !natMem nv0 t2.lv && !natMem nv0 e2.lv then true
+    else
+      let okJnz := Nat.beq cx nv0 ||
+        (match dest.find? cx with | some (.flag _) => true | _ => false) ||
+        FlagMask.disjoint reqMask (I.gpr.jnzGpr r0 "").2
+      okJnz &&
+        checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0
+          reqMask t2 &&
+        checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0
+          reqMask e2
+  | .skip lv _ k2 =>
+    if !natMem nv0 lv then true
+    else
+      checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest nv0
+        reqMask k2
+  | cur => !natMem nv0 cur.lv
+
+mutual
+private def collectFlagOnlyTree (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
+    (elide deferJnz deferLea deadFlags : Trie Bool) (variant : Trie VariantHint)
+    (dest : Trie I.Loc) : Tree → Trie Bool → Trie Bool
+  | .let_ _ ip nv0 ts op k, acc =>
+    let acc1 :=
+      if elide.getD ip false || deferLea.getD ip false then acc
+      else match dest.find? nv0 with
+        | some (.flag _) => acc
+        | _ =>
+          let { sig := _, code, args } := op
+          match ts, code, args with
+          | [.bool], .cmp co (.bits n) .bool _, (a, b, ()) =>
+            if Nat.ble n 64 then
+              let (co', a', b') := Rega.normCmpExpr co n a b
+              let isImmImm := match a', b' with | .imm _, .imm _ => true | _, _ => false
+              if isImmImm then acc
+              else match I.gpr.condOfCmp? co' with
+                | some cc =>
+                  if checkFlagOnlyUses I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant
+                      dest nv0 (I.gpr.condReads cc) k then
+                    acc.insert ip true
+                  else acc
+                | none => acc
+            else acc
+          | _, _, _ => acc
+    collectFlagOnlyTree I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest k acc1
+  | .load _ _ _ _ _ k, acc | .store _ _ _ _ _ k, acc | .call _ _ _ _ _ _ _ k, acc
+  | .skip _ _ k, acc =>
+    collectFlagOnlyTree I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest k acc
+  | .jnz _ _ _ _ t e, acc =>
+    collectFlagOnlyTree I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest t
+      (collectFlagOnlyTree I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest e acc)
+  | .group _ bs k, acc =>
+    collectFlagOnlyBlocks I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest bs
+      (collectFlagOnlyTree I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest k acc)
+  | _, acc => acc
+
+private def collectFlagOnlyBlocks (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg)
+    (elide deferJnz deferLea deadFlags : Trie Bool) (variant : Trie VariantHint)
+    (dest : Trie I.Loc) : TreeBlocks → Trie Bool → Trie Bool
+  | .nil, acc => acc
+  | .cons _ _ b bs, acc =>
+    collectFlagOnlyBlocks I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest bs
+      (collectFlagOnlyTree I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest b acc)
+end
+
+/-- Untrusted `C5 Layer 2` pass: mark `cmp` `ip`s whose `.bool` result is only consumed as a
+branch/`select` flag (never materialized into a GPR, no flag clobber between def and use) for
+`Hints.flagOnlyBool`. -/
+def computeFlagOnlyBool (I : Isa) (elide deferJnz deferLea deadFlags : Trie Bool)
+    (variant : Trie VariantHint) (dest : Trie I.Loc) (t : Tree) : Trie Bool :=
+  match I.frame.allocatable.head? with
+  | some r0 =>
+    let r1 := I.frame.allocatable[1]?.getD r0
+    let v0 := I.vec.vecAllocatable.head?
+    let v1 := I.vec.vecAllocatable[1]? <|> v0
+    collectFlagOnlyTree I r0 r1 v0 v1 elide deferJnz deferLea deadFlags variant dest t .empty
+  | none => .empty
+
 end SpillFlags
 end LeanQbe.T
