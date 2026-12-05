@@ -64,6 +64,7 @@ private def RecMarkOk (h : FullHdr) (vs : ArrVals) (ng : Nat)
   mclr'.length = h.max_vars.toNat ∧
   (∀ j < ng,
     (mclr'[j]?.getD 0#32).toNat ≤ h.cur_level.toNat ∧
+    (vs.frame_trail[(mclr'[j]?.getD 0#32).toNat]?.getD 0#32 &&& 0x80000000#32) = 0#32 ∧
     ftrl'[(mclr'[j]?.getD 0#32).toNat]?.getD 0#32 =
       ((vs.frame_trail[(mclr'[j]?.getD 0#32).toNat]?.getD 0#32) ||| 0x80000000#32)) ∧
   (∀ i < h.max_vars.toNat + 1,
@@ -98,7 +99,7 @@ private theorem rec_mark_step {h : FullHdr} {vs : ArrVals} {ng : Nat}
       Nat.mod_eq_of_lt (Nat.lt_trans kl.isLt (by decide)), Nat.mod_eq_of_lt kl.isLt]
   have hkl_fresh : ∀ j < ng, (mclr'[j]?.getD 0#32).toNat ≠ kl.toNat := by
     intro j hj heq
-    have h1 := (hmk j hj).2
+    have h1 := (hmk j hj).2.2
     rw [heq, List.getElem?_eq_getElem hkl_ft, Option.getD_some] at h1
     have hnz : (ftrl'[kl.toNat]'hkl_ft &&& 0x80000000#32) ≠ 0#32 := by
       rw [h1]; exact viv_bv32_bit31_set_nz
@@ -114,7 +115,8 @@ private theorem rec_mark_step {h : FullHdr} {vs : ArrVals} {ng : Nat}
       rw [List.getElem?_set_self hng_mc, Option.getD_some, hkl32,
         List.getElem?_set_self hkl_ft, Option.getD_some,
         List.getElem?_eq_getElem hkl_ft0, Option.getD_some, hft_eq]
-      exact ⟨hkl_le, rfl⟩
+      exact ⟨hkl_le, by rw [List.getElem?_eq_getElem hkl_ft0, Option.getD_some, ← hft_eq]; exact hclr,
+        rfl⟩
     · have hj_lt : j < ng := by omega
       rw [List.getElem?_set_ne (Ne.symm hjn)]
       rw [List.getElem?_set_ne (Ne.symm (hkl_fresh j hj_lt))]
@@ -151,14 +153,12 @@ private def RecRestOk (h : FullHdr) (vs : ArrVals) (ng : Nat)
 private theorem rec_restOk_of_markOk {h : FullHdr} {vs : ArrVals} {ng : Nat}
     {ftrl' mclr' : List (BitVec 32)} (hok : RecMarkOk h vs ng ftrl' mclr') :
     RecRestOk h vs ng mclr' 0 ftrl' :=
-  ⟨Nat.zero_le _, hok.2.1, fun j _ hj => (hok.2.2.2.1 j hj).2,
+  ⟨Nat.zero_le _, hok.2.1, fun j _ hj => (hok.2.2.2.1 j hj).2.2,
    fun i hi hall => hok.2.2.2.2.1 i hi fun j hj => hall j (Nat.zero_le _) hj⟩
 
 private theorem rec_rest_step {h : FullHdr} {vs : ArrVals} {ng ui : Nat}
     {ftrl' mclr' fu : List (BitVec 32)} {idx : Nat}
-    (hmx : h.max_vars.toNat < 2 * dimacsBound)
     (hftrl0 : vs.frame_trail.length = h.max_vars.toNat + 1)
-    (hftrl_le : ∀ L ≤ h.cur_level.toNat, (vs.frame_trail[L]?.getD 0#32).toNat ≤ h.max_vars.toNat)
     (hmrk : RecMarkOk h vs ng ftrl' mclr')
     (hrest : RecRestOk h vs ng mclr' ui fu)
     (hui_lt : ui < ng)
@@ -173,9 +173,10 @@ private theorem rec_rest_step {h : FullHdr} {vs : ArrVals} {ng ui : Nat}
     have h1 := (hmk ui hui_lt).1
     rwa [List.getElem?_eq_getElem hui_mc, Option.getD_some, ← hidx] at h1
   have hml_ft0 : idx < vs.frame_trail.length := by rw [hftrl0]; omega
-  have hft0_lt : (vs.frame_trail[idx]?.getD 0#32).toNat < 2 ^ 31 := by
-    have h1 := hftrl_le idx hml_lvl
-    unfold dimacsBound at hmx; omega
+  have hclr_bit : (vs.frame_trail[idx]'hml_ft0 &&& 0x80000000#32) = 0#32 := by
+    have h1 := (hmk ui hui_lt).2.1
+    rwa [List.getElem?_eq_getElem hui_mc, Option.getD_some, ← hidx,
+      List.getElem?_eq_getElem hml_ft0, Option.getD_some] at h1
   have hfu_ml : fu[idx]'hidx_ft = ((vs.frame_trail[idx]'hml_ft0) ||| 0x80000000#32) := by
     have h1 := hmk_u ui (Nat.le_refl _) hui_lt
     rwa [List.getElem?_eq_getElem hui_mc, Option.getD_some, ← hidx,
@@ -183,8 +184,7 @@ private theorem rec_rest_step {h : FullHdr} {vs : ArrVals} {ng ui : Nat}
       List.getElem?_eq_getElem hml_ft0, Option.getD_some] at h1
   have hclr_eq : ((fu[idx]'hidx_ft) &&& 0x7FFFFFFF#32) = vs.frame_trail[idx]'hml_ft0 := by
     rw [hfu_ml]
-    refine viv_bv32_or_and_cancel (viv_bv32_bit31_clr_of_lt ?_)
-    rwa [List.getElem?_eq_getElem hml_ft0, Option.getD_some] at hft0_lt
+    exact viv_bv32_or_and_cancel hclr_bit
   refine ⟨by omega, by simp [hfu_len], ?_, ?_⟩
   · intro j hj1 hj2
     have hne : idx ≠ (mclr'[j]?.getD 0#32).toNat := by
@@ -287,9 +287,8 @@ public theorem kissat_recompute_and_promote_wp (Γ : Env) :
     ∀ a m Q X, vivRecomputePromoteSpec a m Q X →
       Func.wp Γ kissat_recompute_and_promote_body a m Q X := by
   rintro ⟨hp, cref, ⟨⟩⟩ m0 Q X
-    ⟨F_cur, h, vs, R, hmx, harc, hcv, hal_cap, hcl_mv, hlen, ha, hnd, hftrl_le, href, hng,
+    ⟨F_cur, h, vs, R, hmx, harc, hcv, hal_cap, hcl_mv, hlen, ha, hnd, href, hng,
       hm0, hQ⟩
-  have hmx' : h.max_vars.toNat < 2 * dimacsBound := hmx
   unfold dimacsBound at hmx harc
   have har_len : vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)
   have hlvl_len : vs.level.length = h.max_vars.toNat := hlen .level (by decide)
@@ -379,7 +378,7 @@ public theorem kissat_recompute_and_promote_wp (Γ : Env) :
                   have hui1 : (rs.ui + 1).toNat = rs.ui.toNat + 1 := by grind (instances := 0)
                   have hml64 : (BitVec.setWidth 64 ml).toNat = ml.toNat := by
                     rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans ml.isLt (by decide))]
-                  have hrest' := rec_rest_step hmx' hftrl_len hftrl_le hmrk hrest
+                  have hrest' := rec_rest_step hftrl_len hmrk hrest
                     hui_lt hui_mc rfl hml_ft
                   sym =>
                     fsteps_nogrp

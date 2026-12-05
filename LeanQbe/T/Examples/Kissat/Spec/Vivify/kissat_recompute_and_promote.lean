@@ -37,7 +37,6 @@ recomputes clause LBD/glue using `frame_trail` high-bit marks and `min_clr`, res
       ArrLensOk h vivRecomputeArrs vs ∧
       ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
-      (∀ L ≤ h.cur_level.toNat, (vs.frame_trail[L]?.getD 0#32).toNat ≤ h.max_vars.toNat) ∧
       cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat ∧
       arenaClauseGarb vs.arena cref.toNat = false ∧
       (Eq (h.At hp) ⋆ ArrSet h vivRecomputeArrs vs ⋆ R) m ∧

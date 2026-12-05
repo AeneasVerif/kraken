@@ -340,9 +340,6 @@ public theorem ded_large_rsn_wp (Γ : Env)
     fun _ _ _ => by cases h; rfl
   have hcl_mv : h.cur_level.toNat ≤ h.max_vars.toNat := by
     have := hw.cur_level_le; have := hbd.trail_end_le; omega
-  have hftrl : ∀ L ≤ h.cur_level.toNat,
-      (vs.frame_trail[L]?.getD 0#32).toNat ≤ h.max_vars.toNat := fun L hL => by
-    have := hw.frame_trail_lt L hL; have := hbd.trail_end_le; omega
   dsimp only [dedLargeRsnExpr, dfv]
   sym =>
     fsteps_nogrp
@@ -465,7 +462,7 @@ public theorem ded_large_rsn_wp (Γ : Env)
                 refine wp_call_of_spec _ _ (hPromote _ _ _ X ?_)
                 refine ⟨F_cur, dedHdr h 0xFFFFFFFFFFFFFFFF#64 1#64,
                   { vs with arena := ar, min_clr := mclr }, _, hmx, hbd.arena_cap_lt,
-                  hcv_le, hal, hcl_mv, hlens_rec, har.inv, har.nodup, hftrl, href_ar, hng_ar,
+                  hcv_le, hal, hcl_mv, hlens_rec, har.inv, har.nodup, href_ar, hng_ar,
                   ded_mem_rec (ws1 := ws1) (ws2 := ws2) (mrk := mrk)
                     (lm := lm) (R := R) (by dsimp only [DedMem, dedHdr, Arg.val]; framecalc),
                   fun ar' mclr' m'' hlen' hmclr' hinv' hnd' hpres' hm'' => ?_⟩

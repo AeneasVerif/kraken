@@ -290,9 +290,6 @@ public theorem ded_p1b_large_wp (Γ : Env)
                     hlen t ((by decide : vivRecomputeArrs ⊆ vivDeduceArrs) ht)
                 have hcl_mv : h.cur_level.toNat ≤ h.max_vars.toNat := by
                   have := hw.cur_level_le; have := hbd.trail_end_le; omega
-                have hftrl : ∀ L ≤ h.cur_level.toNat,
-                    (vs.frame_trail[L]?.getD 0#32).toNat ≤ h.max_vars.toNat := fun L hL => by
-                  have := hw.frame_trail_lt L hL; have := hbd.trail_end_le; omega
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
@@ -300,7 +297,7 @@ public theorem ded_p1b_large_wp (Γ : Env)
                       refine wp_call_of_spec _ _ (hPromote _ _ _ X ?_)
                       refine ⟨F_cur, dedHdr h 0xFFFFFFFFFFFFFFFF#64 1#64,
                         { vs with arena := vs.arena, min_clr := vs.min_clr }, _, hmx, hac,
-                        hcv_le, hal, hcl_mv, hlens_rec, hw.arena, hnd, hftrl, hsrc_ref, hsrc_ng,
+                        hcv_le, hal, hcl_mv, hlens_rec, hw.arena, hnd, hsrc_ref, hsrc_ng,
                         ded_mem_rec (ws1 := vs.work_stk1) (ws2 := vs.work_stk2) (mrk := vs.mark)
                           (lm := lm) (R := R) (by dsimp only [DedMem, dedHdr, Arg.val]; framecalc),
                         fun ar' mclr' m'' hlen' hmclr' hinv' hnd' hpres' hm'' => ?_⟩
