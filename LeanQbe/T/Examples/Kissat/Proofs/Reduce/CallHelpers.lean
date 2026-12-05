@@ -261,6 +261,8 @@ public theorem propSearchLengths_of_purge {h : FullHdr} {vs : ArrVals}
     reason_len := hl.reason_len, trail_len := hl.trail_len, trail_pos_len := hl.trail_pos_len
     watch_vec_len := hl.watch_vec_len, arena_len_arr := hl.arena_len_arr
     watch_stk_len := hl.watch_stk_len, phases_len := hl.phases_len
+    q_prev_len := hl.q_prev_len, q_next_len := hl.q_next_len, q_stamp_len := hl.q_stamp_len
+    heap_len_arr := hl.heap_len_arr, pos_len := hl.pos_len, score_len := hl.score_len
     wsort_len := hl.wsort_len, delayed_len_arr := hl.delayed_len_arr
     glue_used_len := hl.glue_used_len }
 
@@ -365,25 +367,9 @@ public theorem purgeLengths_of_propSearch {h h' : FullHdr} {vs vs' : ArrVals}
       phases_best_len := by
         rw [show vs'.phases_best = vs.phases_best from hun .phases_best (by decide), hmx]
         exact hl.phases_best_len
-      heap_len_arr := by
-        rw [show vs'.heap = vs.heap from hun .heap (by decide), hmx]
-        exact hl.heap_len_arr
-      pos_len := by
-        rw [show vs'.pos = vs.pos from hun .pos (by decide), hmx]
-        exact hl.pos_len
-      q_prev_len := by
-        rw [show vs'.q_prev = vs.q_prev from hun .q_prev (by decide), hmx]
-        exact hl.q_prev_len
-      q_next_len := by
-        rw [show vs'.q_next = vs.q_next from hun .q_next (by decide), hmx]
-        exact hl.q_next_len
-      q_stamp_len := by
-        rw [show vs'.q_stamp = vs.q_stamp from hun .q_stamp (by decide), hmx]
-        exact hl.q_stamp_len
-      wsort_len := hpl.wsort_len
-      score_len := by
-        rw [show vs'.score = vs.score from hun .score (by decide), hmx]
-        exact hl.score_len
+      heap_len_arr := hpl.heap_len_arr, pos_len := hpl.pos_len
+      q_prev_len := hpl.q_prev_len, q_next_len := hpl.q_next_len
+      q_stamp_len := hpl.q_stamp_len, wsort_len := hpl.wsort_len, score_len := hpl.score_len
       glue_used_len := hpl.glue_used_len
       last_learned_len := by
         rw [show vs'.last_learned = vs.last_learned from hun .last_learned (by decide)]
@@ -623,7 +609,8 @@ public theorem purge_call_propagate0 {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
     (hst : PurgeSt F0 F_cur hp h0 vs0 R h ext vs m) (hcl0 : h.cur_level = 0#64)
     (hcont : ∀ r h' ext' vs' m',
       PurgeSt F0 F_cur hp h0 vs0 R h' ext' vs' m' →
-      h'.cur_level = 0#64 → h.trail_end.toNat ≤ h'.trail_end.toNat →
+      h'.cur_level = 0#64 →
+      (∀ l < 2 * h.cur_vars.toNat, vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?) →
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
       (r = 0#64 → h.oom = 0#64 → h'.oom = 0#64) →
       (r = 1#64 → F0.Unsat) → wp Γ Q X (k (r, ())) m') :
@@ -652,7 +639,7 @@ public theorem purge_call_propagate0 {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
      hpst.min_clr_len_eq.trans hst.min_clr_len_eq, hpst.extend_len_eq.trans hst.extend_len_eq,
      fun hpos => by rw [hcl0'] at hpos; simp at hpos,
      hpst.glue_used23_eq.trans hst.glue_used23_eq, hm_back⟩
-  exact hcont r h' ext' vs' m' hst' hcl0' hpst.trail_end_ge hpst.ret_cases
+  exact hcont r h' ext' vs' m' hst' hcl0' hpst.values_pres hpst.ret_cases
     (fun hr0 => (hpst.on_0 hr0).2) (fun hr1 => hpst.on_1_root hr1 hcl0)
 
 public theorem purge_call_mark_reasons {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -751,8 +738,12 @@ public theorem purge_call_sparse_collect {Γ : Env} {F0 : CNF Nat} {F_cur : List
       PurgeSt F0 F_cur hp h0 vs0 R h' ext vs' m' →
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) →
       (r = 0#64 ∨ r = 1#64 → h'.oom = 0#64) →
+      (h.cur_level = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+        vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?) →
       (r = 1#64 → h'.cur_level = 0#64 ∧
-        (h.cur_level = 0#64 → h.trail_end.toNat < h'.trail_end.toNat)) →
+        ∃ l < 2 * h'.cur_vars.toNat,
+          vs'.values[l]?.getD 0#8 = 1#8 ∧
+          (h.cur_level = 0#64 → vs.values[l]?.getD 0#8 = 0#8)) →
       (r = 2#64 → F0.Unsat) → wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (Expr.call (as := [i64]) (bs := [i64]) "kissat_sparse_collect"
       (Arg.var hp, ()) k) m := by
@@ -786,7 +777,7 @@ public theorem purge_call_sparse_collect {Γ : Env} {F0 : CNF Nat} {F_cur : List
      hpst.extend_len_eq.trans hst.extend_len_eq, htr',
      (congrArg (·[23]?) (hpst.unowned_eq .glue_used (by decide))).trans hst.glue_used23_eq,
      hm_back⟩
-  exact hcont r h' vs' m' hst' hpst.ret_cases hpst.oom_zero hpst.on_1 hpst.on_2
+  exact hcont r h' vs' m' hst' hpst.ret_cases hpst.oom_zero hpst.values_pres hpst.on_1 hpst.on_2
 
 /-! ## 4. `RedSt` & `RedEndSt` State Packages & Callee Wrappers (`kissat_reduce`) -/
 
@@ -1004,7 +995,8 @@ public theorem red_call_propagate0 {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
     (hst : RedSt F0 F_cur hp h0 vs0 R h ext vs m) (hcl0 : h.cur_level = 0#64)
     (hcont : ∀ r h' ext' vs' m',
       RedSt F0 F_cur hp h0 vs0 R h' ext' vs' m' →
-      h'.cur_level = 0#64 → h.trail_end.toNat ≤ h'.trail_end.toNat →
+      h'.cur_level = 0#64 →
+      (∀ l < 2 * h.cur_vars.toNat, vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?) →
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
       (r = 0#64 → h.oom = 0#64 → h'.oom = 0#64) →
       (r = 1#64 → F0.Unsat) → wp Γ Q X (k (r, ())) m') :
@@ -1039,7 +1031,7 @@ public theorem red_call_propagate0 {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
      (hpst.unowned_eq .extend_stk (by decide)).trans hst.extend_stk_eq,
      fun hpos => by rw [hcl0'] at hpos; simp at hpos,
      hpst.glue_used23_eq.trans hst.glue_used23_eq, hm_back⟩
-  exact hcont r h' ext' vs' m' hst' hcl0' hpst.trail_end_ge hpst.ret_cases
+  exact hcont r h' ext' vs' m' hst' hcl0' hpst.values_pres hpst.ret_cases
     (fun hr0 => (hpst.on_0 hr0).2) (fun hr1 => hpst.on_1_root hr1 hcl0)
 
 public theorem red_call_tier_limits {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -1227,8 +1219,12 @@ public theorem red_call_sparse_collect {Γ : Env} {F0 : CNF Nat} {F_cur : List (
       RedSt F0 F_cur hp h0 vs0 R h' ext vs' m' →
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) →
       (r = 0#64 ∨ r = 1#64 → h'.oom = 0#64) →
+      (h.cur_level = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+        vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?) →
       (r = 1#64 → h'.cur_level = 0#64 ∧
-        (h.cur_level = 0#64 → h.trail_end.toNat < h'.trail_end.toNat)) →
+        ∃ l < 2 * h'.cur_vars.toNat,
+          vs'.values[l]?.getD 0#8 = 1#8 ∧
+          (h.cur_level = 0#64 → vs.values[l]?.getD 0#8 = 0#8)) →
       (r = 2#64 → F0.Unsat) → wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (Expr.call (as := [i64]) (bs := [i64]) "kissat_sparse_collect"
       (Arg.var hp, ()) k) m := by
@@ -1242,7 +1238,7 @@ public theorem red_call_sparse_collect {Γ : Env} {F0 : CNF Nat} {F_cur : List (
     sep_eq_mp (by ac_rfl) hm_carve, fun r h' vs' m' hpst hm' => ?_⟩
   dsimp only [Arg.val] at hm'
   exact hcont r h' vs' m' (redSt_of_sparseCollect hst hpst (sep_eq_mp (by ac_rfl) hm'))
-    hpst.ret_cases hpst.oom_zero hpst.on_1 hpst.on_2
+    hpst.ret_cases hpst.oom_zero hpst.values_pres hpst.on_1 hpst.on_2
 
 public theorem red_call_sparse_collect_reduce {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h0 h : FullHdr} {ext : List (BitVec 64)} {vs0 vs : ArrVals}
@@ -1255,8 +1251,12 @@ public theorem red_call_sparse_collect_reduce {Γ : Env} {F0 : CNF Nat} {F_cur :
       RedSt F0 F_cur hp h0 vs0 R h' ext vs' m' →
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) →
       (r = 0#64 ∨ r = 1#64 → h'.oom = 0#64) →
+      (h.cur_level = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+        vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?) →
       (r = 1#64 → h'.cur_level = 0#64 ∧
-        (h.cur_level = 0#64 → h.trail_end.toNat < h'.trail_end.toNat)) →
+        ∃ l < 2 * h'.cur_vars.toNat,
+          vs'.values[l]?.getD 0#8 = 1#8 ∧
+          (h.cur_level = 0#64 → vs.values[l]?.getD 0#8 = 0#8)) →
       (r = 2#64 → F0.Unsat) → wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (Expr.call (as := [i64, .bool]) (bs := [i64]) "kissat_sparse_collect_reduce"
       (Arg.var hp, Arg.var use_fr, ()) k) m := by
@@ -1270,7 +1270,7 @@ public theorem red_call_sparse_collect_reduce {Γ : Env} {F0 : CNF Nat} {F_cur :
     sep_eq_mp (by ac_rfl) hm_carve, fun r h' vs' m' hpst hm' => ?_⟩
   dsimp only [Arg.val] at hm'
   exact hcont r h' vs' m' (redSt_of_sparseCollect hst hpst (sep_eq_mp (by ac_rfl) hm'))
-    hpst.ret_cases hpst.oom_zero hpst.on_1 hpst.on_2
+    hpst.ret_cases hpst.oom_zero hpst.values_pres hpst.on_1 hpst.on_2
 
 /-- Post-state package for `kissat_reduce` matching `reduceSpec` (supports both non-compacting
 `RedSt` and root-level `kissat_compact`). -/

@@ -110,10 +110,11 @@ public theorem decClauseCountSpec_xfree : Spec.XFree decClauseCountSpec := by xf
   [.values, .flags, .level, .reason, .trail, .trail_pos, .frame_trail,
    .phases_target, .phases_best, .heap, .pos, .q_stamp, .score]
 
-/-- Exact `13`-array transitive footprint of `kissat_search_propagate` (with `M6HdrExt`). -/
+/-- Exact `19`-array transitive footprint of `kissat_search_propagate` (with `M6HdrExt`). -/
 @[expose] public def propSearchArrays : List ArrayFieldTag :=
-  [.values, .flags, .level, .reason, .trail, .trail_pos, .watch_vec, .arena, .watch_stk,
-   .phases, .wsort, .delayed, .glue_used]
+  [.values, .flags, .level, .reason, .trail, .trail_pos,
+   .watch_vec, .arena, .watch_stk, .phases, .q_prev, .q_next, .q_stamp,
+   .heap, .pos, .score, .glue_used, .wsort, .delayed]
 
 /-- Exact `22`-array transitive footprint of `kissat_sparse_collect` and
 `kissat_sparse_collect_reduce`. -/
@@ -193,7 +194,7 @@ public structure BacktrackPost (F0 : CNF Nat) (F_cur : List (List Nat))
 
 public theorem backtrackSpec_xfree : Spec.XFree backtrackSpec := by xfree
 
-/-- Capacity and array-length bounds for the `12` arrays of `kissat_search_propagate`. -/
+/-- Capacity and array-length bounds for the `19` arrays of `kissat_search_propagate`. -/
 public structure PropSearchLengthsOk (h : FullHdr) (vs : ArrVals) : Prop where
   max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
   arena_cap_lt : h.arena_cap.toNat < 2 * dimacsBound
@@ -214,6 +215,12 @@ public structure PropSearchLengthsOk (h : FullHdr) (vs : ArrVals) : Prop where
   arena_len_arr : vs.arena.length = h.arena_cap.toNat
   watch_stk_len : vs.watch_stk.length = h.wcap.toNat
   phases_len : vs.phases.length = h.max_vars.toNat
+  q_prev_len : vs.q_prev.length = h.max_vars.toNat
+  q_next_len : vs.q_next.length = h.max_vars.toNat
+  q_stamp_len : vs.q_stamp.length = h.max_vars.toNat
+  heap_len_arr : vs.heap.length = h.max_vars.toNat
+  pos_len : vs.pos.length = h.max_vars.toNat
+  score_len : vs.score.length = h.max_vars.toNat
   wsort_len : vs.wsort.length = 2 * h.max_vars.toNat
   delayed_len_arr : vs.delayed.length = 3 * h.delayed_cap.toNat
   glue_used_len : vs.glue_used.length = 64
@@ -230,7 +237,8 @@ public structure SearchPropPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : B
   cur_level_eq : h'.cur_level = h.cur_level
   cur_vars_eq : h'.cur_vars = h.cur_vars
   fuel_le : h'.fuel.toNat ≤ h.fuel.toNat
-  trail_end_ge : h.trail_end.toNat ≤ h'.trail_end.toNat
+  values_pres : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?
   tmp_len_eq : h'.tmp_len = h.tmp_len
   probing_eq : h'.probing = h.probing
   min_clr_len_eq : h'.min_clr_len = h.min_clr_len
@@ -313,8 +321,13 @@ public structure SparseCollectPost (F0 : CNF Nat) (F_cur : List (List Nat))
     h'.cur_level = h.cur_level ∧ r ≠ 1#64 ∧ r ≠ 2#64 ∧ vs'.values = vs.values ∧
     vs'.level = vs.level ∧ vs'.trail = vs.trail ∧ vs'.trail_pos = vs.trail_pos ∧
     h'.trail_end = h.trail_end
+  values_pres : h.cur_level = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?
   on_1 : r = 1#64 →
-    h'.cur_level = 0#64 ∧ (h.cur_level = 0#64 → h.trail_end.toNat < h'.trail_end.toNat)
+    h'.cur_level = 0#64 ∧
+    ∃ l < 2 * h'.cur_vars.toNat,
+      vs'.values[l]?.getD 0#8 = 1#8 ∧
+      (h.cur_level = 0#64 → vs.values[l]?.getD 0#8 = 0#8)
   on_2 : r = 2#64 → F0.Unsat
   on_3 : r = 3#64 → h'.oom ≠ 0#64
 

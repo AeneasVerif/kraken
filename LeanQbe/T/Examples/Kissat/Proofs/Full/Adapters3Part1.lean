@@ -417,7 +417,7 @@ public theorem reduce_sparseCollect_le :
     ⟨h.dense_mode, h.oom, fun _ => ⟨hrc.dense_zero, rfl⟩, by cases h; exact hcw⟩,
     fun _ => hdw, hnd, hrc.dense_zero, hmk, hm_pre, ?_⟩
   intro r h' vs' m' hfr hb' hlen' hun_c hret hll' hcw' hdw' hnd' _hgarb' _h0garb
-    hcl_le h01 hpos_c _hte_le h1 _hvp _h1u h2 h3 hm'
+    hcl_le h01 hpos_c _hte_le h1 hvp h1u h2 h3 hm'
   have hcf : h.CfgEq h' := hfr.cfg
   have hdc : h'.delayed_cap = h.delayed_cap := congrArg FullHdrCfg.delayed_cap hcf
   have hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hcf
@@ -450,7 +450,7 @@ public theorem reduce_sparseCollect_le :
     ⟨hcf, hsl', hun', hrc', hret, hcl_le, hfr.cur_vars, hfr.fuel, hfr.tmp_len, hfr.probing,
      hfr.min_clr_len, hfr.extend_len, h01,
      fun hp0 => let ⟨a, b, c, d, e, f, g, h_, _⟩ := hpos_c hp0; ⟨c, a, b, d, e, f, g, h_⟩,
-     h1, h2, h3⟩ hm_out
+     hvp, fun hr1 => ⟨(h1 hr1).1, h1u hr1⟩, h2, h3⟩ hm_out
 
 /-! ## 6. `Lucky` Adapters -/
 

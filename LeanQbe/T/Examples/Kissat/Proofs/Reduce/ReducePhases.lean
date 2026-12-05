@@ -743,8 +743,8 @@ public theorem red_sweep_tail_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List N
       refine wp_join_group Js_ret
         (fun _ xs mE hE => by rcases xs with ⟨x, ⟨⟩⟩; exact hE) (fun _ _ => ?_)
       refine wp_while_state0
-        (fun st => (if st.1.cur_level == 0#64 then 0 else 1) * (h0.max_vars.toNat + 1) +
-          (h0.max_vars.toNat - st.1.trail_end.toNat))
+        (fun st => (if st.1.cur_level == 0#64 then 0 else 1) * (2 * h0.cur_vars.toNat + 1) +
+          (2 * h0.cur_vars.toNat - assignedLitCount (2 * h0.cur_vars.toNat) st.2.2.values))
         (RedSweepInv F0 F_cur hp h0 vs0 R) ?_ ?_
       · intro _ hLsw
         exact hLsw ⟨h4, ext4, vs4⟩ mJ ⟨hst4, hoom4, fun _ => hrm4⟩
@@ -752,7 +752,7 @@ public theorem red_sweep_tail_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List N
         rw [Blocks.get_here]
         refine wp_jnz_true rfl ?_
         refine red_call_sparse_collect_reduce hSweep hstL hrmL
-          fun sr hA vsA mA hstA hdomA hoomA hsr1 hsr2 => ?_
+          fun sr hA vsA mA hstA hdomA hoomA hvpA hsr1 hsr2 => ?_
         sym =>
           fsteps_nogrp
           · ftactic =>
@@ -768,10 +768,10 @@ public theorem red_sweep_tail_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List N
           · ftactic =>
               have hsr_eq1 : sr = 1#64 := by
                 rcases hdomA with rfl | rfl | rfl | rfl <;> first | rfl | contradiction
-              obtain ⟨hcl0A, hte_ltA⟩ := hsr1 hsr_eq1
+              obtain ⟨hcl0A, l_u, hl_u_lt, hv_u1, hv_u0⟩ := hsr1 hsr_eq1
               have hoomA0 : hA.oom = 0#64 := hoomA (Or.inr hsr_eq1)
               refine red_call_propagate0 hProp hstA hcl0A
-                fun pr hB extB vsB mB hstB hcl0B hte_leB _ h0B h1B => ?_
+                fun pr hB extB vsB mB hstB hcl0B hvpB _ h0B h1B => ?_
               have hmB := hstB.mem
               sym =>
                 fsteps_nogrp
@@ -782,28 +782,38 @@ public theorem red_sweep_tail_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List N
                     exact hRet 0#64 hB extB vsB mB hstB (Or.inl rfl)
                       (fun h => by cases h) (fun h => by cases h)
                 · ftactic =>
-                    have hmxB : hB.max_vars = h0.max_vars :=
-                      congrArg FullHdrCfg.max_vars hstB.cfg_eq
-                    have hte_bd : hB.trail_end.toNat ≤ h0.max_vars.toNat := by
-                      have := hstB.invW.lengths.trail_end_le
-                      have := hstB.invW.lengths.cur_vars_le; rw [hmxB] at this; omega
+                    have hcntB_le := assignedLitCount_le (2 * h0.cur_vars.toNat) vsB.values
                     have hcfgU : hB.CfgEq (hB.set_unflushed 0#64) := by cases hB; rfl
                     refine hLsw ⟨hB.set_unflushed 0#64, extB, vsB⟩ _
                       (by
                         have hclU : (hB.set_unflushed 0#64).cur_level = 0#64 := hcl0B
                         by_cases hclL0 : hL.cur_level = 0#64
-                        · have hltA := hte_ltA hclL0
+                        · have hvpA' : ∀ l < 2 * h0.cur_vars.toNat, vsL.values[l]?.getD 0#8 ≠ 0#8 →
+                              vsA.values[l]? = vsL.values[l]? := by
+                            simpa [hstL.cur_vars_eq] using hvpA hclL0
+                          have hvpB' : ∀ l < 2 * h0.cur_vars.toNat, vsA.values[l]?.getD 0#8 ≠ 0#8 →
+                              vsB.values[l]? = vsA.values[l]? := by
+                            simpa [hstA.cur_vars_eq] using hvpB
+                          have hl_u_lt0 : l_u < 2 * h0.cur_vars.toNat := by
+                            simpa [hstA.cur_vars_eq] using hl_u_lt
+                          have hlt_A := assignedLitCount_lt hvpA' hl_u_lt0 (hv_u0 hclL0)
+                            (by rw [hv_u1]; decide)
+                          have hle_B := assignedLitCount_mono hvpB'
                           simp only [hclL0, hclU, beq_self_eq_true, ↓reduceIte,
                             Nat.zero_mul, Nat.zero_add]
-                          change h0.max_vars.toNat - hB.trail_end.toNat <
-                            h0.max_vars.toNat - hL.trail_end.toNat
+                          change 2 * h0.cur_vars.toNat - assignedLitCount (2 * h0.cur_vars.toNat)
+                              vsB.values <
+                            2 * h0.cur_vars.toNat - assignedLitCount (2 * h0.cur_vars.toNat)
+                              vsL.values
                           omega
                         · have hneL : (hL.cur_level == 0#64) = false := beq_false_of_ne hclL0
                           simp only [hclU, beq_self_eq_true, ↓reduceIte, Nat.zero_mul,
                             Nat.zero_add, hneL, Bool.false_eq_true, Nat.one_mul]
-                          change h0.max_vars.toNat - hB.trail_end.toNat <
-                            h0.max_vars.toNat + 1 +
-                              (h0.max_vars.toNat - hL.trail_end.toNat)
+                          change 2 * h0.cur_vars.toNat - assignedLitCount (2 * h0.cur_vars.toNat)
+                              vsB.values <
+                            2 * h0.cur_vars.toNat + 1 +
+                              (2 * h0.cur_vars.toNat - assignedLitCount (2 * h0.cur_vars.toNat)
+                                vsL.values)
                           omega)
                       ⟨redSt_with_hdr hstB hcfgU (by cases hB; rfl) (by cases hB; rfl)
                         (by cases hB; rfl) (by cases hB; rfl) (by cases hB; rfl)
