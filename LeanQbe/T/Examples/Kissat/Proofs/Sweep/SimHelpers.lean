@@ -880,9 +880,9 @@ public theorem cone_shrink_nv_preserves_inv {L : KittenLayout} {P : (Nat → Boo
       assump_ok := fun _ hi => by simp [ks', hkna] at hi
       flags_clean := fun v hv => hinv.clauses.flags_clean v (by change v < nv.toNat at hv; omega) }
   have hw' : KittenWatchesOk ks' := by
-    obtain ⟨ch, hch_len, hch_nd, hch_c, hch_ok⟩ := hinv.watches
-    refine ⟨ch.take (2 * nv.toNat),
-      by rw [List.length_take, hch_len, hknv_to, Nat.min_eq_left (by omega)], ?_, ?_, ?_⟩
+    obtain ⟨ch, wslot, hch_len, hch_nd, hch_slot, hch_c, hch_ok⟩ := hinv.watches
+    refine ⟨ch.take (2 * nv.toNat), wslot,
+      by rw [List.length_take, hch_len, hknv_to, Nat.min_eq_left (by omega)], ?_, hch_slot, ?_, ?_⟩
     · have hflat : ch.flatten =
           (ch.take (2 * nv.toNat)).flatten ++ (ch.drop (2 * nv.toNat)).flatten := by
         simpa only [List.flatten_append] using
@@ -897,7 +897,7 @@ public theorem cone_shrink_nv_preserves_inv {L : KittenLayout} {P : (Nat → Boo
       have hw1 : w ∈ ch[l]?.getD [] := by
         rw [List.getElem?_take_of_lt hl_nv] at hw; exact hw
       obtain ⟨w1, w2, w3, _, w5, w6, w7⟩ := hch_ok l hl' w hw1
-      exact ⟨w1, w2, w3, hbdd.2 w w1, w5, w6, w7⟩
+      exact ⟨w1, w2, w3, hbdd.2 w w1 w2, w5, w6, w7⟩
   have hba' : KittenBaseAssignOk P ks' :=
     { trl_end_le := hte_le
       prop_le := hinv.assign.prop_le
@@ -950,7 +950,7 @@ public theorem cone_shrink_nv0_preserves_inv {L : KittenLayout} {P : (Nat → Bo
       assump_ok := fun _ hi => by simp [ks', hkna] at hi
       flags_clean := fun _ hv => by simp [ks'] at hv }
   have hw' : KittenWatchesOk ks' :=
-    ⟨[], by simp [ks'], List.nodup_nil, fun _ hl => by simp [ks'] at hl,
+    .ofPositional ⟨[], by simp [ks'], List.nodup_nil, fun _ hl => by simp [ks'] at hl,
       fun _ hl => by simp [ks'] at hl⟩
   have hba' : KittenBaseAssignOk P ks' :=
     { trl_end_le := by simp [ks', hte0]

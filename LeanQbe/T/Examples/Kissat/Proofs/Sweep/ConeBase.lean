@@ -853,7 +853,7 @@ public theorem cone_init_ok {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 : FullH
       k_na := by rw [hks2]; exact hinit.nassump_eq
       k_bdd := by
         rw [hgu2_35]
-        exact ⟨fun cid hc => absurd hc (hcl_wf0 cid), fun w hw => by
+        exact ⟨fun cid hc => absurd hc (hcl_wf0 cid), fun w hw _ => by
           have hnc0 : (kittenStateOfScratch L scr2).nc = 0#32 := by rw [hks2]; exact hinit.nc_eq
           rw [hnc0] at hw; simp at hw⟩
       k_trl_bdd := by rw [hgu2_35]; exact htrl_emp

@@ -473,6 +473,7 @@ public theorem searchReduceSpecWith_of_spec
       unfold SearchMem
       rw [← ArrSet.merge reduceArrays reduceArrays_subset_searchArrs searchArrs_nodup
         reduceArrays_nodup, ← hset_in, ← hset_rest]
+      simp only [Bool.false_eq_true, ↓reduceIte] at hm'
       unfold ReduceMem at hm'
       exact sep_cast hm' (by ac_rfl)
     exact lift_search_sep (hF hp h h' hcomp) hm1
@@ -542,7 +543,7 @@ public theorem searchFlushTrailSpecWith_of_spec
       F hp h ⋆ R,
     hm6, hpb, arrLensOk_subset flushTrailArrs_subset_searchArrs hl,
     hw.witness, hw.watch_ok, hw.arena_nodup, hw.dense_zero, hm_carved, ?_⟩
-  intro r h' ext' vs' m' hm6' _ hpres hpb' hl' _ hgu23 _ hcw' hwat' hnd' hperm hr hcl' hfl'
+  intro r h' ext' vs' m' hm6' _ hpres hpb' hl' _ hgu23 _ hcw' _ hwat' hnd' hperm hr hcl' hfl'
     _ _ _ h20 _ _ hm'
   let vs'' : ArrVals :=
     ArrVals.ofFn fun a => if a ∈ Spec.PropSearch.flushTrailArrs then vs' a else vs a

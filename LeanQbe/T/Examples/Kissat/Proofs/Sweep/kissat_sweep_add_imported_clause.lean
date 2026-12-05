@@ -199,7 +199,7 @@ private theorem addImp_entails_rewritten {F_cur : List (List Nat)}
 private theorem addImp_litsBounded_mono {M1 M2 : Nat} {ks : KittenState}
     (hle : M1 ≤ M2) (hb : KittenLitsBounded M1 ks) : KittenLitsBounded M2 ks :=
   ⟨fun cid hcid l hl => Nat.lt_of_lt_of_le (hb.1 cid hcid l hl) (by omega),
-   fun w hw => Nat.lt_of_lt_of_le (hb.2 w hw) (by omega)⟩
+   fun w hw h2 => Nat.lt_of_lt_of_le (hb.2 w hw h2) (by omega)⟩
 
 /-! ## 2. Scratch-Buffer Split / Join Helpers -/
 

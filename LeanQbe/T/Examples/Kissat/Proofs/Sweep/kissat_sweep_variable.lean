@@ -570,7 +570,7 @@ private theorem var_after_classes_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0
                 refine ⟨h, F0, F_cur, vs1, _, hb.dense,
                   arrLensOk_subset densePropArrs_sub_sweepVar hlens1,
                   hd1.witness.toLevel0 hd1.cur_level_zero, hd1.arena_nodup, hd1.dense_nz,
-                  by framecalc, fun ok h' vs_s m' hfr' hb' hlen' hl0' hnd' hte' _ hok0 hm' => ?_⟩
+                  by framecalc, fun ok h' vs_s m' hfr' hb' hlen' hl0' hnd' _ _ hok0 hm' => ?_⟩
                 let vs' := ArrVals.ofFn fun a => if a ∈ densePropArrs then vs_s a else vs1 a
                 obtain ⟨hm'', h_in, h_out⟩ := arrSet_merge_call densePropArrs_sub_sweepVar
                   sweepVarArrs_nodup densePropArrs_nodup hfr'.hdr.cfg (vs_sub := vs_s) (R := R)
@@ -605,9 +605,6 @@ private theorem var_after_classes_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0
                     rw [show vs'.lit_mark = vs1.lit_mark from h_out .lit_mark (by decide)]
                     exact hd1.lit_marks_clear l (hmv' ▸ hl))
                   (hfr'.dense_mode ▸ hd1.dense_nz)
-                  (by rw [show vs'.frame_trail = vs1.frame_trail from
-                        h_out .frame_trail (by decide)]
-                      exact Nat.le_trans (hd1.witness.frame_trail_lt 0 (Nat.zero_le _)) hte')
                 have hkh' := sweepKittenHdr_of_frame hkh
                   (sweepHdrBounds_of_denseProp hb hfr' hb') hcfg
                 have hlens' := arrLensOk_merge hcfg hlens1 (fun a ha => by

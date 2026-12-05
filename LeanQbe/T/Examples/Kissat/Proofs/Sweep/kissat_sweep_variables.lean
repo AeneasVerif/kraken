@@ -763,7 +763,7 @@ private theorem vars_denseProp_wp {Γ Q X F0 F_cur hp h₀ h vs R m}
   refine ⟨h, F0.1, F_cur, vs, ArrSet h (sweepVarsArrs.filter (· ∉ densePropArrs)) vs ⋆ R,
     hst.khdr.toBounds.dense, arrLensOk_subset densePropArrs_sub_sweepVars hst.lens,
     hst.dw.witness.toLevel0 hst.dw.cur_level_zero, hst.dw.arena_nodup, hst.dw.dense_nz, hm_c,
-    fun ok h' vs_s m' hfr' hb' hlen' hl0' hnd' hte' hok1 hok0 hm' => ?_⟩
+    fun ok h' vs_s m' hfr' hb' hlen' hl0' hnd' _ hok1 hok0 hm' => ?_⟩
   let vs' := ArrVals.ofFn fun a => if a ∈ densePropArrs then vs_s a else vs a
   obtain ⟨hm_m', h_in, h_out⟩ := arrSet_merge_call densePropArrs_sub_sweepVars sweepVarsArrs_nodup
     densePropArrs_nodup hfr'.hdr.cfg (vs_sub := vs_s) (R := R) (m := m') (by framecalc)
@@ -793,9 +793,7 @@ private theorem vars_denseProp_wp {Γ Q X F0 F_cur hp h₀ h vs R m}
         vals_level0_rsn_none := hva ▸ hrs ▸ hl0'.vals_level0_rsn_none
         srch_ok := har ▸ hl0'.srch_ok } (har ▸ hnd') (fun l hl => by
           rw [show vs'.lit_mark = vs.lit_mark from h_out .lit_mark (by decide)]
-          exact hst.dw.lit_marks_clear l (hmv ▸ hl)) (hfr'.dense_mode ▸ hst.dw.dense_nz) (by
-          rw [show vs'.frame_trail = vs.frame_trail from h_out .frame_trail (by decide)]
-          exact Nat.le_trans (hst.dw.witness.frame_trail_lt 0 (Nat.zero_le _)) hte'),
+          exact hst.dw.lit_marks_clear l (hmv ▸ hl)) (hfr'.dense_mode ▸ hst.dw.dense_nz),
       arrLensOk_merge hcfg hst.lens (fun a ha => by
         rw [show vs' a = vs_s a from h_in a ha]; exact hlen' a ha) h_out,
       by rw [hcv, show vs'.tarjan_mark = vs.tarjan_mark from h_out .tarjan_mark (by decide)]

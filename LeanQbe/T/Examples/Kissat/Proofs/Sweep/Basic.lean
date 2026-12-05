@@ -271,14 +271,51 @@ public theorem sweepDenseInvW_congr {F0 : CNF Nat} {F_cur : List (List Nat)}
     arena_nodup := hal ▸ har ▸ hw.arena_nodup
     dense_nz := hdm ▸ hw.dense_nz }
 
+/-- `hft0`-free lift of `Level0WitnessInv` to `CoreWitnessInv` (the `L = 0` frame-trail
+entries are guarded by `if L = 0 then 0`, so no `frame_trail[0]` bound is needed). -/
+theorem level0WitnessInv_toCore {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : Level0WitnessInv F0 F_cur h vs) :
+    CoreWitnessInv F0 F_cur h vs := by
+  have hcl0 : h.cur_level.toNat = 0 := by rw [hw.cur_level_zero]; rfl
+  refine
+    { ext_sound := hw.ext_sound
+      inconsistent_sound := hw.inconsistent_sound
+      arena := hw.arena
+      watches := hw.watches
+      cur_level_le := by omega
+      trail_lits_lt := hw.trail_lits_lt
+      trail_vars_nodup := hw.trail_vars_nodup
+      vals_domain := hw.vals_domain
+      vals_neg_iff := hw.vals_neg_iff
+      trail_vals_true := hw.trail_vals_true
+      vals_pos_on_trail := fun l hl h1 hpos => by
+        have := hw.vals_lvl_zero l hl h1; omega
+      vals_lvl_le := fun l hl h1 => by rw [hw.vals_lvl_zero l hl h1]; omega
+      dec_earliest := fun _ j _ hj _ hpos => by
+        have := hw.lvl_zero j hj; omega
+      levels_inhabited := fun L h1 hle => by omega
+      vals_level0_sound := fun l hl h1 _ => hw.vals_level0_sound l hl h1
+      trail_pos_inv := hw.trail_pos_inv
+      vals_level0_rsn_none := fun l hl h1 _ => hw.vals_level0_rsn_none l hl h1
+      frame_trail_lt := fun L hL => by
+        have hLz : L = 0 := by omega
+        subst hLz; simp
+      frame_trail_mono := fun L1 L2 h12 hL2 => by
+        have h1 : L1 = 0 := by omega
+        have h2 : L2 = 0 := by omega
+        subst h1 h2; exact Nat.le_refl _
+      frame_trail_before_lt := fun L h1 hL => by omega
+      reason_inv := fun idx hidx hne => absurd (hw.level0_rsn_none idx hidx) hne
+      reason_lit_mem := fun idx hidx hne => absurd (hw.level0_rsn_none idx hidx) hne
+      srch_ok := hw.srch_ok }
+
 public theorem sweepDenseInvW_of_denseProp {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h' : FullHdr} {vs' : ArrVals}
     (hl0' : Level0WitnessInv F0 F_cur h' vs') (hnd' : ArenaVarsNodup h'.arena_len.toNat vs'.arena)
     (hlm' : ∀ l < 2 * h'.max_vars.toNat, vs'.lit_mark[l]?.getD 0#8 = 0#8)
-    (hdm' : h'.dense_mode ≠ 0#64)
-    (hft0' : (vs'.frame_trail[0]?.getD 0#32).toNat ≤ h'.trail_end.toNat) :
+    (hdm' : h'.dense_mode ≠ 0#64) :
     SweepDenseInvW F0 F_cur h' vs' :=
-  ⟨hl0'.toCore hft0', hl0'.cur_level_zero, hlm', hnd', hdm'⟩
+  ⟨level0WitnessInv_toCore hl0', hl0'.cur_level_zero, hlm', hnd', hdm'⟩
 
 public theorem sweepDenseInvW_unsat_of_inconsistent {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : SweepDenseInvW F0 F_cur h vs)
