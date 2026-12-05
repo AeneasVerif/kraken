@@ -86,6 +86,10 @@ public import LeanQbe.T.FastInterp.MemLemmas
 public import LeanQbe.T.FastInterp.OpBridgeLemmas
 public import LeanQbe.T.FastInterp.OpEmitLemmas
 public import LeanQbe.T.FastInterp.OpSimLemmas
+public import LeanQbe.T.FastInterp.Pack64
+public import LeanQbe.T.FastInterp.Pack64Dec
+public import LeanQbe.T.FastInterp.Pack64Lemmas
+public import LeanQbe.T.FastInterp.Pack64VM
 public import LeanQbe.T.FastInterp.ParallelCompile
 public import LeanQbe.T.FastInterp.RelLemmas
 public import LeanQbe.T.FastInterp.SlotAlloc

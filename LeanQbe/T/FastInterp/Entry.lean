@@ -12,6 +12,8 @@ public import LeanQbe.T.FastInterp.Compile
 public import LeanQbe.T.FastInterp.Fuse
 public import LeanQbe.T.FastInterp.MemLemmas
 public import LeanQbe.T.FastInterp.VMLemmas
+public import LeanQbe.T.FastInterp.Pack64
+public import LeanQbe.T.FastInterp.Pack64VM
 public import LeanQbe.T.Det.FlatInterpDet
 public import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.FastInterp.Descr
@@ -20,6 +22,7 @@ import LeanQbe.T.FastInterp.CompileSound
 import LeanQbe.T.FastInterp.CompileSoundCall
 import LeanQbe.T.FastInterp.FuseLemmas
 import LeanQbe.T.FastInterp.LayoutLemmas
+import LeanQbe.T.FastInterp.Pack64Lemmas
 
 /-!
 # Verified Base-0 Fuel-Free FastInterp Entry API (`LeanQbe.T.FastInterp.Entry`)
@@ -957,5 +960,167 @@ public theorem runFastInterp_eq_expected (V : Verified6) (bs1 bs2 : ByteArray) (
   have hr2 := congrArg Prod.snd hexp
   simp only at hr2
   rw [hr2]
+
+/-! ## 6. Verified Pack64 Entry Points (`Verified6.pack64`, `runFastInterpPacked*`) -/
+
+/-- Pack `V.P` into a compact 8-byte `ByteArray` `PackedProg` (`untrusted` encoder validated at
+runtime via `checkPacked` — zero TCB expansion, zero kernel unfolding). -/
+@[expose] public def Verified6.pack64 (V : Verified6) : PackedProg :=
+  packProg V.P
+
+/-- Execute `V : Verified6` using a pre-packed and pre-validated `(pp, hchk)` via `runPackedSafe`
+for all linear memories `< 2^40` (without re-checking `checkPacked` on repeated calls). -/
+@[expose] public def runFastInterpPackedCheckedWith {α : Type} (V : Verified6)
+    (pp : PackedProg) (hchk : checkPacked V.P pp = true)
+    (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size)
+    (k : UInt64 → ByteArray → α) : α :=
+  let mem0 := initMemRawFast bs1 bs2 n
+  let s0 := initVMState V.entryInfo (canonArgsList bs1.size bs2.size n) mem0
+  have hsFast : VM.SafeHalts V.P s0 := by
+    dsimp only [s0, mem0]; rw [initMemRawFast_eq]; exact V.hHalts bs1 bs2 n hPre hFit
+  let res :=
+    if _hlt : s0.mem.size.toUInt64 < (0x10000000000 : UInt64) then
+      runPackedSafe V.P pp hchk s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hsFast
+    else
+      VM.runSafe V.P s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hsFast
+  k (res.1.headD 0) res.2
+
+private theorem runSafe_mem_congr (V : Verified6) (bs1 bs2 : ByteArray) (n : Nat)
+    {m1 m2 : ByteArray} (hm : m1 = m2)
+    (h1 : VM.SafeHalts V.P (initVMState V.entryInfo (canonArgsList bs1.size bs2.size n) m1))
+    (h2 : VM.SafeHalts V.P (initVMState V.entryInfo (canonArgsList bs1.size bs2.size n) m2)) :
+    let s1 := initVMState V.entryInfo (canonArgsList bs1.size bs2.size n) m1
+    let s2 := initVMState V.entryInfo (canonArgsList bs1.size bs2.size n) m2
+    VM.runSafe V.P s1.pc s1.lo s1.hi s1.mem s1.stk s1.retCount h1 =
+    VM.runSafe V.P s2.pc s2.lo s2.hi s2.mem s2.stk s2.retCount h2 := by
+  subst hm
+  exact runSafe_irrel h1 h2
+
+/-- Exact equality between `runFastInterpPackedCheckedWith` and `runFastInterpWith`. -/
+public theorem runFastInterpPackedCheckedWith_eq {α : Type} (V : Verified6)
+    (pp : PackedProg) (hchk : checkPacked V.P pp = true)
+    (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size)
+    (k : UInt64 → ByteArray → α) :
+    runFastInterpPackedCheckedWith V pp hchk bs1 bs2 n hPre hFit k =
+    runFastInterpWith V bs1 bs2 n hPre hFit k := by
+  unfold runFastInterpPackedCheckedWith runFastInterpWith
+  dsimp only
+  have hsFast : VM.SafeHalts V.P (initVMState V.entryInfo (canonArgsList bs1.size bs2.size n)
+      (initMemRawFast bs1 bs2 n)) := by
+    rw [initMemRawFast_eq]; exact V.hHalts bs1 bs2 n hPre hFit
+  have hmemCon := runSafe_mem_congr V bs1 bs2 n (initMemRawFast_eq bs1 bs2 n) hsFast
+    (V.hHalts bs1 bs2 n hPre hFit)
+  split
+  · next hlt =>
+    let s1 := initVMState V.entryInfo (canonArgsList bs1.size bs2.size n) (initMemRawFast bs1 bs2 n)
+    have hp := runPackedSafe_eq_runSafe_u64 V.P pp hchk
+      s1.pc s1.lo s1.hi s1.mem s1.stk s1.retCount hsFast hlt
+    rw [hp, hmemCon]
+  · rw [hmemCon]
+
+/-- Execute `V : Verified6` via `Pack64` (`checkPacked V.P pp` validated at runtime, falling
+back safely to `VM.runSafe` if ever invalid), passing `(rc, finalMem)` directly to `k`. -/
+@[expose] public def runFastInterpPackedWith {α : Type} (V : Verified6)
+    (pp : PackedProg := V.pack64)
+    (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size)
+    (k : UInt64 → ByteArray → α) : α :=
+  if hchk : checkPacked V.P pp = true then
+    runFastInterpPackedCheckedWith V pp hchk bs1 bs2 n hPre hFit k
+  else
+    runFastInterpWith V bs1 bs2 n hPre hFit k
+
+/-- Return-code-only `Pack64` entry point (`runFastInterpRc` equivalent). -/
+@[expose] public def runFastInterpPackedRc (V : Verified6) (pp : PackedProg := V.pack64)
+    (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size) : UInt64 :=
+  runFastInterpPackedWith V pp bs1 bs2 n hPre hFit fun rc _ => rc
+
+/-- Slice-returning `Pack64` entry point (`runFastInterp` equivalent). -/
+@[expose] public def runFastInterpPacked (V : Verified6) (pp : PackedProg := V.pack64)
+    (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size) : UInt64 × ByteArray :=
+  runFastInterpPackedWith V pp bs1 bs2 n hPre hFit fun rc mem' =>
+    (rc, extractOut bs1.size bs2.size n mem')
+
+/-- Exact observational equivalence between `runFastInterpPackedWith` and `runFastInterpWith`. -/
+public theorem runFastInterpPackedWith_eq {α : Type} (V : Verified6) (pp : PackedProg)
+    (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size)
+    (k : UInt64 → ByteArray → α) :
+    runFastInterpPackedWith V pp bs1 bs2 n hPre hFit k =
+    runFastInterpWith V bs1 bs2 n hPre hFit k := by
+  unfold runFastInterpPackedWith
+  split
+  · next hchk => exact runFastInterpPackedCheckedWith_eq V pp hchk bs1 bs2 n hPre hFit k
+  · rfl
+
+/-- End-to-end soundness of `runFastInterpPackedWith`. -/
+public theorem runFastInterpPackedWith_sound {α : Type} (V : Verified6) (pp : PackedProg)
+    (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size)
+    (k : UInt64 → ByteArray → α) :
+    ∃ (rc : UInt64) (mem' : ByteArray) (m' : Mem 64),
+      runFastInterpPackedWith V pp bs1 bs2 n hPre hFit k = k rc mem' ∧
+      mem'.size = bs1.size + bs2.size + n ∧
+      MemRefines mem' m' ∧
+      V.Post bs1.data.toList bs2.data.toList n rc.toBitVec m' := by
+  rw [runFastInterpPackedWith_eq]
+  exact runFastInterpWith_sound V bs1 bs2 n hPre hFit k
+
+/-- End-to-end postcondition soundness for `runFastInterpPackedRc`. -/
+public theorem runFastInterpPackedRc_post (V : Verified6) (pp : PackedProg)
+    (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size) :
+    ∃ (mem' : ByteArray) (m' : Mem 64),
+      mem'.size = bs1.size + bs2.size + n ∧
+      MemRefines mem' m' ∧
+      V.Post bs1.data.toList bs2.data.toList n
+        (runFastInterpPackedRc V pp bs1 bs2 n hPre hFit).toBitVec m' := by
+  dsimp only [runFastInterpPackedRc]
+  rw [runFastInterpPackedWith_eq]
+  exact runFastInterpRc_post V bs1 bs2 n hPre hFit
+
+/-- End-to-end postcondition soundness for `runFastInterpPacked`. -/
+public theorem runFastInterpPacked_post (V : Verified6) (pp : PackedProg)
+    (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size) :
+    let res := runFastInterpPacked V pp bs1 bs2 n hPre hFit
+    ∃ (mem' : ByteArray) (m' : Mem 64),
+      res.2 = extractOut bs1.size bs2.size n mem' ∧
+      mem'.size = bs1.size + bs2.size + n ∧
+      MemRefines mem' m' ∧
+      V.Post bs1.data.toList bs2.data.toList n res.1.toBitVec m' := by
+  dsimp only [runFastInterpPacked]
+  rw [runFastInterpPackedWith_eq]
+  exact runFastInterp_post V bs1 bs2 n hPre hFit
+
+/-- Expected-output specialization for `runFastInterpPacked`. -/
+public theorem runFastInterpPacked_eq_expected (V : Verified6) (pp : PackedProg)
+    (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size)
+    (expected : List UInt8 → List UInt8 → Nat → BitVec 64 × List UInt8)
+    (hPost : ∀ (r : BitVec 64) (m' : Mem 64),
+      V.Post bs1.data.toList bs2.data.toList n r m' →
+      ∃ out, m'.loadBytes (po bs1.size bs2.size) n = some out ∧
+        (r, out) = expected bs1.data.toList bs2.data.toList n) :
+    runFastInterpPacked V pp bs1 bs2 n hPre hFit =
+      (UInt64.ofBitVec (expected bs1.data.toList bs2.data.toList n).1,
+        ⟨(expected bs1.data.toList bs2.data.toList n).2.toArray⟩) := by
+  unfold runFastInterpPacked
+  rw [runFastInterpPackedWith_eq]
+  exact runFastInterp_eq_expected V bs1 bs2 n hPre hFit expected hPost
 
 end LeanQbe.T.FastInterp
