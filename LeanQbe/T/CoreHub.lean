@@ -60,11 +60,15 @@ public import LeanQbe.T.DivConstLemmas
 public import LeanQbe.T.Driver
 public import LeanQbe.T.FastInterp.Compile
 public import LeanQbe.T.FastInterp.Descr
+public import LeanQbe.T.FastInterp.Frame
+public import LeanQbe.T.FastInterp.FrameLemmas
 public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.LayoutLemmas
 public import LeanQbe.T.FastInterp.Mem
 public import LeanQbe.T.FastInterp.MemLemmas
 public import LeanQbe.T.FastInterp.OpSimLemmas
+public import LeanQbe.T.FastInterp.VM
+public import LeanQbe.T.FastInterp.VMLemmas
 public import LeanQbe.T.FastInterp.Word
 public import LeanQbe.T.FastInterp.WordArithLemmas
 public import LeanQbe.T.FastInterp.WordLemmas
