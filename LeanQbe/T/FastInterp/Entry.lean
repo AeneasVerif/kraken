@@ -326,11 +326,11 @@ private theorem runSafeIn_mem_size {P : Prog} :
         .done rs mem := by
       simpa [Subsingleton.elim h.safeStep hs] using hd
     rw [hd] at hstep
-    rw [VM.runSafe, VM.runSafeLoop]; split
+    rw [VM.runSafe_eq_slow, VM.runSafeSlow]; split
     · next rs1 mem1 heq => cases heq.symm.trans hd'; exact hstep
     · next pc1 hi1 mem1 stk1 rc1 heq => cases heq.symm.trans hd'
   | n + 1, s, .succ hs hnext, h => by
-    rw [VM.runSafe, VM.runSafeLoop]; split
+    rw [VM.runSafe_eq_slow, VM.runSafeSlow]; split
     · next rs1 mem1 heq =>
       have hsz := VM.stepSafe_mem_size P s h.safeStep
       rw [heq] at hsz; exact hsz
@@ -340,6 +340,7 @@ private theorem runSafeIn_mem_size {P : Prog} :
       have hszStep := VM.stepSafe_mem_size P s hs
       rw [hs'] at hszStep
       have ih := runSafeIn_mem_size (hnext _ hs') (h.next heq)
+      rw [← VM.runSafe_eq_slow (lo := ())]
       exact ih.trans hszStep
 
 /-- Fuel-free `VM.runSafe` preserves linear memory `ByteArray.size`. -/

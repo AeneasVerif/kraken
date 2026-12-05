@@ -242,10 +242,13 @@ public theorem stateRel_next_store {P : Prog} {a : AVM.State} {c : VM.State} {fn
 
 public theorem stepSafe_at {P : Prog} {s : VM.State} {hs : VM.SafeStep P s}
     {ins : Instr} (h : P.code.uget s.pc hs.hpc = ins) :
-    VM.stepSafe P s hs = VM.stepSafeAux P s hs.hmem hs.hhi ins (h ▸ hs.hins) := by
+    VM.stepSafe P s hs =
+      VM.stepSafeAux P s hs.hmem hs.hhi false (fun h => Bool.noConfusion h) ins
+        (h ▸ hs.hins) := by
   have helper : ∀ (x : Instr) (hx : VM.InstrSafe P s x) (hx_eq : x = ins),
-      VM.stepSafeAux P s hs.hmem hs.hhi x hx =
-        VM.stepSafeAux P s hs.hmem hs.hhi ins (hx_eq ▸ hx) := by
+      VM.stepSafeAux P s hs.hmem hs.hhi false (fun h => Bool.noConfusion h) x hx =
+        VM.stepSafeAux P s hs.hmem hs.hhi false (fun h => Bool.noConfusion h) ins
+          (hx_eq ▸ hx) := by
     rintro _ _ rfl; rfl
   exact helper _ hs.hins h
 
@@ -438,9 +441,10 @@ public theorem stepSafe_eq_dstep_super {P : Prog} {a : AVM.State} {c : VM.State}
     refine ⟨hs, h_uget, _, _,
       by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
          rw [← hfr.get hins_wf.1.2 hbOk hhi, ← hfr.get hins_wf.2 hiOk hhi]; exact hstep,
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl,
+      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only
+         simp only [Bool.false_eq_true, ↓reduceDIte],
       sim_st_addr_finish hwf hrel hfn hfr hle hlt hr hget rfl (by decide) hload
-        (st4_eq_spec ..)⟩
+        (st4_eq_spec c.mem _ _ hfit hmem)⟩
   case ld1x d sb si disp m =>
     have hbOk := hfr.slotOk hins_wf.1.2; have hiOk := hfr.slotOk hins_wf.2
     unfold Instr.sem AVM.dstep at hnottrap; dsimp only at hnottrap
@@ -504,9 +508,10 @@ public theorem stepSafe_eq_dstep_super {P : Prog} {a : AVM.State} {c : VM.State}
     refine ⟨hs, h_uget, _, _,
       by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
          rw [← hfr.get hins_wf.2 hbOk hhi]; exact hstep,
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl,
+      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only
+         simp only [Bool.false_eq_true, ↓reduceDIte],
       sim_st_addr_finish hwf hrel hfn hfr hle hlt hr hget rfl (by decide) hload
-        (st8_eq_spec ..)⟩
+        (st8_eq_spec c.mem _ _ hfit hmem)⟩
   case jeq sa sb tgt =>
     have haOk := hfr.slotOk hins_wf.1.1; have hbOk := hfr.slotOk hins_wf.1.2
     let cond := Frame.get c.hi sa haOk hhi == Frame.get c.hi sb hbOk hhi
@@ -681,64 +686,5 @@ public theorem stepSafe_eq_dstep_super {P : Prog} {a : AVM.State} {c : VM.State}
            exact ⟨hclosed, hapc, hmem', href', har, ⟨fn, hfn, hfr', hle, hlt, hr⟩, hstk⟩
          simpa using stateRel_branch hwf hrel_tmp hfn hfr' hle hlt hr hget rfl
            (decide (vi < vlim)) tgt hins_wf.2⟩
-
-/-! ## 6. Single-Step Memory Size Preservation (`VM.stepSafe_mem_size`) -/
-
-private theorem vm_st1_size (mem : ByteArray) (off : USize) (v : UInt64)
-    (h : off.toNat < mem.size) :
-    (st1 mem off v h).size = mem.size := Array.size_uset h
-
-private theorem vm_st2_size (mem : ByteArray) (off : USize) (v : UInt64)
-    (h : off.toNat + 1 < mem.size) (hsz : mem.size < USize.size) :
-    (st2 mem off v h hsz).size = mem.size := by
-  unfold st2; dsimp only; simp only [ByteArray.uset, ByteArray.size, Array.size_uset]
-
-private theorem vm_st4_size (mem : ByteArray) (off : USize) (v : UInt64)
-    (h : off.toNat + 3 < mem.size) (hsz : mem.size < USize.size) :
-    (st4 mem off v h hsz).size = mem.size := by
-  unfold st4; dsimp only; simp only [ByteArray.uset, ByteArray.size, Array.size_uset]
-
-private theorem vm_st8_size (mem : ByteArray) (off : USize) (v : UInt64)
-    (h : off.toNat + 7 < mem.size) (hsz : mem.size < USize.size) :
-    (st8 mem off v h hsz).size = mem.size := by
-  unfold st8; dsimp only; simp only [ByteArray.uset, ByteArray.size, Array.size_uset]
-
-private theorem stepCold_mem_size (P : Prog) (s : VM.State)
-    (hmem : s.mem.size < USize.size) (hhi : s.hi.size < USize.size)
-    (ins : Instr) (hins : VM.InstrSafe P s ins) :
-    match VM.stepCold P s.pc s.hi s.mem s.stk s.retCount hmem hhi ins hins with
-    | .done _ mem' => mem'.size = s.mem.size
-    | .next s' => s'.mem.size = s.mem.size := by
-  cases ins <;> rfl
-
-private theorem stepSafeAux_mem_size (P : Prog) (s : VM.State)
-    (hmem : s.mem.size < USize.size) (hhi : s.hi.size < USize.size)
-    (ins : Instr) (hins : VM.InstrSafe P s ins) :
-    match VM.stepSafeAux P s hmem hhi ins hins with
-    | .done _ mem' => mem'.size = s.mem.size
-    | .next s' => s'.mem.size = s.mem.size := by
-  cases ins
-  case ret =>
-    rcases s with ⟨pc, hi, mem, stk, retCount⟩
-    cases stk <;> rfl
-  case trap => exact False.elim hins
-  case st1 => exact vm_st1_size ..
-  case st2 => exact vm_st2_size _ _ _ (hins.2.2 hhi hins.2.1) hmem
-  case st4 => exact vm_st4_size _ _ _ (hins.2.2 hhi hins.2.1) hmem
-  case st8 => exact vm_st8_size _ _ _ (hins.2.2 hhi hins.2.1) hmem
-  case st4x => exact vm_st4_size _ _ _ (hins.2.2.2 hhi hins.2.1 hins.2.2.1) hmem
-  case st1x => exact vm_st1_size ..
-  case st8d => exact vm_st8_size _ _ _ (hins.2.2 hhi hins.2.1) hmem
-  all_goals
-    dsimp only [VM.stepSafeAux] <;>
-      first | rfl | exact stepCold_mem_size P s hmem hhi _ hins
-
-/-- Every safe concrete VM step (`VM.stepSafe`) preserves linear memory `ByteArray.size`
-(covering all hot arms, superinstructions, and `VM.stepCold`). -/
-public theorem VM.stepSafe_mem_size (P : Prog) (s : VM.State) (hs : VM.SafeStep P s) :
-    match VM.stepSafe P s hs with
-    | .done _ mem' => mem'.size = s.mem.size
-    | .next s' => s'.mem.size = s.mem.size :=
-  stepSafeAux_mem_size P s hs.hmem hs.hhi (P.code.uget s.pc hs.hpc) hs.hins
 
 end LeanQbe.T.FastInterp

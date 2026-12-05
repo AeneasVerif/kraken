@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.FastInterp.Instr
+public import LeanQbe.T.FastInterp.Word
 public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.Mem
 public import LeanQbe.T.FastInterp.Frame
@@ -189,7 +190,175 @@ public structure SafeStep (P : Prog) (s : State) : Prop where
   hhi : s.hi.size < USize.size
   hins : InstrSafe P s (P.code.uget s.pc hpc)
 
-/-! ## 3. Cold Call/Ret Helpers & Flat `stepSafe` -/
+/-! ## 3. Hot Inline Word Helpers, Cold Call/Ret/Op Helpers & Flat `stepSafeAux` -/
+
+/-- Module-local `@[noinline]` unsigned 64×64→high-64 multiply helper.
+Staying `@[noinline]` in `VM.lean`'s `.c` TU prevents Lean LCNF from CSEing the 32-bit halves
+across `a * b` and `vmMulHi64 a b`, so `clang -O3` inlines it straight into hardware `mulq`. -/
+@[expose, noinline] public def vmMulHi64 (a b : UInt64) : UInt64 :=
+  let a0 := a &&& 0xFFFFFFFF
+  let a1 := a >>> 32
+  let b0 := b &&& 0xFFFFFFFF
+  let b1 := b >>> 32
+  let p00 := a0 * b0
+  let p01 := a0 * b1
+  let p10 := a1 * b0
+  let p11 := a1 * b1
+  let mid := (p00 >>> 32) + (p01 &&& 0xFFFFFFFF) + (p10 &&& 0xFFFFFFFF)
+  p11 + (p01 >>> 32) + (p10 >>> 32) + (mid >>> 32)
+
+public theorem vmMulHi64_eq_mulHi64 (a b : UInt64) :
+    vmMulHi64 a b = mulHi64 a b := rfl
+
+public theorem vmMulHi64_eq_umul64_snd (a b : UInt64) :
+    vmMulHi64 a b = (umul64 a b).2 := rfl
+
+/-- Inlined 64-bit sign-extension matching `Descr.sext64` (zero external call in hot loop). -/
+@[expose, inline] public def vmSext64 (sh : UInt8) (x : UInt64) : Int64 :=
+  let s := sh.toUInt64
+  ((x <<< s).toInt64) >>> s.toInt64
+
+/-- Inlined immediate arithmetic right shift matching `Descr.evalAshrI`. -/
+@[expose, inline] public def vmEvalAshrI (amt sh : UInt8) (m a : UInt64) : UInt64 :=
+  (((a <<< sh.toUInt64).toInt64) >>> (sh.toUInt64 + amt.toUInt64).toInt64).toUInt64 &&& m
+
+/-- Inlined sign extension matching `Descr.evalSext`. -/
+@[expose, inline] public def vmEvalSext (sh : UInt8) (m a : UInt64) : UInt64 :=
+  (vmSext64 sh a).toUInt64 &&& m
+
+/-- Inlined branch-light comparison matching `Descr.evalCmp` without a secondary jump table. -/
+@[expose, inline] public def vmEvalCmp (o : CmpCode) (sh : UInt8) (a b : UInt64) : UInt64 :=
+  if o < 2 then
+    (decide (a == b)).toUInt64 ^^^ o.toUInt64
+  else if o < 6 then
+    let k := o - 2
+    let swap := k == 1 || k == 2
+    let lhs := if swap then b else a
+    let rhs := if swap then a else b
+    (decide (lhs < rhs)).toUInt64 ^^^ (o &&& 1).toUInt64
+  else if o < 10 then
+    let sa := vmSext64 sh a
+    let sb := vmSext64 sh b
+    let k := o - 6
+    let swap := k == 1 || k == 2
+    let lhs := if swap then sb else sa
+    let rhs := if swap then sa else sb
+    (decide (lhs < rhs)).toUInt64 ^^^ (o &&& 1).toUInt64
+  else 0
+
+private theorem u64_decide_xor0 (p : Prop) [Decidable p] :
+    ((decide p).toUInt64 ^^^ (0 : UInt64)) = if decide p = true then 1 else 0 := by
+  by_cases hp : p <;> simp [hp] <;> decide
+
+private theorem u64_decide_xor1_iff {p q : Prop} [Decidable p] [Decidable q] (h : ¬ p ↔ q) :
+    ((decide p).toUInt64 ^^^ (1 : UInt64)) = if decide q = true then 1 else 0 := by
+  by_cases hp : p
+  · have hnq : ¬ q := fun hq => h.mpr hq hp
+    simp [hp, hnq]; decide
+  · have hq : q := h.mp hp
+    simp [hp, hq]; decide
+
+private theorem u64_not_lt_iff_le (x y : UInt64) : ¬ (x < y) ↔ y ≤ x := by
+  rw [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le]; omega
+
+private theorem i64_not_lt_iff_le (x y : Int64) : ¬ (x < y) ↔ y ≤ x := by
+  rw [Int64.lt_iff_toInt_lt, Int64.le_iff_toInt_le]; omega
+
+public theorem vmEvalCmp_eq (o : CmpCode) (sh : UInt8) (a b : UInt64) :
+    vmEvalCmp o sh a b = evalCmp o sh a b := by
+  by_cases h0 : o = 0
+  · subst h0
+    simp only [vmEvalCmp, evalCmp, evalCmpBool, show (0 : UInt8) < 2 by decide, ↓reduceIte,
+      show (0 : UInt8).toUInt64 = 0 from rfl]
+    by_cases he : (a == b) = true <;> simp [he] <;> decide
+  · by_cases h1 : o = 1
+    · subst h1
+      simp only [vmEvalCmp, evalCmp, evalCmpBool, show (1 : UInt8) < 2 by decide, ↓reduceIte,
+        show (1 : UInt8).toUInt64 = 1 from rfl, bne]
+      by_cases he : (a == b) = true <;> simp [he] <;> decide
+    · by_cases h2 : o = 2
+      · subst h2
+        simp only [vmEvalCmp, evalCmp, evalCmpBool, show ¬ ((2 : UInt8) < 2) by decide,
+          show (2 : UInt8) < 6 by decide, ↓reduceIte,
+          show ((2 : UInt8) - 2 == 1 || (2 : UInt8) - 2 == 2) = false by decide,
+          Bool.false_eq_true, show ((2 : UInt8) &&& 1).toUInt64 = 0 by decide]
+        exact u64_decide_xor0 (a < b)
+      · by_cases h3 : o = 3
+        · subst h3
+          simp only [vmEvalCmp, evalCmp, evalCmpBool, show ¬ ((3 : UInt8) < 2) by decide,
+            show (3 : UInt8) < 6 by decide, ↓reduceIte,
+            show ((3 : UInt8) - 2 == 1 || (3 : UInt8) - 2 == 2) = true by decide,
+            show ((3 : UInt8) &&& 1).toUInt64 = 1 by decide]
+          exact u64_decide_xor1_iff (u64_not_lt_iff_le b a)
+        · by_cases h4 : o = 4
+          · subst h4
+            simp only [vmEvalCmp, evalCmp, evalCmpBool, show ¬ ((4 : UInt8) < 2) by decide,
+              show (4 : UInt8) < 6 by decide, ↓reduceIte,
+              show ((4 : UInt8) - 2 == 1 || (4 : UInt8) - 2 == 2) = true by decide,
+              show ((4 : UInt8) &&& 1).toUInt64 = 0 by decide]
+            exact u64_decide_xor0 (b < a)
+          · by_cases h5 : o = 5
+            · subst h5
+              simp only [vmEvalCmp, evalCmp, evalCmpBool, show ¬ ((5 : UInt8) < 2) by decide,
+                show (5 : UInt8) < 6 by decide, ↓reduceIte,
+                show ((5 : UInt8) - 2 == 1 || (5 : UInt8) - 2 == 2) = false by decide,
+                Bool.false_eq_true, show ((5 : UInt8) &&& 1).toUInt64 = 1 by decide]
+              exact u64_decide_xor1_iff (u64_not_lt_iff_le a b)
+            · by_cases h6 : o = 6
+              · subst h6
+                simp only [vmEvalCmp, evalCmp, evalCmpBool, show ¬ ((6 : UInt8) < 2) by decide,
+                  show ¬ ((6 : UInt8) < 6) by decide, show (6 : UInt8) < 10 by decide, ↓reduceIte,
+                  show ((6 : UInt8) - 6 == 1 || (6 : UInt8) - 6 == 2) = false by decide,
+                  Bool.false_eq_true, show ((6 : UInt8) &&& 1).toUInt64 = 0 by decide]
+                exact u64_decide_xor0 (sext64 sh a < sext64 sh b)
+              · by_cases h7 : o = 7
+                · subst h7
+                  simp only [vmEvalCmp, evalCmp, evalCmpBool, show ¬ ((7 : UInt8) < 2) by decide,
+                    show ¬ ((7 : UInt8) < 6) by decide, show (7 : UInt8) < 10 by decide, ↓reduceIte,
+                    show ((7 : UInt8) - 6 == 1 || (7 : UInt8) - 6 == 2) = true by decide,
+                    show ((7 : UInt8) &&& 1).toUInt64 = 1 by decide]
+                  exact u64_decide_xor1_iff (i64_not_lt_iff_le (sext64 sh b) (sext64 sh a))
+                · by_cases h8 : o = 8
+                  · subst h8
+                    simp only [vmEvalCmp, evalCmp, evalCmpBool,
+                      show ¬ ((8 : UInt8) < 2) by decide,
+                      show ¬ ((8 : UInt8) < 6) by decide, show (8 : UInt8) < 10 by decide,
+                      ↓reduceIte,
+                      show ((8 : UInt8) - 6 == 1 || (8 : UInt8) - 6 == 2) = true by decide,
+                      show ((8 : UInt8) &&& 1).toUInt64 = 0 by decide]
+                    exact u64_decide_xor0 (sext64 sh b < sext64 sh a)
+                  · by_cases h9 : o = 9
+                    · subst h9
+                      simp only [vmEvalCmp, evalCmp, evalCmpBool,
+                        show ¬ ((9 : UInt8) < 2) by decide,
+                        show ¬ ((9 : UInt8) < 6) by decide, show (9 : UInt8) < 10 by decide,
+                        ↓reduceIte,
+                        show ((9 : UInt8) - 6 == 1 || (9 : UInt8) - 6 == 2) = false by decide,
+                        Bool.false_eq_true, show ((9 : UInt8) &&& 1).toUInt64 = 1 by decide]
+                      exact u64_decide_xor1_iff (i64_not_lt_iff_le (sext64 sh a) (sext64 sh b))
+                    · have ho_ge : 10 ≤ o.toNat := by
+                        have hne : ∀ k : UInt8, o ≠ k → o.toNat ≠ k.toNat := fun k hk hnat =>
+                          hk (UInt8.toNat.inj hnat)
+                        have c0 : o.toNat ≠ 0 := hne 0 h0
+                        have c1 : o.toNat ≠ 1 := hne 1 h1
+                        have c2 : o.toNat ≠ 2 := hne 2 h2
+                        have c3 : o.toNat ≠ 3 := hne 3 h3
+                        have c4 : o.toNat ≠ 4 := hne 4 h4
+                        have c5 : o.toNat ≠ 5 := hne 5 h5
+                        have c6 : o.toNat ≠ 6 := hne 6 h6
+                        have c7 : o.toNat ≠ 7 := hne 7 h7
+                        have c8 : o.toNat ≠ 8 := hne 8 h8
+                        have c9 : o.toNat ≠ 9 := hne 9 h9
+                        omega
+                      have ho10 : ¬ (o < 10) := by
+                        rw [UInt8.lt_iff_toNat_lt]; change ¬ (o.toNat < 10); omega
+                      have ho6 : ¬ (o < 6) := by
+                        rw [UInt8.lt_iff_toNat_lt]; change ¬ (o.toNat < 6); omega
+                      have ho2 : ¬ (o < 2) := by
+                        rw [UInt8.lt_iff_toNat_lt]; change ¬ (o.toNat < 2); omega
+                      unfold vmEvalCmp evalCmp evalCmpBool
+                      simp only [ho2, ho6, ho10, ↓reduceIte]
+                      split <;> first | rfl | contradiction
 
 public theorem u32_toUSize_toNat (x : UInt32) : x.toUSize.toNat = x.toNat :=
   UInt32.toNat_toUSize x
@@ -275,44 +444,6 @@ allocates a boxed `VM.State` on the hot dispatch path. -/
     let va := Frame.get hi a h.2 hhi
     let hi' := Frame.set hi d (evalRotrI amt n m va) h.1 hhi
     .next ⟨pc + 1, hi', mem, stk, retCount⟩
-  | .addc d0 d1 a b c n m, h =>
-    let va := Frame.get hi a h.2.2.1 hhi
-    let vb := Frame.get hi b h.2.2.2.1 hhi
-    let vc := Frame.get hi c h.2.2.2.2 hhi
-    let (r0, r1) := evalAddc n m va vb vc
-    let hi1 := Frame.set hi d0 r0 h.1 hhi
-    have hsz1 : hi1.size = hi.size := Frame.set_size hi d0 r0 h.1 hhi
-    have hd1 : Frame.SlotOk hi1 d1 := by unfold Frame.SlotOk; rw [hsz1]; exact h.2.1
-    let hi2 := Frame.set hi1 d1 r1 hd1 (hsz1 ▸ hhi)
-    .next ⟨pc + 1, hi2, mem, stk, retCount⟩
-  | .subb d0 d1 a b c m, h =>
-    let va := Frame.get hi a h.2.2.1 hhi
-    let vb := Frame.get hi b h.2.2.2.1 hhi
-    let vc := Frame.get hi c h.2.2.2.2 hhi
-    let (r0, r1) := evalSubb m va vb vc
-    let hi1 := Frame.set hi d0 r0 h.1 hhi
-    have hsz1 : hi1.size = hi.size := Frame.set_size hi d0 r0 h.1 hhi
-    have hd1 : Frame.SlotOk hi1 d1 := by unfold Frame.SlotOk; rw [hsz1]; exact h.2.1
-    let hi2 := Frame.set hi1 d1 r1 hd1 (hsz1 ▸ hhi)
-    .next ⟨pc + 1, hi2, mem, stk, retCount⟩
-  | .umulw d0 d1 a b n m, h =>
-    let va := Frame.get hi a h.2.2.1 hhi
-    let vb := Frame.get hi b h.2.2.2 hhi
-    let (r0, r1) := evalUmulw n m va vb
-    let hi1 := Frame.set hi d0 r0 h.1 hhi
-    have hsz1 : hi1.size = hi.size := Frame.set_size hi d0 r0 h.1 hhi
-    have hd1 : Frame.SlotOk hi1 d1 := by unfold Frame.SlotOk; rw [hsz1]; exact h.2.1
-    let hi2 := Frame.set hi1 d1 r1 hd1 (hsz1 ▸ hhi)
-    .next ⟨pc + 1, hi2, mem, stk, retCount⟩
-  | .smulw d0 d1 a b n sh m, h =>
-    let va := Frame.get hi a h.2.2.1 hhi
-    let vb := Frame.get hi b h.2.2.2 hhi
-    let (r0, r1) := evalSmulw n sh m va vb
-    let hi1 := Frame.set hi d0 r0 h.1 hhi
-    have hsz1 : hi1.size = hi.size := Frame.set_size hi d0 r0 h.1 hhi
-    have hd1 : Frame.SlotOk hi1 d1 := by unfold Frame.SlotOk; rw [hsz1]; exact h.2.1
-    let hi2 := Frame.set hi1 d1 r1 hd1 (hsz1 ▸ hhi)
-    .next ⟨pc + 1, hi2, mem, stk, retCount⟩
   | .udiv d a b, h =>
     let va := Frame.get hi a h.2.1 hhi
     let vb := Frame.get hi b h.2.2.1 hhi
@@ -362,154 +493,201 @@ allocates a boxed `VM.State` on the hot dispatch path. -/
   | _, _ => .next ⟨pc, hi, mem, stk, retCount⟩
 
 /-- Flat instruction dispatch on an already-fetched `Instr` (keeps `Instr` non-dependent for proofs
-and inlines cleanly into `stepSafe` / `runSafeLoop`, routing cold ops through
-`@[noinline] stepCold`). -/
-@[expose, inline] public def stepSafeAux (P : Prog) (s : State)
-    (hmem : s.mem.size < USize.size) (hhi : s.hi.size < USize.size) :
-    (ins : Instr) → InstrSafe P s ins → StepOut
+and inlines cleanly into `stepSafe` / `runSafeLoop`, routing rare cold ops through
+`@[noinline] stepCold`, keeping `addc`/`subb`/`umulw`/`smulw` hot & unboxed, sharing `set1`/`set2`
+and `doSt4`/`doSt8` join points, and applying the 40-bit BasicAA store mask when
+`mask40 = true`). -/
+@[expose, always_inline] public def stepSafeAux (P : Prog) (s : State)
+    (hmem : s.mem.size < USize.size) (hhi : s.hi.size < USize.size)
+    (mask40 : Bool) (h40 : mask40 = true → s.mem.size < 2 ^ 40)
+    (ins : Instr) (hins : InstrSafe P s ins) : StepOut :=
+  let set1 (d : Slot) (v : UInt64) (hd : Frame.SlotOk s.hi d) : StepOut :=
+    let hi' := Frame.set s.hi d v hd hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+  let set2 (d0 d1 : Slot) (v0 v1 : UInt64)
+      (hd0 : Frame.SlotOk s.hi d0) (hd1 : Frame.SlotOk s.hi d1) : StepOut :=
+    let hi1 := Frame.set s.hi d0 v0 hd0 hhi
+    have hsz1 : hi1.size = s.hi.size := Frame.set_size s.hi d0 v0 hd0 hhi
+    have hd1' : Frame.SlotOk hi1 d1 := by unfold Frame.SlotOk; rw [hsz1]; exact hd1
+    let hi2 := Frame.set hi1 d1 v1 hd1' (hsz1 ▸ hhi)
+    .next ⟨s.pc + 1, hi2, s.mem, s.stk, s.retCount⟩
+  let doSt2 (addr v : UInt64) (hm : addr.toUSize.toNat + 1 < s.mem.size) : StepOut :=
+    let mem' :=
+      if h : mask40 = true then st2Mask40 s.mem addr.toUSize v hm hmem (h40 h)
+      else st2 s.mem addr.toUSize v hm hmem
+    .next ⟨s.pc + 1, s.hi, mem', s.stk, s.retCount⟩
+  let doSt4 (addr v : UInt64) (hm : addr.toUSize.toNat + 3 < s.mem.size) : StepOut :=
+    let mem' :=
+      if h : mask40 = true then st4Mask40 s.mem addr.toUSize v hm hmem (h40 h)
+      else st4 s.mem addr.toUSize v hm hmem
+    .next ⟨s.pc + 1, s.hi, mem', s.stk, s.retCount⟩
+  let doSt8 (addr v : UInt64) (hm : addr.toUSize.toNat + 7 < s.mem.size) : StepOut :=
+    let mem' :=
+      if h : mask40 = true then st8Mask40 s.mem addr.toUSize v hm hmem (h40 h)
+      else st8 s.mem addr.toUSize v hm hmem
+    .next ⟨s.pc + 1, s.hi, mem', s.stk, s.retCount⟩
+  match ins, hins with
   | .addM d a b m, h =>
     let va := Frame.get s.hi a h.2.1 hhi
     let vb := Frame.get s.hi b h.2.2 hhi
-    let hi' := Frame.set s.hi d ((va + vb) &&& m) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d ((va + vb) &&& m) h.1
   | .subM d a b m, h =>
     let va := Frame.get s.hi a h.2.1 hhi
     let vb := Frame.get s.hi b h.2.2 hhi
-    let hi' := Frame.set s.hi d ((va - vb) &&& m) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d ((va - vb) &&& m) h.1
   | .mulM d a b m, h =>
     let va := Frame.get s.hi a h.2.1 hhi
     let vb := Frame.get s.hi b h.2.2 hhi
-    let hi' := Frame.set s.hi d ((va * vb) &&& m) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d ((va * vb) &&& m) h.1
   | .negM d a m, h =>
     let va := Frame.get s.hi a h.2 hhi
-    let hi' := Frame.set s.hi d ((0 - va) &&& m) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d ((0 - va) &&& m) h.1
   | .and d a b, h =>
     let va := Frame.get s.hi a h.2.1 hhi
     let vb := Frame.get s.hi b h.2.2 hhi
-    let hi' := Frame.set s.hi d (va &&& vb) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d (va &&& vb) h.1
   | .or d a b, h =>
     let va := Frame.get s.hi a h.2.1 hhi
     let vb := Frame.get s.hi b h.2.2 hhi
-    let hi' := Frame.set s.hi d (va ||| vb) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d (va ||| vb) h.1
   | .xor d a b, h =>
     let va := Frame.get s.hi a h.2.1 hhi
     let vb := Frame.get s.hi b h.2.2 hhi
-    let hi' := Frame.set s.hi d (va ^^^ vb) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d (va ^^^ vb) h.1
   | .notM d a m, h =>
     let va := Frame.get s.hi a h.2 hhi
-    let hi' := Frame.set s.hi d ((~~~va) &&& m) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d ((~~~va) &&& m) h.1
   | .shlM d a b n m, h =>
     let va := Frame.get s.hi a h.2.1 hhi
     let vb := Frame.get s.hi b h.2.2 hhi
-    let hi' := Frame.set s.hi d ((va <<< (vb % n.toUInt64)) &&& m) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d ((va <<< (vb % n.toUInt64)) &&& m) h.1
   | .lshr d a b n, h =>
     let va := Frame.get s.hi a h.2.1 hhi
     let vb := Frame.get s.hi b h.2.2 hhi
-    let hi' := Frame.set s.hi d (va >>> (vb % n.toUInt64)) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d (va >>> (vb % n.toUInt64)) h.1
   | .addI d a imm m, h =>
     let va := Frame.get s.hi a h.2 hhi
-    let hi' := Frame.set s.hi d ((va + imm) &&& m) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d ((va + imm) &&& m) h.1
   | .subI d a imm m, h =>
     let va := Frame.get s.hi a h.2 hhi
-    let hi' := Frame.set s.hi d ((va - imm) &&& m) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d ((va - imm) &&& m) h.1
   | .mulI d a imm m, h =>
     let va := Frame.get s.hi a h.2 hhi
-    let hi' := Frame.set s.hi d ((va * imm) &&& m) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d ((va * imm) &&& m) h.1
   | .andI d a imm, h =>
     let va := Frame.get s.hi a h.2 hhi
-    let hi' := Frame.set s.hi d (va &&& imm) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d (va &&& imm) h.1
   | .orI d a imm, h =>
     let va := Frame.get s.hi a h.2 hhi
-    let hi' := Frame.set s.hi d (va ||| imm) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d (va ||| imm) h.1
   | .xorI d a imm, h =>
     let va := Frame.get s.hi a h.2 hhi
-    let hi' := Frame.set s.hi d (va ^^^ imm) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d (va ^^^ imm) h.1
   | .shlI d a amt m, h =>
     let va := Frame.get s.hi a h.2 hhi
-    let hi' := Frame.set s.hi d ((va <<< amt.toUInt64) &&& m) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d ((va <<< amt.toUInt64) &&& m) h.1
   | .lshrI d a amt, h =>
     let va := Frame.get s.hi a h.2 hhi
-    let hi' := Frame.set s.hi d (va >>> amt.toUInt64) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d (va >>> amt.toUInt64) h.1
   | .ashrI d a amt sh m, h =>
     let va := Frame.get s.hi a h.2 hhi
-    let hi' := Frame.set s.hi d (evalAshrI amt sh m va) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d (vmEvalAshrI amt sh m va) h.1
   | .mov d a, h =>
     let va := Frame.get s.hi a h.2 hhi
-    let hi' := Frame.set s.hi d va h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d va h.1
   | .movI d imm, h =>
-    let hi' := Frame.set s.hi d imm h hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d imm h
   | .cmp o d a b sh, h =>
     let va := Frame.get s.hi a h.2.1 hhi
     let vb := Frame.get s.hi b h.2.2 hhi
-    let hi' := Frame.set s.hi d (evalCmp o sh va vb) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d (vmEvalCmp o sh va vb) h.1
   | .cmpI o d a imm sh, h =>
     let va := Frame.get s.hi a h.2 hhi
-    let hi' := Frame.set s.hi d (evalCmp o sh va imm) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d (vmEvalCmp o sh va imm) h.1
   | .select d c a b, h =>
     let vc := Frame.get s.hi c h.2.1 hhi
     let va := Frame.get s.hi a h.2.2.1 hhi
     let vb := Frame.get s.hi b h.2.2.2 hhi
-    let hi' := Frame.set s.hi d (if vc != 0 then va else vb) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d (if vc != 0 then va else vb) h.1
   | .zext d a, h =>
     let va := Frame.get s.hi a h.2 hhi
-    let hi' := Frame.set s.hi d va h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d va h.1
   | .sext d a sh m, h =>
     let va := Frame.get s.hi a h.2 hhi
-    let hi' := Frame.set s.hi d (evalSext sh m va) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d (vmEvalSext sh m va) h.1
   | .trunc d a m, h =>
     let va := Frame.get s.hi a h.2 hhi
-    let hi' := Frame.set s.hi d (va &&& m) h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d (va &&& m) h.1
+  | .addc d0 d1 a b c n m, h =>
+    let va := Frame.get s.hi a h.2.2.1 hhi
+    let vb := Frame.get s.hi b h.2.2.2.1 hhi
+    let vc := Frame.get s.hi c h.2.2.2.2 hhi
+    let cin : UInt64 := (decide (vc != 0)).toUInt64
+    let s1 := va + vb
+    let s2 := s1 + cin
+    let r0 := if n == 64 then s2 else s2 &&& m
+    let r1 : UInt64 :=
+      if n == 64 then
+        (decide (s1 < va)).toUInt64 ||| (decide (s2 < s1)).toUInt64
+      else
+        (decide (m < s2)).toUInt64
+    set2 d0 d1 r0 r1 h.1 h.2.1
+  | .subb d0 d1 a b c m, h =>
+    let va := Frame.get s.hi a h.2.2.1 hhi
+    let vb := Frame.get s.hi b h.2.2.2.1 hhi
+    let vc := Frame.get s.hi c h.2.2.2.2 hhi
+    let cin : UInt64 := (decide (vc != 0)).toUInt64
+    let r0 := (va - vb - cin) &&& m
+    let r1 : UInt64 :=
+      (decide (va < vb)).toUInt64 ||| ((decide (va == vb)).toUInt64 &&& cin)
+    set2 d0 d1 r0 r1 h.1 h.2.1
+  | .umulw d0 d1 a b n m, h =>
+    let va := Frame.get s.hi a h.2.2.1 hhi
+    let vb := Frame.get s.hi b h.2.2.2 hhi
+    if n == 64 then
+      set2 d0 d1 (va * vb) (vmMulHi64 va vb) h.1 h.2.1
+    else if n ≤ 32 then
+      let lo64 := va * vb
+      set2 d0 d1 (lo64 &&& m) (lo64 >>> n.toUInt64) h.1 h.2.1
+    else
+      let lo64 := va * vb
+      let hi64 := vmMulHi64 va vb
+      let nw := n.toUInt64
+      set2 d0 d1 (lo64 &&& m) (((hi64 <<< (64 - nw)) ||| (lo64 >>> nw)) &&& m) h.1 h.2.1
+  | .smulw d0 d1 a b n sh m, h =>
+    let va := Frame.get s.hi a h.2.2.1 hhi
+    let vb := Frame.get s.hi b h.2.2.2 hhi
+    let sa := (vmSext64 sh va).toUInt64
+    let sb := (vmSext64 sh vb).toUInt64
+    let lo64 := sa * sb
+    let uhi64 := vmMulHi64 sa sb
+    let shi64 :=
+      uhi64 - (sb &&& ((0 : UInt64) - (sa >>> 63))) - (sa &&& ((0 : UInt64) - (sb >>> 63)))
+    let r0 := if n == 64 then lo64 else lo64 &&& m
+    let r1 :=
+      if n == 64 then shi64
+      else ((shi64 <<< sh.toUInt64) ||| (lo64 >>> n.toUInt64)) &&& m
+    set2 d0 d1 r0 r1 h.1 h.2.1
   | .ld1 d a m, h =>
     let addr := Frame.get s.hi a h.2.1 hhi
     let v := (ld1 s.mem addr.toUSize (h.2.2 hhi h.2.1)) &&& m
-    let hi' := Frame.set s.hi d v h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d v h.1
   | .ld2 d a m, h =>
     let addr := Frame.get s.hi a h.2.1 hhi
     let v := (ld2 s.mem addr.toUSize (h.2.2 hhi h.2.1) hmem) &&& m
-    let hi' := Frame.set s.hi d v h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d v h.1
   | .ld4 d a m, h =>
     let addr := Frame.get s.hi a h.2.1 hhi
     let v := (ld4 s.mem addr.toUSize (h.2.2 hhi h.2.1) hmem) &&& m
-    let hi' := Frame.set s.hi d v h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d v h.1
   | .ld8 d a m, h =>
     let addr := Frame.get s.hi a h.2.1 hhi
     let v := (ld8 s.mem addr.toUSize (h.2.2 hhi h.2.1) hmem) &&& m
-    let hi' := Frame.set s.hi d v h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d v h.1
   | .ldBool d a, h =>
     let addr := Frame.get s.hi a h.2.1 hhi
     let v := ld1 s.mem addr.toUSize (h.2.2 hhi h.2.1).1
-    let hi' := Frame.set s.hi d v h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d v h.1
   | .st1 v a, h =>
     let vv := Frame.get s.hi v h.1 hhi
     let addr := Frame.get s.hi a h.2.1 hhi
@@ -518,18 +696,15 @@ and inlines cleanly into `stepSafe` / `runSafeLoop`, routing cold ops through
   | .st2 v a, h =>
     let vv := Frame.get s.hi v h.1 hhi
     let addr := Frame.get s.hi a h.2.1 hhi
-    let mem' := st2 s.mem addr.toUSize vv (h.2.2 hhi h.2.1) hmem
-    .next ⟨s.pc + 1, s.hi, mem', s.stk, s.retCount⟩
+    doSt2 addr vv (h.2.2 hhi h.2.1)
   | .st4 v a, h =>
     let vv := Frame.get s.hi v h.1 hhi
     let addr := Frame.get s.hi a h.2.1 hhi
-    let mem' := st4 s.mem addr.toUSize vv (h.2.2 hhi h.2.1) hmem
-    .next ⟨s.pc + 1, s.hi, mem', s.stk, s.retCount⟩
+    doSt4 addr vv (h.2.2 hhi h.2.1)
   | .st8 v a, h =>
     let vv := Frame.get s.hi v h.1 hhi
     let addr := Frame.get s.hi a h.2.1 hhi
-    let mem' := st8 s.mem addr.toUSize vv (h.2.2 hhi h.2.1) hmem
-    .next ⟨s.pc + 1, s.hi, mem', s.stk, s.retCount⟩
+    doSt8 addr vv (h.2.2 hhi h.2.1)
   | .jmp tgt, _ =>
     .next ⟨tgt.toUSize, s.hi, s.mem, s.stk, s.retCount⟩
   | .jnz c tgt, h =>
@@ -547,22 +722,19 @@ and inlines cleanly into `stepSafe` / `runSafeLoop`, routing cold ops through
     let vi := Frame.get s.hi i h.2.2.1 hhi
     let addr := vb + (vi <<< 2) + disp
     let v := (ld4 s.mem addr.toUSize (h.2.2.2 hhi h.2.1 h.2.2.1) hmem) &&& m
-    let hi' := Frame.set s.hi d v h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d v h.1
   | .st4x v b i disp, h =>
     let vv := Frame.get s.hi v h.1 hhi
     let vb := Frame.get s.hi b h.2.1 hhi
     let vi := Frame.get s.hi i h.2.2.1 hhi
     let addr := vb + (vi <<< 2) + disp
-    let mem' := st4 s.mem addr.toUSize vv (h.2.2.2 hhi h.2.1 h.2.2.1) hmem
-    .next ⟨s.pc + 1, s.hi, mem', s.stk, s.retCount⟩
+    doSt4 addr vv (h.2.2.2 hhi h.2.1 h.2.2.1)
   | .ld1x d b i disp m, h =>
     let vb := Frame.get s.hi b h.2.1 hhi
     let vi := Frame.get s.hi i h.2.2.1 hhi
     let addr := vb + vi + disp
     let v := (ld1 s.mem addr.toUSize (h.2.2.2 hhi h.2.1 h.2.2.1)) &&& m
-    let hi' := Frame.set s.hi d v h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d v h.1
   | .st1x v b i disp, h =>
     let vv := Frame.get s.hi v h.1 hhi
     let vb := Frame.get s.hi b h.2.1 hhi
@@ -574,14 +746,12 @@ and inlines cleanly into `stepSafe` / `runSafeLoop`, routing cold ops through
     let vb := Frame.get s.hi b h.2.1 hhi
     let addr := vb + disp
     let v := (ld8 s.mem addr.toUSize (h.2.2 hhi h.2.1) hmem) &&& m
-    let hi' := Frame.set s.hi d v h.1 hhi
-    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+    set1 d v h.1
   | .st8d v b disp, h =>
     let vv := Frame.get s.hi v h.1 hhi
     let vb := Frame.get s.hi b h.2.1 hhi
     let addr := vb + disp
-    let mem' := st8 s.mem addr.toUSize vv (h.2.2 hhi h.2.1) hmem
-    .next ⟨s.pc + 1, s.hi, mem', s.stk, s.retCount⟩
+    doSt8 addr vv (h.2.2 hhi h.2.1)
   | .jeq a b tgt, h =>
     let va := Frame.get s.hi a h.1 hhi
     let vb := Frame.get s.hi b h.2 hhi
@@ -641,10 +811,92 @@ and inlines cleanly into `stepSafe` / `runSafeLoop`, routing cold ops through
     .next ⟨if vi < vlim then tgt.toUSize else s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | ins, h => stepCold P s.pc s.hi s.mem s.stk s.retCount hmem hhi ins h
 
-/-- Flat single-step VM transition (`@[inline]`, zero descriptor closures, zero `Option`,
-zero `.trap`). Evaluates all source slots before writing `d0`/`d1` on 2-result ops. -/
-@[expose, inline] public def stepSafe (P : Prog) (s : State) (hs : SafeStep P s) : StepOut :=
-  stepSafeAux P s hs.hmem hs.hhi (P.code.uget s.pc hs.hpc) hs.hins
+/-- Flat single-step VM transition (`@[noinline]`, used in proofs and the cold `≥ 1 TiB` fallback;
+the hot `runSafeLoop` inlines `stepSafeAux` directly with `mask40 := true` and unpacked
+`code := P.code`). -/
+@[expose, noinline] public def stepSafe (P : Prog) (s : State) (hs : SafeStep P s) : StepOut :=
+  stepSafeAux P s hs.hmem hs.hhi false (fun h => Bool.noConfusion h)
+    (P.code.uget s.pc hs.hpc) hs.hins
+
+private theorem vm_st2_size (mem : ByteArray) (off : USize) (v : UInt64)
+    (h : off.toNat + 1 < mem.size) (hsz : mem.size < USize.size) :
+    (st2 mem off v h hsz).size = mem.size := by
+  unfold st2; dsimp only; simp only [ByteArray.uset, ByteArray.size, Array.size_uset]
+
+private theorem vm_st4_size (mem : ByteArray) (off : USize) (v : UInt64)
+    (h : off.toNat + 3 < mem.size) (hsz : mem.size < USize.size) :
+    (st4 mem off v h hsz).size = mem.size := by
+  unfold st4; dsimp only; simp only [ByteArray.uset, ByteArray.size, Array.size_uset]
+
+private theorem vm_st8_size (mem : ByteArray) (off : USize) (v : UInt64)
+    (h : off.toNat + 7 < mem.size) (hsz : mem.size < USize.size) :
+    (st8 mem off v h hsz).size = mem.size := by
+  unfold st8; dsimp only; simp only [ByteArray.uset, ByteArray.size, Array.size_uset]
+
+private theorem stepCold_mem_size (P : Prog) (s : State)
+    (hmem : s.mem.size < USize.size) (hhi : s.hi.size < USize.size)
+    (ins : Instr) (hins : InstrSafe P s ins) :
+    match stepCold P s.pc s.hi s.mem s.stk s.retCount hmem hhi ins hins with
+    | .done _ mem' => mem'.size = s.mem.size
+    | .next s' => s'.mem.size = s.mem.size := by
+  cases ins <;> rfl
+
+private theorem stepSafeAux_mem_size (P : Prog) (s : State)
+    (hmem : s.mem.size < USize.size) (hhi : s.hi.size < USize.size)
+    (ins : Instr) (hins : InstrSafe P s ins) :
+    match stepSafeAux P s hmem hhi false (fun h => Bool.noConfusion h) ins hins with
+    | .done _ mem' => mem'.size = s.mem.size
+    | .next s' => s'.mem.size = s.mem.size := by
+  cases ins
+  case ret =>
+    rcases s with ⟨pc, hi, mem, stk, retCount⟩
+    cases stk <;> rfl
+  case trap => exact False.elim hins
+  case st1 => exact Array.size_uset _
+  case st2 => exact vm_st2_size _ _ _ (hins.2.2 hhi hins.2.1) hmem
+  case st4 => exact vm_st4_size _ _ _ (hins.2.2 hhi hins.2.1) hmem
+  case st8 => exact vm_st8_size _ _ _ (hins.2.2 hhi hins.2.1) hmem
+  case st4x => exact vm_st4_size _ _ _ (hins.2.2.2 hhi hins.2.1 hins.2.2.1) hmem
+  case st1x => exact Array.size_uset _
+  case st8d => exact vm_st8_size _ _ _ (hins.2.2 hhi hins.2.1) hmem
+  case umulw d0 d1 a b n m =>
+    dsimp only [stepSafeAux]
+    by_cases h64 : (n == 64) = true
+    · simp only [h64, ↓reduceIte]
+    · by_cases h32 : n ≤ 32 <;> simp only [h64, h32, ↓reduceIte, Bool.false_eq_true]
+  all_goals
+    dsimp only [stepSafeAux] <;>
+      first | rfl | exact stepCold_mem_size P s hmem hhi _ hins
+
+/-- Every safe concrete VM step (`VM.stepSafe`) preserves linear memory `ByteArray.size`
+(covering all hot arms, superinstructions, and `VM.stepCold`). -/
+public theorem stepSafe_mem_size (P : Prog) (s : State) (hs : SafeStep P s) :
+    match stepSafe P s hs with
+    | .done _ mem' => mem'.size = s.mem.size
+    | .next s' => s'.mem.size = s.mem.size :=
+  stepSafeAux_mem_size P s hs.hmem hs.hhi (P.code.uget s.pc hs.hpc) hs.hins
+
+private theorem stepSafeAux_mask40_eq (P : Prog) (s : State)
+    (hmem : s.mem.size < USize.size) (hhi : s.hi.size < USize.size)
+    (h40 : s.mem.size < 2 ^ 40) (ins : Instr) (hins : InstrSafe P s ins) :
+    stepSafeAux P s hmem hhi true (fun _ => h40) ins hins =
+    stepSafeAux P s hmem hhi false (fun h => Bool.noConfusion h) ins hins := by
+  cases ins <;> dsimp only [stepSafeAux] <;>
+    simp only [↓reduceDIte, Bool.false_eq_true] <;>
+    first
+    | rfl
+    | exact False.elim hins
+    | (rw [st2Mask40_eq_st2])
+    | (rw [st4Mask40_eq_st4])
+    | (rw [st8Mask40_eq_st8])
+
+public theorem stepSafe40_eq_stepSafe (P : Prog) (code : Array Instr) (hcode : code = P.code)
+    (s : State) (hs : SafeStep P s) (h40 : s.mem.size < 2 ^ 40)
+    (hpc : s.pc.toNat < code.size) (hins : InstrSafe P s (code.uget s.pc hpc)) :
+    stepSafeAux P s hs.hmem hs.hhi true (fun _ => h40) (code.uget s.pc hpc) hins =
+    stepSafe P s hs := by
+  subst hcode
+  exact stepSafeAux_mask40_eq P s hs.hmem hs.hhi h40 (P.code.uget s.pc hs.hpc) hs.hins
 
 /-! ## 4. Constructive Halting Predicate & Fuel-Free `runSafeLoop` / `runSafe` -/
 
@@ -707,22 +959,146 @@ public theorem safeRel_wf (P : Prog) : WellFounded (SafeRel P) := by
 public instance instSafeRelWF {P : Prog} : WellFoundedRelation { s : State // SafeHalts P s } :=
   ⟨SafeRel P, safeRel_wf P⟩
 
-/-- Fuel-free proof-carrying VM execution loop with unboxed loop-carried state (no `lo` arg). -/
-@[expose] public def runSafeLoop (P : Prog) (pc : USize) (hi mem : ByteArray)
+/-- Cold fallback loop for linear memories `≥ 2^40` bytes (`1 TiB`), delegating to
+`@[noinline] stepSafe` so `VM.c` stays compact while `VM.runSafe` remains total for all
+`< USize.size`. -/
+@[expose, noinline] public def runSafeSlow (P : Prog) (pc : USize) (hi mem : ByteArray)
     (stk : List SavedFrame) (retCount : UInt16)
     (h : SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) : List UInt64 × ByteArray :=
   match hres : stepSafe P ⟨pc, hi, mem, stk, retCount⟩ h.safeStep with
   | .done rs mem' => (rs, mem')
   | .next ⟨pc', hi', mem', stk', retCount'⟩ =>
-    runSafeLoop P pc' hi' mem' stk' retCount' (h.next hres)
+    runSafeSlow P pc' hi' mem' stk' retCount' (h.next hres)
 termination_by (⟨⟨pc, hi, mem, stk, retCount⟩, h⟩ : { s : State // SafeHalts P s })
 decreasing_by exact hres
 
-/-- Backward-compatible entry wrapper for `runSafeLoop` (erased `_lo : Unit` argument). -/
+/-- Fuel-free proof-carrying VM execution loop with unpacked `code := P.code`, unboxed
+loop-carried state, hot unboxed `umulw`/`smulw`/`addc`/`subb`, and erased 40-bit BasicAA
+memory-size invariant `h40 : mem.size < 2 ^ 40`. -/
+@[expose] public def runSafeLoop (P : Prog) (code : Array Instr) (hcode : code = P.code)
+    (pc : USize) (hi mem : ByteArray)
+    (stk : List SavedFrame) (retCount : UInt16)
+    (h40 : mem.size < 2 ^ 40)
+    (h : SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) : List UInt64 × ByteArray :=
+  have hs := h.safeStep
+  have hpc : pc.toNat < code.size := hcode ▸ hs.hpc
+  have hins : InstrSafe P ⟨pc, hi, mem, stk, retCount⟩ (code.uget pc hpc) := by
+    subst hcode; exact hs.hins
+  match hres : stepSafeAux P ⟨pc, hi, mem, stk, retCount⟩ hs.hmem hs.hhi true (fun _ => h40)
+      (code.uget pc hpc) hins with
+  | .done rs mem' => (rs, mem')
+  | .next ⟨pc', hi', mem', stk', retCount'⟩ =>
+    have hres' : stepSafe P ⟨pc, hi, mem, stk, retCount⟩ hs =
+        .next ⟨pc', hi', mem', stk', retCount'⟩ :=
+      (stepSafe40_eq_stepSafe P code hcode ⟨pc, hi, mem, stk, retCount⟩ hs h40 hpc hins).symm.trans
+        hres
+    have h40' : mem'.size < 2 ^ 40 := by
+      have hsz := stepSafe_mem_size P ⟨pc, hi, mem, stk, retCount⟩ hs
+      rw [hres'] at hsz
+      exact hsz.symm ▸ h40
+    runSafeLoop P code hcode pc' hi' mem' stk' retCount' h40' (h.next hres')
+termination_by (⟨⟨pc, hi, mem, stk, retCount⟩, h⟩ : { s : State // SafeHalts P s })
+decreasing_by exact hres'
+
+private theorem runSafeLoop_eq_slow_in (P : Prog) :
+    ∀ {n : Nat} {code : Array Instr} (hcode : code = P.code)
+      {pc : USize} {hi mem : ByteArray} {stk : List SavedFrame} {retCount : UInt16}
+      (_hn : SafeHaltsIn P n ⟨pc, hi, mem, stk, retCount⟩)
+      (h40 : mem.size < 2 ^ 40) (h : SafeHalts P ⟨pc, hi, mem, stk, retCount⟩),
+      runSafeLoop P code hcode pc hi mem stk retCount h40 h =
+      runSafeSlow P pc hi mem stk retCount h
+  | 0, code, hcode, pc, hi, mem, stk, retCount, .zero hs hdone, h40, h => by
+    subst hcode
+    obtain ⟨rs, mem', hd⟩ := hdone
+    have hstepEq := stepSafe40_eq_stepSafe P P.code rfl ⟨pc, hi, mem, stk, retCount⟩
+      h.safeStep h40 h.safeStep.hpc h.safeStep.hins
+    have hd' : stepSafe P ⟨pc, hi, mem, stk, retCount⟩ h.safeStep = .done rs mem' := hd
+    rw [runSafeLoop, runSafeSlow]
+    dsimp only
+    split
+    · next rs1 mem1 heq1 =>
+      split
+      · next rs2 mem2 heq2 =>
+        have h12 : StepOut.done rs1 mem1 = .done rs2 mem2 := heq1.symm.trans (hstepEq.trans heq2)
+        cases h12; rfl
+      · next pc2 hi2 mem2 stk2 rc2 heq2 =>
+        have h12 : StepOut.done rs1 mem1 = .next ⟨pc2, hi2, mem2, stk2, rc2⟩ :=
+          heq1.symm.trans (hstepEq.trans heq2)
+        cases h12
+    · next pc1 hi1 mem1 stk1 rc1 heq1 =>
+      have hbad : StepOut.next ⟨pc1, hi1, mem1, stk1, rc1⟩ = .done rs mem' :=
+        heq1.symm.trans (hstepEq.trans hd')
+      cases hbad
+  | n + 1, code, hcode, pc, hi, mem, stk, retCount, .succ hs hnext, h40, h => by
+    subst hcode
+    have hstepEq := stepSafe40_eq_stepSafe P P.code rfl ⟨pc, hi, mem, stk, retCount⟩
+      h.safeStep h40 h.safeStep.hpc h.safeStep.hins
+    rw [runSafeLoop, runSafeSlow]
+    dsimp only
+    split
+    · next rs1 mem1 heq1 =>
+      split
+      · next rs2 mem2 heq2 =>
+        have h12 : StepOut.done rs1 mem1 = .done rs2 mem2 := heq1.symm.trans (hstepEq.trans heq2)
+        cases h12; rfl
+      · next pc2 hi2 mem2 stk2 rc2 heq2 =>
+        have h12 : StepOut.done rs1 mem1 = .next ⟨pc2, hi2, mem2, stk2, rc2⟩ :=
+          heq1.symm.trans (hstepEq.trans heq2)
+        cases h12
+    · next pc1 hi1 mem1 stk1 rc1 heq1 =>
+      split
+      · next rs2 mem2 heq2 =>
+        have h12 : StepOut.next ⟨pc1, hi1, mem1, stk1, rc1⟩ = .done rs2 mem2 :=
+          heq1.symm.trans (hstepEq.trans heq2)
+        cases h12
+      · next pc2 hi2 mem2 stk2 rc2 heq2 =>
+        have h12 : StepOut.next ⟨pc1, hi1, mem1, stk1, rc1⟩ =
+            .next ⟨pc2, hi2, mem2, stk2, rc2⟩ :=
+          heq1.symm.trans (hstepEq.trans heq2)
+        cases h12
+        exact runSafeLoop_eq_slow_in P rfl (hnext _ heq2) _ (h.next heq2)
+
+/-- `runSafeLoop` agrees identically with `runSafeSlow` (40-bit BasicAA mask is an identity). -/
+public theorem runSafeLoop_eq_slow (P : Prog) (code : Array Instr) (hcode : code = P.code)
+    (pc : USize) (hi mem : ByteArray) (stk : List SavedFrame) (retCount : UInt16)
+    (h40 : mem.size < 2 ^ 40) (h : SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) :
+    runSafeLoop P code hcode pc hi mem stk retCount h40 h =
+    runSafeSlow P pc hi mem stk retCount h := by
+  obtain ⟨n, hn⟩ := h
+  exact runSafeLoop_eq_slow_in P hcode hn h40 ⟨n, hn⟩
+
+public theorem mem_lt_2p40_of_size_u64 {mem : ByteArray} (hsz : mem.size < USize.size)
+    (hlt : mem.size.toUInt64 < (0x10000000000 : UInt64)) : mem.size < 2 ^ 40 := by
+  have hlt64 : mem.size < 2 ^ 64 := Nat.lt_of_lt_of_le hsz USize.size_le
+  rw [UInt64.lt_iff_toNat_lt] at hlt
+  have h1 : mem.size.toUInt64.toNat = mem.size := by
+    rw [Nat.toUInt64, UInt64.toNat_ofNat', Nat.mod_eq_of_lt hlt64]
+  have h2 : (0x10000000000 : UInt64).toNat = 2 ^ 40 := by decide
+  omega
+
+/-- Backward-compatible entry wrapper for `runSafeLoop` (erased `_lo : Unit` argument).
+Checks `mem.size < 2^40` (`1 TiB`) once via `UInt64` compare (zero `Nat` bigint allocation,
+zero `ByteArray` copy) and dispatches to the hot 40-bit-masked `runSafeLoop` with `code := P.code`
+unpacked as a loop arg. -/
 @[expose, inline] public def runSafe (P : Prog) (pc : USize) (_lo : Unit) (hi mem : ByteArray)
     (stk : List SavedFrame) (retCount : UInt16)
     (h : SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) : List UInt64 × ByteArray :=
-  runSafeLoop P pc hi mem stk retCount h
+  if hlt : mem.size.toUInt64 < (0x10000000000 : UInt64) then
+    runSafeLoop P P.code rfl pc hi mem stk retCount
+      (mem_lt_2p40_of_size_u64 h.safeStep.hmem hlt) h
+  else
+    runSafeSlow P pc hi mem stk retCount h
+
+/-- `runSafe` agrees identically with `runSafeSlow` regardless of `mem.size < 2^40`. -/
+public theorem runSafe_eq_slow (P : Prog) (pc : USize) (lo : Unit) (hi mem : ByteArray)
+    (stk : List SavedFrame) (retCount : UInt16)
+    (h : SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) :
+    runSafe P pc lo hi mem stk retCount h =
+    runSafeSlow P pc hi mem stk retCount h := by
+  unfold runSafe
+  split
+  · exact runSafeLoop_eq_slow ..
+  · rfl
 
 end VM
 
