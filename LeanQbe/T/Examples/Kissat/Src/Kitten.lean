@@ -12,7 +12,7 @@ meta import LeanQbe.T.Examples.Kissat.Src.Header
 /-!
 # Kissat C0 Embedded Kitten Sub-Solver (K6) (`Src/Kitten.lean`)
 
-Mirrors upstream `kissat/src/kitten.c` (`14` live functions, DAG level `L0`):
+Mirrors upstream `kissat/src/kitten.c` (`16` live functions, DAG level `L0`):
 - `kitten_max_vars` (R4: `kitten_max_vars`)
 - `kitten_add_ticks` (R4: `kitten_add_ticks`)
 - `kitten_init` (R4: `kitten_init`)
@@ -25,8 +25,7 @@ Mirrors upstream `kissat/src/kitten.c` (`14` live functions, DAG level `L0`):
 - `kitten_analyze_clause` (R4: `kitten_analyze_clause`)
 - `kitten_analyze` (R4: `kitten_analyze`)
 - `kitten_solve` (R4: `kitten_solve`)
-- `kitten_flip_literal` (R4: `kitten_flip_literal`)
-- `kitten_add_live_clause` (R4: `kitten_add_live_clause`)-/
+- `kitten_flip_literal` (R4: `kitten_flip_literal`)-/
 
 set_option autoImplicit false
 
@@ -661,8 +660,8 @@ u32 kitten_save_core_to_top(FullHdr *h, u32 top_end) {
       sp = sp - 1u;
       u32 dc = arena[sp];
       if ((cl_sz[dc] & K6_CL_CORE) == 0u) {
-        cl_sz[dc] = cl_sz[dc] | K6_CL_CORE;
         if (wr > sp + 1u) {
+          cl_sz[dc] = cl_sz[dc] | K6_CL_CORE;
           wr = wr - 1u; arena[wr] = dc; core_cnt = core_cnt + 1u;
         }
       }
@@ -738,8 +737,8 @@ u64 kitten_solve(FullHdr *h, u64 tick_lim) {
   }
   k[K6H_QSEARCH] = best_v; k[K6H_TRL_END] = 0u; k[K6H_PROP] = 0u; k[K6H_LVL] = 0u;
   k[K6H_STATUS] = 0u;
-  k[K6H_FAIL_CID] = 0xFFFFFFFFu;
   if (k[K6H_INCONS] != 0u) { k[K6H_STATUS] = 20u; return 20ULL; }
+  k[K6H_FAIL_CID] = 0xFFFFFFFFu;
   u64 cur_t = (u64)k[K6H_TICKS];
   u64 rem_t = 0xFFFFFFFFULL - cur_t;
   u32 tlim = (tick_lim >= rem_t) ? 0xFFFFFFFFu : (u32)(cur_t + tick_lim);
@@ -882,42 +881,6 @@ bool kitten_flip_literal(FullHdr *h, u32 lit) {
   if (!ok) { return false; }
   vals[lit] = (u8)2; vals[lit ^ 1u] = (u8)1;
   return true;
-}
-
-void kitten_add_live_clause(FullHdr *h, u32 a, u32 b) {
-  u32 mv_cap = (u32)kitten_max_vars(h->scratch_cap);
-  if (mv_cap == 0u) { return; }
-  u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv_cap << 1));
-  u32 mv = k[K6H_MAX_V]; u32 mc = k[K6H_MAX_CL];
-  if (k[K6H_STATUS] == 10u || k[K6H_LVL] != 0u) {
-    kitten_backtrack(k, 0u);
-    k[K6H_STATUS] = 0u;
-  }
-  if (k[K6H_INCONS] != 0u) { k[K6H_STATUS] = 20u; return; }
-  u8 *vals = (u8 *)(k + (32u + 10u * mv));
-  if (b == 0xFFFFFFFFu) {
-    u8 va = vals[a];
-    if (va == (u8)2) { k[K6H_INCONS] = 1u; k[K6H_STATUS] = 20u; return; }
-    if (va == (u8)0) { kitten_assign(k, a, 0xFFFFFFFFu); }
-    if (kitten_propagate(k) != 0xFFFFFFFFu) { k[K6H_INCONS] = 1u; k[K6H_STATUS] = 20u; }
-    return;
-  }
-  u32 nc = k[K6H_NC]; u32 off = k[K6H_ALEN];
-  if (nc >= mc || off + 2u > k[K6H_ACAP]) { return; }
-  u32 *cl_off = k + (32u + 12u * mv + (mv >> 1) + (mc << 2));
-  u32 *cl_sz = cl_off + mc; u32 *arena = cl_sz + mc + 3u * mv;
-  arena[off] = a; arena[off + 1u] = b;
-  k[K6H_ALEN] = off + 2u; cl_off[nc] = off; cl_sz[nc] = 2u;
-  k[K6H_NC] = nc + 1u;
-  kitten_watch_clause(k, nc, a, b);
-  u8 va = vals[a]; u8 vb = vals[b];
-  if (va == (u8)2) {
-    if (vb == (u8)2) { k[K6H_INCONS] = 1u; k[K6H_STATUS] = 20u; return; }
-    if (vb == (u8)0) { kitten_assign(k, b, nc); }
-  } else if (vb == (u8)2 && va == (u8)0) {
-    kitten_assign(k, a, nc);
-  }
-  if (kitten_propagate(k) != 0xFFFFFFFFu) { k[K6H_INCONS] = 1u; k[K6H_STATUS] = 20u; }
 }
 "
 

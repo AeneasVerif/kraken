@@ -101,7 +101,7 @@ void kissat_flush_binary_watches_range(FullHdr *h, u64 keep_large_before) {
       } else {
         if (p + 1ULL < end) {
           u32 cr = wstk[p + 1ULL];
-          if (keep_large_before > 0ULL && (u64)cr < keep_large_before) {
+          if (!lfix && keep_large_before > 0ULL && (u64)cr < keep_large_before) {
             wstk[q] = w0; wstk[q + 1ULL] = cr; q = q + 2ULL;
           }
         }

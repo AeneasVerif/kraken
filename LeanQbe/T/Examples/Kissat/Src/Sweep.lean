@@ -12,22 +12,17 @@ meta import LeanQbe.T.Examples.Kissat.Src.Header
 /-!
 # Kissat C0 Bounded SAT Sweeping (`Src/Sweep.lean`)
 
-Mirrors upstream `kissat/src/sweep.c` (`20` live functions, DAG level `L4`):
+Mirrors upstream `kissat/src/sweep.c` (`21` live functions, DAG level `L4`):
 - `kissat_sweep_add_cone` (R4: `kissat_sweep_add_cone`)
 - `kissat_sweep_refine_signatures` (R4: `kissat_sweep_refine_signatures`)
 - `kissat_sweep_randomize_phases` (R4: `kissat_sweep_randomize_phases`)
 - `kissat_sweep_solve` (R4: `kissat_sweep_solve`)
 - `kissat_sweep_flip_round` (R4: `kissat_sweep_flip_round`)
 - `kissat_sweep_simulate` (R4: `kissat_sweep_simulate`)
-- `kissat_sweep_rearm` (R4: `kissat_sweep_rearm`)
-- `kissat_sweep_build_partition_table` (R4: `kissat_sweep_build_partition_table`)
-- `kissat_sweep_extract_partition_table` (R4: `kissat_sweep_extract_partition_table`)
-- `kissat_sweep_refine_partition` (R4: `kissat_sweep_refine_partition`)
 - `kissat_sweep_backbone_units` (R4: `kissat_sweep_backbone_units`)
 - `kissat_sweep_equivalence_classes` (R4: `kissat_sweep_equivalence_classes`)
 - `kissat_sweep_substitute_arena` (R4: `kissat_sweep_substitute_arena`)
 - `kissat_sweep_substitute_literal` (R4: `kissat_sweep_substitute_literal`)
-- `kissat_sweep_dense_substitute` (R4: `kissat_sweep_dense_substitute`)
 - `kissat_sweep_variable` (R4: `kissat_sweep_variable`)
 - `kissat_sweep_candidate_sift` (R4: `kissat_sweep_candidate_sift`)
 - `kissat_sweep_collect_candidates` (R4: `kissat_sweep_collect_candidates`)
@@ -418,144 +413,6 @@ u32 kissat_sweep_simulate(FullHdr *h, u32 nv, u64 tick_lim) {
   return 1u;
 }
 
-void kissat_sweep_rearm(FullHdr *h, u32 v) {
-  u64 cv = h->cur_vars;
-  if ((u64)v >= cv) { return; }
-  u32 *wvec = (u32 *)h->watch_vec; u32 *wstk = (u32 *)h->watch_stk;
-  u32 *ar = (u32 *)h->arena; u32 *fl = (u32 *)h->flags; u32 *s_repr = (u32 *)h->repr;
-  u32 pol = 0u;
-  while (pol < 2u) {
-    u32 lit = (v << 1) | pol;
-    u64 off = (u64)wvec[(u64)lit << 1]; u64 end = off + (u64)wvec[((u64)lit << 1) + 1ULL];
-    u64 p = off; u64 lim = 0ULL;
-    while (p < end && lim < 128ULL) {
-      u32 w0 = wstk[p]; p = p + 1ULL; lim = lim + 1ULL;
-      if ((w0 & PW_BIN_FLAG) != 0u) {
-        u32 ov = (w0 & PW_LIT_MASK) >> 1;
-        if ((u64)ov < cv && ov != v && (fl[ov] & FL_ACTIVE) != 0u && s_repr[ov << 1] == (ov << 1)) {
-          fl[ov] = fl[ov] | FL_SWEEP;
-        }
-        continue;
-      }
-      if (p >= end) { break; }
-      u32 cr = wstk[p]; p = p + 1ULL; u32 sz = ar[(u64)cr + 2ULL];
-      if ((ar[cr] & (PH_GARB | PH_RED)) != 0u || sz > 16u) { continue; }
-      u32 i = 0u;
-      while (i < sz) {
-        u32 lv = ar[(u64)cr + 3ULL + (u64)i] >> 1;
-        if ((u64)lv < cv && lv != v && (fl[lv] & FL_ACTIVE) != 0u && s_repr[lv << 1] == (lv << 1)) {
-          fl[lv] = fl[lv] | FL_SWEEP;
-        }
-        i = i + 1u;
-      }
-    }
-    pol = pol + 1u;
-  }
-}
-
-void kissat_sweep_build_partition_table(FullHdr *h, u32 nv, u64 smask) {
-  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
-  if (mv == 0u || nv > mv) { return; }
-  u32 *scr = (u32 *)h->scratch_buf;
-  u32 *pht_next = scr + PHT_NEXT; u32 *pht_merged = scr + (PHT_NEXT + mv);
-  u32 *cone_v = (u32 *)h->work_stk1; u64 *sig = (u64 *)h->sim_sig;
-  i8 *vals_m = (i8 *)h->values;
-  u32 b = 0u;
-  while (b < PHT_SZ) { scr[PHT_HEAD + b] = 0xFFFFFFFFu; b = b + 1u; }
-  u32 i = 0u;
-  while (i < nv) {
-    u32 gv = cone_v[i];
-    if (pht_merged[i] == 0u && vals_m[gv << 1] == (i8)0) {
-      u64 raw = sig[gv] & smask;
-      u64 key = ((raw & 1ULL) != 0ULL) ? (raw ^ smask) : raw;
-      u32 hidx = (u32)((key ^ (key >> 17) ^ (key >> 34) ^ (key >> 51)) & (u64)PHT_MASK);
-      pht_next[i] = scr[PHT_HEAD + hidx];
-      scr[PHT_HEAD + hidx] = i;
-    } else {
-      pht_next[i] = 0xFFFFFFFFu;
-    }
-    i = i + 1u;
-  }
-}
-
-u32 kissat_sweep_extract_partition_table(FullHdr *h, u32 nv, u64 smask) {
-  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
-  if (mv == 0u || nv > mv) { return 0u; }
-  u32 *scr = (u32 *)h->scratch_buf; u32 *pht_next = scr + PHT_NEXT;
-  u32 *cone_v = (u32 *)h->work_stk1; u64 *sig = (u64 *)h->sim_sig;
-  u32 *heads = (u32 *)h->shrink_stk; u32 *pols = (u32 *)h->min_clr;
-  u32 ncls = 0u; u32 b = 0u;
-  while (b < PHT_SZ) {
-    u32 guard = nv;
-    while (scr[PHT_HEAD + b] < nv && guard > 0u) {
-      guard = guard - 1u;
-      u32 h0 = scr[PHT_HEAD + b]; scr[PHT_HEAD + b] = 0xFFFFFFFFu;
-      u32 keep_tail = 0xFFFFFFFFu; u32 cls_tail = h0; u32 csz = 1u;
-      pols[h0] = 0u; u64 s0 = sig[cone_v[h0]] & smask;
-      u32 y = pht_next[h0]; u32 inner_g = nv;
-      while (y < nv && inner_g > 0u) {
-        inner_g = inner_g - 1u;
-        u32 ny = pht_next[y];
-        u64 xr = (sig[cone_v[y]] ^ s0) & smask;
-        if (xr == 0ULL || xr == smask) {
-          pols[y] = (xr == 0ULL) ? 0u : 1u;
-          pht_next[cls_tail] = y; cls_tail = y; csz = csz + 1u;
-        } else {
-          if (keep_tail == 0xFFFFFFFFu) { scr[PHT_HEAD + b] = y; }
-          else { pht_next[keep_tail] = y; }
-          keep_tail = y;
-        }
-        y = ny;
-      }
-      pht_next[cls_tail] = 0xFFFFFFFFu;
-      if (keep_tail < nv) { pht_next[keep_tail] = 0xFFFFFFFFu; }
-      if (csz >= 2u && (u64)ncls < h->max_vars) { heads[ncls] = h0; ncls = ncls + 1u; }
-    }
-    b = b + 1u;
-  }
-  return ncls;
-}
-
-u32 kissat_sweep_refine_partition(FullHdr *h, u32 nv, u32 ncls) {
-  u32 mv = (u32)kitten_max_vars(h->scratch_cap);
-  if (mv == 0u || nv > mv) { return 0u; }
-  u32 *scr = (u32 *)h->scratch_buf; u32 *pht_next = scr + PHT_NEXT;
-  u32 *pht_merged = scr + (PHT_NEXT + mv);
-  u32 *k = scr + (1280u + (mv << 1)); u32 kmv = k[K6H_MAX_V];
-  u8 *kvals = (u8 *)(k + (32u + 10u * kmv));
-  u32 *cone_v = (u32 *)h->work_stk1; i8 *vals_m = (i8 *)h->values;
-  u32 *heads = (u32 *)h->shrink_stk; u32 *pols = (u32 *)h->min_clr;
-  u32 *nheads = (u32 *)h->wsort; u32 new_n = 0u; u32 ci = 0u;
-  while (ci < ncls) {
-    u32 x = heads[ci];
-    u32 ph = 0xFFFFFFFFu; u32 pt = 0xFFFFFFFFu; u32 pc = 0u;
-    u32 nh = 0xFFFFFFFFu; u32 nt = 0xFFFFFFFFu; u32 nc = 0u;
-    u32 g = nv;
-    while (x < nv && g > 0u) {
-      g = g - 1u;
-      u32 nx = pht_next[x];
-      if (pht_merged[x] == 0u && vals_m[cone_v[x] << 1] == (i8)0) {
-        u8 kv = kvals[(x << 1) | (pols[x] & 1u)];
-        if (kv == (u8)1) {
-          if (pt == 0xFFFFFFFFu) { ph = x; } else { pht_next[pt] = x; }
-          pt = x; pc = pc + 1u;
-        } else if (kv == (u8)2) {
-          if (nt == 0xFFFFFFFFu) { nh = x; } else { pht_next[nt] = x; }
-          nt = x; nc = nc + 1u;
-        }
-      }
-      x = nx;
-    }
-    if (pt < nv) { pht_next[pt] = 0xFFFFFFFFu; }
-    if (nt < nv) { pht_next[nt] = 0xFFFFFFFFu; }
-    if (pc >= 2u && (u64)new_n < h->max_vars) { nheads[new_n] = ph; new_n = new_n + 1u; }
-    if (nc >= 2u && (u64)new_n < h->max_vars) { nheads[new_n] = nh; new_n = new_n + 1u; }
-    ci = ci + 1u;
-  }
-  ci = 0u; while (ci < new_n) { heads[ci] = nheads[ci]; ci = ci + 1u; }
-  return new_n;
-}
-
 u32 kissat_sweep_refine_partition_stack(FullHdr *h, u32 nv, u32 part_n) {
   u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   if (mv == 0u || nv > mv) { return 0u; }
@@ -763,9 +620,14 @@ u64 kissat_sweep_substitute_arena(FullHdr *h, u32 cr, u32 l, u32 rl) {
 }
 
 bool kissat_sweep_substitute_literal(FullHdr *h, u32 l, u32 rl) {
-  u32 *wvec = (u32 *)h->watch_vec; u32 *wstk = (u32 *)h->watch_stk;
-  i8 *vals = (i8 *)h->values; u32 *scr = (u32 *)h->scratch_buf;
   u64 nlits = h->cur_vars << 1;
+  i8 *vals = (i8 *)h->values;
+  if (h->inconsistent != 0ULL || (u64)l >= nlits || (u64)rl >= nlits ||
+      vals[l] != (i8)0 || vals[rl] != (i8)0) {
+    return h->inconsistent == 0ULL;
+  }
+  u32 *wvec = (u32 *)h->watch_vec; u32 *wstk = (u32 *)h->watch_stk;
+  u32 *scr = (u32 *)h->scratch_buf;
   u32 mv = (u32)kitten_max_vars(h->scratch_cap);
   u64 dcap = (mv > 0u) ? 1280ULL : 0ULL;
   u64 dn = 0ULL;
@@ -964,68 +826,6 @@ u64 kissat_sweep_equivalence_classes(FullHdr *h, u32 nv, u32 rbit_in, u64 tick_l
     }
   }
   return (h->inconsistent != 0ULL) ? 20ULL : 1ULL;
-}
-
-bool kissat_sweep_dense_substitute(FullHdr *h, u32 neq) {
-  if (neq == 0u || h->inconsistent != 0ULL) { return h->inconsistent == 0ULL; }
-  u32 *repr = (u32 *)h->repr; u32 *eqb = (u32 *)h->work_stk2;
-  i8 *vals = (i8 *)h->values; u32 *fl = (u32 *)h->flags;
-  u64 cv = h->cur_vars; u64 nlits = cv << 1;
-  u64 ei = 0ULL;
-  while (ei < (u64)neq && h->oom == 0ULL && h->inconsistent == 0ULL) {
-    u32 a = eqb[ei << 1]; u32 b = eqb[(ei << 1) + 1u];
-    ei = ei + 1ULL;
-    if ((u64)a >= nlits || (u64)b >= nlits) { continue; }
-    u32 ra = kissat_congruence_find(repr, a);
-    u32 rb = kissat_congruence_find(repr, b);
-    if (ra == rb) { continue; }
-    if (ra == (rb ^ 1u)) { h->inconsistent = 1ULL; return false; }
-    if (rb < ra) { u32 tmp = ra; ra = rb; rb = tmp; }
-    i8 va = vals[ra]; i8 vb = vals[rb];
-    if (va != (i8)0 || vb != (i8)0) {
-      u64 ab1 = kissat_new_binary_clause_raw(h, rb | 0u, ra ^ 1u);
-      if (ab1 == 20ULL) { return false; }
-      if (ab1 == 2ULL) { h->oom = 1ULL; return true; }
-      u64 ab2 = kissat_new_binary_clause_raw(h, rb ^ 1u, ra);
-      if (ab2 == 20ULL) { return false; }
-      if (ab2 == 2ULL) { h->oom = 1ULL; return true; }
-      if (va != (i8)0 && vb != (i8)0) {
-        if (va != vb) { h->inconsistent = 1ULL; return false; }
-        continue;
-      }
-      if (va != (i8)0) {
-        u32 u = (va > (i8)0) ? rb : (rb ^ 1u);
-        if (!kissat_assign_unit(h, u)) { return false; }
-        continue;
-      }
-      u32 u = (vb > (i8)0) ? ra : (ra ^ 1u);
-      if (!kissat_assign_unit(h, u)) { return false; }
-      continue;
-    }
-    if ((fl[ra >> 1] & FL_ACTIVE) == 0u || (fl[rb >> 1] & FL_ACTIVE) == 0u) {
-      u64 ab1 = kissat_new_binary_clause_raw(h, rb | 0u, ra ^ 1u);
-      if (ab1 == 20ULL) { return false; }
-      if (ab1 == 2ULL) { h->oom = 1ULL; return true; }
-      u64 ab2 = kissat_new_binary_clause_raw(h, rb ^ 1u, ra);
-      if (ab2 == 20ULL) { return false; }
-      if (ab2 == 2ULL) { h->oom = 1ULL; return true; }
-      continue;
-    }
-    u64 ab1 = kissat_new_binary_clause_raw(h, rb | 0u, ra ^ 1u);
-    if (ab1 == 20ULL) { return false; }
-    if (ab1 == 2ULL) { h->oom = 1ULL; return true; }
-    u64 ab2 = kissat_new_binary_clause_raw(h, rb ^ 1u, ra);
-    if (ab2 == 20ULL) { return false; }
-    if (ab2 == 2ULL) { h->oom = 1ULL; return true; }
-    repr[rb] = ra;
-    repr[rb ^ 1u] = ra ^ 1u;
-    fl[rb >> 1] = fl[rb >> 1] & (~(FL_SWEEP | 0x40000000u | 0x20000000u));
-    h->sweep_cnt = h->sweep_cnt + 1ULL;
-    if (!kissat_sweep_substitute_literal(h, rb, ra)) { return false; }
-    if (!kissat_sweep_substitute_literal(h, rb ^ 1u, ra ^ 1u)) { return false; }
-  }
-  if (h->inconsistent != 0ULL) { return false; }
-  return kissat_dense_propagate(h);
 }
 
 u64 kissat_sweep_variable(FullHdr *h, u32 root_v, u64 tick_lim) {

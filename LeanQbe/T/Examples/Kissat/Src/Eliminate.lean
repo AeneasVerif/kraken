@@ -963,6 +963,9 @@ bool kissat_has_elim_candidates(FullHdr *h) {
 }
 
 u64 kissat_eliminate(FullHdr *h, bool initial) {
+  if (!initial && !kissat_has_elim_candidates(h)) {
+    return 1ULL;
+  }
   u64 saved_st = h->search_ticks;
   u64 dticks = kissat_elim_delta_ticks(h, initial);
   if (!initial) {
@@ -971,10 +974,6 @@ u64 kissat_eliminate(FullHdr *h, bool initial) {
       f64u_mul(0x407F400000000000ULL, kissat_nlogpown(h->eliminations, 2ULL)));
     u64 delta = kissat_scale_delta(h, nloge);
     h->elim_limit = h->conflicts + delta;
-  }
-  if (!initial && !kissat_has_elim_candidates(h)) {
-    kissat_set_watermark(h, M6_WM_ELIM_TICKS, h->search_ticks);
-    return 1ULL;
   }
   if (!kissat_enter_dense_mode_extended(h, false)) {
     kissat_set_watermark(h, M6_WM_ELIM_TICKS, h->search_ticks);

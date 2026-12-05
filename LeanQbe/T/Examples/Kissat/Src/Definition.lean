@@ -716,10 +716,24 @@ void kissat_find_definition_fallback(FullHdr *h, u32 v, u32 np, u32 nn) {
   while (ci < nv) { tmk[exp[ci]] = 0u; ci = ci + 1u; }
   if (trivial_eid != 0xFFFFFFFFu) {
     u32 idx = trivial_eid & 0x3FFu;
-    u32 mbase = ((trivial_eid >> 10) == 0u) ? 1024u : 1040u;
+    bool is_pos = ((trivial_eid >> 10) == 0u);
+    u32 mbase = is_pos ? 1024u : 1040u;
+    u32 z = 0u;
+    while (z < 34u) { scr[1024u + z] = 0u; z = z + 1u; }
     scr[mbase + (idx >> 5)] = 1u << (idx & 31u);
     scr[1056] = 1u;
     scr[1057] = 1u;
+    if (is_pos) {
+      if (!kissat_def_certify_unit(h, v, pl, 0u, np, 1024u)) {
+        scr[1056] = 0u;
+        scr[1057] = 0u;
+      }
+    } else {
+      if (!kissat_def_certify_unit(h, v, nl, 512u, nn, 1040u)) {
+        scr[1056] = 0u;
+        scr[1057] = 0u;
+      }
+    }
     return;
   }
   if (abort_def || nv == 0u || nc < 2u) { return; }
@@ -1461,12 +1475,12 @@ bool kissat_def_kitten_shrink_and_shuffle(FullHdr *h, u32 tick_lim) {
   return any;
 }
 
-bool kissat_def_kitten_extract_and_solve(
+u64 kissat_def_kitten_extract_and_solve(
     FullHdr *h, u32 v, u32 np, u32 nn, u32 mode, u32 tick_lim) {
   bool flip_sides = (mode & 1u) != 0u;
   bool second_pass = (mode & 2u) != 0u;
   u32 mv = (u32)kissat_def_kitten_max_vars(h->scratch_cap);
-  if (mv == 0u) { return false; }
+  if (mv == 0u) { return 0ULL; }
   u32 mc = mv << 2; u32 max_orig = mv << 1;
   u32 o_rsn = 4224u + mv;
   u32 o_qprev = 4224u + 2u * mv;
@@ -1552,9 +1566,9 @@ bool kissat_def_kitten_extract_and_solve(
     u32 z = 0u; while (z < 128u) { scr[M8_POS_MASK + z] = 0u; z = z + 1u; }
     scr[mbase + (idx >> 5)] = 1u << (idx & 31u);
     scr[M8_GF_IDX] = 1u; scr[M8_RG_IDX] = 1u;
-    return true;
+    return 2ULL;
   }
-  if (abort_def || nv == 0u || nc < 2u) { return false; }
+  if (abort_def || nv == 0u || nc < 2u) { return 0ULL; }
   scr[FKH_NV] = nv; scr[FKH_NC] = nc; scr[FKH_ORIG_NC] = nc;
   scr[FKH_LVL] = 0u; scr[FKH_PROP] = 0u; scr[FKH_TRL_END] = 0u; scr[FKH_UNASS] = nv;
   scr[FKH_INCONS] = 0xFFFFFFFFu;
@@ -1587,7 +1601,7 @@ bool kissat_def_kitten_extract_and_solve(
     }
     i = i + 1u;
   }
-  if (kissat_def_kitten_solve(h, tick_lim) != 20ULL) { return false; }
+  if (kissat_def_kitten_solve(h, tick_lim) != 20ULL) { return 0ULL; }
   kissat_def_kitten_core(h);
   u32 z = 0u; while (z < 128u) { scr[M8_POS_MASK + z] = 0u; z = z + 1u; }
   bool any = false; u32 onc = scr[FKH_ORIG_NC]; i = 0u;
@@ -1603,7 +1617,7 @@ bool kissat_def_kitten_extract_and_solve(
     i = i + 1u;
   }
   if (any) { scr[M8_GF_IDX] = 1u; scr[M8_RG_IDX] = 1u; }
-  return any;
+  return any ? 1ULL : 0ULL;
 }
 
 void kissat_find_definition_dir(FullHdr *h, u32 v, u32 np, u32 nn, bool swap) {
@@ -1616,8 +1630,9 @@ void kissat_find_definition_dir(FullHdr *h, u32 v, u32 np, u32 nn, bool swap) {
   scr[FKH_GEN_HI] = 0u;
   if (np == 0u || nn == 0u || np + nn > (mv << 1)) { return; }
   u32 m1 = swap ? 1u : 0u;
-  if (!kissat_def_kitten_extract_and_solve(h, v, np, nn, m1, FID_K6_TICK_P1)) { return; }
-  if (!kissat_def_kitten_shrink_and_shuffle(h, FID_K6_TICK_P2)) {
+  u64 ext_st = kissat_def_kitten_extract_and_solve(h, v, np, nn, m1, FID_K6_TICK_P1);
+  if (ext_st == 0ULL) { return; }
+  if (ext_st == 1ULL && !kissat_def_kitten_shrink_and_shuffle(h, FID_K6_TICK_P2)) {
     scr[M8_GF_IDX] = 0u; scr[M8_RG_IDX] = 0u;
     return;
   }

@@ -414,13 +414,6 @@ u64 kissat_deduce_first_uip_clause(FullHdr *h) {
         u64 old_ct = h->confl_type; u64 old_cr = h->confl_ref;
         if (asz == 3ULL) {
           if (kissat_binary_on_the_fly_strengthen(h, rsn, p)) {
-            u32 *ar = (u32 *)h->arena;
-            bool rsn_red = ((ar[rsn] & PH_RED) != 0u);
-            if (rsn_red) {
-              if (h->num_redundant > 0ULL) { h->num_redundant = h->num_redundant - 1ULL; }
-            } else {
-              if (h->num_irred > 0ULL) { h->num_irred = h->num_irred - 1ULL; }
-            }
             if (resolved == 1ULL && h->res_sz < init_res_sz) {
               kissat_on_the_fly_subsume(h, 0u, old_ct, old_cr, true);
             }

@@ -816,8 +816,10 @@ bool kissat_factor_try_literal(FullHdr *h, u32 f0, u64 init_cv) {
   u64 sz0 = (u64)wvec[((u64)f0 << 1) + 1ULL];
   u64 wi = 0ULL;
   u32 r0n = 0u;
+  u64 r0_ticks = 0ULL;
   while (wi < sz0 && r0n < row0_max) {
     u32 w0 = wstk[off0 + wi]; wi = wi + 1ULL;
+    r0_ticks = r0_ticks + 1ULL;
     if ((w0 & PW_BIN_FLAG) != 0u) {
       scr[hdr_sz + r0n] = w0;
       r0n = r0n + 1u;
@@ -840,6 +842,7 @@ bool kissat_factor_try_literal(FullHdr *h, u32 f0, u64 init_cv) {
       }
     }
   }
+  h->ant_sz = (h->ant_sz > r0_ticks) ? (h->ant_sz - r0_ticks) : 0ULL;
   if (r0n < 2u) { return false; }
   u64 elim_bound = h->elim_bound;
   scr[0] = f0;
@@ -865,7 +868,7 @@ bool kissat_factor_try_literal(FullHdr *h, u32 f0, u64 init_cv) {
     u32 par_off = bump + max_new;
     counted[best_lit] = (u8)1;
     cur_qn = kissat_factor_filter_row(h, row_off, nrow_off, par_off, cur_qn, best_lit);
-    if (cur_qn < 2u) { break; }
+    if (cur_qn < 2u) { counted[best_lit] = (u8)0; break; }
     scr[step] = best_lit;
     scr[sc + step] = nrow_off;
     scr[2u * sc + step] = cur_qn;

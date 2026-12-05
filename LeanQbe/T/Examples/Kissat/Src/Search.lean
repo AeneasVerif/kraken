@@ -50,6 +50,7 @@ extern void kissat_restart(FullHdr *h);
 extern void kissat_switch_search_mode(FullHdr *h);
 extern void kissat_extend(FullHdr *h);
 extern u64 kissat_lucky(FullHdr *h);
+extern bool kissat_has_elim_candidates(FullHdr *h);
 extern u64 kissat_eliminate(FullHdr *h, bool initial);
 extern u64 kissat_reorder(FullHdr *h, u64 budget);
 extern u64 kissat_probe(FullHdr *h, bool initial);
@@ -116,7 +117,7 @@ u64 kissat_simplify(FullHdr *h, bool do_probe, bool do_elim) {
     if (kissat_probe(h, false) == 20ULL) { return 20ULL; }
   }
   if (h->oom != 0ULL || h->fuel == 0ULL) { return 0ULL; }
-  if (do_elim) {
+  if (do_elim && kissat_has_elim_candidates(h)) {
     if (h->cur_level > 0ULL) { kissat_backtrack(h, 0ULL); }
     if (kissat_eliminate(h, false) == 20ULL) { return 20ULL; }
   }
@@ -180,7 +181,8 @@ u64 kissat_search(FullHdr *h) {
       if (sr == 20ULL) { return 20ULL; }
       if (sr != 1ULL) { return 0ULL; }
     } else if (h->conflicts != last_reduce_cfl && h->conflicts >= h->elim_limit &&
-               (h->num_irred + h->num_binary) > 0ULL) {
+               (h->num_irred + h->num_binary) > 0ULL &&
+               kissat_has_elim_candidates(h)) {
       h->fuel = h->fuel - 1ULL;
       u64 sr = kissat_simplify(h, false, true);
       if (sr == 20ULL) { return 20ULL; }

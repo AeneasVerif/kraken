@@ -825,6 +825,7 @@ u64 kissat_vivify_clause(FullHdr *h, u32 cref) {
     return 1ULL;
   }
   if (nsz == 2u) {
+    ar[cref] = ar[cref] & (~PH_VIV);
     return 1ULL;
   }
   u32 unit = 0xFFFFFFFFu;

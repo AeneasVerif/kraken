@@ -526,9 +526,10 @@ void kissat_sort_binary_watches(FullHdr *h) {
 }
 
 bool kissat_has_ternary(FullHdr *h, u32 a, u32 b, u32 c) {
+  u64 nlits = h->cur_vars << 1;
+  if ((u64)a >= nlits) { return false; }
   i8 *vals = (i8 *)h->values;
   if (vals[a] != (i8)0) { return false; }
-  u64 nlits = h->cur_vars << 1;
   u32 *wvec = (u32 *)h->watch_vec;
   u32 scan = a;
   u32 min_sz = wvec[((u64)a << 1) + 1ULL];
@@ -543,7 +544,6 @@ bool kissat_has_ternary(FullHdr *h, u32 a, u32 b, u32 c) {
     if (c_sz < min_sz) { scan = c; min_sz = c_sz; }
   }
   if (min_sz == 0u) { return false; }
-  bool distinct = (a != b) && (a != c) && (b != c);
   u32 *wstk = (u32 *)h->watch_stk;
   u32 *ar = (u32 *)h->arena;
   u64 off = (u64)wvec[(u64)scan << 1];
@@ -571,7 +571,7 @@ bool kissat_has_ternary(FullHdr *h, u32 a, u32 b, u32 c) {
         if (l == a) { hit = 1u; }
         if (l == b) { hit = hit | 2u; }
         if (l == c) { hit = hit | 4u; }
-        if (hit == 0u && distinct) { mask = 8u; break; }
+        if (hit == 0u) { mask = 8u; break; }
         mask = mask | hit;
       }
     }
