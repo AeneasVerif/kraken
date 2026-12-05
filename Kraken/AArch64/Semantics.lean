@@ -256,6 +256,20 @@ theorem Labels.label!_of_label? {_ : Labels} {l : Label} {a : Int64} (h : label?
     let lo := val &&& 0xFFF#64
     Int64.ofNat lo.toNat
 
+theorem ConstExpr.interp!_of_interp? {_ : Labels} {e : ConstExpr} {p : Std.Rco Int64}
+    {v : Int64} (h : e.interp? p = some v) : e.interp! p = v := by
+  induction e generalizing v with
+  | label l => exact Labels.label!_of_label? h
+  | add e1 e2 ih1 ih2 | sub e1 e2 ih1 ih2 =>
+    simp only [interp?, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at h
+    obtain ⟨v1, h1, v2, h2, rfl⟩ := h
+    simp only [interp!, ih1 h1, ih2 h2]
+  | pg_hi21 e ih | lo12 e ih =>
+    simp only [interp?, bind, Option.bind_eq_some_iff, pure, Option.some.injEq] at h
+    obtain ⟨v1, h1, rfl⟩ := h
+    simp only [interp!, ih h1]
+  | _ => simpa [interp?, interp!] using h
+
 @[kstep] def ConstExpr.evalBranchTarget [Labels] (target : ConstExpr) (p : Std.Rco Int64) : Int64 :=
   match target with
   | .int64 imm => p.lower + imm
