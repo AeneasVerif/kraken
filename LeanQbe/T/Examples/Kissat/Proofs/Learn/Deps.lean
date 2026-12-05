@@ -55,9 +55,9 @@ open LeanQbe.T.Examples.Kissat.Spec.Learn
 @[expose] public def unwatchLargeArrays : List ArrayFieldTag :=
   [.watch_vec, .watch_stk]
 
-/-- Exact `6`-array footprint of `kissat_new_clause`. -/
+/-- Exact `7`-array footprint of `kissat_new_clause`. -/
 @[expose] public def newClauseArrays : List ArrayFieldTag :=
-  [.flags, .watch_vec, .arena, .watch_stk, .wsort, .tmp_lits]
+  [.flags, .watch_vec, .arena, .watch_stk, .wsort, .tmp_lits, .glue_used]
 
 /-- Exact `7`-array footprint of `kissat_eagerly_subsume_last_learned`. -/
 @[expose] public def eagerSubArrays : List ArrayFieldTag :=
@@ -439,9 +439,9 @@ public theorem pushWatchSpec_xfree : Spec.XFree pushWatchSpec := by xfree
 
 public theorem unwatchLargeSpec_xfree : Spec.XFree unwatchLargeSpec := by xfree
 
-/-! ## 7. `kissat_new_clause` (`6` Arrays) -/
+/-! ## 7. `kissat_new_clause` (`7` Arrays) -/
 
-/-- Capacity and array-length bounds for `newClauseArrays` (`6` arrays). -/
+/-- Capacity and array-length bounds for `newClauseArrays` (`7` arrays). -/
 public structure NewClauseLengthsOk (h : FullHdr) (vs : ArrVals) : Prop where
   max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
   arena_cap_lt : h.arena_cap.toNat < 2 * dimacsBound
@@ -455,12 +455,14 @@ public structure NewClauseLengthsOk (h : FullHdr) (vs : ArrVals) : Prop where
   watch_stk_len : vs.watch_stk.length = h.wcap.toNat
   wsort_len : vs.wsort.length = 2 * h.max_vars.toNat
   tmp_lits_len : vs.tmp_lits.length = h.max_vars.toNat
+  glue_used_len : vs.glue_used.length = 64
 
-/-- Small-footprint (`6`-array) specification of `kissat_new_clause`. -/
+/-- Small-footprint (`7`-array) specification of `kissat_new_clause`. -/
 @[expose] public def newClauseSpec : Spec [i64, i32, i32, .bool] [i64] :=
-  fun (hp, len, _glue, _red, ()) m Q _ =>
+  fun (hp, len, _glue, red, ()) m Q _ =>
     ∃ (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       NewClauseLengthsOk h vs ∧
+      red = true ∧
       h.dense_mode = 0#64 ∧
       ArenaClausesInv F_cur h vs.arena ∧
       ArenaVarsNodup h vs.arena ∧
@@ -474,24 +476,29 @@ public structure NewClauseLengthsOk (h : FullHdr) (vs : ArrVals) : Prop where
       (Eq (h.At hp) ⋆ ArrSet h newClauseArrays vs ⋆ R) m ∧
       if len.toNat < 2 then Q (0xFFFFFFFF#64, ()) m
       else if len.toNat = 2 then
-        ∀ (r wlen' wu' nb' : BitVec 64) (flags' wvec' wstk' wsort' : List (BitVec 32))
-          (m' : Mem 64),
+        ∀ (r wlen' wu' nb' : BitVec 64)
+          (flags' wvec' wstk' wsort' gu' : List (BitVec 32)) (m' : Mem 64),
           let h' := newClauseBinHdr h wlen' wu' nb'
           let vs' := { vs with
-            flags := flags', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
+            flags := flags', watch_vec := wvec', watch_stk := wstk',
+            wsort := wsort', glue_used := gu' }
           (r = 0xFFFFFFFF#64 ∨ r = 0xFFFFFFFE#64) →
           NewClauseLengthsOk h' vs' →
           SparseWatchesInv F_cur h' vs.arena wvec' wstk' →
+          gu'[23]? = vs.glue_used[23]? →
           (Eq (h'.At hp) ⋆ ArrSet h' newClauseArrays vs' ⋆ R) m' →
           Q (r, ()) m'
       else
         ∀ (r alen' wlen' wu' fred' ni' nr' : BitVec 64)
-          (ar' wvec' wstk' wsort' : List (BitVec 32)) (m' : Mem 64),
+          (flags' ar' wvec' wstk' wsort' gu' : List (BitVec 32)) (m' : Mem 64),
           let h' := newClauseLargeHdr h alen' wlen' wu' fred' ni' nr'
           let vs' := { vs with
-            arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
+            flags := flags', arena := ar', watch_vec := wvec', watch_stk := wstk',
+            wsort := wsort', glue_used := gu' }
           (r = 0xFFFFFFFF#64 ∨ r = h.arena_len) →
           NewClauseLengthsOk h' vs' →
+          flags' = vs.flags →
+          gu' = vs.glue_used →
           ArenaClausesInv F_cur h' ar' →
           ArenaVarsNodup h' ar' →
           SparseWatchesInv F_cur h' ar' wvec' wstk' →

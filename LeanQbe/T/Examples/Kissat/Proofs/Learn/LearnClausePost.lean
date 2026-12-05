@@ -78,7 +78,7 @@ public theorem learn_add_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     rw [hpre.tmp_len_eq, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
   refine wp_call_of_spec _ _ ?_
   dsimp only [vals, Arg.val]
-  refine hAddCl _ _ _ _ ⟨F0, F_cur, h_g, ext_g, vs_g, R, hpre.sparse,
+  refine hAddCl _ _ _ _ ⟨F0, F_cur, h_g, ext_g, vs_g, R, hpre.sparse, rfl,
     by rw [htl_tr32]; exact htl_2, by rw [htl_tr32]; omega,
     by rw [htl_tr32, hpre.tmp_eq, hpre.cur_vars_eq]; exact hsw_lits_lt,
     by rw [htl_tr32, hpre.tmp_eq]; exact hsw_nd,

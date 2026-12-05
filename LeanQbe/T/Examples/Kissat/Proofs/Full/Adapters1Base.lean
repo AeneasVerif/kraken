@@ -950,13 +950,17 @@ public abbrev ReduceRsnInv (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals
     if rsn &&& 2147483648#32 ≠ 0#32 then
       let ot := (rsn &&& 2147483647#32).toNat
       ot < 2 * h.cur_vars.toNat ∧ (cnfOfClauses F_cur).EntailsClause (cnfClause [p, ot]) ∧
-        ∃ m, m < idx ∧ (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
-          (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
+        (((vs.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs.values[ot]?.getD 0#8 = 0xFF#8) ∨
+          ∃ m, m < idx ∧ (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
+            (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat)
     else rsn.toNat ∈ Spec.Reduce.arenaClauseRefs h vs.arena ∧
       Spec.Reduce.arenaClauseGarb vs.arena rsn.toNat = false ∧
-      ∀ q, q ∈ Spec.Reduce.arenaClauseLits vs.arena rsn.toNat → q = p ∨ ∃ m, m < idx ∧
-        (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
-        (vs.level[q / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
+      ∀ q, q ∈ Spec.Reduce.arenaClauseLits vs.arena rsn.toNat →
+        q = p ∨
+        ((vs.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs.values[q]?.getD 0#8 = 0xFF#8) ∨
+        ∃ m, m < idx ∧
+          (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
+          (vs.level[q / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
 
 public abbrev ReduceRsnMem (h : FullHdr) (vs : ArrVals) (below : Bool) : Prop :=
   ∀ idx, idx < h.trail_end.toNat →
@@ -977,6 +981,7 @@ public theorem backtrack_reduce_reasons_xfer {F_cur : List (List Nat)}
     (hinv : Spec.Backtrack.BacktrackTrailInv h
       vs.values vs.level vs.trail vs.trail_pos vs.frame_trail)
     (hlt : target_lvl.toNat < h.cur_level.toNat)
+    (harena : Spec.Reduce.ArenaClausesInv F_cur h vs.arena)
     (hri : ReduceRsnInv F_cur h vs true) (hrm : ReduceRsnMem h vs true) :
     let h' := btHdr h ta' ba' hl' unass' qsi' qss' te' prop' target_lvl
     let vs' := btVs vs vals8' ptgt' pbst' lvl' rsns' trl' tpos' hp' ps'
@@ -986,7 +991,7 @@ public theorem backtrack_reduce_reasons_xfer {F_cur : List (List Nat)}
   obtain ⟨_, hcv, hal, _, _, _, _, hcl, _⟩ :=
     backtrackHdrSet_fields h ta' ba' hl' unass' qsi' qss' te' prop' target_lvl
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, h_lv_kept, _, hpost⟩ := hraw
-  obtain ⟨_, _, _, _, hlvl_trl, hrsn_trl⟩ := hpost hinv
+  obtain ⟨_, _, _, hvals_eq, hlvl_trl, hrsn_trl⟩ := hpost hinv
   have htr_eq : ∀ {j : Nat}, j < h.trail_end.toNat →
       (vs.level[(vs.trail[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ h'.cur_level.toNat →
       vs'.level[(vs.trail[j]?.getD 0#32).toNat / 2]?.getD 0#32 =
@@ -996,6 +1001,14 @@ public theorem backtrack_reduce_reasons_xfer {F_cur : List (List Nat)}
     have hl := hlvl_trl j hj; have hr := hrsn_trl j hj
     dsimp at hl hr; simp only [show _ ≤ target_lvl.toNat from hcl ▸ hle, ↓reduceIte] at hl hr
     exact ⟨hl, hr⟩
+  have xfer_lvl0_false : ∀ {q : Nat}, q < 2 * h.cur_vars.toNat →
+      (vs.level[q / 2]?.getD 0#32).toNat = 0 → vs.values[q]?.getD 0#8 = 0xFF#8 →
+      (vs'.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs'.values[q]?.getD 0#8 = 0xFF#8 :=
+    fun {q} hq hql hqv => by
+      have hql' := h_lv_kept (q / 2) (Nat.div_lt_of_lt_mul hq) (by rw [hql]; exact Nat.zero_le _)
+      have hqv' := hvals_eq q hq
+      simp only [hql, Nat.zero_le, ↓reduceIte] at hqv'
+      exact ⟨by dsimp [vs']; rw [hql', hql], by dsimp [vs']; rw [hqv', hqv]⟩
   have hrefs : Spec.Reduce.arenaClauseRefs h' vs'.arena =
       Spec.Reduce.arenaClauseRefs h vs.arena := by
     rw [show vs'.arena = vs.arena from rfl, arenaClauseRefs_reduce_eq,
@@ -1019,17 +1032,19 @@ public theorem backtrack_reduce_reasons_xfer {F_cur : List (List Nat)}
       exact ⟨k, hk, htk, by rw [hp_eq, hlvj]; dsimp [vs']; rw [hml, ← hp_eq]; exact hmle⟩
     split
     · rename_i hb; split at hold
-      · rcases hold with ⟨hot, hent, m, hm, htm, hmlv⟩
-        obtain ⟨k, hk, htk, hklv⟩ := xfer_ant m hm (by simpa [div2_xor_one, htm] using hmlv)
-        exact ⟨hcv ▸ hot, hent, k, hk, htk.trans htm, by simpa [div2_xor_one, htm] using hklv⟩
+      · rcases hold with ⟨hot, hent, ⟨hotl, hotv⟩ | ⟨m, hm, htm, hmlv⟩⟩
+        · exact ⟨hcv ▸ hot, hent, Or.inl (xfer_lvl0_false hot hotl hotv)⟩
+        · obtain ⟨k, hk, htk, hklv⟩ := xfer_ant m hm (by simpa [div2_xor_one, htm] using hmlv)
+          exact ⟨hcv ▸ hot, hent, Or.inr ⟨k, hk, htk.trans htm, by simpa [div2_xor_one, htm] using hklv⟩⟩
       · exact absurd hb (by assumption)
     · rename_i hb; split at hold
       · exact absurd (by assumption) hb
       · rcases hold with ⟨href, hgarb, hqs⟩; refine ⟨hrefs ▸ href, hgarb, fun q hq => ?_⟩
-        rcases hqs q hq with rfl | ⟨m, hm, htm, hmlv⟩
+        rcases hqs q hq with rfl | ⟨hql, hqv⟩ | ⟨m, hm, htm, hmlv⟩
         · exact Or.inl rfl
+        · exact Or.inr (Or.inl (xfer_lvl0_false (harena.lits_lt _ href hgarb q hq) hql hqv))
         · obtain ⟨k, hk, htk, hklv⟩ := xfer_ant m hm (by simpa [div2_xor_one, htm] using hmlv)
-          exact Or.inr ⟨k, hk, htk.trans htm, by simpa [div2_xor_one, htm] using hklv⟩
+          exact Or.inr (Or.inr ⟨k, hk, htk.trans htm, by simpa [div2_xor_one, htm] using hklv⟩)
   · obtain ⟨j, hj, hp_eq, hle_j, _⟩ := hx.idx_map hidx; obtain ⟨_, hrsj⟩ := htr_eq hj hle_j
     have hrs_eq : vs'.reason[(vs'.trail[idx]?.getD 0#32).toNat / 2]?.getD 4294967295#32 =
         vs.reason[(vs.trail[j]?.getD 0#32).toNat / 2]?.getD 4294967295#32 := hp_eq ▸ hrsj
@@ -1166,13 +1181,17 @@ public abbrev DenseRsnInv (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
     if rsn &&& 2147483648#32 ≠ 0#32 then
       let ot := (rsn &&& 2147483647#32).toNat
       ot < 2 * h.cur_vars.toNat ∧ (cnfOfClauses F_cur).EntailsClause (cnfClause [p, ot]) ∧
-        ∃ m, m < idx ∧ (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
-          (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
+        (((vs.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs.values[ot]?.getD 0#8 = 0xFF#8) ∨
+          ∃ m, m < idx ∧ (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
+            (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat)
     else rsn.toNat ∈ Spec.Dense.arenaClauseRefs vs.arena h.arena_len.toNat ∧
       Spec.Dense.arenaClauseGarb vs.arena rsn.toNat = false ∧
-      ∀ q, q ∈ Spec.Dense.arenaClauseLits vs.arena rsn.toNat → q = p ∨ ∃ m, m < idx ∧
-        (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
-        (vs.level[q / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
+      ∀ q, q ∈ Spec.Dense.arenaClauseLits vs.arena rsn.toNat →
+        q = p ∨
+        ((vs.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs.values[q]?.getD 0#8 = 0xFF#8) ∨
+        ∃ m, m < idx ∧
+          (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
+          (vs.level[q / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
 
 public abbrev DenseRsnMem (h : FullHdr) (vs : ArrVals) : Prop :=
   ∀ idx, idx < h.trail_end.toNat →
@@ -1191,12 +1210,14 @@ public theorem backtrack_dense_reasons_xfer {F_cur : List (List Nat)}
       trl' tpos' hp' ps')
     (hinv : Spec.Backtrack.BacktrackTrailInv h
       vs.values vs.level vs.trail vs.trail_pos vs.frame_trail)
-    (hlt : target_lvl.toNat < h.cur_level.toNat) (hri : DenseRsnInv F_cur h vs)
-    (hrm : DenseRsnMem h vs) :
+    (hlt : target_lvl.toNat < h.cur_level.toNat)
+    (harena : Spec.Dense.ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena)
+    (hri : DenseRsnInv F_cur h vs) (hrm : DenseRsnMem h vs) :
     let h' := btHdr h ta' ba' hl' unass' qsi' qss' te' prop' target_lvl
     let vs' := btVs vs vals8' ptgt' pbst' lvl' rsns' trl' tpos' hp' ps'
     DenseRsnInv F_cur h' vs' ∧ DenseRsnMem h' vs' := by
   have hres := backtrack_reduce_reasons_xfer hx hraw hinv hlt
+    (arenaClausesInv_dense_to_reduce harena)
     (fun idx hidx _ hne => by
       simpa [arenaClauseRefs_reduce_eq, arenaClauseGarb_reduce_eq, arenaClauseLits_reduce_eq] using
         hri idx hidx hne)

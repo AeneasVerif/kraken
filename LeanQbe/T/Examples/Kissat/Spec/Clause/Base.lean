@@ -220,6 +220,7 @@ structure NewClauseBinPost (F_cur : List (List Nat)) (h h' : FullHdr)
   arena_eq : vs'.arena = vs.arena
   tmp_eq : vs'.tmp_lits = vs.tmp_lits
   watch_ext : WatchBinExtendOk F_cur h vs vs'
+  glue_used_23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
 
 /-- Postcondition package for `kissat_new_clause` when `len ≥ 3`. -/
 structure NewClauseLargePost (F_cur : List (List Nat)) (h h' : FullHdr)

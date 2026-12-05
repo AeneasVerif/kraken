@@ -371,6 +371,7 @@ private theorem newClauseBinFlagsNb_wp (Γ : Env)
     (hDone : ∀ (flags' glue_used' : List (BitVec 32)) (m' : Mem 64),
       flags'.length = h2.max_vars.toNat →
       glue_used'.length = 64 →
+      glue_used'[23]? = vs2.glue_used[23]? →
       (Eq ((h2.set_num_binary (h2.num_binary + 1#64)).At hp) ⋆
         ArrSet (h2.set_num_binary (h2.num_binary + 1#64)) newClauseArrs
           { vs2 with flags := flags', glue_used := glue_used' } ⋆
@@ -453,7 +454,24 @@ private theorem newClauseBinFlagsNb_wp (Γ : Env)
                   rename_i pk hpk_eq hpk_len hm6
                   let h3 := h2.set_num_binary (h2.num_binary + 1#64)
                   let vs3 : ArrVals := { vs2 with flags := pk, glue_used := gu2 }
-                  refine hDone pk gu2 _ (hpk_len.trans hfl1_len) hgu2_len ?_
+                  have hgu1_23 : gu1[23]? = vs2.glue_used[23]? := by
+                    dsimp [gu1]
+                    by_cases hc1 : (vs2.flags[lit0.toNat / 2]?.getD 0#32 &&&
+                        if (lit0 &&& 1#32) ≠ 0#32 then 64#32 else 32#32) = 0#32
+                    · rw [ite_eq_left hc1]
+                      simp only [Spec.Limits.extSet64List]
+                      rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+                    · rw [ite_eq_right hc1]
+                  have hgu2_23 : gu2[23]? = vs2.glue_used[23]? := by
+                    dsimp [gu2]
+                    by_cases hc2' : (fl1[lit1.toNat / 2]?.getD 0#32 &&&
+                        if (lit1 &&& 1#32) ≠ 0#32 then 64#32 else 32#32) = 0#32
+                    · rw [ite_eq_left hc2']
+                      simp only [Spec.Limits.extSet64List]
+                      rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+                        hgu1_23]
+                    · rw [ite_eq_right hc2']; exact hgu1_23
+                  refine hDone pk gu2 _ (hpk_len.trans hfl1_len) hgu2_len hgu2_23 ?_
                   have hcfg3 : h2.CfgEq h3 := rfl
                   rw [arrSet_carve_newClause_mark h3 vs3]
                   rw [← ArrSet.congr_hdr hcfg3, ← hF hp h2 h3 hcfg3]
@@ -526,6 +544,7 @@ private theorem newClauseBin_wp (Γ : Env)
       (m' : Mem 64),
       flags'.length = h.max_vars.toNat →
       glue_used'.length = 64 →
+      glue_used'[23]? = vs.glue_used[23]? →
       PushWatchPost h vs.watch_vec vs.watch_stk (vs.tmp_lits[0]?.getD 0#32)
         (((vs.tmp_lits[1]?.getD 0#32) &&& 0x7FFFFFFF#32) ||| 0x80000000#32)
         0#32 1#32 true wlen1 wvec1 wstk1 wsort1 →
@@ -633,14 +652,14 @@ private theorem newClauseBin_wp (Γ : Env)
                         (by rw [h2_mv]; exact hflg_len) hgu_len h2_le_tl
                         (by rw [h2_cv]; exact ha_lt) (by rw [h2_cv]; exact hb_lt)
                         (by rw [h2_mv, h2_cv]; exact hcv_le) hm2
-                        (fun flags' glue_used' m' hfl_eq hgu_eq hm' => by
+                        (fun flags' glue_used' m' hfl_eq hgu_eq hgu_23 hm' => by
                           have hh : (h2.set_num_binary (h2.num_binary + 1#64)) =
                               ((pushWatchHdr (pushWatchHdr h wlen1 wu1) wlen2 wu2).set_num_binary
                                 (h.num_binary + 1#64)) := rfl
                           rw [hh] at hm'
                           exact hRet_ok wlen1 wu1 wvec1 wstk1 wsort1 wlen2 wu2
                             wvec2 wstk2 wsort2 flags' glue_used' m'
-                            (by rw [h2_mv] at hfl_eq; exact hfl_eq) hgu_eq
+                            (by rw [h2_mv] at hfl_eq; exact hfl_eq) hgu_eq hgu_23
                             hpost1 hpost2 hm')
                       simp only [newClauseBinExpr, eNcToStop, eNcLd64, eNcJnzT, eNcCallBool,
                         eNcLetSkip, ncDummyTup, ncDummyVal, kissat_new_clause_body] at hfn
@@ -1510,7 +1529,8 @@ public theorem newClauseBinCase
     have hpost_bin : NewClauseBinPost F_cur h
         (newClauseBinHdr h wlen1 wu1 h.num_binary) vs vs1 0xFFFFFFFF#64 :=
       ⟨Or.inl rfl, hok1,
-        fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha, rfl, rfl, hwext1⟩
+        fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha, rfl, rfl, hwext1,
+        rfl⟩
     rw [← newClauseBinHdr_push1 h wlen1 wu1] at hm'
     exact hRet_bin hsz_nat 0xFFFFFFFF#64 wlen1 wu1 h.num_binary vs1 m' hpost_bin hm'
   · intro wlen1 wu1 wvec1 wstk1 wsort1 wlen2 wu2 wu3 wvec2 wstk2 wsort2 wvec3 wstk3
@@ -1539,11 +1559,12 @@ public theorem newClauseBinCase
     have hpost_bin : NewClauseBinPost F_cur h
         (newClauseBinHdr h wlen2 wu3 h.num_binary) vs vs3 0xFFFFFFFF#64 :=
       ⟨Or.inl rfl, hok3,
-        fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha, rfl, rfl, hwext3⟩
+        fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha, rfl, rfl, hwext3,
+        rfl⟩
     rw [← newClauseBinHdr_pop h wlen1 wu1 wlen2 wu2 wu3] at hm'
     exact hRet_bin hsz_nat 0xFFFFFFFF#64 wlen2 wu3 h.num_binary vs3 m' hpost_bin hm'
   · intro wlen1 wu1 wvec1 wstk1 wsort1 wlen2 wu2 wvec2 wstk2 wsort2 flags' glue_used' m'
-      hfl' hgu' hpost1 hpost2 hm'
+      hfl' hgu' hgu23 hpost1 hpost2 hm'
     let vs2 : ArrVals :=
       { vs with
           flags := flags', glue_used := glue_used',
@@ -1604,7 +1625,8 @@ public theorem newClauseBinCase
     have hpost_bin : NewClauseBinPost F_cur h
         (newClauseBinHdr h wlen2 wu2 (h.num_binary + 1#64)) vs vs2 0xFFFFFFFE#64 :=
       ⟨Or.inr rfl, hok2,
-        fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha, rfl, rfl, hwext2⟩
+        fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha, rfl, rfl, hwext2,
+        hgu23⟩
     rw [← newClauseBinHdr_ok h wlen1 wu1 wlen2 wu2 (h.num_binary + 1#64)] at hm'
     exact hRet_bin hsz_nat 0xFFFFFFFE#64 wlen2 wu2 (h.num_binary + 1#64) vs2 m' hpost_bin hm'
 

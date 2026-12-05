@@ -108,7 +108,8 @@ public theorem LearnClauseLengthsOk.toNewClause {h : FullHdr} {vs : ArrVals}
     arena_len_arr := hl.arena_len_arr
     watch_stk_len := hl.watch_stk_len
     wsort_len := hl.wsort_len
-    tmp_lits_len := hl.tmp_lits_len }
+    tmp_lits_len := hl.tmp_lits_len
+    glue_used_len := hl.glue_used_len }
 
 public theorem LearnClauseSparseInvW.toReducePurgeInvW {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
@@ -283,32 +284,43 @@ public theorem lcLengths_of_defrag {h : FullHdr} {vs : ArrVals}
 
 public theorem lcLengths_of_newClauseBin {h : FullHdr} {vs : ArrVals}
     (hl : LearnClauseLengthsOk h vs) {wlen' wu' nb' : BitVec 64}
-    {flags' wvec' wstk' wsort' : List (BitVec 32)}
+    {flags' wvec' wstk' wsort' gu' : List (BitVec 32)}
     (hn : NewClauseLengthsOk (newClauseBinHdr h wlen' wu' nb')
-      { vs with flags := flags', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }) :
+      { vs with
+        flags := flags', watch_vec := wvec', watch_stk := wstk', wsort := wsort',
+        glue_used := gu' }) :
     LearnClauseLengthsOk (newClauseBinHdr h wlen' wu' nb')
-      { vs with flags := flags', watch_vec := wvec', watch_stk := wstk', wsort := wsort' } :=
+      { vs with
+        flags := flags', watch_vec := wvec', watch_stk := wstk', wsort := wsort',
+        glue_used := gu' } :=
   { hl with
     wlen_le := hn.wlen_le
     flags_len := hn.flags_len
     watch_vec_len := hn.watch_vec_len
     watch_stk_len := hn.watch_stk_len
-    wsort_len := hn.wsort_len }
+    wsort_len := hn.wsort_len
+    glue_used_len := hn.glue_used_len }
 
 public theorem lcLengths_of_newClauseLarge {h : FullHdr} {vs : ArrVals}
     (hl : LearnClauseLengthsOk h vs) {alen' wlen' wu' fred' ni' nr' : BitVec 64}
-    {ar' wvec' wstk' wsort' : List (BitVec 32)}
+    {flags' ar' wvec' wstk' wsort' gu' : List (BitVec 32)}
     (hn : NewClauseLengthsOk (newClauseLargeHdr h alen' wlen' wu' fred' ni' nr')
-      { vs with arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }) :
+      { vs with
+        flags := flags', arena := ar', watch_vec := wvec', watch_stk := wstk',
+        wsort := wsort', glue_used := gu' }) :
     LearnClauseLengthsOk (newClauseLargeHdr h alen' wlen' wu' fred' ni' nr')
-      { vs with arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' } :=
+      { vs with
+        flags := flags', arena := ar', watch_vec := wvec', watch_stk := wstk',
+        wsort := wsort', glue_used := gu' } :=
   { hl with
     arena_len_le := hn.arena_len_le
     wlen_le := hn.wlen_le
+    flags_len := hn.flags_len
     arena_len_arr := hn.arena_len_arr
     watch_vec_len := hn.watch_vec_len
     watch_stk_len := hn.watch_stk_len
-    wsort_len := hn.wsort_len }
+    wsort_len := hn.wsort_len
+    glue_used_len := hn.glue_used_len }
 
 public theorem lcLengths_of_eagerSubsume {h : FullHdr} {vs : ArrVals}
     (hl : LearnClauseLengthsOk h vs) {ag' nr' es' : BitVec 64} {ar' ll' : List (BitVec 32)}
@@ -741,13 +753,17 @@ public theorem learnSparse_of_reducePurge {F0 : CNF Nat} {F_cur : List (List Nat
 
 public theorem learnSparse_of_newClauseBin {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp wlen' wu' nb' : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
-    {flags' wvec' wstk' wsort' : List (BitVec 32)}
+    {flags' wvec' wstk' wsort' gu' : List (BitVec 32)}
     (hi : LearnClauseSparseInvW F0 F_cur hp h ext vs)
     (hn : NewClauseLengthsOk (newClauseBinHdr h wlen' wu' nb')
-      { vs with flags := flags', watch_vec := wvec', watch_stk := wstk', wsort := wsort' })
+      { vs with
+        flags := flags', watch_vec := wvec', watch_stk := wstk', wsort := wsort',
+        glue_used := gu' })
     (hw : SparseWatchesInv F_cur (newClauseBinHdr h wlen' wu' nb') vs.arena wvec' wstk') :
     LearnClauseSparseInvW F0 F_cur hp (newClauseBinHdr h wlen' wu' nb') ext
-      { vs with flags := flags', watch_vec := wvec', watch_stk := wstk', wsort := wsort' } :=
+      { vs with
+        flags := flags', watch_vec := wvec', watch_stk := wstk', wsort := wsort',
+        glue_used := gu' } :=
   { m6 := hi.m6
     lengths := lcLengths_of_newClauseBin hi.lengths hn
     core :=
@@ -760,10 +776,12 @@ public theorem learnSparse_of_newClauseBin {F0 : CNF Nat} {F_cur : List (List Na
 
 public theorem learnSparse_of_newClauseLarge {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp alen' wlen' wu' fred' ni' nr' : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
-    {vs : ArrVals} {ar' wvec' wstk' wsort' : List (BitVec 32)}
+    {vs : ArrVals} {flags' ar' wvec' wstk' wsort' gu' : List (BitVec 32)}
     (hi : LearnClauseSparseInvW F0 F_cur hp h ext vs)
     (hn : NewClauseLengthsOk (newClauseLargeHdr h alen' wlen' wu' fred' ni' nr')
-      { vs with arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' })
+      { vs with
+        flags := flags', arena := ar', watch_vec := wvec', watch_stk := wstk',
+        wsort := wsort', glue_used := gu' })
     (ha' : ArenaClausesInv F_cur (newClauseLargeHdr h alen' wlen' wu' fred' ni' nr') ar')
     (hnd' : ArenaVarsNodup (newClauseLargeHdr h alen' wlen' wu' fred' ni' nr') ar')
     (hw' : SparseWatchesInv F_cur (newClauseLargeHdr h alen' wlen' wu' fred' ni' nr') ar'
@@ -773,7 +791,9 @@ public theorem learnSparse_of_newClauseLarge {F0 : CNF Nat} {F_cur : List (List 
       arenaClauseGarb ar' ref = arenaClauseGarb vs.arena ref ∧
       arenaClauseLits ar' ref = arenaClauseLits vs.arena ref) :
     LearnClauseSparseInvW F0 F_cur hp (newClauseLargeHdr h alen' wlen' wu' fred' ni' nr') ext
-      { vs with arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' } := by
+      { vs with
+        flags := flags', arena := ar', watch_vec := wvec', watch_stk := wstk',
+        wsort := wsort', glue_used := gu' } := by
   refine
     { m6 := hi.m6
       lengths := lcLengths_of_newClauseLarge hi.lengths hn

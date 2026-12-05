@@ -240,10 +240,11 @@ public structure LearnEsubPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : Bi
 /-- Framed `kissat_new_clause` (`len ≥ 2`) callee contract on `LearnClauseMem`. -/
 @[expose] public def learnNewClauseSpecWith (F : LearnExtraFrame) :
     Spec [i64, i32, i32, .bool] [i64] :=
-  fun (hp, len, _glue, _red, ()) m Q _ =>
+  fun (hp, len, _glue, red, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (ext : List (BitVec 64))
       (vs : ArrVals) (R : Mem 64 → Prop),
       LearnClauseSparseInvW F0 F_cur hp h ext vs ∧
+      red = true ∧
       2 ≤ len.toNat ∧ len.toNat ≤ h.max_vars.toNat ∧
       (∀ l ∈ (vs.tmp_lits.take len.toNat).map BitVec.toNat, l < 2 * h.cur_vars.toNat) ∧
       ((vs.tmp_lits.take len.toNat).map fun x => x.toNat / 2).Nodup ∧
@@ -390,32 +391,37 @@ public theorem learnNewClause_of_small {Γ : Env}
     ∀ a m Q X, learnNewClauseSpecWith learnEmpFrame a m Q X →
       Γ "kissat_new_clause" [i64, i32, i32, .bool] [i64] a m Q X := by
   rintro ⟨hp, len, glue, red, ⟨⟩⟩ m Q X
-    ⟨F0, F_cur, h, ext, vs, R, hsp, hlen2, hlen_max, hlits, hnd, hent, hm, hQ⟩
-  refine hAddCl _ m Q X ⟨F_cur, h, vs, _, LearnClauseLengthsOk.toNewClause hsp.lengths,
+    ⟨F0, F_cur, h, ext, vs, R, hsp, hred, hlen2, hlen_max, hlits, hnd, hent, hm, hQ⟩
+  refine hAddCl _ m Q X ⟨F_cur, h, vs, _, LearnClauseLengthsOk.toNewClause hsp.lengths, hred,
     hsp.core.dense_zero, hsp.core.arena, hsp.core.arena_nodup, hsp.core.watches,
     hlen_max, fun _ => ⟨hlits, hnd, hent⟩,
     learnMem_carve_sub newClauseArrays_subset_learn newClauseArrays_nodup hm, ?_⟩
   simp only [show ¬ len.toNat < 2 by omega, ↓reduceIte]
   by_cases h2 : len.toNat = 2
   · simp only [h2, ↓reduceIte]
-    intro r wlen' wu' nb' flags' wvec' wstk' wsort' m' hr hnl' hw' hm'
+    intro r wlen' wu' nb' flags' wvec' wstk' wsort' gu' m' hr hnl' hw' hgu23 hm'
     let h' := newClauseBinHdr h wlen' wu' nb'
     let vs' : ArrVals :=
-      { vs with flags := flags', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
+      { vs with
+        flags := flags', watch_vec := wvec', watch_stk := wstk', wsort := wsort',
+        glue_used := gu' }
     refine hQ r h' vs' m'
       ⟨rfl, learnSparse_of_newClauseBin hsp hnl' hw', rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-        rfl, rfl, rfl, rfl, rfl, fun _ => hr, fun h3 => by omega⟩
+        rfl, rfl, rfl, rfl, hgu23, fun _ => hr, fun h3 => by omega⟩
       (learnMem_merge_sub newClauseArrays_subset_learn newClauseArrays_nodup rfl
         (fun a ha => by cases a <;> first | (exfalso; exact ha (by decide)) | rfl) hm')
   · simp only [h2, ↓reduceIte]
-    intro r alen' wlen' wu' fred' ni' nr' ar' wvec' wstk' wsort' m' hr hnl' ha' hnd' hw' hpres
-      hok hm'
+    intro r alen' wlen' wu' fred' ni' nr' flags' ar' wvec' wstk' wsort' gu' m' hr hnl'
+      hfl_eq hgu_eq ha' hnd' hw' hpres hok hm'
     let h' := newClauseLargeHdr h alen' wlen' wu' fred' ni' nr'
     let vs' : ArrVals :=
-      { vs with arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
+      { vs with
+        flags := flags', arena := ar', watch_vec := wvec', watch_stk := wstk',
+        wsort := wsort', glue_used := gu' }
     refine hQ r h' vs' m'
       ⟨rfl, learnSparse_of_newClauseLarge hsp hnl' ha' hnd' hw' hpres, rfl, rfl, rfl, rfl, rfl,
-        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h2' => absurd h2' h2, fun _ => ⟨hr, hok⟩⟩
+        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, by dsimp [vs']; rw [hgu_eq],
+        fun h2' => absurd h2' h2, fun _ => ⟨hr, hok⟩⟩
       (learnMem_merge_sub newClauseArrays_subset_learn newClauseArrays_nodup rfl
         (fun a ha => by cases a <;> first | (exfalso; exact ha (by decide)) | rfl) hm')
 
