@@ -190,28 +190,24 @@ private theorem body_prop_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {s
           { sig := [i64, i64], code := OpCode.add i64,
             args := (Arg.var hp, Arg.imm 168, ()) } fun p_1 =>
         Expr.store (t := i64) (Arg.var h'.fuel) (Arg.var p_1.fst)
-          (Expr.let_
-            { sig := [i64, i64], code := OpCode.add i64,
-              args := (Arg.var hp, Arg.imm 600, ()) } fun p_2 =>
-          Expr.store (t := i64) (Arg.var h'.search_ticks) (Arg.var p_2.fst)
-            (Expr.group
-              (fun _Js => Blocks.cons (fun (p : Tup Val [.bool, .bool]) =>
-                Expr.jump J4 (Arg.var p.fst, Arg.var p.snd.fst, ())) Blocks.nil)
-              fun Js =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                  args := (Arg.var p.fst, Arg.imm 1, ()) } fun p_3 =>
-              Expr.jnz (Arg.var p_3.fst)
-                (Expr.jump Js.fst (Arg.imm true, Arg.var false, ()))
-                (Expr.group
-                  (fun _Js_1 => Blocks.cons (fun (p : Tup Val [.bool]) =>
-                    Expr.jump Js.fst (Arg.var false, Arg.var p.fst, ())) Blocks.nil)
-                  fun Js =>
-                  Expr.let_
-                    { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                      args := (Arg.var p.fst, Arg.imm 2, ()) } fun p =>
-                  Expr.jnz (Arg.var p.fst) (Expr.jump Js.fst (Arg.imm true, ()))
-                    (Expr.jump Js.fst (Arg.var false, ())))))) m_hc := by
+          (Expr.group
+            (fun _Js => Blocks.cons (fun (p : Tup Val [.bool, .bool]) =>
+              Expr.jump J4 (Arg.var p.fst, Arg.var p.snd.fst, ())) Blocks.nil)
+            fun Js =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                args := (Arg.var p.fst, Arg.imm 1, ()) } fun p_3 =>
+            Expr.jnz (Arg.var p_3.fst)
+              (Expr.jump Js.fst (Arg.imm true, Arg.var false, ()))
+              (Expr.group
+                (fun _Js_1 => Blocks.cons (fun (p : Tup Val [.bool]) =>
+                  Expr.jump Js.fst (Arg.var false, Arg.var p.fst, ())) Blocks.nil)
+                fun Js =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                    args := (Arg.var p.fst, Arg.imm 2, ()) } fun p =>
+                Expr.jnz (Arg.var p.fst) (Expr.jump Js.fst (Arg.imm true, ()))
+                  (Expr.jump Js.fst (Arg.var false, ()))))) m_hc := by
   have hm_in : (ParseM6Mem hp h' ext vs_post ⋆ F hp h' ⋆ (bytes cnf_ptr cnfBytes ⋆ R)) m_hc :=
     sep_cast hm_hc (by ac_rfl)
   refine wp_call_of_spec _ _ (hprop _ m_hc _ _ ?_)
@@ -220,15 +216,16 @@ private theorem body_prop_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {s
     hsp'.watch_ok, hsp'.arena_nodup, (hpres.cur_level rfl).trans st.cur_level, hsp'.dense_zero,
     hpres.probing.trans st.probing, hm_in, ?_⟩
   intro r_pr ext' unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom_bv' te' prop' st'
-    vals' phases' flags' lvl' rsns' trl' tp' wvec' arena' wstk' wsort' delayed' m_pr
+    qsi' qss' qf' ql' hl' vals' phases' flags' lvl' rsns' trl' tp' wvec' arena' wstk' wsort'
+    delayed' qp' qn' qs' hp' ps' gu' sc' m_pr
     hm6'_pr hb_pr hl_pr hcw_pr hwat_pr hperm hr_pr hpr0 hpr1 hpr2 hm_pr
   clear hm_hc hm_in
   dsimp only [ParseM6Mem, FullHdr.At] at hm_pr
   let h_pr := propSearchHdr h' unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom_bv' te'
-    prop' st'
-  let h_f := (h_pr.set_fuel h'.fuel).set_search_ticks h'.search_ticks
+    prop' st' qsi' qss' qf' ql' hl'
+  let h_f := h_pr.set_fuel h'.fuel
   let vs_pr := propSearchVs vs_post vals' phases' flags' lvl' rsns' trl' tp' wvec' arena' wstk'
-    wsort' delayed'
+    wsort' delayed' qp' qn' qs' hp' ps' gu' sc'
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -379,38 +376,30 @@ private theorem body_r1_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {str
                  { sig := [i64, i64], code := OpCode.add i64,
                    args := (Arg.var hp, Arg.imm 168, ()) } fun p =>
                 Expr.load i64 (Arg.var p.fst) fun ld =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var hp, Arg.imm 600, ()) } fun p =>
-                Expr.load i64 (Arg.var p.fst) fun ld_2 =>
                 Expr.call (as := [i64]) (bs := [i64]) "kissat_search_propagate"
                   (Arg.var hp, ()) fun p =>
                   Expr.let_
                     { sig := [i64, i64], code := OpCode.add i64,
                       args := (Arg.var hp, Arg.imm 168, ()) } fun p_1 =>
                   Expr.store (Arg.var ld) (Arg.var p_1.fst)
-                    (Expr.let_
-                      { sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var hp, Arg.imm 600, ()) } fun p_2 =>
-                    Expr.store (Arg.var ld_2) (Arg.var p_2.fst)
-                      (Expr.group (fun _Js => Blocks.cons (fun (p : Tup Val [.bool, .bool]) =>
-                        Expr.jump Js.fst (Arg.var p.fst, Arg.var p.snd.fst, ())) Blocks.nil)
+                    (Expr.group (fun _Js => Blocks.cons (fun (p : Tup Val [.bool, .bool]) =>
+                      Expr.jump Js.fst (Arg.var p.fst, Arg.var p.snd.fst, ())) Blocks.nil)
+                    fun Js =>
+                    Expr.let_
+                      { sig := [i64, i64],
+                        code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
+                        args := (Arg.var p.fst, Arg.imm 1, ()) } fun p_3 =>
+                    Expr.jnz (Arg.var p_3.fst)
+                      (Expr.jump Js.fst (Arg.imm true, Arg.var false, ()))
+                      (Expr.group (fun _Js => Blocks.cons (fun (p : Tup Val [.bool]) =>
+                        Expr.jump Js.fst (Arg.var false, Arg.var p.fst, ())) Blocks.nil)
                       fun Js =>
                       Expr.let_
                         { sig := [i64, i64],
                           code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                          args := (Arg.var p.fst, Arg.imm 1, ()) } fun p_3 =>
-                      Expr.jnz (Arg.var p_3.fst)
-                        (Expr.jump Js.fst (Arg.imm true, Arg.var false, ()))
-                        (Expr.group (fun _Js => Blocks.cons (fun (p : Tup Val [.bool]) =>
-                          Expr.jump Js.fst (Arg.var false, Arg.var p.fst, ())) Blocks.nil)
-                        fun Js =>
-                        Expr.let_
-                          { sig := [i64, i64],
-                            code := OpCode.cmp CmpOp.eq i64 Ty.bool rfl,
-                            args := (Arg.var p.fst, Arg.imm 2, ()) } fun p =>
-                        Expr.jnz (Arg.var p.fst) (Expr.jump Js.fst (Arg.imm true, ()))
-                          (Expr.jump Js.fst (Arg.var false, ()))))))
+                          args := (Arg.var p.fst, Arg.imm 2, ()) } fun p =>
+                      Expr.jnz (Arg.var p.fst) (Expr.jump Js.fst (Arg.imm true, ()))
+                        (Expr.jump Js.fst (Arg.var false, ())))))
                (Expr.jump Js.fst (Arg.var false, Arg.var false, ())))
             (Expr.jump Js.fst (Arg.var false, Arg.var false, ()))) Blocks.nil)
         fun Js =>

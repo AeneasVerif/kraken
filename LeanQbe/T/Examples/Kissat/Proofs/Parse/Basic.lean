@@ -376,6 +376,40 @@ public theorem parseSparseInvW_with_tumble_finish {F0 : CNF Nat} {F_cur : List (
     extend_len_le := helen
     dense_zero := hsp.dense_zero }
 
+public theorem parseLevel0ToCore {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : Level0WitnessInv F0 F_cur h vs) :
+    CoreWitnessInv F0 F_cur h vs := by
+  have hcl0 : h.cur_level.toNat = 0 := by rw [hw.cur_level_zero]; rfl
+  refine
+    { ext_sound := hw.ext_sound
+      inconsistent_sound := hw.inconsistent_sound
+      arena := hw.arena
+      watches := hw.watches
+      cur_level_le := by omega
+      trail_lits_lt := hw.trail_lits_lt
+      trail_vars_nodup := hw.trail_vars_nodup
+      vals_domain := hw.vals_domain
+      vals_neg_iff := hw.vals_neg_iff
+      trail_vals_true := hw.trail_vals_true
+      vals_pos_on_trail := fun l hl h1 _ => by have := hw.vals_lvl_zero l hl h1; omega
+      vals_lvl_le := fun l hl h1 => by rw [hw.vals_lvl_zero l hl h1]; omega
+      dec_earliest := fun _ j _ hj _ _ => by have := hw.lvl_zero j hj; omega
+      levels_inhabited := fun _ _ hle => by omega
+      vals_level0_sound := fun l hl h1 _ => hw.vals_level0_sound l hl h1
+      trail_pos_inv := hw.trail_pos_inv
+      vals_level0_rsn_none := fun l hl h1 _ => hw.vals_level0_rsn_none l hl h1
+      frame_trail_lt := fun L hL => by
+        have hLz : L = 0 := by omega
+        subst hLz; simp
+      frame_trail_mono := fun L1 L2 _ hL2 => by
+        have h1 : L1 = 0 := by omega
+        have h2 : L2 = 0 := by omega
+        subst h1 h2; exact Nat.le_refl _
+      frame_trail_before_lt := fun _ h1 hL => by omega
+      reason_inv := fun idx hidx hne => absurd (hw.level0_rsn_none idx hidx) hne
+      reason_lit_mem := fun idx hidx hne => absurd (hw.level0_rsn_none idx hidx) hne
+      srch_ok := hw.srch_ok }
+
 /-- Empty-database `ParseSparseInvW` after tumble initialization (`cur_vars = 0`, `arena_len = 0`,
 `trail_end = 0`, `cur_level = 0`, `dense_mode = 0`, `inconsistent = 0`). -/
 public theorem parseSparseInvW_tumble_init {F0 : CNF Nat} {h : FullHdr} {vs : ArrVals}
@@ -394,9 +428,6 @@ public theorem parseSparseInvW_tumble_init {F0 : CNF Nat} {h : FullHdr} {vs : Ar
   have hcv0 : h'.cur_vars.toNat = 0 := rfl
   have hcl0 : h'.cur_level = 0#64 := hsp.cur_level_zero
   have hdm0 : h'.dense_mode = 0#64 := hsp.dense_zero
-  have hft0 : (vs'.frame_trail[0]?.getD 0#32).toNat ≤ h'.trail_end.toNat := by
-    have := hsp.witness.frame_trail_lt 0 (Nat.zero_le _)
-    dsimp [vs']; rw [hte0]; rw [hte] at this; exact this
   have hcur_eq : h'.cur_vars = 0#64 := rfl
   have hw0 : Level0WitnessInv (shiftDownCnf CNF.empty) [] h' vs' :=
     { cur_level_zero := hcl0
@@ -432,7 +463,7 @@ public theorem parseSparseInvW_tumble_init {F0 : CNF Nat} {h : FullHdr} {vs : Ar
       vals_level0_rsn_none := fun l hl => by rw [hcv0] at hl; omega
       srch_ok := fun r hr => by rw [hal0, hrefs] at hr; exact nomatch hr }
   exact
-    { witness := hw0.toCore hft0
+    { witness := parseLevel0ToCore hw0
       watch_ok := fun _ l hl => by rw [hcv0] at hl; omega
       cur_level_zero := hcl0
       marks_clear := hsp.marks_clear
@@ -527,9 +558,6 @@ public theorem parseSparseInvW_tumble_fresh_var {accCnf : CNF Nat} {F_cur : List
       CNF.relabel (tumblePi true vs.frame_dec) (shiftDownCnf accCnf) :=
     cnf_relabel_tumble_set hcov hun
   have hw_old := hsp.witness.toLevel0 hsp.cur_level_zero
-  have hft0 : (vs'.frame_trail[0]?.getD 0#32).toNat ≤ h'.trail_end.toNat := by
-    have := hsp.witness.frame_trail_lt 0 (Nat.zero_le _)
-    dsimp [vs']; rw [hte_eq]; exact this
   have hvals_get_lt : ∀ l < 2 * nxt, vals'[l]?.getD 0#8 = vs.values[l]?.getD 0#8 :=
     fun l hl => by
       dsimp only [vals']
@@ -678,7 +706,7 @@ public theorem parseSparseInvW_tumble_fresh_var {accCnf : CNF Nat} {F_cur : List
         · rw [hvals_get_1] at hv; cases hv
       srch_ok := hw_old.srch_ok }
   exact ⟨hb', hlen',
-    { witness := hl0'.toCore hft0
+    { witness := parseLevel0ToCore hl0'
       watch_ok := fun _ l hl => by
         rw [hcv_nat] at hl
         rcases (by omega : l < 2 * nxt ∨ l = 2 * nxt ∨ l = 2 * nxt + 1) with hlt | rfl | rfl
@@ -748,7 +776,6 @@ public theorem parseSparseInvW_cons_clause {F0 : CNF Nat} {F_cur : List (List Na
       rw [cnf_sat_cnfOfClauses_iff] at hf
       exact hf c hmem
   have hw := hsp.witness.toLevel0 hsp.cur_level_zero
-  have hft0 := hsp.witness.frame_trail_lt 0 (Nat.zero_le _)
   have hw' : Level0WitnessInv F0 (cl :: F_cur) h vs :=
     { cur_level_zero := hw.cur_level_zero
       ext_sound :=
@@ -771,11 +798,12 @@ public theorem parseSparseInvW_cons_clause {F0 : CNF Nat} {F_cur : List (List Na
       vals_neg_iff := hw.vals_neg_iff
       trail_vals_true := hw.trail_vals_true
       vals_lvl_zero := hw.vals_lvl_zero
-      vals_level0_sound := fun l hl hv => CNF.entails_clause_trans hcons (hw.vals_level0_sound l hl hv)
+      vals_level0_sound := fun l hl hv =>
+        CNF.entails_clause_trans hcons (hw.vals_level0_sound l hl hv)
       trail_pos_inv := hw.trail_pos_inv
       vals_level0_rsn_none := hw.vals_level0_rsn_none
       srch_ok := hw.srch_ok }
-  exact ⟨{ hsp with witness := hw'.toCore hft0 }, hf_ent'⟩
+  exact ⟨{ hsp with witness := parseLevel0ToCore hw' }, hf_ent'⟩
 
 /-- `ArenaPermEq` preserves `ArenaVarsNodup` and `LastLearnedWf`. -/
 public theorem arenaPermEq_preserves_nodup_ll {alen : Nat}
@@ -847,7 +875,6 @@ public theorem parseSparseInvW_defrag {F0 : CNF Nat} {F_cur : List (List Nat)}
       | (dsimp only [ArrVals.get, ArrayFieldTag.elemTy, Val, vs'] at *
          simp only [hwvl, hwsl, hwrl, ← hwvl0, ← hwsl0, ← hwrl0]; exact ha0)
   have hw_old := hsp.witness.toLevel0 hsp.cur_level_zero
-  have hft0 := hsp.witness.frame_trail_lt 0 (Nat.zero_le _)
   have hwat_old : WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
       vs.arena vs.watch_vec vs.watch_stk := by
     have hm := hw_old.watches
@@ -877,7 +904,7 @@ public theorem parseSparseInvW_defrag {F0 : CNF Nat} {F_cur : List (List Nat)}
       vals_level0_rsn_none := hw_old.vals_level0_rsn_none
       srch_ok := hw_old.srch_ok }
   exact ⟨hb', hl',
-    { witness := hw0'.toCore hft0
+    { witness := parseLevel0ToCore hw0'
       watch_ok := fun _ l hl => by
         obtain ⟨hsz, hk⟩ := hslice l hl
         have hcon : arenaWatchLargePairs wstk' (watchOff wvec' l) (watchSize wvec' l) =

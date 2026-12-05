@@ -122,7 +122,7 @@ public theorem probeSparseInv_of_core {F0 : CNF Nat} {h h' : FullHdr} {vs vs' : 
     (hs : ProbeSparseInv F0 h vs) : ProbeSparseInv F0 h' vs' := by
   rcases hs with ⟨F_cur, hw⟩
   rcases hc with ⟨hval, hlm, hmrk, _, hlvl, hrsn, htrl, htp, _, _, hft, _, hwv, _, har, hwst,
-    hll, _⟩
+    hll, _, hgu⟩
   refine ⟨F_cur,
     { witness := coreWitnessInv_congr_vals hval hlvl hrsn htrl htp hft hwv har hwst
         (coreWitnessInv_of_view hv hw.witness)
@@ -145,6 +145,9 @@ public theorem probeSparseInv_of_core {F0 : CNF Nat} {h h' : FullHdr} {vs vs' : 
       last_learned := by
         have hal : h'.arena_len = h.arena_len := congrArg ProbeCoreView.arena_len hv
         rw [hal, har, hll]; exact hw.last_learned
+      swp_sched_len_le := by
+        have hmv : h'.max_vars = h.max_vars := congrArg (fun v => v.cfg.max_vars) hv
+        rw [hgu, hmv]; exact hw.swp_sched_len_le
       dense_zero := by
         have hdm : h'.dense_mode = h.dense_mode := congrArg ProbeCoreView.dense_mode hv
         rw [hdm]; exact hw.dense_zero }⟩
@@ -154,7 +157,7 @@ public theorem probeDenseInv_of_core {F0 : CNF Nat} {h h' : FullHdr} {vs vs' : A
     (hs : ProbeDenseInv F0 h vs) : ProbeDenseInv F0 h' vs' := by
   rcases hs with ⟨F_cur, hw⟩
   rcases hc with ⟨hval, hlm, hmrk, _, hlvl, hrsn, htrl, htp, _, _, hft, _, hwv, _, har, hwst,
-    hll, _⟩
+    hll, _, hgu⟩
   refine ⟨F_cur,
     { witness := coreWitnessInv_congr_vals hval hlvl hrsn htrl htp hft hwv har hwst
         (coreWitnessInv_of_view hv hw.witness)
@@ -177,6 +180,9 @@ public theorem probeDenseInv_of_core {F0 : CNF Nat} {h h' : FullHdr} {vs vs' : A
       last_learned := by
         have hal : h'.arena_len = h.arena_len := congrArg ProbeCoreView.arena_len hv
         rw [hal, har, hll]; exact hw.last_learned
+      swp_sched_len_le := by
+        have hmv : h'.max_vars = h.max_vars := congrArg (fun v => v.cfg.max_vars) hv
+        rw [hgu, hmv]; exact hw.swp_sched_len_le
       dense_nz := by
         have hdm : h'.dense_mode = h.dense_mode := congrArg ProbeCoreView.dense_mode hv
         rw [hdm]; exact hw.dense_nz }⟩
@@ -210,6 +216,7 @@ public theorem probeDnState_of_core {F0 : CNF Nat} {hp : BitVec 64} {h0 h h' : F
 public theorem probeDnState_set_glueUsed {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr}
     {ext : List (BitVec 64)} {vs : ArrVals} {xs : List (BitVec 32)}
     (hxs : xs.length = vs.glue_used.length)
+    (hx : (xs[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1)
     (hs : ProbeDnState F0 hp h0 h ext vs) :
     ProbeDnState F0 hp h0 h ext (vs.set .glue_used xs) :=
   { m6 := hs.m6
@@ -219,8 +226,55 @@ public theorem probeDnState_set_glueUsed {F0 : CNF Nat} {hp : BitVec 64} {h0 h :
       cases a <;> first
         | (change xs.length = _; rw [hxs]; exact hs.lens .glue_used ha)
         | exact hs.lens _ ha
-    inv := probeDenseInv_set_glueUsed xs hs.inv
+    inv := probeDenseInv_set_glueUsed xs hx hs.inv
     fuel := hs.fuel }
+
+public theorem probeDnState_set_glueUsed_elem {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr}
+    {ext : List (BitVec 64)} {vs : ArrVals} {i : Nat} (hi : i ≠ 23) (v : BitVec 32)
+    (hs : ProbeDnState F0 hp h0 h ext vs) :
+    ProbeDnState F0 hp h0 h ext (vs.set .glue_used (vs.glue_used.set i v)) :=
+  probeDnState_set_glueUsed List.length_set
+    (by obtain ⟨_, hw⟩ := hs.inv; rw [List.getElem?_set_ne hi]; exact hw.swp_sched_len_le) hs
+
+public theorem probeSpState_set_glueUsed {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr}
+    {ext : List (BitVec 64)} {vs : ArrVals} {xs : List (BitVec 32)}
+    (hxs : xs.length = vs.glue_used.length)
+    (hx : (xs[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1)
+    (hs : ProbeSpState F0 hp h0 h ext vs) :
+    ProbeSpState F0 hp h0 h ext (vs.set .glue_used xs) :=
+  { m6 := hs.m6
+    cfg := hs.cfg
+    bounds := hs.bounds
+    lens := fun a ha => by
+      cases a <;> first
+        | (change xs.length = _; rw [hxs]; exact hs.lens .glue_used ha)
+        | exact hs.lens _ ha
+    inv := by
+      obtain ⟨F_cur, hw⟩ := hs.inv
+      exact ⟨F_cur,
+        { witness := coreWitnessInv_congr_vals
+            (by simp [ArrVals.set]) (by simp [ArrVals.set]) (by simp [ArrVals.set])
+            (by simp [ArrVals.set]) (by simp [ArrVals.set]) (by simp [ArrVals.set])
+            (by simp [ArrVals.set]) (by simp [ArrVals.set]) (by simp [ArrVals.set]) hw.witness
+          watch_ok := denseWatchLargeOk_congr hw.watch_ok rfl rfl rfl rfl
+            (by simp [ArrVals.set]) (by simp [ArrVals.set]) (by simp [ArrVals.set])
+          cur_level_zero := hw.cur_level_zero
+          marks_clear := ⟨fun v hv => by simp [ArrVals.set]; exact hw.marks_clear.1 v hv,
+            fun l hl => by simp [ArrVals.set]; exact hw.marks_clear.2 l hl⟩
+          arena_nodup := by simp [ArrVals.set]; exact hw.arena_nodup
+          last_learned := by simp [ArrVals.set]; exact hw.last_learned
+          dense_zero := hw.dense_zero
+          swp_sched_len_le := by
+            change (xs[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1
+            exact hx }⟩
+    fuel := hs.fuel }
+
+public theorem probeSpState_set_glueUsed_elem {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr}
+    {ext : List (BitVec 64)} {vs : ArrVals} {i : Nat} (hi : i ≠ 23) (v : BitVec 32)
+    (hs : ProbeSpState F0 hp h0 h ext vs) :
+    ProbeSpState F0 hp h0 h ext (vs.set .glue_used (vs.glue_used.set i v)) :=
+  probeSpState_set_glueUsed List.length_set
+    (by obtain ⟨_, hw⟩ := hs.inv; rw [List.getElem?_set_ne hi]; exact hw.swp_sched_len_le) hs
 
 public theorem probeSpState_ret1 {F : ProbeExtraFrame} {F0 : CNF Nat} {hp : BitVec 64}
     {h0 h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -460,25 +514,55 @@ public theorem arrLensOk_after_roundtrip {h : FullHdr} {oom' wlen' wusable' nb' 
     | exact hdr'.scr_len
     | (rw [expectedArrLen_congr_hdr hcfg]; exact hl _ ha))
 
-public theorem wp_probe_fwdRoundtrip {Γ : Env} {F : ProbeExtraFrame}
-    (hFwd : Γ.Has "kissat_forward_dense_roundtrip" (probeFwdRoundtripSpecWith F))
+public theorem wp_probe_enterDenseCong {Γ : Env} {F : ProbeExtraFrame}
+    (hEnter : Γ.Has "kissat_enter_dense_mode_cong" (probeEnterDenseCallSpec [] F))
     {F0 : CNF Nat} {hp : BitVec 64} {hpArg : Arg Val i64}
     {h0 h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
-    (hs : ProbeDnState F0 hp h0 h ext vs)
+    (hs : ProbeSpState F0 hp h0 h ext vs)
     (hm : (ProbeMem hp h ext vs ⋆ F hp h ⋆ R) m)
     (hhp : hpArg.val = hp)
-    {ret : List Ty} {k : Tup Val [] → Expr Val Cont ret} {Q : Post ret} {X : XPost}
-    (hpost : ∀ h' vs' m',
-      ProbeDnState F0 hp h0 h' ext vs' →
-      (ProbeMem hp h' ext vs' ⋆ F hp h' ⋆ R) m' →
-      wp Γ Q X (k PUnit.unit) m') :
-    wp Γ Q X (Expr.call (as := [i64]) "kissat_forward_dense_roundtrip"
+    {ret : List Ty} {k : Tup Val [.bool] → Expr Val Cont ret} {Q : Post ret} {X : XPost}
+    (hkT : ∀ h' ext' vs' m',
+      ProbeDnState F0 hp h0 h' ext' vs' →
+      (ProbeMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' →
+      wp Γ Q X (k (true, PUnit.unit)) m')
+    (hkF : ∀ h' ext' vs' m',
+      ProbeSpState F0 hp h0 h' ext' vs' →
+      (ProbeMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' →
+      wp Γ Q X (k (false, PUnit.unit)) m') :
+    wp Γ Q X (Expr.call (as := [i64]) "kissat_enter_dense_mode_cong"
       (hpArg, PUnit.unit) k) m := by
-  refine wp_call_of_spec _ _ (hFwd _ _ _ _ ?_)
+  refine wp_call_of_spec _ _ (hEnter _ _ _ _ ?_)
+  dsimp only [vals]; rw [hhp]
+  refine ⟨F0, h, ext, vs, R, hs.m6, hs.bounds, hs.lens, hs.inv, hm, ?_⟩
+  intro ok h' ext' vs' m' hm6' hcfg' hb' hl' _ hfl' hdn' hsp' hm'
+  cases ok
+  · exact hkF h' ext' vs' m'
+      ⟨hm6', hs.cfg.trans hcfg', hb', hl', hsp' rfl, Nat.le_trans hfl' hs.fuel⟩ hm'
+  · exact hkT h' ext' vs' m'
+      ⟨hm6', hs.cfg.trans hcfg', hb', hl', hdn' rfl, Nat.le_trans hfl' hs.fuel⟩ hm'
+
+public theorem wp_probe_flushTrail {Γ : Env} {F : ProbeExtraFrame}
+    (hFlush : Γ.Has "kissat_flush_trail" (probeFlushTrailSpecWith F))
+    {F0 : CNF Nat} {hp : BitVec 64} {hpArg : Arg Val i64}
+    {h0 h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
+    (hs : ProbeSpState F0 hp h0 h ext vs)
+    (hm : (ProbeMem hp h ext vs ⋆ F hp h ⋆ R) m)
+    (hhp : hpArg.val = hp)
+    {ret : List Ty} {k : Tup Val [i64] → Expr Val Cont ret} {Q : Post ret} {X : XPost}
+    (hpost : ∀ (r : BitVec 64) h' ext' vs' m',
+      M6Geom hp ext' → h0.CfgEq h' → ProbeHdrBounds h' → ArrLensOk h' probeArrs vs' →
+      h'.fuel.toNat ≤ h0.fuel.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
+      (r = 20#64 → F0.Unsat) → (r ≠ 20#64 → ProbeSparseInv F0 h' vs') →
+      h'.probing = h.probing →
+      (ProbeMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' → wp Γ Q X (k (r, PUnit.unit)) m') :
+    wp Γ Q X (Expr.call (as := [i64]) "kissat_flush_trail" (hpArg, PUnit.unit) k) m := by
+  refine wp_call_of_spec _ _ (hFlush _ _ _ _ ?_)
   dsimp only [vals]; rw [hhp]
   refine ⟨F0, h, ext, vs, R, hs.m6, hs.bounds, hs.lens, hs.inv, hm,
-    fun h' vs' m' hcfg' hb' hl' hdn' _ hfu' _ hm' =>
-      hpost h' vs' m' ⟨hs.m6, hs.cfg.trans hcfg', hb', hl', hdn', hfu' ▸ hs.fuel⟩ hm'⟩
+    fun r h' ext' vs' m' hm6' hcfg' hb' hl' hfl' hr h20 hsp' hpr' hm' =>
+      hpost r h' ext' vs' m' hm6' (hs.cfg.trans hcfg') hb' hl'
+        (Nat.le_trans hfl' hs.fuel) hr h20 hsp' hpr' hm'⟩
 
 public theorem wp_probe_resumeSparse {Γ : Env} {F : ProbeExtraFrame}
     (hRes : Γ.Has "kissat_resume_sparse_nosort" (probeResumeSparseSpecWith F))
@@ -530,7 +614,8 @@ public theorem wp_probe_sparseM6 {Γ : Env} {fn : String} {args : List Ty}
     (hhp : hpArg.val = hp)
     {ret : List Ty} {k : Tup Val [i64] → Expr Val Cont ret} {Q : Post ret} {X : XPost}
     (hpost : ∀ (r : BitVec 64) h' ext' vs' m',
-      ProbeSpState F0 hp h0 h' ext' vs' → (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      ProbeSpState F0 hp h0 h' ext' vs' → (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
+      (r = 20#64 → F0.Unsat) →
       (ProbeMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' → wp Γ Q X (k (r, PUnit.unit)) m') :
     wp Γ Q X (Expr.call (as := i64 :: args) fn (hpArg, restArgs) k) m := by
   refine wp_call_of_spec _ _ (hCall _ _ _ _ ?_)
@@ -602,20 +687,5 @@ public theorem wp_probe_classify {Γ : Env}
     fun h' ext' vs' m' hm6' hcfg' hb' hl' hfl' hsp' hm' =>
       hpost h' ext' vs' m'
         ⟨hm6', hs.cfg.trans hcfg', hb', hl', hsp', hfl' ▸ hs.fuel⟩ hm'⟩
-
-public theorem wp_probe_hasFactorCands {Γ : Env} {F : ProbeExtraFrame}
-    (hCall : Γ.Has "kissat_has_factor_candidates" (hasFactorCandidatesSpecWith F))
-    {hp : BitVec 64} {hpArg : Arg Val i64}
-    {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm6 : M6Geom hp ext) (hb : ProbeHdrBounds h) (hl : ArrLensOk h probeArrs vs)
-    (hm : (ProbeMem hp h ext vs ⋆ F hp h ⋆ R) m)
-    (hhp : hpArg.val = hp)
-    {ret : List Ty} {k : Tup Val [.bool] → Expr Val Cont ret} {Q : Post ret} {X : XPost}
-    (hpost : ∀ r : Bool, wp Γ Q X (k (r, PUnit.unit)) m) :
-    wp Γ Q X (Expr.call (as := [i64]) "kissat_has_factor_candidates"
-      (hpArg, PUnit.unit) k) m := by
-  refine wp_call_of_spec _ _ (hCall _ _ _ _ ?_)
-  dsimp only [vals]; rw [hhp]
-  exact ⟨h, ext, vs, R, hm6, hb, hl, hm, hpost⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Probe

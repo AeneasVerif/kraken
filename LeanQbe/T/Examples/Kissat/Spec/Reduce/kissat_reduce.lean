@@ -30,7 +30,8 @@ reduction over the `29`-array footprint `reduceArrays` with optional root-level 
       (vs : ArrVals) (R : Mem 64 → Prop),
       ReduceInvW F0 F_cur hp h ext vs ∧
       (force = false → h.delayed_cap.toNat < dimacsBound) ∧
-      (ReduceMem hp h ext vs ⋆ R) m ∧
+      ((if force then Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h reduceArrays vs
+        else ReduceMem hp h ext vs) ⋆ R) m ∧
       ∀ r h' ext' vs' m',
         ReduceCfgCompat h h' →
         ReduceInv F0 hp h' ext' vs' →
@@ -44,7 +45,8 @@ reduction over the `29`-array footprint `reduceArrays` with optional root-level 
         (force = true → ReduceForcePost F0 F_cur hp h h' ext' vs vs' r) →
         ((vs.glue_used[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1 →
           (vs'.glue_used[23]?.getD 0#32).toNat ≤ h'.max_vars.toNat + 1) →
-        (ReduceMem hp h' ext' vs' ⋆ R) m' →
+        ((if force then Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' reduceArrays vs'
+          else ReduceMem hp h' ext' vs') ⋆ R) m' →
         Q (r, ()) m'
 
 theorem reduceSpec_xfree : Spec.XFree reduceSpec := by xfree

@@ -37,14 +37,25 @@ public theorem ded_lit_eq_of_div2_eq_falsified {F0 : CNF Nat} {F_cur : List (Lis
     (ha : a < 2 * h.cur_vars.toNat) (hb : b < 2 * h.cur_vars.toNat)
     (hfa : vs.values[a]?.getD 0#8 = 0xFF#8) (hfb : vs.values[b]?.getD 0#8 = 0xFF#8)
     (hdiv : a / 2 = b / 2) : a = b := by
-  obtain ⟨ia, hia, haeq⟩ := (hw.vals_false_iff a ha).mp hfa
-  obtain ⟨ib, hib, hbeq⟩ := (hw.vals_false_iff b hb).mp hfb
-  have hi := hw.trail_vars_nodup ia ib hia hib (by
-    rw [haeq, hbeq, nat_xor1_div2, nat_xor1_div2, hdiv])
-  subst hi
-  have hxor : a ^^^ 1 = b ^^^ 1 := by rw [← haeq, hbeq]
-  have h1 := congrArg (· ^^^ 1) hxor
-  simpa only [nat_xor1_xor1] using h1
+  have hcases : a = b ∨ a ^^^ 1 = b := by
+    have ha_eq := Nat.div_add_mod a 2
+    have hb_eq := Nat.div_add_mod b 2
+    have hxor_div := nat_xor1_div2 a
+    have hxor_eq := Nat.div_add_mod (a ^^^ 1) 2
+    have hneq_bit : (a ^^^ 1) % 2 ≠ a % 2 := by
+      have htb := Nat.testBit_xor a 1 0
+      simp only [Nat.testBit_zero, show (1 : Nat).testBit 0 = true from rfl,
+        Bool.bne_true] at htb
+      intro heq
+      rw [heq] at htb
+      cases h : decide (a % 2 = 1) <;> simp [h] at htb
+    rcases Nat.mod_two_eq_zero_or_one a with ha0 | ha1 <;>
+      rcases Nat.mod_two_eq_zero_or_one b with hb0 | hb1 <;> omega
+  rcases hcases with rfl | hne
+  · rfl
+  · have ht := (hw.vals_neg_iff a ha).mp hfa
+    rw [hne, hfb] at ht
+    cases ht
 
 public theorem ded_clause_entails_of_subset {f : CNF Nat} {c1 c2 : List Nat}
     (h : f.EntailsClause (cnfClause c1)) (hsub : ∀ l ∈ c1, l ∈ c2) :
@@ -243,16 +254,17 @@ public structure DedStaticEq (h0 h : FullHdr) (vs0 vs : ArrVals) : Prop where
   trail : vs.trail = vs0.trail
   non_arrs : ∀ a, a ∉ deduceArrs → vs a = vs0 a
   arena_refs : arenaClauseRefs h vs.arena = arenaClauseRefs h0 vs0.arena
+  glue_used23 : vs.glue_used[23]? = vs0.glue_used[23]?
 
 public theorem dedStaticEq_refl (h : FullHdr) (vs : ArrVals) : DedStaticEq h h vs vs :=
-  ⟨DeduceHdrFrame.refl h, rfl, rfl, rfl, fun _ _ => rfl, rfl⟩
+  ⟨DeduceHdrFrame.refl h, rfl, rfl, rfl, fun _ _ => rfl, rfl, rfl⟩
 
 public theorem DedStaticEq.trans {h0 h1 h2 : FullHdr} {vs0 vs1 vs2 : ArrVals}
     (h01 : DedStaticEq h0 h1 vs0 vs1) (h12 : DedStaticEq h1 h2 vs1 vs2) :
     DedStaticEq h0 h2 vs0 vs2 :=
   ⟨h01.hdr.trans h12.hdr, h12.level.trans h01.level, h12.reason.trans h01.reason,
    h12.trail.trans h01.trail, fun a ha => (h12.non_arrs a ha).trans (h01.non_arrs a ha),
-   h12.arena_refs.trans h01.arena_refs⟩
+   h12.arena_refs.trans h01.arena_refs, h12.glue_used23.trans h01.glue_used23⟩
 
 public theorem DedStaticEq.values {h0 h : FullHdr} {vs0 vs : ArrVals}
     (hs : DedStaticEq h0 h vs0 vs) : vs.values = vs0.values :=
@@ -376,21 +388,24 @@ public theorem ded_cutCoreInvW_congr {F0 : CNF Nat} {F_cur : List (List Nat)} {c
       trail_lits_lt := htr.symm ▸ hw_hdr.trail_lits_lt
       trail_vars_nodup := htr.symm ▸ hw_hdr.trail_vars_nodup
       vals_domain := hva.symm ▸ hw_hdr.vals_domain
-      vals_true_iff := hva.symm ▸ htr.symm ▸ hw_hdr.vals_true_iff
-      vals_false_iff := hva.symm ▸ htr.symm ▸ hw_hdr.vals_false_iff
-      lvl_le := hlv.symm ▸ htr.symm ▸ hw_hdr.lvl_le
+      vals_neg_iff := hva.symm ▸ hw_hdr.vals_neg_iff
+      trail_vals_true := hva.symm ▸ htr.symm ▸ hw_hdr.trail_vals_true
+      vals_pos_on_trail := hva.symm ▸ hlv.symm ▸ htr.symm ▸ hw_hdr.vals_pos_on_trail
+      vals_lvl_le := hva.symm ▸ hlv.symm ▸ hw_hdr.vals_lvl_le
       dec_earliest := hlv.symm ▸ hrs.symm ▸ htr.symm ▸ hw_hdr.dec_earliest
       levels_inhabited := hlv.symm ▸ htr.symm ▸ hw_hdr.levels_inhabited
-      level0_sound := hlv.symm ▸ htr.symm ▸ hw_hdr.level0_sound
+      vals_level0_sound := hva.symm ▸ hlv.symm ▸ hw_hdr.vals_level0_sound
       trail_pos_inv := htp.symm ▸ htr.symm ▸ hw_hdr.trail_pos_inv
-      level0_rsn_none := hlv.symm ▸ hrs.symm ▸ htr.symm ▸ hw_hdr.level0_rsn_none
+      vals_level0_rsn_none := hva.symm ▸ hlv.symm ▸ hrs.symm ▸ hw_hdr.vals_level0_rsn_none
       frame_trail_lt := hft.symm ▸ hw_hdr.frame_trail_lt
       frame_trail_mono := hft.symm ▸ hw_hdr.frame_trail_mono
       frame_trail_before_lt := hft.symm ▸ hlv.symm ▸ htr.symm ▸ hw_hdr.frame_trail_before_lt
-      reason_inv_below := htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hw_hdr.reason_inv_below
+      reason_inv_below :=
+        hva.symm ▸ htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hw_hdr.reason_inv_below
       reason_lit_mem_below :=
         htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hw_hdr.reason_lit_mem_below }
-  exact ⟨h1, hw_hdr.cut_le, htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hw_hdr.reason_inv_cut,
+  exact ⟨h1, hw_hdr.cut_le,
+    hva.symm ▸ htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hw_hdr.reason_inv_cut,
     htr.symm ▸ hrs.symm ▸ har.symm ▸ hw_hdr.reason_lit_mem_cut⟩
 
 public theorem ded_arenaVarsNodup_of_pres {h h' : FullHdr} {ar ar' : List (BitVec 32)}
@@ -423,7 +438,7 @@ public theorem ded_lengthsOk_anaLit {h : FullHdr} {vs : ArrVals}
     arena_len_arr := hlen.arena_len_arr, frame_trail_len := hlen.frame_trail_len
     min_clr_len_arr := hlen.min_clr_len_arr, flags_len := hlen.flags_len
     watch_vec_len := hlen.watch_vec_len, watch_stk_len := hlen.watch_stk_len
-    wsort_len := hlen.wsort_len }
+    wsort_len := hlen.wsort_len, glue_used_len := hlen.glue_used_len }
 
 public theorem ded_lengthsOk_analyzeRsn {h : FullHdr} {vs : ArrVals}
     (hlen : DeduceLengthsOk h vs) {mcl tc tl ant res : BitVec 64}
@@ -445,15 +460,16 @@ public theorem ded_lengthsOk_analyzeRsn {h : FullHdr} {vs : ArrVals}
     work_stk1_len := hok.work_stk1_len, arena_len_arr := hok.arena_len_arr
     frame_trail_len := hok.frame_trail_len, min_clr_len_arr := hok.min_clr_len_arr
     flags_len := hlen.flags_len, watch_vec_len := hlen.watch_vec_len
-    watch_stk_len := hlen.watch_stk_len, wsort_len := hlen.wsort_len }
+    watch_stk_len := hlen.watch_stk_len, wsort_len := hlen.wsort_len
+    glue_used_len := hlen.glue_used_len }
 
 public theorem ded_lengthsOk_otfsBin {h h' : FullHdr} {vs : ArrVals}
     (hlen : DeduceLengthsOk h vs) (hp : OtfsBinHdrPres h h')
-    {arena' wvec' wstk' wsort' : List (BitVec 32)}
-    (hok : OtfsBinOk h' { vs with arena := arena', watch_vec := wvec',
-                                  watch_stk := wstk', wsort := wsort' }) :
-    DeduceLengthsOk h' { vs with arena := arena', watch_vec := wvec',
-                                 watch_stk := wstk', wsort := wsort' } :=
+    {flags' arena' wvec' wstk' wsort' gu' : List (BitVec 32)}
+    (hok : OtfsBinOk h' { vs with flags := flags', arena := arena', watch_vec := wvec',
+                                  watch_stk := wstk', wsort := wsort', glue_used := gu' }) :
+    DeduceLengthsOk h' { vs with flags := flags', arena := arena', watch_vec := wvec',
+                                 watch_stk := wstk', wsort := wsort', glue_used := gu' } :=
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hp.cfg
   { max_vars_lt := hok.max_vars_lt, arena_cap_lt := hok.arena_cap_lt
     wcap_lt := hok.wcap_lt, cur_vars_le := hok.cur_vars_le
@@ -470,17 +486,17 @@ public theorem ded_lengthsOk_otfsBin {h h' : FullHdr} {vs : ArrVals}
     arena_len_arr := hok.arena_len_arr
     frame_trail_len := by rw [hmv]; exact hlen.frame_trail_len
     min_clr_len_arr := by rw [hmv]; exact hlen.min_clr_len_arr
-    flags_len := by rw [hmv]; exact hlen.flags_len
+    flags_len := hok.flags_len
     watch_vec_len := hok.watch_vec_len, watch_stk_len := hok.watch_stk_len
-    wsort_len := hok.wsort_len }
+    wsort_len := hok.wsort_len, glue_used_len := hok.glue_used_len }
 
 public theorem ded_lengthsOk_otfsLarge {h h' : FullHdr} {vs : ArrVals}
     (hlen : DeduceLengthsOk h vs) (hp : OtfsLargeHdrPres h h')
-    {flags' arena' wvec' wstk' wsort' : List (BitVec 32)}
+    {flags' arena' wvec' wstk' wsort' gu' : List (BitVec 32)}
     (hok : OtfsLargeOk h' { vs with flags := flags', arena := arena', watch_vec := wvec',
-                                    watch_stk := wstk', wsort := wsort' }) :
+                                    watch_stk := wstk', wsort := wsort', glue_used := gu' }) :
     DeduceLengthsOk h' { vs with flags := flags', arena := arena', watch_vec := wvec',
-                                   watch_stk := wstk', wsort := wsort' } :=
+                                   watch_stk := wstk', wsort := wsort', glue_used := gu' } :=
   have hp' := hp.toOtfsBinHdrPres
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hp'.cfg
   { max_vars_lt := hok.max_vars_lt, arena_cap_lt := hok.arena_cap_lt
@@ -500,7 +516,7 @@ public theorem ded_lengthsOk_otfsLarge {h h' : FullHdr} {vs : ArrVals}
     min_clr_len_arr := by rw [hmv]; exact hlen.min_clr_len_arr
     flags_len := hok.flags_len
     watch_vec_len := hok.watch_vec_len, watch_stk_len := hok.watch_stk_len
-    wsort_len := hok.wsort_len }
+    wsort_len := hok.wsort_len, glue_used_len := hok.glue_used_len }
 
 public theorem ded_lengthsOk_otfsSubsume {h : FullHdr} {vs : ArrVals}
     (hlen : DeduceLengthsOk h vs) {ag' nr' ni' : BitVec 64} {arena' : List (BitVec 32)}
@@ -790,7 +806,8 @@ public theorem dedStateInv_otfs_fail {F0 : CNF Nat} {F_cur : List (List Nat)}
     (htc' : h'.tmp_cnt = h3.tmp_cnt) (htl' : h'.tmp_len = h3.tmp_len)
     (hmcl' : h'.min_clr_len = h3.min_clr_len) (hres' : h'.res_sz = h3.res_sz)
     (hnon' : ∀ a, a ∉ deduceArrs → vs' a = vs3 a)
-    (hrefs' : arenaClauseRefs h' vs'.arena = arenaClauseRefs h3 vs3.arena) :
+    (hrefs' : arenaClauseRefs h' vs'.arena = arenaClauseRefs h3 vs3.arena)
+    (hgu23' : vs'.glue_used[23]? = vs3.glue_used[23]?) :
     DedStateInv F0 F_cur idx' idx' hp h0 h' ext0 ext vs0 vs' := by
   have hcv' : h'.cur_vars = h3.cur_vars := congrArg DeduceStaticHdr.cur_vars hfrm'.static
   have hcl' : h'.cur_level = h3.cur_level := congrArg DeduceStaticHdr.cur_level hfrm'.static
@@ -800,7 +817,7 @@ public theorem dedStateInv_otfs_fail {F0 : CNF Nat} {F_cur : List (List Nat)}
     have hcov3 := hs3.cov; unfold AnaMarksCov at hcov3 ⊢
     rw [hmcl', hcv', hmv', hws1', hmrk']; exact hcov3
   have hstat' : DedStaticEq h0 h' vs0 vs' :=
-    hs3.stat.trans ⟨hfrm', hlv', hrs', htr', hnon', hrefs'⟩
+    hs3.stat.trans ⟨hfrm', hlv', hrs', htr', hnon', hrefs', hgu23'⟩
   have hlow' : DedLowerInv h' vs' := by
     have hl3 := hs3.low; unfold DedLowerInv at hl3 ⊢
     rw [htl', htmp', hcv', hva', hlv', hcl', hmrk']; exact hl3
@@ -1071,6 +1088,7 @@ public theorem ded_rsn_inv_step {F0 : CNF Nat} {F_cur : List (List Nat)}
     (h2_non : ∀ a, a ∉ deduceArrs → vs2 a = vsl a)
     (hwv2 : vs2.watch_vec = vsl.watch_vec) (hwst2 : vs2.watch_stk = vsl.watch_stk)
     (hrefs2 : arenaClauseRefs h2 vs2.arena = arenaClauseRefs hl vsl.arena)
+    (hgu23_2 : vs2.glue_used[23]? = vsl.glue_used[23]?)
     (hgarb2 : ∀ r ∈ arenaClauseRefs hl vsl.arena,
       arenaClauseGarb vs2.arena r = arenaClauseGarb vsl.arena r ∧
       arenaClauseLits vs2.arena r = arenaClauseLits vsl.arena r)
@@ -1132,7 +1150,7 @@ public theorem ded_rsn_inv_step {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hte2 : h2.trail_end = hl.trail_end := congrArg DeduceStaticHdr.trail_end h2_frm.static
   have hvals2 : vs2.values = vsl.values := h2_non .values (by decide)
   have hstat2 : DedStaticEq h0 h2 vs0 vs2 :=
-    hstat_l.trans ⟨h2_frm, h2_lv, h2_rs, h2_tr, h2_non, hrefs2⟩
+    hstat_l.trans ⟨h2_frm, h2_lv, h2_rs, h2_tr, h2_non, hrefs2, hgu23_2⟩
   have htl2_ge1 : 1 ≤ h2.tmp_len.toNat := Nat.le_trans htl_ge htl2_ge
   have hlow2 : DedLowerInv h2 vs2 := by
     unfold DedLowerInv; rw [hcv2, hvals2, h2_lv, hcl2]
@@ -1218,9 +1236,14 @@ public theorem ded_rsn_lit_resolved_or_falsified {F0 : CNF Nat} {F_cur : List (L
   obtain ⟨hf, htr⟩ := hlit_mem l hl hne
   rcases Nat.eq_zero_or_pos (vs2.level[l / 2]?.getD 0#32).toNat with h0 | hpos
   · right
-    obtain ⟨m, hm, hmeq⟩ := (hw2.vals_false_iff l hlt).mp hf
-    have hs := hw2.level0_sound m hm (by rwa [hmeq, nat_xor1_div2])
-    rwa [hmeq] at hs
+    have ha1 : vs2.values[l ^^^ 1]?.getD 0#8 = 1#8 := (hw2.vals_neg_iff l hlt).mp hf
+    have hlt1 : l ^^^ 1 < 2 * h2.cur_vars.toNat := by
+      have := nat_xor1_div2 l
+      have := Nat.div_add_mod (l ^^^ 1) 2
+      have := Nat.mod_lt (l ^^^ 1) (by decide : 0 < 2)
+      omega
+    have hs := hw2.vals_level0_sound (l ^^^ 1) hlt1 ha1 (by rwa [nat_xor1_div2])
+    simpa only [nat_xor1_xor1] using hs
   · left
     exact dedActiveResolvent_mem_of_pos_lvl hw2 hlow2 hmcov2 htl_len hlt hf
       (hall_mrk l hl hne hpos) htr
@@ -1234,7 +1257,7 @@ public theorem ded_falsified_clause_nonactive {F0 : CNF Nat} {F_cur : List (List
       let rsn := vs.reason[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32
       rsn ≠ 0xFFFFFFFF#32 → (rsn &&& pwBinFlag) = 0#32 → rsn.toNat ≠ cref := by
   intro idx hidx hc rsn hne hlg heq
-  have hp_t := (hw.vals_true_iff _ (hw.trail_lits_lt idx hidx)).mpr ⟨idx, hidx, rfl⟩
+  have hp_t := hw.trail_vals_true idx hidx
   have hp_mem : (vs.trail[idx]?.getD 0#32).toNat ∈ arenaClauseLits vs.arena cref := by
     rw [← heq]
     rcases hc with hlt | hlow
@@ -1328,7 +1351,7 @@ public theorem ded_conflOk_large_init {F_cur : List (List Nat)} {idx_u : Nat}
 
 /-- Rest of `deduceArrs` not accessed directly by `kissat_deduce_first_uip_clause`. -/
 @[expose] public def dedRestArrs : List ArrayFieldTag :=
-  [.work_stk1, .frame_trail, .min_clr, .flags, .watch_vec, .watch_stk, .wsort]
+  [.work_stk1, .frame_trail, .min_clr, .flags, .watch_vec, .watch_stk, .wsort, .glue_used]
 
 public theorem dedRestArrs_nodup : dedRestArrs.Nodup := by decide
 
@@ -1419,6 +1442,7 @@ public theorem dedFocusMem_merge_ext_sub {hp : BitVec 64} {h_ptr h h' : FullHdr}
     DeduceHdrFrame h0 h' → M6Geom hp ext' → M6ExtW2aRel ext0 ext' →
     DeduceLengthsOk h' vs' → (∀ a, a ∉ deduceArrs → vs' a = vs0 a) →
     arenaClauseRefs h' vs'.arena = arenaClauseRefs h0 vs0.arena →
+    vs'.glue_used[23]? = vs0.glue_used[23]? →
     (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
     (r = 20#64 → F0.Unsat ∧ DeduceOtfsInvW F0 F_cur hp h' ext' vs') →
     (r = 0#64 → DeduceOtfsInvW F0 F_cur hp h' ext' vs') →
@@ -1446,8 +1470,8 @@ public theorem ded_post_ret0 {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat
     (hw : DeduceCutCoreInvW F0 F_cur cut h' vs') (hmrk0 : MrkZero h' vs'.mark)
     (hstat : DedStaticEq h0 h' vs0 vs') (hm' : (DedFocusMem hp h0 h' ext' vs' ⋆ R) m') :
     Q (0#64, ()) m' :=
-  hQ 0#64 h' ext' vs' m' hstat.hdr hm6 hext hlen hstat.non_arrs hstat.arena_refs (Or.inl rfl)
-    (fun h => by cases h) (fun _ => ⟨hm6, hlen, hw.toDeduceOtfsCoreInvW, hmrk0⟩)
+  hQ 0#64 h' ext' vs' m' hstat.hdr hm6 hext hlen hstat.non_arrs hstat.arena_refs hstat.glue_used23
+    (Or.inl rfl) (fun h => by cases h) (fun _ => ⟨hm6, hlen, hw.toDeduceOtfsCoreInvW, hmrk0⟩)
     (fun h => by cases h) (fun h => by cases h)
     (by rw [← dedFocusMem_eq_deduceMem hstat.hdr.cfg]; exact hm')
 
@@ -1458,7 +1482,7 @@ public theorem ded_post_ret20 {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Na
     (hw : DeduceCutCoreInvW F0 F_cur cut h' vs') (hmrk0 : MrkZero h' vs'.mark)
     (hstat : DedStaticEq h0 h' vs0 vs') (huns : F0.Unsat)
     (hm' : (DedFocusMem hp h0 h' ext' vs' ⋆ R) m') : Q (20#64, ()) m' :=
-  hQ 20#64 h' ext' vs' m' hstat.hdr hm6 hext hlen hstat.non_arrs hstat.arena_refs
+  hQ 20#64 h' ext' vs' m' hstat.hdr hm6 hext hlen hstat.non_arrs hstat.arena_refs hstat.glue_used23
     (Or.inr (Or.inr (Or.inr rfl))) (fun _ => ⟨huns, hm6, hlen, hw.toDeduceOtfsCoreInvW, hmrk0⟩)
     (fun h => by cases h) (fun h => by cases h) (fun h => by cases h)
     (by rw [← dedFocusMem_eq_deduceMem hstat.hdr.cfg]; exact hm')
@@ -1471,7 +1495,7 @@ public theorem ded_post_ret2 {F0 : CNF Nat} {F_cur : List (List Nat)} {cut' : Na
     (hconfl : DeduceConflictOkCut F_cur cut' h' vs')
     (hmrk0 : MrkZero h' vs'.mark) (hstat : DedStaticEq h0 h' vs0 vs')
     (hm' : (DedFocusMem hp h0 h' ext' vs' ⋆ R) m') : Q (2#64, ()) m' :=
-  hQ 2#64 h' ext' vs' m' hstat.hdr hm6 hext hlen hstat.non_arrs hstat.arena_refs
+  hQ 2#64 h' ext' vs' m' hstat.hdr hm6 hext hlen hstat.non_arrs hstat.arena_refs hstat.glue_used23
     (Or.inr (Or.inr (Or.inl rfl))) (fun h => by cases h) (fun h => by cases h)
     (fun h => by cases h) (fun _ => ⟨cut', hw.cut_le, ⟨hm6, hlen, hw, hmrk0⟩, hlp, hconfl⟩)
     (by rw [← dedFocusMem_eq_deduceMem hstat.hdr.cfg]; exact hm')
@@ -1526,7 +1550,7 @@ public theorem ded_post_ret1 {F0 : CNF Nat} {F_cur : List (List Nat)} {cut' : Na
       (cnfClause ((vs'.tmp_lits.take h'.tmp_len.toNat).map BitVec.toNat)) := by
     rw [dedLowerLits_take_eq htl1 hget0, htmp_eq, dedLowerLits_set0 uip htl1 htl_len_b]; exact hent
   refine hQ 1#64 h' ext' vs' m' hstat.hdr hm6 hext hlen hstat.non_arrs hstat.arena_refs
-    (Or.inr (Or.inl rfl))
+    hstat.glue_used23 (Or.inr (Or.inl rfl))
     (fun h => by cases h) (fun h => by cases h) (fun _ => ?_) (fun h => by cases h)
     (by rw [← dedFocusMem_eq_deduceMem hstat.hdr.cfg]; exact hm')
   refine ⟨⟨hm6, hlen, hw.toDeduceOtfsCoreInvW, hmrk0⟩, htl1, htl_cv, hnd, fun k hk => ?_,
@@ -1557,7 +1581,7 @@ public theorem dedStaticEq_mrk {h0 h h' : FullHdr} {vs0 vs : ArrVals} {mrk' : Li
     by
       have hal : h'.arena_len = h.arena_len := congrArg DeduceStaticHdr.arena_len hfrm.static
       dsimp only [arenaClauseRefs]
-      rw [hal]⟩
+      rw [hal], rfl⟩
 public theorem ded_cutCoreInvW_anaLit {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
     {h : FullHdr} {vs : ArrVals} (hw : DeduceCutCoreInvW F0 F_cur cut h vs)
     (mcl tc tl ant res : BitVec 64) (mrk' : List (BitVec 8)) (tmp' ws1' : List (BitVec 32)) :

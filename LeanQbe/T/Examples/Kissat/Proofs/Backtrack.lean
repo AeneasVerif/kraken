@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Heap
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Deps
+public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.kissat_deactivate_variable
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.kissat_assign_at_level
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.kissat_assign
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.kissat_update_target_and_best_phases
@@ -20,7 +21,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 /-!
 # Canonical FrameCalc Certification Hub for `Backtrack` (`Proofs.Backtrack`)
 
-Collects all `6` per-function FrameCalc WP proofs in `Proofs.Backtrack.*`
+Collects all `7` per-function FrameCalc WP proofs in `Proofs.Backtrack.*`
 (`set_option framecalc.check true`, `0` `Proof.*` imports, `0` `FullMem`, `0` `public section`)
 into `cert : SegCert deps Src.Backtrack.fns Spec.Backtrack.specs`.
 -/
@@ -38,6 +39,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 /-- Canonical upstream dependency table (`Spec.Heap.specs` for `kissat_push_heap`). -/
 @[expose] public def deps : List SpecEntry := Spec.Heap.specs
 
+public theorem kissatDeactivateVariableSpec_xfree : kissatDeactivateVariableSpec.XFree := by
+  xfree
 public theorem assignAtLevelSpec_xfree : assignAtLevelSpec.XFree := by xfree
 public theorem assignSpec_xfree : assignSpec.XFree := by xfree
 public theorem updateTargetAndBestPhasesSpec_xfree : updateTargetAndBestPhasesSpec.XFree := by
@@ -55,11 +58,16 @@ public theorem specs_noExit : Spec.Backtrack.specs.all SpecEntry.noExit = true :
 public theorem specs_xfree : ∀ e ∈ Spec.Backtrack.specs, e.spec.XFree := by
   intro e he
   simp only [Spec.Backtrack.specs, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl <;> xfree
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> xfree
 
 public theorem specs_sigs :
     Spec.Backtrack.specs.map SpecEntry.sig = Src.Backtrack.fns.map Fn.sig := by
   decide
+
+public theorem mem_kissat_deactivate_variable :
+    ⟨"kissat_deactivate_variable", [i64, i32, i32], [], kissatDeactivateVariableSpec, true⟩ ∈
+      Spec.Backtrack.specs := by
+  simp [Spec.Backtrack.specs]
 
 public theorem mem_kissat_assign_at_level :
     ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [], assignAtLevelSpec, true⟩ ∈
@@ -88,6 +96,10 @@ public theorem mem_kissat_backtrack_after_conflict :
     ⟨"kissat_backtrack_after_conflict", [i64, i64], [],
       backtrackAfterConflictSpec, true⟩ ∈ Spec.Backtrack.specs := by
   simp [Spec.Backtrack.specs]
+
+public theorem has_kissat_deactivate_variable {Γ : Env} (h : Γ.Sat Spec.Backtrack.specs) :
+    Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec :=
+  Env.Sat.has h mem_kissat_deactivate_variable kissatDeactivateVariableSpec_xfree
 
 public theorem has_kissat_assign_at_level {Γ : Env} (h : Γ.Sat Spec.Backtrack.specs) :
     Γ.Has "kissat_assign_at_level" assignAtLevelSpec :=
@@ -119,12 +131,16 @@ public theorem has_kissat_backtrack_after_conflict {Γ : Env} (h : Γ.Sat Spec.B
 /-- Canonical `FrameCalc` segment certificate for `Kissat.Src.Backtrack.fns`. -/
 public theorem cert : SegCert deps Src.Backtrack.fns Spec.Backtrack.specs := by
   intro Γ hdeps hrows
+  have hUp := has_kissat_bubble_up hdeps
+  have hDown := has_kissat_bubble_down hdeps
+  have hDeact := has_kissat_deactivate_variable hrows
   have hAssignAt := has_kissat_assign_at_level hrows
   have hPush := has_kissat_push_heap hdeps
   have hSave := has_kissat_update_target_and_best_phases hrows
   have hBtRaw := has_kissat_backtrack_without_updating_phases hrows
   unfold Src.Backtrack.fns Spec.Backtrack.specs
-  exact ⟨SpecEntry.Impl.of (kissat_assign_at_level_wp Γ),
+  exact ⟨SpecEntry.Impl.of (kissat_deactivate_variable_wp Γ hUp hDown),
+         SpecEntry.Impl.of (kissat_assign_at_level_wp Γ hDeact),
          SpecEntry.Impl.of (kissat_assign_wp Γ hAssignAt),
          SpecEntry.Impl.of (kissat_update_target_and_best_phases_wp Γ),
          SpecEntry.Impl.of (kissat_backtrack_without_updating_phases_wp Γ hPush),

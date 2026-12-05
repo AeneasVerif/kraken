@@ -18,6 +18,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Float64.f64u_inv_u64
 import LeanQbe.T.Examples.Kissat.Proofs.Float64.f64u_from_u64
 import LeanQbe.T.Examples.Kissat.Proofs.Float64.f64u_to_u64
 import LeanQbe.T.Examples.Kissat.Proofs.Float64.u64_mul128
+import LeanQbe.T.Examples.Kissat.Proofs.Float64.f64s_add
 import LeanQbe.T.Examples.Kissat.Proofs.Float64.f64u_log10_u64
 import LeanQbe.T.Examples.Kissat.Proofs.Float64.kissat_nlogpown
 import LeanQbe.T.Examples.Kissat.Proofs.Float64.kissat_get_watermark4
@@ -46,6 +47,8 @@ public theorem cert : SegCert ([] : List SpecEntry) Src.Float64.fns Spec.Float64
   have hMsb := Spec.Float64.has_f64u_msb64 hOwn
   have hPack := Spec.Float64.has_f64u_round_pack hOwn
   have hAddSlow := Spec.Float64.has_f64u_add_slow hOwn
+  have hAdd := Spec.Float64.has_f64u_add hOwn
+  have hSub := Spec.Float64.has_f64u_sub hOwn
   have hMul := Spec.Float64.has_f64u_mul hOwn
   have hFrom := Spec.Float64.has_f64u_from_u64 hOwn
   have hMul128 := Spec.Float64.has_u64_mul128 hOwn
@@ -63,6 +66,7 @@ public theorem cert : SegCert ([] : List SpecEntry) Src.Float64.fns Spec.Float64
     , ⟨⟨rfl, rfl, rfl⟩, f64u_from_u64_wp Γ hMsb⟩
     , ⟨⟨rfl, rfl, rfl⟩, f64u_to_u64_wp Γ⟩
     , ⟨⟨rfl, rfl, rfl⟩, u64_mul128_wp Γ⟩
+    , ⟨⟨rfl, rfl, rfl⟩, f64s_add_wp Γ hAdd hSub⟩
     , ⟨⟨rfl, rfl, rfl⟩, f64u_log10_u64_wp Γ hMsb hPack hMul128⟩
     , ⟨⟨rfl, rfl, rfl⟩, kissat_nlogpown_wp Γ hLog hMul hFrom⟩
     , ⟨⟨rfl, rfl, rfl⟩, kissat_get_watermark4_wp Γ⟩

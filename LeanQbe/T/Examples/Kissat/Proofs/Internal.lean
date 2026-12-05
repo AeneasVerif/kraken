@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Internal
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 public import LeanQbe.T.Examples.Kissat.Spec.Float64
 public import LeanQbe.T.Examples.Kissat.Spec.Heap
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Internal
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
@@ -214,9 +215,10 @@ public theorem has_kissat_classify {Γ : Env} (h : Γ.Sat Spec.Internal.specs) :
 
 public theorem cert : SegCert Spec.Internal.deps Src.Internal.fns Spec.Internal.specs := by
   intro Γ hdeps hrows
-  have hDimacs := hdeps.left.left.left
-  have hFloat := hdeps.left.left.right
-  have hHeap := hdeps.left.right
+  have hDimacs := hdeps.left.left.left.left
+  have hFloat := hdeps.left.left.left.right
+  have hHeap := hdeps.left.left.right
+  have hLimits := hdeps.left.right
   have hTiers := hdeps.right
   have hHdr := Spec.Dimacs.has_kissat_parse_header hDimacs
   have hWmGet := Spec.Float64.has_kissat_get_watermark4 hFloat
@@ -224,6 +226,10 @@ public theorem cert : SegCert Spec.Internal.deps Src.Internal.fns Spec.Internal.
   have hUp := Spec.Heap.has_kissat_bubble_up hHeap
   have hDown := Spec.Heap.has_kissat_bubble_down hHeap
   have hPush := Spec.Heap.has_kissat_push_heap hHeap
+  have hMark : Γ.Has "kissat_mark_added_literal" Spec.Limits.markAddedLiteralSpec :=
+    Env.Sat.has hLimits
+      (e := ⟨"kissat_mark_added_literal", [i64, i32], [], Spec.Limits.markAddedLiteralSpec, true⟩)
+      (by simp [Spec.Limits.specs]) (by xfree)
   have hTiersInit := Spec.Tiers.has_kissat_tiers_init hTiers
   have hZt1 := has_kissat_zero_tables_part1 hrows
   have hZt2 := has_kissat_zero_tables_part2 hrows
@@ -249,16 +255,17 @@ public theorem cert : SegCert Spec.Internal.deps Src.Internal.fns Spec.Internal.
            hHdr hFixed hMaxV hExt hScr hArenas hInitHdr hZt1 hZt2),
          SpecEntry.Impl.of (kissat_init_state_wp Γ hImpl),
          SpecEntry.Impl.of (kissat_init_workspace_wp Γ hInitState hTiersInit),
-         SpecEntry.Impl.of (kissat_init_fresh_variable_wp Γ hPush),
+         SpecEntry.Impl.of (kissat_init_fresh_variable_wp Γ hMark hPush),
          SpecEntry.Impl.of (kissat_classify_wp Γ hWmGet hWmSet),
          ⟨⟩⟩
 
 /-- Full-array segmented soundness certificate for `Src.Internal` (`Spec.Internal.fullSpecs`). -/
 public theorem fullCert : SegCert Spec.Internal.deps Src.Internal.fns Spec.Internal.fullSpecs := by
   intro Γ hdeps hrows
-  have hDimacs := hdeps.left.left.left
-  have hFloat := hdeps.left.left.right
-  have hHeap := hdeps.left.right
+  have hDimacs := hdeps.left.left.left.left
+  have hFloat := hdeps.left.left.left.right
+  have hHeap := hdeps.left.left.right
+  have hLimits := hdeps.left.right
   have hTiers := hdeps.right
   have hHdr := Spec.Dimacs.has_kissat_parse_header hDimacs
   have hWmGet := Spec.Float64.has_kissat_get_watermark4 hFloat
@@ -266,6 +273,10 @@ public theorem fullCert : SegCert Spec.Internal.deps Src.Internal.fns Spec.Inter
   have hUp := Spec.Heap.has_kissat_bubble_up hHeap
   have hDown := Spec.Heap.has_kissat_bubble_down hHeap
   have hPush := Spec.Heap.has_kissat_push_heap hHeap
+  have hMark : Γ.Has "kissat_mark_added_literal" Spec.Limits.markAddedLiteralSpec :=
+    Env.Sat.has hLimits
+      (e := ⟨"kissat_mark_added_literal", [i64, i32], [], Spec.Limits.markAddedLiteralSpec, true⟩)
+      (by simp [Spec.Limits.specs]) (by xfree)
   have hTiersInit := Spec.Tiers.has_kissat_tiers_init hTiers
   have hZt1 : Γ.Has "kissat_zero_tables_part1" kissatZeroTables1Spec :=
     Env.Sat.has hrows (e := ⟨"kissat_zero_tables_part1", [i64], [], kissatZeroTables1Spec, true⟩)
@@ -322,7 +333,7 @@ public theorem fullCert : SegCert Spec.Internal.deps Src.Internal.fns Spec.Inter
            hHdr hFixed hMaxV hExt hScr hArenas hInitHdr hZt1 hZt2),
          SpecEntry.Impl.of (kissat_init_state_wp Γ hImpl),
          SpecEntry.Impl.of (kissat_init_workspace_full_wp Γ hInitState hTiersInit),
-         SpecEntry.Impl.of (kissat_init_fresh_variable_wp Γ hPush),
+         SpecEntry.Impl.of (kissat_init_fresh_variable_wp Γ hMark hPush),
          SpecEntry.Impl.of (kissat_classify_wp Γ hWmGet hWmSet),
          ⟨⟩⟩
 

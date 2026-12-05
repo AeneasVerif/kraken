@@ -20,6 +20,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ilog10
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_init
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_sync_tier_limits
 public import LeanQbe.T.Examples.Kissat.Proofs.Restart.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Restart.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -152,7 +153,7 @@ private theorem switchModeHdrMod_stable1 {h : FullHdr} (dt rp : BitVec 64) :
   ⟨1#64, h.search_ticks + dt, h.mode_confl_lim, h.search_ticks, rp, 1#64, 1#64,
     0#64, h.heap_len, h.q_search_idx, h.q_search_stamp, h.switched, h.mode_count,
     h.restart_limit, h.ema_fast_biased, h.ema_fast_exp, h.ema_slow_biased,
-    h.ema_slow_exp, by cases h; rfl⟩
+    h.ema_slow_exp, h.tier1, h.tier2, by cases h; rfl⟩
 
 private theorem switchModeHdrMod_qsi {h : FullHdr} (scaled qss : BitVec 64) :
     SwitchModeHdrMod h (((((h.set_stable 0#64).set_mode_confl_lim
@@ -161,7 +162,7 @@ private theorem switchModeHdrMod_qsi {h : FullHdr} (scaled qss : BitVec 64) :
   ⟨0#64, h.mode_tick_lim, h.conflicts + scaled, h.search_ticks, h.rel_wait,
     h.rel_u, h.rel_v, h.rel_trigger, h.heap_len, h.q_last, qss, h.switched,
     h.mode_count, h.restart_limit, h.ema_fast_biased, h.ema_fast_exp,
-    h.ema_slow_biased, h.ema_slow_exp, by cases h; rfl⟩
+    h.ema_slow_biased, h.ema_slow_exp, h.tier1, h.tier2, by cases h; rfl⟩
 
 private theorem switchMode_mem_unfold (h : FullHdr) (vs : ArrVals) :
     ArrSet h switchModeArrs vs =
@@ -203,6 +204,7 @@ private theorem switchMode_after_jm
     {HInv : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop}
     (ctx : SwCtx PSw PVs POut HInv) (Γ : Env)
     (hTo : Γ.Has "f64u_to_u64" f64uToU64Spec)
+    (hSync : Γ.Has "kissat_sync_tier_limits" (swSyncTierSpecWith PSw HInv))
     (hEmaSwap : Γ.Has "kissat_swap_averages" (swEmaSwapSpecGen WSt PSw PVs HInv))
     (hDrInit : Γ.Has "kissat_decision_rate_init" (swDrInitSpecGen W2a HInv))
     (hIlog : Γ.Has "kissat_ilog10" ilog10Spec)
@@ -238,19 +240,25 @@ private theorem switchMode_after_jm
     have hInv2 : HInv hp h2 vs1 F1 := ctx.trans_mod hmod12 hgl1 hInv1
     rw [ArrSet.congr_hdr (show h1.CfgEq h2 from by rw [hh2_eq]; rfl)] at hm1
     sym => fsteps_nogrp; ftactic => (
-      c0_hcall hEmaSwap
-      refine ⟨h2, vs1, F1, array64 (hp - 2304#64) ext1 ⋆ R, hgl1, hInv2,
-        by rw [hh2_eq]; framecalc, ?_⟩
-      intro h3 vs3 F3 m2 h23_core hSw23 hfl3 hVs13 _hgu3 hinit3 _hst3 hInv3 hm2
-      have h03_core : CoreHdrEq h h3 := h01_core.trans (hc12_core.trans h23_core)
-      have hSw03 : PSw h h3 := ctx.hSwTrans hSw02 hSw23
-      have hfl03 : vs3.flags = vs.flags := hfl3.trans hfl1
-      have hVs03 : PVs vs vs3 := ctx.hVsTrans hVs01 hVs13
-      have hgl3 : vs3.glue_used.length = 64 := hinit3.1
+      c0_hcall hSync
+      refine ⟨h2, ext1, vs1, F1, R, hm6_1, hInv2, by rw [hh2_eq]; framecalc, ?_⟩
+      intro h2a ext1a m1a h22a_core hSw22a hm6_1a hInv2a hm1a
+      have h02a_core : CoreHdrEq h h2a := h01_core.trans (hc12_core.trans h22a_core)
+      have hSw02a : PSw h h2a := ctx.hSwTrans hSw02 hSw22a
       clear hm1
       sym => fsteps_nogrp; ftactic => (
+        c0_hcall hEmaSwap
+        refine ⟨h2a, vs1, F1, array64 (hp - 2304#64) ext1a ⋆ R, hgl1, hInv2a, by framecalc, ?_⟩
+        intro h3 vs3 F3 m2 h2a3_core hSw2a3 hfl3 hVs13 _hgu3 hinit3 _hst3 hInv3 hm2
+        have h03_core : CoreHdrEq h h3 := h02a_core.trans h2a3_core
+        have hSw03 : PSw h h3 := ctx.hSwTrans hSw02a hSw2a3
+        have hfl03 : vs3.flags = vs.flags := hfl3.trans hfl1
+        have hVs03 : PVs vs vs3 := ctx.hVsTrans hVs01 hVs13
+        have hgl3 : vs3.glue_used.length = 64 := hinit3.1
+        clear hm1a
+        sym => fsteps_nogrp; ftactic => (
         c0_hcall hDrInit
-        refine ⟨h3, ext1, vs3, F3, R, hm6_1, hInv3, by framecalc, ?_⟩
+        refine ⟨h3, ext1a, vs3, F3, R, hm6_1a, hInv3, by framecalc, ?_⟩
         intro ext2 m3 hm6_2 _ _ hInv3' hm3
         clear hm2
         have h1_lt : (1#64 * 8#64).toNat / 8 < ext2.length := by rw [hm6_2.len]; decide
@@ -302,67 +310,34 @@ private theorem switchMode_after_jm
                             refine ⟨h4, vs3, F3, array64 (hp - 2304#64) ext3 ⋆ R, hgl3, hInv4,
                               by framecalc, ?_⟩
                             clear hm4'
-                            let rem := if (56#64 : BitVec 64).toNat < 63 then
-                              extGet64Val vs3.glue_used 56 else 0#64
-                            sym => fsteps_nogrp; ftactic => (
-                              c0_hcall hGet64
-                              refine ⟨h4, vs3, F3, array64 (hp - 2304#64) ext3 ⋆ R, hgl3, hInv4,
-                                by framecalc, ?_⟩
-                              let lc := if (62#64 : BitVec 64).toNat < 63 then
-                                extGet64Val vs3.glue_used 62 else 0#64
-                              let RemInv : BitVec 64 → Mem 64 → Prop := fun _ m' =>
-                                ∃ (vs4 : ArrVals),
-                                  vs4.glue_used.length = 64 ∧ vs4.flags = vs.flags ∧
-                                  PVs vs vs4 ∧ HInv hp h4 vs4 F3 ∧
-                                  (Eq (h4.At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆
-                                    ArrSet h4 switchModeArrs vs4 ⋆ F3 ⋆ R) m'
-                              sym => fsteps_nogrp; ftactic => (
-                                refine wp_join_state (ts := [i64]) (fun r : BitVec 64 => (r, ()))
-                                  RemInv ?_ ?_
-                                · intro Jr rem1 m5 ⟨vs4, hgl4, hfl4, hVs04, hInv4_vs4, hm5⟩
-                                  rw [Blocks.get_here]
-                                  sym => fsteps_nogrp; ftactic => (
-                                    c0_hcall hSet64
-                                    refine ⟨h4, vs4, F3, array64 (hp - 2304#64) ext3 ⋆ R, hgl4,
-                                      hInv4_vs4, by framecalc, ?_⟩
-                                    intro m6; dsimp only; intro hInv5 hm6_set
-                                    clear hm5
-                                    have ⟨hgu5_len, hgu5_pre⟩ := gu_set64_upd hgl4
-                                      (idx := 62#64) (val := h4.conflicts) (by decide) (by decide)
-                                    let gu5 := if (62#64 : BitVec 64).toNat < 63 then
-                                      extSet64List vs4.glue_used 62 h4.conflicts else vs4.glue_used
-                                    let vs5 := { vs4 with glue_used := gu5 }
-                                    have hVs05 : PVs vs vs5 :=
-                                      ctx.hVsTrans hVs04 (ctx.hVsGu hgl4 hgu5_len hgu5_pre)
-                                    sym => fsteps_nogrp; ftactic => (
-                                      refine wp_join0 (fun m' => Q PUnit.unit m') ?_ ?_
-                                      · intro Js m_end hm_end
-                                        rw [Blocks.get_here]
-                                        sym => fsteps_nogrp; ftactic => exact hm_end
-                                      · intro Js hJs
-                                        sym =>
-                                          fsteps_nogrp
-                                          · ftactic => (
+                            refine wp_join0 (fun m' => Q PUnit.unit m') ?_ ?_
+                            · intro Js m_end hm_end
+                              rw [Blocks.get_here]
+                              sym => fsteps_nogrp; ftactic => exact hm_end
+                            · intro Js hJs
+                              sym =>
+                                fsteps_nogrp
+                                · ftactic => (
                                               c0_hcall hGet64
-                                              refine ⟨h4, vs5, F3, array64 (hp - 2304#64) ext3 ⋆ R,
-                                                hgu5_len, hInv5, by framecalc, ?_⟩
+                                              refine ⟨h4, vs3, F3, array64 (hp - 2304#64) ext3 ⋆ R,
+                                                hgl3, hInv4, by framecalc, ?_⟩
                                               let rseq0 := if (60#64 : BitVec 64).toNat < 63 then
-                                                extGet64Val gu5 60 else 0#64
+                                                extGet64Val vs3.glue_used 60 else 0#64
                                               sym => fsteps_nogrp; ftactic => (
                                                 c0_hcall hSet64
-                                                refine ⟨h4, vs5, F3,
+                                                refine ⟨h4, vs3, F3,
                                                   array64 (hp - 2304#64) ext3 ⋆ R,
-                                                  hgu5_len, hInv5, by framecalc, ?_⟩
+                                                  hgl3, hInv4, by framecalc, ?_⟩
                                                 intro m7; dsimp only; intro hInv6 hm7
-                                                clear hm6_set
-                                                have ⟨hgu6_len, hgu6_pre⟩ := gu_set64_upd hgu5_len
+                                                have ⟨hgu6_len, hgu6_pre⟩ := gu_set64_upd hgl3
                                                   (idx := 60#64) (val := rseq0 + 1#64)
                                                   (by decide) (by decide)
                                                 let gu6 := if (60#64 : BitVec 64).toNat < 63 then
-                                                  extSet64List gu5 60 (rseq0 + 1#64) else gu5
-                                                let vs6 := { vs5 with glue_used := gu6 }
-                                                have hVs06 : PVs vs vs6 := ctx.hVsTrans hVs05
-                                                  (ctx.hVsGu hgu5_len hgu6_len hgu6_pre)
+                                                  extSet64List vs3.glue_used 60 (rseq0 + 1#64)
+                                                else vs3.glue_used
+                                                let vs6 := { vs3 with glue_used := gu6 }
+                                                have hVs06 : PVs vs vs6 := ctx.hVsTrans hVs03
+                                                  (ctx.hVsGu hgl3 hgu6_len hgu6_pre)
                                                 sym => fsteps_nogrp; ftactic => (
                                                   refine wp_join_state (ts := [i64])
                                                     (fun q => (q, ())) (fun _ m' => m' = m7) ?_ ?_
@@ -439,7 +414,7 @@ private theorem switchMode_after_jm
                                                                       sym =>
                                                                         fsteps_nogrp; ftactic => (
                                                                         exact hQ h4 ext3 vs8 F3 m10
-                                                                          ⟨hm6_3, h04_core, hfl4,
+                                                                          ⟨hm6_3, h04_core, hfl03,
                                                                             hgu8_len⟩
                                                                           (ctx.hOut hSw04 hVs08)
                                                                           hInv8 (by framecalc))))))
@@ -453,43 +428,12 @@ private theorem switchMode_after_jm
                                                       fsteps_nogrp
                                                       · ftactic => rfl
                                                       · ftactic => rfl)))
-                                          · ftactic => (
-                                              exact hQ h4 ext3 vs5 F3 m6
-                                                ⟨hm6_3, h04_core, hfl4, hgu5_len⟩
-                                                (ctx.hOut hSw04 hVs05) hInv5 (by framecalc))))
-                                · intro Jr hJr
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic => (
-                                        refine wp_join_state (ts := [i64]) (fun q => (q, ()))
-                                          (fun _ m' => (Eq (h4.At hp) ⋆
-                                            array64 (hp - 2304#64) ext3 ⋆
-                                            ArrSet h4 switchModeArrs vs3 ⋆ F3 ⋆ R) m') ?_ ?_
-                                        · intro Jrv q m_rv hm_rv
-                                          rw [Blocks.get_here]
-                                          sym => fsteps_nogrp; ftactic => (
-                                            c0_hcall hSet64
-                                            refine ⟨h4, vs3, F3, array64 (hp - 2304#64) ext3 ⋆ R,
-                                              hgl3, hInv4, by framecalc, ?_⟩
-                                            intro m5; dsimp only; intro hInv_rv hm5
-                                            have ⟨hgu_rv_len, hgu_rv_pre⟩ := gu_set64_upd hgl3
-                                              (idx := 56#64) (val := q) (by decide) (by decide)
-                                            let gu_rv := if (56#64 : BitVec 64).toNat < 63 then
-                                              extSet64List vs3.glue_used 56 q else vs3.glue_used
-                                            let vs_rv := { vs3 with glue_used := gu_rv }
-                                            sym => fsteps_nogrp; ftactic =>
-                                              exact ⟨vs_rv, hgu_rv_len, hfl03,
-                                                ctx.hVsTrans hVs03
-                                                  (ctx.hVsGu hgl3 hgu_rv_len hgu_rv_pre),
-                                                hInv_rv, by framecalc⟩)
-                                        · intro Jrv hJrv
-                                          sym =>
-                                            fsteps_nogrp
-                                            · ftactic => framecalc
-                                            · ftactic => framecalc)
-                                    · ftactic => exact ⟨vs3, hgl3, hfl03, hVs03, hInv4,
-                                        by rw [← ArrSet.congr_hdr (rfl : h3.CfgEq h4)]
-                                           framecalc⟩)))
+                                · ftactic => (
+                                    exact hQ h4 ext3 vs3 F3 _
+                                      ⟨hm6_3, h04_core, hfl03, hgl3⟩
+                                      (ctx.hOut hSw04 hVs03) hInv4
+                                      (by rw [← ArrSet.congr_hdr (rfl : h3.CfgEq h4)]
+                                          framecalc)))
                         · intro Jd hJd
                           sym =>
                             fsteps_nogrp
@@ -529,7 +473,7 @@ private theorem switchMode_after_jm
               · ftactic => (
                   rename_i m_e1 pk_e1 _hpk_eq hpk_e1 hm_e1
                   exact ⟨Or.inl rfl, pk_e1, ⟨hm6_2.cfg, hpk_e1.trans hm6_2.len⟩,
-                    by framecalc⟩))))
+                    by framecalc⟩)))))
 
 private theorem kissat_switch_search_mode_to_focused
     {PSw : FullHdr → FullHdr → Prop} {PVs : ArrVals → ArrVals → Prop}
@@ -538,6 +482,7 @@ private theorem kissat_switch_search_mode_to_focused
     {HInv : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop}
     (ctx : SwCtx PSw PVs POut HInv) (Γ : Env)
     (hNlog : Γ.Has "kissat_nlogpown" kissatNlogpownSpec) (hTo : Γ.Has "f64u_to_u64" f64uToU64Spec)
+    (hSync : Γ.Has "kissat_sync_tier_limits" (swSyncTierSpecWith PSw HInv))
     (hEmaSwap : Γ.Has "kissat_swap_averages" (swEmaSwapSpecGen WSt PSw PVs HInv))
     (hDrInit : Γ.Has "kissat_decision_rate_init" (swDrInitSpecGen W2a HInv))
     (hIlog : Γ.Has "kissat_ilog10" ilog10Spec)
@@ -566,7 +511,7 @@ private theorem kissat_switch_search_mode_to_focused
     ModeJoinInv ?_ ?_
   · intro Jm ⟨old_m, new_m⟩ m1 ⟨_, h1, ext1, vs1, F1, h01_core, hSw01, hm6_1,
       hfl1, hgl1, hVs01, hInv1, hm1⟩
-    exact switchMode_after_jm ctx Γ hTo hEmaSwap hDrInit hIlog hGet64 hSet64 hLog hMul Jm
+    exact switchMode_after_jm ctx Γ hTo hSync hEmaSwap hDrInit hIlog hGet64 hSet64 hLog hMul Jm
       h1 ext1 vs1 F1 h01_core hSw01 hm6_1 hfl1 hgl1 hVs01 hInv1 hm1 hQ
   · intro Jm hJm
     rw [switchMode_mem_unfold] at hm
@@ -1056,6 +1001,7 @@ private theorem kissat_switch_search_mode_to_stable
     (hHeapDown : Γ.Has "kissat_bubble_down" (swHeapStepSpecWith HInv))
     (hHeapPush : Γ.Has "kissat_push_heap" (swPushHeapSpecWith HInv))
     (hTo : Γ.Has "f64u_to_u64" f64uToU64Spec)
+    (hSync : Γ.Has "kissat_sync_tier_limits" (swSyncTierSpecWith PSw HInv))
     (hEmaSwap : Γ.Has "kissat_swap_averages" (swEmaSwapSpecGen WSt PSw PVs HInv))
     (hDrInit : Γ.Has "kissat_decision_rate_init" (swDrInitSpecGen W2a HInv))
     (hIlog : Γ.Has "kissat_ilog10" ilog10Spec)
@@ -1077,7 +1023,7 @@ private theorem kissat_switch_search_mode_to_stable
     (SwModeJoinInv PSw PVs HInv h hp vs R) ?_ ?_
   · intro Jm ⟨old_m, new_m⟩ m1 ⟨_, h1, ext1, vs1, F1, h01_core, hSw01, hm6_1,
       hfl1, hgl1, hVs01, hInv1, hm1⟩
-    exact switchMode_after_jm ctx Γ hTo hEmaSwap hDrInit hIlog hGet64 hSet64 hLog hMul Jm
+    exact switchMode_after_jm ctx Γ hTo hSync hEmaSwap hDrInit hIlog hGet64 hSet64 hLog hMul Jm
       h1 ext1 vs1 F1 h01_core hSw01 hm6_1 hfl1 hgl1 hVs01 hInv1 hm1 hQ
   · intro Jm hJm
     sym =>
@@ -1316,6 +1262,7 @@ public theorem kissat_switch_search_mode_wp_framedGen
     (hHeapPush : Γ.Has "kissat_push_heap" (swPushHeapSpecWith HInv))
     (hNlog : Γ.Has "kissat_nlogpown" kissatNlogpownSpec)
     (hTo : Γ.Has "f64u_to_u64" f64uToU64Spec)
+    (hSync : Γ.Has "kissat_sync_tier_limits" (swSyncTierSpecWith PSw HInv))
     (hEmaSwap : Γ.Has "kissat_swap_averages" (swEmaSwapSpecGen WSt PSw PVs HInv))
     (hDrInit : Γ.Has "kissat_decision_rate_init" (swDrInitSpecGen W2a HInv))
     (hIlog : Γ.Has "kissat_ilog10" ilog10Spec)
@@ -1329,8 +1276,8 @@ public theorem kissat_switch_search_mode_wp_framedGen
     ⟨@hTrans, hSwRefl, @hSwTrans, @hSwMod, hVsRefl, @hVsTrans, @hVsGu, @hVsHeap, @hOut⟩
   by_cases hst : h.stable = 0#64
   · exact kissat_switch_search_mode_to_stable ctx Γ hWm4Get hWm4Set hHeapUp hHeapDown hHeapPush
-      hTo hEmaSwap hDrInit hIlog hGet64 hSet64 hLog hMul hst hm6 hok hInv hm hQ
-  · exact kissat_switch_search_mode_to_focused ctx Γ hNlog hTo hEmaSwap hDrInit hIlog hGet64
+      hTo hSync hEmaSwap hDrInit hIlog hGet64 hSet64 hLog hMul hst hm6 hok hInv hm hQ
+  · exact kissat_switch_search_mode_to_focused ctx Γ hNlog hTo hSync hEmaSwap hDrInit hIlog hGet64
       hSet64 hLog hMul hst hm6 hok hInv hm hQ
 
 /-- Framed soundness proof of `kissat_switch_search_mode` against `switchModeSpecWith`. -/
@@ -1361,6 +1308,7 @@ public theorem kissat_switch_search_mode_wp_framed
     (hHeapPush : Γ.Has "kissat_push_heap" (swPushHeapSpecWith HInv))
     (hNlog : Γ.Has "kissat_nlogpown" kissatNlogpownSpec)
     (hTo : Γ.Has "f64u_to_u64" f64uToU64Spec)
+    (hSync : Γ.Has "kissat_sync_tier_limits" (swSyncTierSpecWith PSw HInv))
     (hEmaSwap : Γ.Has "kissat_swap_averages" (swEmaSwapSpecWith PSw PVs HInv))
     (hDrInit : Γ.Has "kissat_decision_rate_init" (swDrInitSpecWith HInv))
     (hIlog : Γ.Has "kissat_ilog10" ilog10Spec)
@@ -1372,7 +1320,7 @@ public theorem kissat_switch_search_mode_wp_framed
   kissat_switch_search_mode_wp_framedGen (fun ext r => r = wm4Read ext) M6ExtW2aPres
     (fun h' nm => h'.stable = if nm ≠ 0#64 then 1#64 else 0#64) PSw PVs POut HInv @hTrans
     hSwRefl @hSwTrans @hSwMod hVsRefl @hVsTrans @hVsGu @hVsHeap @hOut Γ
-    hWm4Get hWm4Set hHeapUp hHeapDown hHeapPush hNlog hTo hEmaSwap hDrInit
+    hWm4Get hWm4Set hHeapUp hHeapDown hHeapPush hNlog hTo hSync hEmaSwap hDrInit
     hIlog hGet64 hSet64 hLog hMul
 
 /-- Soundness proof of `kissat_switch_search_mode` against `switchModeSpec`. -/
@@ -1384,6 +1332,7 @@ public theorem kissat_switch_search_mode_wp (Γ : Env)
     (hHeapPush : Γ.Has "kissat_push_heap" pushHeapSpec)
     (hNlog : Γ.Has "kissat_nlogpown" kissatNlogpownSpec)
     (hTo : Γ.Has "f64u_to_u64" f64uToU64Spec)
+    (hSync : Γ.Has "kissat_sync_tier_limits" syncTierLimitsSpec)
     (hEmaSwap : Γ.Has "kissat_swap_averages" swapAveragesSpec)
     (hDrInit : Γ.Has "kissat_decision_rate_init" decisionRateInitSpec)
     (hIlog : Γ.Has "kissat_ilog10" ilog10Spec)
@@ -1407,7 +1356,7 @@ public theorem kissat_switch_search_mode_wp (Γ : Env)
     (fun a b => ⟨a, b⟩)
     Γ (swWm4Get_of_small hWm4Get) (swWm4Set_of_small hWm4Set) (swHeapUp_of_small hHeapUp)
     (swHeapDown_of_small hHeapDown) (swPushHeap_of_small hHeapPush) hNlog hTo
-    (swEmaSwap_of_small hEmaSwap) (swDrInit_of_small hDrInit) hIlog
+    (swSyncTier_of_small hSync) (swEmaSwap_of_small hEmaSwap) (swDrInit_of_small hDrInit) hIlog
     (swGet64_of_small hGet64) (swSet64_of_small hSet64) hLog hMul
     (hp, ()) m Q X ⟨h, ext, vs, emp, R, hm6, hok, rfl, by framecalc, ?_⟩
   intro h' ext' vs' F' m' hflex ⟨hmod, hvs⟩ rfl hm'

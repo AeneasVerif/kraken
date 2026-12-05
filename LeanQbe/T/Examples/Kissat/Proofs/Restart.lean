@@ -131,6 +131,8 @@ public theorem cert : SegCert deps Src.Restart.fns Spec.Restart.specs := by
     hHe.has mem_kissat_bubble_down (by xfree)
   have hHeapPush : Γ.Has "kissat_push_heap" pushHeapSpec :=
     hHe.has mem_kissat_push_heap (by xfree)
+  have hSync : Γ.Has "kissat_sync_tier_limits" syncTierLimitsSpec :=
+    hTi.has mem_kissat_sync_tier_limits (by xfree)
   have hDrInit : Γ.Has "kissat_decision_rate_init" decisionRateInitSpec :=
     hTi.has mem_kissat_decision_rate_init (by xfree)
   have hNextDec : Γ.Has "kissat_next_decision_variable" nextDecVarSpec :=
@@ -146,7 +148,7 @@ public theorem cert : SegCert deps Src.Restart.fns Spec.Restart.specs := by
     ⟨ SpecEntry.Impl.of (kissat_restarting_wp Γ hSub hMul hLog hTo)
     , SpecEntry.Impl.of (kissat_restart_wp Γ hRandLvl hNextDec hBack)
     , SpecEntry.Impl.of (kissat_switch_search_mode_wp Γ hWm4Get hWm4Set hHeapUp hHeapDown
-        hHeapPush hNlog hTo hEmaSwap hDrInit hIlog hGet64 hSet64 hLog hMul)
+        hHeapPush hNlog hTo hSync hEmaSwap hDrInit hIlog hGet64 hSet64 hLog hMul)
     , trivial ⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Restart

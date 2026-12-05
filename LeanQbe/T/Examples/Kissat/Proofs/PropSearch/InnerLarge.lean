@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_deactivate_variable
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.WatchFlushHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.WitnessHelpers
@@ -54,6 +55,7 @@ open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
+open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.PropSearch
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
@@ -392,6 +394,7 @@ public theorem innerReplDelOvfExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
       (arenaWatchLargePairs vs.watch_stk st.p.toNat (end_v - st.p.toNat)).map (·.2.toNat))
     (hcr_not_del : ∀ j < st.di.toNat / 3,
       (vs.delayed[3 * j + 2]?.getD 0#32).toNat ≠ cref.toNat)
+    (hnol_abs : PropNoLarge hSlice vs0 → False)
     (hm : (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m)
     (hk_ok : ∀ (vs' : ArrVals) (di' : BitVec 64) (m' : Mem 64),
       vs'.watch_stk = vs.watch_stk →
@@ -413,7 +416,7 @@ public theorem innerReplDelOvfExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
         have hdi_lt : st.di.toNat < ctx.dlim.toNat := by assumption
         have ⟨inv', hdi_bnd2, hdi3⟩ := propInnerInv_repl_del inv hdi_lt hcref_31 hcref_ref
           hcref_ng hri hrep hl01 hrep_lt hrep_ne hoth_lt hoth_f hcr_not_pref hcr_not_rem
-          hcr_not_del
+          hcr_not_del hnol_abs
         have har := inv.ctx_valid.2.2.2.2.2.2.2.1
         have hdel := inv.ctx_valid.2.2.2.2.2.2.2.2.2.1
         have har_len : vs.arena.length = h.arena_cap.toNat := inv.lens .arena (by decide)
@@ -547,6 +550,7 @@ public theorem innerReplDelOvfExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
             cref_not_rem := hcr_not_rem
             cref_not_del := hcr_not_del
             cref_not_other_wlp := hcr_not_wlp
+            no_large_absurd := hnol_abs
             mem := hm }
 
 /-! ## 3. `innerReplDelExpr` & WP Proof -/
@@ -637,6 +641,7 @@ public theorem innerReplDelExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
       (arenaWatchLargePairs vs.watch_stk p2.toNat (end_v - p2.toNat)).map (·.2.toNat))
     (hcr_not_del : ∀ j < st.di.toNat / 3,
       (vs.delayed[3 * j + 2]?.getD 0#32).toNat ≠ cref.toNat)
+    (hnol_abs : PropNoLarge hSlice vs0 → False)
     (hm : (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m)
     (hk_loop : ∀ (vs' : ArrVals) (di' : BitVec 64) (m' : Mem 64),
       let st' := { st with ticks := tk2, p := p2, di := di' }
@@ -657,7 +662,7 @@ public theorem innerReplDelExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
   · simp only [Bool.false_eq_true, ↓reduceIte]
     refine innerReplDelOvfExpr_wp (st := st1) inv hq_add2_le hcbase3 hcref_31 hcref_ref hcref_ng
       hri hrep hl01
-      hw0_lt hw0_f hrep_lt hrep_ne hoth_lt hoth_f hcr_not_pref hcr_not_rem hcr_not_del hm
+      hw0_lt hw0_f hrep_lt hrep_ne hoth_lt hoth_f hcr_not_pref hcr_not_rem hcr_not_del hnol_abs hm
       (fun vs' di' m' _ inv' hm' => ?_) hk_ovf
     sym =>
       fsteps_nogrp
@@ -683,7 +688,7 @@ public theorem innerReplDelExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
           refine innerReplDelOvfExpr_wp (st := st1) inv hq_add2_le hcbase3 hcref_31 hcref_ref
             hcref_ng hri hrep
             hl01 hw0_lt hw0_f hrep_lt hrep_ne hoth_lt hoth_f hcr_not_pref hcr_not_rem hcr_not_del
-            hm (fun vs' di' m' hwstk' inv' hm' => ?_) hk_ovf
+            hnol_abs hm (fun vs' di' m' hwstk' inv' hm' => ?_) hk_ovf
           exact hJ160 (st.q, di') m' ⟨rfl, vs', hwstk', inv', hm'⟩
 
 /-! ## 4. `innerNoReplBodyExpr` & WP Proof -/
@@ -700,9 +705,11 @@ private theorem propInnerInv_assignCore_large {mode : PropSearchMode} {F0 : CNF 
     (hw' : CoreWitnessInv F0 F_cur (emptyWatchHdr h') (emptyWatchArrs h' vs'))
     (hte' : PropTrailExt h h' vs vs')
     (hrsn' : PropTrailRsnsPres h vs vs')
+    (hvlp' : PropValsLvlPres h vs vs')
     (hun_arr : ∀ a, ¬a ∈ [ArrayFieldTag.values, ArrayFieldTag.flags, ArrayFieldTag.level,
       ArrayFieldTag.reason, ArrayFieldTag.trail, ArrayFieldTag.trail_pos,
-      ArrayFieldTag.phases] → vs'.get a = vs.get a)
+      ArrayFieldTag.phases, ArrayFieldTag.q_prev, ArrayFieldTag.q_next,
+      ArrayFieldTag.heap, ArrayFieldTag.pos] → vs'.get a = vs.get a)
     (hale : alvl.toNat ≤ ctx.cur_lvl32.toNat)
     (hufl' : unfl' = if alvl = 0#32 then st.unfl + 1#64 else st.unfl)
     (hp2_eq : p2.toNat = st.p.toNat) (hq2_eq : q2.toNat = st.q.toNat) :
@@ -763,10 +770,12 @@ private theorem propInnerInv_assignCore_large {mode : PropSearchMode} {F0 : CNF 
       bounds := hb'
       lens := hl'
       unowned := fun a ha => by
-        have hnot : a ∉ [.values, .flags, .level, .reason, .trail, .trail_pos, .phases] := by
+        have hnot : a ∉ [.values, .flags, .level, .reason, .trail, .trail_pos, .phases,
+            .q_prev, .q_next, .heap, .pos] := by
           intro hm
           simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-          rcases hm with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact ha (by decide)
+          rcases hm with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+            exact ha (by decide)
         exact (hun_arr a hnot).trans (inv.unowned a ha)
       nw := hw'
       nd := by rw [har_eq, hsync'.2.2.2.1, ← inv.hdr_sync.2.2.2.1]; exact inv.nd
@@ -774,6 +783,14 @@ private theorem propInnerInv_assignCore_large {mode : PropSearchMode} {F0 : CNF 
       perm_eq := by rw [hsync'.2.2.2.1, ← inv.hdr_sync.2.2.2.1, har_eq]; exact inv.perm_eq
       trail_ext := propTrailExt_trans inv.hdr_sync.2.1 inv.trail_ext hte'
       rsns_pres := propTrailRsnsPres_trans inv.trail_ext inv.rsns_pres hrsn'
+      vals_lvl_pres := propValsLvlPres_trans inv.hdr_sync.2.1 inv.vals_lvl_pres hvlp'
+      no_large := fun hnol => by
+        have h0 := inv.no_large hnol
+        dsimp only [InnerNoLarge] at h0 ⊢
+        dsimp only [st']
+        rw [show h'.cur_vars = h.cur_vars from by rw [hh']; rfl,
+          hwv_eq, hws_eq, hp2_eq, hq2_eq]
+        exact h0
       split_w := by
         dsimp only [st']
         rw [har_eq, hwv_eq, hws_eq, hp2_eq, hq2_eq, hsync'.2.1, ← inv.hdr_sync.2.1,
@@ -857,6 +874,7 @@ public theorem innerNoReplBodyExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
     {off end_v : Nat} {st : PropInnerState} {R : Mem 64 → Prop}
     {jLp : Cont [i64, i64, i64, i64, i64, i64, i64]}
     {kConflLarge : BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont [i64]}
+    (hDeact : Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec)
     (inv : PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem notLit32 off end_v h vs st)
     (hcref_31 : cref.toNat < 0x80000000)
     (hcref_ref : cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
@@ -875,10 +893,11 @@ public theorem innerNoReplBodyExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
     (hnl_lvl : nl_lvl = vs.level[notLit32.toNat / 2]?.getD 0#32)
     (hc_ign : mode.useIgnore = true → BitVec.setWidth 64 cref ≠ ctx.ignore_ref)
     (hm : (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m)
-    (hk_loop : ∀ (h' : FullHdr) (vs' : ArrVals) (st' : PropInnerState) (m' : Mem 64),
-      PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem notLit32 off end_v h' vs' st' →
+    (hk_loop : ∀ (hMem' h' : FullHdr) (vs' : ArrVals) (st' : PropInnerState) (m' : Mem 64),
+      PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem' notLit32 off end_v h' vs' st' →
+      hMem'.confl_lit0 = hMem.confl_lit0 → hMem'.confl_lit1 = hMem.confl_lit1 →
       st'.p = st.p →
-      (Eq (hMem.At ctx.hp) ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m' →
+      (Eq (hMem'.At ctx.hp) ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m' →
       jLp (st'.tend, st'.unass, st'.unfl, st'.ticks, st'.p, st'.q, st'.di, ()) m')
     (hk_confl : ∀ (hMem' h' : FullHdr) (m' : Mem 64),
       mode.stopOnConfl = true →
@@ -901,7 +920,7 @@ public theorem innerNoReplBodyExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
         · simp only [Bool.false_eq_true, ↓reduceIte]
           sym =>
             fsteps_nogrp
-            · ftactic => exact hk_loop h vs st m inv rfl hm
+            · ftactic => exact hk_loop hMem h vs st m inv rfl rfl rfl hm
         · simp only [↓reduceIte]
           have har_len : vs.arena.length = h.arena_cap.toNat := inv.lens .arena (by decide)
           have hal_len : h.arena_len.toNat ≤ vs.arena.length := by
@@ -1005,6 +1024,12 @@ public theorem innerNoReplBodyExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
                     trail_ext := by
                       have hte_old := inv.trail_ext; cases hte_old; constructor <;> assumption
                     rsns_pres := inv.rsns_pres
+                    vals_lvl_pres := inv.vals_lvl_pres
+                    no_large := fun hnol => by
+                      have h0 := inv.no_large hnol
+                      dsimp only [InnerNoLarge] at h0 ⊢
+                      rw [hend_eq] at h0
+                      simpa only [show hC.cur_vars = h.cur_vars from rfl] using h0
                     other_wlp := inv.other_wlp
                     split_w := hend_eq ▸ inv.split_w
                     split_pairs := hend_eq ▸ inv.split_pairs
@@ -1172,9 +1197,12 @@ public theorem innerNoReplBodyExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
                 exact hale
               have hrsn_ok := large_assign_reason_ok inv.nw hcref_31 hcref_ref hcref_ng
                 hoth_mem alvl hale_h hall_lits
-              refine assignCoreExpr_wp (isBin := false) inv.ctx_valid inv.bounds inv.lens inv.nw
+              refine assignCoreExpr_wp (isBin := false) hDeact inv.ctx_valid
+                (inv.cfg_mem.symm.trans inv.cfg_eq)
+                (inv.mem_sync.2.2.2.2.2.2.2.2.1.trans inv.hdr_sync.2.1.symm)
+                inv.bounds inv.lens inv.nw
                 inv.ctx_valid.1 inv.ctx_valid.2.2.2.2.2.2.2.2.1 inv.ctx_valid.2.2.1
-                inv.ctx_valid.2.2.2.1 inv.ctx_valid.2.1 inv.ctx_valid.2.2.2.2.2.1
+                inv.ctx_valid.2.2.2.1 inv.ctx_valid.2.2.2.2.2.1
                 inv.ctx_valid.2.2.2.2.1
                 inv.hdr_sync.1.symm hoth_lt (by rw [← hov_eq]) hale_h
                 (fun hf => absurd hf (by decide))
@@ -1184,17 +1212,20 @@ public theorem innerNoReplBodyExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
                   dsimp only
                   by_cases hbin : cref &&& pwBinFlag = 0#32 <;> simp [hbin] at h2 ⊢
                   exact h2⟩
-                hm_back ?_
-              intro h' vs' unfl' hh' hb' hl' hw' hte' hrsn' hun_arr hufl' m' hm'
-              have hinv' := propInnerInv_assignCore_large (tk2 := st.ticks + 1#64)
-                inv hh' hb' hl' hw' hte' hrsn' hun_arr hale hufl' rfl rfl
+                (by framecalc) ?_
+              intro hMem' h' vs' unfl' hMemPres hh' hb' hl' hw' hte' hrsn' hvlp'
+                hun_arr hufl' m' hm'
+              have hinv'_pre := propInnerInv_assignCore_large (tk2 := st.ticks + 1#64)
+                inv hh' hb' hl' hw' hte' hrsn' hvlp' hun_arr hale hufl' rfl rfl
+              have hinv' := propInnerInv_hMem_pres hinv'_pre hMemPres
               sym =>
                 fsteps_nogrp
                 · ftactic =>
                     rw [inv.hdr_sync.1]
-                    exact hk_loop h' vs' _ m' hinv' rfl
+                    exact hk_loop hMem' h' vs' _ m' hinv'
+                      (by rw [hMemPres.exact_eq]; rfl) (by rw [hMemPres.exact_eq]; rfl) rfl
                       (by framecalc :
-                        (Eq (hMem.At ctx.hp) ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m')
+                        (Eq (hMem'.At ctx.hp) ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m')
 
 /-! ## 5. `innerNoReplExpr` & WP Proof -/
 
@@ -1206,6 +1237,7 @@ private theorem innerNoReplExpr_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost} 
     {off end_v : Nat} {st st_w : PropInnerState} {p2 q2 : BitVec 64} {R : Mem 64 → Prop}
     {jLp : Cont [i64, i64, i64, i64, i64, i64, i64]}
     {kConflLarge : BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont [i64]}
+    (hDeact : Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec)
     (inv_w : PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem notLit32 off end_v h vs_w st_w)
     (hst_w : st_w = { st with p := p2, q := q2 })
     (har_w : vs_w.arena = vs.arena) (hvals_w : vs_w.values = vs.values)
@@ -1230,10 +1262,11 @@ private theorem innerNoReplExpr_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost} 
       (mode.useIgnore = true → ignoreVal = ctx.ignore_ref) ∧
       (mode.useIgnore = false → ignoreVal = 0xFFFFFFFF#64))
     (hno_ign : hasIgnoreCheck = false → mode.useIgnore = false)
-    (hk_loop : ∀ h' vs' st' m'',
-      PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem notLit32 off end_v h' vs' st' →
+    (hk_loop : ∀ hMem' h' vs' st' m'',
+      PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem' notLit32 off end_v h' vs' st' →
+      hMem'.confl_lit0 = hMem.confl_lit0 → hMem'.confl_lit1 = hMem.confl_lit1 →
       st'.p = p2 →
-      (Eq (hMem.At ctx.hp) ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m'' →
+      (Eq (hMem'.At ctx.hp) ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m'' →
       jLp (st'.tend, st'.unass, st'.unfl, st'.ticks, st'.p, st'.q, st'.di, ()) m'')
     (hk_confl : ∀ (hMem' h' : FullHdr) (vs' : ArrVals) (m'' : Mem 64), mode.stopOnConfl = true →
       PropConflictExit mode F0 F_cur ctx hSlice vs0 notLit32 off hMem' h' vs'
@@ -1267,18 +1300,19 @@ private theorem innerNoReplExpr_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost} 
         cbase3 csz64 nl_lvl st_w st_w.p st_w.q jLp kConflLarge := by
     subst st_w; rfl
   have hticks_eq : st.ticks = st_w.ticks := by simp [hst_w]
-  have hk_loop_w : ∀ (h' : FullHdr) (vs' : ArrVals) (st' : PropInnerState) (m'' : Mem 64),
-      PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem notLit32 off end_v h' vs' st' →
+  have hk_loop_w : ∀ (hMem' h' : FullHdr) (vs' : ArrVals) (st' : PropInnerState) (m'' : Mem 64),
+      PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem' notLit32 off end_v h' vs' st' →
+      hMem'.confl_lit0 = hMem.confl_lit0 → hMem'.confl_lit1 = hMem.confl_lit1 →
       st'.p = st_w.p →
-      (Eq (hMem.At ctx.hp) ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m'' →
+      (Eq (hMem'.At ctx.hp) ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m'' →
       jLp (st'.tend, st'.unass, st'.unfl, st'.ticks, st'.p, st'.q, st'.di, ()) m'' :=
-    fun h' vs' st' m'' hinv' hp_eq hm'' =>
-      hk_loop h' vs' st' m'' hinv' (by simp [hp_eq, hst_w]) hm''
+    fun hMem' h' vs' st' m'' hinv' hc0 hc1 hp_eq hm'' =>
+      hk_loop hMem' h' vs' st' m'' hinv' hc0 hc1 (by simp [hp_eq, hst_w]) hm''
   cases hhas : hasIgnoreCheck
   · simp only [Bool.false_eq_true, ↓reduceIte]
     have hmu := hno_ign hhas
     rw [hbody_eq]
-    exact innerNoReplBodyExpr_wp inv_w hcref_31 (har_w ▸ hcref_ref) (har_w ▸ hcref_ng)
+    exact innerNoReplBodyExpr_wp hDeact inv_w hcref_31 (har_w ▸ hcref_ref) (har_w ▸ hcref_ng)
       hcbase3 (har_w ▸ hcsz64) (har_w ▸ hl01) (har_w ▸ hvals_w ▸ hrest_f)
       hoth_lt (hvals_w ▸ hov_eq) hov_nf (hlvl_w ▸ hnl_lvl)
       (fun hm_t => absurd (hmu.symm.trans hm_t) (by decide)) hm_w hk_loop_w hk_confl_w
@@ -1289,13 +1323,13 @@ private theorem innerNoReplExpr_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost} 
         · ftactic =>
             have hcr_eq : BitVec.setWidth 64 cref = ignoreVal := by assumption
             subst st_w
-            exact hk_loop h vs_w _ m' inv_w rfl hm_w
+            exact hk_loop hMem h vs_w _ m' inv_w rfl rfl rfl hm_w
         · ftactic =>
             have hcr_eq : BitVec.setWidth 64 cref ≠ ignoreVal := by assumption
             have hc_ign : mode.useIgnore = true → BitVec.setWidth 64 cref ≠ ctx.ignore_ref := by
               intro hmu; rw [← (hign_mode hhas).1 hmu]; exact hcr_eq
             rw [hbody_eq]
-            exact innerNoReplBodyExpr_wp inv_w hcref_31 (har_w ▸ hcref_ref)
+            exact innerNoReplBodyExpr_wp hDeact inv_w hcref_31 (har_w ▸ hcref_ref)
               (har_w ▸ hcref_ng) hcbase3 (har_w ▸ hcsz64) (har_w ▸ hl01)
               (har_w ▸ hvals_w ▸ hrest_f) hoth_lt (hvals_w ▸ hov_eq) hov_nf
               (hlvl_w ▸ hnl_lvl) hc_ign hm_w hk_loop_w hk_confl_w)
@@ -1339,6 +1373,7 @@ public theorem innerNoReplExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
     {cbase3 csz64 : BitVec 64} {off end_v : Nat} {st : PropInnerState} {R : Mem 64 → Prop}
     {jLp : Cont [i64, i64, i64, i64, i64, i64, i64]}
     {kConflLarge : BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont [i64]}
+    (hDeact : Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec)
     (inv : PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem notLit32 off end_v h vs st)
     (hwstk : wstkPtr = h.watch_stk)
     (hp_lt2 : st.p.toNat + 2 ≤ end_v)
@@ -1364,10 +1399,11 @@ public theorem innerNoReplExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
       (mode.useIgnore = false → ignoreVal = 4294967295#64))
     (hno_ign : hasIgnoreCheck = false → mode.useIgnore = false)
     (hm : (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m)
-    (hk_loop : ∀ (h' : FullHdr) (vs' : ArrVals) (st' : PropInnerState) (m' : Mem 64),
-      PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem notLit32 off end_v h' vs' st' →
+    (hk_loop : ∀ (hMem' h' : FullHdr) (vs' : ArrVals) (st' : PropInnerState) (m' : Mem 64),
+      PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem' notLit32 off end_v h' vs' st' →
+      hMem'.confl_lit0 = hMem.confl_lit0 → hMem'.confl_lit1 = hMem.confl_lit1 →
       st'.p = st.p + 2#64 →
-      (Eq (hMem.At ctx.hp) ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m' →
+      (Eq (hMem'.At ctx.hp) ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m' →
       jLp (st'.tend, st'.unass, st'.unfl, st'.ticks, st'.p, st'.q, st'.di, ()) m')
     (hk_confl : ∀ (hMem' h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       mode.stopOnConfl = true →
@@ -1404,9 +1440,9 @@ public theorem innerNoReplExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
         have har_w : vs_w.arena = vs.arena := rfl
         have hvals_w : vs_w.values = vs.values := rfl
         have hlvl_w : vs_w.level = vs.level := rfl
-        refine innerNoReplExpr_tail_wp inv_w rfl har_w hvals_w hlvl_w hcref_31 hcref_ref hcref_ng
-          hcbase3 hcsz64 hl01 hrest_f hoth_lt hov_eq hov_nf hnl_lvl hign_arg hign_mode hno_ign
-          hk_loop hk_confl ?_
+        refine innerNoReplExpr_tail_wp hDeact inv_w rfl har_w hvals_w hlvl_w hcref_31 hcref_ref
+          hcref_ng hcbase3 hcsz64 hl01 hrest_f hoth_lt hov_eq hov_nf hnl_lvl hign_arg hign_mode
+          hno_ign hk_loop hk_confl ?_
         refine @pack_wstk2_only hMem h ctx vs vs_w wstkPtr R _ ?pk2 ?pk1 hwstk
           (fun a ha => hpres a (by simpa using ha)) st.q.toNat (st.q.toNat + 1) w0 cref
           ?hp2 ?hp1 hws_eq ?hm

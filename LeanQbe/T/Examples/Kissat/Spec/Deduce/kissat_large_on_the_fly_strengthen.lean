@@ -50,6 +50,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Reduce
         OtfsLargeHdrPres h h' → OtfsLargeOk h' vs' →
         DeduceCutCoreInvW F0 F_cur idx_u h' vs' →
         arenaClauseRefs h' arena' = arenaClauseRefs h vs.arena →
+        gu'[23]? = vs.glue_used[23]? →
         SparseWatchLargePairs0 h' vs' →
         (∀ r ∈ arenaClauseRefs h vs.arena, r ≠ cref.toNat →
           arenaClauseGarb arena' r = arenaClauseGarb vs.arena r) →

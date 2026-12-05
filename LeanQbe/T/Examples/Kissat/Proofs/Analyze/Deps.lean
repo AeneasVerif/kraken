@@ -209,7 +209,7 @@ public structure Deduce1uipPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : B
   ret_cases : r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64
   cur_vars_eq : h'.cur_vars = h.cur_vars
   fuel_eq : h'.fuel = h.fuel
-  work_stk2_eq : vs'.work_stk2 = vs.work_stk2
+  glue_used23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
   on_20 : r = 20#64 → F0.Unsat ∧ AnalyzeOtfsInvW F0 F_cur hp h' ext' vs' ∧
     h'.cur_level.toNat ≤ h.cur_level.toNat ∧ h'.dense_mode = h.dense_mode
   on_0 : r = 0#64 → AnalyzeOtfsInvW F0 F_cur hp h' ext' vs'
@@ -512,6 +512,18 @@ public structure FailedLitPostRel
         AnalyzePost F0 F_cur hp h h' ext' vs vs' r →
         (AnalyzeMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m'
 
+@[expose] public def analyzeCoreCallSpecWith
+    (F : BitVec 64 → FullHdr → Mem 64 → Prop) : Spec [i64] [i64] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (ext : List (BitVec 64))
+      (vs : ArrVals) (R : Mem 64 → Prop),
+      AnalyzePre F0 F_cur hp h ext vs ∧
+      0 < h.cur_level.toNat ∧
+      (AnalyzeMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
+      ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
+        AnalyzePost F0 F_cur hp h h' ext' vs vs' r →
+        (AnalyzeMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m'
+
 @[expose] public def acOneLitSpecWith
     (F : BitVec 64 → FullHdr → Mem 64 → Prop) : Spec [i64] [i64] :=
   fun (hp, ()) m Q _ =>
@@ -522,7 +534,7 @@ public structure FailedLitPostRel
       (AnalyzeMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         h.CfgEq h' → (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
-        h'.cur_vars = h.cur_vars → h'.fuel = h.fuel → vs'.work_stk2 = vs.work_stk2 →
+        h'.cur_vars = h.cur_vars → h'.fuel = h.fuel → vs'.glue_used[23]? = vs.glue_used[23]? →
         (r = 20#64 → F0.Unsat ∧ AnalyzeOtfsInvW F0 F_cur hp h' ext vs' ∧
           h'.cur_level.toNat ≤ h.cur_level.toNat ∧ h'.dense_mode = h.dense_mode) →
         (r = 1#64 → AnalyzeSparseInvW F0 F_cur hp h' ext vs' ∧
@@ -555,7 +567,7 @@ public structure FailedLitPostRel
       (AnalyzeMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
       ∀ (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         RestoreBumpHdrFrame h h' → h'.min_clr_len = h.min_clr_len →
-        vs'.work_stk2 = vs.work_stk2 →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         vs'.arena = vs.arena → vs'.watch_vec = vs.watch_vec → vs'.watch_stk = vs.watch_stk →
         AnalyzeCutInvW F0 F_cur cut hp h' ext' vs' →
         LearnConflictOkCut F_cur cut h' vs' →
@@ -569,7 +581,7 @@ public structure FailedLitPostRel
       AnalyzeCutInvW F0 F_cur cut hp h ext vs ∧ LearnConflictOkCut F_cur cut h vs ∧
       (AnalyzeMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
       ∀ (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
-        RestoreBumpHdrFrame h h' → vs'.work_stk2 = vs.work_stk2 →
+        RestoreBumpHdrFrame h h' → vs'.glue_used[23]? = vs.glue_used[23]? →
         vs'.arena = vs.arena → vs'.watch_vec = vs.watch_vec → vs'.watch_stk = vs.watch_stk →
         AnalyzeCutInvW F0 F_cur cut hp h' ext' vs' →
         LearnConflictOkCut F_cur cut h' vs' →
@@ -585,7 +597,7 @@ public structure FailedLitPostRel
       ∀ (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         RestoreBumpHdrFrame h h' →
         vs'.values = vs.values → vs'.level = vs.level → vs'.tmp_lits = vs.tmp_lits →
-        vs'.work_stk2 = vs.work_stk2 →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         AnalyzeOtfsInvW F0 F_cur hp h' ext' vs' →
         (h.probing = 0#64 → h'.min_clr_len.toNat ≤ h.cur_vars.toNat ∧
           ∀ k < h'.min_clr_len.toNat, (vs'.work_stk1[k]?.getD 0#32).toNat < h.cur_vars.toNat) →
@@ -601,7 +613,7 @@ public structure FailedLitPostRel
       ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         RestoreBumpHdrFrame h h' → h'.min_clr_len = h.min_clr_len →
         vs'.values = vs.values → vs'.level = vs.level → vs'.tmp_lits = vs.tmp_lits →
-        vs'.work_stk1 = vs.work_stk1 → vs'.work_stk2 = vs.work_stk2 →
+        vs'.work_stk1 = vs.work_stk1 → vs'.glue_used[23]? = vs.glue_used[23]? →
         AnalyzeOtfsInvW F0 F_cur args.1 h' ext vs' →
         (AnalyzeMem args.1 h' ext vs' ⋆ F args.1 h' ⋆ R) m' → Q () m'
 
@@ -626,7 +638,7 @@ public structure FailedLitPostRel
         h.CfgEq h' → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
         h'.cur_vars = h.cur_vars → h'.fuel.toNat ≤ h.fuel.toNat →
         h'.probing = h.probing → h'.min_clr_len = h.min_clr_len →
-        vs'.work_stk1 = vs.work_stk1 → vs'.work_stk2 = vs.work_stk2 →
+        vs'.work_stk1 = vs.work_stk1 → vs'.glue_used[23]? = vs.glue_used[23]? →
         (r = 20#64 → F0.Unsat ∧ AnalyzeSparseInvW F0 F_cur hp h' ext' vs' ∧
           h'.cur_level.toNat < h.cur_level.toNat) →
         (r = 0#64 → AnalyzeSparseInvW F0 F_cur hp h' ext' vs') →
@@ -646,7 +658,7 @@ public structure FailedLitPostRel
       (AnalyzeMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
       ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         RestoreBumpHdrFrame h h' → h'.min_clr_len = h.min_clr_len →
-        vs'.work_stk2 = vs.work_stk2 →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         AnalyzeSparseInvW F0 F_cur hp h' ext vs' →
         (AnalyzeMem hp h' ext vs' ⋆ F hp h' ⋆ R) m' → Q () m'
 
@@ -965,14 +977,18 @@ public theorem analyzeSpec_le_framed :
   exact hQ r h' ext' vs' m' hpst (by simpa only [analyzeEmpFrame, sep_emp] using hm')
 
 public theorem analyzeCoreSpec_le_framed :
-    Spec.Analyze.analyzeCoreSpec.Le (analyzeCallSpecWith analyzeEmpFrame) :=
-  analyzeSpec_le_framed
+    Spec.Analyze.analyzeCoreSpec.Le (analyzeCoreCallSpecWith analyzeEmpFrame) := by
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, hpre, hpos, hm, hQ⟩
+  refine ⟨F0, F_cur, h, ext, vs, R, hpre, hpos, by simpa only [analyzeEmpFrame, sep_emp] using hm,
+    ?_⟩
+  intro r h' ext' vs' m' hpst hm'
+  exact hQ r h' ext' vs' m' hpst (by simpa only [analyzeEmpFrame, sep_emp] using hm')
 
 public theorem acAnalyzeCoreSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     (hF : ∀ hp h h', h.CfgEq h' → h'.cur_vars = h.cur_vars → F hp h = F hp h') :
-    (analyzeCallSpecWith F).Le Spec.Analyze.analyzeCoreSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, hpre, hm, hQ⟩
-  refine ⟨F0, F_cur, h, ext, vs, F hp h ⋆ R, hpre, by simpa only [sep_assoc] using hm, ?_⟩
+    (analyzeCoreCallSpecWith F).Le Spec.Analyze.analyzeCoreSpec := by
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, ext, vs, R, hpre, hpos, hm, hQ⟩
+  refine ⟨F0, F_cur, h, ext, vs, F hp h ⋆ R, hpre, hpos, by simpa only [sep_assoc] using hm, ?_⟩
   intro r h' ext' vs' m' hpst hm'
   refine hQ r h' ext' vs' m' hpst ?_
   rw [← hF hp h h' hpst.cfg_eq hpst.cur_vars_eq]

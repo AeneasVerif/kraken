@@ -13,6 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact
 public import LeanQbe.T.Examples.Kissat.Spec.Config.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
+public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.InvHelpers
 import LeanQbe.T.Logic.MemLemmas
 
@@ -59,18 +60,20 @@ private theorem core_set_red {F0 : CNF Nat} {F_cur : List (List Nat)}
     (rr : List (BitVec 32)) : ReduceSparseCoreInvW F0 F_cur h (vs.set .red_refs rr) :=
   ⟨hc.ext_sound, hc.inconsistent_sound, hc.dense_zero, hc.arena, hc.arena_nodup, hc.watches,
    hc.last_learned, hc.cur_level_le, hc.trail_lits_lt, hc.trail_vars_nodup, hc.vals_domain,
-   hc.vals_true_iff, hc.vals_false_iff, hc.lvl_le, hc.dec_earliest, hc.levels_inhabited,
-   hc.level0_sound, hc.trail_pos_inv, hc.level0_rsn_none, hc.frame_trail_lt,
-   hc.frame_trail_mono, hc.frame_trail_before_lt, hc.reason_inv, hc.reason_lit_mem⟩
+   hc.vals_neg_iff, hc.trail_vals_true, hc.vals_pos_on_trail, hc.vals_lvl_le, hc.dec_earliest,
+   hc.levels_inhabited, hc.vals_level0_sound, hc.trail_pos_inv, hc.vals_level0_rsn_none,
+   hc.frame_trail_lt, hc.frame_trail_mono, hc.frame_trail_before_lt, hc.reason_inv,
+   hc.reason_lit_mem⟩
 
 private theorem core_set_scratch {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hc : ReduceSparseCoreInvW F0 F_cur h vs)
     (sb : List (BitVec 32)) : ReduceSparseCoreInvW F0 F_cur h (vs.set .scratch_buf sb) :=
   ⟨hc.ext_sound, hc.inconsistent_sound, hc.dense_zero, hc.arena, hc.arena_nodup, hc.watches,
    hc.last_learned, hc.cur_level_le, hc.trail_lits_lt, hc.trail_vars_nodup, hc.vals_domain,
-   hc.vals_true_iff, hc.vals_false_iff, hc.lvl_le, hc.dec_earliest, hc.levels_inhabited,
-   hc.level0_sound, hc.trail_pos_inv, hc.level0_rsn_none, hc.frame_trail_lt,
-   hc.frame_trail_mono, hc.frame_trail_before_lt, hc.reason_inv, hc.reason_lit_mem⟩
+   hc.vals_neg_iff, hc.trail_vals_true, hc.vals_pos_on_trail, hc.vals_lvl_le, hc.dec_earliest,
+   hc.levels_inhabited, hc.vals_level0_sound, hc.trail_pos_inv, hc.vals_level0_rsn_none,
+   hc.frame_trail_lt, hc.frame_trail_mono, hc.frame_trail_before_lt, hc.reason_inv,
+   hc.reason_lit_mem⟩
 
 /-- Exact splitting of `Eq (h.At hp)` exposing `cell64 (hp + 560#64) h.switched` for
 `Spec.Config.wmSetSpec` (`init = false`). -/
@@ -147,10 +150,10 @@ private theorem purgeMem_merge {hp : BitVec 64} {h h' : FullHdr} {ext' : List (B
 private theorem reduceMem_carve {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     (sub : List ArrayFieldTag) (hsub : sub ⊆ reduceArrays) (hnd : sub.Nodup)
-    (hm : (ReduceMem hp h ext vs ⋆ R) m) :
+    (hm : (RedWorkMem hp h ext vs ⋆ R) m) :
     ((Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext) ⋆ ArrSet h sub vs ⋆
       (ArrSet h (reduceArrays.filter (· ∉ sub)) vs ⋆ R)) m := by
-  unfold ReduceMem at hm
+  unfold RedWorkMem at hm
   exact arrSet_carve_mem hsub reduceArrays_nodup hnd (sep_eq_mp (by ac_rfl) hm)
 
 private theorem reduceMem_merge {hp : BitVec 64} {h h' : FullHdr} {ext' : List (BitVec 64)}
@@ -159,9 +162,9 @@ private theorem reduceMem_merge {hp : BitVec 64} {h h' : FullHdr} {ext' : List (
     (hcfg : h.CfgEq h') (hun : ∀ a, a ∉ sub → vs' a = vs a)
     (hm' : ((Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext') ⋆ ArrSet h' sub vs' ⋆
       (ArrSet h (reduceArrays.filter (· ∉ sub)) vs ⋆ R)) m') :
-    (ReduceMem hp h' ext' vs' ⋆ R) m' := by
+    (RedWorkMem hp h' ext' vs' ⋆ R) m' := by
   have h1 := arrSet_merge_mem hsub reduceArrays_nodup hnd hcfg hun hm'
-  unfold ReduceMem; exact sep_eq_mp (by ac_rfl) h1
+  unfold RedWorkMem; exact sep_eq_mp (by ac_rfl) h1
 
 public theorem reducePurgeMem_extract_arena {hp : BitVec 64} {h : FullHdr}
     {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -198,12 +201,12 @@ public theorem reducePurgeMem_insert_arena {hp : BitVec 64} {h h' : FullHdr}
 
 public theorem reduceMem_extract_arena_red {hp : BitVec 64} {h : FullHdr}
     {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (ReduceMem hp h ext vs ⋆ R) m) :
+    (hm : (RedWorkMem hp h ext vs ⋆ R) m) :
     (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
       array (t := i32) h.red_refs vs.red_refs ⋆
       (array64 (hp - 2304#64) ext ⋆
         ArrSet h (reduceArrays.filter (· ∉ [.arena, .red_refs])) vs ⋆ R)) m := by
-  unfold ReduceMem at hm
+  unfold RedWorkMem at hm
   rw [ArrSet.carve [.arena, .red_refs] (by decide) reduceArrays_nodup (by decide)] at hm
   simp only [ArrSet.cons, ArrSet.nil, sep_emp, arrAtom] at hm
   exact sep_eq_mp (by ac_rfl) hm
@@ -215,7 +218,7 @@ public theorem reduceMem_insert_arena_red {hp : BitVec 64} {h h' : FullHdr}
       array (t := i32) h.red_refs rr' ⋆
       (array64 (hp - 2304#64) ext ⋆
         ArrSet h (reduceArrays.filter (· ∉ [.arena, .red_refs])) vs ⋆ R)) m') :
-    (ReduceMem hp h' ext ((vs.set .arena ar').set .red_refs rr') ⋆ R) m' := by
+    (RedWorkMem hp h' ext ((vs.set .arena ar').set .red_refs rr') ⋆ R) m' := by
   have har_ptr : h'.arena = h.arena := congrArg FullHdrCfg.arena hcfg
   have hrr_ptr : h'.red_refs = h.red_refs := congrArg FullHdrCfg.red_refs hcfg
   let vs' := (vs.set .arena ar').set .red_refs rr'
@@ -228,7 +231,7 @@ public theorem reduceMem_insert_arena_red {hp : BitVec 64} {h h' : FullHdr}
       dsimp only [vs']
       cases a <;> first | exact absurd rfl ha.2.1 | exact absurd rfl ha.2.2 | rfl).symm
   rw [← har_ptr, ← hrr_ptr, hrem] at hm'
-  unfold ReduceMem
+  unfold RedWorkMem
   rw [ArrSet.carve [.arena, .red_refs] (by decide) reduceArrays_nodup (by decide)]
   simp only [ArrSet.cons, ArrSet.nil, sep_emp, arrAtom]
   have har' : vs'.arena = ar' := rfl
@@ -258,7 +261,8 @@ public theorem propSearchLengths_of_purge {h : FullHdr} {vs : ArrVals}
     reason_len := hl.reason_len, trail_len := hl.trail_len, trail_pos_len := hl.trail_pos_len
     watch_vec_len := hl.watch_vec_len, arena_len_arr := hl.arena_len_arr
     watch_stk_len := hl.watch_stk_len, phases_len := hl.phases_len
-    wsort_len := hl.wsort_len, delayed_len_arr := hl.delayed_len_arr }
+    wsort_len := hl.wsort_len, delayed_len_arr := hl.delayed_len_arr
+    glue_used_len := hl.glue_used_len }
 
 public theorem sparseCollectLengths_of_purge {h : FullHdr} {vs : ArrVals}
     (hl : ReducePurgeLengthsOk h vs) : SparseCollectLengthsOk h vs :=
@@ -269,8 +273,12 @@ public theorem sparseCollectLengths_of_purge {h : FullHdr} {vs : ArrVals}
     trail_end_le := hl.trail_end_le, propagated_le := hl.propagated_le
     values_len := hl.values_len, flags_len := hl.flags_len, level_len := hl.level_len
     reason_len := hl.reason_len, trail_len := hl.trail_len, trail_pos_len := hl.trail_pos_len
+    frame_trail_len := hl.frame_trail_len
     watch_vec_len := hl.watch_vec_len, arena_len_arr := hl.arena_len_arr
     watch_stk_len := hl.watch_stk_len, phases_len := hl.phases_len
+    phases_target_len := hl.phases_target_len, phases_best_len := hl.phases_best_len
+    q_prev_len := hl.q_prev_len, q_next_len := hl.q_next_len, q_stamp_len := hl.q_stamp_len
+    heap_len_arr := hl.heap_len_arr, pos_len := hl.pos_len, score_len := hl.score_len
     wsort_len := hl.wsort_len, last_learned_len := hl.last_learned_len
     scratch_buf_len := hl.scratch_buf_len }
 
@@ -307,11 +315,20 @@ public theorem purgeLengths_of_backtrack {h h' : FullHdr} {vs vs' : ArrVals}
         exact hl.phases_len
       phases_target_len := hbl.phases_target_len, phases_best_len := hbl.phases_best_len
       heap_len_arr := hbl.heap_len_arr, pos_len := hbl.pos_len
+      q_prev_len := by
+        rw [show vs'.q_prev = vs.q_prev from hun .q_prev (by decide), hmx]
+        exact hl.q_prev_len
+      q_next_len := by
+        rw [show vs'.q_next = vs.q_next from hun .q_next (by decide), hmx]
+        exact hl.q_next_len
       q_stamp_len := hbl.q_stamp_len
       wsort_len := by
         rw [show vs'.wsort = vs.wsort from hun .wsort (by decide), hmx]
         exact hl.wsort_len
       score_len := hbl.score_len
+      glue_used_len := by
+        rw [show vs'.glue_used = vs.glue_used from hun .glue_used (by decide)]
+        exact hl.glue_used_len
       last_learned_len := by
         rw [show vs'.last_learned = vs.last_learned from hun .last_learned (by decide)]
         exact hl.last_learned_len
@@ -354,6 +371,12 @@ public theorem purgeLengths_of_propSearch {h h' : FullHdr} {vs vs' : ArrVals}
       pos_len := by
         rw [show vs'.pos = vs.pos from hun .pos (by decide), hmx]
         exact hl.pos_len
+      q_prev_len := by
+        rw [show vs'.q_prev = vs.q_prev from hun .q_prev (by decide), hmx]
+        exact hl.q_prev_len
+      q_next_len := by
+        rw [show vs'.q_next = vs.q_next from hun .q_next (by decide), hmx]
+        exact hl.q_next_len
       q_stamp_len := by
         rw [show vs'.q_stamp = vs.q_stamp from hun .q_stamp (by decide), hmx]
         exact hl.q_stamp_len
@@ -361,6 +384,7 @@ public theorem purgeLengths_of_propSearch {h h' : FullHdr} {vs vs' : ArrVals}
       score_len := by
         rw [show vs'.score = vs.score from hun .score (by decide), hmx]
         exact hl.score_len
+      glue_used_len := hpl.glue_used_len
       last_learned_len := by
         rw [show vs'.last_learned = vs.last_learned from hun .last_learned (by decide)]
         exact hl.last_learned_len
@@ -373,7 +397,6 @@ public theorem purgeLengths_of_sparseCollect {h h' : FullHdr} {vs vs' : ArrVals}
     (hl : ReducePurgeLengthsOk h vs) (hcfg : h.CfgEq h')
     (hsl : SparseCollectLengthsOk h' vs') (hun : ∀ a, a ∉ sparseCollectArrays → vs' a = vs a) :
     ReducePurgeLengthsOk h' vs' := by
-  have hmx : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
   have hdc : h'.delayed_cap = h.delayed_cap := congrArg FullHdrCfg.delayed_cap hcfg
   exact
     { max_vars_lt := hsl.max_vars_lt, arena_cap_lt := hsl.arena_cap_lt
@@ -383,31 +406,16 @@ public theorem purgeLengths_of_sparseCollect {h h' : FullHdr} {vs vs' : ArrVals}
       trail_end_le := hsl.trail_end_le, propagated_le := hsl.propagated_le
       values_len := hsl.values_len, flags_len := hsl.flags_len, level_len := hsl.level_len
       reason_len := hsl.reason_len, trail_len := hsl.trail_len
-      trail_pos_len := hsl.trail_pos_len
-      frame_trail_len := by
-        rw [show vs'.frame_trail = vs.frame_trail from hun .frame_trail (by decide), hmx]
-        exact hl.frame_trail_len
+      trail_pos_len := hsl.trail_pos_len, frame_trail_len := hsl.frame_trail_len
       watch_vec_len := hsl.watch_vec_len, arena_len_arr := hsl.arena_len_arr
       watch_stk_len := hsl.watch_stk_len, phases_len := hsl.phases_len
-      phases_target_len := by
-        rw [show vs'.phases_target = vs.phases_target from hun .phases_target (by decide), hmx]
-        exact hl.phases_target_len
-      phases_best_len := by
-        rw [show vs'.phases_best = vs.phases_best from hun .phases_best (by decide), hmx]
-        exact hl.phases_best_len
-      heap_len_arr := by
-        rw [show vs'.heap = vs.heap from hun .heap (by decide), hmx]
-        exact hl.heap_len_arr
-      pos_len := by
-        rw [show vs'.pos = vs.pos from hun .pos (by decide), hmx]
-        exact hl.pos_len
-      q_stamp_len := by
-        rw [show vs'.q_stamp = vs.q_stamp from hun .q_stamp (by decide), hmx]
-        exact hl.q_stamp_len
-      wsort_len := hsl.wsort_len
-      score_len := by
-        rw [show vs'.score = vs.score from hun .score (by decide), hmx]
-        exact hl.score_len
+      phases_target_len := hsl.phases_target_len, phases_best_len := hsl.phases_best_len
+      heap_len_arr := hsl.heap_len_arr, pos_len := hsl.pos_len
+      q_prev_len := hsl.q_prev_len, q_next_len := hsl.q_next_len
+      q_stamp_len := hsl.q_stamp_len, wsort_len := hsl.wsort_len, score_len := hsl.score_len
+      glue_used_len := by
+        rw [show vs'.glue_used = vs.glue_used from hun .glue_used (by decide)]
+        exact hl.glue_used_len
       last_learned_len := hsl.last_learned_len
       delayed_len_arr := by
         rw [show vs'.delayed = vs.delayed from hun .delayed (by decide), hdc]
@@ -437,12 +445,6 @@ public theorem reduceLengths_of_purge_sub {h h' : FullHdr} {vs vs' : ArrVals}
       walk_best_len := by
         rw [show vs'.walk_best = vs.walk_best from hun .walk_best (by decide), hmx]
         exact hl.walk_best_len
-      q_prev_len := by
-        rw [show vs'.q_prev = vs.q_prev from hun .q_prev (by decide), hmx]
-        exact hl.q_prev_len
-      q_next_len := by
-        rw [show vs'.q_next = vs.q_next from hun .q_next (by decide), hmx]
-        exact hl.q_next_len
       work_stk1_len := by
         rw [show vs'.work_stk1 = vs.work_stk1 from hun .work_stk1 (by decide), hmx]
         exact hl.work_stk1_len
@@ -500,6 +502,7 @@ public structure PurgeSt (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 6
   min_clr_len_eq : h.min_clr_len = h0.min_clr_len
   extend_len_eq : h.extend_len = h0.extend_len
   trail_pres : ReduceTrailPres h0 h vs0 vs
+  glue_used23_eq : vs.glue_used[23]? = vs0.glue_used[23]?
   mem : (ReducePurgeMem hp h ext vs ⋆ R) m
 
 public theorem purgeSt_refl {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
@@ -507,7 +510,7 @@ public theorem purgeSt_refl {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVe
     (hinv : ReducePurgeInvW F0 F_cur hp h0 ext0 vs0) (hm : (ReducePurgeMem hp h0 ext0 vs0 ⋆ R) m) :
     PurgeSt F0 F_cur hp h0 vs0 R h0 ext0 vs0 m :=
   ⟨rfl, hinv, Nat.le_refl _, Nat.le_refl _, rfl, rfl, rfl, rfl, rfl,
-   fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, hm⟩
+   fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, hm⟩
 
 public theorem purgeSt_toPost {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h0 h : FullHdr} {ext : List (BitVec 64)} {vs0 vs : ArrVals} {R : Mem 64 → Prop}
@@ -517,7 +520,8 @@ public theorem purgeSt_toPost {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : Bit
     (hoom : r = 1#64 → h0.oom = 0#64 → h.oom = 0#64) :
     ReducePurgePost F0 F_cur hp h0 h ext vs0 vs r :=
   ⟨hst.cfg_eq, hst.invW, hr, hu, hst.cur_level_le, hst.fuel_le, hst.cur_vars_eq,
-   hst.tmp_len_eq, hst.probing_eq, hst.min_clr_len_eq, hst.extend_len_eq, hoom, hst.trail_pres⟩
+   hst.tmp_len_eq, hst.probing_eq, hst.min_clr_len_eq, hst.extend_len_eq, hoom, hst.trail_pres,
+   hst.glue_used23_eq⟩
 
 public theorem purgeSt_with_unflushed {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h0 h : FullHdr} {ext : List (BitVec 64)} {vs0 vs : ArrVals} {R : Mem 64 → Prop}
@@ -535,7 +539,7 @@ public theorem purgeSt_with_unflushed {F0 : CNF Nat} {F_cur : List (List Nat)} {
      fun hpos => by
        dsimp only [ReduceTrailPres, FullHdr.set_unflushed] at hpos ⊢
        exact hst.trail_pres hpos,
-     hm'⟩
+     hst.glue_used23_eq, hm'⟩
 
 public theorem purgeSt_mark_garb {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h0 h : FullHdr} {ext : List (BitVec 64)} {vs0 vs : ArrVals} {R : Mem 64 → Prop}
@@ -564,7 +568,7 @@ public theorem purgeSt_mark_garb {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : 
       fun hpos => by
         dsimp only [ReduceTrailPres, h', vs', FullHdr.set_arena_garbage, ArrVals.set] at hpos ⊢
         exact hst.trail_pres hpos,
-      hm'⟩,
+      hst.glue_used23_eq, hm'⟩,
      fun idx hidx => hmrk1 idx hidx,
      by unfold arenaClauseRefs; exact hrefs⟩
 
@@ -606,7 +610,9 @@ public theorem purge_call_backtrack0 {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
      hpst.fuel_eq ▸ hst.fuel_le, hpst.cur_vars_eq.trans hst.cur_vars_eq,
      hpst.tmp_len_eq.trans hst.tmp_len_eq, hpst.probing_eq.trans hst.probing_eq,
      hpst.min_clr_len_eq.trans hst.min_clr_len_eq, hpst.extend_len_eq.trans hst.extend_len_eq,
-     fun hpos => by rw [hcl0] at hpos; simp at hpos, hm_back⟩
+     fun hpos => by rw [hcl0] at hpos; simp at hpos,
+     (congrArg (·[23]?) (hpst.unowned_eq .glue_used (by decide))).trans hst.glue_used23_eq,
+     hm_back⟩
   exact hcont h' vs' m' hst' hcl0 hpst.oom_eq
 
 public theorem purge_call_propagate0 {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -644,7 +650,8 @@ public theorem purge_call_propagate0 {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
      Nat.le_trans hpst.fuel_le hst.fuel_le, hpst.cur_vars_eq.trans hst.cur_vars_eq,
      hpst.tmp_len_eq.trans hst.tmp_len_eq, hpst.probing_eq.trans hst.probing_eq,
      hpst.min_clr_len_eq.trans hst.min_clr_len_eq, hpst.extend_len_eq.trans hst.extend_len_eq,
-     fun hpos => by rw [hcl0'] at hpos; simp at hpos, hm_back⟩
+     fun hpos => by rw [hcl0'] at hpos; simp at hpos,
+     hpst.glue_used23_eq.trans hst.glue_used23_eq, hm_back⟩
   exact hcont r h' ext' vs' m' hst' hcl0' hpst.trail_end_ge hpst.ret_cases
     (fun hr0 => (hpst.on_0 hr0).2) (fun hr1 => hpst.on_1_root hr1 hcl0)
 
@@ -687,8 +694,51 @@ public theorem purge_call_mark_reasons {Γ : Env} {F0 : CNF Nat} {F_cur : List (
     ⟨hst.cfg_eq,
      ⟨hst.invW.m6, reducePurgeLengthsOk_set_arena hst.invW.lengths hlen', hc'⟩,
      hst.cur_level_le, hst.fuel_le, hst.cur_vars_eq, hst.tmp_len_eq, hst.probing_eq,
-     hst.min_clr_len_eq, hst.extend_len_eq, hst.trail_pres, hm_back⟩
+     hst.min_clr_len_eq, hst.extend_len_eq, hst.trail_pres, hst.glue_used23_eq, hm_back⟩
   exact hcont vs' m' hst' hmrk'
+
+public theorem purge_call_dec_clause_count {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h0 h : FullHdr} {ext : List (BitVec 64)} {vs0 vs : ArrVals}
+    {R : Mem 64 → Prop} {m : Mem 64} {hdr32 : BitVec 32} {rs : List Ty} {Q : Post rs}
+    {X : XPost} {k : Tup Val [] → Expr Val Cont rs}
+    (hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec)
+    (hst : PurgeSt F0 F_cur hp h0 vs0 R h ext vs m) (hmrk : ReasonsMarked h vs)
+    (hcont : ∀ h' m',
+      PurgeSt F0 F_cur hp h0 vs0 R h' ext vs m' → ReasonsMarked h' vs →
+      arenaClauseRefs h' vs.arena = arenaClauseRefs h vs.arena →
+      h'.arena = h.arena → h'.arena_len = h.arena_len → h'.tier1 = h.tier1 →
+      h'.arena_garbage = h.arena_garbage → h'.oom = h.oom → wp Γ Q X (k ()) m') :
+    wp Γ Q X (Expr.call (as := [i64, i32]) (bs := []) "kissat_dec_clause_count"
+      (Arg.var hp, Arg.var hdr32, ()) k) m := by
+  refine wp_call_of_spec _ _ (hDec _ _ _ _ ?_)
+  have hm_carve := hst.mem
+  unfold ReducePurgeMem at hm_carve
+  refine ⟨h, array64 (hp - 2304#64) ext ⋆ ArrSet h reducePurgeArrays vs ⋆ R,
+    sep_eq_mp (by ac_rfl) hm_carve,
+    fun h' m' hcfg hcv hte hpr hcl hal hwl hfu hoom htl hpb hmcl hel hdm hinc _ ht1 _
+        hag _ _ hm' => ?_⟩
+  dsimp only [Arg.val] at hm'
+  have har_ptr : h'.arena = h.arena := congrArg FullHdrCfg.arena hcfg
+  have hm_back : (ReducePurgeMem hp h' ext vs ⋆ R) m' := by
+    unfold ReducePurgeMem
+    rw [← ArrSet.congr_hdr hcfg]
+    exact sep_eq_mp (by ac_rfl) hm'
+  have hst' : PurgeSt F0 F_cur hp h0 vs0 R h' ext vs m' :=
+    ⟨hst.cfg_eq.trans hcfg,
+     ⟨hst.invW.m6,
+      reducePurgeLengthsOk_with_hdr hst.invW.lengths hcfg hcv hal hwl hte hpr,
+      reduceSparseCoreInvW_with_hdr hst.invW.core hcv hal hwl hte hcl hinc hdm hoom⟩,
+     hcl ▸ hst.cur_level_le, hfu ▸ hst.fuel_le, hcv.trans hst.cur_vars_eq,
+     htl.trans hst.tmp_len_eq, hpb.trans hst.probing_eq, hmcl.trans hst.min_clr_len_eq,
+     hel.trans hst.extend_len_eq,
+     fun hpos => by
+       rw [hcl, hte]; exact hst.trail_pres (hcl ▸ hpos),
+     hst.glue_used23_eq, hm_back⟩
+  have hmrk' : ReasonsMarked h' vs := by
+    intro idx hidx; rw [hte] at hidx; exact hmrk idx hidx
+  have hrefs' : arenaClauseRefs h' vs.arena = arenaClauseRefs h vs.arena := by
+    unfold arenaClauseRefs; rw [hal]
+  exact hcont h' m' hst' hmrk' hrefs' har_ptr hal ht1 hag hoom
 
 public theorem purge_call_sparse_collect {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h0 h : FullHdr} {ext : List (BitVec 64)} {vs0 vs : ArrVals}
@@ -701,7 +751,8 @@ public theorem purge_call_sparse_collect {Γ : Env} {F0 : CNF Nat} {F_cur : List
       PurgeSt F0 F_cur hp h0 vs0 R h' ext vs' m' →
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) →
       (r = 0#64 ∨ r = 1#64 → h'.oom = 0#64) →
-      (r = 1#64 → h'.cur_level = 0#64 ∧ h.trail_end.toNat < h'.trail_end.toNat) →
+      (r = 1#64 → h'.cur_level = 0#64 ∧
+        (h.cur_level = 0#64 → h.trail_end.toNat < h'.trail_end.toNat)) →
       (r = 2#64 → F0.Unsat) → wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (Expr.call (as := [i64]) (bs := [i64]) "kissat_sparse_collect"
       (Arg.var hp, ()) k) m := by
@@ -719,23 +770,23 @@ public theorem purge_call_sparse_collect {Γ : Env} {F0 : CNF Nat} {F_cur : List
       hpst.cfg_eq hpst.unowned_eq (sep_eq_mp (by ac_rfl) hm')
   have htr' : ReduceTrailPres h0 h' vs0 vs' := by
     intro hpos
-    have hpos0 : 0 < h.cur_level.toNat := hpst.cur_level_eq ▸ hpos
-    obtain ⟨_, _, hv, hl, ht, htp, hte⟩ := hpst.pos_level hpos0
+    obtain ⟨hc1, _, _, hv, hl, ht, htp, hte⟩ := hpst.pos_level hpos
+    have hpos0 : 0 < h.cur_level.toNat := hc1 ▸ hpos
     obtain ⟨hc0, hv0, hl0, ht0, htp0, hte0⟩ := hst.trail_pres hpos0
-    exact ⟨hpst.cur_level_eq.trans hc0, hv.trans hv0, hl.trans hl0, ht.trans ht0,
+    exact ⟨hc1.trans hc0, hv.trans hv0, hl.trans hl0, ht.trans ht0,
       htp.trans htp0, hte.trans hte0⟩
   have hst' : PurgeSt F0 F_cur hp h0 vs0 R h' ext vs' m' :=
     ⟨hst.cfg_eq.trans hpst.cfg_eq,
      ⟨hst.invW.m6,
       purgeLengths_of_sparseCollect hst.invW.lengths hpst.cfg_eq hpst.lengths hpst.unowned_eq,
       hpst.core⟩,
-     hpst.cur_level_eq ▸ hst.cur_level_le, hpst.fuel_eq ▸ hst.fuel_le,
+     Nat.le_trans hpst.cur_level_eq hst.cur_level_le, hpst.fuel_eq ▸ hst.fuel_le,
      hpst.cur_vars_eq.trans hst.cur_vars_eq, hpst.tmp_len_eq.trans hst.tmp_len_eq,
      hpst.probing_eq.trans hst.probing_eq, hpst.min_clr_len_eq.trans hst.min_clr_len_eq,
-     hpst.extend_len_eq.trans hst.extend_len_eq, htr', hm_back⟩
-  exact hcont r h' vs' m' hst' hpst.ret_cases hpst.oom_zero
-    (fun hr1 => ⟨hpst.cur_level_eq.trans (hpst.on_1 hr1).1, (hpst.on_1 hr1).2⟩)
-    (fun hr2 => (hpst.on_2 hr2).2)
+     hpst.extend_len_eq.trans hst.extend_len_eq, htr',
+     (congrArg (·[23]?) (hpst.unowned_eq .glue_used (by decide))).trans hst.glue_used23_eq,
+     hm_back⟩
+  exact hcont r h' vs' m' hst' hpst.ret_cases hpst.oom_zero hpst.on_1 hpst.on_2
 
 /-! ## 4. `RedSt` & `RedEndSt` State Packages & Callee Wrappers (`kissat_reduce`) -/
 
@@ -757,14 +808,15 @@ public structure RedSt (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
   frame_dec_eq : vs.frame_dec = vs0.frame_dec
   extend_stk_eq : vs.extend_stk = vs0.extend_stk
   trail_pres : ReduceTrailPres h0 h vs0 vs
-  mem : (ReduceMem hp h ext vs ⋆ R) m
+  glue_used23_eq : vs.glue_used[23]? = vs0.glue_used[23]?
+  mem : (RedWorkMem hp h ext vs ⋆ R) m
 
 public theorem redSt_refl {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h0 : FullHdr} {ext0 : List (BitVec 64)} {vs0 : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
-    (hinv : ReduceInvW F0 F_cur hp h0 ext0 vs0) (hm : (ReduceMem hp h0 ext0 vs0 ⋆ R) m) :
+    (hinv : ReduceInvW F0 F_cur hp h0 ext0 vs0) (hm : (RedWorkMem hp h0 ext0 vs0 ⋆ R) m) :
     RedSt F0 F_cur hp h0 vs0 R h0 ext0 vs0 m :=
   ⟨rfl, hinv, Nat.le_refl _, Nat.le_refl _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-   fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, hm⟩
+   fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, hm⟩
 
 public theorem redSt_toForcePost {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h0 h : FullHdr} {ext : List (BitVec 64)} {vs0 vs : ArrVals} {R : Mem 64 → Prop}
@@ -774,7 +826,7 @@ public theorem redSt_toForcePost {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : 
     ReduceForcePost F0 F_cur hp h0 h ext vs0 vs r :=
   ⟨hst.cfg_eq, hst.invW, hst.cur_level_le, hst.cur_vars_eq, hst.tmp_len_eq, hst.probing_eq,
    hst.min_clr_len_eq, hst.extend_len_eq, hst.work_stk1_eq, hst.work_stk2_eq, hst.frame_dec_eq,
-   hst.extend_stk_eq, hoom, hst.trail_pres⟩
+   hst.extend_stk_eq, hoom, hst.trail_pres, hst.glue_used23_eq⟩
 
 /-- Generic header-scalar setter transport for `RedSt`. -/
 public theorem redSt_with_hdr {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
@@ -787,7 +839,7 @@ public theorem redSt_with_hdr {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : Bit
     (hfu : h'.fuel = h.fuel) (htl : h'.tmp_len = h.tmp_len) (hpb : h'.probing = h.probing)
     (hmcl : h'.min_clr_len = h.min_clr_len) (hel : h'.extend_len = h.extend_len)
     (hoom : h'.oom = h.oom := by rfl)
-    (hm' : (ReduceMem hp h' ext vs ⋆ R) m') :
+    (hm' : (RedWorkMem hp h' ext vs ⋆ R) m') :
     RedSt F0 F_cur hp h0 vs0 R h' ext vs m' :=
   ⟨hst.cfg_eq.trans hcfg,
    ⟨hst.invW.m6,
@@ -797,14 +849,15 @@ public theorem redSt_with_hdr {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : Bit
    hcl ▸ hst.cur_level_le, hfu ▸ hst.fuel_le, hcv.trans hst.cur_vars_eq,
    htl.trans hst.tmp_len_eq, hpb.trans hst.probing_eq, hmcl.trans hst.min_clr_len_eq,
    hel.trans hst.extend_len_eq, hst.work_stk1_eq, hst.work_stk2_eq, hst.frame_dec_eq,
-   hst.extend_stk_eq, fun hpos => by rw [hcl, hte]; exact hst.trail_pres (hcl ▸ hpos), hm'⟩
+   hst.extend_stk_eq, fun hpos => by rw [hcl, hte]; exact hst.trail_pres (hcl ▸ hpos),
+   hst.glue_used23_eq, hm'⟩
 
 public theorem redSt_usage_dec {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h0 h : FullHdr} {ext : List (BitVec 64)} {vs0 vs : ArrVals} {R : Mem 64 → Prop}
     {m m' : Mem 64} (hst : RedSt F0 F_cur hp h0 vs0 R h ext vs m)
     (hmrk : ReasonsMarked h vs) {rc cref : Nat} (hrr : RedRefsOk h vs rc)
     (href : cref ∈ arenaClauseRefs h vs.arena) (y : BitVec 32)
-    (hm' : (ReduceMem hp h ext
+    (hm' : (RedWorkMem hp h ext
       (vs.set .arena (vs.arena.set cref
         ((arenaHdr vs.arena cref &&& 0x07FFFFFF#32) ||| (y <<< (27 : Nat))))) ⋆ R) m') :
     let w' := (arenaHdr vs.arena cref &&& 0x07FFFFFF#32) ||| (y <<< (27 : Nat))
@@ -834,7 +887,7 @@ public theorem redSt_usage_dec {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : Bi
      hst.invW.frame_dec_ok⟩,
     hst.cur_level_le, hst.fuel_le, hst.cur_vars_eq, hst.tmp_len_eq, hst.probing_eq,
     hst.min_clr_len_eq, hst.extend_len_eq, hst.work_stk1_eq, hst.work_stk2_eq, hst.frame_dec_eq,
-    hst.extend_stk_eq, hst.trail_pres, hm'⟩, hmrk', hrr', hrefs⟩
+    hst.extend_stk_eq, hst.trail_pres, hst.glue_used23_eq, hm'⟩, hmrk', hrr', hrefs⟩
 
 public theorem redSt_push_red_ref {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h0 h : FullHdr} {ext : List (BitVec 64)} {vs0 vs : ArrVals} {R : Mem 64 → Prop}
@@ -843,7 +896,7 @@ public theorem redSt_push_red_ref {F0 : CNF Nat} {F_cur : List (List Nat)} {hp :
     (hrc_lt : rc < h.red_cap.toNat) (hp_lt32 : p < 2 ^ 32)
     (hp_mem : p ∈ arenaClauseRefs h vs.arena)
     (hp_nr : (arenaHdr vs.arena p &&& 0x00200000#32) = 0#32)
-    (hm' : (ReduceMem hp h ext
+    (hm' : (RedWorkMem hp h ext
       (vs.set .red_refs (vs.red_refs.set rc (BitVec.ofNat 32 p))) ⋆ R) m') :
     let vs' := vs.set .red_refs (vs.red_refs.set rc (BitVec.ofNat 32 p))
     RedSt F0 F_cur hp h0 vs0 R h ext vs' m' ∧
@@ -858,7 +911,7 @@ public theorem redSt_push_red_ref {F0 : CNF Nat} {F_cur : List (List Nat)} {hp :
   exact ⟨⟨hst.cfg_eq, ⟨hst.invW.m6, hl', hc', hst.invW.frame_dec_ok⟩,
     hst.cur_level_le, hst.fuel_le, hst.cur_vars_eq, hst.tmp_len_eq, hst.probing_eq,
     hst.min_clr_len_eq, hst.extend_len_eq, hst.work_stk1_eq, hst.work_stk2_eq, hst.frame_dec_eq,
-    hst.extend_stk_eq, hst.trail_pres, hm'⟩, hmrk,
+    hst.extend_stk_eq, hst.trail_pres, hst.glue_used23_eq, hm'⟩, hmrk,
     redRefsOk_push hst.invW.lengths.red_refs_len hrc_lt hp_lt32 hp_mem hp_nr hrr⟩
 
 public theorem redSt_mark_garb {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
@@ -867,7 +920,7 @@ public theorem redSt_mark_garb {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : Bi
     (hmrk : ReasonsMarked h vs) {rc cref : Nat} (hrr : RedRefsOk h vs rc)
     (href : cref ∈ arenaClauseRefs h vs.arena)
     (hnr : (arenaHdr vs.arena cref &&& 0x00200000#32) = 0#32) (ag' : BitVec 64)
-    (hm' : (ReduceMem hp (h.set_arena_garbage ag') ext
+    (hm' : (RedWorkMem hp (h.set_arena_garbage ag') ext
       (vs.set .arena (vs.arena.set cref (arenaHdr vs.arena cref ||| 0x00080000#32))) ⋆ R) m') :
     let h' := h.set_arena_garbage ag'
     let vs' := vs.set .arena (vs.arena.set cref (arenaHdr vs.arena cref ||| 0x00080000#32))
@@ -892,7 +945,7 @@ public theorem redSt_mark_garb {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : Bi
       fun hpos => by
         dsimp only [ReduceTrailPres, h', vs', FullHdr.set_arena_garbage, ArrVals.set] at hpos ⊢
         exact hst.trail_pres hpos,
-      hm'⟩,
+      hst.glue_used23_eq, hm'⟩,
      fun idx hidx => hmrk1 idx hidx,
      fun j hj => by unfold arenaClauseRefs; exact hrr1 j hj⟩
 
@@ -919,7 +972,7 @@ public theorem red_call_backtrack0 {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
     backtrackLengths_of_purge hst.invW.lengths.toReducePurgeLengthsOk, hst.invW.core,
     Nat.zero_le _, hmv_pos, sep_eq_mp (by ac_rfl) hm_carve, fun h' vs' m' hpst hm' => ?_⟩
   dsimp only [Arg.val] at hm'
-  have hm_back : (ReduceMem hp h' ext vs' ⋆ R) m' :=
+  have hm_back : (RedWorkMem hp h' ext vs' ⋆ R) m' :=
     reduceMem_merge backtrackArrays backtrackArrays_subset_reduce backtrackArrays_nodup
       hpst.cfg_eq hpst.unowned_eq (sep_eq_mp (by ac_rfl) hm')
   have hcl0 : h'.cur_level = 0#64 := BitVec.eq_of_toNat_eq (by simpa using hpst.cur_level_eq)
@@ -938,7 +991,9 @@ public theorem red_call_backtrack0 {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
      (hpst.unowned_eq .work_stk2 (by decide)).trans hst.work_stk2_eq,
      (hpst.unowned_eq .frame_dec (by decide)).trans hst.frame_dec_eq,
      (hpst.unowned_eq .extend_stk (by decide)).trans hst.extend_stk_eq,
-     fun hpos => by rw [hcl0] at hpos; simp at hpos, hm_back⟩
+     fun hpos => by rw [hcl0] at hpos; simp at hpos,
+     (congrArg (·[23]?) (hpst.unowned_eq .glue_used (by decide))).trans hst.glue_used23_eq,
+     hm_back⟩
   exact hcont h' vs' m' hst' hcl0 hpst.oom_eq
 
 public theorem red_call_propagate0 {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -963,7 +1018,7 @@ public theorem red_call_propagate0 {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
     hst.invW.m6, propSearchLengths_of_purge hst.invW.lengths.toReducePurgeLengthsOk,
     hst.invW.core, sep_eq_mp (by ac_rfl) hm_carve, fun r h' ext' vs' m' hpst hm' => ?_⟩
   dsimp only [Arg.val] at hm'
-  have hm_back : (ReduceMem hp h' ext' vs' ⋆ R) m' :=
+  have hm_back : (RedWorkMem hp h' ext' vs' ⋆ R) m' :=
     reduceMem_merge propSearchArrays propSearchArrays_subset_reduce propSearchArrays_nodup
       hpst.cfg_eq hpst.unowned_eq (sep_eq_mp (by ac_rfl) hm')
   have hcl0' : h'.cur_level = 0#64 := hpst.cur_level_eq.trans hcl0
@@ -982,7 +1037,8 @@ public theorem red_call_propagate0 {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
      (hpst.unowned_eq .work_stk2 (by decide)).trans hst.work_stk2_eq,
      (hpst.unowned_eq .frame_dec (by decide)).trans hst.frame_dec_eq,
      (hpst.unowned_eq .extend_stk (by decide)).trans hst.extend_stk_eq,
-     fun hpos => by rw [hcl0'] at hpos; simp at hpos, hm_back⟩
+     fun hpos => by rw [hcl0'] at hpos; simp at hpos,
+     hpst.glue_used23_eq.trans hst.glue_used23_eq, hm_back⟩
   exact hcont r h' ext' vs' m' hst' hcl0' hpst.trail_end_ge hpst.ret_cases
     (fun hr0 => (hpst.on_0 hr0).2) (fun hr1 => hpst.on_1_root hr1 hcl0)
 
@@ -1000,12 +1056,12 @@ public theorem red_call_tier_limits {Γ : Env} {F0 : CNF Nat} {F_cur : List (Lis
       (Arg.var hp, ()) k) m := by
   refine wp_call_of_spec _ _ (hTier _ _ _ _ ?_)
   refine ⟨h, ext, ArrSet h reduceArrays vs ⋆ R, hst.invW.m6,
-    by have hm := hst.mem; unfold ReduceMem at hm; exact sep_eq_mp (by ac_rfl) hm,
+    by have hm := hst.mem; unfold RedWorkMem at hm; exact sep_eq_mp (by ac_rfl) hm,
     fun t1' t2' ext' m' hm6' hm' => ?_⟩
   let h' := (h.set_tier1 t1').set_tier2 t2'
   have hcfg : h.CfgEq h' := by cases h; rfl
-  have hm_back : (ReduceMem hp h' ext' vs ⋆ R) m' := by
-    unfold ReduceMem
+  have hm_back : (RedWorkMem hp h' ext' vs ⋆ R) m' := by
+    unfold RedWorkMem
     rw [← ArrSet.congr_hdr hcfg]
     exact sep_eq_mp (by ac_rfl) hm'
   have hst' : RedSt F0 F_cur hp h0 vs0 R h' ext' vs m' :=
@@ -1020,7 +1076,7 @@ public theorem red_call_tier_limits {Γ : Env} {F0 : CNF Nat} {F_cur : List (Lis
      fun hpos => by
        dsimp only [ReduceTrailPres, h', FullHdr.set_tier1, FullHdr.set_tier2] at hpos ⊢
        exact hst.trail_pres hpos,
-     hm_back⟩
+     hst.glue_used23_eq, hm_back⟩
   exact hcont h' ext' m' hst' rfl rfl rfl
 
 public theorem red_call_mark_reasons {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -1048,7 +1104,7 @@ public theorem red_call_mark_reasons {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
   let vs' := vs.set .arena ar'
   obtain ⟨hlen', _, hc', hmrk'⟩ :=
     markReasonsEff_preserves_core set_flag hst.invW.lengths.toReducePurgeLengthsOk hst.invW.core
-  have hm_back : (ReduceMem hp h ext vs' ⋆ R) m' := by
+  have hm_back : (RedWorkMem hp h ext vs' ⋆ R) m' := by
     have hun : ∀ a, a ∉ markReasonArrays → vs' a = vs a := fun a ha => by
       dsimp only [vs']; cases a <;> first | exact absurd (by decide) ha | rfl
     have hsub_m : ((Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext) ⋆
@@ -1064,7 +1120,7 @@ public theorem red_call_mark_reasons {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
       hst.invW.frame_dec_ok⟩,
      hst.cur_level_le, hst.fuel_le, hst.cur_vars_eq, hst.tmp_len_eq, hst.probing_eq,
      hst.min_clr_len_eq, hst.extend_len_eq, hst.work_stk1_eq, hst.work_stk2_eq,
-     hst.frame_dec_eq, hst.extend_stk_eq, hst.trail_pres, hm_back⟩
+     hst.frame_dec_eq, hst.extend_stk_eq, hst.trail_pres, hst.glue_used23_eq, hm_back⟩
   exact hcont vs' m' hst' hmrk'
 
 public theorem red_call_sort_reducibles {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -1100,7 +1156,7 @@ public theorem red_call_sort_reducibles {Γ : Env} {F0 : CNF Nat} {F_cur : List 
     fun rr' sb' m' hrr_len hsb_len hsub hm' => ?_⟩
   dsimp only [Arg.val] at hm'
   let vs' := (vs.set .red_refs rr').set .scratch_buf sb'
-  have hm_back : (ReduceMem hp h ext vs' ⋆ R) m' := by
+  have hm_back : (RedWorkMem hp h ext vs' ⋆ R) m' := by
     have hun : ∀ a, a ∉ sortRedArrays → vs' a = vs a := fun a ha => by
       dsimp only [vs']; cases a <;> first | exact absurd (by decide) ha | rfl
     have hsub_m : ((Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext) ⋆
@@ -1117,8 +1173,48 @@ public theorem red_call_sort_reducibles {Γ : Env} {F0 : CNF Nat} {F_cur : List 
       core_set_scratch (core_set_red hst.invW.core rr') sb', hst.invW.frame_dec_ok⟩,
      hst.cur_level_le, hst.fuel_le, hst.cur_vars_eq, hst.tmp_len_eq, hst.probing_eq,
      hst.min_clr_len_eq, hst.extend_len_eq, hst.work_stk1_eq, hst.work_stk2_eq,
-     hst.frame_dec_eq, hst.extend_stk_eq, hst.trail_pres, hm_back⟩
+     hst.frame_dec_eq, hst.extend_stk_eq, hst.trail_pres, hst.glue_used23_eq, hm_back⟩
   exact hcont vs' m' hst' hmrk (redRefsOk_of_subset hrr hsub)
+
+private theorem redSt_of_sparseCollect {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp r : BitVec 64} {h0 h h' : FullHdr} {ext : List (BitVec 64)} {vs0 vs vs' : ArrVals}
+    {R : Mem 64 → Prop} {m m' : Mem 64}
+    (hst : RedSt F0 F_cur hp h0 vs0 R h ext vs m)
+    (hpst : SparseCollectPost F0 F_cur h h' vs vs' r)
+    (hm' : (Eq (h'.At hp) ⋆ ArrSet h' sparseCollectArrays vs' ⋆
+      (array64 (hp - 2304#64) ext ⋆
+        ArrSet h (reduceArrays.filter (· ∉ sparseCollectArrays)) vs ⋆ R)) m') :
+    RedSt F0 F_cur hp h0 vs0 R h' ext vs' m' := by
+  have hm_back : (RedWorkMem hp h' ext vs' ⋆ R) m' :=
+    reduceMem_merge sparseCollectArrays sparseCollectArrays_subset_reduce sparseCollectArrays_nodup
+      hpst.cfg_eq hpst.unowned_eq (sep_eq_mp (by ac_rfl) hm')
+  have htr' : ReduceTrailPres h0 h' vs0 vs' := by
+    intro hpos
+    obtain ⟨hc1, _, _, hv, hl, ht, htp, hte⟩ := hpst.pos_level hpos
+    have hpos0 : 0 < h.cur_level.toNat := hc1 ▸ hpos
+    obtain ⟨hc0, hv0, hl0, ht0, htp0, hte0⟩ := hst.trail_pres hpos0
+    exact ⟨hc1.trans hc0, hv.trans hv0, hl.trans hl0, ht.trans ht0,
+      htp.trans htp0, hte.trans hte0⟩
+  have hpl' := purgeLengths_of_sparseCollect hst.invW.lengths.toReducePurgeLengthsOk hpst.cfg_eq
+    hpst.lengths hpst.unowned_eq
+  have hl' := reduceLengths_of_purge_sub hst.invW.lengths hpst.cfg_eq hpl' hpst.extend_len_eq
+    fun a ha => hpst.unowned_eq a (fun hb => ha (sparseCollectArrays_subset_purge hb))
+  have hfd_eq : vs'.frame_dec = vs.frame_dec := hpst.unowned_eq .frame_dec (by decide)
+  exact
+    ⟨hst.cfg_eq.trans hpst.cfg_eq,
+     ⟨hst.invW.m6, hl', hpst.core,
+      fun L h1 h2 => hfd_eq ▸ hpst.cur_vars_eq ▸
+        hst.invW.frame_dec_ok L h1 (Nat.le_trans h2 hpst.cur_level_eq)⟩,
+     Nat.le_trans hpst.cur_level_eq hst.cur_level_le, hpst.fuel_eq ▸ hst.fuel_le,
+     hpst.cur_vars_eq.trans hst.cur_vars_eq, hpst.tmp_len_eq.trans hst.tmp_len_eq,
+     hpst.probing_eq.trans hst.probing_eq, hpst.min_clr_len_eq.trans hst.min_clr_len_eq,
+     hpst.extend_len_eq.trans hst.extend_len_eq,
+     (hpst.unowned_eq .work_stk1 (by decide)).trans hst.work_stk1_eq,
+     (hpst.unowned_eq .work_stk2 (by decide)).trans hst.work_stk2_eq,
+     hfd_eq.trans hst.frame_dec_eq,
+     (hpst.unowned_eq .extend_stk (by decide)).trans hst.extend_stk_eq, htr',
+     (congrArg (·[23]?) (hpst.unowned_eq .glue_used (by decide))).trans hst.glue_used23_eq,
+     hm_back⟩
 
 public theorem red_call_sparse_collect {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h0 h : FullHdr} {ext : List (BitVec 64)} {vs0 vs : ArrVals}
@@ -1131,7 +1227,8 @@ public theorem red_call_sparse_collect {Γ : Env} {F0 : CNF Nat} {F_cur : List (
       RedSt F0 F_cur hp h0 vs0 R h' ext vs' m' →
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) →
       (r = 0#64 ∨ r = 1#64 → h'.oom = 0#64) →
-      (r = 1#64 → h'.cur_level = 0#64 ∧ h.trail_end.toNat < h'.trail_end.toNat) →
+      (r = 1#64 → h'.cur_level = 0#64 ∧
+        (h.cur_level = 0#64 → h.trail_end.toNat < h'.trail_end.toNat)) →
       (r = 2#64 → F0.Unsat) → wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (Expr.call (as := [i64]) (bs := [i64]) "kissat_sparse_collect"
       (Arg.var hp, ()) k) m := by
@@ -1144,37 +1241,36 @@ public theorem red_call_sparse_collect {Γ : Env} {F0 : CNF Nat} {F_cur : List (
     sparseCollectLengths_of_purge hst.invW.lengths.toReducePurgeLengthsOk, hst.invW.core, hmrk,
     sep_eq_mp (by ac_rfl) hm_carve, fun r h' vs' m' hpst hm' => ?_⟩
   dsimp only [Arg.val] at hm'
-  have hm_back : (ReduceMem hp h' ext vs' ⋆ R) m' :=
-    reduceMem_merge sparseCollectArrays sparseCollectArrays_subset_reduce sparseCollectArrays_nodup
-      hpst.cfg_eq hpst.unowned_eq (sep_eq_mp (by ac_rfl) hm')
-  have htr' : ReduceTrailPres h0 h' vs0 vs' := by
-    intro hpos
-    have hpos0 : 0 < h.cur_level.toNat := hpst.cur_level_eq ▸ hpos
-    obtain ⟨_, _, hv, hl, ht, htp, hte⟩ := hpst.pos_level hpos0
-    obtain ⟨hc0, hv0, hl0, ht0, htp0, hte0⟩ := hst.trail_pres hpos0
-    exact ⟨hpst.cur_level_eq.trans hc0, hv.trans hv0, hl.trans hl0, ht.trans ht0,
-      htp.trans htp0, hte.trans hte0⟩
-  have hpl' := purgeLengths_of_sparseCollect hst.invW.lengths.toReducePurgeLengthsOk hpst.cfg_eq
-    hpst.lengths hpst.unowned_eq
-  have hl' := reduceLengths_of_purge_sub hst.invW.lengths hpst.cfg_eq hpl' hpst.extend_len_eq
-    fun a ha => hpst.unowned_eq a (fun hb => ha (sparseCollectArrays_subset_purge hb))
-  have hfd_eq : vs'.frame_dec = vs.frame_dec := hpst.unowned_eq .frame_dec (by decide)
-  have hst' : RedSt F0 F_cur hp h0 vs0 R h' ext vs' m' :=
-    ⟨hst.cfg_eq.trans hpst.cfg_eq,
-     ⟨hst.invW.m6, hl', hpst.core,
-      fun L h1 h2 => hfd_eq ▸ hpst.cur_vars_eq ▸
-        hst.invW.frame_dec_ok L h1 (hpst.cur_level_eq ▸ h2)⟩,
-     hpst.cur_level_eq ▸ hst.cur_level_le, hpst.fuel_eq ▸ hst.fuel_le,
-     hpst.cur_vars_eq.trans hst.cur_vars_eq, hpst.tmp_len_eq.trans hst.tmp_len_eq,
-     hpst.probing_eq.trans hst.probing_eq, hpst.min_clr_len_eq.trans hst.min_clr_len_eq,
-     hpst.extend_len_eq.trans hst.extend_len_eq,
-     (hpst.unowned_eq .work_stk1 (by decide)).trans hst.work_stk1_eq,
-     (hpst.unowned_eq .work_stk2 (by decide)).trans hst.work_stk2_eq,
-     hfd_eq.trans hst.frame_dec_eq,
-     (hpst.unowned_eq .extend_stk (by decide)).trans hst.extend_stk_eq, htr', hm_back⟩
-  exact hcont r h' vs' m' hst' hpst.ret_cases hpst.oom_zero
-    (fun hr1 => ⟨hpst.cur_level_eq.trans (hpst.on_1 hr1).1, (hpst.on_1 hr1).2⟩)
-    (fun hr2 => (hpst.on_2 hr2).2)
+  exact hcont r h' vs' m' (redSt_of_sparseCollect hst hpst (sep_eq_mp (by ac_rfl) hm'))
+    hpst.ret_cases hpst.oom_zero hpst.on_1 hpst.on_2
+
+public theorem red_call_sparse_collect_reduce {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h0 h : FullHdr} {ext : List (BitVec 64)} {vs0 vs : ArrVals}
+    {R : Mem 64 → Prop} {m : Mem 64} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {use_fr : Bool} {k : Tup Val [i64] → Expr Val Cont rs}
+    (hSweep : Γ.Has "kissat_sparse_collect_reduce" sparseCollectReduceSpec)
+    (hst : RedSt F0 F_cur hp h0 vs0 R h ext vs m)
+    (hmrk : 0 < h.cur_level.toNat → ReasonsMarked h vs)
+    (hcont : ∀ r h' vs' m',
+      RedSt F0 F_cur hp h0 vs0 R h' ext vs' m' →
+      (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) →
+      (r = 0#64 ∨ r = 1#64 → h'.oom = 0#64) →
+      (r = 1#64 → h'.cur_level = 0#64 ∧
+        (h.cur_level = 0#64 → h.trail_end.toNat < h'.trail_end.toNat)) →
+      (r = 2#64 → F0.Unsat) → wp Γ Q X (k (r, ())) m') :
+    wp Γ Q X (Expr.call (as := [i64, .bool]) (bs := [i64]) "kissat_sparse_collect_reduce"
+      (Arg.var hp, Arg.var use_fr, ()) k) m := by
+  refine wp_call_of_spec _ _ (hSweep _ _ _ _ ?_)
+  have hm_carve := reduceMem_carve sparseCollectArrays sparseCollectArrays_subset_reduce
+    sparseCollectArrays_nodup hst.mem
+  refine ⟨F0, F_cur, h, vs,
+    array64 (hp - 2304#64) ext ⋆
+      ArrSet h (reduceArrays.filter (· ∉ sparseCollectArrays)) vs ⋆ R,
+    sparseCollectLengths_of_purge hst.invW.lengths.toReducePurgeLengthsOk, hst.invW.core, hmrk,
+    sep_eq_mp (by ac_rfl) hm_carve, fun r h' vs' m' hpst hm' => ?_⟩
+  dsimp only [Arg.val] at hm'
+  exact hcont r h' vs' m' (redSt_of_sparseCollect hst hpst (sep_eq_mp (by ac_rfl) hm'))
+    hpst.ret_cases hpst.oom_zero hpst.on_1 hpst.on_2
 
 /-- Post-state package for `kissat_reduce` matching `reduceSpec` (supports both non-compacting
 `RedSt` and root-level `kissat_compact`). -/
@@ -1191,7 +1287,9 @@ public structure RedEndSt (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 
   unsat_of_20 : r = 20#64 → F0.Unsat
   cur_level_of_1 : r = 1#64 → h.cur_level.toNat ≤ h0.cur_level.toNat
   force_post : force = true → ReduceForcePost F0 F_cur hp h0 h ext vs0 vs r
-  mem : (ReduceMem hp h ext vs ⋆ R) m
+  glue_used23_le : (vs0.glue_used[23]?.getD 0#32).toNat ≤ h0.max_vars.toNat + 1 →
+    (vs.glue_used[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1
+  mem : (RedWorkMem hp h ext vs ⋆ R) m
 
 public theorem redEndSt_of_redSt {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h0 h : FullHdr} {ext : List (BitVec 64)} {vs0 vs : ArrVals} {R : Mem 64 → Prop}
@@ -1204,28 +1302,33 @@ public theorem redEndSt_of_redSt {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : 
   ⟨ReduceCfgCompat.of_cfgEq hst.cfg_eq hbva0,
    hst.invW.toInv, hr, Nat.le_of_eq (congrArg BitVec.toNat hst.cur_vars_eq), hst.fuel_le,
    hst.tmp_len_eq, hst.min_clr_len_eq, hu, fun _ => hst.cur_level_le,
-   fun _ => redSt_toForcePost hst hoom, hst.mem⟩
+   fun _ => redSt_toForcePost hst hoom,
+   fun hle => by
+     have hmx : h.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hst.cfg_eq
+     rw [hst.glue_used23_eq, hmx]; exact hle,
+   hst.mem⟩
 
 public theorem redEndSt_with_ext {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h0 h : FullHdr} {ext ext' : List (BitVec 64)} {vs0 vs : ArrVals} {R : Mem 64 → Prop}
     {m m' : Mem 64} {force : Bool} {r : BitVec 64}
     (hst : RedEndSt F0 F_cur hp h0 vs0 R force r h ext vs m)
-    (hm6' : M6Geom hp ext') (hm' : (ReduceMem hp h ext' vs ⋆ R) m') :
+    (hm6' : M6Geom hp ext') (hm' : (RedWorkMem hp h ext' vs ⋆ R) m') :
     RedEndSt F0 F_cur hp h0 vs0 R force r h ext' vs m' := by
   obtain ⟨F_c, hinv⟩ := hst.inv
   exact
     ⟨hst.compat, ⟨F_c, { hinv with m6 := hm6' }⟩, hst.ret_cases, hst.cur_vars_le, hst.fuel_le,
      hst.tmp_len_eq, hst.min_clr_len_eq, hst.unsat_of_20, hst.cur_level_of_1,
      fun hf => let fp := hst.force_post hf; { fp with invW := { fp.invW with m6 := hm6' } },
-     hm'⟩
+     hst.glue_used23_le, hm'⟩
 
 public theorem red_call_compact {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h0 h : FullHdr} {ext : List (BitVec 64)} {vs0 vs : ArrVals}
-    {R : Mem 64 → Prop} {m : Mem 64} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {R0 R : Mem 64 → Prop} {m : Mem 64} {rs : List Ty} {Q : Post rs} {X : XPost}
     {force : Bool} {k : Tup Val [i64] → Expr Val Cont rs}
     (hCmp : Γ.Has "kissat_compact" compactSpec)
     (hbva0 : h0.bva_cap.toNat = h0.max_vars.toNat - h0.d.mv.toNat)
     (hf : force = false) (hdel0 : h0.delayed_cap.toNat < dimacsBound)
+    (hR : R = (swpSchedRegion h0 ⋆ R0))
     (hst : RedSt F0 F_cur hp h0 vs0 R h ext vs m)
     (hcont : ∀ cr h' ext' vs' m',
       RedEndSt F0 F_cur hp h0 vs0 R force
@@ -1236,15 +1339,22 @@ public theorem red_call_compact {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Na
   refine wp_call_of_spec _ _ (hCmp _ _ _ _ ?_)
   have hdel_eq : h.delayed_cap = h0.delayed_cap := congrArg FullHdrCfg.delayed_cap hst.cfg_eq
   have hdel_h : h.delayed_cap.toNat < dimacsBound := hdel_eq ▸ hdel0
+  have hswp0 : swpSchedRegion h = swpSchedRegion h0 :=
+    swpSchedRegion_congr (congrArg FullHdrCfg.arena hst.cfg_eq)
+      (congrArg FullHdrCfg.max_vars hst.cfg_eq)
   obtain ⟨hcoreD, hwatD, hndD, hllD⟩ := reduceCore_to_denseCore hst.invW.core
   have hm_carve := reduceMem_carve compactArrs compactArrs_subset_reduce compactArrs_nodup hst.mem
+  have hm_pre : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h compactArrs vs ⋆
+      swpSchedRegion h ⋆ (ArrSet h (reduceArrays.filter (· ∉ compactArrs)) vs ⋆ R0)) m := by
+    rw [hR, ← hswp0] at hm_carve
+    exact sep_eq_mp (by ac_rfl) hm_carve
   refine ⟨h, F0, ext, vs,
-    ArrSet h (reduceArrays.filter (· ∉ compactArrs)) vs ⋆ R,
+    ArrSet h (reduceArrays.filter (· ∉ compactArrs)) vs ⋆ R0,
     hst.invW.m6, compactHdrBounds_of_reduceLengths hst.invW.lengths hdel_h,
     compactArrLens_of_reduceLengths hst.invW.lengths, ⟨F_cur, hcoreD⟩, hwatD, hndD, hllD,
-    hst.invW.core.dense_zero, sep_eq_mp (by ac_rfl) hm_carve,
-    fun cr h' ext' vs' m' hm6' _ hfr hb' hal' hcw' hwat' hnd' hll' hdm' hfd_cases hcr hcv_le hfu_le
-        h20 h1 hm' => ?_⟩
+    hst.invW.frame_dec_ok, hst.invW.core.dense_zero, hm_pre,
+    fun cr h' ext' vs' m' hm6' _ hfr hb' hal' hcw' hwat' hnd' hll' hfd' hdm' hcl_le hcr hcv_le
+        hfu_le h20 hgu' hm' => ?_⟩
   dsimp only [Arg.val] at hm'
   let vs_m : ArrVals := (vs'.set .red_refs vs.red_refs).set .scratch_buf vs.scratch_buf
   have hcompat := reduceCfgCompat_of_compact hst.cfg_eq hbva0 hfr hb'
@@ -1259,10 +1369,11 @@ public theorem red_call_compact {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Na
   have hsub_eq : ArrSet h' compactArrs vs' = ArrSet h' compactArrs vs_m :=
     ArrSet.congr_vals fun a ha => by
       dsimp only [vs_m]; cases a <;> first | (exfalso; revert ha; decide) | rfl
-  have hm_back : (ReduceMem hp h' ext' vs_m ⋆ R) m' := by
-    unfold ReduceMem
+  have hswp' : swpSchedRegion h' = swpSchedRegion h0 := hfr.compat.swpSchedRegion_eq.trans hswp0
+  have hm_back : (RedWorkMem hp h' ext' vs_m ⋆ R) m' := by
+    unfold RedWorkMem
     rw [ArrSet.carve compactArrs compactArrs_subset_reduce reduceArrays_nodup compactArrs_nodup]
-    rw [← hsub_eq, ← hrem_eq]
+    rw [← hsub_eq, ← hrem_eq, hR, ← hswp']
     exact sep_eq_mp (by ac_rfl) hm'
   have hvs_m_compact : ∀ a ∈ compactArrs, vs_m a = vs' a := fun a ha => by
     dsimp only [vs_m]; cases a <;> first | (exfalso; revert ha; decide) | rfl
@@ -1274,13 +1385,7 @@ public theorem red_call_compact {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Na
     core_set_scratch
       (core_set_red (denseCore_to_reduceCore hcw_c' hwat' hnd' hll' hdm') vs.red_refs)
       vs.scratch_buf
-  have hfd_m : FrameDecOk h' vs_m.frame_dec := by
-    have hfe : vs_m.frame_dec = vs'.frame_dec := rfl
-    rw [hfe]
-    rcases hfd_cases with hcl0 | ⟨hcl_le, hcv_eq, hfd_eq⟩
-    · intro L h1 h2; rw [hcl0] at h2; simp at h2; omega
-    · intro L h1 h2; rw [hfd_eq, hcv_eq]
-      exact hst.invW.frame_dec_ok L h1 (Nat.le_trans h2 hcl_le)
+  have hfd_m : Spec.Reduce.FrameDecOk h' vs_m.frame_dec := hfd'
   let r' : BitVec 64 := if cr = 20#64 then 20#64 else if cr ≠ 1#64 then 0#64 else 1#64
   have hret' : r' = 0#64 ∨ r' = 1#64 ∨ r' = 20#64 := by
     dsimp only [r']; split
@@ -1292,20 +1397,21 @@ public theorem red_call_compact {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Na
     intro hr20; dsimp only [r'] at hr20; split at hr20
     · exact h20 ‹_›
     · split at hr20 <;> cases hr20
-  have h1' : r' = 1#64 → h'.cur_level.toNat ≤ h0.cur_level.toNat := by
-    intro hr1; dsimp only [r'] at hr1; split at hr1
-    · cases hr1
-    · split at hr1
-      · cases hr1
-      · rename_i _ hne1
-        have hcr1 : cr = 1#64 := Classical.byContradiction hne1
-        rw [h1 hcr1]; exact Nat.zero_le _
+  have h1' : r' = 1#64 → h'.cur_level.toNat ≤ h0.cur_level.toNat := fun _ =>
+    Nat.le_trans hcl_le hst.cur_level_le
+  have hgu_le : (vs0.glue_used[23]?.getD 0#32).toNat ≤ h0.max_vars.toNat + 1 →
+      (vs_m.glue_used[23]?.getD 0#32).toNat ≤ h'.max_vars.toNat + 1 := by
+    intro hle
+    have hmx0 : h.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hst.cfg_eq
+    have h1 : (vs.glue_used[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1 := by
+      rw [hst.glue_used23_eq, hmx0]; exact hle
+    exact hgu' h1
   have hend : RedEndSt F0 F_cur hp h0 vs0 R force r' h' ext' vs_m m' :=
     ⟨hcompat, ⟨F_c', ⟨hm6', hl', hcore_m, hfd_m⟩⟩, hret',
      Nat.le_trans hcv_le (Nat.le_of_eq (congrArg BitVec.toNat hst.cur_vars_eq)),
      Nat.le_trans hfu_le hst.fuel_le, hfr.tmp_len.trans hst.tmp_len_eq,
      hfr.min_clr_len.trans hst.min_clr_len_eq, h20', h1',
-     (fun hft => by rw [hf] at hft; cases hft), hm_back⟩
+     (fun hft => by rw [hf] at hft; cases hft), hgu_le, hm_back⟩
   exact hcont cr h' ext' vs_m m' hend
 
 public theorem red_call_set_watermark {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -1323,7 +1429,7 @@ public theorem red_call_set_watermark {Γ : Env} {F0 : CNF Nat} {F_cur : List (L
   refine wp_call_of_spec _ _ (hSetWm _ _ _ _ ?_)
   obtain ⟨_, hinv⟩ := hst.inv
   have hm_split := hst.mem
-  unfold ReduceMem at hm_split
+  unfold RedWorkMem at hm_split
   rw [fullHdr_eq_switched_sep hp h] at hm_split
   refine ⟨false, ext, h.switched,
     (bytes hp ((FullHdr.toBytes h).take 560) ⋆
@@ -1337,8 +1443,8 @@ public theorem red_call_set_watermark {Γ : Env} {F0 : CNF Nat} {F_cur : List (L
   dsimp only [Arg.val] at hm'
   unfold wmMem m6ExtBytes m6SwitchedOff at hm'
   simp only [Bool.false_eq_true, ↓reduceIte] at hm'
-  have hm_back : (ReduceMem hp h ext' vs ⋆ R) m' := by
-    unfold ReduceMem
+  have hm_back : (RedWorkMem hp h ext' vs ⋆ R) m' := by
+    unfold RedWorkMem
     rw [fullHdr_eq_switched_sep hp h]
     exact sep_eq_mp (by ac_rfl) hm'
   exact hcont ext' m' (redEndSt_with_ext hst ⟨hinv.m6.cfg, hinit'.1⟩ hm_back)
@@ -1357,11 +1463,11 @@ public theorem red_call_classify {Γ : Env} {F0 : CNF Nat} {F_cur : List (List N
   refine wp_call_of_spec _ _ (hCls _ _ _ _ ?_)
   obtain ⟨_, hinv⟩ := hst.inv
   refine ⟨h, ext, ArrSet h reduceArrays vs ⋆ R, hinv.m6,
-    by have hm := hst.mem; unfold ReduceMem at hm; exact sep_eq_mp (by ac_rfl) hm,
+    by have hm := hst.mem; unfold RedWorkMem at hm; exact sep_eq_mp (by ac_rfl) hm,
     fun ext' m' hm6' hm' => ?_⟩
   dsimp only [Arg.val] at hm'
-  have hm_back : (ReduceMem hp h ext' vs ⋆ R) m' := by
-    unfold ReduceMem; exact sep_eq_mp (by ac_rfl) hm'
+  have hm_back : (RedWorkMem hp h ext' vs ⋆ R) m' := by
+    unfold RedWorkMem; exact sep_eq_mp (by ac_rfl) hm'
   exact hcont ext' m' (redEndSt_with_ext hst hm6' hm_back)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Reduce

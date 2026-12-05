@@ -125,92 +125,66 @@ public theorem kissat_delete_binary_wp (Γ : Env)
       sym =>
         fsteps_nogrp
         ftactic =>
-          refine wp_join_group (fun _ m' => m' = m2) ?_ ?_
-          · rintro J ⟨_maskA, _⟩ m' hm'_eq
-            rw [hm'_eq]; clear hm'_eq m'
-            rw [Blocks.get_here]; dsimp only
+          rename_i m4 pk2 hpk2 _l2 hm4
+          refine wp_join_group (fun _ m' => ∃ nb' : BitVec 64,
+            (Eq ((deleteBinaryHdr h wu2 nb').toBytes.At hp) ⋆
+              (array (t := i32) h.flags pk2 ⋆
+                array (t := i32) h.watch_vec wvec2 ⋆
+                array (t := i32) h.watch_stk wstk2) ⋆ R) m') ?_ ?_
+          · rintro J₃ _ m' ⟨nb', hm'⟩
+            rw [Blocks.get_here]
             sym =>
               fsteps_nogrp
               ftactic =>
-                rename_i m3 pk1 hpk1 _l1 hm3
-                refine wp_join_group (fun _ m' => m' = m3) ?_ ?_
-                · rintro J₂ ⟨_maskB, _⟩ m' hm'_eq
-                  rw [hm'_eq]; clear hm'_eq m'
-                  rw [Blocks.get_here]; dsimp only
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      rename_i m4 pk2 hpk2 _l2 hm4
-                      refine wp_join_group (fun _ m' => ∃ nb' : BitVec 64,
-                        (Eq ((deleteBinaryHdr h wu2 nb').toBytes.At hp) ⋆
-                          (array (t := i32) h.flags pk2 ⋆
-                            array (t := i32) h.watch_vec wvec2 ⋆
-                            array (t := i32) h.watch_stk wstk2) ⋆ R) m') ?_ ?_
-                      · rintro J₃ _ m' ⟨nb', hm'⟩
-                        rw [Blocks.get_here]
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
-                            have hlen_fin : ArrLensOk (deleteBinaryHdr h wu2 nb')
-                                deleteBinaryArrs
-                                (((vs.set .flags pk2).set .watch_vec wvec2).set
-                                  .watch_stk wstk2) := by
-                              have hwv2 : wvec2.length = expectedArrLen h .watch_vec :=
-                                wt_arrLensOk_get hlen2 (a := .watch_vec) (by decide)
-                              have hws2 : wstk2.length = expectedArrLen h .watch_stk :=
-                                wt_arrLensOk_get hlen2 (a := .watch_stk) (by decide)
-                              have hpk2_len : pk2.length = expectedArrLen h .flags := by
-                                rw [hpk2, List.length_set, hpk1, List.length_set]
-                                exact wt_arrLensOk_get hlen (a := .flags) (by decide)
-                              exact wt_arrLensOk_congr_hdr (wt_deleteBinaryHdr_cfgEq h wu2 nb')
-                                (wt_arrLensOk_set (wt_arrLensOk_set (wt_arrLensOk_set hlen
-                                  hpk2_len) hwv2) hws2)
-                            have h1 : (deleteBinaryHdr h wu2 nb').cur_vars = h.cur_vars := rfl
-                            have h2' : (deleteBinaryHdr h wu2 nb').wlen = h.wlen := rfl
-                            have h3 : (deleteBinaryHdr h wu2 nb').dense_mode = h.dense_mode := rfl
-                            refine hQ pk2 wvec2 wstk2 wu2 nb' m' hlen_fin
-                              (by rw [h1, h2']; exact hlay2)
-                              (fun F_cur alen ar hmw0 => by
-                                rw [h1, h2', h3]; exact hmw2 F_cur alen ar hmw0) ?_
-                            rw [wt_arrSet_deleteBinaryArrs]
-                            have hf1 : (deleteBinaryHdr h wu2 nb').flags = h.flags := rfl
-                            have hf2 : (deleteBinaryHdr h wu2 nb').watch_vec = h.watch_vec := rfl
-                            have hf3 : (deleteBinaryHdr h wu2 nb').watch_stk = h.watch_stk := rfl
-                            have hv1 : (((vs.set .flags pk2).set .watch_vec wvec2).set
-                                .watch_stk wstk2).flags = pk2 := rfl
-                            have hv2 : (((vs.set .flags pk2).set .watch_vec wvec2).set
-                                .watch_stk wstk2).watch_vec = wvec2 := rfl
-                            have hv3 : (((vs.set .flags pk2).set .watch_vec wvec2).set
-                                .watch_stk wstk2).watch_stk = wstk2 := rfl
-                            rw [hf1, hf2, hf3, hv1, hv2, hv3]
-                            exact hm'
-                      · intro J₃ hJ₃
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic =>
-                              rename_i hm5
-                              have hwv_h : (h1.set_wusable wu2).watch_vec = h.watch_vec := rfl
-                              have hws_h : (h1.set_wusable wu2).watch_stk = h.watch_stk := rfl
-                              dsimp only [h1] at hm5
-                              rw [hwv_h, hws_h, wt_delBin_hdr_set h wu1 wu2] at hm5
-                              refine ⟨h.num_binary - 1#64, ?_⟩
-                              simpa only [sep_assoc] using hm5
-                          · ftactic =>
-                              have hwv_h : (h1.set_wusable wu2).watch_vec = h.watch_vec := rfl
-                              have hws_h : (h1.set_wusable wu2).watch_stk = h.watch_stk := rfl
-                              dsimp only [h1] at hm4
-                              rw [hwv_h, hws_h, wt_delBin_hdr_noop h wu1 wu2] at hm4
-                              refine ⟨h.num_binary, ?_⟩
-                              simpa only [sep_assoc] using hm4
-                · intro J₂ hJ₂
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic => exact rfl
-                    · ftactic => exact rfl
-          · intro J hJ
+                have hlen_fin : ArrLensOk (deleteBinaryHdr h wu2 nb')
+                    deleteBinaryArrs
+                    (((vs.set .flags pk2).set .watch_vec wvec2).set
+                      .watch_stk wstk2) := by
+                  have hwv2 : wvec2.length = expectedArrLen h .watch_vec :=
+                    wt_arrLensOk_get hlen2 (a := .watch_vec) (by decide)
+                  have hws2 : wstk2.length = expectedArrLen h .watch_stk :=
+                    wt_arrLensOk_get hlen2 (a := .watch_stk) (by decide)
+                  have hpk2_len : pk2.length = expectedArrLen h .flags := by
+                    simp_all only [List.length_set]; rfl
+                  exact wt_arrLensOk_congr_hdr (wt_deleteBinaryHdr_cfgEq h wu2 nb')
+                    (wt_arrLensOk_set (wt_arrLensOk_set (wt_arrLensOk_set hlen
+                      hpk2_len) hwv2) hws2)
+                have h1 : (deleteBinaryHdr h wu2 nb').cur_vars = h.cur_vars := rfl
+                have h2' : (deleteBinaryHdr h wu2 nb').wlen = h.wlen := rfl
+                have h3 : (deleteBinaryHdr h wu2 nb').dense_mode = h.dense_mode := rfl
+                refine hQ pk2 wvec2 wstk2 wu2 nb' m' hlen_fin
+                  (by rw [h1, h2']; exact hlay2)
+                  (fun F_cur alen ar hmw0 => by
+                    rw [h1, h2', h3]; exact hmw2 F_cur alen ar hmw0) ?_
+                rw [wt_arrSet_deleteBinaryArrs]
+                have hf1 : (deleteBinaryHdr h wu2 nb').flags = h.flags := rfl
+                have hf2 : (deleteBinaryHdr h wu2 nb').watch_vec = h.watch_vec := rfl
+                have hf3 : (deleteBinaryHdr h wu2 nb').watch_stk = h.watch_stk := rfl
+                have hv1 : (((vs.set .flags pk2).set .watch_vec wvec2).set
+                    .watch_stk wstk2).flags = pk2 := rfl
+                have hv2 : (((vs.set .flags pk2).set .watch_vec wvec2).set
+                    .watch_stk wstk2).watch_vec = wvec2 := rfl
+                have hv3 : (((vs.set .flags pk2).set .watch_vec wvec2).set
+                    .watch_stk wstk2).watch_stk = wstk2 := rfl
+                rw [hf1, hf2, hf3, hv1, hv2, hv3]
+                exact hm'
+          · intro J₃ hJ₃
             sym =>
               fsteps_nogrp
-              · ftactic => exact rfl
-              · ftactic => exact rfl
+              · ftactic =>
+                  rename_i hm5
+                  have hwv_h : (h1.set_wusable wu2).watch_vec = h.watch_vec := rfl
+                  have hws_h : (h1.set_wusable wu2).watch_stk = h.watch_stk := rfl
+                  dsimp only [h1] at hm5
+                  rw [hwv_h, hws_h, wt_delBin_hdr_set h wu1 wu2] at hm5
+                  refine ⟨h.num_binary - 1#64, ?_⟩
+                  simpa only [sep_assoc] using hm5
+              · ftactic =>
+                  have hwv_h : (h1.set_wusable wu2).watch_vec = h.watch_vec := rfl
+                  have hws_h : (h1.set_wusable wu2).watch_stk = h.watch_stk := rfl
+                  dsimp only [h1] at hm4
+                  rw [hwv_h, hws_h, wt_delBin_hdr_noop h wu1 wu2] at hm4
+                  refine ⟨h.num_binary, ?_⟩
+                  simpa only [sep_assoc] using hm4
 
 end LeanQbe.T.Examples.Kissat.Proofs.Watch

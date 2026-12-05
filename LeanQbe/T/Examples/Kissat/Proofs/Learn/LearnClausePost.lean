@@ -125,7 +125,8 @@ public theorem learn_add_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       hpst.vals_eq.trans hpre.vals_eq, hpst.lvl_eq.trans hpre.lvl_eq,
       hpst.trl_eq.trans hpre.trl_eq, hpst.te_eq.trans hpre.te_eq,
       hpst.probing_eq.trans hpre.probing_eq, hpst.min_clr_len_eq.trans hpre.min_clr_len_eq,
-      hpst.work_stk1_eq.trans hpre.work_stk1_eq, hpst.work_stk2_eq.trans hpre.work_stk2_eq⟩
+      hpst.work_stk1_eq.trans hpre.work_stk1_eq, hpst.work_stk2_eq.trans hpre.work_stk2_eq,
+      hpst.glue_used23_eq.trans hpre.glue_used23_eq⟩
     hnr (by
       rwa [← hF hp h h_ac ⟨hpre.cfg_eq.trans hpst.cfg_eq, hpst.cur_vars_eq.trans hpre.cur_vars_eq,
         hpst.min_clr_len_eq.trans hpre.min_clr_len_eq⟩] at hm_ac)
@@ -302,8 +303,9 @@ private def LcRsnOk (F_cur : List (List Nat)) (h_u : FullHdr) (vs_u : ArrVals)
     let ot := (rsn_bv &&& 0x7FFFFFFF#32).toNat
     ot < 2 * h_u.cur_vars.toNat ∧
     (cnfOfClauses F_cur).EntailsClause (cnfClause [uip_lit.toNat, ot]) ∧
-    ∃ m < h_u.trail_end.toNat, (vs_u.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
-      (vs_u.level[ot / 2]?.getD 0#32).toNat ≤ max_lvl.toNat
+    (((vs_u.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs_u.values[ot]?.getD 0#8 = 0xFF#8) ∨
+      ∃ m < h_u.trail_end.toNat, (vs_u.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
+        (vs_u.level[ot / 2]?.getD 0#32).toNat ≤ max_lvl.toNat)
   else
     rsn_bv.toNat ∈ arenaClauseRefs h_u vs_u.arena ∧
     arenaClauseGarb vs_u.arena rsn_bv.toNat = false ∧
@@ -328,6 +330,7 @@ private theorem learn_post_assign_esub_wp {Γ : Env} {Q : Post [i64]} {X : XPost
     (hcv_eq : h_u.cur_vars = h.cur_vars) (hfu_le : h_u.fuel.toNat ≤ h.fuel.toNat)
     (hprb : h_u.probing = h.probing) (hmcl : h_u.min_clr_len = h.min_clr_len)
     (hws1 : vs_u.work_stk1 = vs.work_stk1) (hws2 : vs_u.work_stk2 = vs.work_stk2)
+    (hgu : vs_u.glue_used[23]? = vs.glue_used[23]?)
     (huip_lt : uip_lit.toNat < 2 * h.cur_vars.toNat)
     (huip_z : vs_u.values[uip_lit.toNat]?.getD 0#8 = 0#8)
     (htmp_lt : ∀ k < h_u.tmp_len.toNat,
@@ -377,7 +380,9 @@ private theorem learn_post_assign_esub_wp {Γ : Env} {Q : Post [i64]} {X : XPost
         rw [hml_tr]
         split
         · rename_i hbin; rw [ite_eq_left hbin] at hp; exact hp
-        · rename_i hlg; rw [ite_eq_right hlg] at hp; exact ⟨hp.1, hp.2.1, hp.2.2.1⟩)
+        · rename_i hlg; rw [ite_eq_right hlg] at hp
+          exact ⟨hp.1, hp.2.1, fun q hq =>
+            (hp.2.2.1 q hq).elim Or.inl (fun h2 => Or.inr (Or.inr h2))⟩)
       (fun _ _ hlg => by
         have hp := hrsn_ok.2; dsimp only at hp
         rw [ite_eq_right (fun hc => hc hlg)] at hp; exact hp.2.2.2)
@@ -393,6 +398,7 @@ private theorem learn_post_assign_esub_wp {Γ : Env} {Q : Post [i64]} {X : XPost
           hpst_es.cur_vars_eq.trans hcv_eq, hpst_es.fuel_eq ▸ hfu_le,
           hpst_es.probing_eq.trans hprb, hpst_es.min_clr_len_eq.trans hmcl,
           hpst_es.work_stk1_eq.trans hws1, hpst_es.work_stk2_eq.trans hws2,
+          hpst_es.glue_used23_eq.trans hgu,
           (fun hc => by cases hc), (fun hc => by cases hc),
           (fun _ => ⟨hpst_es.sparse, hpst_es.cur_level_eq.symm ▸ hcur_lt⟩)⟩
         hm_fin
@@ -413,6 +419,7 @@ public theorem learn_post_ac_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hcv_eq : h_ac.cur_vars = h.cur_vars) (hfu_le : h_ac.fuel.toNat ≤ h.fuel.toNat)
     (hprb : h_ac.probing = h.probing) (hmcl : h_ac.min_clr_len = h.min_clr_len)
     (hws1 : vs_ac.work_stk1 = vs.work_stk1) (hws2 : vs_ac.work_stk2 = vs.work_stk2)
+    (hgu : vs_ac.glue_used[23]? = vs.glue_used[23]?)
     (htmp_eq : vs_ac.tmp_lits = tmp_sw) (htlen_eq : h_ac.tmp_len = h.tmp_len)
     (hsw_1 : tmp_sw[1]? = some wm)
     (htl_2 : 2 ≤ h.tmp_len.toNat) (htl_cv : h.tmp_len.toNat ≤ h.cur_vars.toNat)
@@ -448,7 +455,7 @@ public theorem learn_post_ac_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           fsteps_nogrp
           ftactic =>
             refine hQ 0#64 (h_ac.set_oom 1#64) ext_ac vs_ac _
-              ⟨hcfg, Or.inl rfl, hcv_eq, hfu_le, hprb, hmcl, hws1, hws2,
+              ⟨hcfg, Or.inl rfl, hcv_eq, hfu_le, hprb, hmcl, hws1, hws2, hgu,
                 (fun hc => by cases hc), (fun _ => learnSparse_of_set_oom hac_sp 1#64),
                 (fun hc => by cases hc)⟩
               (by
@@ -468,7 +475,7 @@ public theorem learn_post_ac_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           · ftactic =>
               rw [← hvals_ptr] at hm_ac
               exact hQ 0#64 h_ac ext_ac vs_ac m_ac
-                ⟨hcfg, Or.inl rfl, hcv_eq, hfu_le, hprb, hmcl, hws1, hws2,
+                ⟨hcfg, Or.inl rfl, hcv_eq, hfu_le, hprb, hmcl, hws1, hws2, hgu,
                   (fun hc => by cases hc), (fun _ => hac_sp), (fun hc => by cases hc)⟩
                 (by
                   rw [← hF hp h h_ac ⟨hcfg, hcv_eq, hmcl⟩]
@@ -507,7 +514,7 @@ public theorem learn_post_ac_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                         fsteps_nogrp
                         ftactic =>
                           exact learn_post_assign_esub_wp hF hAsgn hEsub hcfg hu_sp hcur_lt hml_pos
-                            hml_le hcv_eq hfu_le hprb hmcl hws1 hws2 huip_lt huip_z
+                            hml_le hcv_eq hfu_le hprb hmcl hws1 hws2 hgu huip_lt huip_z
                             (fun k hk => by
                               change (vs_ac.tmp_lits[k]?.getD 0#32).toNat < 2 * h_ac.max_vars.toNat
                               rw [htmp_eq, hmv_eq]; exact htmp_lt k (htlen_eq ▸ hk))
@@ -537,7 +544,7 @@ public theorem learn_post_ac_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                 ((wm &&& 0x7FFFFFFF#32) ||| 0x80000000#32) := by
                               refine ⟨hmask.1, ?_⟩
                               rw [ite_eq_left hmask.2.1, hmask.2.2]
-                              exact ⟨hcv_eq ▸ hwm_lt, hnr_ok, hwm_on_bt⟩
+                              exact ⟨hcv_eq ▸ hwm_lt, hnr_ok, Or.inr hwm_on_bt⟩
                             replace hm_u := learnMem_extract_tmp_reason hm_u
                             rw [htmp_ptr] at hm_u
                             sym =>
@@ -609,16 +616,19 @@ public theorem learn_post_ac_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                                     dsimp only at hinv_r
                                                     rw [hvar_o, hnr_get,
                                                       ite_eq_left hnr_hi] at hinv_r
-                                                    obtain ⟨hot_lt, hent_ot, m_t, hm_t, hmt_eq,
-                                                      hot_lv⟩ := hinv_r
+                                                    obtain ⟨hot_lt, hent_ot, hdisj⟩ := hinv_r
                                                     rw [hm_oeq'] at hent_ot
                                                     have hent_res :=
                                                       lc_bin_resolve_entails hent_ot hnr_ok
                                                     refine ⟨rfl, hnr_ne, ?_⟩
                                                     rw [ite_eq_left hnr_hi]
-                                                    exact ⟨hot_lt, hent_res, m_t,
-                                                      Nat.lt_trans hm_t hm_o, hmt_eq,
-                                                      Nat.le_trans (hvar_o ▸ hot_lv) hwm_lv⟩
+                                                    refine ⟨hot_lt, hent_res, ?_⟩
+                                                    rcases hdisj with
+                                                      ⟨h0, hf⟩ | ⟨m_t, hm_t, hmt_eq, hot_lv⟩
+                                                    · exact Or.inl ⟨h0, hf⟩
+                                                    · exact Or.inr ⟨m_t, Nat.lt_trans hm_t hm_o,
+                                                        hmt_eq,
+                                                        Nat.le_trans (hvar_o ▸ hot_lv) hwm_lv⟩
                                                 · ftactic => exact ⟨rfl, h_wm_ok⟩
                                                 · ftactic => exact ⟨rfl, h_wm_ok⟩
                         · ftactic =>

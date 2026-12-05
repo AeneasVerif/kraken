@@ -283,6 +283,35 @@ public theorem compactSlice_post_invs {F_cur : List (List Nat)} {cv al wl : Nat}
     exact hnotin
   exact ⟨hlay', hw', hlp', hother_pairs, hdp'⟩
 
+/-- Compaction preserves large watch pairs on `not_lit`'s slice as the concatenation of the
+kept prefix `[off, q0)` and the unvisited suffix `[p0, ed)`. -/
+public theorem compactSlice_self_large_pairs {F_cur : List (List Nat)} {cv al wl : Nat}
+    {ar wvec wstk wstk' : List (BitVec 32)} {not_lit off q0 p0 ed : Nat}
+    (hsw : SplitWatchesInv F_cur cv al wl ar wvec wstk not_lit off q0 p0 ed)
+    (_hnot : not_lit < 2 * cv) (h2n1 : 2 * not_lit + 1 < wvec.length)
+    (hsz32 : q0 + (ed - p0) - off < 2 ^ 32)
+    (hpre : ∀ idx < q0, wstk'[idx]? = wstk[idx]?)
+    (hmid : ∀ j < ed - p0, wstk'[q0 + j]? = wstk[p0 + j]?) :
+    let q1 := q0 + (ed - p0)
+    let wvec' := wvec.set (2 * not_lit + 1) (BitVec.ofNat 32 (q1 - off))
+    arenaWatchLargePairs wstk' (watchOff wvec' not_lit) (watchSize wvec' not_lit) =
+      arenaWatchLargePairs wstk off (q0 - off) ++
+        arenaWatchLargePairs wstk p0 (ed - p0) := by
+  intro q1 wvec'
+  have hq_ge := hsw.q_ge
+  have hq_le := hsw.q_le_p
+  have hp_le := hsw.p_le_end
+  have hkept' : WatchSliceOk F_cur cv al ar wstk' not_lit off (q0 - off) :=
+    Dense.watchSliceOk_relocate (fun j hj => hpre (off + j) (by omega)) hsw.kept_slice
+  rw [watchOff_set_size_self, watchSize_set_size_self h2n1, bv32_ofNat_toNat hsz32, hsw.off_eq,
+    show q1 - off = (q0 - off) + (ed - p0) by omega,
+    arenaWatchLargePairs_concat hkept',
+    show off + (q0 - off) = q0 by omega,
+    Dense.arenaWatchLargePairs_congr_slice (w1 := wstk') (w2 := wstk)
+      (fun j hj => hpre (off + j) (by omega)),
+    Dense.arenaWatchLargePairs_congr_slice (w1 := wstk') (w2 := wstk)
+      (fun j hj => hmid j hj)]
+
 /-- Weakening `arenaWatchLargePairsOk` under non-zero `oom2`. -/
 public theorem arenaWatchLargePairsOk_weaken_oom {refs : List Nat} {ar : List (BitVec 32)}
     {oom1 oom2 : BitVec 64} {cv lit : Nat} {ps : List (BitVec 32 × BitVec 32)}

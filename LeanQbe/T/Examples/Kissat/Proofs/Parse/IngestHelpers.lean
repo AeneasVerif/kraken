@@ -199,11 +199,18 @@ public theorem parseSparseInvW_assign_level0 {F0 : CNF Nat} {F_cur : List (List 
     (hun : vs.values[lit.toNat]?.getD 0#8 = 0#8)
     (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [lit.toNat]))
     {flags' : List (BitVec 32)} {phases' : List (BitVec 8)}
+    {qp' qn' hp' ps' : List (BitVec 32)}
     (hfl_len : flags'.length = h.max_vars.toNat)
     (hph_len : phases'.length = h.max_vars.toNat)
-    (unass' unfl' : BitVec 64) :
+    (hqp_len : qp'.length = h.max_vars.toNat)
+    (hqn_len : qn'.length = h.max_vars.toNat)
+    (hhp_len : hp'.length = h.max_vars.toNat)
+    (hps_len : ps'.length = h.max_vars.toNat)
+    (unass' unfl' qsi' qss' qf' ql' hl' : BitVec 64) :
     let v := lit.toNat / 2
-    let h' := ((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed unfl'
+    let h' := (((((((h.set_trail_end (h.trail_end + 1#64)).set_unassigned
+      unass').set_unflushed unfl').set_q_search_idx qsi').set_q_search_stamp
+      qss').set_q_first qf').set_q_last ql').set_heap_len hl'
     let vs' : ArrVals :=
       { vs with
         values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
@@ -212,7 +219,11 @@ public theorem parseSparseInvW_assign_level0 {F0 : CNF Nat} {F_cur : List (List 
         reason := vs.reason.set v 0xFFFFFFFF#32
         trail := vs.trail.set h.trail_end.toNat lit
         trail_pos := vs.trail_pos.set v (BitVec.ofNat 32 h.trail_end.toNat)
-        phases := phases' }
+        phases := phases'
+        q_prev := qp'
+        q_next := qn'
+        heap := hp'
+        pos := ps' }
     ParseHdrBounds h' ∧ ArrLensOk h' parseClauseArrs vs' ∧ ParseSparseInvW F0 F_cur h' vs' := by
   intro v h' vs'
   have hl_dp : ArrLensOk h densePropArrs vs := arrLensOk_mono (by decide) hl
@@ -220,16 +231,8 @@ public theorem parseSparseInvW_assign_level0 {F0 : CNF Nat} {F_cur : List (List 
     level0WitnessInv_assignLvl0 hb.dense hl_dp (hsp.witness.toLevel0 hsp.cur_level_zero)
       hlit hun hent hfl_len hph_len unass' unfl'
   have hcl0' : h'.cur_level = 0#64 := hsp.cur_level_zero
-  have hft0' : (vs'.frame_trail[0]?.getD 0#32).toNat ≤ h'.trail_end.toNat := by
-    change (vs.frame_trail[0]?.getD 0#32).toNat ≤ (h.trail_end + 1#64).toNat
-    have hte_lt := level0WitnessInv_trail_end_lt_of_unassigned
-      (hsp.witness.toLevel0 hsp.cur_level_zero) hlit hun
-    have hmx32 := denseHdrBounds_max_vars_lt32 hb.dense
-    have hcv_le := hb.dense.cur_vars_le
-    have hft0 := hsp.witness.frame_trail_lt 0 (Nat.zero_le _)
-    grind
   have hb' : ParseHdrBounds h' :=
-    { dense := hd'
+    { dense := { hd' with max_vars_lt := hd'.max_vars_lt }
       mv_lt := hb.mv_lt
       mv_le_max := hb.mv_le_max
       nc_lt := hb.nc_lt
@@ -251,10 +254,15 @@ public theorem parseSparseInvW_assign_level0 {F0 : CNF Nat} {F_cur : List (List 
       | exact ha0
       | exact hfl_len
       | exact hph_len
+      | exact hqp_len
+      | exact hqn_len
+      | exact hhp_len
+      | exact hps_len
       | (dsimp only [ArrVals.get, ArrayFieldTag.elemTy, Val, expectedArrLen, vs'] at *
          rw [hmx']; simp_all)
+  let wc := parseLevel0ToCore hwl0'
   exact ⟨hb', hl',
-    { witness := hwl0'.toCore hft0'
+    { witness := { wc with cur_level_le := wc.cur_level_le }
       watch_ok := denseWatchLargeOk_congr hsp.watch_ok rfl rfl rfl rfl rfl rfl rfl
       cur_level_zero := hcl0'
       marks_clear := hsp.marks_clear

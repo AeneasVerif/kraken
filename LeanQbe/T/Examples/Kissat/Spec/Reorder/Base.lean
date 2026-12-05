@@ -75,6 +75,7 @@ structure ReorderOk (h : FullHdr) (vs : ArrVals) : Prop where
   arena_len_lt : h.arena_len.toNat < 2 ^ 32
   wlen_lt : h.wlen.toNat < 2 ^ 32
   vals_len : 2 * h.cur_vars.toNat ≤ vs.values.length
+  vals_lt : vs.values.length < 2 ^ 63
   flags_len : h.cur_vars.toNat ≤ vs.flags.length
   arena_ok : ArenaOk h vs.arena
   wvec_len : 4 * h.cur_vars.toNat ≤ vs.watch_vec.length

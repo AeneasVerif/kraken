@@ -693,17 +693,21 @@ private theorem call_reorder_sift {Γ : Env} {F : ReorderExtraFrame} {L : ArrVal
   have hsok : SiftOk h ws wl qs := ⟨by omega, by omega, by omega, by omega⟩
   exact ⟨h, vs0, ws, qp, qn, qs, wl, wr, sc, hpA, psA, R, hsok, hwb, hL, hm, hcont⟩
 
-/-- Independent WP proof of the post-sort queue reset & relink phase of focused mode. -/
+/-- Independent WP proof of the post-sort queue relink phase (`kissat_move_to_front` loop)
+of focused mode. -/
 private theorem reorder_focus_relink_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
-    {F : ReorderExtraFrame} {hp n : BitVec 64} {h : FullHdr} {vs0 : ArrVals}
+    {F : ReorderExtraFrame} {L : ArrVals → Prop} {hp n : BitVec 64} {h : FullHdr} {vs0 : ArrVals}
     {R : Mem 64 → Prop} {wl4 wr4 : List (BitVec 64)} {ws2 : List (BitVec 32)} {ma' : Mem 64}
-    (hF : ∀ hp h1 h2, ReorderHdrPres h1 h2 → F hp h1 = F hp h2)
+    (hMtf : Γ.Has "kissat_move_to_front" (moveToFrontSpecWith F L))
+    (_hF : ∀ hp h1 h2, ReorderHdrPres h1 h2 → F hp h1 = F hp h2)
+    (hL_pres : ∀ v1 v2, ReorderArrsPres v1 v2 → L v1 → L v2)
     (hok : ReorderOk h vs0)
+    (hL : L vs0)
     (hn_le : n.toNat ≤ h.cur_vars.toNat)
     (hwl4 : wl4.length = vs0.tarjan_mark.length / 2)
     (hwr4 : wr4.length = vs0.tarjan_reach.length / 2)
     (hws2 : ws2.length = vs0.wsort.length)
-    (hwb2 : WsortBounded ws2 n.toNat h.cur_vars.toNat)
+    (_hwb2 : WsortBounded ws2 n.toNat h.cur_vars.toNat)
     (hma' : (ReorderFlatMem hp h vs0.values vs0.flags vs0.arena vs0.watch_vec vs0.watch_stk
       ws2 vs0.q_prev vs0.q_next vs0.q_stamp wl4 wr4 vs0.score vs0.heap vs0.pos ⋆
       F hp h ⋆ R) ma')
@@ -712,152 +716,76 @@ private theorem reorder_focus_relink_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (ReorderMem hp h' vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X (reorderFocusRelinkExpr hp h n) ma' := by
   have hcv_lt := hok.cur_vars_lt
-  have hvals_len := hok.vals_len
   have hws_len := hok.wsort_len
-  have hqp_len := hok.q_prev_len
-  have hqn_len := hok.q_next_len
-  have hqs_len := hok.q_stamp_len
   dsimp only [reorderFocusRelinkExpr, reorderFocusExpr, reorderDispatchExpr, reorderLoop4Expr,
     reorderLoop34Expr, reorderAfter1Expr, reorderLoop1Expr, kissat_reorder_impl_body,
     eSkipLet, eLet64, eLd64, eJnzT, eJnzE, eGrpBody1, eGrpBody0, eGrpHead0, eGrpHead1, eGrpHead2,
     Blocks.get, ↓reduceDIte]
-  refine wp_while_state1 (fun rv : BitVec 64 => rv) (fun rv => h.cur_vars.toNat - rv.toNat)
-    (fun rv mr => rv.toNat ≤ h.cur_vars.toNat ∧
-      ∃ qp1 qn1 qs1 : List (BitVec 32),
-        qp1.length = vs0.q_prev.length ∧ qn1.length = vs0.q_next.length ∧
-        qs1.length = vs0.q_stamp.length ∧
-        (ReorderFlatMem hp h vs0.values vs0.flags vs0.arena vs0.watch_vec vs0.watch_stk
-          ws2 qp1 qn1 qs1 wl4 wr4 vs0.score vs0.heap vs0.pos ⋆ F hp h ⋆ R) mr)
-    (fun Jrv hJrv => by
-      sym =>
-        fsteps_nogrp
-        ftactic =>
-          exact ⟨Nat.zero_le _, vs0.q_prev, vs0.q_next, vs0.q_stamp, rfl, rfl, rfl, hma'⟩)
-    (fun Jrv rv mr ⟨hrv_le, qp1, qn1, qs1, hqp1, hqn1, hqs1, hmr⟩ hJrv => ?_)
-  rw [Blocks.get_here]
-  dsimp only [ReorderFlatMem] at hmr
   sym =>
     fsteps_nogrp
-    · ftactic => bv_omega
     · ftactic =>
-        have hrv_lt : rv.toNat < h.cur_vars.toNat := by assumption
-        rename_i m1 pk1 hpk1 hpk1_l hm1 m2 pk2 hpk2 hpk2_l hm2 m3 pk3 hpk3 hpk3_l hm3
-        refine ⟨by bv_omega, pk1, pk2, pk3, hpk1_l.trans hqp1, hpk2_l.trans hqn1,
-          hpk3_l.trans hqs1, ?_⟩
-        framecalc using hm3
-    · ftactic =>
-        have hfl_r : FlatLen vs0 ws2 qp1 qn1 qs1 wl4 wr4 vs0.score vs0.heap vs0.pos :=
-          ⟨hws2, hqp1, hqn1, hqs1, hwl4, hwr4, rfl, rfl, rfl⟩
-        let h' := (((((h.set_q_first 0xFFFFFFFF#64).set_q_last
-          0xFFFFFFFF#64).set_q_search_idx 0xFFFFFFFF#64).set_q_cur_stamp
-          0#64).set_q_search_stamp 0#64)
-        have hhp : ReorderHdrPres h h' := reorderHdrPres_set_q5 h _ _ _ _ _
-        refine close_reorder_ret (h' := h') hok hhp hfl_r ?_ hQ
-        rw [← hF hp h h' hhp]
-        dsimp only [ReorderFlatMemHdr, FullHdr.At]; framecalc
+        have hfl_r : FlatLen vs0 ws2 vs0.q_prev vs0.q_next vs0.q_stamp wl4 wr4
+            vs0.score vs0.heap vs0.pos :=
+          ⟨hws2, rfl, rfl, rfl, hwl4, hwr4, rfl, rfl, rfl⟩
+        have hhp := reorderHdrPres_refl h
+        refine close_reorder_ret (h' := h) hok hhp hfl_r ?_ hQ
+        rw [← reorderFlatMem_eq_hdr (reorderHdrPres_cfgEq hhp)]
+        exact hma'
     · ftactic =>
         have hn_pos : 0 < n.toNat := by grind (instances := 0)
-        refine wp_while_state (ts := [i64, i64, i64])
-          (fun p : BitVec 64 × BitVec 64 × BitVec 64 × PUnit => p)
-          (fun p => n.toNat - p.2.2.1.toNat)
-          (fun p mq => p.2.2.1.toNat ≤ n.toNat ∧
-            ∃ qp2 qn2 qs2 : List (BitVec 32),
-              qp2.length = vs0.q_prev.length ∧ qn2.length = vs0.q_next.length ∧
-              qs2.length = vs0.q_stamp.length ∧
-              (ReorderFlatMem hp h vs0.values vs0.flags vs0.arena vs0.watch_vec
-                vs0.watch_stk ws2 qp2 qn2 qs2 wl4 wr4 vs0.score vs0.heap vs0.pos ⋆
-                F hp h ⋆ R) mq)
+        refine wp_while_state1 (fun qi : BitVec 64 => qi) (fun qi => n.toNat - qi.toNat)
+          (fun qi mq => qi.toNat ≤ n.toNat ∧
+            ∃ (h1 : FullHdr) (qp1 qn1 qs1 : List (BitVec 32)),
+              ReorderHdrPres h h1 ∧
+              qp1.length = vs0.q_prev.length ∧ qn1.length = vs0.q_next.length ∧
+              qs1.length = vs0.q_stamp.length ∧
+              (ReorderFlatMem hp h1 vs0.values vs0.flags vs0.arena vs0.watch_vec
+                vs0.watch_stk ws2 qp1 qn1 qs1 wl4 wr4 vs0.score vs0.heap vs0.pos ⋆
+                F hp h1 ⋆ R) mq)
           (fun Jq hJq => by
             sym =>
               fsteps_nogrp
               ftactic =>
-                exact ⟨Nat.zero_le _, qp1, qn1, qs1, hqp1, hqn1, hqs1, hmr⟩)
-          (fun Jq ⟨sidx, sstamp, qi, ⟨⟩⟩ mq
-            ⟨hqi_le, qp2, qn2, qs2, hqp2, hqn2, hqs2, hmq⟩ hJq => ?_)
+                exact ⟨Nat.zero_le _, h, vs0.q_prev, vs0.q_next, vs0.q_stamp,
+                  reorderHdrPres_refl h, rfl, rfl, rfl, hma'⟩)
+          (fun Jq qi mq ⟨hqi_le, h1, qp1, qn1, qs1, hhp1, hqp1, hqn1, hqs1, hmq⟩ hJq => ?_)
         rw [Blocks.get_here]
-        dsimp only at hqi_le
         dsimp only [ReorderFlatMem] at hmq
+        rw [reorderHdrPres_wsort hhp1] at hmq
         sym =>
           fsteps_nogrp
           · ftactic =>
               have hqi_lt : qi.toNat < n.toNat := by assumption
               have hqi4 := bv64_mul4_div4 (x := qi) (by omega)
-              have hcur_lt :
-                  (ws2[(qi * 4#64).toNat / 4]'(by omega)).toNat < h.cur_vars.toNat := by
-                simp only [hqi4]; exact wb_get hwb2 (by omega) (by omega)
-              refine wp_join_group (ts := [i32])
-                (fun _ mq1 => mq1 = mq)
-                (fun _ ⟨prevV, ⟨⟩⟩ mq1 hmeq => by
-                  subst hmeq
-                  rw [Blocks.get_here]
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      rename_i m_qp pk_qp hpk_qp hpk_qp_l hm_qp
-                      refine wp_join_group (ts := [i32])
-                        (fun _ mq2 => mq2 = m_qp)
-                        (fun _ ⟨nextV, ⟨⟩⟩ mq2 hmeq2 => by
-                          subst hmeq2
-                          rw [Blocks.get_here]
-                          sym =>
-                            fsteps_nogrp
-                            ftactic =>
-                              rename_i m_qn pk_qn hpk_qn hpk_qn_l hm_qn
-                                m_qs pk_qs hpk_qs hpk_qs_l hm_qs
-                              refine wp_join_group (ts := [i64, i64])
-                                (fun _ mq3 => mq3 = m_qs)
-                                (fun _ ⟨sidx', sstamp', ⟨⟩⟩ mq3 hmeq3 => by
-                                  subst hmeq3
-                                  rw [Blocks.get_here]
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic => bv_omega
-                                    · ftactic =>
-                                        refine ⟨by bv_omega, pk_qp, pk_qn, pk_qs,
-                                          hpk_qp_l.trans hqp2, hpk_qn_l.trans hqn2,
-                                          hpk_qs_l.trans hqs2, ?_⟩
-                                        framecalc using hm_qs)
-                                (fun Js3 hJs3 => by
-                                  sym =>
-                                    fsteps_nogrp
-                                    all_goals ftactic => rfl))
-                        (fun Jn2 hJn2 => by
-                          sym =>
-                            fsteps_nogrp
-                            all_goals ftactic => rfl))
-                (fun Jp1 hJp1 => by
-                  sym =>
-                    fsteps_nogrp
-                    all_goals ftactic => rfl)
-          · ftactic =>
-              have hfl_q : FlatLen vs0 ws2 qp2 qn2 qs2 wl4 wr4 vs0.score vs0.heap vs0.pos :=
-                ⟨hws2, hqp2, hqn2, hqs2, hwl4, hwr4, rfl, rfl, rfl⟩
+              have hfl1 : FlatLen vs0 ws2 qp1 qn1 qs1 wl4 wr4 vs0.score vs0.heap vs0.pos :=
+                ⟨hws2, hqp1, hqn1, hqs1, hwl4, hwr4, rfl, rfl, rfl⟩
+              have hok1 : ReorderOk h1 vs0 := reorderOk_of_hdrPres hhp1 hok
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  let h3 := (((h.set_q_first ((ws2[0]'(by omega)).setWidth 64))
-                    |>.set_q_last ((ws2[((n - 1#64) * 4#64).toNat / 4]'(by
-                      grind (instances := 0))).setWidth 64))
-                    |>.set_q_cur_stamp n)
-                  rename_i m_h3 hm_h3
-                  refine wp_join_group (ts := [i64, i64])
-                    (fun _ mf => mf = m_h3)
-                    (fun _ ⟨sidxF, sstampF, ⟨⟩⟩ mf hmeqf => by
-                      subst hmeqf
-                      rw [Blocks.get_here]
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          let hF' := (h3.set_q_search_idx sidxF).set_q_search_stamp sstampF
-                          have hhp : ReorderHdrPres h hF' :=
-                            reorderHdrPres_set_q5_alt h _ _ _ _ _
-                          refine close_reorder_ret (h' := hF') hok hhp hfl_q ?_ hQ
-                          rw [← hF hp h hF' hhp]
-                          dsimp only [ReorderFlatMemHdr, FullHdr.At]; framecalc)
-                    (fun JsF hJsF => by
-                      sym =>
-                        fsteps_nogrp
-                        all_goals ftactic => rfl)
+                  refine wp_call_of_spec _ _
+                    (call_move_to_front (F := F) (R := R) hMtf hok1 hfl1
+                      (hL_pres _ _ (hfl1.to_pres hok) hL)
+                      (by
+                        dsimp only [ReorderFlatMem, FullHdr.At, Arg.val]
+                        rw [reorderHdrPres_wsort hhp1]; framecalc)
+                      fun qp2 qn2 qs2 qf2 ql2 qcs2 qsi2 qss2 mq' hqp2 hqn2 hqs2 hmq' => ?_)
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic => bv_omega
+                    · ftactic =>
+                        exact ⟨by bv_omega, Spec.Bump.queueHdrSet h1 qf2 ql2 qcs2 qsi2 qss2,
+                          qp2, qn2, qs2,
+                          reorderHdrPres_trans hhp1
+                            (reorderHdrPres_queueHdrSet h1 qf2 ql2 qcs2 qsi2 qss2),
+                          hqp2.trans hqp1, hqn2.trans hqn1, hqs2.trans hqs1, hmq'⟩
+          · ftactic =>
+              have hfl_q : FlatLen vs0 ws2 qp1 qn1 qs1 wl4 wr4 vs0.score vs0.heap vs0.pos :=
+                ⟨hws2, hqp1, hqn1, hqs1, hwl4, hwr4, rfl, rfl, rfl⟩
+              refine close_reorder_ret (h' := h1) hok hhp1 hfl_q ?_ hQ
+              rw [← reorderFlatMem_eq_hdr (reorderHdrPres_cfgEq hhp1)]
+              dsimp only [ReorderFlatMem]
+              rw [reorderHdrPres_wsort hhp1]; framecalc using hmq
 
 /-- Independent WP proof of the `stable == 0` (focused) branch of `kissat_reorder_impl`. -/
 public theorem reorder_focus_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -865,6 +793,7 @@ public theorem reorder_focus_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {hp : BitVec 64} {h : FullHdr} {vs0 : ArrVals} {R : Mem 64 → Prop}
     {wl4 wr4 : List (BitVec 64)} {m4 : Mem 64}
     (hSift : Γ.Has "kissat_reorder_sift" (reorderSiftSpecWith F L))
+    (hMtf : Γ.Has "kissat_move_to_front" (moveToFrontSpecWith F L))
     (hF : ∀ hp h1 h2, ReorderHdrPres h1 h2 → F hp h1 = F hp h2)
     (hL_pres : ∀ v1 v2, ReorderArrsPres v1 v2 → L v1 → L v2)
     (hok : ReorderOk h vs0)
@@ -941,7 +870,8 @@ public theorem reorder_focus_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               F hp h ⋆ R) ma')
           (fun _ _ ma' ⟨ws2, hws2, hwb2, hma'⟩ => by
             rw [Blocks.get_here]
-            exact reorder_focus_relink_wp hF hok (by omega) hwl4 hwr4 hws2 hwb2 hma' hQ)
+            exact reorder_focus_relink_wp hMtf hF hL_pres hok hL (by omega)
+              hwl4 hwr4 hws2 hwb2 hma' hQ)
           (fun Jsort hJsort => ?_)
         sym =>
           fsteps_nogrp

@@ -90,17 +90,14 @@ public theorem fl_list_getElem_congr {α : Type} {xs ys : List α} (h : xs = ys)
 public theorem fl_mark_lit_skip {F0 : CNF Nat} {F_cur : List (List Nat)} {cut t q : Nat}
     {h : FullHdr} {vs : ArrVals} {mrk : List (BitVec 8)}
     (hw : FailedLitCutCoreInvW F0 F_cur cut h vs) (_hcl1 : h.cur_level.toNat = 1)
-    (_ht_le : t ≤ h.trail_end.toNat)
-    (htrail : (vs.level[q / 2]?.getD 0#32).toNat = 0 →
-      ∃ m < h.trail_end.toNat, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1)
+    (_ht_le : t ≤ h.trail_end.toNat) (hq_lt : q < 2 * h.cur_vars.toNat)
+    (hzero : (vs.level[q / 2]?.getD 0#32).toNat = 0 → vs.values[q]?.getD 0#8 = 0xFF#8)
     (hpos : 0 < (vs.level[q / 2]?.getD 0#32).toNat →
       mrk[q / 2]?.getD 0#8 ≠ 0#8 ∧ ∃ m < t, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1) :
     (cnfOfClauses F_cur).EntailsClause (cnfClause [q ^^^ 1]) ∨ q ∈ flLits mrk vs.trail t := by
   by_cases hlv0 : (vs.level[q / 2]?.getD 0#32).toNat = 0
-  · obtain ⟨m, hm_te, hm_eq⟩ := htrail hlv0
-    have h0 := hw.level0_sound m hm_te (by rw [hm_eq, fl_xor1_div2]; exact hlv0)
-    rw [hm_eq] at h0
-    exact Or.inl h0
+  · exact Or.inl (hw.vals_level0_sound _ (litNeg_lt_two_mul hq_lt)
+      ((hw.vals_neg_iff _ hq_lt).mp (hzero hlv0)) (by rw [fl_xor1_div2]; exact hlv0))
   · obtain ⟨hmrk, m, hm_t, hm_eq⟩ := hpos (Nat.pos_of_ne_zero hlv0)
     have hmem : m ∈ flIdxs mrk vs.trail t :=
       (flIdxs_mem_iff.mpr ⟨hm_t, by rw [hm_eq, fl_xor1_div2]; exact hmrk⟩)
@@ -191,14 +188,15 @@ private theorem fl_sparse_congr_hdr_void {F0 : CNF Nat} {F_cur : List (List Nat)
       trail_lits_lt := by rw [hte, htrl, hcv]; exact hsp.trail_lits_lt
       trail_vars_nodup := by rw [hte, htrl]; exact hsp.trail_vars_nodup
       vals_domain := by rw [hcv, hvals]; exact hsp.vals_domain
-      vals_true_iff := by rw [hcv, hvals, hte, htrl]; exact hsp.vals_true_iff
-      vals_false_iff := by rw [hcv, hvals, hte, htrl]; exact hsp.vals_false_iff
-      lvl_le := by rw [hte, htrl, hlvl, hcl]; exact hsp.lvl_le
+      vals_neg_iff := by rw [hcv, hvals]; exact hsp.vals_neg_iff
+      trail_vals_true := by rw [hte, htrl, hvals]; exact hsp.trail_vals_true
+      vals_pos_on_trail := by rw [hcv, hvals, hlvl, hte, htrl]; exact hsp.vals_pos_on_trail
+      vals_lvl_le := by rw [hcv, hvals, hlvl, hcl]; exact hsp.vals_lvl_le
       dec_earliest := by rw [hte, htrl, hlvl, hrsn]; exact hsp.dec_earliest
       levels_inhabited := by rw [hcl, hte, htrl, hlvl]; exact hsp.levels_inhabited
-      level0_sound := by rw [hte, htrl, hlvl]; exact hsp.level0_sound
+      vals_level0_sound := by rw [hcv, hvals, hlvl]; exact hsp.vals_level0_sound
       trail_pos_inv := by rw [hte, htrl, htp]; exact hsp.trail_pos_inv
-      level0_rsn_none := by rw [hte, htrl, hlvl, hrsn]; exact hsp.level0_rsn_none
+      vals_level0_rsn_none := by rw [hcv, hvals, hlvl, hrsn]; exact hsp.vals_level0_rsn_none
       frame_trail_lt := by rw [hcl, hft, hte]; exact hsp.frame_trail_lt
       frame_trail_mono := by rw [hcl, hft]; exact hsp.frame_trail_mono
       frame_trail_before_lt := by rw [hcl, hft, htrl, hlvl]; exact hsp.frame_trail_before_lt
@@ -211,7 +209,7 @@ private theorem fl_sparse_congr_hdr_void {F0 : CNF Nat} {F_cur : List (List Nat)
         intro idx hidx; dsimp only; rw [hte] at hidx
         rw [htrl, hrsn, har]; exact hsp.reason_lit_mem idx hidx }
   · intro idx hidx; dsimp only; rw [hte] at hidx
-    rw [htrl, hrsn, hlvl, hcl, har]
+    rw [htrl, hrsn, hlvl, hcl, har, hvals]
     have h1 := hsp.reason_inv_below idx hidx; dsimp only at h1
     intro hlv hne; have h2 := h1 hlv hne
     by_cases hbin : (vs.reason[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 &&&
@@ -219,7 +217,7 @@ private theorem fl_sparse_congr_hdr_void {F0 : CNF Nat} {F_cur : List (List Nat)
     · rw [ite_eq_left hbin] at h2 ⊢; rw [hcv]; exact h2
     · rw [ite_eq_right hbin] at h2 ⊢; rw [hrefs]; exact h2
   · intro idx hidx; dsimp only; rw [hte] at hidx
-    rw [htrl, hrsn, hlvl, har]
+    rw [htrl, hrsn, hlvl, har, hvals]
     have h1 := hsp.reason_inv idx hidx; dsimp only at h1
     intro hne; have h2 := h1 hne
     by_cases hbin : (vs.reason[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 &&&
@@ -488,12 +486,13 @@ private theorem fl_post_assign_step_wp {Γ Q X}
           have hdom := hinv_k.sp.vals_domain u.toNat hu_lt
           rw [List.getElem?_eq_getElem hu_val', Option.getD_some] at hdom ⊢
           exact bv8_eqff_of_slt0 hdom hslt
-        obtain ⟨ti, hti_te, hti_eq⟩ := (hinv_k.sp.vals_false_iff u.toNat hu_lt).mp hu_ff
-        have hti_lvl0 :
-            (vs_k.level[(vs_k.trail[ti]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
-          have hle := hinv_k.sp.lvl_le ti hti_te; rw [hinv_k.cl0] at hle; exact Nat.le_zero.mp hle
-        have hnu_ent := hinv_k.sp.level0_sound ti hti_te hti_lvl0
-        rw [hti_eq] at hnu_ent
+        have hu_opp_true := (hinv_k.sp.vals_neg_iff u.toNat hu_lt).mp hu_ff
+        have hu_opp_lt : u.toNat ^^^ 1 < 2 * h_k.cur_vars.toNat := by
+          have := fl_xor1_div2 u.toNat; omega
+        have hu_opp_lvl0 : (vs_k.level[(u.toNat ^^^ 1) / 2]?.getD 0#32).toNat = 0 := by
+          have hle := hinv_k.sp.vals_lvl_le _ hu_opp_lt hu_opp_true
+          rw [hinv_k.cl0] at hle; exact Nat.le_zero.mp hle
+        have hnu_ent := hinv_k.sp.vals_level0_sound _ hu_opp_lt hu_opp_true hu_opp_lvl0
         have hunsat : F0.Unsat := fl_unsat_of_unit_pair hinv_k.sp.ext_sound.2 hu_ent hnu_ent
         refine hQ 20#64 h_k ext_b vs_k m_k
           { cfg_eq := hinv_k.cfg, m6 := hm6_b, ext_w2a := hw2a_b, lengths := hinv_k.len

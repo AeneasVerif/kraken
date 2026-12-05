@@ -412,6 +412,8 @@ public structure SearchPropPost (canFlush isBeyond : Bool) (ignore_ref : BitVec 
   arena_perm : ArenaPermEq h.arena_len.toNat vs.arena vs'.arena
   values_pres : ∀ l < 2 * h.cur_vars.toNat,
     vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?
+  level_pres_vals : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.level[l / 2]? = vs.level[l / 2]?
   trail_ext : (canFlush = false ∨ h.cur_level ≠ 0#64 ∨ h.probing ≠ 0#64) → PropTrailExt h h' vs vs'
   rsns_pres : (canFlush = false ∨ h.cur_level ≠ 0#64 ∨ h.probing ≠ 0#64) →
     PropTrailRsnsPres h vs vs'
@@ -455,5 +457,6 @@ public structure SearchPropPost (canFlush isBeyond : Bool) (ignore_ref : BitVec 
     ∀ l < 2 * h'.cur_vars.toNat,
       arenaWatchLargePairs vs'.watch_stk
         (watchOff vs'.watch_vec l) (watchSize vs'.watch_vec l) = []
+  on_2_trail : r = 2#64 → PropTrailExt h h' vs vs' ∧ PropTrailRsnsPres h vs vs'
 
 end LeanQbe.T.Examples.Kissat.Spec.PropSearch

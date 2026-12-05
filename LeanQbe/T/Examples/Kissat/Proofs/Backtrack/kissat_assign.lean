@@ -54,15 +54,32 @@ public theorem kissat_assign_wp (Γ : Env)
     (hAssign : Γ.Has "kissat_assign_at_level" assignAtLevelSpec) :
     ∀ a m Q X, assignSpec a m Q X → Func.wp Γ kissat_assign_body a m Q X := by
   rintro ⟨p, lit, rsn, ⟨⟩⟩ m Q X
-    ⟨h, vals, ph, fl, lvl, rsns, trl, tpos, R, hok, hm, hPost⟩
-  have hm0 : (Eq (h.At p) ⋆
-      (array (t := i8) h.values vals ⋆ array (t := i8) h.phases ph ⋆
-        array (t := i32) h.flags fl ⋆ array (t := i32) h.level lvl ⋆
-        array (t := i32) h.reason rsns ⋆ array (t := i32) h.trail trl ⋆
-        array (t := i32) h.trail_pos tpos ⋆ R)) m := by
-    dsimp only [AssignMem] at hm; exact sep_ac hm
-  exact kissat_assign_wp_at Γ hm0
-    (hAssign (p, lit, rsn, BitVec.ofNat 32 h.cur_level.toNat, ())
-      _ _ X ⟨h, vals, ph, fl, lvl, rsns, trl, tpos, R, hok, hm, hPost⟩)
+    ⟨h, vals, ph, fl, lvl, rsns, trl, tpos, R, hok, hBranch⟩
+  by_cases hc : h.cur_vars.toNat ≤ lit.toNat / 2 ∨ h.max_vars.toNat ≤ h.trail_end.toNat ∨
+      vals[lit.toNat]?.getD 0#8 ≠ 0#8 ∨ BitVec.ofNat 32 h.cur_level.toNat ≠ 0#32
+  · rw [ite_eq_left hc] at hBranch
+    rcases hBranch with ⟨hm, hPost⟩
+    have hm0 : (Eq (h.At p) ⋆
+        (array (t := i8) h.values vals ⋆ array (t := i8) h.phases ph ⋆
+          array (t := i32) h.flags fl ⋆ array (t := i32) h.level lvl ⋆
+          array (t := i32) h.reason rsns ⋆ array (t := i32) h.trail trl ⋆
+          array (t := i32) h.trail_pos tpos ⋆ R)) m := by
+      dsimp only [AssignMem] at hm; exact sep_ac hm
+    exact kissat_assign_wp_at Γ hm0
+      (hAssign (p, lit, rsn, BitVec.ofNat 32 h.cur_level.toNat, ())
+        _ _ X ⟨h, vals, ph, fl, lvl, rsns, trl, tpos, R, hok,
+          by rw [ite_eq_left hc]; exact ⟨hm, hPost⟩⟩)
+  · rw [ite_eq_right hc] at hBranch
+    rcases hBranch with ⟨qp, qn, qs, hp, ps, sc, hdeact, hm, hPost⟩
+    have hm0 : (Eq (h.At p) ⋆
+        (array (t := i8) h.values vals ⋆ array (t := i8) h.phases ph ⋆
+          array (t := i32) h.flags fl ⋆ array (t := i32) h.level lvl ⋆
+          array (t := i32) h.reason rsns ⋆ array (t := i32) h.trail trl ⋆
+          array (t := i32) h.trail_pos tpos ⋆ AssignDeactExtraMem h qp qn qs hp ps sc ⋆ R)) m := by
+      dsimp only [AssignMem] at hm; exact sep_ac hm
+    exact kissat_assign_wp_at Γ hm0
+      (hAssign (p, lit, rsn, BitVec.ofNat 32 h.cur_level.toNat, ())
+        _ _ X ⟨h, vals, ph, fl, lvl, rsns, trl, tpos, R, hok,
+          by rw [ite_eq_right hc]; exact ⟨qp, qn, qs, hp, ps, sc, hdeact, hm, hPost⟩⟩)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Backtrack

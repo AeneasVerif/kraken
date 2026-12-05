@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 public import LeanQbe.T.Examples.Kissat.Spec.Float64
 public import LeanQbe.T.Examples.Kissat.Spec.Heap
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_zero_tables_part1
@@ -44,7 +45,8 @@ open LeanQbe.T
 /-- Upstream canonical capability dependencies for `Src.Internal`:
 `Dimacs`, `Float64`, `Heap`, and `Tiers`. -/
 @[expose] def deps : List SpecEntry :=
-  Spec.Dimacs.specs ++ Spec.Float64.specs ++ Spec.Heap.specs ++ Spec.Tiers.specs
+  Spec.Dimacs.specs ++ Spec.Float64.specs ++ Spec.Heap.specs ++ Spec.Limits.specs ++
+    Spec.Tiers.specs
 
 /-- Canonical `14`-row `SpecEntry` table matching `Src.Internal.fns` 1-to-1. -/
 @[expose] def specs : List SpecEntry :=

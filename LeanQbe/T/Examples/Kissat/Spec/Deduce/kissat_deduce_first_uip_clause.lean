@@ -40,6 +40,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Reduce
         DeduceLengthsOk h' vs' →
         (∀ a, a ∉ deduceArrs → vs' a = vs a) →
         arenaClauseRefs h' vs'.arena = arenaClauseRefs h vs.arena →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat ∧ DeduceOtfsInvW F0 F_cur hp h' ext' vs') →
         (r = 0#64 → DeduceOtfsInvW F0 F_cur hp h' ext' vs') →

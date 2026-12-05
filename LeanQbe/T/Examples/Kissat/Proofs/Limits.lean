@@ -21,6 +21,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Limits.kissat_elim_delta_ticks
 public import LeanQbe.T.Examples.Kissat.Proofs.Limits.kissat_lcg_next
 public import LeanQbe.T.Examples.Kissat.Proofs.Limits.kissat_ext_get64
 public import LeanQbe.T.Examples.Kissat.Proofs.Limits.kissat_ext_set64
+public import LeanQbe.T.Examples.Kissat.Proofs.Limits.kissat_dec_clause_count
+public import LeanQbe.T.Examples.Kissat.Proofs.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Limits.kissat_mode_state_init
 public import LeanQbe.T.Examples.Kissat.Proofs.Limits.kissat_swap_averages
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -54,6 +56,8 @@ public theorem updateSmoothSpec_xfree : updateSmoothSpec.XFree := by xfree
 public theorem scaleDeltaSpec_xfree : scaleDeltaSpec.XFree := by xfree
 public theorem extGet64Spec_xfree : extGet64Spec.XFree := by xfree
 public theorem extSet64Spec_xfree : extSet64Spec.XFree := by xfree
+public theorem decClauseCountSpec_xfree : decClauseCountSpec.XFree := by xfree
+public theorem markAddedLiteralSpec_xfree : markAddedLiteralSpec.XFree := by xfree
 public theorem modeStateInitSpec_xfree : modeStateInitSpec.XFree := by xfree
 public theorem swapAveragesSpec_xfree : swapAveragesSpec.XFree := by xfree
 
@@ -65,7 +69,7 @@ public theorem specs_xfree : ∀ e ∈ Spec.Limits.specs, e.spec.XFree := by
   intro e he
   simp only [Spec.Limits.specs, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl <;> xfree
+    rfl | rfl | rfl | rfl | rfl | rfl <;> xfree
 
 public theorem specs_sigs :
     Spec.Limits.specs.map SpecEntry.sig = Src.Limits.fns.map Fn.sig := by
@@ -221,6 +225,8 @@ public theorem cert : SegCert Spec.Float64.specs Src.Limits.fns Spec.Limits.spec
          SpecEntry.Impl.of (kissat_lcg_next_wp Γ),
          SpecEntry.Impl.of (kissat_ext_get64_wp Γ),
          SpecEntry.Impl.of (kissat_ext_set64_wp Γ),
+         SpecEntry.Impl.of (kissat_dec_clause_count_wp Γ),
+         SpecEntry.Impl.of (kissat_mark_added_literal_wp Γ hGet64 hSet64),
          SpecEntry.Impl.of (kissat_mode_state_init_wp Γ hGet64 hSet64),
          SpecEntry.Impl.of (kissat_swap_averages_wp Γ hInit hGet64 hSet64),
          ⟨⟩⟩

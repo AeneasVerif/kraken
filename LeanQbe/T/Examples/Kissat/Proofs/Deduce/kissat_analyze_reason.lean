@@ -146,10 +146,7 @@ private def rsnGlueLoopsAst {V : Ty → Type} {L : List Ty → Type} {rs : List 
     Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld, ()) } fun p_45 =>
     Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun p =>
     Expr.jump Js_2.fst (Arg.var p.fst, ())) Blocks.nil) fun Js_3 =>
-    Expr.let_ { sig := [i64, i64], code := OpCode.cmp .ugt i64 Ty.bool rfl,
-                args := (Arg.var p_45.fst, Arg.imm 0, ()) } fun p_46 =>
-    Expr.jnz (Arg.var p_46.fst)
-    (Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+    Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
                  args := (Arg.var hp, Arg.imm 160, ()) } fun p =>
     Expr.load i64 (Arg.var p.fst) fun ld =>
     Expr.let_ { sig := [i64, i64], code := OpCode.cmp .ule i64 Ty.bool rfl,
@@ -191,7 +188,6 @@ private def rsnGlueLoopsAst {V : Ty → Type} {L : List Ty → Type} {rs : List 
     Expr.jnz (Arg.var p_51.fst)
     (Expr.jump Js.fst (Arg.var p.fst, Arg.var p_32.snd.fst, ()))
     (Expr.jump Js_3.fst (Arg.var p.fst, ())))))
-    (Expr.jump Js_3.fst (Arg.var p_32.fst, ())))
     (Expr.jump Js_3.fst (Arg.var p_32.fst, ())))
     (Expr.jump Js_3.fst (Arg.var p_32.fst, ())))
     (Expr.jump Js_2.fst (Arg.var p_32.fst, ())))
@@ -416,94 +412,128 @@ private theorem rsn_glue_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                           (1 : BitVec 32)).toNat]'hkl_step_lt := by
                       dsimp only [kl_bv]; congr 1
                       simp only [hk_ar_comm, bv32_ushr1_toNat]
-                    by_cases hkl0 : 0 < kl_bv.toNat
-                    · have hkl_pos_bv : 0#64 < kl_bv.setWidth 64 := by
-                        rw [BitVec.lt_def, bv32_setWidth64_toNat]; exact hkl0
-                      by_cases hkl_le : kl_bv.toNat ≤ h.cur_level.toNat
-                      · have hkl_le_bv : kl_bv.setWidth 64 ≤ h.cur_level := by
-                          rw [BitVec.le_def, bv32_setWidth64_toNat]; exact hkl_le
-                        have hfl_k : kl_bv.toNat < ftrl1.length := by omega
-                        have hfl_eq : ftrl1[kl_bv.toNat]'hfl_k = ftrl1[kl_bv.toNat]?.getD 0#32 := by
-                          rw [List.getElem?_eq_getElem hfl_k, Option.getD_some]
-                        by_cases hfl0 : (ftrl1[kl_bv.toNat]?.getD 0#32 &&& pwBinFlag) = 0#32
-                        · have hfl0_step :
-                              (ftrl1[(vs.level[(vs.arena[rsn.toNat + k.toNat + 3]'(by omega) >>>
+                    have hkl_full : h.cur_level.toNat = h.max_vars.toNat → 1 ≤ kl_bv.toNat :=
+                      fun hfull => by
+                        by_cases h1 : 1 ≤ kl_bv.toNat
+                        · exact h1
+                        · exfalso
+                          have hkl0 : kl_bv.toNat = 0 := by omega
+                          have hmv := hok.cur_vars_le
+                          let f (L : Nat) : Nat :=
+                            if hL : L < h.max_vars.toNat then
+                              (vs.trail[(hw.levels_inhabited (L + 1) (by omega)
+                                (by omega)).choose]?.getD 0#32).toNat / 2
+                            else 0
+                          have hinj : ∀ L1 L2, L1 < h.max_vars.toNat → L2 < h.max_vars.toNat →
+                              f L1 = f L2 → L1 = L2 := fun L1 L2 hL1 hL2 heq => by
+                            have hs1 := (hw.levels_inhabited (L1 + 1) (by omega)
+                              (by omega)).choose_spec.2
+                            have hs2 := (hw.levels_inhabited (L2 + 1) (by omega)
+                              (by omega)).choose_spec.2
+                            simp only [f, hL1, hL2, ↓reduceDIte] at heq
+                            rw [heq] at hs1; omega
+                          have hlt : ∀ L < h.max_vars.toNat, f L < h.cur_vars.toNat :=
+                            fun L hL => by
+                            simp only [f, hL, ↓reduceDIte]
+                            have hs := (hw.levels_inhabited (L + 1) (by omega)
+                              (by omega)).choose_spec.1
+                            have hlt2 := hw.trail_lits_lt _ hs
+                            omega
+                          have hmiss : ∀ L < h.max_vars.toNat,
+                              f L ≠ (vs.arena[rsn.toNat + 3 + k.toNat]'hk_bd >>>
+                                (1 : BitVec 32)).toNat := fun L hL heq => by
+                            have hs := (hw.levels_inhabited (L + 1) (by omega)
+                              (by omega)).choose_spec.2
+                            simp only [f, hL, ↓reduceDIte] at heq
+                            rw [bv32_ushr1_toNat] at heq
+                            rw [heq] at hs
+                            have hkl_v : (vs.level[(vs.arena[rsn.toNat + 3 + k.toNat]'hk_bd).toNat /
+                                2]?.getD 0#32).toNat = 0 := by
+                              rw [List.getElem?_eq_getElem hkv_lvl, Option.getD_some]
+                              exact hkl0
+                            omega
+                          have hfin := inj_lt_of_missing f hinj hlt hkv hmiss
+                          omega
+                    by_cases hkl_le : kl_bv.toNat ≤ h.cur_level.toNat
+                    · have hkl_le_bv : kl_bv.setWidth 64 ≤ h.cur_level := by
+                        rw [BitVec.le_def, bv32_setWidth64_toNat]; exact hkl_le
+                      have hfl_k : kl_bv.toNat < ftrl1.length := by omega
+                      have hfl_eq : ftrl1[kl_bv.toNat]'hfl_k = ftrl1[kl_bv.toNat]?.getD 0#32 := by
+                        rw [List.getElem?_eq_getElem hfl_k, Option.getD_some]
+                      by_cases hfl0 : (ftrl1[kl_bv.toNat]?.getD 0#32 &&& pwBinFlag) = 0#32
+                      · have hfl0_step :
+                            (ftrl1[(vs.level[(vs.arena[rsn.toNat + k.toNat + 3]'(by omega) >>>
+                              (1 : BitVec 32)).toNat]'hkl_step_lt).toNat]'(by
+                                rw [← hkl_eq_step]; exact hfl_k) &&&
+                              (2147483648 : BitVec 32)) = (0 : BitVec 32) := by
+                          simp only [← hkl_eq_step, hfl_eq]
+                          simpa only [pwBinFlag, show (2147483648#32 : BitVec 32) = 2147483648
+                            from rfl, show (0#32 : BitVec 32) = 0 from rfl] using hfl0
+                        have hst := rsn_glue_step hok hw hgl hng_lt hkl_full hkl_le hfl0
+                        have hng1_bv : (ng + (1 : BitVec 64)).toNat = ng.toNat + 1 :=
+                          bv64_add1_toNat hst.2.1
+                        let ftrl2 := ftrl1.set kl_bv.toNat
+                          (ftrl1[kl_bv.toNat]?.getD 0#32 ||| 2147483648#32)
+                        have hfl2_eq : ftrl2 = ftrl1.set kl_bv.toNat
+                            (ftrl1[kl_bv.toNat]'hfl_k ||| 2147483648#32) := by
+                          simp only [ftrl2, hfl_eq]
+                        let mclr2 := mclr1.set ng.toNat kl_bv
+                        have hgl'_inv : RsnGlueLoopInv h vs glue0 (ng + 1#64) ftrl2 mclr2 := by
+                          simpa only [pwBinFlag] using hst.2.2.2.2
+                        have hfl2_step : ftrl2 = ftrl1.set
+                            (vs.level[(vs.arena[rsn.toNat + k.toNat + 3]'(by omega) >>>
+                              (1 : BitVec 32)).toNat]'hkl_step_lt).toNat
+                            ((ftrl1[(vs.level[(vs.arena[rsn.toNat + k.toNat + 3]'(by omega) >>>
                                 (1 : BitVec 32)).toNat]'hkl_step_lt).toNat]'(by
-                                  rw [← hkl_eq_step]; exact hfl_k) &&&
-                                (2147483648 : BitVec 32)) = (0 : BitVec 32) := by
-                            simp only [← hkl_eq_step, hfl_eq]
-                            simpa only [pwBinFlag, show (2147483648#32 : BitVec 32) = 2147483648
-                              from rfl, show (0#32 : BitVec 32) = 0 from rfl] using hfl0
-                          have hst := rsn_glue_step hok hw hgl hng_lt hkl0 hkl_le hfl0
-                          have hng1_bv : (ng + (1 : BitVec 64)).toNat = ng.toNat + 1 :=
-                            bv64_add1_toNat hst.2.1
-                          let ftrl2 := ftrl1.set kl_bv.toNat
-                            (ftrl1[kl_bv.toNat]?.getD 0#32 ||| 2147483648#32)
-                          have hfl2_eq : ftrl2 = ftrl1.set kl_bv.toNat
-                              (ftrl1[kl_bv.toNat]'hfl_k ||| 2147483648#32) := by
-                            simp only [ftrl2, hfl_eq]
-                          let mclr2 := mclr1.set ng.toNat kl_bv
-                          have hgl'_inv : RsnGlueLoopInv h vs glue0 (ng + 1#64) ftrl2 mclr2 := by
-                            simpa only [pwBinFlag] using hst.2.2.2.2
-                          have hfl2_step : ftrl2 = ftrl1.set
+                                  rw [← hkl_eq_step]; exact hfl_k)) |||
+                              2147483648#32) := by simp only [hfl2_eq, ← hkl_eq_step]
+                        have hmcl2_step : mclr2 = mclr1.set ng.toNat
+                            (BitVec.setWidth 32 (BitVec.setWidth 64
                               (vs.level[(vs.arena[rsn.toNat + k.toNat + 3]'(by omega) >>>
-                                (1 : BitVec 32)).toNat]'hkl_step_lt).toNat
-                              ((ftrl1[(vs.level[(vs.arena[rsn.toNat + k.toNat + 3]'(by omega) >>>
-                                  (1 : BitVec 32)).toNat]'hkl_step_lt).toNat]'(by
-                                    rw [← hkl_eq_step]; exact hfl_k)) |||
-                                2147483648#32) := by simp only [hfl2_eq, ← hkl_eq_step]
-                          have hmcl2_step : mclr2 = mclr1.set ng.toNat
-                              (BitVec.setWidth 32 (BitVec.setWidth 64
-                                (vs.level[(vs.arena[rsn.toNat + k.toNat + 3]'(by omega) >>>
-                                  (1 : BitVec 32)).toNat]'hkl_step_lt))) := by
-                            dsimp only [mclr2]; rw [← hkl_eq_step]; congr 1
-                            apply BitVec.eq_of_toNat_eq
-                            rw [BitVec.toNat_setWidth, bv32_setWidth64_toNat,
-                              Nat.mod_eq_of_lt kl_bv.isLt]
-                          clear hw hok
-                          by_cases hbrk : glue0.toNat ≤ ng.toNat + 1
-                          · have hbrk_bv : glue0 ≤ ng + (1 : BitVec 64) := by
-                              rw [BitVec.le_def, hng1_bv]; exact hbrk
-                            sym =>
-                              fsteps_nogrp
-                              ftactic =>
-                                refine hB (ng + 1#64, k, ftrl2, mclr2) _ ⟨trivial, hgl'_inv, ?_⟩
-                                dsimp only [RsnArrsMem]; rw [hfl2_step, hmcl2_step]; framecalc
-                          · have hng1_lt : (ng + 1#64).toNat < glue0.toNat := by
-                              have : (ng + 1#64).toNat = ng.toNat + 1 := bv64_add1_toNat hst.2.1
-                              omega
-                            have hnbrk_bv : ¬ glue0 ≤ ng + (1 : BitVec 64) := by
-                              rw [BitVec.le_def, hng1_bv]; exact hbrk
-                            sym =>
-                              fsteps_nogrp
-                              ftactic =>
-                                refine hJs1 (ng + 1#64, ftrl2, mclr2) _ ⟨hng1_lt, hgl'_inv, ?_⟩
-                                dsimp only [RsnArrsMem]; rw [hfl2_step, hmcl2_step]; framecalc
-                        · have hfl_nz :
-                              (ftrl1[(vs.level[(vs.arena[rsn.toNat + k.toNat + 3]'(by omega) >>>
-                                (1 : BitVec 32)).toNat]'hkl_step_lt).toNat]'(by
-                                  rw [← hkl_eq_step]; exact hfl_k) &&&
-                                (2147483648 : BitVec 32)) ≠ (0 : BitVec 32) := by
-                            simp only [← hkl_eq_step, hfl_eq]
-                            simpa only [pwBinFlag, show (2147483648#32 : BitVec 32) = 2147483648
-                              from rfl, show (0#32 : BitVec 32) = 0 from rfl] using hfl0
-                          clear hw hok
+                                (1 : BitVec 32)).toNat]'hkl_step_lt))) := by
+                          dsimp only [mclr2]; rw [← hkl_eq_step]; congr 1
+                          apply BitVec.eq_of_toNat_eq
+                          rw [BitVec.toNat_setWidth, bv32_setWidth64_toNat,
+                            Nat.mod_eq_of_lt kl_bv.isLt]
+                        clear hw hok
+                        by_cases hbrk : glue0.toNat ≤ ng.toNat + 1
+                        · have hbrk_bv : glue0 ≤ ng + (1 : BitVec 64) := by
+                            rw [BitVec.le_def, hng1_bv]; exact hbrk
                           sym =>
                             fsteps_nogrp
                             ftactic =>
-                              exact hJs1 (ng, ftrl1, mclr1) ml ⟨hng_lt, hgl, hml⟩
-                      · have hkl_nle : ¬ kl_bv.setWidth 64 ≤ h.cur_level := by
-                          rw [BitVec.le_def, bv32_setWidth64_toNat]; exact hkl_le
+                              refine hB (ng + 1#64, k, ftrl2, mclr2) _ ⟨trivial, hgl'_inv, ?_⟩
+                              dsimp only [RsnArrsMem]; rw [hfl2_step, hmcl2_step]; framecalc
+                        · have hng1_lt : (ng + 1#64).toNat < glue0.toNat := by
+                            have : (ng + 1#64).toNat = ng.toNat + 1 := bv64_add1_toNat hst.2.1
+                            omega
+                          have hnbrk_bv : ¬ glue0 ≤ ng + (1 : BitVec 64) := by
+                            rw [BitVec.le_def, hng1_bv]; exact hbrk
+                          sym =>
+                            fsteps_nogrp
+                            ftactic =>
+                              refine hJs1 (ng + 1#64, ftrl2, mclr2) _ ⟨hng1_lt, hgl'_inv, ?_⟩
+                              dsimp only [RsnArrsMem]; rw [hfl2_step, hmcl2_step]; framecalc
+                      · have hfl_nz :
+                            (ftrl1[(vs.level[(vs.arena[rsn.toNat + k.toNat + 3]'(by omega) >>>
+                              (1 : BitVec 32)).toNat]'hkl_step_lt).toNat]'(by
+                                rw [← hkl_eq_step]; exact hfl_k) &&&
+                              (2147483648 : BitVec 32)) ≠ (0 : BitVec 32) := by
+                          simp only [← hkl_eq_step, hfl_eq]
+                          simpa only [pwBinFlag, show (2147483648#32 : BitVec 32) = 2147483648
+                            from rfl, show (0#32 : BitVec 32) = 0 from rfl] using hfl0
                         clear hw hok
                         sym =>
                           fsteps_nogrp
                           ftactic =>
                             exact hJs1 (ng, ftrl1, mclr1) ml ⟨hng_lt, hgl, hml⟩
-                    · have hkl_z : ¬ 0#64 < kl_bv.setWidth 64 := by
-                        rw [BitVec.lt_def, bv32_setWidth64_toNat]; exact hkl0
+                    · have hkl_nle : ¬ kl_bv.setWidth 64 ≤ h.cur_level := by
+                        rw [BitVec.le_def, bv32_setWidth64_toNat]; exact hkl_le
                       clear hw hok
                       sym =>
-                        fsteps_nogrp; ftactic => exact hJs1 (ng, ftrl1, mclr1) ml ⟨hng_lt, hgl, hml⟩
+                        fsteps_nogrp
+                        ftactic =>
+                          exact hJs1 (ng, ftrl1, mclr1) ml ⟨hng_lt, hgl, hml⟩
             · have hkv_n : ¬ ((vs.arena[rsn.toNat + 3 + k.toNat]'hk_bd >>> 1#32).setWidth 64) <
                   h.cur_vars := by
                 rw [BitVec.lt_def, bv32_setWidth64_toNat, bv32_lshr1_toNat]; exact hkv

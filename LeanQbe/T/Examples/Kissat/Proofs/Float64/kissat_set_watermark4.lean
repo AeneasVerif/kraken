@@ -40,9 +40,11 @@ public theorem kissat_set_watermark4_wp (Γ : Env) :
         have h0 : ext[0]? = some ext[0] := List.getElem?_eq_getElem (by omega)
         simp [h0, show ext[0] ≠ m6Magic from by assumption]
     · ftactic =>
-        refine hQ (ext.set 28 v) _ ?_ (by framecalc)
+        refine hQ _ _ ?_ (by framecalc)
         unfold wm4Write wm4Word
         have h0 : ext[0]? = some ext[0] := List.getElem?_eq_getElem (by omega)
-        simp [h0, show ext[0] = m6Magic from by assumption]
+        have h25 : ext[25]? = some ext[25] := List.getElem?_eq_getElem (by omega)
+        simp [h0, h25, show ext[0] = m6Magic from by assumption]
+        congr 1
 
 end LeanQbe.T.Examples.Kissat.Proofs.Float64

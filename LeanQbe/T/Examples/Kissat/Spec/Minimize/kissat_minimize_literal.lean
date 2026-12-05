@@ -28,6 +28,7 @@ iterative DFS minimization check for `root_lit`. -/
       (mclr lvl rsns ws2 wsort ar trl : List (BitVec 32)) (keepSet : List Nat)
       (R : Mem 64 → Prop),
       MinLitDfsPre F_cur h root_lit vals mrk mclr lvl rsns ws2 wsort ar trl keepSet ∧
+      0 < (lvl[root_lit.toNat / 2]?.getD 0#32).toNat ∧
       (Eq (h.At hp) ⋆ array (t := i32) h.reason rsns ⋆ array (t := i8) h.mark mrk ⋆
        array (t := i32) h.level lvl ⋆ array (t := i32) h.arena ar ⋆
        array (t := i32) h.wsort wsort ⋆ array (t := i32) h.work_stk2 ws2 ⋆

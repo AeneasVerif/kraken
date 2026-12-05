@@ -249,6 +249,9 @@ public structure PropOvfJ1Inv (mode : PropSearchMode) (F0 : CNF Nat)
   perm_eq : ArenaPermEq hOuter.arena_len.toNat vsOuter.arena vs.arena
   trail_ext : PropTrailExt hOuter h vsOuter vs
   rsns_pres : PropTrailRsnsPres hOuter vsOuter vs
+  vals_lvl_pres : PropValsLvlPres hOuter vsOuter vs
+  no_large : PropNoLarge hOuter vsOuter →
+    InnerNoLarge h vs notLit32.toNat off.toNat q.toNat p.toNat ed.toNat di
   delayed_zero : hOuter.delayed_cap = 0#64 → vs.delayed = vsOuter.delayed
   unfl_eq : h.cur_level = 0#64 → uf = hOuter.unflushed + (te - hOuter.trail_end)
   unass_eq : ua = hOuter.unassigned - (te - hOuter.trail_end)
@@ -297,6 +300,8 @@ public structure PropOvfJ2Inv (mode : PropSearchMode) (F0 : CNF Nat)
       ArenaPermEq hOuter.arena_len.toNat vsOuter.arena vsInit.arena ∧
       PropTrailExt hOuter hSlice vsOuter vsInit ∧
       PropTrailRsnsPres hOuter vsOuter vsInit ∧
+      PropValsLvlPres hOuter vsOuter vsInit ∧
+      (PropNoLarge hOuter vsOuter → PropNoLarge hSlice vsInit) ∧
       (∀ a, a ∉ propSearchArrs → vsInit.get a = vsOuter.get a) ∧
       (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m
 
@@ -849,6 +854,7 @@ private theorem ovf_j7_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m0 m2 : 
       hMem2 = (hMem0.set_wlen h2.wlen).set_wusable h2.wusable →
       ArenaPermEq h0.arena_len.toNat vs0.arena vs3.arena →
       PropTrailExt h0 h2 vs0 vs3 → PropTrailRsnsPres h0 vs0 vs3 →
+      PropValsLvlPres h0 vs0 vs3 →
       (∀ a, a ∉ propSearchArrs → vs3.get a = vs0.get a) →
       vs3.delayed = vs0.delayed →
       ed1.toNat - p1.toNat = end_v - st.p.toNat →
@@ -871,6 +877,7 @@ private theorem ovf_j7_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m0 m2 : 
       vs3.arena = vs0.arena → vs3.delayed = vs0.delayed →
       vs3.trail = vs0.trail → vs3.values = vs0.values → vs3.level = vs0.level →
       vs3.reason = vs0.reason → vs3.trail_pos = vs0.trail_pos →
+      vs3.glue_used = vs0.glue_used →
       (q1 + 2#64).toNat = q1.toNat + 2 →
       (Eq (hMem2.At ctx.hp) ⋆ ArrSet h2 propSearchArrs vs3 ⋆ R) m3 →
       wp Γ Q X (Expr.jump j1 (Arg.var st.tend, Arg.var st.unass, Arg.var st.unfl,
@@ -940,6 +947,7 @@ private theorem ovf_j7_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m0 m2 : 
             (by dsimp only [vs3, ArrVals.set]; exact hpost.hun2 .level (by decide))
             (by dsimp only [vs3, ArrVals.set]; exact hpost.hun2 .reason (by decide))
             (by dsimp only [vs3, ArrVals.set]; exact hpost.hun2 .trail_pos (by decide))
+            (by dsimp only [vs3, ArrVals.set]; exact hpost.hun2 .glue_used (by decide))
             hq1p2_eq (pack_wstk2 (h := h2) vs2 vs3 hwstk hpres_ws rfl rfl rfl (by framecalc))
   · obtain ⟨ps_pre, hps_eq, hcr_pre, hps_ok⟩ := hpost.on_ok rfl
     have har_len0 : vs0.arena.length = h0.arena_cap.toNat := inv.lens .arena (by decide)
@@ -991,8 +999,9 @@ private theorem ovf_j7_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m0 m2 : 
             hpost.heqM2 hpost.hb2 hpost.hl2 hun2_wp hoff1 hq1 hp1 hed1 hsw2' hpost.hskip2
             hpost.hoth2
           refine hJ4 vs3 _ hswp.1 hswp.2.1 hswp.2.2.1 hswp.2.2.2.1 hpost.heqh2 hpost.heqM2
-            hswp.2.2.2.2.2.1 hswp.2.2.2.2.2.2.1 hswp.2.2.2.2.2.2.2.1 hswp.2.2.2.2.2.2.2.2.1
-            hswp.2.2.2.2.2.2.2.2.2
+            hswp.2.2.2.2.2.1 hswp.2.2.2.2.2.2.1 hswp.2.2.2.2.2.2.2.1
+            hswp.2.2.2.2.2.2.2.2.2.2 hswp.2.2.2.2.2.2.2.2.1
+            hswp.2.2.2.2.2.2.2.2.2.1
             (by have := inv.split_w.q_ge; have := inv.split_w.q_le_p; have := inv.split_w.p_le_end
                 rw [hed1, hp1]; omega)
             (pack_ar3_only (h := h2) vs2 vs3 har_ptr2 hpres_ar rfl rfl rfl rfl (by framecalc))
@@ -1023,6 +1032,7 @@ private theorem ovfRebaseStepExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m0
       hMem2 = (hMem0.set_wlen h2.wlen).set_wusable h2.wusable →
       ArenaPermEq h0.arena_len.toNat vs0.arena vs3.arena →
       PropTrailExt h0 h2 vs0 vs3 → PropTrailRsnsPres h0 vs0 vs3 →
+      PropValsLvlPres h0 vs0 vs3 →
       (∀ a, a ∉ propSearchArrs → vs3.get a = vs0.get a) →
       vs3.delayed = vs0.delayed →
       ed1.toNat - p1.toNat = end_v - st.p.toNat →
@@ -1045,6 +1055,7 @@ private theorem ovfRebaseStepExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m0
       vs3.arena = vs0.arena → vs3.delayed = vs0.delayed →
       vs3.trail = vs0.trail → vs3.values = vs0.values → vs3.level = vs0.level →
       vs3.reason = vs0.reason → vs3.trail_pos = vs0.trail_pos →
+      vs3.glue_used = vs0.glue_used →
       (q1 + 2#64).toNat = q1.toNat + 2 →
       (Eq (hMem2.At ctx.hp) ⋆ ArrSet h2 propSearchArrs vs3 ⋆ R) m3 →
       wp Γ Q X (Expr.jump j1 (Arg.var st.tend, Arg.var st.unass, Arg.var st.unfl,
@@ -1081,10 +1092,11 @@ private theorem ovfRebaseStepExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m0
           subst m'
           rw [Blocks.get_here]
           exact ovf_j7_tail_wp hox hpost hctx_ar hwstk hdi' hoff1 hq1 hp1 hed1
-            (fun vs3 m3 hi3 hp02 hp0s hpM heqh heqM hpm hte hrs hun hdl hsub hm3 =>
-              hJ4 vs3 m3 off1 p1 q1 ed1 hi3 hp02 hp0s hpM heqh heqM hpm hte hrs hun hdl hsub hm3)
-            (fun vs3 m3 hl hsw hsp hwlp hun har hdl htr hvl hlv hrs htp hq2 hm3 =>
-              hJ1 vs3 m3 off1 p1 q1 ed1 hl hsw hsp hwlp hun har hdl htr hvl hlv hrs htp hq2 hm3)
+            (fun vs3 m3 hi3 hp02 hp0s hpM heqh heqM hpm hte hrs hvlp hun hdl hsub hm3 =>
+              hJ4 vs3 m3 off1 p1 q1 ed1 hi3 hp02 hp0s hpM heqh heqM hpm hte hrs hvlp hun hdl hsub
+                hm3)
+            (fun vs3 m3 hl hsw hsp hwlp hun har hdl htr hvl hlv hrs htp hgu hq2 hm3 =>
+              hJ1 vs3 m3 off1 p1 q1 ed1 hl hsw hsp hwlp hun har hdl htr hvl hlv hrs htp hgu hq2 hm3)
         · intro J7 hJ7
           let noff32 := vs2.watch_vec[nl64.toNat]'hnl_bd
           let noff : BitVec 64 := BitVec.setWidth 64 noff32
@@ -1163,6 +1175,7 @@ public theorem ovfFlushHandleExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
       hMem2 = (hMem0.set_wlen h2.wlen).set_wusable h2.wusable →
       ArenaPermEq h0.arena_len.toNat vs0.arena vs3.arena →
       PropTrailExt h0 h2 vs0 vs3 → PropTrailRsnsPres h0 vs0 vs3 →
+      PropValsLvlPres h0 vs0 vs3 →
       (∀ a, a ∉ propSearchArrs → vs3.get a = vs0.get a) →
       vs3.delayed = vs0.delayed →
       ed1.toNat - p1.toNat = end_v - st.p.toNat →
@@ -1188,6 +1201,7 @@ public theorem ovfFlushHandleExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
       vs3.arena = vs0.arena → vs3.delayed = vs0.delayed →
       vs3.trail = vs0.trail → vs3.values = vs0.values → vs3.level = vs0.level →
       vs3.reason = vs0.reason → vs3.trail_pos = vs0.trail_pos →
+      vs3.glue_used = vs0.glue_used →
       (q1 + 2#64).toNat = q1.toNat + 2 →
       (Eq (hMem2.At ctx.hp) ⋆ ArrSet h2 propSearchArrs vs3 ⋆ R) m3 →
       wp Γ Q X (Expr.jump j1 (Arg.var st.tend, Arg.var st.unass, Arg.var st.unfl,
@@ -1222,16 +1236,16 @@ public theorem ovfFlushHandleExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
               have hwstk2 : wstkPtr = h2.watch_stk := by rw [hpost.heqh2]; exact hwstk
               exact ovfRebaseStepExpr_wp hox hpost hctx_ar hctx_wv hwstk2 hnl64 hoff_eq hp2_eq hq_eq
                 hed_eq hdi'
-                (fun vs3 m3 off1 p1 q1 ed1 hi3 hp02 hp0s hpM heqh heqM hpm hte hrs hun hdl hsub
+                (fun vs3 m3 off1 p1 q1 ed1 hi3 hp02 hp0s hpM heqh heqM hpm hte hrs hvlp hun hdl hsub
                     hm3 => by
                   rw [hdi']
                   exact hJ4 hMem2 h2 vs3 m3 off1 p1 q1 ed1 hovf hi3 hp02 hp0s hpM heqh heqM hpm hte
-                    hrs hun hdl hsub hm3)
-                (fun vs3 m3 off1 p1 q1 ed1 hl hsw hsp hwlp hun har hdl htr hvl hlv hrs htp hq2
+                    hrs hvlp hun hdl hsub hm3)
+                (fun vs3 m3 off1 p1 q1 ed1 hl hsw hsp hwlp hun har hdl htr hvl hlv hrs htp hgu hq2
                     hm3 => by
                   rw [hdi', ← hovf]
                   exact hJ1 hMem2 h2 vs3 m3 off1 p1 q1 ed1 hovf hpost.heqh2 hpost.heqM2 hpost.hb2 hl
-                    hsw hsp hwlp hun har hdl htr hvl hlv hrs htp hq2 hm3)
+                    hsw hsp hwlp hun har hdl htr hvl hlv hrs htp hgu hq2 hm3)
             · intro J6 hJ6
               exact ovf_call_push_wp hPushOvf hox hmid fun pushed hMem2 h2 vs2 m2 hpost =>
                 hJ6 (pushed, hMem2, h2, vs2) m2 hpost

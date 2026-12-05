@@ -41,6 +41,19 @@ open LeanQbe.T.Examples.Kissat.Spec.Reduce
         swpSchedRegion h) :=
   rfl
 
+/-- Working spatial footprint of `kissat_reduce` (`FullHdr`, `M6HdrExt`, `reduceArrays`)
+without `swpSchedRegion`. -/
+@[expose] public def RedWorkMem (hp : BitVec 64) (h : FullHdr)
+    (ext : List (BitVec 64)) (vs : ArrVals) : Mem 64 → Prop :=
+  Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h reduceArrays vs
+
+/-- `framecalc` definitional equation for `RedWorkMem`. -/
+@[framecalc] public theorem redWorkMem_eq (hp : BitVec 64) (h : FullHdr)
+    (ext : List (BitVec 64)) (vs : ArrVals) :
+    RedWorkMem hp h ext vs =
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h reduceArrays vs) :=
+  rfl
+
 /-! ## 1. `RedRefsSubset`, `RedRefsBounded` & Swap / Insertion Helpers -/
 
 public theorem redRefsSubset_refl (rr : List (BitVec 32)) (n : Nat) :

@@ -29,6 +29,7 @@ level, `20`: `F0.Unsat`). -/
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (ext : List (BitVec 64))
       (vs : ArrVals) (R : Mem 64 → Prop),
       AnalyzePre F0 F_cur hp h ext vs ∧
+      0 < h.cur_level.toNat ∧
       (AnalyzeMem hp h ext vs ⋆ R) m ∧
       ∀ r h' ext' vs' m',
         AnalyzePost F0 F_cur hp h h' ext' vs vs' r →

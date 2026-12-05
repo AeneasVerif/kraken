@@ -86,10 +86,23 @@ public theorem cert : SegCert deps Src.PropSearch.fns Spec.PropSearch.specs := b
     Env.Sat.has hDeps
       (e := ⟨"kissat_get_watermark4", [i64], [i64], getWatermark4Spec, true⟩)
       (by simp [deps]) (by unfold getWatermark4Spec; xfree)
+  have hExtGet : Γ.Has "kissat_ext_get64" extGet64Spec :=
+    Env.Sat.has hDeps
+      (e := ⟨"kissat_ext_get64", [i64, i64], [i64], extGet64Spec, true⟩)
+      (by simp [deps]) (by unfold extGet64Spec; xfree)
+  have hExtSet : Γ.Has "kissat_ext_set64" extSet64Spec :=
+    Env.Sat.has hDeps
+      (e := ⟨"kissat_ext_set64", [i64, i64, i64], [], extSet64Spec, true⟩)
+      (by simp [deps]) (by unfold extSet64Spec; xfree)
   have hAddTicks : Γ.Has "kissat_add_ticks" addTicksSpec :=
     Env.Sat.has hDeps
       (e := ⟨"kissat_add_ticks", [i64, i64], [], addTicksSpec, true⟩)
       (by simp [deps]) (by unfold addTicksSpec; xfree)
+  have hDeact : Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec :=
+    Env.Sat.has hDeps
+      (e := ⟨"kissat_deactivate_variable", [i64, i32, i32], [],
+        kissatDeactivateVariableSpec, true⟩)
+      (by simp [deps]) (by unfold kissatDeactivateVariableSpec; xfree)
   have hBt : Γ.Has "kissat_backtrack" backtrackSpec :=
     Env.Sat.has hDeps
       (e := ⟨"kissat_backtrack", [i64, i64], [], backtrackSpec, true⟩)
@@ -105,13 +118,15 @@ public theorem cert : SegCert deps Src.PropSearch.fns Spec.PropSearch.specs := b
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_flush_delayed_slow_wp Γ hPush⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_flush_delayed_watches_wp Γ hPush hFlushSlow⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_propagate_ignore_hot_wp Γ hWm hAddTicks hFlushSlow hFlushWatches hPushOvf⟩
+      kissat_propagate_ignore_hot_wp Γ hWm hAddTicks hFlushSlow hFlushWatches hPushOvf hDeact⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_propagate_ignore_wp Γ hWm hAddTicks hFlushSlow hFlushWatches hPushOvf⟩
+      kissat_propagate_ignore_wp Γ hWm hAddTicks hFlushSlow hFlushWatches hPushOvf hDeact⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_search_propagate_wp Γ hIgnoreHot hWm hFlushSlow hFlushWatches hPushOvf⟩
+      kissat_search_propagate_wp Γ hIgnoreHot hWm hFlushSlow hFlushWatches hPushOvf hDeact
+        hExtGet hExtSet⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_flush_trail_wp Γ hBt hProp⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_propagate_beyond_conflicts_wp Γ hWm hAddTicks hFlushSlow hFlushWatches hPushOvf⟩
+      kissat_propagate_beyond_conflicts_wp Γ hWm hAddTicks hFlushSlow hFlushWatches hPushOvf
+        hDeact⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.PropSearch

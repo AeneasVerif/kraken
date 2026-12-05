@@ -376,15 +376,16 @@ private theorem coreWitnessInv_add_clause {F0 : CNF Nat} {F_cur : List (List Nat
       trail_lits_lt := hw.trail_lits_lt
       trail_vars_nodup := hw.trail_vars_nodup
       vals_domain := hw.vals_domain
-      vals_true_iff := hw.vals_true_iff
-      vals_false_iff := hw.vals_false_iff
-      lvl_le := hw.lvl_le
+      vals_neg_iff := hw.vals_neg_iff
+      trail_vals_true := hw.trail_vals_true
+      vals_pos_on_trail := hw.vals_pos_on_trail
+      vals_lvl_le := hw.vals_lvl_le
       dec_earliest := hw.dec_earliest
       levels_inhabited := hw.levels_inhabited
-      level0_sound := fun i hi hl0 =>
-        CNF.entails_clause_trans cnfOfClauses_cons_entails (hw.level0_sound i hi hl0)
+      vals_level0_sound := fun l hl hv hl0 =>
+        CNF.entails_clause_trans cnfOfClauses_cons_entails (hw.vals_level0_sound l hl hv hl0)
       trail_pos_inv := hw.trail_pos_inv
-      level0_rsn_none := hw.level0_rsn_none
+      vals_level0_rsn_none := hw.vals_level0_rsn_none
       frame_trail_lt := hw.frame_trail_lt
       frame_trail_mono := hw.frame_trail_mono
       frame_trail_before_lt := hw.frame_trail_before_lt
@@ -405,13 +406,13 @@ public theorem ingest_level0_false_entails_neg {F0 : CNF Nat} {F_cur : List (Lis
     (hw : CoreWitnessInv F0 F_cur h vs) (hcl0 : h.cur_level = 0#64)
     {l : Nat} (hl : l < 2 * h.cur_vars.toNat) (hvf : vs.values[l]?.getD 0#8 = 0xFF#8) :
     (cnfOfClauses F_cur).EntailsClause (cnfClause [l ^^^ 1]) := by
-  obtain ⟨i, hi, hi_eq⟩ := (hw.vals_false_iff l hl).mp hvf
-  have hlvl0 : (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
-    have := hw.lvl_le i hi
+  have hpos : vs.values[l ^^^ 1]?.getD 0#8 = 1#8 := (hw.vals_neg_iff l hl).mp hvf
+  have hlt1 : l ^^^ 1 < 2 * h.cur_vars.toNat := by have := nat_xor1_div2 l; omega
+  have hlvl0 : (vs.level[(l ^^^ 1) / 2]?.getD 0#32).toNat = 0 := by
+    have h1 := hw.vals_lvl_le (l ^^^ 1) hlt1 hpos
     have hcl0n : h.cur_level.toNat = 0 := by rw [hcl0]; rfl
     omega
-  have hent := hw.level0_sound i hi hlvl0
-  rwa [hi_eq] at hent
+  exact hw.vals_level0_sound (l ^^^ 1) hlt1 hpos hlvl0
 
 public theorem ingest_clause_common {accCnf : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {acc : List Nat} {cnt : BitVec 32} {taut : Bool}

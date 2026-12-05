@@ -141,9 +141,10 @@ structure ClauseTrailOk (F0 : CNF Nat) (F_cur : List (List Nat))
     (vs.level[l / 2]?.getD 0#32).toNat = 0 →
     vs.reason[l / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
   frame_trail_lt : ∀ L ≤ h.cur_level.toNat,
-    (vs.frame_trail[L]?.getD 0#32).toNat ≤ h.trail_end.toNat
+    (if L = 0 then 0 else (vs.frame_trail[L]?.getD 0#32).toNat) ≤ h.trail_end.toNat
   frame_trail_mono : ∀ L1 L2, L1 ≤ L2 → L2 ≤ h.cur_level.toNat →
-    (vs.frame_trail[L1]?.getD 0#32).toNat ≤ (vs.frame_trail[L2]?.getD 0#32).toNat
+    (if L1 = 0 then 0 else (vs.frame_trail[L1]?.getD 0#32).toNat) ≤
+    (if L2 = 0 then 0 else (vs.frame_trail[L2]?.getD 0#32).toNat)
   frame_trail_before_lt : ∀ L, 1 ≤ L → L ≤ h.cur_level.toNat →
     ∀ i < (vs.frame_trail[L]?.getD 0#32).toNat,
       (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat < L
@@ -302,7 +303,7 @@ structure AddBinPost (F0 : CNF Nat) (F_cur : List (List Nat))
   oom_zero : h'.oom = 0#64 → h.oom = 0#64
   on_20 : r = 20#64 → F0.Unsat ∧ h'.inconsistent ≠ 0#64
   on_2 : r = 2#64 → h'.oom ≠ 0#64
-  glue_used23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
+  glue_used_23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
 
 /-- Bounds and trail soundness for `kissat_assign_unit` (`14` arrays). -/
 structure AssignUnitOk (F0 : CNF Nat) (F_cur : List (List Nat))
@@ -345,5 +346,6 @@ structure AddBinRawPost (F_cur : List (List Nat))
   oom_zero : h'.oom = 0#64 → h.oom = 0#64
   on_2 : r = 2#64 → h'.oom ≠ 0#64
   glue_used_23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
+  gu_other : ∀ i < 64, i ≠ 24 → i ≠ 25 → vs'.glue_used[i]? = vs.glue_used[i]?
 
 end LeanQbe.T.Examples.Kissat.Spec.Clause

@@ -32,31 +32,18 @@ public theorem kissat_elim_delta_ticks_wp (Γ : Env)
     (hMax : Γ.Has "kissat_max_u64" maxU64Spec) :
     ∀ a m Q X, elimDeltaTicksSpec a m Q X →
       Func.wp Γ kissat_elim_delta_ticks_body a m Q X := by
-  intro (hp, initial, ()) m Q X ⟨h, R, hm, hQ⟩
+  intro (hp, initial, ()) m Q X ⟨h, ext, R, hgeom, hm, hQ⟩
+  have hlen : ext.length = 288 := hgeom.len
   unfold Func.wp kissat_elim_delta_ticks_body
   sym =>
     fsteps
-    · ftactic => (
-        c0_hcall hMax
-        dsimp only [maxU64Spec]
-        have hi : initial = true := by assumption
-        simpa [elimDeltaTicksVal, hi] using hQ)
-    · ftactic => (
-        c0_hcall hMax
-        dsimp only [maxU64Spec]
-        have hi : initial = false := by assumption
-        have hlt : h.fwd_str_cnt.toNat < h.search_ticks.toNat := by assumption
-        simpa [elimDeltaTicksVal, hi, BitVec.lt_def, hlt] using hQ)
-    · ftactic => (
-        c0_hcall hMax
-        dsimp only [maxU64Spec]
-        have hi : initial = true := by assumption
-        simpa [elimDeltaTicksVal, hi] using hQ)
-    · ftactic => (
-        c0_hcall hMax
-        dsimp only [maxU64Spec]
-        have hi : initial = false := by assumption
-        have hle : ¬ h.fwd_str_cnt.toNat < h.search_ticks.toNat := by assumption
-        simpa [elimDeltaTicksVal, hi, BitVec.lt_def, hle] using hQ)
+    all_goals ftactic => (
+      rw [Blocks.get_here]
+      c0_hcall hMax
+      dsimp only [maxU64Spec]
+      unfold elimDeltaTicksVal at hQ
+      have h0 : ext[0]? = some ext[0] := List.getElem?_eq_getElem (by omega)
+      have h28 : ext[28]? = some ext[28] := List.getElem?_eq_getElem (by omega)
+      simp_all [BitVec.lt_def, m6Magic])
 
 end LeanQbe.T.Examples.Kissat.Proofs.Limits

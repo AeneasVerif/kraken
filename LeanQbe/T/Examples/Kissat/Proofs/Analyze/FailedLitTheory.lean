@@ -111,17 +111,19 @@ public theorem fl_trail_imp {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
     (hrsn : vs.reason[failed / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32) :
     ∀ j < cut, (cnfOfClauses F_cur).EntailsClause
       (cnfClause [failed ^^^ 1, (vs.trail[j]?.getD 0#32).toNat]) := by
-  obtain ⟨idx_d, hid_lt, hid_eq⟩ := (hw.vals_true_iff failed hf_lt).mp hval
+  obtain ⟨idx_d, hid_lt, hid_eq⟩ := hw.vals_pos_on_trail failed hf_lt hval (by rw [hlvl]; omega)
   intro j
   refine @Nat.strongRecOn (fun j => j < cut → (cnfOfClauses F_cur).EntailsClause
     (cnfClause [failed ^^^ 1, (vs.trail[j]?.getD 0#32).toNat])) j fun j ih hj => by
     have hj_te : j < h.trail_end.toNat := Nat.lt_of_lt_of_le hj hw.cut_le
     let p := (vs.trail[j]?.getD 0#32).toNat
     by_cases hl0 : (vs.level[p / 2]?.getD 0#32).toNat = 0
-    · exact fl_entails_weakening (hw.level0_sound j hj_te hl0)
+    · exact fl_entails_weakening (hw.vals_level0_sound p (hw.trail_lits_lt j hj_te)
+        (hw.trail_vals_true j hj_te) hl0)
     · have hl_pos : 0 < (vs.level[p / 2]?.getD 0#32).toNat := Nat.pos_of_ne_zero hl0
       have hl_1 : (vs.level[p / 2]?.getD 0#32).toNat = 1 := by
-        have hle := hw.lvl_le j hj_te; rw [hcl1] at hle; exact Nat.le_antisymm hle hl_pos
+        have hle := hw.vals_lvl_le p (hw.trail_lits_lt j hj_te) (hw.trail_vals_true j hj_te)
+        rw [hcl1] at hle; exact Nat.le_antisymm hle hl_pos
       by_cases hrsn_none : vs.reason[p / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
       · have hle1 := hw.dec_earliest j idx_d hj_te hid_lt
           (by rw [hid_eq]; exact hl_1.trans hlvl.symm)
@@ -136,20 +138,37 @@ public theorem fl_trail_imp {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
         dsimp only at hr
         by_cases hbin : (vs.reason[p / 2]?.getD 0xFFFFFFFF#32 &&& 0x80000000#32) ≠ 0#32
         · rw [ite_eq_left hbin] at hr
-          obtain ⟨_, hent_bin, m, hm_j, hm_eq, _⟩ := hr
-          have hm_imp := ih m hm_j (by omega)
-          rw [CNF.entails_clause_def]; intro α hα
-          by_cases hfn : (cnfClause [failed ^^^ 1]).Sat α
-          · exact (clause_sat_cnfClause_iff α _).mpr ⟨failed ^^^ 1, List.mem_cons_self,
-              (sat_cnfClause_singleton α _).mp hfn⟩
-          · have hot_neg := fl_sat_not_pair_snd hfn (CNF.entails_clause_def.mp hm_imp α hα)
-            rw [hm_eq] at hot_neg
-            have hot_false := fl_sat_false_of_xor1 hot_neg
+          obtain ⟨hot_lt, hent_bin, ⟨hl0_ot, hf_ot⟩ | ⟨m, hm_j, hm_eq, _⟩⟩ := hr
+          · rw [CNF.entails_clause_def]; intro α hα
+            have hot_neg_lt :
+                (vs.reason[p / 2]?.getD 0xFFFFFFFF#32 &&& 0x7FFFFFFF#32).toNat ^^^ 1 <
+                  2 * h.cur_vars.toNat := by
+              dsimp only [p]
+              have := fl_xor1_div2
+                (vs.reason[(vs.trail[j]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 &&&
+                  0x7FFFFFFF#32).toNat
+              omega
+            have hent_ot := hw.vals_level0_sound _ hot_neg_lt
+              ((hw.vals_neg_iff _ hot_lt).mp hf_ot) (by rw [fl_xor1_div2]; exact hl0_ot)
+            have hot_false := fl_sat_false_of_xor1 (CNF.entails_clause_def.mp hent_ot α hα)
             rw [fl_xor1_xor1] at hot_false
             exact (clause_sat_cnfClause_iff α _).mpr
               ⟨p, List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl),
                 (sat_cnfClause_singleton α p).mp
                   (fl_sat_not_pair hot_false (CNF.entails_clause_def.mp hent_bin α hα))⟩
+          · have hm_imp := ih m hm_j (by omega)
+            rw [CNF.entails_clause_def]; intro α hα
+            by_cases hfn : (cnfClause [failed ^^^ 1]).Sat α
+            · exact (clause_sat_cnfClause_iff α _).mpr ⟨failed ^^^ 1, List.mem_cons_self,
+                (sat_cnfClause_singleton α _).mp hfn⟩
+            · have hot_neg := fl_sat_not_pair_snd hfn (CNF.entails_clause_def.mp hm_imp α hα)
+              rw [hm_eq] at hot_neg
+              have hot_false := fl_sat_false_of_xor1 hot_neg
+              rw [fl_xor1_xor1] at hot_false
+              exact (clause_sat_cnfClause_iff α _).mpr
+                ⟨p, List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl),
+                  (sat_cnfClause_singleton α p).mp
+                    (fl_sat_not_pair hot_false (CNF.entails_clause_def.mp hent_bin α hα))⟩
         · rw [ite_eq_right hbin] at hr
           obtain ⟨href, hng, hall⟩ := hr
           have hent_lg := hw.arena.entails _ href hng
@@ -159,10 +178,19 @@ public theorem fl_trail_imp {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
               (sat_cnfClause_singleton α _).mp hfn⟩
           · obtain ⟨q, hqm, hqt⟩ :=
               (clause_sat_cnfClause_iff α _).mp (CNF.entails_clause_def.mp hent_lg α hα)
-            rcases hall q hqm with hqp | ⟨m, hm_j, hm_eq, _⟩
+            rcases hall q hqm with hqp | ⟨hl0_q, hf_q⟩ | ⟨m, hm_j, hm_eq, _⟩
             · exact (clause_sat_cnfClause_iff α _).mpr
                 ⟨p, List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl),
                   by dsimp only [p]; rw [← hqp]; exact hqt⟩
+            · have hq_lt := hw.arena.lits_lt _ href hng q hqm
+              have hq_neg_lt : q ^^^ 1 < 2 * h.cur_vars.toNat := by
+                have := fl_xor1_div2 q; omega
+              have hqn := CNF.entails_clause_def.mp
+                (hw.vals_level0_sound _ hq_neg_lt ((hw.vals_neg_iff q hq_lt).mp hf_q)
+                  (by rw [fl_xor1_div2]; exact hl0_q)) α hα
+              have hqf := fl_sat_false_of_xor1 hqn
+              rw [fl_xor1_xor1] at hqf
+              exact absurd ((sat_cnfClause_singleton α q).mpr hqt) hqf
             · have hm_imp := ih m hm_j (by omega)
               have hqn := fl_sat_not_pair_snd hfn (CNF.entails_clause_def.mp hm_imp α hα)
               rw [hm_eq] at hqn
@@ -181,16 +209,16 @@ private theorem fl_falsified_not_failed_false {F0 : CNF Nat} {F_cur : List (List
     {α : Nat → Bool} (hα : (cnfOfClauses F_cur).Sat α)
     (hnf : ¬ (cnfClause [failed ^^^ 1]).Sat α) :
     (cnfClause [l]).Sat α → False := fun hl_sat => by
-  obtain ⟨i, hi_te, hi_eq⟩ := (hw.vals_false_iff l hl_lt).mp hfals
   have hl_div : (l ^^^ 1) / 2 = l / 2 := fl_xor1_div2 l
+  have hl_neg_lt : l ^^^ 1 < 2 * h.cur_vars.toNat := by omega
+  have hval_opp := (hw.vals_neg_iff l hl_lt).mp hfals
   by_cases hl0 : (vs.level[l / 2]?.getD 0#32).toNat = 0
-  · have hl0i : (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
-      rw [hi_eq, hl_div]; exact hl0
-    have hent_op := hw.level0_sound i hi_te hl0i
-    rw [hi_eq] at hent_op
+  · have hent_op := hw.vals_level0_sound _ hl_neg_lt hval_opp (by rw [hl_div]; exact hl0)
     exact fl_sat_false_of_xor1 hl_sat (CNF.entails_clause_def.mp hent_op α hα)
-  · have hl_cl : (vs.level[l / 2]?.getD 0#32).toNat = h.cur_level.toNat := by
-      have hi_lvl := hw.lvl_le i hi_te
+  · obtain ⟨i, hi_te, hi_eq⟩ := hw.vals_pos_on_trail (l ^^^ 1) hl_neg_lt hval_opp
+      (by rw [hl_div]; exact Nat.pos_of_ne_zero hl0)
+    have hl_cl : (vs.level[l / 2]?.getD 0#32).toNat = h.cur_level.toNat := by
+      have hi_lvl := hw.vals_lvl_le _ (hw.trail_lits_lt i hi_te) (hw.trail_vals_true i hi_te)
       rw [hi_eq, hl_div, hcl1] at hi_lvl; rw [hcl1]; omega
     obtain ⟨m, hm_cut, hm_eq⟩ := hcut_m hl_cl
     have hsat_neg := fl_sat_not_pair_snd hnf (CNF.entails_clause_def.mp (himp m hm_cut) α hα)
@@ -443,9 +471,10 @@ public theorem fl_entails_step_falsified {F0 : CNF Nat} {F_cur : List (List Nat)
   by_cases hl0 : (vs.level[q / 2]?.getD 0#32).toNat = 0
   · left
     obtain ⟨m, hm_te, hm_eq⟩ := hq_lvl0 hl0
+    have hm_lt := hw.trail_lits_lt m hm_te
     have hl0m : (vs.level[(vs.trail[m]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
       rw [hm_eq, fl_xor1_div2]; exact hl0
-    simpa [hm_eq] using hw.level0_sound m hm_te hl0m
+    simpa [hm_eq] using hw.vals_level0_sound _ hm_lt (hw.trail_vals_true m hm_te) hl0m
   · right
     obtain ⟨hmrk, m, hm_t, hm_eq⟩ := hq_pos (Nat.pos_of_ne_zero hl0)
     have hmrk' : mrk[(vs.trail[m]?.getD 0#32).toNat / 2]?.getD 0#8 ≠ 0#8 := by
@@ -597,7 +626,7 @@ public theorem fl_push_step {F0 : CNF Nat} {F_cur : List (List Nat)} {cut t : Na
   obtain ⟨mt, hmt_t, hmt_eq⟩ := hq_t
   have hmc_te : mc < h.trail_end.toNat := Nat.lt_of_lt_of_le hmc_cut hw.cut_le
   have hlvl1 : (vs.level[ov]?.getD 0#32).toNat = 1 := by
-    have hlv_le := hw.lvl_le mc hmc_te
+    have hlv_le := hw.vals_lvl_le _ (hw.trail_lits_lt mc hmc_te) (hw.trail_vals_true mc hmc_te)
     rw [hmc_eq, fl_xor1_div2, hcl1] at hlv_le
     exact Nat.le_antisymm hlv_le hlvl_pos
   have hmb2 : FailedMarkedCut h vs vs2.mark cut := fun v hv hnz => by
@@ -706,20 +735,21 @@ public theorem fl_post_bump_clear_otfs {F0 : CNF Nat} {F_cur : List (List Nat)} 
       trail_lits_lt := by rw [hte, htrl, hcv]; exact hw.trail_lits_lt
       trail_vars_nodup := by rw [hte, htrl]; exact hw.trail_vars_nodup
       vals_domain := by rw [hcv, hvals_eq]; exact hw.vals_domain
-      vals_true_iff := by rw [hcv, hvals_eq, hte, htrl]; exact hw.vals_true_iff
-      vals_false_iff := by rw [hcv, hvals_eq, hte, htrl]; exact hw.vals_false_iff
-      lvl_le := by rw [hte, htrl, hlvl_eq, hcl]; exact hw.lvl_le
+      vals_neg_iff := by rw [hcv, hvals_eq]; exact hw.vals_neg_iff
+      trail_vals_true := by rw [hte, htrl, hvals_eq]; exact hw.trail_vals_true
+      vals_pos_on_trail := by rw [hcv, hvals_eq, hlvl_eq, hte, htrl]; exact hw.vals_pos_on_trail
+      vals_lvl_le := by rw [hcv, hvals_eq, hlvl_eq, hcl]; exact hw.vals_lvl_le
       dec_earliest := by rw [hte, htrl, hlvl_eq, hrsn_eq]; exact hw.dec_earliest
       levels_inhabited := by rw [hcl, hte, htrl, hlvl_eq]; exact hw.levels_inhabited
-      level0_sound := by rw [hte, htrl, hlvl_eq]; exact hw.level0_sound
+      vals_level0_sound := by rw [hcv, hvals_eq, hlvl_eq]; exact hw.vals_level0_sound
       trail_pos_inv := by rw [hte, htrl, htp]; exact hw.trail_pos_inv
-      level0_rsn_none := by rw [hte, htrl, hlvl_eq, hrsn_eq]; exact hw.level0_rsn_none
+      vals_level0_rsn_none := by rw [hcv, hvals_eq, hlvl_eq, hrsn_eq]; exact hw.vals_level0_rsn_none
       frame_trail_lt := by rw [hcl, hft, hte]; exact hw.frame_trail_lt
       frame_trail_mono := by rw [hcl, hft]; exact hw.frame_trail_mono
       frame_trail_before_lt := by rw [hcl, hft, htrl, hlvl_eq]; exact hw.frame_trail_before_lt
       reason_inv_below := by
         intro idx hidx; dsimp only; rw [hte] at hidx
-        rw [htrl, hrsn_eq, hlvl_eq, hcl, har_eq]
+        rw [htrl, hrsn_eq, hlvl_eq, hcl, har_eq, hvals_eq]
         have h1 := hw.reason_inv_below idx hidx; dsimp only at h1
         intro hlv hne
         have h2 := h1 hlv hne

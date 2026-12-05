@@ -335,9 +335,11 @@ private theorem trail_end_lt_of_unassigned {F0 : CNF Nat} {F_cur : List (List Na
     rw [List.mem_range] at hk
     have hcases := nat_eq_or_xor1_of_div2 heq
     rcases hcases with h1 | h2
-    · have ht := (hw.vals_true_iff lit hlit).mpr ⟨k, hk, h1⟩
-      rw [ht] at hunass; contradiction
-    · have hf := (hw.vals_false_iff lit hlit).mpr ⟨k, hk, h2⟩
+    · have ht := hw.trail_vals_true k hk
+      rw [h1, hunass] at ht; contradiction
+    · have ht := hw.trail_vals_true k hk
+      rw [h2] at ht
+      have hf := (hw.vals_neg_iff lit hlit).mpr ht
       rw [hf] at hunass; contradiction
   have hnd_all : (lit / 2 :: vars).Nodup := List.nodup_cons.mpr ⟨hnot_mem, hnd_vars⟩
   have hlt_all : ∀ x ∈ lit / 2 :: vars, x < h.cur_vars.toNat := by
@@ -637,10 +639,12 @@ private theorem parse_clause_unit_exit
     h''.max_vars.toNat ≤ h''.trail_end.toNat ∨
     vs4.values[vs4.tmp_lits[0].toNat]?.getD 0#8 ≠ 0#8) at hnot_guard
   simp only [hnot_guard, ↓reduceIte]
-  intro flags' unass' phases' m5 hfl_len hph_len hm5
+  intro flags' unass' qsi' qss' qf' ql' hl' qp' qn' hp' ps' phases' m5
+    hfl_len hph_len hqp_len hqn_len hhp_len hps_len _ hm5
   rw [wp_ret]
-  let h5 := ((h''.set_trail_end (h''.trail_end + 1#64)).set_unassigned unass').set_unflushed
-    (h''.unflushed + 1#64)
+  let h5 := (((((((h''.set_trail_end (h''.trail_end + 1#64)).set_unassigned
+    unass').set_unflushed (h''.unflushed + 1#64)).set_q_search_idx qsi').set_q_search_stamp
+    qss').set_q_first qf').set_q_last ql').set_heap_len hl'
   let vs5 : ArrVals :=
     { vs4 with
       values := (vs4.values.set lit0.toNat 1#8).set (lit0.toNat ^^^ 1) 255#8,
@@ -649,7 +653,11 @@ private theorem parse_clause_unit_exit
       reason := vs4.reason.set (lit0.toNat / 2) 4294967295#32,
       trail := vs4.trail.set h''.trail_end.toNat lit0,
       trail_pos := vs4.trail_pos.set (lit0.toNat / 2) (BitVec.ofNat 32 h''.trail_end.toNat),
-      phases := phases' }
+      phases := phases',
+      q_prev := qp',
+      q_next := qn',
+      heap := hp',
+      pos := ps' }
   have htake1 : List.map BitVec.toNat (List.take 1 vs4.tmp_lits) = [lit0.toNat] := by
     rw [ingest_take_one_eq hmax_pos, hlit0_get]
   rw [htake1] at hadd
@@ -687,7 +695,8 @@ private theorem parse_clause_unit_exit
       marks_clear := hsp4.marks_clear
       last_learned := hsp4.last_learned
       extend_len_le := hsp4.extend_len_le }
-    hlit0_lt hval0 hadd.2.2.2.2 hfl_len hph_len unass' (h''.unflushed + 1#64)
+    hlit0_lt hval0 hadd.2.2.2.2 hfl_len hph_len hqp_len hqn_len hhp_len hps_len
+    unass' (h''.unflushed + 1#64) qsi' qss' qf' ql' hl'
   have hm5' : (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h5 vs5 ⋆ F hp h5 ⋆ R) m5 :=
     sep_cast hm5 (by ac_rfl)
   refine hPost 1#64 h5 vs5 j m5 hhar.hlits_ge1 hhar.hi0_lt hhar.hj_le hhar.hdrop
@@ -835,10 +844,12 @@ private theorem parse_clause_ge2_exit
     omega
   by_cases h2 : kept = 2
   · simp only [h2, ↓reduceIte]
-    intro r_nc flags' wvec' wstk' wlen' wusable' nb' wsort' m5 hrc hb5 hlens5 hw5 hwat5 hm5
+    intro r_nc flags' wvec' wstk' wlen' wusable' nb' wsort' gu' m5 hrc hb5 hlens5 hw5 hwat5 hm5
     let h5 := ((h''.set_wlen wlen').set_wusable wusable').set_num_binary nb'
     let vs5 : ArrVals :=
-      { vs4 with flags := flags', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
+      { vs4 with
+        flags := flags', watch_vec := wvec', watch_stk := wstk', wsort := wsort',
+        glue_used := gu' }
     have hpres_45 : ParseClauseHdrPres h'' h5 :=
       parseClauseHdrPres_of_eqs rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
     have hbh05 := parseClauseBodyHdrPres_trans
@@ -893,12 +904,14 @@ private theorem parse_clause_ge2_exit
             absurd (hunit_absurd vext l hvlen hl_lt hvr hcl) False.elim)
           hm5'
   · simp only [h2, ↓reduceIte]
-    intro r_nc arena' alen' wvec' wstk' wlen' wusable' fred' ni' nr' wsort' m5
+    intro r_nc flags' arena' alen' wvec' wstk' wlen' wusable' fred' ni' nr' wsort' gu' m5
       hrc hb5 hlens5 hw5 hwat5 haref hanodup _ hm5
     let h5 := (((((h''.set_arena_len alen').set_wlen wlen').set_wusable
       wusable').set_first_reducible fred').set_num_irred ni').set_num_redundant nr'
     let vs5 : ArrVals :=
-      { vs4 with arena := arena', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
+      { vs4 with
+        flags := flags', arena := arena', watch_vec := wvec', watch_stk := wstk',
+        wsort := wsort', glue_used := gu' }
     have hpres_45 : ParseClauseHdrPres h'' h5 :=
       parseClauseHdrPres_of_eqs rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
     have hbh05 := parseClauseBodyHdrPres_trans

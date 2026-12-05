@@ -253,14 +253,16 @@ public theorem kissat_learn_clause_wp_framed (Γ : Env) (F : LearnExtraFrame)
                           rw [hbt.vals_eq _ hjv.1, ite_eq_left hle_nl]; exact hjv.2
                         have hl_bt : (vs_bt.level[(vs.tmp_lits[j]?.getD 0#32).toNat / 2]?.getD
                             0#32).toNat ≤ ml_bv.toNat := by
-                          obtain ⟨i0, hi0, hi0_eq⟩ := (hsw_inv.core.vals_false_iff _ hjv.1).mp hjv.2
-                          have hdiv : (vs_sw.trail[i0]?.getD 0#32).toNat / 2 =
-                              (vs.tmp_lits[j]?.getD 0#32).toNat / 2 := by
-                            rw [hi0_eq, nat_xor1_div2]
-                          have hl_eq := hbt.lvl_eq i0 hi0
-                          dsimp only at hl_eq; rw [hdiv] at hl_eq
-                          rw [hl_eq, ite_eq_left hle_nl]; exact hle_ml
-                        obtain ⟨idx, hidx, heq⟩ := (hbt_sp.core.vals_false_iff _ hjv.1).mp hv_bt
+                          have hlv := hbt.lvl_keep ((vs.tmp_lits[j]?.getD 0#32).toNat / 2)
+                            (Nat.div_lt_of_lt_mul hjv.1) hle_nl
+                          rw [hlv]; exact hle_ml
+                        have hlv_pos_bt : 0 < (vs_bt.level[((vs.tmp_lits[j]?.getD 0#32).toNat ^^^
+                            1) / 2]?.getD 0#32).toNat := by
+                          rw [nat_xor1_div2, hbt.lvl_keep _ (Nat.div_lt_of_lt_mul hjv.1) hle_nl]
+                          exact (hpre.tail_levels j hj1 hj2).1
+                        obtain ⟨idx, hidx, heq⟩ := hbt_sp.core.vals_pos_on_trail _
+                          (nat_xor1_lt hjv.1) ((hbt_sp.core.vals_neg_iff _ hjv.1).mp hv_bt)
+                          hlv_pos_bt
                         exact ⟨idx, hidx, heq, hl_bt⟩
                       have hwm_on_bt : ∃ idx < h_bt.trail_end.toNat,
                           (vs_bt.trail[idx]?.getD 0#32).toNat = wm.toNat ^^^ 1 ∧
@@ -281,7 +283,8 @@ public theorem kissat_learn_clause_wp_framed (Γ : Env) (F : LearnExtraFrame)
                         ⟨rfl, hbt_sp, hcl_bt, rfl, Nat.le_refl _,
                           hbt.unowned_eq .tmp_lits (by decide), rfl, rfl, rfl, rfl, rfl, rfl, rfl,
                           hbt.unowned_eq .work_stk1 (by decide),
-                          hbt.unowned_eq .work_stk2 (by decide)⟩
+                          hbt.unowned_eq .work_stk2 (by decide),
+                          congrArg (·[23]?) (hbt.unowned_eq .glue_used (by decide))⟩
                       refine learn_pre_gc_wp hF hDefrag hRed hbt_pre huip_lt hnlvl_pos hnlvl_lt
                         hm_bt' hQ fun h_gc ext_gc vs_gc m_gc hgc_pre hm_gc => ?_
                       replace hm_gc := learnMem_focus_hdr hm_gc
@@ -320,6 +323,7 @@ public theorem kissat_learn_clause_wp_framed (Γ : Env) (F : LearnExtraFrame)
                                   (by rw [hlp_pre.cur_level_eq]; exact hnlvl_ge)
                                   hlp_pre.cur_vars_eq hlp_pre.fuel_le hlp_pre.probing_eq
                                   hlp_pre.min_clr_len_eq hlp_pre.work_stk1_eq hlp_pre.work_stk2_eq
+                                  hlp_pre.glue_used23_eq
                                   hlp_pre.tmp_eq hlp_pre.tmp_len_eq hsw_1 htl_ge2 htl_cv huip_lt
                                   hwm_lt htmp_sw_lt
                                   (by rw [hlp_pre.trl_eq, hlp_pre.lvl_eq, hlp_pre.te_eq]

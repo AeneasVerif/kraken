@@ -272,6 +272,7 @@ private theorem reorder_loop4_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hRescale : Γ.Has "kissat_rescale_scores" (rescaleScoresSpecWith F L))
     (hHeapUp : Γ.Has "kissat_bubble_up" bubbleUpSpec)
     (hSift : Γ.Has "kissat_reorder_sift" (reorderSiftSpecWith F L))
+    (hMtf : Γ.Has "kissat_move_to_front" (moveToFrontSpecWith F L))
     (hF : ∀ hp h1 h2, ReorderHdrPres h1 h2 → F hp h1 = F hp h2)
     (hL_pres : ∀ v1 v2, ReorderArrsPres v1 v2 → L v1 → L v2)
     (hok : ReorderOk h vs0)
@@ -336,7 +337,7 @@ private theorem reorder_loop4_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · ftactic =>
         exact reorder_stable_wp hAdd hRescale hHeapUp hL_pres hok hL hwl4 hwr4 hm4 hQ
     · ftactic =>
-        exact reorder_focus_wp hSift hF hL_pres hok hL hwl4 hwr4 hm4 hQ
+        exact reorder_focus_wp hSift hMtf hF hL_pres hok hL hwl4 hwr4 hm4 hQ
 
 /-- Independent WP proof of Loop 3 (binary watch scan), delegating Loop 4 + dispatch to
 `reorder_loop4_wp`. -/
@@ -348,6 +349,7 @@ private theorem reorder_loop34_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hRescale : Γ.Has "kissat_rescale_scores" (rescaleScoresSpecWith F L))
     (hHeapUp : Γ.Has "kissat_bubble_up" bubbleUpSpec)
     (hSift : Γ.Has "kissat_reorder_sift" (reorderSiftSpecWith F L))
+    (hMtf : Γ.Has "kissat_move_to_front" (moveToFrontSpecWith F L))
     (hF : ∀ hp h1 h2, ReorderHdrPres h1 h2 → F hp h1 = F hp h2)
     (hL_pres : ∀ v1 v2, ReorderArrsPres v1 v2 → L v1 → L v2)
     (hok : ReorderOk h vs0)
@@ -434,7 +436,7 @@ private theorem reorder_loop34_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 all_goals ftactic => exact ⟨wl3, wr3, hwl3, hwr3, hm3⟩
           all_goals ftactic => exact ⟨wl3, wr3, hwl3, hwr3, hm3⟩
     · ftactic =>
-        exact reorder_loop4_wp hAdd hMul hRescale hHeapUp hSift hF hL_pres hok hL
+        exact reorder_loop4_wp hAdd hMul hRescale hHeapUp hSift hMtf hF hL_pres hok hL
           ⟨wl3, wr3, hwl3, hwr3, hm3⟩ hQ
 
 /-- Frame-parameterized WP proof of `kissat_reorder_impl(h)`. -/
@@ -446,6 +448,7 @@ public theorem kissat_reorder_impl_wp_framed {Γ : Env} {F : ReorderExtraFrame}
     (hRescale : Γ.Has "kissat_rescale_scores" (rescaleScoresSpecWith F L))
     (hHeapUp : Γ.Has "kissat_bubble_up" bubbleUpSpec)
     (hSift : Γ.Has "kissat_reorder_sift" (reorderSiftSpecWith F L))
+    (hMtf : Γ.Has "kissat_move_to_front" (moveToFrontSpecWith F L))
     (hF : ∀ hp h1 h2, ReorderHdrPres h1 h2 → F hp h1 = F hp h2)
     (hL_pres : ∀ v1 v2, ReorderArrsPres v1 v2 → L v1 → L v2) :
     (reorderImplSpecWith F L).Le (Func.wp Γ kissat_reorder_impl.body) := by
@@ -499,7 +502,8 @@ public theorem kissat_reorder_impl_wp_framed {Γ : Env} {F : ReorderExtraFrame}
               (fun _ m2 => ReorderWInv hp h vs0 F R m2)
               (fun _ _ m2 hm2 => by
                 rw [Blocks.get_here]
-                exact reorder_loop34_wp hAdd hMul hRescale hHeapUp hSift hF hL_pres hok hL hm2 hQ)
+                exact reorder_loop34_wp hAdd hMul hRescale hHeapUp hSift hMtf hF
+                  hL_pres hok hL hm2 hQ)
               (fun J_after2 hAfter2 =>
                 reorder_arena_wp hAdd hArenaNext hok ⟨wl1, wr1, hwl1, hwr1, hm1⟩
                   (fun p m2 hm2 => hAfter2 (p, ()) m2 hm2))
@@ -511,7 +515,8 @@ public theorem kissat_reorder_impl_wp {Γ : Env}
     (hArenaNext : Γ.Has "kissat_arena_next" arenaNextSpec)
     (hRescale : Γ.Has "kissat_rescale_scores" rescaleScoresSpec)
     (hHeapUp : Γ.Has "kissat_bubble_up" bubbleUpSpec)
-    (hSift : Γ.Has "kissat_reorder_sift" reorderSiftSpec) :
+    (hSift : Γ.Has "kissat_reorder_sift" reorderSiftSpec)
+    (hMtf : Γ.Has "kissat_move_to_front" Spec.Bump.moveToFrontSpec) :
     reorderImplSpec.Le (Func.wp Γ kissat_reorder_impl.body) := by
   intro xs m Q X hPre
   refine kissat_reorder_impl_wp_framed (F := reorderEmpFrame) (L := fun _ => True)
@@ -519,6 +524,7 @@ public theorem kissat_reorder_impl_wp {Γ : Env}
     (fun xs m Q X h => hRescale xs m Q X (rescaleScoresSpecWith_le_emp xs m Q X h))
     hHeapUp
     (fun xs m Q X h => hSift xs m Q X (reorderSiftSpecWith_le_emp xs m Q X h))
+    (fun xs m Q X h => hMtf xs m Q X (moveToFrontSpecWith_le_emp xs m Q X h))
     (fun _ _ _ _ => rfl) (fun _ _ _ h => h)
     xs m Q X (reorderImplSpec_le_emp xs m Q X hPre)
 

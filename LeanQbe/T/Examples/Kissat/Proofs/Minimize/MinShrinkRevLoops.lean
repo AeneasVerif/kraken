@@ -181,8 +181,8 @@ public theorem minShrink_compact_wp {Γ : Env} {F_cur : List (List Nat)} {h : Fu
     {vals mrk0 : List (BitVec 8)}
     {tmp0 tmp_s mclr0 lvl rsns sstk0 wsort0 ar trl ws10 : List (BitVec 32)}
     {orig_tlen : Nat} {ot_bv : BitVec 64} {bf : MinShrinkScratch}
-    {P : Mem 64 → Prop} {m : Mem 64} {Q : Post []} {X : XPost}
-    {k : Val i64 → Expr Val Cont []}
+    {rs : List Ty} {P : Mem 64 → Prop} {m : Mem 64} {Q : Post rs} {X : XPost}
+    {k : Val i64 → Expr Val Cont rs}
     (htmp0_len : h.max_vars.toNat ≤ tmp0.length)
     (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat) (hmv31 : h.max_vars.toNat < 2 ^ 31)
     (hot_bv : ot_bv.toNat = orig_tlen) (hot_pos : 1 ≤ orig_tlen)
@@ -294,7 +294,8 @@ public theorem minShrink_clear_wp {Γ : Env} {F_cur : List (List Nat)} {h : Full
     {hp : Val i64} {vals mrk0 : List (BitVec 8)}
     {tmp0 tmp_s mclr0 lvl rsns sstk0 wsort0 ar trl ws10 : List (BitVec 32)}
     {orig_tlen : Nat} {cv_bv conf_bv : BitVec 64} {bf : MinShrinkScratch}
-    {R : Mem 64 → Prop} {m : Mem 64} {Q : Post []} {X : XPost} {k : Expr Val Cont []}
+    {rs : List Ty} {R : Mem 64 → Prop} {m : Mem 64} {Q : Post rs} {X : XPost}
+    {k : Expr Val Cont rs}
     (hmrk0_len : h.max_vars.toNat ≤ mrk0.length)
     (hmclr0_len : h.max_vars.toNat ≤ mclr0.length)
     (hcv_bv : cv_bv.toNat = h.cur_vars.toNat) (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat)
@@ -459,7 +460,8 @@ public theorem minShrink_clear_wp {Γ : Env} {F_cur : List (List Nat)} {h : Full
 private theorem minShrink_rev_range_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
     {vals : List (BitVec 8)} {lvl tmp0 : List (BitVec 32)} {orig_tlen keep : Nat}
     {lo0 hi0 : BitVec 64} {tmp_i : List (BitVec 32)}
-    {P : Mem 64 → Prop} {m : Mem 64} {Q : Post []} {X : XPost} {kDone : Expr Val Cont []}
+    {rs : List Ty} {P : Mem 64 → Prop} {m : Mem 64} {Q : Post rs} {X : XPost}
+    {kDone : Expr Val Cont rs}
     (htmp0_len : h.max_vars.toNat ≤ tmp0.length)
     (hot_le : orig_tlen ≤ h.cur_vars.toNat) (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat)
     (hmv31 : h.max_vars.toNat < 2 ^ 31)
@@ -516,7 +518,8 @@ private theorem minShrink_rev_range_wp {Γ : Env} {F_cur : List (List Nat)} {h :
 private theorem minShrink_rev_range_var_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
     {vals : List (BitVec 8)} {lvl tmp0 : List (BitVec 32)} {orig_tlen keep : Nat}
     {lo0 hi0 : BitVec 64} {tmp_i : List (BitVec 32)}
-    {P : Mem 64 → Prop} {m : Mem 64} {Q : Post []} {X : XPost} {kDone : Expr Val Cont []}
+    {rs : List Ty} {P : Mem 64 → Prop} {m : Mem 64} {Q : Post rs} {X : XPost}
+    {kDone : Expr Val Cont rs}
     (htmp0_len : h.max_vars.toNat ≤ tmp0.length)
     (hot_le : orig_tlen ≤ h.cur_vars.toNat) (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat)
     (hmv31 : h.max_vars.toNat < 2 ^ 31)
@@ -573,7 +576,8 @@ private theorem minShrink_rev_range_var_wp {Γ : Env} {F_cur : List (List Nat)} 
 public theorem minShrink_double_rev_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr}
     {vals : List (BitVec 8)} {lvl tmp0 tmp_c : List (BitVec 32)}
     {orig_tlen : Nat} {keep_bv : BitVec 64}
-    {P : Mem 64 → Prop} {m : Mem 64} {Q : Post []} {X : XPost} {k : Expr Val Cont []}
+    {rs : List Ty} {P : Mem 64 → Prop} {m : Mem 64} {Q : Post rs} {X : XPost}
+    {k : Expr Val Cont rs}
     (htmp0_len : h.max_vars.toNat ≤ tmp0.length) (hlvl_len : h.max_vars.toNat ≤ lvl.length)
     (hot_le : orig_tlen ≤ h.cur_vars.toNat) (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat)
     (hmv31 : h.max_vars.toNat < 2 ^ 31)

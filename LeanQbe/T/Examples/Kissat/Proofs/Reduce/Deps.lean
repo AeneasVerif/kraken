@@ -237,6 +237,7 @@ public structure SearchPropPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : B
   extend_len_eq : h'.extend_len = h.extend_len
   on_0 : r = 0#64 → h'.propagated = h'.trail_end ∧ (h.oom = 0#64 → h'.oom = 0#64)
   on_1_root : r = 1#64 → h.cur_level = 0#64 → F0.Unsat
+  glue_used23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
 
 /-- Small-footprint `M6HdrExt + ArrSet` (`12`-array) specification of
 `kissat_search_propagate(h)`. -/
@@ -261,7 +262,7 @@ public structure SparseCollectLengthsOk (h : FullHdr) (vs : ArrVals) : Prop wher
   max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
   arena_cap_lt : h.arena_cap.toNat < 2 * dimacsBound
   wcap_lt : h.wcap.toNat < 2 * dimacsBound
-  delayed_cap_lt : h.delayed_cap.toNat < dimacsBound
+  delayed_cap_lt : h.delayed_cap.toNat < 2 * dimacsBound
   scratch_cap_lt : h.scratch_cap.toNat < dimacsBound
   cur_vars_le : h.cur_vars.toNat ≤ h.max_vars.toNat
   arena_len_le : h.arena_len.toNat ≤ h.arena_cap.toNat
@@ -312,7 +313,8 @@ public structure SparseCollectPost (F0 : CNF Nat) (F_cur : List (List Nat))
     h'.cur_level = h.cur_level ∧ r ≠ 1#64 ∧ r ≠ 2#64 ∧ vs'.values = vs.values ∧
     vs'.level = vs.level ∧ vs'.trail = vs.trail ∧ vs'.trail_pos = vs.trail_pos ∧
     h'.trail_end = h.trail_end
-  on_1 : r = 1#64 → h'.cur_level = 0#64
+  on_1 : r = 1#64 →
+    h'.cur_level = 0#64 ∧ (h.cur_level = 0#64 → h.trail_end.toNat < h'.trail_end.toNat)
   on_2 : r = 2#64 → F0.Unsat
   on_3 : r = 3#64 → h'.oom ≠ 0#64
 

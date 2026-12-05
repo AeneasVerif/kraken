@@ -120,6 +120,13 @@ public theorem cert : SegCert deps Src.Reduce.fns Spec.Reduce.specs := by
   have hFromU : Γ.Has "f64u_from_u64" pure1Spec :=
     hDeps.has (e := ⟨"f64u_from_u64", [i64], [i64], pure1Spec, true⟩)
       (by simp [deps]) pure1Spec_xfree
+  have hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec :=
+    hDeps.has (e := ⟨"kissat_dec_clause_count", [i64, i32], [], decClauseCountSpec, true⟩)
+      (by simp [deps]) (by unfold decClauseCountSpec; xfree)
+  have hSweepReduce : Γ.Has "kissat_sparse_collect_reduce" sparseCollectReduceSpec :=
+    hDeps.has (e := ⟨"kissat_sparse_collect_reduce", [i64, .bool], [i64],
+        sparseCollectReduceSpec, true⟩)
+      (by simp [deps]) (by unfold sparseCollectReduceSpec; xfree)
   have hSweep : Γ.Has "kissat_sparse_collect" sparseCollectSpec :=
     hDeps.has (e := ⟨"kissat_sparse_collect", [i64], [i64], sparseCollectSpec, true⟩)
       (by simp [deps]) (by unfold sparseCollectSpec; xfree)
@@ -135,7 +142,7 @@ public theorem cert : SegCert deps Src.Reduce.fns Spec.Reduce.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_reducible_sift_wp Γ hLess⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sort_reducibles_wp Γ hSift⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_reduce_wp Γ hIsqrt hBt hProp hCmpNeed hTier hMark
-      hNext hSort hLog10 hDiv hSub hFromU hMul hToU hSweep hCmp hSetWm hCls⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_reduce_purge_wp Γ hBt hProp hMark hSweep hNext⟩
+      hNext hSort hLog10 hDiv hSub hFromU hMul hToU hSweepReduce hCmp hSetWm hCls⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_reduce_purge_wp Γ hBt hProp hMark hSweep hNext hDec⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Reduce
