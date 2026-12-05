@@ -93,12 +93,12 @@ private theorem legalOp_prefetch_isLegal (target : LegalTarget) {Δ : List (List
   have h64 := valid_mem64 hv
   rcases args₂ with ⟨a, ⟨⟩⟩
   have ha := (legalArg_isNormal hc hsupp (ArgRel_single hargs)).1
-  have hw64 : target.widenWidth 64 = 64 := widenWidth_mem hv h64
-  have ha64 : ArgNormal target Γ i64 (castArgBits hw64 (legalArg target a).1) := by
-    cases hw64; exact ha
-  simp only [legalOp, legalOpPrefetch, dif_pos hw64]
-  change (TFlat.let_ { sig := [i64], code := .prefetch h,
-      args := (idxArg Γ.length (castArgBits hw64 (legalArg target a).1), ()) }
+  have hw64 : target.widenWidth 64 = 64 := widenWidth_eq_self_of_mem target h64
+  have ha64 : ArgNormal target Γ i64 (castArgBits hw64 (legalArg target a).1) :=
+    ArgNormal.cast hw64 ha
+  simp only [legalOp, legalOpPrefetch, dite_eq_left hw64]
+  change (TFlat.let_ (Op.mk (.prefetch h)
+      (idxArg Γ.length (castArgBits hw64 (legalArg target a).1), ()))
     (toTFlat (k ()) (Γ.length + [].length) Δ.length)).isLegal target Γ Δ = true
   rw [TFlat.isLegal_let_of_normal target Γ Δ _ _ rfl]
   have hchk : checkLegalArgs Γ (ts := [i64])
