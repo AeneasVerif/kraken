@@ -154,9 +154,71 @@ def parse_barrel_file(path: Path) -> tuple[list[ImportStmt], list[str]]:
 
 ARCH_CORE_EXCLUDE_RE = re.compile(
     r"^(?:Arisca(?:Cert.*)?|Bitblast(?:FidelityParam|PlanFidelity|AriscaCert|KbNv.*)"
-    r"|Cec(?:FrontDoor)?(?:Cert.*|HybCert.*|NvTier2.*)?|Examples\.Native(?:AriscaCheck|Cec.*)"
-    r"|Kissat.*|LcnfC0.*Cert.*)$"
+    r"|Cec(?:FrontDoor)?(?:Cert.*|HybCert.*|NvTier2.*)?|Determinism"
+    r"|Examples\.Native(?:AriscaCheck|Cec.*)|Kissat.*|LcnfC0.*Cert.*)$"
 )
+
+CORE_LIBS: tuple[str, ...] = (
+    "LeanQbeCore",
+    "LeanQbeAmd64Core",
+    "LeanQbeArm64Core",
+)
+
+
+def _expand_lib_seeds(entry: dict[str, object], tracked: dict[str, Path]) -> list[str]:
+    """Expand `roots` and `globs` of a `lakefile.toml` `lean_lib` entry to module names."""
+    seeds: list[str] = []
+    seen: set[str] = set()
+    for field in ("roots", "globs"):
+        vals = entry.get(field, [])
+        if not isinstance(vals, list):
+            continue
+        for pat in vals:
+            if not isinstance(pat, str):
+                continue
+            if pat.endswith(".+"):
+                base = pat[:-2]
+                pfx = base + "."
+                matched = sorted(m for m in tracked if m == base or m.startswith(pfx))
+            elif pat.endswith(".*"):
+                pfx = pat[:-1]
+                matched = sorted(m for m in tracked if m.startswith(pfx))
+            else:
+                matched = [pat]
+            for mod in matched:
+                if mod not in seen:
+                    seen.add(mod)
+                    seeds.append(mod)
+    return seeds
+
+
+def check_core_lib_isolation(
+    root: Path,
+    tracked: dict[str, Path],
+    import_cache: dict[str, list[ImportStmt]],
+) -> list[str]:
+    """Verify `*Core` libraries have 0 Kissat modules in their transitive closures."""
+    lakefile = root / "lakefile.toml"
+    if not lakefile.is_file():
+        return []
+    data = tomllib.loads(lakefile.read_text(encoding="utf-8"))
+    entries = {entry.get("name"): entry for entry in data.get("lean_lib", [])}
+    errors: list[str] = []
+    for lib_name in CORE_LIBS:
+        entry = entries.get(lib_name)
+        if not entry:
+            continue
+        seeds = _expand_lib_seeds(entry, tracked)
+        if not seeds:
+            continue
+        closure = compute_import_closure(seeds, root, import_cache=import_cache)
+        bad_kissat = sorted(m for m in closure if "kissat" in m.lower())
+        if bad_kissat:
+            errors.append(
+                f"lakefile.toml {lib_name} closure leaks {len(bad_kissat)} Kissat "
+                f"module(s): {', '.join(bad_kissat[:5])}"
+            )
+    return errors
 
 
 def verify_lakefile(
@@ -177,6 +239,19 @@ def verify_lakefile(
             errors.append("lakefile.toml missing [[lean_lib]] target: LeanQbeXed")
         elif "LeanQbeXed" in data.get("defaultTargets", []):
             errors.append("lakefile.toml LeanQbeXed must not be in defaultTargets")
+    core_entry = entries.get("LeanQbeCore")
+    if core_entry:
+        for field in ("roots", "globs"):
+            vals = core_entry.get(field, [])
+            if isinstance(vals, list):
+                for bad_pat in ("LeanQbe.T.Examples.Hub", "LeanQbe.T.Examples.Kissat"):
+                    if any(
+                        v == bad_pat or (isinstance(v, str) and v.startswith(bad_pat + "."))
+                        for v in vals
+                    ):
+                        errors.append(
+                            f"lakefile.toml LeanQbeCore.{field} must not include `{bad_pat}`"
+                        )
     if tracked:
         for lib_name, pfx in (
             ("LeanQbeAmd64Core", "LeanQbe.T.Amd64."),
@@ -451,6 +526,8 @@ def run_check(root: Path, strict: bool) -> int:
                 )
 
         summary.append(f"{hub} ({len(direct_mods)} direct)")
+
+    errors.extend(check_core_lib_isolation(root, tracked, import_cache))
 
     if errors:
         for err in errors:

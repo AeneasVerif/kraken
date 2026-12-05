@@ -482,6 +482,25 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
         hub_cl = li.compute_import_closure(["LeanQbe.T.Examples.Hub"], REPO_ROOT)
         self.assertEqual([m for m in hub_cl if "Examples.Xed" in m], [])
 
+    def test_core_libs_zero_kissat_closure(self) -> None:
+        data = tomllib.loads((REPO_ROOT / "lakefile.toml").read_text(encoding="utf-8"))
+        by_name = {entry["name"]: entry for entry in data.get("lean_lib", [])}
+        self.assertNotIn("LeanQbe.T.Examples.Hub", by_name["LeanQbeCore"].get("globs", []))
+        for arch_lib, pfx in (
+            ("LeanQbeAmd64Core", "LeanQbe.T.Amd64."),
+            ("LeanQbeArm64Core", "LeanQbe.T.Arm64."),
+        ):
+            self.assertNotIn(f"{pfx}Determinism", by_name[arch_lib].get("globs", []))
+
+        cache: dict[str, list[li.ImportStmt]] = {}
+        tracked = sh.list_tracked_lean_modules(REPO_ROOT)
+        self.assertEqual(sh.check_core_lib_isolation(REPO_ROOT, tracked, cache), [])
+        for lib_name in ("LeanQbeCore", "LeanQbeAmd64Core", "LeanQbeArm64Core"):
+            seeds = sh._expand_lib_seeds(by_name[lib_name], tracked)
+            cl = li.compute_import_closure(seeds, REPO_ROOT, import_cache=cache)
+            kissat = [m for m in cl if "kissat" in m.lower()]
+            self.assertEqual(kissat, [], f"{lib_name} leaked Kissat: {kissat[:5]}")
+
     def test_framecalc_precompile_closure_self_contained(self) -> None:
         data = tomllib.loads((REPO_ROOT / "lakefile.toml").read_text(encoding="utf-8"))
         lib_list = data.get("lean_lib", [])

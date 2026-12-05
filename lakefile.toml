@@ -13,7 +13,7 @@ relaxedAutoImplicit = false
 # so Lake's reverse `Package.findModule?` lookup keeps canonical module ownership on
 # `LeanQbe` and `LeanQbeTest`).
 
-# Non-Kissat generic core + frontends + non-Kissat examples (0 Kissat modules).
+# Non-Kissat generic core + frontends (0 Kissat / Examples modules).
 [[lean_lib]]
 name = "LeanQbeCore"
 roots = []
@@ -23,7 +23,6 @@ globs = [
   "LeanQbe.T.Wasm.Hub",
   "LeanQbe.T.Frontend.C0.Hub",
   "LeanQbe.T.LeanLCNF.Hub",
-  "LeanQbe.T.Examples.Hub",
 ]
 
 # Non-cert x64 backend modules (0 Kissat cert/spec modules).
@@ -64,7 +63,6 @@ globs = [
   "LeanQbe.T.Amd64.BinaryLayout",
   "LeanQbe.T.Amd64.ChaCha",
   "LeanQbe.T.Amd64.DebugAsm",
-  "LeanQbe.T.Amd64.Determinism",
   "LeanQbe.T.Amd64.Examples.BenchWindow",
   "LeanQbe.T.Amd64.Examples.NativeCollatz",
   "LeanQbe.T.Amd64.Examples.NativeCurve25519Limbs",
@@ -126,7 +124,6 @@ globs = [
   "LeanQbe.T.Arm64.BinaryLayout",
   "LeanQbe.T.Arm64.ChaCha",
   "LeanQbe.T.Arm64.DebugAsm",
-  "LeanQbe.T.Arm64.Determinism",
   "LeanQbe.T.Arm64.Examples.BenchWindow",
   "LeanQbe.T.Arm64.Examples.NativeCollatz",
   "LeanQbe.T.Arm64.Examples.NativeCurve25519Limbs",
