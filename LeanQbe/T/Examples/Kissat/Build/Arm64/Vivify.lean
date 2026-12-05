@@ -30,13 +30,12 @@ seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   (ext := LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Vivify.ext) (chunkSize := 1) (maxDirs := 600)
   (maxBound := 2048) (pruneExt := true)
   (exclude := [
-    "kissat_vivify_simplify",
     "kissat_vivify_commit",
     "kissat_vivify_deduce",
     "kissat_vivify_instantiate",
     "kissat_vivify_finish",
     "kissat_vivify_clause",
-    "kissat_vivify_sort_sift",
-    "kissat_vivify_tier"])
+    "kissat_vivify_collect",
+    "kissat_vivify_sort_sift"])
 
 end LeanQbe.T.Examples.Kissat.Build.Arm64.Vivify

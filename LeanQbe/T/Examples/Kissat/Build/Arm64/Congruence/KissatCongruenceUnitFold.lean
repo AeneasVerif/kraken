@@ -10,21 +10,21 @@ meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Congruence
 
 /-!
-# Isolated Heavy Function Cert `Congruence.kissat_congruence_worklist` on AAPCS64 Arm64
+# Isolated Heavy Function Cert `Congruence.kissat_congruence_unit_fold` on AAPCS64 Arm64
 -/
 
 set_option autoImplicit false
 
 public section
 
-namespace LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceWorklist
+namespace LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceUnitFold
 
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat.Build
 open scoped LeanQbe.T
 
-fn_cert! cert armTarget armLayout armLegalTarget armLabelClean Inl.Congruence.inl.flat.f20
-  (hints := Oracle.Arm64.Congruence.hint_kissat_congruence_worklist)
-  (ext := Oracle.Arm64.Congruence.ext_kissat_congruence_worklist) (maxBound := 2048)
+fn_cert! cert armTarget armLayout armLegalTarget armLabelClean Inl.Congruence.inl.flat.f3
+  (hints := Oracle.Arm64.Congruence.hint_kissat_congruence_unit_fold)
+  (ext := Oracle.Arm64.Congruence.ext_kissat_congruence_unit_fold) (maxBound := 2048)
   (pruneExt := true)
 
-end LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceWorklist
+end LeanQbe.T.Examples.Kissat.Build.Arm64.Congruence.KissatCongruenceUnitFold
