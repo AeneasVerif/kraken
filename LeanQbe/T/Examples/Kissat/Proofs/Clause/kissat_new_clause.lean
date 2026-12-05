@@ -183,7 +183,7 @@ public theorem kissat_new_clause_wp_framed
                       fun _ _ => rfl, fun _ => rfl,
                       fun _ hr => ⟨hr, rfl, rfl⟩, fun hnd => hnd, fun hc => absurd hc hne_oom,
                       fun _ _ _ => ⟨rfl, fun _ _ => rfl⟩,
-                      fun hc => absurd hc hne_oom, fun hc => absurd hc hne_oom⟩
+                      fun hc => absurd hc hne_oom, fun hc => absurd hc hne_oom, rfl⟩
                   have hraw_oom : NewClauseArenaRaw h h vs vs sz 0xFFFFFFFF#64 :=
                     ⟨fun _ _ => rfl, fun _ => rfl, fun hc => absurd hc hne_oom⟩
                   have hpost_oom' := hpost_oom
@@ -264,7 +264,7 @@ public theorem kissat_new_clause_wp_framed
                         (by dsimp only [vs', h', FullHdr.set_arena_len]; exact hrb.2.2.2),
                         fun hc => absurd hc.symm hne_cref,
                         (fun _ l hl => pushFail_slices hpost1 l hl),
-                        fun hc => absurd hc.symm hne_cref, fun hc => absurd hc.symm hne_cref⟩
+                        fun hc => absurd hc.symm hne_cref, fun hc => absurd hc.symm hne_cref, rfl⟩
                     have hraw_f1 : NewClauseArenaRaw h h' vs vs' sz 0xFFFFFFFF#64 :=
                       ⟨hpre', fun _ => rfl, fun hc => absurd hc.symm hne_cref⟩
                     dsimp only [h', h1] at hm' hpost_l hraw_f1
@@ -316,7 +316,7 @@ public theorem kissat_new_clause_wp_framed
                           pushFailPop_slices (h := h1) (h1 := pushWatchHdr h1 wlen1 wu1)
                             (h2 := pushWatchHdr (pushWatchHdr h1 wlen1 wu1) wlen2 wu2)
                             rfl rfl rfl ha_lt hb_lt hne_ab_nat hpost1 hpost2 hpop l hl),
-                        fun hc => absurd hc.symm hne_cref, fun hc => absurd hc.symm hne_cref⟩
+                        fun hc => absurd hc.symm hne_cref, fun hc => absurd hc.symm hne_cref, rfl⟩
                     have hraw_f2 : NewClauseArenaRaw h h' vs vs' sz 0xFFFFFFFF#64 :=
                       ⟨hpre', fun _ => rfl, fun hc => absurd hc.symm hne_cref⟩
                     dsimp only [h', h1] at hm' hpost_l hraw_f2
@@ -325,8 +325,8 @@ public theorem kissat_new_clause_wp_framed
                     exact hRet_large hsz_ge3 0xFFFFFFFF#64 h.arena_len wlen2 wu3
                       h.first_reducible h.num_irred h.num_redundant vs' m' hpost_l hraw_f2 hm'
                   · intro ar' wlen1 wu1 wvec1 wstk1 wsort1 wlen2 wu2 wvec2 wstk2 wsort2
-                      flags' glue_used' m' h' hfl_l hgu_l hred hact har'_len hpre hcpy hpost1 hpost2
-                      hm'
+                      flags' glue_used' m' h' hfl_l hgu_l hred hact hgu23 har'_len hpre hcpy hpost1
+                      hpost2 hm'
                     let h_pw := pushWatchHdr (pushWatchHdr h1 wlen1 wu1) wlen2 wu2
                     let vs' := { vs1 with
                       arena := ar', watch_vec := wvec2, watch_stk := wstk2, wsort := wsort2,
@@ -445,7 +445,8 @@ public theorem kissat_new_clause_wp_framed
                           have hp2_o := hpost2.2.2.2.2.2.1 l hl hlb
                           refine ⟨by dsimp [vs']; rw [hp2_o.1, hp1_o.1], fun i hi => ?_⟩
                           dsimp [vs']
-                          rw [hp2_o.2 i (by rw [hp1_o.1]; exact hi), hp1_o.2 i hi]⟩
+                          rw [hp2_o.2 i (by rw [hp1_o.1]; exact hi), hp1_o.2 i hi],
+                        hgu23⟩
                     let fred' := if red then
                       (if h_pw.first_reducible == 0xFFFFFFFF#64 then h.arena_len
                         else h_pw.first_reducible)

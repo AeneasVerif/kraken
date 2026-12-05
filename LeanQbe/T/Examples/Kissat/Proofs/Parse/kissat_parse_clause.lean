@@ -77,6 +77,7 @@ private abbrev ParseClauseSomePost
         vs0.frame_dec vext vs0.values →
       cl = CNF.Clause.ofLiterals [kissatLitToDimacsLiteral l] →
       vext[l]?.getD 0#8 = 255#8 → r = 2#64) →
+    vs''.glue_used[23]? = vs0.glue_used[23]? →
     (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h'' vs'' ⋆ F hp h'' ⋆ R) m'' →
     Q (r, ()) m''
 
@@ -458,7 +459,8 @@ private theorem parse_clause_sat_exit
   refine hPost 1#64 h' vs3 j m3 hhar.hlits_ge1 hhar.hi0_lt hhar.hj_le hhar.hdrop
     (parseClauseBodyHdrPres_of_pres hcs.pres) (fun _ => parseClauseTailPres_of_pres hcs.pres)
     hcs.bounds hfilt.lens hcs.hcv hdcur1 hcs.htm hcomm.2.1 hcomm.2.2.1
-    (Or.inl rfl) (fun _ => ⟨F_cur, hkeep⟩) (fun h => absurd h (by decide)) ?_ ?_ hm3
+    (Or.inl rfl) (fun _ => ⟨F_cur, hkeep⟩) (fun h => absurd h (by decide)) ?_ ?_
+    (by change vs'.glue_used[23]? = vs0.glue_used[23]?; rw [hcs.hgu]) hm3
   · intro vext l hvlen hl_lt hvr huz hcl hv0
     rw [hhar.hcl_eq] at hcl
     have hacc := ingest_singleton_acc hcl
@@ -500,6 +502,7 @@ private theorem parse_clause_empty_exit
     (hcv_eq : h''.cur_vars = h'.cur_vars)
     (hfd4 : vs4.frame_dec = vs3.frame_dec) (hfd3 : vs3.frame_dec = vs'.frame_dec)
     (hvals3 : vs3.values = vs'.values)
+    (hgu23 : vs4.glue_used[23]? = vs0.glue_used[23]?)
     (hm4 : (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h'' vs4 ⋆ F hp h'' ⋆ R) m4)
     (hPost : ParseClauseSomePost F strict hp cnf_ptr cnfBytes i0 accCnf h0 vs0 R Q cl rest) :
     Q (2#64, ()) m4 := by
@@ -529,7 +532,7 @@ private theorem parse_clause_empty_exit
   have hunsat := cnf_unsat_of_relabel_tumble hcs.htm hcomm.2.1 hcomm.2.2.1 hunsat_rel
   refine hPost 2#64 h'' vs4 j m4 hhar.hlits_ge1 hhar.hi0_lt hhar.hj_le hhar.hdrop
     hbh04 hth04 hb4 hlens4 hcv4 hdcur4 htm4 hcov4 hcomm.2.2.1
-    (Or.inr (Or.inl rfl)) (fun h => absurd h (by decide)) (fun _ => hunsat) ?_ ?_ hm4
+    (Or.inr (Or.inl rfl)) (fun h => absurd h (by decide)) (fun _ => hunsat) ?_ ?_ hgu23 hm4
   · intro vext l hvlen hl_lt hvr huz hcl hv0
     rw [hhar.hcl_eq] at hcl
     have hacc := ingest_singleton_acc hcl
@@ -565,6 +568,7 @@ private theorem parse_clause_unit_exit
     (hfd4 : vs4.frame_dec = vs3.frame_dec) (hfd3 : vs3.frame_dec = vs'.frame_dec)
     (hcv_eq : h''.cur_vars = h'.cur_vars) (hd_eq : h''.d = h'.d)
     (helen_eq : h''.extend_len = h'.extend_len) (hte_eq : h''.trail_end = h'.trail_end)
+    (hgu23 : vs4.glue_used[23]? = vs0.glue_used[23]?)
     (hm4 : (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h'' vs4 ⋆ F hp h'' ⋆ R) m4)
     (hPost : ParseClauseSomePost F strict hp cnf_ptr cnfBytes i0 accCnf h0 vs0 R Q cl rest) :
     wp Γ Q X
@@ -703,7 +707,7 @@ private theorem parse_clause_unit_exit
   refine hPost 1#64 h5 vs5 j m5 hhar.hlits_ge1 hhar.hi0_lt hhar.hj_le hhar.hdrop
     hbh05 hth05 hass_sp.1 hass_sp.2.1 hcv5 hdcur5 htm5 hcov5 hcomm.2.2.1
     (Or.inl rfl) (fun _ => ⟨[lit0.toNat] :: F_cur, ?_⟩)
-    (fun h => absurd h (by decide)) ?_ ?_ hm5'
+    (fun h => absurd h (by decide)) ?_ ?_ hgu23 hm5'
   · rw [hfd5]
     exact ⟨hass_sp.2.2, hadd.2.2.2.1⟩
   · intro vext l hvlen hl_lt hvr huz hcl hv0
@@ -774,6 +778,7 @@ private theorem parse_clause_ge2_exit
     (hfd4 : vs4.frame_dec = vs3.frame_dec) (hfd3 : vs3.frame_dec = vs'.frame_dec)
     (hcv_eq : h''.cur_vars = h'.cur_vars) (hd_eq : h''.d = h'.d)
     (helen_eq : h''.extend_len = h'.extend_len)
+    (hgu23 : vs4.glue_used[23]? = vs0.glue_used[23]?)
     (hm4 : (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h'' vs4 ⋆ F hp h'' ⋆ R) m4)
     (hPost : ParseClauseSomePost F strict hp cnf_ptr cnfBytes i0 accCnf h0 vs0 R Q cl rest) :
     wp Γ Q X
@@ -845,7 +850,7 @@ private theorem parse_clause_ge2_exit
     omega
   by_cases h2 : kept = 2
   · simp only [h2, ↓reduceIte]
-    intro r_nc flags' wvec' wstk' wlen' wusable' nb' wsort' gu' m5 hrc hb5 hlens5 hw5 hwat5 hm5
+    intro r_nc flags' wvec' wstk' wlen' wusable' nb' wsort' gu' m5 hrc hb5 hlens5 hw5 hwat5 hgu_nc hm5
     let h5 := ((h''.set_wlen wlen').set_wusable wusable').set_num_binary nb'
     let vs5 : ArrVals :=
       { vs4 with
@@ -888,7 +893,7 @@ private theorem parse_clause_ge2_exit
             absurd (hunit_absurd vext l hvlen hl_lt hvr hcl) False.elim)
           (fun vext l hvlen hl_lt hvr hcl _ =>
             absurd (hunit_absurd vext l hvlen hl_lt hvr hcl) False.elim)
-          hm5'
+          (hgu_nc.trans hgu23) hm5'
       · ftactic =>
         have hsp5 := ingest_exit_ge2 (h := h'') (h' := h5) (vs := vs4) (vs' := vs5) hw5 hwat5
           (hpres_45.cur_level.trans hsp4.cur_level_zero) rfl rfl
@@ -903,10 +908,10 @@ private theorem parse_clause_ge2_exit
             absurd (hunit_absurd vext l hvlen hl_lt hvr hcl) False.elim)
           (fun vext l hvlen hl_lt hvr hcl _ =>
             absurd (hunit_absurd vext l hvlen hl_lt hvr hcl) False.elim)
-          hm5'
+          (hgu_nc.trans hgu23) hm5'
   · simp only [h2, ↓reduceIte]
     intro r_nc flags' arena' alen' wvec' wstk' wlen' wusable' fred' ni' nr' wsort' gu' m5
-      hrc hb5 hlens5 hw5 hwat5 haref hanodup _ hm5
+      hrc hb5 hlens5 hw5 hwat5 haref hanodup _ hgu_nc hm5
     let h5 := (((((h''.set_arena_len alen').set_wlen wlen').set_wusable
       wusable').set_first_reducible fred').set_num_irred ni').set_num_redundant nr'
     let vs5 : ArrVals :=
@@ -950,7 +955,7 @@ private theorem parse_clause_ge2_exit
             absurd (hunit_absurd vext l hvlen hl_lt hvr hcl) False.elim)
           (fun vext l hvlen hl_lt hvr hcl _ =>
             absurd (hunit_absurd vext l hvlen hl_lt hvr hcl) False.elim)
-          hm5'
+          (hgu_nc.trans hgu23) hm5'
       · ftactic =>
         have hsp5 := ingest_exit_ge2 (h := h'') (h' := h5) (vs := vs4) (vs' := vs5) hw5 hwat5
           (hpres_45.cur_level.trans hsp4.cur_level_zero) rfl rfl
@@ -965,7 +970,7 @@ private theorem parse_clause_ge2_exit
             absurd (hunit_absurd vext l hvlen hl_lt hvr hcl) False.elim)
           (fun vext l hvlen hl_lt hvr hcl _ =>
             absurd (hunit_absurd vext l hvlen hl_lt hvr hcl) False.elim)
-          hm5'
+          (hgu_nc.trans hgu23) hm5'
 
 private theorem parse_clause_after_filt
     {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {strict : Bool}
@@ -990,6 +995,7 @@ private theorem parse_clause_after_filt
     (hsp3 : ParseSparseInvW (CNF.relabel (tumblePi (decide (h0.d.mv.toNat < h0.extend_cap.toNat))
       vs'.frame_dec) (shiftDownCnf accCnf)) F_cur h' vs3)
     (hfd3 : vs3.frame_dec = vs'.frame_dec) (hvals3 : vs3.values = vs'.values)
+    (hgu3 : vs3.glue_used = vs0.glue_used)
     (hm3 : (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h' vs3 ⋆ F hp h0 ⋆ R) m3)
     (hPost : ParseClauseSomePost F strict hp cnf_ptr cnfBytes i0 accCnf h0 vs0 R Q cl rest) :
     wp Γ Q X (afterFiltExpr hp tmpPtr kept_bv) m3 := by
@@ -1003,7 +1009,9 @@ private theorem parse_clause_after_filt
   refine ingest_loop3_wp (F := F) (strict := strict) (Rest := bytes cnf_ptr cnfBytes ⋆ R)
     htptr hAct hb1 hfilt.lens hsp3 hkept_le_cv (sep_cast hm3 (by ac_rfl)) ?_
   intro h'' vs4 m4 hcfg3 hbh3 hth3 hb4 hlens4 hsp4 htmp4 hvals4 hfd4 htptr4 hcv4 hd4 helen4
-    hte4 hm4
+    hte4 hgu23_4 hm4
+  have hgu23_0 : vs4.glue_used[23]? = vs0.glue_used[23]? :=
+    hgu23_4.trans (by rw [hgu3])
   have hm4' : (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h'' vs4 ⋆ F hp h'' ⋆ R) m4 :=
     sep_cast hm4 (by ac_rfl)
   by_cases hk0 : kept = 0
@@ -1013,7 +1021,7 @@ private theorem parse_clause_after_filt
       · ftactic =>
         subst hk0
         exact parse_clause_empty_exit hF hhar hdcur1 hcvb0 hent0 hfilt hsp3 hbh3 hth3 hb4 hlens4
-          hd4 helen4 hcv4 hfd4 hfd3 hvals3 hm4' hPost
+          hd4 helen4 hcv4 hfd4 hfd3 hvals3 hgu23_0 hm4' hPost
   · by_cases hk1 : kept = 1
     · have hne0 : (kept_bv == 0#32) = false := by grind
       have hbv1 : (kept_bv == 1#32) = true := by grind
@@ -1023,7 +1031,7 @@ private theorem parse_clause_after_filt
           subst hk1
           exact parse_clause_unit_exit hF hAssign (htptr.trans htptr4.symm) hhar hdcur1 hcvb0 hent0
             hfilt hb4 hlens4 hbh3 hth3 hsp3 hsp4
-            htmp4 hvals4 hvals3 hfd4 hfd3 hcv4 hd4 helen4 hte4 hm4' hPost
+            htmp4 hvals4 hvals3 hfd4 hfd3 hcv4 hd4 helen4 hte4 hgu23_0 hm4' hPost
     · have hne0 : (kept_bv == 0#32) = false := by grind
       have hne1 : (kept_bv == 1#32) = false := by grind
       sym =>
@@ -1031,7 +1039,7 @@ private theorem parse_clause_after_filt
         · ftactic =>
           exact parse_clause_ge2_exit hF hNew hkept_toNat (by omega) hle_cnt hhar hdcur1 hcvb0 hent0
             hfilt hb4 hlens4 hbh3 hth3 hsp3 hsp4
-            htmp4 hfd4 hfd3 hcv4 hd4 helen4 hm4' hPost
+            htmp4 hfd4 hfd3 hcv4 hd4 helen4 hgu23_0 hm4' hPost
 
 private theorem parse_clause_after_loop0
     {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {strict : Bool}
@@ -1051,6 +1059,7 @@ private theorem parse_clause_after_loop0
       ArrLensOk h' parseClauseArrs vs' ∧ cnt'.toNat ≤ h'.d.mv.toNat ∧
       (∀ k, k < cnt'.toNat → (vs'.tmp_lits[k]?.getD 0#32).toNat / 2 < h'.d.mv.toNat) ∧
       parseClause h0.d.mv.toNat (List.drop i0 cnfBytes) = none ∧
+      vs'.glue_used = vs0.glue_used ∧
       (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h' vs' ⋆ F hp h0 ⋆ R) m1)
     (hokBranch : err = false → ∃ j cl rest acc',
       IngestAfterReadInv accCnf F_cur h0 vs0 cnfBytes i0 j cl rest acc' cnt' taut' h' vs' ∧
@@ -1060,6 +1069,7 @@ private theorem parse_clause_after_loop0
       | none => ∀ h'' vs'' m'', ParseClauseBodyHdrPres h0 h'' →
           (strict = true → ParseClauseTailPres h0 h'') → ParseHdrBounds h'' →
           ArrLensOk h'' parseClauseArrs vs'' →
+          vs''.glue_used[23]? = vs0.glue_used[23]? →
           (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h'' vs'' ⋆ F hp h'' ⋆ R) m'' →
           Q (0#64, ()) m''
       | some (cl, rest) => ParseClauseSomePost F strict hp cnf_ptr cnfBytes i0 accCnf h0 vs0
@@ -1078,7 +1088,7 @@ private theorem parse_clause_after_loop0
         have hle := ingest_cs_cur_vars_le_mv har.hcs
         rw [har.hcs.hd_mv]
         exact Nat.div_lt_of_lt_mul (by omega)
-    · obtain ⟨hpres, hb, hlens, hcnt_le, htmp_div, _, hm⟩ := herrBranch rfl
+    · obtain ⟨hpres, hb, hlens, hcnt_le, htmp_div, _, _, hm⟩ := herrBranch rfl
       exact ⟨hpres, hb, hlens, hcnt_le, htmp_div, hm⟩
   rcases hCommon with ⟨hpres, hb1, hlens1, hcnt_le, htmp_div, hm1⟩
   have hm_carve := parseClauseMem_carve_sub [.tmp_lits, .mark]
@@ -1228,7 +1238,7 @@ private theorem parse_clause_after_loop0
                 h0.extend_cap.toNat)) vs'.frame_dec) (shiftDownCnf accCnf)) F_cur h' vs3 :=
               parseSparseInvW_with_tmp hsp2 tmp'
             exact parse_clause_after_filt hF hAct hAssign hNew htptr' rfl hle_cnt har hdcur1
-              hcvb0 hent0 hb1 hfilt hsp3 rfl rfl hm3_pcm hPost
+              hcvb0 hent0 hb1 hfilt hsp3 rfl rfl hcs.hgu hm3_pcm hPost
     · sym =>
         fsteps
         · ftactic =>
@@ -1245,7 +1255,9 @@ private theorem parse_clause_after_loop0
             (fun _ => parseClauseTailPres_of_pres hcs.pres)
             hcs.bounds hlens2 hcs.hcv hdcur1 hcs.htm hcomm.2.1 hcomm.2.2.1
             (Or.inl rfl) (fun _ => ⟨F_cur, hkeep⟩)
-            (fun h => absurd h (by decide)) ?_ ?_ hm2_pcm
+            (fun h => absurd h (by decide)) ?_ ?_
+            (by dsimp only [vs2]; change vs'.glue_used[23]? = vs0.glue_used[23]?; rw [hcs.hgu])
+            hm2_pcm
           · intro _ l _ _ _ _ hcl _
             rw [har.hcl_eq] at hcl
             have hacc := ingest_singleton_acc hcl; subst hacc
@@ -1254,7 +1266,7 @@ private theorem parse_clause_after_loop0
             rw [har.hcl_eq] at hcl
             have hacc := ingest_singleton_acc hcl; subst hacc
             exact absurd (ingest_taut_unit0 hcs) (by decide)
-  · obtain ⟨_, _, _, _, _, hnone, _⟩ := herrBranch rfl
+  · obtain ⟨_, _, _, _, _, hnone, hgu_none, _⟩ := herrBranch rfl
     rw [hnone] at hPost
     rw [hF hp h0 h' hpres.cfg hpres.min_clr_len] at hm2_pcm
     sym =>
@@ -1266,7 +1278,9 @@ private theorem parse_clause_after_loop0
           | mark => exact hmrk_len
           | _ => exact hlens1 _ ha
         exact hPost h' vs2 m2 (parseClauseBodyHdrPres_of_pres hpres)
-          (fun _ => parseClauseTailPres_of_pres hpres) hb1 hlens2 hm2_pcm
+          (fun _ => parseClauseTailPres_of_pres hpres) hb1 hlens2
+          (by dsimp only [vs2]; change vs'.glue_used[23]? = vs0.glue_used[23]?; rw [hgu_none])
+          hm2_pcm
 
 private theorem kissat_parse_clause_wp_aux
     {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {strict : Bool} (Γ : Env)
@@ -1302,8 +1316,8 @@ private theorem kissat_parse_clause_wp_aux
             exact parse_clause_after_loop0 hF hAct hAssign hNew (Γ := Γ) (Q := Q) (X := X)
               (hp := hp) (cnf_ptr := cnf_ptr) (R := R) rfl rfl rfl hcvb0 hent0
               (fun h => by
-                obtain ⟨hp1, hb1, hl1, hcl1, htd1, hn1, hm1⟩ := herrBranch h
-                exact ⟨hp1, hb1, hl1, hcl1, htd1, hn1, sep_cast hm1 (by ac_rfl)⟩)
+                obtain ⟨hp1, hb1, hl1, hcl1, htd1, hn1, hgu1, hm1⟩ := herrBranch h
+                exact ⟨hp1, hb1, hl1, hcl1, htd1, hn1, hgu1, sep_cast hm1 (by ac_rfl)⟩)
               (fun h => by
                 obtain ⟨j, cl, rest, acc', har, hd1, hm1⟩ := hokBranch h
                 exact ⟨j, cl, rest, acc', har, hd1, sep_cast hm1 (by ac_rfl)⟩)
@@ -1311,8 +1325,8 @@ private theorem kissat_parse_clause_wp_aux
                 cases hpc_0 : parseClause h0.d.mv.toNat (List.drop i0 cnfBytes) with
                 | none =>
                   rw [hpc_0] at hPost
-                  exact fun h'' vs'' m'' hbh hth hb'' hl'' hm'' =>
-                    hPost h'' vs'' m'' ⟨hbh, hth⟩ hb'' hl'' hm''
+                  exact fun h'' vs'' m'' hbh hth hb'' hl'' hgu'' hm'' =>
+                    hPost h'' vs'' m'' ⟨hbh, hth⟩ hb'' hl'' hgu'' hm''
                 | some p =>
                   rcases p with ⟨cl, rest⟩
                   rw [hpc_0] at hPost

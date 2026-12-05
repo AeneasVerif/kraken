@@ -101,7 +101,8 @@ private theorem pb_parse_r1_step_hascl {strict : Bool} {hp cnf_ptr : BitVec 64}
     (hent' : (CNF.relabel (tumblePi (parseBodyTum h) vs_post.frame_dec)
       (shiftDownCnf (accCnf.add cl))).Entails (cnfOfClauses F_cur'))
     (hno_ut : UnitUnsatTrace h_init.d.mv.toNat (parseOrigVals h_init vs_init)
-      (List.drop origI0 cnfBytes) h_init.d.nc.toNat → False) :
+      (List.drop origI0 cnfBytes) h_init.d.nc.toNat → False)
+    (hgu23 : vs_post.glue_used[23]? = vs.glue_used[23]?) :
     ParseBodyLoopInv strict hp cnf_ptr cnfBytes origI0 h_init vs_init false false true (i + 1#64)
       h' ext vs_post := by
   have hnc_eq : h.d.nc = h_init.d.nc := cfgEq_nc st.cfg
@@ -144,7 +145,8 @@ private theorem pb_parse_r1_step_hascl {strict : Bool} {hp cnf_ptr : BitVec 64}
       sparse := fun _ _ => by rw [← htum_eq]; exact hsp'
       entails := fun _ _ => by rw [← htum_eq]; exact hent'
       unsat_sound := fun hu => absurd hu Bool.false_ne_true
-      unit_inv := fun hut => absurd hut hno_ut }⟩
+      unit_inv := fun hut => absurd hut hno_ut
+      gu23 := hgu23.trans st.gu23 }⟩
 
 private theorem body_prop_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {strict : Bool}
     {Γ : Env} (hprop : Γ.Has "kissat_search_propagate" (searchPropagateParseSpecWith F))
@@ -184,6 +186,7 @@ private theorem body_prop_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {s
       (List.drop origI0 cnfBytes) h_init.d.nc.toNat → False)
     (hm6 : M6Geom hp ext) (hb' : ParseHdrBounds h')
     (hl_m : ArrLensOk h' parseArrs vs_post)
+    (hgu23 : vs_post.glue_used[23]? = vs.glue_used[23]?)
     (hm_hc : (bytes cnf_ptr cnfBytes ⋆ ParseM6Mem hp h' ext vs_post ⋆ F hp h' ⋆ R) m_hc) :
     wp Γ Q X
       (Expr.call (as := [i64]) (bs := [i64]) "kissat_search_propagate" (Arg.var hp, ()) fun p =>
@@ -219,7 +222,7 @@ private theorem body_prop_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {s
   intro r_pr ext' unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom_bv' te' prop' st'
     qsi' qss' qf' ql' hl' vals' phases' flags' lvl' rsns' trl' tp' wvec' arena' wstk' wsort'
     delayed' qp' qn' qs' hp' ps' gu' sc' m_pr
-    hm6'_pr hb_pr hl_pr hcw_pr hwat_pr hperm hr_pr hpr0 hpr1 hpr2 hm_pr
+    hm6'_pr hb_pr hl_pr hcw_pr hwat_pr hperm hr_pr hpr0 hpr1 hpr2 hgu23_pr hm_pr
   clear hm_hc hm_in
   dsimp only [ParseM6Mem, FullHdr.At] at hm_pr
   let h_pr := propSearchHdr h' unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom_bv' te'
@@ -249,7 +252,8 @@ private theorem body_prop_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {s
               refine ⟨h_f, ext', vs_pr,
                 pb_prop_step_common hb_init st hc_lt hpc hj'_le hdrop' hcl_pos hpres hmcl hcv'
                   hdcur' hm6'_pr hb_pr hl_pr hcw_pr hwat_pr hperm hsp' hent' hti' htc' hvb' hno_ut
-                  true false (fun _ => (hpr1 hr1p).1) (fun _ => rfl) (fun _ => (hpr1 hr1p).2),
+                  true false (fun _ => (hpr1 hr1p).1) (fun _ => rfl) (fun _ => (hpr1 hr1p).2)
+                  (hgu23_pr.trans hgu23),
                 ?_⟩
               refine parseM6Mem_congr_hdr (h := h_pr) (h' := h_f) rfl rfl hF ?_
               dsimp only [h_f, h_pr, vs_pr, FullHdr.At]
@@ -277,7 +281,7 @@ private theorem body_prop_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {s
                           hcv' hdcur' hm6'_pr hb_pr hl_pr hcw_pr hwat_pr hperm hsp' hent' hti' htc'
                           hvb' hno_ut false true (fun hne => absurd hne Bool.false_ne_true.symm)
                           (fun hu => absurd hu Bool.false_ne_true)
-                          (fun hu => absurd hu Bool.false_ne_true),
+                          (fun hu => absurd hu Bool.false_ne_true) (hgu23_pr.trans hgu23),
                         ?_⟩
                       refine parseM6Mem_congr_hdr (h := h_pr) (h' := h_f) rfl rfl hF ?_
                       dsimp only [h_f, h_pr, vs_pr, FullHdr.At]
@@ -295,7 +299,7 @@ private theorem body_prop_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {s
                           hvb' hno_ut false false
                           (fun _ => (hpr0 hr0p).2 ((hpres.oom rfl).trans (st.oom_false rfl)))
                           (fun hu => absurd hu Bool.false_ne_true)
-                          (fun hu => absurd hu Bool.false_ne_true),
+                          (fun hu => absurd hu Bool.false_ne_true) (hgu23_pr.trans hgu23),
                         ?_⟩
                       refine parseM6Mem_congr_hdr (h := h_pr) (h' := h_f) rfl rfl hF ?_
                       dsimp only [h_f, h_pr, vs_pr, FullHdr.At]
@@ -352,6 +356,7 @@ private theorem body_r1_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {str
       TumbleValsRel (parseBodyTum h) h.d.mv.toNat vs.frame_dec vext vs.values →
       cl = CNF.Clause.ofLiterals [kissatLitToDimacsLiteral l] → vext[l]?.getD 0#8 = 255#8 →
       False)
+    (hgu23 : vs_post.glue_used[23]? = vs.glue_used[23]?)
     (hm_m6 : (bytes cnf_ptr cnfBytes ⋆ ParseM6Mem hp h' ext vs_post ⋆ F hp h' ⋆ R) m_pc) :
     wp Γ Q X
       (Expr.group
@@ -447,7 +452,7 @@ private theorem body_r1_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {str
                 (fun vext l hv hl0 hvr huz hcl hv0 =>
                   ⟨(hunit0 vext l hv hl0 hvr huz hcl hv0).2.1,
                    (hunit0 vext l hv hl0 hvr huz hcl hv0).2.2.1⟩)
-                hunitff,
+                hunitff hgu23,
               hm_hc⟩
       · have hcond : has_cl = true ∨ h'.trail_end = h.trail_end := by
           cases has_cl
@@ -461,11 +466,11 @@ private theorem body_r1_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {str
           fsteps_nogrp
           · ftactic =>
               exact body_prop_wp hF hprop hJ4 hb_init st hc_lt hpc hj'_le hdrop' hcl_pos hpres hmcl
-                hcv' hdcur' hti' htc' hvb' hsp' hent' hno_ut st.m6 hb' hl' hm_hc
+                hcv' hdcur' hti' htc' hvb' hsp' hent' hno_ut st.m6 hb' hl' hgu23 hm_hc
           · ftactic =>
               exact ⟨h', ext, _,
                 pb_parse_r1_step_hascl hb_init st hc_lt hpc hj'_le hdrop' hcl_pos hpres hmcl hb' hl'
-                  hcv' hdcur' hti' htc' hvb' hsp' hent' hno_ut,
+                  hcv' hdcur' hti' htc' hvb' hsp' hent' hno_ut hgu23,
                 hm_hc⟩
   · intro J4 hJ4
     dsimp only [ParseM6Mem, FullHdr.At] at hm_m6
@@ -620,7 +625,7 @@ private theorem body_eof_tumble_wp {F : ParseExtraFrame} (_hF : ParseExtraFrameO
     sym =>
       fsteps_nogrp
       ftactic =>
-        exact hQ _ _ _ _ _ (pb_eof_unsat_exit st _ hdim helen' hl_tf) (sep_cast hm_tf (by ac_rfl))
+        exact hQ _ _ _ _ _ (pb_eof_unsat_exit st _ hdim helen' hl_tf hntf) (sep_cast hm_tf (by ac_rfl))
 
 public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
     (hF : ParseExtraFrameOk F) {strict : Bool} {Γ : Env}
@@ -733,19 +738,19 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                                     hm_w', ?_⟩
                                   cases hpc : parseClause h.d.mv.toNat (List.drop j cnfBytes) with
                                   | none =>
-                                    intro h' vs_post m_pc hpres hfp hb' hl' hm_m6
+                                    intro h' vs_post m_pc hpres hfp hb' hl' hgu23 hm_m6
                                     sym =>
                                       fsteps_nogrp
                                       ftactic =>
                                         exact hQ _ _ _ _ _
                                           (pb_parse_r0_exit hpre.bounds st hc_lt hpc hpres
-                                            (fun hs => (hfp hs).min_clr_len) hb' hl')
+                                            (fun hs => (hfp hs).min_clr_len) hb' hl' hgu23)
                                           hm_m6
                                   | some p =>
                                     rcases p with ⟨cl, rest⟩
                                     intro r_cl h' vs_post j' m_pc hcl_pos _ hj'_le hdrop' hpres hfp
                                       hb' hl' hcv' hdcur' hti' htc' hvb' hr_cases hr1 hr2 hunit0
-                                      hunitff hm_m6
+                                      hunitff hgu23 hm_m6
                                     sym =>
                                       fsteps_nogrp
                                       ftactic =>
@@ -776,7 +781,7 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                                                       hdcur' (hr2 rfl)
                                                       (fun vext l hv hl0 hvr huz hcl hv0 =>
                                                         absurd (hunit0 vext l hv hl0 hvr huz hcl
-                                                          hv0).1 (by decide)),
+                                                          hv0).1 (by decide)) hgu23,
                                                     hm_m6⟩
                                               · ftactic =>
                                                   refine wp_join_group
@@ -812,7 +817,7 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                                                                   hcl hv0).1 (by decide))
                                                               (fun vext l hv hl0 hvr hcl hvff =>
                                                                 absurd (hunitff vext l hv hl0 hvr
-                                                                  hcl hvff) (by decide)),
+                                                                  hcl hvff) (by decide)) hgu23,
                                                             ?_⟩
                                                           refine parseM6Mem_congr_hdr (h := h')
                                                             (h' := h'.set_oom 1#64) rfl rfl hF ?_
@@ -845,7 +850,7 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                                                             (fun vext l hv hl0 hvr hcl hvff =>
                                                               absurd (hunitff vext l hv hl0 hvr
                                                                 hcl hvff) (by rw [hr1_eq]; decide))
-                                                            hm_m6
+                                                            hgu23 hm_m6
                             · obtain ⟨accCnf, F_cur, j, origVals, st⟩ := hinv
                               sym =>
                                 fsteps_nogrp
@@ -919,6 +924,8 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
         · rename_i m_gu pk hpk hlen_pk hm_gu
           have hidx : 124 / 4 = 31 := rfl
           have hgu' : pk.length = 64 := hlen_pk.trans hgu_len
+          have hgu23_pk : pk[23]? = vs_init.glue_used[23]? := by
+            rw [hpk, hidx, List.getElem?_set_ne (by decide)]
           intro J hJ
           sym =>
             fsteps_nogrp
@@ -992,7 +999,8 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                                 parseM6Mem_from_fd (h := h_init) (h' := h') rfl rfl hF
                                   (vs := { vs_init with glue_used := pk }) (fd' := fd)
                                   (by dsimp only [FullHdr.At]; exact sep_cast hm_fin (by ac_rfl))
-                              exact ⟨h', vs', pb_tumble_init_true hpre hgu' hfdl htum hfd_all, hm4⟩)
+                              exact ⟨h', vs', pb_tumble_init_true hpre hgu' hgu23_pk hfdl htum
+                                hfd_all, hm4⟩)
             · ftactic =>
                 have hno : ¬ h_init.d.mv.toNat < h_init.extend_cap.toNat := by bv_omega
                 have hm2 : (bytes cnf_ptr cnfBytes ⋆
@@ -1001,7 +1009,7 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                   rw [hidx] at hpk; subst hpk
                   exact parseM6Mem_from_gu (sep_cast hm_gu (by ac_rfl))
                 exact ⟨h_init, { vs_init with glue_used := pk },
-                  pb_tumble_init_false hpre hgu' hno, hm2⟩
+                  pb_tumble_init_false hpre hgu' hgu23_pk hno, hm2⟩
 
 public theorem kissat_parse_dimacs_body_impl_wp {Γ : Env}
     (hskip : Γ.Has "kissat_skip_clause" Spec.Dimacs.kissatSkipClauseSpec)

@@ -279,6 +279,7 @@ structure NewClauseLargePost (F_cur : List (List Nat)) (h h' : FullHdr)
       ∀ i < watchSize vs.watch_vec l,
         vs'.watch_stk[watchOff vs'.watch_vec l + i]? =
           vs.watch_stk[watchOff vs.watch_vec l + i]?
+  glue_used_23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
 
 /-- Bounds, level-0 trail soundness, and watch-stack layout for `kissat_new_binary_clause*`. -/
 structure AddBinOk (F0 : CNF Nat) (F_cur : List (List Nat))

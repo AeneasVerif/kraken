@@ -407,7 +407,8 @@ public theorem parse_searchPropagate_le :
     vs'.watch_vec vs'.arena vs'.watch_stk vs'.wsort vs'.delayed vs'.q_prev vs'.q_next
     vs'.q_stamp vs'.heap vs'.pos vs'.glue_used vs'.score m'
     sp.m6 hb' hl' sp.core sp.watch_ok sp.arena_perm sp.ret_cases
-    (fun h0 => let ⟨hp_e, _, ho_e, _⟩ := sp.on_0 h0; ⟨hp_e, ho_e⟩) h1_unsat sp.on_2 hm''
+    (fun h0 => let ⟨hp_e, _, ho_e, _⟩ := sp.on_0 h0; ⟨hp_e, ho_e⟩) h1_unsat sp.on_2
+    sp.glue_used_23_eq hm''
 
 /-- `2`: `Compact` call to `kissat_flush_trail`. -/
 public theorem compact_flushTrail_le :

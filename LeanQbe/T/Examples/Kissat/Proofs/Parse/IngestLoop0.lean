@@ -557,6 +557,7 @@ private theorem loop0_err_out {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8} {
         cnt'.toNat ≤ h'.d.mv.toNat ∧
         (∀ k, k < cnt'.toNat → (vs'.tmp_lits[k]?.getD 0#32).toNat / 2 < h'.d.mv.toNat) ∧
         parseClause h0.d.mv.toNat (List.drop i0 cnfBytes) = none ∧
+        vs'.glue_used = vs0.glue_used ∧
         (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h' vs' ⋆ R) m') →
       (err = false → ∃ j cl rest acc',
         IngestAfterReadInv accCnf F_cur h0 vs0 cnfBytes i0 j cl rest acc' cnt' taut' h' vs' ∧
@@ -588,7 +589,7 @@ private theorem loop0_err_out {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8} {
     rw [hlen]
     exact parseClauseAux_err hnl
   exact hJsOut st.cnt st.taut true h' st.vs m_nl
-    (fun _ => ⟨hcs'.pres, hcs'.bounds, hcs'.lens, hcnt_le, htmp_div, hpc_none, hm_out⟩)
+    (fun _ => ⟨hcs'.pres, hcs'.bounds, hcs'.lens, hcnt_le, htmp_div, hpc_none, hcs'.hgu, hm_out⟩)
     (fun h => absurd h (by simp))
 
 private theorem loop0_end_out {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8} {i0 j : Nat}
@@ -614,6 +615,7 @@ private theorem loop0_end_out {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8} {
         cnt'.toNat ≤ h'.d.mv.toNat ∧
         (∀ k, k < cnt'.toNat → (vs'.tmp_lits[k]?.getD 0#32).toNat / 2 < h'.d.mv.toNat) ∧
         parseClause h0.d.mv.toNat (List.drop i0 cnfBytes) = none ∧
+        vs'.glue_used = vs0.glue_used ∧
         (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h' vs' ⋆ R) m') →
       (err = false → ∃ j cl rest acc',
         IngestAfterReadInv accCnf F_cur h0 vs0 cnfBytes i0 j cl rest acc' cnt' taut' h' vs' ∧
@@ -665,6 +667,7 @@ public theorem ingest_loop0_wp
         cnt'.toNat ≤ h'.d.mv.toNat ∧
         (∀ k, k < cnt'.toNat → (vs'.tmp_lits[k]?.getD 0#32).toNat / 2 < h'.d.mv.toNat) ∧
         parseClause h0.d.mv.toNat (List.drop i0 cnfBytes) = none ∧
+        vs'.glue_used = vs0.glue_used ∧
         (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h' vs' ⋆ R) m') →
       (err = false → ∃ j cl rest acc',
         IngestAfterReadInv accCnf F_cur h0 vs0 cnfBytes i0 j cl rest acc' cnt' taut' h' vs' ∧

@@ -346,6 +346,7 @@ public structure IngestClauseState (accCnf : CNF Nat) (F_cur : List (List Nat))
       h.extend_len.toNat vs.values
   hext_mono : h0.extend_len.toNat ≤ h.extend_len.toNat
   hte : h.trail_end = h0.trail_end
+  hgu : vs.glue_used = vs0.glue_used
 
 public theorem ingest_cs_cur_vars_le_mv {accCnf : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {acc : List Nat} {cnt : BitVec 32} {taut : Bool}
@@ -435,7 +436,8 @@ public theorem ingest_cs_init {accCnf : CNF Nat} {F_cur : List (List Nat)}
     hfd_mono := fun _ _ _ _ => rfl
     hval_rel := fun _ _ hr hu => ⟨hr, hu⟩
     hext_mono := Nat.le_refl _
-    hte := rfl }
+    hte := rfl
+    hgu := rfl }
 
 public theorem ingest_cs_upd_dcur {accCnf : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {acc : List Nat} {cnt : BitVec 32} {taut : Bool}
@@ -477,7 +479,8 @@ public theorem ingest_cs_upd_dcur {accCnf : CNF Nat} {F_cur : List (List Nat)}
     hfd_mono := hcs.hfd_mono
     hval_rel := hcs.hval_rel
     hext_mono := hcs.hext_mono
-    hte := hcs.hte }
+    hte := hcs.hte
+    hgu := hcs.hgu }
 
 public theorem ingest_cs_tumble_map {accCnf : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {acc : List Nat} {cnt : BitVec 32} {taut : Bool}
@@ -649,7 +652,8 @@ public theorem ingest_cs_tumble_map {accCnf : CNF Nat} {F_cur : List (List Nat)}
       hext_mono := by
         change h0.extend_len.toNat ≤ (BitVec.ofNat 64 (nxt + 1)).toNat
         rw [hnxt1_to]; exact Nat.le_trans hcs.hext_mono (Nat.le_succ _)
-      hte := hcs.hte }
+      hte := hcs.hte
+      hgu := hcs.hgu }
 
 private theorem ingest_taut_of_pair {acc : List Nat} {l : Nat}
     (hl_mem : l ∈ acc) (hn_mem : l ^^^ 1 ∈ acc) :
@@ -921,7 +925,8 @@ public theorem ingest_cs_mark_new {accCnf : CNF Nat} {F_cur : List (List Nat)}
       hfd_mono := hcs.hfd_mono
       hval_rel := hcs.hval_rel
       hext_mono := hcs.hext_mono
-      hte := hcs.hte }
+      hte := hcs.hte
+      hgu := hcs.hgu }
 
 public theorem ingest_cs_mark_dup {accCnf : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {acc : List Nat} {cnt : BitVec 32} {taut taut' : Bool}
@@ -1057,6 +1062,7 @@ public theorem ingest_cs_mark_dup {accCnf : CNF Nat} {F_cur : List (List Nat)}
       hfd_mono := hcs.hfd_mono
       hval_rel := hcs.hval_rel
       hext_mono := hcs.hext_mono
-      hte := hcs.hte }
+      hte := hcs.hte
+      hgu := hcs.hgu }
 
 end LeanQbe.T.Examples.Kissat.Proofs.Parse

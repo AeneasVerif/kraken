@@ -253,5 +253,6 @@ structure ParseBodyPost (hp : BitVec 64) (cnfBytes : List UInt8) (i0 : Nat)
   unit_trace :
     UnitUnsatTrace h.d.mv.toNat (vs.values.take (2 * h.d.mv.toNat))
       (cnfBytes.drop i0) h.d.nc.toNat → r = 20#64
+  glue_used23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
 
 end LeanQbe.T.Examples.Kissat.Spec.Parse

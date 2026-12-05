@@ -743,6 +743,7 @@ private theorem newClausePostRet_wp
       (red = true → flags' = vs.flags ∧ glue_used' = vs.glue_used) →
       (∀ v < h.cur_vars.toNat,
         (flags'[v]?.getD 0#32 &&& 1#32) = (vs.flags[v]?.getD 0#32 &&& 1#32)) →
+      glue_used'[23]? = vs.glue_used[23]? →
       (Eq ((largeRetHdr h cref red).At hp) ⋆
         ArrSet (largeRetHdr h cref red) newClauseArrs
           { vs with flags := flags', glue_used := glue_used' } ⋆
@@ -768,14 +769,15 @@ private theorem newClausePostRet_wp
         (red = true → fl = vs.flags ∧ gu = vs.glue_used) ∧
         (∀ v < h.cur_vars.toNat,
           (fl[v]?.getD 0#32 &&& 1#32) = (vs.flags[v]?.getD 0#32 &&& 1#32)) ∧
+        gu[23]? = vs.glue_used[23]? ∧
         (Eq (h'.toBytes.At hp) ⋆
           ArrSet h' newClauseArrs { vs with flags := fl, glue_used := gu } ⋆ F hp h' ⋆ R) m') ?_ ?_
-  · intro J xs m' ⟨fl, gu, hfl_l, hgu_l, hred, hact, hm'⟩
+  · intro J xs m' ⟨fl, gu, hfl_l, hgu_l, hred, hact, hgu23, hm'⟩
     sym =>
       fsteps_nogrp
       ftactic =>
         rw [← FullHdr.At] at hm'
-        exact hRet fl gu m' hfl_l hgu_l hred hact (by simpa only [sep_assoc] using hm')
+        exact hRet fl gu m' hfl_l hgu_l hred hact hgu23 (by simpa only [sep_assoc] using hm')
   · intro J hJ
     cases red
     · simp only []
@@ -796,10 +798,11 @@ private theorem newClausePostRet_wp
               gu.length = 64 ∧
               (∀ v < h.cur_vars.toNat,
                 (fl[v]?.getD 0#32 &&& 1#32) = (vs.flags[v]?.getD 0#32 &&& 1#32)) ∧
+              gu[23]? = vs.glue_used[23]? ∧
               (Eq (h'.At hp) ⋆ ArrSet h' newClauseArrs { vs with flags := fl, glue_used := gu } ⋆
                 F hp h' ⋆ R) m_l
           refine wp_loop_group Inv ?_ ?_
-          · rintro J_m n ⟨mi, ⟨⟩⟩ m_l hJm ⟨fl, gu, hmi_le, hn_eq, hfl_l, hgu_l, hact, hm_l⟩
+          · rintro J_m n ⟨mi, ⟨⟩⟩ m_l hJm ⟨fl, gu, hmi_le, hn_eq, hfl_l, hgu_l, hact, hgu23, hm_l⟩
             rw [Blocks.get_here]
             dsimp only at hmi_le hn_eq
             sym =>
@@ -841,7 +844,7 @@ private theorem newClausePostRet_wp
                                   { vs with flags := fl, glue_used := gu }, h_tl_eq]
                                 simpa only [sep_assoc] using hm_c
                               exact hJm (sz.toNat - (mi + 1#32).toNat) (mi + 1#32, ()) m_l
-                                (by grind) ⟨fl, gu, by grind, rfl, hfl_l, hgu_l, hact, hm_pack⟩
+                                (by grind) ⟨fl, gu, by grind, rfl, hfl_l, hgu_l, hact, hgu23, hm_pack⟩
                         · rw [ite_eq_right hge]
                           intro m_nxt
                           dsimp only
@@ -884,6 +887,13 @@ private theorem newClausePostRet_wp
                                 simp [fl', List.getElem?_set_ne (Ne.symm huv)]
                               rw [hget]
                               exact hact u hu
+                          have hgu23' : gu'[23]? = vs.glue_used[23]? := by
+                            dsimp [gu']
+                            split
+                            · unfold extSet64List
+                              rw [List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide)]
+                              exact hgu23
+                            · exact hgu23
                           sym =>
                             fsteps_nogrp
                             ftactic =>
@@ -903,10 +913,10 @@ private theorem newClausePostRet_wp
                                 rw [hun]
                                 simpa only [sep_assoc] using hm_nxt
                               exact hJm (sz.toNat - (mi + 1#32).toNat) (mi + 1#32, ()) m_nxt
-                                (by grind) ⟨fl', gu', by grind, rfl, hfl'_l, hgu'_l, hact', hm_pack⟩
+                                (by grind) ⟨fl', gu', by grind, rfl, hfl'_l, hgu'_l, hact', hgu23', hm_pack⟩
               · ftactic =>
                   exact hJ () m_l
-                    ⟨fl, gu, hfl_l, hgu_l, fun hr => absurd hr (by decide), hact, hm_l⟩
+                    ⟨fl, gu, hfl_l, hgu_l, fun hr => absurd hr (by decide), hact, hgu23, hm_l⟩
           · intro J_m hJm
             sym =>
               fstep
@@ -916,7 +926,7 @@ private theorem newClausePostRet_wp
                   rw [FullHdr.At, largeRetHdr_arrSet h cref false newClauseArrs vs, ← hF_eq]
                   simpa only [sep_assoc] using hm1
                 exact hJm sz.toNat (0#32, ()) m1 ⟨vs.flags, vs.glue_used, Nat.zero_le _, rfl,
-                  hflg_len, hgu_len, fun _ _ => rfl, hm1_pack⟩
+                  hflg_len, hgu_len, fun _ _ => rfl, rfl, hm1_pack⟩
     · simp only []
       sym =>
         fsteps_nogrp
@@ -925,7 +935,7 @@ private theorem newClausePostRet_wp
               (Eq (h'.toBytes.At hp) ⋆ ArrSet h' newClauseArrs vs ⋆ F hp h' ⋆ R) m') ?_ ?_
           · intro J1 xs1 m1 hm1
             exact hJ () m1 ⟨vs.flags, vs.glue_used, hflg_len, hgu_len,
-              fun _ => ⟨rfl, rfl⟩, fun _ _ => rfl, hm1⟩
+              fun _ => ⟨rfl, rfl⟩, fun _ _ => rfl, rfl, hm1⟩
           · intro J1 hJ1
             sym =>
               fsteps_nogrp
@@ -1020,6 +1030,7 @@ private theorem newClausePush_wp
       (red = true → flags' = vs.flags ∧ glue_used' = vs.glue_used) →
       (∀ v < h.cur_vars.toNat,
         (flags'[v]?.getD 0#32 &&& 1#32) = (vs.flags[v]?.getD 0#32 &&& 1#32)) →
+      glue_used'[23]? = vs.glue_used[23]? →
       PushWatchPost h vs.watch_vec vs.watch_stk (vs.tmp_lits[0]?.getD 0#32)
         ((vs.tmp_lits[1]?.getD 0#32) &&& 0x7FFFFFFF#32)
         (BitVec.setWidth 32 cref) 2#32 true wlen1 wvec1 wstk1 wsort1 →
@@ -1125,9 +1136,9 @@ private theorem newClausePush_wp
                         simpa only [FullHdr.At, sep_assoc] using hm2
                       refine newClausePostRet_wp Γ F hF hMark hp cref sz glue red h.tmp_lits
                         h.arena h2 vs2 R m2 Q X rfl hmv_lt hcv_le hsz_le_mv hlen2 hm2_pack ?_
-                      intro flags' glue_used' m' hfl_l hgu_l hred hact hm'
+                      intro flags' glue_used' m' hfl_l hgu_l hred hact hgu23 hm'
                       exact hRet_ok wlen1 wu1 wvec1 wstk1 wsort1 wlen2 wu2 wvec2 wstk2 wsort2
-                        flags' glue_used' m' hfl_l hgu_l hred hact hpost1 hpost2 hm'
+                        flags' glue_used' m' hfl_l hgu_l hred hact hgu23 hpost1 hpost2 hm'
                   · fsteps_nogrp
                     ftactic =>
                       have hok2_eq : ok2 = false := by assumption
@@ -1339,6 +1350,7 @@ public theorem newClauseCopyLoop
       (red = true → flags' = vs.flags ∧ glue_used' = vs.glue_used) →
       (∀ v < h.cur_vars.toNat,
         (flags'[v]?.getD 0#32 &&& 1#32) = (vs.flags[v]?.getD 0#32 &&& 1#32)) →
+      glue_used'[23]? = vs.glue_used[23]? →
       ar'.length = h.arena_cap.toNat →
       (∀ k < cref.toNat + 3, ar'[k]? = vs.arena[k]?) →
       (∀ k < sz.toNat, ar'[cref.toNat + 3 + k]? = vs.tmp_lits[k]?) →
@@ -1422,9 +1434,10 @@ public theorem newClauseCopyLoop
               hRet_fail2 ar' wlen1 wu1 wvec1 wstk1 wsort1 wlen2 wu2 wu3 wvec2 wstk2 wsort2
                 wvec3 wstk3 m' har_len hpre hcpy_all hpost1 hpost2 hpop hm')
             (fun wlen1 wu1 wvec1 wstk1 wsort1 wlen2 wu2 wvec2 wstk2 wsort2 flags' glue_used'
-              m' hfl_l hgu_l hred hact hpost1 hpost2 hm' =>
+              m' hfl_l hgu_l hred hact hgu23 hpost1 hpost2 hm' =>
               hRet_ok ar' wlen1 wu1 wvec1 wstk1 wsort1 wlen2 wu2 wvec2 wstk2 wsort2
-                flags' glue_used' m' hfl_l hgu_l hred hact har_len hpre hcpy_all hpost1 hpost2 hm')
+                flags' glue_used' m' hfl_l hgu_l hred hact hgu23 har_len hpre hcpy_all hpost1 hpost2
+                hm')
           simp only [newClausePushExpr, newClauseCopyExpr, eNcGrpBody32, eNcToStop, eNcLd64,
             eNcJnzE, eNcCall64, eNcLetSkip, ncDummyTup, ncDummyVal,
             kissat_new_clause_body] at hpush_wp

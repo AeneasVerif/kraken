@@ -52,6 +52,7 @@ formula entailment, and `UnitUnsatTrace` synchronization (`TumbleValsRel` / `Tum
       | none =>
         ∀ h' vs' m',
           ParseClauseHdrPres h h' → ParseHdrBounds h' → ArrLensOk h' parseClauseArrs vs' →
+          vs'.glue_used[23]? = vs.glue_used[23]? →
           (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h' vs' ⋆ R) m' → Q (0#64, ()) m'
       | some (cl, rest) =>
         ∀ r h' vs' j m',
@@ -86,6 +87,7 @@ formula entailment, and `UnitUnsatTrace` synchronization (`TumbleValsRel` / `Tum
             TumbleValsRel tum h.d.mv.toNat vs.frame_dec vext vs.values →
             cl = CNF.Clause.ofLiterals [kissatLitToDimacsLiteral l] →
             vext[l]?.getD 0#8 = 0xFF#8 → r = 2#64) →
+          vs'.glue_used[23]? = vs.glue_used[23]? →
           (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h' vs' ⋆ R) m' → Q (r, ()) m'
 
 end LeanQbe.T.Examples.Kissat.Spec.Parse

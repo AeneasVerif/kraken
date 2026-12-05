@@ -106,6 +106,7 @@ public theorem parseBodyToClauseFrame_ok {hp0 : BitVec 64} {ext : List (BitVec 6
       | none =>
         ∀ h' vs' m',
           P h h' → ParseHdrBounds h' → ArrLensOk h' parseClauseArrs vs' →
+          vs'.glue_used[23]? = vs.glue_used[23]? →
           (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h' vs' ⋆ F hp h' ⋆ R) m' →
           Q (0#64, ()) m'
       | some (cl, rest) =>
@@ -141,6 +142,7 @@ public theorem parseBodyToClauseFrame_ok {hp0 : BitVec 64} {ext : List (BitVec 6
             TumbleValsRel tum h.d.mv.toNat vs.frame_dec vext vs.values →
             cl = CNF.Clause.ofLiterals [kissatLitToDimacsLiteral l] →
             vext[l]?.getD 0#8 = 0xFF#8 → r = 2#64) →
+          vs'.glue_used[23]? = vs.glue_used[23]? →
           (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h' vs' ⋆ F hp h' ⋆ R) m' →
           Q (r, ()) m'
 
@@ -174,16 +176,16 @@ public theorem parseClauseSpec_to_emp :
   · cases hpc : parseClause h.d.mv.toNat (cnfBytes.drop i0) with
     | none =>
       simp only [hpc] at hpost ⊢
-      intro h' vs' m' hpr hb' hl' hm'
+      intro h' vs' m' hpr hb' hl' hgu23 hm'
       unfold parseEmpFrame at hm'
-      exact hpost h' vs' m' hpr hb' hl' (by framecalc using hm')
+      exact hpost h' vs' m' hpr hb' hl' hgu23 (by framecalc using hm')
     | some p =>
       simp only [hpc] at hpost ⊢
       intro r h' vs' j m' hpos hlt hj hdrop hpr hb' hl' hcv' hcur' hti' htc' hvl' hr
-        hr1 hr2 hu1 hu2 hm'
+        hr1 hr2 hu1 hu2 hgu23 hm'
       unfold parseEmpFrame at hm'
       exact hpost r h' vs' j m' hpos hlt hj hdrop hpr hb' hl' hcv' hcur' hti' htc' hvl' hr
-        hr1 hr2 hu1 hu2 (by framecalc using hm')
+        hr1 hr2 hu1 hu2 hgu23 (by framecalc using hm')
 
 public theorem parseClauseSpecWith_from_unframed {F : ParseExtraFrame}
     (hF : ParseExtraFrameOk F) :
@@ -196,16 +198,16 @@ public theorem parseClauseSpecWith_from_unframed {F : ParseExtraFrame}
   · cases hpc : parseClause h.d.mv.toNat (cnfBytes.drop i0) with
     | none =>
       simp only [hpc] at hpost ⊢
-      intro h' vs' m' hpr hb' hl' hm'
+      intro h' vs' m' hpr hb' hl' hgu23 hm'
       have hFeq := hF hp h h' hpr.cfg hpr.min_clr_len
-      exact hpost h' vs' m' hpr hb' hl' (by rw [← hFeq]; framecalc using hm')
+      exact hpost h' vs' m' hpr hb' hl' hgu23 (by rw [← hFeq]; framecalc using hm')
     | some p =>
       simp only [hpc] at hpost ⊢
       intro r h' vs' j m' hpos hlt hj hdrop hpr hb' hl' hcv' hcur' hti' htc' hvl' hr
-        hr1 hr2 hu1 hu2 hm'
+        hr1 hr2 hu1 hu2 hgu23 hm'
       have hFeq := hF hp h h' hpr.cfg hpr.min_clr_len
       exact hpost r h' vs' j m' hpos hlt hj hdrop hpr hb' hl' hcv' hcur' hti' htc' hvl' hr
-        hr1 hr2 hu1 hu2 (by rw [← hFeq]; framecalc using hm')
+        hr1 hr2 hu1 hu2 hgu23 (by rw [← hFeq]; framecalc using hm')
 
 /-- Frame-parameterized version of `parseDimacsBodySpec`. -/
 @[expose] public def parseDimacsBodySpecWith (F : ParseExtraFrame) : Spec [i64, i64] [i64] :=
@@ -306,6 +308,7 @@ public theorem assignAtLevelSpecWith_xfree (F : ParseExtraFrame) :
           (r = 0xFFFFFFFF#64 ∨ r = 0xFFFFFFFE#64) →
           ParseHdrBounds h' → ArrLensOk h' parseClauseArrs vs' →
           CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
+          vs'.glue_used[23]? = vs.glue_used[23]? →
           (ParseClauseMem hp h' vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m'
       else
         ∀ r flags' arena' alen' wvec' wstk' wlen' wusable' fred' ni' nr' wsort' gu' m',
@@ -328,6 +331,7 @@ public theorem assignAtLevelSpecWith_xfree (F : ParseExtraFrame) :
             arenaClauseGarb arena' h.arena_len.toNat = false ∧
             arenaClauseLits arena' h.arena_len.toNat =
               (vs.tmp_lits.take len.toNat).map BitVec.toNat) →
+          vs'.glue_used[23]? = vs.glue_used[23]? →
           (ParseClauseMem hp h' vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m'
 
 public abbrev newClauseSpec : Spec [i64, i32, i32, .bool] [i64] :=
@@ -382,6 +386,7 @@ public theorem newClauseSpecWith_xfree (F : ParseExtraFrame) :
         (r = 0#64 → h'.propagated = h'.trail_end ∧ (h.oom = 0#64 → h'.oom = 0#64)) →
         (r = 1#64 → h'.oom = 0#64 ∧ F0.Unsat) →
         (r = 2#64 → h'.oom ≠ 0#64 ∨ h'.fuel = 0#64) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (ParseM6Mem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m'
 
 public abbrev searchPropagateParseSpec : Spec [i64] [i64] :=
@@ -501,14 +506,14 @@ public theorem parseClauseSpecWith_to_strict {F : ParseExtraFrame} :
     hb, hl, hcend, hfit, hi0, hcv, hdcur, hcl0, hti, htc, hvb, hsp, hent, hm, ?_⟩
   cases hpc : parseClause h.d.mv.toNat (List.drop i0 cnfBytes)
   · rw [hpc] at hQ; dsimp only at hQ ⊢
-    intro h' vs' m' ⟨hbh, hth⟩ hb' hl' hm'
-    exact hQ h' vs' m' (parseClauseHdrPres_of_body_tail hbh (hth rfl)) hb' hl' hm'
+    intro h' vs' m' ⟨hbh, hth⟩ hb' hl' hgu23 hm'
+    exact hQ h' vs' m' (parseClauseHdrPres_of_body_tail hbh (hth rfl)) hb' hl' hgu23 hm'
   · rename_i p; rcases p with ⟨cl, rest⟩
     rw [hpc] at hQ; dsimp only at hQ ⊢
     intro r h' vs' j m' hpos hj hi' hdrop ⟨hbh, hth⟩ hb' hl' hcv' hdcur' hti' htc' hvb'
-      hr hr1 hr2 hu0 huff hm'
+      hr hr1 hr2 hu0 huff hgu23 hm'
     exact hQ r h' vs' j m' hpos hj hi' hdrop (parseClauseHdrPres_of_body_tail hbh (hth rfl))
-      hb' hl' hcv' hdcur' hti' htc' hvb' hr hr1 hr2 hu0 huff hm'
+      hb' hl' hcv' hdcur' hti' htc' hvb' hr hr1 hr2 hu0 huff hgu23 hm'
 
 /-- Minimal body-loop preservation across `kissat_parse_clause` (`none` arm has `cfg, fuel,
 probing`; `some` arm adds `cur_level, oom`). -/
@@ -594,6 +599,7 @@ public structure ParseBodyRes (strict : Bool) (hp : BitVec 64) (cnfBytes : List 
     ParseSparseInv (shiftDownCnf cnf) h' vs' ∧ h'.cur_level = 0#64
   unit_trace : UnitUnsatTrace h.d.mv.toNat (List.take (2 * h.d.mv.toNat) vs.values)
     (List.drop i0 cnfBytes) h.d.nc.toNat → r = 20#64
+  glue_used23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
 
 public theorem parseBodyRes_of_post {strict : Bool} {hp : BitVec 64} {cnfBytes : List UInt8}
     {i0 : Nat} {h : FullHdr} {vs : ArrVals} {r : BitVec 64} {h' : FullHdr}
@@ -602,7 +608,7 @@ public theorem parseBodyRes_of_post {strict : Bool} {hp : BitVec 64} {cnfBytes :
     ParseBodyRes strict hp cnfBytes i0 h vs r h' ext' vs' :=
   ⟨hpst.m6, hpst.cfg, parseHdrBounds_to_soft _ hpst.bounds, hpst.lens, hpst.fuel, hpst.probing,
    fun _ => hpst.min_clr_len, hpst.ret_cases, hpst.oom_ok, hpst.r20_unsat, hpst.r1_inv,
-   hpst.unit_trace⟩
+   hpst.unit_trace, hpst.glue_used23_eq⟩
 
 public theorem parseBodyRes_to_post {hp : BitVec 64} {cnfBytes : List UInt8} {i0 : Nat}
     {h : FullHdr} {vs : ArrVals} {r : BitVec 64} {h' : FullHdr} {ext' : List (BitVec 64)}
@@ -610,7 +616,7 @@ public theorem parseBodyRes_to_post {hp : BitVec 64} {cnfBytes : List UInt8} {i0
     ParseBodyPost hp cnfBytes i0 h vs r h' ext' vs' :=
   ⟨hres.m6, hres.cfg, parseHdrSoftBounds_to_bounds (by simpa using hres.bounds), hres.lens,
    hres.fuel, hres.probing, hres.min_clr_len rfl, hres.ret_cases, hres.oom_ok, hres.r20_unsat,
-   hres.r1_inv, hres.unit_trace⟩
+   hres.r1_inv, hres.unit_trace, hres.glue_used23_eq⟩
 
 /-- Frame- and strictness-parameterized `kissat_parse_dimacs_body_impl` spec. -/
 @[expose] public def parseDimacsBodyResSpecWith (F : ParseExtraFrame) (strict : Bool) :
@@ -652,6 +658,7 @@ public theorem parseDimacsBodySpecWith_of_res {F : ParseExtraFrame} :
         ArrLensOk h' parseClauseArrs vs' →
         (∀ a, a ∈ parseClauseArrs → a ∉ activateArrs → a ≠ .phases → a ≠ .wsort →
           vs' a = vs a) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (ParseClauseMem hp h' vs' ⋆ F hp h' ⋆ R) m' →
         Q () m'
 
@@ -671,7 +678,7 @@ public theorem activateLiteralCallSpec_of_unframed {F : ParseExtraFrame} (hF : P
     exact sep_cast hm_c (by ac_rfl)
   refine ⟨h, vs, ArrSet h (parseClauseArrs.filter (· ∉ activateArrs)) vs ⋆ F hp h ⋆ R,
     hab, hl_act, hm_act, ?_⟩
-  intro unass' ql' qf' qcs' qsi' qss' hl' vs_act' m' h' hl_act' hm'
+  intro unass' ql' qf' qcs' qsi' qss' hl' vs_act' m' h' hl_act' hgu23 hm'
   let vs' := mergeArrVals activateArrs vs_act' vs
   have hm'1 : (Eq (h'.At hp) ⋆ ArrSet h' activateArrs vs_act' ⋆
       (ArrSet h (parseClauseArrs.filter (· ∉ activateArrs)) vs ⋆ (F hp h ⋆ R))) m' := by
@@ -691,7 +698,13 @@ public theorem activateLiteralCallSpec_of_unframed {F : ParseExtraFrame} (hF : P
     exact ⟨rfl, rfl, rfl⟩
   exact hQ h' vs' m' hbh (fun _ => hth)
     rfl rfl rfl rfl rfl rfl (arrLensOk_merge_sub rfl hl_act' hl)
-    (fun a _ hna _ _ => mergeArrVals_not_mem hna) hm_out
+    (fun a _ hna _ _ => mergeArrVals_not_mem hna)
+    (by
+      have hgu_eq : vs'.glue_used = vs_act'.glue_used := by
+        change (mergeArrVals activateArrs vs_act' vs).get .glue_used = vs_act'.get .glue_used
+        exact mergeArrVals_mem (by decide)
+      rw [hgu_eq]; exact hgu23)
+    hm_out
 
 /-- Frame-parameterized `kissat_tumble_finish` spec over `ParseM6Mem`. -/
 @[expose] public def tumbleFinishBodySpecWith (F : ParseExtraFrame) : Spec [i64] [] :=
@@ -826,6 +839,7 @@ public theorem parseSparseInvW_merge_clause {F0 : CNF Nat} {F_cur : List (List N
           (strict = true → ParseClauseHdrPres h h') →
           ParseHdrSoftBounds strict h' →
           ArrLensOk h' parseArrs vs' →
+          vs'.glue_used[23]? = vs.glue_used[23]? →
           (bytes cnf_ptr cnfBytes ⋆ ParseM6Mem hp h' ext vs' ⋆ F hp h' ⋆ R) m' →
           Q (0#64, ()) m'
       | some (cl, rest) =>
@@ -871,6 +885,7 @@ public theorem parseSparseInvW_merge_clause {F0 : CNF Nat} {F_cur : List (List N
               h.d.mv.toNat vs.frame_dec vext vs.values →
             cl = CNF.Clause.ofLiterals [kissatLitToDimacsLiteral l] →
             vext[l]?.getD 0#8 = 255#8 → r = 2#64) →
+          vs'.glue_used[23]? = vs.glue_used[23]? →
           (bytes cnf_ptr cnfBytes ⋆ ParseM6Mem hp h' ext vs' ⋆ F hp h' ⋆ R) m' →
           Q (r, ()) m'
 
@@ -895,7 +910,7 @@ public theorem parseClauseBodySpec_of_unframed {F : ParseExtraFrame} (hF : Parse
     hb, hl_cl, hcend, hfit, hi0, hcv, hdcur, hcl0, hti, htc, hvb, hsp, hent, hm_cl, ?_⟩
   cases hpc : parseClause h.d.mv.toNat (List.drop i0 cnfBytes)
   · rw [hpc] at hQ; dsimp only at hQ ⊢
-    intro h' vs_cl' m' hpres hb' hl_cl' hm'
+    intro h' vs_cl' m' hpres hb' hl_cl' hgu23 hm'
     let vs' := mergeArrVals parseClauseArrs vs_cl' vs
     have hm'1 : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h' parseClauseArrs vs_cl' ⋆
         (ArrSet h (parseArrs.filter (· ∉ parseClauseArrs)) vs ⋆
@@ -909,11 +924,16 @@ public theorem parseClauseBodySpec_of_unframed {F : ParseExtraFrame} (hF : Parse
       rw [← hF hp h h' hpres.cfg hpres.min_clr_len]
       exact sep_cast hm_mrg (by ac_rfl)
     exact hQ h' vs' m' (parseClauseMinPres_of_pres hpres) (fun _ => hpres)
-      (parseHdrBounds_to_soft strict hb') (arrLensOk_merge_sub hpres.cfg hl_cl' hl) hm_out
+      (parseHdrBounds_to_soft strict hb') (arrLensOk_merge_sub hpres.cfg hl_cl' hl)
+      (by
+        have hgu_m : vs'.glue_used = vs_cl'.glue_used :=
+          merge_clause_get .glue_used (by decide) vs vs_cl'
+        rw [hgu_m]; exact hgu23)
+      hm_out
   · rename_i p; rcases p with ⟨cl, rest⟩
     rw [hpc] at hQ; dsimp only at hQ ⊢
     intro r h' vs_cl' j m' hpos hj hi' hdrop hpres hb' hl_cl' hcv' hdcur' hti' htc' hvb' hr
-      hr1 hr2 hu0 huff hm'
+      hr1 hr2 hu0 huff hgu23 hm'
     let vs' := mergeArrVals parseClauseArrs vs_cl' vs
     have hm'1 : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h' parseClauseArrs vs_cl' ⋆
         (ArrSet h (parseArrs.filter (· ∉ parseClauseArrs)) vs ⋆
@@ -932,9 +952,12 @@ public theorem parseClauseBodySpec_of_unframed {F : ParseExtraFrame} (hF : Parse
     have hvals_eq : vs'.values = vs_cl'.values := by
       change (mergeArrVals parseClauseArrs vs_cl' vs).get .values = vs_cl'.get .values
       exact mergeArrVals_mem (by decide)
+    have hgu_eq : vs'.glue_used = vs_cl'.glue_used :=
+      merge_clause_get .glue_used (by decide) vs vs_cl'
     refine hQ r h' vs' j m' hpos hj hi' hdrop (parseClauseMinPres_of_pres hpres) (fun _ => hpres)
       (parseHdrBounds_to_soft _ hb') (arrLensOk_merge_sub hpres.cfg hl_cl' hl) hcv' hdcur'
-      (by rw [hfd_eq]; exact hti') (by rw [hfd_eq]; exact htc') hvb' hr ?_ hr2 ?_ huff hm_out
+      (by rw [hfd_eq]; exact hti') (by rw [hfd_eq]; exact htc') hvb' hr ?_ hr2 ?_ huff
+      (by rw [hgu_eq]; exact hgu23) hm_out
     · intro hr1_eq
       obtain ⟨F_cur', hsp', hent'⟩ := hr1 hr1_eq
       refine ⟨F_cur', ?_, ?_⟩

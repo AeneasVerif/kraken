@@ -150,6 +150,7 @@ public theorem parse_newClause_le :
       exact hQ r vs_nc'.flags vs_nc'.watch_vec vs_nc'.watch_stk wlen' wu' nb' vs_nc'.wsort
         vs_nc'.glue_used m' hret
         (mkPb h' rfl rfl rfl rfl hb.dense.arena_len_le hwl_le' rfl rfl rfl) hl' hcw' hdw_out
+        hpost.glue_used_23_eq
         (sep_norm hm2 (by
           simp only [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame, sep_emp, sep_assoc]
           try ac_rfl))
@@ -186,7 +187,7 @@ public theorem parse_newClause_le :
       exact hQ r vs_nc'.flags vs_nc'.arena alen' vs_nc'.watch_vec vs_nc'.watch_stk wlen' wu'
         fred' ni' nr' vs_nc'.wsort vs_nc'.glue_used m' hret
         (mkPb h' rfl rfl rfl rfl hal_le' hwl_le' rfl rfl rfl) hl' hcw' hdw'
-        (fun ref href => (href_pres ref href).1) hnd_pres hnew
+        (fun ref href => (href_pres ref href).1) hnd_pres hnew hpost.glue_used_23_eq
         (sep_norm hm2 (by
           simp only [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame, sep_emp, sep_assoc]
           try ac_rfl))

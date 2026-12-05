@@ -452,6 +452,7 @@ public theorem ingest_loop3_wp {F : ParseExtraFrame} {strict : Bool} {Γ : Env}
       h'.d = h0.d →
       h'.extend_len = h0.extend_len →
       h'.trail_end = h0.trail_end →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (ParseClauseMem hp h' vs' ⋆ F hp h' ⋆ Rest) m' →
       wp Γ Q X after m') :
     wp Γ Q X
@@ -513,14 +514,15 @@ public theorem ingest_loop3_wp {F : ParseExtraFrame} {strict : Bool} {Γ : Env}
       st.2.1.d = h0.d ∧
       st.2.1.extend_len = h0.extend_len ∧
       st.2.1.trail_end = h0.trail_end ∧
+      st.2.2.glue_used[23]? = vs0.glue_used[23]? ∧
       (ParseClauseMem hp st.2.1 st.2.2 ⋆ F hp st.2.1 ⋆ Rest) m') ?_ ?_
   · intro J hJ
     exact hJ (0, h0, vs0) m
       ⟨Nat.zero_le _, rfl, parseClauseBodyHdrPres_refl h0, fun _ => parseClauseTailPres_refl h0,
-       hbounds0, hlens0, hsp0, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hm⟩
+       hbounds0, hlens0, hsp0, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hm⟩
   · intro J ⟨k, h, vs⟩ m'
       ⟨hk_le, hcfg, hpres, htail, hbounds, hlens, hsp,
-        htmp_eq, hvals_eq, hfd_eq, hptr_eq, hcv_eq, hd_eq, helen_eq, hte_eq, hm'⟩ hrec
+        htmp_eq, hvals_eq, hfd_eq, hptr_eq, hcv_eq, hd_eq, helen_eq, hte_eq, hgu23_eq, hm'⟩ hrec
     dsimp only at *
     sym =>
       fsteps
@@ -553,7 +555,7 @@ public theorem ingest_loop3_wp {F : ParseExtraFrame} {strict : Bool} {Γ : Env}
                 refine wp_call_of_spec _ _ (hact _ m' _ _ ?_)
                 refine ⟨h, vs, Rest, hbounds, hlens, hm', ?_⟩
                 dsimp only
-                intro h1 vs1 m1 hbh1 hth1 hd1 hcv1 hal1 hwl1 hte1 hel1 hlens1 hnact hm1
+                intro h1 vs1 m1 hbh1 hth1 hd1 hcv1 hal1 hwl1 hte1 hel1 hlens1 hnact hgu1_23 hm1
                 have hpres' := ingest_activateCall_pres hbh1 hd1 hcv1 hal1 hwl1 hte1 hel1
                   hbounds hlens hsp hlens1 hnact
                 obtain ⟨hcfg1, _, hbounds1, _, hsp1, htmp1, hvals1, hfd1⟩ := hpres'
@@ -572,13 +574,13 @@ public theorem ingest_loop3_wp {F : ParseExtraFrame} {strict : Bool} {Γ : Env}
                          htmp1.trans htmp_eq, hvals1.trans hvals_eq, hfd1.trans hfd_eq,
                          (congrArg Spec.FullHdrCfg.tmp_lits hcfg1).trans hptr_eq,
                          hcv1.trans hcv_eq, hd1.trans hd_eq, hel1.trans helen_eq,
-                         hte1.trans hte_eq, hm1⟩
+                         hte1.trans hte_eq, hgu1_23.trans hgu23_eq, hm1⟩
                     }
               }
         }
       · ftactic => {
           exact hafter h vs m' hcfg hpres htail hbounds hlens hsp
-            htmp_eq hvals_eq hfd_eq hptr_eq hcv_eq hd_eq helen_eq hte_eq hm'
+            htmp_eq hvals_eq hfd_eq hptr_eq hcv_eq hd_eq helen_eq hte_eq hgu23_eq hm'
         }
 
 /-- Five-array carved footprint used across Loop 0 of `kissat_parse_clause`. -/

@@ -87,7 +87,8 @@ public theorem pb_skip_step {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfBytes :
           rw [hpc0] at hpc1
           obtain ⟨_, rfl⟩ := Prod.mk.inj (Option.some.inj hpc1)
           rw [← hdrop'] at ht1
-          exact Or.inr ⟨rfl, rfl, ht1⟩ }⟩
+          exact Or.inr ⟨rfl, rfl, ht1⟩
+      gu23 := st.gu23 }⟩
 
 public theorem pb_skip_fail_exit {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
     {origI0 : Nat} {h_init : FullHdr} {vs_init : ArrVals}
@@ -107,7 +108,7 @@ public theorem pb_skip_fail_exit {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfBy
   obtain ⟨_, _, hdiff⟩ := pb_i_add1 hb_init hi_lt0
   refine pb_mk_post_zero st.m6 st.cfg (parseHdrSoftBounds_set_d_cur_val st.bounds _ _)
     (arrLensOk_congr_hdr (h := h) (h' := h') rfl st.lens) st.fuel st.probing st.min_clr_len
-    fun hut => ?_
+    (fun hut => ?_) st.gu23
   rcases st.unit_inv hut with hbad | ⟨_, _, cnf_t, htail⟩
   · exact absurd hbad.1 Bool.false_ne_true.symm
   · rw [hdiff] at htail
@@ -122,7 +123,7 @@ public theorem pb_oom_exit {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfBytes : 
     ParseBodyRes strict hp cnfBytes origI0 h_init vs_init 0#64 h ext vs := by
   obtain ⟨accCnf, F_cur, j, origVals, st⟩ := hinv
   refine pb_mk_post_zero st.m6 st.cfg (by simpa using st.bounds) st.lens st.fuel st.probing
-    st.min_clr_len fun hut => ?_
+    st.min_clr_len (fun hut => ?_) st.gu23
   rcases st.unit_inv hut with ⟨_, hoom, _⟩ | ⟨hu, _⟩
   · exact absurd hoom Bool.false_ne_true.symm
   · exact absurd hu Bool.false_ne_true
@@ -140,7 +141,8 @@ public theorem pb_parse_r0_exit {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfByt
     (hpres : ParseClauseMinPres false h h')
     (hmcl : strict = true → h'.min_clr_len = h.min_clr_len)
     (hb' : ParseHdrSoftBounds strict h')
-    (hl' : ArrLensOk h' parseArrs vs_post) :
+    (hl' : ArrLensOk h' parseArrs vs_post)
+    (hgu23 : vs_post.glue_used[23]? = vs.glue_used[23]?) :
     ParseBodyRes strict hp cnfBytes origI0 h_init vs_init 0#64 h' ext vs_post := by
   have hnc_eq : h.d.nc = h_init.d.nc := cfgEq_nc st.cfg
   have hmv_eq : h.d.mv = h_init.d.mv := cfgEq_mv st.cfg
@@ -148,7 +150,7 @@ public theorem pb_parse_r0_exit {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfByt
   obtain ⟨_, _, hdiff⟩ := pb_i_add1 hb_init hi_lt0
   refine pb_mk_post_zero st.m6 (st.cfg.trans hpres.cfg) hb'
     hl' (hpres.fuel.trans st.fuel) (hpres.probing.trans st.probing)
-    (fun hs => (hmcl hs).trans (st.min_clr_len hs)) fun hut => ?_
+    (fun hs => (hmcl hs).trans (st.min_clr_len hs)) (fun hut => ?_) (hgu23.trans st.gu23)
   rcases st.unit_inv hut with ⟨_, _, _, _, _, _, hut'⟩ | ⟨hu, _⟩
   · rw [hdiff] at hut'
     cases hut' with
@@ -182,7 +184,8 @@ public theorem pb_parse_r2_step {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfByt
       TumbleValsRel (parseBodyTum h) h.d.mv.toNat vs.frame_dec vext vs.values →
       TumbleUnusedZero (parseBodyTum h) h.d.mv.toNat h.extend_len.toNat vs.values →
       cl = CNF.Clause.ofLiterals [kissatLitToDimacsLiteral l] → vext[l]?.getD 0#8 = 0#8 →
-      False) :
+      False)
+    (hgu23 : vs_post.glue_used[23]? = vs.glue_used[23]?) :
     ParseBodyLoopInv strict hp cnf_ptr cnfBytes origI0 h_init vs_init true false has_cl (i + 1#64)
       h' ext vs_post := by
   have hnc_eq : h.d.nc = h_init.d.nc := cfgEq_nc st.cfg
@@ -241,7 +244,8 @@ public theorem pb_parse_r2_step {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfByt
             exact False.elim (hunit0 origVals l (by rw [hmv_eq, hov_l]; exact Nat.le_refl _)
               (by rw [hmv_eq]; exact hl_lt) (by rw [hmv_eq, htum_eq]; exact hrel)
               (by rw [hmv_eq, htum_eq]; exact hunz) hcl_eq h0)
-        · exact absurd hu Bool.false_ne_true }⟩
+        · exact absurd hu Bool.false_ne_true
+      gu23 := hgu23.trans st.gu23 }⟩
 
 public theorem pb_parse_r3_step {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
     {origI0 : Nat} {h_init : FullHdr} {vs_init : ArrVals}
@@ -272,7 +276,8 @@ public theorem pb_parse_r3_step {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfByt
       2 * h.d.mv.toNat ≤ vext.length → l < 2 * h.d.mv.toNat →
       TumbleValsRel (parseBodyTum h) h.d.mv.toNat vs.frame_dec vext vs.values →
       cl = CNF.Clause.ofLiterals [kissatLitToDimacsLiteral l] → vext[l]?.getD 0#8 = 255#8 →
-      False) :
+      False)
+    (hgu23 : vs_post.glue_used[23]? = vs.glue_used[23]?) :
     ParseBodyLoopInv strict hp cnf_ptr cnfBytes origI0 h_init vs_init false true has_cl (i + 1#64)
       (h'.set_oom 1#64) ext vs_post := by
   have hnc_eq : h.d.nc = h_init.d.nc := cfgEq_nc st.cfg
@@ -322,7 +327,8 @@ public theorem pb_parse_r3_step {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfByt
             exact False.elim (hunit0 origVals l (by rw [hmv_eq, hov_l]; exact Nat.le_refl _)
               (by rw [hmv_eq]; exact hl_lt) (by rw [hmv_eq, htum_eq]; exact hrel)
               (by rw [hmv_eq, htum_eq]; exact hunz) hcl_eq h0)
-        · exact absurd hu Bool.false_ne_true }⟩
+        · exact absurd hu Bool.false_ne_true
+      gu23 := hgu23.trans st.gu23 }⟩
 
 public theorem pb_parse_r1_step_noprop {strict : Bool} {hp cnf_ptr : BitVec 64}
     {cnfBytes : List UInt8} {origI0 : Nat} {h_init : FullHdr} {vs_init : ArrVals}
@@ -362,7 +368,8 @@ public theorem pb_parse_r1_step_noprop {strict : Bool} {hp cnf_ptr : BitVec 64}
       2 * h.d.mv.toNat ≤ vext.length → l < 2 * h.d.mv.toNat →
       TumbleValsRel (parseBodyTum h) h.d.mv.toNat vs.frame_dec vext vs.values →
       cl = CNF.Clause.ofLiterals [kissatLitToDimacsLiteral l] → vext[l]?.getD 0#8 = 255#8 →
-      False) :
+      False)
+    (hgu23 : vs_post.glue_used[23]? = vs.glue_used[23]?) :
     ParseBodyLoopInv strict hp cnf_ptr cnfBytes origI0 h_init vs_init false false false (i + 1#64)
       h' ext vs_post := by
   have hnc_eq : h.d.nc = h_init.d.nc := cfgEq_nc st.cfg
@@ -439,7 +446,8 @@ public theorem pb_parse_r1_step_noprop {strict : Bool} {hp cnf_ptr : BitVec 64}
             unit_inv := fun _ => Or.inl ⟨rfl, rfl, rfl, hov'_l, by
               rw [← hmv_eq, ← htum_eq]; exact hrel', by
               rw [← hmv_eq, ← htum_eq]; exact hunz', by
-              rw [hdrop', hrest_eq]; exact hut_next⟩ }⟩
+              rw [hdrop', hrest_eq]; exact hut_next⟩
+            gu23 := hgu23.trans st.gu23 }⟩
     · exact absurd hu Bool.false_ne_true
   · refine ⟨accCnf.add cl, F_cur', j', origVals,
       { m6 := st.m6
@@ -465,7 +473,8 @@ public theorem pb_parse_r1_step_noprop {strict : Bool} {hp cnf_ptr : BitVec 64}
         sparse := fun _ _ => hsp_final
         entails := fun _ _ => by rw [← htum_eq]; exact hent'
         unsat_sound := fun hu => absurd hu Bool.false_ne_true
-        unit_inv := fun hut => absurd hut hut0 }⟩
+        unit_inv := fun hut => absurd hut hut0
+        gu23 := hgu23.trans st.gu23 }⟩
 
 public theorem pb_parse_r1_no_unit_trace {strict : Bool} {hp cnf_ptr : BitVec 64}
     {cnfBytes : List UInt8} {origI0 : Nat} {h_init : FullHdr} {vs_init : ArrVals}
@@ -581,7 +590,8 @@ public theorem pb_prop_step_common {strict : Bool} {hp cnf_ptr : BitVec 64}
     (huns_no_oom : unsat' = true → oom_b' = false)
     (huns_sat : unsat' = true →
       (CNF.relabel (tumblePi (parseBodyTum h) vs_post.frame_dec)
-        (shiftDownCnf (accCnf.add cl))).Unsat) :
+        (shiftDownCnf (accCnf.add cl))).Unsat)
+    (hgu23 : gu'[23]? = vs.glue_used[23]?) :
     let h_pr :=
       propSearchHdr h_pre unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom_bv' te' prop' st'
         qsi' qss' qf' ql' hl'
@@ -642,7 +652,8 @@ public theorem pb_prop_step_common {strict : Bool} {hp cnf_ptr : BitVec 64}
       entails := fun _ _ => by rw [hfd_eq, ← htum_eq]; exact hent_pre
       unsat_sound := fun hu =>
         shiftDownCnf_unsat hpos' (cnf_unsat_of_relabel_tumble hti_pre htc_pre hvb_pre (huns_sat hu))
-      unit_inv := fun hut => absurd hut hno_ut }⟩
+      unit_inv := fun hut => absurd hut hno_ut
+      gu23 := hgu23.trans st.gu23 }⟩
 
 public theorem pb_eof_oom_exit {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
     {origI0 : Nat} {h_init : FullHdr} {vs_init : ArrVals}
@@ -652,7 +663,7 @@ public theorem pb_eof_oom_exit {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfByte
     ParseBodyRes strict hp cnfBytes origI0 h_init vs_init 0#64 h ext vs := by
   obtain ⟨accCnf, F_cur, j, origVals, st⟩ := hinv
   refine pb_mk_post_zero st.m6 st.cfg (by simpa using st.bounds) st.lens st.fuel st.probing
-    st.min_clr_len fun hut => ?_
+    st.min_clr_len (fun hut => ?_) st.gu23
   rcases st.unit_inv hut with ⟨_, hoom, _⟩ | ⟨_, hoom, _⟩
   · exact absurd hoom Bool.false_ne_true.symm
   · exact absurd hoom Bool.false_ne_true.symm
@@ -679,7 +690,7 @@ public theorem pb_eof_ws_err_exit {strict : Bool} {hp cend cnf_ptr : BitVec 64}
     (parseHdrSoftBounds_weaken (fun hs => by simp [hs])
       (parseHdrSoftBounds_set_d_cur_val st.bounds _ _))
     (arrLensOk_congr_hdr (h := h) (h' := h') rfl st.lens) st.fuel st.probing st.min_clr_len
-    fun hut => ?_
+    (fun hut => ?_) st.gu23
   rcases st.unit_inv hut with ⟨_, _, _, _, _, _, hut'⟩ | ⟨_, _, cnf_t, htail⟩
   · rw [hdiff] at hut'; cases hut'
   · rw [hdiff] at htail
@@ -761,7 +772,8 @@ public theorem pb_eof_unsat_exit {strict : Bool} {hp cnf_ptr : BitVec 64}
     {vs_tf : ArrVals}
     (hl_tf : ArrLensOk
       ((h.set_d { mv := h.d.mv, nc := h.d.nc, cur := cur', val := h.d.val }).set_extend_len elen')
-      parseArrs vs_tf) :
+      parseArrs vs_tf)
+    (hntf : ∀ a, a ∈ parseArrs → a ∉ tumbleFinishArrs → vs_tf a = vs1 a) :
     let h1 := h.set_d { mv := h.d.mv, nc := h.d.nc, cur := cur', val := h.d.val }
     ParseBodyRes strict hp cnfBytes origI0 h_init vs_init 20#64 (h1.set_extend_len elen') ext
       vs_tf := by
@@ -780,7 +792,11 @@ public theorem pb_eof_unsat_exit {strict : Bool} {hp cnf_ptr : BitVec 64}
       oom_ok := fun _ => st.oom_false rfl
       r20_unsat := fun _ => ⟨accCnf, hdim, st.unsat_sound rfl⟩
       r1_inv := fun hne => absurd hne (by decide)
-      unit_trace := fun _ => rfl }
+      unit_trace := fun _ => rfl
+      glue_used23_eq := by
+        have hgu := hntf .glue_used (by decide) (by decide)
+        change vs_tf.glue_used = vs1.glue_used at hgu
+        rw [hgu]; exact st.gu23 }
 
 public theorem pb_eof_sat_exit {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
     {origI0 : Nat} {h_init h : FullHdr} {vs_init vs1 : ArrVals}
@@ -865,6 +881,11 @@ public theorem pb_eof_sat_exit {strict : Bool} {hp cnf_ptr : BitVec 64} {cnfByte
       oom_ok := fun _ => st.oom_false rfl
       r20_unsat := fun h20 => absurd h20 (by decide)
       r1_inv := fun _ => ⟨accCnf, hdim, ⟨F_cur, hsp3⟩, st.cur_level⟩
-      unit_trace := fun hut => False.elim (hno_ut hut) }
+      unit_trace := fun hut => False.elim (hno_ut hut)
+      glue_used23_eq := by
+        have hgu := hntf .glue_used (by decide) (by decide)
+        change vs_tf.glue_used = vs1.glue_used at hgu
+        change vs_tf.glue_used[23]? = vs_init.glue_used[23]?
+        rw [hgu]; exact st.gu23 }
 
 end LeanQbe.T.Examples.Kissat.Proofs.Parse

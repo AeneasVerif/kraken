@@ -196,6 +196,7 @@ private theorem act_stable_wp (Γ : Env)
     (h2_hp : h2.heap = h.heap) (h2_ps : h2.pos = h.pos)
     (h2_cv : h2.cur_vars = h.cur_vars) (h2_st : h2.stable = h.stable)
     (_h2_hl : h2.heap_len = h.heap_len)
+    (hgu1_23 : gu1[23]? = vs.glue_used[23]?)
     (hm_sc : (Eq ((((h2.set_q_cur_stamp (h.q_cur_stamp + 1#64)).set_q_search_idx
       (v.setWidth 64)).set_q_search_stamp qss64).toBytes.At hp) ⋆ array (t := i32) h.flags fl1 ⋆
       array (t := i32) h.glue_used gu1 ⋆ array (t := i32) h.q_prev qp1 ⋆
@@ -205,7 +206,8 @@ private theorem act_stable_wp (Γ : Env)
     (hJ : ∀ xs m, Q () m → J xs m)
     (hQ : ∀ unass' ql' qf' qcs' qsi' qss' hl' vs' m',
       have h' := activateHdr h unass' ql' qf' qcs' qsi' qss' hl';
-      ArrLensOk h' activateArrs vs' → (ActivateMem hp h' vs' ⋆ R) m' → Q () m') :
+      ArrLensOk h' activateArrs vs' → vs'.glue_used[23]? = vs.glue_used[23]? →
+      (ActivateMem hp h' vs' ⋆ R) m' → Q () m') :
     wp Γ Q X (actStableExpr hp v J) m_sc := by
   let h3 : FullHdr :=
     ((h2.set_q_cur_stamp (h.q_cur_stamp + 1#64)).set_q_search_idx
@@ -241,7 +243,7 @@ private theorem act_stable_wp (Γ : Env)
                 (h.q_cur_stamp + 1#64) (v.setWidth 64) qss64 hl'
                 { vs with
                   flags := fl1, glue_used := gu1, q_prev := qp1, q_next := qn1,
-                  q_stamp := qs1, score := sc1, heap := hp1, pos := ps1 } m' ?_ ?_
+                  q_stamp := qs1, score := sc1, heap := hp1, pos := ps1 } m' ?_ hgu1_23 ?_
               · exact activate_arrLensOk hfl1 hgu1 hqp1 hqn1 hqs1 hsc1
                   (hhp1.trans hhp0) (hps1.trans hps0)
               · obtain ⟨f1, f2, f3, f4, f5, f6, f7, f8⟩ := h3_hl hl'
@@ -257,7 +259,7 @@ private theorem act_stable_wp (Γ : Env)
           (h.q_cur_stamp + 1#64) (v.setWidth 64) qss64 h.heap_len
           { vs with
             flags := fl1, glue_used := gu1, q_prev := qp1, q_next := qn1,
-            q_stamp := qs1, score := sc1 } m_sc ?_ ?_
+            q_stamp := qs1, score := sc1 } m_sc ?_ hgu1_23 ?_
         · exact activate_arrLensOk hfl1 hgu1 hqp1 hqn1 hqs1 hsc1 hhp0 hps0
         · obtain ⟨hid, t1, t2, t3, t4, t5, t6, t7, t8⟩ :=
             activate_tail3_props h2 (h.q_cur_stamp + 1#64) (v.setWidth 64) qss64
@@ -295,14 +297,14 @@ public theorem kissat_activate_literal_wp (Γ : Env)
     fsteps_nogrp
     · ftactic =>
         exact hQ h.unassigned h.q_last h.q_first h.q_cur_stamp h.q_search_idx h.q_search_stamp
-          h.heap_len vs m0 (by rw [activateHdr_self]; exact hl)
+          h.heap_len vs m0 (by rw [activateHdr_self]; exact hl) rfl
           (by
             rw [activateHdr_self]
             dsimp only [ActivateMem, ArrSet, activateArrs, List.map, ArrSet.sepL, arrAtom]
             framecalc using hm0)
     · ftactic =>
         exact hQ h.unassigned h.q_last h.q_first h.q_cur_stamp h.q_search_idx h.q_search_stamp
-          h.heap_len vs m0 (by rw [activateHdr_self]; exact hl)
+          h.heap_len vs m0 (by rw [activateHdr_self]; exact hl) rfl
           (by
             rw [activateHdr_self]
             dsimp only [ActivateMem, ArrSet, activateArrs, List.map, ArrSet.sepL, arrAtom]
@@ -383,8 +385,15 @@ public theorem kissat_activate_literal_wp (Γ : Env)
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  rename_i m_gu gu1 _ hgu1 hm_gu m_qp qp1 _ hqp1 hm_qp
+                  rename_i m_gu gu1 hgu1_eq hgu1 hm_gu m_qp qp1 _ hqp1 hm_qp
                     m_qn qn0 _ hqn0 hm_qn m_ql hm_ql
+                  have hgu1_23 : gu1[23]? = vs.glue_used[23]? := by
+                    rw [hgu1_eq, List.getElem?_set_ne (by decide)]
+                    dsimp only [gu_mk]
+                    split
+                    · unfold Spec.Limits.extSet64List
+                      rw [List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide)]
+                    · rfl
                   refine wp_join_group (ts := [])
                     (fun _ m2 => ∃ qf1 qn1, qn1.length = h.max_vars.toNat ∧
                       (Eq (((h1.set_q_last (v.setWidth 64)).set_q_first qf1).At hp) ⋆
@@ -453,7 +462,8 @@ public theorem kissat_activate_literal_wp (Γ : Env)
                                     m_sc hmx_lt hcv_le hfl1 (hgu1.trans hgu_mk) (hqp1.trans hqp0)
                                     hqn1 (hqs1.trans hqs0) (hsc1.trans hsc0) hhp0 hps0 hcv_lt32
                                     hv_lt h2_eq' h2_fl h2_gu h2_qp h2_qn h2_qs h2_sc h2_hp h2_ps
-                                    h2_cv h2_st h2_hl (by framecalc using hm_sc) (by assumption) hQ
+                                    h2_cv h2_st h2_hl hgu1_23 (by framecalc using hm_sc)
+                                    (by assumption) hQ
                   · intro _ _
                     sym =>
                       fsteps_nogrp

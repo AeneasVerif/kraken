@@ -32,6 +32,7 @@ while preserving `h.CfgEq`, `ArrLensOk`, and all unrelated header fields. -/
       ∀ (unass' ql' qf' qcs' qsi' qss' hl' : BitVec 64) (vs' : ArrVals) (m' : Mem 64),
         let h' := activateHdr h unass' ql' qf' qcs' qsi' qss' hl'
         ArrLensOk h' activateArrs vs' →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (ActivateMem hp h' vs' ⋆ R) m' →
         Q () m'
 
