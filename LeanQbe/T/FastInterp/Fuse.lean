@@ -267,6 +267,13 @@ def fullMask64 : UInt64 := 0xffffffffffffffff
 def matchAddComm (a1 a2 t : Slot) : Option Slot :=
   if a2 == t then some a1 else if a1 == t then some a2 else none
 
+/-- Match a single-register zero/nonzero branch, returning `(slot, branchOnNonzero, target)`. -/
+def matchZeroBr? : Instr → Option (Slot × Bool × UInt32)
+  | .jnz c tgt => some (c, true, tgt)
+  | .jneI c 0 tgt => some (c, true, tgt)
+  | .jeqI c 0 tgt => some (c, false, tgt)
+  | _ => none
+
 /-- Match 4-instruction body (assumes `k + 4 < slice.size`). -/
 def tryMatch4Body (slice : Array Instr) (liveIn : Array (Array Bool))
     (entry k : Nat) : Option Instr :=
@@ -275,7 +282,7 @@ def tryMatch4Body (slice : Array Instr) (liveIn : Array (Array Bool))
     if u' == u && p' == p && m0 == fullMask64 && m1 == fullMask64 && m2 == fullMask64 then
       match matchAddComm a1 a2 t with
       | some b =>
-        if u != b && u != i && t != b && t != i &&
+        if u != b && t != b &&
             (u == d || deadAt liveIn (k + 4) u) &&
             (t == d || deadAt liveIn (k + 4) t) &&
             (p == d || deadAt liveIn (k + 4) p) then
@@ -287,7 +294,7 @@ def tryMatch4Body (slice : Array Instr) (liveIn : Array (Array Bool))
     if u' == u && p' == p && m0 == fullMask64 && m1 == fullMask64 && m2 == fullMask64 then
       match matchAddComm a1 a2 t with
       | some b =>
-        if u != b && u != i && u != v && t != b && t != i && t != v && p != v &&
+        if u != b && u != v && t != b && t != v && p != v &&
             deadAt liveIn (k + 4) u && deadAt liveIn (k + 4) t &&
             deadAt liveIn (k + 4) p then
           some (.st4x v b i (imm <<< 2))
@@ -319,7 +326,7 @@ def tryMatch3Body (slice : Array Instr) (liveIn : Array (Array Bool))
     if p' == p && m1 == fullMask64 && m2 == fullMask64 then
       match matchAddComm a1 a2 t with
       | some b =>
-        if t != b && t != i &&
+        if t != b &&
             (t == d || deadAt liveIn (k + 3) t) &&
             (p == d || deadAt liveIn (k + 3) p) then
           some (.ld4x d b i 0 m)
@@ -330,7 +337,7 @@ def tryMatch3Body (slice : Array Instr) (liveIn : Array (Array Bool))
     if p' == p && m1 == fullMask64 && m2 == fullMask64 then
       match matchAddComm a1 a2 t with
       | some b =>
-        if t != b && t != i && t != v && p != v &&
+        if t != b && t != v && p != v &&
             deadAt liveIn (k + 3) t && deadAt liveIn (k + 3) p then
           some (.st4x v b i 0)
         else none
@@ -340,7 +347,7 @@ def tryMatch3Body (slice : Array Instr) (liveIn : Array (Array Bool))
     if p' == p && m0 == fullMask64 && m1 == fullMask64 then
       match matchAddComm a1 a2 u with
       | some b =>
-        if u != b && u != i &&
+        if u != b &&
             (u == d || deadAt liveIn (k + 3) u) &&
             (p == d || deadAt liveIn (k + 3) p) then
           some (.ld1x d b i imm m)
@@ -351,29 +358,44 @@ def tryMatch3Body (slice : Array Instr) (liveIn : Array (Array Bool))
     if p' == p && m0 == fullMask64 && m1 == fullMask64 then
       match matchAddComm a1 a2 u with
       | some b =>
-        if u != b && u != i && u != v && p != v &&
+        if u != b && u != v && p != v &&
             deadAt liveIn (k + 3) u && deadAt liveIn (k + 3) p then
           some (.st1x v b i imm)
         else none
       | none => none
     else none
-  | .andI t a imm, .cmpI o c t' 0 _, .jnz c' tgt =>
-    if t' == t && c' == c && (o == 1 || o == 0) then
-      let tgtOff := tgt.toNat - entry
-      if deadBr liveIn (k + 3) tgtOff t && deadBr liveIn (k + 3) tgtOff c then
-        some (if o == 1 then .jtst a imm tgt else .jntst a imm tgt)
-      else none
-    else none
-  | .addI i i' 1 m0, .cmp o c a b _, .jnz c' tgt =>
-    if i' == i && m0 == fullMask64 && c' == c && c != i then
-      let lim? :=
-        if o == 2 && a == i then some b
-        else if o == 4 && b == i then some a
+  | .andI t a imm, .cmpI o c t' imm0 _, br =>
+    if imm0 == 0 then
+      match matchZeroBr? br with
+      | some (c', pos, tgt) =>
+        if t' == t && c' == c && (o == 1 || o == 0) then
+          let tgtOff := tgt.toNat - entry
+          if deadBr liveIn (k + 3) tgtOff t && deadBr liveIn (k + 3) tgtOff c then
+            some (if pos == (o == 1) then .jtst a imm tgt else .jntst a imm tgt)
+          else none
         else none
-      match lim? with
-      | some lim =>
-        if deadBr liveIn (k + 3) (tgt.toNat - entry) c then
-          some (.incjlt i lim tgt)
+      | none => none
+    else none
+  | .addI i i' imm m0, .cmp o c a b _, br =>
+    if imm == 1 then
+      match matchZeroBr? br with
+      | some (c', pos, tgt) =>
+        if i' == i && m0 == fullMask64 && c' == c && c != i then
+          let lim? :=
+            if pos then
+              if o == 2 && a == i then some b
+              else if o == 4 && b == i then some a
+              else none
+            else
+              if o == 5 && a == i then some b
+              else if o == 3 && b == i then some a
+              else none
+          match lim? with
+          | some lim =>
+            if deadBr liveIn (k + 3) (tgt.toNat - entry) c then
+              some (.incjlt i lim tgt)
+            else none
+          | none => none
         else none
       | none => none
     else none
@@ -405,29 +427,57 @@ def tryMatch2Body (slice : Array Instr) (liveIn : Array (Array Bool))
     if p' == p && m0 == fullMask64 && p != v && deadAt liveIn (k + 2) p then
       some (.st8d v b disp)
     else none
-  | .andI t a imm, .jnz t' tgt =>
-    if t' == t && deadBr liveIn (k + 2) (tgt.toNat - entry) t then
-      some (.jtst a imm tgt)
-    else none
-  | .cmp o c a b _, .jnz c' tgt =>
-    if c' == c && deadBr liveIn (k + 2) (tgt.toNat - entry) c then
-      match o with
-      | 0 => some (.jeq a b tgt)
-      | 1 => some (.jne a b tgt)
-      | 2 => some (.jult a b tgt)
-      | 3 => some (.juge b a tgt)
-      | 4 => some (.jult b a tgt)
-      | 5 => some (.juge a b tgt)
-      | _ => none
-    else none
-  | .cmpI o c a imm sh, .jnz c' tgt =>
-    if c' == c && deadBr liveIn (k + 2) (tgt.toNat - entry) c then
-      if o == 0 then some (.jeqI a imm tgt)
-      else if o == 1 then some (.jneI a imm tgt)
-      else if o == 8 && imm == 0 && sh == 56 then some (.jsgt8 a tgt)
-      else if o == 6 && imm == 0 && sh == 56 then some (.jslt8 a tgt)
+  | .andI t a imm, br =>
+    match matchZeroBr? br with
+    | some (t', pos, tgt) =>
+      if t' == t && deadBr liveIn (k + 2) (tgt.toNat - entry) t then
+        some (if pos then .jtst a imm tgt else .jntst a imm tgt)
       else none
-    else none
+    | none => none
+  | .cmp o c a b _, br =>
+    match matchZeroBr? br with
+    | some (c', pos, tgt) =>
+      if c' == c && deadBr liveIn (k + 2) (tgt.toNat - entry) c then
+        if pos then
+          match o with
+          | 0 => some (.jeq a b tgt)
+          | 1 => some (.jne a b tgt)
+          | 2 => some (.jult a b tgt)
+          | 3 => some (.juge b a tgt)
+          | 4 => some (.jult b a tgt)
+          | 5 => some (.juge a b tgt)
+          | _ => none
+        else
+          match o with
+          | 0 => some (.jne a b tgt)
+          | 1 => some (.jeq a b tgt)
+          | 2 => some (.juge a b tgt)
+          | 3 => some (.jult b a tgt)
+          | 4 => some (.juge b a tgt)
+          | 5 => some (.jult a b tgt)
+          | _ => none
+      else none
+    | none => none
+  | .cmpI o c a imm sh, br =>
+    match matchZeroBr? br with
+    | some (c', pos, tgt) =>
+      if c' == c && deadBr liveIn (k + 2) (tgt.toNat - entry) c then
+        if pos then
+          if o == 0 then some (.jeqI a imm tgt)
+          else if o == 1 then some (.jneI a imm tgt)
+          else if o == 3 && imm == 0 then some (.jeqI a 0 tgt)
+          else if o == 4 && imm == 0 then some (.jneI a 0 tgt)
+          else if o == 8 && imm == 0 && sh == 56 then some (.jsgt8 a tgt)
+          else if o == 6 && imm == 0 && sh == 56 then some (.jslt8 a tgt)
+          else none
+        else
+          if o == 0 then some (.jneI a imm tgt)
+          else if o == 1 then some (.jeqI a imm tgt)
+          else if o == 3 && imm == 0 then some (.jneI a 0 tgt)
+          else if o == 4 && imm == 0 then some (.jeqI a 0 tgt)
+          else none
+      else none
+    | none => none
   | _, _ => none
 
 /-- Match 2-instruction superinstructions (`ld1x`, `st1x`, `ld8d`, `st8d`, `jtst`, `jeq`, `jne`,

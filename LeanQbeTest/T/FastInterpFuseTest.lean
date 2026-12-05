@@ -811,6 +811,126 @@ theorem incjlt_fused_halts :
 
 #guard (runSafeWith incjltFused incjltFusedFn [10] ByteArray.empty incjlt_fused_halts).1 == [45]
 
+/-! ## 5b. Generalized `matchZeroBr?` (`jeqI 0`, `jneI 0`) + `incjlt` (`o=5`) -/
+
+private def zeroBrCode : Array Instr := #[
+  .movI 1 0,
+  .movI 2 0,
+  .andI 3 1 1,
+  .cmpI 0 4 3 0 0,
+  .jeqI 4 0 7,
+  .addI 2 2 1 fullMask64,
+  .jmp 8,
+  .addI 2 2 10 fullMask64,
+  .addI 1 1 1 fullMask64,
+  .cmp 5 4 1 0 0,
+  .jeqI 4 0 2,
+  .cmpI 4 4 2 0 0,
+  .jneI 4 0 14,
+  .ret 0,
+  .ret 2
+]
+
+private def zeroBrProg : Prog := {
+  code := zeroBrCode
+  fns := #[⟨0, 15, 1, 1, 5⟩]
+  fnNames := #["even_odd"]
+}
+
+private def zeroBrFused : Prog := fuse zeroBrProg
+private def zeroBrFn : FnInfo := entryFnAt zeroBrProg 0
+private def zeroBrFusedFn : FnInfo := entryFnAt zeroBrFused 0
+
+#guard zeroBrFused.code.size < zeroBrProg.code.size
+#guard zeroBrFused.code.any (fun | .jtst _ _ _ => true | _ => false)
+#guard zeroBrFused.code.any (fun | .incjlt _ _ _ => true | _ => false)
+#guard zeroBrFused.code.any (fun | .jneI 2 0 _ => true | _ => false)
+#guard !(zeroBrFused.code.any fun
+  | .cmp _ _ _ _ _ | .cmpI _ _ _ _ _ => true | _ => false)
+#guard dispatchCount zeroBrFused 0 [4] [] 200 * 100 ≤
+  dispatchCount zeroBrProg 0 [4] [] 200 * 55
+
+private theorem zeroBr_wf : zeroBrProg.wf = true := by
+  simp only [Prog.wf, Bool.and_eq_true, Array.all_eq_true']; decide
+private theorem zeroBr_cl : zeroBrProg.closed = true := by
+  simp only [Prog.closed, Array.all_eq_true']; decide
+private theorem zeroBr_find : zeroBrProg.findFn "even_odd" = some 0 := by
+  rw [Prog.findFn, Array.findIdx?, Array.findIdx?.loop]; decide
+
+theorem zeroBr_fused_halts :
+    VM.SafeHalts zeroBrFused (initVMState zeroBrFusedFn [4] ByteArray.empty) :=
+  halts_fused_of_avm_done zeroBrProg "even_odd" 0 zeroBrFn [4] ∅ ByteArray.empty 200
+    zeroBr_wf zeroBr_cl zeroBr_find (by decide) (by decide) initMem_empty_lt
+    (memRefines_empty _) (by rw [AVM.init, zeroBr_find]; decide)
+
+#guard (runSafeWith zeroBrFused zeroBrFusedFn [4] ByteArray.empty zeroBr_fused_halts).1 ==
+  [22]
+
+/-! ## 5c. Coalesced Self-Index (`t == i`) in `ld4x` and `st4x` -/
+
+private def coalesceIdxCode : Array Instr := #[
+  .shlI 1 1 2 fullMask64,
+  .addM 3 0 1 fullMask64,
+  .ld4 1 3 0xffffffff,
+  .shlI 1 1 2 fullMask64,
+  .addM 3 0 1 fullMask64,
+  .ld4 2 3 0xffffffff,
+  .movI 1 3,
+  .shlI 1 1 2 fullMask64,
+  .addM 3 0 1 fullMask64,
+  .st4 2 3,
+  .addI 3 0 12 fullMask64,
+  .ld4 4 3 0xffffffff,
+  .ret 4
+]
+
+private def coalesceIdxProg : Prog := {
+  code := coalesceIdxCode
+  fns := #[⟨0, 13, 2, 1, 5⟩]
+  fnNames := #["coal_idx"]
+}
+
+private def coalesceIdxFused : Prog := fuse coalesceIdxProg
+private def coalesceIdxFn : FnInfo := entryFnAt coalesceIdxProg 0
+private def coalesceIdxFusedFn : FnInfo := entryFnAt coalesceIdxFused 0
+
+#guard coalesceIdxFused.code.size < coalesceIdxProg.code.size
+#guard coalesceIdxFused.code.any (fun | .ld4x _ _ _ _ _ => true | _ => false)
+#guard coalesceIdxFused.code.any (fun | .st4x _ _ _ _ => true | _ => false)
+#guard !(coalesceIdxFused.code.any fun
+  | .shlI _ _ _ _ | .st4 _ _ => true | _ => false)
+#guard dispatchCount coalesceIdxFused 0 [0, 1] (List.replicate 16 0) 200 * 100 ≤
+  dispatchCount coalesceIdxProg 0 [0, 1] (List.replicate 16 0) 200 * 60
+
+private def coalInBs : ByteArray := ByteArray.mk #[
+  0, 0, 0, 0,
+  2, 0, 0, 0,
+  0x2a, 0, 0, 0,
+  0, 0, 0, 0
+]
+private def coalInitList : List UInt8 := coalInBs.data.toList
+private def coalMem : ByteArray := initMemRaw coalInBs ByteArray.empty 0
+
+private theorem coal_wf : coalesceIdxProg.wf = true := by
+  simp only [Prog.wf, Bool.and_eq_true, Array.all_eq_true']; decide
+private theorem coal_cl : coalesceIdxProg.closed = true := by
+  simp only [Prog.closed, Array.all_eq_true']; decide
+private theorem coal_find : coalesceIdxProg.findFn "coal_idx" = some 0 := by
+  rw [Prog.findFn, Array.findIdx?, Array.findIdx?.loop]; decide
+private theorem coal_mem_lt : coalMem.size < USize.size :=
+  initMemRaw_lt_usize coalInBs 0 (by decide)
+private theorem coal_mem_ref : MemRefines coalMem (coalInitList.At 0#64) := by
+  simpa [coalMem, coalInitList] using initMemRaw_refines_bs coalInBs 0 (by decide)
+
+theorem coal_fused_halts :
+    VM.SafeHalts coalesceIdxFused (initVMState coalesceIdxFusedFn [0, 1] coalMem) :=
+  halts_fused_of_runBs coalesceIdxProg "coal_idx" 0 coalesceIdxFn [0, 1]
+    coalInitList coalMem 100 coal_wf coal_cl coal_find (by decide) (by decide)
+    coal_mem_lt coal_mem_ref (by decide)
+
+#guard (runSafeWith coalesceIdxFused coalesceIdxFusedFn [0, 1]
+  coalMem coal_fused_halts).1 == [0x2a]
+
 /-! ## 6. Single-Line Kernel Axiom Footprint Checks (`<= std3`) -/
 
 #print axioms LeanQbe.T.FastInterp.cleanProgJmps_wf
@@ -844,6 +964,16 @@ depends on axioms: [propext, Classical.choice, Quot.sound] -/
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms incjlt_fused_halts
+/-- info:
+'_private.LeanQbeTest.T.FastInterpFuseTest.0.LeanQbeTest.T.FastInterpFuseTest.zeroBr_fused_halts'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms zeroBr_fused_halts
+/-- info:
+'_private.LeanQbeTest.T.FastInterpFuseTest.0.LeanQbeTest.T.FastInterpFuseTest.coal_fused_halts'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms coal_fused_halts
 
 end LeanQbeTest.T.FastInterpFuseTest
 

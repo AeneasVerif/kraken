@@ -13,6 +13,9 @@ import LeanQbe.T.CopyLemmas
 import LeanQbe.T.GvnLemmas
 import LeanQbe.T.DceParamLemmas
 import LeanQbe.T.TailDupLemmas
+import LeanQbe.T.LicmLemmas
+import LeanQbe.T.LoopRotateLemmas
+import LeanQbe.T.CondThreadOptLemmas2
 import LeanQbe.T.SimplifyGroupPlanLemmas
 import LeanQbe.T.OptLemmas
 import LeanQbe.T.MainLinkReuseCalls
@@ -22,7 +25,8 @@ import LeanQbe.T.InlinePlanLemmas
 import LeanQbe.T.OptFlatValueLemmas
 import LeanQbe.T.OptFlatMemLemmas
 import LeanQbe.T.OptFlatCfgLemmas0
-import LeanQbe.T.OptFlatBranchLemmas0
+import LeanQbe.T.OptFlatLoopLemmas
+import LeanQbe.T.OptFlatBranchLemmas
 import LeanQbe.T.OptFlatSimplifyGroupLemmas
 import LeanQbe.T.DivConstLemmas
 import LeanQbe.T.PassFlatKit
@@ -189,31 +193,45 @@ public theorem fiPrepassFlat_wfCheck {as rs : List Ty} (tf : TFlat rs)
   have hw1 := fiOptFlat_wfCheck tf hwf
   have hw1b := OptFlatSimplifyGroup.simplifyGroupPlanFlat_wfCheck _ hw1
   have hw2 := OptFlatMem.divConstFlat_wfCheck _ hw1b
-  have hw3 := OptFlatBranch.tailDupFlat_wfCheck _ {} hw2
-  have hw4 := OptFlatValue.foldFlat_wfCheck _ hw3
-  have hw5 := OptFlatSimplifyGroup.simplifyGroupPlanFlat_wfCheck _ hw4
-  exact OptFlatCfg.dcePFlat_wfCheck _ hw5
+  have hw2b := OptFlatLoop.licmFlat_wfCheck _ hw2
+  have hw2c := OptFlatLoop.loopRotateFlat_wfCheck _ LoopRotate.defaultRotConfig hw2b
+  have hw2d := OptFlatBranch.condThreadPassFlat_wfCheck _ hw2c
+  have hw2e := OptFlatValue.foldFlat_wfCheck _ hw2d
+  have hw3 := OptFlatBranch.tailDupFlat_wfCheck _ {} hw2e
+  have hw4 := OptFlatSimplifyGroup.simplifyGroupPlanFlat_wfCheck _ hw3
+  have hw5 := OptFlatValue.gvnFlat_wfCheck _ hw4
+  have hw6 := OptFlatValue.foldFlat_wfCheck _ hw5
+  exact OptFlatCfg.dcePFlat_wfCheck _ hw6
 
-/-- `denoteFunc (fiPrepassFlat as tf)` equals
-`dceP ∘ simplifyGroupPlan ∘ fold ∘ tailDup ∘ divConst ∘ simplifyGroupPlan ∘ opt`
-on `denoteFunc tf`. -/
+/-- `denoteFunc (fiPrepassFlat as tf)` equals the PHOAS `fiPrepass` composition on `denoteFunc tf`.
+-/
 public theorem denoteFunc_fiPrepassFlat {as rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
     denoteFunc (as := as) (fiPrepassFlat as tf) =
-      Func.dceP (Func.simplifyGroupPlan (Func.fold (Func.tailDup
-        (Func.divConst (Func.simplifyGroupPlan
-          (Func.opt (denoteFunc (as := as) tf)))) {}))) := by
+      Func.dceP (Func.fold (Func.gvn (Func.simplifyGroupPlan (Func.tailDup (Func.fold
+        (Func.condThreadPass (Func.loopRotate (Func.licm (Func.divConst
+          (Func.simplifyGroupPlan (Func.opt (denoteFunc (as := as) tf)))))))) {})))) := by
   have hw1 := fiOptFlat_wfCheck tf hwf
   have hw1b := OptFlatSimplifyGroup.simplifyGroupPlanFlat_wfCheck _ hw1
   have hw2 := OptFlatMem.divConstFlat_wfCheck _ hw1b
-  have hw3 := OptFlatBranch.tailDupFlat_wfCheck _ {} hw2
-  have hw4 := OptFlatValue.foldFlat_wfCheck _ hw3
-  have hw5 := OptFlatSimplifyGroup.simplifyGroupPlanFlat_wfCheck _ hw4
+  have hw2b := OptFlatLoop.licmFlat_wfCheck _ hw2
+  have hw2c := OptFlatLoop.loopRotateFlat_wfCheck _ LoopRotate.defaultRotConfig hw2b
+  have hw2d := OptFlatBranch.condThreadPassFlat_wfCheck _ hw2c
+  have hw2e := OptFlatValue.foldFlat_wfCheck _ hw2d
+  have hw3 := OptFlatBranch.tailDupFlat_wfCheck _ {} hw2e
+  have hw4 := OptFlatSimplifyGroup.simplifyGroupPlanFlat_wfCheck _ hw3
+  have hw5 := OptFlatValue.gvnFlat_wfCheck _ hw4
+  have hw6 := OptFlatValue.foldFlat_wfCheck _ hw5
   rw [fiPrepassFlat_eq,
-    OptFlatCfg.denoteFunc_dcePFlat _ hw5,
-    OptFlatSimplifyGroup.denoteFunc_simplifyGroupPlanFlat _ hw4,
-    OptFlatValue.denoteFunc_foldFlat _ hw3,
-    OptFlatBranch.denoteFunc_tailDupFlat _ {} hw2,
+    OptFlatCfg.denoteFunc_dcePFlat _ hw6,
+    OptFlatValue.denoteFunc_foldFlat _ hw5,
+    OptFlatValue.denoteFunc_gvnFlat _ hw4,
+    OptFlatSimplifyGroup.denoteFunc_simplifyGroupPlanFlat _ hw3,
+    OptFlatBranch.denoteFunc_tailDupFlat _ {} hw2e,
+    OptFlatValue.denoteFunc_foldFlat _ hw2d,
+    OptFlatBranch.denoteFunc_condThreadPassFlat _ hw2c,
+    OptFlatLoop.denoteFunc_loopRotateFlat _ LoopRotate.defaultRotConfig hw2b,
+    OptFlatLoop.denoteFunc_licmFlat _ hw2,
     OptFlatMem.denoteFunc_divConstFlat _ hw1b,
     OptFlatSimplifyGroup.denoteFunc_simplifyGroupPlanFlat _ hw1,
     denoteFunc_fiOptFlat tf hwf]
@@ -221,8 +239,9 @@ public theorem denoteFunc_fiPrepassFlat {as rs : List Ty} (tf : TFlat rs)
 /-- For any well-formed `f : Fn`, `(fiPrepassFn f).body` equals the PHOAS composition. -/
 public theorem fiPrepassFn_body_eq {f : Fn} (hf : f.Wf) :
     (fiPrepassFn f).body =
-      Func.dceP (Func.simplifyGroupPlan (Func.fold (Func.tailDup
-        (Func.divConst (Func.simplifyGroupPlan (Func.opt f.body))) {}))) := by
+      Func.dceP (Func.fold (Func.gvn (Func.simplifyGroupPlan (Func.tailDup (Func.fold
+        (Func.condThreadPass (Func.loopRotate (Func.licm (Func.divConst
+          (Func.simplifyGroupPlan (Func.opt f.body))))))) {})))) := by
   have hwf0 := PassFlatKit.reifyFunc_wfCheck hf
   change denoteFunc (as := f.as) (fiPrepassFlat f.as (reifyFunc f.body)) = _
   rw [denoteFunc_fiPrepassFlat (reifyFunc f.body) hwf0]
@@ -236,7 +255,7 @@ public theorem fiPrepassFn_wf (f : Fn) : (fiPrepassFn f).Wf :=
 section FiPrepassCompose
 
 attribute [local irreducible] Func.opt Func.simplifyGroupPlan Func.divConst
-  Func.tailDup Func.fold Func.dceP
+  Func.licm Func.loopRotate Func.tailDup Func.fold Func.gvn Func.dceP
 
 /-- `fiPrepassFn` preserves `Fn.callsOk` for any well-formed function. -/
 public theorem fiPrepassFn_callsOk {allowed : List SigEntry} {exits : List Sym}
@@ -248,16 +267,26 @@ public theorem fiPrepassFn_callsOk {allowed : List SigEntry} {exits : List Sym}
   have hc1b := Func.simplifyGroupPlan_callsOk h1 hc1
   have h2 := Func.divConst_wf h1b
   have hc2 := Func.divConst_callsOk h1b hc1b
-  have h3 := Func.tailDup_wf h2 {}
-  have hc3 := Func.tailDup_callsOk h2 {} hc2
-  have h4 := Func.fold_wf h3
-  have hc4 := Func.fold_callsOk h3 hc3
-  have h5 := Func.simplifyGroupPlan_wf h4
-  have hc5 := Func.simplifyGroupPlan_callsOk h4 hc4
-  have hc6 := Func.dceP_callsOk h5 0 hc5
+  have h2b := Func.licm_wf h2
+  have hc2b := Func.licm_callsOk h2 hc2
+  have h2c := Func.loopRotate_wf h2b
+  have hc2c := Func.loopRotate_callsOk h2b LoopRotate.defaultRotConfig hc2b
+  have h2d := Func.condThreadPass_wf h2c
+  have hc2d := Func.condThreadPass_callsOk h2c hc2c
+  have h2e := Func.fold_wf h2d
+  have hc2e := Func.fold_callsOk h2d hc2d
+  have h3 := Func.tailDup_wf h2e {}
+  have hc3 := Func.tailDup_callsOk h2e {} hc2e
+  have h4 := Func.simplifyGroupPlan_wf h3
+  have hc4 := Func.simplifyGroupPlan_callsOk h3 hc3
+  have h5 := Func.gvn_wf h4
+  have hc5 := Func.gvn_callsOk h4 hc4
+  have h6 := Func.fold_wf h5
+  have hc6 := Func.fold_callsOk h5 hc5
+  have hc7 := Func.dceP_callsOk h6 0 hc6
   exact Eq.mp (congrArg (fun g =>
     (g (fun _ => Unit) (fun _ => Unit) (Tup.units f.as)).callsOk allowed exits)
-    (fiPrepassFn_body_eq hf).symm) hc6
+    (fiPrepassFn_body_eq hf).symm) hc7
 
 /-- `fiPrepassFn` refines `Func.wp` for any well-formed function. -/
 public theorem fiPrepassFn_spec {Γ : Env} {f : Fn} (hf : f.Wf)
@@ -270,14 +299,24 @@ public theorem fiPrepassFn_spec {Γ : Env} {f : Fn} (hf : f.Wf)
   have hs1b := Func.simplifyGroupPlan_spec h1 hs1
   have h2 := Func.divConst_wf h1b
   have hs2 := Func.divConst_spec h1b hs1b
-  have h3 := Func.tailDup_wf h2 {}
-  have hs3 := Func.tailDup_spec h2 {} hs2
-  have h4 := Func.fold_wf h3
-  have hs4 := Func.fold_spec h3 hs3
-  have h5 := Func.simplifyGroupPlan_wf h4
-  have hs5 := Func.simplifyGroupPlan_spec h4 hs4
-  have hs6 := Func.dceP_spec h5 hs5
-  exact Eq.mp (congrArg (fun g => Func.wp Γ g xs m Q X) (fiPrepassFn_body_eq hf).symm) hs6
+  have h2b := Func.licm_wf h2
+  have hs2b := Func.licm_spec h2 hs2
+  have h2c := Func.loopRotate_wf h2b
+  have hs2c := Func.loopRotate_spec h2b LoopRotate.defaultRotConfig hs2b
+  have h2d := Func.condThreadPass_wf h2c
+  have hs2d := Func.condThreadPass_spec h2c hs2c
+  have h2e := Func.fold_wf h2d
+  have hs2e := Func.fold_spec h2d hs2d
+  have h3 := Func.tailDup_wf h2e {}
+  have hs3 := Func.tailDup_spec h2e {} hs2e
+  have h4 := Func.simplifyGroupPlan_wf h3
+  have hs4 := Func.simplifyGroupPlan_spec h3 hs3
+  have h5 := Func.gvn_wf h4
+  have hs5 := Func.gvn_spec h4 hs4
+  have h6 := Func.fold_wf h5
+  have hs6 := Func.fold_spec h5 hs5
+  have hs7 := Func.dceP_spec h6 hs6
+  exact Eq.mp (congrArg (fun g => Func.wp Γ g xs m Q X) (fiPrepassFn_body_eq hf).symm) hs7
 
 end FiPrepassCompose
 
