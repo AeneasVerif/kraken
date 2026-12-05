@@ -119,6 +119,20 @@ public theorem assignMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs : ArrVals)
   simp only [Spec.Backtrack.AssignMem, assignArrs, ArrSet, List.map, ArrSet.sepL, arrAtom,
     sep_emp, sep_assoc]
 
+@[expose] public def assignDeactArrs : List ArrayFieldTag :=
+  [.values, .phases, .flags, .level, .reason, .trail, .trail_pos,
+   .q_prev, .q_next, .q_stamp, .heap, .pos, .score]
+public theorem assignDeactArrs_nodup : assignDeactArrs.Nodup := by decide
+
+public theorem assignDeactMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) :
+    (Spec.Backtrack.AssignMem hp h vs.values vs.phases vs.flags vs.level vs.reason vs.trail
+        vs.trail_pos ⋆
+      Spec.Backtrack.AssignDeactExtraMem h vs.q_prev vs.q_next vs.q_stamp vs.heap vs.pos
+        vs.score) =
+    (Eq (h.At hp) ⋆ ArrSet h assignDeactArrs vs) := by
+  simp only [Spec.Backtrack.AssignMem, Spec.Backtrack.AssignDeactExtraMem, assignDeactArrs,
+    ArrSet, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc]
+
 public theorem pushWatchMem_eq_arrSet (hp : BitVec 64) (h : FullHdr)
     (wvec wstk wsort : List (BitVec 32)) :
     (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆ array (t := i32) h.watch_stk wstk ⋆
@@ -198,11 +212,12 @@ public theorem level0Witness_congr {F0 : CNF Nat} {F_cur : List (List Nat)}
     trail_lits_lt := hte ▸ hcv ▸ htr ▸ hw.trail_lits_lt
     trail_vars_nodup := hte ▸ htr ▸ hw.trail_vars_nodup
     vals_domain := hcv ▸ hva ▸ hw.vals_domain
-    vals_true_iff := hte ▸ hcv ▸ hva ▸ htr ▸ hw.vals_true_iff
-    vals_false_iff := hte ▸ hcv ▸ hva ▸ htr ▸ hw.vals_false_iff
-    lvl_zero := hte ▸ hlv ▸ htr ▸ hw.lvl_zero, level0_sound := hte ▸ htr ▸ hw.level0_sound
+    vals_neg_iff := hcv ▸ hva ▸ hw.vals_neg_iff
+    trail_vals_true := hte ▸ htr ▸ hva ▸ hw.trail_vals_true
+    vals_lvl_zero := hcv ▸ hva ▸ hlv ▸ hw.vals_lvl_zero
+    vals_level0_sound := hcv ▸ hva ▸ hw.vals_level0_sound
     trail_pos_inv := hte ▸ htp ▸ htr ▸ hw.trail_pos_inv
-    level0_rsn_none := hte ▸ hrs ▸ htr ▸ hw.level0_rsn_none
+    vals_level0_rsn_none := hcv ▸ hva ▸ hrs ▸ hw.vals_level0_rsn_none
     srch_ok := hsrch }
 
 public theorem coreWitness_preserve_level0_watches {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -216,12 +231,11 @@ public theorem coreWitness_preserve_level0_watches {F0 : CNF Nat} {F_cur : List 
       (arenaClauseRefs vs'.arena h'.arena_len.toNat) vs'.arena)
     (hvals : vs'.values = vs.values) (hlev : vs'.level = vs.level)
     (hrsn : vs'.reason = vs.reason) (htrl : vs'.trail = vs.trail)
-    (htpos : vs'.trail_pos = vs.trail_pos) (hftr : vs'.frame_trail = vs.frame_trail)
+    (htpos : vs'.trail_pos = vs.trail_pos) (_hftr : vs'.frame_trail = vs.frame_trail)
     (hte : h'.trail_end = h.trail_end) (hcl0_in : h.cur_level = 0#64) :
     CoreWitnessInv F0 F_cur h' vs' :=
   (level0Witness_congr (hw.toLevel0 hcl0_in) hcl0 hcv hte hinc har_cl hwat hsrch
-    hvals hlev hrsn htrl htpos).toCore
-    (by rw [hftr, hte]; exact hw.frame_trail_lt 0 (Nat.zero_le _))
+    hvals hlev hrsn htrl htpos).toCore0
 
 public theorem coreWitness_lvl0_of_trail {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h' : FullHdr} {vs1 vs2 : ArrVals} (tok : Spec.Clause.ClauseTrailOk F0 F_cur h' vs1)
@@ -233,31 +247,187 @@ public theorem coreWitness_lvl0_of_trail {F0 : CNF Nat} {F_cur : List (List Nat)
       (arenaClauseRefs vs2.arena h'.arena_len.toNat) vs2.arena)
     (hva : vs2.values = vs1.values) (hlv : vs2.level = vs1.level) (hrs : vs2.reason = vs1.reason)
     (htr : vs2.trail = vs1.trail) (htp : vs2.trail_pos = vs1.trail_pos)
-    (hft : vs2.frame_trail = vs1.frame_trail) : CoreWitnessInv F0 F_cur h' vs2 := by
+    (_hft : vs2.frame_trail = vs1.frame_trail) : CoreWitnessInv F0 F_cur h' vs2 := by
   have hcl0_nat : h'.cur_level.toNat = 0 := by rw [hcl0]; rfl
   have hl0 : Level0WitnessInv F0 F_cur h' vs2 :=
     { cur_level_zero := hcl0, ext_sound := tok.ext_sound
       inconsistent_sound := tok.inconsistent_sound, arena := har_cl, watches := hwat
       trail_lits_lt := htr ▸ tok.trail_lits_lt, trail_vars_nodup := htr ▸ tok.trail_vars_nodup
-      vals_domain := hva ▸ tok.vals_domain, vals_true_iff := hva ▸ htr ▸ tok.vals_true_iff
-      vals_false_iff := hva ▸ htr ▸ tok.vals_false_iff
-      lvl_zero := fun i hi => by rw [htr, hlv]; exact Nat.le_zero.mp (hcl0_nat ▸ tok.lvl_le i hi)
-      level0_sound := fun i hi => by
-        rw [htr]; exact tok.level0_sound i hi (Nat.le_zero.mp (hcl0_nat ▸ tok.lvl_le i hi))
+      vals_domain := hva ▸ tok.vals_domain, vals_neg_iff := hva ▸ tok.vals_neg_iff
+      trail_vals_true := htr ▸ hva ▸ tok.trail_vals_true
+      vals_lvl_zero := fun l hl h1 => by
+        rw [hlv]; exact Nat.le_zero.mp (hcl0_nat ▸ tok.vals_lvl_le l hl (hva ▸ h1))
+      vals_level0_sound := fun l hl h1 =>
+        tok.vals_level0_sound l hl (hva ▸ h1) (Nat.le_zero.mp (hcl0_nat ▸ tok.vals_lvl_le l hl (hva ▸ h1)))
       trail_pos_inv := htp ▸ htr ▸ tok.trail_pos_inv
-      level0_rsn_none := fun i hi => by
-        rw [hrs, htr]
-        exact tok.level0_rsn_none i hi (Nat.le_zero.mp (hcl0_nat ▸ tok.lvl_le i hi))
+      vals_level0_rsn_none := fun l hl h1 => by
+        rw [hrs]; exact tok.vals_level0_rsn_none l hl (hva ▸ h1) (Nat.le_zero.mp (hcl0_nat ▸ tok.vals_lvl_le l hl (hva ▸ h1)))
       srch_ok := hsrch }
-  exact hl0.toCore (by rw [hft]; exact tok.frame_trail_lt 0 (Nat.zero_le _))
+  exact hl0.toCore0
 
 /-! ## 2. Shared Parametrized Callee Bridges (`assignAtLevel`, `defrag`, `backtrack`, `assignUnit`)
 -/
+
+public theorem assignAtLevel_deact_core_le {as : List ArrayFieldTag}
+    (hnd : as.Nodup) (hsub : assignDeactArrs ⊆ as)
+    {hp : BitVec 64} {lit rsn alvl : BitVec 32} {m : Mem 64}
+    {Q : Post []} {X : XPost} {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop}
+    (hmv : h.max_vars.toNat < 2 ^ 31) (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat)
+    (hl : ArrLensOk h as vs) (hm : (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ R) m)
+    (hnoop : (h.cur_vars.toNat ≤ lit.toNat / 2 ∨ h.max_vars.toNat ≤ h.trail_end.toNat ∨
+      vs.values[lit.toNat]?.getD 0#8 ≠ 0#8) → Q () m)
+    (hact : ¬ (h.cur_vars.toNat ≤ lit.toNat / 2 ∨ h.max_vars.toNat ≤ h.trail_end.toNat ∨
+        vs.values[lit.toNat]?.getD 0#8 ≠ 0#8) →
+      ∀ flags' unass' qsi' qss' qf' ql' hl' qp' qn' hp' ps' phases' m',
+        flags'.length = h.max_vars.toNat → phases'.length = h.max_vars.toNat →
+        qp'.length = h.max_vars.toNat → qn'.length = h.max_vars.toNat →
+        hp'.length = h.max_vars.toNat → ps'.length = h.max_vars.toNat →
+        (alvl ≠ 0#32 →
+          qsi' = h.q_search_idx ∧ qss' = h.q_search_stamp ∧ qf' = h.q_first ∧
+          ql' = h.q_last ∧ hl' = h.heap_len ∧ qp' = vs.q_prev ∧ qn' = vs.q_next ∧
+          hp' = vs.heap ∧ ps' = vs.pos) →
+        let h' := (((((((h.set_trail_end (h.trail_end + 1#64)).set_unassigned
+          unass').set_unflushed (if alvl = 0#32 then h.unflushed + 1#64 else h.unflushed)).set_q_search_idx
+          qsi').set_q_search_stamp qss').set_q_first qf').set_q_last ql').set_heap_len hl'
+        let vs' : ArrVals :=
+          { vs with
+            values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
+            flags := flags', level := vs.level.set (lit.toNat / 2) alvl
+            reason := vs.reason.set (lit.toNat / 2) (if alvl = 0#32 then 0xFFFFFFFF#32 else rsn)
+            trail := vs.trail.set h.trail_end.toNat lit
+            trail_pos := vs.trail_pos.set (lit.toNat / 2) (BitVec.ofNat 32 h.trail_end.toNat)
+            phases := phases', q_prev := qp', q_next := qn', heap := hp', pos := ps' }
+        (Eq (h'.At hp) ⋆ ArrSet h' as vs' ⋆ R) m' → Q () m') :
+    Spec.Backtrack.assignAtLevelSpec (hp, lit, rsn, alvl, ()) m Q X := by
+  have hok : Spec.Backtrack.AssignOk h vs.values vs.phases vs.flags vs.level
+      vs.reason vs.trail vs.trail_pos :=
+    { cur_vars_le := hcv, max_vars_lt := hmv
+      vals_len := arrLen_ge hl .values (hsub (by decide)) (Nat.mul_le_mul_left 2 hcv)
+      ph_len := arrLen_ge hl .phases (hsub (by decide)) hcv
+      fl_len := arrLen_ge hl .flags (hsub (by decide)) hcv
+      lvl_len := arrLen_ge hl .level (hsub (by decide)) hcv
+      rsns_len := arrLen_ge hl .reason (hsub (by decide)) hcv
+      tpos_len := arrLen_ge hl .trail_pos (hsub (by decide)) hcv
+      trl_len := arrLen_ge hl .trail (hsub (by decide)) (Nat.le_refl _) }
+  by_cases hif : h.cur_vars.toNat ≤ lit.toNat / 2 ∨ h.max_vars.toNat ≤ h.trail_end.toNat ∨
+      vs.values[lit.toNat]?.getD 0#8 ≠ 0#8
+  · have hsub7 : assignArrs ⊆ as := fun a ha => hsub ((by decide : assignArrs ⊆ assignDeactArrs) ha)
+    have hm0 := arrSet_carve_mem hsub7 hnd assignArrs_nodup hp h vs hm
+    rw [← assignMem_eq_arrSet] at hm0
+    refine ⟨h, vs.values, vs.phases, vs.flags, vs.level, vs.reason, vs.trail, vs.trail_pos,
+      ArrSet h (as.filter (· ∉ assignArrs)) vs ⋆ R, hok, ?_⟩
+    have hcond : h.cur_vars.toNat ≤ lit.toNat / 2 ∨ h.max_vars.toNat ≤ h.trail_end.toNat ∨
+        vs.values[lit.toNat]?.getD 0#8 ≠ 0#8 ∨ alvl ≠ 0#32 := by
+      rcases hif with h1 | h2 | h3
+      · exact Or.inl h1
+      · exact Or.inr (Or.inl h2)
+      · exact Or.inr (Or.inr (Or.inl h3))
+    simp only [hcond, hif, ↓reduceIte]
+    exact ⟨hm0, hnoop hif⟩
+  · by_cases hal : alvl = 0#32
+    · have hm0 := arrSet_carve_mem hsub hnd assignDeactArrs_nodup hp h vs hm
+      rw [← assignDeactMem_eq_arrSet] at hm0
+      have hnot : ¬ (h.cur_vars.toNat ≤ lit.toNat / 2 ∨ h.max_vars.toNat ≤ h.trail_end.toNat ∨
+          vs.values[lit.toNat]?.getD 0#8 ≠ 0#8 ∨ alvl ≠ 0#32) := by simp [hif, hal]
+      refine ⟨h, vs.values, vs.phases, vs.flags, vs.level, vs.reason, vs.trail, vs.trail_pos,
+        ArrSet h (as.filter (· ∉ assignDeactArrs)) vs ⋆ R, hok, ?_⟩
+      simp only [hnot, ↓reduceIte]
+      refine ⟨vs.q_prev, vs.q_next, vs.q_stamp, vs.heap, vs.pos, vs.score,
+        ⟨arrLen_ge hl .q_prev (hsub (by decide)) hcv,
+         arrLen_ge hl .q_next (hsub (by decide)) hcv,
+         arrLen_ge hl .q_stamp (hsub (by decide)) hcv,
+         arrLen_ge hl .heap (hsub (by decide)) hcv,
+         arrLen_ge hl .pos (hsub (by decide)) hcv,
+         arrLen_ge hl .score (hsub (by decide)) hcv⟩, hm0, ?_⟩
+      intro unass' qsi' qss' qf' ql' hl' fl' qp' qn' hp' ps' m' hfl' hqp' hqn' hhp' hps' hm'
+      dsimp only [Spec.Backtrack.assignPostLvl0Mem] at hm'
+      let v := lit.toNat / 2
+      let ph' := if h.probing = 0#64 then
+        vs.phases.set v (if (lit &&& 1#32) ≠ 0#32 then 0xFF#8 else 1#8) else vs.phases
+      let h' := Spec.Backtrack.assignHdrLvl0Set h unass' qsi' qss' qf' ql' hl'
+      let vs' : ArrVals :=
+        { vs with
+          values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
+          flags := fl', level := vs.level.set v alvl
+          reason := vs.reason.set v 0xFFFFFFFF#32
+          trail := vs.trail.set h.trail_end.toNat lit
+          trail_pos := vs.trail_pos.set v (BitVec.ofNat 32 h.trail_end.toNat)
+          phases := ph', q_prev := qp', q_next := qn', heap := hp', pos := ps' }
+      have hm1 : ((Eq (h'.At hp) ⋆ ArrSet h' assignDeactArrs vs') ⋆
+          (ArrSet h (as.filter (· ∉ assignDeactArrs)) vs ⋆ R)) m' := by
+        rw [← assignDeactMem_eq_arrSet]
+        simpa only [h', vs', hal, v, ph'] using hm'
+      have hm2 := arrSet_merge_eq hsub hnd assignDeactArrs_nodup hp (h := h) (h' := h') rfl
+        (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha) hm1
+      have hph_len : ph'.length = h.max_vars.toNat := by
+        by_cases hpr : h.probing = 0#64
+        · simp only [ph', hpr, ↓reduceIte, List.length_set]; exact hl .phases (hsub (by decide))
+        · simp only [ph', hpr, ↓reduceIte]; exact hl .phases (hsub (by decide))
+      have hcfg_fl : fl'.length = h.max_vars.toNat := hfl'.trans (hl .flags (hsub (by decide)))
+      have hcfg_qp : qp'.length = h.max_vars.toNat := hqp'.trans (hl .q_prev (hsub (by decide)))
+      have hcfg_qn : qn'.length = h.max_vars.toNat := hqn'.trans (hl .q_next (hsub (by decide)))
+      have hcfg_hp : hp'.length = h.max_vars.toNat := hhp'.trans (hl .heap (hsub (by decide)))
+      have hcfg_ps : ps'.length = h.max_vars.toNat := hps'.trans (hl .pos (hsub (by decide)))
+      have hh' : h' = (((((((h.set_trail_end (h.trail_end + 1#64)).set_unassigned
+          unass').set_unflushed (h.unflushed + 1#64)).set_q_search_idx
+          qsi').set_q_search_stamp qss').set_q_first qf').set_q_last ql').set_heap_len hl' := by
+        cases h; rfl
+      have hact' := hact hif fl' unass' qsi' qss' qf' ql' hl' qp' qn' hp' ps' ph' m'
+        hcfg_fl hph_len hcfg_qp hcfg_qn hcfg_hp hcfg_ps (fun hnz => absurd hal hnz)
+      simp only [hal, ↓reduceIte] at hact'
+      rw [← hh'] at hact'
+      exact hact' (by simpa only [vs', v, hal] using hm2)
+    · have hsub7 : assignArrs ⊆ as := fun a ha => hsub ((by decide : assignArrs ⊆ assignDeactArrs) ha)
+      have hm0 := arrSet_carve_mem hsub7 hnd assignArrs_nodup hp h vs hm
+      rw [← assignMem_eq_arrSet] at hm0
+      refine ⟨h, vs.values, vs.phases, vs.flags, vs.level, vs.reason, vs.trail, vs.trail_pos,
+        ArrSet h (as.filter (· ∉ assignArrs)) vs ⋆ R, hok, ?_⟩
+      simp only [hif, hal, ne_eq, not_false_eq_true, or_true, ↓reduceIte]
+      refine ⟨hm0, fun m' hm' => ?_⟩
+      dsimp only [Spec.Backtrack.assignPostMem, Spec.Backtrack.assignHdrSet] at hm'
+      let v := lit.toNat / 2
+      let unass' := if (vs.flags[v]?.getD 0#32 &&& 1#32) ≠ 0#32 ∧ 0 < h.unassigned.toNat then
+          h.unassigned - 1#64 else h.unassigned
+      let ph' := if h.probing = 0#64 then
+          vs.phases.set v (if (lit &&& 1#32) ≠ 0#32 then 0xFF#8 else 1#8) else vs.phases
+      let h' := ((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed
+        h.unflushed
+      let vs' : ArrVals :=
+        { vs with
+          values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
+          flags := vs.flags, level := vs.level.set v alvl, reason := vs.reason.set v rsn
+          trail := vs.trail.set h.trail_end.toNat lit
+          trail_pos := vs.trail_pos.set v (BitVec.ofNat 32 h.trail_end.toNat), phases := ph' }
+      have hm1 : ((Eq (h'.At hp) ⋆ ArrSet h' assignArrs vs') ⋆
+          (ArrSet h (as.filter (· ∉ assignArrs)) vs ⋆ R)) m' := by
+        rw [← assignMem_eq_arrSet hp h' vs']
+        simpa only [h', vs', unass', ph', v, hal, ↓reduceIte] using hm'
+      have hm2 := arrSet_merge_eq hsub7 hnd assignArrs_nodup hp (h := h) (h' := h') rfl
+        (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha) hm1
+      have hfl_len : vs.flags.length = h.max_vars.toNat := hl .flags (hsub (by decide))
+      have hph_len : ph'.length = h.max_vars.toNat := by
+        by_cases hpr : h.probing = 0#64
+        · simp only [ph', hpr, ↓reduceIte, List.length_set]; exact hl .phases (hsub (by decide))
+        · simp only [ph', hpr, ↓reduceIte]; exact hl .phases (hsub (by decide))
+      have hh' : (((((((h.set_trail_end (h.trail_end + 1#64)).set_unassigned
+          unass').set_unflushed h.unflushed).set_q_search_idx
+          h.q_search_idx).set_q_search_stamp h.q_search_stamp).set_q_first h.q_first).set_q_last
+          h.q_last).set_heap_len h.heap_len = h' := by
+        cases h; rfl
+      have hact' := hact hif vs.flags unass' h.q_search_idx h.q_search_stamp h.q_first h.q_last
+        h.heap_len vs.q_prev vs.q_next vs.heap vs.pos ph' m' hfl_len hph_len
+        (hl .q_prev (hsub (by decide))) (hl .q_next (hsub (by decide)))
+        (hl .heap (hsub (by decide))) (hl .pos (hsub (by decide)))
+        (fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+      simp only [hal, ↓reduceIte] at hact'
+      rw [hh'] at hact'
+      exact hact' hm2
 
 public theorem assignAtLevel_core_le {as : List ArrayFieldTag}
     (hnd : as.Nodup) (hsub : assignArrs ⊆ as)
     {hp : BitVec 64} {lit rsn alvl : BitVec 32} {m : Mem 64}
     {Q : Post []} {X : XPost} {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop}
+    (hal : alvl ≠ 0#32)
     (hmv : h.max_vars.toNat < 2 ^ 31) (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat)
     (hl : ArrLensOk h as vs) (hm : (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ R) m)
     (hnoop : (h.cur_vars.toNat ≤ lit.toNat / 2 ∨ h.max_vars.toNat ≤ h.trail_end.toNat ∨
@@ -289,11 +459,19 @@ public theorem assignAtLevel_core_le {as : List ArrayFieldTag}
       lvl_len := arrLen_ge hl .level (hsub (by decide)) hcv
       rsns_len := arrLen_ge hl .reason (hsub (by decide)) hcv
       tpos_len := arrLen_ge hl .trail_pos (hsub (by decide)) hcv
-      trl_len := arrLen_ge hl .trail (hsub (by decide)) (Nat.le_refl _) }, hm0, ?_⟩
+      trl_len := arrLen_ge hl .trail (hsub (by decide)) (Nat.le_refl _) }, ?_⟩
   by_cases hif : h.cur_vars.toNat ≤ lit.toNat / 2 ∨ h.max_vars.toNat ≤ h.trail_end.toNat ∨
       vs.values[lit.toNat]?.getD 0#8 ≠ 0#8
-  · simp only [hif, ↓reduceIte]; exact hnoop hif
-  · simp only [hif, ↓reduceIte]; intro m' hm'
+  · have hcond : h.cur_vars.toNat ≤ lit.toNat / 2 ∨ h.max_vars.toNat ≤ h.trail_end.toNat ∨
+        vs.values[lit.toNat]?.getD 0#8 ≠ 0#8 ∨ alvl ≠ 0#32 := by
+      rcases hif with h1 | h2 | h3
+      · exact Or.inl h1
+      · exact Or.inr (Or.inl h2)
+      · exact Or.inr (Or.inr (Or.inl h3))
+    simp only [hcond, hif, ↓reduceIte]
+    exact ⟨hm0, hnoop hif⟩
+  · simp only [hif, hal, ne_eq, not_false_eq_true, or_true, ↓reduceIte]
+    refine ⟨hm0, fun m' hm' => ?_⟩
     dsimp only [Spec.Backtrack.assignPostMem, Spec.Backtrack.assignHdrSet] at hm'
     let v := lit.toNat / 2
     let unass' := if (vs.flags[v]?.getD 0#32 &&& 1#32) ≠ 0#32 ∧ 0 < h.unassigned.toNat then

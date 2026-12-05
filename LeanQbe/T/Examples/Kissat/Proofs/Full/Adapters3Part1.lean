@@ -59,14 +59,16 @@ public theorem parse_assignAtLevel_le :
     Proofs.Parse.assignAtLevelSpec.Le Spec.Backtrack.assignAtLevelSpec := by
   rintro ⟨hp, lit, rsn, alvl, ⟨⟩⟩ m Q X ⟨h, vs, R, hb, hl, hm, hQ⟩
   dsimp only [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame] at hm
-  refine assignAtLevel_core_le (as := Spec.Parse.parseClauseArrs) (R := R) (by decide) (by decide)
-    (dimacs2_lt_i31 hb.dense.max_vars_lt) hb.dense.cur_vars_le hl (sep_norm hm)
+  refine assignAtLevel_deact_core_le (as := Spec.Parse.parseClauseArrs) (R := R) (by decide)
+    (by decide) (dimacs2_lt_i31 hb.dense.max_vars_lt) hb.dense.cur_vars_le hl (sep_norm hm)
     (fun hif => by simpa only [hif, ↓reduceIte] using hQ) ?_
-  intro hnot fl' ph' unass' m' hfl_len hph_len hm'
+  intro hnot flags' unass' qsi' qss' qf' ql' hl' qp' qn' hp' ps' phases' m'
+    hfl' hph' hqp' hqn' hhp' hps' hnz h' vs' hm'
   simp only [hnot, ↓reduceIte] at hQ
-  exact hQ fl' unass' ph' m' hfl_len hph_len (sep_norm hm' (by
-    simp only [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame, sep_emp, sep_assoc]
-    try ac_rfl))
+  exact hQ flags' unass' qsi' qss' qf' ql' hl' qp' qn' hp' ps' phases' m'
+    hfl' hph' hqp' hqn' hhp' hps' hnz (sep_norm hm' (by
+      simp only [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame, sep_emp, sep_assoc]
+      try ac_rfl))
 
 public theorem parse_newClause_le :
     Proofs.Parse.newClauseSpec.Le Spec.Clause.newClauseSpec := by
@@ -115,7 +117,7 @@ public theorem parse_newClause_le :
       let vs' : ArrVals :=
         { vs with
           flags := vs_nc'.flags, watch_vec := vs_nc'.watch_vec
-          watch_stk := vs_nc'.watch_stk, wsort := vs_nc'.wsort }
+          watch_stk := vs_nc'.watch_stk, wsort := vs_nc'.wsort, glue_used := vs_nc'.glue_used }
       have hmeq : ∀ a ∈ Spec.Clause.newClauseArrs, vs' a = vs_nc' a := fun a ha => by
         cases a <;> first
           | exact absurd ha (by decide) | rfl | exact har_eq.symm | exact htmp_eq.symm
@@ -142,26 +144,27 @@ public theorem parse_newClause_le :
       have hdw_out : DenseWatchLargeOk h'
           { vs with
             flags := vs_nc'.flags, watch_vec := vs_nc'.watch_vec
-            watch_stk := vs_nc'.watch_stk, wsort := vs_nc'.wsort } := fun hdm' l hl_lt => by
+            watch_stk := vs_nc'.watch_stk, wsort := vs_nc'.wsort
+            glue_used := vs_nc'.glue_used } := fun hdm' l hl_lt => by
         dsimp only; rw [← har_eq]; exact hdw' hdm' l hl_lt
-      exact hQ r vs_nc'.flags vs_nc'.watch_vec vs_nc'.watch_stk wlen' wu' nb' vs_nc'.wsort m'
-        hret (mkPb h' rfl rfl rfl rfl hb.dense.arena_len_le hwl_le' rfl rfl rfl) hl' hcw' hdw_out
+      exact hQ r vs_nc'.flags vs_nc'.watch_vec vs_nc'.watch_stk wlen' wu' nb' vs_nc'.wsort
+        vs_nc'.glue_used m' hret
+        (mkPb h' rfl rfl rfl rfl hb.dense.arena_len_le hwl_le' rfl rfl rfl) hl' hcw' hdw_out
         (sep_norm hm2 (by
           simp only [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame, sep_emp, sep_assoc]
           try ac_rfl))
     · simp only [heq2, ↓reduceIte] at hQ ⊢
       intro r alen' wlen' wu' fred' ni' nr' vs_nc' m' hpost hm'
-      have hret := hpost.ret; have hok' := hpost.ok; have hfl_eq := hpost.flags_eq
+      have hret := hpost.ret; have hok' := hpost.ok
       have htmp_eq := hpost.tmp_eq; have href_pres := hpost.old_refs
       have hnd_pres := hpost.nodup_pres; have hnew := hpost.on_ok
       let h' := Spec.Clause.newClauseLargeHdr h alen' wlen' wu' fred' ni' nr'
       let vs' : ArrVals :=
         { vs with
-          arena := vs_nc'.arena, watch_vec := vs_nc'.watch_vec
-          watch_stk := vs_nc'.watch_stk, wsort := vs_nc'.wsort }
+          flags := vs_nc'.flags, arena := vs_nc'.arena, watch_vec := vs_nc'.watch_vec
+          watch_stk := vs_nc'.watch_stk, wsort := vs_nc'.wsort, glue_used := vs_nc'.glue_used }
       have hmeq : ∀ a ∈ Spec.Clause.newClauseArrs, vs' a = vs_nc' a := fun a ha => by
-        cases a <;> first
-          | exact absurd ha (by decide) | rfl | exact hfl_eq.symm | exact htmp_eq.symm
+        cases a <;> first | exact absurd ha (by decide) | rfl | exact htmp_eq.symm
       have hm1 : ((Eq (h'.At hp) ⋆ ArrSet h' Spec.Clause.newClauseArrs vs') ⋆
           (ArrSet h (Spec.Parse.parseClauseArrs.filter (· ∉ Spec.Clause.newClauseArrs)) vs ⋆
             R)) m' := by rw [ArrSet.congr_vals hmeq]; exact sep_norm hm'
@@ -180,8 +183,9 @@ public theorem parse_newClause_le :
               simp only [show h'.dense_mode = 0#64 from hdm, ↓reduceIte]
               dsimp only [vs']; exact hwat_nc)
           hsrch' rfl rfl rfl rfl rfl rfl rfl hl0
-      exact hQ r vs_nc'.arena alen' vs_nc'.watch_vec vs_nc'.watch_stk wlen' wu' fred' ni' nr'
-        vs_nc'.wsort m' hret (mkPb h' rfl rfl rfl rfl hal_le' hwl_le' rfl rfl rfl) hl' hcw' hdw'
+      exact hQ r vs_nc'.flags vs_nc'.arena alen' vs_nc'.watch_vec vs_nc'.watch_stk wlen' wu'
+        fred' ni' nr' vs_nc'.wsort vs_nc'.glue_used m' hret
+        (mkPb h' rfl rfl rfl rfl hal_le' hwl_le' rfl rfl rfl) hl' hcw' hdw'
         (fun ref href => (href_pres ref href).1) hnd_pres hnew
         (sep_norm hm2 (by
           simp only [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame, sep_emp, sep_assoc]
@@ -254,28 +258,22 @@ public theorem compact_defragVectors_le :
 public theorem compact_rewatch_le :
     Proofs.Compact.compactRewatchSpec.Le Spec.Collect.rewatchArenaSpec := by
   rintro ⟨hp, dst, ⟨⟩⟩ m Q X
-    ⟨h, F0, F_cur, vs, R, hb, hl, hcw, hnd, hdm, hl0, hdst, hnil, hgarb, hm, hQ⟩
+    ⟨h, F_cur, vs, R, hwb, hl, hdst, hdm, hnd, hsrch, hdwl, hnil, har, hwat, hgarb, hm, hQ⟩
   have hsub : Spec.Collect.collectRewatchArrs ⊆ Spec.Compact.compactArrs := by decide
   have hnd_as : Spec.Compact.compactArrs.Nodup := by decide
   have hnd_sub : Spec.Collect.collectRewatchArrs.Nodup := by decide
   dsimp only [Proofs.Compact.compactEmpFrame] at hm
   have hm0 := arrSet_carve_mem hsub hnd_as hnd_sub hp h vs
     (sep_norm (Q := Eq (h.At hp) ⋆ ArrSet h Spec.Compact.compactArrs vs ⋆ R) hm)
-  have hwat : WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
-      vs.arena vs.watch_vec vs.watch_stk := by
-    have := hcw.watches; rw [hdm] at this; exact this
-  have hdwl : DenseWatchLargeOk h vs := fun _ l hl => by
-    rw [hnil l hl]; exact ⟨List.nodup_nil, fun _ hmem => absurd hmem (List.not_mem_nil)⟩
   have hg' : ∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
       arenaClauseGarb vs.arena r = false ∧ arenaHdr vs.arena r &&& 8388608#32 = 0#32 := fun r hr =>
-    ⟨by unfold arenaClauseGarb; simp [(hgarb r hr).1], (hgarb r hr).2⟩
+    ⟨(hgarb r hr).1, (hgarb r hr).2⟩
   refine ⟨h, F_cur, vs,
     ArrSet h (Spec.Compact.compactArrs.filter (· ∉ Spec.Collect.collectRewatchArrs)) vs ⋆ R,
-    ⟨watchHdrBounds_of_dense hb.dense, hb.dense.arena_cap_lt, hb.dense.arena_len_le⟩,
-    arrLensOk_sub hsub hl, hdst, hdm, hnd, hcw.srch_ok, hdwl, hnil, hcw.arena, hwat, hg',
+    hwb, arrLensOk_sub hsub hl, hdst, hdm, hnd, hsrch, hdwl, hnil, har, hwat, hg',
     by simpa only [sep_assoc] using hm0, ?_⟩
   intro ok ar' wvec' wstk' wsort' wlen' wu' oom' m' h'_def vs'_def hwb' hl' har' hwat' hperm
-    _ hsrch' hdwl' ho0 ho1 hm'
+    hhdr_eq hsrch' hdwl' ho0 ho1 hm'
   let h' := Spec.Collect.collectRewatchHdr h wlen' wu' oom'
   let vs' : ArrVals :=
     { vs with arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
@@ -289,18 +287,11 @@ public theorem compact_rewatch_le :
     rw [ArrSet.congr_vals hm_eq]; exact sep_cast hm' (by ac_rfl)
   have hm2 := arrSet_merge_eq hsub hnd_as hnd_sub hp (h := h) (h' := h') rfl
     (fun a ha => by cases a <;> first | exact absurd (by decide) ha | rfl) hm1
-  have hb' : Spec.Compact.CompactHdrBounds h' :=
-    ⟨denseHdrBounds_of_cfg_len (h := h) rfl hb.dense hb.dense.trail_end_le hb.dense.propagated_le
-      rfl hb.dense.arena_len_le hwb'.hdr.wlen_le,
-     hb.extend_cap_lt, hb.extend_len_le, hb.delayed_cap_lt⟩
   have hl_out := arrLensOk_patch (as := Spec.Compact.compactArrs) (h := h) (h' := h') rfl
     (fun a ha => by rw [hm_eq a ha]; exact hl' a ha) hl
   rw [patchArr_eq (fun a ha => by cases a <;> first | exact absurd (by decide) ha | rfl)] at hl_out
-  have hcw' : CoreWitnessInv F0 F_cur h' vs' := coreWitness_preserve_level0_watches hcw hl0 hdm
-    rfl rfl har' (by have hdm' : h'.dense_mode = 0#64 := hdm; rw [hdm']; exact hwat')
-    hsrch' rfl rfl rfl rfl rfl rfl rfl hl0
-  exact hQ ok wlen' wu' oom' ar' wvec' wstk' wsort' m' hb' hl_out hcw' hdwl'
-    (arenaVarsNodup_of_perm hperm) hperm.1 ho0 ho1
+  exact hQ ok ar' wvec' wstk' wsort' wlen' wu' oom' m' hwb' hl_out har' hwat' hperm hhdr_eq
+    hsrch' hdwl' ho0 ho1
     (sep_norm hm2 (by simp only [Proofs.Compact.compactEmpFrame, sep_emp, sep_assoc]; try ac_rfl))
 
 /-! ## 5. `Reduce` Adapters -/
@@ -408,9 +399,11 @@ public theorem reduce_sparseCollect_le :
     cases a <;> first
       | exact absurd ha (by decide) | exact hl.values_len | exact hl.flags_len
       | exact hl.level_len | exact hl.reason_len | exact hl.trail_len | exact hl.trail_pos_len
-      | exact hl.watch_vec_len | exact hl.arena_len_arr | exact hl.watch_stk_len
-      | exact hl.phases_len | exact hl.wsort_len | exact hl.last_learned_len
-      | exact hl.scratch_buf_len
+      | exact hl.frame_trail_len | exact hl.watch_vec_len | exact hl.arena_len_arr
+      | exact hl.watch_stk_len | exact hl.phases_len | exact hl.phases_target_len
+      | exact hl.phases_best_len | exact hl.heap_len_arr | exact hl.pos_len
+      | exact hl.q_prev_len | exact hl.q_next_len | exact hl.q_stamp_len | exact hl.wsort_len
+      | exact hl.score_len | exact hl.last_learned_len | exact hl.scratch_buf_len
   have hcw := Proofs.Search.reduceCore_to_coreWitness hrc
   have hdw := Proofs.Search.reduceCore_to_denseWatchLargeOk hrc
   have hnd := Proofs.Search.reduceArenaNodup_to_dense hrc.arena_nodup
@@ -423,9 +416,9 @@ public theorem reduce_sparseCollect_le :
   refine ⟨h, F0, F_cur, vs, R, hdb, hl.scratch_cap_lt, hlen,
     ⟨h.dense_mode, h.oom, fun _ => ⟨hrc.dense_zero, rfl⟩, by cases h; exact hcw⟩,
     fun _ => hdw, hnd, hrc.dense_zero, hmk, hm_pre, ?_⟩
-  intro r unass' unfl' te' alen' wlen' wu' fred' ni' nr' nb' oom' vs' m' h'
-    hb' hlen' hun_c hret hll' hcw' hdw' hnd' hte_le h01 hpos_c h1 h2 h3 hm'
-  have hcf : h.CfgEq h' := rfl
+  intro r h' vs' m' hfr hb' hlen' hun_c hret hll' hcw' hdw' hnd' _hgarb' _h0garb
+    hcl_le h01 hpos_c _hte_le h1 h2 h3 hm'
+  have hcf : h.CfgEq h' := hfr.cfg
   have hdc : h'.delayed_cap = h.delayed_cap := congrArg FullHdrCfg.delayed_cap hcf
   have hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hcf
   have hsl' : Proofs.Reduce.SparseCollectLengthsOk h' vs' :=
@@ -436,20 +429,27 @@ public theorem reduce_sparseCollect_le :
       values_len := hlen' .values (by decide), flags_len := hlen' .flags (by decide)
       level_len := hlen' .level (by decide), reason_len := hlen' .reason (by decide)
       trail_len := hlen' .trail (by decide), trail_pos_len := hlen' .trail_pos (by decide)
+      frame_trail_len := hlen' .frame_trail (by decide)
       watch_vec_len := hlen' .watch_vec (by decide), arena_len_arr := hlen' .arena (by decide)
       watch_stk_len := hlen' .watch_stk (by decide), phases_len := hlen' .phases (by decide)
+      phases_target_len := hlen' .phases_target (by decide)
+      phases_best_len := hlen' .phases_best (by decide)
+      q_prev_len := hlen' .q_prev (by decide), q_next_len := hlen' .q_next (by decide)
+      q_stamp_len := hlen' .q_stamp (by decide), heap_len_arr := hlen' .heap (by decide)
+      pos_len := hlen' .pos (by decide), score_len := hlen' .score (by decide)
       wsort_len := hlen' .wsort (by decide), last_learned_len := hlen' .last_learned (by decide)
       scratch_buf_len := hlen' .scratch_buf (by decide) }
   have hun' : ∀ a, a ∉ Proofs.Reduce.sparseCollectArrays → vs' a = vs a := fun a ha =>
     hun_c a (fun hc => ha (by cases a <;> first | exact absurd hc (by decide) | decide))
-  have hdm' : h'.dense_mode = 0#64 := hrc.dense_zero
+  have hdm' : h'.dense_mode = 0#64 := hfr.dense_mode.trans hrc.dense_zero
   have hrc' : Spec.Reduce.ReduceSparseCoreInvW F0 F_cur h' vs' :=
     Proofs.Search.coreWitnessInv_toReduceCore hcw' hdw' hdm' hnd' hll'
   have hm_out : (Eq (h'.At hp) ⋆ ArrSet h' Proofs.Reduce.sparseCollectArrays vs' ⋆ R) m' := by
     rw [reduce_sparseCollectArrs_eq]; exact hm'
   exact hQ r h' vs' m'
-    ⟨hcf, hsl', hun', hrc', hret, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-     h01, fun hp0 => let ⟨a, b, c, d, e, f, g, _⟩ := hpos_c hp0; ⟨a, b, c, d, e, f, g⟩,
+    ⟨hcf, hsl', hun', hrc', hret, hcl_le, hfr.cur_vars, hfr.fuel, hfr.tmp_len, hfr.probing,
+     hfr.min_clr_len, hfr.extend_len, h01,
+     fun hp0 => let ⟨a, b, c, d, e, f, g, h_, _⟩ := hpos_c hp0; ⟨c, a, b, d, e, f, g, h_⟩,
      h1, h2, h3⟩ hm_out
 
 /-! ## 6. `Lucky` Adapters -/
@@ -468,8 +468,9 @@ private theorem luckyLengthsOk_arrLensOk {h : FullHdr} {vs : ArrVals}
     | exact hb.heap_len_arr | exact hb.pos_len | exact hb.shrink_stk_len | exact hb.q_prev_len
     | exact hb.q_next_len | exact hb.q_stamp_len | exact hb.wsort_len | exact hb.work_stk1_len
     | exact hb.work_stk2_len | exact hb.tarjan_mark_len | exact hb.tarjan_reach_len
-    | exact hb.score_len | exact hb.last_learned_len | exact hb.delayed_len_arr
-    | exact hb.red_refs_len | exact hb.extend_stk_len | exact hb.scratch_buf_len
+    | exact hb.score_len | exact hb.glue_used_len | exact hb.last_learned_len
+    | exact hb.delayed_len_arr | exact hb.red_refs_len | exact hb.extend_stk_len
+    | exact hb.scratch_buf_len
 
 private theorem luckyLengthsOk_of_arrLensOk {h h' : FullHdr} {vs vs' : ArrVals}
     (hc : h.CfgEq h') (hl0 : Spec.Lucky.LuckyLengthsOk h vs)
@@ -518,9 +519,9 @@ private theorem luckyLengthsOk_of_arrLensOk {h h' : FullHdr} {vs vs' : ArrVals}
       wsort_len := hl' .wsort (by decide), work_stk1_len := hl' .work_stk1 (by decide)
       work_stk2_len := hl' .work_stk2 (by decide), tarjan_mark_len := hl' .tarjan_mark (by decide)
       tarjan_reach_len := hl' .tarjan_reach (by decide), score_len := hl' .score (by decide)
-      last_learned_len := hl' .last_learned (by decide), delayed_len_arr := hl' .delayed (by decide)
-      red_refs_len := hl' .red_refs (by decide), extend_stk_len := hl' .extend_stk (by decide)
-      scratch_buf_len := hl' .scratch_buf (by decide) } (by rw [hext, hec]; exact hl0.extend_len_le)
+      glue_used_len := hl' .glue_used (by decide), last_learned_len := hl' .last_learned (by decide)
+      delayed_len_arr := hl' .delayed (by decide), red_refs_len := hl' .red_refs (by decide)
+      extend_stk_len := hl' .extend_stk (by decide), scratch_buf_len := hl' .scratch_buf (by decide) } (by rw [hext, hec]; exact hl0.extend_len_le)
 
 private theorem sublist_mem_absurd {α : Type} {x : α} {l1 l2 : List α}
     (hs : l1.Sublist l2) (hnx : x ∉ l2) {k : Nat} (hk : k < l1.length) (heq : l1[k] = x) : False :=
@@ -608,8 +609,9 @@ private theorem learnOtfs_toTrailInv {F0 : CNF Nat} {F_cur : List (List Nat)} {h
     (hte_len : h.trail_end.toNat ≤ vs.trail.length) :
     Spec.Backtrack.BacktrackTrailInv h vs.values vs.level vs.trail vs.trail_pos vs.frame_trail :=
   { trail_lits_lt := hw.trail_lits_lt, vals_domain := hw.vals_domain
-    vals_true_iff := hw.vals_true_iff, vals_false_iff := hw.vals_false_iff
-    lvl_le := hw.lvl_le, trail_pos_inv := hw.trail_pos_inv, frame_trail_lt := hw.frame_trail_lt
+    vals_neg_iff := hw.vals_neg_iff, trail_vals_true := hw.trail_vals_true
+    vals_pos_on_trail := hw.vals_pos_on_trail, vals_lvl_le := hw.vals_lvl_le
+    trail_pos_inv := hw.trail_pos_inv, frame_trail_lt := hw.frame_trail_lt
     frame_trail_mono := hw.frame_trail_mono, frame_trail_before_lt := hw.frame_trail_before_lt
     trail_vars_nodup := by
       rw [List.Nodup, List.pairwise_iff_getElem]; intro i j hi hj hij hbad
@@ -638,13 +640,14 @@ private theorem otfs_backtrack_to_reduceCore {F0 : CNF Nat} {F_cur : List (List 
       (Spec.Backtrack.backtrackHdrSet h ta' ba' hl' unass' qsi' qss' te' prop' target_lvl) vs' := by
   let h' := Spec.Backtrack.backtrackHdrSet h ta' ba' hl' unass' qsi' qss' te' prop' target_lvl
   have hbt_inv := learnOtfs_toTrailInv hw hte_len
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hinv⟩ := hbt
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hlvl_var, hrsn_var, hinv⟩ := hbt
   obtain ⟨hw_inv, hw_te, hw_trl, hw_vals, hw_lvl, hw_rsns⟩ := hinv hbt_inv
   have hw_inv' : Spec.Backtrack.BacktrackTrailInv h' vs'.values vs'.level vs'.trail vs'.trail_pos
       vs'.frame_trail :=
     { trail_lits_lt := hw_inv.trail_lits_lt, trail_vars_nodup := hw_inv.trail_vars_nodup
-      vals_domain := hw_inv.vals_domain, vals_true_iff := hw_inv.vals_true_iff
-      vals_false_iff := hw_inv.vals_false_iff, lvl_le := hw_inv.lvl_le
+      vals_domain := hw_inv.vals_domain, vals_neg_iff := hw_inv.vals_neg_iff
+      trail_vals_true := hw_inv.trail_vals_true
+      vals_pos_on_trail := hw_inv.vals_pos_on_trail, vals_lvl_le := hw_inv.vals_lvl_le
       trail_pos_inv := hw_inv.trail_pos_inv, frame_trail_lt := hftr ▸ hw_inv.frame_trail_lt
       frame_trail_mono := hftr ▸ hw_inv.frame_trail_mono
       frame_trail_before_lt := hftr ▸ hw_inv.frame_trail_before_lt }
@@ -680,7 +683,7 @@ private theorem otfs_backtrack_to_reduceCore {F0 : CNF Nat} {F_cur : List (List 
     intro i hi
     have hl_lt : (vs'.trail[i]?.getD 0#32).toNat < 2 * h.cur_vars.toNat :=
       hw_inv'.trail_lits_lt i hi
-    have hval1 := (hw_inv'.vals_true_iff _ hl_lt).mpr ⟨i, hi, rfl⟩
+    have hval1 := hw_inv'.trail_vals_true i hi
     have hle_tl : (vs.level[(vs'.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
         target_lvl.toNat := by
       have hv := hw_vals _ hl_lt; rw [hval1] at hv
@@ -688,9 +691,20 @@ private theorem otfs_backtrack_to_reduceCore {F0 : CNF Nat} {F_cur : List (List 
           target_lvl.toNat
       · exact hgt
       · exfalso; rw [ite_eq_right hgt] at hv; cases hv
-    have hval0 : vs.values[(vs'.trail[i]?.getD 0#32).toNat]?.getD 0#8 = 1#8 := by
-      have hv := hw_vals _ hl_lt; rw [hval1, ite_eq_left hle_tl] at hv; exact hv.symm
-    obtain ⟨idx0, hidx0, htrl0⟩ := (hw.vals_true_iff _ hl_lt).mp hval0
+    have hi_k : i < kept.length := hte' ▸ hi
+    have hmem_t : kept[i]'hi_k ∈ takeT := hsub_kept.mem (List.getElem_mem hi_k)
+    obtain ⟨idx0, hidx0_len, hidx0_eq⟩ := List.mem_iff_getElem.mp hmem_t
+    have hidx0 : idx0 < h.trail_end.toNat := by
+      simp only [takeT, List.length_take] at hidx0_len; omega
+    have htrl0 : (vs.trail[idx0]?.getD 0#32).toNat = (vs'.trail[i]?.getD 0#32).toNat := by
+      have hkt := hw_trl i (hte_eq ▸ hi)
+      have hi_tr' : i < vs'.trail.length := Nat.lt_of_lt_of_le hi (hte_eq ▸ htrl'_len)
+      have hidx0_tr : idx0 < vs.trail.length := Nat.lt_of_lt_of_le hidx0 hte_len
+      rw [List.getElem?_eq_getElem hi_tr', Option.getD_some,
+          List.getElem?_eq_getElem hi_k, Option.getD_some] at hkt
+      simp only [takeT, List.getElem_take] at hidx0_eq
+      rw [List.getElem?_eq_getElem hidx0_tr, List.getElem?_eq_getElem hi_tr', Option.getD_some,
+          Option.getD_some, hidx0_eq, hkt]
     refine ⟨idx0, hidx0, htrl0, hle_tl, ?_, ?_⟩
     · have hl := hw_lvl idx0 hidx0; dsimp only at hl; rw [htrl0, ite_eq_left hle_tl] at hl; exact hl
     · have hr := hw_rsns idx0 hidx0
@@ -722,13 +736,13 @@ private theorem otfs_backtrack_to_reduceCore {F0 : CNF Nat} {F_cur : List (List 
     intro L hL1 hL2
     obtain ⟨idx, hidx, hlv⟩ := hw.levels_inhabited L hL1 (by omega)
     have hl_lt := hw.trail_lits_lt idx hidx
-    have hval0 := (hw.vals_true_iff _ hl_lt).mpr ⟨idx, hidx, rfl⟩
+    have hval0 := hw.trail_vals_true idx hidx
     have hle_tl : (vs.level[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
         target_lvl.toNat := by omega
     have hval' : vs'.values[(vs.trail[idx]?.getD 0#32).toNat]?.getD 0#8 = 1#8 := by
       have hv := hw_vals _ hl_lt; rw [ite_eq_left hle_tl] at hv; exact hv.trans hval0
-    obtain ⟨i, hi, heq⟩ := (hw_inv'.vals_true_iff _ hl_lt).mp hval'
     have hl' := hw_lvl idx hidx; dsimp only at hl'; rw [ite_eq_left hle_tl] at hl'
+    obtain ⟨i, hi, heq⟩ := hw_inv'.vals_pos_on_trail _ hl_lt hval' (by rw [hl']; omega)
     exact ⟨i, hi, by rw [heq, hl']; exact hlv⟩
   have hcl_le : h'.cur_level.toNat ≤ h'.trail_end.toNat := by
     have hndA : ((List.range target_lvl.toNat).map (· + 1)).Nodup :=
@@ -746,33 +760,52 @@ private theorem otfs_backtrack_to_reduceCore {F0 : CNF Nat} {F_cur : List (List 
       (heq : (vs.trail[idx0]?.getD 0#32).toNat = (vs'.trail[idx]?.getD 0#32).toNat)
       (hle_tl : (vs.level[(vs.trail[idx0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
         target_lvl.toNat) {lit : Nat}, lit < 2 * h.cur_vars.toNat →
-      (∃ m0 < idx0, (vs.trail[m0]?.getD 0#32).toNat = lit ^^^ 1 ∧
-        (vs.level[lit / 2]?.getD 0#32).toNat ≤
-          (vs.level[(vs.trail[idx0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat) →
-      ∃ m < idx, (vs'.trail[m]?.getD 0#32).toNat = lit ^^^ 1 ∧
-        (vs'.level[lit / 2]?.getD 0#32).toNat ≤
-          (vs'.level[(vs.trail[idx0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat := by
-    intro idx idx0 hidx hidx0 heq hle_tl lit hlt_l ⟨m0, hm0_lt, hm0_eq, hm0_lv⟩
-    have hln_lt : lit ^^^ 1 < 2 * h.cur_vars.toNat := by
-      have h1 : lit ^^^ 1 = litNeg lit := rfl; rw [h1, litNeg_eq]; split <;> omega
-    have hm0_le : (vs.level[(vs.trail[m0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
-        target_lvl.toNat := by
-          rw [hm0_eq, Proofs.Lucky.nat_xor1_div2]; exact Nat.le_trans hm0_lv hle_tl
-    have hval_m : vs'.values[(vs.trail[m0]?.getD 0#32).toNat]?.getD 0#8 = 1#8 := by
-      have h1 := hw_vals _ (hm0_eq ▸ hln_lt); rw [ite_eq_left hm0_le] at h1
-      exact h1.trans ((hw.vals_true_iff _ (hm0_eq ▸ hln_lt)).mpr ⟨m0, by omega, rfl⟩)
-    obtain ⟨m, hm, hm_eq⟩ := (hw_inv'.vals_true_iff _ (hm0_eq ▸ hln_lt)).mp hval_m
-    refine ⟨m, ?_, hm_eq.trans hm0_eq, ?_⟩
-    · by_cases hm_lt : m < idx
-      · exact hm_lt
-      · exfalso; rcases Nat.eq_or_lt_of_le (Nat.not_lt.mp hm_lt) with rfl | hlt_m
-        · exact absurd (hw.trail_vars_nodup m0 idx0 (by omega) hidx0
-            (by rw [← hm_eq, ← heq])) (by omega)
-        · exact absurd (hmono hidx hm hidx0 (by omega) heq hm_eq.symm hlt_m) (by omega)
-    · have hrlv : (vs.trail[m0]?.getD 0#32).toNat / 2 = lit / 2 := by
-        rw [hm0_eq, Proofs.Lucky.nat_xor1_div2]
-      have hl1 := hw_lvl m0 (by omega); have hl2 := hw_lvl idx0 hidx0; dsimp only at hl1 hl2
-      rw [← hrlv, hl1, hl2, ite_eq_left hm0_le, ite_eq_left hle_tl, hrlv]; exact hm0_lv
+      (((vs.level[lit / 2]?.getD 0#32).toNat = 0 ∧ vs.values[lit]?.getD 0#8 = 0xFF#8) ∨
+        ∃ m0 < idx0, (vs.trail[m0]?.getD 0#32).toNat = lit ^^^ 1 ∧
+          (vs.level[lit / 2]?.getD 0#32).toNat ≤
+            (vs.level[(vs.trail[idx0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat) →
+      (((vs'.level[lit / 2]?.getD 0#32).toNat = 0 ∧ vs'.values[lit]?.getD 0#8 = 0xFF#8) ∨
+        ∃ m < idx, (vs'.trail[m]?.getD 0#32).toNat = lit ^^^ 1 ∧
+          (vs'.level[lit / 2]?.getD 0#32).toNat ≤
+            (vs'.level[(vs.trail[idx0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat) := by
+    intro idx idx0 hidx hidx0 heq hle_tl lit hlt_l hdisj
+    rcases hdisj with ⟨hl0, hff⟩ | ⟨m0, hm0_lt, hm0_eq, hm0_lv⟩
+    · have hle0 : (vs.level[lit / 2]?.getD 0#32).toNat ≤ target_lvl.toNat := by omega
+      have hlv' := hlvl_var (lit / 2) (by omega) hle0
+      have hv' := hw_vals lit hlt_l; rw [ite_eq_left hle0] at hv'
+      exact Or.inl ⟨by rw [hlv']; exact hl0, hv'.trans hff⟩
+    · have hln_lt : lit ^^^ 1 < 2 * h.cur_vars.toNat := by
+        have h1 : lit ^^^ 1 = litNeg lit := rfl; rw [h1, litNeg_eq]; split <;> omega
+      have hm0_le : (vs.level[(vs.trail[m0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
+          target_lvl.toNat := by
+        rw [hm0_eq, Proofs.Lucky.nat_xor1_div2]; exact Nat.le_trans hm0_lv hle_tl
+      have hl1 := hw_lvl m0 (by omega); dsimp only at hl1; rw [ite_eq_left hm0_le] at hl1
+      by_cases hl0 : (vs.level[(vs.trail[m0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0
+      · have hl0' : (vs.level[lit / 2]?.getD 0#32).toNat = 0 := by
+          rw [← Proofs.Lucky.nat_xor1_div2, ← hm0_eq]; exact hl0
+        have hle0 : (vs.level[lit / 2]?.getD 0#32).toNat ≤ target_lvl.toNat := by omega
+        have hlv' := hlvl_var (lit / 2) (by omega) hle0
+        have hff : vs.values[lit]?.getD 0#8 = 0xFF#8 :=
+          (hw.vals_neg_iff lit hlt_l).mpr (hm0_eq ▸ hw.trail_vals_true m0 (by omega))
+        have hv' := hw_vals lit hlt_l; rw [ite_eq_left hle0] at hv'
+        exact Or.inl ⟨by rw [hlv']; exact hl0', hv'.trans hff⟩
+      · have hval_m : vs'.values[(vs.trail[m0]?.getD 0#32).toNat]?.getD 0#8 = 1#8 := by
+          have h1 := hw_vals _ (hm0_eq ▸ hln_lt); rw [ite_eq_left hm0_le] at h1
+          exact h1.trans (hw.trail_vals_true m0 (by omega))
+        obtain ⟨m, hm, hm_eq⟩ := hw_inv'.vals_pos_on_trail _ (hm0_eq ▸ hln_lt) hval_m
+          (by rw [hl1]; omega)
+        refine Or.inr ⟨m, ?_, hm_eq.trans hm0_eq, ?_⟩
+        · by_cases hm_lt : m < idx
+          · exact hm_lt
+          · exfalso; rcases Nat.eq_or_lt_of_le (Nat.not_lt.mp hm_lt) with rfl | hlt_m
+            · exact absurd (hw.trail_vars_nodup m0 idx0 (by omega) hidx0
+                (by rw [← hm_eq, ← heq])) (by omega)
+            · exact absurd (hmono hidx hm hidx0 (by omega) heq hm_eq.symm hlt_m) (by omega)
+        · have hrlv : (vs.trail[m0]?.getD 0#32).toNat / 2 = lit / 2 := by
+            rw [hm0_eq, Proofs.Lucky.nat_xor1_div2]
+          have hl2 := hw_lvl idx0 hidx0; dsimp only at hl2
+          rw [ite_eq_left hle_tl] at hl2
+          rw [← hrlv, hl1, hl2, hrlv]; exact hm0_lv
   have hcurv_eq : h'.cur_vars = h.cur_vars := rfl
   have hal_eq : h'.arena_len = h.arena_len := rfl
   have hwl_eq : h'.wlen = h.wlen := rfl
@@ -826,8 +859,9 @@ private theorem otfs_backtrack_to_reduceCore {F0 : CNF Nat} {F_cur : List (List 
       last_learned := fun i hi => by rw [hllr, hrefs_eq]; exact hll i hi
       cur_level_le := hcl_le, trail_lits_lt := hw_inv'.trail_lits_lt
       trail_vars_nodup := trail_vars_nodup_of_list (hte_eq ▸ htrl'_len) hw_inv'.trail_vars_nodup
-      vals_domain := hw_inv'.vals_domain, vals_true_iff := hw_inv'.vals_true_iff
-      vals_false_iff := hw_inv'.vals_false_iff, lvl_le := hw_inv'.lvl_le
+      vals_domain := hw_inv'.vals_domain, vals_neg_iff := hw_inv'.vals_neg_iff
+      trail_vals_true := hw_inv'.trail_vals_true
+      vals_pos_on_trail := hw_inv'.vals_pos_on_trail, vals_lvl_le := hw_inv'.vals_lvl_le
       dec_earliest := fun i j hi hj hlv ⟨hpos, hrsn⟩ => by
         obtain ⟨i0, hi0, heqi, _, hlvi, _⟩ := horig i hi
         obtain ⟨j0, hj0, heqj, _, hlvj, hrsj⟩ := horig j hj
@@ -837,13 +871,31 @@ private theorem otfs_backtrack_to_reduceCore {F0 : CNF Nat} {F_cur : List (List 
         · exact hji
         · exfalso; exact absurd (hmono hi hj hi0 hj0 heqi heqj (by omega)) (by omega)
       levels_inhabited := hlevels'
-      level0_sound := fun i hi hlv0 => by
-        obtain ⟨i0, hi0, heqi, _, hlvi, _⟩ := horig i hi
-        rw [hlvi, ← heqi] at hlv0; rw [← heqi]; exact hw.level0_sound i0 hi0 hlv0
+      vals_level0_sound := fun l hl hv' hlv0' => by
+        have hlt_h : l < 2 * h.cur_vars.toNat := hcurv_eq ▸ hl
+        have hv_eq := hw_vals l hlt_h
+        have hle_tl : (vs.level[l / 2]?.getD 0#32).toNat ≤ target_lvl.toNat := by
+          by_cases hgt : (vs.level[l / 2]?.getD 0#32).toNat ≤ target_lvl.toNat
+          · exact hgt
+          · exfalso; rw [ite_eq_right hgt] at hv_eq; rw [hv_eq] at hv'; cases hv'
+        rw [ite_eq_left hle_tl] at hv_eq
+        have hlv_eq := hlvl_var (l / 2) (by omega) hle_tl
+        exact hw.vals_level0_sound l hlt_h (hv'.symm.trans hv_eq).symm
+          (by rw [← hlv_eq]; exact hlv0')
       trail_pos_inv := hw_inv'.trail_pos_inv
-      level0_rsn_none := fun idx hidx hlv0 => by
-        obtain ⟨idx0, hidx0, heq, _, hlvi, hrsi⟩ := horig idx hidx
-        rw [hlvi, ← heq] at hlv0; rw [hrsi, ← heq]; exact hw.level0_rsn_none idx0 hidx0 hlv0
+      vals_level0_rsn_none := fun l hl hv' hlv0' => by
+        have hlt_h : l < 2 * h.cur_vars.toNat := hcurv_eq ▸ hl
+        have hv_eq := hw_vals l hlt_h
+        have hle_tl : (vs.level[l / 2]?.getD 0#32).toNat ≤ target_lvl.toNat := by
+          by_cases hgt : (vs.level[l / 2]?.getD 0#32).toNat ≤ target_lvl.toNat
+          · exact hgt
+          · exfalso; rw [ite_eq_right hgt] at hv_eq; rw [hv_eq] at hv'; cases hv'
+        rw [ite_eq_left hle_tl] at hv_eq
+        have hlv_eq := hlvl_var (l / 2) (by omega) hle_tl
+        have hrs_eq := hrsn_var (l / 2) (by omega) hle_tl
+        rw [hrs_eq]
+        exact hw.vals_level0_rsn_none l hlt_h (hv'.symm.trans hv_eq).symm
+          (by rw [← hlv_eq]; exact hlv0')
       frame_trail_lt := hw_inv'.frame_trail_lt, frame_trail_mono := hw_inv'.frame_trail_mono
       frame_trail_before_lt := hw_inv'.frame_trail_before_lt
       reason_inv := fun idx hidx hne => by
@@ -860,10 +912,10 @@ private theorem otfs_backtrack_to_reduceCore {F0 : CNF Nat} {F_cur : List (List 
           have hq0 : q ∈ Spec.Reduce.arenaClauseLits vs.arena (vs.reason[(vs.trail[idx0]?.getD
               0#32).toNat / 2]?.getD 0xFFFFFFFF#32).toNat := by
             unfold Spec.Reduce.arenaClauseLits Spec.Reduce.arenaClauseSize at hq ⊢; rwa [har] at hq
-          rcases hr0.2.2 q hq0 with rfl | ⟨m0, hm0_lt, hm0_eq, hm0_lv⟩
+          rcases hr0.2.2 q hq0 with rfl | hrest
           · exact Or.inl rfl
           · exact Or.inr (mkLit hidx hidx0 heq hle_tl0
-              (hw.arena.lits_lt _ hr0.1 hr0.2.1 q hq0) ⟨m0, hm0_lt, hm0_eq, hm0_lv⟩)
+              (hw.arena.lits_lt _ hr0.1 hr0.2.1 q hq0) hrest)
       reason_lit_mem := fun idx hidx hne hmask => by
         obtain ⟨idx0, hidx0, heq, _, _, hrsi⟩ := horig idx hidx
         rw [hrsi, ← heq] at hne hmask ⊢
@@ -897,15 +949,16 @@ public theorem lucky_assign_le :
       lvl_len := arrLen_ge hls .level (hsub (by decide)) hl.cur_vars_le
       rsns_len := arrLen_ge hls .reason (hsub (by decide)) hl.cur_vars_le
       tpos_len := arrLen_ge hls .trail_pos (hsub (by decide)) hl.cur_vars_le
-      trl_len := arrLen_ge hls .trail (hsub (by decide)) (Nat.le_refl _) }, hm0, ?_⟩
+      trl_len := arrLen_ge hls .trail (hsub (by decide)) (Nat.le_refl _) }, ?_⟩
   have hif : ¬ (h.cur_vars.toNat ≤ lit.toNat / 2 ∨ h.max_vars.toNat ≤ h.trail_end.toNat ∨
       vs.values[lit.toNat]?.getD 0#8 ≠ 0#8) := by
     intro hbad; rcases hbad with h1 | h2 | h3 <;> first | omega | exact h3 hval0
-  simp only [hif, ↓reduceIte]; intro m' hm'
-  dsimp only [Spec.Backtrack.assignPostMem] at hm'
   let alvl := BitVec.ofNat 32 h.cur_level.toNat
-  have halvl_nz : alvl ≠ 0#32 := fun hz => hclnz (BitVec.eq_of_toNat_eq (by
-    have := congrArg BitVec.toNat hz; rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcl32] at this))
+  have halvl_nz : BitVec.ofNat 32 h.cur_level.toNat ≠ 0#32 := fun hz => hclnz (BitVec.eq_of_toNat_eq
+    (by have := congrArg BitVec.toNat hz; rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcl32] at this))
+  simp only [hif, halvl_nz, ne_eq, not_false_eq_true, or_true, ↓reduceIte]
+  refine ⟨hm0, fun m' hm' => ?_⟩
+  dsimp only [Spec.Backtrack.assignPostMem] at hm'
   have halvl_sw : alvl = h.cur_level.setWidth 32 := BitVec.eq_of_toNat_eq (by
     dsimp only [alvl]; rw [BitVec.toNat_ofNat, BitVec.toNat_setWidth])
   have hte_sw : BitVec.ofNat 32 h.trail_end.toNat = h.trail_end.setWidth 32 :=
@@ -923,7 +976,7 @@ public theorem lucky_assign_le :
       trail := vs.trail.set h.trail_end.toNat lit
       trail_pos := vs.trail_pos.set v (h.trail_end.setWidth 32), phases := ph' }
   have hhdr_eq : Spec.Backtrack.assignHdrSet h lit vs.flags (BitVec.ofNat 32 h.cur_level.toNat) =
-      h' := by dsimp only [Spec.Backtrack.assignHdrSet]; rw [ite_eq_right halvl_nz]; rfl
+      h' := by dsimp only [Spec.Backtrack.assignHdrSet]; rw [ite_eq_right halvl_nz]; cases h; rfl
   have hm1 : ((Eq (h'.At hp) ⋆ ArrSet h' assignArrs vs') ⋆
       (ArrSet h (Spec.Lucky.luckyArrays.filter (· ∉ assignArrs)) vs ⋆
         (array64 (hp - 2304#64) ext ⋆ R))) m' := by
@@ -965,13 +1018,15 @@ public theorem lucky_backtrack_le :
       · simp [h0]
       · rcases hinv.core.vals_domain l hl with hz | ht | hf
         · simp [hz]
-        · obtain ⟨i, hi, heq⟩ := (hinv.core.vals_true_iff l hl).mp ht
-          have := hinv.core.lvl_le i hi; rw [heq] at this; omega
-        · obtain ⟨i, hi, heq⟩ := (hinv.core.vals_false_iff l hl).mp hf
-          have := hinv.core.lvl_le i hi; rw [heq, Proofs.Lucky.nat_xor1_div2] at this; omega
+        · have := hinv.core.vals_lvl_le l hl ht; omega
+        · have h1 := (hinv.core.vals_neg_iff l hl).mp hf
+          have hlt1 : l ^^^ 1 < 2 * h'.cur_vars.toNat := by
+            have hx : l ^^^ 1 = litNeg l := rfl; rw [hx, litNeg_eq]; split <;> omega
+          have := hinv.core.vals_lvl_le (l ^^^ 1) hlt1 h1
+          rw [Proofs.Lucky.nat_xor1_div2] at this; omega
     refine hQ h' vs' m' rfl rfl rfl rfl hcl_eq hinv.lengths hvals_eq
       (fun hs => hs) (fun hlt => absurd hlt (by omega))
-      (fun h0 => Proofs.Lucky.luckyOtfsInvW_toSparse_of_level0 hinv (hcl_eq.trans h0)) ?_
+      (fun h0 => Proofs.Lucky.luckyOtfsInvW_toSparse_of_level0 hinv (hcl_eq.trans h0)) rfl ?_
     rw [Proofs.Lucky.luckyMem_eq]; dsimp only [Proofs.Lucky.luckyEmpFrame]
     exact sep_cast hm2 (sep_lucky_swap _ _ _ _).symm
   · have hlt : tl.toNat < h.cur_level.toNat := by omega
@@ -1008,7 +1063,8 @@ public theorem lucky_backtrack_le :
     have hvals_eq := (hinv_fn (learnOtfs_toTrailInv hinv.core htrl_le0)).2.2.2.1
     refine hQ h' vs' m' bm.df.cfg bm.df.cur_vars bm.fl bm.prb
       (BitVec.eq_of_toNat_eq (by have := bm.cl_min; rw [this]; omega))
-      hl'_lucky hvals_eq (fun _ => hinv_sp') (fun _ => hinv_sp') (fun _ => hinv_sp') ?_
+      hl'_lucky hvals_eq (fun _ => hinv_sp') (fun _ => hinv_sp') (fun _ => hinv_sp')
+      (congrArg (·[23]?) (hun .glue_used (by decide))) ?_
     rw [Proofs.Lucky.luckyMem_eq]; dsimp only [Proofs.Lucky.luckyEmpFrame]
     exact sep_cast hm2 (sep_lucky_swap _ _ _ _).symm
 
