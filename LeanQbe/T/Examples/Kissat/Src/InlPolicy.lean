@@ -122,8 +122,6 @@ combining Step-13 Tier A/B (`kissat_analyze_reason => 480`, `f64u_round_pack => 
   , ("kissat_restart", 95)
   , ("kissat_weaken_binary", 97)
   , ("kissat_vivify_unreason", 39)
-  , ("kissat_vivify_watch_rank", 34)
-  , ("kissat_vivify_best_watch", 123)
   , ("kissat_vivify_subsumes_binary", 69)
   , ("kissat_vivify_subsumes_clause", 58)
   , ("kissat_vivify_best_implied", 41)
