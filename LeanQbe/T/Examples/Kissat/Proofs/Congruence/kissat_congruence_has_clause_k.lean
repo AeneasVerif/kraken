@@ -128,338 +128,122 @@ public theorem kissat_congruence_has_clause_k_wp (Γ : Env) :
     unfold hckUnass; exact List.mem_map.mpr ⟨j, List.mem_range.mpr hj, rfl⟩
   have hm0_hck : HckMem hp h vs vs.lit_mark R m0 := hckMem_of_arrSet hm0
   clear hm0
-  have hl0_lt : (vs.tmp_lits[0]'(by omega)).toNat < 2 * h.cur_vars.toNat := by
-    have h1 := htmp_lt 0 (by omega)
-    rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at h1
   dsimp only [Func.wp, kissat_congruence_has_clause_k_body]
   sym =>
     fsteps_nogrp
     · ftactic =>
-        refine wp_loop_inv (ts := [i32, i32, i32])
-          (fun (_max_i, _max_d, i, ()) mi => i.toNat ≤ k.toNat ∧ ∃ lm' : List (BitVec 8),
-            lm'.length = 2 * h.max_vars.toNat ∧
-            (∀ q, (∀ j < i.toNat, q ≠ (vs.tmp_lits[j]?.getD 0#32).toNat) →
-              lm'[q]? = vs.lit_mark[q]?) ∧
-            HckMem hp h vs lm' R mi)
-          (fun (_, _, i, ()) _ => k.toNat - i.toNat)
-          (fun _ hLp => by
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                  exact ⟨Nat.zero_le _, vs.lit_mark, hlml, fun _ _ => rfl, hm0_hck⟩)
-          ?_
-        rintro Jl ⟨max_i, max_d, i, ⟨⟩⟩ mi ⟨hi_le, lm', hlml', hagree, hmi⟩ hLp
-        rw [Blocks.get_here]
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have hi_lt : i.toNat < k.toNat := ‹_›
-              have hi_tmp : i.toNat < vs.tmp_lits.length := by omega
-              let li := vs.tmp_lits[i.toNat]'hi_tmp
-              have hli_eq : li = vs.tmp_lits[i.toNat]?.getD 0#32 := by
-                dsimp only [li]; rw [List.getElem?_eq_getElem hi_tmp, Option.getD_some]
-              have hli_lt : li.toNat < 2 * h.cur_vars.toNat := by
-                rw [hli_eq]; exact htmp_lt i.toNat hi_lt
-              have hli_lm : li.toNat < lm'.length := by omega
-              have hwvec_li : 2 * li.toNat + 1 < vs.watch_vec.length := by omega
-              have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
-              have hagree'' := hck_lm_mark_agree_step
-                (val := BitVec.setWidth 8 (i + 1)) hagree hli_eq
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    refine wp_join_group (ts := [i32, i32])
-                      (fun _ m1' => HckMem hp h vs
-                        (lm'.set li.toNat (BitVec.setWidth 8 (i + 1))) R m1') ?_ ?_
-                    · rintro _ ⟨mi', md', ⟨⟩⟩ m1' hm1'
-                      rw [Blocks.get_here]
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic => rw [hi1]; omega
-                        · ftactic =>
-                            exact ⟨by bv_omega, lm'.set li.toNat (BitVec.setWidth 8 (i + 1)),
-                              by simp [hlml'], by rw [hi1]; exact hagree'', hm1'⟩
-                    · intro Js hJs
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic =>
-                            rename_i pk hpk _ hm
-                            rw [hpk] at hm
-                            simpa only [HckMem, li, sep_assoc,
-                              show (1#32 : BitVec 32) = 1 from rfl] using hm
-                        · ftactic =>
-                            rename_i pk hpk _ hm
-                            rw [hpk] at hm
-                            simpa only [HckMem, li, sep_assoc,
-                              show (1#32 : BitVec 32) = 1 from rfl] using hm
-          · ftactic =>
-              have hi_eq : i.toNat = k.toNat := by omega
-              have hagree_unass : ∀ q, q ∉ hckUnass vs.tmp_lits k.toNat →
-                  lm'[q]? = vs.lit_mark[q]? := fun q hq => by
-                refine hagree q fun j hj => ?_
-                intro hqj; apply hq; rw [hqj]; exact htmp_mem j (by omega)
-              refine wp_loop_inv (ts := [i32, .bool])
-                (fun (ii, res, ()) m1 => m1 = mi ∧ ii.toNat ≤ k.toNat ∧
-                  (res = true → (cnfOfClauses F_cur).EntailsClause
-                    (cnfClause (hckUnass vs.tmp_lits k.toNat))))
-                (fun (ii, _, ()) _ => k.toNat - ii.toNat)
-                (fun _ hL1 => by
+        exact hQ false vs.lit_mark m0 hlml hmk (fun hf => by cases hf)
+          (hckMem_to_arrSet hm0_hck)
+    · ftactic =>
+        have hht64 : 64 ≤ ht_sz.toNat := by bv_omega
+        obtain ⟨hht_bd, hpow, he, hht_refs⟩ := hht hht64
+        refine wp_join_group (ts := [i32])
+          (fun (s3_0, ()) m3 => m3 = m0 ∧
+            (s3_0 = 0xFFFFFFFF#32 ∨ s3_0.toNat ∈ hckUnass vs.tmp_lits k.toNat) ∧
+            (k.toNat = 3 → s3_0 = 0xFFFFFFFF#32)) ?_ ?_
+        · rintro _ ⟨s3_0, ⟨⟩⟩ m3 ⟨hm3, hs3_mem, _⟩
+          subst m3; rw [Blocks.get_here]
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                refine wp_join_group (ts := [i32])
+                  (fun (s4_0, ()) m4 => m4 = m0 ∧
+                    (s4_0 = 0xFFFFFFFF#32 ∨ s4_0.toNat ∈ hckUnass vs.tmp_lits k.toNat) ∧
+                    (k.toNat ≤ 4 → s4_0 = 0xFFFFFFFF#32)) ?_ ?_
+                · rintro _ ⟨s4_0, ⟨⟩⟩ m4 ⟨hm4, hs4_mem, _⟩
+                  subst m4; rw [Blocks.get_here]
                   sym =>
                     fsteps_nogrp
-                    · ftactic => exact ⟨rfl, Nat.zero_le _, fun hf => by cases hf⟩)
-                ?_
-              rintro J1 ⟨ii, res, ⟨⟩⟩ m1 ⟨hm1, hii_le, hres⟩ ih1
-              subst m1; rw [Blocks.get_here]
-              refine wp_join_group (ts := [])
-                (fun () m2 => m2 = mi ∧
-                  (res = true → (cnfOfClauses F_cur).EntailsClause
-                    (cnfClause (hckUnass vs.tmp_lits k.toNat)))) ?_ ?_
-              · rintro _ ⟨⟩ m2 ⟨hm2, hres2⟩
-                subst m2; rw [Blocks.get_here]
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      refine wp_loop_inv (ts := [i32])
-                        (fun (j, ()) mj => j.toNat ≤ k.toNat ∧ ∃ lmc : List (BitVec 8),
-                          lmc.length = 2 * h.max_vars.toNat ∧
-                          (∀ q, (∀ r, j.toNat ≤ r → r < k.toNat →
-                            q ≠ (vs.tmp_lits[r]?.getD 0#32).toNat) →
-                            lmc[q]? = vs.lit_mark[q]?) ∧
-                          HckMem hp h vs lmc R mj)
-                        (fun (j, ()) _ => k.toNat - j.toNat)
-                        (fun _ hLc => by
-                          sym =>
-                            fsteps_nogrp
-                            · ftactic =>
-                                exact ⟨Nat.zero_le _, lm', hlml',
-                                  fun q hq => hagree_unass q fun hm => by
-                                    unfold hckUnass at hm
-                                    obtain ⟨r, hr, hqr⟩ := List.mem_map.mp hm
-                                    rw [List.mem_range] at hr
-                                    exact hq r (Nat.zero_le _) hr hqr.symm,
-                                  hmi⟩)
-                        ?_
-                      rintro Jc ⟨j, ⟨⟩⟩ mj ⟨hj_le, lmc, hlmcl, hagr_j, hmj⟩ hLc
-                      rw [Blocks.get_here]
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic =>
-                            have hj_lt : j.toNat < k.toNat := ‹_›
-                            have hj_tmp : j.toNat < vs.tmp_lits.length := by omega
-                            let lj := vs.tmp_lits[j.toNat]'hj_tmp
-                            have hlj_eq : lj = vs.tmp_lits[j.toNat]?.getD 0#32 := by
-                              dsimp only [lj]
-                              rw [List.getElem?_eq_getElem hj_tmp, Option.getD_some]
-                            have hlj_lt : lj.toNat < 2 * h.cur_vars.toNat := by
-                              rw [hlj_eq]; exact htmp_lt j.toNat hj_lt
-                            have hlj_lm : lj.toNat < lmc.length := by omega
-                            have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_omega
-                            have hagr' := hck_lm_clear_agree_step hlmcl hlml hmk
-                              hagr_j hlj_eq (by omega)
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic => rw [hj1]; omega
-                              · ftactic =>
-                                  exact ⟨by bv_omega, lmc.set lj.toNat 0#8, by simp [hlmcl],
-                                    by rw [hj1]; exact hagr', by
-                                      rename_i pkc hpkc _ hmclr
-                                      rw [hpkc] at hmclr
-                                      simpa only [HckMem, lj, sep_assoc] using hmclr⟩
-                        · ftactic =>
-                            have hj_eq : j.toNat = k.toNat := by omega
-                            have hmj' : HckMem hp h vs vs.lit_mark R mj := by
-                              have hlm_eq : lmc = vs.lit_mark := by
-                                apply List.ext_getElem (by omega); intro q hq1 hq2
-                                rw [← Option.some_inj, ← List.getElem?_eq_getElem hq1,
-                                  ← List.getElem?_eq_getElem hq2]
-                                exact hagr_j q fun r hr1 hr2 => by omega
-                              rwa [hlm_eq] at hmj
-                            exact hQ true vs.lit_mark mj hlml hmk
-                              (fun _ => hres2 ‹_›) (hckMem_to_arrSet hmj')
-                        · ftactic =>
-                            have hj_eq : j.toNat = k.toNat := by omega
-                            have hmj' : HckMem hp h vs vs.lit_mark R mj := by
-                              have hlm_eq : lmc = vs.lit_mark := by
-                                apply List.ext_getElem (by omega); intro q hq1 hq2
-                                rw [← Option.some_inj, ← List.getElem?_eq_getElem hq1,
-                                  ← List.getElem?_eq_getElem hq2]
-                                exact hagr_j q fun r hr1 hr2 => by omega
-                              rwa [hlm_eq] at hmj
-                            exact hQ false vs.lit_mark mj hlml hmk
-                              (fun hf => by cases hf) (hckMem_to_arrSet hmj')
-                        · ftactic =>
-                            have hj_eq : j.toNat = k.toNat := by omega
-                            have hmj' : HckMem hp h vs vs.lit_mark R mj := by
-                              have hlm_eq : lmc = vs.lit_mark := by
-                                apply List.ext_getElem (by omega); intro q hq1 hq2
-                                rw [← Option.some_inj, ← List.getElem?_eq_getElem hq1,
-                                  ← List.getElem?_eq_getElem hq2]
-                                exact hagr_j q fun r hr1 hr2 => by omega
-                              rwa [hlm_eq] at hmj
-                            have hht64 : 64 ≤ ht_sz.toNat := by bv_omega
-                            obtain ⟨hht_bd, hpow, he, hht_refs⟩ := hht hht64
-                            refine wp_join_group (ts := [i32])
-                              (fun (s3_0, ()) m3 => m3 = mj ∧
-                                (s3_0 = 0xFFFFFFFF#32 ∨
-                                  s3_0.toNat ∈ hckUnass vs.tmp_lits k.toNat) ∧
-                                (k.toNat = 3 → s3_0 = 0xFFFFFFFF#32)) ?_ ?_
-                            · rintro _ ⟨s3_0, ⟨⟩⟩ m3 ⟨hm3, hs3_mem, _⟩
-                              subst m3; rw [Blocks.get_here]
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic =>
-                                    refine wp_join_group (ts := [i32])
-                                      (fun (s4_0, ()) m4 => m4 = mj ∧
-                                        (s4_0 = 0xFFFFFFFF#32 ∨
-                                          s4_0.toNat ∈ hckUnass vs.tmp_lits k.toNat) ∧
-                                        (k.toNat ≤ 4 → s4_0 = 0xFFFFFFFF#32)) ?_ ?_
-                                    · rintro _ ⟨s4_0, ⟨⟩⟩ m4 ⟨hm4, hs4_mem, _⟩
-                                      subst m4; rw [Blocks.get_here]
-                                      sym =>
-                                        fsteps_nogrp
-                                        · ftactic =>
-                                            dsimp only
-                                            refine hck_cas_step fun a0 a1 _ ha0 ha1 => ?_
-                                            refine hck_cas_step fun b3 b4 _ hb3 hb4 => ?_
-                                            refine hck_cas_step fun c2 c4 _ hc2 hc4 => ?_
-                                            refine hck_cas_step fun d2 d3 _ hd2 hd3 => ?_
-                                            refine hck_cas_step fun e1 e4 _ he1 he4 => ?_
-                                            refine hck_cas_step fun f0 f3 _ hf0 hf3 => ?_
-                                            refine hck_cas_step fun g0 g2 _ hg0 hg2 => ?_
-                                            refine hck_cas_step fun h1 h3 _ hh1 hh3 => ?_
-                                            refine hck_cas_step fun i1 i2 _ hi1 hi2 => ?_
-                                            subst ha0 ha1 hb3 hb4 hc2 hc4 hd2 hd3
-                                              he1 he4 hf0 hf3 hg0 hg2 hh1 hh3 hi1 hi2
-                                            dsimp only
-                                            have hs_mem := hck_cas_mem_of_unass hk3
-                                              (by omega) rfl rfl rfl rfl rfl
-                                              htmp_mem hs3_mem hs4_mem
-                                            sym =>
-                                              fsteps_nogrp
-                                              · ftactic =>
-                                                  refine wp_join_group (ts := [i64])
-                                                    (fun (_hv1, ()) m10 => m10 = mj) ?_ ?_
-                                                  · rintro _ ⟨_hv1, ⟨⟩⟩ m10 hm10
-                                                    subst m10; rw [Blocks.get_here]
-                                                    sym =>
-                                                      fsteps_nogrp
-                                                      · ftactic =>
-                                                          refine wp_join_group (ts := [i64])
-                                                            (fun (hv2, ()) m11 => m11 = mj) ?_ ?_
-                                                          · rintro _ ⟨hv2, ⟨⟩⟩ m11 hm11
-                                                            subst m11; rw [Blocks.get_here]
-                                                            sym =>
-                                                              fsteps_nogrp
-                                                              · ftactic =>
-                                                                  have ⟨p_ht, _, hp_ht⟩ := hpow
-                                                                  have hht_mask :
-                                                                      (ht_sz - 1#64).toNat =
-                                                                        2 ^ p_ht - 1 := by
-                                                                    rw [BitVec.toNat_sub_of_le
-                                                                      (BitVec.le_def.mpr (by
-                                                                        rw [hp_ht]
-                                                                        exact
-                                                                          Nat.two_pow_pos p_ht))]
-                                                                    change ht_sz.toNat - 1 = _
-                                                                    omega
-                                                                  have hslot0_lt :
-                                                                      ((hv2 ^^^ (hv2 >>> 16#64)) &&&
-                                                                        (ht_sz - 1#64)).toNat <
-                                                                        ht_sz.toNat := by
-                                                                    rw [BitVec.toNat_and, hht_mask]
-                                                                    rw [
-                                                                      Nat.and_two_pow_sub_one_eq_mod
-                                                                      ]
-                                                                    rw [hp_ht]
-                                                                    exact Nat.mod_lt _
-                                                                      (Nat.two_pow_pos p_ht)
-                                                                  have hht_mj :=
-                                                                    hckMem_to_htMem hmj'
-                                                                  exact hck_ht_probe_loop_wp
-                                                                    (Γ := Γ) (Q := Q) (X := X)
-                                                                    hwb hcb hlen har hvdom hvf
-                                                                    hk3 hk5 (by omega) hht_bd
-                                                                    hpow he hht_refs hs_mem
-                                                                    hslot0_lt hht_mj
-                                                                    fun res' hres_t =>
-                                                                      hQ res' vs.lit_mark mj
-                                                                        hlml hmk hres_t
-                                                                        (hckMem_to_arrSet hmj')
-                                                          · intro J5 hJ5
-                                                            sym =>
-                                                              fsteps_nogrp
-                                                              · ftactic => rfl
-                                                              · ftactic => rfl
-                                                  · intro J4 hJ4
-                                                    sym =>
-                                                      fsteps_nogrp
-                                                      · ftactic => rfl
-                                                      · ftactic => rfl
-                                    · intro J4 hJ4
-                                      c0_hsteps_nogrp
-                                      · have h5 : 5 ≤ k.toNat := by bv_omega
-                                        have h4m := htmp_mem 4 (by omega)
-                                        rw [List.getElem?_eq_getElem (by omega),
-                                          Option.getD_some] at h4m
-                                        clear hm0_hck hmi hmj
-                                        have h4lt : 4 < vs.tmp_lits.length := by omega
-                                        dsimp only
-                                        rw [show h.tmp_lits + BitVec.ofNat 64 4 * 4 =
-                                          h.tmp_lits + BitVec.ofNat 64 (4 * 4) from rfl]
-                                        sym =>
-                                          fsteps
-                                          ftactic => exact ⟨rfl, Or.inr h4m, fun h => by omega⟩
-                                      · exact hJ4 (0xFFFFFFFF#32, ()) mj
-                                          ⟨rfl, Or.inl rfl, fun _ => rfl⟩
-                            · intro J3 hJ3
-                              c0_hsteps_nogrp
-                              · have h4 : 4 ≤ k.toNat := by bv_omega
-                                have h3m := htmp_mem 3 (by omega)
-                                rw [List.getElem?_eq_getElem (by omega),
-                                  Option.getD_some] at h3m
-                                clear hm0_hck hmi hmj
-                                have h3lt : 3 < vs.tmp_lits.length := by omega
-                                dsimp only
-                                dsimp only [HckMem] at hmj'
-                                rw [show h.tmp_lits + BitVec.ofNat 64 3 * 4 =
-                                  h.tmp_lits + BitVec.ofNat 64 (4 * 3) from rfl]
+                    · ftactic =>
+                        dsimp only
+                        refine hck_cas_step fun a0 a1 _ ha0 ha1 => ?_
+                        refine hck_cas_step fun b3 b4 _ hb3 hb4 => ?_
+                        refine hck_cas_step fun c2 c4 _ hc2 hc4 => ?_
+                        refine hck_cas_step fun d2 d3 _ hd2 hd3 => ?_
+                        refine hck_cas_step fun e1 e4 _ he1 he4 => ?_
+                        refine hck_cas_step fun f0 f3 _ hf0 hf3 => ?_
+                        refine hck_cas_step fun g0 g2 _ hg0 hg2 => ?_
+                        refine hck_cas_step fun h1 h3 _ hh1 hh3 => ?_
+                        refine hck_cas_step fun i1 i2 _ hi1 hi2 => ?_
+                        subst ha0 ha1 hb3 hb4 hc2 hc4 hd2 hd3
+                          he1 he4 hf0 hf3 hg0 hg2 hh1 hh3 hi1 hi2
+                        dsimp only
+                        have hs_mem := hck_cas_mem_of_unass hk3
+                          (by omega) rfl rfl rfl rfl rfl
+                          htmp_mem hs3_mem hs4_mem
+                        sym =>
+                          fsteps_nogrp
+                          · ftactic =>
+                              refine wp_join_group (ts := [i64])
+                                (fun (_hv1, ()) m10 => m10 = m0) ?_ ?_
+                              · rintro _ ⟨_hv1, ⟨⟩⟩ m10 hm10
+                                subst m10; rw [Blocks.get_here]
                                 sym =>
-                                  fsteps
-                                  ftactic => exact ⟨rfl, Or.inr h3m, fun h => by omega⟩
-                              · exact hJ3 (0xFFFFFFFF#32, ()) mj ⟨rfl, Or.inl rfl, fun _ => rfl⟩
-              · intro J2 hJ2
-                c0_hsteps_nogrp
-                · exact hJ2 () mi ⟨rfl, hres⟩
-                · have hii_lt : ii.toNat < k.toNat := ‹_›
-                  have hii1 : (ii + 1).toNat = ii.toNat + 1 := by bv_omega
-                  clear hc
-                  refine wp_join_group (ts := [.bool])
-                    (fun (res', ()) mn => mn = mi ∧
-                      (res' = true → (cnfOfClauses F_cur).EntailsClause
-                        (cnfClause (hckUnass vs.tmp_lits k.toNat)))) ?_ ?_
-                  · rintro _ ⟨res', ⟨⟩⟩ mn ⟨hm_eq, hres'⟩
-                    rw [hm_eq, Blocks.get_here]
+                                  fsteps_nogrp
+                                  · ftactic =>
+                                      refine wp_join_group (ts := [i64])
+                                        (fun (hv2, ()) m11 => m11 = m0) ?_ ?_
+                                      · rintro _ ⟨hv2, ⟨⟩⟩ m11 hm11
+                                        subst m11; rw [Blocks.get_here]
+                                        sym =>
+                                          fsteps_nogrp
+                                          · ftactic =>
+                                              have ⟨p_ht, _, hp_ht⟩ := hpow
+                                              have hht_mask :
+                                                  (ht_sz - 1#64).toNat = 2 ^ p_ht - 1 := by
+                                                rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
+                                                  rw [hp_ht]; exact Nat.two_pow_pos p_ht))]
+                                                change ht_sz.toNat - 1 = _; omega
+                                              have hslot0_lt :
+                                                  ((hv2 ^^^ (hv2 >>> 16#64)) &&&
+                                                    (ht_sz - 1#64)).toNat < ht_sz.toNat := by
+                                                rw [BitVec.toNat_and, hht_mask,
+                                                  Nat.and_two_pow_sub_one_eq_mod, hp_ht]
+                                                exact Nat.mod_lt _ (Nat.two_pow_pos p_ht)
+                                              have hht_m0 := hckMem_to_htMem hm0_hck
+                                              exact hck_ht_probe_loop_wp
+                                                (Γ := Γ) (Q := Q) (X := X)
+                                                hwb hcb hlen har hvdom hvf
+                                                hk3 hk5 (by omega) hht_bd
+                                                hpow he hht_refs hs_mem
+                                                hslot0_lt hht_m0
+                                                fun res' hres_t =>
+                                                  hQ res' vs.lit_mark m0
+                                                    hlml hmk hres_t (hckMem_to_arrSet hm0_hck)
+                                      · intro J5 hJ5
+                                        sym =>
+                                          fsteps_nogrp
+                                          · ftactic => rfl
+                                          · ftactic => rfl
+                              · intro J4 hJ4
+                                sym =>
+                                  fsteps_nogrp
+                                  · ftactic => rfl
+                                  · ftactic => rfl
+                · intro J4 hJ4
+                  c0_hsteps_nogrp
+                  · have h5 : 5 ≤ k.toNat := by bv_omega
+                    have h4m := htmp_mem 4 (by omega)
+                    rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at h4m
+                    have h4lt : 4 < vs.tmp_lits.length := by omega
+                    dsimp only
+                    rw [show h.tmp_lits + BitVec.ofNat 64 4 * 4 =
+                      h.tmp_lits + BitVec.ofNat 64 (4 * 4) from rfl]
                     sym =>
-                      fsteps_nogrp
-                      · ftactic => rw [hii1]; omega
-                      · ftactic => exact ⟨rfl, by bv_omega, hres'⟩
-                  · intro J3 hJ3
-                    c0_hsplit
-                    · clear hc
-                      have hws_mi := hckMem_to_wsMem hmi
-                      have hnlits : (h.cur_vars <<< (1 : BitVec 64)).toNat =
-                          2 * h.cur_vars.toNat := by
-                        change (h.cur_vars <<< (1 : Nat)).toNat = 2 * h.cur_vars.toNat
-                        rw [BitVec.toNat_shiftLeft]; simp [Nat.shiftLeft_eq]; omega
-                      dsimp only
-                      have hcall := hck_watch_scan_wp (Γ := Γ) (Q := Q) (X := X) (J3 := J3)
-                        hwb hlen hwt hvdom hvf hnlits hii_lt hkcv hlml' htmp_lt htmp_mem
-                        hagree_unass hmk hres hws_mi fun res' m' hm' => hJ3 (res', ()) m' hm'
-                      dsimp only [hck_watchScanExpr, hckL1, hckL2, hckCmp32, hckCmp64,
-                        hckLd32Idx, hckLd32, hckLd32Off, hckLdWvec, hckLd8, hckSgn0,
-                        hckLmNe0] at hcall
-                      exact hcall
-                    · dsimp only; exact hJ3 (res, ()) mi ⟨rfl, hres⟩
-                · exact hJ2 () mi ⟨rfl, hres⟩
+                      fsteps
+                      ftactic => exact ⟨rfl, Or.inr h4m, fun h => by omega⟩
+                  · exact hJ4 (0xFFFFFFFF#32, ()) m0 ⟨rfl, Or.inl rfl, fun _ => rfl⟩
+        · intro J3 hJ3
+          c0_hsteps_nogrp
+          · have h4 : 4 ≤ k.toNat := by bv_omega
+            have h3m := htmp_mem 3 (by omega)
+            rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at h3m
+            have h3lt : 3 < vs.tmp_lits.length := by omega
+            rw [show h.tmp_lits + BitVec.ofNat 64 3 * 4 =
+              h.tmp_lits + BitVec.ofNat 64 (4 * 3) from rfl]
+            sym =>
+              fsteps
+              ftactic => exact ⟨rfl, Or.inr h3m, fun h => by omega⟩
+          · exact hJ3 (0xFFFFFFFF#32, ()) m0 ⟨rfl, Or.inl rfl, fun _ => rfl⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

@@ -39,6 +39,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
         h'.extend_len = h.extend_len → h'.delayed_len = h.delayed_len → h'.d = h.d →
         vs'.arena = vs.arena → vs'.frame_trail = vs.frame_trail →
         (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ ArrSet h' congExtractBinsArrs vs' ⋆ R) m' → Q (r, ()) m'
 
 end LeanQbe.T.Examples.Kissat.Spec.Congruence

@@ -2264,7 +2264,7 @@ u64 kissat_cong_save_clear_bins(FullHdr *h, u32 *buf, u64 cap) {
     wvec[(l << 1ULL) + 1ULL] = 0u;
     l = l + 1ULL;
   }
-  h->wlen = 1ULL;
+  h->wlen = (h->wcap > 0ULL) ? 1ULL : 0ULL;
   h->wusable = 0ULL;
   return nb;
 }
@@ -2452,9 +2452,9 @@ u64 kissat_congruence(FullHdr *h, u64 tick_lim) {
     } else if (h->red_cap >= need_w) {
       bin_buf = (u32 *)h->red_refs;
       bin_cap = h->red_cap;
-    } else if ((h->max_vars << 2) >= need_w) {
+    } else if ((h->max_vars << 1) >= need_w) {
       bin_buf = (u32 *)h->work_stk1;
-      bin_cap = h->max_vars << 2;
+      bin_cap = h->max_vars << 1;
     }
     if (bin_buf != (u32 *)0) {
       bin_words = kissat_cong_save_clear_bins(h, bin_buf, bin_cap);

@@ -475,28 +475,28 @@ private theorem xorK_emit_gateAt {maxA cur_vars : Nat} {F_cur : List (List Nat)}
     (h0 : scr[g_len]? = some lhs) (h1 : scr[g_len + 1]? = some mword)
     (hmword : mword = (1#32 <<< 28) ||| BitVec.ofNat 32 (k - 1))
     (hlhs : lhs.toNat < 2 * cur_vars)
-    (hrhs : ∀ q < k - 1, ∃ r : BitVec 32, scr[g_len + 2 + q]? = some r ∧ r.toNat < 2 * cur_vars)
+    (hrhs : ∀ q < k - 1, ∃ r : BitVec 32,
+      scr[g_len + 2 + q]? = some r ∧ r ≠ 0xFFFFFFFF#32 ∧ r.toNat < 2 * cur_vars)
     (hdef : XorListGateDef (cnfOfClauses F_cur) lhs.toNat
       (((scr.drop (g_len + 2)).take (k - 1)).map BitVec.toNat)) :
     CongGateAt maxA F_cur cur_vars scr (g_len + 2 + (k - 1)) g_len := by
   have har : congGateArity mword = k - 1 := by
     rw [hmword]; rcases (by omega : k = 3 ∨ k = 4 ∨ k = 5) with rfl | rfl | rfl <;> decide
+  have hstr : congGateStride mword = k - 1 := by
+    rw [hmword]; rcases (by omega : k = 3 ∨ k = 4 ∨ k = 5) with rfl | rfl | rfl <;> decide
   have htag : (mword >>> 28).toNat = 1 := by
     rw [hmword]; rcases (by omega : k = 3 ∨ k = 4 ∨ k = 5) with rfl | rfl | rfl <;> decide
-  refine ⟨lhs, mword, h0, h1, hlhs, ?_, ?_, ?_, ?_, ?_, ?_, Or.inr (Or.inl ⟨htag, ?_, ?_, ?_⟩)⟩
-  · have hstr : congGateStride mword = k - 1 := by
-      rw [hmword]; rcases (by omega : k = 3 ∨ k = 4 ∨ k = 5) with rfl | rfl | rfl <;> decide
-    rw [hstr]; exact le_refl _
-  · have hstr : congGateStride mword = k - 1 := by
-      rw [hmword]; rcases (by omega : k = 3 ∨ k = 4 ∨ k = 5) with rfl | rfl | rfl <;> decide
-    rw [hstr, har]; exact le_refl _
+  have hno8 : mword &&& 0x08000000#32 = 0#32 := by
+    rw [hmword]; rcases (by omega : k = 3 ∨ k = 4 ∨ k = 5) with rfl | rfl | rfl <;> decide
+  refine ⟨lhs, mword, k - 1, h0, h1, hlhs, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hrhs, fun _ => ?_⟩
+  · rw [hstr]; exact le_refl _
+  · rw [hstr, har]; exact le_refl _
   · rw [har]; omega
   · rw [har]; omega
-  · rw [hmword]; rcases (by omega : k = 3 ∨ k = 4 ∨ k = 5) with rfl | rfl | rfl <;> decide
-  · rw [har]; exact hrhs
-  · rw [har]; omega
-  · rw [har]; omega
-  · rw [har]; exact hdef
+  · rw [har]; exact le_refl _
+  · intro h; exact absurd hno8 h
+  · intro hlt; rw [har] at hlt; omega
+  · refine ⟨by omega, Or.inr (Or.inl ⟨htag, ?_, ?_, hdef⟩)⟩ <;> rw [har] <;> omega
 
 private theorem xorK_take_eq_range_map {α : Type _} [Inhabited α] (xs : List α) (n : Nat)
     (hn : n ≤ xs.length) : xs.take n = (List.range n).map fun q => xs[q]?.getD default := by
@@ -690,8 +690,15 @@ public theorem xorK_emit_gate_post {maxA cur_vars : Nat} {F_cur : List (List Nat
       rw [List.mem_map] at hm2
       obtain ⟨u, hu, hu_eq⟩ := hm2
       rw [List.mem_filter, List.mem_range] at hu
-      refine ⟨ws2[u]?.getD 0#32 &&& ~~~1#32, ?_, ?_⟩
+      refine ⟨ws2[u]?.getD 0#32 &&& ~~~1#32, ?_, ?_, ?_⟩
       · rw [hcov_q r hr, List.getElem?_eq_getElem (by rw [htmpl_s]; omega), hu_eq]
+      · intro hsent
+        have h1bit := congrArg (· &&& 1#32) hsent
+        rw [BitVec.and_assoc] at h1bit
+        have hmask0 : (~~~(1#32 : BitVec 32) &&& 1#32) = 0#32 := by decide
+        have hmask1 : (0xFFFFFFFF#32 &&& (1#32 : BitVec 32)) = 1#32 := by decide
+        rw [hmask0, BitVec.and_zero, hmask1] at h1bit
+        exact absurd h1bit (by decide)
       · rw [cg_bv32_and_not1_toNat]; have := hws2_lt u hu.1; omega
     · rw [hdrop_s, hlhs]; exact xorK_gateK_def hi_lt hodd hnp_par hperm_all
   refine ⟨fun idx hidx => ?_, fun idx hidx => ?_, ?_⟩

@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_forward_subsume
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors
@@ -56,10 +55,23 @@ open LeanQbe.T.Examples.Kissat.Proofs.Watch
 /-! ## 1. `cg_attach_loop_expr` and `cg_attach_loop_wp` -/
 
 @[expose] public def cg_attach_loop_expr {V : Ty → Type} {L : List Ty → Type}
-    (h pArena pVals nlits : V i64) (k_after : Expr V L [i64]) : Expr V L [i64] :=
+    (h pArena pVals nlits : V i64) (init_att_ok : V .bool)
+    (k_after : Expr V L [i64]) : Expr V L [i64] :=
   let ld32 (b idx : V i64) (k : V i32 → Expr V L [i64]) : Expr V L [i64] :=
     .let_ ⟨.mul i64, (.var idx, (.imm 4, ()))⟩ fun a =>
     .let_ ⟨.add i64, (.var b, (.var a.1, ()))⟩ fun p => .load i32 (.var p.1) k
+  let dec_cnt (off : BitVec 64) (k : Expr V L [i64]) : Expr V L [i64] :=
+    .group (sig := [[]]) (fun _ => .cons (fun _ => k) .nil) fun Jc =>
+    .let_ ⟨.add i64, (.var h, (.imm off, ()))⟩ fun a1 =>
+    .load i64 (.var a1.1) fun ld =>
+    .let_ ⟨.cmp .ugt i64 .bool rfl, (.var ld, (.imm 0, ()))⟩ fun c =>
+    .jnz (.var c.1)
+      (.let_ ⟨.add i64, (.var h, (.imm off, ()))⟩ fun a2 =>
+       .load i64 (.var a2.1) fun ld2 =>
+       .let_ ⟨.sub i64, (.var ld2, (.imm 1, ()))⟩ fun s =>
+       .let_ ⟨.add i64, (.var h, (.imm off, ()))⟩ fun a3 =>
+       .store (t := i64) (.var s.1) (.var a3.1) (.jump Jc.1 ()))
+      (.jump Jc.1 ())
   .group (sig := [[i64, .bool]]) (fun Js => .cons (fun p =>
     .group (sig := [[]]) (fun _ => .cons (fun _ => k_after) .nil) fun Js_1 =>
     .let_ ⟨.add i64, (.var h, (.imm 48, ()))⟩ fun p_1 =>
@@ -96,7 +108,13 @@ open LeanQbe.T.Examples.Kissat.Proofs.Watch
                        .let_ ⟨.add i64, (.var g2.1, (.var g3.1, ()))⟩ fun g4 =>
                        .let_ ⟨.add i64, (.var h, (.imm 472, ()))⟩ fun g5 =>
                        .store (t := i64) (.var g4.1) (.var g5.1)
-                         (.jump Jatt3.1 (.var p.2.1, (.var q.2.1, ())))))
+                         (.group (sig := [[]]) (fun _ => .cons (fun _ =>
+                            .jump Jatt3.1 (.var p.2.1, (.var q.2.1, ()))) .nil) fun Jcnt =>
+                          .let_ ⟨.and i32, (.var ld_hdr, (.imm 4194304, ()))⟩ fun pr1 =>
+                          .let_ ⟨.cmp .ne i32 .bool rfl, (.var pr1.1, (.imm 0, ()))⟩ fun pr2 =>
+                          .jnz (.var pr2.1)
+                            (dec_cnt 496 (.jump Jcnt.1 ()))
+                            (dec_cnt 488 (.jump Jcnt.1 ())))))
                    (.let_ ⟨.and i32, (.var ld_sz, (.imm 2147483647, ()))⟩ fun w0p =>
                     .group (sig := [[.bool, i32]]) (fun _ => .cons (fun r =>
                        .jump Jatt3.1 (.var r.1, (.var r.2.1, ()))) .nil) fun Jps =>
@@ -150,7 +168,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Watch
            (.jump Jatt2.1 (.var p.2.1, ())))
         (.jump Js_1.1 ()))
       (.jump Js_1.1 ()))
-    .nil) fun Js => .jump Js.1 (.imm 0, (.imm true, ()))
+    .nil) fun Js => .jump Js.1 (.imm 0, (.var init_att_ok, ()))
 
 private theorem cg_att_w0p_props {sz : BitVec 32} (h3 : 3 ≤ sz.toNat) (hlt : sz.toNat < 2 ^ 31) :
     let w0p := sz &&& 0x7FFFFFFF#32
@@ -182,6 +200,111 @@ private theorem cg_attPres_pushWatch {vsb : ArrVals} {wvec' wstk' wsort' : List 
   ⟨cgOverlay_not_mem (sub := watchPushArrs) (a := .lit_mark) (by decide),
    cgOverlay_not_mem (sub := watchPushArrs) (a := .scratch_buf) (by decide)⟩
 
+private def cg_attach_step_expr (hp pArena pVals ap nlits : Val i64) (att_ok : Bool)
+    (hAtt : Bool → BitVec 64 → Cont [i64, .bool]) : Expr Val Cont [i64] :=
+  let ld32 (b idx : Val i64) (k : Val i32 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+    .let_ ⟨.mul i64, (.var idx, (.imm 4, ()))⟩ fun a =>
+    .let_ ⟨.add i64, (.var b, (.var a.1, ()))⟩ fun p => .load i32 (.var p.1) k
+  let dec_cnt (off : BitVec 64) (k : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+    .group (sig := [[]]) (fun _ => .cons (fun _ => k) .nil) fun Jc =>
+    .let_ ⟨.add i64, (.var hp, (.imm off, ()))⟩ fun a1 =>
+    .load i64 (.var a1.1) fun ld =>
+    .let_ ⟨.cmp .ugt i64 .bool rfl, (.var ld, (.imm 0, ()))⟩ fun c =>
+    .jnz (.var c.1)
+      (.let_ ⟨.add i64, (.var hp, (.imm off, ()))⟩ fun a2 =>
+       .load i64 (.var a2.1) fun ld2 =>
+       .let_ ⟨.sub i64, (.var ld2, (.imm 1, ()))⟩ fun s =>
+       .let_ ⟨.add i64, (.var hp, (.imm off, ()))⟩ fun a3 =>
+       .store (t := i64) (.var s.1) (.var a3.1) (.jump Jc.1 ()))
+      (.jump Jc.1 ())
+  ld32 pArena ap fun ld_hdr =>
+  .let_ ⟨.add i64, (.var ap, (.imm 2, ()))⟩ fun p_5 =>
+  ld32 pArena p_5.1 fun ld_sz =>
+  .let_ ⟨.trunc 64 32, (.var ap, ())⟩ fun p_8 =>
+  .call (as := [i64, i32]) (bs := [i32]) "kissat_arena_next"
+    (.var hp, (.var p_8.1, ())) fun p_9 =>
+  .let_ ⟨.zext 32 64, (.var p_9.1, ())⟩ fun p_10 =>
+  .group (sig := [[.bool]]) (fun _ => .cons (fun q =>
+     .jump (hAtt q.1 p_10.1) (.var p_10.1, (.var q.1, ()))) .nil) fun Jatt2 =>
+  .let_ ⟨.and i32, (.var ld_hdr, (.imm 524288, ()))⟩ fun p_11 =>
+  .let_ ⟨.cmp .eq i32 .bool rfl, (.var p_11.1, (.imm 0, ()))⟩ fun p_12 =>
+  .jnz (.var p_12.1)
+    (.let_ ⟨.cmp .uge i32 .bool rfl, (.var ld_sz, (.imm 3, ()))⟩ fun p_13 =>
+     .jnz (.var p_13.1)
+       (.group (sig := [[.bool, i32]]) (fun _ => .cons (fun q =>
+          .group (sig := [[.bool, i32]]) (fun _ => .cons (fun r =>
+             .jump Jatt2.1 (.var r.1, ())) .nil) fun Jatt3 =>
+          .jnz (.var q.1)
+            (.let_ ⟨.mul i64, (.var ap, (.imm 4, ()))⟩ fun a1 =>
+             .let_ ⟨.add i64, (.var pArena, (.var a1.1, ()))⟩ fun a2 =>
+             .let_ ⟨.or i32, (.var ld_hdr, (.imm 524288, ()))⟩ fun a3 =>
+             .store (t := i32) (.var a3.1) (.var a2.1)
+               (.let_ ⟨.add i64, (.var hp, (.imm 472, ()))⟩ fun g1 =>
+                .load i64 (.var g1.1) fun ld_g =>
+                .let_ ⟨.add i64, (.var ld_g, (.imm 3, ()))⟩ fun g2 =>
+                .let_ ⟨.zext 32 64, (.var ld_sz, ())⟩ fun g3 =>
+                .let_ ⟨.add i64, (.var g2.1, (.var g3.1, ()))⟩ fun g4 =>
+                .let_ ⟨.add i64, (.var hp, (.imm 472, ()))⟩ fun g5 =>
+                .store (t := i64) (.var g4.1) (.var g5.1)
+                  (.group (sig := [[]]) (fun _ => .cons (fun _ =>
+                     .jump Jatt3.1 (.var att_ok, (.var q.2.1, ()))) .nil) fun Jcnt =>
+                   .let_ ⟨.and i32, (.var ld_hdr, (.imm 4194304, ()))⟩ fun pr1 =>
+                   .let_ ⟨.cmp .ne i32 .bool rfl, (.var pr1.1, (.imm 0, ()))⟩ fun pr2 =>
+                   .jnz (.var pr2.1)
+                     (dec_cnt 496 (.jump Jcnt.1 ()))
+                     (dec_cnt 488 (.jump Jcnt.1 ())))))
+            (.let_ ⟨.and i32, (.var ld_sz, (.imm 2147483647, ()))⟩ fun w0p =>
+             .group (sig := [[.bool, i32]]) (fun _ => .cons (fun r =>
+                .jump Jatt3.1 (.var r.1, (.var r.2.1, ()))) .nil) fun Jps =>
+             .group (sig := [[i32]]) (fun Jk => .cons (fun pk =>
+                .let_ ⟨.cmp .ult i32 .bool rfl, (.var pk.1, (.var ld_sz, ()))⟩ fun c1 =>
+                .jnz (.var c1.1)
+                  (.let_ ⟨.add i64, (.var ap, (.imm 3, ()))⟩ fun l1 =>
+                   .let_ ⟨.zext 32 64, (.var pk.1, ())⟩ fun l2 =>
+                   .let_ ⟨.add i64, (.var l1.1, (.var l2.1, ()))⟩ fun l3 =>
+                   ld32 pArena l3.1 fun cl =>
+                   .let_ ⟨.trunc 64 32, (.var ap, ())⟩ fun cr32 =>
+                   .call (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
+                     "kissat_push_watch"
+                     (.var hp, (.var cl, (.var w0p.1, (.var cr32.1, (.imm 2, ())))))
+                     fun ok =>
+                   .jnz (.var ok.1)
+                     (.let_ ⟨.add i32, (.var pk.1, (.imm 1, ()))⟩ fun pk1 =>
+                      .jump Jk.1 (.var pk1.1, ()))
+                     (.let_ ⟨.add i64, (.var hp, (.imm 760, ()))⟩ fun o1 =>
+                      .store (t := i64) (.imm 0) (.var o1.1)
+                        (.jump Jps.1 (.imm false, (.var pk.1, ())))))
+                  (.jump Jps.1 (.var att_ok, (.var pk.1, ())))) .nil)
+               fun Jk => .jump Jk.1 (.imm 0, ()))) .nil)
+        fun Jsat =>
+        .group (sig := [[i32]]) (fun Jk => .cons (fun pk =>
+           .let_ ⟨.cmp .ult i32 .bool rfl, (.var pk.1, (.var ld_sz, ()))⟩ fun c1 =>
+           .jnz (.var c1.1)
+             (.let_ ⟨.add i64, (.var ap, (.imm 3, ()))⟩ fun l1 =>
+              .let_ ⟨.zext 32 64, (.var pk.1, ())⟩ fun l2 =>
+              .let_ ⟨.add i64, (.var l1.1, (.var l2.1, ()))⟩ fun l3 =>
+              ld32 pArena l3.1 fun cl =>
+              .group (sig := [[]]) (fun _ => .cons (fun _ =>
+                 .let_ ⟨.add i32, (.var pk.1, (.imm 1, ()))⟩ fun pk1 =>
+                 .jump Jk.1 (.var pk1.1, ())) .nil) fun Jks =>
+              .let_ ⟨.zext 32 64, (.var cl, ())⟩ fun cl64 =>
+              .let_ ⟨.cmp .ult i64 .bool rfl, (.var cl64.1, (.var nlits, ()))⟩ fun cn =>
+              .jnz (.var cn.1)
+                (.let_ ⟨.zext 32 64, (.var cl, ())⟩ fun vc1 =>
+                 .let_ ⟨.add i64, (.var pVals, (.var vc1.1, ()))⟩ fun vc2 =>
+                 .load i8 (.var vc2.1) fun vld =>
+                 .let_ ⟨.trunc 32 8, (.imm 0, ())⟩ fun z0 =>
+                 .let_ ⟨.sext 8 32, (.var vld, ())⟩ fun sv1 =>
+                 .let_ ⟨.sext 8 32, (.var z0.1, ())⟩ fun sv2 =>
+                 .let_ ⟨.cmp .sgt i32 .bool rfl, (.var sv1.1, (.var sv2.1, ()))⟩ fun cs =>
+                 .jnz (.var cs.1) (.jump Jsat.1 (.imm true, (.var pk.1, ())))
+                   (.jump Jks.1 ()))
+                (.jump Jks.1 ()))
+             (.jump Jsat.1 (.imm false, (.var pk.1, ())))) .nil)
+          fun Jk => .jump Jk.1 (.imm 0, ()))
+       (.jump Jatt2.1 (.var att_ok, ())))
+    (.jump Jatt2.1 (.var att_ok, ()))
+
 private theorem cg_attach_step_wp (Γ : Env)
     (hNext : Γ.Has "kissat_arena_next" arenaNextSpec)
     (hWatchPush : Γ.Has "kissat_push_watch" pushWatchSpec)
@@ -203,91 +326,7 @@ private theorem cg_attach_step_wp (Γ : Env)
       CongCoreState F0 F_cur congAllArrs h0 hb vs0 vsb →
       (Eq (hb.At hp) ⋆ ArrSet hb congAllArrs vsb ⋆ R) mb →
       wp Γ Q X (.jump (hAtt att' ap') (.var ap', (.var att', ()))) mb) :
-    wp Γ Q X (
-      let ld32 (b idx : Val i64) (k : Val i32 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
-        .let_ ⟨.mul i64, (.var idx, (.imm 4, ()))⟩ fun a =>
-        .let_ ⟨.add i64, (.var b, (.var a.1, ()))⟩ fun p => .load i32 (.var p.1) k
-      ld32 h0.arena ap fun ld_hdr =>
-      .let_ ⟨.add i64, (.var ap, (.imm 2, ()))⟩ fun p_5 =>
-      ld32 h0.arena p_5.1 fun ld_sz =>
-      .let_ ⟨.trunc 64 32, (.var ap, ())⟩ fun p_8 =>
-      .call (as := [i64, i32]) (bs := [i32]) "kissat_arena_next"
-        (.var hp, (.var p_8.1, ())) fun p_9 =>
-      .let_ ⟨.zext 32 64, (.var p_9.1, ())⟩ fun p_10 =>
-      .group (sig := [[.bool]]) (fun _ => .cons (fun q =>
-         .jump (hAtt q.1 p_10.1) (.var p_10.1, (.var q.1, ()))) .nil) fun Jatt2 =>
-      .let_ ⟨.and i32, (.var ld_hdr, (.imm 524288, ()))⟩ fun p_11 =>
-      .let_ ⟨.cmp .eq i32 .bool rfl, (.var p_11.1, (.imm 0, ()))⟩ fun p_12 =>
-      .jnz (.var p_12.1)
-        (.let_ ⟨.cmp .uge i32 .bool rfl, (.var ld_sz, (.imm 3, ()))⟩ fun p_13 =>
-         .jnz (.var p_13.1)
-           (.group (sig := [[.bool, i32]]) (fun _ => .cons (fun q =>
-              .group (sig := [[.bool, i32]]) (fun _ => .cons (fun r =>
-                 .jump Jatt2.1 (.var r.1, ())) .nil) fun Jatt3 =>
-              .jnz (.var q.1)
-                (.let_ ⟨.mul i64, (.var ap, (.imm 4, ()))⟩ fun a1 =>
-                 .let_ ⟨.add i64, (.var h0.arena, (.var a1.1, ()))⟩ fun a2 =>
-                 .let_ ⟨.or i32, (.var ld_hdr, (.imm 524288, ()))⟩ fun a3 =>
-                 .store (t := i32) (.var a3.1) (.var a2.1)
-                   (.let_ ⟨.add i64, (.var hp, (.imm 472, ()))⟩ fun g1 =>
-                    .load i64 (.var g1.1) fun ld_g =>
-                    .let_ ⟨.add i64, (.var ld_g, (.imm 3, ()))⟩ fun g2 =>
-                    .let_ ⟨.zext 32 64, (.var ld_sz, ())⟩ fun g3 =>
-                    .let_ ⟨.add i64, (.var g2.1, (.var g3.1, ()))⟩ fun g4 =>
-                    .let_ ⟨.add i64, (.var hp, (.imm 472, ()))⟩ fun g5 =>
-                    .store (t := i64) (.var g4.1) (.var g5.1)
-                      (.jump Jatt3.1 (.var att_ok, (.var q.2.1, ())))))
-                (.let_ ⟨.and i32, (.var ld_sz, (.imm 2147483647, ()))⟩ fun w0p =>
-                 .group (sig := [[.bool, i32]]) (fun _ => .cons (fun r =>
-                    .jump Jatt3.1 (.var r.1, (.var r.2.1, ()))) .nil) fun Jps =>
-                 .group (sig := [[i32]]) (fun Jk => .cons (fun pk =>
-                    .let_ ⟨.cmp .ult i32 .bool rfl, (.var pk.1, (.var ld_sz, ()))⟩ fun c1 =>
-                    .jnz (.var c1.1)
-                      (.let_ ⟨.add i64, (.var ap, (.imm 3, ()))⟩ fun l1 =>
-                       .let_ ⟨.zext 32 64, (.var pk.1, ())⟩ fun l2 =>
-                       .let_ ⟨.add i64, (.var l1.1, (.var l2.1, ()))⟩ fun l3 =>
-                       ld32 h0.arena l3.1 fun cl =>
-                       .let_ ⟨.trunc 64 32, (.var ap, ())⟩ fun cr32 =>
-                       .call (as := [i64, i32, i32, i32, i32]) (bs := [.bool])
-                         "kissat_push_watch"
-                         (.var hp, (.var cl, (.var w0p.1, (.var cr32.1, (.imm 2, ())))))
-                         fun ok =>
-                       .jnz (.var ok.1)
-                         (.let_ ⟨.add i32, (.var pk.1, (.imm 1, ()))⟩ fun pk1 =>
-                          .jump Jk.1 (.var pk1.1, ()))
-                         (.let_ ⟨.add i64, (.var hp, (.imm 760, ()))⟩ fun o1 =>
-                          .store (t := i64) (.imm 0) (.var o1.1)
-                            (.jump Jps.1 (.imm false, (.var pk.1, ())))))
-                      (.jump Jps.1 (.var att_ok, (.var pk.1, ())))) .nil)
-                   fun Jk => .jump Jk.1 (.imm 0, ()))) .nil)
-            fun Jsat =>
-            .group (sig := [[i32]]) (fun Jk => .cons (fun pk =>
-               .let_ ⟨.cmp .ult i32 .bool rfl, (.var pk.1, (.var ld_sz, ()))⟩ fun c1 =>
-               .jnz (.var c1.1)
-                 (.let_ ⟨.add i64, (.var ap, (.imm 3, ()))⟩ fun l1 =>
-                  .let_ ⟨.zext 32 64, (.var pk.1, ())⟩ fun l2 =>
-                  .let_ ⟨.add i64, (.var l1.1, (.var l2.1, ()))⟩ fun l3 =>
-                  ld32 h0.arena l3.1 fun cl =>
-                  .group (sig := [[]]) (fun _ => .cons (fun _ =>
-                     .let_ ⟨.add i32, (.var pk.1, (.imm 1, ()))⟩ fun pk1 =>
-                     .jump Jk.1 (.var pk1.1, ())) .nil) fun Jks =>
-                  .let_ ⟨.zext 32 64, (.var cl, ())⟩ fun cl64 =>
-                  .let_ ⟨.cmp .ult i64 .bool rfl, (.var cl64.1, (.var nlits, ()))⟩ fun cn =>
-                  .jnz (.var cn.1)
-                    (.let_ ⟨.zext 32 64, (.var cl, ())⟩ fun vc1 =>
-                     .let_ ⟨.add i64, (.var h0.values, (.var vc1.1, ()))⟩ fun vc2 =>
-                     .load i8 (.var vc2.1) fun vld =>
-                     .let_ ⟨.trunc 32 8, (.imm 0, ())⟩ fun z0 =>
-                     .let_ ⟨.sext 8 32, (.var vld, ())⟩ fun sv1 =>
-                     .let_ ⟨.sext 8 32, (.var z0.1, ())⟩ fun sv2 =>
-                     .let_ ⟨.cmp .sgt i32 .bool rfl, (.var sv1.1, (.var sv2.1, ()))⟩ fun cs =>
-                     .jnz (.var cs.1) (.jump Jsat.1 (.imm true, (.var pk.1, ())))
-                       (.jump Jks.1 ()))
-                    (.jump Jks.1 ()))
-                 (.jump Jsat.1 (.imm false, (.var pk.1, ())))) .nil)
-              fun Jk => .jump Jk.1 (.imm 0, ()))
-           (.jump Jatt2.1 (.var att_ok, ())))
-        (.jump Jatt2.1 (.var att_ok, ()))) ma := by
+    wp Γ Q X (cg_attach_step_expr hp h0.arena h0.values ap nlits att_ok hAtt) ma := by
   have hac := hsta.core.bounds.arena_cap_lt; unfold dimacsBound at hac
   have hmx := hsta.core.bounds.max_vars_lt; unfold dimacsBound at hmx
   have hap_mem : ap.toNat ∈ arenaClauseRefs vsa.arena ha.arena_len.toNat := by
@@ -318,6 +357,7 @@ private theorem cg_attach_step_wp (Γ : Env)
       ArrSet ha (congAllArrs.filter (· ∉ [.arena])) vsa ⋆ R) ma := by
     rw [cg_carve_arena] at hma; framecalc
   rw [har_e, hval_e]
+  dsimp only [cg_attach_step_expr]
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -548,31 +588,84 @@ private theorem cg_attach_step_wp (Γ : Env)
                             sym =>
                               fsteps_nogrp
                               ftactic =>
+                                rename_i m1_mg pk_ar hpk_ar _ _ m_mg hm_mg0
+                                let h_mg := ha.set_arena_garbage
+                                  (ha.arena_garbage + 3 + sz.setWidth 64)
                                 have hst_mg := cg_coreState_markGarb hsta hap_mem hap0
                                   (ha.arena_garbage + 3 + sz.setWidth 64)
                                 let vs_mg := vsa.set .arena
                                   (vsa.arena.set ap.toNat ((vsa.arena[ap.toNat]'hap0) ||| 524288))
-                                refine ⟨ha.set_arena_garbage
-                                    (ha.arena_garbage + 3 + sz.setWidth 64),
-                                  vs_mg, show (ha.set_arena_garbage _).CfgEq h0 from hcfg,
-                                  hal, ⟨rfl, rfl⟩, hst_mg, ?_⟩
-                                rw [cg_carve_arena]
-                                have hres_mg : ArrSet (ha.set_arena_garbage
-                                      (ha.arena_garbage + 3 + sz.setWidth 64))
+                                have hres_mg : ArrSet h_mg
                                     (congAllArrs.filter (· ∉ [.arena])) vs_mg =
                                     ArrSet ha (congAllArrs.filter (· ∉ [.arena])) vsa := by
-                                  rw [ArrSet.congr_hdr (rfl : (ha.set_arena_garbage _).CfgEq ha)]
+                                  rw [ArrSet.congr_hdr (rfl : h_mg.CfgEq ha)]
                                   exact ArrSet.congr_vals fun b hb => by
                                     have hf := (List.mem_filter.mp hb).2
                                     simp only [decide_eq_true_eq] at hf
                                     exact ArrVals.get_set_ne vsa (fun he =>
                                       hf (by subst he; decide)) _
-                                rw [hres_mg]; fold_pk
-                                have har_g : (ha.set_arena_garbage
-                                      (ha.arena_garbage + 3 + sz.setWidth 64)).arena =
-                                    ha.arena := rfl
-                                rw [har_g]; dsimp only [vs_mg, ArrVals.set]; rw [hsz_e]
-                                framecalc
+                                have har_g : h_mg.arena = ha.arena := rfl
+                                have hm_mg : (Eq (h_mg.At hp) ⋆
+                                    ArrSet h_mg congAllArrs vs_mg ⋆ R) m_mg := by
+                                  rw [cg_carve_arena, hres_mg, har_g]
+                                  dsimp only [h_mg, vs_mg, ArrVals.set]; rw [hsz_e]; fold_pk
+                                  framecalc
+                                clear hm_ar1 hm_mg0
+                                refine wp_join_group (ts := [])
+                                  (fun () mj => ∃ hb, hb.CfgEq h0 ∧ hb.arena_len = h0.arena_len ∧
+                                    CongCoreState F0 F_cur congAllArrs h0 hb vs0 vs_mg ∧
+                                    (Eq (hb.At hp) ⋆ ArrSet hb congAllArrs vs_mg ⋆ R) mj) ?_ ?_
+                                · intro _ () mj ⟨hb, hcb, halb, hstb, hmj⟩
+                                  sym =>
+                                    fsteps_nogrp
+                                    ftactic => exact ⟨hb, vs_mg, hcb, halb, ⟨rfl, rfl⟩, hstb, hmj⟩
+                                · intro Jcnt hJcnt
+                                  sym =>
+                                    fsteps_nogrp
+                                    · ftactic =>
+                                        refine wp_join_group (ts := [])
+                                          (fun () mj => ∃ hb, hb.CfgEq h0 ∧
+                                            hb.arena_len = h0.arena_len ∧
+                                            CongCoreState F0 F_cur congAllArrs h0 hb vs0 vs_mg ∧
+                                            (Eq (hb.At hp) ⋆ ArrSet hb congAllArrs vs_mg ⋆ R) mj)
+                                          (fun _ () mj h => by
+                                            sym => fsteps_nogrp; ftactic => exact h)
+                                          fun Jc _ => by
+                                            sym =>
+                                              fsteps_nogrp
+                                              · ftactic =>
+                                                  have hst_r := cg_coreState_with_num_red hst_mg
+                                                    (h_mg.num_redundant - 1#64)
+                                                  refine ⟨h_mg.set_num_redundant
+                                                      (h_mg.num_redundant - 1#64),
+                                                    show (h_mg.set_num_redundant _).CfgEq h0
+                                                      from hcfg, hal, hst_r, ?_⟩
+                                                  rw [ArrSet.congr_hdr (h := h_mg.set_num_redundant
+                                                    (h_mg.num_redundant - 1#64)) (h' := h_mg) rfl]
+                                                  fold_pk; framecalc
+                                              · ftactic => exact ⟨h_mg, hcfg, hal, hst_mg, hm_mg⟩
+                                    · ftactic =>
+                                        refine wp_join_group (ts := [])
+                                          (fun () mj => ∃ hb, hb.CfgEq h0 ∧
+                                            hb.arena_len = h0.arena_len ∧
+                                            CongCoreState F0 F_cur congAllArrs h0 hb vs0 vs_mg ∧
+                                            (Eq (hb.At hp) ⋆ ArrSet hb congAllArrs vs_mg ⋆ R) mj)
+                                          (fun _ () mj h => by
+                                            sym => fsteps_nogrp; ftactic => exact h)
+                                          fun Jc _ => by
+                                            sym =>
+                                              fsteps_nogrp
+                                              · ftactic =>
+                                                  have hst_i := cg_coreState_with_num_irred hst_mg
+                                                    (h_mg.num_irred - 1#64)
+                                                  refine ⟨h_mg.set_num_irred
+                                                      (h_mg.num_irred - 1#64),
+                                                    show (h_mg.set_num_irred _).CfgEq h0
+                                                      from hcfg, hal, hst_i, ?_⟩
+                                                  rw [ArrSet.congr_hdr (h := h_mg.set_num_irred
+                                                    (h_mg.num_irred - 1#64)) (h' := h_mg) rfl]
+                                                  fold_pk; framecalc
+                                              · ftactic => exact ⟨h_mg, hcfg, hal, hst_mg, hm_mg⟩
                       · intro Jsat hJsat
                         refine wp_loop_inv (ts := [i32])
                           (fun (pk, ()) mk =>
@@ -630,7 +723,7 @@ public theorem cg_attach_loop_wp (Γ : Env)
     (hWatchPush : Γ.Has "kissat_push_watch" pushWatchSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 : ArrVals}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m0 : Mem 64}
-    {hp : BitVec 64} {nlits : Val i64} {k_after : Expr Val Cont [i64]}
+    {hp : BitVec 64} {nlits : Val i64} {init_att_ok : Bool} {k_after : Expr Val Cont [i64]}
     (hnlits : nlits.toNat = 2 * h0.cur_vars.toNat)
     (hst0 : CongCoreState F0 F_cur congAllArrs h0 h0 vs0 vs0)
     (hm0 : (Eq (h0.At hp) ⋆ ArrSet h0 congAllArrs vs0 ⋆ R) m0)
@@ -639,7 +732,7 @@ public theorem cg_attach_loop_wp (Γ : Env)
       vs_att.lit_mark = vs0.lit_mark → vs_att.scratch_buf = vs0.scratch_buf →
       (Eq (h_att.At hp) ⋆ ArrSet h_att congAllArrs vs_att ⋆ R) m_att →
       wp Γ Q X k_after m_att) :
-    wp Γ Q X (cg_attach_loop_expr hp h0.arena h0.values nlits k_after) m0 := by
+    wp Γ Q X (cg_attach_loop_expr hp h0.arena h0.values nlits init_att_ok k_after) m0 := by
   have har_le := hst0.core.bounds.arena_len_le
   have hac := hst0.core.bounds.arena_cap_lt; unfold dimacsBound at hac
   unfold cg_attach_loop_expr
@@ -1188,203 +1281,5 @@ public theorem cg_flush_defrag_wp (Γ : Env)
                         fsteps_nogrp
                         ftactic => exact ⟨h', vs', hlm_d, hst', hmd_all⟩
                 · ftactic => exact ⟨hf, vsf, hlm_f, hstf, hmf'⟩
-
-/-! ## 3. `cg_tail_expr` and `cg_tail_wp` -/
-
-@[expose] public def cg_tail_expr {V : Ty → Type} {L : List Ty → Type}
-    (h tick_lim cv pTmk : V i64) (e3 : V .bool) : Expr V L [i64] :=
-  let clr_tmk (k : Expr V L [i64]) : Expr V L [i64] :=
-    .group (sig := [[i64]]) (fun Ji => .cons (fun pi =>
-       .let_ ⟨.cmp .ult i64 .bool rfl, (.var pi.1, (.var cv, ()))⟩ fun pc =>
-       .jnz (.var pc.1)
-         (.let_ ⟨.mul i64, (.var pi.1, (.imm 4, ()))⟩ fun a1 =>
-          .let_ ⟨.add i64, (.var pTmk, (.var a1.1, ()))⟩ fun a2 =>
-          .store (t := i32) (.imm 0) (.var a2.1)
-            (.let_ ⟨.add i64, (.var pi.1, (.imm 1, ()))⟩ fun pi1 => .jump Ji.1 (.var pi1.1, ())))
-         (.let_ ⟨.add i64, (.var h, (.imm 1144, ()))⟩ fun s1 =>
-          .store (t := i64) (.imm 0) (.var s1.1)
-            (.let_ ⟨.add i64, (.var h, (.imm 1136, ()))⟩ fun s2 =>
-             .store (t := i64) (.imm 0) (.var s2.1) k))) .nil)
-      fun Ji => .jump Ji.1 (.imm 0, ())
-  .jnz (.var e3)
-    (clr_tmk (.ret (.imm 20, ())))
-    (.call (as := [i64, i64]) (bs := [i64]) "kissat_congruence_forward_subsume"
-       (.var h, (.var tick_lim, ())) fun r =>
-     .let_ ⟨.cmp .eq i64 .bool rfl, (.var r.1, (.imm 20, ()))⟩ fun cr =>
-     .jnz (.var cr.1)
-       (clr_tmk (.ret (.imm 20, ())))
-       (clr_tmk
-         (.group (sig := [[i64]]) (fun _ => .cons (fun q => .ret (.var q.1, ())) .nil) fun J =>
-          .let_ ⟨.add i64, (.var h, (.imm 1024, ()))⟩ fun i1 =>
-          .load i64 (.var i1.1) fun ldi =>
-          .let_ ⟨.cmp .ne i64 .bool rfl, (.var ldi, (.imm 0, ()))⟩ fun ci =>
-          .jnz (.var ci.1) (.jump J.1 (.imm 20, ())) (.jump J.1 (.imm 1, ())))))
-
-public theorem cg_tail_wp (Γ : Env)
-    (hFwd : Γ.Has "kissat_congruence_forward_subsume" congFwdSubsumeSpec)
-    {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 hd : FullHdr} {vs0 vsd : ArrVals}
-    {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {md : Mem 64}
-    {hp tick_lim cv : Val i64} {e3 : Bool}
-    (hcv_val : cv = h0.cur_vars)
-    (hstd : CongCoreState F0 F_cur congAllArrs h0 hd vs0 vsd)
-    (hlmd : CongLitMarksClear hd.max_vars.toNat vsd.lit_mark)
-    (huns_e3 : e3 = true → F0.Unsat)
-    (hmd : (Eq (hd.At hp) ⋆ ArrSet hd congAllArrs vsd ⋆ R) md)
-    (hQ : ∀ r h' vs' m', CongCoreState F0 F_cur congAllArrs h0 h' vs0 vs' →
-      CongLitMarksClear h'.max_vars.toNat vs'.lit_mark →
-      (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
-      (Eq (h'.At hp) ⋆ ArrSet h' congAllArrs vs' ⋆ R) m' → Q (r, ()) m') :
-    wp Γ Q X (cg_tail_expr hp tick_lim cv h0.tarjan_mark e3) md := by
-  have hcv_d : h0.cur_vars = hd.cur_vars := hstd.hdr.cur_vars.symm
-  have htmk_e : h0.tarjan_mark = hd.tarjan_mark :=
-    (congrArg FullHdrCfg.tarjan_mark hstd.hdr.cfg).symm
-  have htmk_wp : ∀ (hs : FullHdr) (vss : ArrVals) (ms : Mem 64),
-      CongCoreState F0 F_cur congAllArrs h0 hs vs0 vss →
-      CongLitMarksClear hs.max_vars.toNat vss.lit_mark →
-      (Eq (hs.At hp) ⋆ ArrSet hs congAllArrs vss ⋆ R) ms →
-      ∀ (k : Expr Val Cont [i64]),
-      (∀ (hk_h : FullHdr) (vsk : ArrVals) (mk : Mem 64),
-        CongCoreState F0 F_cur congAllArrs h0 hk_h vs0 vsk →
-        CongLitMarksClear hk_h.max_vars.toNat vsk.lit_mark →
-        (Eq (((hk_h.set_ant_sz 0#64).set_res_sz 0#64).At hp) ⋆
-          ArrSet ((hk_h.set_ant_sz 0#64).set_res_sz 0#64) congAllArrs vsk ⋆ R) mk →
-        wp Γ Q X k mk) →
-      wp Γ Q X (.group (sig := [[i64]]) (fun Ji => .cons (fun pi =>
-        .let_ ⟨.cmp .ult i64 .bool rfl, (.var pi.1, (.var cv, ()))⟩ fun pc =>
-        .jnz (.var pc.1)
-          (.let_ ⟨.mul i64, (.var pi.1, (.imm 4, ()))⟩ fun a1 =>
-           .let_ ⟨.add i64, (.var h0.tarjan_mark, (.var a1.1, ()))⟩ fun a2 =>
-           .store (t := i32) (.imm 0) (.var a2.1)
-             (.let_ ⟨.add i64, (.var pi.1, (.imm 1, ()))⟩ fun pi1 => .jump Ji.1 (.var pi1.1, ())))
-          (.let_ ⟨.add i64, (.var hp, (.imm 1144, ()))⟩ fun s1 =>
-           .store (t := i64) (.imm 0) (.var s1.1)
-             (.let_ ⟨.add i64, (.var hp, (.imm 1136, ()))⟩ fun s2 =>
-              .store (t := i64) (.imm 0) (.var s2.1) k))) .nil)
-        fun Ji => .jump Ji.1 (.imm 0, ())) ms := by
-    intro hs vss ms hsts hlms hms k hk
-    have hcv_s : cv = hs.cur_vars := hcv_val.trans hsts.hdr.cur_vars.symm
-    have htmk_s : h0.tarjan_mark = hs.tarjan_mark :=
-      show h0.cfg.tarjan_mark = hs.cfg.tarjan_mark from
-        (congrArg FullHdrCfg.tarjan_mark hsts.hdr.cfg).symm
-    have hcv_le_s := hsts.core.bounds.cur_vars_le
-    have hmx_s := hsts.core.bounds.max_vars_lt; unfold dimacsBound at hmx_s
-    have hm_s : (Eq (hs.At hp) ⋆ array (t := i32) hs.tarjan_mark vss.tarjan_mark ⋆
-        ArrSet hs (congAllArrs.filter (· ∉ [.tarjan_mark])) vss ⋆ R) ms := by
-      rw [cg_carve_tmk] at hms; framecalc
-    rw [hcv_s, htmk_s]
-    refine wp_loop_inv (ts := [i64])
-      (Inv := fun (i, ()) mi => ∃ vsi, i.toNat ≤ hs.cur_vars.toNat ∧
-        CongCoreState F0 F_cur congAllArrs h0 hs vs0 vsi ∧
-        CongLitMarksClear hs.max_vars.toNat vsi.lit_mark ∧
-        (Eq (hs.At hp) ⋆ array (t := i32) hs.tarjan_mark vsi.tarjan_mark ⋆
-          ArrSet hs (congAllArrs.filter (· ∉ [.tarjan_mark])) vsi ⋆ R) mi)
-      (μ := fun (i, ()) _ => hs.cur_vars.toNat - i.toNat)
-      (fun Ji hJi => by
-        sym =>
-          fsteps_nogrp
-          ftactic => exact ⟨vss, Nat.zero_le _, hsts, hlms, hm_s⟩)
-      fun Ji (i, ()) mi ⟨vsi, hi_le, hsti, hlmi, hmi⟩ ihi => by
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have hi_lt : i.toNat < hs.cur_vars.toNat := by assumption
-              have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
-              have htm_len : vsi.tarjan_mark.length = 2 * hs.max_vars.toNat :=
-                hsti.arr_lens .tarjan_mark (by decide)
-              let vsi' := vsi.set .tarjan_mark (vsi.tarjan_mark.set i.toNat 0#32)
-              have hsti' := cg_coreState_set_arr hsti (a := .tarjan_mark)
-                (xs := vsi.tarjan_mark.set i.toNat 0#32) (by decide)
-                (by unfold expectedArrLen; exact List.length_set.trans htm_len)
-              have hres_e : ArrSet hs (congAllArrs.filter (· ∉ [.tarjan_mark])) vsi' =
-                  ArrSet hs (congAllArrs.filter (· ∉ [.tarjan_mark])) vsi :=
-                ArrSet.congr_vals fun b hb => by
-                  have hf := (List.mem_filter.mp hb).2
-                  simp only [decide_eq_true_eq] at hf
-                  exact ArrVals.get_set_ne vsi (fun he => hf (by subst he; decide)) _
-              sym =>
-                fsteps_nogrp
-                · ftactic => rw [hi1]; omega
-                · ftactic =>
-                    refine ⟨vsi', by rw [hi1]; omega, hsti', hlmi, ?_⟩
-                    have hvsi_e : vsi'.tarjan_mark = vsi.tarjan_mark.set i.toNat 0#32 := rfl
-                    rw [hres_e, hvsi_e]; fold_pk; framecalc
-          · ftactic =>
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  refine hk hs vsi _ hsti hlmi ?_
-                  have hcfg_sr : ((hs.set_ant_sz 0#64).set_res_sz 0#64).CfgEq hs := rfl
-                  rw [ArrSet.congr_hdr hcfg_sr, cg_carve_tmk]; fold_pk; framecalc
-  unfold cg_tail_expr
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        refine htmk_wp hd vsd md hstd hlmd hmd _ fun hk_h vsk mk hstk hlmk hmk => by
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              exact hQ 20#64 _ vsk mk (cg_coreState_with_ant_res hstk 0#64 0#64) hlmk
-                (Or.inr rfl) (fun _ => huns_e3 (by assumption)) hmk
-    · ftactic =>
-        have hm_fwd : (Eq (hd.At hp) ⋆ ArrSet hd congFwdSubsumeArrs vsd ⋆
-            (ArrSet hd (congAllArrs.filter (· ∉ congFwdSubsumeArrs)) vsd ⋆ R)) md := by
-          rw [cg_carve_fwdSubsume] at hmd; framecalc
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              c0_hcall hFwd
-              refine ⟨F0, F_cur, hd, vsd,
-                ArrSet hd (congAllArrs.filter (· ∉ congFwdSubsumeArrs)) vsd ⋆ R,
-                (fun _ ha => hstd.arr_lens _ (congFwdSubsumeArrs_sub_all ha)),
-                hstd.core, hlmd, hstd.repr_inv, (by simpa only [FullHdr.At] using hm_fwd),
-                fun r6 h6 vs6 m6 hcfg6 hlen6 hcore6 hlm6 hcv6 hfl6 hal6 htmp6 hmc6 hext6 hdel6 hd6
-                  hrefs6 hrepr6 hr6 huns6 hm6 => ?_⟩
-              let vs_m := cgOverlay congFwdSubsumeArrs vs6 vsd
-              have hst6 := cg_coreState_of_sub_cong hstd
-                ⟨hcfg6, hcv6, hfl6, hal6, htmp6, hmc6, hext6, hdel6, hd6⟩
-                hlen6 hcore6 hrefs6 hrepr6 (by decide) (by decide) (by decide) (by decide)
-                (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-              have hlm6_m : CongLitMarksClear h6.max_vars.toNat vs_m.lit_mark := by
-                change CongLitMarksClear h6.max_vars.toNat (vs_m.get .lit_mark)
-                rw [cgOverlay_mem (a := .lit_mark) (by decide)]; exact hlm6
-              have hm6_all : (Eq (h6.At hp) ⋆ ArrSet h6 congAllArrs vs_m ⋆ R) m6 := by
-                rw [cgOverlay_arrSet congFwdSubsumeArrs_sub_all congAllArrs_nodup (by decide)]
-                have hres_e : ArrSet h6 (congAllArrs.filter (· ∉ congFwdSubsumeArrs)) vsd =
-                    ArrSet hd (congAllArrs.filter (· ∉ congFwdSubsumeArrs)) vsd :=
-                  (ArrSet.congr_hdr hcfg6).symm
-                rw [hres_e]; fold_pk; framecalc
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    refine htmk_wp h6 vs_m m6 hst6 hlm6_m hm6_all _
-                        fun hk_h vsk mk hstk hlmk hmk => by
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          exact hQ 20#64 _ vsk mk (cg_coreState_with_ant_res hstk 0#64 0#64) hlmk
-                            (Or.inr rfl) (fun _ => huns6 (by assumption)) hmk
-                · ftactic =>
-                    refine htmk_wp h6 vs_m m6 hst6 hlm6_m hm6_all _
-                        fun hk_h vsk mk hstk hlmk hmk => by
-                      let h_end := (hk_h.set_ant_sz 0#64).set_res_sz 0#64
-                      have hst_end := cg_coreState_with_ant_res hstk 0#64 0#64
-                      refine wp_join_group
-                        (fun (r_fin, ()) m' =>
-                          (r_fin = 1#64 ∨ r_fin = 20#64) ∧ (r_fin = 20#64 → F0.Unsat) ∧
-                            (Eq (h_end.At hp) ⋆ ArrSet h_end congAllArrs vsk ⋆ R) m')
-                        (fun J49 (r_fin, ()) m49 ⟨hr_or, huns_f, hm49⟩ => by
-                          sym =>
-                            fsteps_nogrp
-                            ftactic => exact hQ r_fin h_end vsk m49 hst_end hlmk hr_or huns_f hm49)
-                        fun J49 hJ49 => by
-                          sym =>
-                            fsteps_nogrp
-                            · ftactic =>
-                                have hinc : h_end.inconsistent ≠ 0#64 := by assumption
-                                have huns_f : F0.Unsat :=
-                                  cg_unsat_of_inconsistent hst_end.core.witness hinc
-                                exact ⟨Or.inr rfl, fun _ => huns_f, by assumption⟩
-                            · ftactic =>
-                                exact ⟨Or.inl rfl, fun h => absurd h (by decide), by assumption⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

@@ -494,11 +494,12 @@ structure DensePropFrame (h h' : FullHdr) (vs vs' : ArrVals) : Prop where
   watch_stk : vs'.watch_stk = vs.watch_stk
   arena_refs : arenaClauseRefs vs'.arena h'.arena_len.toNat =
     arenaClauseRefs vs.arena h.arena_len.toNat
+  arena_tail : ∀ idx, h.arena_len.toNat ≤ idx → vs'.arena[idx]? = vs.arena[idx]?
 
 namespace DensePropFrame
 
 theorem refl (h : FullHdr) (vs : ArrVals) : DensePropFrame h h vs vs :=
-  ⟨DenseHdrFrame.refl h, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨DenseHdrFrame.refl h, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
 
 theorem trans {h₁ h₂ h₃ : FullHdr} {vs₁ vs₂ vs₃ : ArrVals}
     (h₁₂ : DensePropFrame h₁ h₂ vs₁ vs₂) (h₂₃ : DensePropFrame h₂ h₃ vs₂ vs₃) :
@@ -506,7 +507,8 @@ theorem trans {h₁ h₂ h₃ : FullHdr} {vs₁ vs₂ vs₃ : ArrVals}
   ⟨h₁₂.hdr.trans h₂₃.hdr, h₂₃.arena_len.trans h₁₂.arena_len, h₂₃.wlen.trans h₁₂.wlen,
    h₂₃.fuel.trans h₁₂.fuel, h₂₃.dense_mode.trans h₁₂.dense_mode,
    h₂₃.watch_vec.trans h₁₂.watch_vec, h₂₃.watch_stk.trans h₁₂.watch_stk,
-   h₂₃.arena_refs.trans h₁₂.arena_refs⟩
+   h₂₃.arena_refs.trans h₁₂.arena_refs,
+   fun idx hi => (h₂₃.arena_tail idx (h₁₂.arena_len ▸ hi)).trans (h₁₂.arena_tail idx hi)⟩
 
 end DensePropFrame
 

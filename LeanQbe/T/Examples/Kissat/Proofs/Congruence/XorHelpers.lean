@@ -241,21 +241,36 @@ public theorem emit_xor_post {maxA cur_vars : Nat} {F_cur : List (List Nat)}
         XorListGateDef (cnfOfClauses F_cur) lhs.toNat [s0.toNat, s1.toNat] := by
       intro α hα; rw [hsem α hα]
       exact xorEvalList_perm α (hs_perm.map BitVec.toNat).symm
-    refine ⟨lhs, mword, h0, h1, hlhs_lt, ?_, ?_, ?_, ?_,
-      fun h => absurd (by dsimp only [mword]; decide : (mword &&& 0x08000000#32) = 0#32) h, ?_,
-      Or.inr (Or.inl ⟨htag, ?_, ?_, ?_⟩)⟩
+    refine ⟨lhs, mword, 2, h0, h1, hlhs_lt, ?_, ?_, ?_, ?_, (by omega),
+      fun h => absurd (by dsimp only [mword]; decide : (mword &&& 0x08000000#32) = 0#32) h,
+      (fun h => absurd h (by omega)), ?_, fun _ => ⟨by omega, Or.inr (Or.inl ⟨htag, ?_, ?_, ?_⟩)⟩⟩
     · have : congGateStride mword = 2 := by dsimp only [mword]; decide
       rw [this]; omega
     · have : congGateStride mword = 2 := by dsimp only [mword]; decide
       rw [this, har]; omega
     · rw [har]; exact hcv2
     · rw [har]; exact hmax2
-    · rw [har]; intro k hk; rcases (by omega : k = 0 ∨ k = 1) with rfl | rfl
-      · exact ⟨s0, h2, hs0_lt⟩
-      · exact ⟨s1, h3, hs1_lt⟩
+    · intro k hk
+      rcases (by omega : k = 0 ∨ k = 1) with rfl | rfl
+      · have hs0_ev : (s0 &&& 1#32) = 0#32 := by
+          have hmem : s0 ∈ [x1 &&& ~~~1#32, x2 &&& ~~~1#32] := hs_perm.mem_iff.mp (by simp)
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
+          have hmask0 : ~~~(1#32 : BitVec 32) &&& 1#32 = 0#32 := by decide
+          rcases hmem with rfl | rfl <;> rw [BitVec.and_assoc, hmask0, BitVec.and_zero]
+        have hs0_ne : s0 ≠ 0xFFFFFFFF#32 := fun h => by
+          rw [h] at hs0_ev; exact absurd hs0_ev (by decide)
+        exact ⟨s0, h2, hs0_ne, hs0_lt⟩
+      · have hs1_ev : (s1 &&& 1#32) = 0#32 := by
+          have hmem : s1 ∈ [x1 &&& ~~~1#32, x2 &&& ~~~1#32] := hs_perm.mem_iff.mp (by simp)
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
+          have hmask0 : ~~~(1#32 : BitVec 32) &&& 1#32 = 0#32 := by decide
+          rcases hmem with rfl | rfl <;> rw [BitVec.and_assoc, hmask0, BitVec.and_zero]
+        have hs1_ne : s1 ≠ 0xFFFFFFFF#32 := fun h => by
+          rw [h] at hs1_ev; exact absurd hs1_ev (by decide)
+        exact ⟨s1, h3, hs1_ne, hs1_lt⟩
     · rw [har]; decide
     · rw [har]; decide
-    · rw [har, hdrop]; exact hperm_xor
+    · rw [hdrop]; exact hperm_xor
   exact ⟨hlen', hpres, hpres_hi, congGateSeqOk_append_gate hpres hseq0
     (.step hg_at (by
       have hst : congGateStride mword = 2 := by dsimp only [mword]; decide
@@ -345,22 +360,47 @@ public theorem emit_xor4_post {maxA cur_vars : Nat} {F_cur : List (List Nat)}
         XorListGateDef (cnfOfClauses F_cur) lhs.toNat [s0.toNat, s1.toNat, s2.toNat] := by
       intro α hα; rw [hsem α hα]
       exact xorEvalList_perm α (hs_perm.map BitVec.toNat).symm
-    refine ⟨lhs, mword, h0, h1, hlhs_lt, ?_, ?_, ?_, ?_,
-      fun h => absurd (by dsimp only [mword]; decide : (mword &&& 0x08000000#32) = 0#32) h, ?_,
-      Or.inr (Or.inl ⟨htag, ?_, ?_, ?_⟩)⟩
+    refine ⟨lhs, mword, 3, h0, h1, hlhs_lt, ?_, ?_, ?_, ?_, (by omega),
+      fun h => absurd (by dsimp only [mword]; decide : (mword &&& 0x08000000#32) = 0#32) h,
+      (fun h => absurd h (by omega)), ?_, fun _ => ⟨by omega, Or.inr (Or.inl ⟨htag, ?_, ?_, ?_⟩)⟩⟩
     · have : congGateStride mword = 3 := by dsimp only [mword]; decide
       rw [this]; omega
     · have : congGateStride mword = 3 := by dsimp only [mword]; decide
       rw [this, har]; omega
     · rw [har]; exact hcv3
     · rw [har]; exact hmax3
-    · rw [har]; intro k hk; rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2) with rfl | rfl | rfl
-      · exact ⟨s0, h2, hs0_lt⟩
-      · exact ⟨s1, h3, hs1_lt⟩
-      · exact ⟨s2, h4, hs2_lt⟩
+    · intro k hk
+      rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2) with rfl | rfl | rfl
+      · have hs0_ev : (s0 &&& 1#32) = 0#32 := by
+          have hmem : s0 ∈ [x1 &&& ~~~1#32, x2 &&& ~~~1#32, x3 &&& ~~~1#32] :=
+            hs_perm.mem_iff.mp (by simp)
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
+          have hmask0 : ~~~(1#32 : BitVec 32) &&& 1#32 = 0#32 := by decide
+          rcases hmem with rfl | rfl | rfl <;> rw [BitVec.and_assoc, hmask0, BitVec.and_zero]
+        have hs0_ne : s0 ≠ 0xFFFFFFFF#32 := fun h => by
+          rw [h] at hs0_ev; exact absurd hs0_ev (by decide)
+        exact ⟨s0, h2, hs0_ne, hs0_lt⟩
+      · have hs1_ev : (s1 &&& 1#32) = 0#32 := by
+          have hmem : s1 ∈ [x1 &&& ~~~1#32, x2 &&& ~~~1#32, x3 &&& ~~~1#32] :=
+            hs_perm.mem_iff.mp (by simp)
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
+          have hmask0 : ~~~(1#32 : BitVec 32) &&& 1#32 = 0#32 := by decide
+          rcases hmem with rfl | rfl | rfl <;> rw [BitVec.and_assoc, hmask0, BitVec.and_zero]
+        have hs1_ne : s1 ≠ 0xFFFFFFFF#32 := fun h => by
+          rw [h] at hs1_ev; exact absurd hs1_ev (by decide)
+        exact ⟨s1, h3, hs1_ne, hs1_lt⟩
+      · have hs2_ev : (s2 &&& 1#32) = 0#32 := by
+          have hmem : s2 ∈ [x1 &&& ~~~1#32, x2 &&& ~~~1#32, x3 &&& ~~~1#32] :=
+            hs_perm.mem_iff.mp (by simp)
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
+          have hmask0 : ~~~(1#32 : BitVec 32) &&& 1#32 = 0#32 := by decide
+          rcases hmem with rfl | rfl | rfl <;> rw [BitVec.and_assoc, hmask0, BitVec.and_zero]
+        have hs2_ne : s2 ≠ 0xFFFFFFFF#32 := fun h => by
+          rw [h] at hs2_ev; exact absurd hs2_ev (by decide)
+        exact ⟨s2, h4, hs2_ne, hs2_lt⟩
     · rw [har]; decide
     · rw [har]; decide
-    · rw [har, hdrop]; exact hperm_xor
+    · rw [hdrop]; exact hperm_xor
   exact ⟨hlen', hpres, hpres_hi, congGateSeqOk_append_gate hpres hseq0
     (.step hg_at (by
       have hst : congGateStride mword = 3 := by dsimp only [mword]; decide

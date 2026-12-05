@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_find_units_equivs
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_unit_fold
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_equiv_fold
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_eval_equiv
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
@@ -336,10 +336,166 @@ public theorem fue_s2_tmp_set {F_cur : List (List Nat)} {cv v2 mcnt : Nat}
 
 /-! ## 2. `FueState`, `ArrSet` Carve/Merge, Loop Invariants & Callee Transport -/
 
-public structure FueState (F0 : CNF Nat) (F_cur : List (List Nat))
-    (h0 h : FullHdr) (vs0 vs : ArrVals) : Prop where
+@[expose] public def FueQueuePreserved (g_len ctrl_off ht_off ht_sz : Nat)
+    (h0 : FullHdr) (scr0 scr : List (BitVec 32)) : Prop :=
+  CongQueueCtx h0 scr g_len ctrl_off ht_off ht_sz ∧
+  ((ctrl_off = 0 ∨ h0.scratch_cap.toNat ≤ ctrl_off) → scr = scr0) ∧
+  (∀ occ_bkt bkt_off tail_off inq_off q_off,
+    CongCtrlLayout h0 scr0 g_len ctrl_off occ_bkt bkt_off tail_off
+      inq_off q_off ht_off ht_sz →
+    scr[ctrl_off]? = some (BitVec.ofNat 32 occ_bkt) ∧
+    scr[ctrl_off + 1]? = some (BitVec.ofNat 32 bkt_off) ∧
+    scr[ctrl_off + 2]? = some (BitVec.ofNat 32 inq_off) ∧
+    scr[ctrl_off + 3]? = some (BitVec.ofNat 32 q_off) ∧
+    scr[ctrl_off + 4]? = scr0[ctrl_off + 4]? ∧
+    scr[ctrl_off + 6]? = some (BitVec.ofNat 32 ht_off) ∧
+    scr[ctrl_off + 7]? = some (BitVec.ofNat 32 ht_sz) ∧
+    scr[ctrl_off + 8]? = scr0[ctrl_off + 8]? ∧
+    scr[ctrl_off + 9]? = some (BitVec.ofNat 32 tail_off) ∧
+    scr[ctrl_off + 10]? = scr0[ctrl_off + 10]? ∧
+    scr[ctrl_off + 11]? = scr0[ctrl_off + 11]? ∧
+    (∀ idx, idx ≠ ctrl_off + 5 →
+      ¬ (q_off ≤ idx ∧ idx < q_off + occ_bkt) →
+      ¬ (inq_off ≤ idx ∧ idx < inq_off + congInqWords h0.cur_vars.toNat) →
+      scr[idx]? = scr0[idx]?))
+
+private theorem fue_ctrlLayout_congr_hdr {h h' : FullHdr} {scr : List (BitVec 32)}
+    {g_len ctrl_off occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz : Nat}
+    (hsc : h'.scratch_cap = h.scratch_cap) (hcv : h'.cur_vars = h.cur_vars)
+    (hl : CongCtrlLayout h scr g_len ctrl_off occ_bkt bkt_off tail_off
+      inq_off q_off ht_off ht_sz) :
+    CongCtrlLayout h' scr g_len ctrl_off occ_bkt bkt_off tail_off
+      inq_off q_off ht_off ht_sz := by
+  simpa only [CongCtrlLayout, hsc, hcv] using hl
+
+private theorem fue_queueCtx_congr_hdr {h h' : FullHdr} {scr : List (BitVec 32)}
+    {g_len ctrl_off ht_off ht_sz : Nat}
+    (hsc : h'.scratch_cap = h.scratch_cap) (hcv : h'.cur_vars = h.cur_vars)
+    (hq : CongQueueCtx h scr g_len ctrl_off ht_off ht_sz) :
+    CongQueueCtx h' scr g_len ctrl_off ht_off ht_sz := by
+  rcases hq with h0 | hcap | ⟨occ_bkt, bkt_off, tail_off, inq_off, q_off, hl⟩
+  · exact Or.inl h0
+  · exact Or.inr (Or.inl (by rw [hsc]; exact hcap))
+  · exact Or.inr (Or.inr ⟨occ_bkt, bkt_off, tail_off, inq_off, q_off,
+      fue_ctrlLayout_congr_hdr hsc hcv hl⟩)
+
+private theorem fue_bv32_ofNat_inj {a b : Nat} (ha : a < 2 ^ 32) (hb : b < 2 ^ 32)
+    (heq : BitVec.ofNat 32 a = BitVec.ofNat 32 b) : a = b := by
+  have ht := congrArg BitVec.toNat heq
+  simpa only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] using ht
+
+private theorem fue_ctrlLayout_params_eq {h0 : FullHdr} {scr : List (BitVec 32)}
+    {g_len ctrl_off occ1 bkt1 tail1 inq1 q1 occ2 bkt2 tail2 inq2 q2 ht_off ht_sz : Nat}
+    (hmax : h0.scratch_cap.toNat < dimacsBound)
+    (hl1 : CongCtrlLayout h0 scr g_len ctrl_off occ1 bkt1 tail1 inq1 q1 ht_off ht_sz)
+    (h0s : scr[ctrl_off]? = some (BitVec.ofNat 32 occ2))
+    (h1s : scr[ctrl_off + 1]? = some (BitVec.ofNat 32 bkt2))
+    (h2s : scr[ctrl_off + 2]? = some (BitVec.ofNat 32 inq2))
+    (h3s : scr[ctrl_off + 3]? = some (BitVec.ofNat 32 q2))
+    (h9s : scr[ctrl_off + 9]? = some (BitVec.ofNat 32 tail2))
+    (hl2 : occ2 ≤ congOccBktMax ∧ bkt2 < dimacsBound ∧ tail2 < dimacsBound ∧
+      inq2 < dimacsBound ∧ q2 < dimacsBound) :
+    occ1 = occ2 ∧ bkt1 = bkt2 ∧ tail1 = tail2 ∧ inq1 = inq2 ∧ q1 = q2 := by
+  unfold dimacsBound at hmax hl2
+  unfold congOccBktMax at hl2
+  obtain ⟨_, _, _, _, _, e0, e1, e2, e3, _, _, e9, _, hocc1, _, _, _, _, hq1, hinq1,
+    htail1, hbkt1, hht1, _⟩ := hl1
+  have hocc1_lt : occ1 < 2 ^ 32 := by unfold congOccBktMax at hocc1; omega
+  have hbkt1_lt : bkt1 < 2 ^ 32 := by omega
+  have htail1_lt : tail1 < 2 ^ 32 := by omega
+  have hinq1_lt : inq1 < 2 ^ 32 := by omega
+  have hq1_lt : q1 < 2 ^ 32 := by omega
+  rw [h0s, Option.getD_some] at e0
+  rw [h1s, Option.getD_some] at e1
+  rw [h2s, Option.getD_some] at e2
+  rw [h3s, Option.getD_some] at e3
+  rw [h9s, Option.getD_some] at e9
+  refine ⟨fue_bv32_ofNat_inj hocc1_lt (by omega) e0.symm,
+    fue_bv32_ofNat_inj hbkt1_lt (by omega) e1.symm,
+    fue_bv32_ofNat_inj htail1_lt (by omega) e9.symm,
+    fue_bv32_ofNat_inj hinq1_lt (by omega) e2.symm,
+    fue_bv32_ofNat_inj hq1_lt (by omega) e3.symm⟩
+
+public theorem fue_queuePreserved_init {g_len ctrl_off ht_off ht_sz : Nat}
+    {h : FullHdr} {scr : List (BitVec 32)} (hscrl : scr.length = h.scratch_cap.toNat)
+    (hq : CongQueueCtx h scr g_len ctrl_off ht_off ht_sz) :
+    FueQueuePreserved g_len ctrl_off ht_off ht_sz h scr scr := by
+  refine ⟨hq, fun _ => rfl, fun occ_bkt bkt_off tail_off inq_off q_off hl => ?_⟩
+  have h12 : ctrl_off + 12 ≤ scr.length := by
+    have := hl.2.2.1
+    omega
+  obtain ⟨_, _, _, _, _, e0, e1, e2, e3, e6, e7, e9, _⟩ := hl
+  have hget : ∀ (k : Nat) (_hk : k < 12),
+      scr[ctrl_off + k]? = some (scr[ctrl_off + k]'(by omega)) :=
+    fun k hk => List.getElem?_eq_getElem (by omega)
+  have hgd : ∀ (k : Nat) (hk : k < 12),
+      scr[ctrl_off + k]?.getD 0#32 = scr[ctrl_off + k]'(by omega) :=
+    fun k hk => by rw [hget k hk, Option.getD_some]
+  refine ⟨by rw [show scr[ctrl_off]? = scr[ctrl_off + 0]? from rfl,
+      hget 0 (by omega), ← hgd 0 (by omega)]; exact congrArg some e0,
+    by rw [hget 1 (by omega), ← hgd 1 (by omega), e1],
+    by rw [hget 2 (by omega), ← hgd 2 (by omega), e2],
+    by rw [hget 3 (by omega), ← hgd 3 (by omega), e3],
+    rfl,
+    by rw [hget 6 (by omega), ← hgd 6 (by omega), e6],
+    by rw [hget 7 (by omega), ← hgd 7 (by omega), e7],
+    rfl,
+    by rw [hget 9 (by omega), ← hgd 9 (by omega), e9],
+    rfl, rfl, fun _ _ _ _ => rfl⟩
+
+public theorem fue_queuePreserved_hdr {g_len ctrl_off ht_off ht_sz : Nat}
+    {h0 h1 : FullHdr} {scr0 scr1 : List (BitVec 32)}
+    (hsc : h1.scratch_cap = h0.scratch_cap) (hcv : h1.cur_vars = h0.cur_vars)
+    (hp : FueQueuePreserved g_len ctrl_off ht_off ht_sz h0 scr0 scr1) :
+    FueQueuePreserved g_len ctrl_off ht_off ht_sz h1 scr0 scr1 := by
+  refine ⟨fue_queueCtx_congr_hdr hsc hcv hp.1,
+    fun hbad => hp.2.1 (by rwa [← hsc]),
+    fun occ_bkt bkt_off tail_off inq_off q_off hl => ?_⟩
+  have h := hp.2.2 occ_bkt bkt_off tail_off inq_off q_off
+    (fue_ctrlLayout_congr_hdr hsc.symm hcv.symm hl)
+  simpa only [hcv] using h
+
+public theorem fue_queuePreserved_trans {g_len ctrl_off ht_off ht_sz : Nat}
+    {h0 h1 : FullHdr} {scr0 scr1 scr2 : List (BitVec 32)}
+    (hmax : h0.scratch_cap.toNat < dimacsBound)
+    (hsc : h1.scratch_cap = h0.scratch_cap) (hcv : h1.cur_vars = h0.cur_vars)
+    (hp01 : FueQueuePreserved g_len ctrl_off ht_off ht_sz h0 scr0 scr1)
+    (hp12 : FueQueuePreserved g_len ctrl_off ht_off ht_sz h1 scr1 scr2) :
+    FueQueuePreserved g_len ctrl_off ht_off ht_sz h0 scr0 scr2 := by
+  refine ⟨fue_queueCtx_congr_hdr hsc.symm hcv.symm hp12.1,
+    fun hbad => (hp12.2.1 (by rw [hsc]; exact hbad)).trans (hp01.2.1 hbad),
+    fun occ_bkt bkt_off tail_off inq_off q_off hl0 => ?_⟩
+  have h01 := hp01.2.2 occ_bkt bkt_off tail_off inq_off q_off hl0
+  have hctrl_pos : 0 < ctrl_off := hl0.1
+  have hctrl_lt : ctrl_off < h0.scratch_cap.toNat := hl0.2.1
+  have hq1_h1 : CongQueueCtx h1 scr1 g_len ctrl_off ht_off ht_sz :=
+    fue_queueCtx_congr_hdr hsc hcv hp01.1
+  rcases hq1_h1 with hc0 | hccap | ⟨occ1, bkt1, tail1, inq1, q1, hl1⟩
+  · exact absurd hc0 (by omega)
+  · rw [hsc] at hccap; exact absurd hccap (by omega)
+  · have hbds0 : occ_bkt ≤ congOccBktMax ∧ bkt_off < dimacsBound ∧
+        tail_off < dimacsBound ∧ inq_off < dimacsBound ∧ q_off < dimacsBound := by
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hocc0, _, _, _, hq0, hinq0, htail0, hbkt0,
+        hht0, _⟩ := hl0
+      exact ⟨hocc0, by omega, by omega, by omega, by omega⟩
+    have hpeq := fue_ctrlLayout_params_eq
+      (by rw [hsc]; exact hmax) hl1
+      h01.1 h01.2.1 h01.2.2.1 h01.2.2.2.1 h01.2.2.2.2.2.2.2.2.1 hbds0
+    rcases hpeq with ⟨rfl, rfl, rfl, rfl, rfl⟩
+    have h12 := hp12.2.2 occ1 bkt1 tail1 inq1 q1 hl1
+    refine ⟨h12.1, h12.2.1, h12.2.2.1, h12.2.2.2.1, h12.2.2.2.2.1.trans h01.2.2.2.2.1,
+      h12.2.2.2.2.2.1, h12.2.2.2.2.2.2.1, h12.2.2.2.2.2.2.2.1.trans h01.2.2.2.2.2.2.2.1,
+      h12.2.2.2.2.2.2.2.2.1, h12.2.2.2.2.2.2.2.2.2.1.trans h01.2.2.2.2.2.2.2.2.2.1,
+      h12.2.2.2.2.2.2.2.2.2.2.1.trans h01.2.2.2.2.2.2.2.2.2.2.1,
+      fun idx h5 hnq hni => ?_⟩
+    have h12_idx := h12.2.2.2.2.2.2.2.2.2.2.2 idx h5 hnq (by rw [hcv]; exact hni)
+    exact h12_idx.trans (h01.2.2.2.2.2.2.2.2.2.2.2 idx h5 hnq hni)
+
+public structure FueState (g_len ctrl_off ht_off ht_sz : Nat) (F0 : CNF Nat)
+    (F_cur : List (List Nat)) (h0 h : FullHdr) (vs0 vs : ArrVals) : Prop where
   coreSt : CongCoreState F0 F_cur congFindUnitsArrs h0 h vs0 vs
   marks : CongLitMarksClear h.max_vars.toNat vs.lit_mark
+  queue : FueQueuePreserved g_len ctrl_off ht_off ht_sz h0 vs0.scratch_buf vs.scratch_buf
 
 @[expose] public def fueWatchTags : List ArrayFieldTag :=
   [.watch_vec, .watch_stk, .lit_mark, .tmp_lits]
@@ -479,20 +635,21 @@ public theorem fue_carve_unitFold (h : FullHdr) (vs : ArrVals) :
         ArrSet h (congFindUnitsArrs.filter (· ∉ congUnitFoldArrs)) vs) :=
   ArrSet.carve congUnitFoldArrs congUnitFoldArrs_sub_findUnits congFindUnitsArrs_nodup (by decide)
 
-public theorem fue_carve_equivFold (h : FullHdr) (vs : ArrVals) :
+public theorem fue_carve_evalEquiv (h : FullHdr) (vs : ArrVals) :
     ArrSet h congFindUnitsArrs vs =
-      (ArrSet h congEquivFoldArrs vs ⋆
-        ArrSet h (congFindUnitsArrs.filter (· ∉ congEquivFoldArrs)) vs) :=
-  ArrSet.carve congEquivFoldArrs congEquivFoldArrs_sub_findUnits
+      (ArrSet h congEvalEquivArrs vs ⋆
+        ArrSet h (congFindUnitsArrs.filter (· ∉ congEvalEquivArrs)) vs) :=
+  ArrSet.carve congEvalEquivArrs congEvalEquivArrs_sub_findUnits
     congFindUnitsArrs_nodup (by decide)
 
-public theorem fue_state_with_tmp_lm {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {vs0 vs : ArrVals}
-    (hst : FueState F0 F_cur h0 h vs0 vs)
+public theorem fue_state_with_tmp_lm {g_len ctrl_off ht_off ht_sz : Nat}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
+    (hst : FueState g_len ctrl_off ht_off ht_sz F0 F_cur h0 h vs0 vs)
     {lm' : List (BitVec 8)} {tmp' : List (BitVec 32)}
     (hlml : lm'.length = 2 * h.max_vars.toNat) (htl : tmp'.length = h.max_vars.toNat)
     (hclr : CongLitMarksClear h.max_vars.toNat lm') :
-    FueState F0 F_cur h0 h vs0 ((vs.set .lit_mark lm').set .tmp_lits tmp') := by
+    FueState g_len ctrl_off ht_off ht_sz F0 F_cur h0 h vs0
+      ((vs.set .lit_mark lm').set .tmp_lits tmp') := by
   let vs' := (vs.set .lit_mark lm').set .tmp_lits tmp'
   have hun : ∀ a, a ≠ .lit_mark → a ≠ .tmp_lits → vs' a = vs a := fun a hnl hnt => by
     dsimp only [vs']; rw [ArrVals.get_set_ne _ hnt tmp', ArrVals.get_set_ne _ hnl lm']
@@ -516,50 +673,65 @@ public theorem fue_state_with_tmp_lm {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hrepr' : CongReprInv F_cur (2 * h.cur_vars.toNat) vs'.repr := by
     rw [show vs'.repr = vs.repr from hun .repr (by decide) (by decide)]
     exact hst.coreSt.repr_inv
-  exact ⟨⟨hlen', hcore', hst.coreSt.hdr, hrefs', hrepr'⟩, hclr⟩
+  have hscr' : vs'.scratch_buf = vs.scratch_buf := hun .scratch_buf (by decide) (by decide)
+  have hgu' : vs'.glue_used[23]? = vs0.glue_used[23]? := by
+    rw [show vs'.glue_used = vs.glue_used from hun .glue_used (by decide) (by decide)]
+    exact hst.coreSt.glue_used23_eq
+  exact ⟨⟨hlen', hcore', hst.coreSt.hdr, hrefs', hrepr', hgu'⟩, hclr,
+    by rw [hscr']; exact hst.queue⟩
 
-public theorem fue_state_of_assignUnit {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {vs0 vs vs' : ArrVals}
-    {te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' : BitVec 64}
+public theorem fue_state_of_assignUnit {g_len ctrl_off ht_off ht_sz : Nat}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs vs' : ArrVals}
+    {te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' : BitVec 64}
     {lit : BitVec 32} {ok : Bool}
-    (hst : FueState F0 F_cur h0 h vs0 vs)
+    (hst : FueState g_len ctrl_off ht_off ht_sz F0 F_cur h0 h vs0 vs)
     (hpost : AssignUnitPost F0 F_cur h
-      (assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss') vs vs' lit ok) :
-    FueState F0 F_cur h0
-      (assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss') vs0 vs' := by
-  refine ⟨cg_coreState_of_assignUnit hst.coreSt hpost, ?_⟩
-  have hlm' : vs'.lit_mark = vs.lit_mark := hpost.unowned_eq .lit_mark (by decide)
-  change CongLitMarksClear h.max_vars.toNat vs'.lit_mark
-  rw [hlm']; exact hst.marks
+      (assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql')
+      vs vs' lit ok) :
+    FueState g_len ctrl_off ht_off ht_sz F0 F_cur h0
+      (assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql') vs0 vs' := by
+  refine ⟨cg_coreState_of_assignUnit hst.coreSt hpost, ?_, ?_⟩
+  · have hlm' : vs'.lit_mark = vs.lit_mark := hpost.unowned_eq .lit_mark (by decide)
+    change CongLitMarksClear h.max_vars.toNat vs'.lit_mark
+    rw [hlm']; exact hst.marks
+  · have hscr' : vs'.scratch_buf = vs.scratch_buf := hpost.unowned_eq .scratch_buf (by decide)
+    rw [hscr']; exact hst.queue
 
-public theorem fue_state_of_unitFold {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h h' : FullHdr} {vs0 vs vs' : ArrVals}
-    (hst : FueState F0 F_cur h0 h vs0 vs)
+public theorem fue_state_of_unitFold {g_len ctrl_off ht_off ht_sz : Nat}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h h' : FullHdr} {vs0 vs vs' : ArrVals}
+    (hst : FueState g_len ctrl_off ht_off ht_sz F0 F_cur h0 h vs0 vs)
     (hhdr : UnitHdrFrame h h')
     (hlen_uf : ArrLensOk h' congUnitFoldArrs vs')
     (hcore' : CongDenseCore F0 F_cur h' vs')
     (hrefs_uf : arenaClauseRefs vs'.arena h'.arena_len.toNat =
       arenaClauseRefs vs.arena h.arena_len.toNat)
     (hrepr' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr) :
-    FueState F0 F_cur h0 h' vs0 (cgOverlay congUnitFoldArrs vs' vs) := by
-  refine ⟨cg_coreState_of_unitFold hst.coreSt hhdr hlen_uf hcore' hrefs_uf hrepr', ?_⟩
-  have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hhdr.cfg
-  have hlm : (cgOverlay congUnitFoldArrs vs' vs).lit_mark = vs.lit_mark :=
-    cgOverlay_not_mem (a := .lit_mark) (by decide)
-  rw [hmv, hlm]; exact hst.marks
+    FueState g_len ctrl_off ht_off ht_sz F0 F_cur h0 h' vs0
+      (cgOverlay congUnitFoldArrs vs' vs) := by
+  refine ⟨cg_coreState_of_unitFold hst.coreSt hhdr hlen_uf hcore' hrefs_uf hrepr', ?_, ?_⟩
+  · have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hhdr.cfg
+    have hlm : (cgOverlay congUnitFoldArrs vs' vs).lit_mark = vs.lit_mark :=
+      cgOverlay_not_mem (a := .lit_mark) (by decide)
+    rw [hmv, hlm]; exact hst.marks
+  · have hscr : (cgOverlay congUnitFoldArrs vs' vs).scratch_buf = vs.scratch_buf :=
+      cgOverlay_not_mem (a := .scratch_buf) (by decide)
+    rw [hscr]; exact hst.queue
 
-public theorem fue_state_of_equivFold {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h h' : FullHdr} {vs0 vs vs' : ArrVals}
-    (hst : FueState F0 F_cur h0 h vs0 vs)
+public theorem fue_state_of_evalEquiv {g_len ctrl_off ht_off ht_sz : Nat}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h h' : FullHdr} {vs0 vs vs' : ArrVals}
+    (hst : FueState g_len ctrl_off ht_off ht_sz F0 F_cur h0 h vs0 vs)
     (hhdr : UnitHdrFrame h h')
-    (hlen_ef : ArrLensOk h' congEquivFoldArrs vs')
+    (hlen_ef : ArrLensOk h' congEvalEquivArrs vs')
     (hcore' : CongDenseCore F0 F_cur h' vs')
     (hrefs_ef : arenaClauseRefs vs'.arena h'.arena_len.toNat =
       arenaClauseRefs vs.arena h.arena_len.toNat)
-    (hrepr' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr) :
-    FueState F0 F_cur h0 h' vs0 (cgOverlay congEquivFoldArrs vs' vs) := by
-  let vs_m := cgOverlay congEquivFoldArrs vs' vs
-  have heq_ef : ∀ a ∈ congEquivFoldArrs, vs_m a = vs' a := fun a ha => cgOverlay_mem ha
+    (hrepr' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr)
+    (hq_step : FueQueuePreserved g_len ctrl_off ht_off ht_sz h vs.scratch_buf vs'.scratch_buf)
+    (hgu' : vs'.glue_used[23]? = vs.glue_used[23]?) :
+    FueState g_len ctrl_off ht_off ht_sz F0 F_cur h0 h' vs0
+      (cgOverlay congEvalEquivArrs vs' vs) := by
+  let vs_m := cgOverlay congEvalEquivArrs vs' vs
+  have heq_ef : ∀ a ∈ congEvalEquivArrs, vs_m a = vs' a := fun a ha => cgOverlay_mem ha
   have hcore_m := cg_congDenseCore_congr hcore' rfl rfl rfl rfl rfl hcore'.cur_level_zero
     rfl rfl hcore'.witness.inconsistent_sound
     (heq_ef .values (by decide)) (heq_ef .level (by decide)) (heq_ef .reason (by decide))
@@ -574,23 +746,37 @@ public theorem fue_state_of_equivFold {F0 : CNF Nat} {F_cur : List (List Nat)}
     rw [show vs_m.repr = vs'.repr from heq_ef .repr (by decide)]; exact hrepr'
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hhdr.cfg
   have hlm : vs_m.lit_mark = vs.lit_mark := cgOverlay_not_mem (a := .lit_mark) (by decide)
-  exact ⟨⟨hlen_m, hcore_m, hst.coreSt.hdr.trans hhdr, hrefs_m, hrepr_m⟩,
-    by rw [hmv, hlm]; exact hst.marks⟩
+  have hscr_m : vs_m.scratch_buf = vs'.scratch_buf := heq_ef .scratch_buf (by decide)
+  have hq0h : FueQueuePreserved g_len ctrl_off ht_off ht_sz h0 vs0.scratch_buf vs_m.scratch_buf :=
+    by
+    rw [hscr_m]
+    exact fue_queuePreserved_trans
+      (by
+        have hsc0 : h0.scratch_cap = h.scratch_cap :=
+          (congrArg FullHdrCfg.scratch_cap hst.coreSt.hdr.cfg).symm
+        rw [hsc0]; exact hst.coreSt.core.caps.scratch_cap_lt)
+      (congrArg FullHdrCfg.scratch_cap hst.coreSt.hdr.cfg) hst.coreSt.hdr.cur_vars
+      hst.queue hq_step
+  have hgu_m : vs_m.glue_used[23]? = vs0.glue_used[23]? := by
+    rw [show vs_m.glue_used = vs'.glue_used from heq_ef .glue_used (by decide), hgu']
+    exact hst.coreSt.glue_used23_eq
+  exact ⟨⟨hlen_m, hcore_m, hst.coreSt.hdr.trans hhdr, hrefs_m, hrepr_m, hgu_m⟩,
+    by rw [hmv, hlm]; exact hst.marks, hq0h⟩
 
 /-! ## 3. Callee Call Wrappers & Finish -/
 
 public theorem fue_call_assignUnit {Γ : Env}
     (hAddUnit : Γ.Has "kissat_assign_unit" assignUnitSpec)
-    {hp : BitVec 64} {lit : BitVec 32}
+    {hp : BitVec 64} {lit : BitVec 32} {g_len ctrl_off ht_off ht_sz : Nat}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     {bs : List Ty} {Q : Post bs} {X : XPost} {cont : Tup Val [.bool] → Expr Val Cont bs}
-    (hst : FueState F0 F_cur h0 h vs0 vs)
+    (hst : FueState g_len ctrl_off ht_off ht_sz F0 F_cur h0 h vs0 vs)
     (hlit_lt : lit.toNat < 2 * h.cur_vars.toNat)
     (hlit_ent : (cnfOfClauses F_cur).EntailsClause (cnfClause [lit.toNat]))
     (hm : (Eq (h.At hp) ⋆ ArrSet h congFindUnitsArrs vs ⋆ R) m)
     (hcont : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      FueState F0 F_cur h0 h' vs0 vs' →
+      FueState g_len ctrl_off ht_off ht_sz F0 F_cur h0 h' vs0 vs' →
       (ok = false → h'.inconsistent ≠ 0#64 ∧ F0.Unsat) →
       (Eq (h'.At hp) ⋆ ArrSet h' congFindUnitsArrs vs' ⋆ R) m' →
       wp Γ Q X (cont (ok, ())) m') :
@@ -605,7 +791,7 @@ public theorem fue_call_assignUnit {Γ : Env}
       (fun a ha => hst.coreSt.arr_lens a (assignUnitArrs_sub_findUnits ha))
       hst.coreSt.core.witness,
     fun _ => hlit_ent, hm_au, ?_⟩
-  intro ok te1 prop1 cl1 unass1 unfl1 inc1 ta1 ba1 hl1 qsi1 qss1 vs1 m1 h1 hpost1 hm1
+  intro ok te1 prop1 cl1 unass1 unfl1 inc1 ta1 ba1 hl1 qsi1 qss1 qf1 ql1 vs1 m1 h1 hpost1 hm1
   have hst1 := fue_state_of_assignUnit hst hpost1
   have hm1_pack : (Eq (h1.At hp) ⋆ ArrSet h1 congFindUnitsArrs vs1 ⋆ R) m1 := by
     have hrest : ArrSet h (congFindUnitsArrs.filter (· ∉ assignUnitArrs)) vs =
@@ -621,14 +807,14 @@ public theorem fue_call_assignUnit {Γ : Env}
 
 public theorem fue_call_unitFold {Γ : Env}
     (hUnit : Γ.Has "kissat_congruence_unit_fold" congUnitFoldSpec)
-    {hp : BitVec 64}
+    {hp : BitVec 64} {g_len ctrl_off ht_off ht_sz : Nat}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     {bs : List Ty} {Q : Post bs} {X : XPost} {cont : Tup Val [i64] → Expr Val Cont bs}
-    (hst : FueState F0 F_cur h0 h vs0 vs)
+    (hst : FueState g_len ctrl_off ht_off ht_sz F0 F_cur h0 h vs0 vs)
     (hm : (Eq (h.At hp) ⋆ ArrSet h congFindUnitsArrs vs ⋆ R) m)
     (hcont : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      FueState F0 F_cur h0 h' vs0 vs' →
+      FueState g_len ctrl_off ht_off ht_sz F0 F_cur h0 h' vs0 vs' →
       (r = 2#64 → F0.Unsat) →
       (Eq (h'.At hp) ⋆ ArrSet h' congFindUnitsArrs vs' ⋆ R) m' →
       wp Γ Q X (cont (r, ())) m') :
@@ -654,47 +840,61 @@ public theorem fue_call_unitFold {Γ : Env}
     exact sep_cast hm' (by ac_rfl)
   exact hcont r h' vs' m' hst' (fun h2 => (hr2 h2).2) hm_pack
 
-public theorem fue_call_equivFold {Γ : Env}
-    (hEquiv : Γ.Has "kissat_congruence_equiv_fold" congEquivFoldSpec)
-    {hp : BitVec 64} {a b : BitVec 32}
+public theorem fue_call_evalEquiv {Γ : Env}
+    (hEval : Γ.Has "kissat_congruence_eval_equiv" congEvalEquivSpec)
+    {hp ctrl_off : BitVec 64} {a b : BitVec 32} {g_len ht_off ht_sz : Nat}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     {bs : List Ty} {Q : Post bs} {X : XPost} {cont : Tup Val [i64] → Expr Val Cont bs}
-    (hst : FueState F0 F_cur h0 h vs0 vs)
+    (hst : FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h0 h vs0 vs)
     (ha_lt : a.toNat < 2 * h.cur_vars.toNat) (hb_lt : b.toNat < 2 * h.cur_vars.toNat)
     (heqv : LitEquiv (cnfOfClauses F_cur) a.toNat b.toNat)
     (hm : (Eq (h.At hp) ⋆ ArrSet h congFindUnitsArrs vs ⋆ R) m)
     (hcont : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      FueState F0 F_cur h0 h' vs0 vs' →
+      FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h0 h' vs0 vs' →
+      h'.cur_vars = h.cur_vars → vs'.tmp_lits = vs.tmp_lits →
       (r = 2#64 → F0.Unsat) →
       (Eq (h'.At hp) ⋆ ArrSet h' congFindUnitsArrs vs' ⋆ R) m' →
       wp Γ Q X (cont (r, ())) m') :
-    wp Γ Q X (.call (as := [i64, i32, i32, i32]) (bs := [i64]) "kissat_congruence_equiv_fold"
-      (Arg.var hp, Arg.var a, Arg.var b, Arg.imm 1#32, ()) cont) m := by
-  have hm_ef : (Eq (h.At hp) ⋆ ArrSet h congEquivFoldArrs vs ⋆
-      (ArrSet h (congFindUnitsArrs.filter (· ∉ congEquivFoldArrs)) vs ⋆ R)) m := by
-    rw [fue_carve_equivFold] at hm; exact sep_cast hm (by ac_rfl)
-  c0_hcall hEquiv
-  refine ⟨F0, F_cur, h, vs, _,
-    fun t ht => hst.coreSt.arr_lens t (congEquivFoldArrs_sub_findUnits ht),
-    hst.coreSt.core, hst.coreSt.repr_inv, ha_lt, hb_lt, heqv, hm_ef, ?_⟩
-  intro r h' vs_ef m' hcfg hlen_ef hcore_ef hcv hfu hal htl hmc hex hdel hd har hrepr _ hr2 hm'
+    wp Γ Q X (.call (as := [i64, i32, i32, i32, i64]) (bs := [i64])
+      "kissat_congruence_eval_equiv"
+      (Arg.var hp, Arg.var a, Arg.var b, Arg.imm 1#32, Arg.var ctrl_off, ()) cont) m := by
+  have hm_ef : (Eq (h.At hp) ⋆ ArrSet h congEvalEquivArrs vs ⋆
+      (ArrSet h (congFindUnitsArrs.filter (· ∉ congEvalEquivArrs)) vs ⋆ R)) m := by
+    rw [fue_carve_evalEquiv] at hm; exact sep_cast hm (by ac_rfl)
+  have hq_h : CongQueueCtx h vs.scratch_buf g_len ctrl_off.toNat ht_off ht_sz :=
+    fue_queueCtx_congr_hdr (congrArg FullHdrCfg.scratch_cap hst.coreSt.hdr.cfg)
+      hst.coreSt.hdr.cur_vars hst.queue.1
+  c0_hcall hEval
+  refine ⟨F0, F_cur, h, vs, g_len, ht_off, ht_sz, _,
+    fun t ht => hst.coreSt.arr_lens t (congEvalEquivArrs_sub_findUnits ht),
+    hst.coreSt.core, hst.coreSt.repr_inv, ha_lt, hb_lt, heqv, hq_h, hm_ef, ?_⟩
+  intro r h' vs_ef m' hcfg hlen_ef hcore_ef hcv hfu hal htl hmc hex hdel hd har hrepr
+    hq_ctx' hzero' hctrl' _ hr2 hgu' hm'
   have hhdr : UnitHdrFrame h h' := ⟨hcfg, hcv, hfu, hal, htl, hmc, hex, hdel, hd⟩
-  let vs' := cgOverlay congEquivFoldArrs vs_ef vs
-  have hst' := fue_state_of_equivFold hst hhdr hlen_ef hcore_ef har hrepr
+  let vs' := cgOverlay congEvalEquivArrs vs_ef vs
+  have hq_step : FueQueuePreserved g_len ctrl_off.toNat ht_off ht_sz h
+      vs.scratch_buf vs_ef.scratch_buf :=
+    ⟨fue_queueCtx_congr_hdr (congrArg FullHdrCfg.scratch_cap hcfg.symm) hcv.symm hq_ctx',
+      hzero', hctrl'⟩
+  have hst' := fue_state_of_evalEquiv hst hhdr hlen_ef hcore_ef har hrepr hq_step hgu'
   have hm_pack : (Eq (h'.At hp) ⋆ ArrSet h' congFindUnitsArrs vs' ⋆ R) m' := by
-    have hrest : ArrSet h (congFindUnitsArrs.filter (· ∉ congEquivFoldArrs)) vs =
-        ArrSet h' (congFindUnitsArrs.filter (· ∉ congEquivFoldArrs)) vs :=
+    have hrest : ArrSet h (congFindUnitsArrs.filter (· ∉ congEvalEquivArrs)) vs =
+        ArrSet h' (congFindUnitsArrs.filter (· ∉ congEvalEquivArrs)) vs :=
       ArrSet.congr_hdr hcfg
-    rw [cgOverlay_arrSet congEquivFoldArrs_sub_findUnits congFindUnitsArrs_nodup (by decide),
+    rw [cgOverlay_arrSet congEvalEquivArrs_sub_findUnits congFindUnitsArrs_nodup (by decide),
       ← hrest]
     exact sep_cast hm' (by ac_rfl)
-  exact hcont r h' vs' m' hst' hr2 hm_pack
+  have htmp_keep : vs'.tmp_lits = vs.tmp_lits := by
+    change cgOverlay congEvalEquivArrs vs_ef vs ArrayFieldTag.tmp_lits = vs.tmp_lits
+    exact cgOverlay_not_mem (a := .tmp_lits) (by decide)
+  exact hcont r h' vs' m' hst' hcv htmp_keep (fun h2 => (hr2 h2).2) hm_pack
 
-public theorem fue_finish {hp r : BitVec 64} {F0 : CNF Nat} {F_cur : List (List Nat)}
+public theorem fue_finish {hp ctrl_off r : BitVec 64} {g_len ht_off ht_sz : Nat}
+    {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     {Q : Tup Val [i64] → Mem 64 → Prop}
-    (hst : FueState F0 F_cur h0 h vs0 vs)
+    (hst : FueState g_len ctrl_off.toNat ht_off ht_sz F0 F_cur h0 h vs0 vs)
     (hr : r = 1#64 ∨ r = 20#64) (h20 : r = 20#64 → F0.Unsat)
     (hm : (Eq (h.At hp) ⋆ ArrSet h congFindUnitsArrs vs ⋆ R) m)
     (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
@@ -706,13 +906,38 @@ public theorem fue_finish {hp r : BitVec 64} {F0 : CNF Nat} {F_cur : List (List 
       arenaClauseRefs vs'.arena h'.arena_len.toNat =
         arenaClauseRefs vs0.arena h0.arena_len.toNat →
       CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
+      CongQueueCtx h' vs'.scratch_buf g_len ctrl_off.toNat ht_off ht_sz →
+      ((ctrl_off.toNat = 0 ∨ h0.scratch_cap.toNat ≤ ctrl_off.toNat) →
+        vs'.scratch_buf = vs0.scratch_buf) →
+      (∀ occ_bkt bkt_off tail_off inq_off q_off,
+        CongCtrlLayout h0 vs0.scratch_buf g_len ctrl_off.toNat occ_bkt bkt_off tail_off
+          inq_off q_off ht_off ht_sz →
+        vs'.scratch_buf[ctrl_off.toNat]? = some (BitVec.ofNat 32 occ_bkt) ∧
+        vs'.scratch_buf[ctrl_off.toNat + 1]? = some (BitVec.ofNat 32 bkt_off) ∧
+        vs'.scratch_buf[ctrl_off.toNat + 2]? = some (BitVec.ofNat 32 inq_off) ∧
+        vs'.scratch_buf[ctrl_off.toNat + 3]? = some (BitVec.ofNat 32 q_off) ∧
+        vs'.scratch_buf[ctrl_off.toNat + 4]? = vs0.scratch_buf[ctrl_off.toNat + 4]? ∧
+        vs'.scratch_buf[ctrl_off.toNat + 6]? = some (BitVec.ofNat 32 ht_off) ∧
+        vs'.scratch_buf[ctrl_off.toNat + 7]? = some (BitVec.ofNat 32 ht_sz) ∧
+        vs'.scratch_buf[ctrl_off.toNat + 8]? = vs0.scratch_buf[ctrl_off.toNat + 8]? ∧
+        vs'.scratch_buf[ctrl_off.toNat + 9]? = some (BitVec.ofNat 32 tail_off) ∧
+        vs'.scratch_buf[ctrl_off.toNat + 10]? = vs0.scratch_buf[ctrl_off.toNat + 10]? ∧
+        vs'.scratch_buf[ctrl_off.toNat + 11]? = vs0.scratch_buf[ctrl_off.toNat + 11]? ∧
+        (∀ idx, idx ≠ ctrl_off.toNat + 5 →
+          ¬ (q_off ≤ idx ∧ idx < q_off + occ_bkt) →
+          ¬ (inq_off ≤ idx ∧ idx < inq_off + congInqWords h0.cur_vars.toNat) →
+          vs'.scratch_buf[idx]? = vs0.scratch_buf[idx]?)) →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ ArrSet h' congFindUnitsArrs vs' ⋆ R) m' → Q (r, ()) m') :
     Q (r, ()) m :=
   hQ r h vs m hst.coreSt.hdr.cfg hst.coreSt.arr_lens hst.coreSt.core hst.marks
     hst.coreSt.hdr.cur_vars hst.coreSt.hdr.fuel hst.coreSt.hdr.arena_len
     hst.coreSt.hdr.tmp_len hst.coreSt.hdr.min_clr_len hst.coreSt.hdr.extend_len
     hst.coreSt.hdr.delayed_len hst.coreSt.hdr.d_eq hst.coreSt.arena_refs
-    hst.coreSt.repr_inv hr h20 hm
+    hst.coreSt.repr_inv
+    (fue_queueCtx_congr_hdr (congrArg FullHdrCfg.scratch_cap hst.coreSt.hdr.cfg)
+      hst.coreSt.hdr.cur_vars hst.queue.1)
+    hst.queue.2.1 hst.queue.2.2 hr h20 hst.coreSt.glue_used23_eq hm
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

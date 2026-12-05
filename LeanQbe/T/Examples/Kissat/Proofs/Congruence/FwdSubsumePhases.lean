@@ -182,10 +182,12 @@ public theorem fs_finish_dense_prop_wp (Γ : Env)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m : Mem 64} {hp : BitVec 64}
     (hst : CongCoreState F0 F_cur congFwdSubsumeArrs h0 h vs0 vs)
+    (htail : FwdArenaTail h0 vs0 vs)
     (hlm : CongLitMarksClear h.max_vars.toNat vs.lit_mark)
     (hm : (Eq (h.At hp) ⋆ ArrSet h congFwdSubsumeArrs vs ⋆ R) m)
     (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs' →
+      FwdArenaTail h0 vs0 vs' →
       CongLitMarksClear h'.max_vars.toNat vs'.lit_mark →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs' ⋆ R) m' → Q (r, ()) m') :
@@ -193,13 +195,14 @@ public theorem fs_finish_dense_prop_wp (Γ : Env)
   unfold fs_finish_dense_prop_expr
   let PropPost : Mem 64 → Prop := fun mf => ∃ hf vsf,
     CongCoreState F0 F_cur congFwdSubsumeArrs h0 hf vs0 vsf ∧
+    FwdArenaTail h0 vs0 vsf ∧
     CongLitMarksClear hf.max_vars.toNat vsf.lit_mark ∧
     (Eq (hf.At hp) ⋆ ArrSet hf congFwdSubsumeArrs vsf ⋆ R) mf
   sym =>
     fsteps_nogrp
     ftactic =>
       refine wp_join0 PropPost ?_ ?_
-      · rintro _ mf ⟨hf, vsf, hstf, hlmf, hmf⟩
+      · rintro _ mf ⟨hf, vsf, hstf, htailf, hlmf, hmf⟩
         rw [Blocks.get_here]
         sym =>
           fsteps_nogrp
@@ -208,7 +211,7 @@ public theorem fs_finish_dense_prop_wp (Γ : Env)
               (fun (r, ()) mr => mr = mf ∧ (r = 1#64 ∨ r = 20#64) ∧ (r = 20#64 → F0.Unsat))
               (fun _ ⟨r, ⟨⟩⟩ mr ⟨hmr, hr_dom, huns⟩ => by
                 subst hmr
-                sym => fsteps; ftactic => exact hQ r hf vsf mr hstf hlmf hr_dom huns hmf)
+                sym => fsteps; ftactic => exact hQ r hf vsf mr hstf htailf hlmf hr_dom huns hmf)
               (fun Jr hJr => by
                 sym =>
                   fsteps_nogrp
@@ -233,6 +236,12 @@ public theorem fs_finish_dense_prop_wp (Γ : Env)
               let vsd := cgOverlay densePropArrs vsd_raw vs
               have hst_d := cg_coreState_of_denseProp hst hd_frame hdb_d hlen_dp hlw_d
                 hnodup_d hte_le
+              have htail_d : FwdArenaTail h0 vs0 vsd := fun idx hidx => by
+                have har_e : vsd.arena = vsd_raw.arena :=
+                  cgOverlay_mem (a := .arena) (by decide)
+                rw [har_e]
+                exact (hd_frame.arena_tail idx (hst.hdr.arena_len.symm ▸ hidx)).trans
+                  (htail idx hidx)
               have hlm_d : CongLitMarksClear hd.max_vars.toNat vsd.lit_mark := by
                 have hmv : hd.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hd_frame.hdr.cfg
                 have hlme : vsd.lit_mark = vs.lit_mark :=
@@ -248,11 +257,12 @@ public theorem fs_finish_dense_prop_wp (Γ : Env)
               clear hm hm_dp hmd
               sym =>
                 fsteps_nogrp
-                · ftactic => exact ⟨hd, vsd, hst_d, hlm_d, hmd_pack⟩
+                · ftactic => exact ⟨hd, vsd, hst_d, htail_d, hlm_d, hmd_pack⟩
                 · ftactic =>
                     have hfail := hdp_false (by assumption)
-                    exact hQ 20#64 hd vsd md hst_d hlm_d (Or.inr rfl) (fun _ => hfail.1) hmd_pack
-          · ftactic => exact ⟨h, vs, hst, hlm, hm⟩
+                    exact hQ 20#64 hd vsd md hst_d htail_d hlm_d (Or.inr rfl)
+                      (fun _ => hfail.1) hmd_pack
+          · ftactic => exact ⟨h, vs, hst, htail, hlm, hm⟩
 
 /-! ## 2. Literal-Mark Clear & Match-Init Loops -/
 
@@ -1307,5 +1317,157 @@ public theorem fs_pass1_k_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_find"
             refine fs_pack_reduce1 false false false hstp repr_k lm_k tmp_k
               hrkl hreprk hlml html hmsz_cv hmk_in (fun _ _ _ => hk_eq ▸ hsem_in) ?_
             dsimp only [R'] at hmk_in_m; framecalc
+
+/-! ## 5. Clause-Count Decrement (`fs_dec_red_irred_wp`, `fs_dec_hdr_red_wp`) -/
+
+@[expose] public def fs_dec_hdr_word_expr {V : Ty → Type} {L : List Ty → Type}
+    (hp : V i64) (off : BitVec 64) (k : Expr V L [i64]) : Expr V L [i64] :=
+  .group (sig := [[]]) (fun _Jd => .cons (fun _ => k) .nil) fun Jd =>
+  .let_ ⟨.add i64, (.var hp, (.imm off, ()))⟩ fun p1 =>
+  .load i64 (.var p1.1) fun v =>
+  .let_ ⟨.cmp .ugt i64 .bool rfl, (.var v, (.imm 0, ()))⟩ fun c =>
+  .jnz (.var c.1)
+    (.let_ ⟨.add i64, (.var hp, (.imm off, ()))⟩ fun p2 =>
+     .load i64 (.var p2.1) fun v2 =>
+     .let_ ⟨.sub i64, (.var v2, (.imm 1, ()))⟩ fun v3 =>
+     .let_ ⟨.add i64, (.var hp, (.imm off, ()))⟩ fun p3 =>
+     .store (t := i64) (.var v3.1) (.var p3.1) (.jump Jd.1 ()))
+    (.jump Jd.1 ())
+
+@[expose] public def fs_dec_red_irred_expr {V : Ty → Type} {L : List Ty → Type}
+    (hp : V i64) (isRed : V .bool) (k : Expr V L [i64]) : Expr V L [i64] :=
+  .group (sig := [[]]) (fun _J => .cons (fun _ => k) .nil) fun J =>
+  .jnz (.var isRed)
+    (fs_dec_hdr_word_expr hp 496 (.jump J.1 ()))
+    (fs_dec_hdr_word_expr hp 488 (.jump J.1 ()))
+
+@[expose] public def fs_dec_hdr_red_expr {V : Ty → Type} {L : List Ty → Type}
+    (hp : V i64) (hdr : V i32) (k : Expr V L [i64]) : Expr V L [i64] :=
+  .group (sig := [[]]) (fun _J => .cons (fun _ => k) .nil) fun J =>
+  .let_ ⟨.and i32, (.var hdr, (.imm 4194304, ()))⟩ fun p1 =>
+  .let_ ⟨.cmp .ne i32 .bool rfl, (.var p1.1, (.imm 0, ()))⟩ fun p2 =>
+  .jnz (.var p2.1)
+    (fs_dec_hdr_word_expr hp 496 (.jump J.1 ()))
+    (fs_dec_hdr_word_expr hp 488 (.jump J.1 ()))
+
+private theorem fs_dec_red_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
+    {m : Mem 64} {hp : Val i64} {k : Expr Val Cont [i64]}
+    (hst : CongCoreState F0 F_cur congFwdSubsumeArrs h0 h vs0 vs)
+    (hm : (Eq (h.At hp) ⋆ ArrSet h congFwdSubsumeArrs vs ⋆ R) m)
+    (hk : ∀ h' m', h'.CfgEq h → h'.arena_len = h.arena_len → h'.cur_vars = h.cur_vars →
+      CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs →
+      (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (fs_dec_hdr_word_expr hp 496 k) m := by
+  unfold fs_dec_hdr_word_expr
+  refine wp_join_group (ts := [])
+    (fun () md => ∃ h', h'.CfgEq h ∧ h'.arena_len = h.arena_len ∧ h'.cur_vars = h.cur_vars ∧
+      CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs ∧
+      (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs ⋆ R) md)
+    (fun _ ⟨⟩ md ⟨h', hcfg, hal, hcv, hst', hmd⟩ => hk h' md hcfg hal hcv hst' hmd) ?_
+  intro Jd hJd
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        let h' := h.set_num_redundant (h.num_redundant - 1#64)
+        have hst' : CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs :=
+          ⟨hst.arr_lens, ⟨cg_denseHdrBounds_of_same hst.core.bounds rfl rfl rfl rfl rfl rfl,
+            cg_congCapBounds_of_cfgEq hst.core.caps rfl, { hst.core.witness with },
+            hst.core.nodup, hst.core.cur_level_zero, hst.core.dense_nonzero⟩,
+            hst.hdr.trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
+            hst.arena_refs, hst.repr_inv, hst.glue_used23_eq⟩
+        exact ⟨h', rfl, rfl, rfl, hst', by
+          have ha : ArrSet h congFwdSubsumeArrs vs = ArrSet h' congFwdSubsumeArrs vs := rfl
+          rw [← ha]; framecalc⟩
+    · ftactic => exact ⟨h, rfl, rfl, rfl, hst, hm⟩
+
+private theorem fs_dec_irred_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
+    {m : Mem 64} {hp : Val i64} {k : Expr Val Cont [i64]}
+    (hst : CongCoreState F0 F_cur congFwdSubsumeArrs h0 h vs0 vs)
+    (hm : (Eq (h.At hp) ⋆ ArrSet h congFwdSubsumeArrs vs ⋆ R) m)
+    (hk : ∀ h' m', h'.CfgEq h → h'.arena_len = h.arena_len → h'.cur_vars = h.cur_vars →
+      CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs →
+      (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (fs_dec_hdr_word_expr hp 488 k) m := by
+  unfold fs_dec_hdr_word_expr
+  refine wp_join_group (ts := [])
+    (fun () md => ∃ h', h'.CfgEq h ∧ h'.arena_len = h.arena_len ∧ h'.cur_vars = h.cur_vars ∧
+      CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs ∧
+      (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs ⋆ R) md)
+    (fun _ ⟨⟩ md ⟨h', hcfg, hal, hcv, hst', hmd⟩ => hk h' md hcfg hal hcv hst' hmd) ?_
+  intro Jd hJd
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        let h' := h.set_num_irred (h.num_irred - 1#64)
+        have hst' : CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs :=
+          ⟨hst.arr_lens, ⟨cg_denseHdrBounds_of_same hst.core.bounds rfl rfl rfl rfl rfl rfl,
+            cg_congCapBounds_of_cfgEq hst.core.caps rfl, { hst.core.witness with },
+            hst.core.nodup, hst.core.cur_level_zero, hst.core.dense_nonzero⟩,
+            hst.hdr.trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
+            hst.arena_refs, hst.repr_inv, hst.glue_used23_eq⟩
+        exact ⟨h', rfl, rfl, rfl, hst', by
+          have ha : ArrSet h congFwdSubsumeArrs vs = ArrSet h' congFwdSubsumeArrs vs := rfl
+          rw [← ha]; framecalc⟩
+    · ftactic => exact ⟨h, rfl, rfl, rfl, hst, hm⟩
+
+public theorem fs_dec_red_irred_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
+    {m : Mem 64} {hp : Val i64} {isRed : Bool} {k : Expr Val Cont [i64]}
+    (hst : CongCoreState F0 F_cur congFwdSubsumeArrs h0 h vs0 vs)
+    (hm : (Eq (h.At hp) ⋆ ArrSet h congFwdSubsumeArrs vs ⋆ R) m)
+    (hk : ∀ h' m', h'.CfgEq h → h'.arena_len = h.arena_len → h'.cur_vars = h.cur_vars →
+      CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs →
+      (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (fs_dec_red_irred_expr hp isRed k) m := by
+  unfold fs_dec_red_irred_expr
+  refine wp_join_group (ts := [])
+    (fun () md => ∃ h', h'.CfgEq h ∧ h'.arena_len = h.arena_len ∧ h'.cur_vars = h.cur_vars ∧
+      CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs ∧
+      (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs ⋆ R) md)
+    (fun _ ⟨⟩ md ⟨h', hcfg, hal, hcv, hst', hmd⟩ => hk h' md hcfg hal hcv hst' hmd) ?_
+  intro J hJ
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        exact fs_dec_red_wp Γ hst hm fun h' m' hcfg hal hcv hst' hm' => by
+          sym =>
+            fsteps_nogrp
+            ftactic => exact ⟨h', hcfg, hal, hcv, hst', hm'⟩
+    · ftactic =>
+        exact fs_dec_irred_wp Γ hst hm fun h' m' hcfg hal hcv hst' hm' => by
+          sym =>
+            fsteps_nogrp
+            ftactic => exact ⟨h', hcfg, hal, hcv, hst', hm'⟩
+
+public theorem fs_dec_hdr_red_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost}
+    {m : Mem 64} {hp : Val i64} {hdr : Val i32} {k : Expr Val Cont [i64]}
+    (hst : CongCoreState F0 F_cur congFwdSubsumeArrs h0 h vs0 vs)
+    (hm : (Eq (h.At hp) ⋆ ArrSet h congFwdSubsumeArrs vs ⋆ R) m)
+    (hk : ∀ h' m', h'.CfgEq h → h'.arena_len = h.arena_len → h'.cur_vars = h.cur_vars →
+      CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs →
+      (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs ⋆ R) m' → wp Γ Q X k m') :
+    wp Γ Q X (fs_dec_hdr_red_expr hp hdr k) m := by
+  unfold fs_dec_hdr_red_expr
+  refine wp_join_group (ts := [])
+    (fun () md => ∃ h', h'.CfgEq h ∧ h'.arena_len = h.arena_len ∧ h'.cur_vars = h.cur_vars ∧
+      CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs ∧
+      (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs ⋆ R) md)
+    (fun _ ⟨⟩ md ⟨h', hcfg, hal, hcv, hst', hmd⟩ => hk h' md hcfg hal hcv hst' hmd) ?_
+  intro J hJ
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        exact fs_dec_red_wp Γ hst hm fun h' m' hcfg hal hcv hst' hm' => by
+          sym =>
+            fsteps_nogrp
+            ftactic => exact ⟨h', hcfg, hal, hcv, hst', hm'⟩
+    · ftactic =>
+        exact fs_dec_irred_wp Γ hst hm fun h' m' hcfg hal hcv hst' hm' => by
+          sym =>
+            fsteps_nogrp
+            ftactic => exact ⟨h', hcfg, hal, hcv, hst', hm'⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

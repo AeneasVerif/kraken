@@ -71,6 +71,48 @@ public abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .let_ ⟨.sext 8 32, (.var a, ())⟩ fun (c, ()) =>
   .let_ ⟨.cmp op i32 .bool rfl, (.var b, (.var c, ()))⟩ fun (d, ()) => k d
 
+@[expose] public def evAddBinStepExpr {V : Ty → Type} {L : List Ty → Type}
+    (h ld3 : V i64) (lhs : V i32) (imm : BitVec 32) (ch_in : Arg V .bool)
+    (k : V .bool → Expr V L [i64]) : Expr V L [i64] :=
+  evL2 (.xor i32) (.var lhs) (.imm 1) fun vx =>
+  evLdK32 ld3 imm fun ldx =>
+  .call "kissat_new_binary_clause" (as := [i64, i32, i32]) (bs := [i64])
+    (.var h, (.var vx, (.var ldx, ()))) fun (rb, ()) =>
+  evCmp64 .eq (.var rb) (.imm 20) fun v20 =>
+  .jnz (.var v20) (.ret (.imm 2, ())) (
+  .group (sig := [[.bool]]) (fun (_Jg1, ()) => .cons (fun (ch', ()) => k ch') .nil)
+    fun (Jg1, ()) =>
+  evCmp64 .eq (.var rb) (.imm 2) fun v2 => .jnz (.var v2) (
+  evL2 (.add i64) (.var h) (.imm 760) fun vo => .store (t := i64) (.imm 0) (.var vo) (
+  evL2 (.add i64) (.var h) (.imm 1136) fun va => .store (t := i64) (.imm 1) (.var va) (
+  .jump Jg1 (ch_in, ()) )) ) (
+  .group (sig := [[.bool]]) (fun (_Jg2, ()) =>
+    .cons (fun (ch'', ()) => .jump Jg1 (.var ch'', ())) .nil) fun (Jg2, ()) =>
+  evCmp64 .eq (.var rb) (.imm 1) fun v1 => .jnz (.var v1) (
+  .call "kissat_dense_propagate" (as := [i64]) (bs := [.bool]) (.var h, ()) fun (rp, ()) =>
+  .jnz (.var rp) (.jump Jg2 (.imm true, ())) (.ret (.imm 2, ())) ) (
+  .jump Jg2 (ch_in, ()) ) ) )
+
+@[expose] public def evAddBinStepVoidExpr {V : Ty → Type} {L : List Ty → Type}
+    (h ld3 : V i64) (lhs : V i32) (imm : BitVec 32)
+    (k : Expr V L [i64]) : Expr V L [i64] :=
+  evL2 (.xor i32) (.var lhs) (.imm 1) fun vx =>
+  evLdK32 ld3 imm fun ldx =>
+  .call "kissat_new_binary_clause" (as := [i64, i32, i32]) (bs := [i64])
+    (.var h, (.var vx, (.var ldx, ()))) fun (rb, ()) =>
+  evCmp64 .eq (.var rb) (.imm 20) fun v20 =>
+  .jnz (.var v20) (.ret (.imm 2, ())) (
+  .group (sig := [[]]) (fun (_Jg1, ()) => .cons (fun () => k) .nil)
+    fun (Jg1, ()) =>
+  evCmp64 .eq (.var rb) (.imm 2) fun v2 => .jnz (.var v2) (
+  evL2 (.add i64) (.var h) (.imm 760) fun vo => .store (t := i64) (.imm 0) (.var vo) (
+  evL2 (.add i64) (.var h) (.imm 1136) fun va => .store (t := i64) (.imm 1) (.var va) (
+  .jump Jg1 () )) ) (
+  evCmp64 .eq (.var rb) (.imm 1) fun v1 => .jnz (.var v1) (
+  .call "kissat_dense_propagate" (as := [i64]) (bs := [.bool]) (.var h, ()) fun (rp, ()) =>
+  .jnz (.var rp) (.jump Jg1 ()) (.ret (.imm 2, ())) ) (
+  .jump Jg1 () ) ) )
+
 @[expose] public def evUnitExpr {V : Ty → Type} {L : List Ty → Type}
     (h : V i64) (lit next_ep : V i32) (chgVal : Arg V .bool)
     (k : V .bool → Expr V L [i64]) : Expr V L [i64] :=
@@ -82,401 +124,448 @@ public abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
       .let_ ⟨.cmp .eq i64 .bool rfl, (.var r, (.imm 1, ()))⟩ fun (v1, ()) =>
       .jnz (.var v1) (.jump J (.imm true, ())) (.jump J (chgVal, ())))
 
-@[expose] public def evEquivEnq2bExpr {V : Ty → Type} {L : List Ty → Type}
-    (h ctrl_off : V i64) (a b b_enq next_ep : V i32) (chgVal : Arg V .bool)
+@[expose] public def evEquivExpr {V : Ty → Type} {L : List Ty → Type}
+    (h ctrl_off : V i64) (a b next_ep : V i32) (chgVal : Arg V .bool)
     (k : V .bool → Expr V L [i64]) : Expr V L [i64] :=
-  .call "kissat_congruence_equiv_fold" (as := [i64, i32, i32, i32]) (bs := [i64])
-    (.var h, (.var a, (.var b, (.var next_ep, ())))) fun (r, ()) =>
+  .call "kissat_congruence_eval_equiv" (as := [i64, i32, i32, i32, i64]) (bs := [i64])
+    (.var h, (.var a, (.var b, (.var next_ep, (.var ctrl_off, ()))))) fun (r, ()) =>
   .let_ ⟨.cmp .eq i64 .bool rfl, (.var r, (.imm 2, ()))⟩ fun (v2, ()) =>
   .jnz (.var v2) (.ret (.imm 2, ())) (
     .group (sig := [[.bool]]) (fun (_J, ()) => .cons (fun (p, ()) => k p) .nil) fun (J, ()) =>
       .let_ ⟨.cmp .eq i64 .bool rfl, (.var r, (.imm 1, ()))⟩ fun (v1, ()) =>
-      .jnz (.var v1) (
-        .let_ ⟨.lshr i32, (.var a, (.imm 1, ()))⟩ fun (va, ()) =>
-        .call "kissat_congruence_enqueue_var" (as := [i64, i64, i32]) (bs := [])
-          (.var h, (.var ctrl_off, (.var va, ()))) fun () =>
-        .let_ ⟨.lshr i32, (.var b_enq, (.imm 1, ()))⟩ fun (vb, ()) =>
-        .call "kissat_congruence_enqueue_var" (as := [i64, i64, i32]) (bs := [])
-          (.var h, (.var ctrl_off, (.var vb, ()))) fun () =>
-        .jump J (.imm true, ())
-      ) (.jump J (chgVal, ())))
+      .jnz (.var v1) (.jump J (.imm true, ())) (.jump J (chgVal, ())))
 
-@[expose] public def evEquivEnq2Expr {V : Ty → Type} {L : List Ty → Type}
-    (h ctrl_off : V i64) (a b next_ep : V i32) (chgVal : Arg V .bool)
-    (k : V .bool → Expr V L [i64]) : Expr V L [i64] :=
-  evEquivEnq2bExpr h ctrl_off a b b next_ep chgVal k
-
-@[expose] public def evTrailExpr {V : Ty → Type} {L : List Ty → Type}
-    (h ctrl_off ld3 ld9 ld36 : V i64) (p46 p47 : V .bool) : Expr V L [i64] :=
-  .group (sig := [[i64]]) (fun Js => .cons (fun (p49, ()) =>
-  evL2 (.add i64) (.var h) (.imm 144) fun v50 => .load i64 (.var v50) fun ld51 =>
-  evCmp64 .ult (.var p49) (.var ld51) fun v52 => .jnz (.var v52) (
-  evL2 (.mul i64) (.var p49) (.imm 4) fun v53 => evL2 (.add i64) (.var ld9) (.var v53) fun v54 =>
-  .load i32 (.var v54) fun ld55 => evL2 (.lshr i32) (.var ld55) (.imm 1) fun v56 =>
-  .call "kissat_congruence_enqueue_var" (as := [i64, i64, i32]) (bs := [])
-    (.var h, (.var ctrl_off, (.var
-    v56, ()))) fun () =>
-  .call "kissat_congruence_find" (as := [i64, i32]) (bs := [i32])
-    (.var ld3, (.var ld55, ())) fun (r57,
-    ()) => evL2 (.lshr i32) (.var r57) (.imm 1) fun v58 =>
-  .call "kissat_congruence_enqueue_var" (as := [i64, i64, i32]) (bs := [])
-    (.var h, (.var ctrl_off, (.var
-    v58, ()))) fun () => evL2 (.add i64) (.var p49) (.imm 1) fun v59 =>
-    .jump Js.fst (.var v59, ())
-  ) ( evL2 (.add i64) (.var h) (.imm 1024) fun v53 => .load i64 (.var v53) fun ld54 =>
-  evCmp64 .ne (.var ld54) (.imm 0) fun v55 => .jnz (.var v55) ( .ret (.imm 2, ()) ) (
-  .group (sig := [[i64]]) (fun (_J56, ()) => .cons (fun (p57, ()) =>
-  .group (sig := [[i64]]) (fun (_J58, ()) => .cons (fun (p59, ()) =>
-  evL2 (.or i64) (.var p57) (.var p59) fun v60 => .ret (.var v60, ()) ) .nil) fun (J58, ()) =>
-  .jnz (.var p47) ( .jump J58 (.imm 4, ()) ) ( .jump J58 (.imm 0, ()) ) ) .nil) fun (J56, ()) =>
-  .jnz (.var p46) ( .jump J56 (.imm 1, ()) ) ( .jump J56 (.imm 0, ()) ) ) )
-  ) .nil) fun Js => .jump Js.fst (.var ld36, ())
+@[expose] public def evFinishExpr {V : Ty → Type} {L : List Ty → Type}
+    (h g ld1 ld3 : V i64) (lhs : V i32) (v227 ite_rw_and chg keep : V .bool) :
+    Expr V L [i64] :=
+  .group (sig := [[.bool]]) (fun (_J537, ()) => .cons (fun (p537, ()) =>
+  evL2 (.add i64) (.var h) (.imm 1024) fun v637 => .load i64 (.var v637) fun ld638 =>
+  evCmp64 .ne (.var ld638) (.imm 0) fun v639 => .jnz (.var v639) (.ret (.imm 2, ())) (
+  .group (sig := [[i64]]) (fun (_J640, ()) => .cons (fun (p640, ()) =>
+  .group (sig := [[i64]]) (fun (_J740, ()) => .cons (fun (p740, ()) =>
+  evL2 (.or i64) (.var p640) (.var p740) fun v840 => .ret (.var v840, ()) ) .nil)
+    fun (J740, ()) =>
+  .jnz (.var keep) (.jump J740 (.imm 4, ())) (.jump J740 (.imm 0, ())) ) .nil)
+    fun (J640, ()) =>
+  .jnz (.var p537) (.jump J640 (.imm 1, ())) (.jump J640 (.imm 0, ())) ) ) .nil)
+    fun (J537, ()) =>
+  .jnz (.var keep) (
+    .group (sig := [[.bool]]) (fun (_J538, ()) => .cons (fun (p538, ()) =>
+      .jump J537 (.var p538, ())) .nil) fun (J538, ()) =>
+    .jnz (.var ite_rw_and) (
+      .jnz (.var v227) (.jump J538 (.var chg, ())) (
+        evAddBinStepExpr h ld3 lhs 0 (.var chg) fun p546 =>
+        evAddBinStepExpr h ld3 lhs 1 (.var p546) fun p653 =>
+        .jump J538 (.var p653, ())) ) (
+      .jump J538 (.var chg, ())) ) (
+    evL2 (.add i64) (.var g) (.imm 1) fun v538 =>
+    evL2 (.mul i64) (.var v538) (.imm 4) fun v539 =>
+    evL2 (.add i64) (.var ld1) (.var v539) fun v540 =>
+    evL2 (.add i64) (.var g) (.imm 1) fun v541 =>
+    evL2 (.mul i64) (.var v541) (.imm 4) fun v542 =>
+    evL2 (.add i64) (.var ld1) (.var v542) fun v543 =>
+    .load i32 (.var v543) fun ld544 =>
+    evL2 (.or i32) (.var ld544) (.imm 67108864) fun v545 =>
+    .store (t := i32) (.var v545) (.var v540) ( .jump J537 (.var chg, ()) ) )
 
 @[expose] public def evHashExpr {V : Ty → Type} {L : List Ty → Type}
-    (h g ht_off ht_sz ctrl_off ld1 ld3 ld5 v34 : V i64) (next_ep _p21 p38 p39 p40 p41 : V i32)
-    (p42 p43 : V .bool) (J44 : L [i32, .bool, .bool]) : Expr V L [i64] :=
-  .jnz (.var p42) ( evL2 (.add i64) (.var h) (.imm 1024) fun v45 =>
-  .load i64 (.var v45) fun ld46 => evCmp64 .eq (.var ld46) (.imm 0) fun v47 => .jnz (.var v47) (
-  .let_ ⟨.zext 32 64, (.var p40, ())⟩ fun (v48, ()) =>
-  evL2 (.mul i64) (.var v48) (.imm 2654435761) fun v49 =>
-  .let_ ⟨.zext 32 64, (.var p41, ())⟩ fun (v50, ()) =>
-  evL2 (.add i64) (.var v49) (.var v50) fun v51 =>
-  .group (sig := [[i32, i64]]) (fun (J52, ()) => .cons (fun (p53, (p54, ())) =>
-  evCmp32 .ult (.var p53) (.var p41) fun v55 => .jnz (.var v55) (
-  evL2 (.mul i64) (.var p54) (.imm 2246822519) fun v56 => evLd32 ld5 p53 fun ld60 =>
-  .let_ ⟨.zext 32 64, (.var ld60, ())⟩ fun (v61, ()) =>
-  evL2 (.add i64) (.var v56) (.var v61) fun v62 => evL2 (.add i64) (.var v62) (.imm 1) fun v63 =>
-  evL2 (.add i32) (.var p53) (.imm 1) fun v64 => .jump J52 (.var v64, (.var v63, ())) ) (
-  evL2 (.sub i64) (.var ht_sz) (.imm 1) fun v56 =>
-  evL2 (.and i64) (.var p54) (.var v56) fun v57 =>
-  .group (sig := [[.bool, .bool, i64, i64, .bool]]) (fun (_J58, ()) => .cons (fun (p59, (p60,
-    (_p61, (_p62, (_p63, ()))))) => .jump J44 (.var p53, (.var p59, (.var p60, ())))
-  ) .nil) fun (J58, ()) =>
-  .group (sig := [[i64, i64, .bool]]) (fun (J59, ()) => .cons (fun (p60, (p61, (p62, ()))) =>
-  evCmp64 .ult (.var p61) (.imm 128) fun v63 => .jnz (.var v63) (
-  evL2 (.add i64) (.var ht_off) (.var p60) fun v64 =>
-  evL2 (.mul i64) (.var v64) (.imm 4) fun v65 => evL2 (.add i64) (.var ld1) (.var v65) fun v66 =>
-  .load i32 (.var v66) fun ld67 => evCmp32 .eq (.var ld67) (.imm 4294967295) fun v68 =>
-  .jnz (.var v68) (
-  .group (sig := [[]]) (fun (_J69, ()) => .cons (fun () =>
-  .jump J58 (.var p43, (.imm true, (.var p60, (.var p61, (.var p62, ())))))
-  ) .nil) fun (J69, ()) => .jnz (.var p62) ( .jump J69 () ) (
-  evL2 (.add i64) (.var h) (.imm 1144) fun v71 => .load i64 (.var v71) fun ld72 =>
-  evCmp64 .ult (.var ld72) (.var v34) fun v73 => .jnz (.var v73) (
-  evL2 (.add i64) (.var ht_off) (.var p60) fun v74 =>
-  evL2 (.mul i64) (.var v74) (.imm 4) fun v75 => evL2 (.add i64) (.var ld1) (.var v75) fun v76 =>
-  .let_ ⟨.trunc 64 32, (.var g, ())⟩ fun (v77, ()) => .store (t := i32) (.var v77) (.var v76) (
-  evL2 (.add i64) (.var h) (.imm 1144) fun v78 => .load i64 (.var v78) fun ld79 =>
-  evL2 (.add i64) (.var ld79) (.imm 1) fun v80 => evL2 (.add i64) (.var h) (.imm 1144) fun v81 =>
-  .store (t := i64) (.var v80) (.var v81) ( .jump J69 ())) ) ( .jump J69 () ) )
-  ) ( .let_ ⟨.trunc 64 32, (.var g, ())⟩ fun (v69, ()) =>
-  evCmp32 .eq (.var ld67) (.var v69) fun v70 => .jnz (.var v70) (
-  evL2 (.add i64) (.var p60) (.imm 1) fun v71 => evL2 (.sub i64) (.var ht_sz) (.imm 1) fun v72 =>
-  evL2 (.and i64) (.var v71) (.var v72) fun v73 => evL2 (.add i64) (.var p61) (.imm 1) fun v74 =>
-  .jump J59 (.var v73, (.var v74, (.imm true, ()))) ) (
-  .let_ ⟨.zext 32 64, (.var ld67, ())⟩ fun (v71, ()) =>
-  evL2 (.add i64) (.var v71) (.imm 1) fun v72 => evL2 (.mul i64) (.var v72) (.imm 4) fun v73 =>
-  evL2 (.add i64) (.var ld1) (.var v73) fun v74 => .load i32 (.var v74) fun ld75 =>
-  evL2 (.lshr i32) (.var ld75) (.imm 28) fun v76 =>
-  .group (sig := [[i32]]) (fun (_J77, ()) => .cons (fun (p78, ()) =>
-  .group (sig := [[.bool, .bool]]) (fun (_J79, ()) => .cons (fun (_p80, (_p81, ())) =>
-  evL2 (.add i64) (.var p60) (.imm 1) fun v82 => evL2 (.sub i64) (.var ht_sz) (.imm 1) fun v83 =>
-  evL2 (.and i64) (.var v82) (.var v83) fun v84 => evL2 (.add i64) (.var p61) (.imm 1) fun v85 =>
-  .jump J59 (.var v84, (.var v85, (.var p62, ()))) ) .nil) fun (J79, ()) =>
-  evCmp32 .eq (.var p78) (.var p40) fun v80 => .jnz (.var v80) (
-  evLd32 ld1 ld67 fun ld84 =>
-  .call "kissat_congruence_find" (as := [i64, i32]) (bs := [i32]) (.var ld3, (.var ld84, ())) fun
-    (r85, ()) =>
-  .group (sig := [[.bool, i32]]) (fun (_J85, ()) => .cons (fun (p86, (p87, ())) =>
-  .jnz (.var p86) (
-  .call "kissat_congruence_equiv_fold" (as := [i64, i32, i32, i32]) (bs := [i64])
-    (.var h, (.var p38,
-    (.var p87, (.var next_ep, ())))) fun (r88, ()) => evCmp64 .eq (.var r88) (.imm 2) fun v89 =>
-  .jnz (.var v89) ( .ret (.imm 2, ()) ) (
-  .group (sig := [[.bool]]) (fun (_J90, ()) => .cons (fun (p91, ()) =>
-  .jump J58 (.var p91, (.imm false, (.var p60, (.var p61, (.var p62, ())))))
-  ) .nil) fun (J90, ()) => evCmp64 .eq (.var r88) (.imm 1) fun v91 => .jnz (.var v91) (
-  evL2 (.lshr i32) (.var p38) (.imm 1) fun v92 =>
-  .call "kissat_congruence_enqueue_var" (as := [i64, i64, i32]) (bs := [])
-    (.var h, (.var ctrl_off, (.var
-    v92, ()))) fun () => evL2 (.lshr i32) (.var p87) (.imm 1) fun v93 =>
-  .call "kissat_congruence_enqueue_var" (as := [i64, i64, i32]) (bs := [])
-    (.var h, (.var ctrl_off, (.var
-    v93, ()))) fun () =>
-  .call "kissat_congruence_find" (as := [i64, i32]) (bs := [i32])
-    (.var ld3, (.var p38, ())) fun (r94,
-    ()) => evL2 (.lshr i32) (.var r94) (.imm 1) fun v95 =>
-  .call "kissat_congruence_enqueue_var" (as := [i64, i64, i32]) (bs := [])
-    (.var h, (.var ctrl_off, (.var
-    v95, ()))) fun () =>
-  .call "kissat_congruence_find" (as := [i64, i32]) (bs := [i32])
-    (.var ld3, (.var p87, ())) fun (r96,
-    ()) => evL2 (.lshr i32) (.var r96) (.imm 1) fun v97 =>
-  .call "kissat_congruence_enqueue_var" (as := [i64, i64, i32]) (bs := [])
-    (.var h, (.var ctrl_off, (.var
-    v97, ()))) fun () => .jump J90 (.imm true, ()) ) ( .jump J90 (.var p43, ()) ) ) ) (
-  .jump J79 (.var p43, (.imm true, ())) ) ) .nil) fun (J85, ()) =>
-  evCmp32 .eq (.var p40) (.imm 0) fun v86 => .jnz (.var v86) (
-  .call "kissat_congruence_match_and" (as := [i64, i32, i32]) (bs := [.bool])
-    (.var h, (.var ld67, (.var
-    p41, ()))) fun (r87, ()) => .jump J85 (.var r87, (.var r85, ())) ) (
-  .group (sig := [[.bool, i32]]) (fun (_J87, ()) => .cons (fun (p88, (p89, ())) =>
-  .jump J85 (.var p88, (.var p89, ())) ) .nil) fun (J87, ()) =>
-  evCmp32 .eq (.var p40) (.imm 1) fun v88 => .jnz (.var v88) (
-  .call "kissat_congruence_match_xor" (as := [i64, i32, i32]) (bs := [i32])
-    (.var h, (.var ld67, (.var
-    p41, ()))) fun (r89, ()) =>
-  .group (sig := [[.bool, i32]]) (fun (_J90, ()) => .cons (fun (p91, (p92, ())) =>
-  .jump J87 (.var p91, (.var p92, ())) ) .nil) fun (J90, ()) =>
-  evCmp32 .ne (.var r89) (.imm 4294967295) fun v91 => .jnz (.var v91) (
-  .jump J90 (.imm true, (.var r89, ())) ) ( .jump J90 (.imm false, (.var r85, ())) ) ) (
-  .group (sig := [[.bool, i32]]) (fun (_J89, ()) => .cons (fun (p90, (p91, ())) =>
-  .jump J87 (.var p90, (.var p91, ())) ) .nil) fun (J89, ()) =>
-  evCmp32 .eq (.var p40) (.imm 2) fun v90 => .jnz (.var v90) (
-  evL2 (.and i32) (.var ld75) (.imm 255) fun v91 =>
-  evCmp32 .eq (.var v91) (.imm 3) fun v92 => .jnz (.var v92) (
-  .let_ ⟨.zext 32 64, (.var ld67, ())⟩ fun (v93, ()) =>
-  evL2 (.add i64) (.var v93) (.imm 2) fun v94 => evL2 (.mul i64) (.var v94) (.imm 4) fun v95 =>
-  evL2 (.add i64) (.var ld1) (.var v95) fun v96 => .load i32 (.var v96) fun ld97 =>
-  .call "kissat_congruence_find" (as := [i64, i32]) (bs := [i32])
-    (.var ld3, (.var ld97, ())) fun (r98,
-    ()) => .let_ ⟨.zext 32 64, (.var ld67, ())⟩ fun (v99, ()) =>
-  evL2 (.add i64) (.var v99) (.imm 3) fun v100 => evL2 (.mul i64) (.var v100) (.imm 4) fun v101 =>
-  evL2 (.add i64) (.var ld1) (.var v101) fun v102 => .load i32 (.var v102) fun ld103 =>
-  .call "kissat_congruence_find" (as := [i64, i32]) (bs := [i32])
-    (.var ld3, (.var ld103, ())) fun (r104,
-    ()) => .let_ ⟨.zext 32 64, (.var ld67, ())⟩ fun (v105, ()) =>
-  evL2 (.add i64) (.var v105) (.imm 4) fun v106 =>
-  evL2 (.mul i64) (.var v106) (.imm 4) fun v107 =>
-  evL2 (.add i64) (.var ld1) (.var v107) fun v108 => .load i32 (.var v108) fun ld109 =>
-  .call "kissat_congruence_find" (as := [i64, i32]) (bs := [i32])
-    (.var ld3, (.var ld109, ())) fun (r110,
-    ()) =>
-  .group (sig := [[i32, i32, i32]]) (fun (_J111, ()) => .cons (fun (p112, (p113, (p114, ()))) =>
-  .group (sig := [[i32, i32, i32]]) (fun (_J115, ()) => .cons (fun (p116, (p117, (p118, ()))) =>
-  .group (sig := [[.bool]]) (fun (_J119, ()) => .cons (fun (p120, ()) =>
-  .jump J89 (.var p120, (.var p116, ())) ) .nil) fun (J119, ()) => evLdK32 ld5 0 fun ld123 =>
-  evCmp32 .eq (.var p112) (.var ld123) fun v124 => .jnz (.var v124) ( evLdK32 ld5 1 fun ld128 =>
-  evCmp32 .eq (.var p117) (.var ld128) fun v129 => .jnz (.var v129) ( evLdK32 ld5 2 fun ld133 =>
-  evCmp32 .eq (.var p118) (.var ld133) fun v134 => .jnz (.var v134) ( .jump J119 (.imm true, ())
-  ) ( .jump J119 (.imm false, ()) ) ) ( .jump J119 (.imm false, ()) ) ) (
-  .jump J119 (.imm false, ()) ) ) .nil) fun (J115, ()) =>
-  evL2 (.and i32) (.var p113) (.imm 1) fun v116 => evCmp32 .ne (.var v116) (.imm 0) fun v117 =>
-  .jnz (.var v117) ( evL2 (.xor i32) (.var r85) (.imm 1) fun v118 =>
-  evL2 (.xor i32) (.var p113) (.imm 1) fun v119 =>
-  evL2 (.xor i32) (.var p114) (.imm 1) fun v120 =>
-  .jump J115 (.var v118, (.var v119, (.var v120, ()))) ) (
-  .jump J115 (.var r85, (.var p113, (.var p114, ()))) ) ) .nil) fun (J111, ()) =>
-  evL2 (.and i32) (.var r98) (.imm 1) fun v112 => evCmp32 .ne (.var v112) (.imm 0) fun v113 =>
-  .jnz (.var v113) ( evL2 (.xor i32) (.var r98) (.imm 1) fun v114 =>
-  .jump J111 (.var v114, (.var r110, (.var r104, ()))) ) (
-  .jump J111 (.var r98, (.var r104, (.var r110, ()))) ) ) (
-  .jump J89 (.imm false, (.var r85, ())) ) ) ( .jump J89 (.imm false, (.var r85, ())) ) ) ) ) (
-  .jump J79 (.var p43, (.imm true, ())) ) ) .nil) fun (J77, ()) =>
-  evCmp32 .eq (.var v76) (.imm 3) fun v78 => .jnz (.var v78) ( .jump J77 (.imm 0, ()) ) (
-  .jump J77 (.var v76, ()) ) ) ) ) (
-  .jump J58 (.var p43, (.imm true, (.var p60, (.var p61, (.var p62, ()))))) )
-  ) .nil) fun (J59, ()) => .jump J59 (.var v57, (.imm 0, (.imm false, ()))) )
-  ) .nil) fun (J52, ()) => .jump J52 (.imm 0, (.var v51, ())) ) (
-  .jump J44 (.var p39, (.var p43, (.imm false, ()))) ) ) (
-  .jump J44 (.var p39, (.var p43, (.imm false, ()))) )
+    (h g ht_off ht_sz ctrl_off ld1 ld3 v436 : V i64)
+    (next_ep p334_0 p334_1 p334_2 : V i32)
+    (p334_3 p334_4 p334_5 : V .bool) (J437 : L [.bool, .bool]) : Expr V L [i64] :=
+  .jnz (.var p334_3) (
+    evL2 (.add i64) (.var h) (.imm 1024) fun v438 =>
+    .load i64 (.var v438) fun ld439 =>
+    evCmp64 .eq (.var ld439) (.imm 0) fun v440 => .jnz (.var v440) (
+    .let_ ⟨.zext 32 64, (.var p334_1, ())⟩ fun (v441, ()) =>
+    evL2 (.mul i64) (.var v441) (.imm 2654435761) fun v442 =>
+    .let_ ⟨.zext 32 64, (.var p334_2, ())⟩ fun (v443, ()) =>
+    evL2 (.add i64) (.var v442) (.var v443) fun v444 =>
+    .group (sig := [[i64, i32]]) (fun (J445, ()) => .cons (fun (p445_0, (p445_1, ())) =>
+    evCmp32 .ult (.var p445_1) (.var p334_2) fun v545 => .jnz (.var v545) (
+    evL2 (.mul i64) (.var p445_0) (.imm 2246822519) fun v546 =>
+    evLd32 ld3 p445_1 fun ld550 =>
+    .let_ ⟨.zext 32 64, (.var ld550, ())⟩ fun (v551, ()) =>
+    evL2 (.add i64) (.var v546) (.var v551) fun v552 =>
+    evL2 (.add i64) (.var v552) (.imm 1) fun v553 =>
+    evL2 (.add i32) (.var p445_1) (.imm 1) fun v554 =>
+    .jump J445 (.var v553, (.var v554, ())) ) (
+    evL2 (.sub i64) (.var ht_sz) (.imm 1) fun v546 =>
+    evL2 (.and i64) (.var p445_0) (.var v546) fun v547 =>
+    .group (sig := [[.bool, .bool, i64, i64, .bool, i64]])
+      (fun (_J548, ()) => .cons (fun (p548_0, (p548_1, (_p2, (_p3, (_p4, (_p5, ())))))) =>
+        .jump J437 (.var p548_0, (.var p548_1, ()))) .nil) fun (J548, ()) =>
+    .group (sig := [[i64, i64, .bool, i64]])
+      (fun (J549, ()) => .cons (fun (p549_0, (p549_1, (p549_2, (p549_3, ())))) =>
+    evCmp64 .ult (.var p549_1) (.var ht_sz) fun v649 => .jnz (.var v649) (
+    evL2 (.add i64) (.var ht_off) (.var p549_0) fun v650 =>
+    evL2 (.mul i64) (.var v650) (.imm 4) fun v651 =>
+    evL2 (.add i64) (.var ld1) (.var v651) fun v652 =>
+    .load i32 (.var v652) fun ld653 =>
+    evCmp32 .eq (.var ld653) (.imm 4294967295) fun v654 => .jnz (.var v654) (
+    .group (sig := [[]]) (fun (_J655, ()) => .cons (fun () =>
+      .jump J548 (.var p334_4, (.imm true, (.var p549_0, (.var p549_1, (.var p549_2,
+        (.var p549_3, ()))))))) .nil) fun (J655, ()) =>
+    .jnz (.var p549_2) (.jump J655 ()) (
+    .group (sig := [[]]) (fun (_J656, ()) => .cons (fun () => .jump J655 ()) .nil)
+      fun (J656, ()) =>
+    evCmp64 .ne (.var p549_3) (.imm 0xFFFFFFFFFFFFFFFF) fun v657 => .jnz (.var v657) (
+    evL2 (.add i64) (.var ht_off) (.var p549_3) fun v658 =>
+    evL2 (.mul i64) (.var v658) (.imm 4) fun v659 =>
+    evL2 (.add i64) (.var ld1) (.var v659) fun v660 =>
+    .let_ ⟨.trunc 64 32, (.var g, ())⟩ fun (v661, ()) =>
+    .store (t := i32) (.var v661) (.var v660) (.jump J656 ()) ) (
+    .group (sig := [[]]) (fun (_J658, ()) => .cons (fun () => .jump J656 ()) .nil)
+      fun (J658, ()) =>
+    evL2 (.add i64) (.var h) (.imm 1144) fun v659 =>
+    .load i64 (.var v659) fun ld660 =>
+    evCmp64 .ult (.var ld660) (.var v436) fun v661 => .jnz (.var v661) (
+    evL2 (.add i64) (.var ht_off) (.var p549_0) fun v662 =>
+    evL2 (.mul i64) (.var v662) (.imm 4) fun v663 =>
+    evL2 (.add i64) (.var ld1) (.var v663) fun v664 =>
+    .let_ ⟨.trunc 64 32, (.var g, ())⟩ fun (v665, ()) =>
+    .store (t := i32) (.var v665) (.var v664) (
+    evL2 (.add i64) (.var h) (.imm 1144) fun v666 =>
+    .load i64 (.var v666) fun ld667 =>
+    evL2 (.add i64) (.var ld667) (.imm 1) fun v668 =>
+    evL2 (.add i64) (.var h) (.imm 1144) fun v669 =>
+    .store (t := i64) (.var v668) (.var v669) (.jump J658 ()) ) ) (.jump J658 ()) ) ) ) (
+    evCmp32 .eq (.var ld653) (.imm 4294967294) fun v655 => .jnz (.var v655) (
+    .group (sig := [[i64]]) (fun (_J656, ()) => .cons (fun (p656_0, ()) =>
+    evL2 (.add i64) (.var p549_0) (.imm 1) fun v756 =>
+    evL2 (.sub i64) (.var ht_sz) (.imm 1) fun v757 =>
+    evL2 (.and i64) (.var v756) (.var v757) fun v758 =>
+    evL2 (.add i64) (.var p549_1) (.imm 1) fun v759 =>
+    .jump J549 (.var v758, (.var v759, (.var p549_2, (.var p656_0, ())))) ) .nil)
+      fun (J656, ()) =>
+    evCmp64 .eq (.var p549_3) (.imm 0xFFFFFFFFFFFFFFFF) fun v657 =>
+    .jnz (.var v657) (.jump J656 (.var p549_0, ())) (.jump J656 (.var p549_3, ())) ) (
+    .let_ ⟨.trunc 64 32, (.var g, ())⟩ fun (v656, ()) =>
+    evCmp32 .eq (.var ld653) (.var v656) fun v657 => .jnz (.var v657) (
+    evL2 (.add i64) (.var p549_0) (.imm 1) fun v658 =>
+    evL2 (.sub i64) (.var ht_sz) (.imm 1) fun v659 =>
+    evL2 (.and i64) (.var v658) (.var v659) fun v660 =>
+    evL2 (.add i64) (.var p549_1) (.imm 1) fun v661 =>
+    .jump J549 (.var v660, (.var v661, (.imm true, (.var p549_3, ())))) ) (
+    .let_ ⟨.zext 32 64, (.var ld653, ())⟩ fun (v658, ()) =>
+    evL2 (.add i64) (.var v658) (.imm 1) fun v659 =>
+    evL2 (.mul i64) (.var v659) (.imm 4) fun v660 =>
+    evL2 (.add i64) (.var ld1) (.var v660) fun v661 =>
+    .load i32 (.var v661) fun ld662 =>
+    evL2 (.and i32) (.var ld662) (.imm 67108864) fun v663 =>
+    evCmp32 .ne (.var v663) (.imm 0) fun v664 => .jnz (.var v664) (
+    evL2 (.add i64) (.var ht_off) (.var p549_0) fun v665 =>
+    evL2 (.mul i64) (.var v665) (.imm 4) fun v666 =>
+    evL2 (.add i64) (.var ld1) (.var v666) fun v667 =>
+    .store (t := i32) (.imm 4294967294) (.var v667) (
+    .group (sig := [[i64]]) (fun (_J668, ()) => .cons (fun (p668_0, ()) =>
+    evL2 (.add i64) (.var p549_0) (.imm 1) fun v768 =>
+    evL2 (.sub i64) (.var ht_sz) (.imm 1) fun v769 =>
+    evL2 (.and i64) (.var v768) (.var v769) fun v770 =>
+    evL2 (.add i64) (.var p549_1) (.imm 1) fun v771 =>
+    .jump J549 (.var v770, (.var v771, (.var p549_2, (.var p668_0, ())))) ) .nil)
+      fun (J668, ()) =>
+    evCmp64 .eq (.var p549_3) (.imm 0xFFFFFFFFFFFFFFFF) fun v669 =>
+    .jnz (.var v669) (.jump J668 (.var p549_0, ())) (.jump J668 (.var p549_3, ())) ) ) (
+    evL2 (.lshr i32) (.var ld662) (.imm 28) fun v665 =>
+    .group (sig := [[i32]]) (fun (_J666, ()) => .cons (fun (p666_0, ()) =>
+    .group (sig := [[.bool, .bool]]) (fun (_J766, ()) => .cons (fun (_p0, (_p1, ())) =>
+    evL2 (.add i64) (.var p549_0) (.imm 1) fun v866 =>
+    evL2 (.sub i64) (.var ht_sz) (.imm 1) fun v867 =>
+    evL2 (.and i64) (.var v866) (.var v867) fun v868 =>
+    evL2 (.add i64) (.var p549_1) (.imm 1) fun v869 =>
+    .jump J549 (.var v868, (.var v869, (.var p549_2, (.var p549_3, ())))) ) .nil)
+      fun (J766, ()) =>
+    evCmp32 .eq (.var p666_0) (.var p334_1) fun v767 => .jnz (.var v767) (
+    evLd32 ld1 ld653 fun ld771 =>
+    .group (sig := [[.bool, i32]]) (fun (_J772, ()) => .cons (fun (p772_0, (p772_1, ())) =>
+    .jnz (.var p772_0) (
+    .group (sig := [[]]) (fun (_J872, ()) => .cons (fun () =>
+    evEquivExpr h ctrl_off p334_0 p772_1 next_ep (.var p334_4) fun p974_0 =>
+    .jump J548 (.var p974_0, (.imm false, (.var p549_0, (.var p549_1, (.var p549_2,
+      (.var p549_3, ())))))) ) .nil) fun (J872, ()) =>
+    .jnz (.var p334_5) (
+    evAddBinStepVoidExpr h ld3 p334_0 0 (
+    evAddBinStepVoidExpr h ld3 p334_0 1 (.jump J872 ()) ) ) (
+    .jump J872 () ) ) ( .jump J766 (.var p334_4, (.imm true, ())) ) ) .nil)
+      fun (J772, ()) =>
+    evCmp32 .eq (.var p334_1) (.imm 0) fun v773 => .jnz (.var v773) (
+    .call "kissat_congruence_match_and" (as := [i64, i32, i32, .bool]) (bs := [.bool])
+      (.var h, (.var ld653, (.var p334_2, (.imm true, ())))) fun (r774, ()) =>
+    .jump J772 (.var r774, (.var ld771, ())) ) (
+    .group (sig := [[.bool, i32]]) (fun (_J774, ()) => .cons (fun (p774_0, (p774_1, ())) =>
+    .jump J772 (.var p774_0, (.var p774_1, ())) ) .nil) fun (J774, ()) =>
+    evCmp32 .eq (.var p334_1) (.imm 1) fun v775 => .jnz (.var v775) (
+    .call "kissat_congruence_match_xor" (as := [i64, i32, i32, .bool]) (bs := [i32])
+      (.var h, (.var ld653, (.var p334_2, (.imm true, ())))) fun (r776, ()) =>
+    .group (sig := [[.bool, i32]]) (fun (_J777, ()) => .cons (fun (p777_0, (p777_1, ())) =>
+    .jump J774 (.var p777_0, (.var p777_1, ())) ) .nil) fun (J777, ()) =>
+    evCmp32 .ne (.var r776) (.imm 4294967295) fun v778 =>
+    .jnz (.var v778) (.jump J777 (.imm true, (.var r776, ())))
+      (.jump J777 (.imm false, (.var ld771, ()))) ) (
+    .group (sig := [[.bool]]) (fun (_J776, ()) => .cons (fun (p776_0, ()) =>
+    .jump J774 (.var p776_0, (.var ld771, ())) ) .nil) fun (J776, ()) =>
+    evCmp32 .eq (.var p334_1) (.imm 2) fun v777 => .jnz (.var v777) (
+    evL2 (.and i32) (.var ld662) (.imm 255) fun v778 =>
+    evCmp32 .eq (.var v778) (.imm 3) fun v779 => .jnz (.var v779) (
+    .let_ ⟨.zext 32 64, (.var ld653, ())⟩ fun (v780, ()) =>
+    evL2 (.add i64) (.var v780) (.imm 2) fun v781 =>
+    evL2 (.mul i64) (.var v781) (.imm 4) fun v782 =>
+    evL2 (.add i64) (.var ld1) (.var v782) fun v783 => .load i32 (.var v783) fun ld784 =>
+    .let_ ⟨.zext 32 64, (.var ld653, ())⟩ fun (v785, ()) =>
+    evL2 (.add i64) (.var v785) (.imm 3) fun v786 =>
+    evL2 (.mul i64) (.var v786) (.imm 4) fun v787 =>
+    evL2 (.add i64) (.var ld1) (.var v787) fun v788 => .load i32 (.var v788) fun ld789 =>
+    .let_ ⟨.zext 32 64, (.var ld653, ())⟩ fun (v790, ()) =>
+    evL2 (.add i64) (.var v790) (.imm 4) fun v791 =>
+    evL2 (.mul i64) (.var v791) (.imm 4) fun v792 =>
+    evL2 (.add i64) (.var ld1) (.var v792) fun v793 => .load i32 (.var v793) fun ld794 =>
+    .group (sig := [[.bool]]) (fun (_J795, ()) => .cons (fun (p795_0, ()) =>
+    .jump J776 (.var p795_0, ())) .nil) fun (J795, ()) =>
+    evLdK32 ld3 0 fun ld799 => evCmp32 .eq (.var ld784) (.var ld799) fun v800 =>
+    .jnz (.var v800) (
+    evLdK32 ld3 1 fun ld804 => evCmp32 .eq (.var ld789) (.var ld804) fun v805 =>
+    .jnz (.var v805) (
+    evLdK32 ld3 2 fun ld809 => evCmp32 .eq (.var ld794) (.var ld809) fun v810 =>
+    .jnz (.var v810) (.jump J795 (.imm true, ())) (.jump J795 (.imm false, ())) )
+      (.jump J795 (.imm false, ())) ) (.jump J795 (.imm false, ())) )
+      (.jump J776 (.imm false, ())) ) (.jump J776 (.imm false, ())) ) ) )
+      (.jump J766 (.var p334_4, (.imm true, ()))) ) .nil) fun (J666, ()) =>
+    evCmp32 .eq (.var v665) (.imm 3) fun v667 =>
+    .jnz (.var v667) (.jump J666 (.imm 0, ())) (.jump J666 (.var v665, ())) ) ) ) ) ) (
+    .jump J548 (.var p334_4, (.imm true, (.var p549_0, (.var p549_1, (.var p549_2,
+      (.var p549_3, ())))))) ) ) .nil) fun (J549, ()) =>
+    .jump J549 (.var v547, (.imm 0, (.imm false, (.imm 0xFFFFFFFFFFFFFFFF, ())))) ) )
+    .nil) fun (J445, ()) => .jump J445 (.var v444, (.imm 0, ())) )
+    (.jump J437 (.var p334_4, (.imm false, ()))) )
+    (.jump J437 (.var p334_4, (.imm false, ())))
 
 @[expose] public def evTag0Expr {V : Ty → Type} {L : List Ty → Type}
-    (h ctrl_off ld5 ld7 : V i64) (next_ep p19 p21 r28 raw_lhs : V i32)
-    (J37 : L [i32, i32, i32, i32, .bool, .bool]) : Expr V L [i64] :=
-  .group (sig := [[i32, .bool, i32]]) (fun (_J39, ()) => .cons (fun (p40, (p41, (p42, ()))) =>
-  .group (sig := [[i32, .bool, .bool]]) (fun (_J43, ()) => .cons (fun (p44, (p45, (p46, ()))) =>
-  .jump J37 (.var r28, (.var p40, (.var p21, (.var p44, (.var p45, (.var p46, ()))))))
-  ) .nil) fun (J43, ()) => .jnz (.var p41) ( evL2 (.xor i32) (.var r28) (.imm 1) fun v44 =>
-  evUnitExpr h v44 next_ep (.imm false) (fun p48 =>
-  .jump J43 (.var p19, (.imm false, (.var p48, ()))) ) ) (
-  .group (sig := [[i32, .bool, .bool]]) (fun (_J44, ()) => .cons (fun (p45, (p46, (p47, ()))) =>
-  .jump J43 (.var p45, (.var p46, (.var p47, ()))) ) .nil) fun (J44, ()) =>
-  evCmp32 .eq (.var p42) (.imm 0) fun v45 => .jnz (.var v45) (
-  evUnitExpr h r28 next_ep (.imm false) (fun p49 =>
-  .jump J44 (.var p19, (.imm false, (.var p49, ()))) ) ) (
-  .group (sig := [[]]) (fun (_J46, ()) => .cons (fun () =>
-  .group (sig := [[.bool, i32, i32]]) (fun (_J47, ()) => .cons (fun (p48, (p49, (_p50, ()))) =>
-  .group (sig := [[i32, .bool, .bool]]) (fun (_J51, ()) => .cons (fun (p52, (p53, (p54, ()))) =>
-  .jump J44 (.var p52, (.var p53, (.var p54, ()))) ) .nil) fun (J51, ()) => .jnz (.var p48) (
-  evL2 (.xor i32) (.var r28) (.imm 1) fun v52 => evUnitExpr h v52 next_ep (.imm false) (fun p56 =>
-  .jump J51 (.var p19, (.imm false, (.var p56, ()))) ) ) (
-  .group (sig := [[i32, .bool, .bool]]) (fun (_J52, ()) => .cons (fun (p53, (p54, (p55, ()))) =>
-  .jump J51 (.var p53, (.var p54, (.var p55, ()))) ) .nil) fun (J52, ()) =>
-  evCmp32 .eq (.var p49) (.imm 0) fun v53 => .jnz (.var v53) (
-  evUnitExpr h r28 next_ep (.imm false) (fun p57 =>
-  .jump J52 (.var p19, (.imm false, (.var p57, ()))) ) ) (
-  .group (sig := [[i32, .bool, .bool]]) (fun (_J54, ()) => .cons (fun (p55, (p56, (p57, ()))) =>
-  .jump J52 (.var p55, (.var p56, (.var p57, ()))) ) .nil) fun (J54, ()) =>
-  evCmp32 .eq (.var p49) (.imm 1) fun v55 => .jnz (.var v55) ( evLdK32 ld5 0 fun ld59 =>
-  evEquivEnq2Expr h ctrl_off r28 ld59 next_ep (.imm false) (fun p63 =>
-  .jump J54 (.var p19, (.imm false, (.var p63, ()))) ) ) (
-  .group (sig := [[i32, .bool, .bool]]) (fun (_J56, ()) => .cons (fun (p57, (p58, (p59, ()))) =>
-  .jump J54 (.var p57, (.var p58, (.var p59, ()))) ) .nil) fun (J56, ()) =>
-  evLd8 ld7 r28 fun ld59 => evSgn0 .sgt ld59 fun v63 => .jnz (.var v63) (
-  .group (sig := [[.bool, i32]]) (fun (J64, ()) => .cons (fun (p65, (p66, ())) =>
-  evCmp32 .ult (.var p66) (.var p49) fun v67 => .jnz (.var v67) ( evLd32 ld5 p66 fun ld71 =>
-  evUnitExpr h ld71 next_ep (.var p65) (fun p75 =>
-  evL2 (.add i32) (.var p66) (.imm 1) fun v76 => .jump J64 (.var p75, (.var v76, ())) ) ) (
-  .jump J56 (.var p19, (.imm false, (.var p65, ()))) ) ) .nil) fun (J64, ()) =>
-  .jump J64 (.imm false, (.imm 0, ())) ) ( .jump J56 (.var p49, (.imm true, (.imm false, ()))) ) )
-  ) ) ) .nil) fun (J47, ()) =>
-  .group (sig := [[i32, i32]]) (fun (J48, ()) => .cons (fun (p49, (p50, ())) =>
-  evCmp32 .ult (.var p50) (.var p42) fun v51 => .jnz (.var v51) ( evLd32 ld5 p50 fun ld55 =>
-  evL2 (.add i32) (.var p50) (.imm 1) fun v56 => evL2 (.xor i32) (.var raw_lhs) (.imm 1) fun v57 =>
-  evCmp32 .eq (.var ld55) (.var v57) fun v58 => .jnz (.var v58) (
-  .jump J47 (.imm true, (.var p49, (.var v56, ()))) ) (
-  .group (sig := [[.bool, i32]]) (fun (_J59, ()) => .cons (fun (_p60, (p61, ())) =>
-  .jump J48 (.var p61, (.var v56, ())) ) .nil) fun (J59, ()) =>
-  evCmp32 .eq (.var p49) (.imm 0) fun v60 => .jnz (.var v60) (
-  .let_ ⟨.sext 32 64, (.imm 0, ())⟩ fun (v61, ()) =>
-  evL2 (.mul i64) (.var v61) (.imm 4) fun v62 => evL2 (.add i64) (.var ld5) (.var v62) fun v63 =>
-  .store (t := i32) (.var ld55) (.var v63) ( .jump J59 (.imm false, (.imm 1, ()))) ) (
-  evL2 (.sub i32) (.var p49) (.imm 1) fun v61 => evLd32 ld5 v61 fun ld65 =>
-  evCmp32 .eq (.var ld55) (.var ld65) fun v66 => .jnz (.var v66) (
-  .jump J48 (.var p49, (.var v56, ())) ) ( evL2 (.xor i32) (.var ld65) (.imm 1) fun v67 =>
-  evCmp32 .eq (.var ld55) (.var v67) fun v68 => .jnz (.var v68) (
-  .jump J47 (.imm true, (.var p49, (.var v56, ()))) ) (
-  .let_ ⟨.zext 32 64, (.var p49, ())⟩ fun (v69, ()) =>
-  evL2 (.mul i64) (.var v69) (.imm 4) fun v70 => evL2 (.add i64) (.var ld5) (.var v70) fun v71 =>
-  .store (t := i32) (.var ld55) (.var v71) ( evL2 (.add i32) (.var p49) (.imm 1) fun v72 =>
-  .jump J59 (.imm false, (.var v72, ()))) ) ) ) ) ) (
-  .jump J47 (.imm false, (.var p49, (.var p50, ()))) ) ) .nil) fun (J48, ()) =>
-  .jump J48 (.imm 0, (.imm 0, ())) ) .nil) fun (J46, ()) =>
-  evCmp32 .ugt (.var p42) (.imm 1) fun v47 => .jnz (.var v47) (
-  .call "kissat_sort_u32" (as := [i64, i32]) (bs := []) (.var ld5, (.var p42, ())) fun () =>
-  .jump J46 () ) ( .jump J46 () ) ) ) ) .nil) fun (J39, ()) =>
-  .group (sig := [[i32, i32]]) (fun (J40, ()) => .cons (fun (p41, (p42, ())) =>
-  evCmp32 .ult (.var p41) (.var p19) fun v43 => .jnz (.var v43) ( evLd32 ld5 p41 fun ld47 =>
-  evLd8 ld7 ld47 fun ld50 => evSgn0 .slt ld50 fun v54 => .jnz (.var v54) (
-  .jump J39 (.var p41, (.imm true, (.var p42, ()))) ) (
-  .group (sig := [[i32]]) (fun (_J55, ()) => .cons (fun (p56, ()) =>
-  evL2 (.add i32) (.var p41) (.imm 1) fun v57 => .jump J40 (.var v57, (.var p56, ()))
-  ) .nil) fun (J55, ()) => evSgn0 .eq ld50 fun v59 => .jnz (.var v59) (
-  .let_ ⟨.zext 32 64, (.var p42, ())⟩ fun (v60, ()) =>
-  evL2 (.mul i64) (.var v60) (.imm 4) fun v61 => evL2 (.add i64) (.var ld5) (.var v61) fun v62 =>
-  .store (t := i32) (.var ld47) (.var v62) ( evL2 (.add i32) (.var p42) (.imm 1) fun v63 =>
-  .jump J55 (.var v63, ())) ) ( .jump J55 (.var p42, ()) ) ) ) (
-  .jump J39 (.var p41, (.imm false, (.var p42, ()))) ) ) .nil) fun (J40, ()) =>
-  .jump J40 (.imm 0, (.imm 0, ()))
+    (h g ctrl_off ld1 ld3 ld5 : V i64)
+    (next_ep p16_0 p116_0 p233_0 ld8 ld225 ld232 : V i32) (v228 : V .bool)
+    (J541 : L [i32, i32, i32, .bool, .bool, .bool]) : Expr V L [i64] :=
+  .group (sig := [[.bool, .bool, i32, i32]])
+    (fun (_J543, ()) => .cons (fun (p543_0, (p543_1, (p543_2, (_p543_3, ())))) =>
+  .group (sig := [[i32, .bool, .bool, .bool]])
+    (fun (_J643, ()) => .cons (fun (p643_0, (p643_1, (p643_2, (_p643_3, ())))) =>
+  .jump J541 (.var ld8, (.var p116_0, (.var p643_0, (.var p643_1, (.var p643_2,
+    (.imm false, ())))))) )
+    .nil) fun (J643, ()) =>
+  .group (sig := [[]]) (fun (_J644, ()) => .cons (fun () =>
+  evL2 (.xor i32) (.var ld8) (.imm 1) fun v744 =>
+  evUnitExpr h v744 next_ep (.imm false) fun p747 =>
+  .jump J643 (.var p233_0, (.imm false, (.var p747, (.var p543_1, ())))) ) .nil) fun (J644, ()) =>
+  .jnz (.var p543_0) (.jump J644 ()) (
+  .jnz (.var p543_1) (.jump J644 ()) (
+  .group (sig := [[i32, .bool, .bool, .bool]])
+    (fun (_J645, ()) => .cons (fun (p645_0, (p645_1, (p645_2, (p645_3, ())))) =>
+  .jump J643 (.var p645_0, (.var p645_1, (.var p645_2, (.var p645_3, ())))) ) .nil)
+    fun (J645, ()) =>
+  evCmp32 .eq (.var p543_2) (.imm 0) fun v646 => .jnz (.var v646) (
+  evUnitExpr h ld8 next_ep (.imm false) fun p649 =>
+  .jump J645 (.var p233_0, (.imm false, (.var p649, (.var p543_1, ())))) ) (
+  .group (sig := [[]]) (fun (_J647, ()) => .cons (fun () =>
+  .group (sig := [[.bool, i32, i32]])
+    (fun (_J747, ()) => .cons (fun (p747_0, (p747_1, (_p747_2, ()))) =>
+  .group (sig := [[i32, .bool, .bool]])
+    (fun (_J847, ()) => .cons (fun (p847_0, (p847_1, (p847_2, ()))) =>
+  .jump J645 (.var p847_0, (.var p847_1, (.var p847_2, (.var p747_0, ())))) ) .nil)
+    fun (J847, ()) =>
+  .jnz (.var p747_0) (
+  evL2 (.xor i32) (.var ld8) (.imm 1) fun v848 =>
+  evUnitExpr h v848 next_ep (.imm false) fun p851 =>
+  .jump J847 (.var p233_0, (.imm false, (.var p851, ()))) ) (
+  .group (sig := [[i32, .bool, .bool]])
+    (fun (_J848, ()) => .cons (fun (p848_0, (p848_1, (p848_2, ()))) =>
+  .jump J847 (.var p848_0, (.var p848_1, (.var p848_2, ()))) ) .nil) fun (J848, ()) =>
+  evCmp32 .eq (.var p747_1) (.imm 1) fun v849 => .jnz (.var v849) (
+  evLdK32 ld3 0 fun ld853 =>
+  evEquivExpr h ctrl_off ld8 ld853 next_ep (.imm false) fun p856 =>
+  .jump J848 (.var p233_0, (.imm false, (.var p856, ()))) ) (
+  .group (sig := [[i32]]) (fun (J850, ()) => .cons (fun (p850_0, ()) =>
+  evCmp32 .ult (.var p850_0) (.var p747_1) fun v950 => .jnz (.var v950) (
+  evL2 (.add i64) (.var g) (.imm 2) fun v951 =>
+  .let_ ⟨.zext 32 64, (.var p850_0, ())⟩ fun (v952, ()) =>
+  evL2 (.add i64) (.var v951) (.var v952) fun v953 =>
+  evL2 (.mul i64) (.var v953) (.imm 4) fun v954 =>
+  evL2 (.add i64) (.var ld1) (.var v954) fun v955 =>
+  evLd32 ld3 p850_0 fun ld959 =>
+  .store (t := i32) (.var ld959) (.var v955) (
+  evL2 (.add i32) (.var p850_0) (.imm 1) fun v960 => .jump J850 (.var v960, ()) ) ) (
+  .group (sig := [[i32]]) (fun (J951, ()) => .cons (fun (p951_0, ()) =>
+  evCmp32 .ult (.var p951_0) (.var p16_0) fun v1051 => .jnz (.var v1051) (
+  evL2 (.add i64) (.var g) (.imm 2) fun v1052 =>
+  .let_ ⟨.zext 32 64, (.var p951_0, ())⟩ fun (v1053, ()) =>
+  evL2 (.add i64) (.var v1052) (.var v1053) fun v1054 =>
+  evL2 (.mul i64) (.var v1054) (.imm 4) fun v1055 =>
+  evL2 (.add i64) (.var ld1) (.var v1055) fun v1056 =>
+  .store (t := i32) (.imm 4294967295) (.var v1056) (
+  evL2 (.add i32) (.var p951_0) (.imm 1) fun v1057 => .jump J951 (.var v1057, ()) ) ) (
+  .jump J848 (.var p747_1, (.imm true, (.imm false, ()))) ) ) .nil) fun (J951, ()) =>
+  .jump J951 (.var p850_0, ()) ) ) .nil) fun (J850, ()) =>
+  .jump J850 (.imm 0, ()) ) ) ) .nil) fun (J747, ()) =>
+  .group (sig := [[i32, i32]]) (fun (J748, ()) => .cons (fun (p748_0, (p748_1, ())) =>
+  evCmp32 .ult (.var p748_1) (.var p543_2) fun v848 => .jnz (.var v848) (
+  evLd32 ld3 p748_1 fun ld852 =>
+  evL2 (.add i32) (.var p748_1) (.imm 1) fun v853 =>
+  .group (sig := [[.bool]]) (fun (_J854, ()) => .cons (fun (_p854_0, ()) =>
+  .let_ ⟨.zext 32 64, (.var p748_0, ())⟩ fun (v954, ()) =>
+  evL2 (.mul i64) (.var v954) (.imm 4) fun v955 =>
+  evL2 (.add i64) (.var ld3) (.var v955) fun v956 =>
+  .store (t := i32) (.var ld852) (.var v956) (
+  evL2 (.add i32) (.var p748_0) (.imm 1) fun v957 =>
+  .jump J748 (.var v957, (.var v853, ())) ) ) .nil) fun (J854, ()) =>
+  evCmp32 .ugt (.var p748_0) (.imm 0) fun v855 => .jnz (.var v855) (
+  evL2 (.sub i32) (.var p748_0) (.imm 1) fun v856 =>
+  evLd32 ld3 v856 fun ld860 =>
+  evCmp32 .eq (.var ld852) (.var ld860) fun v861 =>
+  .jnz (.var v861) (.jump J748 (.var p748_0, (.var v853, ()))) (
+  evL2 (.xor i32) (.var ld860) (.imm 1) fun v862 =>
+  evCmp32 .eq (.var ld852) (.var v862) fun v863 =>
+  .jnz (.var v863) (.jump J747 (.imm true, (.var p748_0, (.var v853, ()))))
+    (.jump J854 (.var p543_1, ())) ) ) (.jump J854 (.var p543_1, ())) ) (
+  .jump J747 (.var p543_1, (.var p748_0, (.var p748_1, ()))) ) ) .nil)
+    fun (J748, ()) => .jump J748 (.imm 0, (.imm 0, ())) ) .nil) fun (J647, ()) =>
+  .jnz (.var v228) (.jump J647 ()) (
+  evCmp32 .ugt (.var p543_2) (.imm 1) fun v648 => .jnz (.var v648) (
+  .call "kissat_sort_u32" (as := [i64, i32]) (bs := []) (.var ld3, (.var p543_2, ())) fun () =>
+  .jump J647 () ) (.jump J647 ()) ) ) ) ) ) .nil) fun (J543, ()) =>
+  .group (sig := [[i32, i32]]) (fun (J544, ()) => .cons (fun (p544_0, (p544_1, ())) =>
+  evCmp32 .ult (.var p544_1) (.var p233_0) fun v644 => .jnz (.var v644) (
+  evLd32 ld3 p544_1 fun ld648 =>
+  .group (sig := [[i32]]) (fun (_J649, ()) => .cons (fun (p649_0, ()) =>
+  .group (sig := [[]]) (fun (_J749, ()) => .cons (fun () =>
+  evLd8 ld5 p649_0 fun ld851 => evSgn0 .slt ld851 fun v855 =>
+  .jnz (.var v855) (.jump J543 (.imm true, (.imm false, (.var p544_0, (.var p544_1, ()))))) (
+  .group (sig := [[i32]]) (fun (_J856, ()) => .cons (fun (p856_0, ()) =>
+  evL2 (.add i32) (.var p544_1) (.imm 1) fun v956 => .jump J544 (.var p856_0, (.var v956, ())) )
+    .nil) fun (J856, ()) =>
+  evSgn0 .eq ld851 fun v860 => .jnz (.var v860) (
+  .let_ ⟨.zext 32 64, (.var p544_0, ())⟩ fun (v861, ()) =>
+  evL2 (.mul i64) (.var v861) (.imm 4) fun v862 =>
+  evL2 (.add i64) (.var ld3) (.var v862) fun v863 =>
+  .store (t := i32) (.var p649_0) (.var v863) (
+  evL2 (.add i32) (.var p544_0) (.imm 1) fun v864 => .jump J856 (.var v864, ()) ) )
+    (.jump J856 (.var p544_0, ())) ) ) .nil) fun (J749, ()) =>
+  .jnz (.var v228) (.jump J749 ()) (
+  evL2 (.xor i32) (.var ld8) (.imm 1) fun v750 =>
+  evCmp32 .eq (.var p649_0) (.var v750) fun v751 =>
+  .jnz (.var v751) (.jump J543 (.imm false, (.imm true, (.var p544_0, (.var p544_1, ())))))
+    (.jump J749 ()) ) ) .nil) fun (J649, ()) =>
+  .jnz (.var v228) (.jump J649 (.var ld648, ())) (
+  evCmp32 .eq (.var ld648) (.var ld225) fun v650 =>
+  .jnz (.var v650) (.jump J649 (.var ld232, ())) (.jump J649 (.var ld648, ())) ) ) (
+  .jump J543 (.imm false, (.imm false, (.var p544_0, (.var p544_1, ())))) ) ) .nil)
+    fun (J544, ()) => .jump J544 (.imm 0, (.imm 0, ()))
 
-@[expose] public def evTag1SelfCancelExpr {V : Ty → Type} {L : List Ty → Type}
-    (h ld5 ctrl_off : V i64) (next_ep v49 p52 p53 : V i32)
-    (J55 : L [i32, .bool, .bool, i32]) : Expr V L [i64] :=
-  evCmp32 .ugt (.var p53) (.imm 0) fun v56 => .jnz (.var v56) (
-  .let_ ⟨.not i32, (.imm 1, ())⟩ fun (v57, ()) => evL2 (.and i32) (.var v49) (.var v57) fun v58 =>
-  .group (sig := [[i32, i32]]) (fun (_J59, ()) => .cons (fun (p60, (p61, ())) =>
-  .group (sig := [[.bool, .bool, i32]]) (fun (_J62, ()) => .cons (fun (p63, (p64, (p65, ()))) =>
-  .jump J55 (.var p60, (.var p63, (.var p64, (.var p65, ())))) ) .nil) fun (J62, ()) =>
-  evCmp32 .ult (.var p61) (.var p53) fun v63 => .jnz (.var v63) (
-  .group (sig := [[i32]]) (fun (J64, ()) => .cons (fun (p65, ()) =>
-  evL2 (.add i32) (.var p65) (.imm 1) fun v66 => evCmp32 .ult (.var v66) (.var p53) fun v67 =>
-  .jnz (.var v67) ( .let_ ⟨.zext 32 64, (.var p65, ())⟩ fun (v68, ()) =>
-  evL2 (.mul i64) (.var v68) (.imm 4) fun v69 => evL2 (.add i64) (.var ld5) (.var v69) fun v70 =>
-  evL2 (.add i32) (.var p65) (.imm 1) fun v71 => evLd32 ld5 v71 fun ld75 =>
-  .store (t := i32) (.var ld75) (.var v70) ( evL2 (.add i32) (.var p65) (.imm 1) fun v76 =>
-  .jump J64 (.var v76, ())) ) ( evL2 (.sub i32) (.var p53) (.imm 1) fun v68 =>
-  evL2 (.and i32) (.var v49) (.imm 1) fun v69 =>
-  .group (sig := [[.bool, .bool]]) (fun (_J70, ()) => .cons (fun (p71, (p72, ())) =>
-  .jump J62 (.var p71, (.var p72, (.var v68, ()))) ) .nil) fun (J70, ()) =>
-  evCmp32 .eq (.var v68) (.imm 0) fun v71 => .jnz (.var v71) (
-  evCmp32 .ne (.var v69) (.imm 0) fun v72 => .jnz (.var v72) (
-  evL2 (.add i64) (.var h) (.imm 1024) fun v73 => .store (t := i64) (.imm 1) (.var v73) (
-  .ret (.imm 2, ())) ) ( .jump J70 (.imm false, (.imm false, ())) ) ) (
-  .group (sig := [[.bool, .bool]]) (fun (_J72, ()) => .cons (fun (p73, (p74, ())) =>
-  .jump J70 (.var p73, (.var p74, ())) ) .nil) fun (J72, ()) =>
-  evCmp32 .eq (.var v68) (.imm 1) fun v73 => .jnz (.var v73) ( evLdK32 ld5 0 fun ld77 =>
-  evL2 (.xor i32) (.imm 1) (.var v69) fun v78 => evL2 (.xor i32) (.var ld77) (.var v78) fun v79 =>
-  evUnitExpr h v79 next_ep (.imm false) (fun p83 => .jump J72 (.imm false, (.var p83, ())) ) ) (
-  .group (sig := [[.bool, .bool]]) (fun (_J74, ()) => .cons (fun (p75, (p76, ())) =>
-  .jump J72 (.var p75, (.var p76, ())) ) .nil) fun (J74, ()) =>
-  evCmp32 .eq (.var v68) (.imm 2) fun v75 => .jnz (.var v75) ( evLdK32 ld5 0 fun ld79 =>
-  evL2 (.xor i32) (.var ld79) (.var v69) fun v80 => evLdK32 ld5 1 fun ld84 =>
-  evEquivEnq2Expr h ctrl_off v80 ld84 next_ep (.imm false) (fun p88 =>
-  .jump J74 (.imm false, (.var p88, ())) ) ) ( .jump J74 (.imm false, (.imm false, ())) ) ) ) )
-  ) .nil) fun (J64, ()) => .jump J64 (.var p61, ()) ) (
-  .jump J62 (.imm true, (.imm false, (.var p53, ()))) ) ) .nil) fun (J59, ()) =>
-  .group (sig := [[i32]]) (fun (J60, ()) => .cons (fun (p61, ()) =>
-  evCmp32 .ult (.var p61) (.var p53) fun v62 => .jnz (.var v62) ( evLd32 ld5 p61 fun ld66 =>
-  evCmp32 .eq (.var ld66) (.var v58) fun v67 => .jnz (.var v67) (
-  .jump J59 (.var p61, (.var p61, ())) ) ( evL2 (.add i32) (.var p61) (.imm 1) fun v68 =>
-  .jump J60 (.var v68, ()) ) ) ( .jump J59 (.var p61, (.var p53, ())) ) ) .nil) fun (J60, ()) =>
-  .jump J60 (.imm 0, ()) ) ( .jump J55 (.var p52, (.imm true, (.imm false, (.var p53, ())))) )
+@[expose] public def evTag1DedupExpr {V : Ty → Type} {L : List Ty → Type}
+    (h g ctrl_off ld1 ld3 : V i64) (next_ep p16_0 p116_0 p233_0 v649 p548_1 : V i32)
+    (v228 : V .bool) (J543 : L [i32, i32, i32, .bool, .bool, .bool]) : Expr V L [i64] :=
+  .group (sig := [[]]) (fun (_J652, ()) => .cons (fun () =>
+  .group (sig := [[i32, i32]]) (fun (J752, ()) => .cons (fun (p752_0, (p752_1, ())) =>
+  evCmp32 .ult (.var p752_0) (.var p548_1) fun v852 => .jnz (.var v852) (
+  .group (sig := [[i32, i32]]) (fun (_J853, ()) => .cons (fun (p853_0, (p853_1, ())) =>
+  .jump J752 (.var p853_0, (.var p853_1, ())) ) .nil) fun (J853, ()) =>
+  .group (sig := [[]]) (fun (_J854, ()) => .cons (fun () =>
+  .let_ ⟨.zext 32 64, (.var p752_1, ())⟩ fun (v954, ()) =>
+  evL2 (.mul i64) (.var v954) (.imm 4) fun v955 =>
+  evL2 (.add i64) (.var ld3) (.var v955) fun v956 =>
+  evLd32 ld3 p752_0 fun ld960 => .store (t := i32) (.var ld960) (.var v956) (
+  evL2 (.add i32) (.var p752_1) (.imm 1) fun v961 =>
+  evL2 (.add i32) (.var p752_0) (.imm 1) fun v962 =>
+  .jump J853 (.var v962, (.var v961, ())) ) ) .nil) fun (J854, ()) =>
+  evL2 (.add i32) (.var p752_0) (.imm 1) fun v855 =>
+  evCmp32 .ult (.var v855) (.var p548_1) fun v856 => .jnz (.var v856) (
+  evLd32 ld3 p752_0 fun ld860 =>
+  evL2 (.add i32) (.var p752_0) (.imm 1) fun v861 =>
+  evLd32 ld3 v861 fun ld865 =>
+  evCmp32 .eq (.var ld860) (.var ld865) fun v866 => .jnz (.var v866) (
+  evL2 (.add i32) (.var p752_0) (.imm 2) fun v867 =>
+  .jump J853 (.var v867, (.var p752_1, ())) ) (.jump J854 ()) ) (.jump J854 ()) ) (
+  .group (sig := [[i32, .bool, .bool]])
+    (fun (_J853, ()) => .cons (fun (p853_0, (p853_1, (p853_2, ()))) =>
+  .jump J543 (.var v649, (.var p116_0, (.var p853_0, (.var p853_1, (.var p853_2,
+    (.imm false, ())))))) )
+    .nil) fun (J853, ()) =>
+  evCmp32 .eq (.var p752_1) (.imm 0) fun v854 => .jnz (.var v854) (
+  evL2 (.xor i32) (.var v649) (.imm 1) fun v855 =>
+  evUnitExpr h v855 next_ep (.imm false) fun p858 =>
+  .jump J853 (.var p233_0, (.imm false, (.var p858, ()))) ) (
+  .group (sig := [[i32, .bool, .bool]])
+    (fun (_J855, ()) => .cons (fun (p855_0, (p855_1, (p855_2, ()))) =>
+  .jump J853 (.var p855_0, (.var p855_1, (.var p855_2, ()))) ) .nil) fun (J855, ()) =>
+  evCmp32 .eq (.var p752_1) (.imm 1) fun v856 => .jnz (.var v856) (
+  evLdK32 ld3 0 fun ld860 =>
+  evEquivExpr h ctrl_off v649 ld860 next_ep (.imm false) fun p863 =>
+  .jump J855 (.var p233_0, (.imm false, (.var p863, ()))) ) (
+  .group (sig := [[i32]]) (fun (J857, ()) => .cons (fun (p857_0, ()) =>
+  evCmp32 .ult (.var p857_0) (.var p752_1) fun v957 => .jnz (.var v957) (
+  evL2 (.add i64) (.var g) (.imm 2) fun v958 =>
+  .let_ ⟨.zext 32 64, (.var p857_0, ())⟩ fun (v959, ()) =>
+  evL2 (.add i64) (.var v958) (.var v959) fun v960 =>
+  evL2 (.mul i64) (.var v960) (.imm 4) fun v961 =>
+  evL2 (.add i64) (.var ld1) (.var v961) fun v962 =>
+  evLd32 ld3 p857_0 fun ld966 =>
+  .store (t := i32) (.var ld966) (.var v962) (
+  evL2 (.add i32) (.var p857_0) (.imm 1) fun v967 => .jump J857 (.var v967, ()) ) ) (
+  .group (sig := [[i32]]) (fun (J958, ()) => .cons (fun (p958_0, ()) =>
+  evCmp32 .ult (.var p958_0) (.var p16_0) fun v1058 => .jnz (.var v1058) (
+  evL2 (.add i64) (.var g) (.imm 2) fun v1059 =>
+  .let_ ⟨.zext 32 64, (.var p958_0, ())⟩ fun (v1060, ()) =>
+  evL2 (.add i64) (.var v1059) (.var v1060) fun v1061 =>
+  evL2 (.mul i64) (.var v1061) (.imm 4) fun v1062 =>
+  evL2 (.add i64) (.var ld1) (.var v1062) fun v1063 =>
+  .store (t := i32) (.imm 4294967295) (.var v1063) (
+  evL2 (.add i32) (.var p958_0) (.imm 1) fun v1064 => .jump J958 (.var v1064, ()) ) ) (
+  .jump J855 (.var p752_1, (.imm true, (.imm false, ()))) ) ) .nil) fun (J958, ()) =>
+  .jump J958 (.var p857_0, ()) ) ) .nil) fun (J857, ()) =>
+  .jump J857 (.imm 0, ()) ) ) ) ) .nil) fun (J752, ()) => .jump J752 (.imm 0, (.imm 0, ())) )
+    .nil) fun (J652, ()) =>
+  .jnz (.var v228) (.jump J652 ()) (
+  evCmp32 .ugt (.var p548_1) (.imm 1) fun v653 => .jnz (.var v653) (
+  .call "kissat_sort_u32" (as := [i64, i32]) (bs := []) (.var ld3, (.var p548_1, ())) fun () =>
+  .jump J652 () ) (.jump J652 ()) )
 
 @[expose] public def evTag1Expr {V : Ty → Type} {L : List Ty → Type}
-    (h ctrl_off ld5 ld7 : V i64) (next_ep p19 p21 r28 : V i32)
-    (J39 : L [i32, i32, i32, i32, .bool, .bool]) (J40 : L []) : Expr V L [i64] :=
-  evCmp32 .eq (.var p21) (.imm 1) fun v41 => .jnz (.var v41) (
-  evCmp32 .uge (.var p19) (.imm 2) fun v42 => .jnz (.var v42) (
-  evCmp32 .ule (.var p19) (.imm 4) fun v43 => .jnz (.var v43) (
-  .group (sig := [[i32, i32, i32]]) (fun (J44, ()) => .cons (fun (p45, (p46, (p47, ()))) =>
-  evCmp32 .ult (.var p45) (.var p19) fun v48 => .jnz (.var v48) ( evLd32 ld5 p45 fun ld52 =>
-  evLd8 ld7 ld52 fun ld55 =>
-  .group (sig := [[i32, i32]]) (fun (_J56, ()) => .cons (fun (p57, (p58, ())) =>
-  evL2 (.add i32) (.var p45) (.imm 1) fun v59 => .jump J44 (.var v59, (.var p57, (.var p58, ())))
-  ) .nil) fun (J56, ()) => evSgn0 .ne ld55 fun v60 => .jnz (.var v60) (
-  .group (sig := [[i32]]) (fun (_J61, ()) => .cons (fun (p62, ()) =>
-  .jump J56 (.var p62, (.var p47, ())) ) .nil) fun (J61, ()) => evSgn0 .sgt ld55 fun v65 =>
-  .jnz (.var v65) ( evL2 (.xor i32) (.var p46) (.imm 1) fun v66 => .jump J61 (.var v66, ()) ) (
-  .jump J61 (.var p46, ()) ) ) ( evL2 (.and i32) (.var ld52) (.imm 1) fun v61 =>
-  evL2 (.xor i32) (.var p46) (.var v61) fun v62 =>
-  .let_ ⟨.zext 32 64, (.var p47, ())⟩ fun (v63, ()) =>
-  evL2 (.mul i64) (.var v63) (.imm 4) fun v64 => evL2 (.add i64) (.var ld5) (.var v64) fun v65 =>
-  .let_ ⟨.not i32, (.imm 1, ())⟩ fun (v66, ()) =>
-  evL2 (.and i32) (.var ld52) (.var v66) fun v67 => .store (t := i32) (.var v67) (.var v65) (
-  evL2 (.add i32) (.var p47) (.imm 1) fun v68 => .jump J56 (.var v62, (.var v68, ()))) ) ) (
-  evL2 (.xor i32) (.var r28) (.var p46) fun v49 =>
-  .group (sig := [[]]) (fun (_J50, ()) => .cons (fun () =>
-  .group (sig := [[i32, i32]]) (fun (J51, ()) => .cons (fun (p52, (p53, ())) =>
-  evCmp32 .ult (.var p52) (.var p47) fun v54 => .jnz (.var v54) (
-  .group (sig := [[i32, i32]]) (fun (_J55, ()) => .cons (fun (p56, (p57, ())) =>
-  .jump J51 (.var p56, (.var p57, ())) ) .nil) fun (J55, ()) =>
-  .group (sig := [[]]) (fun (_J56, ()) => .cons (fun () =>
-  .let_ ⟨.zext 32 64, (.var p53, ())⟩ fun (v57, ()) =>
-  evL2 (.mul i64) (.var v57) (.imm 4) fun v58 => evL2 (.add i64) (.var ld5) (.var v58) fun v59 =>
-  evLd32 ld5 p52 fun ld63 => .store (t := i32) (.var ld63) (.var v59) (
-  evL2 (.add i32) (.var p53) (.imm 1) fun v64 => evL2 (.add i32) (.var p52) (.imm 1) fun v65 =>
-  .jump J55 (.var v65, (.var v64, ()))) ) .nil) fun (J56, ()) =>
-  evL2 (.add i32) (.var p52) (.imm 1) fun v57 => evCmp32 .ult (.var v57) (.var p47) fun v58 =>
-  .jnz (.var v58) ( evLd32 ld5 p52 fun ld62 => evL2 (.add i32) (.var p52) (.imm 1) fun v63 =>
-  evLd32 ld5 v63 fun ld67 => evCmp32 .eq (.var ld62) (.var ld67) fun v68 => .jnz (.var v68) (
-  evL2 (.add i32) (.var p52) (.imm 2) fun v69 => .jump J55 (.var v69, (.var p53, ())) ) (
-  .jump J56 () ) ) ( .jump J56 () ) ) (
-  .group (sig := [[i32, .bool, .bool, i32]]) (fun (_J55, ()) => .cons (fun (p56, (p57, (p58,
-    (p59, ())))) =>
-  .group (sig := [[i32, .bool, .bool]]) (fun (_J60, ()) => .cons (fun (p61, (p62, (p63, ()))) =>
-  .jump J39 (.var v49, (.var p56, (.var p21, (.var p61, (.var p62, (.var p63, ()))))))
-  ) .nil) fun (J60, ()) => .jnz (.var p57) (
-  .group (sig := [[i32, .bool, .bool]]) (fun (_J61, ()) => .cons (fun (p62, (p63, (p64, ()))) =>
-  .jump J60 (.var p62, (.var p63, (.var p64, ()))) ) .nil) fun (J61, ()) =>
-  evCmp32 .eq (.var p59) (.imm 0) fun v62 => .jnz (.var v62) (
-  evL2 (.xor i32) (.var v49) (.imm 1) fun v63 => evUnitExpr h v63 next_ep (.var p58) (fun p67 =>
-  .jump J61 (.var p19, (.imm false, (.var p67, ()))) ) ) (
-  .group (sig := [[i32, .bool, .bool]]) (fun (_J63, ()) => .cons (fun (p64, (p65, (p66, ()))) =>
-  .jump J61 (.var p64, (.var p65, (.var p66, ()))) ) .nil) fun (J63, ()) =>
-  evCmp32 .eq (.var p59) (.imm 1) fun v64 => .jnz (.var v64) ( evLdK32 ld5 0 fun ld68 =>
-  evEquivEnq2Expr h ctrl_off v49 ld68 next_ep (.var p58) (fun p72 =>
-  .jump J63 (.var p19, (.imm false, (.var p72, ()))) ) ) (
-  .group (sig := [[i32, .bool, .bool]]) (fun (_J65, ()) => .cons (fun (p66, (p67, (p68, ()))) =>
-  .jump J63 (.var p66, (.var p67, (.var p68, ()))) ) .nil) fun (J65, ()) =>
-  evCmp32 .eq (.var p59) (.imm 2) fun v66 => .jnz (.var v66) ( evLd8 ld7 v49 fun ld69 =>
-  evSgn0 .ne ld69 fun v73 => .jnz (.var v73) (
-  .group (sig := [[i32]]) (fun (_J74, ()) => .cons (fun (p75, ()) => evLdK32 ld5 1 fun ld79 =>
-  evEquivEnq2Expr h ctrl_off p75 ld79 next_ep (.var p58) (fun p83 =>
-  .jump J65 (.var p19, (.imm false, (.var p83, ()))) ) ) .nil) fun (J74, ()) =>
-  evLd8 ld7 v49 fun ld77 => evSgn0 .sgt ld77 fun v81 => .jnz (.var v81) (
-  evLdK32 ld5 0 fun ld85 => evL2 (.xor i32) (.var ld85) (.imm 1) fun v86 =>
-  .jump J74 (.var v86, ()) ) ( evLdK32 ld5 0 fun ld85 => .jump J74 (.var ld85, ()) ) ) (
-  .jump J65 (.var p59, (.var p57, (.var p58, ()))) ) ) (
-  .jump J65 (.var p59, (.var p57, (.var p58, ()))) ) ) ) ) (
-  .jump J60 (.var p19, (.var p57, (.var p58, ()))) ) ) .nil) fun (J55, ()) =>
-  evTag1SelfCancelExpr h ld5 ctrl_off next_ep v49 p52 p53 J55 )
-  ) .nil) fun (J51, ()) => .jump J51 (.imm 0, (.imm 0, ())) ) .nil) fun (J50, ()) =>
-  evCmp32 .ugt (.var p47) (.imm 1) fun v51 => .jnz (.var v51) (
-  .call "kissat_sort_u32" (as := [i64, i32]) (bs := []) (.var ld5, (.var p47, ())) fun () =>
-  .jump J50 () ) ( .jump J50 () ) ) ) .nil) fun (J44, ()) =>
-  .jump J44 (.imm 0, (.imm 0, (.imm 0, ()))) ) ( .jump J40 () ) ) ( .jump J40 () ) ) (
-  .jump J40 () )
+    (h g ctrl_off ld1 ld3 ld5 : V i64)
+    (next_ep p16_0 p116_0 p233_0 ld8 ld225 ld232 : V i32) (v228 : V .bool)
+    (J543 : L [i32, i32, i32, .bool, .bool, .bool]) (J544 : L []) : Expr V L [i64] :=
+  evCmp32 .uge (.var p233_0) (.imm 2) fun v546 => .jnz (.var v546) (
+  evCmp32 .ule (.var p233_0) (.imm 4) fun v547 => .jnz (.var v547) (
+  .group (sig := [[i32, i32, i32]]) (fun (J548, ()) =>
+    .cons (fun (p548_0, (p548_1, (p548_2, ()))) =>
+  evCmp32 .ult (.var p548_2) (.var p233_0) fun v648 => .jnz (.var v648) (
+  evLd32 ld3 p548_2 fun ld652 =>
+  .group (sig := [[i32]]) (fun (_J653, ()) => .cons (fun (p653_0, ()) =>
+  evLd8 ld5 p653_0 fun ld755 =>
+  .group (sig := [[i32, i32]]) (fun (_J756, ()) => .cons (fun (p756_0, (p756_1, ())) =>
+  evL2 (.add i32) (.var p548_2) (.imm 1) fun v856 =>
+  .jump J548 (.var p756_0, (.var p756_1, (.var v856, ()))) ) .nil) fun (J756, ()) =>
+  evSgn0 .ne ld755 fun v760 => .jnz (.var v760) (
+  .group (sig := [[i32]]) (fun (_J761, ()) => .cons (fun (p761_0, ()) =>
+  .jump J756 (.var p761_0, (.var p548_1, ())) ) .nil) fun (J761, ()) =>
+  evSgn0 .sgt ld755 fun v765 => .jnz (.var v765) (
+  evL2 (.xor i32) (.var p548_0) (.imm 1) fun v766 => .jump J761 (.var v766, ()) )
+    (.jump J761 (.var p548_0, ())) ) (
+  evL2 (.and i32) (.var p653_0) (.imm 1) fun v761 =>
+  evL2 (.xor i32) (.var p548_0) (.var v761) fun v762 =>
+  .let_ ⟨.zext 32 64, (.var p548_1, ())⟩ fun (v763, ()) =>
+  evL2 (.mul i64) (.var v763) (.imm 4) fun v764 =>
+  evL2 (.add i64) (.var ld3) (.var v764) fun v765 =>
+  .let_ ⟨.not i32, (.imm 1, ())⟩ fun (v766, ()) =>
+  evL2 (.and i32) (.var p653_0) (.var v766) fun v767 =>
+  .store (t := i32) (.var v767) (.var v765) (
+  evL2 (.add i32) (.var p548_1) (.imm 1) fun v768 =>
+  .jump J756 (.var v762, (.var v768, ())) ) ) ) .nil) fun (J653, ()) =>
+  .jnz (.var v228) (.jump J653 (.var ld652, ())) (
+  evCmp32 .eq (.var ld652) (.var ld225) fun v654 =>
+  .jnz (.var v654) (.jump J653 (.var ld232, ())) (.jump J653 (.var ld652, ())) ) ) (
+  evL2 (.xor i32) (.var ld8) (.var p548_0) fun v649 =>
+  evL2 (.mul i64) (.var g) (.imm 4) fun v650 =>
+  evL2 (.add i64) (.var ld1) (.var v650) fun v651 =>
+  .store (t := i32) (.var v649) (.var v651) (
+  evTag1DedupExpr h g ctrl_off ld1 ld3 next_ep p16_0 p116_0 p233_0 v649 p548_1 v228 J543 ) ) ) .nil)
+    fun (J548, ()) => .jump J548 (.imm 0, (.imm 0, (.imm 0, ()))) )
+    (.jump J544 ()) ) (.jump J544 ())
 
 /-! ## 2. Shared Pure Semantic, BitVec & List Lemmas -/
 
@@ -568,37 +657,44 @@ public theorem ev_iteGateDef_flip_out {f : CNF Nat} {lhs c t e : Nat}
 public theorem ev_gate_decode {maxA : Nat} {F_cur : List (List Nat)} {cv g_len g : Nat}
     {scr0 : List (BitVec 32)} {lhs0 mword : BitVec 32}
     (hg : CongGateAt maxA F_cur cv scr0 g_len g)
-    (h0 : scr0[g]? = some lhs0) (h1 : scr0[g + 1]? = some mword) :
-    let arity := if mword >>> 28 = 3#32 then mword &&& 0x0FFFFFFF#32 else mword &&& 0xFF#32
+    (h0 : scr0[g]? = some lhs0) (h1 : scr0[g + 1]? = some mword)
+    (hng : (mword &&& congGarbFlag) = 0#32) :
+    let arity := if mword >>> 28 = 3#32 then mword &&& 0x03FFFFFF#32 else mword &&& 0xFF#32
     let gtype := if mword >>> 28 = 3#32 then 0#32 else mword >>> 28
     arity.toNat = congGateArity mword ∧
     2 ≤ arity.toNat ∧
-    (gtype = 0#32 → AndGateDef (cnfOfClauses F_cur) lhs0.toNat
-      (((scr0.drop (g + 2)).take arity.toNat).map BitVec.toNat)) ∧
-    (gtype = 1#32 → 2 ≤ arity.toNat → arity.toNat ≤ 4 →
-      XorListGateDef (cnfOfClauses F_cur) lhs0.toNat
-        (((scr0.drop (g + 2)).take arity.toNat).map BitVec.toNat)) ∧
-    (gtype = 2#32 → arity = 3#32 →
-      IteGateDef (cnfOfClauses F_cur) lhs0.toNat
-        (scr0[g + 2]?.getD 0#32).toNat (scr0[g + 3]?.getD 0#32).toNat
-        (scr0[g + 4]?.getD 0#32).toNat) := by
-  obtain ⟨l', m', hl', hm', _, _, _, _, _, _, _, hsem⟩ := hg
+    ∃ eff_arity : Nat,
+      2 ≤ eff_arity ∧ eff_arity ≤ arity.toNat ∧
+      (eff_arity < arity.toNat → scr0[g + 2 + eff_arity]? = some 0xFFFFFFFF#32) ∧
+      (∀ k < eff_arity, ∃ r : BitVec 32,
+        scr0[g + 2 + k]? = some r ∧ r ≠ 0xFFFFFFFF#32 ∧ r.toNat < 2 * cv) ∧
+      (gtype = 0#32 → AndGateDef (cnfOfClauses F_cur) lhs0.toNat
+        (((scr0.drop (g + 2)).take eff_arity).map BitVec.toNat)) ∧
+      (gtype = 1#32 → 2 ≤ arity.toNat → arity.toNat ≤ 4 →
+        XorListGateDef (cnfOfClauses F_cur) lhs0.toNat
+          (((scr0.drop (g + 2)).take eff_arity).map BitVec.toNat)) ∧
+      (gtype = 2#32 → arity = 3#32 →
+        eff_arity = 3 ∧
+        IteGateDef (cnfOfClauses F_cur) lhs0.toNat
+          (scr0[g + 2]?.getD 0#32).toNat (scr0[g + 3]?.getD 0#32).toNat
+          (scr0[g + 4]?.getD 0#32).toNat) := by
+  obtain ⟨l', m', eff_a, hl', hm', _, _, _, _, _, heff_le, _, hsent, hrhs, hsem⟩ := hg
   rcases Option.some.inj (hl'.symm.trans h0) with rfl
   rcases Option.some.inj (hm'.symm.trans h1) with rfl
-  have har : (if m' >>> 28 = 3#32 then m' &&& 0x0FFFFFFF#32 else m' &&& 0xFF#32).toNat =
+  obtain ⟨h2eff, hsem'⟩ := hsem hng
+  have har : (if m' >>> 28 = 3#32 then m' &&& 0x03FFFFFF#32 else m' &&& 0xFF#32).toNat =
       congGateArity m' := by unfold congGateArity; split <;> rfl
-  have hge2 : 2 ≤ congGateArity m' := by
-    rcases hsem with ⟨⟨_, h2, _⟩ | ⟨_, h65⟩, _⟩ | ⟨_, h2, _, _⟩ | ⟨_, h3, _⟩ <;> omega
-  refine ⟨har, har ▸ hge2, ?_, ?_, ?_⟩
-  · intro hg0; rw [har]
-    rcases hsem with ⟨_, hand⟩ | ⟨h1', _, _, _⟩ | ⟨h2', _, _⟩
+  have hge2 : 2 ≤ congGateArity m' := by omega
+  refine ⟨har, har ▸ hge2, eff_a, h2eff, har ▸ heff_le, har ▸ hsent, hrhs, ?_, ?_, ?_⟩
+  · intro hg0
+    rcases hsem' with ⟨_, hand⟩ | ⟨h1', _, _, _⟩ | ⟨h2', _, _, _⟩
     · exact hand
     · have hne : m' >>> 28 ≠ 3#32 := fun h => by rw [h] at h1'; cases h1'
       rw [ite_eq_right_of_eq_false _ _ (eq_false hne)] at hg0; rw [hg0] at h1'; cases h1'
     · have hne : m' >>> 28 ≠ 3#32 := fun h => by rw [h] at h2'; cases h2'
       rw [ite_eq_right_of_eq_false _ _ (eq_false hne)] at hg0; rw [hg0] at h2'; cases h2'
-  · intro hg1 _ _; rw [har]
-    rcases hsem with ⟨⟨h0', _⟩ | ⟨h3', _⟩, _⟩ | ⟨_, _, _, hxor⟩ | ⟨h2', _, _⟩
+  · intro hg1 _ _
+    rcases hsem' with ⟨⟨h0', _⟩ | ⟨h3', _⟩, _⟩ | ⟨_, _, _, hxor⟩ | ⟨h2', _, _, _⟩
     · have hne : m' >>> 28 ≠ 3#32 := fun h => by rw [h] at h0'; cases h0'
       rw [ite_eq_right_of_eq_false _ _ (eq_false hne)] at hg1; rw [hg1] at h0'; cases h0'
     · have h3 : m' >>> 28 = 3#32 := BitVec.eq_of_toNat_eq h3'
@@ -607,28 +703,30 @@ public theorem ev_gate_decode {maxA : Nat} {F_cur : List (List Nat)} {cv g_len g
     · have hne : m' >>> 28 ≠ 3#32 := fun h => by rw [h] at h2'; cases h2'
       rw [ite_eq_right_of_eq_false _ _ (eq_false hne)] at hg1; rw [hg1] at h2'; cases h2'
   · intro hg2 _
-    rcases hsem with ⟨⟨h0', _⟩ | ⟨h3', _⟩, _⟩ | ⟨h1', _, _, _⟩ | ⟨_, _, hite⟩
+    rcases hsem' with ⟨⟨h0', _⟩ | ⟨h3', _⟩, _⟩ | ⟨h1', _, _, _⟩ | ⟨_, _, he3, hite⟩
     · have hne : m' >>> 28 ≠ 3#32 := fun h => by rw [h] at h0'; cases h0'
       rw [ite_eq_right_of_eq_false _ _ (eq_false hne)] at hg2; rw [hg2] at h0'; cases h0'
     · have h3 : m' >>> 28 = 3#32 := BitVec.eq_of_toNat_eq h3'
       rw [ite_eq_left_of_eq_true _ _ (eq_true h3)] at hg2; cases hg2
     · have hne : m' >>> 28 ≠ 3#32 := fun h => by rw [h] at h1'; cases h1'
       rw [ite_eq_right_of_eq_false _ _ (eq_false hne)] at hg2; rw [hg2] at h1'; cases h1'
-    · exact hite
+    · exact ⟨he3, hite⟩
 
 public theorem ev_gate_tag2_ite {maxA : Nat} {F_cur : List (List Nat)} {cv g_len g : Nat}
     {scr0 : List (BitVec 32)} {lhs0 mword : BitVec 32}
     (hg : CongGateAt maxA F_cur cv scr0 g_len g)
     (h0 : scr0[g]? = some lhs0) (h1 : scr0[g + 1]? = some mword)
+    (hng : (mword &&& congGarbFlag) = 0#32)
     (htag : mword >>> 28 = 2#32) :
     congGateArity mword = 3 ∧
     IteGateDef (cnfOfClauses F_cur) lhs0.toNat (scr0[g + 2]?.getD 0#32).toNat
       (scr0[g + 3]?.getD 0#32).toNat (scr0[g + 4]?.getD 0#32).toNat := by
-  obtain ⟨l', m', hl', hm', _, _, _, _, _, _, _, hsem⟩ := hg
+  obtain ⟨l', m', _, hl', hm', _, _, _, _, _, _, _, _, _, hsem⟩ := hg
   rcases Option.some.inj (hl'.symm.trans h0) with rfl
   rcases Option.some.inj (hm'.symm.trans h1) with rfl
+  obtain ⟨_, hsem'⟩ := hsem hng
   have h2 : (m' >>> 28).toNat = 2 := by rw [htag]; decide
-  rcases hsem with ⟨⟨h0', _⟩ | ⟨h3', _⟩, _⟩ | ⟨ht, _⟩ | ⟨_, ha3, hite⟩
+  rcases hsem' with ⟨⟨h0', _⟩ | ⟨h3', _⟩, _⟩ | ⟨ht, _⟩ | ⟨_, ha3, _, hite⟩
   · omega
   · omega
   · omega

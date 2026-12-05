@@ -45,7 +45,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
           arenaClauseRefs vs.arena h.arena_len.toNat →
         CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
-        (r = 2#64 → F0.Unsat) →
+        (r = 2#64 → h'.inconsistent ≠ 0#64 ∧ F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ ArrSet h' congEquivFoldArrs vs' ⋆ R) m' → Q (r, ()) m'
 
 end LeanQbe.T.Examples.Kissat.Spec.Congruence

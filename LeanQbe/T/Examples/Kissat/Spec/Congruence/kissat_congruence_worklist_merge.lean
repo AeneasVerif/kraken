@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_worklist_extract
 
 /-!
 # Specification of `kissat_congruence_worklist_merge`
@@ -38,6 +39,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
         inq_off q_off ht_off ht_sz ∧
       CongHtInv congAndArityMax F_cur h.cur_vars.toNat vs.scratch_buf vs.scratch_buf
         g_len.toNat ht_off ht_sz ∧
+      (∃ occ_end, CongOccListsOk g_len.toNat occ_end ctrl_off.toNat occ_bkt bkt_off tail_off
+        vs.scratch_buf) ∧
       (Eq (h.At hp) ⋆ ArrSet h congEvalGateArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         h.CfgEq h' → ArrLensOk h' congEvalGateArrs vs' →
@@ -50,6 +53,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
           arenaClauseRefs vs.arena h.arena_len.toNat →
         CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
         (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ ArrSet h' congEvalGateArrs vs' ⋆ R) m' → Q (r, ()) m'
 
 end LeanQbe.T.Examples.Kissat.Spec.Congruence

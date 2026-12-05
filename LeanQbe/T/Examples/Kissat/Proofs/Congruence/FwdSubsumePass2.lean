@@ -68,16 +68,18 @@ public theorem fs_exit_eq {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h' : Full
       h'.extend_len = h0.extend_len → h'.delayed_len = h0.delayed_len → h'.d = h0.d →
       arenaClauseRefs vs'.arena h'.arena_len.toNat =
         arenaClauseRefs vs0.arena h0.arena_len.toNat →
+      (∀ idx, h0.arena_len.toNat ≤ idx → vs'.arena[idx]? = vs0.arena[idx]?) →
       CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs' ⋆ R) m' → Q (r, ()) m')
     (hst : CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs')
+    (htail : FwdArenaTail h0 vs0 vs')
     (hlm : CongLitMarksClear h'.max_vars.toNat vs'.lit_mark)
     (hr : r = 1#64 ∨ r = 20#64) (huns : r = 20#64 → F0.Unsat)
     (hm' : (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs' ⋆ R) m') : Q (r, ()) m' :=
   hQ r h' vs' m' hst.hdr.cfg hst.arr_lens hst.core hlm hst.hdr.cur_vars hst.hdr.fuel
     hst.hdr.arena_len hst.hdr.tmp_len hst.hdr.min_clr_len hst.hdr.extend_len
-    hst.hdr.delayed_len hst.hdr.d_eq hst.arena_refs hst.repr_inv hr huns hm'
+    hst.hdr.delayed_len hst.hdr.d_eq hst.arena_refs htail hst.repr_inv hr huns hm'
 
 public theorem fs_garb_false_of_and {w : BitVec 32} (h : (w &&& 524288#32) = 0#32) :
     ((w &&& 0x00080000#32) != 0#32) = false := by
@@ -128,7 +130,7 @@ public theorem fs_size_cv_le {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullH
     (hp tl pRepr pArena pVals pLitMark pTmp pScr pW2 pWvec ncand ci tk2 wstkC cv64 : V i64)
     (canP anyP : V .bool) (Js : L [i64, i64, .bool, .bool, i64]) (Js1 : L []) :
     Expr V L [i64] :=
-  let markGarb (cref chdr csz : V i32) (k : Expr V L [i64]) : Expr V L [i64] :=
+  let markGarb (cref chdr csz : V i32) (isRed : V .bool) (k : Expr V L [i64]) : Expr V L [i64] :=
     .let_ ⟨.zext 32 64, (.var cref, ())⟩ fun pm1 =>
     .let_ ⟨.mul i64, (.var pm1.1, (.imm 4, ()))⟩ fun pm2 =>
     .let_ ⟨.add i64, (.var pArena, (.var pm2.1, ()))⟩ fun pm3 =>
@@ -139,7 +141,7 @@ public theorem fs_size_cv_le {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullH
        .let_ ⟨.zext 32 64, (.var csz, ())⟩ fun pg3 =>
        .let_ ⟨.add i64, (.var pg2.1, (.var pg3.1, ()))⟩ fun pg4 =>
        .let_ ⟨.add i64, (.var hp, (.imm 472, ()))⟩ fun pg5 =>
-       .store (t := i64) (.var pg4.1) (.var pg5.1) k)
+       .store (t := i64) (.var pg4.1) (.var pg5.1) (fs_dec_red_irred_expr hp isRed k))
   .let_ ⟨.cmp .ult i64, (.var ci, (.var ncand, ()))⟩ fun pc1 => .jnz (.var pc1.1)
     (.let_ ⟨.cmp .ult i64, (.var tk2, (.var tl, ()))⟩ fun pc2 => .jnz (.var pc2.1)
        (.let_ ⟨.add i64, (.var hp, (.imm 1024, ()))⟩ fun pa1 => .load i64 (.var pa1.1) fun ld13 =>
@@ -174,7 +176,7 @@ public theorem fs_size_cv_le {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullH
                  .group (sig := [[.bool, .bool, .bool, i32, i32]]) (fun _Js3 => .cons (fun p63 =>
                     .group (sig := [[]]) (fun _Js4 => .cons (fun _ =>
                        fs_clear_lm_expr pLitMark pTmp p63.2.2.2.1
-                         (markGarb cref chdr csz
+                         (markGarb cref chdr csz p62.1
                             (.let_ ⟨.add i64, (.var ci, (.imm 1, ()))⟩ fun pci1 =>
                              .jump Js (.var wstkC, (.var p57.1, (.var canP, (.var anyP,
                                (.var pci1.1, ())))))))) .nil) fun Js4 =>
@@ -198,7 +200,7 @@ public theorem fs_size_cv_le {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullH
                                .let_ ⟨.add i64, (.var pLitMark, (.var pu4.1, ()))⟩ fun pu5 =>
                                .let_ ⟨.trunc 32 8, (.imm 0, ())⟩ fun pu6 =>
                                .store (t := i8) (.var pu6.1) (.var pu5.1)
-                                 (markGarb cref chdr csz
+                                 (markGarb cref chdr csz p62.1
                                     (.let_ ⟨.sext 32 64, (.imm 0, ())⟩ fun pu7 =>
                                      .let_ ⟨.mul i64, (.var pu7.1, (.imm 4, ()))⟩ fun pu8 =>
                                      .let_ ⟨.add i64, (.var pTmp, (.var pu8.1, ()))⟩ fun pu9 =>
@@ -214,12 +216,8 @@ public theorem fs_size_cv_le {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullH
                                .let_ ⟨.mul i64, (.var pl1.1, (.imm 4, ()))⟩ fun pl2 =>
                                .let_ ⟨.add i64, (.var pTmp, (.var pl2.1, ()))⟩ fun pl3 =>
                                .load i32 (.var pl3.1) fun lr0 =>
-                               .let_ ⟨.zext 32 64, (.var lr0, ())⟩ fun pl4 =>
-                               .let_ ⟨.mul i64, (.var pl4.1, (.imm 4, ()))⟩ fun pl5 =>
-                               .let_ ⟨.add i64, (.var pW2, (.var pl5.1, ()))⟩ fun pl6 =>
-                               .load i32 (.var pl6.1) fun lcnt0 =>
-                               fs_subsumption_expr pRepr pArena pVals pLitMark pTmp pW2 pWvec
-                                 wstkC tl p57.1 p63.2.2.2.1 cref lr0 lcnt0 p62.1 fun p72 =>
+                               fs_subsumption_expr pRepr pArena pVals pLitMark pW2 pWvec
+                                 wstkC tl p57.1 p63.2.2.2.1 csz cref lr0 p62.1 fun p72 =>
                                fs_clear_lm_expr pLitMark pTmp p63.2.2.2.1
                                  (.group (sig := [[i64, .bool, .bool]]) (fun _Jfin => .cons
                                     (fun pfin =>
@@ -228,7 +226,7 @@ public theorem fs_size_cv_le {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullH
                                        (.var pfin.2.2.1, (.var pci1.1, ())))))) .nil)
                                   fun Jfin =>
                                   .jnz (.var p72.2.2.2.2.1)
-                                    (markGarb cref chdr csz
+                                    (markGarb cref chdr csz p62.1
                                        (.jump Jfin.1 (.var wstkC, (.var canP, (.var anyP, ())))))
                                     (.group (sig := [[i64, .bool, .bool]]) (fun _Jo2 => .cons
                                        (fun po => .jump Jfin.1 (.var po.1, (.var po.2.1,
@@ -419,7 +417,7 @@ private theorem fs_pass2_push_wp (Γ : Env) (hWatchPush : Γ.Has "kissat_push_wa
 private theorem fs_pass2_unit_wp (Γ : Env) (hAddUnit : Γ.Has "kissat_assign_unit" assignUnitSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {mk : Mem 64} {hp : BitVec 64}
-    {cref chdr csz : Val i32} {kOk : Expr Val Cont [i64]}
+    {cref chdr csz : Val i32} {cRed : Bool} {kOk : Expr Val Cont [i64]}
     (hst : CongCoreState F0 F_cur congFwdSubsumeArrs h0 h vs0 vs)
     (hcr_ref : cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
     (hng : arenaClauseGarb vs.arena cref.toNat = false)
@@ -433,13 +431,16 @@ private theorem fs_pass2_unit_wp (Γ : Env) (hAddUnit : Γ.Has "kissat_assign_un
     (htmp0 : (vs.tmp_lits[0]?.getD 0#32).toNat < 2 * h.cur_vars.toNat)
     (hlm1 : FsMarkOk h.max_vars.toNat h.cur_vars.toNat 1 vs.tmp_lits vs.lit_mark)
     (hsem : FsRedSem F_cur vs.arena vs.tmp_lits cref.toNat csz.toNat 1)
+    (htail : FwdArenaTail h0 vs0 vs)
     (hm : (Eq (h.At hp) ⋆ ArrSet h congFwdSubsumeArrs vs ⋆ R) mk)
     (hkOk : ∀ h' vs' m', h'.CfgEq h → h'.arena_len = h.arena_len →
       CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs' →
+      FwdArenaTail h0 vs0 vs' →
       CongLitMarksClear h'.max_vars.toNat vs'.lit_mark →
       vs'.scratch_buf = vs.scratch_buf →
       (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs' ⋆ R) m' → wp Γ Q X kOk m')
     (hRet20 : ∀ h' vs' m', CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs' →
+      FwdArenaTail h0 vs0 vs' →
       CongLitMarksClear h'.max_vars.toNat vs'.lit_mark →
       F0.Unsat → (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs' ⋆ R) m' → Q (20#64, ()) m') :
     wp Γ Q X
@@ -460,13 +461,14 @@ private theorem fs_pass2_unit_wp (Γ : Env) (hAddUnit : Γ.Has "kissat_assign_un
              .let_ ⟨.add i64, (.var pg2.1, (.var pg3.1, ()))⟩ fun pg4 =>
              .let_ ⟨.add i64, (.var hp, (.imm 472, ()))⟩ fun pg5 =>
              .store (t := i64) (.var pg4.1) (.var pg5.1)
-               (.let_ ⟨.sext 32 64, (.imm 0, ())⟩ fun pu7 =>
-                .let_ ⟨.mul i64, (.var pu7.1, (.imm 4, ()))⟩ fun pu8 =>
-                .let_ ⟨.add i64, (.var h.tmp_lits, (.var pu8.1, ()))⟩ fun pu9 =>
-                .load i32 (.var pu9.1) fun u0b =>
-                .call "kissat_assign_unit" (as := [i64, i32]) (bs := [.bool])
-                  (Arg.var hp, (Arg.var u0b, ())) fun pok =>
-                .jnz (.var pok.1) kOk (.ret (.imm 20, ())))))) mk := by
+               (fs_dec_red_irred_expr hp cRed
+                 (.let_ ⟨.sext 32 64, (.imm 0, ())⟩ fun pu7 =>
+                  .let_ ⟨.mul i64, (.var pu7.1, (.imm 4, ()))⟩ fun pu8 =>
+                  .let_ ⟨.add i64, (.var h.tmp_lits, (.var pu8.1, ()))⟩ fun pu9 =>
+                  .load i32 (.var pu9.1) fun u0b =>
+                  .call "kissat_assign_unit" (as := [i64, i32]) (bs := [.bool])
+                    (Arg.var hp, (Arg.var u0b, ())) fun pok =>
+                  .jnz (.var pok.1) kOk (.ret (.imm 20, ()))))))) mk := by
   have hmx := hst.core.bounds.max_vars_lt; unfold dimacsBound at hmx
   have hac := hst.core.bounds.arena_cap_lt; unfold dimacsBound at hac
   have hcv_le := hst.core.bounds.cur_vars_le
@@ -527,53 +529,79 @@ private theorem fs_pass2_unit_wp (Γ : Env) (hAddUnit : Γ.Has "kissat_assign_un
         have hna : a ≠ .arena := fun he => hf (by subst he; decide)
         have hnl : a ≠ .lit_mark := fun he => hf (by subst he; decide)
         exact ((ArrVals.get_set_ne vs_cl hna _).trans (ArrVals.get_set_ne vs hnl lm')).symm
-      c0_hcall hAddUnit
-      refine ⟨F0, F_cur, h_mg, vs_mg,
-        ArrSet h_mg (congFwdSubsumeArrs.filter (· ∉ assignUnitArrs)) vs_mg ⋆ R,
-        cg_assignUnitOk_of_core hst_mg.core.bounds
-          (fun a ha => hst_mg.arr_lens a (assignUnitArrs_sub_fwdSubsume ha)) hst_mg.core.witness,
-        fun _ => hent_u, ?_, ?_⟩
-      · rw [show (Eq (h_mg.At hp) ⋆ ArrSet h_mg assignUnitArrs vs_mg ⋆
-            (ArrSet h_mg (congFwdSubsumeArrs.filter (· ∉ assignUnitArrs)) vs_mg ⋆ R)) =
-            (Eq (h_mg.At hp) ⋆ ArrSet h_mg congFwdSubsumeArrs vs_mg ⋆ R) by
-          rw [fs_carve_assignUnit]; ac_rfl]
-        have hc := ArrSet.carve (h := h_mg) (as := congFwdSubsumeArrs) (vs := vs_mg)
-          [.tmp_lits, .lit_mark, .arena] (by decide) congFwdSubsumeArrs_nodup (by decide)
-        rw [hc]
-        dsimp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
-        have htmp_e : vs_mg.tmp_lits = vs.tmp_lits := rfl
-        have hlm_e : vs_mg.lit_mark = lm' := rfl
-        have har_e : vs_mg.arena = vs.arena.set cref.toNat (chdr ||| 524288#32) := by
-          rw [← hcr_hdr]; rfl
-        rw [htmp_e, hlm_e, har_e, ← hrest_au]
-        have h_tmp_ptr : h_mg.tmp_lits = h.tmp_lits := rfl
-        have h_lm_ptr : h_mg.lit_mark = h.lit_mark := rfl
-        have h_ar_ptr : h_mg.arena = h.arena := rfl
-        rw [h_tmp_ptr, h_lm_ptr, h_ar_ptr]
-        dsimp only [ag', h_mg, lm', u0]
-        fold_pk
-        framecalc
-      intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' vs1 m1 _h1 hpost1 hm1
-      let h1 := assignUnitHdr h_mg te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss'
-      have hst1 := cg_coreState_of_assignUnit hst_mg hpost1
-      have hlm1' : CongLitMarksClear h1.max_vars.toNat vs1.lit_mark := by
-        have hne_lm : vs1.lit_mark = vs_mg.lit_mark := hpost1.unowned_eq .lit_mark (by decide)
-        rw [hne_lm]; exact hlm_mg
-      have hsc1 : vs1.scratch_buf = vs.scratch_buf :=
-        hpost1.unowned_eq .scratch_buf (by decide)
-      have hm1_pack : (Eq (h1.At hp) ⋆ ArrSet h1 congFwdSubsumeArrs vs1 ⋆ R) m1 := by
-        have hrest : ArrSet h_mg (congFwdSubsumeArrs.filter (· ∉ assignUnitArrs)) vs_mg =
-            ArrSet h1 (congFwdSubsumeArrs.filter (· ∉ assignUnitArrs)) vs1 :=
-          (ArrSet.congr_vals fun a ha => by
-            have hf := (List.mem_filter.mp ha).2; simp only [decide_eq_true_eq] at hf
-            exact (hpost1.unowned_eq a hf).symm).trans (ArrSet.congr_hdr (by rfl))
-        rw [fs_carve_assignUnit, ← hrest]; framecalc
+      refine fs_dec_red_irred_wp Γ hst_mg (by
+          have hc := ArrSet.carve (h := h_mg) (as := congFwdSubsumeArrs) (vs := vs_mg)
+            [.tmp_lits, .lit_mark, .arena] (by decide) congFwdSubsumeArrs_nodup (by decide)
+          rw [hc]
+          dsimp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
+          have htmp_e : vs_mg.tmp_lits = vs.tmp_lits := rfl
+          have hlm_e : vs_mg.lit_mark = lm' := rfl
+          have har_e : vs_mg.arena = vs.arena.set cref.toNat (chdr ||| 524288#32) := by
+            rw [← hcr_hdr]; rfl
+          rw [htmp_e, hlm_e, har_e, ← hrest_au]
+          have h_tmp_ptr : h_mg.tmp_lits = h.tmp_lits := rfl
+          have h_lm_ptr : h_mg.lit_mark = h.lit_mark := rfl
+          have h_ar_ptr : h_mg.arena = h.arena := rfl
+          rw [h_tmp_ptr, h_lm_ptr, h_ar_ptr]
+          dsimp only [ag', h_mg, lm', u0]
+          fold_pk
+          framecalc)
+        fun h_d m_d hcfg_d hal_d _ hst_d hm_d => ?_
+      have htmp_d_ptr : h.tmp_lits = h_d.tmp_lits := congrArg FullHdrCfg.tmp_lits hcfg_d
+      have hm_d_tmp : (Eq (h_d.At hp) ⋆ array (t := i32) h_d.tmp_lits vs.tmp_lits ⋆
+          ArrSet h_d (congFwdSubsumeArrs.filter (· ∉ [.tmp_lits])) vs_mg ⋆ R) m_d := by
+        have hc := ArrSet.carve (h := h_d) (as := congFwdSubsumeArrs) (vs := vs_mg)
+          [.tmp_lits] (by decide) congFwdSubsumeArrs_nodup (by decide)
+        have h1 := hm_d; rw [hc] at h1
+        have ht : vs_mg.tmp_lits = vs.tmp_lits := rfl
+        simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, ht] using h1
+      rw [htmp_d_ptr]
       sym =>
         fsteps_nogrp
-        · ftactic => exact hkOk h1 vs1 m1 rfl rfl hst1 hlm1' hsc1 hm1_pack
-        · ftactic =>
-            have hu0 := (hpost1.on_false_lt hu0_lt (by assumption)).1
-            exact hRet20 h1 vs1 m1 hst1 hlm1' hu0 hm1_pack
+        ftactic =>
+          clear hm_d_tmp
+          c0_hcall hAddUnit
+          refine ⟨F0, F_cur, h_d, vs_mg,
+            ArrSet h_d (congFwdSubsumeArrs.filter (· ∉ assignUnitArrs)) vs_mg ⋆ R,
+            cg_assignUnitOk_of_core hst_d.core.bounds
+              (fun a ha => hst_d.arr_lens a (assignUnitArrs_sub_fwdSubsume ha)) hst_d.core.witness,
+            fun _ => hent_u, ?_, ?_⟩
+          · rw [show (Eq (h_d.At hp) ⋆ ArrSet h_d assignUnitArrs vs_mg ⋆
+                (ArrSet h_d (congFwdSubsumeArrs.filter (· ∉ assignUnitArrs)) vs_mg ⋆ R)) =
+                (Eq (h_d.At hp) ⋆ ArrSet h_d congFwdSubsumeArrs vs_mg ⋆ R) by
+              rw [fs_carve_assignUnit]; ac_rfl]
+            exact hm_d
+          intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' vs1 m1 _h1
+            hpost1 hm1
+          let h1 := assignUnitHdr h_d te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql'
+          have hst1 := cg_coreState_of_assignUnit hst_d hpost1
+          have htail1 : FwdArenaTail h0 vs0 vs1 := fun idx hidx => by
+            have har1 : vs1.arena = vs_mg.arena := hpost1.unowned_eq .arena (by decide)
+            rw [har1]
+            exact fs_arenaTail_markGarb htail hst.hdr.arena_len hst_cl.core.witness.arena
+              hcr_ref hcr_arr idx hidx
+          have hlm1' : CongLitMarksClear h1.max_vars.toNat vs1.lit_mark := by
+            have hne_lm : vs1.lit_mark = vs_mg.lit_mark := hpost1.unowned_eq .lit_mark (by decide)
+            have hmv_d : h_d.max_vars = h_mg.max_vars := (congrArg FullHdrCfg.max_vars hcfg_d).symm
+            change CongLitMarksClear h_d.max_vars.toNat vs1.lit_mark
+            rw [hne_lm, hmv_d]; exact hlm_mg
+          have hsc1 : vs1.scratch_buf = vs.scratch_buf :=
+            hpost1.unowned_eq .scratch_buf (by decide)
+          have hm1_pack : (Eq (h1.At hp) ⋆ ArrSet h1 congFwdSubsumeArrs vs1 ⋆ R) m1 := by
+            have hrest : ArrSet h_d (congFwdSubsumeArrs.filter (· ∉ assignUnitArrs)) vs_mg =
+                ArrSet h1 (congFwdSubsumeArrs.filter (· ∉ assignUnitArrs)) vs1 :=
+              (ArrSet.congr_vals fun a ha => by
+                have hf := (List.mem_filter.mp ha).2; simp only [decide_eq_true_eq] at hf
+                exact (hpost1.unowned_eq a hf).symm).trans (ArrSet.congr_hdr (by rfl))
+            rw [fs_carve_assignUnit, ← hrest]; framecalc
+          sym =>
+            fsteps_nogrp
+            · ftactic => exact hkOk h1 vs1 m1 hcfg_d hal_d hst1 htail1 hlm1' hsc1 hm1_pack
+            · ftactic =>
+                have hu0 := (hpost1.on_false_lt (by
+                  change u0.toNat < 2 * h_d.cur_vars.toNat
+                  rw [hst_d.hdr.cur_vars, hst.hdr.cur_vars.symm]; exact hu0_lt) (by assumption)).1
+                exact hRet20 h1 vs1 m1 hst1 htail1 hlm1' hu0 hm1_pack
 
 /-! ## 4. Pass-2 Body & Loop (`fs_pass2_body_wp`, `fs_pass2_wp`) -/
 
@@ -589,6 +617,7 @@ private theorem fs_pass2_body_wp (Γ : Env)
     (_hci_le : ci.toNat ≤ ncand.toNat) (_htk2_le : tk2.toNat ≤ tl.toNat)
     (htl_le : tl.toNat ≤ 0x7FFFFFFFFFFFFFFF)
     (hst : CongCoreState F0 F_cur congFwdSubsumeArrs h0 h vs0 vs)
+    (htail : FwdArenaTail h0 vs0 vs)
     (hlm : CongLitMarksClear h.max_vars.toNat vs.lit_mark)
     (hpairs : CongPairsOk (fun _ cr => cr.toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat)
       vs.scratch_buf ncand.toNat)
@@ -597,6 +626,7 @@ private theorem fs_pass2_body_wp (Γ : Env)
       (m' : Mem 64), h'.CfgEq h → h'.arena_len = h.arena_len → ci.toNat < ncand.toNat →
       ci'.toNat = ci.toNat + 1 → tk'.toNat ≤ tl.toNat →
       CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs' →
+      FwdArenaTail h0 vs0 vs' →
       CongLitMarksClear h'.max_vars.toNat vs'.lit_mark →
       CongPairsOk (fun _ cr => cr.toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat)
         vs'.scratch_buf ncand.toNat →
@@ -604,6 +634,7 @@ private theorem fs_pass2_body_wp (Γ : Env)
       Js (h'.watch_stk, tk', canP', anyP', ci', ()) m')
     (hJs1 : Js1 () m2)
     (hQ : ∀ r h' vs' m', CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs' →
+      FwdArenaTail h0 vs0 vs' →
       CongLitMarksClear h'.max_vars.toNat vs'.lit_mark →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs' ⋆ R) m' → Q (r, ()) m') :
@@ -688,7 +719,7 @@ private theorem fs_pass2_body_wp (Γ : Env)
               fsteps_nogrp
               ftactic =>
                 exact hJs h vs (tk2 + 1) canP anyP (ci + 1) m2 rfl rfl hci_lt hci1
-                  (by rw [htk21]; omega) hst hlm hpairs hm2_pack
+                  (by rw [htk21]; omega) hst htail hlm hpairs hm2_pack
           intro Js2 hJs2
           sym =>
             fsteps_nogrp
@@ -762,15 +793,29 @@ private theorem fs_pass2_body_wp (Γ : Env)
                                 (a := .arena) (b := a)
                                 (fun he => hf (by subst he; decide)) _).symm).trans
                               (ArrSet.congr_hdr (by rfl))
-                          refine hJs hm vsm (tk2 + 1) canP anyP (ci + 1) _ rfl rfl hci_lt hci1
-                            (by rw [htk21]; omega) hstm hclrc hpairs_k ?_
-                          rw [fs_carve_arena, ← hrestm]
-                          have har_e : vsm.arena = (vsk.set .lit_mark lm').arena.set cref.toNat
-                              (((vsk.set .lit_mark lm').arena[cref.toNat]'hcr_arr_k) |||
-                                0x00080000#32) := rfl
-                          rw [har_e, show ((vsk.set .lit_mark lm').arena[cref.toNat]'hcr_arr_k) |||
-                              0x00080000#32 = chdr ||| 524288#32 by rfl]
-                          fold_pk; framecalc) ?_
+                          have htailm : FwdArenaTail h0 vs0 vsm :=
+                            fs_arenaTail_markGarb htail hst.hdr.arena_len hstc.core.witness.arena
+                              hcr_ref_k hcr_arr_k
+                          refine fs_dec_red_irred_wp Γ hstm (by
+                              rw [fs_carve_arena, ← hrestm]
+                              have har_e : vsm.arena = (vsk.set .lit_mark lm').arena.set cref.toNat
+                                  (((vsk.set .lit_mark lm').arena[cref.toNat]'hcr_arr_k) |||
+                                    0x00080000#32) := rfl
+                              rw [har_e, show
+                                  ((vsk.set .lit_mark lm').arena[cref.toNat]'hcr_arr_k) |||
+                                  0x00080000#32 = chdr ||| 524288#32 by rfl]
+                              fold_pk; framecalc)
+                            fun h_d m_d hcfg_d hal_d _ hst_d hm_d => by
+                            have hmv_d : h_d.max_vars = h.max_vars :=
+                              (congrArg FullHdrCfg.max_vars hcfg_d).symm
+                            sym =>
+                              fsteps_nogrp
+                              ftactic =>
+                                rw [show h.watch_stk = h_d.watch_stk from
+                                  congrArg FullHdrCfg.watch_stk hcfg_d]
+                                exact hJs h_d vsm (tk2 + 1) canP anyP (ci + 1) m_d hcfg_d hal_d
+                                  hci_lt hci1 (by rw [htk21]; omega) hst_d htailm
+                                  (hmv_d ▸ hclrc) hpairs_k hm_d) ?_
               intro Js4 hJs4
               sym =>
                 fsteps_nogrp
@@ -785,7 +830,8 @@ private theorem fs_pass2_body_wp (Γ : Env)
                           fsteps_nogrp
                           ftactic =>
                             exact hJs h (vsk.set .lit_mark lm') (tk2 + 1) canP anyP (ci + 1) mc
-                              rfl rfl hci_lt hci1 (by rw [htk21]; omega) hstc hclrc hpairs_k hmc
+                              rfl rfl hci_lt hci1 (by rw [htk21]; omega) hstc htail hclrc
+                              hpairs_k hmc
                 · ftactic =>
                     have hsat_f : sat = false := by assumption
                     have htaut_f : taut = false := by assumption
@@ -799,7 +845,7 @@ private theorem fs_pass2_body_wp (Γ : Env)
                         (har_k.symm ▸ (hmsz0 ▸ hsem_ok hsat_f htaut_f hovf_f))
                     let hinc := h.set_inconsistent 1#64
                     have hsti := fs_coreState_set_inc hstk hu_cur 1#64
-                    refine hQ 20#64 hinc vsk _ hsti (fun l hl => by
+                    refine hQ 20#64 hinc vsk _ hsti htail (fun l hl => by
                         rcases hmk_ok.2 l hl with h0 | ⟨j, hj, _⟩
                         · exact h0
                         · omega) (Or.inr rfl) (fun _ => hstk.core.witness.ext_sound.2 hu_cur) ?_
@@ -817,10 +863,10 @@ private theorem fs_pass2_body_wp (Γ : Env)
                     have hsem1 : FsRedSem F_cur vsk.arena vsk.tmp_lits cref.toNat csz.toNat 1 := by
                       rw [har_k, htmp_k_eq, ← hmsz1]
                       exact hsem_ok hsat_f htaut_f hovf_f
-                    refine fs_pass2_unit_wp Γ hAddUnit hstk hcr_ref_k
+                    refine fs_pass2_unit_wp Γ hAddUnit (cRed := cRed) hstk hcr_ref_k
                       (by rw [har_k]; exact hng_c) (by rw [har_k]; exact hcsz_eq) hchdr_k
-                      htmp0 (hmsz1 ▸ hmk_ok) hsem1 hmk ?_ ?_
-                    · intro h' vs' m' hcfg' hal' hst' hlm' hsc' hm'
+                      htmp0 (hmsz1 ▸ hmk_ok) hsem1 htail hmk ?_ ?_
+                    · intro h' vs' m' hcfg' hal' hst' htail' hlm' hsc' hm'
                       sym =>
                         fsteps_nogrp
                         ftactic =>
@@ -828,9 +874,10 @@ private theorem fs_pass2_body_wp (Γ : Env)
                             congrArg FullHdrCfg.watch_stk hcfg'
                           rw [hws]
                           exact hJs h' vs' (tk2 + 1) canP anyP (ci + 1) m' hcfg' hal' hci_lt hci1
-                            (by rw [htk21]; omega) hst' hlm' (by rw [hsc']; exact hpairs) hm'
-                    · intro h' vs' m' hst' hlm' hu hm'
-                      exact hQ 20#64 h' vs' m' hst' hlm' (Or.inr rfl) (fun _ => hu) hm'
+                            (by rw [htk21]; omega) hst' htail' hlm' (by rw [hsc']; exact hpairs)
+                            hm'
+                    · intro h' vs' m' hst' htail' hlm' hu hm'
+                      exact hQ 20#64 h' vs' m' hst' htail' hlm' (Or.inr rfl) (fun _ => hu) hm'
                 · ftactic =>
                     have htmp_k_len : vsk.tmp_lits.length = h.max_vars.toNat :=
                       hstk.arr_lens .tmp_lits (by decide)
@@ -873,7 +920,9 @@ private theorem fs_pass2_body_wp (Γ : Env)
                      fsteps_nogrp
                      ftactic =>
                       clear hm_tw
-                      refine fs_subsumption_wp Γ hFind hstk (tl := tl) (by rw [htk21]; omega)
+                      refine fs_subsumption_wp Γ hFind hstk hcr_ref_k
+                        (by rw [har_k]; exact hng_c) (by rw [har_k]; exact hcsz_eq)
+                        (tl := tl) (by rw [htk21]; omega)
                         hlr0_lt hmsz_cv hmk_ok hmk ?_
                       intro tk_k _ lr _ sub_k vs_cl m_cl htkk_le hlr_lt hst_cl hne_cl hm_cl
                       have hmk_cl : FsMarkOk h.max_vars.toNat h.cur_vars.toNat msz.toNat
@@ -896,17 +945,19 @@ private theorem fs_pass2_body_wp (Γ : Env)
                           (fun (wstk', canP', anyP', ()) mfin => ∃ h' vs',
                             wstk' = h'.watch_stk ∧ h'.CfgEq h ∧ h'.arena_len = h.arena_len ∧
                             CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs' ∧
+                            FwdArenaTail h0 vs0 vs' ∧
                             CongLitMarksClear h'.max_vars.toNat vs'.lit_mark ∧
                             vs'.scratch_buf = vs.scratch_buf ∧
                             (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs' ⋆ R) mfin)
                           (fun _ ⟨wstk', canP', anyP', ⟨⟩⟩ mfin
-                            ⟨h', vs', hw_eq, hcfg', hal', hst', hlm', hsc', hmfin⟩ => by
+                            ⟨h', vs', hw_eq, hcfg', hal', hst', htail', hlm', hsc', hmfin⟩ => by
                             subst hw_eq
                             sym =>
                               fsteps_nogrp
                               ftactic =>
                                 exact hJs h' vs' tk_k canP' anyP' (ci + 1) mfin hcfg' hal' hci_lt
-                                  hci1 htkk_le hst' hlm' (by rw [hsc']; exact hpairs) hmfin) ?_
+                                  hci1 htkk_le hst' htail' hlm' (by rw [hsc']; exact hpairs) hmfin)
+                          ?_
                         intro Jfin hJfin
                         sym =>
                           fsteps_nogrp
@@ -926,6 +977,10 @@ private theorem fs_pass2_body_wp (Γ : Env)
                                     (h.arena_garbage + 3#64 + csz.setWidth 64)
                                   have hstm := fs_coreState_markGarb hstc hcr_ref_c hcr_arr_c
                                     (h.arena_garbage + 3#64 + csz.setWidth 64)
+                                  have htailm : FwdArenaTail h0 vs0 vsm :=
+                                    fs_arenaTail_markGarb (fun idx hidx => by
+                                      rw [har_c]; exact htail idx hidx) hst.hdr.arena_len
+                                      hstc.core.witness.arena hcr_ref_c hcr_arr_c
                                   have hrestm : ArrSet h (congFwdSubsumeArrs.filter (· ∉ [.arena]))
                                       vsc =
                                       ArrSet hm (congFwdSubsumeArrs.filter (· ∉ [.arena])) vsm :=
@@ -935,35 +990,47 @@ private theorem fs_pass2_body_wp (Γ : Env)
                                       exact (ArrVals.get_set_ne vsc (a := .arena) (b := a)
                                         (fun he => hf (by subst he; decide)) _).symm).trans
                                       (ArrSet.congr_hdr (by rfl))
-                                  refine ⟨hm, vsm, rfl, rfl, rfl, hstm, hclrc, hsc_c, ?_⟩
-                                  rw [fs_carve_arena, ← hrestm]
-                                  have har_e : vsm.arena = vsc.arena.set cref.toNat
-                                      ((vsc.arena[cref.toNat]'hcr_arr_c) ||| 0x00080000#32) :=
-                                    rfl
-                                  rw [har_e, show ((vsc.arena[cref.toNat]'hcr_arr_c) |||
-                                      0x00080000#32) = chdr ||| 524288#32 by
-                                    simp only [har_c]; rfl]
-                                  fold_pk; framecalc
+                                  refine fs_dec_red_irred_wp Γ hstm (by
+                                      rw [fs_carve_arena, ← hrestm]
+                                      have har_e : vsm.arena = vsc.arena.set cref.toNat
+                                          ((vsc.arena[cref.toNat]'hcr_arr_c) ||| 0x00080000#32) :=
+                                        rfl
+                                      rw [har_e, show ((vsc.arena[cref.toNat]'hcr_arr_c) |||
+                                          0x00080000#32) = chdr ||| 524288#32 by
+                                        simp only [har_c]; rfl]
+                                      fold_pk; framecalc)
+                                    fun h_d m_d hcfg_d hal_d _ hst_d hm_d => by
+                                    have hmv_d : h_d.max_vars = h.max_vars :=
+                                      (congrArg FullHdrCfg.max_vars hcfg_d).symm
+                                    have hws_d : h.watch_stk = h_d.watch_stk :=
+                                      congrArg FullHdrCfg.watch_stk hcfg_d
+                                    sym =>
+                                      fsteps_nogrp
+                                      ftactic =>
+                                        exact ⟨h_d, vsm, hws_d, hcfg_d, hal_d,
+                                          hst_d, htailm, hmv_d ▸ hclrc, hsc_c, hm_d⟩
                           · ftactic =>
                               refine wp_join_group (ts := [i64, .bool, .bool])
                                 (fun (wstk', canP', anyP', ()) mo => ∃ h' vs',
                                   wstk' = h'.watch_stk ∧ h'.CfgEq h ∧ h'.arena_len = h.arena_len ∧
                                   CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs' ∧
+                                  FwdArenaTail h0 vs0 vs' ∧
                                   CongLitMarksClear h'.max_vars.toNat vs'.lit_mark ∧
                                   vs'.scratch_buf = vs.scratch_buf ∧
                                   (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs' ⋆ R) mo)
                                 (fun _ ⟨wstk', canP', anyP', ⟨⟩⟩ mo
-                                  ⟨h', vs', hw_eq, hcfg', hal', hst', hlm', hsc', hmo⟩ => by
+                                  ⟨h', vs', hw_eq, hcfg', hal', hst', htail', hlm', hsc', hmo⟩ => by
                                   subst hw_eq
                                   sym =>
                                     fsteps_nogrp
-                                    ftactic => exact ⟨h', vs', rfl, hcfg', hal', hst', hlm',
-                                      hsc', hmo⟩)
+                                    ftactic => exact ⟨h', vs', rfl, hcfg', hal', hst', htail',
+                                      hlm', hsc', hmo⟩)
                                 (fun Jo2 hJo2 =>
                                   fs_pass2_push_wp Γ hWatchPush hstc hcr_ref_c hlr_lt hmc
                                     fun h' vs' canP' anyP' m' hcfg' hal' hst' hlm' har' hsc' hm' =>
                                     hJo2 (h'.watch_stk, canP', anyP', ()) m'
                                       ⟨h', vs', rfl, hcfg', hal', hst',
+                                       fun idx hidx => by rw [har', har_c]; exact htail idx hidx,
                                        by have hmv : h'.max_vars = h.max_vars :=
                                             (congrArg FullHdrCfg.max_vars hcfg').symm
                                           rw [hlm', hmv]; exact hclrc,
@@ -980,12 +1047,14 @@ public theorem fs_pass2_wp (Γ : Env)
     (_hnc_gt1 : 1 < ncand.toNat) (hnc_le : ncand.toNat ≤ sio.scratch_cap.toNat / 2)
     (htk_le : ticksInit.toNat ≤ tl.toNat) (htl_le : tl.toNat ≤ 0x7FFFFFFFFFFFFFFF)
     (hst : CongCoreState F0 F_cur congFwdSubsumeArrs h0 sio vs0 vsio)
+    (htail : FwdArenaTail h0 vs0 vsio)
     (hlm : CongLitMarksClear sio.max_vars.toNat vsio.lit_mark)
     (hpairs : CongPairsOk (fun _ cr => cr.toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat)
       vsio.scratch_buf ncand.toNat)
     (hmio : (Eq (sio.At hp) ⋆ ArrSet sio congFwdSubsumeArrs vsio ⋆ R) mio)
     (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       CongCoreState F0 F_cur congFwdSubsumeArrs h0 h' vs0 vs' →
+      FwdArenaTail h0 vs0 vs' →
       CongLitMarksClear h'.max_vars.toNat vs'.lit_mark →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs' ⋆ R) m' → Q (r, ()) m') :
@@ -998,6 +1067,7 @@ public theorem fs_pass2_wp (Γ : Env)
       wstk_c = h2.watch_stk ∧ h2.CfgEq sio ∧ h2.arena_len = sio.arena_len ∧
       ci.toNat ≤ ncand.toNat ∧ tk2.toNat ≤ tl.toNat ∧
       CongCoreState F0 F_cur congFwdSubsumeArrs h0 h2 vs0 vs2 ∧
+      FwdArenaTail h0 vs0 vs2 ∧
       CongLitMarksClear h2.max_vars.toNat vs2.lit_mark ∧
       CongPairsOk (fun _ cr => cr.toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat)
         vs2.scratch_buf ncand.toNat ∧
@@ -1006,9 +1076,10 @@ public theorem fs_pass2_wp (Γ : Env)
     (fun Js hJs => by
       sym =>
         fsteps_nogrp
-        ftactic => exact ⟨sio, vsio, rfl, rfl, rfl, Nat.zero_le _, htk_le, hst, hlm, hpairs, hmio⟩)
+        ftactic =>
+          exact ⟨sio, vsio, rfl, rfl, rfl, Nat.zero_le _, htk_le, hst, htail, hlm, hpairs, hmio⟩)
     (fun Js (wstk_c, tk2, canP, anyP, ci, ()) m2
-      ⟨h2, vs2, hw_eq, hcfg2, hal2, hci_le, htk2_le, hst2, hlm2, hpairs2, hm2⟩ ihc2 => ?_)
+      ⟨h2, vs2, hw_eq, hcfg2, hal2, hci_le, htk2_le, hst2, htail2, hlm2, hpairs2, hm2⟩ ihc2 => ?_)
   subst hw_eq
   have hcv2 : h2.cur_vars = sio.cur_vars :=
     hst2.hdr.cur_vars.trans hst.hdr.cur_vars.symm
@@ -1018,9 +1089,10 @@ public theorem fs_pass2_wp (Γ : Env)
     ftactic =>
       refine wp_join_group (ts := []) (fun () mf => ∃ hf vsf,
           hf.CfgEq h2 ∧ CongCoreState F0 F_cur congFwdSubsumeArrs h0 hf vs0 vsf ∧
+          FwdArenaTail h0 vs0 vsf ∧
           CongLitMarksClear hf.max_vars.toNat vsf.lit_mark ∧
           (Eq (hf.At hp) ⋆ ArrSet hf congFwdSubsumeArrs vsf ⋆ R) mf)
-        (fun _ ⟨⟩ mf ⟨hf, vsf, hcfgf, hstf, hlmf, hmf⟩ => by
+        (fun _ ⟨⟩ mf ⟨hf, vsf, hcfgf, hstf, htailf, hlmf, hmf⟩ => by
           have hcvf : hf.cur_vars = sio.cur_vars := hstf.hdr.cur_vars.trans hst.hdr.cur_vars.symm
           have hcfg_f : hf.CfgEq sio := hcfgf.trans hcfg2
           have hw2_f : hf.work_stk2 = sio.work_stk2 :=
@@ -1031,9 +1103,9 @@ public theorem fs_pass2_wp (Γ : Env)
             (congrArg FullHdrCfg.watch_stk hcfgf).symm
           dsimp only
           rw [← hcvf, ← hw2_f, ← hwv_f, ← hws_f]
-          exact fs_flush_wp Γ hDenseProp hstf hlmf hmf hQ) ?_
+          exact fs_flush_wp Γ hDenseProp hstf htailf hlmf hmf hQ) ?_
       intro Js1 hJs1
-      have hpass2_ex : Js1 () m2 := hJs1 () m2 ⟨h2, vs2, rfl, hst2, hlm2, hm2⟩
+      have hpass2_ex : Js1 () m2 := hJs1 () m2 ⟨h2, vs2, rfl, hst2, htail2, hlm2, hm2⟩
       rw [show sio.repr = h2.repr from congrArg FullHdrCfg.repr hcfg2,
         show sio.arena = h2.arena from congrArg FullHdrCfg.arena hcfg2,
         show sio.values = h2.values from congrArg FullHdrCfg.values hcfg2,
@@ -1044,11 +1116,12 @@ public theorem fs_pass2_wp (Γ : Env)
         show sio.watch_vec = h2.watch_vec from congrArg FullHdrCfg.watch_vec hcfg2,
         ← hcv2]
       exact fs_pass2_body_wp Γ hAddUnit hFind hWatchPush (hsc2 ▸ hnc_le) hci_le htk2_le htl_le
-        hst2 hlm2 hpairs2 hm2
-        (fun h' vs' tk' canP' anyP' ci' m' hcfg' hal' hci_lt hci1 htk' hst' hlm' hpairs' hm' =>
+        hst2 htail2 hlm2 hpairs2 hm2
+        (fun h' vs' tk' canP' anyP' ci' m' hcfg' hal' hci_lt hci1 htk' hst' htail' hlm' hpairs'
+          hm' =>
           ihc2 (h'.watch_stk, tk', canP', anyP', ci', ()) m'
             (by dsimp only at hci_lt hci1 ⊢; omega)
-            ⟨h', vs', rfl, hcfg'.trans hcfg2, hal'.trans hal2, by omega, htk', hst', hlm',
+            ⟨h', vs', rfl, hcfg'.trans hcfg2, hal'.trans hal2, by omega, htk', hst', htail', hlm',
               hpairs', hm'⟩)
         hpass2_ex hQ
 

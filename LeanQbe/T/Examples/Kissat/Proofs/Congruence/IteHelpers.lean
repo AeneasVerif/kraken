@@ -180,7 +180,7 @@ public theorem iteGateDef_of_condEq_neg {F_cur : List (List Nat)} {cv cond g t e
 
 public theorem congGateSeqOk_push_ite {maxA : Nat} {F_cur : List (List Nat)}
     {cv g : Nat} {scr scr' : List (BitVec 32)}
-    (hmaxA : 3 ≤ maxA) (hcv : 3 ≤ cv)
+    (hmaxA : 3 ≤ maxA) (hcv : 3 ≤ cv) (hcv_bd : 2 * cv < 0xFFFFFFFF)
     (_hlen : g + 5 ≤ scr'.length)
     (hpref : ∀ idx < g, scr'[idx]? = scr[idx]?)
     (hseq : CongGateSeqOk maxA F_cur cv scr g 0)
@@ -199,16 +199,19 @@ public theorem congGateSeqOk_push_ite {maxA : Nat} {F_cur : List (List Nat)}
   have htag : (536870915#32 >>> 28).toNat = 2 := by decide
   have hmnot : 536870915#32 &&& 134217728#32 = 0#32 := by decide
   have hat : CongGateAt maxA F_cur cv scr' (g + 5) g := by
-    refine ⟨lhs, 536870915#32, hs0, hs1, hlhs, ?_⟩
+    refine ⟨lhs, 536870915#32, 3, hs0, hs1, hlhs, ?_⟩
     dsimp only
     rw [harity, hstride, htag]
-    refine ⟨by omega, by omega, by omega, hmaxA, fun h => absurd hmnot h, ?_, ?_⟩
+    refine ⟨by omega, by omega, by omega, hmaxA, by omega, fun h => absurd hmnot h,
+      fun h => absurd h (by omega), ?_, fun _ => ⟨by omega, ?_⟩⟩
     · intro k hk
+      have hne : ∀ x : BitVec 32, x.toNat < 2 * cv → x ≠ 0xFFFFFFFF#32 := fun x hx h => by
+        rw [h] at hx; simp at hx; omega
       rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2) with rfl | rfl | rfl
-      · exact ⟨cond32, hs2, hcond⟩
-      · exact ⟨t32, hs3, ht⟩
-      · exact ⟨e32, hs4, he⟩
-    · refine Or.inr (Or.inr ⟨rfl, rfl, ?_⟩)
+      · exact ⟨cond32, hs2, hne cond32 hcond, hcond⟩
+      · exact ⟨t32, hs3, hne t32 ht, ht⟩
+      · exact ⟨e32, hs4, hne e32 he, he⟩
+    · refine Or.inr (Or.inr ⟨rfl, rfl, rfl, ?_⟩)
       rw [hs2, hs3, hs4, Option.getD_some, Option.getD_some, Option.getD_some]
       exact hite
   have htail : CongGateSeqOk maxA F_cur cv scr' (g + 5) g := by

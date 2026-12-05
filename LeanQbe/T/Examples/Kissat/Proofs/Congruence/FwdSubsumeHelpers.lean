@@ -181,7 +181,7 @@ public theorem fs_coreState_set_arr {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hun : ∀ b, b ≠ a → vs'.get b = vs.get b := fun b hb => ArrVals.get_set_ne vs hb xs
   have hlen' : ArrLensOk h congFwdSubsumeArrs vs' := cg_arrLensOk_set hst.arr_lens hlen
   have hne : ∀ b ∈ ([.values, .level, .reason, .trail, .trail_pos, .frame_trail,
-      .arena, .watch_vec, .watch_stk, .repr] : List ArrayFieldTag), b ≠ a := by
+      .arena, .watch_vec, .watch_stk, .repr, .glue_used] : List ArrayFieldTag), b ≠ a := by
     intro b hb he; subst he
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hna
     rcases hna with rfl | rfl | rfl | rfl | rfl <;> revert hb <;> decide
@@ -200,7 +200,10 @@ public theorem fs_coreState_set_arr {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hrepr' : CongReprInv F_cur (2 * h.cur_vars.toNat) vs'.repr := by
     change CongReprInv F_cur (2 * h.cur_vars.toNat) (vs'.get .repr)
     rw [hun .repr (hne .repr (by decide))]; exact hst.repr_inv
-  exact ⟨hlen', hcore', hst.hdr, hrefs', hrepr'⟩
+  have hgu' : vs'.glue_used[23]? = vs0.glue_used[23]? := by
+    rw [show vs'.glue_used = vs.glue_used from hun .glue_used (hne .glue_used (by decide))]
+    exact hst.glue_used23_eq
+  exact ⟨hlen', hcore', hst.hdr, hrefs', hrepr', hgu'⟩
 
 public theorem fs_coreState_set_repr {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -222,8 +225,11 @@ public theorem fs_coreState_set_repr {F0 : CNF Nat} {F_cur : List (List Nat)}
     rw [hun .arena (by decide)]; exact hst.arena_refs
   have hrep : vs'.get .repr = repr' := ArrVals.get_set_self vs .repr repr'
   change CongCoreState F0 F_cur congFwdSubsumeArrs h0 h vs0 vs'
+  have hgu' : vs'.glue_used[23]? = vs0.glue_used[23]? := by
+    rw [show vs'.glue_used = vs.glue_used from hun .glue_used (by decide)]
+    exact hst.glue_used23_eq
   exact ⟨hlen', hcore', hst.hdr, hrefs', by
-    change CongReprInv _ _ (vs'.get .repr); rw [hrep]; exact hrepr'⟩
+    change CongReprInv _ _ (vs'.get .repr); rw [hrep]; exact hrepr', hgu'⟩
 
 public theorem fs_coreState_set_inc {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -236,7 +242,7 @@ public theorem fs_coreState_set_inc {F0 : CNF Nat} {F_cur : List (List Nat)}
     rw [expectedArrLen_congr_hdr hhdr.cfg a]; exact hst.arr_lens a ha
   have hcore' := cg_congDenseCore_congr hst.core hhdr.cfg rfl rfl rfl rfl
     hst.core.cur_level_zero rfl rfl (fun _ => hu) rfl rfl rfl rfl rfl rfl rfl rfl rfl
-  exact ⟨hlen', hcore', hst.hdr.trans hhdr, hst.arena_refs, hst.repr_inv⟩
+  exact ⟨hlen', hcore', hst.hdr.trans hhdr, hst.arena_refs, hst.repr_inv, hst.glue_used23_eq⟩
 
 public theorem fs_coreState_markGarb {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -278,28 +284,154 @@ public theorem fs_coreState_markGarb {F0 : CNF Nat} {F_cur : List (List Nat)}
       dsimp only [expectedArrLen]; rw [List.length_set]; exact har_len
     have h1 := cg_arrLensOk_set hst.arr_lens (a := .arena) hxs_len
     intro a ha; rw [expectedArrLen_congr_hdr hhdr.cfg a]; exact h1 a ha
-  rcases hst.core.witness with ⟨hext, hinc, _, _, hcl_le, htl, htn, hvd, hvt, hvf, hlv_le, hdec,
-    hl_inh, hls, htp, hrsn, hft1, hft2, hft3, hr1, hr2⟩
   have hzero : ∀ i < h.trail_end.toNat,
       (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := fun i hi => by
-    have := hlv_le i hi; rw [hst.core.cur_level_zero] at this; exact Nat.le_zero.mp this
+    have := hst.core.witness.lvl_le i hi
+    rw [hst.core.cur_level_zero] at this; exact Nat.le_zero.mp this
   have hw' : CoreWitnessInv F0 F_cur h' vs' := by
     have hsrch' : arenaLargeSrchOk (arenaClauseRefs vs'.arena h'.arena_len.toNat) vs'.arena := by
       rw [show h'.arena_len = h.arena_len from rfl, har'_eq]
       exact arenaLargeSrchOk_markGarb (by have := hst.core.bounds.arena_len_le; omega)
         hst.core.witness.arena href hst.core.witness.srch_ok
-    refine ⟨hext, hinc, har_inv'', hwt', hcl_le, htl, htn, hvd, hvt, hvf, hlv_le, hdec,
-      hl_inh, hls, htp, hrsn, hft1, hft2, hft3, ?_, ?_, hsrch'⟩
-    · intro idx hi; dsimp only; intro hne
-      exact absurd (hrsn idx hi (hzero idx hi)) hne
-    · intro idx hi; dsimp only; intro hne _
-      exact absurd (hrsn idx hi (hzero idx hi)) hne
+    refine { hst.core.witness with
+      arena := har_inv''
+      watches := hwt'
+      reason_inv := fun idx hi => by
+        dsimp only; intro hne
+        have hnr := hst.core.witness.vals_level0_rsn_none _
+          (hst.core.witness.trail_lits_lt idx hi) (hst.core.witness.trail_vals_true idx hi)
+          (hzero idx hi)
+        exact absurd hnr hne
+      reason_lit_mem := fun idx hi => by
+        dsimp only; intro hne _
+        have hnr := hst.core.witness.vals_level0_rsn_none _
+          (hst.core.witness.trail_lits_lt idx hi) (hst.core.witness.trail_vals_true idx hi)
+          (hzero idx hi)
+        exact absurd hnr hne
+      srch_ok := hsrch' }
   have hb' := cg_denseHdrBounds_of_same hst.core.bounds hhdr.cfg rfl rfl rfl rfl rfl
   have hcore' : CongDenseCore F0 F_cur h' vs' :=
     ⟨hb', cg_congCapBounds_of_cfgEq hst.core.caps hhdr.cfg, hw', hnd', hst.core.cur_level_zero,
       hst.core.dense_nonzero⟩
   have hrepr' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr := hst.repr_inv
-  exact ⟨hlen', hcore', hst.hdr.trans hhdr, hrefs_eq.trans hst.arena_refs, hrepr'⟩
+  exact ⟨hlen', hcore', hst.hdr.trans hhdr, hrefs_eq.trans hst.arena_refs, hrepr',
+    hst.glue_used23_eq⟩
+
+public abbrev FwdArenaTail (h0 : FullHdr) (vs0 vs : ArrVals) : Prop :=
+  ∀ idx, h0.arena_len.toNat ≤ idx → vs.arena[idx]? = vs0.arena[idx]?
+
+public theorem fs_arenaTail_markGarb {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
+    (htail : FwdArenaTail h0 vs0 vs) (hal : h.arena_len = h0.arena_len)
+    (har : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena)
+    {cref : Nat} (href : cref ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
+    (hcr_len : cref < vs.arena.length) :
+    FwdArenaTail h0 vs0
+      (vs.set .arena (vs.arena.set cref ((vs.arena[cref]'hcr_len) ||| 0x00080000#32))) := by
+  intro idx hidx
+  have hwf := har.refs_wf cref href
+  have hlt : cref < h0.arena_len.toNat := by rw [← hal]; omega
+  change (vs.arena.set cref _)[idx]? = _
+  rw [List.getElem?_set_ne (by omega)]
+  exact htail idx hidx
+
+public theorem fs_coreState_swapLits {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h0 h : FullHdr} {vs0 vs : ArrVals}
+    (hst : CongCoreState F0 F_cur congFwdSubsumeArrs h0 h vs0 vs)
+    (htail : FwdArenaTail h0 vs0 vs)
+    {p sz a b : Nat} (href : p ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
+    (hsz : arenaClauseSize vs.arena p = sz) (ha : a < sz) (hb : b < sz)
+    (hpa : p + 3 + a < vs.arena.length) (hpb : p + 3 + b < vs.arena.length) :
+    let pa := p + 3 + a
+    let pb := p + 3 + b
+    let ar' := (vs.arena.set pa (vs.arena[pb]'hpb)).set pb (vs.arena[pa]'hpa)
+    let vs' := vs.set .arena ar'
+    CongCoreState F0 F_cur congFwdSubsumeArrs h0 h vs0 vs' ∧ FwdArenaTail h0 vs0 vs' := by
+  have hwf := hst.core.witness.arena.refs_wf p href
+  have har_le := hst.core.bounds.arena_len_le
+  have har_len : vs.arena.length = h.arena_cap.toNat := hst.arr_lens .arena (by decide)
+  intro pa pb ar' vs'
+  have hlen_ar' : ar'.length = vs.arena.length := by simp [ar']
+  have hout : ∀ i, i < p + 1 ∨ p + 3 + arenaClauseSize vs.arena p ≤ i →
+      ar'[i]? = vs.arena[i]? := fun i hi => by
+    dsimp only [ar', pa, pb]
+    rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+  have h2 : ar'[p + 2]? = vs.arena[p + 2]? := by
+    dsimp only [ar', pa, pb]
+    rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+  have hperm : (arenaClauseLits ar' p).Perm (arenaClauseLits vs.arena p) := by
+    unfold arenaClauseLits
+    have hsz' : arenaClauseSize ar' p = sz := by
+      unfold arenaClauseSize; rw [h2]; exact hsz
+    rw [hsz', hsz]
+    exact swapClauseLits_perm ha hb (by omega)
+  obtain ⟨har_inv', hpe⟩ := modifyClauseBody_preserves_arena (by omega) hlen_ar'
+    hst.core.witness.arena href hout h2 hperm
+  have hrefs_eq : arenaClauseRefs vs'.arena h.arena_len.toNat =
+      arenaClauseRefs vs.arena h.arena_len.toNat := hpe.1
+  have hnd' : ArenaVarsNodup h.arena_len.toNat vs'.arena := by
+    intro r hr hng
+    have hr0 : r ∈ arenaClauseRefs vs.arena h.arena_len.toNat := hpe.1 ▸ hr
+    have hm := hpe.2 r hr0
+    have hng0 : arenaClauseGarb vs.arena r = false := by rw [← hm.2.1]; exact hng
+    exact (hm.2.2.map (· / 2)).nodup_iff.mpr (hst.core.nodup r hr0 hng0)
+  have hwt' : ModeWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
+      h.dense_mode vs'.arena vs'.watch_vec vs'.watch_stk :=
+    modeWatchesInv_with_refs hst.core.witness.watches (fun r hr => hpe.1 ▸ hr)
+  have hsrch' : arenaLargeSrchOk (arenaClauseRefs vs'.arena h.arena_len.toNat) vs'.arena := by
+    intro r hr hng
+    have hr0 : r ∈ arenaClauseRefs vs.arena h.arena_len.toNat := hpe.1 ▸ hr
+    have hneq_hdr : ∀ k, k < 3 → ar'[r + k]? = vs.arena[r + k]? := fun k hk => by
+      by_cases hrp : r = p
+      · subst r; dsimp only [ar', pa, pb]
+        rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+      · rcases Nat.lt_or_gt_of_ne hrp with hlt | hgt
+        · have hd := arenaScanRefs_disjoint hr0 href hlt
+          have := (hst.core.witness.arena.refs_wf r hr0).2.2.1
+          exact hout (r + k) (Or.inl (by omega))
+        · have hd := arenaScanRefs_disjoint href hr0 hgt
+          exact hout (r + k) (Or.inr (by omega))
+    have h0 := hneq_hdr 0 (by omega)
+    have h1 := hneq_hdr 1 (by omega)
+    have h2' := hneq_hdr 2 (by omega)
+    simp only [Nat.add_zero] at h0
+    change ((ar'[r]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false at hng
+    rw [h0] at hng
+    change 2 ≤ (ar'[r + 1]?.getD 0#32).toNat ∧
+      (ar'[r + 1]?.getD 0#32).toNat < (ar'[r + 2]?.getD 0#32).toNat
+    rw [h1, h2']
+    exact hst.core.witness.srch_ok r hr0 hng
+  have hzero : ∀ i < h.trail_end.toNat,
+      (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := fun i hi => by
+    have := hst.core.witness.lvl_le i hi
+    rw [hst.core.cur_level_zero] at this; exact Nat.le_zero.mp this
+  have hw' : CoreWitnessInv F0 F_cur h vs' :=
+    { hst.core.witness with
+      arena := har_inv'
+      watches := hwt'
+      reason_inv := fun idx hi => by
+        dsimp only; intro hne
+        have hnr := hst.core.witness.vals_level0_rsn_none _
+          (hst.core.witness.trail_lits_lt idx hi) (hst.core.witness.trail_vals_true idx hi)
+          (hzero idx hi)
+        exact absurd hnr hne
+      reason_lit_mem := fun idx hi => by
+        dsimp only; intro hne _
+        have hnr := hst.core.witness.vals_level0_rsn_none _
+          (hst.core.witness.trail_lits_lt idx hi) (hst.core.witness.trail_vals_true idx hi)
+          (hzero idx hi)
+        exact absurd hnr hne
+      srch_ok := hsrch' }
+  have hlen' : ArrLensOk h congFwdSubsumeArrs vs' :=
+    cg_arrLensOk_set hst.arr_lens (a := .arena) (hlen_ar'.trans har_len)
+  have hcore' : CongDenseCore F0 F_cur h vs' :=
+    ⟨hst.core.bounds, hst.core.caps, hw', hnd', hst.core.cur_level_zero, hst.core.dense_nonzero⟩
+  have htail' : FwdArenaTail h0 vs0 vs' := fun idx hidx => by
+    have hal : h.arena_len = h0.arena_len := hst.hdr.arena_len
+    change ar'[idx]? = _
+    rw [hout idx (Or.inr (by rw [← hal] at hidx; omega))]
+    exact htail idx hidx
+  exact ⟨⟨hlen', hcore', hst.hdr, hrefs_eq.trans hst.arena_refs, hst.repr_inv,
+    hst.glue_used23_eq⟩, htail'⟩
 
 public theorem fs_coreState_of_pushWatch {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -350,11 +482,6 @@ public theorem fs_coreState_of_pushWatch {F0 : CNF Nat} {F_cur : List (List Nat)
       exact ⟨h1, Or.inr rfl, h2, h3, h4, fun _ => h5⟩)
     (fun hf hl => by rw [hwv', hws']; exact hno hf hl)
     (fun _ h1 => by cases h1) (fun _ _ => ⟨hocc.1, hocc.2.1, hocc.2.2.1, fun _ => hocc.2.2.2⟩)
-  rcases hst.core.witness with ⟨hext, hinc, har_inv, _, hcl_le, htl, htn, hvd, hvt, hvf,
-    hlv_le, hdec, hl_inh, hls, htp, hrsn, hft1, hft2, hft3, hr1, hr2, hsrch⟩
-  have hzero : ∀ i < h.trail_end.toNat,
-      (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := fun i hi => by
-    have := hlv_le i hi; rw [hst.core.cur_level_zero] at this; exact Nat.le_zero.mp this
   have htr : vs'.trail = vs.trail := hne_wp .trail (by decide)
   have hva : vs'.values = vs.values := hne_wp .values (by decide)
   have hlv : vs'.level = vs.level := hne_wp .level (by decide)
@@ -362,11 +489,31 @@ public theorem fs_coreState_of_pushWatch {F0 : CNF Nat} {F_cur : List (List Nat)
   have htp_e : vs'.trail_pos = vs.trail_pos := hne_wp .trail_pos (by decide)
   have hft_e : vs'.frame_trail = vs.frame_trail := hne_wp .frame_trail (by decide)
   have hrp_e : vs'.repr = vs.repr := hne_wp .repr (by decide)
-  have hw' : CoreWitnessInv F0 F_cur h' vs' := by
-    refine ⟨hext, hinc, by rw [har']; exact har_inv,
-      by rw [← har'] at hmw'; exact hmw', hcl_le, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-      ?_, ?_, ?_, ?_, ?_, by rw [har']; exact hsrch⟩
-    all_goals try simpa only [htr, hva, hlv, hrs, htp_e, hft_e]
+  have hw' : CoreWitnessInv F0 F_cur h' vs' :=
+    { ext_sound := hst.core.witness.ext_sound
+      inconsistent_sound := hst.core.witness.inconsistent_sound
+      arena := by rw [har']; exact hst.core.witness.arena
+      watches := by rw [← har'] at hmw'; exact hmw'
+      cur_level_le := hst.core.witness.cur_level_le
+      trail_lits_lt := by rw [htr]; exact hst.core.witness.trail_lits_lt
+      trail_vars_nodup := by rw [htr]; exact hst.core.witness.trail_vars_nodup
+      vals_domain := by rw [hva]; exact hst.core.witness.vals_domain
+      vals_neg_iff := by rw [hva]; exact hst.core.witness.vals_neg_iff
+      trail_vals_true := by rw [hva, htr]; exact hst.core.witness.trail_vals_true
+      vals_pos_on_trail := by rw [hva, hlv, htr]; exact hst.core.witness.vals_pos_on_trail
+      vals_lvl_le := by rw [hva, hlv]; exact hst.core.witness.vals_lvl_le
+      dec_earliest := by rw [hlv, htr, hrs]; exact hst.core.witness.dec_earliest
+      levels_inhabited := by rw [hlv, htr]; exact hst.core.witness.levels_inhabited
+      vals_level0_sound := by rw [hva, hlv]; exact hst.core.witness.vals_level0_sound
+      trail_pos_inv := by rw [htp_e, htr]; exact hst.core.witness.trail_pos_inv
+      vals_level0_rsn_none := by rw [hva, hlv, hrs]; exact hst.core.witness.vals_level0_rsn_none
+      frame_trail_lt := by rw [hft_e]; exact hst.core.witness.frame_trail_lt
+      frame_trail_mono := by rw [hft_e]; exact hst.core.witness.frame_trail_mono
+      frame_trail_before_lt := by
+        rw [hft_e, hlv, htr]; exact hst.core.witness.frame_trail_before_lt
+      reason_inv := by rw [htr, hrs, hlv, hva, har']; exact hst.core.witness.reason_inv
+      reason_lit_mem := by rw [htr, hrs, har']; exact hst.core.witness.reason_lit_mem
+      srch_ok := by rw [har']; exact hst.core.witness.srch_ok }
   have hcore'' : CongDenseCore F0 F_cur h' vs' :=
     { bounds :=
         { max_vars_lt := hwb'.max_vars_lt
@@ -387,7 +534,10 @@ public theorem fs_coreState_of_pushWatch {F0 : CNF Nat} {F_cur : List (List Nat)
     rw [har']; exact hst.arena_refs
   have hrepr' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr := by
     rw [hrp_e]; exact hst.repr_inv
-  exact ⟨hlen', hcore'', hst.hdr.trans hhdr, hrefs', hrepr'⟩
+  have hgu' : vs'.glue_used[23]? = vs0.glue_used[23]? := by
+    rw [show vs'.glue_used = vs.glue_used from hne_wp .glue_used (by decide)]
+    exact hst.glue_used23_eq
+  exact ⟨hlen', hcore'', hst.hdr.trans hhdr, hrefs', hrepr', hgu'⟩
 
 public theorem fs_coreState_shrink_slice {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -518,18 +668,8 @@ public theorem fs_coreState_shrink_slice {F0 : CNF Nat} {F_cur : List (List Nat)
     unfold ModeWatchesInv
     simp only [hst.core.dense_nonzero, ↓reduceIte]
     exact hdw'
-  rcases hst.core.witness with ⟨hext, hinc, har_inv, _, hcl_le, htl, htn, hvd, hvt, hvf,
-    hlv_le, hdec, hl_inh, hls, htp, hrsn, hft1, hft2, hft3, hr1, hr2, hsrch⟩
-  have hzero : ∀ i < h.trail_end.toNat,
-      (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := fun i hi => by
-    have := hlv_le i hi; rw [hst.core.cur_level_zero] at this; exact Nat.le_zero.mp this
-  have hw' : CoreWitnessInv F0 F_cur h' vs' := by
-    refine ⟨hext, hinc, har_inv, hwt', hcl_le, htl, htn, hvd, hvt, hvf, hlv_le, hdec,
-      hl_inh, hls, htp, hrsn, hft1, hft2, hft3, ?_, ?_, hsrch⟩
-    · intro idx hi; dsimp only; intro hne
-      exact absurd (hrsn idx hi (hzero idx hi)) hne
-    · intro idx hi; dsimp only; intro hne _
-      exact absurd (hrsn idx hi (hzero idx hi)) hne
+  have hw' : CoreWitnessInv F0 F_cur h' vs' :=
+    { hst.core.witness with watches := hwt' }
   have hcore' : CongDenseCore F0 F_cur h' vs' :=
     ⟨cg_denseHdrBounds_of_same hst.core.bounds hhdr.cfg rfl rfl rfl rfl rfl,
      cg_congCapBounds_of_cfgEq hst.core.caps hhdr.cfg, hw', hst.core.nodup,
@@ -537,7 +677,7 @@ public theorem fs_coreState_shrink_slice {F0 : CNF Nat} {F_cur : List (List Nat)
   have hrefs' : arenaClauseRefs vs'.arena h'.arena_len.toNat =
       arenaClauseRefs vs0.arena h0.arena_len.toNat := hst.arena_refs
   have hrepr' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr := hst.repr_inv
-  exact ⟨hlen', hcore', hst.hdr.trans hhdr, hrefs', hrepr'⟩
+  exact ⟨hlen', hcore', hst.hdr.trans hhdr, hrefs', hrepr', hst.glue_used23_eq⟩
 
 /-! ## 3. BitVec, Mark-Invariant & Clause-Reduction Semantics Helpers -/
 

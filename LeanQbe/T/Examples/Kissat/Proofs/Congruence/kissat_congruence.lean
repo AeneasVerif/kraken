@@ -7,13 +7,18 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_find
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_binaries
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_find_units_equivs
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_gates
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_ites
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_find_units_equivs
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_worklist
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_worklist_extract
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_worklist_merge
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_forward_subsume
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_cong_save_clear_bins
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_cong_restore_bins
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
+public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_binary_watches
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
@@ -23,6 +28,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CoreHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CongTopHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CongTopAttach
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CongTopWorklist
+public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CongTopBinRebuild
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc
@@ -55,6 +61,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Src.Congruence
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
+open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
@@ -83,14 +90,6 @@ private theorem cg_gcap_bounds (scr_cap : BitVec 64) (hsc_ge : 256 ≤ scr_cap.t
 
 private theorem cg_bv64_shl_nat1_top (x : BitVec 64) : (x <<< (1 : Nat)) = x <<< 1#64 := by
   apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_shiftLeft]
-
-private theorem cg_coreState_rebase {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {big : List ArrayFieldTag} {h0 ha hb : FullHdr} {vs0 vsa vsb : ArrVals}
-    (ha_st : CongCoreState F0 F_cur big h0 ha vs0 vsa)
-    (hb_st : CongCoreState F0 F_cur big ha hb vsa vsb) :
-    CongCoreState F0 F_cur big h0 hb vs0 vsb :=
-  ⟨hb_st.arr_lens, hb_st.core, ha_st.hdr.trans hb_st.hdr,
-    hb_st.arena_refs.trans ha_st.arena_refs, hb_st.repr_inv⟩
 
 private theorem cg_dense_prop_core (Γ : Env)
     (hDenseProp : Γ.Has "kissat_dense_propagate" densePropagateSpec)
@@ -193,24 +192,36 @@ private theorem cg_dense_prop_step (Γ : Env)
       ftactic =>
         exact cg_dense_prop_core Γ hDenseProp (.var false) (Or.inr rfl) hst hlm hm hJ
 
-private def cg_post_wkl_expr {V : Ty → Type} {L : List Ty → Type}
-    (hp tick_lim g_len g_cap pScr nlits d0 cv1 pTmk : V i64) (p14 : V .bool) :
-    Expr V L [i64] :=
-  .group (sig := [[i64, .bool]]) (fun _Jw => .cons (fun pw =>
+/-! ## V2 Post-Attach Pipeline (`dp1 → find_units_equivs → dp2 → worklist_merge → flush → tail`) -/
+
+private def cg_mid_s4_expr {V : Ty → Type} {L : List Ty → Type}
+    (hp tick_lim g_len ctrl_off nlits cv pRepr pTmk pVals : V i64)
+    (e3 has_wl : V .bool) : Expr V L [i64] :=
+  .group (sig := [[.bool]]) (fun _Js => .cons (fun p37 =>
     .let_ ⟨.add i64, (.var hp, (.imm 104, ()))⟩ fun aw1 =>
     .load i64 (.var aw1.1) fun wvec =>
     .let_ ⟨.add i64, (.var hp, (.imm 120, ()))⟩ fun aw2 =>
     .load i64 (.var aw2.1) fun wstk =>
     cg_flush_defrag_expr hp nlits wvec wstk
-      (cg_tail_expr hp tick_lim cv1 pTmk pw.2.1)) .nil)
-  fun Jw => cg_worklist_setup_expr Jw.1 hp tick_lim g_len g_cap pScr nlits d0 p14
+      (cg_tail_v2_expr hp tick_lim cv pRepr pTmk pVals p37.1)) .nil)
+  fun Js =>
+  .jnz (.var e3) (.jump Js.1 (.var e3, ()))
+    (.jnz (.var has_wl)
+      (.group (sig := [[.bool]]) (fun _Jm => .cons (fun pm =>
+         .jump Js.1 (.var pm.1, ())) .nil)
+       fun Jm =>
+       .call (as := [i64, i64, i64, i64]) (bs := [i64]) "kissat_congruence_worklist_merge"
+         (.var hp, (.var g_len, (.var ctrl_off, (.var tick_lim, ())))) fun r =>
+       .let_ ⟨.cmp .eq i64 .bool rfl, (.var r.1, (.imm 20, ()))⟩ fun cr =>
+       .jnz (.var cr.1) (.jump Jm.1 (.imm true, ())) (.jump Jm.1 (.var e3, ())))
+      (.jump Js.1 (.var e3, ())))
 
 private def cg_mid_s3_expr {V : Ty → Type} {L : List Ty → Type}
-    (hp tick_lim g_len g_cap pScr nlits d0 cv1 pTmk : V i64) (p13 : V .bool) :
-    Expr V L [i64] :=
-  .group (sig := [[.bool]]) (fun _Js => .cons (fun p14 =>
-    cg_post_wkl_expr hp tick_lim g_len g_cap pScr nlits d0 cv1 pTmk p14.1) .nil)
-  fun Js => .jnz (.var p13) (.jump Js.1 (.var p13, ()))
+    (hp tick_lim g_len ctrl_off nlits cv pRepr pTmk pVals : V i64)
+    (e2 has_wl : V .bool) : Expr V L [i64] :=
+  .group (sig := [[.bool]]) (fun _Js => .cons (fun p36 =>
+    cg_mid_s4_expr hp tick_lim g_len ctrl_off nlits cv pRepr pTmk pVals p36.1 has_wl) .nil)
+  fun Js => .jnz (.var e2) (.jump Js.1 (.var e2, ()))
     (.let_ ⟨.add i64, (.var hp, (.imm 152, ()))⟩ fun p1 =>
      .load i64 (.var p1.1) fun l1 =>
      .let_ ⟨.add i64, (.var hp, (.imm 144, ()))⟩ fun p2 =>
@@ -218,72 +229,67 @@ private def cg_mid_s3_expr {V : Ty → Type} {L : List Ty → Type}
      .let_ ⟨.cmp .ult i64 .bool rfl, (.var l1, (.var l2, ()))⟩ fun pc =>
      .jnz (.var pc.1)
        (.call (as := [i64]) (bs := [.bool]) "kissat_dense_propagate" (.var hp, ()) fun pr =>
-        .jnz (.var pr.1) (.jump Js.1 (.var p13, ())) (.jump Js.1 (.imm true, ())))
-       (.jump Js.1 (.var p13, ())))
+        .jnz (.var pr.1) (.jump Js.1 (.var e2, ())) (.jump Js.1 (.imm true, ())))
+       (.jump Js.1 (.var e2, ())))
 
 private def cg_mid_s2_expr {V : Ty → Type} {L : List Ty → Type}
-    (hp tick_lim g_len g_cap pScr nlits d0 cv1 pTmk : V i64) (p12 : V .bool) :
-    Expr V L [i64] :=
-  .group (sig := [[.bool]]) (fun _Js => .cons (fun p13 =>
-    cg_mid_s3_expr hp tick_lim g_len g_cap pScr nlits d0 cv1 pTmk p13.1) .nil)
-  fun Js => .jnz (.var p12) (.jump Js.1 (.var p12, ()))
-    (.call (as := [i64]) (bs := [i64]) "kissat_congruence_find_units_equivs"
-       (.var hp, ()) fun r =>
+    (hp tick_lim g_len ctrl_off nlits cv pRepr pTmk pVals : V i64)
+    (e1 has_wl : V .bool) : Expr V L [i64] :=
+  .group (sig := [[.bool]]) (fun _Js => .cons (fun p35 =>
+    cg_mid_s3_expr hp tick_lim g_len ctrl_off nlits cv pRepr pTmk pVals p35.1 has_wl) .nil)
+  fun Js => .jnz (.var e1) (.jump Js.1 (.var e1, ()))
+    (.call (as := [i64, i64]) (bs := [i64]) "kissat_congruence_find_units_equivs"
+       (.var hp, (.var ctrl_off, ())) fun r =>
      .let_ ⟨.cmp .eq i64 .bool rfl, (.var r.1, (.imm 20, ()))⟩ fun cr =>
-     .jnz (.var cr.1) (.jump Js.1 (.imm true, ())) (.jump Js.1 (.var p12, ())))
+     .jnz (.var cr.1) (.jump Js.1 (.imm true, ())) (.jump Js.1 (.var e1, ())))
 
 private def cg_mid_expr {V : Ty → Type} {L : List Ty → Type}
-    (hp tick_lim g_len g_cap pScr nlits d0 cv1 pTmk : V i64) : Expr V L [i64] :=
-  .group (sig := [[.bool]]) (fun _Js => .cons (fun p12 =>
-    cg_mid_s2_expr hp tick_lim g_len g_cap pScr nlits d0 cv1 pTmk p12.1) .nil)
-  fun Js =>
-  .let_ ⟨.add i64, (.var hp, (.imm 152, ()))⟩ fun p1 =>
-  .load i64 (.var p1.1) fun l1 =>
-  .let_ ⟨.add i64, (.var hp, (.imm 144, ()))⟩ fun p2 =>
-  .load i64 (.var p2.1) fun l2 =>
-  .let_ ⟨.cmp .ult i64 .bool rfl, (.var l1, (.var l2, ()))⟩ fun pc =>
-  .jnz (.var pc.1)
-    (.call (as := [i64]) (bs := [.bool]) "kissat_dense_propagate" (.var hp, ()) fun pr =>
-     .jnz (.var pr.1) (.jump Js.1 (.imm false, ())) (.jump Js.1 (.imm true, ())))
-    (.jump Js.1 (.imm false, ()))
+    (hp tick_lim g_len ctrl_off nlits cv pRepr pTmk pVals : V i64)
+    (e0 has_wl : V .bool) : Expr V L [i64] :=
+  .group (sig := [[.bool]]) (fun _Js => .cons (fun p34 =>
+    cg_mid_s2_expr hp tick_lim g_len ctrl_off nlits cv pRepr pTmk pVals p34.1 has_wl) .nil)
+  fun Js => .jnz (.var e0) (.jump Js.1 (.var e0, ()))
+    (.let_ ⟨.add i64, (.var hp, (.imm 152, ()))⟩ fun p1 =>
+     .load i64 (.var p1.1) fun l1 =>
+     .let_ ⟨.add i64, (.var hp, (.imm 144, ()))⟩ fun p2 =>
+     .load i64 (.var p2.1) fun l2 =>
+     .let_ ⟨.cmp .ult i64 .bool rfl, (.var l1, (.var l2, ()))⟩ fun pc =>
+     .jnz (.var pc.1)
+       (.call (as := [i64]) (bs := [.bool]) "kissat_dense_propagate" (.var hp, ()) fun pr =>
+        .jnz (.var pr.1) (.jump Js.1 (.var e0, ())) (.jump Js.1 (.imm true, ())))
+       (.jump Js.1 (.var e0, ())))
 
-private theorem cg_post_wkl_wp (Γ : Env)
-    (hWkl : Γ.Has "kissat_congruence_worklist" congWorklistSpec)
+private theorem cg_mid_s4_wp (Γ : Env)
+    (hFind : Γ.Has "kissat_congruence_find" congFindSpec)
+    (hSave : Γ.Has "kissat_cong_save_clear_bins" congSaveClearBinsSpec)
+    (hRestore : Γ.Has "kissat_cong_restore_bins" congRestoreBinsSpec)
+    (hWorkMrg : Γ.Has "kissat_congruence_worklist_merge" congWorklistMergeSpec)
     (hFwd : Γ.Has "kissat_congruence_forward_subsume" congFwdSubsumeSpec)
     (hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec)
-    {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h1 h3 h6 : FullHdr} {vs0 vs3 vs6 : ArrVals}
+    (hFlush : Γ.Has "kissat_flush_binary_watches" flushBinaryWatchesSpec)
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h6 : FullHdr} {vs0 vs6 : ArrVals}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m6 : Mem 64}
-    {hp tick_lim g_len g_cap nlits d0 : BitVec 64} {e3 : Bool}
-    (hscr_6 : 256 ≤ h6.scratch_cap.toNat)
-    (hg_cap6 : g_cap.toNat ≤ 3 * h6.scratch_cap.toNat / 8)
-    (hg_cap67 : g_cap.toNat ≤ 67108863)
-    (hnlits0 : nlits.toNat = 2 * h3.cur_vars.toNat)
+    {hp tick_lim g_len ctrl_off nlits : BitVec 64} {e3 has_wl : Bool}
     (hnlits6 : nlits.toNat = 2 * h6.cur_vars.toNat)
-    (hcv10 : h1.cur_vars = h0.cur_vars)
-    (htmk10 : h1.tarjan_mark = h0.tarjan_mark)
-    (hst3 : CongCoreState F0 F_cur congAllArrs h0 h3 vs0 vs3)
     (hst6 : CongCoreState F0 F_cur congAllArrs h0 h6 vs0 vs6)
     (hlm6 : CongLitMarksClear h6.max_vars.toNat vs6.lit_mark)
-    (hgates6 : CongGateSeqOk congAndArityMax F_cur h6.cur_vars.toNat vs6.scratch_buf
-      g_len.toNat 0)
+    (hwl6 : CgWlState F_cur g_len ctrl_off has_wl h6 vs6)
     (huns3 : e3 = true → F0.Unsat)
     (hm6 : (Eq (h6.At hp) ⋆ ArrSet h6 congAllArrs vs6 ⋆ R) m6)
     (hQ : ∀ r h' vs' m', CongCoreState F0 F_cur congAllArrs h0 h' vs0 vs' →
       CongLitMarksClear h'.max_vars.toNat vs'.lit_mark →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (Eq (h'.At hp) ⋆ ArrSet h' congAllArrs vs' ⋆ R) m' → Q (r, ()) m') :
-    wp Γ Q X (cg_post_wkl_expr hp tick_lim g_len g_cap h6.scratch_buf nlits d0 h1.cur_vars
-      h1.tarjan_mark e3) m6 := by
-  unfold cg_post_wkl_expr
-  refine wp_join_group (ts := [i64, .bool])
-    (fun (d, e4, ()) m7 => ∃ h7 vs7,
-      CongCoreState F0 F_cur congAllArrs h0 h7 vs0 vs7 ∧
-      CongLitMarksClear h7.max_vars.toNat vs7.lit_mark ∧
-      (e4 = true → F0.Unsat) ∧
+    wp Γ Q X (cg_mid_s4_expr hp tick_lim g_len ctrl_off nlits h0.cur_vars h0.repr h0.tarjan_mark
+      h0.values e3 has_wl) m6 := by
+  unfold cg_mid_s4_expr
+  refine wp_join_group (ts := [.bool])
+    (fun (e4, ()) m7 => ∃ h7 vs7, CongCoreState F0 F_cur congAllArrs h0 h7 vs0 vs7 ∧
+      CongLitMarksClear h7.max_vars.toNat vs7.lit_mark ∧ (e4 = true → F0.Unsat) ∧
       (Eq (h7.At hp) ⋆ ArrSet h7 congAllArrs vs7 ⋆ R) m7)
-    (fun _ ⟨d, e4, ⟨⟩⟩ m7 ⟨h7, vs7, hst7, hlm7, huns4, hm7⟩ => by
+    (fun _ ⟨e4, ⟨⟩⟩ m7 ⟨h7, vs7, hst7, hlm7, huns4, hm7⟩ => by
       have hnlits7 : nlits.toNat = 2 * h7.cur_vars.toNat := by
-        rw [hst7.hdr.cur_vars, ← hst3.hdr.cur_vars]; exact hnlits0
+        rw [hst7.hdr.cur_vars, ← hst6.hdr.cur_vars]; exact hnlits6
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -295,115 +301,163 @@ private theorem cg_post_wkl_wp (Γ : Env)
               (congrArg FullHdrCfg.max_vars hstd.hdr.cfg).trans
                 (congrArg FullHdrCfg.max_vars hst7.hdr.cfg).symm]
             exact hlm7
-          rw [htmk10]
-          exact cg_tail_wp Γ hFwd hcv10 hstd hlmd huns4 hmd hQ)
-    fun Jw hJw => cg_worklist_setup_wp Γ hWkl hscr_6 hg_cap6 hg_cap67 hnlits6
-      hst6 hlm6 hgates6 huns3 hm6 fun d e4 hb vsb mb hstb hlmb hunsb hmb =>
-        hJw (d, e4, ()) mb ⟨hb, vsb, hstb, hlmb, hunsb, hmb⟩
+          exact cg_tail_v2_wp Γ hFind hSave hRestore hFwd hFlush hstd hlmd huns4 hmd hQ)
+    fun Js hJs => by
+      by_cases he3 : e3 = true
+      · subst he3; sym => fsteps_nogrp; ftactic => exact ⟨h6, vs6, hst6, hlm6, huns3, hm6⟩
+      · have he3f : e3 = false := Bool.eq_false_iff.mpr he3; subst he3f
+        by_cases hwl : has_wl = true
+        · subst hwl
+          simp only [CgWlState, ↓reduceIte] at hwl6
+          obtain ⟨hgl0, hgl_co, occ_bkt, bkt_off, tail_off, inq_off, q_off, ht_off, ht_sz,
+            hseq, hlay, hht, hocc⟩ := hwl6
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              refine wp_join_group (ts := [.bool])
+                (fun (em, ()) m7 => ∃ h7 vs7, CongCoreState F0 F_cur congAllArrs h0 h7 vs0 vs7 ∧
+                  CongLitMarksClear h7.max_vars.toNat vs7.lit_mark ∧ (em = true → F0.Unsat) ∧
+                  (Eq (h7.At hp) ⋆ ArrSet h7 congAllArrs vs7 ⋆ R) m7)
+                (fun _ (em, ()) m7 h => hJs (em, ()) m7 h)
+                fun Jm hJm => by
+                  have hm_wm : (Eq (h6.At hp) ⋆ ArrSet h6 congEvalGateArrs vs6 ⋆
+                      (ArrSet h6 (congAllArrs.filter (· ∉ congEvalGateArrs)) vs6 ⋆ R)) m6 := by
+                    rw [cg_carve_worklist] at hm6; framecalc
+                  c0_hcall hWorkMrg
+                  refine ⟨F0, F_cur, h6, vs6, occ_bkt, bkt_off, tail_off, inq_off, q_off,
+                    ht_off, ht_sz,
+                    ArrSet h6 (congAllArrs.filter (· ∉ congEvalGateArrs)) vs6 ⋆ R,
+                    (fun _ ha => hst6.arr_lens _ (congEvalGateArrs_sub_all ha)),
+                    hst6.core, hlm6, hst6.repr_inv, hgl0, hgl_co, hseq, hlay, hht, hocc, hm_wm,
+                    fun r7 h7 vs7 m7 hcfg7 hlen7 hcore7 hlm7 hcv7 hfl7 hal7 htmp7 hmc7 hext7
+                      hdel7 hd7 hrefs7 hrepr7 hr7 huns7 hgu7 hm7 => ?_⟩
+                  let vs_m := cgOverlay congEvalGateArrs vs7 vs6
+                  have hst7 := cg_coreState_of_sub_cong hst6
+                    ⟨hcfg7, hcv7, hfl7, hal7, htmp7, hmc7, hext7, hdel7, hd7⟩
+                    hlen7 hcore7 hrefs7 hrepr7 (fun _ => hgu7)
+                    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+                    (by decide) (by decide) (by decide) (by decide)
+                  have hlm7' : CongLitMarksClear h7.max_vars.toNat vs_m.lit_mark := by
+                    change CongLitMarksClear h7.max_vars.toNat (vs_m.get .lit_mark)
+                    rw [cgOverlay_mem (sub := congEvalGateArrs) (a := .lit_mark) (by decide)]
+                    exact hlm7
+                  have hm7_all : (Eq (h7.At hp) ⋆ ArrSet h7 congAllArrs vs_m ⋆ R) m7 := by
+                    rw [cgOverlay_arrSet congEvalGateArrs_sub_all congAllArrs_nodup (by decide)]
+                    have hre : ArrSet h7 (congAllArrs.filter (· ∉ congEvalGateArrs)) vs6 =
+                        ArrSet h6 (congAllArrs.filter (· ∉ congEvalGateArrs)) vs6 :=
+                      (ArrSet.congr_hdr hcfg7).symm
+                    rw [hre]; framecalc
+                  by_cases hr20 : r7 = 20#64
+                  · subst hr20; sym => fsteps_nogrp; ftactic =>
+                      exact ⟨h7, vs_m, hst7, hlm7', fun _ => huns7 rfl, hm7_all⟩
+                  · sym => fsteps_nogrp; ftactic =>
+                      exact ⟨h7, vs_m, hst7, hlm7', (fun h => by cases h), hm7_all⟩
+        · have hwlf : has_wl = false := Bool.eq_false_iff.mpr hwl; subst hwlf
+          sym => fsteps_nogrp; ftactic => exact ⟨h6, vs6, hst6, hlm6, huns3, hm6⟩
 
 private theorem cg_mid_s3_wp (Γ : Env)
-    (hWkl : Γ.Has "kissat_congruence_worklist" congWorklistSpec)
+    (hFind : Γ.Has "kissat_congruence_find" congFindSpec)
+    (hSave : Γ.Has "kissat_cong_save_clear_bins" congSaveClearBinsSpec)
+    (hRestore : Γ.Has "kissat_cong_restore_bins" congRestoreBinsSpec)
+    (hWorkMrg : Γ.Has "kissat_congruence_worklist_merge" congWorklistMergeSpec)
     (hFwd : Γ.Has "kissat_congruence_forward_subsume" congFwdSubsumeSpec)
     (hDenseProp : Γ.Has "kissat_dense_propagate" densePropagateSpec)
     (hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec)
-    {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h1 h3 h5 : FullHdr} {vs0 vs3 vs5 : ArrVals}
+    (hFlush : Γ.Has "kissat_flush_binary_watches" flushBinaryWatchesSpec)
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h5 : FullHdr} {vs0 vs5 : ArrVals}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m5 : Mem 64}
-    {hp tick_lim g_len g_cap nlits d0 : BitVec 64} {e2 : Bool}
-    (hscr_ge : 256 ≤ h3.scratch_cap.toNat)
-    (hg_cap : g_cap.toNat ≤ 3 * h3.scratch_cap.toNat / 8)
-    (hg_cap67 : g_cap.toNat ≤ 67108863)
-    (hnlits0 : nlits.toNat = 2 * h3.cur_vars.toNat)
-    (hcv10 : h1.cur_vars = h0.cur_vars)
-    (htmk10 : h1.tarjan_mark = h0.tarjan_mark)
-    (hst3 : CongCoreState F0 F_cur congAllArrs h0 h3 vs0 vs3)
-    (hgates3 : CongGateSeqOk congAndArityMax F_cur h3.cur_vars.toNat vs3.scratch_buf
-      g_len.toNat 0)
+    {hp tick_lim g_len ctrl_off nlits : BitVec 64} {e2 has_wl : Bool}
+    (hnlits5 : nlits.toNat = 2 * h5.cur_vars.toNat)
     (hst5 : CongCoreState F0 F_cur congAllArrs h0 h5 vs0 vs5)
     (hlm5 : CongLitMarksClear h5.max_vars.toNat vs5.lit_mark)
-    (hscr5 : vs5.scratch_buf = vs3.scratch_buf)
+    (hwl5 : CgWlState F_cur g_len ctrl_off has_wl h5 vs5)
     (huns2 : e2 = true → F0.Unsat)
     (hm5 : (Eq (h5.At hp) ⋆ ArrSet h5 congAllArrs vs5 ⋆ R) m5)
     (hQ : ∀ r h' vs' m', CongCoreState F0 F_cur congAllArrs h0 h' vs0 vs' →
       CongLitMarksClear h'.max_vars.toNat vs'.lit_mark →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (Eq (h'.At hp) ⋆ ArrSet h' congAllArrs vs' ⋆ R) m' → Q (r, ()) m') :
-    wp Γ Q X (cg_mid_s3_expr hp tick_lim g_len g_cap h3.scratch_buf nlits d0 h1.cur_vars
-      h1.tarjan_mark e2) m5 := by
+    wp Γ Q X (cg_mid_s3_expr hp tick_lim g_len ctrl_off nlits h0.cur_vars h0.repr h0.tarjan_mark
+      h0.values e2 has_wl) m5 := by
   unfold cg_mid_s3_expr
   refine wp_join_group (ts := [.bool])
-    (fun (e3, ()) m6 => ∃ h6 vs6,
-      CongCoreState F0 F_cur congAllArrs h0 h6 vs0 vs6 ∧
+    (fun (e3, ()) m6 => ∃ h6 vs6, CongCoreState F0 F_cur congAllArrs h0 h6 vs0 vs6 ∧
       CongLitMarksClear h6.max_vars.toNat vs6.lit_mark ∧
-      vs6.scratch_buf = vs3.scratch_buf ∧ (e3 = true → F0.Unsat) ∧
+      CgWlState F_cur g_len ctrl_off has_wl h6 vs6 ∧ (e3 = true → F0.Unsat) ∧
       (Eq (h6.At hp) ⋆ ArrSet h6 congAllArrs vs6 ⋆ R) m6)
-    (fun _ ⟨e3, ⟨⟩⟩ m6 ⟨h6, vs6, hst6, hlm6, hscr6, huns3, hm6⟩ => by
-      have hsc_e6 : h6.cfg.scratch_cap = h3.cfg.scratch_cap :=
-        (congrArg FullHdrCfg.scratch_cap hst6.hdr.cfg).trans
-          (congrArg FullHdrCfg.scratch_cap hst3.hdr.cfg).symm
-      have hscr_6 : 256 ≤ h6.scratch_cap.toNat := by
-        change 256 ≤ h6.cfg.scratch_cap.toNat; rw [hsc_e6]; exact hscr_ge
-      have hg_cap6 : g_cap.toNat ≤ 3 * h6.scratch_cap.toNat / 8 := by
-        change g_cap.toNat ≤ 3 * h6.cfg.scratch_cap.toNat / 8; rw [hsc_e6]; exact hg_cap
+    (fun _ ⟨e3, ⟨⟩⟩ m6 ⟨h6, vs6, hst6, hlm6, hwl6, huns3, hm6⟩ => by
       have hnlits6 : nlits.toNat = 2 * h6.cur_vars.toNat := by
-        rw [hst6.hdr.cur_vars, ← hst3.hdr.cur_vars]; exact hnlits0
-      have hgates6 : CongGateSeqOk congAndArityMax F_cur h6.cur_vars.toNat
-          vs6.scratch_buf g_len.toNat 0 := by
-        rw [hscr6, hst6.hdr.cur_vars, ← hst3.hdr.cur_vars]; exact hgates3
-      have hscr_b : h6.cfg.scratch_buf = h3.cfg.scratch_buf :=
-        (congrArg FullHdrCfg.scratch_buf hst6.hdr.cfg).trans
-          (congrArg FullHdrCfg.scratch_buf hst3.hdr.cfg).symm
-      change wp Γ Q X (cg_post_wkl_expr hp tick_lim g_len g_cap h3.cfg.scratch_buf nlits d0
-        h1.cur_vars h1.tarjan_mark e3) m6
-      rw [← hscr_b]
-      exact cg_post_wkl_wp Γ hWkl hFwd hDefrag hscr_6 hg_cap6 hg_cap67 hnlits0 hnlits6 hcv10
-        htmk10 hst3 hst6 hlm6 hgates6 huns3 hm6 hQ)
+        rw [hst6.hdr.cur_vars, ← hst5.hdr.cur_vars]; exact hnlits5
+      exact cg_mid_s4_wp Γ hFind hSave hRestore hWorkMrg hFwd hDefrag hFlush hnlits6 hst6 hlm6
+        hwl6 huns3 hm6 hQ)
     fun Js hJs => cg_dense_prop_step Γ hDenseProp hst5 hlm5 huns2 hm5
       fun e' h' vs' m' hst' hlm' hscr' huns' hm' =>
-        hJs (e', ()) m' ⟨h', vs', hst', hlm', hscr'.trans hscr5, huns', hm'⟩
+        have hcfg5' : h5.CfgEq h' := hst5.hdr.cfg.symm.trans hst'.hdr.cfg
+        have hcv5' : h'.cur_vars = h5.cur_vars := hst'.hdr.cur_vars.trans hst5.hdr.cur_vars.symm
+        hJs (e', ()) m' ⟨h', vs', hst', hlm', cg_wlState_congr hwl5 hcfg5' hcv5' hscr', huns', hm'⟩
 
 private theorem cg_mid_s2_wp (Γ : Env)
+    (hFind : Γ.Has "kissat_congruence_find" congFindSpec)
     (hUnits : Γ.Has "kissat_congruence_find_units_equivs" congFindUnitsEquivsSpec)
-    (hWkl : Γ.Has "kissat_congruence_worklist" congWorklistSpec)
+    (hSave : Γ.Has "kissat_cong_save_clear_bins" congSaveClearBinsSpec)
+    (hRestore : Γ.Has "kissat_cong_restore_bins" congRestoreBinsSpec)
+    (hWorkMrg : Γ.Has "kissat_congruence_worklist_merge" congWorklistMergeSpec)
     (hFwd : Γ.Has "kissat_congruence_forward_subsume" congFwdSubsumeSpec)
     (hDenseProp : Γ.Has "kissat_dense_propagate" densePropagateSpec)
     (hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec)
-    {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h1 h3 h4 : FullHdr} {vs0 vs3 vs4 : ArrVals}
+    (hFlush : Γ.Has "kissat_flush_binary_watches" flushBinaryWatchesSpec)
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h4 : FullHdr} {vs0 vs4 : ArrVals}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m4 : Mem 64}
-    {hp tick_lim g_len g_cap nlits d0 : BitVec 64} {e1 : Bool}
-    (hscr_ge : 256 ≤ h3.scratch_cap.toNat)
-    (hg_cap : g_cap.toNat ≤ 3 * h3.scratch_cap.toNat / 8)
-    (hg_cap67 : g_cap.toNat ≤ 67108863)
-    (hnlits0 : nlits.toNat = 2 * h3.cur_vars.toNat)
-    (hcv10 : h1.cur_vars = h0.cur_vars)
-    (htmk10 : h1.tarjan_mark = h0.tarjan_mark)
-    (hst3 : CongCoreState F0 F_cur congAllArrs h0 h3 vs0 vs3)
-    (hgates3 : CongGateSeqOk congAndArityMax F_cur h3.cur_vars.toNat vs3.scratch_buf
-      g_len.toNat 0)
+    {hp tick_lim g_len ctrl_off nlits : BitVec 64} {e1 has_wl : Bool}
+    (hnlits4 : nlits.toNat = 2 * h4.cur_vars.toNat)
     (hst4 : CongCoreState F0 F_cur congAllArrs h0 h4 vs0 vs4)
     (hlm4 : CongLitMarksClear h4.max_vars.toNat vs4.lit_mark)
-    (hscr4 : vs4.scratch_buf = vs3.scratch_buf)
+    (hwl4 : CgWlState F_cur g_len ctrl_off has_wl h4 vs4)
     (huns1 : e1 = true → F0.Unsat)
     (hm4 : (Eq (h4.At hp) ⋆ ArrSet h4 congAllArrs vs4 ⋆ R) m4)
     (hQ : ∀ r h' vs' m', CongCoreState F0 F_cur congAllArrs h0 h' vs0 vs' →
       CongLitMarksClear h'.max_vars.toNat vs'.lit_mark →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (Eq (h'.At hp) ⋆ ArrSet h' congAllArrs vs' ⋆ R) m' → Q (r, ()) m') :
-    wp Γ Q X (cg_mid_s2_expr hp tick_lim g_len g_cap h3.scratch_buf nlits d0 h1.cur_vars
-      h1.tarjan_mark e1) m4 := by
+    wp Γ Q X (cg_mid_s2_expr hp tick_lim g_len ctrl_off nlits h0.cur_vars h0.repr h0.tarjan_mark
+      h0.values e1 has_wl) m4 := by
   unfold cg_mid_s2_expr
   refine wp_join_group (ts := [.bool])
     (fun (e2, ()) m5 => ∃ h5 vs5, CongCoreState F0 F_cur congAllArrs h0 h5 vs0 vs5 ∧
       CongLitMarksClear h5.max_vars.toNat vs5.lit_mark ∧
-      vs5.scratch_buf = vs3.scratch_buf ∧ (e2 = true → F0.Unsat) ∧
+      CgWlState F_cur g_len ctrl_off has_wl h5 vs5 ∧ (e2 = true → F0.Unsat) ∧
       (Eq (h5.At hp) ⋆ ArrSet h5 congAllArrs vs5 ⋆ R) m5)
-    (fun _ ⟨e2, ⟨⟩⟩ m5 ⟨h5, vs5, hst5, hlm5, hscr5, huns2, hm5⟩ =>
-      cg_mid_s3_wp Γ hWkl hFwd hDenseProp hDefrag hscr_ge hg_cap hg_cap67 hnlits0 hcv10 htmk10
-        hst3 hgates3 hst5 hlm5 hscr5 huns2 hm5 hQ)
+    (fun _ ⟨e2, ⟨⟩⟩ m5 ⟨h5, vs5, hst5, hlm5, hwl5, huns2, hm5⟩ => by
+      have hnlits5 : nlits.toNat = 2 * h5.cur_vars.toNat := by
+        rw [hst5.hdr.cur_vars, ← hst4.hdr.cur_vars]; exact hnlits4
+      exact cg_mid_s3_wp Γ hFind hSave hRestore hWorkMrg hFwd hDenseProp hDefrag hFlush hnlits5
+        hst5 hlm5 hwl5 huns2 hm5 hQ)
     fun Js hJs => by
       by_cases he1 : e1 = true
-      · subst he1; sym => fsteps_nogrp; ftactic =>
-          exact ⟨h4, vs4, hst4, hlm4, hscr4, huns1, hm4⟩
+      · subst he1; sym => fsteps_nogrp; ftactic => exact ⟨h4, vs4, hst4, hlm4, hwl4, huns1, hm4⟩
       · have he1f : e1 = false := Bool.eq_false_iff.mpr he1; subst he1f
+        have hqctx_ex : ∃ (gl ho hs : Nat),
+            CongQueueCtx h4 vs4.scratch_buf gl ctrl_off.toNat ho hs ∧
+            (∀ (h5 : FullHdr) (vs5 : ArrVals), h4.CfgEq h5 → h5.cur_vars = h4.cur_vars →
+              CongQueueCtx h5 vs5.scratch_buf gl ctrl_off.toNat ho hs →
+              (∀ ob bo to io qo,
+                CongCtrlLayout h4 vs4.scratch_buf gl ctrl_off.toNat ob bo to io qo ho hs →
+                ∀ idx, idx ≠ ctrl_off.toNat + 5 →
+                  ¬ (qo ≤ idx ∧ idx < qo + ob) →
+                  ¬ (io ≤ idx ∧ idx < io + congInqWords h4.cur_vars.toNat) →
+                  vs5.scratch_buf[idx]? = vs4.scratch_buf[idx]?) →
+              CgWlState F_cur g_len ctrl_off has_wl h5 vs5) := by
+          cases has_wl
+          · simp only [CgWlState, Bool.false_eq_true, ↓reduceIte] at hwl4 ⊢
+            refine ⟨0, 0, 0, Or.inl (by simp [hwl4]), fun _ _ _ _ _ _ => hwl4⟩
+          · simp only [CgWlState, ↓reduceIte] at hwl4 ⊢
+            obtain ⟨hgl0, hgl_co, ob, bo, to, io, qo, ho, hs, hseq, hlay, hht, hocc⟩ := hwl4
+            refine ⟨g_len.toNat, ho, hs, Or.inr (Or.inr ⟨ob, bo, to, io, qo, hlay⟩),
+              fun h5 vs5 hcfg5 hcv5 hq5 hkeep5 => ?_⟩
+            obtain ⟨hseq5, hlay5, hht5, hocc5⟩ := cg_wl_after_findUnits hcfg5 hcv5
+              hst4.core.caps.scratch_cap_lt hseq hlay hht hocc hq5 (hkeep5 ob bo to io qo hlay)
+            exact ⟨hgl0, hgl_co, ob, bo, to, io, qo, ho, hs, hseq5, hlay5, hht5, hocc5⟩
+        obtain ⟨gl, ho, hs, hqctx4, hwl_step⟩ := hqctx_ex
         sym =>
           fsteps_nogrp
           · ftactic =>
@@ -411,25 +465,28 @@ private theorem cg_mid_s2_wp (Γ : Env)
                   (ArrSet h4 (congAllArrs.filter (· ∉ congFindUnitsArrs)) vs4 ⋆ R)) m4 := by
                 rw [cg_carve_findUnits] at hm4; framecalc
               c0_hcall hUnits
-              refine ⟨F0, F_cur, h4, vs4,
+              refine ⟨F0, F_cur, h4, vs4, gl, ho, hs,
                 ArrSet h4 (congAllArrs.filter (· ∉ congFindUnitsArrs)) vs4 ⋆ R,
                 (fun _ ha => hst4.arr_lens _ (congFindUnitsArrs_sub_all ha)),
-                hst4.core, hlm4, hst4.repr_inv, hm_fu,
+                hst4.core, hlm4, hst4.repr_inv, hqctx4, hm_fu,
                 fun r5 h5 vs5 m5 hcfg5 hlen5 hcore5 hlm5 hcv5 hfl5 hal5 htmp5 hmc5 hext5
-                  hdel5 hd5 hrefs5 hrepr5 hr5 huns5 hm5 => ?_⟩
+                  hdel5 hd5 hrefs5 hrepr5 hqctx5 _hscr0 hctrl5 hr5 huns5 hgu5 hm5 => ?_⟩
               let vs_m := cgOverlay congFindUnitsArrs vs5 vs4
               have hst5 := cg_coreState_of_sub_cong hst4
                 ⟨hcfg5, hcv5, hfl5, hal5, htmp5, hmc5, hext5, hdel5, hd5⟩
-                hlen5 hcore5 hrefs5 hrepr5 (by decide) (by decide) (by decide) (by decide)
+                hlen5 hcore5 hrefs5 hrepr5 (fun _ => hgu5)
                 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-              have hlm5 : CongLitMarksClear h5.max_vars.toNat vs_m.lit_mark := by
+                (by decide) (by decide) (by decide) (by decide)
+              have hlm5' : CongLitMarksClear h5.max_vars.toNat vs_m.lit_mark := by
                 change CongLitMarksClear h5.max_vars.toNat (vs_m.get .lit_mark)
                 rw [cgOverlay_mem (sub := congFindUnitsArrs) (a := .lit_mark) (by decide)]
                 exact hlm5
-              have hscr5 : vs_m.scratch_buf = vs3.scratch_buf := by
-                change vs_m.get .scratch_buf = vs3.scratch_buf
-                exact (cgOverlay_not_mem (sub := congFindUnitsArrs) (a := .scratch_buf)
-                  (by decide)).trans hscr4
+              have hscr_m : vs_m.scratch_buf = vs5.scratch_buf :=
+                cgOverlay_mem (sub := congFindUnitsArrs) (a := .scratch_buf) (by decide)
+              have hwl5 : CgWlState F_cur g_len ctrl_off has_wl h5 vs_m :=
+                hwl_step h5 vs_m hcfg5 hcv5 (by rw [hscr_m]; exact hqctx5)
+                  fun ob bo to io qo hl idx h1 h2 h3 => by
+                    rw [hscr_m]; exact (hctrl5 ob bo to io qo hl).2.2.2.2.2.2.2.2.2.2.2 idx h1 h2 h3
               have hm5_all : (Eq (h5.At hp) ⋆ ArrSet h5 congAllArrs vs_m ⋆ R) m5 := by
                 rw [cgOverlay_arrSet congFindUnitsArrs_sub_all congAllArrs_nodup (by decide)]
                 have hre : ArrSet h5 (congAllArrs.filter (· ∉ congFindUnitsArrs)) vs4 =
@@ -438,66 +495,75 @@ private theorem cg_mid_s2_wp (Γ : Env)
                 rw [hre]; framecalc
               by_cases hr20 : r5 = 20#64
               · subst hr20; sym => fsteps_nogrp; ftactic =>
-                  exact ⟨h5, vs_m, hst5, hlm5, hscr5, fun _ => huns5 rfl, hm5_all⟩
+                  exact ⟨h5, vs_m, hst5, hlm5', hwl5, fun _ => huns5 rfl, hm5_all⟩
               · sym => fsteps_nogrp; ftactic =>
-                  exact ⟨h5, vs_m, hst5, hlm5, hscr5, (fun h => by cases h), hm5_all⟩
+                  exact ⟨h5, vs_m, hst5, hlm5', hwl5, (fun h => by cases h), hm5_all⟩
 
 private theorem cg_mid_wp (Γ : Env)
+    (hFind : Γ.Has "kissat_congruence_find" congFindSpec)
     (hUnits : Γ.Has "kissat_congruence_find_units_equivs" congFindUnitsEquivsSpec)
-    (hWkl : Γ.Has "kissat_congruence_worklist" congWorklistSpec)
+    (hSave : Γ.Has "kissat_cong_save_clear_bins" congSaveClearBinsSpec)
+    (hRestore : Γ.Has "kissat_cong_restore_bins" congRestoreBinsSpec)
+    (hWorkMrg : Γ.Has "kissat_congruence_worklist_merge" congWorklistMergeSpec)
     (hFwd : Γ.Has "kissat_congruence_forward_subsume" congFwdSubsumeSpec)
     (hDenseProp : Γ.Has "kissat_dense_propagate" densePropagateSpec)
     (hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec)
-    {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h1 h3 : FullHdr} {vs0 vs3 : ArrVals}
+    (hFlush : Γ.Has "kissat_flush_binary_watches" flushBinaryWatchesSpec)
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h3 : FullHdr} {vs0 vs3 : ArrVals}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m3 : Mem 64}
-    {hp tick_lim g_len g_cap nlits d0 : BitVec 64}
-    (hscr_ge : 256 ≤ h3.scratch_cap.toNat)
-    (hg_cap : g_cap.toNat ≤ 3 * h3.scratch_cap.toNat / 8)
-    (hg_cap67 : g_cap.toNat ≤ 67108863)
-    (hnlits0 : nlits.toNat = 2 * h3.cur_vars.toNat)
-    (hcv10 : h1.cur_vars = h0.cur_vars)
-    (htmk10 : h1.tarjan_mark = h0.tarjan_mark)
+    {hp tick_lim g_len ctrl_off nlits : BitVec 64} {e0 has_wl : Bool}
+    (hnlits3 : nlits.toNat = 2 * h3.cur_vars.toNat)
     (hst3 : CongCoreState F0 F_cur congAllArrs h0 h3 vs0 vs3)
     (hlm3 : CongLitMarksClear h3.max_vars.toNat vs3.lit_mark)
-    (hgates3 : CongGateSeqOk congAndArityMax F_cur h3.cur_vars.toNat vs3.scratch_buf
-      g_len.toNat 0)
+    (hwl3 : CgWlState F_cur g_len ctrl_off has_wl h3 vs3)
+    (huns0 : e0 = true → F0.Unsat)
     (hm3 : (Eq (h3.At hp) ⋆ ArrSet h3 congAllArrs vs3 ⋆ R) m3)
     (hQ : ∀ r h' vs' m', CongCoreState F0 F_cur congAllArrs h0 h' vs0 vs' →
       CongLitMarksClear h'.max_vars.toNat vs'.lit_mark →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (Eq (h'.At hp) ⋆ ArrSet h' congAllArrs vs' ⋆ R) m' → Q (r, ()) m') :
-    wp Γ Q X (cg_mid_expr hp tick_lim g_len g_cap h3.scratch_buf nlits d0 h1.cur_vars
-      h1.tarjan_mark) m3 := by
+    wp Γ Q X (cg_mid_expr hp tick_lim g_len ctrl_off nlits h0.cur_vars h0.repr h0.tarjan_mark
+      h0.values e0 has_wl) m3 := by
   unfold cg_mid_expr
   refine wp_join_group (ts := [.bool])
     (fun (e1, ()) m4 => ∃ h4 vs4, CongCoreState F0 F_cur congAllArrs h0 h4 vs0 vs4 ∧
-      CongLitMarksClear h4.max_vars.toNat vs4.lit_mark ∧ vs4.scratch_buf = vs3.scratch_buf ∧
-      (e1 = true → F0.Unsat) ∧ (Eq (h4.At hp) ⋆ ArrSet h4 congAllArrs vs4 ⋆ R) m4)
-    (fun _ ⟨e1, ⟨⟩⟩ m4 ⟨h4, vs4, hst4, hlm4, hscr4, huns1, hm4⟩ =>
-      cg_mid_s2_wp Γ hUnits hWkl hFwd hDenseProp hDefrag hscr_ge hg_cap hg_cap67 hnlits0 hcv10
-        htmk10 hst3 hgates3 hst4 hlm4 hscr4 huns1 hm4 hQ)
-    fun Js hJs => cg_dense_prop_core Γ hDenseProp (.imm false) (Or.inl rfl) hst3 hlm3 hm3
+      CongLitMarksClear h4.max_vars.toNat vs4.lit_mark ∧
+      CgWlState F_cur g_len ctrl_off has_wl h4 vs4 ∧ (e1 = true → F0.Unsat) ∧
+      (Eq (h4.At hp) ⋆ ArrSet h4 congAllArrs vs4 ⋆ R) m4)
+    (fun _ ⟨e1, ⟨⟩⟩ m4 ⟨h4, vs4, hst4, hlm4, hwl4, huns1, hm4⟩ => by
+      have hnlits4 : nlits.toNat = 2 * h4.cur_vars.toNat := by
+        rw [hst4.hdr.cur_vars, ← hst3.hdr.cur_vars]; exact hnlits3
+      exact cg_mid_s2_wp Γ hFind hUnits hSave hRestore hWorkMrg hFwd hDenseProp hDefrag hFlush
+        hnlits4 hst4 hlm4 hwl4 huns1 hm4 hQ)
+    fun Js hJs => cg_dense_prop_step Γ hDenseProp hst3 hlm3 huns0 hm3
       fun e' h' vs' m' hst' hlm' hscr' huns' hm' =>
-        hJs (e', ()) m' ⟨h', vs', hst', hlm', hscr', huns', hm'⟩
+        have hcfg3' : h3.CfgEq h' := hst3.hdr.cfg.symm.trans hst'.hdr.cfg
+        have hcv3' : h'.cur_vars = h3.cur_vars := hst'.hdr.cur_vars.trans hst3.hdr.cur_vars.symm
+        hJs (e', ()) m' ⟨h', vs', hst', hlm', cg_wlState_congr hwl3 hcfg3' hcv3' hscr', huns', hm'⟩
+
+/-! ## Post-Clear Pipeline (`extract_gates → extract_ites → worklist_setup → attach → mid`) -/
 
 private theorem cg_post_clear_wp (Γ : Env)
+    (hFind : Γ.Has "kissat_congruence_find" congFindSpec)
     (hUnits : Γ.Has "kissat_congruence_find_units_equivs" congFindUnitsEquivsSpec)
     (hIte : Γ.Has "kissat_congruence_extract_ites" congExtractItesSpec)
     (hFid : Γ.Has "kissat_congruence_extract_gates" congExtractGatesSpec)
-    (hWkl : Γ.Has "kissat_congruence_worklist" congWorklistSpec)
+    (hWorkExt : Γ.Has "kissat_congruence_worklist_extract" congWorklistExtractSpec)
+    (hWorkMrg : Γ.Has "kissat_congruence_worklist_merge" congWorklistMergeSpec)
+    (hSave : Γ.Has "kissat_cong_save_clear_bins" congSaveClearBinsSpec)
+    (hRestore : Γ.Has "kissat_cong_restore_bins" congRestoreBinsSpec)
     (hFwd : Γ.Has "kissat_congruence_forward_subsume" congFwdSubsumeSpec)
     (hDenseProp : Γ.Has "kissat_dense_propagate" densePropagateSpec)
     (hNext : Γ.Has "kissat_arena_next" arenaNextSpec)
     (hWatchPush : Γ.Has "kissat_push_watch" pushWatchSpec)
     (hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec)
+    (hFlush : Γ.Has "kissat_flush_binary_watches" flushBinaryWatchesSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h1 : FullHdr} {vs0 vs_3 : ArrVals}
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {mt : Mem 64}
-    {hp tick_lim g_cap0 nlits d0 : BitVec 64}
+    {hp tick_lim g_cap0 nlits te_init d0 : BitVec 64}
     (hscr_ge : 256 ≤ h1.scratch_cap.toNat)
     (hgcap_eq : g_cap0 = (h1.scratch_cap * 3#64) >>> BitVec.signExtend 64 3#32)
     (hnlits : nlits.toNat = 2 * h1.cur_vars.toNat)
-    (hcv10 : h1.cur_vars = h0.cur_vars)
-    (htmk10 : h1.tarjan_mark = h0.tarjan_mark)
     (hst3 : CongCoreState F0 F_cur congAllArrs h0 h1 vs0 vs_3)
     (hlm3 : CongLitMarksClear h1.max_vars.toNat vs_3.lit_mark)
     (hmt : (Eq (h1.At hp) ⋆ ArrSet h1 congAllArrs vs_3 ⋆ R) mt)
@@ -509,24 +575,35 @@ private theorem cg_post_clear_wp (Γ : Env)
       .call (as := [i64, i64, i64, i64]) (bs := [i64]) "kissat_congruence_extract_gates"
         (.var hp, (.imm 0, (.var g_cap.1, (.var tick_lim, ())))) fun g_len0 =>
       .group (sig := [[i64]]) (fun _Js => .cons (fun g_len =>
-        .let_ ⟨.add i64, (.var hp, (.imm 112, ()))⟩ fun pa =>
-        .load i64 (.var pa.1) fun p_ar =>
-        .let_ ⟨.add i64, (.var hp, (.imm 64, ()))⟩ fun pv =>
-        .load i64 (.var pv.1) fun p_vals =>
-        cg_attach_loop_expr hp p_ar p_vals nlits
-          (cg_mid_expr hp tick_lim g_len.1 g_cap.1 h1.scratch_buf nlits d0 h1.cur_vars
-            h1.tarjan_mark)) .nil)
+        .let_ ⟨.add i64, (.var hp, (.imm 1024, ()))⟩ fun ainc =>
+        .load i64 (.var ainc.1) fun inc =>
+        .let_ ⟨.cmp .ne i64 .bool rfl, (.var inc, (.imm 0, ()))⟩ fun e20 =>
+        .group (sig := [[.bool]]) (fun _Jhw => .cons (fun hwl =>
+          .group (sig := [[i64, .bool, i64, .bool]]) (fun _Jws => .cons (fun p28 =>
+            .let_ ⟨.add i64, (.var hp, (.imm 112, ()))⟩ fun pa =>
+            .load i64 (.var pa.1) fun p_ar =>
+            .let_ ⟨.add i64, (.var hp, (.imm 64, ()))⟩ fun pv =>
+            .load i64 (.var pv.1) fun p_vals =>
+            .let_ ⟨.not .bool, (.var p28.2.1, ())⟩ fun att_ok =>
+            cg_attach_loop_expr hp p_ar p_vals nlits att_ok.1
+              (cg_mid_expr hp tick_lim g_len.1 p28.2.2.1 nlits h1.cur_vars h1.repr h1.tarjan_mark
+                p_vals p28.2.1 p28.2.2.2.1)) .nil)
+          fun Jws => cg_worklist_setup_expr Jws.1 hp tick_lim h1.cur_vars nlits g_len.1
+            h1.scratch_buf te_init d0 e20.1 hwl.1) .nil)
+        fun Jhw =>
+        .jnz (.var e20.1) (.jump Jhw.1 (.imm false, ()))
+          (.let_ ⟨.cmp .ugt i64 .bool rfl, (.var g_len.1, (.imm 0, ()))⟩ fun cg0 =>
+           .jnz (.var cg0.1)
+             (.let_ ⟨.cmp .ule i64 .bool rfl, (.var g_len.1, (.var g_cap.1, ()))⟩ fun cgc =>
+              .jnz (.var cgc.1) (.jump Jhw.1 (.imm true, ())) (.jump Jhw.1 (.imm false, ())))
+             (.jump Jhw.1 (.imm false, ())))) .nil)
       fun Js =>
-      .let_ ⟨.sext 32 64, (.imm 1, ())⟩ fun s1 =>
-      .let_ ⟨.lshr i64, (.var g_cap.1, (.var s1.1, ()))⟩ fun gh =>
-      .let_ ⟨.cmp .ule i64 .bool rfl, (.var g_len0.1, (.var gh.1, ()))⟩ fun cg =>
+      .let_ ⟨.cmp .ult i64 .bool rfl, (.var g_len0.1, (.var g_cap.1, ()))⟩ fun cg =>
       .jnz (.var cg.1)
         (.let_ ⟨.trunc 64 32, (.var g_len0.1, ())⟩ fun gl32 =>
-         .let_ ⟨.sext 32 64, (.imm 1, ())⟩ fun s2 =>
-         .let_ ⟨.lshr i64, (.var g_cap.1, (.var s2.1, ()))⟩ fun gh2 =>
-         .let_ ⟨.trunc 64 32, (.var gh2.1, ())⟩ fun gh32 =>
+         .let_ ⟨.trunc 64 32, (.var g_cap.1, ())⟩ fun gc32 =>
          .call (as := [i64, i32, i32, i64]) (bs := [i32]) "kissat_congruence_extract_ites"
-           (.var hp, (.var gl32.1, (.var gh32.1, (.var tick_lim, ())))) fun gi =>
+           (.var hp, (.var gl32.1, (.var gc32.1, (.var tick_lim, ())))) fun gi =>
          .let_ ⟨.zext 32 64, (.var gi.1, ())⟩ fun gi64 => .jump Js.1 (.var gi64.1, ()))
         (.jump Js.1 (.var g_len0.1, ()))) .nil)
     fun Js =>
@@ -593,62 +670,101 @@ private theorem cg_post_clear_wp (Γ : Env)
                       (congrArg FullHdrCfg.scratch_cap hst5.hdr.cfg).trans
                         (congrArg FullHdrCfg.scratch_cap hst3.hdr.cfg).symm
                     have hscr5 : 256 ≤ h5.scratch_cap.toNat := by
-                      change 256 ≤ h5.cfg.scratch_cap.toNat
-                      rw [hsc_e5]; exact hscr_ge
+                      change 256 ≤ h5.cfg.scratch_cap.toNat; rw [hsc_e5]; exact hscr_ge
                     have hg_cap5 : g_cap.toNat ≤ 3 * h5.scratch_cap.toNat / 8 := by
                       change g_cap.toNat ≤ 3 * h5.cfg.scratch_cap.toNat / 8
                       rw [hsc_e5]; exact hgcap_38
+                    have hcv51 : h1.cur_vars = h5.cur_vars :=
+                      hst3.hdr.cur_vars.trans hst5.hdr.cur_vars.symm
                     have hnlits5 : nlits.toNat = 2 * h5.cur_vars.toNat := by
-                      rw [hst5.hdr.cur_vars, ← hst3.hdr.cur_vars]; exact hnlits
-                    have hscr_b5 : h5.scratch_buf = h1.scratch_buf :=
-                      (congrArg FullHdrCfg.scratch_buf hst5.hdr.cfg).trans
-                        (congrArg FullHdrCfg.scratch_buf hst3.hdr.cfg).symm
+                      rw [← hcv51]; exact hnlits
+                    have hscr_b5 : h1.scratch_buf = h5.scratch_buf :=
+                      (congrArg FullHdrCfg.scratch_buf hst3.hdr.cfg).trans
+                        (congrArg FullHdrCfg.scratch_buf hst5.hdr.cfg).symm
                     sym =>
                       fsteps_nogrp
                       ftactic =>
-                        have hst5_self : CongCoreState F0 F_cur congAllArrs h5 h5 vs5 vs5 :=
-                          ⟨hst5.arr_lens, hst5.core, .refl h5, rfl, hst5.repr_inv⟩
-                        refine cg_attach_loop_wp Γ hNext hWatchPush hnlits5 hst5_self hm5
-                          fun h_att vs_att m_att hst_att hlm_e hscr_e hm_att => ?_
-                        have hst_att0 := cg_coreState_rebase hst5 hst_att
-                        have hsc_ea : h_att.cfg.scratch_cap = h5.cfg.scratch_cap :=
-                          congrArg FullHdrCfg.scratch_cap hst_att.hdr.cfg
-                        have hscr_a : 256 ≤ h_att.scratch_cap.toNat := by
-                          change 256 ≤ h_att.cfg.scratch_cap.toNat
-                          rw [hsc_ea]; exact hscr5
-                        have hg_capa : g_cap.toNat ≤ 3 * h_att.scratch_cap.toNat / 8 := by
-                          change g_cap.toNat ≤ 3 * h_att.cfg.scratch_cap.toNat / 8
-                          rw [hsc_ea]; exact hg_cap5
-                        have hnlits_a : nlits.toNat = 2 * h_att.cur_vars.toNat := by
-                          rw [hst_att.hdr.cur_vars]; exact hnlits5
-                        have hlm_att : CongLitMarksClear h_att.max_vars.toNat vs_att.lit_mark := by
-                          change CongLitMarksClear h_att.max_vars.toNat vs_att.lit_mark
-                          rw [hlm_e, show h_att.max_vars = h5.max_vars from
-                            congrArg FullHdrCfg.max_vars hst_att.hdr.cfg]
-                          exact hlm5
-                        have hgates_att : CongGateSeqOk congAndArityMax F_cur h_att.cur_vars.toNat
-                            vs_att.scratch_buf g_len.toNat 0 := by
-                          rw [hscr_e, hst_att.hdr.cur_vars]; exact hgates5
-                        have hscr_ba : h1.cfg.scratch_buf = h_att.cfg.scratch_buf := by
-                          rw [← show h5.cfg.scratch_buf = h1.cfg.scratch_buf from hscr_b5]
-                          exact (congrArg FullHdrCfg.scratch_buf hst_att.hdr.cfg).symm
-                        change wp Γ Q X (cg_mid_expr hp tick_lim g_len g_cap h1.cfg.scratch_buf
-                          nlits d0 h1.cur_vars h1.tarjan_mark) m_att
-                        rw [hscr_ba]
-                        exact cg_mid_wp Γ hUnits hWkl hFwd hDenseProp hDefrag hscr_a hg_capa
-                          hgcap_67 hnlits_a hcv10 htmk10 hst_att0 hlm_att hgates_att hm_att hQ)
+                        let e20_b : Bool := decide (h5.inconsistent ≠ 0#64)
+                        have huns_e20 : e20_b = true → F0.Unsat := fun he => by
+                          have hne : h5.inconsistent ≠ 0#64 := of_decide_eq_true he
+                          exact hst5.core.witness.ext_sound.2
+                            (hst5.core.witness.inconsistent_sound hne)
+                        refine wp_join_group (ts := [.bool])
+                          (fun (hwl, ()) m6 => m6 = m5 ∧
+                            (hwl = true → e20_b = false ∧ 0 < g_len.toNat ∧
+                              g_len.toNat ≤ g_cap.toNat))
+                          (fun _ (hwl, ()) m6 ⟨hm6, hhwl⟩ => by
+                            subst m6
+                            rw [Blocks.get_here]; dsimp only
+                            refine wp_join_group (ts := [i64, .bool, i64, .bool])
+                              (fun (_d, e20', co', hwl', ()) m7 => ∃ h7 vs7,
+                                CongCoreState F0 F_cur congAllArrs h0 h7 vs0 vs7 ∧
+                                CongLitMarksClear h7.max_vars.toNat vs7.lit_mark ∧
+                                CgWlState F_cur g_len co' hwl' h7 vs7 ∧
+                                (e20' = true → F0.Unsat) ∧
+                                (Eq (h7.At hp) ⋆ ArrSet h7 congAllArrs vs7 ⋆ R) m7)
+                              (fun _ (_d, e20', co', hwl', ()) m7
+                                ⟨h7, vs7, hst7, hlm7, hwl7, huns7, hm7⟩ => by
+                                have hnlits7 : nlits.toNat = 2 * h7.cur_vars.toNat := by
+                                  rw [hst7.hdr.cur_vars, ← hst5.hdr.cur_vars]; exact hnlits5
+                                have hcv10 : h1.cur_vars = h0.cur_vars := hst3.hdr.cur_vars
+                                have hrp10 : h1.repr = h0.repr :=
+                                  congrArg FullHdrCfg.repr hst3.hdr.cfg
+                                have htmk10 : h1.tarjan_mark = h0.tarjan_mark :=
+                                  congrArg FullHdrCfg.tarjan_mark hst3.hdr.cfg
+                                have hva70 : h7.values = h0.values :=
+                                  congrArg FullHdrCfg.values hst7.hdr.cfg
+                                sym =>
+                                  fsteps_nogrp
+                                  ftactic =>
+                                    have hst7_self :
+                                        CongCoreState F0 F_cur congAllArrs h7 h7 vs7 vs7 :=
+                                      ⟨hst7.arr_lens, hst7.core, .refl h7, rfl, hst7.repr_inv, rfl⟩
+                                    refine cg_attach_loop_wp Γ hNext hWatchPush hnlits7 hst7_self
+                                      hm7 fun h_att vs_att m_att hst_att hlm_e hscr_e hm_att => ?_
+                                    have hst_att0 := cg_coreState_rebase hst7 hst_att
+                                    have hnlits_a : nlits.toNat = 2 * h_att.cur_vars.toNat := by
+                                      rw [hst_att.hdr.cur_vars]; exact hnlits7
+                                    have hlm_att :
+                                        CongLitMarksClear h_att.max_vars.toNat vs_att.lit_mark := by
+                                      change CongLitMarksClear h_att.max_vars.toNat vs_att.lit_mark
+                                      rw [hlm_e, show h_att.max_vars = h7.max_vars from
+                                        congrArg FullHdrCfg.max_vars hst_att.hdr.cfg]
+                                      exact hlm7
+                                    have hwl_att : CgWlState F_cur g_len co' hwl' h_att vs_att :=
+                                      cg_wlState_congr hwl7 hst_att.hdr.cfg hst_att.hdr.cur_vars
+                                        hscr_e
+                                    rw [hcv10, hrp10, htmk10, hva70]
+                                    exact cg_mid_wp Γ hFind hUnits hSave hRestore hWorkMrg hFwd
+                                      hDenseProp hDefrag hFlush hnlits_a hst_att0 hlm_att hwl_att
+                                      huns7 hm_att hQ)
+                              fun Jws hJws => by
+                                rw [hscr_b5]
+                                exact cg_worklist_setup_wp Γ hWorkExt hscr5 hg_cap5 hgcap_67 hcv51
+                                  hnlits5 hhwl hst5 hlm5 hgates5 huns_e20 hm5
+                                  fun d e' co' hwl' hb vsb mb hstb hlmb hwlb hunsb hmb =>
+                                    hJws (d, e', co', hwl', ()) mb
+                                      ⟨hb, vsb, hstb, hlmb, hwlb, hunsb, hmb⟩)
+                          fun Jhw _ => by
+                            by_cases he : h5.inconsistent ≠ 0#64
+                            · have hdt : decide (h5.inconsistent ≠ 0#64) = true :=
+                                decide_eq_true he
+                              sym => fsteps_nogrp; ftactic => exact ⟨rfl, fun h => by cases h⟩
+                            · have hdf : decide (h5.inconsistent ≠ 0#64) = false :=
+                                decide_eq_false he
+                              by_cases hg0 : 0 < g_len.toNat
+                              · sym =>
+                                  fsteps_nogrp
+                                  ftactic => exact ⟨rfl, fun _ => ⟨hdf, hg0, hgl_cap⟩⟩
+                              · sym => fsteps_nogrp; ftactic => exact ⟨rfl, fun h => by cases h⟩)
                   fun Jgl hJgl => by
-                    by_cases hle_half : g_len0.toNat ≤ (g_cap >>> (1 : Nat)).toNat
-                    · have hgh_n : (g_cap >>> (1 : Nat)).toNat = g_cap.toNat / 2 := by
-                        rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-                      have hgh_lt32 : (g_cap >>> (1 : Nat)).toNat < 2 ^ 32 := by
-                        rw [hgh_n]; omega
-                      have hgl0_lt32 : g_len0.toNat < 2 ^ 32 := by rw [hgh_n] at hle_half; omega
+                    by_cases hlt_cap : g_len0.toNat < g_cap.toNat
+                    · have hgc_lt32 : g_cap.toNat < 2 ^ 32 := by omega
+                      have hgl0_lt32 : g_len0.toNat < 2 ^ 32 := by omega
                       have hgl32_n : (g_len0.setWidth 32).toNat = g_len0.toNat := by
                         rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hgl0_lt32]
-                      have hgh32_n : ((g_cap >>> (1 : Nat)).setWidth 32).toNat =
-                          g_cap.toNat / 2 := by
-                        rw [BitVec.toNat_setWidth, hgh_n, Nat.mod_eq_of_lt (by omega)]
+                      have hgc32_n : (g_cap.setWidth 32).toNat = g_cap.toNat := by
+                        rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hgc_lt32]
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
@@ -665,9 +781,9 @@ private theorem cg_post_clear_wp (Γ : Env)
                               cg_congValsSound_of_core hst_eg.core.witness
                                 hst_eg.core.cur_level_zero,
                               hst_eg.core.cur_level_zero, hst_eg.core.dense_nonzero,
-                              by rw [hgl32_n, hgh32_n]; rw [hgh_n] at hle_half; exact hle_half,
+                              by rw [hgl32_n, hgc32_n]; omega,
                               by have hsc21 : h2.scratch_cap = h1.scratch_cap := rfl
-                                 rw [hsc21, hgh32_n]; omega,
+                                 rw [hsc21, hgc32_n]; omega,
                               by rw [hgl32_n]; exact hgates_4, hm_ei,
                               fun ret wlen' wu' oom' vs5 m5 hdb5 hlen5 hmw5 _hfl5 hval5 har5
                                 _hret_ge hret_le _hpref hgates5 hm5 => ?_⟩
@@ -699,7 +815,7 @@ private theorem cg_post_clear_wp (Γ : Env)
                               fsteps_nogrp
                               ftactic =>
                                 exact ⟨h5, vs_5, hst5, hlm5,
-                                  by rw [hret_n]; rw [hgh32_n] at hret_le; omega,
+                                  by rw [hret_n]; rw [hgc32_n] at hret_le; exact hret_le,
                                   by rw [hret_n, hscr5]; exact hgates5, hm5_all⟩
                     · sym =>
                         fsteps_nogrp
@@ -711,16 +827,21 @@ private theorem cg_post_clear_wp (Γ : Env)
       · sym => fsteps_nogrp; ftactic => exact ⟨rfl, hgcap0_le, hgcap_le hgt⟩
 
 public theorem kissat_congruence_wp (Γ : Env)
+    (hFind : Γ.Has "kissat_congruence_find" congFindSpec)
     (hBin : Γ.Has "kissat_congruence_extract_binaries" congExtractBinariesSpec)
     (hUnits : Γ.Has "kissat_congruence_find_units_equivs" congFindUnitsEquivsSpec)
     (hIte : Γ.Has "kissat_congruence_extract_ites" congExtractItesSpec)
     (hFid : Γ.Has "kissat_congruence_extract_gates" congExtractGatesSpec)
-    (hWkl : Γ.Has "kissat_congruence_worklist" congWorklistSpec)
+    (hWorkExt : Γ.Has "kissat_congruence_worklist_extract" congWorklistExtractSpec)
+    (hWorkMrg : Γ.Has "kissat_congruence_worklist_merge" congWorklistMergeSpec)
+    (hSave : Γ.Has "kissat_cong_save_clear_bins" congSaveClearBinsSpec)
+    (hRestore : Γ.Has "kissat_cong_restore_bins" congRestoreBinsSpec)
     (hFwd : Γ.Has "kissat_congruence_forward_subsume" congFwdSubsumeSpec)
     (hDenseProp : Γ.Has "kissat_dense_propagate" densePropagateSpec)
     (hNext : Γ.Has "kissat_arena_next" arenaNextSpec)
     (hWatchPush : Γ.Has "kissat_push_watch" pushWatchSpec)
-    (hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec) :
+    (hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec)
+    (hFlush : Γ.Has "kissat_flush_binary_watches" flushBinaryWatchesSpec) :
     ∀ args m Q X, congDenseSpec args m Q X →
       Func.wp Γ kissat_congruence_body args m Q X := by
   rintro ⟨hp, tick_lim, ⟨⟩⟩ m0 Q X ⟨F0, F_cur, h0, vs0, R, hlen0, hcore0, hlm0, hm0, hQ⟩
@@ -730,7 +851,7 @@ public theorem kissat_congruence_wp (Γ : Env)
       fsteps_nogrp
       ftactic =>
         exact hQ 1#64 F_cur h0 vs0 m0 rfl hlen0 hcore0 hlm0 rfl rfl rfl rfl rfl rfl rfl rfl rfl
-          (Or.inl rfl) (fun h => absurd h (by decide)) hm0
+          (Or.inl rfl) (fun h => absurd h (by decide)) rfl hm0
   · have hscr_ge : 256 ≤ h0.scratch_cap.toNat := Nat.le_of_not_lt hscr_lt
     by_cases htl0 : tick_lim = 0#64
     · subst htl0
@@ -738,7 +859,7 @@ public theorem kissat_congruence_wp (Γ : Env)
         fsteps_nogrp
         ftactic =>
           exact hQ 1#64 F_cur h0 vs0 m0 rfl hlen0 hcore0 hlm0 rfl rfl rfl rfl rfl rfl rfl rfl rfl
-            (Or.inl rfl) (fun h => absurd h (by decide)) hm0
+            (Or.inl rfl) (fun h => absurd h (by decide)) rfl hm0
     · let h_a0 := h0.set_ant_sz 0#64
       have hhdr_a0 : UnitHdrFrame h0 h_a0 := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       have hlen_a0 : ArrLensOk h_a0 congAllArrs vs0 := fun a ha => by
@@ -755,7 +876,7 @@ public theorem kissat_congruence_wp (Γ : Env)
                 (by framecalc) ?_
               rw [ArrSet.congr_hdr (h := h0) (h' := h_a0) rfl, cg_carve_extractBins]; ac_rfl
             · intro r1 h1 vs1 m1 hcfg1 hlen1 hcore1 hcv1 hfl1 hal1 htmp1 hmc1 hext1 hdel1 hd1
-                har1 hft1 hr1 huns1 hm1
+                har1 hft1 hr1 huns1 hgu1 hm1
               let vs_1 := cgOverlay congExtractBinsArrs vs1 vs0
               have hhdr1 : UnitHdrFrame h_a0 h1 :=
                 ⟨hcfg1, hcv1, hfl1, hal1, htmp1, hmc1, hext1, hdel1, hd1⟩
@@ -764,6 +885,10 @@ public theorem kissat_congruence_wp (Γ : Env)
                 cgOverlay_arrLensOk hcfg1 hlen1 hlen_a0
               have har_1 : vs_1.arena = vs0.arena :=
                 (cgOverlay_mem (sub := congExtractBinsArrs) (a := .arena) (by decide)).trans har1
+              have hgu_1 : vs_1.glue_used[23]? = vs0.glue_used[23]? := by
+                change (vs_1.get .glue_used)[23]? = vs0.glue_used[23]?
+                rw [cgOverlay_mem (sub := congExtractBinsArrs) (a := .glue_used) (by decide)]
+                exact hgu1
               have hcore_1 : CongDenseCore F0 F_cur h1 vs_1 :=
                 cg_congDenseCore_congr hcore1 rfl rfl rfl rfl rfl hcore1.cur_level_zero
                   rfl rfl hcore1.witness.inconsistent_sound
@@ -804,7 +929,7 @@ public theorem kissat_congruence_wp (Γ : Env)
                       hhdr01.min_clr_len hhdr01.extend_len hhdr01.delayed_len hhdr01.d_eq
                       (by rw [har_1, show h1'.arena_len = h1.arena_len from rfl,
                         hhdr01.arena_len])
-                      (Or.inr rfl) (fun _ => huns1 rfl)
+                      (Or.inr rfl) (fun _ => huns1 rfl) (by rw [hgu_1])
                       (by rw [ArrSet.congr_hdr (h := h1') (h' := h1) rfl]; framecalc)
               · have hcv_le1 := hcore_1.bounds.cur_vars_le
                 have hmx1 := hcore_1.bounds.max_vars_lt; unfold dimacsBound at hmx1
@@ -915,8 +1040,11 @@ public theorem kissat_congruence_wp (Γ : Env)
                                         arenaClauseRefs vs0.arena h0.arena_len.toNat := by
                                       change arenaClauseRefs vs_1.arena h1.arena_len.toNat = _
                                       rw [har_1, hhdr01.arena_len]
+                                    have hgu_3 : vs_3.glue_used[23]? = vs0.glue_used[23]? := by
+                                      change vs_1.glue_used[23]? = vs0.glue_used[23]?
+                                      rw [hgu_1]
                                     have hst3 : CongCoreState F0 F_cur congAllArrs h0 h1 vs0 vs_3 :=
-                                      ⟨hlen_3, hcore_3, hhdr01, har_3, hrepr_3⟩
+                                      ⟨hlen_3, hcore_3, hhdr01, har_3, hrepr_3, hgu_3⟩
                                     have hm_3 :
                                         (Eq (h1.At hp) ⋆ ArrSet h1 congAllArrs vs_3 ⋆ R) mt := by
                                       rw [cg_carve_tmk]
@@ -932,20 +1060,18 @@ public theorem kissat_congruence_wp (Γ : Env)
                                       change 256 ≤ h1.cfg.scratch_cap.toNat
                                       rw [congrArg FullHdrCfg.scratch_cap hhdr01.cfg]
                                       exact hscr_ge
-                                    have htmk10 : h1.tarjan_mark = h0.tarjan_mark :=
-                                      congrArg FullHdrCfg.tarjan_mark hhdr01.cfg
-                                    have hscr_b1 : h1.scratch_buf = h0.scratch_buf :=
-                                      congrArg FullHdrCfg.scratch_buf hhdr01.cfg
                                     sym =>
                                       fsteps_nogrp
                                       ftactic =>
-                                        exact cg_post_clear_wp Γ hUnits hIte hFid hWkl hFwd
-                                          hDenseProp hNext hWatchPush hDefrag hscr_ge1 rfl hnlits1
-                                          hhdr01.cur_vars htmk10 hst3 hlm_3 hm_3
+                                        exact cg_post_clear_wp Γ hFind hUnits hIte hFid hWorkExt
+                                          hWorkMrg hSave hRestore hFwd hDenseProp hNext hWatchPush
+                                          hDefrag hFlush hscr_ge1 rfl hnlits1 hst3 hlm_3 hm_3
                                           fun r h' vs' m' hst' hlm' hr_or huns' hm' =>
                                             hQ r F_cur h' vs' m' hst'.hdr.cfg hst'.arr_lens
                                               hst'.core hlm' hst'.hdr.cur_vars hst'.hdr.fuel
                                               hst'.hdr.arena_len hst'.hdr.tmp_len
                                               hst'.hdr.min_clr_len hst'.hdr.extend_len
                                               hst'.hdr.delayed_len hst'.hdr.d_eq
-                                              hst'.arena_refs hr_or huns' hm'
+                                              hst'.arena_refs hr_or huns' hst'.glue_used23_eq hm'
+
+end LeanQbe.T.Examples.Kissat.Proofs.Congruence

@@ -212,7 +212,7 @@ private theorem ae_congGateArity_of_ne3 {w : BitVec 32} (h : (w >>> 28) ≠ 3#32
     congGateArity w = (w &&& 0xFF#32).toNat := by simp [congGateArity, h]
 
 private theorem ae_congGateArity_of_eq3 {w : BitVec 32} (h : (w >>> 28) = 3#32) :
-    congGateArity w = (w &&& 0x0FFFFFFF#32).toNat := by simp [congGateArity, h]
+    congGateArity w = (w &&& 0x03FFFFFF#32).toNat := by simp [congGateArity, h]
 
 public theorem ae_mword_ok {usz : BitVec 32} (h3 : 3 ≤ usz.toNat)
     (hmax : usz.toNat - 1 ≤ congAndArityMax) :
@@ -263,18 +263,21 @@ public theorem ae_mword_ok {usz : BitVec 32} (h3 : 3 ≤ usz.toNat)
         rw [hge]; symm
         exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by decide : (3#32).toNat < 2 ^ 4)
           (Nat.pow_le_pow_right (by omega) (by omega)))
-    have hand : mword &&& 268435455#32 = rhs := by
+    have hlt26 : rhs.toNat < 2 ^ 26 := by omega
+    have hbit_rhs26 : ∀ k, 26 ≤ k → rhs.getLsbD k = false := fun k hk =>
+      Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hlt26 (Nat.pow_le_pow_right (by omega) hk))
+    have hand : mword &&& 67108863#32 = rhs := by
       rw [hm]; apply BitVec.eq_of_getLsbD_eq; intro k hk32
       simp only [BitVec.getLsbD_and, BitVec.getLsbD_or]
-      by_cases hk28 : k < 28
-      · have hm1 : (268435455#32 : BitVec 32).getLsbD k = true := by
-          change (2 ^ 28 - 1).testBit k = true
-          rw [Nat.testBit_two_pow_sub_one]; exact decide_eq_true hk28
-        rw [hsh0 ⟨k, hk28⟩, hm1, Bool.false_or, Bool.and_true]
-      · have hm0 : (268435455#32 : BitVec 32).getLsbD k = false := by
-          change (2 ^ 28 - 1).testBit k = false
+      by_cases hk26 : k < 26
+      · have hm1 : (67108863#32 : BitVec 32).getLsbD k = true := by
+          change (2 ^ 26 - 1).testBit k = true
+          rw [Nat.testBit_two_pow_sub_one]; exact decide_eq_true hk26
+        rw [hsh0 ⟨k, by omega⟩, hm1, Bool.false_or, Bool.and_true]
+      · have hm0 : (67108863#32 : BitVec 32).getLsbD k = false := by
+          change (2 ^ 26 - 1).testBit k = false
           rw [Nat.testBit_two_pow_sub_one]; simp; omega
-        rw [hbit_rhs _ (by omega), hm0, Bool.and_false]
+        rw [hbit_rhs26 _ (by omega), hm0, Bool.and_false]
     have har : congGateArity mword = usz.toNat - 1 := by
       rw [ae_congGateArity_of_eq3 hs, hand, h1]
     exact ⟨har, Or.inr ⟨by rw [hs]; rfl, by omega⟩⟩
@@ -706,40 +709,42 @@ public theorem ae_gateLoop_write_step {scr_cap : Nat} {ws2 : List (BitVec 32)}
 private theorem ae_congGateAt_frame {maxA : Nat} {F_cur : List (List Nat)} {cv g_len g : Nat}
     {scr scr' : List (BitVec 32)} (hpref : ∀ idx < g_len, scr'[idx]? = scr[idx]?)
     (h : CongGateAt maxA F_cur cv scr g_len g) : CongGateAt maxA F_cur cv scr' g_len g := by
-  obtain ⟨lhs, mword, h0, h1, hlhs, hbd, hst, hcv, ha, hfl, hrhs, hsem⟩ := h
+  obtain ⟨lhs, mword, eff_a, h0, h1, hlhs, hbd, hst, hcv, ha, heff, hfl, hsent, hrhs, hsem⟩ := h
   have ha_le_s : congGateArity mword ≤ congGateStride mword := hst
-  have hdt : (scr'.drop (g + 2)).take (congGateArity mword) =
-      (scr.drop (g + 2)).take (congGateArity mword) := by
-    have hle1 : g + 2 + congGateArity mword ≤ scr.length := by
+  have hdt : (scr'.drop (g + 2)).take eff_a = (scr.drop (g + 2)).take eff_a := by
+    have hle1 : g + 2 + eff_a ≤ scr.length := by
       have h1l : g + 1 < scr.length := (List.getElem?_eq_some_iff.mp h1).1
-      rcases Nat.eq_zero_or_pos (congGateArity mword) with hz | hp
+      rcases Nat.eq_zero_or_pos eff_a with hz | hp
       · omega
-      · obtain ⟨_, hr, _⟩ := hrhs (congGateArity mword - 1) (by omega)
+      · obtain ⟨_, hr, _⟩ := hrhs (eff_a - 1) (by omega)
         have hrl := (List.getElem?_eq_some_iff.mp hr).1; omega
-    have hle2 : g + 2 + congGateArity mword ≤ scr'.length := by
+    have hle2 : g + 2 + eff_a ≤ scr'.length := by
       have h1' := (hpref (g + 1) (by omega)).trans h1
       have h1l : g + 1 < scr'.length := (List.getElem?_eq_some_iff.mp h1').1
-      rcases Nat.eq_zero_or_pos (congGateArity mword) with hz | hp
+      rcases Nat.eq_zero_or_pos eff_a with hz | hp
       · omega
-      · obtain ⟨_, hr, _⟩ := hrhs (congGateArity mword - 1) (by omega)
-        have hr' := (hpref (g + 2 + (congGateArity mword - 1)) (by omega)).trans hr
+      · obtain ⟨_, hr, _⟩ := hrhs (eff_a - 1) (by omega)
+        have hr' := (hpref (g + 2 + (eff_a - 1)) (by omega)).trans hr
         have hrl := (List.getElem?_eq_some_iff.mp hr').1; omega
     refine List.ext_getElem
       (by simp only [List.length_take, List.length_drop]; omega) fun k hk1 _ => ?_
     simp only [List.getElem_take, List.getElem_drop]
-    have hk_lt : k < congGateArity mword := by
-      simp only [List.length_take, List.length_drop] at hk1; omega
+    have hk_lt : k < eff_a := by simp only [List.length_take, List.length_drop] at hk1; omega
     have heq := hpref (g + 2 + k) (by omega)
     rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)] at heq
     exact Option.some.inj heq
-  refine ⟨lhs, mword, (hpref g (by omega)).trans h0, (hpref (g + 1) (by omega)).trans h1,
-    hlhs, hbd, hst, hcv, ha, hfl, fun k hk => ?_, ?_⟩
-  · obtain ⟨r, hr, hlt⟩ := hrhs k hk
-    exact ⟨r, (hpref (g + 2 + k) (by omega)).trans hr, hlt⟩
-  · rcases hsem with ⟨ht, hand⟩ | ⟨ht, h2, h4, hxor⟩ | ⟨ht, h3, hite⟩
+  refine ⟨lhs, mword, eff_a, (hpref g (by omega)).trans h0, (hpref (g + 1) (by omega)).trans h1,
+    hlhs, hbd, hst, hcv, ha, heff, hfl,
+    fun hlt => (hpref (g + 2 + eff_a) (by omega)).trans (hsent hlt),
+    fun k hk => ?_, fun hng => ?_⟩
+  · obtain ⟨r, hr, hne, hlt⟩ := hrhs k hk
+    exact ⟨r, (hpref (g + 2 + k) (by omega)).trans hr, hne, hlt⟩
+  · obtain ⟨h2eff, hsem0⟩ := hsem hng
+    refine ⟨h2eff, ?_⟩
+    rcases hsem0 with ⟨ht, hand⟩ | ⟨ht, h2, h4, hxor⟩ | ⟨ht, h3, he3, hite⟩
     · exact Or.inl ⟨ht, by rwa [hdt]⟩
     · exact Or.inr (Or.inl ⟨ht, h2, h4, by rwa [hdt]⟩)
-    · refine Or.inr (Or.inr ⟨ht, h3, ?_⟩)
+    · refine Or.inr (Or.inr ⟨ht, h3, he3, ?_⟩)
       have har3 : congGateArity mword = 3 := h3
       have hst3 : 3 ≤ congGateStride mword := har3 ▸ ha_le_s
       rw [hpref (g + 2) (by omega), hpref (g + 3) (by omega), hpref (g + 4) (by omega)]
@@ -748,8 +753,9 @@ private theorem ae_congGateAt_frame {maxA : Nat} {F_cur : List (List Nat)} {cv g
 private theorem ae_congGateAt_ext_len {maxA : Nat} {F_cur : List (List Nat)}
     {cv g_len g_len' g : Nat} {scr : List (BitVec 32)} (hle : g_len ≤ g_len')
     (h : CongGateAt maxA F_cur cv scr g_len g) : CongGateAt maxA F_cur cv scr g_len' g := by
-  obtain ⟨lhs, mword, h0, h1, hlhs, hbd, hst, hcv, ha, hfl, hrhs, hsem⟩ := h
-  exact ⟨lhs, mword, h0, h1, hlhs, Nat.le_trans hbd hle, hst, hcv, ha, hfl, hrhs, hsem⟩
+  obtain ⟨lhs, mword, eff_a, h0, h1, hlhs, hbd, hst, hcv, ha, heff, hfl, hsent, hrhs, hsem⟩ := h
+  exact ⟨lhs, mword, eff_a, h0, h1, hlhs, Nat.le_trans hbd hle, hst, hcv, ha, heff, hfl, hsent,
+    hrhs, hsem⟩
 
 public theorem ae_congGateSeqOk_append_gate {maxA : Nat} {F_cur : List (List Nat)}
     {cv g_len g_len' g : Nat} {scr scr' : List (BitVec 32)}
@@ -761,7 +767,7 @@ public theorem ae_congGateSeqOk_append_gate {maxA : Nat} {F_cur : List (List Nat
   | done => exact htail
   | @step g0 hg _ ih =>
     have hg' := ae_congGateAt_ext_len hle (ae_congGateAt_frame hpref hg)
-    obtain ⟨_, _, _, _, _, hbd, _, _, _, _, _, _⟩ := hg
+    obtain ⟨_, _, _, _, _, _, hbd, _⟩ := hg
     have hm_eq : scr'[g0 + 1]?.getD 0#32 = scr[g0 + 1]?.getD 0#32 := by
       rw [hpref (g0 + 1) (by omega)]
     exact .step hg' (by rw [hm_eq]; exact ih)
@@ -770,6 +776,7 @@ public theorem ae_gateLoop_done {maxA scr_cap cv : Nat} {F_cur : List (List Nat)
     {ws2 scr_init scr2 scrk : List (BitVec 32)} {usz k5 oi : BitVec 32} {isel : Nat}
     {g_len g_cur g_cap : BitVec 64} {mword : BitVec 32} (hisel_lt : isel < usz.toNat)
     (husz_maxA : usz.toNat - 1 ≤ maxA) (husz_cv : usz.toNat ≤ cv)
+    (hcv_bd : 2 * cv < 0xFFFFFFFF)
     (hg_c1 : g_len.toNat ≤ g_cur.toNat) (hg_room : g_cur.toNat + 2 + (usz.toNat - 1) ≤ g_cap.toNat)
     (hg_cap : g_cap.toNat ≤ scr_cap) (hscrk : scrk.length = scr_cap)
     (hws2_lt : ∀ j, j < usz.toNat → (ws2[j]?.getD 0#32).toNat < 2 * cv)
@@ -830,15 +837,20 @@ public theorem ae_gateLoop_done {maxA scr_cap cv : Nat} {F_cur : List (List Nat)
   have hstride : congGateStride mword = usz.toNat - 1 := by simp [congGateStride, hno_flag, hmok1]
   have hgk0' : scrk[g_cur.toNat]? = some (ws2[isel]?.getD 0#32) := by
     rw [List.getElem?_eq_getElem hisel_ws2, Option.getD_some]; exact hgk0
+  have h2eff : 2 ≤ usz.toNat - 1 := by rcases hmok2 with ⟨_, h2, _⟩ | ⟨_, h65⟩ <;> omega
   have hat : CongGateAt maxA F_cur cv scrk (g_cur.toNat + 2 + (usz.toNat - 1)) g_cur.toNat :=
-    ⟨ws2[isel]?.getD 0#32, mword, hgk0', hgk1, hws2_lt isel hisel_lt,
+    ⟨ws2[isel]?.getD 0#32, mword, usz.toNat - 1, hgk0', hgk1, hws2_lt isel hisel_lt,
       ⟨by rw [hstride]; omega, by rw [hstride, hmok1]; omega, by omega, by omega,
-       fun hnz => absurd hno_flag hnz, fun k hk => by
+       by omega, fun hnz => absurd hno_flag hnz, fun hlt => absurd hlt (by omega),
+       fun k hk => by
          have hgk : g_cur.toNat + 2 + k < scrk.length := by omega
-         refine ⟨scrk[g_cur.toNat + 2 + k], List.getElem?_eq_getElem hgk, ?_⟩
-         have q := hrhs_lt k (by rw [← hmok1]; exact hk)
+         have q := hrhs_lt k hk
+         have hne : scrk[g_cur.toNat + 2 + k] ≠ 0xFFFFFFFF#32 := fun heq => by
+           rw [List.getElem?_eq_getElem hgk, Option.getD_some, heq] at q
+           simp at q; omega
+         refine ⟨scrk[g_cur.toNat + 2 + k], List.getElem?_eq_getElem hgk, hne, ?_⟩
          rwa [List.getElem?_eq_getElem hgk, Option.getD_some] at q,
-       Or.inl ⟨hmok2, by simpa [hmok1] using hdp_eq⟩⟩⟩
+       fun _ => ⟨h2eff, Or.inl ⟨hmok2, by simpa [hmok1] using hdp_eq⟩⟩⟩⟩
   have hseq_nx : CongGateSeqOk maxA F_cur cv scrk (g_cur.toNat + 2 + (usz.toNat - 1)) 0 := by
     refine ae_congGateSeqOk_append_gate hpk hseq2 ?_ (by omega)
     refine CongGateSeqOk.step hat ?_
