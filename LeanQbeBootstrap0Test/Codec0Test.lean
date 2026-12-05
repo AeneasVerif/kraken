@@ -14,6 +14,7 @@ meta import LeanQbeBootstrap0Test.Dummies0
 meta import LeanQbe.T.Bootstrap0.Bridge0
 meta import LeanQbe.T.Bootstrap0.Mod0
 meta import LeanQbe.T.Bootstrap0.Splice0
+meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbeBootstrap0Test.Bootstrap0CleanTest
 

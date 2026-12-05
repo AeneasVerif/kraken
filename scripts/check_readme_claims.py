@@ -504,8 +504,69 @@ def _parse_theorems_in_file(src: str) -> list[dict[str, Any]]:
     return decls
 
 
-def _has_host_quantifier(params_text: str) -> bool:
-    """Check whether signature/section binders quantify over a Kraken Host."""
+_FORALL_KW_RE = re.compile(r"∀|(?<![A-Za-z0-9_.'])forall(?![A-Za-z0-9_.'])")
+
+
+def _extract_forall_binders(expr: str) -> list[str]:
+    """Return binder-header slices `∀ <binders>,` in positive/top-level positions of `expr`."""
+    arrow_parts = _split_top_level_arrows(expr)
+    binders: list[str] = []
+    for part_idx, part in enumerate(arrow_parts):
+        is_conclusion = part_idx == len(arrow_parts) - 1
+        part_len = len(part)
+        cur_depth = 0
+        forall_spans = {m.start(): m.end() for m in _FORALL_KW_RE.finditer(part)}
+        i = 0
+        while i < part_len:
+            if i in forall_spans and (is_conclusion or cur_depth == 0):
+                b_depth = 0
+                start = forall_spans[i]
+                for j in range(start, part_len):
+                    ch = part[j]
+                    if ch in "([{⟨":
+                        b_depth += 1
+                    elif ch in ")]}⟩":
+                        if b_depth == 0:
+                            break
+                        b_depth -= 1
+                    elif ch == "," and b_depth == 0:
+                        binders.append(part[start:j])
+                        break
+                i = start
+                continue
+            ch = part[i]
+            if ch in "([{⟨":
+                cur_depth += 1
+            elif ch in ")]}⟩" and cur_depth > 0:
+                cur_depth -= 1
+            i += 1
+    return binders
+
+
+def _has_unbracketed_host_binder(binders_text: str) -> bool:
+    """Check whether `binders_text` has a top-level `ident : ...Host` binder."""
+    depth = 0
+    for idx, ch in enumerate(binders_text):
+        if ch in "([{⟨":
+            depth += 1
+        elif ch in ")]}⟩" and depth > 0:
+            depth -= 1
+        elif ch == ":" and depth == 0:
+            ty_part = binders_text[idx + 1 :]
+            if re.search(r"\bHost\b", ty_part):
+                return True
+            break
+    return False
+
+
+def _has_host_quantifier(params_text: str, *, require_forall: bool = False) -> bool:
+    """Check whether signature/section binders (or `∀` binders when `require_forall`) bind Host."""
+    if require_forall:
+        return any(
+            _has_host_quantifier(binders, require_forall=False)
+            or _has_unbracketed_host_binder(binders)
+            for binders in _extract_forall_binders(params_text)
+        )
     # Match binders in [...], (...), or {...}
     for open_c, close_c in (("[", "]"), ("(", ")"), ("{", "}")):
         depth = 0
@@ -686,7 +747,7 @@ def check_manifest_claims(
 
             if layout == "arbitrary_host":
                 if not (_has_host_quantifier(decl["params"]) or
-                        _has_host_quantifier(decl["return_type"])):
+                        _has_host_quantifier(decl["return_type"], require_forall=True)):
                     errors.append(
                         f"claim '{cid}' ({rel_file}:{decl['lineno']}): '{thm}' is marked "
                         f"layout='arbitrary_host' but does not quantify over a Host binder"

@@ -361,6 +361,10 @@ class TestSignatureAndHypothesisGuards(unittest.TestCase):
             "LeanQbe/T/Sample.lean": (
                 "theorem det_exists : ∃ F : Nat → Nat, ∀ [hh : Host] (n : Nat), "
                 "x64Target.Defined hh \"f\" := sorry\n"
+                "theorem det_forall_kw : forall (k : Nat) (hh : T.mach.Host), "
+                "T.Defined hh \"g\" → True := sorry\n"
+                "theorem det_unbracketed : ∃ F : Nat → Nat, ∀ hh : Host, "
+                "x64Target.Defined hh \"h\" := sorry\n"
             )
         }
         manifest = {
@@ -374,7 +378,7 @@ class TestSignatureAndHypothesisGuards(unittest.TestCase):
                     "status": "landed",
                     "file": "LeanQbe/T/Sample.lean",
                     "module": "LeanQbe.T.Sample",
-                    "theorems": ["det_exists"],
+                    "theorems": ["det_exists", "det_forall_kw", "det_unbracketed"],
                     "layout": "arbitrary_host",
                     "forbid_hypotheses": [],
                     "axioms": "std3",
@@ -387,6 +391,54 @@ class TestSignatureAndHypothesisGuards(unittest.TestCase):
                 Path(td), manifest=manifest, lean_files=lean, headline_files={}
             )
             self.assertEqual(crc.run_checks(root, fast=True, verify_headlines=False), [])
+
+    def test_arbitrary_host_rejects_bare_host_in_return_type_without_forall(self) -> None:
+        bad_theorems = {
+            "ex_host": "theorem ex_host : ∃ [hh : Host], x64Target.Defined hh \"f\" := sorry\n",
+            "bare_host": "theorem bare_host : PropFn [Host] := sorry\n",
+            "ex_after_forall": (
+                "theorem ex_after_forall : ∀ (n : Nat), ∃ [hh : Host], "
+                "x64Target.Defined hh \"f\" := sorry\n"
+            ),
+            "forall_in_antecedent": (
+                "theorem forall_in_antecedent : "
+                "(∀ [hh : Host], x64Target.Defined hh \"f\") → True := sorry\n"
+            ),
+        }
+        for name, src in bad_theorems.items():
+            with self.subTest(theorem=name):
+                lean = {"LeanQbe/T/Sample.lean": src}
+                manifest = {
+                    "readme": "LeanQbe-README.md",
+                    "counts": {"sample_src": "LeanQbe/T/*.lean"},
+                    "unlanded_denylist_in_status_table": [],
+                    "claims": [
+                        {
+                            "id": f"bad_{name}",
+                            "workstream": "Sample",
+                            "status": "landed",
+                            "file": "LeanQbe/T/Sample.lean",
+                            "module": "LeanQbe.T.Sample",
+                            "theorems": [name],
+                            "layout": "arbitrary_host",
+                            "forbid_hypotheses": [],
+                            "axioms": "std3",
+                            "headlines_file": "",
+                        }
+                    ],
+                }
+                with tempfile.TemporaryDirectory() as td:
+                    root = _make_sample_repo(
+                        Path(td), manifest=manifest, lean_files=lean, headline_files={}
+                    )
+                    errs = crc.run_checks(root, fast=True, verify_headlines=False)
+                    self.assertEqual(len(errs), 1, f"{name}: got {errs}")
+                    self.assertIn("does not quantify over a Host binder", errs[0])
+
+        self.assertTrue(crc._has_host_quantifier("[Host]"))
+        self.assertFalse(crc._has_host_quantifier("[Host]", require_forall=True))
+        self.assertFalse(crc._has_host_quantifier("∃ [Host], P", require_forall=True))
+        self.assertTrue(crc._has_host_quantifier("∀ [Host], P", require_forall=True))
 
     def test_landed_forbids_module_ok_parameter_but_compilation_only_allows(self) -> None:
         lean = {
