@@ -384,7 +384,9 @@ theorem Func.gvn_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : L
     trivial hc ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   all_goals calls_wf_std _root_.LeanQbe.T.gvn (rw [gvnB_get])
   · intro _ _ _ _ _ _ ih; unfold _root_.LeanQbe.T.gvn; dsimp only
-    split; exact ih _ (_, _) trivial; dsimp only [Expr.callsOk]; exact ih _ (_, _) trivial
+    split
+    · dsimp only [Expr.callsOk]; exact ih _ (_, _) trivial
+    · split; exact ih _ (_, _) trivial; dsimp only [Expr.callsOk]; exact ih _ (_, _) trivial
 
 section DivConstCalls
 
