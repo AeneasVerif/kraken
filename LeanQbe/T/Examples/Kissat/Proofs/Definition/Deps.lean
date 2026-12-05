@@ -38,6 +38,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Gates
 open LeanQbe.T.Examples.Kissat.Spec.Definition
 
@@ -230,5 +231,101 @@ public theorem findIteGateSpecWith_xfree (L : GatesLayout)
 public theorem findXorGateSpecWith_xfree
     (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
     Spec.XFree (findXorGateSpecWith F) := by xfree
+
+/-! ## 4. V2 M8 BVE Framed Gate-Extractor Callee Contracts (`find_gates_dir`) -/
+
+/-- Framed `defGateCallArrs` contract for `kissat_find_equivalence_gate_dir(h, np, nn, swap)`. -/
+@[expose] public def findEquivGateDirM8SpecWith
+    (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
+    Spec [i64, i32, i32, .bool] [.bool] :=
+  fun (hp, np, nn, _swap, ()) m Q _ =>
+    ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
+      DefHdrBounds h ∧ DefArrLensOk h defGateCallArrs vs ∧ LitMarkClear vs.lit_mark ∧
+      gatesM8.capMin ≤ h.scratch_cap.toNat ∧ np.toNat ≤ gatesM8.half ∧ nn.toNat ≤ gatesM8.half ∧
+      (∀ i < np.toNat, GateBinEntryOk h.cur_vars.toNat (vs.scratch_buf[i]?.getD 0#32)) ∧
+      (∀ j < nn.toNat,
+        GateBinEntryOk h.cur_vars.toNat (vs.scratch_buf[gatesM8.half + j]?.getD 0#32)) ∧
+      (Eq (h.At hp) ⋆ ArrSet h defGateCallArrs vs ⋆ F hp h vs ⋆ R) m ∧
+      ∀ (ok : Bool) (lm' : List (BitVec 8)) (scr' : List (BitVec 32)) (m' : Mem 64),
+        let vs' := { vs with lit_mark := lm', scratch_buf := scr' }
+        lm'.length = 2 * h.max_vars.toNat → LitMarkClear lm' →
+        ScrFrame vs.scratch_buf scr' gatesM8.winLo gatesM8.winHi →
+        (Eq (h.At hp) ⋆ ArrSet h defGateCallArrs vs' ⋆ F hp h vs' ⋆ R) m' →
+        Q (ok, ()) m'
+
+/-- Framed `bveGateM8Arrs` contract for V2 `kissat_find_and_gate(h, lit, lit_n, opp_n)`. -/
+@[expose] public def findAndGateM8BveSpecWith
+    (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
+    Spec [i64, i32, i32, i32] [.bool] :=
+  fun (hp, lit, lit_n, opp_n, ()) m Q _ =>
+    let lit_off : Nat := if (lit &&& 1#32) ≠ 0#32 then gatesM8.half else 0
+    let opp_off : Nat := if (lit &&& 1#32) ≠ 0#32 then 0 else gatesM8.half
+    ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
+      DefGatesM8Bounds h ∧ DefArrLensOk h bveGateM8Arrs vs ∧ LitMarkClear vs.lit_mark ∧
+      WatchStackLayout h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk ∧
+      lit.toNat < 2 * h.cur_vars.toNat ∧
+      lit_n.toNat ≤ gatesM8.half ∧ opp_n.toNat ≤ gatesM8.half ∧
+      (∀ i < lit_n.toNat,
+        GateEntryOk vs.arena h.cur_vars.toNat (vs.scratch_buf[lit_off + i]?.getD 0#32)) ∧
+      (∀ j < opp_n.toNat,
+        GateEntryOk vs.arena h.cur_vars.toNat (vs.scratch_buf[opp_off + j]?.getD 0#32)) ∧
+      (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat ∧
+      (Eq (h.At hp) ⋆ ArrSet h bveGateM8Arrs vs ⋆ F hp h vs ⋆ R) m ∧
+      ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+        GatesBveHdrRel h h' → DefArrLensOk h' bveGateM8Arrs vs' →
+        vs'.values = vs.values → vs'.watch_vec = vs.watch_vec → vs'.watch_stk = vs.watch_stk →
+        vs'.q_stamp = vs.q_stamp → vs'.score = vs.score →
+        LitMarkClear vs'.lit_mark →
+        BveFlagsRel vs.values vs.flags vs'.flags →
+        GateClausesMarkedGarb (ScrMaskNonBinAt vs.scratch_buf lit_off lit_n.toNat)
+          vs.arena vs'.arena →
+        vs'.scratch_buf.length = vs.scratch_buf.length →
+        (∀ i < vs.scratch_buf.length,
+          (i < gatesM8.winLo ∨ (gatesM8.winHi ≤ i ∧ i ≠ bveHeapIdx h)) →
+          vs'.scratch_buf[i]? = vs.scratch_buf[i]?) →
+        (vs'.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat →
+        (Eq (h'.At hp) ⋆ ArrSet h' bveGateM8Arrs vs' ⋆ F hp h' vs' ⋆ R) m' →
+        Q (ok, ()) m'
+
+/-- Framed `bveElimClauseArrs` contract for V2 `kissat_find_ite_gate_side(h, v, np, nn, neg)`. -/
+@[expose] public def findIteGateSideM8SpecWith
+    (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
+    Spec [i64, i32, i32, i32, .bool] [.bool] :=
+  fun (hp, v, np, nn, _neg, ()) m Q _ =>
+    ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
+      DefGatesM8Bounds h ∧ DefArrLensOk h bveElimClauseArrs vs ∧
+      WatchStackLayout h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk ∧
+      v.toNat < h.cur_vars.toNat ∧
+      np.toNat ≤ gatesM8Ite.half ∧ nn.toNat ≤ gatesM8Ite.half ∧
+      (∀ i < np.toNat,
+        GateEntryOk vs.arena h.cur_vars.toNat (vs.scratch_buf[i]?.getD 0#32)) ∧
+      (∀ j < nn.toNat,
+        GateEntryOk vs.arena h.cur_vars.toNat
+          (vs.scratch_buf[gatesM8Ite.half + j]?.getD 0#32)) ∧
+      (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat ∧
+      (Eq (h.At hp) ⋆ ArrSet h bveElimClauseArrs vs ⋆ F hp h vs ⋆ R) m ∧
+      ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+        GatesBveHdrRel h h' → DefArrLensOk h' bveElimClauseArrs vs' →
+        vs'.values = vs.values → vs'.watch_vec = vs.watch_vec → vs'.watch_stk = vs.watch_stk →
+        vs'.q_stamp = vs.q_stamp → vs'.score = vs.score →
+        BveFlagsRel vs.values vs.flags vs'.flags →
+        GateClausesMarkedGarb (ScrMaskNonBinBoth vs.scratch_buf np.toNat nn.toNat)
+          vs.arena vs'.arena →
+        ScrFrame vs.scratch_buf vs'.scratch_buf gatesM8Ite.winLo gatesM8Ite.winHi →
+        (vs'.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat →
+        (Eq (h'.At hp) ⋆ ArrSet h' bveElimClauseArrs vs' ⋆ F hp h' vs' ⋆ R) m' →
+        Q (ok, ()) m'
+
+public theorem findEquivGateDirM8SpecWith_xfree
+    (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
+    Spec.XFree (findEquivGateDirM8SpecWith F) := by xfree
+
+public theorem findAndGateM8BveSpecWith_xfree
+    (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
+    Spec.XFree (findAndGateM8BveSpecWith F) := by xfree
+
+public theorem findIteGateSideM8SpecWith_xfree
+    (F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop) :
+    Spec.XFree (findIteGateSideM8SpecWith F) := by xfree
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

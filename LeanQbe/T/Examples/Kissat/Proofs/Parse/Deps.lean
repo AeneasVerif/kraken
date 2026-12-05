@@ -246,10 +246,17 @@ public theorem parseDimacsBodySpec_to_emp :
         let v := lit.toNat / 2
         let rsn' := if alvl = 0#32 then 0xFFFFFFFF#32 else rsn
         let unfl' := if alvl = 0#32 then h.unflushed + 1#64 else h.unflushed
-        ∀ flags' unass' phases' m',
+        ∀ flags' unass' qsi' qss' qf' ql' hl' qp' qn' hp' ps' phases' m',
           flags'.length = h.max_vars.toNat → phases'.length = h.max_vars.toNat →
-          let h' := ((h.set_trail_end (h.trail_end + 1#64)).set_unassigned
-            unass').set_unflushed unfl'
+          qp'.length = h.max_vars.toNat → qn'.length = h.max_vars.toNat →
+          hp'.length = h.max_vars.toNat → ps'.length = h.max_vars.toNat →
+          (alvl ≠ 0#32 →
+            qsi' = h.q_search_idx ∧ qss' = h.q_search_stamp ∧ qf' = h.q_first ∧
+            ql' = h.q_last ∧ hl' = h.heap_len ∧ qp' = vs.q_prev ∧ qn' = vs.q_next ∧
+            hp' = vs.heap ∧ ps' = vs.pos) →
+          let h' := (((((((h.set_trail_end (h.trail_end + 1#64)).set_unassigned
+            unass').set_unflushed unfl').set_q_search_idx qsi').set_q_search_stamp
+            qss').set_q_first qf').set_q_last ql').set_heap_len hl'
           let vs' : ArrVals :=
             { vs with
               values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
@@ -258,7 +265,11 @@ public theorem parseDimacsBodySpec_to_emp :
               reason := vs.reason.set v rsn'
               trail := vs.trail.set h.trail_end.toNat lit
               trail_pos := vs.trail_pos.set v (BitVec.ofNat 32 h.trail_end.toNat)
-              phases := phases' }
+              phases := phases'
+              q_prev := qp'
+              q_next := qn'
+              heap := hp'
+              pos := ps' }
           (ParseClauseMem hp h' vs' ⋆ F hp h' ⋆ R) m' → Q () m'
 
 public abbrev assignAtLevelSpec : Spec [i64, i32, i32, i32] [] :=
@@ -286,22 +297,24 @@ public theorem assignAtLevelSpecWith_xfree (F : ParseExtraFrame) :
       (ParseClauseMem hp h vs ⋆ F hp h ⋆ R) m ∧
       if len.toNat < 2 then Q (0xFFFFFFFF#64, ()) m
       else if len.toNat = 2 then
-        ∀ r flags' wvec' wstk' wlen' wusable' nb' wsort' m',
+        ∀ r flags' wvec' wstk' wlen' wusable' nb' wsort' gu' m',
           let h' := (((h.set_wlen wlen').set_wusable wusable').set_num_binary nb')
           let vs' : ArrVals :=
             { vs with
-              flags := flags', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
+              flags := flags', watch_vec := wvec', watch_stk := wstk', wsort := wsort',
+              glue_used := gu' }
           (r = 0xFFFFFFFF#64 ∨ r = 0xFFFFFFFE#64) →
           ParseHdrBounds h' → ArrLensOk h' parseClauseArrs vs' →
           CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
           (ParseClauseMem hp h' vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m'
       else
-        ∀ r arena' alen' wvec' wstk' wlen' wusable' fred' ni' nr' wsort' m',
+        ∀ r flags' arena' alen' wvec' wstk' wlen' wusable' fred' ni' nr' wsort' gu' m',
           let h' := (((((((h.set_arena_len alen').set_wlen wlen').set_wusable
             wusable').set_first_reducible fred').set_num_irred ni').set_num_redundant nr'))
           let vs' : ArrVals :=
             { vs with
-              arena := arena', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
+              flags := flags', arena := arena', watch_vec := wvec', watch_stk := wstk',
+              wsort := wsort', glue_used := gu' }
           (r = 0xFFFFFFFF#64 ∨ r = h.arena_len) →
           ParseHdrBounds h' → ArrLensOk h' parseClauseArrs vs' →
           CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
@@ -325,10 +338,12 @@ public theorem newClauseSpecWith_xfree (F : ParseExtraFrame) :
 
 /-- Header + unchanged-array update produced by `kissat_search_propagate` at `probing = 0`. -/
 @[expose] public noncomputable def propSearchHdr (h : FullHdr)
-    (unass unfl wlen wu fuel ctype cref c0 c1 oom te prop st : BitVec 64) : FullHdr :=
-  ((((((((((((h.set_unassigned unass).set_unflushed unfl).set_wlen wlen).set_wusable
+    (unass unfl wlen wu fuel ctype cref c0 c1 oom te prop st qsi qss qf ql hl : BitVec 64) :
+    FullHdr :=
+  (((((((((((((((((h.set_unassigned unass).set_unflushed unfl).set_wlen wlen).set_wusable
     wu).set_fuel fuel).set_confl_type ctype).set_confl_ref cref).set_confl_lit0
-    c0).set_confl_lit1 c1).set_oom oom).set_trail_end te).set_propagated prop).set_search_ticks st
+    c0).set_confl_lit1 c1).set_oom oom).set_trail_end te).set_propagated prop).set_search_ticks
+    st).set_q_search_idx qsi).set_q_search_stamp qss).set_q_first qf).set_q_last ql).set_heap_len hl
 
 /-- Framed small-footprint contract for `kissat_search_propagate(h)` during `parse_dimacs_body_impl`
 (`h.probing = 0#64`, `h.cur_level = 0#64`, `h.dense_mode = 0#64`). -/
@@ -344,17 +359,22 @@ public theorem newClauseSpecWith_xfree (F : ParseExtraFrame) :
       h.probing = 0#64 ∧
       (ParseM6Mem hp h ext vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (ext' : List (BitVec 64))
-        (unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom' te' prop' st' : BitVec 64)
+        (unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom' te' prop' st'
+          qsi' qss' qf' ql' hl' : BitVec 64)
         (vals' phases' : List (BitVec 8))
-        (flags' lvl' rsns' trl' tp' wvec' arena' wstk' wsort' delayed' : List (BitVec 32))
+        (flags' lvl' rsns' trl' tp' wvec' arena' wstk' wsort' delayed'
+          qp' qn' qs' hp' ps' gu' : List (BitVec 32))
+        (sc' : List (BitVec 64))
         (m' : Mem 64),
         let h' := propSearchHdr h unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1'
-          oom' te' prop' st'
+          oom' te' prop' st' qsi' qss' qf' ql' hl'
         let vs' : ArrVals :=
           { vs with
             values := vals', flags := flags', level := lvl', reason := rsns',
             trail := trl', trail_pos := tp', watch_vec := wvec', arena := arena',
-            watch_stk := wstk', phases := phases', wsort := wsort', delayed := delayed' }
+            watch_stk := wstk', phases := phases', wsort := wsort', delayed := delayed',
+            q_prev := qp', q_next := qn', q_stamp := qs', heap := hp', pos := ps',
+            score := sc', glue_used := gu' }
         M6Geom hp ext' → ParseHdrBounds h' → ArrLensOk h' parseArrs vs' →
         CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
         ArenaPermEq h.arena_len.toNat vs.arena vs'.arena →

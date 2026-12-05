@@ -116,10 +116,13 @@ open LeanQbe.T.Examples.Kissat.Spec.Gates
 
 @[expose] def fidK6Base : Nat := 4192
 @[expose] def fidK6HdrEnd : Nat := 4224
-@[expose] def fidK6MinLen : Nat := 15744
+@[expose] def fidK6MinLen : Nat := 16256
 @[expose] def fidK6MinScr : Nat := 16384
 @[expose] def fidK6MaxVCap : Nat := 8192
 
+@[expose] def fkhInitCnt : Nat := 4188
+@[expose] def fkhGenLo : Nat := 4189
+@[expose] def fkhGenHi : Nat := 4190
 @[expose] def fkhNv : Nat := 4192
 @[expose] def fkhNc : Nat := 4193
 @[expose] def fkhOrigNc : Nat := 4194
@@ -161,7 +164,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Gates
   let alen := (scr[fkhAlen]?.getD 0#32).toNat
   let acap := (scr[fkhAcap]?.getD 0#32).toNat
   256 ≤ mv ∧ mv ≤ 8192 ∧
-  4224 + 45 * mv + acap ≤ scr.length ∧ scr.length < 2 ^ 30 ∧
+  4224 + 47 * mv + acap ≤ scr.length ∧ scr.length < 2 ^ 30 ∧
   nc ≤ 4 * mv ∧ alen ≤ acap ∧
   ∀ cid < nc,
     let off := (scr[4224 + 29 * mv + cid]?.getD 0#32).toNat
@@ -197,10 +200,18 @@ open LeanQbe.T.Examples.Kissat.Spec.Gates
 @[expose] def defGatesArrs : List ArrayFieldTag :=
   .lit_mark :: defUnitArrs
 
+/-- Exact `20`-array footprint of `kissat_find_gates_dir` and `kissat_find_gates` in V2
+(`defGatesArrs` + BVE heap/watch arrays `watch_vec`, `watch_stk`, `q_stamp`, `score`,
+`work_stk1`, `sim_sig`). -/
+@[expose] def defGatesM8Arrs : List ArrayFieldTag :=
+  defGatesArrs ++ [.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .sim_sig]
+
 /-- Expected element length of each `ArrayFieldTag` touched by `Definition`. -/
 @[expose] def defArrLen (h : FullHdr) : ArrayFieldTag → Nat
-  | .values | .lit_mark | .wsort | .tarjan_mark => 2 * h.max_vars.toNat
+  | .values | .lit_mark | .wsort | .work_stk1 | .tarjan_mark => 2 * h.max_vars.toNat
+  | .watch_vec => 4 * h.max_vars.toNat
   | .arena => h.arena_cap.toNat
+  | .watch_stk => h.wcap.toNat
   | .glue_used => 64
   | .scratch_buf => h.scratch_cap.toNat
   | _ => h.max_vars.toNat
@@ -312,5 +323,47 @@ inductive DefUnitExt (F : List (List Nat)) (allowLm : Bool) :
   | refl (st : FullHdr × ArrVals) : DefUnitExt F allowLm st st
   | tail {st1 st2 st3 : FullHdr × ArrVals} :
       DefUnitExt F allowLm st1 st2 → DefUnitStep F allowLm st2 st3 → DefUnitExt F allowLm st1 st3
+
+/-- Header bounds required by V2 `kissat_find_gates` / `kissat_find_gates_dir`
+(extends `DefHdrBounds` with watch-stack bounds and M8 scratch capacity). -/
+structure DefGatesM8Bounds (h : FullHdr) : Prop where
+  hdr : DefHdrBounds h
+  wcap_lt : h.wcap.toNat < 2 * dimacsBound
+  wlen_le : h.wlen.toNat ≤ h.wcap.toNat
+  m8_cap : m8MinCap ≤ h.scratch_cap.toNat
+
+/-- Single witness-free transition performed by V2 `kissat_find_gates` / `kissat_find_gates_dir`:
+either a `DefUnitStep F true` transition or a `bve_elim_clause` step marking non-binary
+occurrence clauses from `scr0` garbage and updating `flags`/`work_stk1`/`sim_sig`/heap length. -/
+inductive DefGatesM8Step (F : List (List Nat)) (np nn : Nat) (scr0 : List (BitVec 32)) :
+    (FullHdr × ArrVals) → (FullHdr × ArrVals) → Prop where
+  | unit {st1 st2 : FullHdr × ArrVals} :
+      DefUnitStep F true st1 st2 → DefGatesM8Step F np nn scr0 st1 st2
+  | bveElim {h h' : FullHdr} {vs vs' : ArrVals} :
+      GatesBveHdrRel h h' →
+      vs'.values = vs.values → vs'.level = vs.level → vs'.reason = vs.reason →
+      vs'.trail = vs.trail → vs'.trail_pos = vs.trail_pos → vs'.phases = vs.phases →
+      vs'.tmp_lits = vs.tmp_lits → vs'.wsort = vs.wsort → vs'.tarjan_mark = vs.tarjan_mark →
+      vs'.glue_used = vs.glue_used → vs'.watch_vec = vs.watch_vec →
+      vs'.watch_stk = vs.watch_stk → vs'.q_stamp = vs.q_stamp → vs'.score = vs.score →
+      vs'.lit_mark.length = vs.lit_mark.length → LitMarkClear vs'.lit_mark →
+      BveFlagsRel vs.values vs.flags vs'.flags →
+      GateClausesMarkedGarb (ScrMaskNonBinBoth scr0 np nn) vs.arena vs'.arena →
+      vs'.work_stk1.length = 2 * h.max_vars.toNat →
+      vs'.sim_sig.length = h.max_vars.toNat →
+      vs'.scratch_buf.length = vs.scratch_buf.length →
+      (∀ i < np, vs'.scratch_buf[i]? = scr0[i]?) →
+      (∀ j < nn, vs'.scratch_buf[m8NegOff + j]? = scr0[m8NegOff + j]?) →
+      (vs'.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat →
+      DefGatesM8Step F np nn scr0 (h, vs) (h', vs')
+
+/-- Reflexive-transitive closure of `DefGatesM8Step F np nn scr0`. -/
+inductive DefGatesM8Ext (F : List (List Nat)) (np nn : Nat) (scr0 : List (BitVec 32)) :
+    (FullHdr × ArrVals) → (FullHdr × ArrVals) → Prop where
+  | refl (st : FullHdr × ArrVals) : DefGatesM8Ext F np nn scr0 st st
+  | tail {st1 st2 st3 : FullHdr × ArrVals} :
+      DefGatesM8Ext F np nn scr0 st1 st2 →
+      DefGatesM8Step F np nn scr0 st2 st3 →
+      DefGatesM8Ext F np nn scr0 st1 st3
 
 end LeanQbe.T.Examples.Kissat.Spec.Definition

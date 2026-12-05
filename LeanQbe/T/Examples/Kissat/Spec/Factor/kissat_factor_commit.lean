@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Factor.Base
 /-!
 # Specification of `kissat_factor_commit` (`Spec.Factor.kissat_factor_commit`)
 
-Small-footprint `24`-array contract for `kissat_factor_commit(h, best_k)` (`0` `Proof.*`
+Small-footprint `25`-array contract for `kissat_factor_commit(h, best_k)` (`0` `Proof.*`
 imports, `0` theorems).
 -/
 
@@ -25,7 +25,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
-/-- Small-footprint `24`-array (`factorCommitArrs`) contract for
+/-- Small-footprint `25`-array (`factorCommitArrs`) contract for
 `kissat_factor_commit(h, best_k)`: either aborts cleanly preserving solver soundness or introduces
 a fresh BVA variable, emits new `[2*fv, f_i]` / `[2*fv+1, C \ {flit}]` clauses, compacts
 rows `0..best_k`, deletes old binaries, unwatches old large clauses, and establishes
@@ -62,6 +62,7 @@ rows `0..best_k`, deletes old binaries, unwatches old large clauses, and establi
         (∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
           r ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
         h.trail_end.toNat ≤ h'.trail_end.toNat →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (ok = true →
           h'.cur_vars.toNat = h.cur_vars.toNat + 1 ∧
           FactorBvaCommittedOk h' vs' best_k.toNat) →

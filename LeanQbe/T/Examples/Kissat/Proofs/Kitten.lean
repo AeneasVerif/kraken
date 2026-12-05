@@ -18,14 +18,16 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_backtrack
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_propagate
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_analyze_clause
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_analyze
+import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_record_inconsistent_cid
+import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_compute_failing_cid
+import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_save_core_to_top
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_solve
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_flip_literal
-import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_add_live_clause
 
 /-!
-# Canonical Upward-Only Certificate Hub for All `14` Kitten Functions (`Proofs.Kitten`)
+# Canonical Upward-Only Certificate Hub for All `16` Kitten Functions (`Proofs.Kitten`)
 
-Assembles `SegCert [] Src.Kitten.fns Spec.Kitten.allSpecs` from all `14` per-function FrameCalc WP
+Assembles `SegCert [] Src.Kitten.fns Spec.Kitten.allSpecs` from all `16` per-function FrameCalc WP
 proofs under `LeanQbe.T.Examples.Kissat.Proofs.Kitten.*` (`0` `Proof.*` imports,
 `0` `public section`).
 -/
@@ -77,21 +79,30 @@ public theorem cert : SegCert [] Src.Kitten.fns allSpecs := by
   have hAna : Γ.Has "kitten_analyze" kittenAnalyzeSpec :=
     Env.Sat.has hOwn (e := ⟨"kitten_analyze", [i64, i32], [.bool], kittenAnalyzeSpec, true⟩)
       (by simp [allSpecs]) (by xfree)
+  have hRecIncons : Γ.Has "kitten_record_inconsistent_cid" kittenRecordInconsistentCidSpec :=
+    Env.Sat.has hOwn (e := ⟨"kitten_record_inconsistent_cid", [i64, i32], [i32],
+      kittenRecordInconsistentCidSpec, true⟩) (by simp [allSpecs]) (by xfree)
+  have hCompFail : Γ.Has "kitten_compute_failing_cid" kittenComputeFailingCidSpec :=
+    Env.Sat.has hOwn (e := ⟨"kitten_compute_failing_cid", [i64, i32], [i32],
+      kittenComputeFailingCidSpec, true⟩) (by simp [allSpecs]) (by xfree)
   simp only [Src.Kitten.fns, allSpecs]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_max_vars_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_add_ticks_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_init_full_wp_spec Γ hMaxV⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_watch_clause_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_assign_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_add_clause_full_wp_spec Γ hMaxV hAssign hAddTicks hWatch⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_assign_wp Γ hAddTicks⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_add_clause_full_wp_spec Γ hMaxV hAddTicks hWatch⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_move_to_front_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_backtrack_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_propagate_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_propagate_wp Γ hAssign hAddTicks⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_analyze_clause_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_analyze_wp Γ hAnaCl hBt hMtf hWatch hAssign⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_solve_full_wp_spec Γ hMaxV hBt hAssign hProp hAna⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_analyze_wp Γ hAnaCl hAddTicks hBt hMtf hWatch hAssign⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_record_inconsistent_cid_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_compute_failing_cid_wp Γ hAddTicks⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_save_core_to_top_wp Γ hMaxV⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩,
+      kitten_solve_full_wp_spec Γ hMaxV hRecIncons hAssign hProp hAna hCompFail⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kitten_flip_literal_full_wp Γ hMaxV hAddTicks⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kitten_add_live_clause_full_wp Γ hMaxV hBt hAssign hWatch hProp⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

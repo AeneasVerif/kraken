@@ -92,14 +92,15 @@ structure SwitchModeOk (h : FullHdr) (vs : ArrVals) : Prop where
   glue_used_len : vs.glue_used.length = 64
 
 /-- Exact `FullHdr` transition of `kissat_switch_search_mode(h)`: modifies only non-core
-mode/schedule/EMA/heap/queue scratch scalars (`18` fields). -/
+mode/schedule/tier/EMA/heap/queue scratch scalars (`20` fields). -/
 @[expose] noncomputable def switchModeHdr (h : FullHdr)
-    (st mtl mcl mst rw ru rv rt hl qsi qss sw mc rl fb fe sb se : BitVec 64) : FullHdr :=
-  (((((((((((((((((h.set_stable st).set_mode_tick_lim mtl).set_mode_confl_lim
+    (st mtl mcl mst rw ru rv rt hl qsi qss sw mc rl fb fe sb se t1 t2 : BitVec 64) : FullHdr :=
+  (((((((((((((((((((h.set_stable st).set_mode_tick_lim mtl).set_mode_confl_lim
     mcl).set_mode_saved_ticks mst).set_rel_wait rw).set_rel_u ru).set_rel_v
       rv).set_rel_trigger rt).set_heap_len hl).set_q_search_idx qsi).set_q_search_stamp
         qss).set_switched sw).set_mode_count mc).set_restart_limit rl).set_ema_fast_biased
-          fb).set_ema_fast_exp fe).set_ema_slow_biased sb).set_ema_slow_exp se
+          fb).set_ema_fast_exp fe).set_ema_slow_biased sb).set_ema_slow_exp se).set_tier1
+            t1).set_tier2 t2
 
 /-- Postcondition package for `kissat_switch_search_mode(h)`. -/
 structure SwitchModePost (hp : BitVec 64)
@@ -108,7 +109,7 @@ structure SwitchModePost (hp : BitVec 64)
   hdr_eq : h' = switchModeHdr h h'.stable h'.mode_tick_lim h'.mode_confl_lim h'.mode_saved_ticks
     h'.rel_wait h'.rel_u h'.rel_v h'.rel_trigger h'.heap_len h'.q_search_idx h'.q_search_stamp
     h'.switched h'.mode_count h'.restart_limit h'.ema_fast_biased h'.ema_fast_exp
-    h'.ema_slow_biased h'.ema_slow_exp
+    h'.ema_slow_biased h'.ema_slow_exp h'.tier1 h'.tier2
   gu_pres : GuPrefixPres vs.glue_used vs'.glue_used
   gu_len : vs'.glue_used.length = 64
   heap_len_eq : vs'.heap.length = vs.heap.length

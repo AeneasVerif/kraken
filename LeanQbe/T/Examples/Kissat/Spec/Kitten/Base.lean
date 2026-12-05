@@ -54,7 +54,7 @@ structure KittenLayout where
 @[expose] def KittenLayout.maxCl (L : KittenLayout) : Nat := 4 * L.maxV
 @[expose] def KittenLayout.phtMerged (L : KittenLayout) : Nat := 1280 + L.maxV
 @[expose] def KittenLayout.k6Base (L : KittenLayout) : Nat := 1280 + 2 * L.maxV
-@[expose] def KittenLayout.k6Fixed (L : KittenLayout) : Nat := 32 + 38 * L.maxV
+@[expose] def KittenLayout.k6Fixed (L : KittenLayout) : Nat := 32 + 40 * L.maxV
 @[expose] def KittenLayout.slabLen (L : KittenLayout) : Nat := L.k6Fixed + L.acap
 @[expose] def KittenLayout.scrLen (L : KittenLayout) : Nat := L.k6Base + L.k6Fixed + L.acap
 @[expose] def KittenLayout.mv32 (L : KittenLayout) : BitVec 32 := BitVec.ofNat 32 L.maxV
@@ -63,7 +63,7 @@ structure KittenLayout where
 @[expose] def kittenLayoutOfCap (cap : Nat) : KittenLayout :=
   let mv := kittenMaxVars cap
   { maxV := mv
-    acap := cap - (1280 + 2 * mv + 32 + 38 * mv) }
+    acap := cap - (1280 + 2 * mv + 32 + 40 * mv) }
 
 /-- Active compact Kitten sub-layout inside `KittenLayout` parameterized by dynamic `effV`. -/
 structure KittenSub where
@@ -74,7 +74,7 @@ structure KittenSub where
 @[expose] def KittenSub.maxOrig (E : KittenSub) : Nat := E.cap.maxOrig
 @[expose] def KittenSub.maxCl (E : KittenSub) : Nat := min (4 * E.cap.maxV) (8 * E.effV)
 @[expose] def KittenSub.effFixed (E : KittenSub) : Nat :=
-  32 + 12 * E.effV + E.effV / 2 + 6 * E.maxCl
+  32 + 15 * E.effV + E.effV / 2 + 6 * E.maxCl
 @[expose] def KittenSub.acap (E : KittenSub) : Nat := E.cap.slabLen - E.effFixed
 @[expose] def KittenSub.oLvl (_E : KittenSub) : Nat := 32
 @[expose] def KittenSub.oRsn (E : KittenSub) : Nat := 32 + E.effV
@@ -91,7 +91,9 @@ structure KittenSub where
 @[expose] def KittenSub.oWLink (E : KittenSub) : Nat := 32 + 12 * E.effV + E.effV / 2
 @[expose] def KittenSub.oClOff (E : KittenSub) : Nat := E.oWLink + 4 * E.maxCl
 @[expose] def KittenSub.oClSz (E : KittenSub) : Nat := E.oClOff + E.maxCl
-@[expose] def KittenSub.oArena (E : KittenSub) : Nat := E.oClSz + E.maxCl
+@[expose] def KittenSub.oWTail (E : KittenSub) : Nat := E.oClSz + E.maxCl
+@[expose] def KittenSub.oUnits (E : KittenSub) : Nat := E.oWTail + 2 * E.effV
+@[expose] def KittenSub.oArena (E : KittenSub) : Nat := E.oClSz + E.maxCl + 3 * E.effV
 @[expose] def KittenSub.mv32 (E : KittenSub) : BitVec 32 := BitVec.ofNat 32 E.effV
 @[expose] def KittenSub.mc32 (E : KittenSub) : BitVec 32 := BitVec.ofNat 32 E.maxCl
 
@@ -211,6 +213,8 @@ structure KittenState where
   wblit : List (BitVec 32)
   clOff : List (BitVec 32)
   clSz : List (BitVec 32)
+  wtail : List (BitVec 32)
+  units : List (BitVec 32)
   arena : List (BitVec 32)
 
 structure KittenState.ShapesOk (E : KittenSub) (ks : KittenState) : Prop where
@@ -231,6 +235,8 @@ structure KittenState.ShapesOk (E : KittenSub) (ks : KittenState) : Prop where
   wblit_len : ks.wblit.length = 2 * E.maxCl
   clOff_len : ks.clOff.length = E.maxCl
   clSz_len : ks.clSz.length = E.maxCl
+  wtail_len : ks.wtail.length = 2 * E.effV
+  units_len : ks.units.length = E.effV
   arena_len : ks.arena.length = E.acap
 
 @[expose] def KittenState.ofSlabAt (E : KittenSub) (xs : List (BitVec 32)) : KittenState where
@@ -276,6 +282,8 @@ structure KittenState.ShapesOk (E : KittenSub) (ks : KittenState) : Prop where
   wblit := kittenDeinterleaveOdd ((xs.drop E.oWLink).take (4 * E.maxCl))
   clOff := (xs.drop E.oClOff).take E.maxCl
   clSz := (xs.drop E.oClSz).take E.maxCl
+  wtail := (xs.drop E.oWTail).take (2 * E.effV)
+  units := (xs.drop E.oUnits).take E.effV
   arena := xs.drop E.oArena
 
 @[expose] def KittenState.ofSlab (L : KittenLayout) (xs : List (BitVec 32)) : KittenState :=
@@ -300,7 +308,7 @@ inductive KittenWChain (wnext : List (BitVec 32)) : BitVec 32 → List Nat → P
   (ks.clOff[cid]?.getD 0#32).toNat
 
 @[expose] def kittenClauseSize (ks : KittenState) (cid : Nat) : Nat :=
-  (ks.clSz[cid]?.getD 0#32).toNat
+  ((ks.clSz[cid]?.getD 0#32) &&& 0x3FFF#32).toNat
 
 @[expose] def kittenClauseLits (ks : KittenState) (cid : Nat) : List Nat :=
   ((ks.arena.drop (kittenClauseOff ks cid)).take (kittenClauseSize ks cid)).map BitVec.toNat
@@ -315,7 +323,11 @@ inductive KittenWChain (wnext : List (BitVec 32)) : BitVec 32 → List Nat → P
   ∃ chains : List (List Nat),
     chains.length = 2 * ks.nv.toNat ∧ chains.flatten.Nodup ∧
     (∀ l < 2 * ks.nv.toNat,
-      KittenWChain ks.wnext (ks.whead[l]?.getD 0xFFFFFFFF#32) (chains[l]?.getD [])) ∧
+      KittenWChain ks.wnext (ks.whead[l]?.getD 0xFFFFFFFF#32) (chains[l]?.getD []) ∧
+      ks.wtail[l]?.getD 0xFFFFFFFF#32 =
+        match (chains[l]?.getD []).getLast? with
+        | none => 0xFFFFFFFF#32
+        | some w => BitVec.ofNat 32 w) ∧
     (∀ l < 2 * ks.nv.toNat, ∀ w ∈ chains[l]?.getD [],
       w < 2 * ks.nc.toNat ∧ 2 ≤ kittenClauseSize ks (w / 2) ∧
       (ks.arena[kittenClauseOff ks (w / 2) + (w % 2)]?.getD 0#32).toNat = l ∧
@@ -337,13 +349,23 @@ structure KittenClausesOk (E : KittenSub) (P : (Nat → Bool) → Prop) (ks : Ki
   nassump_le : ks.nassump.toNat ≤ E.effV
   nkl_le : ks.nkl.toNat ≤ E.effV
   nana_le : ks.nana.toNat ≤ E.effV
+  nunits_le : (ks.hdrTail[4]?.getD 0#32).toNat ≤ E.effV
   cl_wf : ∀ cid < ks.nc.toNat,
-    2 ≤ kittenClauseSize ks cid ∧
     kittenClauseOff ks cid + kittenClauseSize ks cid ≤ ks.alen.toNat ∧
     (∀ l ∈ kittenClauseLits ks cid, l < 2 * ks.nv.toNat) ∧
-    kittenSemEntails P (kittenClauseLits ks cid)
+    kittenSemEntails P (kittenClauseLits ks cid) ∧
+    ((ks.clSz[cid]?.getD 0#32 &&& 0x8000#32) = 0#32) ∧
+    ((ks.clSz[cid]?.getD 0#32 &&& 0x4000#32) ≠ 0#32 →
+      let nant := (ks.clSz[cid]?.getD 0#32 >>> 16).toNat
+      nant ≤ kittenClauseOff ks cid ∧
+      ∀ j < nant, (ks.arena[kittenClauseOff ks cid - nant + j]?.getD 0#32).toNat < cid)
   cl_mono : ∀ c1 c2, c1 < c2 → c2 < ks.nc.toNat →
     kittenClauseOff ks c1 + kittenClauseSize ks c1 ≤ kittenClauseOff ks c2
+  units_ok : ∀ i < (ks.hdrTail[4]?.getD 0#32).toNat,
+    (ks.units[i]?.getD 0#32).toNat < ks.nc.toNat ∧
+    kittenClauseSize ks (ks.units[i]?.getD 0#32).toNat = 1
+  fail_cid_ok : ks.hdrTail[1]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 ∨
+    (ks.hdrTail[1]?.getD 0#32).toNat < ks.nc.toNat
   incons_ok : ks.incons ≠ 0#32 → ∀ β, ¬ P β
   assump_ok : ∀ i < ks.nassump.toNat, (ks.assump[i]?.getD 0#32).toNat < 2 * ks.nv.toNat
   flags_clean : ∀ v < ks.nv.toNat, (ks.flags[v]?.getD 0#32 &&& 2#32) = 0#32
@@ -409,7 +431,9 @@ structure KittenInv (L : KittenLayout) (P : (Nat → Bool) → Prop) (ks : Kitte
       ks.vals[2 * v]?.getD 0#8 = 0#8 ∧
       ks.vals[2 * v + 1]?.getD 0#8 = 0#8 ∧
       ks.whead[2 * v]?.getD 0#32 = 0xFFFFFFFF#32 ∧
-      ks.whead[2 * v + 1]?.getD 0#32 = 0xFFFFFFFF#32)
+      ks.whead[2 * v + 1]?.getD 0#32 = 0xFFFFFFFF#32 ∧
+      ks.wtail[2 * v]?.getD 0#32 = 0xFFFFFFFF#32 ∧
+      ks.wtail[2 * v + 1]?.getD 0#32 = 0xFFFFFFFF#32)
 
 /-- Combined caller-facing Kitten invariant bundled across `kitten_init` / `kitten_add_clause` /
 `kitten_solve`. Holds for `lvl = 0`, zero assumptions, and sound `glue_used[33]` HWM tracking. -/

@@ -23,11 +23,11 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
 
-/-- Small-footprint `ArrSet` (`29` arrays + `M6HdrExt`) specification of
-`kissat_vivify_instantiate(h, cref, sz)`: instantiation strengthening calling
-`kissat_propagate_ignore`, dropping `tmp_lits[sz - 1]` and committing `tmp_lits[0 ..< sz - 1)`. -/
+/-- Small-footprint `ArrSet` (`32` arrays + `M6HdrExt`) specification of
+`kissat_vivify_instantiate(h, cref, nsz)`: instantiation strengthening dropping `tmp_lits[nsz - 1]`
+and level-0 falsified literals via `kissat_propagate_ignore` + `kissat_vivify_best_watch_slice`. -/
 @[expose] def vivInstSpec : Spec [i64, i32, i32] [i64] :=
-  fun (hp, cref, sz, ()) m Q _ =>
+  fun (hp, cref, nsz, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
       (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧
@@ -35,6 +35,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Tiers
       VivCapBounds h ∧
       ArrLensOk h vivFullArrs vs ∧
       CoreWitnessInv F0 F_cur h vs ∧
+      VivFrameDecOk h vs ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       DenseWatchLargeOk h vs ∧
       VivLitMarksClear h.max_vars.toNat vs.lit_mark ∧
@@ -43,10 +44,21 @@ open LeanQbe.T.Examples.Kissat.Spec.Tiers
       h.oom = 0#64 ∧
       cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat ∧
       arenaClauseGarb vs.arena cref.toNat = false ∧
-      arenaClauseSize vs.arena cref.toNat = sz.toNat ∧
-      sz.toNat ≤ h.max_vars.toNat ∧
-      ((vs.tmp_lits.take sz.toNat).map BitVec.toNat).Perm
-        (arenaClauseLits vs.arena cref.toNat) ∧
+      nsz.toNat ≤ arenaClauseSize vs.arena cref.toNat ∧
+      nsz.toNat ≤ h.max_vars.toNat ∧
+      ((vs.tmp_lits.take nsz.toNat).map fun x => x.toNat / 2).Nodup ∧
+      (∀ l ∈ (vs.tmp_lits.take nsz.toNat).map BitVec.toNat,
+        l ∈ arenaClauseLits vs.arena cref.toNat) ∧
+      (∀ l ∈ arenaClauseLits vs.arena cref.toNat,
+        l ∈ (vs.tmp_lits.take nsz.toNat).map BitVec.toNat ∨
+        (vs.values[l]?.getD 0#8 = 0xFF#8 ∧ (vs.level[l / 2]?.getD 0#32).toNat = 0)) ∧
+      (h.cur_level.toNat = nsz.toNat →
+        ∀ i < h.trail_end.toNat,
+          let p := (vs.trail[i]?.getD 0#32).toNat
+          0 < (vs.level[p / 2]?.getD 0#32).toNat →
+          (vs.level[p / 2]?.getD 0#32).toNat < h.cur_level.toNat →
+          vs.reason[p / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 →
+          p ^^^ 1 ∈ arenaClauseLits vs.arena cref.toNat) ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals)
         (m' : Mem 64),
@@ -56,6 +68,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Tiers
         DenseHdrBounds h' →
         ArrLensOk h' vivFullArrs vs' →
         CoreWitnessInv F0 F_cur h' vs' →
+        VivFrameDecOk h' vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         VivLitMarksClear h'.max_vars.toNat vs'.lit_mark →
         VivMrkZero h'.max_vars.toNat vs'.mark →
@@ -63,6 +76,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Tiers
         h'.cur_vars = h.cur_vars →
         h'.probing = h.probing →
         h'.fuel.toNat ≤ h.fuel.toNat →
+        h'.cur_level.toNat ≤ h.cur_level.toNat →
         h'.arena_len = h.arena_len →
         h'.tmp_len = h.tmp_len →
         h'.min_clr_len = h.min_clr_len →

@@ -34,7 +34,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_match_and
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_match_xor
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_enqueue_var
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_eval_gate
-import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_worklist
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_sift_pairs
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_sort_pairs
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_forward_subsume
@@ -211,10 +210,6 @@ public theorem cert : SegCert deps Src.Congruence.fns Spec.Congruence.specs := b
       (e := ⟨"kissat_congruence_eval_gate", [i64, i64, i64, i64, i32, i64], [i64],
         congEvalGateSpec, true⟩)
       (by simp [Spec.Congruence.specs]) congEvalGateSpec_xfree
-  have hWkl : Γ.Has "kissat_congruence_worklist" congWorklistSpec :=
-    Env.Sat.has hOwn
-      (e := ⟨"kissat_congruence_worklist", [i64, i64, i64, i64], [i64], congWorklistSpec, true⟩)
-      (by simp [Spec.Congruence.specs]) congWorklistSpec_xfree
   have hSiftPairs : Γ.Has "kissat_congruence_sift_pairs" congSiftPairsSpec :=
     Env.Sat.has hOwn
       (e := ⟨"kissat_congruence_sift_pairs", [i64, i64, i64], [], congSiftPairsSpec, true⟩)
@@ -288,7 +283,6 @@ public theorem cert : SegCert deps Src.Congruence.fns Spec.Congruence.specs := b
   · exact SpecEntry.Impl.of
       (kissat_congruence_eval_gate_wp Γ hSort hFind hUnit hEquiv hAndMatch hXorMatch hEnq
         hAddBin hDenseProp)
-  · exact SpecEntry.Impl.of (kissat_congruence_worklist_wp Γ hFind hEval)
   · exact SpecEntry.Impl.of (kissat_congruence_sift_pairs_wp Γ)
   · exact SpecEntry.Impl.of (kissat_congruence_sort_pairs_wp Γ hSiftPairs)
   · exact SpecEntry.Impl.of

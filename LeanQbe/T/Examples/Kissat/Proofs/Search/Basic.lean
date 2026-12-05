@@ -140,14 +140,15 @@ public theorem searchSparseInvW_of_view {F0 : CNF Nat} {F_cur : List (List Nat)}
       trail_lits_lt := hte ▸ hcv ▸ hw.witness.trail_lits_lt
       trail_vars_nodup := hte ▸ hw.witness.trail_vars_nodup
       vals_domain := hcv ▸ hw.witness.vals_domain
-      vals_true_iff := hcv ▸ hte ▸ hw.witness.vals_true_iff
-      vals_false_iff := hcv ▸ hte ▸ hw.witness.vals_false_iff
-      lvl_le := hte ▸ hcl ▸ hw.witness.lvl_le
+      vals_neg_iff := hcv ▸ hw.witness.vals_neg_iff
+      trail_vals_true := hte ▸ hw.witness.trail_vals_true
+      vals_pos_on_trail := hcv ▸ hte ▸ hw.witness.vals_pos_on_trail
+      vals_lvl_le := hcv ▸ hcl ▸ hw.witness.vals_lvl_le
       dec_earliest := hte ▸ hw.witness.dec_earliest
       levels_inhabited := hcl ▸ hte ▸ hw.witness.levels_inhabited
-      level0_sound := hte ▸ hw.witness.level0_sound
+      vals_level0_sound := hcv ▸ hw.witness.vals_level0_sound
       trail_pos_inv := hte ▸ hw.witness.trail_pos_inv
-      level0_rsn_none := hte ▸ hw.witness.level0_rsn_none
+      vals_level0_rsn_none := hcv ▸ hw.witness.vals_level0_rsn_none
       frame_trail_lt := hcl ▸ hte ▸ hw.witness.frame_trail_lt
       frame_trail_mono := hcl ▸ hw.witness.frame_trail_mono
       frame_trail_before_lt := hcl ▸ hw.witness.frame_trail_before_lt
@@ -163,7 +164,8 @@ public theorem searchSparseInvW_of_view {F0 : CNF Nat} {F_cur : List (List Nat)}
       arena_nodup := hal ▸ hw.arena_nodup
       last_learned := hal ▸ hw.last_learned
       extend_len_le := hel ▸ hex ▸ hw.extend_len_le
-      dense_zero := hdm ▸ hw.dense_zero }
+      dense_zero := hdm ▸ hw.dense_zero
+      swp_sched_len_le := hmax ▸ hw.swp_sched_len_le }
 
 public theorem searchSparseInv_of_view {F0 : CNF Nat} {h h' : FullHdr} {vs : ArrVals}
     (hv : searchView h' = searchView h) (hsp : SearchSparseInv F0 h vs) :
@@ -228,17 +230,18 @@ public theorem level0_unsat_of_conflict {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hfalse : ∀ l < 2 * h.cur_vars.toNat,
       vs.values[l]?.getD 0#8 = 0xFF#8 → ¬(cnfClause [l]).Sat α := by
     intro l hl hval hsl
-    obtain ⟨i, hi, htrl⟩ := (hw.witness.vals_false_iff l hl).mp hval
-    have hlvl0 : (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
-      have := hw.witness.lvl_le i hi
+    have hv : litVar (l ^^^ 1) = litVar l := litVar_litNeg l
+    have hdiv : (l ^^^ 1) / 2 = l / 2 := hv
+    have hlt : l ^^^ 1 < 2 * h.cur_vars.toNat := by omega
+    have htrue : vs.values[l ^^^ 1]?.getD 0#8 = 1#8 := (hw.witness.vals_neg_iff l hl).mp hval
+    have hlvl0 : (vs.level[(l ^^^ 1) / 2]?.getD 0#32).toNat = 0 := by
+      have := hw.witness.vals_lvl_le (l ^^^ 1) hlt htrue
       omega
-    have hent := hw.witness.level0_sound i hi hlvl0
+    have hent := hw.witness.vals_level0_sound (l ^^^ 1) hlt htrue hlvl0
     rw [CNF.entails_clause_def] at hent
     have h1s := hent α hsat
-    rw [htrl] at h1s
     have h1 := (sat_cnfClause_singleton α (l ^^^ 1)).mp h1s
     have h2 := (sat_cnfClause_singleton α l).mp hsl
-    have hv : litVar (l ^^^ 1) = litVar l := litVar_litNeg l
     have hs : litSign (l ^^^ 1) = !(litSign l) := litSign_litNeg l
     rw [hv, hs, Bool.not_not] at h1
     simp [h1] at h2
@@ -314,14 +317,15 @@ public theorem coreWitnessInv_toReduceCore {F0 : CNF Nat} {F_cur : List (List Na
       trail_lits_lt := hw.trail_lits_lt
       trail_vars_nodup := hw.trail_vars_nodup
       vals_domain := hw.vals_domain
-      vals_true_iff := hw.vals_true_iff
-      vals_false_iff := hw.vals_false_iff
-      lvl_le := hw.lvl_le
+      vals_neg_iff := hw.vals_neg_iff
+      trail_vals_true := hw.trail_vals_true
+      vals_pos_on_trail := hw.vals_pos_on_trail
+      vals_lvl_le := hw.vals_lvl_le
       dec_earliest := hw.dec_earliest
       levels_inhabited := hw.levels_inhabited
-      level0_sound := hw.level0_sound
+      vals_level0_sound := hw.vals_level0_sound
       trail_pos_inv := hw.trail_pos_inv
-      level0_rsn_none := hw.level0_rsn_none
+      vals_level0_rsn_none := hw.vals_level0_rsn_none
       frame_trail_lt := hw.frame_trail_lt
       frame_trail_mono := hw.frame_trail_mono
       frame_trail_before_lt := hw.frame_trail_before_lt
@@ -357,14 +361,15 @@ public theorem reduceCore_to_coreWitness {F0 : CNF Nat} {F_cur : List (List Nat)
       trail_lits_lt := rc.trail_lits_lt
       trail_vars_nodup := rc.trail_vars_nodup
       vals_domain := rc.vals_domain
-      vals_true_iff := rc.vals_true_iff
-      vals_false_iff := rc.vals_false_iff
-      lvl_le := rc.lvl_le
+      vals_neg_iff := rc.vals_neg_iff
+      trail_vals_true := rc.trail_vals_true
+      vals_pos_on_trail := rc.vals_pos_on_trail
+      vals_lvl_le := rc.vals_lvl_le
       dec_earliest := rc.dec_earliest
       levels_inhabited := rc.levels_inhabited
-      level0_sound := rc.level0_sound
+      vals_level0_sound := rc.vals_level0_sound
       trail_pos_inv := rc.trail_pos_inv
-      level0_rsn_none := rc.level0_rsn_none
+      vals_level0_rsn_none := rc.vals_level0_rsn_none
       frame_trail_lt := rc.frame_trail_lt
       frame_trail_mono := rc.frame_trail_mono
       frame_trail_before_lt := rc.frame_trail_before_lt
@@ -477,6 +482,7 @@ public theorem arrLensOk_toLucky {h : FullHdr} {vs : ArrVals}
     q_stamp_len := hget .q_stamp (by decide)
     wsort_len := hget .wsort (by decide)
     score_len := hget .score (by decide)
+    glue_used_len := hget .glue_used (by decide)
     last_learned_len := hget .last_learned (by decide)
     delayed_len_arr := hget .delayed (by decide)
     scratch_buf_len := hget .scratch_buf (by decide)
@@ -566,14 +572,15 @@ public theorem arrLensOk_ofLucky {h h' : FullHdr} {vs vs' : ArrVals}
           | exact hl.pos_len | exact hl.shrink_stk_len | exact hl.q_prev_len
           | exact hl.q_next_len | exact hl.q_stamp_len | exact hl.wsort_len
           | exact hl.work_stk1_len | exact hl.work_stk2_len | exact hl.tarjan_mark_len
-          | exact hl.tarjan_reach_len | exact hl.score_len | exact hl.last_learned_len
-          | exact hl.delayed_len_arr | exact hl.red_refs_len | exact hl.extend_stk_len
+          | exact hl.tarjan_reach_len | exact hl.score_len | exact hl.glue_used_len
+          | exact hl.last_learned_len | exact hl.delayed_len_arr | exact hl.red_refs_len | exact hl.extend_stk_len
           | exact hl.scratch_buf_len)
   · rw [heq a hm, expectedArrLen_congr_hdr hc a]
     exact hl0 a ha
 
 public theorem searchSparseInv_ofLucky {F0 : CNF Nat} {hp : BitVec 64} {h' : FullHdr}
     {ext' : List (BitVec 64)} {vs' : ArrVals}
+    (hgu : (vs'.glue_used[23]?.getD 0#32).toNat ≤ h'.max_vars.toNat + 1)
     (hsp : LuckySparseInv F0 hp h' ext' vs') :
     SearchSparseInv F0 h' vs' := by
   obtain ⟨F_cur, hw⟩ := hsp
@@ -585,7 +592,8 @@ public theorem searchSparseInv_ofLucky {F0 : CNF Nat} {hp : BitVec 64} {h' : Ful
       arena_nodup := reduceArenaNodup_to_dense hw.core.arena_nodup
       last_learned := reduceLastLearned_to_dense hw.core.last_learned
       extend_len_le := hw.lengths.extend_len_le
-      dense_zero := hw.core.dense_zero }⟩
+      dense_zero := hw.core.dense_zero
+      swp_sched_len_le := hgu }⟩
 
 public theorem searchHdrBounds_of_compact {h h' : FullHdr}
     (hb : SearchHdrBounds h) (hf : CompactHdrFrame h h') (hcb : CompactHdrBounds h') :
@@ -640,23 +648,24 @@ public theorem coreWitnessInv_congr_compact {F0 : CNF Nat} {F_cur : List (List N
     trail_lits_lt := ht ▸ hw.trail_lits_lt
     trail_vars_nodup := ht ▸ hw.trail_vars_nodup
     vals_domain := hv ▸ hw.vals_domain
-    vals_true_iff := hv ▸ ht ▸ hw.vals_true_iff
-    vals_false_iff := hv ▸ ht ▸ hw.vals_false_iff
-    lvl_le := ht ▸ hl ▸ hw.lvl_le
+    vals_neg_iff := hv ▸ hw.vals_neg_iff
+    trail_vals_true := hv ▸ ht ▸ hw.trail_vals_true
+    vals_pos_on_trail := hv ▸ hl ▸ ht ▸ hw.vals_pos_on_trail
+    vals_lvl_le := hv ▸ hl ▸ hw.vals_lvl_le
     dec_earliest := ht ▸ hl ▸ hr ▸ hw.dec_earliest
     levels_inhabited := ht ▸ hl ▸ hw.levels_inhabited
-    level0_sound := ht ▸ hl ▸ hw.level0_sound
+    vals_level0_sound := hv ▸ hl ▸ hw.vals_level0_sound
     trail_pos_inv := ht ▸ htp ▸ hw.trail_pos_inv
-    level0_rsn_none := ht ▸ hl ▸ hr ▸ hw.level0_rsn_none
+    vals_level0_rsn_none := hv ▸ hl ▸ hr ▸ hw.vals_level0_rsn_none
     frame_trail_lt := hft ▸ hw.frame_trail_lt
     frame_trail_mono := hft ▸ hw.frame_trail_mono
     frame_trail_before_lt := hft ▸ ht ▸ hl ▸ hw.frame_trail_before_lt
-    reason_inv := hr ▸ ht ▸ hl ▸ ha ▸ hw.reason_inv
+    reason_inv := hv ▸ hr ▸ ht ▸ hl ▸ ha ▸ hw.reason_inv
     reason_lit_mem := ht ▸ hr ▸ ha ▸ hw.reason_lit_mem
     srch_ok := ha ▸ hw.srch_ok }
 
 public theorem searchSparseInv_congr_lucky {F0 : CNF Nat} {h : FullHdr} {vs vs' : ArrVals}
-    (heq : ∀ a ∈ luckyArrays, vs' a = vs a)
+    (heq : ∀ a ∈ luckyArrays, vs' a = vs a) (hgu_eq : vs'.glue_used = vs.glue_used)
     (hsp : SearchSparseInv F0 h vs) :
     SearchSparseInv F0 h vs' := by
   obtain ⟨F_cur, hw⟩ := hsp
@@ -677,7 +686,8 @@ public theorem searchSparseInv_congr_lucky {F0 : CNF Nat} {h : FullHdr} {vs vs' 
       arena_nodup := har ▸ hw.arena_nodup
       last_learned := har ▸ hll ▸ hw.last_learned
       extend_len_le := hw.extend_len_le
-      dense_zero := hw.dense_zero }⟩
+      dense_zero := hw.dense_zero
+      swp_sched_len_le := hgu_eq ▸ hw.swp_sched_len_le }⟩
 
 public theorem searchSparseInv_of_compact {F0 : CNF Nat} {h h' : FullHdr} {vs vs' : ArrVals}
     (hc : CompactCfgCompat h h') (hmk : MarksClear h vs)
@@ -687,7 +697,8 @@ public theorem searchSparseInv_of_compact {F0 : CNF Nat} {h h' : FullHdr} {vs vs
     (hwat : DenseWatchLargeOk h' vs')
     (hnd : Spec.Dense.ArenaVarsNodup h'.arena_len.toNat vs'.arena)
     (hll : Spec.Dense.LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned)
-    (hdm : h'.dense_mode = 0#64) (hl0 : h'.cur_level = 0#64) :
+    (hdm : h'.dense_mode = 0#64) (hl0 : h'.cur_level = 0#64)
+    (hgu : (vs'.glue_used[23]?.getD 0#32).toNat ≤ h'.max_vars.toNat + 1) :
     SearchSparseInv F0 h' vs' := by
   obtain ⟨F_cur', hw'⟩ := hw
   have hmax : h'.max_vars = h.max_vars := hc.max_vars_eq
@@ -702,7 +713,8 @@ public theorem searchSparseInv_of_compact {F0 : CNF Nat} {h h' : FullHdr} {vs vs
       arena_nodup := hnd
       last_learned := hll
       extend_len_le := hcb.extend_len_le
-      dense_zero := hdm }⟩
+      dense_zero := hdm
+      swp_sched_len_le := hgu }⟩
 
 public theorem searchHdrBounds_of_reduce {h h' : FullHdr} {vs' : ArrVals}
     (hc : ReduceCfgCompat h h') (hb : SearchHdrBounds h) (hl : ReduceLengthsOk h' vs')
@@ -745,6 +757,7 @@ public theorem searchSparseInv_of_reduce {F0 : CNF Nat} {hp : BitVec 64} {h h' :
     {ext' : List (BitVec 64)} {vs vs' : ArrVals}
     (hc : ReduceCfgCompat h h') (hmk : MarksClear h vs)
     (heq : ∀ a ∉ reduceArrays, vs' a = vs a)
+    (hgu : (vs'.glue_used[23]?.getD 0#32).toNat ≤ h'.max_vars.toNat + 1)
     (hinv : ReduceInv F0 hp h' ext' vs') :
     SearchSparseInv F0 h' vs' := by
   obtain ⟨F_cur', hw⟩ := hinv
@@ -760,7 +773,8 @@ public theorem searchSparseInv_of_reduce {F0 : CNF Nat} {hp : BitVec 64} {h h' :
       arena_nodup := reduceArenaNodup_to_dense hw.core.arena_nodup
       last_learned := reduceLastLearned_to_dense hw.core.last_learned
       extend_len_le := hw.lengths.extend_len_le
-      dense_zero := hw.core.dense_zero }⟩
+      dense_zero := hw.core.dense_zero
+      swp_sched_len_le := hgu }⟩
 
 public theorem arrLensOk_of_reduce {h h' : FullHdr} {vs vs' : ArrVals}
     (hc : ReduceCfgCompat h h') (hmv : h.d.mv.toNat ≤ h.max_vars.toNat)
@@ -779,7 +793,7 @@ public theorem arrLensOk_of_reduce {h h' : FullHdr} {vs vs' : ArrVals}
           | exact hl.phases_best_len | exact hl.walk_best_len | exact hl.heap_len_arr
           | exact hl.pos_len | exact hl.q_prev_len | exact hl.q_next_len | exact hl.q_stamp_len
           | exact hl.wsort_len | exact hl.work_stk1_len | exact hl.work_stk2_len
-          | exact hl.score_len | exact hl.last_learned_len | exact hl.delayed_len_arr
+          | exact hl.score_len | exact hl.glue_used_len | exact hl.last_learned_len | exact hl.delayed_len_arr
           | exact hl.red_refs_len | exact hl.extend_stk_len | exact hl.scratch_buf_len)
   · rw [heq a hm, (reduceCfgCompat_to_compact hc hmv).expectedArrLen_eq a]
     exact hl0 a ha
@@ -863,13 +877,14 @@ public theorem arrLensOk_of_analyze {h h' : FullHdr} {vs vs' : ArrVals}
           | exact hl.pos_len | exact hl.shrink_stk_len | exact hl.q_prev_len
           | exact hl.q_next_len | exact hl.q_stamp_len | exact hl.wsort_len
           | exact hl.work_stk1_len | exact hl.work_stk2_len | exact hl.score_len
-          | exact hl.last_learned_len | exact hl.delayed_len_arr | exact hl.red_refs_len
+          | exact hl.glue_used_len | exact hl.last_learned_len | exact hl.delayed_len_arr | exact hl.red_refs_len
           | exact hl.extend_stk_len | exact hl.scratch_buf_len)
   · rw [heq a hm, expectedArrLen_congr_hdr hc a]
     exact hl0 a ha
 
 public theorem searchSparseInv_of_analyze {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h' : FullHdr} {ext' : List (BitVec 64)} {vs' : ArrVals}
+    (hgu : (vs'.glue_used[23]?.getD 0#32).toNat ≤ h'.max_vars.toNat + 1)
     (hsp : AnalyzeSparseInvW F0 F_cur hp h' ext' vs') :
     SearchSparseInv F0 h' vs' :=
   ⟨F_cur,
@@ -880,6 +895,7 @@ public theorem searchSparseInv_of_analyze {F0 : CNF Nat} {F_cur : List (List Nat
       arena_nodup := reduceArenaNodup_to_dense hsp.core.arena_nodup
       last_learned := reduceLastLearned_to_dense hsp.core.last_learned
       extend_len_le := hsp.lengths.extend_len_le
-      dense_zero := hsp.core.dense_zero }⟩
+      dense_zero := hsp.core.dense_zero
+      swp_sched_len_le := hgu }⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Search

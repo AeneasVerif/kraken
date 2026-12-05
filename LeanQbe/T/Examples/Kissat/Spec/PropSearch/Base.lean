@@ -58,18 +58,18 @@ open LeanQbe.T.Examples.Kissat.Spec.Watch
 @[expose] public def delayedFlushArrs : List ArrayFieldTag :=
   [.watch_vec, .watch_stk, .wsort, .delayed]
 
-/-- Exact `12`-array transitive footprint of `kissat_propagate_ignore_hot`,
+/-- Exact `19`-array transitive footprint of `kissat_propagate_ignore_hot`,
 `kissat_propagate_ignore`, `kissat_search_propagate`, and `kissat_propagate_beyond_conflicts`. -/
 @[expose] public def propSearchArrs : List ArrayFieldTag :=
   [.values, .flags, .level, .reason, .trail, .trail_pos,
-   .watch_vec, .arena, .watch_stk, .phases, .wsort, .delayed]
+   .watch_vec, .arena, .watch_stk, .phases, .q_prev, .q_next, .q_stamp,
+   .heap, .pos, .score, .glue_used, .wsort, .delayed]
 
-/-- Exact `19`-array transitive footprint of `kissat_flush_trail` (identical to
-`Spec.Compact.compactFlushArrs`). -/
+/-- Exact `22`-array transitive footprint of `kissat_flush_trail`. -/
 @[expose] public def flushTrailArrs : List ArrayFieldTag :=
   [.values, .flags, .level, .reason, .trail, .trail_pos, .frame_trail,
    .watch_vec, .arena, .watch_stk, .phases, .phases_target, .phases_best,
-   .heap, .pos, .q_stamp, .score, .wsort, .delayed]
+   .heap, .pos, .q_prev, .q_next, .q_stamp, .score, .glue_used, .wsort, .delayed]
 
 public theorem delayedFlushArrs_nodup : delayedFlushArrs.Nodup := by decide
 public theorem propSearchArrs_nodup : propSearchArrs.Nodup := by decide
@@ -92,12 +92,12 @@ public abbrev DelayedFlushMem (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) :
 
 /-- Spatial footprint of `kissat_propagate_ignore_hot`, `kissat_propagate_ignore`,
 `kissat_search_propagate`, and `kissat_propagate_beyond_conflicts`: `FullHdr`, `2,304`-byte
-`M6HdrExt`, and `12` arrays in `propSearchArrs`. -/
+`M6HdrExt`, and `19` arrays in `propSearchArrs`. -/
 public abbrev PropSearchM6Mem (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
     (vs : ArrVals) : Mem 64 → Prop :=
   Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h propSearchArrs vs
 
-/-- Spatial footprint of `kissat_flush_trail`: `FullHdr`, `2,304`-byte `M6HdrExt`, and the `19`
+/-- Spatial footprint of `kissat_flush_trail`: `FullHdr`, `2,304`-byte `M6HdrExt`, and the `22`
 arrays in `flushTrailArrs`. -/
 public abbrev FlushTrailM6Mem (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
     (vs : ArrVals) : Mem 64 → Prop :=
@@ -125,17 +125,21 @@ public theorem PropSearchHdrBounds.ofDenseCaps {h : FullHdr}
 /-- Exact `FullHdr` update performed by `kissat_propagate_ignore_hot`,
 `kissat_propagate_ignore`, `kissat_search_propagate`, and `kissat_propagate_beyond_conflicts`. -/
 @[expose] public noncomputable def propSearchHdr (h : FullHdr)
-    (unass unfl wlen wu fuel ctype cref c0 c1 oom te prop st : BitVec 64) : FullHdr :=
-  ((((((((((((h.set_unassigned unass).set_unflushed unfl).set_wlen wlen).set_wusable
+    (unass unfl wlen wu fuel ctype cref c0 c1 oom te prop st qsi qss qf ql hl : BitVec 64) :
+    FullHdr :=
+  (((((((((((((((((h.set_unassigned unass).set_unflushed unfl).set_wlen wlen).set_wusable
     wu).set_fuel fuel).set_confl_type ctype).set_confl_ref cref).set_confl_lit0
-    c0).set_confl_lit1 c1).set_oom oom).set_trail_end te).set_propagated prop).set_search_ticks st
+    c0).set_confl_lit1 c1).set_oom oom).set_trail_end te).set_propagated prop).set_search_ticks
+    st).set_q_search_idx qsi).set_q_search_stamp qss).set_q_first qf).set_q_last
+    ql).set_heap_len hl
 
 /-- Exact header preservation across `kissat_propagate_ignore_hot`, `kissat_propagate_ignore`,
 `kissat_search_propagate`, and `kissat_propagate_beyond_conflicts`. -/
 public structure PropSearchHdrPres (h h' : FullHdr) : Prop where
   exact_eq : h' = propSearchHdr h h'.unassigned h'.unflushed h'.wlen h'.wusable
     h'.fuel h'.confl_type h'.confl_ref h'.confl_lit0 h'.confl_lit1 h'.oom
-    h'.trail_end h'.propagated h'.search_ticks
+    h'.trail_end h'.propagated h'.search_ticks h'.q_search_idx h'.q_search_stamp
+    h'.q_first h'.q_last h'.heap_len
 
 public theorem PropSearchHdrPres.refl (h : FullHdr) : PropSearchHdrPres h h := by
   refine ⟨?_⟩
@@ -187,16 +191,18 @@ public theorem PropSearchHdrPres.switched {h h' : FullHdr} (hp : PropSearchHdrPr
 
 /-- Exact `FullHdr` update performed by `kissat_flush_trail`. -/
 @[expose] public noncomputable def flushTrailHdr (h : FullHdr)
-    (ta ba hl unass qsi qss te prop cl unfl wlen wu fuel ctype cref c0 c1 oom st inc : BitVec 64) :
-    FullHdr :=
+    (ta ba hl unass qsi qss qf ql te prop cl unfl wlen wu fuel ctype cref c0 c1 oom st inc :
+      BitVec 64) : FullHdr :=
   let h1 := Spec.Backtrack.backtrackHdrSet h ta ba hl unass qsi qss te prop cl
   let h2 := propSearchHdr h1 unass unfl wlen wu fuel ctype cref c0 c1 oom te prop st
+    qsi qss qf ql hl
   h2.set_inconsistent inc
 
 /-- Exact header preservation across `kissat_flush_trail`. -/
 public structure FlushTrailHdrPres (h h' : FullHdr) : Prop where
   exact_eq : h' = flushTrailHdr h h'.target_assigned h'.best_assigned h'.heap_len
-    h'.unassigned h'.q_search_idx h'.q_search_stamp h'.trail_end h'.propagated h'.cur_level
+    h'.unassigned h'.q_search_idx h'.q_search_stamp h'.q_first h'.q_last
+    h'.trail_end h'.propagated h'.cur_level
     h'.unflushed h'.wlen h'.wusable h'.fuel h'.confl_type h'.confl_ref h'.confl_lit0
     h'.confl_lit1 h'.oom h'.search_ticks h'.inconsistent
 
@@ -386,8 +392,10 @@ public structure PropTrailExt (h h' : FullHdr) (vs vs' : ArrVals) : Prop where
     vs'.reason[v]? = vs.reason[v]?
 
 /-- Unified postcondition package of `kissat_propagate_ignore_hot`, `kissat_propagate_ignore`,
-`kissat_search_propagate`, and `kissat_propagate_beyond_conflicts`. -/
-public structure SearchPropPost (isBeyond : Bool) (ignore_ref : BitVec 64)
+`kissat_search_propagate`, and `kissat_propagate_beyond_conflicts`. `canFlush = true` only for
+`kissat_search_propagate`, which flushes the root trail when returning `0` at
+`cur_level = 0 ∧ probing = 0` after assigning/having unflushed level-`0` units. -/
+public structure SearchPropPost (canFlush isBeyond : Bool) (ignore_ref : BitVec 64)
     (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
     (h h' : FullHdr) (ext ext' : List (BitVec 64))
     (vs vs' : ArrVals) (r : BitVec 64) : Prop where
@@ -397,12 +405,16 @@ public structure SearchPropPost (isBeyond : Bool) (ignore_ref : BitVec 64)
   bounds : PropSearchHdrBounds h'
   lens : ArrLensOk h' propSearchArrs vs'
   unowned : ∀ a, a ∉ propSearchArrs → vs' a = vs a
+  glue_used_23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
   core : CoreWitnessInv F0 F_cur h' vs'
   watch_ok : DenseWatchLargeOk h' vs'
   nodup : ArenaVarsNodup h'.arena_len.toNat vs'.arena
   arena_perm : ArenaPermEq h.arena_len.toNat vs.arena vs'.arena
-  trail_ext : PropTrailExt h h' vs vs'
-  rsns_pres : PropTrailRsnsPres h vs vs'
+  values_pres : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?
+  trail_ext : (canFlush = false ∨ h.cur_level ≠ 0#64 ∨ h.probing ≠ 0#64) → PropTrailExt h h' vs vs'
+  rsns_pres : (canFlush = false ∨ h.cur_level ≠ 0#64 ∨ h.probing ≠ 0#64) →
+    PropTrailRsnsPres h vs vs'
   delayed_zero : h.delayed_cap = 0#64 → vs'.delayed = vs.delayed
   fuel_le : h'.fuel.toNat ≤ h.fuel.toNat
   ret_cases : if isBeyond then r = 0#64 ∨ r = 2#64 else r = 0#64 ∨ r = 1#64 ∨ r = 2#64
@@ -411,14 +423,30 @@ public structure SearchPropPost (isBeyond : Bool) (ignore_ref : BitVec 64)
     h'.confl_lit0 = h.confl_lit0 ∧ h'.confl_lit1 = h.confl_lit1
   on_0 : r = 0#64 →
     h'.propagated = h'.trail_end ∧
-    (isBeyond = false → h'.confl_type = h.confl_type) ∧
+    (isBeyond = false →
+      ((canFlush = true ∧ h.cur_level = 0#64 ∧ h.probing = 0#64) →
+        h'.unflushed = 0#64 ∧
+        ((h'.trail_end = 0#64 ∧ h'.propagated = 0#64 ∧ h'.confl_ref = 0xFFFFFFFF#64 ∧
+          h'.confl_type = 0#64) ∨
+         (h'.confl_type = h.confl_type ∧ PropTrailExt h h' vs vs' ∧
+           PropTrailRsnsPres h vs vs'))) ∧
+      (¬ (canFlush = true ∧ h.cur_level = 0#64 ∧ h.probing = 0#64) →
+        h'.confl_type = h.confl_type)) ∧
     (h.oom = 0#64 → h'.oom = 0#64) ∧
     (h.propagated.toNat < h.trail_end.toNat → h'.fuel.toNat < h.fuel.toNat)
   on_1 : isBeyond = false → r = 1#64 →
     h'.fuel.toNat < h.fuel.toNat ∧ h'.oom = 0#64 ∧
     PropConflictOkW F_cur h' vs' ∧
-    (h'.confl_type = 2#64 → h'.confl_ref ≠ ignore_ref)
+    (h'.confl_type = 2#64 → h'.confl_ref ≠ ignore_ref) ∧
+    PropTrailExt h h' vs vs' ∧ PropTrailRsnsPres h vs vs'
   on_2 : r = 2#64 → h'.oom ≠ 0#64 ∨ h'.fuel = 0#64
-  noop : h.propagated = h.trail_end → r = 0#64 ∧ ext' = ext ∧ h' = h ∧ vs' = vs
+  noop : h.propagated = h.trail_end →
+    (canFlush = false ∨ h.cur_level ≠ 0#64 ∨ h.unflushed = 0#64 ∨ h.probing ≠ 0#64) →
+    r = 0#64 ∧ ext' = ext ∧ h' = h ∧ vs' = vs
+  noop_flush : canFlush = true → h.cur_level = 0#64 → h.probing = 0#64 →
+    h.propagated = h.trail_end → h.unflushed ≠ 0#64 →
+    r = 0#64 ∧ ext' = ext ∧ vs' = vs ∧
+    h' = ((((h.set_trail_end 0#64).set_propagated 0#64).set_unflushed 0#64).set_confl_ref
+      0xFFFFFFFF#64).set_confl_type 0#64
 
 end LeanQbe.T.Examples.Kissat.Spec.PropSearch

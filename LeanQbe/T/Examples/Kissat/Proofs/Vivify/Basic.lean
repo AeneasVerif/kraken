@@ -297,13 +297,14 @@ public theorem coreWitnessInv_toBacktrackTrailInv {F0 : CNF Nat} {F_cur : List (
       exact hbad
     have := hw.trail_vars_nodup i j hit hjt heq
     omega
-  exact ⟨hw.trail_lits_lt, hnd, hw.vals_domain, hw.vals_true_iff, hw.vals_false_iff,
-    hw.lvl_le, hw.trail_pos_inv, hw.frame_trail_lt, hw.frame_trail_mono,
+  exact ⟨hw.trail_lits_lt, hnd, hw.vals_domain, hw.vals_neg_iff, hw.trail_vals_true,
+    hw.vals_pos_on_trail, hw.vals_lvl_le, hw.trail_pos_inv, hw.frame_trail_lt, hw.frame_trail_mono,
     hw.frame_trail_before_lt⟩
 
 public theorem coreWitnessInv_toLevel0RsnNone {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs) :
-    Level0RsnNone h vs := fun idx hidx hlv => hw.level0_rsn_none idx hidx hlv
+    Level0RsnNone h vs := fun idx hidx hlv =>
+  hw.vals_level0_rsn_none _ (hw.trail_lits_lt idx hidx) (hw.trail_vals_true idx hidx) hlv
 
 public theorem nonActiveReason_of_level0 {h : FullHdr} {vs : ArrVals}
     (hl0 : h.cur_level = 0#64)
@@ -445,7 +446,7 @@ public theorem coreWitnessInv_of_backtrack {F0 : CNF Nat} {F_cur : List (List Na
       vs'.phases_best vs'.level vs'.reason vs'.trail vs'.trail_pos vs'.heap vs'.pos) :
     CoreWitnessInv F0 F_cur h' vs' := by
   have hbt_inv := coreWitnessInv_toBacktrackTrailInv hw hte_len
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hinv⟩ := hbt
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hlvl_pres, hrsn_pres, hinv⟩ := hbt
   obtain ⟨hw_inv, hw_te, hw_trl, hw_vals, hw_lvl, hw_rsns⟩ := hinv hbt_inv
   have hqs_le : min (vs.frame_trail[target_lvl.toNat + 1]?.getD 0#32).toNat h.trail_end.toNat ≤
       h.trail_end.toNat := Nat.min_le_right _ _
@@ -571,18 +572,18 @@ public theorem coreWitnessInv_of_backtrack {F0 : CNF Nat} {F_cur : List (List Na
       vals_domain := fun l hl => by
         rw [hcv] at hl
         exact hw_inv.vals_domain l hl
-      vals_true_iff := fun l hl => by
+      vals_neg_iff := fun l hl => by
         rw [hcv] at hl
-        simpa only [backtrackRawHdrSet, FullHdr.set_heap_len, FullHdr.set_unassigned,
-          FullHdr.set_q_search_idx, FullHdr.set_q_search_stamp, FullHdr.set_trail_end,
-          FullHdr.set_propagated, FullHdr.set_cur_level] using hw_inv.vals_true_iff l hl
-      vals_false_iff := fun l hl => by
+        exact hw_inv.vals_neg_iff l hl
+      trail_vals_true := fun i hi => hw_inv.trail_vals_true i hi
+      vals_pos_on_trail := fun l hl hv hpos => by
         rw [hcv] at hl
-        simpa only [backtrackRawHdrSet, FullHdr.set_heap_len, FullHdr.set_unassigned,
+        exact hw_inv.vals_pos_on_trail l hl hv hpos
+      vals_lvl_le := fun l hl hv => by
+        rw [hcv] at hl
+        simpa only [hcl, backtrackRawHdrSet, FullHdr.set_heap_len, FullHdr.set_unassigned,
           FullHdr.set_q_search_idx, FullHdr.set_q_search_stamp, FullHdr.set_trail_end,
-          FullHdr.set_propagated, FullHdr.set_cur_level] using hw_inv.vals_false_iff l hl
-      lvl_le := fun i hi => by
-        rw [hcl, hf_lvl_eq i hi]; exact (hf_get_spec i hi).2
+          FullHdr.set_propagated, FullHdr.set_cur_level] using hw_inv.vals_lvl_le l hl hv
       dec_earliest := fun i j hi hj hlv_eq ⟨hpos, hrsn⟩ => by
         rw [hf_lvl_eq i hi, hf_lvl_eq j hj] at hlv_eq
         rw [hf_lvl_eq j hj] at hpos
@@ -592,13 +593,30 @@ public theorem coreWitnessInv_of_backtrack {F0 : CNF Nat} {F_cur : List (List Na
         refine Classical.byContradiction (fun hlt_ji => ?_)
         have := hf_mono i j hi hj (by omega); omega
       levels_inhabited := hlevels'
-      level0_sound := fun i hi hlv0 => by
-        rw [hf_lvl_eq i hi] at hlv0; rw [hf_elem i hi]
-        exact hw.level0_sound _ (hf_get_spec i hi).1 hlv0
+      vals_level0_sound := fun l hl hv1 hlv0 => by
+        rw [hcv] at hl
+        rw [hw_vals l hl] at hv1
+        split at hv1
+        · next hle =>
+          have hlv_eq : vs'.level[l / 2]?.getD 0#32 = vs.level[l / 2]?.getD 0#32 :=
+            hlvl_pres (l / 2) (by omega) hle
+          rw [hlv_eq] at hlv0
+          exact hw.vals_level0_sound l hl hv1 hlv0
+        · cases hv1
       trail_pos_inv := fun i hi => by simpa [backtrackRawHdrSet] using hw_inv.trail_pos_inv i hi
-      level0_rsn_none := fun idx hidx hlv0 => by
-        rw [hf_lvl_eq idx hidx] at hlv0; rw [hf_rsns_eq idx hidx]
-        exact hw.level0_rsn_none _ (hf_get_spec idx hidx).1 hlv0
+      vals_level0_rsn_none := fun l hl hv1 hlv0 => by
+        rw [hcv] at hl
+        rw [hw_vals l hl] at hv1
+        split at hv1
+        · next hle =>
+          have hlv_eq : vs'.level[l / 2]?.getD 0#32 = vs.level[l / 2]?.getD 0#32 :=
+            hlvl_pres (l / 2) (by omega) hle
+          have hrs_eq : vs'.reason[l / 2]?.getD 0xFFFFFFFF#32 =
+              vs.reason[l / 2]?.getD 0xFFFFFFFF#32 := hrsn_pres (l / 2) (by omega) hle
+          rw [hlv_eq] at hlv0
+          rw [hrs_eq]
+          exact hw.vals_level0_rsn_none l hl hv1 hlv0
+        · cases hv1
       frame_trail_lt := fun L hL => by
         rw [hftr]; rw [hcl] at hL
         have hm := hw.frame_trail_mono L (target_lvl.toNat + 1) (by omega) (by omega)
@@ -635,23 +653,33 @@ public theorem coreWitnessInv_of_backtrack {F0 : CNF Nat} {F_cur : List (List Na
         rw [hf_rsns_eq idx hidx, hf_elem idx hidx]
         split at hr <;> split
         · refine ⟨hcv ▸ hr.1, hr.2.1, ?_⟩
-          obtain ⟨m0, hm0_lt, hm0_eq, hm0_lv⟩ := hr.2.2
-          have hm0_le : (vs.level[(vs.trail[m0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
-              target_lvl.toNat := by
-            rw [hm0_eq, Clause.nat_xor1_div2]; omega
-          obtain ⟨m, hm, hm_eq⟩ := hf_find m0 (by omega) hm0_le
-          refine ⟨m, ?_, (hf_elem m hm).trans (hm_eq ▸ hm0_eq), ?_⟩
-          · refine Classical.byContradiction (fun hge => ?_)
-            rcases Nat.eq_or_lt_of_le (Nat.not_lt.mp hge) with rfl | hlt_m
-            · omega
-            · have := hf_mono idx m hidx hm hlt_m; omega
-          · have hrlv : (vs.reason[(vs.trail[f_idxs[idx]'(by omega)]?.getD 0#32).toNat / 2]?.getD
-                  0xFFFFFFFF#32 &&& 0x7FFFFFFF#32).toNat / 2 =
-                  (vs.trail[m0]?.getD 0#32).toNat / 2 := by
-              rw [hm0_eq, Clause.nat_xor1_div2]
-            rw [hrlv, hw_lvl m0 (by omega), hw_lvl _ hspec.1]
-            simp only [hm0_le, hspec.2, ite_true]
-            rw [← hrlv]; exact hm0_lv
+          rcases hr.2.2 with ⟨hlv0, hval0⟩ | ⟨m0, hm0_lt, hm0_eq, hm0_lv⟩
+          · left
+            let ot := (vs.reason[(vs.trail[f_idxs[idx]'(by omega)]?.getD 0#32).toNat / 2]?.getD
+                0xFFFFFFFF#32 &&& 0x7FFFFFFF#32).toNat
+            have hot_lt : ot < 2 * h.cur_vars.toNat := hr.1
+            have hlv_eq := hlvl_pres (ot / 2) (by omega) (by rw [hlv0]; omega)
+            have hval_eq := hw_vals ot hot_lt
+            simp only [show (vs.level[ot / 2]?.getD 0#32).toNat ≤ target_lvl.toNat by
+                rw [hlv0]; omega, ↓reduceIte] at hval_eq
+            exact ⟨by rw [hlv_eq]; exact hlv0, by rw [hval_eq]; exact hval0⟩
+          · right
+            have hm0_le : (vs.level[(vs.trail[m0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
+                target_lvl.toNat := by
+              rw [hm0_eq, Clause.nat_xor1_div2]; omega
+            obtain ⟨m, hm, hm_eq⟩ := hf_find m0 (by omega) hm0_le
+            refine ⟨m, ?_, (hf_elem m hm).trans (hm_eq ▸ hm0_eq), ?_⟩
+            · refine Classical.byContradiction (fun hge => ?_)
+              rcases Nat.eq_or_lt_of_le (Nat.not_lt.mp hge) with rfl | hlt_m
+              · omega
+              · have := hf_mono idx m hidx hm hlt_m; omega
+            · have hrlv : (vs.reason[(vs.trail[f_idxs[idx]'(by omega)]?.getD 0#32).toNat / 2]?.getD
+                    0xFFFFFFFF#32 &&& 0x7FFFFFFF#32).toNat / 2 =
+                    (vs.trail[m0]?.getD 0#32).toNat / 2 := by
+                rw [hm0_eq, Clause.nat_xor1_div2]
+              rw [hrlv, hw_lvl m0 (by omega), hw_lvl _ hspec.1]
+              simp only [hm0_le, hspec.2, ite_true]
+              rw [← hrlv]; exact hm0_lv
         · contradiction
         · contradiction
         · refine ⟨?_, ?_, fun q hq => ?_⟩
@@ -661,9 +689,17 @@ public theorem coreWitnessInv_of_backtrack {F0 : CNF Nat} {F_cur : List (List Na
                 (vs.reason[(vs.trail[f_idxs[idx]'(by omega)]?.getD 0#32).toNat / 2]?.getD
                   0xFFFFFFFF#32).toNat := by
               unfold arenaClauseLits arenaClauseSize at hq ⊢; rwa [har] at hq
-            rcases hr.2.2 q hq0 with rfl | ⟨m0, hm0_lt, hm0_eq, hm0_lv⟩
+            rcases hr.2.2 q hq0 with rfl | ⟨hlv0, hval0⟩ | ⟨m0, hm0_lt, hm0_eq, hm0_lv⟩
             · exact Or.inl rfl
-            · right
+            · right; left
+              have hq_lt : q < 2 * h.cur_vars.toNat :=
+                hw.arena.lits_lt _ hr.1 hr.2.1 q hq0
+              have hlv_eq := hlvl_pres (q / 2) (by omega) (by omega)
+              have hval_eq := hw_vals q hq_lt
+              simp only [show (vs.level[q / 2]?.getD 0#32).toNat ≤ target_lvl.toNat by omega,
+                ↓reduceIte] at hval_eq
+              exact ⟨by rw [hlv_eq]; exact hlv0, by rw [hval_eq]; exact hval0⟩
+            · right; right
               have hm0_le : (vs.level[(vs.trail[m0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
                   target_lvl.toNat := by
                 rw [hm0_eq, Clause.nat_xor1_div2]; omega

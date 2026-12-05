@@ -298,11 +298,12 @@ public theorem walk_coreWitnessInv_congr {F0 : CNF Nat} {F_cur : List (List Nat)
       { ext_sound := hw.ext_sound, inconsistent_sound := hw.inconsistent_sound,
         arena := hw.arena, watches := hw.watches, cur_level_le := hw.cur_level_le,
         trail_lits_lt := hw.trail_lits_lt, trail_vars_nodup := hw.trail_vars_nodup,
-        vals_domain := hw.vals_domain, vals_true_iff := hw.vals_true_iff,
-        vals_false_iff := hw.vals_false_iff, lvl_le := hw.lvl_le,
+        vals_domain := hw.vals_domain, vals_neg_iff := hw.vals_neg_iff,
+        trail_vals_true := hw.trail_vals_true, vals_pos_on_trail := hw.vals_pos_on_trail,
+        vals_lvl_le := hw.vals_lvl_le,
         dec_earliest := hw.dec_earliest, levels_inhabited := hw.levels_inhabited,
-        level0_sound := hw.level0_sound, trail_pos_inv := hw.trail_pos_inv,
-        level0_rsn_none := hw.level0_rsn_none, frame_trail_lt := hw.frame_trail_lt,
+        vals_level0_sound := hw.vals_level0_sound, trail_pos_inv := hw.trail_pos_inv,
+        vals_level0_rsn_none := hw.vals_level0_rsn_none, frame_trail_lt := hw.frame_trail_lt,
         frame_trail_mono := hw.frame_trail_mono,
         frame_trail_before_lt := hw.frame_trail_before_lt, reason_inv := hw.reason_inv,
         reason_lit_mem := hw.reason_lit_mem, srch_ok := hw.srch_ok }
@@ -315,14 +316,15 @@ public theorem walk_coreWitnessInv_congr {F0 : CNF Nat} {F_cur : List (List Nat)
       trail_lits_lt := hte ▸ hcv ▸ hw'.trail_lits_lt
       trail_vars_nodup := hte ▸ hw'.trail_vars_nodup
       vals_domain := hcv ▸ hw'.vals_domain
-      vals_true_iff := hcv ▸ hte ▸ hw'.vals_true_iff
-      vals_false_iff := hcv ▸ hte ▸ hw'.vals_false_iff
-      lvl_le := hte ▸ hcl ▸ hw'.lvl_le
+      vals_neg_iff := hcv ▸ hw'.vals_neg_iff
+      trail_vals_true := hte ▸ hw'.trail_vals_true
+      vals_pos_on_trail := hcv ▸ hte ▸ hw'.vals_pos_on_trail
+      vals_lvl_le := hcv ▸ hcl ▸ hw'.vals_lvl_le
       dec_earliest := hte ▸ hw'.dec_earliest
       levels_inhabited := hcl ▸ hte ▸ hw'.levels_inhabited
-      level0_sound := hte ▸ hw'.level0_sound
+      vals_level0_sound := hcv ▸ hw'.vals_level0_sound
       trail_pos_inv := hte ▸ hw'.trail_pos_inv
-      level0_rsn_none := hte ▸ hw'.level0_rsn_none
+      vals_level0_rsn_none := hcv ▸ hw'.vals_level0_rsn_none
       frame_trail_lt := hcl ▸ hte ▸ hw'.frame_trail_lt
       frame_trail_mono := hcl ▸ hw'.frame_trail_mono
       frame_trail_before_lt := hcl ▸ hw'.frame_trail_before_lt
@@ -352,14 +354,15 @@ public theorem walk_coreWitnessInv_of_arenaPermEq {F0 : CNF Nat} {F_cur : List (
     trail_lits_lt := by rw [hte, hcv, htr]; exact hw.trail_lits_lt
     trail_vars_nodup := by rw [hte, htr]; exact hw.trail_vars_nodup
     vals_domain := by rw [hcv, hva]; exact hw.vals_domain
-    vals_true_iff := by rw [hcv, hva, hte, htr]; exact hw.vals_true_iff
-    vals_false_iff := by rw [hcv, hva, hte, htr]; exact hw.vals_false_iff
-    lvl_le := by rw [hte, hcl, hlv, htr]; exact hw.lvl_le
+    vals_neg_iff := by rw [hcv, hva]; exact hw.vals_neg_iff
+    trail_vals_true := by rw [hte, hva, htr]; exact hw.trail_vals_true
+    vals_pos_on_trail := by rw [hcv, hte, hva, hlv, htr]; exact hw.vals_pos_on_trail
+    vals_lvl_le := by rw [hcv, hcl, hva, hlv]; exact hw.vals_lvl_le
     dec_earliest := by rw [hte, hlv, hrs, htr]; exact hw.dec_earliest
     levels_inhabited := by rw [hcl, hte, hlv, htr]; exact hw.levels_inhabited
-    level0_sound := by rw [hte, hlv, htr]; exact hw.level0_sound
+    vals_level0_sound := by rw [hcv, hva, hlv]; exact hw.vals_level0_sound
     trail_pos_inv := by rw [hte, htp, htr]; exact hw.trail_pos_inv
-    level0_rsn_none := by rw [hte, hlv, hrs, htr]; exact hw.level0_rsn_none
+    vals_level0_rsn_none := by rw [hcv, hva, hlv, hrs]; exact hw.vals_level0_rsn_none
     frame_trail_lt := by rw [hcl, hte, hftr]; exact hw.frame_trail_lt
     frame_trail_mono := by rw [hcl, hftr]; exact hw.frame_trail_mono
     frame_trail_before_lt := by rw [hcl, hftr, hlv, htr]; exact hw.frame_trail_before_lt
@@ -370,8 +373,9 @@ public theorem walk_coreWitnessInv_of_arenaPermEq {F0 : CNF Nat} {F_cur : List (
       dsimp only at hr ⊢
       split at hr <;> split
       · refine ⟨hcv ▸ hr.1, hr.2.1, ?_⟩
-        obtain ⟨k, hk1, hk2, hk3⟩ := hr.2.2
-        exact ⟨k, hk1, hk2, by rw [hlv]; exact hk3⟩
+        rcases hr.2.2 with ⟨hl0, hval⟩ | ⟨k, hk1, hk2, hk3⟩
+        · exact Or.inl ⟨by rw [hlv]; exact hl0, by rw [hva]; exact hval⟩
+        · exact Or.inr ⟨k, hk1, hk2, by rw [hlv]; exact hk3⟩
       · contradiction
       · contradiction
       · have href : (vs.reason[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32).toNat ∈
@@ -384,9 +388,10 @@ public theorem walk_coreWitnessInv_of_arenaPermEq {F0 : CNF Nat} {F_cur : List (
           rw [← hperm_g] at hg
           exact hg
         · have hq0 := hmeta.2.2.mem_iff.mp hq
-          rcases hr.2.2 q hq0 with hq_eq | ⟨k, hk1, hk2, hk3⟩
+          rcases hr.2.2 q hq0 with hq_eq | ⟨hl0, hval⟩ | ⟨k, hk1, hk2, hk3⟩
           · exact Or.inl hq_eq
-          · exact Or.inr ⟨k, hk1, hk2, by rw [hlv]; exact hk3⟩
+          · exact Or.inr (Or.inl ⟨by rw [hlv]; exact hl0, by rw [hva]; exact hval⟩)
+          · exact Or.inr (Or.inr ⟨k, hk1, hk2, by rw [hlv]; exact hk3⟩)
     reason_lit_mem := fun idx hidx hne hbin => by
       rw [hte] at hidx
       rw [htr, hrs] at hne hbin ⊢
@@ -409,12 +414,10 @@ public theorem walk_vals_opp_zero_of_core {F0 : CNF Nat} {F_cur : List (List Nat
     change litNeg (2 * v) = 2 * v + 1; rw [litNeg_eq]; split <;> omega
   rcases hw.vals_domain _ h1 with h0 | ht | hf
   · exact h0
-  · obtain ⟨i, hi, heq⟩ := (hw.vals_true_iff _ h1).mp ht
-    have hfl := (hw.vals_false_iff (2 * v) h2).mpr ⟨i, hi, by rw [heq, hx2]⟩
+  · have hfl := (hw.vals_neg_iff (2 * v) h2).mpr (by rwa [hx2])
     rw [hz] at hfl; cases hfl
-  · obtain ⟨i, hi, heq⟩ := (hw.vals_false_iff _ h1).mp hf
-    have htr := (hw.vals_true_iff (2 * v) h2).mpr ⟨i, hi, by rw [heq, hx1]⟩
-    rw [hz] at htr; cases htr
+  · have htr := (hw.vals_neg_iff (2 * v + 1) h1).mp hf
+    rw [hx1, hz] at htr; cases htr
 
 public theorem walk_val0_even_of_core {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs) {lit : Nat}
@@ -429,12 +432,10 @@ public theorem walk_val0_even_of_core {F0 : CNF Nat} {F_cur : List (List Nat)}
       change litNeg lit = _; rw [litNeg_eq]; split <;> omega
     rcases hw.vals_domain _ h2 with h0 | h1 | hff
     · exact h0
-    · obtain ⟨i, hi, heq⟩ := (hw.vals_true_iff _ h2).mp h1
-      have := (hw.vals_false_iff lit hlit).mpr ⟨i, hi, by rw [heq, hx2]⟩
-      rw [hval0] at this; cases this
-    · obtain ⟨i, hi, heq⟩ := (hw.vals_false_iff _ h2).mp hff
-      have := (hw.vals_true_iff lit hlit).mpr ⟨i, hi, by rw [heq, hx1]⟩
-      rw [hval0] at this; cases this
+    · have hfl := (hw.vals_neg_iff lit hlit).mpr (by rwa [hx2])
+      rw [hval0] at hfl; cases hfl
+    · have htr := (hw.vals_neg_iff (2 * (lit / 2)) h2).mp hff
+      rw [hx1, hval0] at htr; cases htr
 
 /-- Post-state arrays on the active branch of `kissat_assign(h, lit, rsn)`. -/
 @[expose] public def walkAssignVals (h : FullHdr) (vs : ArrVals) (lit rsn : BitVec 32) :

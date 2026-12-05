@@ -20,26 +20,29 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
-/-- Exact `20`-array (`substClausesArrs`) specification of `kissat_substitute_clauses(h)`:
-scans all non-garbage arena clauses (`sz ≥ 3`), substitutes literals via `repr`, deduplicates and
-detects tautologies with `lit_mark` (restoring `LitMarkZero`), marks tautological or `≤ 2`-literal
-clauses garbage (assigning units or adding binaries), and shrinks larger clauses in place with
-`PH_SHRK` preservation. -/
+/-- Exact `27`-array (`substClausesArrs`) + `M6HdrExt` specification of `kissat_substitute_clauses(h)`:
+scans all non-garbage arena clauses (`sz ≥ 3`), substitutes literals via `repr` and level-0 `values`,
+deduplicates and detects tautologies with `lit_mark` (restoring `LitMarkZero`), marks satisfied,
+tautological, or `≤ 2`-literal clauses garbage (recording units and calling
+`kissat_new_binary_clause_raw`), shrinks larger clauses in place, assigns units, and propagates via
+`kissat_search_propagate`. -/
 @[expose] public def substClausesSpec : Spec [i64] [.bool] :=
   fun (hp, ()) m Q _ =>
-    ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
-      SubstHdrBounds h ∧ ArrLensOk h substClausesArrs vs ∧
+    ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (ext : List (BitVec 64))
+      (vs : ArrVals) (R : Mem 64 → Prop),
+      M6Geom hp ext ∧ SubstHdrBounds h ∧ ArrLensOk h substClausesArrs vs ∧
       SubstRewriteInvW F0 F_cur h vs ∧ DenseWatchLargeOk (h.set_oom 1#64) vs ∧
       ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧
-      (SubstMem hp h substClausesArrs vs ⋆ R) m ∧
-      ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-        DenseHdrFrame h h' → SubstHdrBounds h' → ArrLensOk h' substClausesArrs vs' →
+      (SubstM6Mem hp h ext substClausesArrs vs ⋆ R) m ∧
+      ∀ (ok : Bool) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
+        M6Geom hp ext' → M6ExtW2aRel ext ext' → DenseHdrFrame h h' → SubstHdrBounds h' →
+        ArrLensOk h' substClausesArrs vs' →
         SubstRewriteInvW F0 F_cur h' vs' → DenseWatchLargeOk (h'.set_oom 1#64) vs' →
-        h'.fuel = h.fuel →
+        h'.fuel.toNat ≤ h.fuel.toNat →
         h'.arena_len = h.arena_len →
         arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
         (ok = false → F0.Unsat) →
-        (SubstMem hp h' substClausesArrs vs' ⋆ R) m' →
+        (SubstM6Mem hp h' ext' substClausesArrs vs' ⋆ R) m' →
         Q (ok, ()) m'
 
 end LeanQbe.T.Examples.Kissat.Spec.Substitute

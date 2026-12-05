@@ -21,7 +21,7 @@ open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 
-/-- Small-footprint `ArrSet` (`14` arrays) specification of `kissat_assign_unit(h, lit)`:
+/-- Small-footprint `ArrSet` (`16` arrays) specification of `kissat_assign_unit(h, lit)`:
 backtracks to level `0` if `cur_level > 0`, checks literal bounds, checks satisfied/falsified,
 and propagates at level `0` via `kissat_assign_at_level` (`0` theorems, `0` `FullMem`). -/
 @[expose] def assignUnitSpec : Spec [i64, i32] [.bool] :=
@@ -32,9 +32,9 @@ and propagates at level `0` via `kissat_assign_at_level` (`0` theorems, `0` `Ful
       (lit.toNat < 2 * h.cur_vars.toNat →
         (cnfOfClauses F_cur).EntailsClause (cnfClause [lit.toNat])) ∧
       (Eq (h.At hp) ⋆ ArrSet h assignUnitArrs vs ⋆ R) m ∧
-      ∀ (ok : Bool) (te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' : BitVec 64)
+      ∀ (ok : Bool) (te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' : BitVec 64)
         (vs' : ArrVals) (m' : Mem 64),
-        let h' := assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss'
+        let h' := assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql'
         AssignUnitPost F0 F_cur h h' vs vs' lit ok →
         (Eq (h'.At hp) ⋆ ArrSet h' assignUnitArrs vs' ⋆ R) m' →
         Q (ok, ()) m'

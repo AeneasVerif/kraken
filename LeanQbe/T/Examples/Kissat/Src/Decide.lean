@@ -28,17 +28,16 @@ open LeanQbe.T.Examples.Kissat.Src
 
 @[expose] public section
 
-kissat_c0! decide "
-#include \"kissat_internal.h\"
+kissat_c0! decide "#include \"kissat_internal.h\"
 
-extern u64 kissat_pop_heap(FullHdr *h);
-extern void kissat_mode_state_init(FullHdr *h);
+extern u64 f64u_mul(u64 a, u64 b);
+extern u64 f64u_to_u64(u64 a);
+extern u64 f64u_log10_u64(u64 x);
+extern u64 kissat_lcg_next(FullHdr *h);
 extern u64 kissat_ext_get64(FullHdr *h, u64 idx);
 extern void kissat_ext_set64(FullHdr *h, u64 idx, u64 val);
-extern u64 f64u_log10_u64(u64 x);
-extern u64 f64u_to_u64(u64 a);
-extern u64 f64u_mul(u64 a, u64 b);
-extern u64 kissat_lcg_next(FullHdr *h);
+extern void kissat_mode_state_init(FullHdr *h);
+extern u64 kissat_pop_heap(FullHdr *h);
 extern void kissat_assign(FullHdr *h, u32 lit, u32 rsn);
 extern void kissat_decision_rate_init(FullHdr *h);
 
@@ -98,13 +97,6 @@ u64 kissat_next_random_decision_level(FullHdr *h, u64 max_lvl) {
   }
   kissat_mode_state_init(h);
   u64 rem = kissat_ext_get64(h, M7_GU_RANDEC_REM);
-  u64 lc = kissat_ext_get64(h, M7_GU_RANDEC_CFL);
-  if (h->conflicts > lc) {
-    u64 dc = h->conflicts - lc;
-    rem = (rem > dc) ? (rem - dc) : 0ULL;
-    kissat_ext_set64(h, M7_GU_RANDEC_REM, rem);
-    kissat_ext_set64(h, M7_GU_RANDEC_CFL, h->conflicts);
-  }
   if (rem == 0ULL) {
     if (h->cur_level > max_lvl) { return 0xFFFFFFFFFFFFFFFFULL; }
     u64 lim = kissat_ext_get64(h, M7_GU_RANDEC_LIM);

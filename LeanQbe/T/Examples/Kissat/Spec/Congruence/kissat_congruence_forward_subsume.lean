@@ -42,6 +42,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
         h'.extend_len = h.extend_len → h'.delayed_len = h.delayed_len → h'.d = h.d →
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
+        (∀ idx, h.arena_len.toNat ≤ idx → vs'.arena[idx]? = vs.arena[idx]?) →
         CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
         (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
         (Eq (h'.At hp) ⋆ ArrSet h' congFwdSubsumeArrs vs' ⋆ R) m' → Q (r, ()) m'

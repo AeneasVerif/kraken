@@ -36,9 +36,9 @@ satisfied irredundant large clauses, collects candidate clause refs into `red_re
       (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.flags fl ⋆
         array (t := i32) h.arena ar ⋆ array (t := i32) h.red_refs rr ⋆
         array (t := i32) h.scratch_buf scr ⋆ R) m ∧
-      ∀ (ncand ag' : BitVec 64) (ar' rr' scr' : List (BitVec 32)) (m' : Mem 64),
-        let h' := h.set_arena_garbage ag'
-        CollectSortOk h' vals fl ar' rr' scr' →
+      ∀ (ncand ag' ni' nr' : BitVec 64) (fl' ar' rr' scr' : List (BitVec 32)) (m' : Mem 64),
+        let h' := ((h.set_arena_garbage ag').set_num_irred ni').set_num_redundant nr'
+        CollectSortOk h' vals fl' ar' rr' scr' →
         ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar' →
         ArenaVarsNodup h.arena_len.toNat ar' →
         arenaClauseRefs ar' h.arena_len.toNat = arenaClauseRefs ar h.arena_len.toNat →
@@ -46,7 +46,7 @@ satisfied irredundant large clauses, collects candidate clause refs into `red_re
         ncand.toNat ≤ h.red_cap.toNat / 2 →
         (∀ i < ncand.toNat,
           (rr'[i]?.getD 0#32).toNat ∈ arenaClauseRefs ar' h.arena_len.toNat) →
-        (Eq (h'.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.flags fl ⋆
+        (Eq (h'.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.flags fl' ⋆
           array (t := i32) h.arena ar' ⋆ array (t := i32) h.red_refs rr' ⋆
           array (t := i32) h.scratch_buf scr' ⋆ R) m' →
         Q (ncand, ()) m'

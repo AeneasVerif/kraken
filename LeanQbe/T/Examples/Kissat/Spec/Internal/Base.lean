@@ -41,7 +41,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 
 /-- Fixed byte footprint required by `kissat_init_state` (`sizeof(FullHdr) = 1152` + tables). -/
 @[expose] def fullFixedBytes (mx : Nat) : Nat :=
-  1472 + 3 * valsBytes mx + 5 * markBytes mx + 15 * u32FullBytes mx +
+  1472 + 3 * valsBytes mx + 5 * markBytes mx + 16 * u32FullBytes mx +
     80 * mx + 8 * fullMinDepthOf mx
 
 /-- Arena `u64`-pair capacity (`ap`) from `avail_dyn` bytes. -/
@@ -80,7 +80,7 @@ open LeanQbe.T.Examples.Kissat.Spec
   let p_tarjan_mark := p_work_stk2 + u64b; let p_tarjan_reach := p_tarjan_mark + u64b
   let p_score := p_tarjan_reach + u64b; let p_sim_sig := p_score + u64b
   let p_min_stk := p_sim_sig + u64b; let p_glue_used := p_min_stk + BitVec.ofNat 64 (8 * mdepth)
-  let p_last_learned := p_glue_used + 256#64; let p_arena := p_last_learned + 64#64
+  let p_last_learned := p_glue_used + 256#64; let p_arena := p_last_learned + 64#64 + ub
   { hd with
     values := p_values, walk_vals := p_walk_vals, lit_mark := p_lit_mark, mark := p_mark,
     phases := p_phases, phases_target := p_phases_target, phases_best := p_phases_best,
@@ -194,6 +194,7 @@ structure InitDynArrs (mx ac wc dc rc ec sc : Nat) where
     12 * hd.delayed_cap.toNat + 4 * hd.red_cap.toNat + 4 * hd.extend_cap.toNat +
     4 * hd.scratch_cap.toNat
   initPadBytes hd ⋆ initPadU32A hd ⋆ initPadU32B hd ⋆ initPadU32C hd ⋆
+    region (hd.last_learned + 64#64) (u32FullBytes mx) ⋆
     region (hd.scratch_buf + BitVec.ofNat 64 (4 * hd.scratch_cap.toNat)) (avail - used)
 
 /-- The `11` tables initialized by `kissat_zero_tables_part1`. -/

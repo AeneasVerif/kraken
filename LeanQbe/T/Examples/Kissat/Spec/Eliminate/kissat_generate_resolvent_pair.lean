@@ -23,38 +23,46 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Forward
+open LeanQbe.T.Examples.Kissat.Spec.Gates
 
-/-- Small-footprint `4`-array specification of `kissat_generate_resolvent_pair(h, v, pc, nc)`:
-resolves positive occurrence `pc` and negative occurrence `nc` on pivot `v`, deduplicating via
-`lit_mark` (restored clear) into `tmp_lits[0 ..< tmp_len)` and returning `true` iff non-tautological
-with an entailed, variable-distinct resolvent clause. -/
+/-- Small-footprint `ArrSet` (`12`-array) specification of
+`kissat_generate_resolvent_pair(h, v, pc, nc)`: resolves `pc` (`2 * v`) and `nc` (`2 * v + 1`) via
+`kissat_generate_resolvent_pair_lit`, returning `true` iff non-tautological. -/
 @[expose] def generateResolventPairSpec : Spec [i64, i32, i32, i32] [.bool] :=
   fun (hp, v, pc, nc, ()) m Q _ =>
-    ∃ (h : FullHdr) (F_cur : List (List Nat)) (vals lm : List (BitVec 8))
-      (tmp ar : List (BitVec 32)) (R : Mem 64 → Prop),
-      BveResolvePairOk h vals lm tmp ar ∧
-      ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar ∧
-      Level0ValsSound F_cur h.cur_vars.toNat vals ∧
-      LitMarksClear h.max_vars.toNat lm ∧
+    ∃ (h : FullHdr) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
+      DenseHdrBounds h ∧ 1060 ≤ h.scratch_cap.toNat ∧ h.scratch_cap.toNat < dimacsBound ∧
+      ArrLensOk h bveResolvePairArrs vs ∧
+      ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena ∧
+      Arena.arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      Level0ValsSound F_cur h.cur_vars.toNat vs.values ∧
+      LitMarksClear h.max_vars.toNat vs.lit_mark ∧
+      WatchStackLayout h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk ∧
       v.toNat < h.cur_vars.toNat ∧
-      BveEntryOk F_cur h.cur_vars.toNat h.arena_len.toNat ar (2 * v.toNat) pc ∧
-      BveEntryOk F_cur h.cur_vars.toNat h.arena_len.toNat ar (2 * v.toNat + 1) nc ∧
-      (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i8) h.lit_mark lm ⋆
-        array (t := i32) h.tmp_lits tmp ⋆ array (t := i32) h.arena ar ⋆ R) m ∧
-      ∀ (ok : Bool) (tl' : BitVec 64) (lm' : List (BitVec 8)) (tmp' : List (BitVec 32))
-        (m' : Mem 64),
+      BveEntryOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena (2 * v.toNat) pc ∧
+      BveEntryOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena (2 * v.toNat + 1) nc ∧
+      (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat ∧
+      (Eq (h.At hp) ⋆ ArrSet h bveResolvePairArrs vs ⋆ R) m ∧
+      ∀ (ok : Bool) (ag' ni' nr' tl' : BitVec 64) (vs' : ArrVals) (m' : Mem 64),
+        let h' := (((h.set_arena_garbage ag').set_num_irred ni').set_num_redundant nr').set_tmp_len
+          tl'
+        ArrLensOk h' bveResolvePairArrs vs' →
+        vs'.values = vs.values → vs'.watch_vec = vs.watch_vec → vs'.watch_stk = vs.watch_stk →
+        vs'.q_stamp = vs.q_stamp → vs'.score = vs.score →
+        LitMarksClear h.max_vars.toNat vs'.lit_mark →
+        BveFlagsRel vs.values vs.flags vs'.flags →
+        GateClausesMarkedGarb (fun i => (nc &&& 0x80000000#32) = 0#32 ∧ i = nc.toNat)
+          vs.arena vs'.arena →
+        ScrFrame vs.scratch_buf vs'.scratch_buf (bveHeapIdx h) (bveHeapIdx h + 1) →
+        (vs'.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat →
         tl'.toNat ≤ h.cur_vars.toNat →
-        lm'.length = 2 * h.max_vars.toNat →
-        LitMarksClear h.max_vars.toNat lm' →
-        tmp'.length = h.max_vars.toNat →
         (ok = true →
-          (∀ k < tl'.toNat, (tmp'[k]?.getD 0#32).toNat < 2 * h.cur_vars.toNat) ∧
-          ((tmp'.take tl'.toNat).map fun x => x.toNat / 2).Nodup ∧
+          (∀ k < tl'.toNat, (vs'.tmp_lits[k]?.getD 0#32).toNat < 2 * h.cur_vars.toNat) ∧
+          ((vs'.tmp_lits.take tl'.toNat).map fun x => x.toNat / 2).Nodup ∧
           (cnfOfClauses F_cur).EntailsClause
-            (cnfClause ((tmp'.take tl'.toNat).map BitVec.toNat))) →
-        (Eq ((h.set_tmp_len tl').At hp) ⋆ array (t := i8) h.values vals ⋆
-          array (t := i8) h.lit_mark lm' ⋆ array (t := i32) h.tmp_lits tmp' ⋆
-          array (t := i32) h.arena ar ⋆ R) m' →
+            (cnfClause ((vs'.tmp_lits.take tl'.toNat).map BitVec.toNat))) →
+        (Eq (h'.At hp) ⋆ ArrSet h' bveResolvePairArrs vs' ⋆ R) m' →
         Q (ok, ()) m'
 
 theorem generateResolventPairSpec_xfree : Spec.XFree generateResolventPairSpec := by xfree

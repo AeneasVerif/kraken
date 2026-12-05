@@ -8,12 +8,15 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_allocate_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_assign_at_level
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_deactivate_variable
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_dense_collect
+public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_large_connected
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_gates
+public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_gates_dir
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_gates_fallback
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_count_occurrences
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_flush_units
+public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_extended
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_resume_sparse_mode
 public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_weaken_binary
@@ -22,22 +25,27 @@ public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_mul
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_to_u64
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_nlogpown
 public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_subsume_during_elimination
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_deactivate_variable
+public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_eliminate_variable_score
+public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_elim_heap_up
+public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_elim_heap_down
+public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_elim_heap_push
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_classify
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_dec_clause_count
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_elim_delta_ticks
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_scale_delta
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_collect_occurrences
+public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_heap_update
+public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_generate_resolvent_pair_lit
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_generate_resolvent_pair
+public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_flush_units_while_connected
+public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_collect_occurrences
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_weaken_clauses
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_commit_resolvents
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_extend_need
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_weaken_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_eliminate_variable
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_eliminate_variable_score
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_heap_up
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_heap_down
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_heap_push
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_heap_pop
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_collect_neighbors
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_eliminate_variables
@@ -72,6 +80,8 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.Clause
+open LeanQbe.T.Examples.Kissat.Spec.Collect
+open LeanQbe.T.Examples.Kissat.Spec.Config
 open LeanQbe.T.Examples.Kissat.Spec.Definition
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Extend
@@ -80,6 +90,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Forward
 open LeanQbe.T.Examples.Kissat.Spec.Gates
 open LeanQbe.T.Examples.Kissat.Spec.Internal
 open LeanQbe.T.Examples.Kissat.Spec.Limits
+open LeanQbe.T.Examples.Kissat.Spec.Tiers
+open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Eliminate
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
@@ -249,29 +261,53 @@ public theorem allocClauseSpecWith_emp_of_spec {Γ : Env}
     ∃ (h : FullHdr) (vals ph : List (BitVec 8))
       (fl lvl rsns trl tpos : List (BitVec 32)) (R : Mem 64 → Prop),
       AssignOk h vals ph fl lvl rsns trl tpos ∧
-      (AssignMem p h vals ph fl lvl rsns trl tpos ⋆ F p h ⋆ R) m ∧
       if h.cur_vars.toNat ≤ lit.toNat / 2 ∨ h.max_vars.toNat ≤ h.trail_end.toNat ∨
-          vals[lit.toNat]?.getD 0#8 ≠ 0#8 then
-        Q () m
+          vals[lit.toNat]?.getD 0#8 ≠ 0#8 ∨ alvl ≠ 0#32 then
+        (AssignMem p h vals ph fl lvl rsns trl tpos ⋆ F p h ⋆ R) m ∧
+        if h.cur_vars.toNat ≤ lit.toNat / 2 ∨ h.max_vars.toNat ≤ h.trail_end.toNat ∨
+            vals[lit.toNat]?.getD 0#8 ≠ 0#8 then
+          Q () m
+        else
+          ∀ m', assignPostMem p h vals ph fl lvl rsns trl tpos lit rsn alvl
+            (F p (assignHdrSet h lit fl alvl) ⋆ R) m' → Q () m'
       else
-        ∀ m',
-          assignPostMem p h vals ph fl lvl rsns trl tpos lit rsn alvl
-            (F p (assignHdrSet h lit fl alvl) ⋆ R) m' →
-          Q () m'
+        ∃ (qp qn qs hp ps : List (BitVec 32)) (sc : List (BitVec 64)),
+          AssignDeactOk h qp qn qs hp ps sc ∧
+          (AssignMem p h vals ph fl lvl rsns trl tpos ⋆
+            AssignDeactExtraMem h qp qn qs hp ps sc ⋆ F p h ⋆ R) m ∧
+          ∀ unass' qsi' qss' qf' ql' hl' fl' qp' qn' hp' ps' m',
+            fl'.length = fl.length → qp'.length = qp.length → qn'.length = qn.length →
+            hp'.length = hp.length → ps'.length = ps.length →
+            assignPostLvl0Mem p h vals ph lvl rsns trl tpos lit
+              unass' qsi' qss' qf' ql' hl' fl' qp' qn' qs hp' ps' sc
+              (F p (assignHdrLvl0Set h unass' qsi' qss' qf' ql' hl') ⋆ R) m' →
+            Q () m'
 
 public theorem assignAtLevelSpecWith_emp_of_spec {Γ : Env}
     (h : Γ.Has "kissat_assign_at_level" Backtrack.assignAtLevelSpec) :
     Γ.Has "kissat_assign_at_level" (assignAtLevelSpecWith elimEmpFrame) := by
-  rintro ⟨p, lit, rsn, alvl, ⟨⟩⟩ m Q X ⟨hdr, vals, ph, fl, lvl, rsns, trl, tpos, R, hok, hm, hQ⟩
-  refine h (p, lit, rsn, alvl, ()) m Q X
-    ⟨hdr, vals, ph, fl, lvl, rsns, trl, tpos, R, hok,
+  rintro ⟨p, lit, rsn, alvl, ⟨⟩⟩ m Q X ⟨hdr, vals, ph, fl, lvl, rsns, trl, tpos, R, hok, hrest⟩
+  refine h (p, lit, rsn, alvl, ()) m Q X ⟨hdr, vals, ph, fl, lvl, rsns, trl, tpos, R, hok, ?_⟩
+  split at hrest
+  · rename_i hc
+    simp only [hc, ↓reduceIte]
+    rcases hrest with ⟨hm, hQ⟩
+    refine ⟨by simpa only [elimEmpFrame, sep_emp] using hm, ?_⟩
+    split at hQ
+    · rename_i hc2; simp only [hc2, ↓reduceIte]; exact hQ
+    · rename_i hc2; simp only [hc2, ↓reduceIte]
+      intro m' hm'
+      refine hQ m' ?_
+      unfold assignPostMem at hm' ⊢
+      simpa only [elimEmpFrame, emp_sep] using hm'
+  · rename_i hc
+    simp only [hc, ↓reduceIte]
+    rcases hrest with ⟨qp, qn, qs, hp, ps, sc, hdok, hm, hQ⟩
+    refine ⟨qp, qn, qs, hp, ps, sc, hdok,
       by simpa only [elimEmpFrame, sep_emp] using hm, ?_⟩
-  split
-  · rename_i hc; simp only [hc, ↓reduceIte] at hQ; exact hQ
-  · rename_i hc; simp only [hc, ↓reduceIte] at hQ
-    intro m' hm'
-    refine hQ m' ?_
-    unfold assignPostMem at hm' ⊢
+    intro unass' qsi' qss' qf' ql' hl' fl' qp' qn' hp' ps' m' l1 l2 l3 l4 l5 hm'
+    refine hQ unass' qsi' qss' qf' ql' hl' fl' qp' qn' hp' ps' m' l1 l2 l3 l4 l5 ?_
+    unfold assignPostLvl0Mem at hm' ⊢
     simpa only [elimEmpFrame, emp_sep] using hm'
 
 @[expose] public def assignUnitSpecWith (F : ElimExtraFrame) : Spec [i64, i32] [.bool] :=
@@ -282,9 +318,9 @@ public theorem assignAtLevelSpecWith_emp_of_spec {Γ : Env}
       (lit.toNat < 2 * h.cur_vars.toNat →
         (cnfOfClauses F_cur).EntailsClause (cnfClause [lit.toNat])) ∧
       (Eq (h.At hp) ⋆ ArrSet h assignUnitArrs vs ⋆ F hp h ⋆ R) m ∧
-      ∀ (ok : Bool) (te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' : BitVec 64)
+      ∀ (ok : Bool) (te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' : BitVec 64)
         (vs' : ArrVals) (m' : Mem 64),
-        let h' := assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss'
+        let h' := assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql'
         AssignUnitPost F0 F_cur h h' vs vs' lit ok →
         (Eq (h'.At hp) ⋆ ArrSet h' assignUnitArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (ok, ()) m'
@@ -295,8 +331,8 @@ public theorem assignUnitSpecWith_emp_of_spec {Γ : Env}
   rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨F0, F_cur, hdr, vs, R, hok, hent, hm, hQ⟩
   exact h (hp, lit, ()) m Q X
     ⟨F0, F_cur, hdr, vs, R, hok, hent, by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' vs' m' hpost hm' =>
-        hQ ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' vs' m' hpost
+      fun ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' vs' m' hpost hm' =>
+        hQ ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' vs' m' hpost
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def addBinTopSpecWith (F : ElimExtraFrame) : Spec [i64, i32, i32] [i64] :=
@@ -310,9 +346,9 @@ public theorem assignUnitSpecWith_emp_of_spec {Γ : Env}
       (a.toNat < 2 * h.cur_vars.toNat → b.toNat < 2 * h.cur_vars.toNat →
         (cnfOfClauses F_cur).EntailsClause (cnfClause [a.toNat, b.toNat])) ∧
       (Eq (h.At hp) ⋆ ArrSet h addBinArrs vs ⋆ F hp h ⋆ R) m ∧
-      ∀ (r te' unass' unfl' wlen' wu' nb' oom' inc' : BitVec 64)
+      ∀ (r te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' : BitVec 64)
         (vs' : ArrVals) (m' : Mem 64),
-        let h' := addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc'
+        let h' := addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl'
         AddBinPost F0 F_cur h h' vs vs' r →
         (Eq (h'.At hp) ⋆ ArrSet h' addBinArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
@@ -323,17 +359,17 @@ public theorem addBinTopSpecWith_emp_of_spec {Γ : Env}
   rintro ⟨hp, a, b, ⟨⟩⟩ m Q X ⟨F0, F_cur, hdr, vs, R, hok, hmw, hent, hm, hQ⟩
   exact h (hp, a, b, ()) m Q X
     ⟨F0, F_cur, hdr, vs, R, hok, hmw, hent, by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun r te' unass' unfl' wlen' wu' nb' oom' inc' vs' m' hpost hm' =>
-        hQ r te' unass' unfl' wlen' wu' nb' oom' inc' vs' m' hpost
+      fun r te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' vs' m' hpost hm' =>
+        hQ r te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' vs' m' hpost
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def findGatesSpecWith (F : ElimExtraFrame) : Spec [i64, i32, i32, i32] [] :=
   fun (hp, v, np, nn, ()) m Q _ =>
     ∃ (h : FullHdr) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
-      DefHdrBounds h ∧ DefArrLensOk h defGatesArrs vs ∧
+      DefGatesM8Bounds h ∧ DefArrLensOk h defGatesM8Arrs vs ∧
       DefValsOk F_cur h.cur_vars.toNat h.trail_end.toNat vs.values ∧
       LitMarkClear vs.lit_mark ∧ TmkZeroArr vs.tarjan_mark h.cur_vars.toNat ∧
-      m8MinCap ≤ h.scratch_cap.toNat ∧
+      WatchStackLayout h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk ∧
       v.toNat < h.cur_vars.toNat ∧ np.toNat ≤ m8NegOff ∧ nn.toNat ≤ m8NegOff ∧
       (∀ i < np.toNat,
         DefEntryOk F_cur vs.arena h.cur_vars.toNat (2 * v.toNat)
@@ -341,25 +377,64 @@ public theorem addBinTopSpecWith_emp_of_spec {Γ : Env}
       (∀ j < nn.toNat,
         DefEntryOk F_cur vs.arena h.cur_vars.toNat (2 * v.toNat + 1)
           (vs.scratch_buf[m8NegOff + j]?.getD 0#32)) ∧
-      (Eq (h.At hp) ⋆ ArrSet h defGatesArrs vs ⋆ F hp h ⋆ R) m ∧
+      (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat ∧
+      (Eq (h.At hp) ⋆ ArrSet h defGatesM8Arrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-        DefUnitExt F_cur true (h, vs) (h', vs') →
+        DefGatesM8Ext F_cur np.toNat nn.toNat vs.scratch_buf (h, vs) (h', vs') →
         TmkZeroArr vs'.tarjan_mark h.cur_vars.toNat →
         (∀ i < np.toNat, vs'.scratch_buf[i]? = vs.scratch_buf[i]?) →
         (∀ j < nn.toNat, vs'.scratch_buf[m8NegOff + j]? = vs.scratch_buf[m8NegOff + j]?) →
-        (Eq (h'.At hp) ⋆ ArrSet h' defGatesArrs vs' ⋆ F hp h' ⋆ R) m' →
+        (vs'.scratch_buf[bveHeapIdx h']?.getD 0#32).toNat ≤ h'.cur_vars.toNat →
+        (Eq (h'.At hp) ⋆ ArrSet h' defGatesM8Arrs vs' ⋆ F hp h' ⋆ R) m' →
         Q () m'
 
 public theorem findGatesSpecWith_emp_of_spec {Γ : Env}
     (h : Γ.Has "kissat_find_gates" findGatesSpec) :
     Γ.Has "kissat_find_gates" (findGatesSpecWith elimEmpFrame) := by
   rintro ⟨hp, v, np, nn, ⟨⟩⟩ m Q X
-    ⟨hdr, F_cur, vs, R, hb, hl, hv, hlm, htmk, hcap, hvlt, hnp, hnn, hpos, hneg, hm, hQ⟩
+    ⟨hdr, F_cur, vs, R, hb, hl, hv, hlm, htmk, hlay, hvlt, hnp, hnn, hpos, hneg, hhi, hm, hQ⟩
   exact h (hp, v, np, nn, ()) m Q X
-    ⟨hdr, F_cur, vs, R, hb, hl, hv, hlm, htmk, hcap, hvlt, hnp, hnn, hpos, hneg,
+    ⟨hdr, F_cur, vs, R, hb, hl, hv, hlm, htmk, hlay, hvlt, hnp, hnn, hpos, hneg, hhi,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun h' vs' m' hext htmk' hp' hn' hm' =>
-        hQ h' vs' m' hext htmk' hp' hn' (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
+      fun h' vs' m' hext htmk' hp' hn' hhi' hm' =>
+        hQ h' vs' m' hext htmk' hp' hn' hhi' (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
+
+@[expose] public def findGatesDirSpecWith (F : ElimExtraFrame) :
+    Spec [i64, i32, i32, i32, .bool] [] :=
+  fun (hp, v, np, nn, _swap, ()) m Q _ =>
+    ∃ (h : FullHdr) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
+      DefGatesM8Bounds h ∧ DefArrLensOk h defGatesM8Arrs vs ∧
+      DefValsOk F_cur h.cur_vars.toNat h.trail_end.toNat vs.values ∧
+      LitMarkClear vs.lit_mark ∧ TmkZeroArr vs.tarjan_mark h.cur_vars.toNat ∧
+      WatchStackLayout h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk ∧
+      v.toNat < h.cur_vars.toNat ∧ np.toNat ≤ m8NegOff ∧ nn.toNat ≤ m8NegOff ∧
+      (∀ i < np.toNat,
+        DefEntryOk F_cur vs.arena h.cur_vars.toNat (2 * v.toNat)
+          (vs.scratch_buf[i]?.getD 0#32)) ∧
+      (∀ j < nn.toNat,
+        DefEntryOk F_cur vs.arena h.cur_vars.toNat (2 * v.toNat + 1)
+          (vs.scratch_buf[m8NegOff + j]?.getD 0#32)) ∧
+      (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat ∧
+      (Eq (h.At hp) ⋆ ArrSet h defGatesM8Arrs vs ⋆ F hp h ⋆ R) m ∧
+      ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+        DefGatesM8Ext F_cur np.toNat nn.toNat vs.scratch_buf (h, vs) (h', vs') →
+        TmkZeroArr vs'.tarjan_mark h.cur_vars.toNat →
+        (∀ i < np.toNat, vs'.scratch_buf[i]? = vs.scratch_buf[i]?) →
+        (∀ j < nn.toNat, vs'.scratch_buf[m8NegOff + j]? = vs.scratch_buf[m8NegOff + j]?) →
+        (vs'.scratch_buf[bveHeapIdx h']?.getD 0#32).toNat ≤ h'.cur_vars.toNat →
+        (Eq (h'.At hp) ⋆ ArrSet h' defGatesM8Arrs vs' ⋆ F hp h' ⋆ R) m' →
+        Q () m'
+
+public theorem findGatesDirSpecWith_emp_of_spec {Γ : Env}
+    (h : Γ.Has "kissat_find_gates_dir" findGatesDirSpec) :
+    Γ.Has "kissat_find_gates_dir" (findGatesDirSpecWith elimEmpFrame) := by
+  rintro ⟨hp, v, np, nn, sw, ⟨⟩⟩ m Q X
+    ⟨hdr, F_cur, vs, R, hb, hl, hv, hlm, htmk, hlay, hvlt, hnp, hnn, hpos, hneg, hhi, hm, hQ⟩
+  exact h (hp, v, np, nn, sw, ()) m Q X
+    ⟨hdr, F_cur, vs, R, hb, hl, hv, hlm, htmk, hlay, hvlt, hnp, hnn, hpos, hneg, hhi,
+      by simpa only [elimEmpFrame, sep_emp] using hm,
+      fun h' vs' m' hext htmk' hp' hn' hhi' hm' =>
+        hQ h' vs' m' hext htmk' hp' hn' hhi' (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def findGatesFallbackSpecWith (F : ElimExtraFrame) :
     Spec [i64, i32, i32, i32] [] :=
@@ -396,49 +471,172 @@ public theorem findGatesFallbackSpecWith_emp_of_spec {Γ : Env}
       fun h' vs' m' hext htmk' hp' hn' hm' =>
         hQ h' vs' m' hext htmk' hp' hn' (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
-@[expose] public def countOccurrencesSpecWith (F : ElimExtraFrame) :
-    Spec [i64, i32, i64] [i64] :=
-  fun (hp, lit, _cap, ()) m Q _ =>
-    ∃ (h : FullHdr) (wvec wstk : List (BitVec 32)) (R : Mem 64 → Prop),
-      OccCountOk wvec wstk lit ∧
-      (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
-        array (t := i32) h.watch_stk wstk ⋆ F hp h ⋆ R) m ∧
-      ∀ r : BitVec 64, Q (r, ()) m
-
-public theorem countOccurrencesSpecWith_emp_of_spec {Γ : Env}
-    (h : Γ.Has "kissat_count_occurrences" countOccurrencesSpec) :
-    Γ.Has "kissat_count_occurrences" (countOccurrencesSpecWith elimEmpFrame) := by
-  rintro ⟨hp, lit, cap, ⟨⟩⟩ m Q X ⟨hdr, wvec, wstk, R, hok, hm, hQ⟩
-  exact h (hp, lit, cap, ()) m Q X
-    ⟨hdr, wvec, wstk, R, hok, by simpa only [elimEmpFrame, sep_emp] using hm, hQ⟩
-
-@[expose] public def denseFlushUnitsSpecWith (F : ElimExtraFrame) : Spec [i64] [.bool] :=
+@[expose] public def densePropagateSpecWith (F : ElimExtraFrame) : Spec [i64] [.bool] :=
   fun (hp, ()) m Q _ =>
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
-      DenseHdrBounds h ∧ ArrLensOk h denseUnitArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧
+      DenseHdrBounds h ∧ ArrLensOk h densePropArrs vs ∧
+      Level0WitnessInv F0 F_cur h vs ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
-      h.cur_level = 0#64 ∧ h.dense_mode ≠ 0#64 ∧
-      (Eq (h.At hp) ⋆ ArrSet h denseUnitArrs vs ⋆ F hp h ⋆ R) m ∧
+      h.dense_mode ≠ 0#64 ∧
+      (Eq (h.At hp) ⋆ ArrSet h densePropArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         DensePropFrame h h' vs vs' → DenseHdrBounds h' →
-        ArrLensOk h' denseUnitArrs vs' →
-        CoreWitnessInv F0 F_cur h' vs' →
+        ArrLensOk h' densePropArrs vs' →
+        Level0WitnessInv F0 F_cur h' vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
-        h'.cur_level = 0#64 →
-        (ok = false → F0.Unsat) →
-        (Eq (h'.At hp) ⋆ ArrSet h' denseUnitArrs vs' ⋆ F hp h' ⋆ R) m' →
+        h.trail_end.toNat ≤ h'.trail_end.toNat →
+        (ok = true ↔ h'.inconsistent = 0#64) →
+        (ok = false → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
+        (Eq (h'.At hp) ⋆ ArrSet h' densePropArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (ok, ()) m'
 
-public theorem denseFlushUnitsSpecWith_emp_of_spec {Γ : Env}
-    (h : Γ.Has "kissat_dense_flush_units" denseFlushUnitsSpec) :
-    Γ.Has "kissat_dense_flush_units" (denseFlushUnitsSpecWith elimEmpFrame) := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨hdr, F0, F_cur, vs, R, hb, hl, hw, hnd, hl0, hdm, hm, hQ⟩
+public theorem densePropagateSpecWith_emp_of_spec {Γ : Env}
+    (h : Γ.Has "kissat_dense_propagate" densePropagateSpec) :
+    Γ.Has "kissat_dense_propagate" (densePropagateSpecWith elimEmpFrame) := by
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨hdr, F0, F_cur, vs, R, hb, hl, hw, hnd, hdm, hm, hQ⟩
   exact h (hp, ()) m Q X
-    ⟨hdr, F0, F_cur, vs, R, hb, hl, hw, hnd, hl0, hdm,
+    ⟨hdr, F0, F_cur, vs, R, hb, hl, hw, hnd, hdm,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun ok h' vs' m' hfr hb' hl' hw' hnd' hl0' huns hm' =>
-        hQ ok h' vs' m' hfr hb' hl' hw' hnd' hl0' huns
+      fun ok h' vs' m' hfr hb' hl' hw' hnd' hte hok huns hm' =>
+        hQ ok h' vs' m' hfr hb' hl' hw' hnd' hte hok huns
+          (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
+
+@[expose] public def decClauseCountSpecWith (F : ElimExtraFrame) : Spec [i64, i32] [] :=
+  fun (hp, hdr, ()) m Q _ =>
+    ∃ (h : FullHdr) (R : Mem 64 → Prop),
+      (Eq (h.At hp) ⋆ F hp h ⋆ R) m ∧
+      ∀ m', (Eq ((decClauseCountHdr h hdr).At hp) ⋆ F hp (decClauseCountHdr h hdr) ⋆ R) m' →
+        Q () m'
+
+public theorem decClauseCountSpecWith_emp_of_spec {Γ : Env}
+    (h : Γ.Has "kissat_dec_clause_count" decClauseCountSpec) :
+    Γ.Has "kissat_dec_clause_count" (decClauseCountSpecWith elimEmpFrame) := by
+  rintro ⟨hp, hdr, ⟨⟩⟩ m Q X ⟨hd, R, hm, hQ⟩
+  exact h (hp, hdr, ()) m Q X
+    ⟨hd, R, by simpa only [elimEmpFrame, sep_emp] using hm,
+      fun m' hm' => hQ m' (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
+
+@[expose] public def markAddedLiteralSpecWith (F : ElimExtraFrame) : Spec [i64, i32] [] :=
+  fun (hp, lit, ()) m Q _ =>
+    ∃ (h : FullHdr) (fl gu : List (BitVec 32)) (R : Mem 64 → Prop),
+      h.cur_vars.toNat < 2 ^ 32 ∧ h.cur_vars.toNat ≤ fl.length ∧ gu.length = 64 ∧
+      (Eq (h.At hp) ⋆ array (t := i32) h.flags fl ⋆ array (t := i32) h.glue_used gu ⋆
+        F hp h ⋆ R) m ∧
+      if h.cur_vars.toNat ≤ lit.toNat / 2 then
+        Q () m
+      else
+        ∀ m',
+          let v := lit.toNat / 2
+          let fv := fl[v]?.getD 0#32
+          let fbit := if (lit &&& 1#32) ≠ 0#32 then 64#32 else 32#32
+          let fl' := fl.set v (fv ||| 8#32 ||| fbit)
+          let gu' := if (fv &&& fbit) = 0#32 then extSet64List gu 24 (extGet64Val gu 24 + 1#64) else gu
+          (Eq (h.At hp) ⋆ array (t := i32) h.flags fl' ⋆
+            array (t := i32) h.glue_used gu' ⋆ F hp h ⋆ R) m' →
+          Q () m'
+
+public theorem markAddedLiteralSpecWith_emp_of_spec {Γ : Env}
+    (h : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec) :
+    Γ.Has "kissat_mark_added_literal" (markAddedLiteralSpecWith elimEmpFrame) := by
+  rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨hd, fl, gu, R, hcv, hfl, hgu, hm, hQ⟩
+  refine h (hp, lit, ()) m Q X
+    ⟨hd, fl, gu, R, hcv, hfl, hgu, by simpa only [elimEmpFrame, sep_emp] using hm, ?_⟩
+  split
+  · rename_i hc; simp only [hc, ↓reduceIte] at hQ; exact hQ
+  · rename_i hc; simp only [hc, ↓reduceIte] at hQ
+    intro m'; dsimp only; intro hm'
+    exact hQ m' (by simpa only [elimEmpFrame, sep_emp] using hm')
+
+@[expose] public def setWatermarkSpecWith (F : ElimExtraFrame) : Spec [i64, i64, i64] [] :=
+  fun (hp, kind, val, ()) m Q _ =>
+    if kind.toNat < 8 then
+      ∃ (init : Bool) (hd : FullHdr) (ext : List (BitVec 64)) (sw : BitVec 64)
+        (R : Mem 64 → Prop),
+        M6ExtOk ext ∧ (init = true → Config.M6ExtInitOk ext) ∧
+        (wmMem init hp sw ext ⋆ Eq (hd.At hp) ⋆ F hp hd ⋆ R) m ∧
+        ∀ (ext' : List (BitVec 64)) (m' : Mem 64),
+          Config.M6ExtInitOk ext' →
+          (Config.M6ExtInitOk ext → ext' = ext.set (m6WWmBase + kind.toNat) val) →
+          (¬ Config.M6ExtInitOk ext →
+            ext'[m6WWmBase + kind.toNat]? = some val ∧
+            ∀ j, 26 ≤ j → j < 32 → j ≠ m6WWmBase + kind.toNat → ext'[j]? = some 0#64) →
+          (wmMem init hp sw ext' ⋆ Eq (hd.At hp) ⋆ F hp hd ⋆ R) m' →
+          Q () m'
+    else Q () m
+
+public theorem setWatermarkSpecWith_emp_of_spec {Γ : Env}
+    (h : Γ.Has "kissat_set_watermark" setWatermarkSpec) :
+    Γ.Has "kissat_set_watermark" (setWatermarkSpecWith elimEmpFrame) := by
+  rintro ⟨hp, kind, val, ⟨⟩⟩ m Q X hpre
+  dsimp only [setWatermarkSpecWith] at hpre
+  split at hpre
+  · rename_i hlt
+    rcases hpre with ⟨init, hd, ext, sw, R, hex, hinit, hm, hQ⟩
+    refine h (hp, kind, val, ()) m Q X ?_
+    simp only [setWatermarkSpec, hlt, ↓reduceIte]
+    refine ⟨init, ext, sw, Eq (hd.At hp) ⋆ R, hlt, hex, hinit, ?_, ?_⟩
+    · simpa only [elimEmpFrame, sep_emp, sep_assoc] using hm
+    · intro ext' m' hok h1 h2 hm'
+      exact hQ ext' m' hok h1 h2 (by simpa only [elimEmpFrame, sep_emp, sep_assoc] using hm')
+  · rename_i hge
+    exact h (hp, kind, val, ()) m Q X (by simpa only [setWatermarkSpec, hge, ↓reduceIte] using hpre)
+
+@[expose] public def flushLargeConnectedSpecWith (F : ElimExtraFrame) : Spec [i64] [] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (h : FullHdr) (F_cur : List (List Nat)) (alen : Nat) (ar : List (BitVec 32))
+      (vs : ArrVals) (R : Mem 64 → Prop),
+      WatchHdrBounds h ∧ ArrLensOk h watchPushArrs vs ∧
+      ModeWatchesInv F_cur h.cur_vars.toNat alen h.wlen.toNat h.dense_mode ar
+        vs.watch_vec vs.watch_stk ∧
+      (Eq (h.At hp) ⋆ ArrSet h watchPushArrs vs ⋆ F hp h ⋆ R) m ∧
+      ∀ (wvec' wstk' wsort' : List (BitVec 32)) (wlen' wu' : BitVec 64) (m' : Mem 64),
+        let h' := (h.set_wlen wlen').set_wusable wu'
+        let vs' := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
+        WatchHdrBounds h' → ArrLensOk h' watchPushArrs vs' →
+        BinOnlyWatchesInv F_cur h'.cur_vars.toNat h'.wlen.toNat wvec' wstk' →
+        (Eq (h'.At hp) ⋆ ArrSet h' watchPushArrs vs' ⋆ F hp h' ⋆ R) m' →
+        Q () m'
+
+public theorem flushLargeConnectedSpecWith_emp_of_spec {Γ : Env}
+    (h : Γ.Has "kissat_flush_large_connected" flushLargeConnectedSpec) :
+    Γ.Has "kissat_flush_large_connected" (flushLargeConnectedSpecWith elimEmpFrame) := by
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨hd, F_cur, alen, ar, vs, R, hwb, hl, hw, hm, hQ⟩
+  exact h (hp, ()) m Q X
+    ⟨hd, F_cur, alen, ar, vs, R, hwb, hl, hw, by simpa only [elimEmpFrame, sep_emp] using hm,
+      fun wvec' wstk' wsort' wlen' wu' m' hwb' hl' hbw' hm' =>
+        hQ wvec' wstk' wsort' wlen' wu' m' hwb' hl' hbw'
+          (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
+
+@[expose] public def denseCollectSpecWith (F : ElimExtraFrame) : Spec [i64] [] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (h : FullHdr) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
+      h.max_vars.toNat < 2 * dimacsBound ∧ h.arena_cap.toNat < 2 * dimacsBound ∧
+      h.cur_vars.toNat ≤ h.max_vars.toNat ∧ h.arena_len.toNat ≤ h.arena_cap.toNat ∧
+      ArrLensOk h collectDenseArrs vs ∧
+      ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      (Eq (h.At hp) ⋆ ArrSet h collectDenseArrs vs ⋆ F hp h ⋆ R) m ∧
+      ∀ (alen' fred' ni' nr' : BitVec 64) (ar' ll' : List (BitVec 32)) (m' : Mem 64),
+        let h' := ((((h.set_arena_len alen').set_arena_garbage 0#64).set_first_reducible
+          fred').set_num_irred ni').set_num_redundant nr'
+        let vs' := (vs.set .arena ar').set .last_learned ll'
+        alen'.toNat ≤ h.arena_cap.toNat → ArrLensOk h' collectDenseArrs vs' →
+        ArenaClausesInv F_cur h.cur_vars.toNat alen'.toNat ar' →
+        ArenaVarsNodup alen'.toNat ar' → LastLearnedWf alen'.toNat ar' ll' →
+        (∀ r ∈ arenaClauseRefs ar' alen'.toNat,
+          arenaClauseGarb ar' r = false ∧ (arenaHdr ar' r &&& 0x00800000#32) = 0#32) →
+        (Eq (h'.At hp) ⋆ ArrSet h' collectDenseArrs vs' ⋆ F hp h' ⋆ R) m' →
+        Q () m'
+
+public theorem denseCollectSpecWith_emp_of_spec {Γ : Env}
+    (h : Γ.Has "kissat_dense_collect" denseCollectSpec) :
+    Γ.Has "kissat_dense_collect" (denseCollectSpecWith elimEmpFrame) := by
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨hd, F_cur, vs, R, h1, h2, h3, h4, hl, ha, hnd, hm, hQ⟩
+  exact h (hp, ()) m Q X
+    ⟨hd, F_cur, vs, R, h1, h2, h3, h4, hl, ha, hnd,
+      by simpa only [elimEmpFrame, sep_emp] using hm,
+      fun alen' fred' ni' nr' ar' ll' m' hal' hl' ha' hnd' hll' hng' hm' =>
+        hQ alen' fred' ni' nr' ar' ll' m' hal' hl' ha' hnd' hll' hng'
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def enterDenseModeExtendedSpecWith (F : ElimExtraFrame) :
@@ -465,6 +663,9 @@ public theorem denseFlushUnitsSpecWith_emp_of_spec {Γ : Env}
         (ok = true → h'.dense_mode ≠ 0#64) →
         (ok = false → h'.dense_mode = 0#64) →
         (ok = false → DenseWatchLargeOk h' vs') →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
+        ((∀ l < 2 * h.max_vars.toNat, vs.lit_mark[l]?.getD 0#8 = 0#8) →
+          ∀ l < 2 * h'.max_vars.toNat, vs'.lit_mark[l]?.getD 0#8 = 0#8) →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' enterDenseArrs vs' ⋆
           F hp h' ⋆ R) m' →
         Q (ok, ()) m'
@@ -477,8 +678,8 @@ public theorem enterDenseModeExtendedSpecWith_emp_of_spec {Γ : Env}
   exact h (hp, cl, ()) m Q X
     ⟨hdr, F0, ext, vs, R, hmg, hb, hcap, hl, hw, hwat, hnd, hll, hdm,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun ok h' ext' vs' m' hmg' hr' hfr hb' hl' hnd' hll' hfl hl0' hw' ht hf hwat' hm' =>
-        hQ ok h' ext' vs' m' hmg' hr' hfr hb' hl' hnd' hll' hfl hl0' hw' ht hf hwat'
+      fun ok h' ext' vs' m' hmg' hr' hfr hb' hl' hnd' hll' hfl hl0' hw' ht hf hwat' hgu hlm hm' =>
+        hQ ok h' ext' vs' m' hmg' hr' hfr hb' hl' hnd' hll' hfl hl0' hw' ht hf hwat' hgu hlm
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def resumeSparseModeSpecWith (F : ElimExtraFrame) : Spec [i64] [i64] :=
@@ -504,6 +705,9 @@ public theorem enterDenseModeExtendedSpecWith_emp_of_spec {Γ : Env}
         h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
+        ((vs.frame_trail[0]?.getD 0#32).toNat ≤ h.trail_end.toNat →
+          (vs'.frame_trail[0]?.getD 0#32).toNat ≤ h'.trail_end.toNat) →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' resumeSparseArrs vs' ⋆
           F hp h' ⋆ R) m' →
         Q (r, ()) m'
@@ -515,8 +719,8 @@ public theorem resumeSparseModeSpecWith_emp_of_spec {Γ : Env}
   exact h (hp, ()) m Q X
     ⟨hdr, F0, ext, vs, R, hmg, hb, hcap, hl, hw, hnd, hll, hdm,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun r h' ext' vs' m' hmg' hr' hfr hb' hl' hw' hnd' hll' hdm' hwat' hte hfl hrdom huns hm' =>
-        hQ r h' ext' vs' m' hmg' hr' hfr hb' hl' hw' hnd' hll' hdm' hwat' hte hfl hrdom huns
+      fun r h' ext' vs' m' hmg' hr' hfr hb' hl' hw' hnd' hll' hdm' hwat' hte hfl hrdom huns hgu hft hm' =>
+        hQ r h' ext' vs' m' hmg' hr' hfr hb' hl' hw' hnd' hll' hdm' hwat' hte hfl hrdom huns hgu hft
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def weakenBinarySpecWith (F : ElimExtraFrame) :
@@ -704,6 +908,7 @@ public theorem scaleDeltaSpecWith_emp_of_spec {Γ : Env}
         vs.arena vs.watch_vec vs.watch_stk ∧
       blk_lit.toNat < 2 * h.cur_vars.toNat ∧
       off.toNat + cnt.toNat ≤ h.scratch_cap.toNat ∧
+      (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat ∧
       (∀ i < cnt.toNat,
         BveWeakItemOk h.cur_vars.toNat h.arena_len.toNat vs.arena
           (vs.scratch_buf[off.toNat + i]?.getD 0#32)) ∧
@@ -713,7 +918,10 @@ public theorem scaleDeltaSpecWith_emp_of_spec {Γ : Env}
         ArrLensOk h' bveWeakenArrs vs' →
         vs'.values = vs.values →
         vs'.level = vs.level →
-        vs'.scratch_buf = vs.scratch_buf →
+        vs'.q_stamp = vs.q_stamp →
+        vs'.score = vs.score →
+        ScrFrame vs.scratch_buf vs'.scratch_buf (bveHeapIdx h) (bveHeapIdx h + 1) →
+        (vs'.scratch_buf[bveHeapIdx h']?.getD 0#32).toNat ≤ h'.cur_vars.toNat →
         ArenaClausesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat vs'.arena →
         Arena.arenaLargeSrchOk (arenaClauseRefs vs'.arena h'.arena_len.toNat) vs'.arena →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
@@ -728,12 +936,12 @@ public theorem bveWeakenClausesSpecWith_emp_of_spec {Γ : Env}
     (h : Γ.Has "kissat_bve_weaken_clauses" bveWeakenClausesSpec) :
     Γ.Has "kissat_bve_weaken_clauses" (bveWeakenClausesSpecWith elimEmpFrame) := by
   rintro ⟨hp, blk, off, cnt, ⟨⟩⟩ m Q X
-    ⟨hdr, F_cur, vs, R, hb, hl, ha, hsrch, hnd, hw, hblk, hcap, hit, hm, hQ⟩
+    ⟨hdr, F_cur, vs, R, hb, hl, ha, hsrch, hnd, hw, hblk, hcap, hhi, hit, hm, hQ⟩
   exact h (hp, blk, off, cnt, ()) m Q X
-    ⟨hdr, F_cur, vs, R, hb, hl, ha, hsrch, hnd, hw, hblk, hcap, hit,
+    ⟨hdr, F_cur, vs, R, hb, hl, ha, hsrch, hnd, hw, hblk, hcap, hhi, hit,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun ok h' vs' m' hfr hl' hva hlv hsc ha' hsrch' hnd' hw' hrefs hm' =>
-        hQ ok h' vs' m' hfr hl' hva hlv hsc ha' hsrch' hnd' hw' hrefs
+      fun ok h' vs' m' hfr hl' hva hlv hqs hsc hscr hhi' ha' hsrch' hnd' hw' hrefs hm' =>
+        hQ ok h' vs' m' hfr hl' hva hlv hqs hsc hscr hhi' ha' hsrch' hnd' hw' hrefs
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def bveWeakenUnitSpecWith (F : ElimExtraFrame) :
@@ -748,6 +956,7 @@ public theorem bveWeakenClausesSpecWith_emp_of_spec {Γ : Env}
         vs.arena vs.watch_vec vs.watch_stk ∧
       blk_lit.toNat < 2 * h.cur_vars.toNat ∧
       off.toNat + cnt.toNat ≤ h.scratch_cap.toNat ∧
+      (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat ∧
       (∀ i < cnt.toNat,
         BveWeakItemOk h.cur_vars.toNat h.arena_len.toNat vs.arena
           (vs.scratch_buf[off.toNat + i]?.getD 0#32)) ∧
@@ -755,7 +964,11 @@ public theorem bveWeakenClausesSpecWith_emp_of_spec {Γ : Env}
       ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         BveWeakenFrame h h' →
         ArrLensOk h' bveWeakenUnitArrs vs' →
-        vs'.scratch_buf = vs.scratch_buf →
+        vs'.values = vs.values →
+        vs'.q_stamp = vs.q_stamp →
+        vs'.score = vs.score →
+        ScrFrame vs.scratch_buf vs'.scratch_buf (bveHeapIdx h) (bveHeapIdx h + 1) →
+        (vs'.scratch_buf[bveHeapIdx h']?.getD 0#32).toNat ≤ h'.cur_vars.toNat →
         ArenaClausesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat vs'.arena →
         Arena.arenaLargeSrchOk (arenaClauseRefs vs'.arena h'.arena_len.toNat) vs'.arena →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
@@ -770,24 +983,25 @@ public theorem bveWeakenUnitSpecWith_emp_of_spec {Γ : Env}
     (h : Γ.Has "kissat_bve_weaken_unit" bveWeakenUnitSpec) :
     Γ.Has "kissat_bve_weaken_unit" (bveWeakenUnitSpecWith elimEmpFrame) := by
   rintro ⟨hp, blk, off, cnt, ⟨⟩⟩ m Q X
-    ⟨hdr, F_cur, vs, R, hb, hl, ha, hsrch, hnd, hw, hblk, hcap, hit, hm, hQ⟩
+    ⟨hdr, F_cur, vs, R, hb, hl, ha, hsrch, hnd, hw, hblk, hcap, hhi, hit, hm, hQ⟩
   exact h (hp, blk, off, cnt, ()) m Q X
-    ⟨hdr, F_cur, vs, R, hb, hl, ha, hsrch, hnd, hw, hblk, hcap, hit,
+    ⟨hdr, F_cur, vs, R, hb, hl, ha, hsrch, hnd, hw, hblk, hcap, hhi, hit,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun ok h' vs' m' hfr hl' hsc ha' hsrch' hnd' hw' hrefs hm' =>
-        hQ ok h' vs' m' hfr hl' hsc ha' hsrch' hnd' hw' hrefs
+      fun ok h' vs' m' hfr hl' hva hqs hsc hscr hhi' ha' hsrch' hnd' hw' hrefs hm' =>
+        hQ ok h' vs' m' hfr hl' hva hqs hsc hscr hhi' ha' hsrch' hnd' hw' hrefs
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def bveCommitResolventsSpecWith (F : ElimExtraFrame) :
     Spec [i64, i64, i64] [i64] :=
   fun (hp, r_off, r_end, ()) m Q _ =>
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
-      DenseHdrBounds h ∧ h.scratch_cap.toNat < dimacsBound ∧
+      DenseHdrBounds h ∧ 1060 ≤ h.scratch_cap.toNat ∧ h.scratch_cap.toNat < dimacsBound ∧
       ArrLensOk h bveCommitArrs vs ∧
       CoreWitnessInv F0 F_cur h vs ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       h.cur_level = 0#64 ∧ h.dense_mode ≠ 0#64 ∧
       r_off.toNat ≤ r_end.toNat ∧ r_end.toNat ≤ h.scratch_cap.toNat ∧
+      (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat ∧
       ResBufOk F_cur h.cur_vars.toNat vs.scratch_buf r_end.toNat r_off.toNat ∧
       (Eq (h.At hp) ⋆ ArrSet h bveCommitArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
@@ -795,6 +1009,7 @@ public theorem bveWeakenUnitSpecWith_emp_of_spec {Γ : Env}
         ArrLensOk h' bveCommitArrs vs' →
         CoreWitnessInv F0 F_cur h' vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
+        vs'.scratch_buf = vs.scratch_buf →
         (∀ cr ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
           cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
         (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
@@ -806,12 +1021,82 @@ public theorem bveCommitResolventsSpecWith_emp_of_spec {Γ : Env}
     (h : Γ.Has "kissat_bve_commit_resolvents" bveCommitResolventsSpec) :
     Γ.Has "kissat_bve_commit_resolvents" (bveCommitResolventsSpecWith elimEmpFrame) := by
   rintro ⟨hp, ro, re, ⟨⟩⟩ m Q X
-    ⟨hdr, F0, F_cur, vs, R, hb, hsc, hl, hw, hnd, hl0, hdm, hle, hre, hbuf, hm, hQ⟩
+    ⟨hdr, F0, F_cur, vs, R, hb, hsc0, hsc, hl, hw, hnd, hl0, hdm, hle, hre, hhi, hbuf, hm, hQ⟩
   exact h (hp, ro, re, ()) m Q X
-    ⟨hdr, F0, F_cur, vs, R, hb, hsc, hl, hw, hnd, hl0, hdm, hle, hre, hbuf,
+    ⟨hdr, F0, F_cur, vs, R, hb, hsc0, hsc, hl, hw, hnd, hl0, hdm, hle, hre, hhi, hbuf,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun r h' vs' m' hfr hb' hl' hw' hnd' hmono hrdom huns hm' =>
-        hQ r h' vs' m' hfr hb' hl' hw' hnd' hmono hrdom huns
+      fun r h' vs' m' hfr hb' hl' hw' hnd' hscr' hmono hrdom huns hm' =>
+        hQ r h' vs' m' hfr hb' hl' hw' hnd' hscr' hmono hrdom huns
+          (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
+
+@[expose] public def elimHeapUpdateSpecWith (F : ElimExtraFrame) :
+    Spec [i64, i64, i32] [] :=
+  fun (hp, _hlen, _v, ()) m Q _ =>
+    ∃ (h : FullHdr) (wvec wstk qs ws1 : List (BitVec 32)) (sc ss : List (BitVec 64))
+      (R : Mem 64 → Prop),
+      ElimHeapPushOk h wvec wstk qs ws1 sc ss ∧
+      WatchStackLayout h.cur_vars.toNat h.wlen.toNat wvec wstk ∧
+      (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
+        array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.q_stamp qs ⋆
+        array64 h.score sc ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+        array64 h.sim_sig ss ⋆ F hp h ⋆ R) m ∧
+      ∀ (ws1' : List (BitVec 32)) (ss' : List (BitVec 64)) (m' : Mem 64),
+        ws1'.length = 2 * h.max_vars.toNat →
+        ss'.length = h.max_vars.toNat →
+        (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
+          array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.q_stamp qs ⋆
+          array64 h.score sc ⋆ array (t := i32) h.work_stk1 ws1' ⋆
+          array64 h.sim_sig ss' ⋆ F hp h ⋆ R) m' →
+        Q () m'
+
+public theorem elimHeapUpdateSpecWith_emp_of_spec {Γ : Env}
+    (h : Γ.Has "kissat_elim_heap_update" elimHeapUpdateSpec) :
+    Γ.Has "kissat_elim_heap_update" (elimHeapUpdateSpecWith elimEmpFrame) := by
+  rintro ⟨hp, hlen, v, ⟨⟩⟩ m Q X ⟨hdr, wvec, wstk, qs, ws1, sc, ss, R, hok, hlay, hm, hQ⟩
+  exact h (hp, hlen, v, ()) m Q X
+    ⟨hdr, wvec, wstk, qs, ws1, sc, ss, R, hok, hlay,
+      by simpa only [elimEmpFrame, sep_emp] using hm,
+      fun ws1' ss' m' l1 l2 hm' =>
+        hQ ws1' ss' m' l1 l2 (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
+
+@[expose] public def bveFlushUnitsWhileConnectedSpecWith (F : ElimExtraFrame) :
+    Spec [i64, .bool] [.bool] :=
+  fun (hp, has_heap, ()) m Q _ =>
+    ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
+      DenseHdrBounds h ∧ h.scratch_cap.toNat < dimacsBound ∧
+      ArrLensOk h bveFlushArrs vs ∧
+      CoreWitnessInv F0 F_cur h vs ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      h.cur_level = 0#64 ∧ h.dense_mode ≠ 0#64 ∧
+      (has_heap = true → 2048 ≤ h.scratch_cap.toNat →
+        (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat) ∧
+      (Eq (h.At hp) ⋆ ArrSet h bveFlushArrs vs ⋆ F hp h ⋆ R) m ∧
+      ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+        BveFlushFrame h h' → DenseHdrBounds h' →
+        ArrLensOk h' bveFlushArrs vs' →
+        CoreWitnessInv F0 F_cur h' vs' →
+        ArenaVarsNodup h'.arena_len.toNat vs'.arena →
+        arenaClauseRefs vs'.arena h'.arena_len.toNat =
+          arenaClauseRefs vs.arena h.arena_len.toNat →
+        (has_heap = false → vs'.scratch_buf = vs.scratch_buf) →
+        (has_heap = true → 2048 ≤ h.scratch_cap.toNat →
+          ScrFrame vs.scratch_buf vs'.scratch_buf (bveHeapIdx h) (bveHeapIdx h + 1) ∧
+          (vs'.scratch_buf[bveHeapIdx h']?.getD 0#32).toNat ≤ h'.cur_vars.toNat) →
+        (ok = false → F0.Unsat) →
+        (Eq (h'.At hp) ⋆ ArrSet h' bveFlushArrs vs' ⋆ F hp h' ⋆ R) m' →
+        Q (ok, ()) m'
+
+public theorem bveFlushUnitsWhileConnectedSpecWith_emp_of_spec {Γ : Env}
+    (h : Γ.Has "kissat_bve_flush_units_while_connected" bveFlushUnitsWhileConnectedSpec) :
+    Γ.Has "kissat_bve_flush_units_while_connected"
+      (bveFlushUnitsWhileConnectedSpecWith elimEmpFrame) := by
+  rintro ⟨hp, hh, ⟨⟩⟩ m Q X
+    ⟨hdr, F0, F_cur, vs, R, hb, hsc, hl, hw, hnd, hl0, hdm, hhi, hm, hQ⟩
+  exact h (hp, hh, ()) m Q X
+    ⟨hdr, F0, F_cur, vs, R, hb, hsc, hl, hw, hnd, hl0, hdm, hhi,
+      by simpa only [elimEmpFrame, sep_emp] using hm,
+      fun ok h' vs' m' hfr hb' hl' hw' hnd' hrefs hno hhi' huns hm' =>
+        hQ ok h' vs' m' hfr hb' hl' hw' hnd' hrefs hno hhi' huns
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def eliminateVariableScoreSpecWith (F : ElimExtraFrame) :
@@ -875,6 +1160,8 @@ public theorem elimHeapPushSpecWith_emp_of_spec {Γ : Env}
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       h.cur_level = 0#64 ∧ h.dense_mode ≠ 0#64 ∧
       v.toNat < h.cur_vars.toNat ∧
+      (2048 ≤ h.scratch_cap.toNat →
+        (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat) ∧
       (Eq (h.At hp) ⋆ ArrSet h elimVarArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         ElimVarFrame h h' → DenseHdrBounds h' →
@@ -883,6 +1170,8 @@ public theorem elimHeapPushSpecWith_emp_of_spec {Γ : Env}
         LitMarksClear h'.max_vars.toNat vs'.lit_mark →
         TmkZeroArr vs'.tarjan_mark h'.cur_vars.toNat →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
+        (2048 ≤ h'.scratch_cap.toNat →
+          (vs'.scratch_buf[bveHeapIdx h']?.getD 0#32).toNat ≤ h'.cur_vars.toNat) →
         (∀ cr ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
           cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
         (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
@@ -894,12 +1183,12 @@ public theorem eliminateVariableSpecWith_emp_of_spec {Γ : Env}
     (h : Γ.Has "kissat_eliminate_variable" eliminateVariableSpec) :
     Γ.Has "kissat_eliminate_variable" (eliminateVariableSpecWith elimEmpFrame) := by
   rintro ⟨hp, v, ⟨⟩⟩ m Q X
-    ⟨hdr, F0, F_cur, vs, R, hb, hcap, hl, hw, hlm, htmk, hnd, hl0, hdm, hv, hm, hQ⟩
+    ⟨hdr, F0, F_cur, vs, R, hb, hcap, hl, hw, hlm, htmk, hnd, hl0, hdm, hv, hhi, hm, hQ⟩
   exact h (hp, v, ()) m Q X
-    ⟨hdr, F0, F_cur, vs, R, hb, hcap, hl, hw, hlm, htmk, hnd, hl0, hdm, hv,
+    ⟨hdr, F0, F_cur, vs, R, hb, hcap, hl, hw, hlm, htmk, hnd, hl0, hdm, hv, hhi,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun r h' vs' m' hfr hb' hl' hw' hlm' htmk' hnd' hmono hrdom huns hm' =>
-        hQ r h' vs' m' hfr hb' hl' hw' hlm' htmk' hnd' hmono hrdom huns
+      fun r h' vs' m' hfr hb' hl' hw' hlm' htmk' hnd' hhi' hmono hrdom huns hm' =>
+        hQ r h' vs' m' hfr hb' hl' hw' hlm' htmk' hnd' hhi' hmono hrdom huns
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def eliminateVariablesSpecWith (F : ElimExtraFrame) :
@@ -911,6 +1200,7 @@ public theorem eliminateVariableSpecWith_emp_of_spec {Γ : Env}
       LitMarksClear h.max_vars.toNat vs.lit_mark ∧
       TmkZeroArr vs.tarjan_mark h.cur_vars.toNat ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
       h.cur_level = 0#64 ∧ h.dense_mode ≠ 0#64 ∧
       (Eq (h.At hp) ⋆ ArrSet h elimVarsArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
@@ -920,8 +1210,7 @@ public theorem eliminateVariableSpecWith_emp_of_spec {Γ : Env}
         LitMarksClear h'.max_vars.toNat vs'.lit_mark →
         TmkZeroArr vs'.tarjan_mark h'.cur_vars.toNat →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
-        (∀ cr ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
-          cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
+        LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
         (r = 1#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
         (Eq (h'.At hp) ⋆ ArrSet h' elimVarsArrs vs' ⋆ F hp h' ⋆ R) m' →
@@ -931,12 +1220,12 @@ public theorem eliminateVariablesSpecWith_emp_of_spec {Γ : Env}
     (h : Γ.Has "kissat_eliminate_variables" eliminateVariablesSpec) :
     Γ.Has "kissat_eliminate_variables" (eliminateVariablesSpecWith elimEmpFrame) := by
   rintro ⟨hp, lim, ⟨⟩⟩ m Q X
-    ⟨hdr, F0, F_cur, vs, R, hb, hcap, hl, hw, hlm, htmk, hnd, hl0, hdm, hm, hQ⟩
+    ⟨hdr, F0, F_cur, vs, R, hb, hcap, hl, hw, hlm, htmk, hnd, hll, hl0, hdm, hm, hQ⟩
   exact h (hp, lim, ()) m Q X
-    ⟨hdr, F0, F_cur, vs, R, hb, hcap, hl, hw, hlm, htmk, hnd, hl0, hdm,
+    ⟨hdr, F0, F_cur, vs, R, hb, hcap, hl, hw, hlm, htmk, hnd, hll, hl0, hdm,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun r h' vs' m' hfr hb' hl' hw' hlm' htmk' hnd' hmono hrdom huns hm' =>
-        hQ r h' vs' m' hfr hb' hl' hw' hlm' htmk' hnd' hmono hrdom huns
+      fun r h' vs' m' hfr hb' hl' hw' hlm' htmk' hnd' hll' hrdom huns hm' =>
+        hQ r h' vs' m' hfr hb' hl' hw' hlm' htmk' hnd' hll' hrdom huns
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def eliminateSpecWith (F : ElimExtraFrame) : Spec [i64, .bool] [i64] :=

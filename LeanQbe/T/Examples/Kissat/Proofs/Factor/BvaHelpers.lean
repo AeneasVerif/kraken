@@ -264,12 +264,12 @@ public theorem factorWitnessInv_mono_formula {F0 : CNF Nat} {F_cur F_cur' : List
     trail_lits_lt := hw.trail_lits_lt
     trail_vars_nodup := hw.trail_vars_nodup
     vals_domain := hw.vals_domain
-    vals_true_iff := hw.vals_true_iff
-    vals_false_iff := hw.vals_false_iff
-    lvl_zero := hw.lvl_zero
-    level0_sound := fun i hi => CNF.entails_clause_trans hEnt (hw.level0_sound i hi)
+    vals_neg_iff := hw.vals_neg_iff
+    trail_vals_true := hw.trail_vals_true
+    vals_lvl_zero := hw.vals_lvl_zero
+    vals_level0_sound := fun l hl h1 => CNF.entails_clause_trans hEnt (hw.vals_level0_sound l hl h1)
     trail_pos_inv := hw.trail_pos_inv
-    level0_rsn_none := hw.level0_rsn_none
+    vals_level0_rsn_none := hw.vals_level0_rsn_none
     srch_ok := hw.srch_ok }
 
 public theorem factorWitnessInv_init_fresh_var {F0 : CNF Nat}
@@ -341,40 +341,60 @@ public theorem factorWitnessInv_init_fresh_var {F0 : CNF Nat}
           rcases this with rfl | rfl
           · left; cases hget : vs'.values[2 * h.cur_vars.toNat]? <;> simp_all
           · left; cases hget : vs'.values[2 * h.cur_vars.toNat + 1]? <;> simp_all
-      vals_true_iff := fun l hl => by
+      vals_neg_iff := fun l hl => by
         by_cases hlt : l < 2 * h.cur_vars.toNat
-        · rw [hval_old l hlt, htrl]; simpa [hte'] using hw.vals_true_iff l hlt
+        · have hl1 : l ^^^ 1 < 2 * h.cur_vars.toNat := Spec.Dense.xor1_lt_two_mul hlt
+          rw [hval_old l hlt, hval_old (l ^^^ 1) hl1]
+          exact hw.vals_neg_iff l hlt
         · have hcases : l = 2 * h.cur_vars.toNat ∨ l = 2 * h.cur_vars.toNat + 1 := by omega
-          have hz : vs'.values[l]?.getD 0#8 = 0#8 := by
-            rcases hcases with rfl | rfl
+          have hdiv := Proofs.Clause.nat_xor1_div2 (2 * h.cur_vars.toNat)
+          have hne : (2 * h.cur_vars.toNat) ^^^ 1 ≠ 2 * h.cur_vars.toNat :=
+            litNeg_ne_self (2 * h.cur_vars.toNat)
+          have hx0 : (2 * h.cur_vars.toNat) ^^^ 1 = 2 * h.cur_vars.toNat + 1 := by omega
+          have hx1 : (2 * h.cur_vars.toNat + 1) ^^^ 1 = 2 * h.cur_vars.toNat := by
+            rw [← hx0, Proofs.Clause.nat_xor1_xor1]
+          rcases hcases with rfl | rfl
+          · rw [hx0]
+            constructor <;> intro h_eq
             · cases hget : vs'.values[2 * h.cur_vars.toNat]? <;> simp_all
             · cases hget : vs'.values[2 * h.cur_vars.toNat + 1]? <;> simp_all
-          rw [hz]
-          constructor
-          · intro h; contradiction
-          · rintro ⟨i, hi, heq⟩; have := htr_lt i hi; omega
-      vals_false_iff := fun l hl => by
-        by_cases hlt : l < 2 * h.cur_vars.toNat
-        · rw [hval_old l hlt, htrl]; simpa [hte'] using hw.vals_false_iff l hlt
-        · have hcases : l = 2 * h.cur_vars.toNat ∨ l = 2 * h.cur_vars.toNat + 1 := by omega
-          have hz : vs'.values[l]?.getD 0#8 = 0#8 := by
-            rcases hcases with rfl | rfl
-            · cases hget : vs'.values[2 * h.cur_vars.toNat]? <;> simp_all
+          · rw [hx1]
+            constructor <;> intro h_eq
             · cases hget : vs'.values[2 * h.cur_vars.toNat + 1]? <;> simp_all
-          rw [hz]
-          constructor
-          · intro h; contradiction
-          · rintro ⟨i, hi, heq⟩
-            have := htr_lt i hi
-            have := Proofs.Clause.nat_xor1_div2 l
-            omega
-      lvl_zero := fun i hi => by rw [hlvl, htrl]; exact hw.lvl_zero i (hte' ▸ hi)
-      level0_sound := fun i hi => by
-        rw [htrl]; exact CNF.entails_clause_trans hEnt (hw.level0_sound i (hte' ▸ hi))
+            · cases hget : vs'.values[2 * h.cur_vars.toNat]? <;> simp_all
+      trail_vals_true := fun i hi => by
+        have hi' : i < h.trail_end.toNat := hte' ▸ hi
+        have hlt := hw.trail_lits_lt i hi'
+        rw [htrl, hval_old _ hlt]
+        exact hw.trail_vals_true i hi'
+      vals_lvl_zero := fun l hl h1 => by
+        by_cases hlt : l < 2 * h.cur_vars.toNat
+        · rw [hval_old l hlt] at h1
+          rw [hlvl]
+          exact hw.vals_lvl_zero l hlt h1
+        · have hcases : l = 2 * h.cur_vars.toNat ∨ l = 2 * h.cur_vars.toNat + 1 := by omega
+          rcases hcases with rfl | rfl
+          · cases hget : vs'.values[2 * h.cur_vars.toNat]? <;> simp_all
+          · cases hget : vs'.values[2 * h.cur_vars.toNat + 1]? <;> simp_all
+      vals_level0_sound := fun l hl h1 => by
+        by_cases hlt : l < 2 * h.cur_vars.toNat
+        · rw [hval_old l hlt] at h1
+          exact CNF.entails_clause_trans hEnt (hw.vals_level0_sound l hlt h1)
+        · have hcases : l = 2 * h.cur_vars.toNat ∨ l = 2 * h.cur_vars.toNat + 1 := by omega
+          rcases hcases with rfl | rfl
+          · cases hget : vs'.values[2 * h.cur_vars.toNat]? <;> simp_all
+          · cases hget : vs'.values[2 * h.cur_vars.toNat + 1]? <;> simp_all
       trail_pos_inv := fun i hi => by
         rw [htpos, htrl]; exact hw.trail_pos_inv i (hte' ▸ hi)
-      level0_rsn_none := fun i hi => by
-        rw [hrsn, htrl]; exact hw.level0_rsn_none i (hte' ▸ hi)
+      vals_level0_rsn_none := fun l hl h1 => by
+        by_cases hlt : l < 2 * h.cur_vars.toNat
+        · rw [hval_old l hlt] at h1
+          rw [hrsn]
+          exact hw.vals_level0_rsn_none l hlt h1
+        · have hcases : l = 2 * h.cur_vars.toNat ∨ l = 2 * h.cur_vars.toNat + 1 := by omega
+          rcases hcases with rfl | rfl
+          · cases hget : vs'.values[2 * h.cur_vars.toNat]? <;> simp_all
+          · cases hget : vs'.values[2 * h.cur_vars.toNat + 1]? <;> simp_all
       srch_ok := hal' ▸ har ▸ hw.srch_ok }
 
 /-! ## 4. BVA Matrix, Row Entry, and Extraction Helpers -/

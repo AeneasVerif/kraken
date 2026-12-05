@@ -630,12 +630,12 @@ public theorem factorWitnessInv_of_level0 {F0 : CNF Nat} {F_cur : List (List Nat
     trail_lits_lt := hw.trail_lits_lt
     trail_vars_nodup := hw.trail_vars_nodup
     vals_domain := hw.vals_domain
-    vals_true_iff := hw.vals_true_iff
-    vals_false_iff := hw.vals_false_iff
-    lvl_zero := hw.lvl_zero
-    level0_sound := hw.level0_sound
+    vals_neg_iff := hw.vals_neg_iff
+    trail_vals_true := hw.trail_vals_true
+    vals_lvl_zero := hw.vals_lvl_zero
+    vals_level0_sound := hw.vals_level0_sound
     trail_pos_inv := hw.trail_pos_inv
-    level0_rsn_none := hw.level0_rsn_none
+    vals_level0_rsn_none := hw.vals_level0_rsn_none
     srch_ok := hw.srch_ok }
 
 public theorem level0WitnessInv_of_factor {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -652,12 +652,12 @@ public theorem level0WitnessInv_of_factor {F0 : CNF Nat} {F_cur : List (List Nat
     trail_lits_lt := hw.trail_lits_lt
     trail_vars_nodup := hw.trail_vars_nodup
     vals_domain := hw.vals_domain
-    vals_true_iff := hw.vals_true_iff
-    vals_false_iff := hw.vals_false_iff
-    lvl_zero := hw.lvl_zero
-    level0_sound := hw.level0_sound
+    vals_neg_iff := hw.vals_neg_iff
+    trail_vals_true := hw.trail_vals_true
+    vals_lvl_zero := hw.vals_lvl_zero
+    vals_level0_sound := hw.vals_level0_sound
     trail_pos_inv := hw.trail_pos_inv
-    level0_rsn_none := hw.level0_rsn_none
+    vals_level0_rsn_none := hw.vals_level0_rsn_none
     srch_ok := hw.srch_ok }
 
 private theorem factorWitnessInv_toClauseTrailOk {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -669,27 +669,30 @@ private theorem factorWitnessInv_toClauseTrailOk {F0 : CNF Nat} {F_cur : List (L
     trail_lits_lt := hw.trail_lits_lt
     trail_vars_nodup := hw.trail_vars_nodup
     vals_domain := hw.vals_domain
-    vals_true_iff := hw.vals_true_iff
-    vals_false_iff := hw.vals_false_iff
-    lvl_le := fun i hi => by rw [hw.lvl_zero i hi, hw.cur_level_zero]; simp
+    vals_neg_iff := hw.vals_neg_iff
+    trail_vals_true := hw.trail_vals_true
+    vals_pos_on_trail := fun l hl h1 hpos => by
+      have hz := hw.vals_lvl_zero l hl h1
+      dsimp only at hpos
+      omega
+    vals_lvl_le := fun l hl h1 => by rw [hw.vals_lvl_zero l hl h1, hw.cur_level_zero]; simp
     dec_earliest := fun _ j _ hj _ hpos => by
       rw [hw.lvl_zero j hj] at hpos; omega
     levels_inhabited := fun L h1 hL => by
       rw [hw.cur_level_zero] at hL; simp at hL; omega
-    level0_sound := fun i hi _ => hw.level0_sound i hi
+    vals_level0_sound := fun l hl h1 _ => hw.vals_level0_sound l hl h1
     trail_pos_inv := hw.trail_pos_inv
-    level0_rsn_none := fun i hi _ => hw.level0_rsn_none i hi
+    vals_level0_rsn_none := fun l hl h1 _ => hw.vals_level0_rsn_none l hl h1
     frame_trail_lt := fun L _ => by simp
     frame_trail_mono := fun _ _ _ _ => by simp
     frame_trail_before_lt := fun L h1 hL => by
       rw [hw.cur_level_zero] at hL; simp at hL; omega }
 
-public theorem factorWitnessInv_vals_zero_iff {F0 : CNF Nat} {F_cur : List (List Nat)}
+public theorem factorWitnessInv_vals_zero_not_trail {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : FactorWitnessInv F0 F_cur h vs)
-    {l : Nat} (hl : l < 2 * h.cur_vars.toNat) :
-    vs.values[l]?.getD 0#8 = 0#8 ↔
-      ∀ i, i < h.trail_end.toNat → (vs.trail[i]?.getD 0#32).toNat / 2 ≠ l / 2 :=
-  clauseTrailOk_vals_zero_iff (factorWitnessInv_toClauseTrailOk hw) hl
+    {l : Nat} (hl : l < 2 * h.cur_vars.toNat) (hz : vs.values[l]?.getD 0#8 = 0#8) :
+    ∀ i, i < h.trail_end.toNat → (vs.trail[i]?.getD 0#32).toNat / 2 ≠ l / 2 :=
+  clauseTrailOk_vals_zero_not_trail (factorWitnessInv_toClauseTrailOk hw) hl hz
 
 public theorem factorWitnessInv_trail_end_lt_of_unassigned {F0 : CNF Nat}
     {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
@@ -715,12 +718,12 @@ public theorem factorWitnessInv_set_inc {F0 : CNF Nat} {F_cur : List (List Nat)}
     trail_lits_lt := hw.trail_lits_lt
     trail_vars_nodup := hw.trail_vars_nodup
     vals_domain := hw.vals_domain
-    vals_true_iff := hw.vals_true_iff
-    vals_false_iff := hw.vals_false_iff
-    lvl_zero := hw.lvl_zero
-    level0_sound := hw.level0_sound
+    vals_neg_iff := hw.vals_neg_iff
+    trail_vals_true := hw.trail_vals_true
+    vals_lvl_zero := hw.vals_lvl_zero
+    vals_level0_sound := hw.vals_level0_sound
     trail_pos_inv := hw.trail_pos_inv
-    level0_rsn_none := hw.level0_rsn_none
+    vals_level0_rsn_none := hw.vals_level0_rsn_none
     srch_ok := hw.srch_ok }
 
 public theorem factorWitnessInv_hdr_update {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -737,14 +740,12 @@ public theorem factorWitnessInv_hdr_update {F0 : CNF Nat} {F_cur : List (List Na
     trail_lits_lt := fun i hi => hcv ▸ hw.trail_lits_lt i (hte ▸ hi)
     trail_vars_nodup := fun i j hi hj => hw.trail_vars_nodup i j (hte ▸ hi) (hte ▸ hj)
     vals_domain := fun l hl => hw.vals_domain l (hcv ▸ hl)
-    vals_true_iff := fun l hl => by
-      simpa [hte] using hw.vals_true_iff l (hcv ▸ hl)
-    vals_false_iff := fun l hl => by
-      simpa [hte] using hw.vals_false_iff l (hcv ▸ hl)
-    lvl_zero := fun i hi => hw.lvl_zero i (hte ▸ hi)
-    level0_sound := fun i hi => hw.level0_sound i (hte ▸ hi)
+    vals_neg_iff := fun l hl => hw.vals_neg_iff l (hcv ▸ hl)
+    trail_vals_true := fun i hi => hw.trail_vals_true i (hte ▸ hi)
+    vals_lvl_zero := fun l hl => hw.vals_lvl_zero l (hcv ▸ hl)
+    vals_level0_sound := fun l hl => hw.vals_level0_sound l (hcv ▸ hl)
     trail_pos_inv := fun i hi => hw.trail_pos_inv i (hte ▸ hi)
-    level0_rsn_none := fun i hi => hw.level0_rsn_none i (hte ▸ hi)
+    vals_level0_rsn_none := fun l hl => hw.vals_level0_rsn_none l (hcv ▸ hl)
     srch_ok := hal ▸ hw.srch_ok }
 
 public theorem factorWitnessInv_update_watches {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -769,18 +770,17 @@ public theorem factorWitnessInv_update_watches {F0 : CNF Nat} {F_cur : List (Lis
       rw [htrl]; exact hw.trail_vars_nodup i j (hte ▸ hi) (hte ▸ hj)
     vals_domain := fun l hl => by
       rw [hval]; exact hw.vals_domain l (hcv ▸ hl)
-    vals_true_iff := fun l hl => by
-      rw [hval, htrl]; simpa [hte] using hw.vals_true_iff l (hcv ▸ hl)
-    vals_false_iff := fun l hl => by
-      rw [hval, htrl]; simpa [hte] using hw.vals_false_iff l (hcv ▸ hl)
-    lvl_zero := fun i hi => by
-      rw [hlvl, htrl]; exact hw.lvl_zero i (hte ▸ hi)
-    level0_sound := fun i hi => by
-      rw [htrl]; exact hw.level0_sound i (hte ▸ hi)
+    vals_neg_iff := fun l hl => by
+      rw [hval]; exact hw.vals_neg_iff l (hcv ▸ hl)
+    trail_vals_true := fun i hi => by
+      rw [hval, htrl]; exact hw.trail_vals_true i (hte ▸ hi)
+    vals_lvl_zero := fun l hl h1 => by
+      rw [hlvl]; exact hw.vals_lvl_zero l (hcv ▸ hl) (hval ▸ h1)
+    vals_level0_sound := fun l hl h1 => hw.vals_level0_sound l (hcv ▸ hl) (hval ▸ h1)
     trail_pos_inv := fun i hi => by
       rw [htpos, htrl]; exact hw.trail_pos_inv i (hte ▸ hi)
-    level0_rsn_none := fun i hi => by
-      rw [hrsn, htrl]; exact hw.level0_rsn_none i (hte ▸ hi)
+    vals_level0_rsn_none := fun l hl h1 => by
+      rw [hrsn]; exact hw.vals_level0_rsn_none l (hcv ▸ hl) (hval ▸ h1)
     srch_ok := hal ▸ har ▸ hw.srch_ok }
 
 public theorem factorWitnessInv_assignLvl0 {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -821,19 +821,19 @@ public theorem factorWitnessInv_assignLvl0 {F0 : CNF Nat} {F_cur : List (List Na
       trail_lits_lt := hct.trail_lits_lt
       trail_vars_nodup := hct.trail_vars_nodup
       vals_domain := hct.vals_domain
-      vals_true_iff := hct.vals_true_iff
-      vals_false_iff := hct.vals_false_iff
-      lvl_zero := fun i hi => by
-        have hle := hct.lvl_le i hi
+      vals_neg_iff := hct.vals_neg_iff
+      trail_vals_true := hct.trail_vals_true
+      vals_lvl_zero := fun l hl h1 => by
+        have hle := hct.vals_lvl_le l hl h1
         rw [hcl'] at hle
         simpa [vs', ArrVals.set] using hle
-      level0_sound := fun i hi => hct.level0_sound i hi (by
-        have hle := hct.lvl_le i hi
+      vals_level0_sound := fun l hl h1 => hct.vals_level0_sound l hl h1 (by
+        have hle := hct.vals_lvl_le l hl h1
         rw [hcl'] at hle
         simpa [vs', ArrVals.set] using hle)
       trail_pos_inv := hct.trail_pos_inv
-      level0_rsn_none := fun i hi => hct.level0_rsn_none i hi (by
-        have hle := hct.lvl_le i hi
+      vals_level0_rsn_none := fun l hl h1 => hct.vals_level0_rsn_none l hl h1 (by
+        have hle := hct.vals_lvl_le l hl h1
         rw [hcl'] at hle
         simpa [vs', ArrVals.set] using hle)
       srch_ok := hal' ▸ hw.srch_ok }
@@ -862,12 +862,12 @@ public theorem factorWitnessInv_mark_garb {F0 : CNF Nat} {F_cur : List (List Nat
       trail_lits_lt := hw.trail_lits_lt
       trail_vars_nodup := hw.trail_vars_nodup
       vals_domain := hw.vals_domain
-      vals_true_iff := hw.vals_true_iff
-      vals_false_iff := hw.vals_false_iff
-      lvl_zero := hw.lvl_zero
-      level0_sound := hw.level0_sound
+      vals_neg_iff := hw.vals_neg_iff
+      trail_vals_true := hw.trail_vals_true
+      vals_lvl_zero := hw.vals_lvl_zero
+      vals_level0_sound := hw.vals_level0_sound
       trail_pos_inv := hw.trail_pos_inv
-      level0_rsn_none := hw.level0_rsn_none
+      vals_level0_rsn_none := hw.vals_level0_rsn_none
       srch_ok := arenaLargeSrchOk_markGarb halen hw.arena href hw.srch_ok }
 
 public theorem factorWitnessInv_append_clause {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -914,12 +914,12 @@ public theorem factorWitnessInv_append_clause {F0 : CNF Nat} {F_cur : List (List
       trail_lits_lt := hw.trail_lits_lt
       trail_vars_nodup := hw.trail_vars_nodup
       vals_domain := hw.vals_domain
-      vals_true_iff := hw.vals_true_iff
-      vals_false_iff := hw.vals_false_iff
-      lvl_zero := hw.lvl_zero
-      level0_sound := hw.level0_sound
+      vals_neg_iff := hw.vals_neg_iff
+      trail_vals_true := hw.trail_vals_true
+      vals_lvl_zero := hw.vals_lvl_zero
+      vals_level0_sound := hw.vals_level0_sound
       trail_pos_inv := hw.trail_pos_inv
-      level0_rsn_none := hw.level0_rsn_none
+      vals_level0_rsn_none := hw.vals_level0_rsn_none
       srch_ok := hal'_eq ▸ arenaLargeSrchOk_append hw.srch_ok
         (fun r hr => (hw.arena.refs_wf r hr).1) hrefs hhold hsrch_slot (hsz ▸ hge3) }
 

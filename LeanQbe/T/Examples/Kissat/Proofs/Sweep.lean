@@ -14,15 +14,10 @@ import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_randomize_phases
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_solve
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_flip_round
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_simulate
-import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_rearm
-import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_build_partition_table
-import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_extract_partition_table
-import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_refine_partition
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_backbone_units
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_equivalence_classes
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_substitute_arena
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_substitute_literal
-import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_dense_substitute
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_variable
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_candidate_sift
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_collect_candidates

@@ -39,9 +39,10 @@ open LeanQbe.T.Examples.Kissat.Spec.Backbone
 @[expose] public def deps : List SpecEntry :=
   Spec.Float64.specs ++
     [ ⟨"kissat_backtrack",           [i64, i64], [],      bbBacktrackSpec,     true⟩
+    , ⟨"kissat_assign_unit",         [i64, i32], [.bool], bbAssignUnitSpec,    true⟩
+    , ⟨"kissat_add_ticks",           [i64, i64], [],      bbAddTicksSpec,      true⟩
     , ⟨"kissat_search_propagate",    [i64],      [i64],   bbSearchPropSpec,    true⟩
-    , ⟨"kissat_prioritize_binaries", [i64],      [.bool], bbPrioritizeBinCapSpec, true⟩
-    , ⟨"kissat_assign_unit",         [i64, i32], [.bool], bbAssignUnitSpec,    true⟩ ]
+    , ⟨"kissat_flush_trail",         [i64],      [i64],   bbFlushTrailSpec,    true⟩ ]
 
 public theorem specs_sigs :
     Spec.Backbone.specs.map SpecEntry.sig = Src.Backbone.fns.map Fn.sig := by

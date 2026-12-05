@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Walk.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Walk.kissat_walk_enter_dense
 public import LeanQbe.T.Examples.Kissat.Spec.Walk.kissat_walk_fit_cbval
 public import LeanQbe.T.Examples.Kissat.Spec.Walk.kissat_walk_effort
 public import LeanQbe.T.Examples.Kissat.Spec.Walk.kissat_walk_init_values
@@ -22,7 +23,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Walk.kissat_rephase
 /-!
 # ProbSAT Local Search, Warmup & Rephasing Specification Hub (`Spec.Walk`)
 
-Canonical `13`-function specification table `Spec.Walk.specs` matching `Src.Walk.fns` 1:1.
+Canonical `14`-function specification table `Spec.Walk.specs` matching `Src.Walk.fns` 1:1.
 
 Zero inline `: Spec` contracts, zero theorems, zero `Proof.*` imports, zero `Src.*` imports.
 -/
@@ -35,9 +36,10 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Walk
 
 open LeanQbe.T
 
-/-- Canonical `13`-function specification table for `Src.Walk.fns`. -/
+/-- Canonical `14`-function specification table for `Src.Walk.fns`. -/
 @[expose] def specs : List SpecEntry :=
-  [ ⟨"kissat_walk_fit_cbval",           [i64, i64, i64],      [i64],   walkFitCbvalSpec,      true⟩
+  [ ⟨"kissat_walk_enter_dense",         [i64],                [],      walkEnterDenseSpec,    true⟩
+  , ⟨"kissat_walk_fit_cbval",           [i64, i64, i64],      [i64],   walkFitCbvalSpec,      true⟩
   , ⟨"kissat_walk_effort",              [i64, i64],           [i64],   walkEffortSpec,        true⟩
   , ⟨"kissat_walk_init_values",         [i64],                [],      walkInitValuesSpec,    true⟩
   , ⟨"kissat_walk_collect_clauses",     [i64],                [i64],   walkCollectClausesSpec,true⟩

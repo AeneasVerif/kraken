@@ -31,7 +31,7 @@ flushes all pending level-0 trail units in dense mode while framing BVE/forward 
       h.cur_level = 0#64 ∧ h.dense_mode ≠ 0#64 ∧
       (Eq (h.At hp) ⋆ ArrSet h denseUnitArrs vs ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-        DensePropFrame h h' vs vs' → DenseHdrBounds h' →
+        DenseFlushFrame h h' vs vs' → DenseHdrBounds h' →
         ArrLensOk h' denseUnitArrs vs' →
         CoreWitnessInv F0 F_cur h' vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →

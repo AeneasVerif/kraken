@@ -713,4 +713,26 @@ public theorem all_eq_core_sep_scratch (h : FullHdr) (vs : ArrVals) :
 
 end ArrSet
 
+/-! ## 4. Sweep-Schedule Region (`swp_sched` at `h.arena - ub`) -/
+
+/-- Aligned byte size of the `swp_sched` buffer `[h.arena - ub .. h.arena)` placed between
+`last_learned` and `arena` (`ub = (((h.max_vars + 1) * 4 + 7) / 8) * 8`). -/
+@[expose] public def swpSchedBytes (h : FullHdr) : Nat :=
+  ((4 * (h.max_vars.toNat + 1) + 7) / 8) * 8
+
+/-- Spatial ownership of the `[h.arena - swpSchedBytes h .. h.arena)` buffer used for the
+variable-sweep schedule table (`Sweep`, `Compact`, `Reduce`, `Probe`, `Search`). -/
+@[expose] public def swpSchedRegion (h : FullHdr) : Mem 64 → Prop :=
+  region (h.arena - BitVec.ofNat 64 (swpSchedBytes h)) (swpSchedBytes h)
+
+public theorem swpSchedRegion_congr {h h' : FullHdr}
+    (ha : h'.arena = h.arena) (hm : h'.max_vars = h.max_vars) :
+    swpSchedRegion h' = swpSchedRegion h := by
+  unfold swpSchedRegion swpSchedBytes
+  rw [ha, hm]
+
+public theorem swpSchedRegion_cfgEq {h h' : FullHdr} (hc : h.CfgEq h') :
+    swpSchedRegion h' = swpSchedRegion h :=
+  swpSchedRegion_congr (congrArg FullHdrCfg.arena hc) (congrArg FullHdrCfg.max_vars hc)
+
 end LeanQbe.T.Examples.Kissat.Spec

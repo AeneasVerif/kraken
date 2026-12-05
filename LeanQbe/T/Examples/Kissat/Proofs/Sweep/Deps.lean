@@ -5,17 +5,19 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
-public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause_raw
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_count_occurrences
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
+public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_forward_mark_removed_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_flip_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_live_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_save_core_to_top
 public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
-public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
@@ -29,7 +31,7 @@ zero `public section`. Provides:
    `sweepKittenAddClauseSpec`, `sweepKittenSolveSpec`) matching `Proofs.Kitten.*_full_wp`.
 2. Small-footprint external contracts for `Congruence.kissat_congruence_find` (`congFindSpec`)
    and re-exported `Proofs.Dense.pushWatchSpec` for `Watch.kissat_push_watch`.
-3. `sweepDeps : List SpecEntry` covering all `12` external callees of `Src.Sweep`.
+3. `sweepDeps : List SpecEntry` covering all `15` external callees of `Src.Sweep`.
 -/
 
 set_option autoImplicit false
@@ -43,12 +45,13 @@ open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Clause
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Kitten
+open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Sweep
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
-open LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 /-! ## 1. `ArrSet`-Compatible Full-Strength Kitten Specs (`init`, `add_clause`, `solve`) -/
 
@@ -127,82 +130,99 @@ public theorem sweepKittenSolveSpec_xfree : Spec.XFree sweepKittenSolveSpec := b
 
 public theorem congFindSpec_xfree : Spec.XFree congFindSpec := by xfree
 
-/-! ## 3. Canonical `sweepDeps` Table (`12` Upstream External Callees) -/
+/-! ## 3. Canonical `sweepDeps` Table (`15` Upstream External Callees) -/
 
+public theorem markAddedLiteralSpec_xfree : Spec.XFree markAddedLiteralSpec := by xfree
+public theorem addBinRawSpec_xfree : Spec.XFree Clause.addBinRawSpec := by xfree
 public theorem assignUnitSpec_xfree : Spec.XFree Clause.assignUnitSpec := by xfree
-public theorem addBinTopSpec_xfree : Spec.XFree Clause.addBinTopSpec := by xfree
+public theorem kittenSaveCoreToTopSpec_xfree : Spec.XFree kittenSaveCoreToTopSpec := by xfree
 
-/-- Upstream small-footprint dependency table covering all `12` `extern` callees of
+/-- Upstream small-footprint dependency table covering all `15` `extern` callees of
 `Src.Sweep`. -/
 @[expose] public def sweepDeps : List SpecEntry :=
-  [ ⟨"kitten_max_vars", [i64], [i64], kittenMaxVarsSpec, true⟩
+  [ ⟨"kissat_mark_added_literal", [i64, i32], [], markAddedLiteralSpec, true⟩
+  , ⟨"kissat_arena_next", [i64, i32], [i32], arenaNextSpec, true⟩
+  , ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩
+  , ⟨"kissat_new_binary_clause_raw", [i64, i32, i32], [i64], Clause.addBinRawSpec, true⟩
+  , ⟨"kissat_assign_unit", [i64, i32], [.bool], Clause.assignUnitSpec, true⟩
+  , ⟨"kissat_count_occurrences", [i64, i32, i64], [i64], countOccurrencesSpec, true⟩
+  , ⟨"kissat_dense_propagate", [i64], [.bool], densePropagateSpec, true⟩
+  , ⟨"kissat_congruence_find", [i64, i32], [i32], congFindSpec, true⟩
+  , ⟨"kitten_max_vars", [i64], [i64], kittenMaxVarsSpec, true⟩
   , ⟨"kitten_init", [i64, i32], [], sweepKittenInitSpec, true⟩
   , ⟨"kitten_add_clause", [i64, i64, i32], [.bool], sweepKittenAddClauseSpec, true⟩
+  , ⟨"kitten_save_core_to_top", [i64, i32], [i32], kittenSaveCoreToTopSpec, true⟩
   , ⟨"kitten_solve", [i64, i64], [i64], sweepKittenSolveSpec, true⟩
   , ⟨"kitten_flip_literal", [i64, i32], [.bool], kittenFlipLiteralFullSpec, true⟩
-  , ⟨"kitten_add_live_clause", [i64, i32, i32], [], kittenAddLiveClauseFullSpec, true⟩
-  , ⟨"kissat_assign_unit", [i64, i32], [.bool], Clause.assignUnitSpec, true⟩
-  , ⟨"kissat_new_binary_clause", [i64, i32, i32], [i64], Clause.addBinTopSpec, true⟩
-  , ⟨"kissat_congruence_find", [i64, i32], [i32], congFindSpec, true⟩
-  , ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩
-  , ⟨"kissat_count_occurrences", [i64, i32, i64], [i64], countOccurrencesSpec, true⟩
-  , ⟨"kissat_dense_propagate", [i64], [.bool], densePropagateSpec, true⟩ ]
+  , ⟨"kissat_forward_mark_removed_clause", [i64, i32], [],
+      forwardMarkRemovedClauseSpec, true⟩ ]
 
-public theorem has_kitten_max_vars {Γ : Env} (h : Γ.Sat sweepDeps) :
-    Γ.Has "kitten_max_vars" kittenMaxVarsSpec :=
-  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 0) (by decide)) (by xfree)
+public theorem has_kissat_mark_added_literal {Γ : Env} (h : Γ.Sat sweepDeps) :
+    Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec :=
+  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 0) (by decide))
+    markAddedLiteralSpec_xfree
 
-public theorem has_kitten_init {Γ : Env} (h : Γ.Sat sweepDeps) :
-    Γ.Has "kitten_init" sweepKittenInitSpec :=
-  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 1) (by decide))
-    sweepKittenInitSpec_xfree
-
-public theorem has_kitten_add_clause {Γ : Env} (h : Γ.Sat sweepDeps) :
-    Γ.Has "kitten_add_clause" sweepKittenAddClauseSpec :=
-  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 2) (by decide))
-    sweepKittenAddClauseSpec_xfree
-
-public theorem has_kitten_solve {Γ : Env} (h : Γ.Sat sweepDeps) :
-    Γ.Has "kitten_solve" sweepKittenSolveSpec :=
-  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 3) (by decide))
-    sweepKittenSolveSpec_xfree
-
-public theorem has_kitten_flip_literal {Γ : Env} (h : Γ.Sat sweepDeps) :
-    Γ.Has "kitten_flip_literal" kittenFlipLiteralFullSpec :=
-  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 4) (by decide)) (by xfree)
-
-public theorem has_kitten_add_live_clause {Γ : Env} (h : Γ.Sat sweepDeps) :
-    Γ.Has "kitten_add_live_clause" kittenAddLiveClauseFullSpec :=
-  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 5) (by decide)) (by xfree)
-
-public theorem has_kissat_assign_unit {Γ : Env} (h : Γ.Sat sweepDeps) :
-    Γ.Has "kissat_assign_unit" Clause.assignUnitSpec :=
-  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 6) (by decide))
-    assignUnitSpec_xfree
-
-public theorem has_kissat_new_binary_clause {Γ : Env} (h : Γ.Sat sweepDeps) :
-    Γ.Has "kissat_new_binary_clause" Clause.addBinTopSpec :=
-  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 7) (by decide))
-    addBinTopSpec_xfree
-
-public theorem has_kissat_congruence_find {Γ : Env} (h : Γ.Sat sweepDeps) :
-    Γ.Has "kissat_congruence_find" congFindSpec :=
-  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 8) (by decide))
-    congFindSpec_xfree
+public theorem has_kissat_arena_next {Γ : Env} (h : Γ.Sat sweepDeps) :
+    Γ.Has "kissat_arena_next" arenaNextSpec :=
+  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 1) (by decide)) arenaNextSpec_xfree
 
 public theorem has_kissat_push_watch {Γ : Env} (h : Γ.Sat sweepDeps) :
     Γ.Has "kissat_push_watch" pushWatchSpec :=
-  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 9) (by decide))
-    pushWatchSpec_xfree
+  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 2) (by decide)) pushWatchSpec_xfree
+
+public theorem has_kissat_new_binary_clause_raw {Γ : Env} (h : Γ.Sat sweepDeps) :
+    Γ.Has "kissat_new_binary_clause_raw" Clause.addBinRawSpec :=
+  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 3) (by decide)) addBinRawSpec_xfree
+
+public theorem has_kissat_assign_unit {Γ : Env} (h : Γ.Sat sweepDeps) :
+    Γ.Has "kissat_assign_unit" Clause.assignUnitSpec :=
+  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 4) (by decide)) assignUnitSpec_xfree
 
 public theorem has_kissat_count_occurrences {Γ : Env} (h : Γ.Sat sweepDeps) :
     Γ.Has "kissat_count_occurrences" countOccurrencesSpec :=
-  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 10) (by decide))
+  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 5) (by decide))
     countOccurrencesSpec_xfree
 
 public theorem has_kissat_dense_propagate {Γ : Env} (h : Γ.Sat sweepDeps) :
     Γ.Has "kissat_dense_propagate" densePropagateSpec :=
-  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 11) (by decide))
+  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 6) (by decide))
     densePropagateSpec_xfree
+
+public theorem has_kissat_congruence_find {Γ : Env} (h : Γ.Sat sweepDeps) :
+    Γ.Has "kissat_congruence_find" congFindSpec :=
+  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 7) (by decide)) congFindSpec_xfree
+
+public theorem has_kitten_max_vars {Γ : Env} (h : Γ.Sat sweepDeps) :
+    Γ.Has "kitten_max_vars" kittenMaxVarsSpec :=
+  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 8) (by decide)) (by xfree)
+
+public theorem has_kitten_init {Γ : Env} (h : Γ.Sat sweepDeps) :
+    Γ.Has "kitten_init" sweepKittenInitSpec :=
+  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 9) (by decide))
+    sweepKittenInitSpec_xfree
+
+public theorem has_kitten_add_clause {Γ : Env} (h : Γ.Sat sweepDeps) :
+    Γ.Has "kitten_add_clause" sweepKittenAddClauseSpec :=
+  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 10) (by decide))
+    sweepKittenAddClauseSpec_xfree
+
+public theorem has_kitten_save_core_to_top {Γ : Env} (h : Γ.Sat sweepDeps) :
+    Γ.Has "kitten_save_core_to_top" kittenSaveCoreToTopSpec :=
+  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 11) (by decide))
+    kittenSaveCoreToTopSpec_xfree
+
+public theorem has_kitten_solve {Γ : Env} (h : Γ.Sat sweepDeps) :
+    Γ.Has "kitten_solve" sweepKittenSolveSpec :=
+  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 12) (by decide))
+    sweepKittenSolveSpec_xfree
+
+public theorem has_kitten_flip_literal {Γ : Env} (h : Γ.Sat sweepDeps) :
+    Γ.Has "kitten_flip_literal" kittenFlipLiteralFullSpec :=
+  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 13) (by decide)) (by xfree)
+
+public theorem has_kissat_forward_mark_removed_clause {Γ : Env} (h : Γ.Sat sweepDeps) :
+    Γ.Has "kissat_forward_mark_removed_clause" forwardMarkRemovedClauseSpec :=
+  Env.Sat.has h (List.getElem_mem (l := sweepDeps) (n := 14) (by decide))
+    forwardMarkRemovedClauseSpec_xfree
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
 public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Forward.Base
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Logic.CanonicalEnv
 
@@ -17,7 +18,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 
 Exact transitive `ArrSet` footprints, table/scratch invariants (`WalkTblExpsOk`,
 `WalkScrPrefixPres`), capacity bounds (`WalkHdrBounds`), and Option D `FullHdr` updaters shared
-across all `13` per-function specifications under `Spec/Walk/*.lean` (`0` `Src.*` imports,
+across all `14` per-function specifications under `Spec/Walk/*.lean` (`0` `Src.*` imports,
 `0` `Proof.*` imports, `0` `: Spec` contracts).
 -/
 
@@ -33,6 +34,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Forward
+open LeanQbe.T.Examples.Kissat.Spec.PropSearch
 
 /-! ## 1. Exact Transitive `ArrSet` Footprints (`Spec.ArrSet`) -/
 
@@ -68,11 +70,16 @@ open LeanQbe.T.Examples.Kissat.Spec.Forward
 @[expose] def walkSaveMinArrs : List ArrayFieldTag :=
   [.values, .flags, .phases, .walk_best, .wsort]
 
-/-- Exact `17`-array transitive footprint of `kissat_walk_run`. -/
+/-- Exact `7`-array transitive footprint of `kissat_walk_enter_dense`. -/
+@[expose] def walkEnterDenseArrs : List ArrayFieldTag :=
+  [.values, .lit_mark, .level, .watch_vec, .watch_stk, .wsort, .scratch_buf]
+
+/-- Exact `28`-array transitive footprint of `kissat_walk_run`. -/
 @[expose] def walkRunArrs : List ArrayFieldTag :=
-  [.values, .lit_mark, .flags, .level, .watch_vec, .arena, .watch_stk,
-   .walk_vals, .phases, .phases_target, .walk_best, .wsort, .work_stk1, .work_stk2,
-   .tarjan_mark, .tarjan_reach, .scratch_buf]
+  [.values, .lit_mark, .flags, .level, .reason, .trail, .trail_pos,
+   .watch_vec, .arena, .watch_stk, .walk_vals, .phases, .phases_target, .walk_best,
+   .heap, .pos, .q_prev, .q_next, .q_stamp, .wsort, .work_stk1, .work_stk2,
+   .tarjan_mark, .tarjan_reach, .score, .glue_used, .delayed, .scratch_buf]
 
 /-- Exact `21`-array transitive footprint of `kissat_warmup`. -/
 @[expose] def walkWarmupArrs : List ArrayFieldTag :=
@@ -80,10 +87,10 @@ open LeanQbe.T.Examples.Kissat.Spec.Forward
    .watch_vec, .arena, .watch_stk, .phases, .phases_target, .phases_best,
    .heap, .pos, .score, .q_prev, .q_stamp, .wsort, .delayed]
 
-/-- Exact `29`-array transitive footprint of `kissat_walk` and `kissat_rephase`. -/
+/-- Exact `31`-array transitive footprint of `kissat_walk` and `kissat_rephase`. -/
 @[expose] def walkArrs : List ArrayFieldTag :=
   walkWarmupArrs ++
-    [.lit_mark, .walk_vals, .walk_best, .work_stk1, .work_stk2,
+    [.q_next, .glue_used, .lit_mark, .walk_vals, .walk_best, .work_stk1, .work_stk2,
      .tarjan_mark, .tarjan_reach, .scratch_buf]
 
 theorem walkFitCbvalArrs_nodup : walkFitCbvalArrs.Nodup := by decide
@@ -94,13 +101,14 @@ theorem walkBreakArrs_nodup : walkBreakArrs.Nodup := by decide
 theorem walkPickArrs_nodup : walkPickArrs.Nodup := by decide
 theorem walkFlipArrs_nodup : walkFlipArrs.Nodup := by decide
 theorem walkSaveMinArrs_nodup : walkSaveMinArrs.Nodup := by decide
+theorem walkEnterDenseArrs_nodup : walkEnterDenseArrs.Nodup := by decide
 theorem walkRunArrs_nodup : walkRunArrs.Nodup := by decide
 theorem walkWarmupArrs_nodup : walkWarmupArrs.Nodup := by decide
 theorem walkArrs_nodup : walkArrs.Nodup := by decide
 
-theorem walkRunArrs_length : walkRunArrs.length = 17 := by decide
+theorem walkRunArrs_length : walkRunArrs.length = 28 := by decide
 theorem walkWarmupArrs_length : walkWarmupArrs.length = 21 := by decide
-theorem walkArrs_length : walkArrs.length = 29 := by decide
+theorem walkArrs_length : walkArrs.length = 31 := by decide
 
 /-! ## 2. Walk Exponential-Table Invariant, Scratch Prefix & Bounds -/
 
@@ -122,11 +130,19 @@ structure WalkHdrBounds (h : FullHdr) : Prop where
 
 /-! ## 3. Exact Option D `FullHdr` Updaters -/
 
-/-- Exact `FullHdr` update performed by `kissat_walk_run` (`6` mutable fields). -/
+/-- Exact `FullHdr` update performed by `kissat_walk_enter_dense` (`4` mutable fields). -/
+@[expose] noncomputable def walkEnterDenseHdr (h : FullHdr)
+    (wlen' wu' nb' oom' : BitVec 64) : FullHdr :=
+  (((h.set_wlen wlen').set_wusable wu').set_num_binary nb').set_oom oom'
+
+/-- Exact `FullHdr` update performed by `kissat_walk_run` (`23` mutable fields). -/
 @[expose] noncomputable def walkRunHdr (h : FullHdr)
-    (oom' wlen' wu' nb' fuel' wcnt' : BitVec 64) : FullHdr :=
-  (((((h.set_oom oom').set_wlen wlen').set_wusable wu').set_num_binary nb').set_fuel
-    fuel').set_walk_cnt_stat wcnt'
+    (unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom' te' prop' st' qsi' qss' qf' ql' hl'
+      nb' ag' ni' inc' wcnt' : BitVec 64) : FullHdr :=
+  let h1 := propSearchHdr h unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom' te' prop' st'
+    qsi' qss' qf' ql' hl'
+  ((((h1.set_num_binary nb').set_arena_garbage ag').set_num_irred ni').set_inconsistent
+    inc').set_walk_cnt_stat wcnt'
 
 /-- Exact `FullHdr` update performed by `kissat_warmup` (`13` mutable fields; `cur_level` and
 `probing` / `search_ticks` return restored to their entry values). -/
@@ -137,18 +153,22 @@ structure WalkHdrBounds (h : FullHdr) : Prop where
     qsi').set_q_search_stamp qss').set_target_assigned ta').set_best_assigned ba').set_oom
     oom').set_fuel fuel'
 
-/-- Exact `FullHdr` update performed by `kissat_walk` (`15` mutable fields). -/
+/-- Exact `FullHdr` update performed by `kissat_walk` (`25` mutable fields). -/
 @[expose] noncomputable def walkHdr (h : FullHdr)
-    (unass' te' prop' unfl' wlen' wu' nb' hl' qsi' qss' ta' ba' oom' fuel' wcnt' : BitVec 64) :
-    FullHdr :=
-  (((warmupHdr h unass' te' prop' unfl' wlen' wu' hl' qsi' qss' ta' ba' oom' fuel').set_num_binary
-    nb').set_walk_cnt_stat wcnt')
+    (unass' te' prop' unfl' wlen' wu' nb' hl' qsi' qss' qf' ql' ta' ba' oom' fuel'
+      ctype' cref' c0' c1' st' ag' ni' inc' wcnt' : BitVec 64) : FullHdr :=
+  let h1 := warmupHdr h unass' te' prop' unfl' wlen' wu' hl' qsi' qss' ta' ba' oom' fuel'
+  let h2 := propSearchHdr h1 unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom' te' prop' st'
+    qsi' qss' qf' ql' hl'
+  ((((h2.set_num_binary nb').set_arena_garbage ag').set_num_irred ni').set_inconsistent
+    inc').set_walk_cnt_stat wcnt'
 
-/-- Exact `FullHdr` update performed by `kissat_rephase` (`18` mutable fields). -/
+/-- Exact `FullHdr` update performed by `kissat_rephase` (`28` mutable fields). -/
 @[expose] noncomputable def rephaseHdr (h : FullHdr)
-    (unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss' ta' ba' oom' fuel' wcnt'
-      rep' rlim' : BitVec 64) : FullHdr :=
-  ((((walkHdr h unass' te' prop' unfl' wlen' wu' nb' hl' qsi' qss' ta' ba' oom' fuel'
-    wcnt').set_cur_level cl').set_rephased rep').set_rephase_limit rlim')
+    (unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss' qf' ql' ta' ba' oom' fuel'
+      ctype' cref' c0' c1' st' ag' ni' inc' wcnt' rep' rlim' : BitVec 64) : FullHdr :=
+  (((walkHdr h unass' te' prop' unfl' wlen' wu' nb' hl' qsi' qss' qf' ql' ta' ba' oom' fuel'
+    ctype' cref' c0' c1' st' ag' ni' inc' wcnt').set_cur_level cl').set_rephased
+    rep').set_rephase_limit rlim'
 
 end LeanQbe.T.Examples.Kissat.Spec.Walk

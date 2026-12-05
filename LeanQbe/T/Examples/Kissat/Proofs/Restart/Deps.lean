@@ -16,6 +16,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_swap_averages
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_init
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_sync_tier_limits
 public import LeanQbe.T.Examples.Kissat.Spec.Restart.kissat_restart
 public import LeanQbe.T.Examples.Kissat.Spec.Restart.kissat_switch_search_mode
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -134,7 +135,7 @@ public theorem CoreHdrEq.nextDecVar (h : FullHdr) (hl qsi qss : BitVec 64) :
 public theorem CoreHdrEq.of_switchModeHdrMod {h h' : FullHdr} (hm : SwitchModeHdrMod h h') :
     CoreHdrEq h h' := by
   rcases hm with ⟨st, mtl, mcl, mst, rw, ru, rv, rt, hl, qsi, qss, sw, mc, rl, fb, fe, sb, se,
-    rfl⟩
+    t1, t2, rfl⟩
   cases h
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -276,11 +277,11 @@ public theorem SwitchVsEq.trans {v₁ v₂ v₃ : ArrVals}
 public theorem SwitchModeHdrMod.trans {h₁ h₂ h₃ : FullHdr}
     (a : SwitchModeHdrMod h₁ h₂) (b : SwitchModeHdrMod h₂ h₃) : SwitchModeHdrMod h₁ h₃ := by
   rcases a with ⟨s1, mt1, mc1, ms1, rw1, ru1, rv1, rt1, hl1, qsi1, qss1, sw1, m1, rl1,
-    fb1, fe1, sb1, se1, rfl⟩
+    fb1, fe1, sb1, se1, t11, t12, rfl⟩
   rcases b with ⟨s2, mt2, mc2, ms2, rw2, ru2, rv2, rt2, hl2, qsi2, qss2, sw2, m2, rl2,
-    fb2, fe2, sb2, se2, rfl⟩
+    fb2, fe2, sb2, se2, t21, t22, rfl⟩
   refine ⟨s2, mt2, mc2, ms2, rw2, ru2, rv2, rt2, hl2, qsi2, qss2, sw2, m2, rl2,
-    fb2, fe2, sb2, se2, ?_⟩
+    fb2, fe2, sb2, se2, t21, t22, ?_⟩
   cases h₁; rfl
 
 /-- Flexible postcondition for `kissat_switch_search_mode` shared between `SwitchModePost`
@@ -536,7 +537,7 @@ public theorem swWm4Set_of_small {Γ : Env}
     ⟨h.stable, h.mode_tick_lim, h.mode_confl_lim, h.mode_saved_ticks, h.rel_wait, h.rel_u,
       h.rel_v, h.rel_trigger, h.heap_len, h.q_search_idx, h.q_search_stamp, h.switched,
       h.mode_count, h.restart_limit, h.ema_fast_biased, h.ema_fast_exp, h.ema_slow_biased,
-      h.ema_slow_exp, by cases h; rfl⟩
+      h.ema_slow_exp, h.tier1, h.tier2, by cases h; rfl⟩
   exact hQ h ext' vs emp m' (CoreHdrEq.refl h) hmod hm6' (fun _ => trivial) hgl rfl rfl rfl rfl
     rfl hvs rfl (by framecalc)
 
@@ -649,7 +650,7 @@ public theorem swEmaSwap_of_small {Γ : Env}
   have hmod : SwitchModeHdrMod h h' :=
     ⟨st', h.mode_tick_lim, h.mode_confl_lim, h.mode_saved_ticks, h.rel_wait, h.rel_u,
       h.rel_v, h.rel_trigger, h.heap_len, h.q_search_idx, h.q_search_stamp, h.switched,
-      h.mode_count, h.restart_limit, fb, fe, sb, se, by cases h; rfl⟩
+      h.mode_count, h.restart_limit, fb, fe, sb, se, h.tier1, h.tier2, by cases h; rfl⟩
   have hst' : h'.stable = st' := by cases h; rfl
   have hvs : SwitchVsEq vs vs' :=
     ⟨rfl, rfl, rfl, rfl, rfl, hinit.1, hpre,
@@ -670,6 +671,42 @@ public theorem swDrInit_of_small {Γ : Env}
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, ext, vs, F, R, hm6, rfl, hm, hQ⟩
   exact hDr (hp, ()) m Q X ⟨h, ext, ArrSet h switchModeArrs vs ⋆ emp ⋆ R, hm6, by framecalc,
     fun ext' m' hg' hi' hp' hm' => hQ ext' m' hg' hi' hp' rfl (by framecalc)⟩
+
+@[expose] public def swSyncTierSpecWith (PHdr : FullHdr → FullHdr → Prop)
+    (HInv : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop) : Spec [i64] [] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (F R : Mem 64 → Prop),
+      M6Geom hp ext ∧ HInv hp h vs F ∧
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h switchModeArrs vs ⋆ F ⋆ R) m ∧
+      ∀ (h' : FullHdr) (ext' : List (BitVec 64)) (m' : Mem 64),
+        CoreHdrEq h h' → PHdr h h' → M6Geom hp ext' →
+        HInv hp h' vs F →
+        (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' switchModeArrs vs ⋆ F ⋆ R) m' →
+        Q () m'
+
+private theorem m6InitExt_len (sw : BitVec 64) : (m6InitExt sw).length = 288 := by
+  dsimp only [m6InitExt, Config.m6ExtWords]
+  simp only [List.length_set, List.length_replicate]
+
+public theorem swSyncTier_of_small {Γ : Env}
+    (hSync : Γ.Has "kissat_sync_tier_limits" syncTierLimitsSpec) :
+    Γ.Has "kissat_sync_tier_limits"
+      (swSyncTierSpecWith SwitchModeHdrMod (fun _ _ _ F => F = emp)) := by
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, ext, vs, F, R, hm6, rfl, hm, hQ⟩
+  refine hSync (hp, ()) m Q X ⟨h, ext, ArrSet h switchModeArrs vs ⋆ emp ⋆ R, hm6,
+    by framecalc, fun m' hm' => ?_⟩
+  let ext' := m6Ensure h.switched ext
+  let h' := syncTierHdr h.switched h ext
+  have hm6' : M6Geom hp ext' := ⟨hm6.cfg, by
+    dsimp [ext', m6Ensure]; split
+    · exact hm6.len
+    · exact m6InitExt_len h.switched⟩
+  have hmod : SwitchModeHdrMod h h' := by
+    dsimp only [h', syncTierHdr]
+    exact switchModeHdrMod_set_tier12 (switchModeHdrMod_refl h) _ _
+  have hcfg : h.CfgEq h' := switchModeHdrMod_cfgEq hmod
+  exact hQ h' ext' m' (CoreHdrEq.of_switchModeHdrMod hmod) hmod hm6' rfl
+    (by rw [← ArrSet.congr_hdr hcfg]; framecalc)
 
 public theorem swGet64_of_small {Γ : Env}
     (hGet : Γ.Has "kissat_ext_get64" extGet64Spec) :

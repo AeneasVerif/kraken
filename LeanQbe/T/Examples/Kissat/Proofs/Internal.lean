@@ -24,7 +24,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_init_arenas
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_init_state_impl
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_init_state
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_init_workspace
-public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_deactivate_variable
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_init_fresh_variable
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_classify
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -32,7 +31,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 /-!
 # Canonical FrameCalc Certification Hub for `Internal` (`Proofs.Internal`)
 
-Collects all `15` per-function FrameCalc WP proofs in `Proofs.Internal.*` (`framecalc.check true`,
+Collects all `14` per-function FrameCalc WP proofs in `Proofs.Internal.*` (`framecalc.check true`,
 `0` `Proof.*` imports) into `cert : SegCert ...`.
 -/
 
@@ -58,7 +57,6 @@ public theorem kissatInitStateImplSpec_xfree : kissatInitStateImplSpec.XFree := 
 public theorem kissatInitStateSpec_xfree : kissatInitStateSpec.XFree := by xfree
 public theorem kissatInitWorkspaceSpec_xfree : kissatInitWorkspaceSpec.XFree := by xfree
 public theorem kissatInitWorkspaceFullSpec_xfree : kissatInitWorkspaceFullSpec.XFree := by xfree
-public theorem kissatDeactivateVariableSpec_xfree : kissatDeactivateVariableSpec.XFree := by xfree
 public theorem kissatInitFreshVariableSpec_xfree : kissatInitFreshVariableSpec.XFree := by xfree
 public theorem kissatClassifySpec_xfree : kissatClassifySpec.XFree := by xfree
 
@@ -74,13 +72,13 @@ public theorem specs_xfree : ∀ e ∈ Spec.Internal.specs, e.spec.XFree := by
   intro e he
   simp only [Spec.Internal.specs, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl <;> xfree
+    rfl | rfl | rfl <;> xfree
 
 public theorem fullSpecs_xfree : ∀ e ∈ Spec.Internal.fullSpecs, e.spec.XFree := by
   intro e he
   simp only [Spec.Internal.fullSpecs, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl <;> xfree
+    rfl | rfl | rfl <;> xfree
 
 public theorem specs_sigs :
     Spec.Internal.specs.map SpecEntry.sig = Src.Internal.fns.map Fn.sig := by
@@ -149,11 +147,6 @@ public theorem mem_kissat_init_workspace :
       kissatInitWorkspaceSpec, true⟩ ∈ Spec.Internal.specs := by
   simp [Spec.Internal.specs]
 
-public theorem mem_kissat_deactivate_variable :
-    ⟨"kissat_deactivate_variable", [i64, i32, i32], [],
-      kissatDeactivateVariableSpec, true⟩ ∈ Spec.Internal.specs := by
-  simp [Spec.Internal.specs]
-
 public theorem mem_kissat_init_fresh_variable :
     ⟨"kissat_init_fresh_variable", [i64, i32], [],
       kissatInitFreshVariableSpec, true⟩ ∈ Spec.Internal.specs := by
@@ -211,10 +204,6 @@ public theorem has_kissat_init_workspace {Γ : Env} (h : Γ.Sat Spec.Internal.sp
     Γ.Has "kissat_init_workspace" kissatInitWorkspaceSpec :=
   Env.Sat.has h mem_kissat_init_workspace kissatInitWorkspaceSpec_xfree
 
-public theorem has_kissat_deactivate_variable {Γ : Env} (h : Γ.Sat Spec.Internal.specs) :
-    Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec :=
-  Env.Sat.has h mem_kissat_deactivate_variable kissatDeactivateVariableSpec_xfree
-
 public theorem has_kissat_init_fresh_variable {Γ : Env} (h : Γ.Sat Spec.Internal.specs) :
     Γ.Has "kissat_init_fresh_variable" kissatInitFreshVariableSpec :=
   Env.Sat.has h mem_kissat_init_fresh_variable kissatInitFreshVariableSpec_xfree
@@ -260,7 +249,6 @@ public theorem cert : SegCert Spec.Internal.deps Src.Internal.fns Spec.Internal.
            hHdr hFixed hMaxV hExt hScr hArenas hInitHdr hZt1 hZt2),
          SpecEntry.Impl.of (kissat_init_state_wp Γ hImpl),
          SpecEntry.Impl.of (kissat_init_workspace_wp Γ hInitState hTiersInit),
-         SpecEntry.Impl.of (kissat_deactivate_variable_wp Γ hUp hDown),
          SpecEntry.Impl.of (kissat_init_fresh_variable_wp Γ hPush),
          SpecEntry.Impl.of (kissat_classify_wp Γ hWmGet hWmSet),
          ⟨⟩⟩
@@ -334,7 +322,6 @@ public theorem fullCert : SegCert Spec.Internal.deps Src.Internal.fns Spec.Inter
            hHdr hFixed hMaxV hExt hScr hArenas hInitHdr hZt1 hZt2),
          SpecEntry.Impl.of (kissat_init_state_wp Γ hImpl),
          SpecEntry.Impl.of (kissat_init_workspace_full_wp Γ hInitState hTiersInit),
-         SpecEntry.Impl.of (kissat_deactivate_variable_wp Γ hUp hDown),
          SpecEntry.Impl.of (kissat_init_fresh_variable_wp Γ hPush),
          SpecEntry.Impl.of (kissat_classify_wp Γ hWmGet hWmSet),
          ⟨⟩⟩

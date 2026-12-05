@@ -10,7 +10,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.InternalBase
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.Basic
-public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Base
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 
@@ -44,7 +43,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
 open LeanQbe.T.Examples.Kissat.Spec.Sweep
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Forward
-open LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 /-! ## 1. `SweepHdrBounds`, `SweepDenseFrame`, & `ArrLensOk` Helpers -/
 
@@ -112,10 +110,10 @@ public theorem sweepHdrBounds_set_wlen {h : FullHdr} (hb : SweepHdrBounds h)
     min_clr_len_le := hb.min_clr_len_le }
 
 public theorem sweepHdrBounds_of_assignUnitHdr {h : FullHdr} (hb : SweepHdrBounds h)
-    (te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' : BitVec 64)
+    (te' prop' cl' unass' unfl' inc' ta' ba' qsi' qss' qf' ql' hl' : BitVec 64)
     (hte : te'.toNat ≤ h.cur_vars.toNat) (hpr : prop'.toNat ≤ te'.toNat) :
     SweepHdrBounds
-      (assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss') :=
+      (assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' qsi' qss' qf' ql' hl') :=
   { dense :=
       { max_vars_lt := hb.dense.max_vars_lt
         arena_cap_lt := hb.dense.arena_cap_lt
@@ -130,10 +128,11 @@ public theorem sweepHdrBounds_of_assignUnitHdr {h : FullHdr} (hb : SweepHdrBound
     min_clr_len_le := hb.min_clr_len_le }
 
 public theorem sweepHdrBounds_of_addBinHdr {h : FullHdr} (hb : SweepHdrBounds h)
-    (te' unass' unfl' wlen' wu' nb' oom' inc' : BitVec 64)
+    (te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' : BitVec 64)
     (hte : te'.toNat ≤ h.cur_vars.toNat) (hwl : wlen'.toNat ≤ h.wcap.toNat)
     (hpr : h.propagated.toNat ≤ te'.toNat) :
-    SweepHdrBounds (addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc') :=
+    SweepHdrBounds
+      (addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl') :=
   { dense :=
       { max_vars_lt := hb.dense.max_vars_lt
         arena_cap_lt := hb.dense.arena_cap_lt
@@ -190,14 +189,16 @@ public theorem sweepDenseFrame_set_wlen {h : FullHdr} (hl0 : h.cur_level = 0#64)
   ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hl0⟩
 
 public theorem sweepDenseFrame_of_assignUnitHdr {h : FullHdr}
-    (te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' : BitVec 64) (hcl0 : cl' = 0#64) :
+    (te' prop' cl' unass' unfl' inc' ta' ba' qsi' qss' qf' ql' hl' : BitVec 64) (hcl0 : cl' = 0#64) :
     SweepDenseFrame h
-      (assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss') :=
+      (assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' qsi' qss' qf' ql' hl') :=
   ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hcl0⟩
 
 public theorem sweepDenseFrame_of_addBinHdr {h : FullHdr}
-    (te' unass' unfl' wlen' wu' nb' oom' inc' : BitVec 64) (hl0 : h.cur_level = 0#64) :
-    SweepDenseFrame h (addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc') :=
+    (te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' : BitVec 64)
+    (hl0 : h.cur_level = 0#64) :
+    SweepDenseFrame h
+      (addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl') :=
   ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, hl0⟩
 
 public theorem sweepDenseFrame_of_denseProp {h h' : FullHdr} {vs vs' : ArrVals}

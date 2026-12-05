@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Factor.Base
 /-!
 # Specification of `kissat_factor_try_literal` (`Spec.Factor.kissat_factor_try_literal`)
 
-Small-footprint `27`-array contract for `kissat_factor_try_literal(h, f0, init_cv)`
+Small-footprint `28`-array contract for `kissat_factor_try_literal(h, f0, init_cv)`
 (`0` `Proof.*` imports, `0` theorems).
 -/
 
@@ -25,7 +25,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
-/-- Small-footprint `27`-array (`factorTryLitArrs`) contract for
+/-- Small-footprint `28`-array (`factorTryLitArrs`) contract for
 `kissat_factor_try_literal(h, f0, init_cv)`: tries bounded-variable addition starting from root
 literal `f0`, clearing temporary marks and returning `true` iff `kissat_factor_commit`
 succeeded with a strictly increased variable count and valid `FactorBvaCommittedOk` rows. -/
@@ -58,6 +58,7 @@ succeeded with a strictly increased variable count and valid `FactorBvaCommitted
         (∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
           r ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
         h.trail_end.toNat ≤ h'.trail_end.toNat →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (ok = true →
           h.cur_vars.toNat < h'.cur_vars.toNat ∧
           ∃ bk, FactorBvaCommittedOk h' vs' bk) →

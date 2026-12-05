@@ -75,6 +75,25 @@ public theorem tierLimitsSpec_xfree : Spec.XFree tierLimitsSpec := by xfree
 
 public theorem classifySpec_xfree : Spec.XFree classifySpec := by xfree
 
+/-- Small-footprint `FullHdr` specification of `kissat_dec_clause_count(h, hdr)`:
+decrements `num_redundant` or `num_irred` when `(hdr &&& PH_GARB) = 0`. -/
+@[expose] public def decClauseCountSpec : Spec [i64, i32] [] :=
+  fun (hp, _hdr, ()) m Q _ =>
+    ∃ (h : FullHdr) (R : Mem 64 → Prop),
+      (Eq (h.At hp) ⋆ R) m ∧
+      ∀ h' m', h.CfgEq h' → h'.cur_vars = h.cur_vars → h'.trail_end = h.trail_end →
+        h'.propagated = h.propagated → h'.cur_level = h.cur_level →
+        h'.arena_len = h.arena_len → h'.wlen = h.wlen → h'.fuel = h.fuel →
+        h'.oom = h.oom → h'.tmp_len = h.tmp_len → h'.probing = h.probing →
+        h'.min_clr_len = h.min_clr_len → h'.extend_len = h.extend_len →
+        h'.dense_mode = h.dense_mode → h'.inconsistent = h.inconsistent →
+        h'.unflushed = h.unflushed → h'.tier1 = h.tier1 → h'.tier2 = h.tier2 →
+        h'.arena_garbage = h.arena_garbage → h'.first_reducible = h.first_reducible →
+        h'.reductions = h.reductions →
+        (Eq (h'.At hp) ⋆ R) m' → Q () m'
+
+public theorem decClauseCountSpec_xfree : Spec.XFree decClauseCountSpec := by xfree
+
 /-! ## 3. Shared Reason-Marking Predicate & Exact Sub-Footprints (`⊆ reducePurgeArrays`) -/
 
 /-- Every active positive-level arena reason clause on the trail has `PH_RSN` (`0x00200000`) set. -/
@@ -91,15 +110,17 @@ public theorem classifySpec_xfree : Spec.XFree classifySpec := by xfree
   [.values, .flags, .level, .reason, .trail, .trail_pos, .frame_trail,
    .phases_target, .phases_best, .heap, .pos, .q_stamp, .score]
 
-/-- Exact `12`-array transitive footprint of `kissat_search_propagate` (with `M6HdrExt`). -/
+/-- Exact `13`-array transitive footprint of `kissat_search_propagate` (with `M6HdrExt`). -/
 @[expose] public def propSearchArrays : List ArrayFieldTag :=
   [.values, .flags, .level, .reason, .trail, .trail_pos, .watch_vec, .arena, .watch_stk,
-   .phases, .wsort, .delayed]
+   .phases, .wsort, .delayed, .glue_used]
 
-/-- Exact `13`-array transitive footprint of `kissat_sparse_collect`. -/
+/-- Exact `22`-array transitive footprint of `kissat_sparse_collect` and
+`kissat_sparse_collect_reduce`. -/
 @[expose] public def sparseCollectArrays : List ArrayFieldTag :=
-  [.values, .flags, .level, .reason, .trail, .trail_pos, .watch_vec, .arena, .watch_stk,
-   .phases, .wsort, .last_learned, .scratch_buf]
+  [.arena, .flags, .level, .values, .reason, .trail, .trail_pos, .phases,
+   .phases_target, .phases_best, .q_prev, .q_next, .q_stamp, .frame_trail,
+   .heap, .pos, .score, .watch_vec, .watch_stk, .wsort, .last_learned, .scratch_buf]
 
 public theorem backtrackArrays_nodup : backtrackArrays.Nodup := by decide
 public theorem propSearchArrays_nodup : propSearchArrays.Nodup := by decide
@@ -195,6 +216,7 @@ public structure PropSearchLengthsOk (h : FullHdr) (vs : ArrVals) : Prop where
   phases_len : vs.phases.length = h.max_vars.toNat
   wsort_len : vs.wsort.length = 2 * h.max_vars.toNat
   delayed_len_arr : vs.delayed.length = 3 * h.delayed_cap.toNat
+  glue_used_len : vs.glue_used.length = 64
 
 /-- Postcondition package for `kissat_search_propagate(h)` over `M6HdrExt + propSearchArrays`. -/
 public structure SearchPropPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
@@ -233,12 +255,13 @@ public structure SearchPropPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : B
 
 public theorem searchPropagateSpec_xfree : Spec.XFree searchPropagateSpec := by xfree
 
-/-- Capacity and array-length bounds for the `13` arrays of `kissat_sparse_collect`. -/
+/-- Capacity and array-length bounds for the `22` arrays of `kissat_sparse_collect` and
+`kissat_sparse_collect_reduce`. -/
 public structure SparseCollectLengthsOk (h : FullHdr) (vs : ArrVals) : Prop where
   max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
   arena_cap_lt : h.arena_cap.toNat < 2 * dimacsBound
   wcap_lt : h.wcap.toNat < 2 * dimacsBound
-  delayed_cap_lt : h.delayed_cap.toNat < 2 * dimacsBound
+  delayed_cap_lt : h.delayed_cap.toNat < dimacsBound
   scratch_cap_lt : h.scratch_cap.toNat < dimacsBound
   cur_vars_le : h.cur_vars.toNat ≤ h.max_vars.toNat
   arena_len_le : h.arena_len.toNat ≤ h.arena_cap.toNat
@@ -251,15 +274,25 @@ public structure SparseCollectLengthsOk (h : FullHdr) (vs : ArrVals) : Prop wher
   reason_len : vs.reason.length = h.max_vars.toNat
   trail_len : vs.trail.length = h.max_vars.toNat
   trail_pos_len : vs.trail_pos.length = h.max_vars.toNat
+  frame_trail_len : vs.frame_trail.length = h.max_vars.toNat + 1
   watch_vec_len : vs.watch_vec.length = 4 * h.max_vars.toNat
   arena_len_arr : vs.arena.length = h.arena_cap.toNat
   watch_stk_len : vs.watch_stk.length = h.wcap.toNat
   phases_len : vs.phases.length = h.max_vars.toNat
+  phases_target_len : vs.phases_target.length = h.max_vars.toNat
+  phases_best_len : vs.phases_best.length = h.max_vars.toNat
+  q_prev_len : vs.q_prev.length = h.max_vars.toNat
+  q_next_len : vs.q_next.length = h.max_vars.toNat
+  q_stamp_len : vs.q_stamp.length = h.max_vars.toNat
+  heap_len_arr : vs.heap.length = h.max_vars.toNat
+  pos_len : vs.pos.length = h.max_vars.toNat
+  score_len : vs.score.length = h.max_vars.toNat
   wsort_len : vs.wsort.length = 2 * h.max_vars.toNat
   last_learned_len : vs.last_learned.length = 16
   scratch_buf_len : vs.scratch_buf.length = h.scratch_cap.toNat
 
-/-- Postcondition package for `kissat_sparse_collect(h)` over `sparseCollectArrays`. -/
+/-- Postcondition package for `kissat_sparse_collect` / `kissat_sparse_collect_reduce`
+over `sparseCollectArrays`. -/
 public structure SparseCollectPost (F0 : CNF Nat) (F_cur : List (List Nat))
     (h h' : FullHdr) (vs vs' : ArrVals) (r : BitVec 64) : Prop where
   cfg_eq : h.CfgEq h'
@@ -267,7 +300,7 @@ public structure SparseCollectPost (F0 : CNF Nat) (F_cur : List (List Nat))
   unowned_eq : ∀ a, a ∉ sparseCollectArrays → vs' a = vs a
   core : ReduceSparseCoreInvW F0 F_cur h' vs'
   ret_cases : r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64
-  cur_level_eq : h'.cur_level = h.cur_level
+  cur_level_eq : h'.cur_level.toNat ≤ h.cur_level.toNat
   cur_vars_eq : h'.cur_vars = h.cur_vars
   fuel_eq : h'.fuel = h.fuel
   tmp_len_eq : h'.tmp_len = h.tmp_len
@@ -275,14 +308,15 @@ public structure SparseCollectPost (F0 : CNF Nat) (F_cur : List (List Nat))
   min_clr_len_eq : h'.min_clr_len = h.min_clr_len
   extend_len_eq : h'.extend_len = h.extend_len
   oom_zero : r = 0#64 ∨ r = 1#64 → h'.oom = 0#64
-  pos_level : 0 < h.cur_level.toNat →
-    r ≠ 1#64 ∧ r ≠ 2#64 ∧ vs'.values = vs.values ∧ vs'.level = vs.level ∧
-    vs'.trail = vs.trail ∧ vs'.trail_pos = vs.trail_pos ∧ h'.trail_end = h.trail_end
-  on_1 : r = 1#64 → h.cur_level = 0#64 ∧ h.trail_end.toNat < h'.trail_end.toNat
-  on_2 : r = 2#64 → h.cur_level = 0#64 ∧ F0.Unsat
+  pos_level : 0 < h'.cur_level.toNat →
+    h'.cur_level = h.cur_level ∧ r ≠ 1#64 ∧ r ≠ 2#64 ∧ vs'.values = vs.values ∧
+    vs'.level = vs.level ∧ vs'.trail = vs.trail ∧ vs'.trail_pos = vs.trail_pos ∧
+    h'.trail_end = h.trail_end
+  on_1 : r = 1#64 → h'.cur_level = 0#64
+  on_2 : r = 2#64 → F0.Unsat
   on_3 : r = 3#64 → h'.oom ≠ 0#64
 
-/-- Small-footprint `ArrSet` (`13`-array) specification of `kissat_sparse_collect(h)`. -/
+/-- Small-footprint `ArrSet` (`22`-array) specification of `kissat_sparse_collect(h)`. -/
 @[expose] public def sparseCollectSpec : Spec [i64] [i64] :=
   fun (hp, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
@@ -295,6 +329,22 @@ public structure SparseCollectPost (F0 : CNF Nat) (F_cur : List (List Nat))
         (Eq (h'.At hp) ⋆ ArrSet h' sparseCollectArrays vs' ⋆ R) m' →
         Q (r, ()) m'
 
+/-- Small-footprint `ArrSet` (`22`-array) specification of
+`kissat_sparse_collect_reduce(h, use_first_red)`. -/
+@[expose] public def sparseCollectReduceSpec : Spec [i64, .bool] [i64] :=
+  fun (hp, _, ()) m Q _ =>
+    ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
+      SparseCollectLengthsOk h vs ∧
+      ReduceSparseCoreInvW F0 F_cur h vs ∧
+      (0 < h.cur_level.toNat → ReasonsMarked h vs) ∧
+      (Eq (h.At hp) ⋆ ArrSet h sparseCollectArrays vs ⋆ R) m ∧
+      ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+        SparseCollectPost F0 F_cur h h' vs vs' r →
+        (Eq (h'.At hp) ⋆ ArrSet h' sparseCollectArrays vs' ⋆ R) m' →
+        Q (r, ()) m'
+
 public theorem sparseCollectSpec_xfree : Spec.XFree sparseCollectSpec := by xfree
+
+public theorem sparseCollectReduceSpec_xfree : Spec.XFree sparseCollectReduceSpec := by xfree
 
 end LeanQbe.T.Examples.Kissat.Proofs.Reduce

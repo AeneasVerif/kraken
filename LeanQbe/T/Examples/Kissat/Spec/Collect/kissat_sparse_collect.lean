@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_sparse_collect_impl
 /-!
 # Specification of `kissat_sparse_collect` (`Spec.Collect.kissat_sparse_collect`)
 
-Thin wrapper re-exporting `sparseCollectImplSpec` as `sparseCollectSpec`.
+Thin wrapper instantiating `sparseCollectImplSpec` with `use_first_red := false`.
 -/
 
 set_option autoImplicit false
@@ -20,8 +20,11 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Collect
 
 open LeanQbe.T
 
-/-- Canonical `13`-array contract for `kissat_sparse_collect(h)`. -/
-abbrev sparseCollectSpec : Spec [i64] [i64] :=
-  sparseCollectImplSpec
+/-- Canonical `22`-array contract for `kissat_sparse_collect(h)`. -/
+@[expose] def sparseCollectSpec : Spec [i64] [i64] :=
+  fun (hp, ()) m Q X => sparseCollectImplSpec (hp, false, ()) m Q X
+
+theorem sparseCollectSpec_xfree : Spec.XFree sparseCollectSpec := by
+  unfold sparseCollectSpec; xfree
 
 end LeanQbe.T.Examples.Kissat.Spec.Collect

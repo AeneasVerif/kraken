@@ -45,6 +45,9 @@ rebuilds sparse 2WL watches from level-0 dense occurrence lists and propagates t
         h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
+        ((vs.frame_trail[0]?.getD 0#32).toNat ≤ h.trail_end.toNat →
+          (vs'.frame_trail[0]?.getD 0#32).toNat ≤ h'.trail_end.toNat) →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' resumeSparseArrs vs' ⋆ R) m' →
         Q (r, ()) m'
 

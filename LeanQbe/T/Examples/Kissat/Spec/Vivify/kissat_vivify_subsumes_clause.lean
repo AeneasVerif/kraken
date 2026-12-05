@@ -23,10 +23,11 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
 /-- Small-footprint `ArrSet` (`4` arrays) read-only specification of
-`kissat_vivify_subsumes_clause(h, rcr, sz)`: checks whether arena clause `rcr` is subsumed by
-marked literals (`lit_mark`) and level-0 falsified literals (`values`, `level`). -/
-@[expose] def vivSubsumesClSpec : Spec [i64, i32, i32] [.bool] :=
-  fun (hp, rcr, _sz, ()) m Q _ =>
+`kissat_vivify_subsumes_clause(h, rcr, skip_fixed)`: checks whether arena clause `rcr` is subsumed
+by marked literals (`lit_mark`) and, when `skip_fixed = true`, level-0 falsified literals
+(`values`, `level`). -/
+@[expose] def vivSubsumesClSpec : Spec [i64, i32, .bool] [.bool] :=
+  fun (hp, rcr, skip_fixed, ()) m Q _ =>
     ∃ (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
       h.max_vars.toNat < 2 * dimacsBound ∧
       h.arena_cap.toNat < 2 * dimacsBound ∧
@@ -42,7 +43,7 @@ marked literals (`lit_mark`) and level-0 falsified literals (`values`, `level`).
         (ok = true → ∀ l ∈ arenaClauseLits vs.arena rcr.toNat,
           l < 2 * h.cur_vars.toNat ∧
           (vs.lit_mark[l]?.getD 0#8 ≠ 0#8 ∨
-            (vs.values[l]?.getD 0#8 = 0xFF#8 ∧
+            (skip_fixed = true ∧ vs.values[l]?.getD 0#8 = 0xFF#8 ∧
               (vs.level[l / 2]?.getD 0#32).toNat = 0))) →
         Q (ok, ()) m
 

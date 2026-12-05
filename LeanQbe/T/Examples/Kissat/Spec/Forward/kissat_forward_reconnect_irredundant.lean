@@ -37,9 +37,10 @@ irredundant large clauses into dense watch lists, modifying only `oom`, `wlen`, 
       (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.arena ar ⋆
         array (t := i32) h.watch_vec wvec ⋆ array (t := i32) h.watch_stk wstk ⋆
         array (t := i32) h.wsort wsort ⋆ R) m ∧
-      ∀ (oom' wlen' wusable' ag' : BitVec 64)
+      ∀ (oom' wlen' wusable' ag' ni' nr' : BitVec 64)
         (ar' wvec' wstk' wsort' : List (BitVec 32)) (m' : Mem 64),
-        let h' := (((h.set_oom oom').set_wlen wlen').set_wusable wusable').set_arena_garbage ag'
+        let h' := (((((h.set_oom oom').set_wlen wlen').set_wusable wusable').set_arena_garbage
+          ag').set_num_irred ni').set_num_redundant nr'
         ReconnectIrredOk h' vals ar' wvec' wstk' wsort' →
         ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar' →
         DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wlen'.toNat ar' wvec' wstk' →

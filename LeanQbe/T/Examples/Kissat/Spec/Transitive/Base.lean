@@ -35,32 +35,34 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 
 /-! ## 1. Exact Transitive Array Footprint Lists (`Spec.ArrSet`) -/
 
-/-- Exact `3`-array footprint of `kissat_transitive_sort_candidates` (`work_stk1` mutable;
-`score` and `q_stamp` read-only). -/
+/-- Exact `5`-array footprint of `kissat_transitive_sort_candidates` (`work_stk1` and `work_stk2`
+mutable; `flags`, `score`, and `q_stamp` read-only). -/
 @[expose] def transSortArrs : List ArrayFieldTag :=
-  [.work_stk1, .score, .q_stamp]
+  [.work_stk1, .work_stk2, .flags, .score, .q_stamp]
 
 /-- Exact `16`-array transitive footprint of `kissat_transitive_reduce_literal`
 (`values`, `flags`, `trail`, `watch_vec`, `watch_stk` + `Watch.remove_binary_watch` +
-`Clause.assign_unit`; `arena`, `work_stk1`, `mark`, `lit_mark`, `last_learned`, `wsort`,
-`delayed`, `scratch_buf` framed out). -/
+`Clause.assign_unit`; `arena`, `work_stk1`, `work_stk2`, `mark`, `lit_mark`, `last_learned`,
+`wsort`, `delayed`, `scratch_buf` framed out). -/
 @[expose] def transLitArrs : List ArrayFieldTag :=
   [.values, .flags, .level, .reason, .trail, .trail_pos, .frame_trail,
    .watch_vec, .watch_stk, .phases, .phases_target, .phases_best,
    .heap, .pos, .q_stamp, .score]
 
-/-- Exact `21`-array transitive footprint of `kissat_transitive_reduction`
-(`transLitArrs` + `arena`, `wsort`, `work_stk1`, `delayed`, `scratch_buf` via
-`Watch.prioritize_binaries`, `PropSearch.search_propagate`, and `Watch.defrag_vectors`;
-`mark`, `lit_mark`, `last_learned`, `frame_dec`, `extend_stk`, `red_refs` framed out). -/
+/-- Exact `25`-array transitive footprint of `kissat_transitive_reduction`
+(`transLitArrs` + `arena`, `wsort`, `work_stk1`, `work_stk2`, `q_prev`, `q_next`, `glue_used`,
+`delayed`, `scratch_buf` via `PropSearch.search_propagate`, `PropSearch.flush_trail`, and
+`Watch.defrag_vectors`; `mark`, `lit_mark`, `last_learned`, `frame_dec`, `extend_stk`, `red_refs`
+framed out). -/
 @[expose] def transReductionArrs : List ArrayFieldTag :=
-  transLitArrs ++ [.arena, .wsort, .work_stk1, .delayed, .scratch_buf]
+  transLitArrs ++ [.arena, .wsort, .work_stk1, .work_stk2, .q_prev, .q_next, .glue_used,
+    .delayed, .scratch_buf]
 
-theorem transSortArrs_length : transSortArrs.length = 3 := by decide
+theorem transSortArrs_length : transSortArrs.length = 5 := by decide
 theorem transSortArrs_nodup : transSortArrs.Nodup := by decide
 theorem transLitArrs_length : transLitArrs.length = 16 := by decide
 theorem transLitArrs_nodup : transLitArrs.Nodup := by decide
-theorem transReductionArrs_length : transReductionArrs.length = 21 := by decide
+theorem transReductionArrs_length : transReductionArrs.length = 25 := by decide
 theorem transReductionArrs_nodup : transReductionArrs.Nodup := by decide
 
 theorem transSortArrs_subset_transReductionArrs :
@@ -97,14 +99,32 @@ theorem lt_bound {ws1 ws1' : List (BitVec 32)} {n bound : Nat}
 
 end TransCandsSubset
 
-/-- Minimal `3`-array bounds for `kissat_transitive_sort_candidates(h, n)`
-(Knuth-gap Shell sort over `work_stk1[0 ..< n)` keyed by `score` / `q_stamp`). -/
-structure TransSortOk (ws1 : List (BitVec 32)) (sc : List (BitVec 64))
-    (qs : List (BitVec 32)) (n : BitVec 64) : Prop where
-  n_le : n.toNat ≤ ws1.length
-  ws1_lt : ws1.length < 2 ^ 62
+/-- Minimal `3`-array read-only bounds for `kissat_transitive_less(h, a, b)`. -/
+structure TransLessOk (fl : List (BitVec 32)) (sc : List (BitVec 64))
+    (qs : List (BitVec 32)) (a b : BitVec 32) : Prop where
+  a_lt_fl : a.toNat < fl.length
+  b_lt_fl : b.toNat < fl.length
+  a_lt_sc : a.toNat < sc.length
+  b_lt_sc : b.toNat < sc.length
+  a_lt_qs : a.toNat < qs.length
+  b_lt_qs : b.toNat < qs.length
+  fl_lt : fl.length < 2 ^ 62
   sc_lt : sc.length < 2 ^ 61
   qs_lt : qs.length < 2 ^ 62
+
+/-- Minimal `5`-array bounds for `kissat_transitive_sort_candidates(h, n)`
+(quicksort + insertion sort over `work_stk1[0 ..< n)` using `work_stk2` scratch stack, keyed by
+`kissat_transitive_less` over `flags`/`score`/`q_stamp`). -/
+structure TransSortOk (ws1 ws2 fl : List (BitVec 32)) (sc : List (BitVec 64))
+    (qs : List (BitVec 32)) (n : BitVec 64) : Prop where
+  n_le : n.toNat ≤ ws1.length
+  n_le_ws2 : n.toNat ≤ ws2.length
+  ws1_lt : ws1.length < 2 ^ 62
+  ws2_lt : ws2.length < 2 ^ 62
+  fl_lt : fl.length < 2 ^ 62
+  sc_lt : sc.length < 2 ^ 61
+  qs_lt : qs.length < 2 ^ 62
+  cands_lt_fl : ∀ i < n.toNat, (ws1[i]?.getD 0#32).toNat < fl.length
   cands_lt_sc : ∀ i < n.toNat, (ws1[i]?.getD 0#32).toNat < sc.length
   cands_lt_qs : ∀ i < n.toNat, (ws1[i]?.getD 0#32).toNat < qs.length
 
@@ -114,21 +134,29 @@ theorem transSortOk_of_bounds {h : FullHdr} {vs : ArrVals} {n : BitVec 64}
     (hb : DenseHdrBounds h) (hlens : ArrLensOk h transReductionArrs vs)
     (hn : n.toNat ≤ h.cur_vars.toNat)
     (hcands : ∀ i < n.toNat, (vs.work_stk1[i]?.getD 0#32).toNat < h.cur_vars.toNat) :
-    TransSortOk vs.work_stk1 vs.score vs.q_stamp n := by
+    TransSortOk vs.work_stk1 vs.work_stk2 vs.flags vs.score vs.q_stamp n := by
   have hmx := hb.max_vars_lt
   unfold dimacsBound at hmx
   have hcv := hb.cur_vars_le
   have hws1 : vs.work_stk1.length = 2 * h.max_vars.toNat :=
     hlens .work_stk1 (by decide)
+  have hws2 : vs.work_stk2.length = 2 * h.max_vars.toNat :=
+    hlens .work_stk2 (by decide)
+  have hfl : vs.flags.length = h.max_vars.toNat :=
+    hlens .flags (by decide)
   have hsc : vs.score.length = h.max_vars.toNat :=
     hlens .score (by decide)
   have hqs : vs.q_stamp.length = h.max_vars.toNat :=
     hlens .q_stamp (by decide)
   exact
     { n_le := by omega
+      n_le_ws2 := by omega
       ws1_lt := by omega
+      ws2_lt := by omega
+      fl_lt := by omega
       sc_lt := by omega
       qs_lt := by omega
+      cands_lt_fl := fun i hi => by have := hcands i hi; omega
       cands_lt_sc := fun i hi => by have := hcands i hi; omega
       cands_lt_qs := fun i hi => by have := hcands i hi; omega }
 

@@ -60,16 +60,16 @@ theorem compactArrs_subset_preprocessArrs : compactArrs ⊆ preprocessArrs := by
 theorem enterDenseArrs_subset_preprocessArrs : enterDenseArrs ⊆ preprocessArrs := by decide
 
 /-- Spatial footprint of `kissat_preprocess` and `kissat_simplify`: `FullHdr`, `2,304`-byte
-`M6HdrExt` prefix, and the `39` arrays in `preprocessArrs`. -/
+`M6HdrExt` prefix, the `39` arrays in `preprocessArrs`, and `[h.arena - swpSchedBytes h .. h.arena)`. -/
 abbrev SearchPrepMem (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
     (vs : ArrVals) : Mem 64 → Prop :=
-  Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h preprocessArrs vs
+  Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h preprocessArrs vs ⋆ swpSchedRegion h
 
-/-- Spatial footprint of `kissat_search`: `FullHdr`, `2,304`-byte `M6HdrExt` prefix, and the `40`
-arrays in `searchArrs`. -/
+/-- Spatial footprint of `kissat_search`: `FullHdr`, `2,304`-byte `M6HdrExt` prefix, the `40`
+arrays in `searchArrs`, and `[h.arena - swpSchedBytes h .. h.arena)`. -/
 abbrev SearchMem (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
     (vs : ArrVals) : Mem 64 → Prop :=
-  Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h searchArrs vs
+  Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h searchArrs vs ⋆ swpSchedRegion h
 
 /-! ## 2. Header Capacity & Cursor Bounds (`SearchHdrBounds`) -/
 
@@ -131,6 +131,7 @@ structure SearchSparseInvW (F0 : CNF Nat) (F_cur : List (List Nat))
   last_learned : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned
   extend_len_le : h.extend_len.toNat ≤ h.extend_cap.toNat
   dense_zero : h.dense_mode = 0#64
+  swp_sched_len_le : (vs.glue_used[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1
 
 /-- Existentially witnessed sparse-mode (2WL) UNSAT-only solver invariant (`FullMem`-free
 counterpart of legacy `FullSparseInv`, paired with `SearchHdrBounds` and `ArrLensOk`). -/

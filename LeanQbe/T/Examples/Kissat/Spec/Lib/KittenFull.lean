@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.InternalBase
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_live_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_flip_literal
 public import LeanQbe.T.Logic.CanonicalEnv
 
@@ -68,17 +67,6 @@ open LeanQbe.T.Examples.Kissat.Spec
         (Eq (h.At hp) ⋆ array (t := i32) h.glue_used gu' ⋆
           array (t := i32) h.scratch_buf scr' ⋆ array (t := i32) lits_ptr xs ⋆ R) m' →
         Q (ok, ()) m'
-
-/-- Full-strength `KittenHdrOk`-free contract for `kitten_add_live_clause(h, a, b)`. -/
-@[expose] def kittenAddLiveClauseFullSpec : Spec [i64, i32, i32] [] :=
-  fun (hp, a, b, ()) m Q _ =>
-    ∃ (P : (Nat → Bool) → Prop) (h : FullHdr) (scr : List (BitVec 32)) (R : Mem 64 → Prop),
-      KittenAddLiveClauseFullPre P h scr a b ∧
-      (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆ R) m ∧
-      ∀ (scr' : List (BitVec 32)) (m' : Mem 64),
-        KittenAddLiveClausePost P h scr scr' →
-        (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' →
-        Q () m'
 
 /-- Full-strength `KittenHdrOk`-free contract for `kitten_flip_literal(h, lit)`. -/
 @[expose] def kittenFlipLiteralFullSpec : Spec [i64, i32] [.bool] :=

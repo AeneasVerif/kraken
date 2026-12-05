@@ -953,12 +953,14 @@ public theorem btRaw_inv_finish {h0 hcur : FullHdr} {vals0 vals : List (BitVec 8
     · simp only [hlv, ↓reduceIte]
       rcases inv.vals_domain l hl with hz | h1 | hff
       · rw [hz]; split <;> rfl
-      · obtain ⟨j, hj, heq⟩ := (inv.vals_true_iff l hl).mp h1
+      · obtain ⟨j, hj, heq⟩ := inv.vals_pos_on_trail l hl h1 (by omega)
         have hex : ∃ j < h0.trail_end.toNat, (trl0[j]?.getD 0#32).toNat / 2 = l / 2 ∧
             target_lvl.toNat < (lvl0[(trl0[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat :=
           ⟨j, hj, by rw [heq], by rw [heq]; omega⟩
         simp [hex]
-      · obtain ⟨j, hj, heq⟩ := (inv.vals_false_iff l hl).mp hff
+      · have h1 := (inv.vals_neg_iff l hl).mp hff
+        obtain ⟨j, hj, heq⟩ := inv.vals_pos_on_trail (l ^^^ 1) (nat_xor1_lt hl) h1
+          (by rw [nat_xor1_div2]; omega)
         have hex : ∃ j < h0.trail_end.toNat, (trl0[j]?.getD 0#32).toNat / 2 = l / 2 ∧
             target_lvl.toNat < (lvl0[(trl0[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat :=
           ⟨j, hj, by rw [heq, nat_xor1_div2], by rw [heq, nat_xor1_div2]; omega⟩
@@ -984,7 +986,7 @@ public theorem btRaw_inv_finish {h0 hcur : FullHdr} {vals0 vals : List (BitVec 8
   have hbt := btKept_preserves_BacktrackTrailInv (h := h0)
     (h' := backtrackRawHdrSet h0 hcur.heap_len unass' q_idx q_stamp q prop' target_lvl)
     inv hlt hcv_lt htrl_len htrl'_len (by cases h0; rfl) (by cases h0; rfl)
-    hte_eq htrl_eq hvals_eq hlvl_eq htp_inv
+    hte_eq htrl_eq hvals_eq hi.lvl_kept hlvl_eq htp_inv
   exact ⟨hbt, hte_eq, htrl_eq, hvals_eq, hlvl_eq, hrsns_eq⟩
 
 /-! ## 6. Frame-Parameterized Callee Adapters (`BtSnap`, `BtSaveCall`, `BtRawCall`) -/

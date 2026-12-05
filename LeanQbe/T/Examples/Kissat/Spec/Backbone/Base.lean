@@ -115,9 +115,14 @@ structure BbTrailInv (F_cur : List (List Nat)) (cur_vars saved0 max_lvl : Nat)
   saved0_le : saved0 ≤ te
   cur_le_max : clvl ≤ max_lvl
   lvl0_zero : ∀ i < saved0, (lvl0[(trl0[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0
-  vals0_nz : ∀ l < 2 * cur_vars,
-    vals0[l]?.getD 0#8 ≠ 0#8 →
-    ∃ i < saved0, (trl0[i]?.getD 0#32).toNat = l ∨ (trl0[i]?.getD 0#32).toNat = l ^^^ 1
+  vals0_dom : ∀ l < 2 * cur_vars,
+    vals0[l]?.getD 0#8 = 0#8 ∨ vals0[l]?.getD 0#8 = 1#8 ∨ vals0[l]?.getD 0#8 = 0xFF#8
+  vals0_neg_iff : ∀ l < 2 * cur_vars,
+    vals0[l]?.getD 0#8 = 0xFF#8 ↔ vals0[l ^^^ 1]?.getD 0#8 = 1#8
+  vals0_lvl_zero : ∀ l < 2 * cur_vars,
+    vals0[l]?.getD 0#8 = 1#8 → (lvl0[l / 2]?.getD 0#32).toNat = 0
+  vals0_l0_entails : ∀ l < 2 * cur_vars,
+    vals0[l]?.getD 0#8 = 1#8 → (cnfOfClauses F_cur).EntailsClause (cnfClause [l])
   trl_prefix : ∀ i < saved0, trl[i]? = trl0[i]?
   vals_prefix : ∀ l < 2 * cur_vars,
     vals0[l]?.getD 0#8 ≠ 0#8 → vals[l]?.getD 0#8 = vals0[l]?.getD 0#8
@@ -125,6 +130,11 @@ structure BbTrailInv (F_cur : List (List Nat)) (cur_vars saved0 max_lvl : Nat)
   lvl_prefix : ∀ i < saved0,
     let v := (trl0[i]?.getD 0#32).toNat / 2
     lvl[v]? = lvl0[v]? ∧ rsns[v]? = rsns0[v]?
+  lvl_vals0_prefix : ∀ l < 2 * cur_vars,
+    vals0[l]?.getD 0#8 = 1#8 → lvl[l / 2]? = lvl0[l / 2]? ∧ rsns[l / 2]? = rsns0[l / 2]?
+  trl_new_unassigned0 : ∀ k, saved0 ≤ k → k < te →
+    vals0[(trl[k]?.getD 0#32).toNat]?.getD 0#8 = 0#8 ∧
+    vals0[(trl[k]?.getD 0#32).toNat ^^^ 1]?.getD 0#8 = 0#8
   trl_lits_lt : ∀ i < te, (trl[i]?.getD 0#32).toNat < 2 * cur_vars
   trl_vars_nodup : ∀ i j, i < te → j < te →
     (trl[i]?.getD 0#32).toNat / 2 = (trl[j]?.getD 0#32).toNat / 2 → i = j
@@ -133,10 +143,11 @@ structure BbTrailInv (F_cur : List (List Nat)) (cur_vars saved0 max_lvl : Nat)
     vals[l]?.getD 0#8 = 1#8 ∧ vals[l ^^^ 1]?.getD 0#8 = 0xFF#8
   vals_dom : ∀ l < 2 * cur_vars,
     vals[l]?.getD 0#8 = 0#8 ∨ vals[l]?.getD 0#8 = 1#8 ∨ vals[l]?.getD 0#8 = 0xFF#8
-  vals_true_trl : ∀ l < 2 * cur_vars,
-    vals[l]?.getD 0#8 = 1#8 → ∃ i < te, (trl[i]?.getD 0#32).toNat = l
-  vals_false_trl : ∀ l < 2 * cur_vars,
-    vals[l]?.getD 0#8 = 0xFF#8 → ∃ i < te, (trl[i]?.getD 0#32).toNat = l ^^^ 1
+  vals_neg_iff : ∀ l < 2 * cur_vars,
+    vals[l]?.getD 0#8 = 0xFF#8 ↔ vals[l ^^^ 1]?.getD 0#8 = 1#8
+  vals_true_new : ∀ l < 2 * cur_vars,
+    vals0[l]?.getD 0#8 = 0#8 → vals[l]?.getD 0#8 = 1#8 →
+    ∃ i, saved0 ≤ i ∧ i < te ∧ (trl[i]?.getD 0#32).toNat = l
   lvl_le_max : ∀ i < te, (lvl[(trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ max_lvl
   l0_entails : ∀ i < te,
     (lvl[(trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 →
@@ -229,8 +240,9 @@ structure BbPropPre (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
 structure BbPropPost (F_cur : List (List Nat)) (h h' : FullHdr) (vs vs' : ArrVals)
     (prop_start saved0 max_lvl : Nat) (vals0 : List (BitVec 8))
     (lvl0 rsns0 trl0 : List (BitVec 32)) (ok : Bool) : Prop where
-  hdr_eq : ∃ te' c0' c1' asz',
-    h' = (((h.set_trail_end te').set_confl_lit0 c0').set_confl_lit1 c1').set_ant_sz asz'
+  hdr_eq : ∃ te' c0' c1' asz' st',
+    h' = ((((h.set_trail_end te').set_confl_lit0 c0').set_confl_lit1 c1').set_ant_sz
+      asz').set_search_ticks st'
   arrs_eq : ∃ vals' lvl' rsns' trl',
     vs' = { vs with values := vals', level := lvl', reason := rsns', trail := trl' }
   hdr_ok : BbPropHdrOk h' vs'
@@ -318,13 +330,28 @@ structure BbRoundTrailOk (F_cur : List (List Nat)) (cur_vars te : Nat)
     (trl[i]?.getD 0#32).toNat / 2 = (trl[j]?.getD 0#32).toNat / 2 → i = j
   vals_dom : ∀ l < 2 * cur_vars,
     vals[l]?.getD 0#8 = 0#8 ∨ vals[l]?.getD 0#8 = 1#8 ∨ vals[l]?.getD 0#8 = 0xFF#8
-  vals_true_iff : ∀ l < 2 * cur_vars,
-    vals[l]?.getD 0#8 = 1#8 ↔ ∃ i < te, (trl[i]?.getD 0#32).toNat = l
-  vals_false_iff : ∀ l < 2 * cur_vars,
-    vals[l]?.getD 0#8 = 0xFF#8 ↔ ∃ i < te, (trl[i]?.getD 0#32).toNat = l ^^^ 1
-  lvl_zero : ∀ i < te, (lvl[(trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0
-  level0_sound : ∀ i < te,
-    (cnfOfClauses F_cur).EntailsClause (cnfClause [(trl[i]?.getD 0#32).toNat])
+  vals_neg_iff : ∀ l < 2 * cur_vars,
+    vals[l]?.getD 0#8 = 0xFF#8 ↔ vals[l ^^^ 1]?.getD 0#8 = 1#8
+  trail_vals_true : ∀ i < te, vals[(trl[i]?.getD 0#32).toNat]?.getD 0#8 = 1#8
+  vals_lvl_zero : ∀ l < 2 * cur_vars,
+    vals[l]?.getD 0#8 = 1#8 → (lvl[l / 2]?.getD 0#32).toNat = 0
+  vals_level0_sound : ∀ l < 2 * cur_vars,
+    vals[l]?.getD 0#8 = 1#8 →
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [l])
+
+theorem BbRoundTrailOk.lvl_zero {F_cur : List (List Nat)} {cur_vars te : Nat}
+    {vals : List (BitVec 8)} {lvl trl : List (BitVec 32)}
+    (ht : BbRoundTrailOk F_cur cur_vars te vals lvl trl)
+    (i : Nat) (hi : i < te) :
+    (lvl[(trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 :=
+  ht.vals_lvl_zero _ (ht.trl_lits_lt i hi) (ht.trail_vals_true i hi)
+
+theorem BbRoundTrailOk.level0_sound {F_cur : List (List Nat)} {cur_vars te : Nat}
+    {vals : List (BitVec 8)} {lvl trl : List (BitVec 32)}
+    (ht : BbRoundTrailOk F_cur cur_vars te vals lvl trl)
+    (i : Nat) (hi : i < te) :
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [(trl[i]?.getD 0#32).toNat]) :=
+  ht.vals_level0_sound _ (ht.trl_lits_lt i hi) (ht.trail_vals_true i hi)
 
 /-- Precondition of `kissat_backbone_round`. -/
 structure BbRoundPre (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
@@ -339,8 +366,9 @@ structure BbRoundPre (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
 
 /-- Exact header modification envelope of `kissat_backbone_round`. -/
 @[expose] def BbRoundHdrRel (h h' : FullHdr) : Prop :=
-  ∃ asz' c0' c1' rsz',
-    h' = (((h.set_ant_sz asz').set_confl_lit0 c0').set_confl_lit1 c1').set_res_sz rsz'
+  ∃ asz' c0' c1' rsz' st',
+    h' = ((((h.set_ant_sz asz').set_confl_lit0 c0').set_confl_lit1 c1').set_res_sz
+      rsz').set_search_ticks st'
 
 /-- Postcondition of `kissat_backbone_round`. -/
 structure BbRoundPost (F_cur : List (List Nat)) (h h' : FullHdr) (vs vs' : ArrVals)

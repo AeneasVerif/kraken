@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
 public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Collect.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
@@ -36,6 +37,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack
+open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
 
@@ -46,18 +48,13 @@ open LeanQbe.T.Examples.Kissat.Spec.Tiers
   [.values, .flags, .level, .reason, .trail, .trail_pos, .frame_trail,
    .phases_target, .phases_best, .heap, .pos, .q_stamp, .score]
 
-/-- Exact `2`-array read-only footprint of `kissat_vivify_watch_rank`. -/
-@[expose] def vivWatchRankArrs : List ArrayFieldTag :=
+/-- Exact `2`-array header footprint of `kissat_vivify_best_watch_slice` (plus external slice). -/
+@[expose] def vivBestWatchSliceArrs : List ArrayFieldTag :=
   [.values, .level]
 
-/-- Exact `3`-array footprint of `kissat_vivify_best_watch`. -/
-@[expose] def vivBestWatchArrs : List ArrayFieldTag :=
-  [.values, .level, .work_stk2]
-
-/-- Exact `16`-array footprint of `kissat_vivify_mark_garbage` (`unreason` + `arena` +
-`unwatch_large`). -/
+/-- Exact `14`-array footprint of `kissat_vivify_mark_garbage` (`unreason` + `arena`). -/
 @[expose] def vivMarkGarbArrs : List ArrayFieldTag :=
-  vivUnreasonArrs ++ [.arena, .watch_vec, .watch_stk]
+  vivUnreasonArrs ++ [.arena]
 
 /-- Exact `3`-array read-only footprint of `kissat_vivify_subsumes_binary`. -/
 @[expose] def vivSubsumesBinArrs : List ArrayFieldTag :=
@@ -87,30 +84,27 @@ open LeanQbe.T.Examples.Kissat.Spec.Tiers
 @[expose] def vivSiftCountsArrs : List ArrayFieldTag :=
   [.tmp_lits, .tarjan_reach]
 
-/-- Exact `1`-array footprint of `kissat_vivify_clear_tier`. -/
-@[expose] def vivClearTierArrs : List ArrayFieldTag :=
-  [.arena]
+/-- Exact `21`-array transitive footprint of `kissat_vivify_simplify` and
+`kissat_vivify_root_simplify`. -/
+@[expose] def vivSimplifyArrs : List ArrayFieldTag :=
+  vivUnreasonArrs ++
+    [.arena, .watch_vec, .watch_stk, .phases, .wsort, .glue_used, .q_prev, .q_next]
 
-/-- Exact `2`-array footprint of `kissat_vivify_collect`. -/
+/-- Exact `23`-array footprint of `kissat_vivify_collect`. -/
 @[expose] def vivCollectArrs : List ArrayFieldTag :=
-  [.arena, .red_refs]
+  vivSimplifyArrs ++ [.tarjan_reach, .red_refs]
 
 /-- Exact `4`-array footprint of `kissat_vivify_sort_schedule`. -/
 @[expose] def vivSortScheduleArrs : List ArrayFieldTag :=
   [.arena, .red_refs, .tarjan_reach, .scratch_buf]
 
-/-- Exact `10`-array footprint of `kissat_vivify_sort_sift`. -/
+/-- Exact `5`-array footprint of `kissat_vivify_sort_sift`. -/
 @[expose] def vivSortSiftArrs : List ArrayFieldTag :=
-  [.arena, .values, .level, .watch_vec, .watch_stk, .wsort, .tmp_lits, .tarjan_reach,
-   .red_refs, .scratch_buf]
+  [.arena, .tmp_lits, .tarjan_reach, .red_refs, .scratch_buf]
 
-/-- Exact `18`-array footprint of `kissat_vivify_simplify` and `kissat_vivify_root_simplify`. -/
-@[expose] def vivSimplifyArrs : List ArrayFieldTag :=
-  vivMarkGarbArrs ++ [.phases, .wsort]
-
-/-- Exact `19`-array footprint of `kissat_vivify_commit`. -/
+/-- Exact `23`-array transitive footprint of `kissat_vivify_commit`. -/
 @[expose] def vivCommitArrs : List ArrayFieldTag :=
-  vivSimplifyArrs ++ [.work_stk2]
+  vivSimplifyArrs ++ [.work_stk2, .delayed]
 
 /-- Exact `13`-array footprint of `kissat_vivify_deduce`. -/
 @[expose] def vivDeduceArrs : List ArrayFieldTag :=
@@ -125,17 +119,17 @@ open LeanQbe.T.Examples.Kissat.Spec.Tiers
 @[expose] def vivReusePrefixArrs : List ArrayFieldTag :=
   vivUnreasonArrs ++ [.tmp_lits, .frame_dec]
 
-/-- Exact `29`-array transitive footprint of V2 vivification orchestrators (`instantiate`,
+/-- Exact `32`-array transitive footprint of V2 vivification orchestrators (`instantiate`,
 `finish`, `clause`, `tier`, `vivify`). -/
 @[expose] def vivFullArrs : List ArrayFieldTag :=
   [.values, .lit_mark, .mark, .flags, .level, .reason, .trail, .trail_pos, .tmp_lits,
    .min_clr, .frame_trail, .frame_dec, .watch_vec, .arena, .watch_stk, .phases,
-   .phases_target, .phases_best, .heap, .pos, .q_stamp, .wsort, .work_stk1, .work_stk2,
-   .tarjan_reach, .score, .delayed, .red_refs, .scratch_buf]
+   .phases_target, .phases_best, .heap, .pos, .q_prev, .q_next, .q_stamp, .wsort,
+   .work_stk1, .work_stk2, .tarjan_reach, .score, .glue_used, .delayed, .red_refs,
+   .scratch_buf]
 
 theorem vivUnreasonArrs_nodup : vivUnreasonArrs.Nodup := by decide
-theorem vivWatchRankArrs_nodup : vivWatchRankArrs.Nodup := by decide
-theorem vivBestWatchArrs_nodup : vivBestWatchArrs.Nodup := by decide
+theorem vivBestWatchSliceArrs_nodup : vivBestWatchSliceArrs.Nodup := by decide
 theorem vivMarkGarbArrs_nodup : vivMarkGarbArrs.Nodup := by decide
 theorem vivSubsumesBinArrs_nodup : vivSubsumesBinArrs.Nodup := by decide
 theorem vivSubsumesClArrs_nodup : vivSubsumesClArrs.Nodup := by decide
@@ -144,7 +138,6 @@ theorem vivBestImpliedArrs_nodup : vivBestImpliedArrs.Nodup := by decide
 theorem vivReestablishArrs_nodup : vivReestablishArrs.Nodup := by decide
 theorem vivInstCheckArrs_nodup : vivInstCheckArrs.Nodup := by decide
 theorem vivSiftCountsArrs_nodup : vivSiftCountsArrs.Nodup := by decide
-theorem vivClearTierArrs_nodup : vivClearTierArrs.Nodup := by decide
 theorem vivCollectArrs_nodup : vivCollectArrs.Nodup := by decide
 theorem vivSortScheduleArrs_nodup : vivSortScheduleArrs.Nodup := by decide
 theorem vivSortSiftArrs_nodup : vivSortSiftArrs.Nodup := by decide
@@ -187,6 +180,16 @@ structure VivCapBounds (h : FullHdr) : Prop where
   red_cap_lt : h.red_cap.toNat < 2 * dimacsBound
   scratch_cap_lt : h.scratch_cap.toNat < dimacsBound
   delayed_cap_lt : h.delayed_cap.toNat < dimacsBound
+
+/-- Decision literals cached in `frame_dec[1 ..= cur_level]` match valid level-`L` decision
+literals (`reason = -1`) on the trail. -/
+@[expose] def VivFrameDecOk (h : FullHdr) (vs : ArrVals) : Prop :=
+  ∀ L, 1 ≤ L → L ≤ h.cur_level.toNat →
+    let dl := (vs.frame_dec[L]?.getD 0#32).toNat
+    dl < 2 * h.cur_vars.toNat ∧
+    vs.values[dl]?.getD 0#8 = 1#8 ∧
+    (vs.level[dl / 2]?.getD 0#32).toNat = L ∧
+    vs.reason[dl / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
 
 /-- Valid conflict witness on entry to `kissat_vivify_deduce` when `implied = 0xFFFFFFFF#32`
 and `confl_type ≠ 0#64` (`1`: binary conflict; `2`: live arena clause `confl_ref`). -/
@@ -299,14 +302,17 @@ structure VivDeduceCoreOk (F0 : CNF Nat) (F_cur : List (List Nat))
   trail_vars_nodup : ∀ i j, i < h.trail_end.toNat → j < h.trail_end.toNat →
     (vs.trail[i]?.getD 0#32).toNat / 2 = (vs.trail[j]?.getD 0#32).toNat / 2 → i = j
   vals_domain : VivValsDomain h.cur_vars.toNat vs.values
-  vals_true_iff : ∀ l < 2 * h.cur_vars.toNat,
-    vs.values[l]?.getD 0#8 = 1#8 ↔
+  vals_neg_iff : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 0xFF#8 ↔ vs.values[l ^^^ 1]?.getD 0#8 = 1#8
+  trail_vals_true : ∀ i < h.trail_end.toNat,
+    vs.values[(vs.trail[i]?.getD 0#32).toNat]?.getD 0#8 = 1#8
+  vals_pos_on_trail : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    0 < (vs.level[l / 2]?.getD 0#32).toNat →
     ∃ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat = l
-  vals_false_iff : ∀ l < 2 * h.cur_vars.toNat,
-    vs.values[l]?.getD 0#8 = 0xFF#8 ↔
-    ∃ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat = l ^^^ 1
-  lvl_le : ∀ i < h.trail_end.toNat,
-    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat
+  vals_lvl_le : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat
   dec_earliest : ∀ i j, i < h.trail_end.toNat → j < h.trail_end.toNat →
     (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat =
     (vs.level[(vs.trail[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat →
@@ -315,14 +321,16 @@ structure VivDeduceCoreOk (F0 : CNF Nat) (F_cur : List (List Nat))
     j ≤ i
   levels_inhabited : ∀ L, 1 ≤ L → L ≤ h.cur_level.toNat →
     ∃ i < h.trail_end.toNat, (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = L
-  level0_sound : ∀ i < h.trail_end.toNat,
-    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 →
-    (cnfOfClauses F_cur).EntailsClause (cnfClause [(vs.trail[i]?.getD 0#32).toNat])
+  vals_level0_sound : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat = 0 →
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [l])
   trail_pos_inv : ∀ i < h.trail_end.toNat,
     (vs.trail_pos[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = i
-  level0_rsn_none : ∀ idx < h.trail_end.toNat,
-    (vs.level[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 →
-    vs.reason[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
+  vals_level0_rsn_none : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat = 0 →
+    vs.reason[l / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
   frame_trail_lt : ∀ L ≤ h.cur_level.toNat,
     (vs.frame_trail[L]?.getD 0#32).toNat ≤ h.trail_end.toNat
   frame_trail_mono : ∀ L1 L2, L1 ≤ L2 → L2 ≤ h.cur_level.toNat →
@@ -337,13 +345,16 @@ structure VivDeduceCoreOk (F0 : CNF Nat) (F_cur : List (List Nat))
       if (rsn &&& 0x80000000#32) ≠ 0#32 then
         let ot := (rsn &&& 0x7FFFFFFF#32).toNat
         ot < 2 * h.cur_vars.toNat ∧ (cnfOfClauses F_cur).EntailsClause (cnfClause [p, ot]) ∧
-        ∃ k < idx, (vs.trail[k]?.getD 0#32).toNat = ot ^^^ 1 ∧
-          (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
+        (((vs.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs.values[ot]?.getD 0#8 = 0xFF#8) ∨
+          ∃ k < idx, (vs.trail[k]?.getD 0#32).toNat = ot ^^^ 1 ∧
+            (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat)
       else
         rsn.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat ∧
         arenaClauseGarb vs.arena rsn.toNat = false ∧
         ∀ q ∈ arenaClauseLits vs.arena rsn.toNat,
-          q = p ∨ ∃ k < idx, (vs.trail[k]?.getD 0#32).toNat = q ^^^ 1 ∧
+          q = p ∨
+          ((vs.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs.values[q]?.getD 0#8 = 0xFF#8) ∨
+          ∃ k < idx, (vs.trail[k]?.getD 0#32).toNat = q ^^^ 1 ∧
             (vs.level[q / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
   reason_lit_mem : ∀ idx < h.trail_end.toNat,
     let p := (vs.trail[idx]?.getD 0#32).toNat
@@ -363,14 +374,15 @@ theorem vivDeduceCoreOk_of_core {F0 : CNF Nat} {F_cur : List (List Nat)}
     trail_lits_lt := hw.trail_lits_lt
     trail_vars_nodup := hw.trail_vars_nodup
     vals_domain := hw.vals_domain
-    vals_true_iff := hw.vals_true_iff
-    vals_false_iff := hw.vals_false_iff
-    lvl_le := hw.lvl_le
+    vals_neg_iff := hw.vals_neg_iff
+    trail_vals_true := hw.trail_vals_true
+    vals_pos_on_trail := hw.vals_pos_on_trail
+    vals_lvl_le := hw.vals_lvl_le
     dec_earliest := hw.dec_earliest
     levels_inhabited := hw.levels_inhabited
-    level0_sound := hw.level0_sound
+    vals_level0_sound := hw.vals_level0_sound
     trail_pos_inv := hw.trail_pos_inv
-    level0_rsn_none := hw.level0_rsn_none
+    vals_level0_rsn_none := hw.vals_level0_rsn_none
     frame_trail_lt := hw.frame_trail_lt
     frame_trail_mono := hw.frame_trail_mono
     frame_trail_before_lt := hw.frame_trail_before_lt
@@ -392,14 +404,15 @@ theorem coreWitnessInv_of_vivDeduceCoreOk {F0 : CNF Nat} {F_cur : List (List Nat
     trail_lits_lt := hd.trail_lits_lt
     trail_vars_nodup := hd.trail_vars_nodup
     vals_domain := hd.vals_domain
-    vals_true_iff := hd.vals_true_iff
-    vals_false_iff := hd.vals_false_iff
-    lvl_le := hd.lvl_le
+    vals_neg_iff := hd.vals_neg_iff
+    trail_vals_true := hd.trail_vals_true
+    vals_pos_on_trail := hd.vals_pos_on_trail
+    vals_lvl_le := hd.vals_lvl_le
     dec_earliest := hd.dec_earliest
     levels_inhabited := hd.levels_inhabited
-    level0_sound := hd.level0_sound
+    vals_level0_sound := hd.vals_level0_sound
     trail_pos_inv := hd.trail_pos_inv
-    level0_rsn_none := hd.level0_rsn_none
+    vals_level0_rsn_none := hd.vals_level0_rsn_none
     frame_trail_lt := hd.frame_trail_lt
     frame_trail_mono := hd.frame_trail_mono
     frame_trail_before_lt := hd.frame_trail_before_lt

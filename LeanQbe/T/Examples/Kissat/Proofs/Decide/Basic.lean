@@ -113,23 +113,17 @@ public theorem denseHdrBounds_of_decideHdr {h h' : FullHdr}
 
 /-! ## 3. Core Witness Decision-Assignment Preservation Lemma -/
 
-private theorem coreWitness_vals_zero_iff {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem coreWitness_vals_zero_not_trail {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
-    {l : Nat} (hl : l < 2 * h.cur_vars.toNat) :
-    vs.values[l]?.getD 0#8 = 0#8 ↔
-      ∀ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat / 2 ≠ l / 2 := by
-  constructor
-  · intro hz i hi hdv
-    rcases (litVar_eq_iff _ l).mp hdv with h1 | h2
-    · have := (hw.vals_true_iff l hl).mpr ⟨i, hi, h1⟩; rw [hz] at this; cases this
-    · have := (hw.vals_false_iff l hl).mpr ⟨i, hi, h2⟩; rw [hz] at this; cases this
-  · intro hnot
-    rcases hw.vals_domain l hl with h0 | h1 | hff
-    · exact h0
-    · obtain ⟨i, hi, heq⟩ := (hw.vals_true_iff l hl).mp h1
-      exact absurd (congrArg (· / 2) heq) (hnot i hi)
-    · obtain ⟨i, hi, heq⟩ := (hw.vals_false_iff l hl).mp hff
-      exact absurd ((congrArg (· / 2) heq).trans (litVar_litNeg l)) (hnot i hi)
+    {l : Nat} (hl : l < 2 * h.cur_vars.toNat) (hz : vs.values[l]?.getD 0#8 = 0#8) :
+    ∀ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat / 2 ≠ l / 2 := by
+  intro i hi hdv
+  rcases (litVar_eq_iff _ l).mp hdv with h1 | h2
+  · have := hw.trail_vals_true i hi; rw [h1, hz] at this; cases this
+  · have htr := hw.trail_vals_true i hi
+    have hff := (hw.vals_neg_iff l hl).mpr
+      (by change vs.values[litNeg l]?.getD 0#8 = 1#8; rw [← h2]; exact htr)
+    rw [hz] at hff; cases hff
 
 public theorem coreWitness_trail_end_lt {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
@@ -138,7 +132,7 @@ public theorem coreWitness_trail_end_lt {F0 : CNF Nat} {F_cur : List (List Nat)}
   inj_lt_of_missing (fun i => (vs.trail[i]?.getD 0#32).toNat / 2)
     (fun i j hi hj heq => hw.trail_vars_nodup i j hi hj heq)
     (fun i hi => by have := hw.trail_lits_lt i hi; omega) (by omega)
-    ((coreWitness_vals_zero_iff hw hl).mp hun)
+    (coreWitness_vals_zero_not_trail hw hl hun)
 
 public theorem decide_preserves_coreWitness {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hb : DenseHdrBounds h) (hlen : ArrLensOk h decideArrs vs)
@@ -178,11 +172,19 @@ public theorem decide_preserves_coreWitness {F0 : CNF Nat} {F_cur : List (List N
   have hun : vs.values[lit.toNat]?.getD 0#8 = 0#8 := by
     rcases hlit_eq with he | ho
     · rw [he]; exact hval0
-    · have hnot0 := (coreWitness_vals_zero_iff hw
-        (by omega : 2 * v < 2 * h.cur_vars.toNat)).mp hval0
-      rw [ho]
-      exact (coreWitness_vals_zero_iff hw (by omega : 2 * v + 1 < 2 * h.cur_vars.toNat)).mpr
-        fun i hi => by have := hnot0 i hi; omega
+    · rw [ho]
+      rcases hw.vals_domain (2 * v + 1) (by omega) with h0 | h1 | hff
+      · exact h0
+      · have hx1 : (2 * v) ^^^ 1 = 2 * v + 1 := by
+          change litNeg (2 * v) = 2 * v + 1; rw [litNeg_eq]; simp
+        have hx2 : (2 * v + 1) ^^^ 1 = 2 * v := by
+          change litNeg (2 * v + 1) = 2 * v; rw [litNeg_eq]; simp
+        have := (hw.vals_neg_iff (2 * v) (by omega)).mpr (by rw [hx1]; exact h1)
+        rw [hval0] at this; cases this
+      · have hx2 : (2 * v + 1) ^^^ 1 = 2 * v := by
+          change litNeg (2 * v + 1) = 2 * v; rw [litNeg_eq]; simp
+        have := (hw.vals_neg_iff (2 * v + 1) (by omega)).mp hff
+        rw [hx2, hval0] at this; cases this
   have hte_lt : h.trail_end.toNat < h.cur_vars.toNat := coreWitness_trail_end_lt hw hlit_lt hun
   have hte_lt_max : h.trail_end.toNat < h.max_vars.toNat := Nat.lt_of_lt_of_le hte_lt hcv
   have hcl_le : h.cur_level.toNat ≤ h.trail_end.toNat := hw.cur_level_le
@@ -192,7 +194,7 @@ public theorem decide_preserves_coreWitness {F0 : CNF Nat} {F_cur : List (List N
   have hte32 : h.trail_end.toNat < 2 ^ 32 := by omega
   have hte1_toNat : (h.trail_end + 1#64).toNat = h.trail_end.toNat + 1 := bv64_add1_toNat (by omega)
   have hnot_var : ∀ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat / 2 ≠ v := by
-    rw [← hlit_v]; exact (coreWitness_vals_zero_iff hw hlit_lt).mp hun
+    rw [← hlit_v]; exact coreWitness_vals_zero_not_trail hw hlit_lt hun
   have hvals_len : vs.values.length = 2 * h.max_vars.toNat := hlen .values (by decide)
   have hlvl_len : vs.level.length = h.max_vars.toNat := hlen .level (by decide)
   have hrsn_len : vs.reason.length = h.max_vars.toNat := hlen .reason (by decide)
@@ -308,79 +310,72 @@ public theorem decide_preserves_coreWitness {F0 : CNF Nat} {F_cur : List (List N
         · split
           · exact Or.inr (Or.inr rfl)
           · exact hw.vals_domain l hl
-      vals_true_iff := fun l hl => by
-        rw [hcv'] at hl; rw [hvals_get l hl, hte'_n]
-        constructor
-        · intro h1
-          by_cases hpos : l = lit.toNat
-          · refine ⟨h.trail_end.toNat, by omega, ?_⟩
-            rw [htrl_get h.trail_end.toNat (by omega)]; simp [hpos]
-          · simp only [hpos, ↓reduceIte] at h1
-            by_cases hneg : l = (lit.toNat ^^^ 1)
-            · simp [hneg] at h1
-            · simp only [hneg, ↓reduceIte] at h1
-              obtain ⟨i, hi, heq⟩ := (hw.vals_true_iff l hl).mp h1
-              refine ⟨i, by omega, ?_⟩
-              rw [htrl_get i (by omega)]; simp [show i ≠ h.trail_end.toNat by omega, heq]
-        · rintro ⟨i, hi, heq⟩
-          rw [htrl_get i hi] at heq
-          by_cases hie : i = h.trail_end.toNat
-          · simp only [hie, ↓reduceIte] at heq; subst heq; simp
-          · simp only [hie, ↓reduceIte] at heq
-            have hnv : (vs.trail[i]?.getD 0#32).toNat / 2 ≠ v := hnot_var i (by omega)
-            have hne1 : l ≠ lit.toNat := fun h => hnv (by rw [heq, h, hlit_v])
-            have hne2 : l ≠ (lit.toNat ^^^ 1) := fun h => by
-              have hd := congrArg (· / 2) heq
-              have hx := litVar_litNeg lit.toNat
-              change (lit.toNat ^^^ 1) / 2 = lit.toNat / 2 at hx
-              rw [h, hx, hlit_v] at hd; exact hnv hd
-            simp only [hne1, hne2, ↓reduceIte]
-            exact (hw.vals_true_iff l hl).mpr ⟨i, by omega, heq⟩
-      vals_false_iff := fun l hl => by
-        rw [hcv'] at hl; rw [hvals_get l hl, hte'_n]
-        constructor
-        · intro hff
-          by_cases hpos : l = lit.toNat
-          · simp [hpos] at hff
-          · simp only [hpos, ↓reduceIte] at hff
-            by_cases hneg : l = (lit.toNat ^^^ 1)
-            · refine ⟨h.trail_end.toNat, by omega, ?_⟩
-              rw [htrl_get h.trail_end.toNat (by omega)]
-              simp only [↓reduceIte, hneg]
-              change lit.toNat = litNeg (litNeg lit.toNat)
-              exact (litNeg_litNeg lit.toNat).symm
-            · simp only [hneg, ↓reduceIte] at hff
-              obtain ⟨i, hi, heq⟩ := (hw.vals_false_iff l hl).mp hff
-              refine ⟨i, by omega, ?_⟩
-              rw [htrl_get i (by omega)]; simp [show i ≠ h.trail_end.toNat by omega, heq]
-        · rintro ⟨i, hi, heq⟩
-          rw [htrl_get i hi] at heq
-          by_cases hie : i = h.trail_end.toNat
-          · simp only [hie, ↓reduceIte] at heq
-            have hnl : l = (lit.toNat ^^^ 1) := by
-              have hnn := litNeg_litNeg l
-              change (l ^^^ 1) ^^^ 1 = l at hnn
-              rw [← hnn, heq]
-            simp [hnl, hneg_ne]
-          · simp only [hie, ↓reduceIte] at heq
-            have hnv : (vs.trail[i]?.getD 0#32).toNat / 2 ≠ v := hnot_var i (by omega)
-            have hx_l : (l ^^^ 1) / 2 = l / 2 := litVar_litNeg l
-            have hx_lit : (lit.toNat ^^^ 1) / 2 = lit.toNat / 2 := litVar_litNeg lit.toNat
-            have hne1 : l ≠ lit.toNat := fun h => by
-              have := congrArg (· / 2) heq; rw [hx_l, h, hlit_v] at this; exact hnv this
-            have hne2 : l ≠ (lit.toNat ^^^ 1) := fun h => by
-              have := congrArg (· / 2) heq; rw [hx_l, h, hx_lit, hlit_v] at this; exact hnv this
-            simp only [hne1, hne2, ↓reduceIte]
-            exact (hw.vals_false_iff l hl).mpr ⟨i, by omega, heq⟩
-      lvl_le := fun i hi => by
-        rw [hte'_n] at hi; rw [hcl', htrl_get i hi]
+      vals_neg_iff := fun l hl => by
+        rw [hcv'] at hl
+        have hxlt := xor1_lt_two_mul hl
+        rw [hvals_get l hl, hvals_get (l ^^^ 1) hxlt]
+        by_cases hneg : l = (lit.toNat ^^^ 1)
+        · have hpos : l ^^^ 1 = lit.toNat := by
+            rw [hneg]; exact litNeg_litNeg lit.toNat
+          rw [hpos, hneg]; simp only [↓reduceIte, hneg_ne]
+        · by_cases hpos : l = lit.toNat
+          · simp only [hpos, ↓reduceIte, hneg_ne]; decide
+          · have hpos1 : l ^^^ 1 ≠ lit.toNat := fun h => hneg (by rw [← h]; exact (litNeg_litNeg l).symm)
+            have hneg1 : l ^^^ 1 ≠ (lit.toNat ^^^ 1) := fun h => hpos (by
+              have := congrArg (· ^^^ 1) h
+              change litNeg (litNeg l) = litNeg (litNeg lit.toNat) at this
+              simpa [litNeg_litNeg] using this)
+            simp [hpos, hneg, hpos1, hneg1, hw.vals_neg_iff l hl]
+      trail_vals_true := fun i hi => by
+        rw [hte'_n] at hi; rw [htrl_get i hi]
         by_cases hie : i = h.trail_end.toNat
-        · simp only [hie, ↓reduceIte, hlit_v]
-          rw [hlvl_get v hv_lt]; simp only [↓reduceIte, bv32_ofNat_lt32 hnl32, Nat.le_refl]
+        · subst hie; simp only [↓reduceIte, hvals_get _ hlit_lt, ↓reduceIte]
         · simp only [hie, ↓reduceIte]
-          have hlt := hw.trail_lits_lt i (by omega)
-          rw [hlvl_get _ (by omega), ite_eq_right (hnot_var i (by omega))]
-          have := hw.lvl_le i (by omega); omega
+          have hi_lt := hw.trail_lits_lt i (by omega)
+          have hnv := hnot_var i (by omega)
+          have hne1 : (vs.trail[i]?.getD 0#32).toNat ≠ lit.toNat := fun h => hnv (by rw [h, hlit_v])
+          have hne2 : (vs.trail[i]?.getD 0#32).toNat ≠ (lit.toNat ^^^ 1) := fun h => by
+            have hd := congrArg (· / 2) h
+            have hx : (lit.toNat ^^^ 1) / 2 = lit.toNat / 2 := litVar_litNeg lit.toNat
+            rw [hx, hlit_v] at hd; exact hnv hd
+          rw [hvals_get _ hi_lt]; simp [hne1, hne2, hw.trail_vals_true i (by omega)]
+      vals_pos_on_trail := fun l hl h1 hpos => by
+        rw [hcv'] at hl; rw [hte'_n]; rw [hvals_get l hl] at h1
+        by_cases hlp : l = lit.toNat
+        · subst hlp
+          refine ⟨h.trail_end.toNat, by omega, ?_⟩
+          rw [htrl_get h.trail_end.toNat (by omega)]; simp
+        · simp only [hlp, ↓reduceIte] at h1
+          by_cases hln : l = (lit.toNat ^^^ 1)
+          · simp [hln] at h1
+          · simp only [hln, ↓reduceIte] at h1
+            have hnv : l / 2 ≠ v := fun hd => by
+              rw [← hlit_v] at hd
+              change litVar l = litVar lit.toNat at hd
+              rcases (litVar_eq_iff l lit.toNat).mp hd with h | h
+              · exact hlp h
+              · exact hln h
+            rw [hlvl_get _ (by omega), ite_eq_right hnv] at hpos
+            obtain ⟨i, hi, heq⟩ := hw.vals_pos_on_trail l hl h1 hpos
+            refine ⟨i, by omega, ?_⟩
+            rw [htrl_get i (by omega)]; simp [show i ≠ h.trail_end.toNat by omega, heq]
+      vals_lvl_le := fun l hl h1 => by
+        rw [hcv'] at hl; rw [hcl']; rw [hvals_get l hl] at h1
+        by_cases hlp : l = lit.toNat
+        · subst hlp; rw [hlit_v, hlvl_get v hv_lt]; simp only [↓reduceIte, bv32_ofNat_lt32 hnl32]
+          exact Nat.le_refl _
+        · simp only [hlp, ↓reduceIte] at h1
+          by_cases hln : l = (lit.toNat ^^^ 1)
+          · simp [hln] at h1
+          · simp only [hln, ↓reduceIte] at h1
+            have hnv : l / 2 ≠ v := fun hd => by
+              rw [← hlit_v] at hd
+              change litVar l = litVar lit.toNat at hd
+              rcases (litVar_eq_iff l lit.toNat).mp hd with h | h
+              · exact hlp h
+              · exact hln h
+            rw [hlvl_get _ (by omega), ite_eq_right hnv]
+            have := hw.vals_lvl_le l hl h1; omega
       dec_earliest := fun i j hi hj heq ⟨hpos, hrsn⟩ => by
         rw [hte'_n] at hi hj
         rw [htrl_get i hi] at heq
@@ -417,16 +412,23 @@ public theorem decide_preserves_coreWitness {F0 : CNF Nat} {F_cur : List (List N
           rw [htrl_get i (by omega), ite_eq_right (by omega), hlvl_get _ (by omega),
             ite_eq_right (hnot_var i hi)]
           exact heq
-      level0_sound := fun i hi hl0 => by
-        rw [hte'_n] at hi; rw [htrl_get i hi] at hl0 ⊢
-        by_cases hie : i = h.trail_end.toNat
-        · simp only [hie, ↓reduceIte, hlit_v] at hl0
-          rw [hlvl_get v hv_lt] at hl0
+      vals_level0_sound := fun l hl h1 hl0 => by
+        rw [hcv'] at hl; rw [hvals_get l hl] at h1
+        by_cases hlp : l = lit.toNat
+        · subst hlp; rw [hlit_v, hlvl_get v hv_lt] at hl0
           simp only [↓reduceIte, bv32_ofNat_lt32 hnl32] at hl0; omega
-        · simp only [hie, ↓reduceIte] at hl0 ⊢
-          have hi_lt := hw.trail_lits_lt i (by omega)
-          rw [hlvl_get _ (by omega), ite_eq_right (hnot_var i (by omega))] at hl0
-          exact hw.level0_sound i (by omega) hl0
+        · simp only [hlp, ↓reduceIte] at h1
+          by_cases hln : l = (lit.toNat ^^^ 1)
+          · simp [hln] at h1
+          · simp only [hln, ↓reduceIte] at h1
+            have hnv : l / 2 ≠ v := fun hd => by
+              rw [← hlit_v] at hd
+              change litVar l = litVar lit.toNat at hd
+              rcases (litVar_eq_iff l lit.toNat).mp hd with h | h
+              · exact hlp h
+              · exact hln h
+            rw [hlvl_get _ (by omega), ite_eq_right hnv] at hl0
+            exact hw.vals_level0_sound l hl h1 hl0
       trail_pos_inv := fun i hi => by
         rw [hte'_n] at hi; rw [htrl_get i hi]
         by_cases hie : i = h.trail_end.toNat
@@ -436,17 +438,24 @@ public theorem decide_preserves_coreWitness {F0 : CNF Nat} {F_cur : List (List N
           have hi_lt := hw.trail_lits_lt i (by omega)
           rw [htp_get _ (by omega), ite_eq_right (hnot_var i (by omega))]
           exact hw.trail_pos_inv i (by omega)
-      level0_rsn_none := fun idx hidx hl0 => by
-        rw [hte'_n] at hidx; rw [htrl_get idx hidx] at hl0 ⊢
-        by_cases hie : idx = h.trail_end.toNat
-        · simp only [hie, ↓reduceIte, hlit_v] at hl0
-          rw [hlvl_get v hv_lt] at hl0
+      vals_level0_rsn_none := fun l hl h1 hl0 => by
+        rw [hcv'] at hl; rw [hvals_get l hl] at h1
+        by_cases hlp : l = lit.toNat
+        · subst hlp; rw [hlit_v, hlvl_get v hv_lt] at hl0
           simp only [↓reduceIte, bv32_ofNat_lt32 hnl32] at hl0; omega
-        · simp only [hie, ↓reduceIte] at hl0 ⊢
-          have hi_lt := hw.trail_lits_lt idx (by omega)
-          rw [hlvl_get _ (by omega), ite_eq_right (hnot_var idx (by omega))] at hl0
-          rw [hrsn_get _ (by omega), ite_eq_right (hnot_var idx (by omega))]
-          exact hw.level0_rsn_none idx (by omega) hl0
+        · simp only [hlp, ↓reduceIte] at h1
+          by_cases hln : l = (lit.toNat ^^^ 1)
+          · simp [hln] at h1
+          · simp only [hln, ↓reduceIte] at h1
+            have hnv : l / 2 ≠ v := fun hd => by
+              rw [← hlit_v] at hd
+              change litVar l = litVar lit.toNat at hd
+              rcases (litVar_eq_iff l lit.toNat).mp hd with h | h
+              · exact hlp h
+              · exact hln h
+            rw [hlvl_get _ (by omega), ite_eq_right hnv] at hl0
+            rw [hrsn_get _ (by omega), ite_eq_right hnv]
+            exact hw.vals_level0_rsn_none l hl h1 hl0
       frame_trail_lt := fun L hL => by
         rw [hcl'] at hL; rw [hte'_n]
         change (ftrl'[L]?.getD 0#32).toNat ≤ h.trail_end.toNat + 1
@@ -496,26 +505,71 @@ public theorem decide_preserves_coreWitness {F0 : CNF Nat} {F_cur : List (List N
           split
           · rename_i hbin
             split at hrs0
-            · obtain ⟨hot_lt, hent, k, hk_lt, hk_eq, hk_lvl⟩ := hrs0
-              have hk_lt_ot := hw.trail_lits_lt k (by omega)
-              have hnv_k : (vs.trail[k]?.getD 0#32).toNat / 2 ≠ v := hnot_var k (by omega)
-              have hxor : ∀ n : Nat, (n ^^^ 1) / 2 = n / 2 := litVar_litNeg
-              have hdiv := congrArg (· / 2) hk_eq
-              rw [hxor] at hdiv; rw [hdiv] at hnv_k
-              refine ⟨by rw [hcv']; exact hot_lt, hent, k, by omega, ?_, ?_⟩
-              · rw [htrl_get k (by omega), ite_eq_right (by omega)]; exact hk_eq
-              · rw [hlvl_get _ (by omega), ite_eq_right hnv_k,
-                  hlvl_get _ (by omega), ite_eq_right (hnot_var idx hi_te)]
-                exact hk_lvl
+            · obtain ⟨hot_lt, hent, hres⟩ := hrs0
+              refine ⟨by rw [hcv']; exact hot_lt, hent, ?_⟩
+              rcases hres with ⟨hot0, hotff⟩ | ⟨k, hk_lt, hk_eq, hk_lvl⟩
+              · left
+                let ot := (vs.reason[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 &&&
+                  0x7FFFFFFF#32).toNat
+                have hx2 : (2 * v + 1) ^^^ 1 = 2 * v := by
+                  change litNeg (2 * v + 1) = 2 * v; rw [litNeg_eq]; simp
+                change (vs'.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs'.values[ot]?.getD 0#8 = 255#8
+                by_cases hnv_ot : ot / 2 = v
+                · have hot_v : ot = 2 * v ∨ ot = 2 * v + 1 := by omega
+                  have hotff' : vs.values[ot]?.getD 0#8 = 255#8 := hotff
+                  rcases hot_v with h0 | h1
+                  · rw [h0, hval0] at hotff'; cases hotff'
+                  · have hff1 := (hw.vals_neg_iff (2 * v + 1) (by omega)).mp (h1 ▸ hotff')
+                    rw [hx2, hval0] at hff1; cases hff1
+                · have hne1 : ot ≠ lit.toNat := fun h => hnv_ot (by rw [h, hlit_v])
+                  have hne2 : ot ≠ (lit.toNat ^^^ 1) := fun h =>
+                    hnv_ot (by
+                      have := congrArg (· / 2) h
+                      have hx : (lit.toNat ^^^ 1) / 2 = lit.toNat / 2 := litVar_litNeg lit.toNat
+                      rw [hx, hlit_v] at this; exact this)
+                  rw [hlvl_get _ (by omega), ite_eq_right hnv_ot, hvals_get _ hot_lt]
+                  change (vs.level[ot / 2]?.getD 0#32).toNat = 0 ∧
+                    (if ot = lit.toNat then 1#8 else if ot = lit.toNat ^^^ 1 then 255#8
+                      else vs.values[ot]?.getD 0#8) = 255#8
+                  simp only [ite_eq_right hne1, ite_eq_right hne2]; exact ⟨hot0, hotff⟩
+              · right
+                have hk_lt_ot := hw.trail_lits_lt k (by omega)
+                have hnv_k : (vs.trail[k]?.getD 0#32).toNat / 2 ≠ v := hnot_var k (by omega)
+                have hxor : ∀ n : Nat, (n ^^^ 1) / 2 = n / 2 := litVar_litNeg
+                have hdiv := congrArg (· / 2) hk_eq
+                rw [hxor] at hdiv; rw [hdiv] at hnv_k
+                refine ⟨k, by omega, ?_, ?_⟩
+                · rw [htrl_get k (by omega), ite_eq_right (by omega)]; exact hk_eq
+                · rw [hlvl_get _ (by omega), ite_eq_right hnv_k,
+                    hlvl_get _ (by omega), ite_eq_right (hnot_var idx hi_te)]
+                  exact hk_lvl
             · exact absurd hbin ‹_›
           · rename_i hbin
             split at hrs0
             · exact absurd ‹_› hbin
             · obtain ⟨href, hng, hq⟩ := hrs0
               refine ⟨href, hng, fun q hqm => ?_⟩
-              rcases hq q hqm with rfl | ⟨k, hk_lt, hk_eq, hk_lvl⟩
+              rcases hq q hqm with rfl | ⟨hq0, hqff⟩ | ⟨k, hk_lt, hk_eq, hk_lvl⟩
               · exact Or.inl rfl
-              · right
+              · right; left
+                have hq_lt := hw.arena.lits_lt _ href hng q hqm
+                have hx2 : (2 * v + 1) ^^^ 1 = 2 * v := by
+                  change litNeg (2 * v + 1) = 2 * v; rw [litNeg_eq]; simp
+                by_cases hnv_q : q / 2 = v
+                · have hq_v : q = 2 * v ∨ q = 2 * v + 1 := by omega
+                  rcases hq_v with h0 | h1
+                  · rw [h0, hval0] at hqff; cases hqff
+                  · have hff1 := (hw.vals_neg_iff (2 * v + 1) (by omega)).mp (h1 ▸ hqff)
+                    rw [hx2, hval0] at hff1; cases hff1
+                · have hne1 : q ≠ lit.toNat := fun h => hnv_q (by rw [h, hlit_v])
+                  have hne2 : q ≠ (lit.toNat ^^^ 1) := fun h =>
+                    hnv_q (by
+                      have := congrArg (· / 2) h
+                      have hx : (lit.toNat ^^^ 1) / 2 = lit.toNat / 2 := litVar_litNeg lit.toNat
+                      rw [hx, hlit_v] at this; exact this)
+                  rw [hlvl_get _ (by omega), ite_eq_right hnv_q, hvals_get _ hq_lt]
+                  simp [hne1, hne2, hq0, hqff]
+              · right; right
                 have hk_lt_q := hw.trail_lits_lt k (by omega)
                 have hnv_k : (vs.trail[k]?.getD 0#32).toNat / 2 ≠ v := hnot_var k (by omega)
                 have hq_lt := hw.arena.lits_lt _ href hng q hqm

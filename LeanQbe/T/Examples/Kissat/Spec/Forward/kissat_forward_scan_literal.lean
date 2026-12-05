@@ -47,9 +47,10 @@ and `lit_mark` read-only). -/
       (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i8) h.lit_mark lm ⋆
         array (t := i32) h.flags fl ⋆ array (t := i32) h.arena ar ⋆
         array (t := i32) h.watch_vec wvec ⋆ array (t := i32) h.watch_stk wstk ⋆ R) m ∧
-      ∀ (r : BitVec 32) (ag' wusable' ant_sz' : BitVec 64)
+      ∀ (r : BitVec 32) (ag' wusable' ant_sz' ni' nr' : BitVec 64)
         (fl' ar' wvec' wstk' : List (BitVec 32)) (m' : Mem 64),
-        let h' := ((h.set_arena_garbage ag').set_wusable wusable').set_ant_sz ant_sz'
+        let h' := ((((h.set_arena_garbage ag').set_wusable wusable').set_ant_sz
+          ant_sz').set_num_irred ni').set_num_redundant nr'
         ScanLitOk h' vals lm fl' ar' wvec' wstk' →
         ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar' →
         DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat ar' wvec' wstk' →

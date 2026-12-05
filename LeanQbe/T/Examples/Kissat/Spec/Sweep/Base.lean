@@ -48,11 +48,19 @@ open LeanQbe.T.Examples.Kissat.Spec.Internal
 @[expose] def swpPhtMask : Nat := 1023
 @[expose] def swpPhtNext : Nat := 1280
 
+@[expose] def swpGuFirst : Nat := 6
+@[expose] def swpGuLast : Nat := 7
+@[expose] def swpGuSchedLen : Nat := 23
 @[expose] def swpGuCompleted : Nat := 28
 @[expose] def swpGuIncomplete : Nat := 29
 @[expose] def swpGuCursor : Nat := 30
 @[expose] def swpGuSwept : Nat := 32
 @[expose] def swpGuHwm : Nat := 33
+@[expose] def swpGuImported : Nat := 35
+
+/-- Slice `k_ext` (`scr[1280 + mv ..< 1280 + 2 * mv)`) mapping Kitten variables to global vars. -/
+@[expose] def sweepKExt (L : KittenLayout) (scr : List (BitVec 32)) : List (BitVec 32) :=
+  (scr.drop (1280 + L.maxV)).take L.maxV
 
 @[expose] def swpFlActive : BitVec 32 := 1#32
 @[expose] def swpFlSweep : BitVec 32 := 1024#32
@@ -70,94 +78,95 @@ open LeanQbe.T.Examples.Kissat.Spec.Internal
 
 /-! ## 2. Exact Transitive Array Footprint Lists (`Spec.ArrSet`) -/
 
-/-- Exact `10`-array transitive footprint of `kissat_sweep_add_cone`. -/
+/-- Exact `17`-array transitive footprint of `kissat_sweep_apply_core`. -/
+@[expose] def sweepApplyCoreArrs : List ArrayFieldTag :=
+  assignUnitArrs ++ [.scratch_buf]
+
+/-- Exact `3`-array header footprint of `kissat_sweep_add_imported_clause`. -/
+@[expose] def sweepAddImportedArrs : List ArrayFieldTag :=
+  [.work_stk1, .glue_used, .scratch_buf]
+
+/-- Exact `12`-array transitive footprint of `kissat_sweep_add_cone`. -/
 @[expose] def sweepConeArrs : List ArrayFieldTag :=
-  [.values, .flags, .tmp_lits, .watch_vec, .arena, .watch_stk,
-   .work_stk1, .tarjan_mark, .glue_used, .scratch_buf]
+  [.values, .flags, .tmp_lits, .watch_vec, .repr, .arena, .watch_stk,
+   .shrink_stk, .work_stk1, .tarjan_mark, .glue_used, .scratch_buf]
 
-/-- Exact `3`-array footprint of `kissat_sweep_refine_signatures` and `kissat_sweep_simulate`. -/
+/-- Exact `4`-array footprint of `kissat_sweep_refine_signatures` and `kissat_sweep_simulate`. -/
 @[expose] def sweepSimArrs : List ArrayFieldTag :=
-  [.work_stk1, .sim_sig, .scratch_buf]
+  [.work_stk1, .sim_sig, .glue_used, .scratch_buf]
 
-/-- Exact `4`-array footprint of `kissat_sweep_rearm`. -/
-@[expose] def sweepRearmArrs : List ArrayFieldTag :=
-  [.flags, .watch_vec, .arena, .watch_stk]
+/-- Exact `5`-array footprint of `kissat_sweep_refine_partition_stack`. -/
+@[expose] def sweepRefinePartStackArrs : List ArrayFieldTag :=
+  [.values, .min_clr, .wsort, .sim_sig, .scratch_buf]
 
-/-- Exact `4`-array footprint of `kissat_sweep_build_partition_table`. -/
-@[expose] def sweepBuildPhtArrs : List ArrayFieldTag :=
-  [.values, .work_stk1, .sim_sig, .scratch_buf]
-
-/-- Exact `5`-array footprint of `kissat_sweep_extract_partition_table`. -/
-@[expose] def sweepExtractPhtArrs : List ArrayFieldTag :=
-  [.min_clr, .shrink_stk, .work_stk1, .sim_sig, .scratch_buf]
-
-/-- Exact `6`-array footprint of `kissat_sweep_refine_partition`. -/
-@[expose] def sweepRefinePartArrs : List ArrayFieldTag :=
-  [.values, .min_clr, .shrink_stk, .wsort, .work_stk1, .scratch_buf]
-
-/-- Exact `20`-array transitive footprint of `kissat_sweep_backbone_units`. -/
-@[expose] def sweepUnitsArrs : List ArrayFieldTag :=
-  assignUnitArrs ++ [.arena, .watch_vec, .watch_stk, .work_stk1, .sim_sig, .scratch_buf]
-
-/-- Exact `12`-array transitive footprint of `kissat_sweep_equivalence_classes`. -/
-@[expose] def sweepClassesArrs : List ArrayFieldTag :=
-  [.values, .flags, .min_clr, .watch_vec, .arena, .watch_stk,
-   .shrink_stk, .wsort, .work_stk1, .work_stk2, .sim_sig, .scratch_buf]
-
-/-- Exact `21`-array transitive footprint of `kissat_sweep_substitute_arena` and
+/-- Exact `25`-array transitive footprint of `kissat_sweep_substitute_arena` and
 `kissat_sweep_substitute_literal`. -/
 @[expose] def sweepElsArArrs : List ArrayFieldTag :=
-  assignUnitArrs ++ [.lit_mark, .tmp_lits, .watch_vec, .repr, .arena, .watch_stk, .wsort]
+  assignUnitArrs ++
+    [.lit_mark, .tmp_lits, .watch_vec, .repr, .arena, .watch_stk, .wsort, .glue_used,
+     .scratch_buf]
 
-/-- Exact `22`-array transitive footprint of `kissat_sweep_dense_substitute`. -/
-@[expose] def sweepDenseElsArrs : List ArrayFieldTag :=
-  sweepElsArArrs ++ [.work_stk2]
+/-- Exact `27`-array transitive footprint of `kissat_sweep_backbone_units`. -/
+@[expose] def sweepUnitsArrs : List ArrayFieldTag :=
+  assignUnitArrs ++
+    [.min_clr, .shrink_stk, .wsort, .work_stk1, .sim_sig, .glue_used, .scratch_buf]
 
-/-- Exact `29`-array transitive footprint of `kissat_sweep_variable`. -/
+/-- Exact `30`-array transitive footprint of `kissat_sweep_equivalence_classes`. -/
+@[expose] def sweepClassesArrs : List ArrayFieldTag :=
+  sweepElsArArrs ++ [.min_clr, .shrink_stk, .work_stk1, .work_stk2, .sim_sig]
+
+/-- Exact `31`-array transitive footprint of `kissat_sweep_variable`. -/
 @[expose] def sweepVarArrs : List ArrayFieldTag :=
-  sweepDenseElsArrs ++
-    [.min_clr, .shrink_stk, .work_stk1, .tarjan_mark, .sim_sig, .glue_used, .scratch_buf]
+  sweepClassesArrs ++ [.tarjan_mark]
 
-/-- Exact `7`-array transitive footprint of `kissat_sweep_collect_candidates`. -/
+/-- Exact `3`-array footprint of `kissat_sweep_schedule_{inner,outer}` and
+`kissat_sweep_next_scheduled`. -/
+@[expose] def sweepScheduleArrs : List ArrayFieldTag :=
+  [.flags, .tarjan_reach, .glue_used]
+
+/-- Exact `9`-array transitive footprint of `kissat_sweep_collect_candidates`. -/
 @[expose] def sweepCollectCandsArrs : List ArrayFieldTag :=
-  [.values, .flags, .watch_vec, .watch_stk, .work_stk2, .tarjan_reach, .glue_used]
+  [.values, .flags, .watch_vec, .watch_stk, .wsort, .work_stk1, .work_stk2,
+   .tarjan_reach, .glue_used]
 
-/-- Exact `30`-array transitive footprint of `kissat_sweep_variables` and `kissat_sweep`. -/
+/-- Exact `32`-array transitive footprint of `kissat_sweep_variables` and `kissat_sweep`. -/
 @[expose] def sweepVarsArrs : List ArrayFieldTag :=
   sweepVarArrs ++ [.tarjan_reach]
 
+theorem sweepApplyCoreArrs_nodup : sweepApplyCoreArrs.Nodup := by decide
+theorem sweepAddImportedArrs_nodup : sweepAddImportedArrs.Nodup := by decide
 theorem sweepConeArrs_nodup : sweepConeArrs.Nodup := by decide
 theorem sweepSimArrs_nodup : sweepSimArrs.Nodup := by decide
-theorem sweepRearmArrs_nodup : sweepRearmArrs.Nodup := by decide
-theorem sweepBuildPhtArrs_nodup : sweepBuildPhtArrs.Nodup := by decide
-theorem sweepExtractPhtArrs_nodup : sweepExtractPhtArrs.Nodup := by decide
-theorem sweepRefinePartArrs_nodup : sweepRefinePartArrs.Nodup := by decide
+theorem sweepRefinePartStackArrs_nodup : sweepRefinePartStackArrs.Nodup := by decide
 theorem sweepUnitsArrs_nodup : sweepUnitsArrs.Nodup := by decide
 theorem sweepClassesArrs_nodup : sweepClassesArrs.Nodup := by decide
 theorem sweepElsArArrs_nodup : sweepElsArArrs.Nodup := by decide
-theorem sweepDenseElsArrs_nodup : sweepDenseElsArrs.Nodup := by decide
 theorem sweepVarArrs_nodup : sweepVarArrs.Nodup := by decide
+theorem sweepScheduleArrs_nodup : sweepScheduleArrs.Nodup := by decide
 theorem sweepCollectCandsArrs_nodup : sweepCollectCandsArrs.Nodup := by decide
 theorem sweepVarsArrs_nodup : sweepVarsArrs.Nodup := by decide
 
+theorem assignUnitArrs_sub_sweepApplyCore : assignUnitArrs ⊆ sweepApplyCoreArrs := by decide
+theorem sweepAddImportedArrs_sub_sweepCone : sweepAddImportedArrs ⊆ sweepConeArrs := by decide
 theorem assignUnitArrs_sub_sweepUnits : assignUnitArrs ⊆ sweepUnitsArrs := by decide
 theorem assignUnitArrs_sub_sweepElsAr : assignUnitArrs ⊆ sweepElsArArrs := by decide
 theorem addBinArrs_sub_sweepElsAr : addBinArrs ⊆ sweepElsArArrs := by decide
-theorem densePropArrs_sub_sweepDenseEls : densePropArrs ⊆ sweepDenseElsArrs := by decide
+theorem addBinRawArrs_sub_sweepClasses : addBinRawArrs ⊆ sweepClassesArrs := by decide
+theorem sweepApplyCoreArrs_sub_sweepUnits : sweepApplyCoreArrs ⊆ sweepUnitsArrs := by decide
+theorem sweepApplyCoreArrs_sub_sweepClasses : sweepApplyCoreArrs ⊆ sweepClassesArrs := by decide
+theorem sweepRefinePartStackArrs_sub_sweepUnits :
+    sweepRefinePartStackArrs ⊆ sweepUnitsArrs := by decide
+theorem sweepRefinePartStackArrs_sub_sweepClasses :
+    sweepRefinePartStackArrs ⊆ sweepClassesArrs := by decide
+theorem sweepElsArArrs_sub_sweepClasses : sweepElsArArrs ⊆ sweepClassesArrs := by decide
 theorem densePropArrs_sub_sweepVars : densePropArrs ⊆ sweepVarsArrs := by decide
-theorem sweepRearmArrs_sub_sweepUnits : sweepRearmArrs ⊆ sweepUnitsArrs := by decide
-theorem sweepRearmArrs_sub_sweepClasses : sweepRearmArrs ⊆ sweepClassesArrs := by decide
 theorem sweepSimArrs_sub_sweepUnits : sweepSimArrs ⊆ sweepUnitsArrs := by decide
 theorem sweepSimArrs_sub_sweepClasses : sweepSimArrs ⊆ sweepClassesArrs := by decide
-theorem sweepBuildPhtArrs_sub_sweepClasses : sweepBuildPhtArrs ⊆ sweepClassesArrs := by decide
-theorem sweepExtractPhtArrs_sub_sweepClasses : sweepExtractPhtArrs ⊆ sweepClassesArrs := by decide
-theorem sweepRefinePartArrs_sub_sweepClasses : sweepRefinePartArrs ⊆ sweepClassesArrs := by decide
-theorem sweepElsArArrs_sub_sweepDenseEls : sweepElsArArrs ⊆ sweepDenseElsArrs := by decide
 theorem sweepConeArrs_sub_sweepVar : sweepConeArrs ⊆ sweepVarArrs := by decide
 theorem sweepSimArrs_sub_sweepVar : sweepSimArrs ⊆ sweepVarArrs := by decide
 theorem sweepUnitsArrs_sub_sweepVar : sweepUnitsArrs ⊆ sweepVarArrs := by decide
 theorem sweepClassesArrs_sub_sweepVar : sweepClassesArrs ⊆ sweepVarArrs := by decide
-theorem sweepDenseElsArrs_sub_sweepVar : sweepDenseElsArrs ⊆ sweepVarArrs := by decide
+theorem sweepScheduleArrs_sub_sweepVars : sweepScheduleArrs ⊆ sweepVarsArrs := by decide
 theorem sweepCollectCandsArrs_sub_sweepVars : sweepCollectCandsArrs ⊆ sweepVarsArrs := by decide
 theorem sweepVarArrs_sub_sweepVars : sweepVarArrs ⊆ sweepVarsArrs := by decide
 
@@ -232,6 +241,31 @@ end SweepDenseFrame
 
 /-! ## 4. Congruence, Cone, PHT, Partition, Equivalence-Buffer & Dense Invariants -/
 
+/-- Unpack `u32` word `idx` from `u64` array `sig` (`sim_sig` used as `u32[2 * max_vars]`). -/
+@[expose] def sweepSimU32At (sig : List (BitVec 64)) (idx : Nat) : BitVec 32 :=
+  let w := sig[idx / 2]?.getD 0#64
+  if idx % 2 = 0 then w.setWidth 32 else (w >>> 32).setWidth 32
+
+/-- Intrusive doubly-linked sweep-schedule list invariant over `tarjan_reach[0 ..< 2 * cv)` and
+`glue_used[6..7]` (`swp_prev` / `swp_next` pointers are either `0xFFFFFFFF#32` or `< cv`). -/
+@[expose] def SweepSchedOk (cv : Nat) (gu trc : List (BitVec 32)) : Prop :=
+  let first := gu[swpGuFirst]?.getD 0xFFFFFFFF#32
+  let last := gu[swpGuLast]?.getD 0xFFFFFFFF#32
+  (first = 0xFFFFFFFF#32 ∨ first.toNat < cv) ∧
+  (last = 0xFFFFFFFF#32 ∨ last.toNat < cv) ∧
+  (∀ i < 2 * cv,
+    let w := trc[i]?.getD 0xFFFFFFFF#32
+    w = 0xFFFFFFFF#32 ∨ w.toNat < cv)
+
+/-- Partition-stack invariant on `sim_sig[0 ..< part_n)` (`0xFFFFFFFF#32`-delimited classes of
+Kitten literals `< 2 * ks_nv`, terminated by `0xFFFFFFFF#32` when non-empty). -/
+@[expose] def SweepPartStackOk (ks_nv max_vars part_n : Nat) (sig : List (BitVec 64)) : Prop :=
+  part_n ≤ 2 * max_vars ∧
+  (∀ i < part_n,
+    let w := sweepSimU32At sig i
+    w = 0xFFFFFFFF#32 ∨ w.toNat < 2 * ks_nv) ∧
+  (0 < part_n → sweepSimU32At sig (part_n - 1) = 0xFFFFFFFF#32)
+
 /-- Union-find parent monotonicity (`repr[l] ≤ l`) on `0 ..< nlits`. -/
 @[expose] def CongReprWf (nlits : Nat) (repr : List (BitVec 32)) : Prop :=
   nlits ≤ repr.length ∧ ∀ l < nlits, (repr[l]?.getD 0#32).toNat ≤ l
@@ -269,19 +303,29 @@ end SweepDenseFrame
 @[expose] def SweepTmkZero (cur_vars : Nat) (tmk : List (BitVec 32)) : Prop :=
   ∀ v < cur_vars, tmk[v]?.getD 0#32 = 0#32
 
-/-- Semantic invariant for the extracted local Kitten sub-problem on `nv` variables. -/
+/-- Semantic invariant for the extracted local Kitten sub-problem (`nv` cone vars, `ks.nv` imported). -/
 structure SweepConeOk (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (nv : Nat) :
     Prop where
   nv_pos : 1 ≤ nv
   nv_le_maxV : nv ≤ kittenMaxVars h.scratch_cap.toNat
   nv_le_cv : nv ≤ h.cur_vars.toNat
   cone_lt : ∀ i < nv, (vs.work_stk1[i]?.getD 0#32).toNat < h.cur_vars.toNat
+  kimp_ok : ∀ i < nv,
+    let ki := vs.scratch_buf[1280 + i]?.getD 0xFFFFFFFF#32
+    ki = 0xFFFFFFFF#32 ∨
+      (ki.toNat < (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat)
+        vs.scratch_buf).nv.toNat ∧
+       vs.scratch_buf[1280 + kittenMaxVars h.scratch_cap.toNat + ki.toNat]? =
+         vs.work_stk1[i]?)
+  kext_lt : ∀ ki < (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat)
+      vs.scratch_buf).nv.toNat,
+    (vs.scratch_buf[1280 + kittenMaxVars h.scratch_cap.toNat + ki]?.getD 0#32).toNat <
+      h.cur_vars.toNat
   scr_ge : kittenMinScr ≤ h.scratch_cap.toNat
   inv : KittenInv (kittenLayoutOfCap h.scratch_cap.toNat)
-    (ConeModelSet F_cur vs.work_stk1 nv)
+    (ConeModelSet F_cur (sweepKExt (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf)
+      (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf).nv.toNat)
     (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf)
-  nv_eq : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf).nv =
-    BitVec.ofNat 32 nv
 
 /-- Proven literal-equivalence pairs in `work_stk2[0 ..< 2 * neq)`. -/
 @[expose] def SweepEqBufOk (F_cur : List (List Nat)) (cur_vars : Nat)
@@ -309,10 +353,8 @@ theorem sweepValsSound_of_core {F0 : CNF Nat} {F_cur : List (List Nat)}
     SweepValsSound F_cur h.cur_vars.toNat vs.values :=
   let hl := hw.toLevel0 hl0
   { domain := hl.vals_domain
-    false_sound := fun l hl_lt hf => by
-      obtain ⟨i, hi, heq⟩ := (hl.vals_false_iff l hl_lt).mp hf
-      have hs := hl.level0_sound i hi
-      rwa [heq] at hs }
+    false_sound := fun l hl_lt hf =>
+      hl.vals_level0_sound _ (Spec.Dense.xor1_lt_two_mul hl_lt) ((hl.vals_neg_iff l hl_lt).mp hf) }
 
 /-- Level-0 dense sweeping invariant without `lit_mark` (for `kissat_sweep_backbone_units`). -/
 structure SweepCoreInvW (F0 : CNF Nat) (F_cur : List (List Nat))

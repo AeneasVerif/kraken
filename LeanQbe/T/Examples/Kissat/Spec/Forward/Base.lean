@@ -36,31 +36,31 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 
 /-! ## 1. Exact Transitive Array Footprint Lists (`Spec.ArrSet`) -/
 
-/-- Exact `17`-array transitive footprint of `kissat_remove_duplicated_binaries`
+/-- Exact `19`-array transitive footprint of `kissat_remove_duplicated_binaries`
 (`watch_vec`, `watch_stk`, `lit_mark`, `flags`, `values` + `Clause.assign_unit`;
 `arena`, `mark`, `last_learned`, `tarjan_mark` framed out). -/
 @[expose] def dedupBinsArrs : List ArrayFieldTag :=
   [.values, .lit_mark, .flags, .level, .reason, .trail, .trail_pos, .frame_trail,
    .watch_vec, .watch_stk, .phases, .phases_target, .phases_best, .heap, .pos,
-   .q_stamp, .score]
+   .q_stamp, .score, .q_prev, .q_next]
 
-/-- Exact `20`-array transitive footprint of `kissat_forward_check_clause`
-(`Dense.denseUnitArrs` + `lit_mark`, `tmp_lits`, `wsort`; `red_refs`, `tarjan_mark`,
-`last_learned`, `mark`, `scratch_buf` framed out). -/
+/-- Exact `23`-array transitive footprint of `kissat_forward_check_clause`
+(`Dense.denseUnitArrs` + `lit_mark`, `tmp_lits`, `wsort`, `glue_used`, `q_prev`, `q_next`;
+`red_refs`, `tarjan_mark`, `last_learned`, `mark`, `scratch_buf` framed out). -/
 @[expose] def checkClauseArrs : List ArrayFieldTag :=
-  denseUnitArrs ++ [.lit_mark, .tmp_lits, .wsort]
+  denseUnitArrs ++ [.lit_mark, .tmp_lits, .wsort, .glue_used, .q_prev, .q_next]
 
-/-- Exact `22`-array transitive footprint of `kissat_forward_subsume_during_elimination`
+/-- Exact `25`-array transitive footprint of `kissat_forward_subsume_during_elimination`
 (`checkClauseArrs` + `red_refs`, `scratch_buf`; `tarjan_mark`, `last_learned`, `mark`
 framed out). -/
 @[expose] def forwardSubArrs : List ArrayFieldTag :=
   checkClauseArrs ++ [.red_refs, .scratch_buf]
 
-theorem dedupBinsArrs_length : dedupBinsArrs.length = 17 := by decide
+theorem dedupBinsArrs_length : dedupBinsArrs.length = 19 := by decide
 theorem dedupBinsArrs_nodup : dedupBinsArrs.Nodup := by decide
-theorem checkClauseArrs_length : checkClauseArrs.length = 20 := by decide
+theorem checkClauseArrs_length : checkClauseArrs.length = 23 := by decide
 theorem checkClauseArrs_nodup : checkClauseArrs.Nodup := by decide
-theorem forwardSubArrs_length : forwardSubArrs.length = 22 := by decide
+theorem forwardSubArrs_length : forwardSubArrs.length = 25 := by decide
 theorem forwardSubArrs_nodup : forwardSubArrs.Nodup := by decide
 
 theorem dedupBinsArrs_subset_forwardSubArrs : dedupBinsArrs ⊆ forwardSubArrs := by decide
@@ -87,10 +87,8 @@ theorem level0ValsSound_of_level0 {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : Level0WitnessInv F0 F_cur h vs) :
     Level0ValsSound F_cur h.cur_vars.toNat vs.values :=
   { domain := hw.vals_domain
-    false_sound := fun l hl hf => by
-      obtain ⟨i, hi, heq⟩ := (hw.vals_false_iff l hl).mp hf
-      have hs := hw.level0_sound i hi
-      rwa [heq] at hs }
+    false_sound := fun l hl hf =>
+      hw.vals_level0_sound _ (Spec.Dense.xor1_lt_two_mul hl) ((hw.vals_neg_iff l hl).mp hf) }
 
 /-- Project `Level0ValsSound` from `CoreWitnessInv` at `h.cur_level = 0#64`. -/
 theorem level0ValsSound_of_core {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -220,7 +218,13 @@ theorem trans {h₁ h₂ h₃ : FullHdr}
   ⟨h₁₂.hdr.trans h₂₃.hdr, h₂₃.arena_len.trans h₁₂.arena_len, h₂₃.fuel.trans h₁₂.fuel,
    h₂₃.dense_mode.trans h₁₂.dense_mode, h₂₃.cur_level_zero⟩
 
-/-- Lift `DensePropFrame` (e.g. from `Spec.Dense.denseFlushUnitsSpec`) to `ForwardDenseFrame`. -/
+/-- Lift `DenseFlushFrame` (e.g. from `Spec.Dense.denseFlushUnitsSpec`) to `ForwardDenseFrame`. -/
+theorem of_denseFlushFrame {h h' : FullHdr} {vs vs' : ArrVals}
+    (hp : DenseFlushFrame h h' vs vs') (hl0' : h'.cur_level = 0#64) :
+    ForwardDenseFrame h h' :=
+  ⟨hp.hdr, hp.arena_len, hp.fuel, hp.dense_mode, hl0'⟩
+
+/-- Lift `DensePropFrame` (e.g. from `Spec.Dense.densePropagateSpec`) to `ForwardDenseFrame`. -/
 theorem of_densePropFrame {h h' : FullHdr} {vs vs' : ArrVals}
     (hp : DensePropFrame h h' vs vs') (hl0' : h'.cur_level = 0#64) :
     ForwardDenseFrame h h' :=

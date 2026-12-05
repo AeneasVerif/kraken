@@ -38,16 +38,14 @@ open LeanQbe.T.Examples.Kissat.Src
 
 @[expose] public section
 
-kissat_c0! internal "
-#include \"kissat_internal.h\"
+kissat_c0! internal "#include \"kissat_internal.h\"
 
-extern bool kissat_parse_header(u64 cnf_ptr, u64 cnf_end, KissatDimacs *d);
-extern void kissat_tiers_init(FullHdr *h);
-extern void kissat_bubble_up(FullHdr *h, u32 v);
-extern void kissat_bubble_down(FullHdr *h, u32 v);
-extern void kissat_push_heap(FullHdr *h, u32 v);
 extern u64 kissat_get_watermark4(FullHdr *h);
 extern void kissat_set_watermark4(FullHdr *h, u64 v);
+extern bool kissat_parse_header(u64 cnf_ptr, u64 cnf_end, KissatDimacs *d);
+extern void kissat_mark_added_literal(FullHdr *h, u32 lit);
+extern void kissat_push_heap(FullHdr *h, u32 v);
+extern void kissat_tiers_init(FullHdr *h);
 
 void kissat_zero_tables_part1(FullHdr *h) {
   u64 mx = h->max_vars;
@@ -118,7 +116,7 @@ u64 kissat_fixed_bytes(u64 max_v) {
   u64 u32_b = (((max_v + 1ULL) << 2) + 7ULL) & (~7ULL);
   u64 mdepth = (max_v + 1ULL < 1000ULL) ? (max_v + 1ULL) : 1000ULL;
   return (u64)sizeof(FullHdr) + 320ULL + (vals_b * 3ULL) + (mark_b * 5ULL) +
-         (u32_b * 15ULL) + (nlits << 3) + (max_v << 6) + (mdepth << 3);
+         (u32_b * 16ULL) + (nlits << 3) + (max_v << 6) + (mdepth << 3);
 }
 
 void kissat_init_ptrs(FullHdr *h, u64 hdr_addr, u64 max_v) {
@@ -164,6 +162,7 @@ void kissat_init_ptrs(FullHdr *h, u64 hdr_addr, u64 max_v) {
   h->min_stk = base; base = base + (mdepth << 3);
   h->glue_used = base; base = base + 256ULL;
   h->last_learned = base; base = base + 64ULL;
+  base = base + ub;
   h->arena = base;
   h->min_depth = mdepth;
 }
@@ -299,55 +298,6 @@ u64 kissat_init_workspace(u64 cnf_ptr, u64 cnf_end, u64 work_base, u64 avail, u6
   return hdr_addr;
 }
 
-void kissat_deactivate_variable(FullHdr *h, u32 v, u32 flag) {
-  u64 cv = h->cur_vars;
-  if ((u64)v >= cv) { return; }
-  u32 *fl = (u32 *)h->flags;
-  i8 *vals = (i8 *)h->values;
-  bool was_active = ((fl[v] & FL_ACTIVE) != 0u);
-  if (was_active && vals[(u64)v << 1] == (i8)0 && h->unassigned > 0ULL) {
-    h->unassigned = h->unassigned - 1ULL;
-  }
-  fl[v] = (fl[v] & (~FL_ACTIVE)) | flag;
-  u32 *qp = (u32 *)h->q_prev;
-  u32 *qn = (u32 *)h->q_next;
-  u32 *qs = (u32 *)h->q_stamp;
-  u32 pv = qp[v];
-  u32 nv = qn[v];
-  if ((u64)pv < cv || (u64)nv < cv || h->q_first == (u64)v || h->q_last == (u64)v) {
-    if (h->q_search_idx == (u64)v) {
-      u32 srch = nv;
-      if ((u64)srch >= cv) { srch = pv; }
-      if ((u64)srch >= cv) {
-        h->q_search_idx = 0xFFFFFFFFULL;
-        h->q_search_stamp = 0ULL;
-      } else {
-        h->q_search_idx = (u64)srch;
-        h->q_search_stamp = (u64)qs[srch];
-      }
-    }
-    qp[v] = 0xFFFFFFFFu;
-    qn[v] = 0xFFFFFFFFu;
-    if ((u64)pv >= cv) { h->q_first = (u64)nv; } else { qn[pv] = nv; }
-    if ((u64)nv >= cv) { h->q_last = (u64)pv; } else { qp[nv] = pv; }
-  }
-  u32 *ps = (u32 *)h->pos;
-  u32 *hp = (u32 *)h->heap;
-  u64 n__ = h->heap_len;
-  u32 p__ = ps[v];
-  if (n__ > 0ULL && n__ <= cv && (u64)p__ < n__ && hp[p__] == v) {
-    u32 last__ = hp[n__ - 1ULL];
-    h->heap_len = n__ - 1ULL;
-    ps[v] = 0xFFFFFFFFu;
-    if (last__ != v && (u64)last__ < cv) {
-      hp[p__] = last__;
-      ps[last__] = p__;
-      kissat_bubble_up(h, last__);
-      kissat_bubble_down(h, last__);
-    }
-  }
-}
-
 void kissat_init_fresh_variable(FullHdr *h, u32 fv) {
   i8 *vals = (i8 *)h->values; u8 *mrk = (u8 *)h->mark; u32 *fl = (u32 *)h->flags;
   u32 *lvl = (u32 *)h->level; u32 *rsns = (u32 *)h->reason; u32 *ps = (u32 *)h->pos;
@@ -363,8 +313,8 @@ void kissat_init_fresh_variable(FullHdr *h, u32 fv) {
   mrk[fv] = (u8)0; ph[fv] = (i8)0;
   ptgt[fv] = (i8)0; pbst[fv] = (i8)0; wbst[fv] = (i8)1;
   lvl[fv] = 0u; rsns[fv] = 0xFFFFFFFFu; ps[fv] = 0xFFFFFFFFu; sc[fv] = 0ULL;
-  fl[fv] = FL_ACTIVE | FL_SUBSUME | FL_ELIM_C | FL_SWEEP |
-           FL_FACT_P | FL_FACT_N | FL_BONE0 | FL_BONE1 | FL_TRANS;
+  fl[fv] = FL_ACTIVE | FL_SUBSUME | FL_ELIM_C | FL_SWEEP;
+  kissat_mark_added_literal(h, fv << 1);
   u32 old_first = (u32)h->q_first;
   qp[fv] = 0xFFFFFFFFu;
   if ((u64)old_first < h->cur_vars) { qn[fv] = old_first; qp[old_first] = fv; }

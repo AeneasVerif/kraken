@@ -163,7 +163,6 @@ combining Step-13 Tier A/B (`kissat_analyze_reason => 480`, `f64u_round_pack => 
   , ("kissat_sweep_refine_signatures", 90)
   , ("kissat_sweep_randomize_phases", 110)
   , ("kissat_sweep_solve", 115)
-  , ("kissat_sweep_rearm", 155)
   , ("kissat_forward_scan_literal", 260)
   , ("kissat_get_ternary_clause", 68)
   , ("kissat_xor_gate_pattern", 86)

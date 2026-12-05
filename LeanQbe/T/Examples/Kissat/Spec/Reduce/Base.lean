@@ -71,37 +71,37 @@ abbrev SortRedsMem (hp : BitVec 64) (h : FullHdr) (ar rr sb : List (BitVec 32)) 
 
 /-! ## 2. Wide `ArrSet` Footprints & Option D Header Compatibility (`reduce` / `reduce_purge`) -/
 
-/-- Exact `21`-array transitive footprint of `kissat_reduce_purge`. -/
+/-- Exact `24`-array transitive footprint of `kissat_reduce_purge`. -/
 @[expose] def reducePurgeArrays : List ArrayFieldTag :=
   [.values, .flags, .level, .reason, .trail, .trail_pos, .frame_trail, .watch_vec, .arena,
-   .watch_stk, .phases, .phases_target, .phases_best, .heap, .pos, .q_stamp, .wsort, .score,
-   .last_learned, .delayed, .scratch_buf]
+   .watch_stk, .phases, .phases_target, .phases_best, .heap, .pos, .q_prev, .q_next, .q_stamp,
+   .wsort, .score, .glue_used, .last_learned, .delayed, .scratch_buf]
 
-/-- Exact `29`-array transitive footprint of `kissat_reduce` (adds `8` arrays used by sorting and
+/-- Exact `30`-array transitive footprint of `kissat_reduce` (adds `6` arrays used by sorting and
 optional variable compaction). -/
 @[expose] def reduceArrays : List ArrayFieldTag :=
   [.values, .flags, .level, .reason, .trail, .trail_pos, .frame_trail, .frame_dec, .watch_vec,
    .arena, .watch_stk, .phases, .phases_target, .phases_best, .walk_best, .heap, .pos, .q_prev,
-   .q_next, .q_stamp, .wsort, .work_stk1, .work_stk2, .score, .last_learned, .delayed, .red_refs,
-   .extend_stk, .scratch_buf]
+   .q_next, .q_stamp, .wsort, .work_stk1, .work_stk2, .score, .glue_used, .last_learned, .delayed,
+   .red_refs, .extend_stk, .scratch_buf]
 
-theorem reducePurgeArrays_length : reducePurgeArrays.length = 21 := by decide
+theorem reducePurgeArrays_length : reducePurgeArrays.length = 24 := by decide
 theorem reducePurgeArrays_nodup : reducePurgeArrays.Nodup := by decide
-theorem reduceArrays_length : reduceArrays.length = 29 := by decide
+theorem reduceArrays_length : reduceArrays.length = 30 := by decide
 theorem reduceArrays_nodup : reduceArrays.Nodup := by decide
 theorem reducePurgeArrays_subset : reducePurgeArrays ⊆ reduceArrays := by decide
 
 /-- Spatial footprint of `kissat_reduce_purge`: `FullHdr`, `2,304`-byte `M6HdrExt` prefix, and
-the `21` arrays in `reducePurgeArrays`. -/
+the `24` arrays in `reducePurgeArrays`. -/
 abbrev ReducePurgeMem (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
     (vs : ArrVals) : Mem 64 → Prop :=
   Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h reducePurgeArrays vs
 
-/-- Spatial footprint of `kissat_reduce`: `FullHdr`, `2,304`-byte `M6HdrExt` prefix, and the `29`
-arrays in `reduceArrays`. -/
+/-- Spatial footprint of `kissat_reduce`: `FullHdr`, `2,304`-byte `M6HdrExt` prefix, the `30`
+arrays in `reduceArrays`, and the `[h.arena - ub .. h.arena)` `swp_sched` region. -/
 abbrev ReduceMem (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
     (vs : ArrVals) : Mem 64 → Prop :=
-  Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h reduceArrays vs
+  Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h reduceArrays vs ⋆ swpSchedRegion h
 
 /-- Header-configuration compatibility across optional variable compaction: all `50` array
 pointers and capacity words remain identical, while `d.mv` may shrink (`h'.d.mv ≤ h.d.mv`) and
@@ -181,6 +181,11 @@ theorem ReduceCfgCompat.arrSet_eq {h h' : FullHdr} (hc : ReduceCfgCompat h h')
   apply List.map_congr_left
   intro a _
   simp only [arrAtom_eq_array, hc.ptr_eq a]
+
+theorem ReduceCfgCompat.swpSchedRegion_eq {h h' : FullHdr} (hc : ReduceCfgCompat h h') :
+    swpSchedRegion h' = swpSchedRegion h :=
+  swpSchedRegion_congr (congrArg FullHdrCfg.arena hc.cfg_eq)
+    (congrArg FullHdrCfg.max_vars hc.cfg_eq)
 
 /-! ## 3. Small-Footprint Arena, Watch & Sparse CDCL Invariants over `(FullHdr, ArrVals)` -/
 
@@ -358,14 +363,17 @@ structure ReducePurgeLengthsOk (h : FullHdr) (vs : ArrVals) : Prop where
   phases_best_len : vs.phases_best.length = h.max_vars.toNat
   heap_len_arr : vs.heap.length = h.max_vars.toNat
   pos_len : vs.pos.length = h.max_vars.toNat
+  q_prev_len : vs.q_prev.length = h.max_vars.toNat
+  q_next_len : vs.q_next.length = h.max_vars.toNat
   q_stamp_len : vs.q_stamp.length = h.max_vars.toNat
   wsort_len : vs.wsort.length = 2 * h.max_vars.toNat
   score_len : vs.score.length = h.max_vars.toNat
+  glue_used_len : vs.glue_used.length = 64
   last_learned_len : vs.last_learned.length = 16
   delayed_len_arr : vs.delayed.length = 3 * h.delayed_cap.toNat
   scratch_buf_len : vs.scratch_buf.length = h.scratch_cap.toNat
 
-/-- Capacity and array-length bounds for all `29` arrays owned by `kissat_reduce`. -/
+/-- Capacity and array-length bounds for all `30` arrays owned by `kissat_reduce`. -/
 structure ReduceLengthsOk (h : FullHdr) (vs : ArrVals) : Prop extends
     ReducePurgeLengthsOk h vs where
   red_cap_lt : h.red_cap.toNat < 2 * dimacsBound
@@ -375,8 +383,6 @@ structure ReduceLengthsOk (h : FullHdr) (vs : ArrVals) : Prop extends
   bva_cap_eq : h.bva_cap.toNat = h.max_vars.toNat - h.d.mv.toNat
   frame_dec_len : vs.frame_dec.length = h.max_vars.toNat + 1
   walk_best_len : vs.walk_best.length = h.max_vars.toNat
-  q_prev_len : vs.q_prev.length = h.max_vars.toNat
-  q_next_len : vs.q_next.length = h.max_vars.toNat
   work_stk1_len : vs.work_stk1.length = 2 * h.max_vars.toNat
   work_stk2_len : vs.work_stk2.length = 2 * h.max_vars.toNat
   red_refs_len : vs.red_refs.length = h.red_cap.toNat
@@ -401,14 +407,17 @@ structure ReduceSparseCoreInvW (F0 : CNF Nat) (F_cur : List (List Nat))
   vals_domain : ∀ l < 2 * h.cur_vars.toNat,
     vs.values[l]?.getD 0#8 = 0#8 ∨ vs.values[l]?.getD 0#8 = 1#8 ∨
       vs.values[l]?.getD 0#8 = 0xFF#8
-  vals_true_iff : ∀ l < 2 * h.cur_vars.toNat,
-    vs.values[l]?.getD 0#8 = 1#8 ↔
-      ∃ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat = l
-  vals_false_iff : ∀ l < 2 * h.cur_vars.toNat,
-    vs.values[l]?.getD 0#8 = 0xFF#8 ↔
-      ∃ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat = l ^^^ 1
-  lvl_le : ∀ i < h.trail_end.toNat,
-    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat
+  vals_neg_iff : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 0xFF#8 ↔ vs.values[l ^^^ 1]?.getD 0#8 = 1#8
+  trail_vals_true : ∀ i < h.trail_end.toNat,
+    vs.values[(vs.trail[i]?.getD 0#32).toNat]?.getD 0#8 = 1#8
+  vals_pos_on_trail : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    0 < (vs.level[l / 2]?.getD 0#32).toNat →
+    ∃ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat = l
+  vals_lvl_le : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat
   dec_earliest : ∀ i j, i < h.trail_end.toNat → j < h.trail_end.toNat →
     (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat =
       (vs.level[(vs.trail[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat →
@@ -418,14 +427,16 @@ structure ReduceSparseCoreInvW (F0 : CNF Nat) (F_cur : List (List Nat))
   levels_inhabited : ∀ L, 1 ≤ L → L ≤ h.cur_level.toNat →
     ∃ i < h.trail_end.toNat,
       (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = L
-  level0_sound : ∀ i < h.trail_end.toNat,
-    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 →
-    (cnfOfClauses F_cur).EntailsClause (cnfClause [(vs.trail[i]?.getD 0#32).toNat])
+  vals_level0_sound : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat = 0 →
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [l])
   trail_pos_inv : ∀ i < h.trail_end.toNat,
     (vs.trail_pos[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = i
-  level0_rsn_none : ∀ idx < h.trail_end.toNat,
-    (vs.level[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 →
-    vs.reason[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
+  vals_level0_rsn_none : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat = 0 →
+    vs.reason[l / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
   frame_trail_lt : ∀ L ≤ h.cur_level.toNat,
     (vs.frame_trail[L]?.getD 0#32).toNat ≤ h.trail_end.toNat
   frame_trail_mono : ∀ L1 L2, L1 ≤ L2 → L2 ≤ h.cur_level.toNat →
@@ -441,18 +452,41 @@ structure ReduceSparseCoreInvW (F0 : CNF Nat) (F_cur : List (List Nat))
         let ot := (rsn &&& 0x7FFFFFFF#32).toNat
         ot < 2 * h.cur_vars.toNat ∧
         (cnfOfClauses F_cur).EntailsClause (cnfClause [p, ot]) ∧
-        ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
-          (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
+        (((vs.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs.values[ot]?.getD 0#8 = 0xFF#8) ∨
+          ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
+            (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat)
       else
         rsn.toNat ∈ arenaClauseRefs h vs.arena ∧ arenaClauseGarb vs.arena rsn.toNat = false ∧
         ∀ q ∈ arenaClauseLits vs.arena rsn.toNat,
-          q = p ∨ ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
+          q = p ∨
+          ((vs.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs.values[q]?.getD 0#8 = 0xFF#8) ∨
+          ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
             (vs.level[q / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
   reason_lit_mem : ∀ idx < h.trail_end.toNat,
     let p := (vs.trail[idx]?.getD 0#32).toNat
     let rsn := vs.reason[p / 2]?.getD 0xFFFFFFFF#32
     rsn ≠ 0xFFFFFFFF#32 → (rsn &&& 0x80000000#32) = 0#32 →
       p ∈ arenaClauseLits vs.arena rsn.toNat
+
+theorem ReduceSparseCoreInvW.lvl_le {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : ReduceSparseCoreInvW F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat) :
+    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat :=
+  hw.vals_lvl_le _ (hw.trail_lits_lt i hi) (hw.trail_vals_true i hi)
+
+theorem ReduceSparseCoreInvW.level0_sound {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : ReduceSparseCoreInvW F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat)
+    (hl0 : (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0) :
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [(vs.trail[i]?.getD 0#32).toNat]) :=
+  hw.vals_level0_sound _ (hw.trail_lits_lt i hi) (hw.trail_vals_true i hi) hl0
+
+theorem ReduceSparseCoreInvW.level0_rsn_none {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : ReduceSparseCoreInvW F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat)
+    (hl0 : (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0) :
+    vs.reason[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 :=
+  hw.vals_level0_rsn_none _ (hw.trail_lits_lt i hi) (hw.trail_vals_true i hi) hl0
 
 /-- Complete witnessed sparse invariant for `kissat_reduce_purge`. -/
 structure ReducePurgeInvW (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)

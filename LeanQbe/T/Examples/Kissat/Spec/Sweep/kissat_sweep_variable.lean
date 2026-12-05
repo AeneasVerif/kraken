@@ -22,7 +22,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Kitten
 
-/-- Small-footprint `ArrSet` (`29` arrays) specification of
+/-- Small-footprint `ArrSet` (`31` arrays) specification of
 `kissat_sweep_variable(h, root_v, tick_lim)`: sweeps a single root variable `root_v`, restoring
 `SweepTmkZero` and preserving `SweepDenseInvW`, `CongReprInv`, and `KittenHwmClean`. -/
 @[expose] def sweepVarSpec : Spec [i64, i32, i64] [i64] :=
@@ -41,7 +41,9 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
         arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
         SweepTmkZero h'.cur_vars.toNat vs'.tarjan_mark →
         CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
-        (∀ i < 64, i ≠ swpGuHwm → vs'.glue_used[i]? = vs.glue_used[i]?) →
+        (∀ i < 64, i ≠ 0 → i ≠ 1 → i ≠ 2 → i ≠ 3 → i ≠ 4 → i ≠ 5 →
+          i ≠ 24 → i ≠ 25 → i ≠ swpGuHwm → i ≠ swpGuImported →
+          vs'.glue_used[i]? = vs.glue_used[i]?) →
         KittenHwmClean (kittenLayoutOfCap h'.scratch_cap.toNat)
           (vs'.glue_used[swpGuHwm]?.getD 0#32)
           (kittenStateOfScratch (kittenLayoutOfCap h'.scratch_cap.toNat) vs'.scratch_buf) →

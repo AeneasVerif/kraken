@@ -253,19 +253,25 @@ private theorem mem_take_iff_ex_toNat {trl : List (BitVec 32)} {n : Nat}
     rw [List.getElem_take]; apply BitVec.eq_of_toNat_eq
     rw [list_getD_eq_getElem hil] at heq; exact heq
 
-private theorem btKept_vals_iff {h : FullHdr} {vals vals' : List (BitVec 8)}
-    {lvl trl trl' tpos ftrl : List (BitVec 32)} {target_lvl : Nat}
+private theorem btKept_vals_props {h : FullHdr} {vals vals' : List (BitVec 8)}
+    {lvl lvl' trl trl' tpos ftrl : List (BitVec 32)} {target_lvl : Nat}
     {te' : BitVec 64}
     (inv : BacktrackTrailInv h vals lvl trl tpos ftrl) (hlt : target_lvl < h.cur_level.toNat)
     (hcv_lt : h.cur_vars.toNat < 2 ^ 31)
     (htrl_len : h.trail_end.toNat ≤ trl.length) (htrl'_len : te'.toNat ≤ trl'.length)
     (htake_eq : List.take te'.toNat trl' = btKeptList target_lvl h.trail_end.toNat lvl trl ftrl)
     (hvals_eq : ∀ l < 2 * h.cur_vars.toNat, vals'[l]?.getD 0#8 =
-      if (lvl[l / 2]?.getD 0#32).toNat ≤ target_lvl then vals[l]?.getD 0#8 else 0#8) :
-    (∀ l < 2 * h.cur_vars.toNat, vals'[l]?.getD 0#8 = 1#8 ↔
+      if (lvl[l / 2]?.getD 0#32).toNat ≤ target_lvl then vals[l]?.getD 0#8 else 0#8)
+    (hlvl_kept : ∀ v < h.cur_vars.toNat,
+      (lvl[v]?.getD 0#32).toNat ≤ target_lvl → lvl'[v]?.getD 0#32 = lvl[v]?.getD 0#32) :
+    (∀ l < 2 * h.cur_vars.toNat,
+      vals'[l]?.getD 0#8 = 0xFF#8 ↔ vals'[l ^^^ 1]?.getD 0#8 = 1#8) ∧
+    (∀ i < te'.toNat, vals'[(trl'[i]?.getD 0#32).toNat]?.getD 0#8 = 1#8) ∧
+    (∀ l < 2 * h.cur_vars.toNat, vals'[l]?.getD 0#8 = 1#8 →
+      0 < (lvl'[l / 2]?.getD 0#32).toNat →
       ∃ i < te'.toNat, (trl'[i]?.getD 0#32).toNat = l) ∧
-    (∀ l < 2 * h.cur_vars.toNat, vals'[l]?.getD 0#8 = 0xFF#8 ↔
-      ∃ i < te'.toNat, (trl'[i]?.getD 0#32).toNat = l ^^^ 1) := by
+    (∀ l < 2 * h.cur_vars.toNat, vals'[l]?.getD 0#8 = 1#8 →
+      (lvl'[l / 2]?.getD 0#32).toNat ≤ target_lvl) := by
   have hfilt := btKeptList_eq_filter inv hlt htrl_len
   have htake_filt : List.take te'.toNat trl' =
       List.filter (fun lit => decide ((lvl[lit.toNat / 2]?.getD 0#32).toNat ≤ target_lvl))
@@ -278,21 +284,45 @@ private theorem btKept_vals_iff {h : FullHdr} {vals vals' : List (BitVec 8)}
     intro l hl
     rw [← hofnat_lt l hl, ← mem_take_iff_ex_toNat htrl'_len, htake_filt, List.mem_filter,
       mem_take_iff_ex_toNat htrl_len, hofnat_lt l hl, decide_eq_true_eq, and_comm]
-  constructor
-  · intro l hl
-    rw [hvals_eq l hl, hmem_filt l hl]
-    split
-    · rename_i hlv; rw [inv.vals_true_iff l hl]; simp [hlv]
-    · rename_i hlv; constructor <;> simp [hlv]
+  refine ⟨?_, ?_, ?_, ?_⟩
   · intro l hl
     have hl1 : l ^^^ 1 < 2 * h.cur_vars.toNat := nat_xor1_lt hl
-    rw [hvals_eq l hl, hmem_filt (l ^^^ 1) hl1, nat_xor1_div2]
+    rw [hvals_eq l hl, hvals_eq (l ^^^ 1) hl1, nat_xor1_div2]
     split
-    · rename_i hlv; rw [inv.vals_false_iff l hl]; simp [hlv]
-    · rename_i hlv; constructor <;> simp [hlv]
+    · exact inv.vals_neg_iff l hl
+    · constructor <;> simp
+  · intro i hi
+    have hmem : trl'[i]?.getD 0#32 ∈ List.take te'.toNat trl' := by
+      rw [list_getD_eq_getElem (Nat.lt_of_lt_of_le hi htrl'_len)]
+      exact List.mem_iff_getElem.mpr
+        ⟨i, by rw [List.length_take, Nat.min_eq_left htrl'_len]; exact hi,
+          by simp [List.getElem_take]⟩
+    rw [htake_filt, List.mem_filter, decide_eq_true_eq, mem_take_iff_ex_toNat htrl_len] at hmem
+    obtain ⟨⟨j, hj, heq⟩, hlv⟩ := hmem
+    have hlt' : (trl'[i]?.getD 0#32).toNat < 2 * h.cur_vars.toNat := by
+      rw [← heq]; exact inv.trail_lits_lt j hj
+    rw [hvals_eq _ hlt', ← heq]
+    have hlv' : (lvl[(trl[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ target_lvl := by
+      rw [heq]; exact hlv
+    simp only [hlv', ↓reduceIte]
+    exact inv.trail_vals_true j hj
+  · intro l hl h1 hpos
+    rw [hvals_eq l hl] at h1
+    split at h1
+    · rename_i hlv
+      have hk := hlvl_kept (l / 2) (by omega) hlv
+      rw [hk] at hpos
+      exact (hmem_filt l hl).mpr ⟨hlv, inv.vals_pos_on_trail l hl h1 hpos⟩
+    · cases h1
+  · intro l hl h1
+    rw [hvals_eq l hl] at h1
+    split at h1
+    · rename_i hlv
+      rw [hlvl_kept (l / 2) (by omega) hlv]; exact hlv
+    · cases h1
 
 /-- Reconstructs `BacktrackTrailInv` on the post-backtrack state from the `btKeptList`
-equalities and pointwise `vals`/`lvl`/`trail_pos` equations. -/
+equalites and pointwise `vals`/`lvl`/`trail_pos` equations. -/
 public theorem btKept_preserves_BacktrackTrailInv {h h' : FullHdr}
     {vals vals' : List (BitVec 8)} {lvl lvl' trl trl' tpos tpos' ftrl : List (BitVec 32)}
     {target_lvl : Nat}
@@ -306,6 +336,8 @@ public theorem btKept_preserves_BacktrackTrailInv {h h' : FullHdr}
       ((btKeptList target_lvl h.trail_end.toNat lvl trl ftrl)[i]?.getD 0#32).toNat)
     (hvals_eq : ∀ l < 2 * h.cur_vars.toNat, vals'[l]?.getD 0#8 =
       if (lvl[l / 2]?.getD 0#32).toNat ≤ target_lvl then vals[l]?.getD 0#8 else 0#8)
+    (hlvl_kept : ∀ v < h.cur_vars.toNat,
+      (lvl[v]?.getD 0#32).toNat ≤ target_lvl → lvl'[v]?.getD 0#32 = lvl[v]?.getD 0#32)
     (hlvl_eq : ∀ i < h.trail_end.toNat, let v := (trl[i]?.getD 0#32).toNat / 2
       lvl'[v]?.getD 0#32 =
         if (lvl[v]?.getD 0#32).toNat ≤ target_lvl then lvl[v]?.getD 0#32 else 0#32)
@@ -317,7 +349,8 @@ public theorem btKept_preserves_BacktrackTrailInv {h h' : FullHdr}
     take_eq_of_toNat_eq hte_eq.symm htrl'_len htrl_eq
   have hfilt := btKeptList_eq_filter inv hlt htrl_len
   have htake_filt := htake_eq.trans hfilt
-  have hviff := btKept_vals_iff inv hlt hcv_lt htrl_len htrl'_len htake_eq hvals_eq
+  obtain ⟨hv_neg, htr_vals, hpos_tr, hvl_le⟩ :=
+    btKept_vals_props inv hlt hcv_lt htrl_len htrl'_len htake_eq hvals_eq hlvl_kept
   have hq_len : (ftrl[target_lvl + 1]?.getD 0#32).toNat ≤ h'.trail_end.toNat := by
     have hltf := inv.frame_trail_lt (target_lvl + 1) (by omega)
     have hle : (List.take (min (ftrl[target_lvl + 1]?.getD 0#32).toNat h.trail_end.toNat)
@@ -330,9 +363,10 @@ public theorem btKept_preserves_BacktrackTrailInv {h h' : FullHdr}
     { trail_lits_lt := ?_
       trail_vars_nodup := ?_
       vals_domain := ?_
-      vals_true_iff := fun l hl => by rw [hcv'] at hl; exact hviff.1 l hl
-      vals_false_iff := fun l hl => by rw [hcv'] at hl; exact hviff.2 l hl
-      lvl_le := ?_
+      vals_neg_iff := fun l hl => by rw [hcv'] at hl; exact hv_neg l hl
+      trail_vals_true := htr_vals
+      vals_pos_on_trail := fun l hl h1 hpos => by rw [hcv'] at hl; exact hpos_tr l hl h1 hpos
+      vals_lvl_le := fun l hl h1 => by rw [hcv'] at hl; rw [hcl']; exact hvl_le l hl h1
       trail_pos_inv := htp_inv
       frame_trail_lt := fun k hk =>
         Nat.le_trans (inv.frame_trail_mono k (target_lvl + 1) (by omega) (by omega)) hq_len
@@ -355,18 +389,6 @@ public theorem btKept_preserves_BacktrackTrailInv {h h' : FullHdr}
     split
     · exact inv.vals_domain l hl
     · exact Or.inl rfl
-  · intro i hi
-    have hmem : trl'[i]?.getD 0#32 ∈ List.take h'.trail_end.toNat trl' := by
-      rw [list_getD_eq_getElem (Nat.lt_of_lt_of_le hi htrl'_len)]
-      exact List.mem_iff_getElem.mpr
-        ⟨i, by rw [List.length_take, Nat.min_eq_left htrl'_len]; exact hi,
-          by simp [List.getElem_take]⟩
-    rw [htake_filt, List.mem_filter, decide_eq_true_eq, mem_take_iff_ex_toNat htrl_len] at hmem
-    obtain ⟨⟨j, hj, heq⟩, hlv⟩ := hmem
-    have h1 := hlvl_eq j hj; dsimp only at h1
-    rw [heq] at h1
-    simp only [hlv, ↓reduceIte] at h1
-    rw [h1, hcl']; exact hlv
   · intro k hk1 hk i hi
     have hm := inv.frame_trail_mono k (target_lvl + 1) (by omega) (by omega)
     have hltf := inv.frame_trail_lt (target_lvl + 1) (by omega)
@@ -443,6 +465,8 @@ public theorem btVals_compose {h0 : FullHdr} {vals0 vals1 vals2 : List (BitVec 8
     (hlt : target_lvl < back)
     (h1_vals : ∀ l < 2 * h0.cur_vars.toNat, vals1[l]?.getD 0#8 =
       if (lvl0[l / 2]?.getD 0#32).toNat ≤ back then vals0[l]?.getD 0#8 else 0#8)
+    (h1_lvl_kept : ∀ v < h0.cur_vars.toNat,
+      (lvl0[v]?.getD 0#32).toNat ≤ back → lvl1[v]?.getD 0#32 = lvl0[v]?.getD 0#32)
     (h1_lvl : ∀ i < h0.trail_end.toNat, let v := (trl0[i]?.getD 0#32).toNat / 2
       lvl1[v]?.getD 0#32 =
         if (lvl0[v]?.getD 0#32).toNat ≤ back then lvl0[v]?.getD 0#32 else 0#32)
@@ -457,26 +481,20 @@ public theorem btVals_compose {h0 : FullHdr} {vals0 vals1 vals2 : List (BitVec 8
   by_cases h0t : (lvl0[l / 2]?.getD 0#32).toNat ≤ target_lvl
   · have h0b : (lvl0[l / 2]?.getD 0#32).toNat ≤ back := by omega
     simp only [h0t, h0b, ↓reduceIte]
-    rcases inv0.vals_domain l hl with hz | h1 | hff
-    · rw [hz, hzero]
-    · obtain ⟨i, hi, heq⟩ := (inv0.vals_true_iff l hl).mp h1
-      have hlv := h1_lvl i hi; dsimp only at hlv
-      simp only [heq, h0b, ↓reduceIte] at hlv
-      simp [hlv, h0t]
-    · obtain ⟨i, hi, heq⟩ := (inv0.vals_false_iff l hl).mp hff
-      have hlv := h1_lvl i hi; dsimp only at hlv
-      simp only [heq, nat_xor1_div2, h0b, ↓reduceIte] at hlv
-      simp [hlv, h0t]
+    rw [h1_lvl_kept (l / 2) (by omega) h0b]
+    simp [h0t]
   · simp only [h0t, ↓reduceIte]
     by_cases h0b : (lvl0[l / 2]?.getD 0#32).toNat ≤ back
     · simp only [h0b, ↓reduceIte]
       rcases inv0.vals_domain l hl with hz | h1 | hff
       · rw [hz, hzero]
-      · obtain ⟨i, hi, heq⟩ := (inv0.vals_true_iff l hl).mp h1
+      · obtain ⟨i, hi, heq⟩ := inv0.vals_pos_on_trail l hl h1 (by omega)
         have hlv := h1_lvl i hi; dsimp only at hlv
         simp only [heq, h0b, ↓reduceIte] at hlv
         simp [hlv, h0t]
-      · obtain ⟨i, hi, heq⟩ := (inv0.vals_false_iff l hl).mp hff
+      · have h1 := (inv0.vals_neg_iff l hl).mp hff
+        obtain ⟨i, hi, heq⟩ := inv0.vals_pos_on_trail (l ^^^ 1) (nat_xor1_lt hl) h1
+          (by rw [nat_xor1_div2]; omega)
         have hlv := h1_lvl i hi; dsimp only at hlv
         simp only [heq, nat_xor1_div2, h0b, ↓reduceIte] at hlv
         simp [hlv, h0t]

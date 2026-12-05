@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_allocate_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
 
@@ -48,10 +49,12 @@ open LeanQbe.T.Examples.Kissat.Spec.Clause
     FullHdr :=
   (h.set_wlen wlen').set_wusable wu'
 
-/-- Canonical header update for `kissat_assign_at_level`. -/
+/-- Canonical header update for `kissat_assign_at_level(..., 0u)`. -/
 @[expose] public noncomputable def assignLvlHdr (h : FullHdr)
-    (unass' unfl' : BitVec 64) : FullHdr :=
-  ((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed unfl'
+    (unass' unfl' qsi' qss' qf' ql' hl' : BitVec 64) : FullHdr :=
+  (((((((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed
+    unfl').set_q_search_idx qsi').set_q_search_stamp qss').set_q_first qf').set_q_last
+    ql').set_heap_len hl'
 
 /-- Canonical header update for `kissat_backtrack(h, 0)`. -/
 @[expose] public noncomputable def backtrackHdr (h : FullHdr)
@@ -377,9 +380,9 @@ public theorem hasBinSpecWith_of_spec {as : List ArrayFieldTag}
     hmv, hwc, hcv, hwl, hlen .watch_vec (hsub (by decide)), hlen .watch_stk (hsub (by decide)),
     hlay, hmw, by simpa only [hasBinArrs, sep_assoc] using hm, hQ⟩
 
-/-! ## 6. `kissat_assign_at_level` (`7` Arrays, Level-0 Branch) -/
+/-! ## 6. `kissat_assign_at_level` (`13` Arrays, Level-0 Branch with Deactivation) -/
 
-/-- Canonical `7`-array small-footprint contract for level-0 `kissat_assign_at_level`. -/
+/-- Canonical `13`-array small-footprint contract for level-0 `kissat_assign_at_level`. -/
 @[expose] public def assignAtLevelSpec : Spec [i64, i32, i32, i32] [] :=
   fun (hp, lit, _rsn, alvl, ()) m Q _ =>
     ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
@@ -388,18 +391,21 @@ public theorem hasBinSpecWith_of_spec {as : List ArrayFieldTag}
       vs.values[lit.toNat]?.getD 0#8 = 0#8 ∧ alvl = 0#32 ∧
       ArrLensOk h assignLvlArrs vs ∧
       (Eq (h.At hp) ⋆ ArrSet h assignLvlArrs vs ⋆ R) m ∧
-      ∀ (flags' : List (BitVec 32)) (phases' : List (BitVec 8))
-        (unass' unfl' : BitVec 64) (m' : Mem 64),
+      ∀ (flags' qprev' qnext' heap' pos' : List (BitVec 32)) (phases' : List (BitVec 8))
+        (unass' unfl' qsi' qss' qf' ql' hl' : BitVec 64) (m' : Mem 64),
         flags'.length = h.max_vars.toNat → phases'.length = h.max_vars.toNat →
-        (Eq ((assignLvlHdr h unass' unfl').At hp) ⋆
-          ArrSet (assignLvlHdr h unass' unfl') assignLvlArrs
+        qprev'.length = h.max_vars.toNat → qnext'.length = h.max_vars.toNat →
+        heap'.length = h.max_vars.toNat → pos'.length = h.max_vars.toNat →
+        (Eq ((assignLvlHdr h unass' unfl' qsi' qss' qf' ql' hl').At hp) ⋆
+          ArrSet (assignLvlHdr h unass' unfl' qsi' qss' qf' ql' hl') assignLvlArrs
             { vs with
               values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
               flags := flags', level := vs.level.set (lit.toNat / 2) 0#32
               reason := vs.reason.set (lit.toNat / 2) 0xFFFFFFFF#32
               trail := vs.trail.set h.trail_end.toNat lit
               trail_pos := vs.trail_pos.set (lit.toNat / 2) (BitVec.ofNat 32 h.trail_end.toNat)
-              phases := phases' } ⋆ R) m' →
+              phases := phases', q_prev := qprev', q_next := qnext',
+              heap := heap', pos := pos' } ⋆ R) m' →
         Q () m'
 
 public theorem assignAtLevelSpec_xfree : Spec.XFree assignAtLevelSpec := by xfree
@@ -415,18 +421,22 @@ public theorem assignAtLevelSpec_xfree : Spec.XFree assignAtLevelSpec := by xfre
       vs.values[lit.toNat]?.getD 0#8 = 0#8 ∧ alvl = 0#32 ∧
       ArrLensOk h as vs ∧ W h ∧
       (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ F hp h ⋆ R) m ∧
-      ∀ (flags' : List (BitVec 32)) (phases' : List (BitVec 8))
-        (unass' unfl' : BitVec 64) (m' : Mem 64),
+      ∀ (flags' qprev' qnext' heap' pos' : List (BitVec 32)) (phases' : List (BitVec 8))
+        (unass' unfl' qsi' qss' qf' ql' hl' : BitVec 64) (m' : Mem 64),
         flags'.length = h.max_vars.toNat → phases'.length = h.max_vars.toNat →
-        (Eq ((assignLvlHdr h unass' unfl').At hp) ⋆
-          ArrSet (assignLvlHdr h unass' unfl') as
+        qprev'.length = h.max_vars.toNat → qnext'.length = h.max_vars.toNat →
+        heap'.length = h.max_vars.toNat → pos'.length = h.max_vars.toNat →
+        (Eq ((assignLvlHdr h unass' unfl' qsi' qss' qf' ql' hl').At hp) ⋆
+          ArrSet (assignLvlHdr h unass' unfl' qsi' qss' qf' ql' hl') as
             { vs with
               values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
               flags := flags', level := vs.level.set (lit.toNat / 2) 0#32
               reason := vs.reason.set (lit.toNat / 2) 0xFFFFFFFF#32
               trail := vs.trail.set h.trail_end.toNat lit
               trail_pos := vs.trail_pos.set (lit.toNat / 2) (BitVec.ofNat 32 h.trail_end.toNat)
-              phases := phases' } ⋆ F hp (assignLvlHdr h unass' unfl') ⋆ R) m' →
+              phases := phases', q_prev := qprev', q_next := qnext',
+              heap := heap', pos := pos' } ⋆
+          F hp (assignLvlHdr h unass' unfl' qsi' qss' qf' ql' hl') ⋆ R) m' →
         Q () m'
 
 public theorem assignAtLevelSpecWith_of_spec {as : List ArrayFieldTag}
@@ -439,9 +449,10 @@ public theorem assignAtLevelSpecWith_of_spec {as : List ArrayFieldTag}
   refine ⟨h, vs, ArrSet h (as.filter (· ∉ assignLvlArrs)) vs ⋆ R,
     hmv, hcv, hte, hlt, hz, hal, fun a ha => hlen a (hsub ha),
     by simpa only [sep_assoc] using hm, ?_⟩
-  intro flags' phases' unass' unfl' m' hfl hph hm'
+  intro flags' qprev' qnext' heap' pos' phases' unass' unfl' qsi' qss' qf' ql' hl' m'
+    hfl hph hqp hqn hhp hps hm'
   let v := lit.toNat / 2
-  let h' := assignLvlHdr h unass' unfl'
+  let h' := assignLvlHdr h unass' unfl' qsi' qss' qf' ql' hl'
   let vs' : ArrVals :=
     { vs with
       values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
@@ -449,18 +460,77 @@ public theorem assignAtLevelSpecWith_of_spec {as : List ArrayFieldTag}
       reason := vs.reason.set v 0xFFFFFFFF#32
       trail := vs.trail.set h.trail_end.toNat lit
       trail_pos := vs.trail_pos.set v (BitVec.ofNat 32 h.trail_end.toNat)
-      phases := phases' }
+      phases := phases', q_prev := qprev', q_next := qnext', heap := heap', pos := pos' }
   have hcfg : h.CfgEq h' := rfl
   have hrest : ArrSet h' (as.filter (· ∉ assignLvlArrs)) vs' =
       ArrSet h (as.filter (· ∉ assignLvlArrs)) vs := by
     rw [unowned_arrSet_eq (vs := vs)
       (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha),
       ← ArrSet.congr_hdr hcfg]
-  refine hQ flags' phases' unass' unfl' m' hfl hph ?_
+  refine hQ flags' qprev' qnext' heap' pos' phases' unass' unfl' qsi' qss' qf' ql' hl' m'
+    hfl hph hqp hqn hhp hps ?_
   rw [ArrSet.carve (h := h') (as := as) (vs := vs') assignLvlArrs hsub hnd assignLvlArrs_nodup,
     hrest]
   simp only [clauseEmpFrame, sep_emp, sep_assoc]
   simpa only [h', vs', v, sep_assoc] using hm'
+
+/-! ## 6b. `kissat_mark_added_literal` Framed Helper (`Spec.Limits.markAddedLiteralSpec`) -/
+
+/-- Framed `ArrSet`-indexed contract for `kissat_mark_added_literal(h, lit)`. -/
+@[expose] public def markAddedLitSpecWith (as : List ArrayFieldTag)
+    (F : BitVec 64 → FullHdr → Mem 64 → Prop)
+    (W : FullHdr → Prop := fun _ => True) : Spec [i64, i32] [] :=
+  fun (hp, lit, ()) m Q _ =>
+    ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
+      h.max_vars.toNat < 2 * dimacsBound ∧ h.cur_vars.toNat ≤ h.max_vars.toNat ∧
+      ArrLensOk h as vs ∧ W h ∧
+      (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ F hp h ⋆ R) m ∧
+      if h.cur_vars.toNat ≤ lit.toNat / 2 then
+        Q () m
+      else
+        ∀ m',
+          let v := lit.toNat / 2
+          let fv := vs.flags[v]?.getD 0#32
+          let fbit := if (lit &&& 1#32) ≠ 0#32 then 64#32 else 32#32
+          let fl' := vs.flags.set v (fv ||| 8#32 ||| fbit)
+          let gu' := if (fv &&& fbit) = 0#32 then
+              Spec.Limits.extSet64List vs.glue_used 24 (Spec.Limits.extGet64Val vs.glue_used 24 + 1#64)
+            else vs.glue_used
+          (Eq (h.At hp) ⋆
+            ArrSet h as ((vs.set .flags fl').set .glue_used gu') ⋆ F hp h ⋆ R) m' →
+          Q () m'
+
+public theorem markAddedLitSpecWith_of_spec {as : List ArrayFieldTag}
+    (hnd : as.Nodup) (hsub : markLitArrs ⊆ as) :
+    (markAddedLitSpecWith as clauseEmpFrame).Le Spec.Limits.markAddedLiteralSpec := by
+  rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨h, vs, R, hmv, hcv, hlen, _, hm, hQ⟩
+  rw [ArrSet.carve (h := h) (as := as) (vs := vs) markLitArrs hsub hnd markLitArrs_nodup] at hm
+  simp only [markLitArrs, ArrSet.cons, ArrSet.nil, arrAtom, clauseEmpFrame,
+    sep_emp, sep_assoc] at hm
+  have hcv32 : h.cur_vars.toNat < 2 ^ 32 := by unfold dimacsBound at hmv; omega
+  have hfl_len' : vs.flags.length = h.max_vars.toNat := hlen .flags (hsub (by decide))
+  have hfl_len : h.cur_vars.toNat ≤ vs.flags.length := by omega
+  have hgu_len : vs.glue_used.length = 64 := hlen .glue_used (hsub (by decide))
+  refine ⟨h, vs.flags, vs.glue_used, ArrSet h (as.filter (· ∉ markLitArrs)) vs ⋆ R,
+    hcv32, hfl_len, hgu_len, by simpa only [markLitArrs, sep_assoc] using hm, ?_⟩
+  by_cases hge : h.cur_vars.toNat ≤ lit.toNat / 2
+  · simp only [hge, ↓reduceIte] at hQ ⊢; exact hQ
+  · simp only [hge, ↓reduceIte] at hQ ⊢
+    intro m' hm'
+    refine hQ m' ?_
+    let v := lit.toNat / 2
+    let fv := vs.flags[v]?.getD 0#32
+    let fbit := if (lit &&& 1#32) ≠ 0#32 then 64#32 else 32#32
+    let fl' := vs.flags.set v (fv ||| 8#32 ||| fbit)
+    let gu' := if (fv &&& fbit) = 0#32 then
+        Spec.Limits.extSet64List vs.glue_used 24 (Spec.Limits.extGet64Val vs.glue_used 24 + 1#64)
+      else vs.glue_used
+    let vs' := (vs.set .flags fl').set .glue_used gu'
+    rw [ArrSet.carve (h := h) (as := as) (vs := vs') markLitArrs hsub hnd markLitArrs_nodup]
+    rw [unowned_arrSet_eq (vs := vs)
+      (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha)]
+    simp only [markLitArrs, ArrSet.cons, ArrSet.nil, arrAtom, clauseEmpFrame, sep_emp, sep_assoc]
+    simpa only [vs', fl', gu', v, fv, fbit, ArrVals.set, markLitArrs, sep_assoc] using hm'
 
 /-! ## 7. `kissat_backtrack` (`13` Arrays, Level-0 Target) -/
 

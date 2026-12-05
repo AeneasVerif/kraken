@@ -390,25 +390,18 @@ public theorem arenaWatchLargePairs_append_watch {F_cur : List (List Nat)} {cv a
 
 /-! ## 4. `CoreWitnessInv` & `ArrSet` Helpers -/
 
-public theorem coreWitnessInv_vals_zero_iff {F0 : CNF Nat} {F_cur : List (List Nat)}
+public theorem coreWitnessInv_trail_var_ne_of_vals_zero {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
-    {l : Nat} (hl : l < 2 * h.cur_vars.toNat) :
-    vs.values[l]?.getD 0#8 = 0#8 ↔
-      ∀ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat / 2 ≠ l / 2 := by
-  constructor
-  · intro hz i hi heq
-    rcases (litVar_eq_iff _ _).mp heq with heq1 | heq2
-    · have ht := (hw.vals_true_iff l hl).mpr ⟨i, hi, heq1⟩
-      rw [hz] at ht; cases ht
-    · have hf := (hw.vals_false_iff l hl).mpr ⟨i, hi, heq2⟩
-      rw [hz] at hf; cases hf
-  · intro hmiss
-    rcases hw.vals_domain l hl with hz | ht | hf
-    · exact hz
-    · obtain ⟨i, hi, he⟩ := (hw.vals_true_iff l hl).mp ht
-      exact absurd (by rw [he]) (hmiss i hi)
-    · obtain ⟨i, hi, he⟩ := (hw.vals_false_iff l hl).mp hf
-      exact absurd (by rw [he, tr_xor1_div2]) (hmiss i hi)
+    {l : Nat} (hl : l < 2 * h.cur_vars.toNat) (hz : vs.values[l]?.getD 0#8 = 0#8) :
+    ∀ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat / 2 ≠ l / 2 := by
+  intro i hi heq
+  rcases (litVar_eq_iff _ _).mp heq with heq1 | heq2
+  · have ht := hw.trail_vals_true i hi
+    rw [heq1, hz] at ht; cases ht
+  · have ht := hw.trail_vals_true i hi
+    rw [heq2] at ht
+    have hff := (hw.vals_neg_iff l hl).mpr ht
+    rw [hz] at hff; cases hff
 
 public theorem coreWitnessInv_trail_end_lt_of_unassigned {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
@@ -417,7 +410,7 @@ public theorem coreWitnessInv_trail_end_lt_of_unassigned {F0 : CNF Nat} {F_cur :
   refine inj_lt_of_missing (fun i => (vs.trail[i]?.getD 0#32).toNat / 2)
     hw.trail_vars_nodup (fun i hi => by have := hw.trail_lits_lt i hi; omega)
     (by omega : l / 2 < h.cur_vars.toNat) ?_
-  exact (coreWitnessInv_vals_zero_iff hw hl).mp hz
+  exact coreWitnessInv_trail_var_ne_of_vals_zero hw hl hz
 
 public theorem coreWitnessInv_congr_hdr {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
@@ -434,14 +427,15 @@ public theorem coreWitnessInv_congr_hdr {F0 : CNF Nat} {F_cur : List (List Nat)}
     trail_lits_lt := hte.symm ▸ hcv.symm ▸ hw.trail_lits_lt
     trail_vars_nodup := hte.symm ▸ hw.trail_vars_nodup
     vals_domain := hcv.symm ▸ hw.vals_domain
-    vals_true_iff := hcv.symm ▸ hte.symm ▸ hw.vals_true_iff
-    vals_false_iff := hcv.symm ▸ hte.symm ▸ hw.vals_false_iff
-    lvl_le := hte.symm ▸ hcl.symm ▸ hw.lvl_le
+    vals_neg_iff := hcv.symm ▸ hw.vals_neg_iff
+    trail_vals_true := hte.symm ▸ hw.trail_vals_true
+    vals_pos_on_trail := hcv.symm ▸ hte.symm ▸ hw.vals_pos_on_trail
+    vals_lvl_le := hcv.symm ▸ hcl.symm ▸ hw.vals_lvl_le
     dec_earliest := hte.symm ▸ hw.dec_earliest
     levels_inhabited := hcl.symm ▸ hte.symm ▸ hw.levels_inhabited
-    level0_sound := hte.symm ▸ hw.level0_sound
+    vals_level0_sound := hcv.symm ▸ hw.vals_level0_sound
     trail_pos_inv := hte.symm ▸ hw.trail_pos_inv
-    level0_rsn_none := hte.symm ▸ hw.level0_rsn_none
+    vals_level0_rsn_none := hcv.symm ▸ hw.vals_level0_rsn_none
     frame_trail_lt := hcl.symm ▸ hte.symm ▸ hw.frame_trail_lt
     frame_trail_mono := hcl.symm ▸ hw.frame_trail_mono
     frame_trail_before_lt := by
@@ -476,18 +470,19 @@ public theorem coreWitnessInv_congr_arrs {F0 : CNF Nat} {F_cur : List (List Nat)
     trail_lits_lt := htr.symm ▸ hw.trail_lits_lt
     trail_vars_nodup := htr.symm ▸ hw.trail_vars_nodup
     vals_domain := hva.symm ▸ hw.vals_domain
-    vals_true_iff := hva.symm ▸ htr.symm ▸ hw.vals_true_iff
-    vals_false_iff := hva.symm ▸ htr.symm ▸ hw.vals_false_iff
-    lvl_le := hlv.symm ▸ htr.symm ▸ hw.lvl_le
+    vals_neg_iff := hva.symm ▸ hw.vals_neg_iff
+    trail_vals_true := hva.symm ▸ htr.symm ▸ hw.trail_vals_true
+    vals_pos_on_trail := hva.symm ▸ hlv.symm ▸ htr.symm ▸ hw.vals_pos_on_trail
+    vals_lvl_le := hva.symm ▸ hlv.symm ▸ hw.vals_lvl_le
     dec_earliest := hlv.symm ▸ hrs.symm ▸ htr.symm ▸ hw.dec_earliest
     levels_inhabited := hlv.symm ▸ htr.symm ▸ hw.levels_inhabited
-    level0_sound := hlv.symm ▸ htr.symm ▸ hw.level0_sound
+    vals_level0_sound := hva.symm ▸ hlv.symm ▸ hw.vals_level0_sound
     trail_pos_inv := htp.symm ▸ htr.symm ▸ hw.trail_pos_inv
-    level0_rsn_none := hlv.symm ▸ hrs.symm ▸ htr.symm ▸ hw.level0_rsn_none
+    vals_level0_rsn_none := hva.symm ▸ hlv.symm ▸ hrs.symm ▸ hw.vals_level0_rsn_none
     frame_trail_lt := hft.symm ▸ hw.frame_trail_lt
     frame_trail_mono := hft.symm ▸ hw.frame_trail_mono
     frame_trail_before_lt := hft.symm ▸ hlv.symm ▸ htr.symm ▸ hw.frame_trail_before_lt
-    reason_inv := htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hw.reason_inv
+    reason_inv := htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hva.symm ▸ hw.reason_inv
     reason_lit_mem := htr.symm ▸ hrs.symm ▸ har.symm ▸ hw.reason_lit_mem
     srch_ok := har.symm ▸ hw.srch_ok }
 
@@ -545,9 +540,9 @@ public theorem denseHdrBounds_of_wlen {h : FullHdr} (hb : DenseHdrBounds h)
 @[expose] public def transLitRestArrs : List ArrayFieldTag :=
   transLitArrs.filter (· ∉ transLitActiveArrs)
 
-/-- Additional `5` arrays in `transReductionArrs` beyond `transLitArrs`. -/
+/-- Additional `9` arrays in `transReductionArrs` beyond `transLitArrs`. -/
 @[expose] public def transRedExtraArrs : List ArrayFieldTag :=
-  [.arena, .wsort, .work_stk1, .delayed, .scratch_buf]
+  [.arena, .wsort, .work_stk1, .work_stk2, .q_prev, .q_next, .glue_used, .delayed, .scratch_buf]
 
 public theorem transLitActiveArrs_subset : transLitActiveArrs ⊆ transLitArrs := by decide
 public theorem transLitActiveArrs_nodup : transLitActiveArrs.Nodup := by decide
@@ -578,6 +573,10 @@ public theorem arrSet_transRedExtra_eq (h : FullHdr) (vs : ArrVals) :
       (array (t := i32) h.arena vs.arena ⋆
        array (t := i32) h.wsort vs.wsort ⋆
        array (t := i32) h.work_stk1 vs.work_stk1 ⋆
+       array (t := i32) h.work_stk2 vs.work_stk2 ⋆
+       array (t := i32) h.q_prev vs.q_prev ⋆
+       array (t := i32) h.q_next vs.q_next ⋆
+       array (t := i32) h.glue_used vs.glue_used ⋆
        array (t := i32) h.delayed vs.delayed ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf) := by
   simp only [transRedExtraArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
@@ -585,12 +584,14 @@ public theorem arrSet_transRedExtra_eq (h : FullHdr) (vs : ArrVals) :
 public theorem arrSet_transRed_split_sort (h : FullHdr) (vs : ArrVals) :
     ArrSet h transReductionArrs vs =
       (array (t := i32) h.work_stk1 vs.work_stk1 ⋆
+       array (t := i32) h.work_stk2 vs.work_stk2 ⋆
+       array (t := i32) h.flags vs.flags ⋆
        array64 h.score vs.score ⋆
        array (t := i32) h.q_stamp vs.q_stamp ⋆
        ArrSet h (transReductionArrs.filter (· ∉ transSortArrs)) vs) := by
   rw [ArrSet.carve transSortArrs transSortArrs_subset_transReductionArrs
     transReductionArrs_nodup transSortArrs_nodup]
-  change (ArrSet h [.work_stk1, .score, .q_stamp] vs ⋆
+  change (ArrSet h [.work_stk1, .work_stk2, .flags, .score, .q_stamp] vs ⋆
     ArrSet h (transReductionArrs.filter (· ∉ transSortArrs)) vs) = _
   simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
 
@@ -598,13 +599,14 @@ public theorem arrSet_transRed_split_sort (h : FullHdr) (vs : ArrVals) :
 
 /-- Mutable header fields touched by `kissat_transitive_reduce_literal`. -/
 @[expose] public def TransLitHdrStep (h h' : FullHdr) : Prop :=
-  h' = (((h.set_wusable h'.wusable).set_num_binary h'.num_binary).set_ant_sz
-    h'.ant_sz).set_trans_cnt h'.trans_cnt
+  h' = ((((h.set_wusable h'.wusable).set_num_binary h'.num_binary).set_ant_sz
+    h'.ant_sz).set_trans_cnt h'.trans_cnt).set_search_ticks h'.search_ticks
 
 /-- Mutable header fields touched across `kissat_transitive_reduction` (includes `probing`). -/
 @[expose] public def TransRedHdrStep (h h' : FullHdr) : Prop :=
-  h' = ((((h.set_wusable h'.wusable).set_num_binary h'.num_binary).set_ant_sz
-    h'.ant_sz).set_trans_cnt h'.trans_cnt).set_probing h'.probing
+  h' = (((((h.set_wusable h'.wusable).set_num_binary h'.num_binary).set_ant_sz
+    h'.ant_sz).set_trans_cnt h'.trans_cnt).set_search_ticks h'.search_ticks).set_probing
+    h'.probing
 
 public theorem transRedHdrStep_of_transLit {h h' : FullHdr} (hs : TransLitHdrStep h h') :
     TransRedHdrStep h h' := by
@@ -612,7 +614,7 @@ public theorem transRedHdrStep_of_transLit {h h' : FullHdr} (hs : TransLitHdrSte
   rw [TransRedHdrStep, hs]
   cases h
   simp only [FullHdr.set_wusable, FullHdr.set_num_binary, FullHdr.set_ant_sz,
-    FullHdr.set_trans_cnt, FullHdr.set_probing] at hp ⊢
+    FullHdr.set_trans_cnt, FullHdr.set_search_ticks, FullHdr.set_probing] at hp ⊢
 
 public theorem transLitHdrStep_cfgEq {h h' : FullHdr} (hs : TransLitHdrStep h h') :
     h.CfgEq h' := by

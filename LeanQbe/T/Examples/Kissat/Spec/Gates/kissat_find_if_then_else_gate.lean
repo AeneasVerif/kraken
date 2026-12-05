@@ -19,24 +19,36 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Gates
 
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Dense
 
-/-- Minimal-footprint contract for `kissat_find_if_then_else_gate(h, v, np, nn)`.
-Reads `arena`/`values` and writes at most `scratch_buf[4002 .. 4138)`. -/
+/-- Small-footprint `ArrSet` (`10`-array) contract for
+`kissat_find_if_then_else_gate(h, v, np, nn)`. May mark level-0 satisfied clauses garbage via
+`kissat_bve_elim_clause` and writes at most `scratch_buf[4002 .. 4138)`. -/
 @[expose] def findIfThenElseGateSpec : Spec [i64, i32, i32, i32] [.bool] :=
   fun (hp, v, np, nn, ()) m Q _ =>
-    ∃ (h : FullHdr) (ar scr : List (BitVec 32)) (vals : List (BitVec 8))
-      (nv : Nat) (R : Mem 64 → Prop),
-      2 * nv ≤ vals.length ∧ 2 * nv ≤ 2 ^ 32 ∧
-      v.toNat < nv ∧ gatesM8Ite.capMin ≤ scr.length ∧
+    ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
+      GatesBveBounds h ∧ gatesM8Ite.capMin ≤ h.scratch_cap.toNat ∧
+      ArrLensOk h bveElimClauseArrs vs ∧
+      WatchStackLayout h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk ∧
+      v.toNat < h.cur_vars.toNat ∧
       np.toNat ≤ gatesM8Ite.half ∧ nn.toNat ≤ gatesM8Ite.half ∧
-      (∀ i < np.toNat, GateEntryOk ar nv (scr[i]?.getD 0#32)) ∧
-      (∀ j < nn.toNat, GateEntryOk ar nv (scr[gatesM8Ite.half + j]?.getD 0#32)) ∧
-      (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
-        array (t := i32) h.scratch_buf scr ⋆ R) m ∧
-      ∀ (ok : Bool) (scr' : List (BitVec 32)) (m' : Mem 64),
-        ScrFrame scr scr' gatesM8Ite.winLo gatesM8Ite.winHi →
-        (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
-          array (t := i32) h.scratch_buf scr' ⋆ R) m' →
+      (∀ i < np.toNat,
+        GateEntryOk vs.arena h.cur_vars.toNat (vs.scratch_buf[i]?.getD 0#32)) ∧
+      (∀ j < nn.toNat,
+        GateEntryOk vs.arena h.cur_vars.toNat
+          (vs.scratch_buf[gatesM8Ite.half + j]?.getD 0#32)) ∧
+      (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat ∧
+      (Eq (h.At hp) ⋆ ArrSet h bveElimClauseArrs vs ⋆ R) m ∧
+      ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+        GatesBveHdrRel h h' → ArrLensOk h' bveElimClauseArrs vs' →
+        vs'.values = vs.values → vs'.watch_vec = vs.watch_vec → vs'.watch_stk = vs.watch_stk →
+        vs'.q_stamp = vs.q_stamp → vs'.score = vs.score →
+        BveFlagsRel vs.values vs.flags vs'.flags →
+        GateClausesMarkedGarb (ScrMaskNonBinBoth vs.scratch_buf np.toNat nn.toNat)
+          vs.arena vs'.arena →
+        ScrFrame vs.scratch_buf vs'.scratch_buf gatesM8Ite.winLo gatesM8Ite.winHi →
+        (vs'.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat →
+        (Eq (h'.At hp) ⋆ ArrSet h' bveElimClauseArrs vs' ⋆ R) m' →
         Q (ok, ()) m'
 
 end LeanQbe.T.Examples.Kissat.Spec.Gates

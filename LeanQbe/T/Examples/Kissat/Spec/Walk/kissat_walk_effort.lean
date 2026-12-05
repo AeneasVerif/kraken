@@ -18,13 +18,17 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Walk
 
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Tiers
 
-/-- Read-only `0`-array specification of `kissat_walk_effort(h, max_flips)`. -/
+/-- Read-only `0`-array (`+ M6HdrExt`) specification of `kissat_walk_effort(h, max_flips)`. -/
 @[expose] def walkEffortSpec : Spec [i64, i64] [i64] :=
   fun (hp, _, ()) m Q _ =>
-    ∃ (h : FullHdr) (R : Mem 64 → Prop),
-      (Eq (h.At hp) ⋆ R) m ∧
-      ∀ (r : BitVec 64) (m' : Mem 64),
-        (Eq (h.At hp) ⋆ R) m' → Q (r, ()) m'
+    ∃ (h : FullHdr) (ext : List (BitVec 64)) (R : Mem 64 → Prop),
+      M6Geom hp ext ∧
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ R) m ∧
+      ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (m' : Mem 64),
+        M6Geom hp ext' → M6ExtW2aRel ext ext' →
+        (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ R) m' → Q (r, ()) m'
 
 end LeanQbe.T.Examples.Kissat.Spec.Walk

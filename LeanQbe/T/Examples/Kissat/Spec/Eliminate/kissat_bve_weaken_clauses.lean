@@ -20,11 +20,12 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Eliminate
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Gates
 
-/-- Small-footprint `ArrSet` (`8` arrays) specification of
+/-- Small-footprint `ArrSet` (`12` arrays) specification of
 `kissat_bve_weaken_clauses(h, blk_lit, off, cnt)`: pushes each binary/large occurrence in
-`scratch_buf[off ..< off + cnt)` to the extension stack and deletes/marks-garbage the clause while
-framing `tarjan_mark`, `lit_mark`, `trail`, `reason`, and all other untouched arrays. -/
+`scratch_buf[off ..< off + cnt)` to the extension stack, deletes/marks-garbage the clause, sets
+`FL_ELIM_C` in `flags`, and pushes active unassigned neighbors onto the BVE heap. -/
 @[expose] def bveWeakenClausesSpec : Spec [i64, i32, i32, i32] [.bool] :=
   fun (hp, blk_lit, off, cnt, ()) m Q _ =>
     ∃ (h : FullHdr) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
@@ -36,6 +37,7 @@ framing `tarjan_mark`, `lit_mark`, `trail`, `reason`, and all other untouched ar
         vs.arena vs.watch_vec vs.watch_stk ∧
       blk_lit.toNat < 2 * h.cur_vars.toNat ∧
       off.toNat + cnt.toNat ≤ h.scratch_cap.toNat ∧
+      (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat ∧
       (∀ i < cnt.toNat,
         BveWeakItemOk h.cur_vars.toNat h.arena_len.toNat vs.arena
           (vs.scratch_buf[off.toNat + i]?.getD 0#32)) ∧
@@ -45,7 +47,10 @@ framing `tarjan_mark`, `lit_mark`, `trail`, `reason`, and all other untouched ar
         ArrLensOk h' bveWeakenArrs vs' →
         vs'.values = vs.values →
         vs'.level = vs.level →
-        vs'.scratch_buf = vs.scratch_buf →
+        vs'.q_stamp = vs.q_stamp →
+        vs'.score = vs.score →
+        ScrFrame vs.scratch_buf vs'.scratch_buf (bveHeapIdx h) (bveHeapIdx h + 1) →
+        (vs'.scratch_buf[bveHeapIdx h']?.getD 0#32).toNat ≤ h'.cur_vars.toNat →
         ArenaClausesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat vs'.arena →
         Arena.arenaLargeSrchOk (arenaClauseRefs vs'.arena h'.arena_len.toNat) vs'.arena →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →

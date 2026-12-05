@@ -65,7 +65,7 @@ public theorem bbHdrFrame_trans {h1 h2 h3 : FullHdr}
 
 public theorem bbHdrFrame_of_roundRel {h h' : FullHdr} (hr : BbRoundHdrRel h h') :
     BbHdrFrame h h' := by
-  rcases hr with ⟨asz', c0', c1', rsz', rfl⟩
+  rcases hr with ⟨asz', c0', c1', rsz', st', rfl⟩
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 public theorem denseM6CapBounds_of_cfg {h h' : FullHdr} (hc : h.CfgEq h')
@@ -220,6 +220,45 @@ public abbrev bbAssignUnitSpec : Spec [i64, i32] [.bool] :=
   bbAssignUnitSpecWith backboneEmpFrame
 
 public theorem bbAssignUnitSpec_xfree : Spec.XFree bbAssignUnitSpec := by xfree
+
+/-- Header-only contract for `kissat_add_ticks(h, ticks)` preserving all solver arrays and M6
+frames (`search_ticks` updated). -/
+@[expose] public def bbAddTicksSpec : Spec [i64, i64] [] :=
+  fun (hp, _ticks, ()) m Q _ =>
+    ∃ (h : FullHdr) (R : Mem 64 → Prop),
+      (Eq (h.At hp) ⋆ R) m ∧
+      ∀ (st' : BitVec 64) (m' : Mem 64),
+        (Eq ((h.set_search_ticks st').At hp) ⋆ R) m' → Q () m'
+
+public theorem bbAddTicksSpec_xfree : Spec.XFree bbAddTicksSpec := by xfree
+
+/-- Framed `enterDenseArrs` + `M6HdrExt` contract for level-0 `kissat_flush_trail(h)`. -/
+@[expose] public def bbFlushTrailSpecWith (F : BackboneExtraFrame) : Spec [i64] [i64] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (h : FullHdr) (F0 : CNF Nat) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
+      M6Geom hp ext ∧ DenseHdrBounds h ∧ DenseM6CapBounds h ∧
+      ArrLensOk h enterDenseArrs vs ∧
+      (∃ F_cur, CoreWitnessInv F0 F_cur h vs) ∧
+      DenseWatchLargeOk h vs ∧ ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
+      h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h enterDenseArrs vs ⋆ F hp h ⋆ R) m ∧
+      ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
+        M6Geom hp ext' → M6ExtW2aRel ext ext' → BbHdrFrame h h' →
+        DenseHdrBounds h' → ArrLensOk h' enterDenseArrs vs' →
+        (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') → DenseWatchLargeOk h' vs' →
+        ArenaVarsNodup h'.arena_len.toNat vs'.arena →
+        LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
+        h'.cur_level = 0#64 → h'.dense_mode = 0#64 → h'.probing = h.probing →
+        h'.fuel.toNat ≤ h.fuel.toNat →
+        (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+        (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' enterDenseArrs vs' ⋆
+          F hp h' ⋆ R) m' → Q (r, ()) m'
+
+public abbrev bbFlushTrailSpec : Spec [i64] [i64] :=
+  bbFlushTrailSpecWith backboneEmpFrame
+
+public theorem bbFlushTrailSpec_xfree : Spec.XFree bbFlushTrailSpec := by xfree
 
 /-! ## 3. Framed Top-Level Contract for `kissat_binary_clauses_backbone` -/
 

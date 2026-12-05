@@ -30,10 +30,60 @@ open LeanQbe.T.Examples.Kissat.Src
 
 @[expose] public section
 
-kissat_c0! backtrack "
-#include \"kissat_internal.h\"
+kissat_c0! backtrack "#include \"kissat_internal.h\"
 
+extern void kissat_bubble_up(FullHdr *h, u32 v);
+extern void kissat_bubble_down(FullHdr *h, u32 v);
 extern void kissat_push_heap(FullHdr *h, u32 v);
+
+void kissat_deactivate_variable(FullHdr *h, u32 v, u32 flag) {
+  u64 cv = h->cur_vars;
+  if ((u64)v >= cv) { return; }
+  u32 *fl = (u32 *)h->flags;
+  i8 *vals = (i8 *)h->values;
+  bool was_active = ((fl[v] & FL_ACTIVE) != 0u);
+  if (was_active && vals[(u64)v << 1] == (i8)0 && h->unassigned > 0ULL) {
+    h->unassigned = h->unassigned - 1ULL;
+  }
+  fl[v] = (fl[v] & (~FL_ACTIVE)) | flag;
+  u32 *qp = (u32 *)h->q_prev;
+  u32 *qn = (u32 *)h->q_next;
+  u32 *qs = (u32 *)h->q_stamp;
+  u32 pv = qp[v];
+  u32 nv = qn[v];
+  if ((u64)pv < cv || (u64)nv < cv || h->q_first == (u64)v || h->q_last == (u64)v) {
+    if (h->q_search_idx == (u64)v) {
+      u32 srch = nv;
+      if ((u64)srch >= cv) { srch = pv; }
+      if ((u64)srch >= cv) {
+        h->q_search_idx = 0xFFFFFFFFULL;
+        h->q_search_stamp = 0ULL;
+      } else {
+        h->q_search_idx = (u64)srch;
+        h->q_search_stamp = (u64)qs[srch];
+      }
+    }
+    qp[v] = 0xFFFFFFFFu;
+    qn[v] = 0xFFFFFFFFu;
+    if ((u64)pv >= cv) { h->q_first = (u64)nv; } else { qn[pv] = nv; }
+    if ((u64)nv >= cv) { h->q_last = (u64)pv; } else { qp[nv] = pv; }
+  }
+  u32 *ps = (u32 *)h->pos;
+  u32 *hp = (u32 *)h->heap;
+  u64 n__ = h->heap_len;
+  u32 p__ = ps[v];
+  if (n__ > 0ULL && n__ <= cv && (u64)p__ < n__ && hp[p__] == v) {
+    u32 last__ = hp[n__ - 1ULL];
+    h->heap_len = n__ - 1ULL;
+    ps[v] = 0xFFFFFFFFu;
+    if (last__ != v && (u64)last__ < cv) {
+      hp[p__] = last__;
+      ps[last__] = p__;
+      kissat_bubble_up(h, last__);
+      kissat_bubble_down(h, last__);
+    }
+  }
+}
 
 void kissat_assign_at_level(FullHdr *h, u32 lit, u32 rsn, u32 alvl) {
   u32 v = lit >> 1;
@@ -57,7 +107,7 @@ void kissat_assign_at_level(FullHdr *h, u32 lit, u32 rsn, u32 alvl) {
   lvl[v] = alvl;
   if (alvl == 0u) {
     rsns[v] = 0xFFFFFFFFu;
-    fl[v] = fl[v] & (~FL_ACTIVE);
+    kissat_deactivate_variable(h, v, 0u);
     h->unflushed = h->unflushed + 1ULL;
   } else {
     rsns[v] = rsn;

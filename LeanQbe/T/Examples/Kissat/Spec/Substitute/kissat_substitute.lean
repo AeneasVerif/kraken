@@ -35,6 +35,7 @@ discovery, variable elimination, binary and clause rewriting, sparse collection,
         ArrLensOk h' substArrs vs' → SubstSparseInv F0 h' vs' →
         (r = 1#64 → DenseWatchLargeOk h' vs') → h'.cur_level = 0#64 →
         h'.fuel.toNat ≤ h.fuel.toNat → (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (SubstM6Mem hp h' ext' substArrs vs' ⋆ R) m' →
         Q (r, ()) m'
 

@@ -20,11 +20,13 @@ open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
-/-- Small-footprint `ArrSet` (`18` arrays) specification of `kissat_vivify_simplify(h, cref)`:
-level-0 simplification (satisfied drop, unit, binary, or in-place arena shrink with glue
-lowering). Returns `0`, `1`, `2` (OOM), or `20` (UNSAT). -/
+/-- Small-footprint `ArrSet` (`21` arrays) specification of `kissat_vivify_simplify(h, cref)`:
+level-0 simplification (satisfied drop, unit via `assign_unit`, binary via
+`new_binary_clause_impl`, or in-place arena shrink with glue lowering). Returns `0`, `1`, `2`
+(OOM), or `20` (UNSAT). -/
 @[expose] def vivSimplifySpec : Spec [i64, i32] [i64] :=
   fun (hp, cref, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
@@ -35,7 +37,6 @@ lowering). Returns `0`, `1`, `2` (OOM), or `20` (UNSAT). -/
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       h.dense_mode = 0#64 ∧
       h.cur_level = 0#64 ∧
-      h.oom = 0#64 ∧
       cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat ∧
       arenaClauseGarb vs.arena cref.toNat = false ∧
       (Eq (h.At hp) ⋆ ArrSet h vivSimplifyArrs vs ⋆ R) m ∧
@@ -54,13 +55,16 @@ lowering). Returns `0`, `1`, `2` (OOM), or `20` (UNSAT). -/
         h'.tmp_len = h.tmp_len →
         h'.min_clr_len = h.min_clr_len →
         h'.extend_len = h.extend_len →
-        (r = 0#64 → h'.oom = 0#64) →
+        (r = 0#64 → h'.oom = h.oom) →
+        (r = 2#64 → h'.oom ≠ 0#64) →
         (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
+        (BinOnlyWatchesInv F_cur h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk →
+          BinOnlyWatchesInv F_cur h'.cur_vars.toNat h'.wlen.toNat vs'.watch_vec vs'.watch_stk) →
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
         (∀ a, a ∉ vivSimplifyArrs → vs' a = vs a) →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
-        (r = 20#64 → F0.Unsat) →
+        (r = 20#64 → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
         (r = 0#64 →
           cref.toNat ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat ∧
           arenaClauseGarb vs'.arena cref.toNat = false) →

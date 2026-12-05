@@ -47,23 +47,25 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 @[expose] def denseUnitArrs : List ArrayFieldTag :=
   densePropArrs ++ [.frame_trail, .phases_target, .phases_best, .heap, .pos, .q_stamp, .score]
 
-/-- Exact `14`-array transitive footprint of `kissat_resume_sparse_nosort` and
-`kissat_resume_sparse_mode` (`densePropArrs` + `Collect.sparse_collect` / `PropSearch`). -/
+/-- Exact `24`-array transitive footprint of `kissat_resume_sparse_nosort` and
+`kissat_resume_sparse_mode` (`Collect` + `PropSearch` + `flush_trail`). -/
 @[expose] def resumeSparseArrs : List ArrayFieldTag :=
-  densePropArrs ++ [.wsort, .last_learned, .delayed, .scratch_buf]
+  denseUnitArrs ++ [.wsort, .last_learned, .delayed, .scratch_buf, .q_prev, .q_next, .glue_used]
 
-/-- Exact `21`-array transitive footprint of `kissat_enter_dense_mode_extended` and
-`kissat_enter_dense_mode` (`denseUnitArrs ∪ resumeSparseArrs`). -/
+/-- Exact `25`-array transitive footprint of `kissat_enter_dense_mode_opts`,
+`kissat_enter_dense_mode_extended`, `kissat_enter_dense_mode_cong`, and
+`kissat_enter_dense_mode`. -/
 @[expose] def enterDenseArrs : List ArrayFieldTag :=
-  denseUnitArrs ++ [.wsort, .last_learned, .delayed, .scratch_buf]
+  denseUnitArrs ++
+    [.wsort, .last_learned, .delayed, .scratch_buf, .lit_mark, .q_prev, .q_next, .glue_used]
 
 theorem densePropArrs_length : densePropArrs.length = 10 := by decide
 theorem densePropArrs_nodup : densePropArrs.Nodup := by decide
 theorem denseUnitArrs_length : denseUnitArrs.length = 17 := by decide
 theorem denseUnitArrs_nodup : denseUnitArrs.Nodup := by decide
-theorem resumeSparseArrs_length : resumeSparseArrs.length = 14 := by decide
+theorem resumeSparseArrs_length : resumeSparseArrs.length = 24 := by decide
 theorem resumeSparseArrs_nodup : resumeSparseArrs.Nodup := by decide
-theorem enterDenseArrs_length : enterDenseArrs.length = 21 := by decide
+theorem enterDenseArrs_length : enterDenseArrs.length = 25 := by decide
 theorem enterDenseArrs_nodup : enterDenseArrs.Nodup := by decide
 
 /-- Canonical expected element count of each `ArrayFieldTag` determined by `FullHdr.cfg`. -/
@@ -308,21 +310,37 @@ structure Level0WitnessInv (F0 : CNF Nat) (F_cur : List (List Nat))
   vals_domain : ∀ l < 2 * h.cur_vars.toNat,
     vs.values[l]?.getD 0#8 = 0#8 ∨ vs.values[l]?.getD 0#8 = 1#8 ∨
     vs.values[l]?.getD 0#8 = 0xFF#8
-  vals_true_iff : ∀ l < 2 * h.cur_vars.toNat,
-    vs.values[l]?.getD 0#8 = 1#8 ↔
-    ∃ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat = l
-  vals_false_iff : ∀ l < 2 * h.cur_vars.toNat,
-    vs.values[l]?.getD 0#8 = 0xFF#8 ↔
-    ∃ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat = l ^^^ 1
-  lvl_zero : ∀ i < h.trail_end.toNat,
-    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0
-  level0_sound : ∀ i < h.trail_end.toNat,
-    (cnfOfClauses F_cur).EntailsClause (cnfClause [(vs.trail[i]?.getD 0#32).toNat])
+  vals_neg_iff : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 0xFF#8 ↔ vs.values[l ^^^ 1]?.getD 0#8 = 1#8
+  trail_vals_true : ∀ i < h.trail_end.toNat,
+    vs.values[(vs.trail[i]?.getD 0#32).toNat]?.getD 0#8 = 1#8
+  vals_lvl_zero : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 → (vs.level[l / 2]?.getD 0#32).toNat = 0
+  vals_level0_sound : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 → (cnfOfClauses F_cur).EntailsClause (cnfClause [l])
   trail_pos_inv : ∀ i < h.trail_end.toNat,
     (vs.trail_pos[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = i
-  level0_rsn_none : ∀ i < h.trail_end.toNat,
-    vs.reason[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
+  vals_level0_rsn_none : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 → vs.reason[l / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
   srch_ok : arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena
+
+theorem Level0WitnessInv.lvl_zero {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : Level0WitnessInv F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat) :
+    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 :=
+  hw.vals_lvl_zero _ (hw.trail_lits_lt i hi) (hw.trail_vals_true i hi)
+
+theorem Level0WitnessInv.level0_sound {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : Level0WitnessInv F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat) :
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [(vs.trail[i]?.getD 0#32).toNat]) :=
+  hw.vals_level0_sound _ (hw.trail_lits_lt i hi) (hw.trail_vals_true i hi)
+
+theorem Level0WitnessInv.level0_rsn_none {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : Level0WitnessInv F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat) :
+    vs.reason[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 :=
+  hw.vals_level0_rsn_none _ (hw.trail_lits_lt i hi) (hw.trail_vals_true i hi)
 
 /-- Arbitrary-level witnessed core solver invariant over `FullHdr` and the `9` core arrays
 (`values`, `level`, `reason`, `trail`, `trail_pos`, `frame_trail`, `watch_vec`, `arena`,
@@ -343,14 +361,17 @@ structure CoreWitnessInv (F0 : CNF Nat) (F_cur : List (List Nat))
   vals_domain : ∀ l < 2 * h.cur_vars.toNat,
     vs.values[l]?.getD 0#8 = 0#8 ∨ vs.values[l]?.getD 0#8 = 1#8 ∨
     vs.values[l]?.getD 0#8 = 0xFF#8
-  vals_true_iff : ∀ l < 2 * h.cur_vars.toNat,
-    vs.values[l]?.getD 0#8 = 1#8 ↔
+  vals_neg_iff : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 0xFF#8 ↔ vs.values[l ^^^ 1]?.getD 0#8 = 1#8
+  trail_vals_true : ∀ i < h.trail_end.toNat,
+    vs.values[(vs.trail[i]?.getD 0#32).toNat]?.getD 0#8 = 1#8
+  vals_pos_on_trail : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    0 < (vs.level[l / 2]?.getD 0#32).toNat →
     ∃ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat = l
-  vals_false_iff : ∀ l < 2 * h.cur_vars.toNat,
-    vs.values[l]?.getD 0#8 = 0xFF#8 ↔
-    ∃ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat = l ^^^ 1
-  lvl_le : ∀ i < h.trail_end.toNat,
-    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat
+  vals_lvl_le : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat
   dec_earliest : ∀ i j, i < h.trail_end.toNat → j < h.trail_end.toNat →
     (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat =
     (vs.level[(vs.trail[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat →
@@ -359,14 +380,16 @@ structure CoreWitnessInv (F0 : CNF Nat) (F_cur : List (List Nat))
     j ≤ i
   levels_inhabited : ∀ L, 1 ≤ L → L ≤ h.cur_level.toNat →
     ∃ i < h.trail_end.toNat, (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = L
-  level0_sound : ∀ i < h.trail_end.toNat,
-    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 →
-    (cnfOfClauses F_cur).EntailsClause (cnfClause [(vs.trail[i]?.getD 0#32).toNat])
+  vals_level0_sound : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat = 0 →
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [l])
   trail_pos_inv : ∀ i < h.trail_end.toNat,
     (vs.trail_pos[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = i
-  level0_rsn_none : ∀ idx < h.trail_end.toNat,
-    (vs.level[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 →
-    vs.reason[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
+  vals_level0_rsn_none : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat = 0 →
+    vs.reason[l / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
   frame_trail_lt : ∀ L ≤ h.cur_level.toNat,
     (vs.frame_trail[L]?.getD 0#32).toNat ≤ h.trail_end.toNat
   frame_trail_mono : ∀ L1 L2, L1 ≤ L2 → L2 ≤ h.cur_level.toNat →
@@ -381,13 +404,16 @@ structure CoreWitnessInv (F0 : CNF Nat) (F_cur : List (List Nat))
       if (rsn &&& 0x80000000#32) ≠ 0#32 then
         let ot := (rsn &&& 0x7FFFFFFF#32).toNat
         ot < 2 * h.cur_vars.toNat ∧ (cnfOfClauses F_cur).EntailsClause (cnfClause [p, ot]) ∧
-        ∃ k < idx, (vs.trail[k]?.getD 0#32).toNat = ot ^^^ 1 ∧
-          (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
+        (((vs.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs.values[ot]?.getD 0#8 = 0xFF#8) ∨
+          ∃ k < idx, (vs.trail[k]?.getD 0#32).toNat = ot ^^^ 1 ∧
+            (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat)
       else
         rsn.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat ∧
         arenaClauseGarb vs.arena rsn.toNat = false ∧
         ∀ q ∈ arenaClauseLits vs.arena rsn.toNat,
-          q = p ∨ ∃ k < idx, (vs.trail[k]?.getD 0#32).toNat = q ^^^ 1 ∧
+          q = p ∨
+          ((vs.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs.values[q]?.getD 0#8 = 0xFF#8) ∨
+          ∃ k < idx, (vs.trail[k]?.getD 0#32).toNat = q ^^^ 1 ∧
             (vs.level[q / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
   reason_lit_mem : ∀ idx < h.trail_end.toNat,
     let p := (vs.trail[idx]?.getD 0#32).toNat
@@ -395,6 +421,26 @@ structure CoreWitnessInv (F0 : CNF Nat) (F_cur : List (List Nat))
     rsn ≠ 0xFFFFFFFF#32 → (rsn &&& 0x80000000#32) = 0#32 →
       p ∈ arenaClauseLits vs.arena rsn.toNat
   srch_ok : arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena
+
+theorem CoreWitnessInv.lvl_le {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat) :
+    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat :=
+  hw.vals_lvl_le _ (hw.trail_lits_lt i hi) (hw.trail_vals_true i hi)
+
+theorem CoreWitnessInv.level0_sound {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat)
+    (hl0 : (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0) :
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [(vs.trail[i]?.getD 0#32).toNat]) :=
+  hw.vals_level0_sound _ (hw.trail_lits_lt i hi) (hw.trail_vals_true i hi) hl0
+
+theorem CoreWitnessInv.level0_rsn_none {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat)
+    (hl0 : (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0) :
+    vs.reason[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 :=
+  hw.vals_level0_rsn_none _ (hw.trail_lits_lt i hi) (hw.trail_vals_true i hi) hl0
 
 /-- Initialized `M6HdrExt` invariant: length `288` and word `0` equals `m6Magic`. -/
 @[expose] def M6ExtInitOk (ext : List (BitVec 64)) : Prop :=
@@ -464,6 +510,21 @@ theorem trans {h₁ h₂ h₃ : FullHdr} {vs₁ vs₂ vs₃ : ArrVals}
 
 end DensePropFrame
 
+/-- Dense flush-units frame (`kissat_dense_flush_units`): preserves `DenseHdrFrame`, `arena_len`,
+`wlen`, `fuel`, `dense_mode`, and `arenaClauseRefs` (allows `watch_vec` / `watch_stk` stripping). -/
+structure DenseFlushFrame (h h' : FullHdr) (vs vs' : ArrVals) : Prop where
+  hdr : DenseHdrFrame h h'
+  arena_len : h'.arena_len = h.arena_len
+  wlen : h'.wlen = h.wlen
+  fuel : h'.fuel = h.fuel
+  dense_mode : h'.dense_mode = h.dense_mode
+  arena_refs : arenaClauseRefs vs'.arena h'.arena_len.toNat =
+    arenaClauseRefs vs.arena h.arena_len.toNat
+
+theorem DensePropFrame.toFlush {h h' : FullHdr} {vs vs' : ArrVals}
+    (hp : DensePropFrame h h' vs vs') : DenseFlushFrame h h' vs vs' :=
+  ⟨hp.hdr, hp.arena_len, hp.wlen, hp.fuel, hp.dense_mode, hp.arena_refs⟩
+
 /-- Project `OccCountOk` directly from `DenseHdrBounds`, `ArrLensOk`, and `WatchStackLayout`. -/
 theorem occCountOk_of_layout {h : FullHdr} {wvec wstk : List (BitVec 32)} {lit : BitVec 32}
     (hb : DenseHdrBounds h) (hlit : lit.toNat < 2 * h.cur_vars.toNat)
@@ -477,6 +538,17 @@ theorem occCountOk_of_layout {h : FullHdr} {wvec wstk : List (BitVec 32)} {lit :
   have hwl := hb.wlen_le
   have hbd := hlay.bounds lit.toNat hlit
   exact ⟨by omega, by omega, by omega, by omega⟩
+
+theorem xor1_lt_two_mul {l n : Nat} (hl : l < 2 * n) : l ^^^ 1 < 2 * n := by
+  have hdiv : (l ^^^ 1) / 2 = l / 2 := by
+    apply Nat.eq_of_testBit_eq; intro k
+    rw [show (2 : Nat) = 2 ^ 1 from rfl, ← Nat.shiftRight_eq_div_pow, ← Nat.shiftRight_eq_div_pow]
+    simp only [Nat.testBit_shiftRight, Nat.testBit_xor]
+    have h1 : Nat.testBit 1 (1 + k) = false := by
+      rw [Nat.testBit_eq_decide_div_mod_eq,
+        Nat.div_eq_of_lt (Nat.one_lt_two_pow (by omega))]; rfl
+    simp [h1]
+  omega
 
 /-- Project `Level0WitnessInv` from `CoreWitnessInv` when `h.cur_level = 0#64`. -/
 theorem CoreWitnessInv.toLevel0 {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -492,14 +564,14 @@ theorem CoreWitnessInv.toLevel0 {F0 : CNF Nat} {F_cur : List (List Nat)}
       trail_lits_lt := hw.trail_lits_lt
       trail_vars_nodup := hw.trail_vars_nodup
       vals_domain := hw.vals_domain
-      vals_true_iff := hw.vals_true_iff
-      vals_false_iff := hw.vals_false_iff
-      lvl_zero := fun i hi => Nat.le_zero.mp (hcl0 ▸ hw.lvl_le i hi)
-      level0_sound := fun i hi =>
-        hw.level0_sound i hi (Nat.le_zero.mp (hcl0 ▸ hw.lvl_le i hi))
+      vals_neg_iff := hw.vals_neg_iff
+      trail_vals_true := hw.trail_vals_true
+      vals_lvl_zero := fun l hl h1 => Nat.le_zero.mp (hcl0 ▸ hw.vals_lvl_le l hl h1)
+      vals_level0_sound := fun l hl h1 =>
+        hw.vals_level0_sound l hl h1 (Nat.le_zero.mp (hcl0 ▸ hw.vals_lvl_le l hl h1))
       trail_pos_inv := hw.trail_pos_inv
-      level0_rsn_none := fun i hi =>
-        hw.level0_rsn_none i hi (Nat.le_zero.mp (hcl0 ▸ hw.lvl_le i hi))
+      vals_level0_rsn_none := fun l hl h1 =>
+        hw.vals_level0_rsn_none l hl h1 (Nat.le_zero.mp (hcl0 ▸ hw.vals_lvl_le l hl h1))
       srch_ok := hw.srch_ok }
 
 /-- Lift `Level0WitnessInv` to `CoreWitnessInv` given
@@ -518,15 +590,17 @@ theorem Level0WitnessInv.toCore {F0 : CNF Nat} {F_cur : List (List Nat)}
       trail_lits_lt := hw.trail_lits_lt
       trail_vars_nodup := hw.trail_vars_nodup
       vals_domain := hw.vals_domain
-      vals_true_iff := hw.vals_true_iff
-      vals_false_iff := hw.vals_false_iff
-      lvl_le := fun i hi => by rw [hw.lvl_zero i hi]; omega
+      vals_neg_iff := hw.vals_neg_iff
+      trail_vals_true := hw.trail_vals_true
+      vals_pos_on_trail := fun l hl h1 hpos => by
+        have := hw.vals_lvl_zero l hl h1; omega
+      vals_lvl_le := fun l hl h1 => by rw [hw.vals_lvl_zero l hl h1]; omega
       dec_earliest := fun _ j _ hj _ hpos => by
         have := hw.lvl_zero j hj; omega
       levels_inhabited := fun L h1 hle => by omega
-      level0_sound := fun i hi _ => hw.level0_sound i hi
+      vals_level0_sound := fun l hl h1 _ => hw.vals_level0_sound l hl h1
       trail_pos_inv := hw.trail_pos_inv
-      level0_rsn_none := fun i hi _ => hw.level0_rsn_none i hi
+      vals_level0_rsn_none := fun l hl h1 _ => hw.vals_level0_rsn_none l hl h1
       frame_trail_lt := fun L hL => by
         have hLz : L = 0 := by omega
         subst hLz; exact hft0

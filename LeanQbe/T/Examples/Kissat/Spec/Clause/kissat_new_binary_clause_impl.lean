@@ -21,10 +21,11 @@ open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 
-/-- Small-footprint `ArrSet` (`10` arrays) specification of
+/-- Small-footprint `ArrSet` (`17` arrays) specification of
 `kissat_new_binary_clause_impl(h, a, b)`: handles bounds/tautology/satisfied no-op (`0`),
-level-0 conflict (`20`), unit propagation via `kissat_assign_at_level` (`1`), duplicate binary
-deduplication (`0`), binary watch insertion + `flags`/`num_binary` update (`1`), and OOM (`2`). -/
+level-0 conflict (`20`), unit propagation via `kissat_assign_at_level` (`1`), binary watch
+insertion + `kissat_mark_added_literal` (`flags`/`glue_used`) + `num_binary` (`1`), and
+OOM (`2`). -/
 @[expose] def addBinSpec : Spec [i64, i32, i32] [i64] :=
   fun (hp, a, b, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
@@ -36,9 +37,9 @@ deduplication (`0`), binary watch insertion + `flags`/`num_binary` update (`1`),
       (a.toNat < 2 * h.cur_vars.toNat → b.toNat < 2 * h.cur_vars.toNat →
         (cnfOfClauses F_cur).EntailsClause (cnfClause [a.toNat, b.toNat])) ∧
       (Eq (h.At hp) ⋆ ArrSet h addBinArrs vs ⋆ R) m ∧
-      ∀ (r te' unass' unfl' wlen' wu' nb' oom' inc' : BitVec 64)
+      ∀ (r te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' : BitVec 64)
         (vs' : ArrVals) (m' : Mem 64),
-        let h' := addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc'
+        let h' := addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl'
         AddBinPost F0 F_cur h h' vs vs' r →
         (Eq (h'.At hp) ⋆ ArrSet h' addBinArrs vs' ⋆ R) m' →
         Q (r, ()) m'

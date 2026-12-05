@@ -22,9 +22,9 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
 /-- Small-footprint `ArrSet` (`5` arrays) specification of
-`kissat_congruence_match_xor(h, ent, ua)`. -/
-@[expose] def congMatchXorSpec : Spec [i64, i32, i32] [i32] :=
-  fun (hp, ent, ua, ()) m Q _ =>
+`kissat_congruence_match_xor(h, ent, ua, raw)`. -/
+@[expose] def congMatchXorSpec : Spec [i64, i32, i32, .bool] [i32] :=
+  fun (hp, ent, ua, raw, ()) m Q _ =>
     ∃ (maxA : Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
       (scr0 : List (BitVec 32)) (g_len : Nat) (R : Mem 64 → Prop),
       maxA ≤ congAndArityMax ∧
@@ -37,6 +37,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
       (∀ idx < g_len, vs.scratch_buf[idx]? = scr0[idx]?) ∧
       CongGateAt maxA F_cur h.cur_vars.toNat scr0 g_len ent.toNat ∧
       (scr0[ent.toNat + 1]?.getD 0#32 >>> 28) = 1#32 ∧
+      (raw = false → ∀ k < congGateArity (scr0[ent.toNat + 1]?.getD 0#32),
+        ∃ r : BitVec 32, scr0[ent.toNat + 2 + k]? = some r ∧ r.toNat < 2 * h.cur_vars.toNat) ∧
       ua.toNat ≤ h.cur_vars.toNat ∧
       (∀ k < ua.toNat, (vs.tmp_lits[k]?.getD 0#32).toNat < 2 * h.cur_vars.toNat) ∧
       (Eq (h.At hp) ⋆ ArrSet h congMatchXorArrs vs ⋆ R) m ∧

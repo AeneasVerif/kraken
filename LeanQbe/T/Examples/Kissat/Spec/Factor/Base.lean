@@ -73,29 +73,30 @@ open LeanQbe.T.Examples.Kissat.Spec.Watch
   [ .values, .lit_mark, .flags, .watch_vec, .repr, .arena, .watch_stk
   , .wsort, .work_stk1, .work_stk2, .scratch_buf ]
 
-/-- Exact `24`-array transitive footprint of `kissat_factor_commit`. -/
+/-- Exact `25`-array transitive footprint of `kissat_factor_commit`. -/
 @[expose] def factorCommitArrs : List ArrayFieldTag :=
   [ .values, .mark, .flags, .level, .reason, .trail, .trail_pos, .tmp_lits
   , .watch_vec, .repr, .arena, .watch_stk
   , .phases, .phases_target, .phases_best, .walk_best
-  , .heap, .pos, .q_prev, .q_next, .q_stamp, .wsort, .score, .scratch_buf ]
+  , .heap, .pos, .q_prev, .q_next, .q_stamp, .wsort, .score, .glue_used, .scratch_buf ]
 
-/-- Exact `27`-array transitive footprint of `kissat_factor_try_literal`. -/
+/-- Exact `28`-array transitive footprint of `kissat_factor_try_literal`. -/
 @[expose] def factorTryLitArrs : List ArrayFieldTag :=
   [ .values, .mark, .lit_mark, .flags, .level, .reason, .trail, .trail_pos, .tmp_lits
   , .watch_vec, .repr, .arena, .watch_stk
   , .phases, .phases_target, .phases_best, .walk_best
   , .heap, .pos, .q_prev, .q_next, .q_stamp
-  , .wsort, .work_stk1, .work_stk2, .score, .scratch_buf ]
+  , .wsort, .work_stk1, .work_stk2, .score, .glue_used, .scratch_buf ]
 
-/-- Exact `29`-array transitive footprint of `kissat_factor` (in canonical `ArrayFieldTag.all`
+/-- Exact `30`-array transitive footprint of `kissat_factor` (in canonical `ArrayFieldTag.all`
 order). -/
 @[expose] def factorAllArrs : List ArrayFieldTag :=
   [ .values, .mark, .lit_mark, .flags, .level, .reason, .trail, .trail_pos, .tmp_lits
   , .watch_vec, .repr, .arena, .watch_stk
   , .phases, .phases_target, .phases_best, .walk_best
   , .heap, .pos, .q_prev, .q_next, .q_stamp
-  , .wsort, .work_stk1, .work_stk2, .tarjan_mark, .tarjan_reach, .score, .scratch_buf ]
+  , .wsort, .work_stk1, .work_stk2, .tarjan_mark, .tarjan_reach, .score, .glue_used
+  , .scratch_buf ]
 
 /-! ## 2. Exact `FullHdr` Bounds & Updaters (Preserve `FullHdr.cfg` by `rfl`) -/
 
@@ -167,21 +168,39 @@ structure FactorWitnessInv (F0 : CNF Nat) (F_cur : List (List Nat))
   vals_domain : ∀ l < 2 * h.cur_vars.toNat,
     vs.values[l]?.getD 0#8 = 0#8 ∨ vs.values[l]?.getD 0#8 = 1#8 ∨
       vs.values[l]?.getD 0#8 = 255#8
-  vals_true_iff : ∀ l < 2 * h.cur_vars.toNat,
-    vs.values[l]?.getD 0#8 = 1#8 ↔
-      ∃ i, i < h.trail_end.toNat ∧ (vs.trail[i]?.getD 0#32).toNat = l
-  vals_false_iff : ∀ l < 2 * h.cur_vars.toNat,
-    vs.values[l]?.getD 0#8 = 255#8 ↔
-      ∃ i, i < h.trail_end.toNat ∧ (vs.trail[i]?.getD 0#32).toNat = l ^^^ 1
-  lvl_zero : ∀ i < h.trail_end.toNat,
-    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0
-  level0_sound : ∀ i < h.trail_end.toNat,
-    (cnfOfClauses F_cur).EntailsClause (cnfClause [(vs.trail[i]?.getD 0#32).toNat])
+  vals_neg_iff : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 0xFF#8 ↔ vs.values[l ^^^ 1]?.getD 0#8 = 1#8
+  trail_vals_true : ∀ i < h.trail_end.toNat,
+    vs.values[(vs.trail[i]?.getD 0#32).toNat]?.getD 0#8 = 1#8
+  vals_lvl_zero : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 → (vs.level[l / 2]?.getD 0#32).toNat = 0
+  vals_level0_sound : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [l])
   trail_pos_inv : ∀ i < h.trail_end.toNat,
     (vs.trail_pos[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = i
-  level0_rsn_none : ∀ i < h.trail_end.toNat,
-    vs.reason[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 4294967295#32 = 4294967295#32
+  vals_level0_rsn_none : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    vs.reason[l / 2]?.getD 4294967295#32 = 4294967295#32
   srch_ok : arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena
+
+theorem FactorWitnessInv.lvl_zero {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hf : FactorWitnessInv F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat) :
+    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 :=
+  hf.vals_lvl_zero _ (hf.trail_lits_lt i hi) (hf.trail_vals_true i hi)
+
+theorem FactorWitnessInv.level0_sound {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hf : FactorWitnessInv F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat) :
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [(vs.trail[i]?.getD 0#32).toNat]) :=
+  hf.vals_level0_sound _ (hf.trail_lits_lt i hi) (hf.trail_vals_true i hi)
+
+theorem FactorWitnessInv.level0_rsn_none {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hf : FactorWitnessInv F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat) :
+    vs.reason[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 4294967295#32 = 4294967295#32 :=
+  hf.vals_level0_rsn_none _ (hf.trail_lits_lt i hi) (hf.trail_vals_true i hi)
 
 /-- Well-formedness of a raw entry in a row buffer passed to `kissat_factor_scan_candidates`. -/
 @[expose] def FactorScanEntryOk (cur_vars alen : Nat) (ar : List (BitVec 32))

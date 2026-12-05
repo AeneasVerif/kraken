@@ -214,18 +214,19 @@ public theorem coreWitnessInv_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat)
     trail_lits_lt := htr.symm ▸ hw.trail_lits_lt
     trail_vars_nodup := htr.symm ▸ hw.trail_vars_nodup
     vals_domain := hva.symm ▸ hw.vals_domain
-    vals_true_iff := hva.symm ▸ htr.symm ▸ hw.vals_true_iff
-    vals_false_iff := hva.symm ▸ htr.symm ▸ hw.vals_false_iff
-    lvl_le := hlv.symm ▸ htr.symm ▸ hw.lvl_le
+    vals_neg_iff := hva.symm ▸ hw.vals_neg_iff
+    trail_vals_true := hva.symm ▸ htr.symm ▸ hw.trail_vals_true
+    vals_pos_on_trail := hva.symm ▸ hlv.symm ▸ htr.symm ▸ hw.vals_pos_on_trail
+    vals_lvl_le := hva.symm ▸ hlv.symm ▸ hw.vals_lvl_le
     dec_earliest := hlv.symm ▸ hrs.symm ▸ htr.symm ▸ hw.dec_earliest
     levels_inhabited := hlv.symm ▸ htr.symm ▸ hw.levels_inhabited
-    level0_sound := hlv.symm ▸ htr.symm ▸ hw.level0_sound
+    vals_level0_sound := hva.symm ▸ hlv.symm ▸ hw.vals_level0_sound
     trail_pos_inv := htp.symm ▸ htr.symm ▸ hw.trail_pos_inv
-    level0_rsn_none := hlv.symm ▸ hrs.symm ▸ htr.symm ▸ hw.level0_rsn_none
+    vals_level0_rsn_none := hva.symm ▸ hlv.symm ▸ hrs.symm ▸ hw.vals_level0_rsn_none
     frame_trail_lt := hft.symm ▸ hw.frame_trail_lt
     frame_trail_mono := hft.symm ▸ hw.frame_trail_mono
     frame_trail_before_lt := hlv.symm ▸ htr.symm ▸ hft.symm ▸ hw.frame_trail_before_lt
-    reason_inv := har.symm ▸ hlv.symm ▸ hrs.symm ▸ htr.symm ▸ hw.reason_inv
+    reason_inv := har.symm ▸ hva.symm ▸ hlv.symm ▸ hrs.symm ▸ htr.symm ▸ hw.reason_inv
     reason_lit_mem := har.symm ▸ hrs.symm ▸ htr.symm ▸ hw.reason_lit_mem
     srch_ok := har.symm ▸ hw.srch_ok }
 
@@ -244,14 +245,15 @@ public theorem coreWitnessInv_congr_hdr {F0 : CNF Nat} {F_cur : List (List Nat)}
     trail_lits_lt := hte ▸ hcv ▸ hw.trail_lits_lt
     trail_vars_nodup := hte ▸ hw.trail_vars_nodup
     vals_domain := hcv ▸ hw.vals_domain
-    vals_true_iff := hcv ▸ hte ▸ hw.vals_true_iff
-    vals_false_iff := hcv ▸ hte ▸ hw.vals_false_iff
-    lvl_le := hte ▸ hcl ▸ hw.lvl_le
+    vals_neg_iff := hcv ▸ hw.vals_neg_iff
+    trail_vals_true := hte ▸ hw.trail_vals_true
+    vals_pos_on_trail := hcv ▸ hte ▸ hw.vals_pos_on_trail
+    vals_lvl_le := hcv ▸ hcl ▸ hw.vals_lvl_le
     dec_earliest := hte ▸ hw.dec_earliest
     levels_inhabited := hcl ▸ hte ▸ hw.levels_inhabited
-    level0_sound := hte ▸ hw.level0_sound
+    vals_level0_sound := hcv ▸ hw.vals_level0_sound
     trail_pos_inv := hte ▸ hw.trail_pos_inv
-    level0_rsn_none := hte ▸ hw.level0_rsn_none
+    vals_level0_rsn_none := hcv ▸ hw.vals_level0_rsn_none
     frame_trail_lt := hcl ▸ hte ▸ hw.frame_trail_lt
     frame_trail_mono := hcl ▸ hw.frame_trail_mono
     frame_trail_before_lt := hcl ▸ hw.frame_trail_before_lt
@@ -422,12 +424,12 @@ public theorem parseSparseInvW_tumble_init {F0 : CNF Nat} {h : FullHdr} {vs : Ar
       trail_lits_lt := fun i hi => by rw [hte0] at hi; omega
       trail_vars_nodup := fun i _ hi => by rw [hte0] at hi; omega
       vals_domain := fun l hl => by rw [hcv0] at hl; omega
-      vals_true_iff := fun l hl => by rw [hcv0] at hl; omega
-      vals_false_iff := fun l hl => by rw [hcv0] at hl; omega
-      lvl_zero := fun i hi => by rw [hte0] at hi; omega
-      level0_sound := fun i hi => by rw [hte0] at hi; omega
+      vals_neg_iff := fun l hl => by rw [hcv0] at hl; omega
+      trail_vals_true := fun i hi => by rw [hte0] at hi; omega
+      vals_lvl_zero := fun l hl => by rw [hcv0] at hl; omega
+      vals_level0_sound := fun l hl => by rw [hcv0] at hl; omega
       trail_pos_inv := fun i hi => by rw [hte0] at hi; omega
-      level0_rsn_none := fun i hi => by rw [hte0] at hi; omega
+      vals_level0_rsn_none := fun l hl => by rw [hcv0] at hl; omega
       srch_ok := fun r hr => by rw [hal0, hrefs] at hr; exact nomatch hr }
   exact
     { witness := hw0.toCore hft0
@@ -636,40 +638,44 @@ public theorem parseSparseInvW_tumble_fresh_var {accCnf : CNF Nat} {F_cur : List
         · rw [hvals_get_lt l hlt]; exact hw_old.vals_domain l (by omega)
         · rw [hvals_get_0]; exact Or.inl rfl
         · rw [hvals_get_1]; exact Or.inl rfl
-      vals_true_iff := fun l hl => by
+      vals_neg_iff := fun l hl => by
         rw [hcv_nat] at hl
         rcases (by omega : l < 2 * nxt ∨ l = 2 * nxt ∨ l = 2 * nxt + 1) with hlt | rfl | rfl
-        · rw [hvals_get_lt l hlt, hte_eq]; exact hw_old.vals_true_iff l (by omega)
-        · rw [hvals_get_0]
-          exact ⟨(fun h => by cases h), (fun ⟨i, hi, heq⟩ => by
-            rw [hte_eq] at hi
-            have := hw_old.trail_lits_lt i hi; dsimp [vs'] at heq; omega)⟩
-        · rw [hvals_get_1]
-          exact ⟨(fun h => by cases h), (fun ⟨i, hi, heq⟩ => by
-            rw [hte_eq] at hi
-            have := hw_old.trail_lits_lt i hi; dsimp [vs'] at heq; omega)⟩
-      vals_false_iff := fun l hl => by
+        · have hxlt := xor1_lt_two_mul hlt
+          rw [hvals_get_lt l hlt, hvals_get_lt (l ^^^ 1) hxlt]
+          exact hw_old.vals_neg_iff l (by omega)
+        · have hx : (2 * nxt) ^^^ 1 = 2 * nxt + 1 := nat_two_mul_xor_one nxt
+          rw [hvals_get_0, hx, hvals_get_1]
+          exact ⟨(fun h => by cases h), (fun h => by cases h)⟩
+        · have hx : (2 * nxt + 1) ^^^ 1 = 2 * nxt := nat_two_mul_add_one_xor_one nxt
+          rw [hvals_get_1, hx, hvals_get_0]
+          exact ⟨(fun h => by cases h), (fun h => by cases h)⟩
+      trail_vals_true := fun i hi => by
+        rw [hte_eq] at hi
+        have hlt := hw_old.trail_lits_lt i hi
+        rw [hcv] at hlt
+        change vs'.values[(vs.trail[i]?.getD 0#32).toNat]?.getD 0#8 = 1#8
+        rw [hvals_get_lt _ hlt]
+        exact hw_old.trail_vals_true i hi
+      vals_lvl_zero := fun l hl hv => by
         rw [hcv_nat] at hl
         rcases (by omega : l < 2 * nxt ∨ l = 2 * nxt ∨ l = 2 * nxt + 1) with hlt | rfl | rfl
-        · rw [hvals_get_lt l hlt, hte_eq]; exact hw_old.vals_false_iff l (by omega)
-        · rw [hvals_get_0]
-          exact ⟨(fun h => by cases h), (fun ⟨i, hi, heq⟩ => by
-            rw [hte_eq] at hi
-            have := hw_old.trail_lits_lt i hi
-            have hx : (2 * nxt) ^^^ 1 = 2 * nxt + 1 := nat_two_mul_xor_one nxt
-            change (vs.trail[i]?.getD 0#32).toNat = _ at heq
-            rw [hx] at heq; omega)⟩
-        · rw [hvals_get_1]
-          exact ⟨(fun h => by cases h), (fun ⟨i, hi, heq⟩ => by
-            rw [hte_eq] at hi
-            have := hw_old.trail_lits_lt i hi
-            have hx : (2 * nxt + 1) ^^^ 1 = 2 * nxt := nat_two_mul_add_one_xor_one nxt
-            change (vs.trail[i]?.getD 0#32).toNat = _ at heq
-            rw [hx] at heq; omega)⟩
-      lvl_zero := fun i hi => hw_old.lvl_zero i (hte_eq ▸ hi)
-      level0_sound := fun i hi => hw_old.level0_sound i (hte_eq ▸ hi)
+        · rw [hvals_get_lt l hlt] at hv; exact hw_old.vals_lvl_zero l (by omega) hv
+        · rw [hvals_get_0] at hv; cases hv
+        · rw [hvals_get_1] at hv; cases hv
+      vals_level0_sound := fun l hl hv => by
+        rw [hcv_nat] at hl
+        rcases (by omega : l < 2 * nxt ∨ l = 2 * nxt ∨ l = 2 * nxt + 1) with hlt | rfl | rfl
+        · rw [hvals_get_lt l hlt] at hv; exact hw_old.vals_level0_sound l (by omega) hv
+        · rw [hvals_get_0] at hv; cases hv
+        · rw [hvals_get_1] at hv; cases hv
       trail_pos_inv := fun i hi => hw_old.trail_pos_inv i (hte_eq ▸ hi)
-      level0_rsn_none := fun i hi => hw_old.level0_rsn_none i (hte_eq ▸ hi)
+      vals_level0_rsn_none := fun l hl hv => by
+        rw [hcv_nat] at hl
+        rcases (by omega : l < 2 * nxt ∨ l = 2 * nxt ∨ l = 2 * nxt + 1) with hlt | rfl | rfl
+        · rw [hvals_get_lt l hlt] at hv; exact hw_old.vals_level0_rsn_none l (by omega) hv
+        · rw [hvals_get_0] at hv; cases hv
+        · rw [hvals_get_1] at hv; cases hv
       srch_ok := hw_old.srch_ok }
   exact ⟨hb', hlen',
     { witness := hl0'.toCore hft0
@@ -762,12 +768,12 @@ public theorem parseSparseInvW_cons_clause {F0 : CNF Nat} {F_cur : List (List Na
       trail_lits_lt := hw.trail_lits_lt
       trail_vars_nodup := hw.trail_vars_nodup
       vals_domain := hw.vals_domain
-      vals_true_iff := hw.vals_true_iff
-      vals_false_iff := hw.vals_false_iff
-      lvl_zero := hw.lvl_zero
-      level0_sound := fun i hi => CNF.entails_clause_trans hcons (hw.level0_sound i hi)
+      vals_neg_iff := hw.vals_neg_iff
+      trail_vals_true := hw.trail_vals_true
+      vals_lvl_zero := hw.vals_lvl_zero
+      vals_level0_sound := fun l hl hv => CNF.entails_clause_trans hcons (hw.vals_level0_sound l hl hv)
       trail_pos_inv := hw.trail_pos_inv
-      level0_rsn_none := hw.level0_rsn_none
+      vals_level0_rsn_none := hw.vals_level0_rsn_none
       srch_ok := hw.srch_ok }
   exact ⟨{ hsp with witness := hw'.toCore hft0 }, hf_ent'⟩
 
@@ -863,12 +869,12 @@ public theorem parseSparseInvW_defrag {F0 : CNF Nat} {F_cur : List (List Nat)}
       trail_lits_lt := hw_old.trail_lits_lt
       trail_vars_nodup := hw_old.trail_vars_nodup
       vals_domain := hw_old.vals_domain
-      vals_true_iff := hw_old.vals_true_iff
-      vals_false_iff := hw_old.vals_false_iff
-      lvl_zero := hw_old.lvl_zero
-      level0_sound := hw_old.level0_sound
+      vals_neg_iff := hw_old.vals_neg_iff
+      trail_vals_true := hw_old.trail_vals_true
+      vals_lvl_zero := hw_old.vals_lvl_zero
+      vals_level0_sound := hw_old.vals_level0_sound
       trail_pos_inv := hw_old.trail_pos_inv
-      level0_rsn_none := hw_old.level0_rsn_none
+      vals_level0_rsn_none := hw_old.vals_level0_rsn_none
       srch_ok := hw_old.srch_ok }
   exact ⟨hb', hl',
     { witness := hw0'.toCore hft0

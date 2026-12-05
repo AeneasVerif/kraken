@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Reorder.Basic
+public import LeanQbe.T.Examples.Kissat.Spec.Bump.kissat_move_to_front
 public import LeanQbe.T.Examples.Kissat.Spec.Reorder.kissat_reorder_sift
 public import LeanQbe.T.Examples.Kissat.Spec.Reorder.kissat_reorder_impl
 public import LeanQbe.T.Examples.Kissat.Spec.Reorder.kissat_reorder
@@ -37,6 +38,7 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Bump
 open LeanQbe.T.Examples.Kissat.Spec.Reorder
 
 /-! ## 1. Extra-Frame Type & Canonical Local Contract for `kissat_rescale_scores` -/
@@ -100,6 +102,25 @@ public theorem rescaleScoresSpec_xfree : rescaleScoresSpec.XFree := by xfree
           ws' qp qn qs wl wr sc hpA psA ⋆ F hp h ⋆ R) m' →
         Q () m'
 
+/-- Frame-parameterized contract for `kissat_move_to_front(h, v)` over `ReorderFlatMem ⋆ F hp h`. -/
+@[expose] public def moveToFrontSpecWith (F : ReorderExtraFrame)
+    (L : ArrVals → Prop := fun _ => True) : Spec [i64, i32] [] :=
+  fun (hp, _v, ()) m Q _ =>
+    ∃ (h : FullHdr) (vs0 : ArrVals)
+      (ws qp qn qs : List (BitVec 32))
+      (wl wr sc : List (BitVec 64)) (hpA psA : List (BitVec 32))
+      (R : Mem 64 → Prop),
+      MoveToFrontOk h qp qn qs vs0.values ∧
+      L (mkReorderArrVals vs0 ws qp qn qs wl wr sc hpA psA) ∧
+      (ReorderFlatMem hp h vs0.values vs0.flags vs0.arena vs0.watch_vec vs0.watch_stk
+        ws qp qn qs wl wr sc hpA psA ⋆ F hp h ⋆ R) m ∧
+      ∀ (qp' qn' qs' : List (BitVec 32)) (qf' ql' qcs' qsi' qss' : BitVec 64) (m' : Mem 64),
+        let h' := queueHdrSet h qf' ql' qcs' qsi' qss'
+        qp'.length = qp.length → qn'.length = qn.length → qs'.length = qs.length →
+        (ReorderFlatMem hp h' vs0.values vs0.flags vs0.arena vs0.watch_vec vs0.watch_stk
+          ws qp' qn' qs' wl wr sc hpA psA ⋆ F hp h' ⋆ R) m' →
+        Q () m'
+
 /-- Frame-parameterized contract for `kissat_reorder_impl(h)`. -/
 @[expose] public def reorderImplSpecWith (F : ReorderExtraFrame)
     (L : ArrVals → Prop := fun _ => True) : Spec [i64] [i64] :=
@@ -160,6 +181,37 @@ public theorem reorderSiftSpecWith_le_emp :
   refine hQ ws' m' hlen hwb' hpres ?_
   dsimp only [SiftMem] at hm'
   dsimp only [ReorderFlatMem, reorderEmpFrame]
+  framecalc
+
+public theorem moveToFrontSpecWith_le_emp :
+    (moveToFrontSpecWith reorderEmpFrame).Le moveToFrontSpec := by
+  rintro ⟨hp, v, ⟨⟩⟩ m Q X
+    ⟨h, vs0, ws, qp, qn, qs, wl, wr, sc, hpA, psA, R, hok, _, hm, hQ⟩
+  dsimp only [reorderEmpFrame] at hm
+  refine ⟨h, qp, qn, qs, vs0.values,
+    array (t := i32) h.flags vs0.flags ⋆ array (t := i32) h.arena vs0.arena ⋆
+    array (t := i32) h.watch_vec vs0.watch_vec ⋆ array (t := i32) h.watch_stk vs0.watch_stk ⋆
+    array (t := i32) h.wsort ws ⋆ array64 h.tarjan_mark wl ⋆ array64 h.tarjan_reach wr ⋆
+    array64 h.score sc ⋆ array (t := i32) h.heap hpA ⋆ array (t := i32) h.pos psA ⋆ R,
+    hok, by dsimp only [ReorderFlatMem] at hm; framecalc,
+    fun qp' qn' qs' qf' ql' qcs' qsi' qss' m' hqp hqn hqs hm' => ?_⟩
+  refine hQ qp' qn' qs' qf' ql' qcs' qsi' qss' m' hqp hqn hqs ?_
+  dsimp only [ReorderFlatMem, reorderEmpFrame, queueHdrSet]
+  have hpt :
+      let h' := queueHdrSet h qf' ql' qcs' qsi' qss'
+      h'.values = h.values ∧ h'.flags = h.flags ∧ h'.arena = h.arena ∧
+      h'.watch_vec = h.watch_vec ∧ h'.watch_stk = h.watch_stk ∧ h'.wsort = h.wsort ∧
+      h'.q_prev = h.q_prev ∧ h'.q_next = h.q_next ∧ h'.q_stamp = h.q_stamp ∧
+      h'.tarjan_mark = h.tarjan_mark ∧ h'.tarjan_reach = h.tarjan_reach ∧
+      h'.score = h.score ∧ h'.heap = h.heap ∧ h'.pos = h.pos := by
+    cases h
+    simp [queueHdrSet, FullHdr.set_q_first, FullHdr.set_q_last, FullHdr.set_q_cur_stamp,
+      FullHdr.set_q_search_idx, FullHdr.set_q_search_stamp]
+  dsimp only [queueHdrSet] at hpt
+  rw [hpt.1, hpt.2.1, hpt.2.2.1, hpt.2.2.2.1, hpt.2.2.2.2.1, hpt.2.2.2.2.2.1,
+    hpt.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.2.1,
+    hpt.2.2.2.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.2.2.2.2.1,
+    hpt.2.2.2.2.2.2.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.2.2.2.2.2.2]
   framecalc
 
 public theorem reorderImplSpec_le_emp :

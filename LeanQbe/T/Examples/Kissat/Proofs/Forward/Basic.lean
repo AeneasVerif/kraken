@@ -1094,14 +1094,15 @@ public theorem coreWitnessInv_to_clauseTrailOk {F0 : CNF Nat} {F_cur : List (Lis
     trail_lits_lt := hw.trail_lits_lt
     trail_vars_nodup := hw.trail_vars_nodup
     vals_domain := hw.vals_domain
-    vals_true_iff := hw.vals_true_iff
-    vals_false_iff := hw.vals_false_iff
-    lvl_le := hw.lvl_le
+    vals_neg_iff := hw.vals_neg_iff
+    trail_vals_true := hw.trail_vals_true
+    vals_pos_on_trail := hw.vals_pos_on_trail
+    vals_lvl_le := hw.vals_lvl_le
     dec_earliest := hw.dec_earliest
     levels_inhabited := hw.levels_inhabited
-    level0_sound := hw.level0_sound
+    vals_level0_sound := hw.vals_level0_sound
     trail_pos_inv := hw.trail_pos_inv
-    level0_rsn_none := hw.level0_rsn_none
+    vals_level0_rsn_none := hw.vals_level0_rsn_none
     frame_trail_lt := hw.frame_trail_lt
     frame_trail_mono := hw.frame_trail_mono
     frame_trail_before_lt := hw.frame_trail_before_lt }
@@ -1133,14 +1134,15 @@ public theorem coreWitnessInv_of_clauseTrailOk_lvl0 {F0 : CNF Nat} {F_cur : List
       trail_lits_lt := ht.trail_lits_lt
       trail_vars_nodup := ht.trail_vars_nodup
       vals_domain := ht.vals_domain
-      vals_true_iff := ht.vals_true_iff
-      vals_false_iff := ht.vals_false_iff
-      lvl_le := ht.lvl_le
+      vals_neg_iff := ht.vals_neg_iff
+      trail_vals_true := ht.trail_vals_true
+      vals_pos_on_trail := ht.vals_pos_on_trail
+      vals_lvl_le := ht.vals_lvl_le
       dec_earliest := ht.dec_earliest
       levels_inhabited := ht.levels_inhabited
-      level0_sound := ht.level0_sound
+      vals_level0_sound := ht.vals_level0_sound
       trail_pos_inv := ht.trail_pos_inv
-      level0_rsn_none := ht.level0_rsn_none
+      vals_level0_rsn_none := ht.vals_level0_rsn_none
       frame_trail_lt := ht.frame_trail_lt
       frame_trail_mono := ht.frame_trail_mono
       frame_trail_before_lt := ht.frame_trail_before_lt
@@ -1171,18 +1173,19 @@ public theorem coreWitnessInv_congr {F0 : CNF Nat} {F_cur : List (List Nat)}
     trail_lits_lt := hcv ▸ hte ▸ htr ▸ hw.trail_lits_lt
     trail_vars_nodup := hte ▸ htr ▸ hw.trail_vars_nodup
     vals_domain := hcv ▸ hva ▸ hw.vals_domain
-    vals_true_iff := hcv ▸ hte ▸ hva ▸ htr ▸ hw.vals_true_iff
-    vals_false_iff := hcv ▸ hte ▸ hva ▸ htr ▸ hw.vals_false_iff
-    lvl_le := hcl ▸ hte ▸ hlv ▸ htr ▸ hw.lvl_le
+    vals_neg_iff := hcv ▸ hva ▸ hw.vals_neg_iff
+    trail_vals_true := hte ▸ hva ▸ htr ▸ hw.trail_vals_true
+    vals_pos_on_trail := by rw [hcv, hva, hlv, hte, htr]; exact hw.vals_pos_on_trail
+    vals_lvl_le := by rw [hcv, hva, hlv, hcl]; exact hw.vals_lvl_le
     dec_earliest := hte ▸ hlv ▸ hrs ▸ htr ▸ hw.dec_earliest
     levels_inhabited := hcl ▸ hte ▸ hlv ▸ htr ▸ hw.levels_inhabited
-    level0_sound := hte ▸ hlv ▸ htr ▸ hw.level0_sound
+    vals_level0_sound := hcv ▸ hva ▸ hlv ▸ hw.vals_level0_sound
     trail_pos_inv := hte ▸ htr ▸ htp ▸ hw.trail_pos_inv
-    level0_rsn_none := hte ▸ hlv ▸ hrs ▸ htr ▸ hw.level0_rsn_none
+    vals_level0_rsn_none := hcv ▸ hva ▸ hlv ▸ hrs ▸ hw.vals_level0_rsn_none
     frame_trail_lt := hcl ▸ hte ▸ hft ▸ hw.frame_trail_lt
     frame_trail_mono := hcl ▸ hft ▸ hw.frame_trail_mono
     frame_trail_before_lt := hcl ▸ hft ▸ hlv ▸ htr ▸ hw.frame_trail_before_lt
-    reason_inv := hcv ▸ hal ▸ hte ▸ htr ▸ hrs ▸ hlv ▸ har ▸ hw.reason_inv
+    reason_inv := hcv ▸ hal ▸ hte ▸ htr ▸ hrs ▸ hlv ▸ har ▸ hva ▸ hw.reason_inv
     reason_lit_mem := hte ▸ htr ▸ hrs ▸ har ▸ hw.reason_lit_mem }
 
 /-- Updating `arena`, `watch_vec`, `watch_stk`, `wlen`, `wusable`, `arena_garbage`, `ant_sz`,
@@ -1210,14 +1213,15 @@ public theorem coreWitnessInv_update_arena_watches_lvl0 {F0 : CNF Nat} {F_cur : 
       trail_lits_lt := hcv ▸ hte ▸ htr ▸ hw.trail_lits_lt
       trail_vars_nodup := hte ▸ htr ▸ hw.trail_vars_nodup
       vals_domain := hcv ▸ hva ▸ hw.vals_domain
-      vals_true_iff := hcv ▸ hte ▸ hva ▸ htr ▸ hw.vals_true_iff
-      vals_false_iff := hcv ▸ hte ▸ hva ▸ htr ▸ hw.vals_false_iff
-      lvl_le := by rw [hcl, hte, hlv, htr]; exact hl0 ▸ hw.lvl_le
+      vals_neg_iff := hcv ▸ hva ▸ hw.vals_neg_iff
+      trail_vals_true := hte ▸ hva ▸ htr ▸ hw.trail_vals_true
+      vals_pos_on_trail := by rw [hcv, hva, hlv, hte, htr]; exact hw.vals_pos_on_trail
+      vals_lvl_le := by rw [hcv, hva, hlv, hcl]; exact hl0 ▸ hw.vals_lvl_le
       dec_earliest := hte ▸ hlv ▸ hrs ▸ htr ▸ hw.dec_earliest
       levels_inhabited := by rw [hcl, hte, hlv, htr]; exact hl0 ▸ hw.levels_inhabited
-      level0_sound := hte ▸ hlv ▸ htr ▸ hw.level0_sound
+      vals_level0_sound := hcv ▸ hva ▸ hlv ▸ hw.vals_level0_sound
       trail_pos_inv := hte ▸ htr ▸ htp ▸ hw.trail_pos_inv
-      level0_rsn_none := hte ▸ hlv ▸ hrs ▸ htr ▸ hw.level0_rsn_none
+      vals_level0_rsn_none := hcv ▸ hva ▸ hlv ▸ hrs ▸ hw.vals_level0_rsn_none
       frame_trail_lt := by rw [hcl, hte, hft]; exact hl0 ▸ hw.frame_trail_lt
       frame_trail_mono := by rw [hcl, hft]; exact hl0 ▸ hw.frame_trail_mono
       frame_trail_before_lt := by rw [hcl, hft, hlv, htr]; exact hl0 ▸ hw.frame_trail_before_lt }
@@ -1250,14 +1254,17 @@ public theorem denseHdrBounds_set_inconsistent {h : FullHdr} (hb : DenseHdrBound
   { hb with max_vars_lt := hb.max_vars_lt }
 
 public theorem forwardDenseFrame_of_assignUnitHdr {h : FullHdr}
-    (te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' : BitVec 64)
+    (te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' : BitVec 64)
     (hcl0 : cl' = 0#64) :
-    ForwardDenseFrame h (assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss') :=
+    ForwardDenseFrame h
+      (assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql') :=
   ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hcl0⟩
 
 public theorem forwardDenseFrame_of_addBinHdr {h : FullHdr}
-    (te' unass' unfl' wlen' wu' nb' oom' inc' : BitVec 64) (hl0 : h.cur_level = 0#64) :
-    ForwardDenseFrame h (addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc') :=
+    (te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' : BitVec 64)
+    (hl0 : h.cur_level = 0#64) :
+    ForwardDenseFrame h
+      (addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl') :=
   ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hl0⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Forward

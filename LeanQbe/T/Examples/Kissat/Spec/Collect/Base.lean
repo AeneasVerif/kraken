@@ -117,32 +117,89 @@ inductive RefInChain (ar : List (BitVec 32)) : Nat → Nat → Nat → Prop wher
 
 /-! ## 3. Exact `ArrSet` Footprints & Option D Header Updaters -/
 
+/-- `FL_ELIM_C` bit (`0x400u`) set on variables touched by binary watch deduplication. -/
+@[expose] def flElimCBit : BitVec 32 := 0x00000400#32
+
 /-- Exact `5`-array footprint of `kissat_flush_binary_watches_range`,
 `kissat_flush_binary_watches_impl`, and `kissat_flush_binary_watches`. -/
 @[expose] def collectFlushArrs : List ArrayFieldTag :=
   [.values, .level, .watch_vec, .watch_stk, .wsort]
+
+/-- Exact `5`-array footprint of `kissat_flush_large_watches_dedup`. -/
+@[expose] def collectFlushLargeDedupArrs : List ArrayFieldTag :=
+  [.flags, .lit_mark, .watch_vec, .watch_stk, .wsort]
+
+/-- Exact `3`-array footprint of `kissat_flush_elim_large_clauses`. -/
+@[expose] def collectFlushElimArrs : List ArrayFieldTag :=
+  [.arena, .values, .flags]
+
+/-- Exact `2`-array footprint of `kissat_dense_collect`. -/
+@[expose] def collectDenseArrs : List ArrayFieldTag :=
+  [.arena, .last_learned]
 
 /-- Exact `6`-array footprint of `kissat_rewatch_clauses_range`, `kissat_rewatch_arena_impl`,
 and `kissat_rewatch_arena`. -/
 @[expose] def collectRewatchArrs : List ArrayFieldTag :=
   [.arena, .values, .level, .watch_vec, .watch_stk, .wsort]
 
-/-- Exact `11`-array footprint of `kissat_sparse_sweep_clause`. -/
+/-- Exact `20`-array transitive footprint of `kissat_sparse_sweep_clause`
+(`assign_at_level(..., 0)` + `backtrack(0)` + watch/arena updates). -/
 @[expose] def collectSweepClauseArrs : List ArrayFieldTag :=
   [.arena, .flags, .level, .values, .reason, .trail, .trail_pos, .phases,
-   .watch_vec, .watch_stk, .wsort]
+   .phases_target, .phases_best, .q_prev, .q_next, .q_stamp, .frame_trail,
+   .heap, .pos, .score, .watch_vec, .watch_stk, .wsort]
 
-/-- Exact `13`-array footprint of `kissat_sparse_collect_impl` and `kissat_sparse_collect`. -/
+/-- Exact `22`-array transitive footprint of `kissat_sparse_collect_impl`,
+`kissat_sparse_collect_reduce`, and `kissat_sparse_collect`. -/
 @[expose] def sparseCollectArrs : List ArrayFieldTag :=
   collectSweepClauseArrs ++ [.last_learned, .scratch_buf]
 
-/-- Exact `7`-array footprint of `Spec.Backtrack.assignAtLevelSpec`. -/
+/-- Exact `7`-array core footprint of `Spec.Backtrack.assignAtLevelSpec`. -/
 @[expose] def collectAssignArrs : List ArrayFieldTag :=
   [.values, .phases, .flags, .level, .reason, .trail, .trail_pos]
+
+/-- Exact `13`-array deactivation footprint of `Spec.Backtrack.assignAtLevelSpec` (`alvl = 0`). -/
+@[expose] def collectAssignLvl0Arrs : List ArrayFieldTag :=
+  collectAssignArrs ++ [.q_prev, .q_next, .q_stamp, .heap, .pos, .score]
+
+/-- Exact `13`-array footprint of `Spec.Backtrack.backtrackSpec`. -/
+@[expose] def collectBacktrackArrs : List ArrayFieldTag :=
+  [.values, .phases_target, .phases_best, .flags, .level, .reason, .trail, .trail_pos,
+   .q_stamp, .frame_trail, .heap, .pos, .score]
 
 /-- Exact `4`-array footprint of `moveEndSpec`. -/
 @[expose] def collectMoveEndArrs : List ArrayFieldTag :=
   [.arena, .scratch_buf, .values, .reason]
+
+/-- Header frame preserved by `kissat_sparse_sweep_clause`. -/
+structure CollectSweepHdrFrame (h h' : FullHdr) : Prop where
+  cfg : h.CfgEq h'
+  cur_vars : h'.cur_vars = h.cur_vars
+  arena_len : h'.arena_len = h.arena_len
+  arena_garbage : h'.arena_garbage = h.arena_garbage
+  first_reducible : h'.first_reducible = h.first_reducible
+  num_irred : h'.num_irred = h.num_irred
+  num_redundant : h'.num_redundant = h.num_redundant
+  dense_mode : h'.dense_mode = h.dense_mode
+  inconsistent : h'.inconsistent = h.inconsistent
+  fuel : h'.fuel = h.fuel
+  tmp_len : h'.tmp_len = h.tmp_len
+  probing : h'.probing = h.probing
+  min_clr_len : h'.min_clr_len = h.min_clr_len
+  extend_len : h'.extend_len = h.extend_len
+
+/-- Header frame preserved by `kissat_sparse_collect_impl` / `kissat_sparse_collect_reduce` /
+`kissat_sparse_collect`. -/
+structure SparseCollectHdrFrame (h h' : FullHdr) : Prop where
+  cfg : h.CfgEq h'
+  cur_vars : h'.cur_vars = h.cur_vars
+  dense_mode : h'.dense_mode = h.dense_mode
+  inconsistent : h'.inconsistent = h.inconsistent
+  fuel : h'.fuel = h.fuel
+  tmp_len : h'.tmp_len = h.tmp_len
+  probing : h'.probing = h.probing
+  min_clr_len : h'.min_clr_len = h.min_clr_len
+  extend_len : h'.extend_len = h.extend_len
 
 /-- Exact `FullHdr` update of `kissat_flush_binary_watches*`. -/
 @[expose] noncomputable def collectFlushHdr (h : FullHdr) (wlen' wu' nb' : BitVec 64) :
@@ -153,19 +210,6 @@ and `kissat_rewatch_arena`. -/
 @[expose] noncomputable def collectRewatchHdr (h : FullHdr) (wlen' wu' oom' : BitVec 64) :
     FullHdr :=
   ((h.set_wlen wlen').set_wusable wu').set_oom oom'
-
-/-- Exact `FullHdr` update of `kissat_sparse_sweep_clause`. -/
-@[expose] noncomputable def collectSweepClauseHdr (h : FullHdr)
-    (unass' unfl' te' wlen' wu' nb' oom' : BitVec 64) : FullHdr :=
-  ((((((h.set_unassigned unass').set_unflushed unfl').set_trail_end te').set_wlen wlen').set_wusable
-    wu').set_num_binary nb').set_oom oom'
-
-/-- Exact `FullHdr` update of `kissat_sparse_collect_impl` and `kissat_sparse_collect`. -/
-@[expose] noncomputable def sparseCollectHdr (h : FullHdr)
-    (unass' unfl' te' alen' wlen' wu' fred' ni' nr' nb' oom' : BitVec 64) : FullHdr :=
-  (((((((((((h.set_unassigned unass').set_unflushed unfl').set_trail_end te').set_arena_len
-    alen').set_wlen wlen').set_wusable wu').set_arena_garbage 0#64).set_first_reducible
-      fred').set_num_irred ni').set_num_redundant nr').set_num_binary nb').set_oom oom'
 
 /-! ## 4. Small-Footprint Watch, Binary-Only & Reason-Marking Predicates -/
 

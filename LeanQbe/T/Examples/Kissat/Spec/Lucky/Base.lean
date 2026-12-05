@@ -95,16 +95,16 @@ theorem LuckyPolarOk.toArenaOk {h : FullHdr} {vals : List (BitVec 8)}
     cap := hok.ar_len
     cap_lt := by have := hok.arena_cap_lt; unfold dimacsBound at this; omega }
 
-/-! ## 3. Wide `ArrSet` Footprint (`luckyArrays`, `37` Arrays + `M6HdrExt`) -/
+/-! ## 3. Wide `ArrSet` Footprint (`luckyArrays`, `38` Arrays + `M6HdrExt`) -/
 
-/-- Exact `37`-array transitive footprint of `kissat_lucky_scan` and `kissat_lucky`
+/-- Exact `38`-array transitive footprint of `kissat_lucky_scan` and `kissat_lucky`
 (`learnClauseArrays` + `Analyze` arrays `.mark`/`.min_clr`/`.repr`/`.shrink_stk` + `Lucky`
 ordering arrays `.tarjan_mark`/`.tarjan_reach`; frames `.min_stk`, `.walk_vals`, `.sim_sig`, and
 `.glue_used`). -/
 @[expose] def luckyArrays : List ArrayFieldTag :=
   learnClauseArrays ++ [.mark, .min_clr, .repr, .shrink_stk, .tarjan_mark, .tarjan_reach]
 
-theorem luckyArrays_length : luckyArrays.length = 37 := by decide
+theorem luckyArrays_length : luckyArrays.length = 38 := by decide
 theorem luckyArrays_nodup : luckyArrays.Nodup := by decide
 theorem learnClauseArrays_subset_lucky : learnClauseArrays ⊆ luckyArrays := by decide
 theorem reduceArrays_subset_lucky : reduceArrays ⊆ luckyArrays := by decide
@@ -181,11 +181,12 @@ theorem LuckyLengthsOk.set_probing {h : FullHdr} {vs : ArrVals}
       hl.cur_vars_le, hl.arena_len_le, hl.wlen_le, hl.trail_end_le, hl.propagated_le,
       hl.values_len, hl.flags_len, hl.level_len, hl.reason_len, hl.trail_len, hl.trail_pos_len,
       hl.frame_trail_len, hl.watch_vec_len, hl.arena_len_arr, hl.watch_stk_len, hl.phases_len,
-      hl.phases_target_len, hl.phases_best_len, hl.heap_len_arr, hl.pos_len, hl.q_stamp_len,
-      hl.wsort_len, hl.score_len, hl.last_learned_len, hl.delayed_len_arr, hl.scratch_buf_len⟩,
+      hl.phases_target_len, hl.phases_best_len, hl.heap_len_arr, hl.pos_len, hl.q_prev_len,
+      hl.q_next_len, hl.q_stamp_len, hl.wsort_len, hl.score_len, hl.glue_used_len,
+      hl.last_learned_len, hl.delayed_len_arr, hl.scratch_buf_len⟩,
      hl.red_cap_lt, hl.extend_cap_lt, hl.extend_len_le, hl.mv_le_max, hl.bva_cap_eq,
-     hl.frame_dec_len, hl.walk_best_len, hl.q_prev_len, hl.q_next_len, hl.work_stk1_len,
-     hl.work_stk2_len, hl.red_refs_len, hl.extend_stk_len⟩,
+     hl.frame_dec_len, hl.walk_best_len, hl.work_stk1_len, hl.work_stk2_len, hl.red_refs_len,
+     hl.extend_stk_len⟩,
     hl.tmp_len_le, hl.lit_mark_len, hl.tmp_lits_len⟩,
    hl.min_clr_len_le, hl.mark_len, hl.min_clr_len_arr, hl.repr_len, hl.shrink_stk_len,
    hl.tarjan_mark_len, hl.tarjan_reach_len⟩
@@ -246,9 +247,10 @@ theorem LuckySparseInvW.set_probing {F0 : CNF Nat} {F_cur : List (List Nat)} {hp
       fun l hl => hslice (hc.watches.slices l hl), hc.watches.srch_ok,
       hc.watches.large_pairs_ok⟩,
      hc.last_learned, hc.cur_level_le, hc.trail_lits_lt, hc.trail_vars_nodup, hc.vals_domain,
-     hc.vals_true_iff, hc.vals_false_iff, hc.lvl_le, hc.dec_earliest, hc.levels_inhabited,
-     hc.level0_sound, hc.trail_pos_inv, hc.level0_rsn_none, hc.frame_trail_lt, hc.frame_trail_mono,
-     hc.frame_trail_before_lt, hc.reason_inv, hc.reason_lit_mem⟩,
+     hc.vals_neg_iff, hc.trail_vals_true, hc.vals_pos_on_trail, hc.vals_lvl_le, hc.dec_earliest,
+     hc.levels_inhabited, hc.vals_level0_sound, hc.trail_pos_inv, hc.vals_level0_rsn_none,
+     hc.frame_trail_lt, hc.frame_trail_mono, hc.frame_trail_before_lt, hc.reason_inv,
+     hc.reason_lit_mem⟩,
     hinv.frame_dec_ok, hinv.mark_zero, hinv.lit_mark_zero⟩
 
 /-- Updating `h.probing` preserves `LuckySparseInv`. -/

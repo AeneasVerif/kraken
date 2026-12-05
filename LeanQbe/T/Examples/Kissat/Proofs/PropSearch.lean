@@ -8,7 +8,10 @@ public import LeanQbe.T.Examples.Kissat.Src.PropSearch
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_get_watermark4
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_add_ticks
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_deactivate_variable
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.kissat_propagate_watch_overflow
@@ -37,17 +40,21 @@ open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Src.PropSearch
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Float64
+open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.PropSearch
 
-/-- Small-footprint upstream specification table covering all `4` external callees of
-`Src.PropSearch.fns` (`kissat_push_watch`, `kissat_get_watermark4`, `kissat_add_ticks`,
-`kissat_backtrack`). -/
+/-- Small-footprint upstream specification table covering all `7` external callees of
+`Src.PropSearch.fns` (`kissat_push_watch`, `kissat_get_watermark4`, `kissat_ext_get64`,
+`kissat_ext_set64`, `kissat_add_ticks`, `kissat_deactivate_variable`, `kissat_backtrack`). -/
 @[expose] public def deps : List SpecEntry :=
   [ ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩
   , ⟨"kissat_get_watermark4", [i64], [i64], getWatermark4Spec, true⟩
+  , ⟨"kissat_ext_get64", [i64, i64], [i64], extGet64Spec, true⟩
+  , ⟨"kissat_ext_set64", [i64, i64, i64], [], extSet64Spec, true⟩
   , ⟨"kissat_add_ticks", [i64, i64], [], addTicksSpec, true⟩
+  , ⟨"kissat_deactivate_variable", [i64, i32, i32], [], kissatDeactivateVariableSpec, true⟩
   , ⟨"kissat_backtrack", [i64, i64], [], backtrackSpec, true⟩ ]
 
 public theorem specs_length : Spec.PropSearch.specs.length = 8 := rfl

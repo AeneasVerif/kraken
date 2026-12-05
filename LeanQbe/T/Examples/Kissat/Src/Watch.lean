@@ -40,8 +40,7 @@ open LeanQbe.T.Examples.Kissat.Src
 
 @[expose] public section
 
-kissat_c0! watch "
-#include \"kissat_internal.h\"
+kissat_c0! watch "#include \"kissat_internal.h\"
 
 void kissat_vector_sift(u32 *wvec, u32 *ws, u64 start, u64 n) {
   u64 root = start;
@@ -429,8 +428,8 @@ void kissat_delete_binary(FullHdr *h, u32 a, u32 b) {
   kissat_remove_binary_watch(h, a, b);
   kissat_remove_binary_watch(h, b, a);
   u32 *fl_d = (u32 *)h->flags;
-  fl_d[a >> 1] = fl_d[a >> 1] | FL_ELIM_C | (((a & 1u) != 0u) ? 64u : 32u);
-  fl_d[b >> 1] = fl_d[b >> 1] | FL_ELIM_C | (((b & 1u) != 0u) ? 64u : 32u);
+  fl_d[a >> 1] = fl_d[a >> 1] | FL_ELIM_C;
+  fl_d[b >> 1] = fl_d[b >> 1] | FL_ELIM_C;
   if (h->num_binary > 0ULL) { h->num_binary = h->num_binary - 1ULL; }
 }
 
@@ -472,13 +471,65 @@ bool kissat_prioritize_binaries(FullHdr *h) {
 }
 
 void kissat_sort_binary_watches(FullHdr *h) {
-  (void)h;
+  u64 nlits = h->cur_vars << 1;
+  u32 *wvec = (u32 *)h->watch_vec;
+  u32 *wstk = (u32 *)h->watch_stk;
+  u64 l = 0ULL;
+  while (l < nlits) {
+    u64 off = (u64)wvec[l << 1];
+    u64 sz = (u64)wvec[(l << 1) + 1ULL];
+    if (sz > 1ULL) {
+      u64 bn = 0ULL;
+      while (bn < sz && (wstk[off + bn] & PW_BIN_FLAG) != 0u) { bn = bn + 1ULL; }
+      if (bn > 1ULL) {
+        u64 st = bn >> 1;
+        while (st > 0ULL) {
+          st = st - 1ULL;
+          u64 root = st;
+          while (true) {
+            u64 ch = (root << 1) + 1ULL;
+            if (ch >= bn) { break; }
+            u64 best = root;
+            if ((wstk[off + ch] & PW_LIT_MASK) > (wstk[off + best] & PW_LIT_MASK)) { best = ch; }
+            if (ch + 1ULL < bn &&
+                (wstk[off + ch + 1ULL] & PW_LIT_MASK) > (wstk[off + best] & PW_LIT_MASK)) {
+              best = ch + 1ULL;
+            }
+            if (best == root) { break; }
+            u32 t = wstk[off + root]; wstk[off + root] = wstk[off + best]; wstk[off + best] = t;
+            root = best;
+          }
+        }
+        u64 en = bn;
+        while (en > 1ULL) {
+          en = en - 1ULL;
+          u32 t = wstk[off]; wstk[off] = wstk[off + en]; wstk[off + en] = t;
+          u64 root = 0ULL;
+          while (true) {
+            u64 ch = (root << 1) + 1ULL;
+            if (ch >= en) { break; }
+            u64 best = root;
+            if ((wstk[off + ch] & PW_LIT_MASK) > (wstk[off + best] & PW_LIT_MASK)) { best = ch; }
+            if (ch + 1ULL < en &&
+                (wstk[off + ch + 1ULL] & PW_LIT_MASK) > (wstk[off + best] & PW_LIT_MASK)) {
+              best = ch + 1ULL;
+            }
+            if (best == root) { break; }
+            u32 sw = wstk[off + root]; wstk[off + root] = wstk[off + best]; wstk[off + best] = sw;
+            root = best;
+          }
+        }
+      }
+    }
+    l = l + 1ULL;
+  }
 }
 
 bool kissat_has_ternary(FullHdr *h, u32 a, u32 b, u32 c) {
+  u64 nlits = h->cur_vars << 1;
+  if ((u64)a >= nlits) { return false; }
   i8 *vals = (i8 *)h->values;
   if (vals[a] != (i8)0) { return false; }
-  u64 nlits = h->cur_vars << 1;
   u32 *wvec = (u32 *)h->watch_vec;
   u32 scan = a;
   u32 min_sz = wvec[((u64)a << 1) + 1ULL];
@@ -493,7 +544,6 @@ bool kissat_has_ternary(FullHdr *h, u32 a, u32 b, u32 c) {
     if (c_sz < min_sz) { scan = c; min_sz = c_sz; }
   }
   if (min_sz == 0u) { return false; }
-  bool distinct = (a != b) && (a != c) && (b != c);
   u32 *wstk = (u32 *)h->watch_stk;
   u32 *ar = (u32 *)h->arena;
   u64 off = (u64)wvec[(u64)scan << 1];
@@ -521,7 +571,7 @@ bool kissat_has_ternary(FullHdr *h, u32 a, u32 b, u32 c) {
         if (l == a) { hit = 1u; }
         if (l == b) { hit = hit | 2u; }
         if (l == c) { hit = hit | 4u; }
-        if (hit == 0u && distinct) { mask = 8u; break; }
+        if (hit == 0u) { mask = 8u; break; }
         mask = mask | hit;
       }
     }

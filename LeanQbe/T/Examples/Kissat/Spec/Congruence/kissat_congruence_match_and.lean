@@ -22,9 +22,9 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
 /-- Small-footprint `ArrSet` (`5` arrays) specification of
-`kissat_congruence_match_and(h, ent, ua)`. -/
-@[expose] def congMatchAndSpec : Spec [i64, i32, i32] [.bool] :=
-  fun (hp, ent, ua, ()) m Q _ =>
+`kissat_congruence_match_and(h, ent, ua, raw)`. -/
+@[expose] def congMatchAndSpec : Spec [i64, i32, i32, .bool] [.bool] :=
+  fun (hp, ent, ua, raw, ()) m Q _ =>
     ∃ (maxA : Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
       (scr0 : List (BitVec 32)) (g_len : Nat) (R : Mem 64 → Prop),
       maxA ≤ congAndArityMax ∧
@@ -39,6 +39,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
       CongGateAt maxA F_cur h.cur_vars.toNat scr0 g_len ent.toNat ∧
       ((scr0[ent.toNat + 1]?.getD 0#32 >>> 28) = 0#32 ∨
        (scr0[ent.toNat + 1]?.getD 0#32 >>> 28) = 3#32) ∧
+      (raw = false → ∀ k < congGateArity (scr0[ent.toNat + 1]?.getD 0#32),
+        ∃ r : BitVec 32, scr0[ent.toNat + 2 + k]? = some r ∧ r.toNat < 2 * h.cur_vars.toNat) ∧
       ua.toNat ≤ h.cur_vars.toNat ∧
       (Eq (h.At hp) ⋆ ArrSet h congMatchAndArrs vs ⋆ R) m ∧
       ∀ (ok : Bool) (repr' : List (BitVec 32)) (lm' : List (BitVec 8)) (m' : Mem 64),

@@ -440,7 +440,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_try_
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_u64_sift
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_u64_sort
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_unit_fold
-public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_worklist
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Deps
@@ -533,7 +532,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_enter_dense_mode
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_enter_dense_mode_extended
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_resume_sparse_mode
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_resume_sparse_nosort
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_watch_large_clauses
 public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs
 public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.ModelSound
@@ -561,13 +559,9 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_extend_need
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_weaken_clauses
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_weaken_unit
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_collect_neighbors
-public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_heap_down
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_heap_pop
-public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_heap_push
-public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_heap_up
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_eliminate
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_eliminate_variable
-public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_eliminate_variable_score
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_eliminate_variables
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_generate_resolvent_pair
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_has_elim_candidates
@@ -685,7 +679,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_calc_extend_cap
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_calc_max_vars
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_calc_scratch_cap
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_classify
-public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_deactivate_variable
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_fixed_bytes
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_init_arenas
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.kissat_init_fresh_variable
@@ -713,7 +706,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Init
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Solve
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_add_clause
-public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_add_live_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_add_ticks
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_analyze
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_analyze_clause
@@ -903,16 +895,11 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.SubstHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_add_cone
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_backbone_units
-public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_build_partition_table
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_candidate_sift
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_collect_candidates
-public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_dense_substitute
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_equivalence_classes
-public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_extract_partition_table
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_flip_round
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_randomize_phases
-public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_rearm
-public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_refine_partition
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_refine_signatures
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_simulate
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.kissat_sweep_solve
@@ -977,9 +964,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.VivRel
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_recompute_and_promote
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_best_implied
-public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_best_watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_clause
-public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_clear_tier
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_collect
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_commit
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_deduce
@@ -1001,7 +986,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_subsumes_cla
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_tier
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_tier_match
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_unreason
-public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_watch_rank
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.CollectHelpers
@@ -1180,7 +1164,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_try_xo
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_u64_sift
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_u64_sort
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_unit_fold
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_worklist
 public import LeanQbe.T.Examples.Kissat.Spec.Decide
 public import LeanQbe.T.Examples.Kissat.Spec.Decide.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Decide.kissat_decide
@@ -1236,7 +1219,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_extended
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_resume_sparse_mode
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_resume_sparse_nosort
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_watch_large_clauses
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_check_model
@@ -1256,13 +1238,9 @@ public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_extend_need
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_weaken_clauses
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_weaken_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_collect_neighbors
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_heap_down
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_heap_pop
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_heap_push
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_heap_up
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_eliminate
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_eliminate_variable
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_eliminate_variable_score
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_eliminate_variables
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_generate_resolvent_pair
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidates
@@ -1348,7 +1326,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_calc_extend_cap
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_calc_max_vars
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_calc_scratch_cap
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_classify
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_deactivate_variable
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_fixed_bytes
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_arenas
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_fresh_variable
@@ -1364,7 +1341,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Internal
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.InternalBase
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_live_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_ticks
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_analyze
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_analyze_clause
@@ -1478,16 +1454,11 @@ public import LeanQbe.T.Examples.Kissat.Spec.Sweep.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_add_cone
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_backbone_units
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_build_partition_table
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_candidate_sift
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_collect_candidates
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_dense_substitute
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_equivalence_classes
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_extract_partition_table
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_flip_round
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_randomize_phases
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_rearm
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_refine_partition
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_refine_signatures
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_simulate
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_solve
@@ -1526,9 +1497,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Vivify.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_recompute_and_promote
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_best_implied
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_best_watch
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_clear_tier
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_collect
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_commit
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_deduce
@@ -1550,7 +1519,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_subsumes_claus
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_tier
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_tier_match
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_unreason
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_watch_rank
 public import LeanQbe.T.Examples.Kissat.Spec.Walk
 public import LeanQbe.T.Examples.Kissat.Spec.Walk.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Walk.kissat_rephase
