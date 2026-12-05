@@ -965,6 +965,37 @@ namespace LeanQbe.T.Amd64.AsmV2
     "PATTERN   : 0x0F 0x18 MOD[mm] MOD!=3 REG[0b010] RM[nnn] MODRM()",
     "OPERANDS  : MEM0:r:mprefetch",
     "}"
+  ]),
+  ("NOP", [
+    "{",
+    "ICLASS    : NOP",
+    "UNAME     : NOP90",
+    "CPL       : 3",
+    "CATEGORY  : NOP",
+    "EXTENSION : BASE",
+    "ATTRIBUTES: NOP",
+    "ISA_SET   : I86",
+    "PATTERN   : 0b1001_0 SRM[0b000] SRM=0  not_refining_f3 norexb_prefix norexb4_prefix",
+    "OPERANDS  :",
+    "IFORM     : NOP_90",
+    "}"
+  ]),
+  ("NOP", [
+    "{",
+    "ICLASS    : NOP",
+    "UNAME     : NOP0F1F",
+    "CPL       : 3",
+    "CATEGORY  : WIDENOP",
+    "EXTENSION : BASE",
+    "ATTRIBUTES: NOP",
+    "ISA_SET   : FAT_NOP",
+    "PATTERN   : 0x0F 0x1F MOD[mm] MOD!=3 REG[rrr] RM[nnn] MODRM()",
+    "OPERANDS  : MEM0:r:v",
+    "IFORM     : NOP_MEMv_0F1F",
+    "PATTERN   : 0x0F 0x1F MOD[0b11] MOD=3 REG[rrr] RM[nnn]",
+    "OPERANDS  : REG0=GPRv_B():r",
+    "IFORM     : NOP_GPRv_0F1F",
+    "}"
   ])
 ]
 

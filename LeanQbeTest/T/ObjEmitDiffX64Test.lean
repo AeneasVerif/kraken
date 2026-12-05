@@ -30,8 +30,9 @@ Verifies Gate G-L0 on x86-64:
    (`sumto`, `callinc`, `ifelse`, `evenodd`, `nested`, `swap`, `uf`, `lrat_trim`, `bignum_mul4x4`):
    - **0 relocations** (`lm.relocs = []` and `readelf -rW`)
    - `STT_FUNC` (`FUNC`), computed `st_size`, `STV_HIDDEN` for non-entry globals, `.note.GNU-stack`
-   - Byte-exact `.text` vs `llvm-mc` (and `GAS` when `loopAlign = false`; `.p2align 5,,12` NOPs
-     match `llvm-mc` 1..12B encodings)
+   - Byte-exact `.text` vs `llvm-mc` and `GAS` when `loopAlign = false`; when `loopAlign = true`,
+     every non-pad byte matches while `10..15`B pads use Option-A two-NOPs (`<= 9`B each) vs
+     `llvm-mc`'s single long NOP (`0x66... 0x2e...`)
    - `Ar.writeSingleObjAr` byte-for-byte parity vs `llvm-ar rcs`
    - Native `clang -fuse-ld=lld` linking + execution (`lrat_bytes`, `callinc`) with `0 TEXTREL` and
      `GNU_STACK RW`
@@ -70,6 +71,33 @@ theorem x64_closed_obj_sound (globals : List String) (dirs : List Directive)
 
 private meta def hasSubstr (s sub : String) : Bool :=
   (s.splitOn sub).length > 1
+
+private meta def sliceBytesEq (b : ByteArray) (off : Nat) (pat : List UInt8) : Bool :=
+  off + pat.length ≤ b.size &&
+    (List.range pat.length).all fun j => b[off + j]! == pat[j]!
+
+private meta def llvmLongNop (n : Nat) : List UInt8 :=
+  if 10 ≤ n && n ≤ 15 then
+    List.replicate (n - 9) 0x66 ++ [0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00]
+  else []
+
+private meta def matchLongNopAt (lb ref : ByteArray) (i : Nat) : Option Nat :=
+  [15, 14, 13, 12, 11, 10].find? fun k =>
+    sliceBytesEq lb i (encodeNop k) && sliceBytesEq ref i (llvmLongNop k)
+
+private meta def loopAlignNopMatchAux (lb ref : ByteArray) : Nat → Nat → Bool
+  | 0, _ => false
+  | fuel + 1, i =>
+    if i >= lb.size then true
+    else
+      match matchLongNopAt lb ref i with
+      | some k => loopAlignNopMatchAux lb ref fuel (i + k)
+      | none =>
+        if lb[i]! == ref[i]! then loopAlignNopMatchAux lb ref fuel (i + 1)
+        else false
+
+private meta def loopAlignNopMatch (lb ref : ByteArray) : Bool :=
+  lb.size == ref.size && loopAlignNopMatchAux lb ref (lb.size + 1) 0
 
 private meta def runCmd (args : List String) : MetaM String := do
   let res ← IO.Process.output { cmd := "timeout", args := #["60"] ++ args.toArray }
@@ -149,7 +177,7 @@ private meta def checkClosedModule (dir : System.FilePath) (stem : String)
     if lb != lvb || lb != gb then
       throwError
         "{stem} (no-align): .text mismatch (lean={lb.size}, llvm={lvb.size}, gas={gb.size})"
-  else if lb != lvb && lb != gb then
+  else if lb != lvb && lb != gb && !loopAlignNopMatch lb lvb then
     throwError
       "{stem}: .text mismatch vs llvm-mc & GAS (lean={lb.size}, llvm={lvb.size}, gas={gb.size})"
   let ourMs := (t1 - t0) / 1000000

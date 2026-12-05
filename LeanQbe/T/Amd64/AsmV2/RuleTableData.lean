@@ -1282,7 +1282,16 @@ namespace LeanQbe.T.Amd64.AsmV2
     1, false, false, false, [.mem]⟩, 17, 3, 0⟩,
   ⟨⟨⟨"PREFETCHT1", false, [0x0F, 0x18], none, some false, some 2,
     none, false, none, 0, .none⟩,
-    1, false, false, false, [.mem]⟩, 17, 4, 0⟩
+    1, false, false, false, [.mem]⟩, 17, 4, 0⟩,
+  ⟨⟨⟨"NOP", false, [0x90], none, none, none,
+    none, false, none, 0, .none⟩,
+    0, false, false, false, []⟩, 17, 5, 0⟩,
+  ⟨⟨⟨"NOP", false, [0x0F, 0x1F], none, some false, none,
+    none, false, none, 0, .none⟩,
+    1, false, false, false, [.mem]⟩, 17, 6, 0⟩,
+  ⟨⟨⟨"NOP", false, [0x0F, 0x1F], none, some true, none,
+    none, false, none, 0, .none⟩,
+    1, false, false, false, [.regvB]⟩, 17, 6, 1⟩
 ]
 
 

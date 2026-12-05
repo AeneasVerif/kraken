@@ -72,7 +72,9 @@ theorem packetMatchesDesc_vex3 {p : EncPacket} {isOne isRel : Bool} {d : XedForm
         d.key.req66?.all (· == h66) && (d.key.reqF3 == hF3) && (d.key.vexPp == 0) &&
         (match rex? with
          | none => d.key.reqRexW?.all (· == false)
-         | some (w, _, _, _) => d.key.reqRexW?.all (· == w)) && !d.reqNovsr
+         | some (w, _, _, b) => d.key.reqRexW?.all (· == w) &&
+             (!(d.roles.isEmpty && d.key.opcodes == [0x90] && d.key.iclass == "NOP") || !b)) &&
+        !d.reqNovsr
       | .vex3 _ _ _ mmmmm w vvvv pp =>
         d.key.isVex && d.mapNo == mmmmm.toNat && d.key.req66?.isNone && !d.key.reqF3 &&
         d.key.reqRexW?.all (· == w) && d.key.vexPp == decodeVexPp pp.toNat &&

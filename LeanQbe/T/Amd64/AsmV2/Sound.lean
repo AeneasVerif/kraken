@@ -803,4 +803,38 @@ theorem linkedCertScc_codeBlob_sound
   rw [cert.bound_eq_chunk hcin (List.mem_map_of_mem hfcin)]
   exact hres
 
+/-- Assemble `prog` after inserting Option-A `1..9`-byte `.nop` pads according to
+`padNopsBeforeLabel`, keeping `{ rc with alignLoopHeaders := false }` for closed decoding. -/
+@[expose] def assembleX64Aligned (rc : RelaxChoices)
+    (padNopsBeforeLabel : String → List Nat) (prog : _root_.Program)
+    (entry? : Option String := none) : Except String CodeBlob :=
+  assembleX64With { rc with alignLoopHeaders := false }
+    (insertPadNops padNopsBeforeLabel prog) entry?
+
+/-- Refinement soundness for `assembleX64Aligned` (`<= std3`): when `padNopsBeforeLabel` yields
+lengths in `1..9`, the emitted `CodeBlob` refines `insertPadNops padNopsBeforeLabel prog`
+(`DirsNopPadded`) under `XedKrakenDecodeRel` and `Host.ofLayout`. -/
+theorem assembleX64Aligned_refines {rc : RelaxChoices}
+    {padNopsBeforeLabel : String → List Nat}
+    (hbounds : ∀ l k, k ∈ padNopsBeforeLabel l → 1 ≤ k ∧ k ≤ 9)
+    {prog : _root_.Program} {entry? : Option String} {blob : CodeBlob}
+    (hasm : assembleX64Aligned rc padNopsBeforeLabel prog entry? = .ok blob)
+    (baseAddr : Int64) :
+    let progAligned := insertPadNops padNopsBeforeLabel prog
+    let rc0 := { rc with alignLoopHeaders := false }
+    DirsNopPadded prog progAligned ∧
+    ∃ (effProg : _root_.Program) (k₀ : Nat),
+      placeEntryZero rc0 progAligned entry? = .ok (effProg, k₀) ∧
+      progAligned.IsInfixAt effProg k₀ ∧
+      blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
+      (∃ hsmall :
+          (Kraken.Layout.apply (mkX64V2Layout rc0 effProg baseAddr) effProg).sizeBefore
+            effProg.length < 2 ^ 64,
+        @_root_.Host.LabelsUnique
+          (mkX64V2Host effProg (mkX64V2Layout rc0 effProg baseAddr) hsmall)) ∧
+      CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
+        effProg (mkX64V2Layout rc0 effProg baseAddr) blob :=
+  ⟨insertPadNops_dirsNopPadded padNopsBeforeLabel hbounds prog,
+    assembleX64With_refines hasm baseAddr⟩
+
 end LeanQbe.T.Amd64.AsmV2

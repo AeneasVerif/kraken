@@ -116,7 +116,8 @@ theorem hmatch_spineOk {p : EncPacket} {isOne isRel : Bool} {d : XedFormDesc}
        (d.key.vexPp == 0) &&
        (match rex? with
         | none => d.key.reqRexW?.all (· == false)
-        | some (w, _, _, _) => d.key.reqRexW?.all (· == w)) &&
+        | some (w, _, _, b) => d.key.reqRexW?.all (· == w) &&
+            (!(d.roles.isEmpty && d.key.opcodes == [0x90] && d.key.iclass == "NOP") || !b)) &&
        !d.reqNovsr
      | .vex3 _ _ _ mmmmm w vvvv pp =>
        d.key.isVex &&
@@ -259,7 +260,8 @@ theorem spineEnvInv_expectedMemEnv {p : EncPacket} {ce : Bool} {env : FieldEnv}
     expectedMemEnv_get_of_ne env a (by decide)
   rcases h with ⟨hm, hr2, hl, hlz, htz, heosz, hsp⟩
   refine ⟨by rw [hget "MODE" (by decide)]; exact hm,
-    by rw [hget "REX2" (by decide)]; exact hr2,
+    ⟨by rw [hget "REX2" (by decide)]; exact hr2.1,
+     by rw [hget "REXB4" (by decide)]; exact hr2.2⟩,
     ⟨by rw [hget "LOCK" (by decide)]; exact hl.1,
      by rw [hget "ASZ" (by decide)]; exact hl.2.1,
      by rw [hget "SEG_OVD" (by decide)]; exact hl.2.2⟩,
@@ -505,17 +507,39 @@ theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
     (heF3 : stEnd.reqF3 = d.key.reqF3)
     (heW : stEnd.reqRexW? = d.key.reqRexW?)
     (hePp : stEnd.vexPp = d.key.vexPp)
-    (heNovsr : stEnd.reqNovsr = d.reqNovsr) :
+    (heNovsr : stEnd.reqNovsr = d.reqNovsr)
+    (heNoRexB : stEnd.reqNoRexB =
+      (!d.key.isVex && d.roles.isEmpty && d.key.opcodes == [0x90] && d.key.iclass == "NOP")) :
     evalGuard env fld op v = true := by
   rcases hsp with ⟨hm, hr2, hl, hlz, htz, _, hspin⟩
   have hso := hmatch_spineOk hmatch
   unfold applyGuardState at hg
   split at hg <;> simp only [evalGuard]
   · simp [hm]
-  · simp [hr2]
+  · simp [hr2.1]
   · simp [hl]
   · simp [hlz]
   · simp [htz]
+  · simp [hr2.2]
+  · simp only [Option.some.injEq] at hg; subst hg
+    have hnr := hmono.noRexB (by simp); rw [heNoRexB] at hnr
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hnr
+    cases hsp0 : p.spine with
+    | legacy h66p hF3p rex? =>
+      rw [hsp0] at hso hspin; simp only [Bool.and_eq_true] at hso
+      rcases hso with ⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, _⟩, _⟩, hrex⟩, _⟩
+      rcases hspin with ⟨_, _, _, _, _, _, _, hrx⟩
+      cases rex? with
+      | none => simp [hrx.2.2.2]
+      | some rx =>
+        rcases rx with ⟨w0, r0, x0, b0⟩
+        simp only [Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true'] at hrex
+        have hb0 : b0 = false := by cases b0 <;> simp [hnr] at hrex ⊢
+        simp [hrx.2.2.2, hb0]
+    | vex3 r x b mmmmm w vvvv pp =>
+      rw [hsp0] at hso; simp only [Bool.and_eq_true] at hso
+      have hvx : d.key.isVex = true := hso.1.1.1.1.1.1
+      simp [hvx] at hnr
   · split at hg
     · cases hg
     · simp only [Option.some.injEq] at hg; subst hg
@@ -558,6 +582,21 @@ theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
   · split at hg
     · cases hg
     · simp only [Option.some.injEq] at hg; subst hg
+      have hf3 := (hmono.repNot3 (by simp)).2; rw [heF3] at hf3
+      cases hsp0 : p.spine with
+      | legacy h66p hF3p rex? =>
+        rw [hsp0] at hso hspin; simp only [Bool.and_eq_true] at hso
+        rcases hso with ⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, haF3⟩, _⟩, _⟩, _⟩
+        simp only [hf3, beq_iff_eq] at haF3
+        rcases hspin with ⟨_, _, _, _, _, hrep, _⟩
+        simp [hrep, haF3]
+      | vex3 r x b mmmmm w vvvv pp =>
+        rw [hsp0] at hspin
+        rcases hspin with ⟨_, _, _, _, hrep, _⟩
+        simp [hrep]
+  · split at hg
+    · cases hg
+    · simp only [Option.some.injEq] at hg; subst hg
       have hf3 := hmono.reqF3 (by simp); rw [heF3] at hf3
       cases hsp0 : p.spine with
       | legacy h66p hF3p rex? =>
@@ -580,8 +619,8 @@ theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
         | none => simp [hrx.1]
         | some rx =>
           rcases rx with ⟨w, r0, x0, b0⟩
-          simp only [hw, Option.all_some, beq_iff_eq] at harw
-          simp [hrx.1, harw]
+          simp only [hw, Option.all_some, Bool.and_eq_true, beq_iff_eq] at harw
+          simp [hrx.1, harw.1]
       | vex3 r x b mmmmm w vvvv pp =>
         rw [hsp0] at hso hspin; simp only [Bool.and_eq_true] at hso
         rcases hso with ⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, _⟩, harw⟩, _⟩, _⟩
@@ -601,8 +640,8 @@ theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
         | none => simp [hw] at harw
         | some rx =>
           rcases rx with ⟨w, r0, x0, b0⟩
-          simp only [hw, Option.all_some, beq_iff_eq] at harw
-          simp [hrx.1, harw]
+          simp only [hw, Option.all_some, Bool.and_eq_true, beq_iff_eq] at harw
+          simp [hrx.1, harw.1]
       | vex3 r x b mmmmm w vvvv pp =>
         rw [hsp0] at hso hspin; simp only [Bool.and_eq_true] at hso
         rcases hso with ⟨⟨⟨⟨⟨⟨_, _⟩, _⟩, _⟩, harw⟩, _⟩, _⟩
@@ -695,10 +734,10 @@ theorem evalGuard_of_applyGuardState {p : EncPacket} {d : XedFormDesc}
 
 theorem applyGuardState_preserved {st st1 : PatScanState} {fld : String}
     {op : XedGuardOp} {v : Nat}
-    (hnb : !(st.seenRep0 && st.reqF3) = true)
+    (hnb : !((st.seenRep0 || st.reqNotF3) && st.reqF3) = true)
     (hmnt : st.seenModrmNt = true → st.modIs3?.isSome = true)
     (hg : applyGuardState st fld op v = some st1) :
-    !(st1.seenRep0 && st1.reqF3) = true ∧
+    !((st1.seenRep0 || st1.reqNotF3) && st1.reqF3) = true ∧
     (st1.seenModrmNt = true → st1.modIs3?.isSome = true) ∧
     st1.opcodes = st.opcodes ∧
     st1.hasDf64 = st.hasDf64 ∧ st1.hasForce64 = st.hasForce64 ∧
@@ -710,6 +749,9 @@ theorem applyGuardState_preserved {st st1 : PatScanState} {fld : String}
     | (cases hg; done)
     | (simp only [Option.some.injEq] at hg; subst hg
        exact ⟨hnb, hmnt, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
+    | (simp only [Option.some.injEq] at hg; subst hg; rename_i hnot
+       simp only [Bool.or_eq_true, not_or] at hnot
+       exact ⟨by simp [hnot], hmnt, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
     | (simp only [Option.some.injEq] at hg; subst hg; rename_i hnot
        have hnotF := Bool.eq_false_iff.mpr hnot
        exact ⟨by simp [hnotF], hmnt, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)

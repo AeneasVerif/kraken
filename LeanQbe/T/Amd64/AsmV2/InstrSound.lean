@@ -694,7 +694,10 @@ private theorem aluImmDesc_props (k : AluKind) (w8 rx mm f8 : Bool) :
 
 private theorem aluImmDesc_flags (k : AluKind) (w8 rx mm f8 : Bool) :
     (aluImmDesc k w8 rx mm f8).key.isVex = false ∧
-    (aluImmDesc k w8 rx mm f8).reqNovsr = false ∧
+    ((aluImmDesc k w8 rx mm f8).reqNovsr ||
+      ((aluImmDesc k w8 rx mm f8).roles.isEmpty &&
+        (aluImmDesc k w8 rx mm f8).key.opcodes == [0x90] &&
+        (aluImmDesc k w8 rx mm f8).key.iclass == "NOP")) = false ∧
     (aluImmDesc k w8 rx mm f8).key.vexPp = 0 ∧
     (aluImmDesc k w8 rx mm f8).key.reqF3 = false ∧
     (aluImmDesc k w8 rx mm f8).key.req66? = none ∧
@@ -727,7 +730,10 @@ theorem packetMatchesDesc_legacy {p : EncPacket} {isOne isRel : Bool} {d : XedFo
     {h66 hF3 : Bool} {rex? : Option (Bool × Bool × Bool × Bool)}
     (hsp : p.spine = .legacy h66 hF3 rex?)
     (hic : p.iclass = d.key.iclass)
-    (hvex : d.key.isVex = false) (hnov : d.reqNovsr = false) (hpp : d.key.vexPp = 0)
+    (hvex : d.key.isVex = false)
+    (hnov : (d.reqNovsr ||
+      (d.roles.isEmpty && d.key.opcodes == [0x90] && d.key.iclass == "NOP")) = false)
+    (hpp : d.key.vexPp = 0)
     (hf3 : d.key.reqF3 = hF3) (hmap : d.mapNo = expectedLegacyMap p.opcodes)
     (h66ok : d.key.req66?.all (· == h66) = true)
     (hwok : rex?.elim (d.key.reqRexW?.all (· == false)) (fun r => d.key.reqRexW?.all (· == r.1)) =
@@ -768,15 +774,23 @@ theorem packetMatchesDesc_legacy {p : EncPacket} {isOne isRel : Bool} {d : XedFo
         d.key.req66?.all (· == h66) && (d.key.reqF3 == hF3) && (d.key.vexPp == 0) &&
         (match rex? with
          | none => d.key.reqRexW?.all (· == false)
-         | some (w, _, _, _) => d.key.reqRexW?.all (· == w)) && !d.reqNovsr
+         | some (w, _, _, b) => d.key.reqRexW?.all (· == w) &&
+             (!(d.roles.isEmpty && d.key.opcodes == [0x90] && d.key.iclass == "NOP") || !b)) &&
+        !d.reqNovsr
       | .vex3 _ _ _ mmmmm w vvvv pp =>
         d.key.isVex && d.mapNo == mmmmm.toNat && d.key.req66?.isNone && !d.key.reqF3 &&
         d.key.reqRexW?.all (· == w) && d.key.vexPp == decodeVexPp pp.toNat &&
         (!d.reqNovsr || vvvv == 0#4)) = true := by
     rw [hsp]
+    simp only [Bool.or_eq_false_iff] at hnov
     simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq]
-    refine ⟨⟨⟨⟨⟨⟨hvex, hmap⟩, h66ok⟩, hf3⟩, hpp⟩, ?_⟩, hnov⟩
-    cases rex? <;> exact hwok
+    refine ⟨⟨⟨⟨⟨⟨hvex, hmap⟩, h66ok⟩, hf3⟩, hpp⟩, ?_⟩, hnov.1⟩
+    cases rex? with
+    | none => exact hwok
+    | some rx =>
+      rcases rx with ⟨w, _, _, b⟩
+      simp only [Option.elim] at hwok
+      simp [hwok, hnov.2]
   simp only [Bool.and_eq_true]
   exact ⟨⟨⟨⟨⟨⟨by simp [hic], by simp [hopc]⟩, by simp [hsrm]⟩, hmod⟩, hspOk⟩, hdfOk⟩, himm⟩
 

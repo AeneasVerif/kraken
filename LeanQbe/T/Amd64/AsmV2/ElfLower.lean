@@ -15,10 +15,13 @@ Routes x86-64 ELF64 `ET_REL` `.o` emission directly through `Amd64/AsmV2` (`Code
 and shared `LeanQbe.T.Asm.EmitElf`:
 1. When `loopAlign = false` and the module has zero external relocations, calls
    `Codec.assembleX64With` directly so `.text` is verified by `Sound.assembleX64With_refines`
-   (`XedKrakenDecodeRel` over `292` Intel XED blocks).
-2. When `loopAlign = true` or external relocations exist, layers monotone `relaxLoop`,
-   `llvm-mc`-exact `1..15`B `encodeNop` (`.p2align 4` entries / `.p2align 5,,12` loop headers),
-   and `R_X86_64_PLT32` / `R_X86_64_PC32` relocation recording on top of `Codec`.
+   (`XedKrakenDecodeRel` over `294` Intel XED blocks).
+2. When `loopAlign = true` and the module has zero external relocations, inserts Option-A
+   `<= 9`-byte `.nop` alignment directives via `insertAlignPads` and invokes
+   `Codec.assembleX64With` directly (`lowerDirectives_closed_sound_aligned`).
+3. When external relocations exist, layers monotone `relaxLoop`, Option-A `1..15`B `encodeNop`
+   (`.p2align 4` entries / `.p2align 5,,12` loop headers), and `R_X86_64_PLT32` / `R_X86_64_PC32`
+   relocation recording on top of `Codec`.
 -/
 
 set_option autoImplicit false
@@ -37,8 +40,8 @@ public structure ElfLoweredModule where
   loopAlign : Bool := true
   deriving Repr, BEq
 
-/-- `llvm-mc`-exact `1..15`-byte x86-64 NOP encodings (including `0x2E` CS overrides). -/
-@[expose] public def encodeNop : Nat → List UInt8
+/-- Single Option-A `0..9`-byte x86-64 NOP encoding (matches `Codec.encodeNopPacket`). -/
+@[expose] public def encodeNopOne : Nat → List UInt8
   | 0  => []
   | 1  => [0x90]
   | 2  => [0x66, 0x90]
@@ -49,10 +52,11 @@ public structure ElfLoweredModule where
   | 7  => [0x0f, 0x1f, 0x80, 0x00, 0x00, 0x00, 0x00]
   | 8  => [0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00]
   | 9  => [0x66, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00]
-  | n  =>
-    if n <= 15 then
-      List.replicate (n - 9) 0x66 ++ [0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00]
-    else []
+  | _  => []
+
+/-- Option-A `1..15`-byte x86-64 NOP alignment sequence (at most two `<= 9`-byte NOPs). -/
+@[expose] public def encodeNop (n : Nat) : List UInt8 :=
+  if n ≤ 15 then (splitNopPad n).flatMap encodeNopOne else []
 
 @[expose] public def branchLen (isJcc isNear : Bool) : Nat :=
   if isNear then (if isJcc then 6 else 5) else 2
@@ -64,6 +68,27 @@ public structure ElfLoweredModule where
 @[expose] public def entryAlignPadLen (pc : Nat) : Nat :=
   let rem := pc % 16
   if rem == 0 then 0 else 16 - rem
+
+@[expose] public def alignPadForLabel (isLoopHdr : String → Bool) (l : String) (pc : Nat) : Nat :=
+  if isLoopHdr l then
+    if LeanQbe.T.PrintAlignCommon.isLocalLabel l then alignPadLen pc
+    else entryAlignPadLen pc
+  else 0
+
+/-- Insert Option-A `<= 9`-byte `.nop` alignment padding directives before aligned labels,
+tracking the exact byte offset `pc` and branch counter `brIdx`. -/
+@[expose] public def insertAlignPads (rc : RelaxChoices) (isLoopHdr : String → Bool) :
+    Nat → Nat → List Directive → Except String (List Directive)
+  | _, _, [] => .ok []
+  | pc, brIdx, .label l :: rest => do
+    let pad := alignPadForLabel isLoopHdr l pc
+    let ks := splitNopPad pad
+    let tail ← insertAlignPads rc isLoopHdr (pc + pad) brIdx rest
+    .ok ((ks.map nopDir) ++ .label l :: tail)
+  | pc, brIdx, d :: rest => do
+    let (sz, brIdx') ← dirByteLen rc brIdx d
+    let tail ← insertAlignPads rc isLoopHdr (pc + sz) brIdx' rest
+    .ok (d :: tail)
 
 @[expose] public def ripAddrOfRm {w : Width} : RegOrMem w → Option AddrExpr
   | .mem a => if a.base == some .rip then some a else none
@@ -414,11 +439,19 @@ public def relaxLoop (fuel : Nat) (loopAlign : Bool) (loopHdrs : Std.HashSet Str
     throw "internal error: branch mode array size mismatch"
   let isGlobal : String → Bool := fun l => globalSet.contains l
   let hasExt := itemsList.any LowerAsmItem.isExtReloc
-  if !loopAlign && !hasExt then
+  if !hasExt then
     let rc : RelaxChoices := { shortBranches, alignLoopHeaders := false }
-    let blob ← assembleX64With rc dirs none
-    let labels ← collectLabelsFromDirs isGlobal labelsMap dirs
-    pure { bytes := blob.bytes, labels, relocs := [], globals, loopAlign := false }
+    if !loopAlign then
+      let blob ← assembleX64With rc dirs none
+      let labels ← collectLabelsFromDirs isGlobal labelsMap dirs
+      pure { bytes := blob.bytes, labels, relocs := [], globals, loopAlign := false }
+    else
+      let isLoopHdr : String → Bool :=
+        fun l => !LeanQbe.T.PrintAlignCommon.isLocalLabel l || loopHdrs.contains l
+      let dirsAligned ← insertAlignPads rc isLoopHdr 0 0 dirs
+      let blob ← assembleX64With rc dirsAligned none
+      let labels ← collectLabelsFromDirs isGlobal labelsMap dirs
+      pure { bytes := blob.bytes, labels, relocs := [], globals, loopAlign := true }
   else
     let isLoopHdr : String → Bool :=
       fun l => loopAlign && (!LeanQbe.T.PrintAlignCommon.isLocalLabel l || loopHdrs.contains l)
@@ -755,6 +788,67 @@ private theorem lowerItemsAux_hasExt_nonempty
             · simp [hqe] at hnot
             · exact Or.inr ⟨q, hqr, hqe⟩
 
+private theorem hasExt_relocs_nonempty_absurd
+    {isLoopHdr isGlobal : String → Bool} {labelsMap : Std.HashMap String Nat}
+    {codeEnd : Nat} {itemsList : List LowerAsmItem} {isNear : Array Bool}
+    {bytes : ByteArray} {lbls : List ElfLabel} {rels : List ElfReloc}
+    (hExt : itemsList.any LowerAsmItem.isExtReloc = true)
+    (hsz : ¬((isNear.size != itemsList.length) = true))
+    (hl : lowerItemsAux isLoopHdr isGlobal labelsMap codeEnd
+      (ByteArray.emptyWithCapacity codeEnd) [] [] (itemsList.zip isNear.toList) =
+      .ok (bytes, lbls, rels))
+    (hno : rels = []) : False := by
+  obtain ⟨it, hitMem, hitExt⟩ := List.any_eq_true.mp hExt
+  have hlenEq : isNear.toList.length = itemsList.length := by
+    have heqSz : isNear.size = itemsList.length := by
+      simpa [bne_iff_ne] using Bool.eq_false_iff.mpr hsz
+    simpa [Array.length_toList] using heqSz
+  obtain ⟨i, hi, hget⟩ := List.getElem_of_mem hitMem
+  have hiZip : i < (itemsList.zip isNear.toList).length := by
+    simp [List.length_zip, hi, hlenEq]
+  have hpMem : (itemsList[i], isNear.toList[i]'(by omega)) ∈
+      itemsList.zip isNear.toList := by
+    have := List.getElem_mem hiZip
+    simpa [List.getElem_zip] using this
+  have hne := lowerItemsAux_hasExt_nonempty _ _ _ _ _ _ _ _ _ _ _
+    (Or.inr ⟨_, hpMem, by simpa [hget] using hitExt⟩) hl
+  exact hne hno
+
+private theorem insertAlignPads_dirsNopPadded (rc : RelaxChoices) (isLoopHdr : String → Bool) :
+    ∀ (pc brIdx : Nat) (dirs dirsAligned : List Directive),
+      insertAlignPads rc isLoopHdr pc brIdx dirs = .ok dirsAligned →
+      DirsNopPadded dirs dirsAligned
+  | _, _, [], dirsAligned, h => by
+    simp only [insertAlignPads, Except.ok.injEq] at h; subst h; exact .nil
+  | pc, brIdx, .label l :: rest, dirsAligned, h => by
+    simp only [insertAlignPads, bind, Except.bind] at h
+    split at h; · contradiction
+    rename_i tail htail
+    simp only [Except.ok.injEq] at h; subst h
+    exact .label l _ (fun k hk => splitNopPad_bounds _ k hk)
+      (insertAlignPads_dirsNopPadded rc isLoopHdr _ brIdx rest tail htail)
+  | pc, brIdx, .byteArray arr :: rest, dirsAligned, h => by
+    simp only [insertAlignPads, bind, Except.bind] at h
+    split at h; · contradiction
+    split at h; · contradiction
+    rename_i tail htail
+    simp only [Except.ok.injEq] at h; subst h
+    exact .cons _ (insertAlignPads_dirsNopPadded rc isLoopHdr _ _ rest tail htail)
+  | pc, brIdx, .word n e :: rest, dirsAligned, h => by
+    simp only [insertAlignPads, bind, Except.bind] at h
+    split at h; · contradiction
+    split at h; · contradiction
+    rename_i tail htail
+    simp only [Except.ok.injEq] at h; subst h
+    exact .cons _ (insertAlignPads_dirsNopPadded rc isLoopHdr _ _ rest tail htail)
+  | pc, brIdx, .instr ins :: rest, dirsAligned, h => by
+    simp only [insertAlignPads, bind, Except.bind] at h
+    split at h; · contradiction
+    split at h; · contradiction
+    rename_i tail htail
+    simp only [Except.ok.injEq] at h; subst h
+    exact .cons _ (insertAlignPads_dirsNopPadded rc isLoopHdr _ _ rest tail htail)
+
 /-- General structural soundness of `lowerDirectives`: exposes the `Elf64Input` relocation
 well-formedness (`offset + 4 ≤ text.size` and 4-byte zero placeholder slot in `.text`) and,
 when `loopAlign = false` and `lm.relocs = []`, the exact `assembleX64With` witness. -/
@@ -779,20 +873,30 @@ public theorem lowerDirectives_sound (globals : List String) (dirs : List Direct
   split at h; · contradiction
   rename_i hsz
   split at h
-  · rename_i hfast
-    split at h; · contradiction
-    rename_i blob ha
-    split at h; · contradiction
-    simp only [Except.ok.injEq] at h
-    subst h
-    have hloop : loopAlign = false := by
-      cases loopAlign <;> simp at hfast ⊢
-    rcases assembleX64With_refines ha 0 with ⟨_, _, _, _, har, hdig, _, _⟩
-    have heq : CodeBlob.mkChecked .x86_64 blob.bytes = blob :=
-      CodeBlob.eq_of_parts (CodeBlob.verifyDigest_mkChecked .x86_64 blob.bytes)
-        hdig har.symm rfl
-    refine ⟨fun _ _ => ⟨{ shortBranches, alignLoopHeaders := false }, heq ▸ ha⟩,
-      hloop.symm, fun _ hm => nomatch hm⟩
+  · split at h
+    · rename_i hnoAlign
+      split at h; · contradiction
+      rename_i blob ha
+      split at h; · contradiction
+      simp only [Except.ok.injEq] at h
+      subst h
+      have hloop : loopAlign = false := by
+        cases loopAlign <;> simp at hnoAlign ⊢
+      rcases assembleX64With_refines ha 0 with ⟨_, _, _, _, har, hdig, _, _⟩
+      have heq : CodeBlob.mkChecked .x86_64 blob.bytes = blob :=
+        CodeBlob.eq_of_parts (CodeBlob.verifyDigest_mkChecked .x86_64 blob.bytes)
+          hdig har.symm rfl
+      refine ⟨fun _ _ => ⟨{ shortBranches, alignLoopHeaders := false }, heq ▸ ha⟩,
+        hloop.symm, fun _ hm => nomatch hm⟩
+    · rename_i hAlign
+      split at h; · contradiction
+      split at h; · contradiction
+      split at h; · contradiction
+      simp only [Except.ok.injEq] at h
+      subst h
+      have hloop : loopAlign = true := by
+        cases loopAlign <;> simp at hAlign ⊢
+      exact ⟨fun hnf => by simp [hnf] at hloop, hloop.symm, fun _ hm => nomatch hm⟩
   · rename_i hfast
     split at h; · contradiction
     rename_i lres hl
@@ -801,28 +905,11 @@ public theorem lowerDirectives_sound (globals : List String) (dirs : List Direct
     subst h
     have hrel := (lowerItemsAux_relocs_wf _ _ _ _ _ _ [] [] _ _ _
       (fun _ hm => nomatch hm) hl).2
-    refine ⟨fun hnf hno => ?_, rfl, hrel⟩
+    refine ⟨fun _ hno => ?_, rfl, hrel⟩
     exfalso
-    subst hnf
     have hAny : itemsList.any LowerAsmItem.isExtReloc = true := by
       cases ha : itemsList.any LowerAsmItem.isExtReloc <;> simp [ha] at hfast ⊢
-    obtain ⟨it, hitMem, hitExt⟩ := List.any_eq_true.mp hAny
-    have hlenEq : isNear.toList.length = itemsList.length := by
-      have hbne : (isNear.size != itemsList.length) = false :=
-        Bool.eq_false_iff.mpr (fun ht => hsz ht)
-      have heqSz : isNear.size = itemsList.length := by
-        simpa [bne_iff_ne] using hbne
-      simpa [Array.length_toList] using heqSz
-    obtain ⟨i, hi, hget⟩ := List.getElem_of_mem hitMem
-    have hiZip : i < (itemsList.zip isNear.toList).length := by
-      simp [List.length_zip, hi, hlenEq]
-    have hpMem : (itemsList[i], isNear.toList[i]'(by omega)) ∈
-        itemsList.zip isNear.toList := by
-      have := List.getElem_mem hiZip
-      simpa [List.getElem_zip] using this
-    have hne := lowerItemsAux_hasExt_nonempty _ _ _ _ _ _ _ _ _ _ _
-      (Or.inr ⟨_, hpMem, by simpa [hget] using hitExt⟩) hl
-    exact hne hno
+    exact hasExt_relocs_nonempty_absurd hAny hsz hl hno
 
 /-- Closed-module (`loopAlign = false`, `lm.relocs = []`) soundness of `lowerDirectives`
 grounded directly in `Amd64/AsmV2.Sound.assembleX64With_refines` (`XedKrakenDecodeRel`
@@ -847,6 +934,64 @@ public theorem lowerDirectives_closed_sound (globals : List String) (dirs : List
   rcases (placeEntryZero_sound hpl).2 with ⟨rfl, rfl⟩ | ⟨_, hne, _⟩
   · exact ⟨rc, ha, hu, hrefProg⟩
   · cases hne
+
+/-- Closed-module (`loopAlign = true`, `lm.relocs = []`) soundness of `lowerDirectives`:
+exposes `DirsNopPadded dirs dirsAligned` (Option-A `1..9`-byte `.nop` pads) and full
+`CodeBlobRefinesProg XedKrakenDecodeRel` refinement for the loop-aligned `.text` bytes. -/
+public theorem lowerDirectives_closed_sound_aligned (globals : List String) (dirs : List Directive)
+    (bindLocal : Bool) (lm : ElfLoweredModule)
+    (h : lowerDirectives globals dirs true bindLocal = .ok lm)
+    (hno : lm.relocs = []) (baseAddr : Int64) :
+    ∃ (rc : RelaxChoices) (dirsAligned : List Directive),
+      DirsNopPadded dirs dirsAligned ∧
+      assembleX64With rc dirsAligned none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
+      let blob := CodeBlob.mkChecked .x86_64 lm.bytes
+      let layout := mkX64V2Layout rc dirsAligned baseAddr
+      let exe := Kraken.Layout.apply layout dirsAligned
+      (∃ hsmall : exe.sizeBefore dirsAligned.length < 2 ^ 64,
+        @_root_.Host.LabelsUnique (mkX64V2Host dirsAligned layout hsmall)) ∧
+      CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
+        dirsAligned layout blob := by
+  unfold lowerDirectives at h
+  simp only [bind, Except.bind, pure, Except.pure] at h
+  split at h; · contradiction
+  split at h; · contradiction
+  split at h; · contradiction
+  rename_i itemsList _
+  split at h; · contradiction
+  rename_i rres _
+  rcases rres with ⟨isNear, shortBranches, labelsMap, codeEnd⟩
+  split at h; · contradiction
+  rename_i hsz
+  split at h
+  · split at h
+    · rename_i hnoAlign; simp at hnoAlign
+    · split at h; · contradiction
+      rename_i dirsAligned hins
+      split at h; · contradiction
+      rename_i blob ha
+      split at h; · contradiction
+      simp only [Except.ok.injEq] at h
+      subst h
+      have hpad := insertAlignPads_dirsNopPadded _ _ _ _ _ _ hins
+      have href := assembleX64With_refines ha baseAddr
+      rcases href with ⟨effProg, k₀, hpl, _, har, hdig, hu, hrefProg⟩
+      have heq : CodeBlob.mkChecked .x86_64 blob.bytes = blob :=
+        CodeBlob.eq_of_parts (CodeBlob.verifyDigest_mkChecked .x86_64 blob.bytes)
+          hdig har.symm rfl
+      rcases (placeEntryZero_sound hpl).2 with ⟨rfl, rfl⟩ | ⟨_, hne, _⟩
+      · exact ⟨{ shortBranches, alignLoopHeaders := false }, _, hpad, heq ▸ ha, hu,
+          heq ▸ hrefProg⟩
+      · cases hne
+  · rename_i hfast
+    split at h; · contradiction
+    rename_i lres hl
+    rcases lres with ⟨bytes, lbls, rels⟩
+    simp only [Except.ok.injEq] at h
+    subst h
+    have hAny : itemsList.any LowerAsmItem.isExtReloc = true := by
+      cases ha : itemsList.any LowerAsmItem.isExtReloc <;> simp [ha] at hfast ⊢
+    exact False.elim (hasExt_relocs_nonempty_absurd hAny hsz hl hno)
 
 /-- ELF64 input well-formedness for `toElf64Input lm exportSyms?`: targets `EM_X86_64`,
 sets `.text` alignment (`32` when `loopAlign = true`, else `16`), and guarantees every

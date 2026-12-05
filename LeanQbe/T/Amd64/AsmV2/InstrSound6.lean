@@ -183,7 +183,7 @@ theorem encodeNonBranchPacket_len_eq
               · cases h1
               · exact withRipEst_ok_len_invariant (imul2_body_len_eq w _ s) h1 h2
             · cases h1
-      | bswap _ | ret =>
+      | bswap _ | ret | nop _ =>
         unfold encodeNonBranchPacket at h1 h2; rw [h1] at h2; cases h2; rfl
       | push opd =>
         cases opd with
@@ -246,7 +246,7 @@ theorem encodeNonBranchPacket_len_eq
         cases hc : (w != .W64) <;> simp only [hc, Bool.false_eq_true, ↓reduceIte] at h1 h2
         · exact withRipEst_ok_len_invariant (prefetch_body_len_eq hint a) h1 h2
         · cases h1
-      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nop _ | nopalign _ _ =>
+      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nopalign _ _ =>
         simp [encodeNonBranchPacket] at h1
 
 /-! ## 2. Relative Branches, Calls, and `encodeDirectiveAt` Soundness -/
@@ -596,7 +596,7 @@ private theorem encodeNonBranchPacket_ok_zero_of_ok
               · cases h
               · exact withRipEst_ok_zero_of_ok h
             · cases h
-      | bswap _ | ret =>
+      | bswap _ | ret | nop _ =>
         unfold encodeNonBranchPacket at h ⊢; exact ⟨p, h⟩
       | push opd =>
         cases opd with
@@ -659,7 +659,7 @@ private theorem encodeNonBranchPacket_ok_zero_of_ok
         cases hc : (w != .W64) <;> simp only [hc, ↓reduceIte, Bool.false_eq_true] at h ⊢
         · exact withRipEst_ok_zero_of_ok h
         · cases h
-      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nop _ | nopalign _ _ =>
+      | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nopalign _ _ =>
         unfold encodeNonBranchPacket at h; cases h
 
 theorem encodeDirectiveAt_instr_sound

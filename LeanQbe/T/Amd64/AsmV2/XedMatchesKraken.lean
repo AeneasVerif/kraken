@@ -346,6 +346,15 @@ open Kraken
       x.env.get "OSZ" = 0 ∧
       ∃ o0 m, ops = [o0] ∧ o0.mem? = some m ∧ o0.width = "mprefetch" ∧
         xedMemMatches a m pc sz labels
+    | .nop len =>
+      w = .W64 ∧ 1 ≤ len ∧ len ≤ 9 ∧ sz = len ∧ x.iclass = "NOP" ∧
+      (len ≤ 2 →
+        ops = [] ∧ x.env.get "OSZ" = (if len == 2 then 1 else 0) ∧
+        x.env.get "EOSZ" = (if len == 2 then 1 else 2)) ∧
+      (3 ≤ len →
+        ∃ o0 m, ops = [o0] ∧ o0.mem? = some m ∧ o0.width = "v" ∧
+        x.env.get "OSZ" = (if len == 6 || len == 9 then 1 else 0) ∧
+        x.env.get "EOSZ" = (if len == 6 || len == 9 then 1 else 2))
     | _ => False
   | _ => False
 

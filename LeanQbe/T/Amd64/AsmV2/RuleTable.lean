@@ -184,8 +184,10 @@ structure PatScanState where
   seenVexPp : Bool := false
   vexPp : Nat := 0
   reqNovsr : Bool := false
+  reqNoRexB : Bool := false
   req66? : Option Bool := none
   seenRep0 : Bool := false
+  reqNotF3 : Bool := false
   reqF3 : Bool := false
   reqRexW? : Option Bool := none
   opcodes : List UInt8 := []
@@ -205,14 +207,18 @@ structure PatScanState where
   | "LOCK", .eq, 0 => some st
   | "LZCNT", .eq, 1 => some st
   | "TZCNT", .eq, 1 => some st
+  | "REXB4", .eq, 0 => some st
+  | "REXB", .eq, 0 => some { st with reqNoRexB := true }
   | "OSZ", .eq, 1 =>
     if st.req66? == some false then none else some { st with req66? := some true }
   | "OSZ", .eq, 0 =>
     if st.req66? == some true then none else some { st with req66? := some false }
   | "REP", .eq, 0 =>
     if st.reqF3 then none else some { st with seenRep0 := true }
+  | "REP", .neq, 3 =>
+    if st.reqF3 then none else some { st with reqNotF3 := true }
   | "REP", .eq, 3 =>
-    if st.seenRep0 then none else some { st with reqF3 := true }
+    if st.seenRep0 || st.reqNotF3 then none else some { st with reqF3 := true }
   | "REXW", .eq, 0 =>
     if st.reqRexW? == some true then none else some { st with reqRexW? := some false }
   | "REXW", .eq, 1 =>
@@ -257,6 +263,13 @@ structure PatScanState where
         | some hi =>
           if st.srmBase?.isSome || st.modIs3?.isSome || st.immShape != .none then none
           else scanPatToks { st with srmBase? := some (UInt8.ofNat (hi * 8)) } rest'
+        | none => none
+      | .capture "SRM" [.b0, .b0, .b0] :: .guard "SRM" .eq 0 :: rest' =>
+        match bits5ToNat? bs with
+        | some hi =>
+          if st.srmBase?.isSome || st.modIs3?.isSome || st.immShape != .none || st.seenModrmNt then
+            none
+          else scanPatToks { st with opcodes := st.opcodes ++ [UInt8.ofNat (hi * 8)] } rest'
         | none => none
       | _ => none
   | .capture "MOD" [.b1, .b1] :: .guard "MOD" .eq 3 ::
@@ -308,6 +321,8 @@ structure PatScanState where
     else
       form.mapNo == expectedLegacyMap st.opcodes && st.reqMap?.all (· == form.mapNo)
   if !okMod || !okSpace || !okMap then none
+  else if st.reqNoRexB !=
+      (!st.seenVex && roles.isEmpty && st.opcodes == [0x90] && form.iclass == "NOP") then none
   else
     pure
       { key :=

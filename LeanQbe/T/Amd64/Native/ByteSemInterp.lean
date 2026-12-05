@@ -194,7 +194,13 @@ public theorem decodeXed?_complete {bytes : ByteArray} {x : XedDecodedInst}
                 stEnd.reqMap?.all (· == form.mapNo))) with
       | true => simp [hbad] at hd
       | false =>
-        simp only [hbad, Bool.false_eq_true, ↓reduceIte, Pure.pure, Option.some.injEq] at hd
+        simp only [hbad, Bool.false_eq_true, ↓reduceIte] at hd
+        cases hvxnr : (stEnd.reqNoRexB !=
+            (!stEnd.seenVex && roles.isEmpty && stEnd.opcodes == [0x90] &&
+              form.iclass == "NOP")) with
+        | true => simp [hvxnr] at hd
+        | false =>
+        simp only [hvxnr, Bool.false_eq_true, ↓reduceIte, Pure.pure, Option.some.injEq] at hd
         rw [← hd] at heDesc hdescB
         have hinvEnd := matchPatToks_scanPatToks_prefix bytes env₁ off₀ form.pattern
           {} stEnd env₁ off₀ hsafeAll (fun _ _ => rfl) hinv0 (fun _ => by simp) hscan hmPat
@@ -488,6 +494,12 @@ public structure DecodedX64Step where
       if o0.mem?.isSome then some (wrap (w := .W64) (.prefetch .t1 ⟨none, none, .int64 0⟩))
       else none
     | _ => none
+  | "NOP" =>
+    if 1 ≤ x.len && x.len ≤ 9 &&
+        (if x.len ≤ 2 then ops.isEmpty
+         else match ops with | [o0] => o0.mem?.isSome | _ => false) then
+      some (wrap (w := .W64) (.nop x.len))
+    else none
   | ic => match allCondCodes.find? (fun cc => ic == "SET" ++ condIclass cc) with
     | some cc => match ops with
       | [o0] => do let d ← decodeRmW? .W8 o0; some (wrap (.setcc cc d))
@@ -1480,7 +1492,19 @@ private theorem decodeToKraken_of_xedMatches (L : Labels) {x : XedDecodedInst} {
                   instr := .regular .W64 .W64 (.prefetch hint ⟨none, none, .int64 0⟩) },
           ?_, rfl, fun _ _ _ => rfl⟩
         cases hint <;> (dsimp only [decodeToKraken]; rw [hic, hops]; simp [hmem])
-      | movs _ | stos _ | cld | std | rcr _ _ | rcl _ _ | nop _ | nopalign _ _ => cases hm
+      | nop len =>
+        rcases hm with ⟨rfl, h1, h9, hlenEq, hic, hlo, hhi⟩
+        refine ⟨{ len := x.len, instr := .regular .W64 .W64 (.nop x.len) }, ?_, rfl,
+          fun _ _ _ => rfl⟩
+        dsimp only [decodeToKraken]
+        rw [hlenEq, hic]
+        by_cases h2 : len ≤ 2
+        · obtain ⟨hops, _⟩ := hlo h2
+          simp [h1, h9, h2, hops]
+        · have h3 : 3 ≤ len := by omega
+          obtain ⟨o0, m, hops, hm0, _⟩ := hhi h3
+          simp [h1, h9, h2, hops, hm0]
+      | movs _ | stos _ | cld | std | rcr _ _ | rcl _ _ | nopalign _ _ => cases hm
 
 /-- Constructive decoder completeness & semantic equivalence against
 `XedKrakenDecodeRel` (`<= std3`). -/

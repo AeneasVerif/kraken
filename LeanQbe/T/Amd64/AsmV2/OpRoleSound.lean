@@ -113,7 +113,14 @@ theorem encodePacket_decodes_of_desc_w {p : EncPacket} {d : XedFormDesc} {isOne 
                 form.mapNo == expectedLegacyMap stEnd.opcodes &&
                   stEnd.reqMap?.all (· == form.mapNo))) = true
       · simp [hbad] at hextr
-      · simp only [hbad, Bool.false_eq_true, ↓reduceIte, pure, Option.some.injEq] at hextr
+      · simp only [hbad, Bool.false_eq_true, ↓reduceIte] at hextr
+        cases hvxnr :
+            (stEnd.reqNoRexB !=
+              (!stEnd.seenVex && roles.isEmpty && stEnd.opcodes == [0x90] &&
+                form.iclass == "NOP")) with
+        | true => simp [hvxnr] at hextr
+        | false =>
+        simp only [hvxnr, Bool.false_eq_true, ↓reduceIte, pure, Option.some.injEq] at hextr
         have hchecks := hbad
         have hdk : d.key =
             { iclass := form.iclass, isVex := stEnd.seenVex, opcodes := stEnd.opcodes
@@ -137,6 +144,17 @@ theorem encodePacket_decodes_of_desc_w {p : EncPacket} {d : XedFormDesc} {isOne 
         have heDf : stEnd.hasDf64 = d.hasDf64 := by rw [← hextr]
         have heF64 : stEnd.hasForce64 = d.hasForce64 := by rw [← hextr]
         have heRoles : d.roles = roles := by rw [← hextr]
+        have heNoRexB : stEnd.reqNoRexB =
+            (!d.key.isVex && d.roles.isEmpty && d.key.opcodes == [0x90] &&
+              d.key.iclass == "NOP") := by
+          have hbeq : stEnd.reqNoRexB =
+              (!stEnd.seenVex && roles.isEmpty && stEnd.opcodes == [0x90] &&
+                form.iclass == "NOP") := by
+            cases ha : stEnd.reqNoRexB <;>
+              cases hb : (!stEnd.seenVex && roles.isEmpty && stEnd.opcodes == [0x90] &&
+                form.iclass == "NOP") <;>
+              first | rfl | (rw [ha, hb] at hvxnr; cases hvxnr)
+          simpa [heVex, heRoles, heOpc, hic] using hbeq
         simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hchecks
         have hokMod : (stEnd.modIs3? == some false) = stEnd.seenModrmNt := by
           have h1 := hchecks.1.1
@@ -184,8 +202,8 @@ theorem encodePacket_decodes_of_desc_w {p : EncPacket} {d : XedFormDesc} {isOne 
           simp [scanPreBytes]
         obtain ⟨env₂, hmatPat, hfin⟩ :=
           matchPatToks_of_scanPatToks (tail := tail) hval hmatch hnBoth heOpc heSrm heMod heReg
-            heImm heVex heMap he66 heF3 heW hePp heNovsr heDf heF64 hokMod form.pattern {} env₁
-            (by decide) (fun h => by simp at h) hscan hmono hEnv0
+            heImm heVex heMap he66 heF3 heW hePp heNovsr heNoRexB heDf heF64 hokMod
+            form.pattern {} env₁ (by decide) (fun h => by simp at h) hscan hmono hEnv0
         rw [hpre0] at hmatPat
         have hspMatch : form.space = sp := by
           have hs := hmatch_spineOk hmatch

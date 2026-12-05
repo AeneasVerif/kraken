@@ -519,6 +519,27 @@ inductive AluKind where | add | or | adc | sbb | and | sub | xor | cmp
       .ok { iclass := "IMUL", spine := mkLegacySpine w false (regHi1 rd) srm,
             opcodes := [0x0F, 0xAF], modrm? := some (regLo3 rd, srm) }) resRip
 
+/-- Encode a `1..9`-byte Option-A NOP into its `EncPacket`. -/
+@[expose] def encodeNopPacket (len : Nat) : Except String EncPacket :=
+  match len with
+  | 1 => .ok { iclass := "NOP", spine := .legacy false false none, opcodes := [0x90] }
+  | 2 => .ok { iclass := "NOP", spine := .legacy true false none, opcodes := [0x90] }
+  | 3 => .ok { iclass := "NOP", spine := .legacy false false none, opcodes := [0x0F, 0x1F],
+               modrm? := some (0#3, .mem (.baseDisp .rax .none)) }
+  | 4 => .ok { iclass := "NOP", spine := .legacy false false none, opcodes := [0x0F, 0x1F],
+               modrm? := some (0#3, .mem (.baseDisp .rax (.disp8 0#8))) }
+  | 5 => .ok { iclass := "NOP", spine := .legacy false false none, opcodes := [0x0F, 0x1F],
+               modrm? := some (0#3, .mem (.sib .rax .rax .W8 (.disp8 0#8))) }
+  | 6 => .ok { iclass := "NOP", spine := .legacy true false none, opcodes := [0x0F, 0x1F],
+               modrm? := some (0#3, .mem (.sib .rax .rax .W8 (.disp8 0#8))) }
+  | 7 => .ok { iclass := "NOP", spine := .legacy false false none, opcodes := [0x0F, 0x1F],
+               modrm? := some (0#3, .mem (.baseDisp .rax (.disp32 0#32))) }
+  | 8 => .ok { iclass := "NOP", spine := .legacy false false none, opcodes := [0x0F, 0x1F],
+               modrm? := some (0#3, .mem (.sib .rax .rax .W8 (.disp32 0#32))) }
+  | 9 => .ok { iclass := "NOP", spine := .legacy true false none, opcodes := [0x0F, 0x1F],
+               modrm? := some (0#3, .mem (.sib .rax .rax .W8 (.disp32 0#32))) }
+  | _ => throw s!"nop requires length in 1..9, got {len}"
+
 /-- Resolve and encode any non-branch `Kraken.X64.Instr` into an `EncPacket`. -/
 @[expose] def encodeNonBranchPacket (resRip : Nat → ConstExpr → Except String (BitVec 32)) :
     Instr → Except String EncPacket
@@ -678,6 +699,9 @@ inductive AluKind where | add | or | adc | sbb | and | sub | xor | cmp
               spine := .legacy false false (mkRex? false false x b false),
               opcodes := [0x0F, 0x18],
               modrm? := some (match hint with | .t0 => 1#3 | .t1 => 2#3, .mem ma) }) resRip
+    | .nop len => do
+      if w != .W64 then throw "nop requires W64"
+      encodeNopPacket len
     | _ => throw "unsupported Kraken.X64 operation"
   | _ => throw "unsupported Kraken.X64 instruction"
 
@@ -854,6 +878,72 @@ parameterized over `rc : RelaxChoices`. -/
     throw "assembleX64With: code size exceeds 2^64 bytes"
   let out ← emitProgAux rc (fun s => lbls[s]?) effProg 0 0 (ByteArray.emptyWithCapacity totalSz)
   pure (CodeBlob.mkChecked .x86_64 out)
+
+/-- Split a byte alignment padding length into `1..9`-byte Option-A `.nop` lengths. -/
+@[expose] def splitNopPad (n : Nat) : List Nat :=
+  if n = 0 then []
+  else if n ≤ 9 then [n]
+  else 9 :: splitNopPad (n - 9)
+termination_by n
+
+theorem splitNopPad_bounds (n : Nat) : ∀ k, k ∈ splitNopPad n → 1 ≤ k ∧ k ≤ 9 := by
+  intro k hk
+  by_cases h0 : n = 0
+  · subst h0; simp [splitNopPad] at hk
+  · by_cases h9 : n ≤ 9
+    · have hEq : splitNopPad n = [n] := by rw [splitNopPad]; simp [h0, h9]
+      rw [hEq, List.mem_singleton] at hk; subst hk; omega
+    · have hEq : splitNopPad n = 9 :: splitNopPad (n - 9) := by rw [splitNopPad]; simp [h0, h9]
+      rw [hEq, List.mem_cons] at hk
+      rcases hk with rfl | hrest
+      · omega
+      · exact splitNopPad_bounds (n - 9) k hrest
+termination_by n
+
+theorem splitNopPad_sum (n : Nat) : (splitNopPad n).sum = n := by
+  by_cases h0 : n = 0
+  · subst h0; simp [splitNopPad]
+  · by_cases h9 : n ≤ 9
+    · rw [splitNopPad]; simp [h0, h9]
+    · rw [splitNopPad]; simp [h0, h9, splitNopPad_sum (n - 9)]; omega
+termination_by n
+
+@[expose] def nopDir (len : Nat) : Directive :=
+  .instr (.regular .W64 .W64 (.nop len))
+
+/-- Insert Option-A multi-byte `.nop` padding directives before each `.label l` according to
+`padNopsBeforeLabel l`. -/
+@[expose] def insertPadNops (padNopsBeforeLabel : String → List Nat) : Program → Program
+  | [] => []
+  | .label l :: rest =>
+    ((padNopsBeforeLabel l).map nopDir) ++ .label l :: insertPadNops padNopsBeforeLabel rest
+  | d :: rest => d :: insertPadNops padNopsBeforeLabel rest
+
+/-- Structural relation recording that `dirsAligned` refines `dirs` solely by inserting valid
+`1..9`-byte `.nop` directives immediately before `.label _` directives. -/
+inductive DirsNopPadded : Program → Program → Prop where
+  | nil : DirsNopPadded [] []
+  | label (l : String) (ks : List Nat) (hks : ∀ k ∈ ks, 1 ≤ k ∧ k ≤ 9)
+      {rest rest' : Program} :
+      DirsNopPadded rest rest' →
+      DirsNopPadded (.label l :: rest) ((ks.map nopDir) ++ .label l :: rest')
+  | cons (d : Directive) {rest rest' : Program} :
+      DirsNopPadded rest rest' →
+      DirsNopPadded (d :: rest) (d :: rest')
+
+theorem insertPadNops_dirsNopPadded (padNopsBeforeLabel : String → List Nat)
+    (hbounds : ∀ l k, k ∈ padNopsBeforeLabel l → 1 ≤ k ∧ k ≤ 9) :
+    ∀ prog : Program, DirsNopPadded prog (insertPadNops padNopsBeforeLabel prog)
+  | [] => .nil
+  | .label l :: rest =>
+    .label l (padNopsBeforeLabel l) (hbounds l)
+      (insertPadNops_dirsNopPadded padNopsBeforeLabel hbounds rest)
+  | .byteArray arr :: rest =>
+    .cons (.byteArray arr) (insertPadNops_dirsNopPadded padNopsBeforeLabel hbounds rest)
+  | .word n e :: rest =>
+    .cons (.word n e) (insertPadNops_dirsNopPadded padNopsBeforeLabel hbounds rest)
+  | .instr ins :: rest =>
+    .cons (.instr ins) (insertPadNops_dirsNopPadded padNopsBeforeLabel hbounds rest)
 
 /-- Default fixed-width `rel32` x86-64 assembler (`RelaxChoices.allRel32`). -/
 @[expose] def assembleX64 (prog : Program) (entry? : Option String := none) :

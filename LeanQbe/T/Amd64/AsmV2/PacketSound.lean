@@ -314,6 +314,52 @@ theorem matchPatToks_srm_pair (pre : List UInt8) (base : UInt8) (r : Reg64)
   simp only [matchPatToks, hlen5, ht5, hm5, hlen3, ht3, matchBitVals_wild3 hlo]
   rfl
 
+theorem matchPatToks_srm0_pair (pre : List UInt8) (hi : Nat) (tail : List UInt8)
+    (env : FieldEnv) {bs : List XedBitVal} (hbs : bits5ToNat? bs = some hi) :
+    let b := UInt8.ofNat (hi * 8)
+    matchPatToks (ByteArray.mk (pre ++ b :: tail).toArray)
+      [.bits bs, .capture "SRM" [.b0, .b0, .b0], .guard "SRM" .eq 0] env pre.length [] =
+      some (env.set "SRM" 0, pre.length + 1) := by
+  intro b
+  obtain ⟨hlen5, hlt32, hm5⟩ := bits5ToNat?_spec hbs
+  have hbase : b.toNat = hi * 8 := toNat_ofNat_lt_256 (by omega)
+  have hbyte : byteBitsMSB b = bits5 hi ++ bits3 0 := by
+    rw [show b = UInt8.ofNat (hi * 8 + 0) from rfl]
+    exact byteBitsMSB_ofNat_5_3 hlt32 (by omega)
+  have ht5 : takeBits (ByteArray.mk (pre ++ b :: tail).toArray) pre.length [] 5 =
+      some (bits5 hi, pre.length + 1, bits3 0) := by
+    cases h5 : byteBitsMSB b with
+    | nil => simp [byteBitsMSB] at h5
+    | cons x0 rest0 =>
+      rw [h5] at hbyte
+      have hb0 := readByteAt?_append_0 pre (b :: tail)
+      simp only [List.getElem?_cons_zero] at hb0
+      unfold takeBits
+      rw [hb0]; dsimp only; rw [h5]; dsimp only
+      have hlen5' : (bits5 hi).length = 5 := rfl
+      cases hb5 : bits5 hi with
+      | nil => simp [hb5] at hlen5'
+      | cons y0 ys =>
+        rw [hb5, List.cons_append] at hbyte
+        have hxy : x0 = y0 ∧ rest0 = ys ++ bits3 0 := by simpa using hbyte
+        rw [hxy.1, hxy.2]
+        have hys : ys.length = 4 := by rw [hb5, List.length_cons] at hlen5'; omega
+        have htk := takeBits_buf_exact_len (ByteArray.mk (pre ++ b :: tail).toArray)
+          (pre.length + 1) ys (bits3 0)
+        rw [hys] at htk; rw [htk]
+  have ht3 : takeBits (ByteArray.mk (pre ++ b :: tail).toArray) (pre.length + 1) (bits3 0) 3 =
+      some (bits3 0, pre.length + 1, []) := by
+    have hlen3 : (bits3 0).length = 3 := rfl
+    have htk := takeBits_buf_exact_len (ByteArray.mk (pre ++ b :: tail).toArray)
+      (pre.length + 1) (bits3 0) []
+    simpa [hlen3] using htk
+  have hm0 : matchBitVals [.b0, .b0, .b0] (bits3 0) = some 0 := rfl
+  have hlen3 : ([XedBitVal.b0, .b0, .b0] : List XedBitVal).length = 3 := rfl
+  have hev : evalGuard (env.set "SRM" 0) "SRM" .eq 0 = true := by
+    simp [evalGuard, FieldEnv.get_set_eq]
+  simp only [matchPatToks, hlen5, ht5, hm5, hlen3, ht3, hm0, hev, ↓reduceIte]
+  rfl
+
 theorem matchPatToks_modrm_seq (pre : List UInt8) (reg3 : BitVec 3) (rm : Rm)
     (tail : List UInt8) (env : FieldEnv) (modPat rp : List XedBitVal) (op : XedGuardOp)
     (mv : Nat) (rf : Option Nat)
@@ -510,7 +556,8 @@ theorem encodePacket_split (p : EncPacket) :
       (d.key.vexPp == 0) &&
       (match rex? with
        | none => d.key.reqRexW?.all (· == false)
-       | some (w, _, _, _) => d.key.reqRexW?.all (· == w)) &&
+       | some (w, _, _, b) => d.key.reqRexW?.all (· == w) &&
+           (!(d.roles.isEmpty && d.key.opcodes == [0x90] && d.key.iclass == "NOP") || !b)) &&
       !d.reqNovsr
     | .vex3 _ _ _ mmmmm w vvvv pp =>
       d.key.isVex &&
@@ -549,17 +596,19 @@ structure ScanMono (st stEnd : PatScanState) : Prop where
   vex : st.seenVex → stEnd.seenVex = true
   req66 : st.req66?.isSome → stEnd.req66? = st.req66?
   rep0 : st.seenRep0 → stEnd.seenRep0 = true ∧ stEnd.reqF3 = false
+  repNot3 : st.reqNotF3 → stEnd.reqNotF3 = true ∧ stEnd.reqF3 = false
   reqF3 : st.reqF3 → stEnd.reqF3 = true
   rexW : st.reqRexW?.isSome → stEnd.reqRexW? = st.reqRexW?
   reqMap : st.reqMap?.isSome → stEnd.reqMap? = st.reqMap?
   vexPp : st.seenVexPp → stEnd.seenVexPp = true ∧ stEnd.vexPp = st.vexPp
   novsr : st.reqNovsr → stEnd.reqNovsr = true
+  noRexB : st.reqNoRexB → stEnd.reqNoRexB = true
 
 private theorem applyGuardState_mono {st st1 stEnd : PatScanState} {fld : String}
     {op : XedGuardOp} {v : Nat}
-    (hnb : !(st.seenRep0 && st.reqF3) = true)
+    (hnb : !((st.seenRep0 || st.reqNotF3) && st.reqF3) = true)
     (hg : applyGuardState st fld op v = some st1)
-    (hnb1 : !(st1.seenRep0 && st1.reqF3) = true → ScanMono st1 stEnd) :
+    (hnb1 : !((st1.seenRep0 || st1.reqNotF3) && st1.reqF3) = true → ScanMono st1 stEnd) :
     ScanMono st stEnd := by
   unfold applyGuardState at hg
   split at hg
@@ -568,6 +617,9 @@ private theorem applyGuardState_mono {st st1 stEnd : PatScanState} {fld : String
   · simp only [Option.some.injEq] at hg; subst hg; exact hnb1 hnb
   · simp only [Option.some.injEq] at hg; subst hg; exact hnb1 hnb
   · simp only [Option.some.injEq] at hg; subst hg; exact hnb1 hnb
+  · simp only [Option.some.injEq] at hg; subst hg; exact hnb1 hnb
+  · simp only [Option.some.injEq] at hg; subst hg
+    have ih := hnb1 hnb; exact { ih with noRexB := fun _ => ih.noRexB (by simp) }
   · split at hg
     · cases hg
     · next hnot =>
@@ -599,6 +651,14 @@ private theorem applyGuardState_mono {st st1 stEnd : PatScanState} {fld : String
     · next hnot =>
       simp only [Option.some.injEq] at hg; subst hg
       have ih := hnb1 (by simp [hnot])
+      exact { ih with repNot3 := fun _ => ih.repNot3 (by simp) }
+  · split at hg
+    · cases hg
+    · next hnot =>
+      simp only [Option.some.injEq] at hg; subst hg
+      have ih := hnb1 (by
+        simp only [Bool.or_eq_true, not_or] at hnot
+        simp [hnot])
       exact { ih with reqF3 := fun _ => ih.reqF3 (by simp) }
   · split at hg
     · cases hg
@@ -658,7 +718,12 @@ theorem scanPatToks_bits_elim {st stEnd : PatScanState}
     (∃ hi rest2, bits8ToByte? bs = none ∧ bits5ToNat? bs = some hi ∧
       rest = .capture "SRM" [.wild, .wild, .wild] :: rest2 ∧
       !(st.srmBase?.isSome || st.modIs3?.isSome || st.immShape != .none) = true ∧
-      scanPatToks { st with srmBase? := some (UInt8.ofNat (hi * 8)) } rest2 = some stEnd) := by
+      scanPatToks { st with srmBase? := some (UInt8.ofNat (hi * 8)) } rest2 = some stEnd) ∨
+    (∃ hi rest2, bits8ToByte? bs = none ∧ bits5ToNat? bs = some hi ∧
+      rest = .capture "SRM" [.b0, .b0, .b0] :: .guard "SRM" .eq 0 :: rest2 ∧
+      !(st.srmBase?.isSome || st.modIs3?.isSome || st.immShape != .none || st.seenModrmNt) = true ∧
+      scanPatToks { st with opcodes := st.opcodes ++ [UInt8.ofNat (hi * 8)] }
+        rest2 = some stEnd) := by
   unfold scanPatToks at h
   cases hb : bits8ToByte? bs with
   | some b =>
@@ -676,7 +741,15 @@ theorem scanPatToks_bits_elim {st stEnd : PatScanState}
         split at h
         · cases h
         · next hnot =>
-          exact Or.inr ⟨hi, _, rfl, rfl, rfl, bool_false_of_not_true hnot, h⟩
+          exact Or.inr (Or.inl ⟨hi, _, rfl, rfl, rfl, bool_false_of_not_true hnot, h⟩)
+    · cases h5s : bits5ToNat? bs with
+      | none => rw [h5s] at h; cases h
+      | some hi =>
+        rw [h5s] at h; dsimp only at h
+        split at h
+        · cases h
+        · next hnot =>
+          exact Or.inr (Or.inr ⟨hi, _, rfl, rfl, rfl, bool_false_of_not_true hnot, h⟩)
     · cases h
 
 theorem scanPatToks_capture_elim {st stEnd : PatScanState} {fld : String}
@@ -712,7 +785,7 @@ theorem scanPatToks_capture_elim {st stEnd : PatScanState} {fld : String}
 
 theorem scanPatToks_mono :
     ∀ {st : PatScanState} {toks : List XedPatTok} {stEnd : PatScanState},
-      !(st.seenRep0 && st.reqF3) = true →
+      !((st.seenRep0 || st.reqNotF3) && st.reqF3) = true →
       (st.seenModrmNt = true → st.modIs3?.isSome = true) →
       scanPatToks st toks = some stEnd →
       ScanMono st stEnd
@@ -720,8 +793,10 @@ theorem scanPatToks_mono :
     simp [scanPatToks] at h; subst h
     refine ⟨⟨[], by simp⟩, fun _ => rfl, fun _ => rfl, fun _ => rfl, fun _ => ⟨rfl, rfl⟩,
       fun _ => ⟨rfl, rfl⟩, id, fun _ => rfl, fun _ => rfl, id, id, id, fun _ => rfl,
-      fun h0 => ⟨h0, ?_⟩, id, fun _ => rfl, fun _ => rfl, fun h0 => ⟨h0, rfl⟩, id⟩
-    simp only [h0, Bool.true_and, Bool.not_eq_true'] at hnb; exact hnb
+      fun h0 => ⟨h0, ?_⟩, fun h0 => ⟨h0, ?_⟩, id, fun _ => rfl, fun _ => rfl,
+      fun h0 => ⟨h0, rfl⟩, id, id⟩
+    · simp only [h0, Bool.true_or, Bool.true_and, Bool.not_eq_true'] at hnb; exact hnb
+    · simp only [h0, Bool.or_true, Bool.true_and, Bool.not_eq_true'] at hnb; exact hnb
   | st, tok :: rest, stEnd, hnb, hmnt, h => by
     cases tok with
     | guard fld op v =>
@@ -748,7 +823,7 @@ theorem scanPatToks_mono :
         exact applyGuardState_mono hnb hg (fun hnb1 => scanPatToks_mono hnb1 hmnt1 h)
     | bits bs =>
       rcases scanPatToks_bits_elim h with
-        ⟨b, _, hok, hrec⟩ | ⟨hi, rest2, _, _, _, hok, hrec⟩
+        ⟨b, _, hok, hrec⟩ | ⟨hi, rest2, _, _, _, hok, hrec⟩ | ⟨hi, rest2, _, _, _, hok, hrec⟩
       · have ih := scanPatToks_mono (by simpa using hnb) (by simpa using hmnt) hrec
         rcases ih.opPrefix with ⟨ex, hex⟩
         exact { ih with
@@ -775,6 +850,14 @@ theorem scanPatToks_mono :
           modEq := fun _ => hmodEq
           modFrozen := fun _ => hmodEq
           modrmNtFrozen := fun him => absurd him hok.2 }
+      · have ih := scanPatToks_mono (by simpa using hnb) (by simpa using hmnt) hrec
+        rcases ih.opPrefix with ⟨ex, hex⟩
+        exact { ih with
+          opPrefix := ⟨UInt8.ofNat (hi * 8) :: ex, by simpa [List.append_assoc] using hex⟩
+          opFrozen := fun hbad => by
+            exfalso
+            simp only [Bool.or_eq_true, Bool.not_eq_true'] at hok hbad
+            rcases hbad with ((h1 | h2) | h3) | h4 <;> simp_all }
     | capture fld bs =>
       rcases scanPatToks_capture_elim h with
         ⟨rp, rest2, rf, _, _, _, hok, _, hrec⟩ | ⟨rp, rest2, rf, _, _, _, hok, _, hrec⟩
@@ -883,12 +966,12 @@ theorem scanPatToks_mono :
                   simp only [himmT, ↓reduceIte] at h; cases h
 
 @[expose] def spineFieldNames : List String :=
-  [ "MODE", "REX2", "LOCK", "ASZ", "SEG_OVD", "LZCNT", "TZCNT", "OSZ", "REP", "REX",
+  [ "MODE", "REX2", "REXB4", "LOCK", "ASZ", "SEG_OVD", "LZCNT", "TZCNT", "OSZ", "REP", "REX",
     "REXW", "REXR", "REXX", "REXB", "VEXVALID", "MAP", "VEX_PREFIX",
     "VL", "VEXDEST3", "VEXDEST210" ]
 
 @[expose] def SpineEnvInv (p : EncPacket) (checkEosz : Bool) (env : FieldEnv) : Prop :=
-  env.get "MODE" = 2 ∧ env.get "REX2" = 0 ∧
+  env.get "MODE" = 2 ∧ (env.get "REX2" = 0 ∧ env.get "REXB4" = 0) ∧
   (env.get "LOCK" = 0 ∧ env.get "ASZ" = 0 ∧ env.get "SEG_OVD" = 0) ∧
   env.get "LZCNT" = 1 ∧ env.get "TZCNT" = 1 ∧
   (checkEosz → env.get "EOSZ" = expectedEosz p.spine) ∧
@@ -929,7 +1012,8 @@ theorem spineEnvInv_set {p : EncPacket} {ce : Bool} {env : FieldEnv}
     fun hce => FieldEnv.get_set_ne env (Ne.symm (he hce)) v
   rcases h with ⟨hm, hr2, hl, hlz, htz, heosz, hsp⟩
   refine ⟨by rw [hget "MODE" (by decide)]; exact hm,
-    by rw [hget "REX2" (by decide)]; exact hr2,
+    ⟨by rw [hget "REX2" (by decide)]; exact hr2.1,
+     by rw [hget "REXB4" (by decide)]; exact hr2.2⟩,
     ⟨by rw [hget "LOCK" (by decide)]; exact hl.1,
      by rw [hget "ASZ" (by decide)]; exact hl.2.1,
      by rw [hget "SEG_OVD" (by decide)]; exact hl.2.2⟩,
@@ -1079,7 +1163,7 @@ private theorem decodeVex3_fields (r x b : Bool) (mmmmm : BitVec 5)
       (UInt8.ofNat ((if r then 0 else 1) * 128 + (if x then 0 else 1) * 64 +
         (if b then 0 else 1) * 32 + mmmmm.toNat))
       (UInt8.ofNat ((if w then 128 else 0) + (15 - vvvv.toNat) * 8 + pp.toNat))
-    env.get "MODE" = 2 ∧ env.get "REX2" = 0 ∧
+    env.get "MODE" = 2 ∧ (env.get "REX2" = 0 ∧ env.get "REXB4" = 0) ∧
     (env.get "LOCK" = 0 ∧ env.get "ASZ" = 0 ∧ env.get "SEG_OVD" = 0) ∧
     env.get "OSZ" = 0 ∧ env.get "REP" = 0 ∧
     env.get "LZCNT" = 1 ∧ env.get "TZCNT" = 1 ∧
@@ -1133,8 +1217,8 @@ private theorem decodeVex3_fields (r x b : Bool) (mmmmm : BitVec 5)
     cases w <;> simp <;> omega
   have hpp : ((if w then 128 else 0) + (15 - vvvv.toNat) * 8 + pp.toNat) % 4 = pp.toNat := by
     cases w <;> simp <;> omega
-  refine ⟨trivial, trivial, ⟨trivial, trivial, trivial⟩, trivial, trivial, trivial, trivial, ?_,
-    trivial, hrm, hwbit, hrr, hrx, hrb, ?_, ?_, ?_, hvl, trivial, trivial, trivial⟩
+  refine ⟨trivial, ⟨trivial, trivial⟩, ⟨trivial, trivial, trivial⟩, trivial, trivial, trivial,
+    trivial, ?_, trivial, hrm, hwbit, hrr, hrx, hrb, ?_, ?_, ?_, hvl, trivial, trivial, trivial⟩
   · rw [hwbit]; cases w <;> rfl
   · rw [hvraw]
   · rw [hvraw]

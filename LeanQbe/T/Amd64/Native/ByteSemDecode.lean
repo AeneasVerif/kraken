@@ -744,6 +744,18 @@ private theorem bytesMatchOpcodes_append_singleton (bytes : ByteArray) (off₀ :
         simpa [List.length_cons, Nat.add_assoc, Nat.add_comm 1 xs.length] using h2
       exact ih (off₀ + 1) h1.2 h2'
 
+private theorem matchBitVals_b0_3_byte (byte : UInt8) {v3 : Nat}
+    (hm : matchBitVals [.b0, .b0, .b0] (((byteBitsMSB byte).drop 5).take 3) = some v3) :
+    byte.toNat % 8 = 0 := by
+  unfold byteBitsMSB matchBitVals matchBitVals.go at hm
+  cases h4 : ((byte.toNat / 4) % 2 == 1) <;>
+    cases h2 : ((byte.toNat / 2) % 2 == 1) <;>
+    cases h1 : (byte.toNat % 2 == 1) <;>
+    simp only [h4, h2, h1, List.drop, List.take] at hm
+  all_goals first
+    | (cases hm; done)
+    | (simp only [beq_eq_false_iff_ne] at h4 h2 h1; omega)
+
 public theorem evalGuard_eq_iff {env : FieldEnv} {fld : String} {op : XedGuardOp} {v : Nat} :
     evalGuard env fld op v = true ↔
       match op with | .eq => env.get fld = v | .neq => env.get fld ≠ v := by
@@ -816,6 +828,110 @@ private theorem applyGuardState_curOk {st st' : PatScanState} {off₀ curOff : N
     | (cases hg; done)
     | (cases hg; exact hcur; done)
     | (split at hg <;> (try split at hg) <;> cases hg <;> exact hcur; done)
+
+private theorem step_bits_srm0_prefix (bytes : ByteArray) (env₁ : FieldEnv) (off₀ : Nat)
+    (bs : List XedBitVal) (rest2 : List XedPatTok) (st stEnd : PatScanState)
+    (env : FieldEnv) (curOff : Nat) {env₂ : FieldEnv} {off₂ : Nat}
+    (hcur : scanCurOk st off₀ curOff)
+    (henv : ∀ fld ∈ ["OSZ", "REP", "REXW", "VEX_PREFIX", "VEXDEST3", "VEXDEST210"],
+      env.get fld = env₁.get fld)
+    (hinv : ScanPrefixInv st env₁ bytes off₀)
+    (hscan :
+      (match bits5ToNat? bs with
+      | some hi =>
+        if st.srmBase?.isSome || st.modIs3?.isSome || st.immShape != .none || st.seenModrmNt
+        then none
+        else scanPatToks { st with opcodes := st.opcodes ++ [UInt8.ofNat (hi * 8)] } rest2
+      | none => none) = some stEnd)
+    (hmat : matchPatToks bytes
+      (.bits bs :: .capture "SRM" [.b0, .b0, .b0] :: .guard "SRM" .eq 0 :: rest2)
+      env curOff [] = some (env₂, off₂)) :
+    ∃ st1 env1 curOff1,
+      scanPatToks st1 rest2 = some stEnd ∧
+      matchPatToks bytes rest2 env1 curOff1 [] = some (env₂, off₂) ∧
+      (∀ fld ∈ ["OSZ", "REP", "REXW", "VEX_PREFIX", "VEXDEST3", "VEXDEST210"],
+        env1.get fld = env₁.get fld) ∧
+      ScanPrefixInv st1 env₁ bytes off₀ ∧ scanCurOk st1 off₀ curOff1 := by
+  cases hb5 : bits5ToNat? bs with
+  | none => rw [hb5] at hscan; cases hscan
+  | some hi =>
+    rw [hb5] at hscan; dsimp only at hscan
+    split at hscan
+    · cases hscan
+    · next hnot =>
+      simp only [Bool.or_eq_true, not_or, Bool.not_eq_true] at hnot
+      have hcurOff : curOff = off₀ + st.opcodes.length := by
+        have ho := hcur (by simp [hnot.1.1.2, hnot.2, hnot.1.2])
+        simp [hnot.1.1.1] at ho; exact ho
+      have hlen5 : bs.length = 5 := by
+        unfold bits5ToNat? at hb5
+        split at hb5
+        · next h => exact beq_iff_eq.mp h
+        · cases hb5
+      have hhi32 : hi < 32 := by
+        unfold bits5ToNat? at hb5
+        split at hb5
+        · next h =>
+          have h5 := beq_iff_eq.mp h
+          have hb := bitsToNatAux_bound bs 0 hi hb5
+          rw [h5] at hb; simpa using hb.2
+        · cases hb5
+      simp only [matchPatToks, hlen5] at hmat
+      rw [takeBits_empty_pos bytes curOff (by decide) (by decide)] at hmat
+      cases hrb : readByteAt? bytes curOff with
+      | none => rw [hrb] at hmat; cases hmat
+      | some byte =>
+        rw [hrb] at hmat; dsimp only at hmat
+        cases hm5 : matchBitVals bs ((byteBitsMSB byte).take 5) with
+        | none => rw [hm5] at hmat; cases hmat
+        | some v5 =>
+          rw [hm5] at hmat; dsimp only at hmat
+          have hv5Eq : v5 = hi := matchBitVals_bits5_eq hb5 (by simp [byteBitsMSB]) hm5
+          have hval5 := matchBitVals_go_eq_foldl bs ((byteBitsMSB byte).take 5) 0 v5
+            (by simp [hlen5, byteBitsMSB]) hm5
+          have hdiv : byte.toNat / 8 = hi := by
+            rw [← hv5Eq, hval5, byteBitsMSB_take5_fold]
+          have hlen3 : ([XedBitVal.b0, .b0, .b0] : List XedBitVal).length = 3 := rfl
+          have hdrop5len : ((byteBitsMSB byte).drop 5).length = 3 := by simp [byteBitsMSB]
+          rw [hlen3, takeBits_buf_le bytes (curOff + 1) 3 _ (by omega)] at hmat
+          dsimp only at hmat
+          cases hm3 : matchBitVals [.b0, .b0, .b0] (((byteBitsMSB byte).drop 5).take 3) with
+          | none => rw [hm3] at hmat; cases hmat
+          | some v3 =>
+            rw [hm3] at hmat; dsimp only at hmat
+            have hdrop8 : ((byteBitsMSB byte).drop 5).drop 3 = [] := by simp [byteBitsMSB]
+            rw [hdrop8] at hmat
+            split at hmat
+            · have hmod0 : byte.toNat % 8 = 0 := matchBitVals_b0_3_byte byte hm3
+              have hbyteEq : byte = UInt8.ofNat (hi * 8) := by
+                apply UInt8.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
+                have hnat : (UInt8.ofNat (hi * 8)).toNat = hi * 8 :=
+                  toNat_ofNat_lt_256 (by omega)
+                simp only [UInt8.toNat_toBitVec]; rw [hnat]; omega
+              subst hbyteEq
+              have henv' : ∀ fld ∈ ["OSZ", "REP", "REXW", "VEX_PREFIX",
+                  "VEXDEST3", "VEXDEST210"], (env.set "SRM" v3).get fld = env₁.get fld := by
+                intro fld hf
+                have hf0 := henv fld hf
+                exact (FieldEnv.get_set_ne env (fun he => by
+                  subst he; revert hf; decide) v3).trans hf0
+              have hinv' : ScanPrefixInv { st with opcodes := st.opcodes ++ [UInt8.ofNat (hi * 8)] }
+                  env₁ bytes off₀ :=
+                { hinv with
+                  opcodes_ok := bytesMatchOpcodes_append_singleton bytes off₀ st.opcodes
+                    (UInt8.ofNat (hi * 8)) hinv.opcodes_ok (hcurOff ▸ hrb)
+                  srm_ok := fun base hs => by
+                    have h := hnot.1.1.1; rw [hs] at h; cases h
+                  mod_ok := fun m hm => by
+                    have h := hnot.1.1.2; rw [hm] at h; cases h }
+              have hcur' : scanCurOk { st with opcodes := st.opcodes ++ [UInt8.ofNat (hi * 8)] }
+                  off₀ (curOff + 1) := fun _ => by
+                simp only [List.length_append, List.length_singleton, hnot.1.1.1,
+                  Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
+                omega
+              exact ⟨{ st with opcodes := st.opcodes ++ [UInt8.ofNat (hi * 8)] },
+                env.set "SRM" v3, curOff + 1, hscan, hmat, henv', hinv', hcur'⟩
+            · cases hmat
 
 public theorem matchPatToks_scanPatToks_prefix (bytes : ByteArray) (env₁ : FieldEnv)
     (off₀ : Nat) :
@@ -1059,6 +1175,13 @@ public theorem matchPatToks_scanPatToks_prefix (bytes : ByteArray) (env₁ : Fie
                       off₀ (curOff + 1) := fun _ => by simp [hcurOff]
                   exact matchPatToks_scanPatToks_prefix bytes env₁ off₀ rest2 _ stEnd
                     (env.set "SRM" v3) (curOff + 1) hsafeR2 henv' hinv' hcur' hscan hmat
+      · next rest2 =>
+        obtain ⟨st1, env1, curOff1, hscan', hmat', henv', hinv', hcur'⟩ :=
+          step_bits_srm0_prefix bytes env₁ off₀ bs rest2 st stEnd env curOff hcur henv hinv
+            hscan hmat
+        exact matchPatToks_scanPatToks_prefix bytes env₁ off₀ rest2 st1 stEnd env1 curOff1
+          (fun t hm => hsafeR t (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hm)))
+          henv' hinv' hcur' hscan' hmat'
       · cases hscan
   | .capture fld modPat :: rest, st, stEnd, env, curOff, env₂, off₂,
       hsafe, henv, hinv, hcur, hscan, hmat => by
@@ -1115,7 +1238,7 @@ public theorem matchPatToks_scanPatToks_prefix (bytes : ByteArray) (env₁ : Fie
                         exact ⟨.neq, p2, rf, rest2, rfl, Or.inr ⟨rfl, rfl⟩, rfl,
                           Bool.eq_false_iff.mpr hnot, hrp, hs⟩
                   · exfalso
-                    rw [scanPatToks.eq_8] at hscan
+                    rw [scanPatToks.eq_9] at hscan
                     · cases hscan
                     all_goals
                       repeat intro
