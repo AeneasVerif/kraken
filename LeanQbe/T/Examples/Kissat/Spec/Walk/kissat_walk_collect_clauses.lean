@@ -37,7 +37,7 @@ clauses `PH_GARB`, preserving `arenaClauseRefs`, `ArenaPermEq`, `ArenaClausesInv
         ar'.length = vs.arena.length →
         scr'.length = vs.scratch_buf.length →
         arenaClauseRefs ar' h.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
-        ArenaPermEq h.arena_len.toNat vs.arena ar' →
+        ArenaRefsGarbPerm h.arena_len.toNat vs.arena ar' →
         (∀ (F_cur : List (List Nat)),
           ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena →
           ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar') →

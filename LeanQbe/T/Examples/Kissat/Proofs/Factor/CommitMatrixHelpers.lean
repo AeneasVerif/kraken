@@ -1307,8 +1307,10 @@ public theorem factorWitnessInv_false_entails_unit {F0 : Std.Sat.CNF Nat}
     (wit : FactorWitnessInv F0 F_cur h vs) {l : Nat} (hl : l < 2 * h.cur_vars.toNat)
     (hval : vs.values[l]?.getD 0#8 = 255#8) :
     (Ref.cnfOfClauses F_cur).EntailsClause (Ref.cnfClause [l ^^^ 1]) := by
-  rcases (wit.vals_false_iff l hl).mp hval with ⟨i, hi, htr⟩
-  rw [← htr]; exact wit.level0_sound i hi
+  have hneg : l ^^^ 1 < 2 * h.cur_vars.toNat := by
+    change Ref.litNeg l < 2 * h.cur_vars.toNat
+    rw [Ref.litNeg_eq]; split <;> omega
+  exact wit.vals_level0_sound _ hneg ((wit.vals_neg_iff l hl).mp hval)
 
 private theorem factorWitnessInv_toClauseTrailOk {F0 : Std.Sat.CNF Nat}
     {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
@@ -1316,14 +1318,19 @@ private theorem factorWitnessInv_toClauseTrailOk {F0 : Std.Sat.CNF Nat}
     Spec.Clause.ClauseTrailOk F0 F_cur h (vs.set .frame_trail []) := by
   have hcl : h.cur_level.toNat = 0 := by rw [wit.cur_level_zero]; rfl
   refine ⟨wit.ext_sound, wit.inconsistent_sound, by omega, wit.trail_lits_lt,
-    wit.trail_vars_nodup, wit.vals_domain, wit.vals_true_iff, wit.vals_false_iff, fun i hi => by
-      change (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat
-      rw [wit.lvl_zero i hi]; omega,
+    wit.trail_vars_nodup, wit.vals_domain, wit.vals_neg_iff, wit.trail_vals_true,
+    fun l hl hv hlv => by
+      dsimp only [ArrVals.set] at hv hlv
+      have := wit.vals_lvl_zero l hl hv; omega,
+    fun l hl hv => by
+      change (vs.level[l / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat
+      rw [wit.vals_lvl_zero l hl hv]; omega,
     fun i j hi hj _ hpos => by
       change 0 < (vs.level[(vs.trail[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ∧ _ at hpos
       have := wit.lvl_zero j hj; omega,
-    fun L h1 hL => by omega, fun i hi _ => wit.level0_sound i hi,
-    wit.trail_pos_inv, fun i hi _ => wit.level0_rsn_none i hi, fun L hL => by
+    fun L h1 hL => by omega,
+    fun l hl hv _ => wit.vals_level0_sound l hl hv,
+    wit.trail_pos_inv, fun l hl hv _ => wit.vals_level0_rsn_none l hl hv, fun L hL => by
       have hL0 : L = 0 := (by omega); subst hL0
       change (([] : List (BitVec 32))[0]?.getD 0#32).toNat ≤ h.trail_end.toNat
       have hnil : (([] : List (BitVec 32))[0]?.getD 0#32).toNat = 0 := by decide

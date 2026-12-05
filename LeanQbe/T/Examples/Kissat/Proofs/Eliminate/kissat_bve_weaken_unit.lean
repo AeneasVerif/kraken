@@ -31,6 +31,8 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Gates
+open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Eliminate
 open LeanQbe.T.Examples.Kissat.Src.Eliminate
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
@@ -38,20 +40,105 @@ open LeanQbe.T.Examples.Kissat.Proofs.Forward
 
 private theorem wunit_arrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h bveWeakenUnitArrs vs =
-      (array (t := i32) h.flags vs.flags ⋆
-       array (t := i32) h.watch_vec vs.watch_vec ⋆
+      (array (t := i8) h.values vs.values ⋆
+       array (t := i32) h.flags vs.flags ⋆
        array (t := i32) h.arena vs.arena ⋆
+       array (t := i32) h.watch_vec vs.watch_vec ⋆
        array (t := i32) h.watch_stk vs.watch_stk ⋆
+       array (t := i32) h.q_stamp vs.q_stamp ⋆
+       array64 h.score vs.score ⋆
+       array (t := i32) h.work_stk1 vs.work_stk1 ⋆
+       array64 h.sim_sig vs.sim_sig ⋆
        array (t := i32) h.extend_stk vs.extend_stk ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf) := by
   simp only [bveWeakenUnitArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
 
-private theorem wunit_sep_delBin {P0 P1 P2 P3 P4 P5 P6 P7 P8 : Mem 64 → Prop} {m : Mem 64} :
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8) m ↔
-    (P0 ⋆ P1 ⋆ P2 ⋆ P4 ⋆ P7 ⋆ (P3 ⋆ P5 ⋆ P6 ⋆ P8)) m := by
-  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8) =
-      (P0 ⋆ P1 ⋆ P2 ⋆ P4 ⋆ P7 ⋆ (P3 ⋆ P5 ⋆ P6 ⋆ P8)) := by ac_rfl
+private theorem wunit_sep_delBin
+    {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 : Mem 64 → Prop} {m : Mem 64} :
+    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13) m ↔
+    (P0 ⋆ P2 ⋆ P4 ⋆ P5 ⋆ P12 ⋆ (P1 ⋆ P3 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P13)) m := by
+  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13) =
+      (P0 ⋆ P2 ⋆ P4 ⋆ P5 ⋆ P12 ⋆ (P1 ⋆ P3 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P13)) := by ac_rfl
   rw [heq]
+
+private theorem wunit_sep_dec
+    {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 : Mem 64 → Prop} {m : Mem 64} :
+    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13) m ↔
+    (P0 ⋆ P12 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P13)) m := by
+  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13) =
+      (P0 ⋆ P12 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P13)) := by ac_rfl
+  rw [heq]
+
+private theorem wunit_sep_push
+    {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 : Mem 64 → Prop} {m : Mem 64} :
+    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13) m ↔
+    (P0 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P12 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P10 ⋆ P11 ⋆ P13)) m := by
+  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13) =
+      (P0 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P12 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P10 ⋆ P11 ⋆ P13)) := by ac_rfl
+  rw [heq]
+
+private theorem wunit_unpack_mem {h0 hL : FullHdr} {vsL : ArrVals}
+    {hp : BitVec 64} {F : ElimExtraFrame} {R : Mem 64 → Prop} {mL : Mem 64}
+    (hcfg : h0.CfgEq hL)
+    (hm : (Eq (hL.At hp) ⋆ ArrSet hL bveWeakenUnitArrs vsL ⋆ F hp hL ⋆ R) mL) :
+    (Eq (hL.At hp) ⋆ array (t := i8) h0.values vsL.values ⋆
+      array (t := i32) h0.flags vsL.flags ⋆ array (t := i32) h0.arena vsL.arena ⋆
+      array (t := i32) h0.watch_vec vsL.watch_vec ⋆ array (t := i32) h0.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h0.q_stamp vsL.q_stamp ⋆ array64 h0.score vsL.score ⋆
+      array (t := i32) h0.work_stk1 vsL.work_stk1 ⋆ array64 h0.sim_sig vsL.sim_sig ⋆
+      array (t := i32) h0.extend_stk vsL.extend_stk ⋆
+      array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R) mL := by
+  rw [wunit_arrSet_eq hL vsL] at hm
+  have hp1 : hL.values = h0.values := congrArg FullHdrCfg.values hcfg
+  have hp2 : hL.flags = h0.flags := congrArg FullHdrCfg.flags hcfg
+  have hp3 : hL.arena = h0.arena := congrArg FullHdrCfg.arena hcfg
+  have hp4 : hL.watch_vec = h0.watch_vec := congrArg FullHdrCfg.watch_vec hcfg
+  have hp5 : hL.watch_stk = h0.watch_stk := congrArg FullHdrCfg.watch_stk hcfg
+  have hp6 : hL.q_stamp = h0.q_stamp := congrArg FullHdrCfg.q_stamp hcfg
+  have hp7 : hL.score = h0.score := congrArg FullHdrCfg.score hcfg
+  have hp8 : hL.work_stk1 = h0.work_stk1 := congrArg FullHdrCfg.work_stk1 hcfg
+  have hp9 : hL.sim_sig = h0.sim_sig := congrArg FullHdrCfg.sim_sig hcfg
+  have hp10 : hL.extend_stk = h0.extend_stk := congrArg FullHdrCfg.extend_stk hcfg
+  have hp11 : hL.scratch_buf = h0.scratch_buf := congrArg FullHdrCfg.scratch_buf hcfg
+  rw [← hp1, ← hp2, ← hp3, ← hp4, ← hp5, ← hp6, ← hp7, ← hp8, ← hp9, ← hp10, ← hp11]
+  simpa only [sep_assoc] using hm
+
+private theorem wunit_pack_mem {h0 hL : FullHdr} {vsL : ArrVals}
+    {hp : BitVec 64} {F : ElimExtraFrame} {R : Mem 64 → Prop} {mL : Mem 64}
+    (hcfg : h0.CfgEq hL)
+    (hm : (Eq (hL.At hp) ⋆ array (t := i8) h0.values vsL.values ⋆
+      array (t := i32) h0.flags vsL.flags ⋆ array (t := i32) h0.arena vsL.arena ⋆
+      array (t := i32) h0.watch_vec vsL.watch_vec ⋆ array (t := i32) h0.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h0.q_stamp vsL.q_stamp ⋆ array64 h0.score vsL.score ⋆
+      array (t := i32) h0.work_stk1 vsL.work_stk1 ⋆ array64 h0.sim_sig vsL.sim_sig ⋆
+      array (t := i32) h0.extend_stk vsL.extend_stk ⋆
+      array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R) mL) :
+    (Eq (hL.At hp) ⋆ ArrSet hL bveWeakenUnitArrs vsL ⋆ F hp hL ⋆ R) mL := by
+  rw [wunit_arrSet_eq hL vsL]
+  have hp1 : hL.values = h0.values := congrArg FullHdrCfg.values hcfg
+  have hp2 : hL.flags = h0.flags := congrArg FullHdrCfg.flags hcfg
+  have hp3 : hL.arena = h0.arena := congrArg FullHdrCfg.arena hcfg
+  have hp4 : hL.watch_vec = h0.watch_vec := congrArg FullHdrCfg.watch_vec hcfg
+  have hp5 : hL.watch_stk = h0.watch_stk := congrArg FullHdrCfg.watch_stk hcfg
+  have hp6 : hL.q_stamp = h0.q_stamp := congrArg FullHdrCfg.q_stamp hcfg
+  have hp7 : hL.score = h0.score := congrArg FullHdrCfg.score hcfg
+  have hp8 : hL.work_stk1 = h0.work_stk1 := congrArg FullHdrCfg.work_stk1 hcfg
+  have hp9 : hL.sim_sig = h0.sim_sig := congrArg FullHdrCfg.sim_sig hcfg
+  have hp10 : hL.extend_stk = h0.extend_stk := congrArg FullHdrCfg.extend_stk hcfg
+  have hp11 : hL.scratch_buf = h0.scratch_buf := congrArg FullHdrCfg.scratch_buf hcfg
+  rw [hp1, hp2, hp3, hp4, hp5, hp6, hp7, hp8, hp9, hp10, hp11]
+  simpa only [sep_assoc] using hm
+
+private theorem wunit_scrFrame_refl (s : List (BitVec 32)) (k : Nat) :
+    ScrFrame s s k (k + 1) :=
+  ⟨rfl, fun _ _ _ => rfl⟩
+
+private theorem wunit_scrFrame_set {s0 s1 : List (BitVec 32)} {k : Nat} {v : BitVec 32}
+    (hf : ScrFrame s0 s1 k (k + 1)) :
+    ScrFrame s0 (s1.set k v) k (k + 1) := by
+  refine ⟨by rw [List.length_set, hf.1], fun i hi hne => ?_⟩
+  have hne' : k ≠ i := by omega
+  rw [List.getElem?_set_ne hne']; exact hf.2 i hi hne
 
 private theorem wunit_arrLens_delBin {h : FullHdr} {vs : ArrVals}
     {wu' nb' : BitVec 64} {fl' wvec' wstk' : List (BitVec 32)}
@@ -60,17 +147,23 @@ private theorem wunit_arrLens_delBin {h : FullHdr} {vs : ArrVals}
     (hws : wstk'.length = h.wcap.toNat) :
     ArrLensOk ((h.set_wusable wu').set_num_binary nb') bveWeakenUnitArrs
       { vs with flags := fl', watch_vec := wvec', watch_stk := wstk' } := by
-  intro a ha
-  have h0 := hl a ha
+  intro a ha; have h0 := hl a ha
   cases a <;> simp only [ArrVals.get, expectedArrLen] at h0 ⊢ <;>
     first | exact h0 | exact hfl | exact hwv | exact hws
+
+private theorem wunit_arrLens_dec {h : FullHdr} {vs : ArrVals} {hdr : BitVec 32}
+    (hl : ArrLensOk h bveWeakenUnitArrs vs) :
+    ArrLensOk (decClauseCountHdr h hdr) bveWeakenUnitArrs vs := by
+  have hcfg : h.CfgEq (decClauseCountHdr h hdr) := by
+    unfold decClauseCountHdr; split <;> try rfl
+    split <;> (split <;> rfl)
+  exact arrLensOk_congr_hdr hcfg hl
 
 private theorem wunit_arrLens_garb {h : FullHdr} {vs : ArrVals} {ag' : BitVec 64}
     {ar' : List (BitVec 32)} (hl : ArrLensOk h bveWeakenUnitArrs vs)
     (har : ar'.length = vs.arena.length) :
     ArrLensOk (h.set_arena_garbage ag') bveWeakenUnitArrs { vs with arena := ar' } := by
-  intro a ha
-  have h0 := hl a ha
+  intro a ha; have h0 := hl a ha
   cases a <;> simp only [ArrVals.get, expectedArrLen] at h0 ⊢ <;>
     first | exact h0 | exact har.trans h0
 
@@ -78,16 +171,46 @@ private theorem wunit_arrLens_ext {h : FullHdr} {vs : ArrVals} {el' : BitVec 64}
     {ext' : List (BitVec 32)} (hl : ArrLensOk h bveWeakenUnitArrs vs)
     (hext : ext'.length = vs.extend_stk.length) :
     ArrLensOk (h.set_extend_len el') bveWeakenUnitArrs { vs with extend_stk := ext' } := by
-  intro a ha
-  have h0 := hl a ha
+  intro a ha; have h0 := hl a ha
   cases a <;> simp only [ArrVals.get, expectedArrLen] at h0 ⊢ <;>
     first | exact h0 | exact hext.trans h0
+
+private theorem wunit_arrLens_push {h : FullHdr} {vs : ArrVals}
+    {fl' ws1' scr' : List (BitVec 32)} {ss' : List (BitVec 64)}
+    (hl : ArrLensOk h bveWeakenUnitArrs vs)
+    (hfl : fl'.length = vs.flags.length)
+    (hws1 : ws1'.length = 2 * h.max_vars.toNat)
+    (hss : ss'.length = h.max_vars.toNat)
+    (hscr : scr'.length = vs.scratch_buf.length) :
+    ArrLensOk h bveWeakenUnitArrs
+      { vs with flags := fl', work_stk1 := ws1', sim_sig := ss', scratch_buf := scr' } := by
+  intro a ha; have h0 := hl a ha
+  cases a <;> simp only [ArrVals.get, expectedArrLen] at h0 ⊢ <;>
+    first | exact h0 | exact hfl.trans h0 | exact hws1 | exact hss | exact hscr.trans h0
 
 private theorem wunit_frame_delBin {h0 hL : FullHdr} {wu' nb' : BitVec 64}
     (hfr : BveWeakenFrame h0 hL) :
     BveWeakenFrame h0 ((hL.set_wusable wu').set_num_binary nb') :=
   hfr.trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     hfr.extend_len_le⟩
+
+private theorem wunit_frame_dec {h0 hL : FullHdr} {hdr : BitVec 32}
+    (hfr : BveWeakenFrame h0 hL) :
+    BveWeakenFrame h0 (decClauseCountHdr hL hdr) := by
+  have hstep : BveWeakenFrame hL (decClauseCountHdr hL hdr) := by
+    unfold decClauseCountHdr
+    split
+    · exact BveWeakenFrame.refl hfr.extend_len_le
+    · split
+      · split
+        · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+            hfr.extend_len_le⟩
+        · exact BveWeakenFrame.refl hfr.extend_len_le
+      · split
+        · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+            hfr.extend_len_le⟩
+        · exact BveWeakenFrame.refl hfr.extend_len_le
+  exact hfr.trans hstep
 
 private theorem wunit_frame_garb {h0 hL : FullHdr} {ag' : BitVec 64}
     (hfr : BveWeakenFrame h0 hL) :
@@ -100,50 +223,294 @@ private theorem wunit_frame_ext {h0 hL : FullHdr} {el' : BitVec 64}
     BveWeakenFrame h0 (hL.set_extend_len el') :=
   hfr.trans ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hel⟩
 
-private theorem wunit_unpack_mem {h0 hL : FullHdr} {vsL : ArrVals}
-    {hp : BitVec 64} {F : ElimExtraFrame} {R : Mem 64 → Prop} {mL : Mem 64}
-    (hcfg : h0.CfgEq hL)
-    (hm : (Eq (hL.At hp) ⋆ ArrSet hL bveWeakenUnitArrs vsL ⋆ F hp hL ⋆ R) mL) :
-    (Eq (hL.At hp) ⋆ array (t := i32) h0.flags vsL.flags ⋆
-      array (t := i32) h0.watch_vec vsL.watch_vec ⋆ array (t := i32) h0.arena vsL.arena ⋆
-      array (t := i32) h0.watch_stk vsL.watch_stk ⋆ array (t := i32) h0.extend_stk vsL.extend_stk ⋆
-      array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R) mL := by
-  rw [wunit_arrSet_eq hL vsL] at hm
-  have hp1 : hL.flags = h0.flags := congrArg FullHdrCfg.flags hcfg
-  have hp2 : hL.watch_vec = h0.watch_vec := congrArg FullHdrCfg.watch_vec hcfg
-  have hp3 : hL.arena = h0.arena := congrArg FullHdrCfg.arena hcfg
-  have hp4 : hL.watch_stk = h0.watch_stk := congrArg FullHdrCfg.watch_stk hcfg
-  have hp5 : hL.extend_stk = h0.extend_stk := congrArg FullHdrCfg.extend_stk hcfg
-  have hp6 : hL.scratch_buf = h0.scratch_buf := congrArg FullHdrCfg.scratch_buf hcfg
-  rw [← hp1, ← hp2, ← hp3, ← hp4, ← hp5, ← hp6]
-  simpa only [sep_assoc] using hm
+private theorem wunit_dec_extend_len (hL : FullHdr) (hdr : BitVec 32) :
+    (decClauseCountHdr hL hdr).extend_len = hL.extend_len := by
+  unfold decClauseCountHdr; split <;> try rfl
+  split <;> (split <;> rfl)
 
-private theorem wunit_pack_mem {h0 hL : FullHdr} {vsL : ArrVals}
-    {hp : BitVec 64} {F : ElimExtraFrame} {R : Mem 64 → Prop} {mL : Mem 64}
-    (hcfg : h0.CfgEq hL)
-    (hm : (Eq (hL.At hp) ⋆ array (t := i32) h0.flags vsL.flags ⋆
-      array (t := i32) h0.watch_vec vsL.watch_vec ⋆ array (t := i32) h0.arena vsL.arena ⋆
-      array (t := i32) h0.watch_stk vsL.watch_stk ⋆ array (t := i32) h0.extend_stk vsL.extend_stk ⋆
-      array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R) mL) :
-    (Eq (hL.At hp) ⋆ ArrSet hL bveWeakenUnitArrs vsL ⋆ F hp hL ⋆ R) mL := by
-  rw [wunit_arrSet_eq hL vsL]
-  have hp1 : hL.flags = h0.flags := congrArg FullHdrCfg.flags hcfg
-  have hp2 : hL.watch_vec = h0.watch_vec := congrArg FullHdrCfg.watch_vec hcfg
-  have hp3 : hL.arena = h0.arena := congrArg FullHdrCfg.arena hcfg
-  have hp4 : hL.watch_stk = h0.watch_stk := congrArg FullHdrCfg.watch_stk hcfg
-  have hp5 : hL.extend_stk = h0.extend_stk := congrArg FullHdrCfg.extend_stk hcfg
-  have hp6 : hL.scratch_buf = h0.scratch_buf := congrArg FullHdrCfg.scratch_buf hcfg
-  rw [hp1, hp2, hp3, hp4, hp5, hp6]
-  simpa only [sep_assoc] using hm
+private theorem wunit_bveHeapIdx_eq {h0 hL : FullHdr} (hcfg : h0.CfgEq hL) :
+    bveHeapIdx hL = bveHeapIdx h0 := by
+  have hsc : hL.scratch_cap = h0.scratch_cap := congrArg FullHdrCfg.scratch_cap hcfg
+  unfold bveHeapIdx; rw [hsc]
+
+private theorem wunit_bveHeapIdx_lt {h : FullHdr} (hb : BveWeakenBounds h) :
+    bveHeapIdx h < h.scratch_cap.toNat := by
+  have h1 := hb.scr_min; unfold bveHeapIdx; split <;> omega
+
+/-- Bundled loop invariant for `kissat_bve_weaken_unit`. -/
+private structure WunitInv (F : ElimExtraFrame) (F_cur : List (List Nat)) (hp : BitVec 64)
+    (h0 : FullHdr) (vs0 : ArrVals) (R : Mem 64 → Prop)
+    (hL : FullHdr) (vsL : ArrVals) (mL : Mem 64) : Prop where
+  fr : BveWeakenFrame h0 hL
+  ext_len : hL.extend_len = h0.extend_len
+  lens : ArrLensOk hL bveWeakenUnitArrs vsL
+  vals : vsL.values = vs0.values
+  qs : vsL.q_stamp = vs0.q_stamp
+  sc : vsL.score = vs0.score
+  scr : ScrFrame vs0.scratch_buf vsL.scratch_buf (bveHeapIdx h0) (bveHeapIdx h0 + 1)
+  hhi : (vsL.scratch_buf[bveHeapIdx hL]?.getD 0#32).toNat ≤ hL.cur_vars.toNat
+  ar : ArenaClausesInv F_cur hL.cur_vars.toNat hL.arena_len.toNat vsL.arena
+  srch : Arena.arenaLargeSrchOk (arenaClauseRefs vsL.arena hL.arena_len.toNat) vsL.arena
+  nd : ArenaVarsNodup hL.arena_len.toNat vsL.arena
+  wat : ModeWatchesInv F_cur hL.cur_vars.toNat hL.arena_len.toNat hL.wlen.toNat hL.dense_mode
+    vsL.arena vsL.watch_vec vsL.watch_stk
+  refs : arenaClauseRefs vsL.arena hL.arena_len.toNat =
+    arenaClauseRefs vs0.arena h0.arena_len.toNat
+  mem : (Eq (hL.At hp) ⋆ array (t := i8) h0.values vsL.values ⋆
+    array (t := i32) h0.flags vsL.flags ⋆ array (t := i32) h0.arena vsL.arena ⋆
+    array (t := i32) h0.watch_vec vsL.watch_vec ⋆ array (t := i32) h0.watch_stk vsL.watch_stk ⋆
+    array (t := i32) h0.q_stamp vsL.q_stamp ⋆ array64 h0.score vsL.score ⋆
+    array (t := i32) h0.work_stk1 vsL.work_stk1 ⋆ array64 h0.sim_sig vsL.sim_sig ⋆
+    array (t := i32) h0.extend_stk vsL.extend_stk ⋆
+    array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R) mL
+
+private theorem wunit_heap_push_ok {h0 hL : FullHdr} {vsL : ArrVals}
+    (hb : BveWeakenBounds h0) (hfr : BveWeakenFrame h0 hL)
+    (hlens : ArrLensOk hL bveWeakenUnitArrs vsL) :
+    ElimHeapPushOk hL vsL.watch_vec vsL.watch_stk vsL.q_stamp vsL.work_stk1
+      vsL.score vsL.sim_sig := by
+  have hmv : hL.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hfr.cfg
+  have hwc : hL.wcap = h0.wcap := congrArg FullHdrCfg.wcap hfr.cfg
+  exact
+    ⟨⟨by rw [hmv]; exact hb.max_vars_lt, by rw [hwc]; exact hb.wcap_lt,
+      by rw [hfr.cur_vars, hmv]; exact hb.cur_vars_le,
+      by rw [hfr.wlen, hwc]; exact hb.wlen_le,
+      hlens .watch_vec (by decide), hlens .watch_stk (by decide),
+      hlens .q_stamp (by decide), hlens .score (by decide)⟩,
+     ⟨by rw [hmv]; exact hb.max_vars_lt, by rw [hfr.cur_vars, hmv]; exact hb.cur_vars_le,
+      hlens .work_stk1 (by decide), hlens .sim_sig (by decide)⟩⟩
+
+private theorem wunit_push_call {Γ : Env} {F : ElimExtraFrame} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h0 hL : FullHdr} {vs0 vsL : ArrVals} {R : Mem 64 → Prop}
+    {mL : Mem 64} {hidx ov : BitVec 32} {rs : List Ty}
+    {k : Tup Val [i64] → Expr Val Cont rs} {Q : Post rs} {X : XPost}
+    (hb : BveWeakenBounds h0)
+    (hPush : Γ.Has "kissat_elim_heap_push" (elimHeapPushSpecWith F))
+    (hinv : WunitInv F F_cur hp h0 vs0 R hL vsL mL)
+    (hhidx : hidx.toNat = bveHeapIdx h0)
+    {fl1 : List (BitVec 32)} {m1 : Mem 64}
+    (hm1 : (Eq (hL.At hp) ⋆ array (t := i8) h0.values vsL.values ⋆
+      array (t := i32) h0.flags fl1 ⋆ array (t := i32) h0.arena vsL.arena ⋆
+      array (t := i32) h0.watch_vec vsL.watch_vec ⋆ array (t := i32) h0.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h0.q_stamp vsL.q_stamp ⋆ array64 h0.score vsL.score ⋆
+      array (t := i32) h0.work_stk1 vsL.work_stk1 ⋆ array64 h0.sim_sig vsL.sim_sig ⋆
+      array (t := i32) h0.extend_stk vsL.extend_stk ⋆
+      array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R) m1)
+    (hK : ∀ hlen' ws1' ss' m2,
+      hlen'.toNat ≤ hL.cur_vars.toNat →
+      ws1'.length = 2 * hL.max_vars.toNat → ss'.length = hL.max_vars.toNat →
+      (Eq (hL.At hp) ⋆ array (t := i8) h0.values vsL.values ⋆
+        array (t := i32) h0.flags fl1 ⋆ array (t := i32) h0.arena vsL.arena ⋆
+        array (t := i32) h0.watch_vec vsL.watch_vec ⋆ array (t := i32) h0.watch_stk vsL.watch_stk ⋆
+        array (t := i32) h0.q_stamp vsL.q_stamp ⋆ array64 h0.score vsL.score ⋆
+        array (t := i32) h0.work_stk1 ws1' ⋆ array64 h0.sim_sig ss' ⋆
+        array (t := i32) h0.extend_stk vsL.extend_stk ⋆
+        array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R) m2 →
+      wp Γ Q X (k (hlen', ())) m2) :
+    let hsc_lt : hidx.toNat < vsL.scratch_buf.length := by
+      have hhl : vsL.scratch_buf.length = hL.scratch_cap.toNat := hinv.lens .scratch_buf (by decide)
+      have hsc : hL.scratch_cap = h0.scratch_cap := congrArg FullHdrCfg.scratch_cap hinv.fr.cfg
+      rw [hhl, hsc, hhidx]; exact wunit_bveHeapIdx_lt hb
+    wp Γ Q X (.call (as := [i64, i64, i32]) "kissat_elim_heap_push"
+      (Arg.var hp, Arg.var (vsL.scratch_buf[hidx.toNat].setWidth 64), Arg.var ov, PUnit.unit) k)
+      m1 := by
+  intro hsc_lt
+  refine wp_call_of_spec _ _ (hPush _ m1 _ X ?_)
+  dsimp only [elimHeapPushSpecWith, vals, Arg.val]
+  have hp_wv : hL.watch_vec = h0.watch_vec := congrArg FullHdrCfg.watch_vec hinv.fr.cfg
+  have hp_ws : hL.watch_stk = h0.watch_stk := congrArg FullHdrCfg.watch_stk hinv.fr.cfg
+  have hp_qs : hL.q_stamp = h0.q_stamp := congrArg FullHdrCfg.q_stamp hinv.fr.cfg
+  have hp_sc : hL.score = h0.score := congrArg FullHdrCfg.score hinv.fr.cfg
+  have hp_w1 : hL.work_stk1 = h0.work_stk1 := congrArg FullHdrCfg.work_stk1 hinv.fr.cfg
+  have hp_ss : hL.sim_sig = h0.sim_sig := congrArg FullHdrCfg.sim_sig hinv.fr.cfg
+  have hcur_le : ((vsL.scratch_buf[hidx.toNat]'hsc_lt).setWidth 64).toNat ≤ hL.cur_vars.toNat := by
+    have hhi := hinv.hhi
+    rw [wunit_bveHeapIdx_eq hinv.fr.cfg, ← hhidx,
+      List.getElem?_eq_getElem hsc_lt, Option.getD_some] at hhi
+    rw [BitVec.toNat_setWidth,
+      Nat.mod_eq_of_lt (by have := (vsL.scratch_buf[hidx.toNat]'hsc_lt).isLt; omega)]
+    exact hhi
+  refine ⟨hL, vsL.watch_vec, vsL.watch_stk, vsL.q_stamp, vsL.work_stk1, vsL.score, vsL.sim_sig,
+    array (t := i8) h0.values vsL.values ⋆ array (t := i32) h0.flags fl1 ⋆
+      array (t := i32) h0.arena vsL.arena ⋆ array (t := i32) h0.extend_stk vsL.extend_stk ⋆
+      array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆ R,
+    wunit_heap_push_ok hb hinv.fr hinv.lens,
+    modeWatchesInv_layout hinv.wat,
+    by rw [hp_wv, hp_ws, hp_qs, hp_sc, hp_w1, hp_ss]; exact wunit_sep_push.mp hm1,
+    fun hlen' ws1' ss' m2 hws1' hss' hbd hm2 => ?_⟩
+  rw [hp_wv, hp_ws, hp_qs, hp_sc, hp_w1, hp_ss] at hm2
+  exact hK hlen' ws1' ss' m2 (hbd hcur_le) hws1' hss' (wunit_sep_push.mpr hm2)
+
+private theorem wunit_inv_after_push {F : ElimExtraFrame} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h0 hL : FullHdr} {vs0 vsL : ArrVals} {R : Mem 64 → Prop}
+    {mL m2 : Mem 64} {hidx : BitVec 32} {hlen' : BitVec 64}
+    {fl1 ws1' scr1 : List (BitVec 32)} {ss' : List (BitVec 64)}
+    (hb : BveWeakenBounds h0) (hinv : WunitInv F F_cur hp h0 vs0 R hL vsL mL)
+    (hhidx : hidx.toNat = bveHeapIdx h0)
+    (hfl1_len : fl1.length = vsL.flags.length)
+    (hws1' : ws1'.length = 2 * hL.max_vars.toNat) (hss' : ss'.length = hL.max_vars.toNat)
+    (hbd : hlen'.toNat ≤ hL.cur_vars.toNat)
+    (hscr1_eq : scr1 = vsL.scratch_buf.set hidx.toNat (hlen'.setWidth 32))
+    (hm2 : (Eq (hL.At hp) ⋆ array (t := i8) h0.values vsL.values ⋆
+      array (t := i32) h0.flags fl1 ⋆ array (t := i32) h0.arena vsL.arena ⋆
+      array (t := i32) h0.watch_vec vsL.watch_vec ⋆ array (t := i32) h0.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h0.q_stamp vsL.q_stamp ⋆ array64 h0.score vsL.score ⋆
+      array (t := i32) h0.work_stk1 ws1' ⋆ array64 h0.sim_sig ss' ⋆
+      array (t := i32) h0.extend_stk vsL.extend_stk ⋆
+      array (t := i32) h0.scratch_buf scr1 ⋆ F hp hL ⋆ R) m2) :
+    WunitInv F F_cur hp h0 vs0 R hL
+      { vsL with flags := fl1, work_stk1 := ws1', sim_sig := ss', scratch_buf := scr1 } m2 := by
+  have hscr_len : vsL.scratch_buf.length = h0.scratch_cap.toNat := by
+    have hhl : vsL.scratch_buf.length = hL.scratch_cap.toNat := hinv.lens .scratch_buf (by decide)
+    have hsc : hL.scratch_cap = h0.scratch_cap := congrArg FullHdrCfg.scratch_cap hinv.fr.cfg
+    rw [hhl, hsc]
+  have hlt : bveHeapIdx h0 < vsL.scratch_buf.length := by
+    rw [hscr_len]; exact wunit_bveHeapIdx_lt hb
+  have hmx : h0.max_vars.toNat < 2 * dimacsBound := hb.max_vars_lt
+  unfold dimacsBound at hmx
+  have hcv : h0.cur_vars.toNat ≤ h0.max_vars.toNat := hb.cur_vars_le
+  have hcvL_n : hL.cur_vars.toNat = h0.cur_vars.toNat := congrArg BitVec.toNat hinv.fr.cur_vars
+  have hhi' : (scr1[bveHeapIdx hL]?.getD 0#32).toNat ≤ hL.cur_vars.toNat := by
+    rw [wunit_bveHeapIdx_eq hinv.fr.cfg, hscr1_eq, hhidx, List.getElem?_set_self hlt,
+      Option.getD_some, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+    exact hbd
+  exact
+    ⟨hinv.fr, hinv.ext_len,
+     wunit_arrLens_push hinv.lens hfl1_len hws1' hss' (by rw [hscr1_eq, List.length_set]),
+     hinv.vals, hinv.qs, hinv.sc,
+     by rw [hscr1_eq, hhidx]; exact wunit_scrFrame_set hinv.scr,
+     hhi', hinv.ar, hinv.srch, hinv.nd, hinv.wat, hinv.refs, hm2⟩
+
+private theorem wunit_after_mark_garb {F : ElimExtraFrame} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h0 hL : FullHdr} {vs0 vsL : ArrVals} {R : Mem 64 → Prop}
+    {mL m3 : Mem 64} {ar1 : List (BitVec 32)} {cr : Nat}
+    (hF : ElimFrameOk F) (hinvL : WunitInv F F_cur hp h0 vs0 R hL vsL mL)
+    (hrefL : cr ∈ arenaClauseRefs vsL.arena hL.arena_len.toNat)
+    (hw_ar : cr < vsL.arena.length) (hw2_ar : cr + 2 < vsL.arena.length)
+    (har_bd : hL.arena_len.toNat ≤ vsL.arena.length)
+    (har1_eq : ar1 = vsL.arena.set cr (arenaHdr vsL.arena cr ||| 0x00080000#32))
+    {hdrW sz : BitVec 32} (hhdr : hdrW = vsL.arena[cr]'hw_ar)
+    (hsz : sz = vsL.arena[cr + 2]'hw2_ar)
+    {h2 h3 : FullHdr} (hh2 : h2 = decClauseCountHdr hL hdrW)
+    (hh3 : h3 = h2.set_arena_garbage (h2.arena_garbage + 3#64 + sz.setWidth 64))
+    (hm3 : (Eq (h3.At hp) ⋆ array (t := i8) h0.values vsL.values ⋆
+      array (t := i32) h0.flags vsL.flags ⋆ array (t := i32) h0.arena ar1 ⋆
+      array (t := i32) h0.watch_vec vsL.watch_vec ⋆ array (t := i32) h0.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h0.q_stamp vsL.q_stamp ⋆ array64 h0.score vsL.score ⋆
+      array (t := i32) h0.work_stk1 vsL.work_stk1 ⋆ array64 h0.sim_sig vsL.sim_sig ⋆
+      array (t := i32) h0.extend_stk vsL.extend_stk ⋆
+      array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆ F hp h2 ⋆ R) m3) :
+    WunitInv F F_cur hp h0 vs0 R h3 { vsL with arena := ar1 } m3 := by
+  subst hhdr hsz hh2 hh3
+  have hfr2 := wunit_frame_dec (hdr := vsL.arena[cr]'hw_ar) hinvL.fr
+  have hl2 := wunit_arrLens_dec (hdr := vsL.arena[cr]'hw_ar) hinvL.lens
+  let h2 := decClauseCountHdr hL (vsL.arena[cr]'hw_ar)
+  let h3 := h2.set_arena_garbage (h2.arena_garbage + 3#64 + (vsL.arena[cr + 2]'hw2_ar).setWidth 64)
+  have hfr3 : BveWeakenFrame h0 h3 := wunit_frame_garb hfr2
+  have hmg := arenaClausesInv_markGarb har_bd hinvL.ar hrefL
+  have hFeq : F hp h2 = F hp h3 := hF hp h2 h3 rfl
+  have hm3' : (Eq (h3.At hp) ⋆ array (t := i8) h0.values vsL.values ⋆
+      array (t := i32) h0.flags vsL.flags ⋆ array (t := i32) h0.arena ar1 ⋆
+      array (t := i32) h0.watch_vec vsL.watch_vec ⋆ array (t := i32) h0.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h0.q_stamp vsL.q_stamp ⋆ array64 h0.score vsL.score ⋆
+      array (t := i32) h0.work_stk1 vsL.work_stk1 ⋆ array64 h0.sim_sig vsL.sim_sig ⋆
+      array (t := i32) h0.extend_stk vsL.extend_stk ⋆
+      array (t := i32) h0.scratch_buf vsL.scratch_buf ⋆ F hp h3 ⋆ R) m3 := by
+    rw [← hFeq]; exact hm3
+  have hcv3 : h3.cur_vars = hL.cur_vars := hfr3.cur_vars.trans hinvL.fr.cur_vars.symm
+  have hal3 : h3.arena_len = hL.arena_len := hfr3.arena_len.trans hinvL.fr.arena_len.symm
+  have hwl3 : h3.wlen = hL.wlen := hfr3.wlen.trans hinvL.fr.wlen.symm
+  have hdm3 : h3.dense_mode = hL.dense_mode := hfr3.dense_mode.trans hinvL.fr.dense_mode.symm
+  have hel3 : h3.extend_len = h0.extend_len :=
+    (wunit_dec_extend_len hL (vsL.arena[cr]'hw_ar)).trans hinvL.ext_len
+  refine ⟨hfr3, hel3, wunit_arrLens_garb hl2 (by rw [har1_eq, List.length_set]),
+    hinvL.vals, hinvL.qs, hinvL.sc, hinvL.scr, ?_, ?_, ?_, ?_, ?_, ?_, hm3'⟩
+  · rw [wunit_bveHeapIdx_eq hfr3.cfg, ← wunit_bveHeapIdx_eq hinvL.fr.cfg, hcv3]; exact hinvL.hhi
+  · rw [hcv3, hal3]; exact har1_eq ▸ hmg.2.1
+  · rw [hal3]; exact har1_eq ▸ arenaLargeSrchOk_markGarb har_bd hinvL.ar hrefL hinvL.srch
+  · rw [hal3]; exact har1_eq ▸ hmg.2.2.1 hinvL.nd
+  · rw [hcv3, hal3, hwl3, hdm3]
+    exact modeWatchesInv_with_refs hinvL.wat (fun r hr => by rw [har1_eq, hmg.1]; exact hr)
+  · rw [hal3, har1_eq, hmg.1, hinvL.refs]
+
+private theorem wunit_inv_lens {F : ElimExtraFrame} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h hL : FullHdr} {vs vsL : ArrVals} {R : Mem 64 → Prop} {mL : Mem 64}
+    (hinv : WunitInv F F_cur hp h vs R hL vsL mL) :
+    vsL.values.length = 2 * h.max_vars.toNat ∧
+    vsL.flags.length = h.max_vars.toNat ∧
+    vsL.watch_vec.length = 4 * h.max_vars.toNat ∧
+    vsL.arena.length = h.arena_cap.toNat ∧
+    vsL.watch_stk.length = h.wcap.toNat ∧
+    vsL.extend_stk.length = h.extend_cap.toNat ∧
+    vsL.scratch_buf.length = h.scratch_cap.toNat := by
+  have hmv : hL.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hinv.fr.cfg
+  have hac : hL.arena_cap = h.arena_cap := congrArg FullHdrCfg.arena_cap hinv.fr.cfg
+  have hwc : hL.wcap = h.wcap := congrArg FullHdrCfg.wcap hinv.fr.cfg
+  have hsc : hL.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hinv.fr.cfg
+  have hec : hL.extend_cap = h.extend_cap := congrArg FullHdrCfg.extend_cap hinv.fr.cfg
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [← hmv]; exact hinv.lens .values (by decide)
+  · rw [← hmv]; exact hinv.lens .flags (by decide)
+  · rw [← hmv]; exact hinv.lens .watch_vec (by decide)
+  · rw [← hac]; exact hinv.lens .arena (by decide)
+  · rw [← hwc]; exact hinv.lens .watch_stk (by decide)
+  · rw [← hec]; exact hinv.lens .extend_stk (by decide)
+  · rw [← hsc]; exact hinv.lens .scratch_buf (by decide)
+
+private theorem wunit_delBin_call {Γ : Env} {F : ElimExtraFrame} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {blk_lit ot : BitVec 32} {h hL : FullHdr} {vs vsL : ArrVals}
+    {R : Mem 64 → Prop} {Q : Post [Ty.bool]} {X : XPost} {mL : Mem 64}
+    {k : Tup Val [] → Expr Val Cont [Ty.bool]}
+    (hb : BveWeakenBounds h) (hDb : Γ.Has "kissat_delete_binary" (deleteBinarySpecWith F))
+    (hinv : WunitInv F F_cur hp h vs R hL vsL mL)
+    (hblk : blk_lit.toNat < 2 * h.cur_vars.toNat) (hot : ot.toNat < 2 * h.cur_vars.toNat)
+    (hk : ∀ h2 vs2 m2, WunitInv F F_cur hp h vs R h2 vs2 m2 →
+      vs2.values = vsL.values → vs2.scratch_buf = vsL.scratch_buf →
+      wp Γ Q X (k ()) m2) :
+    wp Γ Q X (Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_delete_binary"
+      (Arg.var hp, Arg.var blk_lit, Arg.var ot, PUnit.unit) k) mL := by
+  obtain ⟨_, hfl, hwv, _, hws, _, _⟩ := wunit_inv_lens hinv
+  have hmv : hL.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hinv.fr.cfg
+  have hwc : hL.wcap = h.wcap := congrArg FullHdrCfg.wcap hinv.fr.cfg
+  have hcv : hL.cur_vars = h.cur_vars := hinv.fr.cur_vars
+  have hwl : hL.wlen = h.wlen := hinv.fr.wlen
+  have hpf : hL.flags = h.flags := congrArg FullHdrCfg.flags hinv.fr.cfg
+  have hpwv : hL.watch_vec = h.watch_vec := congrArg FullHdrCfg.watch_vec hinv.fr.cfg
+  have hpws : hL.watch_stk = h.watch_stk := congrArg FullHdrCfg.watch_stk hinv.fr.cfg
+  refine wp_call_of_spec _ _ (hDb _ mL _ X ?_)
+  dsimp only [deleteBinarySpecWith, vals, Arg.val]
+  refine ⟨hL, vsL.flags, vsL.watch_vec, vsL.watch_stk,
+    array (t := i8) h.values vsL.values ⋆ array (t := i32) h.arena vsL.arena ⋆
+      array (t := i32) h.q_stamp vsL.q_stamp ⋆ array64 h.score vsL.score ⋆
+      array (t := i32) h.work_stk1 vsL.work_stk1 ⋆ array64 h.sim_sig vsL.sim_sig ⋆
+      array (t := i32) h.extend_stk vsL.extend_stk ⋆
+      array (t := i32) h.scratch_buf vsL.scratch_buf ⋆ R,
+    by rw [hmv]; exact hb.max_vars_lt, by rw [hwc]; exact hb.wcap_lt,
+    by rw [hcv, hmv]; exact hb.cur_vars_le, by rw [hwl, hwc]; exact hb.wlen_le,
+    by rw [hmv]; exact hfl, by rw [hmv]; exact hwv, by rw [hwc]; exact hws,
+    modeWatchesInv_layout hinv.wat,
+    by rw [hmv]; have := hb.cur_vars_le; omega,
+    by rw [hmv]; have := hb.cur_vars_le; omega,
+    by rw [hpf, hpwv, hpws]; exact wunit_sep_delBin.mp hinv.mem,
+    fun wu' nb' fl' wvec' wstk' m2 hfl' hwv' hws' _ hmw_pres hm2 => ?_⟩
+  rw [hpf, hpwv, hpws] at hm2
+  exact hk ((hL.set_wusable wu').set_num_binary nb')
+    { vsL with flags := fl', watch_vec := wvec', watch_stk := wstk' } m2
+    ⟨wunit_frame_delBin hinv.fr, hinv.ext_len, wunit_arrLens_delBin hinv.lens hfl' hwv' hws',
+     hinv.vals, hinv.qs, hinv.sc, hinv.scr, hinv.hhi, hinv.ar, hinv.srch, hinv.nd,
+     hmw_pres F_cur hL.arena_len.toNat vsL.arena hinv.wat, hinv.refs,
+     wunit_sep_delBin.mpr hm2⟩ rfl rfl
 
 /-- Framed FrameCalc WP soundness proof for `kissat_bve_weaken_unit`. -/
 public theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)
     (F : ElimExtraFrame) (hF : ElimFrameOk F)
-    (hDb : Γ.Has "kissat_delete_binary" (deleteBinarySpecWith F)) :
+    (hDb : Γ.Has "kissat_delete_binary" (deleteBinarySpecWith F))
+    (hDec : Γ.Has "kissat_dec_clause_count" (decClauseCountSpecWith F))
+    (hPush : Γ.Has "kissat_elim_heap_push" (elimHeapPushSpecWith F)) :
     ∀ a m Q X, bveWeakenUnitSpecWith F a m Q X →
       Func.wp Γ kissat_bve_weaken_unit_body a m Q X := by
   rintro ⟨hp, blk_lit, off, cnt, ⟨⟩⟩ m Q X
-    ⟨h, F_cur, vs, R, hb, hlens, ha, hsrch, hnd, hw, hblk, hcap_bd, hit, hm, hQ⟩
+    ⟨h, F_cur, vs, R, hb, hlens, ha, hsrch, hnd, hw, hblk, hcap_bd, hdisj, hhi, hit, hm, hQ⟩
   have hmx : h.max_vars.toNat < 2 * dimacsBound := hb.max_vars_lt
   have hac : h.arena_cap.toNat < 2 * dimacsBound := hb.arena_cap_lt
   have hwc : h.wcap.toNat < 2 * dimacsBound := hb.wcap_lt
@@ -154,268 +521,415 @@ public theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)
   have hal : h.arena_len.toNat ≤ h.arena_cap.toNat := hb.arena_len_le
   have hwl : h.wlen.toNat ≤ h.wcap.toNat := hb.wlen_le
   have hel : h.extend_len.toNat ≤ h.extend_cap.toNat := hb.extend_len_le
+  have hscr_min : 1060 ≤ h.scratch_cap.toNat := hb.scr_min
   have hm0 := wunit_unpack_mem rfl hm
   clear hm
   unfold Func.wp kissat_bve_weaken_unit_body
   sym =>
     fsteps_nogrp
     · ftactic =>
-        exact hQ true h vs m (BveWeakenFrame.refl hel) hlens rfl ha hsrch hnd hw rfl
+        exact hQ true h vs m (BveWeakenFrame.refl hel) hlens rfl rfl rfl
+          (wunit_scrFrame_refl vs.scratch_buf (bveHeapIdx h)) hhi ha hsrch hnd hw rfl
           (wunit_pack_mem rfl hm0)
     · ftactic =>
-        exact hQ false h vs m (BveWeakenFrame.refl hel) hlens rfl ha hsrch hnd hw rfl
+        exact hQ false h vs m (BveWeakenFrame.refl hel) hlens rfl rfl rfl
+          (wunit_scrFrame_refl vs.scratch_buf (bveHeapIdx h)) hhi ha hsrch hnd hw rfl
           (wunit_pack_mem rfl hm0)
     · ftactic =>
         have hel_lt : h.extend_len.toNat < h.extend_cap.toNat := by omega
-        let LpSt := BitVec 32 × FullHdr × ArrVals
-        let LpInv : LpSt → Mem 64 → Prop := fun (i, hL, vsL) mL =>
-          i.toNat ≤ cnt.toNat ∧
-          BveWeakenFrame h hL ∧ hL.extend_len = h.extend_len ∧
-          ArrLensOk hL bveWeakenUnitArrs vsL ∧
-          vsL.scratch_buf = vs.scratch_buf ∧
-          ArenaClausesInv F_cur hL.cur_vars.toNat hL.arena_len.toNat vsL.arena ∧
-          Spec.Arena.arenaLargeSrchOk (arenaClauseRefs vsL.arena hL.arena_len.toNat) vsL.arena ∧
-          ArenaVarsNodup hL.arena_len.toNat vsL.arena ∧
-          ModeWatchesInv F_cur hL.cur_vars.toNat hL.arena_len.toNat hL.wlen.toNat hL.dense_mode
-            vsL.arena vsL.watch_vec vsL.watch_stk ∧
-          arenaClauseRefs vsL.arena hL.arena_len.toNat =
-            arenaClauseRefs vs.arena h.arena_len.toNat ∧
-          (Eq (hL.At hp) ⋆ array (t := i32) h.flags vsL.flags ⋆
-            array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.arena vsL.arena ⋆
-            array (t := i32) h.watch_stk vsL.watch_stk ⋆
-            array (t := i32) h.extend_stk vsL.extend_stk ⋆
-            array (t := i32) h.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R) mL
-        refine wp_while_state1 (t := i32) (α := LpSt) (fun s => s.1)
-          (fun s => cnt.toNat - s.1.toNat) LpInv ?_ ?_
-        · intro _ hL
+        refine wp_join_group (ts := [i32])
+          (fun (hidx, ()) mJ => hidx.toNat = bveHeapIdx h ∧ m = mJ) ?_ ?_
+        · rintro _ ⟨hidx, ⟨⟩⟩ mJ ⟨hhidx, rfl⟩
+          rw [Blocks.get_here]; dsimp only
+          let LpSt := BitVec 32 × FullHdr × ArrVals
+          let LpInv : LpSt → Mem 64 → Prop := fun (i, hL, vsL) mL =>
+            i.toNat ≤ cnt.toNat ∧ WunitInv F F_cur hp h vs R hL vsL mL
           sym =>
             fsteps_nogrp
             ftactic =>
-              exact hL (0#32, h, vs) m
-                ⟨by simp, BveWeakenFrame.refl hel, rfl, hlens, rfl, ha, hsrch, hnd, hw, rfl, hm0⟩
-        · rintro _ ⟨i, hL, vsL⟩ mL
-            ⟨hi_le, hfrL, helL, hlensL, hscrL, haL, hsrchL, hndL, hwL, hrefsL, hmL⟩ hLoop
-          rw [Blocks.get_here]; dsimp only
-          have hmvL : hL.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfrL.cfg
-          have hacL : hL.arena_cap = h.arena_cap := congrArg FullHdrCfg.arena_cap hfrL.cfg
-          have hwcL : hL.wcap = h.wcap := congrArg FullHdrCfg.wcap hfrL.cfg
-          have hscL : hL.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hfrL.cfg
-          have hecL : hL.extend_cap = h.extend_cap := congrArg FullHdrCfg.extend_cap hfrL.cfg
-          have hcvL : hL.cur_vars = h.cur_vars := hfrL.cur_vars
-          have halL : hL.arena_len = h.arena_len := hfrL.arena_len
-          have hwlL : hL.wlen = h.wlen := hfrL.wlen
-          have hfl_lenL : vsL.flags.length = h.max_vars.toNat := by
-            have h0 := hlensL .flags (by decide)
-            dsimp only [ArrVals.get, expectedArrLen] at h0; rw [hmvL] at h0; exact h0
-          have hwv_lenL : vsL.watch_vec.length = 4 * h.max_vars.toNat := by
-            have h0 := hlensL .watch_vec (by decide)
-            dsimp only [ArrVals.get, expectedArrLen] at h0; rw [hmvL] at h0; exact h0
-          have har_lenL : vsL.arena.length = h.arena_cap.toNat := by
-            have h0 := hlensL .arena (by decide)
-            dsimp only [ArrVals.get, expectedArrLen] at h0; rw [hacL] at h0; exact h0
-          have hws_lenL : vsL.watch_stk.length = h.wcap.toNat := by
-            have h0 := hlensL .watch_stk (by decide)
-            dsimp only [ArrVals.get, expectedArrLen] at h0; rw [hwcL] at h0; exact h0
-          have hext_lenL : vsL.extend_stk.length = h.extend_cap.toNat := by
-            have h0 := hlensL .extend_stk (by decide)
-            dsimp only [ArrVals.get, expectedArrLen] at h0; rw [hecL] at h0; exact h0
-          have hscr_lenL : vsL.scratch_buf.length = h.scratch_cap.toNat := by
-            have h0 := hlensL .scratch_buf (by decide)
-            dsimp only [ArrVals.get, expectedArrLen] at h0; rw [hscL] at h0; exact h0
-          have halL_n : hL.arena_len.toNat = h.arena_len.toNat := congrArg BitVec.toNat halL
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                have hi_lt : i.toNat < cnt.toNat := by assumption
-                have hoffi_n : (off + i).toNat = off.toNat + i.toNat := by
-                  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-                have hoffi_lt : (off + i).toNat < vsL.scratch_buf.length := by omega
-                have hi1_n : (i + 1#32).toNat = i.toNat + 1 := by
-                  rw [BitVec.toNat_add]; simp; omega
-                have hw_eq : vs.scratch_buf[off.toNat + i.toNat]?.getD 0#32 =
-                    vsL.scratch_buf[(off + i).toNat] := by
-                  rw [← hscrL, ← hoffi_n, List.getElem?_eq_getElem hoffi_lt, Option.getD_some]
-                have hitem := hit i.toNat hi_lt
-                rw [hw_eq] at hitem
+              refine wp_while_state1 (t := i32) (α := LpSt) (fun s => s.1)
+                (fun s => cnt.toNat - s.1.toNat) LpInv ?_ ?_
+              · intro _ hLoop
                 sym =>
                   fsteps_nogrp
                   ftactic =>
-                    let JInv : (FullHdr × ArrVals) → Mem 64 → Prop := fun (hJ, vsJ) mJ =>
-                      BveWeakenFrame h hJ ∧ hJ.extend_len = h.extend_len ∧
-                      ArrLensOk hJ bveWeakenUnitArrs vsJ ∧
-                      vsJ.scratch_buf = vs.scratch_buf ∧
-                      ArenaClausesInv F_cur hJ.cur_vars.toNat hJ.arena_len.toNat vsJ.arena ∧
-                      Spec.Arena.arenaLargeSrchOk
-                        (arenaClauseRefs vsJ.arena hJ.arena_len.toNat) vsJ.arena ∧
-                      ArenaVarsNodup hJ.arena_len.toNat vsJ.arena ∧
-                      ModeWatchesInv F_cur hJ.cur_vars.toNat hJ.arena_len.toNat hJ.wlen.toNat
-                        hJ.dense_mode vsJ.arena vsJ.watch_vec vsJ.watch_stk ∧
-                      arenaClauseRefs vsJ.arena hJ.arena_len.toNat =
-                        arenaClauseRefs vs.arena h.arena_len.toNat ∧
-                      (Eq (hJ.At hp) ⋆ array (t := i32) h.flags vsJ.flags ⋆
-                        array (t := i32) h.watch_vec vsJ.watch_vec ⋆
-                        array (t := i32) h.arena vsJ.arena ⋆
-                        array (t := i32) h.watch_stk vsJ.watch_stk ⋆
-                        array (t := i32) h.extend_stk vsJ.extend_stk ⋆
-                        array (t := i32) h.scratch_buf vsJ.scratch_buf ⋆ F hp hJ ⋆ R) mJ
-                    refine wp_join_state0 (α := FullHdr × ArrVals) JInv ?_ ?_
-                    · rintro _ ⟨hJ, vsJ⟩ mJ
-                        ⟨hfrJ, helJ, hlJ, hscJ, haJ, hsrchJ, hndJ, hwJ, hrefsJ, hmJ⟩
-                      rw [Blocks.get_here]
+                    exact hLoop (0#32, h, vs) m
+                      ⟨by simp, BveWeakenFrame.refl hel, rfl, hlens, rfl, rfl, rfl,
+                       wunit_scrFrame_refl vs.scratch_buf (bveHeapIdx h), hhi, ha, hsrch, hnd, hw,
+                       rfl, hm0⟩
+              · rintro _ ⟨i, hL, vsL⟩ mL ⟨hi_le, hinvL⟩ hLoop
+                rw [Blocks.get_here]; dsimp only
+                have hfrL := hinvL.fr; have hlensL := hinvL.lens; have hmL := hinvL.mem
+                obtain ⟨hva_lenL, hfl_lenL, hwv_lenL, har_lenL, hws_lenL, hext_lenL, hscr_lenL⟩ :=
+                  wunit_inv_lens hinvL
+                have hscr_len0 : vs.scratch_buf.length = h.scratch_cap.toNat :=
+                  hlens .scratch_buf (by decide)
+                have halL_n : hL.arena_len.toNat = h.arena_len.toNat :=
+                  congrArg BitVec.toNat hfrL.arena_len
+                sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                      have hi_lt : i.toNat < cnt.toNat := by assumption
+                      have hoffi_n : (off + i).toNat = off.toNat + i.toNat := by
+                        rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+                      have hoffi_lt : (off + i).toNat < vsL.scratch_buf.length := by omega
+                      have hi1_n : (i + 1#32).toNat = i.toNat + 1 := by
+                        rw [BitVec.toNat_add]; simp; omega
+                      have hscr_i : vsL.scratch_buf[(off + i).toNat]? =
+                          vs.scratch_buf[off.toNat + i.toNat]? := by
+                        rw [hoffi_n]
+                        exact hinvL.scr.2 (off.toNat + i.toNat) (by omega) (Or.inl (by omega))
+                      have hw_eq : vs.scratch_buf[off.toNat + i.toNat]?.getD 0#32 =
+                          vsL.scratch_buf[(off + i).toNat] := by
+                        rw [← hscr_i, List.getElem?_eq_getElem hoffi_lt, Option.getD_some]
+                      have hitem := hit i.toNat hi_lt; rw [hw_eq] at hitem
+                      have hptrs_d : hL.flags = h.flags ∧ hL.watch_vec = h.watch_vec ∧
+                          hL.watch_stk = h.watch_stk :=
+                        ⟨congrArg FullHdrCfg.flags hfrL.cfg,
+                         congrArg FullHdrCfg.watch_vec hfrL.cfg,
+                         congrArg FullHdrCfg.watch_stk hfrL.cfg⟩
                       sym =>
                         fsteps_nogrp
                         ftactic =>
-                          exact hLoop (i + 1#32, hJ, vsJ) mJ (by dsimp only; rw [hi1_n]; omega)
-                            ⟨by rw [hi1_n]; omega, hfrJ, helJ, hlJ, hscJ, haJ, hsrchJ, hndJ, hwJ,
-                             hrefsJ, hmJ⟩
-                    · intro _ hJ
+                          refine wp_join_state0 (α := FullHdr × ArrVals)
+                            (fun (hJ, vsJ) mJ => WunitInv F F_cur hp h vs R hJ vsJ mJ) ?_ ?_
+                          · rintro _ ⟨hJ, vsJ⟩ mJ hinvJ
+                            rw [Blocks.get_here]
+                            sym =>
+                              fsteps_nogrp
+                              ftactic =>
+                                exact hLoop (i + 1#32, hJ, vsJ) mJ
+                                  (by dsimp only; rw [hi1_n]; omega)
+                                  ⟨by rw [hi1_n]; omega, hinvJ⟩
+                          · intro _ hJ
+                            sym =>
+                              fsteps_nogrp
+                              · ftactic =>
+                                  have hbin : (vsL.scratch_buf[(off + i).toNat] &&&
+                                      0x80000000#32) ≠ 0#32 := by
+                                    intro heq
+                                    exact (by assumption : ¬(vsL.scratch_buf[off.toNat + i.toNat]
+                                      &&& 2147483648) = 0) (by simpa [hoffi_n] using heq)
+                                  unfold BveWeakItemOk at hitem
+                                  rw [ite_eq_left hbin] at hitem
+                                  refine wunit_delBin_call hb hDb hinvL hblk
+                                    (by simpa [hoffi_n] using hitem)
+                                    (fun h2 vs2 m2 hinv2 hva2 hscr2 => ?_)
+                                  have hm2 := hinv2.mem
+                                  obtain ⟨_, hfl2_len, _, _, _, _, _⟩ := wunit_inv_lens hinv2
+                                  have _hfl_bd : vs2.flags.length < 2 ^ 30 := by omega
+                                  have _hva_bd : vs2.values.length < 2 ^ 32 := by rw [hva2]; omega
+                                  have _hscr_bd : vs2.scratch_buf.length < 2 ^ 30 := by
+                                    rw [hscr2]; omega
+                                  have hhidx_lt : hidx.toNat < vs2.scratch_buf.length := by
+                                    rw [hscr2, hscr_lenL, hhidx]; exact wunit_bveHeapIdx_lt hb
+                                  sym =>
+                                    fsteps_nogrp
+                                    ftactic =>
+                                      refine wp_join_state0 (α := FullHdr × ArrVals)
+                                        (fun (hK, vsK) mK =>
+                                          WunitInv F F_cur hp h vs R hK vsK mK)
+                                        (fun _ ⟨hK, vsK⟩ mK hinvK => by
+                                          rw [Blocks.get_here]; exact hJ (hK, vsK) mK hinvK)
+                                        (fun _ hK => ?_)
+                                      sym =>
+                                        fsteps_nogrp
+                                        · ftactic =>
+                                            rename_i m3 fl1 hfl1_eq hfl1_len hm3
+                                            refine wunit_push_call hb hPush hinv2 hhidx
+                                              (by simpa only [sep_assoc] using hm3)
+                                              (fun hlen' ws1' ss' m4 hbd hws1' hss' hm4 => ?_)
+                                            sym =>
+                                              fsteps_nogrp
+                                              ftactic =>
+                                                rename_i m5 scr1 hscr1_eq _ hm5
+                                                exact hK (h2, { vs2 with
+                                                    flags := fl1, work_stk1 := ws1',
+                                                    sim_sig := ss', scratch_buf := scr1 }) m5
+                                                  (wunit_inv_after_push hb hinv2 hhidx hfl1_len
+                                                    hws1' hss' hbd hscr1_eq
+                                                    (by simpa only [sep_assoc] using hm5))
+                                        all_goals (ftactic => exact hK (h2, vs2) m2 hinv2)
+                              · ftactic =>
+                                  have hnb : (vsL.scratch_buf[(off + i).toNat] &&&
+                                      0x80000000#32) = 0#32 := by
+                                    simpa [hoffi_n] using (by assumption :
+                                      (vsL.scratch_buf[off.toNat + i.toNat] &&& 2147483648) = 0)
+                                  unfold BveWeakItemOk at hitem
+                                  rw [ite_eq_right (fun hne => hne hnb)] at hitem
+                                  have hrefL : vsL.scratch_buf[(off + i).toNat].toNat ∈
+                                      arenaClauseRefs vsL.arena hL.arena_len.toNat := by
+                                    rw [hinvL.refs]; exact hitem
+                                  have hwf := hinvL.ar.refs_wf _ hrefL
+                                  have hw_ar : vsL.scratch_buf[(off + i).toNat].toNat <
+                                      vsL.arena.length := by omega
+                                  have hw2_ar : vsL.scratch_buf[(off + i).toNat].toNat + 2 <
+                                      vsL.arena.length := by omega
+                                  have _har_bd : vsL.arena.length < 2 ^ 30 := by omega
+                                  sym =>
+                                    fsteps_nogrp
+                                    ftactic =>
+                                      refine wp_join_state0 (α := FullHdr × ArrVals)
+                                        (fun (hK, vsK) mK =>
+                                          WunitInv F F_cur hp h vs R hK vsK mK)
+                                        (fun _ ⟨hK, vsK⟩ mK hinvK => by
+                                          rw [Blocks.get_here]; exact hJ (hK, vsK) mK hinvK)
+                                        (fun _ hK => ?_)
+                                      sym =>
+                                        fsteps_nogrp
+                                        · ftactic =>
+                                            refine wp_call_of_spec _ _ (hDec _ mL _ X ?_)
+                                            dsimp only [decClauseCountSpecWith, vals, Arg.val]
+                                            refine ⟨hL,
+                                              array (t := i8) h.values vsL.values ⋆
+                                                array (t := i32) h.flags vsL.flags ⋆
+                                                array (t := i32) h.arena vsL.arena ⋆
+                                                array (t := i32) h.watch_vec vsL.watch_vec ⋆
+                                                array (t := i32) h.watch_stk vsL.watch_stk ⋆
+                                                array (t := i32) h.q_stamp vsL.q_stamp ⋆
+                                                array64 h.score vsL.score ⋆
+                                                array (t := i32) h.work_stk1 vsL.work_stk1 ⋆
+                                                array64 h.sim_sig vsL.sim_sig ⋆
+                                                array (t := i32) h.extend_stk vsL.extend_stk ⋆
+                                                array (t := i32) h.scratch_buf vsL.scratch_buf ⋆ R,
+                                              wunit_sep_dec.mp hmL, fun m2 hm2 => ?_⟩
+                                            let cr := vsL.scratch_buf[off.toNat + i.toNat]'(by
+                                              rw [← hoffi_n]; exact hoffi_lt) |>.toNat
+                                            have hcr_eq : cr =
+                                                vsL.scratch_buf[(off + i).toNat].toNat := by
+                                              simp only [cr, hoffi_n]
+                                            have hw_ar' : cr < vsL.arena.length := by
+                                              rw [hcr_eq]; exact hw_ar
+                                            have hw2_ar' : cr + 2 < vsL.arena.length := by
+                                              rw [hcr_eq]; exact hw2_ar
+                                            let hdrW := vsL.arena[cr]'hw_ar'
+                                            obtain ⟨h2, hh2⟩ :
+                                                ∃ h2, h2 = decClauseCountHdr hL hdrW := ⟨_, rfl⟩
+                                            have hm2' : (Eq (h2.At hp) ⋆
+                                                array (t := i8) h.values vsL.values ⋆
+                                                array (t := i32) h.flags vsL.flags ⋆
+                                                array (t := i32) h.arena vsL.arena ⋆
+                                                array (t := i32) h.watch_vec vsL.watch_vec ⋆
+                                                array (t := i32) h.watch_stk vsL.watch_stk ⋆
+                                                array (t := i32) h.q_stamp vsL.q_stamp ⋆
+                                                array64 h.score vsL.score ⋆
+                                                array (t := i32) h.work_stk1 vsL.work_stk1 ⋆
+                                                array64 h.sim_sig vsL.sim_sig ⋆
+                                                array (t := i32) h.extend_stk vsL.extend_stk ⋆
+                                                array (t := i32) h.scratch_buf vsL.scratch_buf ⋆
+                                                F hp h2 ⋆ R) m2 := by
+                                              rw [hh2]; exact wunit_sep_dec.mpr hm2
+                                            clear hm2
+                                            sym =>
+                                              fsteps_nogrp
+                                              ftactic =>
+                                                rename_i ar1 har1 _ _ m3 hm3
+                                                have har1_eq : ar1 =
+                                                    vsL.arena.set cr
+                                                      (arenaHdr vsL.arena cr |||
+                                                        0x00080000#32) := by
+                                                  rw [har1]; unfold arenaHdr
+                                                  rw [List.getElem?_eq_getElem hw_ar',
+                                                    Option.getD_some]
+                                                let sz := vsL.arena[cr + 2]'hw2_ar'
+                                                obtain ⟨h3, hh3⟩ : ∃ h3, h3 =
+                                                    h2.set_arena_garbage
+                                                      (h2.arena_garbage + 3#64 +
+                                                        sz.setWidth 64) := ⟨_, rfl⟩
+                                                let vs3 := { vsL with arena := ar1 }
+                                                have hm3_g : (Eq (h3.At hp) ⋆
+                                                    array (t := i8) h.values vsL.values ⋆
+                                                    array (t := i32) h.flags vsL.flags ⋆
+                                                    array (t := i32) h.arena ar1 ⋆
+                                                    array (t := i32) h.watch_vec vsL.watch_vec ⋆
+                                                    array (t := i32) h.watch_stk vsL.watch_stk ⋆
+                                                    array (t := i32) h.q_stamp vsL.q_stamp ⋆
+                                                    array64 h.score vsL.score ⋆
+                                                    array (t := i32) h.work_stk1 vsL.work_stk1 ⋆
+                                                    array64 h.sim_sig vsL.sim_sig ⋆
+                                                    array (t := i32) h.extend_stk vsL.extend_stk ⋆
+                                                    array (t := i32) h.scratch_buf
+                                                      vsL.scratch_buf ⋆ F hp h2 ⋆ R) m3 := by
+                                                  rw [hh3]; simpa only [sep_assoc] using hm3
+                                                have hinv3 := wunit_after_mark_garb hF hinvL
+                                                  (hcr_eq.symm ▸ hrefL) hw_ar' hw2_ar' (by omega)
+                                                  har1_eq rfl rfl hh2 hh3 hm3_g
+                                                clear hm2' hm3 hm3_g hh2 hh3 hdrW
+                                                have hsz_eq : sz.toNat =
+                                                    arenaClauseSize vsL.arena cr := by
+                                                  unfold arenaClauseSize; simp only [sz]
+                                                  rw [List.getElem?_eq_getElem hw2_ar',
+                                                    Option.getD_some]
+                                                have hcr_sz : cr + 3 + sz.toNat ≤
+                                                    h.arena_cap.toNat := by
+                                                  have hwf2 := hwf.2.2
+                                                  rw [← hcr_eq, ← hsz_eq] at hwf2
+                                                  have hwf1 := hwf.1; omega
+                                                let JLp := BitVec 32 × ArrVals
+                                                let JInv : JLp → Mem 64 → Prop :=
+                                                  fun (j, vsJ) mJ => j.toNat ≤ sz.toNat ∧
+                                                    vsJ.arena = vs3.arena ∧
+                                                    WunitInv F F_cur hp h vs R h3 vsJ mJ
+                                                refine wp_while_state1 (t := i32) (α := JLp)
+                                                  (fun s => s.1)
+                                                  (fun s => sz.toNat - s.1.toNat) JInv ?_ ?_
+                                                · intro _ hJLoop
+                                                  sym =>
+                                                    fsteps_nogrp
+                                                    ftactic =>
+                                                      exact hJLoop (0#32, vs3) m3
+                                                        ⟨by simp, rfl, hinv3⟩
+                                                · rintro _ ⟨j, vsJ⟩ mJ ⟨hj_le, harJ, hinvJ⟩
+                                                    hJLoop
+                                                  rw [Blocks.get_here]; dsimp only
+                                                  have hmJ := hinvJ.mem
+                                                  obtain ⟨hvaJ_len, hflJ_len, _, harJ_len, _, _,
+                                                    hscrJ_len⟩ := wunit_inv_lens hinvJ
+                                                  clear hmL hinvL hfrL hlensL hinv3
+                                                  sym =>
+                                                    fsteps_nogrp
+                                                    · ftactic =>
+                                                        have hj_lt : j.toNat < sz.toNat := by
+                                                          assumption
+                                                        have hj1_n : (j + 1#32).toNat =
+                                                            j.toNat + 1 := by
+                                                          rw [BitVec.toNat_add]; simp; omega
+                                                        have hcrj_lt : cr + 3 + j.toNat <
+                                                            vsJ.arena.length := by omega
+                                                        have _harJ_bd :
+                                                            vsJ.arena.length < 2 ^ 30 := by omega
+                                                        have _hflJ_bd :
+                                                            vsJ.flags.length < 2 ^ 30 := by omega
+                                                        have _hvaJ_bd :
+                                                            vsJ.values.length < 2 ^ 32 := by omega
+                                                        have _hscrJ_bd :
+                                                            vsJ.scratch_buf.length < 2 ^ 30 := by
+                                                          omega
+                                                        have hhidx_lt : hidx.toNat <
+                                                            vsJ.scratch_buf.length := by
+                                                          rw [hscrJ_len, hhidx]
+                                                          exact wunit_bveHeapIdx_lt hb
+                                                        sym =>
+                                                          fsteps_nogrp
+                                                          ftactic =>
+                                                            refine wp_join_state0 (α := ArrVals)
+                                                              (fun vsN mN =>
+                                                                vsN.arena = vs3.arena ∧
+                                                                WunitInv F F_cur hp h vs R
+                                                                  h3 vsN mN)
+                                                              (fun _ vsN mN ⟨harN, hinvN⟩ => by
+                                                                rw [Blocks.get_here]
+                                                                sym =>
+                                                                  fsteps_nogrp
+                                                                  ftactic =>
+                                                                    exact hJLoop (j + 1#32, vsN) mN
+                                                                      (by dsimp only; rw [hj1_n]
+                                                                          omega)
+                                                                      ⟨by rw [hj1_n]; omega, harN,
+                                                                        hinvN⟩)
+                                                              (fun _ hN => ?_)
+                                                            sym =>
+                                                              fsteps_nogrp
+                                                              · ftactic =>
+                                                                  rename_i m4 fl1 hfl1_eq hfl1_len
+                                                                    hm4
+                                                                  refine wunit_push_call hb hPush
+                                                                    hinvJ hhidx
+                                                                    (by simpa only [sep_assoc]
+                                                                      using hm4)
+                                                                    (fun hlen' ws1' ss' m5 hbd
+                                                                      hws1' hss' hm5 => ?_)
+                                                                  sym =>
+                                                                    fsteps_nogrp
+                                                                    ftactic =>
+                                                                      rename_i m6 scr1 hscr1_eq _
+                                                                        hm6
+                                                                      exact hN
+                                                                        { vsJ with
+                                                                          flags := fl1,
+                                                                          work_stk1 := ws1',
+                                                                          sim_sig := ss',
+                                                                          scratch_buf := scr1 } m6
+                                                                        ⟨harJ,
+                                                                         wunit_inv_after_push hb
+                                                                           hinvJ hhidx hfl1_len
+                                                                           hws1' hss' hbd hscr1_eq
+                                                                           (by simpa only
+                                                                             [sep_assoc] using
+                                                                             hm6)⟩
+                                                              all_goals (ftactic =>
+                                                                exact hN vsJ mJ ⟨harJ, hinvJ⟩)
+                                                    · ftactic => exact hK (h3, vsJ) mJ hinvJ
+                                        · ftactic => exact hK (hL, vsL) mL hinvL
+                  · ftactic =>
+                      have hel_ltL : hL.extend_len.toNat < vsL.extend_stk.length := by
+                        rw [hinvL.ext_len]; omega
+                      have hptrs_ext : hL.extend_stk = h.extend_stk :=
+                        congrArg FullHdrCfg.extend_stk hfrL.cfg
+                      have hmL' : (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+                          array (t := i32) h.flags vsL.flags ⋆ array (t := i32) h.arena vsL.arena ⋆
+                          array (t := i32) h.watch_vec vsL.watch_vec ⋆
+                          array (t := i32) h.watch_stk vsL.watch_stk ⋆
+                          array (t := i32) h.q_stamp vsL.q_stamp ⋆ array64 h.score vsL.score ⋆
+                          array (t := i32) h.work_stk1 vsL.work_stk1 ⋆
+                          array64 h.sim_sig vsL.sim_sig ⋆
+                          array (t := i32) hL.extend_stk vsL.extend_stk ⋆
+                          array (t := i32) h.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R) mL := by
+                        rw [hptrs_ext]; exact hmL
+                      clear hmL
                       sym =>
                         fsteps_nogrp
-                        · ftactic =>
-                            have hbin : (vsL.scratch_buf[(off + i).toNat] &&& 0x80000000#32) ≠
-                                0#32 := by
-                              intro heq
-                              exact (by assumption : ¬(vsL.scratch_buf[off.toNat + i.toNat] &&&
-                                2147483648) = 0) (by simpa [hoffi_n] using heq)
-                            unfold BveWeakItemOk at hitem
-                            rw [ite_eq_left hbin] at hitem
-                            have hptrs : hL.flags = h.flags ∧ hL.watch_vec = h.watch_vec ∧
-                                hL.watch_stk = h.watch_stk :=
-                              ⟨congrArg FullHdrCfg.flags hfrL.cfg,
-                               congrArg FullHdrCfg.watch_vec hfrL.cfg,
-                               congrArg FullHdrCfg.watch_stk hfrL.cfg⟩
-                            refine wp_call_of_spec _ _ (hDb _ mL _ X ?_)
-                            dsimp only [deleteBinarySpecWith, vals, Arg.val]
-                            refine ⟨hL, vsL.flags, vsL.watch_vec, vsL.watch_stk,
-                              array (t := i32) h.arena vsL.arena ⋆
-                                array (t := i32) h.extend_stk vsL.extend_stk ⋆
-                                array (t := i32) h.scratch_buf vsL.scratch_buf ⋆ R,
-                              by rw [hmvL]; exact hb.max_vars_lt,
-                              by rw [hwcL]; exact hb.wcap_lt,
-                              by rw [hcvL, hmvL]; exact hcv,
-                              by rw [hwlL, hwcL]; exact hwl,
-                              by rw [hmvL]; exact hfl_lenL,
-                              by rw [hmvL]; exact hwv_lenL,
-                              by rw [hwcL]; exact hws_lenL,
-                              modeWatchesInv_layout hwL,
-                              by rw [hmvL]; omega,
-                              by rw [hmvL]
-                                 simpa [hoffi_n] using Nat.lt_of_lt_of_le hitem (by omega),
-                              by rw [hptrs.1, hptrs.2.1, hptrs.2.2]; exact wunit_sep_delBin.mp hmL,
-                              fun wu' nb' fl' wvec' wstk' m' hfl' hwv' hws' _ hmw_pres hm' => ?_⟩
-                            sym =>
-                              fsteps_nogrp
-                              ftactic =>
-                                let h1 := (hL.set_wusable wu').set_num_binary nb'
-                                let vs1 := { vsL with
-                                  flags := fl', watch_vec := wvec', watch_stk := wstk' }
-                                refine hJ (h1, vs1) m'
-                                  ⟨wunit_frame_delBin hfrL, helL,
-                                   wunit_arrLens_delBin hlensL hfl' hwv' hws', hscrL,
-                                   haL, hsrchL, hndL,
-                                   hmw_pres F_cur hL.arena_len.toNat vsL.arena hwL,
-                                   hrefsL, ?_⟩
-                                rw [hptrs.1, hptrs.2.1, hptrs.2.2] at hm'
-                                exact wunit_sep_delBin.mpr hm'
-                        · ftactic =>
-                            have hnb : (vsL.scratch_buf[(off + i).toNat] &&& 0x80000000#32) =
-                                0#32 := by
-                              simpa [hoffi_n] using (by assumption :
-                                (vsL.scratch_buf[off.toNat + i.toNat] &&& 2147483648) = 0)
-                            unfold BveWeakItemOk at hitem
-                            rw [ite_eq_right (fun hne => hne hnb)] at hitem
-                            have hrefL : vsL.scratch_buf[(off + i).toNat].toNat ∈
-                                arenaClauseRefs vsL.arena hL.arena_len.toNat := by
-                              rw [hrefsL]; exact hitem
-                            have hwf := haL.refs_wf _ hrefL
-                            have hw_ar : vsL.scratch_buf[(off + i).toNat].toNat <
-                                vsL.arena.length := by omega
-                            have hw2_ar : vsL.scratch_buf[(off + i).toNat].toNat + 2 <
-                                vsL.arena.length := by omega
-                            sym =>
-                              fsteps_nogrp
-                              ftactic =>
-                                rename_i ar1 har1 _ _ m1 hm1
-                                let cr := vsL.scratch_buf[(off + i).toNat].toNat
-                                have har1_eq : ar1 =
-                                    vsL.arena.set cr (arenaHdr vsL.arena cr ||| 0x00080000#32) := by
-                                  simp only [cr, hoffi_n]
-                                  rw [har1]; unfold arenaHdr
-                                  rw [List.getElem?_eq_getElem (by simpa [hoffi_n] using hw_ar),
-                                    Option.getD_some]
-                                have hmg := arenaClausesInv_markGarb (by omega) haL hrefL
-                                have hrefs1 : arenaClauseRefs ar1 hL.arena_len.toNat =
-                                    arenaClauseRefs vs.arena h.arena_len.toNat := by
-                                  rw [har1_eq, hmg.1, hrefsL]
-                                have ha1 : ArenaClausesInv F_cur hL.cur_vars.toNat
-                                    hL.arena_len.toNat ar1 := har1_eq ▸ hmg.2.1
-                                have hnd1 : ArenaVarsNodup hL.arena_len.toNat ar1 :=
-                                  har1_eq ▸ hmg.2.2.1 hndL
-                                have hw1 : ModeWatchesInv F_cur hL.cur_vars.toNat
-                                    hL.arena_len.toNat hL.wlen.toNat hL.dense_mode
-                                    ar1 vsL.watch_vec vsL.watch_stk :=
-                                  modeWatchesInv_with_refs hwL
-                                    (fun r hr => by rw [har1_eq, hmg.1]; exact hr)
-                                let ag' := hL.arena_garbage + 3#64 +
-                                  BitVec.setWidth 64 (ar1[cr + 2]'(by
-                                    rw [har1_eq, List.length_set]; exact hw2_ar))
-                                let h1 := hL.set_arena_garbage ag'
-                                let vs1 := { vsL with arena := ar1 }
-                                have hFeq : F hp hL = F hp h1 := hF hp hL h1 rfl
-                                have hsrch1 : Spec.Arena.arenaLargeSrchOk
-                                    (arenaClauseRefs ar1 h1.arena_len.toNat) ar1 :=
-                                  har1_eq ▸ arenaLargeSrchOk_markGarb (by omega) haL hrefL hsrchL
-                                refine hJ (h1, vs1) m1
-                                  ⟨wunit_frame_garb hfrL, helL,
-                                   wunit_arrLens_garb hlensL (by rw [har1_eq, List.length_set]),
-                                   hscrL, ha1, hsrch1, hnd1, hw1, hrefs1, ?_⟩
-                                rw [← hFeq]
-                                simp only [vs1, h1, ag', cr, hoffi_n, sep_assoc] at hm1 ⊢
-                                exact hm1
+                        ftactic =>
+                          rename_i ext1 hext1 _ _ m1 hm1
+                          have hel1_n : (hL.extend_len + 1#64).toNat = hL.extend_len.toNat + 1 := by
+                            rw [BitVec.toNat_add]; simp; omega
+                          let hFin := hL.set_extend_len (hL.extend_len + 1#64)
+                          let vsFin := { vsL with extend_stk := ext1 }
+                          have hFeq : F hp hL = F hp hFin := hF hp hL hFin rfl
+                          refine hQ true hFin vsFin m1
+                            (wunit_frame_ext hfrL (by
+                              have hecL : hL.extend_cap = h.extend_cap :=
+                                congrArg FullHdrCfg.extend_cap hfrL.cfg
+                              rw [hel1_n, hecL, hinvL.ext_len]; omega))
+                            (wunit_arrLens_ext hlensL (by rw [hext1, List.length_set]))
+                            hinvL.vals hinvL.qs hinvL.sc hinvL.scr hinvL.hhi hinvL.ar hinvL.srch
+                            hinvL.nd hinvL.wat hinvL.refs ?_
+                          refine wunit_pack_mem (h0 := h) (hL := hFin) (vsL := vsFin) hfrL.cfg ?_
+                          rw [← hFeq]; rw [hptrs_ext] at hm1
+                          simpa only [vsFin, hFin, sep_assoc] using hm1
+        · intro _ hJ
+          sym =>
+            fsteps_nogrp
             · ftactic =>
-                have hel_ltL : hL.extend_len.toNat < vsL.extend_stk.length := by
-                  rw [helL]; omega
-                have hptrs_ext : hL.extend_stk = h.extend_stk :=
-                  congrArg FullHdrCfg.extend_stk hfrL.cfg
-                have hmL' : (Eq (hL.At hp) ⋆ array (t := i32) h.flags vsL.flags ⋆
-                    array (t := i32) h.watch_vec vsL.watch_vec ⋆
-                    array (t := i32) h.arena vsL.arena ⋆
-                    array (t := i32) h.watch_stk vsL.watch_stk ⋆
-                    array (t := i32) hL.extend_stk vsL.extend_stk ⋆
-                    array (t := i32) h.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R) mL := by
-                  rw [hptrs_ext]; exact hmL
-                clear hmL
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    rename_i ext1 hext1 _ _ m1 hm1
-                    have hel1_n : (hL.extend_len + 1#64).toNat = hL.extend_len.toNat + 1 := by
-                      rw [BitVec.toNat_add]; simp; omega
-                    let hFin := hL.set_extend_len (hL.extend_len + 1#64)
-                    let vsFin := { vsL with extend_stk := ext1 }
-                    have hFeq : F hp hL = F hp hFin := hF hp hL hFin rfl
-                    refine hQ true hFin vsFin m1
-                      (wunit_frame_ext hfrL (by rw [hel1_n, hecL, helL]; omega))
-                      (wunit_arrLens_ext hlensL (by rw [hext1, List.length_set]))
-                      hscrL haL hsrchL hndL hwL hrefsL ?_
-                    refine wunit_pack_mem (h0 := h) (hL := hFin) (vsL := vsFin) hfrL.cfg ?_
-                    rw [← hFeq]
-                    rw [hptrs_ext] at hm1
-                    simpa only [vsFin, hFin, sep_assoc] using hm1
+                refine ⟨?_, rfl⟩
+                rename_i hc; unfold bveHeapIdx
+                rw [show (16384 : BitVec 64).toNat = 16384 from rfl] at hc
+                rw [show (4133 : BitVec 32).toNat = 4133 from rfl]
+                split <;> omega
+            · ftactic =>
+                refine ⟨?_, rfl⟩
+                rename_i hc; unfold bveHeapIdx
+                rw [show (16384 : BitVec 64).toNat = 16384 from rfl] at hc
+                rw [show (1059 : BitVec 32).toNat = 1059 from rfl]
+                split <;> omega
 
 /-- Canonical FrameCalc WP soundness proof for `kissat_bve_weaken_unit`. -/
 public theorem kissat_bve_weaken_unit_wp (Γ : Env)
-    (hDb : Γ.Has "kissat_delete_binary" deleteBinarySpec) :
+    (hDb : Γ.Has "kissat_delete_binary" deleteBinarySpec)
+    (hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec)
+    (hPush : Γ.Has "kissat_elim_heap_push" elimHeapPushSpec) :
     ∀ a m Q X, bveWeakenUnitSpec a m Q X →
       Func.wp Γ kissat_bve_weaken_unit_body a m Q X := by
   rintro ⟨hp, blk_lit, off, cnt, ⟨⟩⟩ m Q X
-    ⟨h, F_cur, vs, R, hb, hlens, ha, hsrch, hnd, hw, hblk, hcap_bd, hit, hm, hQ⟩
+    ⟨h, F_cur, vs, R, hb, hlens, ha, hsrch, hnd, hw, hblk, hcap_bd, hdisj, hhi, hit, hm, hQ⟩
   exact kissat_bve_weaken_unit_wp_framed Γ elimEmpFrame elimEmpFrame_ok hDb
+    (decClauseCountSpecWith_emp_of_spec hDec)
+    (elimHeapPushSpecWith_emp_of_spec hPush)
     (hp, blk_lit, off, cnt, ()) m Q X
-    ⟨h, F_cur, vs, R, hb, hlens, ha, hsrch, hnd, hw, hblk, hcap_bd, hit,
+    ⟨h, F_cur, vs, R, hb, hlens, ha, hsrch, hnd, hw, hblk, hcap_bd, hdisj, hhi, hit,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun ok h' vs' m' hfr hl' hsc ha' hsrch' hnd' hw' hrefs hm' =>
-        hQ ok h' vs' m' hfr hl' hsc ha' hsrch' hnd' hw' hrefs
+      fun ok h' vs' m' hfr hl' hva hqs hsc hscr hhi' ha' hsrch' hnd' hw' hrefs hm' =>
+        hQ ok h' vs' m' hfr hl' hva hqs hsc hscr hhi' ha' hsrch' hnd' hw' hrefs
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Eliminate

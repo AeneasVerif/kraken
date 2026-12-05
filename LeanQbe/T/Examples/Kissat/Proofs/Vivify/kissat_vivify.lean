@@ -13,11 +13,13 @@ public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_tier
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_bump_delay
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_reduce_delay
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_sync_tier_limits
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify
 public import LeanQbe.T.Examples.Kissat.Src.Vivify
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Deps
+import LeanQbe.T.Examples.Kissat.Proofs.Vivify.VivDecide
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.TierHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
@@ -47,6 +49,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.PropSearch
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
 open LeanQbe.T.Examples.Kissat.Spec.Vivify
 open LeanQbe.T.Examples.Kissat.Src.Vivify
@@ -80,6 +83,7 @@ private structure VivTopInv (F0 : CNF Nat) (hp : BitVec 64) (h0 : FullHdr)
     arenaClauseRefs vs0.arena h0.arena_len.toNat
   dw : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h vs
   unowned : ∀ a, a ∉ vivFullArrs → vs a = vs0 a
+  gu23 : vs.glue_used[23]? = vs0.glue_used[23]?
 
 private theorem viv_top_m6Rel_ensure {hp sw : BitVec 64}
     {ext0 ext : List (BitVec 64)}
@@ -113,11 +117,11 @@ private theorem viv_top_bt0_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       (Arg.var hp, Arg.imm 0#64, ()) k) m := by
   refine viv_tier_bt0_call hBt hdb hcb hlen hw hnd hlm hmrk hdm hne0 hm k ?_
   intro h' vs' m' hcfg hdb' hcb' hlen' hw' hnd' hlm' hmrk' hdm' hcl' hprob' hfl' hal' htl' hmcl'
-    hext' _ hdw' har' _ hun' hm'
+    hext' _ hdw' har' _ hgu' hun' hm'
   exact hk h' vs' m'
     ⟨hcfg, hm6, vivM6Rel_refl ext, hdb', hcb', hlen', ⟨F_cur, hw'⟩, hnd', hlm', hmrk',
       hdm', hcl', hprob', by rw [hfl']; exact Nat.le_refl _, htl', hmcl', hext', hal',
-      by rw [hal', har'], hdw', hun'⟩ hm'
+      by rw [hal', har'], hdw', hun', by rw [hgu']⟩ hm'
 
 private theorem viv_top_of_ext {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {ext0 ext ext' : List (BitVec 64)}
@@ -152,28 +156,7 @@ private theorem viv_top_of_hdr_ext {F0 : CNF Nat} {hp : BitVec 64} {h0 h h' : Fu
       propagated_le := by rw [hpr, hte]; exact hinv.bounds.propagated_le }
   let ⟨F_cur, hw⟩ := hinv.core
   have hw' : CoreWitnessInv F0 F_cur h' vs :=
-    { ext_sound := by rw [hcv]; exact hw.ext_sound
-      inconsistent_sound := by rw [hinc]; exact hw.inconsistent_sound
-      arena := by rw [hcv, hal]; exact hw.arena
-      watches := by rw [hcv, hal, hwl, hdm]; exact hw.watches
-      cur_level_le := by rw [hcl, hte]; exact hw.cur_level_le
-      trail_lits_lt := by rw [hte, hcv]; exact hw.trail_lits_lt
-      trail_vars_nodup := by rw [hte]; exact hw.trail_vars_nodup
-      vals_domain := by rw [hcv]; exact hw.vals_domain
-      vals_true_iff := by rw [hcv, hte]; exact hw.vals_true_iff
-      vals_false_iff := by rw [hcv, hte]; exact hw.vals_false_iff
-      lvl_le := by rw [hte, hcl]; exact hw.lvl_le
-      dec_earliest := by rw [hte]; exact hw.dec_earliest
-      levels_inhabited := by rw [hcl, hte]; exact hw.levels_inhabited
-      level0_sound := by rw [hte]; exact hw.level0_sound
-      trail_pos_inv := by rw [hte]; exact hw.trail_pos_inv
-      level0_rsn_none := by rw [hte]; exact hw.level0_rsn_none
-      frame_trail_lt := by rw [hcl, hte]; exact hw.frame_trail_lt
-      frame_trail_mono := by rw [hcl]; exact hw.frame_trail_mono
-      frame_trail_before_lt := by rw [hcl]; exact hw.frame_trail_before_lt
-      reason_inv := by rw [hte, hcv, hal]; exact hw.reason_inv
-      reason_lit_mem := by rw [hte]; exact hw.reason_lit_mem
-      srch_ok := by rw [hal]; exact hw.srch_ok }
+    viv_core_congr hw hcv hal hwl hte hcl hdm hinc rfl rfl rfl rfl rfl rfl rfl rfl rfl
   { cfg := hinv.cfg.trans hcfg
     m6 := hm6'
     m6_rel := hrel'
@@ -195,12 +178,13 @@ private theorem viv_top_of_hdr_ext {F0 : CNF Nat} {hp : BitVec 64} {h0 h h' : Fu
     refs := by rw [hal]; exact hinv.refs
     dw := fun hdw0 => viv_denseWatchLargeOk_of_arenaKeep (hinv.dw hdw0) hdm hcv hal
       (fun ho => hoom.symm.trans ho) rfl rfl (by rw [hal]) (fun _ _ => ⟨rfl, rfl, rfl⟩)
-    unowned := hinv.unowned }
+    unowned := hinv.unowned
+    gu23 := hinv.gu23 }
 
 private theorem viv_top_ret_done {F0 : CNF Nat} {hp res : BitVec 64} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {m : Mem 64} {R : Mem 64 → Prop}
     (hinv : VivTopInv F0 hp h0 vs0 ext0 ext h vs)
-    (hres : res = 1#64 ∨ res = 20#64) (huns : res = 20#64 → F0.Unsat)
+    (hres : res = 1#64 ∨ res = 2#64 ∨ res = 20#64) (huns : res = 20#64 → F0.Unsat)
     (Q : Post [i64])
     (hQ : ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals)
       (m' : Mem 64),
@@ -216,14 +200,15 @@ private theorem viv_top_ret_done {F0 : CNF Nat} {hp res : BitVec 64} {h0 h : Ful
         arenaClauseRefs vs0.arena h0.arena_len.toNat →
       (DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h' vs') →
       (∀ a, a ∉ vivFullArrs → vs' a = vs0 a) →
-      (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       Q (r, ()) m')
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m) :
     Q (res, ()) m :=
   hQ res ext h vs m hinv.cfg hinv.m6 hinv.m6_rel hinv.bounds hinv.lens hinv.core
     hinv.nodup hinv.lm hinv.mrk hinv.dm hinv.cl0 hinv.prob hinv.fuel hinv.tl hinv.mcl hinv.extl
-    hinv.alen hinv.refs hinv.dw hinv.unowned hres huns hm
+    hinv.alen hinv.refs hinv.dw hinv.unowned hres huns hinv.gu23 hm
 
 private theorem viv_top_delay_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -284,7 +269,7 @@ private theorem viv_top_tier_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     (hk : ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals)
       (m' : Mem 64),
       VivTopInv F0 hp h0 vs0 ext0 ext' h' vs' →
-      (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       wp Γ Q X (k (r, ())) m') :
     wp Γ Q X (@Expr.call Val Cont rs "kissat_vivify_tier" [i64, i64, i64, i64] [i64]
@@ -294,7 +279,7 @@ private theorem viv_top_tier_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     ⟨F0, F_cur, ext, h, vs, R, hinv.m6, hinv.bounds, hinv.cap, hinv.lens, hw,
       hinv.nodup, hinv.dw hdw0, hinv.lm, hinv.mrk, hinv.dm, hm,
       fun r ext' h' vs' m' hcfg hm6' hrel' hdb' hlen' ⟨F_cur', hw'⟩ hnd' hlm' hmrk' hdm'
-        hcl0' hprob' _ hfl' htl' hmcl' hext' hal' harefs' hdw' hun' hret' huns' hm' => ?_⟩)
+        hcl0' hprob' _ hfl' htl' hmcl' hext' hal' harefs' hdw' hun' hgu' hret' huns' hm' => ?_⟩)
   exact hk r ext' h' vs' m'
     { cfg := hinv.cfg.trans hcfg
       m6 := hm6'
@@ -316,7 +301,8 @@ private theorem viv_top_tier_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       alen := hal'.trans hinv.alen
       refs := harefs'.trans hinv.refs
       dw := fun hdw0 => hdw' (hinv.dw hdw0)
-      unowned := fun a ha => (hun' a ha).trans (hinv.unowned a ha) }
+      unowned := fun a ha => (hun' a ha).trans (hinv.unowned a ha)
+      gu23 := hgu'.trans hinv.gu23 }
     hret' huns' hm'
 
 private theorem viv_top_bump_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -426,6 +412,66 @@ private theorem viv_top_set_tier2 {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHd
       (by cases h; rfl) (by cases h; rfl),
     hcfg⟩
 
+private theorem viv_top_flush_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
+    {ext0 ext : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hFlush : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec)
+    (hdw0 : DenseWatchLargeOk h0 vs0)
+    (hinv : VivTopInv F0 hp h0 vs0 ext0 ext h vs)
+    (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m)
+    (k : Tup Val [i64] → Expr Val Cont rs)
+    (hk : ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals)
+      (m' : Mem 64),
+      VivTopInv F0 hp h0 vs0 ext0 ext' h' vs' →
+      (r = 20#64 → F0.Unsat) →
+      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
+      wp Γ Q X (k (r, ())) m') :
+    wp Γ Q X (@Expr.call Val Cont rs "kissat_flush_trail" [i64] [i64]
+      (Arg.var hp, ()) k) m := by
+  have hsub : flushTrailArrs ⊆ vivFullArrs := by decide
+  obtain ⟨F_cur, hw⟩ := hinv.core
+  have hpsb : PropSearchHdrBounds h :=
+    ⟨hinv.bounds, by have := hinv.cap.delayed_cap_lt; omega⟩
+  refine wp_call_of_spec _ _ (hFlush (hp, ()) m _ X
+    ⟨F0, F_cur, h, ext, vs, ArrSet h (vivFullArrs.filter (· ∉ flushTrailArrs)) vs ⋆ R,
+      hinv.m6, hpsb, viv_arrLensOk_subset hsub hinv.lens, hw, hinv.dw hdw0, hinv.nodup, hinv.dm,
+      viv_carve_xin hsub vivFullArrs_nodup flushTrailArrs_nodup hm,
+      fun r h' ext' vs' m' hm6' hm6s hpres hpsb' hlen_f hun_f hgu_f hcore' _ hdw_f hnd' hperm
+        hret' hcl_le hfl_le _ _ _ hr20 hr0 hr1 hm' => ?_⟩)
+  have hcfg : h.CfgEq h' := hpres.cfg
+  have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
+  have hlm_eq : vs'.lit_mark = vs.lit_mark := hun_f .lit_mark (by decide)
+  have hmrk_eq : vs'.mark = vs.mark := hun_f .mark (by decide)
+  have hcl0' : h'.cur_level = 0#64 := by
+    rw [hinv.cl0] at hcl_le
+    exact BitVec.eq_of_toNat_eq (Nat.le_zero.mp hcl_le)
+  have hdf := hpres.toDenseHdrFrame
+  have hinv' : VivTopInv F0 hp h0 vs0 ext0 ext' h' vs' :=
+    { cfg := hinv.cfg.trans hcfg
+      m6 := hm6'
+      m6_rel := vivM6Rel_trans hinv.m6_rel hm6s.toW2aRel
+      bounds := hpsb'.dense
+      cap := viv_capBounds_of_cfgEq hcfg hinv.cap
+      lens := viv_arrLensOk_merge hcfg hinv.lens hlen_f hun_f
+      core := hcore'
+      nodup := hnd'
+      lm := by rw [hmv, hlm_eq]; exact hinv.lm
+      mrk := by rw [hmv, hmrk_eq]; exact hinv.mrk
+      dm := hpres.dense_mode.trans hinv.dm
+      cl0 := hcl0'
+      prob := hpres.probing.trans hinv.prob
+      fuel := Nat.le_trans hfl_le hinv.fuel
+      tl := hdf.tmp_len.trans hinv.tl
+      mcl := hdf.min_clr_len.trans hinv.mcl
+      extl := hdf.extend_len.trans hinv.extl
+      alen := hpres.arena_len.trans hinv.alen
+      refs := by rw [hpres.arena_len, hperm.1]; exact hinv.refs
+      dw := fun _ => hdw_f
+      unowned := fun a ha => (hun_f a (fun hs => ha (hsub hs))).trans (hinv.unowned a ha)
+      gu23 := hgu_f.trans hinv.gu23 }
+  exact hk r ext' h' vs' m' hinv' (fun h20 => (hr20 h20).1)
+    (viv_merge_xin hsub vivFullArrs_nodup flushTrailArrs_nodup hcfg hun_f hm')
+
 private theorem viv_top_tier_budget_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {F0 : CNF Nat} {hp tier_mode lim bud : BitVec 64} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -437,7 +483,7 @@ private theorem viv_top_tier_budget_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
     (hJ : ∀ (r' tlim' : BitVec 64) (ext' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals)
       (m' : Mem 64),
       VivTopInv F0 hp h0 vs0 ext0 ext' h' vs' →
-      (r' = 1#64 ∨ r' = 20#64) → (r' = 20#64 → F0.Unsat) →
+      (r' = 1#64 ∨ r' = 2#64 ∨ r' = 20#64) → (r' = 20#64 → F0.Unsat) →
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
       J (r', tlim', ()) m') :
     wp Γ Q X
@@ -579,6 +625,106 @@ private theorem viv_top_mode0_delay_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
               all_goals ftactic => rfl
       · ftactic => exact hJd ext10 m10 ⟨hinv10, hm10⟩
 
+private theorem viv_top_flush_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F0 : CNF Nat} {hp r4 : BitVec 64} {h0 h11 : FullHdr}
+    {vs0 vs10 : ArrVals} {ext0 ext11 : List (BitVec 64)} {R : Mem 64 → Prop} {m11 : Mem 64}
+    (hFlushTrail : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec)
+    (hdw0 : DenseWatchLargeOk h0 vs0)
+    (hinv11 : VivTopInv F0 hp h0 vs0 ext0 ext11 h11 vs10)
+    (hr4 : r4 = 1#64 ∨ r4 = 2#64 ∨ r4 = 20#64) (hu4 : r4 = 20#64 → F0.Unsat)
+    (hm11 : (Eq (h11.At hp) ⋆ array64 (hp - 2304#64) ext11 ⋆ ArrSet h11 vivFullArrs vs10 ⋆ R) m11)
+    (hQ : ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals)
+      (m' : Mem 64),
+      h0.CfgEq h' → M6Geom hp ext' → VivM6Rel ext0 ext' → DenseHdrBounds h' →
+      ArrLensOk h' vivFullArrs vs' → (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
+      ArenaVarsNodup h'.arena_len.toNat vs'.arena →
+      VivLitMarksClear h'.max_vars.toNat vs'.lit_mark →
+      VivMrkZero h'.max_vars.toNat vs'.mark → h'.dense_mode = 0#64 →
+      h'.cur_level = 0#64 → h'.probing = h0.probing → h'.fuel.toNat ≤ h0.fuel.toNat →
+      h'.tmp_len = h0.tmp_len → h'.min_clr_len = h0.min_clr_len →
+      h'.extend_len = h0.extend_len → h'.arena_len = h0.arena_len →
+      arenaClauseRefs vs'.arena h'.arena_len.toNat =
+        arenaClauseRefs vs0.arena h0.arena_len.toNat →
+      (DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h' vs') →
+      (∀ a, a ∉ vivFullArrs → vs' a = vs0 a) →
+      (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
+      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
+      Q (r, ()) m') :
+    wp Γ Q X
+      (@Expr.group Val Cont [i64] [[i64]]
+        (fun _ => Blocks.cons (fun p => Expr.ret (Arg.var p.fst, ())) Blocks.nil)
+        (fun Js =>
+          tLet (OpCode.cmp CmpOp.eq i64) (Arg.var r4, Arg.imm 1#64, ()) fun p1 =>
+          Expr.jnz (Arg.var p1.fst)
+            (tLet (OpCode.add i64) (Arg.var hp, Arg.imm 1024#64, ()) fun p2 =>
+             Expr.load i64 (Arg.var p2.fst) fun ld1 =>
+             tLet (OpCode.cmp CmpOp.eq i64) (Arg.var ld1, Arg.imm 0#64, ()) fun p3 =>
+             Expr.jnz (Arg.var p3.fst)
+               (tLet (OpCode.add i64) (Arg.var hp, Arg.imm 760#64, ()) fun p4 =>
+                Expr.load i64 (Arg.var p4.fst) fun ld2 =>
+                tLet (OpCode.cmp CmpOp.eq i64) (Arg.var ld2, Arg.imm 0#64, ()) fun p5 =>
+                Expr.jnz (Arg.var p5.fst)
+                  (tLet (OpCode.add i64) (Arg.var hp, Arg.imm 160#64, ()) fun p6 =>
+                   Expr.load i64 (Arg.var p6.fst) fun ld3 =>
+                   tLet (OpCode.cmp CmpOp.eq i64) (Arg.var ld3, Arg.imm 0#64, ()) fun p7 =>
+                   Expr.jnz (Arg.var p7.fst)
+                     (tLet (OpCode.add i64) (Arg.var hp, Arg.imm 512#64, ()) fun p8 =>
+                      Expr.load i64 (Arg.var p8.fst) fun ld4 =>
+                      tLet (OpCode.cmp CmpOp.ugt i64) (Arg.var ld4, Arg.imm 0#64, ()) fun p9 =>
+                      Expr.jnz (Arg.var p9.fst)
+                        (@Expr.group Val Cont [i64] [[i64]]
+                          (fun _ => Blocks.cons (fun p => Expr.jump Js.fst (Arg.var p.fst, ()))
+                            Blocks.nil)
+                          (fun Js2 =>
+                            @Expr.call Val Cont [i64] "kissat_flush_trail" [i64] [i64]
+                              (Arg.var hp, ()) fun p10 =>
+                            tLet (OpCode.cmp CmpOp.eq i64) (Arg.var p10.fst, Arg.imm 20#64, ())
+                              fun p11 =>
+                            Expr.jnz (Arg.var p11.fst)
+                              (Expr.jump Js2.fst (Arg.imm 20#64, ()))
+                              (Expr.jump Js2.fst (Arg.var r4, ()))))
+                        (Expr.jump Js.fst (Arg.var r4, ())))
+                     (Expr.jump Js.fst (Arg.var r4, ())))
+                  (Expr.jump Js.fst (Arg.var r4, ())))
+               (Expr.jump Js.fst (Arg.var r4, ())))
+            (Expr.jump Js.fst (Arg.var r4, ())))) m11 := by
+  let FlushSt := BitVec 64 × List (BitVec 64) × FullHdr × ArrVals
+  let InvFlush : FlushSt → Mem 64 → Prop := fun st mf =>
+    VivTopInv F0 hp h0 vs0 ext0 st.2.1 st.2.2.1 st.2.2.2 ∧
+      (st.1 = 1#64 ∨ st.1 = 2#64 ∨ st.1 = 20#64) ∧ (st.1 = 20#64 → F0.Unsat) ∧
+      (Eq (st.2.2.1.At hp) ⋆ array64 (hp - 2304#64) st.2.1 ⋆
+        ArrSet st.2.2.1 vivFullArrs st.2.2.2 ⋆ R) mf
+  refine wp_join_state (ts := [i64]) (α := FlushSt)
+    (fun st => (st.1, ())) InvFlush ?_ (fun _ hJf => by
+      sym =>
+        fsteps_nogrp
+        · ftactic =>
+            refine wp_join_state (ts := [i64]) (α := FlushSt)
+              (fun st => (st.1, ())) InvFlush
+              (fun _ st mf hst => by
+                rw [Blocks.get_here]
+                exact hJf st mf hst)
+              (fun _ hJf2 => by
+                refine viv_top_flush_call hFlushTrail hdw0 hinv11 hm11 _ ?_
+                intro rft ext12 h12 vs12 m12 hinv12 hu12 hm12
+                sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                      exact hJf2 (20#64, ext12, h12, vs12) m12
+                        ⟨hinv12, Or.inr (Or.inr rfl),
+                          fun _ => hu12 (by grind (instances := 0)), hm12⟩
+                  · ftactic =>
+                      exact hJf2 (r4, ext12, h12, vs12) m12
+                        ⟨hinv12, hr4, hu4, hm12⟩)
+        all_goals ftactic =>
+          exact hJf (r4, ext11, h11, vs10) m11 ⟨hinv11, hr4, hu4, hm11⟩)
+  intro _ ⟨rf, extf, hf, vsf⟩ mf ⟨hinvf, hrf, huf, hmf⟩
+  rw [Blocks.get_here]
+  sym =>
+    fsteps_nogrp
+    ftactic => exact viv_top_ret_done hinvf hrf huf Q hQ hmf
+
 /-- WP soundness proof for `kissat_vivify` against `vivifySpec`. -/
 public theorem kissat_vivify_wp (Γ : Env)
     (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec)
@@ -589,7 +735,8 @@ public theorem kissat_vivify_wp (Γ : Env)
     (hTier : Γ.Has "kissat_vivify_tier" vivifyTierSpec)
     (hBump : Γ.Has "kissat_bump_delay" Spec.Tiers.bumpDelaySpec)
     (hReduce : Γ.Has "kissat_reduce_delay" Spec.Tiers.reduceDelaySpec)
-    (hSync : Γ.Has "kissat_sync_tier_limits" Spec.Tiers.syncTierLimitsSpec) :
+    (hSync : Γ.Has "kissat_sync_tier_limits" Spec.Tiers.syncTierLimitsSpec)
+    (hFlushTrail : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec) :
     ∀ a m Q X, vivifySpec a m Q X →
       Func.wp Γ kissat_vivify_body a m Q X := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
@@ -682,7 +829,7 @@ public theorem kissat_vivify_wp (Γ : Env)
                       let TierSt := BitVec 64 × BitVec 64 × StW × FullHdr × ArrVals
                       let InvTier : TierSt → Mem 64 → Prop := fun st mt =>
                         VivTopInv F0 hp h vs ext st.2.2.1 st.2.2.2.1 st.2.2.2.2 ∧
-                          (st.1 = 1#64 ∨ st.1 = 20#64) ∧ (st.1 = 20#64 → F0.Unsat) ∧
+                          (st.1 = 1#64 ∨ st.1 = 2#64 ∨ st.1 = 20#64) ∧ (st.1 = 20#64 → F0.Unsat) ∧
                           (Eq (st.2.2.2.1.At hp) ⋆ array64 (hp - 2304#64) st.2.2.1 ⋆
                             ArrSet st.2.2.2.1 vivFullArrs st.2.2.2.2 ⋆ R) mt
                       refine wp_join_state (ts := [i64, i64])
@@ -750,9 +897,7 @@ public theorem kissat_vivify_wp (Γ : Env)
                       rw [Blocks.get_here]
                       refine viv_top_sync_call hSync hinv10 hm10 _ ?_
                       intro ext11 h11 m11 hinv11 hm11
-                      sym =>
-                        fsteps_nogrp
-                        ftactic => exact viv_top_ret_done hinv11 hr4 hu4 Q hQ hm11
+                      exact viv_top_flush_tail_wp hFlushTrail hdw0 hinv11 hr4 hu4 hm11 hQ
   · intro _ hJbt
     sym =>
       fsteps_nogrp
@@ -767,6 +912,6 @@ public theorem kissat_vivify_wp (Γ : Env)
           exact hJbt (h, vs) m
             ⟨⟨rfl, hm6, vivM6Rel_refl ext, hdb, hcb, hlen, ⟨F_cur, hw⟩, hnd, hlm, hmrk,
               hdm, by grind (instances := 0), rfl, Nat.le_refl _, rfl, rfl, rfl, rfl, rfl, id,
-              fun _ _ => rfl⟩, hm⟩
+              (fun _ _ => rfl), rfl⟩, hm⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

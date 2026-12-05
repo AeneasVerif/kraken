@@ -46,6 +46,7 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
+open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Clause
 open LeanQbe.T.Examples.Kissat.Spec.Vivify
@@ -198,15 +199,16 @@ public theorem viv_val_false_entails_neg {F0 : CNF Nat} {F_cur : List (List Nat)
     (hl0 : h.cur_level = 0#64) {q : Nat} (hq : q < 2 * h.cur_vars.toNat)
     (hvf : vs.values[q]?.getD 0#8 = 255#8) :
     (cnfOfClauses F_cur).EntailsClause (cnfClause [litNeg q]) := by
-  obtain ⟨i, hi, htr⟩ := (hcw.vals_false_iff q hq).mp hvf
-  have hle := hcw.lvl_le i hi
+  have h1 := (hcw.vals_neg_iff q hq).mp hvf
+  have hq1 : q ^^^ 1 < 2 * h.cur_vars.toNat := xor1_lt_two_mul hq
+  have hle := hcw.vals_lvl_le (q ^^^ 1) hq1 h1
   rw [hl0] at hle
-  have hlv0 : (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
+  have hlv0 : (vs.level[(q ^^^ 1) / 2]?.getD 0#32).toNat = 0 := by
     have : (0#64 : BitVec 64).toNat = 0 := rfl
     omega
-  have hent := hcw.level0_sound i hi hlv0
+  have hent := hcw.vals_level0_sound (q ^^^ 1) hq1 h1 hlv0
   have hln : litNeg q = q ^^^ 1 := rfl
-  rwa [htr, ← hln] at hent
+  rwa [← hln] at hent
 
 public theorem viv_entails_filtered_lvl0 {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hcw : CoreWitnessInv F0 F_cur h vs)
@@ -231,6 +233,93 @@ public theorem viv_unsat_of_entails_nil {F0 : CNF Nat} {F_cur : List (List Nat)}
     (cnfOfClauses F_cur).Unsat ∧ F0.Unsat := by
   have hunsat := unsat_of_entails_nil hent
   exact ⟨hunsat, hcw.ext_sound.2 hunsat⟩
+
+public theorem viv_unsat_of_conflict_lvl0 {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hcw : CoreWitnessInv F0 F_cur h vs)
+    (hl0 : h.cur_level = 0#64) (hcf : VivConflictOk F_cur h vs) :
+    (cnfOfClauses F_cur).Unsat ∧ F0.Unsat := by
+  have hnil : (cnfOfClauses F_cur).EntailsClause (cnfClause []) := by
+    rcases hcf with ⟨_, hl0_lt, hl1_lt, hent, hv0, hv1⟩ | ⟨_, href, hng, hall⟩
+    · refine entails_of_mem_or_false hent fun q hq => Or.inr ?_
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
+      rcases hq with rfl | rfl
+      · exact viv_val_false_entails_neg hcw hl0 hl0_lt hv0
+      · exact viv_val_false_entails_neg hcw hl0 hl1_lt hv1
+    · refine entails_of_mem_or_false (hcw.arena.entails _ href hng) fun q hq => Or.inr ?_
+      exact viv_val_false_entails_neg hcw hl0 (hcw.arena.lits_lt _ href hng q hq) (hall q hq)
+  exact viv_unsat_of_entails_nil hcw hnil
+
+private theorem viv_binOnlySlice_of_ext {F_cur : List (List Nat)} {cv l : Nat}
+    {wstk wstk' : List (BitVec 32)} {off off' sz sz' : Nat}
+    (hs : BinOnlyWatchSliceOk F_cur cv wstk l off sz)
+    (hsz_le : sz ≤ sz')
+    (hpre : ∀ k < sz, wstk'[off' + k]? = wstk[off + k]?)
+    (hnew : ∀ k, sz ≤ k → k < sz' →
+      ∃ w0 : BitVec 32,
+        wstk'[off' + k]? = some w0 ∧
+        (w0 &&& 0x80000000#32) ≠ 0#32 ∧ w0 ≠ 0xFFFFFFFF#32 ∧
+        (w0 &&& 0x7FFFFFFF#32).toNat < 2 * cv ∧
+        (cnfOfClauses F_cur).EntailsClause (cnfClause [l, (w0 &&& 0x7FFFFFFF#32).toNat])) :
+    BinOnlyWatchSliceOk F_cur cv wstk' l off' sz' := by
+  have htail : ∀ rem base,
+      (∀ k < rem, ∃ w0 : BitVec 32,
+        wstk'[base + k]? = some w0 ∧
+        (w0 &&& 0x80000000#32) ≠ 0#32 ∧ w0 ≠ 0xFFFFFFFF#32 ∧
+        (w0 &&& 0x7FFFFFFF#32).toNat < 2 * cv ∧
+        (cnfOfClauses F_cur).EntailsClause (cnfClause [l, (w0 &&& 0x7FFFFFFF#32).toNat])) →
+      BinOnlyWatchSliceOk F_cur cv wstk' l base rem := by
+    intro rem
+    induction rem with
+    | zero => intro _ _; exact BinOnlyWatchSliceOk.empty
+    | succ r ih =>
+      intro base hall
+      obtain ⟨w0, hget, hb, hne, hlt, hent⟩ := hall 0 (Nat.zero_lt_succ r)
+      rw [Nat.add_zero] at hget
+      refine BinOnlyWatchSliceOk.bin hget hb hne hlt hent (ih (base + 1) fun k hk => ?_)
+      simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using
+        hall (k + 1) (Nat.succ_lt_succ hk)
+  have hgo : ∀ {p rem p' sz_rem},
+      BinOnlyWatchSliceOk F_cur cv wstk l p rem →
+      rem ≤ sz_rem →
+      (∀ k < rem, wstk'[p' + k]? = wstk[p + k]?) →
+      (∀ k, rem ≤ k → k < sz_rem →
+        ∃ w0 : BitVec 32,
+          wstk'[p' + k]? = some w0 ∧
+          (w0 &&& 0x80000000#32) ≠ 0#32 ∧ w0 ≠ 0xFFFFFFFF#32 ∧
+          (w0 &&& 0x7FFFFFFF#32).toNat < 2 * cv ∧
+          (cnfOfClauses F_cur).EntailsClause (cnfClause [l, (w0 &&& 0x7FFFFFFF#32).toNat])) →
+      BinOnlyWatchSliceOk F_cur cv wstk' l p' sz_rem := by
+    intro p rem p' sz_rem hs0
+    induction hs0 generalizing p' sz_rem with
+    | empty =>
+      intro _ _ hn
+      exact htail sz_rem p' (fun k hk => hn k (Nat.zero_le k) hk)
+    | @bin p r w0 hget hb hne hlt hent _ ih =>
+      intro hle hp hn
+      cases sz_rem with
+      | zero => omega
+      | succ sr =>
+        have h0 := hp 0 (Nat.zero_lt_succ r)
+        rw [Nat.add_zero, Nat.add_zero] at h0
+        refine BinOnlyWatchSliceOk.bin (h0.trans hget) hb hne hlt hent
+          (ih (by omega) (fun k hk => ?_) (fun k hk1 hk2 => ?_))
+        · simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using
+            hp (k + 1) (Nat.succ_lt_succ hk)
+        · simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using
+            hn (k + 1) (Nat.succ_le_succ hk1) (Nat.succ_lt_succ hk2)
+  exact hgo hs hsz_le hpre hnew
+
+public theorem viv_binOnlyWatchesInv_of_bin_extend {F_cur : List (List Nat)}
+    {h h' : FullHdr} {vs vs' : ArrVals}
+    (hbin : BinOnlyWatchesInv F_cur h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk)
+    (hcv : h'.cur_vars = h.cur_vars)
+    (hlay' : WatchStackLayout h'.cur_vars.toNat h'.wlen.toNat vs'.watch_vec vs'.watch_stk)
+    (hext : WatchBinExtendOk F_cur h vs vs') :
+    BinOnlyWatchesInv F_cur h'.cur_vars.toNat h'.wlen.toNat vs'.watch_vec vs'.watch_stk := by
+  refine ⟨hlay', fun l hl => ?_⟩
+  rw [hcv] at hl ⊢
+  obtain ⟨hsz, hpre, hnew⟩ := hext l hl
+  exact viv_binOnlySlice_of_ext (hbin.slices l hl) hsz hpre hnew
 
 public theorem viv_sublist_vars_nodup {xs ys : List Nat} (hsub : xs.Sublist ys)
     (hnd : (ys.map (· / 2)).Nodup) : (xs.map (· / 2)).Nodup :=
@@ -644,14 +733,15 @@ public theorem viv_cw_update_arena_watches {F0 : CNF Nat} {F_cur : List (List Na
       trail_lits_lt := by rw [hte, hcv, htr]; exact hcw.trail_lits_lt
       trail_vars_nodup := by rw [hte, htr]; exact hcw.trail_vars_nodup
       vals_domain := by rw [hcv, hva]; exact hcw.vals_domain
-      vals_true_iff := by rw [hcv, hva, hte, htr]; exact hcw.vals_true_iff
-      vals_false_iff := by rw [hcv, hva, hte, htr]; exact hcw.vals_false_iff
-      lvl_le := by rw [hte, hcl, hlv, htr]; exact hcw.lvl_le
+      vals_neg_iff := by rw [hcv, hva]; exact hcw.vals_neg_iff
+      trail_vals_true := by rw [hte, hva, htr]; exact hcw.trail_vals_true
+      vals_pos_on_trail := by rw [hcv, hva, hlv, hte, htr]; exact hcw.vals_pos_on_trail
+      vals_lvl_le := by rw [hcv, hva, hlv, hcl]; exact hcw.vals_lvl_le
       dec_earliest := by rw [hte, hlv, hrs, htr]; exact hcw.dec_earliest
       levels_inhabited := by rw [hcl, hte, hlv, htr]; exact hcw.levels_inhabited
-      level0_sound := by rw [hte, hlv, htr]; exact hcw.level0_sound
+      vals_level0_sound := by rw [hcv, hva, hlv]; exact hcw.vals_level0_sound
       trail_pos_inv := by rw [hte, htp, htr]; exact hcw.trail_pos_inv
-      level0_rsn_none := by rw [hte, hlv, hrs, htr]; exact hcw.level0_rsn_none
+      vals_level0_rsn_none := by rw [hcv, hva, hlv, hrs]; exact hcw.vals_level0_rsn_none
       frame_trail_lt := by rw [hcl, hte, hft]; exact hcw.frame_trail_lt
       frame_trail_mono := by rw [hcl, hft]; exact hcw.frame_trail_mono
       frame_trail_before_lt := by rw [hcl, hft, hlv, htr]; exact hcw.frame_trail_before_lt
@@ -668,7 +758,7 @@ public theorem viv_cw_update_arena_watches {F0 : CNF Nat} {F_cur : List (List Na
         4294967295#32) &&& 2147483648#32 ≠ 0#32
     · have hri' := hri hrn
       simp only [eq_true hbin, ite_true] at hri' ⊢
-      rw [hcv, hlv]
+      rw [hcv, hlv, hva]
       exact hri'
     · have hri' := hri hrn
       simp only [eq_false hbin, ite_false] at hri' ⊢
@@ -681,9 +771,10 @@ public theorem viv_cw_update_arena_watches {F0 : CNF Nat} {F_cur : List (List Na
       obtain ⟨hl_eq, hg_eq⟩ := hother _ href_r hne_c
       refine ⟨by rw [hrefs]; exact href_r, by rw [hg_eq]; exact hgb_r, fun q hq => ?_⟩
       rw [hl_eq] at hq
-      rcases hlits_r q hq with rfl | ⟨k, hk1, hk2, hk3⟩
+      rcases hlits_r q hq with rfl | ⟨hl0, hff⟩ | ⟨k, hk1, hk2, hk3⟩
       · left; rfl
-      · right; exact ⟨k, hk1, hk2, by rw [hlv]; exact hk3⟩
+      · right; left; rw [hlv, hva]; exact ⟨hl0, hff⟩
+      · right; right; exact ⟨k, hk1, hk2, by rw [hlv]; exact hk3⟩
   · intro idx hidx
     rw [hte] at hidx
     have hna := hnonact idx hidx
@@ -844,12 +935,16 @@ public theorem viv_arrLensOk_set_arena {h : FullHdr} {as : List ArrayFieldTag} {
   h'.cur_vars = h0.cur_vars → h'.arena_len = h0.arena_len →
   h'.probing = h0.probing → h'.fuel = h0.fuel →
   h'.tmp_len = h0.tmp_len → h'.min_clr_len = h0.min_clr_len →
-  h'.extend_len = h0.extend_len → (r = 0#64 → h'.oom = 0#64) →
-  (DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h' vs') →
+  h'.extend_len = h0.extend_len →
+  (r = 0#64 → h'.oom = h0.oom) →
+  (r = 2#64 → h'.oom ≠ 0#64) →
+  (BinOnlyWatchesInv F_cur h0.cur_vars.toNat h0.wlen.toNat vs0.watch_vec vs0.watch_stk →
+    BinOnlyWatchesInv F_cur h'.cur_vars.toNat h'.wlen.toNat vs'.watch_vec vs'.watch_stk) →
   arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
   (∀ a : ArrayFieldTag, a ∉ vivSimplifyArrs → vs'.get a = vs0.get a) →
+  vs'.glue_used[23]? = vs0.glue_used[23]? →
   (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
-  (r = 20#64 → F0.Unsat) →
+  (r = 20#64 → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
   (r = 0#64 → cref.toNat ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat ∧
     arenaClauseGarb vs'.arena cref.toNat = false) →
   (Eq (h'.At hp) ⋆ ArrSet h' vivSimplifyArrs vs' ⋆ R) m' →
@@ -864,14 +959,15 @@ public theorem viv_clauseTrailOk_set_arena {F0 : CNF Nat} {F_cur : List (List Na
     trail_lits_lt := ht.trail_lits_lt
     trail_vars_nodup := ht.trail_vars_nodup
     vals_domain := ht.vals_domain
-    vals_true_iff := ht.vals_true_iff
-    vals_false_iff := ht.vals_false_iff
-    lvl_le := ht.lvl_le
+    vals_neg_iff := ht.vals_neg_iff
+    trail_vals_true := ht.trail_vals_true
+    vals_pos_on_trail := ht.vals_pos_on_trail
+    vals_lvl_le := ht.vals_lvl_le
     dec_earliest := ht.dec_earliest
     levels_inhabited := ht.levels_inhabited
-    level0_sound := ht.level0_sound
+    vals_level0_sound := ht.vals_level0_sound
     trail_pos_inv := ht.trail_pos_inv
-    level0_rsn_none := ht.level0_rsn_none
+    vals_level0_rsn_none := ht.vals_level0_rsn_none
     frame_trail_lt := ht.frame_trail_lt
     frame_trail_mono := ht.frame_trail_mono
     frame_trail_before_lt := ht.frame_trail_before_lt }
@@ -1024,7 +1120,10 @@ public theorem viv_assign_unit_call_wp {Γ : Env}
       h'.extend_len = h.extend_len →
       h'.oom = h.oom →
       (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
+      (BinOnlyWatchesInv F_cur h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk →
+        BinOnlyWatchesInv F_cur h'.cur_vars.toNat h'.wlen.toNat vs'.watch_vec vs'.watch_stk) →
       vs'.arena = vs.arena →
+      vs'.glue_used = vs.glue_used →
       (∀ a : ArrayFieldTag, a ∉ as → vs'.get a = vs.get a) →
       (ok = false → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
       (Eq (h'.At hp) ⋆ ArrSet h' as vs' ⋆ R) m' →
@@ -1039,7 +1138,7 @@ public theorem viv_assign_unit_call_wp {Γ : Env}
     ⟨hb.max_vars_lt, hb.cur_vars_le, hb.trail_end_le, hb.propagated_le,
       h.cur_level.isLt, hlen_au, hct⟩
   refine ⟨F0, F_cur, h, vs, _, hauok, fun _ => hent, hm_c, ?_⟩
-  intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' vs_au m' h' hpost hm'
+  intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' vs_au m' h' hpost hm'
   have hcfg : h.CfgEq h' := by rfl
   have hok' := hpost.ok_post
   have hb' : DenseHdrBounds h' :=
@@ -1067,9 +1166,14 @@ public theorem viv_assign_unit_call_wp {Γ : Env}
     rw [hwv_eq, hws_eq, har_eq]
     have ⟨hnd, hall⟩ := hdw hdm l hl
     exact ⟨hnd, fun pr hmem => hall pr hmem⟩
+  have hbin' : BinOnlyWatchesInv F_cur h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk →
+      BinOnlyWatchesInv F_cur h'.cur_vars.toNat h'.wlen.toNat vs_au.watch_vec vs_au.watch_stk := by
+    intro hbin; rw [hwv_eq, hws_eq]; exact hbin
+  have hgu_eq : vs_au.glue_used = vs.glue_used := hpost.unowned_eq .glue_used (by decide)
   have hm_m := viv_merge hsub has_nd (by decide) hcfg hpost.unowned_eq hm'
   exact hK ok h' vs_au m' hcfg hb' hlen' hcw' hpost.cur_level_zero rfl rfl rfl rfl rfl
-    rfl rfl rfl rfl hdw' har_eq (fun a ha => hpost.unowned_eq a (fun hm => ha (hsub hm)))
+    rfl rfl rfl rfl hdw' hbin' har_eq hgu_eq
+    (fun a ha => hpost.unowned_eq a (fun hm => ha (hsub hm)))
     (hpost.on_false_lt hlit_lt) hm_m
 
 public theorem viv_add_bin_call_wp {Γ : Env}
@@ -1101,6 +1205,8 @@ public theorem viv_add_bin_call_wp {Γ : Env}
       h'.min_clr_len = h.min_clr_len →
       h'.extend_len = h.extend_len →
       (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
+      (BinOnlyWatchesInv F_cur h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk →
+        BinOnlyWatchesInv F_cur h'.cur_vars.toNat h'.wlen.toNat vs'.watch_vec vs'.watch_stk) →
       (∀ l < 2 * h.cur_vars.toNat,
         arenaWatchLargePairs vs'.watch_stk (watchOff vs'.watch_vec l)
           (watchSize vs'.watch_vec l) =
@@ -1110,8 +1216,10 @@ public theorem viv_add_bin_call_wp {Γ : Env}
       ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat h'.dense_mode
         ar_orig vs'.watch_vec vs'.watch_stk →
       (∀ a : ArrayFieldTag, a ∉ as → vs'.get a = vs.get a) →
+      vs'.glue_used[23]? = vs.glue_used[23]? →
       (br = 0#64 ∨ br = 1#64 ∨ br = 2#64 ∨ br = 20#64) →
       (br = 20#64 → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
+      (br = 2#64 → h'.oom ≠ 0#64) →
       (Eq (h'.At hp) ⋆ ArrSet h' as vs' ⋆ R) m' →
       wp Γ Q X (K (br, PUnit.unit)) m') :
     wp Γ Q X (Expr.call (as := [i64, i32, i32]) (bs := [i64]) "kissat_new_binary_clause_impl"
@@ -1126,7 +1234,7 @@ public theorem viv_add_bin_call_wp {Γ : Env}
       hb.trail_end_le, hb.propagated_le, hl0, hlen_ab, hct, hlay⟩
   refine ⟨F0, F_cur, h, vs, _, habok, ⟨F_cur, h.arena_len.toNat, ar_orig, hmw0⟩,
     fun _ _ => hent, hm_c, ?_⟩
-  intro r te' unass' unfl' wlen' wu' nb' oom' inc' vs_ab m' h' hpost hm'
+  intro r te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' vs_ab m' h' hpost hm'
   have hcfg : h.CfgEq h' := by rfl
   have hok' := hpost.ok
   have hb' : DenseHdrBounds h' :=
@@ -1161,9 +1269,13 @@ public theorem viv_add_bin_call_wp {Γ : Env}
     exact ⟨h0.1, fun pr hmem =>
       let ⟨p1, p2, p3⟩ := h0.2 pr hmem
       ⟨p1, p2, fun ho' hng => p3 (hpost.oom_zero ho') hng⟩⟩
+  have hbin' : BinOnlyWatchesInv F_cur h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk →
+      BinOnlyWatchesInv F_cur h'.cur_vars.toNat h'.wlen.toNat vs_ab.watch_vec vs_ab.watch_stk :=
+    fun hbin => viv_binOnlyWatchesInv_of_bin_extend hbin rfl hok'.layout hpost.watch_ext
   have hm_m := viv_merge hsub has_nd (by decide) hcfg hpost.unowned_eq hm'
   exact hK r h' vs_ab m' hcfg hb' hlen' hok'.trail_ok hok'.cur_level_zero hdm rfl rfl rfl rfl
-    rfl rfl rfl hdw' hpairs_eq har_eq hmw' (fun a ha => hpost.unowned_eq a (fun hm => ha (hsub hm)))
-    hpost.ret hpost.on_20 hm_m
+    rfl rfl rfl hdw' hbin' hpairs_eq har_eq hmw'
+    (fun a ha => hpost.unowned_eq a (fun hm => ha (hsub hm)))
+    hpost.glue_used_23_eq hpost.ret hpost.on_20 hpost.on_2 hm_m
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

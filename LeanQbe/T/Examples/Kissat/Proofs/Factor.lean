@@ -123,16 +123,24 @@ public theorem cert : SegCert deps Src.Factor.fns Spec.Factor.specs := by
     Env.Sat.has hDeps
       (e := ⟨"kissat_fill_u64", [i64, i64, i64], [], Limits.fillU64Spec, true⟩)
       (by simp [deps, Spec.Limits.specs]) (by xfree)
+  have hExtGet : Γ.Has "kissat_ext_get64" Limits.extGet64Spec :=
+    Env.Sat.has hDeps
+      (e := ⟨"kissat_ext_get64", [i64, i64], [i64], Limits.extGet64Spec, true⟩)
+      (by simp [deps, Spec.Limits.specs]) (by xfree)
+  have hExtSet : Γ.Has "kissat_ext_set64" Limits.extSet64Spec :=
+    Env.Sat.has hDeps
+      (e := ⟨"kissat_ext_set64", [i64, i64, i64], [], Limits.extSet64Spec, true⟩)
+      (by simp [deps, Spec.Limits.specs]) (by xfree)
+  have hMarkAdded : Γ.Has "kissat_mark_added_literal" Limits.markAddedLiteralSpec :=
+    Env.Sat.has hDeps
+      (e := ⟨"kissat_mark_added_literal", [i64, i32], [],
+        Limits.markAddedLiteralSpec, true⟩)
+      (by simp [deps, Spec.Limits.specs]) (by xfree)
   have hInitFresh : Γ.Has "kissat_init_fresh_variable" Internal.kissatInitFreshVariableSpec :=
     Env.Sat.has hDeps
       (e := ⟨"kissat_init_fresh_variable", [i64, i32], [],
         Internal.kissatInitFreshVariableSpec, true⟩)
       (by simp [deps, Spec.Internal.specs]) (by xfree)
-  have hAssign : Γ.Has "kissat_assign_at_level" Backtrack.assignAtLevelSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [],
-        Backtrack.assignAtLevelSpec, true⟩)
-      (by simp [deps, Spec.Backtrack.specs]) (by xfree)
   have hCap : Γ.Has "kissat_factor_steps_cap" factorStepsCapSpec :=
     Env.Sat.has hOwn (List.getElem_mem (l := Spec.Factor.specs) (n := 0) (by decide))
       factorStepsCapSpec_xfree
@@ -181,15 +189,15 @@ public theorem cert : SegCert deps Src.Factor.fns Spec.Factor.specs := by
   · exact SpecEntry.Impl.of (kissat_factor_count_literal_degree_wp Γ)
   · exact SpecEntry.Impl.of (kissat_factor_connect_clauses_wp Γ hFlush hNext hPush hDeg)
   · exact SpecEntry.Impl.of (kissat_factor_match_large_wp Γ)
-  · exact SpecEntry.Impl.of (kissat_factor_scan_candidates_wp hClines)
+  · exact SpecEntry.Impl.of (kissat_factor_scan_candidates_wp hClines hNext)
   · exact SpecEntry.Impl.of (kissat_factor_pick_candidate_wp Γ)
   · exact SpecEntry.Impl.of (kissat_factor_filter_row_wp hClines hMatch)
   · exact SpecEntry.Impl.of
-      (kissat_factor_commit_wp Γ hCap hFill hDefrag hInitFresh hAssign hPush hAlloc hUnwatch)
+      (kissat_factor_commit_wp Γ hCap hFill hDefrag hInitFresh hMarkAdded hPush hAlloc hUnwatch)
   · exact SpecEntry.Impl.of (kissat_factor_try_literal_wp Γ hCap hScan hPick hFilter hCommit)
   · exact SpecEntry.Impl.of (kissat_factor_update_literal_wp Γ hDeg hUp hDown)
   · exact SpecEntry.Impl.of
-      (kissat_factor_wp Γ hCap hConn hFlush hUp hDown hTry hUpd)
+      (kissat_factor_wp Γ hCap hConn hFlush hUp hDown hTry hUpd hExtGet hExtSet)
   · exact SpecEntry.Impl.of (kissat_has_factor_candidates_wp Γ)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Factor

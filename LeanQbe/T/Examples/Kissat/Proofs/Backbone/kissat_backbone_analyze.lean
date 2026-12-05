@@ -557,7 +557,6 @@ public theorem kissat_backbone_analyze_wp (Γ : Env) :
   have hc1_idx : (BitVec.setWidth 64 (c1 >>> 1#32)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
       c1.toNat / 2 := by rw [hc1v]; exact bb_analyze_idx4 ⟨c1.toNat / 2, by omega⟩ (by simp; omega)
   obtain ⟨idx0, hidx0_ge, hidx0_lt, hidx0_eq⟩ := hpre.idx0_ex
-  obtain ⟨idx1, hidx1_lt, hidx1_eq⟩ := hpre.idx1_ex
   unfold Func.wp kissat_backbone_analyze_body
   sym =>
     fsteps_nogrp
@@ -570,9 +569,11 @@ public theorem kissat_backbone_analyze_wp (Γ : Env) :
             congr 1
           rw [List.getElem?_eq_getElem (by omega), Option.getD_some, h2, h1]; rfl
         have hc1_ent : (cnfOfClauses F_cur).EntailsClause (cnfClause [c1.toNat ^^^ 1]) := by
-          have h1 := hpre.trail_ok.l0_entails idx1 hidx1_lt
-            (by rw [hidx1_eq, nat_xor1_div2]; exact hlv1_0)
-          rwa [hidx1_eq] at h1
+          rcases hpre.idx1_ex with ⟨_, h1⟩ | ⟨idx1, hidx1_lt, hidx1_eq⟩
+          · exact h1
+          · have h1 := hpre.trail_ok.l0_entails idx1 hidx1_lt
+              (by rw [hidx1_eq, nat_xor1_div2]; exact hlv1_0)
+            rwa [hidx1_eq] at h1
         refine hQ (c0 ^^^ 1#32) vs.mark _
           ⟨hmrk_len, hpre.trail_ok.mrk_zero, fun _ =>
             ⟨by rw [bv32_xor1_toNat]; exact litNeg_lt_two_mul hc0_lt,
@@ -609,6 +610,11 @@ public theorem kissat_backbone_analyze_wp (Γ : Env) :
         have hlv1_ne : vs.level[(c1 >>> 1#32).toNat]'(by rw [bv32_lshr1_toNat]; omega) ≠ 0#32 := by
           assumption
         have hc_ne : c0 ≠ c1 := by assumption
+        rcases hpre.idx1_ex with ⟨hlv1_z, _⟩ | ⟨idx1, hidx1_lt, hidx1_eq⟩
+        · have h2 : (vs.level[(c1 >>> 1#32).toNat]'(by rw [bv32_lshr1_toNat]; omega)).toNat =
+              (vs.level[c1.toNat / 2]?.getD 0#32).toNat := by
+            rw [List.getElem?_eq_getElem (by omega), Option.getD_some]; congr 1
+          exact absurd (BitVec.eq_of_toNat_eq (h2.trans hlv1_z : _ = (0#32).toNat)) hlv1_ne
         have hidx1_ge : h.res_sz.toNat ≤ idx1 :=
           Classical.byContradiction fun hlt => by
             have h1 := hpre.trail_ok.saved0_lvl0 idx1 (Nat.lt_of_not_le hlt)

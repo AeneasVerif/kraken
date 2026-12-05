@@ -368,7 +368,8 @@ public theorem ded_out_push_lt {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hv_ne_imp : implied ≠ 0xFFFFFFFF#32 → v ≠ implied.toNat / 2 := by
     intro hne heq
     obtain ⟨hil, hiv⟩ := himp hne
-    obtain ⟨idx0, hidx0, heq0⟩ := (hw.vals_true_iff implied.toNat hil).mp hiv
+    have hv_pos : 0 < (vs.level[v]?.getD 0#32).toNat := (hq.lvl_trl qi hqi).1
+    obtain ⟨idx0, hidx0, heq0⟩ := hw.vals_pos_on_trail implied.toNat hil hiv (heq ▸ hv_pos)
     have hidx_eq : idx = idx0 := hw.trail_vars_nodup idx idx0 hidx hidx0 (by
       rw [htrl, show (ws1[qi]?.getD 0#32).toNat = v from rfl, heq, ← heq0])
     rw [← hidx_eq] at heq0; exact hne_imp hne (BitVec.eq_of_toNat_eq heq0)
@@ -553,6 +554,7 @@ public theorem ded_closed_step_large {h : FullHdr} {vs : ArrVals} {implied : Bit
     (hreason : ∀ q ∈ arenaClauseLits vs.arena
         (vs.reason[(ws1[qi]?.getD 0#32).toNat]?.getD 0xFFFFFFFF#32).toNat,
       q = (vs.trail[idx0]?.getD 0#32).toNat ∨
+      ((vs.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs.values[q]?.getD 0#8 = 0xFF#8) ∨
       ∃ m < idx0, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1) :
     VivClosedOk h vs implied ws1 ws2 (qi + 1) qlen olen taut := by
   intro k hk idx hidx htrl
@@ -562,13 +564,14 @@ public theorem ded_closed_step_large {h : FullHdr} {vs : ArrVals} {implied : Bit
     have := htrl_nodup idx idx0 hidx hidx0 (htrl.trans htrl0.symm)
     subst this; rw [ite_eq_right hrsn_ne, ite_eq_right (by simp [hlg])]
     intro q hq hqp
-    have hq_ne_v : q / 2 ≠ (ws1[qi]?.getD 0#32).toNat := by
-      rcases hreason q hq with hsame | ⟨m, hm_lt, hmeq⟩
-      · exact absurd hsame hqp
-      · intro heqv; have hmi : m = idx := htrl_nodup m idx (by omega) hidx (by
+    rcases hreason q hq with hsame | ⟨hl0, _⟩ | ⟨m, hm_lt, hmeq⟩
+    · exact absurd hsame hqp
+    · exact Or.inl hl0
+    · have hq_ne_v : q / 2 ≠ (ws1[qi]?.getD 0#32).toNat := by
+        intro heqv; have hmi : m = idx := htrl_nodup m idx (by omega) hidx (by
           rw [hmeq, ded_xor1_div2 q, heqv, ← htrl0])
         omega
-    exact hcov q hq hq_ne_v
+      exact hcov q hq hq_ne_v
 
 public theorem ded_closed_taut {h : FullHdr} {vs : ArrVals} {implied : BitVec 32}
     {ws1 ws2 ws2' : List (BitVec 32)} {qi qlen olen olen' : Nat} {taut : Bool}
@@ -686,7 +689,9 @@ public theorem ded_phase2_sound {F0 : CNF Nat} {F_cur : List (List Nat)}
       let v := p / 2
       let rsn := vs.reason[v]?.getD 0xFFFFFFFF#32
       rcases hcond with hl0 | hv_mem
-      · exact (CNF.entails_clause_def.mp (hw.level0_sound idx hidx hl0)) α hsat
+      · exact (CNF.entails_clause_def.mp
+          (hw.vals_level0_sound _ (hw.trail_lits_lt idx hidx) (hw.trail_vals_true idx hidx) hl0))
+          α hsat
       · obtain ⟨k, hk, hk_eq⟩ := (ded_mem_map_take_iff (by
           have := hq.ws1_len; have := hq.qlen_le; have := hq.cv_le
           have := hw.trail_lits_lt idx hidx; omega)).mp hv_mem
@@ -704,14 +709,18 @@ public theorem ded_phase2_sound {F0 : CNF Nat} {F_cur : List (List Nat)}
             rw [ite_eq_right hrsn0, ite_eq_left hbin] at hc_k
             have hri := hw.reason_inv idx hidx hrsn0
             rw [ite_eq_left hbin] at hri
-            obtain ⟨_, hent, m, hm_lt, hmeq, _⟩ := hri
-            have hm_cond :
-                (vs.level[(vs.trail[m]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 ∨
-                (vs.trail[m]?.getD 0#32).toNat / 2 ∈ (ws1.take qlen).map BitVec.toNat := by
-              rw [hmeq, ded_xor1_div2]; exact hc_k
-            have hsat_ot : (cnfClause [(rsn &&& 0x7FFFFFFF#32).toNat ^^^ 1]).Sat α := by
-              rw [← hmeq]; exact ih m hm_lt (by omega) hm_cond
+            obtain ⟨hot_lt, hent, hcase⟩ := hri
             have hnot_ot : ¬ (cnfClause [(rsn &&& 0x7FFFFFFF#32).toNat]).Sat α := by
+              have hsat_ot : (cnfClause [(rsn &&& 0x7FFFFFFF#32).toNat ^^^ 1]).Sat α := by
+                rcases hcase with ⟨hl0, hff⟩ | ⟨m, hm_lt, hmeq, _⟩
+                · exact (CNF.entails_clause_def.mp (hw.vals_level0_sound _
+                    (xor1_lt_two_mul hot_lt) ((hw.vals_neg_iff _ hot_lt).mp hff)
+                    (by rw [ded_xor1_div2]; exact hl0))) α hsat
+                · have hm_cond :
+                      (vs.level[(vs.trail[m]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 ∨
+                      (vs.trail[m]?.getD 0#32).toNat / 2 ∈ (ws1.take qlen).map BitVec.toNat := by
+                    rw [hmeq, ded_xor1_div2]; exact hc_k
+                  rw [← hmeq]; exact ih m hm_lt (by omega) hm_cond
               rw [← sat_cnfClause_litNeg_iff]; simpa [litNeg] using hsat_ot
             have hcl := (clause_sat_cnfClause_iff α _).mp
               (CNF.entails_clause_def.mp hent α hsat)
@@ -730,26 +739,35 @@ public theorem ded_phase2_sound {F0 : CNF Nat} {F_cur : List (List Nat)}
               (clause_sat_cnfClause_iff α _).mp (CNF.entails_clause_def.mp hent_r α hsat)
             by_cases hqp : q = p
             · subst hqp; exact (sat_cnfClause_singleton α _).mpr hq_sat
-            · rcases hlits_r q hq_mem with hq' | ⟨m, hm_lt, hmeq, _⟩
-              · exact absurd hq' hqp
-              · have hm_cond :
-                    (vs.level[(vs.trail[m]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 ∨
-                    (vs.trail[m]?.getD 0#32).toNat / 2 ∈
-                      (ws1.take qlen).map BitVec.toNat := by
-                  rw [hmeq, ded_xor1_div2]; exact hc_k q hq_mem hqp
-                have hsat_q : (cnfClause [q ^^^ 1]).Sat α := by
+            · have hsat_q : (cnfClause [q ^^^ 1]).Sat α := by
+                rcases hlits_r q hq_mem with hq' | ⟨hl0, hff⟩ | ⟨m, hm_lt, hmeq, _⟩
+                · exact absurd hq' hqp
+                · have hq_lt := hw.arena.lits_lt rsn.toNat href_r hng_r q hq_mem
+                  exact (CNF.entails_clause_def.mp (hw.vals_level0_sound _
+                    (xor1_lt_two_mul hq_lt) ((hw.vals_neg_iff _ hq_lt).mp hff)
+                    (by rw [ded_xor1_div2]; exact hl0))) α hsat
+                · have hm_cond :
+                      (vs.level[(vs.trail[m]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 ∨
+                      (vs.trail[m]?.getD 0#32).toNat / 2 ∈
+                        (ws1.take qlen).map BitVec.toNat := by
+                    rw [hmeq, ded_xor1_div2]; exact hc_k q hq_mem hqp
                   rw [← hmeq]; exact ih m hm_lt (by omega) hm_cond
-                exact absurd ((sat_cnfClause_singleton α _).mpr hq_sat)
-                  ((sat_cnfClause_litNeg_iff α q).mp (by simpa [litNeg] using hsat_q))
+              exact absurd ((sat_cnfClause_singleton α _).mpr hq_sat)
+                ((sat_cnfClause_litNeg_iff α q).mp (by simpa [litNeg] using hsat_q))
   have hfals_lit : ∀ l, l < 2 * h.cur_vars.toNat → vs.values[l]?.getD 0#8 = 0xFF#8 →
       ((vs.level[l / 2]?.getD 0#32).toNat = 0 ∨
         l / 2 ∈ (ws1.take qlen).map BitVec.toNat) → ¬ (cnfClause [l]).Sat α := by
     intro l hlt hval hcov hls
-    obtain ⟨idx, hidx, heq⟩ := (hw.vals_false_iff l hlt).mp hval
-    have hs := htrail idx hidx (by rw [heq, ded_xor1_div2]; exact hcov)
-    have hns := (sat_cnfClause_litNeg_iff α l).mp (by
-      change (cnfClause [l ^^^ 1]).Sat α; rwa [← heq])
-    exact hns hls
+    have h1 := (hw.vals_neg_iff l hlt).mp hval
+    have hsat_neg : (cnfClause [l ^^^ 1]).Sat α := by
+      by_cases hl0 : (vs.level[l / 2]?.getD 0#32).toNat = 0
+      · exact (CNF.entails_clause_def.mp (hw.vals_level0_sound _ (xor1_lt_two_mul hlt) h1
+          (by rw [ded_xor1_div2]; exact hl0))) α hsat
+      · obtain ⟨idx, hidx, heq⟩ := hw.vals_pos_on_trail _ (xor1_lt_two_mul hlt) h1
+          (by rw [ded_xor1_div2]; omega)
+        have hs := htrail idx hidx (by rw [heq, ded_xor1_div2]; exact hcov)
+        rwa [heq] at hs
+    exact (sat_cnfClause_litNeg_iff α l).mp (by simpa [litNeg] using hsat_neg) hls
   by_cases himp0 : implied = 0xFFFFFFFF#32
   · have hsd' := hsd rfl; simp only [himp0, ne_eq, not_true_eq_false, ↓reduceIte] at hsd'
     rcases hconfl himp0 with hok | ⟨hct0, hfal_c⟩
@@ -775,10 +793,14 @@ public theorem ded_phase2_sound {F0 : CNF Nat} {F_cur : List (List Nat)}
       exact hfals_lit l (hw.arena.lits_lt _ href_c hng_c l hl) (hfal_c l hl)
         (hsd' l hl) ((sat_cnfClause_singleton α _).mpr hls)
   · obtain ⟨hl_lt, hv1⟩ := himp himp0
-    obtain ⟨idx, hidx, heq⟩ := (hw.vals_true_iff _ hl_lt).mp hv1
-    have hs := htrail idx hidx (by rw [heq]; exact hsd_imp himp0)
+    have hsat_imp : (cnfClause [implied.toNat]).Sat α := by
+      by_cases hl0 : (vs.level[implied.toNat / 2]?.getD 0#32).toNat = 0
+      · exact (CNF.entails_clause_def.mp (hw.vals_level0_sound _ hl_lt hv1 hl0)) α hsat
+      · obtain ⟨idx, hidx, heq⟩ := hw.vals_pos_on_trail _ hl_lt hv1 (by omega)
+        have hs := htrail idx hidx (by rw [heq]; exact hsd_imp himp0)
+        rwa [heq] at hs
     have hsd' := hsd rfl; simp only [himp0, ne_eq, not_false_eq_true, ↓reduceIte] at hsd'
-    exact hfalse implied.toNat hsd' (by rwa [heq] at hs)
+    exact hfalse implied.toNat hsd' hsat_imp
 
 /-! ## 6. Subsumption Witness & Reason Helpers -/
 
@@ -821,20 +843,24 @@ public theorem ded_bin_subWitness {F0 : CNF Nat} {F_cur : List (List Nat)}
   rw [htr_div] at hrs
   have hrs' := hrs hrsn_ne
   rw [ite_eq_left hbin] at hrs'
-  obtain ⟨_, hent, m1, hm1_lt, hm1_eq, _⟩ := hrs'
+  obtain ⟨_, hent, hcase⟩ := hrs'
   have hent' : (cnfOfClauses F_cur).EntailsClause (cnfClause [lit0.toNat, ot_bv.toNat]) := by
     simpa only [hlit0, hot_eq] using hent
   refine ⟨[lit0.toNat, ot_bv.toNat], hent', fun l hl => ?_⟩
-  obtain ⟨hl_lt, hcase⟩ := hok l hl
+  obtain ⟨hl_lt, hcase_l⟩ := hok l hl
   refine ⟨hl_lt, ?_⟩
-  rcases hcase with hmk | hlv0
+  rcases hcase_l with hmk | hlv0
   · refine Or.inl ⟨hlm1_dom l (by omega) hmk, ?_⟩
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
     rcases hl with rfl | rfl
     · right; rwa [htrl0]
     · left
-      have hvf := (hw.vals_false_iff ot_bv.toNat hl_lt).mpr ⟨m1, by omega, by rwa [hot_eq]⟩
-      rw [hvf]; decide
+      rcases hcase with ⟨_, hff⟩ | ⟨m1, hm1_lt, hm1_eq, _⟩
+      · rw [← hot_eq] at hff; rw [hff]; decide
+      · have hv1 := hw.trail_vals_true m1 (by omega)
+        rw [hm1_eq, ← hot_eq] at hv1
+        have hvf := (hw.vals_neg_iff ot_bv.toNat hl_lt).mpr hv1
+        rw [hvf]; decide
   · exact Or.inr hlv0
 
 public theorem ded_large_rsn_facts {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -847,6 +873,7 @@ public theorem ded_large_rsn_facts {F0 : CNF Nat} {F_cur : List (List Nat)}
     arenaClauseGarb vs.arena rsn_bv.toNat = false ∧
     ∀ q ∈ arenaClauseLits vs.arena rsn_bv.toNat,
       q = (vs.trail[idx0]?.getD 0#32).toNat ∨
+      ((vs.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs.values[q]?.getD 0#8 = 0xFF#8) ∨
       ∃ m < idx0, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
         (vs.level[q / 2]?.getD 0#32).toNat ≤
           (vs.level[(vs.trail[idx0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat := by
@@ -857,9 +884,10 @@ public theorem ded_large_rsn_facts {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hrs' := hrs hrsn_ne
   rw [ite_eq_right hnb] at hrs'
   refine ⟨hrs'.1, hrs'.2.1, fun q hq => ?_⟩
-  rcases hrs'.2.2 q hq with rfl | ⟨m, hm1, hm2, hm3⟩
+  rcases hrs'.2.2 q hq with rfl | hl0 | ⟨m, hm1, hm2, hm3⟩
   · exact Or.inl rfl
-  · exact Or.inr ⟨m, hm1, hm2, by rw [htrl0]; exact hm3⟩
+  · exact Or.inr (Or.inl hl0)
+  · exact Or.inr (Or.inr ⟨m, hm1, hm2, by rw [htrl0]; exact hm3⟩)
 
 public theorem ded_bin_other_trl {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} {idx0 : Nat} {v_bv rsn_bv : BitVec 32}
@@ -870,17 +898,19 @@ public theorem ded_bin_other_trl {F0 : CNF Nat} {F_cur : List (List Nat)}
     let ot_bv := rsn_bv &&& 0x7FFFFFFF#32
     let ov_bv := ot_bv >>> 1#32
     ov_bv.toNat < h.cur_vars.toNat ∧
-    ∃ m < h.trail_end.toNat, (vs.trail[m]?.getD 0#32).toNat / 2 = ov_bv.toNat := by
+    (0 < (vs.level[ov_bv.toNat]?.getD 0#32).toNat →
+      ∃ m < h.trail_end.toNat, (vs.trail[m]?.getD 0#32).toNat / 2 = ov_bv.toNat) := by
   intro ot_bv ov_bv
   have hrs := hw.reason_inv idx0 hidx0
   dsimp only at hrs
   rw [htrl0, hrsn_eq] at hrs
   have hrs' := hrs hrsn_ne
   rw [ite_eq_left hbin] at hrs'
-  obtain ⟨hot_lt, _, m1, hm1_lt, hm1_eq, _⟩ := hrs'
+  obtain ⟨hot_lt, _, hcase⟩ := hrs'
   have hov_val : ov_bv.toNat = ot_bv.toNat / 2 := ded_bv32_lshr1_toNat _
-  have := Nat.lt_trans hm1_lt hidx0
-  refine ⟨by dsimp only [ot_bv] at hov_val ⊢; rw [hov_val]; omega, m1, this, ?_⟩
-  rw [hm1_eq, ded_xor1_div2, hov_val]
+  refine ⟨by dsimp only [ot_bv] at hov_val ⊢; rw [hov_val]; omega, fun hpos => ?_⟩
+  rcases hcase with ⟨hl0, _⟩ | ⟨m1, hm1_lt, hm1_eq, _⟩
+  · dsimp only [ot_bv] at hov_val; rw [hov_val, hl0] at hpos; omega
+  · exact ⟨m1, Nat.lt_trans hm1_lt hidx0, by rw [hm1_eq, ded_xor1_div2, hov_val]⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

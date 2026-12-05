@@ -45,11 +45,16 @@ active candidate literals bounded by `init_lits` into `work_stk1`, restoring `li
         FactorScanEntryOk h.cur_vars.toNat h.arena_len.toNat vs.arena
           (vs.scratch_buf[row_off.toNat + i]?.getD 0#32)) ∧
       (Eq (h.At hp) ⋆ ArrSet h factorScanArrs vs ⋆ R) m ∧
-      ∀ (ncntd : BitVec 32) (ws' ws1' ws2' : List (BitVec 32)) (ant' : BitVec 64)
+      ∀ (ncntd : BitVec 32) (ar' ws' ws1' ws2' : List (BitVec 32)) (ant' : BitVec 64)
         (m' : Mem 64),
         let h' := h.set_ant_sz ant'
-        let vs' := ((vs.set .wsort ws').set .work_stk1 ws1').set .work_stk2 ws2'
+        let vs' := (((vs.set .arena ar').set .wsort ws').set .work_stk1 ws1').set
+          .work_stk2 ws2'
         ArrLensOk h' factorScanArrs vs' →
+        (∀ i < h.arena_cap.toNat,
+          ar'[i]? = vs.arena[i]? ∨
+          (i ∈ arenaClauseRefs vs.arena h.arena_len.toNat ∧
+            ar'[i]? = some (vs.arena[i]?.getD 0#32 &&& ~~~0x02000000#32))) →
         ncntd.toNat ≤ 2 * h.max_vars.toNat →
         (∀ i < ncntd.toNat,
           (ws1'[i]?.getD 0#32).toNat ≤ init_lits.toNat ∧

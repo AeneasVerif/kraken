@@ -187,6 +187,11 @@ public structure VivPropPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitV
   lens : ArrLensOk h' Proofs.Dense.propSearchArrs vs'
   core : CoreWitnessInv F0 F_cur h' vs'
   unowned : ∀ a, a ∉ Proofs.Dense.propSearchArrs → vs' a = vs a
+  glue_used_23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
+  values_pres : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?
+  level_pres_vals : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.level[l / 2]? = vs.level[l / 2]?
   cur_level : h'.cur_level = h.cur_level
   probing : h'.probing = h.probing
   dense_mode : h'.dense_mode = h.dense_mode
@@ -219,7 +224,8 @@ public structure VivPropPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitV
   fun (hp, ignore_ref, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64)) (h : FullHdr)
       (vs : ArrVals) (R : Mem 64 → Prop),
-      M6Geom hp ext ∧ DenseHdrBounds h ∧ VivCapBounds h ∧ ArrLensOk h Proofs.Dense.propSearchArrs vs ∧
+      M6Geom hp ext ∧ DenseHdrBounds h ∧ VivCapBounds h ∧
+      ArrLensOk h Proofs.Dense.propSearchArrs vs ∧
       CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧ h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h Proofs.Dense.propSearchArrs vs ⋆ R) m ∧
@@ -237,7 +243,8 @@ public theorem vivPropIgnoreSpec_xfree : Spec.XFree vivPropIgnoreSpec := by xfre
   fun (hp, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64)) (h : FullHdr)
       (vs : ArrVals) (R : Mem 64 → Prop),
-      M6Geom hp ext ∧ DenseHdrBounds h ∧ VivCapBounds h ∧ ArrLensOk h Proofs.Dense.propSearchArrs vs ∧
+      M6Geom hp ext ∧ DenseHdrBounds h ∧ VivCapBounds h ∧
+      ArrLensOk h Proofs.Dense.propSearchArrs vs ∧
       CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧ h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h Proofs.Dense.propSearchArrs vs ⋆ R) m ∧

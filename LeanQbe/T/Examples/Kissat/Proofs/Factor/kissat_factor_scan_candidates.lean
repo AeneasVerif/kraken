@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_clause_lines
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_scan_candidates
 public import LeanQbe.T.Examples.Kissat.Src.Factor
@@ -182,84 +183,239 @@ private theorem scan_cand_push_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
 private def ScanCleanupInv (hp init_lits : BitVec 64) (h : FullHdr) (vs : ArrVals)
     (R : Mem 64 → Prop) (st : Tup Val [i32, i32, i32, i64]) (m : Mem 64) : Prop :=
   ∃ ant' ar' ws' ws1' ws2',
-    ScanArBvaqInv h vs 0 st.1.toNat ws2' ar' ∧
+    ScanArState h vs st.1.toNat ws2' ar' ∧
     ScanCandsOk h init_lits st.2.1.toNat ws1' ∧ ws'.length = 2 * h.max_vars.toNat ∧
     SM hp ant' h vs vs.lit_mark ar' ws' ws1' ws2' R m
 
 private def ScanAntInv (hp init_lits : BitVec 64) (h : FullHdr) (vs : ArrVals)
     (R : Mem 64 → Prop) (st : Tup Val [i32, i32, i64]) (m : Mem 64) : Prop :=
   ∃ ant' ar' ws' ws1' ws2',
-    ScanArBvaqInv h vs 0 st.1.toNat ws2' ar' ∧
+    ScanArState h vs st.1.toNat ws2' ar' ∧
     ScanCandsOk h init_lits st.2.1.toNat ws1' ∧ ws'.length = 2 * h.max_vars.toNat ∧
     SM hp ant' h vs vs.lit_mark ar' ws' ws1' ws2' R m
 
 private theorem scan_cleanup_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
+    (hNext : Γ.Has "kissat_arena_next" arenaNextSpec)
+    {F_cur : List (List Nat)}
     {hp init_lits : BitVec 64} {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop}
     {nql ncntd qi : BitVec 32} {ticks : BitVec 64} {mp : Mem 64}
     (hhb : FactorHdrBounds h) (hlen : ArrLensOk h factorScanArrs vs)
+    (ha : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena)
     (hinv : ScanCleanupInv hp init_lits h vs R (nql, ncntd, qi, ticks, ()) mp)
-    (hQ : ∀ (ncntd' : BitVec 32) (ws' ws1' ws2' : List (BitVec 32)) (ant' : BitVec 64)
+    (hQ : ∀ (ncntd' : BitVec 32) (ar' ws' ws1' ws2' : List (BitVec 32)) (ant' : BitVec 64)
         (m' : Mem 64),
       have h' := h.set_ant_sz ant'
-      have vs' := ((vs.set .wsort ws').set .work_stk1 ws1').set .work_stk2 ws2'
-      ArrLensOk h' factorScanArrs vs' → ncntd'.toNat ≤ 2 * h.max_vars.toNat →
+      have vs' := (((vs.set .arena ar').set .wsort ws').set .work_stk1 ws1').set .work_stk2 ws2'
+      ArrLensOk h' factorScanArrs vs' →
+        (∀ i < h.arena_cap.toNat,
+          ar'[i]? = vs.arena[i]? ∨
+          (i ∈ arenaClauseRefs vs.arena h.arena_len.toNat ∧
+            ar'[i]? = some (vs.arena[i]?.getD 0#32 &&& ~~~0x02000000#32))) →
+        ncntd'.toNat ≤ 2 * h.max_vars.toNat →
         (∀ i < ncntd'.toNat, (ws1'[i]?.getD 0#32).toNat ≤ init_lits.toNat ∧
           (ws1'[i]?.getD 0#32).toNat < 2 * h.cur_vars.toNat) →
         (Eq (h'.At hp) ⋆ ArrSet h' factorScanArrs vs' ⋆ R) m' → Q (ncntd', ()) m')
     (e : Expr Val Cont [i32])
-    (he : e = Expr.group (sig := [[i32]]) (fun Js => Blocks.cons (fun p_1 =>
-      Expr.let_ (Op.mk (.cmp .ult i32 .bool) (Arg.var p_1.fst, Arg.var nql, ())) fun p_2 =>
-      Expr.jnz (Arg.var p_2.fst)
-        (eZextMulAdd (Arg.var h.work_stk2) (Arg.var p_1.fst) fun p =>
-         Expr.load i32 (Arg.var p) fun ld =>
-         eZextMulAdd (Arg.var h.arena) (Arg.var ld) fun p =>
-         eZextMulAdd (Arg.var h.work_stk2) (Arg.var p_1.fst) fun p_5 =>
-         Expr.load i32 (Arg.var p_5) fun ld =>
-         eZextMulAdd (Arg.var h.arena) (Arg.var ld) fun p_8 =>
-         Expr.load i32 (Arg.var p_8) fun ld =>
-         Expr.let_ (Op.mk (.not i32) (Arg.imm 33554432#32, ())) fun p_9 =>
-         Expr.let_ (Op.mk (.and i32) (Arg.var ld, Arg.var p_9.fst, ())) fun p_10 =>
-         Expr.store (Arg.var p_10.fst) (Arg.var p)
-           (Expr.let_ (Op.mk (.add i32) (Arg.var p_1.fst, Arg.imm 1#32, ())) fun p =>
-            Expr.jump Js.fst (Arg.var p.fst, ())))
-        (Expr.ret (Arg.var ncntd, ()))) Blocks.nil)
-      (fun Js => Expr.jump Js.fst (Arg.imm 0#32, ()))) : wp Γ Q X e mp := by
+    (he : e = Expr.group (sig := [[]]) (fun _Js_ret => Blocks.cons (fun _ =>
+        Expr.ret (Arg.var ncntd, ())) Blocks.nil) (fun Js_ret =>
+      Expr.let_ (Op.mk (.zext 32 64) (Arg.var nql, ())) fun p_1 =>
+      Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 768#64, ())) fun p_2 =>
+      Expr.load i64 (Arg.var p_2.fst) fun ld =>
+      Expr.let_ (Op.mk (.cmp .ule i64 .bool) (Arg.var p_1.fst, Arg.var ld, ())) fun p_3 =>
+      Expr.jnz (Arg.var p_3.fst)
+        (Expr.group (sig := [[i32]]) (fun Js => Blocks.cons (fun p_1 =>
+          Expr.let_ (Op.mk (.cmp .ult i32 .bool) (Arg.var p_1.fst, Arg.var nql, ())) fun p_2 =>
+          Expr.jnz (Arg.var p_2.fst)
+            (eZextMulAdd (Arg.var h.work_stk2) (Arg.var p_1.fst) fun p =>
+             Expr.load i32 (Arg.var p) fun ld =>
+             eZextMulAdd (Arg.var h.arena) (Arg.var ld) fun p =>
+             eZextMulAdd (Arg.var h.work_stk2) (Arg.var p_1.fst) fun p_5 =>
+             Expr.load i32 (Arg.var p_5) fun ld =>
+             eZextMulAdd (Arg.var h.arena) (Arg.var ld) fun p_8 =>
+             Expr.load i32 (Arg.var p_8) fun ld =>
+             Expr.let_ (Op.mk (.not i32) (Arg.imm 33554432#32, ())) fun p_9 =>
+             Expr.let_ (Op.mk (.and i32) (Arg.var ld, Arg.var p_9.fst, ())) fun p_10 =>
+             Expr.store (Arg.var p_10.fst) (Arg.var p)
+               (Expr.let_ (Op.mk (.add i32) (Arg.var p_1.fst, Arg.imm 1#32, ())) fun p =>
+                Expr.jump Js.fst (Arg.var p.fst, ())))
+            (Expr.jump Js_ret.fst ())) Blocks.nil)
+          (fun Js => Expr.jump Js.fst (Arg.imm 0#32, ())))
+        (Expr.group (sig := [[i64]]) (fun _Js_brk => Blocks.cons (fun _ =>
+            Expr.jump Js_ret.fst ()) Blocks.nil) (fun Js_brk =>
+          Expr.group (sig := [[i64]]) (fun Js => Blocks.cons (fun p_cp =>
+            Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 48#64, ())) fun p_2 =>
+            Expr.load i64 (Arg.var p_2.fst) fun ld_al =>
+            Expr.let_ (Op.mk (.cmp .ult i64 .bool) (Arg.var p_cp.fst, Arg.var ld_al, ()))
+              fun p_3 =>
+            Expr.jnz (Arg.var p_3.fst)
+              (eMulAdd (Arg.var h.arena) (Arg.var p_cp.fst) fun p =>
+               eMulAdd (Arg.var h.arena) (Arg.var p_cp.fst) fun p_5 =>
+               Expr.load i32 (Arg.var p_5) fun ld =>
+               Expr.let_ (Op.mk (.not i32) (Arg.imm 33554432#32, ())) fun p_9 =>
+               Expr.let_ (Op.mk (.and i32) (Arg.var ld, Arg.var p_9.fst, ())) fun p_10 =>
+               Expr.store (Arg.var p_10.fst) (Arg.var p)
+                 (Expr.let_ (Op.mk (.trunc 64 32) (Arg.var p_cp.fst, ())) fun p_tr =>
+                  Expr.call (as := [i64, i32]) (bs := [i32]) "kissat_arena_next"
+                    (Arg.var hp, Arg.var p_tr.fst, ()) fun p_nxt =>
+                  Expr.let_ (Op.mk (.zext 32 64) (Arg.var p_nxt.fst, ())) fun p_cnp =>
+                  Expr.let_ (Op.mk (.cmp .ule i64 .bool) (Arg.var p_cnp.fst, Arg.var p_cp.fst, ()))
+                    fun p_le =>
+                  Expr.jnz (Arg.var p_le.fst)
+                    (Expr.jump Js_brk.fst (Arg.var p_cp.fst, ()))
+                    (Expr.jump Js.fst (Arg.var p_cnp.fst, ()))))
+              (Expr.jump Js_brk.fst (Arg.var p_cp.fst, ()))) Blocks.nil)
+            (fun Js => Expr.jump Js.fst (Arg.imm 0#64, ())))))) : wp Γ Q X e mp := by
   subst he
   have har_len : vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)
   have hmv_lt := hhb.max_vars_lt; have har_lt := hhb.arena_cap_lt
+  have hal_le := hhb.arena_len_le
   unfold dimacsBound at hmv_lt har_lt
   rcases hinv with ⟨ant', ar', ws', ws1', ws2', har, hcands, hws_l, hm⟩
   dsimp only [SM, ScanMem, FullHdr.set_ant_sz] at hm
-  apply wp_while_state (fun ci : BitVec 32 => (ci, ())) (fun ci => nql.toNat - ci.toNat)
-    (fun ci m' => ∃ ar0, ci.toNat ≤ nql.toNat ∧ ScanArBvaqInv h vs ci.toNat nql.toNat ws2' ar0 ∧
-      SM hp ant' h vs vs.lit_mark ar0 ws' ws1' ws2' R m')
-  · exact fun J hJ => hJ 0#32 mp ⟨ar', Nat.zero_le _, har, hm⟩
-  · intro J ci m' ⟨ar0, hci_le, har0, hm0⟩ hrec
-    dsimp only [Blocks.get, SM, ScanMem, FullHdr.set_ant_sz] at hm0 ⊢
-    have hql_l := har0.2.1; have har0_l := har0.1; have hnql_le := har0.2.2.2.1
+  have hql_l : ws2'.length = 2 * h.max_vars.toNat := har.2.1
+  apply wp_join0 (fun m' => ∃ ar_f, ar_f.length = h.arena_cap.toNat ∧
+    (∀ i < h.arena_cap.toNat,
+      ar_f[i]? = vs.arena[i]? ∨
+      (i ∈ arenaClauseRefs vs.arena h.arena_len.toNat ∧
+        ar_f[i]? = some (vs.arena[i]?.getD 0#32 &&& ~~~0x02000000#32))) ∧
+    SM hp ant' h vs vs.lit_mark ar_f ws' ws1' ws2' R m')
+  · intro _ m' ⟨ar_f, har_f_l, har_f_pt, hm'⟩
+    dsimp only [Blocks.get, SM, ScanMem, FullHdr.set_ant_sz] at hm' ⊢
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hci_ql : ci.toNat < ws2'.length := by rw [hql_l]; omega
-          have hstep := scanArBvaqInv_clear_step har_len har0 hc; dsimp only at hstep
-          have hw_lt : (ws2'[ci.toNat]).toNat < ar0.length := by
-            simpa [List.getElem?_eq_getElem hci_ql] using hstep.1
-          sym =>
-            fsteps_nogrp
-            · ftactic => simp [BitVec.toNat_add]; omega
-            · ftactic =>
-                refine ⟨ar0.set (ws2'[ci.toNat]).toNat
-                    (ar0[(ws2'[ci.toNat]).toNat] &&& ~~~33554432#32),
-                  by simp [BitVec.toNat_add]; omega, ?_, by
-                    dsimp only [SM, ScanMem, FullHdr.set_ant_sz]; framecalc⟩
-                simpa [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega : ci.toNat + 1 < 2 ^ 32),
-                  List.getElem?_eq_getElem hci_ql, List.getElem?_eq_getElem hw_lt] using hstep.2
+          exact hQ ncntd ar_f ws' ws1' ws2' ant' m'
+            (scan_arrLensOk_set_ar hlen har_f_l hws_l hcands.2.1 hql_l)
+            har_f_pt hcands.1 hcands.2.2 (scanMem_to_arrSet_ar (R := R) hm')
+  · intro Js_ret hJs_ret
+    sym =>
+      fsteps_nogrp
       · ftactic =>
-          have hci_eq : ci = nql := BitVec.eq_of_toNat_eq (by omega)
-          subst hci_eq; have har_done := scanArBvaqInv_done har_len har0; subst har_done
-          exact hQ ncntd ws' ws1' ws2' ant' m'
-            (scan_arrLensOk_set hlen hws_l hcands.2.1 hql_l) hcands.1 hcands.2.2
-            (scanMem_to_arrSet (R := R) hm0)
+          have hnql_le : nql.toNat ≤ h.max_vars.toNat := by
+            have h0 := hc
+            rw [Nat.mod_eq_of_lt (by have := nql.isLt; omega)] at h0
+            exact h0
+          have har0 := har.2.2.2.1 hnql_le
+          apply wp_while_state (fun ci : BitVec 32 => (ci, ())) (fun ci => nql.toNat - ci.toNat)
+            (fun ci m' => ∃ ar0, ci.toNat ≤ nql.toNat ∧
+              ScanArBvaqInv h vs ci.toNat nql.toNat ws2' ar0 ∧
+              SM hp ant' h vs vs.lit_mark ar0 ws' ws1' ws2' R m')
+          · exact fun J hJ => hJ 0#32 mp ⟨ar', Nat.zero_le _, har0, hm⟩
+          · intro J ci m' ⟨ar0, hci_le, har_i, hm0⟩ hrec
+            dsimp only [Blocks.get, SM, ScanMem, FullHdr.set_ant_sz] at hm0 ⊢
+            have har0_l := har_i.1
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  have hci_ql : ci.toNat < ws2'.length := by rw [hql_l]; omega
+                  have hstep := scanArBvaqInv_clear_step har_len har_i hc; dsimp only at hstep
+                  have hw_lt : (ws2'[ci.toNat]).toNat < ar0.length := by
+                    simpa [List.getElem?_eq_getElem hci_ql] using hstep.1
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic => simp [BitVec.toNat_add]; omega
+                    · ftactic =>
+                        refine ⟨ar0.set (ws2'[ci.toNat]).toNat
+                            (ar0[(ws2'[ci.toNat]).toNat] &&& ~~~33554432#32),
+                          by simp [BitVec.toNat_add]; omega, ?_, by
+                            dsimp only [SM, ScanMem, FullHdr.set_ant_sz]; framecalc⟩
+                        simpa [BitVec.toNat_add,
+                          Nat.mod_eq_of_lt (by omega : ci.toNat + 1 < 2 ^ 32),
+                          List.getElem?_eq_getElem hci_ql, List.getElem?_eq_getElem hw_lt]
+                          using hstep.2
+              · ftactic =>
+                  have hci_eq : ci = nql := BitVec.eq_of_toNat_eq (by omega)
+                  subst hci_eq; have har_done := scanArBvaqInv_done har_len har_i; subst har_done
+                  exact ⟨vs.arena, har_len, fun _ _ => Or.inl rfl, hm0⟩
+      · ftactic =>
+          apply wp_join_state1 (fun x : BitVec 64 => x) (fun _ m' => ∃ ar_f,
+            ar_f.length = h.arena_cap.toNat ∧
+            (∀ i < h.arena_cap.toNat,
+              ar_f[i]? = vs.arena[i]? ∨
+              (i ∈ arenaClauseRefs vs.arena h.arena_len.toNat ∧
+                ar_f[i]? = some (vs.arena[i]?.getD 0#32 &&& ~~~0x02000000#32))) ∧
+            SM hp ant' h vs vs.lit_mark ar_f ws' ws1' ws2' R m')
+          · intro _ _ m' hdone
+            dsimp only [Blocks.get, SM, ScanMem, FullHdr.set_ant_sz] at hdone ⊢
+            sym =>
+              fsteps_nogrp
+              · ftactic => exact hdone
+          · intro Js_brk hJs_brk
+            have hsw0 := scanBvaqSweepInv_init ha har
+            apply wp_while_state (fun cp : BitVec 64 => (cp, ()))
+              (fun cp => h.arena_len.toNat - cp.toNat)
+              (fun cp m' => ∃ ar0, ScanBvaqSweepInv h vs cp.toNat ar0 ∧
+                SM hp ant' h vs vs.lit_mark ar0 ws' ws1' ws2' R m')
+            · exact fun J hJ => hJ 0#64 mp ⟨ar', hsw0, hm⟩
+            · intro J cp m' ⟨ar0, hsw, hm0⟩ hrec
+              dsimp only [Blocks.get, SM, ScanMem, FullHdr.set_ant_sz] at hm0 ⊢
+              sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    have hcp_lt : cp.toNat < h.arena_len.toNat := hc
+                    have hstep := scanBvaqSweepInv_step ha hal_le hsw hcp_lt
+                    have hcp_cap := hstep.1
+                    have hcp_ar := hstep.2.1
+                    sym =>
+                      fsteps_nogrp
+                      · tactic =>
+                          rename_i m1 ar1 har1_eq _ hm1
+                          have har1_eq' : ar1 =
+                              ar0.set cp.toNat (ar0[cp.toNat]?.getD 0#32 &&& ~~~0x02000000#32) := by
+                            rw [har1_eq, List.getElem?_eq_getElem hcp_ar, Option.getD_some]
+                          have harena_ok : ArenaOk (h.set_ant_sz ant') ar1 :=
+                            ⟨hal_le, by rw [har1_eq']; exact hstep.2.2.2.2.2.2.1,
+                              by change h.arena_cap.toNat < 2 ^ 62; omega⟩
+                          have hm_next : (Eq ((h.set_ant_sz ant').At hp) ⋆
+                              array (t := i32) (h.set_ant_sz ant').arena ar1 ⋆
+                              (array (t := i8) h.values vs.values ⋆
+                                array (t := i8) h.lit_mark vs.lit_mark ⋆
+                                array (t := i32) h.flags vs.flags ⋆
+                                array (t := i32) h.watch_vec vs.watch_vec ⋆
+                                array (t := i32) h.repr vs.repr ⋆
+                                array (t := i32) h.watch_stk vs.watch_stk ⋆
+                                array (t := i32) h.wsort ws' ⋆
+                                array (t := i32) h.work_stk1 ws1' ⋆
+                                array (t := i32) h.work_stk2 ws2' ⋆
+                                array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R)) m1 := by
+                            dsimp only [FullHdr.set_ant_sz] at hm1 ⊢
+                            framecalc
+                          refine wp_call_of_spec _ _
+                            (hNext (hp, BitVec.setWidth 32 cp, ()) m1 _ _
+                              ⟨h.set_ant_sz ant', ar1, _, harena_ok, hm_next, ?_⟩)
+                          have hcp32 : (BitVec.setWidth 32 cp).toNat = cp.toNat := by
+                            rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+                          have hnxt_eq : (BitVec.setWidth 64 (BitVec.ofNat 32
+                              (arenaNextOff ar1 (h.set_ant_sz ant').arena_len.toNat
+                                (BitVec.setWidth 32 cp).toNat))).toNat =
+                              arenaNextOff ar1 h.arena_len.toNat cp.toNat := by
+                            rw [hcp32]
+                            change (BitVec.setWidth 64 (BitVec.ofNat 32
+                              (arenaNextOff ar1 h.arena_len.toNat cp.toNat))).toNat = _
+                            have hbd := hstep.2.2.2.1
+                            rw [← har1_eq'] at hbd
+                            rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat,
+                              Nat.mod_eq_of_lt (by omega),
+                              Nat.mod_eq_of_lt (by omega)]
+                          sym =>
+                            fsteps_nogrp
+                            · ftactic =>
+                                have hlt := hstep.2.2.1
+                                rw [← har1_eq'] at hlt
+                                rw [← hnxt_eq] at hlt
+                                omega
+                            · ftactic =>
+                                refine ⟨ar1, ?_, ?_⟩
+                                · rw [hnxt_eq, har1_eq']
+                                  exact hstep.2.2.2.2
+                                · clear hm0 hm_next
+                                  dsimp only [FullHdr.set_ant_sz] at hm1 ⊢
+                                  framecalc
+                · ftactic =>
+                    have hcp_eq : cp = h.arena_len :=
+                      BitVec.eq_of_toNat_eq (by have := hsw.1; omega)
+                    exact ⟨ar0, hsw.2.2.1, scanBvaqSweepInv_done hsw (congrArg BitVec.toNat hcp_eq),
+                      hm0⟩
 
 private theorem scan_bin_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {hp init_lits : BitVec 64} {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop}
@@ -304,17 +460,8 @@ private theorem scan_bin_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                   Expr.let_ (Op.mk (.and i32) (Arg.var ld_17, Arg.imm 1#32, ())) fun p_68 =>
                   Expr.let_ (Op.mk (.cmp .ne i32 .bool) (Arg.var p_68.fst, Arg.imm 0#32, ()))
                     fun p_69 => Expr.jnz (Arg.var p_69.fst)
-                    (eZextAdd (Arg.var h.values) (Arg.var p_52.fst) fun p_71 =>
-                     Expr.load i8 (Arg.var p_71) fun ld =>
-                     Expr.let_ (Op.mk (.trunc 32 8) (Arg.imm 0#32, ())) fun p_72 =>
-                     Expr.let_ (Op.mk (.sext 8 32) (Arg.var ld, ())) fun p_73 =>
-                     Expr.let_ (Op.mk (.sext 8 32) (Arg.var p_72.fst, ())) fun p_74 =>
-                     Expr.let_ (Op.mk (.cmp .eq i32 .bool)
-                       (Arg.var p_73.fst, Arg.var p_74.fst, ())) fun p_75 =>
-                     Expr.jnz (Arg.var p_75.fst)
-                       (scanCandPushBody hp h p_45.fst p_52.fst
-                          (fun p => Expr.jump Js.fst (Arg.var p, ())))
-                       (Expr.jump Js.fst (Arg.var p_45.fst, ())))
+                    (scanCandPushBody hp h p_45.fst p_52.fst
+                       (fun p => Expr.jump Js.fst (Arg.var p, ())))
                     (Expr.jump Js.fst (Arg.var p_45.fst, ())))
                  (Expr.jump Js.fst (Arg.var p_45.fst, ())))
               (Expr.jump Js.fst (Arg.var p_45.fst, ())))
@@ -362,38 +509,45 @@ private theorem scan_bin_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                     · ftactic =>
                         exact ⟨by rw [hw_succ]; omega, by rw [hw_succ]; omega,
                           by rw [hw_succ]; exact hstep.1, ws'', ws1'', hcands'', hws_l'', hm''⟩
-                · intro _ hJ_next; sym =>
+                · intro J_next hJ_next; sym =>
                     fsteps_nogrp
                     · ftactic =>
                         have hother_cv := (hstep.2 hc).2
-                        have hother_mv : (vs.watch_stk[wpos.toNat] &&& 0x7FFFFFFF#32).toNat <
-                            2 * h.max_vars.toNat := by omega
-                        have hfl_lt : ((vs.watch_stk[wpos.toNat] &&& 0x7FFFFFFF#32) >>>
-                            1#32).toNat < vs.flags.length := by
-                          rw [hfl_l]; exact scan_bv32_shr1_lt hother_mv
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic =>
-                              apply wp_join_state1 (id : BitVec 32 → _) Inv2
-                              · intro J1 nc' m'' h1
-                                dsimp only [id_eq, Blocks.get] at h1 ⊢; sym => fsteps_nogrp
-                              · intro J1 hJ1; sym =>
-                                  fsteps_nogrp
-                                  · ftactic =>
-                                      have hule : (vs.watch_stk[wpos.toNat] &&&
-                                          0x7FFFFFFF#32).toNat ≤ init_lits.toNat := by
-                                        rw [scan_bv32_mask31]; omega
-                                      refine scan_cand_push_wp (onDone := fun nc =>
-                                        Expr.jump (ts := [i32]) J1 (Arg.var nc, ()))
-                                        hhb hws_l' hcands' hother_cv hule (by
-                                          dsimp only [SM, ScanMem, FullHdr.set_ant_sz]; exact hm')
-                                        (fun nc' ws'' ws1'' m'' hc'' hws'' hm'' => by
-                                          sym =>
-                                            fsteps_nogrp
-                                            · ftactic => exact ⟨ws'', ws1'', hc'', hws'', hm''⟩)
-                                        _ rfl
-                                  all_goals exact ⟨ws', ws1', hcands', hws_l', by
-                                    dsimp only [SM, ScanMem, FullHdr.set_ant_sz]; exact hm'⟩
+                        apply wp_join_state1 (id : BitVec 32 → _) Inv2
+                        · intro _ nc' m'' hinv''
+                          dsimp only [id_eq, Blocks.get, SM, ScanMem,
+                            FullHdr.set_ant_sz] at hinv'' ⊢
+                          sym =>
+                            fsteps_nogrp
+                        · intro Js_3 hJs_3
+                          dsimp only [id_eq]
+                          sym =>
+                            fsteps_nogrp
+                            · ftactic =>
+                              have hule : (vs.watch_stk[wpos.toNat] &&&
+                                  0x7FFFFFFF#32).toNat ≤ init_lits.toNat := by
+                                have hle : vs.watch_stk[wpos.toNat].toNat % 2 ^ 31 ≤
+                                    init_lits.toNat := by assumption
+                                rw [show (vs.watch_stk[wpos.toNat] &&& 0x7FFFFFFF#32).toNat =
+                                    vs.watch_stk[wpos.toNat].toNat % 2 ^ 31 from by
+                                  rw [BitVec.toNat_and]
+                                  exact Nat.and_two_pow_sub_one_eq_mod _ 31]
+                                exact hle
+                              refine scan_cand_push_wp (onDone := fun nc =>
+                                Expr.jump (ts := [i32]) (Js_3, ()).fst (Arg.var nc, ()))
+                                hhb hws_l' hcands' hother_cv hule (by
+                                  dsimp only [SM, ScanMem, FullHdr.set_ant_sz]; exact hm')
+                                (fun nc' ws'' ws1'' m'' hc'' hws'' hm'' => by
+                                  sym =>
+                                    fsteps_nogrp
+                                    · ftactic => exact ⟨ws'', ws1'', hc'', hws'', hm''⟩)
+                                _ rfl
+                            · ftactic => exact ⟨ws', ws1', hcands', hws_l', by
+                                dsimp only [SM, ScanMem, FullHdr.set_ant_sz]; exact hm'⟩
+                            · ftactic => exact ⟨ws', ws1', hcands', hws_l', by
+                                dsimp only [SM, ScanMem, FullHdr.set_ant_sz]; exact hm'⟩
+                            · ftactic => exact ⟨ws', ws1', hcands', hws_l', by
+                                dsimp only [SM, ScanMem, FullHdr.set_ant_sz]; exact hm'⟩
                     · ftactic => exact ⟨ws', ws1', hcands', hws_l', by
                         dsimp only [SM, ScanMem, FullHdr.set_ant_sz]; exact hm'⟩
       · ftactic => exact hJ nc_c ws' ws1' _ hcands' hws_l' (by
@@ -413,14 +567,14 @@ private theorem scan_clr_lm2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     (hJclr_pre : ∀ (Jclr : Cont [i32, i32, i64, i32]),
       (∀ (nql' ncntd' : BitVec 32) (tk' : BitVec 64) (j_u : BitVec 32) (ant' : BitVec 64)
         (ar' ws' ws1' ws2' : List (BitVec 32)) (lm' : List (BitVec 8)) (m' : Mem 64),
-        ScanArBvaqInv h vs 0 nql'.toNat ws2' ar' → ScanCandsOk h init_lits ncntd'.toNat ws1' →
+        ScanArState h vs nql'.toNat ws2' ar' → ScanCandsOk h init_lits ncntd'.toNat ws1' →
         ws'.length = 2 * h.max_vars.toNat →
         ScanLmBit2ClrInv h ar' vs.lit_mark qw.toNat 0 csz.toNat lm' →
         SM hp ant' h vs lm' ar' ws' ws1' ws2' R m' → Jclr (nql', ncntd', tk', j_u, ()) m') →
       wp Γ Q X (entry_clr (Jclr, ())) mp)
     (hJ_end : ∀ (nql' ncntd' : BitVec 32) (tk' ant' : BitVec 64)
       (ar' ws' ws1' ws2' : List (BitVec 32)) (m' : Mem 64),
-      ScanArBvaqInv h vs 0 nql'.toNat ws2' ar' → ScanCandsOk h init_lits ncntd'.toNat ws1' →
+      ScanArState h vs nql'.toNat ws2' ar' → ScanCandsOk h init_lits ncntd'.toNat ws1' →
       ws'.length = 2 * h.max_vars.toNat →
       SM hp ant' h vs vs.lit_mark ar' ws' ws1' ws2' R m' → J_end (nql', ncntd', tk', ()) m')
     (e : Expr Val Cont rs)
@@ -456,7 +610,7 @@ private theorem scan_clr_lm2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       List (BitVec 32) × List (BitVec 32) × List (BitVec 32) × List (BitVec 32) × List (BitVec 8))
     (fun (nql', ncntd', tk', j_u, _, _, _, _, _, _) => (nql', ncntd', tk', j_u, ()))
     (fun (nql', ncntd', tk', _, ant', ar', ws', ws1', ws2', lm') m' =>
-      ScanArBvaqInv h vs 0 nql'.toNat ws2' ar' ∧ ScanCandsOk h init_lits ncntd'.toNat ws1' ∧
+      ScanArState h vs nql'.toNat ws2' ar' ∧ ScanCandsOk h init_lits ncntd'.toNat ws1' ∧
       ws'.length = 2 * h.max_vars.toNat ∧
       ScanLmBit2ClrInv h ar' vs.lit_mark qw.toNat 0 csz.toNat lm' ∧
       SM hp ant' h vs lm' ar' ws' ws1' ws2' R m')
@@ -465,7 +619,7 @@ private theorem scan_clr_lm2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       hJ (nql', ncntd', tk', j_u, ant', ar', ws', ws1', ws2', lm') m' ⟨har, hc, hws, hlm, hm⟩)
   intro _ ⟨nql', ncntd', tk', _, ant', ar', ws', ws1', ws2', lm'⟩ m' ⟨har', hc', hws', hlm', hm'⟩
   dsimp only [Blocks.get, id_eq]
-  have har'_eq := scanArBvaqInv_clause_eq ha har_le har' hqw_ref
+  have har'_eq := scanArState_clause_eq ha har_le har' hqw_ref
   have har'_len : ar'.length = h.arena_cap.toNat := har'.1
   refine wp_while_state (ts := [i32]) (α := BitVec 32 × List (BitVec 8))
     (fun (j, _) => (j, ())) (fun (j, _) => csz.toNat - j.toNat)
@@ -945,48 +1099,42 @@ private abbrev scanMpPushBody {rs : List Ty} (hp : BitVec 64) (h : FullHdr) (ini
              Expr.let_ (Op.mk (.and i32) (Arg.var ld, Arg.imm 1#32, ())) fun p =>
              Expr.let_ (Op.mk (.cmp .ne i32 .bool) (Arg.var p.fst, Arg.imm 0#32, ())) fun p =>
              Expr.jnz (Arg.var p.fst)
-               (eZextAdd (Arg.var h.values) (Arg.var cand) fun p =>
-                Expr.load i8 (Arg.var p) fun ld =>
-                Expr.let_ (Op.mk (.trunc 32 8) (Arg.imm 0#32, ())) fun p =>
-                Expr.let_ (Op.mk (.sext 8 32) (Arg.var ld, ())) fun p_1 =>
-                Expr.let_ (Op.mk (.sext 8 32) (Arg.var p.fst, ())) fun p =>
-                Expr.let_ (Op.mk (.cmp .eq i32 .bool) (Arg.var p_1.fst, Arg.var p.fst, ()))
-                  fun p => Expr.jnz (Arg.var p.fst)
-                  (Expr.group (sig := [[i32]]) (fun _Js_4 => Blocks.cons (fun p_nnou =>
-                     Expr.group (sig := [[i32]]) (fun _Js_5 => Blocks.cons (fun p_nql =>
+               (Expr.group (sig := [[i32]]) (fun _Js_4 => Blocks.cons (fun p_nnou =>
+                  eZextMulAdd (Arg.var h.arena) (Arg.var dr) fun p_3 =>
+                  eZextMulAdd (Arg.var h.arena) (Arg.var dr) fun p =>
+                  Expr.load i32 (Arg.var p) fun ld =>
+                  Expr.let_ (Op.mk (.or i32) (Arg.var ld, Arg.imm 33554432#32, ())) fun p =>
+                  Expr.store (Arg.var p.fst) (Arg.var p_3)
+                    (Expr.group (sig := [[i32]]) (fun _Js_5 => Blocks.cons (fun p_nql =>
                        scanCandPushBody hp h ncntd_m cand (fun nc => Expr.jump Js_fin.fst
                          (Arg.var p_nql.fst, Arg.var nc, Arg.var p_nnou.fst, ())))
                        Blocks.nil) fun Js_5 =>
                      Expr.let_ (Op.mk (.zext 32 64) (Arg.var nql_m, ())) fun p =>
                      Expr.let_ (Op.mk (.cmp .ult i64 .bool) (Arg.var p.fst, Arg.var h.max_vars, ()))
                        fun p => Expr.jnz (Arg.var p.fst)
-                       (eZextMulAdd (Arg.var h.arena) (Arg.var dr) fun p_3 =>
-                        eZextMulAdd (Arg.var h.arena) (Arg.var dr) fun p =>
-                        Expr.load i32 (Arg.var p) fun ld =>
-                        Expr.let_ (Op.mk (.or i32) (Arg.var ld, Arg.imm 33554432#32, ())) fun p =>
-                        Expr.store (Arg.var p.fst) (Arg.var p_3)
-                          (eZextMulAdd (Arg.var h.work_stk2) (Arg.var nql_m) fun p =>
-                           Expr.store (t := i32) (Arg.var dr) (Arg.var p)
-                             (Expr.let_ (Op.mk (.add i32) (Arg.var nql_m, Arg.imm 1#32, ()))
-                                fun p => Expr.jump Js_5.fst (Arg.var p.fst, ()))))
-                       (Expr.jump Js_5.fst (Arg.var nql_m, ()))) Blocks.nil) fun Js_4 =>
-                   Expr.let_ (Op.mk (.zext 32 64) (Arg.var nnou_m, ())) fun p =>
-                   Expr.let_ (Op.mk (.cmp .ult i64 .bool) (Arg.var p.fst, Arg.var h.max_vars, ()))
-                     fun p => Expr.jnz (Arg.var p.fst)
-                     (eZextAdd (Arg.var h.lit_mark) (Arg.var cand) fun p_6 =>
-                      eZextAdd (Arg.var h.lit_mark) (Arg.var cand) fun p =>
-                      Expr.load i8 (Arg.var p) fun ld =>
-                      eBit8Op (.or i32) (Arg.var ld) 4#32 fun p =>
-                      Expr.store (t := i8) (Arg.var p) (Arg.var p_6)
-                        (Expr.let_ (Op.mk (.zext 32 64) (Arg.var nnou_m, ())) fun p =>
-                         Expr.let_ (Op.mk (.add i64) (Arg.var h.max_vars, Arg.var p.fst, ()))
-                           fun p =>
-                         eMulAdd (Arg.var h.work_stk2) (Arg.var p.fst) fun p =>
-                         Expr.store (t := i32) (Arg.var cand) (Arg.var p)
-                           (Expr.let_ (Op.mk (.add i32) (Arg.var nnou_m, Arg.imm 1#32, ())) fun p =>
-                            Expr.jump Js_4.fst (Arg.var p.fst, ()))))
-                     (Expr.jump Js_4.fst (Arg.var nnou_m, ())))
-                  (Expr.jump Js_fin.fst (Arg.var nql_m, Arg.var ncntd_m, Arg.var nnou_m, ())))
+                       (eZextMulAdd (Arg.var h.work_stk2) (Arg.var nql_m) fun p =>
+                        Expr.store (t := i32) (Arg.var dr) (Arg.var p)
+                          (Expr.let_ (Op.mk (.add i32) (Arg.var nql_m, Arg.imm 1#32, ()))
+                             fun p => Expr.jump Js_5.fst (Arg.var p.fst, ())))
+                       (Expr.let_ (Op.mk (.add i64) (Arg.var h.max_vars, Arg.imm 1#64, ())) fun p =>
+                        Expr.let_ (Op.mk (.trunc 64 32) (Arg.var p.fst, ())) fun p =>
+                        Expr.jump Js_5.fst (Arg.var p.fst, ())))) Blocks.nil) fun Js_4 =>
+                Expr.let_ (Op.mk (.zext 32 64) (Arg.var nnou_m, ())) fun p =>
+                Expr.let_ (Op.mk (.cmp .ult i64 .bool) (Arg.var p.fst, Arg.var h.max_vars, ()))
+                  fun p => Expr.jnz (Arg.var p.fst)
+                  (eZextAdd (Arg.var h.lit_mark) (Arg.var cand) fun p_6 =>
+                   eZextAdd (Arg.var h.lit_mark) (Arg.var cand) fun p =>
+                   Expr.load i8 (Arg.var p) fun ld =>
+                   eBit8Op (.or i32) (Arg.var ld) 4#32 fun p =>
+                   Expr.store (t := i8) (Arg.var p) (Arg.var p_6)
+                     (Expr.let_ (Op.mk (.zext 32 64) (Arg.var nnou_m, ())) fun p =>
+                      Expr.let_ (Op.mk (.add i64) (Arg.var h.max_vars, Arg.var p.fst, ()))
+                        fun p =>
+                      eMulAdd (Arg.var h.work_stk2) (Arg.var p.fst) fun p =>
+                      Expr.store (t := i32) (Arg.var cand) (Arg.var p)
+                        (Expr.let_ (Op.mk (.add i32) (Arg.var nnou_m, Arg.imm 1#32, ())) fun p =>
+                         Expr.jump Js_4.fst (Arg.var p.fst, ()))))
+                  (Expr.jump Js_4.fst (Arg.var nnou_m, ())))
                (Expr.jump Js_fin.fst (Arg.var nql_m, Arg.var ncntd_m, Arg.var nnou_m, ())))
             (Expr.jump Js_fin.fst (Arg.var nql_m, Arg.var ncntd_m, Arg.var nnou_m, ())))
          (Expr.jump Js_fin.fst (Arg.var nql_m, Arg.var ncntd_m, Arg.var nnou_m, ())))
@@ -999,7 +1147,7 @@ private theorem scan_mp_push_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     {tk1 mp1 : BitVec 64} {mp : Mem 64} {J_mp : Cont [i32, i32, i64, i64, i32]}
     (hhb : FactorHdrBounds h) (hlen : ArrLensOk h factorScanArrs vs)
     (ha : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena)
-    (har_m : ScanArBvaqInv h vs 0 nql_m.toNat ws2_m ar_m)
+    (har_m : ScanArState h vs nql_m.toNat ws2_m ar_m)
     (hcands_m : ScanCandsOk h init_lits ncntd_m.toNat ws1_m)
     (hws_m : ws_m.length = 2 * h.max_vars.toNat)
     (hlm4_m : ScanLmBit4Inv h lm0 ws2_m 0 nnou_m.toNat lm_m)
@@ -1010,7 +1158,7 @@ private theorem scan_mp_push_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     (hmp : SM hp ant' h vs lm_m ar_m ws_m ws1_m ws2_m R mp)
     (hJ_mp : ∀ (nql' ncntd' nnou' : BitVec 32) (ar' ws' ws1' ws2' : List (BitVec 32))
       (lm' : List (BitVec 8)) (m' : Mem 64),
-      ScanArBvaqInv h vs 0 nql'.toNat ws2' ar' → ScanCandsOk h init_lits ncntd'.toNat ws1' →
+      ScanArState h vs nql'.toNat ws2' ar' → ScanCandsOk h init_lits ncntd'.toNat ws1' →
       ws'.length = 2 * h.max_vars.toNat → ScanLmBit4Inv h lm0 ws2' 0 nnou'.toNat lm' →
       SM hp ant' h vs lm' ar' ws' ws1' ws2' R m' → J_mp (nql', ncntd', tk1, mp1, nnou', ()) m')
     (e : Expr Val Cont rs)
@@ -1028,7 +1176,7 @@ private theorem scan_mp_push_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       List (BitVec 32) × List (BitVec 32) × List (BitVec 32) × List (BitVec 32) × List (BitVec 8))
     (fun (nq, nc, nn, _, _, _, _, _) => (nq, nc, nn, ()))
     (fun (nq, nc, nn, ar', ws', ws1', ws2', lm') m' =>
-      ScanArBvaqInv h vs 0 nq.toNat ws2' ar' ∧ ScanCandsOk h init_lits nc.toNat ws1' ∧
+      ScanArState h vs nq.toNat ws2' ar' ∧ ScanCandsOk h init_lits nc.toNat ws1' ∧
       ws'.length = 2 * h.max_vars.toNat ∧ ScanLmBit4Inv h lm0 ws2' 0 nn.toNat lm' ∧
       SM hp ant' h vs lm' ar' ws' ws1' ws2' R m') ?_ ?_
   · intro _ ⟨nq, nc, nn, ar', ws', ws1', ws2', lm'⟩ m' ⟨har', hc', hws', hlm', hm'⟩
@@ -1045,53 +1193,77 @@ private theorem scan_mp_push_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
           have hfl_lt : (cand >>> 1#32).toNat < vs.flags.length := by
             rw [hfl_l]; exact scan_bv32_shr1_lt hcand_mv
           have hule : cand.toNat ≤ init_lits.toNat := by have := cand.isLt; omega
-          have hval_lt : cand.toNat < vs.values.length := by rw [hval_l]; omega
           apply wp_join_state (ts := [i32]) (α := BitVec 32 × List (BitVec 32) × List (BitVec 8))
             (fun (nn', _, _) => (nn', ())) (fun (nn', ws2_1, lm_1) m1 =>
-              ScanArBvaqInv h vs 0 nql_m.toNat ws2_1 ar_m ∧
+              ScanArState h vs nql_m.toNat ws2_1 ar_m ∧
               ScanLmBit4Inv h lm0 ws2_1 0 nn'.toNat lm_1 ∧
               SM hp ant' h vs lm_1 ar_m ws_m ws1_m ws2_1 R m1) ?_ ?_
           · intro _ ⟨nn', ws2_1, lm_1⟩ m1 ⟨har_1, hlm4_1, hm1⟩
             dsimp only [Blocks.get, id_eq, SM, ScanMem, FullHdr.set_ant_sz] at hm1 ⊢
-            apply wp_join_state (ts := [i32])
-              (α := BitVec 32 × List (BitVec 32) × List (BitVec 32))
-              (fun (nq', _, _) => (nq', ())) (fun (nq', ar_2, ws2_2) m2 =>
-                ScanArBvaqInv h vs 0 nq'.toNat ws2_2 ar_2 ∧
-                ScanLmBit4Inv h lm0 ws2_2 0 nn'.toNat lm_1 ∧
-                SM hp ant' h vs lm_1 ar_2 ws_m ws1_m ws2_2 R m2) ?_ ?_
-            · intro _ ⟨nq', ar_2, ws2_2⟩ m2 ⟨har_2, hlm4_2, hm2⟩
-              dsimp only [Blocks.get, id_eq] at hm2 ⊢
-              refine scan_cand_push_wp (onDone := fun nc =>
-                  Expr.jump (ts := [i32, i32, i32]) Js_fin
-                    (Arg.var nq', Arg.var nc, Arg.var nn', ()))
-                hhb hws_m hcands_m hcand_cv hule hm2 ?_ _ rfl
-              intro nc' ws_4 ws1_3 m4 hc_3 hws_4 hm4
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    exact hJs_fin (nq', nc', nn', ar_2, ws_4, ws1_3, ws2_2, lm_1) m4
-                      ⟨har_2, hc_3, hws_4, hlm4_2, hm4⟩
-            · intro Js_5 hJs_5; sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    have hnq_lt : nql_m.toNat < h.max_vars.toNat := by have := nql_m.isLt; omega
-                    have hdr_cap : dr.toNat < h.arena_cap.toNat := by omega
-                    have hdr_ar : dr.toNat < ar_m.length := by rw [har_1.1]; exact hdr_cap
-                    have hnq_sw : (BitVec.setWidth 64 nql_m).toNat = nql_m.toNat := by
-                      rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := nql_m.isLt; omega)]
-                    have hnq_ws2 : (BitVec.setWidth 64 nql_m).toNat < ws2_1.length := by
-                      rw [hnq_sw, hlm4_1.2.1]; omega
-                    have hnq1 := scan_add1_32 (x := nql_m) (by omega)
+            have hdr_cap : dr.toNat < h.arena_cap.toNat := by omega
+            have hdr_ar : dr.toNat < ar_m.length := by rw [har_1.1]; exact hdr_cap
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  rename_i _ ar_bvaq har_bvaq _ hm1_b
+                  let ar_nxt := ar_m.set dr.toNat (ar_m[dr.toNat]?.getD 0#32 ||| 0x02000000#32)
+                  have hm1_b' := hm1_b
+                  rw [har_bvaq, scan_ar_set_bvaq_eq rfl hdr_ar hdr_ar] at hm1_b'
+                  apply wp_join_state (ts := [i32])
+                    (α := BitVec 32 × List (BitVec 32) × List (BitVec 32))
+                    (fun (nq', _, _) => (nq', ())) (fun (nq', ar_2, ws2_2) m2 =>
+                      ScanArState h vs nq'.toNat ws2_2 ar_2 ∧
+                      ScanLmBit4Inv h lm0 ws2_2 0 nn'.toNat lm_1 ∧
+                      SM hp ant' h vs lm_1 ar_2 ws_m ws1_m ws2_2 R m2) ?_ ?_
+                  · intro _ ⟨nq', ar_2, ws2_2⟩ m2 ⟨har_2, hlm4_2, hm2⟩
+                    dsimp only [Blocks.get, id_eq] at hm2 ⊢
+                    refine scan_cand_push_wp (onDone := fun nc =>
+                        Expr.jump (ts := [i32, i32, i32]) Js_fin
+                          (Arg.var nq', Arg.var nc, Arg.var nn', ()))
+                      hhb hws_m hcands_m hcand_cv hule hm2 ?_ _ rfl
+                    intro nc' ws_4 ws1_3 m4 hc_3 hws_4 hm4
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          rename_i ar_nxt har_nxt _ _ _ _ _ _ _
-                          refine hJs_5 (nql_m + 1#32, _, ws2_1.set nql_m.toNat dr) _
-                            ⟨?_, scanLmBit4Inv_set_ql_lo hlm4_1 hnq_lt dr,
-                              by rw [← hnq_sw]; framecalc⟩
-                          rw [hnq1, har_nxt, scan_ar_set_bvaq_eq rfl hdr_ar hdr_ar]
-                          exact scanArBvaqInv_push har_1 hnq_lt hdr_ref hdr_cap hdr_nbvaq
-                · ftactic => exact hJs_5 (nql_m, ar_m, ws2_1) _ ⟨har_1, hlm4_1, hm1⟩
+                          exact hJs_fin (nq', nc', nn', ar_2, ws_4, ws1_3, ws2_2, lm_1) m4
+                            ⟨har_2, hc_3, hws_4, hlm4_2, hm4⟩
+                  · intro Js_5 hJs_5; sym =>
+                      fsteps_nogrp
+                      · ftactic =>
+                          have hnq_lt : nql_m.toNat < h.max_vars.toNat := by
+                            have := nql_m.isLt; omega
+                          have hnq_sw : (BitVec.setWidth 64 nql_m).toNat = nql_m.toNat := by
+                            rw [BitVec.toNat_setWidth,
+                              Nat.mod_eq_of_lt (by have := nql_m.isLt; omega)]
+                          have hnq_ws2 : (BitVec.setWidth 64 nql_m).toNat < ws2_1.length := by
+                            rw [hnq_sw, hlm4_1.2.1]; omega
+                          have hnq1 := scan_add1_32 (x := nql_m) (by omega)
+                          sym =>
+                            fsteps_nogrp
+                            · ftactic =>
+                                refine hJs_5 (nql_m + 1#32, ar_nxt, ws2_1.set nql_m.toNat dr) _
+                                  ⟨?_, scanLmBit4Inv_set_ql_lo hlm4_1 hnq_lt dr, ?_⟩
+                                · rw [hnq1]
+                                  exact scanArState_push_lt har_1 hnq_lt hdr_ref hdr_cap hdr_nbvaq
+                                · dsimp only [SM, ScanMem, FullHdr.set_ant_sz, ar_nxt]
+                                  rw [← hnq_sw]
+                                  framecalc
+                      · ftactic =>
+                          have hnq_ge : h.max_vars.toNat ≤ nql_m.toNat := by
+                            have h0 := hc
+                            rw [Nat.mod_eq_of_lt (by have := nql_m.isLt; omega)] at h0
+                            exact Nat.not_lt.mp h0
+                          have hmv1 : (BitVec.setWidth 32 (h.max_vars + 1#64)).toNat =
+                              h.max_vars.toNat + 1 := by
+                            rw [BitVec.toNat_setWidth, BitVec.toNat_add,
+                              show (1#64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega),
+                              Nat.mod_eq_of_lt (by omega)]
+                          refine hJs_5 (BitVec.setWidth 32 (h.max_vars + 1#64), ar_nxt, ws2_1)
+                            _ ⟨?_, hlm4_1, ?_⟩
+                          · rw [hmv1]
+                            exact scanArState_push_overflow har_1 hnq_ge hdr_ref hdr_cap hdr_nbvaq
+                          · dsimp only [SM, ScanMem, FullHdr.set_ant_sz, ar_nxt]
+                            framecalc
           · intro Js_4 hJs_4; sym =>
               fsteps_nogrp
               · ftactic =>
@@ -1112,7 +1284,7 @@ private theorem scan_mp_push_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                         rename_i lm_nxt hlm_nxt _ _ _ _ _ _ _
                         refine hJs_4 (nnou_m + 1#32,
                             ws2_m.set (h.max_vars.toNat + nnou_m.toNat) cand, lm_nxt) _
-                          ⟨scanArBvaqInv_set_ql_hi har_m (by have := har_m.2.2.2.1; omega) cand,
+                          ⟨scanArState_set_ql_hi har_m (by omega) cand,
                             ?_, by rw [← hidx_nn]; framecalc⟩
                         rw [hnn1, hlm_nxt, scan_lm_set_eq_of_idx rfl scan_bv8_or4 hcand_lm hcand_lm]
                         exact scanLmBit4Inv_push hlm4_m hnn_lt hcand_mv hcand_b4
@@ -1131,7 +1303,7 @@ private theorem scan_mp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hmend_le : mend.toNat ≤ h.wlen.toNat) (hmoff_le : moff.toNat ≤ mend.toNat)
     (hs_init : FactorWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_stk
       min_l moff.toNat (mend.toNat - moff.toNat))
-    (har0 : ScanArBvaqInv h vs 0 nql0.toNat ws2_0 ar0)
+    (har0 : ScanArState h vs nql0.toNat ws2_0 ar0)
     (hcands0 : ScanCandsOk h init_lits ncntd0.toNat ws1_0)
     (hws0 : ws0.length = 2 * h.max_vars.toNat)
     (hlm0_len : lm0.length = 2 * h.max_vars.toNat)
@@ -1139,7 +1311,7 @@ private theorem scan_mp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hmp : SM hp ant' h vs lm0 ar0 ws0 ws1_0 ws2_0 R mp)
     (hJ_clr2 : ∀ (nql' ncntd' : BitVec 32) (tk' : BitVec 64) (j_u : BitVec 32)
       (ar' ws' ws1' ws2' : List (BitVec 32)) (m' : Mem 64),
-      ScanArBvaqInv h vs 0 nql'.toNat ws2' ar' → ScanCandsOk h init_lits ncntd'.toNat ws1' →
+      ScanArState h vs nql'.toNat ws2' ar' → ScanCandsOk h init_lits ncntd'.toNat ws1' →
       ws'.length = 2 * h.max_vars.toNat →
       SM hp ant' h vs lm0 ar' ws' ws1' ws2' R m' → J_clr2 (nql', ncntd', tk', j_u, ()) m')
     (e : Expr Val Cont rs)
@@ -1199,7 +1371,7 @@ private theorem scan_mp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       moff.toNat ≤ mp_o.toNat ∧ mp_o.toNat ≤ mend.toNat ∧
       FactorWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_stk min_l
         mp_o.toNat (mend.toNat - mp_o.toNat) ∧
-      ScanArBvaqInv h vs 0 nq.toNat ws2_m ar_m ∧ ScanCandsOk h init_lits nc.toNat ws1_m ∧
+      ScanArState h vs nq.toNat ws2_m ar_m ∧ ScanCandsOk h init_lits nc.toNat ws1_m ∧
       ws_m.length = 2 * h.max_vars.toNat ∧ ScanLmBit4Inv h lm0 ws2_m 0 nn.toNat lm_m ∧
       SM hp ant' h vs lm_m ar_m ws_m ws1_m ws2_m R mj) ?_ ?_
   · intro J_mp hJ_mp; sym =>
@@ -1253,7 +1425,7 @@ private theorem scan_mp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
                   rw [List.getElem?_eq_getElem (by rw [← hsw]; exact hdr_ar), Option.getD_some]
                   simpa only [hsw] using hand0_raw
                 have ⟨hdr_ng, hdr_nbvaq⟩ :=
-                  scan_garb_false_of_and_0248 har_len har_le ha har_m hdr_ref hand0
+                  scanArState_garb_false_of_and_0248 har_len har_le ha har_m hdr_ref hand0
                 have hdr_ar2 : (BitVec.setWidth 64 vs.watch_stk[mp_m.toNat] + 2#64).toNat <
                     ar_m.length := by
                   rw [har_m.1, BitVec.toNat_add, hsw, show (2#64).toNat = 2 from rfl,
@@ -1265,7 +1437,7 @@ private theorem scan_mp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
                       have hget_ar : ar_m[vs.watch_stk[mp_m.toNat].toNat + 2]?.getD 0#32 = csz := by
                         rw [List.getElem?_eq_getElem (by rw [har_m.1]; omega), Option.getD_some]
                         exact hc
-                      have har_ce := scanArBvaqInv_clause_eq ha har_le har_m hdr_ref
+                      have har_ce := scanArState_clause_eq ha har_le har_m hdr_ref
                       have hcsz_dr : csz.toNat =
                           arenaClauseSize vs.arena vs.watch_stk[mp_m.toNat].toNat := by
                         unfold arenaClauseSize; rw [← har_ce.1, hget_ar]
@@ -1296,7 +1468,8 @@ private theorem scan_mp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
             _ rfl
 
 public theorem kissat_factor_scan_candidates_wp {Γ : Env}
-    (hClines : Γ.Has "kissat_factor_clause_lines" factorClauseLinesSpec) :
+    (hClines : Γ.Has "kissat_factor_clause_lines" factorClauseLinesSpec)
+    (hNext : Γ.Has "kissat_arena_next" arenaNextSpec) :
     ∀ a m Q X, factorScanCandidatesSpec a m Q X →
       Func.wp Γ kissat_factor_scan_candidates_body a m Q X := by
   rintro ⟨hp, row_off, cur_qn, init_lits, ⟨⟩⟩ m Q X
@@ -1311,7 +1484,8 @@ public theorem kissat_factor_scan_candidates_wp {Γ : Env}
         apply wp_join_state (id : Tup Val [i32, i32, i32, i64] → _)
           (ScanCleanupInv hp init_lits h vs R)
         · intro J ⟨nql, ncntd, qi, ticks, ⟨⟩⟩ m' hcln
-          dsimp only [id_eq, Blocks.get]; exact scan_cleanup_wp hb hlen hcln hQ _ rfl
+          dsimp only [id_eq, Blocks.get]
+          exact scan_cleanup_wp hNext hb hlen ha hcln hQ _ rfl
         · intro J_clean hJ_clean
           have har_l : vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)
           have hws_l : vs.wsort.length = 2 * h.max_vars.toNat := hlen .wsort (by decide)
@@ -1327,7 +1501,7 @@ public theorem kissat_factor_scan_candidates_wp {Γ : Env}
               fsteps_nogrp
               · ftactic =>
                   exact ⟨Nat.zero_le _, h.ant_sz, vs.arena, vs.wsort, vs.work_stk1, vs.work_stk2,
-                    scanArBvaqInv_init har_l hws2_l, scanCandsOk_init hws1_l, hws_l,
+                    scanArState_init har_l hws2_l, scanCandsOk_init hws1_l, hws_l,
                     by dsimp only [SM, ScanMem, FullHdr.set_ant_sz]; exact hm'⟩
           · intro J_qi ⟨nql, ncntd, qi, ticks, ⟨⟩⟩ m_qi ⟨hqi_le, hcln⟩ hrec
             dsimp only [id_eq, Blocks.get]
@@ -1415,7 +1589,7 @@ public theorem kissat_factor_scan_candidates_wp {Γ : Env}
                             · ftactic =>
                               have ⟨hqw_ref, hqw_ng⟩ := scan_entry_occ hqw_ok hc
                               have hwf := ha.refs_wf _ hqw_ref
-                              have har_ce := scanArBvaqInv_clause_eq ha hb.arena_len_le har' hqw_ref
+                              have har_ce := scanArState_clause_eq ha hb.arena_len_le har' hqw_ref
                               have har_le := hb.arena_len_le
                               have har_cap_lt := hb.arena_cap_lt; unfold dimacsBound at har_cap_lt
                               have hqw_lt2 : (BitVec.setWidth 64
@@ -1477,7 +1651,7 @@ public theorem kissat_factor_scan_candidates_wp {Γ : Env}
                                               framecalc)
                                             (fun nql' ncntd' tk' j_u ar'' ws'' ws1'' ws2'' m''
                                                 har'' hc'' hws'' hm'' =>
-                                              have har''_ce := scanArBvaqInv_clause_eq ha
+                                              have har''_ce := scanArState_clause_eq ha
                                                 hb.arena_len_le har'' hqw_ref
                                               hJ_clr2 nql' ncntd' tk' j_u ant' ar'' ws'' ws1''
                                                 ws2'' lm m'' har'' hc'' hws''

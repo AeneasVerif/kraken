@@ -37,6 +37,7 @@ pushes the unit witness `(blk_lit & PW_LIT_MASK) | EXT_BLK_FLAG` to `extend_stk`
         vs.arena vs.watch_vec vs.watch_stk ∧
       blk_lit.toNat < 2 * h.cur_vars.toNat ∧
       off.toNat + cnt.toNat ≤ h.scratch_cap.toNat ∧
+      off.toNat + cnt.toNat ≤ bveHeapIdx h ∧
       (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat ∧
       (∀ i < cnt.toNat,
         BveWeakItemOk h.cur_vars.toNat h.arena_len.toNat vs.arena

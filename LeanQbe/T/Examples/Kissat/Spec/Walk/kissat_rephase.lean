@@ -55,7 +55,7 @@ copies `phases` into `phases_target`, and updates `rephase_limit` while preservi
         DenseWatchLargeOk h' vs' →
         LitMarksClear h'.max_vars.toNat vs'.lit_mark →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
-        ArenaPermEq h.arena_len.toNat vs.arena vs'.arena →
+        ArenaRefsGarbPerm h.arena_len.toNat vs.arena vs'.arena →
         (h.stable ≠ 0#64 → cl' = 0#64) →
         cl'.toNat ≤ h.cur_level.toNat →
         h'.fuel.toNat ≤ h.fuel.toNat →

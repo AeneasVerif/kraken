@@ -60,7 +60,7 @@ public theorem dedSubOk_ref {h : FullHdr} {vs : ArrVals} {r : BitVec 32}
 
 /-- Seeding from falsified large clause `src_cr`. -/
 public abbrev dedP1bLargeExpr (hp pVars pMark pLevel pArena pWs1 : Val i64)
-    (cref sz src_cr : Val i32) (Jexit : Cont [i64]) : Expr Val Cont [i32] :=
+    (cref _sz src_cr : Val i32) (Jexit : Cont [i64]) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun p =>
     Expr.jump Jexit (Arg.var p.fst, ())) Blocks.nil) fun J31 =>
   dfv (OpCode.zext 32 64) (Arg.var src_cr, ()) fun p =>
@@ -84,8 +84,8 @@ public abbrev dedP1bLargeExpr (hp pVars pMark pLevel pArena pWs1 : Val i64)
        (Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
           Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
             Expr.jump J37.fst ()) Blocks.nil) fun J40 =>
-          Expr.call "kissat_vivify_subsumes_clause" (as := [i64, i32, i32]) (bs := [.bool])
-            (Arg.var hp, Arg.var src_cr, Arg.var sz, ()) fun ok =>
+          Expr.call "kissat_vivify_subsumes_clause" (as := [i64, i32, .bool]) (bs := [.bool])
+            (Arg.var hp, Arg.var src_cr, Arg.imm true, ()) fun ok =>
           Expr.jnz (Arg.var ok.fst)
             (dfv (OpCode.zext 32 64) (Arg.var src_cr, ()) fun pr =>
              dfv (OpCode.add i64) (Arg.var hp, Arg.imm 1136, ()) fun p =>
@@ -271,9 +271,10 @@ public theorem ded_p1b_large_wp (Γ : Env)
                             refine ded_subWitness_of_cover hcv_le
                               (hw.arena.entails _ hsrc_ref hsrc_ng) (fun l hl => ?_)
                               (fun l hl => ?_) hlm_dom
-                            · exact hok' l (by
+                            · have hok_l := hok' l (by
                                 show l ∈ arenaClauseLits ar src_cr.toNat
                                 rw [hlits_ar]; exact hl)
+                              exact ⟨hok_l.1, hok_l.2.elim Or.inl (fun h => Or.inr h.2)⟩
                             · left; rw [hfal_src l hl]; decide
                           simp only [hset_ant] at *
                           refine ⟨src_cr.setWidth 64, dedSubOk_ref hsrc_ref hsrc_ng,

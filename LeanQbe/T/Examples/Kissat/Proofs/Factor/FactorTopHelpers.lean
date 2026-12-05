@@ -159,8 +159,10 @@ public theorem level0WitnessInv_watchValsSound {F0 : CNF Nat} {F_cur : List (Lis
     WatchLevel0ValsSound F_cur h.cur_vars.toNat vs.values where
   domain := hw.vals_domain
   false_sound l hl hf := by
-    obtain ⟨i, hi, heq⟩ := (hw.vals_false_iff l hl).mp hf
-    simpa [heq] using hw.level0_sound i hi
+    have hneg : l ^^^ 1 < 2 * h.cur_vars.toNat := by
+      change Ref.litNeg l < 2 * h.cur_vars.toNat
+      rw [Ref.litNeg_eq]; split <;> omega
+    exact hw.vals_level0_sound _ hneg ((hw.vals_neg_iff l hl).mp hf)
 
 public theorem fac_witnessInv_of_connect {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h1 : FullHdr} {vs vs1 : ArrVals} (hlw : Level0WitnessInv F0 F_cur h vs)
@@ -184,18 +186,18 @@ public theorem fac_witnessInv_of_connect {F0 : CNF Nat} {F_cur : List (List Nat)
       rw [htrl]; exact hlw.trail_vars_nodup i j (hte ▸ hi) (hte ▸ hj)
     vals_domain := fun l hl => by
       rw [hval]; exact hlw.vals_domain l (hcv ▸ hl)
-    vals_true_iff := fun l hl => by
-      rw [hval, htrl]; simpa [hte] using hlw.vals_true_iff l (hcv ▸ hl)
-    vals_false_iff := fun l hl => by
-      rw [hval, htrl]; simpa [hte] using hlw.vals_false_iff l (hcv ▸ hl)
-    lvl_zero := fun i hi => by
-      rw [hlvl, htrl]; exact hlw.lvl_zero i (hte ▸ hi)
-    level0_sound := fun i hi => by
-      rw [htrl]; exact hlw.level0_sound i (hte ▸ hi)
+    vals_neg_iff := fun l hl => by
+      rw [hval]; exact hlw.vals_neg_iff l (hcv ▸ hl)
+    trail_vals_true := fun i hi => by
+      rw [hval, htrl]; exact hlw.trail_vals_true i (hte ▸ hi)
+    vals_lvl_zero := fun l hl => by
+      rw [hlvl, hval]; exact hlw.vals_lvl_zero l (hcv ▸ hl)
+    vals_level0_sound := fun l hl => by
+      rw [hval]; exact hlw.vals_level0_sound l (hcv ▸ hl)
     trail_pos_inv := fun i hi => by
       rw [htpos, htrl]; exact hlw.trail_pos_inv i (hte ▸ hi)
-    level0_rsn_none := fun i hi => by
-      rw [hrsn, htrl]; exact hlw.level0_rsn_none i (hte ▸ hi)
+    vals_level0_rsn_none := fun l hl => by
+      rw [hrsn, hval]; exact hlw.vals_level0_rsn_none l (hcv ▸ hl)
     srch_ok := hal ▸ har ▸ hlw.srch_ok }
 
 public theorem fac_witnessInv_of_flush_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -223,18 +225,18 @@ public theorem fac_witnessInv_of_flush_exit {F0 : CNF Nat} {F_cur : List (List N
       rw [htrl]; exact hw.trail_vars_nodup i j (hte ▸ hi) (hte ▸ hj)
     vals_domain := fun l hl => by
       rw [hval]; exact hw.vals_domain l (hcv ▸ hl)
-    vals_true_iff := fun l hl => by
-      rw [hval, htrl]; simpa [hte] using hw.vals_true_iff l (hcv ▸ hl)
-    vals_false_iff := fun l hl => by
-      rw [hval, htrl]; simpa [hte] using hw.vals_false_iff l (hcv ▸ hl)
-    lvl_zero := fun i hi => by
-      rw [hlvl, htrl]; exact hw.lvl_zero i (hte ▸ hi)
-    level0_sound := fun i hi => by
-      rw [htrl]; exact hw.level0_sound i (hte ▸ hi)
+    vals_neg_iff := fun l hl => by
+      rw [hval]; exact hw.vals_neg_iff l (hcv ▸ hl)
+    trail_vals_true := fun i hi => by
+      rw [hval, htrl]; exact hw.trail_vals_true i (hte ▸ hi)
+    vals_lvl_zero := fun l hl => by
+      rw [hlvl, hval]; exact hw.vals_lvl_zero l (hcv ▸ hl)
+    vals_level0_sound := fun l hl => by
+      rw [hval]; exact hw.vals_level0_sound l (hcv ▸ hl)
     trail_pos_inv := fun i hi => by
       rw [htpos, htrl]; exact hw.trail_pos_inv i (hte ▸ hi)
-    level0_rsn_none := fun i hi => by
-      rw [hrsn, htrl]; exact hw.level0_rsn_none i (hte ▸ hi)
+    vals_level0_rsn_none := fun l hl => by
+      rw [hrsn, hval]; exact hw.vals_level0_rsn_none l (hcv ▸ hl)
     srch_ok := hal ▸ har ▸ hw.srch_ok }
 
 public theorem fac_witnessInv_hdr {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -700,6 +702,7 @@ public theorem fac_oom_flush_q {F0 : CNF Nat} {F_cur : List (List Nat)}
     (htp2 : vs2.trail_pos = vs1.trail_pos) (hrsn2 : vs2.reason = vs1.reason)
     (hmrk2_eq : ∀ i : Nat, vs2.mark[i]? = vs1.mark[i]?)
     (hlm2_eq : ∀ i : Nat, vs2.lit_mark[i]? = vs1.lit_mark[i]?)
+    (hgu2 : vs2.glue_used[23]? = vs.glue_used[23]?)
     (hQ : ∀ (res cv' al' ag' wl' wu' te' unass' unfl' ni' nb' hl' qf' ql' inc' oom' bva'
         qcs' qsi' qss' asz' rsz' : BitVec 64) (vs' : ArrVals) (m' : Mem 64),
       have h' := factorAllHdr h cv' al' ag' wl' wu' te' unass' unfl' ni' nb' hl' qf' ql' inc'
@@ -711,7 +714,8 @@ public theorem fac_oom_flush_q {F0 : CNF Nat} {F_cur : List (List Nat)}
         h.arena_len.toNat ≤ h'.arena_len.toNat →
         (∀ r, r ∈ arenaClauseRefs vs.arena h.arena_len.toNat →
           r ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
-        h.trail_end.toNat ≤ h'.trail_end.toNat → res = 1#64 →
+        h.trail_end.toNat ≤ h'.trail_end.toNat →
+        vs'.glue_used[23]? = vs.glue_used[23]? → res = 1#64 →
         (Eq (h'.At hp) ⋆ ArrSet h' factorAllArrs vs' ⋆ R) m' → Q (res, ()) m') :
     Q (1#64, ()) m2 := by
   subst hh2_eq
@@ -748,7 +752,7 @@ public theorem fac_oom_flush_q {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hflush_eq ▸ hnod2) (hflush_eq ▸ mrkZero_of_eq hmrk1 hmv2 (fun i _ => hmrk2_eq i))
     (hflush_eq ▸ lmZero_of_eq hlm1 hmv2 (fun i _ => hlm2_eq i))
     (hflush_eq ▸ hdm2) (Nat.le_refl _) (Nat.le_refl _) (hflush_eq ▸ h_ref) (Nat.le_refl _)
-    rfl (by simpa only [hflush_eq, sep_assoc] using hm2)
+    hgu2 rfl (by simpa only [hflush_eq, sep_assoc] using hm2)
 
 public theorem fac_zero_exit_prep {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h1 : FullHdr} {vs1 : ArrVals} {R : Mem 64 → Prop} {hp budget oom1 wlen1 wu1 : BitVec 64}
@@ -867,6 +871,7 @@ public theorem facSetFlags_out {vs : ArrVals} {fl : List (BitVec 32)} :
     (∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
       r ∈ arenaClauseRefs vs_m.arena h_m.arena_len.toNat) ∧
     h.trail_end.toNat ≤ h_m.trail_end.toNat ∧
+    vs_m.glue_used[23]? = vs.glue_used[23]? ∧
     h_m.cur_level = 0#64 ∧
     h_m = factorAllHdr h h_m.cur_vars h_m.arena_len h_m.arena_garbage h_m.wlen h_m.wusable
       h_m.trail_end h_m.unassigned h_m.unflushed h_m.num_irred h_m.num_binary h_m.heap_len

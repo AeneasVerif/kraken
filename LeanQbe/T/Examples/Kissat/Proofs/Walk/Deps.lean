@@ -485,8 +485,8 @@ public theorem flushBinaryWatchesEnterDenseSpec_of_spec {Γ : Env}
           vs'.watch_stk[watchOff vs'.watch_vec lit.toNat + watchSize vs.watch_vec lit.toNat]? =
             some w0 ∧
           (cnt.toNat = 2 →
-            vs'.watch_stk[watchOff vs'.watch_vec lit.toNat + watchSize vs.watch_vec lit.toNat + 1]? =
-              some w1)) →
+            vs'.watch_stk[watchOff vs'.watch_vec lit.toNat +
+              watchSize vs.watch_vec lit.toNat + 1]? = some w1)) →
         (ok = false →
           (lit.toNat < 2 * h.cur_vars.toNat →
             watchSize vs'.watch_vec lit.toNat = watchSize vs.watch_vec lit.toNat ∧

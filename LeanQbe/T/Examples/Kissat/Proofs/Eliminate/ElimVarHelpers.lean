@@ -33,6 +33,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Forward
 open LeanQbe.T.Examples.Kissat.Spec.Definition
 open LeanQbe.T.Examples.Kissat.Spec.Internal
+open LeanQbe.T.Examples.Kissat.Spec.Gates
 open LeanQbe.T.Examples.Kissat.Spec.Eliminate
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Forward
@@ -51,6 +52,8 @@ public theorem evMergeArrVals_not_mem {sub : List ArrayFieldTag} {vsNew vsOld : 
   simp only [evMergeArrVals, ArrVals.get_ofFn, h, ↓reduceIte]
 
 public theorem ev_weaken_sub : bveWeakenArrs ⊆ elimVarArrs := bveWeakenArrs_subset_elimVarArrs
+public theorem ev_collect_sub : bveCollectArrs ⊆ elimVarArrs := by decide
+public theorem ev_collect_nodup : bveCollectArrs.Nodup := by decide
 public theorem ev_weakenUnit_sub : bveWeakenUnitArrs ⊆ elimVarArrs :=
   bveWeakenUnitArrs_subset_elimVarArrs
 public theorem ev_commit_sub : bveCommitArrs ⊆ elimVarArrs := bveCommitArrs_subset_elimVarArrs
@@ -426,19 +429,28 @@ public theorem elimVar_clear_pure_watches {F : ElimExtraFrame} (hF : ElimFrameOk
 
 /-! ## 3. First-Half Callee Transition Bridges on `ElimVarInv` -/
 
-public theorem elimVar_call_collect {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {hp out_ptr : BitVec 64} {lit cap : BitVec 32} {out_off : Nat}
-    {h0 h : FullHdr} {vs0 vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
+public theorem elimVar_call_collect {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk F)
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp out_ptr : BitVec 64} {lit cap : BitVec 32}
+    {out_off : Nat} {h0 h : FullHdr} {vs0 vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost} {k : Tup Val [i32] → Expr Val Cont [i64]}
     (hCol : Γ.Has "kissat_bve_collect_occurrences" bveCollectOccurrencesSpec)
     (hs : ElimVarInv F F0 F_cur hp h0 vs0 R h vs m)
     (hlit : lit.toNat < 2 * h.cur_vars.toNat)
     (hout : out_ptr = h.scratch_buf + BitVec.ofNat 64 (4 * out_off))
     (hbd : out_off + cap.toNat ≤ h.scratch_cap.toNat)
-    (hK : ∀ (r : BitVec 32) (vs' : ArrVals) (m' : Mem 64),
-      ElimVarInv F F0 F_cur hp h0 vs0 R h vs' m' →
+    (hhi_bd : 2048 ≤ h.scratch_cap.toNat → out_off + cap.toNat ≤ bveHeapIdx h)
+    (hval0 : vs.values[lit.toNat]?.getD 0#8 = 0#8)
+    (hhi_ok : 2048 ≤ h.scratch_cap.toNat →
+      (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat)
+    (hK : ∀ (r : BitVec 32) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+      ElimVarInv F F0 F_cur hp h0 vs0 R h' vs' m' →
+      h.CfgEq h' → h'.arena_len = h.arena_len → h'.cur_vars = h.cur_vars →
+      h'.scratch_cap = h.scratch_cap → vs'.values = vs.values →
       (∀ i < h.scratch_cap.toNat, (i < out_off ∨ out_off + cap.toNat ≤ i) →
+        (2048 ≤ h.scratch_cap.toNat → i ≠ bveHeapIdx h) →
         vs'.scratch_buf[i]? = vs.scratch_buf[i]?) →
+      (2048 ≤ h.scratch_cap.toNat →
+        (vs'.scratch_buf[bveHeapIdx h']?.getD 0#32).toNat ≤ h'.cur_vars.toNat) →
       (r = 0xFFFFFFFF#32 ∨
         (r.toNat ≤ cap.toNat ∧
           ∀ i < r.toNat,
@@ -450,32 +462,87 @@ public theorem elimVar_call_collect {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Na
   refine wp_call_of_spec _ _ (hCol (hp, lit, out_ptr, cap, ()) m _ _ ?_)
   dsimp only [bveCollectOccurrencesSpec, vals, Arg.val]
   have hm_c := hs.mem
-  rw [ArrSet.carve (h := h) (vs := vs) evCollectArrs evCollectArrs_sub
-    elimVarArrs_nodup evCollectArrs_nodup] at hm_c
-  have hok : BveCollectOk h vs.values vs.arena vs.watch_vec vs.watch_stk vs.scratch_buf :=
-    ⟨hs.bounds.max_vars_lt, hs.bounds.arena_cap_lt, hs.bounds.wcap_lt, hs.cap.scratch_cap_lt,
-     hs.bounds.cur_vars_le, hs.bounds.arena_len_le, hs.bounds.wlen_le,
-     hs.lens .values (by decide), hs.lens .arena (by decide), hs.lens .watch_vec (by decide),
-     hs.lens .watch_stk (by decide), hs.lens .scratch_buf (by decide)⟩
-  refine ⟨h, F_cur, vs.values, vs.arena, vs.watch_vec, vs.watch_stk, vs.scratch_buf, out_off,
-    ArrSet h (elimVarArrs.filter (· ∉ evCollectArrs)) vs ⋆ F hp h ⋆ R,
-    hok, hs.wit.arena, elimVar_dense_watches hs, hlit, hout, hbd, ev_sep_carve5_spec.mp hm_c,
-    fun r scr' m' hscrl hpres hent hm' => ?_⟩
-  let vs' : ArrVals := { vs with scratch_buf := scr' }
-  have hl' : ArrLensOk h elimVarArrs vs' := fun a ha => by
-    cases a <;> first | exact hs.lens _ ha | exact hscrl
-  have hw' : CoreWitnessInv F0 F_cur h vs' :=
-    coreWitnessInv_congr hs.wit rfl rfl rfl rfl rfl rfl hs.wit.inconsistent_sound
-      rfl rfl rfl rfl rfl rfl rfl rfl rfl
-  have hmem' : (Eq (h.At hp) ⋆ ArrSet h elimVarArrs vs' ⋆ F hp h ⋆ R) m' := by
-    rw [ArrSet.carve (h := h) (vs := vs') evCollectArrs evCollectArrs_sub
-      elimVarArrs_nodup evCollectArrs_nodup,
-      ev_rest_congr (sub := evCollectArrs) (vs := vs) (vs' := vs') (fun a ha => by
-        cases a <;> first | rfl | exact absurd (by decide) ha)]
-    exact ev_sep_carve5_spec.mpr hm'
-  exact hK r vs' m'
-    ⟨hs.frame, hs.bounds, hs.cap, hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono,
-     hs.dense, hmem'⟩ hpres hent rfl
+  rw [ArrSet.carve (h := h) (vs := vs) bveCollectArrs ev_collect_sub
+    elimVarArrs_nodup ev_collect_nodup] at hm_c
+  refine ⟨h, F_cur, vs, out_off, ArrSet h (elimVarArrs.filter (· ∉ bveCollectArrs)) vs ⋆ F hp h ⋆ R,
+    hs.bounds, hs.cap.scratch_cap_lt, fun a ha => hs.lens a (ev_collect_sub ha),
+    hs.wit.arena, hs.wit.srch_ok, hs.nodup, hs.wit.watches, hlit, hout, hbd,
+    hhi_bd, hval0, hhi_ok,
+    by rw [show (Eq (h.At hp) ⋆ ArrSet h bveCollectArrs vs ⋆
+      (ArrSet h (elimVarArrs.filter (· ∉ bveCollectArrs)) vs ⋆ F hp h ⋆ R)) =
+      (Eq (h.At hp) ⋆ (ArrSet h bveCollectArrs vs ⋆
+        ArrSet h (elimVarArrs.filter (· ∉ bveCollectArrs)) vs) ⋆ F hp h ⋆ R) by ac_rfl]; exact hm_c,
+    fun r wu' nb' vs' m' hl' hval' har' _ _ _ hmw' hpres' hhi' hent hm' => ?_⟩
+  let h' : FullHdr := (h.set_wusable wu').set_num_binary nb'
+  have hcfg : h.CfgEq h' := rfl
+  let vsU : ArrVals := evMergeArrVals bveCollectArrs vs' vs
+  have hlU : ArrLensOk h' elimVarArrs vsU := fun a ha => by
+    by_cases hm : a ∈ bveCollectArrs
+    · simp only [vsU, evMergeArrVals_mem hm]; exact hl' a hm
+    · simp only [vsU, evMergeArrVals_not_mem hm, expectedArrLen_congr_hdr hcfg]
+      exact hs.lens a ha
+  have hvalU : vsU.values = vs.values := by
+    have : vsU.values = vs'.values := evMergeArrVals_mem (a := .values) (by decide)
+    rw [this, hval']
+  have harU : vsU.arena = vs.arena := by
+    have : vsU.arena = vs'.arena := evMergeArrVals_mem (a := .arena) (by decide)
+    rw [this, har']
+  have hscrU : vsU.scratch_buf = vs'.scratch_buf :=
+    evMergeArrVals_mem (a := .scratch_buf) (by decide)
+  have hwU : CoreWitnessInv F0 F_cur h' vsU := by
+    have hwvU : vsU.watch_vec = vs'.watch_vec := evMergeArrVals_mem (a := .watch_vec) (by decide)
+    have hwsU : vsU.watch_stk = vs'.watch_stk := evMergeArrVals_mem (a := .watch_stk) (by decide)
+    have hmwU : ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
+        h'.dense_mode vsU.arena vsU.watch_vec vsU.watch_stk := by
+      dsimp only [h', FullHdr.set_wusable, FullHdr.set_num_binary] at hmw' ⊢
+      rw [harU, hwvU, hwsU, ← har']
+      exact hmw'
+    exact coreWitnessInv_update_arena_watches_lvl0 hs.wit hs.frame.cur_level_zero rfl
+      hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound hvalU
+      (evMergeArrVals_not_mem (a := .level) (by decide))
+      (evMergeArrVals_not_mem (a := .reason) (by decide))
+      (evMergeArrVals_not_mem (a := .trail) (by decide))
+      (evMergeArrVals_not_mem (a := .trail_pos) (by decide))
+      (evMergeArrVals_not_mem (a := .frame_trail) (by decide))
+      (harU ▸ hs.wit.arena) hmwU (harU ▸ hs.wit.srch_ok)
+  have hlmU : LitMarksClear h'.max_vars.toNat vsU.lit_mark := by
+    have : vsU.lit_mark = vs.lit_mark := evMergeArrVals_not_mem (a := .lit_mark) (by decide)
+    rw [this]; exact hs.lm
+  have htmkU : TmkZeroArr vsU.tarjan_mark h'.cur_vars.toNat := by
+    have : vsU.tarjan_mark = vs.tarjan_mark :=
+      evMergeArrVals_not_mem (a := .tarjan_mark) (by decide)
+    rw [this]; exact hs.tmk
+  have hfrU : ElimVarFrame h0 h' :=
+    ⟨hs.frame.cfg.trans hcfg, hs.frame.cur_vars, hs.frame.min_clr_len, hs.frame.delayed_len,
+     hs.frame.d_cur, hs.frame.d_val, hs.frame.extend_len_le, hs.frame.tmp_len_le,
+     hs.frame.fuel_le, hs.frame.dense_mode, hs.frame.cur_level_zero⟩
+  have hbU : DenseHdrBounds h' :=
+    ⟨hs.bounds.max_vars_lt, hs.bounds.arena_cap_lt, hs.bounds.wcap_lt, hs.bounds.cur_vars_le,
+     hs.bounds.arena_len_le, hs.bounds.wlen_le, hs.bounds.trail_end_le, hs.bounds.propagated_le⟩
+  have hcapU : ElimCapBounds h' :=
+    ⟨hs.cap.scratch_cap_lt, hs.cap.extend_cap_lt, hs.cap.extend_len_le, hs.cap.tmp_len_le⟩
+  have hmemU : (Eq (h'.At hp) ⋆ ArrSet h' elimVarArrs vsU ⋆ F hp h' ⋆ R) m' := by
+    rw [ArrSet.carve (h := h') (vs := vsU) bveCollectArrs ev_collect_sub
+      elimVarArrs_nodup ev_collect_nodup]
+    have h1 : ArrSet h' bveCollectArrs vsU = ArrSet h' bveCollectArrs vs' :=
+      ArrSet.congr_vals fun a ha => evMergeArrVals_mem ha
+    have h2 : ArrSet h' (elimVarArrs.filter (· ∉ bveCollectArrs)) vsU =
+        ArrSet h (elimVarArrs.filter (· ∉ bveCollectArrs)) vs := by
+      rw [ArrSet.congr_hdr hcfg.symm]
+      exact ArrSet.congr_vals fun a ha =>
+        evMergeArrVals_not_mem (by simp only [List.mem_filter, decide_eq_true_eq] at ha; exact ha.2)
+    rw [h1, h2, ← hF hp h h' hcfg]
+    rw [show (Eq (h'.At hp) ⋆ (ArrSet h' bveCollectArrs vs' ⋆
+      ArrSet h (elimVarArrs.filter (· ∉ bveCollectArrs)) vs) ⋆ F hp h ⋆ R) =
+      (Eq (h'.At hp) ⋆ ArrSet h' bveCollectArrs vs' ⋆
+        (ArrSet h (elimVarArrs.filter (· ∉ bveCollectArrs)) vs ⋆ F hp h ⋆ R)) by ac_rfl]
+    exact hm'
+  exact hK r h' vsU m'
+    ⟨hfrU, hbU, hcapU, hlU, hwU, hlmU, htmkU, harU ▸ hs.nodup,
+     harU ▸ hs.refs_mono, hs.dense, hmemU⟩
+    hcfg rfl rfl rfl hvalU (fun i hi hnr hnb => by rw [hscrU]; exact hpres' i hi hnr hnb)
+    (fun hsc => by rw [hscrU]; exact hhi' hsc)
+    (har' ▸ hscrU ▸ hent) harU
 
 public theorem elimVar_call_remove_bin {Γ : Env} {F : ElimExtraFrame}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {ot plit : BitVec 32}
@@ -487,6 +554,9 @@ public theorem elimVar_call_remove_bin {Γ : Env} {F : ElimExtraFrame}
     (hK : ∀ (wu' : BitVec 64) (vs' : ArrVals) (m' : Mem 64),
       ElimVarInv F F0 F_cur hp h0 vs0 R (h.set_wusable wu') vs' m' →
       vs'.arena = vs.arena →
+      vs'.flags = vs.flags →
+      vs'.values = vs.values →
+      vs'.scratch_buf = vs.scratch_buf →
       watchOff vs'.watch_vec plit.toNat = watchOff vs.watch_vec plit.toNat →
       watchSize vs'.watch_vec plit.toNat = watchSize vs.watch_vec plit.toNat →
       (∀ idx < h.wcap.toNat,
@@ -536,7 +606,7 @@ public theorem elimVar_call_remove_bin {Γ : Env} {F : ElimExtraFrame}
   have hps := hoth plit.toNat hplit hne_nat
   refine hK wu' vs' m'
     ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense, hmem'⟩
-    rfl hps.1 hps.2 fun idx hidx hlo hhi => ?_
+    rfl rfl rfl rfl hps.1 hps.2 fun idx hidx hlo hhi => ?_
   refine hstk idx hidx fun hot_lt => ?_
   by_cases hpos_ot : 0 < watchSize vs.watch_vec ot.toNat
   · have hdisj := hdw.layout.disjoint plit.toNat ot.toNat hplit hot_lt hne_nat (by omega) hpos_ot
@@ -584,6 +654,7 @@ public theorem elimVar_call_deactivate {Γ : Env} {F : ElimExtraFrame}
     (hv : v.toNat < h.cur_vars.toNat)
     (hK : ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       ElimVarInv F F0 F_cur hp h0 vs0 R h' vs' m' →
+      vs'.arena = vs.arena → h'.arena_len = h.arena_len →
       vs'.scratch_buf = vs.scratch_buf → h'.cur_vars = h.cur_vars →
       h'.scratch_cap = h.scratch_cap → wp Γ Q X (k ()) m') :
     wp Γ Q X (Expr.call (as := [i64, i32, i32]) "kissat_deactivate_variable"
@@ -643,7 +714,7 @@ public theorem elimVar_call_deactivate {Γ : Env} {F : ElimExtraFrame}
     exact ev_sep_carve8_deact.mpr hm'
   exact hK h' vs' m'
     ⟨hfr', hb', hcap', hl', hw', hs.lm, hs.tmk, hs.nodup, hs.refs_mono, hs.dense, hmem'⟩
-    rfl rfl rfl
+    rfl rfl rfl rfl rfl
 
 public theorem elimVar_call_weaken_unit {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {blk off cnt : BitVec 32}
@@ -652,13 +723,17 @@ public theorem elimVar_call_weaken_unit {Γ : Env} {F : ElimExtraFrame} {F0 : CN
     (hWU : Γ.Has "kissat_bve_weaken_unit" (bveWeakenUnitSpecWith F))
     (hs : ElimVarInv F F0 F_cur hp h0 vs0 R h vs m)
     (hblk : blk.toNat < 2 * h.cur_vars.toNat)
+    (hscr_min : 1060 ≤ h.scratch_cap.toNat)
     (hbd : off.toNat + cnt.toNat ≤ h.scratch_cap.toNat)
+    (hhi_bd : off.toNat + cnt.toNat ≤ bveHeapIdx h)
+    (hhi_ok : (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat)
     (hit : ∀ i < cnt.toNat,
       BveWeakItemOk h.cur_vars.toNat h.arena_len.toNat vs.arena
         (vs.scratch_buf[off.toNat + i]?.getD 0#32))
     (hK : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       ElimVarInv F F0 F_cur hp h0 vs0 R h' vs' m' →
-      vs'.scratch_buf = vs.scratch_buf →
+      ScrFrame vs.scratch_buf vs'.scratch_buf (bveHeapIdx h) (bveHeapIdx h + 1) →
+      (vs'.scratch_buf[bveHeapIdx h']?.getD 0#32).toNat ≤ h'.cur_vars.toNat →
       arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
       h'.cur_vars = h.cur_vars → h'.scratch_cap = h.scratch_cap →
       wp Γ Q X (k (ok, ())) m') :
@@ -671,11 +746,11 @@ public theorem elimVar_call_weaken_unit {Γ : Env} {F : ElimExtraFrame} {F0 : CN
     elimVarArrs_nodup bveWeakenUnitArrs_nodup] at hm_c
   refine ⟨h, F_cur, vs, ArrSet h (elimVarArrs.filter (· ∉ bveWeakenUnitArrs)) vs ⋆ R,
     ⟨hs.bounds.max_vars_lt, hs.bounds.arena_cap_lt, hs.bounds.wcap_lt, hs.cap.scratch_cap_lt,
-     hs.cap.extend_cap_lt, hs.bounds.cur_vars_le, hs.bounds.arena_len_le, hs.bounds.wlen_le,
-     hs.cap.extend_len_le⟩,
+     hscr_min, hs.bounds.cur_vars_le, hs.bounds.arena_len_le, hs.bounds.wlen_le,
+     hs.cap.extend_cap_lt, hs.cap.extend_len_le⟩,
     fun a ha => hs.lens a (ev_weakenUnit_sub ha), hs.wit.arena, hs.wit.srch_ok, hs.nodup,
-    hs.wit.watches, hblk, hbd, hit, ev_sep_carve_sub.mp hm_c,
-    fun ok h' vs' m' hfr' hl' hscr' ha' hsrch' hnd' hmw' hrefs' hm' => ?_⟩
+    hs.wit.watches, hblk, hbd, hhi_bd, hhi_ok, hit, ev_sep_carve_sub.mp hm_c,
+    fun ok h' vs' m' hfr' hl' hval' _qs' _sc' hscr' hhi' ha' hsrch' hnd' hmw' hrefs' hm' => ?_⟩
   let vsU := evMergeArrVals bveWeakenUnitArrs vs' vs
   have hlU : ArrLensOk h' elimVarArrs vsU := fun a ha => by
     by_cases hm : a ∈ bveWeakenUnitArrs
@@ -699,9 +774,8 @@ public theorem elimVar_call_weaken_unit {Γ : Env} {F : ElimExtraFrame} {F0 : CN
   have hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hfr'.cfg
   have hec : h'.extend_cap = h.extend_cap := congrArg FullHdrCfg.extend_cap hfr'.cfg
   have harU : vsU.arena = vs'.arena := evMergeArrVals_mem (a := .arena) (by decide)
-  have hscrU : vsU.scratch_buf = vs.scratch_buf := by
-    have : vsU.scratch_buf = vs'.scratch_buf := evMergeArrVals_mem (a := .scratch_buf) (by decide)
-    rw [this, hscr']
+  have hscrU : vsU.scratch_buf = vs'.scratch_buf :=
+    evMergeArrVals_mem (a := .scratch_buf) (by decide)
   have hlmU : LitMarksClear h'.max_vars.toNat vsU.lit_mark := by
     have : vsU.lit_mark = vs.lit_mark := evMergeArrVals_not_mem (a := .lit_mark) (by decide)
     rw [this, hmv]; exact hs.lm
@@ -709,13 +783,16 @@ public theorem elimVar_call_weaken_unit {Γ : Env} {F : ElimExtraFrame} {F0 : CN
     have : vsU.tarjan_mark = vs.tarjan_mark :=
       evMergeArrVals_not_mem (a := .tarjan_mark) (by decide)
     rw [this, hfr'.cur_vars]; exact hs.tmk
+  have hvalU : vsU.values = vs.values := by
+    have : vsU.values = vs'.values := evMergeArrVals_mem (a := .values) (by decide)
+    rw [this, hval']
   have hwU : CoreWitnessInv F0 F_cur h' vsU := by
     have hwvU : vsU.watch_vec = vs'.watch_vec := evMergeArrVals_mem (a := .watch_vec) (by decide)
     have hwsU : vsU.watch_stk = vs'.watch_stk := evMergeArrVals_mem (a := .watch_stk) (by decide)
     exact coreWitnessInv_update_arena_watches_lvl0 hs.wit hs.frame.cur_level_zero hfr'.cur_vars
       (hfr'.cur_level.trans hs.frame.cur_level_zero) hfr'.trail_end
       (by rw [hfr'.inconsistent]; exact hs.wit.inconsistent_sound)
-      (evMergeArrVals_not_mem (a := .values) (by decide))
+      hvalU
       (evMergeArrVals_not_mem (a := .level) (by decide))
       (evMergeArrVals_not_mem (a := .reason) (by decide))
       (evMergeArrVals_not_mem (a := .trail) (by decide))
@@ -742,8 +819,8 @@ public theorem elimVar_call_weaken_unit {Γ : Env} {F : ElimExtraFrame} {F0 : CN
   exact hK ok h' vsU m'
     ⟨hfrU, hbU, hcapU, hlU, hwU, hlmU, htmkU, harU ▸ hnd',
      by rw [harU, hrefs']; exact hs.refs_mono,
-     by rw [hfr'.dense_mode]; exact hs.dense, hmemU⟩ hscrU (by rw [harU]; exact hrefs')
-    hfr'.cur_vars hsc
+     by rw [hfr'.dense_mode]; exact hs.dense, hmemU⟩ (hscrU ▸ hscr') (hscrU ▸ hhi')
+    (by rw [harU]; exact hrefs') hfr'.cur_vars hsc
 
 public theorem elimVar_call_weaken_clauses {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {blk off cnt : BitVec 32}
@@ -752,13 +829,17 @@ public theorem elimVar_call_weaken_clauses {Γ : Env} {F : ElimExtraFrame} {F0 :
     (hWC : Γ.Has "kissat_bve_weaken_clauses" (bveWeakenClausesSpecWith F))
     (hs : ElimVarInv F F0 F_cur hp h0 vs0 R h vs m)
     (hblk : blk.toNat < 2 * h.cur_vars.toNat)
+    (hscr_min : 1060 ≤ h.scratch_cap.toNat)
     (hbd : off.toNat + cnt.toNat ≤ h.scratch_cap.toNat)
+    (hhi_bd : off.toNat + cnt.toNat ≤ bveHeapIdx h)
+    (hhi_ok : (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat)
     (hit : ∀ i < cnt.toNat,
       BveWeakItemOk h.cur_vars.toNat h.arena_len.toNat vs.arena
         (vs.scratch_buf[off.toNat + i]?.getD 0#32))
     (hK : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       ElimVarInv F F0 F_cur hp h0 vs0 R h' vs' m' →
-      vs'.scratch_buf = vs.scratch_buf →
+      ScrFrame vs.scratch_buf vs'.scratch_buf (bveHeapIdx h) (bveHeapIdx h + 1) →
+      (vs'.scratch_buf[bveHeapIdx h']?.getD 0#32).toNat ≤ h'.cur_vars.toNat →
       arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
       h'.cur_vars = h.cur_vars → h'.scratch_cap = h.scratch_cap →
       wp Γ Q X (k (ok, ())) m') :
@@ -771,11 +852,12 @@ public theorem elimVar_call_weaken_clauses {Γ : Env} {F : ElimExtraFrame} {F0 :
     elimVarArrs_nodup bveWeakenArrs_nodup] at hm_c
   refine ⟨h, F_cur, vs, ArrSet h (elimVarArrs.filter (· ∉ bveWeakenArrs)) vs ⋆ R,
     ⟨hs.bounds.max_vars_lt, hs.bounds.arena_cap_lt, hs.bounds.wcap_lt, hs.cap.scratch_cap_lt,
-     hs.cap.extend_cap_lt, hs.bounds.cur_vars_le, hs.bounds.arena_len_le, hs.bounds.wlen_le,
-     hs.cap.extend_len_le⟩,
+     hscr_min, hs.bounds.cur_vars_le, hs.bounds.arena_len_le, hs.bounds.wlen_le,
+     hs.cap.extend_cap_lt, hs.cap.extend_len_le⟩,
     fun a ha => hs.lens a (ev_weaken_sub ha), hs.wit.arena, hs.wit.srch_ok, hs.nodup,
-    hs.wit.watches, hblk, hbd, hit, ev_sep_carve_sub.mp hm_c,
-    fun ok h' vs' m' hfr' hl' hval' hlvl' hscr' ha' hsrch' hnd' hmw' hrefs' hm' => ?_⟩
+    hs.wit.watches, hblk, hbd, hhi_bd, hhi_ok, hit, ev_sep_carve_sub.mp hm_c,
+    fun ok h' vs' m' hfr' hl' hval' hlvl' _qs' _sc' hscr' hhi' ha' hsrch' hnd' hmw' hrefs'
+        hm' => ?_⟩
   let vsU := evMergeArrVals bveWeakenArrs vs' vs
   have hlU : ArrLensOk h' elimVarArrs vsU := fun a ha => by
     by_cases hm : a ∈ bveWeakenArrs
@@ -799,9 +881,8 @@ public theorem elimVar_call_weaken_clauses {Γ : Env} {F : ElimExtraFrame} {F0 :
   have hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hfr'.cfg
   have hec : h'.extend_cap = h.extend_cap := congrArg FullHdrCfg.extend_cap hfr'.cfg
   have harU : vsU.arena = vs'.arena := evMergeArrVals_mem (a := .arena) (by decide)
-  have hscrU : vsU.scratch_buf = vs.scratch_buf := by
-    have : vsU.scratch_buf = vs'.scratch_buf := evMergeArrVals_mem (a := .scratch_buf) (by decide)
-    rw [this, hscr']
+  have hscrU : vsU.scratch_buf = vs'.scratch_buf :=
+    evMergeArrVals_mem (a := .scratch_buf) (by decide)
   have hvalU : vsU.values = vs.values := by
     have : vsU.values = vs'.values := evMergeArrVals_mem (a := .values) (by decide)
     rw [this, hval']
@@ -847,7 +928,7 @@ public theorem elimVar_call_weaken_clauses {Γ : Env} {F : ElimExtraFrame} {F0 :
   exact hK ok h' vsU m'
     ⟨hfrU, hbU, hcapU, hlU, hwU, hlmU, htmkU, harU ▸ hnd',
      by rw [harU, hrefs']; exact hs.refs_mono,
-     by rw [hfr'.dense_mode]; exact hs.dense, hmemU⟩ hscrU (by rw [harU]; exact hrefs')
-    hfr'.cur_vars hsc
+     by rw [hfr'.dense_mode]; exact hs.dense, hmemU⟩ (hscrU ▸ hscr') (hscrU ▸ hhi')
+    (by rw [harU]; exact hrefs') hfr'.cur_vars hsc
 
 end LeanQbe.T.Examples.Kissat.Proofs.Eliminate

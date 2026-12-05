@@ -856,4 +856,299 @@ public theorem scan_lm_bit4_zero_of_bit2 {h : FullHdr} {ar : List (BitVec 32)}
   rw [show (4#8 : BitVec 8) = ~~~2#8 &&& 4#8 from rfl, ← BitVec.and_assoc, hlm_k.2.1 l hl,
     BitVec.and_assoc, show (~~~2#8 &&& 4#8 : BitVec 8) = 4#8 from rfl, h4]
 
+/-! ## 6. Overflow `ScanArState` & Full-Arena `PH_BVA_Q` Sweep Helpers -/
+
+public theorem scanMem_to_arrSet_ar {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
+    {ar ws ws1 ws2 : List (BitVec 32)} {ant' : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : ScanMem hp (h.set_ant_sz ant') vs.values vs.lit_mark vs.flags vs.watch_vec vs.repr
+      ar vs.watch_stk ws ws1 ws2 vs.scratch_buf R m) :
+    (Eq ((h.set_ant_sz ant').At hp) ⋆
+      ArrSet (h.set_ant_sz ant') factorScanArrs
+        ((((vs.set .arena ar).set .wsort ws).set .work_stk1 ws1).set .work_stk2 ws2) ⋆ R) m := by
+  simp only [factorScanArrs, ArrSet, ArrSet.sepL, arrAtom, List.map,
+    FullHdr.set_ant_sz, ArrVals.set]
+  dsimp only [ScanMem, FullHdr.set_ant_sz] at hm
+  framecalc
+
+public theorem scan_arrLensOk_set_ar {h : FullHdr} {vs : ArrVals} {ant' : BitVec 64}
+    {ar ws ws1 ws2 : List (BitVec 32)}
+    (hlen : ArrLensOk h factorScanArrs vs)
+    (har : ar.length = h.arena_cap.toNat)
+    (hws : ws.length = 2 * h.max_vars.toNat)
+    (hws1 : ws1.length = 2 * h.max_vars.toNat)
+    (hws2 : ws2.length = 2 * h.max_vars.toNat) :
+    ArrLensOk (h.set_ant_sz ant') factorScanArrs
+      ((((vs.set .arena ar).set .wsort ws).set .work_stk1 ws1).set .work_stk2 ws2) := by
+  intro tag hmem
+  cases tag <;> simp only [ArrVals.set, FullHdr.set_ant_sz] at *
+  all_goals first | exact har | exact hws | exact hws1 | exact hws2 | exact hlen _ hmem
+
+@[expose] public def ScanArState (h : FullHdr) (vs : ArrVals) (nql : Nat)
+    (ql ar : List (BitVec 32)) : Prop :=
+  ar.length = h.arena_cap.toNat ∧ ql.length = 2 * h.max_vars.toNat ∧
+  nql ≤ h.max_vars.toNat + 1 ∧
+  (nql ≤ h.max_vars.toNat → ScanArBvaqInv h vs 0 nql ql ar) ∧
+  (∀ idx < h.arena_cap.toNat, ar[idx]? = vs.arena[idx]? ∨
+    (idx ∈ arenaClauseRefs vs.arena h.arena_len.toNat ∧
+      (vs.arena[idx]?.getD 0#32 &&& 0x02000000#32) = 0#32 ∧
+      ar[idx]? = some (vs.arena[idx]?.getD 0#32 ||| 0x02000000#32)))
+
+public theorem scanArState_init {h : FullHdr} {vs : ArrVals}
+    (har : vs.arena.length = h.arena_cap.toNat)
+    (hql : vs.work_stk2.length = 2 * h.max_vars.toNat) :
+    ScanArState h vs 0 vs.work_stk2 vs.arena :=
+  ⟨har, hql, Nat.zero_le _, fun _ => scanArBvaqInv_init har hql, fun _ _ => Or.inl rfl⟩
+
+public theorem scanArState_clause_eq {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
+    {nql r : Nat} {ql ar : List (BitVec 32)}
+    (ha : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena)
+    (hal_le : h.arena_len.toNat ≤ h.arena_cap.toNat)
+    (hinv : ScanArState h vs nql ql ar)
+    (hr : r ∈ arenaClauseRefs vs.arena h.arena_len.toNat) :
+    ar[r + 2]? = vs.arena[r + 2]? ∧
+    ∀ j < arenaClauseSize vs.arena r, ar[r + 3 + j]? = vs.arena[r + 3 + j]? := by
+  have hwf := ha.refs_wf r hr
+  have hgt : ∀ idx, r < idx → idx < r + 3 + arenaClauseSize vs.arena r →
+      ar[idx]? = vs.arena[idx]? := by
+    intro idx hlt1 hlt2
+    have hcap : idx < h.arena_cap.toNat := by
+      have h1 := hwf.2.2.1; have h2 := hwf.2.2.2.1; omega
+    rcases hinv.2.2.2.2 idx hcap with heq | ⟨hmem, _⟩
+    · exact heq
+    · have hdisj := arenaScanRefs_disjoint hr hmem hlt1
+      have h1 := hwf.2.2.1; omega
+  exact ⟨hgt (r + 2) (by omega) (by have := hwf.2.1; omega),
+    fun j hj => hgt (r + 3 + j) (by omega) (by omega)⟩
+
+public theorem scanArState_set_ql_hi {h : FullHdr} {vs : ArrVals} {nql idx : Nat}
+    {ql ar : List (BitVec 32)} (hinv : ScanArState h vs nql ql ar)
+    (hhi : h.max_vars.toNat ≤ idx) (v : BitVec 32) :
+    ScanArState h vs nql (ql.set idx v) ar := by
+  rcases hinv with ⟨har_l, hql_l, hnq, hinv_sub, hpt⟩
+  refine ⟨har_l, by simp [hql_l], hnq, fun hle => ?_, hpt⟩
+  exact scanArBvaqInv_set_ql_hi (hinv_sub hle) (Nat.le_trans hle hhi) v
+
+public theorem scanArState_push_lt {h : FullHdr} {vs : ArrVals} {nql : Nat}
+    {ql ar : List (BitVec 32)} {dr : BitVec 32}
+    (hinv : ScanArState h vs nql ql ar)
+    (hnq_lt : nql < h.max_vars.toNat)
+    (hdr_ref : dr.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
+    (hdr_cap : dr.toNat < h.arena_cap.toNat)
+    (hdr_nbvaq : (ar[dr.toNat]?.getD 0#32 &&& 0x02000000#32) = 0#32) :
+    ScanArState h vs (nql + 1) (ql.set nql dr)
+      (ar.set dr.toNat (ar[dr.toNat]?.getD 0#32 ||| 0x02000000#32)) := by
+  have hsub := scanArBvaqInv_push (hinv.2.2.2.1 (Nat.le_of_lt hnq_lt))
+    hnq_lt hdr_ref hdr_cap hdr_nbvaq
+  refine ⟨by simp [hinv.1], by simp [hinv.2.1], by omega, fun _ => hsub, fun idx hidx => ?_⟩
+  rcases hsub.2.2.2.2.2.2 idx hidx with heq | ⟨t, ht1, ht2, hwt, hbv, hset⟩
+  · exact Or.inl heq
+  · have hmem := (hsub.2.2.2.2.1 t ht1 ht2).1
+    rw [hwt] at hmem
+    exact Or.inr ⟨hmem, hbv, hset⟩
+
+public theorem scanArState_push_overflow {h : FullHdr} {vs : ArrVals} {nql : Nat}
+    {ql ar : List (BitVec 32)} {dr : BitVec 32}
+    (hinv : ScanArState h vs nql ql ar)
+    (_hnq_ge : h.max_vars.toNat ≤ nql)
+    (hdr_ref : dr.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
+    (hdr_cap : dr.toNat < h.arena_cap.toNat)
+    (hdr_nbvaq : (ar[dr.toNat]?.getD 0#32 &&& 0x02000000#32) = 0#32) :
+    ScanArState h vs (h.max_vars.toNat + 1) ql
+      (ar.set dr.toNat (ar[dr.toNat]?.getD 0#32 ||| 0x02000000#32)) := by
+  rcases hinv with ⟨har_l, hql_l, _, _, hpt⟩
+  have hvs_eq : ar[dr.toNat]? = vs.arena[dr.toNat]? := by
+    rcases hpt dr.toNat hdr_cap with heq | ⟨_, _, hset⟩
+    · exact heq
+    · rw [hset, Option.getD_some] at hdr_nbvaq
+      have hnz : (vs.arena[dr.toNat]?.getD 0#32 ||| 0x02000000#32) &&& 0x02000000#32 ≠ 0#32 := by
+        intro h0; have h1 := congrArg (·[25]) h0; revert h1; simp
+      exact absurd hdr_nbvaq hnz
+  have hvs_b0 : (vs.arena[dr.toNat]?.getD 0#32 &&& 0x02000000#32) = 0#32 := by
+    simpa [hvs_eq] using hdr_nbvaq
+  refine ⟨by simp [har_l], hql_l, Nat.le_refl _, fun hle => by omega, fun idx hidx => ?_⟩
+  by_cases heq : idx = dr.toNat
+  · subst heq
+    refine Or.inr ⟨hdr_ref, hvs_b0, ?_⟩
+    rw [List.getElem?_set_self (by rw [har_l]; exact hdr_cap), hvs_eq]
+  · rw [List.getElem?_set_ne (Ne.symm heq)]
+    exact hpt idx hidx
+
+public theorem scanArState_garb_false_of_and_0248 {F_cur : List (List Nat)} {h : FullHdr}
+    {vs : ArrVals} {nql : Nat} {ql ar : List (BitVec 32)} {dr : Nat}
+    (har_len : vs.arena.length = h.arena_cap.toNat)
+    (_hal_le : h.arena_len.toNat ≤ h.arena_cap.toNat)
+    (ha : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena)
+    (hinv : ScanArState h vs nql ql ar)
+    (hdr_ref : dr ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
+    (hand0 : (ar[dr]?.getD 0#32 &&& 0x02480000#32) = 0#32) :
+    arenaClauseGarb vs.arena dr = false ∧
+    (ar[dr]?.getD 0#32 &&& 0x02000000#32) = 0#32 := by
+  have hwf := ha.refs_wf dr hdr_ref
+  have hcap : dr < h.arena_cap.toNat := by omega
+  have hvs_b0 : (vs.arena[dr]?.getD 0#32 &&& 0x00080000#32) = 0#32 := by
+    have hg := scan_bv32_garb_zero_of_and_0248 hand0
+    rcases hinv.2.2.2.2 dr hcap with heq | ⟨_, _, har_eq⟩
+    · rwa [← heq]
+    · rwa [har_eq, Option.getD_some, scan_bv32_or_bvaq_garb] at hg
+  unfold arenaClauseGarb arenaHdr
+  rw [List.getElem?_eq_getElem (by rw [har_len]; exact hcap), Option.getD_some] at hvs_b0
+  rw [List.getElem?_eq_getElem (by rw [har_len]; exact hcap), Option.getD_some, hvs_b0]
+  exact ⟨rfl, scan_bv32_bvaq_zero_of_and_0248 hand0⟩
+
+private theorem scan_bv32_and_not_bvaq_or (x : BitVec 32) :
+    (x ||| 0x02000000#32) &&& ~~~0x02000000#32 = x &&& ~~~0x02000000#32 := by
+  rw [BitVec.and_or_distrib_right,
+    show (0x02000000#32 &&& ~~~0x02000000#32) = 0#32 from rfl, BitVec.or_zero]
+
+private theorem scan_bv32_and_not_bvaq_idem (x : BitVec 32) :
+    (x &&& ~~~0x02000000#32) &&& ~~~0x02000000#32 = x &&& ~~~0x02000000#32 := by
+  rw [BitVec.and_assoc, show (~~~0x02000000#32 &&& ~~~0x02000000#32) = ~~~0x02000000#32 from rfl]
+
+private theorem scan_bv32_shrk_preserve_or (x : BitVec 32) :
+    ((x ||| 0x02000000#32) &&& 0x00800000#32) = (x &&& 0x00800000#32) := by
+  rw [BitVec.and_or_distrib_right,
+    show (0x02000000#32 &&& 0x00800000#32) = 0#32 from rfl, BitVec.or_zero]
+
+private theorem scan_bv32_shrk_preserve_not (x : BitVec 32) :
+    ((x &&& ~~~0x02000000#32) &&& 0x00800000#32) = (x &&& 0x00800000#32) := by
+  rw [BitVec.and_assoc,
+    show (~~~0x02000000#32 &&& 0x00800000#32) = 0x00800000#32 from rfl]
+
+@[expose] public def ScanBvaqSweepInv (h : FullHdr) (vs : ArrVals) (cp : Nat)
+    (ar : List (BitVec 32)) : Prop :=
+  cp ≤ h.arena_len.toNat ∧
+  (cp < h.arena_len.toNat → cp ∈ arenaClauseRefs vs.arena h.arena_len.toNat) ∧
+  ar.length = h.arena_cap.toNat ∧
+  ∀ idx < h.arena_cap.toNat,
+    ar[idx]? = vs.arena[idx]? ∨
+    (idx ∈ arenaClauseRefs vs.arena h.arena_len.toNat ∧
+      ar[idx]? = some (vs.arena[idx]?.getD 0#32 &&& ~~~0x02000000#32)) ∨
+    (idx ∈ arenaClauseRefs vs.arena h.arena_len.toNat ∧ cp ≤ idx ∧
+      ar[idx]? = some (vs.arena[idx]?.getD 0#32 ||| 0x02000000#32))
+
+public theorem scanBvaqSweepInv_init {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
+    {nql : Nat} {ql ar : List (BitVec 32)}
+    (ha : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena)
+    (hinv : ScanArState h vs nql ql ar) :
+    ScanBvaqSweepInv h vs 0 ar := by
+  refine ⟨Nat.zero_le _, fun hlt => ?_, hinv.1, fun idx hidx => ?_⟩
+  · have h3 : 3 ≤ h.arena_len.toNat := by
+      rcases ha.len_ok with h0 | h3
+      · omega
+      · exact h3
+    unfold arenaClauseRefs
+    cases h_al : h.arena_len.toNat with
+    | zero => omega
+    | succ f =>
+      simp only [arenaScanRefs, show 0 + 3 ≤ f + 1 by omega, ↓reduceIte, List.mem_cons, true_or]
+  · rcases hinv.2.2.2.2 idx hidx with heq | ⟨hmem, _, har_eq⟩
+    · exact Or.inl heq
+    · exact Or.inr (Or.inr ⟨hmem, Nat.zero_le _, har_eq⟩)
+
+public theorem scanBvaqSweepInv_step {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
+    {cp : Nat} {ar : List (BitVec 32)}
+    (ha : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena)
+    (hal_le : h.arena_len.toNat ≤ h.arena_cap.toNat)
+    (hsw : ScanBvaqSweepInv h vs cp ar) (hcp : cp < h.arena_len.toNat) :
+    let ar1 := ar.set cp (ar[cp]?.getD 0#32 &&& ~~~0x02000000#32)
+    let cnp := arenaNextOff ar1 h.arena_len.toNat cp
+    cp < h.arena_cap.toNat ∧ cp < ar.length ∧
+    cp < cnp ∧ cnp ≤ h.arena_len.toNat ∧
+    ScanBvaqSweepInv h vs cnp ar1 := by
+  have hcp_mem := hsw.2.1 hcp
+  have hwf := ha.refs_wf cp hcp_mem
+  have hcp_cap : cp < h.arena_cap.toNat := by omega
+  have hcp_ar : cp < ar.length := by rw [hsw.2.2.1]; exact hcp_cap
+  let ar1 := ar.set cp (ar[cp]?.getD 0#32 &&& ~~~0x02000000#32)
+  have har1_pt : ∀ idx < h.arena_cap.toNat,
+      ar1[idx]? = vs.arena[idx]? ∨
+      (idx ∈ arenaClauseRefs vs.arena h.arena_len.toNat ∧
+        ar1[idx]? = some (vs.arena[idx]?.getD 0#32 &&& ~~~0x02000000#32)) ∨
+      (idx ∈ arenaClauseRefs vs.arena h.arena_len.toNat ∧ cp < idx ∧
+        ar1[idx]? = some (vs.arena[idx]?.getD 0#32 ||| 0x02000000#32)) := by
+    intro idx hidx
+    by_cases heq : idx = cp
+    · right; left
+      refine ⟨heq ▸ hcp_mem, ?_⟩
+      rw [heq, List.getElem?_set_self hcp_ar]
+      congr 1
+      rcases hsw.2.2.2 cp hcp_cap with h0 | ⟨_, h1⟩ | ⟨_, _, h2⟩
+      · rw [h0]
+      · rw [h1, Option.getD_some, scan_bv32_and_not_bvaq_idem]
+      · rw [h2, Option.getD_some, scan_bv32_and_not_bvaq_or]
+    · have hne : cp ≠ idx := Ne.symm heq
+      dsimp only [ar1]; rw [List.getElem?_set_ne hne]
+      rcases hsw.2.2.2 idx hidx with h0 | h1 | ⟨hmem, hle, h2⟩
+      · exact Or.inl h0
+      · exact Or.inr (Or.inl h1)
+      · exact Or.inr (Or.inr ⟨hmem, by omega, h2⟩)
+  have hnxt_eq : arenaNextOff ar1 h.arena_len.toNat cp =
+      arenaNextOff vs.arena h.arena_len.toNat cp := by
+    have h0 : (ar1[cp]?.getD 0#32 &&& 0x00800000#32) =
+        (vs.arena[cp]?.getD 0#32 &&& 0x00800000#32) := by
+      rcases har1_pt cp hcp_cap with he | ⟨_, he⟩ | ⟨_, hlt, _⟩
+      · rw [he]
+      · rw [he, Option.getD_some, scan_bv32_shrk_preserve_not]
+      · exact absurd hlt (Nat.lt_irrefl _)
+    have hb_vs := arenaNextOff_bounds (ar := vs.arena) (alen := h.arena_len.toNat) (cref := cp)
+      hwf.1
+    have hgt_eq : ∀ k, cp < k → k < arenaNextOff vs.arena h.arena_len.toNat cp →
+        ar1[k]? = vs.arena[k]? := by
+      intro k hk1 hk2
+      rcases har1_pt k (by omega) with he | ⟨hmem, _⟩ | ⟨hmem, _, _⟩
+      · exact he
+      · have := arenaScanRefs_disjoint hcp_mem hmem hk1; omega
+      · have := arenaScanRefs_disjoint hcp_mem hmem hk1; omega
+    unfold arenaNextOff
+    split
+    · rfl
+    · rename_i hnot
+      have h2_eq : ar1[cp + 2]? = vs.arena[cp + 2]? := hgt_eq (cp + 2) (by omega) (by omega)
+      simp only [h2_eq]
+      split
+      · rfl
+      · rename_i hle_p
+        simp only [h0]
+        split
+        · apply arenaSkipShrk_congr
+          intro k hk1 hk2
+          have hk_nxt : k < arenaNextOff vs.arena h.arena_len.toNat cp := by
+            unfold arenaNextOff
+            simp only [hnot, ↓reduceIte, hle_p,
+              ‹(vs.arena[cp]?.getD 0#32 &&& 0x00800000#32) ≠ 0#32›,
+              ne_eq, not_false_eq_true]
+            exact hk2
+          exact hgt_eq k (by omega) hk_nxt
+        · rfl
+  have hb := arenaNextOff_bounds (ar := vs.arena) (alen := h.arena_len.toNat) (cref := cp) hwf.1
+  have hmem_nxt : arenaNextOff vs.arena h.arena_len.toNat cp = h.arena_len.toNat ∨
+      arenaNextOff vs.arena h.arena_len.toNat cp ∈ arenaClauseRefs vs.arena h.arena_len.toNat :=
+    arenaScanRefs_next_mem (Nat.sub_le _ _) hcp_mem (fun x hx => (ha.refs_wf x hx).2.2.2.2)
+  refine ⟨hcp_cap, hcp_ar, by rw [hnxt_eq]; omega, by rw [hnxt_eq]; exact hb.2,
+    ⟨by rw [hnxt_eq]; exact hb.2, fun hlt => ?_, by simp [hsw.2.2.1], fun idx hidx => ?_⟩⟩
+  · rw [hnxt_eq] at hlt ⊢
+    rcases hmem_nxt with heq | hm
+    · exact absurd heq (Nat.ne_of_lt hlt)
+    · exact hm
+  · rcases har1_pt idx hidx with h0 | h1 | ⟨hmem, hlt, h2⟩
+    · exact Or.inl h0
+    · exact Or.inr (Or.inl h1)
+    · have hdisj := arenaScanRefs_disjoint hcp_mem hmem hlt
+      exact Or.inr (Or.inr ⟨hmem, by rw [hnxt_eq]; exact hdisj, h2⟩)
+
+public theorem scanBvaqSweepInv_done {h : FullHdr} {vs : ArrVals}
+    {cp : Nat} {ar : List (BitVec 32)}
+    (hsw : ScanBvaqSweepInv h vs cp ar) (hcp : cp = h.arena_len.toNat) :
+    ∀ i < h.arena_cap.toNat,
+      ar[i]? = vs.arena[i]? ∨
+      (i ∈ arenaClauseRefs vs.arena h.arena_len.toNat ∧
+        ar[i]? = some (vs.arena[i]?.getD 0#32 &&& ~~~0x02000000#32)) := by
+  intro i hi
+  rcases hsw.2.2.2 i hi with h0 | h1 | ⟨hmem, hle, _⟩
+  · exact Or.inl h0
+  · exact Or.inr h1
+  · exfalso
+    have hmb := arenaScanRefs_mem_bounds hmem
+    omega
+
 end LeanQbe.T.Examples.Kissat.Proofs.Factor

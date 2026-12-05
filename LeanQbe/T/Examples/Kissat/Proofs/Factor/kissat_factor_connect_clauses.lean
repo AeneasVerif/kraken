@@ -1383,19 +1383,27 @@ public theorem kissat_factor_connect_clauses_wp (Γ : Env)
                                   rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
                                 have hoff_cnt : (off64 + cnt64).toNat = off.toNat + cnt.toNat := by
                                   rw [BitVec.toNat_add, hoff_n, hcnt_n, Nat.mod_eq_of_lt (by omega)]
-                                let Inv2i : BitVec 64 × BitVec 32 → Mem 64 → Prop :=
-                                  fun (j, _) mx => off.toNat ≤ j.toNat ∧
-                                    j.toNat ≤ off.toNat + cnt.toNat ∧ mx = m2
-                                refine wp_while_state (ts := [i64, i32])
-                                  (α := BitVec 64 × BitVec 32) (fun (j, b) => (j, b, ()))
-                                  (fun (j, _) => off.toNat + cnt.toNat - j.toNat) Inv2i ?_ ?_
+                                let Inv2i : BitVec 64 → Mem 64 → Prop := fun j mx =>
+                                  ∃ tm_c, tm_c.length = vs2.tarjan_mark.length ∧
+                                    off.toNat ≤ j.toNat ∧ j.toNat ≤ off.toNat + cnt.toNat ∧
+                                    (Eq (h1.At hp) ⋆ array (t := i32) h.flags vs2.flags ⋆
+                                      array (t := i8) h.values vs2.values ⋆
+                                      array (t := i32) h.watch_vec vs2.watch_vec ⋆
+                                      array (t := i32) h.watch_stk vs2.watch_stk ⋆
+                                      array (t := i32) h.tarjan_mark tm_c ⋆ R2) mx
+                                refine wp_while_state1 (t := i64) (α := BitVec 64)
+                                  (fun j => j)
+                                  (fun j => off.toNat + cnt.toNat - j.toNat) Inv2i ?_ ?_
                                 · intro _ hLi; sym => fsteps; ftactic =>
                                     first
-                                    | exact hLi (off64, 0#32) m2 ⟨by omega, by omega, rfl⟩
-                                    | exact ⟨by omega, by omega, rfl⟩
-                                · intro _ ⟨j, bcnt⟩ mx hinv ihi
-                                  rcases hinv with ⟨hj_ge, hj_le, hmx_eq⟩
-                                  subst mx; rw [Blocks.get_here]; dsimp only
+                                    | exact hLi off64 m2 ⟨tm2, htm2_len, by rw [hoff_n]; omega,
+                                        by rw [hoff_n]; omega, hm2⟩
+                                    | exact ⟨tm2, htm2_len, by rw [hoff_n]; omega,
+                                        by rw [hoff_n]; omega, hm2⟩
+                                · intro _ j mx ⟨tm_c, htmc_len, hj_ge, hj_le, hm_c⟩ ihi
+                                  rw [Blocks.get_here]; dsimp only
+                                  have htmc_v : tm_c.length = 2 * h.max_vars.toNat := by
+                                    rw [htmc_len]; exact hc2.hlen .tarjan_mark (by decide)
                                   sym =>
                                     fsteps_nogrp
                                     · ftactic =>
@@ -1404,50 +1412,113 @@ public theorem kissat_factor_connect_clauses_wp (Γ : Env)
                                         have hj1 : (j + 1).toNat = j.toNat + 1 :=
                                           conn_bv64_add1 (n := off.toNat + cnt.toNat)
                                             hj_lt (by omega)
-                                        refine wp_join_state (ts := [i32]) (α := BitVec 32)
-                                          (fun b => (b, ())) (fun _ mz => mz = m2) ?_ ?_
-                                        · intro _ b mz hmz; subst mz; rw [Blocks.get_here]
-                                          sym => fsteps; ftactic =>
-                                            first
-                                            | exact ihi (j + 1, b) m2
-                                                (by dsimp only; rw [hj1]; omega)
-                                                ⟨by rw [hj1]; omega, by rw [hj1]; omega, rfl⟩
-                                            | (try dsimp only; rw [hj1]; omega)
+                                        refine wp_join0 (fun mz => Inv2i (j + 1) mz) ?_ ?_
+                                        · intro _ mz hm_z
+                                          rw [Blocks.get_here]
+                                          exact ihi (j + 1) mz (by rw [hj1]; omega) hm_z
                                         · intro _ hCont
                                           sym =>
                                             fsteps_nogrp
                                             · ftactic =>
-                                                obtain ⟨hoth_z, hoth_vz⟩ :=
-                                                  conn_loop2_other_bounds hbd rfl hslice
-                                                    hj_ge hj_lt (List.getElem?_eq_getElem hj_stk)
-                                                    (by assumption)
-                                                refine wp_join_state (ts := [i32])
-                                                  (α := BitVec 32) (fun b => (b, ()))
-                                                  (fun _ mz => mz = m2) ?_ ?_
-                                                · intro _ b mz hmz; subst mz; rw [Blocks.get_here]
-                                                  sym => fsteps; ftactic =>
-                                                    first | exact rfl | exact hCont b m2 rfl
-                                                · intro _ hIC
-                                                  sym => fsteps; all_goals ftactic =>
-                                                    first
-                                                    | exact rfl
-                                                    | exact hCont bcnt m2 rfl
-                                                    | exact hIC bcnt m2 rfl
-                                                    | exact hIC (bcnt + 1#32) m2 rfl
-                                            · ftactic =>
-                                                first | exact rfl | exact hCont bcnt m2 rfl
+                                                have hi2_tm : i2.toNat < tm_c.length := by omega
+                                                have hoth_cv : (vs2.watch_stk[j.toNat] &&&
+                                                    0x7FFFFFFF#32).toNat < 2 * h.cur_vars.toNat :=
+                                                  conn_factorWatchSliceOk_bin_lt hslice
+                                                    (j := j.toNat - off.toNat) (by omega)
+                                                    (by rw [Nat.add_sub_cancel' hj_ge]
+                                                        exact List.getElem?_eq_getElem hj_stk) hc
+                                                have hoth_tm : (vs2.watch_stk[j.toNat] &&&
+                                                    0x7FFFFFFF#32).toNat < tm_c.length := by omega
+                                                refine wp_join0 (fun ma =>
+                                                  ∃ tm_a, tm_a.length = vs2.tarjan_mark.length ∧
+                                                    (Eq (h1.At hp) ⋆
+                                                      array (t := i32) h.flags vs2.flags ⋆
+                                                      array (t := i8) h.values vs2.values ⋆
+                                                      array (t := i32) h.watch_vec vs2.watch_vec ⋆
+                                                      array (t := i32) h.watch_stk vs2.watch_stk ⋆
+                                                      array (t := i32) h.tarjan_mark tm_a ⋆ R2) ma)
+                                                  ?_ ?_
+                                                · intro _ ma ⟨tm_a, htma_len, hma⟩
+                                                  rw [Blocks.get_here]
+                                                  sym => fsteps_nogrp; ftactic =>
+                                                    exact ⟨tm_a, htma_len, by rw [hj1]; omega,
+                                                      by rw [hj1]; omega, hma⟩
+                                                · intro _ hIa
+                                                  sym =>
+                                                    fsteps_nogrp
+                                                    · ftactic =>
+                                                        refine wp_join0 (fun mb =>
+                                                          ∃ tm_b, tm_b.length =
+                                                              vs2.tarjan_mark.length ∧
+                                                            (Eq (h1.At hp) ⋆
+                                                              array (t := i32) h.flags vs2.flags ⋆
+                                                              array (t := i8) h.values vs2.values ⋆
+                                                              array (t := i32) h.watch_vec
+                                                                vs2.watch_vec ⋆
+                                                              array (t := i32) h.watch_stk
+                                                                vs2.watch_stk ⋆
+                                                              array (t := i32) h.tarjan_mark tm_b ⋆
+                                                              R2) mb) ?_ ?_
+                                                        · intro _ mb ⟨tm_b, htmb_len, hmb⟩
+                                                          rw [Blocks.get_here]
+                                                          have htmb_v :
+                                                              tm_b.length = 2 * h.max_vars.toNat :=
+                                                            by
+                                                              rw [htmb_len]
+                                                              exact hc2.hlen .tarjan_mark
+                                                                (by decide)
+                                                          have hoth_b : (vs2.watch_stk[j.toNat] &&&
+                                                              0x7FFFFFFF#32).toNat < tm_b.length :=
+                                                            by omega
+                                                          refine wp_join0 (fun mc =>
+                                                            ∃ tm_d, tm_d.length =
+                                                                vs2.tarjan_mark.length ∧
+                                                              (Eq (h1.At hp) ⋆
+                                                                array (t := i32) h.flags vs2.flags ⋆
+                                                                array (t := i8) h.values
+                                                                  vs2.values ⋆
+                                                                array (t := i32) h.watch_vec
+                                                                  vs2.watch_vec ⋆
+                                                                array (t := i32) h.watch_stk
+                                                                  vs2.watch_stk ⋆
+                                                                array (t := i32) h.tarjan_mark
+                                                                  tm_d ⋆ R2) mc) ?_ ?_
+                                                          · intro _ mc ⟨tm_d, htmd_len, hmd⟩
+                                                            rw [Blocks.get_here]
+                                                            sym => fsteps_nogrp; ftactic =>
+                                                              exact ⟨tm_d, htmd_len, hmd⟩
+                                                          · intro _ hIb
+                                                            sym =>
+                                                              fsteps_nogrp
+                                                              · ftactic =>
+                                                                  rename_i pk1 hpk1 lpk1 hm1
+                                                                  rw [hpk1] at hm1
+                                                                  exact ⟨tm_b.set _ _,
+                                                                    by simp [htmb_len],
+                                                                    by simpa only [sep_assoc] using
+                                                                      hm1⟩
+                                                              · ftactic =>
+                                                                  exact ⟨tm_b, htmb_len, hmb⟩
+                                                        · intro _ hIc
+                                                          sym =>
+                                                            fsteps_nogrp
+                                                            · ftactic =>
+                                                                rename_i pk1 hpk1 lpk1 hm1
+                                                                rw [hpk1] at hm1
+                                                                exact ⟨tm_c.set i2.toNat _,
+                                                                  by simp [htmc_len],
+                                                                  by simpa only [sep_assoc] using
+                                                                    hm1⟩
+                                                            · ftactic =>
+                                                                exact ⟨tm_c, htmc_len, hm_c⟩
+                                                    all_goals ftactic =>
+                                                      exact ⟨tm_c, htmc_len, hm_c⟩
+                                            all_goals ftactic =>
+                                              exact ⟨tm_c, htmc_len, by rw [hj1]; omega,
+                                                by rw [hj1]; omega, hm_c⟩
                                     · ftactic =>
-                                        have hi2_tm : i2.toNat < tm2.length := by omega
-                                        sym => fsteps; ftactic =>
-                                          rename_i m_tm pk_tm pk_htm lpk_tm hm_tm
-                                          rw [pk_htm] at hm_tm
-                                          first
-                                          | exact hJs1 () _ ⟨tm2.set i2.toNat bcnt,
-                                              by simp [htm2_len], by rw [hi2_1]; omega,
-                                              by simpa only [sep_assoc] using hm_tm⟩
-                                          | exact ⟨tm2.set i2.toNat bcnt, by simp [htm2_len],
-                                              by rw [hi2_1]; omega,
-                                              by simpa only [sep_assoc] using hm_tm⟩
+                                        exact hJs1 () mx
+                                          ⟨tm_c, htmc_len, by rw [hi2_1]; omega, hm_c⟩
                             all_goals ftactic =>
                               first
                               | exact hJs1 () m2 ⟨tm2, htm2_len, by rw [hi2_1]; omega, hm2⟩

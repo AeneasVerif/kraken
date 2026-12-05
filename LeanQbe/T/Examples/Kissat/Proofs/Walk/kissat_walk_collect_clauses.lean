@@ -52,15 +52,23 @@ public theorem kissat_walk_collect_clauses_wp (Γ : Env)
   have hws_len : vs.watch_stk.length = h.wcap.toNat := hlen .watch_stk (by decide)
   have har_len : vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)
   have hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat := hlen .scratch_buf (by decide)
+  have h_agn_eq : (h.set_arena_garbage h.arena_garbage).set_num_irred h.num_irred = h := by
+    cases h; rfl
   simp only [walkCollectArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
   sym =>
     fsteps_nogrp
     · ftactic =>
-        refine hQ vs.scratch_buf 0#64 m rfl ?_
+        refine hQ h.arena_garbage h.num_irred vs.arena vs.scratch_buf 0#64 m rfl rfl rfl
+          arenaRefsGarbPerm_refl (fun _ hh => hh) (fun _ hw => hw) (fun hn => hn) (fun hs => hs)
+          ?_
+        rw [h_agn_eq]
         simp only [walkCollectArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, ArrVals.set]
         exact hm
     · ftactic =>
-        refine hQ vs.scratch_buf 0#64 m rfl ?_
+        refine hQ h.arena_garbage h.num_irred vs.arena vs.scratch_buf 0#64 m rfl rfl rfl
+          arenaRefsGarbPerm_refl (fun _ hh => hh) (fun _ hw => hw) (fun hn => hn) (fun hs => hs)
+          ?_
+        rw [h_agn_eq]
         simp only [walkCollectArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, ArrVals.set]
         exact hm
     · ftactic =>
@@ -76,24 +84,30 @@ public theorem kissat_walk_collect_clauses_wp (Γ : Env)
           (Inv := fun (ncl, tot, full, lit0, ()) mL =>
             ∃ scrL, scrL.length = vs.scratch_buf.length ∧
               lit0.toNat ≤ 2 * h.cur_vars.toNat ∧
-              CollectFit h ncl tot full ∧ CollectMem h hp vs R scrL mL)
+              CollectFit h ncl tot full ∧
+              CollectMem h hp vs R h.arena_garbage h.num_irred vs.arena scrL mL)
           (μ := fun (_, _, full, lit0, ()) _ =>
             (if full then 0 else 1) + (2 * h.cur_vars.toNat - lit0.toNat))
           (fun _ _ => by
             sym =>
               fsteps_nogrp
               ftactic =>
-                exact ⟨vs.scratch_buf, rfl, Nat.zero_le _,
-                  fun _ => ⟨by simp, by simp, by simp; omega⟩, by framecalc using hm⟩)
+                refine ⟨vs.scratch_buf, rfl, Nat.zero_le _,
+                  fun _ => ⟨by simp, by simp, by simp; omega⟩, ?_⟩
+                rw [h_agn_eq]; exact by framecalc using hm)
           (fun _ ⟨ncl, tot, full, lit0, ⟨⟩⟩ mL ⟨scrL, hscrL, hlit_le, hok, hmL⟩ ih => by
             rw [Blocks.get_here]
             refine wp_join0
               (fun mE => ∃ scrE, scrE.length = vs.scratch_buf.length ∧
-                CollectFit h ncl tot full ∧ CollectMem h hp vs R scrE mE)
+                CollectFit h ncl tot full ∧
+                CollectMem h hp vs R h.arena_garbage h.num_irred vs.arena scrE mE)
               (fun _ mE ⟨scrE, hscrE, hokE, hmE⟩ => by
                 clear hm hlit_le ih hmL hscrL scrL
-                exact collect_arena_loop_wp Γ hArenaNext hQ hac hsc hal_le hcv_le
-                  hvals_len har_len hscr_len h2cv hscrE hokE hmE)
+                refine collect_arena_loop_wp Γ hArenaNext ?_ hac hsc hal_le hcv_le
+                  hvals_len har_len hscr_len h2cv hscrE hokE hmE
+                intro ag' ni' ar' scr' r m' _h' har' hscr' hpres hm'
+                exact hQ ag' ni' ar' scr' r m' har' hscr' hpres.refs_eq hpres.perm
+                  hpres.clauses (fun F_cur => hpres.watches F_cur _ _ _) hpres.nodup hpres.srch hm')
               (fun _ _ => by
                 sym =>
                   fsteps_nogrp
@@ -111,7 +125,8 @@ public theorem kissat_walk_collect_clauses_wp (Γ : Env)
                       refine wp_join_group
                         (fun (ncl', tot', full', ()) mN =>
                           ∃ scrN, scrN.length = vs.scratch_buf.length ∧
-                            CollectFit h ncl' tot' full' ∧ CollectMem h hp vs R scrN mN)
+                            CollectFit h ncl' tot' full' ∧
+                            CollectMem h hp vs R h.arena_garbage h.num_irred vs.arena scrN mN)
                         (fun _ ⟨ncl', tot', full', ⟨⟩⟩ mN ⟨scrN, hscrN, hokN, hmN⟩ => by
                           sym =>
                             fsteps_nogrp
@@ -137,7 +152,8 @@ public theorem kissat_walk_collect_clauses_wp (Γ : Env)
                                       (fun (ncl1, tot1, full1, ()) m1 =>
                                         ∃ scr1, scr1.length = vs.scratch_buf.length ∧
                                           CollectFit h ncl1 tot1 full1 ∧
-                                            CollectMem h hp vs R scr1 m1)
+                                          CollectMem h hp vs R h.arena_garbage h.num_irred
+                                            vs.arena scr1 m1)
                                       (fun _ ⟨ncl1, tot1, full1, ⟨⟩⟩ m1 h1 => by
                                         sym => fsteps_nogrp; ftactic => exact h1)
                                       (fun _ hJs1 => by

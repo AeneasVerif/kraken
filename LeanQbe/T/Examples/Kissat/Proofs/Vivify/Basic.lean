@@ -1157,4 +1157,41 @@ public theorem viv_denseWatchLargeOk_of_abs_upd {h : FullHdr} {vs vs' : ArrVals}
   rw [hs3, hs4]
   exact p3 hoom hng0
 
+public theorem viv_frameDecOk_of_curLevel_zero {h : FullHdr} {vs : ArrVals}
+    (hcl : h.cur_level = 0#64) : VivFrameDecOk h vs := fun L h1 hL => by
+  rw [hcl] at hL; simp at hL; omega
+
+public theorem viv_frameDecOk_congr {h h' : FullHdr} {vs vs' : ArrVals}
+    (hfd : VivFrameDecOk h vs) (hcl : h'.cur_level.toNat ≤ h.cur_level.toNat)
+    (hcv : h'.cur_vars = h.cur_vars) (hfd_eq : vs'.frame_dec = vs.frame_dec)
+    (hvl : vs'.values = vs.values) (hlv : vs'.level = vs.level)
+    (hrs : vs'.reason = vs.reason) : VivFrameDecOk h' vs' := fun L h1 hL => by
+  rw [hfd_eq, hcv, hvl, hlv, hrs]
+  exact hfd L h1 (Nat.le_trans hL hcl)
+
+public theorem viv_frameDecOk_of_backtrack {h h' : FullHdr} {vs vs' : ArrVals}
+    {target_lvl : BitVec 64}
+    (hfd : VivFrameDecOk h vs) (hcv : h'.cur_vars = h.cur_vars)
+    (hcl : h'.cur_level = target_lvl) (htl : target_lvl.toNat < h.cur_level.toNat)
+    (hfd_eq : vs'.frame_dec = vs.frame_dec)
+    (hbti : BacktrackTrailInv h vs.values vs.level vs.trail vs.trail_pos vs.frame_trail)
+    (hbt : BacktrackPost h vs.values vs.phases_target vs.phases_best vs.level vs.reason
+      vs.trail vs.trail_pos vs.frame_trail vs.heap vs.pos target_lvl h'.heap_len
+      h'.unassigned h'.q_search_idx h'.q_search_stamp h'.trail_end h'.propagated
+      vs'.values vs'.phases_target vs'.phases_best vs'.level vs'.reason vs'.trail
+      vs'.trail_pos vs'.heap vs'.pos) :
+    VivFrameDecOk h' vs' := fun L h1 hL => by
+  have hL_le_tl : L ≤ target_lvl.toNat := by rwa [hcl] at hL
+  have ⟨hdl_lt, hval, hlvl, hrsn⟩ := hfd L h1 (by omega)
+  have hdl_v : (vs.frame_dec[L]?.getD 0#32).toNat / 2 < h.cur_vars.toNat := by omega
+  have ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hlvl_p, hrsn_p, hti⟩ := hbt
+  have ⟨_, _, _, hval_p, _, _⟩ := hti hbti
+  have hle_tl : (vs.level[(vs.frame_dec[L]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
+      target_lvl.toNat := by omega
+  rw [hfd_eq, hcv]
+  refine ⟨hdl_lt, ?_, ?_, ?_⟩
+  · rw [hval_p _ hdl_lt, ite_eq_left hle_tl]; exact hval
+  · rw [hlvl_p _ hdl_v hle_tl]; exact hlvl
+  · rw [hrsn_p _ hdl_v hle_tl]; exact hrsn
+
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

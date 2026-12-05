@@ -57,12 +57,12 @@ level-0 simplification (satisfied drop, unit via `assign_unit`, binary via
         h'.extend_len = h.extend_len →
         (r = 0#64 → h'.oom = h.oom) →
         (r = 2#64 → h'.oom ≠ 0#64) →
-        (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
         (BinOnlyWatchesInv F_cur h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk →
           BinOnlyWatchesInv F_cur h'.cur_vars.toNat h'.wlen.toNat vs'.watch_vec vs'.watch_stk) →
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
         (∀ a, a ∉ vivSimplifyArrs → vs' a = vs a) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
         (r = 0#64 →

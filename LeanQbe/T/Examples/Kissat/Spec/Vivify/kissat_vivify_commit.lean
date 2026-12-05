@@ -57,6 +57,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Tiers
         DenseHdrBounds h' →
         ArrLensOk h' vivCommitArrs vs' →
         CoreWitnessInv F0 F_cur h' vs' →
+        (VivFrameDecOk h vs → VivFrameDecOk h' vs') →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         h'.dense_mode = 0#64 →
         h'.cur_vars = h.cur_vars →
@@ -71,6 +72,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Tiers
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
         (∀ a, a ∉ vivCommitArrs → vs' a = vs a) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' vivCommitArrs vs' ⋆ R) m' →

@@ -6,14 +6,18 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
+public import LeanQbe.T.Examples.Kissat.Spec.Collect
 public import LeanQbe.T.Examples.Kissat.Spec.Decide
-public import LeanQbe.T.Examples.Kissat.Spec.Dense
 public import LeanQbe.T.Examples.Kissat.Spec.Float64
 public import LeanQbe.T.Examples.Kissat.Spec.Forward
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Spec.Walk
 public import LeanQbe.T.Examples.Kissat.Src.Walk
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Proofs.Walk.kissat_walk_enter_dense
 import LeanQbe.T.Examples.Kissat.Proofs.Walk.kissat_walk_fit_cbval
 import LeanQbe.T.Examples.Kissat.Proofs.Walk.kissat_walk_effort
 import LeanQbe.T.Examples.Kissat.Proofs.Walk.kissat_walk_init_values
@@ -31,7 +35,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Walk.kissat_rephase
 /-!
 # Canonical Upward-Only Certificate Hub for `Walk` (`Proofs.Walk`)
 
-Assembles `SegCert deps Src.Walk.fns Spec.Walk.specs` from all `13` per-function FrameCalc WP
+Assembles `SegCert deps Src.Walk.fns Spec.Walk.specs` from all `14` per-function FrameCalc WP
 proofs under `LeanQbe.T.Examples.Kissat.Proofs.Walk.*` (`0` `Proof.*` imports, `0` `FullMem`,
 `0` `public section`, `set_option framecalc.check true`).
 -/
@@ -44,10 +48,13 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Walk
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack
+open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Spec.Decide
-open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Spec.Forward
+open LeanQbe.T.Examples.Kissat.Spec.PropSearch
+open LeanQbe.T.Examples.Kissat.Spec.Tiers
+open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Walk
 open LeanQbe.T.Examples.Kissat.Src.Walk
 
@@ -55,11 +62,12 @@ open LeanQbe.T.Examples.Kissat.Src.Walk
 
 /-- Canonical upstream specification table covering all external callees of `Src.Walk.fns`. -/
 @[expose] public def deps : List SpecEntry :=
-  Spec.Arena.specs ++ Spec.Backtrack.specs ++ Spec.Decide.specs ++
-    Spec.Dense.specs ++ Spec.Float64.specs ++ Spec.Forward.specs ++
+  Spec.Arena.specs ++ Spec.Backtrack.specs ++ Spec.Collect.specs ++
+    Spec.Decide.specs ++ Spec.Float64.specs ++ Spec.Forward.specs ++
+    Spec.PropSearch.specs ++ Spec.Tiers.specs ++ Spec.Watch.specs ++
     [⟨"kissat_propagate_beyond_conflicts", [i64], [i64], walkPropBeyondSpec, true⟩]
 
-public theorem specs_length : Spec.Walk.specs.length = 13 := rfl
+public theorem specs_length : Spec.Walk.specs.length = 14 := rfl
 
 public theorem specs_sigs :
     Spec.Walk.specs.map SpecEntry.sig = Src.Walk.fns.map Fn.sig := rfl
@@ -71,7 +79,9 @@ public theorem specs_noExit : Spec.Walk.specs.all SpecEntry.noExit = true := rfl
 public theorem specs_xfree : ∀ e ∈ Spec.Walk.specs, Spec.XFree e.spec := by
   intro e he
   simp only [Spec.Walk.specs, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl
+  · exact walkEnterDenseSpec_xfree
   · exact walkFitCbvalSpec_xfree
   · exact walkEffortSpec_xfree
   · exact walkInitValuesSpec_xfree
@@ -87,6 +97,12 @@ public theorem specs_xfree : ∀ e ∈ Spec.Walk.specs, Spec.XFree e.spec := by
   · exact rephaseSpec_xfree
 
 /-! ## 2. Canonical Table `Γ.Has` Projections -/
+
+public theorem has_walk_enter_dense {Γ : Env} (h : Γ.Sat Spec.Walk.specs) :
+    Γ.Has "kissat_walk_enter_dense" walkEnterDenseSpec :=
+  Env.Sat.has h
+    (e := ⟨"kissat_walk_enter_dense", [i64], [], walkEnterDenseSpec, true⟩)
+    (by simp [Spec.Walk.specs]) walkEnterDenseSpec_xfree
 
 public theorem has_walk_fit_cbval {Γ : Env} (h : Γ.Sat Spec.Walk.specs) :
     Γ.Has "kissat_walk_fit_cbval" walkFitCbvalSpec :=
@@ -166,25 +182,20 @@ public theorem has_rephase {Γ : Env} (h : Γ.Sat Spec.Walk.specs) :
     (e := ⟨"kissat_rephase", [i64], [], rephaseSpec, true⟩)
     (by simp [Spec.Walk.specs]) rephaseSpec_xfree
 
-/-! ## 3. Canonical `13`-Function `SegCert` Assembly -/
+/-! ## 3. Canonical `14`-Function `SegCert` Assembly -/
 
-/-- Upward-only `SegCert` covering all `13` functions in `Src.Walk.fns`. -/
+/-- Upward-only `SegCert` covering all `14` functions in `Src.Walk.fns`. -/
 public theorem cert : SegCert deps Src.Walk.fns Spec.Walk.specs := by
   intro Γ hDeps hOwn
-  have hAr : Γ.Sat Spec.Arena.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]
-    exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl he))))))
-  have hBk : Γ.Sat Spec.Backtrack.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]
-    exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inr he))))))
-  have hDec : Γ.Sat Spec.Decide.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr he)))))
-  have hDen : Γ.Sat Spec.Dense.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inr he))))
-  have hFl : Γ.Sat Spec.Float64.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inr he)))
-  have hFwd : Γ.Sat Spec.Forward.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inr he))
+  have hAr : Γ.Sat Spec.Arena.specs := fun e he => hDeps e (by simp [deps, he])
+  have hBk : Γ.Sat Spec.Backtrack.specs := fun e he => hDeps e (by simp [deps, he])
+  have hColMod : Γ.Sat Spec.Collect.specs := fun e he => hDeps e (by simp [deps, he])
+  have hDec : Γ.Sat Spec.Decide.specs := fun e he => hDeps e (by simp [deps, he])
+  have hFl : Γ.Sat Spec.Float64.specs := fun e he => hDeps e (by simp [deps, he])
+  have hFwd : Γ.Sat Spec.Forward.specs := fun e he => hDeps e (by simp [deps, he])
+  have hPS : Γ.Sat Spec.PropSearch.specs := fun e he => hDeps e (by simp [deps, he])
+  have hTi : Γ.Sat Spec.Tiers.specs := fun e he => hDeps e (by simp [deps, he])
+  have hWa : Γ.Sat Spec.Watch.specs := fun e he => hDeps e (by simp [deps, he])
   have hProp : Γ.Has "kissat_propagate_beyond_conflicts" walkPropBeyondSpec :=
     Env.Sat.has hDeps
       (e := ⟨"kissat_propagate_beyond_conflicts", [i64], [i64], walkPropBeyondSpec, true⟩)
@@ -203,15 +214,20 @@ public theorem cert : SegCert deps Src.Walk.fns Spec.Walk.specs := by
   have hBtWarm := backtrackArrSetSpec_of_spec walkWarmupArrs_nodup walkBacktrackArrs_sub_warmup
     hBtRaw
   have hBtReph := backtrackArrSetSpec_of_spec walkArrs_nodup walkBacktrackArrs_sub_walk hBtRaw
+  have hFlushBin : Γ.Has "kissat_flush_binary_watches" Spec.Collect.flushBinaryWatchesSpec :=
+    Env.Sat.has hColMod
+      (e := ⟨"kissat_flush_binary_watches", [i64], [],
+        Spec.Collect.flushBinaryWatchesSpec, true⟩)
+      (by simp [Spec.Collect.specs]) flushBinaryWatchesSpec_xfree
+  have hWlRaw : Γ.Has "kissat_watch_large_clauses" watchLargeClausesSpec :=
+    Env.Sat.has hColMod
+      (e := ⟨"kissat_watch_large_clauses", [i64], [], watchLargeClausesSpec, true⟩)
+      (by simp [Spec.Collect.specs]) watchLargeClausesSpec_xfree
+  have hWl := watchLargeWalkRunSpec_of_spec hWlRaw
   have hNdv : Γ.Has "kissat_next_decision_variable" nextDecVarSpec :=
     Env.Sat.has hDec
       (e := ⟨"kissat_next_decision_variable", [i64], [i64], nextDecVarSpec, true⟩)
       (by simp [Spec.Decide.specs]) nextDecVarSpec_xfree
-  have hWlRaw : Γ.Has "kissat_watch_large_clauses" watchLargeClausesSpec :=
-    Env.Sat.has hDen
-      (e := ⟨"kissat_watch_large_clauses", [i64], [], watchLargeClausesSpec, true⟩)
-      (by simp [Spec.Dense.specs]) watchLargeClausesSpec_xfree
-  have hWl := watchLargeWalkRunSpec_of_spec hWlRaw
   have hAdd : Γ.Has "f64u_add" f64uAddSpec :=
     Env.Sat.has hFl (e := ⟨"f64u_add", [i64, i64], [i64], f64uAddSpec, true⟩)
       (by simp [Spec.Float64.specs]) f64uAddSpec_xfree
@@ -233,11 +249,19 @@ public theorem cert : SegCert deps Src.Walk.fns Spec.Walk.specs := by
   have hNlog : Γ.Has "kissat_nlogpown" kissatNlogpownSpec :=
     Env.Sat.has hFl (e := ⟨"kissat_nlogpown", [i64, i64], [i64], kissatNlogpownSpec, true⟩)
       (by simp [Spec.Float64.specs]) kissatNlogpownSpec_xfree
-  have hRtRaw : Γ.Has "kissat_forward_dense_roundtrip" forwardDenseRoundtripSpec :=
+  have hFwdFlush : Γ.Has "kissat_forward_flush_large" forwardFlushLargeSpec :=
     Env.Sat.has hFwd
-      (e := ⟨"kissat_forward_dense_roundtrip", [i64], [], forwardDenseRoundtripSpec, true⟩)
-      (by simp [Spec.Forward.specs]) forwardDenseRoundtripSpec_xfree
-  have hRt := roundtripWalkRunSpec_of_spec hRtRaw
+      (e := ⟨"kissat_forward_flush_large", [i64], [], forwardFlushLargeSpec, true⟩)
+      (by simp [Spec.Forward.specs]) forwardFlushLargeSpec_xfree
+  have hSpRaw := Spec.PropSearch.has_kissat_search_propagate hPS
+  have hSp := searchPropagateWalkRunSpec_of_spec hSpRaw
+  have hWm := Spec.Tiers.has_kissat_get_watermark hTi
+  have hPush : Γ.Has "kissat_push_watch" Spec.Watch.pushWatchSpec :=
+    Env.Sat.has hWa
+      (e := ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool],
+        Spec.Watch.pushWatchSpec, true⟩)
+      (by simp [Spec.Watch.specs]) pushWatchSpec_xfree
+  have hEd := has_walk_enter_dense hOwn
   have hEffort := has_walk_effort hOwn
   have hInit := has_walk_init_values hOwn
   have hCol := has_walk_collect_clauses hOwn
@@ -251,9 +275,10 @@ public theorem cert : SegCert deps Src.Walk.fns Spec.Walk.specs := by
   have hWarm := has_warmup hOwn
   have hWalk := has_walk hOwn
   simp only [Src.Walk.fns, Spec.Walk.specs]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_walk_enter_dense_wp Γ hFwdFlush hFlushBin hPush⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_walk_fit_cbval_wp Γ hAdd hSub hMul hDiv hFrom⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_walk_effort_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_walk_effort_wp Γ hWm⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_walk_init_values_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_walk_collect_clauses_wp Γ hNext⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_walk_connect_occurrences_wp Γ⟩
@@ -262,7 +287,7 @@ public theorem cert : SegCert deps Src.Walk.fns Spec.Walk.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_walk_flip_literal_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_walk_save_minimum_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_walk_run_wp Γ hRt hWl hInit hCol hCb hConn hEffort hPick hFlip hSave⟩
+      kissat_walk_run_wp Γ hEd hWl hSp hInit hCol hCb hConn hEffort hPick hFlip hSave⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_warmup_wp hNdv hAssignWarm hProp hBtWarm⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_walk_wp hWarm hRun⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_rephase_wp hBtReph hWalk hNlog hMul hTo⟩

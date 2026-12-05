@@ -502,21 +502,22 @@ public theorem tryLit_witnessInv_congr_ws {F0 : CNF Nat} {F_cur : List (List Nat
     (hws : vs'.watch_stk = vs.watch_stk) (htr : vs'.trail = vs.trail)
     (hvl : vs'.values = vs.values) (hlv : vs'.level = vs.level)
     (htp : vs'.trail_pos = vs.trail_pos) (hrs : vs'.reason = vs.reason) :
-    FactorWitnessInv F0 F_cur h' vs' := by
-  rcases hw with ⟨_, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14⟩
-  exact ⟨hcl, by simpa [hcv] using h1, by simpa [hi] using h2,
-    by simpa [hcv, ha, har] using h3,
-    by simpa [hcv, ha, hwl, har, hwv, hws] using h4,
-    by simpa [hcv, hte, htr] using h5,
-    by simpa [hte, htr] using h6,
-    by simpa [hcv, hvl] using h7,
-    by simpa [hcv, hte, htr, hvl] using h8,
-    by simpa [hcv, hte, htr, hvl] using h9,
-    by simpa [hte, htr, hlv] using h10,
-    by simpa [hte, htr] using h11,
-    by simpa [hte, htr, htp] using h12,
-    by simpa [hte, htr, hrs] using h13,
-    by simpa [ha, har] using h14⟩
+    FactorWitnessInv F0 F_cur h' vs' :=
+  { cur_level_zero := hcl
+    ext_sound := by simpa [hcv] using hw.ext_sound
+    inconsistent_sound := by simpa [hi] using hw.inconsistent_sound
+    arena := by simpa [hcv, ha, har] using hw.arena
+    watches := by simpa [hcv, ha, hwl, har, hwv, hws] using hw.watches
+    trail_lits_lt := by simpa [hcv, hte, htr] using hw.trail_lits_lt
+    trail_vars_nodup := by simpa [hte, htr] using hw.trail_vars_nodup
+    vals_domain := by simpa [hcv, hvl] using hw.vals_domain
+    vals_neg_iff := by simpa [hcv, hvl] using hw.vals_neg_iff
+    trail_vals_true := by simpa [hte, htr, hvl] using hw.trail_vals_true
+    vals_lvl_zero := by simpa [hcv, hvl, hlv] using hw.vals_lvl_zero
+    vals_level0_sound := by simpa [hcv, hvl] using hw.vals_level0_sound
+    trail_pos_inv := by simpa [hte, htr, htp] using hw.trail_pos_inv
+    vals_level0_rsn_none := by simpa [hcv, hvl, hrs] using hw.vals_level0_rsn_none
+    srch_ok := by simpa [ha, har] using hw.srch_ok }
 
 public theorem tryLit_bvaCommittedOk_congr {h h' : FullHdr} {vs vs' : ArrVals} {bk : Nat}
     (hsc : h'.scratch_cap = h.scratch_cap) (hrs : h'.res_sz = h.res_sz)
@@ -1253,5 +1254,285 @@ public theorem tryLit_bvaMatrix_shrink {F_cur : List (List Nat)} {h : FullHdr}
   rcases hm with ⟨h0, h1, h2, h3, h4, hfor⟩
   refine ⟨⟨h0, by omega, by omega, h3, h4, fun r hr => hfor r (by omega)⟩, ?_⟩
   exact ⟨fun r hr hpos => hl.1 r (by omega) hpos, fun r r' hrr hr' => hl.2 r r' hrr (by omega)⟩
+
+/-! ## 5. Pre-Filter Marking, Zeroing & Scan `PH_BVA_Q` Clear Preservation -/
+
+public theorem tryLitCountedInv_to_filter_pre_mark {h : FullHdr} {vs : ArrVals} {step : Nat}
+    {best_lit : BitVec 32} (hb : FactorHdrBounds h)
+    (hll : vs.lit_mark.length = 2 * h.max_vars.toNat)
+    (hbest : best_lit.toNat < 2 * h.cur_vars.toNat)
+    (hc : TryLitCountedInv h vs step) :
+    let lm1 := vs.lit_mark.set best_lit.toNat 1#8
+    (∀ l < 2 * h.max_vars.toNat, (lm1[l]?.getD 0#8 &&& 2#8) = 0#8) ∧
+    (∀ r < step, (lm1[(vs.scratch_buf[r]?.getD 0#32).toNat]?.getD 0#8 &&& 1#8) ≠ 0#8) := by
+  have hle : h.cur_vars.toNat ≤ h.max_vars.toNat := tryLit_hdr_cur_le_max hb
+  have hblt : best_lit.toNat < vs.lit_mark.length := by omega
+  intro lm1
+  have hlm_self : lm1[best_lit.toNat]? = some 1#8 := List.getElem?_set_self hblt
+  refine ⟨?_, ?_⟩
+  · intro l hl
+    by_cases hlb : l = best_lit.toNat
+    · subst hlb; rw [hlm_self]; decide
+    · have hget : lm1[l]? = vs.lit_mark[l]? := List.getElem?_set_ne (Ne.symm hlb)
+      rw [hget]
+      rcases hc.2 l hl with h0 | ⟨h1, _⟩
+      · simp [h0]
+      · simp [h1]
+  · intro r hr
+    by_cases heq : (vs.scratch_buf[r]?.getD 0#32).toNat = best_lit.toNat
+    · rw [heq, hlm_self]; decide
+    · have hget : lm1[(vs.scratch_buf[r]?.getD 0#32).toNat]? =
+          vs.lit_mark[(vs.scratch_buf[r]?.getD 0#32).toNat]? :=
+        List.getElem?_set_ne (Ne.symm heq)
+      rw [hget, (hc.1 r hr).2]
+      decide
+
+public theorem tryLitClearInv_set_zero {h : FullHdr} {vs : ArrVals} {step : Nat}
+    {best_lit : BitVec 32} (hb : FactorHdrBounds h)
+    (hll : vs.lit_mark.length = 2 * h.max_vars.toNat)
+    (hbest : best_lit.toNat < 2 * h.cur_vars.toNat)
+    (hc : TryLitCountedInv h vs step) :
+    TryLitClearInv h
+      (vs.set .lit_mark ((vs.lit_mark.set best_lit.toNat 1#8).set best_lit.toNat 0#8))
+      0 step := by
+  have hle : h.cur_vars.toNat ≤ h.max_vars.toNat := tryLit_hdr_cur_le_max hb
+  have hblt : best_lit.toNat < (vs.lit_mark.set best_lit.toNat 1#8).length := by
+    rw [List.length_set]; omega
+  refine ⟨fun r hr => by dsimp only [ArrVals.set]; have := (hc.1 r hr).1; omega, ?_⟩
+  intro l hl hne
+  dsimp only [ArrVals.set] at hne
+  by_cases hlb : l = best_lit.toNat
+  · subst hlb
+    have hs : ((vs.lit_mark.set best_lit.toNat 1#8).set best_lit.toNat 0#8)[best_lit.toNat]? =
+        some 0#8 := List.getElem?_set_self hblt
+    rw [hs] at hne
+    exact absurd rfl hne
+  · have hget : ((vs.lit_mark.set best_lit.toNat 1#8).set best_lit.toNat 0#8)[l]? =
+        vs.lit_mark[l]? := by
+      rw [List.getElem?_set_ne (Ne.symm hlb), List.getElem?_set_ne (Ne.symm hlb)]
+    rw [hget] at hne
+    rcases hc.2 l hl with h0 | ⟨_, r, hr, hreq⟩
+    · exact absurd h0 hne
+    · exact ⟨r, Nat.zero_le r, hr, hreq⟩
+
+private theorem tryLit_bv32_clr_bvaq_garb (x : BitVec 32) :
+    ((x &&& ~~~0x02000000#32) &&& 0x00080000#32) = (x &&& 0x00080000#32) := by
+  rw [BitVec.and_assoc,
+    show (~~~0x02000000#32 &&& 0x00080000#32) = 0x00080000#32 from rfl]
+
+private theorem tryLit_bv32_clr_bvaq_shrk (x : BitVec 32) :
+    ((x &&& ~~~0x02000000#32) &&& 0x00800000#32) = (x &&& 0x00800000#32) := by
+  rw [BitVec.and_assoc,
+    show (~~~0x02000000#32 &&& 0x00800000#32) = 0x00800000#32 from rfl]
+
+private theorem tryLit_arenaScanRefs_disjoint_range {ar : List (BitVec 32)} {alen : Nat} :
+    ∀ {fuel pos r1 r2 : Nat},
+      r1 ∈ arenaScanRefs ar alen pos fuel → r2 ∈ arenaScanRefs ar alen pos fuel →
+      r1 < r2 → arenaNextOff ar alen r1 ≤ r2
+  | 0, _, _, _, hr1, _, _ => by simp [arenaScanRefs] at hr1
+  | fuel + 1, pos, r1, r2, hr1, hr2, hlt => by
+    unfold arenaScanRefs at hr1 hr2
+    by_cases hle : pos + 3 ≤ alen
+    · simp only [hle, ↓reduceIte, List.mem_cons] at hr1 hr2
+      rcases hr1 with rfl | hr1
+      · rcases hr2 with rfl | hr2
+        · omega
+        · exact (arenaScanRefs_mem_bounds hr2).1
+      · rcases hr2 with rfl | hr2
+        · have := (arenaScanRefs_mem_bounds hr1).1
+          have := arenaNextOff_bounds (ar := ar) (alen := alen) (cref := r2) hle
+          omega
+        · exact tryLit_arenaScanRefs_disjoint_range hr1 hr2 hlt
+    · simp [hle] at hr1
+
+private theorem tryLit_arenaSkipShrk_exists_sentinel {ar : List (BitVec 32)} {alen : Nat}
+    (hal_ar : alen ≤ ar.length) :
+    ∀ {p fuel t : Nat}, p ≤ t → t < alen → p + fuel ≥ t + 1 →
+      ar[t]? = some 0xFFFFFFFF#32 →
+      ∃ t0, p ≤ t0 ∧ t0 < arenaSkipShrk ar alen p fuel ∧ ar[t0]? = some 0xFFFFFFFF#32
+  | _, 0, _, _, _, hf, _ => by omega
+  | p, fuel + 1, t, hpt, hta, hf, hsent => by
+    have hpa : p < alen := by omega
+    unfold arenaSkipShrk; simp only [hpa, ↓reduceIte]
+    split
+    · rename_i hne
+      have hp_ne : p ≠ t := by rintro rfl; simp [hsent] at hne
+      obtain ⟨t0, ht01, ht02, ht0s⟩ :=
+        tryLit_arenaSkipShrk_exists_sentinel hal_ar (p := p + 1) (fuel := fuel) (t := t)
+          (by omega) hta (by omega) hsent
+      exact ⟨t0, by omega, ht02, ht0s⟩
+    · rename_i heq
+      have hsent_p : ar[p]? = some 0xFFFFFFFF#32 := by
+        cases hget : ar[p]? with
+        | none => exact absurd (List.getElem?_eq_none_iff.mp hget) (by omega)
+        | some v => simp [hget] at heq; simp [heq]
+      exact ⟨p, Nat.le_refl _, by omega, hsent_p⟩
+
+public theorem tryLit_scan_ar_preserve {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} {step bump : Nat} {ar' : List (BitVec 32)}
+    (hb : FactorHdrBounds h)
+    (hal_arr : vs.arena.length = h.arena_cap.toNat)
+    (har_len : ar'.length = h.arena_cap.toNat)
+    (hw : FactorWitnessInv F0 F_cur h vs)
+    (hnd : ArenaVarsNodup h.arena_len.toNat vs.arena)
+    (hmat : FactorBvaMatrixInv F_cur h vs step bump)
+    (hpt : ∀ i < h.arena_cap.toNat, ar'[i]? = vs.arena[i]? ∨
+      (i ∈ arenaClauseRefs vs.arena h.arena_len.toNat ∧
+        ar'[i]? = some (vs.arena[i]?.getD 0#32 &&& ~~~0x02000000#32))) :
+    (∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
+      r ∈ arenaClauseRefs ar' h.arena_len.toNat) ∧
+    FactorWitnessInv F0 F_cur h (vs.set .arena ar') ∧
+    ArenaVarsNodup h.arena_len.toNat ar' ∧
+    FactorBvaMatrixInv F_cur h (vs.set .arena ar') step bump := by
+  have hal_le := hb.arena_len_le
+  have ha := hw.arena
+  have hgt_eq : ∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat, ∀ i,
+      r < i → i < arenaNextOff vs.arena h.arena_len.toNat r →
+      ar'[i]? = vs.arena[i]? := by
+    intro r hr i hgt hlt
+    have hwf := ha.refs_wf r hr
+    rcases hpt i (by omega) with heq | ⟨hi_ref, _⟩
+    · exact heq
+    · exfalso
+      have := tryLit_arenaScanRefs_disjoint_range hr hi_ref hgt
+      omega
+  have hnxt : ∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
+      arenaNextOff ar' h.arena_len.toNat r = arenaNextOff vs.arena h.arena_len.toNat r := by
+    intro r hr
+    have hwf := ha.refs_wf r hr
+    have h2eq : ar'[r + 2]? = vs.arena[r + 2]? := hgt_eq r hr (r + 2) (by omega) (by omega)
+    have ha0 : ar'[r]? = vs.arena[r]? ∨
+        ar'[r]? = some (vs.arena[r]?.getD 0#32 &&& ~~~0x02000000#32) := by
+      rcases hpt r (by omega) with heq | ⟨_, hset⟩
+      · exact Or.inl heq
+      · exact Or.inr hset
+    have h1 : ¬ (r + 3 > h.arena_len.toNat) := by omega
+    have h2 : ¬ (r + 3 + (vs.arena[r + 2]?.getD 0#32).toNat > h.arena_len.toNat) := by
+      unfold arenaClauseSize at hwf; omega
+    have hsz_eq : (ar'[r + 2]?.getD 0#32).toNat = (vs.arena[r + 2]?.getD 0#32).toNat := by
+      rw [h2eq]
+    unfold arenaNextOff
+    simp only [h1, ↓reduceIte, hsz_eq, h2]
+    by_cases hshrk : (vs.arena[r]?.getD 0#32 &&& 0x00800000#32) = 0#32
+    · rcases ha0 with heq | hset_r
+      · simp [heq, hshrk]
+      · simp only [hset_r, Option.getD_some, tryLit_bv32_clr_bvaq_shrk, hshrk]
+        simp
+    · have hnext_vs :
+          arenaNextOff vs.arena h.arena_len.toNat r =
+            arenaSkipShrk vs.arena h.arena_len.toNat
+              (r + 3 + (vs.arena[r + 2]?.getD 0#32).toNat)
+              (h.arena_len.toNat - (r + 3 + (vs.arena[r + 2]?.getD 0#32).toNat)) := by
+        unfold arenaNextOff
+        simp only [h1, ↓reduceIte, h2, hshrk, ne_eq, not_false_eq_true]
+      have hcongr_shrk := arenaSkipShrk_congr (ar1 := vs.arena) (ar2 := ar')
+        (alen := h.arena_len.toNat) (p := r + 3 + (vs.arena[r + 2]?.getD 0#32).toNat)
+        (fuel := h.arena_len.toNat - (r + 3 + (vs.arena[r + 2]?.getD 0#32).toNat))
+        fun i hi1 hi2 =>
+          hgt_eq r hr i (by unfold arenaClauseSize at hwf; omega) (by rw [hnext_vs]; exact hi2)
+      rcases ha0 with heq | hset_r
+      · simp only [heq, hshrk, ne_eq, not_false_eq_true, ↓reduceIte]
+        exact hcongr_shrk
+      · simp only [hset_r, Option.getD_some, tryLit_bv32_clr_bvaq_shrk, hshrk, ne_eq,
+          not_false_eq_true, ↓reduceIte]
+        exact hcongr_shrk
+  have hrefs : arenaClauseRefs ar' h.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat :=
+    arenaScanRefs_congr hnxt
+  have hsz : ∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
+      arenaClauseSize ar' r = arenaClauseSize vs.arena r := by
+    intro r hr
+    have hwf := ha.refs_wf r hr
+    unfold arenaClauseSize
+    rw [hgt_eq r hr (r + 2) (by omega) (by omega)]
+  have hgarb : ∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
+      arenaClauseGarb ar' r = arenaClauseGarb vs.arena r := by
+    intro r hr
+    have hwf := ha.refs_wf r hr
+    unfold arenaClauseGarb arenaHdr
+    rcases hpt r (by omega) with heq | ⟨_, hset_r⟩
+    · rw [heq]
+    · rw [hset_r, Option.getD_some, tryLit_bv32_clr_bvaq_garb]
+  have hlits : ∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
+      arenaClauseLits ar' r = arenaClauseLits vs.arena r := by
+    intro r hr
+    have hwf := ha.refs_wf r hr
+    exact arenaClauseLits_eq_of_hold (by rw [hal_arr]; omega)
+      (by rw [har_len, hsz r hr]; omega) (hsz r hr)
+      fun j hj => hgt_eq r hr (r + 3 + j) (by omega) (by omega)
+  have ha' : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar' := by
+    refine ⟨ha.len_ok, ?_, ?_, ?_, ?_⟩
+    · intro r hr; rw [hrefs] at hr; rw [hnxt r hr, hsz r hr]; exact ha.refs_wf r hr
+    · intro r hr hsh; rw [hrefs] at hr
+      have hwf := ha.refs_wf r hr
+      have hsh0 : (arenaHdr vs.arena r &&& 0x00800000#32) ≠ 0#32 := by
+        unfold arenaHdr at hsh ⊢
+        rcases hpt r (by omega) with heq | ⟨_, hset_r⟩
+        · rwa [heq] at hsh
+        · rwa [hset_r, Option.getD_some, tryLit_bv32_clr_bvaq_shrk] at hsh
+      obtain ⟨t, ht1, ht2, hts⟩ := ha.shrk_term r hr hsh0
+      have hp_eq : r + 3 + (vs.arena[r + 2]?.getD 0#32).toNat ≤ t := by
+        unfold arenaClauseSize at ht1; exact ht1
+      have hsz_bd : r + 3 + (vs.arena[r + 2]?.getD 0#32).toNat ≤ h.arena_len.toNat := by
+        unfold arenaClauseSize at hwf; omega
+      have hnext_vs :
+          arenaNextOff vs.arena h.arena_len.toNat r =
+            arenaSkipShrk vs.arena h.arena_len.toNat
+              (r + 3 + (vs.arena[r + 2]?.getD 0#32).toNat)
+              (h.arena_len.toNat - (r + 3 + (vs.arena[r + 2]?.getD 0#32).toNat)) := by
+        unfold arenaNextOff
+        have h1 : ¬ (r + 3 > h.arena_len.toNat) := by omega
+        have h2 : ¬ (r + 3 + (vs.arena[r + 2]?.getD 0#32).toNat > h.arena_len.toNat) := by omega
+        have hsh0' : (vs.arena[r]?.getD 0#32 &&& 0x00800000#32) ≠ 0#32 := hsh0
+        simp only [h1, ↓reduceIte, h2, hsh0', ne_eq, not_false_eq_true]
+      obtain ⟨t0, ht0_p, ht0_nxt, ht0_sent⟩ :=
+        tryLit_arenaSkipShrk_exists_sentinel
+          (hal_arr ▸ hal_le : h.arena_len.toNat ≤ vs.arena.length)
+          (p := r + 3 + (vs.arena[r + 2]?.getD 0#32).toNat)
+          (fuel := h.arena_len.toNat - (r + 3 + (vs.arena[r + 2]?.getD 0#32).toNat))
+          hp_eq ht2 (by omega) hts
+      have ht0_gt : r < t0 := by omega
+      have ht0_lt_len : t0 < h.arena_len.toNat := by
+        have := hwf.2.2.2.1; omega
+      exact ⟨t0, by rw [hsz r hr]; unfold arenaClauseSize at hwf ⊢; omega,
+        ht0_lt_len, by rw [hgt_eq r hr t0 ht0_gt (by rw [hnext_vs]; exact ht0_nxt)]; exact ht0_sent⟩
+    · intro r hr hng l hl; rw [hrefs] at hr; rw [hgarb r hr] at hng; rw [hlits r hr] at hl
+      exact ha.lits_lt r hr hng l hl
+    · intro r hr hng; rw [hrefs] at hr; rw [hgarb r hr] at hng; rw [hlits r hr]
+      exact ha.entails r hr hng
+  have hnd' : ArenaVarsNodup h.arena_len.toNat ar' := by
+    intro r hr hng; rw [hrefs] at hr; rw [hgarb r hr] at hng; rw [hlits r hr]
+    exact hnd r hr hng
+  have hsrch' : Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar' h.arena_len.toNat) ar' := by
+    intro r hr hng
+    rw [hrefs] at hr
+    have hwf := ha.refs_wf r hr
+    have hng0 : ((vs.arena[r]?.getD 0#32 &&& 0x00080000#32) != 0#32) = false := by
+      rcases hpt r (by omega) with heq | ⟨_, hset_r⟩
+      · rwa [heq] at hng
+      · rwa [hset_r, Option.getD_some, tryLit_bv32_clr_bvaq_garb] at hng
+    have h0 := hw.srch_ok r hr hng0
+    rw [hgt_eq r hr (r + 1) (by omega) (by omega), hgt_eq r hr (r + 2) (by omega) (by omega)]
+    exact h0
+  have hw' : FactorWitnessInv F0 F_cur h (vs.set .arena ar') :=
+    { cur_level_zero := hw.cur_level_zero
+      ext_sound := hw.ext_sound
+      inconsistent_sound := hw.inconsistent_sound
+      arena := ha'
+      watches := factorWatchesInv_with_refs (fun r hr => hrefs ▸ hr) hw.watches
+      trail_lits_lt := hw.trail_lits_lt
+      trail_vars_nodup := hw.trail_vars_nodup
+      vals_domain := hw.vals_domain
+      vals_neg_iff := hw.vals_neg_iff
+      trail_vals_true := hw.trail_vals_true
+      vals_lvl_zero := hw.vals_lvl_zero
+      vals_level0_sound := hw.vals_level0_sound
+      trail_pos_inv := hw.trail_pos_inv
+      vals_level0_rsn_none := hw.vals_level0_rsn_none
+      srch_ok := hsrch' }
+  have hmat' : FactorBvaMatrixInv F_cur h (vs.set .arena ar') step bump :=
+    factorBvaMatrixInv_mono hmat rfl (Nat.le_refl _) rfl
+      (cnfOfClauses_entails_of_subset (fun _ hc => hc))
+      (fun r hr => ⟨hrefs ▸ hr, hgarb r hr, hsz r hr, hlits r hr⟩)
+  exact ⟨fun r hr => hrefs ▸ hr, hw', hnd', hmat'⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Factor

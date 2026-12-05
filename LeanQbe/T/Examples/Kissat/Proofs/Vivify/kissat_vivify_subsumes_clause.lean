@@ -36,10 +36,11 @@ open LeanQbe.T.Examples.Kissat.Spec.Vivify
 open LeanQbe.T.Examples.Kissat.Src.Vivify
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
-private def VivSubClLitOk (h : FullHdr) (vs : ArrVals) (l : Nat) : Prop :=
+private def VivSubClLitOk (h : FullHdr) (vs : ArrVals) (skip_fixed : Bool) (l : Nat) : Prop :=
   l < 2 * h.cur_vars.toNat ∧
   (vs.lit_mark[l]?.getD 0#8 ≠ 0#8 ∨
-    (vs.values[l]?.getD 0#8 = 0xFF#8 ∧ (vs.level[l / 2]?.getD 0#32).toNat = 0))
+    (skip_fixed = true ∧ vs.values[l]?.getD 0#8 = 0xFF#8 ∧
+      (vs.level[l / 2]?.getD 0#32).toNat = 0))
 
 private theorem viv_subcl_lit_lt {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
     {rcr : BitVec 32} {j : BitVec 32}
@@ -59,21 +60,23 @@ private theorem viv_subcl_lit_lt {F_cur : List (List Nat)} {h : FullHdr} {vs : A
     rw [heq, List.getElem?_eq_getElem hidx, Option.getD_some]
   exact ha.lits_lt rcr.toNat href hng _ hmem
 
-private theorem viv_subcl_step_lm {h : FullHdr} {vs : ArrVals} {sl : BitVec 32}
-    (hsl : sl.toNat < 2 * h.cur_vars.toNat) (hlm : sl.toNat < vs.lit_mark.length)
+private theorem viv_subcl_step_lm {h : FullHdr} {vs : ArrVals} {skip_fixed : Bool}
+    {sl : BitVec 32} (hsl : sl.toNat < 2 * h.cur_vars.toNat)
+    (hlm : sl.toNat < vs.lit_mark.length)
     (h0 : (vs.lit_mark[sl.toNat]'hlm).setWidth 32 ≠ 0#32) :
-    VivSubClLitOk h vs sl.toNat := by
+    VivSubClLitOk h vs skip_fixed sl.toNat := by
   refine ⟨hsl, Or.inl fun heq => h0 ?_⟩
   rw [List.getElem?_eq_getElem hlm, Option.getD_some] at heq
   rw [heq]; rfl
 
-private theorem viv_subcl_step_val {h : FullHdr} {vs : ArrVals} {sl : BitVec 32}
+private theorem viv_subcl_step_val {h : FullHdr} {vs : ArrVals} {skip_fixed : Bool}
+    {sl : BitVec 32} (hsf : skip_fixed = true)
     (hsl : sl.toNat < 2 * h.cur_vars.toNat) (hd : VivValsDomain h.cur_vars.toNat vs.values)
     (hv : sl.toNat < vs.values.length) (hl : (sl >>> 1#32).toNat < vs.level.length)
     (hslt : ((vs.values[sl.toNat]'hv).signExtend 32).slt 0#32 = true)
     (hl0 : vs.level[(sl >>> 1#32).toNat]'hl = 0#32) :
-    VivSubClLitOk h vs sl.toNat := by
-  refine ⟨hsl, Or.inr ⟨?_, ?_⟩⟩
+    VivSubClLitOk h vs skip_fixed sl.toNat := by
+  refine ⟨hsl, Or.inr ⟨hsf, ?_, ?_⟩⟩
   · have hdom := hd sl.toNat hsl
     rw [List.getElem?_eq_getElem hv, Option.getD_some] at hdom ⊢
     exact (bv8_sext32_slt0_iff hdom).mp hslt
@@ -84,7 +87,7 @@ private theorem viv_subcl_step_val {h : FullHdr} {vs : ArrVals} {sl : BitVec 32}
 public theorem kissat_vivify_subsumes_clause_wp (Γ : Env) :
     ∀ a m Q X, vivSubsumesClSpec a m Q X →
       Func.wp Γ kissat_vivify_subsumes_clause_body a m Q X := by
-  rintro ⟨hp, rcr, sz, ⟨⟩⟩ m Q X
+  rintro ⟨hp, rcr, skip_fixed, ⟨⟩⟩ m Q X
     ⟨F_cur, h, vs, R, hmv, hac, hcv, hal, hlen, ha, hdom, href, hng, hm, hQ⟩
   unfold dimacsBound at hmv hac
   have har_len : vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)
@@ -101,62 +104,61 @@ public theorem kissat_vivify_subsumes_clause_wp (Γ : Env) :
   unfold Func.wp kissat_vivify_subsumes_clause_body
   sym =>
     fsteps_nogrp
-    · ftactic => exact fun h => Bool.noConfusion h
-    · ftactic =>
-        refine wp_while_state_pure (ts := [i32]) (α := BitVec 32)
-          (fun j => (j, ())) (fun j => rsz.toNat - j.toNat)
-          (fun j => j.toNat ≤ rsz.toNat ∧
-            ∀ t < j.toNat, VivSubClLitOk h vs
-              (vs.arena[rcr.toNat + 3 + t]?.getD 0#32).toNat) ?_ ?_
-        · intro _ hJ
-          sym =>
-            fsteps_nogrp
-            ftactic => exact ⟨Nat.zero_le _, fun _ ht => by simp at ht⟩
-        · intro _ j ⟨hj_le, hpre⟩ ih
-          rw [Blocks.get_here]; dsimp only
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                have hj_lt : j.toNat < rsz.toNat := by assumption
-                have hj_sz : j.toNat < arenaClauseSize vs.arena rcr.toNat := hrsz_eq ▸ hj_lt
-                have hj1 : (j + 1).toNat = j.toNat + 1 := by
-                  dsimp only [rsz] at hj_lt; rw [hrsz_eq] at hj_lt
-                  grind (instances := 0)
-                have hidx_lt : rcr.toNat + j.toNat + 3 < vs.arena.length := by omega
-                have hsl_lt := viv_subcl_lit_lt ha (by omega) href hng hj_sz hidx_lt
-                let sl := vs.arena[rcr.toNat + j.toNat + 3]'hidx_lt
-                have hsl_lm : sl.toNat < vs.lit_mark.length := by dsimp only [sl]; omega
-                have hsl_v : sl.toNat < vs.values.length := by dsimp only [sl]; omega
-                have hsl_l : (sl >>> 1#32).toNat < vs.level.length := by dsimp only [sl]; grind
-                have hsl_eq : (vs.arena[rcr.toNat + 3 + j.toNat]?.getD 0#32).toNat = sl.toNat := by
-                  dsimp only [sl]
-                  have heq : rcr.toNat + 3 + j.toNat = rcr.toNat + j.toNat + 3 := by omega
-                  rw [heq, List.getElem?_eq_getElem hidx_lt, Option.getD_some]
-                sym =>
-                  fsteps
-                  all_goals ftactic =>
-                    first
-                    | exact fun h => Bool.noConfusion h
-                    | (rw [hj1]; omega)
-                    | (refine ⟨by rw [hj1]; omega, fun t ht => ?_⟩
-                       rw [hj1] at ht
-                       rcases (by omega : t < j.toNat ∨ t = j.toNat) with ht' | rfl
-                       · exact hpre t ht'
-                       · rw [hsl_eq]
-                         first
-                         | exact viv_subcl_step_lm hsl_lt hsl_lm (by assumption)
-                         | exact viv_subcl_step_val hsl_lt hdom hsl_v hsl_l
-                             (by assumption) (by assumption))
-            · ftactic =>
-                have hge : rsz.toNat ≤ j.toNat := by dsimp only [rsz]; omega
-                have hj_eq : j.toNat = arenaClauseSize vs.arena rcr.toNat := by omega
-                intro _ l hl
-                have hbd : rcr.toNat + 3 + arenaClauseSize vs.arena rcr.toNat ≤
-                    vs.arena.length := by omega
-                obtain ⟨t, ht, hteq⟩ := (arenaClauseLits_mem_iff hbd).mp hl
-                have hres := hpre t (by omega)
-                dsimp only [VivSubClLitOk] at hres
-                rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at hteq hres
-                rwa [hteq] at hres
+    ftactic =>
+      refine wp_while_state_pure (ts := [i32]) (α := BitVec 32)
+        (fun j => (j, ())) (fun j => rsz.toNat - j.toNat)
+        (fun j => j.toNat ≤ rsz.toNat ∧
+          ∀ t < j.toNat, VivSubClLitOk h vs skip_fixed
+            (vs.arena[rcr.toNat + 3 + t]?.getD 0#32).toNat) ?_ ?_
+      · intro _ hJ
+        sym =>
+          fsteps_nogrp
+          ftactic => exact ⟨Nat.zero_le _, fun _ ht => by simp at ht⟩
+      · intro _ j ⟨hj_le, hpre⟩ ih
+        rw [Blocks.get_here]; dsimp only
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              have hj_lt : j.toNat < rsz.toNat := by assumption
+              have hj_sz : j.toNat < arenaClauseSize vs.arena rcr.toNat := hrsz_eq ▸ hj_lt
+              have hj1 : (j + 1).toNat = j.toNat + 1 := by
+                dsimp only [rsz] at hj_lt; rw [hrsz_eq] at hj_lt
+                grind (instances := 0)
+              have hidx_lt : rcr.toNat + j.toNat + 3 < vs.arena.length := by omega
+              have hsl_lt := viv_subcl_lit_lt ha (by omega) href hng hj_sz hidx_lt
+              let sl := vs.arena[rcr.toNat + j.toNat + 3]'hidx_lt
+              have hsl_lm : sl.toNat < vs.lit_mark.length := by dsimp only [sl]; omega
+              have hsl_v : sl.toNat < vs.values.length := by dsimp only [sl]; omega
+              have hsl_l : (sl >>> 1#32).toNat < vs.level.length := by dsimp only [sl]; grind
+              have hsl_eq : (vs.arena[rcr.toNat + 3 + j.toNat]?.getD 0#32).toNat = sl.toNat := by
+                dsimp only [sl]
+                have heq : rcr.toNat + 3 + j.toNat = rcr.toNat + j.toNat + 3 := by omega
+                rw [heq, List.getElem?_eq_getElem hidx_lt, Option.getD_some]
+              sym =>
+                fsteps
+                all_goals ftactic =>
+                  first
+                  | exact fun h => Bool.noConfusion h
+                  | (rw [hj1]; omega)
+                  | (refine ⟨by rw [hj1]; omega, fun t ht => ?_⟩
+                     rw [hj1] at ht
+                     rcases (by omega : t < j.toNat ∨ t = j.toNat) with ht' | rfl
+                     · exact hpre t ht'
+                     · rw [hsl_eq]
+                       first
+                       | exact viv_subcl_step_lm hsl_lt hsl_lm (by assumption)
+                       | exact viv_subcl_step_val (by assumption) hsl_lt hdom hsl_v hsl_l
+                           (by assumption) (by assumption))
+          · ftactic =>
+              have hge : rsz.toNat ≤ j.toNat := by dsimp only [rsz]; omega
+              have hj_eq : j.toNat = arenaClauseSize vs.arena rcr.toNat := by omega
+              intro _ l hl
+              have hbd : rcr.toNat + 3 + arenaClauseSize vs.arena rcr.toNat ≤
+                  vs.arena.length := by omega
+              obtain ⟨t, ht, hteq⟩ := (arenaClauseLits_mem_iff hbd).mp hl
+              have hres := hpre t (by omega)
+              dsimp only [VivSubClLitOk] at hres
+              rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at hteq hres
+              rwa [hteq] at hres
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

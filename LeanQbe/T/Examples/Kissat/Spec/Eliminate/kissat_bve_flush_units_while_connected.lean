@@ -47,6 +47,7 @@ mode while the occurrence lists are connected, removes satisfied clauses from oc
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
+        vs'.frame_trail = vs.frame_trail →
         (has_heap = false → vs'.scratch_buf = vs.scratch_buf) →
         (has_heap = true → 2048 ≤ h.scratch_cap.toNat →
           ScrFrame vs.scratch_buf vs'.scratch_buf (bveHeapIdx h) (bveHeapIdx h + 1) ∧

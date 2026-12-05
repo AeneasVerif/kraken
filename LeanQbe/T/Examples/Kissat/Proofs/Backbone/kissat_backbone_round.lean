@@ -133,7 +133,18 @@ private theorem kissat_backbone_round_probe_step
       (Expr.call "kissat_backbone_propagate" (as := [i64, i64, .bool]) (bs := [.bool])
         (Arg.var hp, Arg.var h_cur.trail_end, Arg.var stop_early, ()) fun p =>
       Expr.jnz (Arg.var p.fst)
-        (Expr.jump J_loop (Arg.var ucnt, Arg.var keep, Arg.var (ci + 1#64, ()).fst, ()))
+        (Expr.let_
+            { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.mul (Ty.bits 64),
+              args := (Arg.var keep, Arg.imm 4, ()) } fun p =>
+        Expr.let_
+            { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.add (Ty.bits 64),
+              args := (Arg.var h0.work_stk1, Arg.var p.fst, ()) } fun p =>
+        Expr.store (t := i32) (Arg.var probe) (Arg.var p.fst)
+          (Expr.let_
+              { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.add (Ty.bits 64),
+                args := (Arg.var keep, Arg.imm 1, ()) } fun p =>
+          Expr.jump J_loop (Arg.var ucnt, Arg.var p.fst,
+            Arg.var (ci + 1#64, ()).fst, ())))
         (Expr.let_
             { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.add (Ty.bits 64),
               args := (Arg.var hp, Arg.imm 536, ()) } fun p =>
@@ -178,15 +189,15 @@ private theorem kissat_backbone_round_probe_step
   rcases hinv_c with ⟨hrel, hok_copy, hcl_le, hbt, hmrk, hwv_eq, hws_eq, hkp_le, hci_le,
     huc_le, hkp_lt, hrem_lt, huc_ok, _⟩
   have hws1_eq : h_cur.work_stk1 = h0.work_stk1 := by
-    rcases hrel with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; rfl
+    rcases hrel with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
   have hpa := bb_round_probe_assign_ok hpre0 hrel hok_copy hcl_le hbt
     hwv_eq hws_eq hpr_nat hpr_val hnlvl_le
   rcases hpa with ⟨hsav_cv, hsav1, hnl1, hsav_trl, hrel_pre, hok_pre, hpre_p,
     hseg, hrsn_sav, hpref⟩
   have hcv_eq : h_cur.cur_vars = h0.cur_vars := by
-    rcases hrel with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; rfl
+    rcases hrel with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
   have hmv_eq : h_cur.max_vars = h0.max_vars := by
-    rcases hrel with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; rfl
+    rcases hrel with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
   have hmv_bnd0 : h0.max_vars.toNat < 2 * 2 ^ 28 := by
     have := hok_copy.max_vars_lt; dsimp only [Ref.dimacsBound] at this; rw [← hmv_eq]; exact this
   have hcv_le0 : h0.cur_vars.toNat ≤ h0.max_vars.toNat := by
@@ -220,7 +231,7 @@ private theorem kissat_backbone_round_probe_step
     rfl, rfl, rfl, rfl, rfl, hm_pre', ?_⟩
   intro ok h_p vs_p' m_p' hpost_p hm_p'
   have hpp_hdr := hpost_p.hdr_eq
-  rcases hpp_hdr with ⟨te', c0', c1', asz', hhp_eq⟩
+  rcases hpp_hdr with ⟨te', c0', c1', asz', st', hhp_eq⟩
   have hrel_p : BbRoundLoopHdrRel h0 h_p := hrel_pre.of_prop hpost_p.hdr_eq
   dsimp only [Arg.val] at hm_p'
   cases ok
@@ -400,7 +411,7 @@ private theorem kissat_backbone_round_probe_step
             rcases huw_res with ⟨hrel_u, hok_u, hcl_u, hbt_u, hmrk_u,
               hwv_u, hws_u, hfl_u, hws1_u, hws2_u⟩
             have huws1 : h_u.work_stk1 = h0.work_stk1 := by
-              rcases hrel_u with ⟨_, _, _, _, _, _, heq⟩; dsimp only [h_u]; rw [heq]; rfl
+              rcases hrel_u with ⟨_, _, _, _, _, _, _, heq⟩; dsimp only [h_u]; rw [heq]; rfl
             by_cases huip : uip = 4294967295#32
             · subst huip
               have hm_u_arr := hm_u''
@@ -412,7 +423,7 @@ private theorem kissat_backbone_round_probe_step
                 dsimp only [ArrVals.get, Dense.expectedArrLen] at hwl
                 change vs_u.work_stk1.length = 2 * h_u.max_vars.toNat at hwl
                 have humv : h_u.max_vars = h0.max_vars := by
-                  rcases hrel_u with ⟨_, _, _, _, _, _, heq⟩; dsimp only [h_u]; rw [heq]; rfl
+                  rcases hrel_u with ⟨_, _, _, _, _, _, _, heq⟩; dsimp only [h_u]; rw [heq]; rfl
                 rw [hkp_mul, hwl, humv]
                 omega
               sym =>
@@ -445,8 +456,47 @@ private theorem kissat_backbone_round_probe_step
       rw [hF hrel_p.to_hdrFrame]; simpa only [Std.ExtHashMap.sep_assoc] using hm_p'
     have hinv_p' := bb_round_prop_true_inv (hp := hp) (R := F hp h0 ⋆ R) hpre0 hinv_copy
       hci_lt hrel_pre hok_pre hnl1 hnlvl_le rfl rfl rfl rfl rfl rfl hpost_p hm_p''
-    exact hLoop (ucnt, keep, ci + 1#64, h_p, vs_p') m_p'
-      (by dsimp only; rw [hci1]; omega) hinv_p'
+    have hp_ws1 : h_p.work_stk1 = h0.work_stk1 := by
+      rcases hrel_p with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
+    have hp_mv : h_p.max_vars = h0.max_vars := by
+      rcases hrel_p with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
+    have hkp_w : (keep * 4#64).toNat / 4 < vs_p'.work_stk1.length := by
+      have hwl := hinv_p'.2.1.arrs_ok .work_stk1 (by decide)
+      dsimp only [ArrVals.get, Dense.expectedArrLen] at hwl
+      change vs_p'.work_stk1.length = 2 * h_p.max_vars.toNat at hwl
+      rw [hkp_mul, hwl, hp_mv]; omega
+    rw [arrSet_bbRound, hp_ws1] at hm_p''
+    simp only [Std.ExtHashMap.sep_assoc] at hm_p''
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        clear hm_p''
+        rename_i m_pk _ hpk_eq _ hm_pk_raw
+        rw [hpk_eq] at hm_pk_raw
+        let ws1_pk := vs_p'.work_stk1.set keep.toNat probe
+        have hm_pk : (Eq (h_p.toBytes.At hp) ⋆ ArrSet h_p bbRoundArrs
+            { vs_p' with work_stk1 := ws1_pk } ⋆ (F hp h0 ⋆ R)) m_pk := by
+          rw [arrSet_bbRound, hp_ws1]
+          simp only [Std.ExtHashMap.sep_assoc, ws1_pk, ← hkp_mul]
+          exact hm_pk_raw
+        rcases hinv_p' with ⟨_, hok_p, hcl_p, hbt_p, hmrk_p, hwv_p, hws_p, _, _, huc_le_p,
+          hkp_lt_p, _, huc_ok_p, _⟩
+        have hws1_len_p : vs_p'.work_stk1.length = 2 * h_p.max_vars.toNat :=
+          hok_p.arrs_ok .work_stk1 (by decide)
+        have hkp_ws1_p : keep.toNat < vs_p'.work_stk1.length := by rw [hws1_len_p, hp_mv]; omega
+        obtain ⟨hk1, hk2⟩ := bb_round_ws1_keep hkp_ws1_p hkp_le hpr_nat hkp_lt_p
+          (fun i hi1 hi2 => by
+            rcases hpost_p.arrs_eq with ⟨_, _, _, _, hvp⟩
+            rw [hvp]; exact hrem_lt i hi1 hi2)
+        have hkp1 : (keep + 1#64).toNat = keep.toNat + 1 := by bv_omega
+        have hinv_pk : BbRoundLoopInv F_cur h0 vs0 hp cand_n.toNat (F hp h0 ⋆ R)
+            (ucnt, keep + 1#64, ci + 1#64, h_p, { vs_p' with work_stk1 := ws1_pk }) m_pk :=
+          ⟨hrel_p, bb_round_arr_set_ws1 ws1_pk (by simp [ws1_pk, hws1_len_p]) hok_p,
+           hcl_p, hbt_p, hmrk_p, hwv_p, hws_p, by rw [hkp1, hci1]; omega,
+           by rw [hci1]; omega, huc_le_p, by simpa only [hkp1] using hk1,
+           by simpa only [hci1] using hk2, huc_ok_p, hm_pk⟩
+        exact hLoop (ucnt, keep + 1#64, ci + 1#64, h_p,
+          { vs_p' with work_stk1 := ws1_pk }) m_pk (by dsimp only; rw [hci1]; omega) hinv_pk
 
 private theorem kissat_backbone_round_uip_bnds
     {F_cur : List (List Nat)} {h0 h_u : FullHdr} {vs0 vs_u : ArrVals}
@@ -494,7 +544,7 @@ private theorem kissat_backbone_round_uip_bnds
     (h_u.trail_end * 4#64).toNat / 4 = h_u.trail_end.toNat ∧
     (h_u.trail_end * 4#64).toNat / 4 < vs_u.trail.length := by
   have humv : h_u.max_vars = h0.max_vars := by
-    rcases hrel_u with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; rfl
+    rcases hrel_u with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
   have hass := bb_round_uip_assign_ok hpre0 hrel_u hok_u2 hcl_u hbt_u
     hwv_u hws_u hnu_lt hnu_val hnu_ent
   rcases hass with ⟨hte_cv, hte_mv, hte1, hte_trl, hrel_p2, hok_p2, hprop_pre⟩
@@ -613,7 +663,7 @@ private theorem kissat_backbone_round_uip_prop_step {Γ : Env} (F : BackboneExtr
           Arg.imm true, ()))) m_p' := by
   have hrel_u_f : h_u.values = h0.values ∧ h_u.level = h0.level ∧ h_u.reason = h0.reason ∧
       h_u.trail = h0.trail := by
-    rcases hrel_u with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; exact ⟨rfl, rfl, rfl, rfl⟩
+    rcases hrel_u with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; exact ⟨rfl, rfl, rfl, rfl⟩
   rcases hrel_u_f with ⟨hu_vals, hu_lvl, hu_rsn, hu_trl⟩
   let not_uip := uip ^^^ 1#32
   let vs_u2 : ArrVals := { vs_u with work_stk2 := ws2' }
@@ -896,9 +946,9 @@ private theorem kissat_backbone_round_uip_step
   rcases hinv_c with ⟨hrel, hok_copy, hcl_le, hbt, hmrk, hwv_eq, hws_eq, hkp_le, hci_le,
     huc_le, hkp_lt, hrem_lt, huc_ok, _⟩
   have hcv_eq : h_cur.cur_vars = h0.cur_vars := by
-    rcases hrel with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; rfl
+    rcases hrel with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
   have hmv_eq : h_cur.max_vars = h0.max_vars := by
-    rcases hrel with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; rfl
+    rcases hrel with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
   have h0_mv_lt : h0.max_vars.toNat < 2 * 2 ^ 28 := by
     have := hok_copy.max_vars_lt; dsimp only [Ref.dimacsBound] at this; rw [← hmv_eq]; exact this
   have h0_cv_le : h0.cur_vars.toNat ≤ h0.max_vars.toNat := by
@@ -908,14 +958,14 @@ private theorem kissat_backbone_round_uip_step
       h_u.work_stk1 = h0.work_stk1 ∧ h_u.work_stk2 = h0.work_stk2 ∧
       h_u.values = h0.values ∧ h_u.level = h0.level ∧ h_u.reason = h0.reason ∧
       h_u.trail = h0.trail := by
-    rcases hrel_u with ⟨_, _, _, _, _, _, heq⟩
+    rcases hrel_u with ⟨_, _, _, _, _, _, _, heq⟩
     rw [heq]
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   rcases hrel_u_f with ⟨humv, hucv, huws1, huws2, hu_vals, hu_lvl, hu_rsn, hu_trl⟩
   rw [wp_let]
   let not_uip := uip ^^^ 1#32
   have hcv_a : h_a.cur_vars = h0.cur_vars := by
-    rcases hrel_a with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; rfl
+    rcases hrel_a with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
   have ⟨huip_lt, huip_ent⟩ := hpost_a.uip_sound huip
   have huip_lt0 : uip.toNat < 2 * h0.cur_vars.toNat := by
     rw [← hcv_a]; exact huip_lt
@@ -1128,11 +1178,11 @@ public theorem kissat_backbone_round_wp_framed (Γ : Env) (F : BackboneExtraFram
           hkp_lt, hrem_lt, huc_ok, hm1⟩
         rw [Blocks.get_here]
         have hvals_eq : h_cur.values = h0.values := by
-          rcases hrel with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; rfl
+          rcases hrel with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
         have hfl_eq : h_cur.flags = h0.flags := by
-          rcases hrel with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; rfl
+          rcases hrel with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
         have hws1_eq : h_cur.work_stk1 = h0.work_stk1 := by
-          rcases hrel with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; rfl
+          rcases hrel with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
         rw [← hvals_eq, ← hfl_eq, ← hws1_eq]
         rw [hF hrel.to_hdrFrame, ← Std.ExtHashMap.sep_assoc] at hm1
         exact bb_round_tail_wp (F := F) (R := R) hF hUnwind hUBnd hctx hpre0 hrel hok hbt hmrk
@@ -1156,25 +1206,25 @@ public theorem kissat_backbone_round_wp_framed (Γ : Env) (F : BackboneExtraFram
                 have hci_lt : ci.toNat < cand_n.toNat := by assumption
                 have hte_lt : h_cur.trail_end.toNat < h_cur.max_vars.toNat := by assumption
                 have hws1_eq : h_cur.work_stk1 = h0.work_stk1 := by
-                  rcases hrel with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; rfl
+                  rcases hrel with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
                 have hvals_eq : h_cur.values = h0.values := by
-                  rcases hrel with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; rfl
+                  rcases hrel with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
                 have hfl_eq : h_cur.flags = h0.flags := by
-                  rcases hrel with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; rfl
+                  rcases hrel with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
                 have hlvl_eq : h_cur.level = h0.level := by
-                  rcases hrel with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; rfl
+                  rcases hrel with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
                 have hrsn_eq : h_cur.reason = h0.reason := by
-                  rcases hrel with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; rfl
+                  rcases hrel with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
                 have htrl_eq : h_cur.trail = h0.trail := by
-                  rcases hrel with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; rfl
+                  rcases hrel with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
                 have hmrk_eq : h_cur.mark = h0.mark := by
-                  rcases hrel with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; rfl
+                  rcases hrel with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
                 have hws2_eq : h_cur.work_stk2 = h0.work_stk2 := by
-                  rcases hrel with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; rfl
+                  rcases hrel with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
                 have hcv_eq : h_cur.cur_vars = h0.cur_vars := by
-                  rcases hrel with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; rfl
+                  rcases hrel with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
                 have hmv_eq : h_cur.max_vars = h0.max_vars := by
-                  rcases hrel with ⟨_, _, _, _, _, _, heq⟩; rw [heq]; rfl
+                  rcases hrel with ⟨_, _, _, _, _, _, _, heq⟩; rw [heq]; rfl
                 have hok_copy := hok
                 rcases hok with ⟨hmv_bnd, hwcap_bnd, hcv_le, hte_cv, hwlen_le, hlens⟩
                 dsimp only [Ref.dimacsBound] at hmv_bnd
@@ -1306,6 +1356,24 @@ public theorem kissat_backbone_round_wp_framed (Γ : Env) (F : BackboneExtraFram
                       simp only [vs', Std.ExtHashMap.sep_assoc]
                       exact hm_n
                   · ftactic =>
+                      rename_i m_n ws1_n hws1_n_eq hws1_n_len hm_n
+                      let ws1' := vs_cur.work_stk1.set keep.toNat probe
+                      let vs' := { vs_cur with work_stk1 := ws1' }
+                      have hmax := bb_round_loop_max_lvl_break hpre0 hinv_copy hci_lt hpr_nat
+                      have hkp_mul : (keep * 4#64).toNat / 4 = keep.toNat := by grind
+                      have hws1_n_eq' : ws1_n = ws1' := by
+                        rw [hws1_n_eq, hkp_mul]
+                      rw [hws1_n_eq'] at hm_n
+                      dsimp only [projT] at hJ
+                      refine hJ (ucnt, keep + 1#64, ci + 1#64, false, h_cur, vs') m_n ?_
+                      refine ⟨hrel, hmax.2.1, hcl_le, hbt, hmrk, hwv_eq, hws_eq,
+                        hmax.2.2.1, hmax.2.2.2.1, huc_le, hmax.2.2.2.2.1, hmax.2.2.2.2.2,
+                        huc_ok, ?_⟩
+                      rw [arrSet_bbRound h_cur vs', hws1_eq, hvals_eq, hfl_eq, hlvl_eq, hrsn_eq,
+                        htrl_eq, hmrk_eq, hws2_eq]
+                      simp only [vs', Std.ExtHashMap.sep_assoc]
+                      exact hm_n
+                  · ftactic =>
                       have hnot_gt : ¬ h_cur.max_vars.toNat <
                           (h_cur.cur_level.toNat + 1) % 2 ^ 64 := by assumption
                       have hnlvl_le : (h_cur.cur_level + 1#64).toNat ≤ h0.max_vars.toNat := by
@@ -1365,9 +1433,6 @@ public theorem kissat_backbone_round_wp_framed (Γ : Env) (F : BackboneExtraFram
                         exact kissat_backbone_round_uip_step F hF hProp hctx hpre0 hinv_copy
                           hci_lt huip hsav_cv hrel_a hpost_a hrel_u hok_u hcl_u hbt_u hmrk_u hwv_u
                           hws_u hws1_u hws2_u hcl_eq hm_u'' hJ hLoop
-            · ftactic =>
-                dsimp only [projT] at hJ
-                exact hJ (ucnt, keep, ci, false, h_cur, vs_cur) m1 hinv_copy
             · ftactic =>
                 dsimp only [projT] at hJ
                 exact hJ (ucnt, keep, ci, false, h_cur, vs_cur) m1 hinv_copy

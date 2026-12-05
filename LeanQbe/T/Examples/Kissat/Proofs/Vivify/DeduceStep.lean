@@ -38,23 +38,39 @@ open LeanQbe.T.Examples.Kissat.Spec.Vivify
 
 /-! ## 1. Binary-Reason Step -/
 
-/-- Binary subsumption check on `(lit0, ot)`; else queue `ot >> 1`. -/
-public abbrev dedP2BinCall (hp pVars pMark pLevel pWs1 : Val i64) (lit0 ot olen : Val i32)
+/-- Binary subsumption check on `(lit0, ot)` via `lit_mark`; else queue `ot >> 1`. -/
+public abbrev dedP2BinCall (hp pLitMark pVars pMark pLevel pWs1 : Val i64) (lit0 ot olen : Val i32)
     (qlen qi1 : Val i64) (taut : Val .bool) (J30 : Cont [i64, i64, i32, .bool])
     (J50 : Cont [i64]) : Expr Val Cont [i32] :=
-  Expr.call "kissat_vivify_subsumes_binary" (as := [i64, i32, i32]) (bs := [.bool])
-    (Arg.var hp, Arg.var lit0, Arg.var ot, ()) fun ok =>
-  Expr.jnz (Arg.var ok.fst)
-    (dfv (OpCode.add i64) (Arg.var hp, Arg.imm 1136, ()) fun p =>
-     Expr.store (Arg.imm (t := i64) 18446744073709551614) (Arg.var p.fst)
-       (Expr.jump J30 (Arg.var qlen, Arg.var qi1, Arg.var olen, Arg.var taut, ())))
-    (dfv (OpCode.lshr i32) (Arg.var ot, Arg.imm 1, ()) fun p63 =>
-     Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun p65 =>
-       Expr.jump J50 (Arg.var p65.fst, ())) Blocks.nil) fun J64 =>
-     dedPushExpr pVars pMark pLevel pWs1 p63.fst qlen J64.fst)
+  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
+    dfv (OpCode.lshr i32) (Arg.var ot, Arg.imm 1, ()) fun p63 =>
+    Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun p65 =>
+      Expr.jump J50 (Arg.var p65.fst, ())) Blocks.nil) fun J64 =>
+    dedPushExpr pVars pMark pLevel pWs1 p63.fst qlen J64.fst) Blocks.nil) fun Jelse =>
+  dfv (OpCode.zext 32 64) (Arg.var lit0, ()) fun p =>
+  dfv (OpCode.add i64) (Arg.var pLitMark, Arg.var p.fst, ()) fun p =>
+  Expr.load i8 (Arg.var p.fst) fun ld1 =>
+  dfv (OpCode.trunc 32 8) (Arg.imm 0, ()) fun p0 =>
+  dfv (OpCode.zext 8 32) (Arg.var ld1, ()) fun pa =>
+  dfv (OpCode.zext 8 32) (Arg.var p0.fst, ()) fun pb =>
+  dfv (OpCode.cmp .ne i32 .bool (by decide)) (Arg.var pa.fst, Arg.var pb.fst, ()) fun pc =>
+  Expr.jnz (Arg.var pc.fst)
+    (dfv (OpCode.zext 32 64) (Arg.var ot, ()) fun p =>
+     dfv (OpCode.add i64) (Arg.var pLitMark, Arg.var p.fst, ()) fun p =>
+     Expr.load i8 (Arg.var p.fst) fun ld2 =>
+     dfv (OpCode.trunc 32 8) (Arg.imm 0, ()) fun p0 =>
+     dfv (OpCode.zext 8 32) (Arg.var ld2, ()) fun pa =>
+     dfv (OpCode.zext 8 32) (Arg.var p0.fst, ()) fun pb =>
+     dfv (OpCode.cmp .ne i32 .bool (by decide)) (Arg.var pa.fst, Arg.var pb.fst, ()) fun pc =>
+     Expr.jnz (Arg.var pc.fst)
+       (dfv (OpCode.add i64) (Arg.var hp, Arg.imm 1136, ()) fun p =>
+        Expr.store (Arg.imm (t := i64) 18446744073709551614) (Arg.var p.fst)
+          (Expr.jump J30 (Arg.var qlen, Arg.var qi1, Arg.var olen, Arg.var taut, ())))
+       (Expr.jump Jelse.fst ()))
+    (Expr.jump Jelse.fst ())
 
 /-- Binary-reason step: load the trail literal of `v_bv` and run `dedP2BinCall`. -/
-public abbrev dedP2BinExpr (hp pMark pLevel pWs1 pTrl pTpos pVars : Val i64)
+public abbrev dedP2BinExpr (hp pLitMark pMark pLevel pWs1 pTrl pTpos pVars : Val i64)
     (v_bv rsn_bv olen : Val i32) (qlen qi1 : Val i64) (taut : Val .bool)
     (J30 : Cont [i64, i64, i32, .bool]) (J50 : Cont [i64]) : Expr Val Cont [i32] :=
   dfv (OpCode.and i32) (Arg.var rsn_bv, Arg.imm 2147483647, ()) fun p53 =>
@@ -66,10 +82,10 @@ public abbrev dedP2BinExpr (hp pMark pLevel pWs1 pTrl pTpos pVars : Val i64)
   dfv (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ()) fun p =>
   dfv (OpCode.add i64) (Arg.var pTrl, Arg.var p.fst, ()) fun p =>
   Expr.load i32 (Arg.var p.fst) fun ld_lit0 =>
-  dedP2BinCall hp pVars pMark pLevel pWs1 ld_lit0 p53.fst olen qlen qi1 taut J30 J50
+  dedP2BinCall hp pLitMark pVars pMark pLevel pWs1 ld_lit0 p53.fst olen qlen qi1 taut J30 J50
 
 public theorem ded_p2_bin_wp (Γ : Env)
-    (hSubBin : Γ.Has "kissat_vivify_subsumes_binary" vivSubsumesBinSpec)
+    (_hSubBin : Γ.Has "kissat_vivify_subsumes_binary" vivSubsumesBinSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {ar mclr ws1 ws2 : List (BitVec 32)} {mrk lm : List (BitVec 8)} {rsz : BitVec 64}
     {R : Mem 64 → Prop} {cref sz implied lit0 ot rsn_bv olen : Val i32} {qlen qi1 : Val i64}
@@ -101,11 +117,10 @@ public theorem ded_p2_bin_wp (Γ : Env)
       VivSeedOk h vs cref implied ws1' ws2 qlen'.toNat olen.toNat taut →
       (DedMem hp h 0xFFFFFFFFFFFFFFFF#64 rsz vs ar mclr ws1' ws2 mrk' lm ⋆ R) m' →
       J50 (qlen', ()) m') :
-    wp Γ Q X (dedP2BinCall hp h.cur_vars h.mark h.level h.work_stk1 lit0 ot olen qlen qi1 taut
-      J30 J50) m := by
+    wp Γ Q X (dedP2BinCall hp h.lit_mark h.cur_vars h.mark h.level h.work_stk1 lit0 ot olen qlen qi1
+      taut J30 J50) m := by
   have hmx := hbd.max_vars_lt; have hcv_le := hbd.cur_vars_le
   have hlvl_len : vs.level.length = h.max_vars.toNat := hlen .level (by decide)
-  have hvals_len : vs.values.length = 2 * h.max_vars.toNat := hlen .values (by decide)
   have hmx' := hmx; unfold dimacsBound at hmx'
   have hql := hq.qlen_le; have hws1_len := hq.ws1_len
   obtain ⟨hov_cv, hov_trl⟩ := ded_bin_other_trl hw hidx0 htrl0 hrsn_eq hrsn_ne hbin
@@ -113,49 +128,24 @@ public theorem ded_p2_bin_wp (Γ : Env)
     have := ded_bv32_lshr1_toNat (rsn_bv &&& 0x7FFFFFFF#32)
     rw [hot]; omega
   have hlit0_lt : lit0.toNat < 2 * h.cur_vars.toNat := by rw [hlit0]; exact hw.trail_lits_lt _ hidx0
-  have hlens_sb : ArrLensOk (dedHdr h 0xFFFFFFFFFFFFFFFF#64 rsz) vivSubsumesBinArrs
-      { vs with lit_mark := lm } := by
-    refine viv_arrLensOk_of_cfgEq (dedHdr_cfg h _ _) fun t ht => ?_
-    simp only [vivSubsumesBinArrs, List.mem_cons, List.not_mem_nil, or_false] at ht
-    rcases ht with rfl | rfl | rfl
-    · exact hlm_len
-    · exact hvals_len
-    · exact hlvl_len
+  have hlit0_lm : lit0.toNat < lm.length := by omega
+  have hot_lm : ot.toNat < lm.length := by omega
   have hset_ant : ∀ (a r x : BitVec 64),
       ((h.set_ant_sz a).set_res_sz r).set_ant_sz x = (h.set_ant_sz x).set_res_sz r :=
     fun _ _ _ => by cases h; rfl
   dsimp only [dedP2BinCall, dfv]
-  refine wp_call_of_spec _ _ (hSubBin _ m _ X ?_)
-  refine ⟨dedHdr h 0xFFFFFFFFFFFFFFFF#64 rsz, { vs with lit_mark := lm }, _, hmx, hcv_le,
-    hlit0_lt, hot_lt, hlens_sb, hw.vals_domain, ded_mem_subBin hm, fun ok hok => ?_⟩
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        have hsw : VivDeduceSubWitness F_cur h vs sz.toNat := by
-          obtain ⟨h1, h2⟩ := hok hc
-          dsimp only at h1 h2
-          refine ded_bin_subWitness (lm1 := lm) (v_bv := ws1[qi]?.getD 0#32) (ot_bv := ot)
-            hw hcv_le hlm_dom hidx0 hlit0 (by rw [hlit0]; exact htrl0)
-            (by rw [hrsn_eq]; exact hrsn_ne) (by rw [hrsn_eq]; exact hot)
-            (by rw [hrsn_eq]; exact hbin) fun l hl => ?_
-          simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
-          rcases hl with rfl | rfl
-          · exact ⟨hlit0_lt, h1⟩
-          · exact ⟨hot_lt, h2⟩
-        simp only [DedMem, sep_assoc] at hm
-        sym =>
-          fsteps_nogrp
-          · ftactic => exact hsw
-          · ftactic =>
-              simp only [hset_ant] at *
-              framecalc
-    · ftactic =>
-        have hq_eq : ∀ (ws1' : List (BitVec 32)), (∀ k < qlen.toNat, ws1'[k]? = ws1[k]?) →
-            ws1'[qi]?.getD 0#32 = ws1[qi]?.getD 0#32 := fun _ heq => by rw [heq qi hqi]
-        have hov : (ot >>> 1#32).toNat =
-            (vs.reason[(ws1[qi]?.getD 0#32).toNat]?.getD 0xFFFFFFFF#32 &&&
-              0x7FFFFFFF#32).toNat / 2 := by
-          rw [ded_bv32_lshr1_toNat, hrsn_eq, hot]
+  refine wp_join_group (ts := []) (fun () me => me = m) (fun _ () me hme => ?_) (fun _ hJelse => ?_)
+  · subst hme
+    rw [Blocks.get_here]
+    have hq_eq : ∀ (ws1' : List (BitVec 32)), (∀ k < qlen.toNat, ws1'[k]? = ws1[k]?) →
+        ws1'[qi]?.getD 0#32 = ws1[qi]?.getD 0#32 := fun _ heq => by rw [heq qi hqi]
+    have hov : (ot >>> 1#32).toNat =
+        (vs.reason[(ws1[qi]?.getD 0#32).toNat]?.getD 0xFFFFFFFF#32 &&&
+          0x7FFFFFFF#32).toNat / 2 := by
+      rw [ded_bv32_lshr1_toNat, hrsn_eq, hot]
+    sym =>
+      fsteps_nogrp
+      ftactic =>
         refine wp_join_group (ts := [i64]) (fun (q', ()) mo => J50 (q', ()) mo)
           (fun _ (q', ()) mo hmo => by rw [Blocks.get_here]; exact hmo)
           (fun _ hJ64 => ?_)
@@ -173,12 +163,41 @@ public theorem ded_p2_bin_wp (Γ : Env)
           (by rw [hq_eq ws1' heq]; exact htrl0) (by rw [hq_eq ws1' heq, hrsn_eq]; exact hrsn_ne)
           (by rw [hq_eq ws1' heq, hrsn_eq]; exact hbin) ?_
         rw [hq_eq ws1' heq, ← hov]; exact hcov
+  · simp only [DedMem, sep_assoc] at hm
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have h1 : lm[lit0.toNat]?.getD 0#8 ≠ 0#8 := by
+            intro heq
+            rw [List.getElem?_eq_getElem hlit0_lm, Option.getD_some] at heq
+            have hne : (lm[lit0.toNat]'hlit0_lm).setWidth 32 ≠ (0#8).setWidth 32 := by assumption
+            exact hne (by rw [heq])
+          have h2 : lm[ot.toNat]?.getD 0#8 ≠ 0#8 := by
+            intro heq
+            rw [List.getElem?_eq_getElem hot_lm, Option.getD_some] at heq
+            have hne : (lm[ot.toNat]'hot_lm).setWidth 32 ≠ (0#8).setWidth 32 := by assumption
+            exact hne (by rw [heq])
+          have hsw : VivDeduceSubWitness F_cur h vs sz.toNat := by
+            refine ded_bin_subWitness (lm1 := lm) (v_bv := ws1[qi]?.getD 0#32) (ot_bv := ot)
+              hw hcv_le hlm_dom hidx0 hlit0 (by rw [hlit0]; exact htrl0)
+              (by rw [hrsn_eq]; exact hrsn_ne) (by rw [hrsn_eq]; exact hot)
+              (by rw [hrsn_eq]; exact hbin) fun l hl => ?_
+            simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
+            rcases hl with rfl | rfl
+            · exact ⟨hlit0_lt, Or.inl h1⟩
+            · exact ⟨hot_lt, Or.inl h2⟩
+          exact hsw
+      · ftactic =>
+          simp only [hset_ant] at *
+          framecalc
+      · ftactic => exact rfl
+      · ftactic => exact rfl
 
 /-! ## 2. One BFS Step -/
 
 /-- One BFS step on queue entry `ws1[qi]`: decision literal, binary reason, or large reason. -/
 @[expose] public def dedP2StepExpr
-    (hp pMark pLevel pArena pRsns pWs1 pWs2 pTrl pTpos pVars : Val i64)
+    (hp pLitMark pMark pLevel pArena pRsns pWs1 pWs2 pTrl pTpos pVars : Val i64)
     (cref sz implied : Val i32) (qlen qi : Val i64) (olen : Val i32) (taut : Val .bool)
     (J30 J31 : Cont [i64, i64, i32, .bool]) : Expr Val Cont [i32] :=
   dfv (OpCode.mul i64) (Arg.var qi, Arg.imm 4, ()) fun p =>
@@ -228,7 +247,7 @@ public theorem ded_p2_bin_wp (Γ : Env)
      dfv (OpCode.and i32) (Arg.var ld_r, Arg.imm 2147483648, ()) fun p =>
      dfv (OpCode.cmp .ne i32 .bool (by decide)) (Arg.var p.fst, Arg.imm 0, ()) fun p =>
      Expr.jnz (Arg.var p.fst)
-       (dedP2BinExpr hp pMark pLevel pWs1 pTrl pTpos pVars ld_v ld_r olen qlen
+       (dedP2BinExpr hp pLitMark pMark pLevel pWs1 pTrl pTpos pVars ld_v ld_r olen qlen
          p_qi1.fst taut J30 J50.fst)
        (dedLargeRsnExpr hp pVars pMark pLevel pArena pWs1 cref sz ld_r ld_v
          qlen p_qi1.fst olen taut J30 J50.fst))
@@ -272,8 +291,8 @@ public theorem ded_p2_step_wp (Γ : Env)
       VivSeedOk h vs cref implied ws1' ws2' qlen'.toNat olen'.toNat taut' →
       (DedMem hp h 0xFFFFFFFFFFFFFFFF#64 rsz' vs ar' mclr' ws1' ws2' mrk' lm ⋆ R) m' →
       J31 (qlen', qi + 1#64, olen', taut', ()) m') :
-    wp Γ Q X (dedP2StepExpr hp h.mark h.level h.arena h.reason h.work_stk1 h.work_stk2 h.trail
-      h.trail_pos h.cur_vars cref sz implied qlen qi olen taut J30 J31) m := by
+    wp Γ Q X (dedP2StepExpr hp h.lit_mark h.mark h.level h.arena h.reason h.work_stk1 h.work_stk2
+      h.trail h.trail_pos h.cur_vars cref sz implied qlen qi olen taut J30 J31) m := by
   have hmx := hbd.max_vars_lt; have hcv_le := hbd.cur_vars_le; have hte := hbd.trail_end_le
   have hmx' := hmx; unfold dimacsBound at hmx'
   have hql := hq.qlen_le; have hws1_len := hq.ws1_len
@@ -469,9 +488,10 @@ public theorem ded_p2_step_wp (Γ : Env)
                       (by rw [hqe, hrsn_eq]; exact hnbin) (fun q hq hne => ?_) (fun q hq => ?_)
                     · rw [hqe, hrsn_eq] at hq; rw [hqe, hv_eq] at hne; exact hcov q hq hne
                     · rw [hqe, hrsn_eq] at hq
-                      rcases hlits_r q hq with h | ⟨k, hk, hk2, _⟩
+                      rcases hlits_r q hq with h | hl0 | ⟨k, hk, hk2, _⟩
                       · exact Or.inl h
-                      · exact Or.inr ⟨k, hk, hk2⟩
+                      · exact Or.inr (Or.inl hl0)
+                      · exact Or.inr (Or.inr ⟨k, hk, hk2⟩)
                   · have := h5.ws1_len; have := h5.qlen_le
                     exact ded_seed_mono_q hsd h3 (by omega) (by omega) h4
 

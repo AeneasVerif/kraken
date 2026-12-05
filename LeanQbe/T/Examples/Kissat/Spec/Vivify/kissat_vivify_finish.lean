@@ -92,6 +92,7 @@ promotion/glue-lowering, commit, deletion, instantiation, and 2WL re-establishme
           arenaClauseRefs vs.arena h.arena_len.toNat →
         vs'.red_refs = vs.red_refs →
         (∀ a, a ∉ vivFullArrs → vs' a = vs a) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
