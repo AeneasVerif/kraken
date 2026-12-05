@@ -368,7 +368,8 @@ public theorem defUnitStep_preserves_elimVar {F0 : CNF Nat} {F_cur : List (List 
     ArenaVarsNodup h'.arena_len.toNat vs'.arena ∧
     vs'.arena = vs.arena ∧ h'.arena_len = h.arena_len := by
   cases hstep with
-  | @assignL0 _ _ lit flags' phases' unass' unfl' hlit hun hent hfl hph =>
+  | @assignL0 _ _ lit flags' qp' qn' qs' hp' ps' sc' phases'
+      unass' unfl' qsi' qss' qf' ql' hl' hlit hun hent hfl hqp hqn hqs hhp hps hsc hph =>
     have hdp : ArrLensOk h densePropArrs vs := fun a ha => hlens a (by
       have : densePropArrs ⊆ elimVarArrs := by decide
       exact this ha)
@@ -380,17 +381,37 @@ public theorem defUnitStep_preserves_elimVar {F0 : CNF Nat} {F_cur : List (List 
     have hte_inc : (h.trail_end + 1#64).toNat = h.trail_end.toNat + 1 := by
       rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     have hl0' := level0WitnessInv_assignLvl0 hb hdp hl0w hlit hun hent hfl hph unass' unfl'
-    have hft0 : (vs.frame_trail[0]?.getD 0#32).toNat ≤ (h.trail_end + 1#64).toNat := by
-      have h0 := hw.frame_trail_lt 0 (Nat.zero_le _); omega
-    have hw' := hl0'.2.2.toCore hft0
-    have hfr : ElimVarFrame h (((h.set_trail_end (h.trail_end + 1#64)).set_unassigned
-        unass').set_unflushed unfl') :=
+    have hw_dp := hl0'.2.2.toCore0
+    let h' :=
+      (((((((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed
+        unfl').set_q_search_idx qsi').set_q_search_stamp qss').set_q_first qf').set_q_last
+        ql').set_heap_len hl'
+    let vs' : ArrVals :=
+      { vs with
+        values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
+        flags := flags'
+        level := vs.level.set (lit.toNat / 2) 0#32
+        reason := vs.reason.set (lit.toNat / 2) 0xFFFFFFFF#32
+        trail := vs.trail.set h.trail_end.toNat lit
+        trail_pos := vs.trail_pos.set (lit.toNat / 2) (BitVec.ofNat 32 h.trail_end.toNat)
+        phases := phases'
+        q_prev := qp', q_next := qn', q_stamp := qs', heap := hp', pos := ps', score := sc' }
+    have hw' : CoreWitnessInv F0 F_cur h' vs' :=
+      coreWitnessInv_congr hw_dp rfl rfl rfl rfl rfl rfl hw_dp.inconsistent_sound
+        rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    have hb' : DenseHdrBounds h' :=
+      ⟨hl0'.1.max_vars_lt, hl0'.1.arena_cap_lt, hl0'.1.wcap_lt, hl0'.1.cur_vars_le,
+       hl0'.1.arena_len_le, hl0'.1.wlen_le, hl0'.1.trail_end_le, hl0'.1.propagated_le⟩
+    have hfr : ElimVarFrame h h' :=
       ⟨rfl, rfl, rfl, rfl, rfl, rfl, hcap.extend_len_le, hcap.tmp_len_le,
        Nat.le_refl _, rfl, hl0⟩
-    refine ⟨hfr, hl0'.1, ?_, hw', hlm, hnd, rfl, rfl⟩
+    refine ⟨hfr, hb', ?_, hw', hlm, hnd, rfl, rfl⟩
     intro a ha
     by_cases hmem : a ∈ densePropArrs
-    · exact hl0'.2.1 a hmem
+    · have h0 := hl0'.2.1 a hmem
+      cases a <;> first
+        | exact h0 | exact hqp | exact hqn | exact hqs | exact hhp | exact hps | exact hsc
+        | exact absurd hmem (by decide)
     · have h0 := hlens a ha
       cases a <;> first | exact h0 | exact absurd (by decide) hmem
   | @setInconsistent _ _ lit hlit hfalse hent =>
@@ -492,5 +513,23 @@ public theorem lastLearnedWf_mono {al al' : Nat} {ar ar' ll : List (BitVec 32)}
   rcases hll i hi with hsent | href
   · exact Or.inl hsent
   · exact Or.inr (hmono _ href)
+
+public theorem defNonBinDisjoint_of_arenaClausesInv {F_cur : List (List Nat)} {cv al : Nat}
+    {scr ar : List (BitVec 32)} {np nn : Nat}
+    (ha : ArenaClausesInv F_cur cv al ar)
+    (hmem : ∀ cr, Spec.Gates.ScrMaskNonBinBoth scr np nn cr → cr ∈ arenaClauseRefs ar al) :
+    Spec.Definition.DefNonBinDisjoint scr ar np nn := by
+  intro cr hcr
+  have h1 := hmem cr hcr
+  have hwf := ha.refs_wf cr h1
+  have hsz : arenaClauseSize ar cr = (ar[cr + 2]?.getD 0#32).toNat := rfl
+  have hdisj : ∀ x, cr + 2 ≤ x → x < cr + 3 + (ar[cr + 2]?.getD 0#32).toNat →
+      ¬ Spec.Gates.ScrMaskNonBinBoth scr np nn x := fun x hlo hhi hx => by
+    have h2 := hmem x hx
+    have hlt : cr < x := by omega
+    have hnext := arenaScanRefs_disjoint h1 h2 hlt
+    omega
+  exact ⟨hdisj (cr + 2) (by omega) (by omega),
+    fun k hk => hdisj (cr + 3 + k) (by omega) (by omega)⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Eliminate

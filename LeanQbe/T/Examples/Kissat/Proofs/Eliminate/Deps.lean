@@ -378,6 +378,7 @@ public theorem addBinTopSpecWith_emp_of_spec {Γ : Env}
         DefEntryOk F_cur vs.arena h.cur_vars.toNat (2 * v.toNat + 1)
           (vs.scratch_buf[m8NegOff + j]?.getD 0#32)) ∧
       (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat ∧
+      DefNonBinDisjoint vs.scratch_buf vs.arena np.toNat nn.toNat ∧
       (Eq (h.At hp) ⋆ ArrSet h defGatesM8Arrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         DefGatesM8Ext F_cur np.toNat nn.toNat vs.scratch_buf (h, vs) (h', vs') →
@@ -392,9 +393,10 @@ public theorem findGatesSpecWith_emp_of_spec {Γ : Env}
     (h : Γ.Has "kissat_find_gates" findGatesSpec) :
     Γ.Has "kissat_find_gates" (findGatesSpecWith elimEmpFrame) := by
   rintro ⟨hp, v, np, nn, ⟨⟩⟩ m Q X
-    ⟨hdr, F_cur, vs, R, hb, hl, hv, hlm, htmk, hlay, hvlt, hnp, hnn, hpos, hneg, hhi, hm, hQ⟩
+    ⟨hdr, F_cur, vs, R, hb, hl, hv, hlm, htmk, hlay, hvlt, hnp, hnn, hpos, hneg, hhi, hdisj,
+      hm, hQ⟩
   exact h (hp, v, np, nn, ()) m Q X
-    ⟨hdr, F_cur, vs, R, hb, hl, hv, hlm, htmk, hlay, hvlt, hnp, hnn, hpos, hneg, hhi,
+    ⟨hdr, F_cur, vs, R, hb, hl, hv, hlm, htmk, hlay, hvlt, hnp, hnn, hpos, hneg, hhi, hdisj,
       by simpa only [elimEmpFrame, sep_emp] using hm,
       fun h' vs' m' hext htmk' hp' hn' hhi' hm' =>
         hQ h' vs' m' hext htmk' hp' hn' hhi' (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
@@ -415,6 +417,7 @@ public theorem findGatesSpecWith_emp_of_spec {Γ : Env}
         DefEntryOk F_cur vs.arena h.cur_vars.toNat (2 * v.toNat + 1)
           (vs.scratch_buf[m8NegOff + j]?.getD 0#32)) ∧
       (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat ∧
+      DefNonBinDisjoint vs.scratch_buf vs.arena np.toNat nn.toNat ∧
       (Eq (h.At hp) ⋆ ArrSet h defGatesM8Arrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         DefGatesM8Ext F_cur np.toNat nn.toNat vs.scratch_buf (h, vs) (h', vs') →
@@ -429,9 +432,10 @@ public theorem findGatesDirSpecWith_emp_of_spec {Γ : Env}
     (h : Γ.Has "kissat_find_gates_dir" findGatesDirSpec) :
     Γ.Has "kissat_find_gates_dir" (findGatesDirSpecWith elimEmpFrame) := by
   rintro ⟨hp, v, np, nn, sw, ⟨⟩⟩ m Q X
-    ⟨hdr, F_cur, vs, R, hb, hl, hv, hlm, htmk, hlay, hvlt, hnp, hnn, hpos, hneg, hhi, hm, hQ⟩
+    ⟨hdr, F_cur, vs, R, hb, hl, hv, hlm, htmk, hlay, hvlt, hnp, hnn, hpos, hneg, hhi, hdisj,
+      hm, hQ⟩
   exact h (hp, v, np, nn, sw, ()) m Q X
-    ⟨hdr, F_cur, vs, R, hb, hl, hv, hlm, htmk, hlay, hvlt, hnp, hnn, hpos, hneg, hhi,
+    ⟨hdr, F_cur, vs, R, hb, hl, hv, hlm, htmk, hlay, hvlt, hnp, hnn, hpos, hneg, hhi, hdisj,
       by simpa only [elimEmpFrame, sep_emp] using hm,
       fun h' vs' m' hext htmk' hp' hn' hhi' hm' =>
         hQ h' vs' m' hext htmk' hp' hn' hhi' (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
@@ -692,7 +696,6 @@ public theorem enterDenseModeExtendedSpecWith_emp_of_spec {Γ : Env}
       M6Geom hp ext ∧ DenseHdrBounds h ∧ DenseM6CapBounds h ∧
       ArrLensOk h resumeSparseArrs vs ∧
       (∃ F_cur, Level0WitnessInv F0 F_cur h vs) ∧
-      (vs.frame_trail[0]?.getD 0#32).toNat ≤ h.trail_end.toNat ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
       h.dense_mode ≠ 0#64 ∧
@@ -710,8 +713,6 @@ public theorem enterDenseModeExtendedSpecWith_emp_of_spec {Γ : Env}
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
         vs'.glue_used[23]? = vs.glue_used[23]? →
-        ((vs.frame_trail[0]?.getD 0#32).toNat ≤ h.trail_end.toNat →
-          (vs'.frame_trail[0]?.getD 0#32).toNat ≤ h'.trail_end.toNat) →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' resumeSparseArrs vs' ⋆
           F hp h' ⋆ R) m' →
         Q (r, ()) m'
@@ -720,13 +721,13 @@ public theorem resumeSparseModeSpecWith_emp_of_spec {Γ : Env}
     (h : Γ.Has "kissat_resume_sparse_mode" resumeSparseModeSpec) :
     Γ.Has "kissat_resume_sparse_mode" (resumeSparseModeSpecWith elimEmpFrame) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
-    ⟨hdr, F0, ext, vs, R, hmg, hb, hcap, hl, hw, hft0, hnd, hll, hdm, hm, hQ⟩
+    ⟨hdr, F0, ext, vs, R, hmg, hb, hcap, hl, hw, hnd, hll, hdm, hm, hQ⟩
   exact h (hp, ()) m Q X
-    ⟨hdr, F0, ext, vs, R, hmg, hb, hcap, hl, hw, hft0, hnd, hll, hdm,
+    ⟨hdr, F0, ext, vs, R, hmg, hb, hcap, hl, hw, hnd, hll, hdm,
       by simpa only [elimEmpFrame, sep_emp] using hm,
-      fun r h' ext' vs' m' hmg' hr' hfr hb' hl' hw' hnd' hll' hdm' hwat' hfl hrdom huns hgu hft
+      fun r h' ext' vs' m' hmg' hr' hfr hb' hl' hw' hnd' hll' hdm' hwat' hfl hrdom huns hgu
           hm' =>
-        hQ r h' ext' vs' m' hmg' hr' hfr hb' hl' hw' hnd' hll' hdm' hwat' hfl hrdom huns hgu hft
+        hQ r h' ext' vs' m' hmg' hr' hfr hb' hl' hw' hnd' hll' hdm' hwat' hfl hrdom huns hgu
           (by simpa only [elimEmpFrame, sep_emp] using hm')⟩
 
 @[expose] public def weakenBinarySpecWith (F : ElimExtraFrame) :

@@ -271,9 +271,13 @@ public theorem fb_unit_commit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                   refine wp_call_of_spec _ _ (hAssign _ _ _ X ?_)
                   dsimp only [fbAssignUnitSpecWith, vals, Arg.val]
                   refine ⟨h1, vs1, R, hb1, hlen1, hunit, hte_lt, hv0, rfl, hm, ?_⟩
-                  intro flags' phases' unass' unfl' m' hfl hph hm'
-                  let h' := ((h1.set_trail_end (h1.trail_end + 1#64)).set_unassigned
-                    unass').set_unflushed unfl'
+                  intro flags' qp' qn' hp' ps' phases' unass' qsi' qss' qf' ql' hl' m'
+                    hfl hqp hqn hhp hps hph hm'
+                  let h' :=
+                    (((((((h1.set_trail_end (h1.trail_end + 1#64)).set_unassigned
+                      unass').set_unflushed (h1.unflushed + 1#64)).set_q_search_idx
+                      qsi').set_q_search_stamp qss').set_q_first qf').set_q_last
+                      ql').set_heap_len hl'
                   let vs' : ArrVals :=
                     { vs1 with
                       values := (vs1.values.set unit.toNat 1#8).set (unit.toNat ^^^ 1) 0xFF#8
@@ -282,9 +286,11 @@ public theorem fb_unit_commit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                       trail := vs1.trail.set h1.trail_end.toNat unit
                       trail_pos :=
                         vs1.trail_pos.set (unit.toNat / 2) (BitVec.ofNat 32 h1.trail_end.toNat)
-                      phases := phases' }
+                      phases := phases', q_prev := qp', q_next := qn', heap := hp', pos := ps' }
                   have hstep : DefUnitStep Fg false (h1, vs1) (h', vs') :=
-                    DefUnitStep.assignL0 unit flags' phases' unass' unfl' hunit hv0 hent hfl hph
+                    DefUnitStep.assignL0 unit flags' qp' qn' vs1.q_stamp hp' ps' vs1.score phases'
+                      unass' (h1.unflushed + 1#64) qsi' qss' qf' ql' hl' hunit hv0 hent hfl hqp hqn
+                      (hlen1 .q_stamp (by decide)) hhp hps (hlen1 .score (by decide)) hph
                   sym =>
                     fsteps_nogrp
                     ftactic => exact ⟨h', vs', DefUnitExt.tail hext1 hstep, htmk1, hpre1, hm'⟩

@@ -382,10 +382,12 @@ public theorem arrSet_unitNonWork_congr_work (h : FullHdr) (vs : ArrVals)
   ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
 
 public theorem arrSet_unitNonAssign_congr_assign (h : FullHdr) (vs : ArrVals)
-    (vals' phases' : List (BitVec 8)) (flags' lvl' rsns' trl' tpos' : List (BitVec 32)) :
+    (vals' phases' : List (BitVec 8))
+    (flags' lvl' rsns' trl' tpos' qp' qn' hp' ps' : List (BitVec 32)) :
     ArrSet h fbUnitNonAssignArrs
       { vs with values := vals', flags := flags', level := lvl', reason := rsns',
-                trail := trl', trail_pos := tpos', phases := phases' } =
+                trail := trl', trail_pos := tpos', phases := phases',
+                q_prev := qp', q_next := qn', heap := hp', pos := ps' } =
       ArrSet h fbUnitNonAssignArrs vs :=
   ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
 

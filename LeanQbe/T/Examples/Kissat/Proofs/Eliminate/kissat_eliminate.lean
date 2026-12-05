@@ -464,8 +464,6 @@ private theorem elimTop_call_resume {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Na
   refine wp_call_of_spec _ _ (hRes _ m _ X ?_)
   dsimp only [resumeSparseModeSpecWith, vals, Arg.val]
   obtain ⟨F_cur, hw⟩ := hs.wit
-  have hft0_pre : (vs.frame_trail[0]?.getD 0#32).toNat ≤ h.trail_end.toNat :=
-    hw.frame_trail_lt 0 (Nat.zero_le _)
   have hm := hs.mem
   rw [ArrSet.carve (h := h) (vs := vs) resumeSparseArrs elimResume_sub eliminateArrs_nodup
     resumeSparseArrs_nodup] at hm
@@ -473,8 +471,8 @@ private theorem elimTop_call_resume {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Na
     ArrSet h (eliminateArrs.filter (· ∉ resumeSparseArrs)) vs ⋆ R,
     hs.geom, hs.bounds, ⟨hs.cap.delayed_cap_lt, hs.cap.vars.elim.scratch_cap_lt⟩,
     arrLensOk_mono elimResume_sub hs.lens, ⟨F_cur, hw.toLevel0 hs.cur_level_zero⟩,
-    hft0_pre, hs.nodup, hs.ll, hdm, sep_reassoc_m6_arr.mp hm, ?_⟩
-  intro r h' ext' vs' m' hmg' hex' hfr' hb' hl' hwl0' hnd' hll' hdm' hwat' hfl' _ huns' _ hft0' hm'
+    hs.nodup, hs.ll, hdm, sep_reassoc_m6_arr.mp hm, ?_⟩
+  intro r h' ext' vs' m' hmg' hex' hfr' hb' hl' hwl0' hnd' hll' hdm' hwat' hfl' _ huns' _ hm'
   let vsM := mergeArrVals resumeSparseArrs vs' vs
   have hmv' : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfr'.cfg
   have hec' : h'.extend_cap = h.extend_cap := congrArg FullHdrCfg.extend_cap hfr'.cfg
@@ -503,8 +501,6 @@ private theorem elimTop_call_resume {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Na
   have har_eq : vsM.arena = vs'.arena := mergeArrVals_mem (a := .arena) (by decide)
   have hll_eq : vsM.last_learned = vs'.last_learned :=
     mergeArrVals_mem (a := .last_learned) (by decide)
-  have hft_eq : vsM.frame_trail = vs'.frame_trail :=
-    mergeArrVals_mem (a := .frame_trail) (by decide)
   have hlm_eq : vsM.lit_mark = vs.lit_mark :=
     mergeArrVals_not_mem (a := .lit_mark) (by decide)
   have hwv_eq : vsM.watch_vec = vs'.watch_vec := mergeArrVals_mem (a := .watch_vec) (by decide)
@@ -532,7 +528,7 @@ private theorem elimTop_call_resume {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Na
       vals_level0_rsn_none := hva_eq.symm ▸ hrs_eq.symm ▸ hwl0'.vals_level0_rsn_none
       srch_ok := har_eq.symm ▸ hwl0'.srch_ok }
   have hwM : CoreWitnessInv F0 F_cur' h' vsM :=
-    hwl0M.toCore (by rw [hft_eq]; exact hft0' hft0_pre)
+    hwl0M.toCore0
   have hwatM : r ≠ 20#64 → h'.oom = 0#64 → DenseWatchLargeOk h' vsM := by
     intro hne hoom hdm0 l hl
     rw [har_eq, hwv_eq, hws_eq]; exact hwat' hne hoom hdm0 l hl

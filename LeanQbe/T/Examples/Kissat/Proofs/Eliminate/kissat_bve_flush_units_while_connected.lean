@@ -85,12 +85,12 @@ private theorem flushHdr_bounds {h1 : FullHdr} (hb : DenseHdrBounds h1)
   { hb with max_vars_lt := hb.max_vars_lt }
 
 private abbrev flushExtraArrs : List ArrayFieldTag :=
-  [.q_stamp, .score, .work_stk1, .sim_sig, .scratch_buf]
+  [.work_stk1, .sim_sig, .scratch_buf]
 
 private theorem bveFlushArrs_split (h : FullHdr) (vs : ArrVals) :
     ArrSet h bveFlushArrs vs = (ArrSet h densePropArrs vs ⋆ ArrSet h flushExtraArrs vs) := by
   unfold bveFlushArrs flushExtraArrs
-  exact ArrSet.append h densePropArrs [.q_stamp, .score, .work_stk1, .sim_sig, .scratch_buf] vs
+  exact ArrSet.append h densePropArrs [.work_stk1, .sim_sig, .scratch_buf] vs
 
 private theorem flush_arrSet_unpack (h : FullHdr) (vs : ArrVals) :
     ArrSet h bveFlushArrs vs =
@@ -101,7 +101,9 @@ private theorem flush_arrSet_unpack (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.work_stk1 vs.work_stk1 ⋆ array64 h.sim_sig vs.sim_sig ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf ⋆
        (array (t := i32) h.level vs.level ⋆ array (t := i32) h.reason vs.reason ⋆
-        array (t := i32) h.trail_pos vs.trail_pos ⋆ array (t := i8) h.phases vs.phases)) := by
+        array (t := i32) h.trail_pos vs.trail_pos ⋆ array (t := i8) h.phases vs.phases ⋆
+        array (t := i32) h.q_prev vs.q_prev ⋆ array (t := i32) h.q_next vs.q_next ⋆
+        array (t := i32) h.heap vs.heap ⋆ array (t := i32) h.pos vs.pos)) := by
   simp only [bveFlushArrs, densePropArrs, List.cons_append, List.nil_append,
     ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
   ac_rfl
@@ -339,17 +341,17 @@ private theorem flush_coreWitness_upd {F0 : CNF Nat} {F_cur : List (List Nat)}
 private theorem flush_after_dprop {F0 : CNF Nat} {F_cur : List (List Nat)} {has_heap : Bool}
     {hp : BitVec 64} {h0 h1 : FullHdr} {vs0 vs1_dp : ArrVals} {R : Mem 64 → Prop} {m1 : Mem 64}
     (hfr1 : DensePropFrame h0 h1 vs0 vs1_dp) (hl0_arr : ArrLensOk h0 bveFlushArrs vs0)
-    (hw0 : CoreWitnessInv F0 F_cur h0 vs0) (hdm0 : h0.dense_mode ≠ 0#64)
+    (_hw0 : CoreWitnessInv F0 F_cur h0 vs0) (hdm0 : h0.dense_mode ≠ 0#64)
     (hhi0 : has_heap = true → 2048 ≤ h0.scratch_cap.toNat →
       (vs0.scratch_buf[bveHeapIdx h0]?.getD 0#32).toNat ≤ h0.cur_vars.toNat)
     (hdp_len1 : ArrLensOk h1 densePropArrs vs1_dp) (hlw1 : Level0WitnessInv F0 F_cur h1 vs1_dp)
-    (hte1 : h0.trail_end.toNat ≤ h1.trail_end.toNat)
+    (_hte1 : h0.trail_end.toNat ≤ h1.trail_end.toNat)
     (hm1 : (Eq (h1.At hp) ⋆ ArrSet h1 densePropArrs vs1_dp ⋆
       (ArrSet h0 flushExtraArrs vs0 ⋆ R)) m1) :
     let vs1 : ArrVals :=
       { vs1_dp with
-        q_stamp := vs0.q_stamp, score := vs0.score, work_stk1 := vs0.work_stk1,
-        sim_sig := vs0.sim_sig, scratch_buf := vs0.scratch_buf, frame_trail := vs0.frame_trail }
+        work_stk1 := vs0.work_stk1, sim_sig := vs0.sim_sig,
+        scratch_buf := vs0.scratch_buf, frame_trail := vs0.frame_trail }
     ArrLensOk h1 bveFlushArrs vs1 ∧ CoreWitnessInv F0 F_cur h1 vs1 ∧
     h1.dense_mode ≠ 0#64 ∧ h1.scratch_cap = h0.scratch_cap ∧ bveHeapIdx h1 = bveHeapIdx h0 ∧
     (has_heap = true → 2048 ≤ h1.scratch_cap.toNat →
@@ -373,11 +375,9 @@ private theorem flush_after_dprop {F0 : CNF Nat} {F_cur : List (List Nat)} {has_
       rw [heq, expectedArrLen_congr_hdr hfr1.hdr.cfg a]; exact hl0_arr a ha
   have hlw1' : Level0WitnessInv F0 F_cur h1 vs1 :=
     { hlw1 with cur_level_zero := hlw1.cur_level_zero }
-  have hft1 : (vs1.frame_trail[0]?.getD 0#32).toNat ≤ h1.trail_end.toNat := by
-    have := hw0.frame_trail_lt 0 (Nat.zero_le _); dsimp only [vs1]; omega
   have hsc1_eq : h1.scratch_cap = h0.scratch_cap := congrArg FullHdrCfg.scratch_cap hfr1.hdr.cfg
   have hbhi_eq : bveHeapIdx h1 = bveHeapIdx h0 := by unfold bveHeapIdx; rw [hsc1_eq]
-  refine ⟨hl1_arr, hlw1'.toCore hft1, by rw [hfr1.dense_mode]; exact hdm0, hsc1_eq, hbhi_eq,
+  refine ⟨hl1_arr, hlw1'.toCore0, by rw [hfr1.dense_mode]; exact hdm0, hsc1_eq, hbhi_eq,
     fun hh h2 => ?_, hm1_full⟩
   dsimp only [vs1]; rw [hbhi_eq, hfr1.hdr.cur_vars]
   exact hhi0 hh (by rw [← hsc1_eq]; exact h2)
@@ -497,7 +497,9 @@ private theorem flush_finish_post {F0 : CNF Nat} {F_cur : List (List Nat)} {has_
     (hdwC : DenseWatchesInv F_cur h1.cur_vars.toNat h1.arena_len.toNat h1.wlen.toNat ar wvec wstk)
     (hmC : FlushHeap hp h1 vs1
       ((array (t := i32) h1.level vs1.level ⋆ array (t := i32) h1.reason vs1.reason ⋆
-        array (t := i32) h1.trail_pos vs1.trail_pos ⋆ array (t := i8) h1.phases vs1.phases) ⋆ R)
+        array (t := i32) h1.trail_pos vs1.trail_pos ⋆ array (t := i8) h1.phases vs1.phases ⋆
+        array (t := i32) h1.q_prev vs1.q_prev ⋆ array (t := i32) h1.q_next vs1.q_next ⋆
+        array (t := i32) h1.heap vs1.heap ⋆ array (t := i32) h1.pos vs1.pos) ⋆ R)
       ni nr ag wu fl wvec ar wstk ws1 ss scr mC)
     (hQ : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       BveFlushFrame h0 h' → DenseHdrBounds h' → ArrLensOk h' bveFlushArrs vs' →
@@ -1164,9 +1166,8 @@ public theorem kissat_bve_flush_units_while_connected_wp (Γ : Env)
           fun ok1 h1 vs1_dp m1 hfr1 hb1 hdp_len1 hlw1 hnd1 hte1 _ huns1 hm1 => ?_⟩
         let vs1 : ArrVals :=
           { vs1_dp with
-            q_stamp := vs0.q_stamp, score := vs0.score, work_stk1 := vs0.work_stk1,
-            sim_sig := vs0.sim_sig, scratch_buf := vs0.scratch_buf,
-            frame_trail := vs0.frame_trail }
+            work_stk1 := vs0.work_stk1, sim_sig := vs0.sim_sig,
+            scratch_buf := vs0.scratch_buf, frame_trail := vs0.frame_trail }
         obtain ⟨hl1_arr, hcw1, hdm1, hsc1_eq, hbhi_eq, hhi1, hm1_full⟩ :=
           flush_after_dprop hfr1 hl0_arr hw0 hdm0 hhi0 hdp_len1 hlw1 hte1 hm1
         sym =>
@@ -1199,7 +1200,11 @@ public theorem kissat_bve_flush_units_while_connected_wp (Γ : Env)
               let R_fix : Mem 64 → Prop :=
                 (array (t := i32) h1.level vs1.level ⋆ array (t := i32) h1.reason vs1.reason ⋆
                  array (t := i32) h1.trail_pos vs1.trail_pos ⋆
-                 array (t := i8) h1.phases vs1.phases) ⋆ R
+                 array (t := i8) h1.phases vs1.phases ⋆
+                 array (t := i32) h1.q_prev vs1.q_prev ⋆
+                 array (t := i32) h1.q_next vs1.q_next ⋆
+                 array (t := i32) h1.heap vs1.heap ⋆
+                 array (t := i32) h1.pos vs1.pos) ⋆ R
               have hm1_u : FlushHeap hp h1 vs1 R_fix h1.num_irred h1.num_redundant h1.arena_garbage
                   h1.wusable vs1.flags vs1.watch_vec vs1.arena vs1.watch_stk vs1.work_stk1
                   vs1.sim_sig vs1.scratch_buf m1 := by

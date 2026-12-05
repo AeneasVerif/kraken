@@ -291,7 +291,7 @@ public theorem defUnitStep_preserves_lens {F : List (List Nat)} {allowLm : Bool}
   have hlen := hl a ha
   rw [defArrLen_congr_hdr hcfg]
   cases hs with
-  | assignL0 lit fl ph u1 u2 hlit hun _ hfl hph =>
+  | assignL0 lit fl qp qn qs hp ps sc ph _ _ _ _ _ _ _ _ _ _ hfl hqp hqn hqs hhp hps hsc hph =>
     cases a <;> first
       | exact hlen
       | (change ((vs.values.set _ _).set _ _).length = _; simp only [List.length_set]; exact hlen)
@@ -300,6 +300,12 @@ public theorem defUnitStep_preserves_lens {F : List (List Nat)} {allowLm : Bool}
       | (change (vs.reason.set _ _).length = _; simp only [List.length_set]; exact hlen)
       | (change (vs.trail.set _ _).length = _; simp only [List.length_set]; exact hlen)
       | (change (vs.trail_pos.set _ _).length = _; simp only [List.length_set]; exact hlen)
+      | (change qp.length = _; exact hqp)
+      | (change qn.length = _; exact hqn)
+      | (change qs.length = _; exact hqs)
+      | (change hp.length = _; exact hhp)
+      | (change ps.length = _; exact hps)
+      | (change sc.length = _; exact hsc)
       | (change ph.length = _; exact hph)
   | setInconsistent => exact hlen
   | workScr fuel' tmp' wsort' tmk' gu' scr' _ htmp hws htmk hgu hscr =>

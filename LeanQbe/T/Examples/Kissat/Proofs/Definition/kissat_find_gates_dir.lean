@@ -201,7 +201,7 @@ private theorem fgd_step_bveAnd_wp {Γ : Env} {Q : Post []} {X : XPost}
     | _ => exact inv.lens _ ha
   have hstep : DefGatesM8Step Fg np.toNat nn.toNat vs0.scratch_buf (h, vs) (h', vs_n) := by
     refine DefGatesM8Step.bveElim ⟨ag, ni, nr, rfl⟩ rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-      rfl rfl rfl rfl ?_ hlm' hfl' hgarb_0 ?_ ?_ hscr_len' ?_ ?_ ?_
+      rfl rfl rfl rfl rfl rfl rfl rfl ?_ hlm' hfl' hgarb_0 ?_ ?_ hscr_len' ?_ ?_ ?_
     · exact (hlen' .lit_mark (by decide)).trans (inv.lens .lit_mark (by decide)).symm
     · exact hlen' .work_stk1 (by decide)
     · exact hlen' .sim_sig (by decide)
@@ -303,7 +303,7 @@ private theorem fgd_step_bveIte_wp {Γ : Env} {Q : Post []} {X : XPost}
     | _ => exact inv.lens _ ha
   have hstep : DefGatesM8Step Fg np.toNat nn.toNat vs0.scratch_buf (h, vs) (h', vs_n) := by
     refine DefGatesM8Step.bveElim ⟨ag, ni, nr, rfl⟩ rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-      rfl rfl rfl rfl rfl inv.lm hfl' hgarb_0 ?_ ?_ hscr_fr'.1 ?_ ?_ ?_
+      rfl rfl rfl rfl rfl rfl rfl rfl rfl inv.lm hfl' hgarb_0 ?_ ?_ hscr_fr'.1 ?_ ?_ ?_
     · exact hlen' .work_stk1 (by decide)
     · exact hlen' .sim_sig (by decide)
     · intro i hi

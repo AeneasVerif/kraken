@@ -136,12 +136,19 @@ and all non-Kitten arrays in `defUnitArrs`. -/
       lit.toNat < 2 * h.cur_vars.toNat ∧ h.trail_end.toNat < h.cur_vars.toNat ∧
       vs.values[lit.toNat]?.getD 0#8 = 0#8 ∧ alvl = 0#32 ∧
       (Eq (h.At hp) ⋆ ArrSet h defUnitArrs vs ⋆ F hp h ⋆ R) m ∧
-      ∀ (flags' : List (BitVec 32)) (phases' : List (BitVec 8))
-        (unass' unfl' : BitVec 64) (m' : Mem 64),
-        flags'.length = h.max_vars.toNat → phases'.length = h.max_vars.toNat →
+      ∀ (flags' qp' qn' hp' ps' : List (BitVec 32)) (phases' : List (BitVec 8))
+        (unass' qsi' qss' qf' ql' hl' : BitVec 64) (m' : Mem 64),
+        flags'.length = h.max_vars.toNat →
+        qp'.length = h.max_vars.toNat →
+        qn'.length = h.max_vars.toNat →
+        hp'.length = h.max_vars.toNat →
+        ps'.length = h.max_vars.toNat →
+        phases'.length = h.max_vars.toNat →
         let v := lit.toNat / 2
         let h' :=
-          ((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed unfl'
+          (((((((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed
+            (h.unflushed + 1#64)).set_q_search_idx qsi').set_q_search_stamp qss').set_q_first
+            qf').set_q_last ql').set_heap_len hl'
         let vs' : ArrVals :=
           { vs with
             values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
@@ -149,7 +156,7 @@ and all non-Kitten arrays in `defUnitArrs`. -/
             reason := vs.reason.set v 0xFFFFFFFF#32
             trail := vs.trail.set h.trail_end.toNat lit
             trail_pos := vs.trail_pos.set v (BitVec.ofNat 32 h.trail_end.toNat)
-            phases := phases' }
+            phases := phases', q_prev := qp', q_next := qn', heap := hp', pos := ps' }
         (Eq (h'.At hp) ⋆ ArrSet h' defUnitArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q () m'
 
@@ -205,11 +212,16 @@ public theorem adapt_assignAtLevel0_emp {Γ : Env}
   · rw [arrSet_carve_unit_assign] at hm
     unfold defUnitEmpFrame at hm ⊢
     simpa only [emp_sep, sep_assoc] using hm
-  · intro flags' phases' unass' unfl' m' hfl hph
+  · intro flags' qp' qn' hp' ps' phases' unass' qsi' qss' qf' ql' hl' m'
+      hfl hqp hqn hhp hps hph
     dsimp only
     intro hm'
-    refine hQ flags' phases' unass' unfl' m' hfl hph ?_
-    let h' := ((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed unfl'
+    refine hQ flags' qp' qn' hp' ps' phases' unass' qsi' qss' qf' ql' hl' m'
+      hfl hqp hqn hhp hps hph ?_
+    let h' :=
+      (((((((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed
+        (h.unflushed + 1#64)).set_q_search_idx qsi').set_q_search_stamp qss').set_q_first
+        qf').set_q_last ql').set_heap_len hl'
     rw [arrSet_carve_unit_assign]
     unfold defUnitEmpFrame at hm' ⊢
     have hrest :
@@ -220,10 +232,10 @@ public theorem adapt_assignAtLevel0_emp {Γ : Env}
             reason := vs.reason.set (lit.toNat / 2) 0xFFFFFFFF#32
             trail := vs.trail.set h.trail_end.toNat lit
             trail_pos := vs.trail_pos.set (lit.toNat / 2) (BitVec.ofNat 32 h.trail_end.toNat)
-            phases := phases' } =
+            phases := phases', q_prev := qp', q_next := qn', heap := hp', pos := ps' } =
         ArrSet h fbUnitNonAssignArrs vs := by
       rw [ArrSet.congr_hdr (h := h') (h' := h) rfl]
-      exact arrSet_unitNonAssign_congr_assign h vs _ _ _ _ _ _ _
+      exact arrSet_unitNonAssign_congr_assign h vs _ _ _ _ _ _ _ _ _ _ _
     rw [hrest]
     simpa only [emp_sep, sep_assoc] using hm'
 

@@ -235,10 +235,13 @@ public theorem defUnitStep_pres_arrLensOk {Fg : List (List Nat)} {allowLm : Bool
     (hstep : DefUnitStep Fg allowLm (h, vs) (h', vs')) :
     DefArrLensOk h' as vs' := by
   cases hstep with
-  | assignL0 lit flags' phases' unass' unfl' _ _ _ hfl hph =>
+  | assignL0 lit flags' qp' qn' qs' hp' ps' sc' phases'
+      unass' unfl' qsi' qss' qf' ql' hl' _ _ _ hfl hqp hqn hqs hhp hps hsc hph =>
     intro a ha
     rw [defArrLen_congr_hdr (h := h)
-      (h' := ((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed unfl')
+      (h' := (((((((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed
+        unfl').set_q_search_idx qsi').set_q_search_stamp qss').set_q_first qf').set_q_last
+        ql').set_heap_len hl')
       rfl]
     cases a with
     | values =>
@@ -258,6 +261,12 @@ public theorem defUnitStep_pres_arrLensOk {Fg : List (List Nat)} {allowLm : Bool
       change (vs.trail_pos.set _ _).length = defArrLen h .trail_pos
       rw [List.length_set]; exact hlen .trail_pos ha
     | phases => exact hph
+    | q_prev => exact hqp
+    | q_next => exact hqn
+    | q_stamp => exact hqs
+    | heap => exact hhp
+    | pos => exact hps
+    | score => exact hsc
     | _ => exact hlen _ ha
   | setInconsistent =>
     intro a ha

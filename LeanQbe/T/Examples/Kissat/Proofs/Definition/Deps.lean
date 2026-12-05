@@ -80,12 +80,19 @@ remainder + `FullDenseInvW` frame. -/
       lit.toNat < 2 * h.cur_vars.toNat ∧ h.trail_end.toNat < h.cur_vars.toNat ∧
       vs.values[lit.toNat]?.getD 0#8 = 0#8 ∧ alvl = 0#32 ∧
       (Eq (h.At hp) ⋆ ArrSet h defAssignArrs vs ⋆ F hp h ⋆ R) m ∧
-      ∀ (flags' : List (BitVec 32)) (phases' : List (BitVec 8))
-        (unass' unfl' : BitVec 64) (m' : Mem 64),
-        flags'.length = h.max_vars.toNat → phases'.length = h.max_vars.toNat →
+      ∀ (flags' qp' qn' hp' ps' : List (BitVec 32)) (phases' : List (BitVec 8))
+        (unass' qsi' qss' qf' ql' hl' : BitVec 64) (m' : Mem 64),
+        flags'.length = h.max_vars.toNat →
+        qp'.length = h.max_vars.toNat →
+        qn'.length = h.max_vars.toNat →
+        hp'.length = h.max_vars.toNat →
+        ps'.length = h.max_vars.toNat →
+        phases'.length = h.max_vars.toNat →
         let v := lit.toNat / 2
         let h' :=
-          ((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed unfl'
+          (((((((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed
+            (h.unflushed + 1#64)).set_q_search_idx qsi').set_q_search_stamp qss').set_q_first
+            qf').set_q_last ql').set_heap_len hl'
         let vs' : ArrVals :=
           { vs with
             values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
@@ -93,7 +100,7 @@ remainder + `FullDenseInvW` frame. -/
             reason := vs.reason.set v 0xFFFFFFFF#32
             trail := vs.trail.set h.trail_end.toNat lit
             trail_pos := vs.trail_pos.set v (BitVec.ofNat 32 h.trail_end.toNat)
-            phases := phases' }
+            phases := phases', q_prev := qp', q_next := qn', heap := hp', pos := ps' }
         (Eq (h'.At hp) ⋆ ArrSet h' defAssignArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q () m'
 

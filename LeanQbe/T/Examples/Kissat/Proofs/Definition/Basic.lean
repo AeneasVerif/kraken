@@ -252,8 +252,10 @@ public theorem defUnitExt_trans {F : List (List Nat)} {allowLm : Bool}
 public theorem defUnitStep_mono_lm {F : List (List Nat)} {st1 st2 : FullHdr × ArrVals}
     (h : DefUnitStep F false st1 st2) : DefUnitStep F true st1 st2 := by
   cases h with
-  | assignL0 lit fl ph u1 u2 hlit hun hent hfl hph =>
-    exact DefUnitStep.assignL0 lit fl ph u1 u2 hlit hun hent hfl hph
+  | assignL0 lit fl qp qn qs hp ps sc ph u1 u2 qsi qss qf ql hl
+      hlit hun hent hfl hqp hqn hqs hhp hps hsc hph =>
+    exact DefUnitStep.assignL0 lit fl qp qn qs hp ps sc ph u1 u2 qsi qss qf ql hl
+      hlit hun hent hfl hqp hqn hqs hhp hps hsc hph
   | setInconsistent lit hlit hf hent =>
     exact DefUnitStep.setInconsistent lit hlit hf hent
   | workScr fuel' tmp' ws' tmk' gu' scr' hfuel htmp hws htmk hgu hscr =>

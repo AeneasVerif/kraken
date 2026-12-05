@@ -548,9 +548,12 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
     cases hstep with
     | unit hustep =>
       cases hustep with
-      | @assignL0 _ _ lit fl' ph' unass' unfl' hlit hun hent hfl hph =>
-        let h2 := ((hm.set_trail_end (hm.trail_end + 1#64)).set_unassigned
-          unass').set_unflushed unfl'
+      | @assignL0 _ _ lit fl' qp' qn' qs' hp' ps' sc' ph'
+          unass' unfl' qsi' qss' qf' ql' hl' hlit hun hent hfl hqp hqn hqs hhp hps hsc hph =>
+        let h2 :=
+          (((((((hm.set_trail_end (hm.trail_end + 1#64)).set_unassigned unass').set_unflushed
+            unfl').set_q_search_idx qsi').set_q_search_stamp qss').set_q_first qf').set_q_last
+            ql').set_heap_len hl'
         let vsU := evMergeArrVals defGatesM8Arrs
           { vsm with
             values := (vsm.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
@@ -558,7 +561,8 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
             reason := vsm.reason.set (lit.toNat / 2) 0xFFFFFFFF#32
             trail := vsm.trail.set hm.trail_end.toNat lit
             trail_pos := vsm.trail_pos.set (lit.toNat / 2) (BitVec.ofNat 32 hm.trail_end.toNat)
-            phases := ph' } vs
+            phases := ph'
+            q_prev := qp', q_next := qn', q_stamp := qs', heap := hp', pos := ps', score := sc' } vs
         have hdp : ArrLensOk hm densePropArrs vsmU := fun a ha => hlens1 a (by
           have : densePropArrs ⊆ elimVarArrs := by decide
           exact this ha)
@@ -576,9 +580,7 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
         have hte_inc : (hm.trail_end + 1#64).toNat = hm.trail_end.toNat + 1 := by
           have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
           rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]
-        have hft0 : (vsmU.frame_trail[0]?.getD 0#32).toNat ≤ (hm.trail_end + 1#64).toNat := by
-          rw [hte_inc]; exact Nat.le_succ_of_le (hw1.frame_trail_lt 0 (Nat.zero_le _))
-        have hw_dp := hl0'.2.2.toCore hft0
+        have hw_dp := hl0'.2.2.toCore0
         have hvalU : vsU.values = (vsmU.values.set lit.toNat 1#8).set
             (lit.toNat ^^^ 1) 0xFF#8 := by
           have h1 : vsU.values = (vsm.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8 :=
@@ -638,10 +640,25 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
           have h2eq : vsmU.watch_stk = vsm.watch_stk :=
             evMergeArrVals_mem (sub := defGatesM8Arrs) (a := .watch_stk) (by decide)
           rw [h1, h2eq]
+        have hqpU : vsU.q_prev = qp' :=
+          evMergeArrVals_mem (sub := defGatesM8Arrs) (a := .q_prev) (by decide)
+        have hqnU : vsU.q_next = qn' :=
+          evMergeArrVals_mem (sub := defGatesM8Arrs) (a := .q_next) (by decide)
+        have hqsU : vsU.q_stamp = qs' :=
+          evMergeArrVals_mem (sub := defGatesM8Arrs) (a := .q_stamp) (by decide)
+        have hhpU : vsU.heap = hp' :=
+          evMergeArrVals_mem (sub := defGatesM8Arrs) (a := .heap) (by decide)
+        have hpsU : vsU.pos = ps' :=
+          evMergeArrVals_mem (sub := defGatesM8Arrs) (a := .pos) (by decide)
+        have hscU : vsU.score = sc' :=
+          evMergeArrVals_mem (sub := defGatesM8Arrs) (a := .score) (by decide)
         have hw2 : CoreWitnessInv F0 F_cur h2 vsU :=
           coreWitnessInv_congr hw_dp rfl rfl rfl rfl rfl rfl hw_dp.inconsistent_sound
             hvalU hlvlU hrsnU htrlU htposU hftrlU harU hwvU hwsU
         have hcfg2 : hm.CfgEq h2 := rfl
+        have hb2 : DenseHdrBounds h2 :=
+          ⟨hl0'.1.max_vars_lt, hl0'.1.arena_cap_lt, hl0'.1.wcap_lt, hl0'.1.cur_vars_le,
+           hl0'.1.arena_len_le, hl0'.1.wlen_le, hl0'.1.trail_end_le, hl0'.1.propagated_le⟩
         have hlens2 : ArrLensOk h2 elimVarArrs vsU := fun a ha => by
           rw [expectedArrLen_congr_hdr (h := hm) (h' := h2) hcfg2]
           by_cases hmem : a ∈ densePropArrs
@@ -651,7 +668,9 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
                 (rw [hvalU]; exact h0) | (rw [hphU]; exact h0) | (rw [hflU]; exact h0) |
                 (rw [hlvlU]; exact h0) | (rw [hrsnU]; exact h0) | (rw [htrlU]; exact h0) |
                 (rw [htposU]; exact h0) | (rw [harU]; exact h0) | (rw [hwvU]; exact h0) |
-                (rw [hwsU]; exact h0)
+                (rw [hwsU]; exact h0) | (rw [hqpU]; exact hqp) | (rw [hqnU]; exact hqn) |
+                (rw [hqsU]; exact hqs) | (rw [hhpU]; exact hhp) | (rw [hpsU]; exact hps) |
+                (rw [hscU]; exact hsc)
           · have ha0 := hlens1 a ha
             by_cases hgm : a ∈ defGatesM8Arrs
             · rw [evMergeArrVals_mem hgm]; rw [evMergeArrVals_mem hgm] at ha0
@@ -669,7 +688,7 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
           rw [h1, ← h2eq]; exact hlm1
         have hnd2 : ArenaVarsNodup h2.arena_len.toNat vsU.arena := by
           rw [harU]; exact hnd1
-        exact ⟨hfr1.trans hfr2, hl0'.1, hlens2, hw2, hlm2, hnd2,
+        exact ⟨hfr1.trans hfr2, hb2, hlens2, hw2, hlm2, hnd2,
           by rw [harU]; exact hrefs1, hal1, hcv1, hsc1⟩
       | @setInconsistent _ _ lit hlit hfalse hent =>
         let h2 := hm.set_inconsistent 1#64
@@ -761,7 +780,7 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
           by rw [hU_ar]; exact hnd1,
           by rw [hU_ar]; exact hrefs1, hal1, hcv1, hsc1⟩
     | bveElim hhdr hval hlvl hrsn htrl htpos hph htmp hws htmk hgu hwvec hwstk hqs hsc
-        hlml hlmc hflrel hgarb hws1 hss hscrlen _hp _hn _hhi =>
+        hqp hqn hhp hps hlml hlmc hflrel hgarb hws1 hss hscrlen _hp _hn _hhi =>
       rcases hhdr with ⟨ag', ni', nr', rfl⟩
       let h2 := (((hm.set_arena_garbage ag').set_num_irred ni').set_num_redundant nr')
       let vsU := evMergeArrVals defGatesM8Arrs vs' vs
@@ -778,6 +797,8 @@ private theorem elimVar_def_m8_pure_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
               (rw [hph]; exact ha0) | (rw [htmp]; exact ha0) | (rw [hws]; exact ha0) |
               (rw [htmk]; exact ha0) | (rw [hgu]; exact ha0) | (rw [hwvec]; exact ha0) |
               (rw [hwstk]; exact ha0) | (rw [hqs]; exact ha0) | (rw [hsc]; exact ha0) |
+              (rw [hqp]; exact ha0) | (rw [hqn]; exact ha0) | (rw [hhp]; exact ha0) |
+              (rw [hps]; exact ha0) |
               (rw [hlml]; exact ha0) | (rw [hflrel.1]; exact ha0) |
               (rw [hgarb.1]; exact ha0) | exact hws1 | exact hss |
               (rw [hscrlen]; exact ha0) | exact absurd hgm (by decide)
@@ -990,7 +1011,8 @@ public theorem elimVar_call_find_gates_dir {Γ : Env} {F : ElimExtraFrame} {F0 :
     hv, hnp, hnn,
     fun i hi => defEntryOk_of_bveEntryOk hal_le hs.wit.arena (hpos i hi),
     fun j hj => defEntryOk_of_bveEntryOk hal_le hs.wit.arena (hneg j hj),
-    hhi_ok, ev_sep_carve_sub.mp hm_c, fun h' vs' m' hext htmk' hp' hn' hhi' hm' => ?_⟩
+    hhi_ok, defNonBinDisjoint_of_arenaClausesInv hs.wit.arena hscr0,
+    ev_sep_carve_sub.mp hm_c, fun h' vs' m' hext htmk' hp' hn' hhi' hm' => ?_⟩
   obtain ⟨hsU, hrefsU, halU, hcvU, hscU, hscrU⟩ :=
     elimVar_def_m8_post_inv hs hscr0 hext htmk' hm'
   exact hK h' _ m' hsU hrefsU halU hcvU hscU
@@ -1403,10 +1425,8 @@ public theorem elimVar_call_assign_l0 {Γ : Env} {F : ElimExtraFrame}
     rw [BitVec.toNat_add, h1]
     exact Nat.mod_eq_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt
       (Nat.succ_le_of_lt (Nat.lt_of_lt_of_le hte_lt hcv)) hmv) (by decide))
-  have hft0 : (vs.frame_trail[0]?.getD 0#32).toNat ≤ (h.trail_end + 1#64).toNat := by
-    rw [hte_inc]; exact Nat.le_succ_of_le (hs.wit.frame_trail_lt 0 (Nat.zero_le _))
   have hcfg : h.CfgEq h' := rfl
-  have hw_tmp := hl0'.2.2.toCore hft0
+  have hw_tmp := hl0'.2.2.toCore0
   have hw' : CoreWitnessInv F0 F_cur h' vs' :=
     coreWitnessInv_congr hw_tmp rfl rfl rfl rfl rfl rfl hw_tmp.inconsistent_sound
       rfl rfl rfl rfl rfl rfl rfl rfl rfl
