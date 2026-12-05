@@ -152,6 +152,7 @@ u64 kissat_resume_sparse_mode(FullHdr *h) {
   kissat_flush_elim_large_clauses(h);
   kissat_watch_large_clauses(h);
   if (h->oom != 0ULL) { return 0ULL; }
+  // -- local bugfix: (ablate D3 + P1-11) skip post-BVE bin sort; set inconsistent on UNSAT.
   h->propagated = 0ULL;
   if (kissat_search_propagate(h) == 1ULL) { h->inconsistent = 1ULL; return 20ULL; }
   if (h->oom != 0ULL) { return 0ULL; }

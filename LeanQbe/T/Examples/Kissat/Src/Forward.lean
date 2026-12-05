@@ -376,6 +376,8 @@ u32 kissat_forward_scan_literal(FullHdr *h, u32 cref, u32 sz, u32 scan_lit, bool
     wstk[q + 1ULL] = cr;
     q = q + 2ULL;
     if (subs_d) { res = 0xFFFFFFFEu; break; }
+    // -- local bugfix: (c0_fix_all C0-C.1) record strengthener without breaking so a later
+    // subsuming clause in the watch slice can still return 0xFFFFFFFEu.
     if (cand != 0xFFFFFFFFu) { res = cand; }
   }
   if (p != q) {

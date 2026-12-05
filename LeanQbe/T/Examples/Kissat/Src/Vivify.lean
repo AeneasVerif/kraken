@@ -103,6 +103,8 @@ void kissat_vivify_best_watch_slice(FullHdr *h, u32 *lits, u32 start, u32 len) {
         u32 lk = lvl[lit >> 1];
         if (lk > best_lvl) { best_lvl = lk; best_pos = k; }
       } else {
+        // -- suspected bug: (upstream vivify.c:680-690 C28) missing break allows later
+        // falsified lits with lk > best_lvl to overwrite best_pos; kept for C1 parity.
         best_pos = k;
       }
       k = k + 1u;
@@ -229,6 +231,7 @@ u64 kissat_vivify_commit(FullHdr *h, u32 cref, u32 olen, u32 implied) {
   kissat_unwatch_large(h, ar[(u64)cref + 3ULL], cref);
   kissat_unwatch_large(h, ar[(u64)cref + 4ULL], cref);
   if ((hdr & PH_RED) == 0u) {
+    // -- suspected bug: (upstream vivify.c:731-734 UPBUG-03) marks all old_sz literals FL_ELIM_C.
     u32 *fl_vr = (u32 *)h->flags;
     u32 k_vr = 0u;
     while (k_vr < old_sz) {
@@ -240,6 +243,8 @@ u64 kissat_vivify_commit(FullHdr *h, u32 cref, u32 olen, u32 implied) {
   u32 i = 0u;
   while (i < olen) { ar[(u64)cref + 3ULL + (u64)i] = out[i]; i = i + 1u; }
   if ((hdr & PH_RED) == 0u) {
+    // -- suspected bug: (upstream vivify.c:744-753 C32) iterates old_sz before setting
+    // ar[cref + 2] = olen, marking removed tail literals [olen..old_sz-1] as added.
     u32 k_v = 0u;
     while (k_v < old_sz) {
       kissat_mark_added_literal(h, ar[(u64)cref + 3ULL + (u64)k_v]);
@@ -825,6 +830,8 @@ u64 kissat_vivify_clause(FullHdr *h, u32 cref) {
     return 1ULL;
   }
   if (nsz == 2u) {
+    // -- local bugfix: (upstream vivify.c:967-970 C30) clear PH_VIV before returning on
+    // non_false == 2 to preserve FrameCalc non-garbage PH_VIV invariant (01f30e14b).
     ar[cref] = ar[cref] & (~PH_VIV);
     return 1ULL;
   }

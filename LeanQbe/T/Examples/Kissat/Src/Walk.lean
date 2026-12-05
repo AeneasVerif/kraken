@@ -187,6 +187,8 @@ u64 kissat_walk_fit_cbval(FullHdr *h, u64 ncl, u64 tot_lits) {
   }
   tbl[1080ULL] = i;
   tbl[1081ULL] = epsilon;
+  // -- suspected bug: (upstream walk.c:470,743 C42/UPBUG-01) starts flipped at 1 so run steps
+  // by 2 (odd indices only), matching upstream double flipped++ increment.
   tbl[1082ULL] = h->rng_state ^ widx; tbl[1083ULL] = 1ULL;
   return i;
 }
@@ -744,6 +746,8 @@ void kissat_walk_run(FullHdr *h) {
     h->fuel = h->fuel - 1ULL;
     flips = flips + 1ULL;
     u64 *tbl__ = (u64 *)h->scratch_buf;
+      // -- suspected bug: (upstream walk.c:470,743 C42/UPBUG-01) steps flipped by +2 so pick
+      // indexes odd slots only, skipping 50% of even-length unsat queues (FID-5c parity).
     u64 upos = tbl__[1083ULL] % ulen;
     tbl__[1083ULL] = tbl__[1083ULL] + 2ULL;
     u32 cl_id = scr[unsat_base + upos];

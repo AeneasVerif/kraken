@@ -278,6 +278,7 @@ bool kissat_shrink_block(FullHdr *h, u64 beg, u64 end_b, u32 blvl, u64 max_tr) {
       if ((u64)rsn + 3ULL > alen) { failed = true; break; }
       csz = ar[(u64)rsn + 2ULL];
       if (csz < 3u || (u64)rsn + 3ULL + (u64)csz > alen) { failed = true; break; }
+      // -- local bugfix: (R4 P1-3) guard search_ticks against probing minimize calls.
       if (h->probing == 0ULL) { h->search_ticks = h->search_ticks + 1ULL; }
     }
     u32 i = 0u;

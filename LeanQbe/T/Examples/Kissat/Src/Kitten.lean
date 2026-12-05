@@ -661,6 +661,7 @@ u32 kitten_save_core_to_top(FullHdr *h, u32 top_end) {
       u32 dc = arena[sp];
       if ((cl_sz[dc] & K6_CL_CORE) == 0u) {
         if (wr > sp + 1u) {
+        // -- local bugfix: (cyber-v2 P2 C18) mark K6_CL_CORE only when room exists to copy.
           cl_sz[dc] = cl_sz[dc] | K6_CL_CORE;
           wr = wr - 1u; arena[wr] = dc; core_cnt = core_cnt + 1u;
         }
@@ -737,6 +738,8 @@ u64 kitten_solve(FullHdr *h, u64 tick_lim) {
   }
   k[K6H_QSEARCH] = best_v; k[K6H_TRL_END] = 0u; k[K6H_PROP] = 0u; k[K6H_LVL] = 0u;
   k[K6H_STATUS] = 0u;
+  // -- local bugfix: (kitten.c:2129 UPBUG-3 + P2 C17) uses 0xFFFFFFFFu inconsistent sentinel
+  // and checks K6H_INCONS before clearing K6H_FAIL_CID (01f30e14b).
   if (k[K6H_INCONS] != 0u) { k[K6H_STATUS] = 20u; return 20ULL; }
   k[K6H_FAIL_CID] = 0xFFFFFFFFu;
   u64 cur_t = (u64)k[K6H_TICKS];

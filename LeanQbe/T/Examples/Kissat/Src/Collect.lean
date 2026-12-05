@@ -101,6 +101,7 @@ void kissat_flush_binary_watches_range(FullHdr *h, u64 keep_large_before) {
       } else {
         if (p + 1ULL < end) {
           u32 cr = wstk[p + 1ULL];
+      // -- local bugfix: (cyber-v2 P2 C40) skip dedup rewrite on root-fixed literal l.
           if (!lfix && keep_large_before > 0ULL && (u64)cr < keep_large_before) {
             wstk[q] = w0; wstk[q + 1ULL] = cr; q = q + 2ULL;
           }
@@ -437,6 +438,7 @@ u64 kissat_sparse_sweep_clause(FullHdr *h, u64 src, u64 dst, u32 old_sz, bool at
   u32 *lvl = (u32 *)h->level;
   u64 cv = h->cur_vars;
   bool is_red = (ar[src] & PH_RED) != 0u;
+  // -- local bugfix: (ablate) cache PH_RSN before dst write can clobber src header.
   bool is_rsn = (ar[src] & PH_RSN) != 0u;
   u32 new_sz = 0u;
   u32 i = 0u;
@@ -445,6 +447,7 @@ u64 kissat_sparse_sweep_clause(FullHdr *h, u64 src, u64 dst, u32 old_sz, bool at
     u32 v = lit >> 1;
     if ((u64)v < cv && lvl[v] == 0u && vals[lit] != (i8)0) {
       if (vals[lit] > (i8)0) { return 0xFFFFFFFFULL; }
+    // -- local bugfix: (V2 WP-7) keep !is_rsn so inactive var cannot drop an active reason.
     } else if ((u64)v < cv && is_red && !is_rsn && (fl[v] & FL_ACTIVE) == 0u) {
       return 0xFFFFFFFFULL;
     } else {
@@ -454,6 +457,7 @@ u64 kissat_sparse_sweep_clause(FullHdr *h, u64 src, u64 dst, u32 old_sz, bool at
     i = i + 1u;
   }
   if (new_sz == 0u) {
+    // -- local bugfix: (V2 WP-7) backtrack to level 0 before returning 0xFFFFFFFEULL UNSAT.
     if (h->cur_level > 0ULL) { kissat_backtrack(h, 0ULL); }
     return 0xFFFFFFFEULL;
   }
@@ -538,6 +542,8 @@ void kissat_move_redundant_buffered(FullHdr *h, u64 first_red, u64 dst, u32 *buf
         bool found = false;
         while (i < sz) {
           u32 lit = ar[src + 3ULL + (u64)i]; u32 v = lit >> 1;
+          // -- local bugfix: (upstream collect.c:131 C41) check rsns[v] == src so another
+          // satisfied literal in the clause cannot hijack reason ownership (FrameCalc inv).
           if ((u64)v < cv && vals[lit] > (i8)0 && (u64)rsns[v] == src) {
             buf[rlen + 1ULL] = v; found = true; break;
           }
@@ -554,6 +560,8 @@ void kissat_move_redundant_buffered(FullHdr *h, u64 first_red, u64 dst, u32 *buf
           u32 i = 0u;
           while (i < sz) {
             u32 lit = ar[idst + 3ULL + (u64)i]; u32 v = lit >> 1;
+            // -- local bugfix: (upstream collect.c:131 C41) check rsns[v] == src so another
+            // satisfied literal in the clause cannot hijack reason ownership (FrameCalc inv).
             if ((u64)v < cv && vals[lit] > (i8)0 && (u64)rsns[v] == src) {
               rsns[v] = (u32)idst; break;
             }
@@ -672,6 +680,8 @@ u64 kissat_sparse_collect_impl(FullHdr *h, bool use_first_red) {
       u32 i = 0u;
       while (i < new_sz) {
         u32 lit = ar[dst + 3ULL + (u64)i]; u32 v = lit >> 1;
+        // -- local bugfix: (upstream collect.c:131 C41) check rsns[v] == src so another
+        // satisfied literal in the clause cannot hijack reason ownership (FrameCalc inv).
         if ((u64)v < cv && vals[lit] > (i8)0 && (u64)rsns[v] == src) {
           rsns[v] = (u32)dst;
           if (!at_root && (first_red != 0xFFFFFFFFULL || (hdr & PH_RED) != 0u)) {

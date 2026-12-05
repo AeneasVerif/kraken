@@ -94,6 +94,8 @@ void kissat_add_ticks(FullHdr *h, u64 ticks) {
 void kissat_sync_tier_limits(FullHdr *h) {
   kissat_tiers_ensure_init(h);
   u64 *e = (u64 *)((u64)h - M6_EXT_BYTES);
+  // -- suspected bug: (upstream internal.h:250-257 UPBUG-02) hardcodes tier1[0] + tier2[1]
+  // ignoring h->stable (#if 0 upstream); kept after EXP-1 ablation regressed -5 solves.
   u64 t1 = e[M6W_TIER1];
   u64 t2 = e[M6W_TIER2 + 1ULL];
   if (t2 < t1) { t2 = t1; }
@@ -252,6 +254,7 @@ void kissat_decision_rate_update(FullHdr *h) {
   u64 last_sw = (st >> 56) & 127ULL;
   u64 cur_sw = h->switched & 127ULL;
   u64 mode = (h->stable != 0ULL) ? 1ULL : 0ULL;
+  // -- local bugfix: (ablate P0-6) update dr_prev immediately instead of returning early.
   if (cur_sw != last_sw) {
     e[M6W_DR_STATE] = (1ULL << 63) | (cur_sw << 56) | cur;
   }

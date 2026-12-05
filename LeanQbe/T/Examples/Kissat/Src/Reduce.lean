@@ -286,6 +286,7 @@ u64 kissat_reduce_purge(FullHdr *h) {
     u32 hdr = ar[p]; u32 n = kissat_arena_next(h, (u32)p);
     if (p + 3ULL <= h->arena_len && (hdr & PH_RED) != 0u &&
         (hdr & (PH_GARB | PH_RSN)) == 0u &&
+        // -- local bugfix: (ablate P0-2) protect tier-1 glue <= t1 with freed == 0 fallback.
         (hdr & PH_GLUE_MASK) > t1) {
       u64 szw = 3ULL + (u64)ar[p + 2ULL];
       kissat_dec_clause_count(h, hdr);

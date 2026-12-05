@@ -60,6 +60,7 @@ bool kissat_sweep_apply_core(FullHdr *h, u32 start_off, u32 core_cnt) {
   if (core_cnt == 0u || h->inconsistent != 0ULL) { return h->inconsistent == 0ULL; }
   u32 mv_cap = (u32)kitten_max_vars(h->scratch_cap);
   u32 *k = ((u32 *)h->scratch_buf) + (1280u + (mv_cap << 1));
+  // -- local bugfix: (V2 WP-2) bound cid < nc (learned clauses in solve exceed orig nc).
   u32 mv = k[K6H_MAX_V]; u32 mc = k[K6H_MAX_CL]; u32 nc = k[K6H_NC];
   u32 *cl_off = k + (32u + 12u * mv + (mv >> 1) + (mc << 2));
   u32 *cl_sz = cl_off + mc; u32 *arena = cl_sz + mc + 3u * mv;
@@ -623,6 +624,7 @@ u64 kissat_sweep_substitute_arena(FullHdr *h, u32 cr, u32 l, u32 rl) {
 bool kissat_sweep_substitute_literal(FullHdr *h, u32 l, u32 rl) {
   u64 nlits = h->cur_vars << 1;
   i8 *vals = (i8 *)h->values;
+  // -- local bugfix: (cyber-v2 P2 C22a) validate bounds and unassigned l, rl on entry.
   if (h->inconsistent != 0ULL || (u64)l >= nlits || (u64)rl >= nlits ||
       vals[l] != (i8)0 || vals[rl] != (i8)0) {
     return h->inconsistent == 0ULL;
@@ -702,6 +704,7 @@ bool kissat_sweep_substitute_literal(FullHdr *h, u32 l, u32 rl) {
       }
     }
   }
+  // -- local bugfix: (V2 WP-4) reload off after push_watch defrag before compacting tail.
   off = (u64)wvec[(u64)l << 1];
   while (pi < sz) { wstk[off + qi] = wstk[off + pi]; qi = qi + 1ULL; pi = pi + 1ULL; }
   u64 k = qi; while (k < sz) { wstk[off + k] = 0xFFFFFFFFu; k = k + 1ULL; }

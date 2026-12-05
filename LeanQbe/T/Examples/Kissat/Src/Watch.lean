@@ -531,6 +531,8 @@ bool kissat_has_ternary(FullHdr *h, u32 a, u32 b, u32 c) {
   i8 *vals = (i8 *)h->values;
   if (vals[a] != (i8)0) { return false; }
   u32 *wvec = (u32 *)h->watch_vec;
+  // -- local bugfix: (congruence.c:784 C35 + P2) check true min(a,b,c) (upstream had
+  // size_a <= size_b twice) plus nlits bounds and hit-mask == 7u distinctness (01f30e14b).
   u32 scan = a;
   u32 min_sz = wvec[((u64)a << 1) + 1ULL];
   if ((u64)b < nlits) {

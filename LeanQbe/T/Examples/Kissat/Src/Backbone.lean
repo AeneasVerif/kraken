@@ -327,6 +327,7 @@ u64 kissat_count_watches(FullHdr *h, u32 lit) {
   u64 off = (u64)wvec[(u64)lit << 1];
   u64 wsz = (u64)wvec[((u64)lit << 1) + 1ULL];
   if (wsz == 0ULL) { return 0ULL; }
+  // -- local bugfix: (ablate D6) cap huge watch scans at 4002; callers clamp <= 2000.
   if (wsz > 4002ULL) { return wsz >> 1; }
   u32 *wstk = (u32 *)h->watch_stk;
   u64 p = off;

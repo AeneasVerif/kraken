@@ -327,6 +327,8 @@ void kissat_init_fresh_variable(FullHdr *h, u32 fv) {
 void kissat_classify(FullHdr *h) {
   u64 clauses = h->num_binary + h->num_irred;
   bool bigbig = false;
+  // -- local bugfix: (upstream classify.c:14-20 C14/UPBUG-1) uses 99.0% instead of upstream
+  // buggy 0.99% (bigbigfraction/1000.0); ablation: +2..+5 solves >100k, -124..-184s PAR-2.
   if (clauses > 100000ULL && (h->num_binary * 1000ULL >= clauses * 990ULL)) {
     bigbig = true;
   }
