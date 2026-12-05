@@ -8,6 +8,7 @@ import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.IrPrepassLemmas
 import LeanQbe.T.Examples.FastInterp.KissatFiPrepass
+import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 import LeanQbe.T.Examples.FastInterp.KitLemmas
 import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Logic.C0HeadStep
@@ -16,6 +17,7 @@ meta import LeanQbe.T.FastInterp.Entry
 meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.FastInterp.IrPrepassLemmas
 meta import LeanQbe.T.Examples.FastInterp.KissatFiPrepass
+meta import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 meta import LeanQbe.T.Examples.FastInterp.Kit
 meta import LeanQbe.T.Examples.Native.Collatz
 meta import LeanQbe.T.Notation
@@ -312,6 +314,82 @@ private theorem kissatOptDualNoInl_opaque_inst {prog : Prog}
     (rc = 10 → ∃ cnf α, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Sat α) :=
   kissatFiOptDualNoInl_runFastInterpRc_sound rfl hc bs1 bs2 n hFit
 
+private theorem bignumOpt_opaque_inst {prog : Prog}
+    (hc : FastInterp.compile bignumFiOptMod = .ok prog)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    ∃ m' : Mem 64,
+      BignumFiPost bs1.data.toList bs2.data.toList n
+        (runFastInterpRc (bignumFiOpt_verified6 hc) bs1 bs2 n trivial hFit).toBitVec m' :=
+  bignumFiOpt_runFastInterpRc_sound hc bs1 bs2 n hFit
+
+private theorem bignumOptWith_opaque_inst {prog : Prog}
+    (hc : FastInterp.compile bignumFiOptMod = .ok prog)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    runFastInterpWith (bignumFiOpt_verified6 hc) bs1 bs2 n trivial hFit
+      (fun rc mem' => ∃ m' : Mem 64,
+        BignumFiPost bs1.data.toList bs2.data.toList n rc.toBitVec m' ∧
+        mem'.size = bs1.size + bs2.size + n) :=
+  bignumFiOpt_runFastInterpWith_sound hc bs1 bs2 n hFit
+
+/-! ## 3a. `kissatFiPlan` & `bignumFiOptMod` `#guard` Structural & Differential Checks -/
+
+private def mkU64LEBA (xs : List UInt64) : ByteArray :=
+  xs.foldl (fun acc v =>
+    (List.range 8).foldl (fun a j =>
+      a.push (UInt8.ofNat ((v >>> UInt64.ofNat (8 * j)).toNat % 256))) acc) ByteArray.empty
+
+#guard
+  let ka := planFor kissatFiPlan "kitten_analyze"
+  let ks := planFor kissatFiPlan "kitten_solve"
+  let km := planFor kissatFiPlan "kissat_minimize_literal"
+  let ksb := planFor kissatFiPlan "kissat_shrink_block"
+  ka.contains "kitten_move_to_front" &&
+  ka.contains "kitten_watch_clause" &&
+  ka.contains "kitten_assign" &&
+  ks.contains "kitten_propagate" &&
+  ks.contains "kitten_analyze" &&
+  km.contains "kissat_minimize_mark" &&
+  ksb.contains "kissat_shrink_lower_literal" &&
+  (planFor bignumFiPlan "bn_divmod").contains "bn_cmp_fixed" &&
+  (planFor bignumFiPlan "bn_divmod").contains "bn_zero" &&
+  (kissatFiPlan.map Prod.fst).eraseDups == kissatFiPlan.map Prod.fst &&
+  (bignumFiPlan.map Prod.fst).eraseDups == bignumFiPlan.map Prod.fst
+
+#guard
+  let mNoInl := fiPrepassNoInl bignumFiMod
+  match hRaw : FastInterp.compile bignumFiMod,
+        hNoInl : FastInterp.compile mNoInl,
+        hOpt : FastInterp.compile bignumFiOptMod with
+  | .ok pRaw, .ok pNoInl, .ok pOpt =>
+    let vRaw := bignumFi_verified6 hRaw
+    let vNoInl := bignumFiOptNoInl_verified6 rfl hNoInl
+    let vOpt := bignumFiOpt_verified6 hOpt
+    let irChecks :=
+      pRaw.wf && pNoInl.wf && pOpt.wf &&
+      hasCall (fnCodeSlice pRaw "bn_divmod") &&
+      hasCall (fnCodeSlice pRaw "bn_mul") &&
+      hasCall (fnCodeSlice pRaw "bn_add") &&
+      !hasCall (fnCodeSlice pOpt "bn_divmod") &&
+      !hasCall (fnCodeSlice pOpt "bn_mul") &&
+      !hasCall (fnCodeSlice pOpt "bn_add") &&
+      !hasCall (fnCodeSlice pOpt "bn_cmp") &&
+      pOpt.code.any (fun | .shlI _ _ 3 _ => true | _ => false)
+    let bsMul1 := mkU64LEBA [0, 0, 7, 3]
+    let bsDiv1 := mkU64LEBA [2, 0, 100, 5]
+    let bs2 := mkU64LEBA [3]
+    if h1 : bsMul1.size + bs2.size + 128 < USize.size then
+      if h2 : bsDiv1.size + bs2.size + 128 < USize.size then
+        let rMul := runFastInterpRc vOpt bsMul1 bs2 128 trivial h1
+        let rDiv := runFastInterpRc vOpt bsDiv1 bs2 128 trivial h2
+        irChecks &&
+        rMul == runFastInterpRc vRaw bsMul1 bs2 128 trivial h1 &&
+        rMul == runFastInterpRc vNoInl bsMul1 bs2 128 trivial h1 &&
+        rDiv == runFastInterpRc vRaw bsDiv1 bs2 128 trivial h2 &&
+        rDiv == runFastInterpRc vNoInl bsDiv1 bs2 128 trivial h2
+      else false
+    else false
+  | _, _, _ => false
+
 /-! ## 3b. Fast Doubling `fiZerosBA` & `initMemRawFast` `#guard` Tests -/
 
 #guard
@@ -371,11 +449,21 @@ private theorem kissatOptDualNoInl_opaque_inst {prog : Prog}
 
 #print axioms LeanQbe.T.Examples.FastInterp.kissatFiOptDual_pkg_verified6
 #print axioms LeanQbe.T.Examples.FastInterp.kissatFiOptDual_pkg_runFastInterpRc_sound
+#print axioms LeanQbe.T.Examples.FastInterp.kissatFiOptDual_verified6_of_plan
 #print axioms LeanQbe.T.Examples.FastInterp.kissatFiOptDual_verified6_of
 #print axioms LeanQbe.T.Examples.FastInterp.kissatFiOptDual_verified6
 #print axioms LeanQbe.T.Examples.FastInterp.kissatFiOptDual_runFastInterpRc_sound
 #print axioms LeanQbe.T.Examples.FastInterp.kissatFiOptDual_runFastInterpWith_sound
 #print axioms LeanQbe.T.Examples.FastInterp.kissatFiOptDualNoInl_verified6
 #print axioms LeanQbe.T.Examples.FastInterp.kissatFiOptDualNoInl_runFastInterpRc_sound
+#print axioms LeanQbe.T.Examples.FastInterp.bignumFiMod_ok
+#print axioms LeanQbe.T.Examples.FastInterp.bignumFi_spec6At
+#print axioms LeanQbe.T.Examples.FastInterp.bignumFi_verified6
+#print axioms LeanQbe.T.Examples.FastInterp.bignumFiOpt_verified6_of_plan
+#print axioms LeanQbe.T.Examples.FastInterp.bignumFiOpt_verified6_of
+#print axioms LeanQbe.T.Examples.FastInterp.bignumFiOpt_verified6
+#print axioms LeanQbe.T.Examples.FastInterp.bignumFiOpt_runFastInterpRc_sound
+#print axioms LeanQbe.T.Examples.FastInterp.bignumFiOpt_runFastInterpWith_sound
+#print axioms LeanQbe.T.Examples.FastInterp.bignumFiOptNoInl_verified6
 
 end LeanQbeTest.T.FastInterpIrPrepassTest

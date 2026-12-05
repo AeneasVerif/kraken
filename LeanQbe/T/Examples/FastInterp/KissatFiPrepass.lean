@@ -88,25 +88,68 @@ public theorem kissatFiOptDual_pkg_runFastInterpRc_sound (P : KissatDualPkg) (pl
   · exact Or.inr (Or.inl (u64_eq_of_bv64_prepass h10'))
   · exact Or.inr (Or.inr (u64_eq_of_bv64_prepass h20'))
 
-/-! ## 2. Concrete `422`-Fn Kissat (`kissatFiOptDualMod` & `mkKissatFiOptDualNoInlMod`) -/
+/-! ## 2. FI-Tuned Kissat `InlPlan` (`kissatFiPlan`) & Concrete `422`-Fn Kissat -/
 
-/-- Concrete `422`-function base-0 Kissat module optimized by `fiPrepass fullPlan`
-(`inlinePlan fullPlan` + flat `Fn.opt` + `tailDup` + cleanup). `kissat_solve_fi` is preserved
-as the entry while Kissat internals are inlined per `fullPlan`. -/
+@[expose] public def dedupSyms : List Sym → List Sym → List Sym
+  | seen, [] => seen.reverse
+  | seen, x :: xs => if seen.contains x then dedupSyms seen xs else dedupSyms (x :: seen) xs
+
+@[expose] public def extraTargetsFor (extra : InlPlan) (caller : Sym) : List Sym :=
+  extra.foldl (fun acc (k, cs) => if k == caller then acc ++ cs else acc) []
+
+/-- Merge `extra` per-caller inline targets onto `base`, deduplicating targets per caller and
+preserving `base` order so `planFor` finds the merged callee list on the first match. -/
+@[expose] public def mergeInlPlan (base extra : InlPlan) : InlPlan :=
+  let baseSyms := base.map Prod.fst
+  let mergedBase := base.map fun (caller, cs) =>
+    (caller, dedupSyms [] (cs ++ extraTargetsFor extra caller))
+  let newCallers := dedupSyms [] ((extra.map Prod.fst).filter fun k => !baseSyms.contains k)
+  mergedBase ++ newCallers.map fun k => (k, dedupSyms [] (extraTargetsFor extra k))
+
+/-- Additional FastInterp-tuned inlining edges atop `fullPlan` (purely under `W0i` flat
+`ByteArray` frames, leaving native `FullInlPolicy` / `Kissat/Src` untouched). Measured on
+18-CNF Kissat: inlining integer-only Kitten (`kitten_move_to_front`, `kitten_propagate`,
+`kitten_analyze`) and Minimize (`kissat_minimize_mark`, `kissat_shrink_lower_literal`) leaves
+keeps `compile_ms` neutral while cutting `runSafe_ms`, whereas `f64u_*` callees are kept
+out-of-line (bloating code without improving `runSafe_ms` absent a 64-bit constant pool). -/
+@[expose] public def kissatFiExtraPlan : InlPlan :=
+  [ ("kitten_analyze", ["kitten_move_to_front"])
+  , ("kitten_solve", ["kitten_propagate", "kitten_analyze"])
+  , ("kissat_minimize_literal", ["kissat_minimize_mark"])
+  , ("kissat_shrink_lower_literal", ["kissat_minimize_mark"])
+  , ("kissat_shrink_block", ["kissat_minimize_mark", "kissat_shrink_lower_literal"])
+  , ("kissat_shrink_and_minimize_impl", ["kissat_minimize_mark"])
+  ]
+
+/-- Merged FastInterp-only `InlPlan` for `kissatFiMod` (`fullPlan` extended with measured
+FastInterp winners). -/
+@[expose] public def kissatFiPlan : InlPlan :=
+  mergeInlPlan fullPlan kissatFiExtraPlan
+
+/-- Concrete `422`-function base-0 Kissat module optimized by `fiPrepass kissatFiPlan`
+(`inlinePlan kissatFiPlan` + flat `Fn.opt` + `tailDup` + cleanup). `kissat_solve_fi` is
+preserved as the entry while Kissat internals are inlined per `kissatFiPlan`. -/
 @[expose] public def kissatFiOptDualMod : Module :=
-  fiPrepass fullPlan kissatFiMod
+  fiPrepass kissatFiPlan kissatFiMod
 
 /-- Concrete runtime-compiled dual SAT+UNSAT `Verified6` bundle from any pre-bound
-`M' = fiPrepass fullPlan kissatFiMod` (zero recomputation of `fiPrepass`). -/
-@[expose] public def kissatFiOptDual_verified6_of {M' : Module}
-    (hEq : M' = fiPrepass fullPlan kissatFiMod) {prog : Prog}
+`M' = fiPrepass plan kissatFiMod`. -/
+@[expose] public def kissatFiOptDual_verified6_of_plan (plan : InlPlan) {M' : Module}
+    (hEq : M' = fiPrepass plan kissatFiMod) {prog : Prog}
     (hc : FastInterp.compile M' = .ok prog) : Verified6 :=
-  Verified6.ofPrepassEq (M' := M') fullPlan hEq
+  Verified6.ofPrepassEq (M' := M') plan hEq
     (kissatFiModOfDual_moduleOk kissatDualPkg rfl rfl kissatDualPkg_fresh_fi)
     rfl
     (kissatFiModOf_entry_mem kissatDualPkg.toKissatUnsatPkg)
     (kissatFiDual_spec6At kissatDualPkg rfl rfl kissatDualPkg_fresh_fi)
     hc
+
+/-- Concrete runtime-compiled dual SAT+UNSAT `Verified6` bundle from any pre-bound
+`M' = fiPrepass kissatFiPlan kissatFiMod` (zero recomputation of `fiPrepass`). -/
+@[expose] public def kissatFiOptDual_verified6_of {M' : Module}
+    (hEq : M' = fiPrepass kissatFiPlan kissatFiMod) {prog : Prog}
+    (hc : FastInterp.compile M' = .ok prog) : Verified6 :=
+  kissatFiOptDual_verified6_of_plan kissatFiPlan hEq hc
 
 /-- Concrete runtime-compiled dual SAT+UNSAT `Verified6` bundle for `kissatFiOptDualMod`
 (opaque `kissatFiMod` / `fullPlan`, zero kernel unfolding, reuses `kissatFiOptDualMod`). -/
