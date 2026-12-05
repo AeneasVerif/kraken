@@ -7,7 +7,6 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.Deduce.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports
-public import LeanQbe.T.Examples.Kissat.Build.Inl.Analyze.Exports
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Examples.Kissat.Src.Analyze
@@ -40,6 +39,5 @@ inline_seg! inl LeanQbe.T.Examples.Kissat.Src.Analyze.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Limits.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Backtrack.Exports.fns
     ++ LeanQbe.T.Examples.Kissat.Build.Inl.Tiers.Exports.fns)
-  (exports := LeanQbe.T.Examples.Kissat.Build.Inl.Analyze.Exports.fns)
 
 end LeanQbe.T.Examples.Kissat.Build.Inl.Analyze

@@ -41,9 +41,20 @@ open LeanQbe.T
             TFlat.jnz (.var 0)
             (TFlat.jump (ts := []) 0 ()) <|
             TFlat.let_ (ts := [i64]) ⟨.mul i64,
-            (.imm (BitVec.ofNat 64 28), .imm (BitVec.ofNat 64 8), ())⟩ <|
+            (.imm (BitVec.ofNat 64 25), .imm (BitVec.ofNat 64 8), ())⟩ <|
             TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 6, .var 0, ())⟩ <|
-            TFlat.store (t := i64) (.var 8) (.var 0) <|
+            TFlat.let_ (ts := [i64]) ⟨.mul i64,
+            (.imm (BitVec.ofNat 64 25), .imm (BitVec.ofNat 64 8), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 8, .var 0, ())⟩ <|
+            TFlat.load i64 (.var 0) <|
+            TFlat.let_ (ts := [i64]) ⟨.and i64,
+            (.var 0, .imm (BitVec.ofNat 64 4294967295), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.and i64,
+            (.var 12, .imm (BitVec.ofNat 64 4294967295), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.sext 32 64, (.imm (BitVec.ofNat 32 32), ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.shl i64, (.var 1, .var 0, ())⟩ <|
+            TFlat.let_ (ts := [i64]) ⟨.or i64, (.var 3, .var 0, ())⟩ <|
+            TFlat.store (t := i64) (.var 0) (.var 8) <|
             TFlat.jump (ts := []) 0 ()) <|
             TBlocks.nil) <|
             TFlat.jnz (.var 1)
@@ -63,9 +74,11 @@ open LeanQbe.T
         TFlat.jnz (.var 0)
           (TFlat.jump (ts := [i64]) 0 (.imm (BitVec.ofNat 64 0), ())) <|
         TFlat.let_ (ts := [i64]) ⟨.mul i64,
-          (.imm (BitVec.ofNat 64 28), .imm (BitVec.ofNat 64 8), ())⟩ <|
+          (.imm (BitVec.ofNat 64 25), .imm (BitVec.ofNat 64 8), ())⟩ <|
         TFlat.let_ (ts := [i64]) ⟨.add i64, (.var 6, .var 0, ())⟩ <|
         TFlat.load i64 (.var 0) <|
+        TFlat.let_ (ts := [i64]) ⟨.sext 32 64, (.imm (BitVec.ofNat 32 32), ())⟩ <|
+        TFlat.let_ (ts := [i64]) ⟨.lshr i64, (.var 1, .var 0, ())⟩ <|
         TFlat.jump (ts := [i64]) 0 (.var 0, ())) <|
       TBlocks.nil) <|
     TFlat.let_ (ts := [.bool]) ⟨.cmp .ugt i64 .bool rfl,

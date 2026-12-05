@@ -38,8 +38,12 @@ open LeanQbe.T.Examples.Kissat.Src
 
 @[expose] public section
 
-kissat_c0! gates "
-#include \"kissat_internal.h\"
+kissat_c0! gates "#include \"kissat_internal.h\"
+
+extern u64 f64u_from_u64(u64 x);
+extern u64 f64s_add(u64 a, u64 b);
+extern void kissat_dec_clause_count(FullHdr *h, u32 hdr);
+extern u64 kissat_count_watches(FullHdr *h, u32 lit);
 
 bool kissat_find_equivalence_gate_fallback(FullHdr *h, u32 np, u32 nn) {
   u32 *scr = (u32 *)h->scratch_buf;
@@ -129,73 +133,55 @@ bool kissat_find_and_gate_fallback(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n) {
     if ((w & PW_BIN_FLAG) == 0u) {
       u32 sz = ar[(u64)w + 2ULL];
       bool ok = true;
-      u32 need = 0u;
       u32 k = 0u;
       while (k < sz) {
         u32 l = ar[(u64)w + 3ULL + (u64)k];
         if (l != lit) {
           i8 vl = vals[l];
           if (vl > (i8)0) { ok = false; break; }
-          if (vl == (i8)0) {
-            if (lm[l ^ 1u] == (u8)0) { ok = false; break; }
-            need = need + 1u;
-          }
+          if (vl == (i8)0 && lm[l ^ 1u] == (u8)0) { ok = false; break; }
         }
         k = k + 1u;
       }
-      if (ok && need >= 2u) { found_i = i; break; }
+      if (ok) { found_i = i; break; }
     }
     i = i + 1u;
   }
-  j = 0u;
-  while (j < opp_n) {
-    u32 w = scr[opp_off + j];
-    if ((w & PW_BIN_FLAG) != 0u) { lm[w & PW_LIT_MASK] = (u8)0; }
-    j = j + 1u;
+  if (found_i == 0xFFFFFFFFu) {
+    j = 0u;
+    while (j < opp_n) {
+      u32 w = scr[opp_off + j];
+      if ((w & PW_BIN_FLAG) != 0u) { lm[w & PW_LIT_MASK] = (u8)0; }
+      j = j + 1u;
+    }
+    return false;
   }
-  if (found_i == 0xFFFFFFFFu) { return false; }
   u32 cr = scr[lit_off + found_i];
   u32 sz = ar[(u64)cr + 2ULL];
-  u32 uniq_need = 0u;
   u32 k = 0u;
   while (k < sz) {
     u32 l = ar[(u64)cr + 3ULL + (u64)k];
-    if (l != lit && vals[l] == (i8)0 && lm[l ^ 1u] == (u8)0) {
-      lm[l ^ 1u] = (u8)1;
-      uniq_need = uniq_need + 1u;
-    }
+    if (l != lit && vals[l] == (i8)0) { lm[l ^ 1u] = (u8)0; }
     k = k + 1u;
   }
-  u32 matched = 0u;
   j = 0u;
   while (j < opp_n) {
     u32 w = scr[opp_off + j];
     if ((w & PW_BIN_FLAG) != 0u) {
       u32 ot = w & PW_LIT_MASK;
-      if (lm[ot] == (u8)1) {
+      if (lm[ot] != (u8)0) {
         lm[ot] = (u8)0;
+      } else {
         u32 midx = opp_mask + (j >> 5);
         scr[midx] = scr[midx] | (1u << (j & 31u));
-        matched = matched + 1u;
       }
     }
     j = j + 1u;
   }
-  k = 0u;
-  while (k < sz) {
-    u32 l = ar[(u64)cr + 3ULL + (u64)k];
-    if (l != lit) { lm[l ^ 1u] = (u8)0; }
-    k = k + 1u;
-  }
-  if (matched == uniq_need && uniq_need >= 2u) {
-    scr[lit_mask + (found_i >> 5)] = 1u << (found_i & 31u);
-    scr[1056] = 1u;
-    scr[1057] = 0u;
-    return true;
-  }
-  k = 0u;
-  while (k < 16u) { scr[opp_mask + k] = 0u; k = k + 1u; }
-  return false;
+  scr[lit_mask + (found_i >> 5)] = 1u << (found_i & 31u);
+  scr[1056] = 1u;
+  scr[1057] = 0u;
+  return true;
 }
 
 bool kissat_get_ternary_clause(FullHdr *h, u32 v_lit, u32 cr, u32 out_off) {
@@ -203,27 +189,29 @@ bool kissat_get_ternary_clause(FullHdr *h, u32 v_lit, u32 cr, u32 out_off) {
   u32 *scr = (u32 *)h->scratch_buf;
   i8 *vals = (i8 *)h->values;
   u32 sz = ar[(u64)cr + 2ULL];
+  if ((ar[cr] & PH_GARB) != 0u) { return false; }
   u32 cnt = 0u;
-  u32 l0 = 0u;
-  u32 l1 = 0u;
+  u32 a = 0xFFFFFFFFu; u32 b = 0xFFFFFFFFu; u32 c = 0xFFFFFFFFu;
   u32 i = 0u;
   while (i < sz) {
     u32 l = ar[(u64)cr + 3ULL + (u64)i];
-    if (l != v_lit) {
-      i8 vl = vals[l];
-      if (vl > (i8)0) { return false; }
-      if (vl == (i8)0) {
-        if (cnt == 0u) { l0 = l; }
-        else if (cnt == 1u) { l1 = l; }
-        else { return false; }
-        cnt = cnt + 1u;
-      }
+    i8 vl = vals[l];
+    if (vl > (i8)0) { return false; }
+    if (vl == (i8)0) {
+      if (cnt == 0u) { a = l; }
+      else if (cnt == 1u) { b = l; }
+      else if (cnt == 2u) { c = l; }
+      else { return false; }
+      cnt = cnt + 1u;
     }
     i = i + 1u;
   }
-  if (cnt != 2u) { return false; }
-  scr[out_off] = l0;
-  scr[out_off + 1u] = l1;
+  if (cnt != 3u) { return false; }
+  if (b == v_lit) { u32 sw = a; a = b; b = sw; }
+  if (c == v_lit) { u32 sw = a; a = c; c = sw; }
+  if (a != v_lit) { return false; }
+  scr[out_off] = b;
+  scr[out_off + 1u] = c;
   return true;
 }
 
@@ -258,7 +246,7 @@ u32 kissat_match_ternary_clause_fallback(FullHdr *h, u32 opp_lit, u32 x, u32 y, 
       }
       if (ok) {
         if (sx && sy) { return j; }
-        if (sx || sy) { return j | 0x80000000u; }
+        return j | 0x80000000u;
       }
     }
     j = j + 1u;
@@ -297,15 +285,10 @@ bool kissat_find_ite_gate_side_fallback(FullHdr *h, u32 v, u32 np, u32 nn, bool 
         if ((w1 & PW_BIN_FLAG) == 0u && kissat_get_ternary_clause(h, lit, w1, 1062u)) {
           u32 b0 = scr[1062];
           u32 b1 = scr[1063];
-          bool ok = false;
-          u32 cond = 0u;
-          u32 u = 0u;
-          u32 w = 0u;
-          if (a0 == (b0 ^ 1u)) { ok = true; cond = a0; u = a1; w = b1; }
-          else if (a0 == (b1 ^ 1u)) { ok = true; cond = a0; u = a1; w = b0; }
-          else if (a1 == (b0 ^ 1u)) { ok = true; cond = a1; u = a0; w = b1; }
-          else if (a1 == (b1 ^ 1u)) { ok = true; cond = a1; u = a0; w = b0; }
-          if (ok && (u >> 1) != (w >> 1)) {
+          u32 ib1 = a0; u32 ic1 = a1; u32 ib2 = b0; u32 ic2 = b1;
+          if ((ib1 >> 1) == (ic2 >> 1)) { u32 sw = ib2; ib2 = ic2; ic2 = sw; }
+          if ((ic1 >> 1) != (ic2 >> 1) && ib1 == (ib2 ^ 1u)) {
+            u32 cond = ib1; u32 u = ic1; u32 w = ic2;
             u32 m0 = kissat_match_ternary_clause_fallback(h, opp, cond, u ^ 1u, opp_off, opp_n);
             if (m0 != 0xFFFFFFFFu) {
               u32 m1 = kissat_match_ternary_clause_fallback(h, opp, cond ^ 1u, w ^ 1u, opp_off,
@@ -491,14 +474,20 @@ bool kissat_find_xor_gate(FullHdr *h, u32 v, u32 np, u32 nn) {
   return false;
 }
 
-bool kissat_find_equivalence_gate(FullHdr *h, u32 np, u32 nn) {
+bool kissat_find_equivalence_gate_dir(FullHdr *h, u32 np, u32 nn, bool swap) {
+  u32 off0 = swap ? M8_NEG_OFF : 0u;
+  u32 n0 = swap ? nn : np;
+  u32 m0 = swap ? M8_NEG_MASK : M8_POS_MASK;
+  u32 off1 = swap ? 0u : M8_NEG_OFF;
+  u32 n1 = swap ? np : nn;
+  u32 m1 = swap ? M8_POS_MASK : M8_NEG_MASK;
   u32 *scr = (u32 *)h->scratch_buf;
   u8 *lm = (u8 *)h->lit_mark;
   i8 *vals = (i8 *)h->values;
   u32 bin_p = 0u;
   u32 i = 0u;
-  while (i < np) {
-    u32 wp = scr[i];
+  while (i < n0) {
+    u32 wp = scr[off0 + i];
     if ((wp & PW_BIN_FLAG) != 0u) {
       u32 ot = wp & PW_LIT_MASK;
       if (vals[ot] == (i8)0) { lm[ot] = (u8)1; bin_p = bin_p + 1u; }
@@ -509,8 +498,8 @@ bool kissat_find_equivalence_gate(FullHdr *h, u32 np, u32 nn) {
   u32 match_lit = 0xFFFFFFFFu;
   u32 match_j = 0u;
   u32 j = 0u;
-  while (j < nn) {
-    u32 wn = scr[M8_NEG_OFF + j];
+  while (j < n1) {
+    u32 wn = scr[off1 + j];
     if ((wn & PW_BIN_FLAG) != 0u) {
       u32 ot = wn & PW_LIT_MASK;
       if (vals[ot] == (i8)0 && lm[ot ^ 1u] != (u8)0) {
@@ -520,18 +509,18 @@ bool kissat_find_equivalence_gate(FullHdr *h, u32 np, u32 nn) {
     j = j + 1u;
   }
   i = 0u;
-  while (i < np) {
-    u32 wp = scr[i];
+  while (i < n0) {
+    u32 wp = scr[off0 + i];
     if ((wp & PW_BIN_FLAG) != 0u) { lm[wp & PW_LIT_MASK] = (u8)0; }
     i = i + 1u;
   }
   if (match_lit == 0xFFFFFFFFu) { return false; }
   i = 0u;
-  while (i < np) {
-    u32 wp = scr[i];
+  while (i < n0) {
+    u32 wp = scr[off0 + i];
     if ((wp & PW_BIN_FLAG) != 0u && (wp & PW_LIT_MASK) == match_lit) {
-      scr[M8_POS_MASK + (i >> 5)] = 1u << (i & 31u);
-      scr[M8_NEG_MASK + (match_j >> 5)] = 1u << (match_j & 31u);
+      scr[m0 + (i >> 5)] = 1u << (i & 31u);
+      scr[m1 + (match_j >> 5)] = 1u << (match_j & 31u);
       scr[M8_GF_IDX] = 1u;
       scr[M8_RG_IDX] = 0u;
       return true;
@@ -539,6 +528,142 @@ bool kissat_find_equivalence_gate(FullHdr *h, u32 np, u32 nn) {
     i = i + 1u;
   }
   return false;
+}
+
+bool kissat_find_equivalence_gate(FullHdr *h, u32 np, u32 nn) {
+  return kissat_find_equivalence_gate_dir(h, np, nn, false);
+}
+
+u64 kissat_eliminate_variable_score(FullHdr *h, u32 v) {
+  if ((u64)v >= h->cur_vars) { return 0ULL; }
+  u64 pos = kissat_count_watches(h, v << 1);
+  u64 neg = kissat_count_watches(h, (v << 1) | 1u);
+  if (pos > 2000ULL) { pos = 2000ULL; }
+  if (neg > 2000ULL) { neg = 2000ULL; }
+  u64 prod = pos * neg;
+  u64 psum = pos + neg;
+  u64 sc_bits = (prod >= psum) ? f64u_from_u64(prod - psum)
+                               : ((1ULL << 63) | f64u_from_u64(psum - prod));
+  u64 rel_bits = 0ULL;
+  if (h->stable != 0ULL) {
+    u64 *sc = (u64 *)h->score;
+    rel_bits = sc[v];
+  } else {
+    u32 *qs = (u32 *)h->q_stamp;
+    rel_bits = f64u_from_u64((u64)qs[v]);
+  }
+  u64 sum1 = f64s_add(rel_bits, sc_bits);
+  u64 occ2_neg = (1ULL << 63) | f64u_from_u64(4000000ULL);
+  u64 res = f64s_add(sum1, occ2_neg);
+  u64 neg_res = (res == 0ULL) ? 0ULL : (res ^ (1ULL << 63));
+  return ((neg_res & (1ULL << 63)) != 0ULL) ? (~neg_res) : (neg_res | (1ULL << 63));
+}
+
+void kissat_elim_heap_up(FullHdr *h, u64 hlen, u32 v) {
+  u64 cv = h->cur_vars;
+  u64 mv = h->max_vars;
+  if ((u64)v >= cv || hlen > cv) { return; }
+  u32 *hp = (u32 *)h->work_stk1;
+  u64 *keys = (u64 *)h->sim_sig;
+  u64 p = (u64)hp[mv + (u64)v];
+  if (p >= hlen) { return; }
+  u64 kv = keys[v];
+  while (p > 0ULL) {
+    u64 par = (p - 1ULL) >> 1;
+    u32 pv = hp[par];
+    if ((u64)pv >= cv || keys[pv] >= kv) { break; }
+    hp[p] = pv;
+    hp[mv + (u64)pv] = (u32)p;
+    p = par;
+  }
+  hp[p] = v;
+  hp[mv + (u64)v] = (u32)p;
+}
+
+void kissat_elim_heap_down(FullHdr *h, u64 hlen, u32 v) {
+  u64 cv = h->cur_vars;
+  u64 mv = h->max_vars;
+  if ((u64)v >= cv || hlen > cv) { return; }
+  u32 *hp = (u32 *)h->work_stk1;
+  u64 *keys = (u64 *)h->sim_sig;
+  u64 p = (u64)hp[mv + (u64)v];
+  if (p >= hlen) { return; }
+  u64 kv = keys[v];
+  while (true) {
+    u64 l = (p << 1) + 1ULL;
+    if (l >= hlen) { break; }
+    u32 bv = hp[l];
+    if ((u64)bv >= cv) { break; }
+    u64 best = l;
+    u64 bk = keys[bv];
+    u64 r = l + 1ULL;
+    if (r < hlen) {
+      u32 rv = hp[r];
+      if ((u64)rv < cv && keys[rv] > bk) {
+        best = r;
+        bv = rv;
+        bk = keys[rv];
+      }
+    }
+    if (kv >= bk) { break; }
+    hp[p] = bv;
+    hp[mv + (u64)bv] = (u32)p;
+    p = best;
+  }
+  hp[p] = v;
+  hp[mv + (u64)v] = (u32)p;
+}
+
+u64 kissat_elim_heap_push(FullHdr *h, u64 hlen, u32 v) {
+  u64 cv = h->cur_vars;
+  u64 mv = h->max_vars;
+  if ((u64)v >= cv || hlen > cv) { return hlen; }
+  u32 *hp = (u32 *)h->work_stk1;
+  u64 *keys = (u64 *)h->sim_sig;
+  u64 nk = kissat_eliminate_variable_score(h, v);
+  u32 pos = hp[mv + (u64)v];
+  if (pos != 0xFFFFFFFFu && (u64)pos < hlen) {
+    u64 old_k = keys[v];
+    keys[v] = nk;
+    if (nk > old_k) { kissat_elim_heap_up(h, hlen, v); }
+    else if (nk < old_k) { kissat_elim_heap_down(h, hlen, v); }
+    return hlen;
+  }
+  if (hlen >= cv) { return hlen; }
+  u64 nlen = hlen + 1ULL;
+  hp[hlen] = v;
+  hp[mv + (u64)v] = (u32)hlen;
+  keys[v] = nk;
+  kissat_elim_heap_up(h, nlen, v);
+  return nlen;
+}
+
+void kissat_bve_elim_clause(FullHdr *h, u32 cr, u32 except_lit) {
+  u32 *ar = (u32 *)h->arena;
+  u32 hdr = ar[cr];
+  if ((hdr & PH_GARB) != 0u) { return; }
+  kissat_dec_clause_count(h, hdr);
+  u32 sz = ar[(u64)cr + 2ULL];
+  ar[cr] = hdr | PH_GARB;
+  h->arena_garbage = h->arena_garbage + 3ULL + (u64)sz;
+  u32 *fl = (u32 *)h->flags;
+  i8 *vals = (i8 *)h->values;
+  u32 *scr = (u32 *)h->scratch_buf;
+  u64 cv = h->cur_vars;
+  u32 hidx = (h->scratch_cap >= FID_K6_MIN_SCR) ? 4133u : 1059u;
+  u32 i = 0u;
+  while (i < sz) {
+    u32 l = ar[(u64)cr + 3ULL + (u64)i];
+    if (l != except_lit) {
+      u32 uv = l >> 1;
+      if ((u64)uv < cv && (fl[uv] & FL_ACTIVE) != 0u &&
+          (fl[uv] & FL_ELIM) == 0u && vals[(u64)uv << 1] == (i8)0) {
+        if ((hdr & PH_RED) == 0u) { fl[uv] = fl[uv] | FL_ELIM_C; }
+        scr[hidx] = (u32)kissat_elim_heap_push(h, (u64)scr[hidx], uv);
+      }
+    }
+    i = i + 1u;
+  }
 }
 
 bool kissat_find_and_gate(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n) {
@@ -551,6 +676,8 @@ bool kissat_find_and_gate(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n) {
   u32 *scr = (u32 *)h->scratch_buf;
   u8 *lm = (u8 *)h->lit_mark;
   i8 *vals = (i8 *)h->values;
+  u32 acap = h->arena_cap;
+  u32 cv = h->cur_vars;
   u32 marked = 0u;
   u32 j = 0u;
   while (j < opp_n) {
@@ -574,101 +701,132 @@ bool kissat_find_and_gate(FullHdr *h, u32 lit, u32 lit_n, u32 opp_n) {
   u32 i = 0u;
   while (i < lit_n) {
     u32 w = scr[lit_off + i];
-    if ((w & PW_BIN_FLAG) == 0u) {
+    if ((w & PW_BIN_FLAG) == 0u && (u64)w + 2ULL < (u64)acap && (ar[w] & PH_GARB) == 0u) {
       u32 sz = ar[(u64)w + 2ULL];
-      bool ok = true; u32 need = 0u; u32 k = 0u;
-      while (k < sz) {
-        u32 l = ar[(u64)w + 3ULL + (u64)k];
-        if (l != lit) {
-          i8 vl = vals[l];
-          if (vl > (i8)0) { ok = false; break; }
-          if (vl == (i8)0) {
-            if (lm[l ^ 1u] == (u8)0) { ok = false; break; }
-            need = need + 1u;
+      if ((u64)w + 3ULL + (u64)sz <= (u64)acap) {
+        bool ok = true; bool sat = false; u32 k = 0u;
+        while (k < sz) {
+          u32 l = ar[(u64)w + 3ULL + (u64)k];
+          if ((u64)l >= 2ULL * (u64)cv) { ok = false; sat = false; break; }
+          if (l != lit) {
+            i8 vl = vals[l];
+            if (vl > (i8)0) { sat = true; ok = false; }
+            else if (ok && vl == (i8)0 && lm[l ^ 1u] == (u8)0) { ok = false; }
           }
+          k = k + 1u;
         }
-        k = k + 1u;
+        if (sat) { kissat_bve_elim_clause(h, w, 0xFFFFFFFFu); }
+        if (ok) { found_i = i; break; }
       }
-      if (ok && need >= 2u) { found_i = i; break; }
     }
     i = i + 1u;
+  }
+  if (found_i == 0xFFFFFFFFu) {
+    j = 0u;
+    while (j < opp_n) {
+      u32 w = scr[opp_off + j];
+      if ((w & PW_BIN_FLAG) != 0u) { lm[w & PW_LIT_MASK] = (u8)0; }
+      j = j + 1u;
+    }
+    return false;
+  }
+  u32 cr = scr[lit_off + found_i];
+  u32 sz = ar[(u64)cr + 2ULL];
+  u32 k = 0u;
+  while (k < sz) {
+    u32 l = ar[(u64)cr + 3ULL + (u64)k];
+    if (l != lit && vals[l] == (i8)0) { lm[l ^ 1u] = (u8)0; }
+    k = k + 1u;
   }
   j = 0u;
   while (j < opp_n) {
     u32 w = scr[opp_off + j];
-    if ((w & PW_BIN_FLAG) != 0u) { lm[w & PW_LIT_MASK] = (u8)0; }
-    j = j + 1u;
-  }
-  if (found_i == 0xFFFFFFFFu) { return false; }
-  u32 cr = scr[lit_off + found_i];
-  u32 sz = ar[(u64)cr + 2ULL];
-  u32 uniq_need = 0u; u32 k = 0u;
-  while (k < sz) {
-    u32 l = ar[(u64)cr + 3ULL + (u64)k];
-    if (l != lit && vals[l] == (i8)0 && lm[l ^ 1u] == (u8)0) {
-      lm[l ^ 1u] = (u8)1; uniq_need = uniq_need + 1u;
-    }
-    k = k + 1u;
-  }
-  u32 matched = 0u; j = 0u;
-  while (j < opp_n) {
-    u32 w = scr[opp_off + j];
     if ((w & PW_BIN_FLAG) != 0u) {
       u32 ot = w & PW_LIT_MASK;
-      if (lm[ot] == (u8)1) {
+      if (lm[ot] != (u8)0) {
         lm[ot] = (u8)0;
+      } else {
         u32 midx = opp_mask + (j >> 5);
         scr[midx] = scr[midx] | (1u << (j & 31u));
-        matched = matched + 1u;
       }
     }
     j = j + 1u;
   }
-  k = 0u;
-  while (k < sz) {
-    u32 l = ar[(u64)cr + 3ULL + (u64)k];
-    if (l != lit) { lm[l ^ 1u] = (u8)0; }
-    k = k + 1u;
+  scr[lit_mask + (found_i >> 5)] = 1u << (found_i & 31u);
+  scr[M8_GF_IDX] = 1u;
+  scr[M8_RG_IDX] = 0u;
+  return true;
+}
+
+bool kissat_bve_get_ternary_clause(FullHdr *h, u32 v_lit, u32 cr, u32 out_off) {
+  u32 acap = h->arena_cap;
+  u32 cv = h->cur_vars;
+  if ((u64)cr + 2ULL >= (u64)acap) { return false; }
+  u32 *ar = (u32 *)h->arena;
+  if ((ar[cr] & PH_GARB) != 0u) { return false; }
+  i8 *vals = (i8 *)h->values;
+  u32 *scr = (u32 *)h->scratch_buf;
+  u32 sz = ar[(u64)cr + 2ULL];
+  if ((u64)cr + 3ULL + (u64)sz > (u64)acap) { return false; }
+  u32 l0 = 0xFFFFFFFFu; u32 l1 = 0xFFFFFFFFu; u32 l2 = 0xFFFFFFFFu;
+  bool sat = false; bool too_many = false;
+  u32 i = 0u;
+  while (i < sz) {
+    u32 l = ar[(u64)cr + 3ULL + (u64)i];
+    if ((u64)l >= 2ULL * (u64)cv) { return false; }
+    i8 vl = vals[l];
+    if (vl > (i8)0) { sat = true; }
+    else if (vl == (i8)0) {
+      if (l0 == 0xFFFFFFFFu) { l0 = l; }
+      else if (l1 == 0xFFFFFFFFu) { l1 = l; }
+      else if (l2 == 0xFFFFFFFFu) { l2 = l; }
+      else { too_many = true; }
+    }
+    i = i + 1u;
   }
-  if (matched == uniq_need && uniq_need >= 2u) {
-    scr[lit_mask + (found_i >> 5)] = 1u << (found_i & 31u);
-    scr[M8_GF_IDX] = 1u;
-    scr[M8_RG_IDX] = 0u;
-    return true;
-  }
-  k = 0u;
-  while (k < 64u) { scr[opp_mask + k] = 0u; k = k + 1u; }
-  return false;
+  if (sat) { kissat_bve_elim_clause(h, cr, 0xFFFFFFFFu); return false; }
+  if (too_many || l2 == 0xFFFFFFFFu) { return false; }
+  if (l1 == v_lit) { u32 t = l0; l0 = l1; l1 = t; }
+  if (l2 == v_lit) { u32 t = l0; l0 = l2; l2 = t; }
+  if (l0 != v_lit) { return false; }
+  scr[out_off] = l1; scr[out_off + 1u] = l2;
+  return true;
 }
 
 u32 kissat_match_ternary_clause(FullHdr *h, u32 opp_lit, u32 x, u32 y, u32 opp_off, u32 opp_n) {
   u32 *ar = (u32 *)h->arena;
   u32 *scr = (u32 *)h->scratch_buf;
   i8 *vals = (i8 *)h->values;
+  u32 acap = h->arena_cap;
+  u32 cv = h->cur_vars;
   u32 j = 0u;
-  while (j < opp_n && scr[M8_ITE_CNT] < 2000u) {
+  while (j < opp_n) {
     scr[M8_ITE_CNT] = scr[M8_ITE_CNT] + 1u;
     u32 w = scr[opp_off + j];
     if ((w & PW_BIN_FLAG) != 0u) {
       u32 ot = w & PW_LIT_MASK;
       if (ot == x || ot == y) { return j | 0x80000000u; }
-    } else {
+    } else if ((u64)w + 2ULL < (u64)acap && (ar[w] & PH_GARB) == 0u) {
       u32 sz = ar[(u64)w + 2ULL];
-      bool ok = true; bool sx = false; bool sy = false; u32 k = 0u;
-      while (k < sz) {
-        u32 l = ar[(u64)w + 3ULL + (u64)k];
-        i8 vl = vals[l];
-        if (vl > (i8)0) { ok = false; break; }
-        if (vl == (i8)0 && l != opp_lit) {
-          if (l == x) { sx = true; }
-          else if (l == y) { sy = true; }
-          else { ok = false; break; }
+      if ((u64)w + 3ULL + (u64)sz <= (u64)acap) {
+        bool ok = true; bool sat = false; bool sx = false; bool sy = false; u32 k = 0u;
+        while (k < sz) {
+          u32 l = ar[(u64)w + 3ULL + (u64)k];
+          if ((u64)l >= 2ULL * (u64)cv) { ok = false; sat = false; break; }
+          i8 vl = vals[l];
+          if (vl > (i8)0) { sat = true; ok = false; }
+          else if (ok && vl == (i8)0 && l != opp_lit) {
+            if (l == x) { sx = true; }
+            else if (l == y) { sy = true; }
+            else { ok = false; }
+          }
+          k = k + 1u;
         }
-        k = k + 1u;
-      }
-      if (ok) {
-        if (sx && sy) { return j; }
-        if (sx || sy) { return j | 0x80000000u; }
+        if (sat) { kissat_bve_elim_clause(h, w, 0xFFFFFFFFu); }
+        if (ok) {
+          if (sx && sy) { return j; }
+          return j | 0x80000000u;
+        }
       }
     }
     j = j + 1u;
@@ -697,19 +855,18 @@ bool kissat_find_ite_gate_side(FullHdr *h, u32 v, u32 np, u32 nn, bool neg) {
   u32 i0 = 0u;
   while (i0 + 1u < lit_n && scr[M8_ITE_CNT] < 2000u) {
     u32 w0 = scr[lit_off + i0];
-    if ((w0 & PW_BIN_FLAG) == 0u && kissat_get_ternary_clause(h, lit, w0, M8_TMP_OFF)) {
+    if ((w0 & PW_BIN_FLAG) == 0u && kissat_bve_get_ternary_clause(h, lit, w0, M8_TMP_OFF)) {
       u32 a0 = scr[M8_TMP_OFF]; u32 a1 = scr[M8_TMP_OFF + 1u];
       u32 i1 = i0 + 1u;
       while (i1 < lit_n && scr[M8_ITE_CNT] < 2000u) {
         u32 w1 = scr[lit_off + i1];
-        if ((w1 & PW_BIN_FLAG) == 0u && kissat_get_ternary_clause(h, lit, w1, M8_TMP_OFF + 2u)) {
+        if ((w1 & PW_BIN_FLAG) == 0u &&
+            kissat_bve_get_ternary_clause(h, lit, w1, M8_TMP_OFF + 2u)) {
           u32 b0 = scr[M8_TMP_OFF + 2u]; u32 b1 = scr[M8_TMP_OFF + 3u];
-          bool ok = false; u32 cond = 0u; u32 u = 0u; u32 w = 0u;
-          if (a0 == (b0 ^ 1u)) { ok = true; cond = a0; u = a1; w = b1; }
-          else if (a0 == (b1 ^ 1u)) { ok = true; cond = a0; u = a1; w = b0; }
-          else if (a1 == (b0 ^ 1u)) { ok = true; cond = a1; u = a0; w = b1; }
-          else if (a1 == (b1 ^ 1u)) { ok = true; cond = a1; u = a0; w = b0; }
-          if (ok && (u >> 1) != (w >> 1)) {
+          u32 ib1 = a0; u32 ic1 = a1; u32 ib2 = b0; u32 ic2 = b1;
+          if ((ib1 >> 1) == (ic2 >> 1)) { u32 sw = ib2; ib2 = ic2; ic2 = sw; }
+          if ((ic1 >> 1) != (ic2 >> 1) && ib1 == (ib2 ^ 1u)) {
+            u32 cond = ib1; u32 u = ic1; u32 w = ic2;
             u32 m0 = kissat_match_ternary_clause(h, opp, cond, u ^ 1u, opp_off, opp_n);
             if (m0 != 0xFFFFFFFFu) {
               u32 m1 = kissat_match_ternary_clause(h, opp, cond ^ 1u, w ^ 1u, opp_off, opp_n);

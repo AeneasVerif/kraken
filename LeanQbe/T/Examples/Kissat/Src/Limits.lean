@@ -39,15 +39,14 @@ open LeanQbe.T.Examples.Kissat.Src
 
 @[expose] public section
 
-kissat_c0! limits "
-#include \"kissat_internal.h\"
+kissat_c0! limits "#include \"kissat_internal.h\"
 
-extern u64 f64u_log10_u64(u64 x);
+extern u64 f64u_add(u64 a, u64 b);
 extern u64 f64u_sub(u64 a, u64 b);
 extern u64 f64u_mul(u64 a, u64 b);
-extern u64 f64u_add(u64 a, u64 b);
-extern u64 f64u_to_u64(u64 a);
 extern u64 f64u_from_u64(u64 x);
+extern u64 f64u_to_u64(u64 a);
+extern u64 f64u_log10_u64(u64 x);
 
 u64 kissat_isqrt(u64 x) {
   if (x <= 1ULL) { return x; }
@@ -212,7 +211,9 @@ void kissat_sort_u32(u32 *arr, u32 n) {
 u64 kissat_max_u64(u64 a, u64 b) { return (a > b) ? a : b; }
 
 u64 kissat_elim_delta_ticks(FullHdr *h, bool initial) {
-  u64 raw = (h->search_ticks > h->fwd_str_cnt) ? (h->search_ticks - h->fwd_str_cnt) : 0ULL;
+  u64 *e = (u64 *)((u64)h - M6_EXT_BYTES);
+  u64 last_e = (e[M6W_MAGIC] == M6_HDR_MAGIC) ? e[M6W_WM_BASE + M6_WM_ELIM_TICKS] : 0ULL;
+  u64 raw = (h->search_ticks > last_e) ? (h->search_ticks - last_e) : 0ULL;
   u64 dticks = initial ? ((h->cur_vars + h->num_irred + h->num_binary) * 12ULL) : raw;
   return kissat_max_u64(dticks, 10000000ULL);
 }
@@ -235,6 +236,28 @@ void kissat_ext_set64(FullHdr *h, u64 idx, u64 val) {
   u32 *gu = (u32 *)h->glue_used;
   gu[idx] = (u32)val;
   gu[idx + 1ULL] = (u32)(val >> 32);
+}
+
+void kissat_dec_clause_count(FullHdr *h, u32 hdr) {
+  if ((hdr & PH_GARB) != 0u) { return; }
+  if ((hdr & PH_RED) != 0u) {
+    if (h->num_redundant > 0ULL) { h->num_redundant = h->num_redundant - 1ULL; }
+  } else {
+    if (h->num_irred > 0ULL) { h->num_irred = h->num_irred - 1ULL; }
+  }
+}
+
+void kissat_mark_added_literal(FullHdr *h, u32 lit) {
+  u64 cv = h->cur_vars;
+  u32 v = lit >> 1;
+  if ((u64)v >= cv) { return; }
+  u32 *fl = (u32 *)h->flags;
+  u32 fv = fl[v];
+  u32 fbit = ((lit & 1u) != 0u) ? FL_FACT_N : FL_FACT_P;
+  fl[v] = fv | FL_SUBSUME | fbit;
+  if ((fv & fbit) == 0u) {
+    kissat_ext_set64(h, FCT_GU_MARKED, kissat_ext_get64(h, FCT_GU_MARKED) + 1ULL);
+  }
 }
 
 void kissat_mode_state_init(FullHdr *h) {

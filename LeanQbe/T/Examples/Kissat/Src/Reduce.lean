@@ -28,26 +28,27 @@ open LeanQbe.T.Examples.Kissat.Src
 
 @[expose] public section
 
-kissat_c0! reduce "
-#include \"kissat_internal.h\"
+kissat_c0! reduce "#include \"kissat_internal.h\"
 
-extern u64 kissat_isqrt(u64 x);
-extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
-extern u64 kissat_search_propagate(FullHdr *h);
-extern bool kissat_compacting(FullHdr *h);
-extern void kissat_compute_and_set_tier_limits(FullHdr *h);
-extern void kissat_mark_reason_clauses(FullHdr *h, bool set_flag);
-extern u32 kissat_arena_next(FullHdr *h, u32 cref);
-extern u64 f64u_log10_u64(u64 x);
 extern u64 f64u_sub(u64 a, u64 b);
-extern u64 f64u_div(u64 a, u64 b);
-extern u64 f64u_to_u64(u64 a);
 extern u64 f64u_mul(u64 a, u64 b);
+extern u64 f64u_div(u64 a, u64 b);
 extern u64 f64u_from_u64(u64 x);
-extern u64 kissat_sparse_collect(FullHdr *h);
-extern u64 kissat_compact(FullHdr *h);
+extern u64 f64u_to_u64(u64 a);
+extern u64 f64u_log10_u64(u64 x);
+extern u64 kissat_isqrt(u64 x);
+extern void kissat_dec_clause_count(FullHdr *h, u32 hdr);
+extern u32 kissat_arena_next(FullHdr *h, u32 cref);
+extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
+extern void kissat_compute_and_set_tier_limits(FullHdr *h);
 extern void kissat_set_watermark(FullHdr *h, u64 kind, u64 val);
 extern void kissat_classify(FullHdr *h);
+extern u64 kissat_search_propagate(FullHdr *h);
+extern u64 kissat_sparse_collect_reduce(FullHdr *h, bool from_first_red);
+extern u64 kissat_sparse_collect(FullHdr *h);
+extern void kissat_mark_reason_clauses(FullHdr *h, bool set_flag);
+extern bool kissat_compacting(FullHdr *h);
+extern u64 kissat_compact(FullHdr *h);
 
 bool kissat_reducible_less(u32 *ar, u32 a, u32 b) {
   u32 ga = ar[a] & PH_GLUE_MASK;
@@ -171,7 +172,7 @@ u64 kissat_reduce(FullHdr *h, bool force) {
   }
   bool do_compact = false;
   if (ret == 1ULL) {
-    do_compact = (!force && h->cur_level == 0ULL && kissat_compacting(h));
+    do_compact = (!force && kissat_compacting(h));
     kissat_compute_and_set_tier_limits(h);
     kissat_mark_reason_clauses(h, true);
     u32 *ar = (u32 *)h->arena;
@@ -190,11 +191,11 @@ u64 kissat_reduce(FullHdr *h, bool force) {
         while (q < fp) {
           if (q + 3ULL > fp) { break; }
           u32 qh = ar[q]; u32 qsz = ar[q + 2ULL];
-          if ((qh & (PH_SHRK | PH_RED)) != 0u || qsz < 3u ||
-              q + 3ULL + (u64)qsz > fp) {
+          u64 nq = (u64)kissat_arena_next(h, (u32)q);
+          if ((qh & PH_RED) != 0u || qsz < 3u || nq <= q || nq > fp) {
             break;
           }
-          q = q + 3ULL + (u64)qsz;
+          q = nq;
         }
         p = q;
       }
@@ -217,6 +218,7 @@ u64 kissat_reduce(FullHdr *h, bool force) {
       }
       p = (u64)n;
     }
+    u64 marked = 0ULL;
     if (rc > 0ULL) {
       kissat_sort_reducibles(h, rc);
       u64 arg = (h->reductions > (~0ULL) - 9ULL) ? (~0ULL) : (h->reductions + 9ULL);
@@ -232,14 +234,18 @@ u64 kissat_reduce(FullHdr *h, bool force) {
         if ((hdr & PH_GARB) == 0u) {
           ar[cref] = hdr | PH_GARB;
           h->arena_garbage = h->arena_garbage + 3ULL + (u64)ar[cref + 2ULL];
+          if ((hdr & PH_RED) != 0u && h->num_redundant > 0ULL) {
+            h->num_redundant = h->num_redundant - 1ULL;
+          }
+          marked = marked + 1ULL;
         }
         i = i + 1ULL;
       }
     }
-    if (force || do_compact ||
-        (h->unflushed == 0ULL && (h->arena_garbage > 0ULL || h->cur_level == 0ULL))) {
+    if (force || do_compact || marked > 0ULL) {
+      bool use_fr = (!force && !do_compact);
       while (true) {
-        u64 sr = kissat_sparse_collect(h);
+        u64 sr = kissat_sparse_collect_reduce(h, use_fr);
         if (sr == 2ULL) { ret = 20ULL; break; }
         if (sr == 3ULL) { ret = 0ULL; break; }
         if (sr == 0ULL) { break; }
@@ -273,16 +279,36 @@ u64 kissat_reduce_purge(FullHdr *h) {
   }
   kissat_mark_reason_clauses(h, true);
   u32 *ar = (u32 *)h->arena;
+  u32 t1 = (u32)h->tier1;
+  u64 freed = 0ULL;
   u64 p = 0ULL;
   while (p < h->arena_len) {
     u32 hdr = ar[p]; u32 n = kissat_arena_next(h, (u32)p);
     if (p + 3ULL <= h->arena_len && (hdr & PH_RED) != 0u &&
-        (hdr & (PH_GARB | PH_RSN)) == 0u) {
+        (hdr & (PH_GARB | PH_RSN)) == 0u &&
+        (hdr & PH_GLUE_MASK) > t1) {
+      u64 szw = 3ULL + (u64)ar[p + 2ULL];
+      kissat_dec_clause_count(h, hdr);
       ar[p] = hdr | PH_GARB;
-      h->arena_garbage = h->arena_garbage + 3ULL + (u64)ar[p + 2ULL];
+      h->arena_garbage = h->arena_garbage + szw;
+      freed = freed + szw;
     }
     if ((u64)n <= p) { break; }
     p = (u64)n;
+  }
+  if (freed == 0ULL) {
+    p = 0ULL;
+    while (p < h->arena_len) {
+      u32 hdr = ar[p]; u32 n = kissat_arena_next(h, (u32)p);
+      if (p + 3ULL <= h->arena_len && (hdr & PH_RED) != 0u &&
+          (hdr & (PH_GARB | PH_RSN)) == 0u) {
+        kissat_dec_clause_count(h, hdr);
+        ar[p] = hdr | PH_GARB;
+        h->arena_garbage = h->arena_garbage + 3ULL + (u64)ar[p + 2ULL];
+      }
+      if ((u64)n <= p) { break; }
+      p = (u64)n;
+    }
   }
   while (true) {
     u64 sr = kissat_sparse_collect(h);

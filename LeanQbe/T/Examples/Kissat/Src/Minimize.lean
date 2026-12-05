@@ -29,8 +29,7 @@ open LeanQbe.T.Examples.Kissat.Src
 
 @[expose] public section
 
-kissat_c0! minimize "
-#include \"kissat_internal.h\"
+kissat_c0! minimize "#include \"kissat_internal.h\"
 
 void kissat_minimize_mark(FullHdr *h, u32 v, u8 tag) {
   u64 cv = h->cur_vars;
@@ -149,7 +148,7 @@ void kissat_sort_deduced_clause(FullHdr *h) {
   }
 }
 
-bool kissat_minimize_literal(FullHdr *h, u32 root_lit, bool minimizing, bool check_used) {
+bool kissat_minimize_literal(FullHdr *h, u32 root_lit, bool minimizing, bool lit_in_clause) {
   u64 cv = h->cur_vars;
   u32 root_v = root_lit >> 1;
   if ((u64)root_v >= cv || h->min_depth == 0ULL) { return false; }
@@ -157,10 +156,12 @@ bool kissat_minimize_literal(FullHdr *h, u32 root_lit, bool minimizing, bool che
   if (rsns[root_v] == 0xFFFFFFFFu) { return false; }
   u8 *mrk = (u8 *)h->mark; u32 *lvl = (u32 *)h->level;
   u32 *ar = (u32 *)h->arena; u32 *stk = (u32 *)h->wsort;
-  u32 *used = (u32 *)h->shrink_stk;
+  u32 *used = (u32 *)h->work_stk2;
+  u64 cur_depth = lit_in_clause ? 0ULL : 1ULL;
+  if (cur_depth >= h->min_depth) { return false; }
   u32 rlvl = lvl[root_v];
-  if (minimizing && check_used && (u64)rlvl < cv && (u64)rlvl < h->cur_level &&
-      used[rlvl] <= 1u) {
+  if ((minimizing || cur_depth == 0ULL) && (u64)rlvl < h->max_vars &&
+      (u64)rlvl < h->cur_level && used[rlvl] <= 1u) {
     return false;
   }
   u64 mv = h->max_vars;
@@ -168,7 +169,7 @@ bool kissat_minimize_literal(FullHdr *h, u32 root_lit, bool minimizing, bool che
   u64 clvl = h->cur_level;
   u64 mdepth = h->min_depth;
   stk[0] = root_v; stk[1] = 0u;
-  u64 sp = 0ULL; u64 cur_depth = 0ULL; bool ok = false; u64 steps = 0ULL;
+  u64 sp = 0ULL; bool ok = false; u64 steps = 0ULL;
   u64 max_steps = (alen + cv) * 4ULL + 64ULL;
   while (steps < max_steps) {
     steps = steps + 1ULL;
@@ -189,7 +190,7 @@ bool kissat_minimize_literal(FullHdr *h, u32 root_lit, bool minimizing, bool che
         if ((mu & (u8)2) != (u8)0) { continue; }
         if ((mu & (u8)4) != (u8)0) { break; }
         if (rsns[u] == 0xFFFFFFFFu) { kissat_minimize_mark(h, u, (u8)4); break; }
-        if (check_used && (u64)ul < cv && (u64)ul < clvl && used[ul] == 0u) { break; }
+        if (minimizing && (u64)ul < h->max_vars && (u64)ul < clvl && used[ul] <= 1u) { break; }
         if (sp + 1ULL >= mv) { break; }
         sp = sp + 1ULL; stk[sp << 1] = u; stk[(sp << 1) + 1ULL] = 0u;
         continue;
@@ -215,7 +216,7 @@ bool kissat_minimize_literal(FullHdr *h, u32 root_lit, bool minimizing, bool che
       if ((mu & (u8)2) != (u8)0) { continue; }
       if ((mu & (u8)4) != (u8)0) { break; }
       if (rsns[u] == 0xFFFFFFFFu) { kissat_minimize_mark(h, u, (u8)4); break; }
-      if (check_used && (u64)ul < cv && (u64)ul < clvl && used[ul] == 0u) { break; }
+      if (minimizing && (u64)ul < h->max_vars && (u64)ul < clvl && used[ul] <= 1u) { break; }
       if (cur_depth + 1ULL >= mdepth || sp + 1ULL >= mv) { break; }
       cur_depth = cur_depth + 1ULL;
       sp = sp + 1ULL; stk[sp << 1] = u; stk[(sp << 1) + 1ULL] = 0x80000000u;
@@ -311,14 +312,28 @@ bool kissat_shrink_block(FullHdr *h, u64 beg, u64 end_b, u32 blvl, u64 max_tr) {
   return true;
 }
 
-void kissat_shrink_and_minimize_impl(FullHdr *h) {
+u64 kissat_shrink_and_minimize_impl(FullHdr *h) {
   u64 cv = h->cur_vars; u64 orig_tlen = h->tmp_len;
   if (h->probing == 0ULL) { h->conflicts = h->conflicts + 1ULL; }
   if (orig_tlen <= 1ULL || orig_tlen > cv) {
-    h->learned_lits = h->learned_lits + orig_tlen; return;
+    h->learned_lits = h->learned_lits + orig_tlen; return 0ULL;
   }
   kissat_sort_deduced_clause(h);
   u32 *tmp = (u32 *)h->tmp_lits; u32 *lvl = (u32 *)h->level; u32 *tpos = (u32 *)h->trail_pos;
+  u32 *used = (u32 *)h->work_stk2;
+  u64 pre_glue = 0ULL; u32 prev_ul = 0xFFFFFFFFu;
+  u64 ui = 1ULL;
+  while (ui < orig_tlen) {
+    u32 ul_i = lvl[tmp[ui] >> 1];
+    if (ul_i != prev_ul) {
+      if ((u64)ul_i < h->max_vars) { used[ul_i] = 1u; }
+      pre_glue = pre_glue + 1ULL;
+      prev_ul = ul_i;
+    } else {
+      if ((u64)ul_i < h->max_vars) { used[ul_i] = used[ul_i] + 1u; }
+    }
+    ui = ui + 1ULL;
+  }
   h->min_clr_len = 0ULL; h->min_clr_full = 0ULL;
   u64 i = 0ULL;
   while (i < orig_tlen) { kissat_minimize_mark(h, tmp[i] >> 1, (u8)2); i = i + 1ULL; }
@@ -343,7 +358,7 @@ void kissat_shrink_and_minimize_impl(FullHdr *h) {
       } else {
         u64 mk2 = beg;
         while (mk2 < end_b) {
-          if (kissat_minimize_literal(h, tmp[mk2], false, false)) { tmp[mk2] = 0xFFFFFFFFu; }
+          if (kissat_minimize_literal(h, tmp[mk2], false, true)) { tmp[mk2] = 0xFFFFFFFFu; }
           mk2 = mk2 + 1ULL;
         }
       }
@@ -389,6 +404,7 @@ void kissat_shrink_and_minimize_impl(FullHdr *h) {
   }
   h->min_removed = h->min_removed + (orig_tlen - keep);
   h->learned_lits = h->learned_lits + keep;
+  return pre_glue;
 }
 "
 

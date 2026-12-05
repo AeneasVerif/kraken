@@ -40,8 +40,7 @@ open LeanQbe.T.Examples.Kissat.Src
 
 @[expose] public section
 
-kissat_c0! float64 "
-#include \"kissat_internal.h\"
+kissat_c0! float64 "#include \"kissat_internal.h\"
 
 u64 f64u_msb64(u64 x) {
   u64 r = 0ULL;
@@ -368,6 +367,21 @@ s0_u64_pair u64_mul128(u64 a, u64 b) {
   return C0_TUP2(s0_u64_pair, lo, hi);
 }
 
+u64 f64s_add(u64 a, u64 b) {
+  u64 sbit = 1ULL << 63;
+  u64 sa = a & sbit;
+  u64 sb = b & sbit;
+  u64 ma = a & (~sbit);
+  u64 mb = b & (~sbit);
+  if (sa == sb) {
+    u64 m = f64u_add(ma, mb);
+    return (m == 0ULL) ? 0ULL : (sa | m);
+  }
+  if (ma == mb) { return 0ULL; }
+  if (ma > mb) { return sa | f64u_sub(ma, mb); }
+  return sb | f64u_sub(mb, ma);
+}
+
 u64 f64u_log10_u64(u64 x) {
   if (x <= 1ULL) { return 0ULL; }
   u64 k = f64u_msb64(x);
@@ -422,13 +436,13 @@ u64 kissat_nlogpown(u64 count, u64 exponent) {
 u64 kissat_get_watermark4(FullHdr *h) {
   u64 *e = (u64 *)((u64)h - 2304ULL);
   if (e[0] != 0x4D36484452455831ULL) { return 0ULL; }
-  return e[28ULL];
+  return e[25ULL] >> 32;
 }
 
 void kissat_set_watermark4(FullHdr *h, u64 v) {
   u64 *e = (u64 *)((u64)h - 2304ULL);
   if (e[0] != 0x4D36484452455831ULL) { return; }
-  e[28ULL] = v;
+  e[25ULL] = (e[25ULL] & 0xFFFFFFFFULL) | ((v & 0xFFFFFFFFULL) << 32);
 }
 "
 

@@ -91,12 +91,12 @@ meta import LeanQbe.T.Examples.Kissat.Src.Probe
 meta import LeanQbe.T.Examples.Kissat.Src.Search
 
 /-!
-# Flat `418`-Function Kissat 4.0.4 Full Solver Module (`Src/Full.lean`)
+# Flat `454`-Function Kissat 4.0.4 Full Solver Module (`Src/Full.lean`)
 
 Direct acyclic list concatenation of all `41` upstream-mirrored `Src/*.lean` C0 modules
 (`Float64.fns ++ Dimacs.fns ++ ... ++ Search.fns`) with:
 - **`0` `PatchModule` / `patchFns` / `spliceFns` / `befores` / `renameFuncCalls`**
-- **`0` dead function slots** (`418` live functions, `0` externs, `0` exits)
+- **`0` dead function slots** (`454` live functions, `0` externs, `0` exits)
 - **`0` `*Proof*`/`*Spec*`/`*Lemmas*`/`*Audit*`/`Amd64`/`Arm64`/`Kraken` imports**
 - Kernel-verified `kissatModule_wf : ∀ f ∈ kissatModule.fns, f.Wf` (`<= std3` axioms).
 -/
@@ -110,7 +110,7 @@ open LeanQbe.T.Examples.Kissat.Src
 
 @[expose] public section
 
-/-- Flat `418`-function topological concatenation of all `41` upstream-mirrored `Src/*.lean`
+/-- Flat `454`-function topological concatenation of all `41` upstream-mirrored `Src/*.lean`
 modules (`0` dead slots, `0` back-edges). -/
 def kissatFns : List Fn :=
   Float64.fns
@@ -155,14 +155,14 @@ def kissatFns : List Fn :=
   ++ Walk.fns
   ++ Search.fns
 
-/-- Closed `418`-function Kissat 4.0.4 `LeanQbe.T.Module` (`0` externs, `0` exits). -/
+/-- Closed `454`-function Kissat 4.0.4 `LeanQbe.T.Module` (`0` externs, `0` exits). -/
 def kissatModule : LeanQbe.T.Module :=
   { fns := kissatFns, externs := [], exits := [] }
 
 end
 
-#guard kissatModule.fns.length == 421
-#guard (kissatModule.fns.map Fn.name).eraseDups.length == 421
+#guard kissatModule.fns.length == 454
+#guard (kissatModule.fns.map Fn.name).eraseDups.length == 454
 #guard kissatModule.checkAcyclic == true
 #guard kissatModule.externs.isEmpty && kissatModule.exits.isEmpty
 

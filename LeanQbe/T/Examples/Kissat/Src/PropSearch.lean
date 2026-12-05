@@ -31,13 +31,15 @@ open LeanQbe.T.Examples.Kissat.Src
 
 @[expose] public section
 
-kissat_c0! propSearch "
-#include \"kissat_internal.h\"
+kissat_c0! propSearch "#include \"kissat_internal.h\"
 
-extern bool kissat_push_watch(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
 extern u64 kissat_get_watermark4(FullHdr *h);
-extern void kissat_add_ticks(FullHdr *h, u64 ticks);
+extern u64 kissat_ext_get64(FullHdr *h, u64 idx);
+extern void kissat_ext_set64(FullHdr *h, u64 idx, u64 val);
+extern bool kissat_push_watch(FullHdr *h, u32 lit, u32 w0, u32 w1, u32 cnt);
+extern void kissat_deactivate_variable(FullHdr *h, u32 v, u32 flag);
 extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
+extern void kissat_add_ticks(FullHdr *h, u64 ticks);
 
 bool kissat_propagate_watch_overflow(FullHdr *h, u32 rw, u32 w0, u32 cref) {
   return kissat_push_watch(h, rw, w0, cref, 2u);
@@ -220,7 +222,7 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
           lvl[bv64] = nl_lvl;
           if (nl_lvl == 0u) {
             rsns[bv64] = 0xFFFFFFFFu;
-            fl[bv64] = fl[bv64] & (~FL_ACTIVE);
+            kissat_deactivate_variable(h, (u32)bv64, 0u);
             unfl = unfl + 1ULL;
           } else {
             u32 jr__ = PW_BIN_FLAG | not_lit;
@@ -341,7 +343,7 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
         lvl[ov64] = alvl;
         if (alvl == 0u) {
           rsns[ov64] = 0xFFFFFFFFu;
-          fl[ov64] = fl[ov64] & (~FL_ACTIVE);
+          kissat_deactivate_variable(h, (u32)ov64, 0u);
           unfl = unfl + 1ULL;
         } else {
           rsns[ov64] = cref;
@@ -552,7 +554,7 @@ u64 kissat_propagate_ignore(FullHdr *h, u64 ignore_ref) {
           lvl[bv64] = nl_lvl;
           if (nl_lvl == 0u) {
             rsns[bv64] = 0xFFFFFFFFu;
-            fl[bv64] = fl[bv64] & (~FL_ACTIVE);
+            kissat_deactivate_variable(h, (u32)bv64, 0u);
             unfl = unfl + 1ULL;
           } else {
             u32 jr__ = PW_BIN_FLAG | not_lit;
@@ -673,7 +675,7 @@ u64 kissat_propagate_ignore(FullHdr *h, u64 ignore_ref) {
         lvl[ov64] = alvl;
         if (alvl == 0u) {
           rsns[ov64] = 0xFFFFFFFFu;
-          fl[ov64] = fl[ov64] & (~FL_ACTIVE);
+          kissat_deactivate_variable(h, (u32)ov64, 0u);
           unfl = unfl + 1ULL;
         } else {
           rsns[ov64] = cref;
@@ -798,7 +800,16 @@ u64 kissat_propagate_ignore(FullHdr *h, u64 ignore_ref) {
 u64 kissat_search_propagate(FullHdr *h) {
   u64 prop = h->propagated;
   u64 tend = h->trail_end;
-  if (prop >= tend) { return 0ULL; }
+  if (prop >= tend) {
+    if (h->cur_level == 0ULL && h->unflushed > 0ULL && h->probing == 0ULL) {
+      h->trail_end = 0ULL;
+      h->propagated = 0ULL;
+      h->unflushed = 0ULL;
+      h->confl_ref = 0xFFFFFFFFULL;
+      h->confl_type = 0ULL;
+    }
+    return 0ULL;
+  }
   if (h->oom != 0ULL) { return 2ULL; }
   if (h->probing != 0ULL) { return kissat_propagate_ignore_hot(h, 0xFFFFFFFFULL); }
   i8 *vals = (i8 *)h->values;
@@ -880,7 +891,7 @@ u64 kissat_search_propagate(FullHdr *h) {
           lvl[bv64] = nl_lvl;
           if (nl_lvl == 0u) {
             rsns[bv64] = 0xFFFFFFFFu;
-            fl[bv64] = fl[bv64] & (~FL_ACTIVE);
+            kissat_deactivate_variable(h, (u32)bv64, 0u);
             unfl = unfl + 1ULL;
           } else {
             u32 jr__ = PW_BIN_FLAG | not_lit;
@@ -991,7 +1002,7 @@ u64 kissat_search_propagate(FullHdr *h) {
         lvl[ov64] = alvl;
         if (alvl == 0u) {
           rsns[ov64] = 0xFFFFFFFFu;
-          fl[ov64] = fl[ov64] & (~FL_ACTIVE);
+          kissat_deactivate_variable(h, (u32)ov64, 0u);
           unfl = unfl + 1ULL;
         } else {
           rsns[ov64] = cref;
@@ -1091,6 +1102,10 @@ u64 kissat_search_propagate(FullHdr *h) {
       }
     }
     if (brk != 0ULL) {
+      if (brk == 1ULL && h->probing == 0ULL) {
+        u64 rrem = kissat_ext_get64(h, M7_GU_RANDEC_REM);
+        if (rrem > 0ULL) { kissat_ext_set64(h, M7_GU_RANDEC_REM, rrem - 1ULL); }
+      }
       if (brk == 2ULL) { h->oom = 1ULL; }
       h->fuel = fuel;
       h->propagated = prop + 1ULL;
@@ -1108,6 +1123,13 @@ u64 kissat_search_propagate(FullHdr *h) {
   h->unassigned = unass;
   h->unflushed = unfl;
   h->search_ticks = h->search_ticks + ticks;
+  if (h->cur_level == 0ULL && unfl > 0ULL && h->probing == 0ULL) {
+    h->trail_end = 0ULL;
+    h->propagated = 0ULL;
+    h->unflushed = 0ULL;
+    h->confl_ref = 0xFFFFFFFFULL;
+    h->confl_type = 0ULL;
+  }
   return 0ULL;
 }
 
@@ -1120,6 +1142,8 @@ u64 kissat_flush_trail(FullHdr *h) {
     if (pr == 1ULL) { h->inconsistent = 1ULL; return 20ULL; }
     if (pr != 0ULL || h->oom != 0ULL) { return 0ULL; }
   }
+  h->trail_end = 0ULL;
+  h->propagated = 0ULL;
   h->unflushed = 0ULL;
   h->confl_ref = 0xFFFFFFFFULL;
   h->confl_type = 0ULL;
@@ -1210,7 +1234,7 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
           lvl[bv64] = nl_lvl;
           if (nl_lvl == 0u) {
             rsns[bv64] = 0xFFFFFFFFu;
-            fl[bv64] = fl[bv64] & (~FL_ACTIVE);
+            kissat_deactivate_variable(h, (u32)bv64, 0u);
             unfl = unfl + 1ULL;
           } else {
             u32 jr__ = PW_BIN_FLAG | not_lit;
@@ -1326,7 +1350,7 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
         lvl[ov64] = alvl;
         if (alvl == 0u) {
           rsns[ov64] = 0xFFFFFFFFu;
-          fl[ov64] = fl[ov64] & (~FL_ACTIVE);
+          kissat_deactivate_variable(h, (u32)ov64, 0u);
           unfl = unfl + 1ULL;
         } else {
           rsns[ov64] = cref;
