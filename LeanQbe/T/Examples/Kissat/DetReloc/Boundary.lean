@@ -119,7 +119,7 @@ private theorem wp_jnz_var1_false_iff {Γ : Env} {rs : List Ty} {Q : Post rs} {X
 
 private theorem initWorkspace_step_of_initState
     {inPtr workPtr fuel : BitVec 64} {cnfBytes : List UInt8} {wlen : Nat}
-    (hbuf : DetBuffersOk inPtr workPtr cnfBytes.length wlen) (hw3456 : 3456 ≤ wlen)
+    (hbuf : DetBuffersFit inPtr workPtr cnfBytes.length wlen) (hw3456 : 3456 ≤ wlen)
     {m_in m_out : Mem 64} {r_is : Bool}
     (hris : ∃ f_is, interpFn kissatModule f_is fnInitState
       (inPtr, inPtr + BitVec.ofNat 64 cnfBytes.length,
@@ -207,7 +207,7 @@ private theorem initWorkspace_step_of_initState
 
 private theorem run_initState_of_initStateImpl
     {inPtr workPtr fuel : BitVec 64} {cnfBytes : List UInt8} {wlen : Nat}
-    (hbuf : DetBuffersOk inPtr workPtr cnfBytes.length wlen) (hw3456 : 3456 ≤ wlen)
+    (hbuf : DetBuffersFit inPtr workPtr cnfBytes.length wlen) (hw3456 : 3456 ≤ wlen)
     {m_in m_out : Mem 64} {r_is : Bool} {f_isi : Nat}
     (hisi : interpFn kissatModule f_isi fnInitStateImpl
       (inPtr, inPtr + BitVec.ofNat 64 cnfBytes.length,
@@ -285,7 +285,7 @@ private theorem run_tiers_init_of_hdr
 
 private theorem scalar_fail_sub2_eq
     {inPtr workPtr : BitVec 64} {cnfBytes wInit : List UInt8}
-    (hbuf : DetBuffersOk inPtr workPtr cnfBytes.length wInit.length)
+    (hbuf : DetBuffersFit inPtr workPtr cnfBytes.length wInit.length)
     (hdj : DisjointBytes inPtr cnfBytes.length workPtr wInit.length)
     (hw3456 : 3456 ≤ wInit.length)
     {d' : KissatDimacs} {mTail₁' mTail₂' : Mem 64}
@@ -496,7 +496,7 @@ private theorem scalar_fail_sub2_eq
 
 private theorem same_placement_true_iw
     {inPtr workPtr fuel : BitVec 64} {cnfBytes wInit : List UInt8}
-    (hbuf : DetBuffersOk inPtr workPtr cnfBytes.length wInit.length)
+    (hbuf : DetBuffersFit inPtr workPtr cnfBytes.length wInit.length)
     (hdj : DisjointBytes inPtr cnfBytes.length workPtr wInit.length)
     (hw3456 : 3456 ≤ wInit.length)
     {m_in₁ m_in₂ mTail₁' : Mem 64} {f_is1 f_is2 : Nat}
@@ -600,7 +600,7 @@ private theorem same_placement_true_iw
 
 private theorem same_placement_iw_iff
     {inPtr workPtr fuel : BitVec 64} {cnfBytes wInit : List UInt8}
-    (hbuf : DetBuffersOk inPtr workPtr cnfBytes.length wInit.length)
+    (hbuf : DetBuffersFit inPtr workPtr cnfBytes.length wInit.length)
     (hdj : DisjointBytes inPtr cnfBytes.length workPtr wInit.length)
     (hw3456 : 3456 ≤ wInit.length)
     {m₁ m₂ mTail₁' mTail₂' : Mem 64} {r_is : Bool} {f_is1 f_is2 : Nat}
@@ -643,7 +643,7 @@ private theorem same_placement_iw_iff
 
 private theorem same_placement_mt_eq
     {inPtr workPtr fuel : BitVec 64} {cnfBytes wInit : List UInt8}
-    (hbuf : DetBuffersOk inPtr workPtr cnfBytes.length wInit.length)
+    (hbuf : DetBuffersFit inPtr workPtr cnfBytes.length wInit.length)
     (hdj : DisjointBytes inPtr cnfBytes.length workPtr wInit.length)
     (hw3456 : 3456 ≤ wInit.length) (hfl0 : fuel ≠ 0#64)
     {m₁ m₂ mTail₁' : Mem 64} {r_is : Bool} {f_is1 f_is2 : Nat}
@@ -710,7 +710,7 @@ private theorem same_placement_mt_eq
 
 private theorem same_placement_fail_eq
     {inPtr workPtr fuel : BitVec 64} {cnfBytes wInit : List UInt8}
-    (hbuf : DetBuffersOk inPtr workPtr cnfBytes.length wInit.length)
+    (hbuf : DetBuffersFit inPtr workPtr cnfBytes.length wInit.length)
     (hdj : DisjointBytes inPtr cnfBytes.length workPtr wInit.length)
     (hw3456 : 3456 ≤ wInit.length) (hfl0 : fuel ≠ 0#64)
     {mTail₁' mTail₂' : Mem 64} {f_is1 f_is2 : Nat}
@@ -812,7 +812,7 @@ preserves `cnfBytes` and all scalar output bytes (`kissatScalarBytesEq`), and pr
 post-memory whenever `fuel ≠ 0#64` and `kissat_init_workspace` succeeds. -/
 public theorem same_placement_scalar_eq
     {inPtr workPtr fuel : BitVec 64} {cnfBytes wInit : List UInt8}
-    (hbuf : DetBuffersOk inPtr workPtr cnfBytes.length wInit.length)
+    (hbuf : DetBuffersFit inPtr workPtr cnfBytes.length wInit.length)
     (hdj : DisjointBytes inPtr cnfBytes.length workPtr wInit.length)
     (hw3456 : 3456 ≤ wInit.length) :
     let ρ := placementOfBuffers inPtr workPtr cnfBytes.length wInit.length
@@ -933,7 +933,7 @@ public theorem same_placement_scalar_eq
 
 private theorem solveBytes_ne0_implies_init_ne0
     {inPtr workPtr fuel : BitVec 64} {cnfBytes wInit : List UInt8}
-    (hbuf : DetBuffersOk inPtr workPtr cnfBytes.length wInit.length)
+    (hbuf : DetBuffersFit inPtr workPtr cnfBytes.length wInit.length)
     (hdj : DisjointBytes inPtr cnfBytes.length workPtr wInit.length)
     (hw3456 : 3456 ≤ wInit.length)
     (hne0 : (detOutcome kissatModule fnSolveBytes
@@ -970,7 +970,7 @@ private theorem solveBytes_ne0_implies_init_ne0
 
 private theorem initWorkspace_ext0_ne0
     {inPtr workPtr fuel : BitVec 64} {cnfBytes wInit₁ wInit₂ : List UInt8}
-    (hbuf : DetBuffersOk inPtr workPtr cnfBytes.length wInit₁.length)
+    (hbuf : DetBuffersFit inPtr workPtr cnfBytes.length wInit₁.length)
     (hdj : DisjointBytes inPtr cnfBytes.length workPtr wInit₁.length)
     (hw3456 : 3456 ≤ wInit₁.length) (hw_len : wInit₁.length = wInit₂.length)
     (htail : ∀ off, 2304 ≤ off → off < wInit₁.length → wInit₁[off]? = wInit₂[off]?)
@@ -1100,9 +1100,9 @@ private theorem initWorkspace_ext0_ne0
 
 private theorem initWorkspace_canon_reloc_ne0
     {inPtr₁ workPtr₁ inPtr₂ workPtr₂ fuel : BitVec 64} {cnfBytes wInit₁ wInit₂ : List UInt8}
-    (hbuf₁ : DetBuffersOk inPtr₁ workPtr₁ cnfBytes.length wInit₁.length)
+    (hbuf₁ : DetBuffersFit inPtr₁ workPtr₁ cnfBytes.length wInit₁.length)
     (hdj₁ : DisjointBytes inPtr₁ cnfBytes.length workPtr₁ wInit₁.length)
-    (hbuf₂ : DetBuffersOk inPtr₂ workPtr₂ cnfBytes.length wInit₂.length)
+    (hbuf₂ : DetBuffersFit inPtr₂ workPtr₂ cnfBytes.length wInit₂.length)
     (hdj₂ : DisjointBytes inPtr₂ cnfBytes.length workPtr₂ wInit₂.length)
     (hw3456 : 3456 ≤ wInit₁.length) (hw_len : wInit₁.length = wInit₂.length)
     (hscal_in : kissatScalarBytesEq wInit₁ wInit₂)
@@ -1136,8 +1136,8 @@ private theorem initWorkspace_canon_reloc_ne0
   have hm_rel := memRel_canonWorkInit hbuf₁ hbuf₂ hdj₁ hdj₂ hw_len hw3456 hscal_in
   have hρ₂ : placementOfBuffers inPtr₂ workPtr₂ cnfBytes.length wInit₁.length = ρ₂ := by
     dsimp only [ρ₂]; rw [hw_len]
-  have htc : ScalRel kissatRelocCfg ρ₁ ρ₂ (.totalCap 0) i64 (BitVec.ofNat 64 wInit₁.length) := by
-    have h0 := placementOfBuffers_scalRel_totalCap hbuf₁ (hw_len ▸ hbuf₂) hw3456
+  have htc : ScalRel kissatRelocCfg ρ₁ ρ₂ (.baseCap 1 0) i64 (BitVec.ofNat 64 wInit₁.length) := by
+    have h0 := placementOfBuffers_scalRel_baseCap1 hbuf₁ (hw_len ▸ hbuf₂) hw3456
     rwa [hρ₂] at h0
   have hcend_rel : ValRel kissatRelocCfg ρ₁ ρ₂ kInPtr i64
       (inPtr₁ + BitVec.ofNat 64 cnfBytes.length) (inPtr₂ + BitVec.ofNat 64 cnfBytes.length) := by
@@ -1147,7 +1147,7 @@ private theorem initWorkspace_canon_reloc_ne0
     · dsimp only [ρ₁, placementOfBuffers]; rfl
     · dsimp only [ρ₂, placementOfBuffers]; rfl
   have hargs : TupValRel kissatRelocCfg ρ₁ ρ₂
-      [kInPtr, kInPtr, kWork, .scal (.totalCap 0), kScal]
+      [kInPtr, kInPtr, kWork, .scal (.baseCap 1 0), kScal]
       [i64, i64, i64, i64, i64]
       (inPtr₁, inPtr₁ + BitVec.ofNat 64 cnfBytes.length,
         workPtr₁, BitVec.ofNat 64 wInit₁.length, fuel, ())
@@ -1183,7 +1183,7 @@ private theorem initWorkspace_canon_reloc_ne0
     ⟨List.mem_append_left _ (List.mem_map_of_mem fnInitWorkspace_mem), hspec_iw⟩
   obtain ⟨body, hlook, hrel⟩ :=
     hcal "kissat_init_workspace" [i64, i64, i64, i64, i64] [i64]
-      (mkSig [kInPtr, kInPtr, kWork, .scal (.totalCap 0), kScal] [.optHdr 1 2304])
+      (mkSig [kInPtr, kInPtr, kWork, .scal (.baseCap 1 0), kScal] [.optHdr 1 2304])
       (by decide) _ _ mc₁ mc₂ _ hmod_iw hargs hm_rel
   have hbody : body = fnInitWorkspace.body := by
     have hl := lookupFn_of_mem (kissatDetModuleOk ρ₁).nodup fnInitWorkspace_mem
@@ -1246,19 +1246,22 @@ public theorem kissat_solve_bytes_reloc
   by_cases hw3456 : 3456 ≤ wInit₁.length
   · have hw2_3456 : 3456 ≤ wInit₂.length := hw_len ▸ hw3456
     obtain ⟨hr1_c, _, hmem1_c, wS1, wc1, hwl_s1, hwl_c1, hm_s1, hm_c1, hsc_sc1⟩ :=
-      same_placement_scalar_eq hbuf₁ hdj₁ hw3456
+      same_placement_scalar_eq (DetBuffersOk.toFit hbuf₁) hdj₁ hw3456
     obtain ⟨hr2_c, _, hmem2_c, wS2, wc2, hwl_s2, hwl_c2, hm_s2, hm_c2, hsc_sc2⟩ :=
-      same_placement_scalar_eq hbuf₂ hdj₂ hw2_3456
+      same_placement_scalar_eq (DetBuffersOk.toFit hbuf₂) hdj₂ hw2_3456
     obtain ⟨hrc_eq, _, wC1, wC2, hwl_C1, hwl_C2, hm_C1, hm_C2, hsc_C, hmod_C⟩ :=
-      kissat_solve_bytes_reloc_canon hbuf₁ hdj₁ hbuf₂ hdj₂ hw3456 hw_len hscal_in
+      kissat_solve_bytes_reloc_canon (DetBuffersOk.toFit hbuf₁) hdj₁
+        (DetBuffersOk.toFit hbuf₂) hdj₂ hw3456 hw_len hscal_in
     have hr_eq : res₁.1 = res₂.1 := hr1_c.trans (hrc_eq.trans hr2_c.symm)
     refine ⟨hr_eq, ?_⟩
     by_cases h10 : res₁.1.1 = 10#64
     · have hr2_10 : res₂.1.1 = 10#64 := by rw [← hr_eq]; exact h10
       have hne1 : res₁.1.1 ≠ 0#64 := by rw [h10]; decide
       have hne2 : res₂.1.1 ≠ 0#64 := by rw [hr2_10]; decide
-      have hm1_eq := hmem1_c (solveBytes_ne0_implies_init_ne0 hbuf₁ hdj₁ hw3456 hne1)
-      have hm2_eq := hmem2_c (solveBytes_ne0_implies_init_ne0 hbuf₂ hdj₂ hw2_3456 hne2)
+      have hm1_eq := hmem1_c
+        (solveBytes_ne0_implies_init_ne0 (DetBuffersOk.toFit hbuf₁) hdj₁ hw3456 hne1)
+      have hm2_eq := hmem2_c
+        (solveBytes_ne0_implies_init_ne0 (DetBuffersOk.toFit hbuf₂) hdj₂ hw2_3456 hne2)
       refine ⟨wC1, wC2, hwl_C1, hwl_C2, by rw [hm1_eq]; exact hm_C1,
         by rw [hm2_eq]; exact hm_C2, hsc_C, fun _ => ?_⟩
       exact hmod_C (by rw [← hr1_c]; exact h10)
@@ -1305,12 +1308,12 @@ valid disjoint placements `(inPtr₁, workPtr₁)` and `(inPtr₂, workPtr₂)`:
    - all scalar bytes are identical (`kissatScalarBytesEq wOut₁ wOut₂`),
    - input `cnfBytes` is preserved unmodified, and
    - for `ret = 10#64`, `extractSolverModel workPtr₁ wOut₁ = extractSolverModel workPtr₂ wOut₂`. -/
-public theorem kissat_solve_bytes_reloc_indep_of_ext0
+public theorem kissat_solve_bytes_reloc_indep_of_ext0_fit
     {inPtr₁ workPtr₁ inPtr₂ workPtr₂ fuel : BitVec 64}
     {cnfBytes wInit₁ wInit₂ : List UInt8}
-    (hbuf₁ : DetBuffersOk inPtr₁ workPtr₁ cnfBytes.length wInit₁.length)
+    (hbuf₁ : DetBuffersFit inPtr₁ workPtr₁ cnfBytes.length wInit₁.length)
     (hdj₁ : DisjointBytes inPtr₁ cnfBytes.length workPtr₁ wInit₁.length)
-    (hbuf₂ : DetBuffersOk inPtr₂ workPtr₂ cnfBytes.length wInit₂.length)
+    (hbuf₂ : DetBuffersFit inPtr₂ workPtr₂ cnfBytes.length wInit₂.length)
     (hdj₂ : DisjointBytes inPtr₂ cnfBytes.length workPtr₂ wInit₂.length)
     (hw3456 : 3456 ≤ wInit₁.length) (hw_len : wInit₁.length = wInit₂.length)
     (htail : ∀ off, 2304 ≤ off → off < wInit₁.length → wInit₁[off]? = wInit₂[off]?) :
@@ -1340,7 +1343,7 @@ public theorem kissat_solve_bytes_reloc_indep_of_ext0
           extractSolverModel workPtr₁ wOut₁ = extractSolverModel workPtr₂ wOut₂)) := by
   intro ρ₁ ρ₂ m₁ m₂ res₁ res₂ hiw₁
   have hw2_3456 : 3456 ≤ wInit₂.length := hw_len ▸ hw3456
-  have hbuf₁' : DetBuffersOk inPtr₁ workPtr₁ cnfBytes.length wInit₂.length := hw_len ▸ hbuf₁
+  have hbuf₁' : DetBuffersFit inPtr₁ workPtr₁ cnfBytes.length wInit₂.length := hw_len ▸ hbuf₁
   have hdj₁' : DisjointBytes inPtr₁ cnfBytes.length workPtr₁ wInit₂.length := hw_len ▸ hdj₁
   obtain ⟨hr_ext0, hmem_ext0, _⟩ :=
     kissat_solve_bytes_ext0_same_placement hbuf₁ hdj₁ hw3456 hw_len htail
@@ -1391,5 +1394,41 @@ public theorem kissat_solve_bytes_reloc_indep_of_ext0
   refine ⟨hρ₁₂_rel, wC1, wC2, hw_len ▸ hwl_C1, hwl_C2,
     by rw [hm1_eq1', hm1_eq2]; exact hm_C1, by rw [hm2_eq]; exact hm_C2, hm6_eq, hsc_C,
     fun h10 => hmod_C (by rw [← hr1_c]; exact (congrArg (fun x => x.1) hr_ext0).symm.trans h10)⟩
+
+public theorem kissat_solve_bytes_reloc_indep_of_ext0
+    {inPtr₁ workPtr₁ inPtr₂ workPtr₂ fuel : BitVec 64}
+    {cnfBytes wInit₁ wInit₂ : List UInt8}
+    (hbuf₁ : DetBuffersOk inPtr₁ workPtr₁ cnfBytes.length wInit₁.length)
+    (hdj₁ : DisjointBytes inPtr₁ cnfBytes.length workPtr₁ wInit₁.length)
+    (hbuf₂ : DetBuffersOk inPtr₂ workPtr₂ cnfBytes.length wInit₂.length)
+    (hdj₂ : DisjointBytes inPtr₂ cnfBytes.length workPtr₂ wInit₂.length)
+    (hw3456 : 3456 ≤ wInit₁.length) (hw_len : wInit₁.length = wInit₂.length)
+    (htail : ∀ off, 2304 ≤ off → off < wInit₁.length → wInit₁[off]? = wInit₂[off]?) :
+    let ρ₁ := placementOfBuffers inPtr₁ workPtr₁ cnfBytes.length wInit₁.length
+    let ρ₂ := placementOfBuffers inPtr₂ workPtr₂ cnfBytes.length wInit₂.length
+    let m₁ := (cnfBytes.At inPtr₁).union (wInit₁.At workPtr₁)
+    let m₂ := (cnfBytes.At inPtr₂).union (wInit₂.At workPtr₂)
+    let res₁ := detOutcome kissatModule fnSolveBytes
+      (inPtr₁, BitVec.ofNat 64 cnfBytes.length, workPtr₁,
+        BitVec.ofNat 64 wInit₁.length, fuel, ()) m₁
+    let res₂ := detOutcome kissatModule fnSolveBytes
+      (inPtr₂, BitVec.ofNat 64 cnfBytes.length, workPtr₂,
+        BitVec.ofNat 64 wInit₂.length, fuel, ()) m₂
+    let hiw₁ := detOutcome kissatModule fnInitWorkspace
+      (inPtr₁, inPtr₁ + BitVec.ofNat 64 cnfBytes.length, workPtr₁,
+        BitVec.ofNat 64 wInit₁.length, fuel, ()) m₁
+    res₁.1 = res₂.1 ∧
+    ((fuel ≠ 0#64 ∧ hiw₁.1.1 ≠ 0#64) →
+      MemRel kissatRelocCfg ρ₁ ρ₂ res₁.2 res₂.2 ∧
+      ∃ wOut₁ wOut₂ : List UInt8,
+        wOut₁.length = wInit₁.length ∧ wOut₂.length = wInit₂.length ∧
+        (bytes inPtr₁ cnfBytes ⋆ bytes workPtr₁ wOut₁) res₁.2 ∧
+        (bytes inPtr₂ cnfBytes ⋆ bytes workPtr₂ wOut₂) res₂.2 ∧
+        wOut₁.take 2304 = wOut₂.take 2304 ∧
+        kissatScalarBytesEq wOut₁ wOut₂ ∧
+        (res₁.1.1 = 10#64 →
+          extractSolverModel workPtr₁ wOut₁ = extractSolverModel workPtr₂ wOut₂)) :=
+  kissat_solve_bytes_reloc_indep_of_ext0_fit
+    (DetBuffersOk.toFit hbuf₁) hdj₁ (DetBuffersOk.toFit hbuf₂) hdj₂ hw3456 hw_len htail
 
 end LeanQbe.T.Examples.Kissat.DetReloc

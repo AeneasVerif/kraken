@@ -505,7 +505,7 @@ theorem refineKind_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
             · exact hdvd
           | bool | float _ | pair _ _ => trivial
         · exact hv
-      | regCap _ _ | totalCap _ | invTotalCap => exact hv
+      | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => exact hv
     | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => exact hv
   | scalGe lvl lo =>
     dsimp only [BranchRef.lvl] at hl1 hl2
@@ -534,6 +534,17 @@ theorem refineKind_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
             exact ⟨Nat.max_le.mpr ⟨hlo', hlo⟩, hhi', hf1, hf2⟩
           · unfold ScalRel; split <;> simp_all
         | bool | float _ | pair _ _ => trivial
+      | baseCap r lo' =>
+        refine ⟨hv.1, ?_⟩
+        cases t with
+        | bits n =>
+          by_cases hn : n = 64
+          · subst hn
+            have hlo := href.2 64 v₁ v₂ hl1 hl2
+            rcases hv.2 with ⟨hr, hlo', hhi', hf1, hf2⟩
+            exact ⟨hr, Nat.max_le.mpr ⟨hlo', hlo⟩, hhi', hf1, hf2⟩
+          · unfold ScalRel; split <;> simp_all
+        | bool | float _ | pair _ _ => trivial
       | range lo' hi st =>
         dsimp only [refineKind]
         split
@@ -555,7 +566,7 @@ theorem refineKind_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
               · exact Nat.one_dvd _
           | bool | float _ | pair _ _ => trivial
         · exact hv
-      | any | invTotalCap => exact hv
+      | any | invTotalCap | invBaseCap _ => exact hv
     | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => exact hv
   | ptrNonNull lvl r bnd =>
     dsimp only [BranchRef.lvl] at hl1 hl2

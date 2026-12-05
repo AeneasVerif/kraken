@@ -521,11 +521,11 @@ def kissatEntryWrapperSigs : SigTable := [
   ("kissat_init_state_impl", mkSig [kInPtr, kInPtr, kHdr, kScal, kScal] [kScal]),
   ("kissat_init_state", mkSig [kInPtr, kInPtr, kHdr, kScal, kScal] [kScal]),
   ("kissat_init_workspace",
-    mkSig [kInPtr, kInPtr, kWork, .scal (.totalCap 0), kScal] [.optHdr 1 2304]),
+    mkSig [kInPtr, kInPtr, kWork, .scal (.baseCap 1 0), kScal] [.optHdr 1 2304]),
   ("kissat_solve_bytes_seeded",
-    mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.totalCap 0), kScal, kScal] [kScal]),
+    mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal, kScal] [kScal]),
   ("kissat_solve_bytes",
-    mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.totalCap 0), kScal] [kScal])
+    mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal] [kScal])
 ]
 
 /-- Full `421`-entry callee table for `Fn.relocCheckEntry` verification of the `6` entry/init

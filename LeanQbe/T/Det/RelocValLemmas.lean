@@ -406,7 +406,8 @@ theorem ScalRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂ :
   | any =>
     cases s₂ with
     | any => trivial
-    | range _ _ _ | regCap _ _ | totalCap _ | invTotalCap => cases hle
+    | range _ _ _ | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
+      cases hle
   | range lo₁ hi₁ st₁ =>
     cases s₂ with
     | any => trivial
@@ -425,11 +426,11 @@ theorem ScalRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂ :
           rw [this, Nat.sub_self]; exact Nat.dvd_refl 0
         · exact dvd_step_lift hlo hvlo hvdvd ⟨hgt, hm1, hm2⟩
       | bool | float _ | pair _ _ => trivial
-    | regCap _ _ | totalCap _ | invTotalCap => cases hle
+    | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases hle
   | regCap r₁ lo₁ =>
     cases s₂ with
     | any => trivial
-    | range _ _ _ | totalCap _ | invTotalCap => cases hle
+    | range _ _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases hle
     | regCap r₂ lo₂ =>
       dsimp only [ScalInfo.le] at hle
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hle
@@ -445,7 +446,7 @@ theorem ScalRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂ :
   | totalCap lo₁ =>
     cases s₂ with
     | any => trivial
-    | range _ _ _ | regCap _ _ | invTotalCap => cases hle
+    | range _ _ _ | regCap _ _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases hle
     | totalCap lo₂ =>
       dsimp only [ScalInfo.le] at hle
       simp only [decide_eq_true_eq] at hle
@@ -461,7 +462,29 @@ theorem ScalRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂ :
     cases s₂ with
     | any => trivial
     | invTotalCap => exact h
-    | range _ _ _ | regCap _ _ | totalCap _ => cases hle
+    | range _ _ _ | regCap _ _ | totalCap _ | baseCap _ _ | invBaseCap _ => cases hle
+  | baseCap r₁ lo₁ =>
+    cases s₂ with
+    | any => trivial
+    | range _ _ _ | regCap _ _ | totalCap _ | invTotalCap | invBaseCap _ => cases hle
+    | baseCap r₂ lo₂ =>
+      dsimp only [ScalInfo.le] at hle
+      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hle
+      rcases hle with ⟨rfl, hlo⟩
+      cases t with
+      | bits n =>
+        by_cases hn : n = 64
+        · subst hn
+          rcases h with ⟨hr, hvlo, hvhi, hf1, hf2⟩
+          exact ⟨hr, by omega, hvhi, hf1, hf2⟩
+        · unfold ScalRel; split <;> simp_all
+      | bool | float _ | pair _ _ => trivial
+  | invBaseCap r₁ =>
+    cases s₂ with
+    | any => trivial
+    | invBaseCap r₂ =>
+      dsimp only [ScalInfo.le] at hle; simp only [beq_iff_eq] at hle; subst hle; exact h
+    | range _ _ _ | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ => cases hle
 
 theorem PtrBndRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {r : RegionId}
     {pb₁ pb₂ : PtrBnd} (hle : pb₁.le pb₂ = true) {v₁ v₂ : BitVec 64}
@@ -521,7 +544,7 @@ theorem ValRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ : 
             exact ⟨hr₂, Or.inl ⟨h0, h0⟩⟩
           | succ _ => cases hle
         | succ _ => cases hle
-      | any | regCap _ _ | totalCap _ | invTotalCap => cases hle
+      | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases hle
     | optHdr r₂ o₂ =>
       cases s₁ with
       | range lo hi st =>
@@ -537,7 +560,7 @@ theorem ValRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ : 
             exact ⟨hr₂, Or.inl ⟨h0, h0⟩⟩
           | succ _ => cases hle
         | succ _ => cases hle
-      | any | regCap _ _ | totalCap _ | invTotalCap => cases hle
+      | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases hle
     | optPtrOff r₂ =>
       dsimp only [RKind.le] at hle
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hle
@@ -699,7 +722,7 @@ theorem ScalRel.join_left {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂ 
         exact ⟨Nat.le_trans (Nat.min_le_left _ _) hlo,
           Nat.le_trans hhi (Nat.le_max_left _ _), dvd_join_left hlo hdvd⟩
       | bool | float _ | pair _ _ => trivial
-    | any | regCap _ _ | totalCap _ | invTotalCap => trivial
+    | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => trivial
   | regCap r₁ lo₁ =>
     cases s₂ with
     | regCap r₂ lo₂ =>
@@ -715,7 +738,7 @@ theorem ScalRel.join_left {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂ 
           · unfold ScalRel; split <;> simp_all
         | bool | float _ | pair _ _ => trivial
       · simp [hr, ScalRel]
-    | any | range _ _ _ | totalCap _ | invTotalCap => trivial
+    | any | range _ _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => trivial
   | totalCap lo₁ =>
     cases s₂ with
     | totalCap lo₂ =>
@@ -728,11 +751,35 @@ theorem ScalRel.join_left {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂ 
           exact ⟨Nat.le_trans (Nat.min_le_left _ _) hlo, hhi, hf1, hf2⟩
         · unfold ScalRel; split <;> simp_all
       | bool | float _ | pair _ _ => trivial
-    | any | range _ _ _ | regCap _ _ | invTotalCap => trivial
+    | any | range _ _ _ | regCap _ _ | invTotalCap | baseCap _ _ | invBaseCap _ => trivial
   | invTotalCap =>
     cases s₂ with
     | invTotalCap => exact h
-    | any | range _ _ _ | regCap _ _ | totalCap _ => trivial
+    | any | range _ _ _ | regCap _ _ | totalCap _ | baseCap _ _ | invBaseCap _ => trivial
+  | baseCap r₁ lo₁ =>
+    cases s₂ with
+    | baseCap r₂ lo₂ =>
+      dsimp only [ScalInfo.join]
+      by_cases hr : r₁ = r₂
+      · subst hr; simp only [beq_self_eq_true, ↓reduceIte]
+        cases t with
+        | bits n =>
+          by_cases hn : n = 64
+          · subst hn
+            rcases h with ⟨hr1, hlo, hhi, hf1, hf2⟩
+            exact ⟨hr1, Nat.le_trans (Nat.min_le_left _ _) hlo, hhi, hf1, hf2⟩
+          · unfold ScalRel; split <;> simp_all
+        | bool | float _ | pair _ _ => trivial
+      · simp [hr, ScalRel]
+    | any | range _ _ _ | regCap _ _ | totalCap _ | invTotalCap | invBaseCap _ => trivial
+  | invBaseCap r₁ =>
+    cases s₂ with
+    | invBaseCap r₂ =>
+      dsimp only [ScalInfo.join]
+      by_cases hr : r₁ = r₂
+      · subst hr; simp only [beq_self_eq_true, ↓reduceIte]; exact h
+      · simp [hr, ScalRel]
+    | any | range _ _ _ | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ => trivial
 
 theorem ScalRel.join_right {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂ : ScalInfo}
     {t : Ty} {v : Val t} (h : ScalRel cfg ρ₁ ρ₂ s₂ t v) :
@@ -748,7 +795,7 @@ theorem ScalRel.join_right {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂
         exact ⟨Nat.le_trans (Nat.min_le_right _ _) hlo,
           Nat.le_trans hhi (Nat.le_max_right _ _), dvd_join_right hlo hdvd⟩
       | bool | float _ | pair _ _ => trivial
-    | any | regCap _ _ | totalCap _ | invTotalCap => trivial
+    | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => trivial
   | regCap r₁ lo₁ =>
     cases s₂ with
     | regCap r₂ lo₂ =>
@@ -764,7 +811,7 @@ theorem ScalRel.join_right {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂
           · unfold ScalRel; split <;> simp_all
         | bool | float _ | pair _ _ => trivial
       · simp [hr, ScalRel]
-    | any | range _ _ _ | totalCap _ | invTotalCap => trivial
+    | any | range _ _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => trivial
   | totalCap lo₁ =>
     cases s₂ with
     | totalCap lo₂ =>
@@ -777,11 +824,35 @@ theorem ScalRel.join_right {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {s₁ s₂
           exact ⟨Nat.le_trans (Nat.min_le_right _ _) hlo, hhi, hf1, hf2⟩
         · unfold ScalRel; split <;> simp_all
       | bool | float _ | pair _ _ => trivial
-    | any | range _ _ _ | regCap _ _ | invTotalCap => trivial
+    | any | range _ _ _ | regCap _ _ | invTotalCap | baseCap _ _ | invBaseCap _ => trivial
   | invTotalCap =>
     cases s₂ with
     | invTotalCap => exact h
-    | any | range _ _ _ | regCap _ _ | totalCap _ => trivial
+    | any | range _ _ _ | regCap _ _ | totalCap _ | baseCap _ _ | invBaseCap _ => trivial
+  | baseCap r₁ lo₁ =>
+    cases s₂ with
+    | baseCap r₂ lo₂ =>
+      dsimp only [ScalInfo.join]
+      by_cases hr : r₁ = r₂
+      · subst hr; simp only [beq_self_eq_true, ↓reduceIte]
+        cases t with
+        | bits n =>
+          by_cases hn : n = 64
+          · subst hn
+            rcases h with ⟨hr1, hlo, hhi, hf1, hf2⟩
+            exact ⟨hr1, Nat.le_trans (Nat.min_le_right _ _) hlo, hhi, hf1, hf2⟩
+          · unfold ScalRel; split <;> simp_all
+        | bool | float _ | pair _ _ => trivial
+      · simp [hr, ScalRel]
+    | any | range _ _ _ | regCap _ _ | totalCap _ | invTotalCap | invBaseCap _ => trivial
+  | invBaseCap r₁ =>
+    cases s₂ with
+    | invBaseCap r₂ =>
+      dsimp only [ScalInfo.join]
+      by_cases hr : r₁ = r₂
+      · subst hr; simp only [beq_self_eq_true, ↓reduceIte]; exact h
+      · simp [hr, ScalRel]
+    | any | range _ _ _ | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ => trivial
 
 theorem PtrBndRel.join_left {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {r : RegionId}
     {pb₁ pb₂ : PtrBnd} {v₁ v₂ : BitVec 64} (h : PtrBndRel cfg ρ₁ ρ₂ r pb₁ v₁ v₂) :
@@ -876,7 +947,7 @@ theorem ValRel.join_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ 
             exact ⟨⟨hb.1, Or.inl ⟨h0, h0⟩⟩, hb⟩
           | succ _ => cases hjoin
         | succ _ => cases hjoin
-      | any | regCap _ _ | totalCap _ | invTotalCap => cases hjoin
+      | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases hjoin
     | optHdr r₂ o₂ =>
       cases s₁ with
       | range lo hi _ =>
@@ -892,7 +963,7 @@ theorem ValRel.join_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ 
             exact ⟨⟨hb.1, Or.inl ⟨h0, h0⟩⟩, hb⟩
           | succ _ => cases hjoin
         | succ _ => cases hjoin
-      | any | regCap _ _ | totalCap _ | invTotalCap => cases hjoin
+      | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases hjoin
     | optPtrOff r₂ =>
       cases hjoin
       have ht : t = i64 := valRel_bits64_of_nonScal rfl hb
@@ -1054,7 +1125,7 @@ theorem ValRel.join_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ 
             exact ⟨ha, ⟨ha.1, Or.inl ⟨h0, h0⟩⟩⟩
           | succ _ => cases hjoin
         | succ _ => cases hjoin
-      | any | regCap _ _ | totalCap _ | invTotalCap => cases hjoin
+      | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases hjoin
     | ptr r₂ pb₂ =>
       cases pb₂ with
       | unbnd => cases hjoin
@@ -1131,7 +1202,7 @@ theorem ValRel.join_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ k₂ 
             exact ⟨ha, ⟨ha.1, Or.inl ⟨h0, h0⟩⟩⟩
           | succ _ => cases hjoin
         | succ _ => cases hjoin
-      | any | regCap _ _ | totalCap _ | invTotalCap => cases hjoin
+      | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases hjoin
     | hdr r₂ lo₂ hi₂ _ =>
       dsimp only [RKind.join] at hjoin
       split at hjoin

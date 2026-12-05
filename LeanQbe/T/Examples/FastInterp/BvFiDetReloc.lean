@@ -603,7 +603,7 @@ public theorem bv_solve_bytes_reloc
       have hr10' : rOut = 10#64 := by rw [hd1] at hr10; exact hr10
       subst hr10'
       obtain ⟨_, htriv | ⟨kcap, dbs, hk3456, hk_sum, _, h2304_2312, h3456_k, hk_end,
-          hlen2376, hvals_eq⟩⟩ := h10_post rfl
+          hlen2376, _, hvals_eq⟩⟩ := h10_post rfl
       · exact absurd ((bv_take8_eq_iff_readU64LE (by omega)).mp htriv.1) hnot_mag
       · have hnot_tk : wO₁.take 8 ≠ Int.toBytes 8 bvTrivialSatMagic.toInt := fun h =>
           hnot_mag ((bv_take8_eq_iff_readU64LE (by omega)).mp h)

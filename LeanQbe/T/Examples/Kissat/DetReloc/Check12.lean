@@ -70,13 +70,14 @@ public theorem shard12_relocChecked :
 
 public theorem solve_bytes_seeded_relocCheckEntry :
     fnSolveBytesSeeded.relocCheckEntry kissatRelocCfg kissatEntryTbl.lookup .empty
-      (mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.totalCap 0), kScal, kScal]
+      (mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal, kScal]
         [kScal]) = true := by
   t_kernel_rfl
 
 public theorem solve_bytes_relocCheckEntry :
     fnSolveBytes.relocCheckEntry kissatRelocCfg kissatEntryTbl.lookup .empty
-      (mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.totalCap 0), kScal] [kScal]) = true := by
+      (mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal]
+        [kScal]) = true := by
   t_kernel_rfl
 
 end LeanQbe.T.Examples.Kissat.DetReloc

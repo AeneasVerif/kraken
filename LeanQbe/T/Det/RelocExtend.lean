@@ -54,7 +54,7 @@ theorem RKind.le_extendRegions {cfg : RelocCfg} {extra : List RegionSpec} {t : T
             exact ⟨h.1, extend_numRegions_lt h.2⟩
           | succ _ => cases h
         | succ _ => cases h
-      | any | regCap _ _ | totalCap _ | invTotalCap => cases h
+      | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases h
     | optHdr r₂ o₂ =>
       cases s₁ with
       | range lo hi _ =>
@@ -66,7 +66,7 @@ theorem RKind.le_extendRegions {cfg : RelocCfg} {extra : List RegionSpec} {t : T
             exact ⟨h.1, extend_numRegions_lt h.2⟩
           | succ _ => cases h
         | succ _ => cases h
-      | any | regCap _ _ | totalCap _ | invTotalCap => cases h
+      | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases h
     | optPtrOff r₂ =>
       simp only [RKind.le, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
       exact ⟨h.1, extend_numRegions_lt h.2⟩
@@ -166,7 +166,11 @@ private theorem isWrapPair_extendRegions {cfg : RelocCfg} {extra : List RegionSp
   · simp only [decide_eq_true_eq] at h ⊢; exact extend_numRegions_lt h
   · simp only [Bool.and_eq_true, decide_eq_true_eq] at h ⊢
     exact ⟨extend_numRegions_lt h.1, h.2⟩
+  · simp only [Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+    exact ⟨extend_numRegions_lt h.1, h.2⟩
   · simp only [decide_eq_true_eq] at h ⊢; exact extend_numRegions_lt h
+  · simp only [Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+    exact ⟨extend_numRegions_lt h.1, h.2⟩
   · cases h
 
 private theorem wrapPair_not_nonWrap {cfg cfg' : RelocCfg} {o : CmpOp}
@@ -189,18 +193,22 @@ private theorem wrapPair_not_nonWrap {cfg cfg' : RelocCfg} {o : CmpOp}
     split at hw1
     · cases o <;> simp [checkCmpBitsEqNe, boundedPtrRegion?, ptrRegion?] at h
     · cases o <;> simp [checkCmpBitsEqNe, boundedPtrRegion?, ptrRegion?] at h
+    · cases o <;> simp [checkCmpBitsEqNe, boundedPtrRegion?, ptrRegion?] at h
     · next _ lo hi _ =>
       cases lo <;> cases hi <;>
         cases o <;> simp [checkCmpBitsEqNe, boundedPtrRegion?, ptrRegion?] at h
+    · cases o <;> simp [checkCmpBitsEqNe, boundedPtrRegion?, ptrRegion?] at h
     · cases o <;> simp [checkCmpBitsEqNe, boundedPtrRegion?, ptrRegion?] at h
     · cases hw1
   · unfold isWrapPair at hw2
     split at hw2
     · cases o <;> simp [checkCmpBitsEqNe, boundedPtrRegion?, ptrRegion?] at h
     · cases o <;> simp [checkCmpBitsEqNe, boundedPtrRegion?, ptrRegion?] at h
+    · cases o <;> simp [checkCmpBitsEqNe, boundedPtrRegion?, ptrRegion?] at h
     · next _ lo hi _ =>
       cases lo <;> cases hi <;>
         cases o <;> simp [checkCmpBitsEqNe, boundedPtrRegion?, ptrRegion?] at h
+    · cases o <;> simp [checkCmpBitsEqNe, boundedPtrRegion?, ptrRegion?] at h
     · cases o <;> simp [checkCmpBitsEqNe, boundedPtrRegion?, ptrRegion?] at h
     · cases hw2
 
@@ -310,7 +318,8 @@ private theorem checkOpCode_extendRegions {cfg : RelocCfg} {extra : List RegionS
                     rcases h with ⟨k, hk, rfl⟩
                     exact ⟨k, checkAndPtrMask_extendRegions (extra := extra) hk, rfl⟩
                   · cases h
-                | any | regCap _ _ | totalCap _ | invTotalCap => cases h
+                | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
+                  cases h
           | ptr r bnd | hdr r bnd _ _ | optPtr r bnd | optHdr r bnd | optPtrOff r | wrapLimit r =>
             all_goals
               cases kb with
@@ -325,7 +334,8 @@ private theorem checkOpCode_extendRegions {cfg : RelocCfg} {extra : List RegionS
                     rcases h with ⟨k, hk, rfl⟩
                     exact ⟨k, checkAndPtrMask_extendRegions (extra := extra) hk, rfl⟩
                   · cases h
-                | any | regCap _ _ | totalCap _ | invTotalCap => cases h
+                | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
+                  cases h
               | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
                 cases h
     | bool | float _ | pair _ _ => exact h

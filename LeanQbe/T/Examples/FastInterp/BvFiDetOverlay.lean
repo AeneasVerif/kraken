@@ -508,7 +508,7 @@ private theorem kissat_solve_bytes_ne0_implies_init_ne0
     Prod.ext hiw0 rfl
   change interpFn kissatModule f_iw fnInitWorkspace _ _ = .ok _ _ at hiw_run
   rw [hiw_res] at hiw_run
-  rw [solveBytes_iw0_eq hbuf hw3456 hfl_ne hiw_run] at hne0
+  rw [solveBytes_iw0_eq (DetBuffersOk.toFit hbuf) hw3456 hfl_ne hiw_run] at hne0
   exact hne0 rfl
 
 private theorem kissat_solve_bytes_sat_vals_ge_3456
@@ -526,7 +526,7 @@ private theorem kissat_solve_bytes_sat_vals_ge_3456
         ((cnfBytes.At inPtr).union (wInit.At workPtr))).2) :
     3456 ≤ (readU64LE wOut 2368 - workPtr).toNat := by
   let ρ := placementOfBuffers inPtr workPtr cnfBytes.length wInit.length
-  have hV := placementOfBuffers_valid hbuf hdj hw3456
+  have hV := placementOfBuffers_valid (DetBuffersOk.toFit hbuf) hdj hw3456
   have hInCnf : InRIn ρ inPtr cnfBytes.length :=
     ⟨Nat.le_refl _, by change inPtr.toNat + cnfBytes.length ≤ inPtr.toNat + cnfBytes.length; omega⟩
   have hm_sep := solveBytesSpec_mem rfl hbuf.in_fit hbuf.work_fit hdj
@@ -834,6 +834,7 @@ public theorem kbPlanLinked_kissatOverlay
     kbPlanLinked_kissatOverlay_strong hw_ne₁ hw_ne₂ halign₁ halign₂ hw_fit₁ hw_fit₂ hw56
       dstart₁ dstart₂ dlen kcap dbs kwork₁ kwork₂ m₁_k m₂_k h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11
   exact ⟨f1, f2, rK, kwO1, kwO2, m1f, m2f, hsig, hr1, hr2, hl1, hl2, hm1f, hm2f, hlt, fun hr =>
-    let ⟨a, b, c, d, e, _⟩ := h10k hr; ⟨a, b, c, d, e⟩⟩
+    let ⟨a, b, c, d, e, f⟩ := h10k hr
+    ⟨a, b, c, d, by rw [loadWord64LE_eq_readU64LE d]; exact f, e⟩⟩
 
 end LeanQbe.T.Examples.FastInterp

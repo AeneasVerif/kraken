@@ -297,7 +297,7 @@ public theorem solveBytesSpec_mem {inPtr workPtr : BitVec 64}
 
 private theorem solveBytesSpec_canon {inPtr workPtr : BitVec 64}
     {cnfBytes wInit : List UInt8}
-    (hbuf : DetBuffersOk inPtr workPtr cnfBytes.length wInit.length)
+    (hbuf : DetBuffersFit inPtr workPtr cnfBytes.length wInit.length)
     (hdj : DisjointBytes inPtr cnfBytes.length workPtr wInit.length) :
     (bytes inPtr cnfBytes ⋆ region workPtr wInit.length ⋆ emp)
       ((cnfBytes.At inPtr).union
@@ -326,7 +326,7 @@ private theorem solveBytes_canon_core
       (fun _ m' => (bytes inPtr₂ cnfBytes ⋆ region workPtr₂ wlen₂ ⋆ emp) m')
       (fun _ _ _ _ => False))
     (hargs : TupValRel kissatRelocCfg ρ₁ ρ₂
-      [kInBase, .scal (.regCap 0 0), kWork, .scal (.totalCap 0), kScal]
+      [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal]
       [i64, i64, i64, i64, i64]
       (inPtr₁, BitVec.ofNat 64 cnfBytes.length, workPtr₁, BitVec.ofNat 64 wlen₁, fuel, ())
       (inPtr₂, BitVec.ofNat 64 cnfBytes.length, workPtr₂, BitVec.ofNat 64 wlen₂, fuel, ()))
@@ -359,9 +359,9 @@ private theorem solveBytes_canon_core
 public theorem kissat_solve_bytes_reloc_canon
     {inPtr₁ workPtr₁ inPtr₂ workPtr₂ fuel : BitVec 64}
     {cnfBytes wInit₁ wInit₂ : List UInt8}
-    (hbuf₁ : DetBuffersOk inPtr₁ workPtr₁ cnfBytes.length wInit₁.length)
+    (hbuf₁ : DetBuffersFit inPtr₁ workPtr₁ cnfBytes.length wInit₁.length)
     (hdj₁ : DisjointBytes inPtr₁ cnfBytes.length workPtr₁ wInit₁.length)
-    (hbuf₂ : DetBuffersOk inPtr₂ workPtr₂ cnfBytes.length wInit₂.length)
+    (hbuf₂ : DetBuffersFit inPtr₂ workPtr₂ cnfBytes.length wInit₂.length)
     (hdj₂ : DisjointBytes inPtr₂ cnfBytes.length workPtr₂ wInit₂.length)
     (hw3456 : 3456 ≤ wInit₁.length) (hw_len : wInit₁.length = wInit₂.length)
     (hscal_in : kissatScalarBytesEq wInit₁ wInit₂) :
@@ -427,15 +427,15 @@ public theorem kissat_solve_bytes_reloc_canon
         fun _ _ _ _ hm' => hm'⟩
   have hρ₂ : placementOfBuffers inPtr₂ workPtr₂ cnfBytes.length wInit₁.length = ρ₂ := by
     dsimp only [ρ₂]; rw [hw_len]
-  have htc : ScalRel kissatRelocCfg ρ₁ ρ₂ (.totalCap 0) i64 (BitVec.ofNat 64 wInit₁.length) := by
-    have hbuf₂' : DetBuffersOk inPtr₂ workPtr₂ cnfBytes.length wInit₁.length := hw_len ▸ hbuf₂
-    have h0 := placementOfBuffers_scalRel_totalCap hbuf₁ hbuf₂' hw3456
+  have htc : ScalRel kissatRelocCfg ρ₁ ρ₂ (.baseCap 1 0) i64 (BitVec.ofNat 64 wInit₁.length) := by
+    have hbuf₂' : DetBuffersFit inPtr₂ workPtr₂ cnfBytes.length wInit₁.length := hw_len ▸ hbuf₂
+    have h0 := placementOfBuffers_scalRel_baseCap1 hbuf₁ hbuf₂' hw3456
     rwa [hρ₂] at h0
   have hrc : ScalRel kissatRelocCfg ρ₁ ρ₂ (.regCap 0 0) i64 (BitVec.ofNat 64 cnfBytes.length) := by
     have h0 := placementOfBuffers_scalRel_regCap (inPtr₂ := inPtr₂) (workPtr₂ := workPtr₂) hbuf₁
     rwa [hρ₂] at h0
   have hargs : TupValRel kissatRelocCfg ρ₁ ρ₂
-      [kInBase, .scal (.regCap 0 0), kWork, .scal (.totalCap 0), kScal]
+      [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal]
       [i64, i64, i64, i64, i64]
       (inPtr₁, BitVec.ofNat 64 cnfBytes.length, workPtr₁, BitVec.ofNat 64 wInit₁.length, fuel, ())
       (inPtr₂, BitVec.ofNat 64 cnfBytes.length, workPtr₂,
@@ -457,7 +457,7 @@ public theorem kissat_solve_bytes_reloc_canon
     rw [sep_comm]; exact hm1_w
   have hm2_b : (bytes inPtr₂ cnfBytes ⋆ bytes workPtr₂ wOut₂) res₂.2 := by
     rw [sep_comm]; exact hm2_w
-  have hbuf₂' : DetBuffersOk inPtr₂ workPtr₂ cnfBytes.length wInit₁.length := hw_len ▸ hbuf₂
+  have hbuf₂' : DetBuffersFit inPtr₂ workPtr₂ cnfBytes.length wInit₁.length := hw_len ▸ hbuf₂
   have hm'_rel' : MemRel kissatRelocCfg ρ₁
       (placementOfBuffers inPtr₂ workPtr₂ cnfBytes.length wInit₁.length) res₁.2 res₂.2 :=
     hρ₂.symm ▸ hm'_rel

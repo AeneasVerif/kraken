@@ -605,7 +605,7 @@ private theorem store_fieldRanges_same_scal {cfg : RelocCfg} {ρ₁ ρ₂ : Plac
               subst hbs
               rw [nat_ofBytes_toBytes_bits]
               omega
-            | any | regCap _ _ | totalCap _ | invTotalCap => cases hcs
+            | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases hcs
           | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases hcs
         | bool | float _ | pair _ _ => cases hcs
       · cases hcs

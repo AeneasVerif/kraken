@@ -204,7 +204,7 @@ public theorem kissat_solve_bytes_fuel0_eq
 public theorem solveBytes_iw0_eq
     {cnfPtr workPtr fuel : BitVec 64} {cnfBytes : List UInt8} {wlen : Nat}
     {m m_iw : Mem 64}
-    (hbuf : DetBuffersOk cnfPtr workPtr cnfBytes.length wlen)
+    (hbuf : DetBuffersFit cnfPtr workPtr cnfBytes.length wlen)
     (hw3456 : 3456 ≤ wlen) (hf_ne : fuel ≠ 0#64)
     {f_iw : Nat}
     (hiw : interpFn kissatModule f_iw fnInitWorkspace
@@ -280,7 +280,7 @@ public theorem solveBytes_iw0_eq
 public theorem solveBytes_eq_of_iw_eq
     {cnfPtr workPtr fuel : BitVec 64} {cnfBytes : List UInt8} {wlen : Nat}
     {m₁ m₂ : Mem 64}
-    (hbuf : DetBuffersOk cnfPtr workPtr cnfBytes.length wlen)
+    (hbuf : DetBuffersFit cnfPtr workPtr cnfBytes.length wlen)
     (hw3456 : 3456 ≤ wlen) (hf_ne : fuel ≠ 0#64)
     {f_sb : Nat} {res₂ : Tup Val [i64]} {m₂' : Mem 64}
     (hsb₂ : interpFn kissatModule f_sb fnSolveBytes
@@ -514,7 +514,7 @@ bytes agreeing on `[2304, wlen)`, and whenever `fuel ≠ 0#64` and `kissat_init_
 (in particular `r = 10#64` or `r = 20#64`), produces **bit-for-bit identical** post-memories! -/
 public theorem kissat_solve_bytes_ext0_same_placement
     {inPtr workPtr fuel : BitVec 64} {cnfBytes wInit₁ wInit₂ : List UInt8}
-    (hbuf : DetBuffersOk inPtr workPtr cnfBytes.length wInit₁.length)
+    (hbuf : DetBuffersFit inPtr workPtr cnfBytes.length wInit₁.length)
     (hdj : DisjointBytes inPtr cnfBytes.length workPtr wInit₁.length)
     (hw3456 : 3456 ≤ wInit₁.length) (hw_len : wInit₁.length = wInit₂.length)
     (htail : ∀ off, 2304 ≤ off → off < wInit₁.length → wInit₁[off]? = wInit₂[off]?) :

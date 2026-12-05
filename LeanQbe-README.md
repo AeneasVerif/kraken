@@ -547,13 +547,13 @@ scripts/build_bounded.sh -j 2 -m 18G -t 600 -- leanqbe leanqbe-arm64
 timeout 3600 bash scripts/check.sh
 ```
 
-### Auditor Entrypoint Map (`LeanQbe/Claims/`, <!-- count:claims_modules -->45<!-- /count --> Modules)
+### Auditor Entrypoint Map (`LeanQbe/Claims/`, <!-- count:claims_modules -->48<!-- /count --> Modules)
 
 Every module below is `≤ 400` lines, restates its TCB definitions in `section KeyDefinitions`, and
 enforces `≤ std3` inline via `#guard_msgs in #print axioms`. All
-<!-- count:claims_modules -->45<!-- /count --> `LeanQbe/Claims/` modules are indexed directly in
+<!-- count:claims_modules -->48<!-- /count --> `LeanQbe/Claims/` modules are indexed directly in
 [docs/claims_manifest.json](docs/claims_manifest.json) (alongside `MainLink`, `LeanLCNF.Sem.E2E`,
-`LcnfC0E2ECertX64`, `2` `T/` dev summaries, and `5` `LeanQbeTest/T/` audit modules across `106`
+`LcnfC0E2ECertX64`, `2` `T/` dev summaries, and `5` `LeanQbeTest/T/` audit modules across `111`
 claim entries):
 
 | Scope | Hub | Claim Modules |
@@ -561,6 +561,7 @@ claim entries):
 | **Arch-Free Core (`11`)** | [LeanQbeClaimsCore.lean](LeanQbeClaimsCore.lean) | [MachineModel](LeanQbe/Claims/Core/MachineModel.lean), [Dimacs](LeanQbe/Claims/Core/Dimacs.lean), [Bitblast](LeanQbe/Claims/Core/Bitblast.lean), [Arisca](LeanQbe/Claims/Core/Arisca.lean), [Compiler](LeanQbe/Claims/Core/Compiler.lean), [WasmSfi](LeanQbe/Claims/Core/WasmSfi.lean), [Cec](LeanQbe/Claims/Core/Cec.lean), [CecFrontDoor](LeanQbe/Claims/Core/CecFrontDoor.lean), [CecHybrid](LeanQbe/Claims/Core/CecHybrid.lean), [VibesatGf2](LeanQbe/Claims/Core/VibesatGf2.lean), [Lcnf](LeanQbe/Claims/Core/Lcnf.lean) |
 | **SysV x86-64 (`17`)** | [LeanQbeClaimsX64.lean](LeanQbeClaimsX64.lean) | [Machine](LeanQbe/Claims/X64/Machine.lean), [Compiler](LeanQbe/Claims/X64/Compiler.lean), [AsmV2](LeanQbe/Claims/X64/AsmV2.lean), [ByteSem](LeanQbe/Claims/X64/ByteSem.lean), [KissatFidelity](LeanQbe/Claims/X64/KissatFidelity.lean), [KissatPlain](LeanQbe/Claims/X64/KissatPlain.lean), [Bitblast](LeanQbe/Claims/X64/Bitblast.lean), [BitblastKb](LeanQbe/Claims/X64/BitblastKb.lean), [Arisca](LeanQbe/Claims/X64/Arisca.lean), [Lrat](LeanQbe/Claims/X64/Lrat.lean), [Cec](LeanQbe/Claims/X64/Cec.lean), [CecFrontDoor](LeanQbe/Claims/X64/CecFrontDoor.lean), [CecHybrid](LeanQbe/Claims/X64/CecHybrid.lean), [WasmSfi](LeanQbe/Claims/X64/WasmSfi.lean), [Vibesat](LeanQbe/Claims/X64/Vibesat.lean), [LcnfRuntime](LeanQbe/Claims/X64/LcnfRuntime.lean), [Kernels](LeanQbe/Claims/X64/Kernels.lean) |
 | **AAPCS64 Arm64 (`17`)** | [LeanQbeClaimsArm64.lean](LeanQbeClaimsArm64.lean) | [Machine](LeanQbe/Claims/Arm64/Machine.lean), [Compiler](LeanQbe/Claims/Arm64/Compiler.lean), [AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean), [ByteSem](LeanQbe/Claims/Arm64/ByteSem.lean), [KissatFidelity](LeanQbe/Claims/Arm64/KissatFidelity.lean), [KissatPlain](LeanQbe/Claims/Arm64/KissatPlain.lean), [Bitblast](LeanQbe/Claims/Arm64/Bitblast.lean), [BitblastKb](LeanQbe/Claims/Arm64/BitblastKb.lean), [Arisca](LeanQbe/Claims/Arm64/Arisca.lean), [Lrat](LeanQbe/Claims/Arm64/Lrat.lean), [Cec](LeanQbe/Claims/Arm64/Cec.lean), [CecFrontDoor](LeanQbe/Claims/Arm64/CecFrontDoor.lean), [CecHybrid](LeanQbe/Claims/Arm64/CecHybrid.lean), [WasmSfi](LeanQbe/Claims/Arm64/WasmSfi.lean), [Vibesat](LeanQbe/Claims/Arm64/Vibesat.lean), [LcnfRuntime](LeanQbe/Claims/Arm64/LcnfRuntime.lean), [Kernels](LeanQbe/Claims/Arm64/Kernels.lean) |
+| **Determinism (`3`, Core+X64+Arm64)** | [Core](LeanQbeClaimsCore.lean), [X64](LeanQbeClaimsX64.lean), [Arm64](LeanQbeClaimsArm64.lean) | [Core/Determinism](LeanQbe/Claims/Core/Determinism.lean), [X64/Determinism](LeanQbe/Claims/X64/Determinism.lean), [Arm64/Determinism](LeanQbe/Claims/Arm64/Determinism.lean) |
 
 ---
 

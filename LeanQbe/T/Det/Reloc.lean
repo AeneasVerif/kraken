@@ -127,6 +127,12 @@ inductive ScalInfo where
   | totalCap (lo : Nat := 0)
   /-- Unsigned `i64` complement `~0 - x` of a `totalCap` value (for `work_base > ~0 - avail`). -/
   | invTotalCap
+  /-- Unsigned `i64` capacity in `[lo, totalRegionSize cfg ρ]` fitting safely against region `r`
+  in both placements (for wrap guards such as `work_cap > ~0 - work_ptr` without constraining
+  other regions' upper address space). -/
+  | baseCap (r : RegionId) (lo : Nat := 0)
+  /-- Unsigned `i64` complement `~0 - x` of a `baseCap r` value. -/
+  | invBaseCap (r : RegionId)
   deriving DecidableEq, Repr, Inhabited
 
 /-- Boundedness level for a pointer into region `r`. -/
@@ -174,6 +180,8 @@ def ScalInfo.le : ScalInfo → ScalInfo → Bool
   | .regCap r₁ lo₁, .regCap r₂ lo₂ => r₁ == r₂ && lo₂ ≤ lo₁
   | .totalCap lo₁, .totalCap lo₂ => lo₂ ≤ lo₁
   | .invTotalCap, .invTotalCap => true
+  | .baseCap r₁ lo₁, .baseCap r₂ lo₂ => r₁ == r₂ && lo₂ ≤ lo₁
+  | .invBaseCap r₁, .invBaseCap r₂ => r₁ == r₂
   | _, _ => false
 
 /-- Decidable subtyping on `PtrBnd`. -/
@@ -227,6 +235,8 @@ def ScalInfo.join : ScalInfo → ScalInfo → ScalInfo
   | .regCap r₁ lo₁, .regCap r₂ lo₂ => if r₁ == r₂ then .regCap r₁ (min lo₁ lo₂) else .any
   | .totalCap lo₁, .totalCap lo₂ => .totalCap (min lo₁ lo₂)
   | .invTotalCap, .invTotalCap => .invTotalCap
+  | .baseCap r₁ lo₁, .baseCap r₂ lo₂ => if r₁ == r₂ then .baseCap r₁ (min lo₁ lo₂) else .any
+  | .invBaseCap r₁, .invBaseCap r₂ => if r₁ == r₂ then .invBaseCap r₁ else .any
   | _, _ => .any
 
 /-- Sound upper bound (join) on `PtrBnd`. -/
@@ -390,6 +400,17 @@ def ScalRel (cfg : RelocCfg) (ρ₁ ρ₂ : Placement) : ScalInfo → (t : Ty) �
         (∀ r < cfg.numRegions, (ρ₁.base r).toNat + x + 1 < 2 ^ 64) ∧
         (∀ r < cfg.numRegions, (ρ₂.base r).toNat + x + 1 < 2 ^ 64)
   | .invTotalCap, _, _ => True
+  | .baseCap r lo, .bits 64, v =>
+      r < cfg.numRegions ∧ lo ≤ v.toNat ∧ v.toNat ≤ totalRegionSize cfg ρ₁ ∧
+      (ρ₁.base r).toNat + v.toNat + 1 < 2 ^ 64 ∧
+      (ρ₂.base r).toNat + v.toNat + 1 < 2 ^ 64
+  | .baseCap _ _, _, _ => True
+  | .invBaseCap r, .bits 64, v =>
+      r < cfg.numRegions ∧
+      ∃ x : Nat, x ≤ totalRegionSize cfg ρ₁ ∧ v.toNat = 2 ^ 64 - 1 - x ∧
+        (ρ₁.base r).toNat + x + 1 < 2 ^ 64 ∧
+        (ρ₂.base r).toNat + x + 1 < 2 ^ 64
+  | .invBaseCap _, _, _ => True
 
 /-- Boundedness invariant for a pointer into region `r`. -/
 def PtrBndRel (cfg : RelocCfg) (ρ₁ ρ₂ : Placement) (r : RegionId) :

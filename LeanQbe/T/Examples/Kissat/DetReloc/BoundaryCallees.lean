@@ -69,7 +69,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Full
 
 @[expose] public def tblSolveBytesSeeded : SigTable :=
   ("kissat_init_workspace",
-    mkSig [kInPtr, kInPtr, kWork, .scal (.totalCap 0), kScal] [.optHdr 1 2304]) ::
+    mkSig [kInPtr, kInPtr, kWork, .scal (.baseCap 1 0), kScal] [.optHdr 1 2304]) ::
   ("kissat_parse_dimacs_body", mkSig [kHdr, kInPtr] [kScal]) ::
   ("kissat_preprocess", hdrScalSig 1 1) ::
   ("kissat_search", hdrScalSig 1 1) ::
@@ -79,12 +79,12 @@ open LeanQbe.T.Examples.Kissat.Proofs.Full
 
 @[expose] public def tblSolveBytes : SigTable :=
   ("kissat_solve_bytes_seeded",
-    mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.totalCap 0), kScal, kScal] [kScal]) ::
+    mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal, kScal] [kScal]) ::
     tblSolveBytesSeeded
 
 @[expose] public def kissatBoundaryTbl : SigTable :=
   ("kissat_solve_bytes",
-    mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.totalCap 0), kScal] [kScal]) ::
+    mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal] [kScal]) ::
     tblSolveBytes
 
 public theorem bnd_init_state_impl_chk :
@@ -99,18 +99,18 @@ public theorem bnd_init_state_chk :
 
 public theorem bnd_init_workspace_chk :
     fnInitWorkspace.relocCheckEntry kissatRelocCfg tblInitWorkspace.lookup .empty
-      (mkSig [kInPtr, kInPtr, kWork, .scal (.totalCap 0), kScal] [.optHdr 1 2304]) = true := by
+      (mkSig [kInPtr, kInPtr, kWork, .scal (.baseCap 1 0), kScal] [.optHdr 1 2304]) = true := by
   t_kernel_rfl
 
 public theorem bnd_solve_bytes_seeded_chk :
     fnSolveBytesSeeded.relocCheckEntry kissatRelocCfg tblSolveBytesSeeded.lookup .empty
-      (mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.totalCap 0), kScal, kScal]
+      (mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal, kScal]
         [kScal]) = true := by
   t_kernel_rfl
 
 public theorem bnd_solve_bytes_chk :
     fnSolveBytes.relocCheckEntry kissatRelocCfg tblSolveBytes.lookup .empty
-      (mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.totalCap 0), kScal] [kScal]) =
+      (mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal] [kScal]) =
       true := by
   t_kernel_rfl
 

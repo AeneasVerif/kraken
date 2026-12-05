@@ -17,6 +17,7 @@ public import LeanQbe.Claims.X64.Arisca
 public import LeanQbe.Claims.X64.LcnfRuntime
 public import LeanQbe.Claims.X64.Kernels
 public import LeanQbe.Claims.X64.Vibesat
+public import LeanQbe.Claims.X64.Determinism
 
 set_option autoImplicit false
 

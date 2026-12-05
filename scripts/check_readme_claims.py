@@ -685,7 +685,8 @@ def check_manifest_claims(
                 continue
 
             if layout == "arbitrary_host":
-                if not _has_host_quantifier(decl["params"]):
+                if not (_has_host_quantifier(decl["params"]) or
+                        _has_host_quantifier(decl["return_type"])):
                     errors.append(
                         f"claim '{cid}' ({rel_file}:{decl['lineno']}): '{thm}' is marked "
                         f"layout='arbitrary_host' but does not quantify over a Host binder"

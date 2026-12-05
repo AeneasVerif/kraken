@@ -122,7 +122,7 @@ public theorem init_state_relocCheckEntry :
 
 public theorem init_workspace_relocCheckEntry :
     fnInitWorkspace.relocCheckEntry kissatRelocCfg kissatEntryTbl.lookup .empty
-      (mkSig [kInPtr, kInPtr, kWork, .scal (.totalCap 0), kScal] [.optHdr 1 2304]) = true := by
+      (mkSig [kInPtr, kInPtr, kWork, .scal (.baseCap 1 0), kScal] [.optHdr 1 2304]) = true := by
   t_kernel_rfl
 
 end LeanQbe.T.Examples.Kissat.DetReloc

@@ -103,6 +103,7 @@ and the relative `vals` pointer offset `loadWord64LE kworkOut_i 2368 - workPtr_i
         (∀ off, 2304 ≤ off → off < 2312 → kworkOut₁[off]? = kworkOut₂[off]?) ∧
         (∀ off, 3456 ≤ off → off < kcap.toNat → kworkOut₁[off]? = kworkOut₂[off]?) ∧
         kworkOut₁.length ≥ 2376 ∧
+        3456 ≤ (loadWord64LE kworkOut₁ 2368 - workPtr₁).toNat ∧
         loadWord64LE kworkOut₁ 2368 - workPtr₁ = loadWord64LE kworkOut₂ 2368 - workPtr₂)
 
 /-- Joint post-state invariant established by `bv_solve_bytes_reloc_of_overlay` across two
@@ -127,6 +128,7 @@ relocated valid buffer placements `(progPtr₁, workPtr₁)` and `(progPtr₂, w
          (∀ off, 3456 ≤ off → off < kcap → workOut₁[off]? = workOut₂[off]?) ∧
          (∀ off, kcap ≤ off → off < workInit.length → workOut₁[off]? = workOut₂[off]?) ∧
          workOut₁.length ≥ 2376 ∧
+         3456 ≤ (loadWord64LE workOut₁ 2368 - workPtr₁).toNat ∧
          loadWord64LE workOut₁ 2368 - workPtr₁ = loadWord64LE workOut₂ 2368 - workPtr₂))
 
 end

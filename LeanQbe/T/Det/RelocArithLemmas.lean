@@ -167,7 +167,20 @@ theorem checkSubBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                           unfold u64MaxNat at hlo_u hhi_u; omega
                         exact ⟨b₁.toNat, htot, hsub, hf1, hf2⟩
                       · trivial
-                    | any | regCap _ _ | invTotalCap => trivial
+                    | baseCap r _ =>
+                      dsimp only; split
+                      · next hcond =>
+                        simp only [Bool.and_eq_true, beq_iff_eq] at hcond
+                        rcases hcond with ⟨⟨rfl, hlo_u⟩, hhi_u⟩
+                        rcases hsa with ⟨hlo1, hhi1, _⟩; rcases hsb with ⟨hr, _, htot, hf1, hf2⟩
+                        have hsub : (a₁ - b₁).toNat = 2 ^ 64 - 1 - b₁.toNat := by
+                          have hb_le : b₁.toNat ≤ a₁.toNat := by
+                            have := b₁.isLt; unfold u64MaxNat at hlo_u hhi_u; omega
+                          rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hb_le)]
+                          unfold u64MaxNat at hlo_u hhi_u; omega
+                        exact ⟨hr, b₁.toNat, htot, hsub, hf1, hf2⟩
+                      · trivial
+                    | any | regCap _ _ | invTotalCap | invBaseCap _ => trivial
                   | regCap r lo =>
                     cases sb with
                     | range _ hi₂ _ =>
@@ -180,7 +193,8 @@ theorem checkSubBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                           BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega))
                         exact ⟨hr, by omega, by omega⟩
                       · trivial
-                    | any | regCap _ _ | totalCap _ | invTotalCap => trivial
+                    | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
+                      trivial
                   | totalCap lo =>
                     cases sb with
                     | range _ hi₂ _ =>
@@ -195,8 +209,23 @@ theorem checkSubBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                         · have := hf1 r hr; omega
                         · have := hf2 r hr; omega
                       · trivial
-                    | any | regCap _ _ | totalCap _ | invTotalCap => trivial
-                  | any | invTotalCap => trivial
+                    | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
+                      trivial
+                  | baseCap r lo =>
+                    cases sb with
+                    | range _ hi₂ _ =>
+                      dsimp only; split
+                      · next hcond =>
+                        simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hcond
+                        rcases hcond with ⟨rfl, hle⟩
+                        rcases hsa with ⟨hr, hlo, htot, hf1, hf2⟩; rcases hsb with ⟨_, hhi2, _⟩
+                        have hsub : (a₁ - b₁).toNat = a₁.toNat - b₁.toNat :=
+                          BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega))
+                        refine ⟨hr, by omega, by omega, ?_, ?_⟩ <;> omega
+                      · trivial
+                    | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
+                      trivial
+                  | any | invTotalCap | invBaseCap _ => trivial
                 | hdr r lo hi st =>
                   cases sa with
                   | range lo_a hi_a _ =>
@@ -226,7 +255,7 @@ theorem checkSubBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                         | succ _ => simp only [ptrRegion?] at hchk; split at hchk <;> cases hchk
                       | succ _ => simp only [ptrRegion?] at hchk; split at hchk <;> cases hchk
                     | succ _ => simp only [ptrRegion?] at hchk; split at hchk <;> cases hchk
-                  | any | regCap _ _ | totalCap _ | invTotalCap =>
+                  | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
                     simp only [ptrRegion?] at hchk; split at hchk <;> cases hchk
                 | ptr _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
                   simp only [ptrRegion?] at hchk; split at hchk <;> cases hchk
@@ -258,7 +287,7 @@ theorem checkSubBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                         rw [← bv64_shift_add (ρ₁.base r) (ρ₂.base r) (BitVec.ofNat 64 off)]
                         simp only [Placement.delta, BitVec.sub_eq_add_neg]; ac_rfl
                     · cases hchk
-                  | any | regCap _ _ | totalCap _ | invTotalCap =>
+                  | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
                     simp only at hchk
                     split at hchk
                     · next hcond =>
@@ -325,7 +354,7 @@ theorem checkSubBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                           rw [← bv64_shift_add (ρ₁.base r) (ρ₂.base r) (BitVec.ofNat 64 off)]
                           simp only [Placement.delta, BitVec.sub_eq_add_neg]; ac_rfl
                       · cases hchk
-                    | any | regCap _ _ | totalCap _ | invTotalCap =>
+                    | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
                       simp only at hchk
                       split at hchk
                       · next hcond =>
@@ -553,8 +582,10 @@ theorem checkAddBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                           (Nat.dvd_trans (Nat.gcd_dvd_left _ _) hd1)
                           (Nat.dvd_trans (Nat.gcd_dvd_right _ _) hd2)
                       · trivial
-                    | any | regCap _ _ | totalCap _ | invTotalCap => trivial
-                  | any | regCap _ _ | totalCap _ | invTotalCap => trivial
+                    | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _
+                      | invBaseCap _ => trivial
+                  | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _
+                    | invBaseCap _ => trivial
                 | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
                   exact hptr (.scal sa) _ hva hvb hchk
               | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
@@ -648,7 +679,14 @@ theorem checkAndBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                         · have := hf1 r hr; omega
                         · have := hf2 r hr; omega
                       · trivial
-                    | any | invTotalCap =>
+                    | baseCap r _ =>
+                      dsimp only; split
+                      · next hn64 =>
+                        simp only [beq_iff_eq] at hn64; subst hn64
+                        rcases hsb with ⟨hr, _, htot, hf1, hf2⟩
+                        refine ⟨hr, Nat.zero_le _, Nat.le_trans hle_r htot, by omega, by omega⟩
+                      · trivial
+                    | any | invTotalCap | invBaseCap _ =>
                       dsimp only [ScalRel] at hsa ⊢
                       exact ⟨Nat.zero_le _, by omega, Nat.one_dvd _⟩
                   | regCap r _ =>
@@ -667,7 +705,7 @@ theorem checkAndBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                         dsimp only [ScalRel] at hsb ⊢
                         exact ⟨hsb.1, Nat.zero_le _, Nat.le_trans hle_r hsb.2.2⟩
                       · trivial
-                    | any | range _ _ _ | totalCap _ | invTotalCap =>
+                    | any | range _ _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
                       dsimp only; split
                       · next hn64 =>
                         simp only [beq_iff_eq] at hn64; subst hn64
@@ -677,7 +715,33 @@ theorem checkAndBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                         · have := hf1 r hr; omega
                         · have := hf2 r hr; omega
                       · trivial
-                  | any | invTotalCap =>
+                  | baseCap r _ =>
+                    cases sb with
+                    | regCap r' _ =>
+                      dsimp only; split
+                      · next hn64 =>
+                        simp only [beq_iff_eq] at hn64; subst hn64
+                        dsimp only [ScalRel] at hsb ⊢
+                        exact ⟨hsb.1, Nat.zero_le _, Nat.le_trans hle_r hsb.2.2⟩
+                      · trivial
+                    | totalCap _ =>
+                      dsimp only; split
+                      · next hn64 =>
+                        simp only [beq_iff_eq] at hn64; subst hn64
+                        rcases hsb with ⟨_, htot, hf1, hf2⟩
+                        refine ⟨Nat.zero_le _, Nat.le_trans hle_r htot, fun r hr => ?_,
+                          fun r hr => ?_⟩
+                        · have := hf1 r hr; omega
+                        · have := hf2 r hr; omega
+                      · trivial
+                    | any | range _ _ _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
+                      dsimp only; split
+                      · next hn64 =>
+                        simp only [beq_iff_eq] at hn64; subst hn64
+                        rcases hsa with ⟨hr, _, htot, hf1, hf2⟩
+                        refine ⟨hr, Nat.zero_le _, Nat.le_trans hle_l htot, by omega, by omega⟩
+                      · trivial
+                  | any | invTotalCap | invBaseCap _ =>
                     cases sb with
                     | regCap r _ =>
                       dsimp only; split
@@ -696,10 +760,17 @@ theorem checkAndBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                         · have := hf1 r hr; omega
                         · have := hf2 r hr; omega
                       · trivial
+                    | baseCap r _ =>
+                      dsimp only; split
+                      · next hn64 =>
+                        simp only [beq_iff_eq] at hn64; subst hn64
+                        rcases hsb with ⟨hr, _, htot, hf1, hf2⟩
+                        refine ⟨hr, Nat.zero_le _, Nat.le_trans hle_r htot, by omega, by omega⟩
+                      · trivial
                     | range _ hi _ =>
                       dsimp only [ScalRel] at hsb ⊢
                       exact ⟨Nat.zero_le _, by omega, Nat.one_dvd _⟩
-                    | any | invTotalCap => trivial
+                    | any | invTotalCap | invBaseCap _ => trivial
                 | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
                   cases sa with
                   | range m m' _ =>
@@ -717,7 +788,8 @@ theorem checkAndBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                         exact ⟨rfl, henv.push_ofKind
                           (checkAndPtrMask_sound hvp hpm hvb (by omega))⟩
                     · cases hchk
-                  | any | regCap _ _ | totalCap _ | invTotalCap => dsimp only at hchk; cases hchk
+                  | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
+                    dsimp only at hchk; cases hchk
               | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
                 cases kb with
                 | scal sb =>
@@ -736,7 +808,8 @@ theorem checkAndBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                         exact ⟨rfl, henv.push_ofKind
                           (checkAndPtrMask_sound hvp hpm hva (by omega))⟩
                     · cases hchk
-                  | any | regCap _ _ | totalCap _ | invTotalCap => dsimp only at hchk; cases hchk
+                  | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
+                    dsimp only at hchk; cases hchk
                 | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
                   dsimp only at hchk; cases hchk
 
@@ -806,8 +879,10 @@ theorem checkShlBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                         rw [← Nat.sub_mul]
                         exact Nat.mul_dvd_mul_right hdvd (2 ^ k)
                       · trivial
-                    | any | regCap _ _ | totalCap _ | invTotalCap => trivial
-                  | any | regCap _ _ | totalCap _ | invTotalCap => trivial
+                    | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _
+                      | invBaseCap _ => trivial
+                  | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _
+                    | invBaseCap _ => trivial
                 | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
                   cases hchk
               | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
@@ -876,7 +951,8 @@ theorem checkLshrBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                         exact ⟨Nat.div_le_div_right hsa.1, Nat.div_le_div_right hsa.2.1,
                           Nat.one_dvd _⟩
                       · trivial
-                    | any | regCap _ _ | totalCap _ | invTotalCap => trivial
+                    | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _
+                      | invBaseCap _ => trivial
                   | regCap r _ =>
                     cases sb with
                     | range k k' _ =>
@@ -893,7 +969,8 @@ theorem checkLshrBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                         exact ⟨hsa.1, Nat.zero_le _, by
                           rw [hsh]; exact Nat.le_trans (Nat.div_le_self _ _) hsa.2.2⟩
                       · trivial
-                    | any | regCap _ _ | totalCap _ | invTotalCap => trivial
+                    | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _
+                      | invBaseCap _ => trivial
                   | totalCap _ =>
                     cases sb with
                     | range k k' _ =>
@@ -914,8 +991,28 @@ theorem checkLshrBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                         · have := hf1 r hr; omega
                         · have := hf2 r hr; omega
                       · trivial
-                    | any | regCap _ _ | totalCap _ | invTotalCap => trivial
-                  | any | invTotalCap => trivial
+                    | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _
+                      | invBaseCap _ => trivial
+                  | baseCap r _ =>
+                    cases sb with
+                    | range k k' _ =>
+                      dsimp only; split
+                      · next hcond =>
+                        simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hcond
+                        rcases hcond with ⟨⟨rfl, hkn⟩, rfl⟩
+                        rcases hsa with ⟨hr, _, htot, hf1, hf2⟩
+                        rcases hsb with ⟨hbl, hbh, _⟩
+                        have hbk : b₁.toNat = k := by omega
+                        have hmod : b₁.toNat % 64 = k := by rw [hbk, Nat.mod_eq_of_lt hkn]
+                        have hsh : (a₁ >>> (b₁.toNat % 64)).toNat = a₁.toNat / 2 ^ k := by
+                          rw [hmod, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+                        have hle_s : (a₁ >>> (b₁.toNat % 64)).toNat ≤ a₁.toNat := by
+                          rw [hsh]; exact Nat.div_le_self _ _
+                        refine ⟨hr, Nat.zero_le _, Nat.le_trans hle_s htot, by omega, by omega⟩
+                      · trivial
+                    | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _
+                      | invBaseCap _ => trivial
+                  | any | invTotalCap | invBaseCap _ => trivial
                 | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
                   cases hchk
               | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
@@ -997,8 +1094,10 @@ theorem checkMulBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                             exact Nat.mul_dvd_mul_left lo₁ hd2
                           · exact ⟨by omega, by omega, Nat.one_dvd _⟩
                       · trivial
-                    | any | regCap _ _ | totalCap _ | invTotalCap => trivial
-                  | any | regCap _ _ | totalCap _ | invTotalCap => trivial
+                    | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _
+                      | invBaseCap _ => trivial
+                  | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _
+                    | invBaseCap _ => trivial
                 | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
                   cases hchk
               | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>

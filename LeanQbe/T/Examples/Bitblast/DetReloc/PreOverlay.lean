@@ -512,7 +512,7 @@ private theorem bv_solve_bytes_reloc_dimacs_true {M : Module}
   have hk3456 : 3456 ≤ kcap.toNat := Classical.byContradiction fun hlt => by
     have hc := (hK_lt (by omega)).1
     rw [h10] at hc; cases hc
-  obtain ⟨h_0_2304, h_2304_2312, h_3456_kcap, hlen_2376, hvals⟩ := hK_10 h10
+  obtain ⟨h_0_2304, h_2304_2312, h_3456_kcap, hlen_2376, hvals_ge, hvals⟩ := hK_10 h10
   have htake8 : (kworkOut₁ ++ dbs).take 8 = (kworkOut₂ ++ dbs).take 8 := by
     apply List.ext_getElem?
     intro i
@@ -525,7 +525,7 @@ private theorem bv_solve_bytes_reloc_dimacs_true {M : Module}
   refine ⟨htake8, Or.inr ⟨kcap.toNat, dbs, hk3456, hkdl_nat, ?_, ?_, ?_, ?_,
     by rw [List.length_append, hkwo1_len]
        exact Nat.le_trans (by decide : 2376 ≤ 3456)
-         (Nat.le_trans hk3456 (Nat.le_add_right _ _)), ?_⟩⟩
+         (Nat.le_trans hk3456 (Nat.le_add_right _ _)), ?_, ?_⟩⟩
   · intro off hoff
     rw [List.getElem?_append_left (hkwo1_len ▸ Nat.lt_of_lt_of_le hoff
           (Nat.le_trans (by decide : 2304 ≤ 3456) hk3456)),
@@ -544,6 +544,9 @@ private theorem bv_solve_bytes_reloc_dimacs_true {M : Module}
   · intro off h1 h2
     rw [List.getElem?_append_right (hkwo1_len ▸ h1),
       List.getElem?_append_right (hkwo2_len ▸ h1), hkwo1_len, hkwo2_len]
+  · rw [loadWord64LE_append_left kworkOut₁ dbs
+          (hkwo1_len ▸ Nat.le_trans (by decide : 2368 + 8 ≤ 3456) hk3456)]
+    exact hvals_ge
   · rw [loadWord64LE_append_left kworkOut₁ dbs
           (hkwo1_len ▸ Nat.le_trans (by decide : 2368 + 8 ≤ 3456) hk3456),
         loadWord64LE_append_left kworkOut₂ dbs

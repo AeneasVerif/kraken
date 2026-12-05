@@ -78,3 +78,9 @@ LeanQbe.Claims.Core.CecFrontDoor LeanQbe.Claims.Core.CecFrontDoor.cec_fd_nv0_seq
 LeanQbe.Claims.Core.CecFrontDoor LeanQbe.Claims.Core.CecFrontDoor.cec_fd_comb_accept_nv
 LeanQbe.Claims.Core.CecFrontDoor LeanQbe.Claims.Core.CecFrontDoor.cec_fd_comb_cex_nv
 LeanQbe.Claims.Core.CecFrontDoor LeanQbe.Claims.Core.CecFrontDoor.cec_fd_seq_accept_nv
+# LeanQbe.Claims.Core.Determinism
+LeanQbe.Claims.Core.Determinism LeanQbe.Claims.Core.Determinism.kissat_reloc_checked_420
+LeanQbe.Claims.Core.Determinism LeanQbe.Claims.Core.Determinism.kissat_solve_bytes_det_ir
+LeanQbe.Claims.Core.Determinism LeanQbe.Claims.Core.Determinism.bv_solve_bytes_det_ir
+LeanQbe.Claims.Core.Determinism LeanQbe.Claims.Core.Determinism.vibesat_reloc_extendRegions
+LeanQbe.Claims.Core.Determinism LeanQbe.Claims.Core.Determinism.vibesat_solve_bytes_det_ir

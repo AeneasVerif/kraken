@@ -594,8 +594,8 @@ private theorem scalCmpKnownBool_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
             exact decide_eq_false (by omega)
           · cases hkb
       | slt | sle | sgt | sge => cases hkb
-    | any | regCap _ _ | totalCap _ | invTotalCap => cases hkb
-  | any | regCap _ _ | totalCap _ | invTotalCap => cases hkb
+    | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases hkb
+  | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases hkb
 
 private theorem unsigned_lt_cmp_const {o : CmpOp} (hu : isUnsignedOrEqCmp o = true)
     {x₁ x₂ y₁ y₂ : BitVec 64} (h1 : x₁.toNat < y₁.toNat) (h2 : x₂.toNat < y₂.toNat) :
@@ -671,7 +671,7 @@ private theorem checkCmpBits_scal_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placemen
           · exact (scalCmpRefs_sound hl_lt hl1 (by omega)).2 hres ref href
           · exact (scalCmpRefs_sound hl_lt hl1 (by omega)).1 hres ref href
         · cases href
-      | any | regCap _ _ | totalCap _ | invTotalCap => cases href
+      | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases href
   have hr_ok : ∀ (bval : Bool), o.evalBits a₁ b₁ = bval →
       ∀ ref ∈ (match lb, sa with
         | some lvl, .range lo hi _ =>
@@ -699,7 +699,7 @@ private theorem checkCmpBits_scal_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placemen
           · exact (scalCmpRefs_sound hl_lt hl1 (by omega)).2 hsw ref href
           · exact (scalCmpRefs_sound hl_lt hl1 (by omega)).1 hsw ref href
         · cases href
-      | any | regCap _ _ | totalCap _ | invTotalCap => cases href
+      | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases href
   refine ⟨⟨rfl, trivial⟩, fun ht ref href => ?_, fun hf ref href => ?_,
     fun kb hkb => scalCmpKnownBool_sound hsa hsb hkb⟩
   · simp only [List.mem_append] at href
@@ -1282,6 +1282,13 @@ theorem checkCmpBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       have hs1 := bv64_allOnes_sub_toNat (ρ₁.base r)
       have hs2 := bv64_allOnes_sub_toNat (ρ₂.base r)
       exact unsigned_lt_cmp_const hu (by omega) (by omega)
+    · next r r' lo_c =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hw
+      rcases hw with ⟨_, rfl⟩
+      rcases hxl with ⟨_, rfl, rfl⟩; rcases hys with ⟨rfl, _, _, _, hf1, hf2⟩
+      have hs1 := bv64_allOnes_sub_toNat (ρ₁.base r)
+      have hs2 := bv64_allOnes_sub_toNat (ρ₂.base r)
+      exact unsigned_lt_cmp_const hu (by omega) (by omega)
     · next r lo_c hi_c _ =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hw
       rcases hxl with ⟨hr, rfl, rfl⟩; rcases hys with ⟨rfl, _, hhi, _⟩
@@ -1297,6 +1304,18 @@ theorem checkCmpBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       subst hoff_eq
       simp only [BitVec.add_zero]
       have h1 := hf1 r hr; have h2 := hf2 r hr
+      rw [← swapCmpOp_evalBits op (ρ₁.base r) y₁, ← swapCmpOp_evalBits op (ρ₂.base r) y₁]
+      have hsw_u : isUnsignedOrEqCmp (swapCmpOp op) = true := by
+        cases op <;> simp_all [isUnsignedOrEqCmp, swapCmpOp]
+      exact unsigned_lt_cmp_const hsw_u (by omega) (by omega)
+    · next r r' =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hw
+      rcases hw with ⟨_, rfl⟩
+      rcases hxl with ⟨_, off, _, hoff0, _, _, rfl, rfl⟩
+      rcases hys with ⟨rfl, _, x, _, hvy, hf1, hf2⟩
+      have hoff_eq : off = 0 := by omega
+      subst hoff_eq
+      simp only [BitVec.add_zero]
       rw [← swapCmpOp_evalBits op (ρ₁.base r) y₁, ← swapCmpOp_evalBits op (ρ₂.base r) y₁]
       have hsw_u : isUnsignedOrEqCmp (swapCmpOp op) = true := by
         cases op <;> simp_all [isUnsignedOrEqCmp, swapCmpOp]

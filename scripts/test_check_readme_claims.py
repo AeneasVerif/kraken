@@ -356,6 +356,38 @@ class TestSignatureAndHypothesisGuards(unittest.TestCase):
             self.assertEqual(len(errs), 1)
             self.assertIn("does not quantify over a Host binder", errs[0])
 
+    def test_arbitrary_host_allows_quantifier_in_return_type(self) -> None:
+        lean = {
+            "LeanQbe/T/Sample.lean": (
+                "theorem det_exists : ∃ F : Nat → Nat, ∀ [hh : Host] (n : Nat), "
+                "x64Target.Defined hh \"f\" := sorry\n"
+            )
+        }
+        manifest = {
+            "readme": "LeanQbe-README.md",
+            "counts": {"sample_src": "LeanQbe/T/*.lean"},
+            "unlanded_denylist_in_status_table": [],
+            "claims": [
+                {
+                    "id": "ret_quant",
+                    "workstream": "Sample",
+                    "status": "landed",
+                    "file": "LeanQbe/T/Sample.lean",
+                    "module": "LeanQbe.T.Sample",
+                    "theorems": ["det_exists"],
+                    "layout": "arbitrary_host",
+                    "forbid_hypotheses": [],
+                    "axioms": "std3",
+                    "headlines_file": "",
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _make_sample_repo(
+                Path(td), manifest=manifest, lean_files=lean, headline_files={}
+            )
+            self.assertEqual(crc.run_checks(root, fast=True, verify_headlines=False), [])
+
     def test_landed_forbids_module_ok_parameter_but_compilation_only_allows(self) -> None:
         lean = {
             "LeanQbe/T/Sample.lean": (

@@ -79,6 +79,40 @@ theorem kissatScalarBytesEq_trans {w1 w2 w3 : List UInt8}
   ⟨h12.1.trans h23.1, fun off hoff hsc =>
     (h12.2 off hoff hsc).trans (h23.2 off (h12.1 ▸ hoff) hsc)⟩
 
+/-- Byte offset of the 8-byte `WasmVmCtx.mem_base` pointer (`vm[0]`) inside a Vibesat work buffer
+of length `wlen` when `1048576 ≤ wlen` (`(wlen - 32) & ~31`). -/
+def vibesatVmBaseOff (wlen : Nat) : Nat := ((wlen - 32) / 32) * 32
+
+/-- True iff byte offset `off` inside a Vibesat work buffer of length `wlen` holds a scalar byte:
+every byte outside the `42` `FullHdr` pointer slots in `[2304, 3456)` AND (when `1048576 ≤ wlen`)
+outside the 8-byte `WasmVmCtx.mem_base` slot `[vibesatVmBaseOff wlen, +8)`. -/
+def isVibesatScalarOff (wlen off : Nat) : Bool :=
+  isKissatScalarOff off &&
+  !(1048576 ≤ wlen && vibesatVmBaseOff wlen ≤ off && off < vibesatVmBaseOff wlen + 8)
+
+/-- Bytewise equality on all scalar output bytes of a Vibesat work buffer. -/
+def vibesatScalarBytesEq (w1 w2 : List UInt8) : Prop :=
+  w1.length = w2.length ∧
+  ∀ off < w1.length, isVibesatScalarOff w1.length off = true → w1[off]? = w2[off]?
+
+theorem vibesatScalarBytesEq_refl (w : List UInt8) : vibesatScalarBytesEq w w :=
+  ⟨rfl, fun _ _ _ => rfl⟩
+
+theorem vibesatScalarBytesEq_symm {w1 w2 : List UInt8} (h : vibesatScalarBytesEq w1 w2) :
+    vibesatScalarBytesEq w2 w1 :=
+  ⟨h.1.symm, fun off hoff hsc => (h.2 off (h.1 ▸ hoff) (h.1 ▸ hsc)).symm⟩
+
+theorem vibesatScalarBytesEq_trans {w1 w2 w3 : List UInt8}
+    (h12 : vibesatScalarBytesEq w1 w2) (h23 : vibesatScalarBytesEq w2 w3) :
+    vibesatScalarBytesEq w1 w3 :=
+  ⟨h12.1.trans h23.1, fun off hoff hsc =>
+    (h12.2 off hoff hsc).trans (h23.2 off (h12.1 ▸ hoff) (h12.1 ▸ hsc))⟩
+
+theorem vibesatScalarBytesEq_of_kissatScalarBytesEq {w1 w2 : List UInt8}
+    (h : kissatScalarBytesEq w1 w2) : vibesatScalarBytesEq w1 w2 :=
+  ⟨h.1, fun off hoff hsc =>
+    h.2 off hoff ((Bool.and_eq_true _ _).mp hsc).1⟩
+
 theorem readU64LE_congr {bs1 bs2 : List UInt8} {off : Nat}
     (h : ∀ k < 8, bs1[off + k]? = bs2[off + k]?) :
     readU64LE bs1 off = readU64LE bs2 off := by

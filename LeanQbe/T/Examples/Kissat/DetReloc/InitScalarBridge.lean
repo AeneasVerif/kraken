@@ -981,7 +981,7 @@ private theorem initStateImpl_lockstep_succeed
 
 public theorem initStateImpl_lockstep_ok_ge
     {inPtr workPtr fuel : BitVec 64} {cnfBytes wInit : List UInt8}
-    (hbuf : DetBuffersOk inPtr workPtr cnfBytes.length wInit.length)
+    (hbuf : DetBuffersFit inPtr workPtr cnfBytes.length wInit.length)
     (hdj : DisjointBytes inPtr cnfBytes.length workPtr wInit.length)
     (hw3456 : 3456 ≤ wInit.length) :
     let ρ := placementOfBuffers inPtr workPtr cnfBytes.length wInit.length

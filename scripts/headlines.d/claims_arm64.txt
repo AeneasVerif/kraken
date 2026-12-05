@@ -231,3 +231,10 @@ LeanQbe.Claims.Arm64.CecFrontDoor LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_
 LeanQbe.Claims.Arm64.CecFrontDoor LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_nv_comb_run
 LeanQbe.Claims.Arm64.CecFrontDoor LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_nv_cex_run
 LeanQbe.Claims.Arm64.CecFrontDoor LeanQbe.Claims.Arm64.CecFrontDoor.cecFd_arm64_nv_seq_run
+# LeanQbe.Claims.Arm64.Determinism
+LeanQbe.Claims.Arm64.Determinism LeanQbe.Claims.Arm64.Determinism.kissat_solve_bytes_det_arm64
+LeanQbe.Claims.Arm64.Determinism LeanQbe.Claims.Arm64.Determinism.kissat_solve_bytes_zero_work_det_arm64
+LeanQbe.Claims.Arm64.Determinism LeanQbe.Claims.Arm64.Determinism.bv_solve_bytes_det_arm64
+LeanQbe.Claims.Arm64.Determinism LeanQbe.Claims.Arm64.Determinism.bv_solve_bytes_zero_work_det_arm64
+LeanQbe.Claims.Arm64.Determinism LeanQbe.Claims.Arm64.Determinism.vibesat_solve_bytes_det_arm64
+LeanQbe.Claims.Arm64.Determinism LeanQbe.Claims.Arm64.Determinism.vibesat_solve_bytes_zero_work_det_arm64

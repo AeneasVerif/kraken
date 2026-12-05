@@ -100,7 +100,7 @@ private theorem checkNot_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                 rw [BitVec.toNat_not, ha_eq]
                 exact ⟨Nat.le_refl _, Nat.le_refl _, by simp⟩
               · cases hchk; exact ⟨rfl, henv.push_ofKind ⟨rfl, trivial⟩⟩
-            | any | regCap _ _ | totalCap _ | invTotalCap =>
+            | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
               cases hchk; exact ⟨rfl, henv.push_ofKind ⟨rfl, trivial⟩⟩
           | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
             cases hchk
@@ -266,7 +266,7 @@ theorem checkOpCode_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
               | range lo hi st =>
                 cases hchk
                 exact ⟨rfl, henv.push_ofKind ⟨rfl, by dsimp [ScalRel]; rw [htoNat]; exact hsa⟩⟩
-              | any | regCap _ _ | totalCap _ | invTotalCap =>
+              | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
                 simp only at hchk
                 split at hchk
                 · next hm63 =>
@@ -323,7 +323,7 @@ theorem checkOpCode_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                   · cases hchk
                     exact ⟨rfl, henv.push_ofKind ⟨rfl, Nat.zero_le _, hbd_n, Nat.one_dvd _⟩⟩
                   · cases hchk; exact ⟨rfl, henv.push_ofKind ⟨rfl, trivial⟩⟩
-              | any | regCap _ _ | totalCap _ | invTotalCap =>
+              | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
                 simp only at hchk
                 split at hchk
                 · cases hchk
@@ -505,7 +505,7 @@ theorem checkOpCode_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                         (Nat.pow_le_pow_right (by decide) hle))]
                   exact ⟨rfl, henv.push_ofKind ⟨rfl, by dsimp [ScalRel]; rw [htoNat]; exact hsa⟩⟩
                 · cases hchk; exact ⟨rfl, henv.push_ofKind ⟨rfl, trivial⟩⟩
-              | any | regCap _ _ | totalCap _ | invTotalCap =>
+              | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
                 cases hchk; exact ⟨rfl, henv.push_ofKind ⟨rfl, trivial⟩⟩
             | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
               cases hchk

@@ -50,6 +50,27 @@ private theorem bv64_add_ofNat_assoc' (b : BitVec 64) (m n : Nat) :
 def DisjointBytes (p1 : BitVec 64) (len1 : Nat) (p2 : BitVec 64) (len2 : Nat) : Prop :=
   len1 = 0 ∨ len2 = 0 ∨ p1.toNat + len1 ≤ p2.toNat ∨ p2.toNat + len2 ≤ p1.toNat
 
+/-- Minimal per-region placement admissibility (`inPtr + inLen + 2^40 < 2^64` and
+`workPtr + workLen + 2^40 < 2^64`, without constraining `inPtr + workLen`). -/
+def DetBuffersFit (inPtr workPtr : BitVec 64) (inLen workLen : Nat) : Prop :=
+  inPtr ≠ 0#64 ∧ workPtr ≠ 0#64 ∧ workPtr.toNat % 64 = 0 ∧
+  inPtr.toNat + inLen + 2 ^ 40 < 2 ^ 64 ∧
+  workPtr.toNat + workLen + 2 ^ 40 < 2 ^ 64 ∧
+  inLen + workLen < 2 ^ 56
+
+theorem DetBuffersFit.in_fit {inPtr workPtr : BitVec 64} {inLen workLen : Nat}
+    (h : DetBuffersFit inPtr workPtr inLen workLen) :
+    inPtr.toNat + inLen < 2 ^ 64 := by have := h.2.2.2.1; omega
+
+theorem DetBuffersFit.work_fit {inPtr workPtr : BitVec 64} {inLen workLen : Nat}
+    (h : DetBuffersFit inPtr workPtr inLen workLen) :
+    workPtr.toNat + workLen < 2 ^ 64 := by have := h.2.2.2.2.1; omega
+
+theorem DetBuffersOk.toFit {inPtr workPtr : BitVec 64} {inLen workLen : Nat}
+    (h : DetBuffersOk inPtr workPtr inLen workLen) :
+    DetBuffersFit inPtr workPtr inLen workLen :=
+  ⟨h.1, h.2.1, h.2.2.1, by have := h.2.2.2.1; omega, by have := h.2.2.2.2.1; omega, h.2.2.2.2.2⟩
+
 /-- Canonical 3-region `Placement` for `(inPtr, workPtr, inLen, workLen)` with `workLen ≥ 3456`. -/
 def placementOfBuffers (inPtr workPtr : BitVec 64) (inLen workLen : Nat) : Placement where
   base
@@ -71,7 +92,7 @@ private theorem kissat_totalRegionSize (inPtr workPtr : BitVec 64) (inLen workLe
   omega
 
 theorem placementOfBuffers_valid {inPtr workPtr : BitVec 64} {inLen workLen : Nat}
-    (hbuf : DetBuffersOk inPtr workPtr inLen workLen)
+    (hbuf : DetBuffersFit inPtr workPtr inLen workLen)
     (hdj : DisjointBytes inPtr inLen workPtr workLen) (hw : 3456 ≤ workLen) :
     ValidPlacement kissatRelocCfg (placementOfBuffers inPtr workPtr inLen workLen) := by
   let ρ := placementOfBuffers inPtr workPtr inLen workLen
@@ -188,7 +209,7 @@ theorem placementOfBuffers_valid {inPtr workPtr : BitVec 64} {inLen workLen : Na
         | _, n + 3 => omega }
 
 theorem placementOfBuffers_relocMidFit {inPtr workPtr : BitVec 64} {inLen workLen : Nat}
-    (hbuf : DetBuffersOk inPtr workPtr inLen workLen) (hw : 3456 ≤ workLen) :
+    (hbuf : DetBuffersFit inPtr workPtr inLen workLen) (hw : 3456 ≤ workLen) :
     RelocMidFit kissatRelocCfg (placementOfBuffers inPtr workPtr inLen workLen) := by
   have hsum := kissat_totalRegionSize inPtr workPtr inLen workLen hw
   have hA : 2 ^ kissatRelocCfg.maxAlignLog2 = 64 := by decide
@@ -228,8 +249,26 @@ theorem placementOfBuffers_scalRel_totalCap {inPtr₁ workPtr₁ inPtr₂ workPt
   simp only [ScalRel, hvn, hsum]
   exact ⟨Nat.zero_le _, by omega, hbound inPtr₁ workPtr₁ hbuf₁, hbound inPtr₂ workPtr₂ hbuf₂⟩
 
+theorem placementOfBuffers_scalRel_baseCap1 {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : BitVec 64}
+    {inLen workLen : Nat}
+    (hbuf₁ : DetBuffersFit inPtr₁ workPtr₁ inLen workLen)
+    (hbuf₂ : DetBuffersFit inPtr₂ workPtr₂ inLen workLen) (hw : 3456 ≤ workLen) :
+    ScalRel kissatRelocCfg
+      (placementOfBuffers inPtr₁ workPtr₁ inLen workLen)
+      (placementOfBuffers inPtr₂ workPtr₂ inLen workLen)
+      (.baseCap 1 0) i64 (BitVec.ofNat 64 workLen) := by
+  have hwlt : workLen < 2 ^ 56 := by have := hbuf₁.2.2.2.2.2; omega
+  have hvn : (BitVec.ofNat 64 workLen).toNat = workLen := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hsum := kissat_totalRegionSize inPtr₁ workPtr₁ inLen workLen hw
+  have hfit1 := hbuf₁.2.2.2.2.1; have hfit2 := hbuf₂.2.2.2.2.1
+  simp only [ScalRel, hvn, hsum]
+  exact ⟨by decide, Nat.zero_le _, by omega,
+    by change workPtr₁.toNat + workLen + 1 < 2 ^ 64; omega,
+    by change workPtr₂.toNat + workLen + 1 < 2 ^ 64; omega⟩
+
 theorem placementOfBuffers_scalRel_regCap {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : BitVec 64}
-    {inLen workLen : Nat} (hbuf : DetBuffersOk inPtr₁ workPtr₁ inLen workLen) :
+    {inLen workLen : Nat} (hbuf : DetBuffersFit inPtr₁ workPtr₁ inLen workLen) :
     ScalRel kissatRelocCfg
       (placementOfBuffers inPtr₁ workPtr₁ inLen workLen)
       (placementOfBuffers inPtr₂ workPtr₂ inLen workLen)
@@ -571,7 +610,7 @@ private theorem region_lt3_cases {r : RegionId} (hr : r < kissatRelocCfg.numRegi
   | n + 3 => exact absurd hr (Nat.not_lt_of_le (Nat.le_add_left 3 n))
 
 private theorem canonWorkInit_get? {inPtr workPtr : BitVec 64} {cnfBytes w : List UInt8}
-    (hb : DetBuffersOk inPtr workPtr cnfBytes.length w.length)
+    (hb : DetBuffersFit inPtr workPtr cnfBytes.length w.length)
     (hdj : DisjointBytes inPtr cnfBytes.length workPtr w.length) (hw3 : 3456 ≤ w.length)
     {r : RegionId} (hr : r < kissatRelocCfg.numRegions) {off : Nat}
     (hoff : off < (placementOfBuffers inPtr workPtr cnfBytes.length w.length).size r) :
@@ -628,7 +667,7 @@ private theorem canonWorkInit_get? {inPtr workPtr : BitVec 64} {cnfBytes w : Lis
     cases (cnfBytes.At inPtr)[workPtr + BitVec.ofNat 64 (3456 + off)]? <;> rfl
 
 private theorem canonWorkInit_load_slot {inPtr workPtr : BitVec 64} {cnfBytes w : List UInt8}
-    (hb : DetBuffersOk inPtr workPtr cnfBytes.length w.length)
+    (hb : DetBuffersFit inPtr workPtr cnfBytes.length w.length)
     (hdj : DisjointBytes inPtr cnfBytes.length workPtr w.length) (hw3 : 3456 ≤ w.length)
     {q : Nat} (hq : fullM6HdrDesc.slotKind q ≠ .scal) :
     let ρ := placementOfBuffers inPtr workPtr cnfBytes.length w.length
@@ -652,8 +691,8 @@ private theorem canonWorkInit_load_slot {inPtr workPtr : BitVec 64} {cnfBytes w 
 
 private theorem canonWorkInit_mappedEq {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : BitVec 64}
     {cnfBytes w₁ w₂ : List UInt8}
-    (hbuf₁ : DetBuffersOk inPtr₁ workPtr₁ cnfBytes.length w₁.length)
-    (hbuf₂ : DetBuffersOk inPtr₂ workPtr₂ cnfBytes.length w₂.length)
+    (hbuf₁ : DetBuffersFit inPtr₁ workPtr₁ cnfBytes.length w₁.length)
+    (hbuf₂ : DetBuffersFit inPtr₂ workPtr₂ cnfBytes.length w₂.length)
     (hdj₁ : DisjointBytes inPtr₁ cnfBytes.length workPtr₁ w₁.length)
     (hdj₂ : DisjointBytes inPtr₂ cnfBytes.length workPtr₂ w₂.length)
     (hw_len : w₁.length = w₂.length) (hw3456 : 3456 ≤ w₁.length) :
@@ -689,8 +728,8 @@ private theorem canonWorkInit_mappedEq {inPtr₁ workPtr₁ inPtr₂ workPtr₂ 
 
 private theorem canonWorkInit_scalarBytes {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : BitVec 64}
     {cnfBytes w₁ w₂ : List UInt8}
-    (hbuf₁ : DetBuffersOk inPtr₁ workPtr₁ cnfBytes.length w₁.length)
-    (hbuf₂ : DetBuffersOk inPtr₂ workPtr₂ cnfBytes.length w₂.length)
+    (hbuf₁ : DetBuffersFit inPtr₁ workPtr₁ cnfBytes.length w₁.length)
+    (hbuf₂ : DetBuffersFit inPtr₂ workPtr₂ cnfBytes.length w₂.length)
     (hdj₁ : DisjointBytes inPtr₁ cnfBytes.length workPtr₁ w₁.length)
     (hdj₂ : DisjointBytes inPtr₂ cnfBytes.length workPtr₂ w₂.length)
     (hw_len : w₁.length = w₂.length) (hw3456 : 3456 ≤ w₁.length)
@@ -731,8 +770,8 @@ private theorem canonWorkInit_scalarBytes {inPtr₁ workPtr₁ inPtr₂ workPtr�
 
 private theorem canonWorkInit_ptrSlots {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : BitVec 64}
     {cnfBytes w₁ w₂ : List UInt8}
-    (hbuf₁ : DetBuffersOk inPtr₁ workPtr₁ cnfBytes.length w₁.length)
-    (hbuf₂ : DetBuffersOk inPtr₂ workPtr₂ cnfBytes.length w₂.length)
+    (hbuf₁ : DetBuffersFit inPtr₁ workPtr₁ cnfBytes.length w₁.length)
+    (hbuf₂ : DetBuffersFit inPtr₂ workPtr₂ cnfBytes.length w₂.length)
     (hdj₁ : DisjointBytes inPtr₁ cnfBytes.length workPtr₁ w₁.length)
     (hdj₂ : DisjointBytes inPtr₂ cnfBytes.length workPtr₂ w₂.length)
     (hw_len : w₁.length = w₂.length) (hw3456 : 3456 ≤ w₁.length) :
@@ -779,8 +818,8 @@ private theorem canonWorkInit_fieldRanges (ρ : Placement) (m : Mem 64) :
 
 theorem memRel_canonWorkInit {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : BitVec 64}
     {cnfBytes w₁ w₂ : List UInt8}
-    (hbuf₁ : DetBuffersOk inPtr₁ workPtr₁ cnfBytes.length w₁.length)
-    (hbuf₂ : DetBuffersOk inPtr₂ workPtr₂ cnfBytes.length w₂.length)
+    (hbuf₁ : DetBuffersFit inPtr₁ workPtr₁ cnfBytes.length w₁.length)
+    (hbuf₂ : DetBuffersFit inPtr₂ workPtr₂ cnfBytes.length w₂.length)
     (hdj₁ : DisjointBytes inPtr₁ cnfBytes.length workPtr₁ w₁.length)
     (hdj₂ : DisjointBytes inPtr₂ cnfBytes.length workPtr₂ w₂.length)
     (hw_len : w₁.length = w₂.length) (hw3456 : 3456 ≤ w₁.length)
@@ -926,8 +965,8 @@ theorem readU64LE_eq_loadVal {bs : List UInt8} {off : Nat} {p : BitVec 64}
 
 theorem kissatScalarBytesEq_of_memRel {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : BitVec 64}
     {inLen workLen : Nat} {wOut₁ wOut₂ : List UInt8} {R₁ R₂ : Mem 64 → Prop} {m₁ m₂ : Mem 64}
-    (hbuf₁ : DetBuffersOk inPtr₁ workPtr₁ inLen workLen)
-    (_hbuf₂ : DetBuffersOk inPtr₂ workPtr₂ inLen workLen)
+    (hbuf₁ : DetBuffersFit inPtr₁ workPtr₁ inLen workLen)
+    (_hbuf₂ : DetBuffersFit inPtr₂ workPtr₂ inLen workLen)
     (hw3456 : 3456 ≤ workLen) (hl1 : wOut₁.length = workLen) (hl2 : wOut₂.length = workLen)
     (hm : MemRel kissatRelocCfg
       (placementOfBuffers inPtr₁ workPtr₁ inLen workLen)
@@ -960,8 +999,8 @@ theorem kissatScalarBytesEq_of_memRel {inPtr₁ workPtr₁ inPtr₂ workPtr₂ :
 
 theorem m6ExtBytes_eq_of_memRel {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : BitVec 64}
     {inLen workLen : Nat} {wOut₁ wOut₂ : List UInt8} {R₁ R₂ : Mem 64 → Prop} {m₁ m₂ : Mem 64}
-    (hbuf₁ : DetBuffersOk inPtr₁ workPtr₁ inLen workLen)
-    (hbuf₂ : DetBuffersOk inPtr₂ workPtr₂ inLen workLen)
+    (hbuf₁ : DetBuffersFit inPtr₁ workPtr₁ inLen workLen)
+    (hbuf₂ : DetBuffersFit inPtr₂ workPtr₂ inLen workLen)
     (hw3456 : 3456 ≤ workLen) (hl1 : wOut₁.length = workLen) (hl2 : wOut₂.length = workLen)
     (hm : MemRel kissatRelocCfg
       (placementOfBuffers inPtr₁ workPtr₁ inLen workLen)
@@ -982,8 +1021,8 @@ theorem m6ExtBytes_eq_of_memRel {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : BitVe
 
 theorem extractSolverModel_eq_of_memRel {inPtr₁ workPtr₁ inPtr₂ workPtr₂ : BitVec 64}
     {inLen workLen : Nat} {wOut₁ wOut₂ : List UInt8} {R₁ R₂ : Mem 64 → Prop} {m₁ m₂ : Mem 64}
-    (hbuf₁ : DetBuffersOk inPtr₁ workPtr₁ inLen workLen)
-    (hbuf₂ : DetBuffersOk inPtr₂ workPtr₂ inLen workLen)
+    (hbuf₁ : DetBuffersFit inPtr₁ workPtr₁ inLen workLen)
+    (hbuf₂ : DetBuffersFit inPtr₂ workPtr₂ inLen workLen)
     (hw3456 : 3456 ≤ workLen) (hl1 : wOut₁.length = workLen) (hl2 : wOut₂.length = workLen)
     (hm : MemRel kissatRelocCfg
       (placementOfBuffers inPtr₁ workPtr₁ inLen workLen)

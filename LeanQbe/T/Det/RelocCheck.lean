@@ -151,6 +151,7 @@ def refineKind (k : RKind) : BranchRef → RKind
       match k with
       | .scal (.regCap r lo') => .scal (.regCap r (max lo' lo))
       | .scal (.totalCap lo') => .scal (.totalCap (max lo' lo))
+      | .scal (.baseCap r lo') => .scal (.baseCap r (max lo' lo))
       | .scal (.range lo' hi s) =>
           let newLo := max lo' lo
           if newLo ≤ hi then
@@ -402,8 +403,10 @@ def isWrapPair (cfg : RelocCfg) (kl ks : RKind) : Bool :=
   match kl, ks with
   | .wrapLimit r, .scal (.regCap r' _) => r < cfg.numRegions && r == r'
   | .wrapLimit r, .scal (.totalCap _) => r < cfg.numRegions
+  | .wrapLimit r, .scal (.baseCap r' _) => r < cfg.numRegions && r == r'
   | .wrapLimit r, .scal (.range _ hi _) => r < cfg.numRegions && hi < relocSlack
   | .hdr r 0 0 0, .scal .invTotalCap => r < cfg.numRegions
+  | .hdr r 0 0 0, .scal (.invBaseCap r') => r < cfg.numRegions && r == r'
   | _, _ => false
 
 /-- Sound static truth value for comparing two scalar ranges under `o`, enabling sound
@@ -646,6 +649,8 @@ def checkOpCode (cfg : RelocCfg) (nv : Nat) (env : Trie VarInfo) :
                 if k == k' && k < n && n == 64 then .regCap r 0 else .any
             | .totalCap _, .range k k' _ =>
                 if k == k' && k < n && n == 64 then .totalCap 0 else .any
+            | .baseCap r _, .range k k' _ =>
+                if k == k' && k < n && n == 64 then .baseCap r 0 else .any
             | _, _ => .any
           some [.ofKind (.scal info)]
       | _, _ => none
@@ -675,6 +680,8 @@ def checkOpCode (cfg : RelocCfg) (nv : Nat) (env : Trie VarInfo) :
             | _, .regCap r _ => if n == 64 then .regCap r 0 else .any
             | .totalCap _, _ => if n == 64 then .totalCap 0 else .any
             | _, .totalCap _ => if n == 64 then .totalCap 0 else .any
+            | .baseCap r _, _ => if n == 64 then .baseCap r 0 else .any
+            | _, .baseCap r _ => if n == 64 then .baseCap r 0 else .any
             | .range _ hi _, _ => .range 0 hi 1
             | _, .range _ hi _ => .range 0 hi 1
             | _, _ => .any
@@ -713,10 +720,14 @@ def checkOpCode (cfg : RelocCfg) (nv : Nat) (env : Trie VarInfo) :
                 else .any
             | .range lo₁ hi₁ _, .totalCap _ =>
                 if n == 64 && lo₁ == u64MaxNat && hi₁ == u64MaxNat then .invTotalCap else .any
+            | .range lo₁ hi₁ _, .baseCap r _ =>
+                if n == 64 && lo₁ == u64MaxNat && hi₁ == u64MaxNat then .invBaseCap r else .any
             | .regCap r lo, .range _ hi₂ _ =>
                 if n == 64 && hi₂ ≤ lo then .regCap r (lo - hi₂) else .any
             | .totalCap lo, .range _ hi₂ _ =>
                 if n == 64 && hi₂ ≤ lo then .totalCap (lo - hi₂) else .any
+            | .baseCap r lo, .range _ hi₂ _ =>
+                if n == 64 && hi₂ ≤ lo then .baseCap r (lo - hi₂) else .any
             | _, _ => .any
           some [.ofKind (.scal info)]
       | some ⟨.scal (.range lo hi _), _, _, _⟩, some ⟨.hdr r 0 0 0, _, _, _⟩ =>
