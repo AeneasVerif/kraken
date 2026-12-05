@@ -678,6 +678,8 @@ public import LeanQbe.T.Examples.FastInterp.BvFi
 public import LeanQbe.T.Examples.FastInterp.BvFiLemmas
 public import LeanQbe.T.Examples.FastInterp.CecFi
 public import LeanQbe.T.Examples.FastInterp.CecFiLemmas
+public import LeanQbe.T.Examples.FastInterp.CecHybridFi
+public import LeanQbe.T.Examples.FastInterp.CecHybridFiLemmas
 public import LeanQbe.T.Examples.FastInterp.KissatFi
 public import LeanQbe.T.Examples.FastInterp.KissatFiLemmas
 public import LeanQbe.T.Examples.FastInterp.Kit
