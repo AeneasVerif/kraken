@@ -62,9 +62,10 @@ private theorem btTrailInv_of_fields {h1 h2 : FullHdr} {vals : List (BitVec 8)}
   ⟨by rw [← hte, ← hcv]; exact inv.trail_lits_lt,
    by rw [← hte]; exact inv.trail_vars_nodup,
    by rw [← hcv]; exact inv.vals_domain,
-   by rw [← hcv, ← hte]; exact inv.vals_true_iff,
-   by rw [← hcv, ← hte]; exact inv.vals_false_iff,
-   by rw [← hte, ← hcl]; exact inv.lvl_le,
+   by rw [← hcv]; exact inv.vals_neg_iff,
+   by rw [← hte]; exact inv.trail_vals_true,
+   by rw [← hcv, ← hte]; exact inv.vals_pos_on_trail,
+   by rw [← hcv, ← hcl]; exact inv.vals_lvl_le,
    by rw [← hte]; exact inv.trail_pos_inv,
    by rw [← hcl, ← hte]; exact inv.frame_trail_lt,
    by rw [← hcl]; exact inv.frame_trail_mono,
@@ -304,7 +305,7 @@ private theorem btRawPost_compose {h : FullHdr} {vals ptgt pbst : List (BitVec 8
   have htrl2_eq : ∀ i < te2.toNat, (trl2[i]?.getD 0#32).toNat =
       ((btKeptList target_lvl.toNat h.trail_end.toNat lvl trl ftrl)[i]?.getD 0#32).toNat := by
     intro i hi; rw [← hkept, hte4]; exact hr2_trl i hi
-  have hvals2_eq := btVals_compose inv htgt_lt hr1_vals hr1_lvl hr2_vals
+  have hvals2_eq := btVals_compose inv htgt_lt hr1_vals hk_lvl1 hr1_lvl hr2_vals
   have hlvl2_eq := btLvl_compose (h1 := h4) htgt_lt inv.trail_lits_lt
     (by rw [hte4]; exact h1_te_le) (by rw [hte4]; exact hr1_te)
     (by rw [hte4]; exact hr1_trl) hr1_lvl hk_lvl2

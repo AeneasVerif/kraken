@@ -270,7 +270,11 @@ public theorem arrSet_propSearch_unfold (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.trail vs.trail ⋆ array (t := i32) h.trail_pos vs.trail_pos ⋆
        array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.arena vs.arena ⋆
        array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i8) h.phases vs.phases ⋆
-       array (t := i32) h.wsort vs.wsort ⋆ array (t := i32) h.delayed vs.delayed) := by
+       array (t := i32) h.q_prev vs.q_prev ⋆ array (t := i32) h.q_next vs.q_next ⋆
+       array (t := i32) h.q_stamp vs.q_stamp ⋆ array (t := i32) h.heap vs.heap ⋆
+       array (t := i32) h.pos vs.pos ⋆ array64 h.score vs.score ⋆
+       array (t := i32) h.glue_used vs.glue_used ⋆ array (t := i32) h.wsort vs.wsort ⋆
+       array (t := i32) h.delayed vs.delayed) := by
   simp only [ArrSet, propSearchArrs, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc]
 
 /-! ## 3. `ArrLensOk`, `PropSearchHdrBounds` & Header Update Maintenance -/
@@ -315,11 +319,12 @@ public theorem propSearchHdrBounds_pushWatchHdr {h : FullHdr} (hb : PropSearchHd
 
 public theorem propSearchHdrBounds_propSearchHdr {h : FullHdr}
     (hb : PropSearchHdrBounds h)
-    (unass unfl wlen wu fuel ctype cref c0 c1 oom te prop st : BitVec 64)
+    (unass unfl wlen wu fuel ctype cref c0 c1 oom te prop st qsi qss qf ql hl : BitVec 64)
     (hwl : wlen.toNat ≤ h.wcap.toNat) (hte : te.toNat ≤ h.cur_vars.toNat)
     (hpr : prop.toNat ≤ te.toNat) :
     PropSearchHdrBounds
-      (propSearchHdr h unass unfl wlen wu fuel ctype cref c0 c1 oom te prop st) where
+      (propSearchHdr h unass unfl wlen wu fuel ctype cref c0 c1 oom te prop st qsi qss qf ql
+        hl) where
   dense :=
     { max_vars_lt := hb.dense.max_vars_lt
       arena_cap_lt := hb.dense.arena_cap_lt
@@ -333,16 +338,19 @@ public theorem propSearchHdrBounds_propSearchHdr {h : FullHdr}
 
 public theorem arrLensOk_of_propSearchHdr {h : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
     (hl : ArrLensOk h as vs)
-    (unass unfl wlen wu fuel ctype cref c0 c1 oom te prop st : BitVec 64) :
-    ArrLensOk (propSearchHdr h unass unfl wlen wu fuel ctype cref c0 c1 oom te prop st) as vs :=
+    (unass unfl wlen wu fuel ctype cref c0 c1 oom te prop st qsi qss qf ql hl' : BitVec 64) :
+    ArrLensOk
+      (propSearchHdr h unass unfl wlen wu fuel ctype cref c0 c1 oom te prop st qsi qss qf ql hl')
+      as vs :=
   arrLensOk_congr_hdr rfl hl
 
 public theorem arrLensOk_of_flushTrailHdr {h : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
     (hl : ArrLensOk h as vs)
-    (ta ba hl' unass qsi qss te prop cl unfl wlen wu fuel ctype cref c0 c1 oom st inc : BitVec 64) :
+    (ta ba hl' unass qsi qss qf ql te prop cl unfl wlen wu fuel ctype cref c0 c1 oom st inc :
+      BitVec 64) :
     ArrLensOk
-      (flushTrailHdr h ta ba hl' unass qsi qss te prop cl unfl wlen wu fuel ctype cref c0 c1 oom st
-        inc)
+      (flushTrailHdr h ta ba hl' unass qsi qss qf ql te prop cl unfl wlen wu fuel ctype cref c0 c1
+        oom st inc)
       as vs :=
   arrLensOk_congr_hdr rfl hl
 
@@ -383,9 +391,10 @@ public theorem propSearchHdrPres_set_unfl_unass (h : FullHdr) (uf ua : BitVec 64
   refine ⟨?_⟩; cases h; rfl
 
 public theorem propSearchHdrPres_to_propSearchHdr {h h' : FullHdr} (hp : PropSearchHdrPres h h')
-    (unass unfl wlen wu fuel ctype cref c0 c1 oom te prop st : BitVec 64) :
+    (unass unfl wlen wu fuel ctype cref c0 c1 oom te prop st qsi qss qf ql hl : BitVec 64) :
     PropSearchHdrPres h
-      (propSearchHdr h' unass unfl wlen wu fuel ctype cref c0 c1 oom te prop st) :=
+      (propSearchHdr h' unass unfl wlen wu fuel ctype cref c0 c1 oom te prop st qsi qss qf ql
+        hl) :=
   hp.trans ⟨rfl⟩
 
 public theorem propSearchHdrPres_of_common {s a b : FullHdr}

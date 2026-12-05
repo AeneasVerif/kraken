@@ -92,29 +92,30 @@ public theorem otfs_glue_tighten_bits (hdr0 : BitVec 32) (nsz : Nat) (h3 : 3 ≤
     bv32_setGlue_bits hdr0 (BitVec.ofNat 32 nsz - 1#32) hsub_lt
 
 public theorem otfsLargeHdrPres_refl (h : FullHdr) : OtfsLargeHdrPres h h :=
-  ⟨⟨DeduceHdrFrame.refl h, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨⟨DeduceHdrFrame.refl h, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 public theorem otfsLargeHdrPres_trans {h1 h2 h3 : FullHdr}
     (h12 : OtfsLargeHdrPres h1 h2) (h23 : OtfsLargeHdrPres h2 h3) : OtfsLargeHdrPres h1 h3 :=
   ⟨⟨h12.toDeduceHdrFrame.trans h23.toDeduceHdrFrame, h23.tmp_cnt.trans h12.tmp_cnt,
     h23.tmp_len.trans h12.tmp_len, h23.min_clr_len.trans h12.min_clr_len,
-    h23.ant_sz.trans h12.ant_sz, h23.res_sz.trans h12.res_sz, h23.num_irred.trans h12.num_irred,
-    h23.num_redundant.trans h12.num_redundant⟩, h23.num_binary.trans h12.num_binary,
+    h23.ant_sz.trans h12.ant_sz, h23.res_sz.trans h12.res_sz⟩,
+   h23.num_irred.trans h12.num_irred, h23.num_redundant.trans h12.num_redundant,
+   h23.num_binary.trans h12.num_binary,
    h23.arena_garbage.trans h12.arena_garbage, h23.confl_ref.trans h12.confl_ref,
    h23.confl_type.trans h12.confl_type, h23.confl_lit0.trans h12.confl_lit0,
    h23.confl_lit1.trans h12.confl_lit1⟩
 
 public theorem otfsLargeHdr_set_oom (h : FullHdr) (x : BitVec 64) :
     OtfsLargeHdrPres h (h.set_oom x) := by
-  refine ⟨⟨⟨?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (cases h; rfl)
+  refine ⟨⟨⟨?_, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (cases h; rfl)
 public theorem otfsLargeHdr_set_wlen_wusable (h : FullHdr) (wl wu : BitVec 64) :
     OtfsLargeHdrPres h ((h.set_wlen wl).set_wusable wu) := by
-  refine ⟨⟨⟨?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (cases h; rfl)
+  refine ⟨⟨⟨?_, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (cases h; rfl)
 public theorem otfsLargeHdr_set_wusable (h : FullHdr) (wu : BitVec 64) :
     OtfsLargeHdrPres h (h.set_wusable wu) := by
-  refine ⟨⟨⟨?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (cases h; rfl)
+  refine ⟨⟨⟨?_, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (cases h; rfl)
 public theorem otfsLargeHdr_set_otfs_cnt (h : FullHdr) (x : BitVec 64) :
     OtfsLargeHdrPres h (h.set_otfs_cnt x) := by
-  refine ⟨⟨⟨?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (cases h; rfl)
+  refine ⟨⟨⟨?_, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (cases h; rfl)
 
 public theorem otfs_hmv {h h' : FullHdr} (p : OtfsLargeHdrPres h h') : h'.max_vars = h.max_vars :=
   congrArg FullHdrCfg.max_vars p.cfg
@@ -140,7 +141,8 @@ public theorem otfsLargeOk_with {h h' : FullHdr} {vs vs' : ArrVals}
     (har : vs'.arena.length = h'.arena_cap.toNat) (hlv : vs'.level.length = h'.max_vars.toNat)
     (hfl : vs'.flags.length = h'.max_vars.toNat)
     (hwv : vs'.watch_vec.length = 4 * h'.max_vars.toNat)
-    (hws : vs'.watch_stk.length = h'.wcap.toNat) (hwso : vs'.wsort.length = 2 * h'.max_vars.toNat) :
+    (hws : vs'.watch_stk.length = h'.wcap.toNat) (hwso : vs'.wsort.length = 2 * h'.max_vars.toNat)
+    (hgu : vs'.glue_used.length = 64 := by exact hok.glue_used_len) :
     OtfsLargeOk h' vs' :=
   have hmv := otfs_hmv hpr; have hac := otfs_hac hpr; have hwc := otfs_hwc hpr
   have hcv := otfs_hcv hpr; have hal := otfs_hal hpr; have hte := otfs_hte hpr
@@ -149,7 +151,8 @@ public theorem otfsLargeOk_with {h h' : FullHdr} {vs vs' : ArrVals}
     arena_len_le := by rw [hal, hac]; exact hok.arena_len_le
     trail_end_le := by rw [hte, hcv]; exact hok.trail_end_le
     arena_len_arr := har, wcap_lt := hwc ▸ hok.wcap_lt, wlen_le := hwl, level_len := hlv
-    watch_vec_len := hwv, watch_stk_len := hws, wsort_len := hwso, flags_len := hfl }
+    watch_vec_len := hwv, watch_stk_len := hws, wsort_len := hwso, flags_len := hfl,
+    glue_used_len := hgu }
 
 /-! ## 2. `DeduceCutCoreInvW` Frame, Early-Return & OOM Helpers -/
 
@@ -164,21 +167,25 @@ private theorem otfs_reason_upd {F_cur : List (List Nat)} {h h' : FullHdr} {vs :
       let rsn := vs.reason[p / 2]?.getD 0xFFFFFFFF#32
       rsn ≠ 0xFFFFFFFF#32 → if (rsn &&& pwBinFlag) ≠ 0#32 then let ot := (rsn &&& pwLitMask).toNat
         ot < 2 * h.cur_vars.toNat ∧ (cnfOfClauses F_cur).EntailsClause (cnfClause [p, ot]) ∧
-        ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
-          (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
+        ((vs.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs.values[ot]?.getD 0#8 = 0xFF#8 ∨
+          ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
+            (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat)
       else rsn.toNat ∈ arenaClauseRefs h vs.arena ∧ arenaClauseGarb vs.arena rsn.toNat = false ∧
-        ∀ q ∈ arenaClauseLits vs.arena rsn.toNat, q = p ∨ ∃ m < idx,
-          (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
-          (vs.level[q / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat) :
+        ∀ q ∈ arenaClauseLits vs.arena rsn.toNat, q = p ∨
+          (vs.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs.values[q]?.getD 0#8 = 0xFF#8 ∨
+          ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
+            (vs.level[q / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat) :
     let p := (vs.trail[idx]?.getD 0#32).toNat; let rsn := vs.reason[p / 2]?.getD 0xFFFFFFFF#32
     rsn ≠ 0xFFFFFFFF#32 → if (rsn &&& pwBinFlag) ≠ 0#32 then let ot := (rsn &&& pwLitMask).toNat
       ot < 2 * h'.cur_vars.toNat ∧ (cnfOfClauses F_cur).EntailsClause (cnfClause [p, ot]) ∧
-      ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
-        (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
+      ((vs.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs.values[ot]?.getD 0#8 = 0xFF#8 ∨
+        ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
+          (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat)
     else rsn.toNat ∈ arenaClauseRefs h' ar' ∧ arenaClauseGarb ar' rsn.toNat = false ∧
-      ∀ q ∈ arenaClauseLits ar' rsn.toNat, q = p ∨ ∃ m < idx,
-        (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
-        (vs.level[q / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat := by
+      ∀ q ∈ arenaClauseLits ar' rsn.toNat, q = p ∨
+        (vs.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs.values[q]?.getD 0#8 = 0xFF#8 ∨
+        ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
+          (vs.level[q / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat := by
   dsimp only; intro hne; have hr' := hr hne; dsimp only at hr' ⊢
   split at hr' <;> rename_i h1 <;> split <;> rename_i h2
   · rw [hcv]; exact hr'
@@ -216,14 +223,16 @@ public theorem deduceCutCoreInvW_with_watches {F0 : CNF Nat} {F_cur : List (List
       trail_lits_lt := fun i hi => hcv ▸ hw.trail_lits_lt i (hte ▸ hi)
       trail_vars_nodup := fun i j hi hj => hw.trail_vars_nodup i j (hte ▸ hi) (hte ▸ hj)
       vals_domain := fun l hl => hw.vals_domain l (hcv ▸ hl)
-      vals_true_iff := fun l hl => hte ▸ hw.vals_true_iff l (hcv ▸ hl)
-      vals_false_iff := fun l hl => hte ▸ hw.vals_false_iff l (hcv ▸ hl)
-      lvl_le := fun i hi => hcl ▸ hw.lvl_le i (hte ▸ hi)
+      vals_neg_iff := fun l hl => hw.vals_neg_iff l (hcv ▸ hl)
+      trail_vals_true := fun i hi => hw.trail_vals_true i (hte ▸ hi)
+      vals_pos_on_trail := fun l hl hpos hpl =>
+        hte ▸ hw.vals_pos_on_trail l (hcv ▸ hl) hpos hpl
+      vals_lvl_le := fun l hl hv => hcl ▸ hw.vals_lvl_le l (hcv ▸ hl) hv
       dec_earliest := fun i j hi hj => hw.dec_earliest i j (hte ▸ hi) (hte ▸ hj)
       levels_inhabited := fun L h1 hle => hte ▸ hw.levels_inhabited L h1 (hcl ▸ hle)
-      level0_sound := fun i hi => hw.level0_sound i (hte ▸ hi)
+      vals_level0_sound := fun l hl h0 hl0 => hw.vals_level0_sound l (hcv ▸ hl) h0 hl0
       trail_pos_inv := fun i hi => hw.trail_pos_inv i (hte ▸ hi)
-      level0_rsn_none := fun idx hi => hw.level0_rsn_none idx (hte ▸ hi)
+      vals_level0_rsn_none := fun l hl h0 hl0 => hw.vals_level0_rsn_none l (hcv ▸ hl) h0 hl0
       frame_trail_lt := fun L hL => hte ▸ hw.frame_trail_lt L (hcl ▸ hL)
       frame_trail_mono := fun L1 L2 h12 hL2 => hw.frame_trail_mono L1 L2 h12 (hcl ▸ hL2)
       frame_trail_before_lt := fun L h1 hL => hw.frame_trail_before_lt L h1 (hcl ▸ hL)
@@ -382,10 +391,13 @@ public theorem otfs_nonactive_on_trail {F0 : CNF Nat} {F_cur : List (List Nat)} 
   have hp_mem : (vs.trail[idx]?.getD 0#32).toNat ∈ arenaClauseLits vs.arena rsn.toNat :=
     hcond.elim (fun hlt_u => hw.reason_lit_mem_cut idx (Nat.lt_trans hlt_u hiu_cut) hne hlg)
       (fun hlt_lvl => hw.reason_lit_mem_below idx hi hlt_lvl hne hlg)
-  rw [heq] at hp_mem; rcases hrs_u'.2.2 _ hp_mem with hpu | ⟨m, hm, hmeq, _⟩
+  rw [heq] at hp_mem; rcases hrs_u'.2.2 _ hp_mem with hpu | ⟨_, hff⟩ | ⟨m, hm, hmeq, _⟩
   · have hne_u : idx ≠ idx_u := hcond.elim (fun _ => by omega) fun hlt_lvl h0 => by
       subst h0; rw [ht_u] at hlt_lvl; exact Nat.ne_of_lt hlt_lvl hlev_u
     exact hne_u (hw.trail_vars_nodup idx idx_u hi hiu_te (by rw [ht_u, hpu]))
+  · have hpu_val : vs.values[(vs.trail[idx]?.getD 0#32).toNat]?.getD 0#8 = 1#8 :=
+      hw.trail_vals_true idx hi
+    rw [hpu_val] at hff; cases hff
   · have hm_te := Nat.lt_trans hm hiu_te
     have hidx_m := hw.trail_vars_nodup idx m hi hm_te (by rw [hmeq, nat_xor1_div2]); subst hidx_m
     have htb := congrArg (fun n => n.testBit 0) hmeq
@@ -1185,6 +1197,7 @@ public theorem otfs_large_shrink_ok {F0 : CNF Nat} {F_cur : List (List Nat)} {cu
       by rw [List.getElem?_eq_getElem (by rw [har3_len]; omega), Option.getD_some]⟩
   have hok3 : OtfsLargeOk h vs3 := otfsLargeOk_with hok2 (otfsLargeHdrPres_refl h) hok2.wlen_le
     har3_len hok2.level_len hok2.flags_len hok2.watch_vec_len hok2.watch_stk_len hok2.wsort_len
+    hok2.glue_used_len
   exact ⟨hok3, hw3, hrefs3, hcref3, hsz_3, hng_3, har3_l0, hlits_sub,
     hw3.arena.lits_lt _ hcref3 hng_3 _ hm4⟩
 
@@ -1215,10 +1228,22 @@ public theorem otfs_large_fin {F0 : CNF Nat} {F_cur : List (List Nat)} {cut idx_
   have hrs' := hrs hcr_ne; simp only [hcr_nb, ↓reduceIte] at hrs'
   intro l hl; obtain ⟨hne_u, hl_old⟩ := hsub l hl
   have hl_lt := hw.arena.lits_lt cref.toNat hcref hng l hl_old
-  rcases hrs'.2.2 l hl_old with rfl | ⟨m, hm, hmeq, _⟩
+  rcases hrs'.2.2 l hl_old with rfl | ⟨hf0, hfv⟩ | ⟨m, hm, hmeq, _⟩
   · exact absurd rfl hne_u
   · rw [hvals', hlvl', htrl', hcl']
-    exact ⟨(hw.vals_false_iff l hl_lt).mpr ⟨m, by omega, hmeq⟩, fun _ => ⟨m, hm, hmeq⟩⟩
+    exact ⟨hfv, fun hcur => False.elim (by
+      have htu_val := hw.trail_vals_true idx_u hiu_te
+      rw [ht_u] at htu_val
+      have htu_lt := hw.trail_lits_lt idx_u hiu_te
+      rw [ht_u] at htu_lt
+      have hlev_u := hw.vals_lvl_le uip.toNat htu_lt htu_val
+      have hlev0 : (vs.level[uip.toNat / 2]?.getD 0#32).toNat = 0 := by omega
+      have hrsn := hw.vals_level0_rsn_none uip.toNat htu_lt htu_val hlev0
+      rw [hr_u] at hrsn; exact hcr_ne hrsn)⟩
+  · rw [hvals', hlvl', htrl', hcl']
+    have hm_val := hw.trail_vals_true m (by omega)
+    rw [hmeq] at hm_val
+    exact ⟨(hw.vals_neg_iff l hl_lt).mpr hm_val, fun _ => ⟨m, hm, hmeq⟩⟩
 
 /-! ## 4. Additional Pure Watch-Slice, Loop 2 & Tail Context Helpers -/
 
@@ -2019,11 +2044,11 @@ public theorem otfs_hdr_post {F0 : CNF Nat} {F_cur : List (List Nat)} {cut idx_u
              unfold arenaClauseRefs at hmem' ⊢; rwa [hal2], fun ho => absurd ho ctx.hoom2⟩⟩ }
   have hok0 : OtfsLargeOk h2 vs0 := otfsLargeOk_with ctx.hok ctx.hpr2 ctx.hok2.wlen_le
     (hac2 ▸ ctx.hok.arena_len_arr) (hmv2 ▸ ctx.hok.level_len) (hmv2 ▸ ctx.hok.flags_len)
-    ctx.hok2.watch_vec_len ctx.hok2.watch_stk_len ctx.hok2.wsort_len
+    ctx.hok2.watch_vec_len ctx.hok2.watch_stk_len ctx.hok2.wsort_len ctx.hok.glue_used_len
   have hw0 := otfs_cutCore_watches (wso' := vs2.wsort) ctx.hw ctx.hpr2 hmw0
   have hok2f := otfsLargeOk_with (vs' := { vs2 with flags := fl_g }) ctx.hok2
     (otfsLargeHdrPres_refl h2) ctx.hok2.wlen_le ctx.hok2.arena_len_arr ctx.hok2.level_len hfl_l
-    ctx.hok2.watch_vec_len ctx.hok2.watch_stk_len ctx.hok2.wsort_len
+    ctx.hok2.watch_vec_len ctx.hok2.watch_stk_len ctx.hok2.wsort_len ctx.hok2.glue_used_len
   have hsz_vs : arenaClauseSize vs.arena cref.toNat = old_sz := by
     rw [← ctx.hsz2]; unfold arenaClauseSize
     rw [ctx.hvs2_ar, List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
@@ -2054,7 +2079,7 @@ public theorem otfs_hdr_post {F0 : CNF Nat} {F_cur : List (List Nat)} {cut idx_u
   rw [← har3_eq_set] at hw_fin hrefs_fin hprops_fin
   have hok3 := otfsLargeOk_with (vs' := { vs2 with flags := fl_g, arena := ar3 }) ctx.hok2
     (otfsLargeHdrPres_refl h2) ctx.hok2.wlen_le (har3_l ▸ hac2 ▸ rfl) ctx.hok2.level_len hfl_l
-    ctx.hok2.watch_vec_len ctx.hok2.watch_stk_len ctx.hok2.wsort_len
+    ctx.hok2.watch_vec_len ctx.hok2.watch_stk_len ctx.hok2.wsort_len ctx.hok2.glue_used_len
   exact ⟨hok3, hw_fin, hrefs_fin.trans hrefs_c, (hrefs_fin.trans hrefs_c) ▸ ctx.hcref2,
     (hprops_fin _ hcref_c).1.trans hsz_c, ((hprops_fin _ hcref_c).2.2.2 hgb_can).trans hng_c,
     by rw [har3_eq_set, List.getElem?_set_ne (by omega)]; exact h_l0,

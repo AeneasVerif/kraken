@@ -6,7 +6,10 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_get_watermark4
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_add_ticks
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_deactivate_variable
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
@@ -58,8 +61,10 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Float64
+open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
 open LeanQbe.T.Examples.Kissat.Spec.Watch
+open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.PropSearch
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
@@ -142,10 +147,15 @@ private theorem outer_init_inner_inv {mode : PropSearchMode} {F0 : CNF Nat}
       ed.toNat := by
     rw [hed_toNat, hoff_eq, hsz_eq]; exact hsplit
   have hnot_false : vs.values[notLit32.toNat]?.getD 0#8 = 0xFF#8 := by
-    refine (inv.core.vals_false_iff notLit32.toNat hnot_lt).mpr ⟨st.prop.toNat, hprop_h, ?_⟩
-    rw [hlit_get, hx.2.2, Nat.xor_assoc, Nat.xor_self, Nat.xor_zero]
+    refine (inv.core.vals_neg_iff notLit32.toNat hnot_lt).mpr ?_
+    have ht := inv.core.trail_vals_true st.prop.toNat hprop_h
+    rw [hlit_get] at ht
+    dsimp only [notLit32]
+    rw [hx.2.2, Nat.xor_assoc, Nat.xor_self, Nat.xor_zero]
+    exact ht
   have hnot_lvl : (vs.level[notLit32.toNat / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat := by
-    have hl := inv.core.lvl_le st.prop.toNat hprop_h
+    have hl := inv.core.vals_lvl_le _ (inv.core.trail_lits_lt st.prop.toNat hprop_h)
+      (inv.core.trail_vals_true st.prop.toNat hprop_h)
     rwa [hlit_get, ← hx.2.1] at hl
   have hnot_trail : ∃ k < stIn.tend.toNat,
       (vs.trail[k]?.getD 0#32).toNat = notLit32.toNat ^^^ 1 :=
@@ -183,6 +193,10 @@ private theorem outer_init_inner_inv {mode : PropSearchMode} {F0 : CNF Nat}
       perm_eq := arenaPermEq_refl h.arena_len.toNat vs.arena
       trail_ext := propTrailExt_refl h vs
       rsns_pres := propTrailRsnsPres_refl h vs
+      vals_lvl_pres := propValsLvlPres_refl h vs
+      no_large := fun hnol =>
+        innerNoLarge_init hnol hnot_lt hoff_eq.symm
+          (by rw [hed_toNat, Nat.add_sub_cancel_left, ← hsz_eq])
       split_w := hsw_eq
       split_pairs := hsp
       other_wlp := fun l hl _ => by
@@ -317,6 +331,8 @@ private theorem outer_step_cont_inv {mode : PropSearchMode} {F0 : CNF Nat}
       ⟨ho.trail_ext.trail_end_ge, ho.trail_ext.trail_pres, ho.trail_ext.values_pres,
         ho.trail_ext.level_pres, ho.trail_ext.trail_pos_pres⟩
     rsns_pres := propTrailRsnsPres_trans inv.trail_ext inv.rsns_pres ho.rsns_pres
+    vals_lvl_pres := propValsLvlPres_trans ih_cv inv.vals_lvl_pres ho.vals_lvl_pres
+    no_large := fun hnol => ho.no_large (inv.no_large hnol)
     delayed_zero := fun hz => (ho.delayed_zero (ih_dc.symm ▸ hz)).trans (inv.delayed_zero hz)
     mem := hm_pack }, hmeas⟩
 
@@ -334,6 +350,185 @@ private theorem outer_carve_twl {hMem h : FullHdr} {hp : BitVec 64} {vs : ArrVal
     ArrayFieldTag.elemTy, ArrVals.get] at hm
   framecalc
 
+private theorem outer_onBrk_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {mode : PropSearchMode} {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {ctx : PropStaticCtx} {h0 : FullHdr} {ext : List (BitVec 64)} {vs0 : ArrVals}
+    {hMem h : FullHdr} {vs : ArrVals} {st : PropOuterState} {R : Mem 64 → Prop}
+    {ignoreVal te1 ua1 uf1 tk1 wp' cf' : BitVec 64}
+    {hMem' h' : FullHdr} {vs' : ArrVals} {mOld m' mBreak : Mem 64}
+    {gu' : List (BitVec 32)}
+    (hAddTicks : mode.dynProb = true → Γ.Has "kissat_add_ticks" addTicksSpec)
+    (hm6 : M6Geom ctx.hp ext) (hdyn : mode.dynProb = false → h0.probing = 0#64)
+    (hmode_cb : (!mode.dynProb) = true → (!mode.stopOnConfl) = false)
+    (hign_val : mode.useIgnore = true → ctx.ignore_ref = ignoreVal)
+    (hno_ign : mode.useIgnore = false → ignoreVal = 4294967295#64)
+    (hprop_lt_entry : h0.propagated.toNat < h0.trail_end.toNat)
+    (inv : PropOuterInv mode F0 F_cur ctx h0 ext vs0 hMem h vs st R mOld)
+    (hprop_lt : st.prop.toNat < st.tend.toNat) (hfuel_nz : st.fuel ≠ 0#64)
+    (ho : PropOvfFlushExit mode F0 F_cur ctx h vs te1 ua1 uf1 tk1 wp' cf' hMem' h' vs'
+      (array64 (ctx.hp - 2304#64) ext ⋆ R) m')
+    (hcf0 : cf' ≠ 0#64)
+    (hlen_gu : gu'.length = 64) (h23_gu : gu'[23]? = vs'.glue_used[23]?)
+    (hmBreak : (Eq (hMem'.At ctx.hp) ⋆ ArrSet h' propSearchArrs (vs'.set .glue_used gu') ⋆
+      (array64 (ctx.hp - 2304#64) ext ⋆ R)) mBreak)
+    (hQ : ∀ (r : BitVec 64) (hFin : FullHdr) (ext' : List (BitVec 64)) (vsFin : ArrVals)
+      (mFin : Mem 64),
+      SearchPropPost (!mode.dynProb) (!mode.stopOnConfl) ignoreVal F0 F_cur ctx.hp h0 hFin
+        ext ext' vs0 vsFin r →
+      (PropSearchM6Mem ctx.hp hFin ext' vsFin ⋆ R) mFin → Q (r, ()) mFin) :
+    wp Γ Q X
+      (Expr.group (sig := [[]])
+        (fun _ =>
+          Blocks.cons
+            (fun _ =>
+              outerSt i64 ctx.hp 168 (Arg.var (st.fuel - 1#64)) <|
+              outerBin OpCode.add (Arg.var st.prop) (Arg.imm 1) fun p1 =>
+              outerSt i64 ctx.hp 152 (Arg.var p1) <|
+              outerSt i64 ctx.hp 144 (Arg.var te1) <|
+              outerSt i64 ctx.hp 792 (Arg.var ua1) <|
+              outerSt i64 ctx.hp 512 (Arg.var uf1) <|
+              ticksWrapExpr mode.dynProb ctx.hp tk1 (Expr.ret (Arg.var cf', ())))
+            Blocks.nil)
+        (fun j =>
+          outerCmp64 CmpOp.eq (Arg.var cf') (Arg.imm 2) fun hcf2 =>
+          Expr.jnz (Arg.var hcf2)
+            (outerSt i64 ctx.hp 760 (Arg.imm 1) (Expr.jump j.1 ()))
+            (Expr.jump j.1 ()))) mBreak := by
+  obtain ⟨ih_te, _, _, ih_cv, ih_mv, ih_al, ih_cl, _, ih_inc, _, ih_pr, ih_ct, ih_cr, ih_c0,
+    ih_c1, ih_st, ih_dc, _, _⟩ := inv.hdr_sync
+  obtain ⟨om_wl, om_wu, om_oom, om_pr, _, _, _, _, _, _, om_st⟩ := ho.mem_sync
+  obtain ⟨oh_te, oh_cv, oh_mv, oh_al, oh_cl, oh_dm, oh_inc, _, oh_pr, oh_ct, oh_cr, oh_c0,
+    oh_c1, oh_st⟩ := ho.hdr_sync
+  have hcf_cases := ho.cf_cases
+  have hte_lt32 : st.tend.toNat < 2 ^ 32 := by
+    have hte_cv := inv.bounds.dense.trail_end_le
+    have hcv_mv := inv.bounds.dense.cur_vars_le
+    have hmv := inv.bounds.dense.max_vars_lt
+    unfold dimacsBound at hmv; rw [ih_te] at hte_cv; omega
+  have hp1 : (st.prop + 1#64).toNat = st.prop.toNat + 1 := bv64_add1_toNat (by omega)
+  have hte1_ge : st.tend.toNat ≤ te1.toNat := by
+    have := ho.trail_ext.trail_end_ge
+    rw [ih_te, oh_te] at this; exact this
+  have hp1_le : (st.prop + 1#64).toNat ≤ te1.toNat := by rw [hp1]; omega
+  have hf_pos : 0 < st.fuel.toNat := bv64_toNat_pos_of_ne_zero hfuel_nz
+  have hf1_lt : (st.fuel - 1#64).toNat < h0.fuel.toNat := by
+    rw [bv64_sub1_toNat hfuel_nz]; have := inv.fuel_le; omega
+  let oomOut : BitVec 64 := if cf' = 2#64 then 1#64 else 0#64
+  let hMemOom := hMem'.set_oom oomOut
+  let vsFin : ArrVals := { vs' with glue_used := gu' }
+  have hvsFin_set : vs'.set .glue_used gu' = vsFin := by cases vs'; rfl
+  have hmBreak' : (Eq (hMem'.At ctx.hp) ⋆ ArrSet h' propSearchArrs vsFin ⋆
+      (array64 (ctx.hp - 2304#64) ext ⋆ R)) mBreak := by
+    rw [← hvsFin_set]; exact hmBreak
+  clear hmBreak
+  have hvlp_out : PropValsLvlPres h0 vs0 vs' :=
+    propValsLvlPres_trans ih_cv inv.vals_lvl_pres ho.vals_lvl_pres
+  have hnl_out : PropNoLarge h0 vs0 → PropNoLarge h' vs' :=
+    fun hnol => ho.no_large (inv.no_large hnol)
+  refine wp_join0 (fun m'' =>
+    (Eq (hMemOom.At ctx.hp) ⋆ ArrSet h' propSearchArrs vsFin ⋆
+      (array64 (ctx.hp - 2304#64) ext ⋆ R)) m'') ?_ ?_
+  · intro J m'' hm''
+    rw [Blocks.get_here]
+    dsimp only [outerSt, outerBin, cLet, cSt]
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          let hMemFin := ((((hMemOom.set_fuel (st.fuel - 1#64)).set_propagated
+            (st.prop + 1#64)).set_trail_end te1).set_unassigned ua1).set_unflushed uf1
+          have hpres_oom : PropSearchHdrPres hMem' hMemOom := ⟨by cases hMem'; rfl⟩
+          have hpres_mem : PropSearchHdrPres h0 hMemFin :=
+            (inv.hdr_pres.trans ho.mem_pres).trans
+              (hpres_oom.trans (propSearchHdrPres_set_five hMemOom _ _ _ _ _))
+          have hpres_post : PropSearchHdrPres h0 h' := inv.hdr_pres.trans ho.hdr_pres
+          have hmem_fields : hMemFin.unassigned = ua1 ∧ hMemFin.unflushed = uf1 ∧
+              hMemFin.wlen = h'.wlen ∧ hMemFin.wusable = h'.wusable ∧
+              hMemFin.fuel = st.fuel - 1#64 ∧
+              hMemFin.confl_type = h'.confl_type ∧ hMemFin.confl_ref = h'.confl_ref ∧
+              hMemFin.confl_lit0 = h'.confl_lit0 ∧ hMemFin.confl_lit1 = h'.confl_lit1 ∧
+              hMemFin.oom = oomOut ∧ hMemFin.trail_end = te1 ∧
+              hMemFin.propagated = st.prop + 1#64 ∧
+              hMemFin.search_ticks = h0.search_ticks ∧ hMemFin.probing = h0.probing :=
+            ⟨rfl, rfl, om_wl, om_wu, rfl, oh_ct.symm, oh_cr.symm, oh_c0.symm, oh_c1.symm,
+              rfl, rfl, rfl, om_st.trans ih_st, om_pr.trans ih_pr⟩
+          have hpost_fields : h'.wlen = h'.wlen ∧ h'.wusable = h'.wusable ∧
+              h'.trail_end = te1 ∧ h'.dense_mode = 0#64 ∧
+              h'.inconsistent = h0.inconsistent ∧ h'.cur_level = h0.cur_level ∧
+              h'.cur_vars = h0.cur_vars ∧ h'.max_vars = h0.max_vars ∧
+              h'.arena_len = h0.arena_len :=
+            ⟨rfl, rfl, oh_te, oh_dm, oh_inc.trans ih_inc, oh_cl.trans ih_cl,
+              oh_cv.trans ih_cv, oh_mv.trans ih_mv, oh_al.trans ih_al⟩
+          have hnwFin :
+              CoreWitnessInv F0 F_cur (emptyWatchHdr h') (emptyWatchArrs h' vsFin) := by
+            rw [← hvsFin_set, show emptyWatchArrs h' (vs'.set .glue_used gu') =
+                (emptyWatchArrs h' vs').set .glue_used gu' from by cases vs'; rfl]
+            exact coreWitnessInv_set_glue_used ho.nw gu'
+          have hlFin : ArrLensOk h' propSearchArrs vsFin := by
+            rw [← hvsFin_set]; exact propArrLensOk_set ho.lens hlen_gu
+          have hunownFin : ∀ a, a ∉ propSearchArrs → vsFin.get a = vs0.get a := fun a ha => by
+            have hne : a ≠ .glue_used := fun heq => by subst heq; exact ha (by decide)
+            rw [← hvsFin_set, ArrVals.get_set_ne vs' hne gu']
+            exact (ho.unowned a ha).trans (inv.unowned a ha)
+          have hgu23Fin : vsFin.glue_used[23]? = vs0.glue_used[23]? :=
+            h23_gu.trans (congrArg (·[23]?) hvlp_out.2.2)
+          have hteFin : PropTrailExt h h' vs vsFin :=
+            ⟨ho.trail_ext.trail_end_ge, ho.trail_ext.trail_pres, ho.trail_ext.values_pres,
+              ho.trail_ext.level_pres, ho.trail_ext.trail_pos_pres⟩
+          refine outerExitToPost_wp (doFlush := false) hAddTicks hm6 hdyn hmode_cb
+            (by simp [hcf0]) hpres_mem hpres_post hmem_fields hpost_fields
+            ho.bounds hlFin hunownFin hgu23Fin hnwFin ho.watches ho.large_pairs ho.nodup
+            (arenaPermEq_trans inv.arena_perm (ih_al ▸ ho.perm_eq))
+            hvlp_out.1 hvlp_out.2.1
+            (propTrailExt_trans ih_cv inv.trail_ext hteFin)
+            (propTrailRsnsPres_trans inv.trail_ext inv.rsns_pres ho.rsns_pres)
+            hnl_out (fun hz => (ho.delayed_zero (ih_dc.symm ▸ hz)).trans (inv.delayed_zero hz))
+            hp1_le hprop_lt_entry (Nat.le_of_lt hf1_lt) ?_ ?_ ?_ ?_ ?_ rfl
+            (by framecalc) hQ
+          · cases hb : mode.stopOnConfl <;> simp only [hb, Bool.not_true, Bool.not_false,
+              Bool.false_eq_true, ↓reduceIte] at hcf_cases ⊢
+            · exact hcf_cases
+            · exact hcf_cases
+          · intro hbd
+            have hsf : mode.stopOnConfl = false := by
+              cases h : mode.stopOnConfl <;> simp [h] at hbd ⊢
+            obtain ⟨c1, c2, c3, c4⟩ := ho.confl_pres.1 hsf
+            exact ⟨c1.trans ih_ct, c2.trans ih_cr, c3.trans ih_c0, c4.trans ih_c1⟩
+          · intro h0z; exact absurd h0z hcf0
+          · intro hb h1
+            have hstop : mode.stopOnConfl = true := by
+              cases h : mode.stopOnConfl <;> simp [h] at hb ⊢
+            obtain ⟨_, hcok, hlg⟩ := ho.on_confl h1
+            have hcokFin : PropConflictOkW F_cur h' vsFin :=
+              ⟨hcok.type_ok, hcok.bin, hcok.large⟩
+            dsimp only [Arg.val] at h1
+            refine ⟨hf1_lt, by simp [oomOut, h1], hcokFin, fun ht => ?_⟩
+            have h2 := hlg ht
+            by_cases hu : mode.useIgnore = true
+            · rw [← hign_val hu]; exact h2.2 hu
+            · have huf : mode.useIgnore = false := Bool.eq_false_iff.mpr hu
+              have hcf2 : h'.confl_ref.toNat < 2147483648 := h2.1
+              rw [hno_ign huf]
+              intro heq; rw [heq] at hcf2; exact absurd hcf2 (by decide)
+          · intro h2; dsimp only [Arg.val] at h2; left; simp [oomOut, h2]
+  · intro J hJ
+    dsimp only [outerCmp64, outerSt, cLet, cSt]
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have h2 : cf' = 2#64 := by assumption
+          have ho1 : oomOut = 1#64 := by simp [oomOut, h2]
+          dsimp only [hMemOom]
+          rw [ho1]
+          framecalc
+      · ftactic =>
+          have hn2 : cf' ≠ 2#64 := by assumption
+          have ho0 : oomOut = 0#64 := by simp [oomOut, hn2]
+          have heq : hMem'.set_oom 0#64 = hMem' := by
+            cases hMem'; simp only [FullHdr.set_oom]; congr 1; exact om_oom.symm
+          dsimp only [hMemOom]
+          rw [ho0, heq]
+          framecalc using hmBreak'
+
 private theorem outer_postOvf_exit_cont_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {mode : PropSearchMode} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {ctx : PropStaticCtx} {h0 : FullHdr} {ext : List (BitVec 64)} {vs0 : ArrVals}
@@ -342,7 +537,10 @@ private theorem outer_postOvf_exit_cont_wp {Γ : Env} {Q : Post [i64]} {X : XPos
     {ignoreVal te1 ua1 uf1 tk1 wp' cf' : BitVec 64}
     {hMem' h' : FullHdr} {vs' : ArrVals} {m' : Mem 64}
     (hAddTicks : mode.dynProb = true → Γ.Has "kissat_add_ticks" addTicksSpec)
+    (hExtGet : mode.dynProb = false → Γ.Has "kissat_ext_get64" extGet64Spec)
+    (hExtSet : mode.dynProb = false → Γ.Has "kissat_ext_set64" extSet64Spec)
     (hm6 : M6Geom ctx.hp ext) (hdyn : mode.dynProb = false → h0.probing = 0#64)
+    (hmode_cb : (!mode.dynProb) = true → (!mode.stopOnConfl) = false)
     (hign_val : mode.useIgnore = true → ctx.ignore_ref = ignoreVal)
     (hno_ign : mode.useIgnore = false → ignoreVal = 4294967295#64)
     (hprop_lt_entry : h0.propagated.toNat < h0.trail_end.toNat)
@@ -356,12 +554,13 @@ private theorem outer_postOvf_exit_cont_wp {Γ : Env} {Q : Post [i64]} {X : XPos
       (array64 (ctx.hp - 2304#64) ext ⋆ R) m')
     (hQ : ∀ (r : BitVec 64) (hFin : FullHdr) (ext' : List (BitVec 64)) (vsFin : ArrVals)
       (mFin : Mem 64),
-      SearchPropPost (!mode.stopOnConfl) ignoreVal F0 F_cur ctx.hp h0 hFin ext ext' vs0 vsFin r →
+      SearchPropPost (!mode.dynProb) (!mode.stopOnConfl) ignoreVal F0 F_cur ctx.hp h0 hFin
+        ext ext' vs0 vsFin r →
       (PropSearchM6Mem ctx.hp hFin ext' vsFin ⋆ R) mFin → Q (r, ()) mFin) :
     wp Γ Q X
       (outerCmp64 CmpOp.ne (Arg.var cf') (Arg.imm 0) fun hcf =>
-       Expr.jnz (Arg.var hcf)
-         (Expr.group (sig := [[]])
+       let onBrk :=
+         Expr.group (sig := [[]])
            (fun _ =>
              Blocks.cons
                (fun _ =>
@@ -377,15 +576,12 @@ private theorem outer_postOvf_exit_cont_wp {Γ : Env} {Q : Post [i64]} {X : XPos
              outerCmp64 CmpOp.eq (Arg.var cf') (Arg.imm 2) fun hcf2 =>
              Expr.jnz (Arg.var hcf2)
                (outerSt i64 ctx.hp 760 (Arg.imm 1) (Expr.jump j.1 ()))
-               (Expr.jump j.1 ())))
+               (Expr.jump j.1 ()))
+       Expr.jnz (Arg.var hcf)
+         (if !mode.dynProb then searchBreakExtDecrExpr ctx.hp cf' onBrk else onBrk)
          (outerBin OpCode.add (Arg.var st.prop) (Arg.imm 1) fun p1 =>
           Expr.jump j0 (Arg.var p1, Arg.var te1, Arg.var wp', Arg.var (st.fuel - 1#64),
             Arg.var ua1, Arg.var uf1, Arg.var tk1, ()))) m' := by
-  obtain ⟨ih_te, _, _, ih_cv, ih_mv, ih_al, ih_cl, _, ih_inc, _, ih_pr, ih_ct, ih_cr, ih_c0,
-    ih_c1, ih_st, ih_dc, _, _⟩ := inv.hdr_sync
-  obtain ⟨om_wl, om_wu, om_oom, om_pr, _, _, _, _, _, _, om_st⟩ := ho.mem_sync
-  obtain ⟨oh_te, oh_cv, oh_mv, oh_al, oh_cl, oh_dm, oh_inc, _, oh_pr, oh_ct, oh_cr, oh_c0,
-    oh_c1, oh_st⟩ := ho.hdr_sync
   by_cases hcf0 : cf' = 0#64
   · subst hcf0
     obtain ⟨inv', hmeas'⟩ := outer_step_cont_inv inv hprop_lt hfuel_nz ho
@@ -395,119 +591,38 @@ private theorem outer_postOvf_exit_cont_wp {Γ : Env} {Q : Post [i64]} {X : XPos
       fsteps_nogrp
       · ftactic =>
           exact hRec _ _ _ _ m' inv' hmeas'
-  · have hcf_cases := ho.cf_cases
-    have hte_lt32 : st.tend.toNat < 2 ^ 32 := by
-      have hte_cv := inv.bounds.dense.trail_end_le
-      have hcv_mv := inv.bounds.dense.cur_vars_le
-      have hmv := inv.bounds.dense.max_vars_lt
-      unfold dimacsBound at hmv; rw [ih_te] at hte_cv; omega
-    have hp1 : (st.prop + 1#64).toNat = st.prop.toNat + 1 := bv64_add1_toNat (by omega)
-    have hte1_ge : st.tend.toNat ≤ te1.toNat := by
-      have := ho.trail_ext.trail_end_ge
-      rw [ih_te, oh_te] at this; exact this
-    have hp1_le : (st.prop + 1#64).toNat ≤ te1.toNat := by rw [hp1]; omega
-    have hf_pos : 0 < st.fuel.toNat := bv64_toNat_pos_of_ne_zero hfuel_nz
-    have hf1_lt : (st.fuel - 1#64).toNat < h0.fuel.toNat := by
-      rw [bv64_sub1_toNat hfuel_nz]; have := inv.fuel_le; omega
-    let oomOut : BitVec 64 := if cf' = 2#64 then 1#64 else 0#64
-    let hMemOom := hMem'.set_oom oomOut
-    have hm_m' := ho.mem
-    dsimp only [outerCmp64, outerSt, outerBin, cLet, cSt]
+  · have hm_m' := ho.mem
+    dsimp only [outerCmp64, cLet]
     sym =>
       fsteps_nogrp
       · ftactic =>
-          refine wp_join0 (fun m'' =>
-            (Eq (hMemOom.At ctx.hp) ⋆ ArrSet h' propSearchArrs vs' ⋆
-              (array64 (ctx.hp - 2304#64) ext ⋆ R)) m'') ?_ ?_
-          · intro J m'' hm''
-            rw [Blocks.get_here]
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                  let hMemFin := ((((hMemOom.set_fuel (st.fuel - 1#64)).set_propagated
-                    (st.prop + 1#64)).set_trail_end te1).set_unassigned ua1).set_unflushed uf1
-                  have hpres_oom : PropSearchHdrPres hMem' hMemOom :=
-                    ⟨by cases hMem'; rfl⟩
-                  have hpres_mem : PropSearchHdrPres h0 hMemFin :=
-                    (inv.hdr_pres.trans ho.mem_pres).trans
-                      (hpres_oom.trans (propSearchHdrPres_set_five hMemOom _ _ _ _ _))
-                  have hpres_post : PropSearchHdrPres h0 h' := inv.hdr_pres.trans ho.hdr_pres
-                  have hmem_fields : hMemFin.unassigned = ua1 ∧ hMemFin.unflushed = uf1 ∧
-                      hMemFin.wlen = h'.wlen ∧ hMemFin.wusable = h'.wusable ∧
-                      hMemFin.fuel = st.fuel - 1#64 ∧
-                      hMemFin.confl_type = h'.confl_type ∧ hMemFin.confl_ref = h'.confl_ref ∧
-                      hMemFin.confl_lit0 = h'.confl_lit0 ∧ hMemFin.confl_lit1 = h'.confl_lit1 ∧
-                      hMemFin.oom = oomOut ∧ hMemFin.trail_end = te1 ∧
-                      hMemFin.propagated = st.prop + 1#64 ∧
-                      hMemFin.search_ticks = h0.search_ticks ∧ hMemFin.probing = h0.probing :=
-                    ⟨rfl, rfl, om_wl, om_wu, rfl, oh_ct.symm, oh_cr.symm, oh_c0.symm, oh_c1.symm,
-                      rfl, rfl, rfl, om_st.trans ih_st, om_pr.trans ih_pr⟩
-                  have hpost_fields : h'.wlen = h'.wlen ∧ h'.wusable = h'.wusable ∧
-                      h'.trail_end = te1 ∧ h'.dense_mode = 0#64 ∧
-                      h'.inconsistent = h0.inconsistent ∧ h'.cur_level = h0.cur_level ∧
-                      h'.cur_vars = h0.cur_vars ∧ h'.max_vars = h0.max_vars ∧
-                      h'.arena_len = h0.arena_len :=
-                    ⟨rfl, rfl, oh_te, oh_dm, oh_inc.trans ih_inc, oh_cl.trans ih_cl,
-                      oh_cv.trans ih_cv, oh_mv.trans ih_mv, oh_al.trans ih_al⟩
-                  refine outerExitToPost_wp hAddTicks hm6 hdyn hpres_mem hpres_post hmem_fields
-                    hpost_fields ho.bounds ho.lens
-                    (fun a ha => (ho.unowned a ha).trans (inv.unowned a ha))
-                    ho.nw ho.watches ho.large_pairs ho.nodup
-                    (arenaPermEq_trans inv.arena_perm (ih_al ▸ ho.perm_eq))
-                    (propTrailExt_trans ih_cv inv.trail_ext ho.trail_ext)
-                    (propTrailRsnsPres_trans inv.trail_ext inv.rsns_pres ho.rsns_pres)
-                    (fun hz => (ho.delayed_zero (ih_dc.symm ▸ hz)).trans (inv.delayed_zero hz))
-                    hp1_le hprop_lt_entry (Nat.le_of_lt hf1_lt) ?_ ?_ ?_ ?_ ?_ rfl
-                    (by framecalc) hQ
-                  · cases hb : mode.stopOnConfl <;> simp only [hb, Bool.not_true, Bool.not_false,
-                      Bool.false_eq_true, ↓reduceIte] at hcf_cases ⊢
-                    · exact hcf_cases
-                    · exact hcf_cases
-                  · intro hbd
-                    have hsf : mode.stopOnConfl = false := by
-                      cases h : mode.stopOnConfl <;> simp [h] at hbd ⊢
-                    obtain ⟨c1, c2, c3, c4⟩ := ho.confl_pres.1 hsf
-                    exact ⟨c1.trans ih_ct, c2.trans ih_cr, c3.trans ih_c0, c4.trans ih_c1⟩
-                  · intro h0z; exact absurd h0z hcf0
-                  · intro hb h1
-                    have hstop : mode.stopOnConfl = true := by
-                      cases h : mode.stopOnConfl <;> simp [h] at hb ⊢
-                    obtain ⟨_, hcok, hlg⟩ := ho.on_confl h1
-                    dsimp only [Arg.val] at h1
-                    refine ⟨hf1_lt, by simp [oomOut, h1], hcok, fun ht => ?_⟩
-                    have h2 := hlg ht
-                    by_cases hu : mode.useIgnore = true
-                    · rw [← hign_val hu]; exact h2.2 hu
-                    · have huf : mode.useIgnore = false := Bool.eq_false_iff.mpr hu
-                      have hcf2 : h'.confl_ref.toNat < 2147483648 := h2.1
-                      rw [hno_ign huf]
-                      intro heq; rw [heq] at hcf2; exact absurd hcf2 (by decide)
-                  · intro h2; dsimp only [Arg.val] at h2; left; simp [oomOut, h2]
-          · intro J hJ
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                  have h2 : cf' = 2#64 := by assumption
-                  have ho1 : oomOut = 1#64 := by simp [oomOut, h2]
-                  dsimp only [hMemOom]
-                  rw [ho1]
-                  framecalc
-              · ftactic =>
-                  have hn2 : cf' ≠ 2#64 := by assumption
-                  have ho0 : oomOut = 0#64 := by simp [oomOut, hn2]
-                  have heq : hMem'.set_oom 0#64 = hMem' := by
-                    cases hMem'; simp only [FullHdr.set_oom]; congr 1; exact om_oom.symm
-                  dsimp only [hMemOom]
-                  rw [ho0, heq]
-                  framecalc using hm_m'
+          by_cases hdp_f : mode.dynProb = false
+          · have hndp : (!mode.dynProb) = true := by simp [hdp_f]
+            rw [hndp]; simp only [↓reduceIte]
+            have hcfg'_mem : h'.CfgEq hMem' :=
+              (inv.hdr_pres.trans ho.hdr_pres).cfg.symm.trans (inv.hdr_pres.trans ho.mem_pres).cfg
+            have hgu_len' : vs'.glue_used.length = 64 := ho.lens .glue_used (by decide)
+            refine searchBreakExtDecrExpr_wp (hExtGet hdp_f) (hExtSet hdp_f) hcfg'_mem hgu_len'
+              (by framecalc using hm_m') ?_
+            intro gu' mBreak hlen_gu h23_gu hmBreak
+            exact outer_onBrk_wp hAddTicks hm6 hdyn hmode_cb hign_val hno_ign hprop_lt_entry
+              inv hprop_lt hfuel_nz ho hcf0 hlen_gu h23_gu hmBreak hQ
+          · have hndp : (!mode.dynProb) = false := by revert hdp_f; cases mode.dynProb <;> simp
+            rw [hndp]; simp only [Bool.false_eq_true, ↓reduceIte]
+            have hself : vs'.set .glue_used vs'.glue_used = vs' := by cases vs'; rfl
+            exact outer_onBrk_wp (gu' := vs'.glue_used) hAddTicks hm6 hdyn hmode_cb hign_val
+              hno_ign hprop_lt_entry inv hprop_lt hfuel_nz ho hcf0
+              (ho.lens .glue_used (by decide)) rfl (by rw [hself]; exact hm_m') hQ
 
 private theorem outer_early_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mOld mNew : Mem 64}
     {mode : PropSearchMode} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {ctx : PropStaticCtx} {h0 : FullHdr} {ext : List (BitVec 64)} {vs0 : ArrVals}
     {hMem h : FullHdr} {vs : ArrVals} {st : PropOuterState} {R : Mem 64 → Prop}
-    {ignoreVal retVal : BitVec 64} {fuelOut : BitVec 64}
+    {ignoreVal retVal : BitVec 64} {fuelOut : BitVec 64} {doFlush : Bool}
     (hAddTicks : mode.dynProb = true → Γ.Has "kissat_add_ticks" addTicksSpec)
     (hm6 : M6Geom ctx.hp ext) (hdyn : mode.dynProb = false → h0.probing = 0#64)
+    (hmode_cb : (!mode.dynProb) = true → (!mode.stopOnConfl) = false)
+    (hdoFl : doFlush = (!mode.dynProb && decide (retVal = 0#64)))
     (hprop_lt_entry : h0.propagated.toNat < h0.trail_end.toNat)
     (inv : PropOuterInv mode F0 F_cur ctx h0 ext vs0 hMem h vs st R mOld)
     (hf_eq : fuelOut = st.fuel)
@@ -517,10 +632,12 @@ private theorem outer_early_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mOl
       array64 (ctx.hp - 2304#64) ext ⋆ ArrSet h propSearchArrs vs ⋆ R) mNew)
     (hQ : ∀ (r : BitVec 64) (hFin : FullHdr) (ext' : List (BitVec 64)) (vsFin : ArrVals)
       (mFin : Mem 64),
-      SearchPropPost (!mode.stopOnConfl) ignoreVal F0 F_cur ctx.hp h0 hFin ext ext' vs0 vsFin r →
+      SearchPropPost (!mode.dynProb) (!mode.stopOnConfl) ignoreVal F0 F_cur ctx.hp h0 hFin
+        ext ext' vs0 vsFin r →
       (PropSearchM6Mem ctx.hp hFin ext' vsFin ⋆ R) mFin → Q (r, ()) mFin) :
     wp Γ Q X (ticksWrapExpr mode.dynProb ctx.hp st.ticks
-      (Expr.ret (Arg.imm retVal, ()))) mNew := by
+      (if doFlush then searchRootFlushExpr false st.unfl ctx.hp
+       else Expr.ret (Arg.imm retVal, ()))) mNew := by
   let hMemFin := ((((hMem.set_fuel fuelOut).set_propagated st.prop).set_trail_end
     st.tend).set_unassigned st.unass).set_unflushed st.unfl
   obtain ⟨mwl, mwu, moom, mpr, _, _, _, _, _, _, mst, mct, mcr, mc0, mc1⟩ := inv.mem_sync
@@ -550,10 +667,12 @@ private theorem outer_early_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mOl
     intro l hl
     have hlo := inv.large_pairs ih_dm l hl
     rwa [ih_oom] at hlo
-  refine outerExitToPost_wp hAddTicks hm6 hdyn hpres_mem inv.hdr_pres hmem_fields hpost_fields
-    inv.bounds inv.lens inv.unowned (coreWitnessInv_to_emptyWatches inv.core ih_dm)
+  refine outerExitToPost_wp hAddTicks hm6 hdyn hmode_cb hdoFl hpres_mem inv.hdr_pres hmem_fields
+    hpost_fields inv.bounds inv.lens inv.unowned (congrArg (·[23]?) inv.vals_lvl_pres.2.2)
+    (coreWitnessInv_to_emptyWatches inv.core ih_dm)
     (coreWitnessInv_toWatchesInv inv.core ih_dm) hlar inv.nodup inv.arena_perm
-    inv.trail_ext inv.rsns_pres inv.delayed_zero inv.prop_le hprop_lt_entry
+    inv.vals_lvl_pres.1 inv.vals_lvl_pres.2.1
+    inv.trail_ext inv.rsns_pres inv.no_large inv.delayed_zero inv.prop_le hprop_lt_entry
     (by rw [hf_eq]; exact inv.fuel_le) ?_ ?_ ?_ ?_ ?_ rfl hm'' hQ
   · cases mode.stopOnConfl <;> simp only [Bool.not_true, Bool.not_false, Bool.false_eq_true,
       ↓reduceIte] <;> rcases hret with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> simp
@@ -583,6 +702,10 @@ private theorem outer_afterRec_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
     (hFlushSlow : Γ.Has "kissat_flush_delayed_slow" flushDelayedSlowSpec)
     (hFlushWatches : Γ.Has "kissat_flush_delayed_watches" flushDelayedWatchesSpec)
     (hPushOvf : Γ.Has "kissat_propagate_watch_overflow" propagateWatchOverflowSpec)
+    (hDeact : Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec)
+    (hExtGet : mode.dynProb = false → Γ.Has "kissat_ext_get64" extGet64Spec)
+    (hExtSet : mode.dynProb = false → Γ.Has "kissat_ext_set64" extSet64Spec)
+    (hmode_cb : (!mode.dynProb) = true → (!mode.stopOnConfl) = false)
     (hm6 : M6Geom hp ext) (hb0 : PropSearchHdrBounds h0)
     (hl0 : ArrLensOk h0 propSearchArrs vs0)
     (hcw0 : CoreWitnessInv F0 F_cur h0 vs0) (hwat0 : DenseWatchLargeOk h0 vs0)
@@ -597,7 +720,8 @@ private theorem outer_afterRec_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
     (hm : (PropSearchM6Mem hp h0 ext vs0 ⋆ R) m)
     (hQ : ∀ (r : BitVec 64) (hFin : FullHdr) (ext' : List (BitVec 64)) (vsFin : ArrVals)
       (mFin : Mem 64),
-      SearchPropPost (!mode.stopOnConfl) ignoreVal F0 F_cur hp h0 hFin ext ext' vs0 vsFin r →
+      SearchPropPost (!mode.dynProb) (!mode.stopOnConfl) ignoreVal F0 F_cur hp h0 hFin
+        ext ext' vs0 vsFin r →
       (PropSearchM6Mem hp hFin ext' vsFin ⋆ R) mFin → Q (r, ()) mFin) :
     wp Γ Q X
       (outerAfterRecExpr mode hasIgnoreCheck ignoreArg hp h0.propagated h0.trail_end
@@ -673,6 +797,8 @@ private theorem outer_afterRec_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
               arena_perm := arenaPermEq_refl h0.arena_len.toNat vs0.arena
               trail_ext := propTrailExt_refl h0 vs0
               rsns_pres := propTrailRsnsPres_refl h0 vs0
+              vals_lvl_pres := propValsLvlPres_refl h0 vs0
+              no_large := id
               delayed_zero := fun _ => rfl
               mem := by framecalc }⟩
         · intro J0 st m' ⟨hMem, h, vs, inv⟩ hRec
@@ -689,8 +815,8 @@ private theorem outer_afterRec_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
             fsteps_nogrp
             · ftactic =>
                 have hfeq_z : st.fuel = 0#64 := by assumption
-                refine outer_early_exit_wp hAddTicks hm6 hdyn0 (hprop_lt_entry := hlt0)
-                  inv rfl (Or.inr ⟨rfl, hfeq_z⟩) ?_ hQ
+                refine outer_early_exit_wp (doFlush := false) hAddTicks hm6 hdyn0 hmode_cb
+                  (by simp) (hprop_lt_entry := hlt0) inv rfl (Or.inr ⟨rfl, hfeq_z⟩) ?_ hQ
                 framecalc
             · ftactic =>
                 have hlt_st : st.prop.toNat < st.tend.toNat := by assumption
@@ -821,23 +947,23 @@ private theorem outer_afterRec_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
                                 rw [hlit_get, hx.2.2, Nat.xor_assoc, Nat.xor_self, Nat.xor_zero]⟩
                             have hm0' : (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆
                                 (array64 (ctx.hp - 2304#64) ext ⋆ R)) m' := inv.mem
-                            refine postOvfFlushExpr_wp hFlushSlow hFlushWatches hPushOvf
+                            refine postOvfFlushExpr_wp hFlushSlow hFlushWatches hPushOvf hDeact
                               hwv_c har_c hdel_c inv.wstk_eq hnl64 hinner
                               (propSearchHdrPres_of_common inv.hdr_pres inv.mem_pres)
                               (om_c0.trans ih_c0.symm) (om_c1.trans ih_c1.symm)
                               (om_st.trans ih_st.symm) hnl_lvl_get hnl_on hign_arg hign_mode_in
                               (fun hfc => (hno_ign hfc).1) hm0' ?_
                             intro te1 ua1 uf1 tk1' wp' cf' hMem' h' vs' m'' ho
-                            exact outer_postOvf_exit_cont_wp hAddTicks hm6 hdyn0
-                              (fun _ => hig64) hno_ign_use hlt0 inv hlt_st hfeq_nz
+                            exact outer_postOvf_exit_cont_wp hAddTicks hExtGet hExtSet hm6 hdyn0
+                              hmode_cb (fun _ => hig64) hno_ign_use hlt0 inv hlt_st hfeq_nz
                               (fun st' _ _ _ m'' inv' hm' => hRec st' m'' hm' ⟨_, _, _, inv'⟩)
                               ho hQ
             · ftactic =>
                 have hnlt_st : ¬ st.prop.toNat < st.tend.toNat := by assumption
                 have hpeq : st.prop = st.tend :=
                   BitVec.eq_of_toNat_eq (Nat.le_antisymm inv.prop_le (Nat.le_of_not_lt hnlt_st))
-                refine outer_early_exit_wp hAddTicks hm6 hdyn0 (hprop_lt_entry := hlt0)
-                  inv rfl (Or.inl ⟨rfl, hpeq⟩) ?_ hQ
+                refine outer_early_exit_wp (doFlush := !mode.dynProb) hAddTicks hm6 hdyn0
+                  hmode_cb (by simp) (hprop_lt_entry := hlt0) inv rfl (Or.inl ⟨rfl, hpeq⟩) ?_ hQ
                 framecalc
 
 /-- Complete FrameCalc WP theorem for `outerLoopBodyExpr` across all `4` `PropSearch` modes. -/
@@ -851,6 +977,10 @@ public theorem outerLoopBodyExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
     (hFlushSlow : Γ.Has "kissat_flush_delayed_slow" flushDelayedSlowSpec)
     (hFlushWatches : Γ.Has "kissat_flush_delayed_watches" flushDelayedWatchesSpec)
     (hPushOvf : Γ.Has "kissat_propagate_watch_overflow" propagateWatchOverflowSpec)
+    (hDeact : Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec)
+    (hExtGet : mode.dynProb = false → Γ.Has "kissat_ext_get64" extGet64Spec)
+    (hExtSet : mode.dynProb = false → Γ.Has "kissat_ext_set64" extSet64Spec)
+    (hmode_cb : (!mode.dynProb) = true → (!mode.stopOnConfl) = false)
     (hm6 : M6Geom hp ext) (hb0 : PropSearchHdrBounds h0)
     (hl0 : ArrLensOk h0 propSearchArrs vs0)
     (hcw0 : CoreWitnessInv F0 F_cur h0 vs0) (hwat0 : DenseWatchLargeOk h0 vs0)
@@ -864,7 +994,8 @@ public theorem outerLoopBodyExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
     (hm : (PropSearchM6Mem hp h0 ext vs0 ⋆ R) m)
     (hQ : ∀ (r : BitVec 64) (hFin : FullHdr) (ext' : List (BitVec 64)) (vsFin : ArrVals)
       (mFin : Mem 64),
-      SearchPropPost (!mode.stopOnConfl) ignoreVal F0 F_cur hp h0 hFin ext ext' vs0 vsFin r →
+      SearchPropPost (!mode.dynProb) (!mode.stopOnConfl) ignoreVal F0 F_cur hp h0 hFin
+        ext ext' vs0 vsFin r →
       (PropSearchM6Mem hp hFin ext' vsFin ⋆ R) mFin → Q (r, ()) mFin) :
     wp Γ Q X (outerLoopBodyExpr mode hasIgnoreCheck ignoreArg hp prop0 tend0) m := by
   subst hprop0 htend0
@@ -878,7 +1009,8 @@ public theorem outerLoopBodyExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
     sym =>
       fsteps_nogrp
       · ftactic =>
-          exact outer_afterRec_wp hWm hAddTicks hFlushSlow hFlushWatches hPushOvf hm6 hb0 hl0
+          exact outer_afterRec_wp hWm hAddTicks hFlushSlow hFlushWatches hPushOvf hDeact
+            (fun _ => hExtGet hdyn) (fun _ => hExtSet hdyn) hmode_cb hm6 hb0 hl0
             hcw0 hwat0 hnd0 hdm0 hlt0 hdyn0 hoom0
             ⟨fun ht => absurd (hdyn.symm.trans ht) (by decide), fun _ => ⟨rfl, hdyn0 hdyn⟩⟩
             hign_arg hign_mode hno_ign (by dsimp only [PropSearchM6Mem]; framecalc) hQ
@@ -886,8 +1018,8 @@ public theorem outerLoopBodyExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
     sym =>
       fsteps_nogrp
       · ftactic =>
-          exact outer_afterRec_wp hWm hAddTicks hFlushSlow hFlushWatches hPushOvf hm6 hb0 hl0
-            hcw0 hwat0 hnd0 hdm0 hlt0 hdyn0 hoom0
+          exact outer_afterRec_wp hWm hAddTicks hFlushSlow hFlushWatches hPushOvf hDeact
+            hExtGet hExtSet hmode_cb hm6 hb0 hl0 hcw0 hwat0 hnd0 hdm0 hlt0 hdyn0 hoom0
             ⟨fun _ => by rw [Bool.eq_iff_iff]; simp [beq_iff_eq],
               fun hf => absurd (hdyn.symm.trans hf) (by decide)⟩
             hign_arg hign_mode hno_ign (by dsimp only [PropSearchM6Mem]; framecalc) hQ

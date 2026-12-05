@@ -127,6 +127,29 @@ public theorem fl_bv32_zext64_mul4 (v : BitVec 32) :
                      (.jump J69.fst (.imm 0, ())))
                   (.jump J69.fst (.imm 0, ()))))))
 
+private theorem fl_trail_of_pos {F0 : CNF Nat} {F_cur : List (List Nat)} {cut l : Nat}
+    {h : FullHdr} {vs : ArrVals} (hw : FailedLitCutCoreInvW F0 F_cur cut h vs)
+    (hl_lt : l < 2 * h.cur_vars.toNat) (hfals : vs.values[l]?.getD 0#8 = 255#8)
+    (hpos : 0 < (vs.level[l / 2]?.getD 0#32).toNat) :
+    ∃ m < h.trail_end.toNat, (vs.trail[m]?.getD 0#32).toNat = l ^^^ 1 :=
+  hw.vals_pos_on_trail (l ^^^ 1) (litNeg_lt_two_mul hl_lt) ((hw.vals_neg_iff l hl_lt).mp hfals)
+    (by rw [fl_xor1_div2]; exact hpos)
+
+private theorem fl_seed_lit_skip {F0 : CNF Nat} {F_cur : List (List Nat)} {cut t q : Nat}
+    {h : FullHdr} {vs : ArrVals} {mrk : List (BitVec 8)}
+    (hw : FailedLitCutCoreInvW F0 F_cur cut h vs) (_ht_le : t ≤ h.trail_end.toNat)
+    (hq_lt : q < 2 * h.cur_vars.toNat) (hfals : vs.values[q]?.getD 0#8 = 255#8)
+    (hpos : 0 < (vs.level[q / 2]?.getD 0#32).toNat →
+      mrk[q / 2]?.getD 0#8 ≠ 0#8 ∧ ∃ m < t, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1) :
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [q ^^^ 1]) ∨ q ∈ flLits mrk vs.trail t := by
+  by_cases hlv0 : (vs.level[q / 2]?.getD 0#32).toNat = 0
+  · exact Or.inl (hw.vals_level0_sound (q ^^^ 1) (litNeg_lt_two_mul hq_lt)
+      ((hw.vals_neg_iff q hq_lt).mp hfals) (by rw [fl_xor1_div2]; exact hlv0))
+  · obtain ⟨hmrk, m, hm_t, hm_eq⟩ := hpos (Nat.pos_of_ne_zero hlv0)
+    have hmem : m ∈ flIdxs mrk vs.trail t :=
+      flIdxs_mem_iff.mpr ⟨hm_t, by rw [hm_eq, fl_xor1_div2]; exact hmrk⟩
+    exact Or.inr (List.mem_map.mpr ⟨m, hmem, by rw [hm_eq, fl_xor1_xor1]⟩)
+
 /-- Shared post-seeding predicate passed to `Jseed` by both `fl_seed_bin_wp` and
 `fl_seed_large_wp`. -/
 @[expose] public def FlSeedPost (F_cur : List (List Nat)) (cut : Nat) (hp : BitVec 64)
@@ -201,8 +224,8 @@ public theorem fl_seed_bin_wp {Γ Q X}
       dsimp only [c0]; rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
     have hc1_to : c1.toNat = h.confl_lit1.toNat := by
       dsimp only [c1]; rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-    have hm_t0 := (hw0.vals_false_iff _ hc0_lt).mp hf0
-    have hm_t1 := (hw0.vals_false_iff _ hc1_lt).mp hf1
+    have hm_t0 := fl_trail_of_pos hw0 hc0_lt hf0
+    have hm_t1 := fl_trail_of_pos hw0 hc1_lt hf1
     have hfl0_nil : flIdxs vs.mark vs.trail h.trail_end.toNat = [] :=
       flIdxs_eq_nil_of_zero fun j hj => hpre.mrk_zero ((vs.trail[j]?.getD 0#32).toNat / 2)
         (Nat.lt_of_lt_of_le (Nat.div_lt_of_lt_mul (hw0.trail_lits_lt j hj)) hcv_le)
@@ -305,12 +328,15 @@ public theorem fl_seed_bin_wp {Γ Q X}
                                 have hlv1_cl :
                                     (vs.level[c1.toNat / 2]?.getD 0#32).toNat =
                                       h.cur_level.toNat := by
-                                  obtain ⟨m1', hm1_te, hm1_eq⟩ := hm_t1
-                                  have hle := hw0.lvl_le m1' hm1_te
+                                  obtain ⟨m1', hm1_te, hm1_eq⟩ :=
+                                    hm_t1 (by simpa only [hc1_to] using hlvl_pos)
+                                  have hle := hw0.vals_lvl_le _ (hw0.trail_lits_lt m1' hm1_te)
+                                    (hw0.trail_vals_true m1' hm1_te)
                                   rw [hm1_eq, fl_xor1_div2, ← hc1_to] at hle; omega
                                 have hmcl_lt : ha.min_clr_len.toNat < h.cur_vars.toNat :=
                                   (fl_push_step hw0 hcl1 hoka (Nat.le_refl _) (by omega) hmrk0
-                                    hlvl_pos (hc1_to ▸ hm_t1)
+                                    hlvl_pos
+                                    (hc1_to ▸ hm_t1 (by simpa only [hc1_to] using hlvl_pos))
                                     (hc1_to ▸ hconfl2.2 (hc1_to ▸ hlv1_cl))).1
                                 have hmcl_ws : ha.min_clr_len.toNat < vsa.work_stk1.length := by
                                   omega
@@ -332,7 +358,7 @@ public theorem fl_seed_bin_wp {Γ Q X}
                                     obtain ⟨hokb, hlen_b, hpres_b, hc1_in, hm2'⟩ :=
                                       fl_seed_lit_step (hp := hp) (ext := ext) (R := R) (m := m2)
                                         hF hw0 hcl1 hoka (by omega) hmrk0 hlvl_pos
-                                        (hc1_to ▸ hm_t1)
+                                        (hc1_to ▸ hm_t1 (by simpa only [hc1_to] using hlvl_pos))
                                         (hc1_to ▸ hconfl2.2 (hc1_to ▸ hlv1_cl))
                                         (by framecalc)
                                     have hu2_eq : (u1 + 1).toNat =
@@ -354,9 +380,11 @@ public theorem fl_seed_bin_wp {Γ Q X}
                                       rw [hv1_to]; exact hv1_mrk)) ≠ 0#32 := by assumption
                                   rw [List.getElem?_eq_getElem hv1_mrk, Option.getD_some]
                                   intro hz; exact h1 (by simp only [hv1_to, hz]; rfl)
-                                have hc1_in := fl_mark_lit_skip (mrk := vsa.mark) (q := c1.toNat)
-                                  hw0 hcl1 (Nat.le_refl _) (fun _ => hc1_to ▸ hm_t1)
-                                  (fun _ => ⟨hmrk_nz, hc1_to ▸ hm_t1⟩)
+                                have hc1_in := fl_seed_lit_skip (mrk := vsa.mark) (q := c1.toNat)
+                                  hw0 (Nat.le_refl _) (by simpa only [hc1_to] using hc1_lt)
+                                  (by simpa only [hc1_to] using hf1)
+                                  (fun hp => ⟨hmrk_nz,
+                                    hc1_to ▸ hm_t1 (by simpa only [hc1_to] using hp)⟩)
                                 exact ⟨ha, vsa, hu1_le, hoka, hu1_eq, hc0_in, hc1_in, hm1⟩
                             · ftactic =>
                                 have hlvl0 : (vs.level[c1.toNat / 2]?.getD 0#32).toNat = 0 := by
@@ -366,8 +394,9 @@ public theorem fl_seed_bin_wp {Γ Q X}
                                   rw [← hlvl_eqa, List.getElem?_eq_getElem hv1_lvl,
                                     Option.getD_some]
                                   simp only [hv1_to] at h1; omega
-                                have hc1_in := fl_mark_lit_skip (mrk := vsa.mark) (q := c1.toNat)
-                                  hw0 hcl1 (Nat.le_refl _) (fun _ => hc1_to ▸ hm_t1)
+                                have hc1_in := fl_seed_lit_skip (mrk := vsa.mark) (q := c1.toNat)
+                                  hw0 (Nat.le_refl _) (by simpa only [hc1_to] using hc1_lt)
+                                  (by simpa only [hc1_to] using hf1)
                                   (fun hp => by omega)
                                 exact ⟨ha, vsa, hu1_le, hoka, hu1_eq, hc0_in, hc1_in, hm1⟩))
                     (fun _ _ => by
@@ -397,8 +426,10 @@ public theorem fl_seed_bin_wp {Γ Q X}
                             have hlv0_cl :
                                 (vs.level[c0.toNat / 2]?.getD 0#32).toNat =
                                   h.cur_level.toNat := by
-                              obtain ⟨m0', hm0_te, hm0_eq⟩ := hm_t0
-                              have hle := hw0.lvl_le m0' hm0_te
+                              obtain ⟨m0', hm0_te, hm0_eq⟩ :=
+                                hm_t0 (by simpa only [hc0_to] using hlvl_pos)
+                              have hle := hw0.vals_lvl_le _ (hw0.trail_lits_lt m0' hm0_te)
+                                (hw0.trail_vals_true m0' hm0_te)
                               rw [hm0_eq, fl_xor1_div2, ← hc0_to] at hle; omega
                             have hmcl_lt : h0.min_clr_len.toNat < h.cur_vars.toNat := by
                               rw [hh0]; change 0 < h.cur_vars.toNat; omega
@@ -421,7 +452,8 @@ public theorem fl_seed_bin_wp {Γ Q X}
                                 obtain ⟨hoka, hlen_a, _, hc0_in, hm1'⟩ :=
                                   fl_seed_lit_step (hp := hp) (ext := ext) (R := R) (m := m1)
                                     hF hw0 hcl1 hok0 (by omega) hmrk0 hlvl_pos
-                                    (hc0_to ▸ hm_t0) (hc0_to ▸ hconfl2.1 (hc0_to ▸ hlv0_cl))
+                                    (hc0_to ▸ hm_t0 (by simpa only [hc0_to] using hlvl_pos))
+                                    (hc0_to ▸ hconfl2.1 (hc0_to ▸ hlv0_cl))
                                     (by framecalc)
                                 exact ⟨_, _, by change (0#64 + 1#64).toNat ≤ _; change 1 ≤ _; omega,
                                   hoka, by rw [hlen_a, hfl0_nil]; rfl, hc0_in, hm1'⟩
@@ -440,8 +472,9 @@ public theorem fl_seed_bin_wp {Γ Q X}
                                   rw [hv0_to]; exact hv0_lvl)).toNat := by assumption
                               rw [List.getElem?_eq_getElem hv0_lvl, Option.getD_some]
                               simp only [hv0_to] at h1; omega
-                            have hc0_in := fl_mark_lit_skip (mrk := vs.mark) (q := c0.toNat)
-                              hw0 hcl1 (Nat.le_refl _) (fun _ => hc0_to ▸ hm_t0)
+                            have hc0_in := fl_seed_lit_skip (mrk := vs.mark) (q := c0.toNat)
+                              hw0 (Nat.le_refl _) (by simpa only [hc0_to] using hc0_lt)
+                              (by simpa only [hc0_to] using hf0)
                               (fun hp => by omega)
                             exact ⟨h0, vs, Nat.zero_le _, hok0, by rw [hfl0_nil]; rfl, hc0_in,
                               hm0⟩))
@@ -705,7 +738,7 @@ public theorem fl_seed_large_wp {Γ Q X}
                           Nat.div_lt_of_lt_mul hlit_lt
                         have hi1_to : (i + 1).toNat = i.toNat + 1 :=
                           bv32_add1_toNat hi_lt csz.isLt
-                        have hlit_trail := (hw0.vals_false_iff _ hlit_lt).mp (hfals _ hlit_mem)
+                        have hlit_trail := fl_trail_of_pos hw0 hlit_lt (hfals _ hlit_mem)
                         have hlv_lvl : lit.toNat / 2 < vsi.level.length := by omega
                         have hlv_mrk : lit.toNat / 2 < vsi.mark.length := by omega
                         have ha_div4 : ((BitVec.setWidth 64 (BitVec.setWidth 32 h0.confl_ref) +
@@ -770,12 +803,14 @@ public theorem fl_seed_large_wp {Γ Q X}
                                       (by simpa only [hlv_idx] using h1)
                                   have hlv_cl : (vs.level[lit.toNat / 2]?.getD 0#32).toNat =
                                       h.cur_level.toNat := by
-                                    obtain ⟨ml, hml_te, hml_eq⟩ := hlit_trail
-                                    have hle := hw0.lvl_le ml hml_te
+                                    obtain ⟨ml, hml_te, hml_eq⟩ := hlit_trail hlvl_pos
+                                    have hle := hw0.vals_lvl_le _ (hw0.trail_lits_lt ml hml_te)
+                                      (hw0.trail_vals_true ml hml_te)
                                     rw [hml_eq, fl_xor1_div2] at hle; omega
                                   have hmcl_lt : hi.min_clr_len.toNat < h.cur_vars.toNat :=
                                     (fl_push_step hw0 hcl1 hoki (Nat.le_refl _) hlit_lt hmrk0
-                                      hlvl_pos hlit_trail (hconfl2 _ hlit_mem hlv_cl)).1
+                                      hlvl_pos (hlit_trail hlvl_pos)
+                                      (hconfl2 _ hlit_mem hlv_cl)).1
                                   have hmcl_ws : hi.min_clr_len.toNat < vsi.work_stk1.length := by
                                     omega
                                   have hmcl_mod4 : (hi.min_clr_len * 4#64).toNat % 4 = 0 :=
@@ -810,7 +845,8 @@ public theorem fl_seed_large_wp {Γ Q X}
                                           obtain ⟨hok2, hlen2, hpres2, hlit_in, hm2'⟩ :=
                                             fl_seed_lit_step (hp := hp) (ext := ext) (R := R)
                                               (m := m2) hF hw0 hcl1 hoki hlit_lt hmrk0
-                                              hlvl_pos hlit_trail (hconfl2 _ hlit_mem hlv_cl)
+                                              hlvl_pos (hlit_trail hlvl_pos)
+                                              (hconfl2 _ hlit_mem hlv_cl)
                                               (by framecalc)
                                           have hcovi2 := fun q hq =>
                                             (hcovi q hq).elim Or.inl fun hm => Or.inr (hpres2 q hm)
@@ -829,9 +865,9 @@ public theorem fl_seed_large_wp {Γ Q X}
                                         rw [hlv_idx]; exact hlv_mrk)) ≠ 0#32 := by assumption
                                     rw [List.getElem?_eq_getElem hlv_mrk, Option.getD_some]
                                     intro hz; exact h1 (by simp only [hlv_idx, hz]; rfl)
-                                  have hlit_in := fl_mark_lit_skip (mrk := vsi.mark)
-                                    (q := lit.toNat) hw0 hcl1 (Nat.le_refl _)
-                                    (fun _ => hlit_trail) (fun _ => ⟨hmrk_nz, hlit_trail⟩)
+                                  have hlit_in := fl_seed_lit_skip (mrk := vsi.mark)
+                                    (q := lit.toNat) hw0 (Nat.le_refl _) hlit_lt (hfals _ hlit_mem)
+                                    (fun hp => ⟨hmrk_nz, hlit_trail hp⟩)
                                   have hcov2 := fl_take_succ_list _ hlit_ll _ hcovi
                                     (hlit_get ▸ hlit_in)
                                   exact ⟨hi, vsi, hoki, hui_eq, hcov2, hm1⟩
@@ -845,9 +881,9 @@ public theorem fl_seed_large_wp {Γ Q X}
                                     rw [← hlvl_i, List.getElem?_eq_getElem hlv_lvl,
                                       Option.getD_some]
                                     simp only [hlv_idx] at h1; omega
-                                  have hlit_in := fl_mark_lit_skip (mrk := vsi.mark)
-                                    (q := lit.toNat) hw0 hcl1 (Nat.le_refl _)
-                                    (fun _ => hlit_trail) (fun hp => by omega)
+                                  have hlit_in := fl_seed_lit_skip (mrk := vsi.mark)
+                                    (q := lit.toNat) hw0 (Nat.le_refl _) hlit_lt (hfals _ hlit_mem)
+                                    (fun hp => by omega)
                                   have hcov2 := fl_take_succ_list _ hlit_ll _ hcovi
                                     (hlit_get ▸ hlit_in)
                                   exact ⟨hi, vsi, hoki, hui_eq, hcov2, hm1⟩)

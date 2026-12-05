@@ -622,16 +622,73 @@ public theorem delayedWatchesPairsOk_congr_ar {cv al al' idx dlen skip_lit : Nat
   · left; rwa [h3]
   · right; rwa [h4]
 
-/-! ## 3. `SearchPropPost` Assembly Helpers -/
+/-! ## 3. `InnerNoLarge` Step & `SearchPropPost` Assembly Helpers -/
 
-public theorem searchPropPost_noop {isBeyond : Bool} {ignore_ref : BitVec 64}
+public theorem innerNoLarge_bin_keep {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
+    {not_lit off q p end_v : Nat} {di : BitVec 64} {w0 : BitVec 32}
+    (hnl : InnerNoLarge h vs not_lit off q p end_v di)
+    (hsw : SplitWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
+      vs.arena vs.watch_vec vs.watch_stk not_lit off q p end_v)
+    (hnot : not_lit < 2 * h.cur_vars.toNat) (hp_lt : p < end_v)
+    (hw0 : vs.watch_stk[p]? = some w0) (hbin : (w0 &&& pwBinFlag) ≠ 0#32) :
+    InnerNoLarge h (vs.set .watch_stk (vs.watch_stk.set q w0))
+      not_lit off (q + 1) (p + 1) end_v di := by
+  have hq_ge := hsw.q_ge
+  have hqp := hsw.q_le_p
+  have hp_end := hsw.p_le_end
+  have hkept := hnl.1
+  have hrem := hnl.2.1
+  have hoth := hnl.2.2.1
+  have hdi := hnl.2.2.2
+  let wstk' := vs.watch_stk.set q w0
+  have hp_len : p < vs.watch_stk.length := (List.getElem?_eq_some_iff.mp hw0).1
+  have hpre : arenaWatchLargePairs wstk' off (q - off) =
+      arenaWatchLargePairs vs.watch_stk off (q - off) :=
+    Dense.arenaWatchLargePairs_congr_slice fun j hj => List.getElem?_set_ne (by omega)
+  have hslice' : WatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena wstk'
+      not_lit off (q - off) :=
+    Dense.watchSliceOk_relocate (fun j hj => List.getElem?_set_ne (by omega)) hsw.kept_slice
+  have hkept' : arenaWatchLargePairs wstk' off (q + 1 - off) = [] := by
+    rw [show q + 1 - off = (q - off) + 1 by omega,
+      arenaWatchLargePairs_append_bin hslice'
+        (by rw [show off + (q - off) = q by omega]; exact List.getElem?_set_self (by omega)) hbin,
+      hpre, hkept]
+  have hrem_step : arenaWatchLargePairs vs.watch_stk p (end_v - p) =
+      arenaWatchLargePairs vs.watch_stk (p + 1) (end_v - (p + 1)) := by
+    rw [show end_v - p = (end_v - (p + 1)) + 1 by omega,
+      Proofs.Watch.arenaWatchLargePairs_succ]
+    simp [hw0, show (w0 &&& 0x80000000#32) ≠ 0#32 from hbin]
+  have hrem' : arenaWatchLargePairs wstk' (p + 1) (end_v - (p + 1)) = [] := by
+    have hcong : arenaWatchLargePairs wstk' (p + 1) (end_v - (p + 1)) =
+        arenaWatchLargePairs vs.watch_stk (p + 1) (end_v - (p + 1)) :=
+      Dense.arenaWatchLargePairs_congr_slice fun j _ => List.getElem?_set_ne (by omega)
+    rw [hcong, ← hrem_step, hrem]
+  refine ⟨hkept', hrem', fun l hl hne => ?_, hdi⟩
+  change arenaWatchLargePairs wstk' (watchOff vs.watch_vec l) (watchSize vs.watch_vec l) = []
+  by_cases hpos : watchSize vs.watch_vec l = 0
+  · rw [hpos]; rfl
+  · have hcong : arenaWatchLargePairs wstk'
+        (watchOff vs.watch_vec l) (watchSize vs.watch_vec l) =
+        arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l) (watchSize vs.watch_vec l) := by
+      apply Dense.arenaWatchLargePairs_congr_slice
+      intro k hk
+      apply List.getElem?_set_ne
+      have hdis := hsw.layout.disjoint l not_lit hl hnot hne (Nat.pos_of_ne_zero hpos)
+        (by rw [hsw.sz_eq]; exact hsw.sz_pos)
+      rw [hsw.off_eq, hsw.sz_eq] at hdis
+      omega
+    rw [hcong]
+    exact hoth l hl hne
+
+public theorem searchPropPost_noop {canFlush isBeyond : Bool} {ignore_ref : BitVec 64}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h : FullHdr}
     {ext : List (BitVec 64)} {vs : ArrVals}
     (hm6 : M6Geom hp ext) (hb : PropSearchHdrBounds h) (hl : ArrLensOk h propSearchArrs vs)
     (hw : CoreWitnessInv F0 F_cur h vs) (hwat : DenseWatchLargeOk h vs)
     (hnd : ArenaVarsNodup h.arena_len.toNat vs.arena)
-    (hge : h.trail_end.toNat ≤ h.propagated.toNat) :
-    SearchPropPost isBeyond ignore_ref F0 F_cur hp h h ext ext vs vs 0#64 := by
+    (hge : h.trail_end.toNat ≤ h.propagated.toNat)
+    (hno_flush : canFlush = false ∨ h.cur_level ≠ 0#64 ∨ h.unflushed = 0#64 ∨ h.probing ≠ 0#64) :
+    SearchPropPost canFlush isBeyond ignore_ref F0 F_cur hp h h ext ext vs vs 0#64 := by
   have heq : h.propagated = h.trail_end := by
     have := hb.dense.propagated_le; exact BitVec.eq_of_toNat_eq (by omega)
   refine
@@ -641,42 +698,140 @@ public theorem searchPropPost_noop {isBeyond : Bool} {ignore_ref : BitVec 64}
       bounds := hb
       lens := hl
       unowned _ _ := rfl
+      glue_used_23_eq := rfl
       core := hw
       watch_ok := hwat
       nodup := hnd
       arena_perm := arenaPermEq_refl h.arena_len.toNat vs.arena
-      trail_ext := propTrailExt_refl h vs
-      rsns_pres := propTrailRsnsPres_refl h vs
+      values_pres _ _ _ := rfl
+      level_pres_vals _ _ _ := rfl
+      trail_ext _ := propTrailExt_refl h vs
+      rsns_pres _ := propTrailRsnsPres_refl h vs
       delayed_zero _ := rfl
       fuel_le := Nat.le_refl _
       ret_cases := by cases isBeyond <;> simp
       confl_beyond _ := ⟨rfl, rfl, rfl, rfl⟩
       on_0 _ :=
-        ⟨heq, fun _ => rfl, id, fun hlt => by rw [heq] at hlt; exact absurd hlt (Nat.lt_irrefl _)⟩
+        ⟨heq, fun _ =>
+          ⟨fun ⟨hcf, hcl, hpr⟩ =>
+            have hun0 : h.unflushed = 0#64 := by
+              rcases hno_flush with h1 | h2 | h3 | h4
+              · exact absurd hcf (by simp [h1])
+              · exact absurd hcl h2
+              · exact h3
+              · exact absurd hpr h4
+            ⟨hun0, Or.inr ⟨rfl, propTrailExt_refl h vs, propTrailRsnsPres_refl h vs⟩⟩,
+           fun _ => rfl⟩,
+         id, fun hlt => by rw [heq] at hlt; exact absurd hlt (Nat.lt_irrefl _)⟩
       on_1 _ hr := by simp at hr
       on_2 hr := by simp at hr
-      noop _ := ⟨rfl, rfl, rfl, rfl⟩ }
+      noop := fun _ _ => ⟨rfl, rfl, rfl, rfl⟩
+      noop_flush := fun hcf hcl hpr _ hun => by
+        rcases hno_flush with h1 | h2 | h3 | h4
+        · exact absurd hcf (by simp [h1])
+        · exact absurd hcl h2
+        · exact absurd h3 hun
+        · exact absurd hpr h4
+      no_large_pres := fun hnol l hl => hnol l hl
+      on_2_trail := fun hr => by simp at hr }
 
-public theorem searchPropPost_entry_oom {isBeyond : Bool} {ignore_ref : BitVec 64}
+public theorem searchPropPost_noop_flush {ignore_ref : BitVec 64}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h : FullHdr}
+    {ext : List (BitVec 64)} {vs : ArrVals}
+    (hm6 : M6Geom hp ext) (hb : PropSearchHdrBounds h) (hl : ArrLensOk h propSearchArrs vs)
+    (hw : CoreWitnessInv F0 F_cur h vs) (hwat : DenseWatchLargeOk h vs)
+    (hnd : ArenaVarsNodup h.arena_len.toNat vs.arena)
+    (hge : h.trail_end.toNat ≤ h.propagated.toNat)
+    (hcl0 : h.cur_level = 0#64) (hun : h.unflushed ≠ 0#64) (hpr0 : h.probing = 0#64) :
+    let h' :=
+      (((((h.set_trail_end 0#64).set_propagated 0#64).set_unflushed 0#64).set_confl_ref
+        0xFFFFFFFF#64).set_confl_type 0#64)
+    SearchPropPost true false ignore_ref F0 F_cur hp h h' ext ext vs vs 0#64 := by
+  intro h'
+  have hcfg : h.CfgEq h' := rfl
+  have hpres : PropSearchHdrPres h h' := ⟨by cases h; rfl⟩
+  have hb' : PropSearchHdrBounds h' :=
+    { dense :=
+        { max_vars_lt := hb.dense.max_vars_lt
+          arena_cap_lt := hb.dense.arena_cap_lt
+          wcap_lt := hb.dense.wcap_lt
+          cur_vars_le := hb.dense.cur_vars_le
+          arena_len_le := hb.dense.arena_len_le
+          wlen_le := hb.dense.wlen_le
+          trail_end_le := by
+            change (0#64 : BitVec 64).toNat ≤ h.cur_vars.toNat
+            exact Nat.zero_le _
+          propagated_le := Nat.le_refl _ }
+      delayed_cap_lt := hb.delayed_cap_lt }
+  have hl' : ArrLensOk h' propSearchArrs vs := arrLensOk_congr_hdr hcfg hl
+  have hwat' : DenseWatchLargeOk h' vs := fun hdm l hl_lt =>
+    hwat (by change h.dense_mode = 0#64 at hdm; exact hdm) l hl_lt
+  have hno_c : ∀ hcf : Bool, hcf = false ∨ h.cur_level ≠ 0#64 ∨ h.probing ≠ 0#64 →
+      hcf = true → False := by
+    intro hcf hcond ht
+    rcases hcond with hf | hc | hp0
+    · exact absurd ht (by simp [hf])
+    · exact absurd hcl0 hc
+    · exact absurd hpr0 hp0
+  refine
+    { m6 := hm6
+      ext_step := M6ExtStep.refl h ext
+      hdr := hpres
+      bounds := hb'
+      lens := hl'
+      unowned _ _ := rfl
+      glue_used_23_eq := rfl
+      core := coreWitnessInv_flush_trail_zero hw hcl0
+      watch_ok := hwat'
+      nodup := hnd
+      arena_perm := arenaPermEq_refl h.arena_len.toNat vs.arena
+      values_pres _ _ _ := rfl
+      level_pres_vals _ _ _ := rfl
+      trail_ext hcond := absurd rfl (fun hc => hno_c true hcond hc)
+      rsns_pres hcond := absurd rfl (fun hc => hno_c true hcond hc)
+      delayed_zero _ := rfl
+      fuel_le := Nat.le_refl _
+      ret_cases := by simp
+      confl_beyond h := by cases h
+      on_0 := fun _ =>
+        ⟨rfl, fun _ =>
+          ⟨fun _ => ⟨rfl, Or.inl ⟨rfl, rfl, rfl, rfl⟩⟩, fun hneg => absurd ⟨rfl, hcl0, hpr0⟩ hneg⟩,
+         id, fun hlt => absurd hlt (Nat.not_lt_of_ge hge)⟩
+      on_1 _ hr := by simp at hr
+      on_2 hr := by simp at hr
+      noop _ hcond := by
+        rcases hcond with h1 | h2 | h3 | h4
+        · cases h1
+        · exact absurd hcl0 h2
+        · exact absurd h3 hun
+        · exact absurd hpr0 h4
+      noop_flush _ _ _ _ _ := ⟨rfl, rfl, rfl, rfl⟩
+      no_large_pres hnol l hl_lt := hnol l hl_lt
+      on_2_trail hr := by simp at hr }
+
+public theorem searchPropPost_entry_oom {canFlush isBeyond : Bool} {ignore_ref : BitVec 64}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h : FullHdr}
     {ext : List (BitVec 64)} {vs : ArrVals}
     (hm6 : M6Geom hp ext) (hb : PropSearchHdrBounds h) (hl : ArrLensOk h propSearchArrs vs)
     (hw : CoreWitnessInv F0 F_cur h vs) (hwat : DenseWatchLargeOk h vs)
     (hnd : ArenaVarsNodup h.arena_len.toNat vs.arena)
     (hlt : h.propagated.toNat < h.trail_end.toNat) (hoom : h.oom ≠ 0#64) :
-    SearchPropPost isBeyond ignore_ref F0 F_cur hp h h ext ext vs vs 2#64 :=
+    SearchPropPost canFlush isBeyond ignore_ref F0 F_cur hp h h ext ext vs vs 2#64 :=
   { m6 := hm6
     ext_step := M6ExtStep.refl h ext
     hdr := PropSearchHdrPres.refl h
     bounds := hb
     lens := hl
     unowned _ _ := rfl
+    glue_used_23_eq := rfl
     core := hw
     watch_ok := hwat
     nodup := hnd
     arena_perm := arenaPermEq_refl h.arena_len.toNat vs.arena
-    trail_ext := propTrailExt_refl h vs
-    rsns_pres := propTrailRsnsPres_refl h vs
+    values_pres _ _ _ := rfl
+    level_pres_vals _ _ _ := rfl
+    trail_ext _ := propTrailExt_refl h vs
+    rsns_pres _ := propTrailRsnsPres_refl h vs
     delayed_zero _ := rfl
     fuel_le := Nat.le_refl _
     ret_cases := by cases isBeyond <;> simp
@@ -684,6 +839,9 @@ public theorem searchPropPost_entry_oom {isBeyond : Bool} {ignore_ref : BitVec 6
     on_0 hr := by simp at hr
     on_1 _ hr := by simp at hr
     on_2 _ := Or.inl hoom
-    noop heq := by rw [heq] at hlt; exact absurd hlt (Nat.lt_irrefl _) }
+    noop heq := by rw [heq] at hlt; exact absurd hlt (Nat.lt_irrefl _)
+    noop_flush _ _ _ heq := by rw [heq] at hlt; exact absurd hlt (Nat.lt_irrefl _)
+    no_large_pres hnol l hl := hnol l hl
+    on_2_trail _ := ⟨propTrailExt_refl h vs, propTrailRsnsPres_refl h vs⟩ }
 
 end LeanQbe.T.Examples.Kissat.Proofs.PropSearch

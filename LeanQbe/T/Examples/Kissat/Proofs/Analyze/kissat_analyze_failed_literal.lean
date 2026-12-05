@@ -162,12 +162,14 @@ private theorem fl_rsn_cut_info {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : 
       let ot := (vs.reason[lit'.toNat / 2]?.getD 0xFFFFFFFF#32 &&& 0x7FFFFFFF#32).toNat
       ot < 2 * h.cur_vars.toNat ∧
       (cnfOfClauses F_cur).EntailsClause (cnfClause [lit'.toNat, ot]) ∧
-      ∃ m < t'.toNat, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
-        (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[lit'.toNat / 2]?.getD 0#32).toNat
+      (((vs.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs.values[ot]?.getD 0#8 = 0xFF#8) ∨
+        ∃ m < t'.toNat, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
+          (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[lit'.toNat / 2]?.getD 0#32).toNat)
      else
       let cref := (vs.reason[lit'.toNat / 2]?.getD 0xFFFFFFFF#32).toNat
       cref ∈ arenaClauseRefs h vs.arena ∧ arenaClauseGarb vs.arena cref = false ∧
       ∀ l ∈ arenaClauseLits vs.arena cref, l = lit'.toNat ∨
+        ((vs.level[l / 2]?.getD 0#32).toNat = 0 ∧ vs.values[l]?.getD 0#8 = 0xFF#8) ∨
         ∃ m < t'.toNat, (vs.trail[m]?.getD 0#32).toNat = l ^^^ 1 ∧
           (vs.level[l / 2]?.getD 0#32).toNat ≤ (vs.level[lit'.toNat / 2]?.getD 0#32).toNat) := by
   have hrsn_eq1 : vs1.reason = vs.reason := by rw [hok1.vals]
@@ -187,6 +189,81 @@ private theorem fl_rsn_cut_info {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : 
   have hri := hpre.core.reason_inv_cut t'.toNat ht'_cut (by rwa [htrl_t'])
   rw [htrl_t'] at hri
   exact ⟨hrsn_val, ht'_cut, hri⟩
+
+private def flUnitPushExpr (pTmpLits cv unres ucnt t' : BitVec 64) (done err' : Bool)
+    (unit lit' : BitVec 32) (Jexit : Cont [i64, i64, .bool, i64, i32, .bool])
+    (Jafter : Cont [i64, i32, .bool]) : Expr Val Cont [i64] :=
+  .let_ (Op.mk (.cmp .eq i64 .bool rfl) (.var unres, .imm 1, ())) fun b0 =>
+  .jnz (.var b0.fst)
+    (.let_ (Op.mk (.xor i32) (.var lit', .imm 1, ())) fun x0 =>
+     .let_ (Op.mk (.cmp .ult i64 .bool rfl) (.var ucnt, .var cv, ())) fun b1 =>
+     .jnz (.var b1.fst)
+       (.let_ (Op.mk (.mul i64) (.var ucnt, .imm 4, ())) fun o1 =>
+        .let_ (Op.mk (.add i64) (.var pTmpLits, .var o1.fst, ())) fun p1 =>
+        .store (t := i32) (.var x0.fst) (.var p1.fst)
+          (.let_ (Op.mk (.add i64) (.var ucnt, .imm 1, ())) fun u1 =>
+           .jump Jafter (.var u1.fst, .var x0.fst, .var err', ())))
+       (.jump Jexit (.var unres, .var ucnt, .var done, .var t', .var x0.fst, .imm true, ())))
+    (.jump Jafter (.var ucnt, .var unit, .var err', ()))
+
+private theorem fl_unit_push_wp {Γ Q X} {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
+    {hp : BitVec 64} {h h_lp : FullHdr} {ext : List (BitVec 64)} {vs vs_lp : ArrVals}
+    {R : Mem 64 → Prop} {unres ucnt t' : BitVec 64} {done err' : Bool}
+    {unit lit' : BitVec 32} {m1 : Mem 64}
+    {Jexit : Cont [i64, i64, .bool, i64, i32, .bool]} {Jafter : Cont [i64, i32, .bool]}
+    (hpre : FailedLitPre F0 F_cur cut hp h ext vs)
+    (hok_lp : FailedStateOk h h_lp vs vs_lp cut)
+    (ht'_te : t'.toNat ≤ h.trail_end.toNat) (he_f : err' = false)
+    (hlit'_lt : lit'.toNat < 2 * h.cur_vars.toNat)
+    (htrl_t' : (vs.trail[t'.toNat]?.getD 0#32).toNat = lit'.toNat)
+    (hmrk_t'_0 : vs_lp.mark[lit'.toNat / 2]?.getD 0#8 ≠ 0#8)
+    (hunres_t'_0 : unres.toNat = (flIdxs vs_lp.mark vs.trail (t'.toNat + 1)).length)
+    (hact_t'_0 :
+      (cnfOfClauses F_cur).EntailsClause (cnfClause (flLits vs_lp.mark vs.trail (t'.toNat + 1))))
+    (hucnt_le : ucnt.toNat ≤ h.cur_vars.toNat)
+    (htmp_ok : ∀ k < ucnt.toNat, (vs_lp.tmp_lits[k]?.getD 0#32).toNat < 2 * h.cur_vars.toNat ∧
+      (cnfOfClauses F_cur).EntailsClause (cnfClause [(vs_lp.tmp_lits[k]?.getD 0#32).toNat]))
+    (hm1 : (FlFocusMem hp h h_lp ext vs_lp ⋆ F hp h_lp ⋆ R) m1)
+    (hJexit : ∀ u uc dn tt un er mf,
+      FlLoopInv F_cur cut hp h ext vs F R u uc dn tt er mf → Jexit (u, uc, dn, tt, un, er, ()) mf)
+    (hJafter : ∀ uc' un' br' mf,
+      FlAfterUnit F_cur cut hp h h_lp ext vs vs_lp F R uc' br' mf →
+      Jafter (uc', un', br', ()) mf) :
+    wp Γ Q X (flUnitPushExpr h.tmp_lits h.cur_vars unres ucnt t' done err' unit lit'
+      Jexit Jafter) m1 := by
+  have hmv_lt := hpre.lengths.max_vars_lt; unfold dimacsBound at hmv_lt
+  have hcv_le := hpre.lengths.cur_vars_le
+  dsimp only [flUnitPushExpr, FlFocusMem] at hm1 ⊢
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hu1 : unres.toNat = 1 := by
+          have h1 : unres = 1#64 := by assumption
+          rw [h1]; rfl
+        have huc_lt : ucnt.toNat < h.cur_vars.toNat := by assumption
+        have hmv_lp : h_lp.max_vars = h.max_vars := by rw [hok_lp.hdr]; rfl
+        have huc_tmp : ucnt.toNat < vs_lp.tmp_lits.length := by
+          rw [hok_lp.len.tmp_lits_len, hmv_lp]; omega
+        have huc_mod4 : (ucnt * 4#64).toNat % 4 = 0 := fl_bv64_mul4_mod4 (by omega)
+        have huc_div4 : (ucnt * 4#64).toNat / 4 = ucnt.toNat := bv64_mul4_div4 (by omega)
+        dsimp only
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            rename_i m2 pk_t hpt _ hm2
+            have hpt1 : pk_t = vs_lp.tmp_lits.set ucnt.toNat (lit' ^^^ 1#32) := by
+              rw [hpt, huc_div4]
+            rw [hpt1] at hm2
+            obtain ⟨hok2, huc2, htmp2, hm2'⟩ :=
+              fl_unit_push_ok (hp := hp) (ext := ext) (F := F) (R := R) (m2 := m2) hok_lp
+                huc_lt huc_tmp hlit'_lt htrl_t' hmrk_t'_0 (hu1 ▸ hunres_t'_0)
+                hact_t'_0 htmp_ok (by framecalc)
+            exact ⟨h_lp, _, he_f, hok2, rfl, rfl, rfl, huc2, htmp2, hm2'⟩
+    · ftactic =>
+        exact ⟨h_lp, vs_lp, hok_lp, by omega, hucnt_le, htmp_ok, fun h => by simp at h, hm1⟩
+    · ftactic =>
+        exact ⟨h_lp, vs_lp, he_f, hok_lp, rfl, rfl, rfl, hucnt_le, htmp_ok, hm1⟩
 
 /-- Parametric framed `Func.wp` proof for `Src.Analyze.kissat_analyze_failed_literal_body`. -/
 public theorem kissat_analyze_failed_literal_wp_framed (Γ : Env)
@@ -493,8 +570,7 @@ public theorem kissat_analyze_failed_literal_wp_framed (Γ : Env)
                                                                         rw [← hrsn_val,
                                                                           ite_eq_left hbin] at hri
                                                                         obtain ⟨hot_lt, hent_bin,
-                                                                          m_ot, hm_ot_lt, hm_ot_eq,
-                                                                          _⟩ := hri
+                                                                          hbin_src⟩ := hri
                                                                         exact fl_rsn_bin_wp hF hpre
                                                                           hcl1 hok1
                                                                           (Nat.lt_of_lt_of_le
@@ -503,8 +579,13 @@ public theorem kissat_analyze_failed_literal_wp_framed (Γ : Env)
                                                                           hmrk_t'_trl hunres_t'_s
                                                                           hunres_bd hact_t'
                                                                           hucnt'_le htmp_ok'
-                                                                          ⟨hot_lt, hent_bin, m_ot,
-                                                                            hm_ot_lt, hm_ot_eq⟩ hm2
+                                                                          ⟨hot_lt, hent_bin,
+                                                                            hbin_src.elim Or.inl
+                                                                              fun ⟨m_ot, hm_ot_lt,
+                                                                                hm_ot_eq, _⟩ =>
+                                                                              Or.inr ⟨m_ot,
+                                                                                hm_ot_lt,
+                                                                                hm_ot_eq⟩⟩ hm2
                                                                           (fun u uc dn tt un er mf
                                                                             hst => hJexit (u, uc,
                                                                               dn, tt, un, er, ())
@@ -533,69 +614,28 @@ public theorem kissat_analyze_failed_literal_wp_framed (Γ : Env)
                                                                           href hng
                                                                           (fun l hl =>
                                                                             (hall l hl).elim Or.inl
-                                                                              fun ⟨m', hm', heq',
-                                                                                _⟩ =>
-                                                                              Or.inr ⟨m', hm',
-                                                                                heq'⟩)
+                                                                              fun h => h.elim
+                                                                                (fun h0 => Or.inr
+                                                                                  (Or.inl h0))
+                                                                                fun ⟨m', hm', heq',
+                                                                                  _⟩ => Or.inr
+                                                                                  (Or.inr ⟨m', hm',
+                                                                                    heq'⟩))
                                                                           hm2
                                                                           (fun u' dn' er' m3 hst =>
                                                                             hJrsn (u', dn', er',
                                                                               ()) m3 hst)))
-                                                      (fun _ _ => by
-                                                        dsimp only [FlFocusMem] at hm1
-                                                        sym =>
-                                                          fsteps_nogrp
-                                                          · ftactic =>
-                                                              have hu1 : unres.toNat = 1 := by
-                                                                have h1 : unres = 1#64 := by
-                                                                  assumption
-                                                                rw [h1]; rfl
-                                                              have huc_lt : ucnt.toNat <
-                                                                  h.cur_vars.toNat := by assumption
-                                                              have hmv_lp : h_lp.max_vars =
-                                                                  h.max_vars := by
-                                                                rw [hok_lp.hdr]; rfl
-                                                              have huc_tmp : ucnt.toNat <
-                                                                  vs_lp.tmp_lits.length := by
-                                                                rw [hok_lp.len.tmp_lits_len,
-                                                                  hmv_lp]
-                                                                omega
-                                                              have huc_mod4 : (ucnt * 4#64).toNat %
-                                                                  4 = 0 :=
-                                                                fl_bv64_mul4_mod4 (by omega)
-                                                              have huc_div4 : (ucnt * 4#64).toNat /
-                                                                  4 = ucnt.toNat :=
-                                                                bv64_mul4_div4 (by omega)
-                                                              dsimp only
-                                                              sym =>
-                                                                fsteps_nogrp
-                                                                ftactic =>
-                                                                  rename_i m2 pk_t hpt _ hm2
-                                                                  have hpt1 : pk_t =
-                                                                      vs_lp.tmp_lits.set ucnt.toNat
-                                                                        (lit' ^^^ 1#32) := by
-                                                                    rw [hpt, huc_div4]
-                                                                  rw [hpt1] at hm2
-                                                                  obtain ⟨hok2, huc2, htmp2,
-                                                                      hm2'⟩ :=
-                                                                    fl_unit_push_ok (hp := hp)
-                                                                      (ext := ext) (F := F)
-                                                                      (R := R) (m2 := m2) hok_lp
-                                                                      huc_lt huc_tmp hlit'_lt
-                                                                      htrl_t' hmrk_t'_0
-                                                                      (hu1 ▸ hunres_t'_0)
-                                                                      hact_t'_0 htmp_ok
-                                                                      (by framecalc)
-                                                                  exact ⟨h_lp, _, he_f, hok2, rfl,
-                                                                    rfl, rfl, huc2, htmp2, hm2'⟩
-                                                          · ftactic =>
-                                                              exact ⟨h_lp, vs_lp, hok_lp, by omega,
-                                                                hucnt_le, htmp_ok,
-                                                                fun h => by simp at h, hm1⟩
-                                                          · ftactic =>
-                                                              exact ⟨h_lp, vs_lp, he_f, hok_lp,
-                                                                rfl, rfl, rfl, hucnt_le, htmp_ok,
-                                                                hm1⟩))
+                                                      (fun Jafter hJafter => by
+                                                        exact fl_unit_push_wp hpre hok_lp
+                                                          (Nat.le_of_lt
+                                                            (Nat.lt_of_lt_of_le ht'_lt ht_le))
+                                                          he_f hlit'_lt htrl_t' hmrk_t'_0
+                                                          hunres_t'_0 hact_t'_0 hucnt_le htmp_ok hm1
+                                                          (fun u uc dn tt un er mf hst =>
+                                                            hJexit (u, uc, dn, tt, un, er, ()) mf
+                                                              hst)
+                                                          (fun uc' un' br' mf hst =>
+                                                            hJafter (uc', un', br', ()) mf hst)))
                                             (fun Jfind hJfind =>
                                               fl_find_lit_wp hpre hok_lp ht_le herr_f hunres_len
                                                 hact_ent hm1

@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Src.Clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -42,6 +43,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Clause
+open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Src.Clause
 
 
@@ -65,6 +67,7 @@ public theorem kissat_new_clause_wp_framed
     (hAlloc : Γ.Has "kissat_allocate_clause" (allocClauseSpecWith newClauseArrs F W))
     (hPush : Γ.Has "kissat_push_watch" (pushWatchSpecWith newClauseArrs F W))
     (hPop : Γ.Has "kissat_pop_watch" (popWatchSpecWith newClauseArrs F W))
+    (hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec)
     {F_cur : List (List Nat)} {hp : BitVec 64} {sz glue : BitVec 32} {red : Bool}
     {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
@@ -88,7 +91,7 @@ public theorem kissat_new_clause_wp_framed
     (hRet_large : 3 ≤ sz.toNat →
       ∀ (r alen' wlen' wu' fred' ni' nr' : BitVec 64) (vs' : ArrVals) (m' : Mem 64),
         NewClauseLargePost F_cur h
-          (newClauseLargeHdr h alen' wlen' wu' fred' ni' nr') vs vs' sz r →
+          (newClauseLargeHdr h alen' wlen' wu' fred' ni' nr') vs vs' sz red r →
         NewClauseArenaRaw h (newClauseLargeHdr h alen' wlen' wu' fred' ni' nr') vs vs' sz r →
         (Eq ((newClauseLargeHdr h alen' wlen' wu' fred' ni' nr').At hp) ⋆
           ArrSet (newClauseLargeHdr h alen' wlen' wu' fred' ni' nr') newClauseArrs vs' ⋆
@@ -114,7 +117,7 @@ public theorem kissat_new_clause_wp_framed
     fstep
     · ftactic =>
         have hsz2 : sz = 2#32 := by assumption
-        have hbc := newClauseBinCase Γ F hF W hPush hPop (glue := glue) (red := red) (X := X)
+        have hbc := newClauseBinCase Γ F hF W hPush hPop hMark (glue := glue) (red := red) (X := X)
           hok htmp hW hW_push hsz2 (by simpa only [FullHdr.At, sep_assoc] using hm_b) hRet_bin
         simpa only [newClauseBinExpr, eNcToStop, eNcLd64, eNcJnzT, eNcCallBool,
           eNcLetSkip, ncDummyTup, ncDummyVal, kissat_new_clause_body] using hbc
@@ -174,8 +177,9 @@ public theorem kissat_new_clause_wp_framed
                       h.num_irred h.num_redundant = h := by cases h; rfl
                   have hne_oom : (0xFFFFFFFF#64 : BitVec 64) ≠ h.arena_len := by
                     have := hok.arena_len_le; c0_grind
-                  have hpost_oom : NewClauseLargePost F_cur h h vs vs sz 0xFFFFFFFF#64 :=
-                    ⟨Or.inl rfl, hok, fun _ _ => rfl, rfl, rfl,
+                  have hpost_oom : NewClauseLargePost F_cur h h vs vs sz red 0xFFFFFFFF#64 :=
+                    ⟨Or.inl rfl, hok, fun _ _ => rfl, fun _ => ⟨rfl, rfl⟩, fun _ _ => rfl,
+                      fun _ => ⟨rfl, rfl⟩, rfl,
                       fun _ _ => rfl, fun _ => rfl,
                       fun _ hr => ⟨hr, rfl, rfl⟩, fun hnd => hnd, fun hc => absurd hc hne_oom,
                       fun _ _ _ => ⟨rfl, fun _ _ => rfl⟩,
@@ -222,8 +226,9 @@ public theorem kissat_new_clause_wp_framed
                       kissat_new_clause_body] at hcopy
                     rw [h1_ar, h1_tl] at hcopy
                     exact hcopy
-                  refine newClauseCopyLoop Γ F hF W hPush hPop hok.max_vars_lt hok.arena_cap_lt
-                    hok.wcap_lt hok.cur_vars_le hok.wlen_le hmv_ge2 hsz_ge3 htmp.len_le
+                  refine newClauseCopyLoop Γ F hF W hPush hPop hMark hok.max_vars_lt
+                    hok.arena_cap_lt hok.wcap_lt hok.cur_vars_le hok.wlen_le hmv_ge2 hsz_ge3
+                    htmp.len_le
                     (by rw [show h1.arena_cap = h.arena_cap from rfl]; omega)
                     hlen1 hlay1 (hW_alloc h alen1 hW (by omega)) hW_push ha_lt hb_lt hne_ab
                     hm1_pack ?_ ?_ ?_
@@ -248,10 +253,11 @@ public theorem kissat_new_clause_wp_framed
                     have hok' : NewClauseOk F_cur h' vs' :=
                       ⟨hok.max_vars_lt, hok.arena_cap_lt, hok.wcap_lt, hok.cur_vars_le,
                         hok.arena_len_le, hpost1.1, hok.dense_zero, hlen', hrb.2.2.1, hwat'⟩
-                    have hpost_l : NewClauseLargePost F_cur h h' vs vs' sz 0xFFFFFFFF#64 :=
+                    have hpost_l : NewClauseLargePost F_cur h h' vs vs' sz red 0xFFFFFFFF#64 :=
                       ⟨Or.inl rfl, hok',
                         fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha,
-                        rfl, rfl, hpre', fun _ => rfl,
+                        fun _ => ⟨rfl, rfl⟩, fun _ _ => rfl, fun _ => ⟨rfl, rfl⟩,
+                        rfl, hpre', fun _ => rfl,
                         (fun r hr => ⟨by
                           dsimp only [vs', h', FullHdr.set_arena_len]
                           rw [hrb.1]; exact hr, hrb.2.1 r hr⟩),
@@ -296,10 +302,11 @@ public theorem kissat_new_clause_wp_framed
                     have hok' : NewClauseOk F_cur h' vs' :=
                       ⟨hok.max_vars_lt, hok.arena_cap_lt, hok.wcap_lt, hok.cur_vars_le,
                         hok.arena_len_le, hpost2.1, hok.dense_zero, hlen', hrb.2.2.1, hwat'⟩
-                    have hpost_l : NewClauseLargePost F_cur h h' vs vs' sz 0xFFFFFFFF#64 :=
+                    have hpost_l : NewClauseLargePost F_cur h h' vs vs' sz red 0xFFFFFFFF#64 :=
                       ⟨Or.inl rfl, hok',
                         fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha,
-                        rfl, rfl, hpre', fun _ => rfl,
+                        fun _ => ⟨rfl, rfl⟩, fun _ _ => rfl, fun _ => ⟨rfl, rfl⟩,
+                        rfl, hpre', fun _ => rfl,
                         (fun r hr => ⟨by
                           dsimp only [vs', h', FullHdr.set_arena_len]
                           rw [hrb.1]; exact hr, hrb.2.1 r hr⟩),
@@ -317,11 +324,13 @@ public theorem kissat_new_clause_wp_framed
                       at hm' hpost_l hraw_f2
                     exact hRet_large hsz_ge3 0xFFFFFFFF#64 h.arena_len wlen2 wu3
                       h.first_reducible h.num_irred h.num_redundant vs' m' hpost_l hraw_f2 hm'
-                  · intro ar' wlen1 wu1 wvec1 wstk1 wsort1 wlen2 wu2 wvec2 wstk2 wsort2 m' h'
-                      har'_len hpre hcpy hpost1 hpost2 hm'
+                  · intro ar' wlen1 wu1 wvec1 wstk1 wsort1 wlen2 wu2 wvec2 wstk2 wsort2
+                      flags' glue_used' m' h' hfl_l hgu_l hred hact har'_len hpre hcpy hpost1 hpost2
+                      hm'
                     let h_pw := pushWatchHdr (pushWatchHdr h1 wlen1 wu1) wlen2 wu2
                     let vs' := { vs1 with
-                      arena := ar', watch_vec := wvec2, watch_stk := wstk2, wsort := wsort2 }
+                      arena := ar', watch_vec := wvec2, watch_stk := wstk2, wsort := wsort2,
+                      flags := flags', glue_used := glue_used' }
                     have hpre' : ∀ k < h.arena_len.toNat, ar'[k]? = vs.arena[k]? := fun k hk => by
                       rw [hpre k (by omega)]
                       exact hpre1 k hk
@@ -366,8 +375,10 @@ public theorem kissat_new_clause_wp_framed
                         vs'.arena vs'.watch_vec vs'.watch_stk := hwat2
                     have hlen' : ArrLensOk h' newClauseArrs vs' :=
                       newClauseArrs_lens_arena
-                        (newClauseArrs_lens_push hok.arr_lens rfl rfl rfl
-                          hpost2.2.1 hpost2.2.2.1 hpost2.2.2.2.1)
+                        (newClauseArrs_lens_flags_gu
+                          (newClauseArrs_lens_push hok.arr_lens rfl rfl rfl
+                            hpost2.2.1 hpost2.2.2.1 hpost2.2.2.2.1)
+                          rfl rfl rfl hfl_l hgu_l)
                         rfl rfl rfl har'_len
                     have h_ac_eq : h'.arena_cap = h.arena_cap := by
                       cases red <;> simp only [h', largeRetHdr, Bool.false_eq_true, ↓reduceIte] <;>
@@ -396,10 +407,11 @@ public theorem kissat_new_clause_wp_framed
                     have hmem_new : h.arena_len.toNat ∈ arenaClauseRefs ar' h'.arena_len.toNat := by
                       rw [h_al_eq, hal1_nat, happ.1, List.mem_append]
                       exact Or.inr (List.mem_singleton_self _)
-                    have hpost_l : NewClauseLargePost F_cur h h' vs vs' sz h.arena_len :=
+                    have hpost_l : NewClauseLargePost F_cur h h' vs vs' sz red h.arena_len :=
                       ⟨Or.inr rfl, hok',
                         fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha,
-                        rfl, rfl, hpre', fun hc => absurd hc hne_cref,
+                        hred, hact, fun hc => absurd hc hne_cref,
+                        rfl, hpre', fun hc => absurd hc hne_cref,
                         (fun r hr => ⟨hmem_old r hr, happ.2.1 r hr⟩),
                         (fun hnd_in => by rw [h_al_eq, hal1_nat]; exact happ.2.2.2.2.2 hnd_in),
                         fun _ => ⟨by rw [h_al_eq, hal1_nat], hmem_new, happ.2.2.1, happ.2.2.2.1⟩,
@@ -454,7 +466,8 @@ public theorem kissat_new_clause_wp_framed
 public theorem kissat_new_clause_wp (Γ : Env)
     (hAlloc : Γ.Has "kissat_allocate_clause" Arena.allocClauseSpec)
     (hPush : Γ.Has "kissat_push_watch" pushWatchSpec)
-    (hPop : Γ.Has "kissat_pop_watch" popWatchSpec) :
+    (hPop : Γ.Has "kissat_pop_watch" popWatchSpec)
+    (hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec) :
     ∀ a m Q X, newClauseSpec a m Q X → Func.wp Γ kissat_new_clause_body a m Q X := by
   rintro ⟨hp, sz, glue, red, ⟨⟩⟩ m Q X ⟨F_cur, h, vs, R, hok, htmp, hm, hQ⟩
   have hAlloc' : Γ.Has "kissat_allocate_clause"
@@ -466,7 +479,7 @@ public theorem kissat_new_clause_wp (Γ : Env)
   have hPop' : Γ.Has "kissat_pop_watch" (popWatchSpecWith newClauseArrs clauseEmpFrame) :=
     hPop.of_le (popWatchSpecWith_of_spec newClauseArrs_nodup popWatchArrs_sub_newClause)
   refine kissat_new_clause_wp_framed Γ clauseEmpFrame (fun _ _ _ _ => rfl) (fun _ => True)
-    hAlloc' hPush' hPop' hok htmp trivial (fun _ _ _ _ => trivial) (fun _ _ _ _ _ => trivial)
+    hAlloc' hPush' hPop' hMark hok htmp trivial (fun _ _ _ _ => trivial) (fun _ _ _ _ _ => trivial)
     (by simp only [clauseEmpFrame, sep_emp, sep_assoc] at hm ⊢; exact hm)
     (fun hlt _ => by simpa only [hlt, ↓reduceIte] using hQ)
     (fun h2 => by

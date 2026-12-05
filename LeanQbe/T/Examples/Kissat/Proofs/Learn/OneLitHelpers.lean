@@ -304,17 +304,21 @@ public theorem LearnSparseCoreInvW.toCut {F0 : CNF Nat} {F_cur : List (List Nat)
 
 public theorem LearnConflictOkW.toCut {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : LearnOtfsCoreInvW F0 F_cur h vs)
-    (hcf : LearnConflictOkW F_cur h vs) :
+    (hcur : 0 < h.cur_level.toNat) (hcf : LearnConflictOkW F_cur h vs) :
     LearnConflictOkCut F_cur h.trail_end.toNat h vs := by
   refine ⟨hcf, ?_⟩
   rcases hcf with ⟨hbin, h0lt, h1lt, hf0, hf1, _⟩ | ⟨hct2, href, hng, hf⟩
   · simp only [hbin, ↓reduceIte]
-    exact ⟨fun _ => (hw.vals_false_iff _ h0lt).mp hf0,
-      fun _ => (hw.vals_false_iff _ h1lt).mp hf1⟩
+    exact ⟨fun hl0 => hw.vals_pos_on_trail _ (nat_xor1_lt h0lt)
+        ((hw.vals_neg_iff _ h0lt).mp hf0) (by rw [nat_xor1_div2, hl0]; exact hcur),
+      fun hl1 => hw.vals_pos_on_trail _ (nat_xor1_lt h1lt)
+        ((hw.vals_neg_iff _ h1lt).mp hf1) (by rw [nat_xor1_div2, hl1]; exact hcur)⟩
   · have hne : h.confl_type ≠ 1#64 := by rw [hct2]; decide
     simp only [hne, ↓reduceIte]
-    intro l hl _
-    exact (hw.vals_false_iff l (hw.arena.lits_lt _ href hng l hl)).mp (hf l hl)
+    intro l hl hll
+    have hlt := hw.arena.lits_lt _ href hng l hl
+    exact hw.vals_pos_on_trail _ (nat_xor1_lt hlt)
+      ((hw.vals_neg_iff l hlt).mp (hf l hl)) (by rw [nat_xor1_div2, hll]; exact hcur)
 
 public theorem oneLit_otfs_with_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : LearnOtfsCoreInvW F0 F_cur h vs) (v : BitVec 64)
@@ -357,26 +361,27 @@ public theorem oneLit_cut_with_watches {F0 : CNF Nat} {F_cur : List (List Nat)}
       trail_lits_lt := by rw [hte, htrl, hcv]; exact hw.trail_lits_lt
       trail_vars_nodup := by rw [hte, htrl]; exact hw.trail_vars_nodup
       vals_domain := by rw [hcv, hvals]; exact hw.vals_domain
-      vals_true_iff := by rw [hcv, hvals, hte, htrl]; exact hw.vals_true_iff
-      vals_false_iff := by rw [hcv, hvals, hte, htrl]; exact hw.vals_false_iff
-      lvl_le := by rw [hte, htrl, hlvl, hcl]; exact hw.lvl_le
+      vals_neg_iff := by rw [hcv, hvals]; exact hw.vals_neg_iff
+      trail_vals_true := by rw [hte, htrl, hvals]; exact hw.trail_vals_true
+      vals_pos_on_trail := by rw [hcv, hte, htrl, hvals, hlvl]; exact hw.vals_pos_on_trail
+      vals_lvl_le := by rw [hcv, hcl, hvals, hlvl]; exact hw.vals_lvl_le
       dec_earliest := by rw [hte, htrl, hlvl, hrsn]; exact hw.dec_earliest
       levels_inhabited := by rw [hcl, hte, htrl, hlvl]; exact hw.levels_inhabited
-      level0_sound := by rw [hte, htrl, hlvl]; exact hw.level0_sound
+      vals_level0_sound := by rw [hcv, hvals, hlvl]; exact hw.vals_level0_sound
       trail_pos_inv := by rw [hte, htrl, htp]; exact hw.trail_pos_inv
-      level0_rsn_none := by rw [hte, htrl, hlvl, hrsn]; exact hw.level0_rsn_none
+      vals_level0_rsn_none := by rw [hcv, hvals, hlvl, hrsn]; exact hw.vals_level0_rsn_none
       frame_trail_lt := by rw [hcl, hte, hft]; exact hw.frame_trail_lt
       frame_trail_mono := by rw [hcl, hft]; exact hw.frame_trail_mono
       frame_trail_before_lt := by rw [hcl, hft, htrl, hlvl]; exact hw.frame_trail_before_lt
       reason_inv_below := fun idx hi => by
-        rw [hte] at hi; dsimp only; rw [hrefs]; simp only [htrl, hrsn, hlvl, hcl, hcv, har]
+        rw [hte] at hi; dsimp only; rw [hrefs]; simp only [htrl, hvals, hrsn, hlvl, hcl, hcv, har]
         exact hw.reason_inv_below idx hi
       reason_lit_mem_below := fun idx hi => by
         rw [hte] at hi; dsimp only; simp only [htrl, hrsn, hlvl, hcl, har]
         exact hw.reason_lit_mem_below idx hi
       cut_le := hte ▸ hw.cut_le
       reason_inv_cut := fun idx hi => by
-        dsimp only; rw [hrefs]; simp only [htrl, hrsn, hlvl, hcv, har]
+        dsimp only; rw [hrefs]; simp only [htrl, hvals, hrsn, hlvl, hcv, har]
         exact hw.reason_inv_cut idx hi
       reason_lit_mem_cut := fun idx hi => by
         dsimp only; simp only [htrl, hrsn, har]; exact hw.reason_lit_mem_cut idx hi }
@@ -446,7 +451,7 @@ public theorem oneLit_after_bt_call {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hrefs : arenaClauseRefs h1 vs1.arena = arenaClauseRefs h vs.arena := by
     unfold arenaClauseRefs; rw [show h1.arena_len = h.arena_len from rfl, har1]
   have hconfl1 : LearnConflictOkCut F_cur h1.trail_end.toNat h1 vs1 := by
-    refine LearnConflictOkW.toCut hw1.toLearnOtfsCoreInvW ?_
+    refine LearnConflictOkW.toCut hw1.toLearnOtfsCoreInvW (hcl1.symm ▸ hcl_pos) ?_
     rcases hconfl.1 with ⟨hbin, h0lt, h1lt, hf0, hf1, hent⟩ | ⟨hct2, href, hng, hf⟩
     · left
       have hf0' : vs1.values[h.confl_lit0.toNat]?.getD 0#8 = 0xFF#8 := by
@@ -465,10 +470,9 @@ public theorem oneLit_after_bt_call {F0 : CNF Nat} {F_cur : List (List Nat)}
     Nat.le_of_lt hcl_lt, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, har1, hwv1, hws1, rfl, rfl,
     rfl, rfl, hconfl1,
     fun l hl hle => by rw [hp.vals_eq l hl, hclv, ite_eq_left hle],
-    fun l hl hfl hle => ?_⟩
-  obtain ⟨i, hi, hieq⟩ := (hw.vals_false_iff l hl).mp hfl
-  have hv := hp.lvl_eq i hi; dsimp only at hv; rw [hieq, nat_xor1_div2, hclv] at hv
-  rw [hv, ite_eq_left hle]
+    fun l hl _ hle => by
+      have hv_lt : l / 2 < h.cur_vars.toNat := by omega
+      exact hp.lvl_keep (l / 2) hv_lt (hclv.symm ▸ hle)⟩
 
 /-! ## 4. Shared Tail Assign (`return 1`) Postcondition Builder -/
 
@@ -545,14 +549,30 @@ public theorem oneLit_assign_ret1_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     rw [BitVec.toNat_setWidth, hjv, Nat.mod_eq_of_lt (by omega)]
   have h_s2_false : ∀ q < 2 * h1.cur_vars.toNat, vs1.values[q]?.getD 0#8 = 0xFF#8 →
       (vs1.level[q / 2]?.getD 0#32).toNat ≤ jlvl →
+      ((vs2.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs2.values[q]?.getD 0#8 = 0xFF#8) ∨
       ∃ m < h2.trail_end.toNat, (vs2.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
         (vs2.level[q / 2]?.getD 0#32).toNat ≤ jlvl := fun q hq hqf hql => by
     have hqf2 : vs2.values[q]?.getD 0#8 = 0xFF#8 := by
       rw [hbt.vals_eq q hq, ite_eq_left (by omega), hqf]
-    obtain ⟨m, hm, hmeq⟩ := (hw2.vals_false_iff q hq).mp hqf2
-    obtain ⟨i, hi, hieq⟩ := (hpre.hw.vals_false_iff q hq).mp hqf
-    have hlv := hbt.lvl_eq i hi; dsimp only at hlv; rw [hieq, nat_xor1_div2] at hlv
-    exact ⟨m, hm, hmeq, by rw [hlv, ite_eq_left (by omega)]; exact hql⟩
+    have hlv := hbt.lvl_keep (q / 2) (Nat.div_lt_of_lt_mul hq) (by omega)
+    have hql2 : (vs2.level[q / 2]?.getD 0#32).toNat ≤ jlvl := by rw [hlv]; exact hql
+    rcases Nat.eq_zero_or_pos (vs2.level[q / 2]?.getD 0#32).toNat with hz | hp
+    · exact Or.inl ⟨hz, hqf2⟩
+    · have hlv_neg : 0 < (vs2.level[(q ^^^ 1) / 2]?.getD 0#32).toNat := by
+        rwa [nat_xor1_div2]
+      obtain ⟨m, hm, hmeq⟩ := hw2.vals_pos_on_trail _ (nat_xor1_lt hq)
+        ((hw2.vals_neg_iff _ hq).mp hqf2) hlv_neg
+      exact Or.inr ⟨m, hm, hmeq, hql2⟩
+  have h_s2_l0 : ∀ q < 2 * h1.cur_vars.toNat, vs1.values[q]?.getD 0#8 = 0xFF#8 →
+      (vs1.level[q / 2]?.getD 0#32).toNat ≤ 0 →
+      (cnfOfClauses F_cur).EntailsClause (cnfClause [q ^^^ 1]) := fun q hq hqf hql => by
+    have hqf2 : vs2.values[q]?.getD 0#8 = 0xFF#8 := by
+      rw [hbt.vals_eq q hq, ite_eq_left (by omega), hqf]
+    have hlv0 : (vs2.level[q / 2]?.getD 0#32).toNat = 0 := by
+      have hlv := hbt.lvl_keep (q / 2) (Nat.div_lt_of_lt_mul hq) (by omega)
+      rw [hlv]; omega
+    exact hw2.vals_level0_sound _ (nat_xor1_lt hq) ((hw2.vals_neg_iff _ hq).mp hqf2)
+      (by rw [nat_xor1_div2]; exact hlv0)
   have hrsn_pre := hpre.rsn_pre
   have hrefs2 : arenaClauseRefs h2 vs2.arena = arenaClauseRefs h1 vs1.arena := by
     unfold arenaClauseRefs; rw [show h2.arena_len = h1.arena_len from rfl, har2]
@@ -562,13 +582,10 @@ public theorem oneLit_assign_ret1_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     subst hj0
     by_cases hbin : (rsn &&& 0x80000000#32) ≠ 0#32
     · rw [ite_eq_left hbin] at hrsn_pre; obtain ⟨hot_lt, hent, hot_f, hot_lv⟩ := hrsn_pre
-      obtain ⟨m, hm, hmeq, hml0⟩ := h_s2_false _ hot_lt hot_f hot_lv
-      have htr0 : (vs2.level[(vs2.trail[m]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
-        rw [hmeq, nat_xor1_div2]; omega
       exact entails_of_mem_or_false hent fun l hl => by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
         exact hl.elim (fun he => he ▸ Or.inl List.mem_cons_self) fun he =>
-          Or.inr (he ▸ by have hs := hw2.level0_sound m hm htr0; rwa [hmeq] at hs)
+          Or.inr (he ▸ h_s2_l0 _ hot_lt hot_f hot_lv)
     · rw [ite_eq_right hbin] at hrsn_pre; obtain ⟨h1r, h2g, _, h4⟩ := hrsn_pre
       have h1r' : rsn.toNat ∈ arenaClauseRefs h2 vs2.arena := hrefs2.symm ▸ h1r
       have h2g' : arenaClauseGarb vs2.arena rsn.toNat = false := har2.symm ▸ h2g
@@ -576,22 +593,22 @@ public theorem oneLit_assign_ret1_post {F0 : CNF Nat} {F_cur : List (List Nat)}
         have hq1 : q ∈ arenaClauseLits vs1.arena rsn.toNat := by simpa [har2] using hq
         rcases h4 q hq1 with rfl | ⟨hqf, hql⟩
         · exact Or.inl List.mem_cons_self
-        · obtain ⟨m, hm, hmeq, hml⟩ := h_s2_false q (hw2.arena.lits_lt _ h1r' h2g' q hq) hqf hql
-          have htr0 : (vs2.level[(vs2.trail[m]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
-            rw [hmeq, nat_xor1_div2]; omega
-          exact Or.inr (by have hs := hw2.level0_sound m hm htr0; rwa [hmeq] at hs)
+        · exact Or.inr (h_s2_l0 q (hw2.arena.lits_lt _ h1r' h2g' q hq) hqf hql)
   have hrsn2 : 0 < alvl.toNat → rsn ≠ 0xFFFFFFFF#32 →
       if (rsn &&& 0x80000000#32) ≠ 0#32 then
         let ot := (rsn &&& 0x7FFFFFFF#32).toNat
         ot < 2 * h2.cur_vars.toNat ∧
         (cnfOfClauses F_cur).EntailsClause (cnfClause [forced.toNat, ot]) ∧
-        ∃ m < h2.trail_end.toNat, (vs2.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
-          (vs2.level[ot / 2]?.getD 0#32).toNat ≤ alvl.toNat
+        (((vs2.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs2.values[ot]?.getD 0#8 = 0xFF#8) ∨
+          ∃ m < h2.trail_end.toNat, (vs2.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
+            (vs2.level[ot / 2]?.getD 0#32).toNat ≤ alvl.toNat)
       else
         rsn.toNat ∈ arenaClauseRefs h2 vs2.arena ∧
         arenaClauseGarb vs2.arena rsn.toNat = false ∧
         ∀ q ∈ arenaClauseLits vs2.arena rsn.toNat,
-          q = forced.toNat ∨ ∃ m < h2.trail_end.toNat, (vs2.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
+          q = forced.toNat ∨
+          ((vs2.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs2.values[q]?.getD 0#8 = 0xFF#8) ∨
+          ∃ m < h2.trail_end.toNat, (vs2.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
             (vs2.level[q / 2]?.getD 0#32).toNat ≤ alvl.toNat := by
     intro _ _; rw [halvl_eq]
     by_cases hbin : (rsn &&& 0x80000000#32) ≠ 0#32
@@ -730,8 +747,9 @@ public theorem oneLit_scan_lits_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
       arenaClauseLits vs.arena cref.toNat :=
     mem_arenaClauseLits (hcsz_val ▸ hq) (by omega)
   have hlt := hw.arena.lits_lt h.confl_ref.toNat hcr_ref hcr_ng _ (hcref_eq ▸ hm')
-  obtain ⟨m0, hm0, hm0_eq⟩ := (hw.vals_false_iff _ hlt).mp (hcr_f _ (hcref_eq ▸ hm'))
-  have hlvl_le := hw.lvl_le m0 hm0; rw [hm0_eq, nat_xor1_div2] at hlvl_le
+  have hlvl_le := hw.vals_lvl_le _ (nat_xor1_lt hlt)
+    ((hw.vals_neg_iff _ hlt).mp (hcr_f _ (hcref_eq ▸ hm')))
+  rw [nat_xor1_div2] at hlvl_le
   rw [← hcref_eq] at hlt hlvl_le
   exact ⟨hm', hlt, hlvl_le⟩
 

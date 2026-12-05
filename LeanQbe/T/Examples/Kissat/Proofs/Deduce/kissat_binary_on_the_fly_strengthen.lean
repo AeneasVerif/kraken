@@ -7,6 +7,8 @@ module
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.OtfsBinPushHelpers
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_binary_on_the_fly_strengthen
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_dec_clause_count
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Src.Deduce
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
@@ -32,6 +34,7 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
+open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Deduce
 open LeanQbe.T.Examples.Kissat.Src.Deduce
@@ -41,7 +44,9 @@ public theorem kissat_binary_on_the_fly_strengthen_wp (Γ : Env)
     (hNext : Γ.Has "kissat_arena_next" arenaNextSpec)
     (hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec)
     (hUnw : Γ.Has "kissat_unwatch_large" unwatchLargeSpec)
-    (hPush : Γ.Has "kissat_push_watch" pushWatchSpec) :
+    (hPush : Γ.Has "kissat_push_watch" pushWatchSpec)
+    (hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec)
+    (hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec) :
     ∀ a m Q X, binaryOtfsSpec a m Q X →
       Func.wp Γ kissat_binary_on_the_fly_strengthen_body a m Q X := by
   rintro ⟨hp, cref, uip, ⟨⟩⟩ m Q X
@@ -66,13 +71,16 @@ public theorem kissat_binary_on_the_fly_strengthen_wp (Γ : Env)
   let updVs (wv ws wso : List (BitVec 32)) : ArrVals :=
     { vs with watch_vec := wv, watch_stk := ws, wsort := wso }
   have hnodup_j := otfsBin_lits_nodup hw hcref hng hsz_lt_ar
-  have hpres_self : OtfsBinHdrPres h h := ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hpres_self : OtfsBinHdrPres h h := ⟨⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl⟩
   have hret_same : Q (false, ()) m :=
-    hQ false h vs.arena vs.watch_vec vs.watch_stk vs.wsort m hpres_self hok
-      (deduceCutCoreInvW_shrink_cut hw (Nat.le_of_lt hiu_cut)) rfl (fun hlp => hlp)
+    hQ false h vs.flags vs.arena vs.watch_vec vs.watch_stk vs.wsort vs.glue_used m hpres_self hok
+      (deduceCutCoreInvW_shrink_cut hw (Nat.le_of_lt hiu_cut)) rfl rfl (fun hlp => hlp)
       (fun _ _ _ => rfl) (fun hc => by cases hc) hm
   let hQ_h := fun ok h' ar' wv' ws' wso' m' hp' hok' hw' hlp' href' hng' hc' hm' =>
-    hQ ok h' ar' wv' ws' wso' m' hp' hok' hw' href' hlp' hng' hc' hm'
+    hQ ok h' vs.flags ar' wv' ws' wso' vs.glue_used m' hp' hok' hw' href' rfl hlp' hng' hc' hm'
+  let hQ_tail :=
+      fun ok h' fl' ar' wv' ws' wso' gu' m' hp' hok' hw' hlp' href' hgu' hng' hc' hm' =>
+    hQ ok h' fl' ar' wv' ws' wso' gu' m' hp' hok' hw' href' hgu' hlp' hng' hc' hm'
   have hcr2_z : (cref.setWidth 64 + 2#64).toNat = cref.toNat + 2 := by
     rw [BitVec.toNat_add, bv32_setWidth64_toNat cref, show (2#64 : BitVec 64).toNat = 2 from rfl,
       Nat.mod_eq_of_lt (by omega)]
@@ -188,9 +196,10 @@ public theorem kissat_binary_on_the_fly_strengthen_wp (Γ : Env)
                                   · rintro _ ⟨⟩ ml ⟨wl2, wu2, nb2, wv2, ws2, wso2, hwl2, hwv2, hws2,
                                       hwso2, hw2, hlp2, hm2⟩
                                     rw [Blocks.get_here]
-                                    exact otfsBin_tail_wp hNext hUnw hok hw hcref hng hiu_cut hiu_te
-                                      ht_u hr_u hlev_u hf0_m hf1_m hf0_u hf1_u hf0_lt hf1_lt hent_f
-                                      hwl2 hwv2 hws2 hwso2 hw2 hlp2 hm2 hQ_h
+                                    exact otfsBin_tail_wp hNext hUnw hMark hDec hok hw hcref hng
+                                      huip_lt hiu_cut hiu_te ht_u hr_u hlev_u hf0_m hf1_m hf0_u
+                                      hf1_u hf0_lt hf1_lt hent_f hwl2 hwv2 hws2 hwso2 hw2 hlp2
+                                      hm2 hQ_tail
                                   · intro Jw hJw
                                     sym =>
                                       fsteps_nogrp
@@ -240,8 +249,10 @@ public theorem kissat_binary_on_the_fly_strengthen_wp (Γ : Env)
                               have hm_wstk : (array (t := i32) h.watch_stk vs.watch_stk ⋆
                                   (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
                                     array (t := i32) h.level vs.level ⋆
+                                    array (t := i32) h.flags vs.flags ⋆
                                     array (t := i32) h.watch_vec vs.watch_vec ⋆
-                                    array (t := i32) h.wsort vs.wsort ⋆ R)) m := by
+                                    array (t := i32) h.wsort vs.wsort ⋆
+                                    array (t := i32) h.glue_used vs.glue_used ⋆ R)) m := by
                                 framecalc
                               have hwp := otfsBin_scan_watch_wp (Γ := Γ) (Q := Q) (X := X) hok
                                 hw.watches hm_wstk hsrc_lt
@@ -275,9 +286,11 @@ public theorem kissat_binary_on_the_fly_strengthen_wp (Γ : Env)
           ftactic =>
             have hscan_m :
                 (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.level vs.level ⋆
-                  (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
+                  (Eq (h.At hp) ⋆ array (t := i32) h.flags vs.flags ⋆
+                    array (t := i32) h.watch_vec vs.watch_vec ⋆
                     array (t := i32) h.watch_stk vs.watch_stk ⋆
-                    array (t := i32) h.wsort vs.wsort ⋆ R)) m := by framecalc
+                    array (t := i32) h.wsort vs.wsort ⋆
+                    array (t := i32) h.glue_used vs.glue_used ⋆ R)) m := by framecalc
             dsimp only
             rw [hsz_get]
             have hwp := otfsBin_scan_wp (Γ := Γ) (Q := Q) (X := X)

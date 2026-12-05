@@ -101,6 +101,7 @@ private theorem scan_bt0_ret_wp {Γ : Env} {F : BitVec 64 → FullHdr → Mem 64
     (hm : (LuckyMem hp h ext vs ⋆ F hp h ⋆ R) m)
     (hQ : ∀ (r' : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals)
       (m' : Mem 64), LuckyScanRes true F0 hp h0 h' ext' vs' r' →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (LuckyMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' → Q (r', ()) m') :
     wp Γ Q X (Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
       (Arg.var hp, Arg.imm 0#64, ()) fun _ => Expr.ret (Arg.imm r, ())) m := by
@@ -110,7 +111,7 @@ private theorem scan_bt0_ret_wp {Γ : Env} {F : BitVec 64 → FullHdr → Mem 64
   refine wp_call_of_spec _ _ (hBt _ m _ X ?_)
   dsimp only [luckyBacktrackSpecWith, vals, Arg.val]
   refine ⟨F0, F_cur, h, ext, vs, R, hotfs, Nat.zero_le _, fun hpos => by omega, hm, ?_⟩
-  intro h' vs' m' hcfg' hcv' hfl' _ hcl' hl' _ _ _ hsp0 hm'
+  intro h' vs' m' hcfg' hcv' hfl' _ hcl' hl' _ _ _ hsp0 hgu23 hm'
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -124,7 +125,7 @@ private theorem scan_bt0_ret_wp {Γ : Env} {F : BitVec 64 → FullHdr → Mem 64
           on_02 := fun _ => ⟨⟨F_cur, hsp0 rfl⟩, hcl'⟩
           on_10 := fun _ => hl'.extend_len_le
           strong_extra := fun _ => ⟨hcv'.trans hcv, hl'.extend_len_le⟩ }
-        hm'
+        hgu23 hm'
 
 private theorem scan_decide_prop_wp {Γ : Env} {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h : FullHdr}
@@ -158,6 +159,7 @@ private theorem scan_decide_prop_wp {Γ : Env} {F : BitVec 64 → FullHdr → Me
       vs_asn.trail[h.trail_end.toNat]? = some lit →
       vs_asn.level[v]?.getD 0#32 = BitVec.ofNat 32 (h.cur_level.toNat + 1) →
       (r = 1#64 → h_p.oom = 0#64 ∧ LearnConflictOkW F_cur h_p vs_p) →
+      vs_p.glue_used[23]? = vs.glue_used[23]? →
       (LuckyMem hp h_p ext_p vs_p ⋆ F hp h_p ⋆ R) mp →
       wp Γ Q X (k_prop (r, ())) mp) :
     wp Γ Q X (Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_assign"
@@ -189,12 +191,11 @@ private theorem scan_decide_prop_wp {Γ : Env} {F : BitVec 64 → FullHdr → Me
           hl0.trail_pos_len, by dsimp only [vs_dec, h_dec]; simp [hl0.frame_trail_len],
           hl0.watch_vec_len, hl0.arena_len_arr, hl0.watch_stk_len, hl0.phases_len,
           hl0.phases_target_len, hl0.phases_best_len, hl0.heap_len_arr, hl0.pos_len,
-          hl0.q_stamp_len, hl0.wsort_len, hl0.score_len, hl0.last_learned_len,
-          hl0.delayed_len_arr, hl0.scratch_buf_len⟩,
+          hl0.q_prev_len, hl0.q_next_len, hl0.q_stamp_len, hl0.wsort_len, hl0.score_len,
+          hl0.glue_used_len, hl0.last_learned_len, hl0.delayed_len_arr, hl0.scratch_buf_len⟩,
          hl0.red_cap_lt, hl0.extend_cap_lt, hl0.extend_len_le, hl0.mv_le_max, hl0.bva_cap_eq,
          by dsimp only [vs_dec, h_dec]; simp [hl0.frame_dec_len], hl0.walk_best_len,
-         hl0.q_prev_len, hl0.q_next_len, hl0.work_stk1_len, hl0.work_stk2_len,
-         hl0.red_refs_len, hl0.extend_stk_len⟩,
+         hl0.work_stk1_len, hl0.work_stk2_len, hl0.red_refs_len, hl0.extend_stk_len⟩,
         hl0.tmp_len_le, hl0.lit_mark_len, hl0.tmp_lits_len⟩,
        hl0.min_clr_len_le, hl0.mark_len, hl0.min_clr_len_arr, hl0.repr_len, hl0.shrink_stk_len,
        hl0.tarjan_mark_len, hl0.tarjan_reach_len⟩
@@ -223,7 +224,7 @@ private theorem scan_decide_prop_wp {Γ : Env} {F : BitVec 64 → FullHdr → Me
   refine wp_call_of_spec _ _ (hProp _ ma _ X ?_)
   dsimp only [luckyPropagateSpecWith, vals, Arg.val]
   refine ⟨F0, F_cur, h_asn, ext, vs_asn, R, hinv_asn, hma, ?_⟩
-  intro r h_p ext_p vs_p mp hcfg_p hr hcv_p hcl_p _ hfl_p hinv_p htr_p hcf_p hmp
+  intro r h_p ext_p vs_p mp hcfg_p hr hcv_p hcl_p _ hfl_p hinv_p htr_p hcf_p hgu23_p hmp
   have hte_asn : h.trail_end.toNat < h_asn.trail_end.toNat := by
     change h.trail_end.toNat < (h.trail_end + 1#64).toNat; bv_omega
   have htrl_asn : vs_asn.trail[h.trail_end.toNat]? = some lit := by
@@ -236,7 +237,7 @@ private theorem scan_decide_prop_wp {Γ : Env} {F : BitVec 64 → FullHdr → Me
     rw [bv64_setWidth32_toNat (by omega), hnlvl_toNat, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega)]
   exact hK r h_asn h_p ext_p vs_asn vs_p mp hcfg_p hr hcv_p hcl_p hfl_p hinv_p htr_p
-    hte_asn htrl_asn hlvl_asn hcf_p hmp
+    hte_asn htrl_asn hlvl_asn hcf_p hgu23_p hmp
 
 private theorem scan_ana_branch_wp {Γ : Env} {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h1 : FullHdr}
@@ -255,10 +256,11 @@ private theorem scan_ana_branch_wp {Γ : Env} {F : BitVec 64 → FullHdr → Mem
     (hmp1 : (LuckyMem hp h1 ext1 vs1 ⋆ F hp h1 ⋆ R) mp1)
     (hQ : ∀ (r' : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals)
       (m' : Mem 64), LuckyScanRes true F0 hp h0 h' ext' vs' r' →
+        vs'.glue_used[23]? = vs1.glue_used[23]? →
         (LuckyMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' → Q (r', ()) m')
     (hJbt : ∀ (h_o : FullHdr) (ext_o : List (BitVec 64)) (vs_o : ArrVals) (mo : Mem 64),
       h0.CfgEq h_o → h_o.cur_vars = h0.cur_vars → h_o.fuel.toNat ≤ h0.fuel.toNat →
-      LuckySparseInv F0 hp h_o ext_o vs_o →
+      LuckySparseInv F0 hp h_o ext_o vs_o → vs_o.glue_used[23]? = vs1.glue_used[23]? →
       (LuckyMem hp h_o ext_o vs_o ⋆ F hp h_o ⋆ R) mo → Jbt (karg, ()) mo) :
     wp Γ Q X (Expr.call (as := [i64]) (bs := [i64]) "kissat_analyze"
       (Arg.var hp, ()) fun p_43 =>
@@ -288,7 +290,7 @@ private theorem scan_ana_branch_wp {Γ : Env} {F : BitVec 64 → FullHdr → Mem
   refine wp_call_of_spec _ _ (hAna _ mp1 _ X ?_)
   dsimp only [luckyAnalyzeSpecWith, vals, Arg.val]
   refine ⟨F0, F_cur, h1, ext1, vs1, R, hinv1, hcf1.1, hcf1.2, hmp1, ?_⟩
-  intro ra h_a ext_a vs_a ma hcfg_a hra hcv_a hfl_a h20_a h0_a h1_a hma
+  intro ra h_a ext_a vs_a ma hcfg_a hra hcv_a hfl_a h20_a h0_a h1_a hgu23_a hma
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -304,12 +306,14 @@ private theorem scan_ana_branch_wp {Γ : Env} {F : BitVec 64 → FullHdr → Mem
             on_02 := fun h => by rcases h with h | h <;> cases h
             on_10 := fun h => by cases h
             strong_extra := fun _ => ⟨hcv_a.trans hcv1, hotfs.lengths.extend_len_le⟩ }
-          hma
+          hgu23_a hma
     · ftactic =>
         have hra0 : ra = 0#64 := by
           rcases hra with rfl | rfl | rfl <;> first | rfl | contradiction
         exact scan_bt0_ret_wp hBt (Or.inr rfl) (hcfg_a.trans hcfg1) (hcv_a.trans hcv1)
-          (Nat.le_trans hfl_a hfl1) (h0_a hra0) hma hQ
+          (Nat.le_trans hfl_a hfl1) (h0_a hra0) hma
+          (fun r' h' ext' vs' m' hres hgu' hm' =>
+            hQ r' h' ext' vs' m' hres (hgu'.trans hgu23_a) hm')
     · ftactic =>
         have hra1 : ra = 1#64 := by
           rcases hra with rfl | rfl | rfl <;> first | rfl | contradiction
@@ -321,7 +325,7 @@ private theorem scan_ana_branch_wp {Γ : Env} {F : BitVec 64 → FullHdr → Mem
         refine wp_call_of_spec _ _ (hProp _ ma _ X ?_)
         dsimp only [luckyPropagateSpecWith, vals, Arg.val]
         refine ⟨F0, F_cur, h_a, ext_a, vs_a, R, hinv_a, hma, ?_⟩
-        intro r3 h3 ext3 vs3 m3 hcfg3 hr3 hcv3 hcl3 _ hfl3 hinv3 _ hcf3 hm3
+        intro r3 h3 ext3 vs3 m3 hcfg3 hr3 hcv3 hcl3 _ hfl3 hinv3 _ hcf3 hgu23_3 hm3
         sym =>
           fsteps_nogrp
           · ftactic =>
@@ -345,7 +349,7 @@ private theorem scan_ana_branch_wp {Γ : Env} {F : BitVec 64 → FullHdr → Mem
                       on_10 := fun h => by cases h
                       strong_extra := fun _ =>
                         ⟨(hcv3.trans hcv_a).trans hcv1, hinv3.lengths.extend_len_le⟩ }
-                    ?_
+                    (hgu23_3.trans hgu23_a) ?_
                   dsimp only [LuckyMem, h3']
                   rw [← ArrSet.congr_hdr (h := h3) (h' := h3.set_inconsistent 1#64) rfl,
                     ← hF hp h3 (h3.set_inconsistent 1#64) rfl rfl]
@@ -353,11 +357,13 @@ private theorem scan_ana_branch_wp {Γ : Env} {F : BitVec 64 → FullHdr → Mem
           · ftactic =>
               exact scan_bt0_ret_wp hBt (Or.inr rfl) (hcfg3.trans (hcfg_a.trans hcfg1))
                 ((hcv3.trans hcv_a).trans hcv1) (Nat.le_trans hfl3 (Nat.le_trans hfl_a hfl1))
-                (luckySparseInvW_toOtfs hinv3) hm3 hQ
+                (luckySparseInvW_toOtfs hinv3) hm3
+                (fun r' h' ext' vs' m' hres hgu' hm' =>
+                  hQ r' h' ext' vs' m' hres (hgu'.trans (hgu23_3.trans hgu23_a)) hm')
           · ftactic =>
               exact hJbt h3 ext3 vs3 m3 (hcfg3.trans (hcfg_a.trans hcfg1))
                 ((hcv3.trans hcv_a).trans hcv1) (Nat.le_trans hfl3 (Nat.le_trans hfl_a hfl1))
-                ⟨F_cur, hinv3⟩ hm3
+                ⟨F_cur, hinv3⟩ (hgu23_3.trans hgu23_a) hm3
 
 private theorem scan_flip_branch_wp {Γ : Env} {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h1 h_f h_asn1 h_p1 : FullHdr}
@@ -382,11 +388,12 @@ private theorem scan_flip_branch_wp {Γ : Env} {F : BitVec 64 → FullHdr → Me
     (hmp1 : (LuckyMem hp h_p1 ext1 vs_p1 ⋆ F hp h_p1 ⋆ R) mp1)
     (hQ1 : ∀ (r' : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals)
       (m' : Mem 64), LuckyScanRes true F0 hp h1 h' ext' vs' r' →
+        vs'.glue_used[23]? = vs_p1.glue_used[23]? →
         (LuckyMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' → Q (r', ()) m')
     (hJbt : ∀ (x : Tup Val [i64]) (m_a : Mem 64),
       (∃ (h_a : FullHdr) (ext_a : List (BitVec 64)) (vs_a : ArrVals),
         h1.CfgEq h_a ∧ h_a.cur_vars = h1.cur_vars ∧ h_a.fuel.toNat ≤ h1.fuel.toNat ∧
-        LuckySparseInv F0 hp h_a ext_a vs_a ∧
+        LuckySparseInv F0 hp h_a ext_a vs_a ∧ vs_a.glue_used[23]? = vs_p1.glue_used[23]? ∧
         (LuckyMem hp h_a ext_a vs_a ⋆ F hp h_a ⋆ R) m_a) → Jbt x m_a) :
     wp Γ Q X
       (Expr.call (as := [i64, i64]) (bs := []) "kissat_backtrack"
@@ -468,7 +475,7 @@ private theorem scan_flip_branch_wp {Γ : Env} {F : BitVec 64 → FullHdr → Me
       have := hinv_p1.core.cur_level_le
       rw [hcl_sub]; omega,
     hmp1, ?_⟩
-  intro h_b vs_b mb hcfg_b hcv_b hfl_b _ hcl_b _ hbv_b hsp_b _ _ hmb
+  intro h_b vs_b mb hcfg_b hcv_b hfl_b _ hcl_b _ hbv_b hsp_b _ _ hgu23_b hmb
   have hinv_b : LuckySparseInvW F0 F_cur hp h_b ext1 vs_b := hsp_b hinv_p1
   have hcfg1_b : h1.CfgEq h_b := FullHdr.CfgEq.trans hcfg1_p1 hcfg_b
   have hcv1_b : h_b.cur_vars = h1.cur_vars := hcv_b.trans hcv1_p1
@@ -496,7 +503,9 @@ private theorem scan_flip_branch_wp {Γ : Env} {F : BitVec 64 → FullHdr → Me
     · ftactic =>
         rw [← luckyMem_carve_scan_cfg hcfg1_b] at hmb
         exact scan_bt0_ret_wp hBt (Or.inr rfl) hcfg1_b hcv1_b hfl1_b
-          (luckySparseInvW_toOtfs hinv_b) hmb hQ1
+          (luckySparseInvW_toOtfs hinv_b) hmb
+          (fun r' h' ext' vs' m' hres hgu' hm' =>
+            hQ1 r' h' ext' vs' m' hres (hgu'.trans hgu23_b) hm')
     · ftactic =>
         have hfl_ne_b : h_b.fuel ≠ 0#64 := by assumption
         have hfl_sub_b : (h_b.fuel - 1#64).toNat = h_b.fuel.toNat - 1 := bv64_sub1_toNat hfl_ne_b
@@ -515,7 +524,8 @@ private theorem scan_flip_branch_wp {Γ : Env} {F : BitVec 64 → FullHdr → Me
             hF hcfg1_b rfl rfl hidx_nl_b (by assumption) (by assumption) (by assumption)
         refine scan_decide_prop_wp hAssign hProp hinv_b1 hv_lt_b hval0_b
           ((bv32_xor1_div2 lit).trans hlit_v) hm_dec_b ?_
-        intro r2 _ h_p2 ext2 _ vs_p2 mp2 hcfg_p2 _ hcv_p2 _ hfl_p2 hinv_p2 _ _ _ _ _ hmp2
+        intro r2 _ h_p2 ext2 _ vs_p2 mp2 hcfg_p2 _ hcv_p2 _ hfl_p2 hinv_p2 _ _ _ _ _
+          hgu23_p2 hmp2
         have hcfg1_p2 : h1.CfgEq h_p2 := FullHdr.CfgEq.trans hcfg1_b hcfg_p2
         have hcv1_p2 := hcv_p2.trans hcv1_b
         have hfl1_p2 := Nat.le_trans hfl_p2 hfl1_b1
@@ -523,13 +533,17 @@ private theorem scan_flip_branch_wp {Γ : Env} {F : BitVec 64 → FullHdr → Me
           fsteps_nogrp
           · ftactic =>
               exact scan_bt0_ret_wp hBt (Or.inr rfl) hcfg1_p2 hcv1_p2 hfl1_p2
-                (luckySparseInvW_toOtfs hinv_p2) hmp2 hQ1
+                (luckySparseInvW_toOtfs hinv_p2) hmp2
+                (fun r' h' ext' vs' m' hres hgu' hm' =>
+                  hQ1 r' h' ext' vs' m' hres (hgu'.trans (hgu23_p2.trans hgu23_b)) hm')
           · ftactic =>
               exact scan_bt0_ret_wp hBt (Or.inl rfl) hcfg1_p2 hcv1_p2 hfl1_p2
-                (luckySparseInvW_toOtfs hinv_p2) hmp2 hQ1
+                (luckySparseInvW_toOtfs hinv_p2) hmp2
+                (fun r' h' ext' vs' m' hres hgu' hm' =>
+                  hQ1 r' h' ext' vs' m' hres (hgu'.trans (hgu23_p2.trans hgu23_b)) hm')
           · ftactic =>
               exact ⟨h_p2, ext2, vs_p2, hcfg1_p2, hcv1_p2, hfl1_p2,
-                ⟨F_cur, hinv_p2⟩, hmp2⟩
+                ⟨F_cur, hinv_p2⟩, hgu23_p2.trans hgu23_b, hmp2⟩
 
 public theorem kissat_lucky_scan_wp_framed (Γ : Env)
     (F : BitVec 64 → FullHdr → Mem 64 → Prop)
@@ -550,7 +564,7 @@ public theorem kissat_lucky_scan_wp_framed (Γ : Env)
       refine wp_call_of_spec _ _ (hOrd _ m _ X ?_)
       dsimp only [luckyOrderCallSpecWith, vals, Arg.val]
       refine ⟨F0, h0, ext0, vs0, R, hinv0, by dsimp only [LuckyMem]; exact hm0, ?_⟩
-      intro n h1 vs1 m1 hcfg1 hcv1 hfl1 _ hn_le hinv1 hm1
+      intro n h1 vs1 m1 hcfg1 hcv1 hfl1 _ hn_le hinv1 hgu1 hm1
       have hcv01 : h0.cur_vars.toNat = h1.cur_vars.toNat := by rw [← hcv1]
       have hmv := hinv1.choose_spec.lengths.max_vars_lt; unfold dimacsBound at hmv
       have hcv_le0 := hinv1.choose_spec.lengths.cur_vars_le
@@ -562,11 +576,13 @@ public theorem kissat_lucky_scan_wp_framed (Γ : Env)
             ∃ (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals),
               idx.toNat ≤ n.toNat ∧ h1.CfgEq h ∧ h.cur_vars = h1.cur_vars ∧
               h.fuel.toNat ≤ h1.fuel.toNat ∧ LuckySparseInv F0 hp h ext vs ∧
+              vs.glue_used[23]? = vs1.glue_used[23]? ∧
               (LuckyMem hp h ext vs ⋆ F hp h ⋆ R) ml
           have hQ1 : ∀ (r' : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals)
               (m' : Mem 64), LuckyScanRes true F0 hp h1 h' ext' vs' r' →
+                vs'.glue_used[23]? = vs1.glue_used[23]? →
                 (LuckyMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' → Q (r', ()) m' := by
-            intro r' h' ext' vs' m' hres hm'
+            intro r' h' ext' vs' m' hres hgu' hm'
             exact hQ r' h' ext' vs' m'
               { hres with
                 cfg_eq := FullHdr.CfgEq.trans hcfg1 hres.cfg_eq
@@ -574,16 +590,17 @@ public theorem kissat_lucky_scan_wp_framed (Γ : Env)
                 strong_extra := fun hs =>
                   let ⟨hcv', hext'⟩ := hres.strong_extra hs
                   ⟨hcv'.trans hcv1, hext'⟩ }
-              hm'
+              (hgu'.trans hgu1) hm'
           refine wp_loop_inv (ts := [i64]) LoopInv (fun (idx, ()) _ => n.toNat - idx.toNat) ?_ ?_
           · intro _ hLoop
             sym =>
               fsteps_nogrp
               ftactic =>
-                refine ⟨h1, ext0, vs1, Nat.zero_le _, rfl, rfl, Nat.le_refl _, hinv1, ?_⟩
+                refine ⟨h1, ext0, vs1, Nat.zero_le _, rfl, rfl, Nat.le_refl _, hinv1, rfl, ?_⟩
                 change (LuckyMem hp h1 ext0 vs1 ⋆ F hp h1 ⋆ R) m1
                 rw [luckyMem_carve_scan]; exact hm1
-          · rintro _ ⟨idx, ⟨⟩⟩ ml ⟨h, ext, vs, hidx_le, hcfg, hcv, hfl, ⟨F_cur, hinv⟩, hml⟩ hLoop
+          · rintro _ ⟨idx, ⟨⟩⟩ ml
+              ⟨h, ext, vs, hidx_le, hcfg, hcv, hfl, ⟨F_cur, hinv⟩, hgu, hml⟩ hLoop
             rw [Blocks.get_here]; dsimp only
             sym =>
               fsteps_nogrp
@@ -609,14 +626,16 @@ public theorem kissat_lucky_scan_wp_framed (Γ : Env)
                             ∃ (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals),
                               h1.CfgEq h' ∧ h'.cur_vars = h1.cur_vars ∧
                               h'.fuel.toNat ≤ h1.fuel.toNat ∧ LuckySparseInv F0 hp h' ext' vs' ∧
+                              vs'.glue_used[23]? = vs1.glue_used[23]? ∧
                               (LuckyMem hp h' ext' vs' ⋆ F hp h' ⋆ R) mn) ?_ ?_
-                        · rintro _ ⟨⟩ mn ⟨h', ext', vs', hcfg', hcv', hfl', hinv', hmn⟩
+                        · rintro _ ⟨⟩ mn ⟨h', ext', vs', hcfg', hcv', hfl', hinv', hgu', hmn⟩
                           rw [Blocks.get_here]
                           sym =>
                             fsteps_nogrp
                             · ftactic => bv_omega
                             · ftactic =>
-                                exact ⟨h', ext', vs', by bv_omega, hcfg', hcv', hfl', hinv', hmn⟩
+                                exact ⟨h', ext', vs', by bv_omega, hcfg', hcv', hfl', hinv',
+                                  hgu', hmn⟩
                         · intro _ hNext
                           have hfl_len : vs.flags.length = h1.max_vars.toNat := by
                             rw [hinv.lengths.flags_len, hmv_eq]
@@ -627,7 +646,9 @@ public theorem kissat_lucky_scan_wp_framed (Γ : Env)
                             · ftactic =>
                                 rw [← luckyMem_carve_scan_cfg hcfg] at hml
                                 exact scan_bt0_ret_wp hBt (Or.inr rfl) hcfg hcv hfl
-                                  (luckySparseInvW_toOtfs hinv) hml hQ1
+                                  (luckySparseInvW_toOtfs hinv) hml
+                                  (fun r' h' ext' vs' m' hres hgu' hm' =>
+                                    hQ1 r' h' ext' vs' m' hres (hgu'.trans hgu) hm')
                             · ftactic =>
                                 have hj_idx_nat :
                                     j.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = j.toNat := by omega
@@ -706,18 +727,21 @@ public theorem kissat_lucky_scan_wp_framed (Γ : Env)
                                         hlit_v hm_dec ?_
                                       intro r1 h_asn1 h_p1 ext1 vs_asn1 vs_p1 mp1 hcfg_p1 hr1
                                         hcv_p1 hcl_p1 hfl_p1 hinv_p1 htr1 hte1 htrl1 hlvl1
-                                        hcf_p1 hmp1
+                                        hcf_p1 hgu_p1 hmp1
                                       have hcfg1_p1 : h1.CfgEq h_p1 :=
                                         FullHdr.CfgEq.trans hcfg hcfg_p1
                                       have hcv1_p1 : h_p1.cur_vars = h1.cur_vars := hcv_p1.trans hcv
                                       have hfl1_p1 : h_p1.fuel.toNat ≤ h1.fuel.toNat :=
                                         Nat.le_trans hfl_p1 hfl_f
+                                      have hgu1' : vs_p1.glue_used[23]? = vs1.glue_used[23]? :=
+                                        hgu_p1.trans hgu
                                       sym =>
                                         fsteps_nogrp
                                         · ftactic =>
                                             exact scan_bt0_ret_wp hBt (Or.inr rfl) hcfg1_p1
                                               hcv1_p1 hfl1_p1 (luckySparseInvW_toOtfs hinv_p1)
-                                              hmp1 hQ1
+                                              hmp1 (fun r' h' ext' vs' m' hres hgu' hm' =>
+                                                hQ1 r' h' ext' vs' m' hres (hgu'.trans hgu1') hm')
                                         · ftactic =>
                                             refine wp_join_group (ts := [i64])
                                               (fun _ m_a =>
@@ -726,6 +750,7 @@ public theorem kissat_lucky_scan_wp_framed (Γ : Env)
                                                   h1.CfgEq h_a ∧ h_a.cur_vars = h1.cur_vars ∧
                                                   h_a.fuel.toNat ≤ h1.fuel.toNat ∧
                                                   LuckySparseInv F0 hp h_a ext_a vs_a ∧
+                                                  vs_a.glue_used[23]? = vs1.glue_used[23]? ∧
                                                   (LuckyMem hp h_a ext_a vs_a ⋆ F hp h_a ⋆ R) m_a)
                                               ?_ ?_
                                             · rintro _ ⟨_, ⟨⟩⟩ m_a hres
@@ -746,6 +771,7 @@ public theorem kissat_lucky_scan_wp_framed (Γ : Env)
                                                           h_a.cur_vars = h1.cur_vars ∧
                                                           h_a.fuel.toNat ≤ h1.fuel.toNat ∧
                                                           LuckySparseInv F0 hp h_a ext_a vs_a ∧
+                                                          vs_a.glue_used[23]? = vs1.glue_used[23]? ∧
                                                           (LuckyMem hp h_a ext_a vs_a ⋆
                                                             F hp h_a ⋆ R) m_a) ?_ ?_
                                                     · rintro _ ⟨_, ⟨⟩⟩ m_a hres
@@ -765,7 +791,14 @@ public theorem kissat_lucky_scan_wp_framed (Γ : Env)
                                                               hcl_p1 hcl_gt1 hinv_p1 hv_lt hcv_p1
                                                               hlit_v htr1 hte1 htrl1 hlvl1
                                                               (by have := hinv_f.lengths.cur_vars_le
-                                                                  omega) hmp1 hQ1 hJbt
+                                                                  omega) hmp1
+                                                              (fun r' h' ext' vs' m' hr hgu' hm' =>
+                                                                hQ1 r' h' ext' vs' m' hr
+                                                                  (hgu'.trans hgu1') hm')
+                                                              (fun x ma ⟨ha, ea, va, hca, hcva,
+                                                                  hfla, hia, hgua, hma⟩ =>
+                                                                hJbt x ma ⟨ha, ea, va, hca, hcva,
+                                                                  hfla, hia, hgua.trans hgu1', hma⟩)
                                                         · ftactic =>
                                                             have hcl_le1 :
                                                                 h_p1.cur_level.toNat ≤ 1 := by
@@ -783,14 +816,18 @@ public theorem kissat_lucky_scan_wp_framed (Γ : Env)
                                                             exact scan_ana_branch_wp hF hBt hProp
                                                               hAna hcfg1_p1 hcv1_p1 hfl1_p1
                                                               hcl_eq1 hinv_p1 (hcf_p1 hr1_eq)
-                                                              hmp1 hQ1
+                                                              hmp1
+                                                              (fun r' h' ext' vs' m' hr hgu' hm' =>
+                                                                hQ1 r' h' ext' vs' m' hr
+                                                                  (hgu'.trans hgu1') hm')
                                                               (fun ho exto vso mo hco hcvo hflo
-                                                                hio hmo =>
+                                                                hio hguo hmo =>
                                                                 hJbt _ mo ⟨ho, exto, vso, hco,
-                                                                  hcvo, hflo, hio, hmo⟩)
+                                                                  hcvo, hflo, hio, hguo.trans hgu1',
+                                                                  hmo⟩)
                                                 · ftactic =>
                                                     exact ⟨h_p1, ext1, vs_p1, hcfg1_p1, hcv1_p1,
-                                                      hfl1_p1, ⟨F_cur, hinv_p1⟩, hmp1⟩
+                                                      hfl1_p1, ⟨F_cur, hinv_p1⟩, hgu1', hmp1⟩
                                 · intro _ hLit
                                   have hv30 : v.toNat < 2 ^ 30 := by
                                     have hmv_h := hinv.lengths.max_vars_lt
@@ -822,12 +859,12 @@ public theorem kissat_lucky_scan_wp_framed (Γ : Env)
                                           framecalc
                             all_goals ftactic =>
                               rw [← luckyMem_carve_scan_cfg hcfg] at hml
-                              exact ⟨h, ext, vs, hcfg, hcv, hfl, ⟨F_cur, hinv⟩, hml⟩
+                              exact ⟨h, ext, vs, hcfg, hcv, hfl, ⟨F_cur, hinv⟩, hgu, hml⟩
                   · intro _ hJ
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic => exact ⟨rfl, hidx_lt⟩
-                      · ftactic => exact ⟨rfl, by bv_omega⟩
+                    refine wp_jnz_bool fwd rfl ?_ ?_
+                    · intro _; exact hJ (idx, ()) ml ⟨rfl, hidx_lt⟩
+                    · intro _; rw [wp_let_sub_eq, wp_let_sub_eq]
+                      exact hJ ((n - 1#64) - idx, ()) ml ⟨rfl, by bv_omega⟩
               · ftactic =>
                   exact hQ1 10#64 h ext vs ml
                     { cfg_eq := hcfg
@@ -839,7 +876,7 @@ public theorem kissat_lucky_scan_wp_framed (Γ : Env)
                       on_02 := fun h02 => by rcases h02 with h02 | h02 <;> cases h02
                       on_10 := fun _ => hinv.lengths.extend_len_le
                       strong_extra := fun _ => ⟨hcv, hinv.lengths.extend_len_le⟩ }
-                    hml
+                    hgu hml
 
 public theorem kissat_lucky_scan_wp (Γ : Env)
     (hOrd : Γ.Has "kissat_lucky_order" luckyOrderSpec)

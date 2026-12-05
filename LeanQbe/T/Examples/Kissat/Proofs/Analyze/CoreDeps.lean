@@ -45,13 +45,13 @@ private theorem learnOtfsCoreInvW_congr_vals {F0 : CNF Nat} {F_cur : List (List 
   ⟨hc.ext_sound, hc.inconsistent_sound, hc.dense_zero, har.symm ▸ hc.arena,
    har.symm ▸ hc.arena_nodup, har.symm ▸ hwv.symm ▸ hws.symm ▸ hc.watches,
    hc.cur_level_le, htr.symm ▸ hc.trail_lits_lt, htr.symm ▸ hc.trail_vars_nodup,
-   hva.symm ▸ hc.vals_domain, hva.symm ▸ htr.symm ▸ hc.vals_true_iff,
-   hva.symm ▸ htr.symm ▸ hc.vals_false_iff, hlv.symm ▸ htr.symm ▸ hc.lvl_le,
+   hva.symm ▸ hc.vals_domain, hva.symm ▸ hc.vals_neg_iff, hva.symm ▸ htr.symm ▸ hc.trail_vals_true,
+   hva.symm ▸ hlv.symm ▸ htr.symm ▸ hc.vals_pos_on_trail, hva.symm ▸ hlv.symm ▸ hc.vals_lvl_le,
    hlv.symm ▸ hrs.symm ▸ htr.symm ▸ hc.dec_earliest, hlv.symm ▸ htr.symm ▸ hc.levels_inhabited,
-   hlv.symm ▸ htr.symm ▸ hc.level0_sound, htp.symm ▸ htr.symm ▸ hc.trail_pos_inv,
-   hlv.symm ▸ hrs.symm ▸ htr.symm ▸ hc.level0_rsn_none, hft.symm ▸ hc.frame_trail_lt,
+   hva.symm ▸ hlv.symm ▸ hc.vals_level0_sound, htp.symm ▸ htr.symm ▸ hc.trail_pos_inv,
+   hva.symm ▸ hlv.symm ▸ hrs.symm ▸ hc.vals_level0_rsn_none, hft.symm ▸ hc.frame_trail_lt,
    hft.symm ▸ hc.frame_trail_mono, hft.symm ▸ hlv.symm ▸ htr.symm ▸ hc.frame_trail_before_lt,
-   htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hc.reason_inv_below,
+   hva.symm ▸ htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hc.reason_inv_below,
    htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hc.reason_lit_mem_below⟩
 
 private theorem learnCutCoreInvW_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
@@ -63,7 +63,7 @@ private theorem learnCutCoreInvW_congr_vals {F0 : CNF Nat} {F_cur : List (List N
     (hws : vs₂.watch_stk = vs₁.watch_stk) (hc : LearnCutCoreInvW F0 F_cur cut h vs₁) :
     LearnCutCoreInvW F0 F_cur cut h vs₂ :=
   ⟨learnOtfsCoreInvW_congr_vals hva hlv hrs htr htp hft hwv har hws hc.toLearnOtfsCoreInvW,
-   hc.cut_le, htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hc.reason_inv_cut,
+   hc.cut_le, hva.symm ▸ htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hc.reason_inv_cut,
    htr.symm ▸ hrs.symm ▸ har.symm ▸ hc.reason_lit_mem_cut⟩
 
 private theorem reduceSparseCoreInvW_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -78,10 +78,10 @@ private theorem reduceSparseCoreInvW_congr_vals {F0 : CNF Nat} {F_cur : List (Li
     (ReduceSparseCoreInvW.toLearnSparse hc).toLearnOtfsCoreInvW
   ⟨ho.ext_sound, ho.inconsistent_sound, ho.dense_zero, ho.arena, ho.arena_nodup, ho.watches,
    har.symm ▸ hll.symm ▸ hc.last_learned, ho.cur_level_le, ho.trail_lits_lt, ho.trail_vars_nodup,
-   ho.vals_domain, ho.vals_true_iff, ho.vals_false_iff, ho.lvl_le, ho.dec_earliest,
-   ho.levels_inhabited, ho.level0_sound, ho.trail_pos_inv, ho.level0_rsn_none, ho.frame_trail_lt,
-   ho.frame_trail_mono, ho.frame_trail_before_lt,
-   htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hc.reason_inv,
+   ho.vals_domain, ho.vals_neg_iff, ho.trail_vals_true, ho.vals_pos_on_trail, ho.vals_lvl_le,
+   ho.dec_earliest, ho.levels_inhabited, ho.vals_level0_sound, ho.trail_pos_inv,
+   ho.vals_level0_rsn_none, ho.frame_trail_lt, ho.frame_trail_mono, ho.frame_trail_before_lt,
+   hva.symm ▸ htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hc.reason_inv,
    htr.symm ▸ hrs.symm ▸ har.symm ▸ hc.reason_lit_mem⟩
 
 private theorem learnConflictOkCut_congr_vals {F_cur : List (List Nat)} {cut : Nat}
@@ -129,9 +129,12 @@ private theorem analyzeLengthsOk_patch_oneLit {h h' : FullHdr} {vs vs' : ArrVals
         eq_len (hin .phases_best (by decide)) hl1.phases_best_len,
         eq_len (hin .heap (by decide)) hl1.heap_len_arr,
         eq_len (hin .pos (by decide)) hl1.pos_len,
+        eq_len (hout .q_prev (by decide)) (hmv.symm ▸ hl0.q_prev_len),
+        eq_len (hout .q_next (by decide)) (hmv.symm ▸ hl0.q_next_len),
         eq_len (hin .q_stamp (by decide)) hl1.q_stamp_len,
         eq_len (hin .wsort (by decide)) hl1.wsort_len,
         eq_len (hin .score (by decide)) hl1.score_len,
+        eq_len (hout .glue_used (by decide)) hl0.glue_used_len,
         eq_len (hout .last_learned (by decide)) hl0.last_learned_len,
         eq_len (hout .delayed (by decide)) (hdc.symm ▸ hl0.delayed_len_arr),
         eq_len (hout .scratch_buf (by decide)) (hsc.symm ▸ hl0.scratch_buf_len)⟩,
@@ -140,8 +143,6 @@ private theorem analyzeLengthsOk_patch_oneLit {h h' : FullHdr} {vs vs' : ArrVals
        hbva.symm ▸ hmv.symm ▸ hdmv.symm ▸ hl0.bva_cap_eq,
        eq_len (hout .frame_dec (by decide)) (hmv.symm ▸ hl0.frame_dec_len),
        eq_len (hout .walk_best (by decide)) (hmv.symm ▸ hl0.walk_best_len),
-       eq_len (hout .q_prev (by decide)) (hmv.symm ▸ hl0.q_prev_len),
-       eq_len (hout .q_next (by decide)) (hmv.symm ▸ hl0.q_next_len),
        eq_len (hout .work_stk1 (by decide)) (hmv.symm ▸ hl0.work_stk1_len),
        eq_len (hout .work_stk2 (by decide)) (hmv.symm ▸ hl0.work_stk2_len),
        eq_len (hout .red_refs (by decide)) (hrc.symm ▸ hl0.red_refs_len),
@@ -212,13 +213,13 @@ public theorem acOneLitSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 �
     exact ArrSet.congr_vals fun a ha => hout a (by
       simp only [analyzeOneLitRestTags, List.mem_filter, decide_eq_true_eq] at ha; exact ha.2)
   refine hQ r h' vs'' m' hpst.cfg_eq hpst.ret_cases hpst.cur_vars_eq hpst.fuel_eq
-    (hout .work_stk2 (by decide))
+    (congrArg (fun x => x[23]?) (hout .glue_used (by decide)))
     (fun h20 => let ⟨hu, ho, hdm⟩ := hpst.on_20 h20; ⟨hu, mkOtfs ho, hpst.cur_level_le, hdm⟩)
     (fun h1 => by
       obtain ⟨hs, hcl⟩ := hpst.on_1 h1
       have hs'' : LearnSparseCoreInvW F0 F_cur h' vs'' :=
         ⟨learnOtfsCoreInvW_congr_vals hva hlv hrs htr htp hft hwv har hws hs.toLearnOtfsCoreInvW,
-         htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hs.reason_inv,
+         hva.symm ▸ htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hs.reason_inv,
          htr.symm ▸ hrs.symm ▸ har.symm ▸ hs.reason_lit_mem⟩
       exact ⟨⟨hi.m6, hl'', hs''.toReduce hll'', hfd'', hmk'', hlm''⟩, hcl⟩)
     (fun h2 => mkOtfs (hpst.on_2 h2))
@@ -268,9 +269,12 @@ private theorem analyzeLengthsOk_patch_failedLit {h h' : FullHdr} {vs vs' : ArrV
         eq_len (hin .phases_best (by decide)) hl1.phases_best_len,
         eq_len (hin .heap (by decide)) hl1.heap_len_arr,
         eq_len (hin .pos (by decide)) hl1.pos_len,
+        eq_len (hin .q_prev (by decide)) hl1.q_prev_len,
+        eq_len (hin .q_next (by decide)) hl1.q_next_len,
         eq_len (hin .q_stamp (by decide)) hl1.q_stamp_len,
         eq_len (hin .wsort (by decide)) hl1.wsort_len,
         eq_len (hin .score (by decide)) hl1.score_len,
+        eq_len (hout .glue_used (by decide)) hl0.glue_used_len,
         eq_len (hout .last_learned (by decide)) hl0.last_learned_len,
         eq_len (hout .delayed (by decide)) (hdc.symm ▸ hl0.delayed_len_arr),
         eq_len (hin .scratch_buf (by decide)) hl1.scratch_buf_len⟩,
@@ -279,8 +283,6 @@ private theorem analyzeLengthsOk_patch_failedLit {h h' : FullHdr} {vs vs' : ArrV
        hbva.symm ▸ hmv.symm ▸ hdmv.symm ▸ hl0.bva_cap_eq,
        eq_len (hin .frame_dec (by decide)) hl1.frame_dec_len,
        eq_len (hout .walk_best (by decide)) (hmv.symm ▸ hl0.walk_best_len),
-       eq_len (hin .q_prev (by decide)) hl1.q_prev_len,
-       eq_len (hin .q_next (by decide)) hl1.q_next_len,
        eq_len (hin .work_stk1 (by decide)) hl1.work_stk1_len,
        eq_len (hout .work_stk2 (by decide)) (hmv.symm ▸ hl0.work_stk2_len),
        eq_len (hout .red_refs (by decide)) (hrc.symm ▸ hl0.red_refs_len),
@@ -343,14 +345,15 @@ public theorem acFailedLitSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64
         ⟨ho.ext_sound, ho.inconsistent_sound, ho.dense_zero, har.symm ▸ ho.arena,
          har.symm ▸ hnd', hwt'', ho.cur_level_le, htr.symm ▸ ho.trail_lits_lt,
          htr.symm ▸ ho.trail_vars_nodup, hva.symm ▸ ho.vals_domain,
-         hva.symm ▸ htr.symm ▸ ho.vals_true_iff, hva.symm ▸ htr.symm ▸ ho.vals_false_iff,
-         hlv.symm ▸ htr.symm ▸ ho.lvl_le, hlv.symm ▸ hrs.symm ▸ htr.symm ▸ ho.dec_earliest,
-         hlv.symm ▸ htr.symm ▸ ho.levels_inhabited, hlv.symm ▸ htr.symm ▸ ho.level0_sound,
+         hva.symm ▸ ho.vals_neg_iff, hva.symm ▸ htr.symm ▸ ho.trail_vals_true,
+         hva.symm ▸ hlv.symm ▸ htr.symm ▸ ho.vals_pos_on_trail,
+         hva.symm ▸ hlv.symm ▸ ho.vals_lvl_le, hlv.symm ▸ hrs.symm ▸ htr.symm ▸ ho.dec_earliest,
+         hlv.symm ▸ htr.symm ▸ ho.levels_inhabited, hva.symm ▸ hlv.symm ▸ ho.vals_level0_sound,
          htp.symm ▸ htr.symm ▸ ho.trail_pos_inv,
-         hlv.symm ▸ hrs.symm ▸ htr.symm ▸ ho.level0_rsn_none,
+         hva.symm ▸ hlv.symm ▸ hrs.symm ▸ ho.vals_level0_rsn_none,
          hft.symm ▸ ho.frame_trail_lt, hft.symm ▸ ho.frame_trail_mono,
          hft.symm ▸ hlv.symm ▸ htr.symm ▸ ho.frame_trail_before_lt,
-         htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ ho.reason_inv_below,
+         hva.symm ▸ htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ ho.reason_inv_below,
          htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ ho.reason_lit_mem_below⟩
       exact ⟨hpst.m6, hl'', hl0, hll'', hfd'', hmk'', hlm''⟩
   have hfl_eq : ArrSet h' failedLitArrays vs'' = ArrSet h' failedLitArrays vs' :=
@@ -362,7 +365,7 @@ public theorem acFailedLitSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64
       simp only [analyzeFailedLitRestTags, List.mem_filter, decide_eq_true_eq] at ha; exact ha.2)
   refine hQ r h' ext' vs'' m'
     ⟨hpst.cfg_eq, hpst.ret_cases, hpst.cur_vars_eq, hpst.fuel_eq ▸ Nat.le_refl _,
-     hout .work_stk2 (by decide),
+     congrArg (fun x => x[23]?) (hout .glue_used (by decide)),
      fun h20 => let ⟨hu, ho⟩ := hpst.on_20 h20
        ⟨hu, mkOtfs ho, hpst.cur_level_le, hpst.dense_mode_eq⟩,
      fun h0 => mkOtfs (hpst.on_0 h0),
@@ -372,11 +375,11 @@ public theorem acFailedLitSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64
        have hred : ReduceSparseCoreInvW F0 F_cur h' vs'' :=
          ⟨ho''.ext_sound, ho''.inconsistent_sound, ho''.dense_zero, ho''.arena, ho''.arena_nodup,
           ho''.watches, hll'', ho''.cur_level_le, ho''.trail_lits_lt, ho''.trail_vars_nodup,
-          ho''.vals_domain, ho''.vals_true_iff, ho''.vals_false_iff, ho''.lvl_le,
-          ho''.dec_earliest, ho''.levels_inhabited, ho''.level0_sound, ho''.trail_pos_inv,
-          ho''.level0_rsn_none, ho''.frame_trail_lt, ho''.frame_trail_mono,
+          ho''.vals_domain, ho''.vals_neg_iff, ho''.trail_vals_true, ho''.vals_pos_on_trail,
+          ho''.vals_lvl_le, ho''.dec_earliest, ho''.levels_inhabited, ho''.vals_level0_sound,
+          ho''.trail_pos_inv, ho''.vals_level0_rsn_none, ho''.frame_trail_lt, ho''.frame_trail_mono,
           ho''.frame_trail_before_lt,
-          htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hs.reason_inv,
+          hva.symm ▸ htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hs.reason_inv,
           htr.symm ▸ hrs.symm ▸ har.symm ▸ hs.reason_lit_mem⟩
        exact ⟨⟨hpst.m6, hl'', hred, hfd'', hmk'', hlm''⟩, hcl⟩⟩ ?_
   rw [analyzeMem_carve_failedLit, ← hF hp h h' hpst.cfg_eq hpst.cur_vars_eq]
@@ -437,9 +440,12 @@ private theorem analyzeLengthsOk_patch_restoreBump {h h' : FullHdr} {vs vs' : Ar
         eq_len (hout .phases_best (by decide)) (hmv.symm ▸ hl0.phases_best_len),
         eq_len (hin .heap (by decide)) hl1.heap_len_arr,
         eq_len (hin .pos (by decide)) hl1.pos_len,
+        eq_len (hin .q_prev (by decide)) hl1.q_prev_len,
+        eq_len (hin .q_next (by decide)) hl1.q_next_len,
         eq_len (hin .q_stamp (by decide)) hl1.q_stamp_len,
         eq_len (hin .wsort (by decide)) hl1.wsort_len,
         eq_len (hin .score (by decide)) hl1.score_len,
+        eq_len (hout .glue_used (by decide)) hl0.glue_used_len,
         eq_len (hout .last_learned (by decide)) hl0.last_learned_len,
         eq_len (hout .delayed (by decide)) (hdc.symm ▸ hl0.delayed_len_arr),
         eq_len (hin .scratch_buf (by decide)) hl1.scratch_buf_len⟩,
@@ -448,8 +454,6 @@ private theorem analyzeLengthsOk_patch_restoreBump {h h' : FullHdr} {vs vs' : Ar
        hbva.symm ▸ hmv.symm ▸ hdmv.symm ▸ hl0.bva_cap_eq,
        eq_len (hout .frame_dec (by decide)) (hmv.symm ▸ hl0.frame_dec_len),
        eq_len (hout .walk_best (by decide)) (hmv.symm ▸ hl0.walk_best_len),
-       eq_len (hin .q_prev (by decide)) hl1.q_prev_len,
-       eq_len (hin .q_next (by decide)) hl1.q_next_len,
        eq_len (hin .work_stk1 (by decide)) hl1.work_stk1_len,
        eq_len (hout .work_stk2 (by decide)) (hmv.symm ▸ hl0.work_stk2_len),
        eq_len (hout .red_refs (by decide)) (hrc.symm ▸ hl0.red_refs_len),
@@ -507,7 +511,8 @@ public theorem acRestoreBumpSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 
      fun l hl => by rw [hlm_v]; exact hi.lit_mark_zero l (hmv ▸ hl)⟩
   have hcf' : LearnConflictOkCut F_cur cut h' vs'' :=
     learnConflictOkCut_congr_vals hva har hlv htr (learnConflictOkCut_congr_hdr hpst.hdr.core hcf)
-  refine hQ h' ext' vs'' m' hpst.hdr (hout .work_stk2 (by decide)) har hwv hws hi' hcf' ?_
+  refine hQ h' ext' vs'' m' hpst.hdr
+    (congrArg (fun x => x[23]?) (hout .glue_used (by decide))) har hwv hws hi' hcf' ?_
   rw [analyzeMem_carve_restoreBump, ← hF hp h h' hpst.hdr.cfg hcv]
   dsimp only [RestoreBumpMem] at hm' ⊢
   rw [hrb_eq, hrest_eq]
@@ -544,10 +549,11 @@ public theorem acReasonsSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 �
         hl0'.values_len, hl0'.flags_len, hl0'.level_len, hl0'.reason_len, hl0'.trail_len,
         hl0'.trail_pos_len, hl0'.frame_trail_len, hl0'.watch_vec_len, hl0'.arena_len_arr,
         hl0'.watch_stk_len, hl0'.phases_len, hl0'.phases_target_len, hl0'.phases_best_len,
-        hl0'.heap_len_arr, hl0'.pos_len, hl0'.q_stamp_len, hl0'.wsort_len, hl0'.score_len,
-        hl0'.last_learned_len, hl0'.delayed_len_arr, hl0'.scratch_buf_len⟩,
+        hl0'.heap_len_arr, hl0'.pos_len, hl0'.q_prev_len, hl0'.q_next_len, hl0'.q_stamp_len,
+        hl0'.wsort_len, hl0'.score_len, hl0'.glue_used_len, hl0'.last_learned_len,
+        hl0'.delayed_len_arr, hl0'.scratch_buf_len⟩,
        hl0'.red_cap_lt, hl0'.extend_cap_lt, hl0'.extend_len_le, hl0'.mv_le_max, hl0'.bva_cap_eq,
-       hl0'.frame_dec_len, hl0'.walk_best_len, hl0'.q_prev_len, hl0'.q_next_len,
+       hl0'.frame_dec_len, hl0'.walk_best_len,
        hpst.ws1_len.trans hl0'.work_stk1_len, hl0'.work_stk2_len, hl0'.red_refs_len,
        hl0'.extend_stk_len⟩,
       hl0'.tmp_len_le, hl0'.lit_mark_len, hl0'.tmp_lits_len⟩,
@@ -623,17 +629,18 @@ public theorem acLearnSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 →
          eq_len (hin .phases_best (by decide)) hl.phases_best_len,
          eq_len (hin .heap (by decide)) hl.heap_len_arr,
          eq_len (hin .pos (by decide)) hl.pos_len,
+         eq_len (hin .q_prev (by decide)) hl.q_prev_len,
+         eq_len (hin .q_next (by decide)) hl.q_next_len,
          eq_len (hin .q_stamp (by decide)) hl.q_stamp_len,
          eq_len (hin .wsort (by decide)) hl.wsort_len,
          eq_len (hin .score (by decide)) hl.score_len,
+         eq_len (hin .glue_used (by decide)) hl.glue_used_len,
          eq_len (hin .last_learned (by decide)) hl.last_learned_len,
          eq_len (hin .delayed (by decide)) hl.delayed_len_arr,
          eq_len (hin .scratch_buf (by decide)) hl.scratch_buf_len⟩,
         hl.red_cap_lt, hl.extend_cap_lt, hl.extend_len_le, hl.mv_le_max, hl.bva_cap_eq,
         eq_len (hin .frame_dec (by decide)) hl.frame_dec_len,
         eq_len (hin .walk_best (by decide)) hl.walk_best_len,
-        eq_len (hin .q_prev (by decide)) hl.q_prev_len,
-        eq_len (hin .q_next (by decide)) hl.q_next_len,
         eq_len (hin .work_stk1 (by decide)) hl.work_stk1_len,
         eq_len (hin .work_stk2 (by decide)) hl.work_stk2_len,
         eq_len (hin .red_refs (by decide)) hl.red_refs_len,
@@ -655,7 +662,7 @@ public theorem acLearnSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 →
   refine hQ r h' ext' vs'' m' hpst.cfg_eq hpst.ret_cases hpst.cur_vars_eq hpst.fuel_le
     hpst.probing_eq hpst.min_clr_len_eq
     ((hin .work_stk1 (by decide)).trans hpst.work_stk1_eq)
-    ((hin .work_stk2 (by decide)).trans hpst.work_stk2_eq)
+    ((congrArg (fun x => x[23]?) (hin .glue_used (by decide))).trans hpst.glue_used23_eq)
     (fun h20 => let ⟨hu, hs, hcl⟩ := hpst.on_20 h20; ⟨hu, mkSp hs, hcl⟩)
     (fun h0 => mkSp (hpst.on_0 h0))
     (fun h1 => let ⟨hs, hcl⟩ := hpst.on_1 h1; ⟨mkSp hs, hcl⟩) ?_
@@ -703,7 +710,8 @@ public theorem acBumpFalseSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64
      fun L h1 hle => by rw [hfd_v, hcv]; exact hi.frame_dec_ok L h1 (hcl ▸ hle),
      fun v hv => by rw [hmk_v, hmrk_eq]; exact hi.mrk_zero v (hmv ▸ hv),
      fun l hl => by rw [hlm_v]; exact hi.lit_mark_zero l (hmv ▸ hl)⟩
-  refine hQ h' vs'' m' hpst.hdr hmcl_eq (hout .work_stk2 (by decide)) hi' ?_
+  refine hQ h' vs'' m' hpst.hdr hmcl_eq
+    (congrArg (fun x => x[23]?) (hout .glue_used (by decide))) hi' ?_
   rw [analyzeMem_carve_restoreBump, ← hF hp h h' hpst.hdr.cfg hcv]
   dsimp only [RestoreBumpMem] at hm' ⊢
   rw [hrb_eq, hrest_eq, ← hext_eq]
@@ -734,10 +742,11 @@ public theorem acResetSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 →
         hl0'.values_len, hl0'.flags_len, hl0'.level_len, hl0'.reason_len, hl0'.trail_len,
         hl0'.trail_pos_len, hl0'.frame_trail_len, hl0'.watch_vec_len, hl0'.arena_len_arr,
         hl0'.watch_stk_len, hl0'.phases_len, hl0'.phases_target_len, hl0'.phases_best_len,
-        hl0'.heap_len_arr, hl0'.pos_len, hl0'.q_stamp_len, hl0'.wsort_len, hl0'.score_len,
-        hl0'.last_learned_len, hl0'.delayed_len_arr, hl0'.scratch_buf_len⟩,
+        hl0'.heap_len_arr, hl0'.pos_len, hl0'.q_prev_len, hl0'.q_next_len, hl0'.q_stamp_len,
+        hl0'.wsort_len, hl0'.score_len, hl0'.glue_used_len, hl0'.last_learned_len,
+        hl0'.delayed_len_arr, hl0'.scratch_buf_len⟩,
        hl0'.red_cap_lt, hl0'.extend_cap_lt, hl0'.extend_len_le, hl0'.mv_le_max, hl0'.bva_cap_eq,
-       hl0'.frame_dec_len, hl0'.walk_best_len, hl0'.q_prev_len, hl0'.q_next_len,
+       hl0'.frame_dec_len, hl0'.walk_best_len,
        hl0'.work_stk1_len, hl0'.work_stk2_len, hl0'.red_refs_len, hl0'.extend_stk_len⟩,
       hl0'.tmp_len_le, hl0'.lit_mark_len, hl0'.tmp_lits_len⟩,
      by change (0#64 : BitVec 64).toNat ≤ _; exact Nat.zero_le _,

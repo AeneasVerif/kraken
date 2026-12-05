@@ -468,14 +468,15 @@ public theorem reduceSparseCoreInvW_with_hdr {F0 : CNF Nat} {F_cur : List (List 
       trail_lits_lt := hte ▸ hcv ▸ hc.trail_lits_lt
       trail_vars_nodup := hte ▸ hc.trail_vars_nodup
       vals_domain := hcv ▸ hc.vals_domain
-      vals_true_iff := hcv ▸ hte ▸ hc.vals_true_iff
-      vals_false_iff := hcv ▸ hte ▸ hc.vals_false_iff
-      lvl_le := hte ▸ hcl ▸ hc.lvl_le
+      vals_neg_iff := hcv ▸ hc.vals_neg_iff
+      trail_vals_true := hte ▸ hc.trail_vals_true
+      vals_pos_on_trail := hcv ▸ hte ▸ hc.vals_pos_on_trail
+      vals_lvl_le := hcv ▸ hcl ▸ hc.vals_lvl_le
       dec_earliest := hte ▸ hc.dec_earliest
       levels_inhabited := hcl ▸ hte ▸ hc.levels_inhabited
-      level0_sound := hte ▸ hc.level0_sound
+      vals_level0_sound := hcv ▸ hc.vals_level0_sound
       trail_pos_inv := hte ▸ hc.trail_pos_inv
-      level0_rsn_none := hte ▸ hc.level0_rsn_none
+      vals_level0_rsn_none := hcv ▸ hc.vals_level0_rsn_none
       frame_trail_lt := hcl ▸ hte ▸ hc.frame_trail_lt
       frame_trail_mono := hcl ▸ hc.frame_trail_mono
       frame_trail_before_lt := hcl ▸ hc.frame_trail_before_lt
@@ -526,9 +527,12 @@ public theorem reducePurgeLengthsOk_with_hdr {h h' : FullHdr} {vs : ArrVals}
       phases_best_len := hmx ▸ hl.phases_best_len
       heap_len_arr := hmx ▸ hl.heap_len_arr
       pos_len := hmx ▸ hl.pos_len
+      q_prev_len := hmx ▸ hl.q_prev_len
+      q_next_len := hmx ▸ hl.q_next_len
       q_stamp_len := hmx ▸ hl.q_stamp_len
       wsort_len := hmx ▸ hl.wsort_len
       score_len := hmx ▸ hl.score_len
+      glue_used_len := hl.glue_used_len
       last_learned_len := hl.last_learned_len
       delayed_len_arr := hdc ▸ hl.delayed_len_arr
       scratch_buf_len := hsc ▸ hl.scratch_buf_len }
@@ -554,8 +558,6 @@ public theorem reduceLengthsOk_with_hdr {h h' : FullHdr} {vs : ArrVals}
       bva_cap_eq := hbv ▸ hmx ▸ hmv ▸ hl.bva_cap_eq
       frame_dec_len := hmx ▸ hl.frame_dec_len
       walk_best_len := hmx ▸ hl.walk_best_len
-      q_prev_len := hmx ▸ hl.q_prev_len
-      q_next_len := hmx ▸ hl.q_next_len
       work_stk1_len := hmx ▸ hl.work_stk1_len
       work_stk2_len := hmx ▸ hl.work_stk2_len
       red_refs_len := hrc ▸ hl.red_refs_len
@@ -579,8 +581,6 @@ public theorem reduceLengthsOk_set_arena {h : FullHdr} {vs : ArrVals}
     bva_cap_eq := hl.bva_cap_eq
     frame_dec_len := hl.frame_dec_len
     walk_best_len := hl.walk_best_len
-    q_prev_len := hl.q_prev_len
-    q_next_len := hl.q_next_len
     work_stk1_len := hl.work_stk1_len
     work_stk2_len := hl.work_stk2_len
     red_refs_len := hl.red_refs_len
@@ -600,8 +600,6 @@ public theorem reduceLengthsOk_set_red_scratch {h : FullHdr} {vs : ArrVals}
     bva_cap_eq := hl.bva_cap_eq
     frame_dec_len := hl.frame_dec_len
     walk_best_len := hl.walk_best_len
-    q_prev_len := hl.q_prev_len
-    q_next_len := hl.q_next_len
     work_stk1_len := hl.work_stk1_len
     work_stk2_len := hl.work_stk2_len
     red_refs_len := hrr.trans hl.red_refs_len
@@ -1284,14 +1282,15 @@ public theorem reduceCore_to_denseCore {F0 : CNF Nat} {F_cur : List (List Nat)}
       trail_lits_lt := hc.trail_lits_lt
       trail_vars_nodup := hc.trail_vars_nodup
       vals_domain := hc.vals_domain
-      vals_true_iff := hc.vals_true_iff
-      vals_false_iff := hc.vals_false_iff
-      lvl_le := hc.lvl_le
+      vals_neg_iff := hc.vals_neg_iff
+      trail_vals_true := hc.trail_vals_true
+      vals_pos_on_trail := hc.vals_pos_on_trail
+      vals_lvl_le := hc.vals_lvl_le
       dec_earliest := hc.dec_earliest
       levels_inhabited := hc.levels_inhabited
-      level0_sound := hc.level0_sound
+      vals_level0_sound := hc.vals_level0_sound
       trail_pos_inv := hc.trail_pos_inv
-      level0_rsn_none := hc.level0_rsn_none
+      vals_level0_rsn_none := hc.vals_level0_rsn_none
       frame_trail_lt := hc.frame_trail_lt
       frame_trail_mono := hc.frame_trail_mono
       frame_trail_before_lt := hc.frame_trail_before_lt
@@ -1345,14 +1344,15 @@ public theorem denseCore_to_reduceCore {F0 : CNF Nat} {F_cur : List (List Nat)}
       trail_lits_lt := hc.trail_lits_lt
       trail_vars_nodup := hc.trail_vars_nodup
       vals_domain := hc.vals_domain
-      vals_true_iff := hc.vals_true_iff
-      vals_false_iff := hc.vals_false_iff
-      lvl_le := hc.lvl_le
+      vals_neg_iff := hc.vals_neg_iff
+      trail_vals_true := hc.trail_vals_true
+      vals_pos_on_trail := hc.vals_pos_on_trail
+      vals_lvl_le := hc.vals_lvl_le
       dec_earliest := hc.dec_earliest
       levels_inhabited := hc.levels_inhabited
-      level0_sound := hc.level0_sound
+      vals_level0_sound := hc.vals_level0_sound
       trail_pos_inv := hc.trail_pos_inv
-      level0_rsn_none := hc.level0_rsn_none
+      vals_level0_rsn_none := hc.vals_level0_rsn_none
       frame_trail_lt := hc.frame_trail_lt
       frame_trail_mono := hc.frame_trail_mono
       frame_trail_before_lt := hc.frame_trail_before_lt
@@ -1378,7 +1378,7 @@ public theorem compactArrLens_of_reduceLengths {h : FullHdr} {vs : ArrVals}
     | exact hl.wsort_len | exact hl.delayed_len_arr | exact hl.work_stk1_len
     | exact hl.work_stk2_len | exact hl.extend_stk_len | exact hl.last_learned_len
     | exact hl.frame_dec_len | exact hl.walk_best_len | exact hl.q_prev_len
-    | exact hl.q_next_len | (exfalso; revert ha; decide)
+    | exact hl.q_next_len | exact hl.glue_used_len | (exfalso; revert ha; decide)
 
 public theorem compactHdrBounds_of_reduceLengths {h : FullHdr} {vs : ArrVals}
     (hl : ReduceLengthsOk h vs) (hdel : h.delayed_cap.toNat < dimacsBound) :
@@ -1455,6 +1455,7 @@ public theorem reduceLengthsOk_of_compact {h h' : FullHdr} {vs vs' : ArrVals}
       q_stamp_len := hget .q_stamp (by decide)
       wsort_len := hget .wsort (by decide)
       score_len := hget .score (by decide)
+      glue_used_len := hget .glue_used (by decide)
       last_learned_len := hget .last_learned (by decide)
       delayed_len_arr := hget .delayed (by decide)
       scratch_buf_len := hsb ▸ hsc_eq ▸ hl.scratch_buf_len

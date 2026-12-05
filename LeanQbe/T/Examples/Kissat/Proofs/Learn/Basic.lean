@@ -328,12 +328,10 @@ public theorem unsat_of_level0_bin_conflict {F0 : CNF Nat} {F_cur : List (List N
     (unsat_of_entails_nil (entails_of_mem_or_false hent fun l hl => Or.inr ?_))
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
   rcases hl with rfl | rfl
-  · obtain ⟨i, hi, hieq⟩ := (hw.vals_false_iff l h0lt).mp hf0
-    have hs := hw.level0_sound i hi (by rw [hieq, nat_xor1_div2]; exact hl0)
-    rwa [hieq] at hs
-  · obtain ⟨i, hi, hieq⟩ := (hw.vals_false_iff l h1lt).mp hf1
-    have hs := hw.level0_sound i hi (by rw [hieq, nat_xor1_div2]; exact hl1)
-    rwa [hieq] at hs
+  · exact hw.vals_level0_sound (l ^^^ 1) (by have := nat_xor1_div2 l; omega)
+      ((hw.vals_neg_iff l h0lt).mp hf0) (by rw [nat_xor1_div2]; exact hl0)
+  · exact hw.vals_level0_sound (l ^^^ 1) (by have := nat_xor1_div2 l; omega)
+      ((hw.vals_neg_iff l h1lt).mp hf1) (by rw [nat_xor1_div2]; exact hl1)
 
 public theorem unsat_of_level0_large_conflict {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : LearnOtfsCoreInvW F0 F_cur h vs) {cref : Nat}
@@ -343,9 +341,9 @@ public theorem unsat_of_level0_large_conflict {F0 : CNF Nat} {F_cur : List (List
   refine hw.ext_sound.2 (unsat_of_entails_nil
     (entails_of_mem_or_false (hw.arena.entails cref href hg) fun l hl => Or.inr ?_))
   obtain ⟨hf, hlv⟩ := hfals l hl
-  obtain ⟨i, hi, hieq⟩ := (hw.vals_false_iff l (hw.arena.lits_lt cref href hg l hl)).mp hf
-  have hs := hw.level0_sound i hi (by rw [hieq, nat_xor1_div2]; exact hlv)
-  rwa [hieq] at hs
+  have hlt := hw.arena.lits_lt cref href hg l hl
+  exact hw.vals_level0_sound (l ^^^ 1) (by have := nat_xor1_div2 l; omega)
+    ((hw.vals_neg_iff l hlt).mp hf) (by rw [nat_xor1_div2]; exact hlv)
 
 /-! ## 4. Pure Arena Scan & Mutation Helpers -/
 

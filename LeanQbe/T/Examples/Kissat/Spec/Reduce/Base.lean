@@ -438,9 +438,10 @@ structure ReduceSparseCoreInvW (F0 : CNF Nat) (F_cur : List (List Nat))
     (vs.level[l / 2]?.getD 0#32).toNat = 0 →
     vs.reason[l / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
   frame_trail_lt : ∀ L ≤ h.cur_level.toNat,
-    (vs.frame_trail[L]?.getD 0#32).toNat ≤ h.trail_end.toNat
+    (if L = 0 then 0 else (vs.frame_trail[L]?.getD 0#32).toNat) ≤ h.trail_end.toNat
   frame_trail_mono : ∀ L1 L2, L1 ≤ L2 → L2 ≤ h.cur_level.toNat →
-    (vs.frame_trail[L1]?.getD 0#32).toNat ≤ (vs.frame_trail[L2]?.getD 0#32).toNat
+    (if L1 = 0 then 0 else (vs.frame_trail[L1]?.getD 0#32).toNat) ≤
+    (if L2 = 0 then 0 else (vs.frame_trail[L2]?.getD 0#32).toNat)
   frame_trail_before_lt : ∀ L, 1 ≤ L → L ≤ h.cur_level.toNat →
     ∀ i < (vs.frame_trail[L]?.getD 0#32).toNat,
       (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat < L
@@ -542,6 +543,7 @@ structure ReducePurgePost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 
   extend_len_eq : h'.extend_len = h.extend_len
   oom_pres : r = 1#64 → h.oom = 0#64 → h'.oom = 0#64
   trail_pres : ReduceTrailPres h h' vs vs'
+  glue_used23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
 
 /-- Strengthened postcondition for `kissat_reduce(h, true)` (no compaction; preserves `h.cfg`,
 `F_cur`, and scratch/extend arrays untouched on the non-compacting path). -/
@@ -561,5 +563,6 @@ structure ReduceForcePost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 
   extend_stk_eq : vs'.extend_stk = vs.extend_stk
   oom_pres : r = 1#64 → h.oom = 0#64 → h'.oom = 0#64
   trail_pres : ReduceTrailPres h h' vs vs'
+  glue_used23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
 
 end LeanQbe.T.Examples.Kissat.Spec.Reduce

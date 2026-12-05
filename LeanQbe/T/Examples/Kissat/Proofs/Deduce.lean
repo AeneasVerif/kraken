@@ -5,6 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Arena
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_dec_clause_count
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Deduce
 public import LeanQbe.T.Examples.Kissat.Src.Deduce
@@ -31,11 +33,14 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Src.Deduce
 
 /-- Small-footprint upstream specification table covering all `extern` callees of `Src.Deduce`. -/
 @[expose] public def deps : List SpecEntry :=
-  Spec.Arena.specs ++ Spec.Tiers.specs ++ watchDeps
+  Spec.Arena.specs ++ Spec.Tiers.specs ++ watchDeps ++
+  [ ⟨"kissat_dec_clause_count", [i64, i32], [], decClauseCountSpec, true⟩
+  , ⟨"kissat_mark_added_literal", [i64, i32], [], markAddedLiteralSpec, true⟩ ]
 
 public theorem specs_sigs :
     Spec.Deduce.specs.map SpecEntry.sig = Src.Deduce.fns.map Fn.sig := rfl
@@ -43,11 +48,17 @@ public theorem specs_sigs :
 public theorem cert : SegCert deps Src.Deduce.fns Spec.Deduce.specs := by
   intro Γ hDeps hOwn
   have hAr : Γ.Sat Spec.Arena.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl he))
+    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl he)))
   have hTr : Γ.Sat Spec.Tiers.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inr he))
+    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inr he)))
   have hWt : Γ.Sat watchDeps := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inr he)
+    simp only [deps, List.mem_append]; exact Or.inl (Or.inr he))
+  have hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec :=
+    hDeps.has (e := ⟨"kissat_dec_clause_count", [i64, i32], [], decClauseCountSpec, true⟩)
+      (by simp [deps]) (by xfree)
+  have hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec :=
+    hDeps.has (e := ⟨"kissat_mark_added_literal", [i64, i32], [], markAddedLiteralSpec, true⟩)
+      (by simp [deps]) (by xfree)
   have hNext := Spec.Arena.has_kissat_arena_next hAr
   have hRec := Spec.Tiers.has_kissat_record_glue_used hTr
   have hDefrag := has_kissat_defrag_vectors hWt
@@ -64,8 +75,9 @@ public theorem cert : SegCert deps Src.Deduce.fns Spec.Deduce.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_analyze_literal_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_analyze_reason_wp Γ hLit hRec⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_reset_analyzed_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_large_on_the_fly_strengthen_wp Γ hDefrag hUnw hPush⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_binary_on_the_fly_strengthen_wp Γ hNext hDefrag hUnw hPush⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_large_on_the_fly_strengthen_wp Γ hDefrag hUnw hPush hMark⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩,
+      kissat_binary_on_the_fly_strengthen_wp Γ hNext hDefrag hUnw hPush hMark hDec⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_on_the_fly_subsume_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_deduce_first_uip_clause_wp Γ hLit hRsn hClr hLarge hBin hSub⟩
 

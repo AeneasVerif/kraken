@@ -49,12 +49,10 @@ private theorem assignUnitArrs_lens_after_bt {h h1 : FullHdr} {vs vs1 : ArrVals}
   intro a ha
   by_cases hb : a ∈ backtrackArrs
   · exact hbt.arr_lens a hb
-  · have hph : a = .phases := by revert ha hb; cases a <;> decide
-    subst hph
-    have hneq : ArrayFieldTag.phases ∉ backtrackArrs := by decide
-    have hmem : ArrayFieldTag.phases ∈ assignUnitArrs := by decide
-    simpa only [ArrLensOk, expectedArrLen, hbt.unowned_eq .phases hneq, hmv] using
-      hlen .phases hmem
+  · have hna : a ∉ backtrackArrs := hb
+    have hlen_eq : expectedArrLen h1 a = expectedArrLen h a := by
+      cases a <;> first | (simp [expectedArrLen, hmv]; done) | exact absurd ha (by decide)
+    simpa only [ArrLensOk, hbt.unowned_eq a hna, hlen_eq] using hlen a ha
 
 private theorem assignUnitArrs_unowned_bt {h h1 : FullHdr} {vs vs1 : ArrVals}
     (hbt : BacktrackPostOk h h1 vs vs1) :
@@ -63,21 +61,28 @@ private theorem assignUnitArrs_unowned_bt {h h1 : FullHdr} {vs vs1 : ArrVals}
 
 private theorem assignUnitArrs_lens_assignLvl {h1 : FullHdr} {vs1 : ArrVals}
     (hlen : ArrLensOk h1 assignUnitArrs vs1)
-    {lit : BitVec 32} {flags' : List (BitVec 32)} {phases' : List (BitVec 8)}
-    {unass' unfl' : BitVec 64}
+    {lit : BitVec 32} {flags' qprev' qnext' heap' pos' : List (BitVec 32)}
+    {phases' : List (BitVec 8)}
+    {unass' unfl' qsi' qss' qf' ql' hl' : BitVec 64}
     (hfl : flags'.length = h1.max_vars.toNat)
-    (hph : phases'.length = h1.max_vars.toNat) :
-    ArrLensOk (assignLvlHdr h1 unass' unfl') assignUnitArrs
+    (hph : phases'.length = h1.max_vars.toNat)
+    (hqp : qprev'.length = h1.max_vars.toNat)
+    (hqn : qnext'.length = h1.max_vars.toNat)
+    (hhp : heap'.length = h1.max_vars.toNat)
+    (hps : pos'.length = h1.max_vars.toNat) :
+    ArrLensOk (assignLvlHdr h1 unass' unfl' qsi' qss' qf' ql' hl') assignUnitArrs
       { vs1 with
         values := (vs1.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
         flags := flags', level := vs1.level.set (lit.toNat / 2) 0#32
         reason := vs1.reason.set (lit.toNat / 2) 0xFFFFFFFF#32
         trail := vs1.trail.set h1.trail_end.toNat lit
         trail_pos := vs1.trail_pos.set (lit.toNat / 2) (BitVec.ofNat 32 h1.trail_end.toNat)
-        phases := phases' } := by
+        phases := phases', q_prev := qprev', q_next := qnext', heap := heap', pos := pos' } := by
   intro a ha
-  have hlen_a : (vs1 a).length = expectedArrLen (assignLvlHdr h1 unass' unfl') a := by
-    simpa only [ArrLensOk, show expectedArrLen (assignLvlHdr h1 unass' unfl') a =
+  have hlen_a : (vs1 a).length =
+      expectedArrLen (assignLvlHdr h1 unass' unfl' qsi' qss' qf' ql' hl') a := by
+    simpa only [ArrLensOk,
+      show expectedArrLen (assignLvlHdr h1 unass' unfl' qsi' qss' qf' ql' hl') a =
       expectedArrLen h1 a from by cases a <;> rfl] using hlen a ha
   cases a with
   | values => simpa only [ArrVals.get, ArrayFieldTag.elemTy, Val, List.length_set] using hlen_a
@@ -87,44 +92,54 @@ private theorem assignUnitArrs_lens_assignLvl {h1 : FullHdr} {vs1 : ArrVals}
   | trail => simpa only [ArrVals.get, ArrayFieldTag.elemTy, Val, List.length_set] using hlen_a
   | trail_pos => simpa only [ArrVals.get, ArrayFieldTag.elemTy, Val, List.length_set] using hlen_a
   | phases => exact hph
-  | frame_trail | phases_target | phases_best | heap | pos | q_stamp | score =>
+  | q_prev => exact hqp
+  | q_next => exact hqn
+  | heap => exact hhp
+  | pos => exact hps
+  | frame_trail | phases_target | phases_best | q_stamp | score =>
     exact hlen_a
   | _ => exact absurd ha (by decide)
 
 private theorem assignUnitHdr_self (h : FullHdr) :
     assignUnitHdr h h.trail_end h.propagated h.cur_level h.unassigned h.unflushed
       h.inconsistent h.target_assigned h.best_assigned h.heap_len h.q_search_idx
-      h.q_search_stamp = h := by
+      h.q_search_stamp h.q_first h.q_last = h := by
   rcases h with ⟨⟨⟩⟩; rfl
 
 private theorem assignUnitHdr_set_inc (h : FullHdr) (inc' : BitVec 64) :
     assignUnitHdr h h.trail_end h.propagated h.cur_level h.unassigned h.unflushed
       inc' h.target_assigned h.best_assigned h.heap_len h.q_search_idx
-      h.q_search_stamp = h.set_inconsistent inc' := by
+      h.q_search_stamp h.q_first h.q_last = h.set_inconsistent inc' := by
   rcases h with ⟨⟨⟩⟩; rfl
 
 private theorem assignUnitHdr_bt (h : FullHdr)
     (te' prop' cl' unass' ta' ba' hl' qsi' qss' : BitVec 64) :
-    assignUnitHdr h te' prop' cl' unass' h.unflushed h.inconsistent ta' ba' hl' qsi' qss' =
+    assignUnitHdr h te' prop' cl' unass' h.unflushed h.inconsistent ta' ba' hl' qsi' qss'
+      h.q_first h.q_last =
       backtrackHdr h te' prop' cl' unass' ta' ba' hl' qsi' qss' := by
   rcases h with ⟨⟨⟩⟩; rfl
 
 private theorem assignUnitHdr_bt_set_inc (h : FullHdr)
     (te' prop' cl' unass' ta' ba' hl' qsi' qss' inc' : BitVec 64) :
-    assignUnitHdr h te' prop' cl' unass' h.unflushed inc' ta' ba' hl' qsi' qss' =
+    assignUnitHdr h te' prop' cl' unass' h.unflushed inc' ta' ba' hl' qsi' qss'
+      h.q_first h.q_last =
       (backtrackHdr h te' prop' cl' unass' ta' ba' hl' qsi' qss').set_inconsistent inc' := by
   rcases h with ⟨⟨⟩⟩; rfl
 
-private theorem assignUnitHdr_assignLvl (h : FullHdr) (unass2 unfl2 : BitVec 64) :
+private theorem assignUnitHdr_assignLvl (h : FullHdr)
+    (unass2 unfl2 qsi2 qss2 qf2 ql2 hl2 : BitVec 64) :
     assignUnitHdr h (h.trail_end + 1#64) h.propagated h.cur_level unass2 unfl2
-      h.inconsistent h.target_assigned h.best_assigned h.heap_len h.q_search_idx
-      h.q_search_stamp = assignLvlHdr h unass2 unfl2 := by
+      h.inconsistent h.target_assigned h.best_assigned hl2 qsi2 qss2 qf2 ql2 =
+      assignLvlHdr h unass2 unfl2 qsi2 qss2 qf2 ql2 hl2 := by
   rcases h with ⟨⟨⟩⟩; rfl
 
 private theorem assignUnitHdr_bt_assignLvl (h : FullHdr)
-    (te' prop' cl' unass' ta' ba' hl' qsi' qss' unass2 unfl2 : BitVec 64) :
-    assignUnitHdr h (te' + 1#64) prop' cl' unass2 unfl2 h.inconsistent ta' ba' hl' qsi' qss' =
-      assignLvlHdr (backtrackHdr h te' prop' cl' unass' ta' ba' hl' qsi' qss') unass2 unfl2 := by
+    (te' prop' cl' unass' ta' ba' hl' qsi' qss'
+      unass2 unfl2 qsi2 qss2 qf2 ql2 hl2 : BitVec 64) :
+    assignUnitHdr h (te' + 1#64) prop' cl' unass2 unfl2 h.inconsistent ta' ba' hl2 qsi2 qss2
+      qf2 ql2 =
+      assignLvlHdr (backtrackHdr h te' prop' cl' unass' ta' ba' hl' qsi' qss')
+        unass2 unfl2 qsi2 qss2 qf2 ql2 hl2 := by
   rcases h with ⟨⟨⟩⟩; rfl
 
 /-- Post-backtrack invariant after optional `kissat_backtrack(h, 0)`. -/
@@ -174,20 +189,24 @@ public theorem kissat_assign_unit_wp_framed (Γ : Env) (F0 : CNF Nat) (F_cur : L
         ArrSet (h1.set_inconsistent 1#64) assignUnitArrs vs1 ⋆
         F hp (h1.set_inconsistent 1#64) ⋆ R) m1' →
       Q (false, ()) m1')
-    (hAssQ : ∀ h1 vs1 flags' phases' unass' unfl' m2,
+    (hAssQ : ∀ h1 vs1 flags' qprev' qnext' heap' pos' phases'
+        unass' unfl' qsi' qss' qf' ql' hl' m2,
       AssignUnitBtState W_bt h vs h1 vs1 →
       lit.toNat < 2 * h1.cur_vars.toNat → vs1.values[lit.toNat]?.getD 0#8 = 0#8 →
       flags'.length = h1.max_vars.toNat → phases'.length = h1.max_vars.toNat →
-      (Eq ((assignLvlHdr h1 unass' unfl').At hp) ⋆
-        ArrSet (assignLvlHdr h1 unass' unfl') assignUnitArrs
+      qprev'.length = h1.max_vars.toNat → qnext'.length = h1.max_vars.toNat →
+      heap'.length = h1.max_vars.toNat → pos'.length = h1.max_vars.toNat →
+      (Eq ((assignLvlHdr h1 unass' unfl' qsi' qss' qf' ql' hl').At hp) ⋆
+        ArrSet (assignLvlHdr h1 unass' unfl' qsi' qss' qf' ql' hl') assignUnitArrs
           { vs1 with
             values := (vs1.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
             flags := flags', level := vs1.level.set (lit.toNat / 2) 0#32
             reason := vs1.reason.set (lit.toNat / 2) 0xFFFFFFFF#32
             trail := vs1.trail.set h1.trail_end.toNat lit
             trail_pos := vs1.trail_pos.set (lit.toNat / 2) (BitVec.ofNat 32 h1.trail_end.toNat)
-            phases := phases' } ⋆
-        F hp (assignLvlHdr h1 unass' unfl') ⋆ R) m2 →
+            phases := phases', q_prev := qprev', q_next := qnext',
+            heap := heap', pos := pos' } ⋆
+        F hp (assignLvlHdr h1 unass' unfl' qsi' qss' qf' ql' hl') ⋆ R) m2 →
       Q (true, ()) m2) :
     Func.wp Γ kissat_assign_unit_body (hp, lit, ()) m Q X := by
   have hm_bd : h.max_vars.toNat < 2 ^ 29 := by
@@ -248,11 +267,13 @@ public theorem kissat_assign_unit_wp_framed (Γ : Env) (F0 : CNF Nat) (F_cur : L
           c0_hcall hAssign
           refine ⟨h1, vs1, R, hmv1_lt, hcv1_le, hte_lt, hlt_cv, hz, rfl, hst.2.2.2.2.2.2.1,
             hW_ass h1 vs1 hst.2.2.2.2.2.2.2.1, hpack m1 h1 rfl hm1, ?_⟩
-          intro flags' phases' unass' unfl' m2 hfl hph hm2
+          intro flags' qprev' qnext' heap' pos' phases' unass' unfl' qsi' qss' qf' ql' hl' m2
+            hfl hph hqp hqn hhp hps hm2
           sym =>
             fsteps_nogrp
             ftactic =>
-              exact hAssQ h1 vs1 flags' phases' unass' unfl' m2 hst hlt_cv hz hfl hph hm2
+              exact hAssQ h1 vs1 flags' qprev' qnext' heap' pos' phases'
+                unass' unfl' qsi' qss' qf' ql' hl' m2 hst hlt_cv hz hfl hph hqp hqn hhp hps hm2
   · intro J hJ
     sym =>
       fsteps_nogrp
@@ -311,11 +332,11 @@ public theorem kissat_assign_unit_wp (Γ : Env)
     by_cases h0 : h.cur_level = 0#64
     · obtain ⟨rfl, rfl⟩ := hst.2.2.2.2.2.2.2.2.2.1 h0
       rw [← assignUnitHdr_self h1] at hm1' hpost
-      exact hQ false _ _ _ _ _ _ _ _ _ _ _ vs1 m1 hpost hm1'
+      exact hQ false _ _ _ _ _ _ _ _ _ _ _ _ _ vs1 m1 hpost hm1'
     · obtain ⟨te', prop', cl', unass', ta', ba', hl', qsi', qss', rfl, _⟩ :=
         hst.2.2.2.2.2.2.2.2.2.2 h0
       rw [← assignUnitHdr_bt h te' prop' cl' unass' ta' ba' hl' qsi' qss'] at hm1' hpost
-      exact hQ false _ _ _ _ _ _ _ _ _ _ _ vs1 m1 hpost hm1'
+      exact hQ false _ _ _ _ _ _ _ _ _ _ _ _ _ vs1 m1 hpost hm1'
   · intro h1 vs1 m1 hst _ _ hm1
     have hm1' : (Eq (h1.At hp) ⋆ ArrSet h1 assignUnitArrs vs1 ⋆ R) m1 := by
       simpa only [clauseEmpFrame, sep_emp, sep_assoc] using hm1
@@ -329,11 +350,11 @@ public theorem kissat_assign_unit_wp (Γ : Env)
     by_cases h0 : h.cur_level = 0#64
     · obtain ⟨rfl, rfl⟩ := hst.2.2.2.2.2.2.2.2.2.1 h0
       rw [← assignUnitHdr_self h1] at hm1' hpost
-      exact hQ true _ _ _ _ _ _ _ _ _ _ _ vs1 m1 hpost hm1'
+      exact hQ true _ _ _ _ _ _ _ _ _ _ _ _ _ vs1 m1 hpost hm1'
     · obtain ⟨te', prop', cl', unass', ta', ba', hl', qsi', qss', rfl, _⟩ :=
         hst.2.2.2.2.2.2.2.2.2.2 h0
       rw [← assignUnitHdr_bt h te' prop' cl' unass' ta' ba' hl' qsi' qss'] at hm1' hpost
-      exact hQ true _ _ _ _ _ _ _ _ _ _ _ vs1 m1 hpost hm1'
+      exact hQ true _ _ _ _ _ _ _ _ _ _ _ _ _ vs1 m1 hpost hm1'
   · intro h1 vs1 m1' hst hlt _ huns hm1'
     have hm1'' : (Eq ((h1.set_inconsistent 1#64).At hp) ⋆
         ArrSet (h1.set_inconsistent 1#64) assignUnitArrs vs1 ⋆ R) m1' := by
@@ -358,24 +379,26 @@ public theorem kissat_assign_unit_wp (Γ : Env)
     by_cases h0 : h.cur_level = 0#64
     · obtain ⟨rfl, rfl⟩ := hst.2.2.2.2.2.2.2.2.2.1 h0
       rw [← assignUnitHdr_set_inc h1 1#64] at hm1'' hpost
-      exact hQ false _ _ _ _ _ _ _ _ _ _ _ vs1 m1' hpost hm1''
+      exact hQ false _ _ _ _ _ _ _ _ _ _ _ _ _ vs1 m1' hpost hm1''
     · obtain ⟨te', prop', cl', unass', ta', ba', hl', qsi', qss', rfl, _⟩ :=
         hst.2.2.2.2.2.2.2.2.2.2 h0
       rw [← assignUnitHdr_bt_set_inc h te' prop' cl' unass' ta' ba' hl' qsi' qss' 1#64] at hm1''
       rw [← assignUnitHdr_bt_set_inc h te' prop' cl' unass' ta' ba' hl' qsi' qss' 1#64] at hpost
-      exact hQ false _ _ _ _ _ _ _ _ _ _ _ vs1 m1' hpost hm1''
-  · intro h1 vs1 flags' phases' unass' unfl' m2 hst hlt hz hfl hph hm2
-    have hm2' : (Eq ((assignLvlHdr h1 unass' unfl').At hp) ⋆
-        ArrSet (assignLvlHdr h1 unass' unfl') assignUnitArrs
+      exact hQ false _ _ _ _ _ _ _ _ _ _ _ _ _ vs1 m1' hpost hm1''
+  · intro h1 vs1 flags' qprev' qnext' heap' pos' phases'
+      unass' unfl' qsi' qss' qf' ql' hl' m2 hst hlt hz hfl hph hqp hqn hhp hps hm2
+    have hm2' : (Eq ((assignLvlHdr h1 unass' unfl' qsi' qss' qf' ql' hl').At hp) ⋆
+        ArrSet (assignLvlHdr h1 unass' unfl' qsi' qss' qf' ql' hl') assignUnitArrs
           { vs1 with
             values := (vs1.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
             flags := flags', level := vs1.level.set (lit.toNat / 2) 0#32
             reason := vs1.reason.set (lit.toNat / 2) 0xFFFFFFFF#32
             trail := vs1.trail.set h1.trail_end.toNat lit
             trail_pos := vs1.trail_pos.set (lit.toNat / 2) (BitVec.ofNat 32 h1.trail_end.toNat)
-            phases := phases' } ⋆ R) m2 := by
+            phases := phases', q_prev := qprev', q_next := qnext',
+            heap := heap', pos := pos' } ⋆ R) m2 := by
       simpa only [clauseEmpFrame, sep_emp, sep_assoc] using hm2
-    let h2 := assignLvlHdr h1 unass' unfl'
+    let h2 := assignLvlHdr h1 unass' unfl' qsi' qss' qf' ql' hl'
     let vs2 : ArrVals :=
       { vs1 with
         values := (vs1.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
@@ -383,7 +406,8 @@ public theorem kissat_assign_unit_wp (Γ : Env)
         reason := vs1.reason.set (lit.toNat / 2) 0xFFFFFFFF#32
         trail := vs1.trail.set h1.trail_end.toNat lit
         trail_pos := vs1.trail_pos.set (lit.toNat / 2) (BitVec.ofNat 32 h1.trail_end.toNat)
-        phases := phases' }
+        phases := phases', q_prev := qprev', q_next := qnext',
+        heap := heap', pos := pos' }
     have htr1 := hst.2.2.2.2.2.2.2.1
     have hte_lt : h1.trail_end.toNat < h1.cur_vars.toNat :=
       clauseTrailOk_trail_end_lt_of_unassigned htr1 hlt hz
@@ -393,14 +417,18 @@ public theorem kissat_assign_unit_wp (Γ : Env)
     have hmv1_29 : h1.max_vars.toNat < 2 ^ 29 := by unfold dimacsBound at hmv1_lt; omega
     have hte2 : h2.trail_end.toNat = h1.trail_end.toNat + 1 := by
       change (h1.trail_end + 1#64).toNat = h1.trail_end.toNat + 1; grind
-    have htr2 : ClauseTrailOk F0 F_cur h2 vs2 :=
-      clauseTrailOk_assignLvl0 htr1 hmv1_lt hcv1_le hst.2.2.2.1
-        (hst.2.2.2.2.2.2.1 .values (by decide)) (hst.2.2.2.2.2.2.1 .level (by decide))
-        (hst.2.2.2.2.2.2.1 .reason (by decide)) (hst.2.2.2.2.2.2.1 .trail (by decide))
-        (hst.2.2.2.2.2.2.1 .trail_pos (by decide)) hlt hz (hent (hst.2.2.1 ▸ hlt))
-        h2 rfl rfl rfl hst.2.2.2.1 hte2 flags' phases'
+    have htr2 : ClauseTrailOk F0 F_cur h2 vs2 := by
+      have htr2_0 :=
+        clauseTrailOk_assignLvl0 htr1 hmv1_lt hcv1_le hst.2.2.2.1
+          (hst.2.2.2.2.2.2.1 .values (by decide)) (hst.2.2.2.2.2.2.1 .level (by decide))
+          (hst.2.2.2.2.2.2.1 .reason (by decide)) (hst.2.2.2.2.2.2.1 .trail (by decide))
+          (hst.2.2.2.2.2.2.1 .trail_pos (by decide)) hlt hz (hent (hst.2.2.1 ▸ hlt))
+          h2 rfl rfl rfl hst.2.2.2.1 hte2 flags' phases'
+      rcases htr2_0 with ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16,
+        f17, f18⟩
+      exact ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12, f13, f14, f15, f16, f17, f18⟩
     have hlen2 : ArrLensOk h2 assignUnitArrs vs2 :=
-      assignUnitArrs_lens_assignLvl hst.2.2.2.2.2.2.1 hfl hph
+      assignUnitArrs_lens_assignLvl hst.2.2.2.2.2.2.1 hfl hph hqp hqn hhp hps
     have hok2 : AssignUnitOk F0 F_cur h2 vs2 :=
       ⟨hmv1_lt, hcv1_le, by change h2.trail_end.toNat ≤ h1.cur_vars.toNat; omega,
         by change h1.propagated.toNat ≤ h2.trail_end.toNat; have := hst.2.2.2.2.2.1; omega,
@@ -417,17 +445,17 @@ public theorem kissat_assign_unit_wp (Γ : Env)
     by_cases h0 : h.cur_level = 0#64
     · obtain ⟨rfl, rfl⟩ := hst.2.2.2.2.2.2.2.2.2.1 h0
       have hh2 : assignUnitHdr h1 (h1.trail_end + 1#64) h1.propagated h1.cur_level unass' unfl'
-          h1.inconsistent h1.target_assigned h1.best_assigned h1.heap_len h1.q_search_idx
-          h1.q_search_stamp = h2 :=
-        assignUnitHdr_assignLvl h1 unass' unfl'
+          h1.inconsistent h1.target_assigned h1.best_assigned hl' qsi' qss' qf' ql' = h2 :=
+        assignUnitHdr_assignLvl h1 unass' unfl' qsi' qss' qf' ql' hl'
       rw [← hh2] at hm2'' hpost
-      exact hQ true _ _ _ _ _ _ _ _ _ _ _ vs2 m2 hpost hm2''
-    · obtain ⟨te', prop', cl', unass1, ta', ba', hl', qsi', qss', rfl, _⟩ :=
+      exact hQ true _ _ _ _ _ _ _ _ _ _ _ _ _ vs2 m2 hpost hm2''
+    · obtain ⟨te', prop', cl', unass1, ta', ba', hl1, qsi1, qss1, rfl, _⟩ :=
         hst.2.2.2.2.2.2.2.2.2.2 h0
       have hh2 : assignUnitHdr h (te' + 1#64) prop' cl' unass' unfl' h.inconsistent
-          ta' ba' hl' qsi' qss' = h2 :=
-        assignUnitHdr_bt_assignLvl h te' prop' cl' unass1 ta' ba' hl' qsi' qss' unass' unfl'
+          ta' ba' hl' qsi' qss' qf' ql' = h2 :=
+        assignUnitHdr_bt_assignLvl h te' prop' cl' unass1 ta' ba' hl1 qsi1 qss1
+          unass' unfl' qsi' qss' qf' ql' hl'
       rw [← hh2] at hm2'' hpost
-      exact hQ true _ _ _ _ _ _ _ _ _ _ _ vs2 m2 hpost hm2''
+      exact hQ true _ _ _ _ _ _ _ _ _ _ _ _ _ vs2 m2 hpost hm2''
 
 end LeanQbe.T.Examples.Kissat.Proofs.Clause

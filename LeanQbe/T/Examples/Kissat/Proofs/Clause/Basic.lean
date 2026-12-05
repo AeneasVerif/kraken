@@ -182,6 +182,18 @@ public theorem arrSet_carve_newClause_copy (h : FullHdr) (vs : ArrVals) :
   rw [hf] at h1
   simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
 
+public theorem arrSet_carve_newClause_mark (h : FullHdr) (vs : ArrVals) :
+    ArrSet h newClauseArrs vs =
+      (array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.glue_used vs.glue_used ⋆
+        array (t := i32) h.tmp_lits vs.tmp_lits ⋆
+        ArrSet h [.watch_vec, .arena, .watch_stk, .wsort] vs) := by
+  have h1 := ArrSet.carve (h := h) (as := newClauseArrs) (vs := vs) [.flags, .glue_used, .tmp_lits]
+    (by decide) newClauseArrs_nodup (by decide)
+  have hf : newClauseArrs.filter (· ∉ [.flags, .glue_used, .tmp_lits]) =
+      [.watch_vec, .arena, .watch_stk, .wsort] := by decide
+  rw [hf] at h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+
 public theorem arrSet_carve_addBin_vals (h : FullHdr) (vs : ArrVals) :
     ArrSet h addBinArrs vs =
       (array (t := i8) h.values vs.values ⋆
@@ -192,6 +204,20 @@ public theorem arrSet_carve_addBin_vals (h : FullHdr) (vs : ArrVals) :
   have hf : addBinArrs.filter (· ∉ [.values]) =
       [.flags, .level, .reason, .trail, .trail_pos, .watch_vec, .watch_stk,
         .phases, .wsort, .glue_used, .q_prev, .q_next, .q_stamp, .heap, .pos, .score] := by
+    decide
+  rw [hf] at h1
+  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
+
+public theorem arrSet_carve_addBin_mark (h : FullHdr) (vs : ArrVals) :
+    ArrSet h addBinArrs vs =
+      (array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.glue_used vs.glue_used ⋆
+        ArrSet h [.values, .level, .reason, .trail, .trail_pos, .watch_vec, .watch_stk,
+          .phases, .wsort, .q_prev, .q_next, .q_stamp, .heap, .pos, .score] vs) := by
+  have h1 := ArrSet.carve (h := h) (as := addBinArrs) (vs := vs) [.flags, .glue_used]
+    (by decide) addBinArrs_nodup (by decide)
+  have hf : addBinArrs.filter (· ∉ [.flags, .glue_used]) =
+      [.values, .level, .reason, .trail, .trail_pos, .watch_vec, .watch_stk,
+        .phases, .wsort, .q_prev, .q_next, .q_stamp, .heap, .pos, .score] := by
     decide
   rw [hf] at h1
   simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
@@ -1005,7 +1031,7 @@ public theorem clauseTrailOk_assignLvl0 {F0 : CNF Nat} {F_cur : List (List Nat)}
             exact ht.vals_level0_rsn_none l hl h1 (Nat.le_zero.mp hle)
       frame_trail_lt := fun L hL => by
         have hLz : L = 0 := by omega
-        subst hLz; rw [hte']; exact Nat.le_trans (ht.frame_trail_lt 0 (Nat.zero_le _)) (by omega)
+        subst hLz; simp
       frame_trail_mono := fun L1 L2 h12 h2 => by
         have : L1 = L2 := by omega
         subst this; exact Nat.le_refl _

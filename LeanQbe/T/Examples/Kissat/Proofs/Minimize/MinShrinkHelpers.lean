@@ -54,17 +54,16 @@ public structure MinShrinkScratch.LengthsOk (b : MinShrinkScratch) (h : FullHdr)
 
 public theorem minShrinkScratch_bounds {b : MinShrinkScratch} {h : FullHdr}
     {vals mrk0 : List (BitVec 8)}
-    {tmp0 mclr0 lvl rsns sstk0 wsort0 ar trl ws10 : List (BitVec 32)}
-    (hbds : MinBaseBounds h mrk0 mclr0 lvl rsns sstk0 wsort0 ar trl vals)
+    {tmp0 mclr0 lvl rsns ws2 sstk0 wsort0 ar trl ws10 : List (BitVec 32)}
+    (hbds : MinBaseBounds h mrk0 mclr0 lvl rsns ws2 wsort0 ar trl vals)
     (hlen : b.LengthsOk h tmp0 mrk0 mclr0 sstk0 wsort0 ws10)
     {conf : BitVec 64} :
     MinBaseBounds (minDfsHdrUpd (h.set_conflicts conf) b.mcl b.mcf b.ticks)
-      b.mrk b.mclr lvl rsns b.sstk b.wsort ar trl vals :=
+      b.mrk b.mclr lvl rsns ws2 b.wsort ar trl vals :=
   ⟨hbds.mv_lt, hbds.cv_le, hbds.alen_lt, hbds.trl_end_le, hlen.mcl_le,
     by rw [hlen.mrk_len]; exact hbds.mrk_len,
     by rw [hlen.mclr_len]; exact hbds.mclr_len,
-    hbds.lvl_len, hbds.rsns_len,
-    by rw [hlen.sstk_len]; exact hbds.sstk_len,
+    hbds.lvl_len, hbds.rsns_len, hbds.ws2_len,
     by rw [hlen.wsort_len]; exact hbds.wsort_len,
     hbds.ar_len, hbds.trl_len, hbds.vals_len⟩
 
@@ -100,8 +99,8 @@ public theorem minShrink_take_filter_no_sent :
 
 public theorem minShrink_sort_post {h : FullHdr} {F_cur : List (List Nat)}
     {vals mrk : List (BitVec 8)}
-    {tmp mclr lvl rsns sstk wsort ar trl tpos ws1 tmp' wsort' : List (BitVec 32)}
-    (hpre : MinShrinkPre F_cur h vals mrk tmp mclr lvl rsns sstk wsort ar trl tpos ws1)
+    {tmp mclr lvl rsns sstk ws2 wsort ar trl tpos ws1 tmp' wsort' : List (BitVec 32)}
+    (hpre : MinShrinkPre F_cur h vals mrk tmp mclr lvl rsns sstk ws2 wsort ar trl tpos ws1)
     (hpost : SortDeducedPost h tmp lvl wsort tmp' wsort') :
     let orig_tlen := h.tmp_len.toNat
     ((tmp'.take orig_tlen).map fun x => x.toNat / 2).Nodup ∧
@@ -158,11 +157,11 @@ public theorem minShrink_sort_post {h : FullHdr} {F_cur : List (List Nat)}
 /-! ## 2. Initial Mark Loop (`for i < orig_tlen: kissat_minimize_mark`) -/
 
 public theorem minMarkInv_weaken {cv clvl trl_end alen mcl : Nat} {mcf : BitVec 64}
-    {mrk : List (BitVec 8)} {mclr trl lvl rsns ar : List (BitVec 32)}
+    {vals mrk : List (BitVec 8)} {mclr trl lvl rsns ar : List (BitVec 32)}
     {keep1 keep2 : List Nat}
-    (h : MinMarkInv cv clvl trl_end alen mcl mcf mrk mclr trl lvl rsns ar keep1)
+    (h : MinMarkInv cv clvl trl_end alen mcl mcf vals mrk mclr trl lvl rsns ar keep1)
     (hsub : ∀ l ∈ keep1, l ∈ keep2) :
-    MinMarkInv cv clvl trl_end alen mcl mcf mrk mclr trl lvl rsns ar keep2 :=
+    MinMarkInv cv clvl trl_end alen mcl mcf vals mrk mclr trl lvl rsns ar keep2 :=
   ⟨h.mrk_dom, h.clr_cov, fun idx hi h2 => (h.rem_sound idx hi h2).elim
     (fun hm => Or.inl (hsub _ hm)) Or.inr⟩
 
@@ -195,20 +194,24 @@ private theorem minDfs_conf_trailInv {F_cur} {h : FullHdr} {vals} {lvl rsns trl 
       rw [minDfs_conf_trail_end, minDfs_conf_cur_vars]; exact htr.trail_lits_lt
     trail_vars_nodup := by
       rw [minDfs_conf_trail_end]; exact htr.trail_vars_nodup
-    vals_false_iff := by
-      rw [minDfs_conf_cur_vars, minDfs_conf_trail_end]; exact htr.vals_false_iff
-    lvl_le := by
-      rw [minDfs_conf_trail_end, minDfs_conf_cur_level]; exact htr.lvl_le
-    level0_sound := by
-      rw [minDfs_conf_trail_end]; exact htr.level0_sound
+    vals_neg_iff := by
+      rw [minDfs_conf_cur_vars]; exact htr.vals_neg_iff
+    trail_vals_true := by
+      rw [minDfs_conf_trail_end]; exact htr.trail_vals_true
+    vals_pos_on_trail := by
+      rw [minDfs_conf_cur_vars, minDfs_conf_trail_end]; exact htr.vals_pos_on_trail
+    vals_lvl_le := by
+      rw [minDfs_conf_cur_vars, minDfs_conf_cur_level]; exact htr.vals_lvl_le
+    vals_level0_sound := by
+      rw [minDfs_conf_cur_vars]; exact htr.vals_level0_sound
     reason_inv_below := by
       rw [minDfs_conf_trail_end, minDfs_conf_cur_level, minDfs_conf_cur_vars, minDfs_conf_arena_len]
       exact htr.reason_inv_below }
 
 public theorem minShrink_mark_step {F_cur : List (List Nat)} {h : FullHdr}
     {vals mrk0 : List (BitVec 8)}
-    {tmp0 mclr0 lvl rsns sstk0 wsort0 ar trl ws10 : List (BitVec 32)}
-    (hbds : MinBaseBounds h mrk0 mclr0 lvl rsns sstk0 wsort0 ar trl vals)
+    {tmp0 mclr0 lvl rsns ws2 sstk0 wsort0 ar trl ws10 : List (BitVec 32)}
+    (hbds : MinBaseBounds h mrk0 mclr0 lvl rsns ws2 wsort0 ar trl vals)
     (htr : MinTrailInv F_cur h vals lvl rsns trl ar)
     {b : MinShrinkScratch} {orig_tlen i : Nat}
     (hb_len : b.LengthsOk h tmp0 mrk0 mclr0 sstk0 wsort0 ws10)
@@ -218,7 +221,7 @@ public theorem minShrink_mark_step {F_cur : List (List Nat)} {h : FullHdr}
       (b.tmp[k]?.getD 0#32).toNat < 2 * h.cur_vars.toNat ∧
       vals[(b.tmp[k]?.getD 0#32).toNat]?.getD 0#8 = 0xFF#8)
     (hmin_i : MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      b.mcl.toNat b.mcf b.mrk b.mclr trl lvl rsns ar ((b.tmp.take i).map BitVec.toNat))
+      b.mcl.toNat b.mcf vals b.mrk b.mclr trl lvl rsns ar ((b.tmp.take i).map BitVec.toNat))
     (hno8_i : ∀ w < h.cur_vars.toNat, (b.mrk[w]?.getD 0#8 &&& 8#8) = 0#8)
     (hab_i : ∀ w, h.cur_vars.toNat ≤ w → b.mrk[w]? = mrk0[w]?)
     (hdone_i : ∀ k < i, (b.mrk[(b.tmp[k]?.getD 0#32).toNat / 2]?.getD 0#8 &&& 2#8) ≠ 0#8)
@@ -234,7 +237,7 @@ public theorem minShrink_mark_step {F_cur : List (List Nat)} {h : FullHdr}
     mrk'.length = mrk0.length ∧ mclr'.length = mclr0.length ∧
     h'.min_clr_len.toNat ≤ h.max_vars.toNat ∧
     MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      h'.min_clr_len.toNat h'.min_clr_full mrk' mclr' trl lvl rsns ar
+      h'.min_clr_len.toNat h'.min_clr_full vals mrk' mclr' trl lvl rsns ar
       ((b.tmp.take (i + 1)).map BitVec.toNat) ∧
     (∀ w < h.cur_vars.toNat, (mrk'[w]?.getD 0#8 &&& 8#8) = 0#8) ∧
     (∀ w, h.cur_vars.toNat ≤ w → mrk'[w]? = mrk0[w]?) ∧
@@ -258,7 +261,7 @@ public theorem minShrink_mark_step {F_cur : List (List Nat)} {h : FullHdr}
   have hmcl_le : h'.min_clr_len.toNat ≤ h.max_vars.toNat :=
     minMarkHdr_min_clr_len_le (h := st) hb_len.mcl_le hcv b.mrk v 2#8
   have hmin_w : MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      b.mcl.toNat b.mcf b.mrk b.mclr trl lvl rsns ar ((b.tmp.take (i + 1)).map BitVec.toNat) :=
+      b.mcl.toNat b.mcf vals b.mrk b.mclr trl lvl rsns ar ((b.tmp.take (i + 1)).map BitVec.toNat) :=
     minMarkInv_weaken hmin_i fun l hl => by
       rw [List.mem_map] at hl ⊢; obtain ⟨x, hx, rfl⟩ := hl
       rw [List.take_succ_eq_append_getElem hi_arr]
@@ -277,7 +280,7 @@ public theorem minShrink_mark_step {F_cur : List (List Nat)} {h : FullHdr}
   have htr_st : MinTrailInv F_cur st vals lvl rsns trl ar :=
     minDfs_conf_trailInv htr conf b.mcl b.mcf b.ticks
   have hmin' : MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      h'.min_clr_len.toNat h'.min_clr_full mrk' mclr' trl lvl rsns ar
+      h'.min_clr_len.toNat h'.min_clr_full vals mrk' mclr' trl lvl rsns ar
       ((b.tmp.take (i + 1)).map BitVec.toNat) := by
     have hstep_m := minMarkInv_step_keep (h := st) (hst_cv ▸ hcv32) (hst_cv ▸ hmrk_cv)
       (hst_cv ▸ hmclr_cv) htr_st
@@ -334,7 +337,7 @@ public structure MinShrinkLoopInv (F_cur : List (List Nat)) (h : FullHdr)
     (lvl[(tmp_s[beg]?.getD 0#32).toNat / 2]?.getD 0#32).toNat
   nodup : ((activeTmpLits b.tmp orig_tlen).map (· / 2)).Nodup
   min_inv : MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-    b.mcl.toNat b.mcf b.mrk b.mclr trl lvl rsns ar (activeTmpLits b.tmp orig_tlen)
+    b.mcl.toNat b.mcf vals b.mrk b.mclr trl lvl rsns ar (activeTmpLits b.tmp orig_tlen)
   ent : (cnfOfClauses F_cur).EntailsClause (cnfClause (activeTmpLits b.tmp orig_tlen))
   no8 : ∀ w < h.cur_vars.toNat, (b.mrk[w]?.getD 0#8 &&& 8#8) = 0#8
   mrk_above : ∀ w, h.cur_vars.toNat ≤ w → b.mrk[w]? = mrk0[w]?
@@ -359,7 +362,7 @@ public theorem minShrink_block_step {F_cur : List (List Nat)} {h : FullHdr}
       blvl.toNat < (lvl[(tmp_s[end_b]?.getD 0#32).toNat / 2]?.getD 0#32).toNat)
     (hlen' : b'.LengthsOk h tmp0 mrk0 mclr0 sstk0 wsort0 ws10)
     (hmin' : MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      b'.mcl.toNat b'.mcf b'.mrk b'.mclr trl lvl rsns ar (activeTmpLits b'.tmp orig_tlen))
+      b'.mcl.toNat b'.mcf vals b'.mrk b'.mclr trl lvl rsns ar (activeTmpLits b'.tmp orig_tlen))
     (hab' : ∀ w, h.cur_vars.toNat ≤ w → b'.mrk[w]? = b.mrk[w]?)
     (hno8' : ∀ w < h.cur_vars.toNat, (b'.mrk[w]?.getD 0#8 &&& 8#8) = 0#8)
     (hout : ∀ k < orig_tlen, (k < beg ∨ end_b ≤ k) → b'.tmp[k]? = b.tmp[k]?)
@@ -509,7 +512,7 @@ public structure MinDfsLoopInv (F_cur : List (List Nat)) (h : FullHdr)
     (lvl[(b.tmp[k]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = blvl.toNat
   nodup : ((activeTmpLits b.tmp orig_tlen).map (· / 2)).Nodup
   min_inv : MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-    b.mcl.toNat b.mcf b.mrk b.mclr trl lvl rsns ar (activeTmpLits b.tmp orig_tlen)
+    b.mcl.toNat b.mcf vals b.mrk b.mclr trl lvl rsns ar (activeTmpLits b.tmp orig_tlen)
   ent : (cnfOfClauses F_cur).EntailsClause (cnfClause (activeTmpLits b.tmp orig_tlen))
   no8 : ∀ w < h.cur_vars.toNat, (b.mrk[w]?.getD 0#8 &&& 8#8) = 0#8
   mrk_above : ∀ w, h.cur_vars.toNat ≤ w → b.mrk[w]? = mrk0[w]?
@@ -552,7 +555,7 @@ public theorem minDfs_step_false {F_cur : List (List Nat)} {h : FullHdr}
       (mrk'[w]?.getD 0#8 &&& 8#8) = (b.mrk[w]?.getD 0#8 &&& 8#8))
     (hab' : ∀ w, h.cur_vars.toNat ≤ w → mrk'[w]? = b.mrk[w]?)
     (hmin' : MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      mcl'.toNat mcf' mrk' mclr' trl lvl rsns ar (activeTmpLits b.tmp orig_tlen)) :
+      mcl'.toNat mcf' vals mrk' mclr' trl lvl rsns ar (activeTmpLits b.tmp orig_tlen)) :
     MinDfsLoopInv F_cur h vals mrk0 tmp0 tmp_s mclr0 lvl rsns sstk0 wsort0 ar trl ws10
       orig_tlen blvl beg end_b (mk2 + 1)
       { b with
@@ -607,7 +610,7 @@ public theorem minDfs_step_true {F_cur : List (List Nat)} {h : FullHdr}
       (∀ l ∈ activeTmpLits b.tmp orig_tlen,
         l = (b.tmp[mk2]?.getD 0#32).toNat ∨ l ∈ keep') →
       MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-        mcl'.toNat mcf' mrk' mclr' trl lvl rsns ar keep') :
+        mcl'.toNat mcf' vals mrk' mclr' trl lvl rsns ar keep') :
     let tmp' := b.tmp.set mk2 0xFFFFFFFF#32
     MinDfsLoopInv F_cur h vals mrk0 tmp0 tmp_s mclr0 lvl rsns sstk0 wsort0 ar trl ws10
       orig_tlen blvl beg end_b (mk2 + 1)
@@ -643,7 +646,7 @@ public theorem minDfs_step_true {F_cur : List (List Nat)} {h : FullHdr}
     · right; refine ⟨k, by rw [ht']; rw [htl] at hk; exact hk, bv, ?_, hne, rfl⟩
       dsimp only [tmp']; rw [List.getElem?_set_ne (Ne.symm hkm)]; exact hkb
   have hmin' : MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      mcl'.toNat mcf' mrk' mclr' trl lvl rsns ar (activeTmpLits tmp' orig_tlen) :=
+      mcl'.toNat mcf' vals mrk' mclr' trl lvl rsns ar (activeTmpLits tmp' orig_tlen) :=
     hroot_min _ hkeep_sub
   have hkept' : ∀ k < orig_tlen, tmp'[k]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 →
       let l := (tmp'[k]?.getD 0#32).toNat

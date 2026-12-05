@@ -137,9 +137,9 @@ public theorem parseHdrBounds_set_oom {h : FullHdr} (hb : ParseHdrBounds h) (o :
     extend_len_le := hb.extend_len_le
     tmp_len_le := hb.tmp_len_le }
 
-public theorem parseHdrBounds_set_fuel_ticks {h : FullHdr} (hb : ParseHdrBounds h)
-    (f st : BitVec 64) :
-    ParseHdrBounds ((h.set_fuel f).set_search_ticks st) :=
+public theorem parseHdrBounds_set_fuel {h : FullHdr} (hb : ParseHdrBounds h)
+    (f : BitVec 64) :
+    ParseHdrBounds (h.set_fuel f) :=
   { dense := { hb.dense with cur_vars_le := hb.dense.cur_vars_le }
     mv_lt := hb.mv_lt
     mv_le_max := hb.mv_le_max
@@ -204,26 +204,13 @@ public theorem parseSparseInvW_set_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
             fun h0 => absurd h0 (by simpa [FullHdr.set_oom] using ho0)⟩⟩
     cur_level_zero := hsp.cur_level_zero }
 
-public theorem parseSparseInvW_set_fuel_ticks {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hsp : ParseSparseInvW F0 F_cur h vs) (f st : BitVec 64) :
-    ParseSparseInvW F0 F_cur ((h.set_fuel f).set_search_ticks st) vs :=
+public theorem parseSparseInvW_set_fuel {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hsp : ParseSparseInvW F0 F_cur h vs) (f : BitVec 64) :
+    ParseSparseInvW F0 F_cur (h.set_fuel f) vs :=
   { hsp with
     witness := coreWitnessInv_congr_hdr hsp.witness rfl rfl rfl rfl rfl rfl rfl
     watch_ok := Proofs.Dense.denseWatchLargeOk_congr hsp.watch_ok rfl rfl rfl rfl rfl rfl rfl
     cur_level_zero := hsp.cur_level_zero }
-
-public theorem parseSparseInvW_vals_zero_of_te0 {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hsp : ParseSparseInvW F0 F_cur h vs)
-    (hte : h.trail_end = 0#64) :
-    ∀ l < 2 * h.cur_vars.toNat, vs.values[l]?.getD 0#8 = 0#8 := fun l hl => by
-  rcases hsp.witness.vals_domain l hl with h0 | h1 | hff
-  · exact h0
-  · obtain ⟨i, hi, _⟩ := (hsp.witness.vals_true_iff l hl).mp h1
-    have hte0 : (0#64).toNat = 0 := rfl
-    rw [hte, hte0] at hi; omega
-  · obtain ⟨i, hi, _⟩ := (hsp.witness.vals_false_iff l hl).mp hff
-    have hte0 : (0#64).toNat = 0 := rfl
-    rw [hte, hte0] at hi; omega
 
 public theorem parseSparseInvW_tumble_init_any {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} {fd' : List (BitVec 32)}
@@ -268,21 +255,18 @@ public theorem parseSparseInvW_tumble_init_any {F0 : CNF Nat} {F_cur : List (Lis
       trail_lits_lt := fun _ hi => by omega
       trail_vars_nodup := fun _ _ hi => by omega
       vals_domain := fun _ hl => by omega
-      vals_true_iff := fun _ hl => by omega
-      vals_false_iff := fun _ hl => by omega
-      lvl_le := fun _ hi => by omega
+      vals_neg_iff := fun _ hl => by omega
+      trail_vals_true := fun _ hi => by omega
+      vals_pos_on_trail := fun _ hl => by omega
+      vals_lvl_le := fun _ hl => by omega
       dec_earliest := fun _ _ hi => by omega
       levels_inhabited := fun _ h1 hle => by omega
-      level0_sound := fun _ hi => by omega
+      vals_level0_sound := fun _ hl => by omega
       trail_pos_inv := fun _ hi => by omega
-      level0_rsn_none := fun _ hi => by omega
+      vals_level0_rsn_none := fun _ hl => by omega
       frame_trail_lt := fun L hL => by
         have hLz : L = 0 := by omega
-        subst hLz
-        have hft := hsp.witness.frame_trail_lt 0 (by omega)
-        change (vs.frame_trail[0]?.getD 0#32).toNat ≤ h'.trail_end.toNat
-        change (vs.frame_trail[0]?.getD 0#32).toNat ≤ h.trail_end.toNat at hft
-        exact hft
+        subst hLz; simp
       frame_trail_mono := fun L1 L2 h12 hL2 => by
         have h1 : L1 = 0 := by omega
         have h2 : L2 = 0 := by omega
@@ -309,7 +293,8 @@ public theorem parseSparseInvW_tumble_init_false {F_cur : List (List Nat)}
     (hsp : ParseSparseInvW (shiftDownCnf CNF.empty) F_cur h vs) (hal : h.arena_len = 0#64)
     (hte : h.trail_end = 0#64) (hin : h.inconsistent = 0#64)
     (hmv : h.cur_vars.toNat ≤ h.max_vars.toNat)
-    (hwv : vs.watch_vec = List.replicate (4 * h.max_vars.toNat) 0#32) :
+    (hwv : vs.watch_vec = List.replicate (4 * h.max_vars.toNat) 0#32)
+    (hval0 : vs.values = List.replicate (2 * h.max_vars.toNat) 0#8) :
     let vs' := { vs with glue_used := gu' }
     ParseSparseInvW (shiftDownCnf CNF.empty) [] h vs' := by
   intro vs'
@@ -354,14 +339,17 @@ public theorem parseSparseInvW_tumble_init_false {F_cur : List (List Nat)}
       trail_lits_lt := hsp1.witness.trail_lits_lt
       trail_vars_nodup := hsp1.witness.trail_vars_nodup
       vals_domain := hsp1.witness.vals_domain
-      vals_true_iff := hsp1.witness.vals_true_iff
-      vals_false_iff := hsp1.witness.vals_false_iff
-      lvl_le := hsp1.witness.lvl_le
+      vals_neg_iff := hsp1.witness.vals_neg_iff
+      trail_vals_true := hsp1.witness.trail_vals_true
+      vals_pos_on_trail := hsp1.witness.vals_pos_on_trail
+      vals_lvl_le := hsp1.witness.vals_lvl_le
       dec_earliest := hsp1.witness.dec_earliest
       levels_inhabited := hsp1.witness.levels_inhabited
-      level0_sound := fun _ hi => by omega
+      vals_level0_sound := fun l hl hv _ => by
+        have h2l : l < 2 * h.max_vars.toNat := by omega
+        simp [vs', hval0, h2l] at hv
       trail_pos_inv := hsp1.witness.trail_pos_inv
-      level0_rsn_none := hsp1.witness.level0_rsn_none
+      vals_level0_rsn_none := hsp1.witness.vals_level0_rsn_none
       frame_trail_lt := hsp1.witness.frame_trail_lt
       frame_trail_mono := hsp1.witness.frame_trail_mono
       frame_trail_before_lt := hsp1.witness.frame_trail_before_lt
@@ -388,31 +376,40 @@ public theorem parseSparseInvW_tumble_init_false {F_cur : List (List Nat)}
       dense_zero := hsp1.dense_zero }
 
 @[expose] public def propSearchVs (vs : ArrVals) (vals' phases' : List (BitVec 8))
-    (flags' lvl' rsns' trl' tp' wvec' arena' wstk' wsort' delayed' : List (BitVec 32)) :
-    ArrVals :=
+    (flags' lvl' rsns' trl' tp' wvec' arena' wstk' wsort' delayed'
+      qp' qn' qs' hp' ps' gu' : List (BitVec 32))
+    (sc' : List (BitVec 64)) : ArrVals :=
   { vs with
     values := vals', flags := flags', level := lvl', reason := rsns', trail := trl',
     trail_pos := tp', watch_vec := wvec', arena := arena', watch_stk := wstk',
-    phases := phases', wsort := wsort', delayed := delayed' }
+    phases := phases', wsort := wsort', delayed := delayed',
+    q_prev := qp', q_next := qn', q_stamp := qs', heap := hp', pos := ps',
+    score := sc', glue_used := gu' }
 
 public theorem parseSparseInvW_of_propSearch {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hsp : ParseSparseInvW F0 F_cur h vs)
-    {unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom' te' prop' st' : BitVec 64}
+    {unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom' te' prop' st'
+      qsi' qss' qf' ql' hl' : BitVec 64}
     {vals' phases' : List (BitVec 8)}
-    {flags' lvl' rsns' trl' tp' wvec' arena' wstk' wsort' delayed' : List (BitVec 32)}
+    {flags' lvl' rsns' trl' tp' wvec' arena' wstk' wsort' delayed'
+      qp' qn' qs' hp' ps' gu' : List (BitVec 32)}
+    {sc' : List (BitVec 64)}
     (hcw' : CoreWitnessInv F0 F_cur
-      (propSearchHdr h unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom' te' prop' st')
+      (propSearchHdr h unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom' te' prop' st'
+        qsi' qss' qf' ql' hl')
       (propSearchVs vs vals' phases' flags' lvl' rsns' trl' tp' wvec' arena' wstk'
-        wsort' delayed'))
+        wsort' delayed' qp' qn' qs' hp' ps' gu' sc'))
     (hwat' : DenseWatchLargeOk
-      (propSearchHdr h unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom' te' prop' st')
+      (propSearchHdr h unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom' te' prop' st'
+        qsi' qss' qf' ql' hl')
       (propSearchVs vs vals' phases' flags' lvl' rsns' trl' tp' wvec' arena' wstk'
-        wsort' delayed'))
+        wsort' delayed' qp' qn' qs' hp' ps' gu' sc'))
     (hperm : ArenaPermEq h.arena_len.toNat vs.arena arena') :
     ParseSparseInvW F0 F_cur
-      (propSearchHdr h unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom' te' prop' st')
+      (propSearchHdr h unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom' te' prop' st'
+        qsi' qss' qf' ql' hl')
       (propSearchVs vs vals' phases' flags' lvl' rsns' trl' tp' wvec' arena' wstk'
-        wsort' delayed') := by
+        wsort' delayed' qp' qn' qs' hp' ps' gu' sc') := by
   refine
     { witness := hcw'
       watch_ok := hwat'
@@ -739,8 +736,8 @@ public theorem pb_tumble_init_true {strict : Bool} {hp cend cnf_ptr : BitVec 64}
   have hov_len : (parseOrigVals h vs).length = 2 * h.d.mv.toNat := by
     simp [parseOrigVals, hv_len]; have := hpre.bounds.mv_le_max; omega
   have hvalz : ∀ l < 2 * h.d.mv.toNat, vs.values[l]?.getD 0#8 = 0#8 := fun l hl => by
-    have hl' : l < 2 * h.cur_vars.toNat := by rw [hpre.cur_vars_eq]; exact hl
-    exact parseSparseInvW_vals_zero_of_te0 hsp0 hpre.trail_end_zero l hl'
+    have := hpre.bounds.mv_le_max
+    simp [hpre.values_zero, show l < 2 * h.max_vars.toNat by omega]
   have htvr : TumbleValsRel (parseBodyTum h) h.d.mv.toNat fd' (parseOrigVals h vs) vs'.values := by
     intro l hl
     have ho : (parseOrigVals h vs)[l]?.getD 0#8 = 0#8 := by
@@ -794,7 +791,8 @@ public theorem pb_tumble_init_false {strict : Bool} {hp cend cnf_ptr : BitVec 64
   intro vs'
   obtain ⟨F_cur, hsp0⟩ := hpre.sparse
   have hsp' := parseSparseInvW_tumble_init_false hsp0 hpre.arena_len_zero hpre.trail_end_zero
-    hpre.inconsistent_zero hpre.bounds.dense.cur_vars_le hpre.wvec_zero (gu' := gu')
+    hpre.inconsistent_zero hpre.bounds.dense.cur_vars_le hpre.wvec_zero hpre.values_zero
+    (gu' := gu')
   have htum_f : parseBodyTum h = false := decide_eq_false hnot_tum
   have hrel0 : CNF.relabel (tumblePi (parseBodyTum h) vs'.frame_dec) (shiftDownCnf CNF.empty) =
       shiftDownCnf CNF.empty := relabel_shiftDownEmpty _

@@ -398,6 +398,8 @@ public structure PropOvfFlushExit (mode : PropSearchMode) (F0 : CNF Nat)
   perm_eq : ArenaPermEq hOuter.arena_len.toNat vsOuter.arena vs'.arena
   trail_ext : PropTrailExt hOuter h' vsOuter vs'
   rsns_pres : PropTrailRsnsPres hOuter vsOuter vs'
+  vals_lvl_pres : PropValsLvlPres hOuter vsOuter vs'
+  no_large : PropNoLarge hOuter vsOuter → PropNoLarge h' vs'
   delayed_zero : hOuter.delayed_cap = 0#64 → vs'.delayed = vsOuter.delayed
   unfl_eq : h'.cur_level = 0#64 → unfl' = hOuter.unflushed + (te' - hOuter.trail_end)
   unass_eq : unass' = hOuter.unassigned - (te' - hOuter.trail_end)
@@ -503,7 +505,7 @@ public theorem ovf_swap_preserves_inv {mode : PropSearchMode} {F0 : CNF Nat}
         vs0.arena[cref.toNat + 4]?.getD 0#32 = other) ∨
       (vs0.arena[cref.toNat + 4]?.getD 0#32 = notLit32 ∧
         vs0.arena[cref.toNat + 3]?.getD 0#32 = other))
-    (_hrep_lt : repl.toNat < 2 * h0.cur_vars.toNat) (_hrep_ne : repl.toNat ≠ notLit32.toNat)
+    (hrep_lt : repl.toNat < 2 * h0.cur_vars.toNat) (_hrep_ne : repl.toNat ≠ notLit32.toNat)
     (hoth_lt : other.toNat < 2 * h0.cur_vars.toNat) (_hoth_f : (other &&& pwBinFlag) = 0#32)
     (hcr_not_pref : cref.toNat ∉
       (arenaWatchLargePairs vs0.watch_stk off (st.q.toNat - off)).map (·.2.toNat))
@@ -547,7 +549,7 @@ public theorem ovf_swap_preserves_inv {mode : PropSearchMode} {F0 : CNF Nat}
     h2.arena_len = h0.arena_len ∧ ArenaPermEq h0.arena_len.toNat vs0.arena vs3.arena ∧
     PropTrailExt h0 h2 vs0 vs3 ∧ PropTrailRsnsPres h0 vs0 vs3 ∧
     (∀ a, a ∉ propSearchArrs → vs3.get a = vs0.get a) ∧
-    vs3.delayed = vs0.delayed := by
+    vs3.delayed = vs0.delayed ∧ PropValsLvlPres h0 vs0 vs3 := by
   intro ar3 vs3 hSlice3 st3
   have har_eq2 : vs2.arena = vs0.arena := hun2 .arena (by decide)
   have hvals_eq2 : vs2.values = vs0.values := hun2 .values (by decide)
@@ -627,18 +629,19 @@ public theorem ovf_swap_preserves_inv {mode : PropSearchMode} {F0 : CNF Nat}
           trail_lits_lt := hm_tr ▸ hnw0_h2.trail_lits_lt
           trail_vars_nodup := hm_tr ▸ hnw0_h2.trail_vars_nodup
           vals_domain := hm_ev ▸ hnw0_h2.vals_domain
-          vals_true_iff := hm_ev ▸ hm_tr ▸ hnw0_h2.vals_true_iff
-          vals_false_iff := hm_ev ▸ hm_tr ▸ hnw0_h2.vals_false_iff
-          lvl_le := hm_lv ▸ hm_tr ▸ hnw0_h2.lvl_le
+          vals_neg_iff := hm_ev ▸ hnw0_h2.vals_neg_iff
+          trail_vals_true := hm_ev ▸ hm_tr ▸ hnw0_h2.trail_vals_true
+          vals_pos_on_trail := hm_ev ▸ hm_lv ▸ hm_tr ▸ hnw0_h2.vals_pos_on_trail
+          vals_lvl_le := hm_ev ▸ hm_lv ▸ hnw0_h2.vals_lvl_le
           dec_earliest := hm_lv ▸ hm_tr ▸ hm_rs ▸ hnw0_h2.dec_earliest
           levels_inhabited := hm_lv ▸ hm_tr ▸ hnw0_h2.levels_inhabited
-          level0_sound := hm_lv ▸ hm_tr ▸ hnw0_h2.level0_sound
+          vals_level0_sound := hm_ev ▸ hm_lv ▸ hnw0_h2.vals_level0_sound
           trail_pos_inv := hm_tr ▸ hm_tp ▸ hnw0_h2.trail_pos_inv
-          level0_rsn_none := hm_lv ▸ hm_rs ▸ hm_tr ▸ hnw0_h2.level0_rsn_none
+          vals_level0_rsn_none := hm_ev ▸ hm_lv ▸ hm_rs ▸ hnw0_h2.vals_level0_rsn_none
           frame_trail_lt := hm_ft ▸ hnw0_h2.frame_trail_lt
           frame_trail_mono := hm_ft ▸ hnw0_h2.frame_trail_mono
           frame_trail_before_lt := hm_ft ▸ hm_lv ▸ hm_tr ▸ hnw0_h2.frame_trail_before_lt
-          reason_inv := hm_lv ▸ hm_rs ▸ hm_tr ▸ hm_ar ▸ hnw0_h2.reason_inv
+          reason_inv := hm_ev ▸ hm_lv ▸ hm_rs ▸ hm_tr ▸ hm_ar ▸ hnw0_h2.reason_inv
           reason_lit_mem := hm_rs ▸ hm_tr ▸ hm_ar ▸ hnw0_h2.reason_lit_mem
           srch_ok := hm_ar ▸ hnw0_h2.srch_ok }
     have hnw3 : CoreWitnessInv F0 F_cur (emptyWatchHdr h2)
@@ -883,6 +886,13 @@ public theorem ovf_swap_preserves_inv {mode : PropSearchMode} {F0 : CNF Nat}
           level_pres := fun _ _ => rfl
           trail_pos_pres := fun _ _ => rfl }
       rsns_pres := propTrailRsnsPres_refl hSlice3 vs3
+      vals_lvl_pres := propValsLvlPres_refl hSlice3 vs3
+      no_large := fun hnol => False.elim (by
+        have hnl := hnol repl.toNat
+          (by rw [show hSlice3.cur_vars = h0.cur_vars from hcv2]; exact hrep_lt)
+        dsimp only [vs3, ArrVals.set, ArrVals.get] at hnl
+        rw [hps_eq] at hnl
+        exact List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _) hnl)
       split_w := hsw3
       split_pairs := hsp3
       other_wlp := hwlp3
@@ -895,17 +905,13 @@ public theorem ovf_swap_preserves_inv {mode : PropSearchMode} {F0 : CNF Nat}
       not_on_trail := by
         dsimp only [st3, vs3, ArrVals.set]; rw [htrl_eq2]; exact inv.not_on_trail
       unfl_eq := fun _ => by
-        dsimp only [st3, hSlice3]
-        have heq : st.tend = h2.trail_end := by rw [hte2, inv.hdr_sync.1]
-        have heq2 :
-            ((h2.set_unflushed st.unfl).set_unassigned st.unass).trail_end = h2.trail_end := rfl
-        rw [heq2, ← heq, BitVec.sub_self, BitVec.add_zero]; rfl
+        have heq : ((h2.set_unflushed st.unfl).set_unassigned st.unass).trail_end = st.tend := by
+          rw [← inv.hdr_sync.1, ← hte2]; cases h2; rfl
+        dsimp only [st3, hSlice3]; rw [heq, BitVec.sub_self, BitVec.add_zero]; rfl
       unass_eq := by
-        dsimp only [st3, hSlice3]
-        have heq : st.tend = h2.trail_end := by rw [hte2, inv.hdr_sync.1]
-        have heq2 :
-            ((h2.set_unflushed st.unfl).set_unassigned st.unass).trail_end = h2.trail_end := rfl
-        rw [heq2, ← heq, BitVec.sub_self, BitVec.sub_zero]; rfl
+        have heq : ((h2.set_unflushed st.unfl).set_unassigned st.unass).trail_end = st.tend := by
+          rw [← inv.hdr_sync.1, ← hte2]; cases h2; rfl
+        dsimp only [st3, hSlice3]; rw [heq, BitVec.sub_self, BitVec.sub_zero]; rfl
       del_mul3 := by simp [st3]
       del_bound := by simp [st3]
       del_not_rem := fun _ hj => absurd hj (by simp [st3]) },
@@ -927,7 +933,10 @@ public theorem ovf_swap_preserves_inv {mode : PropSearchMode} {F0 : CNF Nat}
       fun i _ => by dsimp only [vs3, ArrVals.set, ArrVals.get]; rw [htp_eq2]⟩,
     fun i _ => by dsimp only [vs3, ArrVals.set, ArrVals.get]; rw [hrsn_eq2],
     hun3,
-    hdl_eq2⟩
+    hdl_eq2,
+    ⟨fun l _ _ => by dsimp only [vs3, ArrVals.set, ArrVals.get]; rw [hvals_eq2],
+     fun v _ _ => by dsimp only [vs3, ArrVals.set, ArrVals.get]; rw [hlvl_eq2],
+     by dsimp only [vs3, ArrVals.set, ArrVals.get]; exact hun2 .glue_used (by decide)⟩⟩
 
 /-- Re-establish compaction/watch invariants after OOM watch push-back (`wstk[q1] := other;
 wstk[q1+1] := cref`) on `notLit32`'s watch slice. -/

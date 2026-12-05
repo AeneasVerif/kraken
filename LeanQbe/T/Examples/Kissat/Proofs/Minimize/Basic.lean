@@ -488,7 +488,7 @@ public theorem minMarkInv_init {F_cur : List (List Nat)} {h : FullHdr} {vals mrk
     (htr : MinTrailInv F_cur h vals lvl rsns trl ar)
     (hmc : ∀ v < h.cur_vars.toNat, mrk[v]?.getD 0#8 = 0#8) (keep : List Nat) :
     MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      mcl mcf mrk mclr trl lvl rsns ar keep := by
+      mcl mcf vals mrk mclr trl lvl rsns ar keep := by
   exact ⟨fun v hv => by rw [hmc v hv]; decide,
     fun _ v hv hnz => by rw [hmc v hv] at hnz; exact absurd rfl hnz,
     fun idx hi h2 => by
@@ -627,7 +627,7 @@ private theorem minMarkInv_lift_sound {F_cur : List (List Nat)} {h : FullHdr}
     (hmono : ∀ w < h.cur_vars.toNat,
       (mrk[w]?.getD 0#8 &&& 2#8) ≠ 0#8 → (mrk'[w]?.getD 0#8 &&& 2#8) ≠ 0#8)
     (hprev : MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      mcl mcf mrk mclr trl lvl rsns ar keep)
+      mcl mcf vals mrk mclr trl lvl rsns ar keep)
     {idx : Nat} (hi : idx < h.trail_end.toNat)
     (h2' : (mrk[(trl[idx]?.getD 0#32).toNat / 2]?.getD 0#8 &&& 2#8) ≠ 0#8) :
     let p := (trl[idx]?.getD 0#32).toNat
@@ -638,30 +638,36 @@ private theorem minMarkInv_lift_sound {F_cur : List (List Nat)} {h : FullHdr}
       if (rsn &&& 0x80000000#32) ≠ 0#32 then
         let ot := (rsn &&& 0x7FFFFFFF#32).toNat
         ot < 2 * h.cur_vars.toNat ∧
-        ∃ j < idx, (trl[j]?.getD 0#32).toNat = ot ^^^ 1 ∧
-          ((lvl[ot / 2]?.getD 0#32).toNat = 0 ∨ (mrk'[ot / 2]?.getD 0#8 &&& 2#8) ≠ 0#8)
+        (((lvl[ot / 2]?.getD 0#32).toNat = 0 ∧ vals[ot]?.getD 0#8 = 0xFF#8) ∨
+          ∃ j < idx, (trl[j]?.getD 0#32).toNat = ot ^^^ 1 ∧
+            ((lvl[ot / 2]?.getD 0#32).toNat = 0 ∨ (mrk'[ot / 2]?.getD 0#8 &&& 2#8) ≠ 0#8))
       else
         rsn.toNat ∈ arenaClauseRefs ar h.arena_len.toNat ∧
         arenaClauseGarb ar rsn.toNat = false ∧
         ∀ q ∈ arenaClauseLits ar rsn.toNat,
-          q = p ∨ ∃ j < idx, (trl[j]?.getD 0#32).toNat = q ^^^ 1 ∧
+          q = p ∨
+          ((lvl[q / 2]?.getD 0#32).toNat = 0 ∧ vals[q]?.getD 0#8 = 0xFF#8) ∨
+          ∃ j < idx, (trl[j]?.getD 0#32).toNat = q ^^^ 1 ∧
             ((lvl[q / 2]?.getD 0#32).toNat = 0 ∨ (mrk'[q / 2]?.getD 0#8 &&& 2#8) ≠ 0#8) := by
   rcases hprev.rem_sound idx hi h2' with hin | ⟨hlv, hne, hif⟩
   · exact Or.inl hin
   · refine Or.inr ⟨hlv, hne, ?_⟩
     split at hif <;> split
-    · obtain ⟨hot, j, hj, hjeq, hdep⟩ := hif
-      exact ⟨hot, j, hj, hjeq, hdep.elim Or.inl fun hj2 => Or.inr (hmono _ (by omega) hj2)⟩
+    · obtain ⟨hot, hl0_f | ⟨j, hj, hjeq, hdep⟩⟩ := hif
+      · exact ⟨hot, Or.inl hl0_f⟩
+      · exact ⟨hot, Or.inr ⟨j, hj, hjeq,
+          hdep.elim Or.inl fun hj2 => Or.inr (hmono _ (by omega) hj2)⟩⟩
     · rename_i h1 h2; exact absurd h1 h2
     · rename_i h1 h2; exact absurd h2 h1
     · obtain ⟨href, hng, hall⟩ := hif
       refine ⟨href, hng, fun q hq => ?_⟩
-      rcases hall q hq with rfl | ⟨j, hj, hjeq, hdep⟩
+      rcases hall q hq with rfl | hl0_f | ⟨j, hj, hjeq, hdep⟩
       · exact Or.inl rfl
+      · exact Or.inr (Or.inl hl0_f)
       · have hlt := htr.trail_lits_lt j (Nat.lt_trans hj hi)
         have hqv : q / 2 < h.cur_vars.toNat := by
           have := xor1_div2 q; rw [← hjeq] at this; omega
-        exact Or.inr ⟨j, hj, hjeq, hdep.elim Or.inl fun hj2 => Or.inr (hmono _ hqv hj2)⟩
+        exact Or.inr (Or.inr ⟨j, hj, hjeq, hdep.elim Or.inl fun hj2 => Or.inr (hmono _ hqv hj2)⟩)
 
 public theorem minMarkInv_set_bit8 {F_cur : List (List Nat)} {h : FullHdr}
     {vals mrk : List (BitVec 8)} {mclr lvl rsns trl ar : List (BitVec 32)}
@@ -669,10 +675,10 @@ public theorem minMarkInv_set_bit8 {F_cur : List (List Nat)} {h : FullHdr}
     (htr : MinTrailInv F_cur h vals lvl rsns trl ar)
     (hmrk_len : h.cur_vars.toNat ≤ mrk.length)
     (hmin : MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      mcl mcf mrk mclr trl lvl rsns ar keep)
+      mcl mcf vals mrk mclr trl lvl rsns ar keep)
     {v : Nat} (hv : v < h.cur_vars.toNat) :
     MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      mcl mcf (mrk.set v (mrk[v]?.getD 0#8 ||| 8#8)) mclr trl lvl rsns ar keep := by
+      mcl mcf vals (mrk.set v (mrk[v]?.getD 0#8 ||| 8#8)) mclr trl lvl rsns ar keep := by
   let mrk' := mrk.set v (mrk[v]?.getD 0#8 ||| 8#8)
   have hv_mrk : v < mrk.length := by omega
   have hbit2 : ∀ w < h.cur_vars.toNat,
@@ -700,10 +706,10 @@ public theorem minMarkInv_clear_bit8 {F_cur : List (List Nat)} {h : FullHdr}
     (htr : MinTrailInv F_cur h vals lvl rsns trl ar)
     (hmrk_len : h.cur_vars.toNat ≤ mrk.length)
     (hmin : MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      mcl mcf mrk mclr trl lvl rsns ar keep)
+      mcl mcf vals mrk mclr trl lvl rsns ar keep)
     {v : Nat} (hv : v < h.cur_vars.toNat) :
     MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      mcl mcf (mrk.set v (mrk[v]?.getD 0#8 &&& 0xF7#8)) mclr trl lvl rsns ar keep := by
+      mcl mcf vals (mrk.set v (mrk[v]?.getD 0#8 &&& 0xF7#8)) mclr trl lvl rsns ar keep := by
   let mrk' := mrk.set v (mrk[v]?.getD 0#8 &&& 0xF7#8)
   have hv_mrk : v < mrk.length := by omega
   have hbit2 : ∀ w < h.cur_vars.toNat,
@@ -732,13 +738,13 @@ public theorem minMarkInv_step_poison {F_cur : List (List Nat)} {h : FullHdr}
     (hmrk_len : h.cur_vars.toNat ≤ mrk.length) (hmclr_len : h.cur_vars.toNat ≤ mclr.length)
     (htr : MinTrailInv F_cur h vals lvl rsns trl ar)
     (hmin : MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      h.min_clr_len.toNat h.min_clr_full mrk mclr trl lvl rsns ar keep)
+      h.min_clr_len.toNat h.min_clr_full vals mrk mclr trl lvl rsns ar keep)
     {v : Nat} (hv : v < h.cur_vars.toNat) (hno8 : (mrk[v]?.getD 0#8 &&& 8#8) = 0#8) :
     let h' := minMarkHdr h mrk v 4#8
     let mrk' := minMarkMrk h mrk v 4#8
     let mclr' := minMarkMclr h mrk mclr v 4#8
     MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      h'.min_clr_len.toNat h'.min_clr_full mrk' mclr' trl lvl rsns ar keep := by
+      h'.min_clr_len.toNat h'.min_clr_full vals mrk' mclr' trl lvl rsns ar keep := by
   intro h' mrk' mclr'
   have hbit2 : ∀ w < h.cur_vars.toNat,
       (mrk'[w]?.getD 0#8 &&& 2#8) = (mrk[w]?.getD 0#8 &&& 2#8) := fun w hw => by
@@ -767,7 +773,7 @@ public theorem minMarkInv_step_keep {F_cur : List (List Nat)} {h : FullHdr}
     (hmrk_len : h.cur_vars.toNat ≤ mrk.length) (hmclr_len : h.cur_vars.toNat ≤ mclr.length)
     (htr : MinTrailInv F_cur h vals lvl rsns trl ar)
     (hmin : MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      h.min_clr_len.toNat h.min_clr_full mrk mclr trl lvl rsns ar keep)
+      h.min_clr_len.toNat h.min_clr_full vals mrk mclr trl lvl rsns ar keep)
     {l : Nat} (hl : l < 2 * h.cur_vars.toNat) (hkeep : l ∈ keep)
     (hfals : vals[l]?.getD 0#8 = 0xFF#8)
     (hno8 : (mrk[l / 2]?.getD 0#8 &&& 8#8) = 0#8) :
@@ -775,7 +781,7 @@ public theorem minMarkInv_step_keep {F_cur : List (List Nat)} {h : FullHdr}
     let mrk' := minMarkMrk h mrk (l / 2) 2#8
     let mclr' := minMarkMclr h mrk mclr (l / 2) 2#8
     MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      h'.min_clr_len.toNat h'.min_clr_full mrk' mclr' trl lvl rsns ar keep := by
+      h'.min_clr_len.toNat h'.min_clr_full vals mrk' mclr' trl lvl rsns ar keep := by
   intro h' mrk' mclr'
   let v := l / 2
   have hv : v < h.cur_vars.toNat := by omega
@@ -791,15 +797,26 @@ public theorem minMarkInv_step_keep {F_cur : List (List Nat)} {h : FullHdr}
         exact (bv8_or_tag_dom _ (hmin.mrk_dom v hv)).1
       · rw [List.getElem?_set_ne (Ne.symm hweq)]; exact hmin.mrk_dom w hw
   · by_cases hveq : (trl[idx]?.getD 0#32).toNat / 2 = v
-    · obtain ⟨j, hj, hjeq⟩ := (htr.vals_false_iff l hl).mp hfals
-      have hj_idx : j = idx := htr.trail_vars_nodup j idx hj hi (by
-        rw [hjeq, show (l ^^^ 1) / 2 = v from litVar_litNeg l, hveq])
-      subst hj_idx
-      exact Or.inl (by
-        rw [hjeq]
-        change litNeg (litNeg l) ∈ keep
-        rw [litNeg_litNeg l]
-        exact hkeep)
+    · have hpt : vals[(trl[idx]?.getD 0#32).toNat]?.getD 0#8 = 1#8 := htr.trail_vals_true idx hi
+      have hne : (trl[idx]?.getD 0#32).toNat ≠ l := fun heq => by
+        rw [heq] at hpt; rw [hpt] at hfals; exact absurd hfals (by decide)
+      have hp_xor : (trl[idx]?.getD 0#32).toNat ^^^ 1 = l := by
+        have hlt_bit : ∀ a b : Nat, a / 2 = b / 2 → a ≠ b → a ^^^ 1 = b := fun a b hd hne' =>
+          Nat.eq_of_testBit_eq fun k => by
+            cases k with
+            | zero =>
+              rw [Nat.testBit_xor, show Nat.testBit 1 0 = true from rfl, Bool.xor_true]
+              cases hta : a.testBit 0 <;> cases htb : b.testBit 0 <;> try rfl
+              all_goals
+                exfalso; apply hne'; refine Nat.eq_of_testBit_eq fun m => ?_
+                cases m with
+                | zero => exact hta.trans htb.symm
+                | succ m' => rw [Nat.testBit_succ, Nat.testBit_succ, hd]
+            | succ k' =>
+              rw [Nat.testBit_xor, Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ,
+                show (1 : Nat) / 2 = 0 from rfl, Nat.zero_testBit, Bool.xor_false, hd]
+        exact hlt_bit _ _ hveq hne
+      exact Or.inl (hp_xor ▸ hkeep)
     · have h2' : (mrk[(trl[idx]?.getD 0#32).toNat / 2]?.getD 0#8 &&& 2#8) ≠ 0#8 := by
         dsimp only [mrk', minMarkMrk] at h2
         split at h2
@@ -814,7 +831,7 @@ public theorem minMarkInv_mark_rem {F_cur : List (List Nat)} {h : FullHdr}
     (hmrk_len : h.cur_vars.toNat ≤ mrk.length) (hmclr_len : h.cur_vars.toNat ≤ mclr.length)
     (htr : MinTrailInv F_cur h vals lvl rsns trl ar)
     (hmin : MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      h.min_clr_len.toNat h.min_clr_full mrk mclr trl lvl rsns ar keep)
+      h.min_clr_len.toNat h.min_clr_full vals mrk mclr trl lvl rsns ar keep)
     {idx0 : Nat} (hi0 : idx0 < h.trail_end.toNat)
     (hlvl : (lvl[(trl[idx0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat < h.cur_level.toNat)
     (hno8 : (mrk[(trl[idx0]?.getD 0#32).toNat / 2]?.getD 0#8 &&& 8#8) = 0#8)
@@ -824,20 +841,23 @@ public theorem minMarkInv_mark_rem {F_cur : List (List Nat)} {h : FullHdr}
       if (rsn &&& 0x80000000#32) ≠ 0#32 then
         let ot := (rsn &&& 0x7FFFFFFF#32).toNat
         ot < 2 * h.cur_vars.toNat ∧
-        ∃ j < idx0, (trl[j]?.getD 0#32).toNat = ot ^^^ 1 ∧
-          ((lvl[ot / 2]?.getD 0#32).toNat = 0 ∨ (mrk[ot / 2]?.getD 0#8 &&& 2#8) ≠ 0#8)
+        (((lvl[ot / 2]?.getD 0#32).toNat = 0 ∧ vals[ot]?.getD 0#8 = 0xFF#8) ∨
+          ∃ j < idx0, (trl[j]?.getD 0#32).toNat = ot ^^^ 1 ∧
+            ((lvl[ot / 2]?.getD 0#32).toNat = 0 ∨ (mrk[ot / 2]?.getD 0#8 &&& 2#8) ≠ 0#8))
       else
         rsn.toNat ∈ arenaClauseRefs ar h.arena_len.toNat ∧
         arenaClauseGarb ar rsn.toNat = false ∧
         ∀ q ∈ arenaClauseLits ar rsn.toNat,
-          q = p0 ∨ ∃ j < idx0, (trl[j]?.getD 0#32).toNat = q ^^^ 1 ∧
+          q = p0 ∨
+          ((lvl[q / 2]?.getD 0#32).toNat = 0 ∧ vals[q]?.getD 0#8 = 0xFF#8) ∨
+          ∃ j < idx0, (trl[j]?.getD 0#32).toNat = q ^^^ 1 ∧
             ((lvl[q / 2]?.getD 0#32).toNat = 0 ∨ (mrk[q / 2]?.getD 0#8 &&& 2#8) ≠ 0#8)) :
     let v := (trl[idx0]?.getD 0#32).toNat / 2
     let h' := minMarkHdr h mrk v 2#8
     let mrk' := minMarkMrk h mrk v 2#8
     let mclr' := minMarkMclr h mrk mclr v 2#8
     MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      h'.min_clr_len.toNat h'.min_clr_full mrk' mclr' trl lvl rsns ar keep := by
+      h'.min_clr_len.toNat h'.min_clr_full vals mrk' mclr' trl lvl rsns ar keep := by
   intro v h' mrk' mclr'
   have hv : v < h.cur_vars.toNat := by have := htr.trail_lits_lt idx0 hi0; omega
   have hmono : ∀ w < h.cur_vars.toNat,
@@ -855,17 +875,20 @@ public theorem minMarkInv_mark_rem {F_cur : List (List Nat)} {h : FullHdr}
     · have hidx : idx = idx0 := htr.trail_vars_nodup idx idx0 hi hi0 hveq; subst hidx
       obtain ⟨hne, hif⟩ := hrsn; refine Or.inr ⟨hlvl, hne, ?_⟩
       split at hif <;> split
-      · obtain ⟨hot, j, hj, hjeq, hdep⟩ := hif
-        exact ⟨hot, j, hj, hjeq, hdep.elim Or.inl fun hj2 => Or.inr (hmono _ (by omega) hj2)⟩
+      · obtain ⟨hot, hl0_f | ⟨j, hj, hjeq, hdep⟩⟩ := hif
+        · exact ⟨hot, Or.inl hl0_f⟩
+        · exact ⟨hot, Or.inr ⟨j, hj, hjeq,
+          hdep.elim Or.inl fun hj2 => Or.inr (hmono _ (by omega) hj2)⟩⟩
       · rename_i h1 h2; exact absurd h1 h2
       · rename_i h1 h2; exact absurd h2 h1
       · obtain ⟨href, hng, hall⟩ := hif; refine ⟨href, hng, fun q hq => ?_⟩
-        rcases hall q hq with rfl | ⟨j, hj, hjeq, hdep⟩
+        rcases hall q hq with rfl | hl0_f | ⟨j, hj, hjeq, hdep⟩
         · exact Or.inl rfl
+        · exact Or.inr (Or.inl hl0_f)
         · have hlt := htr.trail_lits_lt j (Nat.lt_trans hj hi0)
           have hqv : q / 2 < h.cur_vars.toNat := by
             have := xor1_div2 q; rw [← hjeq] at this; omega
-          exact Or.inr ⟨j, hj, hjeq, hdep.elim Or.inl fun hj2 => Or.inr (hmono _ hqv hj2)⟩
+          exact Or.inr (Or.inr ⟨j, hj, hjeq, hdep.elim Or.inl fun hj2 => Or.inr (hmono _ hqv hj2)⟩)
     · have h2' : (mrk[(trl[idx]?.getD 0#32).toNat / 2]?.getD 0#8 &&& 2#8) ≠ 0#8 := by
         dsimp only [mrk', minMarkMrk] at h2
         split at h2
@@ -878,7 +901,7 @@ public theorem minMarkInv_drop {F_cur : List (List Nat)} {h : FullHdr}
     {mcl : Nat} {mcf : BitVec 64} {keep keep' : List Nat}
     (htr : MinTrailInv F_cur h vals lvl rsns trl ar)
     (hmin : MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      mcl mcf mrk mclr trl lvl rsns ar keep)
+      mcl mcf vals mrk mclr trl lvl rsns ar keep)
     {root_lit : Nat} (hsub : ∀ l ∈ keep, l = root_lit ∨ l ∈ keep')
     (hlvl : (lvl[root_lit / 2]?.getD 0#32).toNat < h.cur_level.toNat)
     {idx0 : Nat} (hi0 : idx0 < h.trail_end.toNat)
@@ -889,16 +912,19 @@ public theorem minMarkInv_drop {F_cur : List (List Nat)} {h : FullHdr}
       if (rsn &&& 0x80000000#32) ≠ 0#32 then
         let ot := (rsn &&& 0x7FFFFFFF#32).toNat
         ot < 2 * h.cur_vars.toNat ∧
-        ∃ j < idx0, (trl[j]?.getD 0#32).toNat = ot ^^^ 1 ∧
-          ((lvl[ot / 2]?.getD 0#32).toNat = 0 ∨ (mrk[ot / 2]?.getD 0#8 &&& 2#8) ≠ 0#8)
+        (((lvl[ot / 2]?.getD 0#32).toNat = 0 ∧ vals[ot]?.getD 0#8 = 0xFF#8) ∨
+          ∃ j < idx0, (trl[j]?.getD 0#32).toNat = ot ^^^ 1 ∧
+            ((lvl[ot / 2]?.getD 0#32).toNat = 0 ∨ (mrk[ot / 2]?.getD 0#8 &&& 2#8) ≠ 0#8))
       else
         rsn.toNat ∈ arenaClauseRefs ar h.arena_len.toNat ∧
         arenaClauseGarb ar rsn.toNat = false ∧
         ∀ q ∈ arenaClauseLits ar rsn.toNat,
-          q = p0 ∨ ∃ j < idx0, (trl[j]?.getD 0#32).toNat = q ^^^ 1 ∧
+          q = p0 ∨
+          ((lvl[q / 2]?.getD 0#32).toNat = 0 ∧ vals[q]?.getD 0#8 = 0xFF#8) ∨
+          ∃ j < idx0, (trl[j]?.getD 0#32).toNat = q ^^^ 1 ∧
             ((lvl[q / 2]?.getD 0#32).toNat = 0 ∨ (mrk[q / 2]?.getD 0#8 &&& 2#8) ≠ 0#8)) :
     MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      mcl mcf mrk mclr trl lvl rsns ar keep' := by
+      mcl mcf vals mrk mclr trl lvl rsns ar keep' := by
   refine ⟨hmin.mrk_dom, hmin.clr_cov, fun idx hi h2 => ?_⟩
   rcases hmin.rem_sound idx hi h2 with hin | hok
   · rcases hsub _ hin with heq | hin'
@@ -920,7 +946,7 @@ private theorem min_trail_lit_false_strong {F_cur : List (List Nat)} {h : FullHd
     {mcl : Nat} {mcf : BitVec 64} {keep : List Nat}
     (htr : MinTrailInv F_cur h vals lvl rsns trl ar)
     (hmin : MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      mcl mcf mrk mclr trl lvl rsns ar keep)
+      mcl mcf vals mrk mclr trl lvl rsns ar keep)
     (α : Nat → Bool) (hα : (cnfOfClauses F_cur).Sat α)
     (hkeep_false : ∀ l ∈ keep, α (litVar l) ≠ !(litSign l)) :
     ∀ i < h.trail_end.toNat, let p := (trl[i]?.getD 0#32).toNat
@@ -929,7 +955,8 @@ private theorem min_trail_lit_false_strong {F_cur : List (List Nat)} {h : FullHd
   intro i hi p hcond
   rcases hcond with hl0 | hrem
   · exact (sat_cnfClause_singleton α p).mp
-      (CNF.entails_clause_def.mp (htr.level0_sound i hi hl0) α hα)
+      (CNF.entails_clause_def.mp (htr.vals_level0_sound _ (htr.trail_lits_lt i hi)
+        (htr.trail_vals_true i hi) hl0) α hα)
   · rcases hmin.rem_sound i hi hrem with hin | ⟨hlvl_lt, hne, hif⟩
     · have hf := hkeep_false _ hin
       have hv : litVar (p ^^^ 1) = litVar p := litVar_litNeg p
@@ -944,24 +971,45 @@ private theorem min_trail_lit_false_strong {F_cur : List (List Nat)} {h : FullHd
         have hv : litVar (q ^^^ 1) = litVar q := litVar_litNeg q
         have hs : litSign (q ^^^ 1) = !(litSign q) := litSign_litNeg q
         rw [hjeq, hv, hs] at hjf; cases h1 : α (litVar q) <;> cases h2 : litSign q <;> simp_all
+      have hcontra0 : ∀ q < 2 * h.cur_vars.toNat,
+          (lvl[q / 2]?.getD 0#32).toNat = 0 → vals[q]?.getD 0#8 = 0xFF#8 →
+          α (litVar q) = !(litSign q) → False := fun q hq_lt hl0 hfq hqsat => by
+        have hq_neg_lt : q ^^^ 1 < 2 * h.cur_vars.toNat := by have := xor1_div2 q; omega
+        have hent := htr.vals_level0_sound _ hq_neg_lt ((htr.vals_neg_iff q hq_lt).mp hfq)
+          (by rw [xor1_div2]; exact hl0)
+        have hf := (sat_cnfClause_singleton α (q ^^^ 1)).mp (CNF.entails_clause_def.mp hent α hα)
+        have hv : litVar (q ^^^ 1) = litVar q := litVar_litNeg q
+        have hs : litSign (q ^^^ 1) = !(litSign q) := litSign_litNeg q
+        rw [hv, hs] at hf; cases h1 : α (litVar q) <;> cases h2 : litSign q <;> simp_all
       split at hif
       · rename_i hbin
-        obtain ⟨_, j, hj, hjeq, hjcond⟩ := hif
-        have hri := htr.reason_inv_below i hi hlvl_lt hne
-        dsimp only at hri
-        rw [ite_eq_left hbin] at hri
-        obtain ⟨_, hent, _⟩ := hri
-        obtain ⟨q, hq, hqsat⟩ := (clause_sat_cnfClause_iff α _).mp
-          (CNF.entails_clause_def.mp hent α hα)
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
-        rcases hq with rfl | hq
-        · exact hqsat
-        · exact False.elim (hcontra _ j hj hjeq hjcond (hq ▸ hqsat))
+        obtain ⟨hot_lt, ⟨hl0_ot, hf_ot⟩ | ⟨j, hj, hjeq, hjcond⟩⟩ := hif
+        · have hri := htr.reason_inv_below i hi hlvl_lt hne
+          dsimp only at hri
+          rw [ite_eq_left hbin] at hri
+          obtain ⟨_, hent, _⟩ := hri
+          obtain ⟨q, hq, hqsat⟩ := (clause_sat_cnfClause_iff α _).mp
+            (CNF.entails_clause_def.mp hent α hα)
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
+          rcases hq with rfl | hq
+          · exact hqsat
+          · exact False.elim (hcontra0 _ hot_lt hl0_ot hf_ot (hq ▸ hqsat))
+        · have hri := htr.reason_inv_below i hi hlvl_lt hne
+          dsimp only at hri
+          rw [ite_eq_left hbin] at hri
+          obtain ⟨_, hent, _⟩ := hri
+          obtain ⟨q, hq, hqsat⟩ := (clause_sat_cnfClause_iff α _).mp
+            (CNF.entails_clause_def.mp hent α hα)
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
+          rcases hq with rfl | hq
+          · exact hqsat
+          · exact False.elim (hcontra _ j hj hjeq hjcond (hq ▸ hqsat))
       · obtain ⟨href, hng, hall⟩ := hif
         obtain ⟨q, hq, hqsat⟩ := (clause_sat_cnfClause_iff α _).mp
           (CNF.entails_clause_def.mp (htr.arena.entails _ href hng) α hα)
-        rcases hall q hq with rfl | ⟨j, hj, hjeq, hjcond⟩
+        rcases hall q hq with rfl | ⟨hl0_q, hf_q⟩ | ⟨j, hj, hjeq, hjcond⟩
         · exact hqsat
+        · exact False.elim (hcontra0 q (htr.arena.lits_lt _ href hng _ hq) hl0_q hf_q hqsat)
         · exact False.elim (hcontra q j hj hjeq hjcond hqsat)
 termination_by i => i
 
@@ -970,7 +1018,7 @@ public theorem minMark_entails {F_cur : List (List Nat)} {h : FullHdr}
     {mcl : Nat} {mcf : BitVec 64} {orig keep : List Nat}
     (htr : MinTrailInv F_cur h vals lvl rsns trl ar)
     (hmin : MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-      mcl mcf mrk mclr trl lvl rsns ar keep)
+      mcl mcf vals mrk mclr trl lvl rsns ar keep)
     (horig : (cnfOfClauses F_cur).EntailsClause (cnfClause orig))
     (hspec : ∀ l ∈ orig, l < 2 * h.cur_vars.toNat ∧ vals[l]?.getD 0#8 = 0xFF#8 ∧
       (l ∈ keep ∨ (mrk[l / 2]?.getD 0#8 &&& 2#8) ≠ 0#8)) :
@@ -986,16 +1034,25 @@ public theorem minMark_entails {F_cur : List (List Nat)} {h : FullHdr}
     obtain ⟨hlt, hfals, hkm⟩ := hspec l hl
     rcases hkm with hin | hmrk
     · exact hkf l hin hlsat
-    · obtain ⟨i, hi, hieq⟩ := (htr.vals_false_iff l hlt).mp hfals
-      have hvar : (trl[i]?.getD 0#32).toNat / 2 = l / 2 := by rw [hieq]; exact litVar_litNeg l
-      have htf := min_trail_lit_false_strong htr hmin α hα hkf i hi
-        (Or.inr (by rw [hvar]; exact hmrk))
-      have hv : litVar (l ^^^ 1) = litVar l := litVar_litNeg l
-      have hs : litSign (l ^^^ 1) = !(litSign l) := litSign_litNeg l
-      rw [hieq, hv, hs, hlsat] at htf; cases hls : litSign l <;> simp_all
+    · have hl_neg_lt : l ^^^ 1 < 2 * h.cur_vars.toNat := by have := xor1_div2 l; omega
+      have hval_opp := (htr.vals_neg_iff l hlt).mp hfals
+      by_cases hl0 : (lvl[l / 2]?.getD 0#32).toNat = 0
+      · have hent := htr.vals_level0_sound _ hl_neg_lt hval_opp (by rw [xor1_div2]; exact hl0)
+        have htf := (sat_cnfClause_singleton α (l ^^^ 1)).mp (CNF.entails_clause_def.mp hent α hα)
+        have hv : litVar (l ^^^ 1) = litVar l := litVar_litNeg l
+        have hs : litSign (l ^^^ 1) = !(litSign l) := litSign_litNeg l
+        rw [hv, hs, hlsat] at htf; cases hls : litSign l <;> simp_all
+      · obtain ⟨i, hi, hieq⟩ := htr.vals_pos_on_trail (l ^^^ 1) hl_neg_lt hval_opp
+          (by rw [xor1_div2]; exact Nat.pos_of_ne_zero hl0)
+        have hvar : (trl[i]?.getD 0#32).toNat / 2 = l / 2 := by rw [hieq]; exact litVar_litNeg l
+        have htf := min_trail_lit_false_strong htr hmin α hα hkf i hi
+          (Or.inr (by rw [hvar]; exact hmrk))
+        have hv : litVar (l ^^^ 1) = litVar l := litVar_litNeg l
+        have hs : litSign (l ^^^ 1) = !(litSign l) := litSign_litNeg l
+        rw [hieq, hv, hs, hlsat] at htf; cases hls : litSign l <;> simp_all
 
-@[expose] public def RsnCov (cv clvl alen : Nat) (trl lvl rsns ar : List (BitVec 32))
-    (P : Nat → Prop) (idx : Nat) : Prop :=
+@[expose] public def RsnCov (cv clvl alen : Nat) (vals : List (BitVec 8))
+    (trl lvl rsns ar : List (BitVec 32)) (P : Nat → Prop) (idx : Nat) : Prop :=
   let p := (trl[idx]?.getD 0#32).toNat
   (lvl[p / 2]?.getD 0#32).toNat < clvl ∧
   let rsn := rsns[p / 2]?.getD 0xFFFFFFFF#32
@@ -1003,37 +1060,42 @@ public theorem minMark_entails {F_cur : List (List Nat)} {h : FullHdr}
   if (rsn &&& 0x80000000#32) ≠ 0#32 then
     let ot := (rsn &&& 0x7FFFFFFF#32).toNat
     ot < 2 * cv ∧
-    ∃ j < idx, (trl[j]?.getD 0#32).toNat = ot ^^^ 1 ∧
-      ((lvl[ot / 2]?.getD 0#32).toNat = 0 ∨ P (ot / 2))
+    (((lvl[ot / 2]?.getD 0#32).toNat = 0 ∧ vals[ot]?.getD 0#8 = 0xFF#8) ∨
+      ∃ j < idx, (trl[j]?.getD 0#32).toNat = ot ^^^ 1 ∧
+        ((lvl[ot / 2]?.getD 0#32).toNat = 0 ∨ P (ot / 2)))
   else
     rsn.toNat ∈ arenaClauseRefs ar alen ∧ arenaClauseGarb ar rsn.toNat = false ∧
     ∀ q ∈ arenaClauseLits ar rsn.toNat,
-      q = p ∨ ∃ j < idx, (trl[j]?.getD 0#32).toNat = q ^^^ 1 ∧
+      q = p ∨ ((lvl[q / 2]?.getD 0#32).toNat = 0 ∧ vals[q]?.getD 0#8 = 0xFF#8) ∨
+      ∃ j < idx, (trl[j]?.getD 0#32).toNat = q ^^^ 1 ∧
         ((lvl[q / 2]?.getD 0#32).toNat = 0 ∨ P (q / 2))
 
 public theorem rsnCov_mono {F_cur : List (List Nat)} {h : FullHdr} {vals : List (BitVec 8)}
     {lvl rsns trl ar : List (BitVec 32)} (htr : MinTrailInv F_cur h vals lvl rsns trl ar)
     {P1 P2 : Nat → Prop} (hP : ∀ w < h.cur_vars.toNat, P1 w → P2 w) {idx : Nat}
-    (hc : RsnCov h.cur_vars.toNat h.cur_level.toNat h.arena_len.toNat trl lvl rsns ar P1 idx) :
-    RsnCov h.cur_vars.toNat h.cur_level.toNat h.arena_len.toNat trl lvl rsns ar P2 idx := by
+    (hc : RsnCov h.cur_vars.toNat h.cur_level.toNat h.arena_len.toNat vals trl lvl rsns ar
+      P1 idx) :
+    RsnCov h.cur_vars.toNat h.cur_level.toNat h.arena_len.toNat vals trl lvl rsns ar P2 idx := by
   dsimp only [RsnCov] at hc ⊢
   rcases hc with ⟨hlv, hne, hif⟩
   refine ⟨hlv, hne, ?_⟩
   split at hif <;> split
-  · obtain ⟨hot, j, hj, hjeq, hdep⟩ := hif
-    exact ⟨hot, j, hj, hjeq, hdep.elim Or.inl fun h1 => Or.inr (hP _ (by omega) h1)⟩
+  · obtain ⟨hot, h0 | ⟨j, hj, hjeq, hdep⟩⟩ := hif
+    · exact ⟨hot, Or.inl h0⟩
+    · exact ⟨hot, Or.inr ⟨j, hj, hjeq, hdep.elim Or.inl fun h1 => Or.inr (hP _ (by omega) h1)⟩⟩
   · rename_i h1 h2; exact absurd h1 h2
   · rename_i h1 h2; exact absurd h2 h1
   · obtain ⟨href, hng, hall⟩ := hif
     refine ⟨href, hng, fun q hq => ?_⟩
     have hqlt := htr.arena.lits_lt _ href hng _ hq
-    rcases hall q hq with rfl | ⟨j, hj, hjeq, hdep⟩
+    rcases hall q hq with rfl | h0 | ⟨j, hj, hjeq, hdep⟩
     · exact Or.inl rfl
-    · exact Or.inr ⟨j, hj, hjeq, hdep.elim Or.inl fun h1 => Or.inr (hP _ (by omega) h1)⟩
+    · exact Or.inr (Or.inl h0)
+    · exact Or.inr (Or.inr ⟨j, hj, hjeq, hdep.elim Or.inl fun h1 => Or.inr (hP _ (by omega) h1)⟩)
 
-public abbrev ShrinkResolved (cv clvl alen : Nat) (trl lvl rsns ar : List (BitVec 32))
-    (mrk : List (BitVec 8)) (idx : Nat) : Prop :=
-  RsnCov cv clvl alen trl lvl rsns ar
+public abbrev ShrinkResolved (cv clvl alen : Nat) (vals : List (BitVec 8))
+    (trl lvl rsns ar : List (BitVec 32)) (mrk : List (BitVec 8)) (idx : Nat) : Prop :=
+  RsnCov cv clvl alen vals trl lvl rsns ar
     (fun w => (mrk[w]?.getD 0#8 &&& 2#8) ≠ 0#8 ∨ (mrk[w]?.getD 0#8 &&& 8#8) ≠ 0#8) idx
 
 public theorem remSound_lift_mrk2 {F_cur : List (List Nat)} {h : FullHdr} {vals : List (BitVec 8)}
@@ -1042,9 +1104,9 @@ public theorem remSound_lift_mrk2 {F_cur : List (List Nat)} {h : FullHdr} {vals 
     (hm2 : ∀ w < h.cur_vars.toNat,
       (mrk1[w]?.getD 0#8 &&& 2#8) ≠ 0#8 → (mrk2[w]?.getD 0#8 &&& 2#8) ≠ 0#8)
     {idx : Nat}
-    (hc : RsnCov h.cur_vars.toNat h.cur_level.toNat h.arena_len.toNat trl lvl rsns ar
+    (hc : RsnCov h.cur_vars.toNat h.cur_level.toNat h.arena_len.toNat vals trl lvl rsns ar
       (fun w => (mrk1[w]?.getD 0#8 &&& 2#8) ≠ 0#8) idx) :
-    RsnCov h.cur_vars.toNat h.cur_level.toNat h.arena_len.toNat trl lvl rsns ar
+    RsnCov h.cur_vars.toNat h.cur_level.toNat h.arena_len.toNat vals trl lvl rsns ar
       (fun w => (mrk2[w]?.getD 0#8 &&& 2#8) ≠ 0#8) idx :=
   rsnCov_mono htr hm2 hc
 
@@ -1056,9 +1118,9 @@ public theorem shrinkResolved_mono {F_cur : List (List Nat)} {h : FullHdr} {vals
     (hm8 : ∀ w < h.cur_vars.toNat,
       (mrk1[w]?.getD 0#8 &&& 8#8) ≠ 0#8 → (mrk2[w]?.getD 0#8 &&& 8#8) ≠ 0#8)
     {idx : Nat}
-    (hr : ShrinkResolved h.cur_vars.toNat h.cur_level.toNat h.arena_len.toNat
+    (hr : ShrinkResolved h.cur_vars.toNat h.cur_level.toNat h.arena_len.toNat vals
       trl lvl rsns ar mrk1 idx) :
-    ShrinkResolved h.cur_vars.toNat h.cur_level.toNat h.arena_len.toNat
+    ShrinkResolved h.cur_vars.toNat h.cur_level.toNat h.arena_len.toNat vals
       trl lvl rsns ar mrk2 idx :=
   rsnCov_mono htr
     (fun w hw h1 => h1.elim (fun h2 => Or.inl (hm2 w hw h2)) (fun h8 => Or.inr (hm8 w hw h8))) hr
@@ -1071,9 +1133,9 @@ public theorem shrinkResolved_to_rem {F_cur : List (List Nat)} {h : FullHdr}
     (hm8 : ∀ w < h.cur_vars.toNat,
       (mrk1[w]?.getD 0#8 &&& 8#8) ≠ 0#8 → (mrk2[w]?.getD 0#8 &&& 2#8) ≠ 0#8)
     {idx : Nat}
-    (hr : ShrinkResolved h.cur_vars.toNat h.cur_level.toNat h.arena_len.toNat
+    (hr : ShrinkResolved h.cur_vars.toNat h.cur_level.toNat h.arena_len.toNat vals
       trl lvl rsns ar mrk1 idx) :
-    RsnCov h.cur_vars.toNat h.cur_level.toNat h.arena_len.toNat trl lvl rsns ar
+    RsnCov h.cur_vars.toNat h.cur_level.toNat h.arena_len.toNat vals trl lvl rsns ar
       (fun w => (mrk2[w]?.getD 0#8 &&& 2#8) ≠ 0#8) idx :=
   rsnCov_mono htr (fun w hw h1 => h1.elim (hm2 w hw) (hm8 w hw)) hr
 
@@ -1090,11 +1152,12 @@ public theorem shrink_rsn_loop_done {F_cur : List (List Nat)} {h : FullHdr} {val
       ∀ j < csz,
         let q := if is_bin then (rsn &&& 0x7FFFFFFF#32).toNat
                  else (ar[rsn.toNat + 3 + j]?.getD 0#32).toNat
-        q = (trl[idx]?.getD 0#32).toNat ∨ ∃ m < idx,
-          (trl[m]?.getD 0#32).toNat = q ^^^ 1 ∧
+        q = (trl[idx]?.getD 0#32).toNat ∨
+        ((lvl[q / 2]?.getD 0#32).toNat = 0 ∧ vals[q]?.getD 0#8 = 0xFF#8) ∨
+        ∃ m < idx, (trl[m]?.getD 0#32).toNat = q ^^^ 1 ∧
           ((lvl[q / 2]?.getD 0#32).toNat = 0 ∨ (mrk[q / 2]?.getD 0#8 &&& 2#8) ≠ 0#8 ∨
             (mrk[q / 2]?.getD 0#8 &&& 8#8) ≠ 0#8)) :
-    ShrinkResolved h.cur_vars.toNat h.cur_level.toNat h.arena_len.toNat
+    ShrinkResolved h.cur_vars.toNat h.cur_level.toNat h.arena_len.toNat vals
       trl lvl rsns ar mrk idx := by
   have hr := htr.reason_inv_below idx hi hlvl hrs
   dsimp only [ShrinkResolved, RsnCov] at hr hcov ⊢
@@ -1103,13 +1166,17 @@ public theorem shrink_rsn_loop_done {F_cur : List (List Nat)} {h : FullHdr} {val
       0x80000000#32) ≠ 0#32
   · simp only [eq_true hbin, ↓reduceIte] at hr hcov ⊢
     refine ⟨hr.1, ?_⟩
-    rcases hcov 0 (by omega) with heq | hex
-    · exfalso; obtain ⟨m, hm, hmeq, _⟩ := hr.2.2
-      have hln := litVar_litNeg (rsns[(trl[idx]?.getD 0#32).toNat / 2]?.getD
-        0xFFFFFFFF#32 &&& 0x7FFFFFFF#32).toNat
-      unfold litVar litNeg at hln
-      have hmi := htr.trail_vars_nodup m idx (by omega) hi (by rw [hmeq, hln, heq]); omega
-    · exact hex
+    rcases hcov 0 (by omega) with heq | h0 | hex
+    · exfalso
+      rcases hr.2.2 with ⟨_, hfv⟩ | ⟨m, hm, hmeq, _⟩
+      · have htp := htr.trail_vals_true idx hi
+        rw [heq] at hfv; rw [htp] at hfv; exact absurd hfv (by decide)
+      · have hln := litVar_litNeg (rsns[(trl[idx]?.getD 0#32).toNat / 2]?.getD
+          0xFFFFFFFF#32 &&& 0x7FFFFFFF#32).toNat
+        unfold litVar litNeg at hln
+        have hmi := htr.trail_vars_nodup m idx (by omega) hi (by rw [hmeq, hln, heq]); omega
+    · exact Or.inl h0
+    · exact Or.inr hex
   · simp only [eq_false hbin, ↓reduceIte] at hr hcov ⊢
     refine ⟨hr.1, hr.2.1, fun q hq => ?_⟩
     have hwf := htr.arena.refs_wf _ hr.1

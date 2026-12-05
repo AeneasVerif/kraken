@@ -98,7 +98,7 @@ public theorem ovf_tail_bridge {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 
   refine postOvfTailExpr_wp (hSlice := hOuter) hFlushSlow hm_wv hctx_d hnl64 hws hj1.cfg_mem
     hj1.cfg_eq hj1.mem_sync.1 hj1.mem_sync.2.1 hmem_cv hmem_mv hmem_al hmem_dc
     hj1.mem_tp.1 hj1.mem_tp.2 hj1.bounds hj1.lens hj1.not_lt hj1.split_w hj1.split_pairs
-    hj1.other_wlp hdi_eq hj1.del_bound hj1.del_ok hj1.del_pairs hj1.mem ?_
+    hj1.other_wlp hdi_eq hj1.del_bound hj1.del_ok hj1.del_pairs hj1.no_large hj1.mem ?_
   intro wp' cf' hMem' h' vs' m' hpt
   obtain ⟨wl, wu, heqM', heqh'⟩ := hpt.hMem'_eq
   have hp_M' : PropSearchHdrPres hOuter hMem' :=
@@ -179,18 +179,19 @@ public theorem ovf_tail_bridge {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 
         trail_lits_lt := hvs'_tr ▸ hnw1.trail_lits_lt
         trail_vars_nodup := hvs'_tr ▸ hnw1.trail_vars_nodup
         vals_domain := hvs'_val ▸ hnw1.vals_domain
-        vals_true_iff := hvs'_val ▸ hvs'_tr ▸ hnw1.vals_true_iff
-        vals_false_iff := hvs'_val ▸ hvs'_tr ▸ hnw1.vals_false_iff
-        lvl_le := hvs'_lv ▸ hvs'_tr ▸ hnw1.lvl_le
+        vals_neg_iff := hvs'_val ▸ hnw1.vals_neg_iff
+        trail_vals_true := hvs'_val ▸ hvs'_tr ▸ hnw1.trail_vals_true
+        vals_pos_on_trail := hvs'_val ▸ hvs'_lv ▸ hvs'_tr ▸ hnw1.vals_pos_on_trail
+        vals_lvl_le := hvs'_val ▸ hvs'_lv ▸ hnw1.vals_lvl_le
         dec_earliest := hvs'_lv ▸ hvs'_tr ▸ hvs'_rs ▸ hnw1.dec_earliest
         levels_inhabited := hvs'_lv ▸ hvs'_tr ▸ hnw1.levels_inhabited
-        level0_sound := hvs'_lv ▸ hvs'_tr ▸ hnw1.level0_sound
+        vals_level0_sound := hvs'_val ▸ hvs'_lv ▸ hnw1.vals_level0_sound
         trail_pos_inv := hvs'_tr ▸ hvs'_tp ▸ hnw1.trail_pos_inv
-        level0_rsn_none := hvs'_lv ▸ hvs'_rs ▸ hvs'_tr ▸ hnw1.level0_rsn_none
+        vals_level0_rsn_none := hvs'_val ▸ hvs'_lv ▸ hvs'_rs ▸ hnw1.vals_level0_rsn_none
         frame_trail_lt := hvs'_ft ▸ hnw1.frame_trail_lt
         frame_trail_mono := hvs'_ft ▸ hnw1.frame_trail_mono
         frame_trail_before_lt := hvs'_ft ▸ hvs'_lv ▸ hvs'_tr ▸ hnw1.frame_trail_before_lt
-        reason_inv := hvs'_lv ▸ hvs'_rs ▸ hvs'_tr ▸ hpt.arena_eq ▸ hnw1.reason_inv
+        reason_inv := hvs'_val ▸ hvs'_lv ▸ hvs'_rs ▸ hvs'_tr ▸ hpt.arena_eq ▸ hnw1.reason_inv
         reason_lit_mem := hvs'_rs ▸ hvs'_tr ▸ hpt.arena_eq ▸ hnw1.reason_lit_mem
         srch_ok := hpt.arena_eq ▸ hnw1.srch_ok }
   have hon_confl : cf' = 1#64 →
@@ -260,6 +261,11 @@ public theorem ovf_tail_bridge {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 
           level_pres i hi := by rw [hvs'_lv]; exact hj1.trail_ext.level_pres i hi
           trail_pos_pres i hi := by rw [hvs'_tp]; exact hj1.trail_ext.trail_pos_pres i hi }
       rsns_pres := fun i hi => by rw [hvs'_rs]; exact hj1.rsns_pres i hi
+      vals_lvl_pres :=
+        ⟨fun l hl => by rw [hvs'_val]; exact hj1.vals_lvl_pres.1 l hl,
+         fun v hv => by rw [hvs'_lv]; exact hj1.vals_lvl_pres.2.1 v hv,
+         (hpt.unowned_del .glue_used (by decide)).trans hj1.vals_lvl_pres.2.2⟩
+      no_large := hpt.no_large
       delayed_zero := fun hz => hpt.delayed_eq.trans (hj1.delayed_zero hz)
       unfl_eq := fun h0 => hj1.unfl_eq (by rwa [← hcl_h'])
       unass_eq := hj1.unass_eq
@@ -294,6 +300,8 @@ public theorem ovf_j1_from_inner {mode : PropSearchMode} {F0 : CNF Nat}
     (hI_perm : ArenaPermEq hOuter.arena_len.toNat vsOuter.arena vsInit.arena)
     (hI_ext : PropTrailExt hOuter hSlice vsOuter vsInit)
     (hI_rsn : PropTrailRsnsPres hOuter vsOuter vsInit)
+    (hI_vlp : PropValsLvlPres hOuter vsOuter vsInit)
+    (hI_nl : PropNoLarge hOuter vsOuter → PropNoLarge hSlice vsInit)
     (hI_un : ∀ a, a ∉ propSearchArrs → vsInit.get a = vsOuter.get a)
     (hm : (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m) :
     PropOvfJ1Inv mode F0 F_cur ctx hOuter vsOuter notLit32 st.tend st.unass st.unfl st.ticks
@@ -337,6 +345,8 @@ public theorem ovf_j1_from_inner {mode : PropSearchMode} {F0 : CNF Nat}
       perm_eq := arenaPermEq_trans hI_perm (hSl_al ▸ hal ▸ inv.perm_eq)
       trail_ext := propTrailExt_trans hSl_cv hI_ext inv.trail_ext
       rsns_pres := propTrailRsnsPres_trans hI_ext hI_rsn inv.rsns_pres
+      vals_lvl_pres := propValsLvlPres_trans hSl_cv hI_vlp inv.vals_lvl_pres
+      no_large := fun hnol => hoff64 ▸ hed64 ▸ inv.no_large (hI_nl hnol)
       delayed_zero := fun hz => (inv.del_zero (hS_dc ▸ hz)).trans (hI_dz hz)
       unfl_eq := fun h0 => by
         have hs0 : hSlice.cur_level = 0#64 := hSl_cl.trans (hpH.cur_level.symm.trans h0)
@@ -375,6 +385,8 @@ public theorem ovf_j1_from_confl {mode : PropSearchMode} {F0 : CNF Nat}
     (hI_perm : ArenaPermEq hOuter.arena_len.toNat vsOuter.arena vsInit.arena)
     (hI_ext : PropTrailExt hOuter hSlice vsOuter vsInit)
     (hI_rsn : PropTrailRsnsPres hOuter vsOuter vsInit)
+    (hI_vlp : PropValsLvlPres hOuter vsOuter vsInit)
+    (hI_nl : PropNoLarge hOuter vsOuter → PropNoLarge hSlice vsInit)
     (hI_un : ∀ a, a ∉ propSearchArrs → vsInit.get a = vsOuter.get a) :
     PropOvfJ1Inv mode F0 F_cur ctx hOuter vsOuter notLit32 te ua uf tk
       off64 p q ed64 di 1#64 hMem h vs R m := by
@@ -421,6 +433,8 @@ public theorem ovf_j1_from_confl {mode : PropSearchMode} {F0 : CNF Nat}
       perm_eq := arenaPermEq_trans hI_perm (hSl_al ▸ hal ▸ hce.perm_eq)
       trail_ext := propTrailExt_trans hSl_cv hI_ext hce.trail_ext
       rsns_pres := propTrailRsnsPres_trans hI_ext hI_rsn hce.rsns_pres
+      vals_lvl_pres := propValsLvlPres_trans hSl_cv hI_vlp hce.vals_lvl_pres
+      no_large := fun hnol => hoff64 ▸ hed64 ▸ hce.no_large (hI_nl hnol)
       delayed_zero := fun hz => (hce.del_zero (hS_dc ▸ hz)).trans (hI_dz hz)
       unfl_eq := fun h0 => by
         have hs0 : hSlice.cur_level = 0#64 := hSl_cl.trans (hpH.cur_level.symm.trans h0)
@@ -461,6 +475,9 @@ public theorem ovf_j1_from_oom {mode : PropSearchMode} {F0 : CNF Nat}
     (hI_perm : ArenaPermEq hOuter.arena_len.toNat vsOuter.arena vsInit0.arena)
     (hI_ext : PropTrailExt hOuter hSlice0 vsOuter vsInit0)
     (hI_rsn : PropTrailRsnsPres hOuter vsOuter vsInit0)
+    (hI_vlp : PropValsLvlPres hOuter vsOuter vsInit0)
+    (hI_nl : PropNoLarge hOuter vsOuter → PropNoLarge hSlice0 vsInit0)
+    (hnol_abs : PropNoLarge hSlice0 vsInit0 → False)
     (hI_un : ∀ a, a ∉ propSearchArrs → vsInit0.get a = vsOuter.get a)
     (heqh2 : h2 = flushHdr h0 h2.wlen h2.wusable)
     (heqM2 : hMem2 = (hMem0.set_wlen h2.wlen).set_wusable h2.wusable)
@@ -479,7 +496,8 @@ public theorem ovf_j1_from_oom {mode : PropSearchMode} {F0 : CNF Nat}
     (har3 : vs3.arena = vs0.arena) (hdl3 : vs3.delayed = vs0.delayed)
     (htrl3 : vs3.trail = vs0.trail) (hval3 : vs3.values = vs0.values)
     (hlvl3 : vs3.level = vs0.level) (hrsn3 : vs3.reason = vs0.reason)
-    (htp3 : vs3.trail_pos = vs0.trail_pos) (hq2 : (q1 + 2#64).toNat = q1.toNat + 2)
+    (htp3 : vs3.trail_pos = vs0.trail_pos) (hgu3 : vs3.glue_used = vs0.glue_used)
+    (hq2 : (q1 + 2#64).toNat = q1.toNat + 2)
     (hm3 : (Eq (hMem2.At ctx.hp) ⋆ ArrSet h2 propSearchArrs vs3 ⋆ R) m3) :
     PropOvfJ1Inv mode F0 F_cur ctx hOuter vsOuter notLit32 st.tend st.unass st.unfl st.ticks
       off1 p1 (q1 + 2#64) ed1 0#64 2#64 hMem2 h2 vs3 R m3 := by
@@ -529,18 +547,19 @@ public theorem ovf_j1_from_oom {mode : PropSearchMode} {F0 : CNF Nat}
         trail_lits_lt := htrl3 ▸ hnw1.trail_lits_lt
         trail_vars_nodup := htrl3 ▸ hnw1.trail_vars_nodup
         vals_domain := hval3 ▸ hnw1.vals_domain
-        vals_true_iff := hval3 ▸ htrl3 ▸ hnw1.vals_true_iff
-        vals_false_iff := hval3 ▸ htrl3 ▸ hnw1.vals_false_iff
-        lvl_le := hlvl3 ▸ htrl3 ▸ hnw1.lvl_le
+        vals_neg_iff := hval3 ▸ hnw1.vals_neg_iff
+        trail_vals_true := hval3 ▸ htrl3 ▸ hnw1.trail_vals_true
+        vals_pos_on_trail := hval3 ▸ hlvl3 ▸ htrl3 ▸ hnw1.vals_pos_on_trail
+        vals_lvl_le := hval3 ▸ hlvl3 ▸ hnw1.vals_lvl_le
         dec_earliest := hlvl3 ▸ htrl3 ▸ hrsn3 ▸ hnw1.dec_earliest
         levels_inhabited := hlvl3 ▸ htrl3 ▸ hnw1.levels_inhabited
-        level0_sound := hlvl3 ▸ htrl3 ▸ hnw1.level0_sound
+        vals_level0_sound := hval3 ▸ hlvl3 ▸ hnw1.vals_level0_sound
         trail_pos_inv := htrl3 ▸ htp3 ▸ hnw1.trail_pos_inv
-        level0_rsn_none := hlvl3 ▸ hrsn3 ▸ htrl3 ▸ hnw1.level0_rsn_none
+        vals_level0_rsn_none := hval3 ▸ hlvl3 ▸ hrsn3 ▸ hnw1.vals_level0_rsn_none
         frame_trail_lt := hft3 ▸ hnw1.frame_trail_lt
         frame_trail_mono := hft3 ▸ hnw1.frame_trail_mono
         frame_trail_before_lt := hft3 ▸ hlvl3 ▸ htrl3 ▸ hnw1.frame_trail_before_lt
-        reason_inv := hlvl3 ▸ hrsn3 ▸ htrl3 ▸ har3 ▸ hnw1.reason_inv
+        reason_inv := hval3 ▸ hlvl3 ▸ hrsn3 ▸ htrl3 ▸ har3 ▸ hnw1.reason_inv
         reason_lit_mem := hrsn3 ▸ htrl3 ▸ har3 ▸ hnw1.reason_lit_mem
         srch_ok := har3 ▸ hnw1.srch_ok }
   have hM2_c0 : hMem2.confl_lit0 = hMem0.confl_lit0 := by rw [heqM2]; rfl
@@ -590,6 +609,10 @@ public theorem ovf_j1_from_oom {mode : PropSearchMode} {F0 : CNF Nat}
         hp_tr
       rsns_pres := propTrailRsnsPres_trans (propTrailExt_trans hSl_cv hI_ext inv.trail_ext)
         (propTrailRsnsPres_trans hI_ext hI_rsn inv.rsns_pres) fun i _ => by rw [hrsn3]
+      vals_lvl_pres := propValsLvlPres_trans hpH.cur_vars
+        (propValsLvlPres_trans hSl_cv hI_vlp inv.vals_lvl_pres)
+        ⟨fun l _ _ => by rw [hval3], fun v _ _ => by rw [hlvl3], hgu3⟩
+      no_large := fun hnol => False.elim (hnol_abs (hI_nl hnol))
       delayed_zero := fun hz => hdl3.trans ((inv.del_zero (hS_dc ▸ hz)).trans (hI_dz hz))
       unfl_eq := fun h0_2 => by
         have h0_0 : h0.cur_level = 0#64 := h2_cl ▸ h0_2
@@ -638,6 +661,9 @@ public theorem ovf_j2_step_ok {mode : PropSearchMode} {F0 : CNF Nat}
     (hI_perm : ArenaPermEq hOuter.arena_len.toNat vsOuter.arena vsInit0.arena)
     (hI_ext : PropTrailExt hOuter hSlice0 vsOuter vsInit0)
     (hI_rsn : PropTrailRsnsPres hOuter vsOuter vsInit0)
+    (hI_vlp : PropValsLvlPres hOuter vsOuter vsInit0)
+    (hI_nl : PropNoLarge hOuter vsOuter → PropNoLarge hSlice0 vsInit0)
+    (hnol_abs : PropNoLarge hSlice0 vsInit0 → False)
     (hI_un : ∀ a, a ∉ propSearchArrs → vsInit0.get a = vsOuter.get a)
     (hi3 : PropInnerInv mode F0 F_cur ctx ((h2.set_unflushed st.unfl).set_unassigned st.unass)
       vs3 hMem2 notLit32 off1.toNat ed1.toNat h2 vs3 { st with p := p1, q := q1, di := 0#64 })
@@ -648,6 +674,7 @@ public theorem ovf_j2_step_ok {mode : PropSearchMode} {F0 : CNF Nat}
     (heqM2 : hMem2 = (hMem0.set_wlen h2.wlen).set_wusable h2.wusable)
     (hperm3 : ArenaPermEq h0.arena_len.toNat vs0.arena vs3.arena)
     (hte3 : PropTrailExt h0 h2 vs0 vs3) (hrs3 : PropTrailRsnsPres h0 vs0 vs3)
+    (hvlp3 : PropValsLvlPres h0 vs0 vs3)
     (hun3 : ∀ a, a ∉ propSearchArrs → vs3.get a = vs0.get a) (hdl3 : vs3.delayed = vs0.delayed)
     (hm3 : (Eq (hMem2.At ctx.hp) ⋆ ArrSet h2 propSearchArrs vs3 ⋆ R) m3) :
     PropOvfJ2Inv mode F0 F_cur ctx hOuter vsOuter notLit32 st.tend st.unass st.unfl st.ticks
@@ -693,7 +720,8 @@ public theorem ovf_j2_step_ok {mode : PropSearchMode} {F0 : CNF Nat}
       (inv0.hdr_sync.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1.trans hSl_c1)
   refine ⟨hnot_outer, (fun hf => by cases hf), fun _ => ⟨rfl, hSlice3, vs3, hMem2, h2, vs3, hi3,
     hp_0S3, hp_0M2, hp_0h2, hp_0S3.arena_len, hp_0S3.cur_vars, hp_0S3.cur_level, ?_, ?_,
-    hM2_c0, hM2_c1, hS3_c0, hS3_c1, hS3_st, hM2_st, hS3_ct, hS3_cr, ?_, ?_, ?_, ?_, ?_, hm3⟩⟩
+    hM2_c0, hM2_c1, hS3_c0, hS3_c1, hS3_st, hM2_st, hS3_ct, hS3_cr, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    hm3⟩⟩
   · intro hcl3
     have hcl0 : h0.cur_level = 0#64 := hp0s.cur_level ▸ hcl3
     have hs0 : hSlice0.cur_level = 0#64 := hSl_cl.trans (hpH.cur_level.symm.trans hcl0)
@@ -710,6 +738,9 @@ public theorem ovf_j2_step_ok {mode : PropSearchMode} {F0 : CNF Nat}
         level_pres := hte3.level_pres
         trail_pos_pres := hte3.trail_pos_pres }
   · exact propTrailRsnsPres_trans hext_0 hrsn_0 hrs3
+  · exact propValsLvlPres_trans hpH.cur_vars
+      (propValsLvlPres_trans hSl_cv hI_vlp inv0.vals_lvl_pres) hvlp3
+  · exact fun hnol => False.elim (hnol_abs (hI_nl hnol))
   · exact fun a ha => (hun3 a ha).trans ((inv0.unowned a ha).trans (hI_un a ha))
 
 /-! ## 3. Flat Loop States & `trail_getD_congr` -/

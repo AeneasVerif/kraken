@@ -43,8 +43,8 @@ public theorem kissat_get_watermark4_wp (Γ : Env) :
     · ftactic =>
         unfold wm4Read wm4Word
         have h0 : ext[0]? = some ext[0] := List.getElem?_eq_getElem (by omega)
-        have h28 : ext[28]? = some ext[28] := List.getElem?_eq_getElem (by omega)
-        simp [h0, h28, show ext[0] = m6Magic from by assumption]
+        have h25 : ext[25]? = some ext[25] := List.getElem?_eq_getElem (by omega)
+        simp [h0, h25, show ext[0] = m6Magic from by assumption]
     · ftactic => exact hm
 
 end LeanQbe.T.Examples.Kissat.Proofs.Float64

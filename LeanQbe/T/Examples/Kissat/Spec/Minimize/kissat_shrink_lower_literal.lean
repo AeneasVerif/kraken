@@ -29,6 +29,7 @@ antecedent check during block shrinking. -/
       (R : Mem 64 → Prop),
       ov.toNat = ot.toNat / 2 ∧
       MinLitDfsPre F_cur h ot vals mrk mclr lvl rsns ws2 wsort ar trl keepSet ∧
+      0 < (lvl[ot.toNat / 2]?.getD 0#32).toNat ∧
       (Eq (h.At hp) ⋆ array (t := i32) h.reason rsns ⋆ array (t := i8) h.mark mrk ⋆
        array (t := i32) h.level lvl ⋆ array (t := i32) h.arena ar ⋆
        array (t := i32) h.wsort wsort ⋆ array (t := i32) h.work_stk2 ws2 ⋆

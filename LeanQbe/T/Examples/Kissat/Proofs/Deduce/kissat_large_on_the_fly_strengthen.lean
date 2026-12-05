@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_large_on_the_fly_strengthen
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.OtfsLargeHelpers
 public import LeanQbe.T.Examples.Kissat.Src.Deduce
@@ -24,7 +25,8 @@ set_option framecalc.canonAddr true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
 open Std.Sat LeanQbe.T LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
 open scoped LeanQbe.T.FC
-open LeanQbe.T.Examples.Kissat.Spec.Arena LeanQbe.T.Examples.Kissat.Spec.Reduce
+open LeanQbe.T.Examples.Kissat.Spec.Arena LeanQbe.T.Examples.Kissat.Spec.Limits
+open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Deduce LeanQbe.T.Examples.Kissat.Src.Deduce
 local macro "fs" ppSpace "{" t:tacticSeq "}" : tactic =>
   `(tactic| sym => (fsteps_nogrp; ftactic => $t))
@@ -44,6 +46,13 @@ private theorem otfs_arrSet_lift {h1 h2 : FullHdr} {hp : BitVec 64} {vs1 vs2 : A
     rw [ArrSet.congr_hdr hcfg]
     exact (arrSet_congr_filter (h := h2) (as := sub) (bs := otfsLargeArrs) hagree).symm
   rw [arrSet_carve_sub otfsLargeArrs_nodup hsub hnd, ← heq]; framecalc
+private theorem otfs_cutCore_with_gu {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
+    {h : FullHdr} {vs : ArrVals} (gu' : List (BitVec 32))
+    (hw : DeduceCutCoreInvW F0 F_cur cut h vs) :
+    DeduceCutCoreInvW F0 F_cur cut h { vs with glue_used := gu' } :=
+  { hw.toDeduceOtfsCoreInvW with
+    cut_le := hw.cut_le, reason_inv_cut := hw.reason_inv_cut,
+    reason_lit_mem_cut := hw.reason_lit_mem_cut }
 private theorem otfs_bv64_add_nat (a b : Nat) (h : a + b < 2 ^ 64) :
     BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) := by
   apply BitVec.eq_of_toNat_eq; simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
@@ -726,62 +735,96 @@ private theorem otfs_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
 /-! ## 4. Header, Glue Tightening, Flags Marking & Shrink Sentinel -/
 
 private def otfsFlagsLoopAst {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (ld_6 pArena cr3 : V i64) (nsz hdr0 : V i32) (J_out : L [i32]) : Expr V L rs :=
+    (hdr pArena cr3 : V i64) (nsz hdr0 : V i32) (J_out : L [i32]) : Expr V L rs :=
   Expr.group (sig := [[i32]]) (fun Js_1 => Blocks.cons (fun p =>
     eCmp32 .ult (Arg.var p.fst) (Arg.var nsz) fun p_48 => Expr.jnz (Arg.var p_48)
       (eIdxBase pArena cr3 p.fst fun p_52 => Expr.load i32 (Arg.var p_52) fun ld_a =>
-       eLitArr ld_6 ld_a fun p_56 => eLitArr ld_6 ld_a fun p_60 =>
-       Expr.load i32 (Arg.var p_60) fun ld_f => e32 (OpCode.or i32) (Arg.var ld_f) (Arg.imm 24)
-         fun p_61 => Expr.store (Arg.var p_61) (Arg.var p_56) (e32 (OpCode.add i32)
-           (Arg.var p.fst) (Arg.imm 1) fun p_n => Expr.jump Js_1.fst (Arg.var p_n, ())))
+       Expr.call (as := [i64, i32]) (bs := []) "kissat_mark_added_literal"
+         (Arg.var hdr, Arg.var ld_a, ()) fun _ =>
+       e32 (OpCode.add i32) (Arg.var p.fst) (Arg.imm 1) fun p_n =>
+       Expr.jump Js_1.fst (Arg.var p_n, ()))
       (Expr.jump J_out (Arg.var hdr0, ()))) Blocks.nil)
-  fun Js_1 => Expr.jump Js_1.fst (Arg.imm 0, ())
+  fun Js_1 => Expr.jump Js_1.fst (Arg.imm 1, ())
 private def otfsFlagsAst {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (hdr pArena cr3 : V i64) (uip nsz hdr0 : V i32) (J_out : L [i32]) : Expr V L rs :=
   eFld hdr 800 fun ld_6 => eLitArr ld_6 uip fun p_47 => eLitArr ld_6 uip fun p3 =>
-  Expr.load i32 (Arg.var p3) fun ld_7 => e32 (OpCode.or i32) (Arg.var ld_7) (Arg.imm 24) fun p_or =>
-  Expr.store (Arg.var p_or) (Arg.var p_47) (otfsFlagsLoopAst ld_6 pArena cr3 nsz hdr0 J_out)
+  Expr.load i32 (Arg.var p3) fun ld_7 => e32 (OpCode.or i32) (Arg.var ld_7) (Arg.imm 16) fun p_or =>
+  Expr.store (Arg.var p_or) (Arg.var p_47) (otfsFlagsLoopAst hdr pArena cr3 nsz hdr0 J_out)
 private theorem otfs_flags_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {hp : BitVec 64} {h : FullHdr} {R : Mem 64 → Prop} {m : Mem 64} {cref hdr0 : BitVec 32}
-    {ar_a fl0 : List (BitVec 32)} {old_sz nsz : Nat} {J_out : Cont [i32]}
+    {ar_a fl0 gu0 : List (BitVec 32)} {old_sz nsz : Nat} {J_out : Cont [i32]}
+    (hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec)
     (hac : h.arena_cap.toNat < 2 * 2 ^ 28) (hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat)
+    (hcv_32 : h.cur_vars.toNat < 2 ^ 32)
     (har_len : ar_a.length = h.arena_cap.toNat) (h3o : cref.toNat + 3 + old_sz ≤ h.arena_cap.toNat)
-    (hnsz_lt : nsz < old_sz)
+    (hnsz1 : 1 ≤ nsz) (hnsz_lt : nsz < old_sz)
     (hlits_a : ∀ k < nsz, (ar_a[cref.toNat + 3 + k]?.getD 0#32).toNat < 2 * h.cur_vars.toNat)
-    (hm : (Eq (h.At hp) ⋆ array (t := i32) h.arena ar_a ⋆ array (t := i32) h.flags fl0 ⋆ R) m)
-    (hfl0 : fl0.length = h.max_vars.toNat)
-    (hJ_out : ∀ (fl3 : List (BitVec 32)) (m' : Mem 64), fl3.length = h.max_vars.toNat →
-      (Eq (h.At hp) ⋆ array (t := i32) h.arena ar_a ⋆ array (t := i32) h.flags fl3 ⋆ R) m' →
+    (hm : (Eq (h.At hp) ⋆ array (t := i32) h.arena ar_a ⋆ array (t := i32) h.flags fl0 ⋆
+      array (t := i32) h.glue_used gu0 ⋆ R) m)
+    (hfl0 : fl0.length = h.max_vars.toNat) (hgu0 : gu0.length = 64)
+    (hJ_out : ∀ (fl3 gu3 : List (BitVec 32)) (m' : Mem 64), fl3.length = h.max_vars.toNat →
+      gu3.length = 64 → gu3[23]? = gu0[23]? → (Eq (h.At hp) ⋆ array (t := i32) h.arena ar_a ⋆
+        array (t := i32) h.flags fl3 ⋆ array (t := i32) h.glue_used gu3 ⋆ R) m' →
       J_out (hdr0, ()) m') :
-    wp Γ Q X (otfsFlagsLoopAst h.flags h.arena (cref.setWidth 64 + 3#64)
+    wp Γ Q X (otfsFlagsLoopAst hp h.arena (cref.setWidth 64 + 3#64)
       (BitVec.ofNat 32 nsz) hdr0 J_out) m := by
   have hns_32 : (BitVec.ofNat 32 nsz).toNat = nsz := bv32_ofNat_toNat (by omega)
   unfold otfsFlagsLoopAst
-  refine wp_while_state1 (t := i32) (fun p : Nat × List (BitVec 32) => BitVec.ofNat 32 p.1)
-    (fun p => nsz - p.1) (fun p m1 => p.1 ≤ nsz ∧ p.2.length = h.max_vars.toNat ∧
-      (Eq (h.At hp) ⋆ array (t := i32) h.arena ar_a ⋆ array (t := i32) h.flags p.2 ⋆ R) m1) ?_ ?_
-  · intro J hJ; fs { refine hJ (0, fl0) m ⟨Nat.zero_le _, hfl0, hm⟩ }
-  · intro J ⟨k_nat, fl⟩ ml ⟨hk_le, hfl_l, hml⟩ ih
+  refine wp_while_state1 (t := i32)
+    (fun p : Nat × List (BitVec 32) × List (BitVec 32) => BitVec.ofNat 32 p.1)
+    (fun p => nsz - p.1) (fun p m1 => 1 ≤ p.1 ∧ p.1 ≤ nsz ∧
+      p.2.1.length = h.max_vars.toNat ∧ p.2.2.length = 64 ∧ p.2.2[23]? = gu0[23]? ∧
+      (Eq (h.At hp) ⋆ array (t := i32) h.arena ar_a ⋆ array (t := i32) h.flags p.2.1 ⋆
+        array (t := i32) h.glue_used p.2.2 ⋆ R) m1) ?_ ?_
+  · intro J hJ; fs { refine hJ (1, fl0, gu0) m ⟨Nat.le_refl _, hnsz1, hfl0, hgu0, rfl, hm⟩ }
+  · intro J ⟨k_nat, fl, gu⟩ ml ⟨hk1, hk_le, hfl_l, hgu_l, hgu_23, hml⟩ ih
     have hk_32 : (BitVec.ofNat 32 k_nat).toNat = k_nat := bv32_ofNat_toNat (by omega)
     have hk1_32 : BitVec.ofNat 32 k_nat + 1#32 = BitVec.ofNat 32 (k_nat + 1) :=
       otfs_bv32_ofNat_add1 k_nat
     rw [Blocks.get_here]
     by_cases hk_lt : k_nat < nsz
-    · have hidx_64 := otfs_bv_idx3_64 cref k_nat (by omega) (by omega)
-      have har_lt : (cref.setWidth 64 + 3#64 + (BitVec.ofNat 32 k_nat).setWidth 64).toNat <
-          ar_a.length := by rw [hidx_64, har_len]; omega
-      have hfl_k : (((ar_a[(cref.setWidth 64 + 3#64 + (BitVec.ofNat 32 k_nat).setWidth 64).toNat]'
-          har_lt) >>> (1 : BitVec 32)).setWidth 64).toNat < fl.length := by
-        have har_k : cref.toNat + 3 + k_nat < ar_a.length := by rw [har_len]; omega
-        rw [bv32_setWidth64_toNat, otfs_bv32_ushr1_toNat, getElem_eq_of_idx hidx_64 (hj := har_k),
-          hfl_l]
-        have h1 := hlits_a k_nat hk_lt; rw [List.getElem?_eq_getElem har_k, Option.getD_some] at h1
-        omega
-      fsa
-        { rw [show BitVec.ofNat 32 k_nat + (1 : BitVec 32) = BitVec.ofNat 32 (k_nat + 1) from by
-            rw [show (1 : BitVec 32) = 1#32 from rfl, hk1_32]]
-          refine ih (k_nat + 1, _) _ (by omega) ⟨by omega, ?_, by framecalc⟩; simp_all }
-    · fsa { exact hJ_out fl ml hfl_l hml }
+    · have har_k : cref.toNat + k_nat + 3 < ar_a.length := by rw [har_len]; omega
+      let lit := ar_a[cref.toNat + k_nat + 3]'har_k
+      have hlit_lt : lit.toNat < 2 * h.cur_vars.toNat := by
+        dsimp only [lit]
+        have h1 := hlits_a k_nat hk_lt
+        rw [show cref.toNat + 3 + k_nat = cref.toNat + k_nat + 3 by omega,
+          List.getElem?_eq_getElem har_k, Option.getD_some] at h1
+        exact h1
+      have hlit_not : ¬ h.cur_vars.toNat ≤ lit.toNat / 2 := by omega
+      dsimp only [lit] at hlit_not
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          refine wp_call_of_spec _ _ (hMark _ _ _ _ ⟨h, fl, gu,
+            (array (t := i32) h.arena ar_a ⋆ R), hcv_32, (by rw [hfl_l]; exact hcv_le), hgu_l,
+            (by dsimp only [Arg.val]; framecalc), ?_⟩)
+          simp only [Arg.val, hlit_not, ↓reduceIte]
+          intro m_n hm_n
+          let v := lit.toNat / 2
+          let fv := fl[v]?.getD 0#32
+          let fbit := if (lit &&& 1#32) ≠ 0#32 then 64#32 else 32#32
+          let fl' := fl.set v (fv ||| 8#32 ||| fbit)
+          let gu' := if (fv &&& fbit) = 0#32 then
+            extSet64List gu 24 (extGet64Val gu 24 + 1#64) else gu
+          have hfl' : fl'.length = h.max_vars.toNat := by
+            dsimp only [fl']; rw [List.length_set]; exact hfl_l
+          have hgu' : gu'.length = 64 := by
+            dsimp only [gu']; split
+            · simp only [extSet64List, List.length_set, hgu_l]
+            · exact hgu_l
+          have hgu'_23 : gu'[23]? = gu0[23]? := by
+            refine Eq.trans ?_ hgu_23
+            dsimp only [gu']; split
+            · simp only [Spec.Limits.extSet64List]
+              rw [List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide)]
+            · rfl
+          fsa
+            { rw [show BitVec.ofNat 32 k_nat + (1 : BitVec 32) = BitVec.ofNat 32 (k_nat + 1) from by
+                rw [show (1 : BitVec 32) = 1#32 from rfl, hk1_32]]
+              exact ih (k_nat + 1, fl', gu') _ (by omega)
+                ⟨by omega, by omega, hfl', hgu', hgu'_23, by framecalc⟩ }
+    · fsa { exact hJ_out fl gu ml hfl_l hgu_l hgu_23 hml }
 private def otfsHdrShrinkAst {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (hdr pArena cr3 : V i64) (cref old_sz nsz uip : V i32) (cont : Expr V L rs) : Expr V L rs :=
   eZext (Arg.var cref) fun p_30 => eArr4 pArena p_30 fun p_32 => Expr.load i32 (Arg.var p_32)
@@ -951,17 +994,20 @@ private theorem otfs_hdr_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {cut idx_u nsz old_sz : Nat}
     {hp pArena : BitVec 64} {h h2 h2_real : FullHdr} {vs vs2 : ArrVals} {R : Mem 64 → Prop}
     {m : Mem 64} {cref l0 uip : BitVec 32} {ar_cur : List (BitVec 32)} {origMap : List Nat}
+    (hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec)
     (ctx : OtfsTailCtx F0 F_cur cut idx_u old_sz h h2 vs vs2 cref l0 uip)
     (hoom2_eq : h2 = h2_real.set_oom 1#64)
     (hnsz3 : 3 ≤ nsz) (hnsz_lt : nsz < old_sz)
     (hinv : OtfsShrinkInv h vs vs2.arena cref l0 uip old_sz 0 old_sz nsz ar_cur origMap)
     (hm : (Eq (h2_real.At hp) ⋆ array (t := i32) h2_real.arena ar_cur ⋆
-      array (t := i32) h2_real.flags vs2.flags ⋆ R) m)
+      array (t := i32) h2_real.flags vs2.flags ⋆
+      array (t := i32) h2_real.glue_used vs2.glue_used ⋆ R) m)
     (har_p : pArena = h2_real.arena) (cont : Expr Val Cont [.bool])
-    (hcont : ∀ (fl3 ar3 : List (BitVec 32)) (m3 : Mem 64),
-      let vs3 := { vs2 with flags := fl3, arena := ar3 }
+    (hcont : ∀ (fl3 ar3 gu3 : List (BitVec 32)) (m3 : Mem 64),
+      let vs3 := { vs2 with flags := fl3, arena := ar3, glue_used := gu3 }
       OtfsLargeOk h2 vs3 → DeduceCutCoreInvW F0 F_cur idx_u h2 vs3 →
-      arenaClauseRefs h2 ar3 = arenaClauseRefs h2 vs2.arena → cref.toNat ∈ arenaClauseRefs h2 ar3 →
+      arenaClauseRefs h2 ar3 = arenaClauseRefs h2 vs2.arena → gu3[23]? = vs2.glue_used[23]? →
+      cref.toNat ∈ arenaClauseRefs h2 ar3 →
       arenaClauseSize ar3 cref.toNat = nsz → arenaClauseGarb ar3 cref.toNat = false →
       ar3[cref.toNat + 3]? = some l0 →
       (∀ l ∈ arenaClauseLits ar3 cref.toNat,
@@ -970,7 +1016,8 @@ private theorem otfs_hdr_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (∀ q, q < cref.toNat ∨ cref.toNat + 3 + old_sz ≤ q → ar3[q]? = vs2.arena[q]?) →
       (∀ k < nsz, ar3[cref.toNat + 3 + k]? = vs.arena[cref.toNat + 3 + origMap[k]?.getD 0]?) →
       (Eq (h2_real.At hp) ⋆ array (t := i32) h2_real.arena ar3 ⋆
-        array (t := i32) h2_real.flags fl3 ⋆ R) m3 →
+        array (t := i32) h2_real.flags fl3 ⋆
+        array (t := i32) h2_real.glue_used gu3 ⋆ R) m3 →
       wp Γ Q X cont m3) :
     wp Γ Q X (otfsHdrShrinkAst hp pArena (cref.setWidth 64 + 3#64) cref
       (BitVec.ofNat 32 old_sz) (BitVec.ofNat 32 nsz) uip cont) m := by
@@ -1043,7 +1090,8 @@ private theorem otfs_hdr_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     by dsimp only [ar_a]; rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
       hinv.hout _ (Or.inr (by omega)), ctx.hvs2_ar, List.getElem?_set_ne (by omega),
       List.getElem?_set_ne (by omega)]
-  let JSt := BitVec 32 × List (BitVec 32) × List (BitVec 32); unfold otfsHdrShrinkAst otfsFlagsAst
+  let JSt := BitVec 32 × List (BitVec 32) × List (BitVec 32) × List (BitVec 32)
+  unfold otfsHdrShrinkAst otfsFlagsAst
   fs
     { try rw [hhdr_eq0] at *; try rw [hhdr_eq0'] at *
       have har_a_eq : ((ar_cur.set (cref.setWidth 64 + 2#64).toNat (BitVec.ofNat 32 nsz)).set
@@ -1052,37 +1100,55 @@ private theorem otfs_hdr_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           show (2#64 : BitVec 64).toNat = 2 from rfl, show (1#64 : BitVec 64).toNat = 1 from rfl,
           Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
       rw [har_a_eq] at *
-      refine wp_join_state (ts := [i32]) (fun p : JSt => (p.1, ())) (fun ⟨hdr_g, fl_g, ar_g⟩ m_g =>
-        fl_g.length = h2_real.max_vars.toNat ∧ ar_g.length = h.arena_cap.toNat ∧
-        (hdr_g &&& phGarb) = (hdr0 &&& phGarb) ∧ (hdr_g &&& phShrk) = (hdr0 &&& phShrk) ∧
-        ar_g[cref.toNat]? = some hdr_g ∧ (∀ q, q ≠ cref.toNat → ar_g[q]? = ar_a[q]?) ∧
-        (Eq (h2_real.At hp) ⋆ array (t := i32) h2_real.arena ar_g ⋆
-          array (t := i32) h2_real.flags fl_g ⋆ R) m_g)
+      refine wp_join_state (ts := [i32]) (fun p : JSt => (p.1, ()))
+        (fun ⟨hdr_g, fl_g, ar_g, gu_g⟩ m_g =>
+          fl_g.length = h2_real.max_vars.toNat ∧ ar_g.length = h.arena_cap.toNat ∧
+          gu_g.length = 64 ∧ gu_g[23]? = vs2.glue_used[23]? ∧
+          (hdr_g &&& phGarb) = (hdr0 &&& phGarb) ∧
+          (hdr_g &&& phShrk) = (hdr0 &&& phShrk) ∧ ar_g[cref.toNat]? = some hdr_g ∧
+          (∀ q, q ≠ cref.toNat → ar_g[q]? = ar_a[q]?) ∧
+          (Eq (h2_real.At hp) ⋆ array (t := i32) h2_real.arena ar_g ⋆
+            array (t := i32) h2_real.flags fl_g ⋆
+            array (t := i32) h2_real.glue_used gu_g ⋆ R) m_g)
         ?_ ?_
-      · intro _ ⟨hdr_g, fl_g, ar_g⟩ m_g ⟨hfl_l, har_g_l, hgb_eq, hsh_eq, har0_eq, har_oth, hm_g⟩
+      · intro _ ⟨hdr_g, fl_g, ar_g, gu_g⟩ m_g
+          ⟨hfl_l, har_g_l, hgu_l, hgu_23, hgb_eq, hsh_eq, har0_eq, har_oth, hm_g⟩
         rw [Blocks.get_here]; exact otfs_shrk_bit_wp (h2 := h2_real) (by omega) rfl
           (h2ac ▸ har_g_l.symm) ctx.hvs2_ar (h2ac ▸ h3o) (by omega) hnsz_lt h4_old hgb_eq hsh_eq
-          har0_eq har_oth har_a_srch har_a_sz har_a_pad hout_ar_a hlast_old hmap_a hm_g cont
+          har0_eq har_oth har_a_srch har_a_sz har_a_pad hout_ar_a hlast_old hmap_a
+          (by framecalc) cont
           fun ar3 m3 har3_l ⟨_, hgb_f, hsh_f, hhdr3, hsrch3, hsz3, hpad3, hs3, hk3, hout3, hmap3⟩
             hm3 =>
             let P := otfs_hdr_post ctx hnsz3 hnsz_lt hinv (h2r_mv ▸ hfl_l) (h2ac ▸ har3_l) hgb_f
               hsh_f hhdr3 hsrch3 hsz3 hpad3 hs3 hk3 hout3 hmap3
-            hcont fl_g ar3 m3 P.1 P.2.1 P.2.2.1 P.2.2.2.1 P.2.2.2.2.1 P.2.2.2.2.2.1 P.2.2.2.2.2.2.1
-              P.2.2.2.2.2.2.2.1 P.2.2.2.2.2.2.2.2 hout3 hmap3 hm3
+            let vs3 := { vs2 with flags := fl_g, arena := ar3, glue_used := gu_g }
+            have hok3 : OtfsLargeOk h2 vs3 :=
+              otfsLargeOk_with P.1 (otfsLargeHdrPres_refl h2) P.1.wlen_le P.1.arena_len_arr
+                P.1.level_len P.1.flags_len P.1.watch_vec_len P.1.watch_stk_len P.1.wsort_len
+                hgu_l
+            hcont fl_g ar3 gu_g m3 hok3 (otfs_cutCore_with_gu gu_g P.2.1)
+              P.2.2.1 hgu_23 P.2.2.2.1 P.2.2.2.2.1 P.2.2.2.2.2.1 P.2.2.2.2.2.2.1
+              P.2.2.2.2.2.2.2.1 P.2.2.2.2.2.2.2.2 hout3 hmap3 (by framecalc)
       · intro Js hJs; by_cases hred : (hdr0 &&& 4194304#32) ≠ 0#32
-        · fsa { exact otfs_glue_tighten_wp (h2 := h2_real) (hdr0 := hdr0) (by omega)
+        · fsa { exact otfs_glue_tighten_wp (hp := hp) (h2 := h2_real) (vs2 := vs2) (hdr0 := hdr0)
+                  (R := array (t := i32) h2_real.glue_used vs2.glue_used ⋆ R) (by omega)
                   (h2ac ▸ har_a_len) (h2ac ▸ by omega) har_a_hdr hnsz3 (by omega) (by framecalc)
                   fun ⟨hdr_g, ar_g⟩ m_g ⟨har_l, hgb, hsh, h0, ho, hm_g⟩ =>
-                  hJs (hdr_g, vs2.flags, ar_g) m_g
-                    ⟨h2r_mv ▸ ctx.hok2.flags_len, h2ac ▸ har_l, hgb, hsh, h0, ho, hm_g⟩ }
+                  hJs (hdr_g, vs2.flags, ar_g, vs2.glue_used) m_g
+                    ⟨h2r_mv ▸ ctx.hok2.flags_len, h2ac ▸ har_l, ctx.hok2.glue_used_len, rfl,
+                      hgb, hsh, h0, ho, by framecalc⟩ }
         · fsa { have hcv_le2r : h2_real.cur_vars.toNat ≤ h2_real.max_vars.toNat := by
                   rw [h2r_cv, h2r_mv]; exact ctx.hok2.cur_vars_le
-                exact otfs_flags_loop_wp (h := h2_real) (hdr0 := hdr0)
-                  (by rw [h2ac]; exact hac) hcv_le2r (by rw [h2ac]; exact har_a_len)
-                  (by rw [h2ac]; exact h3o) hnsz_lt hlits_a (by framecalc)
-                  (by simp_all [ctx.hok2.flags_len]) fun fl3 m' hfl3 hm' =>
-                  hJs (hdr0, fl3, ar_a) m'
-                    ⟨hfl3, har_a_len, rfl, rfl, har_a_hdr, fun _ _ => rfl, hm'⟩ } }
+                have hcv_32 : h2_real.cur_vars.toNat < 2 ^ 32 := by
+                  have := h2mv ▸ hmv; omega
+                exact otfs_flags_loop_wp hMark (h := h2_real) (hdr0 := hdr0)
+                  (by rw [h2ac]; exact hac) hcv_le2r hcv_32 (by rw [h2ac]; exact har_a_len)
+                  (by rw [h2ac]; exact h3o) (by omega) hnsz_lt hlits_a (by framecalc)
+                  (by simp_all [ctx.hok2.flags_len]) ctx.hok2.glue_used_len
+                  fun fl3 gu3 m' hfl3 hgu3 hgu3_23 hm' =>
+                  hJs (hdr0, fl3, ar_a, gu3) m'
+                    ⟨hfl3, har_a_len, hgu3, hgu3_23, rfl, rfl, har_a_hdr,
+                      fun _ _ => rfl, hm'⟩ } }
 
 /-! ## 5. Swap `best_pos`, Watch-Stack Loop 4 & `otfs_cnt++` -/
 
@@ -1235,6 +1301,7 @@ private theorem otfs_cnt_step_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   have hok5 := otfsLargeOk_with (vs' := { vs4 with watch_stk := wstk' }) hok4 hpr5 hok4.wlen_le
     hok4.arena_len_arr hok4.level_len hok4.flags_len hok4.watch_vec_len
     (by rw [show h5.wcap = h4.wcap by cases h4; rfl]; exact hwsl) hok4.wsort_len
+    hok4.glue_used_len
   have hcv5 := otfs_hcv hpr5; have hal5 := otfs_hal hpr5
   have hdm5 : h5.dense_mode = h4.dense_mode := congrArg DeduceStaticHdr.dense_mode hpr5.static
   have hmw5 : SparseWatchesInv F_cur h5 vs4.arena vs4.watch_vec wstk' :=
@@ -1516,6 +1583,7 @@ private theorem otfs_shrink_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {cut idx_u old_sz : Nat} {hp pArena pLevel : BitVec 64}
     {h h2 h2_real : FullHdr} {vs vs2 : ArrVals} {R : Mem 64 → Prop} {m2 : Mem 64}
     {cref l0 uip bl_max l1 : BitVec 32}
+    (hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec)
     (ctx : OtfsTailCtx F0 F_cur cut idx_u old_sz h h2 vs vs2 cref l0 uip)
     (hoom2_eq : h2 = h2_real.set_oom 1#64)
     (hact_ge : 3 ≤ 1 + otfsActCnt vs.level vs.arena cref.toNat old_sz)
@@ -1527,11 +1595,11 @@ private theorem otfs_shrink_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (fun l => l = l0.toNat ∨ l = l1.toNat))
     (har_p : pArena = h2_real.arena) (hlv_p : pLevel = h2_real.level)
     (hm2 : (Eq (h2_real.At hp) ⋆ ArrSet h2_real otfsLargeArrs vs2 ⋆ R) m2)
-    (hPost : ∀ (h5 : FullHdr) (fl3 ar4 wstk5 : List (BitVec 32)) (m5 : Mem 64),
-      let vs5 := { vs2 with flags := fl3, arena := ar4, watch_stk := wstk5 }
+    (hPost : ∀ (h5 : FullHdr) (fl3 ar4 wstk5 gu3 : List (BitVec 32)) (m5 : Mem 64),
+      let vs5 := { vs2 with flags := fl3, arena := ar4, watch_stk := wstk5, glue_used := gu3 }
       OtfsLargeHdrPres h2_real h5 → OtfsLargeOk h5 vs5 → DeduceCutCoreInvW F0 F_cur idx_u h5 vs5 →
       SparseWatchLargePairs0 h5 vs5 →
-      arenaClauseRefs h5 ar4 = arenaClauseRefs h vs.arena →
+      arenaClauseRefs h5 ar4 = arenaClauseRefs h vs.arena → gu3[23]? = vs2.glue_used[23]? →
       (∀ r ∈ arenaClauseRefs h vs.arena, r ≠ cref.toNat →
         arenaClauseGarb ar4 r = arenaClauseGarb vs.arena r) →
       cref.toNat ∈ arenaClauseRefs h5 ar4 →
@@ -1559,8 +1627,9 @@ private theorem otfs_shrink_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (by rw [← ctx.hvs2_lvl]; framecalc) rfl rfl
     _ fun _ nsz bp bl_v ar_cur origMap m3 hinv hnsz_lt _ hbp2 hbp_inv hm3 => by
     have hnsz3 : 3 ≤ nsz := hinv.hact ▸ hact_ge
-    refine otfs_hdr_wp ctx hoom2_eq (m := m3) hnsz3 hnsz_lt hinv (by framecalc) rfl _
-      fun fl3 ar3 m3' hok3 hw3 hrefs3 hcref3 hsz3 hng3 har3_l0 hlits3 _ hout3 hmap3 hm3' => by
+    refine otfs_hdr_wp hMark ctx hoom2_eq (m := m3) hnsz3 hnsz_lt hinv (by framecalc) rfl _
+      fun fl3 ar3 gu3 m3' hok3 hw3 hrefs3 hgu3_23 hcref3 hsz3 hng3 har3_l0 hlits3 _ hout3
+        hmap3 hm3' => by
         have hbp_ge1 : 1 ≤ bp := (hbp2 (by omega)).1
         have hbp_lt : bp < arenaClauseSize ar3 cref.toNat := by rw [hsz3]; exact (hbp2 (by omega)).2
         dsimp only
@@ -1568,7 +1637,7 @@ private theorem otfs_shrink_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           hbp_ge1 hbp_lt (by rw [← h2r_ar]; framecalc) h2r_ar _
           fun ar4 m4 hok4 hw4 hrefs4 hng4 hperm4 har4_3_s har4_bp_s hout4 hm4 => by
             have hcv2 := otfs_hcv ctx.hpr2
-            let vs3 := { vs2 with flags := fl3, arena := ar3 }
+            let vs3 := { vs2 with flags := fl3, arena := ar3, glue_used := gu3 }
             obtain ⟨jb, hjb2, hjb_map, hjb_lv, _, hjb_all⟩ := hbp_inv (by omega)
             have hjb_in : jb ∈ origMap := List.mem_of_getElem? hjb_map
             have hjb_lt : jb < old_sz := hinv.hlt_map jb hjb_in
@@ -1613,7 +1682,8 @@ private theorem otfs_shrink_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 by have hr := (hp.2 pr hmem).2.1; unfold arenaClauseRefs at hr ⊢; rwa [h2r_al],
                 (hp.2 pr hmem).2.2⟩⟩
             have hex4_v4 : SparseWatchLargePairs0Except h2_real { vs3 with arena := ar4 }
-                cref.toNat (fun l => l = l0.toNat ∨ l = l1.toNat) := hex4
+                cref.toNat (fun l => l = l0.toNat ∨ l = l1.toNat) :=
+              fun hdm l hl => hex4 hdm l hl
             obtain ⟨hw4_real, hlp4⟩ :=
               otfs_restore_after_swap_bp hoom2_eq hw4 hex4_v4 har4_3 har4_4
             have hok4_real : OtfsLargeOk h2_real { vs3 with arena := ar4 } := by
@@ -1641,7 +1711,8 @@ private theorem otfs_shrink_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 flags_len := hmv2r ▸ hok4.flags_len
                 watch_vec_len := hmv2r ▸ hok4.watch_vec_len
                 watch_stk_len := hwc2r ▸ hok4.watch_stk_len
-                wsort_len := hmv2r ▸ hok4.wsort_len }
+                wsort_len := hmv2r ▸ hok4.wsort_len
+                glue_used_len := hok4.glue_used_len }
             have hcref4_real : cref.toNat ∈ arenaClauseRefs h2_real ar4 := by
               have hr := hrefs4 ▸ hcref3; unfold arenaClauseRefs at hr ⊢; rwa [h2r_al]
             have hl1_bd : (ar4[cref.toNat + 4]?.getD 0#32).toNat < 2 * h2_real.cur_vars.toNat := by
@@ -1656,7 +1727,8 @@ private theorem otfs_shrink_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               (by rw [arrSet_unpack_otfsLarge, ctx.hvs2_lvl, h2r_ar, h2r_lv]
                   dsimp only [vs3]; framecalc) rfl
               fun h5 wstk5 m5 hpr5 hok5 hw5 hlp5 hm5 => by
-                let vs5 := { vs2 with flags := fl3, arena := ar4, watch_stk := wstk5 }
+                let vs5 := { vs2 with flags := fl3, arena := ar4, watch_stk := wstk5,
+                                      glue_used := gu3 }
                 have hrefs5 : arenaClauseRefs h5 ar4 = arenaClauseRefs h vs.arena := by
                   have ha5 := otfs_hal hpr5
                   exact (show arenaClauseRefs h5 ar4 = arenaClauseRefs h2 ar4 by
@@ -1683,10 +1755,10 @@ private theorem otfs_shrink_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       List.getElem?_set_ne (by omega)])
                 have hok5' := otfsLargeOk_with (vs' := vs5) hok5 (otfsLargeHdrPres_refl h5)
                   hok5.wlen_le hok5.arena_len_arr hok5.level_len hok5.flags_len hok5.watch_vec_len
-                  hok5.watch_stk_len hok5.wsort_len
+                  hok5.watch_stk_len hok5.wsort_len hok5.glue_used_len
                 rw [arrSet_unpack_otfsLarge] at hm5
-                exact hPost h5 fl3 ar4 wstk5 m5 hpr5 hok5' hw5 hlp5 hrefs5 hng_oth hcref5 hng4 hsub4
-                  (by rw [arrSet_unpack_otfsLarge]; framecalc)
+                exact hPost h5 fl3 ar4 wstk5 gu3 m5 hpr5 hok5' hw5 hlp5 hrefs5 hgu3_23
+                  hng_oth hcref5 hng4 hsub4 (by rw [arrSet_unpack_otfsLarge]; framecalc)
 private theorem otfs_cref_mask_30 {cref : BitVec 32} (hlt30 : cref.toNat < 2 ^ 30) :
     (cref &&& 0xC0000000#32) = 0#32 := by
   ext i hi; simp only [BitVec.getElem_and, BitVec.getElem_zero]
@@ -1770,7 +1842,8 @@ private theorem otfs_oom_fail_witness {F0 : CNF Nat} {F_cur : List (List Nat)}
 public theorem kissat_large_on_the_fly_strengthen_wp (Γ : Env)
     (hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec)
     (hUnw : Γ.Has "kissat_unwatch_large" unwatchLargeSpec)
-    (hPush : Γ.Has "kissat_push_watch" pushWatchSpec) :
+    (hPush : Γ.Has "kissat_push_watch" pushWatchSpec)
+    (hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec) :
     ∀ a m Q X, largeOtfsSpec a m Q X → Func.wp Γ kissat_large_on_the_fly_strengthen_body a m Q X
     := by
   rintro ⟨hp, cref, uip, ⟨⟩⟩ m Q X ⟨F0, F_cur, cut, idx_u, h, vs, R, hok, hw, hlp, hcref, hng,
@@ -1778,7 +1851,7 @@ public theorem kissat_large_on_the_fly_strengthen_wp (Γ : Env)
   have hiu_te := Nat.lt_of_lt_of_le hiu_cut hw.cut_le
   let hPost_h : OtfsPostH F0 F_cur idx_u hp h vs R cref Q :=
     fun ok h' fl' ar' wv' ws' wso' m' h1 h2 h3 hlp' h4 hng_oth h5 hm' =>
-      hPost ok h' fl' ar' wv' ws' wso' m' h1 h2 h3 h4 (hlp' hlp) hng_oth h5 hm'
+      hPost ok h' fl' ar' wv' ws' wso' vs.glue_used m' h1 h2 h3 h4 rfl (hlp' hlp) hng_oth h5 hm'
   have hret_false_id := otfs_ret_false_id hok hw hiu_cut hm hPost_h
   let old_sz := arenaClauseSize vs.arena cref.toNat
   obtain ⟨h3o, hlits_all⟩ := otfs_lits_all_ok hok hw hcref hng
@@ -2174,18 +2247,20 @@ public theorem kissat_large_on_the_fly_strengthen_wp (Γ : Env)
                                       hlu_eq, hent_orig, h3o, h4_old, huip_lt,
                                       fun j hj => (hlits_all j hj).1⟩
                                     dsimp only []
-                                    refine otfs_shrink_tail_wp ctx hoom2_eq hact_ge hs01 hl0_bd.1
-                                      hl1_lt hmax_inv hex2 har2_ptr.symm hlvl2_ptr.symm hm2'
-                                      fun h5 fl3 ar4 wstk5 m5 hpr5 hok5 hw5 hlp5 hrefs5 hng_oth
-                                        hcref5 hng5 hsub4 hm5 => by
+                                    refine otfs_shrink_tail_wp hMark ctx hoom2_eq hact_ge hs01
+                                      hl0_bd.1 hl1_lt hmax_inv hex2 har2_ptr.symm hlvl2_ptr.symm
+                                      hm2'
+                                      fun h5 fl3 ar4 wstk5 gu3 m5 hpr5 hok5 hw5 hlp5 hrefs5 hgu5_23
+                                        hng_oth hcref5 hng5 hsub4 hm5 => by
                                         have hpr_fin := otfsLargeHdrPres_trans hpr2_real hpr5
                                         let vs5 : ArrVals := { vs2 with
-                                          flags := fl3, arena := ar4, watch_stk := wstk5 }
+                                          flags := fl3, arena := ar4, watch_stk := wstk5,
+                                          glue_used := gu3 }
                                         have hfin := otfs_large_fin (vs' := vs5) hok hw hcref hng
                                           hiu_cut hiu_te ht_u hr_u rfl rfl rfl (congrArg
                                           DeduceStaticHdr.cur_level hpr_fin.static) hsub4
-                                        exact hPost true h5 fl3 ar4 wv2' wstk5 wso2 m5 hpr_fin
-                                          hok5 hw5 hrefs5 hlp5 hng_oth
+                                        exact hPost true h5 fl3 ar4 wv2' wstk5 wso2 gu3 m5 hpr_fin
+                                          hok5 hw5 hrefs5 hgu5_23 hlp5 hng_oth
                                           (fun _ => ⟨hcref5, hng5, hfin⟩) hm5 }
                               · have hokf : ok_p = false := Bool.eq_false_iff.mpr hokp; subst hokf
                                 have hpr_oom := otfsLargeHdr_set_oom h_p 1#64

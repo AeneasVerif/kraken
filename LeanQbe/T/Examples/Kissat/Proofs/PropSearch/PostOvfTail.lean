@@ -1091,7 +1091,8 @@ private theorem flushDelayedTailExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} 
 /-- Postcondition packaged by `postOvfTailExpr_wp` on exiting `J1`. -/
 public structure PostOvfTailExit (F_cur : List (List Nat)) (ctx_hp : BitVec 64)
     (hMem h : FullHdr) (vs : ArrVals) (confl wp' cf' : BitVec 64)
-    (hMem' h' : FullHdr) (vs' : ArrVals) (R : Mem 64 → Prop) (m' : Mem 64) : Prop where
+    (hMem' h' : FullHdr) (vs' : ArrVals) (noLargeIn : Prop)
+    (R : Mem 64 → Prop) (m' : Mem 64) : Prop where
   hMem'_eq : ∃ wl wu, hMem' = (hMem.set_wlen wl).set_wusable wu ∧ h' = flushHdr h wl wu
   wp_eq : wp' = h'.watch_stk
   cf_cases : cf' = confl ∨ cf' = 2#64
@@ -1107,12 +1108,13 @@ public structure PostOvfTailExit (F_cur : List (List Nat)) (ctx_hp : BitVec 64)
     arenaWatchLargePairsOk (arenaClauseRefs vs'.arena h'.arena_len.toNat) vs'.arena
       (if cf' = 2#64 then 1#64 else 0#64) h'.cur_vars.toNat l
       (arenaWatchLargePairs vs'.watch_stk (watchOff vs'.watch_vec l) (watchSize vs'.watch_vec l))
+  no_large : noLargeIn → PropNoLarge h' vs'
   mem : (Eq (hMem'.At ctx_hp) ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m'
 
 private theorem postOvfTailExit_of_flush {F_cur : List (List Nat)} {ctx_hp : BitVec 64}
     {hMem h h1 h' : FullHdr} {vs vs1 : ArrVals} {confl wp' cf' wu1 : BitVec 64}
     {ws1 wv1 wvec' wstk' wsort' : List (BitVec 32)} {notLit32 : BitVec 32} {dlen : Nat}
-    {R : Mem 64 → Prop} {m' : Mem 64}
+    {noLargeIn : Prop} {R : Mem 64 → Prop} {m' : Mem 64}
     (hnot : notLit32.toNat < 2 * h.cur_vars.toNat)
     (hh1 : h1 = h.set_wusable wu1)
     (hvs1_unown : ∀ a, a ∉ delayedFlushArrs → vs1.get a = vs.get a)
@@ -1138,11 +1140,12 @@ private theorem postOvfTailExit_of_flush {F_cur : List (List Nat)} {ctx_hp : Bit
       FlushWatchesPost F_cur h1 h' vs1 (flushVals vs1 wvec' wstk' wsort') 0 dlen notLit32.toNat)
     (hzero : dlen = 0 →
       h' = h1 ∧ flushVals vs1 wvec' wstk' wsort' = vs1 ∧ cf' = confl)
+    (hnl_out : noLargeIn → PropNoLarge h' (flushVals vs1 wvec' wstk' wsort'))
     (hm' : (Eq ((((hMem.set_wusable wu1).set_wlen h'.wlen).set_wusable h'.wusable).At ctx_hp) ⋆
       ArrSet h' propSearchArrs (flushVals vs1 wvec' wstk' wsort') ⋆ R) m') :
     PostOvfTailExit F_cur ctx_hp hMem h vs confl wp' cf'
       ((hMem.set_wlen h'.wlen).set_wusable h'.wusable) h'
-      (flushVals vs1 wvec' wstk' wsort') R m' := by
+      (flushVals vs1 wvec' wstk' wsort') noLargeIn R m' := by
   let vs' := flushVals vs1 wvec' wstk' wsort'
   have hcv1 : h1.cur_vars = h.cur_vars := by rw [hh1]; exact fullHdr_cur_vars_set_wusable h wu1
   have hal1 : h1.arena_len = h.arena_len := by rw [hh1]; exact fullHdr_arena_len_set_wusable h wu1
@@ -1245,6 +1248,7 @@ private theorem postOvfTailExit_of_flush {F_cur : List (List Nat)} {ctx_hp : Bit
       delayed_eq := hvs'_del
       watches := hw'
       large_pairs := hpairs_fin
+      no_large := hnl_out
       mem := hm' }
 
 /-- Full FrameCalc WP soundness theorem for `postOvfTailExpr`. -/
@@ -1252,7 +1256,7 @@ public theorem postOvfTailExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
     {F_cur : List (List Nat)}
     {ctx : PropStaticCtx} {hSlice hMem h : FullHdr} {vs : ArrVals}
     {wstkPtr nl64 off p q ed di confl : BitVec 64} {notLit32 : BitVec 32}
-    {dlen : Nat} {R : Mem 64 → Prop}
+    {dlen : Nat} {noLargeIn : Prop} {R : Mem 64 → Prop}
     {kExit : BitVec 64 → BitVec 64 → Expr Val Cont [i64]}
     (hFlushSlow : Γ.Has "kissat_flush_delayed_slow" flushDelayedSlowSpec)
     (hm_ctx : ctx.wvecPtr = h.watch_vec) (hctx_del : ctx.delPtr = h.delayed)
@@ -1278,9 +1282,10 @@ public theorem postOvfTailExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
       notLit32.toNat)
     (hdp : DelayedWatchesPairsOk h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_vec
       vs.watch_stk vs.delayed 0 dlen notLit32.toNat)
+    (hnl_in : noLargeIn → InnerNoLarge h vs notLit32.toNat off.toNat q.toNat p.toNat ed.toNat di)
     (hm : (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m)
     (hk : ∀ wp' cf' hMem' h' vs' m',
-      PostOvfTailExit F_cur ctx.hp hMem h vs confl wp' cf' hMem' h' vs' R m' →
+      PostOvfTailExit F_cur ctx.hp hMem h vs confl wp' cf' hMem' h' vs' noLargeIn R m' →
       wp Γ Q X (kExit wp' cf') m') :
     wp Γ Q X (postOvfTailExpr ctx wstkPtr nl64 off p q ed di confl kExit) m := by
   unfold postOvfTailExpr
@@ -1358,7 +1363,8 @@ public theorem postOvfTailExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
     hwstk.trans (congrArg FullHdrCfg.watch_stk hc_h1)
   let TailSt := BitVec 64 × BitVec 64 × FullHdr × FullHdr × ArrVals
   let TailInv : TailSt → Mem 64 → Prop := fun (wp', cf', hMem', h', vs') m' =>
-    PostOvfTailExit F_cur ctx.hp hMem h vs confl wp' cf' hMem' h' vs' R m'
+    PostOvfTailExit F_cur ctx.hp hMem h vs confl wp' cf' hMem' h' vs' noLargeIn R m'
+  have hself_pairs1 := compactSlice_self_large_pairs hsw hnot hwvec_bd hsz32 hpre1 hmid1
   refine wp_join_state (ts := [i64, i64]) (α := TailSt)
     (fun (wp', cf', _, _, _) => (wp', cf', ())) TailInv ?_ ?_
   · intro J4 ⟨wp', cf', hMem', h', vs'⟩ m' hexit
@@ -1370,6 +1376,21 @@ public theorem postOvfTailExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
       hb1 hl1 (by rw [hcv1]; dsimp only [h1]; rw [fullHdr_wlen_set_wusable]; exact hlay1)
       hdi hdlen_cap (by rw [hcv1, hal1]; exact hdok) hm1 ?_
     intro wp' cf' h' wvec' wstk' wsort' m' hwp' heqh' hcf' hpos hzero hm'
+    have hnl_out : noLargeIn → PropNoLarge h' (flushVals vs1 wvec' wstk' wsort') := by
+      intro hnl_hyp
+      obtain ⟨hq_nl, hp_nl, hoth_nl, hdi_nl⟩ := hnl_in hnl_hyp
+      have hdlen0 : dlen = 0 := by simp only [hdi_nl, BitVec.toNat_zero] at hdi; omega
+      obtain ⟨rfl, hvs_e, _⟩ := hzero hdlen0
+      rw [hvs_e]
+      intro l hl
+      rw [hcv1] at hl
+      by_cases hln : l = notLit32.toNat
+      · subst hln
+        dsimp only [vs1, ArrVals.set, ArrVals.get]
+        rw [hself_pairs1, hq_nl, hp_nl, List.append_nil]
+      · dsimp only [vs1, ArrVals.set, ArrVals.get]
+        rw [hoth_pairs1 l hl hln]
+        exact hoth_nl l hl hln
     exact hJ4 ⟨wp', cf', (hMem.set_wlen h'.wlen).set_wusable h'.wusable, h',
       flushVals vs1 wvec' wstk' wsort'⟩ m'
       (postOvfTailExit_of_flush hnot rfl
@@ -1377,6 +1398,6 @@ public theorem postOvfTailExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
           dsimp only [vs1]
           cases a <;> first | exact False.elim (ha (by decide)) | rfl)
         (arrVals_set_stk_vec_arena vs ws1 wv1) rfl rfl rfl hb1 hl1 hw1 hlp_not1 hoth_pairs1
-        hother hdp1 hwp' heqh' hcf' hpos hzero hm')
+        hother hdp1 hwp' heqh' hcf' hpos hzero hnl_out hm')
 
 end LeanQbe.T.Examples.Kissat.Proofs.PropSearch

@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.HdrRecord
+public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
@@ -111,8 +112,10 @@ open LeanQbe.T.Examples.Kissat.Spec
       (((h.set_rel_trigger 1#64).set_rel_wait res.2.2).set_rel_u res.1).set_rel_v res.2.1
 
 /-- Exact `u64` result returned by `kissat_elim_delta_ticks(h, initial)`. -/
-@[expose] noncomputable def elimDeltaTicksVal (h : FullHdr) (initial : Bool) : BitVec 64 :=
-  let raw := if h.fwd_str_cnt < h.search_ticks then h.search_ticks - h.fwd_str_cnt else 0#64
+@[expose] noncomputable def elimDeltaTicksVal (h : FullHdr) (ext : List (BitVec 64))
+    (initial : Bool) : BitVec 64 :=
+  let last_e := if ext[0]? = some m6Magic then ext[28]?.getD 0#64 else 0#64
+  let raw := if last_e < h.search_ticks then h.search_ticks - last_e else 0#64
   let dticks := if initial then (h.cur_vars + h.num_irred + h.num_binary) * 12#64 else raw
   if 10000000#64 < dticks then dticks else 10000000#64
 

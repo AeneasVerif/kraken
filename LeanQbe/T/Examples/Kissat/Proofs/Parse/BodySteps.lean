@@ -538,26 +538,33 @@ public theorem pb_prop_step_common {strict : Bool} {hp cnf_ptr : BitVec 64}
       if h.d.mv.toNat < h.extend_cap.toNat then h_pre.extend_len.toNat else h.d.mv.toNat)
     (hdcur_pre : h_pre.d.cur = cnf_ptr + BitVec.ofNat 64 j')
     (hm6' : M6Geom hp ext')
-    {unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom_bv' te' prop' st' : BitVec 64}
+    {unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom_bv' te' prop' st'
+      qsi' qss' qf' ql' hl' : BitVec 64}
     {vals' phases' : List (BitVec 8)}
-    {flags' lvl' rsns' trl' tp' wvec' arena' wstk' wsort' delayed' : List (BitVec 32)}
+    {flags' lvl' rsns' trl' tp' wvec' arena' wstk' wsort' delayed'
+      qp' qn' qs' hp' ps' gu' : List (BitVec 32)}
+    {sc' : List (BitVec 64)}
     (hb_pr : ParseHdrBounds
-      (propSearchHdr h_pre unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom_bv' te' prop' st'))
+      (propSearchHdr h_pre unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom_bv' te' prop' st'
+        qsi' qss' qf' ql' hl'))
     (hl_pr : ArrLensOk
-      (propSearchHdr h_pre unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom_bv' te' prop' st')
+      (propSearchHdr h_pre unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom_bv' te' prop' st'
+        qsi' qss' qf' ql' hl')
       parseArrs
       (propSearchVs vs_post vals' phases' flags' lvl' rsns'
-        trl' tp' wvec' arena' wstk' wsort' delayed'))
+        trl' tp' wvec' arena' wstk' wsort' delayed' qp' qn' qs' hp' ps' gu' sc'))
     (hcw_pr : CoreWitnessInv
       (CNF.relabel (tumblePi (parseBodyTum h) vs_post.frame_dec) (shiftDownCnf (accCnf.add cl)))
       F_cur'
-      (propSearchHdr h_pre unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom_bv' te' prop' st')
+      (propSearchHdr h_pre unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom_bv' te' prop' st'
+        qsi' qss' qf' ql' hl')
       (propSearchVs vs_post vals' phases' flags' lvl' rsns'
-        trl' tp' wvec' arena' wstk' wsort' delayed'))
+        trl' tp' wvec' arena' wstk' wsort' delayed' qp' qn' qs' hp' ps' gu' sc'))
     (hwat_pr : DenseWatchLargeOk
-      (propSearchHdr h_pre unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom_bv' te' prop' st')
+      (propSearchHdr h_pre unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom_bv' te' prop' st'
+        qsi' qss' qf' ql' hl')
       (propSearchVs vs_post vals' phases' flags' lvl' rsns'
-        trl' tp' wvec' arena' wstk' wsort' delayed'))
+        trl' tp' wvec' arena' wstk' wsort' delayed' qp' qn' qs' hp' ps' gu' sc'))
     (hperm : ArenaPermEq h_pre.arena_len.toNat vs_post.arena arena')
     (hsp_pre : ParseSparseInvW
       (CNF.relabel (tumblePi (parseBodyTum h) vs_post.frame_dec) (shiftDownCnf (accCnf.add cl)))
@@ -577,9 +584,10 @@ public theorem pb_prop_step_common {strict : Bool} {hp cnf_ptr : BitVec 64}
         (shiftDownCnf (accCnf.add cl))).Unsat) :
     let h_pr :=
       propSearchHdr h_pre unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom_bv' te' prop' st'
-    let h_f := (h_pr.set_fuel h_pre.fuel).set_search_ticks h_pre.search_ticks
+        qsi' qss' qf' ql' hl'
+    let h_f := h_pr.set_fuel h_pre.fuel
     let vs_pr := propSearchVs vs_post vals' phases' flags'
-      lvl' rsns' trl' tp' wvec' arena' wstk' wsort' delayed'
+      lvl' rsns' trl' tp' wvec' arena' wstk' wsort' delayed' qp' qn' qs' hp' ps' gu' sc'
     ParseBodyLoopInv strict hp cnf_ptr cnfBytes origI0 h_init vs_init unsat' oom_b' true (i + 1#64)
       h_f ext' vs_pr := by
   intro h_pr h_f vs_pr
@@ -600,13 +608,13 @@ public theorem pb_prop_step_common {strict : Bool} {hp cnf_ptr : BitVec 64}
     exact h1
   have hpos' : CnfVarsPos (accCnf.add cl) := cnfVarsPos_add (st.vars_pos rfl rfl) hcl_pos
   have hsp_pr := parseSparseInvW_of_propSearch hsp_pre hcw_pr hwat_pr hperm
-  have hsp_f := parseSparseInvW_set_fuel_ticks hsp_pr h_pre.fuel h_pre.search_ticks
+  have hsp_f := parseSparseInvW_set_fuel hsp_pr h_pre.fuel
   have hfd_eq : vs_pr.frame_dec = vs_post.frame_dec := rfl
   have hcfg_f : h_init.CfgEq h_f := st.cfg.trans hpres.cfg
   refine ⟨accCnf.add cl, F_cur', j', origVals,
     { m6 := hm6'
       cfg := hcfg_f
-      bounds := parseHdrBounds_to_soft _ (parseHdrBounds_set_fuel_ticks hb_pr _ _)
+      bounds := parseHdrBounds_to_soft _ (parseHdrBounds_set_fuel hb_pr _)
       lens := arrLensOk_congr_hdr (h := h_pr) (h' := h_f) rfl hl_pr
       fuel := by change h_pre.fuel = h_init.fuel; exact hpres.fuel.trans st.fuel
       probing := hpres.probing.trans st.probing

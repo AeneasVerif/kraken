@@ -257,6 +257,24 @@ public theorem reorderHdrPres_wlen {h h' : FullHdr} (hp : ReorderHdrPres h h') :
     h'.wlen = h.wlen := by
   rcases hp with ⟨_, _, _, _, _, _, rfl⟩; rfl
 
+public theorem reorderHdrPres_wsort {h h' : FullHdr} (hp : ReorderHdrPres h h') :
+    h'.wsort = h.wsort := by
+  rcases hp with ⟨_, _, _, _, _, _, rfl⟩; cases h; rfl
+
+public theorem reorderHdrPres_cur_vars_lt {h h' : FullHdr} (hp : ReorderHdrPres h h')
+    (hlt : h.cur_vars.toNat < 2 ^ 29) : h'.cur_vars.toNat < 2 ^ 29 := by
+  rw [reorderHdrPres_cur_vars hp]; exact hlt
+
+public theorem reorderOk_of_hdrPres {h h' : FullHdr} {vs : ArrVals}
+    (hp : ReorderHdrPres h h') (hok : ReorderOk h vs) : ReorderOk h' vs := by
+  rcases hp with ⟨sc, qf, ql, qsi, qcs, qss, rfl⟩
+  cases h
+  exact ⟨hok.cur_vars_lt, hok.arena_len_lt, hok.wlen_lt, hok.vals_len, hok.vals_lt,
+    hok.flags_len, ⟨hok.arena_ok.len_le, hok.arena_ok.cap, hok.arena_ok.cap_lt⟩,
+    hok.wvec_len, hok.wstk_len, hok.wsort_len, hok.q_prev_len,
+    hok.q_next_len, hok.q_stamp_len, hok.tmk_even, hok.tmk_len, hok.trc_even, hok.trc_len,
+    hok.score_len, hok.heap_len, hok.pos_len⟩
+
 public theorem reorderArrsPres_refl (vs : ArrVals) : ReorderArrsPres vs vs :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 

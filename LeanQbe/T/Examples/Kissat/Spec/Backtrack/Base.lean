@@ -185,9 +185,11 @@ structure BacktrackTrailInv (h : FullHdr) (vals : List (BitVec 8))
     (lvl[l / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat
   trail_pos_inv : ∀ i < h.trail_end.toNat,
     (tpos[(trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = i
-  frame_trail_lt : ∀ k ≤ h.cur_level.toNat, (ftrl[k]?.getD 0#32).toNat ≤ h.trail_end.toNat
+  frame_trail_lt : ∀ k ≤ h.cur_level.toNat,
+    (if k = 0 then 0 else (ftrl[k]?.getD 0#32).toNat) ≤ h.trail_end.toNat
   frame_trail_mono : ∀ k1 k2, k1 ≤ k2 → k2 ≤ h.cur_level.toNat →
-    (ftrl[k1]?.getD 0#32).toNat ≤ (ftrl[k2]?.getD 0#32).toNat
+    (if k1 = 0 then 0 else (ftrl[k1]?.getD 0#32).toNat) ≤
+    (if k2 = 0 then 0 else (ftrl[k2]?.getD 0#32).toNat)
   frame_trail_before_lt : ∀ k, 1 ≤ k → k ≤ h.cur_level.toNat →
     ∀ i < (ftrl[k]?.getD 0#32).toNat,
     (lvl[(trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat < k

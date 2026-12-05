@@ -207,15 +207,17 @@ public theorem arrSet_unpack_otfsSubsume (h : FullHdr) (vs : ArrVals) :
 public theorem arrSet_unpack_otfsBin (h : FullHdr) (vs : ArrVals) :
     ArrSet h otfsBinArrs vs =
       (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.level vs.level ⋆
-       array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.watch_stk vs.watch_stk ⋆
-       array (t := i32) h.wsort vs.wsort) := by
+       array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
+       array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.wsort vs.wsort ⋆
+       array (t := i32) h.glue_used vs.glue_used) := by
   simp only [otfsBinArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
 
 public theorem arrSet_unpack_otfsLarge (h : FullHdr) (vs : ArrVals) :
     ArrSet h otfsLargeArrs vs =
       (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.level vs.level ⋆
        array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
-       array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.wsort vs.wsort) := by
+       array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.wsort vs.wsort ⋆
+       array (t := i32) h.glue_used vs.glue_used) := by
   simp only [otfsLargeArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
 
 public theorem arrSet_unpack_analyzeRsn (h : FullHdr) (vs : ArrVals) :
@@ -720,24 +722,30 @@ private theorem deduceReasonInv_with_hdr {F_cur : List (List Nat)} {h h' : FullH
           if (rsn &&& pwBinFlag) ≠ 0#32 then
             let ot := (rsn &&& pwLitMask).toNat
             ot < 2 * h.cur_vars.toNat ∧ (cnfOfClauses F_cur).EntailsClause (cnfClause [p, ot]) ∧
-            ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
-              (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
+            ((vs.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs.values[ot]?.getD 0#8 = 0xFF#8 ∨
+              ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
+                (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat)
           else
             rsn.toNat ∈ arenaClauseRefs h vs.arena ∧ arenaClauseGarb vs.arena rsn.toNat = false ∧
             ∀ q ∈ arenaClauseLits vs.arena rsn.toNat,
-              q = p ∨ ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
+              q = p ∨
+              (vs.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs.values[q]?.getD 0#8 = 0xFF#8 ∨
+              ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
                 (vs.level[q / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat) :
     let p := (vs.trail[idx]?.getD 0#32).toNat
     let rsn := vs.reason[p / 2]?.getD 0xFFFFFFFF#32
     if (rsn &&& pwBinFlag) ≠ 0#32 then
       let ot := (rsn &&& pwLitMask).toNat
       ot < 2 * h'.cur_vars.toNat ∧ (cnfOfClauses F_cur).EntailsClause (cnfClause [p, ot]) ∧
-      ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
-        (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
+      ((vs.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs.values[ot]?.getD 0#8 = 0xFF#8 ∨
+        ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
+          (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat)
     else
       rsn.toNat ∈ arenaClauseRefs h' vs.arena ∧ arenaClauseGarb vs.arena rsn.toNat = false ∧
       ∀ q ∈ arenaClauseLits vs.arena rsn.toNat,
-        q = p ∨ ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
+        q = p ∨
+        (vs.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs.values[q]?.getD 0#8 = 0xFF#8 ∨
+        ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
           (vs.level[q / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat := by
   dsimp only at hr ⊢
   split at hr <;> split
@@ -796,18 +804,21 @@ public theorem deduceCutCoreInvW_with_hdr {F0 : CNF Nat} {F_cur : List (List Nat
       trail_vars_nodup := fun i j hi hj => by
         rw [hte] at hi hj; exact hw.trail_vars_nodup i j hi hj
       vals_domain := fun l hl => by rw [hcv] at hl; exact hw.vals_domain l hl
-      vals_true_iff := fun l hl => by
-        rw [hcv] at hl; rw [hte]; exact hw.vals_true_iff l hl
-      vals_false_iff := fun l hl => by
-        rw [hcv] at hl; rw [hte]; exact hw.vals_false_iff l hl
-      lvl_le := fun i hi => by rw [hte] at hi; rw [hcl]; exact hw.lvl_le i hi
+      vals_neg_iff := fun l hl => by rw [hcv] at hl; exact hw.vals_neg_iff l hl
+      trail_vals_true := fun i hi => by rw [hte] at hi; exact hw.trail_vals_true i hi
+      vals_pos_on_trail := fun l hl hpos hpl => by
+        rw [hcv] at hl; rw [hte]; exact hw.vals_pos_on_trail l hl hpos hpl
+      vals_lvl_le := fun l hl hv => by
+        rw [hcv] at hl; rw [hcl]; exact hw.vals_lvl_le l hl hv
       dec_earliest := fun i j hi hj => by
         rw [hte] at hi hj; exact hw.dec_earliest i j hi hj
       levels_inhabited := fun L h1 hle => by
         rw [hcl] at hle; rw [hte]; exact hw.levels_inhabited L h1 hle
-      level0_sound := fun i hi => by rw [hte] at hi; exact hw.level0_sound i hi
+      vals_level0_sound := fun l hl h0 hl0 => by
+        rw [hcv] at hl; exact hw.vals_level0_sound l hl h0 hl0
       trail_pos_inv := fun i hi => by rw [hte] at hi; exact hw.trail_pos_inv i hi
-      level0_rsn_none := fun idx hi => by rw [hte] at hi; exact hw.level0_rsn_none idx hi
+      vals_level0_rsn_none := fun l hl h0 hl0 => by
+        rw [hcv] at hl; exact hw.vals_level0_rsn_none l hl h0 hl0
       frame_trail_lt := fun L hL => by
         rw [hcl] at hL; rw [hte]; exact hw.frame_trail_lt L hL
       frame_trail_mono := fun L1 L2 h12 hL2 => by

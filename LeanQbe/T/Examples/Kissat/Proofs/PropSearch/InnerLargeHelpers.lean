@@ -82,6 +82,7 @@ public structure PropOvfExit (mode : PropSearchMode) (F0 : CNF Nat) (F_cur : Lis
   cref_not_other_wlp : cref.toNat ∉
     (arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec repl.toNat)
       (watchSize vs.watch_vec repl.toNat)).map (·.2.toNat)
+  no_large_absurd : PropNoLarge hSlice vs0 → False
   mem : (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m
 
 public theorem arenaPermEq_trans {al : Nat} {a0 a1 a2 : List (BitVec 32)}
@@ -178,10 +179,10 @@ public theorem large_false_lvl_le {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hw : CoreWitnessInv F0 F_cur h vs) (hlt : l < 2 * h.cur_vars.toNat)
     (hf : vs.values[l]?.getD 0#8 = 0xFF#8) :
     (vs.level[l / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat := by
-  obtain ⟨k, hk, htrl⟩ := (hw.vals_false_iff l hlt).mp hf
-  have hle := hw.lvl_le k hk
+  have ht := (hw.vals_neg_iff l hlt).mp hf
   have hdiv : (l ^^^ 1) / 2 = l / 2 := nat_xor1_div2 l
-  simpa [htrl, hdiv] using hle
+  have hle := hw.vals_lvl_le (l ^^^ 1) (by omega) ht
+  simpa [hdiv] using hle
 
 public theorem large_clause_falsified {vs : ArrVals} {cref : Nat}
     {l0 l1 not_lit other : BitVec 32}
@@ -465,6 +466,9 @@ public theorem propInnerInv_set_srch {mode : PropSearchMode} {F0 : CNF Nat}
       trail_ext := ⟨inv.trail_ext.trail_end_ge, inv.trail_ext.trail_pres,
         inv.trail_ext.values_pres, inv.trail_ext.level_pres, inv.trail_ext.trail_pos_pres⟩
       rsns_pres := inv.rsns_pres
+      vals_lvl_pres := inv.vals_lvl_pres
+      no_large := fun hnol =>
+        False.elim (innerNoLarge_large_absurd (inv.no_large hnol) hp_lt2 hp0 hfl)
       split_w := hsw_ar
       split_pairs := hsp_ar
       other_wlp := hwlp'
@@ -506,7 +510,8 @@ public theorem propInnerInv_repl_del {mode : PropSearchMode} {F0 : CNF Nat}
     (hcr_not_rem : cref.toNat ∉
       (arenaWatchLargePairs vs.watch_stk st.p.toNat (end_v - st.p.toNat)).map (·.2.toNat))
     (hcr_not_del : ∀ j < st.di.toNat / 3,
-      (vs.delayed[3 * j + 2]?.getD 0#32).toNat ≠ cref.toNat) :
+      (vs.delayed[3 * j + 2]?.getD 0#32).toNat ≠ cref.toNat)
+    (hnol_abs : PropNoLarge hSlice vs0 → False) :
     let ar' := ((vs.arena.set (cref.toNat + 3) other).set (cref.toNat + 4) repl).set
       (cref.toNat + 3 + ri) notLit32
     let del' := ((vs.delayed.set st.di.toNat repl).set (st.di.toNat + 1) other).set
@@ -636,9 +641,10 @@ public theorem propInnerInv_repl_del {mode : PropSearchMode} {F0 : CNF Nat}
     rw [heq]
     exact ⟨hnw_ar0.ext_sound, hnw_ar0.inconsistent_sound, hnw_ar0.arena, hnw_ar0.watches,
       hnw_ar0.cur_level_le, hnw_ar0.trail_lits_lt, hnw_ar0.trail_vars_nodup, hnw_ar0.vals_domain,
-      hnw_ar0.vals_true_iff, hnw_ar0.vals_false_iff, hnw_ar0.lvl_le, hnw_ar0.dec_earliest,
-      hnw_ar0.levels_inhabited, hnw_ar0.level0_sound, hnw_ar0.trail_pos_inv,
-      hnw_ar0.level0_rsn_none, hnw_ar0.frame_trail_lt, hnw_ar0.frame_trail_mono,
+      hnw_ar0.vals_neg_iff, hnw_ar0.trail_vals_true, hnw_ar0.vals_pos_on_trail,
+      hnw_ar0.vals_lvl_le, hnw_ar0.dec_earliest,
+      hnw_ar0.levels_inhabited, hnw_ar0.vals_level0_sound, hnw_ar0.trail_pos_inv,
+      hnw_ar0.vals_level0_rsn_none, hnw_ar0.frame_trail_lt, hnw_ar0.frame_trail_mono,
       hnw_ar0.frame_trail_before_lt, hnw_ar0.reason_inv, hnw_ar0.reason_lit_mem, hnw_ar0.srch_ok⟩
   have hdel_nr' : ∀ j < st'.di.toNat / 3,
       (vs'.delayed[3 * j + 2]?.getD 0#32).toNat ∉
@@ -699,6 +705,8 @@ public theorem propInnerInv_repl_del {mode : PropSearchMode} {F0 : CNF Nat}
     trail_ext := ⟨inv.trail_ext.trail_end_ge, inv.trail_ext.trail_pres,
       inv.trail_ext.values_pres, inv.trail_ext.level_pres, inv.trail_ext.trail_pos_pres⟩
     rsns_pres := inv.rsns_pres
+    vals_lvl_pres := inv.vals_lvl_pres
+    no_large := fun hnol => False.elim (hnol_abs hnol)
     split_w := hsw'
     split_pairs := hsp'
     other_wlp := hwlp'
@@ -829,6 +837,9 @@ public theorem propInnerInv_write_large_skip {mode : PropSearchMode} {F0 : CNF N
       trail_ext := ⟨inv.trail_ext.trail_end_ge, inv.trail_ext.trail_pres,
         inv.trail_ext.values_pres, inv.trail_ext.level_pres, inv.trail_ext.trail_pos_pres⟩
       rsns_pres := inv.rsns_pres
+      vals_lvl_pres := inv.vals_lvl_pres
+      no_large := fun hnol =>
+        False.elim (innerNoLarge_large_absurd (inv.no_large hnol) hp_lt2 hp0 hfl)
       split_w := by dsimp only [vs', st']; rw [hp2, hq2]; exact hsw'
       split_pairs := by dsimp only [vs', st']; rw [hp2, hq2]; exact hsp'
       other_wlp := hwlp'

@@ -144,14 +144,17 @@ public theorem otfsBin_push_bin_pair_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
           framecalc) ?_
   intro J_oom hJoom
   refine wp_call_of_spec _ _ (hPush _ _ _ _ ⟨h_d, vs_d,
-    (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.level vs.level ⋆ R),
+    (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.level vs.level ⋆
+      array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.glue_used vs.glue_used ⋆ R),
     (by cases h; exact hmv), (by cases h; exact hwc), (by cases h; exact hcv_le),
     (by cases h; exact hwl_d), hwv_d, hws_d, hwso_d, SparseWatchesInv.layout hw_d.watches,
     (fun _ => hb0_p.1), (fun hk => by simp at hk),
     (by
-      have hd_a : h_d.arena = h.arena ∧ h_d.level = h.level := by cases h; exact ⟨rfl, rfl⟩
+      have hd_a : h_d.arena = h.arena ∧ h_d.level = h.level ∧
+          h_d.flags = h.flags ∧ h_d.glue_used = h.glue_used := by
+        cases h; exact ⟨rfl, rfl, rfl, rfl⟩
       dsimp only [Arg.val, b0, pwLitMask, pwBinFlag]
-      rw [← hd_a.1, ← hd_a.2]
+      rw [← hd_a.1, ← hd_a.2.1, ← hd_a.2.2.1, ← hd_a.2.2.2]
       framecalc),
     fun ok1 wl1 wu1 wv1 ws1 wso1 m1 hpost1 hm1 => ?_⟩)
   let h1 := (h_d.set_wlen wl1).set_wusable wu1
@@ -172,7 +175,8 @@ public theorem otfsBin_push_bin_pair_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
       fsteps_nogrp
       ftactic =>
         refine wp_call_of_spec _ _ (hPush _ _ _ _ ⟨h1, vs1,
-          (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.level vs.level ⋆ R),
+          (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.level vs.level ⋆
+            array (t := i32) h.flags vs.flags ⋆ array (t := i32) h.glue_used vs.glue_used ⋆ R),
           (by rw [h1_mv]; exact hmv), (by rw [h1_wc]; exact hwc),
           (by rw [h1_cv, h1_mv]; exact hcv_le), (by cases h; exact hwl1), hwv1, hws1, hwso1,
           SparseWatchesInv.layout hw1.watches, (fun _ => hb1_p.1), (fun hk => by simp at hk),
@@ -206,8 +210,9 @@ public theorem otfsBin_push_bin_pair_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
               refine ⟨wl2, wu2, h.num_binary + 1#64, wv2, ws2, wso2,
                 (by cases h; exact hwl2), hwv2, hws2, hwso2, hw2_nb, hlp2_nb, ?_⟩
               rw [otfsBin_carve_defrag]
-              have hnb_a : h2_nb.arena = h.arena ∧ h2_nb.level = h.level := by
-                cases h; exact ⟨rfl, rfl⟩
+              have hnb_a : h2_nb.arena = h.arena ∧ h2_nb.level = h.level ∧
+                  h2_nb.flags = h.flags ∧ h2_nb.glue_used = h.glue_used := by
+                cases h; exact ⟨rfl, rfl, rfl, rfl⟩
               have hnb_d : ArrSet h2_nb defragArrs
                   { vs with watch_vec := wv2, watch_stk := ws2, wsort := wso2 } =
                   ArrSet h2 defragArrs vs2 := by cases h; rfl
@@ -215,7 +220,7 @@ public theorem otfsBin_push_bin_pair_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
                   ((h.set_wlen wl2).set_wusable wu2).set_num_binary (h.num_binary + 1#64) =
                   ((h1.set_wlen wl2).set_wusable wu2).set_num_binary (h1.num_binary + 1#64) := by
                 cases h; rfl
-              rw [hnb_a.1, hnb_a.2, hnb_d, hnb_hdr]
+              rw [hnb_a.1, hnb_a.2.1, hnb_a.2.2.1, hnb_a.2.2.2, hnb_d, hnb_hdr]
               dsimp only [h2, vs2]
               framecalc
         · have hok2f : ok2 = false := Bool.eq_false_iff.mpr hok2
@@ -226,8 +231,10 @@ public theorem otfsBin_push_bin_pair_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
               refine ⟨wl2, wu2, wv2, ws2, wso2, (by cases h; exact hwl2), hwv2, hws2,
                 hwso2, h2_eq.symm ▸ hw2, h2_eq.symm ▸ hlp2, ?_⟩
               rw [otfsBin_carve_defrag, h2_eq]
-              have h2_a : h2.arena = h.arena ∧ h2.level = h.level := by cases h; exact ⟨rfl, rfl⟩
-              rw [h2_a.1, h2_a.2]
+              have h2_a : h2.arena = h.arena ∧ h2.level = h.level ∧
+                  h2.flags = h.flags ∧ h2.glue_used = h.glue_used := by
+                cases h; exact ⟨rfl, rfl, rfl, rfl⟩
+              rw [h2_a.1, h2_a.2.1, h2_a.2.2.1, h2_a.2.2.2]
               framecalc
   · have hok1f : ok1 = false := Bool.eq_false_iff.mpr hok1
     subst hok1f
@@ -237,8 +244,10 @@ public theorem otfsBin_push_bin_pair_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
         refine ⟨wl1, wu1, wv1, ws1, wso1, (by cases h; exact hwl1), hwv1, hws1, hwso1,
           h1_eq.symm ▸ hw1, h1_eq.symm ▸ hlp1, ?_⟩
         rw [otfsBin_carve_defrag, h1_eq]
-        have h1_a : h1.arena = h.arena ∧ h1.level = h.level := by cases h; exact ⟨rfl, rfl⟩
-        rw [h1_a.1, h1_a.2]
+        have h1_a : h1.arena = h.arena ∧ h1.level = h.level ∧
+            h1.flags = h.flags ∧ h1.glue_used = h.glue_used := by
+          cases h; exact ⟨rfl, rfl, rfl, rfl⟩
+        rw [h1_a.1, h1_a.2.1, h1_a.2.2.1, h1_a.2.2.2]
         framecalc
 
 @[expose] public def otfsBin_scan_watch_expr (wstk_ptr : BitVec 64) (tgt : BitVec 32)

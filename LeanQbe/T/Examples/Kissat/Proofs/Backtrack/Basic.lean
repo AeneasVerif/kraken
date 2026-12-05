@@ -352,7 +352,9 @@ public theorem btKept_preserves_BacktrackTrailInv {h h' : FullHdr}
   obtain ⟨hv_neg, htr_vals, hpos_tr, hvl_le⟩ :=
     btKept_vals_props inv hlt hcv_lt htrl_len htrl'_len htake_eq hvals_eq hlvl_kept
   have hq_len : (ftrl[target_lvl + 1]?.getD 0#32).toNat ≤ h'.trail_end.toNat := by
-    have hltf := inv.frame_trail_lt (target_lvl + 1) (by omega)
+    have hltf : (ftrl[target_lvl + 1]?.getD 0#32).toNat ≤ h.trail_end.toNat := by
+      simpa only [Nat.add_one_ne_zero, ↓reduceIte] using
+        inv.frame_trail_lt (target_lvl + 1) (by omega)
     have hle : (List.take (min (ftrl[target_lvl + 1]?.getD 0#32).toNat h.trail_end.toNat)
         trl).length ≤ (btKeptList target_lvl h.trail_end.toNat lvl trl ftrl).length := by
       unfold btKeptList; dsimp only; rw [List.length_append]; exact Nat.le_add_right _ _
@@ -390,8 +392,12 @@ public theorem btKept_preserves_BacktrackTrailInv {h h' : FullHdr}
     · exact inv.vals_domain l hl
     · exact Or.inl rfl
   · intro k hk1 hk i hi
-    have hm := inv.frame_trail_mono k (target_lvl + 1) (by omega) (by omega)
-    have hltf := inv.frame_trail_lt (target_lvl + 1) (by omega)
+    have hm : (ftrl[k]?.getD 0#32).toNat ≤ (ftrl[target_lvl + 1]?.getD 0#32).toNat := by
+      simpa only [show k ≠ 0 by omega, Nat.add_one_ne_zero, ↓reduceIte] using
+        inv.frame_trail_mono k (target_lvl + 1) (by omega) (by omega)
+    have hltf : (ftrl[target_lvl + 1]?.getD 0#32).toNat ≤ h.trail_end.toNat := by
+      simpa only [Nat.add_one_ne_zero, ↓reduceIte] using
+        inv.frame_trail_lt (target_lvl + 1) (by omega)
     have hi_qs : i < (ftrl[target_lvl + 1]?.getD 0#32).toNat := Nat.lt_of_lt_of_le hi hm
     have hi_te : i < h.trail_end.toNat := Nat.lt_of_lt_of_le hi_qs hltf
     have hi_te' : i < h'.trail_end.toNat := Nat.lt_of_lt_of_le hi_qs hq_len

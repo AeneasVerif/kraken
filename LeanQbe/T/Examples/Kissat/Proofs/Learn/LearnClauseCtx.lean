@@ -85,6 +85,7 @@ public structure LearnReducePost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : 
   min_clr_len_eq : h'.min_clr_len = h.min_clr_len
   work_stk1_eq : vs'.work_stk1 = vs.work_stk1
   work_stk2_eq : vs'.work_stk2 = vs.work_stk2
+  glue_used23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
   trail_pres : 0 < h'.cur_level.toNat →
     h'.cur_level = h.cur_level ∧ vs'.values = vs.values ∧ vs'.level = vs.level ∧
     vs'.trail = vs.trail ∧ h'.trail_end = h.trail_end
@@ -108,6 +109,7 @@ public structure LearnNewClausePost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp
   min_clr_len_eq : h'.min_clr_len = h.min_clr_len
   work_stk1_eq : vs'.work_stk1 = vs.work_stk1
   work_stk2_eq : vs'.work_stk2 = vs.work_stk2
+  glue_used23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
   ret_bin : len.toNat = 2 → (r = 0xFFFFFFFF#64 ∨ r = 0xFFFFFFFE#64)
   ret_large : 3 ≤ len.toNat →
     (r = 0xFFFFFFFF#64 ∨ r = h.arena_len) ∧
@@ -130,6 +132,7 @@ public structure LearnEsubPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : Bi
   min_clr_len_eq : h'.min_clr_len = h.min_clr_len
   work_stk1_eq : vs'.work_stk1 = vs.work_stk1
   work_stk2_eq : vs'.work_stk2 = vs.work_stk2
+  glue_used23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
 
 /-! ## 3. Eight Framed Callee Contracts (`LearnClauseMem ⋆ (F hp h ⋆ R)`) -/
 
@@ -319,7 +322,7 @@ public theorem learnRed_of_small {Γ : Env}
   rintro ⟨hp, force, ⟨⟩⟩ m Q X ⟨rfl, F0, F_cur, h, ext, vs, R, hsp, hm, hQ⟩
   refine hRed _ m Q X ⟨F0, F_cur, h, ext, vs, _, hsp.toReduceInvW, (fun hc => by cases hc),
     learnMem_carve_ext_sub reduceArrays_subset_learnClause reduceArrays_nodup hm, ?_⟩
-  intro rr h_r ext_r vs_r m_r _ _ hr_dom _ hr_fu _ _ hr_20 _ hr_force hm_r
+  intro rr h_r ext_r vs_r m_r _ _ hr_dom _ hr_fu _ _ hr_20 _ hr_force _ hm_r
   have hf := hr_force rfl
   let vs_p := patchArrs vs reduceArrays vs_r
   refine hQ rr h_r ext_r vs_p m_r
@@ -329,6 +332,9 @@ public theorem learnRed_of_small {Γ : Env}
       hf.tmp_len_eq, hf.probing_eq, hf.min_clr_len_eq,
       (patchArrs_mem vs reduceArrays vs_r (a := .work_stk1) (by decide)).trans hf.work_stk1_eq,
       (patchArrs_mem vs reduceArrays vs_r (a := .work_stk2) (by decide)).trans hf.work_stk2_eq,
+      (congrArg (fun x => x[23]?)
+        (patchArrs_mem vs reduceArrays vs_r (a := .glue_used) (by decide))).trans
+        hf.glue_used23_eq,
       fun hpos => by
         obtain ⟨h1, h2, h3, h4, _, h6⟩ := hf.trail_pres hpos
         exact ⟨h1,
@@ -355,6 +361,9 @@ public theorem learnRedPurge_of_small {Γ : Env}
       hpst.tmp_len_eq, hpst.probing_eq, hpst.min_clr_len_eq,
       patchArrs_not_mem vs reducePurgeArrays vs_r (a := .work_stk1) (by decide),
       patchArrs_not_mem vs reducePurgeArrays vs_r (a := .work_stk2) (by decide),
+      (congrArg (fun x => x[23]?)
+        (patchArrs_mem vs reducePurgeArrays vs_r (a := .glue_used) (by decide))).trans
+        hpst.glue_used23_eq,
       fun hpos => by
         obtain ⟨h1, h2, h3, h4, _, h6⟩ := hpst.trail_pres hpos
         exact ⟨h1,
@@ -384,7 +393,7 @@ public theorem learnNewClause_of_small {Γ : Env}
       { vs with flags := flags', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
     refine hQ r h' vs' m'
       ⟨rfl, learnSparse_of_newClauseBin hsp hnl' hw', rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-        rfl, rfl, rfl, rfl, fun _ => hr, fun h3 => by omega⟩
+        rfl, rfl, rfl, rfl, rfl, fun _ => hr, fun h3 => by omega⟩
       (learnMem_merge_sub newClauseArrays_subset_learn newClauseArrays_nodup rfl
         (fun a ha => by cases a <;> first | (exfalso; exact ha (by decide)) | rfl) hm')
   · simp only [h2, ↓reduceIte]
@@ -395,7 +404,7 @@ public theorem learnNewClause_of_small {Γ : Env}
       { vs with arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
     refine hQ r h' vs' m'
       ⟨rfl, learnSparse_of_newClauseLarge hsp hnl' ha' hnd' hw' hpres, rfl, rfl, rfl, rfl, rfl,
-        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h2' => absurd h2' h2, fun _ => ⟨hr, hok⟩⟩
+        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h2' => absurd h2' h2, fun _ => ⟨hr, hok⟩⟩
       (learnMem_merge_sub newClauseArrays_subset_learn newClauseArrays_nodup rfl
         (fun a ha => by cases a <;> first | (exfalso; exact ha (by decide)) | rfl) hm')
 
@@ -412,7 +421,8 @@ public theorem learnEsub_of_small {Γ : Env}
   let h' := eagerSubsumeHdr h ag' nr' es'
   let vs' : ArrVals := { vs with arena := ar', last_learned := ll' }
   exact hQ h' vs' m'
-    ⟨rfl, learnSparse_of_eagerSubsume hsp hrel hll_len hll_wf, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    ⟨rfl, learnSparse_of_eagerSubsume hsp hrel hll_len hll_wf,
+      rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     (learnMem_close_eagerSub rfl hm')
 
 end LeanQbe.T.Examples.Kissat.Proofs.Learn

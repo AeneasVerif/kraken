@@ -136,6 +136,8 @@ public theorem learn_unit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     rw [hbt.cur_level_eq]; exact Nat.lt_of_le_of_lt (Nat.min_le_right _ _) hnlvl_lt
   have hws1_bt : vs_bt.work_stk1 = vs.work_stk1 := hbt.unowned_eq .work_stk1 (by decide)
   have hws2_bt : vs_bt.work_stk2 = vs.work_stk2 := hbt.unowned_eq .work_stk2 (by decide)
+  have hgu_bt : vs_bt.glue_used[23]? = vs.glue_used[23]? :=
+    congrArg (·[23]?) (hbt.unowned_eq .glue_used (by decide))
   have htmp_bt : vs_bt.tmp_lits = vs.tmp_lits := hbt.unowned_eq .tmp_lits (by decide)
   have hm_bt' : (LearnClauseMem hp h_bt ext vs_bt ⋆ (F hp h_bt ⋆ R)) m_bt := hm_bt
   clear hm_bt
@@ -151,7 +153,7 @@ public theorem learn_unit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · ftactic =>
         rw [← hbt_vp] at hm_bt'
         exact hQ 0#64 h_bt ext vs_bt m_bt
-          ⟨rfl, Or.inl rfl, rfl, Nat.le_refl _, rfl, rfl, hws1_bt, hws2_bt,
+          ⟨rfl, Or.inl rfl, rfl, Nat.le_refl _, rfl, rfl, hws1_bt, hws2_bt, hgu_bt,
             (fun hc => by cases hc), (fun _ => hbt_sp), (fun hc => by cases hc)⟩
           (learnMem_repack_values hm_bt')
     · ftactic =>
@@ -208,6 +210,7 @@ public theorem learn_unit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 ⟨(show h.CfgEq h_sub from hpst_es.cfg_eq), Or.inr (Or.inl rfl), hpst_es.cur_vars_eq,
                   hpst_es.fuel_eq ▸ Nat.le_refl _, hpst_es.probing_eq, hpst_es.min_clr_len_eq,
                   hpst_es.work_stk1_eq.trans hws1_bt, hpst_es.work_stk2_eq.trans hws2_bt,
+                  hpst_es.glue_used23_eq.trans hgu_bt,
                   (fun hc => by cases hc), (fun hc => by cases hc),
                   (fun _ => ⟨hpst_es.sparse, hpst_es.cur_level_eq.symm ▸ hcl_lt⟩)⟩
                 hm_sub
@@ -513,6 +516,7 @@ private theorem learn_gc_check_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hr_tmp : vs_r.tmp_lits = tmp_sw) (hr_tl : h_r.tmp_len = h.tmp_len)
     (hr_prb : h_r.probing = h.probing) (hr_mcl : h_r.min_clr_len = h.min_clr_len)
     (hr_ws1 : vs_r.work_stk1 = vs.work_stk1) (hr_ws2 : vs_r.work_stk2 = vs.work_stk2)
+    (hr_gu : vs_r.glue_used[23]? = vs.glue_used[23]?)
     (huip_lt : uip.toNat < 2 * h.cur_vars.toNat)
     (hr_pos : 0 < h_r.cur_level.toNat →
       h_r.cur_level = nlvl ∧ vs_r.values = vals_bt ∧ vs_r.level = lvl_bt ∧
@@ -572,18 +576,18 @@ private theorem learn_gc_check_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · ftactic =>
         have h20 : rr = 20#64 := by assumption
         exact hQ 20#64 h_r ext_r vs_r m_r
-          ⟨hcfg, Or.inr (Or.inr rfl), hr_cv, hr_fu, hr_prb, hr_mcl, hr_ws1, hr_ws2,
+          ⟨hcfg, Or.inr (Or.inr rfl), hr_cv, hr_fu, hr_prb, hr_mcl, hr_ws1, hr_ws2, hr_gu,
             (fun _ => ⟨hr_20 h20, hr_sp, hcl_lt_h⟩),
             (fun hc => by cases hc), (fun hc => by cases hc)⟩
           (by rw [← hF hp h h_r ⟨hcfg, hr_cv, hr_mcl⟩]; exact learnMem_unfocus_hdr hm_r)
     · ftactic =>
         exact hQ 0#64 h_r ext_r vs_r m_r
-          ⟨hcfg, Or.inl rfl, hr_cv, hr_fu, hr_prb, hr_mcl, hr_ws1, hr_ws2,
+          ⟨hcfg, Or.inl rfl, hr_cv, hr_fu, hr_prb, hr_mcl, hr_ws1, hr_ws2, hr_gu,
             (fun hc => by cases hc), (fun _ => hr_sp), (fun hc => by cases hc)⟩
           (by rw [← hF hp h h_r ⟨hcfg, hr_cv, hr_mcl⟩]; exact learnMem_unfocus_hdr hm_r)
     · ftactic =>
         exact hQ 1#64 h_r ext_r vs_r m_r
-          ⟨hcfg, Or.inr (Or.inl rfl), hr_cv, hr_fu, hr_prb, hr_mcl, hr_ws1, hr_ws2,
+          ⟨hcfg, Or.inr (Or.inl rfl), hr_cv, hr_fu, hr_prb, hr_mcl, hr_ws1, hr_ws2, hr_gu,
             (fun hc => by cases hc), (fun hc => by cases hc), (fun _ => ⟨hr_sp, hcl_lt_h⟩)⟩
           (by rw [← hF hp h h_r ⟨hcfg, hr_cv, hr_mcl⟩]; exact learnMem_unfocus_hdr hm_r)
     · ftactic =>
@@ -595,14 +599,14 @@ private theorem learn_gc_check_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           · ftactic =>
               rw [← hvals_ptr] at hm_r
               exact hQ 1#64 h_r ext_r vs_r m_r
-                ⟨hcfg, Or.inr (Or.inl rfl), hr_cv, hr_fu, hr_prb, hr_mcl, hr_ws1, hr_ws2,
+                ⟨hcfg, Or.inr (Or.inl rfl), hr_cv, hr_fu, hr_prb, hr_mcl, hr_ws1, hr_ws2, hr_gu,
                   (fun hc => by cases hc), (fun hc => by cases hc), (fun _ => ⟨hr_sp, hcl_lt_h⟩)⟩
                 (by rw [← hF hp h h_r ⟨hcfg, hr_cv, hr_mcl⟩]; exact learnMem_repack_values hm_r)
           · ftactic =>
               rw [← hvals_ptr] at hm_r
               obtain ⟨_, hr_vals, hr_lvl, hr_trl, hr_te⟩ := hr_pos (hcl_eq ▸ hnlvl_pos)
               exact ⟨⟨hcfg, hr_sp, hcl_eq, hr_cv, hr_fu, hr_tmp, hr_tl, hr_vals, hr_lvl, hr_trl,
-                hr_te, hr_prb, hr_mcl, hr_ws1, hr_ws2⟩, learnMem_repack_values hm_r⟩
+                hr_te, hr_prb, hr_mcl, hr_ws1, hr_ws2, hr_gu⟩, learnMem_repack_values hm_r⟩
 
 /-- Helper executing `if (h->wusable > 0) kissat_defrag_vectors(h);` and jumping to `Jd`. -/
 private theorem learn_opt_defrag_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -652,7 +656,8 @@ private theorem learn_opt_defrag_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             exact hJd h_d vs_d m_d
               ⟨hpre.cfg_eq, hd_sp, hpre.cur_level_eq, hpre.cur_vars_eq, hpre.fuel_le, hpre.tmp_eq,
                 hpre.tmp_len_eq, hpre.vals_eq, hpre.lvl_eq, hpre.trl_eq, hpre.te_eq,
-                hpre.probing_eq, hpre.min_clr_len_eq, hpre.work_stk1_eq, hpre.work_stk2_eq⟩
+                hpre.probing_eq, hpre.min_clr_len_eq, hpre.work_stk1_eq, hpre.work_stk2_eq,
+                hpre.glue_used23_eq⟩
               (by
                 rwa [← hF hp h h_d ⟨hpre.cfg_eq, hpre.cur_vars_eq, hpre.min_clr_len_eq⟩] at hm_d)
     · ftactic => exact hJd h_c vs_c m_c hpre (learnMem_unfocus_hdr hm_c)
@@ -855,7 +860,8 @@ public theorem learn_pre_gc_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   (hpst.probing_eq.trans hd_pre.probing_eq)
                   (hpst.min_clr_len_eq.trans hd_pre.min_clr_len_eq)
                   (hpst.work_stk1_eq.trans hd_pre.work_stk1_eq)
-                  (hpst.work_stk2_eq.trans hd_pre.work_stk2_eq) huip_lt
+                  (hpst.work_stk2_eq.trans hd_pre.work_stk2_eq)
+                  (hpst.glue_used23_eq.trans hd_pre.glue_used23_eq) huip_lt
                   (fun hpos => by
                     obtain ⟨h1, h2, h3, h4, h5⟩ := hpst.trail_pres hpos
                     exact ⟨h1.trans hd_pre.cur_level_eq, h2.trans hd_pre.vals_eq,
@@ -999,16 +1005,17 @@ public theorem learn_retry_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             h_r.fuel.toNat ≤ h.fuel.toNat ∧ vs_r.tmp_lits = tmp_sw ∧ h_r.tmp_len = h.tmp_len ∧
             h_r.probing = h.probing ∧ h_r.min_clr_len = h.min_clr_len ∧
             vs_r.work_stk1 = vs.work_stk1 ∧ vs_r.work_stk2 = vs.work_stk2 ∧
+            vs_r.glue_used[23]? = vs.glue_used[23]? ∧
             (0 < h_r.cur_level.toNat →
               h_r.cur_level = nlvl ∧ vs_r.values = vals_bt ∧ vs_r.level = lvl_bt ∧
               vs_r.trail = trl_bt ∧ h_r.trail_end = te_bt) ∧
             (LearnClauseMem hp h_r ext_r vs_r ⋆ (F hp h ⋆ R)) m_r) ?_ ?_
         · intro _ ⟨gr, h_r, ext_r, vs_r⟩ m_r
             ⟨hcfg, hr_sp, hr_dom, hr_20, hr_cl, hr_cv, hr_fu, hr_tmp, hr_tl, hr_prb, hr_mcl,
-              hr_ws1, hr_ws2, hr_pos, hm_r⟩
+              hr_ws1, hr_ws2, hr_gu, hr_pos, hm_r⟩
           rw [Blocks.get_here]
           exact learn_gc_check_wp hF J1 hcfg hr_sp hr_dom hr_20 hnlvl_pos hnlvl_lt hr_cl hr_cv
-            hr_fu hr_tmp hr_tl hr_prb hr_mcl hr_ws1 hr_ws2 huip_lt hr_pos hm_r hQ
+            hr_fu hr_tmp hr_tl hr_prb hr_mcl hr_ws1 hr_ws2 hr_gu huip_lt hr_pos hm_r hQ
             (fun m' ⟨hpre', hm'⟩ => hJ1 h_r ext_r vs_r m' hpre' hm')
         · intro Jr hJr
           sym =>
@@ -1035,6 +1042,7 @@ public theorem learn_retry_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                         hpst.min_clr_len_eq.trans hlp_pre.min_clr_len_eq,
                         hpst.work_stk1_eq.trans hlp_pre.work_stk1_eq,
                         hpst.work_stk2_eq.trans hlp_pre.work_stk2_eq,
+                        hpst.glue_used23_eq.trans hlp_pre.glue_used23_eq,
                         fun hpos => by
                           obtain ⟨h1, h2, h3, h4, h5⟩ := hpst.trail_pres hpos
                           exact ⟨h1.trans hlp_pre.cur_level_eq, h2.trans hlp_pre.vals_eq,
@@ -1066,6 +1074,7 @@ public theorem learn_retry_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                         hpst.min_clr_len_eq.trans hlp_pre.min_clr_len_eq,
                         hpst.work_stk1_eq.trans hlp_pre.work_stk1_eq,
                         hpst.work_stk2_eq.trans hlp_pre.work_stk2_eq,
+                        hpst.glue_used23_eq.trans hlp_pre.glue_used23_eq,
                         fun hpos => by
                           obtain ⟨h1, h2, h3, h4, h5⟩ := hpst.trail_pres hpos
                           exact ⟨h1.trans hlp_pre.cur_level_eq, h2.trans hlp_pre.vals_eq,

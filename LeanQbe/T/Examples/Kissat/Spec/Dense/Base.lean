@@ -391,9 +391,10 @@ structure CoreWitnessInv (F0 : CNF Nat) (F_cur : List (List Nat))
     (vs.level[l / 2]?.getD 0#32).toNat = 0 →
     vs.reason[l / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
   frame_trail_lt : ∀ L ≤ h.cur_level.toNat,
-    (vs.frame_trail[L]?.getD 0#32).toNat ≤ h.trail_end.toNat
+    (if L = 0 then 0 else (vs.frame_trail[L]?.getD 0#32).toNat) ≤ h.trail_end.toNat
   frame_trail_mono : ∀ L1 L2, L1 ≤ L2 → L2 ≤ h.cur_level.toNat →
-    (vs.frame_trail[L1]?.getD 0#32).toNat ≤ (vs.frame_trail[L2]?.getD 0#32).toNat
+    (if L1 = 0 then 0 else (vs.frame_trail[L1]?.getD 0#32).toNat) ≤
+    (if L2 = 0 then 0 else (vs.frame_trail[L2]?.getD 0#32).toNat)
   frame_trail_before_lt : ∀ L, 1 ≤ L → L ≤ h.cur_level.toNat →
     ∀ i < (vs.frame_trail[L]?.getD 0#32).toNat,
       (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat < L
@@ -603,7 +604,7 @@ theorem Level0WitnessInv.toCore {F0 : CNF Nat} {F_cur : List (List Nat)}
       vals_level0_rsn_none := fun l hl h1 _ => hw.vals_level0_rsn_none l hl h1
       frame_trail_lt := fun L hL => by
         have hLz : L = 0 := by omega
-        subst hLz; exact hft0
+        subst hLz; simp
       frame_trail_mono := fun L1 L2 h12 hL2 => by
         have h1 : L1 = 0 := by omega
         have h2 : L2 = 0 := by omega

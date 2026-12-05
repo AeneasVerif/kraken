@@ -305,7 +305,7 @@ private theorem ht_clause_post {F_cur : List (List Nat)} {h : FullHdr}
 
 private theorem ht_lit_hit_wp (Γ : Env) (Q : Post [.bool]) (X : XPost) (m0 : Mem 64)
     (Jst : Cont [i32, i32]) (Jc2 : Cont [i32, i32, i64])
-    (lit a b cl mask nf32 : BitVec 32) (qnext : BitVec 64) (dist : Bool)
+    (lit a b cl mask nf32 : BitVec 32) (qnext : BitVec 64)
     (hJc2 : Jc2 (nf32, 8#32, qnext, ()) m0)
     (hJst : ∀ hit : BitVec 32,
       ((hit &&& 1#32) ≠ 0#32 → lit.toNat = a.toNat) →
@@ -319,18 +319,11 @@ private theorem ht_lit_hit_wp (Γ : Env) (Q : Post [.bool]) (X : XPost) (m0 : Me
             Blocks.cons (fun p_2 =>
               Expr.group (sig := [[i32]]) (fun _Js =>
                 Blocks.cons (fun p =>
-                  Expr.group (sig := [[]]) (fun _Js =>
-                    Blocks.cons (fun _ =>
-                      Expr.let_ ⟨OpCode.or i32, (Arg.var mask, Arg.var p.fst, ())⟩ fun p =>
-                        Expr.jump Jst (Arg.var nf32, Arg.var p.fst, ()))
-                    Blocks.nil)
-                  (fun Js =>
-                    Expr.let_ ⟨OpCode.cmp .eq i32, (Arg.var p.fst, Arg.imm 0, ())⟩ fun p =>
-                      Expr.jnz (Arg.var p.fst)
-                        (Expr.jnz (Arg.var dist)
-                          (Expr.jump Jc2 (Arg.var nf32, Arg.imm 8, Arg.var qnext, ()))
-                          (Expr.jump Js.fst ()))
-                        (Expr.jump Js.fst ())))
+                  Expr.let_ ⟨OpCode.cmp .eq i32, (Arg.var p.fst, Arg.imm 0, ())⟩ fun p_3 =>
+                    Expr.jnz (Arg.var p_3.fst)
+                      (Expr.jump Jc2 (Arg.var nf32, Arg.imm 8, Arg.var qnext, ()))
+                      (Expr.let_ ⟨OpCode.or i32, (Arg.var mask, Arg.var p.fst, ())⟩ fun p =>
+                        Expr.jump Jst (Arg.var nf32, Arg.var p.fst, ())))
                 Blocks.nil)
               (fun Js =>
                 Expr.let_ ⟨OpCode.cmp .eq i32, (Arg.var lit, Arg.var cl, ())⟩ fun p =>
@@ -373,33 +366,21 @@ private theorem ht_lit_hit_wp (Γ : Env) (Q : Post [.bool]) (X : XPost) (m0 : Me
                 rw [Blocks.get_here]; dsimp only
                 sym =>
                   fsteps_nogrp
-                  ftactic =>
-                    refine wp_join_state_pure (ts := []) (α := Unit)
-                      (fun _ => ()) (fun _ => True) ?_ ?_
-                    · intro _ _ _
-                      rw [Blocks.get_here]
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          have hfl := ht_hit_flags lit a b cl
-                          dsimp only at hfl
-                          rw [← hh1, ← hh2, ← hh3] at hfl
-                          exact hfl.1
-                        · ftactic =>
-                            have hfl := ht_hit_flags lit a b cl
-                            dsimp only at hfl
-                            rw [← hh1, ← hh2, ← hh3] at hfl
-                            exact hfl.2.1
-                        · ftactic =>
-                            have hfl := ht_hit_flags lit a b cl
-                            dsimp only at hfl
-                            rw [← hh1, ← hh2, ← hh3] at hfl
-                            exact hfl.2.2
-                    · intro J6 hJ6
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic => first | exact hJc2 | exact hJ6 () trivial
-                        · ftactic => first | exact hJc2 | exact hJ6 () trivial
+                  · ftactic =>
+                      have hfl := ht_hit_flags lit a b cl
+                      dsimp only at hfl
+                      rw [← hh1, ← hh2, ← hh3] at hfl
+                      exact hfl.1
+                  · ftactic =>
+                      have hfl := ht_hit_flags lit a b cl
+                      dsimp only at hfl
+                      rw [← hh1, ← hh2, ← hh3] at hfl
+                      exact hfl.2.1
+                  · ftactic =>
+                      have hfl := ht_hit_flags lit a b cl
+                      dsimp only at hfl
+                      rw [← hh1, ← hh2, ← hh3] at hfl
+                      exact hfl.2.2
               · intro J5 hJ5
                 sym =>
                   fsteps_nogrp
@@ -469,18 +450,12 @@ public theorem kissat_has_ternary_wp (Γ : Env) :
           sym =>
             fsteps_nogrp
             · ftactic =>
-                refine wp_join_state_pure (ts := [.bool]) (α := Bool) (fun d => (d, ()))
-                  (fun d => d = true ↔ a ≠ b ∧ a ≠ cl ∧ b ≠ cl) ?_ ?_
-                · intro _ dist hdist_iff
-                  rw [Blocks.get_here]; dsimp only
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        refine wp_join_state_pure (ts := [i64]) (α := Nat)
-                          (fun p => (BitVec.ofNat 64 p, ())) (fun _ => True) ?_ ?_
-                        · intro _ _ _; rw [Blocks.get_here]
-                          sym => fsteps; ftactic => intro h; cases h
-                        · intro Js hJs
+                refine wp_join_state_pure (ts := [i64]) (α := Nat)
+                  (fun p => (BitVec.ofNat 64 p, ())) (fun _ => True) ?_ ?_
+                · intro _ _ _; rw [Blocks.get_here]
+                  sym => fsteps; ftactic => intro h; cases h
+                · {
+                          intro Js hJs
                           have hbd_sc := hwat.layout.bounds scan.toNat hsc_lt
                           let off : Nat := watchOff vs.watch_vec scan.toNat
                           let mnN : Nat := watchSize vs.watch_vec scan.toNat
@@ -611,7 +586,8 @@ public theorem kissat_has_ternary_wp (Γ : Env) :
                                     refine wp_join_state_pure (ts := [i32, i32, i64])
                                       (α := BitVec 32 × BitVec 32 × Nat)
                                       (fun s => (s.1, s.2.1, BitVec.ofNat 64 s.2.2, ()))
-                                      (fun s => s.1 = 3#32 → s.2.1 = 7#32 → dist = true →
+                                      (fun s => s.1 = 3#32 → s.2.1 = 7#32 →
+                                        a ≠ b ∧ a ≠ cl ∧ b ≠ cl →
                                         (cnfOfClauses F_cur).EntailsClause
                                           (cnfClause [a.toNat, b.toNat, cl.toNat])) ?_ ?_
                                     · intro _ ⟨nf, mask, q⟩ hpost
@@ -621,7 +597,7 @@ public theorem kissat_has_ternary_wp (Γ : Env) :
                                         · ftactic =>
                                             intro _ hab hacl hbcl
                                             exact hpost (by assumption) (by assumption)
-                                              (hdist_iff.mpr ⟨hab, hacl, hbcl⟩)
+                                              ⟨hab, hacl, hbcl⟩
                                         · ftactic => exact h_s2_lt
                                         · ftactic => exact h_s2_inv
                                         · ftactic => exact h_s2_lt
@@ -633,7 +609,7 @@ public theorem kissat_has_ternary_wp (Γ : Env) :
                                           BitVec.ofNat 64 (cr.toNat + 3 + s.2.2), ()))
                                         (fun s => sz - s.2.2)
                                         (fun s => HtClauseInv vs.values vs.arena a b cl
-                                          cr.toNat sz dist s) ?_ ?_
+                                          cr.toNat sz true s) ?_ ?_
                                       · intro Js_2 hJs2; sym => fsteps; ftactic =>
                                           rw [h1', show BitVec.setWidth 64 cr + 3 =
                                               BitVec.ofNat 64 (cr.toNat + 3 + 0) from by
@@ -687,7 +663,7 @@ public theorem kissat_has_ternary_wp (Γ : Env) :
     · ftactic =>
         refine wp_join_state_pure (ts := [i32, i32]) (α := Nat × BitVec 32)
           (fun s => (BitVec.ofNat 32 s.1, s.2, ()))
-          (fun s => HtClauseInv vs.values vs.arena a b cl cr.toNat sz dist (s.1, s.2, i + 1))
+          (fun s => HtClauseInv vs.values vs.arena a b cl cr.toNat sz true (s.1, s.2, i + 1))
           ?_ ?_
         · intro _ ⟨nf', msk'⟩ hinv'; rw [Blocks.get_here]; dsimp only
           sym => fsteps_nogrp; ftactic =>
@@ -719,7 +695,7 @@ public theorem kissat_has_ternary_wp (Γ : Env) :
                     show BitVec.toNat (1 : BitVec 32) = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
                 rw [hi1_n, hnf1]
                 refine ht_lit_hit_wp Γ Q X m0 Jst Jc2 lit a b cl mask
-                  (BitVec.ofNat 32 (nf + 1)) (BitVec.ofNat 64 (cr.toNat + 3 + (i + 1))) dist
+                  (BitVec.ofNat 32 (nf + 1)) (BitVec.ofNat 64 (cr.toNat + 3 + (i + 1)))
                   (hJc2 (BitVec.ofNat 32 (nf + 1), 8#32, cr.toNat + 3 + (i + 1)) fun _ hmk => by
                     dsimp only at hmk; exact absurd hmk (by decide))
                   fun hit h1 h2 h4 =>
@@ -757,25 +733,15 @@ public theorem kissat_has_ternary_wp (Γ : Env) :
                                                 simp only [h1'] at h_ex; omega
                                               subst hi_eq
                                               refine hJc2 (BitVec.ofNat 32 nf, mask,
-                                                  cr.toNat + 3 + sz) fun hnf hmk hd => ?_
+                                                  cr.toNat + 3 + sz) fun hnf hmk hdist => ?_
                                               have hnf3 : nf = 3 := by
                                                 have := hinv.1
                                                 have hn := congrArg BitVec.toNat hnf
                                                 rw [wt_bv32_ofNat (by omega)] at hn; exact hn
-                                              subst hnf3 hmk hd
+                                              subst hnf3 hmk
                                               exact ht_clause_post hac hvs hcr_mem hng hsz_eq hbd_ar
-                                                (hdist_iff.mp rfl) hinv } } }
-                              · ftactic => try trivial }
-                · intro Jd hJd
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic => exact ⟨fun _ => ⟨‹a ≠ b›, ‹a ≠ cl›, ‹b ≠ cl›⟩, fun _ => rfl⟩
-                    · ftactic =>
-                        exact ⟨fun h => Bool.noConfusion h, fun ⟨_, _, h⟩ => absurd ‹b = cl› h⟩
-                    · ftactic =>
-                        exact ⟨fun h => Bool.noConfusion h, fun ⟨_, h, _⟩ => absurd ‹a = cl› h⟩
-                    · ftactic =>
-                        exact ⟨fun h => Bool.noConfusion h, fun ⟨h, _, _⟩ => absurd ‹a = b› h⟩ }
+                                                hdist hinv } } }
+                              · ftactic => trivial } } }
         · intro Jc hJc
           sym =>
             fsteps_nogrp

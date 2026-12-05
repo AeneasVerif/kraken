@@ -42,6 +42,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
         vs'.glue_used[23]? = vs.glue_used[23]? →
         (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
         (r ≠ 20#64 → CoreWitnessInv F0 F_cur h' vs') →
+        (r = 20#64 → CoreWitnessInv F0 F_cur h' vs') →
         DenseWatchLargeOk h' vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         ArenaPermEq h.arena_len.toNat vs.arena vs'.arena →

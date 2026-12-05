@@ -598,7 +598,8 @@ public theorem fl_assign0_preserves_failedLitSparse {F0 : CNF Nat} {F_cur : List
     · have htr : (vs'.trail[i]?.getD 0#32).toNat / 2 = (vs.trail[i]?.getD 0#32).toNat / 2 := by
         simp [vs', List.getElem?_set_ne (Ne.symm he)]
       rw [htr]; simp only [vs', List.getElem?_set_ne (Ne.symm (hnot_var i (by omega)))]
-      have hle := hc.vals_lvl_le _ (hc.trail_lits_lt i (by omega)) (hc.trail_vals_true i (by omega)); omega
+      have hle := hc.vals_lvl_le _ (hc.trail_lits_lt i (by omega)) (hc.trail_vals_true i (by omega))
+      omega
   have hrsn_all_none : ∀ i < h'.trail_end.toNat,
       vs'.reason[(vs'.trail[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 := by
     intro i hi; change i < (h.trail_end + 1#64).toNat at hi; rw [hte1] at hi
@@ -673,7 +674,8 @@ public theorem fl_assign0_preserves_failedLitSparse {F0 : CNF Nat} {F_cur : List
           · exact h2 h
           · exact h1 h
         have hv_old : vs.values[l]?.getD 0#8 = 1#8 := by
-          simpa [vs', List.getElem?_set_ne (Ne.symm h1), List.getElem?_set_ne (Ne.symm h2)] using hv1
+          simpa [vs', List.getElem?_set_ne (Ne.symm h1),
+            List.getElem?_set_ne (Ne.symm h2)] using hv1
         have hpos_old : 0 < (vs.level[l / 2]?.getD 0#32).toNat := by
           simpa [vs', List.getElem?_set_ne (Ne.symm hlv_ne)] using hpos
         obtain ⟨i, hi, heq⟩ := hc.vals_pos_on_trail l hl hv_old hpos_old
@@ -692,7 +694,8 @@ public theorem fl_assign0_preserves_failedLitSparse {F0 : CNF Nat} {F_cur : List
           · exact h2 h
           · exact h1 h
         have hv_old : vs.values[l]?.getD 0#8 = 1#8 := by
-          simpa [vs', List.getElem?_set_ne (Ne.symm h1), List.getElem?_set_ne (Ne.symm h2)] using hv1
+          simpa [vs', List.getElem?_set_ne (Ne.symm h1),
+            List.getElem?_set_ne (Ne.symm h2)] using hv1
         have hle := hc.vals_lvl_le l hl hv_old
         simpa [vs', List.getElem?_set_ne (Ne.symm hlv_ne)] using hle
   · intro _ j _ hj _ ⟨hpos, _⟩; rw [hlvl_all0 j hj] at hpos; omega
@@ -707,7 +710,8 @@ public theorem fl_assign0_preserves_failedLitSparse {F0 : CNF Nat} {F_cur : List
           · exact h2 h
           · exact h1 h
         have hv_old : vs.values[l]?.getD 0#8 = 1#8 := by
-          simpa [vs', List.getElem?_set_ne (Ne.symm h1), List.getElem?_set_ne (Ne.symm h2)] using hv1
+          simpa [vs', List.getElem?_set_ne (Ne.symm h1),
+            List.getElem?_set_ne (Ne.symm h2)] using hv1
         have hlv_old : (vs.level[l / 2]?.getD 0#32).toNat = 0 := by
           simpa [vs', List.getElem?_set_ne (Ne.symm hlv_ne)] using hlv0
         exact hc.vals_level0_sound l hl hv_old hlv_old
@@ -732,14 +736,16 @@ public theorem fl_assign0_preserves_failedLitSparse {F0 : CNF Nat} {F_cur : List
           · exact h2 h
           · exact h1 h
         have hv_old : vs.values[l]?.getD 0#8 = 1#8 := by
-          simpa [vs', List.getElem?_set_ne (Ne.symm h1), List.getElem?_set_ne (Ne.symm h2)] using hv1
+          simpa [vs', List.getElem?_set_ne (Ne.symm h1),
+            List.getElem?_set_ne (Ne.symm h2)] using hv1
         have hlv_old : (vs.level[l / 2]?.getD 0#32).toNat = 0 := by
           simpa [vs', List.getElem?_set_ne (Ne.symm hlv_ne)] using hlv0
         simpa [vs', List.getElem?_set_ne (Ne.symm hlv_ne)] using
           hc.vals_level0_rsn_none l hl hv_old hlv_old
   · intro L hL
     have := hc.frame_trail_lt L hL
-    change (vs.frame_trail[L]?.getD 0#32).toNat ≤ (h.trail_end + 1#64).toNat; omega
+    change (if L = 0 then 0 else (vs.frame_trail[L]?.getD 0#32).toNat) ≤ (h.trail_end + 1#64).toNat
+    omega
   · exact hc.frame_trail_mono
   · intro L h1 hle; change L ≤ h.cur_level.toNat at hle; omega
   · intro idx hidx; dsimp only; intro _ hne; exact absurd (hrsn_all_none idx hidx) hne
@@ -863,7 +869,8 @@ public theorem failedLitSparseCoreInvW_congr_hdr {F0 : CNF Nat} {F_cur : List (L
       hte.symm ▸ hc.trail_vals_true, hcv.symm ▸ hte.symm ▸ hc.vals_pos_on_trail,
       hcv.symm ▸ hcl.symm ▸ hc.vals_lvl_le,
       hte.symm ▸ hc.dec_earliest, hcl.symm ▸ hte.symm ▸ hc.levels_inhabited,
-      hcv.symm ▸ hc.vals_level0_sound, hte.symm ▸ hc.trail_pos_inv, hcv.symm ▸ hc.vals_level0_rsn_none,
+      hcv.symm ▸ hc.vals_level0_sound, hte.symm ▸ hc.trail_pos_inv,
+      hcv.symm ▸ hc.vals_level0_rsn_none,
       hcl.symm ▸ hte.symm ▸ hc.frame_trail_lt, hcl.symm ▸ hc.frame_trail_mono,
       hcl.symm ▸ hc.frame_trail_before_lt,
       fun idx hi hlv hne => by
@@ -1097,7 +1104,7 @@ public theorem analyzeSparseInvW_congr_hdr {F0 : CNF Nat} {F_cur : List (List Na
 
 @[expose] public def minShrinkTags : List ArrayFieldTag :=
   [.tmp_lits, .mark, .level, .reason, .trail, .trail_pos,
-   .shrink_stk, .wsort, .min_clr, .arena, .work_stk1]
+   .shrink_stk, .work_stk2, .wsort, .min_clr, .arena, .work_stk1]
 
 @[expose] public def analyzeMinShrinkRestTags : List ArrayFieldTag :=
   analyzeArrays.filter (· ∉ minShrinkTags)
@@ -1292,6 +1299,7 @@ public theorem analyzeMem_carve_minShrink (hp : BitVec 64) (h : FullHdr)
         array (t := i8) h.mark vs.mark ⋆ array (t := i32) h.level vs.level ⋆
         array (t := i32) h.reason vs.reason ⋆ array (t := i32) h.trail vs.trail ⋆
         array (t := i32) h.trail_pos vs.trail_pos ⋆ array (t := i32) h.shrink_stk vs.shrink_stk ⋆
+        array (t := i32) h.work_stk2 vs.work_stk2 ⋆
         array (t := i32) h.wsort vs.wsort ⋆ array (t := i32) h.min_clr vs.min_clr ⋆
         array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.work_stk1 vs.work_stk1) ⋆
         (array64 (hp - 2304#64) ext ⋆ ArrSet h analyzeMinShrinkRestTags vs)) := by

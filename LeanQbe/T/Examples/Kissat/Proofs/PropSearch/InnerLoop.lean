@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_deactivate_variable
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.WatchFlushHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.WitnessHelpers
@@ -50,6 +51,7 @@ open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
+open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.PropSearch
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
@@ -319,6 +321,9 @@ private theorem propInnerInv_drop_large_garb {mode : PropSearchMode} {F0 : CNF N
       perm_eq := inv.perm_eq
       trail_ext := inv.trail_ext
       rsns_pres := inv.rsns_pres
+      vals_lvl_pres := inv.vals_lvl_pres
+      no_large := fun hnol =>
+        False.elim (innerNoLarge_large_absurd (inv.no_large hnol) hp_lt2 hp0 hfl)
       split_w := by simpa only [hp2_to] using hsw'
       split_pairs := by simpa only [hp2_to] using hsp'
       other_wlp := inv.other_wlp
@@ -423,6 +428,9 @@ private theorem propInnerInv_write_large_other {mode : PropSearchMode} {F0 : CNF
     trail_ext := ⟨inv.trail_ext.trail_end_ge, inv.trail_ext.trail_pres,
       inv.trail_ext.values_pres, inv.trail_ext.level_pres, inv.trail_ext.trail_pos_pres⟩
     rsns_pres := inv.rsns_pres
+    vals_lvl_pres := inv.vals_lvl_pres
+    no_large := fun hnol =>
+      False.elim (innerNoLarge_large_absurd (inv.no_large hnol) hp_lt2 hp0 hfl)
     split_w := by simpa only [vs', st', ArrVals.set, hp2_to, hq2_to] using hsw'
     split_pairs := by simpa only [vs', st', ArrVals.set, hp2_to, hq2_to] using hsp'
     other_wlp := fun l hl hne => by simpa only [vs', ArrVals.set] using howlp2 l hl hne
@@ -461,6 +469,7 @@ public theorem innerLargeScanExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
     {kConflLarge : BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont [i64]}
     {kOvf : BitVec 64 → BitVec 64 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 64 →
       Expr Val Cont [i64]}
+    (hDeact : Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec)
     (inv : PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem notLit32 off end_v h vs st)
     (hwstk : wstkPtr = h.watch_stk) (hp2 : p2 = st.p + 2#64) (hp_lt2 : st.p.toNat + 2 ≤ end_v)
     (hp0 : vs.watch_stk[st.p.toNat]? = some w0)
@@ -485,10 +494,11 @@ public theorem innerLargeScanExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
       array (t := i8) ctx.valsPtr vs.values ⋆
       (Eq (hMem.At ctx.hp) ⋆
         ArrSet h (propSearchArrs.filter (· ∉ [.arena, .values])) vs ⋆ R)) m)
-    (hk_loop : ∀ (h' : FullHdr) (vs' : ArrVals) (st' : PropInnerState) (m' : Mem 64),
-      PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem notLit32 off end_v h' vs' st' →
+    (hk_loop : ∀ (hMem' h' : FullHdr) (vs' : ArrVals) (st' : PropInnerState) (m' : Mem 64),
+      PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem' notLit32 off end_v h' vs' st' →
+      hMem'.confl_lit0 = hMem.confl_lit0 → hMem'.confl_lit1 = hMem.confl_lit1 →
       PropInnerState.measure end_v st' < PropInnerState.measure end_v st →
-      (Eq (hMem.At ctx.hp) ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m' →
+      (Eq (hMem'.At ctx.hp) ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m' →
       jLp st'.proj m')
     (hk_confl : ∀ (hMem' h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       mode.stopOnConfl = true →
@@ -617,9 +627,10 @@ public theorem innerLargeScanExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
                   hcbase3 hcref_31 hcr_ref_s hcr_ng_s ⟨hri_ge, hri_bd_s⟩ hrep_s hl01_s
                   hw0_lt hfl hrep_lt hrep_ne hoth_lt hoth_f hnot_pref
                   (by rw [hp2]; exact hnot_rem) hnot_del
+                  (fun hnol => innerNoLarge_large_absurd (inv.no_large hnol) hp_lt2 hp0 hfl)
                   (arena_set_srch_pack inv.ctx_valid.2.2.2.2.2.2.2.1 inv.ctx_valid.1
                     hpres_s rfl har_s_eq (by framecalc))
-                  (fun vs'' di' m'' inv'' hm'' => hk_loop h vs'' _ m'' inv''
+                  (fun vs'' di' m'' inv'' hm'' => hk_loop hMem h vs'' _ m'' inv'' rfl rfl
                     (by dsimp only [PropInnerState.measure]; rw [hp2_to]; omega) hm'')
                   (fun hox => hk_ovf (tk1 + 1#64) repl ri vs_s _ hox)
                   (by have := inv.split_w.q_le_p; rw [hp2_to]; omega)
@@ -632,10 +643,11 @@ public theorem innerLargeScanExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
               vs.values[(vs.arena[cref.toNat + 3 + r]?.getD 0#32).toNat]?.getD 0#8 = 0xFF#8 :=
             fun r hr2 hr_lt => hrest_f r hr2 (by rw [hcsz32_eq]; exact hr_lt)
           rw [show p2 = st1.p + 2#64 from hp2]
-          refine innerNoReplExpr_wp inv1 hwstk hp_lt2 hp0 hp1 hfl hcref_ng hcbase3
+          refine innerNoReplExpr_wp hDeact inv1 hwstk hp_lt2 hp0 hp1 hfl hcref_ng hcbase3
             (by rw [hcsz64, hcsz32_eq]) hl01 hrest_sz hoth_lt hov_eq hov_nf
             hnl_lvl hign_arg hign_mode hno_ign hm_back
-            (fun h' vs' st' m' inv' hp_eq hm' => hk_loop h' vs' st' m' inv'
+            (fun hMem' h' vs' st' m' inv' hc0 hc1 hp_eq hm' => hk_loop hMem' h' vs' st' m' inv'
+              hc0 hc1
               (by
                 dsimp only [PropInnerState.measure]
                 have hp'_to : st'.p.toNat = st.p.toNat + 2 := by
@@ -656,6 +668,7 @@ public theorem innerLargeNonGarbExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} 
     {kConflLarge : BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont [i64]}
     {kOvf : BitVec 64 → BitVec 64 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 64 →
       Expr Val Cont [i64]}
+    (hDeact : Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec)
     (inv : PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem notLit32 off end_v h vs st)
     (hwstk : wstkPtr = h.watch_stk) (hp2 : p2 = st.p + 2#64) (hp_lt2 : st.p.toNat + 2 ≤ end_v)
     (hp0 : vs.watch_stk[st.p.toNat]? = some w0)
@@ -675,10 +688,11 @@ public theorem innerLargeNonGarbExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} 
       array (t := i8) ctx.valsPtr vs.values ⋆
       (Eq (hMem.At ctx.hp) ⋆
         ArrSet h (propSearchArrs.filter (· ∉ [.watch_stk, .arena, .values])) vs ⋆ R)) m)
-    (hk_loop : ∀ (h' : FullHdr) (vs' : ArrVals) (st' : PropInnerState) (m' : Mem 64),
-      PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem notLit32 off end_v h' vs' st' →
+    (hk_loop : ∀ (hMem' h' : FullHdr) (vs' : ArrVals) (st' : PropInnerState) (m' : Mem 64),
+      PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem' notLit32 off end_v h' vs' st' →
+      hMem'.confl_lit0 = hMem.confl_lit0 → hMem'.confl_lit1 = hMem.confl_lit1 →
       PropInnerState.measure end_v st' < PropInnerState.measure end_v st →
-      (Eq (hMem.At ctx.hp) ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m' →
+      (Eq (hMem'.At ctx.hp) ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m' →
       jLp st'.proj m')
     (hk_confl : ∀ (hMem' h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       mode.stopOnConfl = true →
@@ -793,7 +807,7 @@ public theorem innerLargeNonGarbExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} 
         refine innerStorePairContExpr_wp hwstk inv.ctx_valid.2.2.2.2.2.2.2.1 inv.ctx_valid.1
           inv.bounds.dense.wcap_lt hwlen hq_bnd hpres rfl hm fun m' hm' => ?_
         rw [hp2]
-        exact hk_loop h vs' _ m' inv'
+        exact hk_loop hMem h vs' _ m' inv' rfl rfl
           (by dsimp only [PropInnerState.measure]; rw [hp2_to]; omega) hm'
     · ftactic =>
         have hnsgt : (BitVec.signExtend 32 (BitVec.truncate 8 0#32)).slt
@@ -804,9 +818,9 @@ public theorem innerLargeNonGarbExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} 
           · rw [h1] at hnsgt; exact absurd hnsgt (by decide)
           · exact Or.inr hff
         have hm_av := arrSet_wav_to_av hwstk inv.ctx_valid.2.2.2.2.2.2.2.1 inv.ctx_valid.1 hm
-        refine innerLargeScanExpr_wp inv hwstk hp2 hp_lt2 hp0 hp1 hfl hcb3_to hcref_31 hcref_ref
-          hcref_ng hl01 hw0_lt hoth_lt hoth_f hov_eq hov_nf hnl_lvl hign_arg hign_mode hno_ign
-          hm_av hk_loop hk_confl
+        refine innerLargeScanExpr_wp hDeact inv hwstk hp2 hp_lt2 hp0 hp1 hfl hcb3_to hcref_31
+          hcref_ref hcref_ng hl01 hw0_lt hoth_lt hoth_f hov_eq hov_nf hnl_lvl hign_arg hign_mode
+          hno_ign hm_av hk_loop hk_confl
           (fun tk2 repl ri vs' m' hox => hk_ovf tk2 other repl ri vs' m' hox)
 
 /-- WP proof for `innerLargeStepExpr`. -/
@@ -820,6 +834,7 @@ public theorem innerLargeStepExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
     {kConflLarge : BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont [i64]}
     {kOvf : BitVec 64 → BitVec 64 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 64 →
       Expr Val Cont [i64]}
+    (hDeact : Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec)
     (inv : PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem notLit32 off end_v h vs st)
     (hwstk : wstkPtr = h.watch_stk) (hp_lt : st.p.toNat < end_v)
     (hp0 : vs.watch_stk[st.p.toNat]? = some w0) (hfl : w0 &&& pwBinFlag = 0#32)
@@ -830,10 +845,11 @@ public theorem innerLargeStepExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
       (mode.useIgnore = false → ignoreVal = 0xFFFFFFFF#64))
     (hno_ign : hasIgnoreCheck = false → mode.useIgnore = false)
     (hm : (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m)
-    (hk_loop : ∀ (h' : FullHdr) (vs' : ArrVals) (st' : PropInnerState) (m' : Mem 64),
-      PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem notLit32 off end_v h' vs' st' →
+    (hk_loop : ∀ (hMem' h' : FullHdr) (vs' : ArrVals) (st' : PropInnerState) (m' : Mem 64),
+      PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem' notLit32 off end_v h' vs' st' →
+      hMem'.confl_lit0 = hMem.confl_lit0 → hMem'.confl_lit1 = hMem.confl_lit1 →
       PropInnerState.measure end_v st' < PropInnerState.measure end_v st →
-      (Eq (hMem.At ctx.hp) ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m' →
+      (Eq (hMem'.At ctx.hp) ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m' →
       jLp st'.proj m')
     (hk_confl : ∀ (hMem' h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       mode.stopOnConfl = true →
@@ -906,20 +922,20 @@ public theorem innerLargeStepExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
           cases a <;> first | exact False.elim (ha rfl) | rfl
         refine innerStorePairContExpr_wp hwstk inv.ctx_valid.2.2.2.2.2.2.2.1 inv.ctx_valid.1
           inv.bounds.dense.wcap_lt hwlen hq_bnd hpres rfl hm_wav fun m' hm' => ?_
-        exact hk_loop h vs' _ m' inv'
+        exact hk_loop hMem h vs' _ m' inv' rfl rfl
           (by dsimp only [PropInnerState.measure]; rw [hp2_to]; omega) hm'
     · ftactic =>
         have hdrop := propInnerInv_drop_large_garb (tk' := st.ticks + 1#64) inv hp_lt2 hp0 hp1 hfl
         have hm_back : (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m :=
           arrSet_pack_wav hwstk inv.ctx_valid.2.2.2.2.2.2.2.1 inv.ctx_valid.1 hm_wav
-        exact hk_loop h vs _ m hdrop
+        exact hk_loop hMem h vs _ m hdrop rfl rfl
           (by dsimp only [PropInnerState.measure]; rw [hp2_to]; omega) hm_back
     · ftactic =>
         have hgarb_f : (hdrWord &&& 524288#32) = 0#32 := by assumption
         rw [hhdr_eq] at hgarb_f
         have hcref_ng : arenaClauseGarb vs.arena cref.toNat = false := by
           simp [arenaClauseGarb, arenaHdr, hgarb_f]
-        exact innerLargeNonGarbExpr_wp inv hwstk rfl hp_lt2 hp0 hp1 hfl hcref_31 hcref_ref
+        exact innerLargeNonGarbExpr_wp hDeact inv hwstk rfl hp_lt2 hp0 hp1 hfl hcref_31 hcref_ref
           hcref_ng hw0_lt hnl_lvl hign_arg hign_mode hno_ign hm_wav hk_loop hk_confl
           (fun tk2 other repl ri vs' m' hox => hk_ovf tk2 other repl cref ri vs' m' hox)
 
@@ -937,6 +953,7 @@ public theorem innerLoopExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
     {kConflLarge : PropInnerState → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont [i64]}
     {kOvf : PropInnerState → BitVec 64 → BitVec 64 → BitVec 32 → BitVec 32 → BitVec 32 →
       BitVec 64 → Expr Val Cont [i64]}
+    (hDeact : Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec)
     (inv0 : PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem notLit32 off end_v.toNat h0 vsInit st0)
     (hwstk0 : wstkPtr = h0.watch_stk)
     (hend_eq : end_v.toNat = off + watchSize vsInit.watch_vec notLit32.toNat)
@@ -949,10 +966,11 @@ public theorem innerLoopExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
       (mode.useIgnore = false → ignoreVal = 0xFFFFFFFF#64))
     (hno_ign : hasIgnoreCheck = false → mode.useIgnore = false)
     (hm0 : (Eq (hMem.At ctx.hp) ⋆ ArrSet h0 propSearchArrs vsInit ⋆ R) m)
-    (hkEnd : ∀ (h : FullHdr) (vs : ArrVals) (st : PropInnerState) (m' : Mem 64),
-      PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem notLit32 off end_v.toNat h vs st →
+    (hkEnd : ∀ (hMem' h : FullHdr) (vs : ArrVals) (st : PropInnerState) (m' : Mem 64),
+      PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem' notLit32 off end_v.toNat h vs st →
+      hMem'.confl_lit0 = hMem.confl_lit0 → hMem'.confl_lit1 = hMem.confl_lit1 →
       st.p = end_v →
-      (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m' →
+      (Eq (hMem'.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m' →
       wp Γ Q X (kEnd st) m')
     (hkConflBin : mode.stopOnConfl = true →
       ∀ (st : PropInnerState) (other : BitVec 32) (hMem' h' : FullHdr) (vs' : ArrVals)
@@ -970,11 +988,12 @@ public theorem innerLoopExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
       st0.p.toNat ≤ (st.p + 2#64).toNat →
       end_v.toNat = off + watchSize vs'.watch_vec notLit32.toNat →
       wp Γ Q X (kConflLarge st (st.ticks + 1#64) (st.p + 2#64) (st.q + 2#64)) m')
-    (hkOvf : ∀ (h : FullHdr) (vs' : ArrVals) (st : PropInnerState) (tk2 : BitVec 64)
+    (hkOvf : ∀ (hMem' h : FullHdr) (vs' : ArrVals) (st : PropInnerState) (tk2 : BitVec 64)
         (w0 other repl cref : BitVec 32) (ri : BitVec 64) (m' : Mem 64),
       st0.p.toNat ≤ st.p.toNat → st.p.toNat + 2 ≤ end_v.toNat →
-      PropOvfExit mode F0 F_cur ctx hSlice vs0 hMem h vs' notLit32 w0 cref other repl
+      PropOvfExit mode F0 F_cur ctx hSlice vs0 hMem' h vs' notLit32 w0 cref other repl
         off end_v.toNat ri { st with ticks := tk2, p := st.p + 2#64 } R m' →
+      hMem'.confl_lit0 = hMem.confl_lit0 → hMem'.confl_lit1 = hMem.confl_lit1 →
       wp Γ Q X (kOvf st tk2 (st.p + 2#64) other repl cref ri) m') :
     wp Γ Q X
       (innerLoopExpr mode.dynProb mode.hasReplSelf hasIgnoreCheck mode.stopOnConfl ignoreArg
@@ -986,11 +1005,11 @@ public theorem innerLoopExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
     dsimp only at hpres0
     rw [hk0_eq, nat_xor1_div2] at hpres0
     rw [hnl_lvl, hpres0]
-  have step_inv_aux : ∀ {h' : FullHdr} {vs' : ArrVals} {st' : PropInnerState},
-      PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem notLit32 off end_v.toNat h' vs' st' →
+  have step_inv_aux : ∀ {hMem' h' : FullHdr} {vs' : ArrVals} {st' : PropInnerState},
+      PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem' notLit32 off end_v.toNat h' vs' st' →
       h'.watch_stk = wstkPtr ∧
         end_v.toNat = off + watchSize vs'.watch_vec notLit32.toNat ∧
-        nl_lvl = vs'.level[notLit32.toNat / 2]?.getD 0#32 := fun {h' vs' st'} inv' => by
+        nl_lvl = vs'.level[notLit32.toNat / 2]?.getD 0#32 := fun {hMem' h' vs' st'} inv' => by
     refine ⟨?_, ?_, ?_⟩
     · have h0_eq : h0.watch_stk = hSlice.watch_stk :=
         congrArg FullHdrCfg.watch_stk inv0.cfg_eq
@@ -1008,17 +1027,19 @@ public theorem innerLoopExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
   refine wp_while_state (ts := [i64, i64, i64, i64, i64, i64, i64])
     PropInnerState.proj
     (PropInnerState.measure end_v.toNat)
-    (fun st m' => ∃ h vs, PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem notLit32 off end_v.toNat
-      h vs st ∧ st0.p.toNat ≤ st.p.toNat ∧ h.watch_stk = wstkPtr ∧
-      end_v.toNat = off + watchSize vs.watch_vec notLit32.toNat ∧
+    (fun st m' => ∃ hMem' h vs, PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem' notLit32
+      off end_v.toNat h vs st ∧ hMem'.confl_lit0 = hMem.confl_lit0 ∧
+      hMem'.confl_lit1 = hMem.confl_lit1 ∧ st0.p.toNat ≤ st.p.toNat ∧
+      h.watch_stk = wstkPtr ∧ end_v.toNat = off + watchSize vs.watch_vec notLit32.toNat ∧
       nl_lvl = vs.level[notLit32.toNat / 2]?.getD 0#32 ∧
-      (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m')
+      (Eq (hMem'.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m')
     (fun jLp hjLp => by
       sym =>
         fsteps_nogrp
         · ftactic =>
-            exact ⟨h0, vsInit, inv0, Nat.le_refl _, hwstk0.symm, hend_eq, hnl_lvl, hm0⟩)
-    (fun jLp st m' ⟨h, vs, inv, hp_ge0, hwstk, hend_s, hnl_s, hm⟩ hjLp => by
+            exact ⟨hMem, h0, vsInit, inv0, rfl, rfl, Nat.le_refl _, hwstk0.symm, hend_eq,
+              hnl_lvl, hm0⟩)
+    (fun jLp st m' ⟨hMem', h, vs, inv, hc0_m, hc1_m, hp_ge0, hwstk, hend_s, hnl_s, hm⟩ hjLp => by
       rcases st with ⟨tend, unass, unfl, ticks, p, q, di⟩
       have hp_le_p : p.toNat ≤ end_v.toNat := inv.split_w.p_le_end
       have hwlen : vs.watch_stk.length = h.wcap.toNat := inv.lens .watch_stk (by decide)
@@ -1040,28 +1061,30 @@ public theorem innerLoopExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
             have hp0 : vs.watch_stk[p.toNat]? = some w0 := List.getElem?_eq_getElem hp_bd
             have hbin0 : (w0 &&& 2147483648#32) ≠ 0#32 := by assumption
             have hbin : w0 &&& pwBinFlag ≠ 0#32 := by simpa [pwBinFlag] using hbin0
-            have hm_pack : (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m' := by
+            have hm_pack : (Eq (hMem'.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m' := by
               rw [ArrSet.carve [.watch_stk] (by decide) propSearchArrs_nodup (by decide),
                 ArrSet.cons, ArrSet.nil, sep_emp]
               simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get]
               rw [hwstk]
               framecalc
-            refine innerBinStepExpr_wp inv hwstk.symm hend_s hp_lt hp0 hbin hnl_s hm_pack ?_ ?_
-            · intro h' vs' st' m'' inv' hmeas hm''
+            refine innerBinStepExpr_wp hDeact inv hwstk.symm hend_s hp_lt hp0 hbin hnl_s
+              hm_pack ?_ ?_
+            · intro hMem'' h' vs' st' m'' inv' hc0' hc1' hmeas hm''
               obtain ⟨hwstk', hend', hnl'⟩ := step_inv_aux inv'
               have hp_le' : st'.p.toNat ≤ end_v.toNat := inv'.split_w.p_le_end
               dsimp only [PropInnerState.measure] at hmeas hp_le'
               have hp_ge_step : st0.p.toNat ≤ st'.p.toNat := by
                 dsimp only at hp_ge0; omega
-              exact hjLp st' m'' hmeas ⟨h', vs', inv', hp_ge_step, hwstk', hend', hnl', hm''⟩
-            · intro hstop other hMem' h' vs' p1 q1 m'' hce hp1 hq1 hend_w
+              exact hjLp st' m'' hmeas ⟨hMem'', h', vs', inv', hc0'.trans hc0_m, hc1'.trans hc1_m,
+                hp_ge_step, hwstk', hend', hnl', hm''⟩
+            · intro hstop other hMem'' h' vs' p1 q1 m'' hce hp1 hq1 hend_w
               have hp1_ge : st0.p.toNat ≤ p1.toNat := by
                 dsimp only at hp_ge0
                 have hlt : p.toNat + 1 < 2 ^ 64 := by have := end_v.isLt; omega
                 rw [hp1, bv64_add1_toNat hlt]
                 omega
               exact hkConflBin hstop { tend, unass, unfl, ticks, p, q, di }
-                other hMem' h' vs' p1 q1 m'' hce hp1 hq1 hp1_ge hend_w
+                other hMem'' h' vs' p1 q1 m'' hce hp1 hq1 hp1_ge hend_w
         · ftactic =>
             have hp_lt : p.toNat < end_v.toNat := by assumption
             have hp_bd : p.toNat < vs.watch_stk.length := by omega
@@ -1069,7 +1092,7 @@ public theorem innerLoopExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
             have hp0 : vs.watch_stk[p.toNat]? = some w0 := List.getElem?_eq_getElem hp_bd
             have hfl0 : (w0 &&& 2147483648#32) = 0#32 := by assumption
             have hfl : w0 &&& pwBinFlag = 0#32 := by simpa [pwBinFlag] using hfl0
-            have hm_pack : (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m' := by
+            have hm_pack : (Eq (hMem'.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m' := by
               rw [ArrSet.carve [.watch_stk] (by decide) propSearchArrs_nodup (by decide),
                 ArrSet.cons, ArrSet.nil, sep_emp]
               simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get]
@@ -1084,16 +1107,17 @@ public theorem innerLoopExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
               | bin hw0_r hbin_r _ _ _ _ =>
                 rw [hp0, Option.some.injEq] at hw0_r; subst hw0_r; exact absurd hfl hbin_r
               | large _ _ _ _ _ _ => omega
-            refine innerLargeStepExpr_wp inv hwstk.symm hp_lt hp0 hfl hnl_s
+            refine innerLargeStepExpr_wp hDeact inv hwstk.symm hp_lt hp0 hfl hnl_s
               hign_arg hign_mode hno_ign hm_pack ?_ ?_ ?_
-            · intro h' vs' st' m'' inv' hmeas hm''
+            · intro hMem'' h' vs' st' m'' inv' hc0' hc1' hmeas hm''
               obtain ⟨hwstk', hend', hnl'⟩ := step_inv_aux inv'
               have hp_le' : st'.p.toNat ≤ end_v.toNat := inv'.split_w.p_le_end
               dsimp only [PropInnerState.measure] at hmeas hp_le'
               have hp_ge_step : st0.p.toNat ≤ st'.p.toNat := by
                 dsimp only at hp_ge0; omega
-              exact hjLp st' m'' hmeas ⟨h', vs', inv', hp_ge_step, hwstk', hend', hnl', hm''⟩
-            · intro hMem' h' vs' m'' hstop hce hend_w
+              exact hjLp st' m'' hmeas ⟨hMem'', h', vs', inv', hc0'.trans hc0_m, hc1'.trans hc1_m,
+                hp_ge_step, hwstk', hend', hnl', hm''⟩
+            · intro hMem'' h' vs' m'' hstop hce hend_w
               have hp2_ge : st0.p.toNat ≤ (p + 2#64).toNat := by
                 dsimp only at hp_ge0
                 have hlt : p.toNat + 2 < 2 ^ 64 := by have := end_v.isLt; omega
@@ -1101,19 +1125,20 @@ public theorem innerLoopExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
                   rw [BitVec.toNat_add]; simp [Nat.mod_eq_of_lt hlt]
                 rw [hadd2]; omega
               exact hkConflLarge hstop { tend, unass, unfl, ticks, p, q, di }
-                hMem' h' vs' m'' hce hp2_ge hend_w
+                hMem'' h' vs' m'' hce hp2_ge hend_w
             · intro tk2 other repl cref ri vs' m'' hox
-              exact hkOvf h vs' { tend, unass, unfl, ticks, p, q, di }
-                tk2 w0 other repl cref ri m'' hp_ge0 hp_lt2_lp hox
+              exact hkOvf hMem' h vs' { tend, unass, unfl, ticks, p, q, di }
+                tk2 w0 other repl cref ri m'' hp_ge0 hp_lt2_lp hox hc0_m hc1_m
         · ftactic =>
             have hnp : ¬ p.toNat < end_v.toNat := by assumption
             have hp_le := inv.split_w.p_le_end
             dsimp only at hp_le
             have hp_eq : p = end_v := BitVec.eq_of_toNat_eq (by omega)
-            have hm_pack : (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m' := by
+            have hm_pack : (Eq (hMem'.At ctx.hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m' := by
               rw [ArrSet.carve [.watch_stk] (by decide) propSearchArrs_nodup (by decide),
                 ArrSet.cons, ArrSet.nil, sep_emp]
               simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get]
               rw [hwstk]
               framecalc
-            exact hkEnd h vs { tend, unass, unfl, ticks, p, q, di } m' inv hp_eq hm_pack)
+            exact hkEnd hMem' h vs { tend, unass, unfl, ticks, p, q, di } m' inv hc0_m hc1_m
+              hp_eq hm_pack)

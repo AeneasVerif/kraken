@@ -217,18 +217,6 @@ public theorem kissat_next_random_decision_level_wp_framed
             sym =>
               fsteps_nogrp
               ftactic => (
-                c0_hcall hGet64
-                refine ⟨h1, { vs with glue_used := gu1 }, F1, R, h1_ok gu1 hok1.1, hInv1,
-                  by rw [randecArrs_unfold_sep, h1_v, h1_f, h1_gu]; framecalc, ?_⟩
-                sym =>
-                  fsteps_nogrp
-                  ftactic => (
-                    refine wp_join_state (fun rem => (rem, ())) RemInv ?_ ?_
-                    · intro J rem m2 ⟨gu2, hlen2, hpre2, hInv2, hm2⟩
-                      rw [Blocks.get_here]
-                      sym =>
-                        fsteps_nogrp
-                        ftactic => (
                           refine wp_join_state (fun rem => (rem, ())) RemInv ?_ ?_
                           · intro J2 _ m3 ⟨gu3, hlen3, hpre3, hInv3, hm3⟩
                             rw [Blocks.get_here]
@@ -371,27 +359,27 @@ public theorem kissat_next_random_decision_level_wp_framed
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
-                                  exact retNeg1 h1 gu2 F1 m2 h1_core
+                                  exact retNeg1 h1 gu1 F1 m1 h1_core
                                     (by
                                       have hr := hPHdr_step h h1 h1.rng_state h1_core h1_ph
                                       rwa [set_rng_state_self] at hr)
-                                    hlen2 hpre2 hInv2 hm2
+                                    hok1.1 hpre1 hInv1 hm1
                               · ftactic => (
                                   c0_hcall hGet64
-                                  refine ⟨h1, { vs with glue_used := gu2 }, F1, R, h1_ok gu2 hlen2,
-                                    hInv2, by rw [rdU, h1_v, h1_f, h1_gu]; framecalc, ?_⟩
+                                  refine ⟨h1, { vs with glue_used := gu1 }, F1, R, h1_ok gu1 hok1.1,
+                                    hInv1, by rw [rdU, h1_v, h1_f, h1_gu]; framecalc, ?_⟩
                                   sym =>
                                     fsteps_nogrp
                                     · ftactic =>
-                                        exact retNeg1 h1 gu2 F1 m2 h1_core
+                                        exact retNeg1 h1 gu1 F1 m1 h1_core
                                           (by
                                             have hr := hPHdr_step h h1 h1.rng_state h1_core h1_ph
                                             rwa [set_rng_state_self] at hr)
-                                          hlen2 hpre2 hInv2 hm2
+                                          hok1.1 hpre1 hInv1 hm1
                                     · ftactic => (
                                         c0_hcall hGet64
-                                        refine ⟨h1, { vs with glue_used := gu2 }, F1, R,
-                                          h1_ok gu2 hlen2, hInv2, by
+                                        refine ⟨h1, { vs with glue_used := gu1 }, F1, R,
+                                          h1_ok gu1 hok1.1, hInv1, by
                                             rw [randecArrs_unfold_sep, h1_v, h1_f, h1_gu]
                                             framecalc,
                                           ?_⟩
@@ -399,8 +387,8 @@ public theorem kissat_next_random_decision_level_wp_framed
                                           fsteps_nogrp
                                           ftactic => (
                                             c0_hcall hSet64
-                                            refine ⟨h1, { vs with glue_used := gu2 }, F1, R,
-                                              h1_ok gu2 hlen2, hInv2,
+                                            refine ⟨h1, { vs with glue_used := gu1 }, F1, R,
+                                              h1_ok gu1 hok1.1, hInv1,
                                               by
                                                 rw [randecArrs_unfold_sep, h1_v, h1_f, h1_gu]
                                                 framecalc,
@@ -410,7 +398,7 @@ public theorem kissat_next_random_decision_level_wp_framed
                                             dsimp only [gu2a] at hm2a hInv2a
                                             have h2a : GOk gu2a := by
                                               dsimp only [gu2a]
-                                              exact gu_set64_upd _ hlen2 hpre2 (by decide)
+                                              exact gu_set64_upd _ hok1.1 hpre1 (by decide)
                                                 (by decide)
                                             sym =>
                                               fsteps_nogrp
@@ -535,52 +523,8 @@ public theorem kissat_next_random_decision_level_wp_framed
                                                   sym => fsteps_nogrp <;>
                                                     ftactic => trivial))))
                               · ftactic => (
-                                  refine ⟨gu2, hlen2, hpre2, hInv2, ?_⟩
-                                  framecalc))
-                    · intro J hJ
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic => (
-                            refine wp_join_state_pure (fun r : BitVec 64 => (r, ()))
-                              (fun _ => True) ?_ ?_
-                            · intro Jrm rem1 _
-                              rw [Blocks.get_here]
-                              sym =>
-                                fsteps_nogrp
-                                ftactic => (
-                                  c0_hcall hSet64
-                                  refine ⟨h1, { vs with glue_used := gu1 }, F1, R,
-                                    h1_ok gu1 hok1.1, hInv1,
-                                    by rw [rdU, h1_v, h1_f, h1_gu]; framecalc, ?_⟩
-                                  intro m1a gu1a hInv1a hm1a
-                                  rw [rdU] at hm1a
-                                  dsimp only [gu1a] at hm1a hInv1a
-                                  have h1a : GOk gu1a := by
-                                    dsimp only [gu1a]
-                                    exact gu_set64_upd _ hok1.1 hpre1 (by decide) (by decide)
-                                  sym =>
-                                    fsteps_nogrp
-                                    ftactic => (
-                                      c0_hcall hSet64
-                                      refine ⟨h1, { vs with glue_used := gu1a }, F1, R,
-                                        h1_ok gu1a h1a.1, hInv1a,
-                                        by rw [rdU, h1_v, h1_f, h1_gu]; framecalc, ?_⟩
-                                      intro m1b gu1b hInv1b hm1b
-                                      rw [rdU, h1_v, h1_f, h1_gu] at hm1b
-                                      dsimp only [gu1b] at hm1b hInv1b
-                                      have h1b : GOk gu1b := by
-                                        dsimp only [gu1b]
-                                        exact gu_set64_upd _ h1a.1 h1a.2 (by decide) (by decide)
-                                      sym =>
-                                        fsteps_nogrp
-                                        ftactic => (
-                                          refine ⟨_, h1b.1, h1b.2, hInv1b, ?_⟩
-                                          framecalc)))
-                            · intro Jrm _hJrm
-                              sym => fsteps_nogrp <;> ftactic => trivial)
-                        · ftactic => (
-                            refine ⟨gu1, hok1.1, hpre1, hInv1, ?_⟩
-                            framecalc)))))
+                                  refine ⟨gu1, hok1.1, hpre1, hInv1, ?_⟩
+                                  framecalc))))
 
 /-- Soundness proof of `kissat_next_random_decision_level` against `randecVarLvlSpec`. -/
 public theorem kissat_next_random_decision_level_wp (Γ : Env)

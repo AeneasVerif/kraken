@@ -82,22 +82,26 @@ private theorem coreWitness_congr_scratch {F0 : CNF Nat} {F_cur : List (List Nat
     trail_vars_nodup := fun i j hi hj => by
       rw [hte] at hi hj; rw [htrl]; exact hw.trail_vars_nodup i j hi hj
     vals_domain := fun l hl => by rw [hcv] at hl; rw [hvals]; exact hw.vals_domain l hl
-    vals_true_iff := fun l hl => by
-      rw [hcv] at hl; rw [hvals, hte, htrl]; exact hw.vals_true_iff l hl
-    vals_false_iff := fun l hl => by
-      rw [hcv] at hl; rw [hvals, hte, htrl]; exact hw.vals_false_iff l hl
-    lvl_le := fun i hi => by
-      rw [hte] at hi; rw [hcl, htrl, hlvl]; exact hw.lvl_le i hi
+    vals_neg_iff := fun l hl => by rw [hcv] at hl; rw [hvals]; exact hw.vals_neg_iff l hl
+    trail_vals_true := fun i hi => by
+      rw [hte] at hi; rw [hvals, htrl]; exact hw.trail_vals_true i hi
+    vals_pos_on_trail := fun l hl hpos hpos_lvl => by
+      rw [hcv] at hl; rw [hvals] at hpos; rw [hlvl] at hpos_lvl
+      rw [hte, htrl]; exact hw.vals_pos_on_trail l hl hpos hpos_lvl
+    vals_lvl_le := fun l hl hv => by
+      rw [hcv] at hl; rw [hvals] at hv; rw [hcl, hlvl]; exact hw.vals_lvl_le l hl hv
     dec_earliest := fun i j hi hj => by
       rw [hte] at hi hj; rw [htrl, hlvl, hrsn]; exact hw.dec_earliest i j hi hj
     levels_inhabited := fun L h1 h2 => by
       rw [hcl] at h2; rw [hte, htrl, hlvl]; exact hw.levels_inhabited L h1 h2
-    level0_sound := fun i hi => by
-      rw [hte] at hi; rw [htrl, hlvl]; exact hw.level0_sound i hi
+    vals_level0_sound := fun l hl h0 hlvl0 => by
+      rw [hcv] at hl; rw [hvals] at h0; rw [hlvl] at hlvl0
+      exact hw.vals_level0_sound l hl h0 hlvl0
     trail_pos_inv := fun i hi => by
       rw [hte] at hi; rw [htrl, htp]; exact hw.trail_pos_inv i hi
-    level0_rsn_none := fun i hi => by
-      rw [hte] at hi; rw [htrl, hlvl, hrsn]; exact hw.level0_rsn_none i hi
+    vals_level0_rsn_none := fun l hl h0 hlvl0 => by
+      rw [hcv] at hl; rw [hvals] at h0; rw [hlvl] at hlvl0; rw [hrsn]
+      exact hw.vals_level0_rsn_none l hl h0 hlvl0
     frame_trail_lt := fun L hL => by
       rw [hcl] at hL; rw [hte, hft]; exact hw.frame_trail_lt L hL
     frame_trail_mono := fun L1 L2 h12 h2 => by
@@ -106,7 +110,7 @@ private theorem coreWitness_congr_scratch {F0 : CNF Nat} {F_cur : List (List Nat
       rw [hcl] at h2; rw [hft] at hi; rw [htrl, hlvl]
       exact hw.frame_trail_before_lt L h1 h2 i hi
     reason_inv := fun idx hidx => by
-      rw [hte] at hidx; rw [hcv, hal, har, htrl, hlvl, hrsn]; exact hw.reason_inv idx hidx
+      rw [hte] at hidx; rw [hcv, hal, har, hvals, htrl, hlvl, hrsn]; exact hw.reason_inv idx hidx
     reason_lit_mem := fun idx hidx => by
       rw [hte] at hidx; rw [htrl, hrsn, har]; exact hw.reason_lit_mem idx hidx }
 

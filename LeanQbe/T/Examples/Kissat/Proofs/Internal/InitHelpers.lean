@@ -189,7 +189,7 @@ private theorem initGeom_ptrs {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
     hd.sim_sig = hd.score + u64b ∧ hd.min_stk = hd.sim_sig + u64b ∧
     hd.glue_used = hd.min_stk + BitVec.ofNat 64 (8 * mdepth) ∧
     hd.last_learned = hd.glue_used + 256#64 ∧
-    hd.arena = hd.last_learned + 64#64 ∧
+    hd.arena = hd.last_learned + 64#64 + BitVec.ofNat 64 (u32FullBytes hd.max_vars.toNat) ∧
     hd.min_depth = BitVec.ofNat 64 mdepth := by
   have hp := hg.ptrs_eq
   rw [← hp]
@@ -231,7 +231,7 @@ private theorem peel_bytes_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
   have hfit := hg.hp_fit; have hsz := hg.hsize; have hfx := fullFixedBytes_lt hg.mx_lt
   have hv := valsBytes_ge hd.max_vars.toNat; have hmk := markBytes_ge hd.max_vars.toNat
   have hfb : fullFixedBytes hd.max_vars.toNat = 1472 + 3 * valsBytes hd.max_vars.toNat +
-      5 * markBytes hd.max_vars.toNat + 15 * u32FullBytes hd.max_vars.toNat +
+      5 * markBytes hd.max_vars.toNat + 16 * u32FullBytes hd.max_vars.toNat +
       80 * hd.max_vars.toNat + 8 * fullMinDepthOf hd.max_vars.toNat := rfl
   have hle : fullFixedBytes hd.max_vars.toNat ≤ avail := by omega
   let vb := valsBytes hd.max_vars.toNat; let mb := markBytes hd.max_vars.toNat
@@ -322,7 +322,9 @@ private theorem peel_tail_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
         array (t := i32) hd.work_stk2 ws2 ⋆ array (t := i32) hd.tarjan_mark tmk ⋆
         array (t := i32) hd.tarjan_reach trc ⋆ array64 hd.score sc ⋆ array64 hd.sim_sig sig ⋆
         array (t := i32) hd.min_stk mstk ⋆ array (t := i32) hd.glue_used gu ⋆
-        array (t := i32) hd.last_learned ll ⋆ array (t := i32) hd.arena ar ⋆
+        array (t := i32) hd.last_learned ll ⋆
+        region (hd.last_learned + 64#64) (u32FullBytes mx) ⋆
+        array (t := i32) hd.arena ar ⋆
         array (t := i32) hd.watch_stk wstk ⋆ array (t := i32) hd.delayed del ⋆
         array (t := i32) hd.red_refs red ⋆ array (t := i32) hd.extend_stk ext ⋆
         array (t := i32) hd.scratch_buf sbuf) ⋆
@@ -343,7 +345,7 @@ private theorem peel_tail_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
   have hfx := fullFixedBytes_lt hg.mx_lt
   let mx := hd.max_vars.toNat; let md := fullMinDepthOf mx
   have hfb : fullFixedBytes mx = 1472 + 3 * valsBytes mx + 5 * markBytes mx +
-      15 * u32FullBytes mx + 80 * mx + 8 * md := rfl
+      16 * u32FullBytes mx + 80 * mx + 8 * md := rfl
   change fullFixedBytes mx + 4 * hd.arena_cap.toNat + 4 * hd.wcap.toNat +
       12 * hd.delayed_cap.toNat + 4 * hd.red_cap.toNat + 4 * hd.extend_cap.toNat +
       4 * hd.scratch_cap.toNat ≤ avail at hsz
@@ -384,11 +386,15 @@ private theorem peel_tail_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
     (by omega) (by omega)
   obtain ⟨gu, l11, h11⟩ := peel_step_exact_i32 (b := hd.last_learned) 64
     (r10 - 8 * md - 256) (r10 - 8 * md) h10 pll.symm (by omega) (by omega)
-  obtain ⟨ll, l12, h12⟩ := peel_step_exact_i32 (b := hd.arena) 16
-    (r10 - 8 * md - 320) (r10 - 8 * md - 256) h11 par.symm (by omega) (by omega)
-  let r13 := r10 - 8 * md - 320
+  obtain ⟨ll, l12, h12⟩ := peel_step_exact_i32 (b := hd.last_learned + 64#64) 16
+    (r10 - 8 * md - 320) (r10 - 8 * md - 256) h11 rfl (by omega) (by omega)
+  let r13 := r10 - 8 * md - 320 - u32FullBytes mx
+  have h12' := sep_mono_r (fun _ hr =>
+    reg_peel hr (b := hd.arena) (n1 := u32FullBytes mx) (n2 := r13) par.symm
+      (by omega) (by omega)) h12
+  rw [← sep_assoc] at h12'
   obtain ⟨ar, l13, h13⟩ := peel_step_exact_i32 (b := hd.watch_stk) hd.arena_cap.toNat
-    (r13 - 4 * hd.arena_cap.toNat) r13 h12 hwstk.symm (by omega) (by omega)
+    (r13 - 4 * hd.arena_cap.toNat) r13 h12' hwstk.symm (by omega) (by omega)
   obtain ⟨wstk, l14, h14⟩ := peel_step_exact_i32 (b := hd.delayed) hd.wcap.toNat
     (r13 - 4 * hd.arena_cap.toNat - 4 * hd.wcap.toNat) (r13 - 4 * hd.arena_cap.toNat)
     h13 hdel.symm (by omega) (by omega)
@@ -525,7 +531,7 @@ private theorem peel_u32_blocks {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
   have hu4 := u32FullBytes_ge4 hd.max_vars.toNat; have hu := u32FullBytes_ge hd.max_vars.toNat
   let mx := hd.max_vars.toNat
   have hfb : fullFixedBytes mx = 1472 + 3 * valsBytes mx + 5 * markBytes mx +
-      15 * u32FullBytes mx + 80 * mx + 8 * fullMinDepthOf mx := rfl
+      16 * u32FullBytes mx + 80 * mx + 8 * fullMinDepthOf mx := rfl
   change fullFixedBytes mx + 4 * hd.arena_cap.toNat + 4 * hd.wcap.toNat +
       12 * hd.delayed_cap.toNat + 4 * hd.red_cap.toNat + 4 * hd.extend_cap.toNat +
       4 * hd.scratch_cap.toNat ≤ avail at hsz
@@ -566,19 +572,19 @@ private theorem sep_peel_repack
     {FL LV RSN TRL TP PF PL PR PTR PTP : Mem 64 → Prop}
     {TMP HP PS MC SHR PTM PHP PPS PMC PSH : Mem 64 → Prop}
     {QP QN QS FT FD PQP PQN PQS PFT PFD : Mem 64 → Prop}
-    {WVC RPR WS W1 W2 TMK TRC SC SG MSTK GU LL AR WSTK DEL RD EXT SBF SLK : Mem 64 → Prop}
+    {WVC RPR WS W1 W2 TMK TRC SC SG MSTK GU LL PLL AR WSTK DEL RD EXT SBF SLK : Mem 64 → Prop}
     {m : Mem 64}
     (h : ((V ⋆ WV ⋆ LM ⋆ MRK ⋆ PH ⋆ PT ⋆ PB ⋆ WB ⋆ PADB) ⋆
         (((FL ⋆ LV ⋆ RSN ⋆ TRL ⋆ TP) ⋆ (PF ⋆ PL ⋆ PR ⋆ PTR ⋆ PTP)) ⋆
          ((TMP ⋆ HP ⋆ PS ⋆ MC ⋆ SHR) ⋆ (PTM ⋆ PHP ⋆ PPS ⋆ PMC ⋆ PSH)) ⋆
          ((QP ⋆ QN ⋆ QS ⋆ FT ⋆ FD) ⋆ (PQP ⋆ PQN ⋆ PQS ⋆ PFT ⋆ PFD))) ⋆
-        ((WVC ⋆ RPR ⋆ WS ⋆ W1 ⋆ W2 ⋆ TMK ⋆ TRC ⋆ SC ⋆ SG ⋆ MSTK ⋆ GU ⋆ LL ⋆ AR ⋆ WSTK ⋆ DEL ⋆
-          RD ⋆ EXT ⋆ SBF) ⋆ SLK)) m) :
+        ((WVC ⋆ RPR ⋆ WS ⋆ W1 ⋆ W2 ⋆ TMK ⋆ TRC ⋆ SC ⋆ SG ⋆ MSTK ⋆ GU ⋆ LL ⋆ PLL ⋆ AR ⋆ WSTK ⋆
+          DEL ⋆ RD ⋆ EXT ⋆ SBF) ⋆ SLK)) m) :
     ((V ⋆ WV ⋆ LM ⋆ WVC ⋆ RPR ⋆ TMK ⋆ TRC ⋆ WSTK ⋆ MSTK ⋆ GU ⋆ LL) ⋆
      (MRK ⋆ PH ⋆ PT ⋆ PB ⋆ WB ⋆ FL ⋆ LV ⋆ RSN ⋆ HP ⋆ PS ⋆ QP ⋆ QN ⋆ QS ⋆ FT ⋆ FD ⋆ SC ⋆ SG) ⋆
      (TRL ⋆ TP ⋆ TMP ⋆ MC ⋆ SHR ⋆ WS ⋆ W1 ⋆ W2 ⋆ AR ⋆ DEL ⋆ RD ⋆ EXT ⋆ SBF) ⋆
      (PADB ⋆ (PF ⋆ PL ⋆ PR ⋆ PTR ⋆ PTP) ⋆ (PTM ⋆ PHP ⋆ PPS ⋆ PMC ⋆ PSH) ⋆
-       (PQP ⋆ PQN ⋆ PQS ⋆ PFT ⋆ PFD) ⋆ SLK)) m :=
+       (PQP ⋆ PQN ⋆ PQS ⋆ PFT ⋆ PFD) ⋆ PLL ⋆ SLK)) m :=
   sep_ac h
 
 /-- Peel `region (hp + 1152#64) (avail - 1152)` into pre-arrays for `zero_tables_part1`/`part2`
@@ -744,7 +750,7 @@ public theorem initRegs_bytes_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat
   let mx := hd.max_vars.toNat; let vb := valsBytes mx; let mb := markBytes mx
   let md := fullMinDepthOf mx
   have hfb : fullFixedBytes mx = 1472 + 3 * valsBytes mx + 5 * markBytes mx +
-      15 * u32FullBytes mx + 80 * mx + 8 * md := rfl
+      16 * u32FullBytes mx + 80 * mx + 8 * md := rfl
   change fullFixedBytes mx + 4 * hd.arena_cap.toNat + 4 * hd.wcap.toNat +
       12 * hd.delayed_cap.toNat + 4 * hd.red_cap.toNat + 4 * hd.extend_cap.toNat +
       4 * hd.scratch_cap.toNat ≤ avail at hsz
@@ -836,6 +842,7 @@ private theorem initArrs_tail_regs {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
         array (t := i32) hd.min_stk (List.replicate (2 * fullMinDepthOf hd.max_vars.toNat) 0#32) ⋆
         array (t := i32) hd.glue_used (List.replicate 64 0#32) ⋆
         array (t := i32) hd.last_learned (List.replicate 16 0xFFFFFFFF#32) ⋆
+        region (hd.last_learned + 64#64) (u32FullBytes hd.max_vars.toNat) ⋆
         array (t := i32) hd.arena a.arena ⋆ array (t := i32) hd.watch_stk a.wstk ⋆
         array (t := i32) hd.delayed a.del ⋆ array (t := i32) hd.red_refs a.red ⋆
         array (t := i32) hd.extend_stk a.ext ⋆ array (t := i32) hd.scratch_buf a.sbuf ⋆
@@ -853,6 +860,7 @@ private theorem initArrs_tail_regs {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
       region hd.tarjan_mark (8 * mx) ⋆ region hd.tarjan_reach (8 * mx) ⋆
       region hd.score (8 * mx) ⋆ region hd.sim_sig (8 * mx) ⋆ region hd.min_stk (8 * md) ⋆
       region hd.glue_used 256 ⋆ region hd.last_learned 64 ⋆
+      region (hd.last_learned + 64#64) (u32FullBytes mx) ⋆
       region hd.arena (4 * hd.arena_cap.toNat) ⋆ region hd.watch_stk (4 * hd.wcap.toNat) ⋆
       region hd.delayed (12 * hd.delayed_cap.toNat) ⋆ region hd.red_refs (4 * hd.red_cap.toNat) ⋆
       region hd.extend_stk (4 * hd.extend_cap.toNat) ⋆
@@ -875,6 +883,7 @@ private theorem initArrs_tail_regs {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
   have r1 := a.ok
   exact sep_mono2
     (sep_mono2
+      (sep_mono2
       (sep_mono2
         (sep_mono2
           (sep_mono2
@@ -912,7 +921,8 @@ private theorem initArrs_tail_regs {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
                         (by omega) b8d))
                     (fArr32B (n := 64) (nb := 256) List.length_replicate (by decide) (by decide)))
                   (fArr32B (n := 16) (nb := 64) List.length_replicate (by decide) (by decide)))
-                (fArr32B r1.2.2.2.2.2.2.2.2.1 rfl ba))
+                (fun _ h => h))
+              (fArr32B r1.2.2.2.2.2.2.2.2.1 rfl ba))
               (fArr32B r1.2.2.2.2.2.2.2.2.2.1 rfl bw))
             (fArr32B (n := 3 * hd.delayed_cap.toNat) (nb := 12 * hd.delayed_cap.toNat)
               r1.2.2.2.2.2.2.2.2.2.2.1 (by omega) bdl))
@@ -926,18 +936,18 @@ private theorem tail_slab_sum_eq (avail mx ac wc dc rc ec sc slack : Nat)
     (hsl : slack = avail - (fullFixedBytes mx + 4 * ac + 4 * wc + 12 * dc + 4 * rc +
       4 * ec + 4 * sc)) :
     16 * mx + (8 * mx + (8 * mx + (8 * mx + (8 * mx + (8 * mx + (8 * mx + (8 * mx +
-      (8 * mx + (8 * fullMinDepthOf mx + (256 + (64 + (4 * ac + (4 * wc +
-      (12 * dc + (4 * rc + (4 * ec + (4 * sc + (slack + 0)))))))))))))))))) =
+      (8 * mx + (8 * fullMinDepthOf mx + (256 + (64 + (u32FullBytes mx + (4 * ac + (4 * wc +
+      (12 * dc + (4 * rc + (4 * ec + (4 * sc + (slack + 0))))))))))))))))))) =
       avail - (1152 + 3 * valsBytes mx + 5 * markBytes mx + 15 * u32FullBytes mx) := by
   grind [fullFixedBytes]
 
 private theorem sep_tail_repack
-    {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 A13 A14 A15 A16 A17 A18 A19 : Mem 64 → Prop}
+    {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 A12b A13 A14 A15 A16 A17 A18 A19 : Mem 64 → Prop}
     {m : Mem 64}
-    (h : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆ A15 ⋆
-      A16 ⋆ A17 ⋆ A18 ⋆ A19) m) :
-    (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆ (A11 ⋆ (A12 ⋆
-      (A13 ⋆ (A14 ⋆ (A15 ⋆ (A16 ⋆ (A17 ⋆ (A18 ⋆ A19)))))))))))))))))) m :=
+    (h : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A12b ⋆ A13 ⋆ A14 ⋆
+      A15 ⋆ A16 ⋆ A17 ⋆ A18 ⋆ A19) m) :
+    (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆ (A11 ⋆ (A12 ⋆ (A12b ⋆
+      (A13 ⋆ (A14 ⋆ (A15 ⋆ (A16 ⋆ (A17 ⋆ (A18 ⋆ A19))))))))))))))))))) m :=
   sep_ac h
 
 public theorem initRegs_tail_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
@@ -951,6 +961,7 @@ public theorem initRegs_tail_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
         region hd.score (8 * hd.max_vars.toNat) ⋆ region hd.sim_sig (8 * hd.max_vars.toNat) ⋆
         region hd.min_stk (8 * fullMinDepthOf hd.max_vars.toNat) ⋆
         region hd.glue_used 256 ⋆ region hd.last_learned 64 ⋆
+        region (hd.last_learned + 64#64) (u32FullBytes hd.max_vars.toNat) ⋆
         region hd.arena (4 * hd.arena_cap.toNat) ⋆ region hd.watch_stk (4 * hd.wcap.toNat) ⋆
         region hd.delayed (12 * hd.delayed_cap.toNat) ⋆ region hd.red_refs (4 * hd.red_cap.toNat) ⋆
         region hd.extend_stk (4 * hd.extend_cap.toNat) ⋆
@@ -973,7 +984,7 @@ public theorem initRegs_tail_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
     4 * hd.scratch_cap.toNat)
   let ns : List Nat :=
     [ 16 * mx, 8 * mx, 8 * mx, 8 * mx, 8 * mx, 8 * mx, 8 * mx, 8 * mx, 8 * mx,
-      8 * md, 256, 64, 4 * hd.arena_cap.toNat, 4 * hd.wcap.toNat,
+      8 * md, 256, 64, u32FullBytes mx, 4 * hd.arena_cap.toNat, 4 * hd.wcap.toNat,
       12 * hd.delayed_cap.toNat, 4 * hd.red_cap.toNat, 4 * hd.extend_cap.toNat,
       4 * hd.scratch_cap.toNat, slack ]
   have htot : ns.sum =
@@ -985,7 +996,8 @@ public theorem initRegs_tail_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
   refine regions_collapse_eq (a := hd.watch_vec) htot hle ?_
   dsimp only [ns, List.foldr]
   simp only [sep_emp]
-  rw [← prp, ← pws, ← pws1, ← pws2, ← ptm, ← ptr, ← psc, ← psg, ← pms, ← pgu, ← pll, ← par,
+  rw [← prp, ← pws, ← pws1, ← pws2, ← ptm, ← ptr, ← psc, ← psg, ← pms, ← pgu, ← pll,
+    show hd.last_learned + 64#64 + BitVec.ofNat 64 (u32FullBytes mx) = hd.arena from par.symm,
     ← hwstk, ← hdel, ← hred, ← hext, ← hscr]
   exact sep_tail_repack hr_regs
 
@@ -1005,6 +1017,7 @@ private theorem initArrs_tail_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat
         array (t := i32) hd.min_stk (List.replicate (2 * fullMinDepthOf hd.max_vars.toNat) 0#32) ⋆
         array (t := i32) hd.glue_used (List.replicate 64 0#32) ⋆
         array (t := i32) hd.last_learned (List.replicate 16 0xFFFFFFFF#32) ⋆
+        region (hd.last_learned + 64#64) (u32FullBytes hd.max_vars.toNat) ⋆
         array (t := i32) hd.arena a.arena ⋆ array (t := i32) hd.watch_stk a.wstk ⋆
         array (t := i32) hd.delayed a.del ⋆ array (t := i32) hd.red_refs a.red ⋆
         array (t := i32) hd.extend_stk a.ext ⋆ array (t := i32) hd.scratch_buf a.sbuf ⋆
@@ -1024,17 +1037,17 @@ private theorem sep_init_repack
     {PF PL PR PTR PTP : Mem 64 → Prop}
     {PTM PHP PPS PMC PSH : Mem 64 → Prop}
     {PQP PQN PQS PFT PFD : Mem 64 → Prop}
-    {SLK : Mem 64 → Prop} {m : Mem 64}
+    {PLL SLK : Mem 64 → Prop} {m : Mem 64}
     (h : ((V ⋆ WV ⋆ LM ⋆ WVC ⋆ RPR ⋆ TMK ⋆ TRC ⋆ WSTK ⋆ MSTK ⋆ GU ⋆ LL) ⋆
         (MRK ⋆ PH ⋆ PT ⋆ PB ⋆ WB ⋆ FL ⋆ LV ⋆ RSN ⋆ HP ⋆ PS ⋆ QP ⋆ QN ⋆ QS ⋆ FT ⋆ FD ⋆ SC ⋆ SG) ⋆
         (TRL ⋆ TP ⋆ TMP ⋆ MC ⋆ SHR ⋆ WS ⋆ W1 ⋆ W2 ⋆ AR ⋆ DEL ⋆ RD ⋆ EXT ⋆ SBF) ⋆
         (PADB ⋆ (PF ⋆ PL ⋆ PR ⋆ PTR ⋆ PTP) ⋆ (PTM ⋆ PHP ⋆ PPS ⋆ PMC ⋆ PSH) ⋆
-          (PQP ⋆ PQN ⋆ PQS ⋆ PFT ⋆ PFD) ⋆ SLK)) m) :
+          (PQP ⋆ PQN ⋆ PQS ⋆ PFT ⋆ PFD) ⋆ PLL ⋆ SLK)) m) :
     (((V ⋆ WV ⋆ LM ⋆ MRK ⋆ PH ⋆ PT ⋆ PB ⋆ WB ⋆ PADB) ⋆
       (FL ⋆ LV ⋆ RSN ⋆ TRL ⋆ TP ⋆ (PF ⋆ PL ⋆ PR ⋆ PTR ⋆ PTP)) ⋆
       (TMP ⋆ HP ⋆ PS ⋆ MC ⋆ SHR ⋆ (PTM ⋆ PHP ⋆ PPS ⋆ PMC ⋆ PSH)) ⋆
       (QP ⋆ QN ⋆ QS ⋆ FT ⋆ FD ⋆ (PQP ⋆ PQN ⋆ PQS ⋆ PFT ⋆ PFD))) ⋆
-     (WVC ⋆ RPR ⋆ WS ⋆ W1 ⋆ W2 ⋆ TMK ⋆ TRC ⋆ SC ⋆ SG ⋆ MSTK ⋆ GU ⋆ LL ⋆ AR ⋆ WSTK ⋆ DEL ⋆
+     (WVC ⋆ RPR ⋆ WS ⋆ W1 ⋆ W2 ⋆ TMK ⋆ TRC ⋆ SC ⋆ SG ⋆ MSTK ⋆ GU ⋆ LL ⋆ PLL ⋆ AR ⋆ WSTK ⋆ DEL ⋆
        RD ⋆ EXT ⋆ SBF ⋆ SLK)) m :=
   sep_ac h
 
@@ -1064,12 +1077,13 @@ private theorem sep_init_repack
     region hd.extend_stk (4 * hd.extend_cap.toNat) ⋆
     region hd.scratch_buf (4 * hd.scratch_cap.toNat))) ⋆
   (initPadBytes hd ⋆ initPadU32A hd ⋆ initPadU32B hd ⋆ initPadU32C hd ⋆
+    region (hd.last_learned + 64#64) (u32FullBytes mx) ⋆
     region (hd.scratch_buf + BitVec.ofNat 64 (4 * hd.scratch_cap.toNat)) slack)
 
 private theorem sep_init_regs_repack
-    {B L1 L2 L3 T PB PA PC PD SLK : Mem 64 → Prop} {m : Mem 64}
-    (h : ((B ⋆ L1 ⋆ L2 ⋆ L3 ⋆ T) ⋆ (PB ⋆ PA ⋆ PC ⋆ PD ⋆ SLK)) m) :
-    ((B ⋆ PB) ⋆ (L1 ⋆ PA) ⋆ (L2 ⋆ PC) ⋆ (L3 ⋆ PD) ⋆ (T ⋆ SLK)) m :=
+    {B L1 L2 L3 T PB PA PC PD PLL SLK : Mem 64 → Prop} {m : Mem 64}
+    (h : ((B ⋆ L1 ⋆ L2 ⋆ L3 ⋆ T) ⋆ (PB ⋆ PA ⋆ PC ⋆ PD ⋆ PLL ⋆ SLK)) m) :
+    ((B ⋆ PB) ⋆ (L1 ⋆ PA) ⋆ (L2 ⋆ PC) ⋆ (L3 ⋆ PD) ⋆ (T ⋆ PLL ⋆ SLK)) m :=
   sep_ac h
 
 /-- Collapse raw `initArrsRegionsMem hd avail` into `region (hp + 1152#64) (avail - 1152)`. -/
@@ -1084,7 +1098,7 @@ public theorem initArrsRegionsMem_to_region {hd : FullHdr} {hp : BitVec 64} {ava
   have hu4 := u32FullBytes_ge4 hd.max_vars.toNat; have hu := u32FullBytes_ge hd.max_vars.toNat
   let mx := hd.max_vars.toNat
   let vb := valsBytes mx; let mb := markBytes mx; let ub := u32FullBytes mx
-  have hfb : fullFixedBytes mx = 1472 + 3 * vb + 5 * mb + 15 * ub + 80 * mx +
+  have hfb : fullFixedBytes mx = 1472 + 3 * vb + 5 * mb + 16 * ub + 80 * mx +
       8 * fullMinDepthOf mx := rfl
   change fullFixedBytes mx + 4 * hd.arena_cap.toNat + 4 * hd.wcap.toNat +
       12 * hd.delayed_cap.toNat + 4 * hd.red_cap.toNat + 4 * hd.extend_cap.toNat +
@@ -1136,7 +1150,7 @@ public theorem initStateArrsMem_to_region {hd : FullHdr} {hp : BitVec 64} {avail
   have hu4 := u32FullBytes_ge4 hd.max_vars.toNat; have hu := u32FullBytes_ge hd.max_vars.toNat
   let mx := hd.max_vars.toNat
   let vb := valsBytes mx; let mb := markBytes mx; let ub := u32FullBytes mx
-  have hfb : fullFixedBytes mx = 1472 + 3 * vb + 5 * mb + 15 * ub + 80 * mx +
+  have hfb : fullFixedBytes mx = 1472 + 3 * vb + 5 * mb + 16 * ub + 80 * mx +
       8 * fullMinDepthOf mx := rfl
   change fullFixedBytes mx + 4 * hd.arena_cap.toNat + 4 * hd.wcap.toNat +
       12 * hd.delayed_cap.toNat + 4 * hd.red_cap.toNat + 4 * hd.extend_cap.toNat +

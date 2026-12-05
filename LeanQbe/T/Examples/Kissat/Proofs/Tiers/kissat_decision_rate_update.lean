@@ -67,117 +67,122 @@ public theorem kissat_decision_rate_update_wp_gen (Γ : Env)
             rw [Blocks.get_here]
             sym =>
               fsteps_nogrp
-              · ftactic => (
-                  rename_i _ pk1 h_pk1 _ _ _ pk2 h_pk2 _ _
-                  have hidx2 : 1 ≤ ((2#64 + stFlag) * 8#64).toNat / 8 ∧
-                      ((2#64 + stFlag) * 8#64).toNat / 8 < 8 := by grind (instances := 0)
-                  have hlen_pk1 : pk1.length = 288 := by rw [h_pk1]; simp [hlen1]
-                  have hlen_pk2 : pk2.length = 288 := by rw [h_pk2]; simp [hlen_pk1]
-                  have hi_pk1 : M6ExtInitOk pk1 := by
-                    rw [h_pk1]; exact m6ExtInitOk_set_pos hi1 (by decide) _
-                  have hi_pk2 : M6ExtInitOk pk2 := by
-                    rw [h_pk2]; exact m6ExtInitOk_set_pos hi_pk1
-                                  (Nat.lt_of_lt_of_le (by decide) hidx2.1) _
-                  exact hQ pk2 _ ⟨hgeom1.cfg, hlen_pk2⟩ hi_pk2 (fun hi => by
-                    rw [h_pk2, h_pk1]
-                    exact hW2a.trans (hpres1 hi)
-                      (hW2a.trans (hW2a.set_dr _ (by decide) (by decide) _)
-                        (hW2a.set_dr _ hidx2.1 hidx2.2 _)))
-                    (by framecalc))
-              · ftactic => (
-                  rename_i _ pk2 h_pk2 _ hm2
-                  have hidx2 : 1 ≤ ((2#64 + stFlag) * 8#64).toNat / 8 ∧
-                      ((2#64 + stFlag) * 8#64).toNat / 8 < 8 := by grind (instances := 0)
-                  have hidx4 : 1 ≤ ((4#64 + stFlag) * 8#64).toNat / 8 ∧
-                      ((4#64 + stFlag) * 8#64).toNat / 8 < 8 := by grind (instances := 0)
-                  have hidx6 : 1 ≤ ((6#64 + stFlag) * 8#64).toNat / 8 ∧
-                      ((6#64 + stFlag) * 8#64).toNat / 8 < 8 := by grind (instances := 0)
-                  have hlen_pk2 : pk2.length = 288 := by rw [h_pk2]; simp [hlen1]
-                  have hi_pk2 : M6ExtInitOk pk2 := by
-                    rw [h_pk2]; exact m6ExtInitOk_set_pos hi1
-                                  (Nat.lt_of_lt_of_le (by decide) hidx2.1) _
-                  have hpres_pk2 : M6ExtInitOk ext → W2a ext pk2 := fun hi => by
-                    rw [h_pk2]
-                    exact hW2a.trans (hpres1 hi) (hW2a.set_dr _ hidx2.1 hidx2.2 _)
-                  refine wp_pure_group ?_ ?_
-                  · intro J1 xs1
-                    rw [Blocks.get_here]
-                    sym =>
-                      ftactic => (
-                        c0_hcall hFromU64
-                        dsimp only [f64uFromU64Spec]
-                        intro _r1
+              ftactic => (
+                refine wp_join_group (fun _ m' => ∃ ext', Inv ext' m') ?_ ?_
+                · intro J1 xs1 m2 ⟨ext2, hgeom2, hi2, hpres2, hm2⟩
+                  have hlen2 : ext2.length = 288 := hgeom2.len
+                  rw [Blocks.get_here]
+                  sym =>
+                    fsteps_nogrp
+                    ftactic => (
+                      rename_i _ pk2 h_pk2 _ hm2'
+                      have hidx2 : 1 ≤ ((2#64 + stFlag) * 8#64).toNat / 8 ∧
+                          ((2#64 + stFlag) * 8#64).toNat / 8 < 8 := by grind (instances := 0)
+                      have hidx4 : 1 ≤ ((4#64 + stFlag) * 8#64).toNat / 8 ∧
+                          ((4#64 + stFlag) * 8#64).toNat / 8 < 8 := by grind (instances := 0)
+                      have hidx6 : 1 ≤ ((6#64 + stFlag) * 8#64).toNat / 8 ∧
+                          ((6#64 + stFlag) * 8#64).toNat / 8 < 8 := by grind (instances := 0)
+                      have hlen_pk2 : pk2.length = 288 := by rw [h_pk2]; simp [hlen2]
+                      have hi_pk2 : M6ExtInitOk pk2 := by
+                        rw [h_pk2]; exact m6ExtInitOk_set_pos hi2
+                                      (Nat.lt_of_lt_of_le (by decide) hidx2.1) _
+                      have hpres_pk2 : M6ExtInitOk ext → W2a ext pk2 := fun hi => by
+                        rw [h_pk2]
+                        exact hW2a.trans (hpres2 hi) (hW2a.set_dr _ hidx2.1 hidx2.2 _)
+                      refine wp_pure_group ?_ ?_
+                      · intro J2 xs2
+                        rw [Blocks.get_here]
                         sym =>
-                          fsteps_nogrp
                           ftactic => (
-                            refine wp_pure_group ?_ ?_
-                            · intro J2 xs2
-                              rw [Blocks.get_here]
-                              sym =>
-                                fsteps_nogrp
-                                ftactic => (
-                                  refine wp_pure_group ?_ ?_
-                                  · intro J3 xs3
-                                    rw [Blocks.get_here]
-                                    sym =>
-                                      fsteps_nogrp
-                                      ftactic => (
-                                        rename_i _ pk4 h_pk4 _ _ _ pk6 h_pk6 _ _
-                                        have hlen_pk4 : pk4.length = 288 := by
-                                          rw [h_pk4]; simp [hlen_pk2]
-                                        have hlen_pk6 : pk6.length = 288 := by
-                                          rw [h_pk6]; simp [hlen_pk4]
-                                        have hi_pk4 : M6ExtInitOk pk4 := by
-                                          rw [h_pk4]; exact m6ExtInitOk_set_pos hi_pk2
-                                                        (Nat.lt_of_lt_of_le (by decide) hidx4.1) _
-                                        have hi_pk6 : M6ExtInitOk pk6 := by
-                                          rw [h_pk6]; exact m6ExtInitOk_set_pos hi_pk4
-                                                        (Nat.lt_of_lt_of_le (by decide) hidx6.1) _
-                                        exact hQ pk6 _ ⟨hgeom1.cfg, hlen_pk6⟩ hi_pk6 (fun hi => by
-                                          rw [h_pk6, h_pk4]
-                                          exact hW2a.trans (hpres_pk2 hi)
-                                            (hW2a.trans (hW2a.set_dr _ hidx4.1 hidx4.2 _)
-                                              (hW2a.set_dr _ hidx6.1 hidx6.2 _)))
-                                          (by framecalc))
-                                  · intro J3 hJ3
-                                    sym =>
-                                      fsteps_nogrp
-                                      · ftactic => (
-                                          c0_hcall hMul
-                                          dsimp only [f64uMulSpec]
-                                          intro _r_w
-                                          sym =>
-                                            fsteps_nogrp
-                                            ftactic => (
-                                              refine wp_pure_group ?_ ?_
-                                              · intro J4 xs4
-                                                rw [Blocks.get_here]
-                                                sym => fsteps_nogrp
-                                              · intro J4 hJ4
-                                                sym => fsteps_nogrp)))
-                            · intro J2 hJ2
-                              sym =>
-                                fsteps_nogrp
-                                all_goals ftactic => (
-                                  c0_hcall hSub
-                                  dsimp only [f64uSubSpec]
-                                  intro _r_s1
+                            c0_hcall hFromU64
+                            dsimp only [f64uFromU64Spec]
+                            intro _r1
+                            sym =>
+                              fsteps_nogrp
+                              ftactic => (
+                                refine wp_pure_group ?_ ?_
+                                · intro J3 xs3
+                                  rw [Blocks.get_here]
                                   sym =>
                                     fsteps_nogrp
                                     ftactic => (
-                                      c0_hcall hMul
-                                      dsimp only [f64uMulSpec]
-                                      intro _r_m1
+                                      refine wp_pure_group ?_ ?_
+                                      · intro J4 xs4
+                                        rw [Blocks.get_here]
+                                        sym =>
+                                          fsteps_nogrp
+                                          ftactic => (
+                                            rename_i _ pk4 h_pk4 _ _ _ pk6 h_pk6 _ _
+                                            have hlen_pk4 : pk4.length = 288 := by
+                                              rw [h_pk4]; simp [hlen_pk2]
+                                            have hlen_pk6 : pk6.length = 288 := by
+                                              rw [h_pk6]; simp [hlen_pk4]
+                                            have hi_pk4 : M6ExtInitOk pk4 := by
+                                              rw [h_pk4]
+                                              exact m6ExtInitOk_set_pos hi_pk2
+                                                (Nat.lt_of_lt_of_le (by decide) hidx4.1) _
+                                            have hi_pk6 : M6ExtInitOk pk6 := by
+                                              rw [h_pk6]
+                                              exact m6ExtInitOk_set_pos hi_pk4
+                                                (Nat.lt_of_lt_of_le (by decide) hidx6.1) _
+                                            exact hQ pk6 _ ⟨hgeom2.cfg, hlen_pk6⟩ hi_pk6
+                                              (fun hi => by
+                                              rw [h_pk6, h_pk4]
+                                              exact hW2a.trans (hpres_pk2 hi)
+                                                (hW2a.trans (hW2a.set_dr _ hidx4.1 hidx4.2 _)
+                                                  (hW2a.set_dr _ hidx6.1 hidx6.2 _)))
+                                              (by framecalc))
+                                      · intro J4 hJ4
+                                        sym =>
+                                          fsteps_nogrp
+                                          · ftactic => (
+                                              c0_hcall hMul
+                                              dsimp only [f64uMulSpec]
+                                              intro _r_w
+                                              sym =>
+                                                fsteps_nogrp
+                                                ftactic => (
+                                                  refine wp_pure_group ?_ ?_
+                                                  · intro J5 xs5
+                                                    rw [Blocks.get_here]
+                                                    sym => fsteps_nogrp
+                                                  · intro J5 hJ5
+                                                    sym => fsteps_nogrp)))
+                                · intro J3 hJ3
+                                  sym =>
+                                    fsteps_nogrp
+                                    all_goals ftactic => (
+                                      c0_hcall hSub
+                                      dsimp only [f64uSubSpec]
+                                      intro _r_s1
                                       sym =>
                                         fsteps_nogrp
                                         ftactic => (
-                                          first
-                                          | (c0_hcall hAdd; dsimp only [f64uAddSpec];
-                                             intro _r_a; sym => fsteps_nogrp)
-                                          | (c0_hcall hSub; dsimp only [f64uSubSpec];
-                                             intro _r_s2; sym => fsteps_nogrp))))))
-                  · intro J1 hJ1
-                    sym => fsteps_nogrp)
+                                          c0_hcall hMul
+                                          dsimp only [f64uMulSpec]
+                                          intro _r_m1
+                                          sym =>
+                                            fsteps_nogrp
+                                            ftactic => (
+                                              first
+                                              | (c0_hcall hAdd; dsimp only [f64uAddSpec];
+                                                 intro _r_a; sym => fsteps_nogrp)
+                                              | (c0_hcall hSub; dsimp only [f64uSubSpec];
+                                                 intro _r_s2; sym => fsteps_nogrp))))))
+                      · intro J2 hJ2
+                        sym => fsteps_nogrp)
+                · intro J1 hJ1
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic => (
+                        rename_i _ pk_s h_pks _ _
+                        refine ⟨pk_s, ⟨hgeom1.cfg, by rw [h_pks]; simp [hlen1]⟩,
+                          by rw [h_pks]; exact m6ExtInitOk_set_pos hi1 (by decide) _,
+                          fun hi => by
+                            rw [h_pks]
+                            exact hW2a.trans (hpres1 hi) (hW2a.set_dr _ (by decide) (by decide) _),
+                          by framecalc⟩)
+                    · ftactic => exact ⟨ext1, hgeom1, hi1, hpres1, hm1⟩)
           · intro J0 hJ0
             by_cases hst : h.stable = 0#64
             · sym =>

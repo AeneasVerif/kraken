@@ -319,8 +319,10 @@ public theorem fl_rsn_bin_wp {Γ Q X}
     (hri : (rsn32 &&& 0x7FFFFFFF#32).toNat < 2 * h.cur_vars.toNat ∧
       (cnfOfClauses F_cur).EntailsClause
         (cnfClause [lit'.toNat, (rsn32 &&& 0x7FFFFFFF#32).toNat]) ∧
-      ∃ m_ot < t'.toNat,
-        (vs.trail[m_ot]?.getD 0#32).toNat = (rsn32 &&& 0x7FFFFFFF#32).toNat ^^^ 1)
+      (((vs.level[(rsn32 &&& 0x7FFFFFFF#32).toNat / 2]?.getD 0#32).toNat = 0 ∧
+          vs.values[(rsn32 &&& 0x7FFFFFFF#32).toNat]?.getD 0#8 = 0xFF#8) ∨
+        ∃ m_ot < t'.toNat,
+          (vs.trail[m_ot]?.getD 0#32).toNat = (rsn32 &&& 0x7FFFFFFF#32).toNat ^^^ 1))
     (hm2 : (FlFocusMem hp h h1 ext vs1 ⋆ F hp h1 ⋆ R) m2)
     (hJexit : ∀ u uc dn tt un er mf,
       FlLoopInv F_cur cut hp h ext vs F R u uc dn tt er mf → Jexit (u, uc, dn, tt, un, er, ()) mf)
@@ -336,8 +338,12 @@ public theorem fl_rsn_bin_wp {Γ Q X}
   have hll_1 : vs1.level.length = h.max_vars.toNat := hmv_1 ▸ hok1.len.level_len
   have hml_1 : vs1.mark.length = h.max_vars.toNat := hmv_1 ▸ hok1.len.mark_len
   have hwl_1 : vs1.work_stk1.length = 2 * h.max_vars.toNat := hmv_1 ▸ hok1.len.work_stk1_len
-  obtain ⟨hot_lt, hent_bin, m_ot, hm_ot_lt, hm_ot_eq⟩ := hri
+  obtain ⟨hot_lt, hent_bin, hot_src⟩ := hri
   let ot32 := rsn32 &&& 0x7FFFFFFF#32
+  have hot_zero : (vs.level[ot32.toNat / 2]?.getD 0#32).toNat = 0 →
+      vs.values[ot32.toNat]?.getD 0#8 = 0xFF#8 := fun _ =>
+    hot_src.elim (fun h => h.2) fun ⟨m, hm, heq⟩ =>
+      (hw0.vals_neg_iff _ hot_lt).mpr (by rw [← heq]; exact hw0.trail_vals_true m (by omega))
   have h7f : (2147483647 : BitVec 32) = 0x7FFFFFFF#32 := rfl
   have hov_lt : ot32.toNat / 2 < h.cur_vars.toNat := Nat.div_lt_of_lt_mul hot_lt
   have hov_to : (ot32 >>> (1 : BitVec 32)).toNat = ot32.toNat / 2 := fl_bv32_lshr1 ot32
@@ -385,6 +391,8 @@ public theorem fl_rsn_bin_wp {Γ Q X}
                         rw [hov_to]; exact hov_lvl)).toNat := by assumption
                     rw [← hlvl_1, List.getElem?_eq_getElem hov_lvl, Option.getD_some]
                     simpa only [hov_to] using h1'
+                  obtain ⟨m_ot, hm_ot_lt, hm_ot_eq⟩ :=
+                    hot_src.elim (fun h => absurd h.1 (Nat.ne_of_gt hlvl_pos)) id
                   have hmrk0 : vs1.mark[ot32.toNat / 2]?.getD 0#8 = 0#8 := by
                     have h1' : BitVec.setWidth 32 (vs1.mark[(ot32 >>> (1 : BitVec 32)).toNat]'(by
                         rw [hov_to]; exact hov_mrk)) = 0#32 := by assumption
@@ -439,9 +447,11 @@ public theorem fl_rsn_bin_wp {Γ Q X}
                     rw [List.getElem?_eq_getElem hov_mrk, Option.getD_some]
                     intro hz; exact h1' (by simp only [hov_to, hz]; rfl)
                   have hot_in := fl_mark_lit_skip (mrk := vs1.mark) (t := t'.toNat)
-                    (q := ot32.toNat) hw0 hcl1 (by omega)
-                    (fun _ => ⟨m_ot, by omega, hm_ot_eq⟩)
-                    (fun _ => ⟨hmrk_nz, m_ot, hm_ot_lt, hm_ot_eq⟩)
+                    (q := ot32.toNat) hw0 hcl1 (by omega) hot_lt hot_zero
+                    (fun hlpos =>
+                      let ⟨m_ot, hm_ot_lt, hm_ot_eq⟩ :=
+                        hot_src.elim (fun h => absurd h.1 (Nat.ne_of_gt hlpos)) id
+                      ⟨hmrk_nz, m_ot, hm_ot_lt, hm_ot_eq⟩)
                   exact ⟨h1, vs1, hok1, rfl, hunres_t'_s, fun _ hl => hl, hot_in, hm2⟩
               · ftactic =>
                   have hlvl0 : (vs.level[ot32.toNat / 2]?.getD 0#32).toNat = 0 := by
@@ -450,8 +460,7 @@ public theorem fl_rsn_bin_wp {Γ Q X}
                     rw [← hlvl_1, List.getElem?_eq_getElem hov_lvl, Option.getD_some]
                     simp only [hov_to] at h1'; omega
                   have hot_in := fl_mark_lit_skip (mrk := vs1.mark) (t := t'.toNat)
-                    (q := ot32.toNat) hw0 hcl1 (by omega)
-                    (fun _ => ⟨m_ot, by omega, hm_ot_eq⟩) (fun hp => by omega)
+                    (q := ot32.toNat) hw0 hcl1 (by omega) hot_lt hot_zero (fun hp => by omega)
                   exact ⟨h1, vs1, hok1, rfl, hunres_t'_s, fun _ hl => hl, hot_in, hm2⟩)
 
 /-! ## 4. Large-Clause Reason Branch (`flRsnLargeExpr`, `fl_rsn_large_wp`) -/
@@ -587,7 +596,9 @@ public theorem fl_rsn_large_wp {Γ Q X}
       (vs.reason[lit'.toNat / 2]?.getD 0xFFFFFFFF#32).toNat = false)
     (hall : ∀ l ∈ arenaClauseLits vs.arena
         (vs.reason[lit'.toNat / 2]?.getD 0xFFFFFFFF#32).toNat,
-      l = lit'.toNat ∨ ∃ m_ot < t'.toNat, (vs.trail[m_ot]?.getD 0#32).toNat = l ^^^ 1)
+      l = lit'.toNat ∨
+      ((vs.level[l / 2]?.getD 0#32).toNat = 0 ∧ vs.values[l]?.getD 0#8 = 0xFF#8) ∨
+      ∃ m_ot < t'.toNat, (vs.trail[m_ot]?.getD 0#32).toNat = l ^^^ 1)
     (hm2 : (FlFocusMem hp h h1 ext vs1 ⋆ F hp h1 ⋆ R) m2)
     (hJrsn : ∀ u' dn' er' m3,
       FlRsnPost F_cur cut t'.toNat hp h ext vs vs1.tmp_lits F R u' dn' er' m3 →
@@ -757,8 +768,12 @@ public theorem fl_rsn_large_wp {Γ Q X}
                                 · ftactic =>
                                     have hot_ne : ot32.toNat ≠ lit'.toNat := fun he =>
                                       (by assumption : ot32 ≠ lit') (BitVec.eq_of_toNat_eq he)
-                                    obtain ⟨m_ot, hm_ot_lt, hm_ot_eq⟩ :=
-                                      (hall ot32.toNat hot_mem).resolve_left hot_ne
+                                    have hot_src := (hall ot32.toNat hot_mem).resolve_left hot_ne
+                                    have hot_zero : (vs.level[ot32.toNat / 2]?.getD 0#32).toNat =
+                                        0 → vs.values[ot32.toNat]?.getD 0#8 = 0xFF#8 := fun _ =>
+                                      hot_src.elim (fun h => h.2) fun ⟨m, hm, heq⟩ =>
+                                        (hw0.vals_neg_iff _ hot_lt).mpr
+                                          (by rw [← heq]; exact hw0.trail_vals_true m (by omega))
                                     have ha_mod : (rsn32.toNat + 3 + j.toNat) % 2 ^ 64 =
                                         (rsn32.setWidth 64 + 3#64 + j.setWidth 64).toNat := by
                                       rw [ha_to]; omega
@@ -802,6 +817,8 @@ public theorem fl_rsn_large_wp {Γ Q X}
                                                   rw [← hlvl_j, List.getElem?_eq_getElem hov_lvl,
                                                     Option.getD_some]
                                                   simpa only [hov_to] using hclv
+                                              obtain ⟨m_ot, hm_ot_lt, hm_ot_eq⟩ :=
+                                                hot_src.elim (fun h => by omega) id
                                               have hmrk0 :
                                                   vsj.mark[ot32.toNat / 2]?.getD 0#8 = 0#8 := by
                                                 have hcmk : BitVec.setWidth 32
@@ -915,8 +932,11 @@ public theorem fl_rsn_large_wp {Γ Q X}
                                                 exact hcmk (by simp only [hov_to, hz]; rfl)
                                               have hot_in := fl_mark_lit_skip (mrk := vsj.mark)
                                                 (t := t'.toNat) (q := ot32.toNat) hw0 hcl1
-                                                (by omega) (fun _ => ⟨m_ot, by omega, hm_ot_eq⟩)
-                                                (fun _ => ⟨hmrk_nz, m_ot, hm_ot_lt, hm_ot_eq⟩)
+                                                (by omega) hot_lt hot_zero
+                                                (fun _ =>
+                                                  let ⟨m_ot, hm_ot_lt, hm_ot_eq⟩ :=
+                                                    hot_src.elim (fun h => by omega) id
+                                                  ⟨hmrk_nz, m_ot, hm_ot_lt, hm_ot_eq⟩)
                                               have hcov2 := fl_take_succ_list _ hot_ll' _ hcovj
                                                 (hot_get' ▸ hot_in.elim
                                                   (fun h0 => Or.inr (Or.inl h0))
@@ -942,8 +962,7 @@ public theorem fl_rsn_large_wp {Γ Q X}
                                                 simp only [hov_to] at hclv; omega
                                               have hot_in := fl_mark_lit_skip (mrk := vsj.mark)
                                                 (t := t'.toNat) (q := ot32.toNat) hw0 hcl1
-                                                (by omega) (fun _ => ⟨m_ot, by omega, hm_ot_eq⟩)
-                                                (fun hp => by omega)
+                                                (by omega) hot_lt hot_zero (fun hp => by omega)
                                               have hcov2 := fl_take_succ_list _ hot_ll' _ hcovj
                                                 (hot_get' ▸ hot_in.elim
                                                   (fun h0 => Or.inr (Or.inl h0))

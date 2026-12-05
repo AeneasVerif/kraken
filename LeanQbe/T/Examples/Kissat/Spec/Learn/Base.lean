@@ -339,9 +339,10 @@ structure LearnOtfsCoreInvW (F0 : CNF Nat) (F_cur : List (List Nat))
     (vs.level[l / 2]?.getD 0#32).toNat = 0 →
     vs.reason[l / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
   frame_trail_lt : ∀ L ≤ h.cur_level.toNat,
-    (vs.frame_trail[L]?.getD 0#32).toNat ≤ h.trail_end.toNat
+    (if L = 0 then 0 else (vs.frame_trail[L]?.getD 0#32).toNat) ≤ h.trail_end.toNat
   frame_trail_mono : ∀ L1 L2, L1 ≤ L2 → L2 ≤ h.cur_level.toNat →
-    (vs.frame_trail[L1]?.getD 0#32).toNat ≤ (vs.frame_trail[L2]?.getD 0#32).toNat
+    (if L1 = 0 then 0 else (vs.frame_trail[L1]?.getD 0#32).toNat) ≤
+    (if L2 = 0 then 0 else (vs.frame_trail[L2]?.getD 0#32).toNat)
   frame_trail_before_lt : ∀ L, 1 ≤ L → L ≤ h.cur_level.toNat →
     ∀ i < (vs.frame_trail[L]?.getD 0#32).toNat,
       (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat < L
@@ -577,6 +578,7 @@ structure LearnClausePost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 
   min_clr_len_eq : h'.min_clr_len = h.min_clr_len
   work_stk1_eq : vs'.work_stk1 = vs.work_stk1
   work_stk2_eq : vs'.work_stk2 = vs.work_stk2
+  glue_used23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
   on_20 : r = 20#64 → F0.Unsat ∧ LearnClauseSparseInvW F0 F_cur hp h' ext' vs' ∧
     h'.cur_level.toNat < h.cur_level.toNat
   on_0 : r = 0#64 → LearnClauseSparseInvW F0 F_cur hp h' ext' vs'

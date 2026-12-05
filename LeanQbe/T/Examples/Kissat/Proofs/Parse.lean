@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Parse
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 public import LeanQbe.T.Examples.Kissat.Spec.Float64
 public import LeanQbe.T.Examples.Kissat.Spec.Heap
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Parse
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -35,12 +36,14 @@ open LeanQbe.T.Examples.Kissat.Src.Parse
 open LeanQbe.T.Examples.Kissat.Spec.Dimacs
 open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Spec.Heap
+open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Parse
 
 /-- Small-footprint upstream specification table covering all external callees of `Src.Parse`. -/
 @[expose] public def deps : List SpecEntry :=
   Spec.Dimacs.specs ++ Spec.Float64.specs ++ Spec.Heap.specs ++
-    [ ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [], assignAtLevelSpec, true⟩
+    [ ⟨"kissat_mark_added_literal", [i64, i32], [], markAddedLiteralSpec, true⟩
+    , ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [], assignAtLevelSpec, true⟩
     , ⟨"kissat_new_clause", [i64, i32, i32, .bool], [i64], newClauseSpec, true⟩
     , ⟨"kissat_search_propagate", [i64], [i64], searchPropagateParseSpec, true⟩
     , ⟨"kissat_defrag_vectors", [i64], [], defragVectorsSpec, true⟩ ]
@@ -76,6 +79,9 @@ public theorem cert : SegCert deps Src.Parse.fns Spec.Parse.specs := by
   have hProp : Γ.Has "kissat_search_propagate" searchPropagateParseSpec :=
     hDeps.has (e := ⟨"kissat_search_propagate", [i64], [i64], searchPropagateParseSpec, true⟩)
       (by simp [deps]) (by xfree)
+  have hMark : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec :=
+    hDeps.has (e := ⟨"kissat_mark_added_literal", [i64, i32], [], markAddedLiteralSpec, true⟩)
+      (by simp [deps]) (by xfree)
   have hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec :=
     hDeps.has (e := ⟨"kissat_defrag_vectors", [i64], [], defragVectorsSpec, true⟩)
       (by simp [deps]) (by xfree)
@@ -94,7 +100,7 @@ public theorem cert : SegCert deps Src.Parse.fns Spec.Parse.specs := by
       (by simp [Spec.Parse.specs]) (by xfree)
   simp only [Src.Parse.fns, Spec.Parse.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, trivial⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_activate_literal_wp Γ hInv hSub hPush⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_activate_literal_wp Γ hInv hSub hPush hMark⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_parse_clause_wp Γ hNextLit hAct hAssign hNew⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_tumble_finish_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,

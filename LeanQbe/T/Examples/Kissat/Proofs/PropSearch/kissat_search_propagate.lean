@@ -10,6 +10,9 @@ public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_delayed_slo
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_delayed_watches
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_propagate_watch_overflow
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_get_watermark4
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_deactivate_variable
 public import LeanQbe.T.Examples.Kissat.Src.PropSearch
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.EntryHelpers
@@ -29,6 +32,8 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.PropSearch
 
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec.Float64
+open LeanQbe.T.Examples.Kissat.Spec.Limits
+open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.PropSearch
 open LeanQbe.T.Examples.Kissat.Src.PropSearch
 
@@ -42,14 +47,17 @@ public theorem kissat_search_propagate_wp (Γ : Env)
     (hWm : Γ.Has "kissat_get_watermark4" getWatermark4Spec)
     (hFlushSlow : Γ.Has "kissat_flush_delayed_slow" flushDelayedSlowSpec)
     (hFlushWatches : Γ.Has "kissat_flush_delayed_watches" flushDelayedWatchesSpec)
-    (hPushOvf : Γ.Has "kissat_propagate_watch_overflow" propagateWatchOverflowSpec) :
+    (hPushOvf : Γ.Has "kissat_propagate_watch_overflow" propagateWatchOverflowSpec)
+    (hDeact : Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec)
+    (hExtGet : Γ.Has "kissat_ext_get64" extGet64Spec)
+    (hExtSet : Γ.Has "kissat_ext_set64" extSet64Spec) :
     ∀ a m Q X, searchPropagateSpec a m Q X →
       Func.wp Γ kissat_search_propagate_body a m Q X := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
     ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hl, hcw, hwat, hnd, hdm, hm, hQ⟩
   unfold Func.wp
   rw [kissat_search_propagate_body_eq]
-  exact searchEntryExpr_wp hIgnoreHot hWm hFlushSlow hFlushWatches hPushOvf
-    hm6 hb hl hcw hwat hnd hdm hm hQ
+  exact searchEntryExpr_wp hIgnoreHot hWm hFlushSlow hFlushWatches hPushOvf hDeact
+    hExtGet hExtSet hm6 hb hl hcw hwat hnd hdm hm hQ
 
 end LeanQbe.T.Examples.Kissat.Proofs.PropSearch

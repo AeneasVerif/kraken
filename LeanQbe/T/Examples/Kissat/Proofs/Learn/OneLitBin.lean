@@ -85,36 +85,40 @@ private theorem bin_jr_ret1_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     have := hobt.cl1_eq; have := hobt.hw1.cur_level_le; have := hobt.len1.trail_end_le; omega
   have halvl_eq : alvl.toNat = jlvlv.toNat := by
     rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-  have h_ot_trl : ∃ m < h2.trail_end.toNat,
-      (vs2.trail[m]?.getD 0#32).toNat = (jr &&& 0x7FFFFFFF#32).toNat ^^^ 1 ∧
-      (vs2.level[(jr &&& 0x7FFFFFFF#32).toNat / 2]?.getD 0#32).toNat ≤ jlvlv.toNat := by
-    obtain ⟨m, hm, hmeq⟩ := (hw2.vals_false_iff _ hot_lt).mp hot_f
-    exact ⟨m, hm, hmeq, hot_lv⟩
   have hl0 : alvl = 0#32 → (cnfOfClauses F_cur).EntailsClause (cnfClause [forced.toNat]) := by
     intro ha0
     have hj0 : jlvlv.toNat = 0 := by rw [← halvl_eq, ha0]; rfl
-    obtain ⟨m, hm, hmeq, hml0⟩ := h_ot_trl
-    have htr0 : (vs2.level[(vs2.trail[m]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
-      rw [hmeq, nat_xor1_div2]; omega
+    have hot0 : (vs2.level[(jr &&& 0x7FFFFFFF#32).toNat / 2]?.getD 0#32).toNat = 0 := by
+      omega
+    have hot_s := hw2.vals_level0_sound _ (nat_xor1_lt hot_lt)
+      ((hw2.vals_neg_iff _ hot_lt).mp hot_f) (by rw [nat_xor1_div2]; exact hot0)
     exact entails_of_mem_or_false hent_j fun l hl => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
-      exact hl.elim (fun he => he ▸ Or.inl List.mem_cons_self) fun he =>
-        Or.inr (he ▸ by have hs := hw2.level0_sound m hm htr0; rwa [hmeq] at hs)
+      exact hl.elim (fun he => he ▸ Or.inl List.mem_cons_self) fun he => Or.inr (he ▸ hot_s)
   have hrsn2 : 0 < alvl.toNat → jr ≠ 0xFFFFFFFF#32 →
       if (jr &&& 0x80000000#32) ≠ 0#32 then
         let ot := (jr &&& 0x7FFFFFFF#32).toNat
         ot < 2 * h2.cur_vars.toNat ∧
         (cnfOfClauses F_cur).EntailsClause (cnfClause [forced.toNat, ot]) ∧
-        ∃ m < h2.trail_end.toNat, (vs2.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
-          (vs2.level[ot / 2]?.getD 0#32).toNat ≤ alvl.toNat
+        (((vs2.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs2.values[ot]?.getD 0#8 = 0xFF#8) ∨
+          ∃ m < h2.trail_end.toNat, (vs2.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
+            (vs2.level[ot / 2]?.getD 0#32).toNat ≤ alvl.toNat)
       else
         jr.toNat ∈ arenaClauseRefs h2 vs2.arena ∧
         arenaClauseGarb vs2.arena jr.toNat = false ∧
         ∀ q ∈ arenaClauseLits vs2.arena jr.toNat,
-          q = forced.toNat ∨ ∃ m < h2.trail_end.toNat, (vs2.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
+          q = forced.toNat ∨
+          ((vs2.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs2.values[q]?.getD 0#8 = 0xFF#8) ∨
+          ∃ m < h2.trail_end.toNat, (vs2.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
             (vs2.level[q / 2]?.getD 0#32).toNat ≤ alvl.toNat := fun _ _ => by
     rw [ite_eq_left hjr_hi, halvl_eq]
-    exact ⟨hot_lt, hent_j, h_ot_trl⟩
+    refine ⟨hot_lt, hent_j, ?_⟩
+    rcases Nat.eq_zero_or_pos (vs2.level[(jr &&& 0x7FFFFFFF#32).toNat / 2]?.getD 0#32).toNat with
+      hz | hp
+    · exact Or.inl ⟨hz, hot_f⟩
+    · obtain ⟨m, hm, hmeq⟩ := hw2.vals_pos_on_trail _ (nat_xor1_lt hot_lt)
+        ((hw2.vals_neg_iff _ hot_lt).mp hot_f) (by rwa [nat_xor1_div2])
+      exact Or.inr ⟨m, hm, hmeq, hot_lv⟩
   have hw3 : LearnSparseCoreInvW F0 F_cur h3 vs3 :=
     chronoAssign_preserves_learnSparse hw2 (OneLitLengthsOk.toAssignLvl hlen2) hforced_lt hf_un
       (by rw [halvl_eq, hcl2]; exact hjl_le) (fun _ => hjr_ne) hl0 hrsn2
@@ -156,16 +160,28 @@ private theorem bin_jr_jump_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
     ot < 2 * h2.cur_vars.toNat ∧
     (cnfOfClauses F_cur).EntailsClause (cnfClause [forced.toNat, ot]) ∧
     vs2.values[ot]?.getD 0#8 = 0xFF#8 ∧ (vs2.level[ot / 2]?.getD 0#32).toNat ≤ jlvl := by
-  obtain ⟨m_o, hm_o, hm_oeq⟩ := (hw2.vals_false_iff other.toNat hother_lt2).mp hother_f2
+  have h0_ne : (vs2.level[other.toNat / 2]?.getD 0#32).toNat ≠ 0 := fun hz => by
+    have hr0 := hw2.vals_level0_rsn_none _ (nat_xor1_lt hother_lt2)
+      ((hw2.vals_neg_iff _ hother_lt2).mp hother_f2) (by rw [nat_xor1_div2]; exact hz)
+    rw [nat_xor1_div2, hnr_get] at hr0
+    exact hnr_ne hr0
+  obtain ⟨m_o, hm_o, hm_oeq⟩ := hw2.vals_pos_on_trail _ (nat_xor1_lt hother_lt2)
+    ((hw2.vals_neg_iff _ hother_lt2).mp hother_f2)
+    (by rw [nat_xor1_div2]; exact Nat.pos_of_ne_zero h0_ne)
   have hvar_o : (vs2.trail[m_o]?.getD 0#32).toNat / 2 = other.toNat / 2 := by
     rw [hm_oeq, nat_xor1_div2]
   have hrsn_o : vs2.reason[(vs2.trail[m_o]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = nr_ol := by
     rw [hvar_o, hnr_get]
   have hinv := hw2.reason_inv m_o hm_o (hrsn_o.symm ▸ hnr_ne)
   dsimp only at hinv; rw [hrsn_o, ite_eq_left hnr_hi] at hinv
-  obtain ⟨hot_lt, hent_ot, m_t, hm_t, hmt_eq, hot_lv⟩ := hinv
-  have hot_f : vs2.values[(nr_ol &&& 0x7FFFFFFF#32).toNat]?.getD 0#8 = 0xFF#8 :=
-    (hw2.vals_false_iff _ hot_lt).mpr ⟨m_t, Nat.lt_trans hm_t hm_o, hmt_eq⟩
+  obtain ⟨hot_lt, hent_ot, hdisj⟩ := hinv
+  have hfl_lv : vs2.values[(nr_ol &&& 0x7FFFFFFF#32).toNat]?.getD 0#8 = 0xFF#8 ∧
+      (vs2.level[(nr_ol &&& 0x7FFFFFFF#32).toNat / 2]?.getD 0#32).toNat ≤ jlvl := by
+    rcases hdisj with ⟨h0, hf⟩ | ⟨m_t, hm_t, hmt_eq, hot_lv⟩
+    · exact ⟨hf, by rw [h0]; exact Nat.zero_le _⟩
+    · refine ⟨(hw2.vals_neg_iff _ hot_lt).mpr ?_, by rw [← hother_lvl2, ← hvar_o]; exact hot_lv⟩
+      have ht := hw2.trail_vals_true m_t (Nat.lt_trans hm_t hm_o)
+      rwa [← hmt_eq]
   have hent_neg : (cnfOfClauses F_cur).EntailsClause
       (cnfClause [other.toNat ^^^ 1, (nr_ol &&& 0x7FFFFFFF#32).toNat]) := by rwa [← hm_oeq]
   have hent_swap : (cnfOfClauses F_cur).EntailsClause (cnfClause [other.toNat, forced.toNat]) :=
@@ -174,8 +190,7 @@ private theorem bin_jr_jump_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
       rcases hl with rfl | rfl
       · exact Or.inr rfl
       · exact Or.inl rfl)
-  exact ⟨hot_lt, bin_resolve hent_neg hent_swap, hot_f,
-    by rw [← hother_lvl2, ← hvar_o]; exact hot_lv⟩
+  exact ⟨hot_lt, bin_resolve hent_neg hent_swap, hfl_lv.1, hfl_lv.2⟩
 
 /-- FrameCalc WP proof for the binary-conflict branch (`h.confl_type = 1#64`) of
 `kissat_one_literal_on_conflict_level`. -/
@@ -247,13 +262,13 @@ public theorem oneLit_bin_branch_wp (Γ : Env) (F : OneLitExtraFrame)
   have ha_lvl : a.toNat / 2 < vs.level.length := by rw [hlen.level_len]; omega
   have hb_lvl : b.toNat / 2 < vs.level.length := by rw [hlen.level_len]; omega
   have hla_le : (vs.level[a.toNat / 2]'ha_lvl).toNat ≤ h.cur_level.toNat := by
-    obtain ⟨i, hi, hieq⟩ := (hw.vals_false_iff _ h0_lt).mp hf0
-    have hl := hw.lvl_le i hi; rw [hieq, nat_xor1_div2, ← ha_eq,
-      List.getElem?_eq_getElem ha_lvl, Option.getD_some] at hl; exact hl
+    have hl := hw.vals_lvl_le _ (nat_xor1_lt h0_lt) ((hw.vals_neg_iff _ h0_lt).mp hf0)
+    rw [nat_xor1_div2, ← ha_eq, List.getElem?_eq_getElem ha_lvl, Option.getD_some] at hl
+    exact hl
   have hlb_le : (vs.level[b.toNat / 2]'hb_lvl).toNat ≤ h.cur_level.toNat := by
-    obtain ⟨i, hi, hieq⟩ := (hw.vals_false_iff _ h1_lt).mp hf1
-    have hl := hw.lvl_le i hi; rw [hieq, nat_xor1_div2, ← hb_eq,
-      List.getElem?_eq_getElem hb_lvl, Option.getD_some] at hl; exact hl
+    have hl := hw.vals_lvl_le _ (nat_xor1_lt h1_lt) ((hw.vals_neg_iff _ h1_lt).mp hf1)
+    rw [nat_xor1_div2, ← hb_eq, List.getElem?_eq_getElem hb_lvl, Option.getD_some] at hl
+    exact hl
   replace hm := oneLitMem_extract_level hm
   have ha_idx : ((a >>> 1#32).setWidth 64).toNat = a.toNat / 2 := bv32_zext64_lshr_1 a
   have hb_idx : ((b >>> 1#32).setWidth 64).toNat = b.toNat / 2 := bv32_zext64_lshr_1 b
@@ -409,12 +424,10 @@ public theorem oneLit_bin_branch_wp (Γ : Env) (F : OneLitExtraFrame)
                                 ite_eq_left hjl_le_nl, hother_f1]
                             have hother_lvl2 : (vs2.level[other.toNat / 2]?.getD 0#32).toNat =
                                 jlvlv.toNat := by
-                              obtain ⟨m0, hm0, hm0_eq⟩ :=
-                                (hobt.hw1.vals_false_iff _ hother_lt).mp hother_f1
-                              have hlv := hbt2.lvl_eq m0 hm0; dsimp only at hlv
-                              rw [hm0_eq, nat_xor1_div2, hother_lvl1, ite_eq_left hjl_le_nl]
-                                at hlv
-                              rw [hlv]; exact hother_lvl1
+                              have hlv := hbt2.lvl_keep (other.toNat / 2) (by omega)
+                                (by rw [hother_lvl1]; exact hjl_le_nl)
+                              have heq := congrArg BitVec.toNat hlv
+                              simpa [hother_lvl1] using heq
                             have hent_fo : (cnfOfClauses F_cur).EntailsClause
                                 (cnfClause [forced.toNat, other.toNat]) := by
                               dsimp only [forced, other]; split

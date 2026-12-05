@@ -37,10 +37,10 @@ open LeanQbe.T.Examples.Kissat.Spec.Minimize
 open LeanQbe.T.Examples.Kissat.Src.Minimize
 
 private theorem shrink_lower_mark_post {h : FullHdr}
-    {mrk0 : List (BitVec 8)} {mclr0 wsort0 lvl rsns ar trl : List (BitVec 32)}
-    {keepSet : List Nat} {d : DfsScratch} {vals : List (BitVec 8)} {sstk : List (BitVec 32)}
-    (hb : MinBaseBounds h mrk0 mclr0 lvl rsns sstk wsort0 ar trl vals)
-    (hsi : d.Inv h mrk0 mclr0 wsort0 trl lvl rsns ar keepSet)
+    {vals mrk0 : List (BitVec 8)} {mclr0 wsort0 lvl rsns ar trl : List (BitVec 32)}
+    {keepSet : List Nat} {d : DfsScratch} {ws2 : List (BitVec 32)}
+    (hb : MinBaseBounds h mrk0 mclr0 lvl rsns ws2 wsort0 ar trl vals)
+    (hsi : d.Inv h vals mrk0 mclr0 wsort0 trl lvl rsns ar keepSet)
     {ov : Nat} (hov_lt : ov < h.cur_vars.toNat) (tag : BitVec 8)
     (htag : tag = 2#8 ∨ tag = 4#8)
     (hno8_d : (d.mrk[ov]?.getD 0#8 &&& 8#8) = 0#8)
@@ -50,12 +50,12 @@ private theorem shrink_lower_mark_post {h : FullHdr}
       let mrk' := minMarkMrk h1 d.mrk ov tag
       let mclr' := minMarkMclr h1 d.mrk d.min_clr ov tag
       MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat h.arena_len.toNat
-        h'.min_clr_len.toNat h'.min_clr_full mrk' mclr' trl lvl rsns ar keepSet) :
+        h'.min_clr_len.toNat h'.min_clr_full vals mrk' mclr' trl lvl rsns ar keepSet) :
     let h1 := d.hdr h
     let h' := minMarkHdr h1 d.mrk ov tag
     let mrk' := minMarkMrk h1 d.mrk ov tag
     let mclr' := minMarkMclr h1 d.mrk d.min_clr ov tag
-    MinMarkPost h mrk0 mrk' mclr0 mclr' wsort0 d.wsort trl lvl rsns ar
+    MinMarkPost h vals mrk0 mrk' mclr0 mclr' wsort0 d.wsort trl lvl rsns ar
       h'.min_clr_len h'.min_clr_full keepSet := by
   intro h1 h' mrk' mclr'
   have hmrk_len : h1.cur_vars.toNat ≤ d.mrk.length := by
@@ -80,8 +80,8 @@ public theorem kissat_shrink_lower_literal_wp (Γ : Env)
     ∀ args m Q X, kissatShrinkLowerLiteralSpec args m Q X →
       Func.wp Γ kissat_shrink_lower_literal_body args m Q X := by
   rintro ⟨hp, ot, ov, ⟨⟩⟩ m Q X
-    ⟨F_cur, h, vals, mrk, mclr, lvl, rsns, sstk, wsort, ar, trl, keepSet, R,
-      hov_eq, hpre, hm, hQ⟩
+    ⟨F_cur, h, vals, mrk, mclr, lvl, rsns, ws2, wsort, ar, trl, keepSet, R,
+      hov_eq, hpre, hot_pos, hm, hQ⟩
   have hb := hpre.bounds
   have htr := hpre.trail_inv
   have hmv := hb.mv_lt
@@ -92,7 +92,7 @@ public theorem kissat_shrink_lower_literal_wp (Γ : Env)
     have := hb.mrk_len; bv_omega
   have hno8_ov : (mrk[ov.toNat]?.getD 0#8 &&& 8#8) = 0#8 :=
     hpre.no_bit8 ov.toNat hov_lt (by rw [hov_eq]; exact Nat.le_refl _)
-  have hsi_init : (DfsScratch.ofHdr h mrk wsort mclr).Inv h mrk mclr wsort trl lvl rsns ar
+  have hsi_init : (DfsScratch.ofHdr h mrk wsort mclr).Inv h vals mrk mclr wsort trl lvl rsns ar
       keepSet :=
     dfsScratch_inv_init hb.mcl_le hpre.min_inv
   unfold Func.wp kissat_shrink_lower_literal_body
@@ -115,8 +115,8 @@ public theorem kissat_shrink_lower_literal_wp (Γ : Env)
     · ftactic =>
         let FailPost : Tup Val [] → Mem 64 → Prop := fun () m_d =>
           ∃ d : DfsScratch,
-            d.Inv h mrk mclr wsort trl lvl rsns ar keepSet ∧
-            DfsMem hp h d rsns lvl ar sstk R m_d
+            d.Inv h vals mrk mclr wsort trl lvl rsns ar keepSet ∧
+            DfsMem hp h d rsns lvl ar ws2 R m_d
         refine wp_join_group (ts := []) FailPost ?_ ?_
         · rintro _ ⟨⟩ m_d ⟨d, hsi_d, hm_d⟩
           rw [Blocks.get_here]
@@ -145,9 +145,7 @@ public theorem kissat_shrink_lower_literal_wp (Γ : Env)
               have hmclr_len : (d.hdr h).cur_vars.toNat ≤ d.min_clr.length := by
                 change h.cur_vars.toNat ≤ d.min_clr.length
                 rw [hsi_d.mclr_len]; exact Nat.le_trans hb.cv_le hb.mclr_len
-              have htr_u : MinTrailInv F_cur (d.hdr h) vals lvl rsns trl ar :=
-                ⟨htr.arena, htr.cur_level_le, htr.trail_lits_lt, htr.trail_vars_nodup,
-                 htr.vals_false_iff, htr.lvl_le, htr.level0_sound, htr.reason_inv_below⟩
+              have htr_u := minTrailInv_hdrUpd d.mcl d.mcf d.ticks htr
               have hmin_f := minMarkInv_step_poison hcv32 hmrk_len hmclr_len
                 htr_u hsi_d.min_inv hov_lt hno8_d
               have hpost_f := shrink_lower_mark_post hb hsi_d hov_lt 4#8 (Or.inr rfl) hno8_d
@@ -166,12 +164,12 @@ public theorem kissat_shrink_lower_literal_wp (Γ : Env)
                 exact ⟨DfsScratch.ofHdr h mrk wsort mclr, hsi_init, hm⟩
             · ftactic =>
                 apply wp_call_of_spec; apply hDfs
-                refine ⟨F_cur, h, vals, mrk, mclr, lvl, rsns, sstk, wsort, ar, trl, keepSet, R,
-                  hpre, hm, fun ok_d mrk_d mclr_d wsort_d mcl_d mcf_d ticks_d m_d
+                refine ⟨F_cur, h, vals, mrk, mclr, lvl, rsns, ws2, wsort, ar, trl, keepSet, R,
+                  hpre, hot_pos, hm, fun ok_d mrk_d mclr_d wsort_d mcl_d mcf_d ticks_d m_d
                     hpost_d hok_d hm_d => ?_⟩
                 let d : DfsScratch := ⟨mrk_d, wsort_d, mclr_d, mcl_d, mcf_d, ticks_d⟩
-                have hsi_d : d.Inv h mrk mclr wsort trl lvl rsns ar keepSet := hpost_d
-                have hm_d' : DfsMem hp h d rsns lvl ar sstk R m_d := hm_d
+                have hsi_d : d.Inv h vals mrk mclr wsort trl lvl rsns ar keepSet := hpost_d
+                have hm_d' : DfsMem hp h d rsns lvl ar ws2 R m_d := hm_d
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
@@ -193,7 +191,7 @@ public theorem kissat_shrink_lower_literal_wp (Γ : Env)
                       have hmin_f :
                           MinMarkInv h.cur_vars.toNat h.cur_level.toNat h.trail_end.toNat
                             h.arena_len.toNat h'.min_clr_len.toNat h'.min_clr_full
-                            d'.mrk d'.min_clr trl lvl rsns ar keepSet := by
+                            vals d'.mrk d'.min_clr trl lvl rsns ar keepSet := by
                         dsimp only [Arg.val] at hok_d
                         rw [← hov_eq] at hok_d
                         exact (hok_d hok_true).2

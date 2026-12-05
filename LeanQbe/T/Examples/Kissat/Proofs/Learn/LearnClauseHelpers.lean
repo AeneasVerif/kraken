@@ -194,6 +194,7 @@ public theorem lcLengths_of_backtrack {F0 : CNF Nat} {F_cur : List (List Nat)}
       q_stamp_len := hb.q_stamp_len
       wsort_len := len_eq_of (hun .wsort (by decide)) hl.wsort_len
       score_len := hb.score_len
+      glue_used_len := len_eq_of (hun .glue_used (by decide)) hl.glue_used_len
       last_learned_len := len_eq_of (hun .last_learned (by decide)) hl.last_learned_len
       delayed_len_arr := len_eq_of (hun .delayed (by decide)) hl.delayed_len_arr
       scratch_buf_len := len_eq_of (hun .scratch_buf (by decide)) hl.scratch_buf_len
@@ -445,11 +446,11 @@ public theorem lcLengths_of_reducePurge {h h' : FullHdr} {vs vs_r : ArrVals}
         (patchArrs_not_mem vs reducePurgeArrays vs_r (a := .walk_best) (by decide))
         (hmv ▸ hl.walk_best_len)
       q_prev_len := len_eq_of
-        (patchArrs_not_mem vs reducePurgeArrays vs_r (a := .q_prev) (by decide))
-        (hmv ▸ hl.q_prev_len)
+        (patchArrs_mem vs reducePurgeArrays vs_r (a := .q_prev) (by decide)) hr.q_prev_len
       q_next_len := len_eq_of
-        (patchArrs_not_mem vs reducePurgeArrays vs_r (a := .q_next) (by decide))
-        (hmv ▸ hl.q_next_len)
+        (patchArrs_mem vs reducePurgeArrays vs_r (a := .q_next) (by decide)) hr.q_next_len
+      glue_used_len := len_eq_of
+        (patchArrs_mem vs reducePurgeArrays vs_r (a := .glue_used) (by decide)) hr.glue_used_len
       work_stk1_len := len_eq_of
         (patchArrs_not_mem vs reducePurgeArrays vs_r (a := .work_stk1) (by decide))
         (hmv ▸ hl.work_stk1_len)
@@ -512,18 +513,19 @@ public theorem reduceSparseCore_congr_vals {F0 : CNF Nat} {F_cur : List (List Na
     trail_lits_lt := h5 ▸ hc.trail_lits_lt
     trail_vars_nodup := h5 ▸ hc.trail_vars_nodup
     vals_domain := h6 ▸ hc.vals_domain
-    vals_true_iff := h5 ▸ h6 ▸ hc.vals_true_iff
-    vals_false_iff := h5 ▸ h6 ▸ hc.vals_false_iff
-    lvl_le := h5 ▸ h7 ▸ hc.lvl_le
+    vals_neg_iff := h6 ▸ hc.vals_neg_iff
+    trail_vals_true := h5 ▸ h6 ▸ hc.trail_vals_true
+    vals_pos_on_trail := h5 ▸ h6 ▸ h7 ▸ hc.vals_pos_on_trail
+    vals_lvl_le := h6 ▸ h7 ▸ hc.vals_lvl_le
     dec_earliest := h5 ▸ h7 ▸ h8 ▸ hc.dec_earliest
     levels_inhabited := h5 ▸ h7 ▸ hc.levels_inhabited
-    level0_sound := h5 ▸ h7 ▸ hc.level0_sound
+    vals_level0_sound := h6 ▸ h7 ▸ hc.vals_level0_sound
     trail_pos_inv := h5 ▸ h9 ▸ hc.trail_pos_inv
-    level0_rsn_none := h5 ▸ h7 ▸ h8 ▸ hc.level0_rsn_none
+    vals_level0_rsn_none := h6 ▸ h7 ▸ h8 ▸ hc.vals_level0_rsn_none
     frame_trail_lt := h10 ▸ hc.frame_trail_lt
     frame_trail_mono := h10 ▸ hc.frame_trail_mono
     frame_trail_before_lt := h5 ▸ h7 ▸ h10 ▸ hc.frame_trail_before_lt
-    reason_inv := h1 ▸ h5 ▸ h7 ▸ h8 ▸ hc.reason_inv
+    reason_inv := h1 ▸ h5 ▸ h6 ▸ h7 ▸ h8 ▸ hc.reason_inv
     reason_lit_mem := h1 ▸ h5 ▸ h8 ▸ hc.reason_lit_mem }
 
 public theorem learnOtfs_with_tmp {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
@@ -579,12 +581,15 @@ public theorem learnSparse_of_assignLvl {F0 : CNF Nat} {F_cur : List (List Nat)}
         let ot := (rsn &&& 0x7FFFFFFF#32).toNat
         ot < 2 * h.cur_vars.toNat ∧
         (cnfOfClauses F_cur).EntailsClause (cnfClause [lit.toNat, ot]) ∧
-        ∃ m < h.trail_end.toNat, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
-          (vs.level[ot / 2]?.getD 0#32).toNat ≤ alvl.toNat
+        (((vs.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs.values[ot]?.getD 0#8 = 0xFF#8) ∨
+          ∃ m < h.trail_end.toNat, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
+            (vs.level[ot / 2]?.getD 0#32).toNat ≤ alvl.toNat)
       else
         rsn.toNat ∈ arenaClauseRefs h vs.arena ∧ arenaClauseGarb vs.arena rsn.toNat = false ∧
         ∀ q ∈ arenaClauseLits vs.arena rsn.toNat,
-          q = lit.toNat ∨ ∃ m < h.trail_end.toNat, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
+          q = lit.toNat ∨
+          ((vs.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs.values[q]?.getD 0#8 = 0xFF#8) ∨
+          ∃ m < h.trail_end.toNat, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
             (vs.level[q / 2]?.getD 0#32).toNat ≤ alvl.toNat)
     (hrsn_mem : 0 < alvl.toNat → rsn ≠ 0xFFFFFFFF#32 → (rsn &&& 0x80000000#32) = 0#32 →
       lit.toNat ∈ arenaClauseLits vs.arena rsn.toNat) :
@@ -880,8 +885,7 @@ public theorem learnSparse_of_eagerSubsume {F0 : CNF Nat} {F_cur : List (List Na
                   0x80000000#32) = 0#32 := Decidable.byContradiction hlg
               obtain ⟨hrr, hng, hall⟩ := hrs
               have hp_lt := hi.core.trail_lits_lt idx hidx
-              have hval1 : vs.values[(vs.trail[idx]?.getD 0#32).toNat]?.getD 0#8 = 1#8 :=
-                (hi.core.vals_true_iff _ hp_lt).mpr ⟨idx, hidx, rfl⟩
+              have hval1 := hi.core.trail_vals_true idx hidx
               have hlv_pos : 0 <
                   (vs.level[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat := by
                 rcases Nat.eq_zero_or_pos
@@ -1349,6 +1353,7 @@ public structure LcAddClPre (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVe
   min_clr_len_eq : h_c.min_clr_len = h.min_clr_len
   work_stk1_eq : vs_c.work_stk1 = vs.work_stk1
   work_stk2_eq : vs_c.work_stk2 = vs.work_stk2
+  glue_used23_eq : vs_c.glue_used[23]? = vs.glue_used[23]?
 
 /-- Clause-reference specification returned by `kissat_new_clause` in `kissat_learn_clause`. -/
 @[expose] public def LcNrSpec (F_cur : List (List Nat)) (h : FullHdr) (uip wm : BitVec 32)

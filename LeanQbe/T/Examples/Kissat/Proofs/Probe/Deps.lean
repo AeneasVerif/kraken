@@ -125,7 +125,8 @@ core/frame fields across `M6HdrExt` classification updates. -/
       ProbeSparseInv F0 h vs ∧ (ProbeMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → h.CfgEq h' → ProbeHdrBounds h' → ArrLensOk h' probeArrs vs' →
-        h'.fuel.toNat ≤ h.fuel.toNat → (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
+        h'.fuel.toNat ≤ h.fuel.toNat →
+        (if r20Inv then r = 1#64 ∨ r = 2#64 ∨ r = 20#64 else r = 1#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
         (if r20Inv then ProbeSparseInv F0 h' vs' else r = 1#64 → ProbeSparseInv F0 h' vs') →
         (ProbeMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' →
@@ -194,7 +195,8 @@ helpers. -/
     vs'.glue_used = vs.glue_used
 
 public theorem ProbeCoreArrsEq.refl (vs : ArrVals) : ProbeCoreArrsEq vs vs := by
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl⟩
 
 /-- Framed `get_watermark` spec for `kissat_probe_delta_ticks` (header + `ext` + `F` +
 `HRel`/`Rel`). -/
@@ -273,6 +275,7 @@ public theorem ProbeCoreArrsEq.refl (vs : ArrVals) : ProbeCoreArrsEq vs vs := by
           M6Geom hp ext' → h.CfgEq h' → ProbeHdrBounds h' → ArrLensOk h' probeArrs vs' →
             h'.fuel.toNat ≤ h.fuel.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
             (r = 20#64 → F0.Unsat) → (r ≠ 20#64 → ProbeSparseInv F0 h' vs') →
+            h'.probing = h.probing →
             (ProbeMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m'
 
 /-- Framed contract for `kissat_resume_sparse_nosort` inside `kissat_probe`. -/

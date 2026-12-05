@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.Base
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_delayed_slow
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_delayed_watches
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_propagate_watch_overflow
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_deactivate_variable
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.WatchFlushHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.WitnessHelpers
@@ -53,6 +54,7 @@ open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
+open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.PropSearch
@@ -72,6 +74,7 @@ private theorem postOvfConfl_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m2
     {j1 : Cont [i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, Ty.bool]}
     (hFlushWatches : Γ.Has "kissat_flush_delayed_watches" flushDelayedWatchesSpec)
     (hPushOvf : Γ.Has "kissat_propagate_watch_overflow" propagateWatchOverflowSpec)
+    (hDeact : Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec)
     (hm_ctx : ctx.wvecPtr = hOuter.watch_vec) (hctx_ar : ctx.arenaPtr = hOuter.arena)
     (hwstk : wstkPtr = hOuter.watch_stk) (hnl64 : nl64.toNat = 2 * notLit32.toNat)
     (hstop : mode.stopOnConfl = true) (hbrk2 : brk2 = 0#64)
@@ -143,7 +146,7 @@ private theorem postOvfConfl_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m2
             Arg.var cr, Arg.var ri, ()))) m2 := by
   obtain ⟨_, hSlice0, vsInit0, hMemL, hL, vsL, invL, hpS, hpM_L, hpH_L, hSl_al, hSl_cv,
     hSl_cl, hSl_uf, hSl_ua, hM_c0L, hM_c1L, hSl_c0L, hSl_c1L, hSl_stL, hM_stL, hSl_ctL, hSl_crL,
-    hI_dz, hI_perm, hI_ext, hI_rsn, hI_un, hmL⟩ := hinv2.on_true rfl
+    hI_dz, hI_perm, hI_ext, hI_rsn, hI_vlp, hI_nl, hI_un, hmL⟩ := hinv2.on_true rfl
   have hwsL : wstkPtr = hL.watch_stk :=
     hwstk.trans (congrArg FullHdrCfg.watch_stk hpH_L.cfg).symm
   have hwvL : ctx.wvecPtr = hL.watch_vec :=
@@ -169,11 +172,13 @@ private theorem postOvfConfl_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m2
     rw [hnl_lvl, ← hpres1, ← hpres2]
   let Inv3 : OvfJ3ConflSt → Mem 64 → Prop := fun s m3 =>
     if s.ovf then
-      ∃ (w0 : BitVec 32) (st_prev : PropInnerState) (h_ovf : FullHdr) (vs_ovf : ArrVals),
+      ∃ (w0 : BitVec 32) (st_prev : PropInnerState) (hMem_ovf h_ovf : FullHdr)
+          (vs_ovf : ArrVals),
         p2.toNat ≤ st_prev.p.toNat ∧ st_prev.p.toNat + 2 ≤ ed2.toNat ∧
         s.te = st_prev.tend ∧ s.ua = st_prev.unass ∧ s.uf = st_prev.unfl ∧
         s.p = st_prev.p + 2#64 ∧ s.q = st_prev.q ∧ s.di = st_prev.di ∧ s.brk = brk2 ∧
-        PropOvfExit mode F0 F_cur ctx hSlice0 vsInit0 hMemL h_ovf vs_ovf notLit32
+        hMem_ovf.confl_lit0 = hMemL.confl_lit0 ∧ hMem_ovf.confl_lit1 = hMemL.confl_lit1 ∧
+        PropOvfExit mode F0 F_cur ctx hSlice0 vsInit0 hMem_ovf h_ovf vs_ovf notLit32
           w0 s.cr s.oth s.rep off2.toNat ed2.toNat s.ri
           { st_prev with ticks := s.tk, p := st_prev.p + 2#64 } R m3
     else
@@ -213,9 +218,12 @@ private theorem postOvfConfl_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m2
                 ⟨hnl_on, fun _ => ⟨hMem', h', vs', hj1', hne2⟩, fun ht => by cases ht⟩
               exact hJ4 ⟨off2, s3.p, s3.q, ed2, s3.di, s3.brk⟩ m3
                 (by dsimp only [Inv4]; rw [hovf3]; exact ⟨hlt_m, hj2_f⟩)
-      · obtain ⟨w0, st_prev, h_ovf, vs_ovf, hp_ge, hlt2, hte, hua, huf, hp3, hq3, hdi3,
-          hbrk3, hox⟩ := hinv3
+      · obtain ⟨w0, st_prev, hMem_ovf, h_ovf, vs_ovf, hp_ge, hlt2, hte, hua, huf, hp3, hq3,
+          hdi3, hbrk3, hc0_ovf, hc1_ovf, hox⟩ := hinv3
         let st3 : PropInnerState := { st_prev with ticks := s3.tk, p := st_prev.p + 2#64 }
+        have hpM_ovf : PropSearchHdrPres hOuter hMem_ovf := hpS.trans hox.inv_ovf.mem_pres
+        have hM_st_ovf : hMem_ovf.search_ticks = hOuter.search_ticks :=
+          hox.inv_ovf.mem_sync.2.2.2.2.2.2.2.2.2.2.2.1.trans hSl_stL
         have hpH_ovf : PropSearchHdrPres hOuter h_ovf := hpS.trans hox.inv_ovf.hdr_pres
         have hws_ovf : wstkPtr = h_ovf.watch_stk :=
           hwstk.trans (congrArg FullHdrCfg.watch_stk hpH_ovf.cfg).symm
@@ -230,18 +238,19 @@ private theorem postOvfConfl_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m2
           omega
         have hp3_eq : (st_prev.p + 2#64).toNat = st_prev.p.toNat + 2 := bv64_add2_toNat (by omega)
         have hovf_true : true = true → PropOvfExit mode F0 F_cur ctx hSlice0 vsInit0
-            hMemL h_ovf vs_ovf notLit32 w0 s3.cr s3.oth s3.rep off2.toNat ed2.toNat s3.ri
+            hMem_ovf h_ovf vs_ovf notLit32 w0 s3.cr s3.oth s3.rep off2.toNat ed2.toNat s3.ri
             st3 R m3 :=
           fun _ => hox
         rw [hte, hua, huf, hp3, hq3, hdi3]
         refine ovfFlushHandleExpr_wp (st := st3) hFlushWatches hPushOvf har_ovf hwv_ovf hws_ovf
           hnl64 rfl rfl rfl rfl rfl hovf_true (fun hf => by cases hf)
           (fun hMem2 h2 vs3 m4 off1 p1 q1 ed1 _ hi3 hp02 hp0s hpM_2 heqh2 heqM2 hpm3
-              hte3 hrs3 hun3 hdl3 hsub4 hm4 => by
-            have hstep_j2 := ovf_j2_step_ok hnl_on hox.inv_ovf hpS hpM_L hpH_ovf hSl_al hSl_cv
-              hSl_cl hSl_uf hSl_ua hM_c0L hM_c1L hSl_c0L hSl_c1L hSl_stL hM_stL hSl_ctL hSl_crL
-              hI_dz hI_perm hI_ext hI_rsn hI_un hi3 hp02 hp0s hpM_2 heqh2 heqM2 hpm3 hte3 hrs3
-              hun3 hdl3 hm4
+              hte3 hrs3 hvlp3 hun3 hdl3 hsub4 hm4 => by
+            have hstep_j2 := ovf_j2_step_ok hnl_on hox.inv_ovf hpS hpM_ovf hpH_ovf hSl_al hSl_cv
+              hSl_cl hSl_uf hSl_ua (hc0_ovf.trans hM_c0L) (hc1_ovf.trans hM_c1L) hSl_c0L hSl_c1L
+              hSl_stL hM_st_ovf hSl_ctL hSl_crL hI_dz hI_perm hI_ext hI_rsn hI_vlp hI_nl
+              hox.no_large_absurd hI_un hi3 hp02 hp0s hpM_2 heqh2 heqM2 hpm3 hte3 hrs3 hvlp3 hun3
+              hdl3 hm4
             have hmeas4 : ovfMeasure ed1 p1 true < ovfMeasure ed2 p2 true := by
               dsimp only [ovfMeasure, st3] at hsub4 ⊢; rw [hp3_eq] at hsub4; omega
             have hj2_4 : PropOvfJ2Inv mode F0 F_cur ctx hOuter vsOuter notLit32
@@ -253,11 +262,12 @@ private theorem postOvfConfl_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m2
                   exact hJ4 ⟨off1, p1, q1, ed1, 0#64, s3.brk⟩ m4
                     (by dsimp only [Inv4]; rw [hovf3]; exact ⟨hmeas4, hj2_4⟩))
           (fun hMem2 h2 vs3 m4 off1 p1 q1 ed1 _ heqh2 heqM2 hb2 hl3 hsw3 hsp3 hwlp3
-              hun3 har3 hdl3 htrl3 hval3 hlvl3 hrsn3 htp3 hq2 hm4 => by
-            have hj1_oom := ovf_j1_from_oom hox.inv_ovf hpS hpM_L hpH_ovf hSl_al hSl_cv hSl_cl
-              hSl_uf hSl_ua hM_c0L hM_c1L hSl_c0L hSl_c1L hSl_stL hM_stL hSl_ctL hSl_crL
-              hI_dz hI_perm hI_ext hI_rsn hI_un heqh2 heqM2 hb2 hl3 hsw3 hsp3 hwlp3 hun3 har3
-              hdl3 htrl3 hval3 hlvl3 hrsn3 htp3 hq2 hm4
+              hun3 har3 hdl3 htrl3 hval3 hlvl3 hrsn3 htp3 hgu3 hq2 hm4 => by
+            have hj1_oom := ovf_j1_from_oom hox.inv_ovf hpS hpM_ovf hpH_ovf hSl_al hSl_cv
+              hSl_cl hSl_uf hSl_ua (hc0_ovf.trans hM_c0L) (hc1_ovf.trans hM_c1L) hSl_c0L hSl_c1L
+              hSl_stL hM_st_ovf hSl_ctL hSl_crL hI_dz hI_perm hI_ext hI_rsn hI_vlp hI_nl
+              hox.no_large_absurd hI_un heqh2 heqM2 hb2 hl3 hsw3 hsp3 hwlp3 hun3 har3 hdl3 htrl3
+              hval3 hlvl3 hrsn3 htp3 hgu3 hq2 hm4
             sym =>
               fsteps_nogrp
               · ftactic =>
@@ -280,13 +290,14 @@ private theorem postOvfConfl_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m2
             Arg.var st.unass, Arg.var st.unfl, Arg.var tkL, Arg.var pL, Arg.var st.q,
             Arg.var st.di, Arg.var brk2, Arg.imm true, Arg.var rep, Arg.var oth,
             Arg.var cr, Arg.var ri, ()))) m2 := by
-      refine innerLoopExpr_wp invL hwsL hendL hnl_lvlL hnl_on_sl hign_arg hign_mode hno_ign
-        hmL ?_ ?_ ?_ ?_
-      · intro h' vs' st' m' inv' hp_eq hm'
+      refine innerLoopExpr_wp hDeact invL hwsL hendL hnl_lvlL hnl_on_sl hign_arg hign_mode
+        hno_ign hmL ?_ ?_ ?_ ?_
+      · intro hMem' h' vs' st' m' inv' hc0' hc1' hp_eq hm'
         have hj1_end := ovf_j1_from_inner rfl rfl inv' hpS (hpS.trans inv'.mem_pres)
           (hpS.trans inv'.hdr_pres) hSl_al hSl_cv hSl_cl hSl_uf hSl_ua
-          hM_c0L hM_c1L hSl_c0L hSl_c1L hSl_stL hM_stL hSl_ctL hSl_crL
-          hI_dz hI_perm hI_ext hI_rsn hI_un hm'
+          (hc0'.trans hM_c0L) (hc1'.trans hM_c1L) hSl_c0L hSl_c1L hSl_stL
+          (inv'.mem_sync.2.2.2.2.2.2.2.2.2.2.2.1.trans hSl_stL) hSl_ctL hSl_crL
+          hI_dz hI_perm hI_ext hI_rsn hI_vlp hI_nl hI_un hm'
         have hp2_le : p2.toNat ≤ st'.p.toNat := by rw [hp_eq]; exact invL.split_w.p_le_end
         have hpe_le : st'.p.toNat ≤ ed2.toNat := by rw [hp_eq]; exact Nat.le_refl _
         sym =>
@@ -295,11 +306,11 @@ private theorem postOvfConfl_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m2
               exact hJ3 ⟨st'.tend, st'.unass, st'.unfl, st'.ticks, st'.p, st'.q, st'.di,
                 brk2, false, 0#32, 0#32, 0#32, 0#64⟩ m' (by
                   dsimp only [Inv3]
-                  exact ⟨hp2_le, hpe_le, by rw [hbrk2]; decide, hMemL, h', vs',
+                  exact ⟨hp2_le, hpe_le, by rw [hbrk2]; decide, hMem', h', vs',
                     hbrk2 ▸ hj1_end⟩)
       · intro _ st' other hMem' h' vs' p1 q1 m' hce hp1 hq1 hp1_ge hend_w
         have hj1_cb := ovf_j1_from_confl rfl hend_w invL hce hstop hpS hSl_cv hSl_al hSl_cl
-          hSl_uf hSl_ua hSl_stL hI_dz hI_perm hI_ext hI_rsn hI_un
+          hSl_uf hSl_ua hSl_stL hI_dz hI_perm hI_ext hI_rsn hI_vlp hI_nl hI_un
         have hp1_le : p1.toNat ≤ ed2.toNat := hend_w ▸ hce.split_w.p_le_end
         sym =>
           fsteps_nogrp
@@ -309,7 +320,7 @@ private theorem postOvfConfl_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m2
                   dsimp only [Inv3]; exact ⟨hp1_ge, hp1_le, by decide, hMem', h', vs', hj1_cb⟩)
       · intro _ st' hMem' h' vs' m' hce hp2_ge hend_w
         have hj1_cl := ovf_j1_from_confl rfl hend_w invL hce hstop hpS hSl_cv hSl_al hSl_cl
-          hSl_uf hSl_ua hSl_stL hI_dz hI_perm hI_ext hI_rsn hI_un
+          hSl_uf hSl_ua hSl_stL hI_dz hI_perm hI_ext hI_rsn hI_vlp hI_nl hI_un
         have hp2_le : (st'.p + 2#64).toNat ≤ ed2.toNat := hend_w ▸ hce.split_w.p_le_end
         sym =>
           fsteps_nogrp
@@ -317,7 +328,7 @@ private theorem postOvfConfl_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m2
               exact hJ3 ⟨st'.tend, st'.unass, st'.unfl, st'.ticks + 1#64, st'.p + 2#64,
                 st'.q + 2#64, st'.di, 1#64, false, 0#32, 0#32, 0#32, 0#64⟩ m' (by
                   dsimp only [Inv3]; exact ⟨hp2_ge, hp2_le, by decide, hMem', h', vs', hj1_cl⟩)
-      · intro h' vs' st_prev tk2 w0 other repl cref ri m' hp_ge hlt2 hox
+      · intro hMem_ovf h' vs' st_prev tk2 w0 other repl cref ri m' hp_ge hlt2 hox hc0_ovf hc1_ovf
         sym =>
           fsteps_nogrp
           · ftactic =>
@@ -325,8 +336,8 @@ private theorem postOvfConfl_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m2
                 st_prev.p + 2#64, st_prev.q, st_prev.di, brk2, true, repl, other,
                 cref, ri⟩ m' (by
                   dsimp only [Inv3]
-                  exact ⟨w0, st_prev, h', vs', hp_ge, hlt2, rfl, rfl, rfl, rfl, rfl, rfl,
-                    rfl, hox⟩)
+                  exact ⟨w0, st_prev, hMem_ovf, h', vs', hp_ge, hlt2, rfl, rfl, rfl, rfl, rfl,
+                    rfl, rfl, hc0_ovf, hc1_ovf, hox⟩)
     rw [hstop] at hinner
     exact hinner
 
@@ -341,6 +352,7 @@ private theorem postOvfBeyond_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
     {j1 : Cont [i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, Ty.bool]}
     (hFlushWatches : Γ.Has "kissat_flush_delayed_watches" flushDelayedWatchesSpec)
     (hPushOvf : Γ.Has "kissat_propagate_watch_overflow" propagateWatchOverflowSpec)
+    (hDeact : Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec)
     (hm_ctx : ctx.wvecPtr = hOuter.watch_vec) (hctx_ar : ctx.arenaPtr = hOuter.arena)
     (hwstk : wstkPtr = hOuter.watch_stk) (hnl64 : nl64.toNat = 2 * notLit32.toNat)
     (hstop : mode.stopOnConfl = false)
@@ -406,7 +418,7 @@ private theorem postOvfBeyond_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
             Arg.var ri, ()))) m2 := by
   obtain ⟨_, hSlice0, vsInit0, hMemL, hL, vsL, invL, hpS, hpM_L, hpH_L, hSl_al, hSl_cv,
     hSl_cl, hSl_uf, hSl_ua, hM_c0L, hM_c1L, hSl_c0L, hSl_c1L, hSl_stL, hM_stL, hSl_ctL, hSl_crL,
-    hI_dz, hI_perm, hI_ext, hI_rsn, hI_un, hmL⟩ := hinv2.on_true rfl
+    hI_dz, hI_perm, hI_ext, hI_rsn, hI_vlp, hI_nl, hI_un, hmL⟩ := hinv2.on_true rfl
   have hwsL : wstkPtr = hL.watch_stk :=
     hwstk.trans (congrArg FullHdrCfg.watch_stk hpH_L.cfg).symm
   have hwvL : ctx.wvecPtr = hL.watch_vec :=
@@ -432,11 +444,13 @@ private theorem postOvfBeyond_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
     rw [hnl_lvl, ← hpres1, ← hpres2]
   let Inv3 : OvfJ3BeyondSt → Mem 64 → Prop := fun s m3 =>
     if s.ovf then
-      ∃ (w0 : BitVec 32) (st_prev : PropInnerState) (h_ovf : FullHdr) (vs_ovf : ArrVals),
+      ∃ (w0 : BitVec 32) (st_prev : PropInnerState) (hMem_ovf h_ovf : FullHdr)
+          (vs_ovf : ArrVals),
         p2.toNat ≤ st_prev.p.toNat ∧ st_prev.p.toNat + 2 ≤ ed2.toNat ∧
         s.te = st_prev.tend ∧ s.ua = st_prev.unass ∧ s.uf = st_prev.unfl ∧
         s.p = st_prev.p + 2#64 ∧ s.q = st_prev.q ∧ s.di = st_prev.di ∧
-        PropOvfExit mode F0 F_cur ctx hSlice0 vsInit0 hMemL h_ovf vs_ovf notLit32
+        hMem_ovf.confl_lit0 = hMemL.confl_lit0 ∧ hMem_ovf.confl_lit1 = hMemL.confl_lit1 ∧
+        PropOvfExit mode F0 F_cur ctx hSlice0 vsInit0 hMem_ovf h_ovf vs_ovf notLit32
           w0 s.cr s.oth s.rep off2.toNat ed2.toNat s.ri
           { st_prev with ticks := s.tk, p := st_prev.p + 2#64 } R m3
     else
@@ -476,9 +490,12 @@ private theorem postOvfBeyond_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
                 ⟨hnl_on, fun _ => ⟨hMem', h', vs', hj1', by decide⟩, fun ht => by cases ht⟩
               exact hJ4 ⟨off2, s3.p, s3.q, ed2, s3.di, 0#64⟩ m3
                 (by dsimp only [Inv4]; rw [hovf3]; exact ⟨hlt_m, hj2_f⟩)
-      · obtain ⟨w0, st_prev, h_ovf, vs_ovf, hp_ge, hlt2, hte, hua, huf, hp3, hq3, hdi3,
-          hox⟩ := hinv3
+      · obtain ⟨w0, st_prev, hMem_ovf, h_ovf, vs_ovf, hp_ge, hlt2, hte, hua, huf, hp3, hq3,
+          hdi3, hc0_ovf, hc1_ovf, hox⟩ := hinv3
         let st3 : PropInnerState := { st_prev with ticks := s3.tk, p := st_prev.p + 2#64 }
+        have hpM_ovf : PropSearchHdrPres hOuter hMem_ovf := hpS.trans hox.inv_ovf.mem_pres
+        have hM_st_ovf : hMem_ovf.search_ticks = hOuter.search_ticks :=
+          hox.inv_ovf.mem_sync.2.2.2.2.2.2.2.2.2.2.2.1.trans hSl_stL
         have hpH_ovf : PropSearchHdrPres hOuter h_ovf := hpS.trans hox.inv_ovf.hdr_pres
         have hws_ovf : wstkPtr = h_ovf.watch_stk :=
           hwstk.trans (congrArg FullHdrCfg.watch_stk hpH_ovf.cfg).symm
@@ -493,18 +510,19 @@ private theorem postOvfBeyond_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
           omega
         have hp3_eq : (st_prev.p + 2#64).toNat = st_prev.p.toNat + 2 := bv64_add2_toNat (by omega)
         have hovf_true : true = true → PropOvfExit mode F0 F_cur ctx hSlice0 vsInit0
-            hMemL h_ovf vs_ovf notLit32 w0 s3.cr s3.oth s3.rep off2.toNat ed2.toNat s3.ri
+            hMem_ovf h_ovf vs_ovf notLit32 w0 s3.cr s3.oth s3.rep off2.toNat ed2.toNat s3.ri
             st3 R m3 :=
           fun _ => hox
         rw [hte, hua, huf, hp3, hq3, hdi3]
         refine ovfFlushHandleExpr_wp (st := st3) hFlushWatches hPushOvf har_ovf hwv_ovf hws_ovf
           hnl64 rfl rfl rfl rfl rfl hovf_true (fun hf => by cases hf)
           (fun hMem2 h2 vs3 m4 off1 p1 q1 ed1 _ hi3 hp02 hp0s hpM_2 heqh2 heqM2 hpm3
-              hte3 hrs3 hun3 hdl3 hsub4 hm4 => by
-            have hstep_j2 := ovf_j2_step_ok hnl_on hox.inv_ovf hpS hpM_L hpH_ovf hSl_al hSl_cv
-              hSl_cl hSl_uf hSl_ua hM_c0L hM_c1L hSl_c0L hSl_c1L hSl_stL hM_stL hSl_ctL hSl_crL
-              hI_dz hI_perm hI_ext hI_rsn hI_un hi3 hp02 hp0s hpM_2 heqh2 heqM2 hpm3 hte3 hrs3
-              hun3 hdl3 hm4
+              hte3 hrs3 hvlp3 hun3 hdl3 hsub4 hm4 => by
+            have hstep_j2 := ovf_j2_step_ok hnl_on hox.inv_ovf hpS hpM_ovf hpH_ovf hSl_al hSl_cv
+              hSl_cl hSl_uf hSl_ua (hc0_ovf.trans hM_c0L) (hc1_ovf.trans hM_c1L) hSl_c0L hSl_c1L
+              hSl_stL hM_st_ovf hSl_ctL hSl_crL hI_dz hI_perm hI_ext hI_rsn hI_vlp hI_nl
+              hox.no_large_absurd hI_un hi3 hp02 hp0s hpM_2 heqh2 heqM2 hpm3 hte3 hrs3 hvlp3 hun3
+              hdl3 hm4
             have hmeas4 : ovfMeasure ed1 p1 true < ovfMeasure ed2 p2 true := by
               dsimp only [ovfMeasure, st3] at hsub4 ⊢; rw [hp3_eq] at hsub4; omega
             have hj2_4 : PropOvfJ2Inv mode F0 F_cur ctx hOuter vsOuter notLit32
@@ -516,11 +534,12 @@ private theorem postOvfBeyond_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
                   exact hJ4 ⟨off1, p1, q1, ed1, 0#64, 0#64⟩ m4
                     (by dsimp only [Inv4]; rw [hovf3]; exact ⟨hmeas4, hj2_4⟩))
           (fun hMem2 h2 vs3 m4 off1 p1 q1 ed1 _ heqh2 heqM2 hb2 hl3 hsw3 hsp3 hwlp3
-              hun3 har3 hdl3 htrl3 hval3 hlvl3 hrsn3 htp3 hq2 hm4 => by
-            have hj1_oom := ovf_j1_from_oom hox.inv_ovf hpS hpM_L hpH_ovf hSl_al hSl_cv hSl_cl
-              hSl_uf hSl_ua hM_c0L hM_c1L hSl_c0L hSl_c1L hSl_stL hM_stL hSl_ctL hSl_crL
-              hI_dz hI_perm hI_ext hI_rsn hI_un heqh2 heqM2 hb2 hl3 hsw3 hsp3 hwlp3 hun3 har3
-              hdl3 htrl3 hval3 hlvl3 hrsn3 htp3 hq2 hm4
+              hun3 har3 hdl3 htrl3 hval3 hlvl3 hrsn3 htp3 hgu3 hq2 hm4 => by
+            have hj1_oom := ovf_j1_from_oom hox.inv_ovf hpS hpM_ovf hpH_ovf hSl_al hSl_cv
+              hSl_cl hSl_uf hSl_ua (hc0_ovf.trans hM_c0L) (hc1_ovf.trans hM_c1L) hSl_c0L hSl_c1L
+              hSl_stL hM_st_ovf hSl_ctL hSl_crL hI_dz hI_perm hI_ext hI_rsn hI_vlp hI_nl
+              hox.no_large_absurd hI_un heqh2 heqM2 hb2 hl3 hsw3 hsp3 hwlp3 hun3 har3 hdl3 htrl3
+              hval3 hlvl3 hrsn3 htp3 hgu3 hq2 hm4
             sym =>
               fsteps_nogrp
               · ftactic =>
@@ -539,13 +558,14 @@ private theorem postOvfBeyond_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
             Arg.var st.unass, Arg.var st.unfl, Arg.var tkL, Arg.var pL, Arg.var st.q,
             Arg.var st.di, Arg.imm true, Arg.var rep, Arg.var oth, Arg.var cr,
             Arg.var ri, ()))) m2 := by
-      refine innerLoopExpr_wp invL hwsL hendL hnl_lvlL hnl_on_sl hign_arg hign_mode hno_ign
-        hmL ?_ ?_ ?_ ?_
-      · intro h' vs' st' m' inv' hp_eq hm'
+      refine innerLoopExpr_wp hDeact invL hwsL hendL hnl_lvlL hnl_on_sl hign_arg hign_mode
+        hno_ign hmL ?_ ?_ ?_ ?_
+      · intro hMem' h' vs' st' m' inv' hc0' hc1' hp_eq hm'
         have hj1_end := ovf_j1_from_inner rfl rfl inv' hpS (hpS.trans inv'.mem_pres)
           (hpS.trans inv'.hdr_pres) hSl_al hSl_cv hSl_cl hSl_uf hSl_ua
-          hM_c0L hM_c1L hSl_c0L hSl_c1L hSl_stL hM_stL hSl_ctL hSl_crL
-          hI_dz hI_perm hI_ext hI_rsn hI_un hm'
+          (hc0'.trans hM_c0L) (hc1'.trans hM_c1L) hSl_c0L hSl_c1L hSl_stL
+          (inv'.mem_sync.2.2.2.2.2.2.2.2.2.2.2.1.trans hSl_stL) hSl_ctL hSl_crL
+          hI_dz hI_perm hI_ext hI_rsn hI_vlp hI_nl hI_un hm'
         have hp2_le : p2.toNat ≤ st'.p.toNat := by rw [hp_eq]; exact invL.split_w.p_le_end
         have hpe_le : st'.p.toNat ≤ ed2.toNat := by rw [hp_eq]; exact Nat.le_refl _
         sym =>
@@ -553,10 +573,10 @@ private theorem postOvfBeyond_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
           · ftactic =>
               exact hJ3 ⟨st'.tend, st'.unass, st'.unfl, st'.ticks, st'.p, st'.q, st'.di,
                 false, 0#32, 0#32, 0#32, 0#64⟩ m' (by
-                  dsimp only [Inv3]; exact ⟨hp2_le, hpe_le, hMemL, h', vs', hj1_end⟩)
+                  dsimp only [Inv3]; exact ⟨hp2_le, hpe_le, hMem', h', vs', hj1_end⟩)
       · intro hc; rw [hstop] at hc; cases hc
       · intro hc; rw [hstop] at hc; cases hc
-      · intro h' vs' st_prev tk2 w0 other repl cref ri m' hp_ge hlt2 hox
+      · intro hMem_ovf h' vs' st_prev tk2 w0 other repl cref ri m' hp_ge hlt2 hox hc0_ovf hc1_ovf
         sym =>
           fsteps_nogrp
           · ftactic =>
@@ -564,7 +584,8 @@ private theorem postOvfBeyond_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m
                 st_prev.p + 2#64, st_prev.q, st_prev.di, true, repl, other,
                 cref, ri⟩ m' (by
                   dsimp only [Inv3]
-                  exact ⟨w0, st_prev, h', vs', hp_ge, hlt2, rfl, rfl, rfl, rfl, rfl, rfl, hox⟩)
+                  exact ⟨w0, st_prev, hMem_ovf, h', vs', hp_ge, hlt2, rfl, rfl, rfl, rfl, rfl,
+                    rfl, hc0_ovf, hc1_ovf, hox⟩)
     rw [hstop] at hinner
     exact hinner
 
@@ -579,6 +600,7 @@ private theorem postOvfFlushLoopConflExpr_wp {Γ : Env} {Q : Post [i64]} {X : XP
     {j1 : Cont [i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, Ty.bool]}
     (hFlushWatches : Γ.Has "kissat_flush_delayed_watches" flushDelayedWatchesSpec)
     (hPushOvf : Γ.Has "kissat_propagate_watch_overflow" propagateWatchOverflowSpec)
+    (hDeact : Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec)
     (hm_ctx : ctx.wvecPtr = hOuter.watch_vec) (hctx_ar : ctx.arenaPtr = hOuter.arena)
     (hwstk : wstkPtr = hOuter.watch_stk) (hnl64 : nl64.toNat = 2 * notLit32.toNat)
     (hstop : mode.stopOnConfl = true)
@@ -621,6 +643,7 @@ private theorem postOvfFlushLoopConflExpr_wp {Γ : Env} {Q : Post [i64]} {X : XP
         hM_c0, hM_c1, rfl, rfl, rfl, hM_st, rfl, rfl,
         fun _ => rfl, ⟨rfl, fun _ _ => ⟨rfl, rfl, List.Perm.refl _⟩⟩,
         propTrailExt_refl hOuter vsOuter, propTrailRsnsPres_refl hOuter vsOuter,
+        propValsLvlPres_refl hOuter vsOuter, id,
         fun _ _ => rfl, hm0⟩⟩)
   · intro j2 s2 m2 hinv2 hj2
     rcases s2 with ⟨te2, ua2, uf2, tk2, off2, p2, q2, ed2, di2, brk2, ovf2⟩
@@ -636,8 +659,8 @@ private theorem postOvfFlushLoopConflExpr_wp {Γ : Env} {Q : Post [i64]} {X : XP
       sym =>
         fsteps_nogrp
         · ftactic =>
-            exact postOvfConfl_step_wp hFlushWatches hPushOvf hm_ctx hctx_ar hwstk hnl64 hstop
-              hbrk2 hnl_lvl hnl_on hign_arg hign_mode hno_ign hinv2
+            exact postOvfConfl_step_wp hFlushWatches hPushOvf hDeact hm_ctx hctx_ar hwstk hnl64
+              hstop hbrk2 hnl_lvl hnl_on hign_arg hign_mode hno_ign hinv2
               (fun s' m' hmeas hinv' => hj2 s' m' hmeas hinv')
               hJ1
 
@@ -650,6 +673,7 @@ private theorem postOvfFlushLoopBeyondExpr_wp {Γ : Env} {Q : Post [i64]} {X : X
     {j1 : Cont [i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, Ty.bool]}
     (hFlushWatches : Γ.Has "kissat_flush_delayed_watches" flushDelayedWatchesSpec)
     (hPushOvf : Γ.Has "kissat_propagate_watch_overflow" propagateWatchOverflowSpec)
+    (hDeact : Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec)
     (hm_ctx : ctx.wvecPtr = hOuter.watch_vec) (hctx_ar : ctx.arenaPtr = hOuter.arena)
     (hwstk : wstkPtr = hOuter.watch_stk) (hnl64 : nl64.toNat = 2 * notLit32.toNat)
     (hstop : mode.stopOnConfl = false)
@@ -692,6 +716,7 @@ private theorem postOvfFlushLoopBeyondExpr_wp {Γ : Env} {Q : Post [i64]} {X : X
         hM_c0, hM_c1, rfl, rfl, rfl, hM_st, rfl, rfl,
         fun _ => rfl, ⟨rfl, fun _ _ => ⟨rfl, rfl, List.Perm.refl _⟩⟩,
         propTrailExt_refl hOuter vsOuter, propTrailRsnsPres_refl hOuter vsOuter,
+        propValsLvlPres_refl hOuter vsOuter, id,
         fun _ _ => rfl, hm0⟩⟩)
   · intro j2 s2 m2 hinv2 hj2
     rcases s2 with ⟨te2, ua2, uf2, tk2, off2, p2, q2, ed2, di2, ovf2⟩
@@ -706,8 +731,8 @@ private theorem postOvfFlushLoopBeyondExpr_wp {Γ : Env} {Q : Post [i64]} {X : X
     · sym =>
         fsteps_nogrp
         · ftactic =>
-            exact postOvfBeyond_step_wp hFlushWatches hPushOvf hm_ctx hctx_ar hwstk hnl64 hstop
-              hnl_lvl hnl_on hign_arg hign_mode hno_ign hinv2
+            exact postOvfBeyond_step_wp hFlushWatches hPushOvf hDeact hm_ctx hctx_ar hwstk hnl64
+              hstop hnl_lvl hnl_on hign_arg hign_mode hno_ign hinv2
               (fun s' m' hmeas hinv' => hj2 s' m' hmeas hinv')
               hJ1
 
@@ -725,6 +750,7 @@ public theorem postOvfFlushExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
     (hFlushSlow : Γ.Has "kissat_flush_delayed_slow" flushDelayedSlowSpec)
     (hFlushWatches : Γ.Has "kissat_flush_delayed_watches" flushDelayedWatchesSpec)
     (hPushOvf : Γ.Has "kissat_propagate_watch_overflow" propagateWatchOverflowSpec)
+    (hDeact : Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec)
     (hm_ctx : ctx.wvecPtr = hOuter.watch_vec) (hctx_ar : ctx.arenaPtr = hOuter.arena)
     (hctx_del : ctx.delPtr = hOuter.delayed)
     (hwstk : wstkPtr = hOuter.watch_stk) (hnl64 : nl64.toNat = 2 * notLit32.toNat)
@@ -766,14 +792,14 @@ public theorem postOvfFlushExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
   · intro J1 hJ1
     cases hstop : mode.stopOnConfl
     · simp only [Bool.false_eq_true, ↓reduceIte]
-      exact postOvfFlushLoopBeyondExpr_wp hFlushWatches hPushOvf hm_ctx hctx_ar hwstk hnl64 hstop
-        inv0 hpM hM_c0 hM_c1 hM_st hnl_lvl hnl_on hign_arg hign_mode hno_ign hm0
+      exact postOvfFlushLoopBeyondExpr_wp hFlushWatches hPushOvf hDeact hm_ctx hctx_ar hwstk
+        hnl64 hstop inv0 hpM hM_c0 hM_c1 hM_st hnl_lvl hnl_on hign_arg hign_mode hno_ign hm0
         fun te1 ua1 uf1 tk1 off1 p1 q1 ed1 di1 brk1 ovf1 hMem1 h1 vs1 m1 hj1 =>
           hJ1 ⟨te1, ua1, uf1, tk1, off1, p1, q1, ed1, di1, brk1, ovf1,
             hMem1, h1, vs1⟩ m1 (by dsimp only [Inv1]; exact hj1)
     · simp only [↓reduceIte]
-      exact postOvfFlushLoopConflExpr_wp hFlushWatches hPushOvf hm_ctx hctx_ar hwstk hnl64 hstop
-        inv0 hpM hM_c0 hM_c1 hM_st hnl_lvl hnl_on hign_arg hign_mode hno_ign hm0
+      exact postOvfFlushLoopConflExpr_wp hFlushWatches hPushOvf hDeact hm_ctx hctx_ar hwstk hnl64
+        hstop inv0 hpM hM_c0 hM_c1 hM_st hnl_lvl hnl_on hign_arg hign_mode hno_ign hm0
         fun te1 ua1 uf1 tk1 off1 p1 q1 ed1 di1 brk1 ovf1 hMem1 h1 vs1 m1 hj1 =>
           hJ1 ⟨te1, ua1, uf1, tk1, off1, p1, q1, ed1, di1, brk1, ovf1,
             hMem1, h1, vs1⟩ m1 (by dsimp only [Inv1]; exact hj1)

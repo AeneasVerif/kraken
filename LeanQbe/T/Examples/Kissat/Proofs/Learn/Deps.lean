@@ -172,6 +172,9 @@ public structure BacktrackPost (F0 : CNF Nat) (F_cur : List (List Nat))
     vs'.level[v]?.getD 0#32 =
       if (vs.level[v]?.getD 0#32).toNat ≤ target_lvl.toNat then
         vs.level[v]?.getD 0#32 else 0#32
+  lvl_keep : ∀ v < h.cur_vars.toNat,
+    (vs.level[v]?.getD 0#32).toNat ≤ target_lvl.toNat →
+    vs'.level[v]?.getD 0#32 = vs.level[v]?.getD 0#32
   sparse_of_otfs : target_lvl.toNat < h.cur_level.toNat → LearnSparseCoreInvW F0 F_cur h' vs'
   sparse_of_sparse : LearnSparseCoreInvW F0 F_cur h vs → target_lvl.toNat ≤ h.cur_level.toNat →
     LearnSparseCoreInvW F0 F_cur h' vs'

@@ -37,7 +37,9 @@ open LeanQbe.T.Examples.Kissat.Spec.Reorder
 `Float64`, `Arena`, local small-footprint `kissat_rescale_scores`, and `Heap`. -/
 @[expose] public def deps : List SpecEntry :=
   Spec.Float64.specs ++ Spec.Arena.specs ++
-    [⟨"kissat_rescale_scores", [i64], [], rescaleScoresSpec, true⟩] ++ Spec.Heap.specs
+    [ ⟨"kissat_rescale_scores", [i64], [], rescaleScoresSpec, true⟩
+    , ⟨"kissat_move_to_front", [i64, i32], [], Spec.Bump.moveToFrontSpec, true⟩ ] ++
+    Spec.Heap.specs
 
 public theorem reorderSiftSpec_xfree : reorderSiftSpec.XFree := by xfree
 public theorem reorderImplSpec_xfree : reorderImplSpec.XFree := by xfree
@@ -88,14 +90,16 @@ public theorem cert : SegCert deps Src.Reorder.fns Spec.Reorder.specs := by
   have hMul := Spec.Float64.has_f64u_mul hdeps.left.left.left
   have hArenaNext := Spec.Arena.has_kissat_arena_next hdeps.left.left.right
   have hRescale : Γ.Has "kissat_rescale_scores" rescaleScoresSpec :=
-    Env.Sat.has hdeps.left.right (List.mem_singleton_self _) rescaleScoresSpec_xfree
+    Env.Sat.has hdeps.left.right (List.Mem.head _) rescaleScoresSpec_xfree
+  have hMtf : Γ.Has "kissat_move_to_front" Spec.Bump.moveToFrontSpec :=
+    Env.Sat.has hdeps.left.right (List.Mem.tail _ (List.Mem.head _)) (by xfree)
   have hHeapUp := Spec.Heap.has_kissat_bubble_up hdeps.right
   have hSift := has_kissat_reorder_sift hrows
   have hImpl := has_kissat_reorder_impl hrows
   unfold Src.Reorder.fns Spec.Reorder.specs
   exact ⟨SpecEntry.Impl.of (kissat_reorder_sift_wp Γ),
          SpecEntry.Impl.of
-           (kissat_reorder_impl_wp hAdd hMul hArenaNext hRescale hHeapUp hSift),
+           (kissat_reorder_impl_wp hAdd hMul hArenaNext hRescale hHeapUp hSift hMtf),
          SpecEntry.Impl.of (kissat_reorder_wp Γ hImpl),
          ⟨⟩⟩
 
