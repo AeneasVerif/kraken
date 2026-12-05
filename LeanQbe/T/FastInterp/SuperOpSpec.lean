@@ -1,0 +1,622 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.FastInterp.Instr
+public import LeanQbe.T.FastInterp.ByteArrayLE
+public import LeanQbe.T.FastInterp.Descr
+
+/-!
+# K=32 Mined CFG-Safe Superinstruction Specification & Scanner (`SuperOpSpec`)
+
+Defines the unified `K=32` CFG-safe mixed pair/triple superinstruction table mined across all 5
+mainline FastInterp workloads (`Kissat`, `Arisca`, `BV`, `BigNum`, `LRAT`), together with:
+* `disp41` primary/secondary opcode layout (`0..40` hottest ops, `41..111` secondary ops,
+  `255` cold escape),
+* `BaseKind` single-word instruction shapes and `decodeBaseWord` field decoding,
+* Untrusted CFG-safe peephole scanner (`scanSuperOps`) using straight-line non-target runs,
+* Trusted decidable validators (`verifySuperScan` over scan plans and `verifySuperWords` over packed
+  bytecodes) ensuring no superinstruction ever fuses across a branch target, function entry/end, or
+  call return site.
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.FastInterp
+
+/-- Reserved cold escape opcode (`255`) placed in a distinct-bodied arm for `disp41`. -/
+@[expose] public def coldOpcode : UInt8 := 255
+
+/-- Upper bound on packed bytecode size (`< 2^32`, matching `Pack64.packWordsLimit`). -/
+@[expose] public def superWordsLimit : Nat := 4294967296
+
+/-- Base single-word instruction kinds participating in the `K=32` superinstruction table. -/
+public inductive BaseKind where
+  | jmp | addM64 | addI64 | jult | shlI64 | ld4x | movI32 | ld4 | ld8
+  | jnz | st4 | jeqI8 | lshrI | jneI8 | addI32 | mov | juge | st8 | st1
+  | andI32 | ld1x | ld1 | cmpIult32 | cmpIuge32 | cmpIsge8 | or | shlI32 | subb
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Whether a `BaseKind` always falls through sequentially to `pc + 1` (not a jump/branch). -/
+@[expose] public def BaseKind.isFallthrough : BaseKind → Bool
+  | .jmp | .jult | .jnz | .jeqI8 | .jneI8 | .juge => false
+  | _ => true
+
+/-- Final `disp41` opcode byte in `0..111` assigned to each `BaseKind`. -/
+@[expose] public def BaseKind.opcode : BaseKind → UInt8
+  | .jult => 0
+  | .jeqI8 => 1
+  | .juge => 3
+  | .ld4x => 4
+  | .st4 => 6
+  | .addM64 => 9
+  | .movI32 => 10
+  | .addI64 => 11
+  | .lshrI => 12
+  | .jnz => 13
+  | .mov => 16
+  | .addI32 => 17
+  | .shlI32 => 21
+  | .ld4 => 25
+  | .andI32 => 26
+  | .jneI8 => 27
+  | .ld8 => 28
+  | .shlI64 => 29
+  | .or => 32
+  | .ld1 => 41
+  | .st8 => 42
+  | .jmp => 45
+  | .ld1x => 66
+  | .cmpIuge32 => 74
+  | .st1 => 77
+  | .cmpIult32 => 78
+  | .cmpIsge8 => 88
+  | .subb => 107
+
+/-- Classify an `Instr` into a packable `BaseKind` if all slots `< 256` and immediates fit in
+the single-word 8-byte format (never constant-pool or cold). -/
+@[expose] public def baseKindOf? (ins : Instr) : Option BaseKind :=
+  let sOk (s : Slot) := s.toNat < 256
+  match ins with
+  | .jmp _ => some .jmp
+  | .addM d a b m =>
+    if sOk d && sOk a && sOk b && m == 0xffffffffffffffff then some .addM64 else none
+  | .addI d a imm m =>
+    if sOk d && sOk a && imm ≤ 0xffffffff then
+      if m == 0xffffffffffffffff then some .addI64
+      else if m == 0xffffffff then some .addI32
+      else none
+    else none
+  | .jult a b _ => if sOk a && sOk b then some .jult else none
+  | .shlI d a _ m =>
+    if sOk d && sOk a then
+      if m == 0xffffffffffffffff then some .shlI64
+      else if m == 0xffffffff then some .shlI32
+      else none
+    else none
+  | .ld4x d b i disp m =>
+    if sOk d && sOk b && sOk i && disp ≤ 0xffffffff && m == 0xffffffff then some .ld4x else none
+  | .movI d imm => if sOk d && imm ≤ 0xffffffff then some .movI32 else none
+  | .ld4 d a m => if sOk d && sOk a && m == 0xffffffff then some .ld4 else none
+  | .ld8 d a m => if sOk d && sOk a && m == 0xffffffffffffffff then some .ld8 else none
+  | .jnz c _ => if sOk c then some .jnz else none
+  | .st4 v a => if sOk v && sOk a then some .st4 else none
+  | .jeqI a imm _ => if sOk a && imm < 256 then some .jeqI8 else none
+  | .lshrI d a _ => if sOk d && sOk a then some .lshrI else none
+  | .jneI a imm _ => if sOk a && imm < 256 then some .jneI8 else none
+  | .mov d a => if sOk d && sOk a then some .mov else none
+  | .juge a b _ => if sOk a && sOk b then some .juge else none
+  | .st8 v a => if sOk v && sOk a then some .st8 else none
+  | .st1 v a => if sOk v && sOk a then some .st1 else none
+  | .andI d a imm => if sOk d && sOk a && imm ≤ 0xffffffff then some .andI32 else none
+  | .ld1x d b i disp m =>
+    if sOk d && sOk b && sOk i && disp ≤ 0xffffffff && m == 0xff then some .ld1x else none
+  | .ld1 d a m => if sOk d && sOk a && m == 0xff then some .ld1 else none
+  | .cmpI o d a imm sh =>
+    if sOk d && sOk a && imm ≤ 0xffffffff then
+      if o == 2 then some .cmpIult32
+      else if o == 5 then some .cmpIuge32
+      else if o == 9 && sh == 56 then some .cmpIsge8
+      else none
+    else none
+  | .or d a b => if sOk d && sOk a && sOk b then some .or else none
+  | .subb d0 d1 a b c m =>
+    if sOk d0 && sOk d1 && sOk a && sOk b && sOk c && m == 0xffffffffffffffff then
+      some .subb
+    else none
+  | _ => none
+
+/-- Shape of a superinstruction: adjacent pair or triple of base instruction kinds. -/
+public inductive SuperShape where
+  | pair (k1 k2 : BaseKind)
+  | triple (k1 k2 k3 : BaseKind)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Number of base instructions fused (`2` or `3`). -/
+@[expose] public def SuperShape.len : SuperShape → Nat
+  | .pair _ _ => 2
+  | .triple _ _ _ => 3
+
+/-- Leading base instruction kind of a `SuperShape`. -/
+@[expose] public def SuperShape.firstKind : SuperShape → BaseKind
+  | .pair k1 _ => k1
+  | .triple k1 _ _ => k1
+
+/-- Descriptor for one entry in the `K=32` superinstruction table. -/
+public structure SuperDesc where
+  op : UInt8
+  shape : SuperShape
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Unified `K=32` CFG-safe mixed pair/triple superinstruction table mined across all 5 mainline
+workloads (`Kissat`, `Arisca`, `BV`, `BigNum`, `LRAT`) with `disp41` opcodes (`0..40` primary,
+`41..111` secondary). -/
+@[expose] public def superTable : Array SuperDesc := #[
+  ⟨2,  .triple .shlI64 .addM64 .ld8⟩,
+  ⟨5,  .pair   .shlI64 .addM64⟩,
+  ⟨7,  .triple .shlI64 .addM64 .ld4⟩,
+  ⟨8,  .pair   .addI32 .jmp⟩,
+  ⟨14, .triple .shlI64 .or .st8⟩,
+  ⟨15, .triple .lshrI .addI64 .jmp⟩,
+  ⟨19, .pair   .addI64 .jmp⟩,
+  ⟨20, .pair   .addI64 .ld4⟩,
+  ⟨23, .pair   .cmpIult32 .jnz⟩,
+  ⟨24, .pair   .movI32 .st4⟩,
+  ⟨30, .pair   .addM64 .ld4⟩,
+  ⟨33, .triple .addI32 .shlI64 .addM64⟩,
+  ⟨36, .pair   .mov .jmp⟩,
+  ⟨38, .triple .addM64 .ld8 .st8⟩,
+  ⟨40, .triple .addM64 .movI32 .st1⟩,
+  ⟨43, .pair   .movI32 .movI32⟩,
+  ⟨49, .triple .st8 .addI64 .jmp⟩,
+  ⟨52, .pair   .addI64 .ld8⟩,
+  ⟨53, .pair   .lshrI .juge⟩,
+  ⟨54, .triple .addM64 .ld1 .jeqI8⟩,
+  ⟨55, .pair   .movI32 .jmp⟩,
+  ⟨56, .pair   .cmpIuge32 .jnz⟩,
+  ⟨59, .triple .st8 .addI32 .jmp⟩,
+  ⟨60, .triple .addM64 .ld8 .subb⟩,
+  ⟨62, .pair   .ld4x .addI64⟩,
+  ⟨63, .pair   .ld4x .st4⟩,
+  ⟨64, .pair   .addM64 .ld4x⟩,
+  ⟨69, .triple .ld4 .addI64 .andI32⟩,
+  ⟨71, .triple .shlI32 .ld1x .jeqI8⟩,
+  ⟨73, .pair   .addM64 .ld8⟩,
+  ⟨76, .triple .ld4x .ld1x .jneI8⟩,
+  ⟨79, .triple .ld1x .cmpIsge8 .jnz⟩
+]
+
+/-- O(1) lookup from super opcode byte to index `0..31` in `superTable`. -/
+@[expose] public def superIdxOfOp? : UInt8 → Option Nat
+  | 2  => some 0  | 5  => some 1  | 7  => some 2  | 8  => some 3
+  | 14 => some 4  | 15 => some 5  | 19 => some 6  | 20 => some 7
+  | 23 => some 8  | 24 => some 9  | 30 => some 10 | 33 => some 11
+  | 36 => some 12 | 38 => some 13 | 40 => some 14 | 43 => some 15
+  | 49 => some 16 | 52 => some 17 | 53 => some 18 | 54 => some 19
+  | 55 => some 20 | 56 => some 21 | 59 => some 22 | 60 => some 23
+  | 62 => some 24 | 63 => some 25 | 64 => some 26 | 69 => some 27
+  | 71 => some 28 | 73 => some 29 | 76 => some 30 | 79 => some 31
+  | _ => none
+
+/-- Look up the `SuperDesc` for a byte if it is one of the 32 superinstruction opcodes. -/
+@[expose, inline] public def superDescOfOp? (op : UInt8) : Option SuperDesc :=
+  match superIdxOfOp? op with
+  | some sid => superTable[sid]?
+  | none => none
+
+/-- Lookup helper for matching a 2-op pattern `(k1, k2)` to its `superTable` index. -/
+@[expose] public def findSuperPair? (k1 k2 : BaseKind) : Option Nat :=
+  match k1, k2 with
+  | .shlI64,    .addM64  => some 1
+  | .addI32,    .jmp     => some 3
+  | .addI64,    .jmp     => some 6
+  | .addI64,    .ld4     => some 7
+  | .cmpIult32, .jnz     => some 8
+  | .movI32,    .st4     => some 9
+  | .addM64,    .ld4     => some 10
+  | .mov,       .jmp     => some 12
+  | .movI32,    .movI32  => some 15
+  | .addI64,    .ld8     => some 17
+  | .lshrI,     .juge    => some 18
+  | .movI32,    .jmp     => some 20
+  | .cmpIuge32, .jnz     => some 21
+  | .ld4x,      .addI64  => some 24
+  | .ld4x,      .st4     => some 25
+  | .addM64,    .ld4x    => some 26
+  | .addM64,    .ld8     => some 29
+  | _, _ => none
+
+/-- Lookup helper for matching a 3-op pattern `(k1, k2, k3)` to its `superTable` index. -/
+@[expose] public def findSuperTriple? (k1 k2 k3 : BaseKind) : Option Nat :=
+  match k1, k2, k3 with
+  | .shlI64, .addM64,   .ld8    => some 0
+  | .shlI64, .addM64,   .ld4    => some 2
+  | .shlI64, .or,       .st8    => some 4
+  | .lshrI,  .addI64,   .jmp    => some 5
+  | .addI32, .shlI64,   .addM64 => some 11
+  | .addM64, .ld8,      .st8    => some 13
+  | .addM64, .movI32,   .st1    => some 14
+  | .st8,    .addI64,   .jmp    => some 16
+  | .addM64, .ld1,      .jeqI8  => some 19
+  | .st8,    .addI32,   .jmp    => some 22
+  | .addM64, .ld8,      .subb   => some 23
+  | .ld4,    .addI64,   .andI32 => some 27
+  | .shlI32, .ld1x,     .jeqI8  => some 28
+  | .ld4x,   .ld1x,     .jneI8  => some 30
+  | .ld1x,   .cmpIsge8, .jnz    => some 31
+  | _, _, _ => none
+
+/-! ## Word Field Accessors & `BaseKind` Decoding -/
+
+public theorem super_usize_add_lt {off : USize} {k sz : Nat}
+    (hoff : off.toNat + 8 ≤ sz) (hsz : sz < superWordsLimit) (hk : k < 8) :
+    (off + USize.ofNat k).toNat < sz := by
+  unfold superWordsLimit at hsz
+  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+  have hk_lt : k < 2 ^ System.Platform.numBits := by omega
+  have hsum : off.toNat + k < 2 ^ System.Platform.numBits := by omega
+  have hof : (USize.ofNat k).toNat = k := by
+    change k % USize.size = k
+    exact Nat.mod_eq_of_lt (by simpa [USize.size] using hk_lt)
+  rw [USize.toNat_add, hof, Nat.mod_eq_of_lt hsum]
+  omega
+
+public theorem super_usize_add4_le {off : USize} {sz : Nat}
+    (hoff : off.toNat + 8 ≤ sz) (hsz : sz < superWordsLimit) :
+    (off + 4).toNat + 4 ≤ sz := by
+  unfold superWordsLimit at hsz
+  have h32 : 2 ^ 32 ≤ 2 ^ System.Platform.numBits := USize.le_size
+  have h4_lt : 4 < 2 ^ System.Platform.numBits := by omega
+  have hsum : off.toNat + 4 < 2 ^ System.Platform.numBits := by omega
+  rw [USize.toNat_add, USize.toNat_ofNat, Nat.mod_eq_of_lt h4_lt, Nat.mod_eq_of_lt hsum]
+  omega
+
+@[expose, always_inline] public def sb0 (w : ByteArray) {off : USize}
+    (hoff : off.toNat + 8 ≤ w.size) : UInt8 :=
+  w.uget off (by omega)
+
+@[expose, always_inline] public def sb1 (w : ByteArray) (off : USize)
+    (hoff : off.toNat + 8 ≤ w.size) (hsz : w.size < superWordsLimit) : UInt8 :=
+  w.uget (off + 1) (super_usize_add_lt hoff hsz (k := 1) (by decide))
+
+@[expose, always_inline] public def sb2 (w : ByteArray) (off : USize)
+    (hoff : off.toNat + 8 ≤ w.size) (hsz : w.size < superWordsLimit) : UInt8 :=
+  w.uget (off + 2) (super_usize_add_lt hoff hsz (k := 2) (by decide))
+
+@[expose, always_inline] public def sb3 (w : ByteArray) (off : USize)
+    (hoff : off.toNat + 8 ≤ w.size) (hsz : w.size < superWordsLimit) : UInt8 :=
+  w.uget (off + 3) (super_usize_add_lt hoff hsz (k := 3) (by decide))
+
+@[expose, always_inline] public def sb4 (w : ByteArray) (off : USize)
+    (hoff : off.toNat + 8 ≤ w.size) (hsz : w.size < superWordsLimit) : UInt8 :=
+  w.uget (off + 4) (super_usize_add_lt hoff hsz (k := 4) (by decide))
+
+@[expose, always_inline] public def sb5 (w : ByteArray) (off : USize)
+    (hoff : off.toNat + 8 ≤ w.size) (hsz : w.size < superWordsLimit) : UInt8 :=
+  w.uget (off + 5) (super_usize_add_lt hoff hsz (k := 5) (by decide))
+
+@[expose, always_inline] public def ss1 (w : ByteArray) (off : USize)
+    (hoff : off.toNat + 8 ≤ w.size) (hsz : w.size < superWordsLimit) : Slot :=
+  (sb1 w off hoff hsz).toUInt16
+
+@[expose, always_inline] public def ss2 (w : ByteArray) (off : USize)
+    (hoff : off.toNat + 8 ≤ w.size) (hsz : w.size < superWordsLimit) : Slot :=
+  (sb2 w off hoff hsz).toUInt16
+
+@[expose, always_inline] public def ss3 (w : ByteArray) (off : USize)
+    (hoff : off.toNat + 8 ≤ w.size) (hsz : w.size < superWordsLimit) : Slot :=
+  (sb3 w off hoff hsz).toUInt16
+
+@[expose, always_inline] public def ss4 (w : ByteArray) (off : USize)
+    (hoff : off.toNat + 8 ≤ w.size) (hsz : w.size < superWordsLimit) : Slot :=
+  (sb4 w off hoff hsz).toUInt16
+
+@[expose, always_inline] public def ss5 (w : ByteArray) (off : USize)
+    (hoff : off.toNat + 8 ≤ w.size) (hsz : w.size < superWordsLimit) : Slot :=
+  (sb5 w off hoff hsz).toUInt16
+
+@[expose, always_inline] public def simm (w : ByteArray) (off : USize)
+    (hoff : off.toNat + 8 ≤ w.size) (hsz : w.size < superWordsLimit) : UInt32 :=
+  w.ugetUInt32LE (off + 4) (super_usize_add4_le hoff hsz)
+
+/-- Decode the `Instr` denoted by a `BaseKind` from the 8-byte word at `off`. -/
+@[expose] public def decodeBaseWord (k : BaseKind) (w : ByteArray) (off : USize)
+    (hoff : off.toNat + 8 ≤ w.size) (hsz : w.size < superWordsLimit) : Instr :=
+  let b2 := sb2 w off hoff hsz
+  let b3 := sb3 w off hoff hsz
+  let s1 := ss1 w off hoff hsz
+  let s2 := ss2 w off hoff hsz
+  let s3 := ss3 w off hoff hsz
+  let imm32 := simm w off hoff hsz
+  match k with
+  | .jmp => .jmp imm32
+  | .addM64 => .addM s1 s2 s3 0xffffffffffffffff
+  | .addI64 => .addI s1 s2 imm32.toUInt64 0xffffffffffffffff
+  | .jult => .jult s1 s2 imm32
+  | .shlI64 => .shlI s1 s2 b3 0xffffffffffffffff
+  | .ld4x => .ld4x s1 s2 s3 imm32.toUInt64 0xffffffff
+  | .movI32 => .movI s1 imm32.toUInt64
+  | .ld4 => .ld4 s1 s2 0xffffffff
+  | .ld8 => .ld8 s1 s2 0xffffffffffffffff
+  | .jnz => .jnz s1 imm32
+  | .st4 => .st4 s1 s2
+  | .jeqI8 => .jeqI s1 b2.toUInt64 imm32
+  | .lshrI => .lshrI s1 s2 b3
+  | .jneI8 => .jneI s1 b2.toUInt64 imm32
+  | .addI32 => .addI s1 s2 imm32.toUInt64 0xffffffff
+  | .mov => .mov s1 s2
+  | .juge => .juge s1 s2 imm32
+  | .st8 => .st8 s1 s2
+  | .st1 => .st1 s1 s2
+  | .andI32 => .andI s1 s2 imm32.toUInt64
+  | .ld1x => .ld1x s1 s2 s3 imm32.toUInt64 0xff
+  | .ld1 => .ld1 s1 s2 0xff
+  | .cmpIult32 => .cmpI 2 s1 s2 imm32.toUInt64 b3
+  | .cmpIuge32 => .cmpI 5 s1 s2 imm32.toUInt64 b3
+  | .cmpIsge8 => .cmpI 9 s1 s2 imm32.toUInt64 56
+  | .or => .or s1 s2 s3
+  | .shlI32 => .shlI s1 s2 b3 0xffffffff
+  | .subb => .subb s1 s2 s3 (ss4 w off hoff hsz) (ss5 w off hoff hsz) 0xffffffffffffffff
+
+/-! ## CFG-Safe Target Set, Untrusted Scanner, and Decidable Validators -/
+
+/-- Jump or branch target PC of `ins`, if `ins` transfers control within a function. -/
+@[expose] public def instrJumpTgt? : Instr → Option UInt32
+  | .jmp t | .jnz _ t | .jeq _ _ t | .jne _ _ t | .jult _ _ t | .juge _ _ t
+  | .jeqI _ _ t | .jneI _ _ t | .jtst _ _ t | .jntst _ _ t
+  | .jvgt _ _ t | .jvge _ _ t | .jsgt8 _ t | .jslt8 _ t
+  | .incjlt _ _ t => some t
+  | _ => none
+
+/-- Check whether `ins` is a `.call` instruction (whose return site `pc + 1` is a target). -/
+@[expose] public def isCallInstr : Instr → Bool
+  | .call .. => true
+  | _ => false
+
+/-- Set `a[idx] := true` if `idx < a.size`. -/
+@[expose, inline] public def markTargetIdx (a : Array Bool) (idx : Nat) : Array Bool :=
+  a.setIfInBounds idx true
+
+/-- Mark a jump or branch target if present. -/
+@[expose, inline] public def markJumpTarget (a : Array Bool) (tgt? : Option UInt32) :
+    Array Bool :=
+  match tgt? with
+  | some t => markTargetIdx a t.toNat
+  | none => a
+
+/-- Mark `fn.entry` and `fn.entry + fn.codeLen` for all functions `fns[i..]`. -/
+@[expose] public def markFnTargets (fns : Array FnInfo) (i : Nat) (a : Array Bool) : Array Bool :=
+  if hi : i < fns.size then
+    let fn := fns[i]
+    let a1 := markTargetIdx a fn.entry.toNat
+    let a2 := markTargetIdx a1 (fn.entry.toNat + fn.codeLen.toNat)
+    markFnTargets fns (i + 1) a2
+  else a
+termination_by fns.size - i
+
+/-- Mark all branch/jump targets and call return sites `i + 1` across `code[i..]`. -/
+@[expose] public def markCodeTargets (code : Array Instr) (i : Nat) (a : Array Bool) : Array Bool :=
+  if hi : i < code.size then
+    let ins := code[i]
+    let a1 := markJumpTarget a (instrJumpTgt? ins)
+    let a2 := if isCallInstr ins then markTargetIdx a1 (i + 1) else a1
+    markCodeTargets code (i + 1) a2
+  else a
+termination_by code.size - i
+
+/-- Compute `Bool` array of length `P.code.size` marking every PC that may be entered non-
+sequentially (PC `0`, every `fn.entry`, every `fn.entry + fn.codeLen`, every jump/branch target,
+and every `.call` return site `pc + 1`). -/
+@[expose] public def computeSuperTargets (P : Prog) : Array Bool :=
+  let a0 := markTargetIdx (Array.replicate P.code.size false) 0
+  let a1 := markFnTargets P.fns 0 a0
+  markCodeTargets P.code 0 a1
+
+/-- Untrusted DP tiling inside a maximal non-target straight-line run `[lo, hi)` of `kinds`. -/
+private def dpTileRun (kinds : Array (Option BaseKind)) (lo hi : Nat)
+    (plan : Array UInt8) : Array UInt8 := Id.run do
+  let len := hi - lo
+  if len < 2 then return plan
+  let mut best : Array Nat := Array.replicate (len + 1) 0
+  let mut pick : Array Nat := Array.replicate len 0
+  for r in [:len] do
+    let d := len - 1 - r
+    let pc := lo + d
+    let mut b := best[d + 1]!
+    let mut ch : Nat := 0
+    match kinds[pc]! with
+    | some k1 =>
+      if k1.isFallthrough && d + 2 ≤ len then
+        match kinds[pc + 1]! with
+        | some k2 =>
+          match findSuperPair? k1 k2 with
+          | some sid =>
+            let cand := 1 + best[d + 2]!
+            if cand > b then
+              b := cand
+              ch := sid + 1
+          | none => pure ()
+          if k2.isFallthrough && d + 3 ≤ len then
+            match kinds[pc + 2]! with
+            | some k3 =>
+              match findSuperTriple? k1 k2 k3 with
+              | some sid =>
+                let cand := 2 + best[d + 3]!
+                if cand > b then
+                  b := cand
+                  ch := sid + 1
+              | none => pure ()
+            | none => pure ()
+        | none => pure ()
+      else pure ()
+    | none => pure ()
+    best := best.set! d b
+    pick := pick.set! d ch
+  let mut out := plan
+  let mut d : Nat := 0
+  while d < len do
+    let ch := pick[d]!
+    if ch > 0 then
+      let sid := ch - 1
+      let stepLen := (superTable[sid]!).shape.len
+      out := out.setIfInBounds (lo + d) (UInt8.ofNat ch)
+      d := d + stepLen
+    else
+      d := d + 1
+  return out
+
+/-- Untrusted CFG-safe peephole scanner producing a plan array of size `P.code.size` where
+`0` = emit base opcode, `sid + 1` (`sid < 32`) = fuse `superTable[sid]` starting at `pc`. -/
+public def scanSuperOps (P : Prog) : Array UInt8 := Id.run do
+  let n := P.code.size
+  if n < 2 then return Array.replicate n 0
+  let tgts := computeSuperTargets P
+  let kinds := P.code.map baseKindOf?
+  let mut plan := Array.replicate n (0 : UInt8)
+  let mut i : Nat := 0
+  while i < n do
+    match kinds[i]! with
+    | none => i := i + 1
+    | some k0 =>
+      if !k0.isFallthrough then
+        i := i + 1
+      else
+        let mut e := i + 1
+        let mut go := true
+        while go && e < n do
+          if tgts[e]! then
+            go := false
+          else
+            match kinds[e]! with
+            | none => go := false
+            | some ke =>
+              e := e + 1
+              if !ke.isFallthrough then go := false
+        plan := dpTileRun kinds i e plan
+        i := e
+  return plan
+
+/-- Recursive body of `verifySuperScan` checking every `i < P.code.size`. -/
+@[expose] public def verifyScanLoop (P : Prog) (tgts : Array Bool) (plan : Array UInt8)
+    (hp : plan.size = P.code.size) (ht : tgts.size = P.code.size) (i : Nat) : Bool :=
+  if hi : i < P.code.size then
+    let tag := (plan[i]'(hp ▸ hi)).toNat
+    let ok :=
+      if tag == 0 then true
+      else
+        let sid := tag - 1
+        match superTable[sid]? with
+        | none => false
+        | some desc =>
+          match desc.shape with
+          | .pair k1 k2 =>
+            if h1 : i + 1 < P.code.size then
+              !(tgts[i + 1]'(ht ▸ h1)) &&
+              plan[i + 1]'(hp ▸ h1) == 0 &&
+              k1.isFallthrough &&
+              baseKindOf? P.code[i] == some k1 &&
+              baseKindOf? P.code[i + 1] == some k2
+            else false
+          | .triple k1 k2 k3 =>
+            if h2 : i + 2 < P.code.size then
+              !(tgts[i + 1]'(ht ▸ (by omega))) &&
+              !(tgts[i + 2]'(ht ▸ h2)) &&
+              plan[i + 1]'(hp ▸ (by omega)) == 0 &&
+              plan[i + 2]'(hp ▸ h2) == 0 &&
+              k1.isFallthrough && k2.isFallthrough &&
+              baseKindOf? P.code[i] == some k1 &&
+              baseKindOf? P.code[i + 1] == some k2 &&
+              baseKindOf? P.code[i + 2] == some k3
+            else false
+    ok && verifyScanLoop P tgts plan hp ht (i + 1)
+  else true
+termination_by P.code.size - i
+
+/-- Trusted decidable validator checking that `plan` is length-matched, CFG-safe (never fuses
+across any branch target, function entry/end, or call return site), and every fused window
+matches its `superTable` `BaseKind` pattern. -/
+@[expose] public def verifySuperScan (P : Prog) (plan : Array UInt8) : Bool :=
+  let tgts := computeSuperTargets P
+  if hp : plan.size = P.code.size then
+    if ht : tgts.size = P.code.size then
+      verifyScanLoop P tgts plan hp ht 0
+    else false
+  else false
+
+/-- Recursive byte-level validator checking that every super opcode byte in `words` is followed by
+the exact `BaseKind.opcode` bytes of its tail components and never crosses `tgts`. -/
+@[expose] public def verifySuperWordsLoop (P : Prog) (tgts : Array Bool) (words : ByteArray)
+    (ht : tgts.size = P.code.size) (hw : words.size = P.code.size * 8) (i : Nat) : Bool :=
+  if hi : i < P.code.size then
+    let op := words[i * 8]'(by omega)
+    let ok :=
+      match superDescOfOp? op with
+      | none => true
+      | some desc =>
+        match desc.shape with
+        | .pair _ k2 =>
+          if h1 : i + 1 < P.code.size then
+            !(tgts[i + 1]'(ht ▸ h1)) &&
+            words[(i + 1) * 8]'(by omega) == k2.opcode
+          else false
+        | .triple _ k2 k3 =>
+          if h2 : i + 2 < P.code.size then
+            !(tgts[i + 1]'(ht ▸ (by omega))) &&
+            !(tgts[i + 2]'(ht ▸ h2)) &&
+            words[(i + 1) * 8]'(by omega) == k2.opcode &&
+            words[(i + 2) * 8]'(by omega) == k3.opcode
+          else false
+    ok && verifySuperWordsLoop P tgts words ht hw (i + 1)
+  else true
+termination_by P.code.size - i
+
+/-- Byte-level CFG-safety & component-opcode validator for packed bytecode `words`. -/
+@[expose] public def verifySuperWords (P : Prog) (words : ByteArray) : Bool :=
+  let tgts := computeSuperTargets P
+  if ht : tgts.size = P.code.size then
+    if hw : words.size = P.code.size * 8 then
+      verifySuperWordsLoop P tgts words ht hw 0
+    else false
+  else false
+
+/-! ## Finite Static Table Invariants (`by decide`) -/
+
+/-- All 32 `superTable` entries have distinct `op` bytes `< 112` matching `superIdxOfOp?`, and
+every non-final component has `isFallthrough = true`. -/
+public theorem superTable_wf :
+    superTable.size = 32 ∧
+    (List.range 32).all (fun i =>
+      match superTable[i]? with
+      | some d =>
+        d.op < 112 &&
+        superIdxOfOp? d.op == some i &&
+        match d.shape with
+        | .pair k1 _ => k1.isFallthrough
+        | .triple k1 k2 _ => k1.isFallthrough && k2.isFallthrough
+      | none => false) = true := by
+  decide
+
+/-- Every byte `op` accepted by `superIdxOfOp?` has `sid < 32` and `(superTable[sid]).op = op`. -/
+public theorem superIdxOfOp?_spec {op : UInt8} {sid : Nat}
+    (h : superIdxOfOp? op = some sid) :
+    ∃ (hs : sid < superTable.size), (superTable[sid]'hs).op = op := by
+  unfold superIdxOfOp? at h
+  split at h <;> cases h <;> exact ⟨by decide, by decide⟩
+
+/-- Every superinstruction opcode in `superTable` is disjoint from every `BaseKind.opcode` and
+`coldOpcode` (`255`), and `BaseKind.opcode` is injective. -/
+public theorem superOp_baseOp_disjoint :
+    let baseList : List BaseKind :=
+      [ .jmp, .addM64, .addI64, .jult, .shlI64, .ld4x, .movI32, .ld4, .ld8,
+        .jnz, .st4, .jeqI8, .lshrI, .jneI8, .addI32, .mov, .juge, .st8, .st1,
+        .andI32, .ld1x, .ld1, .cmpIult32, .cmpIuge32, .cmpIsge8, .or, .shlI32, .subb ]
+    baseList.all (fun k =>
+      (superIdxOfOp? k.opcode).isNone &&
+      k.opcode != coldOpcode &&
+      baseList.all (fun k' => !(k.opcode == k'.opcode) || k == k')) = true ∧
+    (superIdxOfOp? coldOpcode).isNone = true := by
+  decide
+
+end LeanQbe.T.FastInterp

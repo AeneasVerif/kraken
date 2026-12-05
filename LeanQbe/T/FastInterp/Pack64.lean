@@ -7,20 +7,21 @@ module
 public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.ByteArrayLE
 public import LeanQbe.T.FastInterp.Descr
+public import LeanQbe.T.FastInterp.SuperOpSpec
 import Std.Data.HashMap
 
 /-!
 # Packed 8-Byte Little-Endian Bytecode Encoding and Translation Validator (`Pack64`)
 
 Defines `PackedProg`: an 8-byte-per-instruction little-endian `ByteArray` bytecode representation
-using hot-first opcode numbering (`0..41` top Kissat ops, `42..79` warm Kissat/BigNum ops, `80`
-cold `Array Instr` escape), flattened comparison opcodes, a deduplicated 64-bit constant pool
-(`consts : ByteArray`), and `fns`/`fnNames` metadata.
+using `disp41` + `K=32` superinstruction opcode numbering (`0..40` primary hot ops + `K=32`
+superops, `41..111` secondary ops, `255` cold `Array Instr` escape), flattened comparison
+opcodes, a deduplicated 64-bit constant pool (`consts : ByteArray`), and `fns`/`fnNames` metadata.
 
 Also provides:
-* Untrusted encoder `packProg : Prog → PackedProg`
-* Pure Boolean translation validator `checkPacked : Prog → PackedProg → Bool` checking
-  metadata parity and `decodePacked pp pc = some P.code[pc]` for every `pc < P.code.size`.
+* Untrusted encoder `packProg : Prog → PackedProg` (fusing CFG-safe superops via `scanSuperOps`)
+* Pure Boolean translation validator `checkPacked : Prog → PackedProg → Bool` checking metadata
+  parity, `verifySuperWords P pp.words`, and `decodePacked pp pc = some P.code[pc]`.
 -/
 
 set_option autoImplicit false
@@ -168,110 +169,114 @@ Layout: `op:u8 | b1:u8 | b2:u8 | b3:u8 | imm32:u32` (with optional `b4` at `off+
   let s3 := ps3 words off hoff hsz
   let imm32 := pimm words off hoff hsz
   match op with
-  | 0 => some (.jmp imm32)
-  | 1 => some (.addM s1 s2 s3 0xffffffffffffffff)
-  | 2 => some (.addI s1 s2 imm32.toUInt64 0xffffffffffffffff)
-  | 3 => some (.jult s1 s2 imm32)
-  | 4 => some (.shlI s1 s2 b3 0xffffffffffffffff)
-  | 5 => some (.ld4x s1 s2 s3 imm32.toUInt64 0xffffffff)
-  | 6 => some (.movI s1 imm32.toUInt64)
-  | 7 => some (.ld4 s1 s2 0xffffffff)
-  | 8 => some (.ld8 s1 s2 0xffffffffffffffff)
-  | 9 => some (.jnz s1 imm32)
-  | 10 => some (.st4 s1 s2)
-  | 11 => some (.jeqI s1 b2.toUInt64 imm32)
+  | 0 => some (.jult s1 s2 imm32)
+  | 1 => some (.jeqI s1 b2.toUInt64 imm32)
+  | 3 => some (.juge s1 s2 imm32)
+  | 4 => some (.ld4x s1 s2 s3 imm32.toUInt64 0xffffffff)
+  | 6 => some (.st4 s1 s2)
+  | 9 => some (.addM s1 s2 s3 0xffffffffffffffff)
+  | 10 => some (.movI s1 imm32.toUInt64)
+  | 11 => some (.addI s1 s2 imm32.toUInt64 0xffffffffffffffff)
   | 12 => some (.lshrI s1 s2 b3)
-  | 13 => some (.jneI s1 b2.toUInt64 imm32)
-  | 14 => some (.addI s1 s2 imm32.toUInt64 0xffffffff)
-  | 15 => some (.mov s1 s2)
-  | 16 => some (.juge s1 s2 imm32)
-  | 17 => some (.st4x s1 s2 s3 imm32.toUInt64)
+  | 13 => some (.jnz s1 imm32)
+  | 16 => some (.mov s1 s2)
+  | 17 => some (.addI s1 s2 imm32.toUInt64 0xffffffff)
   | 18 => some (.ld8d s1 s2 imm32.toUInt64 0xffffffffffffffff)
-  | 19 => some (.jtst s1 b2.toUInt64 imm32)
-  | 20 => some (.st8 s1 s2)
-  | 21 => some (.subI s1 s2 imm32.toUInt64 0xffffffffffffffff)
-  | 22 => some (.st1 s1 s2)
-  | 23 => some (.andI s1 s2 imm32.toUInt64)
-  | 24 => some (.cmpI 5 s1 s2 imm32.toUInt64 b3)
-  | 25 => some (.ld1x s1 s2 s3 imm32.toUInt64 0xff)
-  | 26 => some (.ld1 s1 s2 0xff)
-  | 27 => some (.trunc s1 s2 0xffffffff)
-  | 28 => some (.cmpI 2 s1 s2 imm32.toUInt64 b3)
-  | 29 => some (.addM s1 s2 s3 0xffffffff)
-  | 30 => some (.or s1 s2 s3)
-  | 31 => some (.shlI s1 s2 b3 0xffffffff)
-  | 32 => some (.subM s1 s2 s3 0xffffffffffffffff)
-  | 33 => some (.xorI s1 s2 imm32.toUInt64)
-  | 34 => some (.mulI s1 s2 imm32.toUInt64 0xffffffff)
+  | 21 => some (.shlI s1 s2 b3 0xffffffff)
+  | 22 => some (.st4x s1 s2 s3 imm32.toUInt64)
+  | 25 => some (.ld4 s1 s2 0xffffffff)
+  | 26 => some (.andI s1 s2 imm32.toUInt64)
+  | 27 => some (.jneI s1 b2.toUInt64 imm32)
+  | 28 => some (.ld8 s1 s2 0xffffffffffffffff)
+  | 29 => some (.shlI s1 s2 b3 0xffffffffffffffff)
+  | 31 => some (.xorI s1 s2 imm32.toUInt64)
+  | 32 => some (.or s1 s2 s3)
+  | 34 => (decC consts b2).map fun c => .jneI s1 c imm32
   | 35 => some (.jeq s1 s2 imm32)
-  | 36 => some (.incjlt s1 s2 imm32)
-  | 37 => some (.jntst s1 b2.toUInt64 imm32)
-  | 38 => some (.orI s1 s2 imm32.toUInt64)
-  | 39 => some (.subI s1 s2 imm32.toUInt64 0xffffffff)
-  | 40 => some (.ret s1)
-  | 41 => some (.call imm32 s1 s2)
-  | 42 => (decC consts b2).map fun c => .jtst s1 c imm32
-  | 43 => (decC consts b3).map fun c => .orI s1 s2 c
-  | 44 => some (.jne s1 s2 imm32)
-  | 45 => some (.jvge s1 s2 imm32)
-  | 46 => some (.xor s1 s2 s3)
-  | 47 => (decC consts b2).map fun c => .jntst s1 c imm32
-  | 48 => (decC consts b3).map fun c => .andI s1 s2 c
-  | 49 => some (.mulM s1 s2 s3 0xffffffffffffffff)
-  | 50 => some (.lshr s1 s2 s3 64)
-  | 51 => some (.and s1 s2 s3)
-  | 52 =>
-    let b4 := pb4 words off hoff hsz
-    (decC consts b3).map fun c => .cmpI 5 s1 s2 c b4
-  | 53 => some (.shlM s1 s2 s3 64 0xffffffffffffffff)
-  | 54 => some (.trunc s1 s2 0xff)
-  | 55 => some (.jslt8 s1 imm32)
-  | 56 =>
-    let b4 := pb4 words off hoff hsz
-    (decC consts b3).map fun c => .cmpI 2 s1 s2 c b4
-  | 57 => some (.st8d s1 s2 imm32.toUInt64)
-  | 58 => some (.mulI s1 s2 imm32.toUInt64 0xffffffffffffffff)
-  | 59 => some (.notM s1 s2 0xffffffffffffffff)
-  | 60 => (decC consts b2).map fun c => .movI s1 c
-  | 61 => (decC consts b2).map fun c => .jneI s1 c imm32
-  | 62 => (decC consts b2).map fun c => .jeqI s1 c imm32
-  | 63 =>
-    let s4 := ps4 words off hoff hsz
-    let s5 := ps5 words off hoff hsz
-    some (.subb s1 s2 s3 s4 s5 0xffffffffffffffff)
-  | 64 =>
+  | 37 => some (.trunc s1 s2 0xffffffff)
+  | 39 => some (.subI s1 s2 imm32.toUInt64 0xffffffffffffffff)
+  | 41 => some (.ld1 s1 s2 0xff)
+  | 42 => some (.st8 s1 s2)
+  | 44 => some (.xor s1 s2 s3)
+  | 45 => some (.jmp imm32)
+  | 46 => some (.jne s1 s2 imm32)
+  | 47 => some (.mulI s1 s2 imm32.toUInt64 0xffffffff)
+  | 48 => some (.and s1 s2 s3)
+  | 50 => (decC consts b2).map fun c => .jtst s1 c imm32
+  | 51 => some (.addM s1 s2 s3 0xffffffff)
+  | 57 => some (.mulI s1 s2 imm32.toUInt64 0xffffffffffffffff)
+  | 58 => some (.subI s1 s2 imm32.toUInt64 0xffffffff)
+  | 61 => some (.jtst s1 b2.toUInt64 imm32)
+  | 65 => some (.subM s1 s2 s3 0xffffffffffffffff)
+  | 66 => some (.ld1x s1 s2 s3 imm32.toUInt64 0xff)
+  | 67 => (decC consts b2).map fun c => .jeqI s1 c imm32
+  | 68 => some (.ret s1)
+  | 70 => some (.call imm32 s1 s2)
+  | 72 => some (.jntst s1 b2.toUInt64 imm32)
+  | 74 => some (.cmpI 5 s1 s2 imm32.toUInt64 b3)
+  | 75 => some (.orI s1 s2 imm32.toUInt64)
+  | 77 => some (.st1 s1 s2)
+  | 78 => some (.cmpI 2 s1 s2 imm32.toUInt64 b3)
+  | 80 => some (.mulM s1 s2 s3 0xffffffffffffffff)
+  | 81 => some (.lshr s1 s2 s3 64)
+  | 82 => (decC consts b3).map fun c => .andI s1 s2 c
+  | 83 => some (.shlM s1 s2 s3 64 0xffffffffffffffff)
+  | 84 => some (.subM s1 s2 s3 0xffffffff)
+  | 85 =>
     let s4 := ps4 words off hoff hsz
     let s5 := ps5 words off hoff hsz
     some (.addc s1 s2 s3 s4 s5 64 0xffffffffffffffff)
-  | 65 =>
+  | 86 =>
+    let b4 := pb4 words off hoff hsz
+    (decC consts b3).map fun c => .cmpI 5 s1 s2 c b4
+  | 87 => (decC consts b2).map fun c => .movI s1 c
+  | 88 => some (.cmpI 9 s1 s2 imm32.toUInt64 56)
+  | 89 =>
     let s4 := ps4 words off hoff hsz
     some (.umulw s1 s2 s3 s4 64 0xffffffffffffffff)
-  | 66 => some (.cmpI 1 s1 s2 imm32.toUInt64 b3)
-  | 67 => some (.cmpI 0 s1 s2 imm32.toUInt64 b3)
-  | 68 => some (.cmpI 3 s1 s2 imm32.toUInt64 b3)
-  | 69 => some (.cmpI 4 s1 s2 imm32.toUInt64 b3)
-  | 70 => some (.cmpI 9 s1 s2 imm32.toUInt64 56)
-  | 71 => some (.cmpI 6 s1 s2 imm32.toUInt64 0)
-  | 72 => some (.cmp 5 s1 s2 s3 (pb4 words off hoff hsz))
-  | 73 => some (.cmp 2 s1 s2 s3 (pb4 words off hoff hsz))
-  | 74 => some (.cmp 3 s1 s2 s3 (pb4 words off hoff hsz))
-  | 75 => some (.cmp 4 s1 s2 s3 (pb4 words off hoff hsz))
-  | 76 => some (.cmp 0 s1 s2 s3 (pb4 words off hoff hsz))
-  | 77 => some (.cmp 1 s1 s2 s3 (pb4 words off hoff hsz))
-  | 78 => some (.subM s1 s2 s3 0xffffffff)
-  | 79 => some (.st1x s1 s2 s3 imm32.toUInt64)
-  | 80 =>
+  | 90 => some (.cmpI 0 s1 s2 imm32.toUInt64 b3)
+  | 91 => some (.jvge s1 s2 imm32)
+  | 92 => (decC consts b3).map fun c => .orI s1 s2 c
+  | 93 => some (.notM s1 s2 0xffffffffffffffff)
+  | 94 => some (.cmpI 1 s1 s2 imm32.toUInt64 b3)
+  | 95 => some (.st8d s1 s2 imm32.toUInt64)
+  | 96 => some (.trunc s1 s2 0xff)
+  | 97 => (decC consts b2).map fun c => .jntst s1 c imm32
+  | 98 => some (.jslt8 s1 imm32)
+  | 99 =>
+    let b4 := pb4 words off hoff hsz
+    (decC consts b3).map fun c => .cmpI 2 s1 s2 c b4
+  | 100 => some (.cmp 0 s1 s2 s3 (pb4 words off hoff hsz))
+  | 101 => some (.cmpI 6 s1 s2 imm32.toUInt64 0)
+  | 102 => some (.st1x s1 s2 s3 imm32.toUInt64)
+  | 103 => some (.incjlt s1 s2 imm32)
+  | 104 => some (.cmp 5 s1 s2 s3 (pb4 words off hoff hsz))
+  | 105 => some (.cmp 4 s1 s2 s3 (pb4 words off hoff hsz))
+  | 106 => some (.cmp 3 s1 s2 s3 (pb4 words off hoff hsz))
+  | 107 =>
+    let s4 := ps4 words off hoff hsz
+    let s5 := ps5 words off hoff hsz
+    some (.subb s1 s2 s3 s4 s5 0xffffffffffffffff)
+  | 108 => some (.cmpI 3 s1 s2 imm32.toUInt64 b3)
+  | 109 => some (.cmpI 4 s1 s2 imm32.toUInt64 b3)
+  | 110 => some (.cmp 2 s1 s2 s3 (pb4 words off hoff hsz))
+  | 111 => some (.cmp 1 s1 s2 s3 (pb4 words off hoff hsz))
+  | 255 =>
     if h : imm32.toNat < cold.size then
       some (cold.uget imm32.toUSize (pack_u32_toUSize_lt h))
     else
       none
   | _ => none
 
-/-- Total decoded instruction at bytecode PC `pc : Nat`. -/
+/-- Total decoded instruction at bytecode PC `pc : Nat` (handling both base opcodes via
+`decodeWord` and superop leading bytes via `decodeBaseWord`). -/
 @[expose] public def decodePacked (pp : PackedProg) (pc : Nat) : Option Instr :=
   if h : pc * 8 + 8 ≤ pp.words.size ∧ pp.words.size < packWordsLimit then
-    decodeWord pp.words pp.consts pp.cold (USize.ofNat (pc * 8))
-      (pack_ofNat_mul8_le h.1 h.2) h.2
+    let off := USize.ofNat (pc * 8)
+    let hoff := pack_ofNat_mul8_le h.1 h.2
+    match superDescOfOp? (pb0 pp.words hoff) with
+    | some desc => some (decodeBaseWord desc.shape.firstKind pp.words off hoff h.2)
+    | none => decodeWord pp.words pp.consts pp.cold off hoff h.2
   else
     none
 
@@ -297,11 +302,11 @@ Layout: `op:u8 | b1:u8 | b2:u8 | b3:u8 | imm32:u32` (with optional `b4` at `off+
     true
 termination_by P.code.size - i
 
-/-- Pure Boolean translation validator verifying metadata match and exact `decodePacked`
-recovery of every instruction `P.code[pc]` (`0` axioms, `M1`-clean). -/
+/-- Pure Boolean translation validator verifying metadata match, `verifySuperWords P pp.words`,
+and exact `decodePacked` recovery of every instruction `P.code[pc]` (`0` axioms, `M1`-clean). -/
 @[expose] public def checkPacked (P : Prog) (pp : PackedProg) : Bool :=
   if hm : checkMeta P pp = true then
-    checkLoop P pp hm 0
+    verifySuperWords P pp.words && checkLoop P pp hm 0
   else
     false
 
@@ -378,6 +383,15 @@ private theorem checkLoop_sound (P : Prog) (pp : PackedProg) (hm : checkMeta P p
     · next hnot => exact absurd hi hnot
 termination_by i => P.code.size - i
 
+/-- Byte-level superinstruction validator guarantee extracted from `checkPacked`. -/
+public theorem checkPacked_verifySuperWords {P : Prog} {pp : PackedProg}
+    (h : checkPacked P pp = true) : verifySuperWords P pp.words = true := by
+  unfold checkPacked at h
+  split at h
+  · rw [Bool.and_eq_true] at h
+    exact h.1
+  · cases h
+
 /-- Translation validator soundness: `checkPacked P pp = true` implies `checkMeta P pp = true`
 and `decodePacked pp pc = some P.code[pc]` for every valid `pc < P.code.size`. -/
 public theorem checkPacked_sound {P : Prog} {pp : PackedProg} (h : checkPacked P pp = true) :
@@ -386,15 +400,20 @@ public theorem checkPacked_sound {P : Prog} {pp : PackedProg} (h : checkPacked P
   unfold checkPacked at h
   split at h
   · next hm =>
-    exact ⟨hm, fun pc hpc => checkLoop_sound P pp hm 0 h pc (Nat.zero_le _) hpc⟩
+    rw [Bool.and_eq_true] at h
+    exact ⟨hm, fun pc hpc => checkLoop_sound P pp hm 0 h.2 pc (Nat.zero_le _) hpc⟩
   · cases h
 
-/-- Congruence on offset for `decodeWord`. -/
-public theorem decodeWord_congr_off (words consts : ByteArray) (cold : Array Instr)
+private theorem decodeSlot_congr_off (words consts : ByteArray) (cold : Array Instr)
     {off1 off2 : USize} (heq : off1 = off2)
     (h1 : off1.toNat + 8 ≤ words.size) (h2 : off2.toNat + 8 ≤ words.size)
     (hsz : words.size < packWordsLimit) :
-    decodeWord words consts cold off1 h1 hsz = decodeWord words consts cold off2 h2 hsz := by
+    (match superDescOfOp? (pb0 words h1) with
+     | some desc => some (decodeBaseWord desc.shape.firstKind words off1 h1 hsz)
+     | none => decodeWord words consts cold off1 h1 hsz) =
+    (match superDescOfOp? (pb0 words h2) with
+     | some desc => some (decodeBaseWord desc.shape.firstKind words off2 h2 hsz)
+     | none => decodeWord words consts cold off2 h2 hsz) := by
   subst heq; rfl
 
 /-- Arithmetic helper proving `(pc * 8).toNat = pc.toNat * 8` when `pc.toNat < P.code.size`. -/
@@ -408,17 +427,22 @@ public theorem pack_pc_mul8_toNat {P : Prog} {pp : PackedProg} (hm : checkMeta P
   have hm8 : pc.toNat * 8 < 2 ^ System.Platform.numBits := by omega
   rw [USize.toNat_mul, USize.toNat_ofNat, Nat.mod_eq_of_lt h8, Nat.mod_eq_of_lt hm8]
 
-/-- Combined `USize` decode theorem for `Pack64VM`: given `checkPacked P pp = true` and
-`hpc : pc.toNat < P.code.size`, `decodeWord` at `off = pc * 8` yields `some (P.code.uget pc hpc)`.
--/
-public theorem decodeWord_of_checkPacked {P : Prog} {pp : PackedProg}
+private theorem checkPacked_at_pc {P : Prog} {pp : PackedProg}
     (h : checkPacked P pp = true) {pc : USize} (hpc : pc.toNat < P.code.size) :
-    decodeWord pp.words pp.consts pp.cold (pc * 8)
-      (by
-        have hm := (checkPacked_sound h).1
-        rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]
-        omega)
-      (checkMeta_words_lt (checkPacked_sound h).1) = some (P.code.uget pc hpc) := by
+    (match superDescOfOp? (@pb0 pp.words (pc * 8) (by
+      have hm := (checkPacked_sound h).1
+      rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)) with
+     | some desc =>
+       some (decodeBaseWord desc.shape.firstKind pp.words (pc * 8)
+         (by have hm := (checkPacked_sound h).1
+             rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)
+         (checkMeta_words_lt (checkPacked_sound h).1))
+     | none =>
+       decodeWord pp.words pp.consts pp.cold (pc * 8)
+         (by have hm := (checkPacked_sound h).1
+             rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)
+         (checkMeta_words_lt (checkPacked_sound h).1)) =
+    some (P.code.uget pc hpc) := by
   have ⟨hm, hdec⟩ := checkPacked_sound h
   have h0 := hdec pc.toNat hpc
   have hw := checkMeta_words_size hm
@@ -435,14 +459,47 @@ public theorem decodeWord_of_checkPacked {P : Prog} {pp : PackedProg}
   unfold decodePacked at h0
   split at h0
   · next hfit =>
-    have h2 : decodeWord pp.words pp.consts pp.cold (pc * 8)
-        (by rw [pack_pc_mul8_toNat hm hpc, hw]; omega) hlt = some (P.code[pc.toNat]'hpc) := by
-      rw [← decodeWord_congr_off pp.words pp.consts pp.cold hof
-        (pack_ofNat_mul8_le hfit.1 hfit.2) (by rw [pack_pc_mul8_toNat hm hpc, hw]; omega) hlt]
-      exact h0
-    simpa [Array.uget] using h2
+    have h2 := decodeSlot_congr_off pp.words pp.consts pp.cold hof
+      (pack_ofNat_mul8_le hfit.1 hfit.2) (by rw [pack_pc_mul8_toNat hm hpc, hw]; omega) hlt
+    rw [← h2]
+    simpa [Array.uget] using h0
   · next hnot =>
     exact absurd ⟨by rw [hw]; omega, hlt⟩ hnot
+
+/-- Non-superop `USize` decode theorem for `Pack64VM`: when `superDescOfOp? op = none`,
+`decodeWord` at `pc * 8` yields `some (P.code.uget pc hpc)`. -/
+public theorem decodeWord_of_checkPacked_base {P : Prog} {pp : PackedProg}
+    (h : checkPacked P pp = true) {pc : USize} (hpc : pc.toNat < P.code.size)
+    (hns : superDescOfOp? (@pb0 pp.words (pc * 8) (by
+      have hm := (checkPacked_sound h).1
+      rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)) = none) :
+    decodeWord pp.words pp.consts pp.cold (pc * 8)
+      (by
+        have hm := (checkPacked_sound h).1
+        rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]
+        omega)
+      (checkMeta_words_lt (checkPacked_sound h).1) = some (P.code.uget pc hpc) := by
+  have hat := checkPacked_at_pc h hpc
+  rw [hns] at hat
+  exact hat
+
+/-- Superop leading-word `USize` decode theorem: when `superDescOfOp? op = some desc`,
+`decodeBaseWord desc.shape.firstKind` at `pc * 8` equals `P.code.uget pc hpc`. -/
+public theorem decodeBaseWord_of_checkPacked {P : Prog} {pp : PackedProg}
+    (h : checkPacked P pp = true) {pc : USize} (hpc : pc.toNat < P.code.size)
+    {desc : SuperDesc}
+    (hs : superDescOfOp? (@pb0 pp.words (pc * 8) (by
+      have hm := (checkPacked_sound h).1
+      rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]; omega)) = some desc) :
+    decodeBaseWord desc.shape.firstKind pp.words (pc * 8)
+      (by
+        have hm := (checkPacked_sound h).1
+        rw [pack_pc_mul8_toNat hm hpc, checkMeta_words_size hm]
+        omega)
+      (checkMeta_words_lt (checkPacked_sound h).1) = P.code.uget pc hpc := by
+  have hat := checkPacked_at_pc h hpc
+  rw [hs] at hat
+  exact Option.some.inj hat
 
 /-- Projection helper for constant-pool opcodes in `decodeWord`. -/
 public theorem decC_eq_some {consts : ByteArray} {idx : UInt8} {c : UInt64}
@@ -454,11 +511,11 @@ public theorem decC_eq_some {consts : ByteArray} {idx : UInt8} {c : UInt64}
   · next hc => cases h; exact ⟨hc, rfl⟩
   · cases h
 
-/-- Projection helper for `.cold` opcode (`80`) in `decodeWord`. -/
+/-- Projection helper for `.cold` opcode (`255`) in `decodeWord`. -/
 public theorem decodeWord_cold_eq {words consts : ByteArray} {cold : Array Instr}
     {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
     {ins : Instr}
-    (hop : pb0 words hoff = 80)
+    (hop : pb0 words hoff = 255)
     (hdec : decodeWord words consts cold off hoff hsz = some ins) :
     ∃ (hc : (words.ugetUInt32LE (off + 4) (pack_usize_add4_le hoff hsz)).toNat < cold.size),
       cold[(words.ugetUInt32LE (off + 4) (pack_usize_add4_le hoff hsz)).toNat]'hc = ins := by
@@ -471,11 +528,12 @@ public theorem decodeWord_cold_eq {words consts : ByteArray} {cold : Array Instr
   · next hc => cases hdec; exact ⟨hc, rfl⟩
   · cases hdec
 
-/-- Every valid decoded instruction word has opcode `< 81`. -/
-public theorem decodeWord_lt_81 {words consts : ByteArray} {cold : Array Instr}
+/-- Every valid `decodeWord` opcode is `< 112` (not a superop) or `255` (cold escape). -/
+public theorem decodeWord_op_valid {words consts : ByteArray} {cold : Array Instr}
     {off : USize} {hoff : off.toNat + 8 ≤ words.size} {hsz : words.size < packWordsLimit}
     {ins : Instr} (hdec : decodeWord words consts cold off hoff hsz = some ins) :
-    (pb0 words hoff).toNat < 81 := by
+    ((pb0 words hoff).toNat < 112 ∧ superDescOfOp? (pb0 words hoff) = none) ∨
+    pb0 words hoff = 255 := by
   unfold decodeWord at hdec
   dsimp only at hdec
   split at hdec <;>
@@ -526,83 +584,83 @@ private def internConst (st : PackSt) (v : UInt64) : PackSt × Option UInt8 :=
 
 @[inline] private def pushCold (st : PackSt) (ins : Instr) : PackSt :=
   let idx := UInt32.ofNat st.cold.size
-  pushWord { st with cold := st.cold.push ins } 80 0 0 0 idx
+  pushWord { st with cold := st.cold.push ins } 255 0 0 0 idx
 
 @[inline] private def sOk (s : Slot) : Bool := s.toNat < 256
 
 private def encodeOne (st : PackSt) (ins : Instr) : PackSt :=
   match ins with
-  | .jmp tgt => pushWord st 0 0 0 0 tgt
+  | .jmp tgt => pushWord st 45 0 0 0 tgt
   | .addM d a b m =>
     if sOk d && sOk a && sOk b then
-      if m == 0xffffffffffffffff then pushWord st 1 d.toUInt8 a.toUInt8 b.toUInt8 0
-      else if m == 0xffffffff then pushWord st 29 d.toUInt8 a.toUInt8 b.toUInt8 0
+      if m == 0xffffffffffffffff then pushWord st 9 d.toUInt8 a.toUInt8 b.toUInt8 0
+      else if m == 0xffffffff then pushWord st 51 d.toUInt8 a.toUInt8 b.toUInt8 0
       else pushCold st ins
     else pushCold st ins
   | .addI d a imm m =>
     if sOk d && sOk a && imm ≤ 0xffffffff then
-      if m == 0xffffffffffffffff then pushWord st 2 d.toUInt8 a.toUInt8 0 imm.toUInt32
-      else if m == 0xffffffff then pushWord st 14 d.toUInt8 a.toUInt8 0 imm.toUInt32
+      if m == 0xffffffffffffffff then pushWord st 11 d.toUInt8 a.toUInt8 0 imm.toUInt32
+      else if m == 0xffffffff then pushWord st 17 d.toUInt8 a.toUInt8 0 imm.toUInt32
       else pushCold st ins
     else pushCold st ins
   | .jult a b tgt =>
-    if sOk a && sOk b then pushWord st 3 a.toUInt8 b.toUInt8 0 tgt else pushCold st ins
+    if sOk a && sOk b then pushWord st 0 a.toUInt8 b.toUInt8 0 tgt else pushCold st ins
   | .shlI d a amt m =>
     if sOk d && sOk a then
-      if m == 0xffffffffffffffff then pushWord st 4 d.toUInt8 a.toUInt8 amt 0
-      else if m == 0xffffffff then pushWord st 31 d.toUInt8 a.toUInt8 amt 0
+      if m == 0xffffffffffffffff then pushWord st 29 d.toUInt8 a.toUInt8 amt 0
+      else if m == 0xffffffff then pushWord st 21 d.toUInt8 a.toUInt8 amt 0
       else pushCold st ins
     else pushCold st ins
   | .ld4x d b i disp m =>
     if sOk d && sOk b && sOk i && disp ≤ 0xffffffff && m == 0xffffffff then
-      pushWord st 5 d.toUInt8 b.toUInt8 i.toUInt8 disp.toUInt32
+      pushWord st 4 d.toUInt8 b.toUInt8 i.toUInt8 disp.toUInt32
     else pushCold st ins
   | .movI d imm =>
     if sOk d then
-      if imm ≤ 0xffffffff then pushWord st 6 d.toUInt8 0 0 imm.toUInt32
+      if imm ≤ 0xffffffff then pushWord st 10 d.toUInt8 0 0 imm.toUInt32
       else
         let (st', oidx) := internConst st imm
         match oidx with
-        | some idx => pushWord st' 60 d.toUInt8 idx 0 0
+        | some idx => pushWord st' 87 d.toUInt8 idx 0 0
         | none => pushCold st' ins
     else pushCold st ins
   | .ld4 d a m =>
-    if sOk d && sOk a && m == 0xffffffff then pushWord st 7 d.toUInt8 a.toUInt8 0 0
+    if sOk d && sOk a && m == 0xffffffff then pushWord st 25 d.toUInt8 a.toUInt8 0 0
     else pushCold st ins
   | .ld8 d a m =>
-    if sOk d && sOk a && m == 0xffffffffffffffff then pushWord st 8 d.toUInt8 a.toUInt8 0 0
+    if sOk d && sOk a && m == 0xffffffffffffffff then pushWord st 28 d.toUInt8 a.toUInt8 0 0
     else pushCold st ins
   | .jnz c tgt =>
-    if sOk c then pushWord st 9 c.toUInt8 0 0 tgt else pushCold st ins
+    if sOk c then pushWord st 13 c.toUInt8 0 0 tgt else pushCold st ins
   | .st4 v a =>
-    if sOk v && sOk a then pushWord st 10 v.toUInt8 a.toUInt8 0 0 else pushCold st ins
+    if sOk v && sOk a then pushWord st 6 v.toUInt8 a.toUInt8 0 0 else pushCold st ins
   | .jeqI a imm tgt =>
     if sOk a then
-      if imm < 256 then pushWord st 11 a.toUInt8 imm.toUInt8 0 tgt
+      if imm < 256 then pushWord st 1 a.toUInt8 imm.toUInt8 0 tgt
       else
         let (st', oidx) := internConst st imm
         match oidx with
-        | some idx => pushWord st' 62 a.toUInt8 idx 0 tgt
+        | some idx => pushWord st' 67 a.toUInt8 idx 0 tgt
         | none => pushCold st' ins
     else pushCold st ins
   | .lshrI d a amt =>
     if sOk d && sOk a then pushWord st 12 d.toUInt8 a.toUInt8 amt 0 else pushCold st ins
   | .jneI a imm tgt =>
     if sOk a then
-      if imm < 256 then pushWord st 13 a.toUInt8 imm.toUInt8 0 tgt
+      if imm < 256 then pushWord st 27 a.toUInt8 imm.toUInt8 0 tgt
       else
         let (st', oidx) := internConst st imm
         match oidx with
-        | some idx => pushWord st' 61 a.toUInt8 idx 0 tgt
+        | some idx => pushWord st' 34 a.toUInt8 idx 0 tgt
         | none => pushCold st' ins
     else pushCold st ins
   | .mov d a =>
-    if sOk d && sOk a then pushWord st 15 d.toUInt8 a.toUInt8 0 0 else pushCold st ins
+    if sOk d && sOk a then pushWord st 16 d.toUInt8 a.toUInt8 0 0 else pushCold st ins
   | .juge a b tgt =>
-    if sOk a && sOk b then pushWord st 16 a.toUInt8 b.toUInt8 0 tgt else pushCold st ins
+    if sOk a && sOk b then pushWord st 3 a.toUInt8 b.toUInt8 0 tgt else pushCold st ins
   | .st4x v b i disp =>
     if sOk v && sOk b && sOk i && disp ≤ 0xffffffff then
-      pushWord st 17 v.toUInt8 b.toUInt8 i.toUInt8 disp.toUInt32
+      pushWord st 22 v.toUInt8 b.toUInt8 i.toUInt8 disp.toUInt32
     else pushCold st ins
   | .ld8d d b disp m =>
     if sOk d && sOk b && disp ≤ 0xffffffff && m == 0xffffffffffffffff then
@@ -610,169 +668,169 @@ private def encodeOne (st : PackSt) (ins : Instr) : PackSt :=
     else pushCold st ins
   | .jtst a imm tgt =>
     if sOk a then
-      if imm < 256 then pushWord st 19 a.toUInt8 imm.toUInt8 0 tgt
+      if imm < 256 then pushWord st 61 a.toUInt8 imm.toUInt8 0 tgt
       else
         let (st', oidx) := internConst st imm
         match oidx with
-        | some idx => pushWord st' 42 a.toUInt8 idx 0 tgt
+        | some idx => pushWord st' 50 a.toUInt8 idx 0 tgt
         | none => pushCold st' ins
     else pushCold st ins
   | .st8 v a =>
-    if sOk v && sOk a then pushWord st 20 v.toUInt8 a.toUInt8 0 0 else pushCold st ins
+    if sOk v && sOk a then pushWord st 42 v.toUInt8 a.toUInt8 0 0 else pushCold st ins
   | .subI d a imm m =>
     if sOk d && sOk a && imm ≤ 0xffffffff then
-      if m == 0xffffffffffffffff then pushWord st 21 d.toUInt8 a.toUInt8 0 imm.toUInt32
-      else if m == 0xffffffff then pushWord st 39 d.toUInt8 a.toUInt8 0 imm.toUInt32
+      if m == 0xffffffffffffffff then pushWord st 39 d.toUInt8 a.toUInt8 0 imm.toUInt32
+      else if m == 0xffffffff then pushWord st 58 d.toUInt8 a.toUInt8 0 imm.toUInt32
       else pushCold st ins
     else pushCold st ins
   | .st1 v a =>
-    if sOk v && sOk a then pushWord st 22 v.toUInt8 a.toUInt8 0 0 else pushCold st ins
+    if sOk v && sOk a then pushWord st 77 v.toUInt8 a.toUInt8 0 0 else pushCold st ins
   | .andI d a imm =>
     if sOk d && sOk a then
-      if imm ≤ 0xffffffff then pushWord st 23 d.toUInt8 a.toUInt8 0 imm.toUInt32
+      if imm ≤ 0xffffffff then pushWord st 26 d.toUInt8 a.toUInt8 0 imm.toUInt32
       else
         let (st', oidx) := internConst st imm
         match oidx with
-        | some idx => pushWord st' 48 d.toUInt8 a.toUInt8 idx 0
+        | some idx => pushWord st' 82 d.toUInt8 a.toUInt8 idx 0
         | none => pushCold st' ins
     else pushCold st ins
   | .ld1x d b i disp m =>
     if sOk d && sOk b && sOk i && disp ≤ 0xffffffff && m == 0xff then
-      pushWord st 25 d.toUInt8 b.toUInt8 i.toUInt8 disp.toUInt32
+      pushWord st 66 d.toUInt8 b.toUInt8 i.toUInt8 disp.toUInt32
     else pushCold st ins
   | .ld1 d a m =>
-    if sOk d && sOk a && m == 0xff then pushWord st 26 d.toUInt8 a.toUInt8 0 0 else pushCold st ins
+    if sOk d && sOk a && m == 0xff then pushWord st 41 d.toUInt8 a.toUInt8 0 0 else pushCold st ins
   | .trunc d a m =>
     if sOk d && sOk a then
-      if m == 0xffffffff then pushWord st 27 d.toUInt8 a.toUInt8 0 0
-      else if m == 0xff then pushWord st 54 d.toUInt8 a.toUInt8 0 0
+      if m == 0xffffffff then pushWord st 37 d.toUInt8 a.toUInt8 0 0
+      else if m == 0xff then pushWord st 96 d.toUInt8 a.toUInt8 0 0
       else pushCold st ins
     else pushCold st ins
   | .cmpI o d a imm sh =>
     if sOk d && sOk a then
       if imm ≤ 0xffffffff then
-        if o == 5 then pushWord st 24 d.toUInt8 a.toUInt8 sh imm.toUInt32
-        else if o == 2 then pushWord st 28 d.toUInt8 a.toUInt8 sh imm.toUInt32
-        else if o == 1 then pushWord st 66 d.toUInt8 a.toUInt8 sh imm.toUInt32
-        else if o == 0 then pushWord st 67 d.toUInt8 a.toUInt8 sh imm.toUInt32
-        else if o == 3 then pushWord st 68 d.toUInt8 a.toUInt8 sh imm.toUInt32
-        else if o == 4 then pushWord st 69 d.toUInt8 a.toUInt8 sh imm.toUInt32
-        else if o == 9 && sh == 56 then pushWord st 70 d.toUInt8 a.toUInt8 0 imm.toUInt32
-        else if o == 6 && sh == 0 then pushWord st 71 d.toUInt8 a.toUInt8 0 imm.toUInt32
+        if o == 5 then pushWord st 74 d.toUInt8 a.toUInt8 sh imm.toUInt32
+        else if o == 2 then pushWord st 78 d.toUInt8 a.toUInt8 sh imm.toUInt32
+        else if o == 1 then pushWord st 94 d.toUInt8 a.toUInt8 sh imm.toUInt32
+        else if o == 0 then pushWord st 90 d.toUInt8 a.toUInt8 sh imm.toUInt32
+        else if o == 3 then pushWord st 108 d.toUInt8 a.toUInt8 sh imm.toUInt32
+        else if o == 4 then pushWord st 109 d.toUInt8 a.toUInt8 sh imm.toUInt32
+        else if o == 9 && sh == 56 then pushWord st 88 d.toUInt8 a.toUInt8 0 imm.toUInt32
+        else if o == 6 && sh == 0 then pushWord st 101 d.toUInt8 a.toUInt8 0 imm.toUInt32
         else pushCold st ins
       else if o == 5 then
         let (st', oidx) := internConst st imm
         match oidx with
-        | some idx => pushWord5 st' 52 d.toUInt8 a.toUInt8 idx sh 0
+        | some idx => pushWord5 st' 86 d.toUInt8 a.toUInt8 idx sh 0
         | none => pushCold st' ins
       else if o == 2 then
         let (st', oidx) := internConst st imm
         match oidx with
-        | some idx => pushWord5 st' 56 d.toUInt8 a.toUInt8 idx sh 0
+        | some idx => pushWord5 st' 99 d.toUInt8 a.toUInt8 idx sh 0
         | none => pushCold st' ins
       else pushCold st ins
     else pushCold st ins
   | .cmp o d a b sh =>
     if sOk d && sOk a && sOk b then
-      if o == 5 then pushWord5 st 72 d.toUInt8 a.toUInt8 b.toUInt8 sh 0
-      else if o == 2 then pushWord5 st 73 d.toUInt8 a.toUInt8 b.toUInt8 sh 0
-      else if o == 3 then pushWord5 st 74 d.toUInt8 a.toUInt8 b.toUInt8 sh 0
-      else if o == 4 then pushWord5 st 75 d.toUInt8 a.toUInt8 b.toUInt8 sh 0
-      else if o == 0 then pushWord5 st 76 d.toUInt8 a.toUInt8 b.toUInt8 sh 0
-      else if o == 1 then pushWord5 st 77 d.toUInt8 a.toUInt8 b.toUInt8 sh 0
+      if o == 5 then pushWord5 st 104 d.toUInt8 a.toUInt8 b.toUInt8 sh 0
+      else if o == 2 then pushWord5 st 110 d.toUInt8 a.toUInt8 b.toUInt8 sh 0
+      else if o == 3 then pushWord5 st 106 d.toUInt8 a.toUInt8 b.toUInt8 sh 0
+      else if o == 4 then pushWord5 st 105 d.toUInt8 a.toUInt8 b.toUInt8 sh 0
+      else if o == 0 then pushWord5 st 100 d.toUInt8 a.toUInt8 b.toUInt8 sh 0
+      else if o == 1 then pushWord5 st 111 d.toUInt8 a.toUInt8 b.toUInt8 sh 0
       else pushCold st ins
     else pushCold st ins
   | .or d a b =>
-    if sOk d && sOk a && sOk b then pushWord st 30 d.toUInt8 a.toUInt8 b.toUInt8 0
+    if sOk d && sOk a && sOk b then pushWord st 32 d.toUInt8 a.toUInt8 b.toUInt8 0
     else pushCold st ins
   | .subM d a b m =>
     if sOk d && sOk a && sOk b then
-      if m == 0xffffffffffffffff then pushWord st 32 d.toUInt8 a.toUInt8 b.toUInt8 0
-      else if m == 0xffffffff then pushWord st 78 d.toUInt8 a.toUInt8 b.toUInt8 0
+      if m == 0xffffffffffffffff then pushWord st 65 d.toUInt8 a.toUInt8 b.toUInt8 0
+      else if m == 0xffffffff then pushWord st 84 d.toUInt8 a.toUInt8 b.toUInt8 0
       else pushCold st ins
     else pushCold st ins
   | .xorI d a imm =>
-    if sOk d && sOk a && imm ≤ 0xffffffff then pushWord st 33 d.toUInt8 a.toUInt8 0 imm.toUInt32
+    if sOk d && sOk a && imm ≤ 0xffffffff then pushWord st 31 d.toUInt8 a.toUInt8 0 imm.toUInt32
     else pushCold st ins
   | .jeq a b tgt =>
     if sOk a && sOk b then pushWord st 35 a.toUInt8 b.toUInt8 0 tgt else pushCold st ins
   | .xor d a b =>
-    if sOk d && sOk a && sOk b then pushWord st 46 d.toUInt8 a.toUInt8 b.toUInt8 0
+    if sOk d && sOk a && sOk b then pushWord st 44 d.toUInt8 a.toUInt8 b.toUInt8 0
     else pushCold st ins
   | .orI d a imm =>
     if sOk d && sOk a then
-      if imm ≤ 0xffffffff then pushWord st 38 d.toUInt8 a.toUInt8 0 imm.toUInt32
+      if imm ≤ 0xffffffff then pushWord st 75 d.toUInt8 a.toUInt8 0 imm.toUInt32
       else
         let (st', oidx) := internConst st imm
         match oidx with
-        | some idx => pushWord st' 43 d.toUInt8 a.toUInt8 idx 0
+        | some idx => pushWord st' 92 d.toUInt8 a.toUInt8 idx 0
         | none => pushCold st' ins
     else pushCold st ins
   | .ret rb =>
-    if sOk rb then pushWord st 40 rb.toUInt8 0 0 0 else pushCold st ins
+    if sOk rb then pushWord st 68 rb.toUInt8 0 0 0 else pushCold st ins
   | .call fnIdx ab rb =>
-    if sOk ab && sOk rb then pushWord st 41 ab.toUInt8 rb.toUInt8 0 fnIdx else pushCold st ins
+    if sOk ab && sOk rb then pushWord st 70 ab.toUInt8 rb.toUInt8 0 fnIdx else pushCold st ins
   | .jne a b tgt =>
-    if sOk a && sOk b then pushWord st 44 a.toUInt8 b.toUInt8 0 tgt else pushCold st ins
+    if sOk a && sOk b then pushWord st 46 a.toUInt8 b.toUInt8 0 tgt else pushCold st ins
   | .jvge b i tgt =>
-    if sOk b && sOk i then pushWord st 45 b.toUInt8 i.toUInt8 0 tgt else pushCold st ins
+    if sOk b && sOk i then pushWord st 91 b.toUInt8 i.toUInt8 0 tgt else pushCold st ins
   | .jntst a imm tgt =>
     if sOk a then
-      if imm < 256 then pushWord st 37 a.toUInt8 imm.toUInt8 0 tgt
+      if imm < 256 then pushWord st 72 a.toUInt8 imm.toUInt8 0 tgt
       else
         let (st', oidx) := internConst st imm
         match oidx with
-        | some idx => pushWord st' 47 a.toUInt8 idx 0 tgt
+        | some idx => pushWord st' 97 a.toUInt8 idx 0 tgt
         | none => pushCold st' ins
     else pushCold st ins
   | .mulI d a imm m =>
     if sOk d && sOk a && imm ≤ 0xffffffff then
-      if m == 0xffffffff then pushWord st 34 d.toUInt8 a.toUInt8 0 imm.toUInt32
-      else if m == 0xffffffffffffffff then pushWord st 58 d.toUInt8 a.toUInt8 0 imm.toUInt32
+      if m == 0xffffffff then pushWord st 47 d.toUInt8 a.toUInt8 0 imm.toUInt32
+      else if m == 0xffffffffffffffff then pushWord st 57 d.toUInt8 a.toUInt8 0 imm.toUInt32
       else pushCold st ins
     else pushCold st ins
   | .mulM d a b m =>
     if sOk d && sOk a && sOk b && m == 0xffffffffffffffff then
-      pushWord st 49 d.toUInt8 a.toUInt8 b.toUInt8 0
+      pushWord st 80 d.toUInt8 a.toUInt8 b.toUInt8 0
     else pushCold st ins
   | .lshr d a b n =>
     if sOk d && sOk a && sOk b && n == 64 then
-      pushWord st 50 d.toUInt8 a.toUInt8 b.toUInt8 0
+      pushWord st 81 d.toUInt8 a.toUInt8 b.toUInt8 0
     else pushCold st ins
   | .and d a b =>
-    if sOk d && sOk a && sOk b then pushWord st 51 d.toUInt8 a.toUInt8 b.toUInt8 0
+    if sOk d && sOk a && sOk b then pushWord st 48 d.toUInt8 a.toUInt8 b.toUInt8 0
     else pushCold st ins
   | .shlM d a b n m =>
     if sOk d && sOk a && sOk b && n == 64 && m == 0xffffffffffffffff then
-      pushWord st 53 d.toUInt8 a.toUInt8 b.toUInt8 0
+      pushWord st 83 d.toUInt8 a.toUInt8 b.toUInt8 0
     else pushCold st ins
   | .jslt8 a tgt =>
-    if sOk a then pushWord st 55 a.toUInt8 0 0 tgt else pushCold st ins
+    if sOk a then pushWord st 98 a.toUInt8 0 0 tgt else pushCold st ins
   | .st8d v b disp =>
     if sOk v && sOk b && disp ≤ 0xffffffff then
-      pushWord st 57 v.toUInt8 b.toUInt8 0 disp.toUInt32
+      pushWord st 95 v.toUInt8 b.toUInt8 0 disp.toUInt32
     else pushCold st ins
   | .notM d a m =>
-    if sOk d && sOk a && m == 0xffffffffffffffff then pushWord st 59 d.toUInt8 a.toUInt8 0 0
+    if sOk d && sOk a && m == 0xffffffffffffffff then pushWord st 93 d.toUInt8 a.toUInt8 0 0
     else pushCold st ins
   | .subb d0 d1 a b c m =>
     if sOk d0 && sOk d1 && sOk a && sOk b && sOk c && m == 0xffffffffffffffff then
-      pushWord5 st 63 d0.toUInt8 d1.toUInt8 a.toUInt8 b.toUInt8 c.toUInt8
+      pushWord5 st 107 d0.toUInt8 d1.toUInt8 a.toUInt8 b.toUInt8 c.toUInt8
     else pushCold st ins
   | .addc d0 d1 a b c n m =>
     if sOk d0 && sOk d1 && sOk a && sOk b && sOk c && n == 64 && m == 0xffffffffffffffff then
-      pushWord5 st 64 d0.toUInt8 d1.toUInt8 a.toUInt8 b.toUInt8 c.toUInt8
+      pushWord5 st 85 d0.toUInt8 d1.toUInt8 a.toUInt8 b.toUInt8 c.toUInt8
     else pushCold st ins
   | .umulw d0 d1 a b n m =>
     if sOk d0 && sOk d1 && sOk a && sOk b && n == 64 && m == 0xffffffffffffffff then
-      pushWord5 st 65 d0.toUInt8 d1.toUInt8 a.toUInt8 b.toUInt8 0
+      pushWord5 st 89 d0.toUInt8 d1.toUInt8 a.toUInt8 b.toUInt8 0
     else pushCold st ins
   | .st1x v b i disp =>
     if sOk v && sOk b && sOk i && disp ≤ 0xffffffff then
-      pushWord st 79 v.toUInt8 b.toUInt8 i.toUInt8 disp.toUInt32
+      pushWord st 102 v.toUInt8 b.toUInt8 i.toUInt8 disp.toUInt32
     else pushCold st ins
   | .incjlt i lim tgt =>
-    if sOk i && sOk lim then pushWord st 36 i.toUInt8 lim.toUInt8 0 tgt else pushCold st ins
+    if sOk i && sOk lim then pushWord st 103 i.toUInt8 lim.toUInt8 0 tgt else pushCold st ins
   | _ => pushCold st ins
 
 
@@ -786,6 +844,20 @@ public def packProg (P : Prog) : PackedProg := Id.run do
     , cold := #[] }
   for ins in P.code do
     st := encodeOne st ins
-  return ⟨st.words, st.consts, st.cold, P.fns, P.fnNames⟩
+  let plan := scanSuperOps P
+  let words :=
+    if verifySuperScan P plan && decide (st.words.size = P.code.size * 8) then
+      Id.run do
+        let mut w := st.words
+        for pc in [:P.code.size] do
+          let tag := plan[pc]!.toNat
+          if tag != 0 then
+            match superTable[tag - 1]? with
+            | some desc => w := w.set! (pc * 8) desc.op
+            | none => pure ()
+        return w
+    else
+      st.words
+  return ⟨words, st.consts, st.cold, P.fns, P.fnNames⟩
 
 end LeanQbe.T.FastInterp

@@ -98,6 +98,8 @@ public import LeanQbe.T.FastInterp.RelLemmas
 public import LeanQbe.T.FastInterp.SlotAlloc
 public import LeanQbe.T.FastInterp.SlotAllocLemmas
 public import LeanQbe.T.FastInterp.SlotAllocWfLemmas
+public import LeanQbe.T.FastInterp.SuperOpLemmas
+public import LeanQbe.T.FastInterp.SuperOpSpec
 public import LeanQbe.T.FastInterp.VM
 public import LeanQbe.T.FastInterp.VMLemmas
 public import LeanQbe.T.FastInterp.VMSuperLemmas
