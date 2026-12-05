@@ -460,8 +460,7 @@ public theorem sub_call_flush_units {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
   let vs'' : ArrVals :=
     { vs' with
       lit_mark := vs.lit_mark, tmp_lits := vs.tmp_lits, wsort := vs.wsort,
-      glue_used := vs.glue_used, q_prev := vs.q_prev, q_next := vs.q_next,
-      red_refs := vs.red_refs, scratch_buf := vs.scratch_buf }
+      glue_used := vs.glue_used, red_refs := vs.red_refs, scratch_buf := vs.scratch_buf }
   have hfr_sub : ∀ a ∈ denseUnitArrs, vs'' a = vs' a := fun a ha => by
     cases a <;> first | rfl | exact absurd ha (by decide)
   have hfr_out : ∀ a ∈ forwardSubArrs, a ∉ denseUnitArrs → vs'' a = vs a := fun a ha hnot => by

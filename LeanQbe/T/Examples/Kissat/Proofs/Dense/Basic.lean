@@ -1349,6 +1349,7 @@ public theorem level0WitnessInv_assignLvl0 {F0 : CNF Nat} {F_cur : List (List Na
     | watch_vec => exact ha0
     | arena => exact ha0
     | watch_stk => exact ha0
+    | q_prev | q_next | q_stamp | heap | pos | score => exact ha0
     | _ => exact absurd ha (by decide)
   have htrl_get : ∀ i < h.trail_end.toNat + 1,
       (vs'.trail[i]?.getD 0#32).toNat =
@@ -1576,11 +1577,13 @@ public theorem arrSet_carve_denseProp_scan (h : FullHdr) (vs : ArrVals) :
     ArrSet h densePropArrs vs =
       (array (t := i8) h.values vs.values ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
         array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.arena vs.arena ⋆
-        ArrSet h [.flags, .level, .reason, .trail, .trail_pos, .phases] vs) := by
+        ArrSet h [.flags, .level, .reason, .trail, .trail_pos, .phases,
+          .q_prev, .q_next, .q_stamp, .heap, .pos, .score] vs) := by
   have h1 := ArrSet.carve (h := h) (as := densePropArrs) (vs := vs)
     [.values, .watch_vec, .watch_stk, .arena] (by decide) densePropArrs_nodup (by decide)
   have hfilt : densePropArrs.filter (· ∉ [.values, .watch_vec, .watch_stk, .arena]) =
-      [.flags, .level, .reason, .trail, .trail_pos, .phases] := by decide
+      [.flags, .level, .reason, .trail, .trail_pos, .phases,
+       .q_prev, .q_next, .q_stamp, .heap, .pos, .score] := by decide
   rw [hfilt] at h1
   simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
 
@@ -1588,11 +1591,12 @@ public theorem arrSet_carve_denseProp_trail (h : FullHdr) (vs : ArrVals) :
     ArrSet h densePropArrs vs =
       (array (t := i32) h.trail vs.trail ⋆
         ArrSet h [.values, .flags, .level, .reason, .trail_pos, .watch_vec, .arena,
-          .watch_stk, .phases] vs) := by
+          .watch_stk, .phases, .q_prev, .q_next, .q_stamp, .heap, .pos, .score] vs) := by
   have h1 := ArrSet.carve (h := h) (as := densePropArrs) (vs := vs)
     [.trail] (by decide) densePropArrs_nodup (by decide)
   have hfilt : densePropArrs.filter (· ∉ [.trail]) =
-      [.values, .flags, .level, .reason, .trail_pos, .watch_vec, .arena, .watch_stk, .phases] := by
+      [.values, .flags, .level, .reason, .trail_pos, .watch_vec, .arena, .watch_stk, .phases,
+       .q_prev, .q_next, .q_stamp, .heap, .pos, .score] := by
     decide
   rw [hfilt] at h1
   simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
@@ -1601,13 +1605,13 @@ public theorem arrSet_carve_denseUnit_scan (h : FullHdr) (vs : ArrVals) :
     ArrSet h denseUnitArrs vs =
       (array (t := i8) h.values vs.values ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
         array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.arena vs.arena ⋆
-        ArrSet h [.flags, .level, .reason, .trail, .trail_pos, .phases, .frame_trail,
-          .phases_target, .phases_best, .heap, .pos, .q_stamp, .score] vs) := by
+        ArrSet h [.flags, .level, .reason, .trail, .trail_pos, .phases, .q_prev, .q_next,
+          .q_stamp, .heap, .pos, .score, .frame_trail, .phases_target, .phases_best] vs) := by
   have h1 := ArrSet.carve (h := h) (as := denseUnitArrs) (vs := vs)
     [.values, .watch_vec, .watch_stk, .arena] (by decide) denseUnitArrs_nodup (by decide)
   have hfilt : denseUnitArrs.filter (· ∉ [.values, .watch_vec, .watch_stk, .arena]) =
-      [.flags, .level, .reason, .trail, .trail_pos, .phases, .frame_trail,
-        .phases_target, .phases_best, .heap, .pos, .q_stamp, .score] := by decide
+      [.flags, .level, .reason, .trail, .trail_pos, .phases, .q_prev, .q_next,
+        .q_stamp, .heap, .pos, .score, .frame_trail, .phases_target, .phases_best] := by decide
   rw [hfilt] at h1
   simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
 
@@ -1615,13 +1619,14 @@ public theorem arrSet_carve_denseUnit_trail (h : FullHdr) (vs : ArrVals) :
     ArrSet h denseUnitArrs vs =
       (array (t := i32) h.trail vs.trail ⋆
         ArrSet h [.values, .flags, .level, .reason, .trail_pos, .watch_vec, .arena,
-          .watch_stk, .phases, .frame_trail, .phases_target, .phases_best, .heap, .pos,
-          .q_stamp, .score] vs) := by
+          .watch_stk, .phases, .q_prev, .q_next, .q_stamp, .heap, .pos, .score,
+          .frame_trail, .phases_target, .phases_best] vs) := by
   have h1 := ArrSet.carve (h := h) (as := denseUnitArrs) (vs := vs)
     [.trail] (by decide) denseUnitArrs_nodup (by decide)
   have hfilt : denseUnitArrs.filter (· ∉ [.trail]) =
       [.values, .flags, .level, .reason, .trail_pos, .watch_vec, .arena, .watch_stk,
-        .phases, .frame_trail, .phases_target, .phases_best, .heap, .pos, .q_stamp, .score] := by
+        .phases, .q_prev, .q_next, .q_stamp, .heap, .pos, .score,
+        .frame_trail, .phases_target, .phases_best] := by
     decide
   rw [hfilt] at h1
   simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
@@ -1630,16 +1635,16 @@ public theorem arrSet_carve_enterDense_scan (h : FullHdr) (vs : ArrVals) :
     ArrSet h enterDenseArrs vs =
       (array (t := i8) h.values vs.values ⋆ array (t := i32) h.arena vs.arena ⋆
         ArrSet h [.flags, .level, .reason, .trail, .trail_pos, .watch_vec, .watch_stk,
-          .phases, .frame_trail, .phases_target, .phases_best, .heap, .pos, .q_stamp,
-          .score, .wsort, .last_learned, .delayed, .scratch_buf, .lit_mark, .q_prev, .q_next,
-          .glue_used] vs) := by
+          .phases, .q_prev, .q_next, .q_stamp, .heap, .pos, .score, .frame_trail,
+          .phases_target, .phases_best, .wsort, .last_learned, .delayed, .scratch_buf,
+          .lit_mark, .glue_used] vs) := by
   have h1 := ArrSet.carve (h := h) (as := enterDenseArrs) (vs := vs)
     [.values, .arena] (by decide) enterDenseArrs_nodup (by decide)
   have hfilt : enterDenseArrs.filter (· ∉ [.values, .arena]) =
       [.flags, .level, .reason, .trail, .trail_pos, .watch_vec, .watch_stk,
-        .phases, .frame_trail, .phases_target, .phases_best, .heap, .pos, .q_stamp,
-        .score, .wsort, .last_learned, .delayed, .scratch_buf, .lit_mark, .q_prev, .q_next,
-        .glue_used] := by decide
+        .phases, .q_prev, .q_next, .q_stamp, .heap, .pos, .score, .frame_trail,
+        .phases_target, .phases_best, .wsort, .last_learned, .delayed, .scratch_buf,
+        .lit_mark, .glue_used] := by decide
   rw [hfilt] at h1
   simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
 
@@ -1647,16 +1652,16 @@ public theorem arrSet_carve_enterDense_arena (h : FullHdr) (vs : ArrVals) :
     ArrSet h enterDenseArrs vs =
       (array (t := i32) h.arena vs.arena ⋆
         ArrSet h [.values, .flags, .level, .reason, .trail, .trail_pos, .watch_vec,
-          .watch_stk, .phases, .frame_trail, .phases_target, .phases_best, .heap, .pos,
-          .q_stamp, .score, .wsort, .last_learned, .delayed, .scratch_buf, .lit_mark, .q_prev,
-          .q_next, .glue_used] vs) := by
+          .watch_stk, .phases, .q_prev, .q_next, .q_stamp, .heap, .pos, .score,
+          .frame_trail, .phases_target, .phases_best, .wsort, .last_learned, .delayed,
+          .scratch_buf, .lit_mark, .glue_used] vs) := by
   have h1 := ArrSet.carve (h := h) (as := enterDenseArrs) (vs := vs)
     [.arena] (by decide) enterDenseArrs_nodup (by decide)
   have hfilt : enterDenseArrs.filter (· ∉ [.arena]) =
       [.values, .flags, .level, .reason, .trail, .trail_pos, .watch_vec,
-        .watch_stk, .phases, .frame_trail, .phases_target, .phases_best, .heap, .pos,
-        .q_stamp, .score, .wsort, .last_learned, .delayed, .scratch_buf, .lit_mark, .q_prev,
-        .q_next, .glue_used] := by decide
+        .watch_stk, .phases, .q_prev, .q_next, .q_stamp, .heap, .pos, .score,
+        .frame_trail, .phases_target, .phases_best, .wsort, .last_learned, .delayed,
+        .scratch_buf, .lit_mark, .glue_used] := by decide
   rw [hfilt] at h1
   simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
 

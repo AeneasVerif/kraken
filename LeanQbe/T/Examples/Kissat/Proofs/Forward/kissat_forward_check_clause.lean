@@ -136,9 +136,10 @@ private def mergeDenseUnit (vs_old vs_new : ArrVals) : ArrVals :=
     values := vs_new.values, flags := vs_new.flags, level := vs_new.level,
     reason := vs_new.reason, trail := vs_new.trail, trail_pos := vs_new.trail_pos,
     watch_vec := vs_new.watch_vec, arena := vs_new.arena, watch_stk := vs_new.watch_stk,
-    phases := vs_new.phases, frame_trail := vs_new.frame_trail,
-    phases_target := vs_new.phases_target, phases_best := vs_new.phases_best,
-    heap := vs_new.heap, pos := vs_new.pos, q_stamp := vs_new.q_stamp, score := vs_new.score }
+    phases := vs_new.phases, q_prev := vs_new.q_prev, q_next := vs_new.q_next,
+    frame_trail := vs_new.frame_trail, phases_target := vs_new.phases_target,
+    phases_best := vs_new.phases_best, heap := vs_new.heap, pos := vs_new.pos,
+    q_stamp := vs_new.q_stamp, score := vs_new.score }
 
 private theorem cc_flush_merge_ok {F : FwdExtraFrame} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h0 h h' : FullHdr} {refs0 : List Nat} {vs vs' : ArrVals}

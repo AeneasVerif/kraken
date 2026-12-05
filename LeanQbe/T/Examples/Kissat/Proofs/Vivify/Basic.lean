@@ -620,6 +620,7 @@ public theorem coreWitnessInv_of_backtrack {F0 : CNF Nat} {F_cur : List (List Na
       frame_trail_lt := fun L hL => by
         rw [hftr]; rw [hcl] at hL
         have hm := hw.frame_trail_mono L (target_lvl.toNat + 1) (by omega) (by omega)
+        rw [ite_eq_right (Nat.succ_ne_zero _)] at hm
         have hlen_c : keptList.length = h'.trail_end.toNat := by simpa using hw_te.symm
         have hqs_trl : q_start ≤ vs.trail.length := Nat.le_trans hqs_le hte_len
         have hlen_k : q_start ≤ keptList.length := by
@@ -632,6 +633,7 @@ public theorem coreWitnessInv_of_backtrack {F0 : CNF Nat} {F_cur : List (List Na
       frame_trail_before_lt := fun L h1 h2 i hi => by
         rw [hftr] at hi; rw [hcl] at h2
         have hm := hw.frame_trail_mono L (target_lvl.toNat + 1) (by omega) (by omega)
+        rw [ite_eq_right (by omega : L ≠ 0), ite_eq_right (Nat.succ_ne_zero _)] at hm
         have hlen_c : keptList.length = h'.trail_end.toNat := by simpa using hw_te.symm
         have hqs_trl : q_start ≤ vs.trail.length := Nat.le_trans hqs_le hte_len
         have hlen_k : q_start ≤ keptList.length := by
