@@ -761,11 +761,7 @@ public theorem kissat_congruence_equiv_fold_wp (Γ : Env)
                                     hd_mg⟩
                                 let vs_mg := cgOverlay congMergeArrs vs_mg_raw vs2
                                 have hst_mg := cg_coreState_of_merge hst2 hhdr_mg hdb_mg hlen_mg
-                                  htr_mg hmw_mg hcl_mg hdm_mg hrepr_mg (fun L hL => by
-                                    rw [← hft_mg]
-                                    exact htr_mg.frame_trail_lt L
-                                      (by simpa only [hcl_mg, BitVec.toNat_ofNat] using hL))
-                                  hgu_mg
+                                  htr_mg hmw_mg hcl_mg hdm_mg hrepr_mg hgu_mg
                                 have hm_mg_pack :
                                     (Eq (h_mg.At hp) ⋆ ArrSet h_mg congEquivFoldArrs vs_mg ⋆ R)
                                       m_mg := by

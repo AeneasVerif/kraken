@@ -687,7 +687,7 @@ private theorem eb_phase2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
         fun r te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl'
           vs'' m'' hp'' hcfg'' hlen'' hc''
           hcv'' hfu'' hal'' htl'' hmcl'' hel'' hdl'' hd'' har'' hft'' hws1'' hscr'' hm'' => ?_
-      have hgu'' : vs''.glue_used[23]? = vs.glue_used[23]? := hp''.glue_used23_eq.trans hgu'
+      have hgu'' : vs''.glue_used[23]? = vs.glue_used[23]? := hp''.glue_used_23_eq.trans hgu'
       c0_hsplit
       · c0_hsteps!
         exact hQ 20#64 _ vs'' m'' (hcfg'.trans hcfg'') hlen'' hc'' (hcv''.trans hcv')

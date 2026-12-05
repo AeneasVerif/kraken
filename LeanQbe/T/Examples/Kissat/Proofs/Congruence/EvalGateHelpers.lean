@@ -873,7 +873,7 @@ public theorem evCoreOk_add_bin {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List 
     rw [hrp']; exact hst.repr_inv
   have hgu' : vs'.glue_used[23]? = vs0.glue_used[23]? := by
     rw [show vs'.glue_used = vs_ab.glue_used from heq_ab .glue_used (by decide),
-      hpost.glue_used23_eq]
+      hpost.glue_used_23_eq]
     exact hst.glue_used23_eq
   exact evCoreOk_of_coreState hok ⟨hlen', hcore', hst.hdr.trans hhdr, hrefs', hrepr', hgu'⟩
     (hne_ab .lit_mark (by decide)) (hne_ab .scratch_buf (by decide))

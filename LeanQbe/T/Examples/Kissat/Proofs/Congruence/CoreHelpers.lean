@@ -319,7 +319,6 @@ public theorem cg_coreState_of_merge {F0 : CNF Nat} {F_cur : List (List Nat)}
       h'.dense_mode vs.arena vs_m.watch_vec vs_m.watch_stk)
     (hcl' : h'.cur_level = 0#64) (hdm' : h'.dense_mode = h.dense_mode)
     (hrepr' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs_m.repr)
-    (h_ft_le : ∀ L ≤ 0, (vs.frame_trail[L]?.getD 0#32).toNat ≤ h'.trail_end.toNat)
     (hgu' : vs_m.glue_used[23]? = vs.glue_used[23]?) :
     CongCoreState F0 F_cur big h0 h' vs0 (cgOverlay congMergeArrs vs_m vs) := by
   let vs' := cgOverlay congMergeArrs vs_m vs
@@ -332,8 +331,6 @@ public theorem cg_coreState_of_merge {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hws : vs'.watch_stk = vs_m.watch_stk := cgOverlay_mem (a := .watch_stk) (by decide)
   have hrp : vs'.repr = vs_m.repr := cgOverlay_mem (a := .repr) (by decide)
   have har : vs'.arena = vs.arena := cgOverlay_not_mem (a := .arena) (by decide)
-  have hft : vs'.frame_trail = vs.frame_trail :=
-    cgOverlay_not_mem (a := .frame_trail) (by decide)
   rcases hst.core.witness with ⟨_, _, har_inv0, _, _⟩
   have har_inv' : ArenaClausesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat vs'.arena := by
     rw [har, hhdr.cur_vars, hhdr.arena_len]; exact har_inv0
@@ -365,7 +362,8 @@ public theorem cg_coreState_of_merge {F0 : CNF Nat} {F_cur : List (List Nat)}
       ?_, ?_, ?_, ?_, ?_, by rw [har, hhdr.arena_len]; exact hst.core.witness.srch_ok⟩
     · intro L hL
       rw [hcl'] at hL
-      rw [hft]; exact h_ft_le L (by simpa only [BitVec.toNat_ofNat] using hL)
+      have hLz : L = 0 := by simp at hL; omega
+      subst hLz; simp
     · intro L1 L2 h12 h2
       rw [hcl'] at h2
       have hL1 : L1 = 0 := by simp at h2; omega

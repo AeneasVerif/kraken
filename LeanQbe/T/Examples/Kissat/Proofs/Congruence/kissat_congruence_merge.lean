@@ -247,7 +247,7 @@ private theorem mergeState_of_addBin {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hri' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr := by
     rw [hcv', hrepr']; exact hm.repr_inv
   have hgu' : vs'.glue_used[23]? = gu0 := by
-    have h1 := hpost.glue_used23_eq
+    have h1 := hpost.glue_used_23_eq
     rw [show (vs.set .arena ar).glue_used = vs.glue_used from
       ArrVals.get_set_ne (a := .arena) (b := .glue_used) vs (by decide) ar] at h1
     exact h1.trans hm.glue_used23_eq

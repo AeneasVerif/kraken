@@ -115,8 +115,7 @@ private theorem rec_mark_step {h : FullHdr} {vs : ArrVals} {ng : Nat}
       rw [List.getElem?_set_self hng_mc, Option.getD_some, hkl32,
         List.getElem?_set_self hkl_ft, Option.getD_some,
         List.getElem?_eq_getElem hkl_ft0, Option.getD_some, hft_eq]
-      exact ⟨hkl_le, by rw [List.getElem?_eq_getElem hkl_ft0, Option.getD_some, ← hft_eq]; exact hclr,
-        rfl⟩
+      exact ⟨hkl_le, by rw [← hft_eq]; exact hclr, rfl⟩
     · have hj_lt : j < ng := by omega
       rw [List.getElem?_set_ne (Ne.symm hjn)]
       rw [List.getElem?_set_ne (Ne.symm (hkl_fresh j hj_lt))]

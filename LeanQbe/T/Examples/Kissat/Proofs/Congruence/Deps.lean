@@ -178,15 +178,11 @@ public theorem cg_modeWatchesInv_of_watchBinExtend {F_cur : List (List Nat)} {h 
 
 public theorem cg_coreWitnessInv_of_denseProp {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs vs' : ArrVals}
-    (hw0 : CoreWitnessInv F0 F_cur h vs) (_hfr : DensePropFrame h h' vs vs')
-    (hw' : Level0WitnessInv F0 F_cur h' vs') (hft' : vs'.frame_trail = vs.frame_trail)
-    (hte : h.trail_end.toNat ≤ h'.trail_end.toNat) :
-    CoreWitnessInv F0 F_cur h' vs' := by
-  have hft0 : (vs'.frame_trail[0]?.getD 0#32).toNat ≤ h'.trail_end.toNat := by
-    rw [hft']
-    have := hw0.frame_trail_lt 0 (Nat.zero_le _)
-    omega
-  exact Level0WitnessInv.toCore hw' hft0
+    (_hw0 : CoreWitnessInv F0 F_cur h vs) (_hfr : DensePropFrame h h' vs vs')
+    (hw' : Level0WitnessInv F0 F_cur h' vs') (_hft' : vs'.frame_trail = vs.frame_trail)
+    (_hte : h.trail_end.toNat ≤ h'.trail_end.toNat) :
+    CoreWitnessInv F0 F_cur h' vs' :=
+  Level0WitnessInv.toCore0 hw'
 
 public theorem cg_congDenseCore_of_assignUnit {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs vs' : ArrVals} (hd : CongDenseCore F0 F_cur h vs)

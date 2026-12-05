@@ -436,7 +436,7 @@ private theorem viv_top_flush_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     ⟨F0, F_cur, h, ext, vs, ArrSet h (vivFullArrs.filter (· ∉ flushTrailArrs)) vs ⋆ R,
       hinv.m6, hpsb, viv_arrLensOk_subset hsub hinv.lens, hw, hinv.dw hdw0, hinv.nodup, hinv.dm,
       viv_carve_xin hsub vivFullArrs_nodup flushTrailArrs_nodup hm,
-      fun r h' ext' vs' m' hm6' hm6s hpres hpsb' hlen_f hun_f hgu_f hcore' _ hdw_f hnd' hperm
+      fun r h' ext' vs' m' hm6' hm6s hpres hpsb' hlen_f hun_f hgu_f hcore' _ _ hdw_f hnd' hperm
         hret' hcl_le hfl_le _ _ _ hr20 hr0 hr1 hm' => ?_⟩)
   have hcfg : h.CfgEq h' := hpres.cfg
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
