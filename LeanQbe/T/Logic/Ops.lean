@@ -354,6 +354,11 @@ theorem wp_let_sha256msg2_eq (args : Tup (Arg Val) [v4i32, v4i32])
         (Sha256.msg2 (toBits v4i32 args.1.val) (toBits v4i32 args.2.1.val)), ())) m := by
   rcases args with ⟨a, b, ⟨⟩⟩; simp [wp_let_mk2]
 
+theorem wp_let_prefetch_eq (h : PrefetchHint) (args : Tup (Arg Val) [i64])
+    (k : Tup Val [] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.prefetch h) args) k) m = wp Γ Q X (k ()) m := by
+  rcases args with ⟨a, ⟨⟩⟩; simp [wp_let_mk1]
+
 theorem wp_let_fneg_eq (t : Ty) (args : Tup (Arg Val) [t])
     (k : Tup Val [t] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.fneg t) args) k) m =
@@ -1210,6 +1215,11 @@ theorem wp_fcvt (f g : Fmt) (a : Arg Val (.float f)) (k : Tup Val [.float g] →
     (h : convertFloat f g a.val fun r => wp Γ Q X (k (r, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.fcvt f g) (a, ())) k) m := by
   rw [wp_let_mk1]; simpa [OpCode.wp_fcvt] using h
+
+theorem wp_prefetch (h : PrefetchHint) (a : Arg Val i64) (k : Tup Val [] → Expr Val Cont rs)
+    (hk : wp Γ Q X (k ()) m) :
+    wp Γ Q X (.let_ (Op.mk (.prefetch h) (a, ())) k) m := by
+  rw [wp_let_prefetch_eq]; exact hk
 
 end
 

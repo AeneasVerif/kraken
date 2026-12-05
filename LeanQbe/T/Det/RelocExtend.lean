@@ -489,7 +489,7 @@ private theorem checkOpCode_extendRegions {cfg : RelocCfg} {extra : List RegionS
   | udiv0 _ | sdiv0 _ | mkpair _ _ | unpair _ _ | bitcast _ _ _
   | shufd _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256rnds2 | sha256msg1 | sha256msg2
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
-  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ => exact h
+  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | prefetch _ => exact h
 
 private theorem checkOp_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
     {nv : Nat} {env : Trie VarInfo} {rs : List Ty} (op : Op K rs) {vis : List VarInfo}

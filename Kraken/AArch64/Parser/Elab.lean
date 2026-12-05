@@ -1656,8 +1656,50 @@ def elabInstr (stx : TSyntax `aarch64_instr) : AArch64ElabM Expr := withRef stx 
     mkInstr (mkApp2 (mkConst ``Operation.B_cond) (toExpr cond) (← elabConst target checkBCondOffset))
   | `(aarch64_instr| nop) =>
     mkClosedInstr .NOP
+  | `(aarch64_instr| prfm $prf:aarch64_prfop, $m:aarch64_mem) =>
+    let prfop := match prf with
+      | `(aarch64_prfop| pldl1keep) => PrefetchOp.pldl1keep
+      | _ => PrefetchOp.pldl2keep
+    setOperandWidth (toExpr RegWidth.W64)
+    let addr ← elabPrfmMem m
+    mkInstr (mkApp2 (mkConst ``Operation.PRFM) (toExpr prfop) addr)
   | _ => throwError "invalid instruction syntax"
 where
+  /-- Elaborate the memory operand of `prfm`
+      (scaled 8-byte unsigned offset or register offset; no writeback). -/
+  elabPrfmMem (stx : TSyntax `aarch64_mem) : AArch64ElabM Expr := withRef stx do
+    match stx with
+    | `(aarch64_mem| [$b:aarch64_reg $[, $off?:aarch64_const]?]) =>
+      let base ← elabBaseReg b
+      let imm ← match off? with
+        | none => pure zeroOffset
+        | some c =>
+          match c with
+          | `(aarch64_const| $i:aarch64_imm) =>
+            if i matches `(aarch64_imm| #❰ $_ ❱) then elabImmConst i
+            else
+              let v ← evalImm64 i
+              ofExcept (checkLoadStoreOffset .W64 v (allowUnscaled := false) 8)
+              pure (toExpr (ConstExpr.int64 v))
+          | _ => elabConst c
+      return mkAddrExpr base (mkImmAddrOff imm none)
+    | `(aarch64_mem| [$b:aarch64_reg, $rm:aarch64_reg $[, $mod?:aarch64_modifier]?]) =>
+      let base ← elabBaseReg b
+      let m? ← mod?.mapM (evalModifier ·)
+      let default := match m?.map (·.name) with
+        | some "uxtw" | some "sxtw" => RegWidth.W32
+        | _                         => .W64
+      let (reg, regW) ← elabRegOrZrW rm default
+      let ext ← match m? with
+        | none   => pure { type := if regW == .W64 then .UXTX else .UXTW, amount := .E0 }
+        | some m => withRef m.ref do
+          pure { type := ← ofExcept (getMemExtendType m.name regW),
+                 amount := ← ofExcept (getMemExtendAmount .W64 (← m.evalAmount) 8) : MemExtend }
+      return mkAddrExpr base
+        (mkApp (mkConst ``AddrOff.reg) (mkApp2 (mkConst ``MemExtRegExpr.mk) reg (toExpr ext)))
+    | `(aarch64_mem| ❰ $t ❱) =>
+      elabAntiquot t (mkConst ``AddrExpr)
+    | _ => throwError "prfm does not support pre-indexed or post-indexed writeback addressing"
   /-- A 64-bit instruction without operands to infer widths from. -/
   mkClosedInstr (op : Operation .W64) : AArch64ElabM Expr :=
     pure (toExpr (Instr.mk .W64 op))

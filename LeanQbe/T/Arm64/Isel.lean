@@ -134,6 +134,11 @@ open LeanQbe.T
     Option (List Instr × FlagMask) :=
   (armBinOpFlagsScrIns [] k n pa pb d vh).map fun (c, cl, _) => (c, cl)
 
+/-- Map IR `PrefetchHint` to Kraken AArch64 `PrefetchOp`. -/
+@[expose] def armPrefetchOp : PrefetchHint → PrefetchOp
+  | .t0 => .pldl1keep
+  | .t1 => .pldl2keep
+
 /-- Scalar `OpCode` lowering for AArch64 (`Instr` builder). -/
 @[expose]
 def armOpIns {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empty ArmCond) sig)
@@ -239,6 +244,11 @@ def armOpIns {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empt
     armMulwOpIns true n pa pb dlo dhi
   | _, _, .fshl n, (pa, pb, pc, ()), (.gpr (.reg d), ()) => armFunnelOpIns true n pa pb pc d
   | _, _, .fshr n, (pa, pb, pc, ()), (.gpr (.reg d), ()) => armFunnelOpIns false n pa pb pc d
+  | _, _, .prefetch hint, (pa, ()), () => do
+    let (ca, ra) ← armArgInIns .X16 pa
+    let addr : AddrExpr :=
+      { base := .low (.reg ra) .W64, off := .imm { imm := .int64 0, index := none } }
+    some (ca ++ [armIselInsI (.PRFM (armPrefetchOp hint) addr)], maskNone)
   | _, _, _, _, _ => none
 
 /-- Scalar `OpCode` lowering for AArch64. -/
@@ -271,6 +281,7 @@ def armOp {sig rs : List Ty} (code : OpCode sig rs) (pas : Tup (PArg Reg Empty A
     [8, 16, 32, 64].contains m && [8, 16, 32, 64].contains n && Nat.ble (n + 1) m
   | _, _, .bitcast (.bits m) (.bits n) _ =>
     [8, 16, 32, 64].contains m && [8, 16, 32, 64].contains n
+  | _, _, .prefetch _ => true
   | _, _, _ => false
 
 /-- `true` when `armOp` writes `[.bits 32]` to `.gpr (.reg _)` with bits `32..63` zeroed. -/

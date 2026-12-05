@@ -1216,3 +1216,26 @@ info: ⸨prog|
   jmp *sym ⸩
 
 end starred_indirect_targets
+
+section prefetch_instructions
+
+theorem test_prefetch_parse :
+  ⸨prog|
+    prefetcht0 (%rax)
+    prefetcht1 64(%rsi, %rcx, 4)
+  ⸩ = [
+    .instr (.regular .W64 .W64 (.prefetch .t0 ⟨some (.reg .rax), none, .int64 0⟩)),
+    .instr (.regular .W64 .W64 (.prefetch .t1 ⟨some (.reg .rsi), some ⟨.rcx, .W32⟩, .int64 64⟩))
+  ] := rfl
+
+/--
+info: ⸨prog|
+  prefetcht0 (%rax)
+  prefetcht1 64(%rsi, %rcx, 4)⸩ : List Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog|
+  prefetcht0 (%rax)
+  prefetcht1 64(%rsi, %rcx, 4) ⸩
+
+end prefetch_instructions

@@ -632,7 +632,7 @@ theorem opSim {as rs : List Ty} (c : OpCode as rs) (hs : c.wordSupported = true)
   | mkpair _ _ | unpair _ _ | shufd _ _ | shufb _ | alignr _ _ | blendw _ _
   | sha256rnds2 | sha256msg1 | sha256msg2
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
-  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ =>
+  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | prefetch _ =>
     simp [OpCode.wordSupported] at hs
 
 end LeanQbe.T.FastInterp

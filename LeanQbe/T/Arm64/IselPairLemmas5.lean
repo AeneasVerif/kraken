@@ -830,6 +830,12 @@ theorem armOpIns_pure {sig rs} {code : OpCode sig rs} {pas dsts vh ci cl}
     | gpr r => cases r with
       | SP => exact absurd h (by simp)
       | reg _ => dsimp only at h; exact armFunnelOpIns_pure h
+  | prefetch _ =>
+    rcases pas with ⟨pa, ⟨⟩⟩; rcases dsts with ⟨⟩
+    dsimp only at h; simp only [Bind.bind] at h
+    rcases Option.bind_eq_some_iff.mp h with ⟨⟨ca, ra⟩, ha, h⟩
+    simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, _⟩
+    exact PureIns.bound 10 ((armArgInIns_pure ha).append (PureIns.single rfl)) (by decide)
   | _ => cases h
 
 private theorem armOpAddrScrFast?_pure {scr sa sig rs} {code : OpCode sig rs}

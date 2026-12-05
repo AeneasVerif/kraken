@@ -246,7 +246,8 @@ theorem OpCode.wp_self : {sig rs : List Ty} → (c : OpCode sig rs) → (args : 
   | _, _, .mkpair _ _, (_, _, ()), _, hw | _, _, .unpair _ _, (_, ()), _, hw
   | _, _, .bitcast _ _ _, (_, ()), _, hw | _, _, .sha256rnds2, (_, _, _, ()), _, hw
   | _, _, .sha256msg1, (_, _, ()), _, hw | _, _, .sha256msg2, (_, _, ()), _, hw
-  | _, _, .uitofp _ _, (_, ()), _, hw | _, _, .sitofp _ _, (_, ()), _, hw =>
+  | _, _, .uitofp _ _, (_, ()), _, hw | _, _, .sitofp _ _, (_, ()), _, hw
+  | _, _, .prefetch _, (_, ()), _, hw =>
     ⟨hw, fun _ hQ => hQ⟩
 
 /-! ## Valuation updates, `GoodG`, `GoodT`, and `GvnTbl.find_mem` -/
@@ -478,14 +479,21 @@ private theorem gvn_let {V : Ty → Type} {L : List Ty → Type} {sig ts rs : Li
     (next : Nat) (tbl : GvnTbl V) (code : OpCode sig ts) (args : Tup (Arg (GVal V)) sig)
     (k : Tup (GVal V) ts → Expr (GVal V) L rs) :
     gvn next tbl (.let_ ⟨code, args⟩ k) =
-      match tbl.find sig ts code (tupGKey args) with
-      | some cached => gvn next tbl (k cached)
-      | none =>
+      if code.isEffectful then
         .let_ ⟨code, tupGOut args⟩ fun xs =>
           let gs := freshGVals ts xs next
-          gvn (next + ts.length) (tbl.insert sig ts code (tupGKey args) gs) (k gs) := by
+          gvn (next + ts.length) tbl (k gs)
+      else
+        match tbl.find sig ts code (tupGKey args) with
+        | some cached => gvn next tbl (k cached)
+        | none =>
+          .let_ ⟨code, tupGOut args⟩ fun xs =>
+            let gs := freshGVals ts xs next
+            gvn (next + ts.length) (tbl.insert sig ts code (tupGKey args) gs) (k gs) := by
   delta gvn; dsimp only [Expr.brecOn, Expr.rec, gvn._f]
-  cases tbl.find sig ts code (tupGKey args) <;> rfl
+  cases code.isEffectful
+  · cases tbl.find sig ts code (tupGKey args) <;> rfl
+  · rfl
 
 theorem gvn_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {G : Ctx (GVal Val) Val} {D : Ctx Cont Cont}
@@ -501,30 +509,39 @@ theorem gvn_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     | @mk sig _ code args₁ args₂ hargs =>
       dsimp only [Op.wp] at hw
       rw [gvn_let]
-      cases hfind : tbl.find sig ts code (tupGKey args₁) with
-      | some cached =>
-        dsimp only
-        have hmem := GvnTbl.find_mem tbl hfind
-        obtain ⟨_, hgs, hwp⟩ := hT (gvnHash code (tupGKey args₁)) _ hmem
-        dsimp only at hgs hwp
-        rw [← hargs.gkey_vals hG] at hw
-        exact ih cached (gvalVals cached) hD b ρ tbl (hG.append_tup_gval hgs) hT m
-          (hwp (fun ys => wp Γ Q X (k₂ ys) m) hw)
-      | none =>
-        dsimp only [wp, Op.wp]
-        have hw' := OpCode.wp_self code (vals args₂) hw
-        rw [← hargs.gout_vals hG] at hw'
-        refine OpCode.wp_mono code _ (fun xs ⟨hk2, hself⟩ => ?_) hw'
-        have hlt := hargs.gkey_lt hG
-        have hkev := hargs.gkey_vals hG
-        refine ih (freshGVals ts xs b) xs hD (b + ts.length) (fupdTup ρ b xs) _
-          (hG.freshGVals xs) ?_ m hk2
-        refine (hT.upd_all xs).insert ?_
-        refine ⟨hlt.mono (Nat.le_add_right _ _), TupGValGood.freshGVals ρ xs b, fun P hP => ?_⟩
-        dsimp only at hP ⊢
-        rw [tupGev_fupdTup ρ xs hlt, hkev, ← hargs.gout_vals hG] at hP
-        rw [gvalVals_freshGVals]
-        exact hself P hP
+      cases heff : code.isEffectful with
+      | true =>
+        simp only [↓reduceIte, wp, Op.wp]
+        rw [hargs.gout_vals hG]
+        refine OpCode.wp_mono code _ (fun xs hkx => ?_) hw
+        exact ih (freshGVals ts xs b) xs hD (b + ts.length) (fupdTup ρ b xs) tbl
+          (hG.freshGVals xs) (hT.upd_all xs) m hkx
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        cases hfind : tbl.find sig ts code (tupGKey args₁) with
+        | some cached =>
+          dsimp only
+          have hmem := GvnTbl.find_mem tbl hfind
+          obtain ⟨_, hgs, hwp⟩ := hT (gvnHash code (tupGKey args₁)) _ hmem
+          dsimp only at hgs hwp
+          rw [← hargs.gkey_vals hG] at hw
+          exact ih cached (gvalVals cached) hD b ρ tbl (hG.append_tup_gval hgs) hT m
+            (hwp (fun ys => wp Γ Q X (k₂ ys) m) hw)
+        | none =>
+          dsimp only [wp, Op.wp]
+          have hw' := OpCode.wp_self code (vals args₂) hw
+          rw [← hargs.gout_vals hG] at hw'
+          refine OpCode.wp_mono code _ (fun xs ⟨hk2, hself⟩ => ?_) hw'
+          have hlt := hargs.gkey_lt hG
+          have hkev := hargs.gkey_vals hG
+          refine ih (freshGVals ts xs b) xs hD (b + ts.length) (fupdTup ρ b xs) _
+            (hG.freshGVals xs) ?_ m hk2
+          refine (hT.upd_all xs).insert ?_
+          refine ⟨hlt.mono (Nat.le_add_right _ _), TupGValGood.freshGVals ρ xs b, fun P hP => ?_⟩
+          dsimp only at hP ⊢
+          rw [tupGev_fupdTup ρ xs hlt, hkev, ← hargs.gout_vals hG] at hP
+          rw [gvalVals_freshGVals]
+          exact hself P hP
   | load t ha _ ih =>
     intro hD b ρ tbl hG hT m hw
     dsimp only [wp, gvn] at hw ⊢
@@ -753,15 +770,24 @@ theorem gvn_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : Li
       have hkey : tupGKey args₁ = tupGKey args₂ := TRel.gkey_eq hG hargs
       have hfind := hT.find_rel sig ts code (tupGKey args₂)
       rw [gvn_let, gvn_let, hkey]
-      generalize hfl1 : tbl₁.find sig ts code (tupGKey args₂) = r₁ at hfind
-      generalize hfl2 : tbl₂.find sig ts code (tupGKey args₂) = r₂ at hfind
-      cases hfind with
-      | some hr => exact ih _ _ (hG.append_tup hr) b tbl₁ tbl₂ hT
-      | none =>
+      cases code.isEffectful with
+      | true =>
+        simp only [↓reduceIte]
         refine .let_ (.mk code (TRel.gout hG hargs)) fun xs₁ xs₂ => ?_
         have hsub : ∀ p ∈ G', p ∈ (Tup.zip xs₁ xs₂ ++ G') := fun _ hq => List.mem_append_right _ hq
-        refine ih _ _ (hG.freshGVals xs₁ xs₂ b) (b + ts.length) _ _ ?_
-        exact (hT.weaken hsub).insert (TRel.freshGVals_rel xs₁ xs₂ b)
+        exact ih _ _ (hG.freshGVals xs₁ xs₂ b) (b + ts.length) tbl₁ tbl₂ (hT.weaken hsub)
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        generalize hfl1 : tbl₁.find sig ts code (tupGKey args₂) = r₁ at hfind
+        generalize hfl2 : tbl₂.find sig ts code (tupGKey args₂) = r₂ at hfind
+        cases hfind with
+        | some hr => exact ih _ _ (hG.append_tup hr) b tbl₁ tbl₂ hT
+        | none =>
+          refine .let_ (.mk code (TRel.gout hG hargs)) fun xs₁ xs₂ => ?_
+          have hsub : ∀ p ∈ G', p ∈ (Tup.zip xs₁ xs₂ ++ G') :=
+            fun _ hq => List.mem_append_right _ hq
+          refine ih _ _ (hG.freshGVals xs₁ xs₂ b) (b + ts.length) _ _ ?_
+          exact (hT.weaken hsub).insert (TRel.freshGVals_rel xs₁ xs₂ b)
   | load t ha _ ih =>
     intro G' hG b tbl₁ tbl₂ hT
     refine .load t (ha.gout hG) fun v₁ v₂ => ?_

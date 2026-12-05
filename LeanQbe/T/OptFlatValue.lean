@@ -113,13 +113,17 @@ def gvnSweep : SweepKL (GVal K) (GvnTbl K) where
   freshLoad outD _ := (outD, outD)
   freshTup ts outD := freshGVals ts (Tup.levels ts outD) outD
   onLet tbl outD {ts} op :=
-    let kArgs := tupGKey op.args
-    match tbl.find op.sig ts op.code kArgs with
-    | some cached => .elim cached tbl
-    | none =>
+    if op.code.isEffectful then
       let gs := freshGVals ts (Tup.levels ts outD) outD
-      .emit1 ⟨op.code, tupGOut op.args⟩ gs (tbl.insert op.sig ts op.code kArgs gs)
-        (outD + ts.length)
+      .emit1 ⟨op.code, tupGOut op.args⟩ gs tbl (outD + ts.length)
+    else
+      let kArgs := tupGKey op.args
+      match tbl.find op.sig ts op.code kArgs with
+      | some cached => .elim cached tbl
+      | none =>
+        let gs := freshGVals ts (Tup.levels ts outD) outD
+        .emit1 ⟨op.code, tupGOut op.args⟩ gs (tbl.insert op.sig ts op.code kArgs gs)
+          (outD + ts.length)
   onJnz tbl c := .emit c.gout tbl tbl
 
 /-- Direct `TFlat` lexical GVN/CSE matching `reifyFunc (Func.gvn (denoteFunc tf))`. -/

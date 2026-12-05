@@ -343,6 +343,7 @@ def LegalTarget.isLegalOp (target : LegalTarget) :
   | _, _, .fptoui f n, _ | _, _, .fptosi f n, _ | _, _, .uitofp n f, _ | _, _, .sitofp n f, _ =>
     f ∈ target.floatFmts && n ∈ target.bitWidths
   | _, _, .fcvt f g, _ => f ∈ target.floatFmts && g ∈ target.floatFmts
+  | _, _, .prefetch _, _ => 64 ∈ target.bitWidths
 
 /-- True iff `code` is a shift/rotate whose right-hand operand in `args` is a uniform `.imm`. -/
 def isUniformImmShift : {as rs : List Ty} → OpCode as rs → Tup (Arg K) as → Bool
@@ -461,6 +462,7 @@ def LegalTarget.supportsOpCode (target : LegalTarget) : {as rs : List Ty} → Op
   | _, _, .fptoui f n | _, _, .fptosi f n | _, _, .uitofp n f | _, _, .sitofp n f =>
     target.supportsTy (.float f) && target.supportsTy (.bits n)
   | _, _, .fcvt f g => target.supportsTy (.float f) && target.supportsTy (.float g)
+  | _, _, .prefetch _ => target.supportsTy i64
 
 mutual
 /-- Check that every type/operation in a `TFlat` is within `target`'s legalizable domain. -/

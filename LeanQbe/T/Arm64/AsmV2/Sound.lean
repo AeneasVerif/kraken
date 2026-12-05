@@ -711,6 +711,10 @@ public theorem encodeInstr_sound
         (by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
         (by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
         (by cases w <;> decide) (regZrCode_lt32 rt) hsel
+    | PRFM prfop a =>
+      refine selectMemScalar_sound .prfmPos .prfmReg .W64 8
+        ⟨_, rfl, rfl, rfl, rfl, rfl⟩ ⟨_, rfl, rfl, rfl, rfl, rfl⟩
+        (by decide) (by cases prfop <;> decide) hsel
     | LDP rt1 rt2 a =>
       refine selectPairMem_sound (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩) hsel
     | STP rt1 rt2 a =>

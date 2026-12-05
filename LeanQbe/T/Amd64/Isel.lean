@@ -1067,6 +1067,11 @@ bits of `(src ++ dst) >>> c`, so `fshr` passes `dst := lo`, `src := hi`. -/
 
 /-! ## 4. Top-level `supportsScalarOp`, `op`, `load`, `store`, and `x64Gpr` -/
 
+/-- Map IR `PrefetchHint` to Kraken x64 `PrefetchLevel`. -/
+@[expose] def x64PrefetchLevel : PrefetchHint → PrefetchLevel
+  | .t0 => .t0
+  | .t1 => .t1
+
 /-- Pure `Bool` kernel-`rfl`-safe 1-for-1 scalar opcode predicate for `x64Gpr`. -/
 @[expose] def x64SupportsScalarOp {sig rs : List Ty} (code : OpCode sig rs)
     (_args : Tup (Arg (fun _ => Unit)) sig) : Bool :=
@@ -1089,6 +1094,7 @@ bits of `(src ++ dst) >>> c`, so `fshr` passes `dst := lo`, `src := hi`. -/
     x64BitWidths.contains m && x64BitWidths.contains n && Nat.ble (n + 1) m
   | _, _, .bitcast (.bits m) (.bits n) _ =>
     x64BitWidths.contains m && x64BitWidths.contains n
+  | _, _, .prefetch _ => true
   | _, _, _ => false
 
 /-- Lower a scalar `OpCode` into an instruction list and its flag clobber mask. -/
@@ -1232,6 +1238,12 @@ bits of `(src ++ dst) >>> c`, so `fshr` passes `dst := lo`, `src := hi`. -/
       withWidth (F := fun k => PArg Reg64 RegMm CondCode (.bits k)) m pa fun w pa' =>
         opCopyBitsIns w pa' rd
     else none
+  | _, _, .prefetch hint, (pa, ()), (), _ =>
+    let xh := x64PrefetchLevel hint
+    match pa with
+    | .gpr rs => some ([x64InsI .W64 (.prefetch xh (atReg rs))], maskNone)
+    | .imm c => some ([moviI .r11 c, x64InsI .W64 (.prefetch xh (atReg .r11))], maskNone)
+    | .vec _ => none
   | _, _, _, _, _, _ => none
 
 /-- Lower a scalar `OpCode` into x64 directives and its flag clobber mask. -/

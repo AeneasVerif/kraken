@@ -91,9 +91,9 @@ def groupForOp : ArmXmlOp → ArmXmlGroup
   | .ldrLit | .ldrswLit => grpLoadLit
   | .ldp | .stp => grpLdStPair
   | .strbPos | .ldrbPos | .ldrsbPos | .strhPos | .ldrhPos | .ldrshPos
-  | .strPos | .ldrPos | .ldrswPos => grpLdStPos
+  | .strPos | .ldrPos | .ldrswPos | .prfmPos => grpLdStPos
   | .strbReg | .ldrbReg | .ldrsbReg | .strhReg | .ldrhReg | .ldrshReg
-  | .strReg | .ldrReg | .ldrswReg => grpLdStReg
+  | .strReg | .ldrReg | .ldrswReg | .prfmReg => grpLdStReg
   | .addExt | .addsExt | .subExt | .subsExt | .addSh | .addsSh | .subSh | .subsSh => grpAddSubReg
   | .andSh | .orrSh | .ornSh | .eorSh | .andsSh => grpLogShift
   | .adcs | .sbcs => grpAddSubCarry
@@ -373,6 +373,8 @@ def selectEncoding (resolveLabel : String → Except String Int)
     emitRow .smulh .W64 [(.rm, regZrCode rm), (.rn, regZrCode rn), (.rd, regZrCode rd)]
   | ⟨_, .UMULH rd rn rm⟩ =>
     emitRow .umulh .W64 [(.rm, regZrCode rm), (.rn, regZrCode rn), (.rd, regZrCode rd)]
+  | ⟨_, .PRFM prfop a⟩ =>
+    selectMemScalar .prfmPos .prfmReg .W64 8 (prefetchOpCode prfop) a
   | _ => .error "unsupported Kraken.AArch64 operation in Arm64 AsmV2"
 
 /-- Encode one `Kraken.AArch64.Instr` directly into its 32-bit machine word via `ArmXmlSpec`. -/

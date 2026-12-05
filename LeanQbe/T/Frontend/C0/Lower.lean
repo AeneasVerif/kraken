@@ -412,6 +412,14 @@ mutual
     | "c0_f64_to_u64_sat", [d] =>
       lowerCallArgs ctx env [.f64] [d] fun
         | [(_, vd)] => emitF64ToU64Sat vd fun r => k [(.u64, r)] | _ => pure .hlt
+    | "c0_prefetch0", [p] =>
+      lowerCallArgs ctx env [.ptr .void] [p] fun
+        | [(_, vp)] => emitOp [] [i64] (.prefetch .t0) [vp] "pf0" fun _ => k []
+        | _ => pure .hlt
+    | "c0_prefetch1", [p] =>
+      lowerCallArgs ctx env [.ptr .void] [p] fun
+        | [(_, vp)] => emitOp [] [i64] (.prefetch .t1) [vp] "pf1" fun _ => k []
+        | _ => pure .hlt
     | _, _ =>
       if let some fd := ctx.fns.get? fn then
         if fd.isStatic && fd.isInline then

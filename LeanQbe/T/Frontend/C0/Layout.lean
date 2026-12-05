@@ -363,6 +363,7 @@ partial def inferExprType (env : LayoutEnv) (lookupVar : String → Except Strin
     | "c0_rotl64" | "c0_rotr64" | "c0_clz64" | "c0_ctz64" | "c0_popcnt64"
     | "c0_f64_to_bits" | "c0_f64_to_u64_sat" => pure .u64
     | "c0_bits_to_f64" => pure .f64
+    | "c0_prefetch0" | "c0_prefetch1" => pure .void
     | _ => resolveType env (← lookupFnRet fn)
 
 /-- Resolved inline `static const` lookup table metadata and canonical entry values. -/

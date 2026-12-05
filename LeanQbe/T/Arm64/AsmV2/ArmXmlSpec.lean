@@ -74,9 +74,9 @@ inductive ArmXmlOp where
   -- Class 3: Loads & stores
   | ldrLit | ldrswLit | ldp | stp
   | strbPos | ldrbPos | ldrsbPos | strhPos | ldrhPos | ldrshPos
-  | strPos | ldrPos | ldrswPos
+  | strPos | ldrPos | ldrswPos | prfmPos
   | strbReg | ldrbReg | ldrsbReg | strhReg | ldrhReg | ldrshReg
-  | strReg | ldrReg | ldrswReg
+  | strReg | ldrReg | ldrswReg | prfmReg
   -- Class 4: Data processing — register add/sub
   | addExt | addsExt | subExt | subsExt
   | addSh | addsSh | subSh | subsSh
@@ -562,7 +562,8 @@ def grpLdStPos : ArmXmlGroup :=
       mkLdStPos "LDR_32_ldst_pos"   .ldrPos   .W32 2#2 1#2,
       mkLdStPos "LDRSW_64_ldst_pos" .ldrswPos .W64 2#2 2#2,
       mkLdStPos "STR_64_ldst_pos"   .strPos   .W64 3#2 0#2,
-      mkLdStPos "LDR_64_ldst_pos"   .ldrPos   .W64 3#2 1#2
+      mkLdStPos "LDR_64_ldst_pos"   .ldrPos   .W64 3#2 1#2,
+      mkLdStPos "PRFM_P_ldst_pos"   .prfmPos  .W64 3#2 2#2
     ] }
 
 def grpLdStReg : ArmXmlGroup :=
@@ -582,7 +583,8 @@ def grpLdStReg : ArmXmlGroup :=
       mkLdStReg "LDR_32_ldst_regoff"     .ldrReg   .W32 2#2 1#2,
       mkLdStReg "LDRSW_64_ldst_regoff"   .ldrswReg .W64 2#2 2#2,
       mkLdStReg "STR_64_ldst_regoff"     .strReg   .W64 3#2 0#2,
-      mkLdStReg "LDR_64_ldst_regoff"     .ldrReg   .W64 3#2 1#2
+      mkLdStReg "LDR_64_ldst_regoff"     .ldrReg   .W64 3#2 1#2,
+      mkLdStReg "PRFM_P_ldst_regoff"     .prfmReg  .W64 3#2 2#2
     ] }
 
 def grpAddSubReg : ArmXmlGroup :=

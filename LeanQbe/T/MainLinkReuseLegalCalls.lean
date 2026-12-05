@@ -1195,6 +1195,10 @@ theorem legalOp_callsOk (target : LegalTarget) {allowed : List SigEntry} {exits 
                               packLeavesToLegal_callsOk target _ _ _ fun _ => hk _
   | sha256msg1 => solve_sha_legal target scalarSha256msg1_callsOk hk
   | sha256msg2 => solve_sha_legal target scalarSha256msg2_callsOk hk
+  | prefetch _ =>
+    dsimp only [legalOp]; split
+    · dsimp only [Expr.callsOk]; exact hk ()
+    · exact hk ()
 
 end LegalCallsHelpers
 

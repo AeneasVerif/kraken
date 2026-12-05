@@ -1167,6 +1167,22 @@ theorem armOp_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode sig rs
     have hf := armFunnelOp_wp _ pa pb pc _ hc (dst1_gpr hdsts) hga hgb hgc hpa hpb hpc
     first | simp only [↓reduceIte] at hf | simp only [Bool.false_eq_true, ↓reduceIte] at hf
     exact armOp_fallsTo_bits hf hwp
+  | prefetch hint =>
+    rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; rcases dsts with ⟨⟩
+    dsimp only [armOpIns] at hc
+    rcases Option.bind_eq_some_iff.mp hc with ⟨⟨ca, ra⟩, harg, hsome⟩
+    simp only [Option.some.injEq, Prod.mk.injEq] at hsome
+    rcases hsome with ⟨rfl, rfl⟩
+    refine armFallsTo_of_wp ?_
+    simp only [emitClean_append, emitClean_cons, emitClean_nil]
+    refine armWp_append (armArgIn_wp (by decide) harg (trel1_inv hrel)) ?_
+    rintro s1 ⟨_, hm1, _, hfr1⟩
+    refine _root_.Program.wp_singleton fun _ _ => ?_
+    simp only [t_step_simp, Effects.All]
+    refine Or.inl ⟨trivial, ⟨⟨(), hwp, .nil⟩, hm1⟩, ?_⟩
+    exact hfr1.weaken (fun r hr => by
+      simp only [List.mem_singleton] at hr; subst hr
+      simp [tupDstGprs, armScratch]) (fun _ hf => hf) (by simp)
   | ternlog _ _ | popcnt _ | blend _ _ _ | mkpair _ _ | unpair _ _
   | shufd _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256rnds2 | sha256msg1 | sha256msg2
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _

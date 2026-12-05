@@ -20,7 +20,7 @@ rejects `DF`-modifying instructions (`cld`, `std`) and string ops (`movs`, `stos
   | .shl .. | .shr .. | .sar .. | .shld .. | .shrd .. | .rol .. | .ror ..
   | .rcl .. | .rcr .. | .bswap .. | .lzcnt .. | .tzcnt .. | .popcnt ..
   | .shlx .. | .shrx .. | .sarx .. | .rorx .. | .jcc .. | .jmp .. | .call ..
-  | .ret | .nop _ | .nopalign .. => true
+  | .ret | .nop _ | .nopalign .. | .prefetch .. => true
 
 /-- Explicit check on every `Kraken.X64.AvxOperation` constructor (no catch-all):
 rejects SSE FP arithmetic (`addps`, `subps`) whose hardware behavior depends on/updates `MXCSR`. -/

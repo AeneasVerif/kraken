@@ -84,7 +84,7 @@ theorem OpCode.wp_of_isSafeOp {sig rs : List Ty} (code : OpCode sig rs)
     exact ⟨hs.1, hs.2, hP _⟩
   | udiv _ | sdiv _ | urem _ | srem _
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
-  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ =>
+  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | prefetch _ =>
     dsimp only [isSafeOp] at hs; cases hs
 
 /-- Every whitelisted safe opcode evaluates deterministically and UB-freely to a unique tuple. -/
@@ -146,7 +146,7 @@ theorem OpCode.wp_isSafeOp_iff {sig rs : List Ty} (code : OpCode sig rs)
     exact ⟨_, fun P => ⟨fun hw => hw.2.2, fun hp => ⟨hs.1, hs.2, hp⟩⟩⟩
   | udiv _ | sdiv _ | urem _ | srem _
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
-  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ =>
+  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | prefetch _ =>
     dsimp only [isSafeOp] at hs; cases hs
 
 /-! ## Semantic invariant `IGood` over `FEnv` / `FKey` -/

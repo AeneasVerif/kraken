@@ -166,7 +166,8 @@ def liveVarsP (dropLets dropLoads : Bool) {rs : List Ty} (g : PTree) (b : Nat) :
   | .let_ (ts := ts) op k =>
     let (s, kt, ok) :=
       liveVarsP dropLets dropLoads g.sub1 (b + ts.length) (k (Tup.levels ts b))
-    if !dropLets || anyLive b ts.length s then (addArgKeys op.args s, .letNode true kt, ok)
+    if !dropLets || op.code.isEffectful || anyLive b ts.length s then
+      (addArgKeys op.args s, .letNode true kt, ok)
     else (s, .letNode false kt, ok)
   | .load _ a k =>
     let (s, kt, ok) := liveVarsP dropLets dropLoads g.sub1 (b + 1) (k b)

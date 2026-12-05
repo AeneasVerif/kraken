@@ -669,6 +669,15 @@ inductive AluKind where | add | or | adc | sbb | and | sub | xor | cmp
     | .ret => do
       if w != .W64 then throw "ret requires W64"
       .ok { iclass := "RET_NEAR", spine := .legacy false false none, opcodes := [0xC3] }
+    | .prefetch hint a => do
+      if w != .W64 then throw "prefetch requires W64"
+      withRipEst (fun rr => do
+        let ma ← resolveMemAddr rr 0 a
+        let (x, b) := addrRexXB ma
+        .ok { iclass := match hint with | .t0 => "PREFETCHT0" | .t1 => "PREFETCHT1",
+              spine := .legacy false false (mkRex? false false x b false),
+              opcodes := [0x0F, 0x18],
+              modrm? := some (match hint with | .t0 => 1#3 | .t1 => 2#3, .mem ma) }) resRip
     | _ => throw "unsupported Kraken.X64 operation"
   | _ => throw "unsupported Kraken.X64 instruction"
 

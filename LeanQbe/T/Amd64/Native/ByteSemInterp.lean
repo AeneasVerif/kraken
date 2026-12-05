@@ -478,6 +478,16 @@ public structure DecodedX64Step where
     | [o0] => do let nm ← o0.reg?; let r ← decodeRegW? .W64 nm; some (wrap (.pop (.reg r)))
     | _ => none
   | "RET_NEAR" => if ops.isEmpty then some (wrap (w := .W64) .ret) else none
+  | "PREFETCHT0" => match ops with
+    | [o0] =>
+      if o0.mem?.isSome then some (wrap (w := .W64) (.prefetch .t0 ⟨none, none, .int64 0⟩))
+      else none
+    | _ => none
+  | "PREFETCHT1" => match ops with
+    | [o0] =>
+      if o0.mem?.isSome then some (wrap (w := .W64) (.prefetch .t1 ⟨none, none, .int64 0⟩))
+      else none
+    | _ => none
   | ic => match allCondCodes.find? (fun cc => ic == "SET" ++ condIclass cc) with
     | some cc => match ops with
       | [o0] => do let d ← decodeRmW? .W8 o0; some (wrap (.setcc cc d))
@@ -1464,6 +1474,12 @@ private theorem decodeToKraken_of_xedMatches (L : Labels) {x : XedDecodedInst} {
         rcases hm with ⟨rfl, hic, _, _, hops⟩
         refine ⟨{ len := x.len, instr := .regular .W64 .W64 .ret }, ?_, rfl, fun _ _ _ => rfl⟩
         dsimp only [decodeToKraken]; rw [hic, hops]; rfl
+      | prefetch hint _ =>
+        rcases hm with ⟨rfl, hic, _, o0, m, hops, hmem, _, _⟩
+        refine ⟨{ len := x.len,
+                  instr := .regular .W64 .W64 (.prefetch hint ⟨none, none, .int64 0⟩) },
+          ?_, rfl, fun _ _ _ => rfl⟩
+        cases hint <;> (dsimp only [decodeToKraken]; rw [hic, hops]; simp [hmem])
       | movs _ | stos _ | cld | std | rcr _ _ | rcl _ _ | nop _ | nopalign _ _ => cases hm
 
 /-- Constructive decoder completeness & semantic equivalence against

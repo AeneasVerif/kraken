@@ -421,6 +421,13 @@ syntax_affixed (suffixes := cond) "b" : aarch64_bcond_op
 -- Instruction, Directive & Program Syntax
 -- ============================================================================
 
+/-- Prefetch hint operand for `prfm`. -/
+declare_syntax_cat aarch64_prfop (behavior := both)
+/-- Prefetch for load into L1 cache (temporal / keep). -/
+syntax &"pldl1keep" : aarch64_prfop
+/-- Prefetch for load into L2 cache (temporal / keep). -/
+syntax &"pldl2keep" : aarch64_prfop
+
 /-- AArch64 instruction statement with instruction-specific arity and operand categories. -/
 declare_syntax_cat aarch64_instr (behavior := both)
 syntax withPosition(aarch64_ldr_op ppSpace lineEq aarch64_reg ", " lineEq aarch64_load_src) : aarch64_instr
@@ -456,6 +463,7 @@ syntax withPosition(aarch64_cbz_op ppSpace lineEq aarch64_reg ", " lineEq aarch6
 syntax withPosition(aarch64_tbz_op ppSpace lineEq aarch64_reg ", " lineEq aarch64_imm ", " lineEq aarch64_const) : aarch64_instr
 syntax withPosition(aarch64_bcond_op ppSpace lineEq aarch64_const) : aarch64_instr
 syntax &"nop" : aarch64_instr
+syntax withPosition(&"prfm" ppSpace lineEq aarch64_prfop ", " lineEq aarch64_mem) : aarch64_instr
 
 /-- AArch64 directive (label declaration, instruction, or Lean term antiquotation). -/
 declare_syntax_cat aarch64_directive (behavior := both)

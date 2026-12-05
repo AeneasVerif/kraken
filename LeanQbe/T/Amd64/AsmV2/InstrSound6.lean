@@ -240,6 +240,12 @@ theorem encodeNonBranchPacket_len_eq
           cases hc : (w != .W64) <;> simp only [hc, Bool.false_eq_true, ↓reduceIte] at h1 h2
           · exact withRipEst_ok_len_invariant (ctrlMemInd_body_len_eq true a) h1 h2
           · cases h1
+      | prefetch hint a =>
+        unfold encodeNonBranchPacket at h1 h2
+        dsimp only at h1 h2
+        cases hc : (w != .W64) <;> simp only [hc, Bool.false_eq_true, ↓reduceIte] at h1 h2
+        · exact withRipEst_ok_len_invariant (prefetch_body_len_eq hint a) h1 h2
+        · cases h1
       | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nop _ | nopalign _ _ =>
         simp [encodeNonBranchPacket] at h1
 
@@ -647,6 +653,12 @@ private theorem encodeNonBranchPacket_ok_zero_of_ok
           cases hc : (w != .W64) <;> simp only [hc, ↓reduceIte, Bool.false_eq_true] at h ⊢
           · exact withRipEst_ok_zero_of_ok h
           · cases h
+      | prefetch hint a =>
+        unfold encodeNonBranchPacket at h ⊢
+        dsimp only at h ⊢
+        cases hc : (w != .W64) <;> simp only [hc, ↓reduceIte, Bool.false_eq_true] at h ⊢
+        · exact withRipEst_ok_zero_of_ok h
+        · cases h
       | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nop _ | nopalign _ _ =>
         unfold encodeNonBranchPacket at h; cases h
 

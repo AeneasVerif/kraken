@@ -369,6 +369,10 @@ private theorem legalOp_sitofp_direct_heq (lt : LegalTarget)
   subst hreq
   exact hk ((.var r₁, ()), ()) (r₁, ()) (DirectTupRel.single (t := .float f) fun _ => HEq.rfl)
 
+private theorem castArgBits_heq {V : Ty → Type} {m n : Nat} (h : m = n) (x : Arg V (.bits m)) :
+    HEq (castArgBits h x) x := by
+  subst h; exact HEq.rfl
+
 private theorem legalOp_direct_heq (lt : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
     {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) {sig ts : List Ty}
     (code : OpCode sig ts) (hcode : isDirectLegalOp lt code = true)
@@ -742,12 +746,23 @@ private theorem legalOp_direct_heq (lt : LegalTarget) {V : Ty → Type} {L : Lis
     dsimp only [legalOp]
     exact single_direct_let_heq hrs (t := .float g) rfl _
       (eq_of_heq (single_tup_heq rfl (tup1_heq rfl ha))) hk
+  | prefetch h =>
+    have h64 : lt.widenWidth 64 = 64 := by simpa [isDirectLegalOp] using hcode
+    have ha := unary_args_heq (by simp [LegalTarget.legalTys, h64]) hargs
+    rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
+    dsimp only [legalOp, legalOpPrefetch]
+    rw [dite_eq_left h64]
+    have harg : (castArgBits h64 (legalArg lt a₁).1, ()) = (a₂, ()) := by
+      have h1 : HEq (castArgBits h64 (legalArg lt a₁).1) a₂ :=
+        (castArgBits_heq h64 _).trans (tup1_heq (by simp [h64]) ha)
+      exact congrArg (fun x => (x, ())) (eq_of_heq h1)
+    rw [harg]
+    have hk' := hk () () DirectTupRel.nil
+    cases hrs
+    exact heq_of_eq (congrArg (Expr.let_ (Op.mk (.prefetch h) (a₂, ())))
+      (funext fun () => eq_of_heq hk'))
   | mkpair _ _ | unpair _ _ | blend _ _ _ | shufd _ _ | shufb _ | alignr _ _ | blendw _ _
   | sha256rnds2 | sha256msg1 | sha256msg2 => cases hcode
-
-private theorem castArgBits_heq {V : Ty → Type} {m n : Nat} (h : m = n) (x : Arg V (.bits m)) :
-    HEq (castArgBits h x) x := by
-  subst h; exact HEq.rfl
 
 mutual
 private theorem legalExpr_denote_heq (lt : LegalTarget) (V : Ty → Type) (L : List Ty → Type)

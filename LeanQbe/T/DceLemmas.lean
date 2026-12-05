@@ -29,11 +29,12 @@ theorem NoneDead.append_some_addArgKeys {V : Ty → Type} {s : Trie Unit}
     NoneDead s (Tup.zip (Tup.levels ts b) (someTup ts xs) ++ Gk) :=
   NoneDead.append_some (NoneDead.sub (TrieSub.addArgKeys argsk _) hnd) (Tup.levels ts b) xs
 
-theorem NoneDead.append_none_of_not_keep {V : Ty → Type} {dl : Bool} {s : Trie Unit}
+theorem NoneDead.append_none_of_not_keep {V : Ty → Type} {dl eff : Bool} {s : Trie Unit}
     {Gk : Ctx K (OptV V)} {ts : List Ty} (b : Nat)
-    (hkeep : (!dl || anyLive b ts.length s) = false) (hnd : NoneDead s Gk) :
+    (hkeep : (!dl || eff || anyLive b ts.length s) = false) (hnd : NoneDead s Gk) :
     NoneDead s (Tup.zip (Tup.levels ts b) (noneTup (V := V) ts) ++ Gk) := by
-  have hal : anyLive b ts.length s = false := by cases dl <;> simp at hkeep ⊢; exact hkeep
+  have hal : anyLive b ts.length s = false := by
+    cases dl <;> cases eff <;> simp at hkeep ⊢; exact hkeep
   intro _ _ _ hm ho
   exact NoneDead.append_none hnd b (anyLive_eq_false ts.length b _ hal) hm ho
 
@@ -133,7 +134,7 @@ theorem dceWith_wp (dropLets dropLoads : Bool) {Γ : Env} {rs : List Ty} {Q : Po
       cases hopk with
       | @mk _ _ _ argsk _ hargsk =>
         dsimp only [liveVarsWith] at hnd ⊢
-        cases hkeep : (!dropLets || anyLive b ts.length
+        cases hkeep : (!dropLets || code.isEffectful || anyLive b ts.length
             (liveVarsWith dropLets dropLoads (b + ts.length) (kk (Tup.levels ts b))).1) with
         | true =>
           simp only [hkeep, ↓reduceIte] at hnd ⊢
@@ -283,7 +284,7 @@ theorem dceWith_wf (dropLets dropLoads : Bool)
       cases hopk with
       | @mk _ _ _ argsk _ hargsk =>
         dsimp only [liveVarsWith] at hnd ⊢
-        cases hkeep : (!dropLets || anyLive b ts.length
+        cases hkeep : (!dropLets || code.isEffectful || anyLive b ts.length
             (liveVarsWith dropLets dropLoads (b + ts.length) (kk (Tup.levels ts b))).1) with
         | true =>
           simp only [hkeep, ↓reduceIte] at hnd ⊢

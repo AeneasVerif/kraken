@@ -134,6 +134,7 @@ theorem OpCode.eval?_sound : {sig rs : List Ty} → (c : OpCode sig rs) → (arg
   | _, _, .fcvt f g, (a, ()), _, _, h, hw => by
     dsimp only [OpCode.eval?] at h; simp only [Option.some.injEq] at h; subst h
     exact evalConvertFloat_sound f g a hw
+  | _, _, .prefetch _, (_, ()), (), _, _, hw => hw
 
 theorem isZeroVal_eq : ∀ (t : Ty) (v : Val t), isZeroVal t v = true → v = zeroVal t
   | .bool, v, h => by cases v <;> simp [isZeroVal, zeroVal] at h ⊢
@@ -785,6 +786,10 @@ theorem OpRel.simpAct_sound {G : Ctx (FVal Val) Val} {ρ : (t : Ty) → Nat → 
       FGood ρ b (Tup.zip (act.apply args₁) (SimpAct.vals (vals args₂) act) ++ G) := by
   refine ⟨?_, FGood.apply_simpAct hG hargs act⟩
   delta Op.simpAct at hact; dsimp only at hact
+  cases heff : code.isEffectful
+  case true => simp [heff] at hact
+  case false =>
+  simp only [heff, Bool.false_eq_true, ↓reduceIte] at hact
   cases hconst : (tupImms? (tupMapArg (fun _ => Arg.fout) args₁)).bind code.eval? with
   | some res =>
     rw [hconst] at hact; cases hact; simp only [Option.bind_eq_some_iff] at hconst
@@ -1637,6 +1642,10 @@ theorem OpRel.simpAct_eq (hG : FRelG G' G) :
       ({ code := code, args := args₂ } : Op (FVal V₂) rs).simpAct := by
   intro sig rs code args₁ args₂ hargs
   delta Op.simpAct; dsimp only
+  cases code.isEffectful
+  case true => rfl
+  case false =>
+  simp only [Bool.false_eq_true, ↓reduceIte]
   rw [TRel.imm?_eq (TRel.fout hG hargs)]
   cases (tupImms? (tupMapArg (fun _ => Arg.fout) args₂)).bind code.eval? with
   | some _ => rfl

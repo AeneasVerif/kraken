@@ -405,6 +405,13 @@ public theorem instr_interp_eq_of_normInstr
       simp only [_root_.Instr.interp, Operation.interp]
       rw [addrExpr_checkSP_eq s hb]
       congr 1; funext _; rw [hev]
+  | PRFM prfop a =>
+    simp only [normInstr, bind, Option.bind] at hnorm
+    cases ha : normAddrExpr a with
+    | none => rw [ha] at hnorm; cases hnorm
+    | some a' =>
+      rw [ha] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
+      rfl
   | LDUR _ _ | STUR _ _ | LDURB _ _ | STURB _ _ | LDURSB _ _ | LDURH _ _ | STURH _ _
   | LDURSH _ _ | LDURSW _ _ | LDPSW _ _ _ | ADC _ _ _ | SBC _ _ _ | SMSUBL _ _ _ _
   | UMSUBL _ _ _ _ | BIC_s _ _ _ | EON_s _ _ _ | BICS_s _ _ _ | BFM _ _ _ _ | REV32 _ _

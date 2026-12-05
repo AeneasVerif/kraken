@@ -36,7 +36,7 @@ mutual
     TFlat rs → Trie Unit × KeepTree
   | .let_ (ts := ts) op k =>
     let (s, kt) := liveVarsFlat dropLets dropLoads (b + ts.length) k
-    if !dropLets || anyLive b ts.length s then
+    if !dropLets || op.code.isEffectful || anyLive b ts.length s then
       (addArgKeys (levelArgs b op.args) s, .letNode true kt)
     else
       (s, .letNode false kt)
@@ -183,7 +183,7 @@ plan, mirroring `DceParam.liveVarsP`. -/
     TFlat rs → Trie Unit × PTree × Bool
   | .let_ (ts := ts) op k =>
     let (s, kt, ok) := liveVarsPFlat dropLets dropLoads g.sub1 (b + ts.length) inLD inLE k
-    if !dropLets || anyLive b ts.length s then
+    if !dropLets || op.code.isEffectful || anyLive b ts.length s then
       (addArgKeys (levelArgs b op.args) s, .letNode true kt, ok)
     else
       (s, .letNode false kt, ok)

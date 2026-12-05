@@ -33,6 +33,11 @@ theorem head_wp_copy {t : Ty} {a : Arg Val t} {va : Val t} {k : K1 rs t}
     (ha : a.val = va) (h : W (k (va, ()))) : W (.let_ (Op.mk (.copy t) (a, ())) k) := by
   subst ha; simpa only [wp_let_copy_eq] using h
 
+theorem head_wp_prefetch {h : PrefetchHint} {a : Arg Val i64}
+    {k : Tup Val [] → Expr Val Cont rs} (hk : W (k ())) :
+    W (.let_ (Op.mk (.prefetch h) (a, ())) k) := by
+  simpa only [wp_let_prefetch_eq] using hk
+
 theorem head_wp_add {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n} {k : K1 rs (.bits n)}
     (ha : a.val = va) (hb : b.val = vb) (h : W (k (va + vb, ()))) :
     W (.let_ (Op.mk (.add (.bits n)) (a, b, ())) k) := by

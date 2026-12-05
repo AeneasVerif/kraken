@@ -227,6 +227,12 @@ private theorem decMemExtendAmt_of_matches {scale sBit : Nat} {amt : MemExtendAm
   (decodeBitMask dec.width nBit (BitVec.ofNat 6 (dec.vals.fget .immr))
     (BitVec.ofNat 6 (dec.vals.fget .imms))).map fun bv => .int64 (Int64.ofBitVec bv)
 
+@[expose] public def decPrefetchOp (rt : Nat) : Option PrefetchOp :=
+  match rt with
+  | 0 => some .pldl1keep
+  | 2 => some .pldl2keep
+  | _ => none
+
 @[expose] public def decMemScalar (pos : Bool) (op : ArmXmlOp) (w : RegWidth) (rt : Nat)
     (a : AddrExpr) : Option _root_.Instr :=
   match pos, op with
@@ -244,6 +250,12 @@ private theorem decMemExtendAmt_of_matches {scale sBit : Nat} {amt : MemExtendAm
   | true, .ldrshPos | false, .ldrshReg => some ⟨w, .LDRSH (decRegOrZr w rt) a⟩
   | true, .ldrswPos | false, .ldrswReg =>
     if w == .W64 then some ⟨.W64, .LDRSW (decRegOrZr .W64 rt) (.addr a)⟩ else none
+  | true, .prfmPos | false, .prfmReg =>
+    if w == .W64 then
+      match decPrefetchOp rt with
+      | some p => some ⟨.W64, .PRFM p a⟩
+      | none => none
+    else none
   | _, _ => none
 
 @[expose] public def scaleOfScalarMemOp (w : RegWidth) : ArmXmlOp → Option Nat
@@ -251,6 +263,7 @@ private theorem decMemExtendAmt_of_matches {scale sBit : Nat} {amt : MemExtendAm
   | .ldrbPos | .ldrbReg | .strbPos | .strbReg | .ldrsbPos | .ldrsbReg => some 1
   | .ldrhPos | .ldrhReg | .strhPos | .strhReg | .ldrshPos | .ldrshReg => some 2
   | .ldrswPos | .ldrswReg => some 4
+  | .prfmPos | .prfmReg => some 8
   | _ => none
 
 @[expose] public def decShiftOp (op : ArmXmlOp) (w : RegWidth) (rd rn : Nat)
@@ -388,13 +401,13 @@ parameterized by a literal-pool oracle `readPool : Nat → Option UInt64` on `im
     some ⟨w, .STP (decRegOrZr w rt) (decRegOrZr w rt2)
       { base := decRegOrSp .W64 rn, off := .imm { imm, index := none } }⟩
   | .ldrPos | .strPos | .ldrbPos | .strbPos | .ldrsbPos
-  | .ldrhPos | .strhPos | .ldrshPos | .ldrswPos => do
+  | .ldrhPos | .strhPos | .ldrshPos | .ldrswPos | .prfmPos => do
     let sc ← scaleOfScalarMemOp w dec.op
     let imm : ConstExpr := .int64 (Int64.ofNat (dec.vals.fget .imm12 * sc))
     decMemScalar true dec.op w rt
       { base := decRegOrSp .W64 rn, off := .imm { imm, index := none } }
   | .ldrReg | .strReg | .ldrbReg | .strbReg | .ldrsbReg
-  | .ldrhReg | .strhReg | .ldrshReg | .ldrswReg => do
+  | .ldrhReg | .strhReg | .ldrshReg | .ldrswReg | .prfmReg => do
     let sc ← scaleOfScalarMemOp w dec.op
     let extType ← decMemExtendType (dec.vals.fget .option)
     let amt ← decMemExtendAmt sc (dec.vals.fget .sBit)
@@ -617,6 +630,7 @@ Returns `none` for `.lit (.addr _)` and unsupported directives. -/
   | ⟨_, .UMADDL rd rn rm ra⟩ => some ⟨.W64, .UMADDL rd rn rm ra⟩
   | ⟨_, .SMULH rd rn rm⟩ => some ⟨.W64, .SMULH rd rn rm⟩
   | ⟨_, .UMULH rd rn rm⟩ => some ⟨.W64, .UMULH rd rn rm⟩
+  | ⟨_, .PRFM prfop a⟩ => do some ⟨.W64, .PRFM prfop (← normAddrExpr a)⟩
   | _ => none
 
 /-! ## 5. Arithmetic, `ConstExpr`, and Matcher Equivalence Lemmas -/
@@ -1189,6 +1203,20 @@ public theorem normInstr_eq_decodeToKrakenWith
     unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]
     simp only [hrd, hrn, hrm, decRegOrZr_regZrCode, w64_beq, ↓reduceIte,
       Option.isSome_some, and_self]
+  | PRFM prfop a =>
+    obtain ⟨hw, hrt, ⟨hop, hnorm⟩ | ⟨hop, extType, amt, ht, ha, hnorm⟩⟩ :=
+      decodeMemScalar_pos hm
+    · dsimp only at hw hrt hop hnorm; subst hw
+      unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]; dsimp only
+      rw [hnorm]
+      cases prfop <;>
+        simp [bind, Option.bind, scaleOfScalarMemOp, decMemScalar, decPrefetchOp,
+          prefetchOpCode, w64_beq, hrt]
+    · dsimp only at hw hrt hop ht ha hnorm; subst hw
+      unfold normInstr decodeToKrakenWith; dsimp only; rw [hop]; dsimp only
+      cases prfop <;>
+        simp [bind, Option.bind, scaleOfScalarMemOp, decMemScalar, decPrefetchOp,
+          prefetchOpCode, w64_beq, hnorm, ht, ha, hrt]
   | _ => exact False.elim hm
 
 /-- **Decode determinism of `ArmMatchesKraken`**: at any instruction `pcOff`, `labelsNat`, and

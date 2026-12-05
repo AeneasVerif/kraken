@@ -186,6 +186,7 @@ theorem x64Op_supportsScalarOp {sig rs : List Ty} {code : OpCode sig rs}
           rw [Bool.and_eq_true]; exact ⟨hm, hn⟩
       | _ => no_opIns h
     | _ => no_opIns h
+  case prefetch _ => rfl
   all_goals no_opIns h
 
 private theorem le_64_of_x64BitWidths {n : Nat}
@@ -547,6 +548,9 @@ theorem x64SupportsScalarOp_complete {sig rs : List Ty} {code : OpCode sig rs}
         exact withWidth_isSome' hsup _ _ fun w hw => by subst hw; exact opCopyBitsIns_isSome w rd ha
       | _ => no_sup hsup
     | _ => no_sup hsup
+  case prefetch _ =>
+    have ha := arg1_nv hp; rcases pas with ⟨pa, ⟨⟩⟩; rcases dsts with ⟨⟩
+    cases pa with | vec r => exact absurd rfl (ha r) | _ => rfl
 
 /-! ## 2. Unified `x64Gpr_op_spec` and `x64GprSpec` -/
 
@@ -889,6 +893,12 @@ private theorem x64Op_div_z {h : x64Mach.Host} {k : Nat} {z32 : Bool}
       fun _ hw' {_} _ => by
         cases hw'; exact opDiv_zero32_spec isSigned isRem hw hrd hargs ha hb hcond
 
+private theorem fallsTo_prefetch (s : MachineData) (xh : PrefetchLevel) (a : AddrExpr) :
+    Directive.FallsTo (ins (.prefetch xh a)) s (fun s' => s' = s) := by
+  intro _ _ _ _ _ hk
+  simp only [t_step_simp, Effects.All]
+  exact hk s rfl
+
 private theorem x64Gpr_op_z {h : x64Mach.Host} {k : Nat} (z32 : Bool)
     {sig rs : List Ty} {code : OpCode sig rs}
     {pas : Tup (PArg Reg64 RegMm CondCode) sig} {dsts : Tup (PDst Reg64 RegMm CondCode) rs}
@@ -1095,6 +1105,31 @@ private theorem x64Gpr_op_z {h : x64Mach.Host} {k : Nat} (z32 : Bool)
             hzrs hc ha (by dsimp only [OpCode.wp, toBits, ofBits, BitVec.cast] at hwp; exact hwp)
       | _ => no_opIns hc
     | _ => no_opIns hc
+  case prefetch hint =>
+    rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩; rcases dsts with ⟨⟩
+    dsimp only [x64OpIns] at hc
+    cases pa with
+    | vec _ => cases hc
+    | gpr rs =>
+      simp only [Option.some.injEq, Prod.mk.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
+      refine x64_fallsTo_of_wp fun {_} _ =>
+        Program.wp.mono (Directive.FallsTo.wp (fallsTo_prefetch s (x64PrefetchLevel hint)
+          (atReg rs))) ?_
+      rintro s' rfl
+      exact ⟨⟨⟨(), hwp, .nil, trivial⟩, rfl⟩, Machine.Frame.refl _ _ _ _ _⟩
+    | imm c =>
+      simp only [Option.some.injEq, Prod.mk.injEq] at hc; rcases hc with ⟨rfl, rfl⟩
+      refine x64_fallsTo_of_wp fun {_} _ => ?_
+      simp only [emitClean_cons, emitClean_nil]
+      refine Program.wp.cons (Directive.FallsTo.wp (fallsTo_moviD s .r11 c)) ?_
+      rintro s1 rfl
+      refine Program.wp.mono (Directive.FallsTo.wp (fallsTo_prefetch _ (x64PrefetchLevel hint)
+        (atReg .r11))) ?_
+      rintro s2 rfl
+      refine ⟨⟨⟨(), hwp, .nil, trivial⟩, rfl⟩,
+        x64_frame_of_eq (fun r hr => Reg64s.get64_set64_of_ne _ .r11 r _
+          (ne_of_not_mem_x64Scratch (by simpa [tupDstGprs] using hr)).2.symm)
+          rfl (updFlags_of_status_eq rfl _)⟩
 
 theorem x64Gpr_op_spec {h : x64Mach.Host} {k : Nat} {sig rs : List Ty} {code : OpCode sig rs}
     {pas : Tup (PArg Reg64 RegMm CondCode) sig} {dsts : Tup (PDst Reg64 RegMm CondCode) rs}
@@ -1132,9 +1167,9 @@ theorem x64Gpr_op_zero32 {h : x64Mach.Host} {k : Nat} {sig : List Ty}
         exact kont s' ⟨⟨rv, hp, hzv rfl rfl⟩, hm⟩
           (by simpa [tupDstGprs, tupFlatMap, PDst.gprs] using hfr)
 
-private theorem aluMem_kind_eval {w : Width} {k : AluBinKind}
-    {code : OpCode [.bits w.bits, .bits w.bits] [.bits w.bits]} {memRhs : Bool}
-    {va vb : BitVec w.bits} {P : Tup Val [.bits w.bits] → Prop}
+private theorem aluMem_kind_eval {n : Nat} {k : AluBinKind}
+    {code : OpCode [.bits n, .bits n] [.bits n]} {memRhs : Bool}
+    {va vb : BitVec n} {P : Tup Val [.bits n] → Prop}
     (hk : x64AluMemKind? code = some k) (hcm : (memRhs || k.isComm) = true)
     (hwp : code.wp (if memRhs then (vb, va, ()) else (va, vb, ())) P) :
     P (k.eval vb va, ()) := by
@@ -1566,11 +1601,11 @@ theorem x64Gpr_rmwMem_spec {h : x64Mach.Host} {k n : Nat}
   | none => rw [hk?] at hc; cases hc
   | some kd =>
     rw [hk?] at hc; dsimp only at hc
-    refine withWidth_elim hc fun w hn hw => ?_
-    subst hn
     have hp_match : P (rmwKindEval kd va vb, ()) := by
       cases code
       all_goals first | exact none_ne_some (rfl : x64RmwKind? _ = none) hk? | (cases hk?; exact hwp)
+    refine withWidth_elim hc fun w hn hw => ?_
+    subst hn
     have ha : ∀ r ∈ a.regs, r ∉ x64Scratch := fun r hr => hregs r (List.mem_append_left _ hr)
     have runRmwTail (tail : List Directive) (cl : FlagMask) (want : BitVec w.bits)
         (hwant : P (want, ())) (hc_eq : emitClean ci = (addrToExpr a).1 ++ tail) (hcl : clob = cl)

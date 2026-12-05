@@ -941,6 +941,30 @@ namespace LeanQbe.T.Amd64.AsmV2
       ++ "fining_f3 W1   IMMUNE66() mode64"),
     "OPERANDS  : REG0=GPR64_R():rw:q  MEM0:r:q",
     "}"
+  ]),
+  ("PREFETCHT0", [
+    "{",
+    "ICLASS    : PREFETCHT0",
+    "CPL       : 3",
+    "CATEGORY  : PREFETCH",
+    "ATTRIBUTES: PREFETCH",
+    "EXTENSION : SSE",
+    "ISA_SET   : SSE_PREFETCH",
+    "PATTERN   : 0x0F 0x18 MOD[mm] MOD!=3 REG[0b001] RM[nnn] MODRM()",
+    "OPERANDS  : MEM0:r:mprefetch",
+    "}"
+  ]),
+  ("PREFETCHT1", [
+    "{",
+    "ICLASS    : PREFETCHT1",
+    "CPL       : 3",
+    "CATEGORY  : PREFETCH",
+    "ATTRIBUTES: PREFETCH",
+    "EXTENSION : SSE",
+    "ISA_SET   : SSE_PREFETCH",
+    "PATTERN   : 0x0F 0x18 MOD[mm] MOD!=3 REG[0b010] RM[nnn] MODRM()",
+    "OPERANDS  : MEM0:r:mprefetch",
+    "}"
   ])
 ]
 

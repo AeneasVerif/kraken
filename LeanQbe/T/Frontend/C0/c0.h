@@ -218,4 +218,12 @@ static inline u64 c0_f64_to_u64_sat(f64 d) {
   return (u64)d;
 }
 
+static inline void c0_prefetch0(const void *p) {
+  (void)p;
+}
+
+static inline void c0_prefetch1(const void *p) {
+  (void)p;
+}
+
 #endif /* LEANQBE_T_FRONTEND_C0_H */

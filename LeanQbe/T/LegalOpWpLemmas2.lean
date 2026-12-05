@@ -1227,7 +1227,7 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
   | bitcast _ _ _ | shufd _ _ | shufb _ | alignr _ _ | blendw _ _ | sha256rnds2
   | sha256msg1 | sha256msg2 | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _
   | fneg _ | fabs _ | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | uitofp _ _
-  | sitofp _ _ | fcvt _ _ => exact absurd (by rfl) hpart
+  | sitofp _ _ | fcvt _ _ | prefetch _ => exact absurd (by rfl) hpart
 
 end LegalWp
 

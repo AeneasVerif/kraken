@@ -345,7 +345,8 @@ private theorem opCode_wp_of_det_eval? :
   | _, _, .fshl _, (_, _, _, ()), _, _, _, h, hp | _, _, .fshr _, (_, _, _, ()), _, _, _, h, hp
   | _, _, .select _, (_, _, _, ()), _, _, _, h, hp | _, _, .addc _, (_, _, _, ()), _, _, _, h, hp
   | _, _, .subb _, (_, _, _, ()), _, _, _, h, hp
-  | _, _, .sha256rnds2, (_, _, _, ()), _, _, _, h, hp => by
+  | _, _, .sha256rnds2, (_, _, _, ()), _, _, _, h, hp
+  | _, _, .prefetch _, (_, ()), _, _, _, h, hp => by
     dsimp only [OpCode.eval?] at h; cases h; exact hp
   | _, _, .blend _ _ rfl, (_, _, _, ()), _, _, _, h, hp => by
     dsimp only [OpCode.eval?] at h; cases h; exact hp

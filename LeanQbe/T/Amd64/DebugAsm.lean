@@ -90,6 +90,7 @@ private def scrubOp {w : Width} (fn : Sym) (nonLocal : HashSet Sym) :
   | .shrx r rm r2 => .shrx r (sr rm) r2 | .sarx r rm r2 => .sarx r (sr rm) r2
   | .rorx r rm ce => .rorx r (sr rm) (kc ce) | .jcc cc l => .jcc cc (scrubSym fn nonLocal l)
   | .jmp rrm => .jmp (scrubRelRM fn nonLocal rrm) | .call rrm => .call (scrubRelRM fn nonLocal rrm)
+  | .prefetch h a => .prefetch h (scrubAddr fn nonLocal a)
   | op => op
 
 private def scrubAvx {w : AvxWidth} (fn : Sym) (nonLocal : HashSet Sym) :

@@ -236,7 +236,10 @@ private theorem descExpectedMemWidth_std {d : XedFormDesc}
     (hic : d.key.iclass ∉ ["LEA", "ADCX", "ADOX", "SHLX", "SARX", "SHRX", "RORX", "MULX",
       "MOVSXD", "MOVSX", "MOVZX"]) :
     descExpectedMemWidth d = match d.key.opcodes with
-      | [0x0F, b] => if 0x90 ≤ b.toNat && b.toNat ≤ 0x9F then "b" else "v"
+      | [0x0F, b] =>
+        if b == 0x18 && d.key.regFixed?.isSome then "mprefetch"
+        else if 0x90 ≤ b.toNat && b.toNat ≤ 0x9F then "b"
+        else "v"
       | [0x80] | [0xF6] | [0xFE] | [0xD0] | [0xD2] | [0xC0] | [0xC6]
       | [0x88] | [0x8A] | [0x84] => "b"
       | [b] =>
@@ -275,9 +278,10 @@ private theorem doubleShiftDesc_memWidth {ic : String} {opCl opImm : UInt8}
   rw [descExpectedMemWidth_std hic]
   cases isCl
   · simp only [doubleShiftDesc, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
-      decide_eq_true_eq]
+      decide_eq_true_eq, Option.isSome_none, and_false]
     rw [ite_eq_right hopImm]
-  · simp only [doubleShiftDesc, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq]
+  · simp only [doubleShiftDesc, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true,
+      decide_eq_true_eq, Option.isSome_none, and_false]
     rw [ite_eq_right hopCl]
 
 private theorem bmi2Desc_memWidth {ic : String} {pp : Nat} {w64 isMem : Bool}
@@ -293,7 +297,8 @@ private theorem bitcntDesc_memWidth {ic : String} {op2 : UInt8} (isMem : Bool)
     (hop2 : ¬(0x90 ≤ op2.toNat ∧ op2.toNat ≤ 0x9F)) :
     descExpectedMemWidth (bitcntDesc ic op2 isMem) = "v" := by
   rw [descExpectedMemWidth_std hic]
-  simp only [bitcntDesc, Bool.and_eq_true, decide_eq_true_eq]
+  simp only [bitcntDesc, Bool.and_eq_true, decide_eq_true_eq, Option.isSome_none,
+    Bool.false_eq_true, and_false, ↓reduceIte]
   rw [ite_eq_right hop2]
 
 private theorem adxDesc_memWidth (isO w64 isMem : Bool) :

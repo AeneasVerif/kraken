@@ -40,7 +40,7 @@ FP/SIMD regs `d8–d15` and `FPCR`/system instructions by construction. -/
   | .RORV d .. | .CSEL d .. | .CSINC d .. | .CSINV d .. | .CSNEG d .. => regZrClean d
   | .STUR .. | .STURB .. | .STURH .. | .CCMP_reg .. | .CCMP_imm .. | .CCMN_reg .. | .CCMN_imm ..
   | .B .. | .B_cond .. | .BL .. | .BLR .. | .BR .. | .RET .. | .CBZ .. | .CBNZ .. | .TBZ ..
-  | .TBNZ .. | .NOP => true
+  | .TBNZ .. | .NOP | .PRFM .. => true
 
 /-- Rejects raw `.byteArray` / `.word` directives (which could encode `d8–d15` / `FPCR` /
 unmodeled system ops) and checks every instruction constructor via `opClean`. -/

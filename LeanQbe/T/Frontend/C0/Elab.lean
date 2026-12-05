@@ -637,6 +637,12 @@ meta def opCodeToExpr {sig rs : List Ty} : OpCode sig rs → Except String Lean.
   | .fptosi f n => pure <| mkApp2 (Lean.mkConst ``LeanQbe.T.OpCode.fptosi) (fmtConst f) (mkNatLit n)
   | .uitofp n f => pure <| mkApp2 (Lean.mkConst ``LeanQbe.T.OpCode.uitofp) (mkNatLit n) (fmtConst f)
   | .sitofp n f => pure <| mkApp2 (Lean.mkConst ``LeanQbe.T.OpCode.sitofp) (mkNatLit n) (fmtConst f)
+  | .prefetch .t0 =>
+    pure <| mkApp (Lean.mkConst ``LeanQbe.T.OpCode.prefetch)
+      (Lean.mkConst ``LeanQbe.T.PrefetchHint.t0)
+  | .prefetch .t1 =>
+    pure <| mkApp (Lean.mkConst ``LeanQbe.T.OpCode.prefetch)
+      (Lean.mkConst ``LeanQbe.T.PrefetchHint.t1)
   | _ => throw "unsupported OpCode in C0 elaborator"
 
 meta structure ElabCtx : Type where

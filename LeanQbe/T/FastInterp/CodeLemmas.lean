@@ -287,7 +287,7 @@ private theorem emitOp_length_aux (depth : Nat) :
   | _, ⟨.cls _, _⟩ | _, ⟨.rbit _, _⟩
   | _, ⟨.sha256rnds2, _⟩ | _, ⟨.sha256msg1, _⟩ | _, ⟨.sha256msg2, _⟩
   | _, ⟨.fptoui _ _, _⟩ | _, ⟨.fptosi _ _, _⟩
-  | _, ⟨.uitofp _ _, _⟩ | _, ⟨.sitofp _ _, _⟩ | _, ⟨.fcvt _ _, _⟩ =>
+  | _, ⟨.uitofp _ _, _⟩ | _, ⟨.sitofp _ _, _⟩ | _, ⟨.fcvt _ _, _⟩ | _, ⟨.prefetch _, _⟩ =>
     ⟨rfl, Nat.zero_lt_succ _⟩
 
 theorem emitOp_length (depth : Nat) {ts : List Ty} (op : Op K ts) :

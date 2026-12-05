@@ -334,6 +334,7 @@ def ppOpCode : {sig rs : List Ty} → OpCode sig rs → Tup SV rs → Tup (Arg S
   | _, _, .sitofp n f, (v, _), (a, _) => s!"  {v} = ::tqbe::op_sitofp<{n}, ::tqbe::Fmt::{ppFmt f}>({ppArg a});\n"
   | _, _, .fcvt src dst, (v, _), (a, _) =>
     s!"  {v} = ::tqbe::op_fcvt<::tqbe::Fmt::{ppFmt src}, ::tqbe::Fmt::{ppFmt dst}>({ppArg a});\n"
+  | _, _, .prefetch _, _, (a, _) => s!"  (void)({ppArg a});\n"
 
 /-- Render a call statement binding result tuple `outs`. -/
 def ppAssignCall : {bs : List Ty} → Tup SV bs → String → List String → String

@@ -222,6 +222,11 @@ private def decodeOpCode (e : Lean.Expr) : Option AnyOpCode :=
     some ⟨[v4i32, v4i32, v4i32], [v4i32], .sha256rnds2⟩
   | .const ``LeanQbe.T.OpCode.sha256msg1 [], 0 => some ⟨[v4i32, v4i32], [v4i32], .sha256msg1⟩
   | .const ``LeanQbe.T.OpCode.sha256msg2 [], 0 => some ⟨[v4i32, v4i32], [v4i32], .sha256msg2⟩
+  | .const ``LeanQbe.T.OpCode.prefetch [], 1 =>
+    match args[0]!.consumeMData with
+    | .const ``LeanQbe.T.PrefetchHint.t0 [] => some ⟨[i64], [], .prefetch .t0⟩
+    | .const ``LeanQbe.T.PrefetchHint.t1 [] => some ⟨[i64], [], .prefetch .t1⟩
+    | _ => none
   | .const nm [], 1 =>
     (decodeTy args[0]! >>= fun t => (tyOpTable.lookup nm).map (· t)) <|>
     (decodeNat args[0]! >>= fun n => (natOpTable.lookup nm).map (· n))

@@ -168,6 +168,8 @@ def opCodeTag {sig rs : List Ty} : OpCode sig rs → Nat
   | .uitofp _ _ => 62
   | .sitofp _ _ => 63
   | .fcvt _ _ => 64
+  | .prefetch .t0 => 65
+  | .prefetch .t1 => 66
 
 /-- 16-bit prime-modulus hash of `(code, args)` for `Trie` indexing (`< 2^16`). -/
 def gvnHash {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (Arg K) sig) : Nat :=
@@ -223,14 +225,20 @@ mutual
 def gvn {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (next : Nat) (tbl : GvnTbl V) : Expr (GVal V) L rs → Expr V L rs
   | .let_ (ts := ts) op k =>
-    let kArgs := tupGKey op.args
-    match tbl.find op.sig ts op.code kArgs with
-    | some cached => gvn next tbl (k cached)
-    | none =>
+    if op.code.isEffectful then
       let op' : Op V ts := ⟨op.code, tupGOut op.args⟩
       .let_ op' fun xs =>
         let gs := freshGVals ts xs next
-        gvn (next + ts.length) (tbl.insert op.sig ts op.code kArgs gs) (k gs)
+        gvn (next + ts.length) tbl (k gs)
+    else
+      let kArgs := tupGKey op.args
+      match tbl.find op.sig ts op.code kArgs with
+      | some cached => gvn next tbl (k cached)
+      | none =>
+        let op' : Op V ts := ⟨op.code, tupGOut op.args⟩
+        .let_ op' fun xs =>
+          let gs := freshGVals ts xs next
+          gvn (next + ts.length) (tbl.insert op.sig ts op.code kArgs gs) (k gs)
   | .load t a k =>
     .load t a.gout fun v => gvn (next + 1) tbl (k (v, next))
   | .store v a k =>

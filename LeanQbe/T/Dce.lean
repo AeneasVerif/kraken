@@ -54,7 +54,7 @@ def liveVarsWith (dropLets dropLoads : Bool) {rs : List Ty} (b : Nat) :
     Expr K KL0 rs → Trie Unit × KeepTree
   | .let_ (ts := ts) op k =>
     let (s, kt) := liveVarsWith dropLets dropLoads (b + ts.length) (k (Tup.levels ts b))
-    if !dropLets || anyLive b ts.length s then
+    if !dropLets || op.code.isEffectful || anyLive b ts.length s then
       (addArgKeys op.args s, .letNode true kt)
     else
       (s, .letNode false kt)

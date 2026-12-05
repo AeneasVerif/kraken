@@ -217,6 +217,7 @@ macro "t_wp_unfold_with" "[" extra:Lean.Parser.Tactic.simpLemma,* "]" : tactic =
     LeanQbe.T.wp_let_shufd_eq, LeanQbe.T.wp_let_shufb_eq, LeanQbe.T.wp_let_alignr_eq,
     LeanQbe.T.wp_let_blendw_eq, LeanQbe.T.wp_let_sha256rnds2_eq,
     LeanQbe.T.wp_let_sha256msg1_eq, LeanQbe.T.wp_let_sha256msg2_eq,
+    LeanQbe.T.wp_let_prefetch_eq,
     LeanQbe.T.wp_let_fneg_eq, LeanQbe.T.wp_let_fabs_eq, LeanQbe.T.wp_let_fcmp_eq,
     LeanQbe.T.wp_let_uitofp_eq, LeanQbe.T.wp_let_sitofp_eq,
     LeanQbe.T.wp_load, LeanQbe.T.wp_store, LeanQbe.T.wp_jnz, LeanQbe.T.wp_jump,

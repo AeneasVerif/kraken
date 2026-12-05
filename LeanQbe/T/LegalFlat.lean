@@ -90,6 +90,7 @@ extension, pair splitting, or elimination (`copy` / self-cast / `bswap i8` / boo
   | _, _, .sha256rnds2 | _, _, .sha256msg1 | _, _, .sha256msg2 => false
   | _, _, .fcvt f g =>
     isDirectScalarTy lt (.float f) && isDirectScalarTy lt (.float g)
+  | _, _, .prefetch _ => lt.widenWidth 64 == 64
 
 mutual
 /-- Structural `O(N)` check guaranteeing `Func.legal lt` acts as the identity on `tf`. -/

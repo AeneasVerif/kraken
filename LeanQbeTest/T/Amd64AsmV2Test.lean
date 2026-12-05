@@ -205,6 +205,11 @@ meta def allOpsTestProg : _root_.Program :=
   , ins .W64 (.imul none (.reg (r .r9  .W64)) (.regOrMem (.mem addrDisp8)))
   , ins .W32 (.bswap (r .rax .W32))
   , ins .W64 (.bswap (r .r15 .W64))
+  -- Non-faulting cache prefetches (PREFETCHT0 / PREFETCHT1)
+  , ins .W64 (.prefetch .t0 addrZero)
+  , ins .W64 (.prefetch .t0 addrDisp8)
+  , ins .W64 (.prefetch .t1 addrSib)
+  , ins .W64 (.prefetch .t1 addrDisp32)
   ] ++
   (allCondCodes.map fun cc => ins .W8 (.setcc cc (rm .rax .W8))) ++
   (allCondCodes.map fun cc => ins .W64 (.cmovcc cc (r .r8 .W64) (rm .r9 .W64))) ++

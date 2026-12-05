@@ -24,8 +24,28 @@ section LegalWp
   | _, _, .fmul _ | _, _, .fdiv _ | _, _, .ffma _ | _, _, .fsqrt _
   | _, _, .fneg _ | _, _, .fabs _ | _, _, .fcmp _ _ _ _
   | _, _, .fptoui _ _ | _, _, .fptosi _ _ | _, _, .uitofp _ _
-  | _, _, .sitofp _ _ | _, _, .fcvt _ _ => true
+  | _, _, .sitofp _ _ | _, _, .fcvt _ _ | _, _, .prefetch _ => true
   | _, _, _ => false
+
+private theorem legalOp_prefetch_wp (target : LegalTarget)
+    {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {G : Ctx Val (LVar target Val)} (h : PrefetchHint)
+    {args₁ : Tup (Arg Val) [i64]} {args₂ : Tup (Arg (LVar target Val)) [i64]}
+    (hargs : TRel (ArgRel G) args₁ args₂)
+    {P : Tup Val [] → Prop}
+    {k : Tup (LVar target Val) [] → Expr Val Cont rs} {m : Mem 64}
+    (hw : (Op.mk (.prefetch h) args₁).wp P)
+    (hk : ∀ (r : Tup Val []) (lr : Tup (LVar target Val) []),
+      TRel (fun t x lv => valsTup lv = encodeVal target t x) r lr →
+      P r → wp Γ Q X (k lr) m) :
+    wp Γ Q X (legalOp target (Op.mk (.prefetch h) args₂) k) m := by
+  rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, _, hargs⟩; cases hargs
+  dsimp only [Op.wp, vals, OpCode.wp] at hw
+  dsimp only [legalOp, legalOpPrefetch]
+  split
+  · rw [wp_let]; dsimp only [Op.wp, vals, OpCode.wp]
+    exact hk () () TRel.nil hw
+  · exact hk () () TRel.nil hw
 
 theorem legalOp_wp_part2 (target : LegalTarget) (hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -40,8 +60,7 @@ theorem legalOp_wp_part2 (target : LegalTarget) (hv : target.valid = true)
       TRel (fun t x lv => valsTup lv = encodeVal target t x) r lr →
       P r → wp Γ Q X (k lr) m) :
     wp Γ Q X (legalOp target op₂ k) m := by
-  rcases hop with ⟨code, hargs⟩
-  dsimp only at hsupp hw hpart
+  rcases hop with ⟨code, hargs⟩; dsimp only at hsupp hw hpart
   cases code with
   | udiv n =>
     rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
@@ -914,7 +933,7 @@ theorem legalOp_wp_part2 (target : LegalTarget) (hv : target.valid = true)
       | notANumber => simp only [huf] at hcf; exact fun r hr => hpq r (hcf r hr)
       | _ => simp only [huf] at hcf; exact hpq _ hcf
     exact hmono fmt g a₁.val (fun r hr => hk _ _ (TRel.cons (by rfl) TRel.nil) hr) hw
-
+  | prefetch h => exact legalOp_prefetch_wp target h hargs hw hk
   | copy _ | add _ | sub _ | mul _ | neg _ | and _ | or _ | xor _ | not _
   | ternlog _ _ | shl _ | lshr _ | ashr _ | rotl _ | rotr _ | fshl _ | fshr _
   | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | cmp _ _ _ _ | select _

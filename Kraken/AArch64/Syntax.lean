@@ -351,6 +351,10 @@ attribute [coe] ExtOrImmReg.imm
 
 instance {w} : Coe (RegOrZr w) (ShiftRegExpr w) where coe := fun r => { reg := r, amount := 0, shift := .LSL }
 
+/-- Prefetch operation hint for AArch64 `PRFM`. -/
+inductive PrefetchOp | pldl1keep | pldl2keep
+  deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr, Inhabited
+
 inductive Operation : RegWidth → Type
   -- Loads and Stores.
   | LDR {w} (dst : RegOrZr w) (src : AddrOrLit) : Operation w
@@ -472,6 +476,8 @@ inductive Operation : RegWidth → Type
   --
   -- Misc.
   | NOP {w} : Operation w
+  -- Non-faulting cache prefetch (`prfm pldl1keep/pldl2keep, [addr]`).
+  | PRFM (prfop : PrefetchOp) (addr : AddrExpr) : Operation .W64
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 structure Instr where

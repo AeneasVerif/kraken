@@ -135,6 +135,7 @@ theorem OpCode.wp_mono : {as rs : List Ty} → (c : OpCode as rs) → (args : Tu
   | _, _, .sha256rnds2, (_, _, _, ()), _, _, h, hp => h _ hp
   | _, _, .sha256msg1, (_, _, ()), _, _, h, hp => h _ hp
   | _, _, .sha256msg2, (_, _, ()), _, _, h, hp => h _ hp
+  | _, _, .prefetch _, (_, ()), _, _, h, hp => h _ hp
   | _, _, .fadd t, (a, b, ()), _, _, h, hp =>
       cond_false_mono (liftFloatRel2_mono _ t a b _ _ fun _ => h _) hp
   | _, _, .fsub t, (a, b, ()), _, _, h, hp =>
@@ -419,6 +420,10 @@ theorem isFloatNaN_packedNaN (f : Fmt) :
     (post : Tup Val [v4i32] → Prop) :
     OpCode.wp .sha256msg2 args post =
       post (ofBits v4i32 (Sha256.msg2 (toBits v4i32 args.1) (toBits v4i32 args.2.1)), ()) := rfl
+
+@[simp] theorem OpCode.wp_prefetch (h : PrefetchHint) (args : Tup Val [i64])
+    (post : Tup Val [] → Prop) :
+    OpCode.wp (.prefetch h) args post = post () := rfl
 
 @[simp] theorem OpCode.wp_fadd (t : Ty) (args : Tup Val [t, t]) (post : Tup Val [t] → Prop) :
     OpCode.wp (.fadd t) args post =
@@ -1007,6 +1012,7 @@ theorem OpCode.wp_exists : {sig rs : List Ty} → (c : OpCode sig rs) → (args 
   | _, _, .mkpair _ _, (_, _, ()), _, hw | _, _, .unpair _ _, (_, ()), _, hw
   | _, _, .bitcast _ _ _, (_, ()), _, hw | _, _, .sha256rnds2, (_, _, _, ()), _, hw
   | _, _, .sha256msg1, (_, _, ()), _, hw | _, _, .sha256msg2, (_, _, ()), _, hw
-  | _, _, .uitofp _ _, (_, ()), _, hw | _, _, .sitofp _ _, (_, ()), _, hw => ⟨_, hw⟩
+  | _, _, .uitofp _ _, (_, ()), _, hw | _, _, .sitofp _ _, (_, ()), _, hw
+  | _, _, .prefetch _, (_, ()), _, hw => ⟨_, hw⟩
 
 end LeanQbe.T

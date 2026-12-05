@@ -161,6 +161,23 @@ private theorem ctrlIndDesc_memWidth (isCall isMem : Bool) :
     descExpectedMemWidth (ctrlIndDesc isCall isMem) = "v" := by
   cases isCall <;> cases isMem <;> decide
 
+@[expose] def prefetchDesc (hint : PrefetchLevel) : XedFormDesc :=
+  ⟨⟨match hint with | .t0 => "PREFETCHT0" | .t1 => "PREFETCHT1",
+      false, [0x0F, 0x18], none, some false,
+      some (match hint with | .t0 => 1 | .t1 => 2), none, false, none, 0, .none⟩,
+    1, false, false, false, [.mem]⟩
+
+theorem hasFormSpec_prefetch (hint : PrefetchLevel) :
+    hasFormSpec (prefetchDesc hint) = true := by
+  apply hasFormSpec_of_chunks [ruleChunk17]
+  · intro c hc; simp only [List.mem_singleton] at hc; subst hc
+    simp [ruleChunksList]
+  · cases hint <;> decide
+
+private theorem prefetchDesc_memWidth (hint : PrefetchLevel) :
+    descExpectedMemWidth (prefetchDesc hint) = "mprefetch" := by
+  cases hint <;> decide
+
 /-! ## 2. `BSWAP`, `RORX`, and `MULX` Soundness -/
 
 theorem encodeBswapOp_sound {w : Width} {d : Reg w} {p : EncPacket} (tail : List UInt8)
@@ -660,6 +677,154 @@ theorem encodeCtrlMemInd_sound (isCall : Bool) {a : AddrExpr}
     exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1,
       o0, m, hopsEq, hm, hxm, hmw, he3⟩
 
+theorem prefetch_body_len_eq (hint : PrefetchLevel) (a : AddrExpr)
+    (rr1 rr2 : Nat → ConstExpr → Except String (BitVec 32)) (p1 p2 : EncPacket) :
+    (do
+      let ma ← resolveMemAddr rr1 0 a
+      let (x, b) := addrRexXB ma
+      @Except.ok String EncPacket
+        { iclass := match hint with | .t0 => "PREFETCHT0" | .t1 => "PREFETCHT1",
+          spine := .legacy false false (mkRex? false false x b false),
+          opcodes := [0x0F, 0x18],
+          modrm? := some (match hint with | .t0 => 1#3 | .t1 => 2#3, .mem ma) }) = .ok p1 →
+    (do
+      let ma ← resolveMemAddr rr2 0 a
+      let (x, b) := addrRexXB ma
+      @Except.ok String EncPacket
+        { iclass := match hint with | .t0 => "PREFETCHT0" | .t1 => "PREFETCHT1",
+          spine := .legacy false false (mkRex? false false x b false),
+          opcodes := [0x0F, 0x18],
+          modrm? := some (match hint with | .t0 => 1#3 | .t1 => 2#3, .mem ma) }) = .ok p2 →
+    (encodePacket p1).length = (encodePacket p2).length := by
+  intro h1 h2
+  dsimp only [bind, Except.bind] at h1 h2
+  cases ha1 : resolveMemAddr rr1 0 a with
+  | error _ => rw [ha1] at h1; cases h1
+  | ok ma1 =>
+    cases ha2 : resolveMemAddr rr2 0 a with
+    | error _ => rw [ha2] at h2; cases h2
+    | ok ma2 =>
+      rw [ha1] at h1; rw [ha2] at h2; simp only [Except.ok.injEq] at h1 h2
+      subst h1; subst h2
+      have ha := resolveMemAddr_shape_eq ha1 ha2
+      have hsp : (encodeSpine (.legacy false false
+          (mkRex? false false (addrRexXB ma1).1 (addrRexXB ma1).2 false))).length =
+          (encodeSpine (.legacy false false
+            (mkRex? false false (addrRexXB ma2).1 (addrRexXB ma2).2 false))).length := by
+        rw [ha.1]
+      exact encodePacket_shape_len_eq hsp rfl rfl (ha.2.2 _) rfl
+
+private def prefetchReg3 : PrefetchLevel → BitVec 3
+  | .t0 => 1#3
+  | .t1 => 2#3
+
+private theorem encodePrefetch_ok_core (hint : PrefetchLevel) {a : AddrExpr} {ma : MemAddr}
+    {resRip : Nat → ConstExpr → Except String (BitVec 32)}
+    {pc : Int64} {labels : Kraken.Label → Int64} (tail : List UInt8)
+    (pkt : EncPacket)
+    (hpkt : pkt =
+      { iclass := (prefetchDesc hint).key.iclass,
+        spine := .legacy false false (mkRex? false false (addrRexXB ma).1 (addrRexXB ma).2 false),
+        opcodes := [0x0F, 0x18],
+        modrm? := some (prefetchReg3 hint, .mem ma) })
+    (ha : resolveMemAddr (fun _ disp => resRip (encodePacket pkt).length disp) 0 a = .ok ma)
+    (hrip : RipResInv resRip pc (encodePacket pkt).length labels) :
+    ∃ x, XedDecodes (ByteArray.mk (encodePacket pkt ++ tail).toArray) x ∧
+      x.len = (encodePacket pkt).length ∧
+      x.iclass = (prefetchDesc hint).key.iclass ∧
+      x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
+      x.env.get "LOCK" = 0 ∧ x.env.get "REP" = 0 ∧ x.env.get "OSZ" = 0 ∧
+      ∃ o0 m, x.ops.filter (fun o => o.vis != "SUPP") = [o0] ∧
+        o0.mem? = some m ∧ o0.width = "mprefetch" ∧
+        xedMemMatches a m pc (encodePacket pkt).length labels := by
+  subst hpkt
+  have hva := validMemAddr_of_resolveMemAddr ha
+  let d := prefetchDesc hint
+  let pkt0 : EncPacket :=
+    { iclass := (prefetchDesc hint).key.iclass,
+      spine := .legacy false false (mkRex? false false (addrRexXB ma).1 (addrRexXB ma).2 false),
+      opcodes := [0x0F, 0x18],
+      modrm? := some (prefetchReg3 hint, .mem ma) }
+  have hlen : 1 ≤ (encodePacket pkt0).length ∧ (encodePacket pkt0).length ≤ 15 :=
+    encodePacket_len_bounds (by simp [pkt0])
+      (by
+        have h1 := encodeSpine_legacy_length_le_2 (h66 := false) (hF3 := false)
+          (rex? := mkRex? false false (addrRexXB ma).1 (addrRexXB ma).2 false) (by decide)
+        simp only [pkt0, List.length_cons, List.length_nil, Option.isSome_none,
+          Bool.false_eq_true, ↓reduceIte] at h1 ⊢
+        omega)
+      (by simp [pkt0, encodeImm])
+      (fun _ => by
+        have h1 := encodeSpine_legacy_length_le_2 (h66 := false) (hF3 := false)
+          (rex? := mkRex? false false (addrRexXB ma).1 (addrRexXB ma).2 false) (by decide)
+        simp only [pkt0, encodeImm, List.length_cons, List.length_nil,
+          Option.isSome_none, Bool.false_eq_true, ↓reduceIte] at h1 ⊢
+        omega)
+  have hval : validPacket pkt0 = true :=
+    validPacket_legacy_std ⟨_, _, _, rfl⟩
+      (fun b0 br h0 => by
+        simp only [pkt0, List.cons.injEq] at h0; rcases h0 with ⟨rfl, rfl⟩
+        exact ⟨by decide, fun _ => by simp⟩)
+      (fun h0 => by simp [pkt0] at h0) (fun _ _ _ hs => by simp [pkt0] at hs)
+      (fun g rm0 hm => by
+        simp only [pkt0, Option.some.injEq, Prod.mk.injEq] at hm
+        rw [← hm.2]; exact hva) hlen
+  have hmat : PacketMatchesDesc pkt0 false false d = true := by
+    apply packetMatchesDesc_legacy rfl rfl rfl rfl rfl rfl rfl rfl
+      (by simp [d, prefetchDesc]; exact option_elim_const_true _)
+      (Or.inr ⟨rfl, by cases hint <;> decide, by cases hint <;> decide⟩) rfl rfl
+      (by cases hint <;> simp [pkt0, d, prefetchDesc, prefetchReg3]) rfl
+  obtain ⟨form, env₂, hxd, hfin, hroles, hfw⟩ :=
+    encodePacket_decodes_of_desc_w tail (hasFormSpec_prefetch hint) hval hmat
+      (fun hc => by cases hc)
+  have hroles1 : collectOpRoles form.operands = some [.mem] := by
+    simpa [d, prefetchDesc] using hroles
+  obtain ⟨o0, hopsEq, ho0⟩ := nonSuppOps_1 hroles1
+  have hrex := rexr_of_legacy_mkRex hfin (by rfl : pkt0.spine = _)
+  obtain ⟨m, hm, hxm⟩ := roleOp_mem_matches hfin rfl ha ⟨hrex.2.1, hrex.2.2⟩
+    (fun c d32 _ _ hr => hrip c d32 hr) ho0
+  have hpre := prefix_fields_of_final hfin; have hoszRep := hpre.2.2.2.1 _ _ _ rfl
+  have hmw : o0.width = "mprefetch" :=
+    (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hm).trans (prefetchDesc_memWidth hint)
+  exact ⟨_, hxd, rfl, rfl, hpre.1, hpre.2.1, hpre.2.2.1, hoszRep.2, hoszRep.1,
+    o0, m, hopsEq, hm, hmw, hxm⟩
+
+theorem encodePrefetch_sound (hint : PrefetchLevel) {a : AddrExpr}
+    {resRip : Nat → ConstExpr → Except String (BitVec 32)} {p : EncPacket}
+    {pc : Int64} {labels : Kraken.Label → Int64} (tail : List UInt8)
+    (h : withRipEst (fun rr => do
+      let ma ← resolveMemAddr rr 0 a
+      let (x, b) := addrRexXB ma
+      @Except.ok String EncPacket
+        { iclass := match hint with | .t0 => "PREFETCHT0" | .t1 => "PREFETCHT1",
+          spine := .legacy false false (mkRex? false false x b false),
+          opcodes := [0x0F, 0x18],
+          modrm? := some (match hint with | .t0 => 1#3 | .t1 => 2#3, .mem ma) })
+        resRip = .ok p)
+    (hrip : RipResInv resRip pc (encodePacket p).length labels) :
+    ∃ x, XedDecodes (ByteArray.mk (encodePacket p ++ tail).toArray) x ∧
+      x.len = (encodePacket p).length ∧
+      x.iclass = (match hint with | .t0 => "PREFETCHT0" | .t1 => "PREFETCHT1") ∧
+      x.env.get "ASZ" = 0 ∧ x.env.get "SEG_OVD" = 0 ∧
+      x.env.get "LOCK" = 0 ∧ x.env.get "REP" = 0 ∧ x.env.get "OSZ" = 0 ∧
+      ∃ o0 m, x.ops.filter (fun o => o.vis != "SUPP") = [o0] ∧
+        o0.mem? = some m ∧ o0.width = "mprefetch" ∧
+        xedMemMatches a m pc (encodePacket p).length labels := by
+  obtain ⟨_, _, hk⟩ := withRipEst_spec h (prefetch_body_len_eq hint a)
+  dsimp only [bind, Except.bind] at hk
+  cases ha : resolveMemAddr (fun _ disp => resRip (encodePacket p).length disp) 0 a with
+  | error _ => rw [ha] at hk; cases hk
+  | ok ma =>
+    rw [ha] at hk; simp only [Except.ok.injEq] at hk
+    have hpkt : p =
+      { iclass := (prefetchDesc hint).key.iclass,
+        spine := .legacy false false (mkRex? false false (addrRexXB ma).1 (addrRexXB ma).2 false),
+        opcodes := [0x0F, 0x18],
+        modrm? := some (prefetchReg3 hint, .mem ma) } := by
+      cases hint <;> exact hk.symm
+    have hcore := encodePrefetch_ok_core hint tail p hpkt ha hrip
+    cases hint <;> exact hcore
+
 theorem encodePushPop_sound (isPop : Bool) {r : Reg .W64} {p : EncPacket}
     (h : (do
       let rr ← resolveReg64 r
@@ -1065,6 +1230,18 @@ theorem encodeNonBranchPacket_sound
           obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz, he3, hops0⟩ :=
             encodeRet_sound tail
           exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, hic, hosz, he3, hops0⟩
+        · have hbad : (w != .W64) = true := by simp [bne, width_beq_false_of_ne hw64]
+          simp only [hbad, ↓reduceIte] at h; cases h
+      | prefetch hint a =>
+        unfold encodeNonBranchPacket at h
+        by_cases hw64 : w = .W64
+        · subst hw64
+          simp only at h
+          obtain ⟨x, hxd, hl, hic, hasz, hseg, hlock, hrep, hosz,
+              o0, m, hopsEq, hm, hmw, hxm⟩ :=
+            encodePrefetch_sound hint tail h hrip
+          exact ⟨x, hxd, hl, ⟨hasz, hseg, hlock, hrep⟩, rfl, by cases hint <;> exact hic, hosz,
+            o0, m, hopsEq, hm, hmw, hxm⟩
         · have hbad : (w != .W64) = true := by simp [bne, width_beq_false_of_ne hw64]
           simp only [hbad, ↓reduceIte] at h; cases h
       | jcc _ _ | movs _ | stos _ | rcl _ _ | rcr _ _ | cld | std | nop _ | nopalign _ _ =>

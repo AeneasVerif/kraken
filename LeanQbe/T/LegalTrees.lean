@@ -571,6 +571,16 @@ def legalShufb (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {
     (code : OpCode as rs) : Bool :=
   target.keepsPacked v4i32 && target.vecIntOpSupported code v4i32 false
 
+/-- Legalize a non-faulting `prefetch` op: emit directly when 64-bit is native, else drop. -/
+@[expose, reducible] def legalOpPrefetch (target : LegalTarget) {V : Ty → Type}
+    {L : List Ty → Type} {outRs : List Ty} (h : PrefetchHint)
+    (args : Tup (Arg (LVar target V)) [i64])
+    (k : Tup (LVar target V) [] → Expr V L outRs) : Expr V L outRs :=
+  let (a, ()) := args
+  if h64 : target.widenWidth 64 = 64 then
+    .let_ (Op.mk (.prefetch h) (castArgBits h64 (legalArg target a).1, ())) fun () => k ()
+  else k ()
+
 /-- Legalize a single `Op (LVar target V) rs'` into a continuation receiving `Tup (LVar target V)
   rs'`. -/
 @[expose] def legalOp (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {outRs : List Ty}
@@ -578,9 +588,7 @@ def legalShufb (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {
     (k : Tup (LVar target V) rs' → Expr V L outRs) : Expr V L outRs :=
   let ⟨code, args⟩ := op
   match code with
-  | .copy _ =>
-    let (a, ()) := args
-    k (legalArg target a, ())
+  | .copy _ => let (a, ()) := args; k (legalArg target a, ())
   | .add t =>
     let (a, b, ()) := args
     if t.hasFloat then .hlt
@@ -1262,5 +1270,6 @@ def legalShufb (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {
     let (a, ()) := args
     let (a', ()) := legalArg target a
     .let_ (op1 (.fcvt f g) a') fun (r, ()) => k ((.var r, ()), ())
+  | .prefetch h => legalOpPrefetch target h args k
 
 end LeanQbe.T

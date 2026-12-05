@@ -172,6 +172,12 @@ def memRegMatches (scale : Nat) (dec : ArmXmlDecoded) (a : AddrExpr) : Prop :=
     dec.vals.fget .option = memExtendTypeCode ext.type ∧
     memExtendSBitMatches scale (dec.vals.fget .sBit) ext.amount
 
+/-- 5-bit architectural `prfop` encoding in `PRFM`'s `Rt` field
+(`pldl1keep = 0`, `pldl2keep = 2`). -/
+def prefetchOpCode : PrefetchOp → Nat
+  | .pldl1keep => 0
+  | .pldl2keep => 2
+
 /-- Scalar memory instruction matcher dispatching `.imm` (`posOp`) vs `.reg` (`regOp`). -/
 def memScalarMatches (posOp regOp : ArmXmlOp) (w : RegWidth) (scale : Nat)
     (rtCode : Nat) (a : AddrExpr) (dec : ArmXmlDecoded) : Prop :=
@@ -411,6 +417,8 @@ def ArmMatchesKraken (dec : ArmXmlDecoded) (ins : Instr) (pc : Nat)
   | ⟨_, .UMULH rd rn rm⟩ =>
     dec.op = .umulh ∧ dec.width = .W64 ∧ dec.vals.fget .rd = regZrCode rd ∧
     dec.vals.fget .rn = regZrCode rn ∧ dec.vals.fget .rm = regZrCode rm
+  | ⟨_, .PRFM prfop a⟩ =>
+    memScalarMatches .prfmPos .prfmReg .W64 8 (prefetchOpCode prfop) a dec
   | _ => False
 
 end LeanQbe.T.Arm64.AsmV2

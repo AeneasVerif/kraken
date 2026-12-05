@@ -79,6 +79,36 @@ theorem legalOp_isLegal_cont2 (target : LegalTarget) {Γ : List (Ty × VarKind)}
       · exact hr₂
       · cases hm''
 
+private theorem legalOp_prefetch_isLegal (target : LegalTarget) {Δ : List (List Ty)}
+    {rs : List Ty} (hv : target.valid = true) {Γ : List (Ty × VarKind)}
+    {LG : Ctx K (LVar target K)} (hc : CLegal target Γ LG) (h : PrefetchHint)
+    {args₁ : Tup (Arg K) [i64]} {args₂ : Tup (Arg (LVar target K)) [i64]}
+    (hargs : TRel (ArgRel LG) args₁ args₂) (hsupp : target.supportsTy i64 = true) (nv₁ : Nat)
+    {k : Tup (LVar target K) [] → Expr K KL rs}
+    (hk : IsLegalCont target Γ Δ
+      (fun Γ' res =>
+      ∀ t v₂, (∃ v₁, ⟨t, v₁, v₂⟩ ∈ Tup.zip (Tup.levels [] nv₁) res) → ArgsNormal target Γ' v₂) k) :
+    (toTFlat (legalOp target (Op.mk (.prefetch h) args₂) k) Γ.length Δ.length).isLegal
+      target Γ Δ = true := by
+  have h64 := valid_mem64 hv
+  rcases args₂ with ⟨a, ⟨⟩⟩
+  have ha := (legalArg_isNormal hc hsupp (ArgRel_single hargs)).1
+  have hw64 : target.widenWidth 64 = 64 := widenWidth_mem hv h64
+  have ha64 : ArgNormal target Γ i64 (castArgBits hw64 (legalArg target a).1) := by
+    cases hw64; exact ha
+  simp only [legalOp, legalOpPrefetch, dif_pos hw64]
+  change (TFlat.let_ { sig := [i64], code := .prefetch h,
+      args := (idxArg Γ.length (castArgBits hw64 (legalArg target a).1), ()) }
+    (toTFlat (k ()) (Γ.length + [].length) Δ.length)).isLegal target Γ Δ = true
+  rw [TFlat.isLegal_let_of_normal target Γ Δ _ _ rfl]
+  have hchk : checkLegalArgs Γ (ts := [i64])
+      (idxArg Γ.length (castArgBits hw64 (legalArg target a).1), ()) = true :=
+    ArgsNormal.checkLegalArgs (target := target) (ts := [i64])
+      (xs := (castArgBits hw64 (legalArg target a).1, ())) ⟨ha64, trivial⟩
+  have hk' := hk Γ () (CtxExtends.refl Γ) (fun _ _ ⟨_, hm⟩ => by cases hm)
+  simpa [isUniformImmShift, LegalTarget.isLegalOp, h64, LegalTarget.isLegalSig,
+    hchk, pushNormal, pushTypes] using hk'
+
 theorem legalOp_isLegal_part2 (target : LegalTarget) {Δ : List (List Ty)} {rs : List Ty}
     (hv : target.valid = true) {Γ : List (Ty × VarKind)} {LG : Ctx K (LVar target K)}
     (hc : CLegal target Γ LG) {ts : List Ty} {op₁ : Op K ts} {op₂ : Op (LVar target K) ts}
@@ -93,8 +123,7 @@ theorem legalOp_isLegal_part2 (target : LegalTarget) {Δ : List (List Ty)} {rs :
   have hcont2 := @legalOp_isLegal_cont2 target Γ Δ rs nv₁
   have h64 := valid_mem64 hv
   rcases hop with @⟨_, _, code, args₁, args₂, hargs⟩
-  dsimp only [Op.code] at hpart
-  dsimp only [Op.code, LegalTarget.supportsOpCode] at hsupp
+  dsimp only [Op.code] at hpart; dsimp only [Op.code, LegalTarget.supportsOpCode] at hsupp
   cases code with
   | udiv n =>
     rcases args₂ with ⟨a, b, ⟨⟩⟩
@@ -847,7 +876,7 @@ theorem legalOp_isLegal_part2 (target : LegalTarget) {Δ : List (List Ty)} {rs :
       (by simp [LegalTarget.isLegalOp, hf, hg]) ha hlegG ?_
     exact hcont1 k hk _ (.var Γ.length, ()) (CtxExtends.cons _ _)
       ⟨ArgNormal.head target Γ hlegG, trivial⟩
-
+  | prefetch h => exact legalOp_prefetch_isLegal target hv hc h hargs hsupp nv₁ hk
   | copy _ | add _ | sub _ | mul _ | neg _ | and _ | or _ | xor _ | not _
   | ternlog _ _ | shl _ | lshr _ | ashr _ | rotl _ | rotr _ | fshl _ | fshr _
   | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | cmp _ _ _ _ | select _

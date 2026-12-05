@@ -412,6 +412,35 @@ private theorem legalBitcast_step (hc : CGood target G LG) (t u : Ty) (h : t.siz
 
 end Helpers
 
+private theorem legalOp_prefetch_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {outRs : List Ty}
+    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {LG : Ctx (LVar target V₁) (LVar target V₂)}
+    (hc : CGood target G LG) (h : PrefetchHint)
+    {args₁ : Tup (Arg (LVar target V₁)) [i64]} {args₂ : Tup (Arg (LVar target V₂)) [i64]}
+    (hargs : TRel (ArgRel LG) args₁ args₂)
+    {k₁ : Tup (LVar target V₁) [] → Expr V₁ L₁ outRs}
+    {k₂ : Tup (LVar target V₂) [] → Expr V₂ L₂ outRs}
+    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂,
+      TRel (fun _t x₁ x₂ => TRel (ArgRel G') x₁ x₂) y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂)) :
+    Wf G D (legalOp target (Op.mk (.prefetch h) args₁) k₁)
+      (legalOp target (Op.mk (.prefetch h) args₂) k₂) := by
+  rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
+  rcases hargs with _ | ⟨ha, _⟩; dsimp only [legalOp, legalOpPrefetch]
+  split
+  · next h64 =>
+    rcases ha1 : legalArg target a₁ with ⟨a₁', ⟨⟩⟩
+    rcases ha2 : legalArg target a₂ with ⟨a₂', ⟨⟩⟩
+    have hrel := legalArg_rel target hc ha
+    rw [ha1, ha2] at hrel
+    rcases hrel with _ | ⟨hra, _⟩
+    have hcast : ArgRel G i64 (castArgBits h64 a₁') (castArgBits h64 a₂') := by
+      clear ha1 ha2
+      dsimp only [castArgBits]
+      generalize target.widenWidth 64 = w at h64 a₁' a₂' hra
+      subst h64; exact hra
+    exact .let_ (.mk (.prefetch h) (TRel.cons hcast .nil)) fun _ _ =>
+      hk (fun _ hq => hq) () () .nil
+  · exact hk (fun _ hq => hq) () () .nil
+
 theorem legalOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {outRs rs' : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {LG : Ctx (LVar target V₁) (LVar target V₂)}
     (hc : CGood target G LG) {op₁ : Op (LVar target V₁) rs'} {op₂ : Op (LVar target V₂) rs'}
@@ -846,6 +875,7 @@ theorem legalOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {out
     rcases hargs with _ | ⟨ha, _⟩; dsimp only [legalOp]
     rcases ha1 : legalArg target a₁ with ⟨a₁', ⟨⟩⟩; rcases ha2 : legalArg target a₂ with ⟨a₂', ⟨⟩⟩
     exact let1FloatRet_wf target g (legalArg_cons_rel target hc ha rfl ha1 ha2) hk
+  | prefetch h => exact legalOp_prefetch_wf target hc h hargs hk
 
 theorem legalLoad_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} :
     ∀ (t : Ty) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {p₁ : Arg V₁ i64} {p₂ : Arg V₂ i64},

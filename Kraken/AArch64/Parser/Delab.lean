@@ -871,6 +871,14 @@ private def delabCondBranchOp (w? : Option RegWidth) : DelabM (TSyntax `aarch64_
   | Operation.NOP _ =>
     unless w? == some .W64 do failure
     `(aarch64_instr| nop)
+  | Operation.PRFM prfopExpr _ =>
+    unless w? == some .W64 do failure
+    let prf ← match_expr prfopExpr with
+      | PrefetchOp.pldl1keep => `(aarch64_prfop| pldl1keep)
+      | PrefetchOp.pldl2keep => `(aarch64_prfop| pldl2keep)
+      | _ => failure
+    let m ← withNaryArg 1 (delabScaledAddr (some 8))
+    `(aarch64_instr| prfm $prf:aarch64_prfop, $m:aarch64_mem)
   | _ => failure
 
 /-- Delaborate an `Operation w` inside `Instr.mk w op` into an `aarch64_instr`. -/

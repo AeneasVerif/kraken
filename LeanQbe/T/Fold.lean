@@ -344,6 +344,7 @@ For float NaN results, returns `canonNaN` as a valid refinement of `OpCode.wp`. 
     some (packFloat f (Float.Model.UnpackedFloat.ofInt f.format a.toInt), ())
   | _, _, .fcvt f g, (a, ()) =>
     some (evalConvertFloat f g a, ())
+  | _, _, .prefetch _, (_, ()) => some ()
 
 /-! ## Leaf-wise constants for algebraic identities and annihilators -/
 
@@ -534,6 +535,7 @@ abbrev SimpAct (sig rs : List Ty) := Tup (fun u => SimpElem u sig) rs
 /-- Decide whether `op` simplifies away completely into a `SimpAct`. -/
 @[expose]
 def Op.simpAct {V : Ty → Type} {rs : List Ty} (op : Op (FVal V) rs) : Option (SimpAct op.sig rs) :=
+  if op.code.isEffectful then none else
   let outArgs := tupMapArg (fun _ => Arg.fout) op.args
   match (tupImms? outArgs).bind op.code.eval? with
   | some res => some (simpImms res)

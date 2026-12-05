@@ -932,7 +932,7 @@ set_option maxHeartbeats 1000000
       jmp (target.evalBranchTarget p) s
     else
       next s
-  | .NOP => next s
+  | .NOP | .PRFM _ _ => next s
 
 @[kstep] def Instr.interp [Labels]
   (i : Instr) (s : MachineData) (p : Std.Rco Int64)

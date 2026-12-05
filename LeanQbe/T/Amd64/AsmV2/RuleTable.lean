@@ -345,7 +345,10 @@ structure PatScanState where
     | _ => "w"
   else
     match d.key.opcodes with
-    | [0x0F, b] => if 0x90 ≤ b.toNat && b.toNat ≤ 0x9F then "b" else "v"
+    | [0x0F, b] =>
+      if b == 0x18 && d.key.regFixed?.isSome then "mprefetch"
+      else if 0x90 ≤ b.toNat && b.toNat ≤ 0x9F then "b"
+      else "v"
     | [0x80] | [0xF6] | [0xFE] | [0xD0] | [0xD2] | [0xC0] | [0xC6]
     | [0x88] | [0x8A] | [0x84] => "b"
     | [b] =>

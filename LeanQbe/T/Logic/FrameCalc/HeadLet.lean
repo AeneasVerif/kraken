@@ -234,6 +234,10 @@ def stepLetHead (g : MVarId) (wpArgs : Array Lean.Expr) (op k : Lean.Expr) :
       let hk ← assignHead1 g (if isMk then ``head_wp_ofBool else ``head_wp_op1_ofBool)
         #[Γ, rs, Q, X, m, code.getArg! 0, a, va, k, mkRefl0 boolTy va]
       return some [hk]
+    | some ``LeanQbe.T.OpCode.prefetch, 1 =>
+      if isMk then
+        let hk ← assignHead1 g ``head_wp_prefetch #[Γ, rs, Q, X, m, code.getArg! 0, a, k]
+        return some [hk]
     | _, _ => pure ()
   -- Binary ops
   if (form == .op2 || isMk) && opArgs.size == 2 then

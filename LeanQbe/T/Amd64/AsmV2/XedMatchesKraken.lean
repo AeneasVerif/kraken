@@ -341,6 +341,11 @@ open Kraken
     | .ret =>
       w = .W64 ∧ x.iclass = "RET_NEAR" ∧
       x.env.get "OSZ" = 0 ∧ x.env.get "EOSZ" = 3 ∧ ops = []
+    | .prefetch hint a =>
+      w = .W64 ∧ x.iclass = (match hint with | .t0 => "PREFETCHT0" | .t1 => "PREFETCHT1") ∧
+      x.env.get "OSZ" = 0 ∧
+      ∃ o0 m, ops = [o0] ∧ o0.mem? = some m ∧ o0.width = "mprefetch" ∧
+        xedMemMatches a m pc sz labels
     | _ => False
   | _ => False
 

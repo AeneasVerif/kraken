@@ -104,6 +104,8 @@ public inductive OpPayloadKind where
   | .uitofp n f => (61, .natFp n f)
   | .sitofp n f => (62, .natFp n f)
   | .fcvt f g => (63, .fcvt f g)
+  | .prefetch .t0 => (64, .none)
+  | .prefetch .t1 => (65, .none)
 
 @[expose] public def tagPayloadKind : Nat → Option OpPayloadKind
   | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 10 | 11 | 12 | 13 | 14
@@ -118,7 +120,7 @@ public inductive OpPayloadKind where
   | 59 | 60 => some .fpNat
   | 61 | 62 => some .natFp
   | 63 => some .fcvt
-  | 47 | 48 | 49 => some .none
+  | 47 | 48 | 49 | 64 | 65 => some .none
   | _ => none
 
 @[expose] public def buildOpFromPayload : Nat → OpPayload → Option AnyOpCode
@@ -186,6 +188,8 @@ public inductive OpPayloadKind where
   | 61, .natFp n f => some ⟨[.bits n], [.float f], .uitofp n f⟩
   | 62, .natFp n f => some ⟨[.bits n], [.float f], .sitofp n f⟩
   | 63, .fcvt f g => some ⟨[.float f], [.float g], .fcvt f g⟩
+  | 64, .none => some ⟨[i64], [], .prefetch .t0⟩
+  | 65, .none => some ⟨[i64], [], .prefetch .t1⟩
   | _, _ => none
 
 @[expose] public def OpPayload.kind : OpPayload → OpPayloadKind
@@ -379,10 +383,13 @@ public def opCodeBytes {as rs : List Ty} (c : OpCode as rs) : List UInt8 :=
   emitOpPayload payload (w.emitRawByte tag)
 
 private theorem opTagAndPayload_bounds {as rs : List Ty} (c : OpCode as rs) :
-    (opTagAndPayload c).1 < 64 ∧
+    (opTagAndPayload c).1 < 66 ∧
     tagPayloadKind (opTagAndPayload c).1 = some (opTagAndPayload c).2.kind ∧
     buildOpFromPayload (opTagAndPayload c).1 (opTagAndPayload c).2 = some ⟨as, rs, c⟩ := by
   cases c with
+  | prefetch h =>
+    cases h <;> dsimp only [opTagAndPayload, OpPayload.kind, tagPayloadKind, buildOpFromPayload] <;>
+      exact ⟨by decide, rfl, rfl⟩
   | cmp o t m h =>
     cases h
     dsimp only [opTagAndPayload, OpPayload.kind, tagPayloadKind, buildOpFromPayload]

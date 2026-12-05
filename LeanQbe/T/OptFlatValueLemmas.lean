@@ -336,14 +336,21 @@ private theorem gvn_let_eq {V : Ty → Type} {L : List Ty → Type} {sig ts rs :
     (next : Nat) (tbl : GvnTbl V) (code : OpCode sig ts) (args : Tup (Arg (GVal V)) sig)
     (k : Tup (GVal V) ts → Expr (GVal V) L rs) :
     gvn next tbl (.let_ ⟨code, args⟩ k) =
-      match tbl.find sig ts code (tupGKey args) with
-      | some cached => gvn next tbl (k cached)
-      | none =>
+      if code.isEffectful then
         .let_ ⟨code, tupGOut args⟩ fun xs =>
           let gs := freshGVals ts xs next
-          gvn (next + ts.length) (tbl.insert sig ts code (tupGKey args) gs) (k gs) := by
+          gvn (next + ts.length) tbl (k gs)
+      else
+        match tbl.find sig ts code (tupGKey args) with
+        | some cached => gvn next tbl (k cached)
+        | none =>
+          .let_ ⟨code, tupGOut args⟩ fun xs =>
+            let gs := freshGVals ts xs next
+            gvn (next + ts.length) (tbl.insert sig ts code (tupGKey args) gs) (k gs) := by
   rw [gvn.eq_def]; dsimp only
-  cases tbl.find sig ts code (tupGKey args) <;> rfl
+  cases code.isEffectful
+  · cases tbl.find sig ts code (tupGKey args) <;> rfl
+  · rfl
 
 private theorem tupGOut_eq {ts : List Ty} (args : Tup (Arg (GVal K)) ts) :
     tupGOut args = mapArgTup Arg.gout args :=
@@ -390,14 +397,21 @@ private theorem gvnFlatAux_both :
     rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm op.args hargs]
     dsimp only [SweepKL.run, gvnSweep]
     rw [gvn_let_eq]
-    cases hf : tbl.find op.sig ts op.code (tupGKey (resolveEnvArgs inD inE op.args)) with
-    | some cached =>
-      dsimp only
-      exact ih tbl (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk
-    | none =>
-      simp only [toTFlat]
+    cases heff : op.code.isEffectful with
+    | true =>
+      simp only [↓reduceIte, toTFlat]
       exact congrArg (TFlat.let_ _)
-        (ih _ (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
+        (ih tbl (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      cases hf : tbl.find op.sig ts op.code (tupGKey (resolveEnvArgs inD inE op.args)) with
+      | some cached =>
+        dsimp only
+        exact ih tbl (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk
+      | none =>
+        simp only [toTFlat]
+        exact congrArg (TFlat.let_ _)
+          (ih _ (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
   · intro rs tbl c t e Γ Δ vs ls inD outD inE hΓ _ _ hm hc ht he iht ihe
     exact sweepKL_jnz_plain gvnSpec (fun _ _ => rfl)
       (fun _ _ _ _ _ => by dsimp only; rw [gvn.eq_def]; rfl)

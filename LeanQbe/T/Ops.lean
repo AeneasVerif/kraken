@@ -86,6 +86,12 @@ inductive FCmpOp
   | eq | ne | lt | le | gt | ge | ord | uno
   deriving DecidableEq, Repr, Inhabited, Hashable
 
+/-- Cache locality hint for non-faulting memory prefetch (`prefetcht0`/`pldl1keep`,
+`prefetcht1`/`pldl2keep`). -/
+inductive PrefetchHint
+  | t0 | t1
+  deriving DecidableEq, Repr, Inhabited, Hashable
+
 /-- Target-neutral opcodes indexed by operand and result type lists. -/
 inductive OpCode : List Ty → List Ty → Type
   /-- Pure copy / identity. -/
@@ -176,6 +182,8 @@ inductive OpCode : List Ty → List Ty → Type
   | uitofp (n : Nat) (f : Fmt) : OpCode [.bits n] [.float f]
   | sitofp (n : Nat) (f : Fmt) : OpCode [.bits n] [.float f]
   | fcvt (f g : Fmt) : OpCode [.float f] [.float g]
+  /-- Non-faulting cache prefetch hint (`[i64] → []`, semantic no-op). -/
+  | prefetch (hint : PrefetchHint) : OpCode [i64] []
   deriving DecidableEq
 
 end LeanQbe.T
@@ -614,6 +622,13 @@ Undefined behaviour is `False`; unspecified results (such as NaN payloads) quant
   | _, _, .sitofp _ f, (a, ()), post =>
       post (packFloat f (Float.Model.UnpackedFloat.ofInt f.format a.toInt), ())
   | _, _, .fcvt f g, (a, ()), post => convertFloat f g a fun r => post (r, ())
+  | _, _, .prefetch _, (_, ()), post => post ()
+
+/-- True for opcodes that carry microarchitectural side effects (e.g. non-faulting prefetch hints)
+and must not be eliminated by DCE or deduplicated by GVN. -/
+@[expose] def OpCode.isEffectful {sig rs : List Ty} : OpCode sig rs → Bool
+  | .prefetch _ => true
+  | _ => false
 
 /-- Weakest precondition of an operation applied to concrete/variable operands. -/
 @[expose] def Op.wp {rs : List Ty} (op : Op Val rs) (post : Tup Val rs → Prop) : Prop :=

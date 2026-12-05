@@ -246,7 +246,7 @@ theorem dceP_wp (dl dld : Bool) {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       cases hopk with
       | @mk _ _ _ argsk _ hargsk =>
         dsimp only [liveVarsP] at hnd hok ⊢
-        cases hkeep : (!dl || anyLive b ts.length
+        cases hkeep : (!dl || code.isEffectful || anyLive b ts.length
             (liveVarsP dl dld g.sub1 (b + ts.length) (kk (Tup.levels ts b))).1) with
         | true =>
           simp only [hkeep, ↓reduceIte] at hnd hok ⊢
@@ -457,7 +457,7 @@ theorem dceP_wf (dl dld : Bool) {rs : List Ty}
       cases hopk with
       | @mk _ _ _ argsk _ hargsk =>
         dsimp only [liveVarsP] at hnd hok ⊢
-        cases hkeep : (!dl || anyLive b ts.length
+        cases hkeep : (!dl || code.isEffectful || anyLive b ts.length
             (liveVarsP dl dld g.sub1 (b + ts.length) (kk (Tup.levels ts b))).1) with
         | true =>
           simp only [hkeep, ↓reduceIte] at hnd hok ⊢
@@ -589,10 +589,10 @@ mutual
 /-- The `.leaf` ("keep all") plan always passes `liveVarsP` validation. -/
 theorem liveVarsP_leaf_ok (dl dld : Bool) {rs : List Ty} :
     (b : Nat) → (e : Expr K KLM rs) → (liveVarsP dl dld .leaf b e).2.2 = true
-  | b, .let_ (ts := ts) _ k => by
+  | b, .let_ (ts := ts) op k => by
     have ih := liveVarsP_leaf_ok dl dld (b + ts.length) (k (Tup.levels ts b))
     dsimp only [liveVarsP, PTree.sub1]
-    by_cases hc : (!dl || anyLive b ts.length
+    by_cases hc : (!dl || op.code.isEffectful || anyLive b ts.length
         (liveVarsP dl dld PTree.leaf (b + ts.length) (k (Tup.levels ts b))).1) = true <;>
       simp only [hc, Bool.false_eq_true, ↓reduceIte] <;> exact ih
   | b, .load _ _ k => by

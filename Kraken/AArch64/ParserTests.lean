@@ -2133,4 +2133,34 @@ info: ⸨prog|
 
 end antiquotations
 
+section prefetch_instructions
+
+theorem test_prfm_parse :
+  ⸨prog|
+    prfm pldl1keep, [x0]
+    prfm pldl2keep, [x1, #64]
+    prfm pldl1keep, [x0, x2, lsl #3]
+  ⸩ = [
+    Directive.instr ⟨.W64, .PRFM .pldl1keep
+      { base := .X0, off := .imm { imm := .int64 0, index := none } }⟩,
+    Directive.instr ⟨.W64, .PRFM .pldl2keep
+      { base := .X1, off := .imm { imm := .int64 64, index := none } }⟩,
+    Directive.instr ⟨.W64, .PRFM .pldl1keep
+      { base := .X0, off := .reg { reg := ⟨.W64, .X2⟩, ext := { type := .UXTX, amount := .E3 } } }⟩
+  ] := rfl
+
+/--
+info: ⸨prog|
+  prfm pldl1keep, [x0]
+  prfm pldl2keep, [x1, #64]
+  prfm pldl1keep, [x0, x2, lsl #3]⸩ : List Directive
+-/
+#guard_msgs (whitespace := lax) in
+#check ⸨prog|
+  prfm pldl1keep, [x0]
+  prfm pldl2keep, [x1, #64]
+  prfm pldl1keep, [x0, x2, lsl #3] ⸩
+
+end prefetch_instructions
+
 end Tests

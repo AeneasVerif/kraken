@@ -985,6 +985,9 @@ set_option maxHeartbeats 1000000
   | .cld => next { s with df := false }
   | .std => next { s with df := true }
   | nop _ | nopalign _ _ => next s
+  | .prefetch _ a =>
+    let _ := a.interp s.regs p
+    next s
 
 -- AVX Operations Interpreter
 def AvxOperation.interp [Labels] [address_size : AddressSize]
