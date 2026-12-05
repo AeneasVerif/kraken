@@ -605,7 +605,8 @@ public theorem assignAtLevelSweepSpec_of_spec {Γ : Env}
       let h' := assignHdrSet h lit vs.flags alvl
       have hc : h.CfgEq h' := rfl
       dsimp only [assignPostMem, AssignMem] at hm'
-      let vsTgt := ((((((vs.set .values ((vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8)).set
+      let vsTgt :=
+        ((((((vs.set .values ((vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8)).set
         .phases (if h.probing = 0#64 then
           vs.phases.set (lit.toNat / 2) (if (lit &&& 1#32) ≠ 0#32 then 0xFF#8 else 1#8)
         else vs.phases)).set .flags vs.flags).set .level
@@ -929,11 +930,7 @@ public theorem flushBinRangeSparseSpec_of_spec {Γ : Env}
       h.dense_mode = 0#64 ∧
       (∀ j < old_sz.toNat,
         (vs.arena[src.toNat + 3 + j]?.getD 0#32).toNat < 2 * h.cur_vars.toNat) ∧
-      CoreWitnessInv F0 F_cur (h.set_arena_len (BitVec.ofNat 64 dst.toNat)) vs ∧
-      (∀ l < 2 * h.cur_vars.toNat,
-        WatchSliceLtOk dst.toNat F_cur h.cur_vars.toNat dst.toNat vs.arena vs.watch_stk l
-          (watchOff vs.watch_vec l) (watchSize vs.watch_vec l)) ∧
-      (0 < h.cur_level.toNat → CollectReasonsMarked h vs) ∧
+      SweepClauseCoreInv F0 F_cur dst.toNat h vs ∧
       (cnfOfClauses F_cur).EntailsClause
         (cnfClause (((vs.arena.drop (src.toNat + 3)).take old_sz.toNat).map BitVec.toNat)) ∧
       (Eq (h.At hp) ⋆ ArrSet h sparseCollectArrs vs ⋆ R) m ∧
@@ -944,31 +941,66 @@ public theorem flushBinRangeSparseSpec_of_spec {Γ : Env}
         (∀ a, a ∉ sparseCollectArrs → vs' a = vs a) →
         (∀ i, i < dst.toNat + 3 ∨ dst.toNat + 3 + old_sz.toNat ≤ i →
           vs'.arena[i]? = vs.arena[i]?) →
-        CoreWitnessInv F0 F_cur (h'.set_arena_len (BitVec.ofNat 64 dst.toNat)) vs' →
-        (∀ l < 2 * h'.cur_vars.toNat,
-          WatchSliceLtOk dst.toNat F_cur h'.cur_vars.toNat dst.toNat vs'.arena vs'.watch_stk l
-            (watchOff vs'.watch_vec l) (watchSize vs'.watch_vec l)) →
+        SweepClauseCoreInv F0 F_cur dst.toNat h' vs' →
         h'.cur_level.toNat ≤ h.cur_level.toNat →
         (0 < h'.cur_level.toNat →
           h'.cur_level = h.cur_level ∧ vs'.values = vs.values ∧ vs'.level = vs.level ∧
           vs'.trail = vs.trail ∧ vs'.trail_pos = vs.trail_pos ∧
-          h'.trail_end = h.trail_end ∧ h'.unflushed = h.unflushed ∧ r ≠ 1#64) →
+          vs'.frame_trail = vs.frame_trail ∧ h'.trail_end = h.trail_end ∧
+          h'.unflushed = h.unflushed ∧ r ≠ 1#64 ∧ r ≠ 0xFFFFFFFE#64 ∧ r ≠ 0xFFFFFFFD#64 ∧
+          (r = 0xFFFFFFFF#64 →
+            (vs'.reason = vs.reason ∧
+              ((vs.arena[src.toNat]?.getD 0#32 &&& 0x00200000#32) = 0#32 ∨
+                ∃ j < old_sz.toNat,
+                  let lit := vs.arena[src.toNat + 3 + j]?.getD 0#32
+                  lit.toNat / 2 < h.cur_vars.toNat ∧
+                  (vs.level[lit.toNat / 2]?.getD 0#32).toNat = 0 ∧
+                  vs.values[lit.toNat]?.getD 0#8 = 1#8)) ∨
+            (let l0 := vs'.arena[dst.toNat + 3]?.getD 0#32
+             let l1 := vs'.arena[dst.toNat + 4]?.getD 0#32
+             let lits0 := ((vs.arena.drop (src.toNat + 3)).take old_sz.toNat).map BitVec.toNat
+             l0.toNat < 2 * h.cur_vars.toNat ∧ l1.toNat < 2 * h.cur_vars.toNat ∧
+             List.Sublist [l0.toNat, l1.toNat] lits0 ∧
+             l0.toNat ∈ lits0 ∧ l1.toNat ∈ lits0 ∧
+             (∀ l ∈ lits0, l = l0.toNat ∨ l = l1.toNat ∨
+               (l < 2 * h.cur_vars.toNat ∧ (vs.level[l / 2]?.getD 0#32).toNat = 0 ∧
+                 vs.values[l]?.getD 0#8 = 0xFF#8)) ∧
+             (cnfOfClauses F_cur).EntailsClause (cnfClause [l0.toNat, l1.toNat]) ∧
+             vs'.reason =
+               (if (vs.arena[src.toNat]?.getD 0#32 &&& 0x00200000#32) = 0#32 then vs.reason
+                else if l0.toNat / 2 < h.cur_vars.toNat ∧
+                    (vs.reason[l0.toNat / 2]?.getD 0xFFFFFFFF#32).toNat = src.toNat then
+                  vs.reason.set (l0.toNat / 2) ((l1 &&& 0x7FFFFFFF#32) ||| 0x80000000#32)
+                else if l1.toNat / 2 < h.cur_vars.toNat ∧
+                    (vs.reason[l1.toNat / 2]?.getD 0xFFFFFFFF#32).toNat = src.toNat then
+                  vs.reason.set (l1.toNat / 2) ((l0 &&& 0x7FFFFFFF#32) ||| 0x80000000#32)
+                else vs.reason)))) →
         (h.cur_level = 0#64 → h.trail_end.toNat ≤ h'.trail_end.toNat) →
         (r = 0xFFFFFFFE#64 ∨ r = 0xFFFFFFFD#64 ∨ r = 1#64 ∨ r = 0xFFFFFFFF#64 ∨
           (3 ≤ r.toNat ∧ r.toNat ≤ old_sz.toNat)) →
-        (r = 0xFFFFFFFE#64 → F0.Unsat) →
-        (r = 0xFFFFFFFD#64 → h'.oom = 1#64) →
+        (r = 0xFFFFFFFE#64 → h'.cur_level = 0#64 ∧ F0.Unsat) →
+        (r = 0xFFFFFFFD#64 → h'.cur_level = 0#64 ∧ h'.oom = 1#64) →
         (r ≠ 0xFFFFFFFD#64 → h'.oom = h.oom) →
         (r = 1#64 →
           h'.cur_level = 0#64 ∧
           (h.cur_level = 0#64 → h.trail_end.toNat < h'.trail_end.toNat)) →
         (3 ≤ r.toNat ∧ r.toNat ≤ old_sz.toNat →
+          h' = h ∧ (∀ a, a ≠ .arena → vs' a = vs a) ∧
           (∀ j < r.toNat,
             (vs'.arena[dst.toNat + 3 + j]?.getD 0#32).toNat < 2 * h.cur_vars.toNat) ∧
           List.Sublist (((vs'.arena.drop (dst.toNat + 3)).take r.toNat).map BitVec.toNat)
             (((vs.arena.drop (src.toNat + 3)).take old_sz.toNat).map BitVec.toNat) ∧
+          (∀ l ∈ ((vs.arena.drop (src.toNat + 3)).take old_sz.toNat).map BitVec.toNat,
+            l ∈ ((vs'.arena.drop (dst.toNat + 3)).take r.toNat).map BitVec.toNat ∨
+            (l < 2 * h.cur_vars.toNat ∧ (vs.level[l / 2]?.getD 0#32).toNat = 0 ∧
+              vs.values[l]?.getD 0#8 = 0xFF#8)) ∧
           (cnfOfClauses F_cur).EntailsClause
             (cnfClause (((vs'.arena.drop (dst.toNat + 3)).take r.toNat).map BitVec.toNat))) →
+        (∀ l < 2 * h'.cur_vars.toNat,
+          Arena.arenaWatchLargePairs vs'.watch_stk (watchOff vs'.watch_vec l)
+            (watchSize vs'.watch_vec l) =
+          Arena.arenaWatchLargePairs vs.watch_stk (watchOff vs.watch_vec l)
+            (watchSize vs.watch_vec l)) →
         (Eq (h'.At hp) ⋆ ArrSet h' sparseCollectArrs vs' ⋆ R) m' →
         Q (r, ()) m'
 
@@ -976,14 +1008,14 @@ public theorem sweepClauseSparseSpec_of_spec {Γ : Env}
     (hSweep : Γ.Has "kissat_sparse_sweep_clause" sparseSweepClauseSpec) :
     Γ.Has "kissat_sparse_sweep_clause" sweepClauseSparseSpec := by
   rintro ⟨hp, src, dst, old_sz, at_root, ⟨⟩⟩ m Q X
-    ⟨h, F0, F_cur, vs, R, hb, hlen, hds, hsz, hfit, hdm, hlits, hinv, hwat, hmrk, hent, hm, hQ⟩
+    ⟨h, F0, F_cur, vs, R, hb, hlen, hds, hsz, hfit, hdm, hlits, hinv, hent, hm, hQ⟩
   refine hSweep (hp, src, dst, old_sz, at_root, ()) m Q X
     ⟨h, F0, F_cur, vs, ArrSet h (sparseCollectArrs.filter (· ∉ collectSweepClauseArrs)) vs ⋆ R,
       hb, col_arrLensOk_mono collectSweepClauseArrs_sub_sparse hlen, hds, hsz, hfit, hdm, hlits,
-      hinv, hwat, hmrk, hent,
+      hinv, hent,
       arrSet_carve_wrap collectSweepClauseArrs_sub_sparse sparseCollectArrs_nodup
         collectSweepClauseArrs_nodup hm,
-      fun r h' vs' m' hfr hb' hlen' hunw hout hc' hwat' hclle hpos hte0 hrc h2 hd hnd h1 hsub
+      fun r h' vs' m' hfr hb' hlen' hunw hout hc' hclle hpos hte0 hrc h2 hd hnd h1 hsub hwlp
         hm' => ?_⟩
   let vsM := colMergeArrVals collectSweepClauseArrs vs' vs
   have hc : h.CfgEq h' := hfr.cfg
@@ -1003,44 +1035,66 @@ public theorem sweepClauseSparseSpec_of_spec {Γ : Env}
     colMergeArrVals_mem (a := .frame_trail) (by decide)
   have hwv_eq : vsM.watch_vec = vs'.watch_vec := colMergeArrVals_mem (a := .watch_vec) (by decide)
   have hws_eq : vsM.watch_stk = vs'.watch_stk := colMergeArrVals_mem (a := .watch_stk) (by decide)
-  have hcM : CoreWitnessInv F0 F_cur (h'.set_arena_len (BitVec.ofNat 64 dst.toNat)) vsM :=
+  have hti : Spec.Backtrack.BacktrackTrailInv h' vsM.values vsM.level vsM.trail vsM.trail_pos
+      vsM.frame_trail := by
+    rw [hva, hlv, htl, htp, hft]; exact hc'.trail_inv
+  have hcM : SweepClauseCoreInv F0 F_cur dst.toNat h' vsM :=
     { ext_sound := hc'.ext_sound
       inconsistent_sound := hc'.inconsistent_sound
-      arena := by simpa only [har_eq] using hc'.arena
-      watches := by simpa only [har_eq, hwv_eq, hws_eq] using hc'.watches
+      trail_inv := hti
       cur_level_le := hc'.cur_level_le
-      trail_lits_lt := by simpa only [htl] using hc'.trail_lits_lt
-      trail_vars_nodup := by simpa only [htl] using hc'.trail_vars_nodup
-      vals_domain := by simpa only [hva] using hc'.vals_domain
-      vals_neg_iff := by simpa only [hva] using hc'.vals_neg_iff
-      trail_vals_true := by simpa only [hva, htl] using hc'.trail_vals_true
-      vals_pos_on_trail := by simpa only [hva, hlv, htl] using hc'.vals_pos_on_trail
-      vals_lvl_le := by simpa only [hva, hlv] using hc'.vals_lvl_le
       dec_earliest := by simpa only [hlv, hrs, htl] using hc'.dec_earliest
       levels_inhabited := by simpa only [hlv, htl] using hc'.levels_inhabited
       vals_level0_sound := by simpa only [hva, hlv] using hc'.vals_level0_sound
-      trail_pos_inv := by simpa only [htp, htl] using hc'.trail_pos_inv
       vals_level0_rsn_none := by simpa only [hva, hlv, hrs] using hc'.vals_level0_rsn_none
-      frame_trail_lt := by simpa only [hft] using hc'.frame_trail_lt
-      frame_trail_mono := by simpa only [hft] using hc'.frame_trail_mono
-      frame_trail_before_lt := by simpa only [hft, hlv, htl] using hc'.frame_trail_before_lt
-      reason_inv := by simpa only [htl, hrs, har_eq, hlv, hva] using hc'.reason_inv
-      reason_lit_mem := by simpa only [htl, hrs, har_eq] using hc'.reason_lit_mem
-      srch_ok := by simpa only [har_eq] using hc'.srch_ok }
-  have hwatM : ∀ l < 2 * h'.cur_vars.toNat,
-      WatchSliceLtOk dst.toNat F_cur h'.cur_vars.toNat dst.toNat vsM.arena vsM.watch_stk l
-        (watchOff vsM.watch_vec l) (watchSize vsM.watch_vec l) := by
-    simpa only [har_eq, hwv_eq, hws_eq] using hwat'
+      arena := by simpa only [har_eq] using hc'.arena
+      srch_ok := by simpa only [har_eq] using hc'.srch_ok
+      watch_layout := by simpa only [hwv_eq, hws_eq] using hc'.watch_layout
+      watch_slices := by simpa only [har_eq, hwv_eq, hws_eq] using hc'.watch_slices }
   have hposM : 0 < h'.cur_level.toNat →
       h'.cur_level = h.cur_level ∧ vsM.values = vs.values ∧ vsM.level = vs.level ∧
       vsM.trail = vs.trail ∧ vsM.trail_pos = vs.trail_pos ∧
-      h'.trail_end = h.trail_end ∧ h'.unflushed = h.unflushed ∧ r ≠ 1#64 := by
+      vsM.frame_trail = vs.frame_trail ∧ h'.trail_end = h.trail_end ∧
+      h'.unflushed = h.unflushed ∧ r ≠ 1#64 ∧ r ≠ 0xFFFFFFFE#64 ∧ r ≠ 0xFFFFFFFD#64 ∧
+      (r = 0xFFFFFFFF#64 →
+        (vsM.reason = vs.reason ∧
+          ((vs.arena[src.toNat]?.getD 0#32 &&& 0x00200000#32) = 0#32 ∨
+            ∃ j < old_sz.toNat,
+              let lit := vs.arena[src.toNat + 3 + j]?.getD 0#32
+              lit.toNat / 2 < h.cur_vars.toNat ∧
+              (vs.level[lit.toNat / 2]?.getD 0#32).toNat = 0 ∧
+              vs.values[lit.toNat]?.getD 0#8 = 1#8)) ∨
+        (let l0 := vsM.arena[dst.toNat + 3]?.getD 0#32
+         let l1 := vsM.arena[dst.toNat + 4]?.getD 0#32
+         let lits0 := ((vs.arena.drop (src.toNat + 3)).take old_sz.toNat).map BitVec.toNat
+         l0.toNat < 2 * h.cur_vars.toNat ∧ l1.toNat < 2 * h.cur_vars.toNat ∧
+         List.Sublist [l0.toNat, l1.toNat] lits0 ∧
+         l0.toNat ∈ lits0 ∧ l1.toNat ∈ lits0 ∧
+         (∀ l ∈ lits0, l = l0.toNat ∨ l = l1.toNat ∨
+           (l < 2 * h.cur_vars.toNat ∧ (vs.level[l / 2]?.getD 0#32).toNat = 0 ∧
+             vs.values[l]?.getD 0#8 = 0xFF#8)) ∧
+         (cnfOfClauses F_cur).EntailsClause (cnfClause [l0.toNat, l1.toNat]) ∧
+         vsM.reason =
+           (if (vs.arena[src.toNat]?.getD 0#32 &&& 0x00200000#32) = 0#32 then vs.reason
+            else if l0.toNat / 2 < h.cur_vars.toNat ∧
+                (vs.reason[l0.toNat / 2]?.getD 0xFFFFFFFF#32).toNat = src.toNat then
+              vs.reason.set (l0.toNat / 2) ((l1 &&& 0x7FFFFFFF#32) ||| 0x80000000#32)
+            else if l1.toNat / 2 < h.cur_vars.toNat ∧
+                (vs.reason[l1.toNat / 2]?.getD 0xFFFFFFFF#32).toNat = src.toNat then
+              vs.reason.set (l1.toNat / 2) ((l0 &&& 0x7FFFFFFF#32) ||| 0x80000000#32)
+            else vs.reason))) := by
     intro hpl
-    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8⟩ := hpos hpl
-    exact ⟨a1, hva.trans a2, hlv.trans a3, htl.trans a4, htp.trans a5, a6, a7, a8⟩
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩ := hpos hpl
+    exact ⟨a1, hva.trans a2, hlv.trans a3, htl.trans a4, htp.trans a5, hft.trans a6, a7, a8, a9,
+      a10, a11, fun hr => by simpa only [hrs, har_eq] using a12 hr⟩
   refine hQ r h' vsM m' hfr hb' hlen_full hunwM
-    (fun i hi => by rw [har_eq]; exact hout i hi) hcM hwatM hclle hposM hte0 hrc h2 hd hnd h1
-    (by simpa only [har_eq] using hsub) ?_
+    (fun i hi => by rw [har_eq]; exact hout i hi) hcM hclle hposM hte0 hrc h2 hd hnd h1
+    (fun h3 => let ⟨h1a, h1b, h1c⟩ := hsub h3; ⟨h1a, fun a ha => by
+      by_cases hm : a ∈ collectSweepClauseArrs
+      · exact (colMergeArrVals_mem hm).trans (h1b a ha)
+      · exact colMergeArrVals_not_mem hm,
+      by simpa only [har_eq] using h1c⟩)
+    (by simpa only [hwv_eq, hws_eq] using hwlp) ?_
   exact arrSet_merge_wrap hc collectSweepClauseArrs_sub_sparse sparseCollectArrs_nodup
     collectSweepClauseArrs_nodup (fun a ha => (hmem_eq a ha).symm)
     (fun a ha => (colMergeArrVals_not_mem ha).symm) hm'

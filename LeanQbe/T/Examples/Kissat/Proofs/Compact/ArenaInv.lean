@@ -425,4 +425,555 @@ public theorem compactArenaPrefix_to_ok {ncv alen : Nat} {inv : List (BitVec 32)
     unfold arenaClauseSize at hj
     exact h.lits_lt r hr j hj
 
+/-! ## 4. Prefix Monotonicity & Reason-Clause Compaction Invariants -/
+
+private theorem arenaScanRefs_prefix_sub_aux {ar1 ar2 : List (BitVec 32)} {d1 d2 : Nat}
+    (hle : d1 ≤ d2) (hpre : ∀ i < d1, ar2[i]? = ar1[i]?)
+    (hwf : ∀ r ∈ arenaScanRefs ar1 d1 0 d1,
+      r + 3 ≤ d1 ∧ 3 ≤ (ar1[r + 2]?.getD 0#32).toNat ∧
+      r + 3 + (ar1[r + 2]?.getD 0#32).toNat = arenaNextOff ar1 d1 r ∧
+      arenaNextOff ar1 d1 r ≤ d1 ∧
+      (arenaNextOff ar1 d1 r = d1 ∨ arenaNextOff ar1 d1 r + 3 ≤ d1))
+    (hns : ∀ r ∈ arenaScanRefs ar1 d1 0 d1, (ar1[r]?.getD 0#32 &&& 0x00800000#32) = 0#32) :
+    ∀ {f1 f2 pos : Nat}, d1 - pos ≤ f1 → d2 - pos ≤ f2 →
+      (∀ r ∈ arenaScanRefs ar1 d1 pos f1, r ∈ arenaScanRefs ar1 d1 0 d1) →
+      ∀ r ∈ arenaScanRefs ar1 d1 pos f1, r ∈ arenaScanRefs ar2 d2 pos f2
+  | 0, _, _, _, _, _, r, hr => by simp [arenaScanRefs] at hr
+  | f1 + 1, 0, pos, hfl1, hfl2, hsub, r, hr => by
+    unfold arenaScanRefs at hr; split at hr
+    · rename_i hle_p
+      have := hsub pos (by simp [arenaScanRefs, hle_p])
+      have := (hwf pos this).1; omega
+    · simp at hr
+  | f1 + 1, f2 + 1, pos, hfl1, hfl2, hsub, r, hr => by
+    unfold arenaScanRefs at hr ⊢
+    split at hr
+    · rename_i hle1
+      have hle2 : pos + 3 ≤ d2 := by omega
+      simp only [hle2, ↓reduceIte, List.mem_cons] at hr ⊢
+      rcases hr with rfl | hr_tail
+      · exact Or.inl rfl
+      · right
+        have hpos_mem : pos ∈ arenaScanRefs ar1 d1 0 d1 :=
+          hsub pos (by simp [arenaScanRefs, hle1])
+        have hwf_pos := hwf pos hpos_mem
+        have hns_pos := hns pos hpos_mem
+        have hnxt_eq : arenaNextOff ar2 d2 pos = arenaNextOff ar1 d1 pos := by
+          have ha0 := hpre pos (by omega)
+          have ha2 := hpre (pos + 2) (by omega)
+          have h1 : ¬ (pos + 3 > d1) := by omega
+          have h1' : ¬ (pos + 3 > d2) := by omega
+          have h2 : ¬ (pos + 3 + (ar1[pos + 2]?.getD 0#32).toNat > d1) := by omega
+          have h2' : ¬ (pos + 3 + (ar1[pos + 2]?.getD 0#32).toNat > d2) := by omega
+          unfold arenaNextOff; simp [h1, h1', ha0, ha2, h2, h2', hns_pos]
+        rw [hnxt_eq]
+        have hb1 := hwf_pos.2.2.2.1
+        have hnxt_ge : pos < arenaNextOff ar1 d1 pos := by omega
+        exact arenaScanRefs_prefix_sub_aux hle hpre hwf hns (by omega) (by omega)
+          (fun x hx => hsub x (by unfold arenaScanRefs; simp [hle1, hx])) r hr_tail
+    · simp at hr
+
+/-- Every member of `arenaScanRefs ar alen pos fuel` satisfies `pos ≤ r`. -/
+private theorem arenaScanRefs_mem_ge {ar : List (BitVec 32)} {alen : Nat} :
+    ∀ {fuel pos r : Nat}, r ∈ arenaScanRefs ar alen pos fuel → pos ≤ r
+  | 0, _, _, hr => by simp [arenaScanRefs] at hr
+  | fuel + 1, pos, r, hr => by
+    unfold arenaScanRefs at hr; split at hr
+    · rename_i hle
+      simp only [List.mem_cons] at hr
+      rcases hr with rfl | hr_tail
+      · exact Nat.le_refl _
+      · have hb := Dense.arenaNextOff_bounds (ar := ar) (alen := alen) (cref := pos) hle
+        exact Nat.le_trans (by omega) (arenaScanRefs_mem_ge hr_tail)
+    · simp at hr
+
+/-- Any clause reference already in compacted prefix `[0 ..< d1)` remains in `[0 ..< d2)` with
+identical header, size, and literals when `[0 ..< d1)` is preserved. -/
+public theorem compactArenaPrefix_ref_mono {ncv d1 d2 : Nat} {inv : List (BitVec 32)}
+    {F_cur : List (List Nat)} {ar1 ar2 : List (BitVec 32)}
+    (hpre1 : CompactArenaPrefix ncv inv F_cur ar1 d1) (hle : d1 ≤ d2)
+    (hd2 : d2 ≤ ar2.length) (hpre : ∀ i < d1, ar2[i]? = ar1[i]?)
+    {r : Nat} (hr : r ∈ arenaScanRefs ar1 d1 0 d1) :
+    r ∈ arenaScanRefs ar2 d2 0 d2 ∧
+    ar2[r]? = ar1[r]? ∧
+    arenaClauseGarb ar2 r = arenaClauseGarb ar1 r ∧
+    arenaClauseLits ar2 r = arenaClauseLits ar1 r := by
+  have hwf := hpre1.refs_wf r hr
+  have hmem := arenaScanRefs_prefix_sub_aux hle hpre hpre1.refs_wf hpre1.no_shrk
+    (Nat.le_refl _) (Nat.le_refl _) (fun _ hx => hx) r hr
+  have har_eq := hpre r (by omega)
+  have hgarb : arenaClauseGarb ar2 r = arenaClauseGarb ar1 r := by
+    unfold arenaClauseGarb arenaHdr; rw [har_eq]
+  have ha2 : ar2[r + 2]? = ar1[r + 2]? := hpre (r + 2) (by omega)
+  have hlits : arenaClauseLits ar2 r = arenaClauseLits ar1 r := by
+    unfold arenaClauseLits arenaClauseSize
+    rw [ha2]
+    congr 1
+    have h1 := hpre1.dst_le
+    have hlen : ((ar2.drop (r + 3)).take (ar1[r + 2]?.getD 0#32).toNat).length =
+        ((ar1.drop (r + 3)).take (ar1[r + 2]?.getD 0#32).toNat).length := by
+      simp only [List.length_take, List.length_drop]
+      rw [Nat.min_eq_left (by omega), Nat.min_eq_left (by omega)]
+    refine List.ext_getElem hlen fun j hj1 hj2 => ?_
+    simp only [List.length_take, List.length_drop] at hj1 hj2
+    rw [List.getElem_take, List.getElem_drop, List.getElem_take, List.getElem_drop]
+    apply Option.some.inj
+    rw [← List.getElem?_eq_getElem (by omega), ← List.getElem?_eq_getElem (by omega)]
+    exact hpre (r + 3 + j) (by omega)
+  exact ⟨hmem, har_eq, hgarb, hlits⟩
+
+/-- Outer-loop invariant for `reason` updates inside `kissat_compact_arena`. -/
+@[expose] public def CompactArenaReasonsInv (F_cur : List (List Nat))
+    (old_cv ncv src dst : Nat) (inv : List (BitVec 32))
+    (ar_orig arL : List (BitVec 32)) (vals : List (BitVec 8))
+    (lvl rsns rsnsL ws1 : List (BitVec 32)) : Prop :=
+  (∀ v < old_cv,
+    let r0 := rsns[v]?.getD 0xFFFFFFFF#32
+    (r0 = 0xFFFFFFFF#32 ∨ (r0 &&& 0x80000000#32) ≠ 0#32 ∨
+      (lvl[v]?.getD 0#32).toNat = 0 ∨
+      (vals[2 * v]?.getD 0#8 = 0#8 ∧ vals[2 * v + 1]?.getD 0#8 = 0#8)) →
+    rsnsL[v]? = rsns[v]?) ∧
+  (∀ v < old_cv, ∀ s < 2,
+    let p := 2 * v + s
+    let r0 := rsns[v]?.getD 0xFFFFFFFF#32
+    vals[p]?.getD 0#8 = 1#8 → 0 < (lvl[v]?.getD 0#32).toNat →
+    r0 ≠ 0xFFFFFFFF#32 → (r0 &&& 0x80000000#32) = 0#32 →
+    if r0.toNat < src then
+      (∃ q ∈ arenaClauseLits ar_orig r0.toNat,
+        q ≠ p ∧ 0 < (lvl[q / 2]?.getD 0#32).toNat ∧ q / 2 < old_cv ∧
+        (ws1[q / 2]?.getD 0xFFFFFFFF#32) ≠ 0xFFFFFFFF#32 ∧
+        rsnsL[v]? = some ((BitVec.ofNat 32 q &&& 0x7FFFFFFF#32) ||| 0x80000000#32) ∧
+        (cnfOfClauses F_cur).EntailsClause (cnfClause [p, q])) ∨
+      (let r1 := rsnsL[v]?.getD 0xFFFFFFFF#32;
+       r1 ≠ 0xFFFFFFFF#32 ∧ (r1 &&& 0x80000000#32) = 0#32 ∧
+        r1.toNat ∈ arenaScanRefs arL dst 0 dst ∧
+        arenaClauseGarb arL r1.toNat = false ∧
+        (∀ nq ∈ arenaClauseLits arL r1.toNat, nq < 2 * ncv) ∧
+        (∃ np ∈ arenaClauseLits arL r1.toNat, compactUnmapLit inv np = p) ∧
+        (∀ nq ∈ arenaClauseLits arL r1.toNat,
+          compactUnmapLit inv nq ∈ arenaClauseLits ar_orig r0.toNat ∧
+          (compactUnmapLit inv nq = p ∨
+            (0 < (lvl[(compactUnmapLit inv nq) / 2]?.getD 0#32).toNat ∧
+             compactUnmapLit inv nq ≠ p))))
+    else
+      rsnsL[v]? = rsns[v]?)
+
+/-- Initial `CompactArenaReasonsInv` at `(src = 0, dst = 0)`. -/
+public theorem compactArenaReasonsInv_init (F_cur : List (List Nat))
+    (old_cv ncv : Nat) (inv : List (BitVec 32)) (ar : List (BitVec 32))
+    (vals : List (BitVec 8)) (lvl rsns ws1 : List (BitVec 32)) :
+    CompactArenaReasonsInv F_cur old_cv ncv 0 0 inv ar ar vals lvl rsns rsns ws1 := by
+  refine ⟨fun _ _ _ => rfl, fun v _ s _ _ _ _ _ => ?_⟩
+  simp
+
+/-- Every clause ref in `arenaScanRefs` strictly greater than `pos` is
+`≥ arenaNextOff ar alen pos`. -/
+public theorem arenaScanRefs_gt_ge_next {ar : List (BitVec 32)} {alen pos r : Nat}
+    (hpos : pos ∈ arenaScanRefs ar alen 0 alen) (hr : r ∈ arenaScanRefs ar alen 0 alen)
+    (hlt : pos < r) : arenaNextOff ar alen pos ≤ r := by
+  have go : ∀ (fuel p : Nat), alen - p ≤ fuel →
+      pos ∈ arenaScanRefs ar alen p fuel → r ∈ arenaScanRefs ar alen p fuel →
+      pos < r → arenaNextOff ar alen pos ≤ r := by
+    intro fuel; induction fuel with
+    | zero => intro p _ hp _; simp [arenaScanRefs] at hp
+    | succ f ih =>
+      intro p hfl hp hr_m hlt_pr
+      unfold arenaScanRefs at hp hr_m
+      split at hp
+      · rename_i hle
+        simp only [hle, ↓reduceIte, List.mem_cons] at hp hr_m
+        have hb := Dense.arenaNextOff_bounds (ar := ar) (alen := alen) (cref := p) hle
+        rcases hp with rfl | hp_tail
+        · rcases hr_m with rfl | hr_tail
+          · omega
+          · exact arenaScanRefs_mem_ge hr_tail
+        · rcases hr_m with rfl | hr_tail
+          · have := arenaScanRefs_mem_ge hp_tail; omega
+          · exact ih (arenaNextOff ar alen p) (by omega) hp_tail hr_tail hlt_pr
+      · simp at hp
+  exact go alen 0 (by omega) hpos hr hlt
+
+/-- Preserves `CompactArenaReasonsInv` when `arL` is modified only at offsets `≥ dst`. -/
+public theorem compactArenaReasonsInv_congr_ar {F_cur : List (List Nat)}
+    {old_cv ncv src dst d2 : Nat} {inv : List (BitVec 32)}
+    {ar_orig ar1 ar2 : List (BitVec 32)} {vals : List (BitVec 8)}
+    {lvl rsns rsnsL ws1 : List (BitVec 32)}
+    (h : CompactArenaReasonsInv F_cur old_cv ncv src dst inv ar_orig ar1 vals lvl rsns rsnsL ws1)
+    (hpre1 : CompactArenaPrefix ncv inv F_cur ar1 dst) (hle : dst ≤ d2)
+    (hd2 : d2 ≤ ar2.length) (hagree : ∀ i < dst, ar2[i]? = ar1[i]?) :
+    CompactArenaReasonsInv F_cur old_cv ncv src d2 inv ar_orig ar2 vals lvl rsns rsnsL ws1 := by
+  refine ⟨h.1, fun v hv s hs hval hlvl hne hbit => ?_⟩
+  have hr := h.2 v hv s hs hval hlvl hne hbit
+  split at hr
+  · rename_i hlt
+    simp only [hlt, ↓reduceIte]
+    rcases hr with hbin | ⟨h1, h2, hmem, hgarb, hlts, hnp, hall⟩
+    · exact Or.inl hbin
+    · right
+      obtain ⟨hmem2, _, hgarb2, hlits2⟩ := compactArenaPrefix_ref_mono hpre1 hle hd2 hagree hmem
+      simp only [hgarb2, hlits2]
+      exact ⟨h1, h2, hmem2, hgarb, hlts, hnp, hall⟩
+  · rename_i hge
+    simp only [hge, ↓reduceIte]; exact hr
+
+/-- Inside `kissat_compact_arena`, any active positive-level variable has `rsnsL[v] = src` iff
+its initial reason `rsns[v] = src` (assuming `src < alen`). -/
+public theorem compactArenaReasonsInv_rsns_eq_src {F_cur : List (List Nat)}
+    {old_cv ncv src dst alen : Nat} {inv : List (BitVec 32)}
+    {ar_orig arL : List (BitVec 32)} {vals : List (BitVec 8)}
+    {lvl rsns rsnsL ws1 : List (BitVec 32)}
+    (hr_inv : CompactArenaReasonsInv F_cur old_cv ncv src dst inv ar_orig arL vals lvl rsns
+      rsnsL ws1)
+    (hpreL : CompactArenaPrefix ncv inv F_cur arL dst)
+    (hsrc_lt : src < alen) (hal_lt : alen < 2 ^ 31) (hd_le : dst ≤ src)
+    {v s : Nat} (hv : v < old_cv) (hs : s < 2)
+    (hval : vals[2 * v + s]?.getD 0#8 = 1#8) (hlvl : 0 < (lvl[v]?.getD 0#32).toNat) :
+    (rsnsL[v]?.getD 0xFFFFFFFF#32).toNat = src ↔
+    (rsns[v]?.getD 0xFFFFFFFF#32).toNat = src := by
+  let r0 := rsns[v]?.getD 0xFFFFFFFF#32
+  by_cases hff : r0 = 0xFFFFFFFF#32
+  · have heq := hr_inv.1 v hv (Or.inl hff)
+    simp only [heq]
+  · by_cases hbit : (r0 &&& 0x80000000#32) ≠ 0#32
+    · have heq := hr_inv.1 v hv (Or.inr (Or.inl hbit))
+      simp only [heq]
+    · have hbit0 : (r0 &&& 0x80000000#32) = 0#32 := by
+        cases h0 : (r0 &&& 0x80000000#32) == 0#32 <;> simp_all
+      have hr2 := hr_inv.2 v hv s hs hval hlvl hff hbit0
+      split at hr2
+      · rename_i hr0_lt
+        rcases hr2 with ⟨q, _, _, _, _, _, heq_bin, _⟩ | ⟨_, _, hmem1, _⟩
+        · constructor
+          · intro hL
+            rw [heq_bin, Option.getD_some] at hL
+            have h31 :
+                (((BitVec.ofNat 32 q &&& 0x7FFFFFFF#32) ||| 0x80000000#32)[31]) = true := by
+              simp
+            have hf :
+                ((BitVec.ofNat 32 q &&& 0x7FFFFFFF#32) ||| 0x80000000#32).toNat < 2 ^ 31 := by
+              omega
+            rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_lt_two_pow hf] at h31
+            cases h31
+          · intro h0; change r0.toNat = src at h0; change r0.toNat < src at hr0_lt; omega
+        · have hwf1 := hpreL.refs_wf _ hmem1
+          constructor
+          · intro hL; exfalso; omega
+          · intro h0; change r0.toNat = src at h0; change r0.toNat < src at hr0_lt; omega
+      · simp only [hr2]
+
+/-- Advances `CompactArenaReasonsInv` across a skipped or untouched clause `[src .. nsrc)`. -/
+public theorem compactArenaReasonsInv_step_skip {F_cur : List (List Nat)}
+    {old_cv ncv src nsrc dst alen : Nat} {inv : List (BitVec 32)}
+    {ar_orig arL : List (BitVec 32)} {vals : List (BitVec 8)}
+    {lvl rsns rsnsL ws1 : List (BitVec 32)}
+    (hr_inv : CompactArenaReasonsInv F_cur old_cv ncv src dst inv ar_orig arL vals lvl rsns
+      rsnsL ws1)
+    (hpre_r : CompactReasonPre old_cv alen ar_orig vals lvl rsns ws1)
+    (hsrc_ref : src ∈ arenaClauseRefs ar_orig alen)
+    (hnsrc : nsrc = arenaNextOff ar_orig alen src)
+    (hno_at_src : ∀ v < old_cv, ∀ s < 2,
+      vals[2 * v + s]?.getD 0#8 = 1#8 → 0 < (lvl[v]?.getD 0#32).toNat →
+      (rsns[v]?.getD 0xFFFFFFFF#32).toNat ≠ src) :
+    CompactArenaReasonsInv F_cur old_cv ncv nsrc dst inv ar_orig arL vals lvl rsns rsnsL ws1 := by
+  refine ⟨hr_inv.1, fun v hv s hs hval hlvl hne hbit => ?_⟩
+  have hprev := hr_inv.2 v hv s hs hval hlvl hne hbit
+  by_cases hlt_s : (rsns[v]?.getD 0xFFFFFFFF#32).toNat < src
+  · simp only [hlt_s, ↓reduceIte] at hprev
+    have hlt_ns : (rsns[v]?.getD 0xFFFFFFFF#32).toNat < nsrc := by
+      have := Dense.arenaNextOff_bounds (ar := ar_orig) (alen := alen) (cref := src)
+        (by have := Dense.arenaScanRefs_mem_bounds hsrc_ref; omega)
+      omega
+    simp only [hlt_ns, ↓reduceIte]; exact hprev
+  · simp only [hlt_s, ↓reduceIte] at hprev
+    have hpre_v := hpre_r v hv s hs hval hlvl hne hbit
+    have hneq_s := hno_at_src v hv s hs hval hlvl
+    have hgt : src < (rsns[v]?.getD 0xFFFFFFFF#32).toNat := by omega
+    have hge_ns := arenaScanRefs_gt_ge_next hsrc_ref hpre_v.2.2.1 hgt
+    rw [← hnsrc] at hge_ns
+    have hn : ¬ (rsns[v]?.getD 0xFFFFFFFF#32).toNat < nsrc := by omega
+    simp only [hn, ↓reduceIte]; exact hprev
+
+private theorem bv32_msb_zero_of_lt {x : BitVec 32} (hlt : x.toNat < 2 ^ 31) :
+    x ≠ 0xFFFFFFFF#32 ∧ (x &&& 0x80000000#32) = 0#32 := by
+  have hne : x ≠ 0xFFFFFFFF#32 := by
+    intro h; rw [h] at hlt; revert hlt; decide
+  have hm : (x &&& 0x80000000#32) = 0#32 := by
+    ext i hi
+    simp only [BitVec.getElem_and, BitVec.getElem_zero]
+    by_cases h31 : i = 31
+    · subst h31; rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_lt_two_pow hlt, Bool.false_and]
+    · have hz : (0x80000000#32 : BitVec 32)[i] = false := by
+        rw [BitVec.getElem_eq_testBit_toNat,
+          show (0x80000000#32 : BitVec 32).toNat = 2 ^ 31 by decide,
+          Nat.testBit_two_pow]
+        simp [Ne.symm h31]
+      rw [hz, Bool.and_false]
+  exact ⟨hne, hm⟩
+
+private theorem nat_two_mul_xor_one (n : Nat) : (2 * n + 0) ^^^ 1 = 2 * n + 1 := by
+  have hdiv : ((2 * n + 0) ^^^ 1) / 2 = (2 * n + 0) / 2 := Dense.nat_xor1_div2 (2 * n + 0)
+  have htb : ((2 * n + 0) ^^^ 1).testBit 0 = true := by simp
+  rw [Nat.testBit_zero, decide_eq_true_eq] at htb
+  omega
+
+private theorem nat_two_mul_add_one_xor_one (n : Nat) : (2 * n + 1) ^^^ 1 = 2 * n + 0 := by
+  have hdiv : ((2 * n + 1) ^^^ 1) / 2 = (2 * n + 1) / 2 := Dense.nat_xor1_div2 (2 * n + 1)
+  have htb : ((2 * n + 1) ^^^ 1).testBit 0 = false := by simp
+  rw [Nat.testBit_zero, decide_eq_false_iff_not] at htb
+  omega
+
+/-- Advances `CompactArenaReasonsInv` across a binary-promoted clause (`new_sz = 2`). -/
+public theorem compactArenaReasonsInv_step_bin {F_cur : List (List Nat)}
+    {old_cv ncv src nsrc dst alen : Nat} {inv : List (BitVec 32)}
+    {ar_orig arL : List (BitVec 32)} {vals : List (BitVec 8)}
+    {lvl rsns rsnsL rsnsL' ws1 : List (BitVec 32)}
+    {forced_v other_old : BitVec 32}
+    (hr_inv : CompactArenaReasonsInv F_cur old_cv ncv src dst inv ar_orig arL vals lvl rsns
+      rsnsL ws1)
+    (hpre_r : CompactReasonPre old_cv alen ar_orig vals lvl rsns ws1)
+    (hal_lt : alen < 2 ^ 31)
+    (hrsns_len : old_cv ≤ rsnsL.length)
+    (hsrc_ref : src ∈ arenaClauseRefs ar_orig alen)
+    (hnsrc : nsrc = arenaNextOff ar_orig alen src)
+    (hno_other : ∀ v < old_cv, ∀ s < 2,
+      vals[2 * v + s]?.getD 0#8 = 1#8 → 0 < (lvl[v]?.getD 0#32).toNat →
+      (rsns[v]?.getD 0xFFFFFFFF#32).toNat = src →
+      forced_v ≠ 0xFFFFFFFF#32 ∧ v = forced_v.toNat)
+    (hforced : forced_v ≠ 0xFFFFFFFF#32 →
+      ∃ s < 2, forced_v.toNat < old_cv ∧
+        vals[2 * forced_v.toNat + s]?.getD 0#8 = 1#8 ∧
+        0 < (lvl[forced_v.toNat]?.getD 0#32).toNat ∧
+        (rsns[forced_v.toNat]?.getD 0xFFFFFFFF#32).toNat = src ∧
+        other_old ≠ 0xFFFFFFFF#32 ∧
+        other_old.toNat ∈ arenaClauseLits ar_orig src ∧
+        other_old.toNat ≠ 2 * forced_v.toNat + s ∧
+        0 < (lvl[other_old.toNat / 2]?.getD 0#32).toNat ∧
+        other_old.toNat / 2 < old_cv ∧
+        (ws1[other_old.toNat / 2]?.getD 0xFFFFFFFF#32) ≠ 0xFFFFFFFF#32 ∧
+        (cnfOfClauses F_cur).EntailsClause (cnfClause [2 * forced_v.toNat + s, other_old.toNat]))
+    (hrsns_upd : rsnsL' =
+      if forced_v ≠ 0xFFFFFFFF#32 ∧ other_old ≠ 0xFFFFFFFF#32 then
+        rsnsL.set forced_v.toNat ((other_old &&& 0x7FFFFFFF#32) ||| 0x80000000#32)
+      else rsnsL) :
+    CompactArenaReasonsInv F_cur old_cv ncv nsrc dst inv ar_orig arL vals lvl rsns rsnsL' ws1 := by
+  have hnb := Dense.arenaNextOff_bounds (ar := ar_orig) (alen := alen) (cref := src)
+    (by have := Dense.arenaScanRefs_mem_bounds hsrc_ref; omega)
+  have hsrc_lt31 : src < 2 ^ 31 := by
+    have := Dense.arenaScanRefs_mem_bounds hsrc_ref; omega
+  refine ⟨fun v hv hcond => ?_, fun v hv s hs hval hlvl hne hbit => ?_⟩
+  · have hprev := hr_inv.1 v hv hcond
+    rw [hrsns_upd]
+    split
+    · rename_i hfo
+      obtain ⟨s0, hs0, _, hv0, hl0, hrs0, _⟩ := hforced hfo.1
+      have hv_ne : v ≠ forced_v.toNat := by
+        rintro rfl
+        have hmsb := bv32_msb_zero_of_lt
+          (by omega : (rsns[forced_v.toNat]?.getD 0xFFFFFFFF#32).toNat < 2 ^ 31)
+        rcases hcond with hr0 | hbit0 | hlz | ⟨hz0, hz1⟩
+        · exact hmsb.1 hr0
+        · exact hbit0 hmsb.2
+        · omega
+        · have : s0 = 0 ∨ s0 = 1 := by omega
+          rcases this with rfl | rfl
+          · simp [hz0] at hv0
+          · simp [hz1] at hv0
+      rw [List.getElem?_set_ne (Ne.symm hv_ne)]; exact hprev
+    · exact hprev
+  · have hprev := hr_inv.2 v hv s hs hval hlvl hne hbit
+    have hpre_v := hpre_r v hv s hs hval hlvl hne hbit
+    by_cases hlt_s : (rsns[v]?.getD 0xFFFFFFFF#32).toNat < src
+    · simp only [hlt_s, ↓reduceIte] at hprev
+      have hlt_ns : (rsns[v]?.getD 0xFFFFFFFF#32).toNat < nsrc := by omega
+      simp only [hlt_ns, ↓reduceIte]
+      have hv_eq : rsnsL'[v]? = rsnsL[v]? := by
+        rw [hrsns_upd]; split
+        · rename_i hfo
+          obtain ⟨_, _, _, _, _, hrs0, _⟩ := hforced hfo.1
+          have hne_fv : v ≠ forced_v.toNat := by intro h; subst h; omega
+          rw [List.getElem?_set_ne (Ne.symm hne_fv)]
+        · rfl
+      rw [hv_eq]; exact hprev
+    · simp only [hlt_s, ↓reduceIte] at hprev
+      by_cases heq_s : (rsns[v]?.getD 0xFFFFFFFF#32).toNat = src
+      · have hlt_ns : (rsns[v]?.getD 0xFFFFFFFF#32).toNat < nsrc := by omega
+        simp only [hlt_ns, ↓reduceIte]
+        obtain ⟨hfn, rfl⟩ := hno_other v hv s hs hval hlvl heq_s
+        obtain ⟨s0, hs0, hf_lt, hv0, hl0, hrs0, ho_ne, ho_mem, ho_nep, ho_lvl, ho_lt,
+          ho_ws1, ho_ent⟩ := hforced hfn
+        have hs_eq : s = s0 := by
+          have hs01 : s = 0 ∨ s = 1 := by omega
+          have hs001 : s0 = 0 ∨ s0 = 1 := by omega
+          rcases hs01 with rfl | rfl <;> rcases hs001 with rfl | rfl <;> try rfl
+          · have hff := hpre_v.1
+            rw [nat_two_mul_xor_one, hv0] at hff; cases hff
+          · have hff := hpre_v.1
+            rw [nat_two_mul_add_one_xor_one, hv0] at hff; cases hff
+        subst hs_eq
+        left
+        refine ⟨other_old.toNat, ?_, ho_nep, ho_lvl, ho_lt, ho_ws1, ?_, ho_ent⟩
+        · rw [hrs0]; exact ho_mem
+        · rw [hrsns_upd]
+          split
+          · rw [List.getElem?_set_self (by omega), BitVec.ofNat_toNat, BitVec.setWidth_eq]
+          · rename_i hneg; exact absurd ⟨hfn, ho_ne⟩ hneg
+      · have hgt : src < (rsns[v]?.getD 0xFFFFFFFF#32).toNat := by omega
+        have hge_ns := arenaScanRefs_gt_ge_next hsrc_ref hpre_v.2.2.1 hgt
+        rw [← hnsrc] at hge_ns
+        have hn_ns : ¬ (rsns[v]?.getD 0xFFFFFFFF#32).toNat < nsrc := by omega
+        simp only [hn_ns, ↓reduceIte]
+        have hv_eq : rsnsL'[v]? = rsnsL[v]? := by
+          rw [hrsns_upd]; split
+          · rename_i hfo
+            obtain ⟨_, _, _, _, _, hrs0, _⟩ := hforced hfo.1
+            have hne_fv : v ≠ forced_v.toNat := by intro h; subst h; omega
+            rw [List.getElem?_set_ne (Ne.symm hne_fv)]
+          · rfl
+        rw [hv_eq]; exact hprev
+
+/-- Advances `CompactArenaReasonsInv` across a retained arena clause (`new_sz ≥ 3`). -/
+public theorem compactArenaReasonsInv_step_large {F_cur : List (List Nat)}
+    {old_cv ncv src nsrc dst new_sz alen : Nat} {inv : List (BitVec 32)}
+    {ar_orig arL arW : List (BitVec 32)} {vals : List (BitVec 8)}
+    {lvl rsns rsnsL rsnsL' ws1 : List (BitVec 32)}
+    {forced_v : BitVec 32}
+    (hr_inv : CompactArenaReasonsInv F_cur old_cv ncv src dst inv ar_orig arL vals lvl rsns
+      rsnsL ws1)
+    (hpre_r : CompactReasonPre old_cv alen ar_orig vals lvl rsns ws1)
+    (hpreL : CompactArenaPrefix ncv inv F_cur arL dst)
+    (hpreW : CompactArenaPrefix ncv inv F_cur arW (dst + 3 + new_sz))
+    (hal_lt : alen < 2 ^ 31)
+    (hdst_lt31 : dst < 2 ^ 31)
+    (hagree : ∀ i < dst, arW[i]? = arL[i]?)
+    (hrsns_len : old_cv ≤ rsnsL.length)
+    (hsrc_ref : src ∈ arenaClauseRefs ar_orig alen)
+    (hnsrc : nsrc = arenaNextOff ar_orig alen src)
+    (hszW : (arW[dst + 2]?.getD 0#32).toNat = new_sz)
+    (hdst_mem : dst ∈ arenaScanRefs arW (dst + 3 + new_sz) 0 (dst + 3 + new_sz))
+    (hno_other : ∀ v < old_cv, ∀ s < 2,
+      vals[2 * v + s]?.getD 0#8 = 1#8 → 0 < (lvl[v]?.getD 0#32).toNat →
+      (rsns[v]?.getD 0xFFFFFFFF#32).toNat = src →
+      forced_v ≠ 0xFFFFFFFF#32 ∧ v = forced_v.toNat)
+    (hforced : forced_v ≠ 0xFFFFFFFF#32 →
+      ∃ s < 2, forced_v.toNat < old_cv ∧
+        vals[2 * forced_v.toNat + s]?.getD 0#8 = 1#8 ∧
+        0 < (lvl[forced_v.toNat]?.getD 0#32).toNat ∧
+        (rsns[forced_v.toNat]?.getD 0xFFFFFFFF#32).toNat = src ∧
+        (∃ np ∈ arenaClauseLits arW dst, compactUnmapLit inv np = 2 * forced_v.toNat + s) ∧
+        (∀ nq ∈ arenaClauseLits arW dst,
+          compactUnmapLit inv nq ∈ arenaClauseLits ar_orig src ∧
+          (compactUnmapLit inv nq = 2 * forced_v.toNat + s ∨
+            (0 < (lvl[(compactUnmapLit inv nq) / 2]?.getD 0#32).toNat ∧
+             compactUnmapLit inv nq ≠ 2 * forced_v.toNat + s))))
+    (hrsns_upd : rsnsL' =
+      if forced_v ≠ 0xFFFFFFFF#32 then
+        rsnsL.set forced_v.toNat (BitVec.ofNat 32 dst)
+      else rsnsL) :
+    CompactArenaReasonsInv F_cur old_cv ncv nsrc (dst + 3 + new_sz) inv ar_orig arW
+      vals lvl rsns rsnsL' ws1 := by
+  have hnb := Dense.arenaNextOff_bounds (ar := ar_orig) (alen := alen) (cref := src)
+    (by have := Dense.arenaScanRefs_mem_bounds hsrc_ref; omega)
+  have hr_w := compactArenaReasonsInv_congr_ar hr_inv hpreL (by omega) hpreW.dst_le hagree
+  refine ⟨fun v hv hcond => ?_, fun v hv s hs hval hlvl hne hbit => ?_⟩
+  · have hprev := hr_w.1 v hv hcond
+    rw [hrsns_upd]
+    split
+    · rename_i hfn
+      obtain ⟨s0, hs0, _, hv0, hl0, hrs0, _⟩ := hforced hfn
+      have hv_ne : v ≠ forced_v.toNat := by
+        rintro rfl
+        have hmsb := bv32_msb_zero_of_lt
+          (by omega : (rsns[forced_v.toNat]?.getD 0xFFFFFFFF#32).toNat < 2 ^ 31)
+        rcases hcond with hr0 | hbit0 | hlz | ⟨hz0, hz1⟩
+        · exact hmsb.1 hr0
+        · exact hbit0 hmsb.2
+        · omega
+        · have : s0 = 0 ∨ s0 = 1 := by omega
+          rcases this with rfl | rfl
+          · simp [hz0] at hv0
+          · simp [hz1] at hv0
+      rw [List.getElem?_set_ne (Ne.symm hv_ne)]; exact hprev
+    · exact hprev
+  · have hprev := hr_w.2 v hv s hs hval hlvl hne hbit
+    have hpre_v := hpre_r v hv s hs hval hlvl hne hbit
+    by_cases hlt_s : (rsns[v]?.getD 0xFFFFFFFF#32).toNat < src
+    · simp only [hlt_s, ↓reduceIte] at hprev
+      have hlt_ns : (rsns[v]?.getD 0xFFFFFFFF#32).toNat < nsrc := by omega
+      simp only [hlt_ns, ↓reduceIte]
+      have hv_eq : rsnsL'[v]? = rsnsL[v]? := by
+        rw [hrsns_upd]; split
+        · rename_i hfn
+          obtain ⟨_, _, _, _, _, hrs0, _⟩ := hforced hfn
+          have hne_fv : v ≠ forced_v.toNat := by intro h; subst h; omega
+          rw [List.getElem?_set_ne (Ne.symm hne_fv)]
+        · rfl
+      rw [hv_eq]; exact hprev
+    · simp only [hlt_s, ↓reduceIte] at hprev
+      by_cases heq_s : (rsns[v]?.getD 0xFFFFFFFF#32).toNat = src
+      · have hlt_ns : (rsns[v]?.getD 0xFFFFFFFF#32).toNat < nsrc := by omega
+        simp only [hlt_ns, ↓reduceIte]
+        obtain ⟨hfn, rfl⟩ := hno_other v hv s hs hval hlvl heq_s
+        obtain ⟨s0, hs0, hf_lt, hv0, hl0, hrs0, hnp, hall⟩ := hforced hfn
+        have hs_eq : s = s0 := by
+          have hs01 : s = 0 ∨ s = 1 := by omega
+          have hs001 : s0 = 0 ∨ s0 = 1 := by omega
+          rcases hs01 with rfl | rfl <;> rcases hs001 with rfl | rfl <;> try rfl
+          · have hff := hpre_v.1
+            rw [nat_two_mul_xor_one, hv0] at hff; cases hff
+          · have hff := hpre_v.1
+            rw [nat_two_mul_add_one_xor_one, hv0] at hff; cases hff
+        subst hs_eq
+        right
+        have hget_dst : rsnsL'[forced_v.toNat]?.getD 0xFFFFFFFF#32 = BitVec.ofNat 32 dst := by
+          rw [hrsns_upd]
+          split
+          · rw [List.getElem?_set_self (by omega), Option.getD_some]
+          · exact absurd hfn (by assumption)
+        have hdst_toNat : (BitVec.ofNat 32 dst).toNat = dst := by
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+        have hmsb := bv32_msb_zero_of_lt (x := BitVec.ofNat 32 dst) (by omega)
+        have hgarb_d : arenaClauseGarb arW dst = false := by
+          unfold arenaClauseGarb arenaHdr
+          rw [hpreW.no_garb dst hdst_mem]; rfl
+        have hlits_lt_d : ∀ nq ∈ arenaClauseLits arW dst, nq < 2 * ncv := by
+          intro nq hnq
+          have hbd : dst + 3 + arenaClauseSize arW dst ≤ arW.length := by
+            unfold arenaClauseSize; rw [hszW]; exact hpreW.dst_le
+          obtain ⟨j, hj, rfl⟩ := (Dense.arenaClauseLits_mem_iff hbd).mp hnq
+          unfold arenaClauseSize at hj
+          exact hpreW.lits_lt dst hdst_mem j hj
+        rw [hget_dst, hdst_toNat]
+        refine ⟨hmsb.1, hmsb.2, hdst_mem, hgarb_d, hlits_lt_d, hnp, fun nq hnq => ?_⟩
+        obtain ⟨hm_l, hrest⟩ := hall nq hnq
+        rw [hrs0]; exact ⟨hm_l, hrest⟩
+      · have hgt : src < (rsns[v]?.getD 0xFFFFFFFF#32).toNat := by omega
+        have hge_ns := arenaScanRefs_gt_ge_next hsrc_ref hpre_v.2.2.1 hgt
+        rw [← hnsrc] at hge_ns
+        have hn_ns : ¬ (rsns[v]?.getD 0xFFFFFFFF#32).toNat < nsrc := by omega
+        simp only [hn_ns, ↓reduceIte]
+        have hv_eq : rsnsL'[v]? = rsnsL[v]? := by
+          rw [hrsns_upd]; split
+          · rename_i hfn
+            obtain ⟨_, _, _, _, _, hrs0, _⟩ := hforced hfn
+            have hne_fv : v ≠ forced_v.toNat := by intro h; subst h; omega
+            rw [List.getElem?_set_ne (Ne.symm hne_fv)]
+          · rfl
+        rw [hv_eq]; exact hprev
+
+/-- Promotes final `CompactArenaReasonsInv` into `CompactReasonPost`. -/
+public theorem compactArenaReasonsInv_to_post {F_cur : List (List Nat)}
+    {old_cv ncv src dst alen : Nat} {inv : List (BitVec 32)} {ar_orig arE : List (BitVec 32)}
+    {vals : List (BitVec 8)} {lvl rsns rsnsE ws1 : List (BitVec 32)}
+    (hr_inv : CompactArenaReasonsInv F_cur old_cv ncv src dst inv ar_orig arE vals lvl rsns
+      rsnsE ws1)
+    (hpre_r : CompactReasonPre old_cv alen ar_orig vals lvl rsns ws1)
+    (hdone : ∀ r ∈ arenaClauseRefs ar_orig alen, r < src) :
+    CompactReasonPost F_cur old_cv ncv inv dst ar_orig arE vals lvl rsns rsnsE ws1 := by
+  refine ⟨hr_inv.1, fun v hv s hs hval hlvl hne hbit => ?_⟩
+  have hpre_v := hpre_r v hv s hs hval hlvl hne hbit
+  have hr_lt := hdone _ hpre_v.2.2.1
+  have hr := hr_inv.2 v hv s hs hval hlvl hne hbit
+  simp only [hr_lt, ↓reduceIte] at hr
+  exact hr
+
 end LeanQbe.T.Examples.Kissat.Proofs.Compact

@@ -247,33 +247,32 @@ public theorem TransOuterBase.toWitness_of_src_clean {F0 : CNF Nat} {F_cur : Lis
         rw [htrl_d i hi, htrl_d j hj] at he
         exact hw0.trail_vars_nodup i j (hte ▸ hi) (hte ▸ hj) he
       vals_domain := fun l hl => by rw [hvals_d l]; exact hw0.vals_domain l (hcv ▸ hl)
-      vals_true_iff := fun l hl => by
-        rw [hvals_d l, hte]; constructor
-        · rintro h1; obtain ⟨i, hi, he⟩ := (hw0.vals_true_iff l (hcv ▸ hl)).mp h1
-          exact ⟨i, hi, by rw [htrl_d i (hte ▸ hi), he]⟩
-        · rintro ⟨i, hi, he⟩; rw [htrl_d i (hte ▸ hi)] at he
-          exact (hw0.vals_true_iff l (hcv ▸ hl)).mpr ⟨i, hi, he⟩
-      vals_false_iff := fun l hl => by
-        rw [hvals_d l, hte]; constructor
-        · rintro h1; obtain ⟨i, hi, he⟩ := (hw0.vals_false_iff l (hcv ▸ hl)).mp h1
-          exact ⟨i, hi, by rw [htrl_d i (hte ▸ hi), he]⟩
-        · rintro ⟨i, hi, he⟩; rw [htrl_d i (hte ▸ hi)] at he
-          exact (hw0.vals_false_iff l (hcv ▸ hl)).mpr ⟨i, hi, he⟩
-      lvl_le := fun i hi => by
-        rw [hcl_h_nat, htrl_d i hi, hlvl_d]; have := hw0.lvl_le i (hte ▸ hi); omega
+      vals_neg_iff := fun l hl => by
+        rw [hvals_d l, hvals_d (l ^^^ 1)]
+        exact hw0.vals_neg_iff l (hcv ▸ hl)
+      trail_vals_true := fun i hi => by
+        rw [htrl_d i hi, hvals_d _]
+        exact hw0.trail_vals_true i (hte ▸ hi)
+      vals_pos_on_trail := fun l hl hv hp => by
+        rw [hvals_d l] at hv; rw [hlvl_d] at hp
+        obtain ⟨i, hi, he⟩ := hw0.vals_pos_on_trail l (hcv ▸ hl) hv hp
+        exact ⟨i, hte ▸ hi, by rw [htrl_d i (hte ▸ hi), he]⟩
+      vals_lvl_le := fun l hl hv => by
+        rw [hvals_d l] at hv; rw [hcl_h_nat, hlvl_d]
+        have := hw0.vals_lvl_le l (hcv ▸ hl) hv; omega
       dec_earliest := fun i j hi hj hleq hdec => by
         rw [htrl_d i hi, htrl_d j hj, hlvl_d, hlvl_d] at hleq
         rw [htrl_d j hj, hlvl_d, hrsn_d] at hdec
         exact hw0.dec_earliest i j (hte ▸ hi) (hte ▸ hj) hleq hdec
       levels_inhabited := fun L h1 h2 => by rw [hcl_h_nat] at h2; omega
-      level0_sound := fun i hi hl0 => by
-        rw [htrl_d i hi, hlvl_d] at hl0; rw [htrl_d i hi]
-        exact hw0.level0_sound i (hte ▸ hi) hl0
+      vals_level0_sound := fun l hl hv hl0 => by
+        rw [hvals_d l] at hv; rw [hlvl_d] at hl0
+        exact hw0.vals_level0_sound l (hcv ▸ hl) hv hl0
       trail_pos_inv := fun i hi => by
         rw [htp, htrl_d i hi]; exact hw0.trail_pos_inv i (hte ▸ hi)
-      level0_rsn_none := fun idx hidx hl0 => by
-        rw [htrl_d idx hidx, hlvl_d] at hl0; rw [htrl_d idx hidx, hrsn_d]
-        exact hw0.level0_rsn_none idx (hte ▸ hidx) hl0
+      vals_level0_rsn_none := fun l hl hv hl0 => by
+        rw [hvals_d l] at hv; rw [hlvl_d] at hl0; rw [hrsn_d]
+        exact hw0.vals_level0_rsn_none l (hcv ▸ hl) hv hl0
       frame_trail_lt := fun L hL => by
         rw [hcl_h_nat] at hL; rw [hft, hte]; exact hw0.frame_trail_lt L (by omega)
       frame_trail_mono := fun L1 L2 h1 h2 => by
@@ -281,14 +280,20 @@ public theorem TransOuterBase.toWitness_of_src_clean {F0 : CNF Nat} {F_cur : Lis
       frame_trail_before_lt := fun L h1 h2 => by rw [hcl_h_nat] at h2; omega
       reason_inv := fun idx hidx hne => by
         rw [htrl_d idx hidx, hrsn_d] at hne ⊢
-        have hl0 : (vs0.level[(vs0.trail[idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
-          have := hw0.lvl_le idx (hte ▸ hidx); omega
-        exact absurd (hw0.level0_rsn_none idx (hte ▸ hidx) hl0) hne
+        have htr := hw0.trail_vals_true idx (hte ▸ hidx)
+        have htrl := hw0.trail_lits_lt idx (hte ▸ hidx)
+        have hl0 :
+            (vs0.level[(vs0.trail[idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
+          have := hw0.vals_lvl_le _ htrl htr; omega
+        exact absurd (hw0.vals_level0_rsn_none _ htrl htr hl0) hne
       reason_lit_mem := fun idx hidx hne _ => by
         rw [htrl_d idx hidx, hrsn_d] at hne
-        have hl0 : (vs0.level[(vs0.trail[idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
-          have := hw0.lvl_le idx (hte ▸ hidx); omega
-        exact absurd (hw0.level0_rsn_none idx (hte ▸ hidx) hl0) hne
+        have htr := hw0.trail_vals_true idx (hte ▸ hidx)
+        have htrl := hw0.trail_lits_lt idx (hte ▸ hidx)
+        have hl0 :
+            (vs0.level[(vs0.trail[idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
+          have := hw0.vals_lvl_le _ htrl htr; omega
+        exact absurd (hw0.vals_level0_rsn_none _ htrl htr hl0) hne
       srch_ok := by rw [hal, har]; exact hw0.srch_ok }
 
 /-! ## 2. Outer Scan Loop Invariant (`TransOuterInv`) -/
@@ -1075,12 +1080,13 @@ public theorem TransUnrollInv.trail_end_lt_of_unassigned {F0 : CNF Nat} {F_cur :
       (vs.trail[a]?.getD 0#32).toNat / 2 ≠ (vs.trail[b]?.getD 0#32).toNat / 2 := by
     intro a b ha hb1 hb2 hij
     obtain ⟨lit, hget, hlt, hpre0, _, _, _⟩ := hu.bfs_trl_inv b hb1 hb2
+    have hta := hw0.trail_vals_true a (hs_te ▸ ha)
     rw [htr a ha, show (vs.trail[b]?.getD 0#32).toNat = lit.toNat by simp [hget]] at hij
     rcases (litVar_eq_iff _ _).mp hij.symm with heq | heq
-    · have ht := (hw0.vals_true_iff _ (hpre_cv ▸ hlt)).mpr ⟨a, hs_te ▸ ha, heq.symm⟩
-      rw [← hpre_vals, hpre0] at ht; cases ht
-    · have hf := (hw0.vals_false_iff _ (hpre_cv ▸ hlt)).mpr
-        ⟨a, hs_te ▸ ha, by rw [heq]; exact (litNeg_litNeg _).symm⟩
+    · rw [← heq, ← hpre_vals, hpre0] at hta; cases hta
+    · have hf := (hw0.vals_neg_iff _ (hpre_cv ▸ hlt)).mpr
+        (by rw [show lit.toNat ^^^ 1 = (vs0.trail[a]?.getD 0#32).toNat by
+          rw [heq]; exact litNeg_litNeg _]; exact hta)
       rw [← hpre_vals, hpre0] at hf; cases hf
   refine inj_lt_of_missing (fun i => (vs.trail[i]?.getD 0#32).toNat / 2) ?_ ?_
     (by omega : ot / 2 < h_pre.cur_vars.toNat) ?_
@@ -1102,7 +1108,12 @@ public theorem TransUnrollInv.trail_end_lt_of_unassigned {F0 : CNF Nat} {F_cur :
     by_cases his : i < saved
     · have hpre_nz : vs_pre.values[ot]?.getD 0#8 ≠ 0#8 := by
         rw [hpre_vals]; intro hz; rw [htr i his] at hij
-        exact (coreWitnessInv_vals_zero_iff hw0 (hpre_cv ▸ hot)).mp hz i (hs_te ▸ his) hij
+        have hta := hw0.trail_vals_true i (hs_te ▸ his)
+        rcases (litVar_eq_iff _ _).mp hij with heq | heq
+        · rw [heq, hz] at hta; cases hta
+        · change (vs0.trail[i]?.getD 0#32).toNat = ot ^^^ 1 at heq
+          have hneg := (hw0.vals_neg_iff ot (hpre_cv ▸ hot)).mpr (by rw [← heq]; exact hta)
+          rw [hz] at hneg; cases hneg
       rw [hu.vals_pres ot hot hpre_nz] at hzero; exact hpre_nz hzero
     · obtain ⟨lit, hget, _, _, hv1, hvff, _⟩ := hu.bfs_trl_inv i (by omega) hi
       simp [hget] at hij; rcases (litVar_eq_iff _ _).mp hij with heq | heq
@@ -1117,10 +1128,14 @@ private theorem pre_xor_zero {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hpv : vs_pre.values = vs0.values) (hpcv : h_pre.cur_vars = h0.cur_vars)
     (hl : l < 2 * h_pre.cur_vars.toNat) (h0v : vs_pre.values[l]?.getD 0#8 = 0#8) :
     vs_pre.values[l ^^^ 1]?.getD 0#8 = 0#8 := by
-  rw [hpv]
-  refine (coreWitnessInv_vals_zero_iff hw0 (hpcv ▸ litNeg_lt_two_mul hl)).mpr fun i hi => ?_
-  rw [tr_xor1_div2]
-  exact (coreWitnessInv_vals_zero_iff hw0 (hpcv ▸ hl)).mp (hpv ▸ h0v) i hi
+  rw [hpv] at h0v ⊢
+  rcases hw0.vals_domain (l ^^^ 1) (hpcv ▸ litNeg_lt_two_mul hl) with h0 | h1 | hff
+  · exact h0
+  · have hneg := (hw0.vals_neg_iff l (hpcv ▸ hl)).mpr h1
+    rw [h0v] at hneg; cases hneg
+  · have hneg := (hw0.vals_neg_iff (l ^^^ 1) (hpcv ▸ litNeg_lt_two_mul hl)).mp hff
+    change vs0.values[(l ^^^ 1) ^^^ 1]?.getD 0#8 = 1#8 at hneg
+    rw [show (l ^^^ 1) ^^^ 1 = l from litNeg_litNeg l, h0v] at hneg; cases hneg
 
 public theorem TransUnrollInv.init {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h_pre : FullHdr} {vs0 vs_pre : ArrVals} {src : Nat}
@@ -1360,9 +1375,13 @@ public theorem TransUnrollInv.entails_src_of_falsified {F0 : CNF Nat} {F_cur : L
       exact entails_pair_collapse hent hent_lit
   · have hpre_ff : vs0.values[ot]?.getD 0#8 = 0xFF#8 := by
       rw [← hpre_vals, ← hu.vals_pres ot hot hp0, hfals]
-    obtain ⟨i, hi, heq⟩ := (hw0.vals_false_iff ot (hpre_cv ▸ hot)).mp hpre_ff
+    have hnot_lt := litNeg_lt_two_mul hot
+    have hpre_t : vs0.values[ot ^^^ 1]?.getD 0#8 = 1#8 :=
+      (hw0.vals_neg_iff ot (hpre_cv ▸ hot)).mp hpre_ff
     have hcl_nat : h0.cur_level.toNat = 0 := by rw [hcl0]; rfl
-    have hs := hw0.level0_sound i hi (by have := hw0.lvl_le i hi; omega); rw [heq] at hs
+    have hl0 : (vs0.level[(ot ^^^ 1) / 2]?.getD 0#32).toNat = 0 := by
+      have := hw0.vals_lvl_le (ot ^^^ 1) (hpre_cv ▸ hnot_lt) hpre_t; omega
+    have hs := hw0.vals_level0_sound (ot ^^^ 1) (hpre_cv ▸ hnot_lt) hpre_t hl0
     exact entails_unit_resolve_pair hent hs
 
 public theorem TransUnrollInv.unroll_step {F0 : CNF Nat} {F_cur : List (List Nat)}

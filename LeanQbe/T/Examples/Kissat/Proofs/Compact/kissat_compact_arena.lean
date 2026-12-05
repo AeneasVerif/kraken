@@ -67,32 +67,40 @@ private theorem arenaLoopHdr_upd_eq (h : FullHdr) (al fr ni nr wl wu nb oom : Bi
 private theorem compactArena_exit_phase {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop} (hF : CompactFrameOk F)
     {hp : BitVec 64} {h : FullHdr} {F0 : CNF Nat} {F_cur : List (List Nat)} {ncv : Nat}
-    {old_cv dst fred irred redd status : BitVec 64} {inv : List (BitVec 32)}
-    {vals : List (BitVec 8)} {ws1 ll ar wvec wstk ws : List (BitVec 32)}
-    {R : Mem 64 → Prop} {arE wvecE wstkE wsE : List (BitVec 32)}
+    {old_cv srcE dst fred irred redd status : BitVec 64} {inv : List (BitVec 32)}
+    {vals : List (BitVec 8)} {lvl rsns_orig ws1 ll ar wvec wstk ws : List (BitVec 32)}
+    {R : Mem 64 → Prop} {arE rsnsE wvecE wstkE wsE : List (BitVec 32)}
     {wlE wuE nbE oomE : BitVec 64} {mE : Mem 64}
     (hal_le : h.arena_len.toNat ≤ h.arena_cap.toNat)
-    (har0 : ar.length = h.arena_cap.toNat)
+    (har0 : ar.length = h.arena_cap.toNat) (_hlvl : lvl.length = h.max_vars.toNat)
+    (hrsns0 : rsns_orig.length = h.max_vars.toNat)
     (hwv0 : wvec.length = 4 * h.max_vars.toNat) (hws0 : wstk.length = h.wcap.toNat)
     (hll_len : ll.length = 16) (hws0' : ws.length = 2 * h.max_vars.toNat)
     (hd_le : dst.toNat ≤ h.arena_len.toNat)
     (hwlE : wlE.toNat ≤ h.wcap.toNat) (harE : arE.length = h.arena_cap.toNat)
+    (hrsnsE : rsnsE.length = h.max_vars.toNat)
     (hwvE : wvecE.length = 4 * h.max_vars.toNat) (hwsE : wstkE.length = h.wcap.toNat)
     (hwsE' : wsE.length = 2 * h.max_vars.toNat)
     (hst_ok : status = 0#64 ∨ status = 2#64 ∨ status = 3#64)
     (hst2 : status = 2#64 → F0.Unsat) (hst3 : status = 3#64 → oomE = 1#64)
     (hpreE : CompactArenaPrefix ncv inv F_cur arE dst.toNat)
     (hbinE : CompactUnmapBinsOk ncv inv F_cur old_cv.toNat wlE.toNat wvecE wstkE)
+    (hpre_r : CompactReasonPre old_cv.toNat h.arena_len.toNat ar vals lvl rsns_orig ws1)
+    (hreas_exit : status = 0#64 →
+      CompactArenaReasonsInv F_cur old_cv.toNat ncv srcE.toNat dst.toNat inv
+        ar arE vals lvl rsns_orig rsnsE ws1 ∧
+      ∀ r ∈ arenaClauseRefs ar h.arena_len.toNat, r < srcE.toNat)
     (hmE : (Eq ((arenaLoopHdr h wlE wuE nbE oomE).At hp) ⋆
       ArrSet (arenaLoopHdr h wlE wuE nbE oomE) compactArenaArrs
-        (arenaArrVals arE vals ws1 wvecE wstkE ll wsE) ⋆
+        (arenaArrVals arE vals lvl rsnsE ws1 wvecE wstkE ll wsE) ⋆
       F hp (arenaLoopHdr h wlE wuE nbE oomE) ⋆ R) mE)
     (hQ : ∀ (ast al' fred' ni' nr' wl' wu' nb' oom' : BitVec 64)
-      (ar' wvec' wstk' ll' ws' : List (BitVec 32)) (m' : Mem 64),
+      (ar' rsns' wvec' wstk' ll' ws' : List (BitVec 32)) (m' : Mem 64),
       let h' := compactArenaUpdHdr h al' fred' ni' nr' wl' wu' nb' oom'
       CompactArenaPost F0 F_cur ncv inv h old_cv ast al' wl' oom'
-        ar ar' wvec wvec' wstk wstk' ll' ws ws' →
+        ar ar' vals lvl rsns_orig rsns' ws1 wvec wvec' wstk wstk' ll' ws ws' →
       (Eq (h'.At hp) ⋆ array (t := i32) h.arena ar' ⋆ array (t := i8) h.values vals ⋆
+        array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns' ⋆
         array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvec' ⋆
         array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.last_learned ll' ⋆
         array (t := i32) h.wsort ws' ⋆ F hp h' ⋆ R) m' →
@@ -132,16 +140,18 @@ private theorem compactArena_exit_phase {Γ : Env} {Q : Post [i64]} {X : XPost}
       rw [arenaLoopHdr_upd_eq] at hm5
       have hm5' : (Eq (hExit.At hp) ⋆
           (array (t := i32) h.arena arE ⋆ (array (t := i8) h.values vals ⋆
+          (array (t := i32) h.level lvl ⋆ (array (t := i32) h.reason rsnsE ⋆
           (array (t := i32) h.work_stk1 ws1 ⋆ (array (t := i32) h.watch_vec wvecE ⋆
           (array (t := i32) h.watch_stk wstkE ⋆ (array (t := i32) h.last_learned ll ⋆
-          (array (t := i32) h.wsort wsE ⋆ (F hp hExit ⋆ R))))))))) m5 :=
+          (array (t := i32) h.wsort wsE ⋆ (F hp hExit ⋆ R))))))))))) m5 :=
         arena_frame_upd hF (h := h) (h1 := hLoop) (h2 := hExit)
           ⟨rfl, rfl, rfl, rfl, rfl, rfl, id⟩ hm5
       let LlInv : ClearLlSt → Mem 64 → Prop := fun st mLi =>
         (Eq (hExit.At hp) ⋆ (array (t := i32) h.arena arE ⋆ (array (t := i8) h.values vals ⋆
+          (array (t := i32) h.level lvl ⋆ (array (t := i32) h.reason rsnsE ⋆
           (array (t := i32) h.work_stk1 ws1 ⋆ (array (t := i32) h.watch_vec wvecE ⋆
           (array (t := i32) h.watch_stk wstkE ⋆ (array (t := i32) h.last_learned st.llL ⋆
-          (array (t := i32) h.wsort wsE ⋆ (F hp hExit ⋆ R))))))))) mLi
+          (array (t := i32) h.wsort wsE ⋆ (F hp hExit ⋆ R))))))))))) mLi
       refine wp_while_state (fun st : ClearLlSt => (st.li, ()))
         (fun st => 16 - st.li.toNat) LlInv ?_ ?_
       · intro Jli hLoopLi
@@ -177,11 +187,13 @@ private theorem compactArena_exit_phase {Γ : Env} {Q : Post [i64]} {X : XPost}
                     · subst hje; exact List.getElem?_set_self (by omega)
                     · rw [List.getElem?_set_ne (Ne.symm hje)]; exact st.hclr j (by omega)
                   have hm_ll' : (Eq (hExit.At hp) ⋆ (array (t := i32) h.arena arE ⋆
-                      (array (t := i8) h.values vals ⋆ (array (t := i32) h.work_stk1 ws1 ⋆
+                      (array (t := i8) h.values vals ⋆ (array (t := i32) h.level lvl ⋆
+                      (array (t := i32) h.reason rsnsE ⋆
+                      (array (t := i32) h.work_stk1 ws1 ⋆
                       (array (t := i32) h.watch_vec wvecE ⋆
                       (array (t := i32) h.watch_stk wstkE ⋆
                       (array (t := i32) h.last_learned ll' ⋆ (array (t := i32) h.wsort wsE ⋆
-                      (F hp hExit ⋆ R))))))))) m_ll := by
+                      (F hp hExit ⋆ R))))))))))) m_ll := by
                     rw [← hll'_eq]
                     simpa only [Std.ExtHashMap.sep_assoc] using hm_ll
                   exact hLoopLi ⟨st.li + 1#64, ll', by rw [hli1_eq]; omega,
@@ -196,15 +208,21 @@ private theorem compactArena_exit_phase {Γ : Env} {Q : Post [i64]} {X : XPost}
               have hllF : LastLearnedWf dst.toNat arE st.llL :=
                 lastLearnedWf_of_cleared fun j hj => by
                   rw [st.hclr j (by omega), Option.getD_some]
+              have hreasF : status = 0#64 →
+                  CompactReasonPost F_cur old_cv.toNat ncv inv dst.toNat
+                    ar arE vals lvl rsns_orig rsnsE ws1 := fun h0 =>
+                let ⟨hr_e, hdone⟩ := hreas_exit h0
+                compactArenaReasonsInv_to_post hr_e hpre_r hdone
               have hpost : CompactArenaPost F0 F_cur ncv inv h old_cv status dst wlE oomE
-                  ar arE wvec wvecE wstk wstkE st.llL ws wsE :=
-                ⟨by omega, hwlE, harE.trans har0.symm, hwvE.trans hwv0.symm, hwsE.trans hws0.symm,
-                 st.hll_len, hwsE'.trans hws0'.symm, hst_ok, hst2, hst3, hbinE, harF, hllF⟩
+                  ar arE vals lvl rsns_orig rsnsE ws1 wvec wvecE wstk wstkE st.llL ws wsE :=
+                ⟨by omega, hwlE, harE.trans har0.symm, hrsnsE.trans hrsns0.symm,
+                 hwvE.trans hwv0.symm, hwsE.trans hws0.symm, st.hll_len,
+                 hwsE'.trans hws0'.symm, hst_ok, hst2, hst3, hbinE, harF, hllF, hreasF⟩
               sym =>
                 fsteps
                 ftactic =>
-                  refine hQ status dst fred irred redd wlE wuE nbE oomE arE wvecE wstkE st.llL wsE
-                    mLi hpost ?_
+                  refine hQ status dst fred irred redd wlE wuE nbE oomE arE rsnsE wvecE wstkE
+                    st.llL wsE mLi hpost ?_
                   simpa only [Std.ExtHashMap.sep_assoc] using hmLi
 
 private theorem compactArena_outer_step {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -214,7 +232,7 @@ private theorem compactArena_outer_step {Γ : Env} {Q : Post [i64]} {X : XPost}
     {J1 : Cont [i64, i64, i64, i64, i64, i64]} {Jl : Cont [i64, i64, i64, i64, i64]}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {ncv : Nat} {hp : BitVec 64} {h : FullHdr}
     {old_cv nlits : BitVec 64} {inv : List (BitVec 32)} {ar_orig : List (BitVec 32)}
-    {vals : List (BitVec 8)} {ws1 ll : List (BitVec 32)} {R : Mem 64 → Prop}
+    {vals : List (BitVec 8)} {lvl rsns_orig rsnsL ws1 ll : List (BitVec 32)} {R : Mem 64 → Prop}
     {st : CompactArenaSt h.arena_len.toNat} {arL wvecL wstkL wsL : List (BitVec 32)}
     {wlL wuL nbL oomL : BitVec 64} {mL : Mem 64}
     (hmax_lt : h.max_vars.toNat < 2 * dimacsBound)
@@ -225,6 +243,8 @@ private theorem compactArena_outer_step {Γ : Env} {Q : Post [i64]} {X : XPost}
     (har0_len : ar_orig.length = h.arena_cap.toNat)
     (harL_len : arL.length = h.arena_cap.toNat)
     (hvals_len : vals.length = 2 * h.max_vars.toNat)
+    (hlvl_len : lvl.length = h.max_vars.toNat)
+    (hrsns_len : rsnsL.length = h.max_vars.toNat)
     (hws1_len : ws1.length = 2 * h.max_vars.toNat)
     (hwv_len : wvecL.length = 4 * h.max_vars.toNat) (hws_len : wstkL.length = h.wcap.toNat)
     (hll_len : ll.length = 16) (hwsL_len : wsL.length = 2 * h.max_vars.toNat)
@@ -244,40 +264,20 @@ private theorem compactArena_outer_step {Γ : Env} {Q : Post [i64]} {X : XPost}
     (har_tail : ∀ j, st.src.toNat ≤ j → j < h.arena_len.toNat → arL[j]? = ar_orig[j]?)
     (hpreL : CompactArenaPrefix ncv inv F_cur arL st.dst.toNat)
     (hbinL : CompactUnmapBinsOk ncv inv F_cur old_cv.toNat wlL.toNat wvecL wstkL)
+    (hpre_r : CompactReasonPre old_cv.toNat h.arena_len.toNat ar_orig vals lvl rsns_orig ws1)
+    (hr_invL : CompactArenaReasonsInv F_cur old_cv.toNat ncv st.src.toNat st.dst.toNat inv
+      ar_orig arL vals lvl rsns_orig rsnsL ws1)
     (hmL : (Eq ((arenaLoopHdr h wlL wuL nbL oomL).At hp) ⋆
       ArrSet (arenaLoopHdr h wlL wuL nbL oomL) compactArenaArrs
-        (arenaArrVals arL vals ws1 wvecL wstkL ll wsL) ⋆
+        (arenaArrVals arL vals lvl rsnsL ws1 wvecL wstkL ll wsL) ⋆
       F hp (arenaLoopHdr h wlL wuL nbL oomL) ⋆ R) mL)
     (hJ1 : ∀ (xs : Tup Val [i64, i64, i64, i64, i64, i64]) (mE : Mem 64),
-      (xs.2.1.toNat ≤ h.arena_len.toNat ∧
-        (xs.2.2.2.2.2.1 = 0#64 ∨ xs.2.2.2.2.2.1 = 2#64 ∨ xs.2.2.2.2.2.1 = 3#64) ∧
-        (xs.2.2.2.2.2.1 = 2#64 → F0.Unsat) ∧
-        ∃ (arE wvecE wstkE wsE : List (BitVec 32)) (wlE wuE nbE oomE : BitVec 64),
-          wlE.toNat ≤ h.wcap.toNat ∧ arE.length = h.arena_cap.toNat ∧
-          wvecE.length = 4 * h.max_vars.toNat ∧ wstkE.length = h.wcap.toNat ∧
-          wsE.length = 2 * h.max_vars.toNat ∧ (xs.2.2.2.2.2.1 = 3#64 → oomE = 1#64) ∧
-          CompactArenaPrefix ncv inv F_cur arE xs.2.1.toNat ∧
-          CompactUnmapBinsOk ncv inv F_cur old_cv.toNat wlE.toNat wvecE wstkE ∧
-          (Eq ((arenaLoopHdr h wlE wuE nbE oomE).At hp) ⋆
-            ArrSet (arenaLoopHdr h wlE wuE nbE oomE) compactArenaArrs
-              (arenaArrVals arE vals ws1 wvecE wstkE ll wsE) ⋆
-            F hp (arenaLoopHdr h wlE wuE nbE oomE) ⋆ R) mE) → J1 xs mE)
+      ArenaJ1Post F F0 F_cur ncv inv hp h old_cv ar_orig vals lvl rsns_orig ws1 ll R xs mE →
+      J1 xs mE)
     (hLoopL : ∀ (xs : Tup Val [i64, i64, i64, i64, i64]) (m' : Mem 64),
       h.arena_len.toNat - xs.1.toNat < h.arena_len.toNat - st.src.toNat →
-      (xs.2.1.toNat ≤ xs.1.toNat ∧ xs.1.toNat ≤ h.arena_len.toNat ∧
-        (xs.1.toNat = h.arena_len.toNat ∨
-          xs.1.toNat ∈ arenaClauseRefs ar_orig h.arena_len.toNat) ∧
-        ∃ (arL' wvecL' wstkL' wsL' : List (BitVec 32)) (wlL' wuL' nbL' oomL' : BitVec 64),
-          wlL'.toNat ≤ h.wcap.toNat ∧ arL'.length = h.arena_cap.toNat ∧
-          wvecL'.length = 4 * h.max_vars.toNat ∧ wstkL'.length = h.wcap.toNat ∧
-          wsL'.length = 2 * h.max_vars.toNat ∧
-          (∀ j, xs.1.toNat ≤ j → j < h.arena_len.toNat → arL'[j]? = ar_orig[j]?) ∧
-          CompactArenaPrefix ncv inv F_cur arL' xs.2.1.toNat ∧
-          CompactUnmapBinsOk ncv inv F_cur old_cv.toNat wlL'.toNat wvecL' wstkL' ∧
-          (Eq ((arenaLoopHdr h wlL' wuL' nbL' oomL').At hp) ⋆
-            ArrSet (arenaLoopHdr h wlL' wuL' nbL' oomL') compactArenaArrs
-              (arenaArrVals arL' vals ws1 wvecL' wstkL' ll wsL') ⋆
-            F hp (arenaLoopHdr h wlL' wuL' nbL' oomL') ⋆ R) m') → Jl xs m') :
+      ArenaJlPost F F_cur ncv inv hp h old_cv ar_orig vals lvl rsns_orig ws1 ll R xs m' →
+      Jl xs m') :
     wp Γ Q X
       (Expr.let_ ⟨OpCode.add i64, (Arg.var st.src, Arg.imm 3, ())⟩ fun p_9 =>
        Expr.let_ ⟨OpCode.cmp CmpOp.ugt i64 Ty.bool rfl,
@@ -315,12 +315,13 @@ private theorem compactArena_outer_step {Γ : Env} {Q : Post [i64]} {X : XPost}
           Expr.jnz (Arg.var p_25.fst)
           (Expr.jump Jl (Arg.var p_18.fst, Arg.var st.dst, Arg.var st.fred, Arg.var st.irred,
             Arg.var st.redd, ()))
-          (Expr.group (sig := [[.bool, i32, i32]]) (fun _Js_2 =>
-           Blocks.cons (fun p_26 =>
+          (Expr.group (sig := [[.bool, i32, i32, i32, i32]]) (fun _Js_2 =>
+           Blocks.cons (fun p_28 =>
            arenaKeepExpr Val Cont hp st.src st.dst st.fred st.irred st.redd p_18.fst h.arena
-             ld_4 p_26.fst p_26.snd.fst J1 Jl) Blocks.nil) fun Js_2 =>
-           arenaInnerExpr Val Cont st.src st.dst nlits h.arena h.values h.work_stk1 ld_5
-             Js_2.fst))))) mL := by
+             h.reason ld_4 p_28.fst p_28.snd.fst p_28.snd.snd.fst p_28.snd.snd.snd.fst J1 Jl)
+             Blocks.nil) fun Js_2 =>
+           arenaInnerExpr Val Cont st.src st.dst nlits h.arena h.values h.level h.reason
+             h.work_stk1 ld_5 ld_4 Js_2.fst))))) mL := by
   have hmx := hmax_lt; have hac := hcap_lt; have hwc := hwc_lt
   unfold dimacsBound at hmx hac hwc
   have hsrc_ref : st.src.toNat ∈ arenaClauseRefs ar_orig h.arena_len.toNat :=
@@ -382,7 +383,8 @@ private theorem compactArena_outer_step {Γ : Env} {Q : Post [i64]} {X : XPost}
     fsteps_nogrp
     ftactic =>
       refine wp_call_of_spec _ _ (hnext _ _ _ X ?_)
-      refine ⟨hL, arL, array (t := i8) h.values vals ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+      refine ⟨hL, arL, array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
+        array (t := i32) h.reason rsnsL ⋆ array (t := i32) h.work_stk1 ws1 ⋆
         array (t := i32) h.watch_vec wvecL ⋆ array (t := i32) h.watch_stk wstkL ⋆
         array (t := i32) h.last_learned ll ⋆ array (t := i32) h.wsort wsL ⋆ F hp hL ⋆ R,
         harL_ok, ?_, ?_⟩
@@ -394,14 +396,43 @@ private theorem compactArena_outer_step {Γ : Env} {Q : Post [i64]} {X : XPost}
         · ftactic =>
             rw [hnsrc64, hnsrc_to]; omega
         · ftactic =>
-            exact ⟨by rw [hnsrc64, hnsrc_to]; exact Nat.le_trans st.hd_le (by omega),
-              by rw [hnsrc64, hnsrc_to]; omega,
-              by rw [hnsrc64, hnsrc_to]; exact hnsrc_mem,
-              arL, wvecL, wstkL, wsL, wlL, wuL, nbL, oomL, hwl_le, harL_len, hwv_len, hws_len,
-              hwsL_len,
-              by rw [hnsrc64, hnsrc_to]
-                 exact fun j hj1 hj2 => har_tail j (by omega) hj2,
-              hpreL, hbinL, by rw [arenaArrSet_loopHdr]; exact hmL⟩
+            have hgarb_t : (hdr &&& 524288#32) ≠ 0#32 := hc
+            have hno_src : ∀ v < old_cv.toNat, ∀ s < 2,
+                vals[2 * v + s]?.getD 0#8 = 1#8 → 0 < (lvl[v]?.getD 0#32).toNat →
+                (rsns_orig[v]?.getD 0xFFFFFFFF#32).toNat ≠ st.src.toNat :=
+              fun v hv s hs hv1 hl => by
+              intro hrs
+              by_cases hff : rsns_orig[v]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
+              · have := hsrc_lt; rw [hff] at hrs
+                have : (0xFFFFFFFF#32 : BitVec 32).toNat = 2 ^ 32 - 1 := by decide
+                omega
+              · have hbit : (rsns_orig[v]?.getD 0xFFFFFFFF#32 &&& 0x80000000#32) = 0#32 := by
+                  have hlt31 : (rsns_orig[v]?.getD 0xFFFFFFFF#32).toNat < 2 ^ 31 := by omega
+                  ext i hi
+                  simp only [BitVec.getElem_and, BitVec.getElem_zero]
+                  by_cases h31 : i = 31
+                  · subst h31
+                    rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit_lt_two_pow hlt31,
+                      Bool.false_and]
+                  · have hz : (0x80000000#32 : BitVec 32)[i] = false := by
+                      rw [BitVec.getElem_eq_testBit_toNat,
+                        show (0x80000000#32 : BitVec 32).toNat = 2 ^ 31 by decide,
+                        Nat.testBit_two_pow]
+                      simp [Ne.symm h31]
+                    rw [hz, Bool.and_false]
+                have hgarb_f := (hpre_r v hv s hs hv1 hl hff hbit).2.2.2.1
+                rw [hrs] at hgarb_f
+                unfold arenaClauseGarb arenaHdr at hgarb_f
+                rw [har_s0_def] at hgarb_f
+                have : (hdr &&& 0x00080000#32) = 0#32 := by
+                  cases h0 : (hdr &&& 0x00080000#32) == 0#32 <;> simp_all
+                exact hgarb_t this
+            have hr_next := compactArenaReasonsInv_step_skip hr_invL hpre_r hsrc_ref rfl hno_src
+            unfold ArenaJlPost; dsimp only; rw [hnsrc64, hnsrc_to]
+            exact ⟨Nat.le_trans st.hd_le (by omega), by omega, hnsrc_mem,
+              arL, rsnsL, wvecL, wstkL, wsL, wlL, wuL, nbL, oomL, hwl_le, harL_len, hrsns_len,
+              hwv_len, hws_len, hwsL_len, fun j hj1 hj2 => har_tail j (by omega) hj2,
+              hpreL, hbinL, hr_next, by rw [arenaArrSet_loopHdr]; exact hmL⟩
         · ftactic =>
             have hng : (hdr &&& 0x00080000#32) = 0#32 := by
               have h1 : (hdr &&& 524288#32) = 0#32 := by
@@ -428,7 +459,7 @@ private theorem compactArena_outer_step {Γ : Env} {Q : Post [i64]} {X : XPost}
             have hol_lt : ∀ l ∈ olits, l < 2 * old_cv.toNat :=
               har_inv.lits_lt st.src.toNat hsrc_ref hgarb_f
             have hol_nd : (olits.map (· / 2)).Nodup := hnd st.src.toNat hsrc_ref hgarb_f
-            refine wp_join_group (ts := [.bool, i32, i32])
+            refine wp_join_group (ts := [.bool, i32, i32, i32, i32])
               (fun xs mI =>
                 xs.2.1.toNat ≤ old_sz.toNat ∧
                 ∃ arI : List (BitVec 32), arI.length = h.arena_cap.toNat ∧
@@ -440,26 +471,35 @@ private theorem compactArena_outer_step {Γ : Env} {Q : Post [i64]} {X : XPost}
                     (kept.map (· / 2)).Nodup ∧
                     (cnfOfClauses F_cur).EntailsClause
                       (cnfClause (kept.map (compactUnmapLit inv)))) ∧
+                  ArenaInnerReasonPost old_cv.toNat st.src.toNat inv ar_orig vals lvl rsns_orig
+                    xs.1 xs.2.1.toNat
+                    ((((arI.drop (st.dst.toNat + 3)).take xs.2.1.toNat).map BitVec.toNat).map
+                      (compactUnmapLit inv))
+                    xs.2.2.1 xs.2.2.2.1 ∧
                   (Eq (hL.At hp) ⋆ array (t := i32) h.arena arI ⋆ array (t := i8) h.values vals ⋆
+                    array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsnsL ⋆
                     array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvecL ⋆
                     array (t := i32) h.watch_stk wstkL ⋆ array (t := i32) h.last_learned ll ⋆
                     array (t := i32) h.wsort wsL ⋆ F hp hL ⋆ R) mI) ?_ ?_
-            · rintro _ ⟨sat, new_sz, _u, ⟨⟩⟩ mI ⟨hns_le, arI, harI, hpresI, hsatI, hmI⟩
-              dsimp only at hns_le hsatI
+            · rintro _ ⟨sat, new_sz, forced_v, other_old, _i, ⟨⟩⟩ mI
+                ⟨hns_le, arI, harI, hpresI, hsatI, hreas, hmI⟩
+              dsimp only at hns_le hsatI hreas
               exact kissat_compact_arena_keep hF hpush (wuL := wuL) (nbL := nbL) (oomL := oomL)
                 hmax_lt hcap_lt hwc_lt hcur hcv_le
-                hal_le hwl_le har0_len hvals_len hws1_len hwv_len hws_len hll_len hwsL_len
-                hext_u hncv_le st.hd_le hsrc_lt hsz3 hfit_src hnsrc_bounds hnsrc_to hnsrc64
-                hnsrc_mem hng (fun j hj1 hj2 => har_tail j (by omega) hj2) hpreL hbinL
-                hns_le harI hpresI hsatI
+                hal_le hwl_le har0_len hvals_len hlvl_len hrsns_len hws1_len hwv_len hws_len
+                hll_len hwsL_len hext_u hncv_le st.hd_le hsrc_lt hsrc_ref hsz3 hfit_src
+                hnsrc_bounds rfl hnsrc_to hnsrc64 hnsrc_mem hng
+                (fun j hj1 hj2 => har_tail j (by omega) hj2) hpreL hbinL hpre_r hr_invL
+                hns_le harI hpresI hsatI hreas
                 (by rw [arenaArrSet_loopHdr]
                     simpa only [Std.ExtHashMap.sep_assoc] using hmI) hJ1 hLoopL
             · intro Ji hJi
               exact kissat_compact_arena_inner (wlL := wlL) (wuL := wuL) (nbL := nbL)
                 (oomL := oomL) hmax_lt hcap_lt hcv_le hal_le harL_len har0_len
-                hvals_len hws1_len hnlits hbij hdom hfent st.hd_le hfit_src hol_len hol_mem
-                hol_lt hol_nd (har_inv.entails st.src.toNat hsrc_ref hgarb_f)
-                (fun j hj1 hj2 => har_tail j (by omega) (by omega))
+                hvals_len hlvl_len hrsns_len hws1_len hnlits hbij hdom hfent st.hd_le hfit_src
+                rfl har_s0_def.symm hol_len hol_mem hol_lt hol_nd
+                (har_inv.entails st.src.toNat hsrc_ref hgarb_f)
+                (fun j hj1 hj2 => har_tail j (by omega) (by omega)) hpreL hpre_r hr_invL
                 (by simpa only [Std.ExtHashMap.sep_assoc] using hmL) hJi
 
 /-! ## 2. Framed & Unframed Top-Level WP Theorems -/
@@ -472,15 +512,16 @@ public theorem kissat_compact_arena_wp_framed (Γ : Env)
     ∀ a m Q X, compactArenaSpecWith F a m Q X →
       Func.wp Γ kissat_compact_arena_body a m Q X := by
   rintro ⟨hp, old_cv, ⟨⟩⟩ m Q X
-    ⟨h, F0, F_cur, ncv, inv, ar, vals, ws1, wvec, wstk, ll, ws, R, hpre, hm, hQ⟩
+    ⟨h, F0, F_cur, ncv, inv, ar, vals, lvl, rsns, ws1, wvec, wstk, ll, ws, R, hpre, hm, hQ⟩
   have hmax_lt := hpre.max_vars_lt; have hcap_lt := hpre.arena_cap_lt
   have hwc_lt := hpre.wcap_lt; have hcur := hpre.cur_vars_eq; have hcv_le := hpre.cur_vars_le
   have hal_le := hpre.arena_len_le; have hwl_le := hpre.wlen_le; have har0 := hpre.ar_len
-  have hvals := hpre.vals_len; have hws1 := hpre.ws1_len; have hwv0 := hpre.wvec_len
+  have hvals := hpre.vals_len; have hlvl := hpre.lvl_len; have hrsns0 := hpre.rsns_len
+  have hws1 := hpre.ws1_len; have hwv0 := hpre.wvec_len
   have hws0 := hpre.wstk_len; have hll := hpre.ll_len; have hws0' := hpre.ws_len
   have hext_u := hpre.ext_sound; have har_inv := hpre.arena_inv; have hnd := hpre.nodup
   have hncv_le := hpre.ncv_le; have hbij := hpre.bij; have hdom := hpre.vals_tri
-  have hfent := hpre.false_entails; have hbin0 := hpre.bins_ok
+  have hfent := hpre.false_entails; have hbin0 := hpre.bins_ok; have hpre_r := hpre.reasons_pre
   have hmx := hmax_lt; have hac := hcap_lt; have hwc := hwc_lt
   unfold dimacsBound at hmx hac hwc
   have hcv_le' : old_cv.toNat ≤ h.max_vars.toNat := hcur ▸ hcv_le
@@ -499,42 +540,17 @@ public theorem kissat_compact_arena_wp_framed (Γ : Env)
     fsteps_nogrp
     ftactic =>
       refine wp_join_group (ts := [i64, i64, i64, i64, i64, i64])
-        (fun xs mE =>
-          let dst := xs.2.1
-          let status := xs.2.2.2.2.2.1
-          dst.toNat ≤ h.arena_len.toNat ∧ (status = 0#64 ∨ status = 2#64 ∨ status = 3#64) ∧
-          (status = 2#64 → F0.Unsat) ∧
-          ∃ (arE wvecE wstkE wsE : List (BitVec 32)) (wlE wuE nbE oomE : BitVec 64),
-            wlE.toNat ≤ h.wcap.toNat ∧ arE.length = h.arena_cap.toNat ∧
-            wvecE.length = 4 * h.max_vars.toNat ∧ wstkE.length = h.wcap.toNat ∧
-            wsE.length = 2 * h.max_vars.toNat ∧ (status = 3#64 → oomE = 1#64) ∧
-            CompactArenaPrefix ncv inv F_cur arE dst.toNat ∧
-            CompactUnmapBinsOk ncv inv F_cur old_cv.toNat wlE.toNat wvecE wstkE ∧
-            (Eq ((arenaLoopHdr h wlE wuE nbE oomE).At hp) ⋆
-              ArrSet (arenaLoopHdr h wlE wuE nbE oomE) compactArenaArrs
-                (arenaArrVals arE vals ws1 wvecE wstkE ll wsE) ⋆
-              F hp (arenaLoopHdr h wlE wuE nbE oomE) ⋆ R) mE) ?_ ?_
-      · rintro _ ⟨_src, dst, fred, irred, redd, status, ⟨⟩⟩ mE
-          ⟨hd_le, hst_ok, hst2, arE, wvecE, wstkE, wsE, wlE, wuE, nbE, oomE,
-           hwlE, harE, hwvE, hwsE, hwsE', hst3, hpreE, hbinE, hmE⟩
-        dsimp only at hd_le hst_ok hst2 hst3
-        exact compactArena_exit_phase hF hal_le har0 hwv0 hws0 hll hws0' hd_le
-          hwlE harE hwvE hwsE hwsE' hst_ok hst2 hst3 hpreE hbinE hmE hQ
+        (ArenaJ1Post F F0 F_cur ncv inv hp h old_cv ar vals lvl rsns ws1 ll R) ?_ ?_
+      · rintro _ ⟨srcE, dst, fred, irred, redd, status, ⟨⟩⟩ mE
+          ⟨hd_le, hst_ok, hst2, arE, rsnsE, wvecE, wstkE, wsE, wlE, wuE, nbE, oomE,
+           hwlE, harE, hrsnsE, hwvE, hwsE, hwsE', hst3, hpreE, hbinE, hreasE, hmE⟩
+        dsimp only at hd_le hst_ok hst2 hst3 hreasE
+        exact compactArena_exit_phase hF hal_le har0 hlvl hrsns0 hwv0 hws0 hll hws0' hd_le
+          hwlE harE hrsnsE hwvE hwsE hwsE' hst_ok hst2 hst3 hpreE hbinE hpre_r hreasE hmE hQ
       · intro J1 hJ1
         let OuterInv : CompactArenaSt h.arena_len.toNat → Mem 64 → Prop := fun st mL =>
-          (st.src.toNat = h.arena_len.toNat ∨
-            st.src.toNat ∈ arenaClauseRefs ar h.arena_len.toNat) ∧
-          ∃ (arL wvecL wstkL wsL : List (BitVec 32)) (wlL wuL nbL oomL : BitVec 64),
-            wlL.toNat ≤ h.wcap.toNat ∧ arL.length = h.arena_cap.toNat ∧
-            wvecL.length = 4 * h.max_vars.toNat ∧ wstkL.length = h.wcap.toNat ∧
-            wsL.length = 2 * h.max_vars.toNat ∧
-            (∀ j, st.src.toNat ≤ j → j < h.arena_len.toNat → arL[j]? = ar[j]?) ∧
-            CompactArenaPrefix ncv inv F_cur arL st.dst.toNat ∧
-            CompactUnmapBinsOk ncv inv F_cur old_cv.toNat wlL.toNat wvecL wstkL ∧
-            (Eq ((arenaLoopHdr h wlL wuL nbL oomL).At hp) ⋆
-              ArrSet (arenaLoopHdr h wlL wuL nbL oomL) compactArenaArrs
-                (arenaArrVals arL vals ws1 wvecL wstkL ll wsL) ⋆
-              F hp (arenaLoopHdr h wlL wuL nbL oomL) ⋆ R) mL
+          ArenaJlPost F F_cur ncv inv hp h old_cv ar vals lvl rsns ws1 ll R
+            (st.src, st.dst, st.fred, st.irred, st.redd, ()) mL
         sym =>
           fsteps_nogrp
           ftactic =>
@@ -548,14 +564,17 @@ public theorem kissat_compact_arena_wp_framed (Γ : Env)
                 ftactic =>
                   refine hLoopL ⟨0#64, 0#64, 0xFFFFFFFF#64, 0#64, 0#64,
                     Nat.zero_le _, Nat.zero_le _⟩ m
-                    ⟨hsrc0.elim (fun hz => Or.inl hz.symm) Or.inr, ar, wvec, wstk, ws, h.wlen,
-                     h.wusable, h.num_binary, h.oom, hwl_le, har0, hwv0, hws0, hws0',
-                     fun _ _ _ => rfl, compactArenaPrefix_empty _ _ _ _, hbin0, ?_⟩
+                    ⟨Nat.zero_le _, Nat.zero_le _, hsrc0.elim (fun hz => Or.inl hz.symm) Or.inr,
+                     ar, rsns, wvec, wstk, ws, h.wlen, h.wusable, h.num_binary, h.oom,
+                     hwl_le, har0, hrsns0, hwv0, hws0, hws0',
+                     fun _ _ _ => rfl, compactArenaPrefix_empty _ _ _ _, hbin0,
+                     compactArenaReasonsInv_init _ _ _ _ _ _ _ _ _, ?_⟩
                   rw [arenaArrSet_loopHdr, arenaLoopHdr_eq_init]
                   simpa only [Std.ExtHashMap.sep_assoc] using hm
             · rintro Jl st mL
-                ⟨hsrc_ok, arL, wvecL, wstkL, wsL, wlL, wuL, nbL, oomL,
-                 hwlL, harL, hwvL, hwsL, hwsL', har_tail, hpreL, hbinL, hmL⟩ hLoopL
+                ⟨_, _, hsrc_ok, arL, rsnsL, wvecL, wstkL, wsL, wlL, wuL, nbL, oomL,
+                 hwlL, harL, hrsnsL, hwvL, hwsL, hwsL', har_tail, hpreL, hbinL, hr_invL, hmL⟩
+                hLoopL
               rw [Blocks.get_here]; dsimp only
               sym =>
                 fstep; fstep
@@ -564,31 +583,15 @@ public theorem kissat_compact_arena_wp_framed (Γ : Env)
                     clear hc
                     have hLoopL' : ∀ (xs : Tup Val [i64, i64, i64, i64, i64]) (m' : Mem 64),
                         h.arena_len.toNat - xs.1.toNat < h.arena_len.toNat - st.src.toNat →
-                        (xs.2.1.toNat ≤ xs.1.toNat ∧ xs.1.toNat ≤ h.arena_len.toNat ∧
-                          (xs.1.toNat = h.arena_len.toNat ∨
-                            xs.1.toNat ∈ arenaClauseRefs ar h.arena_len.toNat) ∧
-                          ∃ (arL' wvecL' wstkL' wsL' : List (BitVec 32))
-                            (wlL' wuL' nbL' oomL' : BitVec 64),
-                            wlL'.toNat ≤ h.wcap.toNat ∧ arL'.length = h.arena_cap.toNat ∧
-                            wvecL'.length = 4 * h.max_vars.toNat ∧
-                            wstkL'.length = h.wcap.toNat ∧
-                            wsL'.length = 2 * h.max_vars.toNat ∧
-                            (∀ j, xs.1.toNat ≤ j → j < h.arena_len.toNat →
-                              arL'[j]? = ar[j]?) ∧
-                            CompactArenaPrefix ncv inv F_cur arL' xs.2.1.toNat ∧
-                            CompactUnmapBinsOk ncv inv F_cur old_cv.toNat wlL'.toNat
-                              wvecL' wstkL' ∧
-                            (Eq ((arenaLoopHdr h wlL' wuL' nbL' oomL').At hp) ⋆
-                              ArrSet (arenaLoopHdr h wlL' wuL' nbL' oomL') compactArenaArrs
-                                (arenaArrVals arL' vals ws1 wvecL' wstkL' ll wsL') ⋆
-                              F hp (arenaLoopHdr h wlL' wuL' nbL' oomL') ⋆ R) m') → Jl xs m' :=
-                      fun xs m' hdec ⟨hd', hs', hok', rest⟩ =>
+                        ArenaJlPost F F_cur ncv inv hp h old_cv ar vals lvl rsns ws1 ll R xs m' →
+                        Jl xs m' :=
+                      fun xs m' hdec ⟨hd', hs', rest⟩ =>
                         hLoopL ⟨xs.1, xs.2.1, xs.2.2.1, xs.2.2.2.1, xs.2.2.2.2.1, hs', hd'⟩ m'
-                          hdec ⟨hok', rest⟩
+                          hdec ⟨hd', hs', rest⟩
                     exact compactArena_outer_step hF hnext hpush hmax_lt hcap_lt hwc_lt hcur hcv_le'
-                      hal_le hwlL har0 harL hvals hws1 hwvL hwsL hll hwsL' hnlits hext_u har_inv
-                      hnd hncv_le hbij hdom hfent hsrc_lt hsrc_ok har_tail hpreL hbinL hmL hJ1
-                      hLoopL'
+                      hal_le hwlL har0 harL hvals hlvl hrsnsL hws1 hwvL hwsL hll hwsL' hnlits hext_u
+                      har_inv hnd hncv_le hbij hdom hfent hsrc_lt hsrc_ok har_tail hpreL hbinL
+                      hpre_r hr_invL hmL hJ1 hLoopL'
                 · ftactic =>
                     have h1 : ¬ st.src.toNat < h.arena_len.toNat := hc
                     have hsrc_bd := st.hsrc_le
@@ -599,10 +602,14 @@ public theorem kissat_compact_arena_wp_framed (Γ : Env)
                     sym =>
                       fsteps
                       ftactic =>
+                        unfold ArenaJ1Post; dsimp only
                         exact ⟨by omega, Or.inl rfl, fun h2 => absurd h2 h3ne2,
-                          arL, wvecL, wstkL, wsL, wlL, wuL, nbL, oomL,
-                          hwlL, harL, hwvL, hwsL, hwsL', fun h3 => absurd h3 h0ne3,
-                          hpreL, hbinL, hmL⟩
+                          arL, rsnsL, wvecL, wstkL, wsL, wlL, wuL, nbL, oomL,
+                          hwlL, harL, hrsnsL, hwvL, hwsL, hwsL', fun h3 => absurd h3 h0ne3,
+                          hpreL, hbinL,
+                          fun _ => ⟨hr_invL, fun r hr => by
+                            have := (Dense.arenaScanRefs_mem_bounds hr).2; omega⟩,
+                          hmL⟩
 
 /-- Small-footprint canonical FrameCalc WP proof for `kissat_compact_arena` (`compactArenaSpec`). -/
 public theorem kissat_compact_arena_wp (Γ : Env)
@@ -610,17 +617,17 @@ public theorem kissat_compact_arena_wp (Γ : Env)
     (hpush : Γ.Has "kissat_push_watch" Dense.pushWatchSpec) :
     ∀ a m Q X, compactArenaSpec a m Q X →
       Func.wp Γ kissat_compact_arena_body a m Q X := by
-  rintro ⟨hp, old_cv, ⟨⟩⟩ m Q X ⟨h, F0, F_cur, ncv, inv, ar, vals, ws1, wvec, wstk, ll, ws, R,
-    hpre, hm, hQ⟩
+  rintro ⟨hp, old_cv, ⟨⟩⟩ m Q X ⟨h, F0, F_cur, ncv, inv, ar, vals, lvl, rsns, ws1, wvec, wstk,
+    ll, ws, R, hpre, hm, hQ⟩
   refine kissat_compact_arena_wp_framed Γ compactEmpFrame compactFrameOk_emp hnext
     (fun a' m' Q' X' hs' =>
       hpush a' m' Q' X' (Dense.pushWatchSpecWith_of_spec compactArenaArrs_nodup
         compactArenaArrs_push_sub a' m' Q' X' hs'))
     (hp, old_cv, ()) m Q X
-    ⟨h, F0, F_cur, ncv, inv, ar, vals, ws1, wvec, wstk, ll, ws, R, hpre, ?_, ?_⟩
+    ⟨h, F0, F_cur, ncv, inv, ar, vals, lvl, rsns, ws1, wvec, wstk, ll, ws, R, hpre, ?_, ?_⟩
   · simpa only [compactEmpFrame, sep_emp, Std.ExtHashMap.sep_assoc] using hm
-  · intro ast al' fred' ni' nr' wl' wu' nb' oom' ar' wvec' wstk' ll' ws' m' _h' hpost hm'
-    refine hQ ast al' fred' ni' nr' wl' wu' nb' oom' ar' wvec' wstk' ll' ws' m' hpost ?_
+  · intro ast al' fred' ni' nr' wl' wu' nb' oom' ar' rsns' wvec' wstk' ll' ws' m' _h' hpost hm'
+    refine hQ ast al' fred' ni' nr' wl' wu' nb' oom' ar' rsns' wvec' wstk' ll' ws' m' hpost ?_
     simpa only [compactEmpFrame, sep_emp, Std.ExtHashMap.sep_assoc] using hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Compact

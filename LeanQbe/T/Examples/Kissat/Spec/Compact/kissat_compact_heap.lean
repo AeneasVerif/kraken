@@ -32,7 +32,6 @@ rebuilds the EVSIDS binary max-heap over remapped active variables in `[0 ..< nc
         array (t := i32) h.pos ps ⋆ array (t := i32) h.flags fl ⋆
         array (t := i32) h.work_stk1 map ⋆ R) m ∧
       ∀ (hlen' : BitVec 64) (hparr' ps' : List (BitVec 32)) (m' : Mem 64),
-        hlen'.toNat ≤ ncv.toNat →
         hparr'.length = hparr.length → ps'.length = ps.length →
         (Eq ((h.set_heap_len hlen').At hp) ⋆ array64 h.score sc ⋆
           array (t := i32) h.heap hparr' ⋆ array (t := i32) h.pos ps' ⋆

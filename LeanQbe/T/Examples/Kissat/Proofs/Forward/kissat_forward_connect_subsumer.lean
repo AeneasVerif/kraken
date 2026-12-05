@@ -29,6 +29,7 @@ open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Backbone
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Forward
 open LeanQbe.T.Examples.Kissat.Src.Forward
@@ -82,7 +83,7 @@ private theorem connectSubsumer_sep_count {P0 P1 P2 P3 P4 P5 P6 P7 : Mem 64 → 
 /-- Framed FrameCalc WP soundness proof for `kissat_forward_connect_subsumer`. -/
 public theorem kissat_forward_connect_subsumer_wp_framed (Γ : Env)
     (F : FwdExtraFrame) (hF : FwdFrameOk F)
-    (hCount : Γ.Has "kissat_count_occurrences" (countOccurrencesSpecWith F))
+    (hCount : Γ.Has "kissat_count_watches" (countWatchesSpecWith F))
     (hPush : Γ.Has "kissat_push_watch" (pushWatchSpecWith F)) :
     ∀ a m Q X, forwardConnectSubsumerSpecWith F a m Q X →
       Func.wp Γ kissat_forward_connect_subsumer_body a m Q X := by
@@ -270,7 +271,7 @@ public theorem kissat_forward_connect_subsumer_wp_framed (Γ : Env)
                                 (ar[cref.toNat + 3 + iv.toNat]).toNat hl_lt
                               exact ⟨by omega, by omega, by omega, by omega⟩
                             refine wp_call_of_spec _ _ (hCount _ m _ X ?_)
-                            dsimp only [countOccurrencesSpecWith, vals, Arg.val]
+                            dsimp only [countWatchesSpecWith, vals, Arg.val]
                             refine ⟨h, wvec, wstk,
                               array (t := i32) h.flags fl ⋆ array (t := i32) h.arena ar ⋆
                                 array (t := i32) h.wsort wsort ⋆ R,
@@ -307,14 +308,14 @@ public theorem kissat_forward_connect_subsumer_wp_framed (Γ : Env)
 
 /-- Canonical FrameCalc WP soundness proof for `kissat_forward_connect_subsumer`. -/
 public theorem kissat_forward_connect_subsumer_wp (Γ : Env)
-    (hCount : Γ.Has "kissat_count_occurrences" countOccurrencesSpec)
+    (hCount : Γ.Has "kissat_count_watches" countWatchesSpec)
     (hPush : Γ.Has "kissat_push_watch" pushWatchSpec) :
     ∀ a m Q X, forwardConnectSubsumerSpec a m Q X →
       Func.wp Γ kissat_forward_connect_subsumer_body a m Q X := by
   rintro ⟨hp, cref, ⟨⟩⟩ m Q X
     ⟨h, F_cur, fl, ar, wvec, wstk, wsort, R, hok, ha, hw, href, hm, hQ⟩
   exact kissat_forward_connect_subsumer_wp_framed Γ fwdEmpFrame fwdEmpFrame_ok
-    (countOccurrencesSpecWith_emp_of_spec hCount) hPush (hp, cref, ()) m Q X
+    (countWatchesSpecWith_emp_of_spec hCount) hPush (hp, cref, ()) m Q X
     ⟨h, F_cur, fl, ar, wvec, wstk, wsort, R, hok, ha, hw, href,
       by simpa only [fwdEmpFrame, sep_emp] using hm,
       fun oom' wl' wu' wvec' wstk' wsort' m' hok' hw' hm' =>

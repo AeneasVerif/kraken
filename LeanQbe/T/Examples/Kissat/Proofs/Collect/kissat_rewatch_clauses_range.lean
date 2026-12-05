@@ -91,12 +91,12 @@ private theorem rw_hdr_oom (h : FullHdr) (wl wu oom : BitVec 64) :
     (collectRewatchHdr h wl wu oom).oom = oom := by cases h; rfl
 
 private theorem rw_swap_ar_preserves {F_cur : List (List Nat)} {cv alen wl acap : Nat}
-    {oom : BitVec 64} {ar0 ar wvec wstk : List (BitVec 32)} {p sz a b : Nat}
+    {oom : BitVec 64} {ar0 ar wvec wstk : List (BitVec 32)} {start p sz a b : Nat}
     (hal_le : alen ≤ acap) (_har0 : ar0.length = acap) (har : ar.length = acap)
-    (hp_ref : p ∈ arenaClauseRefs ar alen)
+    (hstart : start ≤ p) (hp_ref : p ∈ arenaClauseRefs ar alen)
     (hno0 : ∀ r ∈ arenaClauseRefs ar0 alen,
       arenaHdr ar r = arenaHdr ar0 r ∧ arenaClauseSize ar r = arenaClauseSize ar0 r ∧
-      arenaClauseGarb ar r = false ∧ (arenaHdr ar r &&& 0x00800000#32) = 0#32)
+      (start ≤ r → arenaClauseGarb ar r = false ∧ (arenaHdr ar r &&& 0x00800000#32) = 0#32))
     (hinv : ArenaClausesInv F_cur cv alen ar)
     (hw : WatchesInv F_cur cv alen wl ar wvec wstk)
     (hperm_prev : ArenaPermEq alen ar0 ar)
@@ -117,17 +117,14 @@ private theorem rw_swap_ar_preserves {F_cur : List (List Nat)} {cv alen wl acap 
     ArenaPermEq alen ar0 ar1 ∧
     (∀ r ∈ arenaClauseRefs ar0 alen,
       arenaHdr ar1 r = arenaHdr ar0 r ∧ arenaClauseSize ar1 r = arenaClauseSize ar0 r ∧
-      arenaClauseGarb ar1 r = false ∧ (arenaHdr ar1 r &&& 0x00800000#32) = 0#32) ∧
+      (start ≤ r → arenaClauseGarb ar1 r = false ∧ (arenaHdr ar1 r &&& 0x00800000#32) = 0#32)) ∧
     Arena.arenaLargeSrchOk (arenaClauseRefs ar1 alen) ar1 ∧
     ∀ l < 2 * cv, Arena.arenaWatchLargePairsOk (arenaClauseRefs ar1 alen) ar1 oom cv l
       (Arena.arenaWatchLargePairs wstk (watchOff wvec l) (watchSize wvec l)) := by
   intro pa pb ar1
   have har1 : ar1.length = acap := by simp [ar1, har]
-  have hno_ar : ∀ r ∈ arenaClauseRefs ar alen,
-      arenaClauseGarb ar r = false ∧ (arenaHdr ar r &&& 0x00800000#32) = 0#32 := by
-    intro r hr
-    have hr0 : r ∈ arenaClauseRefs ar0 alen := hperm_prev.1 ▸ hr
-    exact ⟨(hno0 r hr0).2.2.1, (hno0 r hr0).2.2.2⟩
+  have hno_p : arenaClauseGarb ar p = false ∧ (arenaHdr ar p &&& 0x00800000#32) = 0#32 :=
+    (hno0 p (hperm_prev.1 ▸ hp_ref)).2.2 hstart
   have hout : ∀ idx, idx < p + 1 ∨ p + 3 + sz ≤ idx → ar1[idx]? = ar[idx]? := by
     intro idx hi
     simp only [ar1, pa, pb]
@@ -146,10 +143,10 @@ private theorem rw_swap_ar_preserves {F_cur : List (List Nat)} {cv alen wl acap 
     rw [hsz1]
   have hperm := rw_swap_clause_lits_perm (by rw [har]; omega) ha hb hsz_eq h2lits
   obtain ⟨hrefs1, hinv1, hw1, hperm1, hmeta1, _⟩ :=
-    rw_arena_modify_body hal_le har har1 hp_ref hno_ar hinv hw hsz_eq hout h2eq hperm
+    rw_arena_modify_body hal_le har har1 hp_ref hno_p hinv hw hsz_eq hout h2eq hperm
   have hsrch1 : Arena.arenaLargeSrchOk (arenaClauseRefs ar1 alen) ar1 := by
     refine rw_arenaLargeSrchOk_reloc hsrch hrefs1 (fun r hr => (hmeta1 r hr).1)
-      (fun r hr => (hmeta1 r hr).2.1) fun r hr _ => Or.inl (hout_p3 (r + 1) ?_)
+      (fun r hr => (hmeta1 r hr).2) fun r hr _ => Or.inl (hout_p3 (r + 1) ?_)
     by_cases hrp : r = p
     · subst hrp; exact Or.inl (by omega)
     · have hwf : ∀ x ∈ arenaClauseRefs ar alen,
@@ -159,25 +156,27 @@ private theorem rw_swap_ar_preserves {F_cur : List (List Nat)} {cv alen wl acap 
       · have := rw_refs_disjoint hwf hr hp_ref hlt'; exact Or.inl (by omega)
       · have := rw_refs_disjoint hwf hp_ref hr hgt'
         have hn_p : arenaNextOff ar alen p = p + 3 + sz := by
-          rw [rw_arenaNextOff_no_shrk (hno_ar p hp_ref).2
+          rw [rw_arenaNextOff_no_shrk hno_p.2
             (by have := (hinv.refs_wf p hp_ref).2.2.1
                 have := (hinv.refs_wf p hp_ref).2.2.2.1; omega), hsz_eq]
         exact Or.inr (by omega)
-  have hwok1 := rw_watchLargePairsOk_ar_prefix hp_ref hinv hno_ar hrefs1 hout hlt hwok
+  have hwok1 := rw_watchLargePairsOk_ar_prefix hp_ref hinv hrefs1 hout hlt hwok
   refine ⟨har1, hrefs1 ▸ hp_ref, hinv1, hw1,
     rw_arenaPermEq_trans hperm_prev hperm1, fun r hr0 => ?_, hsrch1, hwok1⟩
   have hr : r ∈ arenaClauseRefs ar alen := hperm_prev.1.symm ▸ hr0
-  obtain ⟨hh1, hs1, hg1, hsh1⟩ := hmeta1 r hr
-  obtain ⟨hh0, hs0, _, _⟩ := hno0 r hr0
-  exact ⟨hh1.trans hh0, hs1.trans hs0, hg1, hsh1⟩
+  obtain ⟨hh1, hs1⟩ := hmeta1 r hr
+  obtain ⟨hh0, hs0, hst0⟩ := hno0 r hr0
+  refine ⟨hh1.trans hh0, hs1.trans hs0, fun hsr => ?_⟩
+  obtain ⟨hg0, hsh0⟩ := hst0 hsr
+  exact ⟨by unfold arenaClauseGarb; rw [hh1]; exact hg0, by rw [hh1]; exact hsh0⟩
 
 private theorem rw_set_p1_preserves {F_cur : List (List Nat)} {cv alen wl acap : Nat}
-    {oom : BitVec 64} {ar0 ar wvec wstk : List (BitVec 32)} {p sz : Nat}
+    {oom : BitVec 64} {ar0 ar wvec wstk : List (BitVec 32)} {start p sz : Nat}
     (hal_le : alen ≤ acap) (_har0 : ar0.length = acap) (har : ar.length = acap)
-    (hp_ref : p ∈ arenaClauseRefs ar alen)
+    (hstart : start ≤ p) (hp_ref : p ∈ arenaClauseRefs ar alen)
     (hno0 : ∀ r ∈ arenaClauseRefs ar0 alen,
       arenaHdr ar r = arenaHdr ar0 r ∧ arenaClauseSize ar r = arenaClauseSize ar0 r ∧
-      arenaClauseGarb ar r = false ∧ (arenaHdr ar r &&& 0x00800000#32) = 0#32)
+      (start ≤ r → arenaClauseGarb ar r = false ∧ (arenaHdr ar r &&& 0x00800000#32) = 0#32))
     (hinv : ArenaClausesInv F_cur cv alen ar)
     (hw : WatchesInv F_cur cv alen wl ar wvec wstk)
     (hperm_prev : ArenaPermEq alen ar0 ar)
@@ -200,11 +199,8 @@ private theorem rw_set_p1_preserves {F_cur : List (List Nat)} {cv alen wl acap :
       (Arena.arenaWatchLargePairs wstk (watchOff wvec l) (watchSize wvec l)) := by
   intro ar1
   have har1 : ar1.length = acap := by simp [ar1, har]
-  have hno_ar : ∀ r ∈ arenaClauseRefs ar alen,
-      arenaClauseGarb ar r = false ∧ (arenaHdr ar r &&& 0x00800000#32) = 0#32 := by
-    intro r hr
-    have hr0 : r ∈ arenaClauseRefs ar0 alen := hperm_prev.1 ▸ hr
-    exact ⟨(hno0 r hr0).2.2.1, (hno0 r hr0).2.2.2⟩
+  have hno_p : arenaClauseGarb ar p = false ∧ (arenaHdr ar p &&& 0x00800000#32) = 0#32 :=
+    (hno0 p (hperm_prev.1 ▸ hp_ref)).2.2 hstart
   have hout : ∀ idx, idx < p + 1 ∨ p + 3 + sz ≤ idx → ar1[idx]? = ar[idx]? := by
     intro idx hi
     simp only [ar1]
@@ -222,24 +218,24 @@ private theorem rw_set_p1_preserves {F_cur : List (List Nat)} {cv alen wl acap :
       rw [hdrop]
     rw [hl]
   obtain ⟨hrefs1, hinv1, hw1, hperm1, hmeta1, hr1_eq⟩ :=
-    rw_arena_modify_body hal_le har har1 hp_ref hno_ar hinv hw hsz_eq hout h2eq hperm
+    rw_arena_modify_body hal_le har har1 hp_ref hno_p hinv hw hsz_eq hout h2eq hperm
   have hsrch1 : Arena.arenaLargeSrchOk (arenaClauseRefs ar1 alen) ar1 := by
     refine rw_arenaLargeSrchOk_reloc hsrch hrefs1 (fun r hr => (hmeta1 r hr).1)
-      (fun r hr => (hmeta1 r hr).2.1) fun r hr _ => by
+      (fun r hr => (hmeta1 r hr).2) fun r hr _ => by
         by_cases hrp : r = p
         · subst hrp
           have hp1_len : r + 1 < ar.length := by omega
           have h2eq' : (ar1[r + 1]?.getD 0#32).toNat = 2 := by
             simp only [ar1, List.getElem?_set_self hp1_len, Option.getD_some]; rfl
           refine Or.inr ⟨by omega, ?_⟩
-          rw [h2eq', (hmeta1 r hr).2.1, hsz_eq]; omega
+          rw [h2eq', (hmeta1 r hr).2, hsz_eq]; omega
         · exact Or.inl (hr1_eq r hr hrp)
-  have hwok1 := rw_watchLargePairsOk_ar_prefix hp_ref hinv hno_ar hrefs1 hout hlt hwok
+  have hwok1 := rw_watchLargePairsOk_ar_prefix hp_ref hinv hrefs1 hout hlt hwok
   refine ⟨har1, hrefs1 ▸ hp_ref, hinv1, hw1,
     rw_arenaPermEq_trans hperm_prev hperm1, fun r hr0 => ?_, hsrch1, hwok1⟩
   have hr : r ∈ arenaClauseRefs ar alen := hperm_prev.1.symm ▸ hr0
-  obtain ⟨hh1, hs1, _, _⟩ := hmeta1 r hr
-  obtain ⟨hh0, hs0, _, _⟩ := hno0 r hr0
+  obtain ⟨hh1, hs1⟩ := hmeta1 r hr
+  obtain ⟨hh0, hs0, _⟩ := hno0 r hr0
   exact ⟨hh1.trans hh0, hs1.trans hs0⟩
 
 private theorem rw_lit_in_bounds {F_cur : List (List Nat)} {cv alen p sz j h_max_vars : Nat}
@@ -411,8 +407,8 @@ private theorem rewatch_push_pair_wp {Γ : Env}
     {hp : BitVec 64} {h : FullHdr} {F_cur : List (List Nat)}
     {vs : ArrVals} {R : Mem 64 → Prop}
     {wl wu : BitVec 64} {ar0 ar wvec wstk wsort : List (BitVec 32)} {mp : Mem 64}
-    {p sz : Nat} {szv : BitVec 32}
-    (hszv : szv.toNat = sz) (h3 : 3 ≤ sz)
+    {start p sz : Nat} {szv : BitVec 32}
+    (hszv : szv.toNat = sz) (h3 : 3 ≤ sz) (hstart : start ≤ p)
     (hbm : WatchArenaBounds (collectRewatchHdr h wl wu h.oom))
     (hlen : ArrLensOk h collectRewatchArrs vs)
     (har0 : ar0.length = h.arena_cap.toNat) (har_l : ar.length = h.arena_cap.toNat)
@@ -424,7 +420,7 @@ private theorem rewatch_push_pair_wp {Γ : Env}
     (hp_ref : p ∈ arenaClauseRefs ar h.arena_len.toNat)
     (hno0 : ∀ r ∈ arenaClauseRefs ar0 h.arena_len.toNat,
       arenaHdr ar r = arenaHdr ar0 r ∧ arenaClauseSize ar r = arenaClauseSize ar0 r ∧
-      arenaClauseGarb ar r = false ∧ (arenaHdr ar r &&& 0x00800000#32) = 0#32)
+      (start ≤ r → arenaClauseGarb ar r = false ∧ (arenaHdr ar r &&& 0x00800000#32) = 0#32))
     (hsz_eq : arenaClauseSize ar p = sz) (hfit : p + 3 + sz ≤ h.arena_len.toNat)
     (hnd0 : ArenaVarsNodup h.arena_len.toNat ar0)
     (hsrch : Arena.arenaLargeSrchOk (arenaClauseRefs ar h.arena_len.toNat) ar)
@@ -462,7 +458,8 @@ private theorem rewatch_push_pair_wp {Γ : Env}
       ArenaPermEq h.arena_len.toNat ar0 ar1 →
       (∀ r ∈ arenaClauseRefs ar0 h.arena_len.toNat,
         arenaHdr ar1 r = arenaHdr ar0 r ∧ arenaClauseSize ar1 r = arenaClauseSize ar0 r ∧
-        arenaClauseGarb ar1 r = false ∧ (arenaHdr ar1 r &&& 0x00800000#32) = 0#32) →
+        (start ≤ r →
+          arenaClauseGarb ar1 r = false ∧ (arenaHdr ar1 r &&& 0x00800000#32) = 0#32)) →
       Arena.arenaLargeSrchOk (arenaClauseRefs ar1 h.arena_len.toNat) ar1 →
       (∀ l < 2 * h.cur_vars.toNat, Arena.arenaWatchLargePairsOk
         (arenaClauseRefs ar1 h.arena_len.toNat) ar1 h.oom h.cur_vars.toNat l
@@ -582,7 +579,8 @@ private theorem rewatch_push_pair_wp {Γ : Env}
   have hp4_idx : (BitVec.ofNat 64 p + 4).toNat = p + 4 := bv64_add4_toNat (by omega)
   have hp1_lt : (BitVec.ofNat 64 p + 1).toNat < ar.length := by rw [hp1_idx]; omega
   obtain ⟨har1_l, hp_ref1, hinv1, hw1, hperm1, hmeta1, hsrch1, hwok1⟩ :=
-    rw_set_p1_preserves halle har0 har_l hp_ref hno0 hinv hw hperm hsz_eq h3 hfit hsrch hwok hlt
+    rw_set_p1_preserves halle har0 har_l hstart hp_ref hno0 hinv hw hperm hsz_eq h3 hfit hsrch hwok
+      hlt
   let ar1 := ar.set (p + 1) 2#32
   have hPushR := pushWatchImplRewatchSpec_of_spec hPush
   have hcr := rw_u32_ofNat_lt hac (by omega : p < h.arena_cap.toNat)
@@ -590,7 +588,7 @@ private theorem rewatch_push_pair_wp {Γ : Env}
   let l1 := ar1[p + 4]'(by simp [ar1, har_l]; omega)
   have hng1 : arenaClauseGarb ar1 p = false := by
     rw [arenaClauseGarb, (hmeta1 p (hperm.1 ▸ hp_ref)).1, ← (hno0 p (hperm.1 ▸ hp_ref)).1]
-    exact (hno0 p (hperm.1 ▸ hp_ref)).2.2.1
+    exact ((hno0 p (hperm.1 ▸ hp_ref)).2.2 hstart).1
   have hsz1 : arenaClauseSize ar1 p = sz :=
     (hmeta1 p (hperm.1 ▸ hp_ref)).2.trans ((hno0 p (hperm.1 ▸ hp_ref)).2.1.symm.trans hsz_eq)
   have hlits1 := rw_clause_first_two_lits (rw_arenaVarsNodup_of_perm hnd0 hperm1) hinv1 hp_ref1
@@ -818,12 +816,15 @@ private theorem rewatch_push_pair_wp {Γ : Env}
                         have hno1 : ∀ r ∈ arenaClauseRefs ar0 h.arena_len.toNat,
                             arenaHdr ar1 r = arenaHdr ar0 r ∧
                             arenaClauseSize ar1 r = arenaClauseSize ar0 r ∧
-                            arenaClauseGarb ar1 r = false ∧
-                            (arenaHdr ar1 r &&& 0x00800000#32) = 0#32 := by
+                            (start ≤ r →
+                              arenaClauseGarb ar1 r = false ∧
+                              (arenaHdr ar1 r &&& 0x00800000#32) = 0#32) := by
                           intro r hr0
                           obtain ⟨hh1, hs1⟩ := hmeta1 r hr0
-                          obtain ⟨hh0, hs0, hg0, hsh0⟩ := hno0 r hr0
-                          exact ⟨hh1, hs1, by unfold arenaClauseGarb; rw [hh1, ← hh0]; exact hg0,
+                          obtain ⟨hh0, hs0, hst0⟩ := hno0 r hr0
+                          refine ⟨hh1, hs1, fun hsr => ?_⟩
+                          obtain ⟨hg0, hsh0⟩ := hst0 hsr
+                          exact ⟨by unfold arenaClauseGarb; rw [hh1, ← hh0]; exact hg0,
                             by rw [hh1, ← hh0]; exact hsh0⟩
                         have hnext_bv : BitVec.ofNat 64 p + 3 + BitVec.setWidth 64 szv =
                             BitVec.ofNat 64 (p + 3 + sz) := by
@@ -1053,8 +1054,8 @@ private theorem rewatch_i1_phase_wp {Γ : Env}
     {hp : BitVec 64} {h : FullHdr} {F_cur : List (List Nat)}
     {vs : ArrVals} {R : Mem 64 → Prop}
     {wl wu : BitVec 64} {ar0 ar0' wvec wstk wsort : List (BitVec 32)} {m0' : Mem 64}
-    {p sz : Nat} {szv szv' : BitVec 32} {sie1 : Val .bool}
-    (hszv : szv.toNat = sz) (h3 : 3 ≤ sz)
+    {start p sz : Nat} {szv szv' : BitVec 32} {sie1 : Val .bool}
+    (hszv : szv.toNat = sz) (h3 : 3 ≤ sz) (hstart : start ≤ p)
     (hac : h.arena_cap.toNat < 2 * dimacsBound) (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat)
     (halle : h.arena_len.toNat ≤ h.arena_cap.toNat)
     (har0 : ar0.length = h.arena_cap.toNat) (har0' : ar0'.length = h.arena_cap.toNat)
@@ -1065,7 +1066,7 @@ private theorem rewatch_i1_phase_wp {Γ : Env}
     (hp_ref0' : p ∈ arenaClauseRefs ar0' h.arena_len.toNat)
     (hno0' : ∀ r ∈ arenaClauseRefs ar0 h.arena_len.toNat,
       arenaHdr ar0' r = arenaHdr ar0 r ∧ arenaClauseSize ar0' r = arenaClauseSize ar0 r ∧
-      arenaClauseGarb ar0' r = false ∧ (arenaHdr ar0' r &&& 0x00800000#32) = 0#32)
+      (start ≤ r → arenaClauseGarb ar0' r = false ∧ (arenaHdr ar0' r &&& 0x00800000#32) = 0#32))
     (hsz0' : arenaClauseSize ar0' p = sz) (hfit : p + 3 + sz ≤ h.arena_len.toNat)
     (hsrch0' : Arena.arenaLargeSrchOk (arenaClauseRefs ar0' h.arena_len.toNat) ar0')
     (hwok0' : ∀ l < 2 * h.cur_vars.toNat, Arena.arenaWatchLargePairsOk
@@ -1082,7 +1083,7 @@ private theorem rewatch_i1_phase_wp {Γ : Env}
       ArenaPermEq h.arena_len.toNat ar0 arS →
       (∀ r ∈ arenaClauseRefs ar0 h.arena_len.toNat,
         arenaHdr arS r = arenaHdr ar0 r ∧ arenaClauseSize arS r = arenaClauseSize ar0 r ∧
-        arenaClauseGarb arS r = false ∧ (arenaHdr arS r &&& 0x00800000#32) = 0#32) →
+        (start ≤ r → arenaClauseGarb arS r = false ∧ (arenaHdr arS r &&& 0x00800000#32) = 0#32)) →
       arenaClauseSize arS p = sz →
       Arena.arenaLargeSrchOk (arenaClauseRefs arS h.arena_len.toNat) arS →
       (∀ l < 2 * h.cur_vars.toNat, Arena.arenaWatchLargePairsOk
@@ -1388,7 +1389,7 @@ private theorem rewatch_i1_phase_wp {Γ : Env}
             (Expr.jump Js1i.fst PUnit.unit))
       m0' := by
   unfold dimacsBound at hac
-  have hng0' : arenaClauseGarb ar0' p = false := (hno0' p (hperm0'.1 ▸ hp_ref0')).2.2.1
+  have hng0' : arenaClauseGarb ar0' p = false := ((hno0' p (hperm0'.1 ▸ hp_ref0')).2.2 hstart).1
   have hp4_idx : (BitVec.ofNat 64 p + 4).toNat = p + 4 := bv64_add4_toNat (by omega)
   have hp4_lt0 : (BitVec.ofNat 64 p + 4).toNat < ar0'.length := by rw [hp4_idx]; omega
   refine wp_join_state_pure (ts := [i32, i32]) (α := Nat × Nat)
@@ -1404,7 +1405,7 @@ private theorem rewatch_i1_phase_wp {Γ : Env}
         ArenaPermEq h.arena_len.toNat ar0 arS ∧
         (∀ r ∈ arenaClauseRefs ar0 h.arena_len.toNat,
           arenaHdr arS r = arenaHdr ar0 r ∧ arenaClauseSize arS r = arenaClauseSize ar0 r ∧
-          arenaClauseGarb arS r = false ∧ (arenaHdr arS r &&& 0x00800000#32) = 0#32) ∧
+          (start ≤ r → arenaClauseGarb arS r = false ∧ (arenaHdr arS r &&& 0x00800000#32) = 0#32)) ∧
         arenaClauseSize arS p = sz ∧
         Arena.arenaLargeSrchOk (arenaClauseRefs arS h.arena_len.toNat) arS ∧
         (∀ l < 2 * h.cur_vars.toNat, Arena.arenaWatchLargePairsOk
@@ -1422,7 +1423,7 @@ private theorem rewatch_i1_phase_wp {Γ : Env}
         fsteps_nogrp
         · ftactic =>
             obtain ⟨harS, hp_refS, hinvS, hwS, hpermS, hnoS, hsrchS, hwokS⟩ :=
-              rw_swap_ar_preserves halle har0 har0' hp_ref0' hno0' hinv0' hw0' hperm0' hsz0'
+              rw_swap_ar_preserves halle har0 har0' hstart hp_ref0' hno0' hinv0' hw0' hperm0' hsz0'
                 (by omega : 1 < sz) hi1.2 hfit hsrch0' hwok0' hlt_p
             have hsw_idx : (ar0'.set (p + 4) (ar0'[p + 3 + i1]'(by omega))).set (p + 3 + i1)
                 (ar0'[p + 4]'(by omega)) =
@@ -1487,16 +1488,17 @@ private def RewatchPost (hp : BitVec 64) (h : FullHdr) (F_cur : List (List Nat))
     (ok = false → oom' = 1#64) → (ok = true → oom' = h.oom) →
     (Eq (h'.At hp) ⋆ ArrSet h' collectRewatchArrs vs' ⋆ R) m' → Q (ok, ()) m'
 
-private def RewatchNoGarb (alen : Nat) (ar0 ar : List (BitVec 32)) : Prop :=
+private def RewatchNoGarb (start alen : Nat) (ar0 ar : List (BitVec 32)) : Prop :=
   ∀ r ∈ arenaClauseRefs ar0 alen,
     arenaHdr ar r = arenaHdr ar0 r ∧ arenaClauseSize ar r = arenaClauseSize ar0 r ∧
-    arenaClauseGarb ar r = false ∧ (arenaHdr ar r &&& 0x00800000#32) = 0#32
+    (start ≤ r → arenaClauseGarb ar r = false ∧ (arenaHdr ar r &&& 0x00800000#32) = 0#32)
 
-private def RewatchOuterState (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
+private def RewatchOuterState (start : Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
     (hp : BitVec 64) (R : Mem 64 → Prop)
     (st : Nat × List (BitVec 32) × List (BitVec 32) × List (BitVec 32) × List (BitVec 32) ×
       BitVec 64 × BitVec 64) (mp : Mem 64) : Prop :=
   let (p, ar, wvec, wstk, wsort, wl, wu) := st
+  start ≤ p ∧
   p ≤ h.arena_len.toNat ∧
   (p < h.arena_len.toNat → p ∈ arenaClauseRefs ar h.arena_len.toNat) ∧
   WatchArenaBounds (collectRewatchHdr h wl wu h.oom) ∧
@@ -1505,7 +1507,7 @@ private def RewatchOuterState (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrV
   ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar ∧
   WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wl.toNat ar wvec wstk ∧
   ArenaPermEq h.arena_len.toNat vs.arena ar ∧
-  RewatchNoGarb h.arena_len.toNat vs.arena ar ∧
+  RewatchNoGarb start h.arena_len.toNat vs.arena ar ∧
   Arena.arenaLargeSrchOk (arenaClauseRefs ar h.arena_len.toNat) ar ∧
   (∀ l < 2 * h.cur_vars.toNat, Arena.arenaWatchLargePairsOk
     (arenaClauseRefs ar h.arena_len.toNat) ar h.oom h.cur_vars.toNat l
@@ -1540,11 +1542,11 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
   change vs.watch_vec.length = 4 * h.max_vars.toNat at hwv_len
   change vs.watch_stk.length = h.wcap.toNat at hwl_len
   change vs.wsort.length = 2 * h.max_vars.toNat at hws_len
-  have hno_init : RewatchNoGarb h.arena_len.toNat vs.arena vs.arena :=
-    fun r hr => ⟨rfl, rfl, (hno r hr).1, (hno r hr).2⟩
-  have hInv0 : RewatchOuterState F_cur h vs hp R
+  have hno_init : RewatchNoGarb start.toNat h.arena_len.toNat vs.arena vs.arena :=
+    fun r hr => ⟨rfl, rfl, fun hsr => hno r hr hsr⟩
+  have hInv0 : RewatchOuterState start.toNat F_cur h vs hp R
       (start.toNat, vs.arena, vs.watch_vec, vs.watch_stk, vs.wsort, h.wlen, h.wusable) m :=
-    ⟨hst_le, hst_mem, hb, har_len, hwv_len, hwl_len, hws_len, hinv, hw,
+    ⟨Nat.le_refl _, hst_le, hst_mem, hb, har_len, hwv_len, hwl_len, hws_len, hinv, hw,
       rw_arenaPermEq_refl h.arena_len.toNat vs.arena, hno_init, hsrch, hdwl hdm, hlt, hm0⟩
   have hQ' : RewatchPost hp h F_cur vs R Q := hQ
   clear hQ hinv hw hno hsrch hdwl hlt hdm hst_le hst_mem hno_init
@@ -1557,7 +1559,7 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
         (α := Nat × List (BitVec 32) × List (BitVec 32) × List (BitVec 32) ×
           List (BitVec 32) × BitVec 64 × BitVec 64)
         (fun st => BitVec.ofNat 64 st.1) (fun st => h.arena_len.toNat - st.1)
-        (RewatchOuterState F_cur h vs hp R) ?_ ?_
+        (RewatchOuterState start.toNat F_cur h vs hp R) ?_ ?_
       · intro J hJ
         sym =>
           fsteps
@@ -1565,7 +1567,7 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
             rw [← bv64_ofNat_toNat_eq start]
             exact hJ _ m hInv0
       · intro J ⟨p, ar, wvec, wstk, wsort, wl, wu⟩ mp hInv ih
-        obtain ⟨hp_le, hp_mem, hbm, har_l, hwv_l, hwl_l, hws_l,
+        obtain ⟨hst_p, hp_le, hp_mem, hbm, har_l, hwv_l, hwl_l, hws_l,
           hinv_p, hw_p, hperm_p, hno_p, hsrch_p, hwok_p, hlt_p, hmp⟩ := hInv
         rw [Blocks.get_here]
         sym =>
@@ -1591,13 +1593,13 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
                   have hno_p' := hno_p
                   unfold RewatchNoGarb at hno_p'
                   have hng_p : arenaClauseGarb ar p = false :=
-                    (hno_p' p (hperm_p.1 ▸ hp_ref)).2.2.1
+                    ((hno_p' p (hperm_p.1 ▸ hp_ref)).2.2 hst_p).1
                   refine wp_join0 (fun mS => ∃ arS,
                       arS.length = h.arena_cap.toNat ∧ p ∈ arenaClauseRefs arS h.arena_len.toNat ∧
                       ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat arS ∧
                       WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wl.toNat arS wvec wstk ∧
                       ArenaPermEq h.arena_len.toNat vs.arena arS ∧
-                      RewatchNoGarb h.arena_len.toNat vs.arena arS ∧
+                      RewatchNoGarb start.toNat h.arena_len.toNat vs.arena arS ∧
                       arenaClauseSize arS p = sz ∧
                       Arena.arenaLargeSrchOk (arenaClauseRefs arS h.arena_len.toNat) arS ∧
                       (∀ l < 2 * h.cur_vars.toNat, Arena.arenaWatchLargePairsOk
@@ -1608,17 +1610,17 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
                   · intro _ mS ⟨arS, harS, hp_refS, hinvS, hwS, hpermS, hnoS, hszS, hsrchS, hwokS,
                         hmS⟩
                     rw [Blocks.get_here]
-                    refine rewatch_push_pair_wp hPush hszv h3 hbm hlen har_len harS hwv_l
+                    refine rewatch_push_pair_wp hPush hszv h3 hst_p hbm hlen har_len harS hwv_l
                       hwl_l hws_l hinvS hwS hpermS hp_refS hnoS hszS hfit hnd hsrchS hwokS hlt_p
                       hmS hQ' ?_
                     intro ar2 wvec2 wstk2 wsort2 wl2 wu2 m2 hfit2 hbm2 har2 hwv2 hwl2 hws2 hinv2
                       hw2 hperm2 hno2 hsrch2 hwok2 hlt2 hm2
                     refine ih (p + 3 + sz, ar2, wvec2, wstk2, wsort2, wl2, wu2) m2
                       (by dsimp only; omega)
-                      ⟨hfit2, fun hlt2' => ?_, hbm2, har2, hwv2, hwl2, hws2, hinv2, hw2, hperm2,
-                        hno2, hsrch2, hwok2, hlt2, hm2⟩
+                      ⟨by omega, hfit2, fun hlt2' => ?_, hbm2, har2, hwv2, hwl2, hws2, hinv2, hw2,
+                        hperm2, hno2, hsrch2, hwok2, hlt2, hm2⟩
                     have hsh2 : (arenaHdr ar2 p &&& 0x00800000#32) = 0#32 :=
-                      (hno2 p (hperm_p.1 ▸ hp_ref)).2.2.2
+                      ((hno2 p (hperm_p.1 ▸ hp_ref)).2.2 hst_p).2
                     exact rw_next_ref_mem hinv2 hsh2 (hperm2.1 ▸ hperm_p.1 ▸ hp_ref)
                       (by rw [(hno2 p (hperm_p.1 ▸ hp_ref)).2.1,
                         ← (hno_p' p (hperm_p.1 ▸ hp_ref)).2.1, hsz_eq]) hlt2'
@@ -1648,7 +1650,7 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
                                   WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wl.toNat ar0'
                                     wvec wstk ∧
                                   ArenaPermEq h.arena_len.toNat vs.arena ar0' ∧
-                                  RewatchNoGarb h.arena_len.toNat vs.arena ar0' ∧
+                                  RewatchNoGarb start.toNat h.arena_len.toNat vs.arena ar0' ∧
                                   arenaClauseSize ar0' p = sz ∧
                                   Arena.arenaLargeSrchOk
                                     (arenaClauseRefs ar0' h.arena_len.toNat) ar0' ∧
@@ -1666,17 +1668,18 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
                                 have hp3_lt0 : (BitVec.ofNat 64 p + 3).toNat < ar0'.length := by
                                   rw [hp3_idx]; omega
                                 have hng0' : arenaClauseGarb ar0' p = false :=
-                                  (hno0'' p (hperm0'.1 ▸ hp_ref0')).2.2.1
+                                  ((hno0'' p (hperm0'.1 ▸ hp_ref0')).2.2 hst_p).1
                                 have hbd_v3 := rw_lit_in_bounds hinv0' hp_ref0' hng0' hsz0' hfit
                                   (by omega) (by omega : 0 < sz) hv_len hlvl_len hcv
                                 sym =>
                                   fsteps_nogrp
                                   ftactic =>
                                     dsimp only
-                                    exact rewatch_i1_phase_wp hRank hszv h3 hac hcv halle har_len
-                                      har0' hv_len hlvl_len hinv0' hw0' hperm0' hp_ref0' hno0''
-                                      hsz0' hfit hsrch0' hwok0' hlt_p hm0' (fun arS mS harS hp_refS
-                                        hinvS hwS hpermS hnoS hszS hsrchS hwokS hmS =>
+                                    exact rewatch_i1_phase_wp hRank hszv h3 hst_p hac hcv halle
+                                      har_len har0' hv_len hlvl_len hinv0' hw0' hperm0' hp_ref0'
+                                      hno0'' hsz0' hfit hsrch0' hwok0' hlt_p hm0'
+                                      (fun arS mS harS hp_refS hinvS hwS hpermS hnoS hszS hsrchS
+                                        hwokS hmS =>
                                         hJs1 _ ⟨arS, harS, hp_refS, hinvS, hwS, hpermS, hnoS,
                                           hszS, hsrchS, hwokS, hmS⟩)
                               · intro Jsw0 hJsw0
@@ -1697,7 +1700,7 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
                                         rw [hpi0_idx]; omega
                                       obtain ⟨har0', hp_ref0', hinv0', hw0', hperm0', hno0',
                                           hsrch0', hwok0'⟩ :=
-                                        rw_swap_ar_preserves halle har_len har_l hp_ref hno_p'
+                                        rw_swap_ar_preserves halle har_len har_l hst_p hp_ref hno_p'
                                           hinv_p hw_p hperm_p hsz_eq (by omega : 0 < sz) hi0 hfit
                                           hsrch_p hwok_p hlt_p
                                       have hsz0' : arenaClauseSize ((ar.set (p + 3)

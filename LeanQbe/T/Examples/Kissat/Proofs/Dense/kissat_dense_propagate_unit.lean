@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate_unit
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_dec_clause_count
 public import LeanQbe.T.Examples.Kissat.Src.Dense
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
@@ -30,6 +31,7 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Src.Dense
 
 private abbrev DpuRest : List ArrayFieldTag :=
@@ -258,7 +260,7 @@ private theorem dpu_sat_scan_wp (Γ : Env) (Q : Post [Ty.bool]) (X : XPost)
         fsteps_nogrp
         ftactic => rfl
 
-private abbrev dpuMarkGarbAst (hp arenaPtr : BitVec 64) (cr hdr0 sz : BitVec 32)
+private abbrev dpuMarkGarbBodyAst (hp arenaPtr : BitVec 64) (cr hdr0 sz : BitVec 32)
     (k : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cr, ()) } fun p_52 =>
   Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_52.fst, Arg.imm 4, ()) }
@@ -282,6 +284,154 @@ private abbrev dpuMarkGarbAst (hp arenaPtr : BitVec 64) (cr hdr0 sz : BitVec 32)
     Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var hp, Arg.imm 472, ()) }
       fun p_60 =>
     Expr.store (Arg.var p_59.fst) (Arg.var p_60.fst) k)
+
+private abbrev dpuMarkGarbAst (hp arenaPtr : BitVec 64) (cr hdr0 sz : BitVec 32)
+    (k : Expr Val Cont [.bool]) : Expr Val Cont [.bool] :=
+  Expr.call (as := [i64, i32]) (bs := []) "kissat_dec_clause_count"
+    (Arg.var hp, Arg.var hdr0, ()) fun (_ : Tup Val []) =>
+  dpuMarkGarbBodyAst hp arenaPtr cr hdr0 sz k
+
+private theorem dpu_hdrFrame_decClauseCountHdr (h : FullHdr) (hdr : BitVec 32) :
+    DenseHdrFrame h (decClauseCountHdr h hdr) := by
+  unfold decClauseCountHdr
+  by_cases h1 : (hdr &&& 0x00080000#32) ≠ 0#32
+  · simp [h1, DenseHdrFrame.refl]
+  · by_cases h2 : (hdr &&& 0x00400000#32) ≠ 0#32
+    · by_cases h3 : 0#64 < h.num_redundant
+      · simp [h1, h2, h3, FullHdr.set_num_redundant]
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · simp [h1, h2, h3, DenseHdrFrame.refl]
+    · by_cases h3 : 0#64 < h.num_irred
+      · simp [h1, h2, h3, FullHdr.set_num_irred]
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · simp [h1, h2, h3, DenseHdrFrame.refl]
+
+private theorem dpu_dec_clause_count_pres {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h hL : FullHdr}
+    {vs vsL : ArrVals} {R : Mem 64 → Prop} {hdr0 : BitVec 32} {mD : Mem 64}
+    (hF : ∀ hp h h', DenseHdrFrame h h' → F hp h = F hp h')
+    (hfrL : DensePropFrame h hL vs vsL) (hbL : DenseHdrBounds hL)
+    (hlenL : ArrLensOk hL denseUnitArrs vsL) (hwL : CoreWitnessInv F0 F_cur hL vsL)
+    (hl0L : hL.cur_level = 0#64)
+    (hmD : (Eq ((decClauseCountHdr hL hdr0).At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+      array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h.arena vsL.arena ⋆ ArrSet h DpuRest vsL ⋆ F hp hL ⋆ R) mD) :
+    let hD := decClauseCountHdr hL hdr0
+    DensePropFrame h hD vs vsL ∧ DenseHdrBounds hD ∧ ArrLensOk hD denseUnitArrs vsL ∧
+    CoreWitnessInv F0 F_cur hD vsL ∧ hD.cur_level = 0#64 ∧ hD.arena_len = hL.arena_len ∧
+    (Eq (hD.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+      array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h.arena vsL.arena ⋆ ArrSet h DpuRest vsL ⋆ F hp hD ⋆ R) mD := by
+  intro hD
+  have hhd := dpu_hdrFrame_decClauseCountHdr hL hdr0
+  have hred : ∀ x, DensePropFrame h (hL.set_num_redundant x) vs vsL ∧
+      DenseHdrBounds (hL.set_num_redundant x) ∧
+      CoreWitnessInv F0 F_cur (hL.set_num_redundant x) vsL ∧
+      (hL.set_num_redundant x).cur_level = 0#64 ∧
+      (hL.set_num_redundant x).arena_len = hL.arena_len := fun x =>
+    ⟨⟨hfrL.hdr.trans (by simp [FullHdr.set_num_redundant]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl,
+        rfl, rfl⟩),
+      hfrL.arena_len, hfrL.wlen, hfrL.fuel, hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk,
+      hfrL.arena_refs⟩, { hbL with }, { hwL with ext_sound := hwL.ext_sound }, hl0L, rfl⟩
+  have hirr : ∀ x, DensePropFrame h (hL.set_num_irred x) vs vsL ∧
+      DenseHdrBounds (hL.set_num_irred x) ∧
+      CoreWitnessInv F0 F_cur (hL.set_num_irred x) vsL ∧
+      (hL.set_num_irred x).cur_level = 0#64 ∧
+      (hL.set_num_irred x).arena_len = hL.arena_len := fun x =>
+    ⟨⟨hfrL.hdr.trans (by simp [FullHdr.set_num_irred]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl,
+        rfl, rfl⟩),
+      hfrL.arena_len, hfrL.wlen, hfrL.fuel, hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk,
+      hfrL.arena_refs⟩, { hbL with }, { hwL with ext_sound := hwL.ext_sound }, hl0L, rfl⟩
+  have ⟨hfrD, hbD, hwD, hl0D, halD⟩ : DensePropFrame h hD vs vsL ∧ DenseHdrBounds hD ∧
+      CoreWitnessInv F0 F_cur hD vsL ∧ hD.cur_level = 0#64 ∧ hD.arena_len = hL.arena_len := by
+    dsimp only [hD, decClauseCountHdr]
+    repeat' split
+    all_goals first | exact ⟨hfrL, hbL, hwL, hl0L, rfl⟩ | exact hred _ | exact hirr _
+  have hlenD : ArrLensOk hD denseUnitArrs vsL := fun a ha => by
+    rw [expectedArrLen_congr_hdr (h := hL) (h' := hD) hhd.cfg]
+    exact hlenL a ha
+  refine ⟨hfrD, hbD, hlenD, hwD, hl0D, halD, ?_⟩
+  dsimp only [hD] at hmD ⊢; rw [← hF hp hL hD hhd]; exact hmD
+
+private theorem dpu_mark_garb_body_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 → Prop)
+    (hF : ∀ hp h h', DenseHdrFrame h h' → F hp h = F hp h')
+    (Q : Post [.bool]) (X : XPost) (hp : BitVec 64) (h hD : FullHdr)
+    (F0 : CNF Nat) (F_cur : List (List Nat)) (vs vsL : ArrVals) (R : Mem 64 → Prop)
+    (cr hdr0 sz : BitVec 32) (hcr_ar : cr.toNat < vsL.arena.length)
+    (hhdr0 : hdr0 = vsL.arena[cr.toNat]'hcr_ar)
+    (k : Expr Val Cont [.bool]) (mD : Mem 64)
+    (hfrD : DensePropFrame h hD vs vsL) (hbD : DenseHdrBounds hD)
+    (hlenD : ArrLensOk hD denseUnitArrs vsL) (hwD : CoreWitnessInv F0 F_cur hD vsL)
+    (hndD : ArenaVarsNodup hD.arena_len.toNat vsL.arena) (hl0D : hD.cur_level = 0#64)
+    (hcr_mem : cr.toNat ∈ arenaClauseRefs vsL.arena hD.arena_len.toNat)
+    (hmD : (Eq (hD.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+      array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h.arena vsL.arena ⋆ ArrSet h DpuRest vsL ⋆ F hp hD ⋆ R) mD)
+    (hK : ∀ (h1 : FullHdr) (vs1 : ArrVals) (m1 : Mem 64),
+      DensePropFrame h h1 vs vs1 → DenseHdrBounds h1 → ArrLensOk h1 denseUnitArrs vs1 →
+      CoreWitnessInv F0 F_cur h1 vs1 → ArenaVarsNodup h1.arena_len.toNat vs1.arena →
+      h1.cur_level = 0#64 →
+      (Eq (h1.At hp) ⋆ array (t := i8) h.values vs1.values ⋆
+        array (t := i32) h.watch_vec vs1.watch_vec ⋆ array (t := i32) h.watch_stk vs1.watch_stk ⋆
+        array (t := i32) h.arena vs1.arena ⋆ ArrSet h DpuRest vs1 ⋆ F hp h1 ⋆ R) m1 →
+      wp Γ Q X k m1) :
+    wp Γ Q X (dpuMarkGarbBodyAst hp h.arena cr hdr0 sz k) mD := by
+  have hacD : hD.arena_cap = h.arena_cap := congrArg FullHdrCfg.arena_cap hfrD.hdr.cfg
+  have har_len : vsL.arena.length = hD.arena_cap.toNat := hlenD .arena (by decide)
+  have hac0 := hbD.arena_cap_lt; unfold dimacsBound at hac0
+  have hcr_n : (cr.setWidth 64).toNat = cr.toNat := bv32_setWidth64_toNat cr
+  have hidx_cr := dpu_idx_mul4 (cr.setWidth 64) (by omega)
+  unfold dpuMarkGarbBodyAst
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      refine dpu_mark_garb_step (hp := hp) (R := R) hF hfrD hbD hlenD hwD hndD hl0D
+        hcr_mem hcr_ar (ag' := hD.arena_garbage + 3#64 + sz.setWidth 64)
+        (by rw [← hhdr0]; framecalc) ?_
+      intro h1 vs1 hfr1 hb1 hlen1 hw1 hnd1 hl01 hm1
+      exact hK h1 vs1 _ hfr1 hb1 hlen1 hw1 hnd1 hl01 hm1
+
+private theorem dpu_mark_garb_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 → Prop)
+    (hF : ∀ hp h h', DenseHdrFrame h h' → F hp h = F hp h')
+    (hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec)
+    (Q : Post [.bool]) (X : XPost) (hp : BitVec 64) (h hL : FullHdr)
+    (F0 : CNF Nat) (F_cur : List (List Nat)) (vs vsL : ArrVals) (R : Mem 64 → Prop)
+    (cr sz : BitVec 32) (hcr_ar : cr.toNat < vsL.arena.length)
+    (k : Expr Val Cont [.bool]) (ml : Mem 64)
+    (hfrL : DensePropFrame h hL vs vsL) (hbL : DenseHdrBounds hL)
+    (hlenL : ArrLensOk hL denseUnitArrs vsL) (hwL : CoreWitnessInv F0 F_cur hL vsL)
+    (hndL : ArenaVarsNodup hL.arena_len.toNat vsL.arena) (hl0L : hL.cur_level = 0#64)
+    (hcr_mem : cr.toNat ∈ arenaClauseRefs vsL.arena hL.arena_len.toNat)
+    (hmL : (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+      array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h.arena vsL.arena ⋆ ArrSet h DpuRest vsL ⋆ F hp hL ⋆ R) ml)
+    (hK : ∀ (h1 : FullHdr) (vs1 : ArrVals) (m1 : Mem 64),
+      DensePropFrame h h1 vs vs1 → DenseHdrBounds h1 → ArrLensOk h1 denseUnitArrs vs1 →
+      CoreWitnessInv F0 F_cur h1 vs1 → ArenaVarsNodup h1.arena_len.toNat vs1.arena →
+      h1.cur_level = 0#64 →
+      (Eq (h1.At hp) ⋆ array (t := i8) h.values vs1.values ⋆
+        array (t := i32) h.watch_vec vs1.watch_vec ⋆ array (t := i32) h.watch_stk vs1.watch_stk ⋆
+        array (t := i32) h.arena vs1.arena ⋆ ArrSet h DpuRest vs1 ⋆ F hp h1 ⋆ R) m1 →
+      wp Γ Q X k m1) :
+    wp Γ Q X (dpuMarkGarbAst hp h.arena cr (vsL.arena[cr.toNat]'hcr_ar) sz k) ml := by
+  have hm_pre : (Eq (hL.At hp) ⋆ (array (t := i8) h.values vsL.values ⋆
+      array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h.arena vsL.arena ⋆ ArrSet h DpuRest vsL ⋆ F hp hL ⋆ R)) ml := by
+    framecalc
+  unfold dpuMarkGarbAst
+  refine wp_call_of_spec _ _ (hDec _ ml _ X ?_)
+  dsimp only [decClauseCountSpec, vals, Arg.val]
+  refine ⟨hL, _, hm_pre, fun mD hmD => ?_⟩
+  have hmD1 : (Eq ((decClauseCountHdr hL (vsL.arena[cr.toNat]'hcr_ar)).At hp) ⋆
+      array (t := i8) h.values vsL.values ⋆ array (t := i32) h.watch_vec vsL.watch_vec ⋆
+      array (t := i32) h.watch_stk vsL.watch_stk ⋆ array (t := i32) h.arena vsL.arena ⋆
+      ArrSet h DpuRest vsL ⋆ F hp hL ⋆ R) mD := by
+    framecalc
+  obtain ⟨hfrD, hbD, hlenD, hwD, hl0D, halD, hmD'⟩ :=
+    dpu_dec_clause_count_pres hF hfrL hbL hlenL hwL hl0L hmD1
+  exact dpu_mark_garb_body_wp Γ F hF Q X hp h _ F0 F_cur vs vsL R cr
+    (vsL.arena[cr.toNat]'hcr_ar) sz hcr_ar rfl k mD hfrD hbD hlenD hwD
+    (by rw [halD]; exact hndL) hl0D (by rw [halD]; exact hcr_mem) hmD' hK
 
 private abbrev dpuLoop2Ast (hp : BitVec 64) (h : FullHdr) (off2 end2 : BitVec 64) :
     Expr Val Cont [Ty.bool] :=
@@ -379,6 +529,7 @@ private abbrev dpuLoop2Ast (hp : BitVec 64) (h : FullHdr) (off2 end2 : BitVec 64
 
 private theorem dpu_loop2_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 → Prop)
     (hF : ∀ hp h h', DenseHdrFrame h h' → F hp h = F hp h')
+    (hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec)
     (Q : Post [Ty.bool]) (X : XPost) (hp : BitVec 64) (lit : BitVec 32)
     (h hM : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs vsM : ArrVals)
     (R : Mem 64 → Prop) (off2 end2 : BitVec 64) (mMid : Mem 64)
@@ -549,19 +700,16 @@ private theorem dpu_loop2_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 �
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
-                            refine dpu_mark_garb_step (hp := hp) (R := R)
-                              (Goal := fun mN => ∃ h1 vs1, Inv2 (p + 1#64 + 1#64, h1, vs1) mN)
-                              hF hfrL hbL hlenL hwL hndL hl0L
-                              (by rw [halL]; exact hcr_mem) hcr_ar
-                              (ag' := hL.arena_garbage + 3#64 + sz.setWidth 64) ?_ ?_
-                            · rename_i _ _ _ pk_h _ hm_mid _ hm_step
-                              clear hmL hm_mid
-                              rw [pk_h] at hm_step
-                              simp only [hcr_eq, sz] at hm_step ⊢
-                              framecalc
-                            · intro h1 vs1 hfr1 hb1 hlen1 hw1 hnd1 hl01 hm1
-                              exact ⟨h1, vs1, by omega, ⟨hfr1, hb1, hlen1, hw1, hnd1, hl01, hm1⟩,
-                                dpu_slice_trans hfrL hfr1 hslice2'⟩
+                            simp only [hcr_eq]
+                            refine dpu_mark_garb_wp Γ F hF hDec Q X hp h hL F0 F_cur vs vsL R cr sz
+                              hcr_ar _ mS hfrL hbL hlenL hwL hndL hl0L
+                              (by rw [halL]; exact hcr_mem) hmL ?_
+                            intro h1 vs1 m1 hfr1 hb1 hlen1 hw1 hnd1 hl01 hm1
+                            sym =>
+                              fsteps_nogrp
+                              ftactic =>
+                                exact ⟨h1, vs1, by omega, ⟨hfr1, hb1, hlen1, hw1, hnd1, hl01, hm1⟩,
+                                  dpu_slice_trans hfrL hfr1 hslice2'⟩
                         · ftactic => exact ⟨hL, vsL, hskip2⟩
                   · intro J2 hSatDone
                     simp only [hcr_eq]
@@ -911,6 +1059,7 @@ private abbrev dpuLoop1PostScanAst (hp arenaPtr : BitVec 64) (cr hdr0 sz : BitVe
 private theorem dpu_loop1_post_scan_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 → Prop)
     (hF : ∀ hp h h', DenseHdrFrame h h' → F hp h = F hp h')
     (hUnit : Γ.Has "kissat_assign_unit" (assignUnitSpecWith F))
+    (hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec)
     (Q : Post [.bool]) (X : XPost) (hp p2 end1 : BitVec 64) (h hL : FullHdr)
     (F0 : CNF Nat) (F_cur : List (List Nat)) (vs vsL : ArrVals) (R : Mem 64 → Prop)
     (nl32 cr sz : BitVec 32) (sat : Bool) (nf u u_d : BitVec 32)
@@ -962,16 +1111,15 @@ private theorem dpu_loop1_post_scan_wp (Γ : Env) (F : BitVec 64 → FullHdr →
     sym =>
       fsteps_nogrp
       · ftactic =>
-          refine dpu_mark_garb_step (hp := hp) (R := R)
-            (Goal := fun mN => ∃ h1 vs1, DpuStateOk F F0 F_cur hp h vs R h1 vs1 mN ∧
-              DenseWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs1.arena vs.watch_stk
-                nl32.toNat p2.toNat (end1.toNat - p2.toNat))
-            hF hfrL hbL hlenL hwL hndL hl0L (by rw [halL]; exact hcr_mem) hcr_ar
-            (ag' := hL.arena_garbage + 3#64 + sz.setWidth 64) ?_ ?_
-          · clear hmL; framecalc
-          · intro h1 vs1 hfr1 hb1 hlen1 hw1 hnd1 hl01 hm1
-            exact ⟨h1, vs1, ⟨hfr1, hb1, hlen1, hw1, hnd1, hl01, hm1⟩,
-              dpu_slice_trans hfrL hfr1 hslice2⟩
+          refine dpu_mark_garb_wp Γ F hF hDec Q X hp h hL F0 F_cur vs vsL R cr sz
+            hcr_ar _ ml hfrL hbL hlenL hwL hndL hl0L
+            (by rw [halL]; exact hcr_mem) hmL ?_
+          intro h1 vs1 m1 hfr1 hb1 hlen1 hw1 hnd1 hl01 hm1
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              exact ⟨h1, vs1, ⟨hfr1, hb1, hlen1, hw1, hnd1, hl01, hm1⟩,
+                dpu_slice_trans hfrL hfr1 hslice2⟩
       · ftactic =>
           have hsf : sat = false := by cases sat <;> simp_all
           have h0 : nf = 0#32 := by assumption
@@ -996,25 +1144,24 @@ private theorem dpu_loop1_post_scan_wp (Γ : Env) (F : BitVec 64 → FullHdr →
                   obtain ⟨hu_lt, _, hoth⟩ := (hscan hsf (by omega)).2.2.2 hsf hnf1
                   have hu_ent := dpu_one_unass_entails hwL hl0L (by rw [halL]; exact hcr_mem) hng
                     (by omega) fun k hk hne => hoth k (by omega) hne
-                  refine dpu_mark_garb_step (hp := hp) (R := R) hF hfrL hbL hlenL hwL hndL hl0L
-                    (by rw [halL]; exact hcr_mem) hcr_ar
-                    (ag' := hL.arena_garbage + 3#64 + sz.setWidth 64) ?_ ?_
-                  · clear hmL; framecalc
-                  · intro h1 vs1 hfr1 hb1 hlen1 hw1 hnd1 hl01 hm1
-                    refine wp_call_of_spec _ _ (hUnit _ _ _ X ?_)
-                    refine dpu_assign_pre hfr1 hb1 hlen1 hw1 hnd1 hl01
-                      (by rw [hfr1.dense_mode]; exact hdm0)
-                      (by rw [hfr1.hdr.cur_vars]; exact hu_lt) hu_ent hm1 ?_
-                    intro ok2 h2 vs2 m2 hfr2 hb2 hlen2 hw2 hnd2 hl02 hnok2 hm2
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
-                          exact ⟨h2, vs2, ⟨hfr2, hb2, hlen2, hw2, hnd2, hl02, hm2⟩,
-                            dpu_slice_trans hfrL hfr2 hslice2⟩
-                      · ftactic =>
-                          have hokf : ok2 = false := by cases ok2 <;> simp_all
-                          exact hQ false h2 vs2 m2 hfr2 hb2 hlen2 hw2 hnd2 hl02
-                            (fun _ => hnok2 hokf) (dpu_mem_uncarve hfr2.hdr.cfg hm2)
+                  refine dpu_mark_garb_wp Γ F hF hDec Q X hp h hL F0 F_cur vs vsL R cr sz
+                    hcr_ar _ ml hfrL hbL hlenL hwL hndL hl0L
+                    (by rw [halL]; exact hcr_mem) hmL ?_
+                  intro h1 vs1 m1 hfr1 hb1 hlen1 hw1 hnd1 hl01 hm1
+                  refine wp_call_of_spec _ _ (hUnit _ _ _ X ?_)
+                  refine dpu_assign_pre hfr1 hb1 hlen1 hw1 hnd1 hl01
+                    (by rw [hfr1.dense_mode]; exact hdm0)
+                    (by rw [hfr1.hdr.cur_vars]; exact hu_lt) hu_ent hm1 ?_
+                  intro ok2 h2 vs2 m2 hfr2 hb2 hlen2 hw2 hnd2 hl02 hnok2 hm2
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic =>
+                        exact ⟨h2, vs2, ⟨hfr2, hb2, hlen2, hw2, hnd2, hl02, hm2⟩,
+                          dpu_slice_trans hfrL hfr2 hslice2⟩
+                    · ftactic =>
+                        have hokf : ok2 = false := by cases ok2 <;> simp_all
+                        exact hQ false h2 vs2 m2 hfr2 hb2 hlen2 hw2 hnd2 hl02
+                          (fun _ => hnok2 hokf) (dpu_mem_uncarve hfr2.hdr.cfg hm2)
               · ftactic => exact ⟨hL, vsL, hskip2, hslice2⟩
 
 private abbrev dpuLoop1Ast (hp valuesPtr wstkPtr arenaPtr off1 end1 : BitVec 64)
@@ -1139,6 +1286,7 @@ private abbrev dpuLoop1Ast (hp valuesPtr wstkPtr arenaPtr off1 end1 : BitVec 64)
 private theorem dpu_loop1_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 → Prop)
     (hF : ∀ hp h h', DenseHdrFrame h h' → F hp h = F hp h')
     (hUnit : Γ.Has "kissat_assign_unit" (assignUnitSpecWith F))
+    (hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec)
     (Q : Post [.bool]) (X : XPost) (hp off1 end1 : BitVec 64) (nl32 : BitVec 32)
     (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop)
     (Jmid : Cont [i64]) (m : Mem 64)
@@ -1322,7 +1470,7 @@ private theorem dpu_loop1_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 �
                         sat nf u sz)) ?_ ?_
                 · rintro _ ⟨sat, nf, u, u_d, ⟨⟩⟩ mS ⟨rfl, hscan⟩
                   rw [Blocks.get_here]; simp only [hcr_eq]
-                  exact dpu_loop1_post_scan_wp Γ F hF hUnit Q X hp (p + 1#64 + 1#64) end1 h hL
+                  exact dpu_loop1_post_scan_wp Γ F hF hUnit hDec Q X hp (p + 1#64 + 1#64) end1 h hL
                     F0 F_cur vs vsL R nl32 cr sz sat nf u u_d _ mS hfrL hbL hlenL hwL hndL hl0L
                     hdm0 hcr_ar hcr_mem hng hsz_eq hslice2' hscan hmL
                     (fun h1 vs1 m1 hst1 hsl1 => hLoop1 (p + 1#64 + 1#64, h1, vs1) m1 hlt2
@@ -1339,7 +1487,8 @@ private theorem dpu_loop1_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 �
 public theorem kissat_dense_propagate_unit_wp_framed (Γ : Env)
     (F : BitVec 64 → FullHdr → Mem 64 → Prop)
     (hF : ∀ hp h h', DenseHdrFrame h h' → F hp h = F hp h')
-    (hUnit : Γ.Has "kissat_assign_unit" (assignUnitSpecWith F)) :
+    (hUnit : Γ.Has "kissat_assign_unit" (assignUnitSpecWith F))
+    (hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec) :
     ∀ a m Q X, densePropUnitSpecWith F a m Q X →
       Func.wp Γ kissat_dense_propagate_unit_body a m Q X := by
   rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨h, F0, F_cur, vs, R, hb0, hlen0, hw0, hnd0, hl0, hdm0, hm0, hQ⟩
@@ -1454,23 +1603,24 @@ public theorem kissat_dense_propagate_unit_wp_framed (Γ : Env)
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  exact dpu_loop2_wp Γ F hF Q X hp lit h hM F0 F_cur vs vsM R off2 end2 mMid
-                    hb0 hlen0 hdm0 hlit_lt hoff2_eq (by rw [hend2_eq, hsz2_eq])
+                  exact dpu_loop2_wp Γ F hF hDec Q X hp lit h hM F0 F_cur vs vsM R off2 end2
+                    mMid hb0 hlen0 hdm0 hlit_lt hoff2_eq (by rw [hend2_eq, hsz2_eq])
                     (by rw [hend2_eq, hoff2_eq, hsz2_eq]; exact hbd2)
                     hfrM hbM hlenM hwM hndM hl0M hmM hQ
             · intro _ hMid
-              exact dpu_loop1_wp Γ F hF hUnit Q X hp off1 end1 nl32 h F0 F_cur vs R _ m hb0 hlen0
-                hw0 hnd0 hl0 hdm0 hnl_lt hnl_ent hoff1_eq (by rw [hend1_eq, hsz1_eq])
+              exact dpu_loop1_wp Γ F hF hUnit hDec Q X hp off1 end1 nl32 h F0 F_cur vs R _ m hb0
+                hlen0 hw0 hnd0 hl0 hdm0 hnl_lt hnl_ent hoff1_eq (by rw [hend1_eq, hsz1_eq])
                 (by rw [hend1_eq, hoff1_eq, hsz1_eq]; exact hbd1) hm0 hMid hQ
 
 /-- Unframed small-footprint WP soundness proof for `kissat_dense_propagate_unit`. -/
 public theorem kissat_dense_propagate_unit_wp (Γ : Env)
-    (hUnit : Γ.Has "kissat_assign_unit" assignUnitSpec) :
+    (hUnit : Γ.Has "kissat_assign_unit" assignUnitSpec)
+    (hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec) :
     ∀ a m Q X, densePropagateUnitSpec a m Q X →
       Func.wp Γ kissat_dense_propagate_unit_body a m Q X :=
   fun a m Q X hs =>
     kissat_dense_propagate_unit_wp_framed Γ denseEmpFrame
-      (fun hp h h' hf => denseEmpFrame_cfgEq hp h h' hf.cfg) hUnit
+      (fun hp h h' hf => denseEmpFrame_cfgEq hp h h' hf.cfg) hUnit hDec
       a m Q X (densePropUnitSpec_le_framed a m Q X hs)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Dense

@@ -400,6 +400,61 @@ structure CompactBinsOk (h : FullHdr) (old_cv ncv : BitVec 64)
   wvec_len : wvec.length = 4 * h.max_vars.toNat
   wstk_len : wstk.length = h.wcap.toNat
 
+/-- Optional trail-reason preservation precondition for `kissat_compact_arena`, vacuous when
+every assigned variable has `lvl[v] = 0`. -/
+@[expose] def CompactReasonPre (old_cv alen : Nat) (ar : List (BitVec 32))
+    (vals : List (BitVec 8)) (lvl rsns ws1 : List (BitVec 32)) : Prop :=
+  ∀ v < old_cv, ∀ s < 2,
+    let p := 2 * v + s
+    let r0 := rsns[v]?.getD 0xFFFFFFFF#32
+    vals[p]?.getD 0#8 = 1#8 → 0 < (lvl[v]?.getD 0#32).toNat →
+    r0 ≠ 0xFFFFFFFF#32 → (r0 &&& 0x80000000#32) = 0#32 →
+    vals[p ^^^ 1]?.getD 0#8 = 0xFF#8 ∧
+    (ws1[v]?.getD 0xFFFFFFFF#32) ≠ 0xFFFFFFFF#32 ∧
+    r0.toNat ∈ arenaClauseRefs ar alen ∧
+    arenaClauseGarb ar r0.toNat = false ∧
+    (arenaHdr ar r0.toNat &&& 0x00200000#32) ≠ 0#32 ∧
+    p ∈ arenaClauseLits ar r0.toNat ∧
+    (∀ q ∈ arenaClauseLits ar r0.toNat, q ≠ p →
+      vals[q]?.getD 0#8 = 0xFF#8 ∧
+      ((lvl[q / 2]?.getD 0#32).toNat = 0 ∨
+        ((ws1[q / 2]?.getD 0xFFFFFFFF#32) ≠ 0xFFFFFFFF#32 ∧ q / 2 < old_cv))) ∧
+    2 ≤ (arenaClauseLits ar r0.toNat).countP (fun q => 0 < (lvl[q / 2]?.getD 0#32).toNat)
+
+/-- Reason update postcondition for `kissat_compact_arena` when `ast = 0#64`: non-arena/unused
+reasons stay unchanged, while active non-binary reasons are either promoted to binary `(q |||
+0x80000000)` or redirected to their compacted clause ref `r1`. -/
+@[expose] def CompactReasonPost (F_cur : List (List Nat)) (old_cv ncv : Nat)
+    (inv : List (BitVec 32)) (al' : Nat) (ar ar' : List (BitVec 32))
+    (vals : List (BitVec 8)) (lvl rsns rsns' ws1 : List (BitVec 32)) : Prop :=
+  (∀ v < old_cv,
+    let r0 := rsns[v]?.getD 0xFFFFFFFF#32
+    (r0 = 0xFFFFFFFF#32 ∨ (r0 &&& 0x80000000#32) ≠ 0#32 ∨
+      (lvl[v]?.getD 0#32).toNat = 0 ∨
+      (vals[2 * v]?.getD 0#8 = 0#8 ∧ vals[2 * v + 1]?.getD 0#8 = 0#8)) →
+    rsns'[v]? = rsns[v]?) ∧
+  (∀ v < old_cv, ∀ s < 2,
+    let p := 2 * v + s
+    let r0 := rsns[v]?.getD 0xFFFFFFFF#32
+    vals[p]?.getD 0#8 = 1#8 → 0 < (lvl[v]?.getD 0#32).toNat →
+    r0 ≠ 0xFFFFFFFF#32 → (r0 &&& 0x80000000#32) = 0#32 →
+    (∃ q ∈ arenaClauseLits ar r0.toNat,
+      q ≠ p ∧ 0 < (lvl[q / 2]?.getD 0#32).toNat ∧ q / 2 < old_cv ∧
+      (ws1[q / 2]?.getD 0xFFFFFFFF#32) ≠ 0xFFFFFFFF#32 ∧
+      rsns'[v]? = some ((BitVec.ofNat 32 q &&& 0x7FFFFFFF#32) ||| 0x80000000#32) ∧
+      (cnfOfClauses F_cur).EntailsClause (cnfClause [p, q])) ∨
+    (let r1 := rsns'[v]?.getD 0xFFFFFFFF#32;
+     r1 ≠ 0xFFFFFFFF#32 ∧ (r1 &&& 0x80000000#32) = 0#32 ∧
+      r1.toNat ∈ arenaClauseRefs ar' al' ∧
+      arenaClauseGarb ar' r1.toNat = false ∧
+      (∀ nq ∈ arenaClauseLits ar' r1.toNat, nq < 2 * ncv) ∧
+      (∃ np ∈ arenaClauseLits ar' r1.toNat, compactUnmapLit inv np = p) ∧
+      (∀ nq ∈ arenaClauseLits ar' r1.toNat,
+        compactUnmapLit inv nq ∈ arenaClauseLits ar r0.toNat ∧
+        (compactUnmapLit inv nq = p ∨
+          (0 < (lvl[(compactUnmapLit inv nq) / 2]?.getD 0#32).toNat ∧
+           compactUnmapLit inv nq ≠ p)))))
+
 /-- Precondition package for `kissat_compact_arena` (`9` arrays: `arena`, `values`, `level`,
 `reason`, `work_stk1`, `watch_vec`, `watch_stk`, `last_learned`, `wsort`). -/
 structure CompactArenaPre (F0 : CNF Nat) (F_cur : List (List Nat)) (ncv : Nat)
@@ -433,11 +488,13 @@ structure CompactArenaPre (F0 : CNF Nat) (F_cur : List (List Nat)) (ncv : Nat)
   false_entails : ∀ l < 2 * old_cv.toNat, vals[l]?.getD 0#8 = 0xFF#8 →
     (cnfOfClauses F_cur).EntailsClause (cnfClause [l ^^^ 1])
   bins_ok : CompactUnmapBinsOk ncv inv F_cur old_cv.toNat h.wlen.toNat wvec wstk
+  reasons_pre : CompactReasonPre old_cv.toNat h.arena_len.toNat ar vals lvl rsns ws1
 
 /-- Postcondition package for `kissat_compact_arena`. -/
 structure CompactArenaPost (F0 : CNF Nat) (F_cur : List (List Nat)) (ncv : Nat)
     (inv : List (BitVec 32)) (h : FullHdr) (old_cv ast al' wl' oom' : BitVec 64)
-    (ar ar' rsns rsns' wvec wvec' wstk wstk' ll' ws ws' : List (BitVec 32)) : Prop where
+    (ar ar' : List (BitVec 32)) (vals : List (BitVec 8))
+    (lvl rsns rsns' ws1 wvec wvec' wstk wstk' ll' ws ws' : List (BitVec 32)) : Prop where
   al_le : al'.toNat ≤ h.arena_cap.toNat
   wl_le : wl'.toNat ≤ h.wcap.toNat
   ar_len : ar'.length = ar.length
@@ -452,6 +509,9 @@ structure CompactArenaPost (F0 : CNF Nat) (F_cur : List (List Nat)) (ncv : Nat)
   bins_ok : CompactUnmapBinsOk ncv inv F_cur old_cv.toNat wl'.toNat wvec' wstk'
   arena_ok : CompactArenaOk ncv inv F_cur al'.toNat ar'
   last_learned_wf : LastLearnedWf al'.toNat ar' ll'
+  reasons_post : ast = 0#64 →
+    CompactReasonPost F_cur old_cv.toNat ncv inv al'.toNat
+      ar ar' vals lvl rsns rsns' ws1
 
 /-- Bounds and array lengths for `kissat_compact_queue` (`5` arrays). -/
 structure CompactQueueOk (ncv : BitVec 64) (qs qp qn ws fl : List (BitVec 32)) : Prop where
@@ -466,8 +526,8 @@ structure CompactQueueOk (ncv : BitVec 64) (qs qp qn ws fl : List (BitVec 32)) :
 structure CompactHeapOk (h : FullHdr) (ncv : BitVec 64) (sc : List (BitVec 64))
     (hparr ps fl map : List (BitVec 32)) : Prop where
   max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
+  cur_vars_le : h.cur_vars.toNat ≤ h.max_vars.toNat
   ncv_le : ncv.toNat ≤ h.max_vars.toNat
-  hlen_le : h.heap_len.toNat ≤ h.max_vars.toNat
   sc_len : sc.length = h.max_vars.toNat
   hp_len : hparr.length = h.max_vars.toNat
   ps_len : ps.length = h.max_vars.toNat

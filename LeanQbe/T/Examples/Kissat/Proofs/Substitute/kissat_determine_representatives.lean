@@ -92,15 +92,15 @@ private structure TarjanFillSetPure (F_cur : List (List Nat)) (h0 h4 : FullHdr)
   fill_prev : ∀ l < idx, vs5.repr[l]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32
 
 private theorem tarjan_fill_finish {F_cur : List (List Nat)} {F : SubstExtraFrame}
-    (hF : TarjanExtraFrameOk F) {hp : BitVec 64} {h0 hf h4 : FullHdr}
+    (hF : TarjanExtraFrameOk F) {hp : BitVec 64} {h0 hf h4 : FullHdr} {s_ticks : BitVec 64}
     {vs0 vsf vs4 : ArrVals} {R : Mem 64 → Prop} {mk : Mem 64} {Q : Post [i64]}
     (hb0 : DenseHdrBounds h0)
     (hbasef : TarjanLoopBase F_cur h0 hf vs0 vsf)
     (hpf : TarjanFillPure F_cur h0 hf h4 vs0 vsf vs4 (2 * h0.cur_vars.toNat))
-    (hmk : TarjanSccOpen F hp h0 h4 vs4 R mk)
-    (hQ : ∀ (r tc' inc' rsz' : BitVec 64)
+    (hmk : TarjanSccOpen F hp h0 (h4.set_ant_sz s_ticks) vs4 R mk)
+    (hQ : ∀ (r tc' inc' rsz' asz' : BitVec 64)
         (repr' tmk' trc' ws1' ws2' wsort' sstk' : List (BitVec 32)) (m' : Mem 64),
-      let h' := ((h0.set_tmp_cnt tc').set_inconsistent inc').set_res_sz rsz'
+      let h' := (((h0.set_tmp_cnt tc').set_inconsistent inc').set_res_sz rsz').set_ant_sz asz'
       let vs' :=
         { vs0 with
           repr := repr', tarjan_mark := tmk', tarjan_reach := trc'
@@ -115,8 +115,11 @@ private theorem tarjan_fill_finish {F_cur : List (List Nat)} {F : SubstExtraFram
   have hmv4 : h4.max_vars = h0.max_vars := tarjanHdrEq_max_vars hpf.hdr_eq
   have hrp4 : vs4.repr.length = 2 * h0.max_vars.toNat := by
     rw [← hmv4]; exact hpf.len .repr (by decide)
-  have h4_eq : h4 = ((h0.set_tmp_cnt h4.tmp_cnt).set_inconsistent h4.inconsistent).set_res_sz
-      h4.res_sz := hpf.hdr_eq
+  let h4' := h4.set_ant_sz s_ticks
+  have h4_eq : h4' =
+      (((h0.set_tmp_cnt h4.tmp_cnt).set_inconsistent h4.inconsistent).set_res_sz
+        h4.res_sz).set_ant_sz s_ticks :=
+    congrArg (·.set_ant_sz s_ticks) hpf.hdr_eq
   let vs' : ArrVals :=
     { vs0 with
       repr := vs4.repr, tarjan_mark := vs4.tarjan_mark, tarjan_reach := vs4.tarjan_reach
@@ -125,21 +128,44 @@ private theorem tarjan_fill_finish {F_cur : List (List Nat)} {F : SubstExtraFram
   have hlen' : ArrLensOk h4 tarjanSccArrs vs' :=
     tarjan_arrLensOk_upd hpf.hdr_eq hpf.hdr_eq hpf.len rfl rfl rfl rfl rfl rfl rfl
       hpf.fl_eq.symm hpf.wv_eq.symm hpf.ws_eq.symm
-  have hmk' : TarjanSccOpen F hp h0 h4 vs' R mk := by
+  have hlen4' : ArrLensOk h4' tarjanSccArrs vs' := fun a ha => by
+    have hcfg4 : h4.CfgEq h4' := rfl
+    rw [expectedArrLen_congr_hdr hcfg4]; exact hlen' a ha
+  have hmk' : TarjanSccOpen F hp h0 h4' vs' R mk := by
     unfold TarjanSccOpen at hmk ⊢
     dsimp only [vs']; rw [← hpf.fl_eq, ← hpf.wv_eq, ← hpf.ws_eq]; exact hmk
-  refine hQ h4.res_sz h4.tmp_cnt h4.inconsistent h4.res_sz vs4.repr vs4.tarjan_mark vs4.tarjan_reach
-    vs4.work_stk1 vs4.work_stk2 vs4.wsort vs4.shrink_stk mk
-    (h4_eq ▸ hlen') rfl (by rw [hpf.rsz_eq]; exact hbasef.2.2.2.2.2.1)
+  have hfr4 := tarjanHdrEq_denseFrame hpf.hdr_eq
+  have hclose : (SubstMem hp h4' tarjanSccArrs vs' ⋆ F hp h4' ⋆ R) mk := by
+    have htarj : h4' =
+        (((h0.set_tmp_cnt h4'.tmp_cnt).set_inconsistent h4'.inconsistent).set_res_sz
+          h4'.res_sz).set_ant_sz h4'.ant_sz := by
+      dsimp only [h4']; rw [hpf.hdr_eq]; cases h0; rfl
+    rw [← hF hp h0 h4' htarj]
+    have h1 : h4'.flags = h0.flags := congrArg FullHdrCfg.flags hfr4.cfg
+    have h2 : h4'.watch_vec = h0.watch_vec := congrArg FullHdrCfg.watch_vec hfr4.cfg
+    have h3 : h4'.repr = h0.repr := congrArg FullHdrCfg.repr hfr4.cfg
+    have h4w : h4'.watch_stk = h0.watch_stk := congrArg FullHdrCfg.watch_stk hfr4.cfg
+    have h5 : h4'.shrink_stk = h0.shrink_stk := congrArg FullHdrCfg.shrink_stk hfr4.cfg
+    have h6 : h4'.wsort = h0.wsort := congrArg FullHdrCfg.wsort hfr4.cfg
+    have h7 : h4'.work_stk1 = h0.work_stk1 := congrArg FullHdrCfg.work_stk1 hfr4.cfg
+    have h8 : h4'.work_stk2 = h0.work_stk2 := congrArg FullHdrCfg.work_stk2 hfr4.cfg
+    have h9 : h4'.tarjan_mark = h0.tarjan_mark := congrArg FullHdrCfg.tarjan_mark hfr4.cfg
+    have h10 : h4'.tarjan_reach = h0.tarjan_reach := congrArg FullHdrCfg.tarjan_reach hfr4.cfg
+    simp only [SubstMem, tarjanSccArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc,
+      h1, h2, h3, h4w, h5, h6, h7, h8, h9, h10]
+    unfold TarjanSccOpen at hmk'; framecalc using hmk'
+  refine hQ h4.res_sz h4.tmp_cnt h4.inconsistent h4.res_sz s_ticks vs4.repr vs4.tarjan_mark
+    vs4.tarjan_reach vs4.work_stk1 vs4.work_stk2 vs4.wsort vs4.shrink_stk mk
+    (h4_eq ▸ hlen4') rfl (by rw [hpf.rsz_eq]; exact hbasef.2.2.2.2.2.1)
     (fun hne => hbasef.2.2.2.2.2.2.2.2 (hpf.inc_eq ▸ hne))
     (by rw [hpf.sh_eq, hpf.rsz_eq]; exact hbasef.2.2.2.2.2.2.2.1)
     (fun _ => tarjan_fill_to_reprEquiv hb0 hrp4 hpf.pr fun l hl => (hpf.fill l hl).1)
     (fun l hl => (hpf.fill l hl).2) ?_
-  have hc := tarjanScc_mem_close hF hpf.hdr_eq hmk'
-  exact h4_eq ▸ hc
+  exact h4_eq ▸ hclose
 
 /-- Final fill loop + return AST of `kissat_determine_representatives`. -/
-private abbrev tarjanFillAst (hp : BitVec 64) (h0 : FullHdr) : Expr Val Cont [i64] :=
+private abbrev tarjanFillAst (hp : BitVec 64) (h0 : FullHdr) (s_ticks : BitVec 64) :
+    Expr Val Cont [i64] :=
   Expr.group
     (fun (Js : Tup Cont [[i64]]) =>
       Blocks.cons
@@ -196,20 +222,24 @@ private abbrev tarjanFillAst (hp : BitVec 64) (h0 : FullHdr) : Expr Val Cont [i6
                 (Expr.jump Js1.fst ()))
             (Expr.let_
               { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var hp, Arg.imm 1144, ()) } fun p =>
-            Expr.load i64 (Arg.var p.fst) fun ld => Expr.ret (Arg.var ld, ())))
+                args := (Arg.var hp, Arg.imm 1136, ()) } fun p_4 =>
+            Expr.store (t := i64) (Arg.var s_ticks) (Arg.var p_4.fst)
+              (Expr.let_
+                { sig := [i64, i64], code := OpCode.add i64,
+                  args := (Arg.var hp, Arg.imm 1144, ()) } fun p =>
+              Expr.load i64 (Arg.var p.fst) fun ld => Expr.ret (Arg.var ld, ()))))
         Blocks.nil)
     fun Js => Expr.jump Js.fst (Arg.imm 0, ())
 
 private theorem tarjan_fill_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F : SubstExtraFrame} (hF : TarjanExtraFrameOk F)
-    {F_cur : List (List Nat)} {hp : BitVec 64} {h0 hf : FullHdr} {vs0 vsf : ArrVals}
-    {R : Mem 64 → Prop} {mj : Mem 64}
+    {F_cur : List (List Nat)} {hp : BitVec 64} {h0 hf : FullHdr} {s_ticks : BitVec 64}
+    {vs0 vsf : ArrVals} {R : Mem 64 → Prop} {mj : Mem 64}
     (hb0 : DenseHdrBounds h0) (hnl_eq : (h0.cur_vars <<< 1#64).toNat = 2 * h0.cur_vars.toNat)
     (hbasef : TarjanLoopBase F_cur h0 hf vs0 vsf) (hmj : TarjanSccOpen F hp h0 hf vsf R mj)
-    (hQ : ∀ (r tc' inc' rsz' : BitVec 64)
+    (hQ : ∀ (r tc' inc' rsz' asz' : BitVec 64)
         (repr' tmk' trc' ws1' ws2' wsort' sstk' : List (BitVec 32)) (m' : Mem 64),
-      let h' := ((h0.set_tmp_cnt tc').set_inconsistent inc').set_res_sz rsz'
+      let h' := (((h0.set_tmp_cnt tc').set_inconsistent inc').set_res_sz rsz').set_ant_sz asz'
       let vs' :=
         { vs0 with
           repr := repr', tarjan_mark := tmk', tarjan_reach := trc'
@@ -220,7 +250,7 @@ private theorem tarjan_fill_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (inc' = 0#64 → ReprEquiv F_cur h0.cur_vars.toNat repr') →
       (∀ l < 2 * h0.cur_vars.toNat, tmk'[l]?.getD 0#32 = 0#32 ∧ trc'[l]?.getD 0#32 = 0#32) →
       (SubstMem hp h' tarjanSccArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m') :
-    wp Γ Q X (tarjanFillAst hp h0) mj := by
+    wp Γ Q X (tarjanFillAst hp h0 s_ticks) mj := by
   have hmx := hb0.max_vars_lt; unfold dimacsBound at hmx; have hcv_le := hb0.cur_vars_le
   unfold tarjanFillAst
   refine wp_loop_inv (ts := [i64])
@@ -317,7 +347,8 @@ private theorem tarjan_fill_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hge := Nat.le_of_not_lt fun hlt =>
             hnl (BitVec.lt_def.mpr (by rw [hnl_eq]; exact hlt))
           have := hpf.idx_le; omega
-        exact tarjan_fill_finish hF hb0 hbasef (hidx_eq ▸ hpf) hmk hQ
+        exact tarjan_fill_finish hF hb0 hbasef (hidx_eq ▸ hpf) (by
+          unfold TarjanSccOpen; dsimp only [FullHdr.set_ant_sz]; framecalc) hQ
 
 /-- Framed WP soundness proof for `kissat_determine_representatives`. -/
 public theorem kissat_determine_representatives_wp_framed (Γ : Env) (F : SubstExtraFrame)
@@ -390,11 +421,11 @@ public theorem kissat_determine_representatives_wp_framed (Γ : Env) (F : SubstE
               have hge := Nat.le_of_not_lt fun hlt =>
                 hnl (BitVec.lt_def.mpr (by rw [hnl_eq]; exact hlt))
               have := hpi.i_le; omega
-            refine wp_loop_inv (ts := [i32, i64])
-              (fun (reached, root, ()) ml2 => ∃ h vs',
+            refine wp_loop_inv (ts := [i32, i64, i64])
+              (fun (reached, _st, root, ()) ml2 => ∃ h vs',
                 TarjanOuterPure F_cur ar h0 h vs0 vs' reached.toNat root.toNat ∧
                 TarjanSccOpen F hp h0 h vs' R ml2)
-              (fun (_, root, ()) _ => 2 * h0.cur_vars.toNat - root.toNat) ?_ ?_
+              (fun (_, _, root, ()) _ => 2 * h0.cur_vars.toNat - root.toNat) ?_ ?_
             · intro _ hJ2
               sym =>
                 fsteps_nogrp
@@ -404,7 +435,7 @@ public theorem kissat_determine_representatives_wp_framed (Γ : Env) (F : SubstE
                   refine ⟨(h0.set_tmp_cnt 0#64).set_res_sz 0#64, vs,
                     ⟨Nat.zero_le _, he.1, he.2⟩, ?_⟩
                   framecalc
-            rintro _ ⟨reached, root, ⟨⟩⟩ ml2 ⟨h, vs2, hpo, hml2⟩ hJ2
+            rintro _ ⟨reached, s_ticks, root, ⟨⟩⟩ ml2 ⟨h, vs2, hpo, hml2⟩ hJ2
             clear hml hpi hJ
             have hmv_eq : h.max_vars = h0.max_vars := tarjanHdrEq_max_vars hpo.base.1
             have hfl_l : vs2.flags.length = h0.max_vars.toNat := by
@@ -427,7 +458,7 @@ public theorem kissat_determine_representatives_wp_framed (Γ : Env) (F : SubstE
             · rintro _ mj ⟨hf, vsf, hbasef, hmj⟩
               clear hml2 hpo hJ2
               rw [Blocks.get_here]
-              exact tarjan_fill_loop_wp hF hb0 hnl_eq hbasef hmj hQ
+              exact tarjan_fill_loop_wp hF (s_ticks := s_ticks) hb0 hnl_eq hbasef hmj hQ
             intro _ hExit
             sym =>
               fsteps_nogrp
@@ -438,13 +469,13 @@ public theorem kissat_determine_representatives_wp_framed (Γ : Env) (F : SubstE
                   have hrt1 : (root + 1#64).toNat = root.toNat + 1 := bv64_add1_toNat (by omega)
                   have hinc_z : h.inconsistent = 0#64 := by assumption
                   obtain ⟨htop0, hdfs⟩ := hpo.dfs hinc_z
-                  refine wp_join_group (ts := [i32])
-                    (fun (rch', ()) mj => ∃ h' vs',
+                  refine wp_join_group (ts := [i32, i64])
+                    (fun (rch', _st', ()) mj => ∃ h' vs',
                       TarjanLoopBase F_cur h0 h' vs0 vs' ∧
                       (h'.inconsistent = 0#64 → h'.tmp_cnt.toNat = 0 ∧
                         TarjanDfsInv F_cur ar h0 h' vs0 vs' 0 1 rch'.toNat 0) ∧
                       TarjanSccOpen F hp h0 h' vs' R mj) ?_ ?_
-                  · rintro _ ⟨rch', ⟨⟩⟩ mj ⟨h', vs', hbase', hdfs', hmj⟩
+                  · rintro _ ⟨rch', s_ticks', ⟨⟩⟩ mj ⟨h', vs', hbase', hdfs', hmj⟩
                     clear hml2
                     rw [Blocks.get_here]; dsimp only
                     sym =>
@@ -504,7 +535,7 @@ public theorem kissat_determine_representatives_wp_framed (Γ : Env) (F : SubstE
                         have hinit_r := tarjan_init_root hb0 hwat0 hdfs htop0 hact_rt htmk0
                         exact tarjan_dfs_loop hF hPop hb0 hPw hwat0 hnl_eq hrt_lt hr1 hinit_r.2
                           (by unfold TarjanSccOpen; framecalc using hm_r)
-                          (fun rch' mj hpost => hSkip (rch', ()) mj hpost)
+                          (fun rch' st' mj hpost => hSkip (rch', st', ()) mj hpost)
                     · ftactic => exact ⟨h, vs2, hpo.base, hpo.dfs, hml2⟩
                     · ftactic => exact ⟨h, vs2, hpo.base, hpo.dfs, hml2⟩
               · ftactic => exact ⟨h, vs2, hpo.base, hml2⟩
@@ -521,9 +552,9 @@ public theorem kissat_determine_representatives_wp (Γ : Env)
     (fun a m' Q' X' hs => hPop a m' Q' X' (tarjanPopSccSpecWith_of_spec a m' Q' X' hs))
     (hp, ()) m Q X ⟨F_cur, h, ar, vs, R, hb, hlen, trivial, hwat, hinc,
       (by dsimp only [substEmpFrame]; framecalc using hm),
-      fun r tc' inc' rsz' repr' tmk' trc' ws1' ws2' wsort' sstk' m' hl' hr hrl hiu hus hrep
+      fun r tc' inc' rsz' asz' repr' tmk' trc' ws1' ws2' wsort' sstk' m' hl' hr hrl hiu hus hrep
           hclr hm' =>
-        hQ r tc' inc' rsz' repr' tmk' trc' ws1' ws2' wsort' sstk' m' hl' hr hrl hiu hus hrep hclr
-          (by dsimp only [substEmpFrame] at hm'; framecalc using hm')⟩
+        hQ r tc' inc' rsz' asz' repr' tmk' trc' ws1' ws2' wsort' sstk' m' hl' hr hrl hiu hus hrep
+          hclr (by dsimp only [substEmpFrame] at hm'; framecalc using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Substitute

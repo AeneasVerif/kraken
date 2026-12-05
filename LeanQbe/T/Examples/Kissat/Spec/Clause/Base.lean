@@ -343,5 +343,6 @@ structure AddBinRawPost (F_cur : List (List Nat))
   watch_ext : WatchBinExtendOk F_cur h vs vs'
   oom_zero : h'.oom = 0#64 → h.oom = 0#64
   on_2 : r = 2#64 → h'.oom ≠ 0#64
+  glue_used_23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
 
 end LeanQbe.T.Examples.Kissat.Spec.Clause

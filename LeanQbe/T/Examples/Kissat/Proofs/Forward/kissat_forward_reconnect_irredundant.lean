@@ -32,26 +32,39 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Forward
+open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Src.Forward
 
-private noncomputable abbrev riHdr (h : FullHdr) (oom wlen wu ag : BitVec 64) : FullHdr :=
-  (((h.set_oom oom).set_wlen wlen).set_wusable wu).set_arena_garbage ag
+private noncomputable abbrev riHdr (h : FullHdr) (oom wlen wu ag ni nr : BitVec 64) : FullHdr :=
+  (((((h.set_oom oom).set_wlen wlen).set_wusable wu).set_arena_garbage ag).set_num_irred
+    ni).set_num_redundant nr
 
-private theorem riHdr_set_wlen_wu (h : FullHdr) (oom wl wu ag wl' wu' : BitVec 64) :
-    ((riHdr h oom wl wu ag).set_wlen wl').set_wusable wu' = riHdr h oom wl' wu' ag := by
+private theorem riHdr_set_wlen_wu (h : FullHdr) (oom wl wu ag ni nr wl' wu' : BitVec 64) :
+    ((riHdr h oom wl wu ag ni nr).set_wlen wl').set_wusable wu' =
+      riHdr h oom wl' wu' ag ni nr := by
   cases h; rfl
 
-private theorem riHdr_set_ag (h : FullHdr) (oom wl wu ag ag' : BitVec 64) :
-    (riHdr h oom wl wu ag).set_arena_garbage ag' = riHdr h oom wl wu ag' := by
+private theorem riHdr_set_ag (h : FullHdr) (oom wl wu ag ni nr ag' : BitVec 64) :
+    (riHdr h oom wl wu ag ni nr).set_arena_garbage ag' = riHdr h oom wl wu ag' ni nr := by
   cases h; rfl
 
-private theorem riHdr_set_oom (h : FullHdr) (oom wl wu ag oom' : BitVec 64) :
-    (riHdr h oom wl wu ag).set_oom oom' = riHdr h oom' wl wu ag := by
+private theorem riHdr_set_oom (h : FullHdr) (oom wl wu ag ni nr oom' : BitVec 64) :
+    (riHdr h oom wl wu ag ni nr).set_oom oom' = riHdr h oom' wl wu ag ni nr := by
   cases h; rfl
 
-private theorem riHdr_frame (h : FullHdr) (oom wl wu ag : BitVec 64) :
-    DenseHdrFrame h (riHdr h oom wl wu ag) :=
+private theorem riHdr_decClauseCount (h : FullHdr) (oom wl wu ag ni nr : BitVec 64)
+    (hdr : BitVec 32) :
+    decClauseCountHdr (riHdr h oom wl wu ag ni nr) hdr =
+      riHdr h oom wl wu ag (decClauseCountHdr (riHdr h oom wl wu ag ni nr) hdr).num_irred
+        (decClauseCountHdr (riHdr h oom wl wu ag ni nr) hdr).num_redundant := by
+  dsimp only [decClauseCountHdr]
+  split
+  · cases h; rfl
+  · split <;> split <;> cases h <;> rfl
+
+private theorem riHdr_frame (h : FullHdr) (oom wl wu ag ni nr : BitVec 64) :
+    DenseHdrFrame h (riHdr h oom wl wu ag ni nr) :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem ri_denseWatchesInv_of_mode {F_cur : List (List Nat)} {cv al wl : Nat}
@@ -100,9 +113,9 @@ private theorem ri_ok_after_flush {h : FullHdr} {vals : List (BitVec 8)}
 
 private abbrev RIState (F : FwdExtraFrame) (F_cur : List (List Nat)) (hp : BitVec 64)
     (h : FullHdr) (vals : List (BitVec 8)) (ar0 : List (BitVec 32))
-    (R : Mem 64 → Prop) (oom wlen wu ag : BitVec 64)
+    (R : Mem 64 → Prop) (oom wlen wu ag ni nr : BitVec 64)
     (ar wvec wstk wsort : List (BitVec 32)) (m : Mem 64) : Prop :=
-  let h' := riHdr h oom wlen wu ag
+  let h' := riHdr h oom wlen wu ag ni nr
   ReconnectIrredOk h' vals ar wvec wstk wsort ∧
   ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar ∧
   DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wlen.toNat ar wvec wstk ∧
@@ -116,14 +129,14 @@ private abbrev RIState (F : FwdExtraFrame) (F_cur : List (List Nat)) (hp : BitVe
 private abbrev RIPost (F : FwdExtraFrame) (F_cur : List (List Nat)) (hp : BitVec 64)
     (h : FullHdr) (vals : List (BitVec 8)) (ar0 : List (BitVec 32))
     (R : Mem 64 → Prop) (m : Mem 64) : Prop :=
-  ∃ oom wlen wu ag ar wvec wstk wsort,
-    RIState F F_cur hp h vals ar0 R oom wlen wu ag ar wvec wstk wsort m
+  ∃ oom wlen wu ag ni nr ar wvec wstk wsort,
+    RIState F F_cur hp h vals ar0 R oom wlen wu ag ni nr ar wvec wstk wsort m
 
 private theorem ri_push_step_facts {F : FwdExtraFrame} {F_cur : List (List Nat)}
     {hp p : BitVec 64} {szv : BitVec 32} {h : FullHdr}
     {vals : List (BitVec 8)} {ar0 ar wvec wstk wsort : List (BitVec 32)}
-    {R : Mem 64 → Prop} {oom wlen wu ag : BitVec 64} {m : Mem 64}
-    (hst : RIState F F_cur hp h vals ar0 R oom wlen wu ag ar wvec wstk wsort m)
+    {R : Mem 64 → Prop} {oom wlen wu ag ni nr : BitVec 64} {m : Mem 64}
+    (hst : RIState F F_cur hp h vals ar0 R oom wlen wu ag ni nr ar wvec wstk wsort m)
     (hp_ref : p.toNat ∈ arenaClauseRefs ar h.arena_len.toNat)
     (hsz_eq : szv.toNat = arenaClauseSize ar p.toNat)
     (hsz3 : 3 ≤ szv.toNat)
@@ -153,17 +166,17 @@ private theorem ri_push_step_facts {F : FwdExtraFrame} {F_cur : List (List Nat)}
 private theorem ri_markGarb_step {F : FwdExtraFrame} {F_cur : List (List Nat)}
     {hp p : BitVec 64} {hdrp szp : BitVec 32} {h : FullHdr}
     {vals : List (BitVec 8)} {ar0 ar ar' wvec wstk wsort : List (BitVec 32)}
-    {R : Mem 64 → Prop} {oom wlen wu ag : BitVec 64} {m m' : Mem 64}
+    {R : Mem 64 → Prop} {oom wlen wu ag ni nr : BitVec 64} {m m' : Mem 64}
     (hF : FwdFrameOk F)
-    (hst : RIState F F_cur hp h vals ar0 R oom wlen wu ag ar wvec wstk wsort m)
+    (hst : RIState F F_cur hp h vals ar0 R oom wlen wu ag ni nr ar wvec wstk wsort m)
     (hp_ref : p.toNat ∈ arenaClauseRefs ar h.arena_len.toNat)
     (hhdr_eq : hdrp = arenaHdr ar p.toNat)
     (har'_eq : ar' = ar.set p.toNat (hdrp ||| 0x00080000#32))
-    (hm' : (Eq (((riHdr h oom wlen wu ag).set_arena_garbage
+    (hm' : (Eq (((riHdr h oom wlen wu ag ni nr).set_arena_garbage
         (ag + 3#64 + szp.setWidth 64)).At hp) ⋆
       array (t := i8) h.values vals ⋆ array (t := i32) h.arena ar' ⋆
       array (t := i32) h.watch_vec wvec ⋆ array (t := i32) h.watch_stk wstk ⋆
-      array (t := i32) h.wsort wsort ⋆ F hp (riHdr h oom wlen wu ag) ⋆ R) m') :
+      array (t := i32) h.wsort wsort ⋆ F hp (riHdr h oom wlen wu ag ni nr) ⋆ R) m') :
     RIPost F F_cur hp h vals ar0 R m' := by
   subst har'_eq
   obtain ⟨hok, ha, hw, hnd, hrefs, hsrch, _⟩ := hst
@@ -176,13 +189,13 @@ private theorem ri_markGarb_step {F : FwdExtraFrame} {F_cur : List (List Nat)}
   have hnd' := arenaVarsNodup_markGarb hal ha hnd hp_ref
   have hsrch' : Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar1 h.arena_len.toNat) ar1 :=
     arenaLargeSrchOk_markGarb hal ha hp_ref hsrch
-  have hF_eq : F hp (riHdr h oom wlen wu ag') = F hp (riHdr h oom wlen wu ag) :=
-    (hF hp h _ (riHdr_frame h oom wlen wu ag')).symm.trans
-      (hF hp h _ (riHdr_frame h oom wlen wu ag))
-  refine ⟨oom, wlen, wu, ag', ar1, wvec, wstk, wsort,
+  have hF_eq : F hp (riHdr h oom wlen wu ag' ni nr) = F hp (riHdr h oom wlen wu ag ni nr) :=
+    (hF hp h _ (riHdr_frame h oom wlen wu ag' ni nr)).symm.trans
+      (hF hp h _ (riHdr_frame h oom wlen wu ag ni nr))
+  refine ⟨oom, wlen, wu, ag', ni, nr, ar1, wvec, wstk, wsort,
     { hok with ar_len := (by dsimp only [ar1]; rw [List.length_set]; exact har_len) },
     hmg.2.1, ri_denseWatchesInv_congr_refs hmg.1 hw, hnd', hmg.1.trans hrefs, hsrch', ?_⟩
-  rw [hF_eq, ← riHdr_set_ag h oom wlen wu ag ag']
+  rw [hF_eq, ← riHdr_set_ag h oom wlen wu ag ni nr ag']
   simpa only [ar1, hhdr_eq] using hm'
 
 private theorem ri_sat_loop_bounds {F_cur : List (List Nat)} {h : FullHdr}
@@ -218,21 +231,21 @@ private theorem ri_sat_loop_bounds {F_cur : List (List Nat)} {h : FullHdr}
 private theorem ri_push_post_state {F : FwdExtraFrame} {F_cur : List (List Nat)}
     {hp p : BitVec 64} {szp lit : BitVec 32} {h : FullHdr}
     {vals : List (BitVec 8)} {ar0 ar wvec wstk wsort wvec' wstk' wsort' : List (BitVec 32)}
-    {R : Mem 64 → Prop} {oom wlen wu ag wlen' wu' : BitVec 64} {ok : Bool} {m m' : Mem 64}
-    (hst : RIState F F_cur hp h vals ar0 R oom wlen wu ag ar wvec wstk wsort m)
+    {R : Mem 64 → Prop} {oom wlen wu ag ni nr wlen' wu' : BitVec 64} {ok : Bool} {m m' : Mem 64}
+    (hst : RIState F F_cur hp h vals ar0 R oom wlen wu ag ni nr ar wvec wstk wsort m)
     (hp_ref : p.toNat ∈ arenaClauseRefs ar h.arena_len.toNat)
     (hp32 : (p.setWidth 32).toNat = p.toNat)
     (hnb : ((szp &&& 0x7FFFFFFF#32) &&& 0x80000000#32) = 0#32)
     (hszm3 : 3 ≤ (szp &&& 0x7FFFFFFF#32).toNat)
     (hp32_lt : (p.setWidth 32).toNat < 0x80000000)
-    (hpost : PushWatchPost (riHdr h oom wlen wu ag) wvec wstk lit
+    (hpost : PushWatchPost (riHdr h oom wlen wu ag ni nr) wvec wstk lit
       (szp &&& 0x7FFFFFFF#32) (p.setWidth 32) 2#32 ok wlen' wvec' wstk' wsort')
-    (hm' : (Eq (((riHdr h oom wlen wu ag).set_wlen wlen').set_wusable wu' |>.At hp) ⋆
+    (hm' : (Eq (((riHdr h oom wlen wu ag ni nr).set_wlen wlen').set_wusable wu' |>.At hp) ⋆
       array (t := i32) h.watch_vec wvec' ⋆ array (t := i32) h.watch_stk wstk' ⋆
       array (t := i32) h.wsort wsort' ⋆
-      F hp (((riHdr h oom wlen wu ag).set_wlen wlen').set_wusable wu') ⋆
+      F hp (((riHdr h oom wlen wu ag ni nr).set_wlen wlen').set_wusable wu') ⋆
       (array (t := i8) h.values vals ⋆ array (t := i32) h.arena ar ⋆ R)) m') :
-    RIState F F_cur hp h vals ar0 R oom wlen' wu' ag ar wvec' wstk' wsort' m' := by
+    RIState F F_cur hp h vals ar0 R oom wlen' wu' ag ni nr ar wvec' wstk' wsort' m' := by
   obtain ⟨hok, ha, hw, hnd, hrefs, hsrch, _⟩ := hst
   obtain ⟨hwl', hwv', hws', hso', hlay', hoth', hokt, hokf⟩ := hpost
   have hw' := denseWatchesInv_of_push_occ hw hlay' hoth'
@@ -240,7 +253,7 @@ private theorem ri_push_post_state {F : FwdExtraFrame} {F_cur : List (List Nat)}
       obtain ⟨h1, _, h3, h4, h5, h6⟩ := hokt ht
       exact ⟨h1, h3, h4, h5, h6 rfl⟩)
     (fun hf => hokf hf) hnb hszm3 hp32_lt (by rw [hp32]; exact hp_ref)
-  have hh' := riHdr_set_wlen_wu h oom wlen wu ag wlen' wu'
+  have hh' := riHdr_set_wlen_wu h oom wlen wu ag ni nr wlen' wu'
   rw [hh'] at hm'
   refine ⟨{ hok with wlen_le := hwl', wvec_len := hwv', wstk_len := hws', wsort_len := hso' },
     ha, hw', hnd, hrefs, hsrch, ?_⟩
@@ -252,6 +265,7 @@ public theorem kissat_forward_reconnect_irredundant_wp_framed (Γ : Env) (F : Fw
     (hF : FwdFrameOk F)
     (hFlush : Γ.Has "kissat_forward_flush_large" (forwardFlushLargeSpecWith F))
     (hNext : Γ.Has "kissat_arena_next" (arenaNextSpecWith F))
+    (hDec : Γ.Has "kissat_dec_clause_count" (decClauseCountSpecWith F hF))
     (hPush : Γ.Has "kissat_push_watch" (pushWatchSpecWith F)) :
     ∀ a m Q X, forwardReconnectIrredundantSpecWith F a m Q X →
       Func.wp Γ kissat_forward_reconnect_irredundant_body a m Q X := by
@@ -273,8 +287,8 @@ public theorem kissat_forward_reconnect_irredundant_wp_framed (Γ : Env) (F : Fw
       ri_denseWatchesInv_of_mode hok0.dense_nz
         (hmode1 F_cur h.arena_len.toNat ar0 (ri_modeWatchesInv_of_dense hok0.dense_nz hw0))
     have hst1 : RIState F F_cur hp h vals ar0 R h.oom wlen1 wu1 h.arena_garbage
-        ar0 wvec1 wstk1 wsort1 m1 := by
-      have hh1 : riHdr h h.oom wlen1 wu1 h.arena_garbage =
+        h.num_irred h.num_redundant ar0 wvec1 wstk1 wsort1 m1 := by
+      have hh1 : riHdr h h.oom wlen1 wu1 h.arena_garbage h.num_irred h.num_redundant =
           (h.set_wlen wlen1).set_wusable wu1 := by cases h; rfl
       refine ⟨hh1.symm ▸ hok1, ha0, hw1, hnd0, rfl, hsrch0, ?_⟩
       rw [hh1]; framecalc
@@ -292,11 +306,11 @@ public theorem kissat_forward_reconnect_irredundant_wp_framed (Γ : Env) (F : Fw
             fsteps_nogrp
             ftactic =>
               refine ⟨Nat.zero_le _, ?_, h.oom, wlen1, wu1, h.arena_garbage,
-                ar0, wvec1, wstk1, wsort1, hst1⟩
+                h.num_irred, h.num_redundant, ar0, wvec1, wstk1, wsort1, hst1⟩
               by_cases hz : h.arena_len.toNat = 0
               · exact Or.inl hz.symm
               · exact Or.inr (arenaClauseRefs_zero_mem ha0 (Nat.pos_of_ne_zero hz))
-        · rintro _ ⟨p, ⟨⟩⟩ mp ⟨hp_le, hp_mem0, oom, wlen, wu, ag, ar, wvec, wstk, wsort,
+        · rintro _ ⟨p, ⟨⟩⟩ mp ⟨hp_le, hp_mem0, oom, wlen, wu, ag, ni, nr, ar, wvec, wstk, wsort,
             hst⟩ hLoop
           obtain ⟨hok, ha, hw, hnd, hrefs, hsrch, hm⟩ := hst
           have hal_le : h.arena_len.toNat ≤ h.arena_cap.toNat := hok.arena_len_le
@@ -327,7 +341,7 @@ public theorem kissat_forward_reconnect_irredundant_wp_framed (Γ : Env) (F : Fw
                       dsimp only [szp]; unfold arenaClauseSize
                       rw [List.getElem?_eq_getElem hp2_ar, Option.getD_some]
                     refine wp_call_of_spec _ _ (hNext (hp, p.setWidth 32, ()) mp _ X ?_)
-                    refine ⟨riHdr h oom wlen wu ag, ar,
+                    refine ⟨riHdr h oom wlen wu ag ni nr, ar,
                       array (t := i8) h.values vals ⋆ array (t := i32) h.watch_vec wvec ⋆
                         array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort wsort ⋆ R,
                       ri_ok_to_arenaOk hok, ?_, ?_⟩
@@ -342,7 +356,7 @@ public theorem kissat_forward_reconnect_irredundant_wp_framed (Γ : Env) (F : Fw
                         dsimp only [np32]
                         rw [Dense.bv32_setWidth64_toNat, hp32, bv32_ofNat_toNat (by omega)]
                       have hbase : RIPost F F_cur hp h vals ar0 R mp :=
-                        ⟨oom, wlen, wu, ag, ar, wvec, wstk, wsort, hok, ha, hw, hnd, hrefs,
+                        ⟨oom, wlen, wu, ag, ni, nr, ar, wvec, wstk, wsort, hok, ha, hw, hnd, hrefs,
                           hsrch, hm⟩
                       sym =>
                         fsteps_nogrp
@@ -393,10 +407,49 @@ public theorem kissat_forward_reconnect_irredundant_wp_framed (Γ : Env) (F : Fw
                                           sym =>
                                             fsteps_nogrp
                                             · ftactic =>
-                                                refine ri_markGarb_step (szp := szp) hF
-                                                  ⟨hok, ha, hw, hnd, hrefs, hsrch, hm⟩ hp_ref
-                                                  hhdr_eq (by assumption) ?_
-                                                dsimp only [riHdr]; framecalc
+                                                refine wp_call_of_spec _ _
+                                                  (hDec (hp, hdrp, ()) ms _ X ?_)
+                                                let h0d := riHdr h oom wlen wu ag ni nr
+                                                refine ⟨h0d,
+                                                  array (t := i8) h.values vals ⋆
+                                                  array (t := i32) h.arena ar ⋆
+                                                  array (t := i32) h.watch_vec wvec ⋆
+                                                  array (t := i32) h.watch_stk wstk ⋆
+                                                  array (t := i32) h.wsort wsort ⋆ R,
+                                                  ?_, ?_⟩
+                                                · dsimp only [h0d, riHdr] at hm ⊢; framecalc
+                                                · intro md hmd
+                                                  let h1d := decClauseCountHdr h0d hdrp
+                                                  have hh1d : h1d =
+                                                      riHdr h oom wlen wu ag h1d.num_irred
+                                                        h1d.num_redundant :=
+                                                    riHdr_decClauseCount h oom wlen wu ag ni nr hdrp
+                                                  have hokd : ReconnectIrredOk (riHdr h oom wlen wu
+                                                      ag h1d.num_irred h1d.num_redundant)
+                                                      vals ar wvec wstk wsort :=
+                                                    { hok with }
+                                                  have hmd_st : (Eq ((riHdr h oom wlen wu ag
+                                                        h1d.num_irred h1d.num_redundant).At hp) ⋆
+                                                      array (t := i8) h.values vals ⋆
+                                                      array (t := i32) h.arena ar ⋆
+                                                      array (t := i32) h.watch_vec wvec ⋆
+                                                      array (t := i32) h.watch_stk wstk ⋆
+                                                      array (t := i32) h.wsort wsort ⋆
+                                                      F hp (riHdr h oom wlen wu ag h1d.num_irred
+                                                        h1d.num_redundant) ⋆ R) md := by
+                                                    rw [← hh1d]; dsimp only [h1d]; framecalc
+                                                  have hstd : RIState F F_cur hp h vals ar0 R
+                                                      oom wlen wu ag h1d.num_irred h1d.num_redundant
+                                                      ar wvec wstk wsort md :=
+                                                    ⟨hokd, ha, hw, hnd, hrefs, hsrch, hmd_st⟩
+                                                  clear hmd hm
+                                                  sym =>
+                                                    fsteps_nogrp
+                                                    ftactic =>
+                                                      refine ri_markGarb_step (szp := szp) hF hstd
+                                                        hp_ref hhdr_eq (by assumption) ?_
+                                                      dsimp only [riHdr]
+                                                      framecalc
                                             · ftactic =>
                                                 refine wp_join_group (ts := [i32])
                                                   (fun _ => RIPost F F_cur hp h vals ar0 R) ?_ ?_
@@ -414,7 +467,7 @@ public theorem kissat_forward_reconnect_irredundant_wp_framed (Γ : Env) (F : Fw
                                                           k.toNat ≤ szp.toNat ∧
                                                           ∃ wlenw wuw wvecw wstkw wsortw,
                                                             RIState F F_cur hp h vals ar0 R
-                                                              oom wlenw wuw ag ar wvecw wstkw
+                                                              oom wlenw wuw ag ni nr ar wvecw wstkw
                                                               wsortw mw)
                                                         (fun (k, ()) _ => szp.toNat - k.toNat)
                                                         ?_ ?_
@@ -451,7 +504,8 @@ public theorem kissat_forward_reconnect_irredundant_wp_framed (Γ : Env) (F : Fw
                                                                       szp &&& 0x7FFFFFFF#32,
                                                                       p.setWidth 32, 2#32, ())
                                                                       mw _ X ?_)
-                                                                  refine ⟨riHdr h oom wlenw wuw ag,
+                                                                  refine ⟨riHdr h oom wlenw
+                                                                      wuw ag ni nr,
                                                                     wvecw, wstkw, wsortw,
                                                                     array (t := i8) h.values vals ⋆
                                                                     array (t := i32) h.arena ar ⋆ R,
@@ -489,8 +543,8 @@ public theorem kissat_forward_reconnect_irredundant_wp_framed (Γ : Env) (F : Fw
                                                                           omega
                                                                       · ftactic =>
                                                                           refine ⟨1#64, wlen2, wu2,
-                                                                            ag, ar, wvec2, wstk2,
-                                                                            wsort2,
+                                                                            ag, ni, nr, ar, wvec2,
+                                                                            wstk2, wsort2,
                                                                             { hok2 with
                                                                               wlen_le :=
                                                                                 hok2.wlen_le },
@@ -499,21 +553,23 @@ public theorem kissat_forward_reconnect_irredundant_wp_framed (Γ : Env) (F : Fw
                                                                           have hFo :=
                                                                             (hF hp h _
                                                                               (riHdr_frame h 1#64
-                                                                                wlen2 wu2
-                                                                                ag)).symm.trans
+                                                                                wlen2 wu2 ag
+                                                                                ni nr)).symm.trans
                                                                               (hF hp h _
                                                                                 (riHdr_frame h oom
-                                                                                  wlen2 wu2 ag))
+                                                                                  wlen2 wu2 ag
+                                                                                  ni nr))
                                                                           have hso :=
                                                                             riHdr_set_oom h oom
-                                                                              wlen2 wu2 ag 1#64
+                                                                              wlen2 wu2 ag ni nr
+                                                                              1#64
                                                                           dsimp only [riHdr] at hFo
                                                                           dsimp only [riHdr] at hso
                                                                           rw [hFo, ← hso]
                                                                           framecalc
                                                           · ftactic =>
-                                                              exact ⟨oom, wlenw, wuw, ag, ar,
-                                                                wvecw, wstkw, wsortw, hstw⟩
+                                                              exact ⟨oom, wlenw, wuw, ag, ni, nr,
+                                                                ar, wvecw, wstkw, wsortw, hstw⟩
                                   · rintro Bk Lk rem_k ⟨k, ⟨⟩⟩ mk hBk hLk ⟨hk_le, rfl, rfl⟩
                                     rw [Blocks.get_here]; dsimp only
                                     sym =>
@@ -538,14 +594,15 @@ public theorem kissat_forward_reconnect_irredundant_wp_framed (Γ : Env) (F : Fw
                                           ⟨Nat.zero_le _, by simp, rfl⟩
                               · ftactic => exact hbase
             · ftactic =>
-                exact hQ oom wlen wu ag ar wvec wstk wsort mp hok ha hw hnd hrefs hsrch hm
+                exact hQ oom wlen wu ag ni nr ar wvec wstk wsort mp hok ha hw hnd hrefs hsrch hm
             · ftactic =>
-                exact hQ oom wlen wu ag ar wvec wstk wsort mp hok ha hw hnd hrefs hsrch hm
+                exact hQ oom wlen wu ag ni nr ar wvec wstk wsort mp hok ha hw hnd hrefs hsrch hm
 
 /-- Canonical empty-frame WP soundness proof for `kissat_forward_reconnect_irredundant`. -/
 public theorem kissat_forward_reconnect_irredundant_wp (Γ : Env)
     (hFlush : Γ.Has "kissat_forward_flush_large" forwardFlushLargeSpec)
     (hNext : Γ.Has "kissat_arena_next" arenaNextSpec)
+    (hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec)
     (hPush : Γ.Has "kissat_push_watch" pushWatchSpec) :
     ∀ a m Q X, forwardReconnectIrredundantSpec a m Q X →
       Func.wp Γ kissat_forward_reconnect_irredundant_body a m Q X := by
@@ -553,12 +610,14 @@ public theorem kissat_forward_reconnect_irredundant_wp (Γ : Env)
     hok, ha, hw, hnd, hsrch, hm, hQ⟩
   exact kissat_forward_reconnect_irredundant_wp_framed Γ fwdEmpFrame fwdEmpFrame_ok
     (forwardFlushLargeSpecWith_emp_of_spec hFlush)
-    (arenaNextSpecWith_emp_of_spec hNext) hPush
+    (arenaNextSpecWith_emp_of_spec hNext)
+    (decClauseCountSpecWith_emp_of_spec hDec) hPush
     (hp, ()) m Q X
     ⟨h, F_cur, vals, ar, wvec, wstk, wsort, R, hok, ha, hw, hnd, hsrch,
       by simpa only [fwdEmpFrame, sep_emp] using hm,
-      fun oom' wl' wu' ag' ar' wvec' wstk' wsort' m' hok' ha' hw' hnd' hrefs' hsrch' hm' =>
-        hQ oom' wl' wu' ag' ar' wvec' wstk' wsort' m' hok' ha' hw' hnd' hrefs' hsrch'
+      fun oom' wl' wu' ag' ni' nr' ar' wvec' wstk' wsort' m' hok' ha' hw' hnd' hrefs' hsrch'
+          hm' =>
+        hQ oom' wl' wu' ag' ni' nr' ar' wvec' wstk' wsort' m' hok' ha' hw' hnd' hrefs' hsrch'
           (by simpa only [fwdEmpFrame, sep_emp] using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Forward

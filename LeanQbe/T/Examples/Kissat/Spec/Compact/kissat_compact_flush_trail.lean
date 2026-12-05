@@ -50,7 +50,9 @@ preserving `M6ExtW2aRel`, `DenseHdrFrame`, `CoreWitnessInv`, `ArenaVarsNodup`, a
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
         h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 20#64 → F0.Unsat) →
-        (r = 1#64 → h'.unflushed = 0#64 ∧ (h'.cur_level = 0#64 → h'.inconsistent = 0#64)) →
+        (r = 1#64 → h'.cur_level = 0#64 ∧ h'.trail_end = 0#64 ∧ h'.unflushed = 0#64 ∧
+          h'.inconsistent = 0#64) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' compactFlushArrs vs' ⋆ R) m' →
         Q (r, ()) m'
 

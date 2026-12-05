@@ -95,7 +95,7 @@ public theorem bv64_shl2_add_nat {x : BitVec 64} {d : Nat} (hd : d < 4)
   Expr.jump Js.fst (Arg.var q, ())
 
 @[expose] public def binsPLoopExpr (Val : Ty → Type) (Cont : List Ty → Type)
-    (h kept l off64 end64 wvecP wstkP mapP valsP nlits : Val i64)
+    (h kept l off64 end64 wvecP wstkP lvlP mapP valsP nlits : Val i64)
     (keep_l : Val .bool) (J1 : Cont [i64, i64]) : Expr Val Cont [] :=
   Expr.group (sig := [[i64, i64, i64]]) (fun Js_2 =>
   Blocks.cons (fun p_23 =>
@@ -131,16 +131,9 @@ public theorem bv64_shl2_add_nat {x : BitVec 64} {d : Nat} (hd : d < 4)
   Expr.let_ ⟨OpCode.cmp CmpOp.ne i32 Ty.bool rfl, (Arg.var ld_7, Arg.imm 4294967295, ())⟩
     fun p_31 =>
   Expr.jnz (Arg.var p_31.fst)
-  (Expr.let_ ⟨OpCode.zext 32 64, (Arg.var p.fst, ())⟩ fun p_32 =>
-  Expr.let_ ⟨OpCode.add i64, (Arg.var valsP, Arg.var p_32.fst, ())⟩ fun p_33 =>
-  Expr.load i8 (Arg.var p_33.fst) fun ld =>
-  Expr.let_ ⟨OpCode.trunc 32 8, (Arg.imm 0, ())⟩ fun p_34 =>
-  Expr.let_ ⟨OpCode.sext 8 32, (Arg.var ld, ())⟩ fun p_35 =>
-  Expr.let_ ⟨OpCode.sext 8 32, (Arg.var p_34.fst, ())⟩ fun p_36 =>
-  Expr.let_ ⟨OpCode.cmp CmpOp.eq i32 Ty.bool rfl, (Arg.var p_35.fst, Arg.var p_36.fst, ())⟩
-    fun p_37 =>
-  Expr.jnz (Arg.var p_37.fst)
-  (Expr.let_ ⟨OpCode.lshr i32, (Arg.var p.fst, Arg.imm 1, ())⟩ fun p_38 =>
+  (Expr.group (sig := [[]]) (fun _Js_4 =>
+  Blocks.cons (fun _ =>
+  Expr.let_ ⟨OpCode.lshr i32, (Arg.var p.fst, Arg.imm 1, ())⟩ fun p_38 =>
   Expr.let_ ⟨OpCode.zext 32 64, (Arg.var p_38.fst, ())⟩ fun p_39 =>
   Expr.let_ ⟨OpCode.mul i64, (Arg.var p_39.fst, Arg.imm 4, ())⟩ fun p_40 =>
   Expr.let_ ⟨OpCode.add i64, (Arg.var mapP, Arg.var p_40.fst, ())⟩ fun p_41 =>
@@ -155,8 +148,26 @@ public theorem bv64_shl2_add_nat {x : BitVec 64} {d : Nat} (hd : d < 4)
   Expr.store (Arg.var p.fst) (Arg.var p_44.fst)
   (Expr.let_ ⟨OpCode.add i64, (Arg.var p_23.snd.snd.fst, Arg.imm 1, ())⟩ fun p =>
   Expr.let_ ⟨OpCode.add i64, (Arg.var p_23.fst, Arg.imm 1, ())⟩ fun p_45 =>
-  Expr.jump Js.fst (Arg.var p_45.fst, Arg.var p.fst, ())))
-  (Expr.jump Js.fst (Arg.var p_23.fst, Arg.var p_23.snd.snd.fst, ())))
+  Expr.jump Js.fst (Arg.var p_45.fst, Arg.var p.fst, ()))) Blocks.nil) fun Js_3 =>
+  Expr.let_ ⟨OpCode.lshr i32, (Arg.var p.fst, Arg.imm 1, ())⟩ fun p_33 =>
+  Expr.let_ ⟨OpCode.zext 32 64, (Arg.var p_33.fst, ())⟩ fun p_34 =>
+  Expr.let_ ⟨OpCode.mul i64, (Arg.var p_34.fst, Arg.imm 4, ())⟩ fun p_35 =>
+  Expr.let_ ⟨OpCode.add i64, (Arg.var lvlP, Arg.var p_35.fst, ())⟩ fun p_36 =>
+  Expr.load i32 (Arg.var p_36.fst) fun ld_9 =>
+  Expr.let_ ⟨OpCode.cmp CmpOp.eq i32 Ty.bool rfl, (Arg.var ld_9, Arg.imm 0, ())⟩ fun p_37 =>
+  Expr.jnz (Arg.var p_37.fst)
+  (Expr.let_ ⟨OpCode.zext 32 64, (Arg.var p.fst, ())⟩ fun p_32 =>
+  Expr.let_ ⟨OpCode.add i64, (Arg.var valsP, Arg.var p_32.fst, ())⟩ fun p_33 =>
+  Expr.load i8 (Arg.var p_33.fst) fun ld =>
+  Expr.let_ ⟨OpCode.trunc 32 8, (Arg.imm 0, ())⟩ fun p_34 =>
+  Expr.let_ ⟨OpCode.sext 8 32, (Arg.var ld, ())⟩ fun p_35 =>
+  Expr.let_ ⟨OpCode.sext 8 32, (Arg.var p_34.fst, ())⟩ fun p_36 =>
+  Expr.let_ ⟨OpCode.cmp CmpOp.ne i32 Ty.bool rfl, (Arg.var p_35.fst, Arg.var p_36.fst, ())⟩
+    fun p_37 =>
+  Expr.jnz (Arg.var p_37.fst)
+  (Expr.jump Js.fst (Arg.var p_23.fst, Arg.var p_23.snd.snd.fst, ()))
+  (Expr.jump Js_3.fst ()))
+  (Expr.jump Js_3.fst ()))
   (Expr.jump Js.fst (Arg.var p_23.fst, Arg.var p_23.snd.snd.fst, ())))
   (Expr.jump Js.fst (Arg.var p_23.fst, Arg.var p_23.snd.snd.fst, ())))
   (Expr.jump Js.fst (Arg.var p_23.fst, Arg.var p_23.snd.snd.fst, ())))
@@ -182,7 +193,7 @@ private structure BPInSt (off0 end0 : Nat) where
 
 private theorem kissat_compact_binaries_post_p {Γ : Env} {Q : Post []} {X : XPost}
     {J1 : Cont [i64, i64]} {h : FullHdr} {F_cur : List (List Nat)} {alen : Nat}
-    {inv ar : List (BitVec 32)} {vals : List (BitVec 8)} {ws1 : List (BitVec 32)}
+    {inv ar : List (BitVec 32)} {vals : List (BitVec 8)} {lvl ws1 : List (BitVec 32)}
     {R : Mem 64 → Prop} {hp old_cv ncv l off64 end64 keptP q : BitVec 64} {off0 sz0 : Nat}
     {wvecL wstkL wstkP : List (BitVec 32)} {wuL : BitVec 64} {mP : Mem 64}
     (hoff_def : off0 = watchOff wvecL l.toNat) (hsz_def : sz0 = watchSize wvecL l.toNat)
@@ -201,8 +212,8 @@ private theorem kissat_compact_binaries_post_p {Γ : Env} {Q : Post []} {X : XPo
     (hwatL : ∀ ol, l.toNat ≤ ol → ol < 2 * old_cv.toNat →
       WatchSliceOk F_cur old_cv.toNat alen ar wstkL ol (watchOff wvecL ol) (watchSize wvecL ol))
     (hmP : (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
-      array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvecL ⋆
-      array (t := i32) h.watch_stk wstkP ⋆ R) mP)
+      array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+      array (t := i32) h.watch_vec wvecL ⋆ array (t := i32) h.watch_stk wstkP ⋆ R) mP)
     (hLoop1 : ∀ (ys : Tup Val [i64, i64]) (m' : Mem 64),
       2 * old_cv.toNat - ys.2.1.toNat < 2 * old_cv.toNat - l.toNat →
       (ys.2.1.toNat ≤ 2 * old_cv.toNat ∧ ys.1.toNat ≤ ys.2.1.toNat * h.wcap.toNat ∧
@@ -215,8 +226,8 @@ private theorem kissat_compact_binaries_post_p {Γ : Env} {Q : Post []} {X : XPo
             WatchSliceOk F_cur old_cv.toNat alen ar wstkL ol
               (watchOff wvecL ol) (watchSize wvecL ol)) ∧
           (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
-            array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvecL ⋆
-            array (t := i32) h.watch_stk wstkL ⋆ R) m') →
+            array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+            array (t := i32) h.watch_vec wvecL ⋆ array (t := i32) h.watch_stk wstkL ⋆ R) m') →
       J1 ys m') :
     wp Γ Q X (binsPostPExpr Val Cont hp l off64 end64 keptP q h.watch_vec h.watch_stk J1) mP := by
   subst hoff_def; subst hsz_def
@@ -241,8 +252,8 @@ private theorem kissat_compact_binaries_post_p {Γ : Env} {Q : Post []} {X : XPo
         (∀ i, i < off0 ∨ off0 + sz0 ≤ i → wstkK[i]? = wstkL[i]?) ∧
         (∀ i, off0 ≤ i → i < q.toNat → wstkK[i]? = wstkP[i]?) ∧
         (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
-          array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvecL ⋆
-          array (t := i32) h.watch_stk wstkK ⋆ R) mK)
+          array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+          array (t := i32) h.watch_vec wvecL ⋆ array (t := i32) h.watch_stk wstkK ⋆ R) mK)
     ?_ ?_
   · intro Jk hJk
     sym => fstep; ftactic => refine hJk ⟨q, Nat.le_refl _, hq_le⟩ mP ⟨wstkP, hwsP, houtP,
@@ -290,8 +301,8 @@ private theorem kissat_compact_binaries_post_p {Γ : Env} {Q : Post []} {X : XPo
               refine wp_join_group (ts := [])
                 (fun _ mG =>
                   (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
-                    array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvecG ⋆
-                    array (t := i32) h.watch_stk wstkK ⋆ R) mG)
+                    array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+                    array (t := i32) h.watch_vec wvecG ⋆ array (t := i32) h.watch_stk wstkK ⋆ R) mG)
                 ?_ ?_
               · rintro _ ⟨⟩ mG hmG
                 sym =>
@@ -361,7 +372,7 @@ private theorem kissat_compact_binaries_post_p {Γ : Env} {Q : Post []} {X : XPo
 
 public theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost}
     {J1 : Cont [i64, i64]} {h : FullHdr} {F_cur : List (List Nat)} {alen : Nat}
-    {inv ar : List (BitVec 32)} {vals : List (BitVec 8)} {ws1 : List (BitVec 32)}
+    {inv ar : List (BitVec 32)} {vals : List (BitVec 8)} {lvl ws1 : List (BitVec 32)}
     {R : Mem 64 → Prop} {hp old_cv ncv kept l off64 end64 nlits : BitVec 64}
     {keep_l : Bool} {off0 sz0 : Nat} {wvecL wstkL : List (BitVec 32)}
     {wuL : BitVec 64} {mL : Mem 64}
@@ -369,7 +380,8 @@ public theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost
     (hcv_eq : h.cur_vars = old_cv) (hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat)
     (hmx : h.max_vars.toNat < 2 * dimacsBound) (hwc : h.wcap.toNat < 2 * dimacsBound)
     (hwl_le : h.wlen.toNat ≤ h.wcap.toNat)
-    (hv_len : vals.length = 2 * h.max_vars.toNat) (hws1_len : ws1.length = 2 * h.max_vars.toNat)
+    (hv_len : vals.length = 2 * h.max_vars.toNat) (hlvl_len : lvl.length = h.max_vars.toNat)
+    (hws1_len : ws1.length = 2 * h.max_vars.toNat)
     (hwvL : wvecL.length = 4 * h.max_vars.toNat) (hwsL : wstkL.length = h.wcap.toNat)
     (hkl_mul_lt : 2 * h.max_vars.toNat * h.wcap.toNat < 2 ^ 60)
     (hbij : CompactBijOk old_cv.toNat ncv.toNat vals ws1 inv)
@@ -384,8 +396,8 @@ public theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost
     (hwatL : ∀ ol, l.toNat ≤ ol → ol < 2 * old_cv.toNat →
       WatchSliceOk F_cur old_cv.toNat alen ar wstkL ol (watchOff wvecL ol) (watchSize wvecL ol))
     (hmL : (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
-      array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvecL ⋆
-      array (t := i32) h.watch_stk wstkL ⋆ R) mL)
+      array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+      array (t := i32) h.watch_vec wvecL ⋆ array (t := i32) h.watch_stk wstkL ⋆ R) mL)
     (hLoop1 : ∀ (ys : Tup Val [i64, i64]) (m' : Mem 64),
       2 * old_cv.toNat - ys.2.1.toNat < 2 * old_cv.toNat - l.toNat →
       (ys.2.1.toNat ≤ 2 * old_cv.toNat ∧ ys.1.toNat ≤ ys.2.1.toNat * h.wcap.toNat ∧
@@ -398,11 +410,11 @@ public theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost
             WatchSliceOk F_cur old_cv.toNat alen ar wstkL ol
               (watchOff wvecL ol) (watchSize wvecL ol)) ∧
           (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
-            array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvecL ⋆
-            array (t := i32) h.watch_stk wstkL ⋆ R) m') →
+            array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+            array (t := i32) h.watch_vec wvecL ⋆ array (t := i32) h.watch_stk wstkL ⋆ R) m') →
       J1 ys m') :
-    wp Γ Q X (binsPLoopExpr Val Cont hp kept l off64 end64 h.watch_vec h.watch_stk h.work_stk1
-      h.values nlits keep_l J1) mL := by
+    wp Γ Q X (binsPLoopExpr Val Cont hp kept l off64 end64 h.watch_vec h.watch_stk h.level
+      h.work_stk1 h.values nlits keep_l J1) mL := by
   have _ := hnlits
   have hbd_cap : off0 + sz0 ≤ h.wcap.toNat := by omega
   unfold dimacsBound at hmx hwc
@@ -419,8 +431,8 @@ public theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost
         WatchSliceOk F_cur old_cv.toNat alen ar wstkP l.toNat
           stp.p.toNat (off0 + sz0 - stp.p.toNat) ∧
         (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
-          array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvecL ⋆
-          array (t := i32) h.watch_stk wstkP ⋆ R) mP)
+          array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+          array (t := i32) h.watch_vec wvecL ⋆ array (t := i32) h.watch_stk wstkP ⋆ R) mP)
     ?_ ?_
   · intro Jp hJp
     sym =>
@@ -465,8 +477,9 @@ public theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost
                     WatchSliceOk F_cur old_cv.toNat alen ar wstkP' l.toNat
                       p'.toNat (off0 + sz0 - p'.toNat) ∧
                     (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
-                      array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvecL ⋆
-                      array (t := i32) h.watch_stk wstkP' ⋆ R) mP')
+                      array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+                      array (t := i32) h.watch_vec wvecL ⋆ array (t := i32) h.watch_stk wstkP' ⋆
+                      R) mP')
                 (fun _ ⟨kept', p', q', ⟨⟩⟩ mP'
                     ⟨hq', hqp', hp', hp_inc, hkp', wstkP', hwsP', houtP', hpreP', hremP', hmP'⟩ =>
                   by
@@ -503,6 +516,7 @@ public theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost
                                   WatchSliceOk F_cur old_cv.toNat alen ar wstkP' l.toNat
                                     (stp.p.toNat + 1) (off0 + sz0 - (stp.p.toNat + 1)) ∧
                                   (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
+                                    array (t := i32) h.level lvl ⋆
                                     array (t := i32) h.work_stk1 ws1 ⋆
                                     array (t := i32) h.watch_vec wvecL ⋆
                                     array (t := i32) h.watch_stk wstkP' ⋆ R) mP')
@@ -523,56 +537,60 @@ public theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost
                                       have hot_ws1 :
                                           ((ot >>> (1 : BitVec 32)).setWidth 64).toNat <
                                           ws1.length := by grind
+                                      have hot_lvl :
+                                          (((ot >>> (1 : BitVec 32)).setWidth 64) * 4#64).toNat /
+                                            4 < lvl.length := by grind
                                       have hot_vals : (ot.setWidth 64).toNat < vals.length := by
                                         grind
-                                      have h_ot_ws1' :
-                                          ((((wstkP[(stp.p * 4#64).toNat / 4]'(by
-                                            rw [hp_mul]; exact hp_wstk)) &&&
-                                            0x7FFFFFFF#32) >>>
-                                            (1 : BitVec 32)).setWidth 64).toNat < ws1.length := by
-                                        grind
-                                      sym =>
-                                        fsteps_nogrp
-                                        · ftactic =>
-                                            rename_i h_ws1_hc mP' wstkP_raw heq_w hlenP' hmP'
+                                      refine wp_join_group (ts := []) (fun () mJ => mJ = mP)
+                                        ?_ ?_
+                                      · rintro _ ⟨⟩ mJ rfl
+                                        sym =>
+                                          fsteps
+                                          ftactic =>
+                                            rename_i mP' wstkP_raw heq_w hlenP' hmP'
                                             have hmap_ot :
                                                 ws1[ot.toNat / 2]? ≠ some 0xFFFFFFFF#32 := by
                                               intro heq
                                               rw [List.getElem?_eq_getElem (by grind)] at heq
                                               grind
                                             rcases hbij.map_ok (ot.toNat / 2) (by omega) with
-                                                hff | ⟨nv', hnv', hle_ot, hval_ot, hm_ot, hi_ot⟩
+                                                hff | ⟨nv', hnv', hle_ot, hm_ot, hi_ot⟩
                                             · exact absurd hff hmap_ot
                                             · have hnv'_30 : nv' < 2 ^ 30 := by omega
                                               have hpack := bv32_lit_pack hnv'_30 ot
                                               have hnot_lt :
                                                   ((BitVec.ofNat 32 nv' <<< 1#32) |||
-                                                    (ot &&& 1#32)).toNat < 0x7FFFFFFF := by grind
+                                                    (ot &&& 1#32)).toNat < 0x7FFFFFFF := by
+                                                grind
                                               have hbw := bv32_bin_word_props hnot_lt
                                               let wnew :=
                                                 (((BitVec.ofNat 32 nv' <<< 1#32) |||
                                                   (ot &&& 1#32)) &&& 0x7FFFFFFF#32) |||
                                                 0x80000000#32
-                                              have hq_wstk : stp.q.toNat < wstkP.length := by omega
+                                              have hq_wstk : stp.q.toNat < wstkP.length := by
+                                                omega
                                               have hq1_eq : (stp.q + 1#64).toNat =
                                                   stp.q.toNat + 1 := by grind
                                               have hkp1_eq :
-                                                  (stp.kept + 1#64).toNat = stp.kept.toNat + 1 :=
-                                                by
-                                                  have : (l.toNat + 1) * h.wcap.toNat ≤
-                                                      2 * h.max_vars.toNat * h.wcap.toNat :=
-                                                    Nat.mul_le_mul_right _ (by omega)
-                                                  grind
+                                                  (stp.kept + 1#64).toNat =
+                                                  stp.kept.toNat + 1 := by
+                                                have : (l.toNat + 1) * h.wcap.toNat ≤
+                                                    2 * h.max_vars.toNat * h.wcap.toNat :=
+                                                  Nat.mul_le_mul_right _ (by omega)
+                                                grind
                                               let wstkP' := wstkP.set stp.q.toNat wnew
                                               have hun :
                                                   compactUnmapLit inv
-                                                    (wnew &&& 0x7FFFFFFF#32).toNat = ot.toNat := by
+                                                    (wnew &&& 0x7FFFFFFF#32).toNat =
+                                                  ot.toNat := by
                                                 rw [hbw.2.2, hpack, compactUnmapLit_pair
                                                   (ov := ot.toNat / 2) (by grind)
                                                   (Nat.mod_lt _ (by decide))]
                                                 omega
-                                              have hpre' : CompactPreBinSliceOk ncv.toNat inv F_cur
-                                                  wstkP' l.toNat off0 (stp.q.toNat + 1 - off0) := by
+                                              have hpre' : CompactPreBinSliceOk ncv.toNat inv
+                                                  F_cur wstkP' l.toNat off0
+                                                  (stp.q.toNat + 1 - off0) := by
                                                 rw [show stp.q.toNat + 1 - off0 =
                                                   (stp.q.toNat - off0) + 1 by omega]
                                                 exact compactPreBinSliceOk_append_bin hpreP
@@ -621,13 +639,17 @@ public theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost
                                                   fun h2 => Or.inr (by omega))
                                               · rw [← heq_w_raw]
                                                 simpa only [Std.ExtHashMap.sep_assoc] using hmP'
-                                        all_goals
-                                          (ftactic =>
-                                             sym => fsteps; ftactic =>
-                                               exact ⟨hq_ge, by omega, hkp_le, wstkP, hwsP,
-                                                 fun i hi => houtP i (hi.elim Or.inl
-                                                   fun h2 => Or.inr (by omega)),
-                                                 hpreP, hrem', hmP⟩)
+                                      · intro Js_3 hJs_3
+                                        sym =>
+                                          fsteps_nogrp
+                                          · ftactic =>
+                                              sym => fsteps; ftactic =>
+                                                exact ⟨hq_ge, by omega, hkp_le, wstkP,
+                                                  hwsP, fun i hi => houtP i (hi.elim Or.inl
+                                                    fun h2 => Or.inr (by omega)),
+                                                  hpreP, hrem', hmP⟩
+                                          · ftactic => exact rfl
+                                          · ftactic => exact rfl
                                   all_goals
                                     (ftactic =>
                                        sym => fsteps; ftactic =>

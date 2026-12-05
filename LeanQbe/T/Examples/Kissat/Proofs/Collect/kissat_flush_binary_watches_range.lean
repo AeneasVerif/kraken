@@ -1000,7 +1000,7 @@ private theorem flush_range_large_inner_wp {Γ : Env} {Q : Post []} {X : XPost}
     {hp keep_before : BitVec 64} {h : FullHdr} {F_cur : List (List Nat)} {alen : Nat}
     {ar : List (BitVec 32)} {vals : List (BitVec 8)}
     {lvl wvec wstk wstk1 wsort1 : List (BitVec 32)} {wu nb1 : BitVec 64}
-    {R : Mem 64 → Prop} {m1 : Mem 64} {l off sz p q : Nat} {w0 cr : BitVec 32}
+    {R : Mem 64 → Prop} {m1 : Mem 64} {l off sz p q : Nat} {w0 cr : BitVec 32} {lfix : Bool}
     {Jq : Cont [i64]}
     (hlen1 : wstk1.length = h.wcap.toNat)
     (_hwc : h.wcap.toNat < 2 * 2 ^ 28)
@@ -1033,48 +1033,50 @@ private theorem flush_range_large_inner_wp {Γ : Env} {Q : Post []} {X : XPost}
             (fun p => Expr.jump Jq (Arg.var p.fst, PUnit.unit))
             Blocks.nil)
         fun Js =>
-        Expr.let_
-          { sig := [i64, i64], code := OpCode.cmp .ugt i64 Ty.bool rfl,
-            args := (Arg.var keep_before, Arg.imm 0, PUnit.unit) }
-          fun p_1 =>
-          Expr.jnz (Arg.var p_1.fst)
-            (Expr.let_
-              { sig := [i32], code := OpCode.zext 32 64,
-                args := (Arg.var (wstk1[p + 1]'hp1_w), PUnit.unit) }
-              fun p_2 =>
-              Expr.let_
-                { sig := [i64, i64], code := OpCode.cmp .ult i64 Ty.bool rfl,
-                  args := (Arg.var p_2.fst, Arg.var keep_before, PUnit.unit) }
-                fun p_3 =>
-                Expr.jnz (Arg.var p_3.fst)
-                  (Expr.let_
-                    { sig := [i64, i64], code := OpCode.mul i64,
-                      args := (Arg.var (BitVec.ofNat 64 q), Arg.imm 4, PUnit.unit) }
-                    fun p_4 =>
-                    Expr.let_
-                      { sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var h.watch_stk, Arg.var p_4.fst, PUnit.unit) }
-                      fun p_5 =>
-                      Expr.store (t := i32) (Arg.var (wstk1[p]'hp_w)) (Arg.var p_5.fst)
-                        (Expr.let_
-                          { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var (BitVec.ofNat 64 q), Arg.imm 1, PUnit.unit) }
-                          fun p_6 =>
-                          Expr.let_
-                            { sig := [i64, i64], code := OpCode.mul i64,
-                              args := (Arg.var p_6.fst, Arg.imm 4, PUnit.unit) }
-                            fun p_7 =>
+        Expr.jnz (Arg.var lfix) (Expr.jump Js.fst (Arg.var (BitVec.ofNat 64 q), PUnit.unit))
+          (Expr.let_
+            { sig := [i64, i64], code := OpCode.cmp .ugt i64 Ty.bool rfl,
+              args := (Arg.var keep_before, Arg.imm 0, PUnit.unit) }
+            fun p_1 =>
+            Expr.jnz (Arg.var p_1.fst)
+              (Expr.let_
+                { sig := [i32], code := OpCode.zext 32 64,
+                  args := (Arg.var (wstk1[p + 1]'hp1_w), PUnit.unit) }
+                fun p_2 =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.cmp .ult i64 Ty.bool rfl,
+                    args := (Arg.var p_2.fst, Arg.var keep_before, PUnit.unit) }
+                  fun p_3 =>
+                  Expr.jnz (Arg.var p_3.fst)
+                    (Expr.let_
+                      { sig := [i64, i64], code := OpCode.mul i64,
+                        args := (Arg.var (BitVec.ofNat 64 q), Arg.imm 4, PUnit.unit) }
+                      fun p_4 =>
+                      Expr.let_
+                        { sig := [i64, i64], code := OpCode.add i64,
+                          args := (Arg.var h.watch_stk, Arg.var p_4.fst, PUnit.unit) }
+                        fun p_5 =>
+                        Expr.store (t := i32) (Arg.var (wstk1[p]'hp_w)) (Arg.var p_5.fst)
+                          (Expr.let_
+                            { sig := [i64, i64], code := OpCode.add i64,
+                              args := (Arg.var (BitVec.ofNat 64 q), Arg.imm 1, PUnit.unit) }
+                            fun p_6 =>
                             Expr.let_
-                              { sig := [i64, i64], code := OpCode.add i64,
-                                args := (Arg.var h.watch_stk, Arg.var p_7.fst, PUnit.unit) }
-                              fun p_8 =>
-                              Expr.store (t := i32) (Arg.var (wstk1[p + 1]'hp1_w)) (Arg.var p_8.fst)
-                                (Expr.let_
-                                  { sig := [i64, i64], code := OpCode.add i64,
-                                    args := (Arg.var (BitVec.ofNat 64 q), Arg.imm 2, PUnit.unit) }
-                                  fun p => Expr.jump Js.fst (Arg.var p.fst, PUnit.unit))))
-                  (Expr.jump Js.fst (Arg.var (BitVec.ofNat 64 q), PUnit.unit)))
-            (Expr.jump Js.fst (Arg.var (BitVec.ofNat 64 q), PUnit.unit)))
+                              { sig := [i64, i64], code := OpCode.mul i64,
+                                args := (Arg.var p_6.fst, Arg.imm 4, PUnit.unit) }
+                              fun p_7 =>
+                              Expr.let_
+                                { sig := [i64, i64], code := OpCode.add i64,
+                                  args := (Arg.var h.watch_stk, Arg.var p_7.fst, PUnit.unit) }
+                                fun p_8 =>
+                                Expr.store (t := i32) (Arg.var (wstk1[p + 1]'hp1_w))
+                                  (Arg.var p_8.fst)
+                                  (Expr.let_
+                                    { sig := [i64, i64], code := OpCode.add i64,
+                                      args := (Arg.var (BitVec.ofNat 64 q), Arg.imm 2, PUnit.unit) }
+                                    fun p => Expr.jump Js.fst (Arg.var p.fst, PUnit.unit))))
+                    (Expr.jump Js.fst (Arg.var (BitVec.ofNat 64 q), PUnit.unit)))
+              (Expr.jump Js.fst (Arg.var (BitVec.ofNat 64 q), PUnit.unit))))
       m1 := by
   have hw0_orig : wstk[p]? = some w0 :=
     (hout1 p (Or.inr (Nat.le_refl p))).symm.trans hw0_at
@@ -1100,6 +1102,14 @@ private theorem flush_range_large_inner_wp {Γ : Env} {Q : Post []} {X : XPost}
   · intro Js hJs
     sym =>
       fsteps_nogrp
+      · ftactic =>
+          have hsub_skip : (Arena.arenaWatchLargePairs wstk1 off (q - off) ++
+              Arena.arenaWatchLargePairs wstk (p + 2) (off + sz - (p + 2))).Sublist
+              (Arena.arenaWatchLargePairs wstk off sz) :=
+            ((List.Sublist.refl _).append (.cons (w0, cr) (.refl _))).trans
+              (by rw [← hwlp_step]; exact hsub_in)
+          exact hJs (q, wstk1) m1
+            ⟨hoq, by omega, hlen1, fun i hi => hout1 i (by omega), hpre1, hsub_skip, hm1⟩
       · ftactic =>
           have hkp : cr.toNat < keep_before.toNat := by rw [← hcr_eq]; grind (instances := 0)
           let wstk2 := (wstk1.set q (wstk1[p]'hp_w)).set (q + 1) cr

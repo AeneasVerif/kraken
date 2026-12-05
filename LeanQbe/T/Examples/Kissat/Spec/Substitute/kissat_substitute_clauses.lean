@@ -18,6 +18,7 @@ open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
 /-- Exact `27`-array (`substClausesArrs`) + `M6HdrExt` specification of `kissat_substitute_clauses(h)`:
@@ -32,6 +33,9 @@ tautological, or `≤ 2`-literal clauses garbage (recording units and calling
       (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ SubstHdrBounds h ∧ ArrLensOk h substClausesArrs vs ∧
       SubstRewriteInvW F0 F_cur h vs ∧ DenseWatchLargeOk (h.set_oom 1#64) vs ∧
+      (h.oom = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+        arenaWatchLargePairs vs.watch_stk
+          (watchOff vs.watch_vec l) (watchSize vs.watch_vec l) = []) ∧
       ReprEquiv F_cur h.cur_vars.toNat vs.repr ∧
       (SubstM6Mem hp h ext substClausesArrs vs ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
@@ -42,6 +46,13 @@ tautological, or `≤ 2`-literal clauses garbage (recording units and calling
         h'.arena_len = h.arena_len →
         arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
         (ok = false → F0.Unsat) →
+        ((∀ l < 2 * h.cur_vars.toNat,
+          arenaWatchLargePairs vs.watch_stk
+            (watchOff vs.watch_vec l) (watchSize vs.watch_vec l) = []) →
+          ∀ l < 2 * h'.cur_vars.toNat,
+            arenaWatchLargePairs vs'.watch_stk
+              (watchOff vs'.watch_vec l) (watchSize vs'.watch_vec l) = []) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (SubstM6Mem hp h' ext' substClausesArrs vs' ⋆ R) m' →
         Q (ok, ()) m'
 

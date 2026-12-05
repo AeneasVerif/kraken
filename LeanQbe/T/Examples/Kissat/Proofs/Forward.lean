@@ -5,9 +5,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Arena
+public import LeanQbe.T.Examples.Kissat.Spec.Backbone
 public import LeanQbe.T.Examples.Kissat.Spec.Clause
 public import LeanQbe.T.Examples.Kissat.Spec.Dense
 public import LeanQbe.T.Examples.Kissat.Spec.Forward
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Src.Forward
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -38,7 +40,8 @@ open LeanQbe.T.Examples.Kissat.Src.Forward
 
 /-- Small-footprint upstream specification table covering all `extern` callees of `Src.Forward`. -/
 @[expose] public def deps : List SpecEntry :=
-  Spec.Arena.specs ++ Spec.Clause.specs ++ Spec.Dense.specs ++
+  Spec.Arena.specs ++ Spec.Clause.specs ++ Spec.Dense.specs ++ Spec.Limits.specs ++
+    Spec.Backbone.specs ++
     [ ⟨"kissat_defrag_vectors", [i64], [], defragVectorsSpec, true⟩
     , ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩
     , ⟨"kissat_unwatch_large", [i64, i32, i32], [], unwatchLargeSpec, true⟩
@@ -50,10 +53,14 @@ public theorem specs_sigs :
 public theorem cert : SegCert deps Src.Forward.fns Spec.Forward.specs := by
   intro Γ hDeps hOwn
   have hAr : Γ.Sat Spec.Arena.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl he)))
+    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl he)))))
   have hCl : Γ.Sat Spec.Clause.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inr he)))
+    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr he)))))
   have hDn : Γ.Sat Spec.Dense.specs := fun e he => hDeps e (by
+    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inr he))))
+  have hLim : Γ.Sat Spec.Limits.specs := fun e he => hDeps e (by
+    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inr he)))
+  have hBk : Γ.Sat Spec.Backbone.specs := fun e he => hDeps e (by
     simp only [deps, List.mem_append]; exact Or.inl (Or.inr he))
   have hNext := Spec.Arena.has_kissat_arena_next hAr
   have hUnit : Γ.Has "kissat_assign_unit" Spec.Clause.assignUnitSpec :=
@@ -64,8 +71,20 @@ public theorem cert : SegCert deps Src.Forward.fns Spec.Forward.specs := by
     Env.Sat.has hCl
       (e := ⟨"kissat_new_binary_clause", [i64, i32, i32], [i64], Spec.Clause.addBinTopSpec, true⟩)
       (by simp [Spec.Clause.specs]) (by xfree)
-  have hOcc := Spec.Dense.has_kissat_count_occurrences hDn
   have hFlushU := Spec.Dense.has_kissat_dense_flush_units hDn
+  have hMarkRem := Spec.Dense.has_kissat_forward_mark_removed_clause hDn
+  have hDec : Γ.Has "kissat_dec_clause_count" Spec.Limits.decClauseCountSpec :=
+    Env.Sat.has hLim
+      (e := ⟨"kissat_dec_clause_count", [i64, i32], [], Spec.Limits.decClauseCountSpec, true⟩)
+      (by simp [Spec.Limits.specs]) (by xfree)
+  have hMarkAdd : Γ.Has "kissat_mark_added_literal" Spec.Limits.markAddedLiteralSpec :=
+    Env.Sat.has hLim
+      (e := ⟨"kissat_mark_added_literal", [i64, i32], [], Spec.Limits.markAddedLiteralSpec, true⟩)
+      (by simp [Spec.Limits.specs]) (by xfree)
+  have hCount : Γ.Has "kissat_count_watches" Spec.Backbone.countWatchesSpec :=
+    Env.Sat.has hBk
+      (e := ⟨"kissat_count_watches", [i64, i32], [i64], Spec.Backbone.countWatchesSpec, true⟩)
+      (by simp [Spec.Backbone.specs]) (by xfree)
   have hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec :=
     Env.Sat.has hDeps
       (e := ⟨"kissat_defrag_vectors", [i64], [], defragVectorsSpec, true⟩)
@@ -74,10 +93,6 @@ public theorem cert : SegCert deps Src.Forward.fns Spec.Forward.specs := by
     Env.Sat.has hDeps
       (e := ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩)
       (by simp [deps]) pushWatchSpec_xfree
-  have hUnw : Γ.Has "kissat_unwatch_large" unwatchLargeSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_unwatch_large", [i64, i32, i32], [], unwatchLargeSpec, true⟩)
-      (by simp [deps]) unwatchLargeSpec_xfree
   have hFlushBin : Γ.Has "kissat_flush_binary_watches" flushBinaryWatchesSpec :=
     Env.Sat.has hDeps
       (e := ⟨"kissat_flush_binary_watches", [i64], [], flushBinaryWatchesSpec, true⟩)
@@ -94,11 +109,12 @@ public theorem cert : SegCert deps Src.Forward.fns Spec.Forward.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_remove_duplicated_binaries_wp Γ hUnit⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_flush_large_wp Γ hDefrag⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_dense_roundtrip_wp Γ hFlushL hFlushBin hPush⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_reconnect_irredundant_wp Γ hFlushL hNext hPush⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_scan_literal_wp Γ hOcc⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_check_clause_wp Γ hScan hUnw hUnit hFlushU hAddBin⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_connect_subsumer_wp Γ hOcc hPush⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_collect_and_sort_wp Γ hNext⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_reconnect_irredundant_wp Γ hFlushL hNext hDec hPush⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_scan_literal_wp Γ hCount hMarkRem hDec⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩,
+      kissat_forward_check_clause_wp Γ hScan hMarkRem hDec hMarkAdd hUnit hFlushU hAddBin⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_connect_subsumer_wp Γ hCount hPush⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_collect_and_sort_wp Γ hNext hMarkRem hDec⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_forward_subsume_during_elimination_wp Γ hRec hDedup hFlushU hCol hFlushL hChk hConn
         hNext⟩

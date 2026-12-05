@@ -96,10 +96,11 @@ public theorem sl_ok_to_base {h : FullHdr} {ag wu asz : BitVec 64}
     dense_nz := hok.dense_nz }
 
 /-- Result soundness for `kissat_forward_scan_literal`. -/
-public abbrev ScanResOk (F_cur : List (List Nat)) (ar0 : List (BitVec 32))
-    (cref res : BitVec 32) : Prop :=
+public abbrev ScanResOk (F_cur : List (List Nat)) (lm : List (BitVec 8))
+    (ar0 : List (BitVec 32)) (cref res : BitVec 32) : Prop :=
   res = 0xFFFFFFFF#32 ∨ res = 0xFFFFFFFE#32 ∨
     (res.toNat ∈ arenaClauseLits ar0 cref.toNat ∧
+      lm[res.toNat]?.getD 0#8 ≠ 0#8 ∧
       (cnfOfClauses F_cur).EntailsClause
         (cnfClause ((arenaClauseLits ar0 cref.toNat).filter (· != res.toNat))))
 
@@ -141,7 +142,7 @@ public abbrev ScanResOk (F_cur : List (List Nat)) (ar0 : List (BitVec 32))
   arenaClauseLits ar cref.toNat = arenaClauseLits ar0 cref.toNat
 
 /-- Inner `j < dsz` literal-scan loop invariant. -/
-@[expose] public def OccJLoopInv (vals : List (BitVec 8)) (ar0 ar : List (BitVec 32))
+@[expose] public def OccJLoopInv (vals lm : List (BitVec 8)) (ar0 ar : List (BitVec 32))
     (cref cr dsz cand_j j : BitVec 32) : Prop :=
   j.toNat ≤ dsz.toNat ∧
   (cand_j = 0xFFFFFFFF#32 → ∀ t < j.toNat,
@@ -149,6 +150,7 @@ public abbrev ScanResOk (F_cur : List (List Nat)) (ar0 : List (BitVec 32))
     dl ∈ arenaClauseLits ar0 cref.toNat ∨ vals[dl]?.getD 0#8 = 0xFF#8) ∧
   (cand_j ≠ 0xFFFFFFFF#32 →
     cand_j.toNat ∈ arenaClauseLits ar0 cref.toNat ∧
+    lm[cand_j.toNat]?.getD 0#8 ≠ 0#8 ∧
     cand_j.toNat ^^^ 1 ∈ arenaClauseLits ar cr.toNat ∧
     ∀ t < j.toNat,
       let dl := (ar[cr.toNat + 3 + t]?.getD 0#32).toNat
@@ -171,6 +173,7 @@ public abbrev ScanResOk (F_cur : List (List Nat)) (ar0 : List (BitVec 32))
   (sat_cr_b = false → ms = mp ∧
     (miss_b = 0#32 → j_b = dsz ∧ (cand_b ≠ 0xFFFFFFFF#32 →
       cand_b.toNat ∈ arenaClauseLits ar0 cref.toNat ∧
+      lm[cand_b.toNat]?.getD 0#8 ≠ 0#8 ∧
       cand_b.toNat ^^^ 1 ∈ arenaClauseLits ar cr.toNat ∧
       ∀ t < dsz.toNat,
         let dl := (ar[cr.toNat + 3 + t]?.getD 0#32).toNat
@@ -520,39 +523,40 @@ public theorem sl_occ_subsumed {h : FullHdr} {F_cur : List (List Nat)}
   · rw [hteq] at heq
     exact Or.inr (Or.inr heq)
 
-public theorem sl_j_keep {vals : List (BitVec 8)} {ar0 ar : List (BitVec 32)}
+public theorem sl_j_keep {vals lm : List (BitVec 8)} {ar0 ar : List (BitVec 32)}
     {cref cr dsz cand_j j dl : BitVec 32}
-    (hinv : OccJLoopInv vals ar0 ar cref cr dsz cand_j j)
+    (hinv : OccJLoopInv vals lm ar0 ar cref cr dsz cand_j j)
     (hdl_eq : ar[cr.toNat + 3 + j.toNat]?.getD 0#32 = dl)
     (hok : dl.toNat ∈ arenaClauseLits ar0 cref.toNat ∨ vals[dl.toNat]?.getD 0#8 = 0xFF#8)
     (hj1_le : j.toNat + 1 ≤ dsz.toNat) :
-    OccJLoopInv vals ar0 ar cref cr dsz cand_j (j + 1#32) := by
+    OccJLoopInv vals lm ar0 ar cref cr dsz cand_j (j + 1#32) := by
   have hj1 : (j + 1#32).toNat = j.toNat + 1 := by grind
   refine ⟨by omega, fun hcn t ht => ?_, fun hcs => ?_⟩
   · rw [hj1] at ht; rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp ht) with h | h
     · exact hinv.2.1 hcn t h
     · subst h; rw [hdl_eq]; exact hok
-  · obtain ⟨hmC, hnD, hall⟩ := hinv.2.2 hcs
-    refine ⟨hmC, hnD, fun t ht => ?_⟩
+  · obtain ⟨hmC, hlmC, hnD, hall⟩ := hinv.2.2 hcs
+    refine ⟨hmC, hlmC, hnD, fun t ht => ?_⟩
     rw [hj1] at ht; rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp ht) with h | h
     · exact hall t h
     · subst h; rw [hdl_eq]; exact hok.imp id Or.inl
 
-public theorem sl_j_cand {vals : List (BitVec 8)} {ar0 ar : List (BitVec 32)}
+public theorem sl_j_cand {vals lm : List (BitVec 8)} {ar0 ar : List (BitVec 32)}
     {cref cr dsz j dl : BitVec 32}
     (hc_none : ∀ t < j.toNat,
       let dl := (ar[cr.toNat + 3 + t]?.getD 0#32).toNat
       dl ∈ arenaClauseLits ar0 cref.toNat ∨ vals[dl]?.getD 0#8 = 0xFF#8)
     (hdl_eq : ar[cr.toNat + 3 + j.toNat]?.getD 0#32 = dl)
     (hmem_dln : (dl ^^^ 1#32).toNat ∈ arenaClauseLits ar0 cref.toNat)
+    (hlm_dln : lm[(dl ^^^ 1#32).toNat]?.getD 0#8 ≠ 0#8)
     (hdl_memD : dl.toNat ∈ arenaClauseLits ar cr.toNat)
     (hne_ff : (dl ^^^ 1#32) ≠ 0xFFFFFFFF#32) (hj1_le : j.toNat + 1 ≤ dsz.toNat) :
-    OccJLoopInv vals ar0 ar cref cr dsz (dl ^^^ 1#32) (j + 1#32) := by
+    OccJLoopInv vals lm ar0 ar cref cr dsz (dl ^^^ 1#32) (j + 1#32) := by
   have hj1 : (j + 1#32).toNat = j.toNat + 1 := by grind
   have hneg_eq : (dl ^^^ 1#32).toNat ^^^ 1 = dl.toNat := by
     change (dl.toNat ^^^ 1) ^^^ 1 = dl.toNat; exact litNeg_litNeg dl.toNat
   refine ⟨by omega, fun h => absurd h hne_ff, fun _ =>
-    ⟨hmem_dln, by rw [hneg_eq]; exact hdl_memD, fun t ht => ?_⟩⟩
+    ⟨hmem_dln, hlm_dln, by rw [hneg_eq]; exact hdl_memD, fun t ht => ?_⟩⟩
   rw [hj1] at ht; rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp ht) with h | h
   · exact (hc_none t h).imp id Or.inl
   · subst h; rw [hdl_eq]; exact Or.inr (Or.inr hneg_eq.symm)

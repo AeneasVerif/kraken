@@ -67,10 +67,9 @@ bool kissat_compacting(FullHdr *h) {
 }
 
 u64 kissat_compact_flush_trail(FullHdr *h) {
-  if (h->unflushed > 0ULL || h->propagated < h->trail_end) {
-    if (h->cur_level == 0ULL || h->unflushed > 0ULL) {
-      return kissat_flush_trail(h);
-    }
+  if (h->cur_level > 0ULL || h->inconsistent != 0ULL || h->unflushed > 0ULL ||
+      h->propagated < h->trail_end || h->trail_end > 0ULL) {
+    return kissat_flush_trail(h);
   }
   return 1ULL;
 }
@@ -667,6 +666,7 @@ void kissat_compact_heap(FullHdr *h, u64 ncv) {
   u32 *fl = (u32 *)h->flags;
   u32 *map = (u32 *)h->work_stk1;
   u64 old_hlen = h->heap_len;
+  if (old_hlen > h->max_vars) { old_hlen = h->max_vars; }
   h->heap_len = 0ULL;
   u64 v = 0ULL;
   while (v < ncv) { ps[v] = 0xFFFFFFFFu; v = v + 1ULL; }

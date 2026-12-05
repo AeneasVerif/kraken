@@ -43,7 +43,7 @@ and `lit_mark` read-only). -/
       scan_lit.toNat < 2 * h.cur_vars.toNat ∧
       (check_bins = true → scan_lit.toNat ∈ arenaClauseLits ar cref.toNat) ∧
       (∀ x < 2 * h.cur_vars.toNat,
-        lm[x]?.getD 0#8 ≠ 0#8 ↔ x ∈ arenaClauseLits ar cref.toNat) ∧
+        lm[x]?.getD 0#8 ≠ 0#8 → x ∈ arenaClauseLits ar cref.toNat) ∧
       (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i8) h.lit_mark lm ⋆
         array (t := i32) h.flags fl ⋆ array (t := i32) h.arena ar ⋆
         array (t := i32) h.watch_vec wvec ⋆ array (t := i32) h.watch_stk wstk ⋆ R) m ∧
@@ -63,6 +63,7 @@ and `lit_mark` read-only). -/
         arenaClauseLits ar' cref.toNat = arenaClauseLits ar cref.toNat →
         (r = 0xFFFFFFFF#32 ∨ r = 0xFFFFFFFE#32 ∨
           (r.toNat ∈ arenaClauseLits ar cref.toNat ∧
+            lm[r.toNat]?.getD 0#8 ≠ 0#8 ∧
             (cnfOfClauses F_cur).EntailsClause
               (cnfClause ((arenaClauseLits ar cref.toNat).filter (· != r.toNat))))) →
         (Eq (h'.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i8) h.lit_mark lm ⋆

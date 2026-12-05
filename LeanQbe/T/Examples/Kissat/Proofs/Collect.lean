@@ -36,7 +36,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_mark_reason_clauses
 /-!
 # Canonical Upward-Only Certificate Hub for `Collect` (`Proofs.Collect`)
 
-Assembles `SegCert deps Src.Collect.fns Spec.Collect.specs` from the `15` per-function FrameCalc
+Assembles `SegCert deps Src.Collect.fns Spec.Collect.specs` from the `21` per-function FrameCalc
 WP proofs under `LeanQbe.T.Examples.Kissat.Proofs.Collect.*` (`0` `Proof.*` imports, `0` `FullMem`,
 `0` `public section`).
 -/
@@ -166,9 +166,9 @@ public theorem has_mark_reason_clauses_impl {Γ : Env} (h : Γ.Sat Spec.Collect.
     (e := ⟨"kissat_mark_reason_clauses_impl", [i64, .bool], [], markReasonsSpec, true⟩)
     (by simp [Spec.Collect.specs]) markReasonsSpec_xfree
 
-/-! ## 3. Canonical `15`-Function `SegCert` Assembly -/
+/-! ## 3. Canonical `21`-Function `SegCert` Assembly -/
 
-/-- Upward-only `SegCert` covering all `15` functions in `Src.Collect.fns`. -/
+/-- Upward-only `SegCert` covering all `21` functions in `Src.Collect.fns`. -/
 public theorem cert : SegCert deps Src.Collect.fns Spec.Collect.specs := by
   intro Γ hDeps hOwn
   have hAr : Γ.Sat Spec.Arena.specs := fun e he => hDeps e (by
@@ -182,6 +182,9 @@ public theorem cert : SegCert deps Src.Collect.fns Spec.Collect.specs := by
     Env.Sat.has hBk
       (e := ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [], assignAtLevelSpec, true⟩)
       (by simp [Spec.Backtrack.specs]) assignAtLevelSpec_xfree
+  have hBt : Γ.Has "kissat_backtrack" backtrackSpec :=
+    Env.Sat.has hBk (e := ⟨"kissat_backtrack", [i64, i64], [], backtrackSpec, true⟩)
+      (by simp [Spec.Backtrack.specs]) backtrackSpec_xfree
   have hDefragImpl : Γ.Has "kissat_defrag_vectors_impl" defragVectorsImplSpec :=
     Env.Sat.has hWt
       (e := ⟨"kissat_defrag_vectors_impl", [i64], [], defragVectorsImplSpec, true⟩)
@@ -215,14 +218,19 @@ public theorem cert : SegCert deps Src.Collect.fns Spec.Collect.specs := by
   have hSparseImpl := has_sparse_collect_impl hOwn
   have hMarkImpl := has_mark_reason_clauses_impl hOwn
   simp only [Src.Collect.fns, Spec.Collect.specs]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_collect_lit_rank_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_flush_binary_watches_range_wp Γ hDefragImpl⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_rewatch_clauses_range_wp Γ hRank hPushImpl⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_rewatch_arena_impl_wp Γ hRewRange⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_watch_large_clauses_wp Γ hNext hRank hPushImpl⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_flush_large_connected_wp Γ hDefragImpl⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_flush_large_watches_dedup_wp Γ hDefragImpl⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_flush_elim_large_clauses_wp Γ hNext⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_flush_binary_watches_impl_wp Γ hDefrag⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_flush_binary_watches_wp Γ hFlushImpl⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sparse_sweep_clause_wp Γ hAssign hPush hPop⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sparse_sweep_clause_wp Γ hBt hAssign hPush hPop⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_rewatch_arena_wp Γ hRewImpl⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_move_redundant_pass2_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_move_redundant_buffered_wp Γ hPass2⟩
@@ -230,7 +238,9 @@ public theorem cert : SegCert deps Src.Collect.fns Spec.Collect.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_sparse_collect_impl_wp Γ hFlushRange hNext hSweep hMoveEnd hRewRange⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_mark_reason_clauses_impl_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sparse_collect_reduce_wp Γ hSparseImpl⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sparse_collect_wp Γ hSparseImpl⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_dense_collect_wp Γ hNext⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_mark_reason_clauses_wp Γ hMarkImpl⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Collect

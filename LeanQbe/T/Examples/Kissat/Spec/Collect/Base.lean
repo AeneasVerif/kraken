@@ -117,8 +117,8 @@ inductive RefInChain (ar : List (BitVec 32)) : Nat → Nat → Nat → Prop wher
 
 /-! ## 3. Exact `ArrSet` Footprints & Option D Header Updaters -/
 
-/-- `FL_ELIM_C` bit (`0x400u`) set on variables touched by binary watch deduplication. -/
-@[expose] def flElimCBit : BitVec 32 := 0x00000400#32
+/-- `FL_ELIM_C` bit (`0x10u`) set on variables touched by binary watch deduplication. -/
+@[expose] def flElimCBit : BitVec 32 := 0x00000010#32
 
 /-- Exact `5`-array footprint of `kissat_flush_binary_watches_range`,
 `kissat_flush_binary_watches_impl`, and `kissat_flush_binary_watches`. -/

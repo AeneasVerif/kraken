@@ -43,6 +43,6 @@ public theorem kissat_rewatch_arena_impl_wp (Γ : Env)
         ⟨h, F_cur, vs, R, hb, hlen, Nat.zero_le _, fun hpos => rw_zero_mem_refs hinv hpos,
           hdst_eq, hdm, hnd, hsrch, hwat_d,
           (fun l hl pr hm_lg => by rw [hno_lg l hl] at hm_lg; cases hm_lg),
-          hinv, hw, hno, hm, hQ⟩
+          hinv, hw, fun r hr _ => hno r hr, hm, hQ⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Collect

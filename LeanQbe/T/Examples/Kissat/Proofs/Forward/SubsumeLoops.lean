@@ -580,7 +580,7 @@ public theorem sub_react_rr_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 /-! ## 5. Helper 4: Literal-Flag Reactivation & Arena `PH_SUBSUME` Loop (Lines 675-712) -/
 
-@[expose] public def subReactLitFlagAst (flPtr cv : BitVec 64) (lk lv : BitVec 32) (react : Bool)
+@[expose] public def subReactLitFlagAst (flPtr cv : BitVec 64) (_lk lv : BitVec 32) (react : Bool)
     (cont : Bool → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[.bool]])
     (fun _ => Blocks.cons (fun p => cont p.fst) Blocks.nil)
@@ -589,54 +589,25 @@ public theorem sub_react_rr_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       Expr.let_ ⟨OpCode.cmp CmpOp.ult i64 .bool (by decide),
         (Arg.var p_46.fst, Arg.var cv, PUnit.unit)⟩ fun p_47 =>
       Expr.jnz (Arg.var p_47.fst)
-        (Expr.group (sig := [[.bool]])
-          (fun _ =>
-            Blocks.cons
-              (fun p =>
-                Expr.let_ ⟨OpCode.zext 32 64, (Arg.var lv, PUnit.unit)⟩ fun p_48 =>
-                Expr.let_ ⟨OpCode.mul i64,
-                  (Arg.var p_48.fst, Arg.imm 4, PUnit.unit)⟩ fun p_49 =>
-                Expr.let_ ⟨OpCode.add i64,
-                  (Arg.var flPtr, Arg.var p_49.fst, PUnit.unit)⟩ fun p_50 =>
-                Expr.let_ ⟨OpCode.zext 32 64, (Arg.var lv, PUnit.unit)⟩ fun p_51 =>
-                Expr.let_ ⟨OpCode.mul i64,
-                  (Arg.var p_51.fst, Arg.imm 4, PUnit.unit)⟩ fun p_52 =>
-                Expr.let_ ⟨OpCode.add i64,
-                  (Arg.var flPtr, Arg.var p_52.fst, PUnit.unit)⟩ fun p_53 =>
-                Expr.load i32 (Arg.var p_53.fst) fun ld =>
-                Expr.let_ ⟨OpCode.or i32,
-                  (Arg.var ld, Arg.imm 8, PUnit.unit)⟩ fun p_54 =>
-                Expr.let_ ⟨OpCode.or i32,
-                  (Arg.var p_54.fst, Arg.imm 16, PUnit.unit)⟩ fun p_55 =>
-                Expr.group (sig := [[i32]])
-                  (fun _ =>
-                    Blocks.cons
-                      (fun p_56 =>
-                        Expr.let_ ⟨OpCode.or i32,
-                          (Arg.var p_55.fst, Arg.var p_56.fst, PUnit.unit)⟩ fun p_57 =>
-                        Expr.store (t := i32) (Arg.var p_57.fst) (Arg.var p_50.fst)
-                          (Expr.jump Js.fst (Arg.var p.fst, PUnit.unit)))
-                      Blocks.nil)
-                  fun Js_1 =>
-                    Expr.let_ ⟨OpCode.and i32,
-                      (Arg.var lk, Arg.imm 1, PUnit.unit)⟩ fun p_a =>
-                    Expr.let_ ⟨OpCode.cmp CmpOp.ne i32 .bool (by decide),
-                      (Arg.var p_a.fst, Arg.imm 0, PUnit.unit)⟩ fun p_b =>
-                    Expr.jnz (Arg.var p_b.fst) (Expr.jump Js_1.fst (Arg.imm 64, PUnit.unit))
-                      (Expr.jump Js_1.fst (Arg.imm 32, PUnit.unit)))
-              Blocks.nil)
-          fun Js_1 =>
-            Expr.let_ ⟨OpCode.zext 32 64, (Arg.var lv, PUnit.unit)⟩ fun p_48 =>
-            Expr.let_ ⟨OpCode.mul i64,
-              (Arg.var p_48.fst, Arg.imm 4, PUnit.unit)⟩ fun p_49 =>
-            Expr.let_ ⟨OpCode.add i64,
-              (Arg.var flPtr, Arg.var p_49.fst, PUnit.unit)⟩ fun p_50 =>
-            Expr.load i32 (Arg.var p_50.fst) fun ld =>
-            Expr.let_ ⟨OpCode.and i32, (Arg.var ld, Arg.imm 8, PUnit.unit)⟩ fun p_51 =>
-            Expr.let_ ⟨OpCode.cmp CmpOp.eq i32 .bool (by decide),
-              (Arg.var p_51.fst, Arg.imm 0, PUnit.unit)⟩ fun p_52 =>
-            Expr.jnz (Arg.var p_52.fst) (Expr.jump Js_1.fst (Arg.imm true, PUnit.unit))
-              (Expr.jump Js_1.fst (Arg.var react, PUnit.unit)))
+        (Expr.let_ ⟨OpCode.zext 32 64, (Arg.var lv, PUnit.unit)⟩ fun p_48 =>
+        Expr.let_ ⟨OpCode.mul i64, (Arg.var p_48.fst, Arg.imm 4, PUnit.unit)⟩ fun p_49 =>
+        Expr.let_ ⟨OpCode.add i64, (Arg.var flPtr, Arg.var p_49.fst, PUnit.unit)⟩ fun p_50 =>
+        Expr.load i32 (Arg.var p_50.fst) fun ld =>
+        Expr.let_ ⟨OpCode.and i32, (Arg.var ld, Arg.imm 8, PUnit.unit)⟩ fun p_51 =>
+        Expr.let_ ⟨OpCode.cmp CmpOp.eq i32 .bool (by decide),
+          (Arg.var p_51.fst, Arg.imm 0, PUnit.unit)⟩ fun p_52 =>
+        Expr.jnz (Arg.var p_52.fst)
+          (Expr.let_ ⟨OpCode.zext 32 64, (Arg.var lv, PUnit.unit)⟩ fun p =>
+          Expr.let_ ⟨OpCode.mul i64, (Arg.var p.fst, Arg.imm 4, PUnit.unit)⟩ fun p =>
+          Expr.let_ ⟨OpCode.add i64, (Arg.var flPtr, Arg.var p.fst, PUnit.unit)⟩ fun p =>
+          Expr.let_ ⟨OpCode.zext 32 64, (Arg.var lv, PUnit.unit)⟩ fun p_53 =>
+          Expr.let_ ⟨OpCode.mul i64, (Arg.var p_53.fst, Arg.imm 4, PUnit.unit)⟩ fun p_54 =>
+          Expr.let_ ⟨OpCode.add i64, (Arg.var flPtr, Arg.var p_54.fst, PUnit.unit)⟩ fun p_55 =>
+          Expr.load i32 (Arg.var p_55.fst) fun ld2 =>
+          Expr.let_ ⟨OpCode.or i32, (Arg.var ld2, Arg.imm 8, PUnit.unit)⟩ fun p_56 =>
+          Expr.store (t := i32) (Arg.var p_56.fst) (Arg.var p.fst)
+            (Expr.jump Js.fst (Arg.imm true, PUnit.unit)))
+          (Expr.jump Js.fst (Arg.var react, PUnit.unit)))
         (Expr.jump Js.fst (Arg.var react, PUnit.unit))
 
 private theorem sub_react_lit_flag_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -659,31 +630,9 @@ private theorem sub_react_lit_flag_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hlv_lt : lv.toNat < fl.length := by have := lv.isLt; omega
-          refine wp_join_state1 (t := .bool) (α := Bool) id (fun _ m' => m' = m) ?_ ?_
-          · intro _ react1 m' hm'
-            cases hm'; rw [Blocks.get_here]; dsimp only
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                refine wp_join_state1 (t := i32) (α := BitVec 32) id (fun _ m' => m' = m) ?_ ?_
-                · intro _ fb m' hm'
-                  cases hm'; rw [Blocks.get_here]; dsimp only
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      rename_i m' fl' fl'_h _ hm'
-                      exact hOut (react1, fl') m' ⟨by rw [fl'_h, List.length_set], hm'⟩
-                · intro _ _
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic => exact rfl
-                    · ftactic => exact rfl
-          · intro _ _
-            sym =>
-              fsteps_nogrp
-              · ftactic => exact rfl
-              · ftactic => exact rfl
+          rename_i m' fl' fl'_h _ hm'
+          exact hOut (true, fl') m' ⟨by rw [fl'_h, List.length_set], hm'⟩
+      · ftactic => exact hOut (react, fl) m ⟨rfl, hm⟩
       · ftactic => exact hOut (react, fl) m ⟨rfl, hm⟩
 
 @[expose] public def subReactArenaAst (hp flPtr arPtr cv : BitVec 64) (react_init : Bool)

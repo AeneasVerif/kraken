@@ -143,7 +143,7 @@ private structure BPL1St (two_ocv : Nat) where
 
 private theorem kissat_compact_binaries_loop3 {Γ : Env} {Q : Post []} {X : XPost}
     {h : FullHdr} {F_cur : List (List Nat)} {inv : List (BitVec 32)}
-    {vals : List (BitVec 8)} {ws1 : List (BitVec 32)} {R : Mem 64 → Prop}
+    {vals : List (BitVec 8)} {lvl ws1 : List (BitVec 32)} {R : Mem 64 → Prop}
     {hp old_cv ncv kept : BitVec 64} {wvecL wvec2 wstkL : List (BitVec 32)}
     {wuL : BitVec 64} {m2 : Mem 64}
     (hcv_eq : h.cur_vars = old_cv) (hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat)
@@ -157,13 +157,14 @@ private theorem kissat_compact_binaries_loop3 {Γ : Env} {Q : Post []} {X : XPos
     (hpreL : ∀ ol < 2 * old_cv.toNat,
       CompactPreBinSliceOk ncv.toNat inv F_cur wstkL ol (watchOff wvecL ol) (watchSize wvecL ol))
     (hm2 : (Eq (((h.set_wusable wuL).set_num_binary (kept >>> (1 : Nat))).At hp) ⋆
-      array (t := i8) h.values vals ⋆ array (t := i32) h.work_stk1 ws1 ⋆
-      array (t := i32) h.watch_vec wvec2 ⋆ array (t := i32) h.watch_stk wstkL ⋆ R) m2)
+      array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
+      array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvec2 ⋆
+      array (t := i32) h.watch_stk wstkL ⋆ R) m2)
     (hQ : ∀ (wu' nb' : BitVec 64) (wvec' wstk' : List (BitVec 32)) (m' : Mem 64),
       let h' := (h.set_wusable wu').set_num_binary nb'
       wvec'.length = wvecL.length → wstk'.length = wstkL.length →
       CompactUnmapBinsOk ncv.toNat inv F_cur old_cv.toNat h.wlen.toNat wvec' wstk' →
-      (Eq (h'.At hp) ⋆ array (t := i8) h.values vals ⋆
+      (Eq (h'.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
         array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvec' ⋆
         array (t := i32) h.watch_stk wstk' ⋆ R) m' →
       Q () m') :
@@ -179,8 +180,9 @@ private theorem kissat_compact_binaries_loop3 {Γ : Env} {Q : Post []} {X : XPos
           wvec3[4 * w + d]? = some 0#32) ∧
         (∀ nv < ncv.toNat, ∀ d < 4, wvec3[4 * nv + d]? = wvec2[4 * nv + d]?) ∧
         (Eq (((h.set_wusable wuL).set_num_binary (kept >>> (1 : Nat))).At hp) ⋆
-          array (t := i8) h.values vals ⋆ array (t := i32) h.work_stk1 ws1 ⋆
-          array (t := i32) h.watch_vec wvec3 ⋆ array (t := i32) h.watch_stk wstkL ⋆ R) m3)
+          array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
+          array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvec3 ⋆
+          array (t := i32) h.watch_stk wstkL ⋆ R) m3)
     ?_ ?_
   · intro J3 hJ3
     sym =>
@@ -244,7 +246,7 @@ private theorem kissat_compact_binaries_loop3 {Γ : Env} {Q : Post []} {X : XPos
 
 private theorem kissat_compact_binaries_loop2_copy {Γ : Env} {Q : Post []} {X : XPost}
     {Jv : Cont []} {h : FullHdr} {inv : List (BitVec 32)} {old_cv ncv wuL kept hp : BitVec 64}
-    {vals : List (BitVec 8)} {ws1 wvecL wvec2 wstkL : List (BitVec 32)}
+    {vals : List (BitVec 8)} {lvl ws1 wvecL wvec2 wstkL : List (BitVec 32)}
     {R : Mem 64 → Prop} {m2 : Mem 64} {st2_v s_nv : BitVec 64} {nv : Nat}
     (hv_lt : st2_v.toNat < old_cv.toNat) (hcv_eq : h.cur_vars = old_cv)
     (hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat) (hncv_le : ncv.toNat ≤ old_cv.toNat)
@@ -257,8 +259,9 @@ private theorem kissat_compact_binaries_loop2_copy {Γ : Env} {Q : Post []} {X :
     (hmap2 : ∀ nv' < ncv.toNat, ∀ ov, (inv[nv']?.getD 0#32).toNat = ov → ov < st2_v.toNat →
       ∀ d < 4, wvec2[4 * nv' + d]? = wvecL[4 * ov + d]?)
     (hm2 : (Eq (((h.set_wusable wuL).set_num_binary (kept >>> (1 : Nat))).At hp) ⋆
-      array (t := i8) h.values vals ⋆ array (t := i32) h.work_stk1 ws1 ⋆
-      array (t := i32) h.watch_vec wvec2 ⋆ array (t := i32) h.watch_stk wstkL ⋆ R) m2)
+      array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
+      array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvec2 ⋆
+      array (t := i32) h.watch_stk wstkL ⋆ R) m2)
     (h4v_m4 : ((st2_v <<< (2 : Nat)) * 4#64).toNat / 4 = 4 * st2_v.toNat)
     (h4v1_m4 : (((st2_v <<< (2 : Nat)) + 1#64) * 4#64).toNat / 4 = 4 * st2_v.toNat + 1)
     (h4v2_m4 : (((st2_v <<< (2 : Nat)) + 2#64) * 4#64).toNat / 4 = 4 * st2_v.toNat + 2)
@@ -278,8 +281,9 @@ private theorem kissat_compact_binaries_loop2_copy {Γ : Env} {Q : Post []} {X :
         (∀ nv' < ncv.toNat, ∀ ov, (inv[nv']?.getD 0#32).toNat = ov → ov < st2_v.toNat + 1 →
           ∀ d < 4, wvec2'[4 * nv' + d]? = wvecL[4 * ov + d]?) ∧
         (Eq (((h.set_wusable wuL).set_num_binary (kept >>> (1 : Nat))).At hp) ⋆
-          array (t := i8) h.values vals ⋆ array (t := i32) h.work_stk1 ws1 ⋆
-          array (t := i32) h.watch_vec wvec2' ⋆ array (t := i32) h.watch_stk wstkL ⋆ R) m) →
+          array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
+          array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvec2' ⋆
+          array (t := i32) h.watch_stk wstkL ⋆ R) m) →
       Jv xs m) :
     wp Γ Q X
       (Expr.store (t := i32) (Arg.var (wvec2[(st2_v <<< (2 : Nat) * 4#64).toNat / 4]'(by
@@ -361,7 +365,7 @@ private theorem kissat_compact_binaries_loop2_copy {Γ : Env} {Q : Post []} {X :
 
 private theorem kissat_compact_binaries_tail {Γ : Env} {Q : Post []} {X : XPost}
     {h : FullHdr} {F_cur : List (List Nat)} {inv : List (BitVec 32)}
-    {vals : List (BitVec 8)} {ws1 : List (BitVec 32)} {R : Mem 64 → Prop}
+    {vals : List (BitVec 8)} {lvl ws1 : List (BitVec 32)} {R : Mem 64 → Prop}
     {hp old_cv ncv kept : BitVec 64} {wvecL wstkL : List (BitVec 32)}
     {wuL : BitVec 64} {mL : Mem 64}
     (hcv_eq : h.cur_vars = old_cv) (hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat)
@@ -374,13 +378,13 @@ private theorem kissat_compact_binaries_tail {Γ : Env} {Q : Post []} {X : XPost
     (hpreL : ∀ ol < 2 * old_cv.toNat,
       CompactPreBinSliceOk ncv.toNat inv F_cur wstkL ol (watchOff wvecL ol) (watchSize wvecL ol))
     (hmL : (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
-      array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvecL ⋆
-      array (t := i32) h.watch_stk wstkL ⋆ R) mL)
+      array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+      array (t := i32) h.watch_vec wvecL ⋆ array (t := i32) h.watch_stk wstkL ⋆ R) mL)
     (hQ : ∀ (wu' nb' : BitVec 64) (wvec' wstk' : List (BitVec 32)) (m' : Mem 64),
       let h' := (h.set_wusable wu').set_num_binary nb'
       wvec'.length = wvecL.length → wstk'.length = wstkL.length →
       CompactUnmapBinsOk ncv.toNat inv F_cur old_cv.toNat h.wlen.toNat wvec' wstk' →
-      (Eq (h'.At hp) ⋆ array (t := i8) h.values vals ⋆
+      (Eq (h'.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
         array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvec' ⋆
         array (t := i32) h.watch_stk wstk' ⋆ R) m' →
       Q () m') :
@@ -400,8 +404,9 @@ private theorem kissat_compact_binaries_tail {Γ : Env} {Q : Post []} {X : XPost
             (∀ nv < ncv.toNat, ∀ ov, (inv[nv]?.getD 0#32).toNat = ov → ov < st2.v.toNat →
               ∀ d < 4, wvec2[4 * nv + d]? = wvecL[4 * ov + d]?) ∧
             (Eq (((h.set_wusable wuL).set_num_binary (kept >>> (1 : Nat))).At hp) ⋆
-              array (t := i8) h.values vals ⋆ array (t := i32) h.work_stk1 ws1 ⋆
-              array (t := i32) h.watch_vec wvec2 ⋆ array (t := i32) h.watch_stk wstkL ⋆ R) m2)
+              array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
+              array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvec2 ⋆
+              array (t := i32) h.watch_stk wstkL ⋆ R) m2)
         ?_ ?_
       · intro J2 hJ2
         sym =>
@@ -410,8 +415,9 @@ private theorem kissat_compact_binaries_tail {Γ : Env} {Q : Post []} {X : XPost
             rename_i m0 hm0
             have hm0' :
                 (Eq (((h.set_wusable wuL).set_num_binary (kept >>> (1 : Nat))).At hp) ⋆
-                  array (t := i8) h.values vals ⋆ array (t := i32) h.work_stk1 ws1 ⋆
-                  array (t := i32) h.watch_vec wvecL ⋆ array (t := i32) h.watch_stk wstkL ⋆ R)
+                  array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
+                  array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvecL ⋆
+                  array (t := i32) h.watch_stk wstkL ⋆ R)
                   m0 := by
               simpa only [Std.ExtHashMap.sep_assoc] using hm0
             exact hJ2 ⟨0#64, Nat.zero_le _⟩ m0
@@ -444,7 +450,8 @@ private theorem kissat_compact_binaries_tail {Γ : Env} {Q : Post []} {X : XPost
                           wvec2'[4 * nv + d]? = wvecL[4 * ov + d]?) ∧
                         (Eq (((h.set_wusable wuL).set_num_binary
                             (kept >>> (1 : Nat))).At hp) ⋆
-                          array (t := i8) h.values vals ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+                          array (t := i8) h.values vals ⋆ array (t := i32) h.level lvl ⋆
+                          array (t := i32) h.work_stk1 ws1 ⋆
                           array (t := i32) h.watch_vec wvec2' ⋆
                           array (t := i32) h.watch_stk wstkL ⋆ R) m2')
                     (fun _ ⟨⟩ m2' ⟨wvec2', hwv2', hhi2', hmap2', hm2'⟩ => by
@@ -467,7 +474,7 @@ private theorem kissat_compact_binaries_tail {Γ : Env} {Q : Post []} {X : XPost
                             have hne_v : (ws1[st2.v.toNat]'hv_ws1).setWidth 64 ≠ st2.v := by grind
                             clear hc hne_hc
                             rcases hbij.map_ok st2.v.toNat hv_lt with
-                                hff | ⟨nv, hnv_lt, hnv_le, _, hm_v, hi_v⟩
+                                hff | ⟨nv, hnv_lt, hnv_le, hm_v, hi_v⟩
                             · rw [List.getElem?_eq_getElem hv_ws1] at hff
                               exact absurd (Option.some.inj hff) hneq_ff
                             · have hnv_to : (ws1[st2.v.toNat]'hv_ws1).toNat = nv := by
@@ -519,7 +526,7 @@ private theorem kissat_compact_binaries_tail {Γ : Env} {Q : Post []} {X : XPost
                             have heq_v : (ws1[st2.v.toNat]'hv_ws1).setWidth 64 = st2.v := by grind
                             clear hc hne_hc
                             rcases hbij.map_ok st2.v.toNat hv_lt with
-                                hff | ⟨nv, hnv_lt, hnv_le, _, hm_v, hi_v⟩
+                                hff | ⟨nv, hnv_lt, hnv_le, hm_v, hi_v⟩
                             · rw [List.getElem?_eq_getElem hv_ws1] at hff
                               exact absurd (Option.some.inj hff) hneq_ff
                             · have hnv_eq_v : nv = st2.v.toNat := by
@@ -541,7 +548,7 @@ private theorem kissat_compact_binaries_tail {Γ : Env} {Q : Post []} {X : XPost
                               fun nv' hnv' ov hov1 hov2 d hd => ?_, hm2⟩
                             by_cases heq : ov = st2.v.toNat
                             · subst heq
-                              obtain ⟨ov', _, _, _, hi_v, hm_v⟩ := hbij.inv_ok nv' hnv'
+                              obtain ⟨ov', _, _, hi_v, hm_v⟩ := hbij.inv_ok nv' hnv'
                               have := hbij.old_cv_lt
                               have hov'_eq : ov' = st2.v.toNat := by
                                 rw [hi_v, Option.getD_some] at hov1; grind
@@ -562,11 +569,12 @@ public theorem kissat_compact_binaries_wp (Γ : Env) :
     ∀ a m Q X, compactBinsSpec a m Q X →
       Func.wp Γ kissat_compact_binaries_body a m Q X := by
   rintro ⟨hp, old_cv, ncv, ⟨⟩⟩ m Q X
-    ⟨h, F_cur, inv, vals, ws1, wvec, wstk, R, hok, hbij, ⟨alen, ar, hwat⟩, hm, hQ⟩
+    ⟨h, F_cur, inv, vals, lvl, ws1, wvec, wstk, R, hok, hbij, ⟨alen, ar, hwat⟩, hm, hQ⟩
   have hmx := hok.max_vars_lt; have hwc := hok.wcap_lt
   have hcv_eq := hok.cur_vars_eq; have hcv_le := hok.cur_vars_le
   have hncv_le := hok.ncv_le; have hwl_le := hok.wlen_le
-  have hvals_len := hok.vals_len; have hws1_len := hok.ws1_len
+  have hvals_len := hok.vals_len; have hlvl_len := hok.lvl_len
+  have hws1_len := hok.ws1_len
   have hwv_len := hok.wvec_len; have hws_len := hok.wstk_len
   unfold dimacsBound at hmx hwc
   have hov_le : old_cv.toNat ≤ h.max_vars.toNat := hcv_eq ▸ hcv_le
@@ -595,8 +603,8 @@ public theorem kissat_compact_binaries_wp (Γ : Env) :
               WatchSliceOk F_cur old_cv.toNat alen ar wstkL ol
                 (watchOff wvecL ol) (watchSize wvecL ol)) ∧
             (Eq ((h.set_wusable wuL).At hp) ⋆ array (t := i8) h.values vals ⋆
-              array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvecL ⋆
-              array (t := i32) h.watch_stk wstkL ⋆ R) mL)
+              array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+              array (t := i32) h.watch_vec wvecL ⋆ array (t := i32) h.watch_stk wstkL ⋆ R) mL)
         ?_ ?_
       · intro J1 hJ1
         sym =>
@@ -673,6 +681,7 @@ public theorem kissat_compact_binaries_wp (Γ : Env) :
                     clear hc
                     have hbd_cap : off0 + sz0 ≤ h.wcap.toNat := by omega
                     have hl2_ws1 : (st1.l >>> (1 : BitVec 64)).toNat < ws1.length := by grind
+                    have hl2_lvl : (st1.l >>> (1 : BitVec 64)).toNat < lvl.length := by grind
                     have hl_vals : st1.l.toNat < vals.length := by omega
                     sym =>
                       fsteps_nogrp
@@ -708,7 +717,7 @@ public theorem kissat_compact_binaries_wp (Γ : Env) :
                               refine kissat_compact_binaries_ploop rfl rfl hcv_eq hcv_le
                                 (by unfold dimacsBound; exact hmx)
                                 (by unfold dimacsBound; exact hwc)
-                                hwl_le hvals_len hws1_len hwvL hwsL hkl_mul_lt
+                                hwl_le hvals_len hlvl_len hws1_len hwvL hwsL hkl_mul_lt
                                 hbij hlayL hl_lt hkept_le hoff64 hend64 hnlits_eq hbd_l hsz_pos
                                 hslice_l hpreL hwatL hmL ?_
                               · intro ys m' hdec hinv'

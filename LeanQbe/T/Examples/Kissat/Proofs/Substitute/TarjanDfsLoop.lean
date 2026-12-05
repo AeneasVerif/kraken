@@ -56,7 +56,7 @@ public theorem tarjanScc_mem_open {F : SubstExtraFrame} (hF : TarjanExtraFrameOk
     (hm : (SubstMem hp h tarjanSccArrs vs ⋆ F hp h ⋆ R) m) :
     TarjanSccOpen F hp h0 h vs R m := by
   have hfr := tarjanHdrEq_denseFrame heq
-  rw [← hF hp h0 h heq] at hm
+  rw [← hF hp h0 h (by rw [heq]; cases h0; rfl)] at hm
   have h1 : h.flags = h0.flags := congrArg FullHdrCfg.flags hfr.cfg
   have h2 : h.watch_vec = h0.watch_vec := congrArg FullHdrCfg.watch_vec hfr.cfg
   have h3 : h.repr = h0.repr := congrArg FullHdrCfg.repr hfr.cfg
@@ -77,7 +77,7 @@ public theorem tarjanScc_mem_close {F : SubstExtraFrame} (hF : TarjanExtraFrameO
     (hm : TarjanSccOpen F hp h0 h vs R m) :
     (SubstMem hp h tarjanSccArrs vs ⋆ F hp h ⋆ R) m := by
   have hfr := tarjanHdrEq_denseFrame heq
-  rw [← hF hp h0 h heq]
+  rw [← hF hp h0 h (by rw [heq]; cases h0; rfl)]
   have h1 : h.flags = h0.flags := congrArg FullHdrCfg.flags hfr.cfg
   have h2 : h.watch_vec = h0.watch_vec := congrArg FullHdrCfg.watch_vec hfr.cfg
   have h3 : h.repr = h0.repr := congrArg FullHdrCfg.repr hfr.cfg
@@ -291,14 +291,16 @@ private theorem tarjan_pop_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · exact ⟨(fun _ => hPopJ true m4 hpost), fun h => by cases h⟩
 
 /-- AST for the binary-neighbor step inside `kissat_determine_representatives`. -/
-public abbrev tarjanDfsNbAst (hp : BitVec 64) (h0 : FullHdr) (Jloop : Cont [i32, Ty.bool, i64])
-    (rch : BitVec 32) (failb : Bool) (dsp : BitVec 64) (lit ot : BitVec 32) :
+public abbrev tarjanDfsNbAst (hp : BitVec 64) (h0 : FullHdr)
+    (Jloop : Cont [i32, i64, Ty.bool, i64]) (rch : BitVec 32) (s_ticks : BitVec 64)
+    (failb : Bool) (dsp : BitVec 64) (lit ot : BitVec 32) :
     Expr Val Cont [i64] :=
   Expr.group
     (fun (_ : Tup Cont [[i32, i64]]) =>
       Blocks.cons
         (fun (p_35 : Tup Val [i32, i64]) =>
-          Expr.jump Jloop (Arg.var p_35.fst, Arg.var failb, Arg.var p_35.snd.fst, ()))
+          Expr.jump Jloop
+            (Arg.var p_35.fst, Arg.var s_ticks, Arg.var failb, Arg.var p_35.snd.fst, ()))
         Blocks.nil)
     fun Js =>
     Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ot, ()) } fun p_35 =>
@@ -469,8 +471,8 @@ public abbrev tarjanDfsNbAst (hp : BitVec 64) (h0 : FullHdr) (Jloop : Cont [i32,
 private theorem tarjan_dfs_nb_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F : SubstExtraFrame} {F_cur : List (List Nat)} {ar : List (BitVec 32)}
     {hp : BitVec 64} {h0 h3 : FullHdr} {vs0 vs3 : ArrVals} {R : Mem 64 → Prop} {m3a : Mem 64}
-    {root dsp : BitVec 64} {reached rch lit pos32 ot : BitVec 32} {failb : Bool}
-    {Jloop : Cont [i32, Ty.bool, i64]}
+    {root dsp s_ticks : BitVec 64} {reached rch lit pos32 ot : BitVec 32} {failb : Bool}
+    {Jloop : Cont [i32, i64, Ty.bool, i64]}
     (hb0 : DenseHdrBounds h0) (hnl_eq : (h0.cur_vars <<< 1#64).toNat = 2 * h0.cur_vars.toNat)
     (hdsp_pos : 0 < dsp.toNat)
     (hctx : TarjanNbCtx F_cur ar h0 h3 vs0 vs3 root.toNat reached.toNat rch lit pos32 ot dsp.toNat)
@@ -478,9 +480,9 @@ private theorem tarjan_dfs_nb_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       { vs3 with wsort := vs3.wsort.set (dsp.toNat - 1) (pos32 + 1#32) } R m3a)
     (hJ3 : ∀ n' ys m', n' < TarjanDfsInv.measure h0 vs0 vs3 rch.toNat dsp.toNat →
       (∃ h4 vs4, TarjanDfsPure F_cur ar h0 h4 vs0 vs4 root.toNat reached.toNat
-        ys.1 ys.2.2.1 n' ∧ TarjanSccOpen F hp h0 h4 vs4 R m') →
+        ys.1 ys.2.2.2.1 n' ∧ TarjanSccOpen F hp h0 h4 vs4 R m') →
       Jloop ys m') :
-    wp Γ Q X (tarjanDfsNbAst hp h0 Jloop rch failb dsp lit ot) m3a := by
+    wp Γ Q X (tarjanDfsNbAst hp h0 Jloop rch s_ticks failb dsp lit ot) m3a := by
   have hmx := hb0.max_vars_lt; unfold dimacsBound at hmx; have hcv_le := hb0.cur_vars_le
   have hmv3 : h3.max_vars = h0.max_vars := tarjanHdrEq_max_vars hctx.hd3.hdr_eq
   have hfl_l : vs3.flags.length = h0.max_vars.toNat := by
@@ -514,7 +516,7 @@ private theorem tarjan_dfs_nb_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   · rintro _ ⟨rch', dsp', ⟨⟩⟩ mj ⟨h4, vs4, hpnb, hmj⟩
     clear hm3a hctx
     rw [Blocks.get_here]; dsimp only
-    exact hJ3 _ (rch', failb, dsp', ()) mj hpnb.meas
+    exact hJ3 _ (rch', s_ticks, failb, dsp', ()) mj hpnb.meas
       ⟨h4, vs4, ⟨hpnb.dfs.toBase, fun _ =>
         ⟨rfl, hpnb.dfs, fun h => absurd h (Nat.ne_of_gt hpnb.dsp_pos)⟩⟩, hmj⟩
   intro Js hJs
@@ -647,14 +649,16 @@ private theorem tarjan_dfs_nb_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         exact ⟨h3, vs3a, ⟨hdsp_pos, hd4, hm4⟩, hm3a⟩
 
 /-- AST for the node-finish/SCC-pop step inside `kissat_determine_representatives`. -/
-public abbrev tarjanDfsPopAst (hp : BitVec 64) (h0 : FullHdr) (Jloop : Cont [i32, Ty.bool, i64])
-    (root : BitVec 64) (reached rch : BitVec 32) (failb : Bool) (dsp1 : BitVec 64)
-    (lit rlit : BitVec 32) : Expr Val Cont [i64] :=
+public abbrev tarjanDfsPopAst (hp : BitVec 64) (h0 : FullHdr)
+    (Jloop : Cont [i32, i64, Ty.bool, i64])
+    (root : BitVec 64) (reached rch : BitVec 32) (s_ticks : BitVec 64) (failb : Bool)
+    (dsp1 : BitVec 64) (lit rlit : BitVec 32) : Expr Val Cont [i64] :=
   Expr.group
     (fun (_ : Tup Cont [[Ty.bool]]) =>
       Blocks.cons
         (fun (p_28 : Tup Val [Ty.bool]) =>
-          Expr.jump Jloop (Arg.var rch, Arg.var p_28.fst, Arg.var dsp1, ()))
+          Expr.jump Jloop
+            (Arg.var rch, Arg.var s_ticks, Arg.var p_28.fst, Arg.var dsp1, ()))
         Blocks.nil)
     fun Js =>
     Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var lit, ()) } fun p_28 =>
@@ -756,8 +760,8 @@ private theorem tarjan_dfs_pop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hPop : Γ.Has "kissat_tarjan_pop_scc" (tarjanPopSccSpecWith F P_w))
     {F_cur : List (List Nat)} {ar : List (BitVec 32)} {hp : BitVec 64}
     {h0 h3 : FullHdr} {vs0 vs3 : ArrVals} {R : Mem 64 → Prop} {m3 : Mem 64}
-    {root dsp dsp1 : BitVec 64} {reached rch lit rlit : BitVec 32} {failb : Bool}
-    {Jloop : Cont [i32, Ty.bool, i64]}
+    {root dsp dsp1 s_ticks : BitVec 64} {reached rch lit rlit : BitVec 32} {failb : Bool}
+    {Jloop : Cont [i32, i64, Ty.bool, i64]}
     (hb0 : DenseHdrBounds h0) (hPw : P_w F_cur vs0.watch_vec vs0.watch_stk)
     (hdsp_pos : 0 < dsp.toNat) (hdsp1 : dsp1.toNat = dsp.toNat - 1)
     (hrt_lt : root.toNat < 2 * h0.cur_vars.toNat) (hr1 : (reached + 1#32).toNat = reached.toNat + 1)
@@ -765,9 +769,9 @@ private theorem tarjan_dfs_pop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hm3 : TarjanSccOpen F hp h0 h3 vs3 R m3)
     (hJ3 : ∀ n' ys m', n' < TarjanDfsInv.measure h0 vs0 vs3 rch.toNat dsp.toNat →
       (∃ h4 vs4, TarjanDfsPure F_cur ar h0 h4 vs0 vs4 root.toNat reached.toNat
-        ys.1 ys.2.2.1 n' ∧ TarjanSccOpen F hp h0 h4 vs4 R m') →
+        ys.1 ys.2.2.2.1 n' ∧ TarjanSccOpen F hp h0 h4 vs4 R m') →
       Jloop ys m') :
-    wp Γ Q X (tarjanDfsPopAst hp h0 Jloop root reached rch failb dsp1 lit rlit) m3 := by
+    wp Γ Q X (tarjanDfsPopAst hp h0 Jloop root reached rch s_ticks failb dsp1 lit rlit) m3 := by
   have hmx := hb0.max_vars_lt; unfold dimacsBound at hmx; have hcv_le := hb0.cur_vars_le
   have hmv3 : h3.max_vars = h0.max_vars := tarjanHdrEq_max_vars hctx.hd3.hdr_eq
   have htmk_l : vs3.tarjan_mark.length = 2 * h0.max_vars.toNat := by
@@ -789,10 +793,10 @@ private theorem tarjan_dfs_pop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     rw [Blocks.get_here]; dsimp only
     by_cases hinc40 : h4.inconsistent = 0#64
     · obtain ⟨hd4, hm4, htop4⟩ := hpp.dfs hinc40
-      exact hJ3 _ (rch, failb', dsp1, ()) mj hm4
+      exact hJ3 _ (rch, s_ticks, failb', dsp1, ()) mj hm4
         ⟨h4, vs4, ⟨hpp.base, fun _ =>
           ⟨by rw [hdsp1], by rwa [hdsp1], fun h => htop4 (by rwa [hdsp1] at h)⟩⟩, hmj⟩
-    · exact hJ3 0 (rch, failb', dsp1, ()) mj (TarjanDfsInv.measure_pos hdsp_pos)
+    · exact hJ3 0 (rch, s_ticks, failb', dsp1, ()) mj (TarjanDfsInv.measure_pos hdsp_pos)
         ⟨h4, vs4, ⟨hpp.base, fun h => absurd h hinc40⟩, hmj⟩
   intro Js hJs
   dsimp only [TarjanSccOpen] at hm3
@@ -928,15 +932,15 @@ private theorem tarjan_dfs_pop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             · ftactic => exact ⟨hmr_reach, hm3⟩
 
 /-- Full AST of the inner DFS loop in `kissat_determine_representatives`. -/
-public abbrev tarjanDfsLoopAst (hp : BitVec 64) (h0 : FullHdr) (Jskip : Cont [i32])
-    (root : BitVec 64) (reached : BitVec 32) : Expr Val Cont [i64] :=
+public abbrev tarjanDfsLoopAst (hp : BitVec 64) (h0 : FullHdr) (Jskip : Cont [i32, i64])
+    (root : BitVec 64) (reached : BitVec 32) (s_ticks : BitVec 64) : Expr Val Cont [i64] :=
   Expr.group
-    (fun (Js : Tup Cont [[i32, Ty.bool, i64]]) =>
+    (fun (Js : Tup Cont [[i32, i64, Ty.bool, i64]]) =>
       Blocks.cons
-        (fun (p : Tup Val [i32, Ty.bool, i64]) =>
+        (fun (p : Tup Val [i32, i64, Ty.bool, i64]) =>
           Expr.let_ {
             sig := [i64, i64], code := OpCode.cmp .ugt i64 Ty.bool rfl,
-            args := (Arg.var p.snd.snd.fst, Arg.imm 0, ()) } fun p_1 =>
+            args := (Arg.var p.snd.snd.snd.fst, Arg.imm 0, ()) } fun p_1 =>
           Expr.jnz (Arg.var p_1.fst)
             (Expr.let_ {
                 sig := [i64, i64], code := OpCode.add i64,
@@ -948,7 +952,7 @@ public abbrev tarjanDfsLoopAst (hp : BitVec 64) (h0 : FullHdr) (Jskip : Cont [i3
               Expr.jnz (Arg.var p_3.fst)
                 (Expr.let_ {
                     sig := [i64, i64], code := OpCode.sub i64,
-                    args := (Arg.var p.snd.snd.fst, Arg.imm 1, ()) } fun p_4 =>
+                    args := (Arg.var p.snd.snd.snd.fst, Arg.imm 1, ()) } fun p_4 =>
                   Expr.let_ {
                     sig := [i64, i64], code := OpCode.mul i64,
                     args := (Arg.var p_4.fst, Arg.imm 4, ()) } fun p_5 =>
@@ -961,7 +965,7 @@ public abbrev tarjanDfsLoopAst (hp : BitVec 64) (h0 : FullHdr) (Jskip : Cont [i3
                     args := (Arg.var ld, Arg.imm 1, ()) } fun p_7 =>
                   Expr.let_ {
                     sig := [i64, i64], code := OpCode.sub i64,
-                    args := (Arg.var p.snd.snd.fst, Arg.imm 1, ()) } fun p_8 =>
+                    args := (Arg.var p.snd.snd.snd.fst, Arg.imm 1, ()) } fun p_8 =>
                   Expr.let_ {
                     sig := [i64, i64], code := OpCode.mul i64,
                     args := (Arg.var p_8.fst, Arg.imm 4, ()) } fun p_9 =>
@@ -1007,80 +1011,159 @@ public abbrev tarjanDfsLoopAst (hp : BitVec 64) (h0 : FullHdr) (Jskip : Cont [i3
                     sig := [i64, i64], code := OpCode.add i64,
                     args := (Arg.var h0.watch_vec, Arg.var p_21.fst, ()) } fun p_22 =>
                   Expr.load i32 (Arg.var p_22.fst) fun ld_3 =>
-                  Expr.let_ {
-                    sig := [i32, i32], code := OpCode.cmp .ult i32 Ty.bool rfl,
-                    args := (Arg.var ld_1, Arg.var ld_3, ()) } fun p_23 =>
-                  Expr.jnz (Arg.var p_23.fst)
-                    (Expr.let_ {
-                        sig := [i32], code := OpCode.zext 32 64,
-                        args := (Arg.var ld_1, ()) } fun p_24 =>
-                      Expr.let_ {
-                        sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var p_16.fst, Arg.var p_24.fst, ()) } fun p_25 =>
-                      Expr.let_ {
-                        sig := [i64, i64], code := OpCode.mul i64,
-                        args := (Arg.var p_25.fst, Arg.imm 4, ()) } fun p_26 =>
-                      Expr.let_ {
-                        sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var h0.watch_stk, Arg.var p_26.fst, ()) } fun p_27 =>
-                      Expr.load i32 (Arg.var p_27.fst) fun ld_4 =>
-                      Expr.let_ {
-                        sig := [i32, i32], code := OpCode.and i32,
-                        args := (Arg.var ld_4, Arg.imm 2147483648, ()) } fun p_28 =>
+                  Expr.group
+                    (fun (_ : Tup Cont [[i64]]) =>
+                      Blocks.cons
+                        (fun (p_23 : Tup Val [i64]) =>
+                          Expr.let_ {
+                            sig := [i32, i32], code := OpCode.cmp .ult i32 Ty.bool rfl,
+                            args := (Arg.var ld_1, Arg.var ld_3, ()) } fun p_24 =>
+                          Expr.jnz (Arg.var p_24.fst)
+                            (Expr.let_ {
+                                sig := [i32], code := OpCode.zext 32 64,
+                                args := (Arg.var ld_1, ()) } fun p_24 =>
+                              Expr.let_ {
+                                sig := [i64, i64], code := OpCode.add i64,
+                                args := (Arg.var p_16.fst, Arg.var p_24.fst, ()) } fun p_25 =>
+                              Expr.let_ {
+                                sig := [i64, i64], code := OpCode.mul i64,
+                                args := (Arg.var p_25.fst, Arg.imm 4, ()) } fun p_26 =>
+                              Expr.let_ {
+                                sig := [i64, i64], code := OpCode.add i64,
+                                args := (Arg.var h0.watch_stk, Arg.var p_26.fst, ()) } fun p_27 =>
+                              Expr.load i32 (Arg.var p_27.fst) fun ld_4 =>
+                              Expr.let_ {
+                                sig := [i32, i32], code := OpCode.and i32,
+                                args := (Arg.var ld_4, Arg.imm 2147483648, ()) } fun p_28 =>
+                              Expr.let_ {
+                                sig := [i32, i32], code := OpCode.cmp .eq i32 Ty.bool rfl,
+                                args := (Arg.var p_28.fst, Arg.imm 0, ()) } fun p_29 =>
+                              Expr.jnz (Arg.var p_29.fst)
+                                (Expr.let_ {
+                                    sig := [i64, i64], code := OpCode.sub i64,
+                                    args := (Arg.var p.snd.snd.snd.fst, Arg.imm 1, ()) } fun p_30 =>
+                                  Expr.let_ {
+                                    sig := [i64, i64], code := OpCode.mul i64,
+                                    args := (Arg.var p_30.fst, Arg.imm 4, ()) } fun p_31 =>
+                                  Expr.let_ {
+                                    sig := [i64, i64], code := OpCode.add i64,
+                                    args := (Arg.var h0.wsort, Arg.var p_31.fst, ()) } fun p_32 =>
+                                  Expr.let_ {
+                                    sig := [i32, i32], code := OpCode.add i32,
+                                    args := (Arg.var ld_1, Arg.imm 2, ()) } fun p_33 =>
+                                  Expr.store (t := i32) (Arg.var p_33.fst) (Arg.var p_32.fst)
+                                    (Expr.jump Js.fst
+                                      (Arg.var p.fst, Arg.var p_23.fst,
+                                        Arg.var p.snd.snd.fst, Arg.var p.snd.snd.snd.fst, ())))
+                                (Expr.let_ {
+                                    sig := [i64, i64], code := OpCode.sub i64,
+                                    args := (Arg.var p.snd.snd.snd.fst, Arg.imm 1, ()) } fun p_30 =>
+                                  Expr.let_ {
+                                    sig := [i64, i64], code := OpCode.mul i64,
+                                    args := (Arg.var p_30.fst, Arg.imm 4, ()) } fun p_31 =>
+                                  Expr.let_ {
+                                    sig := [i64, i64], code := OpCode.add i64,
+                                    args := (Arg.var h0.wsort, Arg.var p_31.fst, ()) } fun p_32 =>
+                                  Expr.let_ {
+                                    sig := [i32, i32], code := OpCode.add i32,
+                                    args := (Arg.var ld_1, Arg.imm 1, ()) } fun p_33 =>
+                                  Expr.store (t := i32) (Arg.var p_33.fst) (Arg.var p_32.fst)
+                                    (Expr.let_ {
+                                      sig := [i32, i32], code := OpCode.and i32,
+                                      args := (Arg.var ld_4, Arg.imm 2147483647, ()) } fun p_34 =>
+                                    tarjanDfsNbAst hp h0 Js.fst p.fst p_23.fst p.snd.snd.fst
+                                      p.snd.snd.snd.fst ld p_34.fst)))
+                            (Expr.let_ {
+                                sig := [i32], code := OpCode.zext 32 64,
+                                args := (Arg.var ld, ()) } fun p_25 =>
+                              Expr.let_ {
+                                sig := [i64, i64], code := OpCode.mul i64,
+                                args := (Arg.var p_25.fst, Arg.imm 4, ()) } fun p_26 =>
+                              Expr.let_ {
+                                sig := [i64, i64], code := OpCode.add i64,
+                                args :=
+                                  (Arg.var h0.tarjan_reach, Arg.var p_26.fst, ()) } fun p_27 =>
+                              Expr.load i32 (Arg.var p_27.fst) fun ld_4 =>
+                              Expr.let_ {
+                                sig := [i64, i64], code := OpCode.add i64,
+                                args := (Arg.var p_23.fst, Arg.imm 1, ()) } fun p_28 =>
+                              Expr.group
+                                (fun (_ : Tup Cont [[i64]]) =>
+                                  Blocks.cons
+                                    (fun (p_29 : Tup Val [i64]) =>
+                                      Expr.let_ {
+                                        sig := [i64, i64], code := OpCode.add i64,
+                                        args := (Arg.var p_28.fst, Arg.var p_29.fst, ()) }
+                                        fun p_30 =>
+                                      Expr.let_ {
+                                        sig := [i64, i64], code := OpCode.sub i64,
+                                        args := (Arg.var p.snd.snd.snd.fst, Arg.imm 1, ()) }
+                                        fun p_31 =>
+                                      tarjanDfsPopAst hp h0 Js.fst root reached p.fst p_30.fst
+                                        p.snd.snd.fst p_31.fst ld ld_4)
+                                    Blocks.nil)
+                                (fun Js =>
+                                  Expr.let_ {
+                                    sig := [i32, i32], code := OpCode.cmp .ne i32 Ty.bool rfl,
+                                    args := (Arg.var ld_3, Arg.imm 0, ()) } fun p =>
+                                  Expr.jnz (Arg.var p.fst)
+                                    (Expr.let_ {
+                                        sig := [i32], code := OpCode.zext 32 64,
+                                        args := (Arg.var ld_3, ()) } fun p =>
+                                      Expr.let_ {
+                                        sig := [i64, i64], code := OpCode.add i64,
+                                        args := (Arg.var p.fst, Arg.imm 31, ()) } fun p =>
+                                      Expr.let_ {
+                                        sig := [i32], code := OpCode.sext 32 64,
+                                        args := (Arg.imm 5, ()) } fun p_29 =>
+                                      Expr.let_ {
+                                        sig := [i64, i64], code := OpCode.lshr i64,
+                                        args := (Arg.var p.fst, Arg.var p_29.fst, ()) } fun p =>
+                                      Expr.jump Js.fst (Arg.var p.fst, ()))
+                                    (Expr.jump Js.fst (Arg.imm 0, ())))))
+                        Blocks.nil)
+                    (fun Js =>
                       Expr.let_ {
                         sig := [i32, i32], code := OpCode.cmp .eq i32 Ty.bool rfl,
-                        args := (Arg.var p_28.fst, Arg.imm 0, ()) } fun p_29 =>
-                      Expr.jnz (Arg.var p_29.fst)
+                        args := (Arg.var ld_1, Arg.imm 0, ()) } fun p_23 =>
+                      Expr.jnz (Arg.var p_23.fst)
                         (Expr.let_ {
-                            sig := [i64, i64], code := OpCode.sub i64,
-                            args := (Arg.var p.snd.snd.fst, Arg.imm 1, ()) } fun p_30 =>
-                          Expr.let_ {
-                            sig := [i64, i64], code := OpCode.mul i64,
-                            args := (Arg.var p_30.fst, Arg.imm 4, ()) } fun p_31 =>
-                          Expr.let_ {
                             sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var h0.wsort, Arg.var p_31.fst, ()) } fun p_32 =>
-                          Expr.let_ {
-                            sig := [i32, i32], code := OpCode.add i32,
-                            args := (Arg.var ld_1, Arg.imm 2, ()) } fun p_33 =>
-                          Expr.store (t := i32) (Arg.var p_33.fst) (Arg.var p_32.fst)
-                            (Expr.jump Js.fst
-                              (Arg.var p.fst, Arg.var p.snd.fst, Arg.var p.snd.snd.fst, ())))
-                        (Expr.let_ {
-                            sig := [i64, i64], code := OpCode.sub i64,
-                            args := (Arg.var p.snd.snd.fst, Arg.imm 1, ()) } fun p_30 =>
-                          Expr.let_ {
-                            sig := [i64, i64], code := OpCode.mul i64,
-                            args := (Arg.var p_30.fst, Arg.imm 4, ()) } fun p_31 =>
-                          Expr.let_ {
-                            sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var h0.wsort, Arg.var p_31.fst, ()) } fun p_32 =>
-                          Expr.let_ {
-                            sig := [i32, i32], code := OpCode.add i32,
-                            args := (Arg.var ld_1, Arg.imm 1, ()) } fun p_33 =>
-                          Expr.store (t := i32) (Arg.var p_33.fst) (Arg.var p_32.fst)
-                            (Expr.let_ {
-                              sig := [i32, i32], code := OpCode.and i32,
-                              args := (Arg.var ld_4, Arg.imm 2147483647, ()) } fun p_34 =>
-                            tarjanDfsNbAst hp h0 Js.fst p.fst p.snd.fst p.snd.snd.fst ld p_34.fst)))
-                    (Expr.let_ {
-                        sig := [i32], code := OpCode.zext 32 64,
-                        args := (Arg.var ld, ()) } fun p_24 =>
-                      Expr.let_ {
-                        sig := [i64, i64], code := OpCode.mul i64,
-                        args := (Arg.var p_24.fst, Arg.imm 4, ()) } fun p_25 =>
-                      Expr.let_ {
-                        sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var h0.tarjan_reach, Arg.var p_25.fst, ()) } fun p_26 =>
-                      Expr.load i32 (Arg.var p_26.fst) fun ld_4 =>
-                      Expr.let_ {
-                        sig := [i64, i64], code := OpCode.sub i64,
-                        args := (Arg.var p.snd.snd.fst, Arg.imm 1, ()) } fun p_27 =>
-                      tarjanDfsPopAst hp h0 Js.fst root reached p.fst p.snd.fst p_27.fst ld ld_4))
-                (Expr.jump Jskip (Arg.var p.fst, ())))
-            (Expr.jump Jskip (Arg.var p.fst, ())))
+                            args := (Arg.var p.snd.fst, Arg.imm 1, ()) } fun p =>
+                          Expr.group
+                            (fun (_ : Tup Cont [[i64]]) =>
+                              Blocks.cons
+                                (fun (p_24 : Tup Val [i64]) =>
+                                  Expr.let_ {
+                                    sig := [i64, i64], code := OpCode.add i64,
+                                    args := (Arg.var p.fst, Arg.var p_24.fst, ()) } fun p =>
+                                  Expr.jump Js.fst (Arg.var p.fst, ()))
+                                Blocks.nil)
+                            (fun Js =>
+                              Expr.let_ {
+                                sig := [i32, i32], code := OpCode.cmp .ne i32 Ty.bool rfl,
+                                args := (Arg.var ld_3, Arg.imm 0, ()) } fun p =>
+                              Expr.jnz (Arg.var p.fst)
+                                (Expr.let_ {
+                                    sig := [i32], code := OpCode.zext 32 64,
+                                    args := (Arg.var ld_3, ()) } fun p =>
+                                  Expr.let_ {
+                                    sig := [i64, i64], code := OpCode.add i64,
+                                    args := (Arg.var p.fst, Arg.imm 31, ()) } fun p =>
+                                  Expr.let_ {
+                                    sig := [i32], code := OpCode.sext 32 64,
+                                    args := (Arg.imm 5, ()) } fun p_24 =>
+                                  Expr.let_ {
+                                    sig := [i64, i64], code := OpCode.lshr i64,
+                                    args := (Arg.var p.fst, Arg.var p_24.fst, ()) } fun p =>
+                                  Expr.jump Js.fst (Arg.var p.fst, ()))
+                                (Expr.jump Js.fst (Arg.imm 0, ()))))
+                        (Expr.jump Js.fst (Arg.var p.snd.fst, ()))))
+                (Expr.jump Jskip (Arg.var p.fst, Arg.var p.snd.fst, ())))
+            (Expr.jump Jskip (Arg.var p.fst, Arg.var p.snd.fst, ())))
         Blocks.nil)
-    fun Js => Expr.jump Js.fst (Arg.var (reached + 1#32), Arg.imm false, Arg.imm 1, ())
+    fun Js => Expr.jump Js.fst
+      (Arg.var (reached + 1#32), Arg.var s_ticks, Arg.imm false, Arg.imm 1, ())
 
 /-- Soundness of the inner Tarjan DFS loop (`while (dsp > 0 && h->inconsistent == 0)`). -/
 public theorem tarjan_dfs_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -1089,7 +1172,7 @@ public theorem tarjan_dfs_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hPop : Γ.Has "kissat_tarjan_pop_scc" (tarjanPopSccSpecWith F P_w))
     {F_cur : List (List Nat)} {ar : List (BitVec 32)} {hp : BitVec 64}
     {h0 h_init : FullHdr} {vs0 vs_init : ArrVals} {R : Mem 64 → Prop} {m_init : Mem 64}
-    {root : BitVec 64} {reached : BitVec 32} {Jskip : Cont [i32]}
+    {root s_ticks : BitVec 64} {reached : BitVec 32} {Jskip : Cont [i32, i64]}
     (hb0 : DenseHdrBounds h0) (hPw : P_w F_cur vs0.watch_vec vs0.watch_stk)
     (hwat0 : WatchesInv F_cur h0.cur_vars.toNat h0.arena_len.toNat h0.wlen.toNat
       ar vs0.watch_vec vs0.watch_stk)
@@ -1099,21 +1182,21 @@ public theorem tarjan_dfs_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hd_init : TarjanDfsInv F_cur ar h0 h_init vs0 vs_init root.toNat (reached.toNat + 1)
       (reached.toNat + 1) 1)
     (hm_init : TarjanSccOpen F hp h0 h_init vs_init R m_init)
-    (hSkip : ∀ (rch' : BitVec 32) mj,
+    (hSkip : ∀ (rch' : BitVec 32) (st' : BitVec 64) mj,
       (∃ h' vs', TarjanLoopBase F_cur h0 h' vs0 vs' ∧
         (h'.inconsistent = 0#64 → h'.tmp_cnt.toNat = 0 ∧
           TarjanDfsInv F_cur ar h0 h' vs0 vs' 0 1 rch'.toNat 0) ∧
         TarjanSccOpen F hp h0 h' vs' R mj) →
-      Jskip (rch', ()) mj) :
-    wp Γ Q X (tarjanDfsLoopAst hp h0 Jskip root reached) m_init := by
+      Jskip (rch', st', ()) mj) :
+    wp Γ Q X (tarjanDfsLoopAst hp h0 Jskip root reached s_ticks) m_init := by
   have hmx := hb0.max_vars_lt; have hwc := hb0.wcap_lt; unfold dimacsBound at hmx hwc
   have hcv_le := hb0.cur_vars_le; have hwle0 := hb0.wlen_le
   unfold tarjanDfsLoopAst
-  refine wp_loop_group (ts := [i32, Ty.bool, i64])
-    (fun n (rch, _failb, dsp, ()) m3 => ∃ h3 vs3,
+  refine wp_loop_group (ts := [i32, i64, Ty.bool, i64])
+    (fun n (rch, _st, _failb, dsp, ()) m3 => ∃ h3 vs3,
       TarjanDfsPure F_cur ar h0 h3 vs0 vs3 root.toNat reached.toNat rch dsp n ∧
       TarjanSccOpen F hp h0 h3 vs3 R m3) ?_ ?_
-  · rintro J3 n ⟨rch, failb, dsp, ⟨⟩⟩ m3 hJ3 ⟨h3, vs3, hpd, hm3⟩
+  · rintro J3 n ⟨rch, st, failb, dsp, ⟨⟩⟩ m3 hJ3 ⟨h3, vs3, hpd, hm3⟩
     clear hm_init hd_init
     have hmv3 : h3.max_vars = h0.max_vars := tarjanHdrEq_max_vars hpd.base.1
     have hdv_l : vs3.work_stk2.length = 2 * h0.max_vars.toNat := by
@@ -1193,7 +1276,14 @@ public theorem tarjan_dfs_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
             getElem_congr_idx _ _ (by rw [hlit_dm, hshl]; omega)
           sym =>
             fsteps_nogrp
-            · ftactic =>
+            ftactic =>
+             refine wp_join_group (ts := [i64]) (fun _ m => m = m3) ?_ ?_
+             ·
+              rintro _ ⟨st1, ⟨⟩⟩ m hm_eq
+              subst hm_eq; rw [Blocks.get_here]; dsimp only
+              sym => {
+              fsteps_nogrp
+              · ftactic =>
                 rename_i _ pk_dp pk_dp_h _ hm4
                 have hpos_lt : pos32.toNat < watchSize vs0.watch_vec (lit.toNat ^^^ 1) := by
                   rw [← hsz_eq]
@@ -1234,10 +1324,10 @@ public theorem tarjan_dfs_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                 have hpk_dp : pk_dp = vs3.wsort.set (dsp.toNat - 1) (pos32 + 2#32) := by
                   rw [pk_dp_h, hpos_i4, hdsp_i]
                 subst hpk_dp; clear pk_dp_h hm3
-                exact hJ3 _ (rch, failb, dsp, ()) _ hm4_lt
+                exact hJ3 _ (rch, st1, failb, dsp, ()) _ hm4_lt
                   ⟨h3, _, ⟨hd4.toBase, fun _ => ⟨rfl, hd4, fun h => by omega⟩⟩,
                    by framecalc using hm4⟩
-            · ftactic =>
+              · ftactic =>
                 rename_i m3a pk_dp pk_dp_h _ hm3a
                 have hpos_lt : pos32.toNat < watchSize vs0.watch_vec (lit.toNat ^^^ 1) := by
                   rw [← hsz_eq]
@@ -1314,14 +1404,14 @@ public theorem tarjan_dfs_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                 have hm3a_o : TarjanSccOpen F hp h0 h3
                     { vs3 with wsort := vs3.wsort.set (dsp.toNat - 1) (pos32 + 1#32) } R m3a := by
                   unfold TarjanSccOpen; framecalc using hm3a
-                have hNb := tarjan_dfs_nb_wp (Γ := Γ) (Q := Q) (X := X) (failb := failb)
-                  hb0 hnl_eq hdsp_pos
+                have hNb := tarjan_dfs_nb_wp (Γ := Γ) (Q := Q) (X := X) (s_ticks := st1)
+                  (failb := failb) hb0 hnl_eq hdsp_pos
                   ⟨hwat0, hd3, hlit_get, hpos_get, hp1, hot_lt, hbins_ot, hskip_ok, hslc_b1⟩
                   hm3a_o hJ3
                 exact (congr (congrArg (fun a b =>
-                    wp Γ Q X (tarjanDfsNbAst hp h0 J3 rch failb dsp a b) m3a) hlit_i4)
+                    wp Γ Q X (tarjanDfsNbAst hp h0 J3 rch st1 failb dsp a b) m3a) hlit_i4)
                   (congrArg (· &&& 0x7FFFFFFF#32) hw0_get)).mpr hNb
-            · ftactic =>
+              · ftactic =>
                 have hpos_ge : watchSize vs0.watch_vec (lit.toNat ^^^ 1) ≤
                     (vs3.wsort[dsp.toNat - 1]?.getD 0#32).toNat := by
                   rw [← hpos_get, ← hsz_eq]
@@ -1339,9 +1429,39 @@ public theorem tarjan_dfs_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                     rw [hdsp_i]; omega)).toNat]'(by rw [hlit_i4]; omega) =
                     vs3.tarjan_reach[lit.toNat]'(by omega) :=
                   getElem_congr_idx _ _ (congrArg BitVec.toNat hlit_i4)
-                rw [htrc_i, hlit_i4]
-                exact tarjan_dfs_pop_wp hF hPop hb0 hPw hdsp_pos hdsp_sub hrt_lt hr1
-                  ⟨hwat0, hd3, hlit_get, hrlit_eq, hpos_ge⟩ hm3 hJ3
+                refine wp_join_group (ts := [i64]) (fun _ m' => m' = m) ?_ ?_
+                · rintro _ ⟨st_d, ⟨⟩⟩ m' hm'_eq
+                  subst hm'_eq; rw [Blocks.get_here]; dsimp only
+                  sym =>
+                    fsteps_nogrp
+                    ftactic =>
+                      rw [htrc_i, hlit_i4]
+                      exact tarjan_dfs_pop_wp (s_ticks := st1 + 1#64 + st_d) hF hPop hb0 hPw
+                        hdsp_pos hdsp_sub hrt_lt hr1
+                        ⟨hwat0, hd3, hlit_get, hrlit_eq, hpos_ge⟩ hm3 hJ3
+                · intro _ _
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic => rfl
+                    · ftactic => rfl
+              }
+             ·
+              intro _ _
+              sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    refine wp_join_group (ts := [i64]) (fun _ m => m = m3) ?_ ?_
+                    · rintro _ ⟨_, ⟨⟩⟩ m hm_eq
+                      subst hm_eq; rw [Blocks.get_here]; dsimp only
+                      sym =>
+                        fsteps_nogrp
+                        ftactic => rfl
+                    · intro _ _
+                      sym =>
+                        fsteps_nogrp
+                        · ftactic => rfl
+                        · ftactic => rfl
+                · ftactic => rfl
       · ftactic =>
           have hne : h3.inconsistent ≠ 0#64 := by assumption
           exact ⟨h3, vs3, hpd.base, fun h0' => absurd h0' hne, hm3⟩
@@ -1357,9 +1477,9 @@ public theorem tarjan_dfs_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
     sym =>
       fsteps_nogrp
       ftactic =>
-        exact hJ3 _ _ _ ⟨h_init, vs_init,
+        exact hJ3 _ (reached + 1#32, s_ticks, false, 1#64, ()) _ ⟨h_init, vs_init,
           ⟨hd_init.toBase, fun _ =>
-            ⟨rfl, by simpa only [hr1, show BitVec.toNat (1 : BitVec 64) = 1 from rfl] using hd_init,
+            ⟨rfl, by simpa only [hr1, show (1#64).toNat = 1 from rfl] using hd_init,
              fun h => by simp at h⟩⟩, hm_init⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Substitute
