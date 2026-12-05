@@ -22,7 +22,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Amd64.Kitten.KittenSolve
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Kissat.Build
 open scoped LeanQbe.T
 
-fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Kitten.inl.flat.f11
+fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Kitten.inl.flat.f14
   (hints := Oracle.Amd64.Kitten.hint_kitten_solve) (ext := Oracle.Amd64.Kitten.ext_kitten_solve)
   (maxBound := 2048) (pruneExt := true)
 
