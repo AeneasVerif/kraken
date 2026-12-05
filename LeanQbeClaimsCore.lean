@@ -12,6 +12,7 @@ public import LeanQbe.Claims.Core.Cec
 public import LeanQbe.Claims.Core.CecFrontDoor
 public import LeanQbe.Claims.Core.CecHybrid
 public import LeanQbe.Claims.Core.AigerWitness
+public import LeanQbe.Claims.Core.AigerBmc
 public import LeanQbe.Claims.Core.Determinism
 
 set_option autoImplicit false
