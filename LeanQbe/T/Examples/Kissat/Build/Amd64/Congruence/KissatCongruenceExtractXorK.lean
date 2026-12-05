@@ -22,7 +22,7 @@ namespace LeanQbe.T.Examples.Kissat.Build.Amd64.Congruence.KissatCongruenceExtra
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Kissat.Build
 open scoped LeanQbe.T
 
-fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Congruence.inl.flat.f8
+fn_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean Inl.Congruence.inl.flat.f10
   (hints := Oracle.Amd64.Congruence.hint_kissat_congruence_extract_xor_k)
   (ext := Oracle.Amd64.Congruence.ext_kissat_congruence_extract_xor_k) (maxBound := 2048)
   (pruneExt := true)

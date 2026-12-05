@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.Main
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
-public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS32
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS17
 
 set_option autoImplicit false
 
@@ -14,19 +14,19 @@ namespace LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Lucky
 open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 
 @[expose] def _regs : Array x64Isa.Reg := #[
-  Reg64.r15, Reg64.r12, Reg64.r9, Reg64.rdi, Reg64.rbx, Reg64.rbp, Reg64.r13, Reg64.r14,
+  Reg64.r13, Reg64.r14, Reg64.r9, Reg64.rdi, Reg64.rbx, Reg64.r12, Reg64.r15, Reg64.rbp,
   Reg64.rdx, Reg64.rsi, Reg64.rcx, Reg64.r8, Reg64.rax]
 @[expose] def _vregs : Array x64Isa.VReg := #[]
 @[expose] def _conds : Array x64Isa.Cond := #[]
 @[expose] def _locs : Array (Loc x64Isa.Reg x64Isa.VReg x64Isa.Cond) := #[
-  (.gpr Reg64.r13), (.gpr Reg64.rsi), (.gpr Reg64.rdx), (.gpr Reg64.rcx), (.gpr Reg64.rbp),
-  (.gpr Reg64.r14), (.flag CondCode.nz), (.flag CondCode.nc), (.gpr Reg64.rbx),
+  (.gpr Reg64.r15), (.gpr Reg64.rsi), (.gpr Reg64.rdx), (.gpr Reg64.rcx), (.gpr Reg64.r12),
+  (.gpr Reg64.rbp), (.flag CondCode.nz), (.flag CondCode.nc), (.gpr Reg64.rbx),
   (.gpr Reg64.rax), (.flag CondCode.z), (.gpr Reg64.rdi), (.gpr Reg64.r8), (.flag CondCode.c),
-  (.gpr Reg64.r9), (.gpr Reg64.r12), (.gpr Reg64.r15), (.slot 0 .w64), (.slot 2 .w64),
-  (.slot 3 .w64), (.slot 1 .w64), (.slot 5 .w64), (.slot 4 .w64), (.slot 16 .w64),
-  (.slot 6 .w64), (.slot 7 .w64), (.slot 13 .w64), (.slot 14 .w64), (.slot 10 .w64),
-  (.slot 9 .w64), (.slot 8 .w64), (.slot 12 .w64), (.slot 11 .w64), (.slot 15 .w64),
-  (.flag CondCode.g), (.flag CondCode.ge)]
+  (.gpr Reg64.r9), (.gpr Reg64.r14), (.gpr Reg64.r13), (.slot 0 .w64), (.slot 2 .w64),
+  (.slot 3 .w64), (.slot 1 .w64), (.slot 5 .w64), (.slot 4 .w64), (.slot 18 .w64),
+  (.slot 6 .w64), (.slot 7 .w64), (.slot 14 .w64), (.slot 15 .w64), (.slot 10 .w64),
+  (.slot 11 .w64), (.slot 9 .w64), (.slot 13 .w64), (.slot 12 .w64), (.slot 16 .w64),
+  (.flag CondCode.g), (.flag CondCode.ge), (.slot 8 .w64)]
 
 @[expose] def _decH (chunks : Array String) : x64Isa.Hints :=
   decHints _regs _vregs _conds _locs chunks
@@ -56,36 +56,38 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "XaWYWbWWWWanYWaWgWYWWeWXWWaWWmXaWbWXWWeWYWWmXaeWqWWWWXWmemYeXWYWWqWWWWWanWaaaW00YWaaaa",
   "aWWWmXWYWWWaWWWmWeWaWmWWYWWWXWeXWmcYWueZXWeWWmWiWmeWYWWmWaWmWWmYWWWeWWWWXWWmWWamYaXWmg",
   "WWeWWWW00Xv/td////bv/xlx/jxp/oytyt/v/m////ozv/t/X/x//l/z//t/+lyt/m/z//l/x/+/ytd+Z////y",
-  "+dc/xdz/ul+Z/////o+fppt/V00046451670"]
-  { h with crossData := CrossOracleS32.cd_kissat_lucky_order }
+  "+dc/xdz/ul+Z/////o+fppt/V0004645167000"]
+  { h with crossData := CrossOracleS17.cd_x64_kissat_lucky_order }
 @[expose] def ext_kissat_lucky_order : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_lucky_scan : x64Isa.Hints := _decH #[
-  "Z644231012111B0EC61C0C2C0C0D46012A020A02010C01020C1D3C120202171C070C012601010101010101",
-  "660C060C1A260C0C2A9C025A0A01070A1A3A061A0A11020A0202091D3C11090202171C070C360E09090909",
-  "0901560C060C1A260C0C2A9C025A0A030DC001900100B48HLFM5NBOD084JB6FKE9913B0101C48HLFM5NBOD",
-  "084JB6FKE99X230C0005D48XOPHLFM5NBOD084JB6FKE99X230D2003L48XOPHLFM5NBOD084JB6FKE99X23YI",
-  "QYJRY42YKSYHTY2UYGVYFX00L2002K48XOPHLFM5NBOD084JB6FKE99X23YIQYJRY42YKSYHTY2UYGV0K2001G",
-  "48XOPHLFM5NBOD084JB6FKE99X23YIQYJRY420G2004C48HLFM5NBOD084JI6FKJ9KX2H12C0108C48HLFM5NB",
-  "OD084JI6FKJ9KX2H0C0003L48HLFM5NBOD084JI6FKJ9KX2HaNUb8Rb9X1aQ2bAX0b7SaOTb6Qb5V0LaW0002K",
-  "48HLFM5NBOD084JB6FKE99X23aNUb8Rb9X1aQ2bAX0b7SaOTb6Q0KaW0001G48HLFM5NBOD084JB6FKE99X23a",
-  "NUb8Rb9X1aQ20GaW000XP04018043123G9O635934836AL22869228G423793238B02294142B729502288123",
-  "889229742379023B9023C902399023D9023E9043A92978229AF22972229B342982BC32299222993229A722",
-  "9E342972BD7832333231C30A0208C382322232C12A09208C2208C6208C382322232C12A0O22A4222356439",
-  "C389C23DC023AC023EC023FC122A7743BC3C2B82322232C12A0222C8222AC082322232C12A0242992BD322",
-  "9A2229A3229B7229F342982BE3832333231C30A4208C382322232C12A02ZQ6aE6XscjweucaWZwWXufWfvWW",
-  "XWWWWmWWcuvtfZWumWliWZWoXdaWWidmiX//or90eWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
-  "WWWWWWWWWWWWWWWWWW00aWWWqWWWWWYWWeYaWWYXYWWYWmWXfeXbYmWWWWWeWXWemWWaYaWWeWemeYWYWWWW00",
-  "YWWWWWWWWWfWWeWWWWWWWWWWWWWWWeWWWWWWWWXaWWmWWWWWWWWmbWWWWW00Zp//+d/////x/llxt//xzx//v+",
-  "//yilzru//////lzz/k///txt//d/k/lx/x////V000H44516"]
+@[expose] def hint_kissat_lucky_scan : x64Isa.Hints :=
+  let h := _decH #[
+  "Z444231012111B0EC61C0C2C0C0D46012A020A02010C01020C1D3C120201171207020C260C0C0C0C0C0C0C",
+  "660206021A2602022A62025A0A01071A061A0A11020A0202091D3C1109020117120702360E09090909090C",
+  "560206021A2602022A62025A0A030DB001900100B48HLFM5NBOD084JB6FKE9913B0101C48HLFM5NBOD084J",
+  "B6FKE99X230C0005D48XOPHLFM5NBOD084JB6FKE99X230D2003L48XOPHLFM5NBOD084JB6FKE99X23YIQYJR",
+  "Y41Y3SYHTY2UYGVYFX00LYWW2002K48XOPHLFM5NBOD084JB6FKE99X23YIQYJRY41Y3SYHTY2UYGV0KYWW200",
+  "1G48XOPHLFM5NBOD084JB6FKE99X23YIQYJRY410G200AC48HLFM5NBOD084JI6FKJ9KX2H0C0003L48HLFM5N",
+  "BOD084JI6FKJ9KX2HaFUb0Rb1X1aI1aHTaVX0aGSaUQaTV0LYaW0002K48HLFM5NBOD084JI6FKJ9KX2HaFUb0",
+  "Rb1X1aI1aHTaVX0aGSaUQ0KYaW0001G48HLFM5NBOD084JI6FKJ9KX2HaFUb0Rb1X1aI10GaW000XP04018043",
+  "123I9O635934836AL22869228I423793238B02294142B72950228812398323A8A237B023CB023DB023BB02",
+  "3EB023FB043GB2B78228GF2287222BC342892BD3228B2228B0A32333231C30A3893A2322232C12A0298322",
+  "BF342972BE7832333231C30A0208C382322232C12A04208C4208C382322232C12A0O22A42223532399243B",
+  "83AC822B9323EC023CC023FC023GC122A7723D2E22C9222AD342CA2AE322CC222CC0238932298322CG342C",
+  "92AF8208C382322232C12A02ZQ6a16xZcfZWumWleWdXaXdaWWaWWWWWxZcfZWumWliWZWoXdaWWidmiX//or9",
+  "0aWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW00YWWWgWWWWWeWXWemWWeaeW",
+  "WeYWWbbagWWWWWeWXWemWWaYaWWeWemeYWYWWWW00XWWWWWWWWXaWXWWWWWWWWWWWWWXWWWWWWWWXaWWmWWWWW",
+  "WWWmbWWWWW00Xv///Z/////lzz/k///ltl//dx//nntZ/////lzz/k///txt//d/k/lx/x////V000J4451600"]
+  { h with crossData := CrossOracleS17.cd_x64_kissat_lucky_scan }
 @[expose] def ext_kissat_lucky_scan : List (SigEntry × Nat) :=
   [(("kissat_lucky_order", [i64], [i64]), 88),
+   (("kissat_deactivate_variable", [i64, i32, i32], []), 72),
    (("kissat_search_propagate", [i64], [i64]), 1000),
-   (("kissat_analyze_core", [i64], [i64]), 1304),
-   (("kissat_decision_rate_update", [i64], []), 80),
+   (("kissat_analyze", [i64], [i64]), 1304),
    (("kissat_backtrack", [i64, i64], []), 216)]
 
-@[expose] def hint_kissat_lucky_polar : x64Isa.Hints := _decH #[
+@[expose] def hint_kissat_lucky_polar : x64Isa.Hints :=
+  let h := _decH #[
   "a629081E131C101211043D0404090D6303090D16090D36130D361D090909140907070505431A071A070707",
   "030907073939090D090D2X20X3090D1903030903030D072F090F0905090736760B2A03030339093C0C0307",
   "03070C0D4316090D01010D090D2F01160103090D1B0B39093C0C030703070C0D4316090D01010D090D2501",
@@ -99,33 +101,37 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "ZXyWaWWWWaWcWZmWWWYWtmWWWdWZmYX/WWWgr90YeaWWmXWWWnWWWaWWmXWWWnWWWeaWaWWWXWWmWeWWWWWWWW",
   "WWWWmeWaWWWWXeWW00aYWWfWoWaemWWYWWfWoWaemWWaYWWeeWemWfeamWgXeqbWWgWWeaaYamWeWaWW00aWaW",
   "uqWWWWWWaWaWuqWWaWWWWWWWWWWXuXmWWWZaWWeXWWmWavWWWWW00Z/pvs/akh/tc///vs/akh/tc///tx//ll",
-  "/kl/alo//fzktr//f/dlptxsX/d/t//V00086451670"]
+  "/kl/alo//fzktr//f/dlptxsX/d/t//V0008645167000"]
+  { h with crossData := CrossOracleS17.cd_x64_kissat_lucky_polar }
 @[expose] def ext_kissat_lucky_polar : List (SigEntry × Nat) := []
 
-@[expose] def hint_kissat_lucky : x64Isa.Hints := _decH #[
-  "XS3626390D1A0A461A2A2A1B11121913D656092A0C0A0C090C090C0E1D3E1C0909171C070C0E260E0E0E0E",
-  "0E0E0E660C060C1A260C0C2A9C0C5A0A031DB0019001011480100011480100041481910101148191010264",
-  "8X9LX7MX1BX31X521360101748X9LX7MX1BX31X52XO3070004748X9LX7MX1BX31X52XO3070003G48X9LX7M",
-  "X1BX31X52XO3Y7OZ1VZ2QYJ9Z3TZ0UYHPYVX0YUS0Ga0002F48X9LX7MX1BX31X52XO3Y7OZ1VZ2QYJ9Z3TZ0U",
-  "YHPYVX00Fa0001B48X9LX7MX1BX31X52XO3Y7OZ1VZ2QYJ90Ba000Q02043YF435A34CP236C32372022C4142",
-  "262C5022B75237BA2362023A2023B202382023C2023D204392226822B9F22B62222A342B722B322B8222B8",
-  "322B97222D342C622C7833332931830A482332922812A01b46XWmWWWWxZczaiZYWXzmWiYeaymWXm+X//wrW",
-  "WWWYemWkXJ0YWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWefWWaYWa00XWWWgWWWWWXWWaXYWWWmemWXWXYXW",
-  "YWWWWWaaamWYnWY40XWWWWWWWWWamWYWWWWWWWWYWWWWWWWWWWWWWWW00ly///Z/////z/ttzx//+/k//y/zxz",
-  "/x////ltts//uz/xN000E14"]
+@[expose] def hint_kissat_lucky : x64Isa.Hints :=
+  let h := _decH #[
+  "XS3626390D1A0A461A2A2A1C1B121913D656092A010A01090109010E1D3E110901171E070E092609090909",
+  "090909660E060E1A260E0E2A6E015A0A031DB0019001011480100011480100041481910101148191010264",
+  "8X9LX7MX1CX3BX521360101748X9LX7MX1CX3BX52XO3070004748X9LX7MX1CX3BX52XO3070003G48X9LX7M",
+  "X1CX3BX52XO3Y7PZ1VZ2QYJ1YIUZ0SYHX4YVX0YUT0GYa0002F48X9LX7MX1CX3BX52XO3Y7PZ1VZ2QYJ1YIUZ",
+  "0SYHX4YVX00FYa0001B48X9LX7MX1CX3BX52XO3Y7PZ1VZ2QYJ10Ba000T02043YF435A34CP237C32362022C",
+  "4142272C502296223892239C522C74237C023BC023CC023AC023DC023EC043FC2C7822CFF22C7222CB342C",
+  "822C322CA222CA0A33B32331830A3693A2B32322812A0296322CE342C722D7833B32331830A482B3232281",
+  "2A01b46aYWWWWZiivaiZYWXzmWiYeaymWXm+X//wrWWWWYemWkXJ0eWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW",
+  "WWefWWaYWa00aWWXeWWWWXWWaXYWWWmemWXWXYXWYWWWWWaaamWYnWY40aWWWWWWWWamWYWWWWWWWWYWWWWWWW",
+  "WWWWWWWW00X/p//yl////z/ttzx//+/k//y/zxz/x////ltts//uz/xN000G1400"]
+  { h with crossData := CrossOracleS17.cd_x64_kissat_lucky }
 @[expose] def ext_kissat_lucky : List (SigEntry × Nat) :=
   [(("kissat_backtrack", [i64, i64], []), 216),
    (("kissat_search_propagate", [i64], [i64]), 1000),
    (("kissat_lucky_polar", [i64], [i64]), 120),
-   (("kissat_lucky_scan", [i64, .bool, .bool], [i64]), 1480)]
+   (("kissat_lucky_scan", [i64, .bool, .bool], [i64]), 1496),
+   (("kissat_deactivate_variable", [i64, i32, i32], []), 72)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_lucky_order, hint_kissat_lucky_scan,
     hint_kissat_lucky_polar, hint_kissat_lucky]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_search_propagate", [i64], [i64]), 1000),
-   (("kissat_analyze_core", [i64], [i64]), 1304),
-   (("kissat_decision_rate_update", [i64], []), 80),
+  [(("kissat_deactivate_variable", [i64, i32, i32], []), 72),
+   (("kissat_search_propagate", [i64], [i64]), 1000),
+   (("kissat_analyze", [i64], [i64]), 1304),
    (("kissat_backtrack", [i64, i64], []), 216)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Lucky
