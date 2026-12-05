@@ -499,8 +499,8 @@ private theorem sim_call {P : Prog} {a : AVM.State} {c : VM.State} {fn : FnInfo}
           mem := a.mem
           stk := ⟨a.pc + 1, a.frame, a.retCount, retBase⟩ :: a.stk
         } ∧
-      ∃ c', VM.execCall P c.pc c.hi c.mem c.stk c.retCount fnIdx argBase retBase
-          hfr.hi_lt_usize hfnIdx harg har = .next c' ∧
+      ∃ c', (VM.execCall P.fns c.pc c.hi c.mem ⟨c.stk, [], c.retCount, 0⟩ fnIdx argBase retBase
+          hfr.hi_lt_usize (fun _ hx => by cases hx) hfnIdx harg har).toStepOut = .next c' ∧
         StateRel P
           {
             pc := (P.fns[fnIdx.toNat]).entry.toNat
@@ -527,16 +527,12 @@ private theorem sim_call {P : Prog} {a : AVM.State} {c : VM.State} {fn : FnInfo}
       rw [hcallee_eq]; exact hcar
     refine ⟨hfnIdx, harg, har, ?_, ?_⟩
     · unfold Instr.sem AVM.dstep; simp [hlookup, hcallee_eq]
-    · unfold VM.execCall
+    · rw [VM.execCall_nil_toStepOut]
       refine ⟨_, rfl, ?_⟩
       obtain ⟨hclosed, hapc, hmem, href, har_eq, _, hstk⟩ := hrel
       have hpc_lt : c.pc.toNat < P.code.size := by omega
       have hpc1 := pc_add_one_toNat hpc_lt hcsz
       have hnext := closed_next_in_range (prog_closed_fn hclosed hfn) hlen hle hlt hget rfl
-      have hcallee' : P.fns.uget fnIdx.toUSize (by rw [VM.u32_toUSize_toNat]; exact hfnIdx) =
-          P.fns[fnIdx.toNat] := by
-        change P.fns[fnIdx.toUSize.toNat] = P.fns[fnIdx.toNat]
-        congr 1
       have hcopy := Frame.copySlice_rel (srcBase := argBase) (dstBase := 0)
         (count := (P.fns[fnIdx.toNat]).arity)
         hfr (FrameRel.initZero (P.fns[fnIdx.toNat]).numSlots)
@@ -553,13 +549,10 @@ private theorem sim_call {P : Prog} {a : AVM.State} {c : VM.State} {fn : FnInfo}
         (by rw [readSlice_length]; exact har)
       rw [← hinit_eq] at hcopy
       refine ⟨hclosed, ?_, hmem, href, ?_, ?_, ?_⟩
-      · dsimp only; rw [hcallee']; exact (VM.u32_toUSize_toNat _).symm
-      · dsimp only; rw [hcallee']
-      · refine ⟨P.fns[fnIdx.toNat], hcallee_eq ▸ hcallee_mem, ?_, ?_, ?_, ?_⟩
-        · dsimp only; simp only [hcallee'] at hcopy ⊢; exact hcopy
-        · dsimp only; omega
-        · dsimp only; rw [hcallee_eq]; omega
-        · rfl
+      · dsimp only; exact (VM.u32_toUSize_toNat _).symm
+      · rfl
+      · refine ⟨P.fns[fnIdx.toNat], hcallee_eq ▸ hcallee_mem, hcopy, by dsimp only; omega,
+          by dsimp only; rw [hcallee_eq]; omega, rfl⟩
       · refine ⟨by rw [hpc1, hapc], har_eq.symm, rfl, fn, hfn, hfr,
             Nat.le_trans hle (Nat.le_succ _), hnext, hr, ?_, hstk⟩
         · rw [hcallee_eq]; exact hcall_wf.2
@@ -576,7 +569,8 @@ private theorem sim_ret {P : Prog} {a : AVM.State} {c : VM.State} {fn : FnInfo}
         | saved :: _ => saved.hi.size < USize.size ∧
             Frame.SliceOk saved.hi saved.retBase c.retCount),
       match AVM.dstep P (Instr.ret resBase).sem a,
-            VM.execRet c.hi c.mem c.stk c.retCount resBase hfr.hi_lt_usize hres hstk with
+            (VM.execRet c.hi c.mem ⟨c.stk, [], c.retCount, 0⟩ resBase hfr.hi_lt_usize
+              (fun _ hx => by cases hx) hres hstk).toStepOut with
       | .done rs m', .done rs' mem' => rs' = rs ∧ MemRefines mem' m'
       | .next a', .next c' => StateRel P a' c'
       | _, _ => False := by
@@ -591,7 +585,8 @@ private theorem sim_ret {P : Prog} {a : AVM.State} {c : VM.State} {fn : FnInfo}
     | cons _ _ => rw [ha_stk, hc_stk] at hstkRel; cases hstkRel
     | nil =>
       refine ⟨hres, trivial, ?_⟩
-      unfold Instr.sem AVM.dstep VM.execRet
+      rw [VM.execRet_nil_toStepOut]
+      unfold Instr.sem AVM.dstep
       simp only [ha_stk]
       refine ⟨?_, href⟩
       rw [Frame.readSlice_eq hfr resBase c.retCount hres hfr.hi_lt_usize
@@ -605,7 +600,8 @@ private theorem sim_ret {P : Prog} {a : AVM.State} {c : VM.State} {fn : FnInfo}
       have hs_ok : cs.hi.size < USize.size ∧ Frame.SliceOk cs.hi cs.retBase c.retCount :=
         ⟨hfrC.hi_lt_usize, hfrC.sliceOk (by rw [← har, hsrb]; exact hrb_le)⟩
       refine ⟨hres, by simp [hs_ok], ?_⟩
-      unfold Instr.sem AVM.dstep VM.execRet
+      rw [VM.execRet_nil_toStepOut]
+      unfold Instr.sem AVM.dstep
       simp only [ha_stk]
       have hcopy := Frame.copySlice_rel (srcBase := resBase) (dstBase := cs.retBase)
         (count := c.retCount) hfr hfrC hres hs_ok.2 hfr.hi_lt_usize hs_ok.1
@@ -1200,7 +1196,8 @@ public theorem stepSafe_eq_dstep {P : Prog} {a : AVM.State} {c : VM.State}
     obtain ⟨hres, hstk, hmatch⟩ := sim_ret hwf hrel hfn hfr hr hins_wf
     refine ⟨⟨hpc, hmem, hhi, h_uget ▸ ⟨hres, hstk⟩⟩, ?_⟩
     have hstep : VM.stepSafe P c ⟨hpc, hmem, hhi, h_uget ▸ ⟨hres, hstk⟩⟩ =
-        VM.execRet c.hi c.mem c.stk c.retCount resBase hhi hres hstk := by
+        (VM.execRet c.hi c.mem ⟨c.stk, [], c.retCount, 0⟩ resBase hhi
+          (fun _ hx => by cases hx) hres hstk).toStepOut := by
       rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl
     rw [hstep, h_uget]; exact hmatch
   case trap =>
@@ -1316,14 +1313,14 @@ public theorem vm_refines {P : Prog} {n : Nat} {a : AVM.State} {c : VM.State}
 /-! ## 6. Concrete Entry Initialization Helper (for Tests & Entry Bridge) -/
 
 @[expose] public def writeArgListAux (hi : ByteArray) (numSlots i : UInt16)
-    (hhi : hi.size = numSlots.toNat * 8) (hsz : hi.size < USize.size) :
+    (hhi : numSlots.toNat * 8 ≤ hi.size) (hsz : hi.size < USize.size) :
     List UInt64 → ByteArray
   | [] => hi
   | v :: vs =>
     if hlt : i.toNat < numSlots.toNat then
-      have hslot : Frame.SlotOk hi i := by unfold Frame.SlotOk; rw [hhi]; omega
+      have hslot : Frame.SlotOk hi i := by unfold Frame.SlotOk; omega
       let hi' := Frame.set hi i v hslot hsz
-      have hhi' : hi'.size = numSlots.toNat * 8 := (Frame.set_size ..).trans hhi
+      have hhi' : numSlots.toNat * 8 ≤ hi'.size := by rw [Frame.set_size]; exact hhi
       have hsz' : hi'.size < USize.size := by rw [Frame.set_size]; exact hsz
       writeArgListAux hi' numSlots (i + 1) hhi' hsz' vs
     else
@@ -1333,7 +1330,7 @@ public theorem vm_refines {P : Prog} {n : Nat} {a : AVM.State} {c : VM.State}
 @[expose] public def initVMState (fn : FnInfo) (args : List UInt64) (mem : ByteArray) : VM.State :=
   let hi0 := Frame.initRegs fn.numSlots
   let hi' := writeArgListAux hi0 fn.numSlots 0
-    (Frame.initRegs_size fn.numSlots) (Frame.initRegs_lt_usize fn.numSlots) args
+    (Nat.le_of_eq (Frame.initRegs_size fn.numSlots).symm) (Frame.initRegs_lt_usize fn.numSlots) args
   ⟨fn.entry.toUSize, hi', mem, [], fn.retCount⟩
 
 private theorem writeArgListAux_rel (hi : ByteArray) (af : List UInt64)

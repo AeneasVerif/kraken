@@ -243,12 +243,15 @@ public theorem stateRel_next_store {P : Prog} {a : AVM.State} {c : VM.State} {fn
 public theorem stepSafe_at {P : Prog} {s : VM.State} {hs : VM.SafeStep P s}
     {ins : Instr} (h : P.code.uget s.pc hs.hpc = ins) :
     VM.stepSafe P s hs =
-      VM.stepSafeAux P s hs.hmem hs.hhi false (fun h => Bool.noConfusion h) ins
-        (h ▸ hs.hins) := by
+      (VM.stepSafeAux P P.fns rfl s.pc s.hi s.mem ⟨s.stk, [], s.retCount, 0⟩ hs.hmem hs.hhi
+        (fun _ hx => by cases hx) false (fun h => Bool.noConfusion h) ins
+        (h ▸ hs.hins)).toStepOut := by
   have helper : ∀ (x : Instr) (hx : VM.InstrSafe P s x) (hx_eq : x = ins),
-      VM.stepSafeAux P s hs.hmem hs.hhi false (fun h => Bool.noConfusion h) x hx =
-        VM.stepSafeAux P s hs.hmem hs.hhi false (fun h => Bool.noConfusion h) ins
-          (hx_eq ▸ hx) := by
+      (VM.stepSafeAux P P.fns rfl s.pc s.hi s.mem ⟨s.stk, [], s.retCount, 0⟩ hs.hmem hs.hhi
+        (fun _ hx => by cases hx) false (fun h => Bool.noConfusion h) x hx).toStepOut =
+        (VM.stepSafeAux P P.fns rfl s.pc s.hi s.mem ⟨s.stk, [], s.retCount, 0⟩ hs.hmem hs.hhi
+          (fun _ hx => by cases hx) false (fun h => Bool.noConfusion h) ins
+          (hx_eq ▸ hx)).toStepOut := by
     rintro _ _ rfl; rfl
   exact helper _ hs.hins h
 

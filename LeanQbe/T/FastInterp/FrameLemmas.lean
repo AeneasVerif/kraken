@@ -149,7 +149,8 @@ public theorem Frame.get_set_other (hi : ByteArray) (s1 s2 : Slot) (v : UInt64)
 /-- Agreement between an abstract `List UInt64` frame of `numSlots` and flat concrete `hi`. -/
 @[expose] public def FrameRel (numSlots : UInt16) (af : List UInt64) (hi : ByteArray) : Prop :=
   af.length = numSlots.toNat ∧
-  hi.size = numSlots.toNat * 8 ∧
+  numSlots.toNat * 8 ≤ hi.size ∧
+  hi.size < USize.size ∧
   ∀ (s : Slot), s.toNat < numSlots.toNat →
     ∀ (hs : Frame.SlotOk hi s) (hsz : hi.size < USize.size),
       Frame.get hi s hs hsz = AVM.frameGet af s
@@ -157,40 +158,38 @@ public theorem Frame.get_set_other (hi : ByteArray) (s1 s2 : Slot) (v : UInt64)
 public theorem FrameRel.slotOk {numSlots : UInt16} {af : List UInt64} {hi : ByteArray}
     (hrel : FrameRel numSlots af hi) {s : Slot} (hs : s.toNat < numSlots.toNat) :
     Frame.SlotOk hi s := by
+  have := hrel.2.1
   unfold Frame.SlotOk
-  rw [hrel.2.1]
   omega
 
 public theorem FrameRel.sliceOk {numSlots : UInt16} {af : List UInt64} {hi : ByteArray}
     (hrel : FrameRel numSlots af hi) {base count : UInt16}
     (hle : base.toNat + count.toNat ≤ numSlots.toNat) :
     Frame.SliceOk hi base count := by
+  have := hrel.2.1
   have hns : numSlots.toNat < 65536 := numSlots.toBitVec.isLt
   refine ⟨by omega, fun i hi_lt => ?_⟩
-  rw [hrel.2.1]
   omega
 
 public theorem FrameRel.hi_lt_usize {numSlots : UInt16} {af : List UInt64}
     {hi : ByteArray} (hrel : FrameRel numSlots af hi) :
-    hi.size < USize.size := by
-  rw [hrel.2.1]
-  have hns : numSlots.toNat < 65536 := numSlots.toBitVec.isLt
-  have h32 : 2 ^ 32 ≤ USize.size := USize.le_size
-  omega
+    hi.size < USize.size :=
+  hrel.2.2.1
 
 public theorem FrameRel.get {numSlots : UInt16} {af : List UInt64} {hi : ByteArray}
     (hrel : FrameRel numSlots af hi) {s : Slot} (hs : s.toNat < numSlots.toNat)
     (hslot : Frame.SlotOk hi s) (hsz : hi.size < USize.size) :
     Frame.get hi s hslot hsz = AVM.frameGet af s :=
-  hrel.2.2 s hs hslot hsz
+  hrel.2.2.2 s hs hslot hsz
 
 public theorem FrameRel.set {numSlots : UInt16} {af : List UInt64} {hi : ByteArray}
     (hrel : FrameRel numSlots af hi) {s : Slot} (hs : s.toNat < numSlots.toNat) (v : UInt64)
     (hslot : Frame.SlotOk hi s) (hsz : hi.size < USize.size) :
     FrameRel numSlots (AVM.frameSet af s v) (Frame.set hi s v hslot hsz) := by
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
   · unfold AVM.frameSet; rw [List.length_set, hrel.1]
   · rw [Frame.set_size]; exact hrel.2.1
+  · rw [Frame.set_size]; exact hrel.2.2.1
   · intro s2 hs2 hslot2 hsz2
     have hszEq : (Frame.set hi s v hslot hsz).size = hi.size := Frame.set_size ..
     have hslot2' : Frame.SlotOk hi s2 := by unfold Frame.SlotOk at hslot2 ⊢; rwa [← hszEq]
@@ -201,7 +200,7 @@ public theorem FrameRel.set {numSlots : UInt16} {af : List UInt64} {hi : ByteArr
       unfold AVM.frameGet AVM.frameSet
       simp [List.getD_eq_getElem?_getD, List.getElem?_set_self haf_lt]
     · rw [Frame.get_set_other hi s s2 v heq hslot hslot2' hsz]
-      rw [hrel.2.2 s2 hs2 hslot2' hsz]
+      rw [hrel.2.2.2 s2 hs2 hslot2' hsz]
       unfold AVM.frameGet AVM.frameSet
       have hne_nat : s.toNat ≠ s2.toNat := fun hn =>
         heq (UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hn))
@@ -209,7 +208,8 @@ public theorem FrameRel.set {numSlots : UInt16} {af : List UInt64} {hi : ByteArr
 
 public theorem FrameRel.initZero (numSlots : UInt16) :
     FrameRel numSlots (AVM.initFrame numSlots.toNat []) (Frame.initRegs numSlots) := by
-  refine ⟨?_, Frame.initRegs_size numSlots, ?_⟩
+  refine ⟨?_, Nat.le_of_eq (Frame.initRegs_size numSlots).symm,
+    Frame.initRegs_lt_usize numSlots, ?_⟩
   · unfold AVM.initFrame; simp
   · intro s hs hslot hsz
     unfold AVM.frameGet AVM.initFrame Frame.get Frame.slotGet
@@ -227,6 +227,20 @@ public theorem FrameRel.initZero (numSlots : UInt16) :
     have hmin : min 8 (numSlots.toNat * 8 - s.toNat * 8) = 8 := by omega
     rw [hmin]
     rfl
+
+public theorem FrameRel.of_bytePrefix {numSlots : UInt16} {af : List UInt64} {a b : ByteArray}
+    (hrel : FrameRel numSlots af a) (hp : Frame.BytePrefix a b) :
+    FrameRel numSlots af b := by
+  refine ⟨hrel.1, Nat.le_trans hrel.2.1 hp.1, hp.2.1, ?_⟩
+  intro s hs hsb hszb
+  have hsa : Frame.SlotOk a s := hrel.slotOk hs
+  have hsza : a.size < USize.size := hrel.hi_lt_usize
+  exact (hp.get_eq hsa hsb hsza hszb).trans (hrel.get hs hsa hsza)
+
+public theorem FrameRel.initZero_of_pool {pool : List ByteArray}
+    (hok : ∀ x ∈ pool, x.size < USize.size) (numSlots : UInt16) :
+    FrameRel numSlots (AVM.initFrame numSlots.toNat []) (Frame.allocFromPool pool numSlots).buf :=
+  (FrameRel.initZero numSlots).of_bytePrefix (Frame.allocFromPool_spec hok numSlots).1
 
 private theorem readSliceAux_eq {numSlots : UInt16} {af : List UInt64}
     {hi : ByteArray} (hrel : FrameRel numSlots af hi)
@@ -369,5 +383,35 @@ public theorem Frame.copySlice_rel {nsSrc nsDst : UInt16} {afSrc afDst : List UI
   unfold Frame.copySlice
   simpa using copySliceAux_rel srcBase dstBase count 0 count hsrcRel hdstRel hsrc hdst
     hsrcSz hdstSz (by simp) hleS hleD
+
+public theorem Frame.copyArgsFast_rel {nsSrc nsDst : UInt16} {afSrc afDst : List UInt64}
+    {srcHi : ByteArray} (srcBase : UInt16)
+    {dstHi : ByteArray} (dstBase count : UInt16)
+    (hsrcRel : FrameRel nsSrc afSrc srcHi)
+    (hdstRel : FrameRel nsDst afDst dstHi)
+    (hsrc : Frame.SliceOk srcHi srcBase count) (hdst : Frame.SliceOk dstHi dstBase count)
+    (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size)
+    (hleS : srcBase.toNat + count.toNat ≤ nsSrc.toNat)
+    (hleD : dstBase.toNat + count.toNat ≤ nsDst.toNat) :
+    FrameRel nsDst
+      (AVM.writeSlice afDst dstBase.toNat (AVM.readSlice afSrc srcBase.toNat count.toNat))
+      (Frame.copyArgsFast srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz) := by
+  rw [Frame.copyArgsFast_eq]
+  exact Frame.copySlice_rel srcBase dstBase count hsrcRel hdstRel hsrc hdst hsrcSz hdstSz hleS hleD
+
+public theorem Frame.copyRetFast_rel {nsSrc nsDst : UInt16} {afSrc afDst : List UInt64}
+    {srcHi : ByteArray} (srcBase : UInt16)
+    {dstHi : ByteArray} (dstBase count : UInt16)
+    (hsrcRel : FrameRel nsSrc afSrc srcHi)
+    (hdstRel : FrameRel nsDst afDst dstHi)
+    (hsrc : Frame.SliceOk srcHi srcBase count) (hdst : Frame.SliceOk dstHi dstBase count)
+    (hsrcSz : srcHi.size < USize.size) (hdstSz : dstHi.size < USize.size)
+    (hleS : srcBase.toNat + count.toNat ≤ nsSrc.toNat)
+    (hleD : dstBase.toNat + count.toNat ≤ nsDst.toNat) :
+    FrameRel nsDst
+      (AVM.writeSlice afDst dstBase.toNat (AVM.readSlice afSrc srcBase.toNat count.toNat))
+      (Frame.copyRetFast srcHi srcBase dstHi dstBase count hsrc hdst hsrcSz hdstSz) := by
+  rw [Frame.copyRetFast_eq]
+  exact Frame.copySlice_rel srcBase dstBase count hsrcRel hdstRel hsrc hdst hsrcSz hdstSz hleS hleD
 
 end LeanQbe.T.FastInterp
