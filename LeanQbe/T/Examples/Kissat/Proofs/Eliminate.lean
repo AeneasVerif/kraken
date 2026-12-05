@@ -7,13 +7,16 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.Clause
+public import LeanQbe.T.Examples.Kissat.Spec.Collect
 public import LeanQbe.T.Examples.Kissat.Spec.Definition
 public import LeanQbe.T.Examples.Kissat.Spec.Dense
 public import LeanQbe.T.Examples.Kissat.Spec.Extend
 public import LeanQbe.T.Examples.Kissat.Spec.Float64
 public import LeanQbe.T.Examples.Kissat.Spec.Forward
+public import LeanQbe.T.Examples.Kissat.Spec.Gates
 public import LeanQbe.T.Examples.Kissat.Spec.Internal
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate
 public import LeanQbe.T.Examples.Kissat.Src.Eliminate
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.Deps
@@ -25,10 +28,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_commit_resolvents
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_extend_need
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_bve_weaken_unit
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_eliminate_variable
-import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_eliminate_variable_score
-import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_heap_up
-import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_heap_down
-import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_heap_push
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_heap_pop
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_elim_collect_neighbors
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.kissat_eliminate_variables

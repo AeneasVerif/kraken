@@ -10,7 +10,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_unreason
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_watch_rank
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_sift_counts
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_sort_by_counts
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_tier_match
@@ -345,29 +344,6 @@ public theorem vivUnreasonArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTag
     rw [← viv_arrSet_congr_unowned (h := hdr) (h' := hdr') (vs := vs) (vs' := vs') hmpr.cfg hun]
     simpa only [sep_assoc] using hm'
   exact hQ hdr' vs' m' hmpr hlen' hna hle hz hft hun hbt hm''
-
-/-- `ArrSet`-indexed wrapper for `vivWatchRankSpec` over any `as ⊇ vivWatchRankArrs`. -/
-@[expose] public def vivWatchRankArrSetSpec (as : List ArrayFieldTag) :
-    Spec [i64, i32] [i64] :=
-  fun (hp, lit, ()) m Q _ =>
-    ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
-      h.max_vars.toNat < 2 * dimacsBound ∧
-      h.cur_vars.toNat ≤ h.max_vars.toNat ∧
-      lit.toNat < 2 * h.cur_vars.toNat ∧
-      ArrLensOk h vivWatchRankArrs vs ∧
-      (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ R) m ∧
-      ∀ r : BitVec 64, Q (r, ()) m
-
-public theorem vivWatchRankArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTag}
-    (hnd : as.Nodup) (hsub : vivWatchRankArrs ⊆ as)
-    (h : Γ.Has "kissat_vivify_watch_rank" vivWatchRankSpec) :
-    Γ.Has "kissat_vivify_watch_rank" (vivWatchRankArrSetSpec as) := by
-  rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨hdr, vs, R, h1, h2, h3, h4, hm, hQ⟩
-  rw [ArrSet.carve (h := hdr) (as := as) (vs := vs) vivWatchRankArrs hsub hnd
-    vivWatchRankArrs_nodup] at hm
-  exact h (hp, lit, ()) m Q X
-    ⟨hdr, vs, ArrSet hdr (as.filter (· ∉ vivWatchRankArrs)) vs ⋆ R,
-      h1, h2, h3, h4, by simpa only [sep_assoc] using hm, hQ⟩
 
 /-- `ArrSet`-indexed wrapper for `vivSortCountsSpec` over any `as ⊇ vivSiftCountsArrs`. -/
 @[expose] public def vivSortCountsArrSetSpec (as : List ArrayFieldTag) : Spec [i64, i32] [] :=

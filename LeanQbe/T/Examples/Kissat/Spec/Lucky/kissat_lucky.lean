@@ -32,6 +32,7 @@ framing `min_stk`, `walk_vals`, `sim_sig`, and `glue_used`. -/
       (LuckyMem hp h ext vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         LuckyPost F0 hp h h' ext' vs' r →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (LuckyMem hp h' ext' vs' ⋆ R) m' →
         Q (r, ()) m'
 

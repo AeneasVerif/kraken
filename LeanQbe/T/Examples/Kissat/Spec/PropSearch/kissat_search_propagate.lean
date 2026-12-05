@@ -21,7 +21,7 @@ open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
-/-- Small-footprint (`12`-array `propSearchArrs` + `M6HdrExt`) specification of
+/-- Small-footprint (`19`-array `propSearchArrs` + `M6HdrExt`) specification of
 `kissat_search_propagate(h)`. -/
 @[expose] public def searchPropagateSpec : Spec [i64] [i64] :=
   fun (hp, ()) m Q _ =>
@@ -33,7 +33,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
       (PropSearchM6Mem hp h ext vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64))
         (vs' : ArrVals) (m' : Mem 64),
-        SearchPropPost false 0xFFFFFFFF#64 F0 F_cur hp h h' ext ext' vs vs' r →
+        SearchPropPost true false 0xFFFFFFFF#64 F0 F_cur hp h h' ext ext' vs vs' r →
         (PropSearchM6Mem hp h' ext' vs' ⋆ R) m' →
         Q (r, ()) m'
 

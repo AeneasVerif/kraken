@@ -24,10 +24,11 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Forward
 open LeanQbe.T.Examples.Kissat.Spec.Definition
 
-/-- Small-footprint `ArrSet` (`31` arrays) specification of
-`kissat_eliminate_variables(h, res_lim)`: runs up to `2` rounds of dense forward subsumption +
-priority-heap BVE elimination, returning `1#64` or `20#64` (`F0.Unsat`) while preserving
-`CoreWitnessInv`, `LitMarksClear`, `TmkZeroArr`, `ArenaVarsNodup`, and arena ref monotonicity. -/
+/-- Small-footprint `ArrSet` (`32` arrays) specification of
+`kissat_eliminate_variables(h, res_lim)`: runs up to `2` rounds of dense forward subsumption,
+connected unit flushing, priority-heap BVE elimination, large-watch flushing, and dense arena
+collection, returning `1#64` or `20#64` (`F0.Unsat`) while preserving `CoreWitnessInv`,
+`LitMarksClear`, `TmkZeroArr`, `ArenaVarsNodup`, and `LastLearnedWf`. -/
 @[expose] def eliminateVariablesSpec : Spec [i64, i64] [i64] :=
   fun (hp, _res_lim, ()) m Q _ =>
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
@@ -36,6 +37,7 @@ priority-heap BVE elimination, returning `1#64` or `20#64` (`F0.Unsat`) while pr
       LitMarksClear h.max_vars.toNat vs.lit_mark ∧
       TmkZeroArr vs.tarjan_mark h.cur_vars.toNat ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
       h.cur_level = 0#64 ∧ h.dense_mode ≠ 0#64 ∧
       (Eq (h.At hp) ⋆ ArrSet h elimVarsArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
@@ -45,8 +47,7 @@ priority-heap BVE elimination, returning `1#64` or `20#64` (`F0.Unsat`) while pr
         LitMarksClear h'.max_vars.toNat vs'.lit_mark →
         TmkZeroArr vs'.tarjan_mark h'.cur_vars.toNat →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
-        (∀ cr ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
-          cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
+        LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
         (r = 1#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
         (Eq (h'.At hp) ⋆ ArrSet h' elimVarsArrs vs' ⋆ R) m' →

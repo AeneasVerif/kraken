@@ -432,20 +432,25 @@ public theorem AnalyzeCutInvW.toFailedLitPre {F0 : CNF Nat} {F_cur : List (List 
 
 public theorem learnConflictOkW_toCut_full {F_cur : List (List Nat)} {F0 : CNF Nat}
     {h : FullHdr} {vs : ArrVals}
-    (hc : ReduceSparseCoreInvW F0 F_cur h vs) (hcf : LearnConflictOkW F_cur h vs) :
+    (hc : ReduceSparseCoreInvW F0 F_cur h vs) (hpos : 0 < h.cur_level.toNat)
+    (hcf : LearnConflictOkW F_cur h vs) :
     LearnConflictOkCut F_cur h.trail_end.toNat h vs := by
   refine ⟨hcf, ?_⟩
   by_cases hct : h.confl_type = 1#64
   · rw [ite_eq_left hct]
     rcases hcf with ⟨_, h0lt, h1lt, hf0, hf1, _⟩ | ⟨h2, _⟩
-    · exact ⟨fun _ => (hc.vals_false_iff _ h0lt).mp hf0,
-             fun _ => (hc.vals_false_iff _ h1lt).mp hf1⟩
+    · exact ⟨fun hl0 => hc.vals_pos_on_trail _ (litNeg_lt_two_mul h0lt)
+               ((hc.vals_neg_iff _ h0lt).mp hf0) (by rw [nat_xor1_div2, hl0]; exact hpos),
+             fun hl1 => hc.vals_pos_on_trail _ (litNeg_lt_two_mul h1lt)
+               ((hc.vals_neg_iff _ h1lt).mp hf1) (by rw [nat_xor1_div2, hl1]; exact hpos)⟩
     · exact absurd hct (by rw [h2]; decide)
   · rw [ite_eq_right hct]
     rcases hcf with ⟨h1, _⟩ | ⟨_, href, hng, hfals⟩
     · exact absurd h1 hct
-    · intro l hl _
-      exact (hc.vals_false_iff l (hc.arena.lits_lt _ href hng l hl)).mp (hfals l hl)
+    · intro l hl hll
+      have hlt := hc.arena.lits_lt _ href hng l hl
+      exact hc.vals_pos_on_trail _ (litNeg_lt_two_mul hlt)
+        ((hc.vals_neg_iff l hlt).mp (hfals l hl)) (by rw [nat_xor1_div2, hll]; exact hpos)
 
 public theorem level0_unsat_of_conflict_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hc : ReduceSparseCoreInvW F0 F_cur h vs)
@@ -454,10 +459,11 @@ public theorem level0_unsat_of_conflict_ok {F0 : CNF Nat} {F_cur : List (List Na
   have hfalse : ∀ l < 2 * h.cur_vars.toNat, vs.values[l]?.getD 0#8 = 0xFF#8 →
       (cnfOfClauses F_cur).EntailsClause (cnfClause [l ^^^ 1]) := by
     intro l hl hfl
-    obtain ⟨i, hi_te, hi_eq⟩ := (hc.vals_false_iff l hl).mp hfl
-    have hlv := hc.lvl_le i hi_te
-    have hlv0 : (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by omega
-    simpa [hi_eq] using hc.level0_sound i hi_te hlv0
+    have ht := (hc.vals_neg_iff l hl).mp hfl
+    have hlt := litNeg_lt_two_mul hl
+    have hlv := hc.vals_lvl_le _ hlt ht
+    have hlv0 : (vs.level[(l ^^^ 1) / 2]?.getD 0#32).toNat = 0 := by omega
+    exact hc.vals_level0_sound _ hlt ht hlv0
   refine hc.ext_sound.2 (unsat_of_entails_nil ?_)
   rcases hcf with ⟨_, h0lt, h1lt, hf0, hf1, hent⟩ | ⟨_, href, hng, hfals⟩
   · refine entails_of_mem_or_false hent fun l hl => ?_
@@ -469,23 +475,19 @@ public theorem level0_unsat_of_conflict_ok {F0 : CNF Nat} {F_cur : List (List Na
     right
     simpa [litNeg] using hfalse l (hc.arena.lits_lt _ href hng l hl) (hfals l hl)
 
-public theorem failedLitOtfs_vals_zero_iff {F0 : CNF Nat} {F_cur : List (List Nat)}
+public theorem failedLitOtfs_vals_zero_not_trail {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hc : FailedLitOtfsCoreInvW F0 F_cur h vs) {l : Nat}
-    (hl : l < 2 * h.cur_vars.toNat) :
-    vs.values[l]?.getD 0#8 = 0#8 ↔
-      ∀ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat / 2 ≠ l / 2 := by
-  constructor
-  · intro hz i hi hvar
-    rcases (litVar_eq_iff _ l).mp hvar with h1 | h2
-    · have ht := (hc.vals_true_iff l hl).mpr ⟨i, hi, h1⟩; rw [hz] at ht; cases ht
-    · have hf := (hc.vals_false_iff l hl).mpr ⟨i, hi, h2⟩; rw [hz] at hf; cases hf
-  · intro hnone
-    rcases hc.vals_domain l hl with h0 | h1 | h2
-    · exact h0
-    · obtain ⟨i, hi, heq⟩ := (hc.vals_true_iff l hl).mp h1
-      exact absurd (by rw [heq]) (hnone i hi)
-    · obtain ⟨i, hi, heq⟩ := (hc.vals_false_iff l hl).mp h2
-      exact absurd (by rw [heq, nat_xor1_div2]) (hnone i hi)
+    (hz : vs.values[l]?.getD 0#8 = 0#8) :
+    ∀ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat / 2 ≠ l / 2 := by
+  intro i hi hvar
+  rcases (litVar_eq_iff _ l).mp hvar with h1 | h2
+  · have ht := hc.trail_vals_true i hi
+    rw [h1, hz] at ht; cases ht
+  · have ht := hc.trail_vals_true i hi
+    have hlt := hc.trail_lits_lt i hi
+    have hf := (hc.vals_neg_iff l (by omega)).mpr
+      (by change vs.values[litNeg l]?.getD 0#8 = 1#8; rw [← h2]; exact ht)
+    rw [hz] at hf; cases hf
 
 public theorem failedLitOtfs_trail_end_lt_of_unassigned {F0 : CNF Nat}
     {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
@@ -496,7 +498,7 @@ public theorem failedLitOtfs_trail_end_lt_of_unassigned {F0 : CNF Nat}
     (fun i j hi hj hvar => hc.trail_vars_nodup i j hi hj hvar)
     (fun i hi => by have := hc.trail_lits_lt i hi; omega)
     (by omega : l / 2 < h.cur_vars.toNat)
-    ((failedLitOtfs_vals_zero_iff hc hl).mp hun)
+    (failedLitOtfs_vals_zero_not_trail hc hun)
 
 public theorem fl_assign0_preserves_failedLitSparse {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hlen : FailedLitLengthsOk h vs)
@@ -533,7 +535,7 @@ public theorem fl_assign0_preserves_failedLitSparse {F0 : CNF Nat} {F_cur : List
   have hte_max : h.trail_end.toNat < h.max_vars.toNat := by omega
   have hte_lt32 : h.trail_end.toNat < 2 ^ 32 := by omega
   have hnot_var : ∀ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat / 2 ≠ v :=
-    (failedLitOtfs_vals_zero_iff hc.toFailedLitOtfsCoreInvW hlt).mp hun
+    failedLitOtfs_vals_zero_not_trail hc.toFailedLitOtfsCoreInvW hun
   have htrl_len : h.trail_end.toNat < vs.trail.length := by rw [hlen.trail_len]; exact hte_max
   have hval_len : lit.toNat < vs.values.length := by rw [hlen.values_len]; omega
   have hnval_len : (lit.toNat ^^^ 1) < (vs.values.set lit.toNat 1#8).length := by
@@ -596,7 +598,7 @@ public theorem fl_assign0_preserves_failedLitSparse {F0 : CNF Nat} {F_cur : List
     · have htr : (vs'.trail[i]?.getD 0#32).toNat / 2 = (vs.trail[i]?.getD 0#32).toNat / 2 := by
         simp [vs', List.getElem?_set_ne (Ne.symm he)]
       rw [htr]; simp only [vs', List.getElem?_set_ne (Ne.symm (hnot_var i (by omega)))]
-      have hle := hc.lvl_le i (by omega); omega
+      have hle := hc.vals_lvl_le _ (hc.trail_lits_lt i (by omega)) (hc.trail_vals_true i (by omega)); omega
   have hrsn_all_none : ∀ i < h'.trail_end.toNat,
       vs'.reason[(vs'.trail[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 := by
     intro i hi; change i < (h.trail_end + 1#64).toNat at hi; rw [hte1] at hi
@@ -608,13 +610,14 @@ public theorem fl_assign0_preserves_failedLitSparse {F0 : CNF Nat} {F_cur : List
     · have htr : (vs'.trail[i]?.getD 0#32).toNat / 2 = (vs.trail[i]?.getD 0#32).toNat / 2 := by
         simp [vs', List.getElem?_set_ne (Ne.symm he)]
       rw [htr]; simp only [vs', List.getElem?_set_ne (Ne.symm (hnot_var i (by omega)))]
-      have hle := hc.lvl_le i (by omega)
-      exact hc.level0_rsn_none i (by omega) (by omega)
+      have hvt := hc.trail_vals_true i (by omega)
+      have hle := hc.vals_lvl_le _ (hc.trail_lits_lt i (by omega)) hvt
+      exact hc.vals_level0_rsn_none _ (hc.trail_lits_lt i (by omega)) hvt (by omega)
   have har' : ArenaClausesInv F_cur h' vs'.arena :=
     ⟨hc.arena.len_ok, hc.arena.refs_wf, hc.arena.shrk_term, hc.arena.lits_lt, hc.arena.entails⟩
   refine ⟨hlen', ⟨⟨hc.ext_sound, hc.inconsistent_sound, hc.dense_zero, har',
     by change h.cur_level.toNat ≤ (h.trail_end + 1#64).toNat; omega,
-    htrl_lt, hnodup, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩⟩
+    htrl_lt, hnodup, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩⟩
   · intro l hl
     by_cases h1 : l = lit.toNat ^^^ 1
     · subst h1; right; right; simp [vs', List.getElem?_set_self hnval_len]
@@ -624,76 +627,90 @@ public theorem fl_assign0_preserves_failedLitSparse {F0 : CNF Nat} {F_cur : List
       · simp only [vs', List.getElem?_set_ne (Ne.symm h1), List.getElem?_set_ne (Ne.symm h2)]
         exact hc.vals_domain l hl
   · intro l hl
-    change vs'.values[l]?.getD 0#8 = 1#8 ↔ ∃ i < (h.trail_end + 1#64).toNat, _
-    rw [hte1]
+    change vs'.values[l]?.getD 0#8 = 0xFF#8 ↔ vs'.values[l ^^^ 1]?.getD 0#8 = 1#8
     by_cases h1 : l = lit.toNat ^^^ 1
     · subst h1
-      simp only [vs', List.getElem?_set_self hnval_len, Option.getD_some,
-        show (0xFF#8 : BitVec 8) = 1#8 ↔ False by decide, false_iff, not_exists, not_and]
-      intro i hi heq
-      by_cases hie : i = h.trail_end.toNat
-      · subst hie; simp only [List.getElem?_set_self htrl_len, Option.getD_some] at heq
-        exact hne_lit heq.symm
-      · simp only [List.getElem?_set_ne (Ne.symm hie)] at heq
-        exact hnot_var i (by omega) (by rw [heq, nat_xor1_div2])
+      rw [nat_xor1_xor1]
+      simp [vs', List.getElem?_set_self hnval_len, List.getElem?_set_ne hne_lit,
+        List.getElem?_set_self hval_len]
     · by_cases h2 : l = lit.toNat
       · subst h2
-        simp only [vs', List.getElem?_set_ne (Ne.symm h1), List.getElem?_set_self hval_len,
-          Option.getD_some, true_iff]
-        exact ⟨h.trail_end.toNat, by omega, by simp [List.getElem?_set_self htrl_len]⟩
-      · simp only [vs', List.getElem?_set_ne (Ne.symm h1), List.getElem?_set_ne (Ne.symm h2)]
-        rw [hc.vals_true_iff l hl]
-        constructor
-        · rintro ⟨i, hi, heq⟩
-          exact ⟨i, by omega, by simpa [List.getElem?_set_ne (by omega : h.trail_end.toNat ≠ i)]⟩
-        · rintro ⟨i, hi, heq⟩
-          by_cases hie : i = h.trail_end.toNat
-          · subst hie; simp only [List.getElem?_set_self htrl_len, Option.getD_some] at heq
-            exact absurd heq.symm h2
-          · simp only [List.getElem?_set_ne (Ne.symm hie)] at heq
-            exact ⟨i, by omega, heq⟩
-  · intro l hl
-    change vs'.values[l]?.getD 0#8 = 0xFF#8 ↔ ∃ i < (h.trail_end + 1#64).toNat, _
-    rw [hte1]
-    by_cases h1 : l = lit.toNat ^^^ 1
-    · subst h1
-      simp only [vs', List.getElem?_set_self hnval_len, Option.getD_some, true_iff]
-      exact ⟨h.trail_end.toNat, by omega, by
-        simp [List.getElem?_set_self htrl_len, nat_xor1_xor1]⟩
-    · by_cases h2 : l = lit.toNat
-      · subst h2
-        simp only [vs', List.getElem?_set_ne (Ne.symm h1), List.getElem?_set_self hval_len,
-          Option.getD_some, show (1#8 : BitVec 8) = 0xFF#8 ↔ False by decide,
-          false_iff, not_exists, not_and]
-        intro i hi heq
-        by_cases hie : i = h.trail_end.toNat
-        · subst hie; simp only [List.getElem?_set_self htrl_len, Option.getD_some] at heq
-          exact hne_lit heq.symm
-        · simp only [List.getElem?_set_ne (Ne.symm hie)] at heq
-          exact hnot_var i (by omega) (by rw [heq, nat_xor1_div2])
-      · simp only [vs', List.getElem?_set_ne (Ne.symm h1), List.getElem?_set_ne (Ne.symm h2)]
-        rw [hc.vals_false_iff l hl]
-        constructor
-        · rintro ⟨i, hi, heq⟩
-          exact ⟨i, by omega, by simpa [List.getElem?_set_ne (by omega : h.trail_end.toNat ≠ i)]⟩
-        · rintro ⟨i, hi, heq⟩
-          by_cases hie : i = h.trail_end.toNat
-          · subst hie; simp only [List.getElem?_set_self htrl_len, Option.getD_some] at heq
-            exact absurd (by rw [← nat_xor1_xor1 l, ← heq]) h1
-          · simp only [List.getElem?_set_ne (Ne.symm hie)] at heq
-            exact ⟨i, by omega, heq⟩
-  · intro i hi; rw [hlvl_all0 i hi]; exact Nat.zero_le _
-  · intro _ j _ hj _ ⟨hpos, _⟩; rw [hlvl_all0 j hj] at hpos; omega
-  · intro L h1 hle; change L ≤ h.cur_level.toNat at hle; omega
-  · intro i hi _
+        simp [vs', List.getElem?_set_ne (Ne.symm h1), List.getElem?_set_self hval_len,
+          List.getElem?_set_self hnval_len]
+      · have h3 : l ^^^ 1 ≠ lit.toNat ^^^ 1 := fun heq =>
+          h2 (by rw [← nat_xor1_xor1 l, heq, nat_xor1_xor1])
+        have h4 : l ^^^ 1 ≠ lit.toNat := fun heq =>
+          h1 (by rw [← nat_xor1_xor1 l, heq])
+        simp only [vs', List.getElem?_set_ne (Ne.symm h1), List.getElem?_set_ne (Ne.symm h2),
+          List.getElem?_set_ne (Ne.symm h3), List.getElem?_set_ne (Ne.symm h4)]
+        exact hc.vals_neg_iff l hl
+  · intro i hi
     change i < (h.trail_end + 1#64).toNat at hi; rw [hte1] at hi
     by_cases hie : i = h.trail_end.toNat
-    · subst hie; simpa [vs', List.getElem?_set_self htrl_len] using hent
-    · have htr : vs'.trail[i]? = vs.trail[i]? := by
+    · subst hie
+      simp [vs', List.getElem?_set_self htrl_len, List.getElem?_set_ne hne_lit,
+        List.getElem?_set_self hval_len]
+    · have htr : (vs'.trail[i]?.getD 0#32).toNat = (vs.trail[i]?.getD 0#32).toNat := by
         simp [vs', List.getElem?_set_ne (Ne.symm hie)]
+      have hnv : (vs.trail[i]?.getD 0#32).toNat / 2 ≠ v := hnot_var i (by omega)
+      have h1 : (vs.trail[i]?.getD 0#32).toNat ≠ lit.toNat ^^^ 1 := fun heq => by
+        have := congrArg (· / 2) heq; rw [nat_xor1_div2] at this; exact hnv this
+      have h2 : (vs.trail[i]?.getD 0#32).toNat ≠ lit.toNat := fun heq => by
+        have := congrArg (· / 2) heq; exact hnv this
+      change vs'.values[(vs'.trail[i]?.getD 0#32).toNat]?.getD 0#8 = 1#8
       rw [htr]
-      have hle := hc.lvl_le i (by omega)
-      exact hc.level0_sound i (by omega) (by omega)
+      simp only [vs', List.getElem?_set_ne (Ne.symm h1), List.getElem?_set_ne (Ne.symm h2)]
+      exact hc.trail_vals_true i (by omega)
+  · intro l hl hv1 hpos
+    by_cases h1 : l = lit.toNat ^^^ 1
+    · subst h1; simp [vs', List.getElem?_set_self hnval_len] at hv1
+    · by_cases h2 : l = lit.toNat
+      · subst h2
+        refine ⟨h.trail_end.toNat, ?_, by simp [vs', List.getElem?_set_self htrl_len]⟩
+        change h.trail_end.toNat < (h.trail_end + 1#64).toNat; omega
+      · have hlv_ne : l / 2 ≠ v := fun hd => by
+          rcases (litVar_eq_iff l lit.toNat).mp hd with h | h
+          · exact h2 h
+          · exact h1 h
+        have hv_old : vs.values[l]?.getD 0#8 = 1#8 := by
+          simpa [vs', List.getElem?_set_ne (Ne.symm h1), List.getElem?_set_ne (Ne.symm h2)] using hv1
+        have hpos_old : 0 < (vs.level[l / 2]?.getD 0#32).toNat := by
+          simpa [vs', List.getElem?_set_ne (Ne.symm hlv_ne)] using hpos
+        obtain ⟨i, hi, heq⟩ := hc.vals_pos_on_trail l hl hv_old hpos_old
+        refine ⟨i, ?_, by simpa [vs', List.getElem?_set_ne (by omega : h.trail_end.toNat ≠ i)]⟩
+        change i < (h.trail_end + 1#64).toNat; omega
+  · intro l hl hv1
+    by_cases h1 : l = lit.toNat ^^^ 1
+    · subst h1; simp [vs', List.getElem?_set_self hnval_len] at hv1
+    · by_cases h2 : l = lit.toNat
+      · subst h2
+        have hlv0 : (vs'.level[lit.toNat / 2]?.getD 0#32).toNat = 0 := by
+          simp [vs', v, List.getElem?_set_self hlvl_len]
+        rw [hlv0]; exact Nat.zero_le _
+      · have hlv_ne : l / 2 ≠ v := fun hd => by
+          rcases (litVar_eq_iff l lit.toNat).mp hd with h | h
+          · exact h2 h
+          · exact h1 h
+        have hv_old : vs.values[l]?.getD 0#8 = 1#8 := by
+          simpa [vs', List.getElem?_set_ne (Ne.symm h1), List.getElem?_set_ne (Ne.symm h2)] using hv1
+        have hle := hc.vals_lvl_le l hl hv_old
+        simpa [vs', List.getElem?_set_ne (Ne.symm hlv_ne)] using hle
+  · intro _ j _ hj _ ⟨hpos, _⟩; rw [hlvl_all0 j hj] at hpos; omega
+  · intro L h1 hle; change L ≤ h.cur_level.toNat at hle; omega
+  · intro l hl hv1 hlv0
+    by_cases h1 : l = lit.toNat ^^^ 1
+    · subst h1; simp [vs', List.getElem?_set_self hnval_len] at hv1
+    · by_cases h2 : l = lit.toNat
+      · subst h2; exact hent
+      · have hlv_ne : l / 2 ≠ v := fun hd => by
+          rcases (litVar_eq_iff l lit.toNat).mp hd with h | h
+          · exact h2 h
+          · exact h1 h
+        have hv_old : vs.values[l]?.getD 0#8 = 1#8 := by
+          simpa [vs', List.getElem?_set_ne (Ne.symm h1), List.getElem?_set_ne (Ne.symm h2)] using hv1
+        have hlv_old : (vs.level[l / 2]?.getD 0#32).toNat = 0 := by
+          simpa [vs', List.getElem?_set_ne (Ne.symm hlv_ne)] using hlv0
+        exact hc.vals_level0_sound l hl hv_old hlv_old
   · intro i hi
     change i < (h.trail_end + 1#64).toNat at hi; rw [hte1] at hi
     by_cases hie : i = h.trail_end.toNat
@@ -705,7 +722,21 @@ public theorem fl_assign0_preserves_failedLitSparse {F0 : CNF Nat} {F_cur : List
         simp [vs', List.getElem?_set_ne (Ne.symm hie)]
       rw [htr]; simp only [vs', List.getElem?_set_ne (Ne.symm (hnot_var i (by omega)))]
       exact hc.trail_pos_inv i (by omega)
-  · intro i hi _; exact hrsn_all_none i hi
+  · intro l hl hv1 hlv0
+    by_cases h1 : l = lit.toNat ^^^ 1
+    · subst h1; simp [vs', List.getElem?_set_self hnval_len] at hv1
+    · by_cases h2 : l = lit.toNat
+      · subst h2; simp [vs', v, List.getElem?_set_self hrsn_len]
+      · have hlv_ne : l / 2 ≠ v := fun hd => by
+          rcases (litVar_eq_iff l lit.toNat).mp hd with h | h
+          · exact h2 h
+          · exact h1 h
+        have hv_old : vs.values[l]?.getD 0#8 = 1#8 := by
+          simpa [vs', List.getElem?_set_ne (Ne.symm h1), List.getElem?_set_ne (Ne.symm h2)] using hv1
+        have hlv_old : (vs.level[l / 2]?.getD 0#32).toNat = 0 := by
+          simpa [vs', List.getElem?_set_ne (Ne.symm hlv_ne)] using hlv0
+        simpa [vs', List.getElem?_set_ne (Ne.symm hlv_ne)] using
+          hc.vals_level0_rsn_none l hl hv_old hlv_old
   · intro L hL
     have := hc.frame_trail_lt L hL
     change (vs.frame_trail[L]?.getD 0#32).toNat ≤ (h.trail_end + 1#64).toNat; omega
@@ -828,10 +859,11 @@ public theorem failedLitSparseCoreInvW_congr_hdr {F0 : CNF Nat} {F_cur : List (L
     ⟨⟨hcv.symm ▸ hc.ext_sound, hinc.symm ▸ hc.inconsistent_sound, hdm.symm ▸ hc.dense_zero,
       arenaClausesInv_congr_hdr hcv hal hc.arena, hcl.symm ▸ hte.symm ▸ hc.cur_level_le,
       hte.symm ▸ hcv.symm ▸ hc.trail_lits_lt, hte.symm ▸ hc.trail_vars_nodup,
-      hcv.symm ▸ hc.vals_domain, hcv.symm ▸ hte.symm ▸ hc.vals_true_iff,
-      hcv.symm ▸ hte.symm ▸ hc.vals_false_iff, hte.symm ▸ hcl.symm ▸ hc.lvl_le,
+      hcv.symm ▸ hc.vals_domain, hcv.symm ▸ hc.vals_neg_iff,
+      hte.symm ▸ hc.trail_vals_true, hcv.symm ▸ hte.symm ▸ hc.vals_pos_on_trail,
+      hcv.symm ▸ hcl.symm ▸ hc.vals_lvl_le,
       hte.symm ▸ hc.dec_earliest, hcl.symm ▸ hte.symm ▸ hc.levels_inhabited,
-      hte.symm ▸ hc.level0_sound, hte.symm ▸ hc.trail_pos_inv, hte.symm ▸ hc.level0_rsn_none,
+      hcv.symm ▸ hc.vals_level0_sound, hte.symm ▸ hc.trail_pos_inv, hcv.symm ▸ hc.vals_level0_rsn_none,
       hcl.symm ▸ hte.symm ▸ hc.frame_trail_lt, hcl.symm ▸ hc.frame_trail_mono,
       hcl.symm ▸ hc.frame_trail_before_lt,
       fun idx hi hlv hne => by
@@ -870,14 +902,14 @@ public theorem analyzeLengthsOk_congr_hdr {h h' : FullHdr} {vs : ArrVals}
         hmv.symm ▸ hl.frame_trail_len, hmv.symm ▸ hl.watch_vec_len, hac.symm ▸ hl.arena_len_arr,
         hwc.symm ▸ hl.watch_stk_len, hmv.symm ▸ hl.phases_len, hmv.symm ▸ hl.phases_target_len,
         hmv.symm ▸ hl.phases_best_len, hmv.symm ▸ hl.heap_len_arr, hmv.symm ▸ hl.pos_len,
-        hmv.symm ▸ hl.q_stamp_len, hmv.symm ▸ hl.wsort_len, hmv.symm ▸ hl.score_len,
+        hmv.symm ▸ hl.q_prev_len, hmv.symm ▸ hl.q_next_len, hmv.symm ▸ hl.q_stamp_len,
+        hmv.symm ▸ hl.wsort_len, hmv.symm ▸ hl.score_len, hl.glue_used_len,
         hl.last_learned_len, hdc.symm ▸ hl.delayed_len_arr, hsc.symm ▸ hl.scratch_buf_len⟩,
        hrc.symm ▸ hl.red_cap_lt, hec.symm ▸ hl.extend_cap_lt,
        hel.symm ▸ hec.symm ▸ hl.extend_len_le, hdmv.symm ▸ hmv.symm ▸ hl.mv_le_max,
        hbva.symm ▸ hmv.symm ▸ hdmv.symm ▸ hl.bva_cap_eq, hmv.symm ▸ hl.frame_dec_len,
-       hmv.symm ▸ hl.walk_best_len, hmv.symm ▸ hl.q_prev_len, hmv.symm ▸ hl.q_next_len,
-       hmv.symm ▸ hl.work_stk1_len, hmv.symm ▸ hl.work_stk2_len, hrc.symm ▸ hl.red_refs_len,
-       hec.symm ▸ hl.extend_stk_len⟩,
+       hmv.symm ▸ hl.walk_best_len, hmv.symm ▸ hl.work_stk1_len, hmv.symm ▸ hl.work_stk2_len,
+       hrc.symm ▸ hl.red_refs_len, hec.symm ▸ hl.extend_stk_len⟩,
       htl.symm ▸ hmv.symm ▸ hl.tmp_len_le, hmv.symm ▸ hl.lit_mark_len, hmv.symm ▸ hl.tmp_lits_len⟩,
      hmcl, hmv.symm ▸ hl.mark_len, hmv.symm ▸ hl.min_clr_len_arr, hmv.symm ▸ hl.repr_len,
      hmv.symm ▸ hl.shrink_stk_len⟩
@@ -901,10 +933,11 @@ public theorem learnOtfsCoreInvW_congr_hdr {F0 : CNF Nat} {F_cur : List (List Na
      sparseWatchesInv_congr_hdr hcv hal hwl hoom hc.watches,
      hcl.symm ▸ hte.symm ▸ hc.cur_level_le, hte.symm ▸ hcv.symm ▸ hc.trail_lits_lt,
      hte.symm ▸ hc.trail_vars_nodup, hcv.symm ▸ hc.vals_domain,
-     hcv.symm ▸ hte.symm ▸ hc.vals_true_iff, hcv.symm ▸ hte.symm ▸ hc.vals_false_iff,
-     hte.symm ▸ hcl.symm ▸ hc.lvl_le, hte.symm ▸ hc.dec_earliest,
-     hcl.symm ▸ hte.symm ▸ hc.levels_inhabited, hte.symm ▸ hc.level0_sound,
-     hte.symm ▸ hc.trail_pos_inv, hte.symm ▸ hc.level0_rsn_none,
+     hcv.symm ▸ hc.vals_neg_iff, hte.symm ▸ hc.trail_vals_true,
+     hcv.symm ▸ hte.symm ▸ hc.vals_pos_on_trail,
+     hcv.symm ▸ hcl.symm ▸ hc.vals_lvl_le, hte.symm ▸ hc.dec_earliest,
+     hcl.symm ▸ hte.symm ▸ hc.levels_inhabited, hcv.symm ▸ hc.vals_level0_sound,
+     hte.symm ▸ hc.trail_pos_inv, hcv.symm ▸ hc.vals_level0_rsn_none,
      hcl.symm ▸ hte.symm ▸ hc.frame_trail_lt, hcl.symm ▸ hc.frame_trail_mono,
      hcl.symm ▸ hc.frame_trail_before_lt,
      fun idx hi hlv hne => by
@@ -936,8 +969,10 @@ public theorem reduceSparseCoreInvW_congr_hdr {F0 : CNF Nat} {F_cur : List (List
   exact
     ⟨ho.ext_sound, ho.inconsistent_sound, ho.dense_zero, ho.arena, ho.arena_nodup, ho.watches,
      lastLearnedWf_congr_hdr hal hc.last_learned, ho.cur_level_le, ho.trail_lits_lt,
-     ho.trail_vars_nodup, ho.vals_domain, ho.vals_true_iff, ho.vals_false_iff, ho.lvl_le,
-     ho.dec_earliest, ho.levels_inhabited, ho.level0_sound, ho.trail_pos_inv, ho.level0_rsn_none,
+     ho.trail_vars_nodup, ho.vals_domain, ho.vals_neg_iff, ho.trail_vals_true,
+     ho.vals_pos_on_trail, ho.vals_lvl_le,
+     ho.dec_earliest, ho.levels_inhabited, ho.vals_level0_sound, ho.trail_pos_inv,
+     ho.vals_level0_rsn_none,
      ho.frame_trail_lt, ho.frame_trail_mono, ho.frame_trail_before_lt,
      fun idx hi hne => by rw [hte] at hi; rw [hcv, hrefs]; exact hc.reason_inv idx hi hne,
      fun idx hi hne hlg => hc.reason_lit_mem idx (hte ▸ hi) hne hlg⟩

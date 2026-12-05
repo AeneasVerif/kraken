@@ -10,7 +10,9 @@ public import LeanQbe.T.Examples.Kissat.Src.Dense
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_count_occurrences
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_enter_dense_mode_opts
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_enter_dense_mode_extended
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_enter_dense_mode_cong
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_enter_dense_mode
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_resume_sparse_nosort
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_resume_sparse_mode
@@ -18,12 +20,12 @@ import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_dense_propagate_literal
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_dense_propagate
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_dense_propagate_unit
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_dense_flush_units
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_watch_large_clauses
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.kissat_forward_mark_removed_clause
 
 /-!
 # Canonical Upward-Only Certificate Hub for `Dense` (`Proofs.Dense`)
 
-Assembles `SegCert deps Src.Dense.fns Spec.Dense.specs` from the `10` per-function FrameCalc
+Assembles `SegCert deps Src.Dense.fns Spec.Dense.specs` from the `12` per-function FrameCalc
 WP proofs under `LeanQbe.T.Examples.Kissat.Proofs.Dense.*` (`0` `Proof.*` imports, `0` `FullMem`).
 -/
 
@@ -37,17 +39,21 @@ open LeanQbe.T.Examples.Kissat.Src.Dense
 /-- Small-footprint upstream specification table covering all `extern` callees of `Src.Dense`. -/
 @[expose] public def deps : List SpecEntry :=
   Spec.Arena.specs ++
-    [ ⟨"kissat_backtrack", [i64, i64], [], backtrackSpec, true⟩
-    , ⟨"kissat_flush_trail", [i64], [i64], flushTrailSpec, true⟩
-    , ⟨"kissat_sparse_collect", [i64], [i64], sparseCollectSpec, true⟩
-    , ⟨"kissat_search_propagate", [i64], [i64], searchPropagateSpec, true⟩
-    , ⟨"kissat_flush_binary_watches", [i64], [], flushBinaryWatchesSpec, true⟩
+    [ ⟨"kissat_dec_clause_count", [i64, i32], [], Spec.Limits.decClauseCountSpec, true⟩
     , ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩
-    , ⟨"kissat_sort_binary_watches", [i64], [], sortBinaryWatchesSpec, true⟩
     , ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [], assignAtLevelSpec, true⟩
+    , ⟨"kissat_backtrack", [i64, i64], [], backtrackSpec, true⟩
     , ⟨"kissat_assign_unit", [i64, i32], [.bool], assignUnitSpec, true⟩
-    , ⟨"kissat_collect_lit_rank", [i64, i64, i32], [i64], litRankSpec, true⟩
-    , ⟨"kissat_push_watch_impl", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩ ]
+    , ⟨"kissat_search_propagate", [i64], [i64], searchPropagateSpec, true⟩
+    , ⟨"kissat_flush_trail", [i64], [i64], flushTrailSpec, true⟩
+    , ⟨"kissat_watch_large_clauses", [i64], [], Spec.Collect.watchLargeClausesSpec, true⟩
+    , ⟨"kissat_flush_large_connected", [i64], [], Spec.Collect.flushLargeConnectedSpec, true⟩
+    , ⟨"kissat_flush_large_watches_dedup", [i64], [],
+        Spec.Collect.flushLargeWatchesDedupSpec, true⟩
+    , ⟨"kissat_flush_elim_large_clauses", [i64], [],
+        Spec.Collect.flushElimLargeClausesSpec, true⟩
+    , ⟨"kissat_flush_binary_watches", [i64], [], flushBinaryWatchesSpec, true⟩
+    , ⟨"kissat_sparse_collect", [i64], [i64], sparseCollectSpec, true⟩ ]
 
 public theorem specs_sigs :
     Spec.Dense.specs.map SpecEntry.sig = Src.Dense.fns.map Fn.sig := rfl

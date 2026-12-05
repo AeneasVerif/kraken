@@ -33,9 +33,9 @@ open LeanQbe.T.Examples.Kissat.Spec
 /-- Well-formedness bounds on a `KittenLayout`. -/
 @[expose] def KittenLayout.Valid (L : KittenLayout) : Prop :=
   512 ≤ L.maxV ∧ L.maxV ≤ 8192 ∧
-  2560 ≤ L.acap ∧ L.acap < dimacsBound ∧
+  1536 ≤ L.acap ∧ L.acap < dimacsBound ∧
   L.maxV % 2 = 0 ∧
-  1280 + 2 * L.maxV + 32 + 38 * L.maxV + L.acap < dimacsBound
+  1280 + 2 * L.maxV + 32 + 40 * L.maxV + L.acap < dimacsBound
 
 /-- Pointer to the `K6` state header inside `scratch_buf`. -/
 @[expose] def KittenLayout.kPtr (L : KittenLayout) (pScr : BitVec 64) : BitVec 64 :=
@@ -77,6 +77,8 @@ open LeanQbe.T.Examples.Kissat.Spec
     (kittenInterleave ks.wnext ks.wblit) ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks.wtail ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena
 
 /-! ## 2. Pure State Transition Helpers (`add_ticks`, `watch_clause`, `assign`) -/
@@ -88,14 +90,19 @@ open LeanQbe.T.Examples.Kissat.Spec
 
 @[expose] def kittenWatchStep0 (ks : KittenState) (w l valOther : BitVec 32) : KittenState :=
   let wi := w.toNat; let li := l.toNat
+  let tl := ks.wtail[li]?.getD 0xFFFFFFFF#32
+  let whead' := if tl = 0xFFFFFFFF#32 then ks.whead.set li w else ks.whead
+  let wnext' := (if tl = 0xFFFFFFFF#32 then ks.wnext else ks.wnext.set tl.toNat w).set wi
+    0xFFFFFFFF#32
   { ks with
     wblit := ks.wblit.set wi valOther
-    wnext := ks.wnext.set wi (ks.whead[li]?.getD 0#32)
-    whead := ks.whead.set li w }
+    wnext := wnext'
+    whead := whead'
+    wtail := ks.wtail.set li w }
 
 @[expose] def kittenWatchStep (ks : KittenState) (cid l0 l1 : BitVec 32) : KittenState :=
   let w0 := cid <<< 1; let w1 := w0 ||| 1#32
-  let sz := (ks.clSz[cid.toNat]?.getD 0#32).toNat
+  let sz := ((ks.clSz[cid.toNat]?.getD 0#32) &&& 0x3FFF#32).toNat
   let bf := if sz = 2 then 0x80000000#32 else 0#32
   kittenWatchStep0 (kittenWatchStep0 ks w0 l0 (l1 ||| bf)) w1 l1 (l0 ||| bf)
 
@@ -126,7 +133,9 @@ open LeanQbe.T.Examples.Kissat.Spec
     ks'.vals[2 * v]? = ks.vals[2 * v]? ∧
     ks'.vals[2 * v + 1]? = ks.vals[2 * v + 1]? ∧
     ks'.whead[2 * v]? = ks.whead[2 * v]? ∧
-    ks'.whead[2 * v + 1]? = ks.whead[2 * v + 1]?
+    ks'.whead[2 * v + 1]? = ks.whead[2 * v + 1]? ∧
+    ks'.wtail[2 * v]? = ks.wtail[2 * v]? ∧
+    ks'.wtail[2 * v + 1]? = ks.wtail[2 * v + 1]?
 
 structure KittenBtPreserved (ks ks' : KittenState) : Prop where
   nv : ks'.nv = ks.nv
@@ -153,6 +162,8 @@ structure KittenBtPreserved (ks ks' : KittenState) : Prop where
   wblit : ks'.wblit = ks.wblit
   clOff : ks'.clOff = ks.clOff
   clSz : ks'.clSz = ks.clSz
+  wtail : ks'.wtail = ks.wtail
+  units : ks'.units = ks.units
   arena : ks'.arena = ks.arena
   flags2_eq : ∀ v < ks.nv.toNat,
     (ks'.flags[v]?.getD 0#32 &&& 2#32) = (ks.flags[v]?.getD 0#32 &&& 2#32)
@@ -162,10 +173,11 @@ structure KittenBtPreserved (ks ks' : KittenState) : Prop where
 
 structure KittenPropPreserved (ks ks' : KittenState) : Prop where
   nv : ks'.nv = ks.nv
-  nc : ks'.nc = ks.nc
+  nc_ge : ks.nc.toNat ≤ ks'.nc.toNat
   lvl : ks'.lvl = ks.lvl
   incons : ks'.incons = ks.incons
-  alen : ks'.alen = ks.alen
+  alen_ge : ks.alen.toNat ≤ ks'.alen.toNat
+  lvl_pos_unchanged : ks.lvl ≠ 0#32 → ks'.nc = ks.nc ∧ ks'.alen = ks.alen
   acap : ks'.acap = ks.acap
   nassump : ks'.nassump = ks.nassump
   status : ks'.status = ks.status
@@ -184,7 +196,7 @@ structure KittenAnaPreserved (ks ks' : KittenState) : Prop where
   trl_end : ks'.trl_end = ks.trl_end
   unass : ks'.unass = ks.unass
   incons : ks'.incons = ks.incons
-  alen : ks'.alen = ks.alen
+  alen_ge : ks.alen.toNat ≤ ks'.alen.toNat
   acap : ks'.acap = ks.acap
   nassump : ks'.nassump = ks.nassump
   status : ks'.status = ks.status
@@ -202,7 +214,9 @@ structure KittenAnaPreserved (ks ks' : KittenState) : Prop where
   wblit : ks'.wblit = ks.wblit
   clOff : ks'.clOff = ks.clOff
   clSz : ks'.clSz = ks.clSz
-  arena : ks'.arena = ks.arena
+  wtail : ks'.wtail = ks.wtail
+  units : ks'.units = ks.units
+  arena_prefix : ∀ i < ks.alen.toNat, ks'.arena[i]? = ks.arena[i]?
 
 @[expose] def kittenResolventLits (ks : KittenState) (idx : Nat) : List Nat :=
   let seenTop := ((List.range idx).filterMap fun j =>
@@ -223,15 +237,25 @@ structure KittenAnaInv (E : KittenSub) (P : (Nat → Bool) → Prop)
   nc_le : ks.nc.toNat ≤ E.maxCl
   alen_le : ks.alen.toNat ≤ E.acap
   nassump_le : ks.nassump.toNat ≤ E.effV
+  nunits_le : (ks.hdrTail[4]?.getD 0#32).toNat ≤ E.effV
   lvl_pos : 0 < ks.lvl.toNat
   idx_le : idx ≤ ks.trl_end.toNat
   cl_wf : ∀ cid < ks.nc.toNat,
-    2 ≤ kittenClauseSize ks cid ∧
     kittenClauseOff ks cid + kittenClauseSize ks cid ≤ ks.alen.toNat ∧
     (∀ l ∈ kittenClauseLits ks cid, l < 2 * ks.nv.toNat) ∧
-    kittenSemEntails P (kittenClauseLits ks cid)
+    kittenSemEntails P (kittenClauseLits ks cid) ∧
+    ((ks.clSz[cid]?.getD 0#32 &&& 0x8000#32) = 0#32) ∧
+    ((ks.clSz[cid]?.getD 0#32 &&& 0x4000#32) ≠ 0#32 →
+      let nant := (ks.clSz[cid]?.getD 0#32 >>> 16).toNat
+      nant ≤ kittenClauseOff ks cid ∧
+      ∀ j < nant, (ks.arena[kittenClauseOff ks cid - nant + j]?.getD 0#32).toNat < cid)
   cl_mono : ∀ c1 c2, c1 < c2 → c2 < ks.nc.toNat →
     kittenClauseOff ks c1 + kittenClauseSize ks c1 ≤ kittenClauseOff ks c2
+  units_ok : ∀ i < (ks.hdrTail[4]?.getD 0#32).toNat,
+    (ks.units[i]?.getD 0#32).toNat < ks.nc.toNat ∧
+    kittenClauseSize ks (ks.units[i]?.getD 0#32).toNat = 1
+  fail_cid_ok : ks.hdrTail[1]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 ∨
+    (ks.hdrTail[1]?.getD 0#32).toNat < ks.nc.toNat
   incons_ok : ks.incons ≠ 0#32 → ∀ β, ¬ P β
   assump_ok : ∀ i < ks.nassump.toNat, (ks.assump[i]?.getD 0#32).toNat < 2 * ks.nv.toNat
   watches : KittenWatchesOk ks
@@ -286,7 +310,8 @@ structure KittenInitFullPost (h : FullHdr) (nv : BitVec 32)
   gu_len : gu'.length = 64
   scr_len : scr'.length = h.scratch_cap.toNat
   prefix_eq : ∀ i < (kittenLayoutOfCap h.scratch_cap.toNat).k6Base, scr'[i]? = scr[i]?
-  gu_other : ∀ i < 64, i ≠ 33 → gu'[i]? = gu[i]?
+  gu_other : ∀ i < 64, i ≠ 5 → i ≠ 33 → gu'[i]? = gu[i]?
+  gu5_zero : gu'[5]? = some 0#32
   hw_eq_max : nv.toNat =
     (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').max_v.toNat →
     gu'[33]? = some 0#32
@@ -316,7 +341,7 @@ structure KittenAddClauseFullPost (P : (Nat → Bool) → Prop) (cap : BitVec 64
   gu_len : gu'.length = 64
   scr_len : scr'.length = cap.toNat
   prefix_eq : ∀ i < (kittenLayoutOfCap cap.toNat).k6Base, scr'[i]? = scr[i]?
-  gu_other : ∀ i < 64, i ≠ 33 → gu'[i]? = gu[i]?
+  gu_other : ∀ i < 64, i ≠ 5 → i ≠ 33 → gu'[i]? = gu[i]?
   hwmClean : KittenHwmClean (kittenLayoutOfCap cap.toNat) (gu'[33]?.getD 0#32)
     (kittenStateOfScratch (kittenLayoutOfCap cap.toNat) scr')
   inv : KittenInv (kittenLayoutOfCap cap.toNat) P

@@ -37,7 +37,7 @@ open LeanQbe.T
       kissatShrinkLowerLiteralSpec, true⟩
   , ⟨"kissat_shrink_block", [i64, i64, i64, i32, i64], [.bool],
       kissatShrinkBlockSpec, true⟩
-  , ⟨"kissat_shrink_and_minimize_impl", [i64], [],
+  , ⟨"kissat_shrink_and_minimize_impl", [i64], [i64],
       kissatShrinkAndMinimizeImplSpec, true⟩
   ]
 
@@ -69,7 +69,7 @@ theorem mem_kissat_shrink_block :
   .tail _ (.tail _ (.tail _ (.tail _ List.mem_cons_self)))
 
 theorem mem_kissat_shrink_and_minimize_impl :
-    ⟨"kissat_shrink_and_minimize_impl", [i64], [],
+    ⟨"kissat_shrink_and_minimize_impl", [i64], [i64],
       kissatShrinkAndMinimizeImplSpec, true⟩ ∈ specs :=
   .tail _ (.tail _ (.tail _ (.tail _ (.tail _ List.mem_cons_self))))
 

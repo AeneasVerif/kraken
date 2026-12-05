@@ -88,22 +88,22 @@ theorem M6ExtW2aRel.trans {e1 e2 e3 : List (BitVec 64)}
 @[expose] def otfsSubsumeArrs : List ArrayFieldTag :=
   [.arena]
 
-/-- Exact `5`-array transitive footprint of `kissat_binary_on_the_fly_strengthen`. -/
+/-- Exact `7`-array transitive footprint of `kissat_binary_on_the_fly_strengthen`. -/
 @[expose] def otfsBinArrs : List ArrayFieldTag :=
-  [.arena, .level, .watch_vec, .watch_stk, .wsort]
+  [.arena, .level, .flags, .watch_vec, .watch_stk, .wsort, .glue_used]
 
-/-- Exact `6`-array transitive footprint of `kissat_large_on_the_fly_strengthen`. -/
+/-- Exact `7`-array transitive footprint of `kissat_large_on_the_fly_strengthen`. -/
 @[expose] def otfsLargeArrs : List ArrayFieldTag :=
-  [.arena, .level, .flags, .watch_vec, .watch_stk, .wsort]
+  [.arena, .level, .flags, .watch_vec, .watch_stk, .wsort, .glue_used]
 
 /-- Exact `7`-array transitive footprint of `kissat_analyze_reason`. -/
 @[expose] def analyzeRsnArrs : List ArrayFieldTag :=
   [.arena, .level, .frame_trail, .min_clr, .mark, .tmp_lits, .work_stk1]
 
-/-- Exact `13`-array transitive footprint of `kissat_deduce_first_uip_clause`. -/
+/-- Exact `14`-array transitive footprint of `kissat_deduce_first_uip_clause`. -/
 @[expose] def deduceArrs : List ArrayFieldTag :=
   [.mark, .level, .reason, .trail, .tmp_lits, .work_stk1, .arena, .frame_trail,
-   .min_clr, .flags, .watch_vec, .watch_stk, .wsort]
+   .min_clr, .flags, .watch_vec, .watch_stk, .wsort, .glue_used]
 
 theorem anaLitArrs_nodup : anaLitArrs.Nodup := by decide
 theorem resetAnaArrs_nodup : resetAnaArrs.Nodup := by decide
@@ -196,11 +196,11 @@ structure OtfsBinHdrPres (h h' : FullHdr) : Prop extends DeduceHdrFrame h h' whe
   min_clr_len : h'.min_clr_len = h.min_clr_len
   ant_sz : h'.ant_sz = h.ant_sz
   res_sz : h'.res_sz = h.res_sz
-  num_irred : h'.num_irred = h.num_irred
-  num_redundant : h'.num_redundant = h.num_redundant
 
 /-- Additional header scalars untouched by `kissat_large_on_the_fly_strengthen`. -/
 structure OtfsLargeHdrPres (h h' : FullHdr) : Prop extends OtfsBinHdrPres h h' where
+  num_irred : h'.num_irred = h.num_irred
+  num_redundant : h'.num_redundant = h.num_redundant
   num_binary : h'.num_binary = h.num_binary
   arena_garbage : h'.arena_garbage = h.arena_garbage
   confl_ref : h'.confl_ref = h.confl_ref
@@ -277,13 +277,14 @@ structure OtfsBinOk (h : FullHdr) (vs : ArrVals) : Prop extends OtfsSubsumeOk h 
   wcap_lt : h.wcap.toNat < 2 * dimacsBound
   wlen_le : h.wlen.toNat ≤ h.wcap.toNat
   level_len : vs.level.length = h.max_vars.toNat
+  flags_len : vs.flags.length = h.max_vars.toNat
   watch_vec_len : vs.watch_vec.length = 4 * h.max_vars.toNat
   watch_stk_len : vs.watch_stk.length = h.wcap.toNat
   wsort_len : vs.wsort.length = 2 * h.max_vars.toNat
+  glue_used_len : vs.glue_used.length = 64
 
 /-- Capacity and array-length bounds for `kissat_large_on_the_fly_strengthen`. -/
-structure OtfsLargeOk (h : FullHdr) (vs : ArrVals) : Prop extends OtfsBinOk h vs where
-  flags_len : vs.flags.length = h.max_vars.toNat
+structure OtfsLargeOk (h : FullHdr) (vs : ArrVals) : Prop extends OtfsBinOk h vs
 
 /-- Capacity and array-length bounds for `kissat_analyze_reason`. -/
 structure AnalyzeRsnOk (h : FullHdr) (vs : ArrVals) : Prop where
@@ -327,6 +328,7 @@ structure DeduceLengthsOk (h : FullHdr) (vs : ArrVals) : Prop where
   watch_vec_len : vs.watch_vec.length = 4 * h.max_vars.toNat
   watch_stk_len : vs.watch_stk.length = h.wcap.toNat
   wsort_len : vs.wsort.length = 2 * h.max_vars.toNat
+  glue_used_len : vs.glue_used.length = 64
 
 theorem DeduceLengthsOk.toResetAna {h : FullHdr} {vs : ArrVals}
     (hl : DeduceLengthsOk h vs) : ResetAnaOk h vs :=
@@ -339,12 +341,12 @@ theorem DeduceLengthsOk.toOtfsSubsume {h : FullHdr} {vs : ArrVals}
 
 theorem DeduceLengthsOk.toOtfsBin {h : FullHdr} {vs : ArrVals}
     (hl : DeduceLengthsOk h vs) : OtfsBinOk h vs :=
-  ⟨hl.toOtfsSubsume, hl.wcap_lt, hl.wlen_le, hl.level_len, hl.watch_vec_len, hl.watch_stk_len,
-   hl.wsort_len⟩
+  ⟨hl.toOtfsSubsume, hl.wcap_lt, hl.wlen_le, hl.level_len, hl.flags_len, hl.watch_vec_len,
+   hl.watch_stk_len, hl.wsort_len, hl.glue_used_len⟩
 
 theorem DeduceLengthsOk.toOtfsLarge {h : FullHdr} {vs : ArrVals}
     (hl : DeduceLengthsOk h vs) : OtfsLargeOk h vs :=
-  ⟨hl.toOtfsBin, hl.flags_len⟩
+  ⟨hl.toOtfsBin⟩
 
 /-! ## 5. Cut-OTFS Witness & Conflict Invariants -/
 
@@ -366,14 +368,17 @@ structure DeduceOtfsCoreInvW (F0 : CNF Nat) (F_cur : List (List Nat))
   vals_domain : ∀ l < 2 * h.cur_vars.toNat,
     vs.values[l]?.getD 0#8 = 0#8 ∨ vs.values[l]?.getD 0#8 = 1#8 ∨
       vs.values[l]?.getD 0#8 = 0xFF#8
-  vals_true_iff : ∀ l < 2 * h.cur_vars.toNat,
-    vs.values[l]?.getD 0#8 = 1#8 ↔
-      ∃ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat = l
-  vals_false_iff : ∀ l < 2 * h.cur_vars.toNat,
-    vs.values[l]?.getD 0#8 = 0xFF#8 ↔
-      ∃ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat = l ^^^ 1
-  lvl_le : ∀ i < h.trail_end.toNat,
-    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat
+  vals_neg_iff : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 0xFF#8 ↔ vs.values[l ^^^ 1]?.getD 0#8 = 1#8
+  trail_vals_true : ∀ i < h.trail_end.toNat,
+    vs.values[(vs.trail[i]?.getD 0#32).toNat]?.getD 0#8 = 1#8
+  vals_pos_on_trail : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    0 < (vs.level[l / 2]?.getD 0#32).toNat →
+    ∃ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat = l
+  vals_lvl_le : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat
   dec_earliest : ∀ i j, i < h.trail_end.toNat → j < h.trail_end.toNat →
     (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat =
       (vs.level[(vs.trail[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat →
@@ -383,14 +388,16 @@ structure DeduceOtfsCoreInvW (F0 : CNF Nat) (F_cur : List (List Nat))
   levels_inhabited : ∀ L, 1 ≤ L → L ≤ h.cur_level.toNat →
     ∃ i < h.trail_end.toNat,
       (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = L
-  level0_sound : ∀ i < h.trail_end.toNat,
-    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 →
-    (cnfOfClauses F_cur).EntailsClause (cnfClause [(vs.trail[i]?.getD 0#32).toNat])
+  vals_level0_sound : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat = 0 →
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [l])
   trail_pos_inv : ∀ i < h.trail_end.toNat,
     (vs.trail_pos[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = i
-  level0_rsn_none : ∀ idx < h.trail_end.toNat,
-    (vs.level[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 →
-    vs.reason[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
+  vals_level0_rsn_none : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat = 0 →
+    vs.reason[l / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
   frame_trail_lt : ∀ L ≤ h.cur_level.toNat,
     (vs.frame_trail[L]?.getD 0#32).toNat ≤ h.trail_end.toNat
   frame_trail_mono : ∀ L1 L2, L1 ≤ L2 → L2 ≤ h.cur_level.toNat →
@@ -406,12 +413,15 @@ structure DeduceOtfsCoreInvW (F0 : CNF Nat) (F_cur : List (List Nat))
         let ot := (rsn &&& pwLitMask).toNat
         ot < 2 * h.cur_vars.toNat ∧
         (cnfOfClauses F_cur).EntailsClause (cnfClause [p, ot]) ∧
-        ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
-          (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
+        (((vs.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs.values[ot]?.getD 0#8 = 0xFF#8) ∨
+          ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
+            (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat)
       else
         rsn.toNat ∈ arenaClauseRefs h vs.arena ∧ arenaClauseGarb vs.arena rsn.toNat = false ∧
         ∀ q ∈ arenaClauseLits vs.arena rsn.toNat,
-          q = p ∨ ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
+          q = p ∨
+          ((vs.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs.values[q]?.getD 0#8 = 0xFF#8) ∨
+          ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
             (vs.level[q / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
   reason_lit_mem_below : ∀ idx < h.trail_end.toNat,
     let p := (vs.trail[idx]?.getD 0#32).toNat
@@ -432,12 +442,15 @@ structure DeduceCutCoreInvW (F0 : CNF Nat) (F_cur : List (List Nat)) (cut : Nat)
         let ot := (rsn &&& pwLitMask).toNat
         ot < 2 * h.cur_vars.toNat ∧
         (cnfOfClauses F_cur).EntailsClause (cnfClause [p, ot]) ∧
-        ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
-          (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
+        (((vs.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs.values[ot]?.getD 0#8 = 0xFF#8) ∨
+          ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
+            (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat)
       else
         rsn.toNat ∈ arenaClauseRefs h vs.arena ∧ arenaClauseGarb vs.arena rsn.toNat = false ∧
         ∀ q ∈ arenaClauseLits vs.arena rsn.toNat,
-          q = p ∨ ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
+          q = p ∨
+          ((vs.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs.values[q]?.getD 0#8 = 0xFF#8) ∨
+          ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
             (vs.level[q / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
   reason_lit_mem_cut : ∀ idx < cut,
     let p := (vs.trail[idx]?.getD 0#32).toNat

@@ -9,13 +9,15 @@ public import LeanQbe.T.Examples.Kissat.Spec.Probe.kissat_probe_delta_ticks
 public import LeanQbe.T.Examples.Kissat.Spec.Probe.kissat_probe
 public import LeanQbe.T.Examples.Kissat.Proofs.Probe.Basic
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode
+public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_cong
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_extended
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_resume_sparse_nosort
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_nlogpown
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_mul
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_to_u64
-public import LeanQbe.T.Examples.Kissat.Spec.Forward.kissat_forward_dense_roundtrip
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_scale_delta_probe
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_bump_delay
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_delaying
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_watermark
@@ -51,8 +53,8 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Float64
-open LeanQbe.T.Examples.Kissat.Spec.Forward
 open LeanQbe.T.Examples.Kissat.Spec.Limits
+open LeanQbe.T.Examples.Kissat.Spec.PropSearch
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
 open LeanQbe.T.Examples.Kissat.Spec.Transitive
 open LeanQbe.T.Examples.Kissat.Spec.Probe
@@ -123,7 +125,8 @@ core/frame fields across `M6HdrExt` classification updates. -/
       ProbeSparseInv F0 h vs ∧ (ProbeMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → h.CfgEq h' → ProbeHdrBounds h' → ArrLensOk h' probeArrs vs' →
-        h'.fuel.toNat ≤ h.fuel.toNat → (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+        h'.fuel.toNat ≤ h.fuel.toNat → (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
+        (r = 20#64 → F0.Unsat) →
         (if r20Inv then ProbeSparseInv F0 h' vs' else r = 1#64 → ProbeSparseInv F0 h' vs') →
         (ProbeMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
@@ -145,14 +148,6 @@ core/frame fields across `M6HdrExt` classification updates. -/
         (ProbeMem hp h' ext vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
 
-/-- Framed read-only contract for `kissat_has_factor_candidates(h)`. -/
-@[expose] public def hasFactorCandidatesSpecWith (F : ProbeExtraFrame) : Spec [i64] [.bool] :=
-  fun (hp, ()) m Q _ =>
-    ∃ (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
-      M6Geom hp ext ∧ ProbeHdrBounds h ∧ ArrLensOk h probeArrs vs ∧
-      (ProbeMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
-      ∀ r : Bool, Q (r, ()) m
-
 public abbrev classifySpec : Spec [i64] [] := classifySpecWith probeEmpFrame
 public abbrev congruenceSpec : Spec [i64, i64] [i64] :=
   probeDenseCallSpec [i64] true probeEmpFrame
@@ -162,8 +157,6 @@ public abbrev backboneSpec : Spec [i64, i64] [i64] :=
 public abbrev vivifySpec : Spec [i64] [i64] := probeSparseM6CallSpec [] probeEmpFrame
 public abbrev sweepSpec : Spec [i64, i64, i64] [i64] :=
   probeDenseCallSpec [i64, i64] true probeEmpFrame
-public abbrev hasFactorCandidatesSpec : Spec [i64] [.bool] :=
-  hasFactorCandidatesSpecWith probeEmpFrame
 public abbrev factorSpec : Spec [i64, i64] [i64] :=
   probeDenseCallSpec [i64] false probeEmpFrame
 
@@ -188,10 +181,8 @@ public theorem probeDenseCallSpec_xfree (args : List Ty) (r20Ok : Bool) (F : Pro
     fun r h' vs' m' hc' hb' hl' hdn' hcv' hfl' hr h20 hm' =>
       hQ r h' vs' m' hc' hb' hl' hdn' hcv' hfl' hr h20 hm'⟩
 
-public theorem hasFactorCandidatesSpecWith_xfree (F : ProbeExtraFrame) :
-    Spec.XFree (hasFactorCandidatesSpecWith F) := by xfree
-
-/-- Core + `last_learned`/`delayed` array-equality relation preserved by header/tier helpers. -/
+/-- Core + `last_learned`/`delayed`/`glue_used` array-equality relation preserved by header/tier
+helpers. -/
 @[expose] public def ProbeCoreArrsEq (vs vs' : ArrVals) : Prop :=
   vs'.values = vs.values ∧ vs'.lit_mark = vs.lit_mark ∧ vs'.mark = vs.mark ∧
     vs'.flags = vs.flags ∧ vs'.level = vs.level ∧ vs'.reason = vs.reason ∧
@@ -199,10 +190,11 @@ public theorem hasFactorCandidatesSpecWith_xfree (F : ProbeExtraFrame) :
     vs'.min_clr = vs.min_clr ∧ vs'.frame_trail = vs.frame_trail ∧
     vs'.frame_dec = vs.frame_dec ∧ vs'.watch_vec = vs.watch_vec ∧ vs'.repr = vs.repr ∧
     vs'.arena = vs.arena ∧ vs'.watch_stk = vs.watch_stk ∧
-    vs'.last_learned = vs.last_learned ∧ vs'.delayed = vs.delayed
+    vs'.last_learned = vs.last_learned ∧ vs'.delayed = vs.delayed ∧
+    vs'.glue_used = vs.glue_used
 
 public theorem ProbeCoreArrsEq.refl (vs : ArrVals) : ProbeCoreArrsEq vs vs := by
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Framed `get_watermark` spec for `kissat_probe_delta_ticks` (header + `ext` + `F` +
 `HRel`/`Rel`). -/
@@ -271,17 +263,17 @@ public theorem ProbeCoreArrsEq.refl (vs : ArrVals) : ProbeCoreArrsEq vs vs := by
             (ok = false → ProbeSparseInv F0 h' vs') →
             (ProbeMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' → Q (ok, ()) m'
 
-/-- Framed contract for `kissat_forward_dense_roundtrip` inside `kissat_probe`. -/
-@[expose] public def probeFwdRoundtripSpecWith (F : ProbeExtraFrame) : Spec [i64] [] :=
+/-- Framed contract for `kissat_flush_trail` inside `kissat_probe`. -/
+@[expose] public def probeFlushTrailSpecWith (F : ProbeExtraFrame) : Spec [i64] [i64] :=
   fun (hp, _) m Q _ =>
     ∃ F0 h ext vs R,
-      M6Geom hp ext ∧ ProbeHdrBounds h ∧ ArrLensOk h probeArrs vs ∧ ProbeDenseInv F0 h vs ∧
+      M6Geom hp ext ∧ ProbeHdrBounds h ∧ ArrLensOk h probeArrs vs ∧ ProbeSparseInv F0 h vs ∧
         (ProbeMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
-        ∀ h' vs' m',
-          h.CfgEq h' → ProbeHdrBounds h' → ArrLensOk h' probeArrs vs' →
-            ProbeDenseInv F0 h' vs' → h'.cur_vars = h.cur_vars →
-            h'.fuel = h.fuel → h'.probing = h.probing →
-            (ProbeMem hp h' ext vs' ⋆ F hp h' ⋆ R) m' → Q () m'
+        ∀ r h' ext' vs' m',
+          M6Geom hp ext' → h.CfgEq h' → ProbeHdrBounds h' → ArrLensOk h' probeArrs vs' →
+            h'.fuel.toNat ≤ h.fuel.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
+            (r = 20#64 → F0.Unsat) → (r ≠ 20#64 → ProbeSparseInv F0 h' vs') →
+            (ProbeMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m'
 
 /-- Framed contract for `kissat_resume_sparse_nosort` inside `kissat_probe`. -/
 @[expose] public def probeResumeSparseSpecWith (F : ProbeExtraFrame) : Spec [i64] [i64] :=
@@ -327,8 +319,8 @@ public theorem scaleDeltaProbeSpecWith_xfree (F : ProbeExtraFrame) :
 public theorem probeEnterDenseCallSpec_xfree (args : List Ty) (F : ProbeExtraFrame) :
     Spec.XFree (probeEnterDenseCallSpec args F) := by xfree
 
-public theorem probeFwdRoundtripSpecWith_xfree (F : ProbeExtraFrame) :
-    Spec.XFree (probeFwdRoundtripSpecWith F) := by xfree
+public theorem probeFlushTrailSpecWith_xfree (F : ProbeExtraFrame) :
+    Spec.XFree (probeFlushTrailSpecWith F) := by xfree
 
 public theorem probeResumeSparseSpecWith_xfree (F : ProbeExtraFrame) :
     Spec.XFree (probeResumeSparseSpecWith F) := by xfree
@@ -338,17 +330,19 @@ public theorem probeTransRedSpecWith_xfree (F : ProbeExtraFrame) :
 
 /-! ## 3. Framed Capability Bundle (`ProbeFramedDeps`) -/
 
-/-- All `23` external/callee capabilities required by `kissat_probe`. -/
+/-- All `24` external/callee capabilities required by `kissat_probe`. -/
 public structure ProbeFramedDeps (Γ : Env) (F : ProbeExtraFrame) : Prop where
   probeDt : Γ.Has "kissat_probe_delta_ticks" (probeHPresSpec [.bool] [i64] F)
   delaying : Γ.Has "kissat_delaying" (probeHPresSpec [i64] [.bool] F)
   reduceDelay : Γ.Has "kissat_reduce_delay" (probeHPresSpec [i64] [] F)
   bumpDelay : Γ.Has "kissat_bump_delay" (probeHPresSpec [i64] [] F)
+  extGet64 : Γ.Has "kissat_ext_get64" (probeHPresSpec [i64] [i64] F)
   getWm : Γ.Has "kissat_get_watermark" (probeWmCallSpec [] [i64] F)
   setWm : Γ.Has "kissat_set_watermark" (probeWmCallSpec [i64] [] F)
+  flushTrail : Γ.Has "kissat_flush_trail" (probeFlushTrailSpecWith F)
   enterDense : Γ.Has "kissat_enter_dense_mode" (probeEnterDenseCallSpec [] F)
+  enterDenseCong : Γ.Has "kissat_enter_dense_mode_cong" (probeEnterDenseCallSpec [] F)
   enterDenseEx : Γ.Has "kissat_enter_dense_mode_extended" (probeEnterDenseCallSpec [.bool] F)
-  fwdRoundtrip : Γ.Has "kissat_forward_dense_roundtrip" (probeFwdRoundtripSpecWith F)
   resumeSparse : Γ.Has "kissat_resume_sparse_nosort" (probeResumeSparseSpecWith F)
   transRed : Γ.Has "kissat_transitive_reduction" (probeTransRedSpecWith F)
   nlogpown : Γ.Has "kissat_nlogpown" kissatNlogpownSpec
@@ -361,7 +355,6 @@ public structure ProbeFramedDeps (Γ : Env) (F : ProbeExtraFrame) : Prop where
   backbone : Γ.Has "kissat_binary_clauses_backbone" (probeSparseM6CallSpec [i64] F)
   vivify : Γ.Has "kissat_vivify" (probeSparseM6CallSpec [] F)
   sweep : Γ.Has "kissat_sweep" (probeDenseCallSpec [i64, i64] true F)
-  hasFactorCands : Γ.Has "kissat_has_factor_candidates" (hasFactorCandidatesSpecWith F)
   factor : Γ.Has "kissat_factor" (probeDenseCallSpec [i64] false F)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Probe

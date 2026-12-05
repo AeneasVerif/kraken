@@ -20,33 +20,49 @@ open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
-/-- Small-footprint `ArrSet` (`2` arrays) specification of `kissat_vivify_collect(h, tier_mode)`:
-2-pass candidate collection into `red_refs[0 ..< bn)` setting `PH_VIV` when no prioritized
-clauses exist, preserving `ArenaClausesInv`, `ArenaVarsNodup`, `arenaClauseRefs`, and all
-non-`PH_VIV` clause header bits. -/
+/-- Small-footprint `ArrSet` (`23` arrays) specification of `kissat_vivify_collect(h, tier_mode)`:
+2-pass candidate collection into `red_refs[0 ..< bn)`, literal-occurrence counting into
+`tarjan_reach` on pass `1`, and level-0 `kissat_vivify_simplify` on matching clauses. -/
 @[expose] def vivCollectSpec : Spec [i64, i64] [i64] :=
   fun (hp, _tier_mode, ()) m Q _ =>
-    ∃ (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
-      h.max_vars.toNat < 2 * dimacsBound ∧
-      h.arena_cap.toNat < 2 * dimacsBound ∧
-      h.red_cap.toNat < 2 * dimacsBound ∧
-      h.cur_vars.toNat ≤ h.max_vars.toNat ∧
-      h.arena_len.toNat ≤ h.arena_cap.toNat ∧
+    ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
+      (R : Mem 64 → Prop),
+      DenseHdrBounds h ∧
+      VivCapBounds h ∧
       ArrLensOk h vivCollectArrs vs ∧
-      ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena ∧
+      CoreWitnessInv F0 F_cur h vs ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      h.dense_mode = 0#64 ∧
+      h.cur_level = 0#64 ∧
       (Eq (h.At hp) ⋆ ArrSet h vivCollectArrs vs ⋆ R) m ∧
-      ∀ (bn : BitVec 64) (ar' rr' : List (BitVec 32)) (m' : Mem 64),
+      ∀ (bn : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+        h.CfgEq h' →
+        DenseHdrBounds h' →
+        ArrLensOk h' vivCollectArrs vs' →
+        CoreWitnessInv F0 F_cur h' vs' →
+        ArenaVarsNodup h'.arena_len.toNat vs'.arena →
+        h'.cur_level = 0#64 →
+        h'.dense_mode = 0#64 →
+        h'.cur_vars = h.cur_vars →
+        h'.arena_len = h.arena_len →
+        h'.probing = h.probing →
+        h'.fuel = h.fuel →
+        h'.tmp_len = h.tmp_len →
+        h'.min_clr_len = h.min_clr_len →
+        h'.extend_len = h.extend_len →
         bn.toNat ≤ h.red_cap.toNat →
-        ar'.length = h.arena_cap.toNat →
-        rr'.length = h.red_cap.toNat →
-        ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar' →
-        ArenaVarsNodup h.arena_len.toNat ar' →
-        VivArenaVivPres h.arena_len.toNat vs.arena ar' →
-        (∀ k < bn.toNat, (rr'[k]?.getD 0#32).toNat ∈ arenaClauseRefs ar' h.arena_len.toNat) →
-        (Eq (h.At hp) ⋆ ArrSet h vivCollectArrs { vs with arena := ar', red_refs := rr' } ⋆ R) m' →
+        (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
+        (BinOnlyWatchesInv F_cur h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk →
+          BinOnlyWatchesInv F_cur h'.cur_vars.toNat h'.wlen.toNat vs'.watch_vec vs'.watch_stk) →
+        (h'.inconsistent ≠ 0#64 → F0.Unsat) →
+        (h'.inconsistent = 0#64 → h'.oom = 0#64 →
+          ∀ k < bn.toNat,
+            (vs'.red_refs[k]?.getD 0#32).toNat ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
+        (∀ a, a ∉ vivCollectArrs → vs' a = vs a) →
+        (Eq (h'.At hp) ⋆ ArrSet h' vivCollectArrs vs' ⋆ R) m' →
         Q (bn, ()) m'
 
 theorem vivCollectSpec_xfree : Spec.XFree vivCollectSpec := by xfree

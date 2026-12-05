@@ -22,7 +22,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
-/-- Small-footprint `ArrSet` (`18` arrays) specification of
+/-- Small-footprint `ArrSet` (`21` arrays) specification of
 `kissat_vivify_root_simplify(h, cref, sz)`: if `cref` contains a level-0 assigned literal,
 backtracks to level `0` and runs `kissat_vivify_simplify`; returns `0`, `1`, `2`, or `20`. -/
 @[expose] def vivL0SimpSpec : Spec [i64, i32, i32] [i64] :=

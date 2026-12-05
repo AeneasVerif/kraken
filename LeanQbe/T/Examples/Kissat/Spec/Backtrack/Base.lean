@@ -74,6 +74,50 @@ abbrev AssignMem (p : BitVec 64) (h : FullHdr) (vals ph : List (BitVec 8))
   let trl' := trl.set h.trail_end.toNat lit
   AssignMem p (assignHdrSet h lit fl alvl) vals' ph' fl' lvl' rsns' trl' tpos' ⋆ R
 
+/-- Additional array-length preconditions needed when `kissat_assign_at_level` deactivates a
+level-0 variable via `kissat_deactivate_variable`. -/
+structure AssignDeactOk (h : FullHdr) (qp qn qs hp ps : List (BitVec 32))
+    (sc : List (BitVec 64)) : Prop where
+  qp_len : h.cur_vars.toNat ≤ qp.length
+  qn_len : h.cur_vars.toNat ≤ qn.length
+  qs_len : h.cur_vars.toNat ≤ qs.length
+  hp_len : h.cur_vars.toNat ≤ hp.length
+  ps_len : h.cur_vars.toNat ≤ ps.length
+  sc_len : h.cur_vars.toNat ≤ sc.length
+
+/-- Additional `6`-array footprint (`q_prev, q_next, q_stamp, heap, pos, score`) touched on the
+`alvl = 0` deactivation branch of `kissat_assign_at_level`. -/
+abbrev AssignDeactExtraMem (h : FullHdr) (qp qn qs hp ps : List (BitVec 32))
+    (sc : List (BitVec 64)) : Mem 64 → Prop :=
+  array (t := i32) h.q_prev qp ⋆ array (t := i32) h.q_next qn ⋆
+    array (t := i32) h.q_stamp qs ⋆ array (t := i32) h.heap hp ⋆
+    array (t := i32) h.pos ps ⋆ array64 h.score sc
+
+/-- Pure `FullHdr` update on the `alvl = 0` branch of `kissat_assign_at_level`. -/
+@[expose] noncomputable def assignHdrLvl0Set (h : FullHdr)
+    (unass' qsi' qss' qf' ql' hl' : BitVec 64) : FullHdr :=
+  (((((((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed
+    (h.unflushed + 1#64)).set_q_search_idx qsi').set_q_search_stamp qss').set_q_first
+    qf').set_q_last ql').set_heap_len hl'
+
+/-- Post-state memory footprint on the active `alvl = 0` branch of `kissat_assign_at_level`. -/
+@[expose] def assignPostLvl0Mem (p : BitVec 64) (h : FullHdr) (vals ph : List (BitVec 8))
+    (lvl rsns trl tpos : List (BitVec 32)) (lit : BitVec 32)
+    (unass' qsi' qss' qf' ql' hl' : BitVec 64)
+    (fl' qp' qn' qs hp' ps' : List (BitVec 32)) (sc : List (BitVec 64))
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  let v := lit.toNat / 2
+  let vals' := (vals.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
+  let ph' :=
+    if h.probing = 0#64 then ph.set v (if (lit &&& 1#32) ≠ 0#32 then 0xFF#8 else 1#8) else ph
+  let lvl' := lvl.set v 0#32
+  let rsns' := rsns.set v 0xFFFFFFFF#32
+  let tpos' := tpos.set v (BitVec.ofNat 32 h.trail_end.toNat)
+  let trl' := trl.set h.trail_end.toNat lit
+  let h' := assignHdrLvl0Set h unass' qsi' qss' qf' ql' hl'
+  AssignMem p h' vals' ph' fl' lvl' rsns' trl' tpos' ⋆
+    AssignDeactExtraMem h' qp' qn' qs hp' ps' sc ⋆ R
+
 /-! ## 2. Target/Best Phase Saving Footprint & Post (`kissat_update_target_and_best_phases`) -/
 
 /-- Well-formedness preconditions for `kissat_update_target_and_best_phases`. -/
@@ -128,12 +172,17 @@ structure BacktrackTrailInv (h : FullHdr) (vals : List (BitVec 8))
   trail_vars_nodup : ((trl.take h.trail_end.toNat).map (fun l => l.toNat / 2)).Nodup
   vals_domain : ∀ l < 2 * h.cur_vars.toNat,
     vals[l]?.getD 0#8 = 0#8 ∨ vals[l]?.getD 0#8 = 1#8 ∨ vals[l]?.getD 0#8 = 0xFF#8
-  vals_true_iff : ∀ l < 2 * h.cur_vars.toNat,
-    vals[l]?.getD 0#8 = 1#8 ↔ ∃ i < h.trail_end.toNat, (trl[i]?.getD 0#32).toNat = l
-  vals_false_iff : ∀ l < 2 * h.cur_vars.toNat,
-    vals[l]?.getD 0#8 = 0xFF#8 ↔ ∃ i < h.trail_end.toNat, (trl[i]?.getD 0#32).toNat = l ^^^ 1
-  lvl_le : ∀ i < h.trail_end.toNat,
-    (lvl[(trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat
+  vals_neg_iff : ∀ l < 2 * h.cur_vars.toNat,
+    vals[l]?.getD 0#8 = 0xFF#8 ↔ vals[l ^^^ 1]?.getD 0#8 = 1#8
+  trail_vals_true : ∀ i < h.trail_end.toNat,
+    vals[(trl[i]?.getD 0#32).toNat]?.getD 0#8 = 1#8
+  vals_pos_on_trail : ∀ l < 2 * h.cur_vars.toNat,
+    vals[l]?.getD 0#8 = 1#8 →
+    0 < (lvl[l / 2]?.getD 0#32).toNat →
+    ∃ i < h.trail_end.toNat, (trl[i]?.getD 0#32).toNat = l
+  vals_lvl_le : ∀ l < 2 * h.cur_vars.toNat,
+    vals[l]?.getD 0#8 = 1#8 →
+    (lvl[l / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat
   trail_pos_inv : ∀ i < h.trail_end.toNat,
     (tpos[(trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = i
   frame_trail_lt : ∀ k ≤ h.cur_level.toNat, (ftrl[k]?.getD 0#32).toNat ≤ h.trail_end.toNat
@@ -142,6 +191,13 @@ structure BacktrackTrailInv (h : FullHdr) (vals : List (BitVec 8))
   frame_trail_before_lt : ∀ k, 1 ≤ k → k ≤ h.cur_level.toNat →
     ∀ i < (ftrl[k]?.getD 0#32).toNat,
     (lvl[(trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat < k
+
+theorem BacktrackTrailInv.lvl_le {h : FullHdr} {vals : List (BitVec 8)}
+    {lvl trl tpos ftrl : List (BitVec 32)}
+    (hb : BacktrackTrailInv h vals lvl trl tpos ftrl)
+    (i : Nat) (hi : i < h.trail_end.toNat) :
+    (lvl[(trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat :=
+  hb.vals_lvl_le _ (hb.trail_lits_lt i hi) (hb.trail_vals_true i hi)
 
 /-- Well-formedness preconditions for `kissat_backtrack_without_updating_phases`. -/
 structure BacktrackRawOk (h : FullHdr) (vals : List (BitVec 8))

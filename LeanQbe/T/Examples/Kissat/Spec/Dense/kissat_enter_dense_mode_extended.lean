@@ -45,6 +45,9 @@ open LeanQbe.T.Examples.Kissat.Spec
         (ok = true → h'.dense_mode ≠ 0#64) →
         (ok = false → h'.dense_mode = 0#64) →
         (ok = false → DenseWatchLargeOk h' vs') →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
+        ((∀ l < 2 * h.max_vars.toNat, vs.lit_mark[l]?.getD 0#8 = 0#8) →
+          ∀ l < 2 * h'.max_vars.toNat, vs'.lit_mark[l]?.getD 0#8 = 0#8) →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' enterDenseArrs vs' ⋆ R) m' →
         Q (ok, ()) m'
 

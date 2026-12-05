@@ -83,6 +83,7 @@ structure ProbeSparseInvW (F0 : CNF Nat) (F_cur : List (List Nat))
   arena_nodup : ArenaVarsNodup h.arena_len.toNat vs.arena
   last_learned : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned
   dense_zero : h.dense_mode = 0#64
+  swp_sched_len_le : (vs.glue_used[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1
 
 /-- Existentially witnessed sparse-mode probing invariant (`ProbeSparseInv`). -/
 @[expose] def ProbeSparseInv (F0 : CNF Nat) (h : FullHdr) (vs : ArrVals) : Prop :=
@@ -90,10 +91,11 @@ structure ProbeSparseInvW (F0 : CNF Nat) (F_cur : List (List Nat))
 
 /-! ## 3. Small-Footprint Spatial Layout (`ProbeMem`) -/
 
-/-- Exact M6 + `ArrSet` (`probeArrs`, `39` arrays) separation footprint for `kissat_probe`:
-`FullHdr` at `hp`, `M6HdrExt` `288`-word prefix at `hp - 2304#64`, and the `39` probing arrays. -/
+/-- Exact M6 + `ArrSet` (`probeArrs`, `39` arrays) + `swpSchedRegion` separation footprint for
+`kissat_probe`: `FullHdr` at `hp`, `M6HdrExt` `288`-word prefix at `hp - 2304#64`, the `39` probing
+arrays, and `[h.arena - swpSchedBytes h .. h.arena)`. -/
 @[expose] def ProbeMem (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
     (vs : ArrVals) : Mem 64 → Prop :=
-  Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h probeArrs vs
+  Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h probeArrs vs ⋆ swpSchedRegion h
 
 end LeanQbe.T.Examples.Kissat.Spec.Probe

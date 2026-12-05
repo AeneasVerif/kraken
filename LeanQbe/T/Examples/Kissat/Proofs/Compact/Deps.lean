@@ -37,12 +37,14 @@ open LeanQbe.T.Examples.Kissat.Spec.Compact
 
 /-! ## 2. `CompactVars` `ArrSet` Splitting & `FullHdr` Framing Helpers -/
 
-public theorem arrLensOk_of_compactVarsUpdHdr {h : FullHdr} {ncv tgt_asg bst_asg : BitVec 64}
+public theorem arrLensOk_of_compactVarsUpdHdr {h : FullHdr}
+    {ncv tgt_asg bst_asg n_unass qsi' : BitVec 64}
     {vs' : ArrVals} (hncv : ncv.toNat ≤ h.max_vars.toNat)
     (hl : ArrLensOk h compactVarsArrs vs') :
-    ArrLensOk (compactVarsUpdHdr h ncv tgt_asg bst_asg) compactVarsArrs vs' := by
+    ArrLensOk (compactVarsUpdHdr h ncv tgt_asg bst_asg n_unass qsi') compactVarsArrs vs' := by
   intro a ha
-  have hcmp := compactVarsUpdHdr_compat (tgt_asg := tgt_asg) (bst_asg := bst_asg) hncv
+  have hcmp := compactVarsUpdHdr_compat (tgt_asg := tgt_asg) (bst_asg := bst_asg)
+    (n_unass := n_unass) (qsi' := qsi') hncv
   rw [hcmp.expectedArrLen_eq a]
   exact hl a ha
 
@@ -50,6 +52,7 @@ public theorem compactVars_arrSet_eq {h : FullHdr} {vs : ArrVals} :
     ArrSet h compactVarsArrs vs =
       (array (t := i8) h.values vs.values ⋆ array (t := i32) h.flags vs.flags ⋆
        array (t := i32) h.level vs.level ⋆ array (t := i32) h.reason vs.reason ⋆
+       array (t := i32) h.trail vs.trail ⋆ array (t := i32) h.trail_pos vs.trail_pos ⋆
        array (t := i32) h.frame_trail vs.frame_trail ⋆
        array (t := i32) h.frame_dec vs.frame_dec ⋆ array (t := i8) h.phases vs.phases ⋆
        array (t := i8) h.phases_target vs.phases_target ⋆
@@ -57,43 +60,47 @@ public theorem compactVars_arrSet_eq {h : FullHdr} {vs : ArrVals} :
        array (t := i8) h.walk_best vs.walk_best ⋆ array64 h.score vs.score ⋆
        array (t := i32) h.q_stamp vs.q_stamp ⋆ array (t := i32) h.q_prev vs.q_prev ⋆
        array (t := i32) h.q_next vs.q_next ⋆ array (t := i32) h.pos vs.pos ⋆
-       array (t := i32) h.work_stk2 vs.work_stk2) := by
+       array (t := i32) h.work_stk1 vs.work_stk1 ⋆
+       array (t := i32) h.work_stk2 vs.work_stk2 ⋆
+       array (t := i32) h.glue_used vs.glue_used) := by
   simp only [compactVarsArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
 
-public theorem compactVarsUpdHdr_eq_shrink {h : FullHdr} {ncv tgt_asg bst_asg : BitVec 64}
+public theorem compactVarsUpdHdr_eq_shrink {h : FullHdr}
+    {ncv tgt_asg bst_asg n_unass qsi' : BitVec 64}
     (hlt : ncv.toNat < h.d.mv.toNat) :
-    compactVarsUpdHdr h ncv tgt_asg bst_asg =
+    compactVarsUpdHdr h ncv tgt_asg bst_asg n_unass qsi' =
       { h with
         d := { h.d with mv := ncv }
         bva_cap := h.max_vars - ncv
-        trail_end := 0#64
-        propagated := 0#64
-        cur_level := 0#64
+        trail_end := if h.cur_level = 0#64 then 0#64 else h.trail_end
+        propagated := if h.cur_level = 0#64 then 0#64 else h.propagated
         unflushed := 0#64
         confl_ref := 0xFFFFFFFF#64
         confl_type := 0#64
+        q_search_idx := qsi'
         target_assigned := tgt_asg
         best_assigned := bst_asg
         cur_vars := ncv
-        unassigned := ncv } := by
+        unassigned := n_unass } := by
   unfold compactVarsUpdHdr
   dsimp only
   rw [ite_eq_left hlt]
 
-public theorem compactVarsUpdHdr_eq_keep {h : FullHdr} {ncv tgt_asg bst_asg : BitVec 64}
+public theorem compactVarsUpdHdr_eq_keep {h : FullHdr}
+    {ncv tgt_asg bst_asg n_unass qsi' : BitVec 64}
     (hge : ¬ ncv.toNat < h.d.mv.toNat) :
-    compactVarsUpdHdr h ncv tgt_asg bst_asg =
+    compactVarsUpdHdr h ncv tgt_asg bst_asg n_unass qsi' =
       { h with
-        trail_end := 0#64
-        propagated := 0#64
-        cur_level := 0#64
+        trail_end := if h.cur_level = 0#64 then 0#64 else h.trail_end
+        propagated := if h.cur_level = 0#64 then 0#64 else h.propagated
         unflushed := 0#64
         confl_ref := 0xFFFFFFFF#64
         confl_type := 0#64
+        q_search_idx := qsi'
         target_assigned := tgt_asg
         best_assigned := bst_asg
         cur_vars := ncv
-        unassigned := ncv } := by
+        unassigned := n_unass } := by
   unfold compactVarsUpdHdr
   dsimp only
   rw [ite_eq_right hge]

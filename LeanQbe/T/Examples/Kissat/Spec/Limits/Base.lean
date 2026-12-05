@@ -116,4 +116,13 @@ open LeanQbe.T.Examples.Kissat.Spec
   let dticks := if initial then (h.cur_vars + h.num_irred + h.num_binary) * 12#64 else raw
   if 10000000#64 < dticks then dticks else 10000000#64
 
+/-- Exact `FullHdr` update performed by `kissat_dec_clause_count(h, hdr)`. -/
+@[expose] noncomputable def decClauseCountHdr (h : FullHdr) (hdr : BitVec 32) : FullHdr :=
+  if (hdr &&& 0x00080000#32) ≠ 0#32 then
+    h
+  else if (hdr &&& 0x00400000#32) ≠ 0#32 then
+    if 0#64 < h.num_redundant then h.set_num_redundant (h.num_redundant - 1#64) else h
+  else
+    if 0#64 < h.num_irred then h.set_num_irred (h.num_irred - 1#64) else h
+
 end LeanQbe.T.Examples.Kissat.Spec.Limits

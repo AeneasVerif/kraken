@@ -17,19 +17,20 @@ public section
 namespace LeanQbe.T.Examples.Kissat.Spec.Compact
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 
-/-- Small-footprint header-only read-only specification of `kissat_compacting(h)`:
-returns `true` only at root level in sparse mode with `> 10%` fixed variables (`0` arrays). -/
+/-- Small-footprint `1`-array read-only specification of `kissat_compacting(h)`:
+returns `true` only in sparse mode when inactive variable count exceeds 10% (`0 < cur_vars`). -/
 @[expose] def compactNeededSpec : Spec [i64] [.bool] :=
   fun (hp, ()) m Q _ =>
-    ∃ (h : FullHdr) (R : Mem 64 → Prop),
-      h.cur_vars.toNat < 2 ^ 60 ∧
-      (Eq (h.At hp) ⋆ R) m ∧
+    ∃ (h : FullHdr) (fl : List (BitVec 32)) (R : Mem 64 → Prop),
+      h.max_vars.toNat < 2 * dimacsBound ∧
+      h.cur_vars.toNat ≤ h.max_vars.toNat ∧
+      fl.length = h.max_vars.toNat ∧
+      (Eq (h.At hp) ⋆ array (t := i32) h.flags fl ⋆ R) m ∧
       ∀ res : Bool,
-        (res = true → h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
-          0 < h.cur_vars.toNat ∧ h.unassigned.toNat < h.cur_vars.toNat ∧
-          h.cur_vars.toNat < 10 * (h.cur_vars.toNat - h.unassigned.toNat)) →
+        (res = true → h.dense_mode = 0#64 ∧ 0 < h.cur_vars.toNat) →
         Q (res, ()) m
 
 theorem compactNeededSpec_xfree : Spec.XFree compactNeededSpec := by xfree

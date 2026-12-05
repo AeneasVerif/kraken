@@ -100,7 +100,7 @@ public theorem fidK6MaxV_ge_256 {cap : Nat} (h : 16384 ≤ cap) :
   · simp only [Nat.max_def, Nat.min_def]; split <;> split <;> omega
 
 public theorem fidK6MaxV_fit {cap : Nat} (h : 16384 ≤ cap) :
-    4224 + 45 * fidK6MaxV cap ≤ cap := by
+    4224 + 47 * fidK6MaxV cap ≤ cap := by
   unfold fidK6MaxV
   have hnot : ¬ cap < 16384 := by omega
   simp only [hnot, ↓reduceIte]
@@ -117,7 +117,7 @@ public theorem fidK6BufOk_mv_hi {scr : List (BitVec 32)} (h : FidK6BufOk scr) :
   h.2.1
 
 public theorem fidK6BufOk_fit {scr : List (BitVec 32)} (h : FidK6BufOk scr) :
-    4224 + 45 * (scr[fkhMaxV]?.getD 0#32).toNat + (scr[fkhAcap]?.getD 0#32).toNat ≤ scr.length :=
+    4224 + 47 * (scr[fkhMaxV]?.getD 0#32).toNat + (scr[fkhAcap]?.getD 0#32).toNat ≤ scr.length :=
   h.2.2.1
 
 public theorem fidK6BufOk_min_len {scr : List (BitVec 32)} (h : FidK6BufOk scr) :
@@ -208,18 +208,22 @@ public theorem defAssignArrs_nodup : defAssignArrs.Nodup := by decide
 public theorem defGateCallArrs_nodup : defGateCallArrs.Nodup := by decide
 public theorem defUnitArrs_nodup : defUnitArrs.Nodup := by decide
 public theorem defGatesArrs_nodup : defGatesArrs.Nodup := by decide
+public theorem defGatesM8Arrs_nodup : defGatesM8Arrs.Nodup := by decide
 
 public theorem defExtractArrs_sub_unit : defExtractArrs ⊆ defUnitArrs := by decide
 public theorem defAssignArrs_sub_unit : defAssignArrs ⊆ defUnitArrs := by decide
 public theorem defUnitArrs_sub_gates : defUnitArrs ⊆ defGatesArrs := by decide
 public theorem defGateCallArrs_sub_gates : defGateCallArrs ⊆ defGatesArrs := by decide
+public theorem defUnitArrs_sub_gatesM8 : defUnitArrs ⊆ defGatesM8Arrs := by decide
+public theorem defGatesArrs_sub_gatesM8 : defGatesArrs ⊆ defGatesM8Arrs := by decide
 
 public theorem defArrLen_congr_hdr {h h' : FullHdr} (hc : h.CfgEq h') (a : ArrayFieldTag) :
     defArrLen h' a = defArrLen h a := by
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hc
   have hac : h'.arena_cap = h.arena_cap := congrArg FullHdrCfg.arena_cap hc
+  have hwc : h'.wcap = h.wcap := congrArg FullHdrCfg.wcap hc
   have hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hc
-  cases a <;> simp only [defArrLen, hmv, hac, hsc]
+  cases a <;> simp only [defArrLen, hmv, hac, hwc, hsc]
 
 public theorem defArrLensOk_sub {h : FullHdr} {as bs : List ArrayFieldTag} {vs : ArrVals}
     (hsub : as ⊆ bs) (hlen : DefArrLensOk h bs vs) : DefArrLensOk h as vs :=
@@ -284,5 +288,29 @@ public theorem defUnitExt_pres_core {F : List (List Nat)} {allowLm : Bool}
     obtain ⟨hc1, hcv1, hal1, har1, hf1⟩ := ih
     obtain ⟨hc2, hcv2, hal2, har2, hf2⟩ := defUnitStep_pres_core hstep
     exact ⟨hc1.trans hc2, hcv2.trans hcv1, hal2.trans hal1, har2.trans har1, Nat.le_trans hf2 hf1⟩
+
+public theorem defGatesM8Ext_single {F : List (List Nat)} {np nn : Nat}
+    {scr0 : List (BitVec 32)} {st1 st2 : FullHdr × ArrVals}
+    (h : DefGatesM8Step F np nn scr0 st1 st2) :
+    DefGatesM8Ext F np nn scr0 st1 st2 :=
+  DefGatesM8Ext.tail (DefGatesM8Ext.refl st1) h
+
+public theorem defGatesM8Ext_trans {F : List (List Nat)} {np nn : Nat}
+    {scr0 : List (BitVec 32)} {st1 st2 st3 : FullHdr × ArrVals}
+    (h12 : DefGatesM8Ext F np nn scr0 st1 st2)
+    (h23 : DefGatesM8Ext F np nn scr0 st2 st3) :
+    DefGatesM8Ext F np nn scr0 st1 st3 := by
+  induction h23 with
+  | refl => exact h12
+  | tail _ hstep ih => exact DefGatesM8Ext.tail ih hstep
+
+public theorem defGatesM8Ext_of_defUnitExt {F : List (List Nat)} {np nn : Nat}
+    {scr0 : List (BitVec 32)} {st1 st2 : FullHdr × ArrVals}
+    (h : DefUnitExt F false st1 st2) :
+    DefGatesM8Ext F np nn scr0 st1 st2 := by
+  induction h with
+  | refl => exact DefGatesM8Ext.refl _
+  | tail _ hstep ih =>
+    exact DefGatesM8Ext.tail ih (DefGatesM8Step.unit (defUnitStep_mono_lm hstep))
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

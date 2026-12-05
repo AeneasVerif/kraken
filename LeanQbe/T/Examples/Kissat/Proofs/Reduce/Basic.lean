@@ -37,7 +37,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Reduce
 @[framecalc] public theorem reduceMem_eq (hp : BitVec 64) (h : FullHdr)
     (ext : List (BitVec 64)) (vs : ArrVals) :
     ReduceMem hp h ext vs =
-      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h reduceArrays vs) :=
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h reduceArrays vs ⋆
+        swpSchedRegion h) :=
   rfl
 
 /-! ## 1. `RedRefsSubset`, `RedRefsBounded` & Swap / Insertion Helpers -/

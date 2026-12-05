@@ -151,7 +151,7 @@ theorem analyzeReasonsHdr_coreExceptMcl (h : FullHdr) (mcl ticks : BitVec 64) :
   restoreBumpArrays ++
     [.trail, .trail_pos, .frame_trail, .frame_dec, .phases, .phases_target, .phases_best]
 
-/-- Exact `35`-array transitive footprint of `kissat_analyze_core` and `kissat_analyze`
+/-- Exact `36`-array transitive footprint of `kissat_analyze_core` and `kissat_analyze`
 (`learnClauseArrays` + `mark`, `min_clr`, `repr`, `shrink_stk`). -/
 @[expose] def analyzeArrays : List ArrayFieldTag :=
   learnClauseArrays ++ [.mark, .min_clr, .repr, .shrink_stk]
@@ -160,7 +160,7 @@ theorem restoreBumpArrays_length : restoreBumpArrays.length = 17 := by decide
 theorem restoreBumpArrays_nodup : restoreBumpArrays.Nodup := by decide
 theorem failedLitArrays_length : failedLitArrays.length = 24 := by decide
 theorem failedLitArrays_nodup : failedLitArrays.Nodup := by decide
-theorem analyzeArrays_length : analyzeArrays.length = 35 := by decide
+theorem analyzeArrays_length : analyzeArrays.length = 36 := by decide
 theorem analyzeArrays_nodup : analyzeArrays.Nodup := by decide
 theorem restoreBumpArrays_subset_failedLit : restoreBumpArrays ⊆ failedLitArrays := by decide
 theorem failedLitArrays_subset_analyze : failedLitArrays ⊆ analyzeArrays := by decide
@@ -305,14 +305,17 @@ structure FailedLitOtfsCoreInvW (F0 : CNF Nat) (F_cur : List (List Nat))
   vals_domain : ∀ l < 2 * h.cur_vars.toNat,
     vs.values[l]?.getD 0#8 = 0#8 ∨ vs.values[l]?.getD 0#8 = 1#8 ∨
       vs.values[l]?.getD 0#8 = 0xFF#8
-  vals_true_iff : ∀ l < 2 * h.cur_vars.toNat,
-    vs.values[l]?.getD 0#8 = 1#8 ↔
-      ∃ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat = l
-  vals_false_iff : ∀ l < 2 * h.cur_vars.toNat,
-    vs.values[l]?.getD 0#8 = 0xFF#8 ↔
-      ∃ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat = l ^^^ 1
-  lvl_le : ∀ i < h.trail_end.toNat,
-    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat
+  vals_neg_iff : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 0xFF#8 ↔ vs.values[l ^^^ 1]?.getD 0#8 = 1#8
+  trail_vals_true : ∀ i < h.trail_end.toNat,
+    vs.values[(vs.trail[i]?.getD 0#32).toNat]?.getD 0#8 = 1#8
+  vals_pos_on_trail : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    0 < (vs.level[l / 2]?.getD 0#32).toNat →
+    ∃ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat = l
+  vals_lvl_le : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat
   dec_earliest : ∀ i j, i < h.trail_end.toNat → j < h.trail_end.toNat →
     (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat =
       (vs.level[(vs.trail[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat →
@@ -322,14 +325,16 @@ structure FailedLitOtfsCoreInvW (F0 : CNF Nat) (F_cur : List (List Nat))
   levels_inhabited : ∀ L, 1 ≤ L → L ≤ h.cur_level.toNat →
     ∃ i < h.trail_end.toNat,
       (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = L
-  level0_sound : ∀ i < h.trail_end.toNat,
-    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 →
-    (cnfOfClauses F_cur).EntailsClause (cnfClause [(vs.trail[i]?.getD 0#32).toNat])
+  vals_level0_sound : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat = 0 →
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [l])
   trail_pos_inv : ∀ i < h.trail_end.toNat,
     (vs.trail_pos[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = i
-  level0_rsn_none : ∀ idx < h.trail_end.toNat,
-    (vs.level[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 →
-    vs.reason[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
+  vals_level0_rsn_none : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat = 0 →
+    vs.reason[l / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
   frame_trail_lt : ∀ L ≤ h.cur_level.toNat,
     (vs.frame_trail[L]?.getD 0#32).toNat ≤ h.trail_end.toNat
   frame_trail_mono : ∀ L1 L2, L1 ≤ L2 → L2 ≤ h.cur_level.toNat →
@@ -345,12 +350,15 @@ structure FailedLitOtfsCoreInvW (F0 : CNF Nat) (F_cur : List (List Nat))
         let ot := (rsn &&& 0x7FFFFFFF#32).toNat
         ot < 2 * h.cur_vars.toNat ∧
         (cnfOfClauses F_cur).EntailsClause (cnfClause [p, ot]) ∧
-        ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
-          (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
+        (((vs.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs.values[ot]?.getD 0#8 = 0xFF#8) ∨
+          ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
+            (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat)
       else
         rsn.toNat ∈ arenaClauseRefs h vs.arena ∧ arenaClauseGarb vs.arena rsn.toNat = false ∧
         ∀ q ∈ arenaClauseLits vs.arena rsn.toNat,
-          q = p ∨ ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
+          q = p ∨
+          ((vs.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs.values[q]?.getD 0#8 = 0xFF#8) ∨
+          ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
             (vs.level[q / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
   reason_lit_mem_below : ∀ idx < h.trail_end.toNat,
     let p := (vs.trail[idx]?.getD 0#32).toNat
@@ -371,12 +379,15 @@ structure FailedLitCutCoreInvW (F0 : CNF Nat) (F_cur : List (List Nat)) (cut : N
         let ot := (rsn &&& 0x7FFFFFFF#32).toNat
         ot < 2 * h.cur_vars.toNat ∧
         (cnfOfClauses F_cur).EntailsClause (cnfClause [p, ot]) ∧
-        ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
-          (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
+        (((vs.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs.values[ot]?.getD 0#8 = 0xFF#8) ∨
+          ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
+            (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat)
       else
         rsn.toNat ∈ arenaClauseRefs h vs.arena ∧ arenaClauseGarb vs.arena rsn.toNat = false ∧
         ∀ q ∈ arenaClauseLits vs.arena rsn.toNat,
-          q = p ∨ ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
+          q = p ∨
+          ((vs.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs.values[q]?.getD 0#8 = 0xFF#8) ∨
+          ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
             (vs.level[q / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
   reason_lit_mem_cut : ∀ idx < cut,
     let p := (vs.trail[idx]?.getD 0#32).toNat
@@ -395,12 +406,15 @@ structure FailedLitSparseCoreInvW (F0 : CNF Nat) (F_cur : List (List Nat))
         let ot := (rsn &&& 0x7FFFFFFF#32).toNat
         ot < 2 * h.cur_vars.toNat ∧
         (cnfOfClauses F_cur).EntailsClause (cnfClause [p, ot]) ∧
-        ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
-          (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
+        (((vs.level[ot / 2]?.getD 0#32).toNat = 0 ∧ vs.values[ot]?.getD 0#8 = 0xFF#8) ∨
+          ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = ot ^^^ 1 ∧
+            (vs.level[ot / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat)
       else
         rsn.toNat ∈ arenaClauseRefs h vs.arena ∧ arenaClauseGarb vs.arena rsn.toNat = false ∧
         ∀ q ∈ arenaClauseLits vs.arena rsn.toNat,
-          q = p ∨ ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
+          q = p ∨
+          ((vs.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs.values[q]?.getD 0#8 = 0xFF#8) ∨
+          ∃ m < idx, (vs.trail[m]?.getD 0#32).toNat = q ^^^ 1 ∧
             (vs.level[q / 2]?.getD 0#32).toNat ≤ (vs.level[p / 2]?.getD 0#32).toNat
   reason_lit_mem : ∀ idx < h.trail_end.toNat,
     let p := (vs.trail[idx]?.getD 0#32).toNat
@@ -415,10 +429,10 @@ theorem FailedLitOtfsCoreInvW.toLearn {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hw : SparseWatchesInv F_cur h vs.arena vs.watch_vec vs.watch_stk) :
     LearnOtfsCoreInvW F0 F_cur h vs :=
   ⟨hc.ext_sound, hc.inconsistent_sound, hc.dense_zero, hc.arena, hnd, hw, hc.cur_level_le,
-   hc.trail_lits_lt, hc.trail_vars_nodup, hc.vals_domain, hc.vals_true_iff, hc.vals_false_iff,
-   hc.lvl_le, hc.dec_earliest, hc.levels_inhabited, hc.level0_sound, hc.trail_pos_inv,
-   hc.level0_rsn_none, hc.frame_trail_lt, hc.frame_trail_mono, hc.frame_trail_before_lt,
-   hc.reason_inv_below, hc.reason_lit_mem_below⟩
+   hc.trail_lits_lt, hc.trail_vars_nodup, hc.vals_domain, hc.vals_neg_iff, hc.trail_vals_true,
+   hc.vals_pos_on_trail, hc.vals_lvl_le, hc.dec_earliest, hc.levels_inhabited, hc.vals_level0_sound,
+   hc.trail_pos_inv, hc.vals_level0_rsn_none, hc.frame_trail_lt, hc.frame_trail_mono,
+   hc.frame_trail_before_lt, hc.reason_inv_below, hc.reason_lit_mem_below⟩
 
 theorem FailedLitSparseCoreInvW.toLearn {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals}
@@ -432,10 +446,10 @@ theorem LearnCutCoreInvW.toFailedLit {F0 : CNF Nat} {F_cur : List (List Nat)} {c
     {h : FullHdr} {vs : ArrVals} (hc : LearnCutCoreInvW F0 F_cur cut h vs) :
     FailedLitCutCoreInvW F0 F_cur cut h vs :=
   ⟨⟨hc.ext_sound, hc.inconsistent_sound, hc.dense_zero, hc.arena, hc.cur_level_le,
-    hc.trail_lits_lt, hc.trail_vars_nodup, hc.vals_domain, hc.vals_true_iff, hc.vals_false_iff,
-    hc.lvl_le, hc.dec_earliest, hc.levels_inhabited, hc.level0_sound, hc.trail_pos_inv,
-    hc.level0_rsn_none, hc.frame_trail_lt, hc.frame_trail_mono, hc.frame_trail_before_lt,
-    hc.reason_inv_below, hc.reason_lit_mem_below⟩,
+    hc.trail_lits_lt, hc.trail_vars_nodup, hc.vals_domain, hc.vals_neg_iff, hc.trail_vals_true,
+    hc.vals_pos_on_trail, hc.vals_lvl_le, hc.dec_earliest, hc.levels_inhabited,
+    hc.vals_level0_sound, hc.trail_pos_inv, hc.vals_level0_rsn_none, hc.frame_trail_lt,
+    hc.frame_trail_mono, hc.frame_trail_before_lt, hc.reason_inv_below, hc.reason_lit_mem_below⟩,
    hc.cut_le, hc.reason_inv_cut, hc.reason_lit_mem_cut⟩
 
 /-- Complete witnessed OTFS invariant for `kissat_analyze_core` / `kissat_analyze` over
@@ -595,7 +609,7 @@ structure AnalyzePost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
   ret_cases : r = 0#64 ∨ r = 1#64 ∨ r = 20#64
   cur_vars_eq : h'.cur_vars = h.cur_vars
   fuel_le : h'.fuel.toNat ≤ h.fuel.toNat
-  work_stk2_eq : vs'.work_stk2 = vs.work_stk2
+  glue_used23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
   on_20 : r = 20#64 → F0.Unsat ∧ AnalyzeOtfsInvW F0 F_cur hp h' ext' vs' ∧
     h'.cur_level.toNat ≤ h.cur_level.toNat ∧ h'.dense_mode = h.dense_mode
   on_0 : r = 0#64 → AnalyzeOtfsInvW F0 F_cur hp h' ext' vs'

@@ -37,12 +37,13 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Compact
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 
-/-- Small-footprint upstream specification table covering all `17` external callees of
+/-- Small-footprint upstream specification table covering all `19` external callees of
 `Src.Reduce`. -/
 @[expose] public def deps : List SpecEntry :=
   Spec.Arena.specs ++ Spec.Compact.specs ++
     [ ⟨"kissat_mark_reason_clauses", [i64, .bool], [], Spec.Collect.markReasonsSpec, true⟩
     , ⟨"kissat_set_watermark", [i64, i64, i64], [], Spec.Tiers.wmSetSpec, true⟩
+    , ⟨"kissat_dec_clause_count", [i64, i32], [], decClauseCountSpec, true⟩
     , ⟨"kissat_isqrt", [i64], [i64], pure1Spec, true⟩
     , ⟨"kissat_backtrack", [i64, i64], [], backtrackSpec, true⟩
     , ⟨"kissat_search_propagate", [i64], [i64], searchPropagateSpec, true⟩
@@ -53,6 +54,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Reduce
     , ⟨"f64u_to_u64", [i64], [i64], pure1Spec, true⟩
     , ⟨"f64u_mul", [i64, i64], [i64], pure2Spec, true⟩
     , ⟨"f64u_from_u64", [i64], [i64], pure1Spec, true⟩
+    , ⟨"kissat_sparse_collect_reduce", [i64, .bool], [i64], sparseCollectReduceSpec, true⟩
     , ⟨"kissat_sparse_collect", [i64], [i64], sparseCollectSpec, true⟩
     , ⟨"kissat_classify", [i64], [], classifySpec, true⟩ ]
 

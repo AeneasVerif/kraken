@@ -40,28 +40,30 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 
 /-! ## 1. Exact Transitive Array Footprint Lists (`Spec.ArrSet`) -/
 
-/-- Exact `19`-array transitive footprint of `kissat_compact_flush_trail`
+/-- Exact `22`-array transitive footprint of `kissat_compact_flush_trail`
 (`Backtrack.backtrack` + `PropSearch.search_propagate`, M6-threaded). -/
 @[expose] def compactFlushArrs : List ArrayFieldTag :=
   [.values, .flags, .level, .reason, .trail, .trail_pos, .frame_trail, .watch_vec, .arena,
-   .watch_stk, .phases, .phases_target, .phases_best, .heap, .pos, .q_stamp, .score, .wsort,
-   .delayed]
+   .watch_stk, .phases, .phases_target, .phases_best, .heap, .pos, .q_stamp, .q_prev, .q_next,
+   .score, .wsort, .delayed, .glue_used]
 
-/-- Exact `16`-array direct footprint of `kissat_compact_variables` (`work_stk2` read-only). -/
+/-- Exact `20`-array direct footprint of `kissat_compact_variables` (`work_stk1`/`work_stk2`
+read-only). -/
 @[expose] def compactVarsArrs : List ArrayFieldTag :=
-  [.values, .flags, .level, .reason, .frame_trail, .frame_dec, .phases, .phases_target,
-   .phases_best, .walk_best, .score, .q_stamp, .q_prev, .q_next, .pos, .work_stk2]
+  [.values, .flags, .level, .reason, .trail, .trail_pos, .frame_trail, .frame_dec, .phases,
+   .phases_target, .phases_best, .walk_best, .score, .q_stamp, .q_prev, .q_next, .pos, .work_stk1,
+   .work_stk2, .glue_used]
 
-/-- Exact `27`-array transitive footprint of top-level `kissat_compact` (M6-threaded). -/
+/-- Exact `28`-array transitive footprint of top-level `kissat_compact` (M6-threaded). -/
 @[expose] def compactArrs : List ArrayFieldTag :=
   compactFlushArrs ++
-    [.work_stk1, .work_stk2, .extend_stk, .last_learned, .frame_dec, .walk_best, .q_prev, .q_next]
+    [.work_stk1, .work_stk2, .extend_stk, .last_learned, .frame_dec, .walk_best]
 
-theorem compactFlushArrs_length : compactFlushArrs.length = 19 := by decide
+theorem compactFlushArrs_length : compactFlushArrs.length = 22 := by decide
 theorem compactFlushArrs_nodup : compactFlushArrs.Nodup := by decide
-theorem compactVarsArrs_length : compactVarsArrs.length = 16 := by decide
+theorem compactVarsArrs_length : compactVarsArrs.length = 20 := by decide
 theorem compactVarsArrs_nodup : compactVarsArrs.Nodup := by decide
-theorem compactArrs_length : compactArrs.length = 27 := by decide
+theorem compactArrs_length : compactArrs.length = 28 := by decide
 theorem compactArrs_nodup : compactArrs.Nodup := by decide
 theorem compactFlushArrs_subset_compactArrs : compactFlushArrs ⊆ compactArrs := by decide
 theorem compactVarsArrs_subset_compactArrs : compactVarsArrs ⊆ compactArrs := by decide
@@ -91,6 +93,13 @@ theorem of_cfgEq {h h' : FullHdr} (hc : h.CfgEq h') : CompactCfgCompat h h' := b
 
 theorem max_vars_eq {h h' : FullHdr} (hc : CompactCfgCompat h h') : h'.max_vars = h.max_vars :=
   congrArg FullHdrCfg.max_vars hc.cfg_eq
+
+theorem arena_eq {h h' : FullHdr} (hc : CompactCfgCompat h h') : h'.arena = h.arena :=
+  congrArg FullHdrCfg.arena hc.cfg_eq
+
+theorem swpSchedRegion_eq {h h' : FullHdr} (hc : CompactCfgCompat h h') :
+    swpSchedRegion h' = swpSchedRegion h :=
+  swpSchedRegion_congr hc.arena_eq hc.max_vars_eq
 
 theorem min_depth_eq {h h' : FullHdr} (hc : CompactCfgCompat h h') : h'.min_depth = h.min_depth :=
   congrArg FullHdrCfg.min_depth hc.cfg_eq
@@ -161,6 +170,10 @@ theorem arrSet_congr {h h' : FullHdr} (hc : CompactCfgCompat h h')
 
 end CompactCfgCompat
 
+/-- Decision-literal bounds for `frame_dec[1 ..= cur_level]`. -/
+@[expose] def FrameDecOk (h : FullHdr) (fd : List (BitVec 32)) : Prop :=
+  ∀ L, 1 ≤ L → L ≤ h.cur_level.toNat → (fd[L]?.getD 0#32).toNat < 2 * h.cur_vars.toNat
+
 /-- Core header bounds shared by top-level `kissat_compact` (`DenseHdrBounds`,
 `extend_cap`/`extend_len`, and `delayed_cap`). -/
 structure CompactHdrBounds (h : FullHdr) : Prop where
@@ -206,15 +219,18 @@ end CompactHdrFrame
     num_irred := ni', num_redundant := nr', wlen := wl', wusable := wu',
     num_binary := nb', oom := oom' }
 
-/-- Header state after `kissat_compact_variables` resets trail/conflict cursors, updates
+/-- Header state after `kissat_compact_variables` updates trail/conflict/queue cursors,
 `target_assigned`/`best_assigned`/`cur_vars`/`unassigned`, and conditionally shrinks `d.mv` and
 grows `bva_cap = max_vars - ncv`. -/
-@[expose] def compactVarsUpdHdr (h : FullHdr) (ncv tgt_asg bst_asg : BitVec 64) : FullHdr :=
+@[expose] def compactVarsUpdHdr (h : FullHdr)
+    (ncv tgt_asg bst_asg n_unass qsi' : BitVec 64) : FullHdr :=
   let h1 : FullHdr :=
     { h with
-      trail_end := 0#64, propagated := 0#64, cur_level := 0#64, unflushed := 0#64,
-      confl_ref := 0xFFFFFFFF#64, confl_type := 0#64, target_assigned := tgt_asg,
-      best_assigned := bst_asg, cur_vars := ncv, unassigned := ncv }
+      trail_end := if h.cur_level = 0#64 then 0#64 else h.trail_end,
+      propagated := if h.cur_level = 0#64 then 0#64 else h.propagated,
+      unflushed := 0#64, confl_ref := 0xFFFFFFFF#64, confl_type := 0#64,
+      q_search_idx := qsi', target_assigned := tgt_asg,
+      best_assigned := bst_asg, cur_vars := ncv, unassigned := n_unass }
   if ncv.toNat < h.d.mv.toNat then
     { h1 with d := { h1.d with mv := ncv }, bva_cap := h.max_vars - ncv }
   else h1
@@ -226,9 +242,10 @@ grows `bva_cap = max_vars - ncv`. -/
     q_first := qf', q_last := ql', q_search_idx := qsi',
     q_search_stamp := qss', q_cur_stamp := qcs' }
 
-theorem compactVarsUpdHdr_compat {h : FullHdr} {ncv tgt_asg bst_asg : BitVec 64}
+theorem compactVarsUpdHdr_compat {h : FullHdr}
+    {ncv tgt_asg bst_asg n_unass qsi' : BitVec 64}
     (hncv : ncv.toNat ≤ h.max_vars.toNat) :
-    CompactCfgCompat h (compactVarsUpdHdr h ncv tgt_asg bst_asg) := by
+    CompactCfgCompat h (compactVarsUpdHdr h ncv tgt_asg bst_asg n_unass qsi') := by
   unfold compactVarsUpdHdr
   dsimp only
   by_cases hlt : ncv.toNat < h.d.mv.toNat
@@ -241,8 +258,8 @@ theorem compactVarsUpdHdr_compat {h : FullHdr} {ncv tgt_asg bst_asg : BitVec 64}
   · simp only [hlt, ↓reduceIte]
     exact ⟨rfl, Nat.le_refl _, Or.inl ⟨rfl, rfl⟩⟩
 
-theorem compactVarsUpdHdr_mv_le (h : FullHdr) (ncv tgt_asg bst_asg : BitVec 64) :
-    (compactVarsUpdHdr h ncv tgt_asg bst_asg).d.mv.toNat ≤ ncv.toNat := by
+theorem compactVarsUpdHdr_mv_le (h : FullHdr) (ncv tgt_asg bst_asg n_unass qsi' : BitVec 64) :
+    (compactVarsUpdHdr h ncv tgt_asg bst_asg n_unass qsi').d.mv.toNat ≤ ncv.toNat := by
   unfold compactVarsUpdHdr
   dsimp only
   by_cases hlt : ncv.toNat < h.d.mv.toNat
@@ -251,18 +268,18 @@ theorem compactVarsUpdHdr_mv_le (h : FullHdr) (ncv tgt_asg bst_asg : BitVec 64) 
 
 /-! ## 4. Pure Compaction Bijection, Binary-Watch & Arena Invariants -/
 
-/-- Bijection between surviving variables `[0 ..< ncv)` and unfixed variables in `[0 ..< old_cv)`
-stored in `map` (`work_stk1`) and `inv` (`work_stk2`). -/
+/-- Bijection between surviving variables `[0 ..< ncv)` and non-eliminated surviving variables in
+`[0 ..< old_cv)` stored in `map` (`work_stk1`) and `inv` (`work_stk2`). -/
 structure CompactBijOk (old_cv ncv : Nat) (vals : List (BitVec 8))
     (map inv : List (BitVec 32)) : Prop where
   ncv_le : ncv ≤ old_cv
   old_cv_lt : old_cv < 0x7FFFFFFF
   map_ok : ∀ ov < old_cv,
     map[ov]? = some 0xFFFFFFFF#32 ∨
-    ∃ nv < ncv, nv ≤ ov ∧ vals[2 * ov]?.getD 0#8 = 0#8 ∧
+    ∃ nv < ncv, nv ≤ ov ∧
       map[ov]? = some (BitVec.ofNat 32 nv) ∧ inv[nv]? = some (BitVec.ofNat 32 ov)
   inv_ok : ∀ nv < ncv,
-    ∃ ov < old_cv, nv ≤ ov ∧ vals[2 * ov]?.getD 0#8 = 0#8 ∧
+    ∃ ov < old_cv, nv ≤ ov ∧
       inv[nv]? = some (BitVec.ofNat 32 ov) ∧ map[ov]? = some (BitVec.ofNat 32 nv)
 
 /-- Pre-remap compacted binary watch slice for old literal `olit` (`< 2 * old_cv`). -/
@@ -337,20 +354,24 @@ structure CompactMarkLiveOk (h : FullHdr) (vals : List (BitVec 8))
   ws1_len : ws1.length = 2 * h.max_vars.toNat
   watch_bounds : ∀ l < 2 * h.cur_vars.toNat, watchOff wvec l + watchSize wvec l ≤ h.wlen.toNat
 
-/-- Bounds and array lengths for `kissat_compact_assign_map` (`3` arrays). -/
+/-- Bounds and array lengths for `kissat_compact_assign_map` (`5` arrays). -/
 structure CompactAssignMapOk (h : FullHdr) (vals : List (BitVec 8))
-    (ws1 ws2 : List (BitVec 32)) : Prop where
+    (fl lvl ws1 ws2 : List (BitVec 32)) : Prop where
   cur_vars_lt : h.cur_vars.toNat < 0x7FFFFFFF
   vals_len : 2 * h.cur_vars.toNat ≤ vals.length
   vals_lt : vals.length < 2 ^ 62
+  fl_len : h.cur_vars.toNat ≤ fl.length
+  fl_lt : fl.length < 2 ^ 62
+  lvl_len : h.cur_vars.toNat ≤ lvl.length
+  lvl_lt : lvl.length < 2 ^ 62
   ws1_len : h.cur_vars.toNat ≤ ws1.length
   ws1_lt : ws1.length < 2 ^ 62
   ws2_len : h.cur_vars.toNat ≤ ws2.length
   ws2_lt : ws2.length < 2 ^ 62
 
-/-- Bounds and array lengths for `kissat_compact_record_extend` (`3` arrays). -/
+/-- Bounds and array lengths for `kissat_compact_record_extend` (`4` arrays). -/
 structure CompactRecordExtOk (h : FullHdr) (old_cv ncv : BitVec 64)
-    (vals : List (BitVec 8)) (ws2 extStk : List (BitVec 32)) : Prop where
+    (vals : List (BitVec 8)) (lvl ws2 extStk : List (BitVec 32)) : Prop where
   old_cv_lt : old_cv.toNat < 2 * dimacsBound
   extend_cap_lt : h.extend_cap.toNat < dimacsBound
   cur_vars_eq : h.cur_vars = old_cv
@@ -358,13 +379,15 @@ structure CompactRecordExtOk (h : FullHdr) (old_cv ncv : BitVec 64)
   extend_len_le : h.extend_len.toNat ≤ h.extend_cap.toNat
   vals_len : 2 * old_cv.toNat ≤ vals.length
   vals_lt : vals.length < 2 ^ 62
+  lvl_len : old_cv.toNat ≤ lvl.length
+  lvl_lt : lvl.length < 2 ^ 62
   ws2_len : ncv.toNat ≤ ws2.length
   ws2_lt : ws2.length < 2 ^ 62
   extStk_len : extStk.length = h.extend_cap.toNat
 
-/-- Bounds and array lengths for `kissat_compact_binaries` (`4` arrays). -/
+/-- Bounds and array lengths for `kissat_compact_binaries` (`5` arrays). -/
 structure CompactBinsOk (h : FullHdr) (old_cv ncv : BitVec 64)
-    (vals : List (BitVec 8)) (ws1 wvec wstk : List (BitVec 32)) : Prop where
+    (vals : List (BitVec 8)) (lvl ws1 wvec wstk : List (BitVec 32)) : Prop where
   max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
   wcap_lt : h.wcap.toNat < 2 * dimacsBound
   cur_vars_eq : h.cur_vars = old_cv
@@ -372,16 +395,17 @@ structure CompactBinsOk (h : FullHdr) (old_cv ncv : BitVec 64)
   ncv_le : ncv.toNat ≤ old_cv.toNat
   wlen_le : h.wlen.toNat ≤ h.wcap.toNat
   vals_len : vals.length = 2 * h.max_vars.toNat
+  lvl_len : lvl.length = h.max_vars.toNat
   ws1_len : ws1.length = 2 * h.max_vars.toNat
   wvec_len : wvec.length = 4 * h.max_vars.toNat
   wstk_len : wstk.length = h.wcap.toNat
 
-/-- Precondition package for `kissat_compact_arena` (`7` arrays: `arena`, `values`, `work_stk1`,
-`watch_vec`, `watch_stk`, `last_learned`, `wsort`). -/
+/-- Precondition package for `kissat_compact_arena` (`9` arrays: `arena`, `values`, `level`,
+`reason`, `work_stk1`, `watch_vec`, `watch_stk`, `last_learned`, `wsort`). -/
 structure CompactArenaPre (F0 : CNF Nat) (F_cur : List (List Nat)) (ncv : Nat)
     (inv : List (BitVec 32)) (h : FullHdr) (old_cv : BitVec 64)
     (ar : List (BitVec 32)) (vals : List (BitVec 8))
-    (ws1 wvec wstk ll ws : List (BitVec 32)) : Prop where
+    (lvl rsns ws1 wvec wstk ll ws : List (BitVec 32)) : Prop where
   max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
   arena_cap_lt : h.arena_cap.toNat < 2 * dimacsBound
   wcap_lt : h.wcap.toNat < 2 * dimacsBound
@@ -391,6 +415,8 @@ structure CompactArenaPre (F0 : CNF Nat) (F_cur : List (List Nat)) (ncv : Nat)
   wlen_le : h.wlen.toNat ≤ h.wcap.toNat
   ar_len : ar.length = h.arena_cap.toNat
   vals_len : vals.length = 2 * h.max_vars.toNat
+  lvl_len : lvl.length = h.max_vars.toNat
+  rsns_len : rsns.length = h.max_vars.toNat
   ws1_len : ws1.length = 2 * h.max_vars.toNat
   wvec_len : wvec.length = 4 * h.max_vars.toNat
   wstk_len : wstk.length = h.wcap.toNat
@@ -400,7 +426,6 @@ structure CompactArenaPre (F0 : CNF Nat) (F_cur : List (List Nat)) (ncv : Nat)
   arena_inv : ArenaClausesInv F_cur old_cv.toNat h.arena_len.toNat ar
   nodup : ArenaVarsNodup h.arena_len.toNat ar
   dense_zero : h.dense_mode = 0#64
-  root_level : h.cur_level = 0#64
   ncv_le : ncv ≤ old_cv.toNat
   bij : CompactBijOk old_cv.toNat ncv vals ws1 inv
   vals_tri : ∀ l < 2 * old_cv.toNat,
@@ -412,10 +437,11 @@ structure CompactArenaPre (F0 : CNF Nat) (F_cur : List (List Nat)) (ncv : Nat)
 /-- Postcondition package for `kissat_compact_arena`. -/
 structure CompactArenaPost (F0 : CNF Nat) (F_cur : List (List Nat)) (ncv : Nat)
     (inv : List (BitVec 32)) (h : FullHdr) (old_cv ast al' wl' oom' : BitVec 64)
-    (ar ar' wvec wvec' wstk wstk' ll' ws ws' : List (BitVec 32)) : Prop where
+    (ar ar' rsns rsns' wvec wvec' wstk wstk' ll' ws ws' : List (BitVec 32)) : Prop where
   al_le : al'.toNat ≤ h.arena_cap.toNat
   wl_le : wl'.toNat ≤ h.wcap.toNat
   ar_len : ar'.length = ar.length
+  rsns_len : rsns'.length = rsns.length
   wvec_len : wvec'.length = wvec.length
   wstk_len : wstk'.length = wstk.length
   ll_len : ll'.length = 16
@@ -427,20 +453,25 @@ structure CompactArenaPost (F0 : CNF Nat) (F_cur : List (List Nat)) (ncv : Nat)
   arena_ok : CompactArenaOk ncv inv F_cur al'.toNat ar'
   last_learned_wf : LastLearnedWf al'.toNat ar' ll'
 
-/-- Bounds and array lengths for `kissat_compact_queue` (`4` arrays). -/
-structure CompactQueueOk (ncv : BitVec 64) (qs qp qn ws : List (BitVec 32)) : Prop where
+/-- Bounds and array lengths for `kissat_compact_queue` (`5` arrays). -/
+structure CompactQueueOk (ncv : BitVec 64) (qs qp qn ws fl : List (BitVec 32)) : Prop where
   ncv_lt : ncv.toNat < 2 ^ 32
   qs_len : ncv.toNat ≤ qs.length
   qp_len : ncv.toNat ≤ qp.length
   qn_len : ncv.toNat ≤ qn.length
   ws_len : ncv.toNat ≤ ws.length
+  fl_len : ncv.toNat ≤ fl.length
 
-/-- Bounds and array lengths for `kissat_compact_heap` (`3` arrays). -/
-structure CompactHeapOk (ncv : BitVec 64) (sc : List (BitVec 64))
-    (hparr ps : List (BitVec 32)) : Prop where
-  ncv_lt : ncv.toNat < 2 ^ 32
-  sc_len : ncv.toNat ≤ sc.length
-  hp_len : ncv.toNat ≤ hparr.length
-  ps_len : ncv.toNat ≤ ps.length
+/-- Bounds and array lengths for `kissat_compact_heap` (`5` arrays). -/
+structure CompactHeapOk (h : FullHdr) (ncv : BitVec 64) (sc : List (BitVec 64))
+    (hparr ps fl map : List (BitVec 32)) : Prop where
+  max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
+  ncv_le : ncv.toNat ≤ h.max_vars.toNat
+  hlen_le : h.heap_len.toNat ≤ h.max_vars.toNat
+  sc_len : sc.length = h.max_vars.toNat
+  hp_len : hparr.length = h.max_vars.toNat
+  ps_len : ps.length = h.max_vars.toNat
+  fl_len : fl.length = h.max_vars.toNat
+  map_len : map.length = 2 * h.max_vars.toNat
 
 end LeanQbe.T.Examples.Kissat.Spec.Compact

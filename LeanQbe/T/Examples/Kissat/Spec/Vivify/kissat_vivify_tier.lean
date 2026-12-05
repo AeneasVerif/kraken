@@ -65,7 +65,7 @@ one tier with watermark tick cap while preserving `h->probing` and `M6HdrExt` in
           arenaClauseRefs vs.arena h.arena_len.toNat →
         (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
         (∀ a, a ∉ vivFullArrs → vs' a = vs a) →
-        (r = 1#64 ∨ r = 20#64) →
+        (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' vivFullArrs vs' ⋆ R) m' →
         Q (r, ()) m'

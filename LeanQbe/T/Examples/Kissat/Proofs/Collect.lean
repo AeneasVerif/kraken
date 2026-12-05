@@ -15,6 +15,10 @@ import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_collect_lit_rank
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_flush_binary_watches_range
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_rewatch_clauses_range
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_rewatch_arena_impl
+import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_watch_large_clauses
+import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_flush_large_connected
+import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_flush_large_watches_dedup
+import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_flush_elim_large_clauses
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_flush_binary_watches_impl
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_flush_binary_watches
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_sparse_sweep_clause
@@ -24,7 +28,9 @@ import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_move_redundant_buffered
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_move_redundant_clauses_to_end
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_sparse_collect_impl
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_mark_reason_clauses_impl
+import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_sparse_collect_reduce
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_sparse_collect
+import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_dense_collect
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.kissat_mark_reason_clauses
 
 /-!
@@ -53,7 +59,7 @@ open LeanQbe.T.Examples.Kissat.Src.Collect
 @[expose] public def deps : List SpecEntry :=
   Spec.Arena.specs ++ Spec.Backtrack.specs ++ Spec.Watch.specs
 
-public theorem specs_length : Spec.Collect.specs.length = 15 := rfl
+public theorem specs_length : Spec.Collect.specs.length = 21 := rfl
 
 public theorem specs_sigs :
     Spec.Collect.specs.map SpecEntry.sig = Src.Collect.fns.map Fn.sig := rfl
@@ -66,11 +72,15 @@ public theorem specs_xfree : ∀ e ∈ Spec.Collect.specs, Spec.XFree e.spec := 
   intro e he
   simp only [Spec.Collect.specs, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact collectLitRankSpec_xfree
   · exact flushBinaryWatchesRangeSpec_xfree
   · exact rewatchClausesRangeSpec_xfree
   · exact rewatchArenaImplSpec_xfree
+  · exact watchLargeClausesSpec_xfree
+  · exact flushLargeConnectedSpec_xfree
+  · exact flushLargeWatchesDedupSpec_xfree
+  · exact flushElimLargeClausesSpec_xfree
   · exact flushBinaryWatchesImplSpec_xfree
   · exact flushBinaryWatchesSpec_xfree
   · exact sparseSweepClauseSpec_xfree
@@ -80,7 +90,9 @@ public theorem specs_xfree : ∀ e ∈ Spec.Collect.specs, Spec.XFree e.spec := 
   · exact moveEndSpec_xfree
   · exact sparseCollectImplSpec_xfree
   · exact markReasonsSpec_xfree
+  · exact sparseCollectReduceSpec_xfree
   · exact sparseCollectSpec_xfree
+  · exact denseCollectSpec_xfree
   · exact markReasonsSpec_xfree
 
 /-! ## 2. Canonical Table `Γ.Has` Projections -/
@@ -145,7 +157,7 @@ public theorem has_move_redundant_clauses_to_end {Γ : Env} (h : Γ.Sat Spec.Col
 public theorem has_sparse_collect_impl {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :
     Γ.Has "kissat_sparse_collect_impl" sparseCollectImplSpec :=
   Env.Sat.has h
-    (e := ⟨"kissat_sparse_collect_impl", [i64], [i64], sparseCollectImplSpec, true⟩)
+    (e := ⟨"kissat_sparse_collect_impl", [i64, .bool], [i64], sparseCollectImplSpec, true⟩)
     (by simp [Spec.Collect.specs]) sparseCollectImplSpec_xfree
 
 public theorem has_mark_reason_clauses_impl {Γ : Env} (h : Γ.Sat Spec.Collect.specs) :

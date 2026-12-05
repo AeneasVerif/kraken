@@ -361,10 +361,10 @@ public theorem BbTrailInv.push {F_cur : List (List Nat)} {cur_vars saved0 max_lv
   have h0_not : vals[lit.toNat ^^^ 1]?.getD 0#8 = 0#8 := by
     rcases hbt.vals_dom _ hnot_lt with hz | h1 | hff
     · exact hz
-    · obtain ⟨i, hi, heq⟩ := hbt.vals_true_trl _ hnot_lt h1
-      exact absurd (by rw [heq, nat_xor1_div2]) (hmiss i hi)
-    · obtain ⟨i, hi, heq⟩ := hbt.vals_false_trl _ hnot_lt hff
-      rw [nat_xor1_xor1] at heq; exact absurd (by rw [heq]) (hmiss i hi)
+    · have hff := (hbt.vals_neg_iff _ hlit).mpr h1
+      rw [h0] at hff; cases hff
+    · have h1 := (hbt.vals_neg_iff _ hnot_lt).mp hff
+      rw [nat_xor1_xor1, h0] at h1; cases h1
   have h0_not_s0 : vals0[lit.toNat ^^^ 1]?.getD 0#8 = 0#8 :=
     Classical.byContradiction fun hnz => by
       rw [hbt.vals_prefix _ hnot_lt hnz] at h0_not; exact hnz h0_not
@@ -373,7 +373,10 @@ public theorem BbTrailInv.push {F_cur : List (List Nat)} {cur_vars saved0 max_lv
     { saved0_le := by have := hbt.saved0_le; omega
       cur_le_max := hcl_le
       lvl0_zero := hbt.lvl0_zero
-      vals0_nz := hbt.vals0_nz
+      vals0_dom := hbt.vals0_dom
+      vals0_neg_iff := hbt.vals0_neg_iff
+      vals0_lvl_zero := hbt.vals0_lvl_zero
+      vals0_l0_entails := hbt.vals0_l0_entails
       trl_prefix := fun i hi => by
         rw [List.getElem?_set_ne (by have := hbt.saved0_le; omega)]
         exact hbt.trl_prefix i hi
@@ -391,6 +394,22 @@ public theorem BbTrailInv.push {F_cur : List (List Nat)} {cur_vars saved0 max_lv
         dsimp only [v]
         rw [List.getElem?_set_ne hne_v.symm, List.getElem?_set_ne hne_v.symm]
         exact hbt.lvl_prefix i hi
+      lvl_vals0_prefix := fun l hl h1 => by
+        have hne_l : l / 2 ≠ v := by
+          intro heq
+          rcases (litVar_eq_iff l lit.toNat).mp heq with hl1 | hl2
+          · have h1' : vals0[lit.toNat]?.getD 0#8 = 1#8 := hl1 ▸ h1
+            rw [h0_s0] at h1'; cases h1'
+          · have h1' : vals0[lit.toNat ^^^ 1]?.getD 0#8 = 1#8 := (show l = lit.toNat ^^^ 1 from hl2) ▸ h1
+            rw [h0_not_s0] at h1'; cases h1'
+        rw [List.getElem?_set_ne hne_l.symm, List.getElem?_set_ne hne_l.symm]
+        exact hbt.lvl_vals0_prefix l hl h1
+      trl_new_unassigned0 := fun k hk1 hk2 => by
+        by_cases he : k = te
+        · subst he; rw [List.getElem?_set_self ht_len, Option.getD_some]
+          exact ⟨h0_s0, h0_not_s0⟩
+        · rw [List.getElem?_set_ne (Ne.symm he)]
+          exact hbt.trl_new_unassigned0 k hk1 (by omega)
       trl_lits_lt := fun i hi => by
         by_cases he : i = te
         · subst he; rw [List.getElem?_set_self ht_len, Option.getD_some]; exact hlit
@@ -426,27 +445,37 @@ public theorem BbTrailInv.push {F_cur : List (List Nat)} {cur_vars saved0 max_lv
           · subst h2; right; left
             rw [List.getElem?_set_self (by omega), Option.getD_some]
           · rw [List.getElem?_set_ne (Ne.symm h2)]; exact hbt.vals_dom l hl
-      vals_true_trl := fun l hl hv1 => by
+      vals_neg_iff := fun l hl => by
+        by_cases h1 : l = lit.toNat ^^^ 1
+        · subst h1
+          rw [List.getElem?_set_self (by rw [List.length_set]; omega), Option.getD_some,
+            nat_xor1_xor1, List.getElem?_set_ne hne_lit.symm,
+            List.getElem?_set_self (by omega), Option.getD_some]
+          decide
+        · rw [List.getElem?_set_ne (Ne.symm h1)]
+          by_cases h2 : l = lit.toNat
+          · subst h2
+            rw [List.getElem?_set_self (by omega), Option.getD_some,
+              List.getElem?_set_self (by rw [List.length_set]; omega), Option.getD_some]
+            constructor <;> intro h <;> cases h
+          · have h1' : l ^^^ 1 ≠ lit.toNat := fun e => h1 (by rw [← e, nat_xor1_xor1])
+            have h2' : l ^^^ 1 ≠ lit.toNat ^^^ 1 := fun e => h2 (by
+              have := congrArg (· ^^^ 1) e; simpa only [nat_xor1_xor1] using this)
+            rw [List.getElem?_set_ne (Ne.symm h2),
+              List.getElem?_set_ne (Ne.symm h2'), List.getElem?_set_ne (Ne.symm h1')]
+            exact hbt.vals_neg_iff l hl
+      vals_true_new := fun l hl h0s hv1 => by
         by_cases h1 : l = lit.toNat ^^^ 1
         · subst h1
           rw [List.getElem?_set_self (by rw [List.length_set]; omega), Option.getD_some] at hv1
           cases hv1
         · rw [List.getElem?_set_ne (Ne.symm h1)] at hv1
           by_cases h2 : l = lit.toNat
-          · subst h2; exact ⟨te, by omega, by rw [List.getElem?_set_self ht_len, Option.getD_some]⟩
+          · subst h2; exact ⟨te, hbt.saved0_le, by omega,
+              by rw [List.getElem?_set_self ht_len, Option.getD_some]⟩
           · rw [List.getElem?_set_ne (Ne.symm h2)] at hv1
-            obtain ⟨i, hi, heq⟩ := hbt.vals_true_trl l hl hv1
-            exact ⟨i, by omega, by rw [List.getElem?_set_ne (by omega)]; exact heq⟩
-      vals_false_trl := fun l hl hvff => by
-        by_cases h1 : l = lit.toNat ^^^ 1
-        · subst h1; exact ⟨te, by omega, by
-            rw [List.getElem?_set_self ht_len, Option.getD_some, nat_xor1_xor1]⟩
-        · rw [List.getElem?_set_ne (Ne.symm h1)] at hvff
-          by_cases h2 : l = lit.toNat
-          · subst h2; rw [List.getElem?_set_self (by omega), Option.getD_some] at hvff; cases hvff
-          · rw [List.getElem?_set_ne (Ne.symm h2)] at hvff
-            obtain ⟨i, hi, heq⟩ := hbt.vals_false_trl l hl hvff
-            exact ⟨i, by omega, by rw [List.getElem?_set_ne (by omega)]; exact heq⟩
+            obtain ⟨i, hi1, hi2, heq⟩ := hbt.vals_true_new l hl h0s hv1
+            exact ⟨i, hi1, by omega, by rw [List.getElem?_set_ne (by omega)]; exact heq⟩
       lvl_le_max := fun i hi => by
         by_cases he : i = te
         · subst he; rw [List.getElem?_set_self ht_len, Option.getD_some,
@@ -494,15 +523,19 @@ public theorem BbTrailInv.unwind_valsEq {F_cur : List (List Nat)}
     { saved0_le := hs0_le
       cur_le_max := hcl'
       lvl0_zero := hbt.lvl0_zero
-      vals0_nz := hbt.vals0_nz
+      vals0_dom := hbt.vals0_dom
+      vals0_neg_iff := hbt.vals0_neg_iff
+      vals0_lvl_zero := hbt.vals0_lvl_zero
+      vals0_l0_entails := hbt.vals0_l0_entails
       trl_prefix := hbt.trl_prefix
-      vals_prefix := fun l hl hnz => by
-        obtain ⟨i, hi, hieq⟩ := hbt.vals0_nz l hl hnz
-        have htr : (trl[i]?.getD 0#32).toNat / 2 = l / 2 := by
-          rw [hbt.trl_prefix i hi]
-          rcases hieq with h | h <;> simp [h, nat_xor1_div2]
-        rw [hkeep_eq ⟨i, by omega, htr⟩]
-        exact hbt.vals_prefix l hl hnz
+      vals_prefix := fun l _ hnz => by
+        have hno : ∀ k, saved ≤ k → k < te →
+            l ≠ (trl[k]?.getD 0#32).toNat ∧ l ≠ (trl[k]?.getD 0#32).toNat ^^^ 1 := by
+          intro k hk1 hk2
+          obtain ⟨hz1, hz2⟩ := hbt.trl_new_unassigned0 k (by omega) hk2
+          exact ⟨fun e => hnz (e ▸ hz1), fun e => hnz (e ▸ hz2)⟩
+        rw [hpres l hno]
+        exact hbt.vals_prefix l ‹_› hnz
       vals_hi := fun l hl => by
         rw [hpres l fun k hk1 hk2 => ?_]
         · exact hbt.vals_hi l hl
@@ -510,6 +543,8 @@ public theorem BbTrailInv.unwind_valsEq {F_cur : List (List Nat)}
           have hknlt := litNeg_lt_two_mul hklt
           exact ⟨by omega, by omega⟩
       lvl_prefix := hbt.lvl_prefix
+      lvl_vals0_prefix := hbt.lvl_vals0_prefix
+      trl_new_unassigned0 := fun k hk1 hk2 => hbt.trl_new_unassigned0 k hk1 (by omega)
       trl_lits_lt := fun i hi => hbt.trl_lits_lt i (by omega)
       trl_vars_nodup := fun i j hi hj => hbt.trl_vars_nodup i j (by omega) (by omega)
       trl_vals_ok := fun i hi => by
@@ -527,7 +562,30 @@ public theorem BbTrailInv.unwind_valsEq {F_cur : List (List Nat)}
             fun k hk1 hk2 => ⟨fun e => hex ⟨k, hk1, hk2, Or.inl e⟩,
               fun e => hex ⟨k, hk1, hk2, Or.inr e⟩⟩
           rw [hpres l hno]; exact hbt.vals_dom l hl
-      vals_true_trl := fun l hl hv1 => by
+      vals_neg_iff := fun l hl => by
+        by_cases hex : ∃ k, saved ≤ k ∧ k < te ∧
+            (l = (trl[k]?.getD 0#32).toNat ∨ l = (trl[k]?.getD 0#32).toNat ^^^ 1)
+        · have hex' : ∃ k, saved ≤ k ∧ k < te ∧
+              (l ^^^ 1 = (trl[k]?.getD 0#32).toNat ∨
+                l ^^^ 1 = (trl[k]?.getD 0#32).toNat ^^^ 1) := by
+            rcases hex with ⟨k, hk1, hk2, h | h⟩
+            · exact ⟨k, hk1, hk2, Or.inr (congrArg (· ^^^ 1) h)⟩
+            · exact ⟨k, hk1, hk2, Or.inl (by rw [h, nat_xor1_xor1])⟩
+          rw [hclear l hex, hclear (l ^^^ 1) hex']
+          constructor <;> intro h <;> cases h
+        · have hno : ∀ k, saved ≤ k → k < te →
+              l ≠ (trl[k]?.getD 0#32).toNat ∧ l ≠ (trl[k]?.getD 0#32).toNat ^^^ 1 :=
+            fun k hk1 hk2 => ⟨fun e => hex ⟨k, hk1, hk2, Or.inl e⟩,
+              fun e => hex ⟨k, hk1, hk2, Or.inr e⟩⟩
+          have hno' : ∀ k, saved ≤ k → k < te →
+              l ^^^ 1 ≠ (trl[k]?.getD 0#32).toNat ∧
+              l ^^^ 1 ≠ (trl[k]?.getD 0#32).toNat ^^^ 1 := fun k hk1 hk2 =>
+            ⟨fun e => (hno k hk1 hk2).2 (by rw [← e, nat_xor1_xor1]),
+             fun e => (hno k hk1 hk2).1 (by
+               have := congrArg (· ^^^ 1) e; simpa only [nat_xor1_xor1] using this)⟩
+          rw [hpres l hno, hpres (l ^^^ 1) hno']
+          exact hbt.vals_neg_iff l hl
+      vals_true_new := fun l hl h0s hv1 => by
         by_cases hex : ∃ k, saved ≤ k ∧ k < te ∧
             (l = (trl[k]?.getD 0#32).toNat ∨ l = (trl[k]?.getD 0#32).toNat ^^^ 1)
         · rw [hclear l hex] at hv1; cases hv1
@@ -536,25 +594,10 @@ public theorem BbTrailInv.unwind_valsEq {F_cur : List (List Nat)}
             fun k hk1 hk2 => ⟨fun e => hex ⟨k, hk1, hk2, Or.inl e⟩,
               fun e => hex ⟨k, hk1, hk2, Or.inr e⟩⟩
           rw [hpres l hno] at hv1
-          obtain ⟨i, hi, heq⟩ := hbt.vals_true_trl l hl hv1
+          obtain ⟨i, hi1, hi2, heq⟩ := hbt.vals_true_new l hl h0s hv1
           have his : i < saved := Classical.byContradiction fun hge =>
-            (hno i (by omega) hi).1 heq.symm
-          exact ⟨i, his, heq⟩
-      vals_false_trl := fun l hl hvff => by
-        by_cases hex : ∃ k, saved ≤ k ∧ k < te ∧
-            (l = (trl[k]?.getD 0#32).toNat ∨ l = (trl[k]?.getD 0#32).toNat ^^^ 1)
-        · rw [hclear l hex] at hvff; cases hvff
-        · have hno : ∀ k, saved ≤ k → k < te →
-              l ≠ (trl[k]?.getD 0#32).toNat ∧ l ≠ (trl[k]?.getD 0#32).toNat ^^^ 1 :=
-            fun k hk1 hk2 => ⟨fun e => hex ⟨k, hk1, hk2, Or.inl e⟩,
-              fun e => hex ⟨k, hk1, hk2, Or.inr e⟩⟩
-          rw [hpres l hno] at hvff
-          obtain ⟨i, hi, heq⟩ := hbt.vals_false_trl l hl hvff
-          have his : i < saved := Classical.byContradiction fun hge => by
-            have hinv : l = (trl[i]?.getD 0#32).toNat ^^^ 1 := by
-              rw [heq, nat_xor1_xor1]
-            exact (hno i (by omega) hi).2 hinv
-          exact ⟨i, his, heq⟩
+            (hno i (by omega) hi2).1 heq.symm
+          exact ⟨i, hi1, his, heq⟩
       lvl_le_max := fun i hi => hbt.lvl_le_max i (by omega)
       l0_entails := fun i hi => hbt.l0_entails i (by omega) }
 
@@ -598,26 +641,25 @@ public theorem BbRoundTrailOk.to_bbTrailInv {F_cur : List (List Nat)} {cur_vars 
   { saved0_le := Nat.le_refl _
     cur_le_max := Nat.le_refl _
     lvl0_zero := hrt.lvl_zero
-    vals0_nz := fun l hl hnz => by
-      rcases hrt.vals_dom l hl with hz | h1 | hff
-      · exact absurd hz hnz
-      · obtain ⟨i, hi, heq⟩ := (hrt.vals_true_iff l hl).mp h1
-        exact ⟨i, hi, Or.inl heq⟩
-      · obtain ⟨i, hi, heq⟩ := (hrt.vals_false_iff l hl).mp hff
-        exact ⟨i, hi, Or.inr heq⟩
+    vals0_dom := hrt.vals_dom
+    vals0_neg_iff := hrt.vals_neg_iff
+    vals0_lvl_zero := hrt.vals_lvl_zero
+    vals0_l0_entails := hrt.vals_level0_sound
     trl_prefix := fun _ _ => rfl
     vals_prefix := fun _ _ _ => rfl
     vals_hi := fun _ _ => rfl
     lvl_prefix := fun _ _ => ⟨rfl, rfl⟩
+    lvl_vals0_prefix := fun _ _ _ => ⟨rfl, rfl⟩
+    trl_new_unassigned0 := fun _ hk1 hk2 => absurd hk1 (by omega)
     trl_lits_lt := hrt.trl_lits_lt
     trl_vars_nodup := hrt.trl_vars_nodup
     trl_vals_ok := fun i hi => by
       have hlt := hrt.trl_lits_lt i hi
-      exact ⟨(hrt.vals_true_iff _ hlt).mpr ⟨i, hi, rfl⟩,
-        (hrt.vals_false_iff _ (litNeg_lt_two_mul hlt)).mpr ⟨i, hi, (nat_xor1_xor1 _).symm⟩⟩
+      have h1 := hrt.trail_vals_true i hi
+      exact ⟨h1, (hrt.vals_neg_iff _ (litNeg_lt_two_mul hlt)).mpr (by simpa [nat_xor1_xor1] using h1)⟩
     vals_dom := hrt.vals_dom
-    vals_true_trl := fun l hl h1 => (hrt.vals_true_iff l hl).mp h1
-    vals_false_trl := fun l hl hff => (hrt.vals_false_iff l hl).mp hff
+    vals_neg_iff := hrt.vals_neg_iff
+    vals_true_new := fun l _ h0 h1 => by rw [h0] at h1; cases h1
     lvl_le_max := fun i hi => by rw [hrt.lvl_zero i hi]; exact Nat.le_refl 0
     l0_entails := fun i hi _ => hrt.level0_sound i hi }
 
@@ -636,34 +678,33 @@ public theorem BbTrailInv.to_bbRoundTrailOk {F_cur : List (List Nat)} {cur_vars 
       · exfalso
         rcases hbt.vals_dom l hl with hz | hp | hn
         · exact hcur hz
-        · obtain ⟨i, hi, heq⟩ := hbt.vals_true_trl l hl hp
-          rw [hbt.trl_prefix i hi] at heq
-          have := (hrt0.vals_true_iff l hl).mpr ⟨i, hi, heq⟩
-          rw [h0] at this; cases this
-        · obtain ⟨i, hi, heq⟩ := hbt.vals_false_trl l hl hn
-          rw [hbt.trl_prefix i hi] at heq
-          have := (hrt0.vals_false_iff l hl).mpr ⟨i, hi, heq⟩
-          rw [h0] at this; cases this
+        · obtain ⟨i, hi1, hi2, _⟩ := hbt.vals_true_new l hl h0 hp
+          omega
+        · have hp' := (hbt.vals_neg_iff l hl).mp hn
+          have h0' : vals0[l ^^^ 1]?.getD 0#8 = 0#8 := by
+            rcases hrt0.vals_dom _ (litNeg_lt_two_mul hl) with hz | h1' | hff'
+            · exact hz
+            · have hff := (hrt0.vals_neg_iff l hl).mpr h1'
+              rw [h0] at hff; cases hff
+            · have h1 := (hrt0.vals_neg_iff _ (litNeg_lt_two_mul hl)).mp hff'
+              rw [nat_xor1_xor1, h0] at h1; cases h1
+          obtain ⟨i, hi1, hi2, _⟩ := hbt.vals_true_new _ (litNeg_lt_two_mul hl) h0' hp'
+          omega
     · exact hbt.vals_prefix l hl (by rw [h1]; decide)
     · exact hbt.vals_prefix l hl (by rw [hff]; decide)
   exact
     { trl_lits_lt := hbt.trl_lits_lt
       trl_vars_nodup := hbt.trl_vars_nodup
       vals_dom := hbt.vals_dom
-      vals_true_iff := fun l hl => by
-        rw [hvals_eq l hl, hrt0.vals_true_iff l hl]
-        constructor
-        · rintro ⟨i, hi, heq⟩; exact ⟨i, hi, by rw [hbt.trl_prefix i hi, heq]⟩
-        · rintro ⟨i, hi, heq⟩; rw [hbt.trl_prefix i hi] at heq; exact ⟨i, hi, heq⟩
-      vals_false_iff := fun l hl => by
-        rw [hvals_eq l hl, hrt0.vals_false_iff l hl]
-        constructor
-        · rintro ⟨i, hi, heq⟩; exact ⟨i, hi, by rw [hbt.trl_prefix i hi, heq]⟩
-        · rintro ⟨i, hi, heq⟩; rw [hbt.trl_prefix i hi] at heq; exact ⟨i, hi, heq⟩
-      lvl_zero := fun i hi => by
-        rw [hbt.trl_prefix i hi, (hbt.lvl_prefix i hi).1]; exact hrt0.lvl_zero i hi
-      level0_sound := fun i hi => by
-        rw [hbt.trl_prefix i hi]; exact hrt0.level0_sound i hi }
+      vals_neg_iff := hbt.vals_neg_iff
+      trail_vals_true := fun i hi => (hbt.trl_vals_ok i hi).1
+      vals_lvl_zero := fun l hl h1 => by
+        rw [hvals_eq l hl] at h1
+        rw [(hbt.lvl_vals0_prefix l hl h1).1]
+        exact hrt0.vals_lvl_zero l hl h1
+      vals_level0_sound := fun l hl h1 => by
+        rw [hvals_eq l hl] at h1
+        exact hrt0.vals_level0_sound l hl h1 }
 
 public theorem CoreWitnessInv.to_bbRoundTrailOk {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
@@ -674,11 +715,11 @@ public theorem CoreWitnessInv.to_bbRoundTrailOk {F0 : CNF Nat} {F_cur : List (Li
     { trl_lits_lt := hw.trail_lits_lt
       trl_vars_nodup := hw.trail_vars_nodup
       vals_dom := hw.vals_domain
-      vals_true_iff := hw.vals_true_iff
-      vals_false_iff := hw.vals_false_iff
-      lvl_zero := fun i hi => Nat.le_zero.mp (hl0_nat ▸ hw.lvl_le i hi)
-      level0_sound := fun i hi =>
-        hw.level0_sound i hi (Nat.le_zero.mp (hl0_nat ▸ hw.lvl_le i hi)) }
+      vals_neg_iff := hw.vals_neg_iff
+      trail_vals_true := hw.trail_vals_true
+      vals_lvl_zero := fun l hl hv1 => Nat.le_zero.mp (hl0_nat ▸ hw.vals_lvl_le l hl hv1)
+      vals_level0_sound := fun l hl hv1 =>
+        hw.vals_level0_sound l hl hv1 (Nat.le_zero.mp (hl0_nat ▸ hw.vals_lvl_le l hl hv1)) }
 
 public theorem CoreWitnessInv.of_bbRound {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs vs' : ArrVals}
@@ -710,6 +751,19 @@ public theorem CoreWitnessInv.of_bbRound {F0 : CNF Nat} {F_cur : List (List Nat)
       let v := (vs'.trail[i]?.getD 0#32).toNat / 2
       vs'.level[v]? = vs.level[v]? ∧ vs'.reason[v]? = vs.reason[v]? := by
     intro i hi; rw [htrl_eq i hi]; exact hbt'.lvl_prefix i (hte_nat ▸ hi)
+  have hv_rsn0 : ∀ l < 2 * h'.cur_vars.toNat,
+      vs'.values[l]?.getD 0#8 = 1#8 →
+      vs'.reason[l / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 := by
+    intro l hl hv1
+    have hl' : l < 2 * h.cur_vars.toNat := hcv_nat ▸ hl
+    have hv0 : vs.values[l]?.getD 0#8 = 1#8 := by
+      rcases hbt'.vals0_dom l hl' with h0 | h1 | hff
+      · exfalso; obtain ⟨i, hi1, hi2, _⟩ := hbt'.vals_true_new l hl' h0 hv1; omega
+      · exact h1
+      · have hp := hbt'.vals_prefix l hl' (by rw [hff]; decide)
+        rw [hv1, hff] at hp; cases hp
+    rw [(hbt'.lvl_vals0_prefix l hl' hv0).2]
+    exact hw0.vals_level0_rsn_none l hl' hv0 (Nat.le_zero.mp (hl0_nat ▸ hw0.vals_lvl_le l hl' hv0))
   exact
     { ext_sound := hcv_nat ▸ hw0.ext_sound
       inconsistent_sound := hinc ▸ hw0.inconsistent_sound
@@ -719,21 +773,20 @@ public theorem CoreWitnessInv.of_bbRound {F0 : CNF Nat} {F_cur : List (List Nat)
       trail_lits_lt := fun i hi => by rw [hcv_nat]; exact hrt'.trl_lits_lt i (hte_nat ▸ hi)
       trail_vars_nodup := fun i j hi hj => hrt'.trl_vars_nodup i j (hte_nat ▸ hi) (hte_nat ▸ hj)
       vals_domain := fun l hl => hrt'.vals_dom l (hcv_nat ▸ hl)
-      vals_true_iff := fun l hl => by
-        simpa only [hte_nat] using hrt'.vals_true_iff l (hcv_nat ▸ hl)
-      vals_false_iff := fun l hl => by
-        simpa only [hte_nat] using hrt'.vals_false_iff l (hcv_nat ▸ hl)
-      lvl_le := fun i hi => by rw [hrt'.lvl_zero i (hte_nat ▸ hi)]; omega
+      vals_neg_iff := fun l hl => hrt'.vals_neg_iff l (hcv_nat ▸ hl)
+      trail_vals_true := fun i hi => hrt'.trail_vals_true i (hte_nat ▸ hi)
+      vals_pos_on_trail := fun l hl hv1 hpos => by
+        have hz := hrt'.vals_lvl_zero l (hcv_nat ▸ hl) hv1
+        omega
+      vals_lvl_le := fun l hl hv1 => by
+        rw [hrt'.vals_lvl_zero l (hcv_nat ▸ hl) hv1]; omega
       dec_earliest := fun _ j _ hj _ hpos => by
         have hlv := hrt'.lvl_zero j (hte_nat ▸ hj); omega
       levels_inhabited := fun _ _ _ => by omega
-      level0_sound := fun i hi _ => hrt'.level0_sound i (hte_nat ▸ hi)
+      vals_level0_sound := fun l hl hv1 _ => hrt'.vals_level0_sound l (hcv_nat ▸ hl) hv1
       trail_pos_inv := fun i hi => by
         rw [htp, htrl_eq i hi]; exact hw0.trail_pos_inv i (hte_nat ▸ hi)
-      level0_rsn_none := fun idx hidx _ => by
-        rw [(hlvl_eq idx hidx).2, htrl_eq idx hidx]
-        exact hw0.level0_rsn_none idx (hte_nat ▸ hidx)
-          (Nat.le_zero.mp (hl0_nat ▸ hw0.lvl_le idx (hte_nat ▸ hidx)))
+      vals_level0_rsn_none := fun l hl hv1 _ => hv_rsn0 l hl hv1
       frame_trail_lt := fun L hL => by
         obtain rfl : L = 0 := by omega
         rw [hft, hte_nat]; exact hw0.frame_trail_lt 0 (Nat.zero_le _)
@@ -743,13 +796,15 @@ public theorem CoreWitnessInv.of_bbRound {F0 : CNF Nat} {F_cur : List (List Nat)
         exact Nat.le_refl _
       frame_trail_before_lt := fun _ _ _ => by omega
       reason_inv := fun idx hidx hne => by
-        have hr0 := hw0.level0_rsn_none idx (hte_nat ▸ hidx)
-          (Nat.le_zero.mp (hl0_nat ▸ hw0.lvl_le idx (hte_nat ▸ hidx)))
-        rw [(hlvl_eq idx hidx).2, htrl_eq idx hidx] at hne; exact absurd hr0 hne
+        have hl1 := hrt'.trail_vals_true idx (hte_nat ▸ hidx)
+        have hl_lt := hrt'.trl_lits_lt idx (hte_nat ▸ hidx)
+        have hr0 := hv_rsn0 (vs'.trail[idx]?.getD 0#32).toNat (hcv_nat ▸ hl_lt) hl1
+        exact absurd hr0 hne
       reason_lit_mem := fun idx hidx hne => by
-        have hr0 := hw0.level0_rsn_none idx (hte_nat ▸ hidx)
-          (Nat.le_zero.mp (hl0_nat ▸ hw0.lvl_le idx (hte_nat ▸ hidx)))
-        rw [(hlvl_eq idx hidx).2, htrl_eq idx hidx] at hne; exact absurd hr0 hne
+        have hl1 := hrt'.trail_vals_true idx (hte_nat ▸ hidx)
+        have hl_lt := hrt'.trl_lits_lt idx (hte_nat ▸ hidx)
+        have hr0 := hv_rsn0 (vs'.trail[idx]?.getD 0#32).toNat (hcv_nat ▸ hl_lt) hl1
+        exact absurd hr0 hne
       srch_ok := by rw [hal, har]; exact hw0.srch_ok }
 
 public theorem BackboneProbeSeg.single {F_cur : List (List Nat)} {cur_vars saved max_lvl : Nat}

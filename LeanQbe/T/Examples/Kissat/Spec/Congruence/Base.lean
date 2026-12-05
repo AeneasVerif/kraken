@@ -60,9 +60,9 @@ open LeanQbe.T.Examples.Kissat.Spec.Watch
 @[expose] def congUnitFoldArrs : List ArrayFieldTag :=
   assignUnitArrs ++ [.arena, .watch_vec, .watch_stk, .repr, .tarjan_mark]
 
-/-- Exact `20`-array footprint of `kissat_congruence_equiv_fold`. -/
+/-- Exact `21`-array footprint of `kissat_congruence_equiv_fold`. -/
 @[expose] def congEquivFoldArrs : List ArrayFieldTag :=
-  congUnitFoldArrs ++ [.wsort]
+  congUnitFoldArrs ++ [.wsort, .glue_used]
 
 /-- Exact `7`-array footprint of `kissat_congruence_has_clause_k` and
 `kissat_congruence_try_xor_ite`. -/
@@ -82,9 +82,25 @@ open LeanQbe.T.Examples.Kissat.Spec.Watch
 @[expose] def congExtractBinsArrs : List ArrayFieldTag :=
   addBinArrs ++ [.arena, .work_stk1, .scratch_buf]
 
-/-- Exact `22`-array footprint of `kissat_congruence_find_units_equivs`. -/
+/-- Exact `23`-array footprint of `kissat_congruence_find_units_equivs`. -/
 @[expose] def congFindUnitsArrs : List ArrayFieldTag :=
-  congEquivFoldArrs ++ [.lit_mark, .tmp_lits]
+  congEquivFoldArrs ++ [.lit_mark, .tmp_lits, .scratch_buf]
+
+/-- Exact `21`-array footprint of `kissat_congruence_eval_equiv`. -/
+@[expose] def congEvalEquivArrs : List ArrayFieldTag :=
+  congEquivFoldArrs ++ [.scratch_buf]
+
+/-- Exact `2`-array footprint of `kissat_congruence_ht_remove`. -/
+@[expose] def congHtRemoveArrs : List ArrayFieldTag :=
+  [.tmp_lits, .scratch_buf]
+
+/-- Exact `4`-array header footprint of `kissat_cong_save_clear_bins`. -/
+@[expose] def congSaveClearBinsArrs : List ArrayFieldTag :=
+  [.values, .watch_vec, .watch_stk, .lit_mark]
+
+/-- Exact `13`-array header footprint of `kissat_cong_restore_bins`. -/
+@[expose] def congRestoreBinsArrs : List ArrayFieldTag :=
+  assignUnitArrs ++ [.watch_vec, .watch_stk]
 
 /-- Exact `9`-array footprint of `kissat_congruence_extract_and_clause`. -/
 @[expose] def congExtractAndArrs : List ArrayFieldTag :=
@@ -107,10 +123,10 @@ open LeanQbe.T.Examples.Kissat.Spec.Watch
 @[expose] def congEnqVarArrs : List ArrayFieldTag :=
   [.scratch_buf]
 
-/-- Exact `24`-array footprint of `kissat_congruence_eval_gate` and
-`kissat_congruence_worklist`. -/
+/-- Exact `24`-array footprint of `kissat_congruence_eval_gate`,
+`kissat_congruence_worklist_extract`, and `kissat_congruence_worklist_merge`. -/
 @[expose] def congEvalGateArrs : List ArrayFieldTag :=
-  congFindUnitsArrs ++ [.min_clr, .scratch_buf]
+  congFindUnitsArrs ++ [.min_clr]
 
 /-- Exact `24`-array footprint of `kissat_congruence_forward_subsume`. -/
 @[expose] def congFwdSubsumeArrs : List ArrayFieldTag :=
@@ -126,10 +142,11 @@ open LeanQbe.T.Examples.Kissat.Spec.Watch
   [.flags, .values, .arena, .scratch_buf, .tarjan_reach, .watch_vec, .watch_stk, .wsort,
    .work_stk1, .work_stk2]
 
-/-- Exact `28`-array transitive footprint of top-level `kissat_congruence`. -/
+/-- Exact `29`-array transitive footprint of top-level `kissat_congruence`. -/
 @[expose] def congAllArrs : List ArrayFieldTag :=
   assignUnitArrs ++ [.lit_mark, .tmp_lits, .min_clr, .watch_vec, .repr, .arena, .watch_stk,
-    .wsort, .work_stk1, .work_stk2, .tarjan_mark, .tarjan_reach, .red_refs, .scratch_buf]
+    .wsort, .glue_used, .work_stk1, .work_stk2, .tarjan_mark, .tarjan_reach, .red_refs,
+    .scratch_buf]
 
 /-! ## 2. Capacity Bounds, Literal Marks & Union-Find Predicates -/
 
@@ -186,15 +203,18 @@ structure CongDenseCore (F0 : CNF Nat) (F_cur : List (List Nat))
 /-- Maximum AND gate arity (`congruenceandarity = 1,000,000`). -/
 @[expose] def congAndArityMax : Nat := 1000000
 
-/-- Maximum dynamic power-of-2 `occ_bkt` (`2^21 = 2,097,152`). -/
-@[expose] def congOccBktMax : Nat := 2097152
+/-- Maximum dynamic power-of-2 `occ_bkt` (`2^22 = 4,194,304`). -/
+@[expose] def congOccBktMax : Nat := 4194304
 
 /-- Maximum dynamic congruence hash-table bucket count (`8,388,608`). -/
 @[expose] def congHashMaxSz : Nat := 8388608
 
-/-- Decoded arity of a gate meta word: 28-bit for `tag = 3` (wide AND), 8-bit otherwise. -/
+/-- Garbage gate flag (`CONG_GARB_FLAG = 0x04000000`). -/
+@[expose] def congGarbFlag : BitVec 32 := 0x04000000#32
+
+/-- Decoded arity of a gate meta word: 26-bit for `tag = 3` (wide AND), 8-bit otherwise. -/
 @[expose] def congGateArity (mword : BitVec 32) : Nat :=
-  if (mword >>> 28) = 3#32 then (mword &&& 0x0FFFFFFF#32).toNat
+  if (mword >>> 28) = 3#32 then (mword &&& 0x03FFFFFF#32).toNat
   else (mword &&& 0xFF#32).toNat
 
 /-- Physical payload word stride (`3` when collapsed-ITE flag `0x08000000` is set). -/
@@ -204,25 +224,30 @@ structure CongDenseCore (F0 : CNF Nat) (F_cur : List (List Nat))
 /-- Valid extracted gate parameterized by maximum AND arity `maxA ≤ 1,000,000`. -/
 @[expose] def CongGateAt (maxA : Nat) (F_cur : List (List Nat)) (cur_vars : Nat)
     (scr : List (BitVec 32)) (g_len g : Nat) : Prop :=
-  ∃ (lhs mword : BitVec 32),
+  ∃ (lhs mword : BitVec 32) (eff_arity : Nat),
     scr[g]? = some lhs ∧ scr[g + 1]? = some mword ∧
     lhs.toNat < 2 * cur_vars ∧
     let tag := (mword >>> 28).toNat
     let arity := congGateArity mword
     let stride := congGateStride mword
     g + 2 + stride ≤ g_len ∧ arity ≤ stride ∧ arity ≤ cur_vars ∧ arity ≤ maxA ∧
+    eff_arity ≤ arity ∧
     ((mword &&& 0x08000000#32) ≠ 0#32 → (tag = 0 ∨ tag = 1) ∧ arity = 2) ∧
-    (∀ k < arity, ∃ r : BitVec 32, scr[g + 2 + k]? = some r ∧ r.toNat < 2 * cur_vars) ∧
-    (((tag = 0 ∧ 2 ≤ arity ∧ arity ≤ 64 ∨ tag = 3 ∧ 65 ≤ arity) ∧
-        AndGateDef (cnfOfClauses F_cur) lhs.toNat
-          (((scr.drop (g + 2)).take arity).map BitVec.toNat)) ∨
-     (tag = 1 ∧ 2 ≤ arity ∧ arity ≤ 4 ∧
-        XorListGateDef (cnfOfClauses F_cur) lhs.toNat
-          (((scr.drop (g + 2)).take arity).map BitVec.toNat)) ∨
-     (tag = 2 ∧ arity = 3 ∧
-        IteGateDef (cnfOfClauses F_cur) lhs.toNat
-          (scr[g + 2]?.getD 0#32).toNat (scr[g + 3]?.getD 0#32).toNat
-          (scr[g + 4]?.getD 0#32).toNat))
+    (eff_arity < arity → scr[g + 2 + eff_arity]? = some 0xFFFFFFFF#32) ∧
+    (∀ k < eff_arity, ∃ r : BitVec 32,
+      scr[g + 2 + k]? = some r ∧ r ≠ 0xFFFFFFFF#32 ∧ r.toNat < 2 * cur_vars) ∧
+    ((mword &&& congGarbFlag) = 0#32 →
+      2 ≤ eff_arity ∧
+      (((tag = 0 ∧ 2 ≤ arity ∧ arity ≤ 64 ∨ tag = 3 ∧ 65 ≤ arity) ∧
+          AndGateDef (cnfOfClauses F_cur) lhs.toNat
+            (((scr.drop (g + 2)).take eff_arity).map BitVec.toNat)) ∨
+       (tag = 1 ∧ 2 ≤ arity ∧ arity ≤ 4 ∧
+          XorListGateDef (cnfOfClauses F_cur) lhs.toNat
+            (((scr.drop (g + 2)).take eff_arity).map BitVec.toNat)) ∨
+       (tag = 2 ∧ arity = 3 ∧ eff_arity = 3 ∧
+          IteGateDef (cnfOfClauses F_cur) lhs.toNat
+            (scr[g + 2]?.getD 0#32).toNat (scr[g + 3]?.getD 0#32).toNat
+            (scr[g + 4]?.getD 0#32).toNat)))
 
 /-- Contiguous sequence of valid `CongGateAt maxA` gates in `scr[g ..< g_len)`. -/
 inductive CongGateSeqOk (maxA : Nat) (F_cur : List (List Nat)) (cur_vars : Nat)
@@ -240,12 +265,12 @@ inductive CongGateInSeq (scr : List (BitVec 32)) (g_len target : Nat) : Nat → 
       CongGateInSeq scr g_len target (g + 2 + congGateStride (scr[g + 1]?.getD 0#32)) →
       CongGateInSeq scr g_len target g
 
-/-- Every non-empty hash slot in `scr[ht_off ..< ht_off + ht_sz)` points to a valid gate. -/
+/-- Every non-empty, non-tombstone hash slot in `scr[ht_off ..< ht_off + ht_sz)` points to a valid gate. -/
 @[expose] def CongHtInv (maxA : Nat) (F_cur : List (List Nat)) (cur_vars : Nat)
     (scr0 scr : List (BitVec 32)) (g_len ht_off ht_sz : Nat) : Prop :=
   ∀ k < ht_sz,
     let ent := scr[ht_off + k]?.getD 0xFFFFFFFF#32
-    ent = 0xFFFFFFFF#32 ∨
+    ent = 0xFFFFFFFF#32 ∨ ent = 0xFFFFFFFE#32 ∨
       (CongGateAt maxA F_cur cur_vars scr0 g_len ent.toNat ∧
        CongGateInSeq scr0 g_len ent.toNat 0)
 
@@ -259,10 +284,15 @@ inductive CongGateInSeq (scr : List (BitVec 32)) (g_len target : Nat) : Nat → 
       let cr := vs.scratch_buf[ht_off + idx]?.getD 0xFFFFFFFF#32
       cr = 0xFFFFFFFF#32 ∨ cr.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat
 
-/-- Dynamic power-of-2 congruence control layout (`occ_bkt = 2^p ≤ 2,097,152`). -/
+/-- Bitset word count for `inq` (`max 1 ((cur_vars + 31) / 32)`). -/
+@[expose] def congInqWords (cur_vars : Nat) : Nat :=
+  max 1 ((cur_vars + 31) / 32)
+
+/-- Dynamic power-of-2 congruence control layout (`occ_bkt = 2^p ≤ 4,194,304`). -/
 @[expose] def CongCtrlLayout (h : FullHdr) (scr : List (BitVec 32)) (g_len ctrl_off occ_bkt
-    bkt_off inq_off q_off ht_off ht_sz : Nat) : Prop :=
-  ctrl_off < h.scratch_cap.toNat ∧ ctrl_off + 8 ≤ h.scratch_cap.toNat ∧
+    bkt_off tail_off inq_off q_off ht_off ht_sz : Nat) : Prop :=
+  let inq_words := congInqWords h.cur_vars.toNat
+  0 < ctrl_off ∧ ctrl_off < h.scratch_cap.toNat ∧ ctrl_off + 12 ≤ h.scratch_cap.toNat ∧
   g_len ≤ ctrl_off ∧ g_len ≤ 0x03FFFFFF ∧
   scr[ctrl_off]?.getD 0#32 = BitVec.ofNat 32 occ_bkt ∧
   scr[ctrl_off + 1]?.getD 0#32 = BitVec.ofNat 32 bkt_off ∧
@@ -270,23 +300,24 @@ inductive CongGateInSeq (scr : List (BitVec 32)) (g_len target : Nat) : Nat → 
   scr[ctrl_off + 3]?.getD 0#32 = BitVec.ofNat 32 q_off ∧
   scr[ctrl_off + 6]?.getD 0#32 = BitVec.ofNat 32 ht_off ∧
   scr[ctrl_off + 7]?.getD 0#32 = BitVec.ofNat 32 ht_sz ∧
-  0 < occ_bkt ∧ occ_bkt ≤ congOccBktMax ∧ (∃ p : Nat, 1 ≤ p ∧ p ≤ 21 ∧ occ_bkt = 2 ^ p) ∧
+  scr[ctrl_off + 9]?.getD 0#32 = BitVec.ofNat 32 tail_off ∧
+  0 < occ_bkt ∧ occ_bkt ≤ congOccBktMax ∧ (∃ p : Nat, 1 ≤ p ∧ p ≤ 22 ∧ occ_bkt = 2 ^ p) ∧
   0 < ht_sz ∧
-  ctrl_off + 8 ≤ q_off ∧ q_off + occ_bkt ≤ inq_off ∧
-  inq_off + occ_bkt ≤ bkt_off ∧ bkt_off + occ_bkt ≤ ht_off ∧
-  ht_off + ht_sz ≤ h.scratch_cap.toNat ∧
+  ctrl_off + 12 ≤ q_off ∧ q_off + occ_bkt ≤ inq_off ∧
+  inq_off + inq_words ≤ tail_off ∧ tail_off + occ_bkt ≤ bkt_off ∧
+  bkt_off + occ_bkt ≤ ht_off ∧ ht_off + ht_sz ≤ h.scratch_cap.toNat ∧
   (scr[ctrl_off + 4]?.getD 0#32).toNat < occ_bkt ∧
   (scr[ctrl_off + 5]?.getD 0#32).toNat ≤ occ_bkt ∧
   (∀ k < (scr[ctrl_off + 5]?.getD 0#32).toNat,
     (scr[q_off + ((scr[ctrl_off + 4]?.getD 0#32).toNat + k) % occ_bkt]?.getD 0#32).toNat <
-      occ_bkt)
+      2 * h.cur_vars.toNat)
 
-/-- Queue context passed to `kissat_congruence_enqueue_var` and `kissat_congruence_eval_gate`. -/
+/-- Queue context passed to `kissat_congruence_enqueue_var` and `kissat_congruence_eval_equiv`. -/
 @[expose] def CongQueueCtx (h : FullHdr) (scr : List (BitVec 32))
     (g_len ctrl_off ht_off ht_sz : Nat) : Prop :=
-  ctrl_off = h.scratch_cap.toNat ∨
-  ∃ occ_bkt bkt_off inq_off q_off,
-    CongCtrlLayout h scr g_len ctrl_off occ_bkt bkt_off inq_off q_off ht_off ht_sz
+  ctrl_off = 0 ∨ ctrl_off = h.scratch_cap.toNat ∨
+  ∃ occ_bkt bkt_off tail_off inq_off q_off,
+    CongCtrlLayout h scr g_len ctrl_off occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz
 
 /-- Pointwise invariant across `n` adjacent `(u32, u32)` pairs stored in `a[0 ..< 2*n)`. -/
 @[expose] def CongPairsOk (P : BitVec 32 → BitVec 32 → Prop) (a : List (BitVec 32))

@@ -7,9 +7,11 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.HdrRecord
 public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
 public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
+public import LeanQbe.T.Examples.Kissat.Spec.Collect.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Forward.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Gates.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Logic.CanonicalEnv
 
@@ -18,9 +20,9 @@ public import LeanQbe.T.Logic.CanonicalEnv
 
 Pure array-footprint tag lists (`Spec.ArrSet`), Option D header frame relations (`FullHdr.CfgEq`),
 small-footprint bounds structures, BVE occurrence-entry predicates, and serialized resolvent-buffer
-invariants shared by the `16` per-function specifications under `Spec/Eliminate/*.lean`, reusing
-the canonical arena, watch, witness, literal-mark, and `tarjan_mark` invariants from
-`Spec.Dense.Base`, `Spec.Forward.Base`, and `Spec.Definition.Base`.
+invariants shared by the `15` per-function specifications under `Spec/Eliminate/*.lean`, reusing
+the canonical arena, watch, witness, literal-mark, `tarjan_mark`, and `Gates` BVE invariants from
+`Spec.Dense.Base`, `Spec.Forward.Base`, `Spec.Gates.Base`, and `Spec.Definition.Base`.
 
 Zero `Spec` function contracts, zero `Src.*` imports, zero `Proof.*` imports.
 -/
@@ -35,66 +37,96 @@ open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Forward
+open LeanQbe.T.Examples.Kissat.Spec.Gates
 open LeanQbe.T.Examples.Kissat.Spec.Definition
 
 /-! ## 1. Exact Transitive Array Footprint Lists (`Spec.ArrSet`) -/
 
-/-- Exact `8`-array transitive footprint of `kissat_bve_weaken_clauses`
-(`values`, `flags`, `level`, `watch_vec`, `arena`, `watch_stk`, `extend_stk`, `scratch_buf`). -/
+/-- Exact `10`-array footprint of `kissat_bve_collect_occurrences`
+(`= Gates.bveElimClauseArrs`). -/
+@[expose] def bveCollectArrs : List ArrayFieldTag :=
+  bveElimClauseArrs
+
+/-- Exact `12`-array footprint of `kissat_generate_resolvent_pair_lit` and
+`kissat_generate_resolvent_pair` (`Gates.bveGateM8Arrs` + `tmp_lits`). -/
+@[expose] def bveResolvePairArrs : List ArrayFieldTag :=
+  bveGateM8Arrs ++ [.tmp_lits]
+
+/-- Exact `15`-array footprint of `kissat_bve_flush_units_while_connected`
+(`Dense.densePropArrs` + `q_stamp`, `score`, `work_stk1`, `sim_sig`, `scratch_buf`). -/
+@[expose] def bveFlushArrs : List ArrayFieldTag :=
+  densePropArrs ++ [.q_stamp, .score, .work_stk1, .sim_sig, .scratch_buf]
+
+/-- Exact `12`-array transitive footprint of `kissat_bve_weaken_clauses`. -/
 @[expose] def bveWeakenArrs : List ArrayFieldTag :=
-  [.values, .flags, .level, .watch_vec, .arena, .watch_stk, .extend_stk, .scratch_buf]
+  [.values, .flags, .level, .arena, .watch_vec, .watch_stk, .q_stamp, .score, .work_stk1,
+   .sim_sig, .extend_stk, .scratch_buf]
 
-/-- Exact `6`-array transitive footprint of `kissat_bve_weaken_unit`
-(`flags`, `watch_vec`, `arena`, `watch_stk`, `extend_stk`, `scratch_buf`). -/
+/-- Exact `11`-array transitive footprint of `kissat_bve_weaken_unit`. -/
 @[expose] def bveWeakenUnitArrs : List ArrayFieldTag :=
-  [.flags, .watch_vec, .arena, .watch_stk, .extend_stk, .scratch_buf]
+  [.values, .flags, .arena, .watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .sim_sig,
+   .extend_stk, .scratch_buf]
 
-/-- Exact `19`-array transitive footprint of `kissat_bve_commit_resolvents`
-(`Dense.denseUnitArrs` + `wsort`, `scratch_buf`). -/
+/-- Exact `25`-array transitive footprint of `kissat_bve_commit_resolvents`
+(`Dense.denseUnitArrs` + `tmp_lits`, `wsort`, `glue_used`, `work_stk1`, `sim_sig`, `scratch_buf`,
+`q_prev`, `q_next`). -/
 @[expose] def bveCommitArrs : List ArrayFieldTag :=
-  denseUnitArrs ++ [.wsort, .scratch_buf]
+  denseUnitArrs ++
+    [.tmp_lits, .wsort, .glue_used, .work_stk1, .sim_sig, .scratch_buf, .q_prev, .q_next]
 
-/-- Exact `26`-array transitive footprint of `kissat_eliminate_variable`
+/-- Exact `28`-array transitive footprint of `kissat_eliminate_variable`
 (`Dense.denseUnitArrs` + `lit_mark`, `tmp_lits`, `wsort`, `scratch_buf`, `extend_stk`, `q_prev`,
-`q_next`, `tarjan_mark`, `glue_used`). Frames out `work_stk1`, `work_stk2`, `min_clr`, `sim_sig`,
+`q_next`, `tarjan_mark`, `glue_used`, `work_stk1`, `sim_sig`). Frames out `work_stk2`, `min_clr`,
 `red_refs`, `last_learned`, `delayed`, and all non-BVE arrays. -/
 @[expose] def elimVarArrs : List ArrayFieldTag :=
   denseUnitArrs ++
     [.lit_mark, .tmp_lits, .wsort, .scratch_buf, .extend_stk, .q_prev, .q_next,
-     .tarjan_mark, .glue_used]
+     .tarjan_mark, .glue_used, .work_stk1, .sim_sig]
 
-/-- Exact `31`-array transitive footprint of `kissat_eliminate_variables`
-(`elimVarArrs` + `red_refs`, `min_clr`, `work_stk1`, `work_stk2`, `sim_sig`). -/
+/-- Exact `32`-array transitive footprint of `kissat_eliminate_variables`
+(`elimVarArrs` + `red_refs`, `min_clr`, `work_stk2`, `last_learned`). -/
 @[expose] def elimVarsArrs : List ArrayFieldTag :=
-  elimVarArrs ++ [.red_refs, .min_clr, .work_stk1, .work_stk2, .sim_sig]
+  elimVarArrs ++ [.red_refs, .min_clr, .work_stk2, .last_learned]
 
 /-- Exact `33`-array transitive footprint of `kissat_eliminate`
-(`elimVarsArrs` + `last_learned`, `delayed`, paired with `M6HdrExt`). -/
+(`elimVarsArrs` + `delayed`, paired with `M6HdrExt`). -/
 @[expose] def eliminateArrs : List ArrayFieldTag :=
-  elimVarsArrs ++ [.last_learned, .delayed]
+  elimVarsArrs ++ [.delayed]
 
-theorem bveWeakenArrs_length : bveWeakenArrs.length = 8 := by decide
+theorem bveCollectArrs_length : bveCollectArrs.length = 10 := by decide
+theorem bveCollectArrs_nodup : bveCollectArrs.Nodup := by decide
+theorem bveResolvePairArrs_length : bveResolvePairArrs.length = 12 := by decide
+theorem bveResolvePairArrs_nodup : bveResolvePairArrs.Nodup := by decide
+theorem bveFlushArrs_length : bveFlushArrs.length = 15 := by decide
+theorem bveFlushArrs_nodup : bveFlushArrs.Nodup := by decide
+theorem bveWeakenArrs_length : bveWeakenArrs.length = 12 := by decide
 theorem bveWeakenArrs_nodup : bveWeakenArrs.Nodup := by decide
-theorem bveWeakenUnitArrs_length : bveWeakenUnitArrs.length = 6 := by decide
+theorem bveWeakenUnitArrs_length : bveWeakenUnitArrs.length = 11 := by decide
 theorem bveWeakenUnitArrs_nodup : bveWeakenUnitArrs.Nodup := by decide
-theorem bveCommitArrs_length : bveCommitArrs.length = 19 := by decide
+theorem bveCommitArrs_length : bveCommitArrs.length = 25 := by decide
 theorem bveCommitArrs_nodup : bveCommitArrs.Nodup := by decide
-theorem elimVarArrs_length : elimVarArrs.length = 26 := by decide
+theorem elimVarArrs_length : elimVarArrs.length = 28 := by decide
 theorem elimVarArrs_nodup : elimVarArrs.Nodup := by decide
-theorem elimVarsArrs_length : elimVarsArrs.length = 31 := by decide
+theorem elimVarsArrs_length : elimVarsArrs.length = 32 := by decide
 theorem elimVarsArrs_nodup : elimVarsArrs.Nodup := by decide
 theorem eliminateArrs_length : eliminateArrs.length = 33 := by decide
 theorem eliminateArrs_nodup : eliminateArrs.Nodup := by decide
 
+theorem bveCollectArrs_subset_elimVarArrs : bveCollectArrs ⊆ elimVarArrs := by decide
+theorem bveResolvePairArrs_subset_elimVarArrs : bveResolvePairArrs ⊆ elimVarArrs := by decide
+theorem bveFlushArrs_subset_elimVarArrs : bveFlushArrs ⊆ elimVarArrs := by decide
 theorem bveWeakenArrs_subset_elimVarArrs : bveWeakenArrs ⊆ elimVarArrs := by decide
 theorem bveWeakenUnitArrs_subset_elimVarArrs : bveWeakenUnitArrs ⊆ elimVarArrs := by decide
 theorem bveCommitArrs_subset_elimVarArrs : bveCommitArrs ⊆ elimVarArrs := by decide
 theorem defGatesArrs_subset_elimVarArrs : defGatesArrs ⊆ elimVarArrs := by decide
+theorem defGatesM8Arrs_subset_elimVarArrs : defGatesM8Arrs ⊆ elimVarArrs := by decide
 theorem denseUnitArrs_subset_elimVarArrs : denseUnitArrs ⊆ elimVarArrs := by decide
 theorem elimVarArrs_subset_elimVarsArrs : elimVarArrs ⊆ elimVarsArrs := by decide
 theorem forwardSubArrs_subset_elimVarsArrs : forwardSubArrs ⊆ elimVarsArrs := by decide
+theorem collectDenseArrs_subset_elimVarsArrs : collectDenseArrs ⊆ elimVarsArrs := by decide
 theorem elimVarsArrs_subset_eliminateArrs : elimVarsArrs ⊆ eliminateArrs := by decide
 theorem enterDenseArrs_subset_eliminateArrs : enterDenseArrs ⊆ eliminateArrs := by decide
 theorem resumeSparseArrs_subset_eliminateArrs : resumeSparseArrs ⊆ eliminateArrs := by decide
@@ -212,36 +244,21 @@ structure BveWeakenBounds (h : FullHdr) : Prop where
   arena_cap_lt : h.arena_cap.toNat < 2 * dimacsBound
   wcap_lt : h.wcap.toNat < 2 * dimacsBound
   scratch_cap_lt : h.scratch_cap.toNat < dimacsBound
-  extend_cap_lt : h.extend_cap.toNat < dimacsBound
+  scr_min : 1060 ≤ h.scratch_cap.toNat
   cur_vars_le : h.cur_vars.toNat ≤ h.max_vars.toNat
   arena_len_le : h.arena_len.toNat ≤ h.arena_cap.toNat
   wlen_le : h.wlen.toNat ≤ h.wcap.toNat
+  extend_cap_lt : h.extend_cap.toNat < dimacsBound
   extend_len_le : h.extend_len.toNat ≤ h.extend_cap.toNat
 
-/-- Small-footprint `4`-array read-only bounds for `kissat_eliminate_variable_score`. -/
-structure ElimVarScoreOk (h : FullHdr) (wvec wstk qs : List (BitVec 32))
-    (sc : List (BitVec 64)) : Prop where
-  max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
-  wcap_lt : h.wcap.toNat < 2 * dimacsBound
-  cur_vars_le : h.cur_vars.toNat ≤ h.max_vars.toNat
-  wlen_le : h.wlen.toNat ≤ h.wcap.toNat
-  wvec_len : wvec.length = 4 * h.max_vars.toNat
-  wstk_len : wstk.length = h.wcap.toNat
-  qs_len : qs.length = h.max_vars.toNat
-  sc_len : sc.length = h.max_vars.toNat
+/-- Alias for `Gates.BveVarScoreOk`. -/
+abbrev ElimVarScoreOk := BveVarScoreOk
 
-/-- Small-footprint `2`-array bounds for `kissat_elim_heap_{up,down,pop}`. -/
-structure ElimHeapOk (h : FullHdr) (ws1 : List (BitVec 32)) (ss : List (BitVec 64)) : Prop where
-  max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
-  cur_vars_le : h.cur_vars.toNat ≤ h.max_vars.toNat
-  ws1_len : ws1.length = 2 * h.max_vars.toNat
-  ss_len : ss.length = h.max_vars.toNat
+/-- Alias for `Gates.BveHeapOk`. -/
+abbrev ElimHeapOk := BveHeapOk
 
-/-- Small-footprint `6`-array bounds for `kissat_elim_heap_push`. -/
-structure ElimHeapPushOk (h : FullHdr) (wvec wstk qs ws1 : List (BitVec 32))
-    (sc ss : List (BitVec 64)) : Prop where
-  score : ElimVarScoreOk h wvec wstk qs sc
-  heap : ElimHeapOk h ws1 ss
+/-- Alias for `Gates.BveHeapPushOk`. -/
+abbrev ElimHeapPushOk := BveHeapPushOk
 
 /-- Small-footprint `7`-array bounds for `kissat_elim_collect_neighbors`. -/
 structure ElimCollectNbrsOk (h : FullHdr) (vals : List (BitVec 8))
@@ -331,6 +348,23 @@ theorem trans {h₁ h₂ h₃ : FullHdr}
    h₂₃.cur_level_zero, Nat.le_trans h₁₂.arena_len_le h₂₃.arena_len_le⟩
 
 end BveCommitFrame
+
+/-- Header frame for `kissat_bve_flush_units_while_connected`: preserves Option D `cfg`,
+`cur_vars`, `arena_len`, `min_clr_len`, `delayed_len`, `extend_len`, `tmp_len`, `d`, `fuel`,
+`dense_mode`, and `cur_level = 0#64`. -/
+structure BveFlushFrame (h h' : FullHdr) : Prop where
+  cfg : h.CfgEq h'
+  cur_vars : h'.cur_vars = h.cur_vars
+  arena_len : h'.arena_len = h.arena_len
+  min_clr_len : h'.min_clr_len = h.min_clr_len
+  delayed_len : h'.delayed_len = h.delayed_len
+  extend_len : h'.extend_len = h.extend_len
+  tmp_len : h'.tmp_len = h.tmp_len
+  d_cur : h'.d.cur = h.d.cur
+  d_val : h'.d.val = h.d.val
+  fuel : h'.fuel = h.fuel
+  dense_mode : h'.dense_mode = h.dense_mode
+  cur_level_zero : h'.cur_level = 0#64
 
 /-- Header frame for `kissat_eliminate_variable` and `kissat_eliminate_variables`: preserves
 Option D `cfg`, `cur_vars`, `min_clr_len`, `delayed_len`, `d`, `dense_mode`, `cur_level = 0#64`,

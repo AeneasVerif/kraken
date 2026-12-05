@@ -22,17 +22,16 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
-/-- Small-footprint `ArrSet` (`16` arrays) specification of `kissat_vivify_mark_garbage(h, cref)`:
-unreasons `cref`, unwatches it, sets `PH_GARB`, updates `arena_garbage`/`num_*`/`viv_cnt`, and
-marks `FL_ELIM_C` flags on irredundant literals while preserving `CoreWitnessInv` and
-`arenaClauseRefs`. -/
+/-- Small-footprint `ArrSet` (`14` arrays) specification of `kissat_vivify_mark_garbage(h, cref)`:
+unreasons `cref`, sets `PH_GARB`, updates `arena_garbage`/`num_*`, and marks `FL_ELIM_C` flags on
+irredundant literals while preserving `VivDeduceCoreOk`, `arenaClauseRefs`, and all other clauses. -/
 @[expose] def vivMarkGarbSpec : Spec [i64, i32] [] :=
   fun (hp, cref, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
       (R : Mem 64 → Prop),
       DenseHdrBounds h ∧
       ArrLensOk h vivMarkGarbArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧
+      VivDeduceCoreOk F0 F_cur h vs ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat ∧
       (Eq (h.At hp) ⋆ ArrSet h vivMarkGarbArrs vs ⋆ R) m ∧
@@ -40,12 +39,16 @@ marks `FL_ELIM_C` flags on irredundant literals while preserving `CoreWitnessInv
         VivMetaPres h h' →
         DenseHdrBounds h' →
         ArrLensOk h' vivMarkGarbArrs vs' →
-        CoreWitnessInv F0 F_cur h' vs' →
+        VivDeduceCoreOk F0 F_cur h' vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         h'.cur_level.toNat ≤ h.cur_level.toNat →
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
-        (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
+        arenaClauseGarb vs'.arena cref.toNat = true →
+        (∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat, r ≠ cref.toNat →
+          arenaClauseGarb vs'.arena r = arenaClauseGarb vs.arena r ∧
+          arenaClauseSize vs'.arena r = arenaClauseSize vs.arena r ∧
+          arenaClauseLits vs'.arena r = arenaClauseLits vs.arena r) →
         (∀ a, a ∉ vivMarkGarbArrs → vs' a = vs a) →
         (Eq (h'.At hp) ⋆ ArrSet h' vivMarkGarbArrs vs' ⋆ R) m' →
         Q () m'

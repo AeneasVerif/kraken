@@ -8,6 +8,10 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Deps
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_assign
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause_impl
+public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_watch_large_clauses
+public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_large_watches_dedup
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_watermark
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_tier1_limit
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_tier2_limit
@@ -15,6 +19,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_delaying
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_bump_delay
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_reduce_delay
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_sync_tier_limits
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_best_watch_slice
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_simplify
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_commit
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_deduce
@@ -59,7 +64,10 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack
+open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Limits
+open LeanQbe.T.Examples.Kissat.Spec.PropSearch
 open LeanQbe.T.Examples.Kissat.Spec.Tiers
 open LeanQbe.T.Examples.Kissat.Spec.Vivify
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
@@ -176,9 +184,9 @@ public structure VivPropPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitV
   ext_rel : M6ExtInitOk ext → M6ExtInitOk ext' ∧ Tiers.M6ExtW2bPres ext ext'
   hdr : DenseHdrFrame h h'
   bounds : DenseHdrBounds h'
-  lens : ArrLensOk h' propSearchArrs vs'
+  lens : ArrLensOk h' Proofs.Dense.propSearchArrs vs'
   core : CoreWitnessInv F0 F_cur h' vs'
-  unowned : ∀ a, a ∉ propSearchArrs → vs' a = vs a
+  unowned : ∀ a, a ∉ Proofs.Dense.propSearchArrs → vs' a = vs a
   cur_level : h'.cur_level = h.cur_level
   probing : h'.probing = h.probing
   dense_mode : h'.dense_mode = h.dense_mode
@@ -211,14 +219,15 @@ public structure VivPropPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitV
   fun (hp, ignore_ref, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64)) (h : FullHdr)
       (vs : ArrVals) (R : Mem 64 → Prop),
-      M6Geom hp ext ∧ DenseHdrBounds h ∧ VivCapBounds h ∧ ArrLensOk h propSearchArrs vs ∧
+      M6Geom hp ext ∧ DenseHdrBounds h ∧ VivCapBounds h ∧ ArrLensOk h Proofs.Dense.propSearchArrs vs ∧
       CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧ h.dense_mode = 0#64 ∧
-      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h propSearchArrs vs ⋆ R) m ∧
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h Proofs.Dense.propSearchArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         VivPropPost F0 F_cur hp h h' ext ext' vs vs' r →
         (r = 1#64 → h'.confl_type = 2#64 → h'.confl_ref ≠ ignore_ref) →
-        (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m' →
+        (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
+          ArrSet h' Proofs.Dense.propSearchArrs vs' ⋆ R) m' →
         Q (r, ()) m'
 
 public theorem vivPropIgnoreSpec_xfree : Spec.XFree vivPropIgnoreSpec := by xfree
@@ -228,18 +237,26 @@ public theorem vivPropIgnoreSpec_xfree : Spec.XFree vivPropIgnoreSpec := by xfre
   fun (hp, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64)) (h : FullHdr)
       (vs : ArrVals) (R : Mem 64 → Prop),
-      M6Geom hp ext ∧ DenseHdrBounds h ∧ VivCapBounds h ∧ ArrLensOk h propSearchArrs vs ∧
+      M6Geom hp ext ∧ DenseHdrBounds h ∧ VivCapBounds h ∧ ArrLensOk h Proofs.Dense.propSearchArrs vs ∧
       CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧ h.dense_mode = 0#64 ∧
-      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h propSearchArrs vs ⋆ R) m ∧
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h Proofs.Dense.propSearchArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         VivPropPost F0 F_cur hp h h' ext ext' vs vs' r →
-        (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m' →
+        (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
+          ArrSet h' Proofs.Dense.propSearchArrs vs' ⋆ R) m' →
         Q (r, ()) m'
 
 public theorem vivSearchPropSpec_xfree : Spec.XFree vivSearchPropSpec := by xfree
 
-public theorem propSearchArrs_sub_full : propSearchArrs ⊆ vivFullArrs := by decide
+public theorem propSearchArrs_sub_full : Proofs.Dense.propSearchArrs ⊆ vivFullArrs := by decide
+public theorem collectFlushLargeDedupArrs_sub_full :
+    collectFlushLargeDedupArrs ⊆ vivFullArrs := by decide
+public theorem flushTrailArrs_sub_full : flushTrailArrs ⊆ vivFullArrs := by decide
+public theorem vivBestWatchSliceArrs_sub_commit :
+    vivBestWatchSliceArrs ⊆ vivCommitArrs := by decide
+public theorem vivBestWatchSliceArrs_sub_full :
+    vivBestWatchSliceArrs ⊆ vivFullArrs := by decide
 
 /-! ## 3. `ArrSet` Wrapper for `Spec.Backtrack.assignSpec` -/
 
@@ -271,6 +288,8 @@ public theorem vivAssignArrs_sub_full : vivAssignArrs ⊆ vivFullArrs := by deci
 @[expose] public def assignArrSetSpec (as : List ArrayFieldTag) : Spec [i64, i32, i32] [] :=
   fun (hp, lit, rsn, ()) m Q _ =>
     ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
+      0 < h.cur_level.toNat ∧
+      h.cur_level.toNat < 2 ^ 32 ∧
       AssignOk h vs.values vs.phases vs.flags vs.level vs.reason vs.trail vs.trail_pos ∧
       (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ R) m ∧
       if h.cur_vars.toNat ≤ lit.toNat / 2 ∨ h.max_vars.toNat ≤ h.trail_end.toNat ∨
@@ -294,27 +313,176 @@ public theorem assignArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTag}
     (hnd : as.Nodup) (hsub : vivAssignArrs ⊆ as)
     (h : Γ.Has "kissat_assign" Backtrack.assignSpec) :
     Γ.Has "kissat_assign" (assignArrSetSpec as) := by
-  rintro ⟨hp, lit, rsn, ⟨⟩⟩ m Q X ⟨hdr, vs, R, hok, hm, hQ⟩
+  rintro ⟨hp, lit, rsn, ⟨⟩⟩ m Q X ⟨hdr, vs, R, hpos, hlt, hok, hm, hQ⟩
   have hm1 := viv_carve hsub hnd vivAssignArrs_nodup hm
   rw [← assignMem_eq_arrSet hp hdr vs] at hm1
+  have halvl : BitVec.ofNat 32 hdr.cur_level.toNat ≠ 0#32 := by
+    intro heq
+    have hnat := congrArg BitVec.toNat heq
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt, BitVec.toNat_zero] at hnat
+    omega
   refine h (hp, lit, rsn, ()) m Q X
     ⟨hdr, vs.values, vs.phases, vs.flags, vs.level, vs.reason, vs.trail, vs.trail_pos,
-      ArrSet hdr (as.filter (· ∉ vivAssignArrs)) vs ⋆ R, hok, ?_, ?_⟩
-  · simpa only [sep_assoc] using hm1
-  · dsimp only
-    split
-    · simp only [*, ↓reduceIte] at hQ ⊢; exact hQ
-    · rename_i hcond
-      simp only [hcond, ↓reduceIte] at hQ
-      intro m' hm'
-      refine hQ m' ?_
-      have hcfg : hdr.CfgEq (assignHdrSet hdr lit vs.flags
-          (BitVec.ofNat 32 hdr.cur_level.toNat)) := by
-        cases hdr; rfl
-      refine viv_merge hsub hnd vivAssignArrs_nodup hcfg (vs := vs)
-        (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
-      unfold assignPostMem at hm'
-      rw [← assignMem_eq_arrSet]
-      exact hm'
+      ArrSet hdr (as.filter (· ∉ vivAssignArrs)) vs ⋆ R, hok, ?_⟩
+  dsimp only
+  rw [ite_eq_left_of_eq_true _ _ (eq_true (Or.inr (Or.inr (Or.inr halvl))))]
+  refine ⟨by simpa only [sep_assoc] using hm1, ?_⟩
+  split
+  · simp only [*, ↓reduceIte] at hQ ⊢; exact hQ
+  · rename_i hcond
+    simp only [hcond, ↓reduceIte] at hQ
+    intro m' hm'
+    refine hQ m' ?_
+    have hcfg : hdr.CfgEq (assignHdrSet hdr lit vs.flags
+        (BitVec.ofNat 32 hdr.cur_level.toNat)) := by
+      cases hdr; rfl
+    refine viv_merge hsub hnd vivAssignArrs_nodup hcfg (vs := vs)
+      (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
+    unfold assignPostMem at hm'
+    rw [← assignMem_eq_arrSet]
+    exact hm'
+
+/-! ## 4. V2 Wrappers (`mark_added_literal`, `watch_large_clauses`, `best_watch_slice`) -/
+
+/-- Exact `2`-array footprint of `kissat_mark_added_literal`. -/
+@[expose] public def vivMarkAddedLitArrs : List ArrayFieldTag :=
+  [.flags, .glue_used]
+
+public theorem vivMarkAddedLitArrs_nodup : vivMarkAddedLitArrs.Nodup := by decide
+public theorem vivMarkAddedLitArrs_sub_commit :
+    vivMarkAddedLitArrs ⊆ vivCommitArrs := by decide
+public theorem vivMarkAddedLitArrs_sub_full :
+    vivMarkAddedLitArrs ⊆ vivFullArrs := by decide
+
+/-- `ArrSet`-indexed wrapper for `Spec.Limits.markAddedLiteralSpec` over any
+`as ⊇ vivMarkAddedLitArrs`. -/
+@[expose] public def vivMarkAddedLitArrSetSpec (as : List ArrayFieldTag) :
+    Spec [i64, i32] [] :=
+  fun (hp, lit, ()) m Q _ =>
+    ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
+      h.cur_vars.toNat < 2 ^ 32 ∧
+      h.cur_vars.toNat ≤ vs.flags.length ∧
+      vs.glue_used.length = 64 ∧
+      (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ R) m ∧
+      if h.cur_vars.toNat ≤ lit.toNat / 2 then
+        Q () m
+      else
+        ∀ m',
+          let v := lit.toNat / 2
+          let fv := vs.flags[v]?.getD 0#32
+          let fbit := if (lit &&& 1#32) ≠ 0#32 then 64#32 else 32#32
+          let fl' := vs.flags.set v (fv ||| 8#32 ||| fbit)
+          let gu' := if (fv &&& fbit) = 0#32 then
+              extSet64List vs.glue_used 24 (extGet64Val vs.glue_used 24 + 1#64)
+            else vs.glue_used
+          (Eq (h.At hp) ⋆ ArrSet h as { vs with flags := fl', glue_used := gu' } ⋆ R) m' →
+          Q () m'
+
+public theorem vivMarkAddedLitArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTag}
+    (hnd : as.Nodup) (hsub : vivMarkAddedLitArrs ⊆ as)
+    (h : Γ.Has "kissat_mark_added_literal" Limits.markAddedLiteralSpec) :
+    Γ.Has "kissat_mark_added_literal" (vivMarkAddedLitArrSetSpec as) := by
+  rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨hdr, vs, R, h1, h2, h3, hm, hQ⟩
+  have hm1 := viv_carve hsub hnd vivMarkAddedLitArrs_nodup hm
+  have heq : ArrSet hdr vivMarkAddedLitArrs vs =
+      (array (t := i32) hdr.flags vs.flags ⋆ array (t := i32) hdr.glue_used vs.glue_used) := by
+    simp only [ArrSet, vivMarkAddedLitArrs, List.map, ArrSet.sepL, arrAtom, sep_emp]
+  rw [heq] at hm1
+  refine h (hp, lit, ()) m Q X
+    ⟨hdr, vs.flags, vs.glue_used,
+      ArrSet hdr (as.filter (· ∉ vivMarkAddedLitArrs)) vs ⋆ R,
+      h1, h2, h3, by simpa only [sep_assoc] using hm1, ?_⟩
+  dsimp only
+  split
+  · simp only [*, ↓reduceIte] at hQ ⊢; exact hQ
+  · rename_i hcond
+    simp only [hcond, ↓reduceIte] at hQ
+    intro m' hm'
+    refine hQ m' ?_
+    let v := lit.toNat / 2
+    let fv := vs.flags[v]?.getD 0#32
+    let fbit := if (lit &&& 1#32) ≠ 0#32 then 64#32 else 32#32
+    let fl' := vs.flags.set v (fv ||| 8#32 ||| fbit)
+    let gu' := if (fv &&& fbit) = 0#32 then
+        extSet64List vs.glue_used 24 (extGet64Val vs.glue_used 24 + 1#64)
+      else vs.glue_used
+    refine viv_merge hsub hnd vivMarkAddedLitArrs_nodup rfl (vs := vs)
+      (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
+    have heq' : ArrSet hdr vivMarkAddedLitArrs { vs with flags := fl', glue_used := gu' } =
+        (array (t := i32) hdr.flags fl' ⋆ array (t := i32) hdr.glue_used gu') := by
+      simp only [ArrSet, vivMarkAddedLitArrs, List.map, ArrSet.sepL, arrAtom, sep_emp]
+    rw [heq']
+    simpa only [sep_assoc] using hm'
+
+/-- Exact `6`-array footprint of `Spec.Collect.watchLargeClausesSpec`. -/
+@[expose] public def vivWatchLargeArrs : List ArrayFieldTag :=
+  [.arena, .values, .level, .watch_vec, .watch_stk, .wsort]
+
+public theorem vivWatchLargeArrs_nodup : vivWatchLargeArrs.Nodup := by decide
+public theorem vivWatchLargeArrs_sub_full : vivWatchLargeArrs ⊆ vivFullArrs := by decide
+
+/-- `ArrSet`-indexed wrapper for `Spec.Collect.watchLargeClausesSpec` over any
+`as ⊇ vivWatchLargeArrs`. -/
+@[expose] public def vivWatchLargeArrSetSpec (as : List ArrayFieldTag) : Spec [i64] [] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (h : FullHdr) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
+      WatchLargeOk h vs.arena vs.values vs.level vs.watch_vec vs.watch_stk vs.wsort ∧
+      ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena ∧
+      WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
+        vs.arena vs.watch_vec vs.watch_stk ∧
+      (∀ l < 2 * h.cur_vars.toNat,
+        arenaWatchLargePairs vs.watch_stk
+          (watchOff vs.watch_vec l) (watchSize vs.watch_vec l) = []) ∧
+      (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ R) m ∧
+      ∀ (oom' wlen' wusable' : BitVec 64) (ar' wvec' wstk' wsort' : List (BitVec 32))
+        (m' : Mem 64),
+        let h' := ((h.set_oom oom').set_wlen wlen').set_wusable wusable'
+        let vs' := { vs with
+          arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
+        WatchLargeOk h' ar' vs.values vs.level wvec' wstk' wsort' →
+        ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar' →
+        arenaLargeSrchOk (arenaClauseRefs ar' h.arena_len.toNat) ar' →
+        WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wlen'.toNat ar' wvec' wstk' →
+        (h'.dense_mode = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+          arenaWatchLargePairsOk (arenaClauseRefs ar' h.arena_len.toNat) ar' oom'
+            h.cur_vars.toNat l (arenaWatchLargePairs wstk' (watchOff wvec' l)
+              (watchSize wvec' l))) →
+        ArenaPermEq h.arena_len.toNat vs.arena ar' →
+        (Eq (h'.At hp) ⋆ ArrSet h' as vs' ⋆ R) m' →
+        Q () m'
+
+public theorem vivWatchLargeArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTag}
+    (hnd : as.Nodup) (hsub : vivWatchLargeArrs ⊆ as)
+    (h : Γ.Has "kissat_watch_large_clauses" Collect.watchLargeClausesSpec) :
+    Γ.Has "kissat_watch_large_clauses" (vivWatchLargeArrSetSpec as) := by
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨hdr, F_cur, vs, R, hok, har, hndv, hsrch, hw, he, hm, hQ⟩
+  have hm1 := viv_carve hsub hnd vivWatchLargeArrs_nodup hm
+  have heq : ArrSet hdr vivWatchLargeArrs vs =
+      (array (t := i32) hdr.arena vs.arena ⋆ array (t := i8) hdr.values vs.values ⋆
+        array (t := i32) hdr.level vs.level ⋆ array (t := i32) hdr.watch_vec vs.watch_vec ⋆
+        array (t := i32) hdr.watch_stk vs.watch_stk ⋆ array (t := i32) hdr.wsort vs.wsort) := by
+    simp only [ArrSet, vivWatchLargeArrs, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc]
+  rw [heq] at hm1
+  refine h (hp, ()) m Q X
+    ⟨hdr, F_cur, vs.arena, vs.values, vs.level, vs.watch_vec, vs.watch_stk, vs.wsort,
+      ArrSet hdr (as.filter (· ∉ vivWatchLargeArrs)) vs ⋆ R,
+      hok, har, hndv, hsrch, hw, he, by simpa only [sep_assoc] using hm1,
+      fun oom' wlen' wu' ar' wvec' wstk' wsort' m' h1 h2 h3 h4 h5 h6 hm' => ?_⟩
+  refine hQ oom' wlen' wu' ar' wvec' wstk' wsort' m' h1 h2 h3 h4 h5 h6 ?_
+  have hcfg : hdr.CfgEq (((hdr.set_oom oom').set_wlen wlen').set_wusable wu') := by
+    cases hdr; rfl
+  refine viv_merge hsub hnd vivWatchLargeArrs_nodup hcfg (vs := vs)
+    (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
+  have heq' : ArrSet (((hdr.set_oom oom').set_wlen wlen').set_wusable wu') vivWatchLargeArrs
+        { vs with arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' } =
+      (array (t := i32) hdr.arena ar' ⋆ array (t := i8) hdr.values vs.values ⋆
+        array (t := i32) hdr.level vs.level ⋆ array (t := i32) hdr.watch_vec wvec' ⋆
+        array (t := i32) hdr.watch_stk wstk' ⋆ array (t := i32) hdr.wsort wsort') := by
+    simp only [ArrSet, vivWatchLargeArrs, List.map, ArrSet.sepL, arrAtom, sep_emp, sep_assoc]
+    rfl
+  rw [heq']
+  simpa only [sep_assoc] using hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

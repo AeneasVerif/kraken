@@ -43,7 +43,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Watch
       ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena ∧
       WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
         vs.arena vs.watch_vec vs.watch_stk ∧
-      (∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
+      (∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat, start.toNat ≤ r →
         arenaClauseGarb vs.arena r = false ∧
         (arenaHdr vs.arena r &&& 0x00800000#32) = 0#32) ∧
       (Eq (h.At hp) ⋆ ArrSet h collectRewatchArrs vs ⋆ R) m ∧

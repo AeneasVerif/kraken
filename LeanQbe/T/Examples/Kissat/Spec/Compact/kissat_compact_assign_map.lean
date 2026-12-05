@@ -19,20 +19,23 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Compact
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
 
-/-- Small-footprint `3`-array specification of `kissat_compact_assign_map(h)`:
-assigns a dense bijection `(map, inv)` in `work_stk1`/`work_stk2` over surviving unfixed variables
-(`FullHdr` and `values` are read-only). -/
+/-- Small-footprint `5`-array specification of `kissat_compact_assign_map(h)`:
+assigns a dense bijection `(map, inv)` in `work_stk1`/`work_stk2` over surviving variables
+(`FullHdr`, `values`, `flags`, and `level` are read-only). -/
 @[expose] def compactAssignMapSpec : Spec [i64] [i64] :=
   fun (hp, ()) m Q _ =>
-    ∃ (h : FullHdr) (vals : List (BitVec 8)) (ws1 ws2 : List (BitVec 32)) (R : Mem 64 → Prop),
-      CompactAssignMapOk h vals ws1 ws2 ∧
-      (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆
-        array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.work_stk2 ws2 ⋆ R) m ∧
+    ∃ (h : FullHdr) (vals : List (BitVec 8)) (fl lvl ws1 ws2 : List (BitVec 32))
+      (R : Mem 64 → Prop),
+      CompactAssignMapOk h vals fl lvl ws1 ws2 ∧
+      (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.flags fl ⋆
+        array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1 ⋆
+        array (t := i32) h.work_stk2 ws2 ⋆ R) m ∧
       ∀ (ncv : BitVec 64) (ws1' ws2' : List (BitVec 32)) (m' : Mem 64),
         ws1'.length = ws1.length → ws2'.length = ws2.length →
         CompactBijOk h.cur_vars.toNat ncv.toNat vals ws1' ws2' →
-        (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆
-          array (t := i32) h.work_stk1 ws1' ⋆ array (t := i32) h.work_stk2 ws2' ⋆ R) m' →
+        (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.flags fl ⋆
+          array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1' ⋆
+          array (t := i32) h.work_stk2 ws2' ⋆ R) m' →
         Q (ncv, ()) m'
 
 theorem compactAssignMapSpec_xfree : Spec.XFree compactAssignMapSpec := by xfree

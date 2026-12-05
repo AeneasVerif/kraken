@@ -12,12 +12,13 @@ public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_propagate
 public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_analyze
 public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_round
 public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_binary_clauses_backbone
+public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_count_watches
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
 # Canonical Upward-Only Specification Hub for `Backbone` (`Spec.Backbone`)
 
-Re-exports all `7` per-function `Backbone` contracts and defines `specs` in exact 1-to-1 row
+Re-exports all `8` per-function `Backbone` contracts and defines `specs` in exact 1-to-1 row
 order matching `Src.Backbone.fns` (`0` `Src.*` imports, `0` `Proof.*` imports, `0` theorems).
 -/
 
@@ -29,7 +30,7 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Backbone
 
 open LeanQbe.T
 
-/-- Canonical `7`-row `SpecEntry` table matching `Src.Backbone.fns` 1-to-1. -/
+/-- Canonical `8`-row `SpecEntry` table matching `Src.Backbone.fns` 1-to-1. -/
 @[expose] def specs : List SpecEntry :=
   [ ⟨"kissat_schedule_backbone_candidates", [i64],           [i64],
       scheduleBackboneCandidatesSpec, true⟩
@@ -44,6 +45,8 @@ open LeanQbe.T
   , ⟨"kissat_backbone_round",               [i64, i64, .bool], [i64],
       backboneRoundSpec, true⟩
   , ⟨"kissat_binary_clauses_backbone",      [i64, i64],      [i64],
-      binaryClausesBackboneSpec, true⟩ ]
+      binaryClausesBackboneSpec, true⟩
+  , ⟨"kissat_count_watches",                [i64, i32],      [i64],
+      countWatchesSpec, true⟩ ]
 
 end LeanQbe.T.Examples.Kissat.Spec.Backbone

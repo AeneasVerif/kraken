@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.Clause
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify
 public import LeanQbe.T.Examples.Kissat.Src.Vivify
@@ -15,8 +16,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.DepsV2
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_unreason
-import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_watch_rank
-import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_best_watch
+import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_best_watch_slice
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_simplify
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_commit
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_mark_garbage
@@ -36,7 +36,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_root_simplify
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_reuse_prefix
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_clause
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_tier_match
-import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_clear_tier
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_collect
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_sort_sift
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.kissat_vivify_sort_schedule
@@ -62,11 +61,15 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-- Small-footprint upstream specification table covering all external callees of `Src.Vivify`. -/
 @[expose] public def deps : List SpecEntry :=
-  Spec.Arena.specs ++ Spec.Backtrack.specs ++ Spec.Clause.specs ++ Spec.Tiers.specs ++
+  Spec.Arena.specs ++ Spec.Backtrack.specs ++ Spec.Clause.specs ++ Spec.Limits.specs ++
+    Spec.Tiers.specs ++
     [ ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩
     , ⟨"kissat_unwatch_large", [i64, i32, i32], [], unwatchLargeSpec, true⟩
     , ⟨"kissat_propagate_ignore", [i64, i64], [i64], vivPropIgnoreSpec, true⟩
-    , ⟨"kissat_search_propagate", [i64], [i64], vivSearchPropSpec, true⟩ ]
+    , ⟨"kissat_flush_trail", [i64], [i64], Spec.PropSearch.flushTrailSpec, true⟩
+    , ⟨"kissat_watch_large_clauses", [i64], [], Spec.Collect.watchLargeClausesSpec, true⟩
+    , ⟨"kissat_flush_large_watches_dedup", [i64], [],
+        Spec.Collect.flushLargeWatchesDedupSpec, true⟩ ]
 
 /-- All `28` Kissat vivify C0 functions (`Src.Vivify.fns`). -/
 public abbrev fns : List Fn := Src.Vivify.fns
@@ -89,6 +92,9 @@ public theorem cert : SegCert deps fns specs := by
     simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inr he))))
   have hCl : Γ.Sat Spec.Clause.specs := fun e he => hDeps e (by
     simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inr he)))
+  have hLim : Γ.Sat Spec.Limits.specs := fun e he => hDeps e (by
+    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inr he)))
+  have hMarkAdded := Spec.Limits.has_kissat_mark_added_literal hLim
   have hTr : Γ.Sat Spec.Tiers.specs := fun e he => hDeps e (by
     simp only [deps, List.mem_append]; exact Or.inl (Or.inr he))
   have hNext := Spec.Arena.has_kissat_arena_next hAr
@@ -128,13 +134,22 @@ public theorem cert : SegCert deps fns specs := by
     Env.Sat.has hDeps
       (e := ⟨"kissat_propagate_ignore", [i64, i64], [i64], vivPropIgnoreSpec, true⟩)
       (by simp [deps]) vivPropIgnoreSpec_xfree
-  have hSearchProp : Γ.Has "kissat_search_propagate" vivSearchPropSpec :=
+  have hFlushTrail : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec :=
     Env.Sat.has hDeps
-      (e := ⟨"kissat_search_propagate", [i64], [i64], vivSearchPropSpec, true⟩)
-      (by simp [deps]) vivSearchPropSpec_xfree
+      (e := ⟨"kissat_flush_trail", [i64], [i64], Spec.PropSearch.flushTrailSpec, true⟩)
+      (by simp [deps]) Spec.PropSearch.flushTrailSpec_xfree
+  have hWatchLarge : Γ.Has "kissat_watch_large_clauses" Spec.Collect.watchLargeClausesSpec :=
+    Env.Sat.has hDeps
+      (e := ⟨"kissat_watch_large_clauses", [i64], [], Spec.Collect.watchLargeClausesSpec, true⟩)
+      (by simp [deps]) Spec.Collect.watchLargeClausesSpec_xfree
+  have hFlushDedup :
+      Γ.Has "kissat_flush_large_watches_dedup" Spec.Collect.flushLargeWatchesDedupSpec :=
+    Env.Sat.has hDeps
+      (e := ⟨"kissat_flush_large_watches_dedup", [i64], [],
+        Spec.Collect.flushLargeWatchesDedupSpec, true⟩)
+      (by simp [deps]) Spec.Collect.flushLargeWatchesDedupSpec_xfree
   have hUnreason := Spec.Vivify.has_kissat_vivify_unreason hOwn
-  have hRank := Spec.Vivify.has_kissat_vivify_watch_rank hOwn
-  have hBestWatch := Spec.Vivify.has_kissat_vivify_best_watch hOwn
+  have hBestWatchSlice := Spec.Vivify.has_kissat_vivify_best_watch_slice hOwn
   have hSimp := Spec.Vivify.has_kissat_vivify_simplify hOwn
   have hCommit := Spec.Vivify.has_kissat_vivify_commit hOwn
   have hMark := Spec.Vivify.has_kissat_vivify_mark_garbage hOwn
@@ -154,21 +169,20 @@ public theorem cert : SegCert deps fns specs := by
   have hReuse := Spec.Vivify.has_kissat_vivify_reuse_prefix hOwn
   have hClause := Spec.Vivify.has_kissat_vivify_clause hOwn
   have hMatch := Spec.Vivify.has_kissat_vivify_tier_match hOwn
-  have hClear := Spec.Vivify.has_kissat_vivify_clear_tier hOwn
   have hCollect := Spec.Vivify.has_kissat_vivify_collect hOwn
   have hSortSift := Spec.Vivify.has_kissat_vivify_sort_sift hOwn
   have hSortSched := Spec.Vivify.has_kissat_vivify_sort_schedule hOwn
   have hTier := Spec.Vivify.has_kissat_vivify_tier hOwn
   simp only [fns, specs, Src.Vivify.fns, Spec.Vivify.specs]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_unreason_wp Γ hBt⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_watch_rank_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_best_watch_wp Γ hRank⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_simplify_wp Γ hUnw hUnit hBin hPush⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_best_watch_slice_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_simplify_wp Γ hUnit hBin⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_vivify_commit_wp Γ hBt hUnreason hBestWatch hUnw hUnit hBin hPush⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_mark_garbage_wp Γ hUnreason hUnw⟩
+      kissat_vivify_commit_wp Γ hBt hUnreason hBestWatchSlice hUnw hUnit hBin hPush hMarkAdded
+        hPropIgn⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_mark_garbage_wp Γ hUnreason⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_subsumes_binary_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_subsumes_clause_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_recompute_and_promote_wp Γ⟩
@@ -177,25 +191,25 @@ public theorem cert : SegCert deps fns specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_reestablish_wp Γ hBt⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_instantiate_check_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_vivify_instantiate_wp Γ hBt hAssign hPropIgn hDed hChk hCommit⟩
+      kissat_vivify_instantiate_wp Γ hBt hAssign hPropIgn hUnw hBin hMarkAdded hUnreason
+        hBestWatchSlice hPush⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_vivify_finish_wp Γ hDed hMark hBt hCommit hReest hInst⟩
+      kissat_vivify_finish_wp Γ hDed hMark hBt hCommit hReest hInst hMarkAdded⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_sift_counts_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_sort_by_counts_wp Γ hSift⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_has_root_lit_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_root_simplify_wp Γ hHasL0 hBt hSimp⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_reuse_prefix_wp Γ hBt⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_vivify_clause_wp Γ hRoot hSortCounts hReuse hAssign hPropIgn hBestImpl hFinish hBt⟩
+      kissat_vivify_clause_wp Γ hSortCounts hAssign hPropIgn hBestImpl hFinish hBt hMark hUnit⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_tier_match_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_clear_tier_wp Γ hMatch hNext⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_collect_wp Γ hMatch hNext⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_sort_sift_wp Γ hSortCounts hRank hUnw hPush⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_collect_wp Γ hMatch hNext hSimp⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_sort_sift_wp Γ hSortCounts⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_vivify_sort_schedule_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_vivify_tier_wp Γ hBt hCollect hNext hSortSift hSortSched hGetWm hClause hSearchProp
-        hClear⟩
+      kissat_vivify_tier_wp Γ hBt hFlushDedup hCollect hWatchLarge hSortSift hSortSched hGetWm
+        hClause hPropIgn⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_vivify_wp Γ hBt hT1 hT2 hDelay hGetWm hTier hBump hReduce hSync⟩
+      kissat_vivify_wp Γ hBt hT1 hT2 hDelay hGetWm hTier hBump hReduce hSync hFlushTrail⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

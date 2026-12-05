@@ -35,9 +35,9 @@ collects entailed failed/contradiction units in `shrink_stk[0 ..< r)` (`UnitsSou
         ar vs.watch_vec vs.watch_stk ∧
       (h.inconsistent ≠ 0#64 → (cnfOfClauses F_cur).Unsat) ∧
       (SubstMem hp h tarjanSccArrs vs ⋆ R) m ∧
-      ∀ (r tc' inc' rsz' : BitVec 64)
+      ∀ (r tc' inc' rsz' asz' : BitVec 64)
         (repr' tmk' trc' ws1' ws2' wsort' sstk' : List (BitVec 32)) (m' : Mem 64),
-        let h' := ((h.set_tmp_cnt tc').set_inconsistent inc').set_res_sz rsz'
+        let h' := (((h.set_tmp_cnt tc').set_inconsistent inc').set_res_sz rsz').set_ant_sz asz'
         let vs' :=
           { vs with
             repr := repr', tarjan_mark := tmk', tarjan_reach := trc'

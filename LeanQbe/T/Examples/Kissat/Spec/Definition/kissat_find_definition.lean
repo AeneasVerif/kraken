@@ -40,6 +40,7 @@ open LeanQbe.T.Examples.Kissat.Spec
         TmkZeroArr vs'.tarjan_mark h.cur_vars.toNat →
         (∀ i < np.toNat, vs'.scratch_buf[i]? = vs.scratch_buf[i]?) →
         (∀ j < nn.toNat, vs'.scratch_buf[m8NegOff + j]? = vs.scratch_buf[m8NegOff + j]?) →
+        (∀ i, 4132 ≤ i → i < fkhInitCnt → vs'.scratch_buf[i]? = vs.scratch_buf[i]?) →
         (Eq (h'.At hp) ⋆ ArrSet h' defUnitArrs vs' ⋆ R) m' →
         Q () m'
 

@@ -6,6 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Search.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Learn.Base
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
+public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidates
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -308,10 +310,10 @@ and `kissat_switch_search_mode(h)` (mutate only `FullHdr` non-core scalars and `
         vs0.watch_vec = List.replicate (4 * h0.max_vars.toNat) 0#32 →
         (∀ m_body,
           (region hp 1152 ⋆ region (hp - 2304#64) 2304 ⋆
-            ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad) m_body →
+            ArrRegionSet h0 ArrayFieldTag.all ⋆ swpSchedRegion h0 ⋆ Pad) m_body →
           region work_base avail.toNat m_body) →
         (bytes cnf_ptr cnfBytes ⋆ Eq (h0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
-          ArrSet h0 ArrayFieldTag.all vs0 ⋆ Pad ⋆ R) m' →
+          ArrSet h0 ArrayFieldTag.all vs0 ⋆ swpSchedRegion h0 ⋆ Pad ⋆ R) m' →
         Q (hp, ()) m')
 
 /-- Small-footprint contract for `kissat_parse_dimacs_body(h, cend)`. -/
@@ -438,8 +440,8 @@ public theorem extraArrFrame_ok
       (SearchPrepMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
       ∀ delta : BitVec 64, Q (delta, ()) m
 
-/-- Framed contract for `kissat_compacting(h)` over `SearchPrepMem`. -/
-@[expose] public def prepCompactNeededSpecWith
+/-- Framed contract for `kissat_has_elim_candidates(h)` over `SearchPrepMem`. -/
+@[expose] public def prepHasElimCandsSpecWith
     (F : BitVec 64 → FullHdr → Mem 64 → Prop) : Spec [i64] [.bool] :=
   fun (hp, ()) m Q _ =>
     ∃ (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
@@ -447,6 +449,32 @@ public theorem extraArrFrame_ok
       (SearchPrepMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
       ∀ (res : Bool) (m' : Mem 64),
         (SearchPrepMem hp h ext vs ⋆ F hp h ⋆ R) m' → Q (res, ()) m'
+
+/-- Framed contract for `kissat_has_elim_candidates(h)` over `SearchMem`. -/
+@[expose] public def searchHasElimCandsSpecWith
+    (F : BitVec 64 → FullHdr → Mem 64 → Prop) : Spec [i64] [.bool] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
+      SearchHdrBounds h ∧ ArrLensOk h searchArrs vs ∧
+      (SearchMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
+      ∀ (res : Bool) (m' : Mem 64),
+        (SearchMem hp h ext vs ⋆ F hp h ⋆ R) m' → Q (res, ()) m'
+
+/-- Framed contract for `kissat_flush_trail(h)` over `SearchMem`. -/
+@[expose] public def searchFlushTrailSpecWith
+    (F : BitVec 64 → FullHdr → Mem 64 → Prop) : Spec [i64] [i64] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (F0 : CNF Nat) (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
+      M6Geom hp ext ∧ SearchHdrBounds h ∧ ArrLensOk h searchArrs vs ∧
+      SearchSparseInv F0 h vs ∧ h.cur_level = 0#64 ∧
+      (SearchMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
+      ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
+        M6Geom hp ext' → h.CfgEq h' → SearchHdrBounds h' → ArrLensOk h' searchArrs vs' →
+        (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) → h'.fuel.toNat ≤ h.fuel.toNat →
+        (r = 20#64 → F0.Unsat) →
+        (r ≠ 20#64 → SearchSparseInv F0 h' vs' ∧ h'.cur_level = 0#64) →
+        (SearchMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' →
+        Q (r, ()) m'
 
 /-- Framed contract for `kissat_compact(h)` over `SearchPrepMem`. -/
 @[expose] public def prepCompactSpecWith
@@ -680,7 +708,7 @@ public theorem extraArrFrame_ok
 /-- Framed contract for `kissat_simplify(h, dp, de)` over `SearchMem`. -/
 @[expose] public def searchSimplifySpecWith
     (F : BitVec 64 → FullHdr → Mem 64 → Prop) : Spec [i64, .bool, .bool] [i64] :=
-  fun (hp, _dp, _de, ()) m Q _ =>
+  fun (hp, do_probe, _de, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ SearchHdrBounds h ∧ ArrLensOk h searchArrs vs ∧
       SearchSparseInv F0 h vs ∧
@@ -690,7 +718,7 @@ public theorem extraArrFrame_ok
         ArrLensOk h' searchArrs vs' →
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) → h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 20#64 → F0.Unsat) →
-        (r = 1#64 → SearchSparseInv F0 h' vs' ∧ h'.cur_level = 0#64) →
+        (r = 1#64 → SearchSparseInv F0 h' vs' ∧ (do_probe = true → h'.cur_level = 0#64)) →
         (SearchMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
 
@@ -714,7 +742,7 @@ public theorem extraArrFrame_ok
 /-- Framed contract for `kissat_simplify(h, do_probe, do_elim)` over `SearchPrepMem`. -/
 @[expose] public def simplifySpecWith
     (F : BitVec 64 → FullHdr → Mem 64 → Prop) : Spec [i64, .bool, .bool] [i64] :=
-  fun (hp, _dp, _de, ()) m Q _ =>
+  fun (hp, do_probe, _de, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ SearchHdrBounds h ∧ ArrLensOk h preprocessArrs vs ∧
       SearchSparseInv F0 h vs ∧
@@ -725,7 +753,7 @@ public theorem extraArrFrame_ok
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
         h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 20#64 → F0.Unsat) →
-        (r = 1#64 → SearchSparseInv F0 h' vs' ∧ h'.cur_level = 0#64) →
+        (r = 1#64 → SearchSparseInv F0 h' vs' ∧ (do_probe = true → h'.cur_level = 0#64)) →
         (SearchPrepMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
 
@@ -797,10 +825,10 @@ public theorem extraArrFrame_ok
         vs0.watch_vec = List.replicate (4 * h0.max_vars.toNat) 0#32 →
         (∀ m_body,
           (region hp 1152 ⋆ region (hp - 2304#64) 2304 ⋆
-            ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad) m_body →
+            ArrRegionSet h0 ArrayFieldTag.all ⋆ swpSchedRegion h0 ⋆ Pad) m_body →
           region work_base avail.toNat m_body) →
         (bytes cnf_ptr cnfBytes ⋆ Eq (h0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
-          ArrSet h0 ArrayFieldTag.all vs0 ⋆ Pad ⋆ R) m' →
+          ArrSet h0 ArrayFieldTag.all vs0 ⋆ swpSchedRegion h0 ⋆ Pad ⋆ R) m' →
         Q (hp, ()) m')
 
 /-- Framed contract for `kissat_parse_dimacs_body(h, cend)` over `SearchPrepMem`. -/
@@ -867,8 +895,48 @@ public theorem prepScaleDeltaSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem
     (prepScaleDeltaSpecWith F).Le scaleDeltaProbeSpec := by
   rintro ⟨hp, base, ⟨⟩⟩ m Q X ⟨h, ext, vs, R, _, _, hm, hQ⟩
   unfold SearchPrepMem at hm
-  exact ⟨h, array64 (hp - 2304#64) ext ⋆ ArrSet h preprocessArrs vs ⋆ F hp h ⋆ R,
-    by simpa only [sep_assoc] using hm, hQ⟩
+  exact ⟨h, array64 (hp - 2304#64) ext ⋆ ArrSet h preprocessArrs vs ⋆ swpSchedRegion h ⋆
+    F hp h ⋆ R, by simpa only [sep_assoc] using hm, hQ⟩
+
+public theorem prepHasElimCandsSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop} :
+    (prepHasElimCandsSpecWith F).Le Spec.Eliminate.hasElimCandidatesSpec := by
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, ext, vs, R, hb, hl, hm, hQ⟩
+  have hm0 := hm
+  unfold SearchPrepMem at hm
+  rw [ArrSet.carve [.flags, .values] (by decide) preprocessArrs_nodup (by decide)] at hm
+  have hm_split :
+      (Eq (h.At hp) ⋆ array (t := i32) h.flags vs.flags ⋆ array (t := i8) h.values vs.values ⋆
+        (array64 (hp - 2304#64) ext ⋆
+          ArrSet h (preprocessArrs.filter (· ∉ [.flags, .values])) vs ⋆ swpSchedRegion h ⋆
+          F hp h ⋆ R)) m := by
+    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
+    framecalc using hm
+  exact ⟨h, vs.flags, vs.values,
+    array64 (hp - 2304#64) ext ⋆
+      ArrSet h (preprocessArrs.filter (· ∉ [.flags, .values])) vs ⋆ swpSchedRegion h ⋆
+      F hp h ⋆ R,
+    ⟨hb.dense.max_vars_lt, hb.dense.cur_vars_le, hl .flags (by decide), hl .values (by decide)⟩,
+    hm_split, fun b => hQ b m hm0⟩
+
+public theorem searchHasElimCandsSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop} :
+    (searchHasElimCandsSpecWith F).Le Spec.Eliminate.hasElimCandidatesSpec := by
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, ext, vs, R, hb, hl, hm, hQ⟩
+  have hm0 := hm
+  unfold SearchMem at hm
+  rw [ArrSet.carve [.flags, .values] (by decide) searchArrs_nodup (by decide)] at hm
+  have hm_split :
+      (Eq (h.At hp) ⋆ array (t := i32) h.flags vs.flags ⋆ array (t := i8) h.values vs.values ⋆
+        (array64 (hp - 2304#64) ext ⋆
+          ArrSet h (searchArrs.filter (· ∉ [.flags, .values])) vs ⋆ swpSchedRegion h ⋆
+          F hp h ⋆ R)) m := by
+    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hm
+    framecalc using hm
+  exact ⟨h, vs.flags, vs.values,
+    array64 (hp - 2304#64) ext ⋆
+      ArrSet h (searchArrs.filter (· ∉ [.flags, .values])) vs ⋆ swpSchedRegion h ⋆
+      F hp h ⋆ R,
+    ⟨hb.dense.max_vars_lt, hb.dense.cur_vars_le, hl .flags (by decide), hl .values (by decide)⟩,
+    hm_split, fun b => hQ b m hm0⟩
 
 public theorem probeSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     (hF : CompactCfgFrame F) :
@@ -902,14 +970,14 @@ public theorem searchM6ScalarSpecWith_of_spec {extraArgs : List Ty}
     (searchM6ScalarSpecWith extraArgs F).Le (m6ScalarUpdateSpec extraArgs) := by
   rintro ⟨hp, _⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm, hQ⟩
   unfold SearchMem at hm
-  refine ⟨h, ext, ArrSet h searchArrs vs ⋆ F hp h ⋆ R, hm6,
+  refine ⟨h, ext, ArrSet h searchArrs vs ⋆ swpSchedRegion h ⋆ F hp h ⋆ R, hm6,
     sep_cast hm (by ac_rfl), fun h' ext' m' hm6' hv hfl hoom hm' => ?_⟩
   have hce : h.CfgEq h' := congrArg SearchCoreView.cfg hv
   have hl' : ArrLensOk h' searchArrs vs := arrLensOk_of_cfgEq hce hl
   have hsp' : SearchSparseInv F0 h' vs := searchSparseInv_of_view hv hsp
   have hm1 : (SearchMem hp h' ext' vs ⋆ (F hp h ⋆ R)) m' := by
     unfold SearchMem
-    rw [← ArrSet.congr_hdr hce]
+    rw [← ArrSet.congr_hdr hce, swpSchedRegion_cfgEq hce]
     exact sep_cast hm' (by ac_rfl)
   exact hQ h' ext' vs m' hm6' hv hfl hoom hl' hsp'
     (lift_frame_sep1 (hF hp h h' (.of_cfgEq hce)) hm1)
@@ -919,14 +987,14 @@ public theorem searchRestartingSpecWith_of_spec {F : BitVec 64 → FullHdr → M
     (searchRestartingSpecWith F).Le restartingSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm, hQ⟩
   unfold SearchMem at hm
-  refine ⟨h, ext, ArrSet h searchArrs vs ⋆ F hp h ⋆ R, hm6, sep_cast hm (by ac_rfl),
-    fun r h' ext' m' hm6' hv hfl hoom hm' => ?_⟩
+  refine ⟨h, ext, ArrSet h searchArrs vs ⋆ swpSchedRegion h ⋆ F hp h ⋆ R, hm6,
+    sep_cast hm (by ac_rfl), fun r h' ext' m' hm6' hv hfl hoom hm' => ?_⟩
   have hce : h.CfgEq h' := congrArg SearchCoreView.cfg hv
   have hl' : ArrLensOk h' searchArrs vs := arrLensOk_of_cfgEq hce hl
   have hsp' : SearchSparseInv F0 h' vs := searchSparseInv_of_view hv hsp
   have hm1 : (SearchMem hp h' ext' vs ⋆ (F hp h ⋆ R)) m' := by
     unfold SearchMem
-    rw [← ArrSet.congr_hdr hce]
+    rw [← ArrSet.congr_hdr hce, swpSchedRegion_cfgEq hce]
     exact sep_cast hm' (by ac_rfl)
   exact hQ r h' ext' vs m' hm6' hv hfl hoom hl' hsp'
     (lift_frame_sep1 (hF hp h h' (.of_cfgEq hce)) hm1)

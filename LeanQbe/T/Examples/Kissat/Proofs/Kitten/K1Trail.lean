@@ -215,11 +215,14 @@ public theorem kittenClausesOk_cast {E : KittenSub} {P : (Nat → Bool) → Prop
     (h_nkl : ks'.nkl = ks.nkl ∨ ks'.nkl.toNat ≤ E.effV := by exact Or.inl rfl)
     (h_nana : ks'.nana = ks.nana ∨ ks'.nana.toNat ≤ E.effV := by exact Or.inl rfl)
     (h_fl : ks'.flags = ks.flags ∨
-      (∀ v < ks'.nv.toNat, (ks'.flags[v]?.getD 0#32 &&& 2#32) = 0#32) := by exact Or.inl rfl) :
+      (∀ v < ks'.nv.toNat, (ks'.flags[v]?.getD 0#32 &&& 2#32) = 0#32) := by exact Or.inl rfl)
+    (h_ht : ks'.hdrTail = ks.hdrTail := by rfl)
+    (h_un : ks'.units = ks.units := by rfl) :
     KittenClausesOk E P ks' :=
   ⟨h1.trans hc.acap_eq, h2.trans hc.max_v_eq, h3.trans hc.max_orig_eq, h4.trans hc.max_cl_eq,
    h5 ▸ hc.nv_le, h6 ▸ hc.nc_le, h7 ▸ hc.alen_le, h8 ▸ hc.nassump_le,
    h_nkl.elim (fun h => h ▸ hc.nkl_le) id, h_nana.elim (fun h => h ▸ hc.nana_le) id,
+   h_ht ▸ hc.nunits_le,
    fun cid hcid => by
      rw [h6] at hcid; simp only [kittenClauseSize, kittenClauseOff, kittenClauseLits, h11, h12,
        h13, h7, h5]
@@ -227,6 +230,9 @@ public theorem kittenClausesOk_cast {E : KittenSub} {P : (Nat → Bool) → Prop
    fun c1 c2 hlt hcid => by
      rw [h6] at hcid; simp only [kittenClauseSize, kittenClauseOff, h11, h12]
      exact hc.cl_mono c1 c2 hlt hcid,
+   fun i hi => by
+     rw [h_ht] at hi; rw [h_un, h6]; simp only [kittenClauseSize, h12]; exact hc.units_ok i hi,
+   by rw [h_ht, h6]; exact hc.fail_cid_ok,
    h9.elim (fun h => h ▸ hc.incons_ok) id,
    fun i hi => by rw [h8] at hi; rw [h10, h5]; exact hc.assump_ok i hi,
    h_fl.elim (fun h v hv => by rw [h5] at hv; rw [h]; exact hc.flags_clean v hv) id⟩
@@ -288,14 +294,18 @@ public theorem kittenInv_cast {L : KittenLayout} {P : (Nat → Bool) → Prop} {
     (h_nana : ks'.nana = ks.nana ∨ ks'.nana.toNat ≤ (kittenSubOf L ks.max_v.toNat).effV :=
       by exact Or.inl rfl)
     (h_fl : ks'.flags = ks.flags ∨
-      (∀ v < ks'.nv.toNat, (ks'.flags[v]?.getD 0#32 &&& 2#32) = 0#32) := by exact Or.inl rfl) :
+      (∀ v < ks'.nv.toNat, (ks'.flags[v]?.getD 0#32 &&& 2#32) = 0#32) := by exact Or.inl rfl)
+    (h_ht : ks'.hdrTail = ks.hdrTail := by rfl)
+    (h_wt : ks'.wtail = ks.wtail := by rfl)
+    (h_un : ks'.units = ks.units := by rfl) :
     KittenInv L P ks' := by
   refine ⟨h2 ▸ hinv.heff, (by rw [h2]; exact hsh),
     (by rw [h2]; exact kittenClausesOk_cast hinv.clauses h1 h2 h3 h4 h5 h6 h7 h8 h9 h17 h22 h23 h24
-          h_nkl h_nana h_fl),
+          h_nkl h_nana h_fl h_ht h_un),
     ?_, kittenBaseAssignOk_cast hinv.assign h5 h12 h11 h13 h18 h16 h10 h14 h15, ?_⟩
   · obtain ⟨ch, hch1, hch2, hch3, hch4⟩ := hinv.watches
-    refine ⟨ch, h5 ▸ hch1, hch2, fun l hl => by rw [h5] at hl; rw [h20, h19]; exact hch3 l hl,
+    refine ⟨ch, h5 ▸ hch1, hch2,
+      fun l hl => by rw [h5] at hl; rw [h20, h19, h_wt]; exact hch3 l hl,
       fun l hl w hw => by
         rw [h5] at hl
         simp only [kittenClauseSize, kittenClauseOff, kittenClauseLits, h5, h6, h22, h23, h24, h21]
@@ -622,7 +632,7 @@ public theorem kittenAssignStep_preserves_inv {L : KittenLayout} {P : (Nat → B
 
 public theorem kittenTailEq_refl (L : KittenLayout) (ks : KittenState) :
     kittenTailEq L ks ks :=
-  ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
 public theorem kittenTailEq_trans {L : KittenLayout} {ks1 ks2 ks3 : KittenState}
     (h12 : kittenTailEq L ks1 ks2) (h23 : kittenTailEq L ks2 ks3) :
@@ -632,23 +642,24 @@ public theorem kittenTailEq_trans {L : KittenLayout} {ks1 ks2 ks3 : KittenState}
   have b := h23.2.2 v (h12.1 ▸ hv1) (h12.2.1 ▸ hv2)
   exact ⟨b.1.trans a.1, b.2.1.trans a.2.1, b.2.2.1.trans a.2.2.1,
     b.2.2.2.1.trans a.2.2.2.1, b.2.2.2.2.1.trans a.2.2.2.2.1,
-    b.2.2.2.2.2.1.trans a.2.2.2.2.2.1, b.2.2.2.2.2.2.trans a.2.2.2.2.2.2⟩
+    b.2.2.2.2.2.1.trans a.2.2.2.2.2.1, b.2.2.2.2.2.2.1.trans a.2.2.2.2.2.2.1,
+    b.2.2.2.2.2.2.2.1.trans a.2.2.2.2.2.2.2.1, b.2.2.2.2.2.2.2.2.trans a.2.2.2.2.2.2.2.2⟩
 
 public theorem kittenTailEq_putVal {L : KittenLayout} {ks : KittenState} {i : Nat}
     (hi : i < 2 * ks.nv.toNat) (b : BitVec 8) :
     kittenTailEq L ks { ks with vals := ks.vals.set i b } :=
   ⟨rfl, rfl, fun v hv _ => ⟨rfl, rfl, rfl, List.getElem?_set_ne (by omega),
-    List.getElem?_set_ne (by omega), rfl, rfl⟩⟩
+    List.getElem?_set_ne (by omega), rfl, rfl, rfl, rfl⟩⟩
 
 public theorem kittenTailEq_of_ticks {L : KittenLayout} (ks : KittenState) (tk : BitVec 32) :
     kittenTailEq L ks { ks with ticks := tk } :=
-  ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
 public theorem kittenTailEq_of_whead {L : KittenLayout} {ks : KittenState} {i : Nat}
     (hi : i < 2 * ks.nv.toNat) (v : BitVec 32) :
     kittenTailEq L ks { ks with whead := ks.whead.set i v } :=
   ⟨rfl, rfl, fun w hw _ => ⟨rfl, rfl, rfl, rfl, rfl,
-    List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)⟩⟩
+    List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega), rfl, rfl⟩⟩
 
 public theorem kittenTailEq_of_assignStep {L : KittenLayout} {ks : KittenState}
     (lit rsn : BitVec 32) (hlit : lit.toNat < 2 * ks.nv.toNat) :
@@ -666,7 +677,7 @@ public theorem kittenTailEq_of_assignStep {L : KittenLayout} {ks : KittenState}
   dsimp only [kittenAssignStep]
   rw [hdiv, hxor]
   refine ⟨List.getElem?_set_ne hne_v, List.getElem?_set_ne hne_v, List.getElem?_set_ne hne_v, ?_,
-    ?_, rfl, rfl⟩
+    ?_, rfl, rfl, rfl, rfl⟩
   · rw [List.getElem?_set_ne hne_x0, List.getElem?_set_ne hne_l0]
   · rw [List.getElem?_set_ne hne_x1, List.getElem?_set_ne hne_l1]
 
@@ -681,14 +692,19 @@ public theorem kittenTailEq_of_flipFinish {L : KittenLayout} {ks : KittenState}
   exact kittenTailEq_trans h1 h2
 
 public theorem kittenPropPreserved_refl (ks : KittenState) : KittenPropPreserved ks ks :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, Nat.le_refl _, rfl, rfl, Nat.le_refl _, fun _ => ⟨rfl, rfl⟩,
+   rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 public theorem kittenPropPreserved_trans {ks1 ks2 ks3 : KittenState}
     (h12 : KittenPropPreserved ks1 ks2) (h23 : KittenPropPreserved ks2 ks3) :
     KittenPropPreserved ks1 ks3 :=
-  ⟨h23.nv.trans h12.nv, h23.nc.trans h12.nc, h23.lvl.trans h12.lvl,
-   h23.incons.trans h12.incons, h23.alen.trans h12.alen, h23.acap.trans h12.acap,
-   h23.nassump.trans h12.nassump, h23.status.trans h12.status,
+  ⟨h23.nv.trans h12.nv, Nat.le_trans h12.nc_ge h23.nc_ge, h23.lvl.trans h12.lvl,
+   h23.incons.trans h12.incons, Nat.le_trans h12.alen_ge h23.alen_ge,
+   fun hl =>
+     have h1 := h12.lvl_pos_unchanged hl
+     have h2 := h23.lvl_pos_unchanged (h12.lvl ▸ hl)
+     ⟨h2.1.trans h1.1, h2.2.trans h1.2⟩,
+   h23.acap.trans h12.acap, h23.nassump.trans h12.nassump, h23.status.trans h12.status,
    h23.openCnt.trans h12.openCnt, h23.max_v.trans h12.max_v,
    h23.max_orig.trans h12.max_orig, h23.max_cl.trans h12.max_cl,
    h23.neq.trans h12.neq, h23.assump.trans h12.assump⟩

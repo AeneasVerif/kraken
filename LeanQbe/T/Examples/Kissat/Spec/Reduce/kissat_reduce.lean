@@ -42,6 +42,8 @@ reduction over the `29`-array footprint `reduceArrays` with optional root-level 
         (r = 20#64 → F0.Unsat) →
         (r = 1#64 → h'.cur_level.toNat ≤ h.cur_level.toNat) →
         (force = true → ReduceForcePost F0 F_cur hp h h' ext' vs vs' r) →
+        ((vs.glue_used[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1 →
+          (vs'.glue_used[23]?.getD 0#32).toNat ≤ h'.max_vars.toNat + 1) →
         (ReduceMem hp h' ext' vs' ⋆ R) m' →
         Q (r, ()) m'
 

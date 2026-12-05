@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Extend.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
@@ -119,6 +120,22 @@ public theorem mergeArrVals_not_mem {sub : List ArrayFieldTag} {vs' vs : ArrVals
     (mergeArrVals sub vs' vs).get a = vs.get a := by
   cases a <;> (simp only [mergeArrVals, ArrVals.get, ha, ↓reduceIte]; rfl)
 
+public theorem mergeArrVals_eq_of_unowned {sub : List ArrayFieldTag} {vs vs' : ArrVals}
+    (hun : ∀ a, a ∉ sub → vs' a = vs a) : mergeArrVals sub vs' vs = vs' := by
+  have e : ∀ a : ArrayFieldTag, (if a ∈ sub then vs'.get a else vs.get a) = vs'.get a := fun a => by
+    by_cases h : a ∈ sub
+    · simp [h]
+    · simp only [h, ↓reduceIte]; exact (hun a h).symm
+  cases vs; cases vs'
+  simp only [mergeArrVals, ArrVals.mk.injEq]
+  exact ⟨e .values, e .lit_mark, e .mark, e .flags, e .level, e .reason, e .trail,
+    e .trail_pos, e .tmp_lits, e .min_clr, e .frame_trail, e .frame_dec, e .watch_vec,
+    e .repr, e .min_stk, e .arena, e .watch_stk, e .walk_vals, e .phases, e .phases_target,
+    e .phases_best, e .walk_best, e .heap, e .pos, e .shrink_stk, e .q_prev, e .q_next,
+    e .q_stamp, e .wsort, e .work_stk1, e .work_stk2, e .tarjan_mark, e .tarjan_reach,
+    e .score, e .sim_sig, e .glue_used, e .last_learned, e .delayed, e .red_refs,
+    e .extend_stk, e .scratch_buf⟩
+
 public theorem substMem_carve_sub {as sub : List ArrayFieldTag}
     (hnd : as.Nodup) (hsub : sub ⊆ as) (hsub_nd : sub.Nodup)
     (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) (Rest : Mem 64 → Prop) {m : Mem 64}
@@ -172,6 +189,18 @@ public theorem substM6Mem_merge_sub {as sub : List ArrayFieldTag}
   rw [ArrSet.carve (h := h') (as := as) (vs := vs'') sub hsub hnd hsub_nd, h1, h2]
   framecalc using hm'
 
+public theorem substM6Mem_to_wmMem (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
+    (as : List ArrayFieldTag) (vs : ArrVals) (R : Mem 64 → Prop) :
+    (SubstM6Mem hp h ext as vs ⋆ R) =
+      (Spec.Config.wmMem false hp h.switched ext ⋆
+        ((bytes hp ((FullHdr.toBytes h).take 560) ⋆
+          bytes (hp + 568#64) ((FullHdr.toBytes h).drop 568)) ⋆
+          ArrSet h as vs ⋆ R)) := by
+  unfold SubstM6Mem
+  rw [Proofs.Tiers.fullHdr_eq_switched_sep h hp, Proofs.Tiers.wmMem_false_eq]
+  funext m
+  exact propext ⟨fun hm => by framecalc using hm, fun hm => by framecalc using hm⟩
+
 public theorem arrLensOk_merge_sub {as sub : List ArrayFieldTag} {h h' : FullHdr}
     (hc : h.CfgEq h') {vs vs' : ArrVals}
     (hl' : ArrLensOk h' sub vs') (hl : ArrLensOk h as vs) :
@@ -222,18 +251,19 @@ public theorem coreWitnessInv_congr_vals {F0 : CNF Nat} {F_cur : List (List Nat)
     arena := har.symm ▸ hw.arena, watches := har.symm ▸ hwv.symm ▸ hws.symm ▸ hw.watches
     cur_level_le := hw.cur_level_le, trail_lits_lt := htr.symm ▸ hw.trail_lits_lt
     trail_vars_nodup := htr.symm ▸ hw.trail_vars_nodup, vals_domain := hva.symm ▸ hw.vals_domain
-    vals_true_iff := hva.symm ▸ htr.symm ▸ hw.vals_true_iff
-    vals_false_iff := hva.symm ▸ htr.symm ▸ hw.vals_false_iff
-    lvl_le := hlv.symm ▸ htr.symm ▸ hw.lvl_le
+    vals_neg_iff := hva.symm ▸ hw.vals_neg_iff
+    trail_vals_true := hva.symm ▸ htr.symm ▸ hw.trail_vals_true
+    vals_pos_on_trail := hva.symm ▸ hlv.symm ▸ htr.symm ▸ hw.vals_pos_on_trail
+    vals_lvl_le := hva.symm ▸ hlv.symm ▸ hw.vals_lvl_le
     dec_earliest := hlv.symm ▸ hrs.symm ▸ htr.symm ▸ hw.dec_earliest
     levels_inhabited := hlv.symm ▸ htr.symm ▸ hw.levels_inhabited
-    level0_sound := hlv.symm ▸ htr.symm ▸ hw.level0_sound
+    vals_level0_sound := hva.symm ▸ hlv.symm ▸ hw.vals_level0_sound
     trail_pos_inv := htp.symm ▸ htr.symm ▸ hw.trail_pos_inv
-    level0_rsn_none := hlv.symm ▸ hrs.symm ▸ htr.symm ▸ hw.level0_rsn_none
+    vals_level0_rsn_none := hva.symm ▸ hlv.symm ▸ hrs.symm ▸ hw.vals_level0_rsn_none
     frame_trail_lt := hft.symm ▸ hw.frame_trail_lt
     frame_trail_mono := hft.symm ▸ hw.frame_trail_mono
     frame_trail_before_lt := hft.symm ▸ hlv.symm ▸ htr.symm ▸ hw.frame_trail_before_lt
-    reason_inv := htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hw.reason_inv
+    reason_inv := htr.symm ▸ hrs.symm ▸ hlv.symm ▸ har.symm ▸ hva.symm ▸ hw.reason_inv
     reason_lit_mem := htr.symm ▸ hrs.symm ▸ har.symm ▸ hw.reason_lit_mem
     srch_ok := har.symm ▸ hw.srch_ok }
 
@@ -252,14 +282,15 @@ public theorem coreWitnessInv_congr_hdr {F0 : CNF Nat} {F_cur : List (List Nat)}
     trail_lits_lt := hte.symm ▸ hcv.symm ▸ hw.trail_lits_lt
     trail_vars_nodup := hte.symm ▸ hw.trail_vars_nodup
     vals_domain := hcv.symm ▸ hw.vals_domain
-    vals_true_iff := hcv.symm ▸ hte.symm ▸ hw.vals_true_iff
-    vals_false_iff := hcv.symm ▸ hte.symm ▸ hw.vals_false_iff
-    lvl_le := hte.symm ▸ hcl.symm ▸ hw.lvl_le
+    vals_neg_iff := hcv.symm ▸ hw.vals_neg_iff
+    trail_vals_true := hte.symm ▸ hw.trail_vals_true
+    vals_pos_on_trail := hcv.symm ▸ hte.symm ▸ hw.vals_pos_on_trail
+    vals_lvl_le := hcv.symm ▸ hcl.symm ▸ hw.vals_lvl_le
     dec_earliest := hte.symm ▸ hw.dec_earliest
     levels_inhabited := hcl.symm ▸ hte.symm ▸ hw.levels_inhabited
-    level0_sound := hte.symm ▸ hw.level0_sound
+    vals_level0_sound := hcv.symm ▸ hw.vals_level0_sound
     trail_pos_inv := hte.symm ▸ hw.trail_pos_inv
-    level0_rsn_none := hte.symm ▸ hw.level0_rsn_none
+    vals_level0_rsn_none := hcv.symm ▸ hw.vals_level0_rsn_none
     frame_trail_lt := hcl.symm ▸ hte.symm ▸ hw.frame_trail_lt
     frame_trail_mono := hcl.symm ▸ hw.frame_trail_mono
     frame_trail_before_lt := hcl.symm ▸ hw.frame_trail_before_lt

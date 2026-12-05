@@ -22,9 +22,12 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
-/-- Small-footprint `13`-array contract for `kissat_sparse_collect_impl(h)`. -/
-@[expose] def sparseCollectImplSpec : Spec [i64] [i64] :=
-  fun (hp, ()) m Q _ =>
+/-- Small-footprint `22`-array contract for `kissat_sparse_collect_impl(h, use_first_red)`:
+sweeps/compacts arena and binary watches from `0` or validated `first_reducible`, preserves
+`CoreWitnessInv`, `DenseWatchLargeOk`, `ArenaVarsNodup`, `LastLearnedWf`, and optionally
+backtracks to level `0` if a clause collapses to a unit. -/
+@[expose] def sparseCollectImplSpec : Spec [i64, .bool] [i64] :=
+  fun (hp, use_first_red, ()) m Q _ =>
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals)
       (R : Mem 64 → Prop),
       DenseHdrBounds h ∧
@@ -37,9 +40,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
       h.dense_mode = 0#64 ∧
       (0 < h.cur_level.toNat → CollectReasonsMarked h vs) ∧
       (Eq (h.At hp) ⋆ ArrSet h sparseCollectArrs vs ⋆ R) m ∧
-      ∀ (r unass' unfl' te' alen' wlen' wu' fred' ni' nr' nb' oom' : BitVec 64)
-        (vs' : ArrVals) (m' : Mem 64),
-        let h' := sparseCollectHdr h unass' unfl' te' alen' wlen' wu' fred' ni' nr' nb' oom'
+      ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+        SparseCollectHdrFrame h h' →
         DenseHdrBounds h' →
         ArrLensOk h' sparseCollectArrs vs' →
         (∀ a, a ∉ sparseCollectArrs → vs' a = vs a) →
@@ -48,16 +50,24 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
         CoreWitnessInv F0 F_cur h' vs' →
         DenseWatchLargeOk h' vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
-        h.trail_end.toNat ≤ te'.toNat →
-        (r = 0#64 ∨ r = 1#64 → oom' = 0#64) →
-        (0 < h.cur_level.toNat →
-          r ≠ 1#64 ∧ r ≠ 2#64 ∧ vs'.values = vs.values ∧ vs'.level = vs.level ∧
-          vs'.trail = vs.trail ∧ vs'.trail_pos = vs.trail_pos ∧ te' = h.trail_end ∧
-          unfl' = h.unflushed) →
-        (r = 1#64 → h.cur_level = 0#64 ∧ h.trail_end.toNat < te'.toNat) →
-        (r = 2#64 → h.cur_level = 0#64 ∧ F0.Unsat) →
-        (r = 3#64 → oom' ≠ 0#64) →
+        h'.arena_garbage.toNat ≤ h'.arena_len.toNat →
+        (use_first_red = false → h.cur_level = 0#64 → h'.arena_garbage = 0#64) →
+        h'.cur_level.toNat ≤ h.cur_level.toNat →
+        (r = 0#64 ∨ r = 1#64 → h'.oom = 0#64) →
+        (0 < h'.cur_level.toNat →
+          r ≠ 1#64 ∧ r ≠ 2#64 ∧ h'.cur_level = h.cur_level ∧
+          vs'.values = vs.values ∧ vs'.level = vs.level ∧
+          vs'.trail = vs.trail ∧ vs'.trail_pos = vs.trail_pos ∧
+          h'.trail_end = h.trail_end ∧ h'.unflushed = h.unflushed) →
+        (h.cur_level = 0#64 → h.trail_end.toNat ≤ h'.trail_end.toNat) →
+        (r = 1#64 →
+          h'.cur_level = 0#64 ∧
+          (h.cur_level = 0#64 → h.trail_end.toNat < h'.trail_end.toNat)) →
+        (r = 2#64 → F0.Unsat) →
+        (r = 3#64 → h'.oom ≠ 0#64) →
         (Eq (h'.At hp) ⋆ ArrSet h' sparseCollectArrs vs' ⋆ R) m' →
         Q (r, ()) m'
+
+theorem sparseCollectImplSpec_xfree : Spec.XFree sparseCollectImplSpec := by xfree
 
 end LeanQbe.T.Examples.Kissat.Spec.Collect

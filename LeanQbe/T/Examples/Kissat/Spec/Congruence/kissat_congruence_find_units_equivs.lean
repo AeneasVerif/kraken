@@ -22,16 +22,17 @@ open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
-/-- Small-footprint `ArrSet` (`22` arrays) specification of
-`kissat_congruence_find_units_equivs(h)`. -/
-@[expose] def congFindUnitsEquivsSpec : Spec [i64] [i64] :=
-  fun (hp, ()) m Q _ =>
+/-- Small-footprint `ArrSet` (`23` arrays) specification of
+`kissat_congruence_find_units_equivs(h, ctrl_off)`. -/
+@[expose] def congFindUnitsEquivsSpec : Spec [i64, i64] [i64] :=
+  fun (hp, ctrl_off, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
-      (R : Mem 64 → Prop),
+      (g_len ht_off ht_sz : Nat) (R : Mem 64 → Prop),
       ArrLensOk h congFindUnitsArrs vs ∧
       CongDenseCore F0 F_cur h vs ∧
       CongLitMarksClear h.max_vars.toNat vs.lit_mark ∧
       CongReprInv F_cur (2 * h.cur_vars.toNat) vs.repr ∧
+      CongQueueCtx h vs.scratch_buf g_len ctrl_off.toNat ht_off ht_sz ∧
       (Eq (h.At hp) ⋆ ArrSet h congFindUnitsArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         h.CfgEq h' → ArrLensOk h' congFindUnitsArrs vs' →
@@ -40,9 +41,31 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
         h'.cur_vars = h.cur_vars → h'.fuel = h.fuel → h'.arena_len = h.arena_len →
         h'.tmp_len = h.tmp_len → h'.min_clr_len = h.min_clr_len →
         h'.extend_len = h.extend_len → h'.delayed_len = h.delayed_len → h'.d = h.d →
+        h'.res_sz = h.res_sz →
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
         CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
+        CongQueueCtx h' vs'.scratch_buf g_len ctrl_off.toNat ht_off ht_sz →
+        ((ctrl_off.toNat = 0 ∨ h.scratch_cap.toNat ≤ ctrl_off.toNat) →
+          vs'.scratch_buf = vs.scratch_buf) →
+        (∀ occ_bkt bkt_off tail_off inq_off q_off,
+          CongCtrlLayout h vs.scratch_buf g_len ctrl_off.toNat occ_bkt bkt_off tail_off
+            inq_off q_off ht_off ht_sz →
+          vs'.scratch_buf[ctrl_off.toNat]? = some (BitVec.ofNat 32 occ_bkt) ∧
+          vs'.scratch_buf[ctrl_off.toNat + 1]? = some (BitVec.ofNat 32 bkt_off) ∧
+          vs'.scratch_buf[ctrl_off.toNat + 2]? = some (BitVec.ofNat 32 inq_off) ∧
+          vs'.scratch_buf[ctrl_off.toNat + 3]? = some (BitVec.ofNat 32 q_off) ∧
+          vs'.scratch_buf[ctrl_off.toNat + 4]? = vs.scratch_buf[ctrl_off.toNat + 4]? ∧
+          vs'.scratch_buf[ctrl_off.toNat + 6]? = some (BitVec.ofNat 32 ht_off) ∧
+          vs'.scratch_buf[ctrl_off.toNat + 7]? = some (BitVec.ofNat 32 ht_sz) ∧
+          vs'.scratch_buf[ctrl_off.toNat + 8]? = vs.scratch_buf[ctrl_off.toNat + 8]? ∧
+          vs'.scratch_buf[ctrl_off.toNat + 9]? = some (BitVec.ofNat 32 tail_off) ∧
+          vs'.scratch_buf[ctrl_off.toNat + 10]? = vs.scratch_buf[ctrl_off.toNat + 10]? ∧
+          vs'.scratch_buf[ctrl_off.toNat + 11]? = vs.scratch_buf[ctrl_off.toNat + 11]? ∧
+          (∀ idx, idx ≠ ctrl_off.toNat + 5 →
+            ¬ (q_off ≤ idx ∧ idx < q_off + occ_bkt) →
+            ¬ (inq_off ≤ idx ∧ idx < inq_off + congInqWords h.cur_vars.toNat) →
+            vs'.scratch_buf[idx]? = vs.scratch_buf[idx]?)) →
         (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
         (Eq (h'.At hp) ⋆ ArrSet h' congFindUnitsArrs vs' ⋆ R) m' → Q (r, ()) m'
 

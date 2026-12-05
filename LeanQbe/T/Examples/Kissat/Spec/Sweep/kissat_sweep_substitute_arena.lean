@@ -19,29 +19,37 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Sweep
 
 open Std.Sat
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
-/-- Small-footprint `ArrSet` (`21` arrays) specification of
-`kissat_sweep_substitute_arena(h, cr, rl)`: rewrites or deletes large arena clause `cr` under
-`CongReprInv`, preserving `SweepDenseInvW` and returning `false` only on level-0 `F0.Unsat`. -/
-@[expose] def sweepElsArSpec : Spec [i64, i32, i32] [.bool] :=
-  fun (hp, cr, rl, ()) m Q _ =>
+/-- Small-footprint `ArrSet` (`25` arrays) specification of
+`kissat_sweep_substitute_arena(h, cr, l, rl)`: rewrites or deletes large arena clause `cr`
+replacing literal `l` with equivalent literal `rl`, preserving `SweepDenseInvW`, `repr`,
+`lit_mark`, `scratch_buf`, and `watchSize vs.watch_vec l.toNat`. -/
+@[expose] def sweepElsArSpec : Spec [i64, i32, i32, i32] [i64] :=
+  fun (hp, cr, l, rl, ()) m Q _ =>
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
       SweepHdrBounds h ∧ SweepDenseInvW F0 F_cur h vs ∧ ArrLensOk h sweepElsArArrs vs ∧
       cr.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat ∧
-      rl.toNat < 2 * h.cur_vars.toNat ∧
-      CongReprInv F_cur (2 * h.cur_vars.toNat) vs.repr ∧
+      l.toNat < 2 * h.cur_vars.toNat ∧ rl.toNat < 2 * h.cur_vars.toNat ∧
+      l.toNat / 2 ≠ rl.toNat / 2 ∧
+      LitEquiv (cnfOfClauses F_cur) l.toNat rl.toNat ∧
       (Eq (h.At hp) ⋆ ArrSet h sweepElsArArrs vs ⋆ R) m ∧
-      ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+      ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         SweepDenseFrame h h' → h'.cur_vars = h.cur_vars → h'.fuel = h.fuel →
         SweepHdrBounds h' → SweepDenseInvW F0 F_cur h' vs' → ArrLensOk h' sweepElsArArrs vs' →
         (∀ a : ArrayFieldTag, a ∉ sweepElsArArrs → vs' a = vs a) →
+        vs'.repr = vs.repr → vs'.lit_mark = vs.lit_mark →
+        vs'.scratch_buf = vs.scratch_buf →
         arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
-        CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
-        (ok = false → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
+        watchSize vs'.watch_vec l.toNat = watchSize vs.watch_vec l.toNat →
+        (∀ i < 64, i ≠ 24 → i ≠ 25 → vs'.glue_used[i]? = vs.glue_used[i]?) →
+        (r >>> 32 = 0#64 ∨ r >>> 32 = 1#64 ∨ r >>> 32 = 2#64 ∨
+          r >>> 32 = 3#64 ∨ r >>> 32 = 4#64) →
+        (r >>> 32 = 3#64 → (r &&& 0xFFFFFFFF#64).toNat < 0x80000000) →
         (Eq (h'.At hp) ⋆ ArrSet h' sweepElsArArrs vs' ⋆ R) m' →
-        Q (ok, ()) m'
+        Q (r, ()) m'
 
 theorem sweepElsArSpec_xfree : Spec.XFree sweepElsArSpec := by xfree
 

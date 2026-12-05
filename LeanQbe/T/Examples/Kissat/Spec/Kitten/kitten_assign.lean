@@ -22,13 +22,46 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Kitten
 open Std.ExtHashMap
 open LeanQbe.T
 
+/-- Postcondition bundle for `kitten_assign(k, lit, rsn_cid)`: exact `kittenAssignStep` when
+`lvl ≠ 0 ∨ rsn = -1`, plus optional level-0 learned unit recording when `lvl = 0 ∧ rsn ≠ -1`. -/
+structure KittenAssignPost (E : KittenSub) (P : (Nat → Bool) → Prop)
+    (ks ks' : KittenState) (lit rsn : BitVec 32) : Prop where
+  inv : KittenInv E.cap P ks'
+  sync : KittenTrailSynced ks'
+  tail : kittenTailEq E.cap ks ks'
+  step_non_lvl0 : ks.lvl ≠ 0#32 ∨ rsn = 0xFFFFFFFF#32 → ks' = kittenAssignStep ks lit rsn
+  nv_eq : ks'.nv = ks.nv
+  lvl_eq : ks'.lvl = ks.lvl
+  prop_eq : ks'.prop = ks.prop
+  te_eq : ks'.trl_end = ks.trl_end + 1#32
+  nc_ge : ks.nc.toNat ≤ ks'.nc.toNat
+  alen_ge : ks.alen.toNat ≤ ks'.alen.toNat
+  incons_eq : ks'.incons = ks.incons
+  nassump_eq : ks'.nassump = ks.nassump
+  assump_eq : ks'.assump = ks.assump
+  status_eq : ks'.status = ks.status
+  neq_eq : ks'.neq = ks.neq
+  trl_old : ∀ i < ks.trl_end.toNat, ks'.trl[i]? = ks.trl[i]?
+  trl_new : ks'.trl[ks.trl_end.toNat]? = some lit
+  lvl_old : ∀ v < ks.nv.toNat, v ≠ (lit >>> 1).toNat → ks'.lvlArr[v]? = ks.lvlArr[v]?
+  lvl_new : ks'.lvlArr[(lit >>> 1).toNat]? = some ks.lvl
+  rsn_old : ∀ v < ks.nv.toNat, v ≠ (lit >>> 1).toNat → ks'.rsn[v]? = ks.rsn[v]?
+
 /-- `FullMem`-free contract for `kitten_assign(k, lit, rsn_cid)`. -/
 @[expose] def kittenAssignSpec : Spec [i64, i32, i32] [] :=
   fun (kPtr, lit, rsn, ()) m Q _ =>
-    ∃ (E : KittenSub) (ks : KittenState) (R : Mem 64 → Prop),
-      E.Valid ∧ ks.ShapesOk E ∧ ks.max_v = E.mv32 ∧
-      lit.toNat < 2 * E.effV ∧ ks.trl_end.toNat < E.effV ∧
+    ∃ (E : KittenSub) (P : (Nat → Bool) → Prop) (ks : KittenState) (R : Mem 64 → Prop),
+      E.Valid ∧ KittenInv E.cap P ks ∧ KittenTrailSynced ks ∧
+      ks.max_v = E.mv32 ∧
+      lit.toNat < 2 * ks.nv.toNat ∧ ks.trl_end.toNat < ks.nv.toNat ∧
+      ks.vals[lit.toNat]? = some 0#8 ∧
+      (rsn = 0xFFFFFFFF#32 ∨
+        (rsn.toNat < ks.nc.toNat ∧
+         (∀ x ∈ kittenClauseLits ks rsn.toNat, x = lit.toNat ∨ ks.vals[x]? = some 2#8) ∧
+         lit.toNat ∈ kittenClauseLits ks rsn.toNat)) ∧
       (kittenMem E kPtr ks ⋆ R) m ∧
-      ∀ m', (kittenMem E kPtr (kittenAssignStep ks lit rsn) ⋆ R) m' → Q () m'
+      ∀ (ks' : KittenState) (m' : Mem 64),
+        KittenAssignPost E P ks ks' lit rsn →
+        (kittenMem E kPtr ks' ⋆ R) m' → Q () m'
 
 end LeanQbe.T.Examples.Kissat.Spec.Kitten

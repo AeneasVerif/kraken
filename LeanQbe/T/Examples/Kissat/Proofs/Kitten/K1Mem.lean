@@ -38,8 +38,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
 
 public theorem kittenMaxVars_bounds {cap : Nat} (hge : kittenMinScr ≤ cap) :
     512 ≤ kittenMaxVars cap ∧ kittenMaxVars cap ≤ 8192 ∧
-    1280 + 2 * kittenMaxVars cap + 32 + 38 * kittenMaxVars cap + 2560 ≤ cap ∧
-    2560 ≤ cap - (1280 + 2 * kittenMaxVars cap + 32 + 38 * kittenMaxVars cap) := by
+    1280 + 2 * kittenMaxVars cap + 32 + 40 * kittenMaxVars cap + 1536 ≤ cap ∧
+    1536 ≤ cap - (1280 + 2 * kittenMaxVars cap + 32 + 40 * kittenMaxVars cap) := by
   have h1 : ¬ cap < kittenMinScr := Nat.not_lt.mpr hge
   unfold kittenMaxVars kittenMaxVCap; simp only [h1, ↓reduceIte]; split
   · unfold kittenMinScr at hge; refine ⟨by decide, by decide, ?_, ?_⟩ <;> omega
@@ -95,7 +95,7 @@ public theorem kittenSub_slabLen_eq {E : KittenSub} (h : E.Valid) :
   unfold KittenSub.acap KittenLayout.slabLen; omega
 
 public theorem kittenSub_acap_bounds {E : KittenSub} (h : E.Valid) :
-    2560 ≤ E.acap ∧ E.acap < dimacsBound := by
+    1536 ≤ E.acap ∧ E.acap < dimacsBound := by
   have hlt := kittenSub_effFixed_lt_k6Fixed h
   have ha := h.1.2.2.1; have hs := h.1.2.2.2.2
   unfold KittenSub.acap KittenLayout.slabLen KittenLayout.k6Fixed dimacsBound at *
@@ -345,12 +345,12 @@ public theorem kittenHdrWords_length {ks : KittenState}
   kittenHdrWords ks ++ (ks.lvlArr ++ (ks.rsn ++ (ks.qprev ++ (ks.qnext ++ (ks.qstampArr ++
   (ks.trl ++ (ks.flags ++ (ks.ana ++ (ks.kl ++ (ks.assump ++ (kittenPackU8x4 ks.vals ++
   (ks.whead ++ (kittenInterleave ks.wnext ks.wblit ++
-  (ks.clOff ++ (ks.clSz ++ ks.arena)))))))))))))))
+  (ks.clOff ++ (ks.clSz ++ (ks.wtail ++ (ks.units ++ ks.arena)))))))))))))))))
 
 private theorem k1_toSlab_len_arith (v mc a : Nat) (hv : v % 2 = 0) :
     32 + (v + (v + (v + (v + (v + (v + (v + (v + (v + (v + (2 * v / 4 + (2 * v +
-      (2 * (2 * mc) + (mc + (mc + a))))))))))))))) =
-    (32 + 12 * v + v / 2 + 6 * mc) + a := by omega
+      (2 * (2 * mc) + (mc + (mc + (2 * v + (v + a))))))))))))))))) =
+    (32 + 15 * v + v / 2 + 6 * mc) + a := by omega
 
 public theorem kittenToSlab_length {E : KittenSub} {ks : KittenState} (hE : E.Valid)
     (h : ks.ShapesOk E) : (kittenToSlab ks).length = E.cap.slabLen := by
@@ -358,10 +358,11 @@ public theorem kittenToSlab_length {E : KittenSub} {ks : KittenState} (hE : E.Va
   have hev := hE.2.2.2
   have hwl : (kittenInterleave ks.wnext ks.wblit).length = 2 * (2 * E.maxCl) := by
     rw [kittenInterleave_length (h.wnext_len.trans h.wblit_len.symm), h.wnext_len]
-  rcases h with ⟨_, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, _, _, h15, h16, h17⟩
+  rcases h with
+    ⟨_, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, _, _, h15, h16, h17, h18, h19⟩
   dsimp only [kittenToSlab]
   simp only [List.length_append, kittenPackU8x4_length, hh, h1, h2, h3, h4, h5, h6, h7, h8, h9,
-    h10, h11, h12, hwl, h15, h16, h17]
+    h10, h11, h12, hwl, h15, h16, h17, h18, h19]
   rw [k1_toSlab_len_arith E.effV E.maxCl E.acap hev]
   exact kittenSub_slabLen_eq hE
 
@@ -372,13 +373,13 @@ public theorem kittenShapesOk_ofSlabAt_eq {E : KittenSub} {xs : List (BitVec 32)
   have hsl := kittenSub_slabLen_eq hE
   rw [← hsl] at h
   unfold KittenSub.effFixed at h
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   all_goals simp only [KittenState.ofSlabAt, kittenUnpackU8x4_length,
     kittenDeinterleaveEven_length, kittenDeinterleaveOdd_length, List.length_take, List.length_drop,
     KittenSub.oLvl, KittenSub.oRsn, KittenSub.oQPrev, KittenSub.oQNext, KittenSub.oQStamp,
     KittenSub.oTrl, KittenSub.oFlags, KittenSub.oAna, KittenSub.oKl, KittenSub.oAssump,
     KittenSub.oVals, KittenSub.oWHead, KittenSub.oWLink, KittenSub.oClOff, KittenSub.oClSz,
-    KittenSub.oArena]
+    KittenSub.oWTail, KittenSub.oUnits, KittenSub.oArena]
   all_goals omega
 
 private theorem k1_slice_append_eq {α : Type _} (xs : List α) {a b c : Nat}
@@ -432,8 +433,12 @@ public theorem kittenToSlab_ofSlabAt {E : KittenSub} {xs : List (BitVec 32)}
       (kittenDeinterleaveOdd ((xs.drop E.oWLink).take (4 * E.maxCl))) =
       (xs.drop E.oWLink).take (4 * E.maxCl) :=
     kittenInterleave_deinterleave _ (by rw [hwl_len]; omega)
-  have t15 := k1_slice_append_eq xs (a := E.oClSz) (b := E.maxCl) (c := E.oArena)
-    (by unfold KittenSub.oArena KittenSub.oClSz; omega)
+  have t17 := k1_slice_append_eq xs (a := E.oUnits) (b := E.effV) (c := E.oArena)
+    (by unfold KittenSub.oArena KittenSub.oUnits KittenSub.oWTail; omega)
+  have t16 := k1_slice_append_eq xs (a := E.oWTail) (b := 2 * E.effV) (c := E.oUnits)
+    (by unfold KittenSub.oUnits; omega)
+  have t15 := k1_slice_append_eq xs (a := E.oClSz) (b := E.maxCl) (c := E.oWTail)
+    (by unfold KittenSub.oWTail KittenSub.oClSz; omega)
   have t14 := k1_slice_append_eq xs (a := E.oClOff) (b := E.maxCl) (c := E.oClSz)
     (by unfold KittenSub.oClSz KittenSub.oClOff; omega)
   have t13 := k1_slice_append_eq xs (a := E.oWLink) (b := 4 * E.maxCl) (c := E.oClOff)
@@ -466,7 +471,7 @@ public theorem kittenToSlab_ofSlabAt {E : KittenSub} {xs : List (BitVec 32)}
   conv =>
     lhs; rhs
     simp only [KittenState.ofSlabAt, kittenPackU8x4_unpack]
-  rw [h0, hwl_rt, t15, t14, t13, t12, t11, t10, t9, t8, t7, t6, t5, t4, t3, t2, t1]
+  rw [h0, hwl_rt, t17, t16, t15, t14, t13, t12, t11, t10, t9, t8, t7, t6, t5, t4, t3, t2, t1]
   unfold KittenSub.oLvl
   exact List.take_append_drop 32 xs
 
@@ -479,12 +484,13 @@ public theorem kittenOfSlabAt_toSlab {E : KittenSub} {ks : KittenState} (hE : E.
   have hwl_eq : ks.wnext.length = ks.wblit.length := h.wnext_len.trans h.wblit_len.symm
   have hwl : (kittenInterleave ks.wnext ks.wblit).length = 4 * E.maxCl := by
     rw [kittenInterleave_length hwl_eq, h.wnext_len]; omega
-  rcases h with ⟨hht, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, _, _, h15, h16, _⟩
+  rcases h with
+    ⟨hht, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, _, _, h15, h16, h17, h18, _⟩
   let xs := kittenToSlab ks
   have hd0 : xs.drop 0 = kittenHdrWords ks ++ (ks.lvlArr ++ (ks.rsn ++ (ks.qprev ++ (ks.qnext ++
     (ks.qstampArr ++ (ks.trl ++ (ks.flags ++ (ks.ana ++ (ks.kl ++ (ks.assump ++
     (kittenPackU8x4 ks.vals ++ (ks.whead ++ (kittenInterleave ks.wnext ks.wblit ++
-    (ks.clOff ++ (ks.clSz ++ ks.arena))))))))))))))) := rfl
+    (ks.clOff ++ (ks.clSz ++ (ks.wtail ++ (ks.units ++ ks.arena))))))))))))))))) := rfl
   have hd1 := k1_drop_step E.oLvl hd0 hkh rfl
   have hd2 := k1_drop_step E.oRsn hd1 h1 (by unfold KittenSub.oRsn KittenSub.oLvl; omega)
   have hd3 := k1_drop_step E.oQPrev hd2 h2 (by unfold KittenSub.oQPrev KittenSub.oRsn; omega)
@@ -500,7 +506,8 @@ public theorem kittenOfSlabAt_toSlab {E : KittenSub} {ks : KittenState} (hE : E.
   have hd13 := k1_drop_step E.oWLink hd12 h12 (by unfold KittenSub.oWLink KittenSub.oWHead; omega)
   have hd14 := k1_drop_step E.oClOff hd13 hwl (by unfold KittenSub.oClOff KittenSub.oWLink; omega)
   have hd15 := k1_drop_step E.oClSz hd14 h15 (by unfold KittenSub.oClSz KittenSub.oClOff; omega)
-  have hd16 := k1_drop_step E.oArena hd15 h16 (by unfold KittenSub.oArena KittenSub.oClSz; omega)
+  have hd16 := k1_drop_step E.oWTail hd15 h16 (by unfold KittenSub.oWTail KittenSub.oClSz; omega)
+  have hd17 := k1_drop_step E.oUnits hd16 h17 (by unfold KittenSub.oUnits; omega)
   have hpfx : (xs.drop 0).take 32 = kittenHdrWords ks := k1_take_prefix hd0 hkh
   have hht' : (xs.drop 25).take 7 = ks.hdrTail := by
     have htk : xs.take 32 = kittenHdrWords ks := by simpa using hpfx
@@ -513,6 +520,8 @@ public theorem kittenOfSlabAt_toSlab {E : KittenSub} {ks : KittenState} (hE : E.
     rw [k1_take_prefix hd13 hwl, kittenDeinterleaveEven_interleave hwl_eq]
   have hwblit' : kittenDeinterleaveOdd ((xs.drop E.oWLink).take (4 * E.maxCl)) = ks.wblit := by
     rw [k1_take_prefix hd13 hwl, kittenDeinterleaveOdd_interleave hwl_eq]
+  have hd18 := k1_drop_step E.oArena hd17 h18
+    (by unfold KittenSub.oArena KittenSub.oUnits KittenSub.oWTail; omega)
   cases ks; unfold KittenState.ofSlabAt; congr 1
   all_goals first
     | exact hht'
@@ -532,7 +541,9 @@ public theorem kittenOfSlabAt_toSlab {E : KittenSub} {ks : KittenState} (hE : E.
     | exact hwblit'
     | exact k1_take_prefix hd14 h15
     | exact k1_take_prefix hd15 h16
-    | exact hd16
+    | exact k1_take_prefix hd16 h17
+    | exact k1_take_prefix hd17 h18
+    | exact hd18
     | (dsimp only [xs, kittenToSlab, kittenHdrWords]
        simp only [List.append_assoc, List.cons_append, List.nil_append]
        simp)
@@ -650,7 +661,7 @@ public theorem array_toSlab_eq_kittenMem {E : KittenSub} {kPtr : BitVec 64} {ks 
       array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals :=
     k1_array_i32_packU8x4_eq_array_i8 _ ks.vals (by rw [hsh.vals_len]; omega)
       (by rw [hsh.vals_len]; omega)
-  rcases hsh with ⟨_, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, _, h12, _, _, h15, h16, _⟩
+  rcases hsh with ⟨_, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, _, h12, _, _, h15, h16, h17, h18, _⟩
   unfold kittenToSlab kittenMem
   rw [k1_arr32_append _ _ _ E.oLvl hkh.symm]
   rw [k1_arr32_append _ _ _ E.effV h1.symm, k1_ptr_add4, show E.oLvl + E.effV = E.oRsn from rfl]
@@ -681,7 +692,11 @@ public theorem array_toSlab_eq_kittenMem {E : KittenSub} {kPtr : BitVec 64} {ks 
   rw [k1_arr32_append _ _ _ E.maxCl h15.symm, k1_ptr_add4,
     show E.oClOff + E.maxCl = E.oClSz from rfl]
   rw [k1_arr32_append _ _ _ E.maxCl h16.symm, k1_ptr_add4,
-    show E.oClSz + E.maxCl = E.oArena from rfl]
+    show E.oClSz + E.maxCl = E.oWTail from rfl]
+  rw [k1_arr32_append _ _ _ (2 * E.effV) h17.symm, k1_ptr_add4,
+    show E.oWTail + 2 * E.effV = E.oUnits from rfl]
+  rw [k1_arr32_append _ _ _ E.effV h18.symm, k1_ptr_add4,
+    show E.oUnits + E.effV = E.oArena by unfold KittenSub.oUnits KittenSub.oWTail KittenSub.oArena; omega]
   simp only [sep_assoc]
 
 public theorem array_scratch_eq_kitten {L : KittenLayout} {p : BitVec 64}

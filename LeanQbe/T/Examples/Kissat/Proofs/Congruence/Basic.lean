@@ -61,6 +61,10 @@ public theorem congExtractGatesArrs_nodup : congExtractGatesArrs.Nodup := by dec
 public theorem congMatchAndArrs_nodup : congMatchAndArrs.Nodup := by decide
 public theorem congMatchXorArrs_nodup : congMatchXorArrs.Nodup := by decide
 public theorem congEnqVarArrs_nodup : congEnqVarArrs.Nodup := by decide
+public theorem congEvalEquivArrs_nodup : congEvalEquivArrs.Nodup := by decide
+public theorem congHtRemoveArrs_nodup : congHtRemoveArrs.Nodup := by decide
+public theorem congSaveClearBinsArrs_nodup : congSaveClearBinsArrs.Nodup := by decide
+public theorem congRestoreBinsArrs_nodup : congRestoreBinsArrs.Nodup := by decide
 public theorem congEvalGateArrs_nodup : congEvalGateArrs.Nodup := by decide
 public theorem congFwdSubsumeArrs_nodup : congFwdSubsumeArrs.Nodup := by decide
 public theorem congCopyCondbinArrs_nodup : congCopyCondbinArrs.Nodup := by decide
@@ -82,6 +86,18 @@ public theorem addBinArrs_sub_extractBins : addBinArrs ⊆ congExtractBinsArrs :
 public theorem watchBaseArrs_sub_countBins : watchBaseArrs ⊆ congCountBinsArrs := by decide
 public theorem assignUnitArrs_sub_findUnits : assignUnitArrs ⊆ congFindUnitsArrs := by decide
 public theorem congUnitFoldArrs_sub_findUnits : congUnitFoldArrs ⊆ congFindUnitsArrs := by decide
+public theorem congEvalEquivArrs_sub_findUnits : congEvalEquivArrs ⊆ congFindUnitsArrs := by decide
+public theorem congEquivFoldArrs_sub_evalEquiv :
+    congEquivFoldArrs ⊆ congEvalEquivArrs := by decide
+public theorem congEnqVarArrs_sub_evalEquiv : congEnqVarArrs ⊆ congEvalEquivArrs := by decide
+public theorem congEvalEquivArrs_sub_evalGate :
+    congEvalEquivArrs ⊆ congEvalGateArrs := by decide
+public theorem congHtRemoveArrs_sub_evalGate :
+    congHtRemoveArrs ⊆ congEvalGateArrs := by decide
+public theorem congSaveClearBinsArrs_sub_all :
+    congSaveClearBinsArrs ⊆ congAllArrs := by decide
+public theorem congRestoreBinsArrs_sub_all :
+    congRestoreBinsArrs ⊆ congAllArrs := by decide
 public theorem congEquivFoldArrs_sub_findUnits :
     congEquivFoldArrs ⊆ congFindUnitsArrs := by decide
 public theorem congCountBinsArrs_sub_extractGates :
@@ -206,12 +222,12 @@ public theorem cg_congValsSound_of_core {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hl0 : h.cur_level = 0#64) : CongValsSound F_cur h.cur_vars.toNat vs.values := by
   have hcl0 : h.cur_level.toNat = 0 := by rw [hl0]; rfl
   refine ⟨hw.vals_domain, fun l hl hv => ?_, fun l hl hv => ?_⟩
-  · obtain ⟨i, hi, heq⟩ := (hw.vals_true_iff l hl).mp hv
-    have hl0i := Nat.le_zero.mp (hcl0 ▸ hw.lvl_le i hi)
-    simpa [heq] using hw.level0_sound i hi hl0i
-  · obtain ⟨i, hi, heq⟩ := (hw.vals_false_iff l hl).mp hv
-    have hl0i := Nat.le_zero.mp (hcl0 ▸ hw.lvl_le i hi)
-    simpa [heq] using hw.level0_sound i hi hl0i
+  · exact hw.vals_level0_sound l hl hv (Nat.le_zero.mp (hcl0 ▸ hw.vals_lvl_le l hl hv))
+  · have h1 := (hw.vals_neg_iff l hl).mp hv
+    have hlt : l ^^^ 1 < 2 * h.cur_vars.toNat := Spec.Dense.xor1_lt_two_mul hl
+    have hs := hw.vals_level0_sound (l ^^^ 1) hlt h1
+      (Nat.le_zero.mp (hcl0 ▸ hw.vals_lvl_le (l ^^^ 1) hlt h1))
+    simpa [Nat.div_eq_of_lt] using hs
 
 public theorem cg_congLitMarksClear_mono {mv : Nat} {lm : List (BitVec 8)}
     (h : CongLitMarksClear mv lm) : ∀ l < 2 * mv, lm[l]?.getD 0#8 = 0#8 := h

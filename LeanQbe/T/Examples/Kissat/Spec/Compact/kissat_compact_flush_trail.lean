@@ -22,9 +22,10 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
-/-- Small-footprint M6 + `ArrSet` (`19` arrays) specification of `kissat_compact_flush_trail(h)`:
-flushes the root-level trail before variable compaction while preserving `M6ExtW2aRel`,
-`DenseHdrFrame`, `CoreWitnessInv`, `ArenaVarsNodup`, and `arenaClauseRefs`. -/
+/-- Small-footprint M6 + `ArrSet` (`22` arrays) specification of `kissat_compact_flush_trail(h)`:
+flushes the root-level trail (or unflushed level-0 literals) before variable compaction while
+preserving `M6ExtW2aRel`, `DenseHdrFrame`, `CoreWitnessInv`, `ArenaVarsNodup`, and
+`arenaClauseRefs`. -/
 @[expose] def compactFlushSpec : Spec [i64] [i64] :=
   fun (hp, ()) m Q _ =>
     ∃ (h : FullHdr) (F0 : CNF Nat) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
@@ -49,7 +50,7 @@ flushes the root-level trail before variable compaction while preserving `M6ExtW
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
         h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 20#64 → F0.Unsat) →
-        (r = 1#64 → h'.cur_level = 0#64 ∧ h'.inconsistent = 0#64) →
+        (r = 1#64 → h'.unflushed = 0#64 ∧ (h'.cur_level = 0#64 → h'.inconsistent = 0#64)) →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' compactFlushArrs vs' ⋆ R) m' →
         Q (r, ()) m'
 

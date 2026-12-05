@@ -16,6 +16,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_inv_u64
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_from_u64
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_to_u64
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.u64_mul128
+public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64s_add
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_log10_u64
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_nlogpown
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_get_watermark4
@@ -24,7 +25,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_set_watermark4
 /-!
 # Canonical Upward-Only Specification Hub for `Float64` (`Spec.Float64`)
 
-Re-exports all `15` per-function `Float64` contracts and defines `specs`, `specs_nodup`,
+Re-exports all `16` per-function `Float64` contracts and defines `specs`, `specs_nodup`,
 `specs_noExit`, `specs_xfree`, `mem_*`, and `has_*` (`0` `Src.*` imports).
 -/
 
@@ -36,7 +37,7 @@ namespace LeanQbe.T.Examples.Kissat.Spec.Float64
 
 open LeanQbe.T
 
-/-- Canonical `15`-row `SpecEntry` table aligned 1-to-1 with `Src.Float64.fns`. -/
+/-- Canonical `16`-row `SpecEntry` table aligned 1-to-1 with `Src.Float64.fns`. -/
 @[expose] def specs : List SpecEntry :=
   [ ⟨"f64u_msb64",            [i64],      [i64],      f64uMsb64Spec,       true⟩
   , ⟨"f64u_round_pack",       [i64, i64], [i64],      f64uRoundPackSpec,   true⟩
@@ -49,6 +50,7 @@ open LeanQbe.T
   , ⟨"f64u_from_u64",         [i64],      [i64],      f64uFromU64Spec,     true⟩
   , ⟨"f64u_to_u64",           [i64],      [i64],      f64uToU64Spec,       true⟩
   , ⟨"u64_mul128",            [i64, i64], [i64, i64], u64Mul128Spec,       true⟩
+  , ⟨"f64s_add",              [i64, i64], [i64],      f64sAddSpec,         true⟩
   , ⟨"f64u_log10_u64",        [i64],      [i64],      f64uLog10U64Spec,    true⟩
   , ⟨"kissat_nlogpown",       [i64, i64], [i64],      kissatNlogpownSpec,  true⟩
   , ⟨"kissat_get_watermark4", [i64],      [i64],      getWatermark4Spec,   true⟩
@@ -62,7 +64,7 @@ theorem specs_xfree : ∀ e ∈ specs, e.spec.XFree := by
   intro e he
   simp only [specs, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl
   · exact f64uMsb64Spec_xfree
   · exact f64uRoundPackSpec_xfree
   · exact f64uAddSlowSpec_xfree
@@ -74,6 +76,7 @@ theorem specs_xfree : ∀ e ∈ specs, e.spec.XFree := by
   · exact f64uFromU64Spec_xfree
   · exact f64uToU64Spec_xfree
   · exact u64Mul128Spec_xfree
+  · exact f64sAddSpec_xfree
   · exact f64uLog10U64Spec_xfree
   · exact kissatNlogpownSpec_xfree
   · exact getWatermark4Spec_xfree
@@ -111,6 +114,9 @@ theorem mem_f64u_to_u64 :
 
 theorem mem_u64_mul128 :
     ⟨"u64_mul128", [i64, i64], [i64, i64], u64Mul128Spec, true⟩ ∈ specs := by simp [specs]
+
+theorem mem_f64s_add :
+    ⟨"f64s_add", [i64, i64], [i64], f64sAddSpec, true⟩ ∈ specs := by simp [specs]
 
 theorem mem_f64u_log10_u64 :
     ⟨"f64u_log10_u64", [i64], [i64], f64uLog10U64Spec, true⟩ ∈ specs := by simp [specs]
@@ -167,6 +173,10 @@ theorem has_f64u_to_u64 {Γ : Env} (h : Γ.Sat specs) :
 theorem has_u64_mul128 {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "u64_mul128" u64Mul128Spec :=
   Env.Sat.has h mem_u64_mul128 u64Mul128Spec_xfree
+
+theorem has_f64s_add {Γ : Env} (h : Γ.Sat specs) :
+    Γ.Has "f64s_add" f64sAddSpec :=
+  Env.Sat.has h mem_f64s_add f64sAddSpec_xfree
 
 theorem has_f64u_log10_u64 {Γ : Env} (h : Γ.Sat specs) :
     Γ.Has "f64u_log10_u64" f64uLog10U64Spec :=

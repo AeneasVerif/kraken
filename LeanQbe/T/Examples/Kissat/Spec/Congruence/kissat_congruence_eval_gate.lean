@@ -27,7 +27,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 @[expose] def congEvalGateSpec : Spec [i64, i64, i64, i64, i32, i64] [i64] :=
   fun (hp, g, ht_off, ht_sz, _next_ep, ctrl_off, ()) m Q _ =>
     ∃ (maxA : Nat) (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
-      (scr0 : List (BitVec 32)) (g_len : Nat) (R : Mem 64 → Prop),
+      (scr0 : List (BitVec 32)) (g_len occ_bkt bkt_off tail_off inq_off q_off : Nat)
+      (R : Mem 64 → Prop),
       maxA ≤ congAndArityMax ∧ ArrLensOk h congEvalGateArrs vs ∧
       CongDenseCore F0 F_cur h vs ∧
       CongLitMarksClear h.max_vars.toNat vs.lit_mark ∧
@@ -41,7 +42,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
       CongGateInSeq scr0 g_len g.toNat 0 ∧
       CongHtInv maxA F_cur h.cur_vars.toNat scr0 vs.scratch_buf
         g_len ht_off.toNat ht_sz.toNat ∧
-      CongQueueCtx h vs.scratch_buf g_len ctrl_off.toNat ht_off.toNat ht_sz.toNat ∧
+      CongCtrlLayout h vs.scratch_buf g_len ctrl_off.toNat occ_bkt bkt_off tail_off
+        inq_off q_off ht_off.toNat ht_sz.toNat ∧
       (Eq (h.At hp) ⋆ ArrSet h congEvalGateArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         h.CfgEq h' → ArrLensOk h' congEvalGateArrs vs' →
@@ -53,28 +55,27 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
         CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr →
-        (∀ idx < g_len, (idx < g.toNat ∨ g.toNat + 4 ≤ idx) →
+        let stride0 := congGateStride (scr0[g.toNat + 1]?.getD 0#32)
+        (∀ idx < g_len, (idx < g.toNat ∨ g.toNat + 2 + stride0 ≤ idx) →
           vs'.scratch_buf[idx]? = scr0[idx]?) →
         CongGateSeqOk maxA F_cur h'.cur_vars.toNat vs'.scratch_buf g_len 0 →
-        congGateStride (vs'.scratch_buf[g.toNat + 1]?.getD 0#32) =
-          congGateStride (scr0[g.toNat + 1]?.getD 0#32) →
-        ((scr0[g.toNat + 1]?.getD 0#32 >>> 28) ≠ 2#32 →
-          ∀ idx < g_len, vs'.scratch_buf[idx]? = scr0[idx]?) →
+        congGateStride (vs'.scratch_buf[g.toNat + 1]?.getD 0#32) = stride0 →
         CongHtInv maxA F_cur h'.cur_vars.toNat vs'.scratch_buf vs'.scratch_buf
           g_len ht_off.toNat ht_sz.toNat →
-        CongQueueCtx h' vs'.scratch_buf g_len ctrl_off.toNat ht_off.toNat ht_sz.toNat →
+        CongCtrlLayout h' vs'.scratch_buf g_len ctrl_off.toNat occ_bkt bkt_off tail_off
+          inq_off q_off ht_off.toNat ht_sz.toNat →
         ((r &&& 2#64) = 0#64 →
+          vs'.scratch_buf[ctrl_off.toNat + 4]? = vs.scratch_buf[ctrl_off.toNat + 4]? ∧
+          vs'.scratch_buf[ctrl_off.toNat + 8]? = vs.scratch_buf[ctrl_off.toNat + 8]? ∧
+          vs'.scratch_buf[ctrl_off.toNat + 9]? = some (BitVec.ofNat 32 tail_off) ∧
+          vs'.scratch_buf[ctrl_off.toNat + 10]? = vs.scratch_buf[ctrl_off.toNat + 10]? ∧
+          vs'.scratch_buf[ctrl_off.toNat + 11]? = vs.scratch_buf[ctrl_off.toNat + 11]? ∧
           (∀ idx < h.scratch_cap.toNat, idx < ht_off.toNat →
-            (idx < g.toNat ∨ g.toNat + 4 ≤ idx) →
-            (ctrl_off.toNat = h.scratch_cap.toNat →
-              vs'.scratch_buf[idx]? = vs.scratch_buf[idx]?) ∧
-            (∀ occ_bkt bkt_off inq_off q_off,
-              CongCtrlLayout h vs.scratch_buf g_len ctrl_off.toNat occ_bkt bkt_off
-                inq_off q_off ht_off.toNat ht_sz.toNat →
-              idx ≠ ctrl_off.toNat + 5 →
-              ¬ (q_off ≤ idx ∧ idx < q_off + occ_bkt) →
-              ¬ (inq_off ≤ idx ∧ idx < inq_off + occ_bkt) →
-              vs'.scratch_buf[idx]? = vs.scratch_buf[idx]?))) →
+            (idx < g.toNat ∨ g.toNat + 2 + stride0 ≤ idx) →
+            idx ≠ ctrl_off.toNat + 5 →
+            ¬ (q_off ≤ idx ∧ idx < q_off + occ_bkt) →
+            ¬ (inq_off ≤ idx ∧ idx < inq_off + congInqWords h.cur_vars.toNat) →
+            vs'.scratch_buf[idx]? = vs.scratch_buf[idx]?)) →
         ((r &&& 2#64) ≠ 0#64 → F0.Unsat) →
         (Eq (h'.At hp) ⋆ ArrSet h' congEvalGateArrs vs' ⋆ R) m' → Q (r, ()) m'
 

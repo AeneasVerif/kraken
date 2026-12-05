@@ -23,7 +23,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 
-/-- Small-footprint `6`-array specification of
+/-- Small-footprint `7`-array specification of
 `kissat_large_on_the_fly_strengthen(h, cref, uip)`. -/
 @[expose] def largeOtfsSpec : Spec [i64, i32, i32] [.bool] :=
   fun (hp, cref, uip, ()) m Q _ =>
@@ -43,10 +43,10 @@ open LeanQbe.T.Examples.Kissat.Spec.Reduce
             l = (vs.arena[cref.toNat + 3]?.getD 0#32).toNat ∨
             l = (vs.arena[cref.toNat + 4]?.getD 0#32).toNat)))) ∧
       (Eq (h.At hp) ⋆ ArrSet h otfsLargeArrs vs ⋆ R) m ∧
-      ∀ (ok : Bool) (h' : FullHdr) (flags' arena' wvec' wstk' wsort' : List (BitVec 32))
-        (m' : Mem 64),
+      ∀ (ok : Bool) (h' : FullHdr)
+        (flags' arena' wvec' wstk' wsort' gu' : List (BitVec 32)) (m' : Mem 64),
         let vs' := { vs with flags := flags', arena := arena', watch_vec := wvec',
-                              watch_stk := wstk', wsort := wsort' }
+                              watch_stk := wstk', wsort := wsort', glue_used := gu' }
         OtfsLargeHdrPres h h' → OtfsLargeOk h' vs' →
         DeduceCutCoreInvW F0 F_cur idx_u h' vs' →
         arenaClauseRefs h' arena' = arenaClauseRefs h vs.arena →

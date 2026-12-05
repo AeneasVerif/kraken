@@ -18,7 +18,7 @@ public import Std.Sat.CNF.Basic
 # Shared Clause-Creation Invariants, Footprints & Frame Helpers (`Spec.Clause.Base`)
 
 Pure array-footprint tag lists (`Spec.ArrSet`), deterministic `FullHdr` updaters, trail/watch
-invariants, and factored pre/post bundles shared by the `4` per-function specifications under
+invariants, and factored pre/post bundles shared by the `5` per-function specifications under
 `Spec/Clause/*.lean` (`0` `: Spec` definitions, `0` theorems, `0` `Src.*` / `Proof.*` imports).
 -/
 
@@ -37,22 +37,29 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 
 /-! ## 1. Exact Transitive Array Footprint Lists (`Spec.ArrSet`) -/
 
-/-- Exact `6`-array footprint of `kissat_new_clause` (`flags`, `watch_vec`, `arena`, `watch_stk`,
-`wsort`, `tmp_lits`). -/
+/-- Exact `7`-array footprint of `kissat_new_clause` (`flags`, `watch_vec`, `arena`, `watch_stk`,
+`wsort`, `tmp_lits`, `glue_used`). -/
 @[expose] def newClauseArrs : List ArrayFieldTag :=
-  [.flags, .watch_vec, .arena, .watch_stk, .wsort, .tmp_lits]
+  [.flags, .watch_vec, .arena, .watch_stk, .wsort, .tmp_lits, .glue_used]
 
-/-- Exact `10`-array transitive footprint of `kissat_new_binary_clause_impl` and
+/-- Exact `17`-array transitive footprint of `kissat_new_binary_clause_impl` and
 `kissat_new_binary_clause` (`values`, `flags`, `level`, `reason`, `trail`, `trail_pos`,
-`watch_vec`, `watch_stk`, `phases`, `wsort`). -/
+`watch_vec`, `watch_stk`, `phases`, `wsort`, `glue_used`, `q_prev`, `q_next`, `q_stamp`,
+`heap`, `pos`, `score`). -/
 @[expose] def addBinArrs : List ArrayFieldTag :=
-  [.values, .flags, .level, .reason, .trail, .trail_pos, .watch_vec, .watch_stk, .phases, .wsort]
+  [.values, .flags, .level, .reason, .trail, .trail_pos, .watch_vec, .watch_stk, .phases,
+   .wsort, .glue_used, .q_prev, .q_next, .q_stamp, .heap, .pos, .score]
 
-/-- Exact `14`-array transitive footprint of `kissat_assign_unit` (`Backtrack.kissat_backtrack` +
+/-- Exact `5`-array transitive footprint of `kissat_new_binary_clause_raw`
+(`flags`, `watch_vec`, `watch_stk`, `wsort`, `glue_used`). -/
+@[expose] def addBinRawArrs : List ArrayFieldTag :=
+  [.flags, .watch_vec, .watch_stk, .wsort, .glue_used]
+
+/-- Exact `16`-array transitive footprint of `kissat_assign_unit` (`Backtrack.kissat_backtrack` +
 `Backtrack.kissat_assign_at_level`). -/
 @[expose] def assignUnitArrs : List ArrayFieldTag :=
   [.values, .flags, .level, .reason, .trail, .trail_pos, .frame_trail,
-   .phases, .phases_target, .phases_best, .heap, .pos, .q_stamp, .score]
+   .phases, .phases_target, .phases_best, .heap, .pos, .q_stamp, .score, .q_prev, .q_next]
 
 /-! ## 2. Exact `FullHdr` Updaters (Preserve `FullHdr.cfg` by `rfl`) -/
 
@@ -69,16 +76,23 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 
 /-- Exact `FullHdr` update of `kissat_new_binary_clause_impl` / `kissat_new_binary_clause`. -/
 @[expose] noncomputable def addBinHdr (h : FullHdr)
-    (te' unass' unfl' wlen' wu' nb' oom' inc' : BitVec 64) : FullHdr :=
-  (((((((h.set_trail_end te').set_unassigned unass').set_unflushed unfl').set_wlen
-    wlen').set_wusable wu').set_num_binary nb').set_oom oom').set_inconsistent inc'
+    (te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' : BitVec 64) : FullHdr :=
+  ((((((((((((h.set_trail_end te').set_unassigned unass').set_unflushed unfl').set_wlen
+    wlen').set_wusable wu').set_num_binary nb').set_oom oom').set_inconsistent inc').set_q_search_idx
+    qsi').set_q_search_stamp qss').set_q_first qf').set_q_last ql').set_heap_len hl'
+
+/-- Exact `FullHdr` update of `kissat_new_binary_clause_raw`. -/
+@[expose] noncomputable def addBinRawHdr (h : FullHdr)
+    (wlen' wu' nb' oom' : BitVec 64) : FullHdr :=
+  (((h.set_wlen wlen').set_wusable wu').set_num_binary nb').set_oom oom'
 
 /-- Exact `FullHdr` update of `kissat_assign_unit`. -/
 @[expose] noncomputable def assignUnitHdr (h : FullHdr)
-    (te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' : BitVec 64) : FullHdr :=
-  ((((((((((h.set_trail_end te').set_propagated prop').set_cur_level cl').set_unassigned
+    (te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' : BitVec 64) : FullHdr :=
+  ((((((((((((h.set_trail_end te').set_propagated prop').set_cur_level cl').set_unassigned
     unass').set_unflushed unfl').set_inconsistent inc').set_target_assigned ta').set_best_assigned
-    ba').set_heap_len hl').set_q_search_idx qsi').set_q_search_stamp qss'
+    ba').set_heap_len hl').set_q_search_idx qsi').set_q_search_stamp qss').set_q_first
+    qf').set_q_last ql'
 
 /-! ## 3. Small-Footprint Trail & Watch Invariants -/
 
@@ -96,14 +110,17 @@ structure ClauseTrailOk (F0 : CNF Nat) (F_cur : List (List Nat))
   vals_domain : ∀ l < 2 * h.cur_vars.toNat,
     vs.values[l]?.getD 0#8 = 0#8 ∨ vs.values[l]?.getD 0#8 = 1#8 ∨
       vs.values[l]?.getD 0#8 = 0xFF#8
-  vals_true_iff : ∀ l < 2 * h.cur_vars.toNat,
-    vs.values[l]?.getD 0#8 = 1#8 ↔
-      ∃ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat = l
-  vals_false_iff : ∀ l < 2 * h.cur_vars.toNat,
-    vs.values[l]?.getD 0#8 = 0xFF#8 ↔
-      ∃ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat = l ^^^ 1
-  lvl_le : ∀ i < h.trail_end.toNat,
-    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat
+  vals_neg_iff : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 0xFF#8 ↔ vs.values[l ^^^ 1]?.getD 0#8 = 1#8
+  trail_vals_true : ∀ i < h.trail_end.toNat,
+    vs.values[(vs.trail[i]?.getD 0#32).toNat]?.getD 0#8 = 1#8
+  vals_pos_on_trail : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    0 < (vs.level[l / 2]?.getD 0#32).toNat →
+    ∃ i < h.trail_end.toNat, (vs.trail[i]?.getD 0#32).toNat = l
+  vals_lvl_le : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat
   dec_earliest : ∀ i j, i < h.trail_end.toNat → j < h.trail_end.toNat →
     (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat =
       (vs.level[(vs.trail[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat →
@@ -113,14 +130,16 @@ structure ClauseTrailOk (F0 : CNF Nat) (F_cur : List (List Nat))
   levels_inhabited : ∀ L, 1 ≤ L → L ≤ h.cur_level.toNat →
     ∃ i < h.trail_end.toNat,
       (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = L
-  level0_sound : ∀ i < h.trail_end.toNat,
-    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 →
-    (cnfOfClauses F_cur).EntailsClause (cnfClause [(vs.trail[i]?.getD 0#32).toNat])
+  vals_level0_sound : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat = 0 →
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [l])
   trail_pos_inv : ∀ i < h.trail_end.toNat,
     (vs.trail_pos[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = i
-  level0_rsn_none : ∀ i < h.trail_end.toNat,
-    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 →
-    vs.reason[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
+  vals_level0_rsn_none : ∀ l < 2 * h.cur_vars.toNat,
+    vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat = 0 →
+    vs.reason[l / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32
   frame_trail_lt : ∀ L ≤ h.cur_level.toNat,
     (vs.frame_trail[L]?.getD 0#32).toNat ≤ h.trail_end.toNat
   frame_trail_mono : ∀ L1 L2, L1 ≤ L2 → L2 ≤ h.cur_level.toNat →
@@ -128,6 +147,26 @@ structure ClauseTrailOk (F0 : CNF Nat) (F_cur : List (List Nat))
   frame_trail_before_lt : ∀ L, 1 ≤ L → L ≤ h.cur_level.toNat →
     ∀ i < (vs.frame_trail[L]?.getD 0#32).toNat,
       (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat < L
+
+theorem ClauseTrailOk.lvl_le {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (ht : ClauseTrailOk F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat) :
+    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat :=
+  ht.vals_lvl_le _ (ht.trail_lits_lt i hi) (ht.trail_vals_true i hi)
+
+theorem ClauseTrailOk.level0_sound {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (ht : ClauseTrailOk F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat)
+    (hl0 : (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0) :
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [(vs.trail[i]?.getD 0#32).toNat]) :=
+  ht.vals_level0_sound _ (ht.trail_lits_lt i hi) (ht.trail_vals_true i hi) hl0
+
+theorem ClauseTrailOk.level0_rsn_none {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (ht : ClauseTrailOk F0 F_cur h vs)
+    (i : Nat) (hi : i < h.trail_end.toNat)
+    (hl0 : (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0) :
+    vs.reason[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 :=
+  ht.vals_level0_rsn_none _ (ht.trail_lits_lt i hi) (ht.trail_vals_true i hi) hl0
 
 /-- Every newly appended watch entry on literal `l < 2 * h.cur_vars` is a valid entailed binary
 watch, and existing watch prefixes are preserved (`kissat_new_binary_clause_impl`). -/
@@ -183,11 +222,14 @@ structure NewClauseBinPost (F_cur : List (List Nat)) (h h' : FullHdr)
 
 /-- Postcondition package for `kissat_new_clause` when `len ≥ 3`. -/
 structure NewClauseLargePost (F_cur : List (List Nat)) (h h' : FullHdr)
-    (vs vs' : ArrVals) (len : BitVec 32) (r : BitVec 64) : Prop where
+    (vs vs' : ArrVals) (len : BitVec 32) (red : Bool) (r : BitVec 64) : Prop where
   ret : r = 0xFFFFFFFF#64 ∨ r = h.arena_len
   ok : NewClauseOk F_cur h' vs'
   unowned_eq : ∀ a, a ∉ newClauseArrs → vs' a = vs a
-  flags_eq : vs'.flags = vs.flags
+  flags_eq_red : red = true → vs'.flags = vs.flags ∧ vs'.glue_used = vs.glue_used
+  flags_active_eq : ∀ v < h.cur_vars.toNat,
+    (vs'.flags[v]?.getD 0#32 &&& 1#32) = (vs.flags[v]?.getD 0#32 &&& 1#32)
+  on_fail_flags : r = 0xFFFFFFFF#64 → vs'.flags = vs.flags ∧ vs'.glue_used = vs.glue_used
   tmp_eq : vs'.tmp_lits = vs.tmp_lits
   arena_prefix : ∀ k < h.arena_len.toNat, vs'.arena[k]? = vs.arena[k]?
   on_fail_alen : r = 0xFFFFFFFF#64 → h'.arena_len = h.arena_len
@@ -282,5 +324,24 @@ structure AssignUnitPost (F0 : CNF Nat) (F_cur : List (List Nat))
     F0.Unsat ∧ h'.inconsistent ≠ 0#64
   on_false : ok = false →
     2 * h.cur_vars.toNat ≤ lit.toNat ∨ (F0.Unsat ∧ h'.inconsistent ≠ 0#64)
+
+/-- Bounds and watch-stack layout for `kissat_new_binary_clause_raw` (`5` arrays). -/
+structure AddBinRawOk (h : FullHdr) (vs : ArrVals) : Prop where
+  max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
+  wcap_lt : h.wcap.toNat < 2 * dimacsBound
+  cur_vars_le : h.cur_vars.toNat ≤ h.max_vars.toNat
+  wlen_le : h.wlen.toNat ≤ h.wcap.toNat
+  arr_lens : ArrLensOk h addBinRawArrs vs
+  layout : WatchStackLayout h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk
+
+/-- Postcondition package for `kissat_new_binary_clause_raw`. -/
+structure AddBinRawPost (F_cur : List (List Nat))
+    (h h' : FullHdr) (vs vs' : ArrVals) (r : BitVec 64) : Prop where
+  ret : r = 0#64 ∨ r = 1#64 ∨ r = 2#64
+  ok : AddBinRawOk h' vs'
+  unowned_eq : ∀ a, a ∉ addBinRawArrs → vs' a = vs a
+  watch_ext : WatchBinExtendOk F_cur h vs vs'
+  oom_zero : h'.oom = 0#64 → h.oom = 0#64
+  on_2 : r = 2#64 → h'.oom ≠ 0#64
 
 end LeanQbe.T.Examples.Kissat.Spec.Clause

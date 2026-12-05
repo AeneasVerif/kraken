@@ -9,7 +9,9 @@ public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_find
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_merge
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_mark_trail
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_unit_fold
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_enqueue_var
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_equiv_fold
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_eval_equiv
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_emit_xor
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_has_clause_k
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_emit_xor4
@@ -17,15 +19,18 @@ public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extrac
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_try_xor_ite
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_count_binaries
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_match_binary
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_sift_lex_pairs
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_sort_lex_pairs
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_binaries
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_find_units_equivs
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_and_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_gates
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_match_and
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_match_xor
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_enqueue_var
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_ht_remove
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_eval_gate
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_worklist
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_worklist_extract
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_worklist_merge
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_sift_pairs
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_sort_pairs
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_forward_subsume
@@ -36,14 +41,18 @@ public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_copy_c
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_condeq
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_merge_condeq
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_ites
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_cong_save_clear_bins
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_cong_restore_bins
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_binary_watches
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_sort_u32
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_has_binary
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors
+public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_sort_binary_watches
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
@@ -73,13 +82,15 @@ open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Forward
 
-/-! ## 1. All `32` `Spec.XFree` Witnesses -/
+/-! ## 1. All `39` `Spec.XFree` Witnesses -/
 
 public theorem congFindSpec_xfree : Spec.XFree congFindSpec := by xfree
 public theorem congMergeSpec_xfree : Spec.XFree congMergeSpec := by xfree
 public theorem congMarkTrailSpec_xfree : Spec.XFree congMarkTrailSpec := by xfree
 public theorem congUnitFoldSpec_xfree : Spec.XFree congUnitFoldSpec := by xfree
+public theorem congEnqVarSpec_xfree : Spec.XFree congEnqVarSpec := by xfree
 public theorem congEquivFoldSpec_xfree : Spec.XFree congEquivFoldSpec := by xfree
+public theorem congEvalEquivSpec_xfree : Spec.XFree congEvalEquivSpec := by xfree
 public theorem congEmitXorSpec_xfree : Spec.XFree congEmitXorSpec := by xfree
 public theorem congHasClauseKSpec_xfree : Spec.XFree congHasClauseKSpec := by xfree
 public theorem congEmitXor4Spec_xfree : Spec.XFree congEmitXor4Spec := by xfree
@@ -87,15 +98,18 @@ public theorem congExtractXorKSpec_xfree : Spec.XFree congExtractXorKSpec := by 
 public theorem congTryXorIteSpec_xfree : Spec.XFree congTryXorIteSpec := by xfree
 public theorem congCountBinsSpec_xfree : Spec.XFree congCountBinsSpec := by xfree
 public theorem congMatchBinarySpec_xfree : Spec.XFree congMatchBinarySpec := by xfree
+public theorem congSiftLexPairsSpec_xfree : Spec.XFree congSiftLexPairsSpec := by xfree
+public theorem congSortLexPairsSpec_xfree : Spec.XFree congSortLexPairsSpec := by xfree
 public theorem congExtractBinariesSpec_xfree : Spec.XFree congExtractBinariesSpec := by xfree
 public theorem congFindUnitsEquivsSpec_xfree : Spec.XFree congFindUnitsEquivsSpec := by xfree
 public theorem congExtractAndClauseSpec_xfree : Spec.XFree congExtractAndClauseSpec := by xfree
 public theorem congExtractGatesSpec_xfree : Spec.XFree congExtractGatesSpec := by xfree
 public theorem congMatchAndSpec_xfree : Spec.XFree congMatchAndSpec := by xfree
 public theorem congMatchXorSpec_xfree : Spec.XFree congMatchXorSpec := by xfree
-public theorem congEnqVarSpec_xfree : Spec.XFree congEnqVarSpec := by xfree
+public theorem congHtRemoveSpec_xfree : Spec.XFree congHtRemoveSpec := by xfree
 public theorem congEvalGateSpec_xfree : Spec.XFree congEvalGateSpec := by xfree
-public theorem congWorklistSpec_xfree : Spec.XFree congWorklistSpec := by xfree
+public theorem congWorklistExtractSpec_xfree : Spec.XFree congWorklistExtractSpec := by xfree
+public theorem congWorklistMergeSpec_xfree : Spec.XFree congWorklistMergeSpec := by xfree
 public theorem congSiftPairsSpec_xfree : Spec.XFree congSiftPairsSpec := by xfree
 public theorem congSortPairsSpec_xfree : Spec.XFree congSortPairsSpec := by xfree
 public theorem congFwdSubsumeSpec_xfree : Spec.XFree congFwdSubsumeSpec := by xfree
@@ -106,6 +120,8 @@ public theorem congCopyCondbinSpec_xfree : Spec.XFree congCopyCondbinSpec := by 
 public theorem congExtractCondeqSpec_xfree : Spec.XFree congExtractCondeqSpec := by xfree
 public theorem congMergeCondeqSpec_xfree : Spec.XFree congMergeCondeqSpec := by xfree
 public theorem congExtractItesSpec_xfree : Spec.XFree congExtractItesSpec := by xfree
+public theorem congSaveClearBinsSpec_xfree : Spec.XFree congSaveClearBinsSpec := by xfree
+public theorem congRestoreBinsSpec_xfree : Spec.XFree congRestoreBinsSpec := by xfree
 public theorem congDenseSpec_xfree : Spec.XFree congDenseSpec := by xfree
 
 /-! ## 2. Callee Invariant & Postcondition Bridges (`AddBin`, `AssignUnit`, `DenseProp`, `Watch`) -/

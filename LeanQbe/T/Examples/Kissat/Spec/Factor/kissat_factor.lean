@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Factor.Base
 /-!
 # Specification of `kissat_factor` (`Spec.Factor.kissat_factor`)
 
-Small-footprint `29`-array contract for `kissat_factor(h, budget)` (`0` `Proof.*` imports,
+Small-footprint `30`-array contract for `kissat_factor(h, budget)` (`0` `Proof.*` imports,
 `0` theorems).
 -/
 
@@ -25,7 +25,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
-/-- Small-footprint `29`-array (`factorAllArrs`) contract for `kissat_factor(h, budget)`: runs
+/-- Small-footprint `30`-array (`factorAllArrs`) contract for `kissat_factor(h, budget)`: runs
 the dense-mode BVA factoring heap loop, flushes large watches back into standard dense format,
 and returns `1#64` while preserving `Level0WitnessInv`, `ArenaVarsNodup`, zeroed marks, and
 monotone `cur_vars`, `trail_end`, `arena_len`, and `arenaClauseRefs`. -/
@@ -57,6 +57,7 @@ monotone `cur_vars`, `trail_end`, `arena_len`, and `arenaClauseRefs`. -/
         (∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
           r ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
         h.trail_end.toNat ≤ h'.trail_end.toNat →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         res = 1#64 →
         (Eq (h'.At hp) ⋆ ArrSet h' factorAllArrs vs' ⋆ R) m' →
         Q (res, ()) m'
