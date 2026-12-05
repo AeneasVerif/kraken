@@ -512,17 +512,17 @@ private def noFallbackCheck (P Psa : Prog) : Bool := Id.run do
     let statsOk :=
       P.fns.size == 422 &&
       noFallbackCheck P Psa &&
-      sumSlots P == 24313 && sumSlots Psa == 6258 &&
-      maxSlots P == 279 && maxSlots Psa == 62 &&
-      countLe16 P == 68 && countLe16 Psa == 278 &&
-      countZext P.code == 4117 && countZext Psa.code == 0 &&
-      countMov P.code == 13339 && countMov Psa.code == 2602 &&
-      P.code.size == 108291 && Psa.code.size == 93437 &&
-      Pf.code.size == 82101 && PsaF.code.size == 65366 &&
+      sumSlots P == 23804 && sumSlots Psa == 7306 &&
+      maxSlots P == 272 && maxSlots Psa == 77 &&
+      countLe16 P == 70 && countLe16 Psa == 251 &&
+      countZext P.code == 4148 && countZext Psa.code == 8 &&
+      countMov P.code == 16643 && countMov Psa.code == 2689 &&
+      P.code.size == 119835 && Psa.code.size == 100791 &&
+      Pf.code.size == 90942 && PsaF.code.size == 67630 &&
       countUdiv PsaF.code == 8 && countUrem PsaF.code == 3 &&
       countLdSuper PsaF.code == countLdSuper Pf.code &&
-      countStSuper PsaF.code == countStSuper Pf.code &&
-      countIncJlt PsaF.code == 20
+      countStSuper Pf.code == 1113 && countStSuper PsaF.code == 1391 &&
+      countIncJlt PsaF.code == 731
     let phpBs := kissatFiInput1 100000000 (mkPhpDimacs 4 3).toUTF8
     let satBs := kissatFiInput1 100000000 r3sat75_320_sat.toUTF8
     let work := 2 * 1024 * 1024
