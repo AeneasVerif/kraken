@@ -827,13 +827,20 @@ private theorem mul4x4_halts :
   res.1 == [] && ld8Spec res.2 0 == 12345 * 67890 && ld8Spec res.2 8 == 0 &&
     ld8Spec res.2 16 == 0 && ld8Spec res.2 24 == 0
 
+#guard
+  [0, 1, 16, 17, 62, 256, 257, 300].all fun n : UInt16 =>
+    let ba := Frame.initRegs n
+    ba.size == n.toNat * 8 && ba == zeroBytes (n.toNat * 8)
+
 /-! ## 5. Axiom Cleanliness Check (`<= std3`) -/
 
 #print axioms LeanQbe.T.FastInterp.vm_refines
 #print axioms LeanQbe.T.FastInterp.stepSafe_eq_dstep
 #print axioms LeanQbe.T.FastInterp.stepSafe_sim
+#print axioms LeanQbe.T.FastInterp.Frame.initRegs_eq_zeroBytes
 #print axioms LeanQbe.T.FastInterp.Frame.get_set_same
 #print axioms LeanQbe.T.FastInterp.Frame.get_set_other
+#print axioms LeanQbe.T.FastInterp.VM.runSafeLoop
 #print axioms LeanQbe.T.FastInterp.stateRel_of_init
 #print axioms collatz_6_halts
 

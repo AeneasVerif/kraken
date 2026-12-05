@@ -323,20 +323,20 @@ private theorem runSafeIn_mem_size {P : Prog} :
   | 0, s, .zero hs hdone, h => by
     obtain ⟨rs, mem, hd⟩ := hdone
     have hstep := VM.stepSafe_mem_size P s hs
-    have hd' : VM.stepSafe P ⟨s.pc, s.lo, s.hi, s.mem, s.stk, s.retCount⟩ h.safeStep =
+    have hd' : VM.stepSafe P ⟨s.pc, s.hi, s.mem, s.stk, s.retCount⟩ h.safeStep =
         .done rs mem := by
       simpa [Subsingleton.elim h.safeStep hs] using hd
     rw [hd] at hstep
-    rw [VM.runSafe]; split
+    rw [VM.runSafe, VM.runSafeLoop]; split
     · next rs1 mem1 heq => cases heq.symm.trans hd'; exact hstep
-    · next pc1 lo1 hi1 mem1 stk1 rc1 heq => cases heq.symm.trans hd'
+    · next pc1 hi1 mem1 stk1 rc1 heq => cases heq.symm.trans hd'
   | n + 1, s, .succ hs hnext, h => by
-    rw [VM.runSafe]; split
+    rw [VM.runSafe, VM.runSafeLoop]; split
     · next rs1 mem1 heq =>
       have hsz := VM.stepSafe_mem_size P s h.safeStep
       rw [heq] at hsz; exact hsz
-    · next pc1 lo1 hi1 mem1 stk1 rc1 heq =>
-      have hs' : VM.stepSafe P s hs = .next ⟨pc1, lo1, hi1, mem1, stk1, rc1⟩ := by
+    · next pc1 hi1 mem1 stk1 rc1 heq =>
+      have hs' : VM.stepSafe P s hs = .next ⟨pc1, hi1, mem1, stk1, rc1⟩ := by
         simpa [Subsingleton.elim h.safeStep hs] using heq
       have hszStep := VM.stepSafe_mem_size P s hs
       rw [hs'] at hszStep

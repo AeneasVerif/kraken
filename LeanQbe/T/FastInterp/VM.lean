@@ -12,14 +12,15 @@ public import LeanQbe.T.FastInterp.Frame
 /-!
 # Concrete Fuel-Free Proof-Carrying VM (`LeanQbe.T.FastInterp.VM`)
 
-Pure-Lean concrete register VM with:
+Pure-Lean concrete flat-frame register VM (`W0i` layout) with:
 - Zero runtime bounds checks on instruction fetch (`P.code.uget`), linear memory (`Mem.ld1/2/4/8`
-  and `Mem.st1/2/4/8`), or spill slots (`Frame.get`/`Frame.withSet`), supplied by erased
+  and `Mem.st1/2/4/8`), or flat frame slots (`Frame.get`/`Frame.set`), supplied by erased
   `SafeStep P s : Prop` proofs.
-- Flat `match` in `@[inline] stepSafe` (zero descriptor closures, zero `lean_apply`, zero
-  `lean_box_uint64`, zero `lean_nat_` in the dispatch loop).
-- Fuel-free well-founded loop `runSafe` on `{ s : State // SafeHalts P s }` with unboxed
-  loop-carried arguments (`pc`, `lo`, `hi`, `mem`, `stk`, `retCount`).
+- Flat `match` in `@[inline] stepSafe` (zero `R16` register-bank switches, zero descriptor
+  closures, zero `lean_apply`, zero `lean_box_uint64`, zero `lean_nat_` in the dispatch loop).
+- Fuel-free well-founded loop `runSafeLoop` on `{ s : State // SafeHalts P s }` with unboxed
+  loop-carried arguments (`pc`, `hi`, `mem`, `stk`, `retCount`), plus backward-compatible
+  `@[inline] runSafe` wrapper (erased `_lo : Unit`).
 -/
 
 set_option autoImplicit false
@@ -31,21 +32,22 @@ namespace LeanQbe.T.FastInterp
 /-- Saved caller continuation on the concrete VM call stack. -/
 public structure VM.SavedFrame where
   pc : USize
-  lo : R16
   hi : ByteArray
   retBase : Slot
   retCount : UInt16
   deriving Inhabited
 
-/-- Concrete VM machine state. -/
+/-- Concrete VM machine state (all virtual slots live in flat `ByteArray` `hi`). -/
 public structure VM.State where
   pc : USize
-  lo : R16
   hi : ByteArray
   mem : ByteArray
   stk : List VM.SavedFrame
   retCount : UInt16
   deriving Inhabited
+
+/-- Backward-compatible erased placeholder projection for legacy `s.lo` callers. -/
+@[expose, inline] public def VM.State.lo (_ : VM.State) : Unit := ()
 
 /-- Transition outcome of `stepSafe` (no `.trap` constructor: trapping states are ruled out by
 `SafeStep`). -/
@@ -84,52 +86,52 @@ namespace VM
   | .udiv d a b | .urem d a b =>
     Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi a ∧ Frame.SlotOk s.hi b ∧
       ∀ (hhi : s.hi.size < USize.size) (hb : Frame.SlotOk s.hi b),
-        Frame.get s.lo s.hi b hb hhi ≠ 0
+        Frame.get s.hi b hb hhi ≠ 0
   | .sdiv d a b sh m =>
     Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi a ∧ Frame.SlotOk s.hi b ∧
       ∀ (hhi : s.hi.size < USize.size) (ha : Frame.SlotOk s.hi a) (hb : Frame.SlotOk s.hi b),
-        (evalSdiv sh m (Frame.get s.lo s.hi a ha hhi) (Frame.get s.lo s.hi b hb hhi)).isSome
+        (evalSdiv sh m (Frame.get s.hi a ha hhi) (Frame.get s.hi b hb hhi)).isSome
   | .srem d a b sh m =>
     Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi a ∧ Frame.SlotOk s.hi b ∧
       ∀ (hhi : s.hi.size < USize.size) (ha : Frame.SlotOk s.hi a) (hb : Frame.SlotOk s.hi b),
-        (evalSrem sh m (Frame.get s.lo s.hi a ha hhi) (Frame.get s.lo s.hi b hb hhi)).isSome
+        (evalSrem sh m (Frame.get s.hi a ha hhi) (Frame.get s.hi b hb hhi)).isSome
   | .ld1 d a _ =>
     Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi a ∧
       ∀ (hhi : s.hi.size < USize.size) (ha : Frame.SlotOk s.hi a),
-        (Frame.get s.lo s.hi a ha hhi).toUSize.toNat < s.mem.size
+        (Frame.get s.hi a ha hhi).toUSize.toNat < s.mem.size
   | .ld2 d a _ =>
     Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi a ∧
       ∀ (hhi : s.hi.size < USize.size) (ha : Frame.SlotOk s.hi a),
-        (Frame.get s.lo s.hi a ha hhi).toUSize.toNat + 1 < s.mem.size
+        (Frame.get s.hi a ha hhi).toUSize.toNat + 1 < s.mem.size
   | .ld4 d a _ =>
     Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi a ∧
       ∀ (hhi : s.hi.size < USize.size) (ha : Frame.SlotOk s.hi a),
-        (Frame.get s.lo s.hi a ha hhi).toUSize.toNat + 3 < s.mem.size
+        (Frame.get s.hi a ha hhi).toUSize.toNat + 3 < s.mem.size
   | .ld8 d a _ =>
     Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi a ∧
       ∀ (hhi : s.hi.size < USize.size) (ha : Frame.SlotOk s.hi a),
-        (Frame.get s.lo s.hi a ha hhi).toUSize.toNat + 7 < s.mem.size
+        (Frame.get s.hi a ha hhi).toUSize.toNat + 7 < s.mem.size
   | .ldBool d a =>
     Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi a ∧
       ∀ (hhi : s.hi.size < USize.size) (ha : Frame.SlotOk s.hi a),
-        ∃ h : (Frame.get s.lo s.hi a ha hhi).toUSize.toNat < s.mem.size,
-          ld1 s.mem (Frame.get s.lo s.hi a ha hhi).toUSize h ≤ 1
+        ∃ h : (Frame.get s.hi a ha hhi).toUSize.toNat < s.mem.size,
+          ld1 s.mem (Frame.get s.hi a ha hhi).toUSize h ≤ 1
   | .st1 v a =>
     Frame.SlotOk s.hi v ∧ Frame.SlotOk s.hi a ∧
       ∀ (hhi : s.hi.size < USize.size) (ha : Frame.SlotOk s.hi a),
-        (Frame.get s.lo s.hi a ha hhi).toUSize.toNat < s.mem.size
+        (Frame.get s.hi a ha hhi).toUSize.toNat < s.mem.size
   | .st2 v a =>
     Frame.SlotOk s.hi v ∧ Frame.SlotOk s.hi a ∧
       ∀ (hhi : s.hi.size < USize.size) (ha : Frame.SlotOk s.hi a),
-        (Frame.get s.lo s.hi a ha hhi).toUSize.toNat + 1 < s.mem.size
+        (Frame.get s.hi a ha hhi).toUSize.toNat + 1 < s.mem.size
   | .st4 v a =>
     Frame.SlotOk s.hi v ∧ Frame.SlotOk s.hi a ∧
       ∀ (hhi : s.hi.size < USize.size) (ha : Frame.SlotOk s.hi a),
-        (Frame.get s.lo s.hi a ha hhi).toUSize.toNat + 3 < s.mem.size
+        (Frame.get s.hi a ha hhi).toUSize.toNat + 3 < s.mem.size
   | .st8 v a =>
     Frame.SlotOk s.hi v ∧ Frame.SlotOk s.hi a ∧
       ∀ (hhi : s.hi.size < USize.size) (ha : Frame.SlotOk s.hi a),
-        (Frame.get s.lo s.hi a ha hhi).toUSize.toNat + 7 < s.mem.size
+        (Frame.get s.hi a ha hhi).toUSize.toNat + 7 < s.mem.size
   | .jmp _ => True
   | .jnz c _ => Frame.SlotOk s.hi c
   | .call fnIdx argBase _ =>
@@ -146,31 +148,31 @@ namespace VM
   | .ld4x d b i disp _ =>
     Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi b ∧ Frame.SlotOk s.hi i ∧
       ∀ (hhi : s.hi.size < USize.size) (hb : Frame.SlotOk s.hi b) (hi : Frame.SlotOk s.hi i),
-        (Frame.get s.lo s.hi b hb hhi + (Frame.get s.lo s.hi i hi hhi <<< 2) +
+        (Frame.get s.hi b hb hhi + (Frame.get s.hi i hi hhi <<< 2) +
           disp).toUSize.toNat + 3 < s.mem.size
   | .st4x v b i disp =>
     Frame.SlotOk s.hi v ∧ Frame.SlotOk s.hi b ∧ Frame.SlotOk s.hi i ∧
       ∀ (hhi : s.hi.size < USize.size) (hb : Frame.SlotOk s.hi b) (hi : Frame.SlotOk s.hi i),
-        (Frame.get s.lo s.hi b hb hhi + (Frame.get s.lo s.hi i hi hhi <<< 2) +
+        (Frame.get s.hi b hb hhi + (Frame.get s.hi i hi hhi <<< 2) +
           disp).toUSize.toNat + 3 < s.mem.size
   | .ld1x d b i disp _ =>
     Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi b ∧ Frame.SlotOk s.hi i ∧
       ∀ (hhi : s.hi.size < USize.size) (hb : Frame.SlotOk s.hi b) (hi : Frame.SlotOk s.hi i),
-        (Frame.get s.lo s.hi b hb hhi + Frame.get s.lo s.hi i hi hhi + disp).toUSize.toNat <
+        (Frame.get s.hi b hb hhi + Frame.get s.hi i hi hhi + disp).toUSize.toNat <
           s.mem.size
   | .st1x v b i disp =>
     Frame.SlotOk s.hi v ∧ Frame.SlotOk s.hi b ∧ Frame.SlotOk s.hi i ∧
       ∀ (hhi : s.hi.size < USize.size) (hb : Frame.SlotOk s.hi b) (hi : Frame.SlotOk s.hi i),
-        (Frame.get s.lo s.hi b hb hhi + Frame.get s.lo s.hi i hi hhi + disp).toUSize.toNat <
+        (Frame.get s.hi b hb hhi + Frame.get s.hi i hi hhi + disp).toUSize.toNat <
           s.mem.size
   | .ld8d d b disp _ =>
     Frame.SlotOk s.hi d ∧ Frame.SlotOk s.hi b ∧
       ∀ (hhi : s.hi.size < USize.size) (hb : Frame.SlotOk s.hi b),
-        (Frame.get s.lo s.hi b hb hhi + disp).toUSize.toNat + 7 < s.mem.size
+        (Frame.get s.hi b hb hhi + disp).toUSize.toNat + 7 < s.mem.size
   | .st8d v b disp =>
     Frame.SlotOk s.hi v ∧ Frame.SlotOk s.hi b ∧
       ∀ (hhi : s.hi.size < USize.size) (hb : Frame.SlotOk s.hi b),
-        (Frame.get s.lo s.hi b hb hhi + disp).toUSize.toNat + 7 < s.mem.size
+        (Frame.get s.hi b hb hhi + disp).toUSize.toNat + 7 < s.mem.size
   | .jeq a b _ | .jne a b _ | .jult a b _ | .juge a b _ | .incjlt a b _ =>
     Frame.SlotOk s.hi a ∧ Frame.SlotOk s.hi b
   | .jeqI a _ _ | .jneI a _ _ | .jtst a _ _ | .jntst a _ _ | .jsgt8 a _ | .jslt8 a _ =>
@@ -178,7 +180,7 @@ namespace VM
   | .jvgt b i _ | .jvge b i _ =>
     Frame.SlotOk s.hi b ∧ Frame.SlotOk s.hi i ∧
       ∀ (hhi : s.hi.size < USize.size) (hb : Frame.SlotOk s.hi b) (hi : Frame.SlotOk s.hi i),
-        (Frame.get s.lo s.hi b hb hhi + Frame.get s.lo s.hi i hi hhi).toUSize.toNat < s.mem.size
+        (Frame.get s.hi b hb hhi + Frame.get s.hi i hi hhi).toUSize.toNat < s.mem.size
 
 /-- Erased proof bundle witnessing that `s` can safely execute one step in `P`. -/
 public structure SafeStep (P : Prog) (s : State) : Prop where
@@ -194,19 +196,18 @@ public theorem u32_toUSize_toNat (x : UInt32) : x.toUSize.toNat = x.toNat :=
 
 public theorem callee_slice_ok (callee : FnInfo)
     (har : callee.arity.toNat ≤ callee.numSlots.toNat) :
-    Frame.SliceOk (Frame.initSpill callee.numSlots) 0 callee.arity := by
-  have hsz : (Frame.initSpill callee.numSlots).size = (callee.numSlots.toNat - 16) * 8 :=
-    Frame.initSpill_size callee.numSlots
+    Frame.SliceOk (Frame.initRegs callee.numSlots) 0 callee.arity := by
+  have hsz : (Frame.initRegs callee.numSlots).size = callee.numSlots.toNat * 8 :=
+    Frame.initRegs_size callee.numSlots
   have hns : callee.numSlots.toNat < 65536 := callee.numSlots.toBitVec.isLt
   have h0 : (0 : UInt16).toNat = 0 := rfl
-  refine ⟨by rw [h0]; omega, fun i hi h16 => ?_⟩
-  rw [hsz]
-  rw [h0, Nat.zero_add] at h16 ⊢
+  refine ⟨by rw [h0]; omega, fun i hi => ?_⟩
+  rw [hsz, h0, Nat.zero_add]
   omega
 
-/-- Cold `call` transition helper (keeps `List` / `initSpill` allocation out of hot loop). -/
+/-- Cold `call` transition helper (keeps `List` / `initRegs` allocation out of hot loop). -/
 @[expose, noinline] public def execCall (P : Prog)
-    (pc : USize) (lo : R16) (hi mem : ByteArray) (stk : List SavedFrame) (retCount : UInt16)
+    (pc : USize) (hi mem : ByteArray) (stk : List SavedFrame) (retCount : UInt16)
     (fnIdx : UInt32) (argBase retBase : Slot)
     (hhi : hi.size < USize.size)
     (hfn : fnIdx.toNat < P.fns.size)
@@ -217,18 +218,18 @@ public theorem callee_slice_ok (callee : FnInfo)
   have hcallee : callee = P.fns[fnIdx.toNat] := by
     change P.fns[fnIdx.toUSize.toNat] = P.fns[fnIdx.toNat]
     congr 1
-  let hi0 := Frame.initSpill callee.numSlots
+  let hi0 := Frame.initRegs callee.numSlots
   have hdst : Frame.SliceOk hi0 0 callee.arity :=
     callee_slice_ok callee (hcallee ▸ har)
   have hsrc : Frame.SliceOk hi argBase callee.arity := hcallee ▸ harg
-  let p := Frame.copySlice lo hi argBase R16.zero hi0 0 callee.arity
-    hsrc hdst hhi (Frame.initSpill_lt_usize callee.numSlots)
-  let saved : SavedFrame := ⟨pc + 1, lo, hi, retBase, retCount⟩
-  .next ⟨callee.entry.toUSize, p.1, p.2, mem, saved :: stk, callee.retCount⟩
+  let hi' := Frame.copySlice hi argBase hi0 0 callee.arity
+    hsrc hdst hhi (Frame.initRegs_lt_usize callee.numSlots)
+  let saved : SavedFrame := ⟨pc + 1, hi, retBase, retCount⟩
+  .next ⟨callee.entry.toUSize, hi', mem, saved :: stk, callee.retCount⟩
 
 /-- Cold `ret` transition helper (keeps `List UInt64` boxing out of hot loop). -/
 @[expose, noinline] public def execRet
-    (lo : R16) (hi mem : ByteArray) (stk : List SavedFrame) (retCount : UInt16)
+    (hi mem : ByteArray) (stk : List SavedFrame) (retCount : UInt16)
     (resBase : Slot)
     (hhi : hi.size < USize.size)
     (hres : Frame.SliceOk hi resBase retCount)
@@ -237,415 +238,415 @@ public theorem callee_slice_ok (callee : FnInfo)
       | saved :: _ => saved.hi.size < USize.size ∧ Frame.SliceOk saved.hi saved.retBase retCount) :
     StepOut :=
   match hstkEq : stk with
-  | [] => .done (Frame.readSlice lo hi resBase retCount hres hhi) mem
+  | [] => .done (Frame.readSlice hi resBase retCount hres hhi) mem
   | saved :: rest =>
     have hs : saved.hi.size < USize.size ∧ Frame.SliceOk saved.hi saved.retBase retCount := by
       simpa [hstkEq] using hstk
-    let p := Frame.copySlice lo hi resBase saved.lo saved.hi saved.retBase retCount
+    let hi' := Frame.copySlice hi resBase saved.hi saved.retBase retCount
       hres hs.2 hhi hs.1
-    .next ⟨saved.pc, p.1, p.2, mem, rest, saved.retCount⟩
+    .next ⟨saved.pc, hi', mem, rest, saved.retCount⟩
 
-/-- Cold instruction handler (`@[noinline]`) taking unboxed state fields so `runSafe` never
+/-- Cold instruction handler (`@[noinline]`) taking unboxed state fields so `runSafeLoop` never
 allocates a boxed `VM.State` on the hot dispatch path. -/
 @[expose, noinline] public def stepCold (P : Prog)
-    (pc : USize) (lo : R16) (hi mem : ByteArray) (stk : List SavedFrame) (retCount : UInt16)
+    (pc : USize) (hi mem : ByteArray) (stk : List SavedFrame) (retCount : UInt16)
     (_hmem : mem.size < USize.size) (hhi : hi.size < USize.size) :
-    (ins : Instr) → InstrSafe P ⟨pc, lo, hi, mem, stk, retCount⟩ ins → StepOut
+    (ins : Instr) → InstrSafe P ⟨pc, hi, mem, stk, retCount⟩ ins → StepOut
   | .ashr d a b n m, h =>
-    let va := Frame.get lo hi a h.2.1 hhi
-    let vb := Frame.get lo hi b h.2.2 hhi
-    Frame.withSetCold lo hi d (evalAshr n m va vb) h.1 hhi fun lo' hi' _ =>
-      .next ⟨pc + 1, lo', hi', mem, stk, retCount⟩
+    let va := Frame.get hi a h.2.1 hhi
+    let vb := Frame.get hi b h.2.2 hhi
+    let hi' := Frame.set hi d (evalAshr n m va vb) h.1 hhi
+    .next ⟨pc + 1, hi', mem, stk, retCount⟩
   | .rotl d a b n m, h =>
-    let va := Frame.get lo hi a h.2.1 hhi
-    let vb := Frame.get lo hi b h.2.2 hhi
-    Frame.withSetCold lo hi d (evalRotl n m va vb) h.1 hhi fun lo' hi' _ =>
-      .next ⟨pc + 1, lo', hi', mem, stk, retCount⟩
+    let va := Frame.get hi a h.2.1 hhi
+    let vb := Frame.get hi b h.2.2 hhi
+    let hi' := Frame.set hi d (evalRotl n m va vb) h.1 hhi
+    .next ⟨pc + 1, hi', mem, stk, retCount⟩
   | .rotr d a b n m, h =>
-    let va := Frame.get lo hi a h.2.1 hhi
-    let vb := Frame.get lo hi b h.2.2 hhi
-    Frame.withSetCold lo hi d (evalRotr n m va vb) h.1 hhi fun lo' hi' _ =>
-      .next ⟨pc + 1, lo', hi', mem, stk, retCount⟩
+    let va := Frame.get hi a h.2.1 hhi
+    let vb := Frame.get hi b h.2.2 hhi
+    let hi' := Frame.set hi d (evalRotr n m va vb) h.1 hhi
+    .next ⟨pc + 1, hi', mem, stk, retCount⟩
   | .rotlI d a amt n m, h =>
-    let va := Frame.get lo hi a h.2 hhi
-    Frame.withSetCold lo hi d (evalRotlI amt n m va) h.1 hhi fun lo' hi' _ =>
-      .next ⟨pc + 1, lo', hi', mem, stk, retCount⟩
+    let va := Frame.get hi a h.2 hhi
+    let hi' := Frame.set hi d (evalRotlI amt n m va) h.1 hhi
+    .next ⟨pc + 1, hi', mem, stk, retCount⟩
   | .rotrI d a amt n m, h =>
-    let va := Frame.get lo hi a h.2 hhi
-    Frame.withSetCold lo hi d (evalRotrI amt n m va) h.1 hhi fun lo' hi' _ =>
-      .next ⟨pc + 1, lo', hi', mem, stk, retCount⟩
+    let va := Frame.get hi a h.2 hhi
+    let hi' := Frame.set hi d (evalRotrI amt n m va) h.1 hhi
+    .next ⟨pc + 1, hi', mem, stk, retCount⟩
   | .addc d0 d1 a b c n m, h =>
-    let va := Frame.get lo hi a h.2.2.1 hhi
-    let vb := Frame.get lo hi b h.2.2.2.1 hhi
-    let vc := Frame.get lo hi c h.2.2.2.2 hhi
+    let va := Frame.get hi a h.2.2.1 hhi
+    let vb := Frame.get hi b h.2.2.2.1 hhi
+    let vc := Frame.get hi c h.2.2.2.2 hhi
     let (r0, r1) := evalAddc n m va vb vc
-    Frame.withSetCold lo hi d0 r0 h.1 hhi fun lo1 hi1 hsz1 =>
-      have hd1 : Frame.SlotOk hi1 d1 := fun hd => by rw [hsz1]; exact h.2.1 hd
-      have hhi1 : hi1.size < USize.size := by rw [hsz1]; exact hhi
-      Frame.withSetCold lo1 hi1 d1 r1 hd1 hhi1 fun lo2 hi2 _ =>
-        .next ⟨pc + 1, lo2, hi2, mem, stk, retCount⟩
+    let hi1 := Frame.set hi d0 r0 h.1 hhi
+    have hsz1 : hi1.size = hi.size := Frame.set_size hi d0 r0 h.1 hhi
+    have hd1 : Frame.SlotOk hi1 d1 := by unfold Frame.SlotOk; rw [hsz1]; exact h.2.1
+    let hi2 := Frame.set hi1 d1 r1 hd1 (hsz1 ▸ hhi)
+    .next ⟨pc + 1, hi2, mem, stk, retCount⟩
   | .subb d0 d1 a b c m, h =>
-    let va := Frame.get lo hi a h.2.2.1 hhi
-    let vb := Frame.get lo hi b h.2.2.2.1 hhi
-    let vc := Frame.get lo hi c h.2.2.2.2 hhi
+    let va := Frame.get hi a h.2.2.1 hhi
+    let vb := Frame.get hi b h.2.2.2.1 hhi
+    let vc := Frame.get hi c h.2.2.2.2 hhi
     let (r0, r1) := evalSubb m va vb vc
-    Frame.withSetCold lo hi d0 r0 h.1 hhi fun lo1 hi1 hsz1 =>
-      have hd1 : Frame.SlotOk hi1 d1 := fun hd => by rw [hsz1]; exact h.2.1 hd
-      have hhi1 : hi1.size < USize.size := by rw [hsz1]; exact hhi
-      Frame.withSetCold lo1 hi1 d1 r1 hd1 hhi1 fun lo2 hi2 _ =>
-        .next ⟨pc + 1, lo2, hi2, mem, stk, retCount⟩
+    let hi1 := Frame.set hi d0 r0 h.1 hhi
+    have hsz1 : hi1.size = hi.size := Frame.set_size hi d0 r0 h.1 hhi
+    have hd1 : Frame.SlotOk hi1 d1 := by unfold Frame.SlotOk; rw [hsz1]; exact h.2.1
+    let hi2 := Frame.set hi1 d1 r1 hd1 (hsz1 ▸ hhi)
+    .next ⟨pc + 1, hi2, mem, stk, retCount⟩
   | .umulw d0 d1 a b n m, h =>
-    let va := Frame.get lo hi a h.2.2.1 hhi
-    let vb := Frame.get lo hi b h.2.2.2 hhi
+    let va := Frame.get hi a h.2.2.1 hhi
+    let vb := Frame.get hi b h.2.2.2 hhi
     let (r0, r1) := evalUmulw n m va vb
-    Frame.withSetCold lo hi d0 r0 h.1 hhi fun lo1 hi1 hsz1 =>
-      have hd1 : Frame.SlotOk hi1 d1 := fun hd => by rw [hsz1]; exact h.2.1 hd
-      have hhi1 : hi1.size < USize.size := by rw [hsz1]; exact hhi
-      Frame.withSetCold lo1 hi1 d1 r1 hd1 hhi1 fun lo2 hi2 _ =>
-        .next ⟨pc + 1, lo2, hi2, mem, stk, retCount⟩
+    let hi1 := Frame.set hi d0 r0 h.1 hhi
+    have hsz1 : hi1.size = hi.size := Frame.set_size hi d0 r0 h.1 hhi
+    have hd1 : Frame.SlotOk hi1 d1 := by unfold Frame.SlotOk; rw [hsz1]; exact h.2.1
+    let hi2 := Frame.set hi1 d1 r1 hd1 (hsz1 ▸ hhi)
+    .next ⟨pc + 1, hi2, mem, stk, retCount⟩
   | .smulw d0 d1 a b n sh m, h =>
-    let va := Frame.get lo hi a h.2.2.1 hhi
-    let vb := Frame.get lo hi b h.2.2.2 hhi
+    let va := Frame.get hi a h.2.2.1 hhi
+    let vb := Frame.get hi b h.2.2.2 hhi
     let (r0, r1) := evalSmulw n sh m va vb
-    Frame.withSetCold lo hi d0 r0 h.1 hhi fun lo1 hi1 hsz1 =>
-      have hd1 : Frame.SlotOk hi1 d1 := fun hd => by rw [hsz1]; exact h.2.1 hd
-      have hhi1 : hi1.size < USize.size := by rw [hsz1]; exact hhi
-      Frame.withSetCold lo1 hi1 d1 r1 hd1 hhi1 fun lo2 hi2 _ =>
-        .next ⟨pc + 1, lo2, hi2, mem, stk, retCount⟩
+    let hi1 := Frame.set hi d0 r0 h.1 hhi
+    have hsz1 : hi1.size = hi.size := Frame.set_size hi d0 r0 h.1 hhi
+    have hd1 : Frame.SlotOk hi1 d1 := by unfold Frame.SlotOk; rw [hsz1]; exact h.2.1
+    let hi2 := Frame.set hi1 d1 r1 hd1 (hsz1 ▸ hhi)
+    .next ⟨pc + 1, hi2, mem, stk, retCount⟩
   | .udiv d a b, h =>
-    let va := Frame.get lo hi a h.2.1 hhi
-    let vb := Frame.get lo hi b h.2.2.1 hhi
-    Frame.withSetCold lo hi d (va / vb) h.1 hhi fun lo' hi' _ =>
-      .next ⟨pc + 1, lo', hi', mem, stk, retCount⟩
+    let va := Frame.get hi a h.2.1 hhi
+    let vb := Frame.get hi b h.2.2.1 hhi
+    let hi' := Frame.set hi d (va / vb) h.1 hhi
+    .next ⟨pc + 1, hi', mem, stk, retCount⟩
   | .sdiv d a b sh m, h =>
-    let va := Frame.get lo hi a h.2.1 hhi
-    let vb := Frame.get lo hi b h.2.2.1 hhi
-    Frame.withSetCold lo hi d (((sext64 sh va / sext64 sh vb).toUInt64) &&& m)
-      h.1 hhi fun lo' hi' _ =>
-        .next ⟨pc + 1, lo', hi', mem, stk, retCount⟩
+    let va := Frame.get hi a h.2.1 hhi
+    let vb := Frame.get hi b h.2.2.1 hhi
+    let hi' := Frame.set hi d (((sext64 sh va / sext64 sh vb).toUInt64) &&& m) h.1 hhi
+    .next ⟨pc + 1, hi', mem, stk, retCount⟩
   | .urem d a b, h =>
-    let va := Frame.get lo hi a h.2.1 hhi
-    let vb := Frame.get lo hi b h.2.2.1 hhi
-    Frame.withSetCold lo hi d (va % vb) h.1 hhi fun lo' hi' _ =>
-      .next ⟨pc + 1, lo', hi', mem, stk, retCount⟩
+    let va := Frame.get hi a h.2.1 hhi
+    let vb := Frame.get hi b h.2.2.1 hhi
+    let hi' := Frame.set hi d (va % vb) h.1 hhi
+    .next ⟨pc + 1, hi', mem, stk, retCount⟩
   | .srem d a b sh m, h =>
-    let va := Frame.get lo hi a h.2.1 hhi
-    let vb := Frame.get lo hi b h.2.2.1 hhi
-    Frame.withSetCold lo hi d (((sext64 sh va % sext64 sh vb).toUInt64) &&& m)
-      h.1 hhi fun lo' hi' _ =>
-        .next ⟨pc + 1, lo', hi', mem, stk, retCount⟩
+    let va := Frame.get hi a h.2.1 hhi
+    let vb := Frame.get hi b h.2.2.1 hhi
+    let hi' := Frame.set hi d (((sext64 sh va % sext64 sh vb).toUInt64) &&& m) h.1 hhi
+    .next ⟨pc + 1, hi', mem, stk, retCount⟩
   | .udiv0 d a b, h =>
-    let va := Frame.get lo hi a h.2.1 hhi
-    let vb := Frame.get lo hi b h.2.2 hhi
-    Frame.withSetCold lo hi d (if vb == 0 then 0 else va / vb) h.1 hhi fun lo' hi' _ =>
-      .next ⟨pc + 1, lo', hi', mem, stk, retCount⟩
+    let va := Frame.get hi a h.2.1 hhi
+    let vb := Frame.get hi b h.2.2 hhi
+    let hi' := Frame.set hi d (if vb == 0 then 0 else va / vb) h.1 hhi
+    .next ⟨pc + 1, hi', mem, stk, retCount⟩
   | .sdiv0 d a b sh m, h =>
-    let va := Frame.get lo hi a h.2.1 hhi
-    let vb := Frame.get lo hi b h.2.2 hhi
-    Frame.withSetCold lo hi d (evalSdiv0 sh m va vb) h.1 hhi fun lo' hi' _ =>
-      .next ⟨pc + 1, lo', hi', mem, stk, retCount⟩
+    let va := Frame.get hi a h.2.1 hhi
+    let vb := Frame.get hi b h.2.2 hhi
+    let hi' := Frame.set hi d (evalSdiv0 sh m va vb) h.1 hhi
+    .next ⟨pc + 1, hi', mem, stk, retCount⟩
   | .clz d a sh, h =>
-    let va := Frame.get lo hi a h.2 hhi
-    Frame.withSetCold lo hi d (clz64 va - sh.toUInt64) h.1 hhi fun lo' hi' _ =>
-      .next ⟨pc + 1, lo', hi', mem, stk, retCount⟩
+    let va := Frame.get hi a h.2 hhi
+    let hi' := Frame.set hi d (clz64 va - sh.toUInt64) h.1 hhi
+    .next ⟨pc + 1, hi', mem, stk, retCount⟩
   | .ctz d a n, h =>
-    let va := Frame.get lo hi a h.2 hhi
-    Frame.withSetCold lo hi d (evalCtz n va) h.1 hhi fun lo' hi' _ =>
-      .next ⟨pc + 1, lo', hi', mem, stk, retCount⟩
+    let va := Frame.get hi a h.2 hhi
+    let hi' := Frame.set hi d (evalCtz n va) h.1 hhi
+    .next ⟨pc + 1, hi', mem, stk, retCount⟩
   | .popcnt d a, h =>
-    let va := Frame.get lo hi a h.2 hhi
-    Frame.withSetCold lo hi d (popcnt64 va) h.1 hhi fun lo' hi' _ =>
-      .next ⟨pc + 1, lo', hi', mem, stk, retCount⟩
+    let va := Frame.get hi a h.2 hhi
+    let hi' := Frame.set hi d (popcnt64 va) h.1 hhi
+    .next ⟨pc + 1, hi', mem, stk, retCount⟩
   | .bswap d a sh, h =>
-    let va := Frame.get lo hi a h.2 hhi
-    Frame.withSetCold lo hi d (bswap64 va >>> sh.toUInt64) h.1 hhi fun lo' hi' _ =>
-      .next ⟨pc + 1, lo', hi', mem, stk, retCount⟩
-  | _, _ => .next ⟨pc, lo, hi, mem, stk, retCount⟩
+    let va := Frame.get hi a h.2 hhi
+    let hi' := Frame.set hi d (bswap64 va >>> sh.toUInt64) h.1 hhi
+    .next ⟨pc + 1, hi', mem, stk, retCount⟩
+  | _, _ => .next ⟨pc, hi, mem, stk, retCount⟩
 
 /-- Flat instruction dispatch on an already-fetched `Instr` (keeps `Instr` non-dependent for proofs
-and inlines cleanly into `stepSafe` / `runSafe`, routing cold ops through `@[noinline] stepCold`).
--/
+and inlines cleanly into `stepSafe` / `runSafeLoop`, routing cold ops through
+`@[noinline] stepCold`). -/
 @[expose, inline] public def stepSafeAux (P : Prog) (s : State)
     (hmem : s.mem.size < USize.size) (hhi : s.hi.size < USize.size) :
     (ins : Instr) → InstrSafe P s ins → StepOut
   | .addM d a b m, h =>
-    let va := Frame.get s.lo s.hi a h.2.1 hhi
-    let vb := Frame.get s.lo s.hi b h.2.2 hhi
-    Frame.withSet s.lo s.hi d ((va + vb) &&& m) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2.1 hhi
+    let vb := Frame.get s.hi b h.2.2 hhi
+    let hi' := Frame.set s.hi d ((va + vb) &&& m) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .subM d a b m, h =>
-    let va := Frame.get s.lo s.hi a h.2.1 hhi
-    let vb := Frame.get s.lo s.hi b h.2.2 hhi
-    Frame.withSet s.lo s.hi d ((va - vb) &&& m) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2.1 hhi
+    let vb := Frame.get s.hi b h.2.2 hhi
+    let hi' := Frame.set s.hi d ((va - vb) &&& m) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .mulM d a b m, h =>
-    let va := Frame.get s.lo s.hi a h.2.1 hhi
-    let vb := Frame.get s.lo s.hi b h.2.2 hhi
-    Frame.withSet s.lo s.hi d ((va * vb) &&& m) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2.1 hhi
+    let vb := Frame.get s.hi b h.2.2 hhi
+    let hi' := Frame.set s.hi d ((va * vb) &&& m) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .negM d a m, h =>
-    let va := Frame.get s.lo s.hi a h.2 hhi
-    Frame.withSetCold s.lo s.hi d ((0 - va) &&& m) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2 hhi
+    let hi' := Frame.set s.hi d ((0 - va) &&& m) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .and d a b, h =>
-    let va := Frame.get s.lo s.hi a h.2.1 hhi
-    let vb := Frame.get s.lo s.hi b h.2.2 hhi
-    Frame.withSet s.lo s.hi d (va &&& vb) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2.1 hhi
+    let vb := Frame.get s.hi b h.2.2 hhi
+    let hi' := Frame.set s.hi d (va &&& vb) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .or d a b, h =>
-    let va := Frame.get s.lo s.hi a h.2.1 hhi
-    let vb := Frame.get s.lo s.hi b h.2.2 hhi
-    Frame.withSet s.lo s.hi d (va ||| vb) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2.1 hhi
+    let vb := Frame.get s.hi b h.2.2 hhi
+    let hi' := Frame.set s.hi d (va ||| vb) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .xor d a b, h =>
-    let va := Frame.get s.lo s.hi a h.2.1 hhi
-    let vb := Frame.get s.lo s.hi b h.2.2 hhi
-    Frame.withSet s.lo s.hi d (va ^^^ vb) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2.1 hhi
+    let vb := Frame.get s.hi b h.2.2 hhi
+    let hi' := Frame.set s.hi d (va ^^^ vb) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .notM d a m, h =>
-    let va := Frame.get s.lo s.hi a h.2 hhi
-    Frame.withSetCold s.lo s.hi d ((~~~va) &&& m) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2 hhi
+    let hi' := Frame.set s.hi d ((~~~va) &&& m) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .shlM d a b n m, h =>
-    let va := Frame.get s.lo s.hi a h.2.1 hhi
-    let vb := Frame.get s.lo s.hi b h.2.2 hhi
-    Frame.withSetCold s.lo s.hi d ((va <<< (vb % n.toUInt64)) &&& m) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2.1 hhi
+    let vb := Frame.get s.hi b h.2.2 hhi
+    let hi' := Frame.set s.hi d ((va <<< (vb % n.toUInt64)) &&& m) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .lshr d a b n, h =>
-    let va := Frame.get s.lo s.hi a h.2.1 hhi
-    let vb := Frame.get s.lo s.hi b h.2.2 hhi
-    Frame.withSetCold s.lo s.hi d (va >>> (vb % n.toUInt64)) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2.1 hhi
+    let vb := Frame.get s.hi b h.2.2 hhi
+    let hi' := Frame.set s.hi d (va >>> (vb % n.toUInt64)) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .addI d a imm m, h =>
-    let va := Frame.get s.lo s.hi a h.2 hhi
-    Frame.withSet s.lo s.hi d ((va + imm) &&& m) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2 hhi
+    let hi' := Frame.set s.hi d ((va + imm) &&& m) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .subI d a imm m, h =>
-    let va := Frame.get s.lo s.hi a h.2 hhi
-    Frame.withSet s.lo s.hi d ((va - imm) &&& m) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2 hhi
+    let hi' := Frame.set s.hi d ((va - imm) &&& m) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .mulI d a imm m, h =>
-    let va := Frame.get s.lo s.hi a h.2 hhi
-    Frame.withSetCold s.lo s.hi d ((va * imm) &&& m) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2 hhi
+    let hi' := Frame.set s.hi d ((va * imm) &&& m) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .andI d a imm, h =>
-    let va := Frame.get s.lo s.hi a h.2 hhi
-    Frame.withSetCold s.lo s.hi d (va &&& imm) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2 hhi
+    let hi' := Frame.set s.hi d (va &&& imm) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .orI d a imm, h =>
-    let va := Frame.get s.lo s.hi a h.2 hhi
-    Frame.withSetCold s.lo s.hi d (va ||| imm) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2 hhi
+    let hi' := Frame.set s.hi d (va ||| imm) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .xorI d a imm, h =>
-    let va := Frame.get s.lo s.hi a h.2 hhi
-    Frame.withSetCold s.lo s.hi d (va ^^^ imm) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2 hhi
+    let hi' := Frame.set s.hi d (va ^^^ imm) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .shlI d a amt m, h =>
-    let va := Frame.get s.lo s.hi a h.2 hhi
-    Frame.withSetCold s.lo s.hi d ((va <<< amt.toUInt64) &&& m) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2 hhi
+    let hi' := Frame.set s.hi d ((va <<< amt.toUInt64) &&& m) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .lshrI d a amt, h =>
-    let va := Frame.get s.lo s.hi a h.2 hhi
-    Frame.withSetCold s.lo s.hi d (va >>> amt.toUInt64) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2 hhi
+    let hi' := Frame.set s.hi d (va >>> amt.toUInt64) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .ashrI d a amt sh m, h =>
-    let va := Frame.get s.lo s.hi a h.2 hhi
-    Frame.withSetCold s.lo s.hi d (evalAshrI amt sh m va) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2 hhi
+    let hi' := Frame.set s.hi d (evalAshrI amt sh m va) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .mov d a, h =>
-    let va := Frame.get s.lo s.hi a h.2 hhi
-    Frame.withSet s.lo s.hi d va h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2 hhi
+    let hi' := Frame.set s.hi d va h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .movI d imm, h =>
-    Frame.withSet s.lo s.hi d imm h hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let hi' := Frame.set s.hi d imm h hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .cmp o d a b sh, h =>
-    let va := Frame.get s.lo s.hi a h.2.1 hhi
-    let vb := Frame.get s.lo s.hi b h.2.2 hhi
-    Frame.withSet s.lo s.hi d (evalCmp o sh va vb) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2.1 hhi
+    let vb := Frame.get s.hi b h.2.2 hhi
+    let hi' := Frame.set s.hi d (evalCmp o sh va vb) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .cmpI o d a imm sh, h =>
-    let va := Frame.get s.lo s.hi a h.2 hhi
-    Frame.withSet s.lo s.hi d (evalCmp o sh va imm) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2 hhi
+    let hi' := Frame.set s.hi d (evalCmp o sh va imm) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .select d c a b, h =>
-    let vc := Frame.get s.lo s.hi c h.2.1 hhi
-    let va := Frame.get s.lo s.hi a h.2.2.1 hhi
-    let vb := Frame.get s.lo s.hi b h.2.2.2 hhi
-    Frame.withSetCold s.lo s.hi d (if vc != 0 then va else vb) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let vc := Frame.get s.hi c h.2.1 hhi
+    let va := Frame.get s.hi a h.2.2.1 hhi
+    let vb := Frame.get s.hi b h.2.2.2 hhi
+    let hi' := Frame.set s.hi d (if vc != 0 then va else vb) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .zext d a, h =>
-    let va := Frame.get s.lo s.hi a h.2 hhi
-    Frame.withSetCold s.lo s.hi d va h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2 hhi
+    let hi' := Frame.set s.hi d va h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .sext d a sh m, h =>
-    let va := Frame.get s.lo s.hi a h.2 hhi
-    Frame.withSetCold s.lo s.hi d (evalSext sh m va) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2 hhi
+    let hi' := Frame.set s.hi d (evalSext sh m va) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .trunc d a m, h =>
-    let va := Frame.get s.lo s.hi a h.2 hhi
-    Frame.withSetCold s.lo s.hi d (va &&& m) h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.2 hhi
+    let hi' := Frame.set s.hi d (va &&& m) h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .ld1 d a m, h =>
-    let addr := Frame.get s.lo s.hi a h.2.1 hhi
+    let addr := Frame.get s.hi a h.2.1 hhi
     let v := (ld1 s.mem addr.toUSize (h.2.2 hhi h.2.1)) &&& m
-    Frame.withSet s.lo s.hi d v h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let hi' := Frame.set s.hi d v h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .ld2 d a m, h =>
-    let addr := Frame.get s.lo s.hi a h.2.1 hhi
+    let addr := Frame.get s.hi a h.2.1 hhi
     let v := (ld2 s.mem addr.toUSize (h.2.2 hhi h.2.1) hmem) &&& m
-    Frame.withSetCold s.lo s.hi d v h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let hi' := Frame.set s.hi d v h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .ld4 d a m, h =>
-    let addr := Frame.get s.lo s.hi a h.2.1 hhi
+    let addr := Frame.get s.hi a h.2.1 hhi
     let v := (ld4 s.mem addr.toUSize (h.2.2 hhi h.2.1) hmem) &&& m
-    Frame.withSet s.lo s.hi d v h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let hi' := Frame.set s.hi d v h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .ld8 d a m, h =>
-    let addr := Frame.get s.lo s.hi a h.2.1 hhi
+    let addr := Frame.get s.hi a h.2.1 hhi
     let v := (ld8 s.mem addr.toUSize (h.2.2 hhi h.2.1) hmem) &&& m
-    Frame.withSet s.lo s.hi d v h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let hi' := Frame.set s.hi d v h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .ldBool d a, h =>
-    let addr := Frame.get s.lo s.hi a h.2.1 hhi
+    let addr := Frame.get s.hi a h.2.1 hhi
     let v := ld1 s.mem addr.toUSize (h.2.2 hhi h.2.1).1
-    Frame.withSet s.lo s.hi d v h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let hi' := Frame.set s.hi d v h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .st1 v a, h =>
-    let vv := Frame.get s.lo s.hi v h.1 hhi
-    let addr := Frame.get s.lo s.hi a h.2.1 hhi
+    let vv := Frame.get s.hi v h.1 hhi
+    let addr := Frame.get s.hi a h.2.1 hhi
     let mem' := st1 s.mem addr.toUSize vv (h.2.2 hhi h.2.1)
-    .next ⟨s.pc + 1, s.lo, s.hi, mem', s.stk, s.retCount⟩
+    .next ⟨s.pc + 1, s.hi, mem', s.stk, s.retCount⟩
   | .st2 v a, h =>
-    let vv := Frame.get s.lo s.hi v h.1 hhi
-    let addr := Frame.get s.lo s.hi a h.2.1 hhi
+    let vv := Frame.get s.hi v h.1 hhi
+    let addr := Frame.get s.hi a h.2.1 hhi
     let mem' := st2 s.mem addr.toUSize vv (h.2.2 hhi h.2.1) hmem
-    .next ⟨s.pc + 1, s.lo, s.hi, mem', s.stk, s.retCount⟩
+    .next ⟨s.pc + 1, s.hi, mem', s.stk, s.retCount⟩
   | .st4 v a, h =>
-    let vv := Frame.get s.lo s.hi v h.1 hhi
-    let addr := Frame.get s.lo s.hi a h.2.1 hhi
+    let vv := Frame.get s.hi v h.1 hhi
+    let addr := Frame.get s.hi a h.2.1 hhi
     let mem' := st4 s.mem addr.toUSize vv (h.2.2 hhi h.2.1) hmem
-    .next ⟨s.pc + 1, s.lo, s.hi, mem', s.stk, s.retCount⟩
+    .next ⟨s.pc + 1, s.hi, mem', s.stk, s.retCount⟩
   | .st8 v a, h =>
-    let vv := Frame.get s.lo s.hi v h.1 hhi
-    let addr := Frame.get s.lo s.hi a h.2.1 hhi
+    let vv := Frame.get s.hi v h.1 hhi
+    let addr := Frame.get s.hi a h.2.1 hhi
     let mem' := st8 s.mem addr.toUSize vv (h.2.2 hhi h.2.1) hmem
-    .next ⟨s.pc + 1, s.lo, s.hi, mem', s.stk, s.retCount⟩
+    .next ⟨s.pc + 1, s.hi, mem', s.stk, s.retCount⟩
   | .jmp tgt, _ =>
-    .next ⟨tgt.toUSize, s.lo, s.hi, s.mem, s.stk, s.retCount⟩
+    .next ⟨tgt.toUSize, s.hi, s.mem, s.stk, s.retCount⟩
   | .jnz c tgt, h =>
-    let vc := Frame.get s.lo s.hi c h hhi
-    .next ⟨if vc != 0 then tgt.toUSize else s.pc + 1, s.lo, s.hi, s.mem, s.stk, s.retCount⟩
+    let vc := Frame.get s.hi c h hhi
+    .next ⟨if vc != 0 then tgt.toUSize else s.pc + 1, s.hi, s.mem, s.stk, s.retCount⟩
   | .call fnIdx argBase retBase, h =>
-    execCall P s.pc s.lo s.hi s.mem s.stk s.retCount fnIdx argBase retBase
+    execCall P s.pc s.hi s.mem s.stk s.retCount fnIdx argBase retBase
       hhi h.1 (h.2 h.1).1 (h.2 h.1).2
   | .ret resBase, h =>
-    execRet s.lo s.hi s.mem s.stk s.retCount resBase hhi h.1 h.2
+    execRet s.hi s.mem s.stk s.retCount resBase hhi h.1 h.2
   | .trap, h =>
     False.elim h
   | .ld4x d b i disp m, h =>
-    let vb := Frame.get s.lo s.hi b h.2.1 hhi
-    let vi := Frame.get s.lo s.hi i h.2.2.1 hhi
+    let vb := Frame.get s.hi b h.2.1 hhi
+    let vi := Frame.get s.hi i h.2.2.1 hhi
     let addr := vb + (vi <<< 2) + disp
     let v := (ld4 s.mem addr.toUSize (h.2.2.2 hhi h.2.1 h.2.2.1) hmem) &&& m
-    Frame.withSet s.lo s.hi d v h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let hi' := Frame.set s.hi d v h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .st4x v b i disp, h =>
-    let vv := Frame.get s.lo s.hi v h.1 hhi
-    let vb := Frame.get s.lo s.hi b h.2.1 hhi
-    let vi := Frame.get s.lo s.hi i h.2.2.1 hhi
+    let vv := Frame.get s.hi v h.1 hhi
+    let vb := Frame.get s.hi b h.2.1 hhi
+    let vi := Frame.get s.hi i h.2.2.1 hhi
     let addr := vb + (vi <<< 2) + disp
     let mem' := st4 s.mem addr.toUSize vv (h.2.2.2 hhi h.2.1 h.2.2.1) hmem
-    .next ⟨s.pc + 1, s.lo, s.hi, mem', s.stk, s.retCount⟩
+    .next ⟨s.pc + 1, s.hi, mem', s.stk, s.retCount⟩
   | .ld1x d b i disp m, h =>
-    let vb := Frame.get s.lo s.hi b h.2.1 hhi
-    let vi := Frame.get s.lo s.hi i h.2.2.1 hhi
+    let vb := Frame.get s.hi b h.2.1 hhi
+    let vi := Frame.get s.hi i h.2.2.1 hhi
     let addr := vb + vi + disp
     let v := (ld1 s.mem addr.toUSize (h.2.2.2 hhi h.2.1 h.2.2.1)) &&& m
-    Frame.withSet s.lo s.hi d v h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let hi' := Frame.set s.hi d v h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .st1x v b i disp, h =>
-    let vv := Frame.get s.lo s.hi v h.1 hhi
-    let vb := Frame.get s.lo s.hi b h.2.1 hhi
-    let vi := Frame.get s.lo s.hi i h.2.2.1 hhi
+    let vv := Frame.get s.hi v h.1 hhi
+    let vb := Frame.get s.hi b h.2.1 hhi
+    let vi := Frame.get s.hi i h.2.2.1 hhi
     let addr := vb + vi + disp
     let mem' := st1 s.mem addr.toUSize vv (h.2.2.2 hhi h.2.1 h.2.2.1)
-    .next ⟨s.pc + 1, s.lo, s.hi, mem', s.stk, s.retCount⟩
+    .next ⟨s.pc + 1, s.hi, mem', s.stk, s.retCount⟩
   | .ld8d d b disp m, h =>
-    let vb := Frame.get s.lo s.hi b h.2.1 hhi
+    let vb := Frame.get s.hi b h.2.1 hhi
     let addr := vb + disp
     let v := (ld8 s.mem addr.toUSize (h.2.2 hhi h.2.1) hmem) &&& m
-    Frame.withSet s.lo s.hi d v h.1 hhi fun lo' hi' _ =>
-      .next ⟨s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
+    let hi' := Frame.set s.hi d v h.1 hhi
+    .next ⟨s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
   | .st8d v b disp, h =>
-    let vv := Frame.get s.lo s.hi v h.1 hhi
-    let vb := Frame.get s.lo s.hi b h.2.1 hhi
+    let vv := Frame.get s.hi v h.1 hhi
+    let vb := Frame.get s.hi b h.2.1 hhi
     let addr := vb + disp
     let mem' := st8 s.mem addr.toUSize vv (h.2.2 hhi h.2.1) hmem
-    .next ⟨s.pc + 1, s.lo, s.hi, mem', s.stk, s.retCount⟩
+    .next ⟨s.pc + 1, s.hi, mem', s.stk, s.retCount⟩
   | .jeq a b tgt, h =>
-    let va := Frame.get s.lo s.hi a h.1 hhi
-    let vb := Frame.get s.lo s.hi b h.2 hhi
-    .next ⟨if va == vb then tgt.toUSize else s.pc + 1, s.lo, s.hi, s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.1 hhi
+    let vb := Frame.get s.hi b h.2 hhi
+    .next ⟨if va == vb then tgt.toUSize else s.pc + 1, s.hi, s.mem, s.stk, s.retCount⟩
   | .jne a b tgt, h =>
-    let va := Frame.get s.lo s.hi a h.1 hhi
-    let vb := Frame.get s.lo s.hi b h.2 hhi
-    .next ⟨if va != vb then tgt.toUSize else s.pc + 1, s.lo, s.hi, s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.1 hhi
+    let vb := Frame.get s.hi b h.2 hhi
+    .next ⟨if va != vb then tgt.toUSize else s.pc + 1, s.hi, s.mem, s.stk, s.retCount⟩
   | .jult a b tgt, h =>
-    let va := Frame.get s.lo s.hi a h.1 hhi
-    let vb := Frame.get s.lo s.hi b h.2 hhi
-    .next ⟨if va < vb then tgt.toUSize else s.pc + 1, s.lo, s.hi, s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.1 hhi
+    let vb := Frame.get s.hi b h.2 hhi
+    .next ⟨if va < vb then tgt.toUSize else s.pc + 1, s.hi, s.mem, s.stk, s.retCount⟩
   | .juge a b tgt, h =>
-    let va := Frame.get s.lo s.hi a h.1 hhi
-    let vb := Frame.get s.lo s.hi b h.2 hhi
-    .next ⟨if vb ≤ va then tgt.toUSize else s.pc + 1, s.lo, s.hi, s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h.1 hhi
+    let vb := Frame.get s.hi b h.2 hhi
+    .next ⟨if vb ≤ va then tgt.toUSize else s.pc + 1, s.hi, s.mem, s.stk, s.retCount⟩
   | .jeqI a imm tgt, h =>
-    let va := Frame.get s.lo s.hi a h hhi
-    .next ⟨if va == imm then tgt.toUSize else s.pc + 1, s.lo, s.hi, s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h hhi
+    .next ⟨if va == imm then tgt.toUSize else s.pc + 1, s.hi, s.mem, s.stk, s.retCount⟩
   | .jneI a imm tgt, h =>
-    let va := Frame.get s.lo s.hi a h hhi
-    .next ⟨if va != imm then tgt.toUSize else s.pc + 1, s.lo, s.hi, s.mem, s.stk, s.retCount⟩
+    let va := Frame.get s.hi a h hhi
+    .next ⟨if va != imm then tgt.toUSize else s.pc + 1, s.hi, s.mem, s.stk, s.retCount⟩
   | .jtst a imm tgt, h =>
-    let va := Frame.get s.lo s.hi a h hhi
+    let va := Frame.get s.hi a h hhi
     .next ⟨if (va &&& imm) != 0 then tgt.toUSize else s.pc + 1,
-      s.lo, s.hi, s.mem, s.stk, s.retCount⟩
+      s.hi, s.mem, s.stk, s.retCount⟩
   | .jntst a imm tgt, h =>
-    let va := Frame.get s.lo s.hi a h hhi
+    let va := Frame.get s.hi a h hhi
     .next ⟨if (va &&& imm) == 0 then tgt.toUSize else s.pc + 1,
-      s.lo, s.hi, s.mem, s.stk, s.retCount⟩
+      s.hi, s.mem, s.stk, s.retCount⟩
   | .jvgt b i tgt, h =>
-    let vb := Frame.get s.lo s.hi b h.1 hhi
-    let vi := Frame.get s.lo s.hi i h.2.1 hhi
+    let vb := Frame.get s.hi b h.1 hhi
+    let vi := Frame.get s.hi i h.2.1 hhi
     let v := ld1 s.mem (vb + vi).toUSize (h.2.2 hhi h.1 h.2.1)
     .next ⟨if v - 1 < 0x7f then tgt.toUSize else s.pc + 1,
-      s.lo, s.hi, s.mem, s.stk, s.retCount⟩
+      s.hi, s.mem, s.stk, s.retCount⟩
   | .jvge b i tgt, h =>
-    let vb := Frame.get s.lo s.hi b h.1 hhi
-    let vi := Frame.get s.lo s.hi i h.2.1 hhi
+    let vb := Frame.get s.hi b h.1 hhi
+    let vi := Frame.get s.hi i h.2.1 hhi
     let v := ld1 s.mem (vb + vi).toUSize (h.2.2 hhi h.1 h.2.1)
     .next ⟨if (v &&& 0x80) == 0 then tgt.toUSize else s.pc + 1,
-      s.lo, s.hi, s.mem, s.stk, s.retCount⟩
+      s.hi, s.mem, s.stk, s.retCount⟩
   | .jsgt8 a tgt, h =>
-    let va := Frame.get s.lo s.hi a h hhi
+    let va := Frame.get s.hi a h hhi
     .next ⟨if (va &&& 0xff) - 1 < 0x7f then tgt.toUSize else s.pc + 1,
-      s.lo, s.hi, s.mem, s.stk, s.retCount⟩
+      s.hi, s.mem, s.stk, s.retCount⟩
   | .jslt8 a tgt, h =>
-    let va := Frame.get s.lo s.hi a h hhi
+    let va := Frame.get s.hi a h hhi
     .next ⟨if (va &&& 0x80) != 0 then tgt.toUSize else s.pc + 1,
-      s.lo, s.hi, s.mem, s.stk, s.retCount⟩
+      s.hi, s.mem, s.stk, s.retCount⟩
   | .incjlt i lim tgt, h =>
-    let vi := Frame.get s.lo s.hi i h.1 hhi + 1
-    Frame.withSet s.lo s.hi i vi h.1 hhi fun lo' hi' hsz' =>
-      let vlim := Frame.get lo' hi' lim (fun hs => hsz' ▸ h.2 hs) (hsz' ▸ hhi)
-      .next ⟨if vi < vlim then tgt.toUSize else s.pc + 1, lo', hi', s.mem, s.stk, s.retCount⟩
-  | ins, h => stepCold P s.pc s.lo s.hi s.mem s.stk s.retCount hmem hhi ins h
+    let vi := Frame.get s.hi i h.1 hhi + 1
+    let hi' := Frame.set s.hi i vi h.1 hhi
+    have hsz' : hi'.size = s.hi.size := Frame.set_size s.hi i vi h.1 hhi
+    have hlim : Frame.SlotOk hi' lim := by unfold Frame.SlotOk; rw [hsz']; exact h.2
+    let vlim := Frame.get hi' lim hlim (hsz' ▸ hhi)
+    .next ⟨if vi < vlim then tgt.toUSize else s.pc + 1, hi', s.mem, s.stk, s.retCount⟩
+  | ins, h => stepCold P s.pc s.hi s.mem s.stk s.retCount hmem hhi ins h
 
 /-- Flat single-step VM transition (`@[inline]`, zero descriptor closures, zero `Option`,
 zero `.trap`). Evaluates all source slots before writing `d0`/`d1` on 2-result ops. -/
 @[expose, inline] public def stepSafe (P : Prog) (s : State) (hs : SafeStep P s) : StepOut :=
   stepSafeAux P s hs.hmem hs.hhi (P.code.uget s.pc hs.hpc) hs.hins
 
-/-! ## 4. Constructive Halting Predicate & Fuel-Free `runSafe` -/
+/-! ## 4. Constructive Halting Predicate & Fuel-Free `runSafeLoop` / `runSafe` -/
 
 /-- Constructive `n`-step safe halting predicate for `stepSafe`. -/
 public inductive SafeHaltsIn (P : Prog) : Nat → State → Prop where
@@ -706,16 +707,22 @@ public theorem safeRel_wf (P : Prog) : WellFounded (SafeRel P) := by
 public instance instSafeRelWF {P : Prog} : WellFoundedRelation { s : State // SafeHalts P s } :=
   ⟨SafeRel P, safeRel_wf P⟩
 
-/-- Fuel-free proof-carrying VM execution loop with unboxed loop-carried state. -/
-@[expose] public def runSafe (P : Prog) (pc : USize) (lo : R16) (hi mem : ByteArray)
+/-- Fuel-free proof-carrying VM execution loop with unboxed loop-carried state (no `lo` arg). -/
+@[expose] public def runSafeLoop (P : Prog) (pc : USize) (hi mem : ByteArray)
     (stk : List SavedFrame) (retCount : UInt16)
-    (h : SafeHalts P ⟨pc, lo, hi, mem, stk, retCount⟩) : List UInt64 × ByteArray :=
-  match hres : stepSafe P ⟨pc, lo, hi, mem, stk, retCount⟩ h.safeStep with
+    (h : SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) : List UInt64 × ByteArray :=
+  match hres : stepSafe P ⟨pc, hi, mem, stk, retCount⟩ h.safeStep with
   | .done rs mem' => (rs, mem')
-  | .next ⟨pc', lo', hi', mem', stk', retCount'⟩ =>
-    runSafe P pc' lo' hi' mem' stk' retCount' (h.next hres)
-termination_by (⟨⟨pc, lo, hi, mem, stk, retCount⟩, h⟩ : { s : State // SafeHalts P s })
+  | .next ⟨pc', hi', mem', stk', retCount'⟩ =>
+    runSafeLoop P pc' hi' mem' stk' retCount' (h.next hres)
+termination_by (⟨⟨pc, hi, mem, stk, retCount⟩, h⟩ : { s : State // SafeHalts P s })
 decreasing_by exact hres
+
+/-- Backward-compatible entry wrapper for `runSafeLoop` (erased `_lo : Unit` argument). -/
+@[expose, inline] public def runSafe (P : Prog) (pc : USize) (_lo : Unit) (hi mem : ByteArray)
+    (stk : List SavedFrame) (retCount : UInt16)
+    (h : SafeHalts P ⟨pc, hi, mem, stk, retCount⟩) : List UInt64 × ByteArray :=
+  runSafeLoop P pc hi mem stk retCount h
 
 end VM
 
