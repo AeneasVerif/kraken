@@ -10,7 +10,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.InternalBase
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
-public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Trail
 import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.FrameCalc
@@ -18,7 +17,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
-# Shared FrameCalc & Domain Helpers for Sweep Simulation (`Proofs.Sweep.SimHelpers`)
+# Shared FrameCalc & Domain Helpers for Sweep Simulation & Cone (`Proofs.Sweep.SimHelpers`)
 -/
 
 set_option autoImplicit false
@@ -39,7 +38,45 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
 open LeanQbe.T.Examples.Kissat.Spec.Sweep
 open LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
-/-! ## 1. `kittenMem` Sim View & Scratchpad Join/Split -/
+/-! ## 1. Local Kitten Sub-Array Pointer Lemmas & `kittenMem` Views -/
+
+attribute [local grind =] KittenSub.oLvl KittenSub.oRsn KittenSub.oQPrev KittenSub.oQNext
+  KittenSub.oQStamp KittenSub.oTrl KittenSub.oFlags KittenSub.oAna KittenSub.oKl
+  KittenSub.oAssump KittenSub.oVals KittenSub.oWHead KittenSub.oWLink KittenSub.oClOff
+  KittenSub.oClSz KittenSub.oWTail KittenSub.oUnits KittenSub.oArena
+
+public theorem swp_ptr_qnext (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
+    kPtr + BitVec.setWidth 64 ((32 : BitVec 32) + (3 : BitVec 32) * E.mv32) * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oQNext) := by
+  grind [kittenSub_effV_bounds, kittenSub_mv32_toNat]
+
+public theorem swp_ptr_flags (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
+    kPtr + BitVec.setWidth 64 ((32 : BitVec 32) + (6 : BitVec 32) * E.mv32) * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oFlags) := by
+  grind [kittenSub_effV_bounds, kittenSub_mv32_toNat]
+
+public theorem swp_ptr_vals (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
+    kPtr + BitVec.setWidth 64 ((32 : BitVec 32) + (10 : BitVec 32) * E.mv32) * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oVals) := by
+  grind [kittenSub_effV_bounds, kittenSub_mv32_toNat]
+
+public theorem swp_ptr_clOff (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
+    kPtr + BitVec.setWidth 64
+      ((32 : BitVec 32) + (12 : BitVec 32) * E.mv32 + (E.mv32 >>> (1 : Nat)) +
+        (E.mc32 <<< (2 : Nat))) * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oClOff) := by
+  grind [kittenSub_effV_bounds, kittenSub_maxCl_bounds, kittenSub_mv32_toNat, kittenSub_mc32_toNat]
+
+public theorem swp_ptr_clSz_step (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
+    (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) + BitVec.setWidth 64 E.mc32 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oClSz) := by
+  grind [kittenSub_effV_bounds, kittenSub_maxCl_bounds, kittenSub_mc32_toNat]
+
+public theorem swp_ptr_arena_step (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
+    (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) + BitVec.setWidth 64 E.mc32 * 4 +
+      BitVec.setWidth 64 ((3 : BitVec 32) * E.mv32) * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oArena) := by
+  grind [kittenSub_effV_bounds, kittenSub_maxCl_bounds, kittenSub_mv32_toNat, kittenSub_mc32_toNat]
 
 @[expose] public def kittenSimRest (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState) :
     Mem 64 → Prop :=
@@ -57,6 +94,8 @@ open LeanQbe.T.Examples.Kissat.Proofs.Kitten
     (kittenInterleave ks.wnext ks.wblit) ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks.wtail ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena
 
 public theorem kittenMem_eq_sim (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState) :
@@ -66,6 +105,36 @@ public theorem kittenMem_eq_sim (E : KittenSub) (kPtr : BitVec 64) (ks : KittenS
        array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
        kittenSimRest E kPtr ks) := by
   unfold kittenMem kittenSimRest
+  funext m; apply propext
+  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+
+@[expose] public def kittenCoreRest (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState) :
+    Mem 64 → Prop :=
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ks.lvlArr ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks.rsn ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oQPrev)) ks.qprev ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oQNext)) ks.qnext ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oQStamp)) ks.qstampArr ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks.trl ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oAna)) ks.ana ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oKl)) ks.kl ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oAssump)) ks.assump ⋆
+  array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) ks.whead ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
+    (kittenInterleave ks.wnext ks.wblit) ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks.wtail ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units
+
+public theorem kittenMem_eq_core (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState) :
+    kittenMem E kPtr ks =
+      (array (t := i32) kPtr (kittenHdrWords ks) ⋆
+       array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
+       array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
+       array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
+       kittenCoreRest E kPtr ks) := by
+  unfold kittenMem kittenCoreRest
   funext m; apply propext
   exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
 
@@ -185,18 +254,26 @@ public theorem kittenInv_set_flags_bit0 {L : KittenLayout} {P : (Nat → Bool) �
 public theorem kittenTailEq_set_flags {L : KittenLayout} {ks : KittenState}
     {i : Nat} (hi : i < ks.nv.toNat) (val : BitVec 32) :
     kittenTailEq L ks { ks with flags := ks.flags.set i val } :=
-  ⟨rfl, rfl, fun v hv _ => ⟨rfl, rfl, List.getElem?_set_ne (by omega), rfl, rfl, rfl, rfl⟩⟩
+  ⟨rfl, rfl, fun v hv _ =>
+    ⟨rfl, rfl, List.getElem?_set_ne (by omega), rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
 public theorem kittenInv_set_hdrTail0 {L : KittenLayout} {P : (Nat → Bool) → Prop}
     {ks : KittenState} (v : BitVec 32) (hinv : KittenInv L P ks) :
     KittenInv L P { ks with hdrTail := ks.hdrTail.set 0 v } :=
   ⟨hinv.heff, { hinv.shapes with hdrTail_len := by simp [hinv.shapes.hdrTail_len] },
-    kittenClausesOk_cast hinv.clauses, hinv.watches,
-    kittenBaseAssignOk_cast hinv.assign, hinv.reasons⟩
+    { hinv.clauses with
+      nunits_le := by
+        simpa [List.getElem?_set_ne (by decide : 0 ≠ 4)] using hinv.clauses.nunits_le
+      units_ok := fun i hi => by
+        simp only [List.getElem?_set_ne (by decide : 0 ≠ 4)] at hi
+        exact hinv.clauses.units_ok i hi
+      fail_cid_ok := by
+        simpa [List.getElem?_set_ne (by decide : 0 ≠ 1)] using hinv.clauses.fail_cid_ok },
+    hinv.watches, kittenBaseAssignOk_cast hinv.assign, hinv.reasons⟩
 
 public theorem kittenTailEq_set_hdrTail0 {L : KittenLayout} (ks : KittenState) (v : BitVec 32) :
     kittenTailEq L ks { ks with hdrTail := ks.hdrTail.set 0 v } :=
-  ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
 public theorem kittenInv_set_phase {L : KittenLayout} {P : (Nat → Bool) → Prop}
     {ks : KittenState} (v : BitVec 32) (hinv : KittenInv L P ks) :
@@ -205,7 +282,7 @@ public theorem kittenInv_set_phase {L : KittenLayout} {P : (Nat → Bool) → Pr
 
 public theorem kittenTailEq_set_phase {L : KittenLayout} (ks : KittenState) (v : BitVec 32) :
     kittenTailEq L ks { ks with phase := v } :=
-  ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
 public theorem kittenInv_set_nassump0 {L : KittenLayout} {P : (Nat → Bool) → Prop}
     {ks : KittenState} (hinv : KittenInv L P ks) :
@@ -218,24 +295,102 @@ public theorem kittenInv_set_nassump0 {L : KittenLayout} {P : (Nat → Bool) →
 
 public theorem kittenTailEq_set_nassump {L : KittenLayout} (ks : KittenState) (v : BitVec 32) :
     kittenTailEq L ks { ks with nassump := v } :=
-  ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+
+public theorem sweepKExt_eq_of_prefix {L : KittenLayout} {scr scr' : List (BitVec 32)}
+    (hlen : L.k6Base ≤ scr.length) (hlen' : L.k6Base ≤ scr'.length)
+    (hpre : ∀ i < L.k6Base, scr'[i]? = scr[i]?) :
+    sweepKExt L scr' = sweepKExt L scr := by
+  unfold sweepKExt
+  have h1 : ((scr'.drop (1280 + L.maxV)).take L.maxV).length = L.maxV := by
+    rw [List.length_take, List.length_drop]; unfold KittenLayout.k6Base at hlen'; omega
+  have h2 : ((scr.drop (1280 + L.maxV)).take L.maxV).length = L.maxV := by
+    rw [List.length_take, List.length_drop]; unfold KittenLayout.k6Base at hlen; omega
+  apply List.ext_getElem (h1.trans h2.symm)
+  intro i hi1 hi2
+  have hi : i < L.maxV := by omega
+  have hi_base : 1280 + L.maxV + i < L.k6Base := by unfold KittenLayout.k6Base; omega
+  have hget := hpre (1280 + L.maxV + i) hi_base
+  rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)] at hget
+  simp only [List.getElem_take, List.getElem_drop]
+  exact Option.some.inj hget
 
 public theorem sweepConeOk_of_sim {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
     {nv : Nat} (hc : SweepConeOk F_cur h vs nv)
-    (fuel' : BitVec 64) (sig' : List (BitVec 64)) (scr' : List (BitVec 32))
+    (fuel' : BitVec 64) (sig' : List (BitVec 64)) (gu' scr' : List (BitVec 32))
+    (hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat)
+    (hscr'_len : scr'.length = h.scratch_cap.toNat)
+    (hpre : ∀ i < (kittenLayoutOfCap h.scratch_cap.toNat).k6Base, scr'[i]? = vs.scratch_buf[i]?)
     (hinv' : KittenInv (kittenLayoutOfCap h.scratch_cap.toNat)
-      (ConeModelSet F_cur vs.work_stk1 nv)
+      (ConeModelSet F_cur (sweepKExt (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf)
+        (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf).nv.toNat)
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr'))
     (hnv' : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').nv =
-      BitVec.ofNat 32 nv) :
-    SweepConeOk F_cur (h.set_fuel fuel') { vs with sim_sig := sig', scratch_buf := scr' } nv :=
-  { nv_pos := hc.nv_pos
-    nv_le_maxV := hc.nv_le_maxV
-    nv_le_cv := hc.nv_le_cv
-    cone_lt := hc.cone_lt
-    scr_ge := hc.scr_ge
-    inv := hinv'
-    nv_eq := hnv' }
+      (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf).nv) :
+    SweepConeOk F_cur (h.set_fuel fuel')
+      { vs with sim_sig := sig', glue_used := gu', scratch_buf := scr' } nv := by
+  let L := kittenLayoutOfCap h.scratch_cap.toNat
+  have hkb_le : L.k6Base ≤ h.scratch_cap.toNat := by
+    have hscr := kittenLayoutOfCap_scrLen hc.scr_ge
+    unfold KittenLayout.scrLen at hscr; dsimp only [L]; omega
+  have hkext_eq : sweepKExt L scr' = sweepKExt L vs.scratch_buf :=
+    sweepKExt_eq_of_prefix (by omega) (by omega) hpre
+  have hmaxV_eq : L.maxV = kittenMaxVars h.scratch_cap.toNat := rfl
+  have hks_nv_le :
+      (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf).nv.toNat ≤
+        kittenMaxVars h.scratch_cap.toNat := by
+    have h1 := hc.inv.clauses.nv_le
+    have h2 := kittenSubOf_effV hc.inv.heff
+    have h3 := hc.inv.heff.2.1
+    change (kittenStateOfScratch L vs.scratch_buf).nv.toNat ≤ _ at h1
+    rw [h2] at h1
+    exact Nat.le_trans h1 h3
+  have hk6_eq : L.k6Base = 1280 + 2 * kittenMaxVars h.scratch_cap.toNat := rfl
+  refine
+    { nv_pos := hc.nv_pos
+      nv_le_maxV := hc.nv_le_maxV
+      nv_le_cv := hc.nv_le_cv
+      ks_nv_le_cv := by
+        change (kittenStateOfScratch L scr').nv.toNat ≤ _; rw [hnv']; exact hc.ks_nv_le_cv
+      cone_lt := hc.cone_lt
+      cone_nodup := hc.cone_nodup
+      kimp_ok := fun i hi => by
+        have hi_b : 1280 + i < L.k6Base := by
+          rw [hk6_eq]; have := hc.nv_le_maxV; omega
+        change (let ki := scr'[1280 + i]?.getD 0xFFFFFFFF#32;
+          ki = 0xFFFFFFFF#32 ∨ (ki.toNat < (kittenStateOfScratch L scr').nv.toNat ∧
+            scr'[1280 + kittenMaxVars h.scratch_cap.toNat + ki.toNat]? = vs.work_stk1[i]?))
+        rw [hpre (1280 + i) hi_b, hnv']
+        rcases hc.kimp_ok i hi with hff | ⟨hlt, heq⟩
+        · exact Or.inl hff
+        · right; refine ⟨hlt, ?_⟩
+          have hki_b : 1280 + kittenMaxVars h.scratch_cap.toNat +
+              (vs.scratch_buf[1280 + i]?.getD 0xFFFFFFFF#32).toNat < L.k6Base := by
+            rw [hk6_eq]; omega
+          rw [hpre _ hki_b]; exact heq
+      kext_lt := fun ki hki => by
+        change ki < (kittenStateOfScratch L scr').nv.toNat at hki
+        rw [hnv'] at hki
+        have hki_b : 1280 + kittenMaxVars h.scratch_cap.toNat + ki < L.k6Base := by
+          rw [hk6_eq]; omega
+        change (scr'[1280 + kittenMaxVars h.scratch_cap.toNat + ki]?.getD 0#32).toNat < _
+        rw [hpre _ hki_b]; exact hc.kext_lt ki hki
+      kext_nodup := fun a ha b hb hab => by
+        change a < (kittenStateOfScratch L scr').nv.toNat at ha
+        change b < (kittenStateOfScratch L scr').nv.toNat at hb
+        rw [hnv'] at ha hb
+        have ha_b : 1280 + kittenMaxVars h.scratch_cap.toNat + a < L.k6Base := by
+          rw [hk6_eq]; omega
+        have hb_b : 1280 + kittenMaxVars h.scratch_cap.toNat + b < L.k6Base := by
+          rw [hk6_eq]; omega
+        change scr'[1280 + kittenMaxVars h.scratch_cap.toNat + a]? ≠
+          scr'[1280 + kittenMaxVars h.scratch_cap.toNat + b]?
+        rw [hpre _ ha_b, hpre _ hb_b]; exact hc.kext_nodup a ha b hb hab
+      scr_ge := hc.scr_ge
+      inv := by
+        change KittenInv L (ConeModelSet F_cur (sweepKExt L scr')
+          (kittenStateOfScratch L scr').nv.toNat) (kittenStateOfScratch L scr')
+        rw [hkext_eq, hnv']; exact hinv' }
 
 public theorem sweepHwmOk_setFuel_of_tailEq {h : FullHdr} {gu scr scr' : List (BitVec 32)}
     (hhw : SweepHwmOk h gu scr)
@@ -260,7 +415,7 @@ public theorem sweepHwmOk_setFuel_of_tailEq {h : FullHdr} {gu scr scr' : List (B
         have heq := htl.2.2 v (Nat.le_trans hnv_le h1) h2'
         have h0 := hcl v h1 h2'
         rw [heq.1, heq.2.1, heq.2.2.1, heq.2.2.2.1, heq.2.2.2.2.1,
-          heq.2.2.2.2.2.1, heq.2.2.2.2.2.2]
+          heq.2.2.2.2.2.1, heq.2.2.2.2.2.2.1, heq.2.2.2.2.2.2.2.1, heq.2.2.2.2.2.2.2.2]
         exact h0
   have hge' : gu[swpGuHwm]? = some 0xFFFFFFFF#32 ∨
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').nv.toNat ≤
@@ -282,258 +437,11 @@ public theorem sim_unsat_empty_assump {F_cur : List (List Nat)} {ws : List (BitV
   rw [hnil, sat_unitsCnf_iff]
   intro _ hl; cases hl
 
-/-! ## 2. Pure Cone Bounds, `ArrSet` Carving, & Cone State Invariants -/
+/-! ## 4. Pure Cone Arithmetic, `Nodup`, & Scratchpad Exit Lemmas -/
 
-/-- All literals in Kitten clauses and `wblit` lie strictly below `2 * M`. -/
-@[expose] public def KittenLitsBounded (M : Nat) (ks : KittenState) : Prop :=
-  (∀ cid < ks.nc.toNat, ∀ l ∈ kittenClauseLits ks cid, l < 2 * M) ∧
-  (∀ w < 2 * ks.nc.toNat, ((ks.wblit[w]?.getD 0#32) &&& 0x7FFFFFFF#32).toNat < 2 * M)
-
-/-- Map a local Kitten literal back to a global literal through `work_stk1`. -/
+/-- Map a local Kitten literal back to a global literal through a variable map `ws`. -/
 @[expose] public def coneLift (ws : List (BitVec 32)) (l : Nat) : Nat :=
   2 * (ws[l / 2]?.getD 0#32).toNat + l % 2
-
-/-- Read-only `sweepConeArrs` and outside-footprint array preservation relative to `vs0`. -/
-@[expose] public def ConeRoEq (vs0 vs : ArrVals) : Prop :=
-  vs.values = vs0.values ∧ vs.flags = vs0.flags ∧ vs.watch_vec = vs0.watch_vec ∧
-  vs.arena = vs0.arena ∧ vs.watch_stk = vs0.watch_stk ∧
-  ∀ a : ArrayFieldTag, a ∉ sweepConeArrs → vs a = vs0 a
-
-public theorem coneRoEq_refl (vs0 : ArrVals) : ConeRoEq vs0 vs0 :=
-  ⟨rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
-
-public theorem coneRoEq_set_tmp {vs0 vs : ArrVals} (h : ConeRoEq vs0 vs)
-    (xs : List (BitVec 32)) : ConeRoEq vs0 { vs with tmp_lits := xs } :=
-  ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, fun a ha => by
-    have h1 : ({ vs with tmp_lits := xs } : ArrVals) a = vs a := by
-      cases a <;> first | exact absurd (by decide : _ ∈ sweepConeArrs) ha | rfl
-    rw [h1]; exact h.2.2.2.2.2 a ha⟩
-
-public theorem coneRoEq_set_ws1_tmk {vs0 vs : ArrVals} (h : ConeRoEq vs0 vs)
-    (ws1 tmk : List (BitVec 32)) :
-    ConeRoEq vs0 { vs with work_stk1 := ws1, tarjan_mark := tmk } :=
-  ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, fun a ha => by
-    have h1 : ({ vs with work_stk1 := ws1, tarjan_mark := tmk } : ArrVals) a = vs a := by
-      cases a <;> first | exact absurd (by decide : _ ∈ sweepConeArrs) ha | rfl
-    rw [h1]; exact h.2.2.2.2.2 a ha⟩
-
-public theorem coneRoEq_set_gu_scr {vs0 vs : ArrVals} (h : ConeRoEq vs0 vs)
-    (gu scr : List (BitVec 32)) :
-    ConeRoEq vs0 { vs with glue_used := gu, scratch_buf := scr } :=
-  ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, fun a ha => by
-    have h1 : ({ vs with glue_used := gu, scratch_buf := scr } : ArrVals) a = vs a := by
-      cases a <;> first | exact absurd (by decide : _ ∈ sweepConeArrs) ha | rfl
-    rw [h1]; exact h.2.2.2.2.2 a ha⟩
-
-public theorem cone_len_ws1 {h : FullHdr} {vs : ArrVals} (hlen : ArrLensOk h sweepConeArrs vs) :
-    vs.work_stk1.length = 2 * h.max_vars.toNat := hlen .work_stk1 (by decide)
-
-public theorem cone_len_tmk {h : FullHdr} {vs : ArrVals} (hlen : ArrLensOk h sweepConeArrs vs) :
-    vs.tarjan_mark.length = 2 * h.max_vars.toNat := hlen .tarjan_mark (by decide)
-
-public theorem cone_len_tmp {h : FullHdr} {vs : ArrVals} (hlen : ArrLensOk h sweepConeArrs vs) :
-    vs.tmp_lits.length = h.max_vars.toNat := hlen .tmp_lits (by decide)
-
-public theorem cone_len_gu {h : FullHdr} {vs : ArrVals} (hlen : ArrLensOk h sweepConeArrs vs) :
-    vs.glue_used.length = 64 := hlen .glue_used (by decide)
-
-public theorem cone_len_scr {h : FullHdr} {vs : ArrVals} (hlen : ArrLensOk h sweepConeArrs vs) :
-    vs.scratch_buf.length = h.scratch_cap.toNat := hlen .scratch_buf (by decide)
-
-public theorem cone_len_wstk {h : FullHdr} {vs : ArrVals} (hlen : ArrLensOk h sweepConeArrs vs) :
-    vs.watch_stk.length = h.wcap.toNat := hlen .watch_stk (by decide)
-
-public theorem cone_len_ar {h : FullHdr} {vs : ArrVals} (hlen : ArrLensOk h sweepConeArrs vs) :
-    vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)
-
-public theorem cone_arrLens_set_tmp {h : FullHdr} {vs : ArrVals}
-    (hlen : ArrLensOk h sweepConeArrs vs) {xs : List (BitVec 32)}
-    (hx : xs.length = vs.tmp_lits.length) :
-    ArrLensOk h sweepConeArrs { vs with tmp_lits := xs } := fun a ha => by
-  have h0 := hlen a ha
-  cases a <;> (dsimp only [ArrVals.get] at h0 ⊢; first | exact h0 | exact hx.trans h0)
-
-public theorem cone_arrLens_set_ws1_tmk {h : FullHdr} {vs : ArrVals}
-    (hlen : ArrLensOk h sweepConeArrs vs) {ws1 tmk : List (BitVec 32)}
-    (hw : ws1.length = vs.work_stk1.length) (ht : tmk.length = vs.tarjan_mark.length) :
-    ArrLensOk h sweepConeArrs { vs with work_stk1 := ws1, tarjan_mark := tmk } := fun a ha => by
-  have h0 := hlen a ha
-  cases a <;>
-    (dsimp only [ArrVals.get] at h0 ⊢; first | exact h0 | exact hw.trans h0 | exact ht.trans h0)
-
-public theorem cone_arrLens_set_gu_scr {h : FullHdr} {vs : ArrVals}
-    (hlen : ArrLensOk h sweepConeArrs vs) {gu scr : List (BitVec 32)}
-    (hg : gu.length = vs.glue_used.length) (hs : scr.length = vs.scratch_buf.length) :
-    ArrLensOk h sweepConeArrs { vs with glue_used := gu, scratch_buf := scr } := fun a ha => by
-  have h0 := hlen a ha
-  cases a <;>
-    (dsimp only [ArrVals.get] at h0 ⊢; first | exact h0 | exact hg.trans h0 | exact hs.trans h0)
-
-public theorem cone_arrSet_carve_init (h : FullHdr) (vs : ArrVals) :
-    ArrSet h sweepConeArrs vs =
-      (array (t := i32) h.glue_used vs.glue_used ⋆
-       array (t := i32) h.scratch_buf vs.scratch_buf ⋆
-       ArrSet h [.values, .flags, .tmp_lits, .watch_vec, .arena, .watch_stk,
-         .work_stk1, .tarjan_mark] vs) := by
-  have h1 := ArrSet.carve (h := h) (as := sweepConeArrs) (vs := vs)
-    [.glue_used, .scratch_buf] (by decide) sweepConeArrs_nodup (by decide)
-  have hf : sweepConeArrs.filter (· ∉ [.glue_used, .scratch_buf]) =
-      [.values, .flags, .tmp_lits, .watch_vec, .arena, .watch_stk,
-       .work_stk1, .tarjan_mark] := by decide
-  rw [hf] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
-
-public theorem cone_arrSet_carve_addCl (h : FullHdr) (vs : ArrVals) :
-    ArrSet h sweepConeArrs vs =
-      (array (t := i32) h.glue_used vs.glue_used ⋆
-       array (t := i32) h.scratch_buf vs.scratch_buf ⋆
-       array (t := i32) h.tmp_lits vs.tmp_lits ⋆
-       ArrSet h [.values, .flags, .watch_vec, .arena, .watch_stk,
-         .work_stk1, .tarjan_mark] vs) := by
-  have h1 := ArrSet.carve (h := h) (as := sweepConeArrs) (vs := vs)
-    [.glue_used, .scratch_buf, .tmp_lits] (by decide) sweepConeArrs_nodup (by decide)
-  have hf : sweepConeArrs.filter (· ∉ [.glue_used, .scratch_buf, .tmp_lits]) =
-      [.values, .flags, .watch_vec, .arena, .watch_stk, .work_stk1, .tarjan_mark] := by decide
-  rw [hf] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using h1
-
-public theorem cone_arrSet_unfold (h : FullHdr) (vs : ArrVals) :
-    ArrSet h sweepConeArrs vs =
-      (array (t := i8) h.values vs.values ⋆
-       array (t := i32) h.flags vs.flags ⋆
-       array (t := i32) h.tmp_lits vs.tmp_lits ⋆
-       array (t := i32) h.watch_vec vs.watch_vec ⋆
-       array (t := i32) h.arena vs.arena ⋆
-       array (t := i32) h.watch_stk vs.watch_stk ⋆
-       array (t := i32) h.work_stk1 vs.work_stk1 ⋆
-       array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
-       array (t := i32) h.glue_used vs.glue_used ⋆
-       array (t := i32) h.scratch_buf vs.scratch_buf) := by
-  simp only [sweepConeArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
-
-/-- High-water-mark cleanliness and `glue_used[33]` monotonicity relative to `nv`. -/
-public structure ConeGuOk (h : FullHdr) (vs0 : ArrVals) (nv : Nat) (vs : ArrVals) : Prop where
-  gu_len : vs.glue_used.length = 64
-  gu_other : ∀ i < 64, i ≠ swpGuHwm → vs.glue_used[i]? = vs0.glue_used[i]?
-  hwm_clean : KittenHwmClean (kittenLayoutOfCap h.scratch_cap.toNat)
-    (vs.glue_used[swpGuHwm]?.getD 0#32)
-    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf)
-  hwm_ge : 2 ≤ nv →
-    vs.glue_used[swpGuHwm]? = some 0xFFFFFFFF#32 ∨
-    nv ≤ (vs.glue_used[swpGuHwm]?.getD 0#32).toNat
-
-public theorem ConeGuOk.mono_le {h : FullHdr} {vs0 vs : ArrVals} {n1 n2 : Nat}
-    (hle : n1 ≤ n2) (hg : ConeGuOk h vs0 n2 vs) : ConeGuOk h vs0 n1 vs :=
-  ⟨hg.gu_len, hg.gu_other, hg.hwm_clean, fun h2 => by
-    rcases hg.hwm_ge (by omega) with hff | hge
-    · exact Or.inl hff
-    · exact Or.inr (by omega)⟩
-
-public theorem coneGuOk_set_tmp {h : FullHdr} {vs0 vs : ArrVals} {nv : Nat}
-    (hg : ConeGuOk h vs0 nv vs) (tmp' : List (BitVec 32)) :
-    ConeGuOk h vs0 nv { vs with tmp_lits := tmp' } :=
-  ⟨hg.gu_len, hg.gu_other, hg.hwm_clean, hg.hwm_ge⟩
-
-public theorem coneGuOk_set_ws1_tmk {h : FullHdr} {vs0 vs : ArrVals} {nv : Nat}
-    (hg : ConeGuOk h vs0 nv vs) (ws1 tmk : List (BitVec 32)) :
-    ConeGuOk h vs0 nv { vs with work_stk1 := ws1, tarjan_mark := tmk } :=
-  ⟨hg.gu_len, hg.gu_other, hg.hwm_clean, hg.hwm_ge⟩
-
-/-- Core cone-extraction bijection and Kitten subsolver invariant at counts `(nv, nc)`. -/
-public structure ConeInv (F_cur : List (List Nat)) (mvC : BitVec 32)
-    (h : FullHdr) (vs : ArrVals) (nv nc : Nat) : Prop where
-  nv_ge1 : 1 ≤ nv
-  nv_le_mvC : nv ≤ mvC.toNat
-  mvC_leMax : mvC.toNat ≤ kittenMaxVars h.scratch_cap.toNat
-  nv_le_cv : nv ≤ h.cur_vars.toNat
-  nc_le : nc ≤ 3 * kittenMaxVars h.scratch_cap.toNat
-  scr_len : vs.scratch_buf.length = h.scratch_cap.toNat
-  k_inv : KittenInv (kittenLayoutOfCap h.scratch_cap.toNat)
-    (ConeModelSet F_cur vs.work_stk1 nv)
-    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf)
-  k_sync : KittenTrailSynced
-    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf)
-  k_nv : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf).nv = mvC
-  k_lvl : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf).lvl = 0#32
-  k_na :
-    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf).nassump = 0#32
-  k_bdd : KittenLitsBounded nv
-    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf)
-  k_trl_bdd : ∀ l ∈ kittenTrailLits
-    (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf), l < 2 * nv
-  fwd : ∀ i < nv,
-    (vs.work_stk1[i]?.getD 0#32).toNat < h.cur_vars.toNat ∧
-    vs.tarjan_mark[(vs.work_stk1[i]?.getD 0#32).toNat]?.getD 0#32 = BitVec.ofNat 32 (i + 1)
-  rev : ∀ v < h.cur_vars.toNat,
-    vs.tarjan_mark[v]?.getD 0#32 = 0#32 ∨
-    ∃ i < nv, (vs.work_stk1[i]?.getD 0#32).toNat = v ∧
-      vs.tarjan_mark[v]?.getD 0#32 = BitVec.ofNat 32 (i + 1)
-
-public theorem coneInv_set_tmp {F_cur : List (List Nat)} {mvC : BitVec 32}
-    {h : FullHdr} {vs : ArrVals} {nv nc : Nat} (hc : ConeInv F_cur mvC h vs nv nc)
-    (tmp' : List (BitVec 32)) :
-    ConeInv F_cur mvC h { vs with tmp_lits := tmp' } nv nc :=
-  ⟨hc.nv_ge1, hc.nv_le_mvC, hc.mvC_leMax, hc.nv_le_cv, hc.nc_le, hc.scr_len,
-   hc.k_inv, hc.k_sync, hc.k_nv, hc.k_lvl, hc.k_na, hc.k_bdd, hc.k_trl_bdd, hc.fwd, hc.rev⟩
-
-/-- Base invariant when processing active cone variable `cv = work_stk1[qi_l]`. -/
-public structure ConeBase (F_cur : List (List Nat)) (mvC : BitVec 32)
-    (h : FullHdr) (vs0 vs : ArrVals) (cv qi_l : BitVec 32) (nv nc : Nat) : Prop where
-  hlen : ArrLensOk h sweepConeArrs vs
-  hro : ConeRoEq vs0 vs
-  hgu : ConeGuOk h vs0 nv vs
-  hcone : ConeInv F_cur mvC h vs nv nc
-  htmk : vs.tarjan_mark[cv.toNat]?.getD 0#32 = BitVec.ofNat 32 (qi_l.toNat + 1)
-  hwk : (vs.work_stk1[qi_l.toNat]?.getD 0#32).toNat = cv.toNat
-
-/-- Rollback-aware base invariant extending from checkpoint `(savedNv, ws0, scr0)`. -/
-public structure ConeSavedBase (F_cur : List (List Nat)) (mvC : BitVec 32)
-    (h : FullHdr) (vs0 vs : ArrVals) (cv qi_l savedNv : BitVec 32)
-    (ws0 scr0 : List (BitVec 32)) (nv nc : Nat) : Prop where
-  hlen : ArrLensOk h sweepConeArrs vs
-  hro : ConeRoEq vs0 vs
-  hgu_sav : ConeGuOk h vs0 savedNv.toNat vs
-  hcone : ConeInv F_cur mvC h vs nv nc
-  htmk : vs.tarjan_mark[cv.toNat]?.getD 0#32 = BitVec.ofNat 32 (qi_l.toNat + 1)
-  hwk : (vs.work_stk1[qi_l.toNat]?.getD 0#32).toNat = cv.toNat
-  hsav_le : savedNv.toNat ≤ nv
-  hscr : kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf =
-    kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr0
-  hws : ∀ j < savedNv.toNat, vs.work_stk1[j]? = ws0[j]?
-
-public theorem ConeSavedBase.ofBase {F_cur : List (List Nat)} {mvC : BitVec 32}
-    {h : FullHdr} {vs0 vs : ArrVals} {cv qi_l savedNv : BitVec 32} {nc : Nat}
-    (hb : ConeBase F_cur mvC h vs0 vs cv qi_l savedNv.toNat nc) :
-    ConeSavedBase F_cur mvC h vs0 vs cv qi_l savedNv vs.work_stk1 vs.scratch_buf
-      savedNv.toNat nc :=
-  ⟨hb.hlen, hb.hro, hb.hgu, hb.hcone, hb.htmk, hb.hwk, Nat.le_refl _, rfl, fun _ _ => rfl⟩
-
-public theorem ConeSavedBase.toConeBase {F_cur : List (List Nat)} {mvC : BitVec 32}
-    {h : FullHdr} {vs0 vs : ArrVals} {cv qi_l savedNv : BitVec 32}
-    {ws0 scr0 : List (BitVec 32)} {nc : Nat}
-    (hsb : ConeSavedBase F_cur mvC h vs0 vs cv qi_l savedNv ws0 scr0 savedNv.toNat nc) :
-    ConeBase F_cur mvC h vs0 vs cv qi_l savedNv.toNat nc :=
-  ⟨hsb.hlen, hsb.hro, hsb.hgu_sav, hsb.hcone, hsb.htmk, hsb.hwk⟩
-
-/-- Occurrence-clause literal scan invariant tracking `tmp_lits[0 ..< cnt]` and pushed vars. -/
-public structure ConeScanBase (F_cur : List (List Nat)) (mvC : BitVec 32)
-    (h : FullHdr) (vs0 vs : ArrVals) (cv qi_l savedNv : BitVec 32)
-    (ws0 scr0 : List (BitVec 32)) (cr : BitVec 32) (nv nc cnt idx : Nat) : Prop where
-  toSaved : ConeSavedBase F_cur mvC h vs0 vs cv qi_l savedNv ws0 scr0 nv nc
-  hlts : ∀ j < cnt, (vs.tmp_lits[j]?.getD 0#32).toNat < 2 * nv
-  hcov : ∀ i < idx,
-    let l := (vs0.arena[cr.toNat + 3 + i]?.getD 0#32).toNat
-    vs0.values[l]?.getD 0#8 = 0xFF#8 ∨
-    l ∈ (vs.tmp_lits.take cnt).map (fun x => coneLift vs.work_stk1 x.toNat)
-  hvars : ∀ j < cnt, ∃ p < idx,
-    (vs0.arena[cr.toNat + 3 + p]?.getD 0#32).toNat / 2 =
-      (vs.work_stk1[(vs.tmp_lits[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat
-  hnd : ∀ j1 j2, j1 < cnt → j2 < cnt → j1 ≠ j2 →
-    (vs.tmp_lits[j1]?.getD 0#32).toNat / 2 ≠ (vs.tmp_lits[j2]?.getD 0#32).toNat / 2
-  hsav_vars : ∀ v, savedNv.toNat ≤ v → v < nv →
-    ∃ i < cnt, (vs.tmp_lits[i]?.getD 0#32).toNat / 2 = v
-
-/-! ## 3. Pure Cone Arithmetic, `Nodup`, & Scratchpad Exit Lemmas -/
 
 private theorem cone_nodup_not_mem_erase {α : Type} [DecidableEq α] :
     ∀ {xs : List α} {m : α}, xs.Nodup → m ∉ xs.erase m
@@ -666,11 +574,12 @@ public theorem cone_scr_set_25 {L : KittenLayout} {scr : List (BitVec 32)}
     rw [hd]; exact cone_list_drop_set_lt (scr.drop L.k6Base) v (by omega)
   have ho_ge : 32 ≤ E.oLvl ∧ 32 ≤ E.oRsn ∧ 32 ≤ E.oQPrev ∧ 32 ≤ E.oQNext ∧ 32 ≤ E.oQStamp ∧
       32 ≤ E.oTrl ∧ 32 ≤ E.oFlags ∧ 32 ≤ E.oAna ∧ 32 ≤ E.oKl ∧ 32 ≤ E.oAssump ∧ 32 ≤ E.oVals ∧
-      32 ≤ E.oWHead ∧ 32 ≤ E.oWLink ∧ 32 ≤ E.oClOff ∧ 32 ≤ E.oClSz ∧ 32 ≤ E.oArena := by
+      32 ≤ E.oWHead ∧ 32 ≤ E.oWLink ∧ 32 ≤ E.oClOff ∧ 32 ≤ E.oClSz ∧ 32 ≤ E.oWTail ∧
+      32 ≤ E.oUnits ∧ 32 ≤ E.oArena := by
     simp only [KittenSub.oLvl, KittenSub.oRsn, KittenSub.oQPrev, KittenSub.oQNext,
       KittenSub.oQStamp, KittenSub.oTrl, KittenSub.oFlags, KittenSub.oAna, KittenSub.oKl,
       KittenSub.oAssump, KittenSub.oVals, KittenSub.oWHead, KittenSub.oWLink,
-      KittenSub.oClOff, KittenSub.oClSz, KittenSub.oArena]
+      KittenSub.oClOff, KittenSub.oClSz, KittenSub.oWTail, KittenSub.oUnits, KittenSub.oArena]
     omega
   unfold KittenState.ofSlabAt
   rw [hf 0 (by decide), hf 1 (by decide), hf 2 (by decide), hf 3 (by decide), hf 4 (by decide),
@@ -686,7 +595,9 @@ public theorem cone_scr_set_25 {L : KittenLayout} {scr : List (BitVec 32)}
     hg E.oWLink ho_ge.2.2.2.2.2.2.2.2.2.2.2.2.1,
     hg E.oClOff ho_ge.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
     hg E.oClSz ho_ge.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-    hg E.oArena ho_ge.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2]
+    hg E.oWTail ho_ge.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    hg E.oUnits ho_ge.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    hg E.oArena ho_ge.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2]
   rfl
 
 public theorem cone_scr_shrink_exit {L : KittenLayout} {scr : List (BitVec 32)}
@@ -829,9 +740,111 @@ public theorem cone_scr_shrink_exit {L : KittenLayout} {scr : List (BitVec 32)}
     hpost_drop E.oClSz
       (by simp only [KittenSub.oClSz, KittenSub.oClOff,
         KittenSub.oWLink, KittenSub.oQNext, qnIdx]; omega),
+    hpost_drop E.oWTail
+      (by simp only [KittenSub.oWTail, KittenSub.oClSz, KittenSub.oClOff,
+        KittenSub.oWLink, KittenSub.oQNext, qnIdx]; omega),
+    hpost_drop E.oUnits
+      (by simp only [KittenSub.oUnits, KittenSub.oWTail, KittenSub.oClSz, KittenSub.oClOff,
+        KittenSub.oWLink, KittenSub.oQNext, qnIdx]; omega),
     hpost_drop E.oArena
       (by simp only [KittenSub.oArena, KittenSub.oClSz, KittenSub.oClOff,
         KittenSub.oWLink, KittenSub.oQNext, qnIdx]; omega)]
+  rfl
+
+public theorem cone_scr_shrink_exit0 {L : KittenLayout} {scr : List (BitVec 32)}
+    (_hL : L.Valid) (hsl : scr.length = L.scrLen) :
+    let ks := kittenStateOfScratch L scr
+    let scr1 := (((((scr.set (L.k6Base + 0) 0#32).set (L.k6Base + 5) 0#32).set
+      (L.k6Base + 7) 0xFFFFFFFF#32).set (L.k6Base + 8) 0xFFFFFFFF#32).set
+      (L.k6Base + 9) 0xFFFFFFFF#32).set (L.k6Base + 10) 0#32
+    scr1.length = scr.length ∧
+    kittenStateOfScratch L scr1 =
+      { ks with
+        nv := 0#32, unass := 0#32, qfirst := 0xFFFFFFFF#32, qlast := 0xFFFFFFFF#32,
+        qsearch := 0xFFFFFFFF#32, qstamp := 0#32 } := by
+  intro ks scr1
+  refine ⟨by simp [scr1], ?_⟩
+  have hxs : scr1.drop L.k6Base =
+      ((((((scr.drop L.k6Base).set 0 0#32).set 5 0#32).set 7 0xFFFFFFFF#32).set
+        8 0xFFFFFFFF#32).set 9 0xFFFFFFFF#32).set 10 0#32 := by
+    dsimp only [scr1]
+    simp only [cone_list_drop_set_le _ _ (Nat.le_add_right L.k6Base _), Nat.add_sub_cancel_left]
+  have hlen_xs : (scr.drop L.k6Base).length = L.slabLen := by
+    rw [List.length_drop, hsl]; unfold KittenLayout.scrLen KittenLayout.slabLen; omega
+  have hslab_gt : 10 < L.slabLen := by unfold KittenLayout.slabLen KittenLayout.k6Fixed; omega
+  have hsub2 : kittenSubOfSlab L (scr1.drop L.k6Base) = kittenSubOfSlab L (scr.drop L.k6Base) := by
+    unfold kittenSubOfSlab; rw [hxs]
+    rw [List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide),
+      List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide),
+      List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide)]
+  unfold kittenStateOfScratch KittenState.ofSlab
+  rw [hsub2]
+  let E := kittenSubOfSlab L (scr.drop L.k6Base)
+  have hf_ne : ∀ j ∉ ([0, 5, 7, 8, 9, 10] : List Nat), j < 25 →
+      (scr1.drop L.k6Base)[j]? = (scr.drop L.k6Base)[j]? := fun j hmem hj => by
+    simp only [List.mem_cons, List.mem_nil_iff, or_false, not_or] at hmem
+    rw [hxs, List.getElem?_set_ne (Ne.symm hmem.2.2.2.2.2),
+      List.getElem?_set_ne (Ne.symm hmem.2.2.2.2.1),
+      List.getElem?_set_ne (Ne.symm hmem.2.2.2.1), List.getElem?_set_ne (Ne.symm hmem.2.2.1),
+      List.getElem?_set_ne (Ne.symm hmem.2.1), List.getElem?_set_ne (Ne.symm hmem.1)]
+  have hf_0 : (scr1.drop L.k6Base)[0]? = some 0#32 := by
+    rw [hxs, List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide),
+      List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide),
+      List.getElem?_set_ne (by decide), List.getElem?_set_self (by omega)]
+  have hf_5 : (scr1.drop L.k6Base)[5]? = some 0#32 := by
+    rw [hxs, List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide),
+      List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide),
+      List.getElem?_set_self (by simp only [List.length_set, hlen_xs]; omega)]
+  have hf_7 : (scr1.drop L.k6Base)[7]? = some 0xFFFFFFFF#32 := by
+    rw [hxs, List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide),
+      List.getElem?_set_ne (by decide),
+      List.getElem?_set_self (by simp only [List.length_set, hlen_xs]; omega)]
+  have hf_8 : (scr1.drop L.k6Base)[8]? = some 0xFFFFFFFF#32 := by
+    rw [hxs, List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide),
+      List.getElem?_set_self (by simp only [List.length_set, hlen_xs]; omega)]
+  have hf_9 : (scr1.drop L.k6Base)[9]? = some 0xFFFFFFFF#32 := by
+    rw [hxs, List.getElem?_set_ne (by decide),
+      List.getElem?_set_self (by simp only [List.length_set, hlen_xs]; omega)]
+  have hf_10 : (scr1.drop L.k6Base)[10]? = some 0#32 := by
+    rw [hxs, List.getElem?_set_self (by simp only [List.length_set, hlen_xs]; omega)]
+  have hg : ∀ o, 25 ≤ o → (scr1.drop L.k6Base).drop o = (scr.drop L.k6Base).drop o := fun o ho => by
+    rw [hxs, cone_list_drop_set_lt _ _ (by omega : 10 < o),
+      cone_list_drop_set_lt _ _ (by omega : 9 < o),
+      cone_list_drop_set_lt _ _ (by omega : 8 < o),
+      cone_list_drop_set_lt _ _ (by omega : 7 < o),
+      cone_list_drop_set_lt _ _ (by omega : 5 < o),
+      cone_list_drop_set_lt _ _ (by omega : 0 < o)]
+  have ho_ge : 25 ≤ E.oLvl ∧ 25 ≤ E.oRsn ∧ 25 ≤ E.oQPrev ∧ 25 ≤ E.oQNext ∧ 25 ≤ E.oQStamp ∧
+      25 ≤ E.oTrl ∧ 25 ≤ E.oFlags ∧ 25 ≤ E.oAna ∧ 25 ≤ E.oKl ∧ 25 ≤ E.oAssump ∧ 25 ≤ E.oVals ∧
+      25 ≤ E.oWHead ∧ 25 ≤ E.oWLink ∧ 25 ≤ E.oClOff ∧ 25 ≤ E.oClSz ∧ 25 ≤ E.oWTail ∧
+      25 ≤ E.oUnits ∧ 25 ≤ E.oArena := by
+    simp only [KittenSub.oLvl, KittenSub.oRsn, KittenSub.oQPrev, KittenSub.oQNext,
+      KittenSub.oQStamp, KittenSub.oTrl, KittenSub.oFlags, KittenSub.oAna, KittenSub.oKl,
+      KittenSub.oAssump, KittenSub.oVals, KittenSub.oWHead, KittenSub.oWLink,
+      KittenSub.oClOff, KittenSub.oClSz, KittenSub.oWTail, KittenSub.oUnits, KittenSub.oArena]
+    omega
+  unfold KittenState.ofSlabAt
+  rw [hf_0, hf_ne 1 (by decide) (by decide), hf_ne 2 (by decide) (by decide),
+    hf_ne 3 (by decide) (by decide), hf_ne 4 (by decide) (by decide), hf_5,
+    hf_ne 6 (by decide) (by decide), hf_7, hf_8, hf_9, hf_10,
+    hf_ne 11 (by decide) (by decide), hf_ne 12 (by decide) (by decide),
+    hf_ne 13 (by decide) (by decide), hf_ne 14 (by decide) (by decide),
+    hf_ne 15 (by decide) (by decide), hf_ne 16 (by decide) (by decide),
+    hf_ne 17 (by decide) (by decide), hf_ne 18 (by decide) (by decide),
+    hf_ne 19 (by decide) (by decide), hf_ne 20 (by decide) (by decide),
+    hf_ne 21 (by decide) (by decide), hf_ne 22 (by decide) (by decide),
+    hf_ne 23 (by decide) (by decide), hf_ne 24 (by decide) (by decide),
+    hg 25 (by omega), hg E.oLvl ho_ge.1, hg E.oRsn ho_ge.2.1, hg E.oQPrev ho_ge.2.2.1,
+    hg E.oQNext ho_ge.2.2.2.1, hg E.oQStamp ho_ge.2.2.2.2.1, hg E.oTrl ho_ge.2.2.2.2.2.1,
+    hg E.oFlags ho_ge.2.2.2.2.2.2.1, hg E.oAna ho_ge.2.2.2.2.2.2.2.1,
+    hg E.oKl ho_ge.2.2.2.2.2.2.2.2.1, hg E.oAssump ho_ge.2.2.2.2.2.2.2.2.2.1,
+    hg E.oVals ho_ge.2.2.2.2.2.2.2.2.2.2.1, hg E.oWHead ho_ge.2.2.2.2.2.2.2.2.2.2.2.1,
+    hg E.oWLink ho_ge.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    hg E.oClOff ho_ge.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    hg E.oClSz ho_ge.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    hg E.oWTail ho_ge.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    hg E.oUnits ho_ge.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    hg E.oArena ho_ge.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2]
   rfl
 
 public theorem cone_shrink_nv_preserves_inv {L : KittenLayout} {P : (Nat → Bool) → Prop}
@@ -863,7 +876,7 @@ public theorem cone_shrink_nv_preserves_inv {L : KittenLayout} {P : (Nat → Boo
       nv_le := by change nv.toNat ≤ _; have := hinv.clauses.nv_le; omega
       cl_wf := fun cid hc =>
         let w := hinv.clauses.cl_wf cid hc
-        ⟨w.1, w.2.1, fun l hl => hbdd.1 cid hc l hl, w.2.2.2⟩
+        ⟨w.1, fun l hl => hbdd.1 cid hc l hl, w.2.2⟩
       assump_ok := fun _ hi => by simp [ks', hkna] at hi
       flags_clean := fun v hv => hinv.clauses.flags_clean v (by change v < nv.toNat at hv; omega) }
   have hw' : KittenWatchesOk ks' := by
@@ -904,170 +917,58 @@ public theorem cone_shrink_nv_preserves_inv {L : KittenLayout} {P : (Nat → Boo
       lvl0_ok := hinv.assign.lvl0_ok }
   exact ⟨⟨hinv.heff, hsh', hcl', hw', hba', hinv.reasons⟩, hsync, rfl⟩
 
-public theorem cone_exit_post {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {hp : BitVec 64} {mvC nv nc : BitVec 32} {vs0 vs : ArrVals}
-    {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]}
-    (hb : SweepHdrBounds h) (hmin : kittenMinScr ≤ h.scratch_cap.toNat)
-    (hdense : SweepDenseInvW F0 F_cur h vs0)
-    (hc : ConeBase F_cur mvC h vs0 vs (vs.work_stk1[0]?.getD 0#32) 0#32 nv.toNat nc.toNat)
-    (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      let nvN := (r &&& 0xFFFF#64).toNat
-      let ncN := (r >>> 16).toNat
-      h' = h → (∀ a : ArrayFieldTag, a ∉ sweepConeArrs → vs' a = vs0 a) →
-      vs'.values = vs0.values → vs'.flags = vs0.flags → vs'.watch_vec = vs0.watch_vec →
-      vs'.arena = vs0.arena → vs'.watch_stk = vs0.watch_stk →
-      SweepDenseInvW F0 F_cur h' vs' → ArrLensOk h' sweepConeArrs vs' →
-      SweepConeOk F_cur h' vs' nvN → ncN ≤ 3 * kittenMaxVars h'.scratch_cap.toNat →
-      r.toNat = nvN + ncN * 2 ^ 16 →
-      (∀ i < 64, i ≠ swpGuHwm → vs'.glue_used[i]? = vs0.glue_used[i]?) →
-      KittenHwmClean (kittenLayoutOfCap h'.scratch_cap.toNat)
-        (vs'.glue_used[swpGuHwm]?.getD 0#32)
-        (kittenStateOfScratch (kittenLayoutOfCap h'.scratch_cap.toNat) vs'.scratch_buf) →
-      (2 ≤ nvN →
-        vs'.glue_used[swpGuHwm]? = some 0xFFFFFFFF#32 ∨
-        nvN ≤ (vs'.glue_used[swpGuHwm]?.getD 0#32).toNat) →
-      (∀ v < h.cur_vars.toNat, vs'.tarjan_mark[v]?.getD 0#32 ≠ 0#32 →
-        ∃ i < nvN, (vs'.work_stk1[i]?.getD 0#32).toNat = v) →
-      (Eq (h'.At hp) ⋆ ArrSet h' sweepConeArrs vs' ⋆ R) m' →
-      Q (r, ()) m') :
-    let L := kittenLayoutOfCap h.scratch_cap.toNat
-    let ks := kittenStateOfScratch L vs.scratch_buf
-    let te := ks.trl_end
-    let E := kittenSubOf L ks.max_v.toNat
-    let scr1 := ((((vs.scratch_buf.set (L.k6Base + 0) nv).set (L.k6Base + 5) (nv - te)).set
-      (L.k6Base + 8) (nv - 1#32)).set (L.k6Base + 9) (nv - 1#32)).set (L.k6Base + 10) nv
-    let scr2 := scr1.set (L.k6Base + E.oQNext + (nv.toNat - 1)) 0xFFFFFFFF#32
-    let vs' := { vs with scratch_buf := scr2 }
-    (Eq (h.At hp) ⋆ ArrSet h sweepConeArrs vs' ⋆ R) m →
-    Q ((nv.setWidth 64) ||| ((nc.setWidth 64) <<< 16#64), ()) m := by
-  intro L ks te E scr1 scr2 vs' hm'
-  have hL : L.Valid := kittenLayoutOfCap_valid hmin hb.scratch_cap_lt
-  have hL_scr : L.scrLen = h.scratch_cap.toNat := kittenLayoutOfCap_scrLen hmin
-  have hscr_L : vs.scratch_buf.length = L.scrLen := hc.hcone.scr_len.trans hL_scr.symm
-  obtain ⟨_, hscr2_len, hks2⟩ := cone_scr_shrink_exit hL hscr_L
-    ⟨_, hc.hcone.k_inv⟩ hc.hcone.nv_ge1 (by rw [hc.hcone.k_nv]; exact hc.hcone.nv_le_mvC)
-  have ⟨hinv2, _, hnv2⟩ := cone_shrink_nv_preserves_inv hc.hcone.k_inv hc.hcone.k_sync
-    hc.hcone.nv_ge1 hc.hcone.nv_le_mvC hc.hcone.mvC_leMax hc.hcone.k_nv hc.hcone.k_lvl
-    hc.hcone.k_na hc.hcone.k_bdd hc.hcone.k_trl_bdd
-  have hmv_max : nv.toNat ≤ kittenMaxVars h.scratch_cap.toNat :=
-    Nat.le_trans hc.hcone.nv_le_mvC hc.hcone.mvC_leMax
-  have hmv_ub := (kittenMaxVars_bounds hmin).2.1
-  have hnv16 : nv.toNat < 2 ^ 16 := by omega
-  have hnc16 : nc.toNat < 2 ^ 16 := by have := hc.hcone.nc_le; omega
-  let r : BitVec 64 := (nv.setWidth 64) ||| ((nc.setWidth 64) <<< 16#64)
-  have hr_pack : (r &&& 0xFFFF#64).toNat = nv.toNat ∧ (r >>> 16).toNat = nc.toNat ∧
-      r.toNat = nv.toNat + nc.toNat * 2 ^ 16 := by
-    have hnv_sw : (nv.setWidth 64).toNat = nv.toNat := by
-      rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-    have hnc_sw : (nc.setWidth 64).toNat = nc.toNat := by
-      rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-    have h16 : ∀ a b : BitVec 64, a.toNat < 2 ^ 16 → b.toNat < 2 ^ 16 →
-        ((a ||| (b <<< (16 : Nat))) &&& 0xFFFF#64).toNat = a.toNat ∧
-        ((a ||| (b <<< (16 : Nat))) >>> (16 : Nat)).toNat = b.toNat ∧
-        (a ||| (b <<< (16 : Nat))).toNat = a.toNat + b.toNat * 2 ^ 16 := fun a b ha hb => by
-      let z := a ||| (b <<< (16 : Nat))
-      have hmask_lt : ∀ i < 16, (0xFFFF#64 : BitVec 64).getLsbD i = true := fun i hi =>
-        have hall : (List.range 16).all
-            (fun j => (0xFFFF#64 : BitVec 64).getLsbD j) = true := by decide
-        (List.all_eq_true.mp hall) i (List.mem_range.mpr hi)
-      have hz_and : z &&& 0xFFFF#64 = a := by
-        apply BitVec.eq_of_getLsbD_eq; intro i hi
-        simp only [z, BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
-        by_cases hi16 : i < 16
-        · rw [hmask_lt i hi16]; simp [hi16]
-        · have h2p : 2 ^ 16 ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) (by omega)
-          have ha0 : a.getLsbD i = false := by
-            change a.toNat.testBit i = false
-            simp only [Nat.testBit, Nat.shiftRight_eq_div_pow,
-              Nat.div_eq_of_lt (Nat.lt_of_lt_of_le ha h2p)]; rfl
-          have hm0 : (0xFFFF#64 : BitVec 64).getLsbD i = false := by
-            change (0xFFFF#64 : BitVec 64).toNat.testBit i = false
-            have hltm : (0xFFFF#64 : BitVec 64).toNat < 2 ^ 16 := by decide
-            simp only [Nat.testBit, Nat.shiftRight_eq_div_pow,
-              Nat.div_eq_of_lt (Nat.lt_of_lt_of_le hltm h2p)]; rfl
-          simp [ha0, hm0]
-      have hz_shr : z >>> (16 : Nat) = b := by
-        apply BitVec.eq_of_getLsbD_eq; intro i hi
-        simp only [z, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
-        have ha0 : a.getLsbD (16 + i) = false := by
-          change a.toNat.testBit (16 + i) = false
-          have h2p : 2 ^ 16 ≤ 2 ^ (16 + i) := Nat.pow_le_pow_right (by decide) (by omega)
-          simp only [Nat.testBit, Nat.shiftRight_eq_div_pow,
-            Nat.div_eq_of_lt (Nat.lt_of_lt_of_le ha h2p)]; rfl
-        have hnot16 : ¬ (16 + i < 16) := by omega
-        have hsub16 : 16 + i - 16 = i := by omega
-        by_cases hsum : 16 + i < 64
-        · have ha0'' : a[16 + i] = false := by
-            rw [BitVec.getElem_eq_testBit_toNat]; exact ha0
-          simp [hsum, ha0'', hnot16, hsub16]
-        · have hb0 : b.getLsbD i = false := by
-            change b.toNat.testBit i = false
-            have h2p : 2 ^ 16 ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) (by omega)
-            simp only [Nat.testBit, Nat.shiftRight_eq_div_pow,
-              Nat.div_eq_of_lt (Nat.lt_of_lt_of_le hb h2p)]; rfl
-          simp [hsum, ha0, hb0]
-      have hand_n : z.toNat % 2 ^ 16 = a.toNat := by
-        have h := congrArg BitVec.toNat hz_and
-        rw [BitVec.toNat_and, show (0xFFFF#64 : BitVec 64).toNat = 2 ^ 16 - 1 by decide,
-          Nat.and_two_pow_sub_one_eq_mod] at h
-        exact h
-      have hshr_n : z.toNat / 2 ^ 16 = b.toNat := by
-        have h := congrArg BitVec.toNat hz_shr
-        rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at h
-        exact h
-      refine ⟨by rw [congrArg BitVec.toNat hz_and], by rw [congrArg BitVec.toNat hz_shr], ?_⟩
-      dsimp only [z] at hand_n hshr_n ⊢
-      omega
-    have hp := h16 (nv.setWidth 64) (nc.setWidth 64) (by omega) (by omega)
-    rw [hnv_sw, hnc_sw] at hp
-    have hsh : ((nc.setWidth 64) <<< 16#64) = ((nc.setWidth 64) <<< (16 : Nat)) := rfl
-    simpa only [r, hsh] using hp
-  have hlen' : ArrLensOk h sweepConeArrs vs' :=
-    cone_arrLens_set_gu_scr hc.hlen rfl hscr2_len
-  have hvs_eq : ∀ a, a ∉ sweepConeArrs → vs' a = vs0 a := fun a ha => by
-    have h1 := hc.hro.2.2.2.2.2 a ha
-    have h2 : vs' a = vs a := by
-      cases a <;> first | exact absurd (by decide : _ ∈ sweepConeArrs) ha | rfl
-    exact h2.trans h1
-  have hdense' : SweepDenseInvW F0 F_cur h vs' :=
-    sweepDenseInvW_congr hdense rfl rfl rfl rfl hdense.cur_level_zero rfl
-      hdense.witness.inconsistent_sound hc.hro.1
-      (hvs_eq .level (by decide)) (hvs_eq .reason (by decide))
-      (hvs_eq .trail (by decide)) (hvs_eq .trail_pos (by decide))
-      (hvs_eq .frame_trail (by decide))
-      hc.hro.2.2.2.1 hc.hro.2.2.1 hc.hro.2.2.2.2.1
-      (fun l hl => by
-        have hlm := hvs_eq .lit_mark (by decide)
-        dsimp only [ArrVals.get] at hlm
-        rw [hlm]
-        exact hdense.lit_marks_clear l hl)
-  have hcone_ok : SweepConeOk F_cur h vs' (r &&& 0xFFFF#64).toNat := by
-    rw [hr_pack.1]
-    refine ⟨hc.hcone.nv_ge1, hmv_max, hc.hcone.nv_le_cv,
-      fun i hi => (hc.hcone.fwd i hi).1, hmin, ?_, ?_⟩
-    · dsimp only [vs']; rw [hks2]; exact hinv2
-    · dsimp only [vs']; rw [hks2, hnv2]
-      exact BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt nv.isLt])
-  have hclean' : KittenHwmClean L (vs'.glue_used[swpGuHwm]?.getD 0#32)
-      (kittenStateOfScratch L vs'.scratch_buf) := by
-    dsimp only [vs']; rw [hks2]
-    rcases hc.hgu.hwm_clean with hff | ⟨h1, h2, h3, h4, hcl⟩
-    · exact Or.inl hff
-    · exact Or.inr ⟨h1, h2, h3, h4, hcl⟩
-  have hrev_tmk : ∀ v < h.cur_vars.toNat, vs'.tarjan_mark[v]?.getD 0#32 ≠ 0#32 →
-      ∃ i < (r &&& 0xFFFF#64).toNat, (vs'.work_stk1[i]?.getD 0#32).toNat = v := by
-    intro v hv hne; rw [hr_pack.1]
-    rcases hc.hcone.rev v hv with h0 | ⟨i, hi, hwi, _⟩
-    · exact absurd h0 hne
-    · exact ⟨i, hi, hwi⟩
-  exact hQ r h vs' m rfl hvs_eq
-    hc.hro.1 hc.hro.2.1 hc.hro.2.2.1 hc.hro.2.2.2.1 hc.hro.2.2.2.2.1
-    hdense' hlen' hcone_ok (by rw [hr_pack.2.1]; exact hc.hcone.nc_le)
-    (by rw [hr_pack.1, hr_pack.2.1]; exact hr_pack.2.2)
-    hc.hgu.gu_other hclean' (fun h2 => by rw [hr_pack.1] at h2 ⊢; exact hc.hgu.hwm_ge h2)
-    hrev_tmk hm'
+public theorem cone_shrink_nv0_preserves_inv {L : KittenLayout} {P : (Nat → Bool) → Prop}
+    {ks : KittenState}
+    (hinv : KittenInv L P ks) (hsync : KittenTrailSynced ks)
+    (hkna : ks.nassump = 0#32)
+    (hbdd : KittenLitsBounded 0 ks)
+    (htrl_bdd : ∀ l ∈ kittenTrailLits ks, l < 0) :
+    let ks' : KittenState :=
+      { ks with
+        nv := 0#32, unass := 0#32, qfirst := 0xFFFFFFFF#32, qlast := 0xFFFFFFFF#32,
+        qsearch := 0xFFFFFFFF#32, qstamp := 0#32 }
+    ks.trl_end = 0#32 ∧ KittenInv L P ks' ∧ KittenTrailSynced ks' ∧ ks'.nv = 0#32 := by
+  intro ks'
+  have hte0 : ks.trl_end = 0#32 := by
+    apply BitVec.eq_of_toNat_eq
+    change ks.trl_end.toNat = 0
+    have htrl_len : ks.trl_end.toNat ≤ ks.trl.length := by
+      rw [hinv.shapes.trl_len]; have := hinv.assign.trl_end_le; have := hinv.clauses.nv_le; omega
+    by_cases h0 : ks.trl_end.toNat = 0
+    · exact h0
+    · exfalso
+      have hl_mem : (ks.trl[0]'(by omega)).toNat ∈ kittenTrailLits ks := by
+        have := kitten_mem_trailLits_of_lt (i := 0) (by omega) htrl_len
+        rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at this
+      exact Nat.not_lt_zero _ (htrl_bdd _ hl_mem)
+  have hcl' : KittenClausesOk (kittenSubOf L ks.max_v.toNat) P ks' :=
+    { hinv.clauses with
+      nv_le := by simp [ks']
+      cl_wf := fun cid hc =>
+        let w := hinv.clauses.cl_wf cid hc
+        ⟨w.1, fun l hl => hbdd.1 cid hc l hl, w.2.2⟩
+      assump_ok := fun _ hi => by simp [ks', hkna] at hi
+      flags_clean := fun _ hv => by simp [ks'] at hv }
+  have hw' : KittenWatchesOk ks' :=
+    ⟨[], by simp [ks'], List.nodup_nil, fun _ hl => by simp [ks'] at hl,
+      fun _ hl => by simp [ks'] at hl⟩
+  have hba' : KittenBaseAssignOk P ks' :=
+    { trl_end_le := by simp [ks', hte0]
+      prop_le := hinv.assign.prop_le
+      unass_eq := by simp [ks', hte0]
+      vals_dom := fun _ hl => by simp [ks'] at hl
+      vals_neg_iff := fun _ hl => by simp [ks'] at hl
+      vals_nz_iff_trl := fun _ hl => by simp [ks'] at hl
+      trl_nodup := hinv.assign.trl_nodup
+      trl_lt := fun l hl => by simp [ks']; exact absurd (htrl_bdd l hl) (Nat.not_lt_zero _)
+      trl_lvl_le := fun _ hv => by simp [ks'] at hv
+      unass_lvl_zero := fun _ hv => by simp [ks'] at hv
+      trl_lvl_mono := hinv.assign.trl_lvl_mono
+      dec_earliest := hinv.assign.dec_earliest
+      lvl0_ok := hinv.assign.lvl0_ok }
+  exact ⟨hte0, ⟨hinv.heff, { hinv.shapes with }, hcl', hw', hba', hinv.reasons⟩, hsync, rfl⟩
 
-/-! ## 3. Initialization, Push/Pop Rollback, `add_clause`, & Scan Transitions -/
+/-! ## 5. Pure Cone Model-Set & BitVec Helpers -/
 
 public theorem coneModelSet_push_var {F_cur : List (List Nat)} {ws : List (BitVec 32)}
     {nv : Nat} {v : BitVec 32} {β : Nat → Bool}
@@ -1103,9 +1004,11 @@ public theorem cone_kInv_restrict_nv {F_cur : List (List Nat)} {L : KittenLayout
         { hinv.clauses with
           cl_wf := fun cid hc =>
             let w := hinv.clauses.cl_wf cid hc
-            ⟨w.1, w.2.1, w.2.2.1, fun β hβ =>
+            ⟨w.1, w.2.1, fun β hβ =>
               let ⟨β', hβ', hag⟩ := hlift β hβ
-              (cone_cnfClause_sat_congr (fun l hl => hbdd.1 cid hc l hl) hag).mpr (w.2.2.2 β' hβ')⟩
+              (cone_cnfClause_sat_congr (fun l hl => hbdd.1 cid hc l hl) hag).mpr
+                (w.2.2.1 β' hβ'),
+              w.2.2.2⟩
           incons_ok := fun hi β hβ =>
             let ⟨β', hβ', _⟩ := hlift β hβ
             hinv.clauses.incons_ok hi β' hβ' }
@@ -1330,7 +1233,8 @@ public theorem cone_wvec_facts {h : FullHdr} {F_cur : List (List Nat)} {vs : Arr
     have h1_32 : (vs.watch_vec[2 * lit.toNat + 1]?.getD 0#32).toNat < 2 ^ 32 := BitVec.isLt _
     rw [BitVec.toNat_add, hw0, hw1, Nat.mod_eq_of_lt (by omega)]
   have hbd_layout := hdw.layout.bounds lit.toNat hlit
-  have hwl := hb.dense.wlen_le; have hws := cone_len_wstk hlen
+  have hwl := hb.dense.wlen_le; have hws : vs.watch_stk.length = h.wcap.toNat :=
+    hlen .watch_stk (by decide)
   dsimp only [watchOff, watchSize] at hbd_layout
   refine ⟨hw0, hw1, hend, by omega, by omega, by rw [hws]; omega, hv0, hv1⟩
 
@@ -1346,121 +1250,5 @@ public theorem cone_cnt_le_nv {tmp : List (BitVec 32)} {cnt nv : Nat}
   have hle := cone_nodup_subset_length (n := nv) hnd_xs fun v hv => by
     obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hv; rw [List.mem_range] at hj; have := hlts j hj; omega
   simpa [xs] using hle
-
-public theorem cone_bin_unit_tmp_prep {h : FullHdr} {F_cur : List (List Nat)} {vs : ArrVals}
-    {nv qi0 pol u : BitVec 32} {litN : Nat}
-    (hlen : ArrLensOk h sweepConeArrs vs) (hnv_mv : nv.toNat ≤ h.max_vars.toNat)
-    (hqi : qi0.toNat < nv.toNat) (hnv_lt31 : nv.toNat < 2 ^ 31) (hpol : pol.toNat < 2)
-    (hu_eq : u.toNat = 2 * qi0.toNat + pol.toNat)
-    (hlit_eq : 2 * (vs.work_stk1[qi0.toNat]?.getD 0#32).toNat + pol.toNat = litN)
-    (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [litN])) :
-    let vs' : ArrVals := { vs with tmp_lits := vs.tmp_lits.set 0 u }
-    ArrLensOk h sweepConeArrs vs' ∧
-    (∀ j < 1, (vs'.tmp_lits[j]?.getD 0#32).toNat < 2 * nv.toNat) ∧
-    (cnfOfClauses F_cur).EntailsClause (cnfClause
-      ((vs'.tmp_lits.take 1).map (fun x => coneLift vs'.work_stk1 x.toNat))) := by
-  intro vs'
-  have htm_len := cone_len_tmp hlen
-  have h0_lt : 0 < vs.tmp_lits.length := by omega
-  refine ⟨cone_arrLens_set_tmp hlen (by simp), fun j hj => ?_, ?_⟩
-  · have hj0 : j = 0 := by omega
-    subst hj0; dsimp only [vs']; rw [List.getElem?_set_self h0_lt, Option.getD_some]; omega
-  · have htk : vs'.tmp_lits.take 1 = [u] := by
-      dsimp only [vs']
-      cases ht : vs.tmp_lits with
-      | nil => simp [ht] at h0_lt
-      | cons _ _ => simp
-    have hlift : coneLift vs.work_stk1 u.toNat = litN := by
-      unfold coneLift; rw [hu_eq, show (2 * qi0.toNat + pol.toNat) / 2 = qi0.toNat by omega,
-        show (2 * qi0.toNat + pol.toNat) % 2 = pol.toNat by omega, hlit_eq]
-    rw [htk]; simpa only [vs', List.map_cons, List.map_nil, hlift] using hent
-
-public theorem cone_bin_push_tmp2_ok {F_cur : List (List Nat)} {h : FullHdr} {mvC : BitVec 32}
-    {vs0 vs_b : ArrVals} {ws0 scr0 : List (BitVec 32)}
-    {cv qi_l savedNv nv_b ot pol curTmk : BitVec 32} {nc_w : Nat}
-    (hb : SweepHdrBounds h) (hsb_b : ConeSavedBase F_cur mvC h vs0 vs_b cv qi_l savedNv ws0 scr0
-      nv_b.toNat nc_w)
-    (_hsav_ge1 : 1 ≤ savedNv.toNat) (hqi_nv : qi_l.toNat < nv_b.toNat)
-    (hcurTmk : curTmk = vs_b.tarjan_mark[cv.toNat]?.getD 0#32 - 1#32)
-    (hcv_tmk0 : vs_b.tarjan_mark[cv.toNat]?.getD 0#32 = BitVec.ofNat 32 (qi_l.toNat + 1))
-    (hpol : pol = 0#32 ∨ pol = 1#32) (_hov_lt : (ot >>> (1 : Nat)).toNat < h.cur_vars.toNat)
-    (hov_idx : vs_b.tarjan_mark[(ot >>> (1 : Nat)).toNat]?.getD 0#32 ≠ 0#32 ∧
-      (vs_b.tarjan_mark[(ot >>> (1 : Nat)).toNat]?.getD 0#32 - 1#32).toNat < nv_b.toNat ∧
-      (vs_b.work_stk1[(vs_b.tarjan_mark[(ot >>> (1 : Nat)).toNat]?.getD 0#32 -
-        1#32).toNat]?.getD 0#32).toNat = (ot >>> (1 : Nat)).toNat)
-    (hpushed_idx : savedNv.toNat < nv_b.toNat →
-      (vs_b.tarjan_mark[(ot >>> (1 : Nat)).toNat]?.getD 0#32 - 1#32).toNat + 1 = nv_b.toNat)
-    (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [2 * cv.toNat + pol.toNat, ot.toNat]))
-    (htm_len : 2 ≤ vs_b.tmp_lits.length) :
-    let ov := ot >>> (1 : Nat)
-    let l0 := (curTmk <<< (1 : Nat)) ||| pol
-    let l1 := ((vs_b.tarjan_mark[ov.toNat]?.getD 0#32 - 1#32) <<< (1 : Nat)) ||| (ot &&& 1#32)
-    let vs_t : ArrVals := { vs_b with tmp_lits := (vs_b.tmp_lits.set 0 l0).set 1 l1 }
-    ConeSavedBase F_cur mvC h vs0 vs_t cv qi_l savedNv ws0 scr0 nv_b.toNat nc_w ∧
-    (savedNv.toNat < nv_b.toNat →
-      ∃ i < 2, (vs_t.tmp_lits[i]?.getD 0#32).toNat / 2 + 1 = nv_b.toNat) ∧
-    (∀ j < 2, (vs_t.tmp_lits[j]?.getD 0#32).toNat < 2 * nv_b.toNat) ∧
-    (cnfOfClauses F_cur).EntailsClause (cnfClause
-      ((vs_t.tmp_lits.take 2).map (fun x => coneLift vs_t.work_stk1 x.toNat))) := by
-  intro ov l0 l1 vs_t
-  have hcurTmk_eq : curTmk = qi_l := by
-    rw [hcurTmk, hcv_tmk0]
-    have := hb.dense.cur_vars_le; have := hb.dense.max_vars_lt; unfold dimacsBound at *; bv_omega
-  have hcv32 : 2 * nv_b.toNat < 2 ^ 32 := by
-    have := hsb_b.hcone.nv_le_cv; have := hb.dense.cur_vars_le
-    have := hb.dense.max_vars_lt; unfold dimacsBound at *; omega
-  have hpol_lt : pol.toNat < 2 := by rcases hpol with rfl | rfl <;> decide
-  have hl0_eq : l0.toNat = 2 * qi_l.toNat + pol.toNat := by
-    dsimp only [l0]; rw [hcurTmk_eq]
-    simpa only [show (1#32 : BitVec 32) = 1 from rfl] using
-      cone_bv32_shl1_or_pol qi_l pol (by omega) hpol_lt
-  have hov_idx_lt : (vs_b.tarjan_mark[ov.toNat]?.getD 0#32 - 1#32).toNat < nv_b.toNat := hov_idx.2.1
-  have hl1_eq : l1.toNat = 2 * (vs_b.tarjan_mark[ov.toNat]?.getD 0#32 - 1#32).toNat +
-      ot.toNat % 2 := by
-    dsimp only [l1]
-    have h1 := hsb_b.hcone.nv_le_cv; have h2 := hb.dense.cur_vars_le
-    have h3 := hb.dense.max_vars_lt; unfold dimacsBound at h3
-    simpa only [show (1#32 : BitVec 32) = 1 from rfl] using
-      cone_bv32_shl1_or_and1 (vs_b.tarjan_mark[ov.toNat]?.getD 0#32 - 1#32) ot (by omega)
-  have hlen_t : ArrLensOk h sweepConeArrs vs_t := cone_arrLens_set_tmp hsb_b.hlen (by simp)
-  have hsb_t : ConeSavedBase F_cur mvC h vs0 vs_t cv qi_l savedNv ws0 scr0 nv_b.toNat nc_w :=
-    ⟨hlen_t, coneRoEq_set_tmp hsb_b.hro _, coneGuOk_set_tmp hsb_b.hgu_sav _,
-     coneInv_set_tmp hsb_b.hcone _, hsb_b.htmk, hsb_b.hwk, hsb_b.hsav_le, hsb_b.hscr, hsb_b.hws⟩
-  have ht0 : vs_t.tmp_lits[0]?.getD 0#32 = l0 := by
-    have h0 : 0 < vs_t.tmp_lits.length := by simp [vs_t]; omega
-    rw [List.getElem?_eq_getElem h0, Option.getD_some]; simp [vs_t]
-  have ht1 : vs_t.tmp_lits[1]?.getD 0#32 = l1 := by
-    have h1 : 1 < vs_t.tmp_lits.length := by simp [vs_t]; omega
-    rw [List.getElem?_eq_getElem h1, Option.getD_some]; simp [vs_t]
-  have htake : vs_t.tmp_lits.take 2 = [l0, l1] := by
-    dsimp only [vs_t]
-    match ht : vs_b.tmp_lits with
-    | a :: b :: rest => simp
-    | [] | [_] => simp [ht] at htm_len
-  have hlift0 : coneLift vs_t.work_stk1 l0.toNat = 2 * cv.toNat + pol.toNat := by
-    change coneLift vs_b.work_stk1 l0.toNat = _
-    unfold coneLift; rw [hl0_eq]
-    have hd : (2 * qi_l.toNat + pol.toNat) / 2 = qi_l.toNat := by omega
-    have hm : (2 * qi_l.toNat + pol.toNat) % 2 = pol.toNat := by omega
-    rw [hd, hm, hsb_b.hwk]
-  have hlift1 : coneLift vs_t.work_stk1 l1.toNat = ot.toNat := by
-    change coneLift vs_b.work_stk1 l1.toNat = _
-    unfold coneLift; rw [hl1_eq]
-    have hdiv : (2 * (vs_b.tarjan_mark[ov.toNat]?.getD 0#32 - 1#32).toNat + ot.toNat % 2) / 2 =
-        (vs_b.tarjan_mark[ov.toNat]?.getD 0#32 - 1#32).toNat := by omega
-    have hmod : (2 * (vs_b.tarjan_mark[ov.toNat]?.getD 0#32 - 1#32).toNat + ot.toNat % 2) % 2 =
-        ot.toNat % 2 := by omega
-    have hov_eq : ov.toNat = ot.toNat / 2 := by
-      dsimp only [ov]; simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-    rw [hdiv, hmod, hov_idx.2.2, hov_eq]; omega
-  refine ⟨hsb_t, fun hlt => ⟨1, by omega, by
-    rw [ht1, hl1_eq, show (2 * (vs_b.tarjan_mark[ov.toNat]?.getD 0#32 - 1#32).toNat +
-      ot.toNat % 2) / 2 = (vs_b.tarjan_mark[ov.toNat]?.getD 0#32 - 1#32).toNat by omega]
-    exact hpushed_idx hlt⟩, fun j hj => ?_, ?_⟩
-  · have hot_mod : ot.toNat % 2 < 2 := Nat.mod_lt _ (by decide)
-    rcases (show j = 0 ∨ j = 1 by omega) with rfl | rfl
-    · rw [ht0, hl0_eq]; omega
-    · rw [ht1, hl1_eq]; omega
-  · rw [htake]; simpa only [List.map_cons, List.map_nil, hlift0, hlift1] using hent
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

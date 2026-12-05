@@ -185,9 +185,10 @@ public theorem expectedArrLen_mul_bytes_le {h : FullHdr} (hb : SearchHdrBounds h
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → h.CfgEq h' → SearchHdrBounds h' →
         ArrLensOk h' preprocessArrs vs' →
-        SearchSparseInv F0 h' vs' →
-        h'.cur_level = 0#64 → h'.fuel.toNat ≤ h.fuel.toNat →
+        h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+        (h'.inconsistent ≠ 0#64 → F0.Unsat) →
+        (r = 1#64 → h'.oom = 0#64 → SearchSparseInv F0 h' vs' ∧ h'.cur_level = 0#64) →
         (SearchPrepMem hp h' ext' vs' ⋆ R) m' →
         Q (r, ()) m'
 
@@ -489,7 +490,7 @@ public theorem extraArrFrame_ok
         ArrLensOk h' preprocessArrs vs' →
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) → h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 20#64 → F0.Unsat) →
-        (r = 1#64 → SearchSparseInv F0 h' vs' ∧ h'.cur_level = 0#64) →
+        (r = 1#64 → SearchSparseInv F0 h' vs' ∧ h'.cur_level.toNat ≤ h.cur_level.toNat) →
         (SearchPrepMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
 
@@ -556,9 +557,10 @@ public theorem extraArrFrame_ok
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → h.CfgEq h' → SearchHdrBounds h' →
         ArrLensOk h' preprocessArrs vs' →
-        SearchSparseInv F0 h' vs' →
-        h'.cur_level = 0#64 → h'.fuel.toNat ≤ h.fuel.toNat →
+        h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+        (h'.inconsistent ≠ 0#64 → F0.Unsat) →
+        (r = 1#64 → h'.oom = 0#64 → SearchSparseInv F0 h' vs' ∧ h'.cur_level = 0#64) →
         (SearchPrepMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
 
@@ -961,8 +963,8 @@ public theorem eliminateSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 �
     (eliminateSpecWith F).Le eliminateSpec := by
   rintro ⟨hp, initial, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hcl0, hm, hQ⟩
   refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, hcl0, sep_cast hm (by ac_rfl),
-    fun r h' ext' vs' m' hm6' hc' hb' hl' hsp' hcl' hfl' hr' h20 hm' => ?_⟩
-  exact hQ r h' ext' vs' m' hm6' hc' hb' hl' hsp' hcl' hfl' hr' h20
+    fun r h' ext' vs' m' hm6' hc' hb' hl' hfl' hr' h20 hinc h1 hm' => ?_⟩
+  exact hQ r h' ext' vs' m' hm6' hc' hb' hl' hfl' hr' h20 hinc h1
     (lift_frame_sep1 (hF hp h h' (.of_cfgEq hc')) hm')
 
 public theorem searchM6ScalarSpecWith_of_spec {extraArgs : List Ty}

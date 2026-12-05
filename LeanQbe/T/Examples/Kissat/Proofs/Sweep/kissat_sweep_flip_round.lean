@@ -12,7 +12,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
-import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.SimHelpers
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.FrameCalc.Std.Join
@@ -71,7 +70,7 @@ private theorem flip_wrap_sub_lt (a b nv : BitVec 32) (ha : a.toNat < nv.toNat)
 
 private theorem flip_tailEq_refl (L : KittenLayout) (ks : KittenState) :
     kittenTailEq L ks ks :=
-  ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
 private theorem flip_tailEq_trans {L : KittenLayout} {ks0 ks1 ks2 : KittenState}
     (h01 : kittenTailEq L ks0 ks1) (h12 : kittenTailEq L ks1 ks2) :
@@ -81,7 +80,8 @@ private theorem flip_tailEq_trans {L : KittenLayout} {ks0 ks1 ks2 : KittenState}
     have b := h12.2.2 v (h01.1 ▸ hv1) (h01.2.1 ▸ hv2)
     exact ⟨b.1.trans a.1, b.2.1.trans a.2.1, b.2.2.1.trans a.2.2.1,
       b.2.2.2.1.trans a.2.2.2.1, b.2.2.2.2.1.trans a.2.2.2.2.1,
-      b.2.2.2.2.2.1.trans a.2.2.2.2.2.1, b.2.2.2.2.2.2.trans a.2.2.2.2.2.2⟩⟩
+      b.2.2.2.2.2.1.trans a.2.2.2.2.2.1, b.2.2.2.2.2.2.1.trans a.2.2.2.2.2.2.1,
+      b.2.2.2.2.2.2.2.1.trans a.2.2.2.2.2.2.2.1, b.2.2.2.2.2.2.2.2.trans a.2.2.2.2.2.2.2.2⟩⟩
 
 /-- FrameCalc WP soundness proof for `kissat_sweep_flip_round`. -/
 public theorem kissat_sweep_flip_round_wp (Γ : Env)
@@ -323,7 +323,7 @@ public theorem kissat_sweep_flip_round_wp (Γ : Env)
                                                             ks1.vals.length := by
                                                         rw [hsh1.vals_len]; grind
                                                       have hvals0_ptr :=
-                                                        k1_ptr_vals (L.kPtr h.scratch_buf) hE
+                                                        swp_ptr_vals (L.kPtr h.scratch_buf) hE
                                                       have h21_0 : (kittenHdrWords ks)[21]'(by
                                                           rw [hkh_len]; omega) = E.mv32 := hE_mv
                                                       rw [array_scratch_eq_kitten hL hscr1_L,

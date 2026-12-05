@@ -43,7 +43,8 @@ public theorem kissat_sweep_solve_wp (Γ : Env)
     (hSolve : Γ.Has "kitten_solve" sweepKittenSolveSpec) :
     ∀ args m Q X, sweepSolveSpec args m Q X →
       Func.wp Γ kissat_sweep_solve_body args m Q X := by
-  rintro ⟨hp, nv, tick_lim, ⟨⟩⟩ m Q X ⟨h, scr, P, R, hcap, hscr_len, hK0, hnv0, hm, hQ⟩
+  rintro ⟨hp, nv, tick_lim, ⟨⟩⟩ m Q X
+    ⟨h, gu, scr, P, R, hcap, hgu_len, hscr_len, hK0, hnv0, hm, hQ⟩
   let L := kittenLayoutOfCap h.scratch_cap.toNat
   have hmaxV_pos : 0 < kittenMaxVars h.scratch_cap.toNat := by
     have := hK0.heff
@@ -56,25 +57,26 @@ public theorem kissat_sweep_solve_wp (Γ : Env)
     fsteps_nogrp
     ftactic =>
       c0_hcall hRand
-      refine ⟨h, scr, P, R, hcap, hscr_len, hK0, hnv0, hm, ?_⟩
-      intro scr1 m1; dsimp only
-      intro hscr1 hpre1 hK1 hnv1 htl1 hna1 hass1 hnq1 hm1
+      refine ⟨h, gu, scr, P, R, hcap, hgu_len, hscr_len, hK0, hnv0, hm, ?_⟩
+      intro gu1 scr1 m1; dsimp only
+      intro hgu1 hscr1 hgu_other hpre1 hK1 hnv1 htl1 hna1 hass1 hnq1 hm1
       sym =>
         fsteps_nogrp
         ftactic =>
           c0_hcall hSolve
-          refine ⟨P, h, scr1, R, ⟨hmin_scr, hcap, hscr1, hK1⟩, hm1, ?_⟩
+          refine ⟨P, h, scr1, array (t := i32) h.glue_used gu1 ⋆ R,
+            ⟨hmin_scr, hcap, hscr1, hK1⟩, sep_cast hm1 (by ac_rfl), ?_⟩
           intro r fuel2 scr2 m2 hpost hm2
           sym =>
             fsteps_nogrp
             ftactic =>
-              exact hQ r fuel2 scr2 m2 hpost.scr_len hpost.fuel_le
+              exact hQ r fuel2 gu1 scr2 m2 hgu1 hpost.scr_len hpost.fuel_le hgu_other
                 (fun i hi => (hpost.prefix_eq i hi).trans (hpre1 i hi))
                 hpost.inv hpost.sync (hpost.nv_eq.trans hnv1)
                 (kittenTailEq_trans htl1 hpost.tail_eq)
                 (hpost.nassump_eq.trans hna1)
                 (hpost.assump_eq.trans hass1)
                 (hpost.neq_eq.trans hnq1)
-                hpost.res_dom hpost.unsat_ok hm2
+                hpost.res_dom hpost.unsat_ok (sep_cast hm2 (by ac_rfl))
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

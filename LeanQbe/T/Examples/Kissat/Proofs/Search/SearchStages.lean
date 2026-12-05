@@ -126,18 +126,24 @@ public abbrev searchElimExpr (h ls : Val i64) (J_pr0 : Cont []) :
                                         .let_ (Op.mk (.cmp .ugt i64 .bool rfl)
                                           (Arg.var p36.fst, Arg.imm 0, ())) fun p37 =>
                                           .jnz (Arg.var p37.fst)
-                                            (decFuelExpr h
-                                              (.call (as := [i64, .bool, .bool]) (bs := [i64])
-                                                "kissat_simplify"
-                                                (Arg.var h, Arg.imm false, Arg.imm true, ())
-                                                fun p =>
-                                                .let_ (Op.mk (.cmp .eq i64 .bool rfl)
-                                                  (Arg.var p.fst, Arg.imm 20, ())) fun p41 =>
-                                                  .jnz (Arg.var p41.fst) (.ret (Arg.imm 20, ()))
-                                                    (.let_ (Op.mk (.cmp .ne i64 .bool rfl)
-                                                      (Arg.var p.fst, Arg.imm 1, ())) fun p =>
-                                                      .jnz (Arg.var p.fst) (.ret (Arg.imm 0, ()))
-                                                        (.jump Js.fst ()))))
+                                            (.call (as := [i64]) (bs := [.bool])
+                                              "kissat_has_elim_candidates" (Arg.var h, ())
+                                              fun p38 =>
+                                              .jnz (Arg.var p38.fst)
+                                                (decFuelExpr h
+                                                  (.call (as := [i64, .bool, .bool]) (bs := [i64])
+                                                    "kissat_simplify"
+                                                    (Arg.var h, Arg.imm false, Arg.imm true, ())
+                                                    fun p =>
+                                                    .let_ (Op.mk (.cmp .eq i64 .bool rfl)
+                                                      (Arg.var p.fst, Arg.imm 20, ())) fun p41 =>
+                                                      .jnz (Arg.var p41.fst) (.ret (Arg.imm 20, ()))
+                                                        (.let_ (Op.mk (.cmp .ne i64 .bool rfl)
+                                                          (Arg.var p.fst, Arg.imm 1, ())) fun p =>
+                                                          .jnz (Arg.var p.fst)
+                                                            (.ret (Arg.imm 0, ()))
+                                                            (.jump Js.fst ()))))
+                                                (.jump Js6.fst ()))
                                             (.jump Js6.fst ()))
                               (.jump Js6.fst ()))
                   (.jump Js6.fst ())))
@@ -314,18 +320,18 @@ public abbrev searchPostPropExpr (h nr rc ls : Val i64)
                               (.jump Js1.fst ()))
                   (.jump Js1.fst ())))
 
-/-- Lifts `Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h searchArrs vs ⋆ F hp h ⋆ R`
-across `h.CfgEq h'` into `SearchMem hp h' ext vs ⋆ F hp h' ⋆ R`. -/
+/-- Lifts `Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h searchArrs vs ⋆ swpSchedRegion h ⋆
+F hp h ⋆ R` across `h.CfgEq h'` into `SearchMem hp h' ext vs ⋆ F hp h' ⋆ R`. -/
 public theorem searchFrame_set_hdr
     {F : BitVec 64 → FullHdr → Mem 64 → Prop} (hF : CompactCfgFrame F)
     {hp : BitVec 64} (h h' : FullHdr) {ext : List (BitVec 64)} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64} (hc : h.CfgEq h')
-    (hm : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h searchArrs vs ⋆ F hp h ⋆ R)
-      m) :
+    (hm : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h searchArrs vs ⋆ swpSchedRegion h ⋆
+      F hp h ⋆ R) m) :
     (SearchMem hp h' ext vs ⋆ F hp h' ⋆ R) m := by
   have hm1 : (SearchMem hp h' ext vs ⋆ (F hp h ⋆ R)) m := by
     unfold SearchMem
-    rw [← ArrSet.congr_hdr hc]
+    rw [← ArrSet.congr_hdr hc, swpSchedRegion_cfgEq hc]
     exact sep_cast hm (by ac_rfl)
   exact sep_cast (sep_mono_r (P := SearchMem hp h' ext vs) (Q := F hp h ⋆ R)
     (Q' := F hp h' ⋆ R) (fun _ hx => sep_mono (fun _ hy => hF hp h h' (.of_cfgEq hc) _ hy) hx)
@@ -392,6 +398,7 @@ private theorem search_elim_wp {Γ : Env}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop} (hF : CompactCfgFrame F)
     (hDec : Γ.Has "kissat_decide" (decideSpecWith F))
     (hSimp : Γ.Has "kissat_simplify" (searchSimplifySpecWith F))
+    (hHasElim : Γ.Has "kissat_has_elim_candidates" (searchHasElimCandsSpecWith F))
     {hp : BitVec 64} {F0 : CNF Nat} {h0 hs h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost} {ls : BitVec 64}
     {J_pr0 : Cont []}
@@ -410,52 +417,61 @@ private theorem search_elim_wp {Γ : Env}
       fsteps_nogrp
       ftactic => exact hBack h' ext' vs' m' hinv
   · intro Jel hJel
-    refine wp_join0 (fun m' => m' = m) ?_ ?_
-    · intro _ m' hm_eq
-      subst hm_eq
-      exact search_decide_wp hDec hcs hm6 hcomp hb hl hsp hfl_le hte_le hm
+    refine wp_join0 (fun m' => (SearchMem hp h ext vs ⋆ F hp h ⋆ R) m') ?_ ?_
+    · intro _ m' hm'
+      exact search_decide_wp hDec hcs hm6 hcomp hb hl hsp hfl_le hte_le hm'
         (fun h' ext' vs' m'' hinv => hJel m'' ⟨h', ext', vs', hinv⟩) hk
     · intro _ _
+      have hm_pre := hm
       unfold SearchMem at hm
       sym =>
         fsteps_nogrp
         · ftactic =>
-            let h1 := h.set_fuel (h.fuel - 1#64)
-            have hv1 : searchView h1 = searchView h := rfl
-            have hb1 := searchHdrBounds_of_view hv1 hb
-            have hl1 := arrLensOk_of_cfgEq rfl hl
-            have hsp1 := searchSparseInv_of_view hv1 hsp
-            have hfl1 := bv64_sub1_toNat_lt hfl0
-            have hcc1 : CompactCfgCompat h h1 := .of_cfgEq rfl
-            c0_hcall hSimp
-            refine ⟨F0, h1, ext, vs, R, hm6, hb1, hl1, hsp1,
-              searchFrame_set_hdr hF h h1 rfl (by framecalc),
-              fun _ h' ext' vs' m' hm6' hc' hb' hl' _ hfl' h20 h1' hm' => ?_⟩
+            c0_hcall hHasElim
+            refine ⟨h, ext, vs, R, hb, hl, hm_pre, fun b m_c hm_c => ?_⟩
+            have hm_c0 := hm_c
+            unfold SearchMem at hm_c
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  exact hk 20#64 h' ext' vs' m' hm6' (hcomp.trans (hcc1.trans hc')) hb' hl'
-                    (.inr (.inr rfl)) (fun _ => h20 (by assumption))
-                    (fun h => absurd h (by decide)) hm'
-              · ftactic =>
-                  exact hk 0#64 h' ext' vs' m' hm6' (hcomp.trans (hcc1.trans hc')) hb' hl'
-                    (.inl rfl) (fun h => absurd h (by decide))
-                    (fun h => absurd h (by decide)) hm'
-              · ftactic =>
-                  have ⟨hsp', _⟩ := h1' (by assumption)
-                  have hcomp' := hcomp.trans (hcc1.trans hc')
-                  have hlt := searchMeasure_lt_of_fuel_rel
-                    (hcomp'.max_vars_eq.trans hcs.max_vars_eq.symm) hb'
-                    (Nat.lt_of_le_of_lt hfl' (Nat.lt_of_lt_of_le hfl1 hfl_le))
-                  exact ⟨h', ext', vs', hm6', hcomp', hb', hl', hsp', hlt, hm'⟩
-        · ftactic => rfl
-        · ftactic => rfl
-        · ftactic => rfl
+                  let h1 := h.set_fuel (h.fuel - 1#64)
+                  have hv1 : searchView h1 = searchView h := rfl
+                  have hb1 := searchHdrBounds_of_view hv1 hb
+                  have hl1 := arrLensOk_of_cfgEq rfl hl
+                  have hsp1 := searchSparseInv_of_view hv1 hsp
+                  have hfl1 := bv64_sub1_toNat_lt hfl0
+                  have hcc1 : CompactCfgCompat h h1 := .of_cfgEq rfl
+                  c0_hcall hSimp
+                  refine ⟨F0, h1, ext, vs, R, hm6, hb1, hl1, hsp1,
+                    searchFrame_set_hdr hF h h1 rfl (by framecalc),
+                    fun _ h' ext' vs' m' hm6' hc' hb' hl' _ hfl' h20 h1' hm' => ?_⟩
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic =>
+                        exact hk 20#64 h' ext' vs' m' hm6' (hcomp.trans (hcc1.trans hc')) hb' hl'
+                          (.inr (.inr rfl)) (fun _ => h20 (by assumption))
+                          (fun h => absurd h (by decide)) hm'
+                    · ftactic =>
+                        exact hk 0#64 h' ext' vs' m' hm6' (hcomp.trans (hcc1.trans hc')) hb' hl'
+                          (.inl rfl) (fun h => absurd h (by decide))
+                          (fun h => absurd h (by decide)) hm'
+                    · ftactic =>
+                        have ⟨hsp', _⟩ := h1' (by assumption)
+                        have hcomp' := hcomp.trans (hcc1.trans hc')
+                        have hlt := searchMeasure_lt_of_fuel_rel
+                          (hcomp'.max_vars_eq.trans hcs.max_vars_eq.symm) hb'
+                          (Nat.lt_of_le_of_lt hfl' (Nat.lt_of_lt_of_le hfl1 hfl_le))
+                        exact ⟨h', ext', vs', hm6', hcomp', hb', hl', hsp', hlt, hm'⟩
+              · ftactic => exact hm_c0
+        · ftactic => exact hm_pre
+        · ftactic => exact hm_pre
+        · ftactic => exact hm_pre
 
 private theorem search_probe_wp {Γ : Env}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop} (hF : CompactCfgFrame F)
     (hDec : Γ.Has "kissat_decide" (decideSpecWith F))
     (hSimp : Γ.Has "kissat_simplify" (searchSimplifySpecWith F))
+    (hHasElim : Γ.Has "kissat_has_elim_candidates" (searchHasElimCandsSpecWith F))
     {hp : BitVec 64} {F0 : CNF Nat} {h0 hs h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost} {ls : BitVec 64}
     {J_rp0 : Cont []}
@@ -477,7 +493,7 @@ private theorem search_probe_wp {Γ : Env}
     refine wp_join0 (fun m' => m' = m) ?_ ?_
     · intro _ m' hm_eq
       subst hm_eq
-      exact search_elim_wp hF hDec hSimp hcs hm6 hcomp hb hl hsp hfl0 hfl_le hte_le hm
+      exact search_elim_wp hF hDec hSimp hHasElim hcs hm6 hcomp hb hl hsp hfl0 hfl_le hte_le hm
         (fun h' ext' vs' m'' hinv => hJrp m'' ⟨h', ext', vs', hinv⟩) hk
     · intro _ _
       unfold SearchMem at hm
@@ -519,6 +535,7 @@ private theorem search_rephase_wp {Γ : Env}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop} (hF : CompactCfgFrame F)
     (hDec : Γ.Has "kissat_decide" (decideSpecWith F))
     (hSimp : Γ.Has "kissat_simplify" (searchSimplifySpecWith F))
+    (hHasElim : Γ.Has "kissat_has_elim_candidates" (searchHasElimCandsSpecWith F))
     (hRephase : Γ.Has "kissat_rephase" (rephaseSpecWith F))
     {hp : BitVec 64} {F0 : CNF Nat} {h0 hs h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]} {X : XPost}
@@ -542,7 +559,7 @@ private theorem search_rephase_wp {Γ : Env}
     refine wp_join0 (fun m' => m' = m) ?_ ?_
     · intro _ m' hm_eq
       subst hm_eq
-      exact search_probe_wp hF hDec hSimp hcs hm6 hcomp hb hl hsp hfl0 hfl_le hte_le hm
+      exact search_probe_wp hF hDec hSimp hHasElim hcs hm6 hcomp hb hl hsp hfl0 hfl_le hte_le hm
         (fun h' ext' vs' m'' hinv => hJrp m'' ⟨h', ext', vs', hinv⟩) hk
     · intro _ _
       unfold SearchMem at hm
@@ -575,6 +592,7 @@ private theorem search_reorder_wp {Γ : Env}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop} (hF : CompactCfgFrame F)
     (hDec : Γ.Has "kissat_decide" (decideSpecWith F))
     (hSimp : Γ.Has "kissat_simplify" (searchSimplifySpecWith F))
+    (hHasElim : Γ.Has "kissat_has_elim_candidates" (searchHasElimCandsSpecWith F))
     (hRephase : Γ.Has "kissat_rephase" (rephaseSpecWith F))
     (hReorder : Γ.Has "kissat_reorder" (reorderSpecWith F))
     {hp : BitVec 64} {F0 : CNF Nat} {h0 hs h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
@@ -600,7 +618,8 @@ private theorem search_reorder_wp {Γ : Env}
     refine wp_join0 (fun m' => m' = m) ?_ ?_
     · intro _ m' hm_eq
       subst hm_eq
-      exact search_rephase_wp hF hDec hSimp hRephase hcs hm6 hcomp hb hl hsp hfl0 hfl_le hte_le hm
+      exact search_rephase_wp hF hDec hSimp hHasElim hRephase hcs hm6 hcomp hb hl hsp hfl0 hfl_le
+        hte_le hm
         (fun nr' rc' h' ext' vs' m'' hinv => hJro (nr', rc') m'' ⟨h', ext', vs', hinv⟩) hk
     · intro _ _
       unfold SearchMem at hm
@@ -634,6 +653,7 @@ private theorem search_restart_wp {Γ : Env}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop} (hF : CompactCfgFrame F)
     (hDec : Γ.Has "kissat_decide" (decideSpecWith F))
     (hSimp : Γ.Has "kissat_simplify" (searchSimplifySpecWith F))
+    (hHasElim : Γ.Has "kissat_has_elim_candidates" (searchHasElimCandsSpecWith F))
     (hRephase : Γ.Has "kissat_rephase" (rephaseSpecWith F))
     (hReorder : Γ.Has "kissat_reorder" (reorderSpecWith F))
     (hRestarting : Γ.Has "kissat_restarting" (searchRestartingSpecWith F))
@@ -694,14 +714,15 @@ private theorem search_restart_wp {Γ : Env}
             ftactic =>
               exact hJrst (nr, rc) m' ⟨h', ext', vs', hm6', hcomp', hb', hl', hsp', hlt, hm'⟩
       · ftactic =>
-          exact search_reorder_wp hF hDec hSimp hRephase hReorder hcs hm61 hcomp1 hb1 hl1 hsp1
-            hfl1_nz hfl1_le hte1_le hm1
+          exact search_reorder_wp hF hDec hSimp hHasElim hRephase hReorder hcs hm61 hcomp1 hb1 hl1
+            hsp1 hfl1_nz hfl1_le hte1_le hm1
             (fun nr' rc' h' ext' vs' m'' hinv => hJrst (nr', rc') m'' ⟨h', ext', vs', hinv⟩) hk
 
 private theorem search_mode_wp {Γ : Env}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop} (hF : CompactCfgFrame F)
     (hDec : Γ.Has "kissat_decide" (decideSpecWith F))
     (hSimp : Γ.Has "kissat_simplify" (searchSimplifySpecWith F))
+    (hHasElim : Γ.Has "kissat_has_elim_candidates" (searchHasElimCandsSpecWith F))
     (hRephase : Γ.Has "kissat_rephase" (rephaseSpecWith F))
     (hReorder : Γ.Has "kissat_reorder" (reorderSpecWith F))
     (hRestarting : Γ.Has "kissat_restarting" (searchRestartingSpecWith F))
@@ -758,7 +779,7 @@ private theorem search_mode_wp {Γ : Env}
                 ftactic =>
                   exact hJnr (nr, rc) m' ⟨h', ext', vs', hm6', hcomp', hb', hl', hsp', hlt, hm'⟩
         · ftactic =>
-            exact search_restart_wp hF hDec hSimp hRephase hReorder hRestarting hRestart
+            exact search_restart_wp hF hDec hSimp hHasElim hRephase hReorder hRestarting hRestart
               hcs hm6 hcomp hb hl hsp hfl0 hfl_le hte_le hm_pre
               (fun nr' rc' h' ext' vs' m'' hinv => hJnr (nr', rc') m'' ⟨h', ext', vs', hinv⟩) hk
     · intro _ _
@@ -773,6 +794,7 @@ public theorem search_post_prop_wp {Γ : Env}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop} (hF : CompactCfgFrame F)
     (hDec : Γ.Has "kissat_decide" (decideSpecWith F))
     (hSimp : Γ.Has "kissat_simplify" (searchSimplifySpecWith F))
+    (hHasElim : Γ.Has "kissat_has_elim_candidates" (searchHasElimCandsSpecWith F))
     (hRephase : Γ.Has "kissat_rephase" (rephaseSpecWith F))
     (hReorder : Γ.Has "kissat_reorder" (reorderSpecWith F))
     (hRestarting : Γ.Has "kissat_restarting" (searchRestartingSpecWith F))
@@ -805,7 +827,7 @@ public theorem search_post_prop_wp {Γ : Env}
     refine wp_join0 (fun m' => m' = m) ?_ ?_
     · intro _ m' hm_eq
       subst hm_eq
-      exact search_mode_wp hF hDec hSimp hRephase hReorder hRestarting hRestart hSwitch
+      exact search_mode_wp hF hDec hSimp hHasElim hRephase hReorder hRestarting hRestart hSwitch
         hcs hm6 hcomp hb hl hsp hfl0 hfl_le hte_le hm
         (fun nr' rc' ls' h' ext' vs' m'' hinv => hJout (nr', rc', ls') m'' ⟨h', ext', vs', hinv⟩) hk
     · intro _ _

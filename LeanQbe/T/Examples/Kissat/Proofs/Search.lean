@@ -11,6 +11,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Extend
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reduce
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
+public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidates
 public import LeanQbe.T.Examples.Kissat.Spec.Search
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -41,12 +43,14 @@ open LeanQbe.T.Examples.Kissat.Spec.Extend
 open LeanQbe.T.Examples.Kissat.Spec.Dimacs
 open LeanQbe.T.Examples.Kissat.Spec.Search
 
-/-- Small-footprint upstream specification table covering all `23` external callees of
+/-- Small-footprint upstream specification table covering all `24` external callees of
 `Src.Search`. -/
 @[expose] public def deps : List SpecEntry :=
   Spec.Lucky.specs ++ Spec.Compact.specs ++ Spec.Extend.specs ++ Spec.Dimacs.specs ++
     [ ⟨"kissat_analyze", [i64], [i64], Spec.Analyze.analyzeSpec, true⟩
     , ⟨"kissat_reduce", [i64, .bool], [i64], Spec.Reduce.reduceSpec, true⟩
+    , ⟨"kissat_flush_trail", [i64], [i64], Spec.PropSearch.flushTrailSpec, true⟩
+    , ⟨"kissat_has_elim_candidates", [i64], [.bool], Spec.Eliminate.hasElimCandidatesSpec, true⟩
     , ⟨"kissat_search_propagate", [i64], [i64], searchPropagateSpec, true⟩
     , ⟨"kissat_sparse_collect", [i64], [i64], sparseCollectSpec, true⟩
     , ⟨"kissat_scale_delta_probe", [i64, i64], [i64], scaleDeltaProbeSpec, true⟩
@@ -100,12 +104,13 @@ public theorem deps_nodup :
 
 private structure SearchCallees (Γ : Env) : Prop where
   hLucky : Γ.Has "kissat_lucky" luckySpec
-  hCompacting : Γ.Has "kissat_compacting" compactNeededSpec
   hCompact : Γ.Has "kissat_compact" compactSpec
   hExtend : Γ.Has "kissat_extend" extendSpec
   hCheck : Γ.Has "kissat_check_model" kissatCheckModelSpec
   hAnalyze : Γ.Has "kissat_analyze" Spec.Analyze.analyzeSpec
   hReduce : Γ.Has "kissat_reduce" Spec.Reduce.reduceSpec
+  hFlush : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec
+  hHasElim : Γ.Has "kissat_has_elim_candidates" Spec.Eliminate.hasElimCandidatesSpec
   hProp : Γ.Has "kissat_search_propagate" searchPropagateSpec
   hSparse : Γ.Has "kissat_sparse_collect" sparseCollectSpec
   hScale : Γ.Has "kissat_scale_delta_probe" scaleDeltaProbeSpec
@@ -126,8 +131,6 @@ private structure SearchCallees (Γ : Env) : Prop where
 private theorem searchCallees {Γ : Env} (hDeps : Γ.Sat deps) : SearchCallees Γ where
   hLucky := has_kissat_lucky fun _ he =>
     hDeps _ (by simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inl he))))
-  hCompacting := has_kissat_compacting fun _ he =>
-    hDeps _ (by simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inr he))))
   hCompact := has_kissat_compact fun _ he =>
     hDeps _ (by simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inr he))))
   hExtend := has_kissat_extend fun _ he =>
@@ -138,6 +141,13 @@ private theorem searchCallees {Γ : Env} (hDeps : Γ.Sat deps) : SearchCallees �
     (by simp [deps]) Spec.Analyze.analyzeSpec_xfree
   hReduce := hDeps.has (e := ⟨"kissat_reduce", [i64, .bool], [i64], Spec.Reduce.reduceSpec, true⟩)
     (by simp [deps]) Spec.Reduce.reduceSpec_xfree
+  hFlush := hDeps.has
+    (e := ⟨"kissat_flush_trail", [i64], [i64], Spec.PropSearch.flushTrailSpec, true⟩)
+    (by simp [deps]) Spec.PropSearch.flushTrailSpec_xfree
+  hHasElim := hDeps.has
+    (e := ⟨"kissat_has_elim_candidates", [i64], [.bool], Spec.Eliminate.hasElimCandidatesSpec,
+      true⟩)
+    (by simp [deps]) Spec.Eliminate.hasElimCandidatesSpec_xfree
   hProp := hDeps.has (e := ⟨"kissat_search_propagate", [i64], [i64], searchPropagateSpec, true⟩)
     (by simp [deps]) (by unfold searchPropagateSpec; xfree)
   hSparse := hDeps.has (e := ⟨"kissat_sparse_collect", [i64], [i64], sparseCollectSpec, true⟩)
@@ -177,7 +187,7 @@ private theorem searchCallees {Γ : Env} (hDeps : Γ.Sat deps) : SearchCallees �
     (e := ⟨"kissat_parse_dimacs_body", [i64, i64], [i64], parseDimacsBodySpec, true⟩)
     (by simp [deps]) (by unfold parseDimacsBodySpec; xfree)
 
-/-- Top-level segmented soundness certificate for `Src.Search` (`5` functions, `23` deps). -/
+/-- Top-level segmented soundness certificate for `Src.Search` (`5` functions, `24` deps). -/
 public theorem cert : SegCert deps Src.Search.fns Spec.Search.specs := by
   intro Γ hDeps hOwn
   let c := searchCallees hDeps
@@ -188,16 +198,17 @@ public theorem cert : SegCert deps Src.Search.fns Spec.Search.specs := by
   simp only [Src.Search.fns, Spec.Search.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_preprocess_wp Γ c.hLucky c.hProp c.hSparse c.hCompact
-      c.hScale c.hProbe c.hCompacting⟩
+      c.hScale c.hProbe⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_simplify_wp Γ c.hBack c.hProbe c.hElim c.hCompacting c.hCompact⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_search_wp Γ c.hLucky c.hClassify c.hSetWm c.hProp c.hAnalyze
-      c.hReduce c.hSwitch c.hRestarting c.hRestart c.hReorder c.hRephase hSimp c.hDec⟩
+      kissat_simplify_wp Γ c.hBack c.hProbe c.hHasElim c.hElim⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_search_wp Γ c.hFlush c.hLucky c.hClassify c.hSetWm c.hProp
+      c.hAnalyze c.hReduce c.hSwitch c.hRestarting c.hRestart c.hReorder c.hRephase c.hHasElim
+      hSimp c.hDec⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_solve_bytes_seeded_wp Γ c.hInit c.hParseBody hPrep hSearch c.hExtend c.hCheck⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_solve_bytes_wp Γ hSeeded⟩
 
-/-- Dual SAT+UNSAT top-level segmented certificate for `Src.Search` (`5` functions, `23` deps). -/
+/-- Dual SAT+UNSAT top-level segmented certificate for `Src.Search` (`5` functions, `24` deps). -/
 public theorem dualCert : SegCert deps Src.Search.fns Spec.Search.dualSpecs := by
   intro Γ hDeps hOwn
   let c := searchCallees hDeps
@@ -208,11 +219,12 @@ public theorem dualCert : SegCert deps Src.Search.fns Spec.Search.dualSpecs := b
   simp only [Src.Search.fns, Spec.Search.dualSpecs]
   refine ⟨?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_preprocess_wp Γ c.hLucky c.hProp c.hSparse c.hCompact
-      c.hScale c.hProbe c.hCompacting⟩
+      c.hScale c.hProbe⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_simplify_wp Γ c.hBack c.hProbe c.hElim c.hCompacting c.hCompact⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_search_wp Γ c.hLucky c.hClassify c.hSetWm c.hProp c.hAnalyze
-      c.hReduce c.hSwitch c.hRestarting c.hRestart c.hReorder c.hRephase hSimp c.hDec⟩
+      kissat_simplify_wp Γ c.hBack c.hProbe c.hHasElim c.hElim⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_search_wp Γ c.hFlush c.hLucky c.hClassify c.hSetWm c.hProp
+      c.hAnalyze c.hReduce c.hSwitch c.hRestarting c.hRestart c.hReorder c.hRephase c.hHasElim
+      hSimp c.hDec⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_solve_bytes_seeded_dual_wp Γ c.hInit c.hParseBody hPrep hSearch c.hExtend c.hCheck⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_solve_bytes_dual_wp Γ hSeededDual⟩

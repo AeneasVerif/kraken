@@ -24,16 +24,18 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 `kissat_sweep_schedule_outer(h, v)`: prepends `v` at the head (`SWP_GU_FIRST`) of the
 doubly-linked sweep schedule in `tarjan_reach`, preserving `SweepSchedOk`. -/
 @[expose] def sweepScheduleOuterSpec : Spec [i64, i32] [] :=
-  fun (hp, _v, ()) m Q _ =>
-    ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
+  fun (hp, v, ()) m Q _ =>
+    ∃ (h : FullHdr) (vs : ArrVals) (nodes : List Nat) (R : Mem 64 → Prop),
       SweepHdrBounds h ∧ ArrLensOk h sweepScheduleArrs vs ∧
-      SweepSchedOk h.cur_vars.toNat vs.glue_used vs.tarjan_reach ∧
+      SweepSchedList h.cur_vars.toNat vs.glue_used vs.tarjan_reach nodes ∧
+      (v.toNat < h.cur_vars.toNat → v.toNat ∉ nodes) ∧
       (Eq (h.At hp) ⋆ ArrSet h sweepScheduleArrs vs ⋆ R) m ∧
       ∀ (trc' gu' : List (BitVec 32)) (m' : Mem 64),
         let vs' := (vs.set .tarjan_reach trc').set .glue_used gu'
         trc'.length = 2 * h.max_vars.toNat → gu'.length = 64 →
         (∀ i < 64, i ≠ swpGuFirst → i ≠ swpGuLast → gu'[i]? = vs.glue_used[i]?) →
-        SweepSchedOk h.cur_vars.toNat gu' trc' →
+        SweepSchedList h.cur_vars.toNat gu' trc'
+          (if v.toNat < h.cur_vars.toNat then v.toNat :: nodes else nodes) →
         (Eq (h.At hp) ⋆ ArrSet h sweepScheduleArrs vs' ⋆ R) m' →
         Q () m'
 

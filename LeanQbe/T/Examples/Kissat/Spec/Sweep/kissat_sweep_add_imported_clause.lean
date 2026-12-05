@@ -33,21 +33,31 @@ indices (`k_imp`, `k_ext`, `glue_used[35]`) and adds the clause via `kitten_add_
       (nv_cone : Nat) (xs : List (BitVec 32)) (R : Mem 64 → Prop),
       let L := kittenLayoutOfCap h.scratch_cap.toNat
       let ks := kittenStateOfScratch L vs.scratch_buf
+      let n_imp := (vs.glue_used[swpGuImported]?.getD 0#32).toNat
       SweepKittenHdr h hp ∧ ArrLensOk h sweepAddImportedArrs vs ∧
       nv_cone ≤ L.maxV ∧ nv_cone ≤ h.cur_vars.toNat ∧
       (∀ i < nv_cone, (vs.work_stk1[i]?.getD 0#32).toNat < h.cur_vars.toNat) ∧
-      (vs.glue_used[swpGuImported]?.getD 0#32).toNat ≤ L.maxV ∧
+      (∀ i < nv_cone, ∀ j < nv_cone, i ≠ j → vs.work_stk1[i]? ≠ vs.work_stk1[j]?) ∧
+      n_imp = (List.range nv_cone).countP
+        (fun i => vs.scratch_buf[1280 + i]?.getD 0xFFFFFFFF#32 != 0xFFFFFFFF#32) ∧
+      (∀ ki < n_imp, ∃ i < nv_cone,
+        vs.scratch_buf[1280 + i]?.getD 0xFFFFFFFF#32 = BitVec.ofNat 32 ki) ∧
       ks.nv = L.mv32 ∧
       (∀ i < nv_cone,
         let ki := vs.scratch_buf[1280 + i]?.getD 0xFFFFFFFF#32
         ki = 0xFFFFFFFF#32 ∨
-          (ki.toNat < (vs.glue_used[swpGuImported]?.getD 0#32).toNat ∧
+          (ki.toNat < n_imp ∧
            vs.scratch_buf[1280 + L.maxV + ki.toNat]? = vs.work_stk1[i]?)) ∧
-      (∀ ki < (vs.glue_used[swpGuImported]?.getD 0#32).toNat,
+      (∀ ki < n_imp,
         (vs.scratch_buf[1280 + L.maxV + ki]?.getD 0#32).toNat < h.cur_vars.toNat) ∧
-      KittenInv L (ConeModelSet F_cur (sweepKExt L vs.scratch_buf) L.maxV) ks ∧
-      KittenTrailSynced ks ∧ ks.lvl = 0#32 ∧
+      (∀ a < n_imp, ∀ b < n_imp, a ≠ b →
+        vs.scratch_buf[1280 + L.maxV + a]? ≠ vs.scratch_buf[1280 + L.maxV + b]?) ∧
+      KittenInv L (ConeModelSet F_cur (sweepKExt L vs.scratch_buf) n_imp) ks ∧
+      KittenTrailSynced ks ∧ ks.lvl = 0#32 ∧ ks.nassump = 0#32 ∧
+      KittenLitsBounded n_imp ks ∧ (∀ l ∈ kittenTrailLits ks, l < 2 * n_imp) ∧
       KittenHwmClean L (vs.glue_used[swpGuHwm]?.getD 0#32) ks ∧
+      (vs.glue_used[swpGuHwm]? = some 0xFFFFFFFF#32 ∨
+        n_imp ≤ (vs.glue_used[swpGuHwm]?.getD 0#32).toNat) ∧
       sz.toNat ≤ xs.length ∧ xs.length < 2 ^ 61 ∧ sz.toNat < 2 ^ 28 ∧
       (∀ i < sz.toNat, (xs[i]?.getD 0#32).toNat < 2 * nv_cone) ∧
       (cnfOfClauses F_cur).EntailsClause (cnfClause ((xs.take sz.toNat).map fun l =>
@@ -56,21 +66,30 @@ indices (`k_imp`, `k_ext`, `glue_used[35]`) and adds the clause via `kitten_add_
       ∀ (ok : Bool) (gu' scr' xs' : List (BitVec 32)) (m' : Mem 64),
         let vs' := (vs.set .glue_used gu').set .scratch_buf scr'
         let ks' := kittenStateOfScratch L scr'
+        let n_imp' := (gu'[swpGuImported]?.getD 0#32).toNat
         gu'.length = 64 → scr'.length = h.scratch_cap.toNat → xs'.length = xs.length →
         (∀ i < 64, i ≠ 5 → i ≠ swpGuHwm → i ≠ swpGuImported →
           gu'[i]? = vs.glue_used[i]?) →
-        (vs'.glue_used[swpGuImported]?.getD 0#32).toNat ≤ L.maxV →
+        n_imp' = (List.range nv_cone).countP
+          (fun i => scr'[1280 + i]?.getD 0xFFFFFFFF#32 != 0xFFFFFFFF#32) →
+        (∀ ki < n_imp', ∃ i < nv_cone,
+          scr'[1280 + i]?.getD 0xFFFFFFFF#32 = BitVec.ofNat 32 ki) →
         ks'.nv = L.mv32 →
         (∀ i < nv_cone,
           let ki := scr'[1280 + i]?.getD 0xFFFFFFFF#32
           ki = 0xFFFFFFFF#32 ∨
-            (ki.toNat < (gu'[swpGuImported]?.getD 0#32).toNat ∧
+            (ki.toNat < n_imp' ∧
              scr'[1280 + L.maxV + ki.toNat]? = vs.work_stk1[i]?)) →
-        (∀ ki < (gu'[swpGuImported]?.getD 0#32).toNat,
+        (∀ ki < n_imp',
           (scr'[1280 + L.maxV + ki]?.getD 0#32).toNat < h.cur_vars.toNat) →
-        KittenInv L (ConeModelSet F_cur (sweepKExt L scr') L.maxV) ks' ∧
-        KittenTrailSynced ks' ∧ ks'.lvl = 0#32 ∧
-        KittenHwmClean L (gu'[swpGuHwm]?.getD 0#32) ks' →
+        (∀ a < n_imp', ∀ b < n_imp', a ≠ b →
+          scr'[1280 + L.maxV + a]? ≠ scr'[1280 + L.maxV + b]?) →
+        KittenInv L (ConeModelSet F_cur (sweepKExt L scr') n_imp') ks' ∧
+        KittenTrailSynced ks' ∧ ks'.lvl = 0#32 ∧ ks'.nassump = 0#32 ∧
+        KittenLitsBounded n_imp' ks' ∧ (∀ l ∈ kittenTrailLits ks', l < 2 * n_imp') ∧
+        KittenHwmClean L (gu'[swpGuHwm]?.getD 0#32) ks' ∧
+        (gu'[swpGuHwm]? = some 0xFFFFFFFF#32 ∨
+          n_imp' ≤ (gu'[swpGuHwm]?.getD 0#32).toNat) →
         (Eq (h.At hp) ⋆ ArrSet h sweepAddImportedArrs vs' ⋆ array (t := i32) lits_ptr xs' ⋆ R) m' →
         Q (ok, ()) m'
 

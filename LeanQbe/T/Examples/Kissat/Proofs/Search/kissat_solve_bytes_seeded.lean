@@ -207,7 +207,7 @@ public theorem kissat_solve_bytes_seeded_dual_wp_framed (Γ : Env)
         BitVec.ofNat 64 fullM6ExtBytes) 1152 ⋆
        region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
         BitVec.ofNat 64 fullM6ExtBytes - 2304#64) 2304 ⋆
-       ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad) m_body →
+       ArrRegionSet h0 ArrayFieldTag.all ⋆ swpSchedRegion h0 ⋆ Pad) m_body →
       region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr))
         (wlen - alignPad work_ptr) m_body := by
     intro m_body hbdy

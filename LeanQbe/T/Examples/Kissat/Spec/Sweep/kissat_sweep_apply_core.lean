@@ -36,8 +36,6 @@ preserving `SweepCoreInvW` and `scratch_buf`. -/
       (∀ ki < ks.nv.toNat,
         (vs.scratch_buf[1280 + L.maxV + ki]?.getD 0#32).toNat < h.cur_vars.toNat) ∧
       start_off.toNat + core_cnt.toNat ≤ ks.acap.toNat ∧
-      (∀ i < core_cnt.toNat,
-        (ks.arena[start_off.toNat + i]?.getD 0xFFFFFFFF#32).toNat < ks.nc.toNat) ∧
       (Eq (h.At hp) ⋆ ArrSet h sweepApplyCoreArrs vs ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         SweepDenseFrame h h' → h'.cur_vars = h.cur_vars → h'.fuel = h.fuel →
