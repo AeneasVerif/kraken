@@ -35,8 +35,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Src.Dense
 
 private abbrev DpuRest : List ArrayFieldTag :=
-  [.flags, .level, .reason, .trail, .trail_pos, .phases, .frame_trail,
-   .phases_target, .phases_best, .heap, .pos, .q_stamp, .score]
+  [.flags, .level, .reason, .trail, .trail_pos, .phases, .q_prev, .q_next,
+   .q_stamp, .heap, .pos, .score, .frame_trail, .phases_target, .phases_best]
 
 private theorem dpu_idx_mul4 (p : BitVec 64) (hp : p.toNat < 2 ^ 61) :
     (p * 4#64).toNat / 4 = p.toNat := by

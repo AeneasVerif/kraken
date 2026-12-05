@@ -35,7 +35,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Src.Dense
 
 private abbrev DplRest : List ArrayFieldTag :=
-  [.flags, .level, .reason, .trail, .trail_pos, .phases]
+  [.flags, .level, .reason, .trail, .trail_pos, .phases,
+   .q_prev, .q_next, .q_stamp, .heap, .pos, .score]
 
 private theorem dpl_idx_mul4 (p : BitVec 64) (hp : p.toNat < 2 ^ 61) :
     (p * 4#64).toNat / 4 = p.toNat := by
@@ -182,9 +183,10 @@ private theorem dpl_assign_pre {F : BitVec 64 → FullHdr → Mem 64 → Prop}
   have hte_lt : hL.trail_end.toNat < hL.cur_vars.toNat :=
     level0WitnessInv_trail_end_lt_of_unassigned hwL hu_lt hu0
   refine ⟨hL, vsL, R, hbL, hlenL, hu_lt, hte_lt, hu0, rfl, dpl_mem_uncarve hfrL.hdr.cfg hm, ?_⟩
-  intro flags' phases' unass' unfl' m1 hfl_len hph_len v h1 vs1 hm1
-  obtain ⟨hb1, hlen1, hw1⟩ :=
-    level0WitnessInv_assignLvl0 hbL hlenL hwL hu_lt hu0 hent hfl_len hph_len unass' unfl'
+  intro flags' phases' unass' unfl' qsi' qss' qf' ql' hl' qp' qn' hp' ps' m1
+    hfl_len hph_len hqp_len hqn_len hhp_len hps_len v h1 vs1 hm1
+  obtain ⟨hb1, hlen1, hw1⟩ := level0WitnessInv_assignLvl0_deact hbL hlenL hwL hu_lt hu0 hent
+    hfl_len hph_len hqp_len hqn_len hhp_len hps_len unass' unfl' qsi' qss' qf' ql' hl'
   have hmv := hbL.max_vars_lt; unfold dimacsBound at hmv; have hcv := hbL.cur_vars_le
   have hte_inc : (hL.trail_end + 1#64).toNat = hL.trail_end.toNat + 1 := by
     rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
@@ -615,7 +617,8 @@ private abbrev DplStateOk (F : BitVec 64 → FullHdr → Mem 64 → Prop) (F0 : 
     array (t := i32) h.arena vsL.arena ⋆ ArrSet h DplRest vsL ⋆ F hp hL ⋆ R) ml
 
 private abbrev DplRestNoFlags : List ArrayFieldTag :=
-  [.level, .reason, .trail, .trail_pos, .phases]
+  [.level, .reason, .trail, .trail_pos, .phases,
+   .q_prev, .q_next, .q_stamp, .heap, .pos, .score]
 
 private theorem dpl_hdrFrame_decClauseCountHdr (h : FullHdr) (hdr : BitVec 32) :
     DenseHdrFrame h (decClauseCountHdr h hdr) := by

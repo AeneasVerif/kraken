@@ -35,8 +35,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Spec.Limits
 
 public abbrev DfuRest : List ArrayFieldTag :=
-  [.level, .reason, .trail_pos, .phases, .frame_trail, .phases_target,
-   .phases_best, .heap, .pos, .q_stamp, .score]
+  [.level, .reason, .trail_pos, .phases, .q_prev, .q_next, .q_stamp, .heap, .pos,
+   .score, .frame_trail, .phases_target, .phases_best]
 
 public theorem arrSet_carve_denseUnit_dfu (h : FullHdr) (vs : ArrVals) :
     ArrSet h denseUnitArrs vs =

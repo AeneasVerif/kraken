@@ -71,9 +71,9 @@ private theorem rsm_flush_elim_call
     wp Γ Q X (Expr.call (as := [i64]) (bs := []) "kissat_flush_elim_large_clauses"
       (Arg.var hp, ()) k) m := by
   have hfilt : resumeSparseArrs.filter (· ∉ collectFlushElimArrs) =
-      [.level, .reason, .trail, .trail_pos, .watch_vec, .watch_stk, .phases, .frame_trail,
-       .phases_target, .phases_best, .heap, .pos, .q_stamp, .score, .wsort, .last_learned,
-       .delayed, .scratch_buf, .q_prev, .q_next, .glue_used] := by decide
+      [.level, .reason, .trail, .trail_pos, .watch_vec, .watch_stk, .phases, .q_prev,
+       .q_next, .q_stamp, .heap, .pos, .score, .frame_trail, .phases_target, .phases_best,
+       .wsort, .last_learned, .delayed, .scratch_buf, .glue_used] := by decide
   rw [ArrSet.carve (h := h) (as := resumeSparseArrs) (vs := vs)
     collectFlushElimArrs flushElimArrs_sub_resume resumeSparseArrs_nodup (by decide), hfilt] at hm
   refine wp_call_of_spec _ _ (hFlushElim (hp, ()) m _ X ?_)

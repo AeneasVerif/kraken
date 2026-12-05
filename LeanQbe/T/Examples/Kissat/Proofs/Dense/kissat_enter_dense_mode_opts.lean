@@ -38,14 +38,14 @@ open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Src.Dense
 
 private abbrev EdScanRest : List ArrayFieldTag :=
-  [.flags, .level, .reason, .trail, .trail_pos, .watch_vec, .watch_stk, .phases, .frame_trail,
-   .phases_target, .phases_best, .heap, .pos, .q_stamp, .score, .wsort, .last_learned, .delayed,
-   .scratch_buf, .lit_mark, .q_prev, .q_next, .glue_used]
+  [.flags, .level, .reason, .trail, .trail_pos, .watch_vec, .watch_stk, .phases, .q_prev,
+   .q_next, .q_stamp, .heap, .pos, .score, .frame_trail, .phases_target, .phases_best, .wsort,
+   .last_learned, .delayed, .scratch_buf, .lit_mark, .glue_used]
 
 private abbrev EdArenaRest : List ArrayFieldTag :=
   [.values, .flags, .level, .reason, .trail, .trail_pos, .watch_vec, .watch_stk, .phases,
-   .frame_trail, .phases_target, .phases_best, .heap, .pos, .q_stamp, .score, .wsort,
-   .last_learned, .delayed, .scratch_buf, .lit_mark, .q_prev, .q_next, .glue_used]
+   .q_prev, .q_next, .q_stamp, .heap, .pos, .score, .frame_trail, .phases_target, .phases_best,
+   .wsort, .last_learned, .delayed, .scratch_buf, .lit_mark, .glue_used]
 
 /-- Framed `enterDenseArrs` + `M6HdrExt` specification for `kissat_enter_dense_mode_opts`. -/
 @[expose] public def enterDenseOptsSpecWith
@@ -147,9 +147,9 @@ private theorem ed_flushDedupSpecWith_of_spec :
   have hcarve := ArrSet.carve (h := h) (as := enterDenseArrs) (vs := vs)
     collectFlushLargeDedupArrs hsub enterDenseArrs_nodup hnd
   have hfilt : enterDenseArrs.filter (· ∉ collectFlushLargeDedupArrs) =
-      [.values, .level, .reason, .trail, .trail_pos, .arena, .phases, .frame_trail,
-       .phases_target, .phases_best, .heap, .pos, .q_stamp, .score, .last_learned, .delayed,
-       .scratch_buf, .q_prev, .q_next, .glue_used] := by decide
+      [.values, .level, .reason, .trail, .trail_pos, .arena, .phases, .q_prev, .q_next,
+       .q_stamp, .heap, .pos, .score, .frame_trail, .phases_target, .phases_best,
+       .last_learned, .delayed, .scratch_buf, .glue_used] := by decide
   rw [hcarve, hfilt] at hm
   simp only [denseEmpFrame, sep_emp, sep_assoc] at hm
   have hwhb : WatchHdrBounds h :=

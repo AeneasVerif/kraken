@@ -825,14 +825,13 @@ public theorem kissat_dense_flush_units_wp (Γ : Env)
         rw [ArrSet.carve (h := h) (as := denseUnitArrs) (vs := vs) densePropArrs
           (by decide) denseUnitArrs_nodup densePropArrs_nodup] at hm0
         have hfilt_p : denseUnitArrs.filter (· ∉ densePropArrs) =
-            [.frame_trail, .phases_target, .phases_best, .heap, .pos, .q_stamp, .score] := by
+            [.frame_trail, .phases_target, .phases_best] := by
           decide
         rw [hfilt_p] at hm0
         refine wp_call_of_spec _ _ (hProp _ m _ X ?_)
         dsimp only [densePropagateSpec, vals, Arg.val]
         refine ⟨h, F0, F_cur, vs,
-          ArrSet h [.frame_trail, .phases_target, .phases_best, .heap, .pos, .q_stamp, .score]
-            vs ⋆ R,
+          ArrSet h [.frame_trail, .phases_target, .phases_best] vs ⋆ R,
           hb0, fun a ha => hlen0 a (by
             have hsub : densePropArrs ⊆ denseUnitArrs := by decide
             exact hsub ha), hw0.toLevel0 hl0, hnd0, hdm0,
@@ -841,15 +840,12 @@ public theorem kissat_dense_flush_units_wp (Γ : Env)
         let vs1' : ArrVals :=
           { vs1 with
             frame_trail := vs.frame_trail, phases_target := vs.phases_target,
-            phases_best := vs.phases_best, heap := vs.heap, pos := vs.pos,
-            q_stamp := vs.q_stamp, score := vs.score }
+            phases_best := vs.phases_best }
         have hdp_eq : ArrSet h1 densePropArrs vs1' = ArrSet h1 densePropArrs vs1 :=
           ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
         have hrest1_eq :
-            ArrSet h1 [.frame_trail, .phases_target, .phases_best, .heap, .pos, .q_stamp, .score]
-              vs1' =
-            ArrSet h [.frame_trail, .phases_target, .phases_best, .heap, .pos, .q_stamp, .score]
-              vs := by
+            ArrSet h1 [.frame_trail, .phases_target, .phases_best] vs1' =
+            ArrSet h [.frame_trail, .phases_target, .phases_best] vs := by
           rw [ArrSet.congr_hdr hfr1.hdr.cfg.symm]
           exact ArrSet.congr_vals fun a ha => by
             cases a <;> first | rfl | exact absurd ha (by decide)

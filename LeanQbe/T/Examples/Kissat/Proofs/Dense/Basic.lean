@@ -1476,6 +1476,47 @@ public theorem level0WitnessInv_assignLvl0 {F0 : CNF Nat} {F_cur : List (List Na
             exact hw.vals_level0_rsn_none l hl h1
       srch_ok := hw.srch_ok }
 
+/-- Variant of `level0WitnessInv_assignLvl0` for `Backtrack.assignAtLevelSpec` (`alvl = 0`)
+with VMTF/VSIDS deactivation arrays (`q_prev, q_next, heap, pos`) and header cursors. -/
+public theorem level0WitnessInv_assignLvl0_deact {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals}
+    (hb : DenseHdrBounds h) (hlen : ArrLensOk h densePropArrs vs)
+    (hw : Level0WitnessInv F0 F_cur h vs)
+    {lit : BitVec 32} (hlit : lit.toNat < 2 * h.cur_vars.toNat)
+    (hun : vs.values[lit.toNat]?.getD 0#8 = 0#8)
+    (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [lit.toNat]))
+    {flags' qp' qn' hp' ps' : List (BitVec 32)} {phases' : List (BitVec 8)}
+    (hfl_len : flags'.length = h.max_vars.toNat) (hph_len : phases'.length = h.max_vars.toNat)
+    (hqp_len : qp'.length = h.max_vars.toNat) (hqn_len : qn'.length = h.max_vars.toNat)
+    (hhp_len : hp'.length = h.max_vars.toNat) (hps_len : ps'.length = h.max_vars.toNat)
+    (unass' unfl' qsi' qss' qf' ql' hl' : BitVec 64) :
+    let v := lit.toNat / 2
+    let h' := (((((((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed
+      unfl').set_q_search_idx qsi').set_q_search_stamp qss').set_q_first qf').set_q_last
+      ql').set_heap_len hl'
+    let vs' : ArrVals :=
+      { vs with
+        values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
+        flags := flags', level := vs.level.set v 0#32, reason := vs.reason.set v 0xFFFFFFFF#32
+        trail := vs.trail.set h.trail_end.toNat lit
+        trail_pos := vs.trail_pos.set v (BitVec.ofNat 32 h.trail_end.toNat)
+        phases := phases', q_prev := qp', q_next := qn', heap := hp', pos := ps' }
+    DenseHdrBounds h' ∧ ArrLensOk h' densePropArrs vs' ∧ Level0WitnessInv F0 F_cur h' vs' := by
+  intro v h' vs'
+  obtain ⟨hb0, hlen0, hw0⟩ :=
+    level0WitnessInv_assignLvl0 hb hlen hw hlit hun hent hfl_len hph_len unass' unfl'
+  refine ⟨{ hb0 with }, fun a ha => ?_, { hw0 with cur_level_zero := hw0.cur_level_zero }⟩
+  have hcfg : (((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed
+      unfl').CfgEq h' := rfl
+  change (vs'.get a).length = expectedArrLen h' a
+  rw [expectedArrLen_congr_hdr hcfg]
+  cases a with
+  | q_prev => exact hqp_len
+  | q_next => exact hqn_len
+  | heap => exact hhp_len
+  | pos => exact hps_len
+  | _ => exact hlen0 _ ha
+
 public theorem denseWatchLargeOk_congr {h h' : FullHdr} {vs vs' : ArrVals}
     (hwat : DenseWatchLargeOk h vs)
     (hdm : h'.dense_mode = h.dense_mode) (hcv : h'.cur_vars = h.cur_vars)

@@ -200,8 +200,8 @@ public theorem rsn_flush_large_call
       (Arg.var hp, ()) k) m := by
   have hfilt : resumeSparseArrs.filter (· ∉ Watch.watchPushArrs) =
       [.values, .flags, .level, .reason, .trail, .trail_pos, .arena, .phases,
-       .frame_trail, .phases_target, .phases_best, .heap, .pos, .q_stamp, .score,
-       .last_learned, .delayed, .scratch_buf, .q_prev, .q_next, .glue_used] := by decide
+       .q_prev, .q_next, .q_stamp, .heap, .pos, .score, .frame_trail, .phases_target,
+       .phases_best, .last_learned, .delayed, .scratch_buf, .glue_used] := by decide
   rw [ArrSet.carve (h := h) (as := resumeSparseArrs) (vs := vs)
     Watch.watchPushArrs watchPushArrs_sub_resume resumeSparseArrs_nodup (by decide), hfilt] at hm
   refine wp_call_of_spec _ _ (hFlushConn (hp, ()) m _ X ?_)
@@ -271,9 +271,9 @@ public theorem rsn_watch_large_call
     wp Γ Q X (Expr.call (as := [i64]) (bs := []) "kissat_watch_large_clauses"
       (Arg.var hp, ()) k) m := by
   have hfilt : resumeSparseArrs.filter (· ∉ watchLargeArrs) =
-      [.flags, .reason, .trail, .trail_pos, .phases, .frame_trail,
-       .phases_target, .phases_best, .heap, .pos, .q_stamp, .score,
-       .last_learned, .delayed, .scratch_buf, .q_prev, .q_next, .glue_used] := by decide
+      [.flags, .reason, .trail, .trail_pos, .phases, .q_prev, .q_next, .q_stamp,
+       .heap, .pos, .score, .frame_trail, .phases_target, .phases_best,
+       .last_learned, .delayed, .scratch_buf, .glue_used] := by decide
   have hwl_in : ArrSet h watchLargeArrs vs =
       (array (t := i32) h.arena vs.arena ⋆ array (t := i8) h.values vs.values ⋆
        array (t := i32) h.level vs.level ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
