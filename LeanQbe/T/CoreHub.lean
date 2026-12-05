@@ -75,6 +75,8 @@ public import LeanQbe.T.FastInterp.FuseLemmas
 public import LeanQbe.T.FastInterp.FuseLiveLemmas
 public import LeanQbe.T.FastInterp.FuseStepLemmas
 public import LeanQbe.T.FastInterp.Instr
+public import LeanQbe.T.FastInterp.IrPrepass
+public import LeanQbe.T.FastInterp.IrPrepassLemmas
 public import LeanQbe.T.FastInterp.LayoutLemmas
 public import LeanQbe.T.FastInterp.Mem
 public import LeanQbe.T.FastInterp.MemLemmas

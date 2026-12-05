@@ -1,0 +1,197 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+public import LeanQbe.T.FastInterp.Entry
+public import LeanQbe.T.FastInterp.IrPrepass
+public import LeanQbe.T.FastInterp.IrPrepassLemmas
+public import LeanQbe.T.Examples.FastInterp.SolverInstances
+public import LeanQbe.T.Examples.Kissat.Build.Inl.Full
+public import LeanQbe.T.Examples.Kissat.Proofs.Full
+
+/-!
+# Verified IR-Prepass Wiring for `422`-Fn Kissat FastInterp (`FastInterp.KissatFiPrepass`)
+
+Wires LeanQBE's verified native IR pre-pass (`fiPrepass` / `fiPrepassNoInl`: `Module.inlinePlan`
++ flat `Fn.opt` + `tailDup` + cleanup) ahead of `FastInterp.compile` for `422`-function dual
+SAT+UNSAT Kissat (`kissatFiMod`), with **zero** kernel unfolding of `kissatFiMod` or `fullPlan`,
+**zero** solver re-proof, and **zero** TCB change (`<= std3`):
+
+* `kissatFiOptDualModOf`: parametric `fiPrepass plan (kissatFiModOfDual P)`.
+* `kissatFiOptDualMod`: concrete `fiPrepass fullPlan kissatFiMod` (inlines Kissat internals via
+  `fullPlan` while preserving `kissat_solve_fi` as the base-0 entry).
+* `mkKissatFiOptDualNoInlMod`: lazy builder for `fiPrepassNoInl kissatFiMod`.
+* `kissatFiOptDual_verified6` / `kissatFiOptDual_runFastInterpRc_sound` /
+  `kissatFiOptDual_runFastInterpWith_sound`: concrete end-to-end dual SAT+UNSAT soundness
+  (`rc ∈ {0, 10, 20}`, `20 → CNF.Unsat`, `10 → CNF.Sat`).
+-/
+
+set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.FastInterp
+
+open Std.Sat
+open Std.ExtHashMap
+open LeanQbe.T
+open LeanQbe.T.FastInterp
+open LeanQbe.T.Examples.LratBytes
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Proofs.Full
+open LeanQbe.T.Examples.Kissat.Build.Inl.Full
+
+private theorem u64_eq_of_bv64_prepass {x : UInt64} {y : BitVec 64} (h : x.toBitVec = y) :
+    x = UInt64.ofBitVec y :=
+  congrArg UInt64.ofBitVec h
+
+/-! ## 1. Parametric Kissat Dual IR-Prepass Wiring -/
+
+/-- Parametric IR-prepass module `fiPrepass plan (kissatFiModOfDual P)` for ANY `KissatDualPkg`
+and ANY `InlPlan`. -/
+@[expose] public def kissatFiOptDualModOf (P : KissatDualPkg) (plan : InlPlan) : Module :=
+  fiPrepass plan (kissatFiModOfDual P)
+
+/-- Parametric runtime-compiled `Verified6` bundle for `kissatFiOptDualModOf P plan`. -/
+@[expose] public def kissatFiOptDual_pkg_verified6 (P : KissatDualPkg) (plan : InlPlan)
+    (hEntry : P.entryFn = "kissat_solve_bytes") (hExt : P.mod.externs = [])
+    (hEx : P.mod.exits = []) (hFresh : "kissat_solve_fi" ∉ P.mod.names)
+    {prog : Prog} (hc : FastInterp.compile (kissatFiOptDualModOf P plan) = .ok prog) :
+    Verified6 :=
+  Verified6.ofPrepassEq plan rfl
+    (kissatFiModOfDual_moduleOk P hEntry hEx hFresh)
+    ((kissatFiModOf_externs P.toKissatUnsatPkg).trans hExt)
+    (kissatFiModOf_entry_mem P.toKissatUnsatPkg)
+    (kissatFiDual_spec6At P hEntry hEx hFresh)
+    hc
+
+/-- Parametric dual SAT+UNSAT soundness of `runFastInterpRc` on `kissatFiOptDualModOf P plan`:
+`rc ∈ {0, 10, 20}`, `rc = 20 → CNF.Unsat`, and `rc = 10 → CNF.Sat`. -/
+public theorem kissatFiOptDual_pkg_runFastInterpRc_sound (P : KissatDualPkg) (plan : InlPlan)
+    (hEntry : P.entryFn = "kissat_solve_bytes") (hExt : P.mod.externs = [])
+    (hEx : P.mod.exits = []) (hFresh : "kissat_solve_fi" ∉ P.mod.names)
+    {prog : Prog} (hc : FastInterp.compile (kissatFiOptDualModOf P plan) = .ok prog)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    let rc := runFastInterpRc
+      (kissatFiOptDual_pkg_verified6 P plan hEntry hExt hEx hFresh hc) bs1 bs2 n trivial hFit
+    (rc = 0 ∨ rc = 10 ∨ rc = 20) ∧
+    (rc = 20 → ∃ cnf, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Unsat) ∧
+    (rc = 10 → ∃ cnf α, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Sat α) := by
+  intro rc
+  obtain ⟨_, _, _, _, ⟨⟨hrcDom, h20, _⟩, h10⟩, _⟩ :=
+    runFastInterpRc_post (kissatFiOptDual_pkg_verified6 P plan hEntry hExt hEx hFresh hc)
+      bs1 bs2 n trivial hFit
+  refine ⟨?_, fun h => h20 (congrArg UInt64.toBitVec h),
+    fun h => h10 (congrArg UInt64.toBitVec h)⟩
+  rcases hrcDom with h0' | h10' | h20'
+  · exact Or.inl (u64_eq_of_bv64_prepass h0')
+  · exact Or.inr (Or.inl (u64_eq_of_bv64_prepass h10'))
+  · exact Or.inr (Or.inr (u64_eq_of_bv64_prepass h20'))
+
+/-! ## 2. Concrete `422`-Fn Kissat (`kissatFiOptDualMod` & `mkKissatFiOptDualNoInlMod`) -/
+
+/-- Concrete `422`-function base-0 Kissat module optimized by `fiPrepass fullPlan`
+(`inlinePlan fullPlan` + flat `Fn.opt` + `tailDup` + cleanup). `kissat_solve_fi` is preserved
+as the entry while Kissat internals are inlined per `fullPlan`. -/
+@[expose] public def kissatFiOptDualMod : Module :=
+  fiPrepass fullPlan kissatFiMod
+
+/-- Concrete runtime-compiled dual SAT+UNSAT `Verified6` bundle from any pre-bound
+`M' = fiPrepass fullPlan kissatFiMod` (zero recomputation of `fiPrepass`). -/
+@[expose] public def kissatFiOptDual_verified6_of {M' : Module}
+    (hEq : M' = fiPrepass fullPlan kissatFiMod) {prog : Prog}
+    (hc : FastInterp.compile M' = .ok prog) : Verified6 :=
+  Verified6.ofPrepassEq (M' := M') fullPlan hEq
+    (kissatFiModOfDual_moduleOk kissatDualPkg rfl rfl kissatDualPkg_fresh_fi)
+    rfl
+    (kissatFiModOf_entry_mem kissatDualPkg.toKissatUnsatPkg)
+    (kissatFiDual_spec6At kissatDualPkg rfl rfl kissatDualPkg_fresh_fi)
+    hc
+
+/-- Concrete runtime-compiled dual SAT+UNSAT `Verified6` bundle for `kissatFiOptDualMod`
+(opaque `kissatFiMod` / `fullPlan`, zero kernel unfolding, reuses `kissatFiOptDualMod`). -/
+@[expose] public def kissatFiOptDual_verified6 {prog : Prog}
+    (hc : FastInterp.compile kissatFiOptDualMod = .ok prog) : Verified6 :=
+  kissatFiOptDual_verified6_of (M' := kissatFiOptDualMod) rfl hc
+
+/-- Concrete dual SAT+UNSAT soundness of `runFastInterpRc` on `kissatFiOptDualMod`:
+`rc ∈ {0, 10, 20}`, `rc = 20 → CNF.Unsat`, and `rc = 10 → CNF.Sat`. -/
+public theorem kissatFiOptDual_runFastInterpRc_sound {prog : Prog}
+    (hc : FastInterp.compile kissatFiOptDualMod = .ok prog)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    let rc := runFastInterpRc (kissatFiOptDual_verified6 hc) bs1 bs2 n trivial hFit
+    (rc = 0 ∨ rc = 10 ∨ rc = 20) ∧
+    (rc = 20 → ∃ cnf, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Unsat) ∧
+    (rc = 10 → ∃ cnf α, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Sat α) := by
+  intro rc
+  obtain ⟨_, _, _, _, ⟨⟨hrcDom, h20, _⟩, h10⟩, _⟩ :=
+    runFastInterpRc_post (kissatFiOptDual_verified6 hc) bs1 bs2 n trivial hFit
+  refine ⟨?_, fun h => h20 (congrArg UInt64.toBitVec h),
+    fun h => h10 (congrArg UInt64.toBitVec h)⟩
+  rcases hrcDom with h0' | h10' | h20'
+  · exact Or.inl (u64_eq_of_bv64_prepass h0')
+  · exact Or.inr (Or.inl (u64_eq_of_bv64_prepass h10'))
+  · exact Or.inr (Or.inr (u64_eq_of_bv64_prepass h20'))
+
+/-- Zero-copy `runFastInterpWith` dual SAT+UNSAT soundness on `kissatFiOptDualMod`. -/
+public theorem kissatFiOptDual_runFastInterpWith_sound {prog : Prog}
+    (hc : FastInterp.compile kissatFiOptDualMod = .ok prog)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    runFastInterpWith (kissatFiOptDual_verified6 hc) bs1 bs2 n trivial hFit
+      (fun rc _ =>
+        (rc = 0 ∨ rc = 10 ∨ rc = 20) ∧
+        (rc = 20 → ∃ cnf, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Unsat) ∧
+        (rc = 10 → ∃ cnf α,
+          parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Sat α)) := by
+  obtain ⟨rc, mem', m', heq, _, _, ⟨⟨hrcDom, h20, _⟩, h10⟩, _⟩ :=
+    runFastInterpWith_sound (kissatFiOptDual_verified6 hc) bs1 bs2 n trivial hFit
+      (fun rc _ =>
+        (rc = 0 ∨ rc = 10 ∨ rc = 20) ∧
+        (rc = 20 → ∃ cnf, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Unsat) ∧
+        (rc = 10 → ∃ cnf α,
+          parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Sat α))
+  rw [heq]
+  refine ⟨?_, fun h => h20 (congrArg UInt64.toBitVec h),
+    fun h => h10 (congrArg UInt64.toBitVec h)⟩
+  rcases hrcDom with h0' | h10' | h20'
+  · exact Or.inl (u64_eq_of_bv64_prepass h0')
+  · exact Or.inr (Or.inl (u64_eq_of_bv64_prepass h10'))
+  · exact Or.inr (Or.inr (u64_eq_of_bv64_prepass h20'))
+
+/-- Lazy builder for `fiPrepassNoInl kissatFiMod` (avoids eager `runtime_initialize` work). -/
+@[expose] public def mkKissatFiOptDualNoInlMod (_ : Unit := ()) : Module :=
+  fiPrepassNoInl kissatFiMod
+
+/-- Concrete runtime-compiled dual SAT+UNSAT `Verified6` bundle from any pre-bound
+`M' = fiPrepassNoInl kissatFiMod`. -/
+@[expose] public def kissatFiOptDualNoInl_verified6 {M' : Module}
+    (hEq : M' = fiPrepassNoInl kissatFiMod) {prog : Prog}
+    (hc : FastInterp.compile M' = .ok prog) : Verified6 :=
+  Verified6.ofPrepassNoInlEq (M' := M') hEq
+    (kissatFiModOfDual_moduleOk kissatDualPkg rfl rfl kissatDualPkg_fresh_fi)
+    rfl
+    (kissatFiModOf_entry_mem kissatDualPkg.toKissatUnsatPkg)
+    (kissatFiDual_spec6At kissatDualPkg rfl rfl kissatDualPkg_fresh_fi)
+    hc
+
+/-- Concrete dual SAT+UNSAT soundness of `runFastInterpRc` on any
+`M' = fiPrepassNoInl kissatFiMod`. -/
+public theorem kissatFiOptDualNoInl_runFastInterpRc_sound {M' : Module}
+    (hEq : M' = fiPrepassNoInl kissatFiMod) {prog : Prog}
+    (hc : FastInterp.compile M' = .ok prog)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    let rc := runFastInterpRc (kissatFiOptDualNoInl_verified6 hEq hc) bs1 bs2 n trivial hFit
+    (rc = 0 ∨ rc = 10 ∨ rc = 20) ∧
+    (rc = 20 → ∃ cnf, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Unsat) ∧
+    (rc = 10 → ∃ cnf α, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Sat α) := by
+  intro rc
+  obtain ⟨_, _, _, _, ⟨⟨hrcDom, h20, _⟩, h10⟩, _⟩ :=
+    runFastInterpRc_post (kissatFiOptDualNoInl_verified6 hEq hc) bs1 bs2 n trivial hFit
+  refine ⟨?_, fun h => h20 (congrArg UInt64.toBitVec h),
+    fun h => h10 (congrArg UInt64.toBitVec h)⟩
+  rcases hrcDom with h0' | h10' | h20'
+  · exact Or.inl (u64_eq_of_bv64_prepass h0')
+  · exact Or.inr (Or.inl (u64_eq_of_bv64_prepass h10'))
+  · exact Or.inr (Or.inr (u64_eq_of_bv64_prepass h20'))
+
+end LeanQbe.T.Examples.FastInterp
