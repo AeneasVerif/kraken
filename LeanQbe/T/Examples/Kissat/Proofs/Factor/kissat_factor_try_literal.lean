@@ -199,7 +199,9 @@ private structure TryLitExitInv (F0 : CNF Nat) (F_cur : List (List Nat))
   hmrk : MrkZero h_e vs_e
   hdm : h_e.dense_mode ≠ 0#64
   hlv : h_e.cur_level = 0#64
-  har : vs_e.arena = vs.arena
+  har_refs : ∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
+    r ∈ arenaClauseRefs vs_e.arena h_e.arena_len.toNat
+  hgu : vs_e.glue_used = vs.glue_used
   hlmp : h_e.lit_mark = h_0.lit_mark
   hscp : h_e.scratch_buf = h_0.scratch_buf
   hscc : h_e.scratch_cap = h_0.scratch_cap
@@ -208,7 +210,7 @@ private structure TryLitExitInv (F0 : CNF Nat) (F_cur : List (List Nat))
   hblo : 4 * sc.toNat ≤ bump_bv.toNat
   hbhi : bump_bv.toNat ≤ h_e.scratch_cap.toNat
   hbk : best_k = 0#32 ∨ (1 ≤ best_k.toNat ∧ best_k.toNat < step.toNat)
-  hcnt : TryLitCountedInv h_e vs_e step.toNat
+  hcl : TryLitClearInv h_e vs_e 0 step.toNat
   hmat : FactorBvaMatrixInv F_cur h_e vs_e step.toNat bump_bv.toNat
   hlay : FactorBvaLayout h_e vs_e step.toNat
   hm : (Eq (h_e.At hp) ⋆ ArrSet h_e factorTryLitArrs vs_e ⋆ R) m'
@@ -219,8 +221,12 @@ private abbrev tryLitAfterFilterExpr (lmPtr scrPtr elimBound : BitVec 64)
     (Js Js_1 : Cont [i32, i32, i32, i32, i64]) : Expr Val Cont [Ty.bool] :=
   cLet (OpCode.cmp CmpOp.ult i32 Ty.bool) (Arg.var new_qn, Arg.imm 2, ()) fun p_84 =>
   Expr.jnz (Arg.var p_84.fst)
-    (Expr.jump Js (Arg.var bump_bv, Arg.var step,
-      Arg.var new_qn, Arg.var best_k, Arg.var best_red, ()))
+    (cLet (OpCode.zext 32 64) (Arg.var best_lit, ()) fun p_97 =>
+     cLet (OpCode.add i64) (Arg.var lmPtr, Arg.var p_97.fst, ()) fun p_98 =>
+     cLet (OpCode.trunc 32 8) (Arg.imm (t := i32) 0, ()) fun p_99 =>
+     cSt i8 (Arg.var p_99.fst) (Arg.var p_98.fst)
+     (Expr.jump Js (Arg.var bump_bv, Arg.var step,
+        Arg.var new_qn, Arg.var best_k, Arg.var best_red, ())))
     (cLet (OpCode.zext 32 64) (Arg.var step, ()) fun p_85 =>
      cLet (OpCode.mul i64) (Arg.var p_85.fst, Arg.imm 4, ()) fun p_86 =>
      cLet (OpCode.add i64) (Arg.var scrPtr, Arg.var p_86.fst, ()) fun p_87 =>
@@ -243,11 +249,7 @@ private abbrev tryLitAfterFilterExpr (lmPtr scrPtr elimBound : BitVec 64)
         cLet (OpCode.add i64) (Arg.var scrPtr, Arg.var p.fst, ()) fun p =>
         cSt i32 (Arg.var par_off) (Arg.var p.fst)
         (cLet (OpCode.add i32) (Arg.var par_off, Arg.var new_qn, ()) fun p =>
-         cLet (OpCode.zext 32 64) (Arg.var best_lit, ()) fun p_97 =>
-         cLet (OpCode.add i64) (Arg.var lmPtr, Arg.var p_97.fst, ()) fun p_98 =>
-         cLet (OpCode.trunc 32 8) (Arg.imm (t := i32) 1, ()) fun p_99 =>
-         cSt i8 (Arg.var p_99.fst) (Arg.var p_98.fst)
-         (cLet (OpCode.add i32) (Arg.var step, Arg.imm 1, ()) fun p_100 =>
+         cLet (OpCode.add i32) (Arg.var step, Arg.imm 1, ()) fun p_100 =>
           cLet (OpCode.zext 32 64) (Arg.var p_100.fst, ()) fun p_101 =>
           cLet (OpCode.zext 32 64) (Arg.var new_qn, ()) fun p_102 =>
           cLet (OpCode.mul i64) (Arg.var p_101.fst, Arg.var p_102.fst, ()) fun p_103 =>
@@ -258,7 +260,7 @@ private abbrev tryLitAfterFilterExpr (lmPtr scrPtr elimBound : BitVec 64)
                 Arg.var p_105.fst, Arg.var p_105.snd.fst, ())) Blocks.nil)
             (fun Js_3 =>
               tryLitBestRedExpr elimBound step best_k p_100.fst best_red p_103.fst
-                p_104.fst Js_3.fst)))))))
+                p_104.fst Js_3.fst))))))
 
 private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -272,7 +274,9 @@ private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hw_p : FactorWitnessInv F0 F_cur h_s vs_p)
     (hnod_p : ArenaVarsNodup h_s.arena_len.toNat vs_p.arena)
     (hmrk_p : MrkZero h_s vs_p) (hdm_s : h_s.dense_mode ≠ 0#64) (hlv_s : h_s.cur_level = 0#64)
-    (har_p : vs_p.arena = vs.arena)
+    (har_p : ∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
+      r ∈ arenaClauseRefs vs_p.arena h_s.arena_len.toNat)
+    (hgu_p : vs_p.glue_used = vs.glue_used)
     (hlmp_s : h_s.lit_mark = h_0.lit_mark) (hscp_s : h_s.scratch_buf = h_0.scratch_buf)
     (hscc_s : h_s.scratch_cap = h_0.scratch_cap)
     (hsc_def : sc.toNat = factorStepsCap h_0.scratch_cap.toNat)
@@ -313,25 +317,34 @@ private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
             (cnfOfClauses F_cur).EntailsClause
               (cnfClause ((vs_p.scratch_buf[t]?.getD 0#32).toNat :: res))) ∧
           (cnfOfClauses F_cur).EntailsClause (cnfClause (best_lit.toNat :: res)))
-    (hm_f : (Eq (h_f.At hp) ⋆ ArrSet h_f factorTryLitArrs (vs_p.set .scratch_buf sb_f) ⋆ R) m_f)
+    (hm_f : (Eq (h_f.At hp) ⋆ ArrSet h_f factorTryLitArrs
+      ((vs_p.set .lit_mark (vs_p.lit_mark.set best_lit.toNat 1#8)).set .scratch_buf sb_f) ⋆ R) m_f)
     (hJs : ∀ b s cq bk br h_x vs_x m',
       TryLitExitInv F0 F_cur h h_0 vs hp sc R b s bk h_x vs_x m' →
       Js (b, s, cq, bk, br, ()) m')
     (hJs1 : ∀ b s cq bk br h_x vs_x m',
       sc.toNat - s.toNat < sc.toNat - step.toNat →
       cq = vs_x.scratch_buf[2 * sc.toNat + (s.toNat - 1)]?.getD 0#32 →
+      TryLitCountedInv h_x vs_x s.toNat →
       TryLitExitInv F0 F_cur h h_0 vs hp sc R b s bk h_x vs_x m' →
       Js_1 (b, s, cq, bk, br, ()) m') :
     wp Γ Q X (tryLitAfterFilterExpr h_s.lit_mark h_s.scratch_buf elimBound sc bump_bv step best_k
       best_red (bump_bv + max_new) best_lit new_qn Js Js_1) m_f := by
-  let vs_f := vs_p.set .scratch_buf sb_f
+  let lm1 := vs_p.lit_mark.set best_lit.toNat 1#8
+  let vs_f0 := vs_p.set .scratch_buf sb_f
+  let vs_f := (vs_p.set .lit_mark lm1).set .scratch_buf sb_f
   have h_is_ant_f : h_f = h.set_ant_sz h_f.ant_sz := by
     rw [h_is_f, h_ant_s]; rfl
   have h_cfg_f : h_s.CfgEq h_f := by rw [h_is_f]; exact FullHdr.CfgEq.refl h_s
   have hb_f : FactorHdrBounds h_f := by rw [h_is_f]; exact { hb_s with }
+  have hlm_p_len : vs_p.lit_mark.length = 2 * h_s.max_vars.toNat := hlen_p .lit_mark (by decide)
+  have hlm1_len : lm1.length = 2 * h_s.max_vars.toNat := by
+    dsimp only [lm1]; rw [List.length_set]; exact hlm_p_len
   have hlen_f : ArrLensOk h_f factorTryLitArrs vs_f :=
-    tryLit_arrLensOk_congr_hdr h_cfg_f (tryLit_arrLensOk_set
-      (by simp only [expectedArrLen]; exact hsb_len) hlen_p)
+    tryLit_arrLensOk_congr_hdr h_cfg_f
+      (tryLit_arrLensOk_set (by simp only [expectedArrLen]; exact hsb_len)
+        (tryLit_arrLensOk_set (by simp only [expectedArrLen]; exact hlm1_len)
+          hlen_p))
   have hw_f : FactorWitnessInv F0 F_cur h_f vs_f := by
     rw [h_is_f]
     exact tryLit_witnessInv_congr_ws hw_p hlv_s rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
@@ -341,7 +354,11 @@ private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     rw [h_is_f]; exact tryLit_mrkZero_of_eq_arr rfl rfl hmrk_p
   have hdm_f : h_f.dense_mode ≠ 0#64 := by rw [h_is_f]; exact hdm_s
   have hlv_f : h_f.cur_level = 0#64 := by rw [h_is_f]; exact hlv_s
-  have har_f : vs_f.arena = vs.arena := har_p
+  have har_f : ∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
+      r ∈ arenaClauseRefs vs_f.arena h_f.arena_len.toNat := by
+    rw [show h_f.arena_len = h_s.arena_len from by rw [h_is_f]; rfl]
+    exact har_p
+  have hgu_f : vs_f.glue_used = vs.glue_used := hgu_p
   have hlmp_f : h_f.lit_mark = h_0.lit_mark := by rw [h_is_f]; exact hlmp_s
   have hscp_f : h_f.scratch_buf = h_0.scratch_buf := by rw [h_is_f]; exact hscp_s
   have hscc_f : h_f.scratch_cap = h_0.scratch_cap := by rw [h_is_f]; exact hscc_s
@@ -353,7 +370,7 @@ private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     congrArg BitVec.toNat (by rw [h_is_f]; rfl)
   have hsb_below : ∀ idx < bump_bv.toNat, sb_f[idx]? = vs_p.scratch_buf[idx]? := fun idx hi =>
     hsb_pres idx (by omega) (by omega) (by rw [hpar_eq]; omega)
-  have hcnt_f : TryLitCountedInv h_f vs_f step.toNat := by
+  have hcnt_f0 : TryLitCountedInv h_f vs_f0 step.toNat := by
     have hc_s : h_f.cur_vars = h_s.cur_vars := by rw [h_is_f]; rfl
     have hm_s : h_f.max_vars = h_s.max_vars := by rw [h_is_f]; rfl
     exact tryLitCountedInv_congr_scan hc_s hm_s (fun r hr => hsb_below r (by omega)) rfl hcnt_p
@@ -372,17 +389,49 @@ private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
   have hlm_f_len : vs_f.lit_mark.length = 2 * h_f.max_vars.toNat := hlen_f .lit_mark (by decide)
   have h_sb_lt64 : 4 * vs_f.scratch_buf.length < 2 ^ 64 := by omega
   have h_lm_lt64 : vs_f.lit_mark.length < 2 ^ 64 := by omega
+  have h_bl_lm : best_lit.toNat < vs_f.lit_mark.length := by
+    rw [hlm_f_len]; have := hb_f.cur_vars_le; omega
   rw [tryLit_split_clear_eq] at hm_f
   rw [h_lm_sf, h_sc_sf]
   dsimp only [tryLitAfterFilterExpr, cLet, cLd, cSt]
   sym =>
     fsteps_nogrp
     · ftactic =>
-        rw [← tryLit_split_clear_eq] at hm_f
-        exact hJs bump_bv step new_qn best_k best_red h_f vs_f m_f
-          ⟨h_is_ant_f, hb_f, hlen_f, hw_f, hnod_f, hmrk_f, hdm_f, hlv_f, har_f, hlmp_f, hscp_f,
-            hscc_f, hstep1, by omega, hblo, by omega,
-            hbk, hcnt_f, hmat_f, hlay_f, hm_f⟩
+        rename_i clr_lm hclr_lm hclr_len lm1_pk hlm1_pk _ hm_clr
+        let vs_clr := vs_f.set .lit_mark clr_lm
+        have hclr_len' : clr_lm.length = 2 * h_f.max_vars.toNat := by
+          simpa [ArrVals.set, hlm1_len, hlm_p_len,
+            show h_f.max_vars = h_s.max_vars from by rw [h_is_f]; rfl] using hclr_len
+        have hlen_clr : ArrLensOk h_f factorTryLitArrs vs_clr :=
+          tryLit_arrLensOk_set (by simp only [expectedArrLen]; exact hclr_len') hlen_f
+        have hw_clr : FactorWitnessInv F0 F_cur h_f vs_clr :=
+          tryLit_witnessInv_congr_ws hw_f hlv_f rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+        have hmrk_clr : MrkZero h_f vs_clr := tryLit_mrkZero_of_eq_arr rfl rfl hmrk_f
+        have hmat_clr : FactorBvaMatrixInv F_cur h_f vs_clr step.toNat bump_bv.toNat :=
+          tryLit_bvaMatrix_congr rfl rfl rfl rfl rfl hmat_f
+        have hlay_clr : FactorBvaLayout h_f vs_clr step.toNat :=
+          tryLit_bvaLayout_congr rfl rfl hlay_f
+        have hcl_clr : TryLitClearInv h_f vs_clr 0 step.toNat := by
+          have hlm_p_f : vs_p.lit_mark.length = 2 * h_f.max_vars.toNat := by
+            rw [show h_f.max_vars = h_s.max_vars from by rw [h_is_f]; rfl]; exact hlm_p_len
+          have hraw := tryLitClearInv_set_zero hb_f (by simpa [vs_f0, ArrVals.set] using hlm_p_f)
+            (by rw [hcv_nat]; exact hbest_lt) hcnt_f0
+          have hclr_eq : clr_lm = vs_p.lit_mark.set best_lit.toNat 0#8 := by
+            simpa [ArrVals.set, List.set_set] using hclr_lm
+          simpa [vs_clr, vs_f, vs_f0, ArrVals.set, hclr_eq] using hraw
+        refine hJs bump_bv step new_qn best_k best_red h_f vs_clr _
+          ⟨h_is_ant_f, hb_f, hlen_clr, hw_clr, hnod_f, hmrk_clr, hdm_f, hlv_f, har_f, hgu_f,
+            hlmp_f, hscp_f, hscc_f, hstep1, by omega, hblo, by omega, hbk, hcl_clr, hmat_clr,
+            hlay_clr, ?_⟩
+        rw [tryLit_split_clear_eq]
+        have hrest : ArrSet h_f tryLitClearRest vs_clr = ArrSet h_f tryLitClearRest vs_f :=
+          ArrSet.congr_vals (fun a ha => by
+            rcases a <;> first
+              | exact absurd ha (by decide)
+              | (dsimp only [vs_clr, vs_f, ArrVals.set, ArrVals.get]; try rfl))
+        rw [hrest]
+        dsimp only [vs_clr, vs_f, ArrVals.set, tryLitClearRest, tryLitClearArrs] at hm_clr ⊢
+        simpa only [lm1, hlm1_pk, sep_assoc] using hm_clr
     · ftactic =>
         have hnqn_ge2 : 2 ≤ new_qn.toNat := by have := hc; simp at this; omega
         have hstep_sb : step.toNat < vs_f.scratch_buf.length := by rw [hsb_f_len]; omega
@@ -406,16 +455,15 @@ private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           rw [hidx2, hsb_f_len]; omega
         have h_3sc_sb : (3#32 * sc + step).toNat < vs_f.scratch_buf.length := by
           rw [hidx3, hsb_f_len]; omega
-        have h_bl_lm : best_lit.toNat < vs_f.lit_mark.length := by
-          rw [hlm_f_len]; have := hb_f.cur_vars_le; omega
         have hstep1_eq : (step + 1#32).toNat = step.toNat + 1 := by
           rw [BitVec.toNat_add, show (1#32).toNat = 1 from rfl,
             Nat.mod_eq_of_lt (by have := sc.isLt; omega)]
+        dsimp only [ArrVals.set, tryLitClearRest, tryLitClearArrs] at hm_f
         sym =>
           fsteps_nogrp
           · ftactic =>
-              rename_i _ pk_sb1 hpk_sb1 hl1 _ _ pk_sb2 hpk_sb2 hl2 _ _ pk_sb3 hpk_sb3 hl3 _
-                _ pk_sb4 hpk_sb4 hl4 _ m_5 pk_lm hpk_lm hlm5 hm_5
+              rename_i _ _ pk_sb1 hpk_sb1 hl1 _ _ pk_sb2 hpk_sb2 hl2 _ _ pk_sb3
+                hpk_sb3 hl3 _ m_5 pk_sb4 hpk_sb4 hl4 hm_5
               let par_off := bump_bv + max_new
               have hnext_bump : (par_off + new_qn).toNat = bump_bv.toNat + max_new.toNat +
                   new_qn.toNat := by
@@ -424,16 +472,30 @@ private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                 have hcap32 : h_s.scratch_cap.toNat < 2 ^ 32 := by
                   have := hb_s.scratch_cap_lt; unfold dimacsBound at this; omega
                 rw [BitVec.toNat_add, hpar_eq, Nat.mod_eq_of_lt (by omega)]
-              let vs_next := (vs_f.set .scratch_buf pk_sb4).set .lit_mark pk_lm
+              let vs_next := vs_f.set .scratch_buf pk_sb4
               have hm_next : (Eq (h_f.At hp) ⋆ ArrSet h_f factorTryLitArrs vs_next ⋆ R) m_5 := by
                 rw [tryLit_split_clear_eq]
+                have har_congr : ∀ lm_x, ArrSet h_f
+                    (List.filter (fun t => !decide (t ∈ [.lit_mark, .scratch_buf]))
+                      factorTryLitArrs)
+                    { vs_p with lit_mark := lm_x, scratch_buf := sb_f } =
+                    ArrSet h_f tryLitClearRest vs_f := fun lm_x =>
+                  ArrSet.congr_vals (fun a ha => by
+                    rcases a <;> first
+                      | exact absurd ha (by decide)
+                      | (dsimp only [vs_f, ArrVals.set, ArrVals.get]; try rfl))
                 have hrest : ArrSet h_f tryLitClearRest vs_next =
                     ArrSet h_f tryLitClearRest vs_f :=
                   ArrSet.congr_vals (fun a ha => by
-                    cases a <;> first | exact absurd ha (by decide) | rfl)
+                    rcases a <;> first
+                      | exact absurd ha (by decide)
+                      | (dsimp only [vs_next, ArrVals.set, ArrVals.get]; try rfl))
                 rw [hrest]
-                dsimp only [vs_next, ArrVals.set]
-                simpa only [sep_assoc] using hm_5
+                dsimp only [ArrVals.set] at hm_5
+                rw [har_congr] at hm_5
+                dsimp only [vs_next, vs_f, lm1, ArrVals.set, tryLitClearRest,
+                  tryLitClearArrs] at hm_5 ⊢
+                sym => framecalc
               have hpk4_len : pk_sb4.length = h_f.scratch_cap.toNat :=
                 hl4.trans (hl3.trans (hl2.trans (hl1.trans hsb_f_len)))
               have hpk3_len : pk_sb3.length = h_f.scratch_cap.toNat :=
@@ -441,10 +503,8 @@ private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
               have hpk2_len : pk_sb2.length = h_f.scratch_cap.toNat :=
                 hl2.trans (hl1.trans hsb_f_len)
               have hpk1_len : pk_sb1.length = h_f.scratch_cap.toNat := hl1.trans hsb_f_len
-              have hlm_len' : pk_lm.length = 2 * h_f.max_vars.toNat := hlm5.trans hlm_f_len
               have hlen_next : ArrLensOk h_f factorTryLitArrs vs_next :=
-                tryLit_arrLensOk_set (by simp only [expectedArrLen]; exact hlm_len')
-                  (tryLit_arrLensOk_set (by simp only [expectedArrLen]; exact hpk4_len) hlen_f)
+                tryLit_arrLensOk_set (by simp only [expectedArrLen]; exact hpk4_len) hlen_f
               have hw_next : FactorWitnessInv F0 F_cur h_f vs_next :=
                 tryLit_witnessInv_congr_ws hw_f hlv_f rfl rfl rfl rfl rfl rfl rfl rfl rfl
                   rfl rfl rfl rfl
@@ -520,14 +580,16 @@ private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                   (by rw [h_is_f]; rfl) rfl rfl hmat_raw
               have hlay_next : FactorBvaLayout h_f vs_next (step.toNat + 1) :=
                 tryLit_bvaLayout_congr hsc_cap_f rfl hlay_raw
-              have hcnt_raw := tryLitCountedInv_step hb_s (hlen_p .lit_mark (by decide))
+              have hcnt_raw := tryLitCountedInv_step hb_s hlm_p_len
                 hbest_lt (fun r hr => hsb_next_pres r (by omega) (by omega)
                   (by rw [hsc_s]; omega) (by rw [hsc_s]; omega) (by rw [hsc_s]; omega))
                 hp0 hcnt_p
               have hcnt_next : TryLitCountedInv h_f vs_next (step.toNat + 1) :=
                 tryLitCountedInv_congr_scan (vs' := vs_next) hcv_f (by rw [h_is_f]; rfl)
                   (fun _ _ => by simp [vs_next, vs_f, ArrVals.set])
-                  (by simp [vs_next, vs_f, ArrVals.set, hpk_lm]) hcnt_raw
+                  (by simp [vs_next, vs_f, ArrVals.set, lm1]) hcnt_raw
+              have hcl_next : TryLitClearInv h_f vs_next 0 (step.toNat + 1) :=
+                tryLitClearInv_of_counted hb_f hcnt_next
               have hcur_next : new_qn =
                   vs_next.scratch_buf[2 * sc.toNat + ((step + 1#32).toNat - 1)]?.getD 0#32 := by
                 rw [hstep1_eq, Nat.add_sub_cancel]
@@ -545,11 +607,12 @@ private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                   · ftactic =>
                       exact hJs1 (par_off + new_qn) (step + 1#32) new_qn bk' br' h_f vs_next m_5
                         (by simp only [hstep1_eq]; omega) hcur_next
+                        (by rw [hstep1_eq]; exact hcnt_next)
                         ⟨h_is_ant_f, hb_f, hlen_next, hw_next, hnod_next, hmrk_next, hdm_f, hlv_f,
-                          har_f, hlmp_f, hscp_f, hscc_f, by rw [hstep1_eq]; omega,
+                          har_f, hgu_f, hlmp_f, hscp_f, hscc_f, by rw [hstep1_eq]; omega,
                           by rw [hstep1_eq]; omega, by rw [hnext_bump]; omega,
                           by rw [hnext_bump]; omega, hbk',
-                          by rw [hstep1_eq]; exact hcnt_next,
+                          by rw [hstep1_eq]; exact hcl_next,
                           by rw [hstep1_eq]; exact hmat_next,
                           by rw [hstep1_eq]; exact hlay_next, hm_next⟩
               · intro Js_3 hJs_3
@@ -582,12 +645,16 @@ private abbrev tryLitPickPostExpr (hp elimBound lmPtr scrPtr cap : BitVec 64)
               (Expr.jump Js (Arg.var bump_bv, Arg.var step, Arg.var cur_qn, Arg.var best_k,
                 Arg.var best_red, ()))
               (cLet (OpCode.add i32) (Arg.var bump_bv, Arg.var p_80.fst, ()) fun p_82 =>
-               Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [i32])
-                 "kissat_factor_filter_row"
-                 (Arg.var hp, Arg.var row_off, Arg.var bump_bv, Arg.var p_82.fst,
-                   Arg.var cur_qn, Arg.var best_lit, ()) fun p_83 =>
-               tryLitAfterFilterExpr lmPtr scrPtr elimBound sc bump_bv step best_k best_red
-                 p_82.fst best_lit p_83.fst Js Js_1))
+               cLet (OpCode.zext 32 64) (Arg.var best_lit, ()) fun p_97 =>
+               cLet (OpCode.add i64) (Arg.var lmPtr, Arg.var p_97.fst, ()) fun p_98 =>
+               cLet (OpCode.trunc 32 8) (Arg.imm (t := i32) 1, ()) fun p_99 =>
+               cSt i8 (Arg.var p_99.fst) (Arg.var p_98.fst)
+               (Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [i32])
+                  "kissat_factor_filter_row"
+                  (Arg.var hp, Arg.var row_off, Arg.var bump_bv, Arg.var p_82.fst,
+                    Arg.var cur_qn, Arg.var best_lit, ()) fun p_83 =>
+                tryLitAfterFilterExpr lmPtr scrPtr elimBound sc bump_bv step best_k best_red
+                  p_82.fst best_lit p_83.fst Js Js_1)))
             Blocks.nil)
           (fun Js_2 =>
             cLet (OpCode.cmp CmpOp.ugt i32 Ty.bool) (Arg.var p_79.fst, Arg.var cur_qn, ()) fun p =>
@@ -605,7 +672,9 @@ private theorem tryLitPickPost_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hw_p : FactorWitnessInv F0 F_cur h_s vs_p)
     (hnod_e : ArenaVarsNodup h_s.arena_len.toNat vs_p.arena)
     (hmrk_p : MrkZero h_s vs_p) (hdm_e : h_s.dense_mode ≠ 0#64) (hlv_e : h_s.cur_level = 0#64)
-    (har_e : vs_p.arena = vs.arena)
+    (har_e : ∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
+      r ∈ arenaClauseRefs vs_p.arena h_s.arena_len.toNat)
+    (hgu_e : vs_p.glue_used = vs.glue_used)
     (hlmp_s : h_s.lit_mark = h_0.lit_mark) (hscp_s : h_s.scratch_buf = h_0.scratch_buf)
     (hscc_s : h_s.scratch_cap = h_0.scratch_cap)
     (hsc_def : sc.toNat = factorStepsCap h_0.scratch_cap.toNat)
@@ -629,15 +698,17 @@ private theorem tryLitPickPost_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hJs1 : ∀ b s cq bk br h_x vs_x m_x,
       sc.toNat - s.toNat < sc.toNat - step.toNat →
       cq = vs_x.scratch_buf[2 * sc.toNat + (s.toNat - 1)]?.getD 0#32 →
+      TryLitCountedInv h_x vs_x s.toNat →
       TryLitExitInv F0 F_cur h h_0 vs hp sc R b s bk h_x vs_x m_x →
       Js_1 (b, s, cq, bk, br, ()) m_x) :
     wp Γ Q X (tryLitPickPostExpr hp elimBound h_s.lit_mark h_s.scratch_buf h_s.scratch_cap sc
       bump_bv step cur_qn best_k best_red row_off best_lit Js Js_1) m_p := by
   have hsc_e : factorStepsCap h_s.scratch_cap.toNat = sc.toNat := by rw [hscc_s, ← hsc_def]
+  have hcl_p := tryLitClearInv_of_counted hb_s hcnt_p
   have h_ex_p : Js (bump_bv, step, cur_qn, best_k, best_red, ()) m_p :=
     hJs bump_bv step cur_qn best_k best_red h_s vs_p m_p
-      ⟨h_is_ant_s, hb_s, hlen_p, hw_p, hnod_e, hmrk_p, hdm_e, hlv_e, har_e,
-        hlmp_s, hscp_s, hscc_s, hstep1, by omega, hblo, hbhi, hbk, hcnt_p, hmat_p, hlay_p,
+      ⟨h_is_ant_s, hb_s, hlen_p, hw_p, hnod_e, hmrk_p, hdm_e, hlv_e, har_e, hgu_e,
+        hlmp_s, hscp_s, hscc_s, hstep1, by omega, hblo, hbhi, hbk, hcl_p, hmat_p, hlay_p,
         hm_p_tl⟩
   dsimp only [tryLitPickPostExpr, cLet, cLd]
   sym =>
@@ -680,63 +751,105 @@ private theorem tryLitPickPost_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                   have h2 : (2#32 : BitVec 32).toNat = 2 := rfl
                   exact Nat.not_lt.mp (by simpa [h2] using hc)
                 let par_off := bump_bv + max_new
-                have hm_p_f := hm_p_tl
-                rw [tryLitArrs_split_filter h_s vs_p] at hm_p_f
-                have hpre_flt := tryLitCountedInv_to_filter_pre hcnt_p
                 have hbump2_le : bump_bv.toNat + 2 * max_new.toNat ≤ h_s.scratch_cap.toNat := by
                   omega
                 have hpar_eq : par_off.toNat = bump_bv.toNat + max_new.toNat := by
                   dsimp only [par_off]
                   rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-                refine wp_call_of_spec _ _
-                  (hFilter (hp, row_off, bump_bv, par_off, cur_qn, best_lit, ()) _ _ _
-                    ⟨F_cur, h_s, vs_p, step.toNat, bump_bv.toNat,
-                      (ArrSet h_s (List.filter (fun t => !decide (t ∈ factorFilterRowArrs))
-                        factorTryLitArrs) vs_p ⋆ R),
-                      hb_s, tryLit_arrLensOk_mono (fun a ha => by
-                        cases a <;> first | exact absurd ha (by decide) | exact (by decide))
-                        hlen_p,
-                      hw_p.arena, hw_p.watches, hnod_e, hlv_e, hdm_e,
-                      (by rw [hsc_e]; exact hsc_pos), hstep1, (by rw [hsc_e]; exact hstep_lt),
-                      h_ro_nat.symm, h_qn_nat.symm, rfl, (by rw [hpar_eq]; omega),
-                      (by rw [hpar_eq, Nat.add_sub_cancel_left]; omega),
-                      hbest_lt, hmat_p, hpre_flt.1, hpre_flt.2,
-                      by simpa only [sep_assoc] using hm_p_f, ?_⟩)
-                intro new_qn sb_f ant_f m_f h_f vs_f max_new_n hsb_f_len hnqn_le hsb_pres
-                  hnm hm_f
-                have hmax_eq : max_new_n = max_new.toNat := by
-                  dsimp only [max_new_n]; rw [hpar_eq]; omega
-                rw [hmax_eq] at hnqn_le hsb_pres
-                have hm_f_tl : (Eq (h_f.At hp) ⋆ ArrSet h_f factorTryLitArrs
-                    (vs_p.set .scratch_buf sb_f) ⋆ R) m_f := by
-                  have h_cfg_f : h_s.CfgEq h_f := FullHdr.CfgEq.refl h_s
-                  rw [tryLitArrs_split_filter h_f (vs_p.set .scratch_buf sb_f)]
-                  have hr : ArrSet h_f (List.filter (fun t => !decide (t ∈ factorFilterRowArrs))
-                      factorTryLitArrs) (vs_p.set .scratch_buf sb_f) =
-                      ArrSet h_s (List.filter (fun t => !decide (t ∈ factorFilterRowArrs))
-                        factorTryLitArrs) vs_p := by
-                    rw [ArrSet.congr_hdr (FullHdr.CfgEq.symm h_cfg_f)]
-                    exact ArrSet.congr_vals (fun a ha => by
-                      cases a <;> first | exact absurd ha (by decide) | rfl)
-                  rw [hr]; simpa only [vs_f, sep_assoc] using hm_f
-                have hcur_le : new_qn.toNat ≤
-                    (vs_p.scratch_buf[2 * sc.toNat + (step.toNat - 1)]?.getD 0#32).toNat := by
-                  have hmn_le : max_new.toNat ≤ cur_qn.toNat := by
-                    rw [hmax_nat]; exact Nat.min_le_right _ _
-                  rw [← hcur_qn]
-                  omega
-                exact tryLitAfterFilter_wp rfl h_is_ant_s hb_s hlen_p hw_p
-                  hnod_e hmrk_p hdm_e hlv_e har_e hlmp_s hscp_s hscc_s hsc_def hsc_le
-                  hstep1 hstep_lt hblo hbhi hbk hcnt_p hmat_p hlay_p hbest_lt
-                  hbump2_le hpar_eq (by rw [hsc_e]) hcur_le hsb_f_len hnqn_le
-                  (fun idx h1 h2 h3 =>
-                    hsb_pres idx h1 h2 (by simpa only [par_off, hpar_eq] using h3))
-                  (fun nm hnm' => by
-                    have h_it := hnm nm hnm'
-                    dsimp only
-                    rw [h_qn_nat, h_ro_nat]
-                    simpa only [par_off, hpar_eq] using h_it)
-                  hm_f_tl hJs hJs1
+                have hmv_lt := hb_s.max_vars_lt
+                unfold dimacsBound at hmv_lt
+                have hlm_len : vs_p.lit_mark.length = 2 * h_s.max_vars.toNat :=
+                  hlen_p .lit_mark (by decide)
+                have h_lm_lt64 : vs_p.lit_mark.length < 2 ^ 64 := by omega
+                have h_bl_lm : best_lit.toNat < vs_p.lit_mark.length := by
+                  have := hb_s.cur_vars_le; omega
+                rw [tryLit_split_clear_eq] at hm_p_tl
+                sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                      rename_i m_m lm1 hlm1 hlm1_len hm_m
+                      let vs_m := vs_p.set .lit_mark lm1
+                      have hlm1_len' : lm1.length = 2 * h_s.max_vars.toNat :=
+                        hlm1_len.trans hlm_len
+                      have hlen_m : ArrLensOk h_s factorTryLitArrs vs_m :=
+                        tryLit_arrLensOk_set (by simp only [expectedArrLen]; exact hlm1_len') hlen_p
+                      have hm_m_tl :
+                          (Eq (h_s.At hp) ⋆ ArrSet h_s factorTryLitArrs vs_m ⋆ R) m_m := by
+                        rw [tryLit_split_clear_eq]
+                        have hrest : ArrSet h_s tryLitClearRest vs_m =
+                            ArrSet h_s tryLitClearRest vs_p :=
+                          ArrSet.congr_vals (fun a ha => by
+                            cases a <;> first | exact absurd ha (by decide) | rfl)
+                        rw [hrest]
+                        dsimp only [vs_m, ArrVals.set]
+                        simpa only [sep_assoc] using hm_m
+                      have hm_p_f := hm_m_tl
+                      rw [tryLitArrs_split_filter h_s vs_m] at hm_p_f
+                      have hpre_flt := tryLitCountedInv_to_filter_pre_mark hb_s hlm_len hbest_lt
+                        hcnt_p
+                      have hpre_flt1 : ∀ l < 2 * h_s.max_vars.toNat,
+                          (vs_m.lit_mark[l]?.getD 0#8 &&& 2#8) = 0#8 := by
+                        simpa [vs_m, ArrVals.set, hlm1] using hpre_flt.1
+                      have hpre_flt2 : ∀ r < step.toNat,
+                          (vs_m.lit_mark[(vs_m.scratch_buf[r]?.getD 0#32).toNat]?.getD 0#8 &&&
+                            1#8) ≠ 0#8 := by
+                        simpa [vs_m, ArrVals.set, hlm1] using hpre_flt.2
+                      refine wp_call_of_spec _ _
+                        (hFilter (hp, row_off, bump_bv, par_off, cur_qn, best_lit, ()) _ _ _
+                          ⟨F_cur, h_s, vs_m, step.toNat, bump_bv.toNat,
+                            (ArrSet h_s (List.filter (fun t => !decide (t ∈ factorFilterRowArrs))
+                              factorTryLitArrs) vs_m ⋆ R),
+                            hb_s, tryLit_arrLensOk_mono (fun a ha => by
+                              cases a <;> first | exact absurd ha (by decide) | exact (by decide))
+                              hlen_m,
+                            hw_p.arena, hw_p.watches, hnod_e, hlv_e, hdm_e,
+                            (by rw [hsc_e]; exact hsc_pos), hstep1, (by rw [hsc_e]; exact hstep_lt),
+                            h_ro_nat.symm, h_qn_nat.symm, rfl, (by rw [hpar_eq]; omega),
+                            (by rw [hpar_eq, Nat.add_sub_cancel_left]; omega),
+                            hbest_lt, hmat_p, hpre_flt1, hpre_flt2,
+                            by simpa only [sep_assoc] using hm_p_f, ?_⟩)
+                      intro new_qn sb_f ant_f m_f h_f vs_f max_new_n hsb_f_len hnqn_le hsb_pres
+                        hnm hm_f
+                      have hmax_eq : max_new_n = max_new.toNat := by
+                        dsimp only [max_new_n]; rw [hpar_eq]; omega
+                      rw [hmax_eq] at hnqn_le hsb_pres
+                      have hm_f_tl : (Eq (h_f.At hp) ⋆ ArrSet h_f factorTryLitArrs
+                          ((vs_p.set .lit_mark (vs_p.lit_mark.set best_lit.toNat 1#8)).set
+                            .scratch_buf sb_f) ⋆ R) m_f := by
+                        have h_cfg_f : h_s.CfgEq h_f := FullHdr.CfgEq.refl h_s
+                        have hvs_eq : vs_m.set .scratch_buf sb_f =
+                            (vs_p.set .lit_mark (vs_p.lit_mark.set best_lit.toNat 1#8)).set
+                              .scratch_buf sb_f := by
+                          simp [vs_m, hlm1]
+                        rw [← hvs_eq, tryLitArrs_split_filter h_f (vs_m.set .scratch_buf sb_f)]
+                        have hr : ArrSet h_f (List.filter (fun t =>
+                            !decide (t ∈ factorFilterRowArrs)) factorTryLitArrs)
+                              (vs_m.set .scratch_buf sb_f) =
+                            ArrSet h_s (List.filter (fun t => !decide (t ∈ factorFilterRowArrs))
+                              factorTryLitArrs) vs_m := by
+                          rw [ArrSet.congr_hdr (FullHdr.CfgEq.symm h_cfg_f)]
+                          exact ArrSet.congr_vals (fun a ha => by
+                            cases a <;> first | exact absurd ha (by decide) | rfl)
+                        rw [hr]
+                        simpa only [vs_f, sep_assoc] using hm_f
+                      have hcur_le : new_qn.toNat ≤
+                          (vs_p.scratch_buf[2 * sc.toNat + (step.toNat - 1)]?.getD 0#32).toNat := by
+                        have hmn_le : max_new.toNat ≤ cur_qn.toNat := by
+                          rw [hmax_nat]; exact Nat.min_le_right _ _
+                        rw [← hcur_qn]
+                        omega
+                      exact tryLitAfterFilter_wp rfl h_is_ant_s hb_s hlen_p hw_p
+                        hnod_e hmrk_p hdm_e hlv_e har_e hgu_e hlmp_s hscp_s hscc_s hsc_def hsc_le
+                        hstep1 hstep_lt hblo hbhi hbk hcnt_p hmat_p hlay_p hbest_lt
+                        hbump2_le hpar_eq (by rw [hsc_e]) hcur_le hsb_f_len hnqn_le
+                        (fun idx h1 h2 h3 =>
+                          hsb_pres idx h1 h2 (by simpa only [par_off, hpar_eq] using h3))
+                        (fun nm hnm' => by
+                          have h_it := hnm nm hnm'
+                          dsimp only
+                          rw [h_qn_nat, h_ro_nat]
+                          simpa only [vs_m, ArrVals.set, par_off, hpar_eq] using h_it)
+                        hm_f_tl hJs hJs1
         · intro Js2 hJs2
           dsimp only
           sym =>
@@ -784,6 +897,7 @@ private theorem tryLitStepBody_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hstep_lt : step.toNat < sc.toNat) (_hcur_ge2 : 2 ≤ cur_qn.toNat)
     (hcur_qn : cur_qn = vs_e.scratch_buf[2 * sc.toNat + (step.toNat - 1)]?.getD 0#32)
     (hrow_def : row_off = vs_e.scratch_buf[sc.toNat + (step.toNat - 1)]?.getD 0#32)
+    (hcnt : TryLitCountedInv h_e vs_e step.toNat)
     (hInv : TryLitExitInv F0 F_cur h h_0 vs hp sc R bump_bv step best_k h_e vs_e m')
     (hJs : ∀ b s cq bk br h_x vs_x m_x,
       TryLitExitInv F0 F_cur h h_0 vs hp sc R b s bk h_x vs_x m_x →
@@ -791,12 +905,13 @@ private theorem tryLitStepBody_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hJs1 : ∀ b s cq bk br h_x vs_x m_x,
       sc.toNat - s.toNat < sc.toNat - step.toNat →
       cq = vs_x.scratch_buf[2 * sc.toNat + (s.toNat - 1)]?.getD 0#32 →
+      TryLitCountedInv h_x vs_x s.toNat →
       TryLitExitInv F0 F_cur h h_0 vs hp sc R b s bk h_x vs_x m_x →
       Js_1 (b, s, cq, bk, br, ()) m_x) :
     wp Γ Q X (tryLitStepBodyExpr hp initLits elimBound h_0.lit_mark h_0.scratch_buf
       h_0.scratch_cap sc f0 bump_bv step cur_qn best_k best_red row_off Js Js_1) m' := by
-  rcases hInv with ⟨h_ant, hb_e, hlen_e, hw_e, hnod_e, hmrk_e, hdm_e, hlv_e, har_e,
-    hlmp, hscp, hscc, hstep1, _, hblo, hbhi, hbk, hcnt, hmat, hlay, hm'⟩
+  rcases hInv with ⟨h_ant, hb_e, hlen_e, hw_e, hnod_e, hmrk_e, hdm_e, hlv_e, har_e, hgu_e,
+    hlmp, hscp, hscc, hstep1, _, hblo, hbhi, hbk, _, hmat, hlay, hm'⟩
   have h_m_sc : (Eq (h_e.At hp) ⋆ ArrSet h_e factorScanArrs vs_e ⋆
       (ArrSet h_e (List.filter (fun t => !decide (t ∈ factorScanArrs))
         factorTryLitArrs) vs_e ⋆ R)) m' := by
@@ -835,7 +950,7 @@ private theorem tryLitStepBody_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       hb_e, tryLit_arrLensOk_mono (fun a ha => by
         cases a <;> first | exact absurd ha (by decide) | exact (by decide)) hlen_e,
       hw_e.arena, hw_e.watches, hlv_e, hdm_e, h_sc_pre, h_row_bnd, h_row_ent, h_m_sc, ?_⟩)
-  intro ncntd ws_s ws1_s ws2_s ant_s m_s h_s vs_s hlen_s hncnt_le hws1_s hm_s
+  intro ncntd ar_s ws_s ws1_s ws2_s ant_s m_s h_s vs_s hlen_s har_pt_s hncnt_le hws1_s hm_s
   have h_is_ant_s : h_s = h.set_ant_sz h_s.ant_sz := by
     change h_e.set_ant_sz ant_s = h.set_ant_sz (h_e.set_ant_sz ant_s).ant_sz; rw [h_ant]; rfl
   have h_cfg_s : h_e.CfgEq h_s := FullHdr.CfgEq.refl h_e
@@ -846,24 +961,36 @@ private theorem tryLitStepBody_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       (tryLit_arrLensOk_set
         (by simp only [expectedArrLen]; exact hlen_s .work_stk1 (by decide))
         (tryLit_arrLensOk_set
-          (by simp only [expectedArrLen]; exact hlen_s .wsort (by decide)) hlen_e)))
+          (by simp only [expectedArrLen]; exact hlen_s .wsort (by decide))
+          (tryLit_arrLensOk_set
+            (by simp only [expectedArrLen]; exact hlen_s .arena (by decide)) hlen_e))))
+  have har_s_len : ar_s.length = h_e.arena_cap.toNat :=
+    hlen_s .arena (by decide)
+  have ⟨har_refs_es, hw_ar, hnod_ar, hmat_ar⟩ :=
+    tryLit_scan_ar_preserve hb_e (hlen_e .arena (by decide)) har_s_len hw_e hnod_e hmat har_pt_s
   have hw_s : FactorWitnessInv F0 F_cur h_s vs_s :=
-    tryLit_witnessInv_congr_ws hw_e hlv_e rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    tryLit_witnessInv_congr_ws hw_ar hlv_e rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   have hmrk_s : MrkZero h_s vs_s := tryLit_mrkZero_of_eq_arr rfl rfl hmrk_e
   have hscc_es : h_s.scratch_cap = h_e.scratch_cap := rfl
   have hcv_es : h_s.cur_vars = h_e.cur_vars := rfl
   have hmv_es : h_s.max_vars = h_e.max_vars := rfl
   have hal_es : h_s.arena_len = h_e.arena_len := rfl
-  have har_s_eq : vs_s.arena = vs_e.arena := rfl
+  have har_s_eq : vs_s.arena = (vs_e.set .arena ar_s).arena := rfl
   have hsb_s_eq : vs_s.scratch_buf = vs_e.scratch_buf := rfl
   have hlm_s_eq : vs_s.lit_mark = vs_e.lit_mark := rfl
   have hws1_s_eq : vs_s.work_stk1 = ws1_s := rfl
   have hcnt_s : TryLitCountedInv h_s vs_s step.toNat :=
     tryLitCountedInv_congr_scan hcv_es hmv_es (fun _ _ => by rw [hsb_s_eq]) hlm_s_eq hcnt
   have hmat_s : FactorBvaMatrixInv F_cur h_s vs_s step.toNat bump_bv.toNat :=
-    tryLit_bvaMatrix_congr hscc_es hcv_es hal_es har_s_eq hsb_s_eq hmat
+    tryLit_bvaMatrix_congr hscc_es hcv_es hal_es har_s_eq hsb_s_eq hmat_ar
   have hlay_s : FactorBvaLayout h_s vs_s step.toNat :=
     tryLit_bvaLayout_congr hscc_es hsb_s_eq hlay
+  have hgu_s : vs_s.glue_used = vs.glue_used := hgu_e
+  have har_refs_s : ∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
+      r ∈ arenaClauseRefs vs_s.arena h_s.arena_len.toNat := by
+    intro r hr
+    rw [hal_es, har_s_eq]
+    exact har_refs_es r (har_e r hr)
   have hm_s_tl : (Eq (h_s.At hp) ⋆ ArrSet h_s factorTryLitArrs vs_s ⋆ R) m_s := by
     rw [tryLitArrs_split_scan h_s vs_s]
     have hr : ArrSet h_s (List.filter (fun t => !decide (t ∈ factorScanArrs))
@@ -872,7 +999,9 @@ private theorem tryLitStepBody_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           factorTryLitArrs) vs_e := by
       rw [ArrSet.congr_hdr (FullHdr.CfgEq.symm h_cfg_s)]
       exact ArrSet.congr_vals (fun a ha => by
-        cases a <;> first | exact absurd ha (by decide) | rfl)
+        rcases a <;> first
+          | exact absurd ha (by decide)
+          | (dsimp only [vs_s, ArrVals.set, ArrVals.get]; try rfl))
     rw [hr]; simpa only [sep_assoc] using hm_s
   have hm_s_p : (Eq (h_s.At hp) ⋆ ArrSet h_s factorPickCandArrs vs_s ⋆
       (ArrSet h_s (List.filter (fun t => !decide (t ∈ factorPickCandArrs))
@@ -930,7 +1059,7 @@ private theorem tryLitStepBody_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
   have hcur_p : cur_qn = vs_p.scratch_buf[2 * sc.toNat + (step.toNat - 1)]?.getD 0#32 := by
     rw [hsb_p_eq, hsb_s_eq]; exact hcur_qn
   have hnod_p : ArenaVarsNodup h_s.arena_len.toNat vs_p.arena := by
-    rw [hal_es, har_p_eq, har_s_eq]; exact hnod_e
+    rw [har_p_eq]; exact hnod_ar
   have hdm_s : h_s.dense_mode ≠ 0#64 := by
     rw [show h_s.dense_mode = h_e.dense_mode from rfl]; exact hdm_e
   have hlv_s : h_s.cur_level = 0#64 := by
@@ -938,9 +1067,9 @@ private theorem tryLitStepBody_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
   rw [← hlmp_s, ← hscp_s, ← hscc_s]
   clear hm' h_m_sc hm_s hm_s_tl hm_s_p hm_p
   exact tryLitPickPost_wp hFilter h_is_ant_s hb_s hlen_p hw_p hnod_p hmrk_p hdm_s hlv_s
-    (har_p_eq.trans (har_s_eq.trans har_e)) hlmp_s hscp_s hscc_s hsc_def hsc_pos hsc_le
-    hstep1 hstep_lt hblo hbhi hbk hcnt_p hmat_p hlay_p hbest h_ro_p h_qn_p hcur_p hm_p_tl
-    hJs hJs1
+    (by intro r hr; rw [har_p_eq]; exact har_refs_s r hr) hgu_s hlmp_s hscp_s hscc_s hsc_def
+    hsc_pos hsc_le hstep1 hstep_lt hblo hbhi hbk hcnt_p hmat_p hlay_p hbest h_ro_p h_qn_p
+    hcur_p hm_p_tl hJs hJs1
 
 private theorem tryLitStepLoop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hScan : Γ.Has "kissat_factor_scan_candidates" factorScanCandidatesSpec)
@@ -955,7 +1084,7 @@ private theorem tryLitStepLoop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hw_0 : FactorWitnessInv F0 F_cur h_0 vs_0)
     (hnod_0 : ArenaVarsNodup h_0.arena_len.toNat vs_0.arena)
     (hmrk_0 : MrkZero h_0 vs_0) (hdm_0 : h_0.dense_mode ≠ 0#64) (hlv_0 : h_0.cur_level = 0#64)
-    (h_ar_eq : vs_0.arena = vs.arena)
+    (h_ar_eq : vs_0.arena = vs.arena) (h_gu_eq : vs_0.glue_used = vs.glue_used)
     (hsc_def : sc.toNat = factorStepsCap h_0.scratch_cap.toNat)
     (hsc_pos : 1 ≤ sc.toNat) (hsc_le : sc.toNat ≤ 256)
     (h4sc_le : 4 * sc.toNat ≤ h_0.scratch_cap.toNat)
@@ -980,6 +1109,7 @@ private theorem tryLitStepLoop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
         (∀ r, r ∈ arenaClauseRefs vs.arena h.arena_len.toNat →
           r ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
         h.trail_end.toNat ≤ h'.trail_end.toNat →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (ok = true → h'.cur_vars.toNat = h.cur_vars.toNat + 1 ∧
           ∃ k, FactorBvaCommittedOk h' vs' k) →
         (Eq (h'.At hp) ⋆ ArrSet h' factorTryLitArrs vs' ⋆ R) m' →
@@ -995,32 +1125,43 @@ private theorem tryLitStepLoop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (fun (bump_bv, step, _cur_qn, best_k, _, h_e, vs_e) m' =>
       TryLitExitInv F0 F_cur h h_0 vs hp sc R bump_bv step best_k h_e vs_e m')
   · rintro J ⟨bump_bv, step, _cur_qn, best_k, _best_red, h_e, vs_e⟩ m' hInv
-    rcases hInv with ⟨h_ant, hb_e, hlen_e, hw_e, hnod_e, hmrk_e, hdm_e, hlv_e, har_e,
-      hlmp, hscp, hscc, hstep1, hstep_sc, hblo, hbhi, hbk, hcnt, hmat, hlay, hm'⟩
+    rcases hInv with ⟨h_ant, hb_e, hlen_e, hw_e, hnod_e, hmrk_e, hdm_e, hlv_e, har_e, hgu_e,
+      hlmp, hscp, hscc, hstep1, hstep_sc, hblo, hbhi, hbk, hcl, hmat, hlay, hm'⟩
     rw [Blocks.get_here, ← hlmp, ← hscp]
-    refine tryLitClearCommit_wp hCommit h_ant hb_e hlen_e hw_e hnod_e hmrk_e hdm_e hlv_e har_e
-      (by rw [hscc, ← hsc_def]) hstep_sc (by rw [hscc]; exact h4sc_le)
-      hcnt hbk hmat hlay hm' ?_
+    refine tryLitClearCommit_wp hCommit h_ant hb_e hlen_e hw_e hnod_e hmrk_e hdm_e hlv_e
+      (fun r hr => by
+        have hal_eq : h_e.arena_len = h.arena_len := by rw [h_ant]; rfl
+        rw [← hal_eq]; exact har_e r hr)
+      hgu_e (by rw [hscc, ← hsc_def]) hstep_sc (by rw [hscc]; exact h4sc_le)
+      hcl hbk hmat hlay hm' ?_
     intro ok cv' al' ag' wl' wu' te' unass' unfl' ni' nb' hl' qf' ql' inc' oom' bva' asz'
-      rsz' vs' m'' _ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 hok hm''
+      rsz' vs' m'' _ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 hgu' hok hm''
     exact hQ ok cv' al' ag' wl' wu' te' unass' unfl' ni' nb' hl' qf' ql' inc' oom' bva' asz'
-      rsz' vs' m'' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12
+      rsz' vs' m'' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 hgu'
       (fun hok' => ⟨(hok hok').1, best_k.toNat, (hok hok').2⟩) hm''
   · intro Js hJs
     apply wp_while_state proj (fun (_, step, _, _, _, _, _) => sc.toNat - step.toNat)
       (fun (bump_bv, step, cur_qn, best_k, _, h_e, vs_e) m' =>
         cur_qn = vs_e.scratch_buf[2 * sc.toNat + (step.toNat - 1)]?.getD 0#32 ∧
+        TryLitCountedInv h_e vs_e step.toNat ∧
         TryLitExitInv F0 F_cur h h_0 vs hp sc R bump_bv step best_k h_e vs_e m')
     · intro Js1 hJs1
       sym =>
         fsteps_nogrp
         · ftactic =>
+            have hcl_0 := tryLitClearInv_of_counted hb_0 hcnt_0
+            have har_refs_0 : ∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
+                r ∈ arenaClauseRefs vs_0.arena h_0.arena_len.toNat := by
+              intro r hr
+              have hal0 : h_0.arena_len = h.arena_len := by rw [h_is_ant0]; rfl
+              rw [hal0, h_ar_eq]; exact hr
             exact hJs1 (bump0, 1#32, r0n0, 0#32, 0#64, h_0, vs_0) m_0
-              ⟨by simpa using hcur_0,
-                ⟨h_is_ant0, hb_0, hlen_0, hw_0, hnod_0, hmrk_0, hdm_0, hlv_0, h_ar_eq,
-                  rfl, rfl, rfl, by decide, hsc_pos, hbump0_lo, hbump0_hi,
-                  Or.inl rfl, hcnt_0, hmat_0, hlay_0, hm_0⟩⟩
-    · rintro Js1 ⟨bump_bv, step, cur_qn, best_k, best_red, h_e, vs_e⟩ m' ⟨hcur_qn, hInv⟩ hrec
+              ⟨by simpa using hcur_0, hcnt_0,
+                ⟨h_is_ant0, hb_0, hlen_0, hw_0, hnod_0, hmrk_0, hdm_0, hlv_0, har_refs_0,
+                  h_gu_eq, rfl, rfl, rfl, by decide, hsc_pos, hbump0_lo, hbump0_hi,
+                  Or.inl rfl, hcl_0, hmat_0, hlay_0, hm_0⟩⟩
+    · rintro Js1 ⟨bump_bv, step, cur_qn, best_k, best_red, h_e, vs_e⟩ m' ⟨hcur_qn, hcnt_e, hInv⟩
+        hrec
       rw [Blocks.get_here, ← hInv.hlmp, ← hInv.hscp, ← hInv.hscc]
       dsimp only [proj]
       have hmv_lt := hInv.hb.max_vars_lt
@@ -1056,11 +1197,11 @@ private theorem tryLitStepLoop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                 vs_e.scratch_buf[sc.toNat + (step.toNat - 1)]?.getD 0#32 := by
               simp only [hidx_nat, List.getElem?_eq_getElem h_sb_lt2, Option.getD]
             exact tryLitStepBody_wp hScan hPick hFilter h_is_ant0 hsc_def hsc_pos hsc_le hf0
-              hinit hstep_lt hcur_ge2 hcur_qn hrow_d hInv
+              hinit hstep_lt hcur_ge2 hcur_qn hrow_d hcnt_e hInv
               (fun b s cq bk br h_x vs_x m_x hx =>
                 hJs (b, s, cq, bk, br, h_x, vs_x) m_x hx)
-              (fun b s cq bk br h_x vs_x m_x hmeas hcq hx =>
-                hrec (b, s, cq, bk, br, h_x, vs_x) m_x hmeas ⟨hcq, hx⟩)
+              (fun b s cq bk br h_x vs_x m_x hmeas hcq hcnt_x hx =>
+                hrec (b, s, cq, bk, br, h_x, vs_x) m_x hmeas ⟨hcq, hcnt_x, hx⟩)
         · ftactic =>
             clear hm'_cl
             exact hJs (bump_bv, step, cur_qn, best_k, best_red, h_e, vs_e) m' hInv
@@ -1085,6 +1226,7 @@ private abbrev TryLitPostQ (F0 : CNF Nat) (h : FullHdr) (vs : ArrVals)
       (∀ r, r ∈ arenaClauseRefs vs.arena h.arena_len.toNat →
         r ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
       h.trail_end.toNat ≤ h'.trail_end.toNat →
+      vs'.glue_used[23]? = vs.glue_used[23]? →
       (ok = true → h.cur_vars.toNat < h'.cur_vars.toNat ∧
         ∃ bk, FactorBvaCommittedOk h' vs' bk) →
       (Eq (h'.At hp) ⋆ ArrSet h' factorTryLitArrs vs' ⋆ R) m' → Q (ok, ()) m'
@@ -1170,7 +1312,7 @@ private theorem tryLitPostRow0_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
             h_0.q_first h_0.q_last h_0.inconsistent h_0.oom h_0.bva_cnt asz' h_0.res_sz vs_r0 m_ant
             (h_hdr0 ▸ hb_0) (h_hdr0 ▸ hlen_0) ⟨F_cur, h_hdr0 ▸ hw_0⟩ (h_hdr0 ▸ hnod_0)
             (h_hdr0 ▸ hmrk_r0) (h_hdr0 ▸ hlm_r0) (by rw [← h_hdr0]; exact hdm_0) (Nat.le_refl _)
-            (Nat.le_refl _) (fun _ hr => by rw [← h_hdr0]; exact hr) (Nat.le_refl _)
+            (Nat.le_refl _) (fun _ hr => by rw [← h_hdr0]; exact hr) (Nat.le_refl _) rfl
             (fun hb_f => Bool.noConfusion hb_f) (h_hdr0 ▸ hm_fail)
       · ftactic =>
           rename_i m_ant hm_ant
@@ -1262,13 +1404,13 @@ private theorem tryLitPostRow0_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                 have hcur_0 : r0n = vs_0.scratch_buf[2 * sc.toNat]?.getD 0#32 := by
                   rw [h0_sb, hs2]; exact hr0nbv
                 refine tryLitStepLoop_wp hScan hPick hFilter hCommit rfl hb_0 hlen_0' hw_0'
-                  hnod_0' hmrk_0 hdm_0 hlv (h0_ar.trans hr0_ar) hsc_def hsc_pos hsc_le (by omega)
-                  (by rw [hbump0_eq]; omega) (by rw [hbump0_eq]; exact hrm_le) hf0 hinit_le hcnt_0
-                  (by rw [hbump0_eq]; exact hmat_0) hlay_0 hcur_0 hm_0 ?_
+                  hnod_0' hmrk_0 hdm_0 hlv (h0_ar.trans hr0_ar) rfl hsc_def hsc_pos hsc_le
+                  (by omega) (by rw [hbump0_eq]; omega) (by rw [hbump0_eq]; exact hrm_le) hf0
+                  hinit_le hcnt_0 (by rw [hbump0_eq]; exact hmat_0) hlay_0 hcur_0 hm_0 ?_
                 intro ok cv' al' ag' wl' wu' te' unass' unfl' ni' nb' hl' qf' ql' inc' oom' bva'
-                  asz'' rsz' vs_fin m_fin h1 h2 h3 h4 h5 h6 h7 h8 _ h9 h10 h11 h12 h13 hm_fin
+                  asz'' rsz' vs_fin m_fin h1 h2 h3 h4 h5 h6 h7 h8 _ h9 h10 h11 h12 hgu' h13 hm_fin
                 exact hQ ok cv' al' ag' wl' wu' te' unass' unfl' ni' nb' hl' qf' ql' inc' oom' bva'
-                  asz'' rsz' vs_fin m_fin h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12
+                  asz'' rsz' vs_fin m_fin h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 hgu'
                   (fun hok => ⟨show h.cur_vars.toNat < h1.cur_vars.toNat from by
                     have := (h13 hok).1; omega, (h13 hok).2⟩) hm_fin
   · intro Js' hJs'
@@ -1456,7 +1598,7 @@ private theorem tryLitSkel_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       h.unflushed h.num_irred h.num_binary h.heap_len h.q_first h.q_last h.inconsistent h.oom
       h.bva_cnt h.ant_sz h.res_sz vs m (h_as ▸ hb) (h_as ▸ hlen) ⟨F_cur, h_as ▸ hw⟩ (h_as ▸ hnod)
       (h_as ▸ hmrk) (h_as ▸ hlm_zero) (by rw [← h_as]; exact hdm) (Nat.le_refl _) (Nat.le_refl _)
-      (fun _ hr => by rw [← h_as]; exact hr) (Nat.le_refl _)
+      (fun _ hr => by rw [← h_as]; exact hr) (Nat.le_refl _) rfl
       (fun hb_f => Bool.noConfusion hb_f) (h_as ▸ hm)
   dsimp only [tryLitBodySkel, cLet, cLd]
   sym =>

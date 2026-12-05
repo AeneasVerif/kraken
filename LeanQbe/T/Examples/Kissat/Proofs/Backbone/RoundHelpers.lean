@@ -52,69 +52,72 @@ public theorem arrSet_bbRound (h : FullHdr) (vs : ArrVals) :
 
 /-- Header modification envelope maintained inside the `kissat_backbone_round` loop. -/
 @[expose] public def BbRoundLoopHdrRel (h0 h_cur : FullHdr) : Prop :=
-  ∃ te' cl' asz' c0' c1' rsz',
-    h_cur = (((((h0.set_trail_end te').set_cur_level cl').set_ant_sz asz').set_confl_lit0
-      c0').set_confl_lit1 c1').set_res_sz rsz'
+  ∃ te' cl' asz' c0' c1' rsz' st',
+    h_cur = ((((((h0.set_trail_end te').set_cur_level cl').set_ant_sz asz').set_confl_lit0
+      c0').set_confl_lit1 c1').set_res_sz rsz').set_search_ticks st'
 
 public theorem BbRoundLoopHdrRel.refl (h0 : FullHdr) : BbRoundLoopHdrRel h0 h0 := by
-  refine ⟨h0.trail_end, h0.cur_level, h0.ant_sz, h0.confl_lit0, h0.confl_lit1, h0.res_sz, ?_⟩
+  refine ⟨h0.trail_end, h0.cur_level, h0.ant_sz, h0.confl_lit0, h0.confl_lit1, h0.res_sz,
+    h0.search_ticks, ?_⟩
   cases h0; rfl
 
 public theorem BbRoundLoopHdrRel.to_cfgEq {h0 h_cur : FullHdr}
     (hr : BbRoundLoopHdrRel h0 h_cur) : h0.CfgEq h_cur := by
-  rcases hr with ⟨te', cl', asz', c0', c1', rsz', rfl⟩
+  rcases hr with ⟨te', cl', asz', c0', c1', rsz', st', rfl⟩
   cases h0; rfl
 
 public theorem BbRoundLoopHdrRel.cur_vars {h0 h_cur : FullHdr}
     (hr : BbRoundLoopHdrRel h0 h_cur) : h_cur.cur_vars = h0.cur_vars := by
-  rcases hr with ⟨te', cl', asz', c0', c1', rsz', rfl⟩
+  rcases hr with ⟨te', cl', asz', c0', c1', rsz', st', rfl⟩
   cases h0; rfl
 
 public theorem BbRoundLoopHdrRel.wlen {h0 h_cur : FullHdr}
     (hr : BbRoundLoopHdrRel h0 h_cur) : h_cur.wlen = h0.wlen := by
-  rcases hr with ⟨te', cl', asz', c0', c1', rsz', rfl⟩
+  rcases hr with ⟨te', cl', asz', c0', c1', rsz', st', rfl⟩
   cases h0; rfl
 
 public theorem BbRoundLoopHdrRel.set_trail_end_cur_level {h0 h_cur : FullHdr}
     (hr : BbRoundLoopHdrRel h0 h_cur) (te' cl' : BitVec 64) :
     BbRoundLoopHdrRel h0 ((h_cur.set_trail_end te').set_cur_level cl') := by
-  rcases hr with ⟨t, l, a, c0, c1, r, rfl⟩
-  refine ⟨te', cl', a, c0, c1, r, ?_⟩
+  rcases hr with ⟨t, l, a, c0, c1, r, st, rfl⟩
+  refine ⟨te', cl', a, c0, c1, r, st, ?_⟩
   cases h0; rfl
 
 public theorem BbRoundLoopHdrRel.set_trail_end {h0 h_cur : FullHdr}
     (hr : BbRoundLoopHdrRel h0 h_cur) (te' : BitVec 64) :
     BbRoundLoopHdrRel h0 (h_cur.set_trail_end te') := by
-  rcases hr with ⟨t, l, a, c0, c1, r, rfl⟩
-  refine ⟨te', l, a, c0, c1, r, ?_⟩
+  rcases hr with ⟨t, l, a, c0, c1, r, st, rfl⟩
+  refine ⟨te', l, a, c0, c1, r, st, ?_⟩
   cases h0; rfl
 
 public theorem BbRoundLoopHdrRel.set_res_sz {h0 h_cur : FullHdr}
     (hr : BbRoundLoopHdrRel h0 h_cur) (rsz' : BitVec 64) :
     BbRoundLoopHdrRel h0 (h_cur.set_res_sz rsz') := by
-  rcases hr with ⟨t, l, a, c0, c1, r, rfl⟩
-  refine ⟨t, l, a, c0, c1, rsz', ?_⟩
+  rcases hr with ⟨t, l, a, c0, c1, r, st, rfl⟩
+  refine ⟨t, l, a, c0, c1, rsz', st, ?_⟩
   cases h0; rfl
 
 public theorem BbRoundLoopHdrRel.of_prop {h0 h_cur h' : FullHdr}
     (hr : BbRoundLoopHdrRel h0 h_cur)
-    (hp : ∃ te' c0' c1' asz',
-      h' = (((h_cur.set_trail_end te').set_confl_lit0 c0').set_confl_lit1 c1').set_ant_sz asz') :
+    (hp : ∃ te' c0' c1' asz' st',
+      h' = ((((h_cur.set_trail_end te').set_confl_lit0 c0').set_confl_lit1 c1').set_ant_sz
+        asz').set_search_ticks st') :
     BbRoundLoopHdrRel h0 h' := by
-  rcases hr with ⟨t, l, a, c0, c1, r, rfl⟩
-  rcases hp with ⟨te', c0', c1', asz', rfl⟩
-  refine ⟨te', l, asz', c0', c1', r, ?_⟩
+  rcases hr with ⟨t, l, a, c0, c1, r, _, rfl⟩
+  rcases hp with ⟨te', c0', c1', asz', st', rfl⟩
+  refine ⟨te', l, asz', c0', c1', r, st', ?_⟩
   cases h0; rfl
 
 public theorem BbRoundLoopHdrRel.to_roundHdrRel {h0 h_cur : FullHdr}
     (hr : BbRoundLoopHdrRel h0 h_cur)
     (hte : h_cur.trail_end = h0.trail_end) (hcl : h_cur.cur_level = h0.cur_level) :
     BbRoundHdrRel h0 h_cur := by
-  rcases hr with ⟨t, l, a, c0, c1, r, rfl⟩
-  dsimp only [FullHdr.set_res_sz, FullHdr.set_confl_lit1, FullHdr.set_confl_lit0,
-    FullHdr.set_ant_sz, FullHdr.set_cur_level, FullHdr.set_trail_end] at hte hcl ⊢
+  rcases hr with ⟨t, l, a, c0, c1, r, st, rfl⟩
+  dsimp only [FullHdr.set_search_ticks, FullHdr.set_res_sz, FullHdr.set_confl_lit1,
+    FullHdr.set_confl_lit0, FullHdr.set_ant_sz, FullHdr.set_cur_level, FullHdr.set_trail_end]
+    at hte hcl ⊢
   subst hte; subst hcl
-  refine ⟨a, c0, c1, r, ?_⟩
+  refine ⟨a, c0, c1, r, st, ?_⟩
   cases h0; rfl
 
 public theorem BbRoundLoopHdrRel.hdrOk {h0 h_cur : FullHdr} {vs : ArrVals}
@@ -124,7 +127,7 @@ public theorem BbRoundLoopHdrRel.hdrOk {h0 h_cur : FullHdr} {vs : ArrVals}
 
 public theorem BbRoundLoopHdrRel.to_hdrFrame {h0 h_cur : FullHdr}
     (hr : BbRoundLoopHdrRel h0 h_cur) : BbHdrFrame h0 h_cur := by
-  rcases hr with ⟨te', cl', asz', c0', c1', rsz', rfl⟩
+  rcases hr with ⟨te', cl', asz', c0', c1', rsz', st', rfl⟩
   cases h0; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 public theorem BbTrailInv.tighten_max {F_cur : List (List Nat)}
@@ -508,7 +511,8 @@ public theorem bb_round_probe_assign_ok {F_cur : List (List Nat)} {h0 h_cur : Fu
       List.getElem?_set_self (by omega), Option.getD_some]
   refine ⟨hte_lt, hte1, hnl1, hsav_lt_trl,
     (hrel.set_trail_end_cur_level (saved + 1#64) nlvl).of_prop
-      ⟨saved + 1#64, h_cur.confl_lit0, h_cur.confl_lit1, h_cur.ant_sz, by cases h_cur; rfl⟩,
+      ⟨saved + 1#64, h_cur.confl_lit0, h_cur.confl_lit1, h_cur.ant_sz, h_cur.search_ticks,
+        by cases h_cur; rfl⟩,
     hok_pre, hprop_pre, hseg, hrsn_sav, fun i hi => by
       have hi' : i < h_cur.trail_end.toNat := hi
       exact ⟨List.getElem?_set_ne (by dsimp only [saved]; omega),
@@ -522,11 +526,12 @@ private theorem bb_round_hdrOk_of_prop {F_cur : List (List Nat)}
     (hcfg : h_p.CfgEq h_x) (hcv_eq : h_x.cur_vars = h_p.cur_vars)
     (hw_eq : h_x.wlen = h_p.wlen) (hte : h_x.trail_end.toNat ≤ h_x.cur_vars.toNat) :
     BbRoundHdrOk h_x vs_p' := by
-  have hp_cfg : h_pre.CfgEq h_p := by rcases hpost.hdr_eq with ⟨t, c0, c1, a, rfl⟩; cases h_pre; rfl
+  have hp_cfg : h_pre.CfgEq h_p := by
+    rcases hpost.hdr_eq with ⟨t, c0, c1, a, _, rfl⟩; cases h_pre; rfl
   have hp_cv : h_p.cur_vars = h_pre.cur_vars := by
-    rcases hpost.hdr_eq with ⟨t, c0, c1, a, rfl⟩; cases h_pre; rfl
+    rcases hpost.hdr_eq with ⟨t, c0, c1, a, _, rfl⟩; cases h_pre; rfl
   have hp_wl : h_p.wlen = h_pre.wlen := by
-    rcases hpost.hdr_eq with ⟨t, c0, c1, a, rfl⟩; cases h_pre; rfl
+    rcases hpost.hdr_eq with ⟨t, c0, c1, a, _, rfl⟩; cases h_pre; rfl
   have h1 := bbRoundHdrOk_congr (hp_cfg.trans hcfg) (hcv_eq.trans hp_cv) (hw_eq.trans hp_wl)
     hte hok_pre
   rcases hpost.arrs_eq with ⟨va', lv', rs', tr', hvs_eq⟩
@@ -580,9 +585,9 @@ public theorem bb_round_prop_true_inv {F_cur : List (List Nat)} {h0 h_cur h_pre 
   have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := by bv_omega
   have hrel_p : BbRoundLoopHdrRel h0 h_p := hrel_pre.of_prop hpost.hdr_eq
   have h_p_cl : h_p.cur_level = h_pre.cur_level := by
-    rcases hpost.hdr_eq with ⟨t, c0, c1, a, rfl⟩; cases h_pre; rfl
+    rcases hpost.hdr_eq with ⟨t, c0, c1, a, _, rfl⟩; cases h_pre; rfl
   have hp_cv : h_p.cur_vars = h_pre.cur_vars := by
-    rcases hpost.hdr_eq with ⟨t, c0, c1, a, rfl⟩; cases h_pre; rfl
+    rcases hpost.hdr_eq with ⟨t, c0, c1, a, _, rfl⟩; cases h_pre; rfl
   rcases hpost.arrs_eq with ⟨va', lv', rs', tr', hvs_eq⟩
   have hok_p := bb_round_hdrOk_of_prop hok_pre hpost (by cases h_p; rfl) rfl rfl
     (by rw [hp_cv]; exact BbTrailInv.te_le_cur_vars hpost.trail_inv)
@@ -624,9 +629,9 @@ public theorem bb_round_pre_analyze {F_cur : List (List Nat)} {h0 h_cur h_pre h_
   have hrel_a := hrel_p.set_res_sz h0.trail_end
   have hp_cv : h_pre.cur_vars = h0.cur_vars := hrel_pre.cur_vars
   have ha_cv : h_a.cur_vars = h_pre.cur_vars := by
-    rcases hpost.hdr_eq with ⟨t, c0', c1', a, rfl⟩; cases h_pre; rfl
+    rcases hpost.hdr_eq with ⟨t, c0', c1', a, _, rfl⟩; cases h_pre; rfl
   have ha_cl : h_a.cur_level = h_pre.cur_level := by
-    rcases hpost.hdr_eq with ⟨t, c0', c1', a, rfl⟩; cases h_pre; rfl
+    rcases hpost.hdr_eq with ⟨t, c0', c1', a, _, rfl⟩; cases h_pre; rfl
   have ha_te : h_a.trail_end = h_p.trail_end := rfl
   have hmx := hok_pre.max_vars_lt; unfold dimacsBound at hmx
   have hcv := hok_pre.cur_vars_le
@@ -634,7 +639,7 @@ public theorem bb_round_pre_analyze {F_cur : List (List Nat)} {h0 h_cur h_pre h_
   have hok_a := bb_round_hdrOk_of_prop (h_x := h_a) hok_pre hpost
     (by dsimp only [h_a]; cases h_p; rfl) rfl rfl (by
       have hp_cv' : h_p.cur_vars = h_pre.cur_vars := by
-        rcases hpost.hdr_eq with ⟨t, c0', c1', a, rfl⟩; cases h_pre; rfl
+        rcases hpost.hdr_eq with ⟨t, c0', c1', a, _, rfl⟩; cases h_pre; rfl
       change h_p.trail_end.toNat ≤ h_p.cur_vars.toNat
       rw [hp_cv']; exact BbTrailInv.te_le_cur_vars hpost.trail_inv)
   have hmrk_p' : ∀ v < h_a.max_vars.toNat, vs_p'.mark[v]?.getD 0#8 = 0#8 := by
@@ -660,8 +665,32 @@ public theorem bb_round_pre_analyze {F_cur : List (List Nat)} {h0 h_cur h_pre h_
     hpost.on_confl rfl
   have hc0_32 : c0.toNat = h_p.confl_lit0.toNat := by grind
   have hc1_32 : c1.toNat = h_p.confl_lit1.toNat := by grind
-  obtain ⟨idx1, hi1_lt, hi1_eq⟩ :=
-    hpost.trail_inv.vals_false_trl h_p.confl_lit1.toNat hc1_lt hc1_ff
+  have hc1_not_val : vs_p'.values[h_p.confl_lit1.toNat ^^^ 1]?.getD 0#8 = 1#8 :=
+    (hpost.trail_inv.vals_neg_iff h_p.confl_lit1.toNat hc1_lt).mp hc1_ff
+  have hidx1_ex :
+      ((vs_p'.level[c1.toNat / 2]?.getD 0#32).toNat = 0 ∧
+        (cnfOfClauses F_cur).EntailsClause (cnfClause [c1.toNat ^^^ 1])) ∨
+      ∃ idx1 < h_a.trail_end.toNat,
+        (vs_p'.trail[idx1]?.getD 0#32).toNat = c1.toNat ^^^ 1 := by
+    have hnot_lt : h_p.confl_lit1.toNat ^^^ 1 < 2 * h_pre.cur_vars.toNat :=
+      litNeg_lt_two_mul hc1_lt
+    by_cases hv0 : vs0.values[h_p.confl_lit1.toNat ^^^ 1]?.getD 0#8 = 0#8
+    · obtain ⟨idx1, _, hi1_lt, hi1_eq⟩ :=
+        hpost.trail_inv.vals_true_new _ hnot_lt hv0 hc1_not_val
+      exact Or.inr ⟨idx1, by rw [ha_te]; exact hi1_lt, by rw [hc1_32]; exact hi1_eq⟩
+    · have hv1 : vs0.values[h_p.confl_lit1.toNat ^^^ 1]?.getD 0#8 = 1#8 := by
+        rcases hpost.trail_inv.vals0_dom _ hnot_lt with h0d | h1d | hffd
+        · exact absurd h0d hv0
+        · exact h1d
+        · have hpre_eq := hpost.trail_inv.vals_prefix _ hnot_lt hv0
+          rw [hffd, hc1_not_val] at hpre_eq; cases hpre_eq
+      have hlv0 := hpost.trail_inv.lvl_vals0_prefix _ hnot_lt hv1
+      have hlv_z := hpost.trail_inv.vals0_lvl_zero _ hnot_lt hv1
+      have hent1 := hpost.trail_inv.vals0_l0_entails _ hnot_lt hv1
+      rw [nat_xor1_div2] at hlv0 hlv_z
+      refine Or.inl ⟨?_, ?_⟩
+      · rw [hc1_32, hlv0.1]; exact hlv_z
+      · rw [hc1_32]; exact hent1
   refine ⟨hrel_a,
     ⟨bbRoundHdrOk_to_analyze hok_a, htrl_ok,
      by change h0.trail_end.toNat ≤ h_cur.trail_end.toNat; exact hsav0_le,
@@ -672,7 +701,7 @@ public theorem bb_round_pre_analyze {F_cur : List (List Nat)} {h0 h_cur h_pre h_
      by rw [hc1_32, ha_cv]; exact hc1_lt,
      by rw [hc0_32, hc1_32]; exact hent_c,
      ⟨idx0, hi0_ge, by rw [ha_te]; exact hi0_lt, by rw [hc0_32]; exact hi0_eq⟩,
-     ⟨idx1, by rw [ha_te]; exact hi1_lt, by rw [hc1_32]; exact hi1_eq⟩⟩⟩
+     hidx1_ex⟩⟩
 
 public theorem bb_round_after_analyze_unwind {F_cur : List (List Nat)}
     {h0 h_cur h_pre h_p h_a : FullHdr} {vs0 vs vs_p vs_p' : ArrVals}
@@ -720,9 +749,9 @@ public theorem bb_round_after_analyze_unwind {F_cur : List (List Nat)}
     change h_cur.trail_end.toNat ≤ h_u.cur_vars.toNat
     rw [hu_cv, ← hrel_before.cur_vars]; exact hok_before.trail_end_le
   have hp_cv : h_p.cur_vars = h_pre.cur_vars := by
-    rcases hpost_p.hdr_eq with ⟨t, c0, c1, a, rfl⟩; cases h_pre; rfl
+    rcases hpost_p.hdr_eq with ⟨t, c0, c1, a, _, rfl⟩; cases h_pre; rfl
   have hp_wl : h_p.wlen = h_pre.wlen := by
-    rcases hpost_p.hdr_eq with ⟨t, c0, c1, a, rfl⟩; cases h_pre; rfl
+    rcases hpost_p.hdr_eq with ⟨t, c0, c1, a, _, rfl⟩; cases h_pre; rfl
   have h_u_base := bb_round_hdrOk_of_prop hok_pre hpost_p hcfg_pu
     (by rw [hu_cv, hp_cv, hp_cv_eq])
     (by
@@ -965,9 +994,9 @@ public theorem bb_round_uip_prop_true_inv {F_cur : List (List Nat)} {h0 h_u h_pr
   have hci1 : (ci + 1#64).toNat = ci.toNat + 1 := by bv_omega
   have hrel_p2 := hrel_pre2.of_prop hpost2.hdr_eq
   have hp2_cl : h_p2.cur_level = h_u.cur_level := by
-    rw [← hcl_p2]; rcases hpost2.hdr_eq with ⟨t, c0, c1, a, rfl⟩; cases h_pre2; rfl
+    rw [← hcl_p2]; rcases hpost2.hdr_eq with ⟨t, c0, c1, a, _, rfl⟩; cases h_pre2; rfl
   have hp2_cv : h_p2.cur_vars = h_pre2.cur_vars := by
-    rcases hpost2.hdr_eq with ⟨t, c0, c1, a, rfl⟩; cases h_pre2; rfl
+    rcases hpost2.hdr_eq with ⟨t, c0, c1, a, _, rfl⟩; cases h_pre2; rfl
   rcases hpost2.arrs_eq with ⟨va', lv', rs', tr', hvs_eq⟩
   have hok_p2 := bb_round_hdrOk_of_prop hok_pre2 hpost2 (by cases h_p2; rfl) rfl rfl (by
     rw [hp2_cv]; exact BbTrailInv.te_le_cur_vars (hcl_p2 ▸ hpost2.trail_inv))
@@ -1190,21 +1219,21 @@ private theorem bb_round_filter_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
            (Expr.let_ (op2 (.add i64) (Arg.var p_8.1) (Arg.imm 1)) fun p =>
             Expr.let_ (op2 (.add i64) (Arg.var p_8.2.1) (Arg.imm 1)) fun p_12 =>
             Expr.jump Js.1 (Arg.var p.1, Arg.var p_12.1, ())))
-        (Expr.call (as := [i64, i64, i64]) (bs := []) "kissat_backbone_backtrack"
-          (Arg.var hp, Arg.var saved0, Arg.imm 0, ()) fun _ =>
-         Expr.group (sig := [[i64]])
-           (fun _ => Blocks.cons (fun p_11 =>
-             Expr.group (sig := [[i64]])
-               (fun _ => Blocks.cons (fun p_12 =>
-                 Expr.let_ (op2 (.or i64) (Arg.var ucnt) (Arg.var p_12.1)) fun p =>
-                 Expr.let_ (op2 (.add i64) (Arg.var hp) (Arg.imm 1144)) fun p_13 =>
-                 Expr.store (Arg.var p.1) (Arg.var p_13.1)
-                   (Expr.ret (Arg.var p_11.1, ()))) Blocks.nil)
-               fun Js => Expr.jnz (Arg.var incons)
-                 (Expr.jump Js.1 (Arg.imm 9223372036854775808, ()))
-                 (Expr.jump Js.1 (Arg.imm 0, ()))) Blocks.nil)
-           fun Js => Expr.jnz (Arg.var incons) (Expr.jump Js.1 (Arg.var p_8.1, ()))
-             (bbRoundFilterExpr vals fl cands p_8.1 Js.1))) Blocks.nil)
+        (Expr.group (sig := [[i64]])
+          (fun _ => Blocks.cons (fun p_11 =>
+            Expr.call (as := [i64, i64, i64]) (bs := []) "kissat_backbone_backtrack"
+              (Arg.var hp, Arg.var saved0, Arg.imm 0, ()) fun _ =>
+            Expr.group (sig := [[i64]])
+              (fun _ => Blocks.cons (fun p_12 =>
+                Expr.let_ (op2 (.or i64) (Arg.var ucnt) (Arg.var p_12.1)) fun p =>
+                Expr.let_ (op2 (.add i64) (Arg.var hp) (Arg.imm 1144)) fun p_13 =>
+                Expr.store (Arg.var p.1) (Arg.var p_13.1)
+                  (Expr.ret (Arg.var p_11.1, ()))) Blocks.nil)
+              fun Js => Expr.jnz (Arg.var incons)
+                (Expr.jump Js.1 (Arg.imm 9223372036854775808, ()))
+                (Expr.jump Js.1 (Arg.imm 0, ()))) Blocks.nil)
+          fun Js => Expr.jnz (Arg.var incons) (Expr.jump Js.1 (Arg.var p_8.1, ()))
+            (bbRoundFilterExpr vals fl cands p_8.1 Js.1))) Blocks.nil)
     fun Js => Expr.jump Js.1 (Arg.var keep, Arg.var ci, ())
 
 public theorem bb_round_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -1301,54 +1330,59 @@ public theorem bb_round_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hct_eq : ct.toNat = cand_n.toNat := by bv_omega
           let vs_w : ArrVals := { vs with work_stk1 := ws1 }
           have hok_w : BbRoundHdrOk h_cur vs_w := bb_round_arr_set_ws1 ws1 hws1 hok
-          have hlits_unw : ∀ i, h0.trail_end.toNat ≤ i → i < h_cur.trail_end.toNat →
-              (vs_w.trail[i]?.getD 0#32).toNat < 2 * h_cur.cur_vars.toNat := fun i _ hi => by
-            rw [hcv_eq]; exact hbt.trl_lits_lt i hi
-          refine wp_call_of_spec _ _ (hUnwind _ _ _ X ?_)
-          refine ⟨F_cur, h0, h_cur, vs0, vs_w, h_cur.cur_level.toNat, R,
-            bbRoundHdrOk_to_unwind hok_w hbt.saved0_le hlits_unw, hok_w.arrs_ok,
-            ⟨hctx, hpre0.hdr_ok, hpre0.cur_level_zero, hpre0.mrk_zero, hrel,
-              (by rw [hmv_eq]; exact hmrk), hwv_eq, hws_eq⟩,
-            hbt, Nat.le_refl _, Nat.zero_le _, hUBnd (by simp), fun i hi => by
-              have h0_lt : i < h0.trail_end.toNat := hi
-              have htp := hbt.trl_prefix i h0_lt
-              have hlp := hbt.lvl_prefix i h0_lt
-              have hlz := hbt.lvl0_zero i h0_lt
-              change (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
-                (0#64 : BitVec 64).toNat
-              rw [htp, hlp.1]; omega,
-            (by dsimp only [Arg.val]; framecalc), fun vals_f mf hu hm_f => ?_⟩
-          let h_f := (h_cur.set_trail_end h0.trail_end).set_cur_level 0#64
-          let vs_f : ArrVals := { vs_w with values := vals_f }
-          have hrel_f : BbRoundLoopHdrRel h0 h_f :=
-            hrel.set_trail_end_cur_level h0.trail_end 0#64
-          have hbt_f := BbTrailInv.with_max_zero
-            (BbTrailInv.unwind_valsEq hbt (Nat.le_refl _) hbt.saved0_le (Nat.zero_le _) hu)
-          have hcfg_cf : h_cur.CfgEq h_f := by
-            dsimp only [h_f]; cases h_cur; rfl
-          have hok_f : BbRoundHdrOk h_f vs_f := by
-            have hte_f : h_f.trail_end.toNat ≤ h_f.cur_vars.toNat := by
-              change h0.trail_end.toNat ≤ h_f.cur_vars.toNat
-              rw [hrel_f.cur_vars]; exact hte0_cv
-            have h1 := bbRoundHdrOk_congr hcfg_cf rfl rfl hte_f (bb_round_arr_set_ws1 ws1 hws1 hok)
-            have hvals_len : vals_f.length = 2 * h_f.max_vars.toNat := by
-              rw [hu.1]; exact hok_w.arrs_ok .values (by decide)
-            have h2 : BbRoundHdrOk h_f (vs_w.set .values vals_f) :=
-              { h1 with arrs_ok := arrLensOk_set h1.arrs_ok (a := .values) vals_f hvals_len }
-            exact h2
-          have hmf_round : (Eq (h_f.At hp) ⋆ ArrSet h_f bbRoundArrs vs_f ⋆ F hp h_f ⋆ R) mf :=
-            hm_f
           have hkt_b : kt.toNat ≤ 2 * h0.cur_vars.toNat := by omega
           refine wp_join_state1 (fun st : BitVec 64 × List (BitVec 32) × List (BitVec 32) =>
               st.1) (fun (kp', fl', ws1') mk' =>
-                fl'.length = h_f.max_vars.toNat ∧ ws1'.length = 2 * h_f.max_vars.toNat ∧
+                fl'.length = h_cur.max_vars.toNat ∧ ws1'.length = 2 * h_cur.max_vars.toNat ∧
                 kp'.toNat ≤ 2 * h0.cur_vars.toNat ∧
                 (∀ i < kp'.toNat, (ws1'[i]?.getD 0#32).toNat < 2 * h0.cur_vars.toNat) ∧
-                (Eq (h_f.At hp) ⋆
-                  ArrSet h_f bbRoundArrs { vs_f with flags := fl', work_stk1 := ws1' } ⋆
-                  F hp h_f ⋆ R) mk') ?_ ?_
+                (Eq (h_cur.At hp) ⋆
+                  ArrSet h_cur bbRoundArrs { vs_w with flags := fl', work_stk1 := ws1' } ⋆
+                  F hp h_cur ⋆ R) mk') ?_ ?_
           · rintro _ ⟨kp', fl', ws1'⟩ mk' ⟨hfl', hws1', hkp', hkp_lt', hmk'⟩
             rw [Blocks.get_here]
+            let vs_w' : ArrVals := { vs_w with flags := fl', work_stk1 := ws1' }
+            have hok_w' : BbRoundHdrOk h_cur vs_w' :=
+              bb_round_arr_set_ws1 ws1' (by rw [hws1'])
+                (bb_round_arr_set_fl fl' (by rw [hfl']) hok_w)
+            have hlits_unw : ∀ i, h0.trail_end.toNat ≤ i → i < h_cur.trail_end.toNat →
+                (vs_w'.trail[i]?.getD 0#32).toNat < 2 * h_cur.cur_vars.toNat := fun i _ hi => by
+              rw [hcv_eq]; exact hbt.trl_lits_lt i hi
+            refine wp_call_of_spec _ _ (hUnwind _ _ _ X ?_)
+            refine ⟨F_cur, h0, h_cur, vs0, vs_w', h_cur.cur_level.toNat, R,
+              bbRoundHdrOk_to_unwind hok_w' hbt.saved0_le hlits_unw, hok_w'.arrs_ok,
+              ⟨hctx, hpre0.hdr_ok, hpre0.cur_level_zero, hpre0.mrk_zero, hrel,
+                (by rw [hmv_eq]; exact hmrk), hwv_eq, hws_eq⟩,
+              hbt, Nat.le_refl _, Nat.zero_le _, hUBnd (by simp), fun i hi => by
+                have h0_lt : i < h0.trail_end.toNat := hi
+                have htp := hbt.trl_prefix i h0_lt
+                have hlp := hbt.lvl_prefix i h0_lt
+                have hlz := hbt.lvl0_zero i h0_lt
+                change (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
+                  (0#64 : BitVec 64).toNat
+                rw [htp, hlp.1]; omega,
+              (by dsimp only [Arg.val]; framecalc using hmk'), fun vals_f mf hu hm_f => ?_⟩
+            let h_f := (h_cur.set_trail_end h0.trail_end).set_cur_level 0#64
+            let vs_f : ArrVals := { vs_w' with values := vals_f }
+            dsimp only [Arg.val] at hm_f
+            have hm_f' : (Eq (h_f.At hp) ⋆ ArrSet h_f bbRoundArrs vs_f ⋆ F hp h_f ⋆ R) mf := hm_f
+            clear hm_f
+            have hrel_f : BbRoundLoopHdrRel h0 h_f :=
+              hrel.set_trail_end_cur_level h0.trail_end 0#64
+            have hbt_f := BbTrailInv.with_max_zero
+              (BbTrailInv.unwind_valsEq hbt (Nat.le_refl _) hbt.saved0_le (Nat.zero_le _) hu)
+            have hcfg_cf : h_cur.CfgEq h_f := by
+              dsimp only [h_f]; cases h_cur; rfl
+            have hok_f : BbRoundHdrOk h_f vs_f := by
+              have hte_f : h_f.trail_end.toNat ≤ h_f.cur_vars.toNat := by
+                change h0.trail_end.toNat ≤ h_f.cur_vars.toNat
+                rw [hrel_f.cur_vars]; exact hte0_cv
+              have h1 := bbRoundHdrOk_congr hcfg_cf rfl rfl hte_f hok_w'
+              have hvals_len : vals_f.length = 2 * h_f.max_vars.toNat := by
+                rw [hu.1]; exact hok_w'.arrs_ok .values (by decide)
+              have h2 : BbRoundHdrOk h_f (vs_w'.set .values vals_f) :=
+                { h1 with arrs_ok := arrLensOk_set h1.arrs_ok (a := .values) vals_f hvals_len }
+              exact h2
             refine wp_join_state_pure (fun b : BitVec 64 => (b, ()))
               (fun mask => mask = 0#64 ∨ mask = 0x8000000000000000#64) ?_ ?_
             · intro _ mask hm_eq
@@ -1358,21 +1392,17 @@ public theorem bb_round_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               have huc_msk : ((h_f.set_res_sz (ucnt ||| mask)).res_sz &&&
                   0x7FFFFFFFFFFFFFFF#64) = ucnt :=
                 bb_round_ucnt_mask ucnt mask (by omega) hm_eq
-              have hok_fl : BbRoundHdrOk h_f { vs_f with flags := fl', work_stk1 := ws1' } :=
-                bb_round_arr_set_ws1 ws1' (by rw [hws1'])
-                  (bb_round_arr_set_fl fl' (by rw [hfl']) hok_f)
               have hte_fin : (h_f.set_res_sz (ucnt ||| mask)).trail_end.toNat ≤
                   (h_f.set_res_sz (ucnt ||| mask)).cur_vars.toNat := by
                 change h_f.trail_end.toNat ≤ h_f.cur_vars.toNat; exact hok_f.trail_end_le
               have hcfg_fin : h_f.CfgEq (h_f.set_res_sz (ucnt ||| mask)) := by cases h_f; rfl
               have hfr_fin : BbHdrFrame h_f (h_f.set_res_sz (ucnt ||| mask)) := by
                 cases h_f; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-              have hok_fin := bbRoundHdrOk_congr hcfg_fin rfl rfl hte_fin hok_fl
+              have hok_fin := bbRoundHdrOk_congr hcfg_fin rfl rfl hte_fin hok_f
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  refine hQ kp' (h_f.set_res_sz (ucnt ||| mask))
-                    { vs_f with flags := fl', work_stk1 := ws1' } _
+                  refine hQ kp' (h_f.set_res_sz (ucnt ||| mask)) vs_f _
                     ⟨hr_rel.to_roundHdrRel rfl
                         (by change 0#64 = h0.cur_level; exact hpre0.cur_level_zero.symm),
                      hok_fin, hbt_f, hmrk, hwv_eq, hws_eq, hkp', hkp_lt',
@@ -1391,20 +1421,19 @@ public theorem bb_round_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  exact hJk (kt, vs_f.flags, ws1) mf
-                    ⟨hok_f.arrs_ok .flags (by decide), hok_f.arrs_ok .work_stk1 (by decide),
-                     hkt_b, hkt_lt, (by simpa only [sep_assoc] using hmf_round)⟩
+                  exact hJk (kt, vs_w.flags, ws1) mt
+                    ⟨hok_w.arrs_ok .flags (by decide), hok_w.arrs_ok .work_stk1 (by decide),
+                     hkt_b, hkt_lt, (by simpa only [sep_assoc] using hmt)⟩
               · ftactic =>
-                  have hvals_len_f : vs_f.values.length = 2 * h_f.max_vars.toNat :=
-                    hok_f.arrs_ok .values (by decide)
-                  have hfl_len_f : vs_f.flags.length = h_f.max_vars.toNat :=
-                    hok_f.arrs_ok .flags (by decide)
-                  have hws1_len_f : vs_f.work_stk1.length = 2 * h_f.max_vars.toNat :=
-                    hok_f.arrs_ok .work_stk1 (by decide)
-                  have hcv_f_eq : h_f.cur_vars.toNat = h0.cur_vars.toNat := by rw [hrel_f.cur_vars]
-                  exact bb_round_filter_wp (Γ := Γ) (Q := Q) (X := X) (R := F hp h_f ⋆ R)
-                    hok_f.max_vars_lt hok_f.cur_vars_le hcv_f_eq hvals_len_f hfl_len_f hws1_len_f
-                    hkt_b hkt_lt (by simpa only [sep_assoc] using hmf_round) Jk
+                  have hvals_len_w : vs_w.values.length = 2 * h_cur.max_vars.toNat :=
+                    hok_w.arrs_ok .values (by decide)
+                  have hfl_len_w : vs_w.flags.length = h_cur.max_vars.toNat :=
+                    hok_w.arrs_ok .flags (by decide)
+                  have hws1_len_w : vs_w.work_stk1.length = 2 * h_cur.max_vars.toNat :=
+                    hok_w.arrs_ok .work_stk1 (by decide)
+                  exact bb_round_filter_wp (Γ := Γ) (Q := Q) (X := X) (R := F hp h_cur ⋆ R)
+                    hok_w.max_vars_lt hok_w.cur_vars_le hcv_eq hvals_len_w hfl_len_w hws1_len_w
+                    hkt_b hkt_lt (by simpa only [sep_assoc] using hmt) Jk
                     fun kp' fl' ws1' mk' h1 h2 h3 h4 h5 =>
                       hJk (kp', fl', ws1') mk' ⟨h1, h2, h3, h4, by simpa only [sep_assoc] using h5⟩
 

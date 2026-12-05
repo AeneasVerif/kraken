@@ -73,9 +73,9 @@ public structure BbRoundEntryRel (RCtx : BbRoundCtx) (F_cur : List (List Nat))
   hdr_ok : BbRoundHdrOk h0 vs0
   cl0 : h0.cur_level = 0#64
   mrk0 : ∀ v < h0.max_vars.toNat, vs0.mark[v]?.getD 0#8 = 0#8
-  rel : ∃ t l a c0 c1 r,
-    h = ((((((h0.set_trail_end t).set_cur_level l).set_ant_sz a).set_confl_lit0
-      c0).set_confl_lit1 c1).set_res_sz r)
+  rel : ∃ t l a c0 c1 r st,
+    h = (((((((h0.set_trail_end t).set_cur_level l).set_ant_sz a).set_confl_lit0
+      c0).set_confl_lit1 c1).set_res_sz r).set_search_ticks st)
   mrk_zero : ∀ v < h.max_vars.toNat, vs.mark[v]?.getD 0#8 = 0#8
   wvec_eq : vs.watch_vec = vs0.watch_vec
   wstk_eq : vs.watch_stk = vs0.watch_stk
@@ -193,7 +193,7 @@ public theorem bbPropRoundSpecWith_le_emp :
   simp only [backboneEmpFrame] at hm
   refine ⟨F_cur, h, vs, s0, ml, v0, l0, r0, t0, ArrSet h tail vs ⋆ R, hpre, by framecalc,
     fun ok h' vs' m' hpost hm' => ?_⟩
-  rcases hpost.hdr_eq with ⟨te', c0', c1', asz', hhe⟩
+  rcases hpost.hdr_eq with ⟨te', c0', c1', asz', st', hhe⟩
   rcases hpost.arrs_eq with ⟨va', lv', rs', tr', hva⟩
   have hc_hh' : h.CfgEq h' := by rw [hhe]; cases h; rfl
   have htail : ArrSet h tail vs = ArrSet h' tail vs' := by
@@ -358,6 +358,35 @@ public theorem BbTopPostWith.toBbTopPost {hp : BitVec 64} {h h' : FullHdr} {F0 :
         h'.cur_level = 0#64 → h'.dense_mode = 0#64 → h'.probing = h.probing →
         h'.fuel.toNat ≤ h.fuel.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
         (r = 1#64 → F0.Unsat) →
+        (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' bbTopArrs vs' ⋆ F hp h' ⋆
+          R) m' →
+        Q (r, ()) m'
+
+/-- `F`-framed `kissat_flush_trail` contract carrying `bbTopArrs` + M6 extension. -/
+@[expose] public def bbTopFlushTrailSpecWith (F : BackboneExtraFrame)
+    (ExtRel : List (BitVec 64) → List (BitVec 64) → Prop := M6ExtW2aRel) :
+    Spec [i64] [i64] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (h : FullHdr) (F0 : CNF Nat) (ext : List (BitVec 64))
+      (vs : ArrVals) (R : Mem 64 → Prop),
+      M6Geom hp ext ∧ DenseHdrBounds h ∧ DenseM6CapBounds h ∧ ArrLensOk h bbTopArrs vs ∧
+      (∃ F_cur, CoreWitnessInv F0 F_cur h vs) ∧ DenseWatchLargeOk h vs ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
+      h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h bbTopArrs vs ⋆ F hp h ⋆ R) m ∧
+      ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs_ed : ArrVals)
+        (m' : Mem 64),
+        let vs' : ArrVals :=
+          { vs_ed with mark := vs.mark, work_stk1 := vs.work_stk1, work_stk2 := vs.work_stk2 }
+        M6Geom hp ext' → ExtRel ext ext' → BbHdrFrame h h' → DenseHdrBounds h' →
+        ArrLensOk h' enterDenseArrs vs_ed → (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs_ed) →
+        DenseWatchLargeOk h' vs_ed →
+        ArenaVarsNodup h'.arena_len.toNat vs_ed.arena →
+        LastLearnedWf h'.arena_len.toNat vs_ed.arena vs_ed.last_learned →
+        h'.cur_level = 0#64 → h'.dense_mode = 0#64 → h'.probing = h.probing →
+        h'.fuel.toNat ≤ h.fuel.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
+        (r = 20#64 → F0.Unsat) →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' bbTopArrs vs' ⋆ F hp h' ⋆
           R) m' →
         Q (r, ()) m'
@@ -604,6 +633,22 @@ public theorem bbTopSearchPropSpecWith_le_emp :
     huns ?_
   rw [hm2.2]; simp only [backboneEmpFrame]; framecalc
 
+public theorem bbTopFlushTrailSpecWith_le_emp :
+    (bbTopFlushTrailSpecWith backboneEmpFrame).Le bbFlushTrailSpec := by
+  rintro ⟨hp, ⟨⟩⟩ m Q _ ⟨h, F0, ext, vs, R, hmg, hb, hmc, hlen, hw, hwat, hnd, hll, hcl, hdm,
+    hm, hQ⟩
+  dsimp only [bbFlushTrailSpec, bbFlushTrailSpecWith, backboneEmpFrame] at hm ⊢
+  have hmerge := arrSet_bbTop_enterDense_merge (h' := h) (vs := vs) (vs_ed := vs) rfl
+  rw [hmerge.1] at hm
+  refine ⟨h, F0, ext, vs, ArrSet h [.mark, .work_stk1, .work_stk2] vs ⋆ R,
+    hmg, hb, hmc, arrLensOk_mono (by decide) hlen, hw, hwat, hnd, hll, hcl, hdm, by framecalc,
+    fun r h' ext' vs_ed m' hmg' hextr hfr hb' hlen' hw' hwat' hnd' hll' hcl' hdm' hpr' hfu' hr huns
+      hm' => ?_⟩
+  have hm2 := arrSet_bbTop_enterDense_merge (vs := vs) (vs_ed := vs_ed) hfr.cfg
+  refine hQ r h' ext' vs_ed m' hmg' hextr hfr hb' hlen' hw' hwat' hnd' hll' hcl' hdm' hpr' hfu' hr
+    huns ?_
+  rw [hm2.2]; simp only [backboneEmpFrame]; framecalc
+
 public theorem bbTopPrioritizeBinSpecWith_le_emp :
     (bbTopPrioritizeBinSpecWith backboneEmpFrame).Le bbPrioritizeBinSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q _ ⟨h, F0, F_cur, vs, R, hb, hlen, hw, hwat, hnd, hll, _, hcl, hdm, hm, hQ⟩
@@ -717,14 +762,16 @@ public theorem bbTopRoundSpecWith_le_emp :
     simp only [bbRoundArrs, List.mem_cons, List.not_mem_nil, or_false] at ha
     rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
   have hcfg : h.CfgEq h' := by
-    rcases hpost.hdr_rel with ⟨_, _, _, _, rfl⟩; cases h; rfl
+    rcases hpost.hdr_rel with ⟨_, _, _, _, _, rfl⟩; cases h; rfl
   have htail : ArrSet h tail vs = ArrSet h' tail vs' := by
     rw [ArrSet.congr_hdr hcfg]
     refine ArrSet.congr_vals fun a ha => ?_
     simp only [tail, List.mem_filter, decide_eq_true_eq] at ha
     cases a <;> first | exact absurd (by decide) ha.2 | rfl
-  rcases hpost.hdr_rel with ⟨asz', c0', c1', rsz', rfl⟩
-  let h_n := (((h.set_ant_sz asz').set_confl_lit0 c0').set_confl_lit1 c1').set_res_sz rsz'
+  rcases hpost.hdr_rel with ⟨asz', c0', c1', rsz', st', rfl⟩
+  let h_n :=
+    ((((h.set_ant_sz asz').set_confl_lit0 c0').set_confl_lit1 c1').set_res_sz rsz').set_search_ticks
+      st'
   have hfr_n : BbHdrFrame h h_n := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hb_n : DenseHdrBounds h_n :=
     { max_vars_lt := hb.max_vars_lt, arena_cap_lt := hb.arena_cap_lt

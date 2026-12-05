@@ -393,6 +393,7 @@ public theorem walkWarmup_call_assign {Γ : Env} {rs : List Ty} {Q : Post rs} {X
       h1.oom h1.fuel).set_cur_level h1.cur_level).set_probing h1.probing).set_search_ticks
       h1.search_ticks)))
     (hlit : lit.toNat < 2 * h1.cur_vars.toNat) (hval0 : vs1.values[lit.toNat]?.getD 0#8 = 0#8)
+    (hcur_nz : BitVec.ofNat 32 h1.cur_level.toNat ≠ 0#32)
     (hte_lt : h1.trail_end.toNat < h1.max_vars.toNat)
     (hbd' : WalkHdrBounds (assignHdrSet h1 lit vs1.flags (BitVec.ofNat 32 h1.cur_level.toNat)))
     (hlen' : ArrLensOk (assignHdrSet h1 lit vs1.flags (BitVec.ofNat 32 h1.cur_level.toNat))
@@ -445,7 +446,7 @@ public theorem walkWarmup_call_assign {Γ : Env} {rs : List Ty} {Q : Post rs} {X
       (array64 (hp - 2304#64) ext ⋆ R)) m := by
     unfold WarmupMem at hm; exact by framecalc using hm
   refine hAssign (hp, lit, 0xFFFFFFFF#32, ()) m _ X
-    ⟨h1, vs1, array64 (hp - 2304#64) ext ⋆ R, hok, hm1, ?_⟩
+    ⟨h1, vs1, array64 (hp - 2304#64) ext ⋆ R, hok, hcur_nz, hm1, ?_⟩
   simp only [hnc, ↓reduceIte]
   intro m' hm'
   let h' := assignHdrSet h1 lit vs1.flags (BitVec.ofNat 32 h1.cur_level.toNat)

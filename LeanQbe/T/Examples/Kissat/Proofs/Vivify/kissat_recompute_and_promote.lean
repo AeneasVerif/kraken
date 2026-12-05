@@ -536,9 +536,6 @@ public theorem kissat_recompute_and_promote_wp (Γ : Env) :
                             · ftactic =>
                                 exact hJ3 ⟨st.ng, st.ftrl, st.mclr⟩ mk
                                   ⟨Nat.le_succ_of_le hng_le, hmrk, hmk⟩
-                            · ftactic =>
-                                exact hJ3 ⟨st.ng, st.ftrl, st.mclr⟩ mk
-                                  ⟨Nat.le_succ_of_le hng_le, hmrk, hmk⟩
                     · ftactic =>
                         exact hJ2 ⟨st.ng, st.ftrl, st.mclr⟩ mk
                           ⟨Nat.le_succ_of_le hng_le, hmrk, hmk⟩

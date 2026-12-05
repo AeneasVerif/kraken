@@ -39,6 +39,7 @@ heap updates) on variable `v < h.cur_vars`, returning `1#64`, `2#64` (OOM), or `
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       h.cur_level = 0#64 ∧ h.dense_mode ≠ 0#64 ∧
       v.toNat < h.cur_vars.toNat ∧
+      vs.values[2 * v.toNat]?.getD 0#8 = 0#8 ∧
       (2048 ≤ h.scratch_cap.toNat →
         (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat) ∧
       (Eq (h.At hp) ⋆ ArrSet h elimVarArrs vs ⋆ R) m ∧

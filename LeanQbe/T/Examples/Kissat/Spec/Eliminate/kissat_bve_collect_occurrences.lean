@@ -42,6 +42,8 @@ into `scratch_buf[out_off ..< out_off + cap)` (returning `0xFFFFFFFF#32` on over
       lit.toNat < 2 * h.cur_vars.toNat ∧
       out_ptr = h.scratch_buf + BitVec.ofNat 64 (4 * out_off) ∧
       out_off + cap.toNat ≤ h.scratch_cap.toNat ∧
+      (2048 ≤ h.scratch_cap.toNat → out_off + cap.toNat ≤ bveHeapIdx h) ∧
+      vs.values[lit.toNat]?.getD 0#8 = 0#8 ∧
       (2048 ≤ h.scratch_cap.toNat →
         (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat) ∧
       (Eq (h.At hp) ⋆ ArrSet h bveCollectArrs vs ⋆ R) m ∧

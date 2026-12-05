@@ -95,6 +95,7 @@ public theorem ded_rsn_loop_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Nat
     (htrl0 : (vs.trail[idx0]?.getD 0#32).toNat / 2 = v_bv.toNat)
     (hlits_r : ∀ q ∈ arenaClauseLits vs.arena rsn_bv.toNat,
       q = (vs.trail[idx0]?.getD 0#32).toNat ∨
+      ((vs.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs.values[q]?.getD 0#8 = 0xFF#8) ∨
       ∃ k < idx0, (vs.trail[k]?.getD 0#32).toNat = q ^^^ 1 ∧
         (vs.level[q / 2]?.getD 0#32).toNat ≤
           (vs.level[(vs.trail[idx0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat)
@@ -205,10 +206,14 @@ public theorem ded_rsn_loop_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Nat
                   assumption
                 have hov_ne : ((ar[rsn_bv.toNat + st.j.toNat + 3]'hidx) >>> 1#32).toNat ≠
                     v_bv.toNat := fun he => hne_bv (BitVec.eq_of_toNat_eq he)
-                have hov_trl : ∃ idx < h.trail_end.toNat, (vs.trail[idx]?.getD 0#32).toNat / 2 =
-                    ((ar[rsn_bv.toNat + st.j.toNat + 3]'hidx) >>> 1#32).toNat := by
-                  rcases hlits_r _ hl_mem with hsame | ⟨k, hk_lt, hkeq, _⟩
+                have hov_trl :
+                    0 < (vs.level[((ar[rsn_bv.toNat + st.j.toNat + 3]'hidx) >>> 1#32).toNat]?.getD
+                      0#32).toNat →
+                    ∃ idx < h.trail_end.toNat, (vs.trail[idx]?.getD 0#32).toNat / 2 =
+                      ((ar[rsn_bv.toNat + st.j.toNat + 3]'hidx) >>> 1#32).toNat := fun hpos => by
+                  rcases hlits_r _ hl_mem with hsame | ⟨hl0, _⟩ | ⟨k, hk_lt, hkeq, _⟩
                   · exact absurd (by rw [hov_val, hsame, htrl0]) hov_ne
+                  · rw [hov_val] at hpos; omega
                   · exact ⟨k, by omega, by rw [hkeq, ded_xor1_div2, hov_val]⟩
                 exact ded_push_wp Γ hmx hlvl_len hqj hov_cv hov_trl hmi
                   fun q' mrk_o ws1_o mo hq_le' _ heq_o hqo hcov_ov hmo =>
@@ -232,7 +237,7 @@ public theorem ded_rsn_loop_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Nat
 
 /-- BFS step on a large reason `rsn_bv` of queued variable `v_bv`. -/
 public abbrev dedLargeRsnExpr (hp pVars pMark pLevel pArena pWs1 : Val i64)
-    (cref sz rsn_bv v_bv : Val i32) (qlen qi1 : Val i64) (olen : Val i32) (taut : Val .bool)
+    (cref _sz rsn_bv v_bv : Val i32) (qlen qi1 : Val i64) (olen : Val i32) (taut : Val .bool)
     (Jexit : Cont [i64, i64, i32, .bool]) (Jnext : Cont [i64]) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun p =>
     Expr.jump Jnext (Arg.var p.fst, ())) Blocks.nil) fun J53 =>
@@ -254,8 +259,8 @@ public abbrev dedLargeRsnExpr (hp pVars pMark pLevel pArena pWs1 : Val i64)
         fun J60 =>
         dfv (OpCode.cmp .ne i32 .bool (by decide)) (Arg.var rsn_bv, Arg.var cref, ()) fun p =>
         Expr.jnz (Arg.var p.fst)
-          (Expr.call "kissat_vivify_subsumes_clause" (as := [i64, i32, i32]) (bs := [.bool])
-             (Arg.var hp, Arg.var rsn_bv, Arg.var sz, ()) fun ok =>
+          (Expr.call "kissat_vivify_subsumes_clause" (as := [i64, i32, .bool]) (bs := [.bool])
+             (Arg.var hp, Arg.var rsn_bv, Arg.imm false, ()) fun ok =>
            Expr.jnz (Arg.var ok.fst)
              (dfv (OpCode.zext 32 64) (Arg.var rsn_bv, ()) fun pr =>
               dfv (OpCode.add i64) (Arg.var hp, Arg.imm 1136, ()) fun p =>
@@ -300,6 +305,7 @@ public theorem ded_large_rsn_wp (Γ : Env)
     (hrsn_eq : vs.reason[v_bv.toNat]?.getD 0xFFFFFFFF#32 = rsn_bv)
     (hlits_r : ∀ q ∈ arenaClauseLits vs.arena rsn_bv.toNat,
       q = (vs.trail[idx0]?.getD 0#32).toNat ∨
+      ((vs.level[q / 2]?.getD 0#32).toNat = 0 ∧ vs.values[q]?.getD 0#8 = 0xFF#8) ∨
       ∃ k < idx0, (vs.trail[k]?.getD 0#32).toNat = q ^^^ 1 ∧
         (vs.level[q / 2]?.getD 0#32).toNat ≤
           (vs.level[(vs.trail[idx0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat)
@@ -412,17 +418,23 @@ public theorem ded_large_rsn_wp (Γ : Env)
                           have hok' := hok (by assumption)
                           have hsw : VivDeduceSubWitness F_cur h vs sz.toNat := by
                             refine ded_subWitness_of_cover hcv_le (hw.arena.entails _ href hng)
-                              (fun l hl => hok' l (by
-                                show l ∈ arenaClauseLits ar' rsn_bv.toNat
-                                rw [hlits_ar]; exact hl))
+                              (fun l hl => by
+                                have hok_l := hok' l (by
+                                  show l ∈ arenaClauseLits ar' rsn_bv.toNat
+                                  rw [hlits_ar]; exact hl)
+                                exact ⟨hok_l.1,
+                                  hok_l.2.elim Or.inl (fun h => absurd h.1 (by decide))⟩)
                               (fun l hl => ?_) hlm_dom
-                            rcases hlits_r l hl with hsame | ⟨k, hk_lt, hkeq, _⟩
+                            rcases hlits_r l hl with hsame | ⟨_, hff⟩ | ⟨k, hk_lt, hkeq, _⟩
                             · right
                               have hv : l / 2 = v_bv.toNat := by rw [hsame]; exact htrl0
                               rw [hv, hrsn_eq]; exact hrsn_ne
+                            · left; rw [hff]; decide
                             · left
                               have hl_lt := hw.arena.lits_lt _ href hng l hl
-                              have hvf := (hw.vals_false_iff l hl_lt).mpr ⟨k, by omega, hkeq⟩
+                              have hv1 := hw.trail_vals_true k (by omega)
+                              rw [hkeq] at hv1
+                              have hvf := (hw.vals_neg_iff l hl_lt).mpr hv1
                               rw [hvf]; decide
                           simp only [hset_ant] at *
                           refine hJexit ar' mclr' rsz' _ har' hmclr'

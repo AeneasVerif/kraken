@@ -42,12 +42,10 @@ private theorem reest_vals_ne0_lvl_le {h : FullHdr} {vs : ArrVals}
     (vs.level[l / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat := by
   rcases hbti.vals_domain l hl with h0 | h1 | hff
   · exact absurd h0 hne
-  · obtain ⟨i, hi, heq⟩ := (hbti.vals_true_iff l hl).mp h1
-    have hlv := hbti.lvl_le i hi
-    rwa [heq] at hlv
-  · obtain ⟨i, hi, heq⟩ := (hbti.vals_false_iff l hl).mp hff
-    have hlv := hbti.lvl_le i hi
-    rwa [heq, Clause.nat_xor1_div2] at hlv
+  · exact hbti.vals_lvl_le l hl h1
+  · have h1 := (hbti.vals_neg_iff l hl).mp hff
+    have hlv := hbti.vals_lvl_le (l ^^^ 1) (xor1_lt_two_mul hl) h1
+    rwa [Clause.nat_xor1_div2] at hlv
 
 private theorem reest_backtrackOk {h : FullHdr} {vs : ArrVals} {tlvl : BitVec 64}
     (hmv : h.max_vars.toNat < 2 * dimacsBound) (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat)

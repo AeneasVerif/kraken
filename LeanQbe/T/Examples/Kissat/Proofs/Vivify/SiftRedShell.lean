@@ -344,41 +344,33 @@ public abbrev redShellAst (h : FullHdr) (bn nlits : BitVec 64) : Expr Val Cont [
   Expr.jump Jg.1 (.imm 1, ())
 
 public theorem sift_red_shell_wp {Γ : Env} {Q : Post []} {X : XPost}
-    {F_cur : List (List Nat)} {h0 h1 : FullHdr} {hp bn nlits : BitVec 64}
+    {F_cur : List (List Nat)} {h1 : FullHdr} {hp bn nlits : BitVec 64}
     {vs1 : ArrVals} {R : Mem 64 → Prop} {m1 : Mem 64}
-    (hdb : DenseHdrBounds h0) (hcb : VivCapBounds h0)
-    (h1eq : h1 = ((h0.set_wlen h1.wlen).set_wusable h1.wusable).set_oom h1.oom)
+    (hdb : DenseHdrBounds h1) (hcb : VivCapBounds h1)
     (hnlits : nlits = BitVec.ofNat 64 h1.cur_vars.toNat <<< (1 : Nat))
     (hlen1 : ArrLensOk h1 vivSortSiftArrs vs1)
     (ha1 : ArenaClausesInv F_cur h1.cur_vars.toNat h1.arena_len.toNat vs1.arena)
-    (hbn_le : bn.toNat ≤ h0.red_cap.toNat) (hbn_gt1 : 1 < bn.toNat)
+    (hbn_le : bn.toNat ≤ h1.red_cap.toNat) (hbn_gt1 : 1 < bn.toNat)
     (hmem1 : ∀ k < bn.toNat, (vs1.red_refs[k]?.getD 0#32).toNat ∈
       arenaClauseRefs vs1.arena h1.arena_len.toNat)
     (hm1 : (Eq (h1.At hp) ⋆ RedMem h1 vs1 ⋆ R) m1)
-    (hQ : ∀ vs' m', ArrLensOk h1 vivSortSiftArrs vs' →
-      (∀ k < bn.toNat, (vs'.red_refs[k]?.getD 0#32).toNat ∈
+    (hQ : ∀ rr' m', rr'.length = vs1.red_refs.length →
+      (∀ k < bn.toNat, (rr'[k]?.getD 0#32).toNat ∈
         arenaClauseRefs vs1.arena h1.arena_len.toNat) →
-      (∀ a, a ≠ .red_refs → vs' a = vs1 a) →
-      (Eq (h1.At hp) ⋆ RedMem h1 vs' ⋆ R) m' → Q () m') :
+      (Eq (h1.At hp) ⋆ RedMem h1 { vs1 with red_refs := rr' } ⋆ R) m' → Q () m') :
     wp Γ Q X (redShellAst h1 bn nlits) m1 := by
-  have hrc_eq : h1.red_cap = h0.red_cap := by rw [h1eq]; cases h0; rfl
-  have hmv_eq : h1.max_vars = h0.max_vars := by rw [h1eq]; cases h0; rfl
-  have hcv_eq : h1.cur_vars = h0.cur_vars := by rw [h1eq]; cases h0; rfl
-  have hac_eq : h1.arena_cap = h0.arena_cap := by rw [h1eq]; cases h0; rfl
-  have hal_eq : h1.arena_len = h0.arena_len := by rw [h1eq]; cases h0; rfl
-  have hrc_bd : h1.red_cap.toNat < 2 * dimacsBound := hrc_eq ▸ hcb.red_cap_lt
-  have hac_bd : h1.arena_cap.toNat < 2 * dimacsBound := hac_eq ▸ hdb.arena_cap_lt
-  have hcv_le : h1.cur_vars.toNat ≤ h1.max_vars.toNat := by
-    rw [hcv_eq, hmv_eq]; exact hdb.cur_vars_le
+  have hrc_bd : h1.red_cap.toNat < 2 * dimacsBound := hcb.red_cap_lt
+  have hac_bd : h1.arena_cap.toNat < 2 * dimacsBound := hdb.arena_cap_lt
+  have hcv_le : h1.cur_vars.toNat ≤ h1.max_vars.toNat := hdb.cur_vars_le
   have har_len : vs1.arena.length = h1.arena_cap.toNat := hlen1 .arena (by decide)
   have htr_len : vs1.tarjan_reach.length = 2 * h1.max_vars.toNat :=
     hlen1 .tarjan_reach (by decide)
   have hrr_len : vs1.red_refs.length = h1.red_cap.toNat := hlen1 .red_refs (by decide)
   have hal_le : h1.arena_len.toNat ≤ vs1.arena.length := by
-    rw [har_len, hal_eq, hac_eq]; exact hdb.arena_len_le
+    rw [har_len]; exact hdb.arena_len_le
   have hal_bd : h1.arena_len.toNat < 2 * dimacsBound := by
-    rw [hal_eq]; have := hdb.arena_len_le; have := hdb.arena_cap_lt; omega
-  have hbn1 : bn.toNat ≤ h1.red_cap.toNat := hrc_eq ▸ hbn_le
+    have := hdb.arena_len_le; have := hdb.arena_cap_lt; omega
+  have hbn1 : bn.toNat ≤ h1.red_cap.toNat := hbn_le
   let ShInv : BitVec 64 × List (BitVec 32) → Mem 64 → Prop := fun (k, rr) m =>
     k.toNat ≤ bn.toNat ∧ rr.length = vs1.red_refs.length ∧
     (∀ j < bn.toNat, (rr[j]?.getD 0#32).toNat ∈ arenaClauseRefs vs1.arena h1.arena_len.toNat) ∧
@@ -572,8 +564,6 @@ public theorem sift_red_shell_wp {Γ : Env} {Q : Post []} {X : XPost}
                               exact hLgap (gap / 3#64, rrS) ms (sh_knuth_gap_div3 hgap_pos)
                                 ⟨hdiv_le, hrrS_len, hrrS_mem, hmS⟩
                   · ftactic =>
-                      exact hQ { vs1 with red_refs := rrG } mg'
-                        (sh_arrLens_set_rr hlen1 hrrG_len) hrrG_mem
-                        (fun a ha => by cases a <;> first | exact absurd rfl ha | rfl) hmG
+                      exact hQ rrG mg' hrrG_len hrrG_mem hmG
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

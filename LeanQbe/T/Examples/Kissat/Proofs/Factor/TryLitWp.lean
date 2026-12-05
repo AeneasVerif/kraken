@@ -105,40 +105,23 @@ open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
                 cLet (OpCode.add i64) (Arg.var stkPtr, Arg.var p.fst, ()) fun p =>
                 cLd i32 (Arg.var p.fst) fun ld =>
                 cLet (OpCode.add i64) (Arg.var p_37.fst, Arg.imm 1, ()) fun p =>
-                Expr.group (sig := [[i32, i64]])
+                cLet (OpCode.add i64) (Arg.var p_37.snd.snd.fst, Arg.imm 1, ()) fun p_tk =>
+                Expr.group (sig := [[i32]])
                   (fun Js_2 => Blocks.cons (fun p_38 =>
-                    Expr.jump Js.fst (Arg.var p.fst, Arg.var p_38.fst, Arg.var p_38.snd.fst, ()))
+                    Expr.jump Js.fst (Arg.var p.fst, Arg.var p_38.fst, Arg.var p_tk.fst, ()))
                     Blocks.nil)
                   (fun Js =>
                     cLet (OpCode.and i32) (Arg.var ld, Arg.imm 2147483648, ()) fun p =>
                     cLet (OpCode.cmp CmpOp.ne i32 Ty.bool) (Arg.var p.fst, Arg.imm 0, ()) fun p =>
                     Expr.jnz (Arg.var p.fst)
-                      (cLet (OpCode.add i64) (Arg.var p_37.snd.snd.fst, Arg.imm 1, ()) fun p =>
-                       cLet (OpCode.and i32) (Arg.var ld, Arg.imm 2147483647, ()) fun p_38 =>
-                       Expr.group (sig := [[i32]])
-                         (fun Js_2 => Blocks.cons (fun p_39 =>
-                           Expr.jump Js.fst (Arg.var p_39.fst, Arg.var p.fst, ())) Blocks.nil)
-                         (fun Js =>
-                           cLet (OpCode.zext 32 64) (Arg.var p_38.fst, ()) fun p =>
-                           cLet (OpCode.add i64) (Arg.var valPtr, Arg.var p.fst, ()) fun p =>
-                           cLd i8 (Arg.var p.fst) fun ld_12 =>
-                           cLet (OpCode.trunc 32 8) (Arg.imm (t := i32) 0, ()) fun p =>
-                           cLet (OpCode.sext 8 32) (Arg.var ld_12, ()) fun p_39 =>
-                           cLet (OpCode.sext 8 32) (Arg.var p.fst, ()) fun p =>
-                           cLet (OpCode.cmp CmpOp.eq i32 Ty.bool)
-                             (Arg.var p_39.fst, Arg.var p.fst, ()) fun p =>
-                           Expr.jnz (Arg.var p.fst)
-                             (cLet (OpCode.add i32)
-                                (Arg.var hdr_sz, Arg.var p_37.snd.fst, ()) fun p =>
-                              cLet (OpCode.zext 32 64) (Arg.var p.fst, ()) fun p =>
-                              cLet (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ()) fun p =>
-                              cLet (OpCode.add i64) (Arg.var scrPtr, Arg.var p.fst, ()) fun p =>
-                              cSt i32 (Arg.var ld) (Arg.var p.fst)
-                              (cLet (OpCode.add i32) (Arg.var p_37.snd.fst, Arg.imm 1, ()) fun p =>
-                               Expr.jump Js.fst (Arg.var p.fst, ())))
-                             (Expr.jump Js.fst (Arg.var p_37.snd.fst, ()))))
-                      (cLet (OpCode.add i64) (Arg.var p_37.snd.snd.fst, Arg.imm 1, ()) fun p =>
-                       cLet (OpCode.zext 32 64) (Arg.var ld, ()) fun p_38 =>
+                      (cLet (OpCode.add i32) (Arg.var hdr_sz, Arg.var p_37.snd.fst, ()) fun p =>
+                       cLet (OpCode.zext 32 64) (Arg.var p.fst, ()) fun p =>
+                       cLet (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, ()) fun p =>
+                       cLet (OpCode.add i64) (Arg.var scrPtr, Arg.var p.fst, ()) fun p =>
+                       cSt i32 (Arg.var ld) (Arg.var p.fst)
+                       (cLet (OpCode.add i32) (Arg.var p_37.snd.fst, Arg.imm 1, ()) fun p =>
+                        Expr.jump Js.fst (Arg.var p.fst, ())))
+                      (cLet (OpCode.zext 32 64) (Arg.var ld, ()) fun p_38 =>
                        cLet (OpCode.add i64) (Arg.var p_38.fst, Arg.imm 2, ()) fun p_39 =>
                        cLet (OpCode.mul i64) (Arg.var p_39.fst, Arg.imm 4, ()) fun p_40 =>
                        cLet (OpCode.add i64) (Arg.var arPtr, Arg.var p_40.fst, ()) fun p_41 =>
@@ -148,8 +131,8 @@ open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
                        cLet (OpCode.add i64) (Arg.var arPtr, Arg.var p_43.fst, ()) fun p_44 =>
                        cLd i32 (Arg.var p_44.fst) fun ld_13 =>
                        Expr.group (sig := [[i32]])
-                         (fun Js_2 => Blocks.cons (fun p_45 =>
-                           Expr.jump Js.fst (Arg.var p_45.fst, Arg.var p.fst, ())) Blocks.nil)
+                         (fun _ => Blocks.cons (fun p =>
+                           Expr.jump Js.fst (Arg.var p.fst, ())) Blocks.nil)
                          (fun Js =>
                            cLet (OpCode.or i32) (Arg.imm 524288, Arg.imm 4194304, ()) fun p =>
                            cLet (OpCode.and i32) (Arg.var ld_13, Arg.var p.fst, ()) fun p =>
@@ -278,16 +261,28 @@ open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
                                  Arg.var p_61.snd.snd.snd.snd.fst, ()))
                                (cLet (OpCode.add i32)
                                   (Arg.var p_61.fst, Arg.var p_80.fst, ()) fun p_82 =>
-                                Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [i32])
+                                cLet (OpCode.zext 32 64) (Arg.var p_72.fst, ()) fun p_97 =>
+                                cLet (OpCode.add i64)
+                                  (Arg.var lmPtr, Arg.var p_97.fst, ()) fun p_98 =>
+                                cLet (OpCode.trunc 32 8) (Arg.imm (t := i32) 1, ())
+                                  fun p_99 =>
+                                cSt i8 (Arg.var p_99.fst) (Arg.var p_98.fst)
+                                (Expr.call (as := [i64, i32, i32, i32, i32, i32]) (bs := [i32])
                                   "kissat_factor_filter_row"
                                   (Arg.var hp, Arg.var ld_14, Arg.var p_61.fst, Arg.var p_82.fst,
                                    Arg.var p_61.snd.snd.fst, Arg.var p_72.fst, ()) fun p_83 =>
                                 cLet (OpCode.cmp CmpOp.ult i32 Ty.bool)
                                   (Arg.var p_83.fst, Arg.imm 2, ()) fun p_84 =>
                                 Expr.jnz (Arg.var p_84.fst)
-                                  (Expr.jump Js.fst (Arg.var p_61.fst, Arg.var p_61.snd.fst,
-                                    Arg.var p_83.fst, Arg.var p_61.snd.snd.snd.fst,
-                                    Arg.var p_61.snd.snd.snd.snd.fst, ()))
+                                  (cLet (OpCode.zext 32 64) (Arg.var p_72.fst, ()) fun p_97 =>
+                                   cLet (OpCode.add i64)
+                                     (Arg.var lmPtr, Arg.var p_97.fst, ()) fun p_98 =>
+                                   cLet (OpCode.trunc 32 8) (Arg.imm (t := i32) 0, ())
+                                     fun p_99 =>
+                                   cSt i8 (Arg.var p_99.fst) (Arg.var p_98.fst)
+                                   (Expr.jump Js.fst (Arg.var p_61.fst, Arg.var p_61.snd.fst,
+                                     Arg.var p_83.fst, Arg.var p_61.snd.snd.snd.fst,
+                                     Arg.var p_61.snd.snd.snd.snd.fst, ())))
                                   (cLet (OpCode.zext 32 64)
                                      (Arg.var p_61.snd.fst, ()) fun p_85 =>
                                    cLet (OpCode.mul i64)
@@ -325,13 +320,7 @@ open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
                                       cSt i32 (Arg.var p_82.fst) (Arg.var p.fst)
                                       (cLet (OpCode.add i32)
                                          (Arg.var p_82.fst, Arg.var p_83.fst, ()) fun p =>
-                                       cLet (OpCode.zext 32 64) (Arg.var p_72.fst, ()) fun p_97 =>
-                                       cLet (OpCode.add i64)
-                                         (Arg.var lmPtr, Arg.var p_97.fst, ()) fun p_98 =>
-                                       cLet (OpCode.trunc 32 8) (Arg.imm (t := i32) 1, ())
-                                         fun p_99 =>
-                                       cSt i8 (Arg.var p_99.fst) (Arg.var p_98.fst)
-                                       (cLet (OpCode.add i32)
+                                       cLet (OpCode.add i32)
                                           (Arg.var p_61.snd.fst, Arg.imm 1, ()) fun p_100 =>
                                         cLet (OpCode.zext 32 64)
                                           (Arg.var p_100.fst, ()) fun p_101 =>
@@ -618,20 +607,20 @@ public theorem tryLitRow0Loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
               rw [List.getElem?_eq_getElem (by omega)]
               congr 1; simp only [w0, hoff_wi]
             apply wp_join_state
-              (α := BitVec 32 × BitVec 64 × List (BitVec 32))
-              (fun (r0n', ft', _) => (r0n', ft', ()))
-              (fun (r0n', _, sb') m'' =>
+              (α := BitVec 32 × List (BitVec 32))
+              (fun (r0n', _) => (r0n', ()))
+              (fun (r0n', sb') m'' =>
                 r0n'.toNat ≤ row0_max.toNat ∧ sb'.length = vs.scratch_buf.length ∧
                 TryLitRow0Inv F_cur h (vs.set .scratch_buf sb') f0.toNat sc r0n'.toNat ∧
                 (array (t := i8) valPtr vs.values ⋆ array (t := i32) arPtr vs.arena ⋆
                   array (t := i32) stkPtr vs.watch_stk ⋆
                   array (t := i32) scrPtr sb' ⋆ R) m'')
-            · rintro J2 ⟨r0n', ft', sb'⟩ m'' ⟨hr0n', hsb', hinv', hm''⟩
+            · rintro J2 ⟨r0n', sb'⟩ m'' ⟨hr0n', hsb', hinv', hm''⟩
               rw [Blocks.get_here]
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    exact hrec (wi + 1#64, r0n', ft', sb') m''
+                    exact hrec (wi + 1#64, r0n', fticks + 1#64, sb') m''
                       (by dsimp; rw [Nat.mod_eq_of_lt (by have := sz0.isLt; omega)]; omega)
                       ⟨by rw [hwi1]; exact hwi_lt, hr0n', hsb',
                         by
@@ -650,46 +639,25 @@ public theorem tryLitRow0Loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                     have hbin : w0 &&& 2147483648#32 ≠ 0#32 := by
                       simpa [w0, hoff_wi] using hc
                     have hbin_ok := tryLit_rowEntry_bin hws_wi (by omega) hw0_get hbin
-                    have hlit_lt : (w0 &&& 2147483647#32).toNat < 2 * h.cur_vars.toNat := hbin_ok.1
-                    have hlit_val : (w0 &&& 2147483647#32).toNat < vs.values.length := by omega
-                    apply wp_join_state1
-                      (α := BitVec 32 × List (BitVec 32)) (·.1)
-                      (fun (r0n', sb') m'' =>
-                        r0n'.toNat ≤ row0_max.toNat ∧ sb'.length = vs.scratch_buf.length ∧
-                        TryLitRow0Inv F_cur h (vs.set .scratch_buf sb') f0.toNat sc r0n'.toNat ∧
-                        (array (t := i8) valPtr vs.values ⋆ array (t := i32) arPtr vs.arena ⋆
-                          array (t := i32) stkPtr vs.watch_stk ⋆
-                          array (t := i32) scrPtr sb' ⋆ R) m'')
-                    · rintro J3 ⟨r0n', sb'⟩ m'' ⟨hr0n', hsb', hinv', hm''⟩
-                      rw [Blocks.get_here]
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic =>
-                            dsimp only
-                            exact hJ2 (r0n', fticks + 1#64, sb') m'' ⟨hr0n', hsb', hinv', hm''⟩
-                    · intro J3 hJ3
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic =>
-                            have hpush := tryLitRow0Inv_push
-                              (vs := vs.set .scratch_buf sb) (sc := sc) (r0n := r0n.toNat)
-                              (w := w0) (by simp [ArrVals.set, hsb, hsb_len]) (by omega)
-                              hinv hbin_ok.2.1
-                            have hpush' : TryLitRow0Inv F_cur h
-                                (vs.set .scratch_buf (sb.set (4 * sc + r0n.toNat) w0))
-                                f0.toNat sc (r0n.toNat + 1) := by
-                              simpa [ArrVals.set] using hpush
-                            dsimp only
-                            exact hJ3 (r0n + 1#32, sb.set (4 * sc + r0n.toNat) w0) _
-                              ⟨by rw [hr0n1]; exact hr0n_lt,
-                                by simp [hsb], by rw [hr0n1]; exact hpush',
-                                by
-                                  rename_i pk_sb hpk_eq _ hm''
-                                  rw [hpk_eq] at hm''
-                                  simpa [hhdr, w0, hoff_wi, sep_assoc] using hm''⟩
-                        · ftactic =>
-                            dsimp only
-                            exact hJ3 (r0n, sb) m' ⟨hr0n_le, hsb, hinv, hm'⟩
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic =>
+                          have hpush := tryLitRow0Inv_push
+                            (vs := vs.set .scratch_buf sb) (sc := sc) (r0n := r0n.toNat)
+                            (w := w0) (by simp [ArrVals.set, hsb, hsb_len]) (by omega)
+                            hinv hbin_ok.2.1
+                          have hpush' : TryLitRow0Inv F_cur h
+                              (vs.set .scratch_buf (sb.set (4 * sc + r0n.toNat) w0))
+                              f0.toNat sc (r0n.toNat + 1) := by
+                            simpa [ArrVals.set] using hpush
+                          dsimp only
+                          exact hJ2 (r0n + 1#32, sb.set (4 * sc + r0n.toNat) w0) _
+                            ⟨by rw [hr0n1]; exact hr0n_lt,
+                              by simp [hsb], by rw [hr0n1]; exact hpush',
+                              by
+                                rename_i pk_sb hpk_eq _ hm''
+                                rw [hpk_eq] at hm''
+                                simpa [hhdr, w0, hoff_wi, sep_assoc] using hm''⟩
                 · ftactic =>
                     have hocc : w0 &&& 2147483648#32 = 0#32 := by
                       simpa [w0, hoff_wi] using hc
@@ -711,10 +679,12 @@ public theorem tryLitRow0Loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                           apply wp_join_state1
                             (α := BitVec 32 × List (BitVec 32)) (·.1)
                             (fun (r0n', sb') m'' =>
-                              r0n'.toNat ≤ row0_max.toNat ∧ sb'.length = vs.scratch_buf.length ∧
-                              TryLitRow0Inv F_cur h (vs.set .scratch_buf sb') f0.toNat sc
-                                r0n'.toNat ∧
-                              (array (t := i8) valPtr vs.values ⋆ array (t := i32) arPtr vs.arena ⋆
+                              r0n'.toNat ≤ row0_max.toNat ∧
+                              sb'.length = vs.scratch_buf.length ∧
+                              TryLitRow0Inv F_cur h (vs.set .scratch_buf sb')
+                                f0.toNat sc r0n'.toNat ∧
+                              (array (t := i8) valPtr vs.values ⋆
+                                array (t := i32) arPtr vs.arena ⋆
                                 array (t := i32) stkPtr vs.watch_stk ⋆
                                 array (t := i32) scrPtr sb' ⋆ R) m'')
                           · rintro J3 ⟨r0n', sb'⟩ m'' ⟨hr0n', hsb', hinv', hm''⟩
@@ -722,9 +692,7 @@ public theorem tryLitRow0Loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
-                                  dsimp only
-                                  exact hJ2 (r0n', fticks + 1#64, sb') m''
-                                    ⟨hr0n', hsb', hinv', hm''⟩
+                                  exact hJ2 (r0n', sb') m'' ⟨hr0n', hsb', hinv', hm''⟩
                           · intro J3 hJ3
                             sym =>
                               fsteps_nogrp
@@ -862,10 +830,12 @@ public theorem tryLitClearCommit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     (hw_e : FactorWitnessInv F0 F_cur h_e vs_e)
     (hnod_e : ArenaVarsNodup h_e.arena_len.toNat vs_e.arena)
     (hmrk_e : MrkZero h_e vs_e) (hdm_e : h_e.dense_mode ≠ 0#64) (hlv_e : h_e.cur_level = 0#64)
-    (h_ar_eq : vs_e.arena = vs.arena)
+    (h_ar_refs : ∀ r, r ∈ arenaClauseRefs vs.arena h.arena_len.toNat →
+      r ∈ arenaClauseRefs vs_e.arena h.arena_len.toNat)
+    (h_gu_eq : vs_e.glue_used = vs.glue_used)
     (hsc_def : sc = factorStepsCap h_e.scratch_cap.toNat) (hstep_le : step.toNat ≤ sc)
     (h4sc_le : 4 * sc ≤ h_e.scratch_cap.toNat)
-    (hcnt : TryLitCountedInv h_e vs_e step.toNat)
+    (hcl : TryLitClearInv h_e vs_e 0 step.toNat)
     (hbk : best_k = 0#32 ∨ (1 ≤ best_k.toNat ∧ best_k.toNat < step.toNat))
     (hmat : FactorBvaMatrixInv F_cur h_e vs_e step.toNat bump)
     (hlay : FactorBvaLayout h_e vs_e step.toNat)
@@ -882,6 +852,7 @@ public theorem tryLitClearCommit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
         (∀ r, r ∈ arenaClauseRefs vs.arena h.arena_len.toNat →
           r ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
         h.trail_end.toNat ≤ h'.trail_end.toNat →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (ok = true → h'.cur_vars.toNat = h.cur_vars.toNat + 1 ∧
           FactorBvaCommittedOk h' vs' best_k.toNat) →
         (Eq (h'.At hp) ⋆ ArrSet h' factorTryLitArrs vs' ⋆ R) m' →
@@ -903,7 +874,7 @@ public theorem tryLitClearCommit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     simpa only [tryLitClearArrs, ArrSet, ArrSet.sepL, arrAtom, List.map, sep_emp, sep_assoc]
       using hm
   clear hm
-  have hclear0 := tryLitClearInv_of_counted hb_e hcnt
+  have hclear0 := hcl
   dsimp only [tryLitClearCommitExpr, cLet, cLd, cSt]
   apply wp_while_state1 (α := BitVec 32 × List (BitVec 8)) (·.1)
     (fun (ci, _) => step.toNat - ci.toNat)
@@ -987,8 +958,11 @@ public theorem tryLitClearCommit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
             (by rw [← h_as_hdr, h_al_eq]; exact Nat.le_refl _)
             (fun r hr => by
               rw [← h_as_hdr, h_al_eq]
-              simpa only [vs_clean, ArrVals.set, h_ar_eq] using hr)
-            (by rw [← h_as_hdr, h_te_eq]; exact Nat.le_refl _) (fun h => Bool.noConfusion h)
+              have h_ar_c : h_e.arena_len = h.arena_len := by rw [h_is_ant]; rfl
+              simpa only [vs_clean, ArrVals.set] using h_ar_refs r (h_ar_c ▸ hr))
+            (by rw [← h_as_hdr, h_te_eq]; exact Nat.le_refl _)
+            (by simp [vs_clean, ArrVals.set, h_gu_eq])
+            (fun h => Bool.noConfusion h)
             (h_as_hdr ▸ hm_clean)
       · ftactic =>
           have hbk_nz : best_k ≠ 0#32 := hc
@@ -1055,7 +1029,7 @@ public theorem tryLitClearCommit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
             hmat_c', hlay_c', h_rs_eq, hm_c, ?_⟩)
           intro ok cv' al' ag' wl' wu' te' unass' unfl' ni' nb' hl' qf' ql' inc' oom' bva' rsz'
             vs_cm m_ret h_cm hb_cm hlen_cm hw_cm hnod_cm hmrk_cm hdm_cm hcv_cm hal_cm
-            href_cm hte_cm hok_cm hm_ret
+            href_cm hte_cm hgu_cm hok_cm hm_ret
           have h_hdr_fin : h_cm = factorTryLitHdr h cv' al' ag' wl' wu' te' unass' unfl' ni' nb'
               hl' qf' ql' inc' oom' bva' h_e.ant_sz rsz' := by
             change factorCommitHdr h_c cv' al' ag' wl' wu' te' unass' unfl' ni' nb' hl' qf' ql'
@@ -1111,8 +1085,9 @@ public theorem tryLitClearCommit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
               r ∈ arenaClauseRefs vs'.arena h_cm.arena_len.toNat := by
             intro r hr
             have hc_al : h_c.arena_len = h.arena_len := by dsimp only [h_c]; rw [h_is_ant]; rfl
-            have hc_ar : vs_clean.arena = vs.arena := h_ar_eq
-            have := href_cm r (by simpa [hc_al, hc_ar] using hr)
+            have he_al : h_e.arena_len = h.arena_len := by rw [h_is_ant]; rfl
+            have := href_cm r
+              (by simpa [hc_al, vs_clean, ArrVals.set] using h_ar_refs r (he_al ▸ hr))
             simpa [vs', ArrVals.set] using this
           sym =>
             fsteps_nogrp
@@ -1126,6 +1101,11 @@ public theorem tryLitClearCommit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                   (by rw [← h_hdr_fin]; exact h_cv_le) (by rw [← h_hdr_fin]; exact h_al_le)
                   (fun r hr => by rw [← h_hdr_fin]; exact h_refs r hr)
                   (by rw [← h_hdr_fin]; exact h_te_le)
+                  (by
+                    have hgu1 : vs'.glue_used = vs_cm.glue_used := by simp [vs', ArrVals.set]
+                    have hgu2 : vs_clean.glue_used = vs.glue_used := by
+                      simp [vs_clean, ArrVals.set, h_gu_eq]
+                    rw [hgu1, hgu_cm, hgu2])
                   (fun hok => by
                     have ⟨hcv_eq, hcom⟩ := hok_cm hok
                     rw [← h_hdr_fin]

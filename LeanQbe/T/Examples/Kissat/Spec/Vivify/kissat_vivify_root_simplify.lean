@@ -54,7 +54,6 @@ backtracks to level `0` and runs `kissat_vivify_simplify`; returns `0`, `1`, `2`
         h'.min_clr_len = h.min_clr_len →
         h'.extend_len = h.extend_len →
         (r = 0#64 → h'.oom = 0#64) →
-        (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
         (∀ a, a ∉ vivSimplifyArrs → vs' a = vs a) →

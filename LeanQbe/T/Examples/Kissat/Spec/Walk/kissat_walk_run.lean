@@ -41,6 +41,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Forward
       LitMarksClear h.max_vars.toNat vs.lit_mark ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       h.dense_mode = 0#64 ∧
+      h.cur_level = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h walkRunArrs vs ⋆ R) m ∧
       ∀ (unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom' te' prop' st' qsi' qss' qf'
           ql' hl' nb' ag' ni' inc' wcnt' : BitVec 64)
@@ -56,7 +57,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Forward
         DenseWatchLargeOk h' vs' →
         LitMarksClear h'.max_vars.toNat vs'.lit_mark →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
-        ArenaPermEq h.arena_len.toNat vs.arena vs'.arena →
+        ArenaRefsGarbPerm h.arena_len.toNat vs.arena vs'.arena →
         h'.fuel.toNat ≤ h.fuel.toNat →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' walkRunArrs vs' ⋆ R) m' →
         Q () m'

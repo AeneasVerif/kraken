@@ -156,7 +156,6 @@ public theorem kissat_vivify_root_simplify_wp (Γ : Env)
                 h1.probing = h.probing ∧ h1.fuel = h.fuel ∧
                 h1.tmp_len = h.tmp_len ∧ h1.min_clr_len = h.min_clr_len ∧
                 h1.extend_len = h.extend_len ∧ h1.oom = 0#64 ∧
-                (DenseWatchLargeOk h vs → DenseWatchLargeOk h1 vs1) ∧
                 arenaClauseRefs vs1.arena h1.arena_len.toNat =
                   arenaClauseRefs vs.arena h.arena_len.toNat ∧
                 (∀ a, a ∉ vivSimplifyArrs → vs1 a = vs a) ∧
@@ -164,22 +163,23 @@ public theorem kissat_vivify_root_simplify_wp (Γ : Env)
                 arenaClauseGarb vs1.arena cref.toNat = false ∧
                 (Eq (h1.At hp) ⋆ ArrSet h1 vivSimplifyArrs vs1 ⋆ R) m1)
               (fun _ () m1 ⟨h1, vs1, hcfg1, hbd1, hlen1, hw1, hnd1, hdm1, hcl1, hcv1, hal1, hpr1,
-                  hfl1, htl1, hmcl1, hext1, hoom1, hdw1, hrefs1, hun1, href1, hng1, hm1⟩ => by
+                  hfl1, htl1, hmcl1, hext1, hoom1, hrefs1, hun1, href1, hng1, hm1⟩ => by
                 rw [Blocks.get_here]
                 sym =>
                   fsteps_nogrp
                   ftactic =>
                     refine wp_call_of_spec _ _
                       (hSimp (hp, cref, ()) m1 _ X
-                        ⟨F0, F_cur, h1, vs1, R, hbd1, hlen1, hw1, hnd1, hdm1, hcl1, hoom1,
+                        ⟨F0, F_cur, h1, vs1, R, hbd1, hlen1, hw1, hnd1, hdm1, hcl1,
                           href1, hng1, hm1,
                           fun sr h' vs' m' hcfg' hbd' hlen' hw' hnd' _ hdm' hcv' hal' hpr'
-                            hfl' htl' hmcl' hext' hoom0' hdw' hrefs' hun' hsr h20 h0 hm' => ?_⟩)
+                            hfl' htl' hmcl' hext' hoom0' _ _ hrefs' hun' _ hsr h20 h0 hm' => ?_⟩)
                     exact hQ sr h' vs' m' (FullHdr.CfgEq.trans hcfg1 hcfg') hbd' hlen' hw' hnd' hdm'
                       (hcv'.trans hcv1) (hal'.trans hal1) (hpr'.trans hpr1) (hfl'.trans hfl1)
-                      (htl'.trans htl1) (hmcl'.trans hmcl1) (hext'.trans hext1) hoom0'
-                      (fun hdw0 => hdw' (hdw1 hdw0))
-                      (hrefs'.trans hrefs1) (viv_unowned_trans hun1 hun') hsr h20 h0 hm')
+                      (htl'.trans htl1) (hmcl'.trans hmcl1) (hext'.trans hext1)
+                      (fun hr0 => (hoom0' hr0).trans hoom1)
+                      (hrefs'.trans hrefs1) (viv_unowned_trans hun1 hun') hsr
+                      (fun hr20 => (h20 hr20).1) h0 hm')
               (fun _ hJ => by
                 sym =>
                   fsteps_nogrp
@@ -220,15 +220,13 @@ public theorem kissat_vivify_root_simplify_wp (Γ : Env)
                           (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
                           (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
                           rfl rfl rfl rfl hpost
-                      have hdw1 : DenseWatchLargeOk h vs → DenseWatchLargeOk h1 vs1 :=
-                        fun hdw0 hdm' l hl => by cases h; exact hdw0 hdm' l hl
                       sym =>
                         fsteps_nogrp
                         ftactic =>
                           exact
                             ⟨h1, vs1, hcfg1, hbd1, hlen1, hw1, hnd, hdm, rfl, rfl, rfl, rfl, rfl,
                               (by cases h; rfl), (by cases h; rfl), (by cases h; rfl),
-                              (by cases h; exact hoom), hdw1, rfl,
+                              (by cases h; exact hoom), rfl,
                               (fun a ha => by
                                 cases a <;> first | rfl | exact absurd (by decide) ha),
                               href, hng, hm1⟩
@@ -236,10 +234,10 @@ public theorem kissat_vivify_root_simplify_wp (Γ : Env)
                       have hcl0 : h.cur_level = 0#64 := by assumption
                       exact
                         ⟨h, vs, FullHdr.CfgEq.refl h, hbd, hlen, hw, hnd, hdm, hcl0, rfl, rfl, rfl,
-                          rfl, rfl, rfl, rfl, hoom, id, rfl, (fun _ _ => rfl), href, hng, hm⟩)
+                          rfl, rfl, rfl, rfl, hoom, rfl, (fun _ _ => rfl), href, hng, hm⟩)
         · ftactic =>
             exact hQ 0#64 h vs m (FullHdr.CfgEq.refl h) hbd hlen hw hnd hdm rfl rfl rfl rfl
-              rfl rfl rfl (fun _ => hoom) id rfl
+              rfl rfl rfl (fun _ => hoom) rfl
               (fun _ _ => rfl) (Or.inl rfl) (fun h20 => by cases h20) (fun _ => ⟨href, hng⟩) hm
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

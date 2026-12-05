@@ -81,7 +81,7 @@ public abbrev dedP2BodyExpr (hp pMark pLitMark pTmp pLevel pArena pRsns pWs1 pWs
        dfv (OpCode.cmp .eq i64 .bool (by decide))
          (Arg.var ld_asz, Arg.imm 18446744073709551615, ()) fun p =>
        Expr.jnz (Arg.var p.fst)
-         (dedP2StepExpr hp pMark pLevel pArena pRsns pWs1 pWs2 pTrl pTpos pVars
+         (dedP2StepExpr hp pLitMark pMark pLevel pArena pRsns pWs1 pWs2 pTrl pTpos pVars
            cref sz implied p32.fst p32.snd.fst p32.snd.snd.fst p32.snd.snd.snd.fst J30.fst J31.fst)
          (Expr.jump J30.fst (Arg.var p32.fst, Arg.var p32.snd.fst,
            Arg.var p32.snd.snd.fst, Arg.var p32.snd.snd.snd.fst, ())))

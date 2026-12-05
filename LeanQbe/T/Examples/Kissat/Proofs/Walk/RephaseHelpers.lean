@@ -98,27 +98,23 @@ public structure RephaseInv (F0 : CNF Nat) (F_cur : List (List Nat)) (h0 h : Ful
     (hp : BitVec 64) (ext : List (BitVec 64)) (vs0 vs : ArrVals) : Prop where
   hdr_eq : h =
     rephaseHdr h0 h.unassigned h.trail_end h.propagated h.cur_level h.unflushed h.wlen h.wusable
-      h.num_binary h.heap_len h.q_search_idx h.q_search_stamp h.target_assigned h.best_assigned
-      h.oom h.fuel h.walk_cnt_stat h.rephased h.rephase_limit
+      h.num_binary h.heap_len h.q_search_idx h.q_search_stamp h.q_first h.q_last
+      h.target_assigned h.best_assigned h.oom h.fuel h.confl_type h.confl_ref h.confl_lit0
+      h.confl_lit1 h.search_ticks h.arena_garbage h.num_irred h.inconsistent h.walk_cnt_stat
+      h.rephased h.rephase_limit
   geom : M6Geom hp ext
   bounds : WalkHdrBounds h
   del_lt : h.delayed_cap.toNat < dimacsBound
   lens : ArrLensOk h walkArrs vs
   unowned : ∀ a, a ∉ walkArrs → vs a = vs0 a
+  glue_23_eq : vs.glue_used[23]? = vs0.glue_used[23]?
   core : CoreWitnessInv F0 F_cur h vs
   wlok : DenseWatchLargeOk h vs
   lit_mark : LitMarksClear h.max_vars.toNat vs.lit_mark
   nodup : ArenaVarsNodup h.arena_len.toNat vs.arena
-  perm : ArenaPermEq h0.arena_len.toNat vs0.arena vs.arena
+  perm : ArenaRefsGarbPerm h0.arena_len.toNat vs0.arena vs.arena
   cl_le : h.cur_level.toNat ≤ h0.cur_level.toNat
   fuel_le : h.fuel.toNat ≤ h0.fuel.toNat
-
-private theorem walk_arenaPermEq_transR {alen : Nat} {a b c : List (BitVec 32)}
-    (h12 : ArenaPermEq alen a b) (h23 : ArenaPermEq alen b c) : ArenaPermEq alen a c :=
-  ⟨h23.1.trans h12.1, fun r hr =>
-    let hm1 := h12.2 r hr
-    let hm2 := h23.2 r (h12.1 ▸ hr)
-    ⟨hm2.1.trans hm1.1, hm2.2.1.trans hm1.2.1, hm2.2.2.trans hm1.2.2⟩⟩
 
 public theorem walkRephaseInv_of_init {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 : FullHdr} {hp : BitVec 64} {ext : List (BitVec 64)} {vs0 : ArrVals}
@@ -134,11 +130,12 @@ public theorem walkRephaseInv_of_init {F0 : CNF Nat} {F_cur : List (List Nat)}
     del_lt := hdel
     lens := hlen
     unowned := fun _ _ => rfl
+    glue_23_eq := rfl
     core := hcw
     wlok := hwat
     lit_mark := hlm
     nodup := hnd
-    perm := ⟨rfl, fun _ _ => ⟨rfl, rfl, List.Perm.refl _⟩⟩
+    perm := arenaRefsGarbPerm_refl
     cl_le := Nat.le_refl _
     fuel_le := Nat.le_refl _ }
 
@@ -154,6 +151,24 @@ public theorem walkRephaseInv_fields {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hdm : h.dense_mode = 0#64 := by rw [inv.hdr_eq]; cases h0; exact hdm0
   exact ⟨hcfg, hcv, hmx, hal, hdm⟩
 
+public abbrev RephasePostQ (F0 : CNF Nat) (F_cur : List (List Nat)) (h0 : FullHdr)
+    (hp : BitVec 64) (vs0 : ArrVals) (R : Mem 64 → Prop) (Q : Tup Val [] → Mem 64 → Prop) :
+    Prop :=
+  ∀ (unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss' qf' ql' ta' ba' oom' fuel'
+      ctype' cref' c0' c1' st' ag' ni' inc' wcnt' rep' rlim' : BitVec 64)
+    (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
+    let h' := rephaseHdr h0 unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss' qf' ql'
+      ta' ba' oom' fuel' ctype' cref' c0' c1' st' ag' ni' inc' wcnt' rep' rlim'
+    M6Geom hp ext' → WalkHdrBounds h' → ArrLensOk h' walkArrs vs' →
+    (∀ a, a ∉ walkArrs → vs' a = vs0 a) → vs'.glue_used[23]? = vs0.glue_used[23]? →
+    CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
+    LitMarksClear h'.max_vars.toNat vs'.lit_mark → ArenaVarsNodup h'.arena_len.toNat vs'.arena →
+    ArenaRefsGarbPerm h0.arena_len.toNat vs0.arena vs'.arena →
+    (h0.stable ≠ 0#64 → cl' = 0#64) → cl'.toNat ≤ h0.cur_level.toNat →
+    h'.fuel.toNat ≤ h0.fuel.toNat → (h'.cur_level ≠ 0#64 → vs'.frame_dec = vs0.frame_dec) →
+    (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' walkArrs vs' ⋆ R) m' →
+    Q () m'
+
 public theorem walkRephase_ret_unstable {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 : FullHdr} {hp : BitVec 64} {ext0 : List (BitVec 64)} {vs0 : ArrVals}
     {R : Mem 64 → Prop} {Q : Tup Val [] → Mem 64 → Prop} {m : Mem 64}
@@ -165,27 +180,13 @@ public theorem walkRephase_ret_unstable {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hst0 : h0.stable = 0#64)
     (hm : (Eq ((h0.set_rephase_limit h0.mode_confl_lim).toBytes.At hp) ⋆
       (array64 (hp - 2304#64) ext0 ⋆ (ArrSet h0 walkArrs vs0 ⋆ R))) m)
-    (hQ : ∀ (unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss' ta' ba' oom' fuel'
-        wcnt' rep' rlim' : BitVec 64)
-      (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
-      let h' := rephaseHdr h0 unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss' ta' ba'
-        oom' fuel' wcnt' rep' rlim'
-      M6Geom hp ext' → WalkHdrBounds h' → ArrLensOk h' walkArrs vs' →
-      (∀ a, a ∉ walkArrs → vs' a = vs0 a) → CoreWitnessInv F0 F_cur h' vs' →
-      DenseWatchLargeOk h' vs' →
-      LitMarksClear h'.max_vars.toNat vs'.lit_mark →
-      ArenaVarsNodup h'.arena_len.toNat vs'.arena →
-      ArenaPermEq h0.arena_len.toNat vs0.arena vs'.arena →
-      (h0.stable ≠ 0#64 → cl' = 0#64) → cl'.toNat ≤ h0.cur_level.toNat →
-      h'.fuel.toNat ≤ h0.fuel.toNat → (cl' ≠ 0#64 → vs'.frame_dec = vs0.frame_dec) →
-      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' walkArrs vs' ⋆ R) m' →
-      Q () m') :
-    Q () m := by
+    (hQ : RephasePostQ F0 F_cur h0 hp vs0 R Q) : Q () m := by
   let h1 := h0.set_rephase_limit h0.mode_confl_lim
   have hSpec : h1 = rephaseHdr h0 h0.unassigned h0.trail_end h0.propagated h0.cur_level
       h0.unflushed h0.wlen h0.wusable h0.num_binary h0.heap_len h0.q_search_idx
-      h0.q_search_stamp h0.target_assigned h0.best_assigned h0.oom h0.fuel h0.walk_cnt_stat
-      h0.rephased h0.mode_confl_lim := by
+      h0.q_search_stamp h0.q_first h0.q_last h0.target_assigned h0.best_assigned h0.oom h0.fuel
+      h0.confl_type h0.confl_ref h0.confl_lit0 h0.confl_lit1 h0.search_ticks h0.arena_garbage
+      h0.num_irred h0.inconsistent h0.walk_cnt_stat h0.rephased h0.mode_confl_lim := by
     dsimp only [h1]; cases h0; rfl
   have hcfg : h0.CfgEq h1 := by cases h0; rfl
   have hm' : RephaseMem h1 hp ext0 vs0 R m := by
@@ -194,21 +195,25 @@ public theorem walkRephase_ret_unstable {F0 : CNF Nat} {F_cur : List (List Nat)}
     exact by framecalc using hm
   rw [hSpec] at hm'
   exact hQ h0.unassigned h0.trail_end h0.propagated h0.cur_level h0.unflushed h0.wlen
-    h0.wusable h0.num_binary h0.heap_len h0.q_search_idx h0.q_search_stamp h0.target_assigned
-    h0.best_assigned h0.oom h0.fuel h0.walk_cnt_stat h0.rephased h0.mode_confl_lim ext0 vs0 m
+    h0.wusable h0.num_binary h0.heap_len h0.q_search_idx h0.q_search_stamp h0.q_first h0.q_last
+    h0.target_assigned h0.best_assigned h0.oom h0.fuel h0.confl_type h0.confl_ref h0.confl_lit0
+    h0.confl_lit1 h0.search_ticks h0.arena_garbage h0.num_irred h0.inconsistent h0.walk_cnt_stat
+    h0.rephased h0.mode_confl_lim ext0 vs0 m
     hg (walkHdrBounds_of_cfgEq (hSpec ▸ hcfg) hb (by cases h0; rfl) (by cases h0; rfl)
       (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl))
-    (arrLensOk_congr_hdr (hSpec ▸ hcfg) hlen) (fun _ _ => rfl)
+    (arrLensOk_congr_hdr (hSpec ▸ hcfg) hlen) (fun _ _ => rfl) rfl
     (walk_coreWitnessInv_congr hcw (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl)
       (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl)
       rfl rfl rfl rfl rfl rfl rfl rfl rfl)
     (denseWatchLargeOk_congr hwat (by cases h0; rfl) (by cases h0; rfl) (by cases h0; rfl)
       (by cases h0; rfl) rfl rfl rfl)
-    (by rw [show (rephaseHdr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _).max_vars = h0.max_vars from by
-          cases h0; rfl]; exact hlm)
-    (by rw [show (rephaseHdr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _).arena_len = h0.arena_len from by
-          cases h0; rfl]; exact hnd)
-    ⟨rfl, fun _ _ => ⟨rfl, rfl, List.Perm.refl _⟩⟩ (fun hne => absurd hst0 hne)
+    (by
+      have hmv : h1.max_vars = h0.max_vars := by cases h0; rfl
+      rw [hSpec] at hmv; exact hmv ▸ hlm)
+    (by
+      have hal : h1.arena_len = h0.arena_len := by cases h0; rfl
+      rw [hSpec] at hal; exact hal ▸ hnd)
+    arenaRefsGarbPerm_refl (fun hne => absurd hst0 hne)
     (Nat.le_refl _) (Nat.le_refl _) (fun _ => rfl) hm'
 
 public theorem walkRephase_set_hdr {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -216,9 +221,10 @@ public theorem walkRephase_set_hdr {F0 : CNF Nat} {F_cur : List (List Nat)}
     (inv : RephaseInv F0 F_cur h0 h hp ext vs0 vs)
     (hcfg : h.CfgEq h')
     (h'eq : h' = rephaseHdr h0 h'.unassigned h'.trail_end h'.propagated h'.cur_level h'.unflushed
-      h'.wlen h'.wusable h'.num_binary h'.heap_len h'.q_search_idx h'.q_search_stamp
-      h'.target_assigned h'.best_assigned h'.oom h'.fuel h'.walk_cnt_stat h'.rephased
-      h'.rephase_limit)
+      h'.wlen h'.wusable h'.num_binary h'.heap_len h'.q_search_idx h'.q_search_stamp h'.q_first
+      h'.q_last h'.target_assigned h'.best_assigned h'.oom h'.fuel h'.confl_type h'.confl_ref
+      h'.confl_lit0 h'.confl_lit1 h'.search_ticks h'.arena_garbage h'.num_irred h'.inconsistent
+      h'.walk_cnt_stat h'.rephased h'.rephase_limit)
     (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
     (hwl : h'.wlen = h.wlen) (hte : h'.trail_end = h.trail_end)
     (hpr : h'.propagated = h.propagated)
@@ -234,6 +240,7 @@ public theorem walkRephase_set_hdr {F0 : CNF Nat} {F_cur : List (List Nat)}
     del_lt := hdel ▸ inv.del_lt
     lens := arrLensOk_congr_hdr hcfg inv.lens
     unowned := inv.unowned
+    glue_23_eq := inv.glue_23_eq
     core := walk_coreWitnessInv_congr inv.core hcv hal hwl hte hcl hdm hin
       rfl rfl rfl rfl rfl rfl rfl rfl rfl
     wlok := denseWatchLargeOk_congr inv.wlok hdm hcv hal hoom rfl rfl rfl
@@ -259,6 +266,7 @@ public theorem walkRephase_set_phases {F0 : CNF Nat} {F_cur : List (List Nat)}
     unowned := fun a ha => by
       have : vs' a = vs a := by cases a <;> first | rfl | exact absurd (by decide) ha
       exact this.trans (inv.unowned a ha)
+    glue_23_eq := inv.glue_23_eq
     core := walk_coreWitnessInv_congr inv.core rfl rfl rfl rfl rfl rfl rfl
       rfl rfl rfl rfl rfl rfl rfl rfl rfl
     wlok := denseWatchLargeOk_congr inv.wlok rfl rfl rfl rfl rfl rfl rfl
@@ -284,6 +292,7 @@ public theorem walkRephase_set_phases_target {F0 : CNF Nat} {F_cur : List (List 
     unowned := fun a ha => by
       have : vs' a = vs a := by cases a <;> first | rfl | exact absurd (by decide) ha
       exact this.trans (inv.unowned a ha)
+    glue_23_eq := inv.glue_23_eq
     core := walk_coreWitnessInv_congr inv.core rfl rfl rfl rfl rfl rfl rfl
       rfl rfl rfl rfl rfl rfl rfl rfl rfl
     wlok := denseWatchLargeOk_congr inv.wlok rfl rfl rfl rfl rfl rfl rfl
@@ -300,38 +309,29 @@ public theorem walkRephase_apply_ret {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hm : RephaseMem h hp ext vs R m)
     (hstable : h0.stable ≠ 0#64 → h.cur_level = 0#64)
     (hfd : h.cur_level ≠ 0#64 → vs.frame_dec = vs0.frame_dec)
-    (hQ : ∀ (unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss' ta' ba' oom' fuel'
-        wcnt' rep' rlim' : BitVec 64)
-      (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
-      let h' := rephaseHdr h0 unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss' ta' ba'
-        oom' fuel' wcnt' rep' rlim'
-      M6Geom hp ext' → WalkHdrBounds h' → ArrLensOk h' walkArrs vs' →
-      (∀ a, a ∉ walkArrs → vs' a = vs0 a) → CoreWitnessInv F0 F_cur h' vs' →
-      DenseWatchLargeOk h' vs' →
-      LitMarksClear h'.max_vars.toNat vs'.lit_mark →
-      ArenaVarsNodup h'.arena_len.toNat vs'.arena →
-      ArenaPermEq h0.arena_len.toNat vs0.arena vs'.arena →
-      (h0.stable ≠ 0#64 → cl' = 0#64) → cl'.toNat ≤ h0.cur_level.toNat →
-      h'.fuel.toNat ≤ h0.fuel.toNat → (cl' ≠ 0#64 → vs'.frame_dec = vs0.frame_dec) →
-      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' walkArrs vs' ⋆ R) m' →
-      Q () m') :
-    Q () m := by
+    (hQ : RephasePostQ F0 F_cur h0 hp vs0 R Q) : Q () m := by
   have hm' : (Eq ((rephaseHdr h0 h.unassigned h.trail_end h.propagated h.cur_level h.unflushed
-      h.wlen h.wusable h.num_binary h.heap_len h.q_search_idx h.q_search_stamp h.target_assigned
-      h.best_assigned h.oom h.fuel h.walk_cnt_stat h.rephased h.rephase_limit).At hp) ⋆
+      h.wlen h.wusable h.num_binary h.heap_len h.q_search_idx h.q_search_stamp h.q_first h.q_last
+      h.target_assigned h.best_assigned h.oom h.fuel h.confl_type h.confl_ref h.confl_lit0
+      h.confl_lit1 h.search_ticks h.arena_garbage h.num_irred h.inconsistent h.walk_cnt_stat
+      h.rephased h.rephase_limit).At hp) ⋆
       array64 (hp - 2304#64) ext ⋆
       ArrSet (rephaseHdr h0 h.unassigned h.trail_end h.propagated h.cur_level h.unflushed
-        h.wlen h.wusable h.num_binary h.heap_len h.q_search_idx h.q_search_stamp h.target_assigned
-        h.best_assigned h.oom h.fuel h.walk_cnt_stat h.rephased h.rephase_limit) walkArrs vs ⋆
+        h.wlen h.wusable h.num_binary h.heap_len h.q_search_idx h.q_search_stamp h.q_first h.q_last
+        h.target_assigned h.best_assigned h.oom h.fuel h.confl_type h.confl_ref h.confl_lit0
+        h.confl_lit1 h.search_ticks h.arena_garbage h.num_irred h.inconsistent h.walk_cnt_stat
+        h.rephased h.rephase_limit) walkArrs vs ⋆
       R) m := by
     rw [← inv.hdr_eq]; exact hm
   exact hQ h.unassigned h.trail_end h.propagated h.cur_level h.unflushed h.wlen h.wusable
-    h.num_binary h.heap_len h.q_search_idx h.q_search_stamp h.target_assigned h.best_assigned
-    h.oom h.fuel h.walk_cnt_stat h.rephased h.rephase_limit ext vs m
+    h.num_binary h.heap_len h.q_search_idx h.q_search_stamp h.q_first h.q_last h.target_assigned
+    h.best_assigned h.oom h.fuel h.confl_type h.confl_ref h.confl_lit0 h.confl_lit1 h.search_ticks
+    h.arena_garbage h.num_irred h.inconsistent h.walk_cnt_stat h.rephased h.rephase_limit ext vs m
     inv.geom (by rw [← inv.hdr_eq]; exact inv.bounds) (by rw [← inv.hdr_eq]; exact inv.lens)
-    inv.unowned (by rw [← inv.hdr_eq]; exact inv.core) (by rw [← inv.hdr_eq]; exact inv.wlok)
-    (by rw [← inv.hdr_eq]; exact inv.lit_mark) (by rw [← inv.hdr_eq]; exact inv.nodup)
-    inv.perm hstable inv.cl_le inv.fuel_le hfd hm'
+    inv.unowned inv.glue_23_eq (by rw [← inv.hdr_eq]; exact inv.core)
+    (by rw [← inv.hdr_eq]; exact inv.wlok) (by rw [← inv.hdr_eq]; exact inv.lit_mark)
+    (by rw [← inv.hdr_eq]; exact inv.nodup) inv.perm hstable inv.cl_le inv.fuel_le
+    (by rw [← inv.hdr_eq]; exact hfd) hm'
 
 /-! ## 3. Small-Footprint Callee Call Wrappers for `kissat_rephase` -/
 
@@ -466,9 +466,7 @@ public theorem walkRephase_call_backtrack0 {Γ : Env} {rs : List Ty} {Q : Post r
     have inv' : RephaseInv F0 F_cur h0 h' hp ext vs0 vs' :=
       { hdr_eq := by
           have h1 := congrArg (fun x =>
-            (((((((((x.set_heap_len hl').set_unassigned unass').set_q_search_idx
-              qsi').set_q_search_stamp qss').set_trail_end te').set_propagated
-              prop').set_cur_level 0#64).set_target_assigned ta').set_best_assigned ba'))
+            backtrackHdrSet x ta' ba' hl' unass' qsi' qss' te' prop' 0#64)
             inv.hdr_eq
           change h' = _ at h1; change h' = _
           rw [h1]; cases h; cases h0; rfl
@@ -477,6 +475,7 @@ public theorem walkRephase_call_backtrack0 {Γ : Env} {rs : List Ty} {Q : Post r
         del_lt := hdel' ▸ inv.del_lt
         lens := hlen'
         unowned := hun'
+        glue_23_eq := inv.glue_23_eq
         core := hcw'
         wlok := denseWatchLargeOk_congr inv.wlok hdm' hcv' hal' hoom' rfl rfl rfl
         lit_mark := by
@@ -497,7 +496,7 @@ public theorem walkRephase_call_walk {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
     {ext : List (BitVec 64)} {vs0 vs : ArrVals} {R : Mem 64 → Prop}
     (hargs : vals args = (hp, ()))
     (inv : RephaseInv F0 F_cur h0 h hp ext vs0 vs)
-    (hdm : h.dense_mode = 0#64) (hm : RephaseMem h hp ext vs R m)
+    (hdm : h.dense_mode = 0#64) (hcl : h.cur_level = 0#64) (hm : RephaseMem h hp ext vs R m)
     (hk : ∀ (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
       h'.cur_level = h.cur_level → h'.phases = h.phases → h'.cur_vars = h.cur_vars →
       RephaseInv F0 F_cur h0 h' hp ext' vs0 vs' →
@@ -507,10 +506,12 @@ public theorem walkRephase_call_walk {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
   refine wp_call_of_spec args k ?_; rw [hargs]
   refine hWalk (hp, ()) m _ X
     ⟨h, F0, F_cur, ext, vs, R, inv.geom, inv.bounds, inv.del_lt, inv.lens, inv.core,
-      inv.wlok, inv.lit_mark, inv.nodup, hdm, hm, fun unass' te' prop' unfl' wlen' wu' nb' hl'
-        qsi' qss' ta' ba' oom' fuel' wcnt' ext' vs' m' hg' hb' hlen' hun' hcw' hwat' hlm' hnd'
-        hperm' hfu' _ hm' => ?_⟩
-  let h' := walkHdr h unass' te' prop' unfl' wlen' wu' nb' hl' qsi' qss' ta' ba' oom' fuel' wcnt'
+      inv.wlok, inv.lit_mark, inv.nodup, hdm, hcl, hm,
+      fun unass' te' prop' unfl' wlen' wu' nb' hl' qsi' qss' qf' ql' ta' ba' oom' fuel'
+          ctype' cref' c0' c1' st' ag' ni' inc' wcnt' ext' vs' m' hg' hb' hlen' hun' hgl'
+          hcw' hwat' hlm' hnd' hperm' hfu' _ hm' => ?_⟩
+  let h' := walkHdr h unass' te' prop' unfl' wlen' wu' nb' hl' qsi' qss' qf' ql' ta' ba' oom'
+    fuel' ctype' cref' c0' c1' st' ag' ni' inc' wcnt'
   have hcfg : h.CfgEq h' := by cases h; rfl
   have hdel' : h'.delayed_cap = h.delayed_cap := congrArg FullHdrCfg.delayed_cap hcfg
   have hal0 : h.arena_len = h0.arena_len := by rw [inv.hdr_eq]; cases h0; rfl
@@ -518,7 +519,8 @@ public theorem walkRephase_call_walk {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
   have inv' : RephaseInv F0 F_cur h0 h' hp ext' vs0 vs' :=
     { hdr_eq := by
         have h1 := congrArg (fun x =>
-          walkHdr x unass' te' prop' unfl' wlen' wu' nb' hl' qsi' qss' ta' ba' oom' fuel' wcnt')
+          walkHdr x unass' te' prop' unfl' wlen' wu' nb' hl' qsi' qss' qf' ql' ta' ba' oom'
+            fuel' ctype' cref' c0' c1' st' ag' ni' inc' wcnt')
           inv.hdr_eq
         change h' = _ at h1; change h' = _
         rw [h1]; cases h; cases h0; rfl
@@ -527,11 +529,12 @@ public theorem walkRephase_call_walk {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
       del_lt := hdel' ▸ inv.del_lt
       lens := hlen'
       unowned := walk_unowned_trans inv.unowned hun'
+      glue_23_eq := hgl'.trans inv.glue_23_eq
       core := hcw'
       wlok := hwat'
       lit_mark := hlm'
       nodup := hnd'
-      perm := walk_arenaPermEq_transR inv.perm (hal0 ▸ hperm')
+      perm := arenaRefsGarbPerm_trans inv.perm (hal0 ▸ hperm')
       cl_le := hcl' ▸ inv.cl_le
       fuel_le := Nat.le_trans hfu' inv.fuel_le }
   exact hk h' ext' vs' m' hcl' (by cases h; rfl) (by cases h; rfl) inv' hm'

@@ -54,12 +54,12 @@ public theorem viv_core_congr {F0 : CNF Nat} {F_cur : List (List Nat)} {h h' : F
       { ext_sound := hw.ext_sound, inconsistent_sound := hw.inconsistent_sound,
         arena := hw.arena, watches := hw.watches, cur_level_le := hw.cur_level_le,
         trail_lits_lt := hw.trail_lits_lt, trail_vars_nodup := hw.trail_vars_nodup,
-        vals_domain := hw.vals_domain, vals_true_iff := hw.vals_true_iff,
-        vals_false_iff := hw.vals_false_iff, lvl_le := hw.lvl_le,
-        dec_earliest := hw.dec_earliest, levels_inhabited := hw.levels_inhabited,
-        level0_sound := hw.level0_sound, trail_pos_inv := hw.trail_pos_inv,
-        level0_rsn_none := hw.level0_rsn_none, frame_trail_lt := hw.frame_trail_lt,
-        frame_trail_mono := hw.frame_trail_mono,
+        vals_domain := hw.vals_domain, vals_neg_iff := hw.vals_neg_iff,
+        trail_vals_true := hw.trail_vals_true, vals_pos_on_trail := hw.vals_pos_on_trail,
+        vals_lvl_le := hw.vals_lvl_le, dec_earliest := hw.dec_earliest,
+        levels_inhabited := hw.levels_inhabited, vals_level0_sound := hw.vals_level0_sound,
+        trail_pos_inv := hw.trail_pos_inv, vals_level0_rsn_none := hw.vals_level0_rsn_none,
+        frame_trail_lt := hw.frame_trail_lt, frame_trail_mono := hw.frame_trail_mono,
         frame_trail_before_lt := hw.frame_trail_before_lt, reason_inv := hw.reason_inv,
         reason_lit_mem := hw.reason_lit_mem, srch_ok := hw.srch_ok }
   exact
@@ -71,14 +71,15 @@ public theorem viv_core_congr {F0 : CNF Nat} {F_cur : List (List Nat)} {h h' : F
       trail_lits_lt := hte ▸ hcv ▸ hw'.trail_lits_lt
       trail_vars_nodup := hte ▸ hw'.trail_vars_nodup
       vals_domain := hcv ▸ hw'.vals_domain
-      vals_true_iff := hcv ▸ hte ▸ hw'.vals_true_iff
-      vals_false_iff := hcv ▸ hte ▸ hw'.vals_false_iff
-      lvl_le := hte ▸ hcl ▸ hw'.lvl_le
+      vals_neg_iff := hcv ▸ hw'.vals_neg_iff
+      trail_vals_true := hte ▸ hw'.trail_vals_true
+      vals_pos_on_trail := hcv ▸ hte ▸ hw'.vals_pos_on_trail
+      vals_lvl_le := hcv ▸ hcl ▸ hw'.vals_lvl_le
       dec_earliest := hte ▸ hw'.dec_earliest
       levels_inhabited := hcl ▸ hte ▸ hw'.levels_inhabited
-      level0_sound := hte ▸ hw'.level0_sound
+      vals_level0_sound := hcv ▸ hw'.vals_level0_sound
       trail_pos_inv := hte ▸ hw'.trail_pos_inv
-      level0_rsn_none := hte ▸ hw'.level0_rsn_none
+      vals_level0_rsn_none := hcv ▸ hw'.vals_level0_rsn_none
       frame_trail_lt := hcl ▸ hte ▸ hw'.frame_trail_lt
       frame_trail_mono := hcl ▸ hw'.frame_trail_mono
       frame_trail_before_lt := hcl ▸ hw'.frame_trail_before_lt
@@ -100,12 +101,10 @@ private theorem viv_val0_even {F0 : CNF Nat} {F_cur : List (List Nat)} {h : Full
       change litNeg lit = _; rw [litNeg_eq]; split <;> omega
     rcases hw.vals_domain _ h2 with h0 | h1 | hff
     · exact h0
-    · obtain ⟨i, hi, heq⟩ := (hw.vals_true_iff _ h2).mp h1
-      have := (hw.vals_false_iff lit hlit).mpr ⟨i, hi, by rw [heq, hx2]⟩
+    · have := (hw.vals_neg_iff lit hlit).mpr (by rw [hx2]; exact h1)
       rw [hval0] at this; cases this
-    · obtain ⟨i, hi, heq⟩ := (hw.vals_false_iff _ h2).mp hff
-      have := (hw.vals_true_iff lit hlit).mpr ⟨i, hi, by rw [heq, hx1]⟩
-      rw [hval0] at this; cases this
+    · have := (hw.vals_neg_iff _ h2).mp hff
+      rw [hx1, hval0] at this; cases this
 
 public theorem viv_decide_assign {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullHdr}
     {vs : ArrVals} {lit : BitVec 32}

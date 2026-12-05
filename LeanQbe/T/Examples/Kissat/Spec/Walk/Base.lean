@@ -171,4 +171,15 @@ structure WalkHdrBounds (h : FullHdr) : Prop where
     ctype' cref' c0' c1' st' ag' ni' inc' wcnt').set_cur_level cl').set_rephased
     rep').set_rephase_limit rlim'
 
+/-- Walk clause-collection weakens `ArenaPermEq` slightly: previously-active
+    level-0-satisfied irredundant clauses may also be marked `PH_GARB`, while
+    all clause refs, sizes, literal permutations, and existing `PH_GARB` flags
+    are preserved. -/
+@[expose] def ArenaRefsGarbPerm (alen : Nat) (ar ar' : List (BitVec 32)) : Prop :=
+  arenaClauseRefs ar' alen = arenaClauseRefs ar alen ∧
+  ∀ r ∈ arenaClauseRefs ar alen,
+    arenaClauseSize ar' r = arenaClauseSize ar r ∧
+    (arenaClauseGarb ar r = true → arenaClauseGarb ar' r = true) ∧
+    (arenaClauseLits ar' r).Perm (arenaClauseLits ar r)
+
 end LeanQbe.T.Examples.Kissat.Spec.Walk

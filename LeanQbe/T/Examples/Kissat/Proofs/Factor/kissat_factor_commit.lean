@@ -8,9 +8,10 @@ public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_factor_unwatch_large
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_fill_u64
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_fresh_variable
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_assign_at_level
 public import LeanQbe.T.Examples.Kissat.Src.Factor
+import LeanQbe.T.Examples.Kissat.Proofs.Factor.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.CommitMatrixHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.CommitWatchHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.CommitAllocHelpers
@@ -31,6 +32,8 @@ set_option framecalc.fcall.v2 true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Factor
 
 open LeanQbe.T
+open LeanQbe.T.FC
+open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Watch
@@ -75,11 +78,22 @@ private abbrev phase4LargeDelExpr {rs : List Ty} (hp fl_p ar_p : Val i64) (v132 
   cwB (.add i64) (.var v135) (.imm 2#64) fun v136 =>
   cwIdx32 ar_p v136 fun v139 =>
   phase4UnwatchExpr hp fl_p ar_p v132 v139
-    (cwZIdx32Ptr ar_p v132 fun v144 => cwZIdx32 ar_p v132 fun v148 =>
-     cwB (.or i32) (.var v148) (.imm 0x80000#32) fun v149 => .store (.var v149) (.var v144)
-     (cwB (.add i64) (.var b126) (.imm 3#64) fun v150 =>
-      cwU (.zext 32 64) (.var v139) fun v151 =>
-      cwB (.add i64) (.var v150) (.var v151) fun v152 => .jump j10 (.var v152, ())))
+    (.group (sig := [[i64]]) (fun _J12 => .cons (fun b => .jump j10 (.var b.1, ())) .nil)
+      (fun J12 => cwZIdx32 ar_p v132 fun w0 => cwB (.and i32) (.var w0) (.imm 0x80000#32)
+        fun m0 => cwB (.cmp .eq i32) (.var m0) (.imm 0#32) fun ceq => .jnz (.var ceq)
+        (cwZIdx32Ptr ar_p v132 fun v144 => cwZIdx32 ar_p v132 fun v148 =>
+         cwB (.or i32) (.var v148) (.imm 0x80000#32) fun v149 => .store (.var v149) (.var v144)
+         (.group (sig := [[]]) (fun _J13 => .cons (fun _ =>
+            cwB (.add i64) (.var b126) (.imm 3#64) fun v150 =>
+            cwU (.zext 32 64) (.var v139) fun v151 =>
+            cwB (.add i64) (.var v150) (.var v151) fun v152 =>
+            .jump J12.1 (.var v152, ())) .nil)
+           (fun J13 => cwFld hp 0x1e8#64 fun ni0 =>
+             cwB (.cmp .ugt i64) (.var ni0) (.imm 0#64) fun cni => .jnz (.var cni)
+               (cwFld hp 0x1e8#64 fun ni1 => cwB (.sub i64) (.var ni1) (.imm 1#64) fun ni2 =>
+                cwSetFld hp 0x1e8#64 (.var ni2) (.jump J13.1 ()))
+               (.jump J13.1 ()))))
+        (.jump J12.1 (.var b126, ()))))
 
 private abbrev phase4OuterExpr {rs : List Ty} (hp _ws_p fl_p ar_p sb_p : Val i64)
     (sc bk32 bk2 idx : Val i32) (_defr _ok : Val Ty.bool) (gd _id : Val i64)
@@ -285,28 +299,64 @@ private theorem phase4_large_del {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
         factorBvaCommittedOk_of_pres pkg.comm rfl rfl rfl rfl rfl h1sb h1a
       have hm1' := commitMem_of_arrSet hm1
       clear hm hm_a hm1
-      dsimp only [CommitMem] at hm1'; rw [h1ar] at hm1'
-      sym => fsteps_nogrp; ftactic =>
-          have hal1_len : (h.set_wusable wu').arena_len.toNat ≤ vs1.arena.length := by
-            have hal1_a := st1.bounds.toDenseHdrBounds.arena_len_le
-            have hal1_b : vs1.arena.length = (h.set_wusable wu').arena_cap.toNat :=
-              st1.lens .arena (by decide)
-            omega
-          have hcmg := commitState_mark_garb st1 (h1a.symm ▸ hcref)
-            (h.set_wusable wu').arena_garbage
-          have hcomm2 := factorBvaCommittedOk_markGarb st1.wit.arena hal1_len (h1a.symm ▸ hcref)
-            hcmg.2 hcomm1 (h.set_wusable wu').arena_garbage
-          have hsb2 : (vs1.set .arena (vs1.arena.set v132.toNat
-              (vs1.arena[v132.toNat]?.getD 0#32 ||| 524288#32))).scratch_buf =
-              vs.scratch_buf := h1sb
-          have h524 : (0x80000#32 : BitVec 32) = 524288#32 := by decide
-          have har_get : vs1.arena[v132.toNat]?.getD 0#32 = vs1.arena[v132.toNat] := by
-            rw [List.getElem?_eq_getElem hcr_bd1, Option.getD_some]
-          let ar' := vs1.arena.set v132.toNat (vs1.arena[v132.toNat]?.getD 0#32 ||| 524288#32)
-          refine phase4_mg_fin (h := h.set_wusable wu') (vs := vs1) (ar' := ar')
-            (fun hm2 => hJ10 _ (vs1.set .arena ar') _ _ ⟨hcmg.1, pkg.hcv, hcomm2,
-              by intro r hr; rw [hsb2]; exact pkg.hqn r hr, hm2⟩ hsb2)
-            (by dsimp only [ar']; rw [h1ar, har_get]; framecalc)
+      refine wp_join_state1 (t := i64) (fun st : BitVec 64 × FullHdr × ArrVals => st.1)
+        (fun (_, h', vs') m' => vs'.scratch_buf = vs.scratch_buf ∧
+          Commit4Pkg F0 F_cur h0 vs0 hp bk bk2_nat R h' vs' m') ?_ ?_
+      · intro _ ⟨gd', h', vs'⟩ m' ⟨hsb', pkg'⟩; rw [Blocks.get_here]; dsimp only
+        exact hJ10 h' vs' m' gd' pkg' hsb'
+      · intro J12 hJ12
+        dsimp only [CommitMem] at hm1'; rw [h1ar] at hm1'
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              rename_i m2 ar' har' hlen' hm_ar'
+              have hal1_len : (h.set_wusable wu').arena_len.toNat ≤ vs1.arena.length := by
+                have hal1_a := st1.bounds.toDenseHdrBounds.arena_len_le
+                have hal1_b : vs1.arena.length = (h.set_wusable wu').arena_cap.toNat :=
+                  st1.lens .arena (by decide)
+                omega
+              have hcmg := commitState_mark_garb st1 (h1a.symm ▸ hcref)
+                (h.set_wusable wu').arena_garbage
+              have hcomm2 := factorBvaCommittedOk_markGarb st1.wit.arena hal1_len (h1a.symm ▸ hcref)
+                hcmg.2 hcomm1 (h.set_wusable wu').arena_garbage
+              have hsb2 : (vs1.set .arena ar').scratch_buf = vs.scratch_buf := h1sb
+              have h524 : (0x80000#32 : BitVec 32) = 524288#32 := by decide
+              have har_get : vs1.arena[v132.toNat]?.getD 0#32 = vs1.arena[v132.toNat] := by
+                rw [List.getElem?_eq_getElem hcr_bd1, Option.getD_some]
+              have har_eq : ar' = vs1.arena.set v132.toNat
+                  (arenaHdr vs1.arena v132.toNat ||| 524288#32) := by
+                rw [har', h524]; unfold arenaHdr; rw [har_get]
+              refine phase4_mg_fin (m := m2) (h := h.set_wusable wu') (vs := vs1) (ar' := ar')
+                (fun hm2 => ?_) (by rw [h1ar]; framecalc using hm_ar')
+              rw [har_eq] at hm2 hsb2
+              have hst_mg : CommitState F0 F_cur h0 vs0 (h.set_wusable wu')
+                  (vs1.set .arena (vs1.arena.set v132.toNat
+                    (arenaHdr vs1.arena v132.toNat ||| 524288#32))) := by
+                simpa only [FullHdr.set_arena_garbage] using hcmg.1
+              refine wp_join_state0 (α := FullHdr) (fun h2 m2 =>
+                Commit4Pkg F0 F_cur h0 vs0 hp bk bk2_nat R h2
+                  (vs1.set .arena (vs1.arena.set v132.toNat
+                    (arenaHdr vs1.arena v132.toNat ||| 524288#32))) m2) ?_ ?_
+              · intro _ h2 m2 pkg2; rw [Blocks.get_here]; try dsimp only
+                sym => fsteps_nogrp; ftactic => exact hJ12 (_, h2, _) m2 ⟨hsb2, pkg2⟩
+              · intro J13 hJ13; dsimp only [CommitMem] at hm2
+                clear hm_ar' hm1'
+                sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                      let h2 := (h.set_wusable wu').set_num_irred
+                        ((h.set_wusable wu').num_irred - 1#64)
+                      refine epilogue_hdr_fin (h' := h2) rfl (fun hm3 =>
+                        hJ13 h2 _ ⟨commitState_set_num_irred hst_mg _, pkg.hcv,
+                          factorBvaCommittedOk_of_pres hcomm2 rfl rfl rfl rfl rfl rfl rfl,
+                          fun r hr => by rw [hsb2]; exact pkg.hqn r hr, hm3⟩)
+                        (by dsimp only [CommitMem, h2]; framecalc)
+                  · ftactic =>
+                      exact hJ13 _ m2 ⟨hst_mg, pkg.hcv, hcomm2,
+                        fun r hr => by rw [hsb2]; exact pkg.hqn r hr, hm2⟩
+          · ftactic =>
+              exact hJ12 (b126, h.set_wusable wu', vs1) m1
+                ⟨h1sb, st1, pkg.hcv, hcomm1, fun r hr => by rw [h1sb]; exact pkg.hqn r hr, hm1'⟩
 
 set_option framecalc.foldPk false in
 private theorem phase3_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -515,6 +565,7 @@ private theorem phase34 {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m : Mem 64}
       (∀ r ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat,
         r ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
       h0.trail_end.toNat ≤ h'.trail_end.toNat →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (ok' = true → h'.cur_vars.toNat = h0.cur_vars.toNat + 1 ∧
         FactorBvaCommittedOk h' vs' bk32.toNat) →
       (Eq (h'.At hp) ⋆ ArrSet h' factorCommitArrs vs' ⋆ R) m' → Q (ok', ()) m') :
@@ -687,13 +738,13 @@ private theorem commit_init_and_stores_step {Γ : Env} {Q : Post [Ty.bool]} {X :
           (commitMem_set_hdr (h' := h1c) (h := h1) rfl ?_)
         dsimp only [CommitMem]; framecalc
       · intro unass' hl' qf' ql' vs2 m6 h2 hlens2 hpres2 hv0 hv1 hvo hm0_v hmo
-          _hlvn hlvo _hrsnn hrso hwv0 hwvo hm6
+          _hlvn hlvo _hrsnn hrso hwv0 hwvo hgu23 hm6
         have hfv_eq : (BitVec.setWidth 32 h1.cur_vars).toNat = h1.cur_vars.toNat :=
           hfv_toNat.trans (congrArg BitVec.toNat hcv1.symm)
         simp only [hfv_eq] at hv0 hv1 hvo hm0_v hmo hlvo hrso hwv0 hwvo
         have hc_if := commitState_init_fresh hc1 hcv_lt1 hlens2
           (fun a ha hno => hpres2 a ha hno) hv0 hv1 hvo hm0_v hmo hlvo hrso
-          hwv0 hwvo (by rw [hcv1]; exact hext) hent
+          hwv0 hwvo hgu23 (by rw [hcv1]; exact hext) hent
         have h2r := hdr_rel_ptrs hc_if.rel
         have hrep_len : vs2.repr.length = 2 * h2.max_vars.toNat :=
           hc_if.lens .repr (by decide)
@@ -1074,6 +1125,7 @@ private theorem commit_pre_step {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m :
       (∀ r ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat,
         r ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
       h0.trail_end.toNat ≤ h'.trail_end.toNat →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (ok = true → h'.cur_vars.toNat = h0.cur_vars.toNat + 1 ∧
         FactorBvaCommittedOk h' vs' best_k.toNat) →
       (Eq (h'.toBytes.At hp) ⋆ ArrSet h' factorCommitArrs vs' ⋆ R) m' → Q (ok, ()) m')
@@ -1110,7 +1162,7 @@ private theorem commit_pre_step {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m :
   let bk := best_k.toNat
   have hc0 : CommitState F0 F_cur h0 vs0 h0 vs0 :=
     ⟨commitHdrRel_refl h0, hbd0, hlen0, hwit0, hnd0, hmrk0, hdm0,
-     Nat.le_refl _, Nat.le_refl _, fun _ hr => hr, Nat.le_refl _⟩
+     Nat.le_refl _, Nat.le_refl _, fun _ hr => hr, Nat.le_refl _, rfl⟩
   have hsc_pos := hm0.1
   have hsc_le := factorStepsCap_le h0.scratch_cap.toNat
   have hsc_lt32 : factorStepsCap h0.scratch_cap.toNat < 2 ^ 32 := by omega
@@ -1195,7 +1247,7 @@ public theorem kissat_factor_commit_wp (Γ : Env)
     (hFill : Γ.Has "kissat_fill_u64" Limits.fillU64Spec)
     (hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec)
     (hInitFresh : Γ.Has "kissat_init_fresh_variable" Internal.kissatInitFreshVariableSpec)
-    (hAssign : Γ.Has "kissat_assign_at_level" Backtrack.assignAtLevelSpec)
+    (hMark : Γ.Has "kissat_mark_added_literal" Limits.markAddedLiteralSpec)
     (hPush : Γ.Has "kissat_push_watch" pushWatchSpec)
     (hAlloc : Γ.Has "kissat_allocate_clause" Arena.allocClauseSpec)
     (hUnwatch : Γ.Has "kissat_factor_unwatch_large" factorUnwatchLargeSpec) :
@@ -1220,19 +1272,19 @@ public theorem kissat_factor_commit_wp (Γ : Env)
   have h2r := hdr_rel_ptrs hc2.rel
   refine phase2a_tup (rs := [Ty.bool]) (Q := Q) (X := X) (R := R)
     (hp := hp) (h_p := h0) (bk1 := best_k + 1#32) (fvLit0 := fvLit) (defr0 := defr)
-    hAssign hPush hm0 hmn32_toNat hfv_lit hcv2 hsb2 hc2 hm3 hent_2a h2r.1.symm
-    h2r.2.1.symm h2r.2.2.2.1.symm h2r.2.2.2.2.2.2.1.symm
+    hMark hPush hm0 hmn32_toNat hfv_lit hcv2 hsb2 hc2 hm3 hent_2a
+    h2r.2.1.symm h2r.2.2.2.2.2.2.1.symm
     h2r.2.2.2.2.2.2.2.2.symm _ ?_
   intro _idx2a defr' ok' h3 vs3 m3' st3 hcv3 hal3 hrsz3 har3 hsb3 hm3'
   dsimp only
   have h3r := hdr_rel_ptrs st3.rel
   refine phase2b_tup (rs := [Ty.bool]) (Q := Q) (X := X) (R := R)
     (hp := hp) (h_p := h0) (mn := best_k) (qoff := ro_val) (bk2 := qn_val)
-    (fvLit0 := fvLit) hAssign hPush hAlloc hUnwatch hm0 rfl hwit0.arena hnd0
+    (fvLit0 := fvLit) hMark hPush hAlloc hUnwatch hm0 rfl hwit0.arena hnd0
     (by rw [har_len]; exact hbd0.arena_len_le) rfl (by rw [hro_eq])
     (by rw [hqn_eq]) hfv_lit (by rw [hcv3, hcv2]) (hal3.trans hal2) (by rw [hrsz3, hrsz2, hrsz0])
-    (har3.trans har2) hsb3 st3 hm3' hent_2b h3r.1.symm h3r.2.1.symm
-    h3r.2.2.1.symm h3r.2.2.2.1.symm h3r.2.2.2.2.1.symm h3r.2.2.2.2.2.2.1.symm
+    (har3.trans har2) hsb3 st3 hm3' hent_2b h3r.2.1.symm
+    h3r.2.2.1.symm h3r.2.2.2.2.1.symm h3r.2.2.2.2.2.2.1.symm
     h3r.2.2.2.2.2.2.2.2.symm _ ?_
   intro idx defr'' ok'' gd' id' h4 vs4 m4 pkg
   dsimp only

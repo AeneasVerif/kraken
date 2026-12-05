@@ -786,6 +786,7 @@ public theorem commit_init_fresh_step {F0 : Std.Sat.CNF Nat} {F_cur : List (List
     (hwv0 : ∀ k < 4, vs1.watch_vec[4 * h.cur_vars.toNat + k]?.getD 1#32 = 0#32)
     (hwvo : ∀ i < vs.watch_vec.length, i / 4 ≠ h.cur_vars.toNat →
       vs1.watch_vec[i]? = vs.watch_vec[i]?)
+    (hgu23 : vs1.glue_used[23]? = vs.glue_used[23]?)
     {repr' wsort' : List (BitVec 32)}
     (hrlen : repr'.length = vs1.repr.length) (hwlen : wsort'.length = vs1.wsort.length) :
     let h1 := ((((h.set_cur_vars (h.cur_vars + 1#64)).set_unassigned unass').set_heap_len
@@ -795,7 +796,7 @@ public theorem commit_init_fresh_step {F0 : Std.Sat.CNF Nat} {F_cur : List (List
     CommitState F0 F_cur' h0 vs0 h1 ((vs1.set .repr repr').set .wsort wsort') := by
   obtain ⟨hsnd, hent, _⟩ := commit_bvaExtend_ok hc.wit hm
   have hc1 := commitState_init_fresh hc hcv hlens hpres hv0 hv1 hvo hm0 hmo hlvo hrso
-    hwv0 hwvo hsnd hent
+    hwv0 hwvo hgu23 hsnd hent
   exact commitState_set_wsort (commitState_set_repr hc1 hrlen) hwlen
 
 /-! ## 4. Shared Phase Packages, Flag Updates, and Epilogue Helpers -/
@@ -1394,6 +1395,7 @@ public theorem epilogue_ret_true {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       (∀ r ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat,
         r ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
       h0.trail_end.toNat ≤ h'.trail_end.toNat →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
       (ok' = true → h'.cur_vars.toNat = h0.cur_vars.toNat + 1 ∧
         FactorBvaCommittedOk h' vs' bk32.toNat) →
       (Eq (h'.At hp) ⋆ ArrSet h' factorCommitArrs vs' ⋆ R) m' → Q (ok', ()) m') :

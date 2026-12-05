@@ -379,9 +379,17 @@ private theorem walk_warmup_assign_and_prop_wp {Γ : Env} {rs : List Ty} {Q : Po
    have hwat1_cur : DenseWatchLargeOk h1_cur vs1_dec :=
      denseWatchLargeOk_congr inv1.wlok (by cases h1; rfl) (by cases h1; rfl)
        (by cases h1; rfl) (by cases h1; rfl) rfl rfl rfl
+   have hcur_nz : BitVec.ofNat 32 h1_cur.cur_level.toNat ≠ 0#32 := by
+     have hlv : h1_cur.cur_level = nlvl := by cases h1; rfl
+     rw [hlv, hnl_eq]
+     intro h0_bv
+     have h0_nat := congrArg BitVec.toNat h0_bv
+     simp only [BitVec.toNat_ofNat] at h0_nat
+     rw [Nat.mod_eq_of_lt (by omega)] at h0_nat
+     omega
    refine walkWarmup_call_assign hAssign rfl hbd1_dec hlen1_dec hun1_dec hnd1_cur hwat1_cur
-     inv1.perm hfu1_cur inv1.geom hdel1_cur hcur_hdr hlit_cur hval_cur hte_cur_lt hbd' hlen' hcw'
-     hm_pre_a rfl fun h2 vs2 m2 hcv2 inv2 hm2 => ?_
+     inv1.perm hfu1_cur inv1.geom hdel1_cur hcur_hdr hlit_cur hval_cur hcur_nz hte_cur_lt
+     hbd' hlen' hcw' hm_pre_a rfl fun h2 vs2 m2 hcv2 inv2 hm2 => ?_
    have hcv2_0 : h2.cur_vars = h0.cur_vars := hcv2.trans (by cases h1; exact hcv1)
    refine wp_join_group (ts := []) (fun _ m' =>
        ∃ h ext vs, h.cur_vars = h0.cur_vars ∧

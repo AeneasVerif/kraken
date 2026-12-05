@@ -228,8 +228,10 @@ private theorem walk_rephase_best_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
        have hcfg : h2.CfgEq h3 := by cases h2; rfl
        have h3_eq : h3 = rephaseHdr h0 h3.unassigned h3.trail_end h3.propagated h3.cur_level
            h3.unflushed h3.wlen h3.wusable h3.num_binary h3.heap_len h3.q_search_idx
-           h3.q_search_stamp h3.target_assigned h3.best_assigned h3.oom h3.fuel
-           h3.walk_cnt_stat h3.rephased h3.rephase_limit := by
+           h3.q_search_stamp h3.q_first h3.q_last h3.target_assigned h3.best_assigned h3.oom
+           h3.fuel h3.confl_type h3.confl_ref h3.confl_lit0 h3.confl_lit1 h3.search_ticks
+           h3.arena_garbage h3.num_irred h3.inconsistent h3.walk_cnt_stat h3.rephased
+           h3.rephase_limit := by
          have hu := congrArg (·.set_best_assigned 0#64) invL.hdr_eq
          change h3 = _ at hu; rw [hu]; cases h2; cases h0; rfl
        have inv3 := walkRephase_set_hdr invL hcfg h3_eq
@@ -256,21 +258,7 @@ private theorem walk_rephase_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
     (hph : ph0 = h3.phases) (hcv : cv0 = h3.cur_vars)
     (inv3 : RephaseInv F0 F_cur h0 h3 hp ext3 vs0 vs3)
     (hm3 : RephaseMem h3 hp ext3 vs3 R m3)
-    (hQ : ∀ (unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss' ta' ba' oom' fuel'
-        wcnt' rep' rlim' : BitVec 64)
-      (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
-      let h' := rephaseHdr h0 unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss' ta' ba'
-        oom' fuel' wcnt' rep' rlim'
-      M6Geom hp ext' → WalkHdrBounds h' → ArrLensOk h' walkArrs vs' →
-      (∀ a, a ∉ walkArrs → vs' a = vs0 a) → CoreWitnessInv F0 F_cur h' vs' →
-      DenseWatchLargeOk h' vs' →
-      LitMarksClear h'.max_vars.toNat vs'.lit_mark →
-      ArenaVarsNodup h'.arena_len.toNat vs'.arena →
-      ArenaPermEq h0.arena_len.toNat vs0.arena vs'.arena →
-      (h0.stable ≠ 0#64 → cl' = 0#64) → cl'.toNat ≤ h0.cur_level.toNat →
-      h'.fuel.toNat ≤ h0.fuel.toNat → (cl' ≠ 0#64 → vs'.frame_dec = vs0.frame_dec) →
-      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' walkArrs vs' ⋆ R) m' →
-      Q () m') :
+    (hQ : RephasePostQ F0 F_cur h0 hp vs0 R Q) :
     wp Γ Q X
       (Expr.let_
         { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var hp, Arg.imm 392, ()) }
@@ -374,8 +362,10 @@ private theorem walk_rephase_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
          have hcfg : h3.CfgEq h4 := by cases h3; rfl
          have h4_eq : h4 = rephaseHdr h0 h4.unassigned h4.trail_end h4.propagated h4.cur_level
              h4.unflushed h4.wlen h4.wusable h4.num_binary h4.heap_len h4.q_search_idx
-             h4.q_search_stamp h4.target_assigned h4.best_assigned h4.oom h4.fuel
-             h4.walk_cnt_stat h4.rephased h4.rephase_limit := by
+             h4.q_search_stamp h4.q_first h4.q_last h4.target_assigned h4.best_assigned h4.oom
+             h4.fuel h4.confl_type h4.confl_ref h4.confl_lit0 h4.confl_lit1 h4.search_ticks
+             h4.arena_garbage h4.num_irred h4.inconsistent h4.walk_cnt_stat h4.rephased
+             h4.rephase_limit := by
            have hu := congrArg (fun x =>
              (x.set_target_assigned 0#64).set_rephase_limit (h3.conflicts + scaled)) invL.hdr_eq
            change h4 = _ at hu; rw [hu]; cases h3; cases h0; rfl
@@ -427,8 +417,10 @@ public theorem kissat_rephase_wp {Γ : Env}
         have hcfg12 : h1.CfgEq h2 := by cases h1; rfl
         have h2_eq : h2 = rephaseHdr h0 h2.unassigned h2.trail_end h2.propagated h2.cur_level
             h2.unflushed h2.wlen h2.wusable h2.num_binary h2.heap_len h2.q_search_idx
-            h2.q_search_stamp h2.target_assigned h2.best_assigned h2.oom h2.fuel
-            h2.walk_cnt_stat h2.rephased h2.rephase_limit := by
+            h2.q_search_stamp h2.q_first h2.q_last h2.target_assigned h2.best_assigned h2.oom
+            h2.fuel h2.confl_type h2.confl_ref h2.confl_lit0 h2.confl_lit1 h2.search_ticks
+            h2.arena_garbage h2.num_irred h2.inconsistent h2.walk_cnt_stat h2.rephased
+            h2.rephase_limit := by
           have hu := congrArg (·.set_rephased (h1.rephased + 1#64)) inv1.hdr_eq
           change h2 = _ at hu; rw [hu]; cases h1; cases h0; rfl
         have inv2 := walkRephase_set_hdr inv1 hcfg12 h2_eq
@@ -472,7 +464,7 @@ public theorem kissat_rephase_wp {Γ : Env}
                    (fun _ m' => RephaseMem h2 hp ext0 vs1 R m') ?_ ?_
                  · intro _ ⟨⟩ m' hm'
                    simp only [Blocks.get]
-                   exact walkRephase_call_walk hWalk rfl inv2 hdm2 hm'
+                   exact walkRephase_call_walk hWalk rfl inv2 hdm2 h2_cl0 hm'
                      fun h3 ext3 vs3 m3 hcl3 hph32 hcv32 inv3 hm3 => by
                        sym =>
                         fsteps_nogrp; ftactic =>

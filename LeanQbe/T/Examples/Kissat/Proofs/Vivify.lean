@@ -87,14 +87,17 @@ public theorem specs_noExit : specs.all SpecEntry.noExit = true := Spec.Vivify.s
 public theorem cert : SegCert deps fns specs := by
   intro Γ hDeps hOwn
   have hAr : Γ.Sat Spec.Arena.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inl he))))
+    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl he)))))
   have hBtSpec : Γ.Sat Spec.Backtrack.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inr he))))
+    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inr he)))))
   have hCl : Γ.Sat Spec.Clause.specs := fun e he => hDeps e (by
-    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inr he)))
+    simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inl (Or.inr he))))
   have hLim : Γ.Sat Spec.Limits.specs := fun e he => hDeps e (by
     simp only [deps, List.mem_append]; exact Or.inl (Or.inl (Or.inr he)))
-  have hMarkAdded := Spec.Limits.has_kissat_mark_added_literal hLim
+  have hMarkAdded : Γ.Has "kissat_mark_added_literal" Spec.Limits.markAddedLiteralSpec :=
+    Env.Sat.has hLim
+      (e := ⟨"kissat_mark_added_literal", [i64, i32], [], Spec.Limits.markAddedLiteralSpec, true⟩)
+      (by simp [Spec.Limits.specs]) (by xfree)
   have hTr : Γ.Sat Spec.Tiers.specs := fun e he => hDeps e (by
     simp only [deps, List.mem_append]; exact Or.inl (Or.inr he))
   have hNext := Spec.Arena.has_kissat_arena_next hAr
@@ -159,14 +162,11 @@ public theorem cert : SegCert deps fns specs := by
   have hDed := Spec.Vivify.has_kissat_vivify_deduce hOwn
   have hBestImpl := Spec.Vivify.has_kissat_vivify_best_implied hOwn
   have hReest := Spec.Vivify.has_kissat_vivify_reestablish hOwn
-  have hChk := Spec.Vivify.has_kissat_vivify_instantiate_check hOwn
   have hInst := Spec.Vivify.has_kissat_vivify_instantiate hOwn
   have hFinish := Spec.Vivify.has_kissat_vivify_finish hOwn
   have hSift := Spec.Vivify.has_kissat_vivify_sift_counts hOwn
   have hSortCounts := Spec.Vivify.has_kissat_vivify_sort_by_counts hOwn
   have hHasL0 := Spec.Vivify.has_kissat_vivify_has_root_lit hOwn
-  have hRoot := Spec.Vivify.has_kissat_vivify_root_simplify hOwn
-  have hReuse := Spec.Vivify.has_kissat_vivify_reuse_prefix hOwn
   have hClause := Spec.Vivify.has_kissat_vivify_clause hOwn
   have hMatch := Spec.Vivify.has_kissat_vivify_tier_match hOwn
   have hCollect := Spec.Vivify.has_kissat_vivify_collect hOwn

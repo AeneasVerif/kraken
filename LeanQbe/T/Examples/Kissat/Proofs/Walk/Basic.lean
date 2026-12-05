@@ -269,15 +269,36 @@ public theorem walkTblExpsOk_of_prefixPres {scr scr' : List (BitVec 32)}
   unfold WalkTblExpsOk at ht ⊢
   rwa [hp 2160 (by omega), hp 2161 (by omega)]
 
-/-! ## 3. `CoreWitnessInv`, `ArenaPermEq` & Decision Preservation Helpers -/
+/-! ## 3. `CoreWitnessInv`, `ArenaRefsGarbPerm` & Decision Preservation Helpers -/
+
+public theorem arenaRefsGarbPerm_refl {alen : Nat} {ar : List (BitVec 32)} :
+    ArenaRefsGarbPerm alen ar ar :=
+  ⟨rfl, fun _ _ => ⟨rfl, fun hg => hg, List.Perm.refl _⟩⟩
+
+public theorem arenaRefsGarbPerm_trans {alen : Nat} {a b c : List (BitVec 32)}
+    (h12 : ArenaRefsGarbPerm alen a b) (h23 : ArenaRefsGarbPerm alen b c) :
+    ArenaRefsGarbPerm alen a c := by
+  refine ⟨h23.1.trans h12.1, fun r hr => ?_⟩
+  have h1 := h12.2 r hr
+  have h2 := h23.2 r (h12.1 ▸ hr)
+  exact ⟨h2.1.trans h1.1, fun hg => h2.2.1 (h1.2.1 hg), h2.2.2.trans h1.2.2⟩
+
+public theorem arenaPermEq_to_arenaRefsGarbPerm {alen : Nat} {a b : List (BitVec 32)}
+    (hp : ArenaPermEq alen a b) : ArenaRefsGarbPerm alen a b :=
+  ⟨hp.1, fun r hr =>
+    let hm := hp.2 r hr
+    ⟨hm.1, fun hg => by rw [hm.2.1]; exact hg, hm.2.2⟩⟩
 
 public theorem walk_arenaVarsNodup_of_perm {alen : Nat} {ar ar' : List (BitVec 32)}
-    (hperm : ArenaPermEq alen ar ar') (hnd : ArenaVarsNodup alen ar) :
+    (hperm : ArenaRefsGarbPerm alen ar ar') (hnd : ArenaVarsNodup alen ar) :
     ArenaVarsNodup alen ar' := fun r hr hng => by
   rw [hperm.1] at hr
   have hmeta := hperm.2 r hr
-  rw [hmeta.2.1] at hng
-  exact (hmeta.2.2.map (· / 2)).nodup_iff.mpr (hnd r hr hng)
+  have hng0 : arenaClauseGarb ar r = false := by
+    cases hg : arenaClauseGarb ar r
+    · rfl
+    · have h1 := hmeta.2.1 hg; rw [hng] at h1; cases h1
+  exact (hmeta.2.2.map (· / 2)).nodup_iff.mpr (hnd r hr hng0)
 
 public theorem walk_coreWitnessInv_congr {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {A B : ArrVals} (hw : CoreWitnessInv F0 F_cur h A)
@@ -334,7 +355,8 @@ public theorem walk_coreWitnessInv_congr {F0 : CNF Nat} {F_cur : List (List Nat)
 
 public theorem walk_coreWitnessInv_of_arenaPermEq {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs vs' : ArrVals} (hw : CoreWitnessInv F0 F_cur h vs)
-    (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
+    (hcl0 : h.cur_level = 0#64)
+    (hcv : h'.cur_vars = h.cur_vars) (_hal : h'.arena_len = h.arena_len)
     (hte : h'.trail_end = h.trail_end) (hcl : h'.cur_level = h.cur_level)
     (hin : h'.inconsistent = h.inconsistent)
     (hva : vs'.values = vs.values) (hlv : vs'.level = vs.level)
@@ -343,7 +365,7 @@ public theorem walk_coreWitnessInv_of_arenaPermEq {F0 : CNF Nat} {F_cur : List (
     (har : ArenaClausesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat vs'.arena)
     (hwat : ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
       h'.dense_mode vs'.arena vs'.watch_vec vs'.watch_stk)
-    (hperm : ArenaPermEq h.arena_len.toNat vs.arena vs'.arena)
+    (_hperm : ArenaRefsGarbPerm h.arena_len.toNat vs.arena vs'.arena)
     (hsrch : arenaLargeSrchOk (arenaClauseRefs vs'.arena h'.arena_len.toNat) vs'.arena) :
     CoreWitnessInv F0 F_cur h' vs' :=
   { ext_sound := hcv ▸ hw.ext_sound
@@ -368,38 +390,16 @@ public theorem walk_coreWitnessInv_of_arenaPermEq {F0 : CNF Nat} {F_cur : List (
     frame_trail_before_lt := by rw [hcl, hftr, hlv, htr]; exact hw.frame_trail_before_lt
     reason_inv := fun idx hidx hne => by
       rw [hte] at hidx
-      rw [htr, hrs] at hne ⊢
-      have hr := hw.reason_inv idx hidx hne
-      dsimp only at hr ⊢
-      split at hr <;> split
-      · refine ⟨hcv ▸ hr.1, hr.2.1, ?_⟩
-        rcases hr.2.2 with ⟨hl0, hval⟩ | ⟨k, hk1, hk2, hk3⟩
-        · exact Or.inl ⟨by rw [hlv]; exact hl0, by rw [hva]; exact hval⟩
-        · exact Or.inr ⟨k, hk1, hk2, by rw [hlv]; exact hk3⟩
-      · contradiction
-      · contradiction
-      · have href : (vs.reason[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32).toNat ∈
-            arenaClauseRefs vs.arena h.arena_len.toNat := hr.1
-        have hmeta := hperm.2 _ href
-        refine ⟨hal ▸ hperm.1 ▸ href, ?_, fun q hq => ?_⟩
-        · have hg := hr.2.1
-          have hperm_g := hmeta.2.1
-          unfold arenaClauseGarb arenaHdr at hg hperm_g ⊢
-          rw [← hperm_g] at hg
-          exact hg
-        · have hq0 := hmeta.2.2.mem_iff.mp hq
-          rcases hr.2.2 q hq0 with hq_eq | ⟨hl0, hval⟩ | ⟨k, hk1, hk2, hk3⟩
-          · exact Or.inl hq_eq
-          · exact Or.inr (Or.inl ⟨by rw [hlv]; exact hl0, by rw [hva]; exact hval⟩)
-          · exact Or.inr (Or.inr ⟨k, hk1, hk2, by rw [hlv]; exact hk3⟩)
-    reason_lit_mem := fun idx hidx hne hbin => by
+      rw [htr, hrs] at hne
+      have hle := hw.lvl_le idx hidx
+      rw [hcl0] at hle
+      exact absurd (hw.level0_rsn_none idx hidx (Nat.le_zero.mp hle)) hne
+    reason_lit_mem := fun idx hidx hne _ => by
       rw [hte] at hidx
-      rw [htr, hrs] at hne hbin ⊢
-      have hr := hw.reason_lit_mem idx hidx hne hbin
-      have hri := hw.reason_inv idx hidx hne
-      dsimp only at hri
-      simp only [hbin] at hri
-      exact (hperm.2 _ hri.1).2.2.mem_iff.mpr hr
+      rw [htr, hrs] at hne
+      have hle := hw.lvl_le idx hidx
+      rw [hcl0] at hle
+      exact absurd (hw.level0_rsn_none idx hidx (Nat.le_zero.mp hle)) hne
     srch_ok := hsrch }
 
 public theorem walk_vals_opp_zero_of_core {F0 : CNF Nat} {F_cur : List (List Nat)}

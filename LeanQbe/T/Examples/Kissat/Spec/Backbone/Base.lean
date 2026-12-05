@@ -301,8 +301,11 @@ structure BbAnalyzePre (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
   ent_c : (cnfOfClauses F_cur).EntailsClause (cnfClause [c0.toNat, c1.toNat])
   idx0_ex : ∃ idx0, saved ≤ idx0 ∧ idx0 < h.trail_end.toNat ∧
     (vs.trail[idx0]?.getD 0#32).toNat = c0.toNat ^^^ 1
-  idx1_ex : ∃ idx1 < h.trail_end.toNat,
-    (vs.trail[idx1]?.getD 0#32).toNat = c1.toNat ^^^ 1
+  idx1_ex :
+    ((vs.level[c1.toNat / 2]?.getD 0#32).toNat = 0 ∧
+      (cnfOfClauses F_cur).EntailsClause (cnfClause [c1.toNat ^^^ 1])) ∨
+    ∃ idx1 < h.trail_end.toNat,
+      (vs.trail[idx1]?.getD 0#32).toNat = c1.toNat ^^^ 1
 
 /-- Postcondition of `kissat_backbone_analyze`. -/
 structure BbAnalyzePost (F_cur : List (List Nat)) (h : FullHdr)

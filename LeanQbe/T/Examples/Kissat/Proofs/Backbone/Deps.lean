@@ -90,7 +90,7 @@ public theorem m6Geom_wm4Write {hp : BitVec 64} {ext : List (BitVec 64)} (hg : M
     (v : BitVec 64) : M6Geom hp (wm4Write ext v) := by
   unfold wm4Write
   split
-  · exact hg.set wm4Word v
+  · exact hg.set wm4Word _
   · exact hg
 
 public theorem m6ExtW2aRel_wm4Write (ext : List (BitVec 64)) (v : BitVec 64) :

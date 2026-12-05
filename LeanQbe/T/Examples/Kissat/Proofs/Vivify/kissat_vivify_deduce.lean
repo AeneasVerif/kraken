@@ -225,7 +225,8 @@ public theorem ded_p1_wp (Γ : Env)
                 rw [hv_div, List.getElem?_eq_getElem himp_lvl, Option.getD_some]; exact hpos0
               have hmrk0 : vs.mark[(implied >>> 1#32).toNat]?.getD 0#8 = 0#8 :=
                 hmz _ (by omega)
-              obtain ⟨idx_i, hidx_i, htrl_i⟩ := (hw.vals_true_iff implied.toNat himp_lt).mp himp_val
+              obtain ⟨idx_i, hidx_i, htrl_i⟩ := hw.vals_pos_on_trail implied.toNat himp_lt himp_val
+                (by rwa [← hv_div])
               have hstep := ded_push_queue_step hq0 hcv_le hv_cv hpos hmrk0
                 ⟨idx_i, hidx_i, by rw [htrl_i, hv_div]⟩
               have hq1 := hstep.2.1

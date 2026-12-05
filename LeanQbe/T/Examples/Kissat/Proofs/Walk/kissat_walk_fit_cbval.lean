@@ -128,9 +128,9 @@ private theorem cb_finish_len {h : FullHdr} {vs : ArrVals}
     (hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat)
     (h2200_le : 2200 ≤ vs.scratch_buf.length)
     (htblL : tblL.length = 1100) :
-    (unpackU64ToU32 (((tblL.set 1080 i).set 1081 epsilon).set 1082
-      (h.rng_state ^^^ (h.walk_cnt_stat + 1#64))) ++ vs.scratch_buf.drop 2200).length =
-      vs.scratch_buf.length := by
+    (unpackU64ToU32 ((((tblL.set 1080 i).set 1081 epsilon).set 1082
+      (h.rng_state ^^^ (h.walk_cnt_stat + 1#64))).set 1083 1#64) ++
+      vs.scratch_buf.drop 2200).length = vs.scratch_buf.length := by
   simp only [List.length_append, unpackU64ToU32_length, List.length_set, htblL,
     List.length_drop, hscr_len]
   omega
@@ -138,10 +138,10 @@ private theorem cb_finish_len {h : FullHdr} {vs : ArrVals}
 private theorem cb_finish_tbl {h : FullHdr} {vs : ArrVals}
     {tblL : List (BitVec 64)} {i epsilon : BitVec 64}
     (htblL : tblL.length = 1100) (hil : i.toNat ≤ 1080) :
-    WalkTblExpsOk (unpackU64ToU32 (((tblL.set 1080 i).set 1081 epsilon).set 1082
-      (h.rng_state ^^^ (h.walk_cnt_stat + 1#64))) ++ vs.scratch_buf.drop 2200) := by
-  let tblF := ((tblL.set 1080 i).set 1081 epsilon).set 1082
-    (h.rng_state ^^^ (h.walk_cnt_stat + 1#64))
+    WalkTblExpsOk (unpackU64ToU32 ((((tblL.set 1080 i).set 1081 epsilon).set 1082
+      (h.rng_state ^^^ (h.walk_cnt_stat + 1#64))).set 1083 1#64) ++ vs.scratch_buf.drop 2200) := by
+  let tblF := (((tblL.set 1080 i).set 1081 epsilon).set 1082
+    (h.rng_state ^^^ (h.walk_cnt_stat + 1#64))).set 1083 1#64
   have htblF_len : tblF.length = 1100 := by simp [tblF, htblL]
   refine walkTblExpsOk_unpackU64ToU32 (by rw [htblF_len]; omega) ?_
   have h1080_eq : tblF[1080]?.getD 0#64 = i := by simp [tblF, htblL]
@@ -153,15 +153,16 @@ private theorem cb_finish_mem {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     (h2200_le : 2200 ≤ vs.scratch_buf.length)
     (htblL : tblL.length = 1100)
     (hmF : (Eq (h.At hp) ⋆
-      array64 h.scratch_buf (((tblL.set 1080 i).set 1081 epsilon).set 1082
-        (h.rng_state ^^^ (h.walk_cnt_stat + 1#64))) ⋆
+      array64 h.scratch_buf ((((tblL.set 1080 i).set 1081 epsilon).set 1082
+        (h.rng_state ^^^ (h.walk_cnt_stat + 1#64))).set 1083 1#64) ⋆
       array (t := i32) (h.scratch_buf + BitVec.ofNat 64 (4 * 2200))
         (vs.scratch_buf.drop 2200) ⋆ R) mF) :
     (Eq (h.At hp) ⋆ ArrSet h walkFitCbvalArrs (vs.set .scratch_buf
-      (unpackU64ToU32 (((tblL.set 1080 i).set 1081 epsilon).set 1082
-        (h.rng_state ^^^ (h.walk_cnt_stat + 1#64))) ++ vs.scratch_buf.drop 2200)) ⋆ R) mF := by
-  let tblF := ((tblL.set 1080 i).set 1081 epsilon).set 1082
-    (h.rng_state ^^^ (h.walk_cnt_stat + 1#64))
+      (unpackU64ToU32 ((((tblL.set 1080 i).set 1081 epsilon).set 1082
+        (h.rng_state ^^^ (h.walk_cnt_stat + 1#64))).set 1083 1#64) ++
+          vs.scratch_buf.drop 2200)) ⋆ R) mF := by
+  let tblF := (((tblL.set 1080 i).set 1081 epsilon).set 1082
+    (h.rng_state ^^^ (h.walk_cnt_stat + 1#64))).set 1083 1#64
   let scr' := unpackU64ToU32 tblF ++ vs.scratch_buf.drop 2200
   have htblF_len : tblF.length = 1100 := by simp [tblF, htblL]
   have hscr'_len : scr'.length = vs.scratch_buf.length :=
@@ -242,6 +243,8 @@ public theorem kissat_walk_fit_cbval_wp (Γ : Env)
                       have h1081 : (1081#64 : BitVec 64).toNat < tblL.length := by
                         simp only [BitVec.toNat_ofNat]; omega
                       have h1082 : (1082#64 : BitVec 64).toNat < tblL.length := by
+                        simp only [BitVec.toNat_ofNat]; omega
+                      have h1083 : (1083#64 : BitVec 64).toNat < tblL.length := by
                         simp only [BitVec.toNat_ofNat]; omega
                       sym =>
                         fsteps_nogrp

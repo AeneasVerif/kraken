@@ -151,19 +151,20 @@ private theorem bb_top_hdr_pres {F0 : CNF Nat} {F_cur : List (List Nat)} {h h' :
       trail_vars_nodup := fun i j hi hj =>
         hw.trail_vars_nodup i j (by simpa only [hte] using hi) (by simpa only [hte] using hj)
       vals_domain := fun l hl => hw.vals_domain l (by simpa only [hcv] using hl)
-      vals_true_iff := fun l hl => by
-        simpa only [hte] using hw.vals_true_iff l (by simpa only [hcv] using hl)
-      vals_false_iff := fun l hl => by
-        simpa only [hte] using hw.vals_false_iff l (by simpa only [hcv] using hl)
-      lvl_le := fun i hi => by
-        rw [hcl]; exact hw.lvl_le i (by simpa only [hte] using hi)
+      vals_neg_iff := fun l hl => hw.vals_neg_iff l (by simpa only [hcv] using hl)
+      trail_vals_true := fun i hi => hw.trail_vals_true i (by simpa only [hte] using hi)
+      vals_pos_on_trail := fun l hl hv hlv => by
+        obtain ⟨i, hi, hti⟩ := hw.vals_pos_on_trail l (by simpa only [hcv] using hl) hv hlv
+        exact ⟨i, by simpa only [hte] using hi, hti⟩
+      vals_lvl_le := fun l hl hv => by
+        rw [hcl]; exact hw.vals_lvl_le l (by simpa only [hcv] using hl) hv
       dec_earliest := fun i j hi hj =>
         hw.dec_earliest i j (by simpa only [hte] using hi) (by simpa only [hte] using hj)
       levels_inhabited := fun L h1 h2 => by
         simpa only [hte] using hw.levels_inhabited L h1 (by simpa only [hcl] using h2)
-      level0_sound := fun i hi => hw.level0_sound i (by simpa only [hte] using hi)
+      vals_level0_sound := fun l hl => hw.vals_level0_sound l (by simpa only [hcv] using hl)
       trail_pos_inv := fun i hi => hw.trail_pos_inv i (by simpa only [hte] using hi)
-      level0_rsn_none := fun i hi => hw.level0_rsn_none i (by simpa only [hte] using hi)
+      vals_level0_rsn_none := fun l hl => hw.vals_level0_rsn_none l (by simpa only [hcv] using hl)
       frame_trail_lt := fun L hL => by
         rw [hte]; exact hw.frame_trail_lt L (by simpa only [hcl] using hL)
       frame_trail_mono := fun L1 L2 h12 hL2 =>
@@ -241,6 +242,7 @@ private theorem bb_top_roundPost_to_core {F0 : CNF Nat} {F_cur : List (List Nat)
     (hpost : BbRoundPost F_cur h_in h_out vs_in vs_out keep.toNat) :
     let vs_m : ArrVals :=
       { vs_out with
+        lit_mark := vs_in.lit_mark
         arena := vs_in.arena
         trail_pos := vs_in.trail_pos
         frame_trail := vs_in.frame_trail
@@ -249,8 +251,11 @@ private theorem bb_top_roundPost_to_core {F0 : CNF Nat} {F_cur : List (List Nat)
         phases_best := vs_in.phases_best
         heap := vs_in.heap
         pos := vs_in.pos
+        q_prev := vs_in.q_prev
+        q_next := vs_in.q_next
         q_stamp := vs_in.q_stamp
         score := vs_in.score
+        glue_used := vs_in.glue_used
         wsort := vs_in.wsort
         last_learned := vs_in.last_learned
         delayed := vs_in.delayed
@@ -261,8 +266,10 @@ private theorem bb_top_roundPost_to_core {F0 : CNF Nat} {F_cur : List (List Nat)
         (ArrSet h_out bbRoundArrs vs_out ⋆
           ArrSet h_in (bbTopArrs.filter (· ∉ bbRoundArrs)) vs_in) := by
   intro vs_m
-  rcases hpost.hdr_rel with ⟨asz', c0', c1', rsz', rfl⟩
-  let h_out := (((h_in.set_ant_sz asz').set_confl_lit0 c0').set_confl_lit1 c1').set_res_sz rsz'
+  rcases hpost.hdr_rel with ⟨asz', c0', c1', rsz', st', rfl⟩
+  let h_out :=
+    ((((h_in.set_ant_sz asz').set_confl_lit0 c0').set_confl_lit1 c1').set_res_sz
+      rsz').set_search_ticks st'
   have hfr : BbHdrFrame h_in h_out := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hm_top : ArrSet h_out bbTopArrs vs_m =
       (ArrSet h_out bbRoundArrs vs_out ⋆
@@ -271,61 +278,25 @@ private theorem bb_top_roundPost_to_core {F0 : CNF Nat} {F_cur : List (List Nat)
     have h1 : ArrSet h_out bbRoundArrs vs_m = ArrSet h_out bbRoundArrs vs_out := by
       apply ArrSet.congr_vals
       intro a ha
-      have hnot : a ≠ .arena ∧ a ≠ .trail_pos ∧ a ≠ .frame_trail ∧ a ≠ .phases ∧
-          a ≠ .phases_target ∧ a ≠ .phases_best ∧ a ≠ .heap ∧ a ≠ .pos ∧ a ≠ .q_stamp ∧
-          a ≠ .score ∧ a ≠ .wsort ∧ a ≠ .last_learned ∧ a ≠ .delayed ∧ a ≠ .scratch_buf := by
-        revert a ha; decide
-      dsimp only [vs_m]
-      cases a <;> first
-        | rfl
-        | exact absurd rfl hnot.1 | exact absurd rfl hnot.2.1 | exact absurd rfl hnot.2.2.1
-        | exact absurd rfl hnot.2.2.2.1 | exact absurd rfl hnot.2.2.2.2.1
-        | exact absurd rfl hnot.2.2.2.2.2.1 | exact absurd rfl hnot.2.2.2.2.2.2.1
-        | exact absurd rfl hnot.2.2.2.2.2.2.2.1 | exact absurd rfl hnot.2.2.2.2.2.2.2.2.1
-        | exact absurd rfl hnot.2.2.2.2.2.2.2.2.2.1 | exact absurd rfl hnot.2.2.2.2.2.2.2.2.2.2.1
-        | exact absurd rfl hnot.2.2.2.2.2.2.2.2.2.2.2.1
-        | exact absurd rfl hnot.2.2.2.2.2.2.2.2.2.2.2.2.1
-        | exact absurd rfl hnot.2.2.2.2.2.2.2.2.2.2.2.2.2
+      simp only [bbRoundArrs, List.mem_cons, List.not_mem_nil, or_false] at ha
+      rcases ha with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
     have h2 : ArrSet h_out (bbTopArrs.filter (· ∉ bbRoundArrs)) vs_m =
         ArrSet h_in (bbTopArrs.filter (· ∉ bbRoundArrs)) vs_in := by
       rw [ArrSet.congr_hdr hfr.cfg]
       apply ArrSet.congr_vals
       intro a ha
-      have hin : a = .arena ∨ a = .trail_pos ∨ a = .frame_trail ∨ a = .phases ∨
-          a = .phases_target ∨ a = .phases_best ∨ a = .heap ∨ a = .pos ∨ a = .q_stamp ∨
-          a = .score ∨ a = .wsort ∨ a = .last_learned ∨ a = .delayed ∨ a = .scratch_buf := by
-        revert a ha; decide
       dsimp only [vs_m]
-      rcases hin with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-          rfl | rfl <;> rfl
+      cases a <;> first | rfl | exact absurd ha (by decide)
     rw [h1, h2]
   refine ⟨hfr, fun a ha => ?_, ?_, hm_top⟩
   · by_cases hr : a ∈ bbRoundArrs
     · have hget : vs_m a = vs_out a := by
-        have hnot : a ≠ .arena ∧ a ≠ .trail_pos ∧ a ≠ .frame_trail ∧ a ≠ .phases ∧
-            a ≠ .phases_target ∧ a ≠ .phases_best ∧ a ≠ .heap ∧ a ≠ .pos ∧ a ≠ .q_stamp ∧
-            a ≠ .score ∧ a ≠ .wsort ∧ a ≠ .last_learned ∧ a ≠ .delayed ∧ a ≠ .scratch_buf := by
-          revert a hr; decide
-        dsimp only [vs_m]
-        cases a <;> first
-          | rfl
-          | exact absurd rfl hnot.1 | exact absurd rfl hnot.2.1 | exact absurd rfl hnot.2.2.1
-          | exact absurd rfl hnot.2.2.2.1 | exact absurd rfl hnot.2.2.2.2.1
-          | exact absurd rfl hnot.2.2.2.2.2.1 | exact absurd rfl hnot.2.2.2.2.2.2.1
-          | exact absurd rfl hnot.2.2.2.2.2.2.2.1 | exact absurd rfl hnot.2.2.2.2.2.2.2.2.1
-          | exact absurd rfl hnot.2.2.2.2.2.2.2.2.2.1 | exact absurd rfl hnot.2.2.2.2.2.2.2.2.2.2.1
-          | exact absurd rfl hnot.2.2.2.2.2.2.2.2.2.2.2.1
-          | exact absurd rfl hnot.2.2.2.2.2.2.2.2.2.2.2.2.1
-          | exact absurd rfl hnot.2.2.2.2.2.2.2.2.2.2.2.2.2
+        simp only [bbRoundArrs, List.mem_cons, List.not_mem_nil, or_false] at hr
+        rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
       rw [hget]; exact hpost.hdr_ok.arrs_ok a hr
     · have hget : vs_m a = vs_in a := by
-        have hin : a = .arena ∨ a = .trail_pos ∨ a = .frame_trail ∨ a = .phases ∨
-            a = .phases_target ∨ a = .phases_best ∨ a = .heap ∨ a = .pos ∨ a = .q_stamp ∨
-            a = .score ∨ a = .wsort ∨ a = .last_learned ∨ a = .delayed ∨ a = .scratch_buf := by
-          revert a ha hr; decide
         dsimp only [vs_m]
-        rcases hin with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-            rfl | rfl <;> rfl
+        cases a <;> first | rfl | exact False.elim (by revert ha hr; decide)
       rw [hget, expectedArrLen_congr_hdr hfr.cfg]; exact hlen_in a ha
   · exact CoreWitnessInv.of_bbRound hw_in hcl0 rfl rfl hcl0 rfl rfl rfl rfl rfl
       hpost.watch_vec_eq hpost.watch_stk_eq rfl rfl hpost.trail_inv
@@ -595,83 +566,49 @@ private theorem bb_top_spec_backtrack {HFr : FullHdr → FullHdr → Prop}
       fuel_le := by rw [hfu1]; exact Nat.le_refl _ }
   exact hK h1 vs1 m1 hst1 hpr1 (by framecalc)
 
-private theorem bb_top_spec_prio {HFr : FullHdr → FullHdr → Prop}
+private theorem bb_top_spec_flush {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {ext0 ext : List (BitVec 64)}
     {vs : ArrVals} {F : BackboneExtraFrame} {R : Mem 64 → Prop} {m : Mem 64}
-    {Q' : Post [.bool]} {X : XPost}
+    {Q' : Post [i64]} {X : XPost}
+    (hOps : BbHdrFrameOps HFr) (hExt : BbExtRelOps ExtRel)
     (st : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext vs)
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h bbTopArrs vs ⋆
       F hp h ⋆ R) m)
-    (hK : ∀ (ok : Bool) (wstk3 scr3 : List (BitVec 32)) (m' : Mem 64),
-      BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext
-        { vs with watch_stk := wstk3, scratch_buf := scr3 } →
-      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-        ArrSet h bbTopArrs { vs with watch_stk := wstk3, scratch_buf := scr3 } ⋆
-        F hp h ⋆ R) m' → Q' (ok, ()) m') :
-    bbTopPrioritizeBinSpecWith F (hp, ()) m Q' X := by
-  dsimp only [bbTopPrioritizeBinSpecWith]
-  refine ⟨h, F0, F_cur, vs, array64 (hp - 2304#64) ext ⋆ R,
-    st.bounds, st.arrs_ok, st.witness, st.watch_ok, st.arena_nodup,
-    st.last_learned_wf, st.mrk_zero, st.cur_level_zero, st.dense_zero, by framecalc, ?_⟩
-  intro ok wstk3 scr3 m3 hlen3 hw3 hwat3 hm3
-  let vs3 : ArrVals := { vs with watch_stk := wstk3, scratch_buf := scr3 }
-  have hst3 : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext vs3 :=
-    { st with
-      arrs_ok := fun a ha => by
-        by_cases he : a = .watch_stk
-        · subst he; exact hlen3 .watch_stk (by decide)
-        · by_cases hs : a = .scratch_buf
-          · subst hs; exact hlen3 .scratch_buf (by decide)
-          · have hget : vs3 a = vs a := by
-              cases a <;> first | rfl | exact absurd rfl he | exact absurd rfl hs
-            rw [hget]; exact st.arrs_ok a ha
-      witness := { hw3 with }
-      watch_ok := hwat3 }
-  exact hK ok wstk3 scr3 m3 hst3 (by framecalc)
-
-private theorem bb_top_call_prio_wp {Γ : Env} {F : BackboneExtraFrame} {useCap : Bool}
-    {HFr : FullHdr → FullHdr → Prop} {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop}
-    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
-    {ext0 ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
-    {rs : List Ty} {k : Tup Val [.bool] → Expr Val Cont rs} {Q' : Post rs} {X : XPost}
-    (hPrio : if useCap then Γ.Has "kissat_prioritize_binaries" (bbTopPrioritizeBinCapSpecWith F)
-      else Γ.Has "kissat_prioritize_binaries" (bbTopPrioritizeBinSpecWith F))
-    (st : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext vs)
-    (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h bbTopArrs vs ⋆
-      F hp h ⋆ R) m)
-    (hK : ∀ (ok : Bool) (wstk3 scr3 : List (BitVec 32)) (m' : Mem 64),
-      BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext
-        { vs with watch_stk := wstk3, scratch_buf := scr3 } →
-      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-        ArrSet h bbTopArrs { vs with watch_stk := wstk3, scratch_buf := scr3 } ⋆
-        F hp h ⋆ R) m' → wp Γ Q' X (k (ok, ())) m') :
-    wp Γ Q' X (.call (as := [i64]) (bs := [.bool]) "kissat_prioritize_binaries"
-      (Arg.var hp, ()) k) m := by
-  cases useCap
-  · simp only [Bool.false_eq_true, ↓reduceIte] at hPrio
-    c0_hcall hPrio
-    exact bb_top_spec_prio st hm hK
-  · simp only [↓reduceIte] at hPrio ⊢
-    c0_hcall hPrio
-    refine ⟨h, F0, F_cur, vs, array64 (hp - 2304#64) ext ⋆ R,
-      st.bounds, st.m6_caps, st.arrs_ok, st.witness, st.watch_ok, st.arena_nodup,
-      st.last_learned_wf, st.mrk_zero, st.cur_level_zero, st.dense_zero, by framecalc, ?_⟩
-    intro ok wstk3 scr3 m3 _vs3 hlen3 hw3 hwat3 hm3
-    let vs3 : ArrVals := { vs with watch_stk := wstk3, scratch_buf := scr3 }
-    have hst3 : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext vs3 :=
-      { st with
-        arrs_ok := fun a ha => by
-          by_cases he : a = .watch_stk
-          · subst he; exact hlen3 .watch_stk (by decide)
-          · by_cases hs : a = .scratch_buf
-            · subst hs; exact hlen3 .scratch_buf (by decide)
-            · have hget : vs3 a = vs a := by
-                cases a <;> first | rfl | exact absurd rfl he | exact absurd rfl hs
-              rw [hget]; exact st.arrs_ok a ha
-        witness := { hw3 with }
-        watch_ok := hwat3 }
-    exact hK ok wstk3 scr3 m3 hst3 (by framecalc)
+    (hK : ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs_ed : ArrVals)
+      (m' : Mem 64) (F_cur' : List (List Nat)),
+      BbLoopState HFr ExtRel F0 F_cur' hp h0 ext0 h' ext' (bbTopMergeEd vs_ed vs) →
+      h'.probing = h.probing →
+      (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
+        ArrSet h' bbTopArrs (bbTopMergeEd vs_ed vs) ⋆ F hp h' ⋆ R) m' →
+      Q' (r, ()) m') :
+    bbTopFlushTrailSpecWith F ExtRel (hp, ()) m Q' X := by
+  dsimp only [bbTopFlushTrailSpecWith]
+  refine ⟨h, F0, ext, vs, R,
+    st.m6_geom, st.bounds, st.m6_caps, st.arrs_ok,
+    ⟨F_cur, st.witness⟩, st.watch_ok, st.arena_nodup, st.last_learned_wf, st.cur_level_zero,
+    st.dense_zero, hm, ?_⟩
+  intro r h' ext' vs_ed m' hm6g' hext' hfr' hb' hlen' ⟨F_cur', hw'⟩ hwat' hnd' hll' hcl' hdm'
+    hpr' hfu' hdom' huns' hm'
+  let vs' := bbTopMergeEd vs_ed vs
+  have hmv' : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfr'.cfg
+  have hst' : BbLoopState HFr ExtRel F0 F_cur' hp h0 ext0 h' ext' vs' :=
+    { m6_geom := hm6g'
+      ext_rel := hExt.trans st.ext_rel hext'
+      hdr_fr := hOps.trans st.hdr_fr (hOps.of_bb hfr')
+      bounds := hb'
+      m6_caps := denseM6CapBounds_of_cfg hfr'.cfg st.m6_caps
+      arrs_ok := bb_top_arrLensOk_merge hlen' (arrLensOk_congr_hdr hfr'.cfg st.arrs_ok)
+      witness := bb_top_coreWitness_merge hw'
+      watch_ok := denseWatchLargeOk_congr hwat' rfl rfl rfl rfl rfl rfl rfl
+      mrk_zero := fun v hv => st.mrk_zero v (by simpa only [hmv'] using hv)
+      arena_nodup := hnd'
+      last_learned_wf := hll'
+      cur_level_zero := hcl'
+      dense_zero := hdm'
+      fuel_le := Nat.le_trans hfu' st.fuel_le }
+  exact hK r h' ext' vs_ed m' F_cur' hst' hpr' hdom' huns' hm'
 
 private theorem bb_top_spec_sched {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} {F0 : CNF Nat}
@@ -941,15 +878,14 @@ private theorem bb_top_ui_ws2_reinsert {hp : BitVec 64} {h_a h2 : FullHdr}
 /-! ## 2. Framed WP Soundness Proof (`kissat_binary_clauses_backbone_wp_framed`) -/
 
 private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : BackboneExtraFrame)
-    (useCap : Bool) {FlEq : List (BitVec 32) → List (BitVec 32) → Prop}
+    {FlEq : List (BitVec 32) → List (BitVec 32) → Prop}
     {KBnd : FullHdr → ArrVals → BitVec 64 → Prop}
     (hF : ∀ {hp h1 h2}, BbHdrFrame h1 h2 → h1.cur_level = h2.cur_level → F hp h1 = F hp h2)
     (HFr : FullHdr → FullHdr → Prop) (hOps : BbHdrFrameOps HFr)
     (ExtRel : List (BitVec 64) → List (BitVec 64) → Prop) (hExt : BbExtRelOps ExtRel)
     (hBacktrack : Γ.Has "kissat_backtrack" (bbTopBacktrackSpecWith F))
     (hProp : Γ.Has "kissat_search_propagate" (bbTopSearchPropSpecWith F ExtRel))
-    (hPrio : if useCap then Γ.Has "kissat_prioritize_binaries" (bbTopPrioritizeBinCapSpecWith F)
-      else Γ.Has "kissat_prioritize_binaries" (bbTopPrioritizeBinSpecWith F))
+    (hFlushTrail : Γ.Has "kissat_flush_trail" (bbTopFlushTrailSpecWith F ExtRel))
     (hAssign : Γ.Has "kissat_assign_unit" (bbTopAssignUnitSpecWith F))
     (hSched : Γ.Has "kissat_schedule_backbone_candidates" (bbTopSchedSpecWith F FlEq))
     (hKeep : Γ.Has "kissat_keep_backbone_candidates" (bbTopKeepSpecWith F KBnd))
@@ -974,15 +910,12 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
       rw [← hpr1]; exact bb_set_probing_self h1
     sym =>
       fsteps_nogrp
-      · ftactic =>
-          exact bb_top_ret hF hOps hst1 (Or.inl rfl) (fun hc => by cases hc)
-            (by simpa only [hset_self] using hm1) hQ
-      · ftactic =>
-          exact bb_top_ret hF hOps hst1 (Or.inl rfl) (fun hc => by cases hc)
-            (by simpa only [hset_self] using hm1) hQ
-      · ftactic =>
-          exact bb_top_ret hF hOps hst1 (Or.inl rfl) (fun hc => by cases hc)
-            (by simpa only [hset_self] using hm1) hQ
+      · ftactic => exact bb_top_ret hF hOps hst1 (Or.inl rfl) (fun hc => by cases hc)
+                     (by simpa only [hset_self] using hm1) hQ
+      · ftactic => exact bb_top_ret hF hOps hst1 (Or.inl rfl) (fun hc => by cases hc)
+                     (by simpa only [hset_self] using hm1) hQ
+      · ftactic => exact bb_top_ret hF hOps hst1 (Or.inl rfl) (fun hc => by cases hc)
+                     (by simpa only [hset_self] using hm1) hQ
       · ftactic =>
           let h1p := h1.set_probing 1#64
           have hst1p := bb_top_hdrUpdate hOps hst1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
@@ -1004,18 +937,20 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                   refine bb_top_ret hF hOps hst2 (Or.inl rfl) (fun hc => by cases hc) ?_ hQ
                   rw [← hpr1]; framecalc
               · ftactic =>
-                  refine bb_top_call_prio_wp hPrio hst2 hm2 ?_
-                  intro _ok wstk3 scr3 m3 hst3 hm3'
-                  let vs3 : ArrVals := { vs2 with watch_stk := wstk3, scratch_buf := scr3 }
+                  refine wp_call_of_spec _ _ (hWm4Get _ _ _ _ ?_)
+                  dsimp only [bbTopWm4GetSpecWith, Arg.val, vals]
+                  refine ⟨h2, ext2, vs2, R, hst2.m6_geom, hst2.bounds, hst2.arrs_ok, hm2, ?_⟩
+                  intro _wm4_se mg_se hm_se
+                  c0_hsteps_nogrp
                   refine wp_call_of_spec _ _ (hSched _ _ _ _ ?_)
                   dsimp only [Arg.val, vals]
-                  exact bb_top_spec_sched (R := R) hst3 hm3'
+                  exact bb_top_spec_sched (R := R) hst2 hm_se
                       fun cand_n0 fl4 ws1_4 m4 hst4 hcn0_le hlt0 hm4' => by
-                        let vs4 : ArrVals := { vs3 with flags := fl4, work_stk1 := ws1_4 }
+                        let vs4 : ArrVals := { vs2 with flags := fl4, work_stk1 := ws1_4 }
                         sym =>
                           fsteps_nogrp
                           ftactic =>
-                            let h4a := h2.set_ant_sz tick_lim
+                            let h4a := h2.set_ant_sz (tick_lim + 1#64)
                             have hst4a := bb_top_hdrUpdate hOps hst4 rfl rfl rfl rfl rfl rfl rfl rfl
                               rfl rfl rfl rfl rfl rfl rfl rfl (h' := h4a)
                             refine wp_call_of_spec _ _ (hWm4Get _ _ _ _ ?_)
@@ -1055,29 +990,7 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                 bounds := hb_w
                                 m6_caps := denseM6CapBounds_of_cfg hfr_w.cfg hst4a.m6_caps
                                 arrs_ok := hl_w
-                                witness :=
-                                  { ext_sound := hw_w.ext_sound
-                                    inconsistent_sound := hw_w.inconsistent_sound
-                                    arena := hw_w.arena
-                                    watches := hw_w.watches
-                                    srch_ok := hw_w.srch_ok
-                                    cur_level_le := hw_w.cur_level_le
-                                    trail_lits_lt := hw_w.trail_lits_lt
-                                    trail_vars_nodup := hw_w.trail_vars_nodup
-                                    vals_domain := hw_w.vals_domain
-                                    vals_true_iff := hw_w.vals_true_iff
-                                    vals_false_iff := hw_w.vals_false_iff
-                                    lvl_le := hw_w.lvl_le
-                                    dec_earliest := hw_w.dec_earliest
-                                    levels_inhabited := hw_w.levels_inhabited
-                                    level0_sound := hw_w.level0_sound
-                                    trail_pos_inv := hw_w.trail_pos_inv
-                                    level0_rsn_none := hw_w.level0_rsn_none
-                                    frame_trail_lt := hw_w.frame_trail_lt
-                                    frame_trail_mono := hw_w.frame_trail_mono
-                                    frame_trail_before_lt := hw_w.frame_trail_before_lt
-                                    reason_inv := hw_w.reason_inv
-                                    reason_lit_mem := hw_w.reason_lit_mem }
+                                witness := { hw_w with }
                                 watch_ok := denseWatchLargeOk_congr hst4a.watch_ok hdm_w
                                   hfr_w.cur_vars hal_w hoom_w rfl rfl rfl
                                 mrk_zero := fun v hv => hst4a.mrk_zero v (hmv_w ▸ hv)
@@ -1087,8 +1000,7 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                 cur_level_zero := by rw [hcl_w, hst4a.cur_level_zero]
                                 dense_zero := by rw [hdm_w, hst4a.dense_zero]
                                 fuel_le := by rw [hfu_w]; exact hst4a.fuel_le }
-                            clear hPrio useCap hSched hWm4Get hWm4Set hm2 hm3' hm4' hm_g hst3
-                              hst4 hst4a
+                            clear hSched hWm4Get hWm4Set hm2 hm_se hm4' hm_g hst4 hst4a
                             sym =>
                               fsteps_nogrp
                               ftactic =>
@@ -1119,11 +1031,52 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                     dsimp only [Arg.val, vals]
                                     refine bb_top_spec_keep (R := R) hst_b hcn_b hlt_b hKBnd hm_b ?_
                                     intro fl_k mk hst_k hm_k'
-                                    sym =>
-                                      fsteps_nogrp
-                                      ftactic =>
-                                        refine bb_top_ret hF hOps hst_k hdom_b huns_b ?_ hQ
-                                        rw [← hpr1]; framecalc
+                                    let PostInv : BitVec 64 → Mem 64 → Prop := fun rf mf =>
+                                      ∃ F_cur' h_f ext_f vs_f,
+                                        BbLoopState HFr ExtRel F0 F_cur' hp h0 ext0 h_f ext_f vs_f ∧
+                                        (rf = 1#64 ∨ rf = 20#64) ∧ (rf = 20#64 → F0.Unsat) ∧
+                                        (Eq (h_f.At hp) ⋆ array64 (hp - 2304#64) ext_f ⋆
+                                          ArrSet h_f bbTopArrs vs_f ⋆ F hp h_f ⋆ R) mf
+                                    refine wp_join_state1 (fun r : BitVec 64 => r) PostInv ?_ ?_
+                                    · intro _Jo res_f mf ⟨F_cur', h_f, ext_f, vs_f, hst_f,
+                                        hdom_f, huns_f, hm_f⟩
+                                      rw [Blocks.get_here]
+                                      sym =>
+                                        fsteps_nogrp
+                                        ftactic =>
+                                          refine bb_top_ret hF hOps hst_f hdom_f huns_f ?_ hQ
+                                          rw [← hpr1]; framecalc
+                                    · intro Jo hJo
+                                      sym =>
+                                        fsteps_nogrp
+                                        · ftactic =>
+                                            refine wp_join_state1 (fun r : BitVec 64 => r)
+                                              PostInv ?_ ?_
+                                            · intro _Ji rf mi hpi
+                                              rw [Blocks.get_here]
+                                              sym => fsteps_nogrp
+                                            · intro Ji hJi
+                                              refine wp_call_of_spec _ _
+                                                (hFlushTrail _ _ _ _ ?_)
+                                              dsimp only [Arg.val, vals]
+                                              refine bb_top_spec_flush hOps hExt (R := R)
+                                                hst_k hm_k' ?_
+                                              intro rf h_f ext_f vs_ed_f mf F_cur' hst_f _
+                                                _hdom_f huns_f hm_f
+                                              sym =>
+                                                fsteps_nogrp
+                                                · ftactic =>
+                                                    exact ⟨F_cur', h_f, ext_f,
+                                                      bbTopMergeEd vs_ed_f _, hst_f, Or.inr rfl,
+                                                      fun _ => huns_f (by assumption), hm_f⟩
+                                                · ftactic =>
+                                                    exact ⟨F_cur', h_f, ext_f,
+                                                      bbTopMergeEd vs_ed_f _, hst_f, hdom_b, huns_b,
+                                                      hm_f⟩
+                                        all_goals ftactic =>
+                                          exact ⟨F_cur, bst.h, bst.ext,
+                                            { bst.vs with flags := fl_k },
+                                            hst_k, hdom_b, huns_b, hm_k'⟩
                                   · intro _B L st m' hB hL ⟨hrnd_le, hst_s, hcn_s, hlt_s, hdom_s,
                                       huns_s, hm_s⟩
                                     rw [Blocks.get_here]
@@ -1131,8 +1084,7 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                       fsteps_nogrp
                                       · ftactic =>
                                           have hrnd_lt : st.rnd.toNat < 1000 := by
-                                            have h1 : st.rnd.toNat < max_rounds.toNat := by
-                                              assumption
+                                            have : st.rnd.toNat < max_rounds.toNat := by assumption
                                             omega
                                           refine wp_call_of_spec _ _ (hRound _ _ _ _ ?_)
                                           dsimp only [bbTopRoundSpecWith, Arg.val, vals]
@@ -1351,8 +1303,7 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                         exact hL ⟨cand_n0, 1#64, 0#64, h_w, ext_w, vs_w⟩ mm
                                           ⟨Nat.zero_le _, hst_w,
                                             by dsimp only; rw [hcv_w]; exact hcn0_le,
-                                            fun i hi => by
-                                              dsimp only; rw [hcv_w]; exact hlt0 i hi,
+                                            fun i hi => by dsimp only; rw [hcv_w]; exact hlt0 i hi,
                                             Or.inl rfl,
                                             fun hc => by
                                               dsimp only at hc; exact absurd hc (by decide),
@@ -1360,8 +1311,7 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                 · intro _Jm _hJm
                                   sym =>
                                     fsteps_nogrp
-                                    all_goals ftactic =>
-                                      first
+                                    all_goals ftactic => first
                                       | exact rfl
                                       | exact ⟨(bb_top_comp_bound wm4).2 (by assumption), rfl⟩
                                       | exact (bb_top_comp_bound wm4).2 (by assumption)
@@ -1373,11 +1323,8 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
           dsimp only [Arg.val, vals]
           refine bb_top_spec_backtrack hOps hExt (R := R) hok0 hw0 (by assumption) hm0 ?_
           intro h1 vs1 m1 hst1 hpr1 hm1'
-          sym =>
-            fsteps_nogrp
-            ftactic => exact ⟨h1, bbTopMergeEd vs1 vs0, hst1, hpr1, hm1'⟩
-      · ftactic =>
-          exact ⟨h0, vs0, bb_top_init_state hOps hExt hok0 hw0 (by assumption), rfl, hm0⟩
+          sym => fsteps_nogrp; ftactic => exact ⟨h1, bbTopMergeEd vs1 vs0, hst1, hpr1, hm1'⟩
+      · ftactic => exact ⟨h0, vs0, bb_top_init_state hOps hExt hok0 hw0 (by assumption), rfl, hm0⟩
 
 /-- Parametric small-footprint WP soundness proof for `kissat_binary_clauses_backbone`. -/
 public theorem kissat_binary_clauses_backbone_wp_framed (Γ : Env) (F : BackboneExtraFrame)
@@ -1388,7 +1335,7 @@ public theorem kissat_binary_clauses_backbone_wp_framed (Γ : Env) (F : Backbone
     (ExtRel : List (BitVec 64) → List (BitVec 64) → Prop) (hExt : BbExtRelOps ExtRel)
     (hBacktrack : Γ.Has "kissat_backtrack" (bbTopBacktrackSpecWith F))
     (hProp : Γ.Has "kissat_search_propagate" (bbTopSearchPropSpecWith F ExtRel))
-    (hPrio : Γ.Has "kissat_prioritize_binaries" (bbTopPrioritizeBinSpecWith F))
+    (hFlushTrail : Γ.Has "kissat_flush_trail" (bbTopFlushTrailSpecWith F ExtRel))
     (hAssign : Γ.Has "kissat_assign_unit" (bbTopAssignUnitSpecWith F))
     (hSched : Γ.Has "kissat_schedule_backbone_candidates" (bbTopSchedSpecWith F FlEq))
     (hKeep : Γ.Has "kissat_keep_backbone_candidates" (bbTopKeepSpecWith F KBnd))
@@ -1401,14 +1348,14 @@ public theorem kissat_binary_clauses_backbone_wp_framed (Γ : Env) (F : Backbone
       KBnd h vs cn) :
     ∀ a m Q X, binaryClausesBackboneFullSpecWith F HFr ExtRel a m Q X →
       Func.wp Γ kissat_binary_clauses_backbone_body a m Q X :=
-  kissat_binary_clauses_backbone_wp_framed_aux Γ F false hF HFr hOps ExtRel hExt
-    hBacktrack hProp hPrio hAssign hSched hKeep hRound hWm4Get hWm4Set hKBnd
+  kissat_binary_clauses_backbone_wp_framed_aux Γ F hF HFr hOps ExtRel hExt
+    hBacktrack hProp hFlushTrail hAssign hSched hKeep hRound hWm4Get hWm4Set hKBnd
 
 /-- Small-footprint canonical WP soundness proof for `kissat_binary_clauses_backbone`. -/
 public theorem kissat_binary_clauses_backbone_wp (Γ : Env)
     (hBacktrack : Γ.Has "kissat_backtrack" bbBacktrackSpec)
     (hProp : Γ.Has "kissat_search_propagate" bbSearchPropSpec)
-    (hPrio : Γ.Has "kissat_prioritize_binaries" bbPrioritizeBinCapSpec)
+    (hFlushTrail : Γ.Has "kissat_flush_trail" bbFlushTrailSpec)
     (hAssign : Γ.Has "kissat_assign_unit" bbAssignUnitSpec)
     (hSched : Γ.Has "kissat_schedule_backbone_candidates" scheduleBackboneCandidatesSpec)
     (hKeep : Γ.Has "kissat_keep_backbone_candidates" keepBackboneCandidatesSpec)
@@ -1418,11 +1365,11 @@ public theorem kissat_binary_clauses_backbone_wp (Γ : Env)
     ∀ a m Q X, binaryClausesBackboneSpec a m Q X →
       Func.wp Γ kissat_binary_clauses_backbone_body a m Q X := by
   rintro ⟨hp, _tick_lim, ⟨⟩⟩ m Q X ⟨h, F0, ext, vs, R, hok, hm, hQ⟩
-  refine kissat_binary_clauses_backbone_wp_framed_aux Γ backboneEmpFrame true (fun _ _ => rfl)
+  refine kissat_binary_clauses_backbone_wp_framed_aux Γ backboneEmpFrame (fun _ _ => rfl)
     BbHdrFrame bbHdrFrame_ops M6ExtW2aRel bbExtRel_ops
     (hBacktrack.of_le bbTopBacktrackSpecWith_le_emp)
     (hProp.of_le bbTopSearchPropSpecWith_le_emp)
-    (hPrio.of_le bbTopPrioritizeBinCapSpecWith_le_emp)
+    (hFlushTrail.of_le bbTopFlushTrailSpecWith_le_emp)
     (hAssign.of_le bbTopAssignUnitSpecWith_le_emp)
     (hSched.of_le bbTopSchedSpecWith_le_emp)
     (hKeep.of_le bbTopKeepSpecWith_le_emp)

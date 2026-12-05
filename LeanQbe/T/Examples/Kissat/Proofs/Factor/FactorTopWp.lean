@@ -6,6 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_steps_cap
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_factor_flush_large
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_update_literal
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -47,7 +49,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Factor
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
-public abbrev facEndExitExpr (hp initCv tmPtr trPtr : BitVec 64) : Expr Val Cont [i64] :=
+public abbrev facEndExitExpr (hp tmPtr trPtr : BitVec 64) (hsz : BitVec 32) :
+    Expr Val Cont [i64] :=
   cLet (OpCode.add i64) (Arg.var hp, Arg.imm 776, PUnit.unit) fun p =>
   cLd i64 (Arg.var p.fst) fun cv1 =>
   cLet (OpCode.sext 32 64) (Arg.imm (t := i32) 1, PUnit.unit) fun sh =>
@@ -63,62 +66,191 @@ public abbrev facEndExitExpr (hp initCv tmPtr trPtr : BitVec 64) : Expr Val Cont
         cSt i32 (Arg.imm (t := i32) 0) (Arg.var a2.fst)
         (cLet (OpCode.add i64) (Arg.var p1.fst, Arg.imm 1, PUnit.unit) fun p2 =>
          Expr.jump Js.fst (Arg.var p2.fst, PUnit.unit))))
-      (Expr.group (sig := [[]]) (fun Js => Blocks.cons (fun _ =>
-        Expr.call (as := [i64]) (bs := []) "kissat_factor_flush_large"
-          (Arg.var hp, PUnit.unit) fun _ => Expr.ret (Arg.imm (t := i64) 1, PUnit.unit))
-        Blocks.nil) fun Js =>
-        cLet (OpCode.add i64) (Arg.var hp, Arg.imm 776, PUnit.unit) fun p =>
-        cLd i64 (Arg.var p.fst) fun cv2 =>
-        cLet (OpCode.cmp CmpOp.ugt i64) (Arg.var cv2, Arg.var initCv, PUnit.unit) fun pg =>
-        Expr.jnz (Arg.var pg.fst)
-          (cLet (OpCode.add i64) (Arg.var hp, Arg.imm 776, PUnit.unit) fun p =>
-           cLd i64 (Arg.var p.fst) fun cv3 =>
-           cLet (OpCode.add i64) (Arg.var hp, Arg.imm 376, PUnit.unit) fun p =>
-           cLd i64 (Arg.var p.fst) fun qn =>
-           cLet (OpCode.add i64) (Arg.var hp, Arg.imm 384, PUnit.unit) fun p =>
-           cLd i64 (Arg.var p.fst) fun qs =>
-           cLet (OpCode.add i64) (Arg.var hp, Arg.imm 608, PUnit.unit) fun p =>
-           cLd i64 (Arg.var p.fst) fun qf =>
-           Expr.group (sig := [[i64, i64]]) (fun Js1 => Blocks.cons
-             (fun (p : Tup Val [i64, i64]) =>
-             Expr.group (sig := [[]]) (fun Js2 => Blocks.cons (fun _ =>
-               cLet (OpCode.add i64) (Arg.var hp, Arg.imm 640, PUnit.unit) fun p3 =>
-               cSt i64 (Arg.var p.snd.fst) (Arg.var p3.fst)
-               (cLet (OpCode.add i64) (Arg.var hp, Arg.imm 616, PUnit.unit) fun p4 =>
-                cLd i64 (Arg.var p4.fst) fun ql =>
-                cLet (OpCode.add i64) (Arg.var hp, Arg.imm 624, PUnit.unit) fun p5 =>
-                cSt i64 (Arg.var ql) (Arg.var p5.fst)
-                (cLet (OpCode.add i64) (Arg.var hp, Arg.imm 632, PUnit.unit) fun p6 =>
-                 cSt i64 (Arg.var p.snd.fst) (Arg.var p6.fst)
-                 (Expr.jump Js.fst PUnit.unit))))
-               Blocks.nil) fun Js2 =>
-             cLet (OpCode.cmp CmpOp.ult i64) (Arg.var p.fst, Arg.var cv3, PUnit.unit) fun p2 =>
-             Expr.jnz (Arg.var p2.fst)
-               (cLet (OpCode.cmp CmpOp.ult i64) (Arg.var p.snd.fst, Arg.var cv3, PUnit.unit)
-                 fun p3 =>
-                Expr.jnz (Arg.var p3.fst)
-                  (cLet (OpCode.add i64) (Arg.var p.snd.fst, Arg.imm 1, PUnit.unit) fun p4 =>
-                   cLet (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, PUnit.unit) fun p5 =>
-                   cLet (OpCode.add i64) (Arg.var qs, Arg.var p5.fst, PUnit.unit) fun p6 =>
-                   cLet (OpCode.trunc 64 32) (Arg.var p4.fst, PUnit.unit) fun p7 =>
-                   cSt i32 (Arg.var p7.fst) (Arg.var p6.fst)
-                   (cLet (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, PUnit.unit) fun p8 =>
-                    cLet (OpCode.add i64) (Arg.var qn, Arg.var p8.fst, PUnit.unit) fun p9 =>
-                    cLd i32 (Arg.var p9.fst) fun nx =>
-                    cLet (OpCode.zext 32 64) (Arg.var nx, PUnit.unit) fun p10 =>
-                    Expr.jump Js1.fst (Arg.var p10.fst, Arg.var p4.fst, PUnit.unit)))
-                  (Expr.jump Js2.fst PUnit.unit))
-               (Expr.jump Js2.fst PUnit.unit))
-             Blocks.nil) fun Js1 =>
-           Expr.jump Js1.fst (Arg.var qf, Arg.imm (t := i64) 0, PUnit.unit))
-          (Expr.jump Js.fst PUnit.unit)))
+      (cLet (OpCode.add i64) (Arg.var hp, Arg.imm 776, PUnit.unit) fun p =>
+       cLd i64 (Arg.var p.fst) fun cv3 =>
+       cLet (OpCode.add i64) (Arg.var hp, Arg.imm 376, PUnit.unit) fun p =>
+       cLd i64 (Arg.var p.fst) fun qn =>
+       cLet (OpCode.add i64) (Arg.var hp, Arg.imm 384, PUnit.unit) fun p =>
+       cLd i64 (Arg.var p.fst) fun qs =>
+       cLet (OpCode.add i64) (Arg.var hp, Arg.imm 608, PUnit.unit) fun p =>
+       cLd i64 (Arg.var p.fst) fun qf =>
+       Expr.group (sig := [[i64, i64]]) (fun Js1 => Blocks.cons
+         (fun (p : Tup Val [i64, i64]) =>
+         Expr.group (sig := [[]]) (fun Js2 => Blocks.cons (fun _ =>
+           cLet (OpCode.add i64) (Arg.var hp, Arg.imm 640, PUnit.unit) fun p3 =>
+           cSt i64 (Arg.var p.snd.fst) (Arg.var p3.fst)
+           (cLet (OpCode.add i64) (Arg.var hp, Arg.imm 616, PUnit.unit) fun p4 =>
+            cLd i64 (Arg.var p4.fst) fun ql =>
+            cLet (OpCode.add i64) (Arg.var hp, Arg.imm 624, PUnit.unit) fun p5 =>
+            cSt i64 (Arg.var ql) (Arg.var p5.fst)
+            (cLet (OpCode.add i64) (Arg.var hp, Arg.imm 632, PUnit.unit) fun p6 =>
+             cSt i64 (Arg.var p.snd.fst) (Arg.var p6.fst)
+             (Expr.group (sig := [[]]) (fun Js3 => Blocks.cons (fun _ =>
+               Expr.call (as := [i64]) (bs := []) "kissat_factor_flush_large"
+                 (Arg.var hp, PUnit.unit) fun _ => Expr.ret (Arg.imm (t := i64) 1, PUnit.unit))
+               Blocks.nil) fun Js3 =>
+              cLet (OpCode.cmp CmpOp.eq i32) (Arg.var hsz, Arg.imm 0, PUnit.unit) fun pz =>
+              Expr.jnz (Arg.var pz.fst)
+                (cLet (OpCode.add i64) (Arg.var hp, Arg.imm 760, PUnit.unit) fun po =>
+                 cLd i64 (Arg.var po.fst) fun oom =>
+                 cLet (OpCode.cmp CmpOp.eq i64) (Arg.var oom, Arg.imm 0, PUnit.unit) fun po0 =>
+                 Expr.jnz (Arg.var po0.fst)
+                   (cLet (OpCode.add i64) (Arg.var hp, Arg.imm 1024, PUnit.unit) fun pi =>
+                    cLd i64 (Arg.var pi.fst) fun inc =>
+                    cLet (OpCode.cmp CmpOp.eq i64) (Arg.var inc, Arg.imm 0, PUnit.unit)
+                      fun pi0 =>
+                    Expr.jnz (Arg.var pi0.fst)
+                      (Expr.call (as := [i64, i64]) (bs := [i64]) "kissat_ext_get64"
+                        (Arg.var hp, Arg.imm 24, PUnit.unit) fun v66 =>
+                       Expr.call (as := [i64, i64, i64]) (bs := []) "kissat_ext_set64"
+                        (Arg.var hp, Arg.imm 26, Arg.var v66.fst, PUnit.unit) fun _ =>
+                       Expr.jump Js3.fst PUnit.unit)
+                      (Expr.jump Js3.fst PUnit.unit))
+                   (Expr.jump Js3.fst PUnit.unit))
+                (Expr.jump Js3.fst PUnit.unit)))))
+           Blocks.nil) fun Js2 =>
+         cLet (OpCode.cmp CmpOp.ult i64) (Arg.var p.fst, Arg.var cv3, PUnit.unit) fun p2 =>
+         Expr.jnz (Arg.var p2.fst)
+           (cLet (OpCode.cmp CmpOp.ult i64) (Arg.var p.snd.fst, Arg.var cv3, PUnit.unit)
+             fun p3 =>
+            Expr.jnz (Arg.var p3.fst)
+              (cLet (OpCode.add i64) (Arg.var p.snd.fst, Arg.imm 1, PUnit.unit) fun p4 =>
+               cLet (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, PUnit.unit) fun p5 =>
+               cLet (OpCode.add i64) (Arg.var qs, Arg.var p5.fst, PUnit.unit) fun p6 =>
+               cLet (OpCode.trunc 64 32) (Arg.var p4.fst, PUnit.unit) fun p7 =>
+               cSt i32 (Arg.var p7.fst) (Arg.var p6.fst)
+               (cLet (OpCode.mul i64) (Arg.var p.fst, Arg.imm 4, PUnit.unit) fun p8 =>
+                cLet (OpCode.add i64) (Arg.var qn, Arg.var p8.fst, PUnit.unit) fun p9 =>
+                cLd i32 (Arg.var p9.fst) fun nx =>
+                cLet (OpCode.zext 32 64) (Arg.var nx, PUnit.unit) fun p10 =>
+                Expr.jump Js1.fst (Arg.var p10.fst, Arg.var p4.fst, PUnit.unit)))
+              (Expr.jump Js2.fst PUnit.unit))
+           (Expr.jump Js2.fst PUnit.unit))
+         Blocks.nil) fun Js1 =>
+       Expr.jump Js1.fst (Arg.var qf, Arg.imm (t := i64) 0, PUnit.unit)))
     Blocks.nil) fun Js => Expr.jump Js.fst (Arg.imm (t := i64) 0, PUnit.unit)
 
+private theorem fac_end_ext_save_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    (hExtGet : Γ.Has "kissat_ext_get64" Limits.extGet64Spec)
+    (hExtSet : Γ.Has "kissat_ext_set64" Limits.extSet64Spec)
+    {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h hf : FullHdr} {vs vs_f : ArrVals} {R : Mem 64 → Prop}
+    {hp : BitVec 64} {hsz : BitVec 32} {m'f : Mem 64}
+    {Js3 : Cont []}
+    (hlenf : ArrLensOk hf factorAllArrs vs_f)
+    (hwf : FactorWitnessInv F0 F_cur hf vs_f)
+    (hnod_e : ArenaVarsNodup hf.arena_len.toNat vs_f.arena)
+    (hmrkf : MrkZero hf vs_f) (hlmf : LmZero hf vs_f)
+    (h_refs : ∀ r, r ∈ arenaClauseRefs vs.arena h.arena_len.toNat →
+      r ∈ arenaClauseRefs vs_f.arena hf.arena_len.toNat)
+    (hgu23_ez : vs_f.glue_used[23]? = vs.glue_used[23]?)
+    (hm_all : (Eq (hf.At hp) ⋆ ArrSet hf factorAllArrs vs_f ⋆ R) m'f)
+    (hJs3 : ∀ st m',
+      ArrLensOk hf factorAllArrs st ∧
+      FactorWitnessInv F0 F_cur hf st ∧
+      ArenaVarsNodup hf.arena_len.toNat st.arena ∧
+      MrkZero hf st ∧ LmZero hf st ∧
+      (∀ r, r ∈ arenaClauseRefs vs.arena h.arena_len.toNat →
+        r ∈ arenaClauseRefs st.arena hf.arena_len.toNat) ∧
+      st.glue_used[23]? = vs.glue_used[23]? ∧
+      (Eq (hf.At hp) ⋆ ArrSet hf factorAllArrs st ⋆ R) m' →
+      Js3 () m') :
+    wp Γ Q X
+      (cLet (OpCode.cmp CmpOp.eq i32) (Arg.var hsz, Arg.imm 0, PUnit.unit) fun pz =>
+       Expr.jnz (Arg.var pz.fst)
+         (cLet (OpCode.add i64) (Arg.var hp, Arg.imm 760, PUnit.unit) fun po =>
+          cLd i64 (Arg.var po.fst) fun oom =>
+          cLet (OpCode.cmp CmpOp.eq i64) (Arg.var oom, Arg.imm 0, PUnit.unit) fun po0 =>
+          Expr.jnz (Arg.var po0.fst)
+            (cLet (OpCode.add i64) (Arg.var hp, Arg.imm 1024, PUnit.unit) fun pi =>
+             cLd i64 (Arg.var pi.fst) fun inc =>
+             cLet (OpCode.cmp CmpOp.eq i64) (Arg.var inc, Arg.imm 0, PUnit.unit) fun pi0 =>
+             Expr.jnz (Arg.var pi0.fst)
+               (Expr.call (as := [i64, i64]) (bs := [i64]) "kissat_ext_get64"
+                 (Arg.var hp, Arg.imm 24, PUnit.unit) fun v66 =>
+                Expr.call (as := [i64, i64, i64]) (bs := []) "kissat_ext_set64"
+                 (Arg.var hp, Arg.imm 26, Arg.var v66.fst, PUnit.unit) fun _ =>
+                Expr.jump Js3 PUnit.unit)
+               (Expr.jump Js3 PUnit.unit))
+            (Expr.jump Js3 PUnit.unit))
+         (Expr.jump Js3 PUnit.unit)) m'f := by
+  dsimp only [cLet, cLd]
+  have hpkg_orig : ArrLensOk hf factorAllArrs vs_f ∧
+      FactorWitnessInv F0 F_cur hf vs_f ∧
+      ArenaVarsNodup hf.arena_len.toNat vs_f.arena ∧
+      MrkZero hf vs_f ∧ LmZero hf vs_f ∧
+      (∀ r, r ∈ arenaClauseRefs vs.arena h.arena_len.toNat →
+        r ∈ arenaClauseRefs vs_f.arena hf.arena_len.toNat) ∧
+      vs_f.glue_used[23]? = vs.glue_used[23]? ∧
+      (Eq (hf.At hp) ⋆ ArrSet hf factorAllArrs vs_f ⋆ R) m'f :=
+    ⟨hlenf, hwf, hnod_e, hmrkf, hlmf, h_refs, hgu23_ez, hm_all⟩
+  have hgu_len : vs_f.glue_used.length = 64 := hlenf .glue_used (by decide)
+  have hm_gu := arrSet_carve_sep (sub := [.glue_used]) (parent := factorAllArrs)
+    (by decide) factorAllArrs_nodup (by decide) hm_all
+  generalize hRgu : ArrSet hf (factorAllArrs.filter fun x =>
+    decide ¬x ∈ ([.glue_used] : List ArrayFieldTag)) vs_f ⋆ R = Rgu
+  have hm_gu' : (Eq (hf.At hp) ⋆ array (t := i32) hf.glue_used vs_f.glue_used ⋆ Rgu) m'f := by
+    rw [← hRgu]
+    simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] using hm_gu
+  clear hm_gu hm_all
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        refine wp_call_of_spec _ _ (hExtGet (hp, 24#64, ()) m'f _ _
+          ⟨hf, vs_f.glue_used, Rgu, hgu_len, by framecalc using hm_gu', ?_⟩)
+        refine wp_call_of_spec _ _ (hExtSet (hp, 26#64, _, ()) m'f _ _
+          ⟨hf, vs_f.glue_used, Rgu, hgu_len, by framecalc using hm_gu', ?_⟩)
+        intro m_set; dsimp only; intro hm_set
+        let gu' := if (26#64 : BitVec 64).toNat < 63 then
+          Limits.extSet64List vs_f.glue_used 26
+            (if (24#64 : BitVec 64).toNat < 63 then
+              Limits.extGet64Val vs_f.glue_used 24 else 0#64)
+          else vs_f.glue_used
+        let vs_s := vs_f.set .glue_used gu'
+        have hgu_len' : gu'.length = vs_f.glue_used.length := by
+          dsimp only [gu']
+          rw [ite_eq_left (by decide)]
+          simp only [Limits.extSet64List, List.length_set, hgu_len]
+        have hgu23_s : vs_s.glue_used[23]? = vs.glue_used[23]? := by
+          have h1 : gu'[23]? = vs_f.glue_used[23]? := by
+            dsimp only [gu']
+            rw [ite_eq_left (by decide)]
+            simp only [Limits.extSet64List]
+            rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+          exact h1.trans hgu23_ez
+        have hm_s1 : (Eq (hf.At hp) ⋆ ArrSet hf [.glue_used] vs_s ⋆ Rgu) m_set := by
+          simp only [ArrSet.cons, ArrSet.nil, sep_emp, arrAtom, ArrVals.set, vs_s, gu',
+            FullHdr.At]
+          rw [show (26#64 : BitVec 64).toNat = 26 from rfl,
+            show (24#64 : BitVec 64).toNat = 24 from rfl] at hm_set ⊢
+          exact hm_set
+        rw [← hRgu] at hm_s1
+        have hm_set' : (Eq (hf.At hp) ⋆ ArrSet hf factorAllArrs vs_s ⋆ R) m_set := by
+          simpa only [sep_assoc] using arrSet_uncarve_sep (sub := [.glue_used])
+            (parent := factorAllArrs) (by decide) factorAllArrs_nodup (by decide)
+            (FullHdr.CfgEq.refl hf) (fun a _ hna =>
+              ArrVals.get_set_ne vs_f (fun heq => hna (by simp [heq])) _) hm_s1
+        have hlen_s : ArrLensOk hf factorAllArrs vs_s :=
+          fac_arrLensOk_congr (FullHdr.CfgEq.refl hf) hlenf fun a _ => by
+            cases a <;> first | rfl | exact hgu_len'
+        have hw_s : FactorWitnessInv F0 F_cur hf vs_s :=
+          fac_witnessInv_arrs hwf rfl rfl rfl rfl rfl rfl rfl rfl
+        sym => fsteps_nogrp; ftactic =>
+          exact hJs3 vs_s m_set ⟨hlen_s, hw_s, hnod_e,
+            mrkZero_of_eq hmrkf rfl (fun _ _ => rfl),
+            lmZero_of_eq hlmf rfl (fun _ _ => rfl),
+            h_refs, hgu23_s, hm_set'⟩
+    · ftactic => exact hJs3 vs_f m'f hpkg_orig
+    · ftactic => exact hJs3 vs_f m'f hpkg_orig
+    · ftactic => exact hJs3 vs_f m'f hpkg_orig
+
 public theorem fac_end_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    (hExtGet : Γ.Has "kissat_ext_get64" Limits.extGet64Spec)
+    (hExtSet : Γ.Has "kissat_ext_set64" Limits.extSet64Spec)
     (hFlush : Γ.Has "kissat_factor_flush_large" factorFlushLargeSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h_e : FullHdr} {vs vs_e : ArrVals} {R : Mem 64 → Prop}
-    {hp tmPtr trPtr : BitVec 64} {m_e : Mem 64}
+    {hp tmPtr trPtr : BitVec 64} {hsz : BitVec 32} {m_e : Mem 64}
     (htm_p : tmPtr = h_e.tarjan_mark) (htr_p : trPtr = h_e.tarjan_reach)
     (hb_e : FactorHdrBounds h_e) (hlen_e : ArrLensOk h_e factorAllArrs vs_e)
     (hw_e : FactorWitnessInv F0 F_cur h_e vs_e)
@@ -129,6 +261,7 @@ public theorem fac_end_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (h_refs : ∀ r, r ∈ arenaClauseRefs vs.arena h.arena_len.toNat →
       r ∈ arenaClauseRefs vs_e.arena h_e.arena_len.toNat)
     (h_te_le : h.trail_end.toNat ≤ h_e.trail_end.toNat)
+    (h_gu23 : vs_e.glue_used[23]? = vs.glue_used[23]?)
     (hlw0_e : h_e.cur_level = 0#64)
     (h_is_all : h_e = factorAllHdr h h_e.cur_vars h_e.arena_len h_e.arena_garbage h_e.wlen
       h_e.wusable h_e.trail_end h_e.unassigned h_e.unflushed h_e.num_irred h_e.num_binary
@@ -146,9 +279,10 @@ public theorem fac_end_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         h.arena_len.toNat ≤ h'.arena_len.toNat →
         (∀ r, r ∈ arenaClauseRefs vs.arena h.arena_len.toNat →
           r ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
-        h.trail_end.toNat ≤ h'.trail_end.toNat → res = 1#64 →
+        h.trail_end.toNat ≤ h'.trail_end.toNat →
+        vs'.glue_used[23]? = vs.glue_used[23]? → res = 1#64 →
         (Eq (h'.At hp) ⋆ ArrSet h' factorAllArrs vs' ⋆ R) m' → Q (res, ()) m') :
-    wp Γ Q X (facEndExitExpr hp h.cur_vars tmPtr trPtr) m_e := by
+    wp Γ Q X (facEndExitExpr hp tmPtr trPtr hsz) m_e := by
   rw [htm_p, htr_p]
   dsimp only [facEndExitExpr, cLet, cLd, cSt]
   have hmv_lt := hb_e.max_vars_lt
@@ -217,171 +351,164 @@ public theorem fac_end_exit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   fac_witnessInv_arrs hw_e rfl rfl rfl rfl rfl rfl rfl rfl
                 have hmrk_ez : MrkZero h_e vs_ez := mrkZero_of_eq hmrk_e rfl (fun _ _ => rfl)
                 have hlm_ez : LmZero h_e vs_ez := lmZero_of_eq hlm_e rfl (fun _ _ => rfl)
-                apply wp_join_state0 (α := FullHdr × ArrVals)
-                  (fun (hf, vf) mx =>
-                    FactorHdrBounds hf ∧ ArrLensOk hf factorAllArrs vf ∧
-                    FactorWitnessInv F0 F_cur hf vf ∧
-                    ArenaVarsNodup hf.arena_len.toNat vf.arena ∧
-                    MrkZero hf vf ∧ LmZero hf vf ∧ hf.dense_mode ≠ 0#64 ∧
-                    h.cur_vars.toNat ≤ hf.cur_vars.toNat ∧
-                    h.arena_len.toNat ≤ hf.arena_len.toNat ∧
-                    (∀ r, r ∈ arenaClauseRefs vs.arena h.arena_len.toNat →
-                      r ∈ arenaClauseRefs vf.arena hf.arena_len.toNat) ∧
-                    h.trail_end.toNat ≤ hf.trail_end.toNat ∧ hf.cur_level = 0#64 ∧
-                    (hf = factorAllHdr h hf.cur_vars hf.arena_len hf.arena_garbage hf.wlen
-                      hf.wusable hf.trail_end hf.unassigned hf.unflushed hf.num_irred hf.num_binary
-                      hf.heap_len hf.q_first hf.q_last hf.inconsistent hf.oom hf.bva_cnt
-                      hf.q_cur_stamp hf.q_search_idx hf.q_search_stamp hf.ant_sz hf.res_sz) ∧
-                    (Eq (hf.At hp) ⋆ ArrSet hf factorAllArrs vf ⋆ R) mx)
-                · rintro Jf ⟨hf, vf⟩ mf ⟨hbf, hlenf, hwf, hnodf, hmrkf, hlmf, hdmf,
-                      hcvf, half, hreff, htef, hlvf, hfall, hmf⟩
-                  rw [Blocks.get_here]
-                  have hfl_arr := factorFlushLargeArr_of_spec factorAllArrs hFlush
-                  refine wp_call_of_spec _ _ (hfl_arr (hp, ()) mf _ _
-                    ⟨hf, F_cur, vf, R, watchPushArrs_sub_all, factorAllArrs_nodup,
-                      factorHdrBounds_toWatch hbf, hlenf,
-                      factorWatchesInv_toBinFlush hwf.watches, hmf, ?_⟩)
-                  intro wvec' wstk' ws' wlen' wu' m' h' vs' hb' hlen' hinv' hm'
-                  have hflush_eq : h' = factorAllHdr h hf.cur_vars hf.arena_len hf.arena_garbage
-                      wlen' wu' hf.trail_end hf.unassigned hf.unflushed hf.num_irred hf.num_binary
-                      hf.heap_len hf.q_first hf.q_last hf.inconsistent hf.oom hf.bva_cnt
-                      hf.q_cur_stamp hf.q_search_idx hf.q_search_stamp hf.ant_sz hf.res_sz := by
-                    change factorFlushHdr hf wlen' wu' = _
-                    rw [hfall]; rfl
-                  have hb'' : FactorHdrBounds h' := factorHdrBounds_ofWatch hbf hb'
-                  have hlw' : Level0WitnessInv F0 F_cur h' vs' :=
-                    fac_witnessInv_of_flush_exit hwf hlvf rfl rfl rfl rfl hdmf rfl rfl rfl rfl rfl
-                      rfl (hinv' h'.arena_len.toNat vs'.arena).1
-                  sym =>
-                    fsteps_nogrp
-                    exact hQ 1#64 hf.cur_vars hf.arena_len hf.arena_garbage wlen' wu'
-                      hf.trail_end hf.unassigned hf.unflushed hf.num_irred hf.num_binary
-                      hf.heap_len hf.q_first hf.q_last hf.inconsistent hf.oom hf.bva_cnt
-                      hf.q_cur_stamp hf.q_search_idx hf.q_search_stamp hf.ant_sz hf.res_sz vs' m'
-                      (hflush_eq ▸ hb'') (hflush_eq ▸ hlen') ⟨F_cur, hflush_eq ▸ hlw'⟩
-                      (hflush_eq ▸ hnodf) (hflush_eq ▸ mrkZero_of_eq hmrkf rfl (fun _ _ => rfl))
-                      (hflush_eq ▸ lmZero_of_eq hlmf rfl (fun _ _ => rfl))
-                      (hflush_eq ▸ hdmf) hcvf half (hflush_eq ▸ hreff) htef rfl
-                      (by simpa only [hflush_eq, sep_assoc] using hm')
-                · intro Jf hJf
-                  dsimp only
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        have hm_st := arrSet_carve_sep facStampArrs_sub factorAllArrs_nodup
-                          facStampArrs_nodup hm_ez_un
-                        generalize hRst : ArrSet h_e (factorAllArrs.filter fun x =>
-                          decide ¬x ∈ facStampArrs) vs_ez ⋆ R = Rst
-                        have hm_st' : (Eq (h_e.At hp) ⋆ array (t := i32) h_e.q_next vs_ez.q_next ⋆
-                            array (t := i32) h_e.q_stamp vs_ez.q_stamp ⋆ Rst) mz := by
-                          rw [← hRst]
-                          simpa only [facStampArrs, ArrSet, ArrSet.sepL, arrAtom, List.map,
-                            sep_emp, sep_assoc] using hm_st
-                        clear hm_st hm_ez_un
-                        have hqn_l : vs_ez.q_next.length = h_e.max_vars.toNat :=
-                          hlen_ez .q_next (by decide)
-                        have hqs_l : vs_ez.q_stamp.length = h_e.max_vars.toNat :=
-                          hlen_ez .q_stamp (by decide)
-                        apply wp_while_state (α := BitVec 64 × BitVec 64)
-                          (fun (p, s) => (p, s, ()))
-                          (fun (_, s) => h_e.cur_vars.toNat - s.toNat)
-                          (fun (_, s) mx => s.toNat ≤ h_e.cur_vars.toNat ∧
-                            ∃ qs, qs.length = h_e.max_vars.toNat ∧
-                              (Eq (h_e.At hp) ⋆ array (t := i32) h_e.q_next vs_ez.q_next ⋆
-                                array (t := i32) h_e.q_stamp qs ⋆ Rst) mx)
-                        · intro Js hJs
-                          exact hJs (h_e.q_first, 0#64) mz
-                            ⟨Nat.zero_le _, vs_ez.q_stamp, hqs_l, hm_st'⟩
-                        · rintro Js ⟨p, s⟩ ms ⟨hs_le, qs_c, hqs_c, hms⟩ hrecs
-                          rw [Blocks.get_here]; dsimp only
-                          apply wp_join_state0 (α := List (BitVec 32))
-                            (fun qs' mx =>
-                              qs'.length = h_e.max_vars.toNat ∧
-                              (Eq (h_e.At hp) ⋆ array (t := i32) h_e.q_next vs_ez.q_next ⋆
-                                array (t := i32) h_e.q_stamp qs' ⋆ Rst) mx)
-                          · rintro Jexit qs_e m_ex ⟨hqse, hm_ex⟩
-                            rw [Blocks.get_here]
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  rename_i m'f hm'f
-                                  let hf := ((h_e.set_q_cur_stamp s).set_q_search_idx
-                                    h_e.q_last).set_q_search_stamp s
-                                  have hcfg_f : h_e.CfgEq hf := rfl
-                                  let vs_f := vs_ez.set .q_stamp qs_e
-                                  have hbf : FactorHdrBounds hf :=
-                                    { toDenseHdrBounds :=
-                                        { max_vars_lt := hb_e.max_vars_lt
-                                          arena_cap_lt := hb_e.arena_cap_lt
-                                          wcap_lt := hb_e.wcap_lt
-                                          cur_vars_le := hb_e.cur_vars_le
-                                          arena_len_le := hb_e.arena_len_le
-                                          wlen_le := hb_e.wlen_le
-                                          trail_end_le := hb_e.trail_end_le
-                                          propagated_le := hb_e.propagated_le }
-                                      scratch_cap_lt := hb_e.scratch_cap_lt }
-                                  have hlenf : ArrLensOk hf factorAllArrs vs_f :=
-                                    facSetQStamp_arrLensOk hcfg_f hlen_ez hqse
-                                  have hwf : FactorWitnessInv F0 F_cur hf vs_f :=
-                                    fac_witnessInv_arrs
-                                      (fac_witnessInv_hdr hw_ez hlw0_e rfl rfl rfl rfl rfl)
-                                      rfl rfl rfl rfl rfl rfl rfl rfl
-                                  have hmrkf : MrkZero hf vs_f :=
-                                    mrkZero_of_eq hmrk_ez rfl (fun _ _ => rfl)
-                                  have hlmf : LmZero hf vs_f :=
-                                    lmZero_of_eq hlm_ez rfl (fun _ _ => rfl)
-                                  have hhf_all : hf = factorAllHdr h h_e.cur_vars h_e.arena_len
-                                      h_e.arena_garbage h_e.wlen h_e.wusable h_e.trail_end
-                                      h_e.unassigned h_e.unflushed h_e.num_irred h_e.num_binary
-                                      h_e.heap_len h_e.q_first h_e.q_last h_e.inconsistent h_e.oom
-                                      h_e.bva_cnt s h_e.q_last s h_e.ant_sz h_e.res_sz := by
-                                    change ((h_e.set_q_cur_stamp s).set_q_search_idx
-                                      h_e.q_last).set_q_search_stamp s = _
-                                    rw [h_is_all]; cases h; rfl
-                                  have hmf_1 : (Eq (hf.At hp) ⋆ ArrSet hf facStampArrs vs_f ⋆ Rst)
-                                      m'f := by
-                                    have hqnh : hf.q_next = h_e.q_next := rfl
-                                    have hqsh : hf.q_stamp = h_e.q_stamp := rfl
-                                    have hqn : vs_f.q_next = vs_ez.q_next := rfl
-                                    have hqs : vs_f.q_stamp = qs_e := rfl
-                                    simpa only [facStampArrs, ArrSet, ArrSet.sepL, arrAtom,
-                                      List.map, sep_emp, sep_assoc, hqnh, hqsh, hqn, hqs]
-                                      using hm'f
-                                  rw [← hRst] at hmf_1
-                                  have hmf_un := arrSet_uncarve_sep facStampArrs_sub
-                                    factorAllArrs_nodup facStampArrs_nodup hcfg_f
-                                    (fun a ha hna => facSetQStamp_out a ha hna)
-                                    (by simpa only [sep_assoc] using hmf_1)
-                                  exact hJf (hf, vs_f) m'f ⟨hbf, hlenf, hwf, hnod_e, hmrkf, hlmf,
-                                    hdm_e, h_cv_le, h_al_le, h_refs, h_te_le, hlw0_e,
-                                    hhf_all, by simpa only [sep_assoc] using hmf_un⟩
-                          · intro Jexit hJexit
-                            dsimp only
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  rename_i m's pk_qs _ hpk_qs hm_qs
-                                  have hp_lt : p.toNat < h_e.cur_vars.toNat :=
-                                    ‹p.toNat < h_e.cur_vars.toNat›
-                                  have hs_lt : s.toNat < h_e.cur_vars.toNat :=
-                                    ‹s.toNat < h_e.cur_vars.toNat›
-                                  have hs1 : (s + 1).toNat = s.toNat + 1 := by
-                                    rw [BitVec.toNat_add,
-                                      show (1 : BitVec 64).toNat = 1 from rfl,
-                                      Nat.mod_eq_of_lt (by omega)]
-                                  refine hrecs (BitVec.setWidth 64 vs_ez.q_next[p.toNat], s + 1)
-                                    m's ?_ ?_
-                                  · dsimp only; rw [hs1]; omega
-                                  · exact ⟨by rw [hs1]; omega, pk_qs, by rw [hpk_qs]; exact hqs_c,
-                                      by simpa only [sep_assoc] using hm_qs⟩
-                              · ftactic =>
-                                  exact hJexit qs_c ms ⟨hqs_c, by simpa only [sep_assoc] using hms⟩
-                              · ftactic =>
-                                  exact hJexit qs_c ms ⟨hqs_c, by simpa only [sep_assoc] using hms⟩
-                    · ftactic =>
-                        exact hJf (h_e, vs_ez) mz ⟨hb_e, hlen_ez, hw_ez, hnod_e, hmrk_ez, hlm_ez,
-                          hdm_e, h_cv_le, h_al_le, h_refs, h_te_le, hlw0_e, h_is_all,
-                          by simpa only [sep_assoc] using hm_ez_un⟩
+                have hgu23_ez : vs_ez.glue_used[23]? = vs.glue_used[23]? := h_gu23
+                have hm_st := arrSet_carve_sep facStampArrs_sub factorAllArrs_nodup
+                  facStampArrs_nodup hm_ez_un
+                generalize hRst : ArrSet h_e (factorAllArrs.filter fun x =>
+                  decide ¬x ∈ facStampArrs) vs_ez ⋆ R = Rst
+                have hm_st' : (Eq (h_e.At hp) ⋆ array (t := i32) h_e.q_next vs_ez.q_next ⋆
+                    array (t := i32) h_e.q_stamp vs_ez.q_stamp ⋆ Rst) mz := by
+                  rw [← hRst]
+                  simpa only [facStampArrs, ArrSet, ArrSet.sepL, arrAtom, List.map,
+                    sep_emp, sep_assoc] using hm_st
+                clear hm_st hm_ez_un
+                have hqn_l : vs_ez.q_next.length = h_e.max_vars.toNat :=
+                  hlen_ez .q_next (by decide)
+                have hqs_l : vs_ez.q_stamp.length = h_e.max_vars.toNat :=
+                  hlen_ez .q_stamp (by decide)
+                sym => fsteps_nogrp; ftactic =>
+                  apply wp_while_state (α := BitVec 64 × BitVec 64)
+                    (fun (p, s) => (p, s, ()))
+                    (fun (_, s) => h_e.cur_vars.toNat - s.toNat)
+                    (fun (_, s) mx => s.toNat ≤ h_e.cur_vars.toNat ∧
+                      ∃ qs, qs.length = h_e.max_vars.toNat ∧
+                        (Eq (h_e.At hp) ⋆ array (t := i32) h_e.q_next vs_ez.q_next ⋆
+                          array (t := i32) h_e.q_stamp qs ⋆ Rst) mx)
+                  · intro Js hJs
+                    exact hJs (h_e.q_first, 0#64) mz
+                      ⟨Nat.zero_le _, vs_ez.q_stamp, hqs_l, hm_st'⟩
+                  · rintro Js ⟨p, s⟩ ms ⟨hs_le, qs_c, hqs_c, hms⟩ hrecs
+                    rw [Blocks.get_here]; dsimp only
+                    apply wp_join_state0 (α := List (BitVec 32))
+                      (fun qs' mx =>
+                        qs'.length = h_e.max_vars.toNat ∧
+                        (Eq (h_e.At hp) ⋆ array (t := i32) h_e.q_next vs_ez.q_next ⋆
+                          array (t := i32) h_e.q_stamp qs' ⋆ Rst) mx)
+                    · rintro Jexit qs_e m_ex ⟨hqse, hm_ex⟩
+                      rw [Blocks.get_here]
+                      sym =>
+                        fsteps_nogrp
+                        · ftactic =>
+                            rename_i m'f hm'f
+                            let hf := ((h_e.set_q_cur_stamp s).set_q_search_idx
+                              h_e.q_last).set_q_search_stamp s
+                            have hcfg_f : h_e.CfgEq hf := rfl
+                            let vs_f := vs_ez.set .q_stamp qs_e
+                            have hbf : FactorHdrBounds hf :=
+                              { toDenseHdrBounds :=
+                                  { max_vars_lt := hb_e.max_vars_lt
+                                    arena_cap_lt := hb_e.arena_cap_lt
+                                    wcap_lt := hb_e.wcap_lt
+                                    cur_vars_le := hb_e.cur_vars_le
+                                    arena_len_le := hb_e.arena_len_le
+                                    wlen_le := hb_e.wlen_le
+                                    trail_end_le := hb_e.trail_end_le
+                                    propagated_le := hb_e.propagated_le }
+                                scratch_cap_lt := hb_e.scratch_cap_lt }
+                            have hlenf : ArrLensOk hf factorAllArrs vs_f :=
+                              facSetQStamp_arrLensOk hcfg_f hlen_ez hqse
+                            have hwf : FactorWitnessInv F0 F_cur hf vs_f :=
+                              fac_witnessInv_arrs
+                                (fac_witnessInv_hdr hw_ez hlw0_e rfl rfl rfl rfl rfl)
+                                rfl rfl rfl rfl rfl rfl rfl rfl
+                            have hmrkf : MrkZero hf vs_f :=
+                              mrkZero_of_eq hmrk_ez rfl (fun _ _ => rfl)
+                            have hlmf : LmZero hf vs_f :=
+                              lmZero_of_eq hlm_ez rfl (fun _ _ => rfl)
+                            have hhf_all : hf = factorAllHdr h h_e.cur_vars h_e.arena_len
+                                h_e.arena_garbage h_e.wlen h_e.wusable h_e.trail_end
+                                h_e.unassigned h_e.unflushed h_e.num_irred h_e.num_binary
+                                h_e.heap_len h_e.q_first h_e.q_last h_e.inconsistent h_e.oom
+                                h_e.bva_cnt s h_e.q_last s h_e.ant_sz h_e.res_sz := by
+                              change ((h_e.set_q_cur_stamp s).set_q_search_idx
+                                h_e.q_last).set_q_search_stamp s = _
+                              rw [h_is_all]; cases h; rfl
+                            have hmf_1 : (Eq (hf.At hp) ⋆ ArrSet hf facStampArrs vs_f ⋆ Rst)
+                                m'f := by
+                              have hqnh : hf.q_next = h_e.q_next := rfl
+                              have hqsh : hf.q_stamp = h_e.q_stamp := rfl
+                              have hqn : vs_f.q_next = vs_ez.q_next := rfl
+                              have hqs : vs_f.q_stamp = qs_e := rfl
+                              simpa only [facStampArrs, ArrSet, ArrSet.sepL, arrAtom,
+                                List.map, sep_emp, sep_assoc, hqnh, hqsh, hqn, hqs]
+                                using hm'f
+                            rw [← hRst] at hmf_1
+                            have hmf_un := arrSet_uncarve_sep facStampArrs_sub
+                              factorAllArrs_nodup facStampArrs_nodup hcfg_f
+                              (fun a ha hna => facSetQStamp_out a ha hna)
+                              (by simpa only [sep_assoc] using hmf_1)
+                            have hm_all : (Eq (hf.At hp) ⋆ ArrSet hf factorAllArrs vs_f ⋆ R)
+                                m'f := by simpa only [sep_assoc] using hmf_un
+                            apply wp_join_state0 (α := ArrVals) (fun vf mx =>
+                              ArrLensOk hf factorAllArrs vf ∧
+                              FactorWitnessInv F0 F_cur hf vf ∧
+                              ArenaVarsNodup hf.arena_len.toNat vf.arena ∧
+                              MrkZero hf vf ∧ LmZero hf vf ∧
+                              (∀ r, r ∈ arenaClauseRefs vs.arena h.arena_len.toNat →
+                                r ∈ arenaClauseRefs vf.arena hf.arena_len.toNat) ∧
+                              vf.glue_used[23]? = vs.glue_used[23]? ∧
+                              (Eq (hf.At hp) ⋆ ArrSet hf factorAllArrs vf ⋆ R) mx)
+                            · rintro Js3 vf m_f ⟨hlen_f, hw_f, hnod_f, hmrk_f, hlm_f, hreff,
+                                  hgu23_f, hm_f⟩
+                              rw [Blocks.get_here]
+                              have hfl_arr := factorFlushLargeArr_of_spec factorAllArrs hFlush
+                              refine wp_call_of_spec _ _ (hfl_arr (hp, ()) m_f _ _
+                                ⟨hf, F_cur, vf, R, watchPushArrs_sub_all, factorAllArrs_nodup,
+                                  factorHdrBounds_toWatch hbf, hlen_f,
+                                  factorWatchesInv_toBinFlush hw_f.watches, hm_f, ?_⟩)
+                              intro wvec' wstk' ws' wlen' wu' m' h' vs' hb' hlen' hinv' hm'
+                              have hflush_eq : h' = factorAllHdr h hf.cur_vars hf.arena_len
+                                  hf.arena_garbage wlen' wu' hf.trail_end hf.unassigned
+                                  hf.unflushed hf.num_irred hf.num_binary hf.heap_len hf.q_first
+                                  hf.q_last hf.inconsistent hf.oom hf.bva_cnt hf.q_cur_stamp
+                                  hf.q_search_idx hf.q_search_stamp hf.ant_sz hf.res_sz := by
+                                change factorFlushHdr hf wlen' wu' = _
+                                rw [hhf_all]; rfl
+                              have hb'' : FactorHdrBounds h' := factorHdrBounds_ofWatch hbf hb'
+                              have hlw' : Level0WitnessInv F0 F_cur h' vs' :=
+                                fac_witnessInv_of_flush_exit hw_f hlw0_e rfl rfl rfl rfl hdm_e
+                                  rfl rfl rfl rfl rfl rfl (hinv' h'.arena_len.toNat vs'.arena).1
+                              sym =>
+                                fsteps_nogrp
+                                exact hQ 1#64 hf.cur_vars hf.arena_len hf.arena_garbage wlen' wu'
+                                  hf.trail_end hf.unassigned hf.unflushed hf.num_irred hf.num_binary
+                                  hf.heap_len hf.q_first hf.q_last hf.inconsistent hf.oom hf.bva_cnt
+                                  hf.q_cur_stamp hf.q_search_idx hf.q_search_stamp hf.ant_sz
+                                  hf.res_sz vs' m'
+                                  (hflush_eq ▸ hb'') (hflush_eq ▸ hlen') ⟨F_cur, hflush_eq ▸ hlw'⟩
+                                  (hflush_eq ▸ hnod_f)
+                                  (hflush_eq ▸ mrkZero_of_eq hmrk_f rfl (fun _ _ => rfl))
+                                  (hflush_eq ▸ lmZero_of_eq hlm_f rfl (fun _ _ => rfl))
+                                  (hflush_eq ▸ hdm_e) h_cv_le h_al_le (hflush_eq ▸ hreff)
+                                  h_te_le hgu23_f rfl
+                                  (by simpa only [hflush_eq, sep_assoc] using hm')
+                            · intro Js3 hJs3
+                              dsimp only
+                              exact fac_end_ext_save_wp hExtGet hExtSet hlenf hwf hnod_e hmrkf
+                                hlmf h_refs hgu23_ez hm_all hJs3
+                    · intro Jexit hJexit
+                      dsimp only
+                      sym =>
+                        fsteps_nogrp
+                        · ftactic =>
+                            rename_i m's pk_qs _ hpk_qs hm_qs
+                            have hp_lt : p.toNat < h_e.cur_vars.toNat :=
+                              ‹p.toNat < h_e.cur_vars.toNat›
+                            have hs_lt : s.toNat < h_e.cur_vars.toNat :=
+                              ‹s.toNat < h_e.cur_vars.toNat›
+                            have hs1 : (s + 1).toNat = s.toNat + 1 := by
+                              rw [BitVec.toNat_add,
+                                show (1 : BitVec 64).toNat = 1 from rfl,
+                                Nat.mod_eq_of_lt (by omega)]
+                            refine hrecs (BitVec.setWidth 64 vs_ez.q_next[p.toNat], s + 1)
+                              m's ?_ ?_
+                            · dsimp only; rw [hs1]; omega
+                            · exact ⟨by rw [hs1]; omega, pk_qs, by rw [hpk_qs]; exact hqs_c,
+                                by simpa only [sep_assoc] using hm_qs⟩
+                        · ftactic =>
+                            exact hJexit qs_c ms ⟨hqs_c, by simpa only [sep_assoc] using hms⟩
+                        · ftactic =>
+                            exact hJexit qs_c ms ⟨hqs_c, by simpa only [sep_assoc] using hms⟩
 
 public abbrev facTouchPushExpr {rs : List Ty} (cap lmPtr ws2Ptr : BitVec 64)
     (candLit : BitVec 32) (nt : BitVec 64) (J : Cont [i64]) : Expr Val Cont rs :=

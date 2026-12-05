@@ -54,14 +54,16 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
         h'.min_clr_len = h.min_clr_len →
         h'.extend_len = h.extend_len →
         bn.toNat ≤ h.red_cap.toNat →
-        (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
         (BinOnlyWatchesInv F_cur h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk →
           BinOnlyWatchesInv F_cur h'.cur_vars.toNat h'.wlen.toNat vs'.watch_vec vs'.watch_stk) →
         (h'.inconsistent ≠ 0#64 → F0.Unsat) →
         (h'.inconsistent = 0#64 → h'.oom = 0#64 →
           ∀ k < bn.toNat,
             (vs'.red_refs[k]?.getD 0#32).toNat ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
+        arenaClauseRefs vs'.arena h'.arena_len.toNat =
+          arenaClauseRefs vs.arena h.arena_len.toNat →
         (∀ a, a ∉ vivCollectArrs → vs' a = vs a) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ ArrSet h' vivCollectArrs vs' ⋆ R) m' →
         Q (bn, ()) m'
 

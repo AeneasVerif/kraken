@@ -44,7 +44,7 @@ BVE rounds, sparse-mode resumption, and `bigbig` classification), returning `1#6
         EliminateFrame h h' → DenseHdrBounds h' →
         ArrLensOk h' eliminateArrs vs' →
         (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
-        DenseWatchLargeOk h' vs' →
+        (r = 1#64 → h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
         LitMarksClear h'.max_vars.toNat vs'.lit_mark →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →

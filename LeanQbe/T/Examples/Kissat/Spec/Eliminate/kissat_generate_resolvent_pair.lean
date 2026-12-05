@@ -42,6 +42,11 @@ open LeanQbe.T.Examples.Kissat.Spec.Gates
       v.toNat < h.cur_vars.toNat ∧
       BveEntryOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena (2 * v.toNat) pc ∧
       BveEntryOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena (2 * v.toNat + 1) nc ∧
+      (if (pc &&& 0x80000000#32) ≠ 0#32 then
+        vs.values[(pc &&& 0x7FFFFFFF#32).toNat]?.getD 0#8 ≠ 1#8
+      else
+        ∀ l ∈ arenaClauseLits vs.arena pc.toNat, l ≠ 2 * v.toNat →
+          vs.values[l]?.getD 0#8 ≠ 1#8) ∧
       (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat ∧
       (Eq (h.At hp) ⋆ ArrSet h bveResolvePairArrs vs ⋆ R) m ∧
       ∀ (ok : Bool) (ag' ni' nr' tl' : BitVec 64) (vs' : ArrVals) (m' : Mem 64),

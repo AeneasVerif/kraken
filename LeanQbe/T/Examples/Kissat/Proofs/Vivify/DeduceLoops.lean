@@ -121,7 +121,8 @@ public theorem ded_push_wp (Γ : Env) {hp : BitVec 64} {h : FullHdr} {vs : ArrVa
     (hlvl_len : vs.level.length = h.max_vars.toNat)
     (hq : VivQueueOk h vs mrk ws1 qlen.toNat)
     (hov_lt : ov.toNat < h.cur_vars.toNat)
-    (hov_trl : ∃ idx < h.trail_end.toNat, (vs.trail[idx]?.getD 0#32).toNat / 2 = ov.toNat)
+    (hov_trl : 0 < (vs.level[ov.toNat]?.getD 0#32).toNat →
+      ∃ idx < h.trail_end.toNat, (vs.trail[idx]?.getD 0#32).toNat / 2 = ov.toNat)
     (hm : (DedMem hp h a r vs ar mclr ws1 ws2 mrk lm ⋆ R) m)
     (hJ : ∀ (qlen' : Val i64) (mrk' : List (BitVec 8)) (ws1' : List (BitVec 32)) (m' : Mem 64),
       qlen.toNat ≤ qlen'.toNat → qlen'.toNat ≤ h.cur_vars.toNat →
@@ -152,7 +153,7 @@ public theorem ded_push_wp (Γ : Env) {hp : BitVec 64} {h : FullHdr} {vs : ArrVa
         have hql_lt : qlen.toNat < h.cur_vars.toNat := by assumption
         have hql_ws1 : qlen.toNat < ws1.length := by have := hq.ws1_len; omega
         obtain ⟨_, hq_next, hpre_next, _⟩ :=
-          ded_push_queue_step hq hcv_le hov_lt hlvl_pos hm0 hov_trl
+          ded_push_queue_step hq hcv_le hov_lt hlvl_pos hm0 (hov_trl hlvl_pos)
         have hql1 : (qlen + 1#64).toNat = qlen.toNat + 1 := by
           rw [BitVec.toNat_add]; simp; omega
         sym =>
@@ -454,8 +455,8 @@ public theorem ded_bin_push_wp (Γ : Env) {hp : BitVec 64} {h : FullHdr} {vs : A
     (hlvl_len : vs.level.length = h.max_vars.toNat)
     (hq : VivQueueOk h vs mrk ws1 qArg.val.toNat)
     (hlit_lt : lit.toNat < 2 * h.cur_vars.toNat)
-    (hlit_trl : ∃ idx < h.trail_end.toNat,
-      (vs.trail[idx]?.getD 0#32).toNat / 2 = lit.toNat / 2)
+    (hlit_trl : 0 < (vs.level[lit.toNat / 2]?.getD 0#32).toNat →
+      ∃ idx < h.trail_end.toNat, (vs.trail[idx]?.getD 0#32).toNat / 2 = lit.toNat / 2)
     (hm : (DedMem hp h a r vs ar mclr ws1 ws2 mrk lm ⋆ R) m)
     (hJ : ∀ (qlen' : Val i64) (mrk' : List (BitVec 8)) (ws1' : List (BitVec 32)) (m' : Mem 64),
       qArg.val.toNat ≤ qlen'.toNat → qlen'.toNat ≤ h.cur_vars.toNat →
@@ -490,7 +491,7 @@ public theorem ded_bin_push_wp (Γ : Env) {hp : BitVec 64} {h : FullHdr} {vs : A
         have hql_lt : qArg.val.toNat < h.cur_vars.toNat := by assumption
         have hql_ws1 : qArg.val.toNat < ws1.length := by have := hq.ws1_len; omega
         obtain ⟨_, hq_next, hpre_next, _⟩ := ded_push_queue_step hq hcv_le hv_cv hlp hm0
-          (by simpa only [hv_nat] using hlit_trl)
+          (by simpa only [hv_nat] using hlit_trl (hv_nat ▸ hlp))
         have hql1 : (qArg.val + 1#64).toNat = qArg.val.toNat + 1 := by
           rw [BitVec.toNat_add]; simp; omega
         rw [hv_nat] at hq_next
@@ -673,13 +674,19 @@ public theorem ded_p1b_bin_wp (Γ : Env)
     rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt ha32]
   have hb_eq : (BitVec.setWidth 32 h.confl_lit1).toNat = h.confl_lit1.toNat := by
     rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hb32]
-  have ha_trl : ∃ idx < h.trail_end.toNat, (vs.trail[idx]?.getD 0#32).toNat / 2 =
-      (BitVec.setWidth 32 h.confl_lit0).toNat / 2 := by
-    obtain ⟨i, hi, heq⟩ := (hw.vals_false_iff _ ha_lt).mp hva
+  have ha_trl : 0 < (vs.level[(BitVec.setWidth 32 h.confl_lit0).toNat / 2]?.getD 0#32).toNat →
+      ∃ idx < h.trail_end.toNat, (vs.trail[idx]?.getD 0#32).toNat / 2 =
+        (BitVec.setWidth 32 h.confl_lit0).toNat / 2 := fun hpos => by
+    have h1 := (hw.vals_neg_iff _ ha_lt).mp hva
+    obtain ⟨i, hi, heq⟩ := hw.vals_pos_on_trail _ (xor1_lt_two_mul ha_lt) h1
+      (by rw [ded_xor1_div2, ← ha_eq]; exact hpos)
     exact ⟨i, hi, by rw [heq, ded_xor1_div2, ha_eq]⟩
-  have hb_trl : ∃ idx < h.trail_end.toNat, (vs.trail[idx]?.getD 0#32).toNat / 2 =
-      (BitVec.setWidth 32 h.confl_lit1).toNat / 2 := by
-    obtain ⟨i, hi, heq⟩ := (hw.vals_false_iff _ hb_lt).mp hvb
+  have hb_trl : 0 < (vs.level[(BitVec.setWidth 32 h.confl_lit1).toNat / 2]?.getD 0#32).toNat →
+      ∃ idx < h.trail_end.toNat, (vs.trail[idx]?.getD 0#32).toNat / 2 =
+        (BitVec.setWidth 32 h.confl_lit1).toNat / 2 := fun hpos => by
+    have h1 := (hw.vals_neg_iff _ hb_lt).mp hvb
+    obtain ⟨i, hi, heq⟩ := hw.vals_pos_on_trail _ (xor1_lt_two_mul hb_lt) h1
+      (by rw [ded_xor1_div2, ← hb_eq]; exact hpos)
     exact ⟨i, hi, by rw [heq, ded_xor1_div2, hb_eq]⟩
   have hlens_sb : ArrLensOk (dedHdr h 0xFFFFFFFFFFFFFFFF#64 0#64) vivSubsumesBinArrs
       { vs with lit_mark := lm } := by
@@ -967,9 +974,14 @@ public theorem ded_src_loop_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Nat
               (ar[src_cr.toNat + st.i.toNat + 3]'hidx).toNat / 2 := ded_bv32_lshr1_toNat _
           have hlv_cv : ((ar[src_cr.toNat + st.i.toNat + 3]'hidx) >>> 1#32).toNat <
               h.cur_vars.toNat := by rw [hlv_val]; omega
-          have hlv_trl : ∃ idx < h.trail_end.toNat, (vs.trail[idx]?.getD 0#32).toNat / 2 =
-              ((ar[src_cr.toNat + st.i.toNat + 3]'hidx) >>> 1#32).toNat := by
-            obtain ⟨i0, hi0, heq⟩ := (hw.vals_false_iff _ hl_lt).mp (hfal_src _ hl_mem)
+          have hlv_trl :
+              0 < (vs.level[((ar[src_cr.toNat + st.i.toNat + 3]'hidx) >>> 1#32).toNat]?.getD
+                0#32).toNat →
+              ∃ idx < h.trail_end.toNat, (vs.trail[idx]?.getD 0#32).toNat / 2 =
+                ((ar[src_cr.toNat + st.i.toNat + 3]'hidx) >>> 1#32).toNat := fun hpos => by
+            have h1 := (hw.vals_neg_iff _ hl_lt).mp (hfal_src _ hl_mem)
+            obtain ⟨i0, hi0, heq⟩ := hw.vals_pos_on_trail _ (xor1_lt_two_mul hl_lt) h1
+              (by rw [ded_xor1_div2, ← hlv_val]; exact hpos)
             exact ⟨i0, hi0, by rw [heq, ded_xor1_div2, hlv_val]⟩
           refine wp_join_group (ts := [i64])
             (fun (q', ()) mo => ∃ (mrk_o : List (BitVec 8)) (ws1_o : List (BitVec 32)),

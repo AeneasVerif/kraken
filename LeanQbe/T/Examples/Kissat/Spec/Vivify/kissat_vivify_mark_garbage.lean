@@ -24,7 +24,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 
 /-- Small-footprint `ArrSet` (`14` arrays) specification of `kissat_vivify_mark_garbage(h, cref)`:
 unreasons `cref`, sets `PH_GARB`, updates `arena_garbage`/`num_*`, and marks `FL_ELIM_C` flags on
-irredundant literals while preserving `VivDeduceCoreOk`, `arenaClauseRefs`, and all other clauses. -/
+irredundant literals while preserving `VivDeduceCoreOk`, `arenaClauseRefs`, and all other
+clauses. -/
 @[expose] def vivMarkGarbSpec : Spec [i64, i32] [] :=
   fun (hp, cref, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
@@ -40,6 +41,7 @@ irredundant literals while preserving `VivDeduceCoreOk`, `arenaClauseRefs`, and 
         DenseHdrBounds h' →
         ArrLensOk h' vivMarkGarbArrs vs' →
         VivDeduceCoreOk F0 F_cur h' vs' →
+        (VivFrameDecOk h vs → VivFrameDecOk h' vs') →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         h'.cur_level.toNat ≤ h.cur_level.toNat →
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
