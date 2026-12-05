@@ -69,6 +69,11 @@ public import LeanQbe.T.FastInterp.Entry
 public import LeanQbe.T.FastInterp.EnvRelLemmas
 public import LeanQbe.T.FastInterp.Frame
 public import LeanQbe.T.FastInterp.FrameLemmas
+public import LeanQbe.T.FastInterp.Fuse
+public import LeanQbe.T.FastInterp.FuseChunkLemmas
+public import LeanQbe.T.FastInterp.FuseLemmas
+public import LeanQbe.T.FastInterp.FuseLiveLemmas
+public import LeanQbe.T.FastInterp.FuseStepLemmas
 public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.LayoutLemmas
 public import LeanQbe.T.FastInterp.Mem
@@ -82,6 +87,7 @@ public import LeanQbe.T.FastInterp.Tier3.CoreLemmas
 public import LeanQbe.T.FastInterp.Tier3.Elab
 public import LeanQbe.T.FastInterp.VM
 public import LeanQbe.T.FastInterp.VMLemmas
+public import LeanQbe.T.FastInterp.VMSuperLemmas
 public import LeanQbe.T.FastInterp.Word
 public import LeanQbe.T.FastInterp.WordArithLemmas
 public import LeanQbe.T.FastInterp.WordBitLemmas

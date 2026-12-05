@@ -685,6 +685,15 @@ def instrReqSlots (fnMeta : Array (Nat × Nat)) (retCount : Nat) : Instr → Nat
     | none => 0
     | some (arity, rCnt) => max (argBase.toNat + arity) (retBase.toNat + rCnt)
   | .ret resBase => resBase.toNat + retCount
+  | .ld4x d b i _ _ | .st4x d b i _ | .ld1x d b i _ _ | .st1x d b i _ =>
+    max (d.toNat + 1) (max (b.toNat + 1) (i.toNat + 1))
+  | .ld8d d b _ _ | .st8d d b _
+  | .jeq d b _ | .jne d b _ | .jult d b _ | .juge d b _
+  | .jvgt d b _ | .jvge d b _ | .incjlt d b _ =>
+    max (d.toNat + 1) (b.toNat + 1)
+  | .jeqI d _ _ | .jneI d _ _ | .jtst d _ _ | .jntst d _ _
+  | .jsgt8 d _ | .jslt8 d _ =>
+    d.toNat + 1
 
 /-- Compute minimum `numSlots` needed for `code` given `arity` and `retCount`. -/
 def computeNumSlots (fnMeta : Array (Nat × Nat)) (arity retCount : Nat)

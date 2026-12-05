@@ -18,8 +18,9 @@ import LeanQbe.T.Notation
 
 Standalone compiled native Lean binary (`fastinterp_bench`) exercising our `100%` verified
 (`<= std3`, `0` `sorry`/`unsafe`/`partial`), fuel-free, base-0 `FastInterp` runtime
-(`Verified6.ofSpec` + `runFastInterpWith` / `runFastInterpRc` / `VM.runSafe`) on real solver
-workloads with nanosecond wall-clock timing split into `compile_ms`, `initMem_ms`, and `runSafe_ms`:
+(`Verified6.ofSpec` + `Verified6.fuse` by default, `--no-fuse` to disable + `runFastInterpWith` /
+`runFastInterpRc` / `VM.runSafe`) on real solver workloads with nanosecond wall-clock timing
+split into `compile_ms` (including `fuse` when enabled), `initMem_ms`, and `runSafe_ms`:
 
 - `collatz`: `collatzMod` wrapped via `FiHdr` (`[u64 n][u64 fuel]`), e.g. `collatz(27, 200)` × N.
 - `lrat`: `lratBytesModule` on built-in accept/reject vectors or `--cnf` + `--lrat` files.
@@ -150,6 +151,36 @@ private def collatzFi_verified6 {P : Prog}
 preserving single-owner `RC = 1` on `ByteArray` linear memory. -/
 @[noinline] private def ioBarrierEq {α : Type} (x : α) : IO { y : α // y = x } :=
   pure ⟨x, rfl⟩
+
+/-- Non-inlined `IO` strictness barrier applying `f` to `x` inside `IO` so pure passes such as
+`Verified6.fuse` cannot float outside `IO.monoNanosNow` timing brackets. -/
+@[noinline] private def ioApplyBarrierEq {α β : Type} (f : α → β) (x : α) :
+    IO { y : β // y = f x } :=
+  pure ⟨f x, rfl⟩
+
+/-- Optionally run `FastInterp.fuse` on `P` inside `IO` with wall-clock timing, returning the
+precomputed fused `Prog` and propositional witness `P' = FastInterp.fuse P` for `Verified6.fuseWith`
+(avoiding double fusion and staying in `Type 0`). -/
+private def timedFuseProg (doFuse : Bool) (P : Prog) :
+    IO (Nat × Option { P' : Prog // P' = FastInterp.fuse P }) := do
+  if !doFuse then
+    pure (0, none)
+  else
+    let t0 ← IO.monoNanosNow
+    let ⟨Pf, hPf⟩ ← ioApplyBarrierEq FastInterp.fuse P
+    let t1 ← IO.monoNanosNow
+    pure (t1 - t0, some ⟨Pf, hPf⟩)
+
+private def applyFuseOpt (V0 : Verified6)
+    (opt : Option { P' : Prog // P' = FastInterp.fuse V0.P }) : Verified6 :=
+  match opt with
+  | some ⟨Pf, hPf⟩ => V0.fuseWith Pf hPf
+  | none => V0
+
+private theorem applyFuseOpt_pre (V0 : Verified6)
+    (opt : Option { P' : Prog // P' = FastInterp.fuse V0.P }) :
+    (applyFuseOpt V0 opt).Pre = V0.Pre := by
+  cases opt <;> rfl
 
 /-- Measured nanosecond timings for one or more verified `FastInterp` runs. -/
 private structure RunStats where
@@ -399,30 +430,35 @@ private def parseKissatArgs : List String → KissatCfg → Except String Kissat
 
 /-! ## 5. Subcommand Implementations -/
 
-private def runCollatzCmd (args : List String) : IO UInt32 := do
+private def runCollatzCmd (doFuse : Bool) (args : List String) : IO UInt32 := do
   let cfg ← match parseCollatzArgs args {} with
     | .ok c => pure c
     | .error e => IO.eprintln s!"ERROR: {e}"; return 2
   match ← timedCompile collatzFiMod with
   | .error e => IO.eprintln s!"ERROR: compile collatzFiMod failed: {e}"; return 1
-  | .ok (compNs, ⟨_, hc⟩) =>
-    let V := collatzFi_verified6 hc
+  | .ok (rawCompNs, ⟨_, hc⟩) =>
+    let V0 := collatzFi_verified6 hc
+    let (fuseNs, fuseOpt) ← timedFuseProg doFuse V0.P
+    let V := applyFuseOpt V0 fuseOpt
+    have hPreEq : V.Pre = V0.Pre := applyFuseOpt_pre V0 fuseOpt
+    let compNs := rawCompNs + fuseNs
     let bs1 := mkFiInput1 cfg.n cfg.fuel ByteArray.empty
     let bs2 := ByteArray.empty
     if hFit : bs1.size + bs2.size + 0 < USize.size then
-      match ← runItersWith V bs1 bs2 0 cfg.iters trivial hFit (fun _ _ => ()) with
+      match ← runItersWith V bs1 bs2 0 cfg.iters (hPreEq ▸ trivial) hFit (fun _ _ => ()) with
       | .error e => IO.eprintln s!"ERROR: {e}"; return 1
       | .ok (st, _) =>
         let runNs := st.initMemNs + st.runSafeNs
         IO.println (s!"bench=collatz n={cfg.n} fuel={cfg.fuel} iters={cfg.iters} rc={st.rc} " ++
-          s!"compile_ms={fmtMs compNs} initMem_ms={fmtMs st.initMemNs} " ++
+          s!"fused={doFuse} ins={V.P.code.size} compile_ms={fmtMs compNs} " ++
+          s!"fuse_ms={fmtMs fuseNs} initMem_ms={fmtMs st.initMemNs} " ++
           s!"runSafe_ms={fmtMs st.runSafeNs} run_ms={fmtMs runNs}")
         return 0
     else
       IO.eprintln "ERROR: collatz buffer exceeds USize.size"
       return 1
 
-private def runLratCmd (args : List String) : IO UInt32 := do
+private def runLratCmd (doFuse : Bool) (args : List String) : IO UInt32 := do
   let cfg ← match parseLratArgs args {} with
     | .ok c => pure c
     | .error e => IO.eprintln s!"ERROR: {e}"; return 2
@@ -435,23 +471,29 @@ private def runLratCmd (args : List String) : IO UInt32 := do
   let workBytes := cfg.workBytes.getD (fiLratOutlenPolicy.sizeFor (cnf.size + prf.size))
   match ← timedCompile lratBytesModule with
   | .error e => IO.eprintln s!"ERROR: compile lratBytesModule failed: {e}"; return 1
-  | .ok (compNs, ⟨_, hc⟩) =>
-    let V := lratBytes_verified6 hc
+  | .ok (rawCompNs, ⟨_, hc⟩) =>
+    let V0 := lratBytes_verified6 hc
+    let (fuseNs, fuseOpt) ← timedFuseProg doFuse V0.P
+    let V := applyFuseOpt V0 fuseOpt
+    have hPreEq : V.Pre = V0.Pre := applyFuseOpt_pre V0 fuseOpt
+    let compNs := rawCompNs + fuseNs
     if hFit : cnf.size + prf.size + workBytes < USize.size then
-      match ← runItersWith V cnf prf workBytes cfg.iters trivial hFit (fun _ _ => ()) with
+      match ← runItersWith V cnf prf workBytes cfg.iters (hPreEq ▸ trivial) hFit
+          (fun _ _ => ()) with
       | .error e => IO.eprintln s!"ERROR: {e}"; return 1
       | .ok (st, _) =>
         let runNs := st.initMemNs + st.runSafeNs
         IO.println (s!"bench=lrat cnf_bytes={cnf.size} prf_bytes={prf.size} " ++
           s!"work_bytes={workBytes} iters={cfg.iters} rc={st.rc} " ++
-          s!"compile_ms={fmtMs compNs} initMem_ms={fmtMs st.initMemNs} " ++
+          s!"fused={doFuse} ins={V.P.code.size} compile_ms={fmtMs compNs} " ++
+          s!"fuse_ms={fmtMs fuseNs} initMem_ms={fmtMs st.initMemNs} " ++
           s!"runSafe_ms={fmtMs st.runSafeNs} run_ms={fmtMs runNs}")
         return 0
     else
       IO.eprintln "ERROR: lrat buffer exceeds USize.size"
       return 1
 
-private def runAriscaCmd (args : List String) : IO UInt32 := do
+private def runAriscaCmd (doFuse : Bool) (args : List String) : IO UInt32 := do
   let cfg ← match parseAriscaArgs args {} with
     | .ok c => pure c
     | .error e => IO.eprintln s!"ERROR: {e}"; return 2
@@ -465,23 +507,29 @@ private def runAriscaCmd (args : List String) : IO UInt32 := do
   let workBytes := cfg.workBytes.getD (fiAriscaOutlenPolicy.sizeFor (aig.size + art.size))
   match ← timedCompile ariscaFiMod with
   | .error e => IO.eprintln s!"ERROR: compile ariscaFiMod failed: {e}"; return 1
-  | .ok (compNs, ⟨_, hc⟩) =>
-    let V := ariscaFi_verified6 hc
+  | .ok (rawCompNs, ⟨_, hc⟩) =>
+    let V0 := ariscaFi_verified6 hc
+    let (fuseNs, fuseOpt) ← timedFuseProg doFuse V0.P
+    let V := applyFuseOpt V0 fuseOpt
+    have hPreEq : V.Pre = V0.Pre := applyFuseOpt_pre V0 fuseOpt
+    let compNs := rawCompNs + fuseNs
     if hFit : bs1.size + art.size + workBytes < USize.size then
-      match ← runItersWith V bs1 art workBytes cfg.iters trivial hFit (fun _ _ => ()) with
+      match ← runItersWith V bs1 art workBytes cfg.iters (hPreEq ▸ trivial) hFit
+          (fun _ _ => ()) with
       | .error e => IO.eprintln s!"ERROR: {e}"; return 1
       | .ok (st, _) =>
         let runNs := st.initMemNs + st.runSafeNs
         IO.println (s!"bench=arisca aig_bytes={aig.size} art_bytes={art.size} " ++
           s!"work_bytes={workBytes} iters={cfg.iters} rc={st.rc} " ++
-          s!"compile_ms={fmtMs compNs} initMem_ms={fmtMs st.initMemNs} " ++
+          s!"fused={doFuse} ins={V.P.code.size} compile_ms={fmtMs compNs} " ++
+          s!"fuse_ms={fmtMs fuseNs} initMem_ms={fmtMs st.initMemNs} " ++
           s!"runSafe_ms={fmtMs st.runSafeNs} run_ms={fmtMs runNs}")
         return 0
     else
       IO.eprintln "ERROR: arisca buffer exceeds USize.size"
       return 1
 
-private def runBvCmd (args : List String) : IO UInt32 := do
+private def runBvCmd (doFuse : Bool) (args : List String) : IO UInt32 := do
   let cfg ← match parseBvArgs args {} with
     | .ok c => pure c
     | .error e => IO.eprintln s!"ERROR: {e}"; return 2
@@ -495,16 +543,22 @@ private def runBvCmd (args : List String) : IO UInt32 := do
   let bs2 := ByteArray.empty
   match ← timedCompile (bvFiModOf (kbPlanLinkedMod kissatUnsatPkg)) with
   | .error e => IO.eprintln s!"ERROR: compile bvFiMod failed: {e}"; return 1
-  | .ok (compNs, ⟨_, hc⟩) =>
-    let V := bvFi_verified6 hc
+  | .ok (rawCompNs, ⟨_, hc⟩) =>
+    let V0 := bvFi_verified6 hc
+    let (fuseNs, fuseOpt) ← timedFuseProg doFuse V0.P
+    let V := applyFuseOpt V0 fuseOpt
+    have hPreEq : V.Pre = V0.Pre := applyFuseOpt_pre V0 fuseOpt
+    let compNs := rawCompNs + fuseNs
     if hFit : bs1.size + bs2.size + workBytes < USize.size then
-      match ← runItersWith V bs1 bs2 workBytes cfg.iters trivial hFit (fun _ _ => ()) with
+      match ← runItersWith V bs1 bs2 workBytes cfg.iters (hPreEq ▸ trivial) hFit
+          (fun _ _ => ()) with
       | .error e => IO.eprintln s!"ERROR: {e}"; return 1
       | .ok (st, _) =>
         let runNs := st.initMemNs + st.runSafeNs
         IO.println (s!"bench=bv prog_bytes={prog.size} fuel={cfg.fuel} " ++
           s!"work_bytes={workBytes} iters={cfg.iters} rc={st.rc} " ++
-          s!"compile_ms={fmtMs compNs} initMem_ms={fmtMs st.initMemNs} " ++
+          s!"fused={doFuse} ins={V.P.code.size} compile_ms={fmtMs compNs} " ++
+          s!"fuse_ms={fmtMs fuseNs} initMem_ms={fmtMs st.initMemNs} " ++
           s!"runSafe_ms={fmtMs st.runSafeNs} run_ms={fmtMs runNs}")
         return 0
     else
@@ -512,7 +566,7 @@ private def runBvCmd (args : List String) : IO UInt32 := do
       return 1
 
 private def runKissatOne (V : Verified6) (hPre : ∀ a b c, V.Pre a b c)
-    (compNs : Nat) (cfg : KissatCfg) (path : String) : IO UInt32 := do
+    (doFuse : Bool) (compNs fuseNs : Nat) (cfg : KissatCfg) (path : String) : IO UInt32 := do
   let cnf ← IO.FS.readBinFile path
   let bs1 := kissatFiInput1 cfg.fuel cnf
   let bs2 := ByteArray.empty
@@ -533,7 +587,8 @@ private def runKissatOne (V : Verified6) (hPre : ∀ a b c, V.Pre a b c)
         | none => "na"
       IO.println (s!"bench=kissat file={path} cnf_bytes={cnf.size} work_bytes={cfg.workBytes} " ++
         s!"fuel={cfg.fuel} iters={cfg.iters} rc={st.rc} model={modelStr} " ++
-        s!"compile_ms={fmtMs compNs} initMem_ms={fmtMs st.initMemNs} " ++
+        s!"fused={doFuse} ins={V.P.code.size} compile_ms={fmtMs compNs} " ++
+        s!"fuse_ms={fmtMs fuseNs} initMem_ms={fmtMs st.initMemNs} " ++
         s!"runSafe_ms={fmtMs st.runSafeNs} run_ms={fmtMs runNs}")
       if modelChk == some false then
         IO.eprintln s!"ERROR ({path}): SAT model re-check failed!"
@@ -544,13 +599,13 @@ private def runKissatOne (V : Verified6) (hPre : ∀ a b c, V.Pre a b c)
     return 1
 
 private def runKissatFiles (V : Verified6) (hPre : ∀ a b c, V.Pre a b c)
-    (compNs : Nat) (cfg : KissatCfg) : List String → IO UInt32
+    (doFuse : Bool) (compNs fuseNs : Nat) (cfg : KissatCfg) : List String → IO UInt32
   | [] => pure 0
   | p :: rest => do
-    let rc ← runKissatOne V hPre compNs cfg p
-    if rc != 0 then pure rc else runKissatFiles V hPre compNs cfg rest
+    let rc ← runKissatOne V hPre doFuse compNs fuseNs cfg p
+    if rc != 0 then pure rc else runKissatFiles V hPre doFuse compNs fuseNs cfg rest
 
-private def runKissatCmd (args : List String) : IO UInt32 := do
+private def runKissatCmd (doFuse : Bool) (args : List String) : IO UInt32 := do
   let cfg ← match parseKissatArgs args {} with
     | .ok c => pure c
     | .error e => IO.eprintln s!"ERROR: {e}"; return 2
@@ -559,9 +614,13 @@ private def runKissatCmd (args : List String) : IO UInt32 := do
     return 2
   match ← timedCompile kissatFiMod with
   | .error e => IO.eprintln s!"ERROR: compile kissatFiMod failed: {e}"; return 1
-  | .ok (compNs, ⟨_, hc⟩) =>
-    let V := kissatFiDual_full_verified6 hc
-    runKissatFiles V (fun _ _ _ => trivial) compNs cfg cfg.cnfPaths
+  | .ok (rawCompNs, ⟨_, hc⟩) =>
+    let V0 := kissatFiDual_full_verified6 hc
+    let (fuseNs, fuseOpt) ← timedFuseProg doFuse V0.P
+    let V := applyFuseOpt V0 fuseOpt
+    have hPreEq : V.Pre = V0.Pre := applyFuseOpt_pre V0 fuseOpt
+    let compNs := rawCompNs + fuseNs
+    runKissatFiles V (fun _ _ _ => hPreEq ▸ trivial) doFuse compNs fuseNs cfg cfg.cnfPaths
 
 /-! ## 6. End-to-End Verified `self-test` Subcommand -/
 
@@ -572,13 +631,17 @@ private def checkEq (label : String) (got exp : UInt64) : IO Bool := do
     IO.eprintln s!"FAIL [{label}]: expected rc={exp}, got rc={got}"
     pure false
 
-private def runSelfTest : IO UInt32 := do
+private def runSelfTest (doFuse : Bool) : IO UInt32 := do
   let mut ok := true
-  -- 1. Collatz (`Verified6.ofSpec` + `runFastInterpRc` + `runSplitWith`).
+  -- 1. Collatz (`Verified6.ofSpec` + optional `Verified6.fuse` + `runFastInterpRc`).
   match ← timedCompile collatzFiMod with
   | .error e => IO.eprintln s!"FAIL [collatz compile]: {e}"; return 1
-  | .ok (compNs, ⟨_, hc⟩) =>
-    let V := collatzFi_verified6 hc
+  | .ok (rawCompNs, ⟨_, hc⟩) =>
+    let V0 := collatzFi_verified6 hc
+    let (fuseNs, fuseOpt) ← timedFuseProg doFuse V0.P
+    let V := applyFuseOpt V0 fuseOpt
+    have hPreEq : V.Pre = V0.Pre := applyFuseOpt_pre V0 fuseOpt
+    let compNs := rawCompNs + fuseNs
     let cases : List (String × UInt64 × UInt64 × UInt64) :=
       [ ("collatz(6,8)", 6, 8, 1)
       , ("collatz(27,200)", 27, 200, 1)
@@ -587,95 +650,116 @@ private def runSelfTest : IO UInt32 := do
     for (lbl, n, fuel, exp) in cases do
       let bs1 := mkFiInput1 n fuel ByteArray.empty
       if hFit : bs1.size + ByteArray.empty.size + 0 < USize.size then
-        let rcDirect := runFastInterpRc V bs1 ByteArray.empty 0 trivial hFit
-        let (st, _) ← runSplitWith V bs1 ByteArray.empty 0 trivial hFit (fun _ _ => ())
+        let rcDirect := runFastInterpRc V bs1 ByteArray.empty 0 (hPreEq ▸ trivial) hFit
+        let (st, _) ← runSplitWith V bs1 ByteArray.empty 0 (hPreEq ▸ trivial) hFit (fun _ _ => ())
         ok := ok && (← checkEq s!"{lbl} direct" rcDirect exp)
         ok := ok && (← checkEq s!"{lbl} split" st.rc exp)
-        IO.println (s!"self-test {lbl}: rc={st.rc} (expected {exp}) " ++
-          s!"compile_ms={fmtMs compNs} initMem_ms={fmtMs st.initMemNs} " ++
+        IO.println (s!"self-test {lbl}: rc={st.rc} (expected {exp}) fused={doFuse} " ++
+          s!"ins={V0.P.code.size}->{V.P.code.size} compile_ms={fmtMs compNs} " ++
+          s!"fuse_ms={fmtMs fuseNs} initMem_ms={fmtMs st.initMemNs} " ++
           s!"runSafe_ms={fmtMs st.runSafeNs}")
       else
         IO.eprintln s!"FAIL [{lbl}]: fit"; ok := false
 
-  -- 2. LRAT (`lratBytes_verified6` + `runFastInterpRc` + `runFastInterpWith`).
+  -- 2. LRAT (`lratBytes_verified6` + optional `Verified6.fuse` + `runFastInterpRc/With`).
   match ← timedCompile lratBytesModule with
   | .error e => IO.eprintln s!"FAIL [lrat compile]: {e}"; return 1
-  | .ok (compNs, ⟨_, hc⟩) =>
-    let V := lratBytes_verified6 hc
+  | .ok (rawCompNs, ⟨_, hc⟩) =>
+    let V0 := lratBytes_verified6 hc
+    let (fuseNs, fuseOpt) ← timedFuseProg doFuse V0.P
+    let V := applyFuseOpt V0 fuseOpt
+    have hPreEq : V.Pre = V0.Pre := applyFuseOpt_pre V0 fuseOpt
+    let compNs := rawCompNs + fuseNs
     let cnf := toBA nvDimacsBytes
     let prfOk := toBA nvLratAcceptBytes
     let prfBad := toBA nvLratRejectBytes
     if hOk : cnf.size + prfOk.size + 512 < USize.size then
-      let withOk := runFastInterpWith V cnf prfOk 512 trivial hOk
+      let withOk := runFastInterpWith V cnf prfOk 512 (hPreEq ▸ trivial) hOk
         fun rc mem' => rc == 1 && mem'.size == cnf.size + prfOk.size + 512
-      let (stOk, _) ← runSplitWith V cnf prfOk 512 trivial hOk (fun _ _ => ())
+      let (stOk, _) ← runSplitWith V cnf prfOk 512 (hPreEq ▸ trivial) hOk (fun _ _ => ())
       if !withOk then IO.eprintln "FAIL [lrat accept runFastInterpWith]"; ok := false
       ok := ok && (← checkEq "lrat(accept)" stOk.rc 1)
-      IO.println (s!"self-test lrat(accept): rc={stOk.rc} (expected 1) " ++
-        s!"compile_ms={fmtMs compNs} initMem_ms={fmtMs stOk.initMemNs} " ++
+      IO.println (s!"self-test lrat(accept): rc={stOk.rc} (expected 1) fused={doFuse} " ++
+        s!"ins={V0.P.code.size}->{V.P.code.size} compile_ms={fmtMs compNs} " ++
+        s!"fuse_ms={fmtMs fuseNs} initMem_ms={fmtMs stOk.initMemNs} " ++
         s!"runSafe_ms={fmtMs stOk.runSafeNs}")
     else
       IO.eprintln "FAIL [lrat accept]: fit"; ok := false
     if hBad : cnf.size + prfBad.size + 512 < USize.size then
-      let rcBad := runFastInterpRc V cnf prfBad 512 trivial hBad
+      let rcBad := runFastInterpRc V cnf prfBad 512 (hPreEq ▸ trivial) hBad
       ok := ok && (← checkEq "lrat(reject)" rcBad 0)
       IO.println s!"self-test lrat(reject): rc={rcBad} (expected 0)"
     else
       IO.eprintln "FAIL [lrat reject]: fit"; ok := false
 
-  -- 3. Arisca (`ariscaFi_verified6` on `2×2` unsigned multiplier -> `rc = 20`).
+  -- 3. Arisca (`ariscaFi_verified6` + optional `Verified6.fuse` on `2×2` multiplier -> `20`).
   match ← timedCompile ariscaFiMod with
   | .error e => IO.eprintln s!"FAIL [arisca compile]: {e}"; return 1
-  | .ok (compNs, ⟨_, hc⟩) =>
-    let V := ariscaFi_verified6 hc
+  | .ok (rawCompNs, ⟨_, hc⟩) =>
+    let V0 := ariscaFi_verified6 hc
+    let (fuseNs, fuseOpt) ← timedFuseProg doFuse V0.P
+    let V := applyFuseOpt V0 fuseOpt
+    have hPreEq : V.Pre = V0.Pre := applyFuseOpt_pre V0 fuseOpt
+    let compNs := rawCompNs + fuseNs
     let bs1 := ariscaFiInput1 (toBA mul2AigBytes)
     let bs2 := toBA mul2ArtBytes
     if hFit : bs1.size + bs2.size + 16384 < USize.size then
-      let rcDirect := runFastInterpRc V bs1 bs2 16384 trivial hFit
-      let (st, _) ← runSplitWith V bs1 bs2 16384 trivial hFit (fun _ _ => ())
+      let rcDirect := runFastInterpRc V bs1 bs2 16384 (hPreEq ▸ trivial) hFit
+      let (st, _) ← runSplitWith V bs1 bs2 16384 (hPreEq ▸ trivial) hFit (fun _ _ => ())
       ok := ok && (← checkEq "arisca(mul2) direct" rcDirect 20)
       ok := ok && (← checkEq "arisca(mul2) split" st.rc 20)
-      IO.println (s!"self-test arisca(mul2): rc={st.rc} (expected 20) " ++
-        s!"compile_ms={fmtMs compNs} initMem_ms={fmtMs st.initMemNs} " ++
+      IO.println (s!"self-test arisca(mul2): rc={st.rc} (expected 20) fused={doFuse} " ++
+        s!"ins={V0.P.code.size}->{V.P.code.size} compile_ms={fmtMs compNs} " ++
+        s!"fuse_ms={fmtMs fuseNs} initMem_ms={fmtMs st.initMemNs} " ++
         s!"runSafe_ms={fmtMs st.runSafeNs}")
     else
       IO.eprintln "FAIL [arisca mul2]: fit"; ok := false
 
-  -- 4. Bitblast (`486`-fn `bvFi_verified6` on `BCONST false` -> `rc = 20`).
+  -- 4. Bitblast (`486`-fn `bvFi_verified6` + optional `Verified6.fuse` on `BCONST false` -> `20`).
   match ← timedCompile (bvFiModOf (kbPlanLinkedMod kissatUnsatPkg)) with
   | .error e => IO.eprintln s!"FAIL [bv compile]: {e}"; return 1
-  | .ok (compNs, ⟨_, hc⟩) =>
-    let V := bvFi_verified6 hc
+  | .ok (rawCompNs, ⟨_, hc⟩) =>
+    let V0 := bvFi_verified6 hc
+    let (fuseNs, fuseOpt) ← timedFuseProg doFuse V0.P
+    let V := applyFuseOpt V0 fuseOpt
+    have hPreEq : V.Pre = V0.Pre := applyFuseOpt_pre V0 fuseOpt
+    let compNs := rawCompNs + fuseNs
     let bs1 := bvFiInput1 16 (toBA trivUnsatProgBytes)
     if hFit : bs1.size + ByteArray.empty.size + 4096 < USize.size then
-      let rcDirect := runFastInterpRc V bs1 ByteArray.empty 4096 trivial hFit
-      let (st, _) ← runSplitWith V bs1 ByteArray.empty 4096 trivial hFit (fun _ _ => ())
+      let rcDirect := runFastInterpRc V bs1 ByteArray.empty 4096 (hPreEq ▸ trivial) hFit
+      let (st, _) ← runSplitWith V bs1 ByteArray.empty 4096 (hPreEq ▸ trivial) hFit (fun _ _ => ())
       ok := ok && (← checkEq "bv(BCONST false) direct" rcDirect 20)
       ok := ok && (← checkEq "bv(BCONST false) split" st.rc 20)
-      IO.println (s!"self-test bv(BCONST false): rc={st.rc} (expected 20) " ++
-        s!"compile_ms={fmtMs compNs} initMem_ms={fmtMs st.initMemNs} " ++
+      IO.println (s!"self-test bv(BCONST false): rc={st.rc} (expected 20) fused={doFuse} " ++
+        s!"ins={V0.P.code.size}->{V.P.code.size} compile_ms={fmtMs compNs} " ++
+        s!"fuse_ms={fmtMs fuseNs} initMem_ms={fmtMs st.initMemNs} " ++
         s!"runSafe_ms={fmtMs st.runSafeNs}")
     else
       IO.eprintln "FAIL [bv BCONST false]: fit"; ok := false
 
-  -- 5. Kissat (`422`-fn `kissatFiMod` on SAT + PHP(3,2) + PHP(4,3) -> `10` + verified model, `20`).
+  -- 5. Kissat (`422`-fn `kissatFiMod` + optional `Verified6.fuse` on SAT + PHP(3,2) + PHP(4,3)).
   match ← timedCompile kissatFiMod with
   | .error e => IO.eprintln s!"FAIL [kissat compile]: {e}"; return 1
-  | .ok (compNs, ⟨_, hc⟩) =>
-    let V := kissatFiDual_full_verified6 hc
+  | .ok (rawCompNs, ⟨_, hc⟩) =>
+    let V0 := kissatFiDual_full_verified6 hc
+    let (fuseNs, fuseOpt) ← timedFuseProg doFuse V0.P
+    let V := applyFuseOpt V0 fuseOpt
+    have hPreEq : V.Pre = V0.Pre := applyFuseOpt_pre V0 fuseOpt
+    let compNs := rawCompNs + fuseNs
     let workLen := 1 * 1024 * 1024
     let fuel : UInt64 := 100000000
     let satCnf := sat3DimacsStr.toUTF8
     let satBs1 := kissatFiInput1 fuel satCnf
     if hSat : satBs1.size + ByteArray.empty.size + workLen < USize.size then
-      let (st, modelOk) ← runSplitWith V satBs1 ByteArray.empty workLen trivial hSat
+      let (st, modelOk) ← runSplitWith V satBs1 ByteArray.empty workLen (hPreEq ▸ trivial) hSat
         fun rc mem' =>
           rc == 10 && kissatFiRecheckModelBA satCnf (extractKissatModelFromMem satBs1.size 0 mem')
       ok := ok && (← checkEq "kissat(sat3)" st.rc 10)
       if !modelOk then
         IO.eprintln "FAIL [kissat(sat3)]: model re-check returned false"; ok := false
       IO.println (s!"self-test kissat(sat3): rc={st.rc} model_ok={modelOk} (expected 10) " ++
-        s!"compile_ms={fmtMs compNs} initMem_ms={fmtMs st.initMemNs} " ++
+        s!"fused={doFuse} ins={V0.P.code.size}->{V.P.code.size} compile_ms={fmtMs compNs} " ++
+        s!"fuse_ms={fmtMs fuseNs} initMem_ms={fmtMs st.initMemNs} " ++
         s!"runSafe_ms={fmtMs st.runSafeNs}")
     else
       IO.eprintln "FAIL [kissat(sat3)]: fit"; ok := false
@@ -683,42 +767,54 @@ private def runSelfTest : IO UInt32 := do
       let cnf := cnfStr.toUTF8
       let bs1 := kissatFiInput1 fuel cnf
       if hFit : bs1.size + ByteArray.empty.size + workLen < USize.size then
-        let (st, _) ← runSplitWith V bs1 ByteArray.empty workLen trivial hFit (fun _ _ => ())
+        let (st, _) ← runSplitWith V bs1 ByteArray.empty workLen (hPreEq ▸ trivial) hFit
+          (fun _ _ => ())
         ok := ok && (← checkEq s!"kissat({lbl})" st.rc 20)
-        IO.println (s!"self-test kissat({lbl}): rc={st.rc} (expected 20) " ++
-          s!"compile_ms={fmtMs compNs} initMem_ms={fmtMs st.initMemNs} " ++
+        IO.println (s!"self-test kissat({lbl}): rc={st.rc} (expected 20) fused={doFuse} " ++
+          s!"ins={V0.P.code.size}->{V.P.code.size} compile_ms={fmtMs compNs} " ++
+          s!"fuse_ms={fmtMs fuseNs} initMem_ms={fmtMs st.initMemNs} " ++
           s!"runSafe_ms={fmtMs st.runSafeNs}")
       else
         IO.eprintln s!"FAIL [kissat({lbl})]: fit"; ok := false
 
   if ok then
-    IO.println "self-test: ALL PASSED"
+    IO.println s!"self-test (fused={doFuse}): ALL PASSED"
     return 0
   else
-    IO.eprintln "self-test: FAILED"
+    IO.eprintln s!"self-test (fused={doFuse}): FAILED"
     return 1
 
 private def usageText : String :=
-  "usage: fastinterp_bench <subcommand> [options]\n" ++
-  "  self-test\n" ++
-  "  collatz [--n <N>] [--fuel <F>] [--iters <K>]\n" ++
-  "  lrat    [--cnf <file> --lrat <file>] [--work-bytes <B>] [--iters <K>]\n" ++
-  "  arisca  [--aig <file> --art <file>] [--work-bytes <B>] [--iters <K>]\n" ++
-  "  bv      [--prog <file>] [--fuel <F>] [--work-bytes <B>] [--iters <K>]\n" ++
-  "  kissat  [--work-mib <M> | --work-bytes <B>] [--fuel <F>] [--iters <K>]\n" ++
+  "usage: fastinterp_bench [--no-fuse | --fuse] <subcommand> [options]\n" ++
+  "  self-test [--no-fuse]\n" ++
+  "  collatz [--no-fuse] [--n <N>] [--fuel <F>] [--iters <K>]\n" ++
+  "  lrat    [--no-fuse] [--cnf <file> --lrat <file>] [--work-bytes <B>] [--iters <K>]\n" ++
+  "  arisca  [--no-fuse] [--aig <file> --art <file>] [--work-bytes <B>] [--iters <K>]\n" ++
+  "  bv      [--no-fuse] [--prog <file>] [--fuel <F>] [--work-bytes <B>] [--iters <K>]\n" ++
+  "  kissat  [--no-fuse] [--work-mib <M> | --work-bytes <B>] [--fuel <F>] [--iters <K>]\n" ++
   "          [--check-model | --no-check-model] <cnf-file>..."
 
+private def extractFuseFlag : List String → Bool → List String → Bool × List String
+  | [], doFuse, acc => (doFuse, acc.reverse)
+  | "--no-fuse" :: rest, _, acc => extractFuseFlag rest false acc
+  | "--fuse" :: rest, _, acc => extractFuseFlag rest true acc
+  | a :: rest, doFuse, acc => extractFuseFlag rest doFuse (a :: acc)
+
 private def runMain (args : List String) : IO UInt32 := do
-  match args with
+  let (doFuse, restArgs) := extractFuseFlag args true []
+  match restArgs with
   | [] | ["-h"] | ["--help"] =>
     IO.println usageText
     return 0
-  | "self-test" :: [] => runSelfTest
-  | "collatz" :: rest => runCollatzCmd rest
-  | "lrat" :: rest => runLratCmd rest
-  | "arisca" :: rest => runAriscaCmd rest
-  | "bv" :: rest => runBvCmd rest
-  | "kissat" :: rest => runKissatCmd rest
+  | "self-test" :: [] => runSelfTest doFuse
+  | "self-test" :: bad :: _ =>
+    IO.eprintln s!"ERROR: self-test: unexpected argument '{bad}'"
+    return 2
+  | "collatz" :: rest => runCollatzCmd doFuse rest
+  | "lrat" :: rest => runLratCmd doFuse rest
+  | "arisca" :: rest => runAriscaCmd doFuse rest
+  | "bv" :: rest => runBvCmd doFuse rest
+  | "kissat" :: rest => runKissatCmd doFuse rest
   | cmd :: _ =>
     IO.eprintln s!"ERROR: unknown subcommand '{cmd}'"
     IO.eprintln usageText

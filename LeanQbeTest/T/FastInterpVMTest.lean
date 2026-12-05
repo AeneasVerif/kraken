@@ -258,6 +258,40 @@ private def dstepBs (P : Prog) (d : Descr) (s : StateBs) : StepBs :=
       .next ⟨saved.pc, AVM.writeSlice saved.frame saved.retBase.toNat res,
         saved.retCount, s.bs, rest⟩
   | .trap => .trap
+  | .ldx bytes scale dst b i disp mask =>
+    let addr := AVM.frameGet s.frame b + (AVM.frameGet s.frame i <<< scale) + disp
+    match memLoadBs s.bs bytes false addr mask with
+    | none => .trap
+    | some v => .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame dst v }
+  | .stx bytes scale v b i disp =>
+    let addr := AVM.frameGet s.frame b + (AVM.frameGet s.frame i <<< scale) + disp
+    match memStoreBs s.bs bytes addr (AVM.frameGet s.frame v) with
+    | none => .trap
+    | some bs' => .next { s with pc := s.pc + 1, bs := bs' }
+  | .ldd bytes dst b disp mask =>
+    match memLoadBs s.bs bytes false (AVM.frameGet s.frame b + disp) mask with
+    | none => .trap
+    | some v => .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame dst v }
+  | .std bytes v b disp =>
+    match memStoreBs s.bs bytes (AVM.frameGet s.frame b + disp) (AVM.frameGet s.frame v) with
+    | none => .trap
+    | some bs' => .next { s with pc := s.pc + 1, bs := bs' }
+  | .brc p a b tgt =>
+    let pc' := if p (AVM.frameGet s.frame a) (AVM.frameGet s.frame b) then tgt.toNat else s.pc + 1
+    .next { s with pc := pc' }
+  | .brcI p a imm tgt =>
+    let pc' := if p (AVM.frameGet s.frame a) imm then tgt.toNat else s.pc + 1
+    .next { s with pc := pc' }
+  | .brv p b i tgt =>
+    let addr := AVM.frameGet s.frame b + AVM.frameGet s.frame i
+    match memLoadBs s.bs 1 false addr 0xff with
+    | none => .trap
+    | some v => .next { s with pc := if p v then tgt.toNat else s.pc + 1 }
+  | .incbr i lim tgt =>
+    let vi := AVM.frameGet s.frame i + 1
+    let f' := AVM.frameSet s.frame i vi
+    let pc' := if vi < AVM.frameGet f' lim then tgt.toNat else s.pc + 1
+    .next { s with pc := pc', frame := f' }
 
 private def runBs (P : Prog) : Nat → StateBs → Bool
   | 0, _ => false
@@ -334,6 +368,24 @@ private theorem dstepBs_next {P : Prog} {d : Descr} {s s' : StateBs}
     · cases h
     · cases h; rfl
   · cases h
+  · split at h
+    · cases h
+    · next v hv => cases h; simp [memLoadBs_eq hv]
+  · split at h
+    · cases h
+    · next bs' hbs' => cases h; simp [memStoreBs_eq hbs']
+  · split at h
+    · cases h
+    · next v hv => cases h; simp [memLoadBs_eq hv]
+  · split at h
+    · cases h
+    · next bs' hbs' => cases h; simp [memStoreBs_eq hbs']
+  · cases h; rfl
+  · cases h; rfl
+  · split at h
+    · cases h
+    · next v hv => cases h; simp [memLoadBs_eq hv]
+  · cases h; rfl
 
 private theorem dstepBs_done {P : Prog} {d : Descr} {s : StateBs}
     {rs : List UInt64} {bs : List UInt8} (h : dstepBs P d s = .done rs bs) :
@@ -348,6 +400,11 @@ private theorem dstepBs_done {P : Prog} {d : Descr} {s : StateBs}
   · cases hstk : s.stk <;> simp only [hstk] at h
     · rcases h with ⟨rfl, rfl⟩; simp
     · cases h
+  · split at h <;> cases h
+  · split at h <;> cases h
+  · split at h <;> cases h
+  · split at h <;> cases h
+  · split at h <;> cases h
 
 private theorem runBs_sound (P : Prog) : ∀ (n : Nat) (s : StateBs),
     runBs P n s = true →

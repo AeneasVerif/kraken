@@ -225,9 +225,21 @@ def evalCtz (n : UInt8) (a : UInt64) : UInt64 :=
   let nw := n.toUInt64
   if c > nw then nw else c
 
+/-- Signed 8-bit `> 0` predicate via `UInt64` bitmask (`1 ≤ (x &&& 0xff) ≤ 127`). -/
+@[inline] def isSgt8 (x : UInt64) : Bool :=
+  (x &&& 0xff) - 1 < 0x7f
+
+/-- Signed 8-bit `≥ 0` predicate via `UInt64` bitmask (`(x &&& 0x80) == 0`). -/
+@[inline] def isSge8 (x : UInt64) : Bool :=
+  (x &&& 0x80) == 0
+
+/-- Signed 8-bit `< 0` predicate via `UInt64` bitmask (`(x &&& 0x80) != 0`). -/
+@[inline] def isSlt8 (x : UInt64) : Bool :=
+  (x &&& 0x80) != 0
+
 /-! ## Proof-Level Semantic Descriptor (`Descr`) -/
 
-/-- Proof-level instruction shapes factoring `Instr` into ~14 semantic forms. -/
+/-- Proof-level instruction shapes factoring `Instr` into semantic forms. -/
 inductive Descr where
   | const (d : Slot) (v : UInt64)
   | un (f : UInt64 → UInt64) (d a : Slot)
@@ -243,6 +255,14 @@ inductive Descr where
   | call (fn : UInt32) (argBase retBase : Slot)
   | ret (resBase : Slot)
   | trap
+  | ldx (bytes : Nat) (scale : UInt64) (d b i : Slot) (disp mask : UInt64)
+  | stx (bytes : Nat) (scale : UInt64) (v b i : Slot) (disp : UInt64)
+  | ldd (bytes : Nat) (d b : Slot) (disp mask : UInt64)
+  | std (bytes : Nat) (v b : Slot) (disp : UInt64)
+  | brc (p : UInt64 → UInt64 → Bool) (a b : Slot) (tgt : UInt32)
+  | brcI (p : UInt64 → UInt64 → Bool) (a : Slot) (imm : UInt64) (tgt : UInt32)
+  | brv (p : UInt64 → Bool) (b i : Slot) (tgt : UInt32)
+  | incbr (i lim : Slot) (tgt : UInt32)
 
 /-- Map every `Instr` constructor to its proof-level `Descr`. -/
 def Instr.sem : Instr → Descr
@@ -306,6 +326,25 @@ def Instr.sem : Instr → Descr
   | .call fn argBase retBase => .call fn argBase retBase
   | .ret resBase => .ret resBase
   | .trap => .trap
+  | .ld4x d b i disp m => .ldx 4 2 d b i disp m
+  | .st4x v b i disp => .stx 4 2 v b i disp
+  | .ld1x d b i disp m => .ldx 1 0 d b i disp m
+  | .st1x v b i disp => .stx 1 0 v b i disp
+  | .ld8d d b disp m => .ldd 8 d b disp m
+  | .st8d v b disp => .std 8 v b disp
+  | .jeq a b tgt => .brc (· == ·) a b tgt
+  | .jne a b tgt => .brc (· != ·) a b tgt
+  | .jult a b tgt => .brc (· < ·) a b tgt
+  | .juge a b tgt => .brc (· ≥ ·) a b tgt
+  | .jeqI a imm tgt => .brcI (· == ·) a imm tgt
+  | .jneI a imm tgt => .brcI (· != ·) a imm tgt
+  | .jtst a imm tgt => .brcI (fun x m => (x &&& m) != 0) a imm tgt
+  | .jntst a imm tgt => .brcI (fun x m => (x &&& m) == 0) a imm tgt
+  | .jvgt b i tgt => .brv isSgt8 b i tgt
+  | .jvge b i tgt => .brv isSge8 b i tgt
+  | .jsgt8 a tgt => .brcI (fun x _ => isSgt8 x) a 0 tgt
+  | .jslt8 a tgt => .brcI (fun x _ => isSlt8 x) a 0 tgt
+  | .incjlt i lim tgt => .incbr i lim tgt
 
 /-! ## IR Value Encoding / Decoding -/
 
@@ -490,6 +529,45 @@ def dstep (P : Prog) (d : Descr) (s : State) : StepResult :=
         stk := rest
       }
   | .trap => .trap
+  | .ldx bytes scale dst b i disp mask =>
+    let addr := frameGet s.frame b + (frameGet s.frame i <<< scale) + disp
+    match memLoad s.mem bytes false addr mask with
+    | none => .trap
+    | some v => .next { s with pc := s.pc + 1, frame := frameSet s.frame dst v }
+  | .stx bytes scale v b i disp =>
+    let vv := frameGet s.frame v
+    let addr := frameGet s.frame b + (frameGet s.frame i <<< scale) + disp
+    match memStore s.mem bytes addr vv with
+    | none => .trap
+    | some m' => .next { s with pc := s.pc + 1, mem := m' }
+  | .ldd bytes dst b disp mask =>
+    let addr := frameGet s.frame b + disp
+    match memLoad s.mem bytes false addr mask with
+    | none => .trap
+    | some v => .next { s with pc := s.pc + 1, frame := frameSet s.frame dst v }
+  | .std bytes v b disp =>
+    let vv := frameGet s.frame v
+    let addr := frameGet s.frame b + disp
+    match memStore s.mem bytes addr vv with
+    | none => .trap
+    | some m' => .next { s with pc := s.pc + 1, mem := m' }
+  | .brc p a b tgt =>
+    let av := frameGet s.frame a
+    let bv := frameGet s.frame b
+    .next { s with pc := if p av bv then tgt.toNat else s.pc + 1 }
+  | .brcI p a imm tgt =>
+    let av := frameGet s.frame a
+    .next { s with pc := if p av imm then tgt.toNat else s.pc + 1 }
+  | .brv p b i tgt =>
+    let addr := frameGet s.frame b + frameGet s.frame i
+    match memLoad s.mem 1 false addr 0xff with
+    | none => .trap
+    | some v => .next { s with pc := if p v then tgt.toNat else s.pc + 1 }
+  | .incbr i lim tgt =>
+    let vi := frameGet s.frame i + 1
+    let f' := frameSet s.frame i vi
+    let vlim := frameGet f' lim
+    .next { s with pc := if vi < vlim then tgt.toNat else s.pc + 1, frame := f' }
 
 /-- Single-step execution of `AVM` via `Instr.sem`. -/
 def step (P : Prog) (s : State) : StepResult :=

@@ -67,7 +67,11 @@ theorem instr_wf_of_meta {fns : Array FnInfo} {fnMeta : Array (Nat × Nat)}
   | .sdiv _ _ _ sh _ | .srem _ _ _ sh _ | .sdiv0 _ _ _ sh _ => sh.toNat < 64
   | .addc _ _ _ _ _ n _ => n.toNat ≤ 64
   | .smulw _ _ _ _ n sh _ => 1 ≤ n.toNat ∧ n.toNat ≤ 64 ∧ sh.toNat = 64 - n.toNat
-  | .jmp tgt | .jnz _ tgt => tgtInRange caller tgt = true
+  | .jmp tgt | .jnz _ tgt
+  | .jeq _ _ tgt | .jne _ _ tgt | .jult _ _ tgt | .juge _ _ tgt
+  | .jeqI _ _ tgt | .jneI _ _ tgt | .jtst _ _ tgt | .jntst _ _ tgt
+  | .jvgt _ _ tgt | .jvge _ _ tgt | .jsgt8 _ tgt | .jslt8 _ tgt
+  | .incjlt _ _ tgt => tgtInRange caller tgt = true
   | .call fnIdx _ _ => (fnMeta[fnIdx.toNat]?).isSome = true
   | _ => True
 
@@ -80,7 +84,8 @@ theorem instr_nonCall_wf_of_reqSlots (fnMeta : Array (Nat × Nat)) (caller : FnI
     simp only [instrWfMeta, Instr.wf, instrReqSlots, Bool.and_eq_true, decide_eq_true_eq]
       at hreq ⊢
   case jmp => exact hok
-  case jnz =>
+  case jnz | jeq | jne | jult | juge | jeqI | jneI | jtst | jntst
+     | jvgt | jvge | jsgt8 | jslt8 | incjlt =>
     dsimp only [instrSideOk] at hok
     exact ⟨by omega, hok⟩
   case call fnIdx _ _ =>

@@ -146,6 +146,44 @@ inductive Instr where
   | ret (resBase : Slot)
   /-- Trap (undefined behavior). -/
   | trap
+  /-- Scaled 4-byte little-endian load `[b + (i <<< 2) + disp] &&& m`. -/
+  | ld4x (d b i : Slot) (disp m : UInt64)
+  /-- Scaled 4-byte store `[b + (i <<< 2) + disp] := v`. -/
+  | st4x (v b i : Slot) (disp : UInt64)
+  /-- Indexed 1-byte little-endian load `[b + i + disp] &&& m`. -/
+  | ld1x (d b i : Slot) (disp m : UInt64)
+  /-- Indexed 1-byte store `[b + i + disp] := v`. -/
+  | st1x (v b i : Slot) (disp : UInt64)
+  /-- Displaced 8-byte little-endian load `[b + disp] &&& m`. -/
+  | ld8d (d b : Slot) (disp m : UInt64)
+  /-- Displaced 8-byte store `[b + disp] := v`. -/
+  | st8d (v b : Slot) (disp : UInt64)
+  /-- Conditional branch if `a == b`. -/
+  | jeq (a b : Slot) (tgt : UInt32)
+  /-- Conditional branch if `a != b`. -/
+  | jne (a b : Slot) (tgt : UInt32)
+  /-- Conditional branch if `a < b` (unsigned). -/
+  | jult (a b : Slot) (tgt : UInt32)
+  /-- Conditional branch if `a ≥ b` (unsigned). -/
+  | juge (a b : Slot) (tgt : UInt32)
+  /-- Conditional branch if `a == imm`. -/
+  | jeqI (a : Slot) (imm : UInt64) (tgt : UInt32)
+  /-- Conditional branch if `a != imm`. -/
+  | jneI (a : Slot) (imm : UInt64) (tgt : UInt32)
+  /-- Bit-test branch if `(a &&& imm) != 0`. -/
+  | jtst (a : Slot) (imm : UInt64) (tgt : UInt32)
+  /-- Bit-test branch if `(a &&& imm) == 0`. -/
+  | jntst (a : Slot) (imm : UInt64) (tgt : UInt32)
+  /-- Kissat `i8` values-array branch: `sext8(ld1[b + i]) > 0`. -/
+  | jvgt (b i : Slot) (tgt : UInt32)
+  /-- Kissat `i8` values-array branch: `sext8(ld1[b + i]) ≥ 0`. -/
+  | jvge (b i : Slot) (tgt : UInt32)
+  /-- Signed 8-bit positive branch: `sext8(a) > 0`. -/
+  | jsgt8 (a : Slot) (tgt : UInt32)
+  /-- Signed 8-bit negative branch: `sext8(a) < 0`. -/
+  | jslt8 (a : Slot) (tgt : UInt32)
+  /-- Loop increment-and-branch: `i := i + 1; if i < lim then goto tgt`. -/
+  | incjlt (i lim : Slot) (tgt : UInt32)
   deriving DecidableEq, Repr, Inhabited
 
 /-- Compiled function metadata (scalar fields only). -/
@@ -237,6 +275,16 @@ def Instr.wf (fns : Array FnInfo) (caller : FnInfo) (ins : Instr) : Bool :=
   | .ret resBase =>
     resBase.toNat + caller.retCount.toNat ≤ ns
   | .trap => true
+  | .ld4x d b i _ _ | .st4x d b i _ | .ld1x d b i _ _ | .st1x d b i _ =>
+    ok3 d b i
+  | .ld8d d b _ _ | .st8d d b _ =>
+    ok2 d b
+  | .jeq a b tgt | .jne a b tgt | .jult a b tgt | .juge a b tgt
+  | .jvgt a b tgt | .jvge a b tgt | .incjlt a b tgt =>
+    ok2 a b && tgtInRange caller tgt
+  | .jeqI a _ tgt | .jneI a _ tgt | .jtst a _ tgt | .jntst a _ tgt
+  | .jsgt8 a tgt | .jslt8 a tgt =>
+    ok1 a && tgtInRange caller tgt
 
 /-- Check that every instruction in `[start, start + count)` is well-formed for `caller`. -/
 def wfRange (code : Array Instr) (fns : Array FnInfo) (caller : FnInfo)

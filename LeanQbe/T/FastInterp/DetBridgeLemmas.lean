@@ -89,13 +89,12 @@ public theorem runFastInterpWith_eq_detOutcome {α : Type} (V : Verified6)
       MemRefines mem' out.2 := by
   obtain ⟨fuel, res, m', hrun⟩ := hTerm
   have hdet := detOutcome_eq_of_interpFn hrun
-  have hAVM := compile_sound V.hComp V.hfn hrun
+  have hAVM := V.hComp.compileSound V.hfn hrun
   rw [encTup_cast_eq_det V.hSig.1, encTup_canonArgs_det] at hAVM
   obtain ⟨steps, hrunAVM⟩ := hAVM
-  have hwf := compile_wf V.hComp
-  have hclosed := compile_closed V.hComp
-  rcases compile_fn_info V.hComp V.hfn with
-    ⟨idx', info', _, hpfns', _, hfind', _, _, _, _, _, _, _, _, _, harEq, _, _, _, _⟩
+  have hwf := V.hComp.wf
+  have hclosed := V.hComp.closed
+  obtain ⟨idx', info', hfind', hpfns', harEq⟩ := V.hComp.fnSpec V.hfn
   have hidxEq : V.entryIdx = idx' := Option.some.inj (V.hFind.symm.trans hfind')
   have hEntry' := V.hEntry
   rw [hidxEq] at hEntry'
