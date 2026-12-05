@@ -4,14 +4,16 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.FastInterp.CleanJmpCfgLemmas
 public import LeanQbe.T.FastInterp.FuseChunkLemmas
 
 /-!
 # Soundness of Superinstruction Fusion (`LeanQbe.T.FastInterp.FuseLemmas`)
 
 Completes multi-instruction chunk simulation (`tryMatch3_sim`, `tryMatch2_sim`, `tryMatch_sim`),
-proves single-fused-step simulation (`step_fused_sim`), and establishes the post-compile
-soundness theorem:
+proves single-fused-step simulation (`step_fused_sim`), proves `fuseCore_sound` /
+`fuseCore_fn_spec`, and composes them with `cleanProgJmps_sound` / `cleanProgJmps_fn_spec` for the
+post-compile soundness theorem:
 ```
 public theorem fuse_sound {P : Prog} {fn : String} {args : List UInt64} {m m' : Mem 64}
     {n : Nat} {rs : List UInt64} :
@@ -1067,13 +1069,13 @@ private theorem fuse_sound_aux {P : Prog} (ctx : FuseCtx P) {rs : List UInt64} {
     exact ⟨n' + 1, by simp [AVM.run, hs1', hn']⟩
 termination_by n
 
-/-- Post-compile bytecode fusion `fuse P` preserves total-correctness `AVM.run` semantics. -/
-public theorem fuse_sound {P : Prog} {fn : String} {args : List UInt64} {m m' : Mem 64}
+/-- Post-compile fusion core `fuseCore P` preserves total-correctness `AVM.run` semantics. -/
+public theorem fuseCore_sound {P : Prog} {fn : String} {args : List UInt64} {m m' : Mem 64}
     {n : Nat} {rs : List UInt64}
     (hwf : Prog.wf P = true)
     (hrun : AVM.run P n (AVM.init P fn args m) = .done rs m') :
-    ∃ n', AVM.run (fuse P) n' (AVM.init (fuse P) fn args m) = .done rs m' := by
-  unfold fuse
+    ∃ n', AVM.run (fuseCore P) n' (AVM.init (fuseCore P) fn args m) = .done rs m' := by
+  unfold fuseCore
   by_cases hguard : (!P.wf || !progClosed P || P.fns.size == 0) = true
   · simp only [hguard, ↓reduceIte]; exact ⟨n, hrun⟩
   · have hgf : (!P.wf || !progClosed P || P.fns.size == 0) = false := Bool.eq_false_iff.mpr hguard
@@ -1096,13 +1098,13 @@ public theorem fuse_sound {P : Prog} {fn : String} {args : List UInt64} {m m' : 
         have ⟨_, hrel0⟩ := stateRel_of_init_ok ctx fn args m hfind
         exact fuse_sound_aux ctx n _ _ hrel0 hrun
 
-/-- `fuse P` preserves function indices, signatures (`arity`, `retCount`), and frame slot
+/-- `fuseCore P` preserves function indices, signatures (`arity`, `retCount`), and frame slot
 counts (`numSlots`). -/
-public theorem fuse_fn_spec (P : Prog) (name : String) {idx : Nat} {fn : FnInfo}
+public theorem fuseCore_fn_spec (P : Prog) (name : String) {idx : Nat} {fn : FnInfo}
     (hfind : P.findFn name = some idx) (hfn : P.fns[idx]? = some fn) :
-    let fn' := (fuse P).fns[idx]?.getD default
-    (fuse P).findFn name = some idx ∧
-    (fuse P).fns[idx]? = some fn' ∧
+    let fn' := (fuseCore P).fns[idx]?.getD default
+    (fuseCore P).findFn name = some idx ∧
+    (fuseCore P).fns[idx]? = some fn' ∧
     fn'.arity = fn.arity ∧
     fn'.retCount = fn.retCount ∧
     fn'.numSlots = fn.numSlots := by
@@ -1113,7 +1115,7 @@ public theorem fuse_fn_spec (P : Prog) (name : String) {idx : Nat} {fn : FnInfo}
   have hfn_eq : P.fns[idx]'hlt = fn := by
     have := Array.getElem?_eq_getElem hlt
     rw [this] at hfn; exact Option.some.inj hfn
-  unfold fuse
+  unfold fuseCore
   by_cases hguard : (!P.wf || !progClosed P || P.fns.size == 0) = true
   · simp only [hguard, ↓reduceIte, hfn, Option.getD_some, hfind, and_self]
   · have hgf : (!P.wf || !progClosed P || P.fns.size == 0) = false := Bool.eq_false_iff.mpr hguard
@@ -1147,5 +1149,35 @@ public theorem fuse_fn_spec (P : Prog) (name : String) {idx : Nat} {fn : FnInfo}
       dsimp only
       rw [hget', Option.getD_some]
       exact ⟨hfind', rfl, har, hrc, hns⟩
+
+/-- Post-compile bytecode fusion `fuse P` preserves total-correctness `AVM.run` semantics. -/
+public theorem fuse_sound {P : Prog} {fn : String} {args : List UInt64} {m m' : Mem 64}
+    {n : Nat} {rs : List UInt64}
+    (hwf : Prog.wf P = true)
+    (hrun : AVM.run P n (AVM.init P fn args m) = .done rs m') :
+    ∃ n', AVM.run (fuse P) n' (AVM.init (fuse P) fn args m) = .done rs m' := by
+  unfold fuse
+  split
+  · exact ⟨n, hrun⟩
+  · obtain ⟨n1, hrun1⟩ := fuseCore_sound hwf hrun
+    exact cleanProgJmps_sound hrun1
+
+/-- `fuse P` preserves function indices, signatures (`arity`, `retCount`), and frame slot
+counts (`numSlots`). -/
+public theorem fuse_fn_spec (P : Prog) (name : String) {idx : Nat} {fn : FnInfo}
+    (hfind : P.findFn name = some idx) (hfn : P.fns[idx]? = some fn) :
+    let fn' := (fuse P).fns[idx]?.getD default
+    (fuse P).findFn name = some idx ∧
+    (fuse P).fns[idx]? = some fn' ∧
+    fn'.arity = fn.arity ∧
+    fn'.retCount = fn.retCount ∧
+    fn'.numSlots = fn.numSlots := by
+  unfold fuse
+  split
+  · simp only [hfind, hfn, Option.getD_some, and_self]
+  · obtain ⟨hfind1, hfn1, har1, hrc1, hns1⟩ := fuseCore_fn_spec P name hfind hfn
+    obtain ⟨hfind2, hfn2, har2, hrc2, hns2⟩ :=
+      cleanProgJmps_fn_spec (fuseCore P) name hfind1 hfn1
+    exact ⟨hfind2, hfn2, har2.trans har1, hrc2.trans hrc1, hns2.trans hns1⟩
 
 end LeanQbe.T.FastInterp

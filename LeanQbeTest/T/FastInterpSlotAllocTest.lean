@@ -40,8 +40,8 @@ Verifies `PR-FI8b1` (`LeanQbe.T.FastInterp.SlotAlloc`, `SlotAllocWfLemmas`, `Slo
 4. Real `422`-function `kissatFiOptDualMod`:
    - Opaque theorem instantiation `kissatOptDual_slotAlloc_fuse_sound` (zero kernel unfolding).
    - Live `#guard` verifying `422/422` functions pass `allocFn` + `checkFnSlotAlloc`, exact
-     `sumSlots` (`23276 -> 6256`), `maxSlots` (`222 -> 62`), `numSlots ≤ 16` (`69 -> 278`),
-     `.zext` (`4117 -> 0`), `.mov` (`13368 -> 2593`), `SA+FUSE` code size (`90428 -> 75516`),
+     `sumSlots` (`24313 -> 6258`), `maxSlots` (`279 -> 62`), `numSlots ≤ 16` (`68 -> 278`),
+     `.zext` (`4117 -> 0`), `.mov` (`13339 -> 2602`), `SA+FUSE` code size (`82101 -> 65366`),
      `divConstFlat` reduction (`.udiv = 8`, `.urem = 3`),
      preserved `ld`/`st` superinstructions + `20` unlocked `incjlt`s, and live verified
      `runFastInterpRc` on `php_4_3.cnf -> 20` and `r3sat_75_320_sat.cnf -> 10`.
@@ -512,13 +512,13 @@ private def noFallbackCheck (P Psa : Prog) : Bool := Id.run do
     let statsOk :=
       P.fns.size == 422 &&
       noFallbackCheck P Psa &&
-      sumSlots P == 23276 && sumSlots Psa == 6256 &&
-      maxSlots P == 222 && maxSlots Psa == 62 &&
-      countLe16 P == 69 && countLe16 Psa == 278 &&
+      sumSlots P == 24313 && sumSlots Psa == 6258 &&
+      maxSlots P == 279 && maxSlots Psa == 62 &&
+      countLe16 P == 68 && countLe16 Psa == 278 &&
       countZext P.code == 4117 && countZext Psa.code == 0 &&
-      countMov P.code == 13368 && countMov Psa.code == 2593 &&
-      P.code.size == 108768 && Psa.code.size == 93876 &&
-      Pf.code.size == 90428 && PsaF.code.size == 75516 &&
+      countMov P.code == 13339 && countMov Psa.code == 2602 &&
+      P.code.size == 108291 && Psa.code.size == 93437 &&
+      Pf.code.size == 82101 && PsaF.code.size == 65366 &&
       countUdiv PsaF.code == 8 && countUrem PsaF.code == 3 &&
       countLdSuper PsaF.code == countLdSuper Pf.code &&
       countStSuper PsaF.code == countStSuper Pf.code &&
@@ -600,6 +600,26 @@ private def noFallbackCheck (P Psa : Prog) : Bool := Id.run do
 #print axioms LeanQbe.T.FastInterp.VerifiedProg.slotAlloc
 #print axioms LeanQbe.T.FastInterp.Verified6.slotAllocWith
 #print axioms LeanQbe.T.FastInterp.Verified6.slotAlloc
-#print axioms kissatOptDual_slotAlloc_fuse_sound
 
 end LeanQbeTest.T.FastInterpSlotAllocTest
+
+namespace Ax
+open LeanQbe.T LeanQbe.T.FastInterp LeanQbe.T.Examples.FastInterp
+open LeanQbe.T.Examples.LratBytes LeanQbeTest.T.FastInterpSlotAllocTest
+
+private theorem kissatOptDual {prog : Prog}
+    (hc : FastInterp.compile kissatFiOptDualMod = .ok prog)
+    (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
+    let rc := runFastInterpRc (kissatFiOptDual_verified6 hc).slotAlloc.fuse bs1 bs2 n trivial hFit
+    (rc = 0 ∨ rc = 10 ∨ rc = 20) ∧
+    (rc = 20 → ∃ cnf, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Unsat) ∧
+    (rc = 10 → ∃ cnf α, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Sat α) :=
+  kissatOptDual_slotAlloc_fuse_sound hc bs1 bs2 n hFit
+
+/-- info:
+'_private.LeanQbeTest.T.FastInterpSlotAllocTest.0.Ax.kissatOptDual'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms kissatOptDual
+
+end Ax

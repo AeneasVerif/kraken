@@ -622,13 +622,478 @@ def emitAllFns (fnNames : Array String) (builds : Array FnBuild) (i newEntry : N
     { code := codeAcc, fns := fnsAcc, fnNames := fnNames }
   termination_by builds.size - i
 
-/-- Post-compile verified superinstruction fusion pass.
+/-- Core post-compile verified superinstruction fusion pass (prior to `cleanProgJmps`).
 Returns `P` unchanged when `P` is not well-formed/closed, validation fails, or no fusion fires. -/
-def fuse (P : Prog) : Prog :=
+def fuseCore (P : Prog) : Prog :=
   if !P.wf || !progClosed P || P.fns.size == 0 then P
   else
     match buildAllFns P 0 #[] 0 false with
     | none => P
     | some (builds, _) => emitAllFns P.fnNames builds 0 0 #[] #[]
+
+/-- Set the local/branch target PC of any jump or branch instruction `ins`. -/
+def jmpSetTgt (ins : Instr) (tgt : UInt32) : Instr :=
+  match ins with
+  | .jmp _ => .jmp tgt
+  | .jnz c _ => .jnz c tgt
+  | .jeq a b _ => .jeq a b tgt
+  | .jne a b _ => .jne a b tgt
+  | .jult a b _ => .jult a b tgt
+  | .juge a b _ => .juge a b tgt
+  | .jeqI a imm _ => .jeqI a imm tgt
+  | .jneI a imm _ => .jneI a imm tgt
+  | .jtst a imm _ => .jtst a imm tgt
+  | .jntst a imm _ => .jntst a imm tgt
+  | .jvgt b i _ => .jvgt b i tgt
+  | .jvge b i _ => .jvge b i tgt
+  | .jsgt8 a _ => .jsgt8 a tgt
+  | .jslt8 a _ => .jslt8 a tgt
+  | .incjlt i lim _ => .incjlt i lim tgt
+  | _ => ins
+
+/-- Return `true` iff `ins` is an unconditional `.jmp`. -/
+def isUncondJmp : Instr → Bool
+  | .jmp _ => true
+  | _ => false
+
+/-- Return `true` iff `ins` is any conditional branch instruction. -/
+def isCondBr : Instr → Bool
+  | .jnz .. | .jeq .. | .jne .. | .jult .. | .juge ..
+  | .jeqI .. | .jneI .. | .jtst .. | .jntst ..
+  | .jvgt .. | .jvge .. | .jsgt8 .. | .jslt8 .. | .incjlt .. => true
+  | _ => false
+
+/-- Invert a conditional branch predicate and retarget it to `newTgt`, when supported. -/
+def invertCond? (ins : Instr) (newTgt : UInt32) : Option Instr :=
+  match ins with
+  | .jnz c _ => some (.jeqI c 0 newTgt)
+  | .jeqI a imm _ => if imm == 0 then some (.jnz a newTgt) else some (.jneI a imm newTgt)
+  | .jneI a imm _ => some (.jeqI a imm newTgt)
+  | .jeq a b _ => some (.jne a b newTgt)
+  | .jne a b _ => some (.jeq a b newTgt)
+  | .jult a b _ => some (.juge a b newTgt)
+  | .juge a b _ => some (.jult a b newTgt)
+  | .jtst a imm _ => some (.jntst a imm newTgt)
+  | .jntst a imm _ => some (.jtst a imm newTgt)
+  | _ => none
+
+/-- If `ins` branches to an offset within `[entry, entry + len)`, return that local offset. -/
+def jmpTgtLocal? (entry len : Nat) (ins : Instr) : Option Nat :=
+  match instrTgt? ins with
+  | some tgt =>
+    let tn := tgt.toNat
+    if tn >= entry && tn - entry < len then some (tn - entry) else none
+  | none => none
+
+/-- Remap a local branch/jump target of `ins` via `oldToNew` anchored at `entry`. -/
+def remapLocal (oldToNew : Array Nat) (entry : Nat) (ins : Instr) : Instr :=
+  match jmpTgtLocal? entry oldToNew.size ins with
+  | some tOff => jmpSetTgt ins (UInt32.ofNat (entry + oldToNew.getD tOff tOff))
+  | none => ins
+
+/-- Follow up to `min slice.size 64` unconditional local `.jmp` hops starting from `start`. -/
+def chaseLocal (entry : Nat) (slice : Array Instr) (start : Nat) : Nat :=
+  let rec go (fuel cur : Nat) : Nat :=
+    match fuel with
+    | 0 => cur
+    | fuel' + 1 =>
+      match slice[cur]? with
+      | some (.jmp tgt) =>
+        let tn := tgt.toNat
+        if tn >= entry then
+          let nxt := tn - entry
+          if nxt < slice.size && nxt != cur && nxt != start then go fuel' nxt else cur
+        else cur
+      | _ => cur
+  go (min slice.size 64) start
+
+/-- Redirect every local jump/branch target in `slice` to the end of its `.jmp` chain. -/
+def threadLocalJmps (entry : Nat) (slice : Array Instr) : Array Instr :=
+  let n := slice.size
+  slice.map fun ins =>
+    match jmpTgtLocal? entry n ins with
+    | some tOff => jmpSetTgt ins (UInt32.ofNat (entry + chaseLocal entry slice tOff))
+    | none => ins
+
+/-- Mark which local instruction offsets have incoming edges (entry `0` or branch targets). -/
+def computeHasIn (entry : Nat) (slice : Array Instr) : Array Bool :=
+  let n := slice.size
+  let init := (Array.replicate n false).setIfInBounds 0 true
+  slice.foldl (fun acc ins =>
+    match jmpTgtLocal? entry n ins with
+    | some tOff => acc.setIfInBounds tOff true
+    | none => acc) init
+
+/-- Check that `m` is not the elided `.jmp` second half of an inverted conditional pair. -/
+def notInvSecond (invPair : Array Bool) (m : Nat) : Bool :=
+  m == 0 || !(invPair.getD (m - 1) false)
+
+/-- Decidable validator verifying that `(out, o2n, reach, invPair)` is a sound local CFG
+transformation of `0`-based `slice` preserving `wfRange`, `isTerm`, entry `0 ↦ 0`, calls,
+fallthroughs, dropped `.jmp (k+1)`, and inverted `cond (k+2); .jmp E` pairs. -/
+def checkCfgStep (fns : Array FnInfo) (fn : FnInfo) (slice out : Array Instr)
+    (o2n : Array Nat) (reach invPair : Array Bool) : Bool :=
+  let n := slice.size
+  0 < n && 0 < out.size && out.size ≤ n &&
+  o2n.size == n && reach.size == n && invPair.size == n &&
+  reach.getD 0 false && o2n.getD 0 1 == 0 &&
+  isTerm (out.getD (out.size - 1) .trap) &&
+  wfRange out fns { fn with entry := 0, codeLen := UInt32.ofNat out.size } 0 out.size &&
+  allBelow n fun k =>
+    if !(reach.getD k false && notInvSecond invPair k) then true
+    else
+      let j := o2n.getD k out.size
+      if !(j < out.size) then false
+      else
+        let ins := slice[k]!
+        if invPair.getD k false then
+          k + 2 < n && !(invPair.getD (k + 1) false) &&
+          j + 1 < out.size && reach.getD (k + 2) false &&
+          o2n.getD (k + 2) out.size == j + 1 &&
+          jmpTgtLocal? 0 n ins == some (k + 2) &&
+          match slice[k + 1]! with
+          | .jmp tgtE =>
+            let eOff := tgtE.toNat
+            eOff < n && eOff != k + 1 && reach.getD eOff false &&
+            notInvSecond invPair eOff &&
+            let eNew := o2n.getD eOff out.size
+            eNew < out.size &&
+            match invertCond? ins (UInt32.ofNat eNew) with
+            | some inv => out[j]! == inv
+            | none => false
+          | _ => false
+        else
+          let isDroppedJmp :=
+            match ins with
+            | .jmp tgt =>
+              k + 1 < n && tgt.toNat == k + 1 &&
+              reach.getD (k + 1) false && o2n.getD (k + 1) out.size == j
+            | _ => false
+          if isDroppedJmp then true
+          else
+            let tgtOk :=
+              match jmpTgtLocal? 0 n ins with
+              | some tOff =>
+                tOff < n && reach.getD tOff false &&
+                notInvSecond invPair tOff && o2n.getD tOff out.size < out.size
+              | none => true
+            let fallOk :=
+              if isTerm ins then true
+              else k + 1 < n && reach.getD (k + 1) false &&
+                j + 1 < out.size && o2n.getD (k + 1) out.size == j + 1
+            out[j]! == remapLocal o2n 0 ins && tgtOk && fallOk
+
+/-- Untrusted peephole pass over a `0`-based slice returning `(out, o2n, invPair)`. -/
+def peepholeJmpCleanup0Raw (slice : Array Instr) : Array Instr × Array Nat × Array Bool :=
+  let n := slice.size
+  let hasIn := computeHasIn 0 slice
+  let rec go (k : Nat) (kept : Array Instr) (o2n : Array Nat) (invP : Array Bool) :
+      Array Instr × Array Nat × Array Bool :=
+    if hk : k < slice.size then
+      let ins := slice[k]
+      match ins with
+      | .jmp tgt =>
+        if tgt.toNat == k + 1 && k + 1 < slice.size then
+          go (k + 1) kept (o2n.setIfInBounds k kept.size) invP
+        else
+          go (k + 1) (kept.push ins) (o2n.setIfInBounds k kept.size) invP
+      | _ =>
+        let fallback := fun () =>
+          go (k + 1) (kept.push ins) (o2n.setIfInBounds k kept.size) invP
+        if hk2 : k + 2 < slice.size then
+          match jmpTgtLocal? 0 slice.size ins with
+          | some tOff =>
+            if tOff == k + 2 && !(hasIn.getD (k + 1) true) then
+              match slice[k + 1] with
+              | .jmp tgtE =>
+                let eOff := tgtE.toNat
+                if eOff < slice.size && eOff != k + 1 then
+                  match invertCond? ins tgtE with
+                  | some inv =>
+                    let idx := kept.size
+                    let o2n' := (o2n.setIfInBounds k idx).setIfInBounds (k + 1) (idx + 1)
+                    let invP' := invP.setIfInBounds k true
+                    go (k + 2) (kept.push inv) o2n' invP'
+                  | none => fallback ()
+                else fallback ()
+              | _ => fallback ()
+            else fallback ()
+          | none => fallback ()
+        else fallback ()
+    else
+      (kept, o2n, invP)
+  termination_by slice.size - k
+  let (kept, o2n, invP) :=
+    go 0 (Array.mkEmpty n) (Array.replicate n 0) (Array.replicate n false)
+  (kept.map (remapLocal o2n 0), o2n, invP)
+
+/-- Verified-validator-guarded peephole jump cleanup on a `0`-based function slice. -/
+def peepholeJmpCleanupChecked (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr) :
+    Array Instr :=
+  let n := slice.size
+  if n ≤ 1 then slice
+  else
+    let (out, o2n, invP) := peepholeJmpCleanup0Raw slice
+    let reach := Array.replicate n true
+    if checkCfgStep fns fn slice out o2n reach invP then out else slice
+
+/-- BFS reachability across basic blocks starting from block `0` in a `0`-based slice. -/
+def bfsReachable0 (n numB : Nat) (slice : Array Instr)
+    (blockEnds blockOf : Array Nat) : Array Bool :=
+  let rec go (fuel head : Nat) (q : Array Nat) (reach : Array Bool) : Array Bool :=
+    match fuel with
+    | 0 => reach
+    | fuel' + 1 =>
+      if h : head < q.size then
+        let b := q[head]
+        let e := blockEnds.getD b n
+        let last := slice.getD (e - 1) .trap
+        let (q1, r1) :=
+          if !(isTerm last) && e < n then
+            let fb := blockOf.getD e 0
+            if !(reach.getD fb false) then (q.push fb, reach.setIfInBounds fb true)
+            else (q, reach)
+          else (q, reach)
+        let (q2, r2) :=
+          match jmpTgtLocal? 0 n last with
+          | some tOff =>
+            let tb := blockOf.getD tOff 0
+            if !(r1.getD tb false) then (q1.push tb, r1.setIfInBounds tb true)
+            else (q1, r1)
+          | none => (q1, r1)
+        go fuel' (head + 1) q2 r2
+      else reach
+  go numB 0 #[0] ((Array.replicate numB false).setIfInBounds 0 true)
+
+/-- Follow fallthrough-chain edges starting at block `start`. -/
+def walkFallChain (numB : Nat) (fallNext : Array (Option Nat)) (start : Nat) : Array Nat :=
+  let rec go (fuel cur : Nat) (acc : Array Nat) : Array Nat :=
+    let acc' := acc.push cur
+    match fuel with
+    | 0 => acc'
+    | fuel' + 1 =>
+      match fallNext.getD cur none with
+      | some nxt => if nxt != cur && nxt != start then go fuel' nxt acc' else acc'
+      | none => acc'
+  go numB start #[]
+
+/-- Find the next unplaced chain index starting from `start`. -/
+def findNextUnplaced (placed : Array Bool) (start : Nat) : Nat × Nat :=
+  let rec go (i : Nat) : Nat :=
+    if hi : i < placed.size then
+      if !(placed[i]) then i else go (i + 1)
+    else 0
+  termination_by placed.size - i
+  let res := go start
+  (res, res + 1)
+
+/-- Partition `0`-based `slice` into basic blocks `(blockStarts, blockEnds, blockOf)`. -/
+def computeBlocks0 (slice : Array Instr) : Array Nat × Array Nat × Array Nat :=
+  let n := slice.size
+  let isLeader := Id.run do
+    let mut ld := (Array.replicate n false).setIfInBounds 0 true
+    for k in [0:n] do
+      let ins := slice.getD k .trap
+      match jmpTgtLocal? 0 n ins with
+      | some tOff => ld := ld.setIfInBounds tOff true
+      | none => pure ()
+      if (isTerm ins || isCondBr ins) && k + 1 < n then
+        ld := ld.setIfInBounds (k + 1) true
+    return ld
+  Id.run do
+    let mut starts : Array Nat := #[]
+    let mut ends : Array Nat := #[]
+    let mut bOf : Array Nat := Array.replicate n 0
+    let mut curStart := 0
+    for k in [0:n] do
+      if k > 0 && isLeader.getD k false then
+        starts := starts.push curStart
+        ends := ends.push k
+        curStart := k
+      bOf := bOf.setIfInBounds k starts.size
+    starts := starts.push curStart
+    ends := ends.push n
+    return (starts, ends, bOf)
+
+/-- Order fallthrough chains greedily to maximize consecutive jumps and invertible pairs. -/
+def chooseChainOrder0 (slice : Array Instr) (blockStarts blockEnds blockOf : Array Nat)
+    (chains : Array (Array Nat)) (chainIdxOfHead : Array (Option Nat)) : Array Nat :=
+  let n := slice.size
+  let numC := chains.size
+  let hasIn := computeHasIn 0 slice
+  Id.run do
+    let mut placed := (Array.replicate numC false).setIfInBounds 0 true
+    let mut ord : Array Nat := #[0]
+    let mut curC := 0
+    let mut scanIdx := 1
+    for _ in [1:numC] do
+      let ch := chains.getD curC #[]
+      let lastB := ch.getD (ch.size - 1) 0
+      let s := blockStarts.getD lastB 0
+      let e := blockEnds.getD lastB n
+      let last := slice.getD (e - 1) .trap
+      let pref1? : Option Nat :=
+        if isUncondJmp last then
+          match jmpTgtLocal? 0 n last with
+          | some tOff =>
+            match chainIdxOfHead.getD (blockOf.getD tOff 0) none with
+            | some nextC => if !(placed.getD nextC false) then some nextC else none
+            | none => none
+          | none => none
+        else none
+      let pref? : Option Nat :=
+        match pref1? with
+        | some c => some c
+        | none =>
+          if ch.size >= 2 && s + 1 == e && s > 0 && isUncondJmp last then
+            let condIns := slice.getD (s - 1) .trap
+            if isCondBr condIns && !(hasIn.getD s true) &&
+                (invertCond? condIns 0).isSome then
+              match jmpTgtLocal? 0 n condIns, jmpTgtLocal? 0 n last with
+              | some tOff, some eOff =>
+                if eOff != s then
+                  match chainIdxOfHead.getD (blockOf.getD tOff 0) none with
+                  | some tC => if !(placed.getD tC false) then some tC else none
+                  | none => none
+                else none
+              | _, _ => none
+            else none
+          else none
+      let (nextC, scanNext) :=
+        match pref? with
+        | some c => (c, scanIdx)
+        | none => findNextUnplaced placed scanIdx
+      placed := placed.setIfInBounds nextC true
+      ord := ord.push nextC
+      curC := nextC
+      scanIdx := scanNext
+    return ord
+
+/-- Untrusted dead-block pruning and greedy fallthrough-chain layout on a `0`-based slice. -/
+def pruneAndChainLayout0Raw (slice : Array Instr) : Array Instr × Array Nat × Array Bool :=
+  let n := slice.size
+  let (blockStarts, blockEnds, blockOf) := computeBlocks0 slice
+  let numB := blockStarts.size
+  let reachable := bfsReachable0 n numB slice blockEnds blockOf
+  let (fallNext, hasFallPred) := Id.run do
+    let mut fn : Array (Option Nat) := Array.replicate numB none
+    let mut hfp : Array Bool := Array.replicate numB false
+    for b in [0:numB] do
+      if reachable.getD b false then
+        let e := blockEnds.getD b n
+        let last := slice.getD (e - 1) .trap
+        if !(isTerm last) && e < n then
+          let fb := blockOf.getD e 0
+          if reachable.getD fb false && fb != b then
+            fn := fn.setIfInBounds b (some fb)
+            hfp := hfp.setIfInBounds fb true
+    return (fn, hfp)
+  let (chains, chainIdxOfHead) := Id.run do
+    let mut chs : Array (Array Nat) := #[]
+    let mut headMap : Array (Option Nat) := Array.replicate numB none
+    for b in [0:numB] do
+      if reachable.getD b false && !(hasFallPred.getD b false) then
+        headMap := headMap.setIfInBounds b (some chs.size)
+        chs := chs.push (walkFallChain numB fallNext b)
+    return (chs, headMap)
+  if chains.size == 0 then
+    (slice, Array.ofFn (fun i : Fin n => i.1), Array.replicate n true)
+  else
+    let order := chooseChainOrder0 slice blockStarts blockEnds blockOf chains chainIdxOfHead
+    let (out0, o2n, rInst) := Id.run do
+      let mut acc : Array Instr := Array.mkEmpty n
+      let mut o2n : Array Nat := Array.replicate n 0
+      let mut rInst : Array Bool := Array.replicate n false
+      for cIdx in order do
+        let ch := chains.getD cIdx #[]
+        for b in ch do
+          let s := blockStarts.getD b 0
+          let e := blockEnds.getD b n
+          for k in [s:e] do
+            rInst := rInst.setIfInBounds k true
+            o2n := o2n.setIfInBounds k acc.size
+            acc := acc.push (slice.getD k .trap)
+      return (acc, o2n, rInst)
+    (out0.map (remapLocal o2n 0), o2n, rInst)
+
+/-- Verified-validator-guarded dead-block pruning and chain layout on a `0`-based slice. -/
+def pruneAndChainLayoutChecked (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr) :
+    Array Instr :=
+  let n := slice.size
+  if n ≤ 1 then slice
+  else
+    let (out, o2n, rInst) := pruneAndChainLayout0Raw slice
+    let invP := Array.replicate n false
+    if checkCfgStep fns fn slice out o2n rInst invP then out else slice
+
+/-- Single CFG jump-cleanup round on a `0`-based function slice. -/
+def cleanFnOnce0 (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr) : Array Instr :=
+  if slice.size ≤ 1 then slice
+  else
+    let s1 := threadLocalJmps 0 slice
+    let s2 := peepholeJmpCleanupChecked fns fn s1
+    let s3 := pruneAndChainLayoutChecked fns fn s2
+    let s4 := threadLocalJmps 0 s3
+    peepholeJmpCleanupChecked fns fn s4
+
+/-- Remap every local branch target of `slice` from `oldEntry` to `newEntry`. -/
+def remapFnSlice (slice : Array Instr) (oldEntry newEntry : Nat) : Array Instr :=
+  if oldEntry == newEntry then slice
+  else
+    slice.map fun ins =>
+      match jmpTgtLocal? oldEntry slice.size ins with
+      | some tOff => jmpSetTgt ins (UInt32.ofNat (newEntry + tOff))
+      | none => ins
+
+/-- Rebase `raw` to `0` and apply two CFG cleanup rounds (`cleanFnOnce0` twice). -/
+def cleanFnSlice0 (fns : Array FnInfo) (fn : FnInfo) (raw : Array Instr) : Array Instr :=
+  let s0 := remapFnSlice raw fn.entry.toNat 0
+  let s1 := cleanFnOnce0 fns fn s0
+  if s1.size ≤ 1 then s1 else cleanFnOnce0 fns fn s1
+
+/-- Sum of `codeLen` across all functions in `P`. -/
+def totalCodeLen (P : Prog) : Nat :=
+  P.fns.foldl (fun acc fn => acc + fn.codeLen.toNat) 0
+
+/-- Sequentially compute `cleanFnSlice0` for every function in `P`. -/
+def cleanSlicesSeq (P : Prog) : Array (Array Instr) :=
+  Array.ofFn fun i : Fin P.fns.size =>
+    let fn := P.fns[i.1]
+    cleanFnSlice0 P.fns fn (extractSlice P.code fn)
+
+/-- Pack `0`-based cleaned per-function slices sequentially into a `Prog`. -/
+def packSlicesZero (fnNames : Array String) (fns : Array FnInfo)
+    (slices : Array (Array Instr)) : Prog :=
+  let rec go (i newEntry : Nat) (codeAcc : Array Instr) (fnsAcc : Array FnInfo) : Prog :=
+    if hi : i < fns.size then
+      let fn := fns[i]
+      let sl := slices.getD i #[]
+      let remapped := remapFnSlice sl 0 newEntry
+      let fn' : FnInfo :=
+        { fn with
+          entry := UInt32.ofNat newEntry
+          codeLen := UInt32.ofNat remapped.size }
+      go (i + 1) (newEntry + remapped.size)
+        (remapped.foldl Array.push codeAcc) (fnsAcc.push fn')
+    else
+      { code := codeAcc, fns := fnsAcc, fnNames := fnNames }
+  termination_by fns.size - i
+  let tot := slices.foldl (fun acc s => acc + s.size) 0
+  go 0 0 (Array.mkEmpty tot) (Array.mkEmpty fns.size)
+
+/-- Post-compile CFG jump threading, peephole cleanup, dead-block pruning, and chain layout
+across every function in `P` (with `wf && closed` guards). -/
+def cleanProgJmps (P : Prog) : Prog :=
+  if !P.wf || !progClosed P || P.fns.size == 0 || 2 ^ 32 ≤ totalCodeLen P then P
+  else
+    let slices := cleanSlicesSeq P
+    let out := packSlicesZero P.fnNames P.fns slices
+    if out.wf && progClosed out then out else P
+
+/-- Post-compile verified superinstruction fusion pass (followed by `cleanProgJmps`).
+Returns `P` unchanged when `P` is not well-formed/closed. -/
+def fuse (P : Prog) : Prog :=
+  if !P.wf || !progClosed P || P.fns.size == 0 then P
+  else cleanProgJmps (fuseCore P)
 
 end LeanQbe.T.FastInterp

@@ -548,8 +548,8 @@ private theorem wfRange_of_fn {P' : Prog} {fns : Array FnInfo} {builds : Array F
       rw [hadd]
       exact ih (start + 1) (by omega)
 
-public theorem fuse_wf (P : Prog) (hwf : P.wf = true) : (fuse P).wf = true := by
-  unfold fuse
+public theorem fuseCore_wf (P : Prog) (hwf : P.wf = true) : (fuseCore P).wf = true := by
+  unfold fuseCore
   split
   · exact hwf
   · cases hb : buildAllFns P 0 #[] 0 false with
@@ -605,9 +605,9 @@ public theorem fuse_wf (P : Prog) (hwf : P.wf = true) : (fuse P).wf = true := by
       exact wfRange_of_fn hk_b htot_pref (by omega) hfns_sig hk_lt hscan he hcl ha hrc hns hcode
         0 builds[k].pre.size (Nat.zero_add _)
 
-public theorem fuse_closed (P : Prog) (hc : P.closed = true) :
-    (fuse P).closed = true := by
-  unfold fuse
+public theorem fuseCore_closed (P : Prog) (hc : P.closed = true) :
+    (fuseCore P).closed = true := by
+  unfold fuseCore
   split
   · exact hc
   · cases hb : buildAllFns P 0 #[] 0 false with
@@ -635,6 +635,42 @@ public theorem fuse_closed (P : Prog) (hc : P.closed = true) :
       simp only [← isTerm_eq_isTerminator, remapInstr_isTerm]
       have hsub_lt : builds[k].pre.size - 1 < builds[k].pre.size := Nat.sub_lt hpre_pos Nat.one_pos
       rwa [array_getD_lt _ .trap hsub_lt] at hlast_term
+
+/-- `cleanProgJmps` preserves `Prog.wf`. -/
+public theorem cleanProgJmps_wf (P : Prog) (hwf : P.wf = true) :
+    (cleanProgJmps P).wf = true := by
+  unfold cleanProgJmps
+  split
+  · exact hwf
+  · dsimp only
+    split
+    · next h => simp only [Bool.and_eq_true] at h; exact h.1
+    · exact hwf
+
+/-- `cleanProgJmps` preserves `Prog.closed`. -/
+public theorem cleanProgJmps_closed (P : Prog) (hc : P.closed = true) :
+    (cleanProgJmps P).closed = true := by
+  unfold cleanProgJmps
+  split
+  · exact hc
+  · dsimp only
+    split
+    · next h => simp only [Bool.and_eq_true] at h; rw [← progClosed_eq_closed]; exact h.2
+    · exact hc
+
+/-- `fuse` preserves `Prog.wf`. -/
+public theorem fuse_wf (P : Prog) (hwf : P.wf = true) : (fuse P).wf = true := by
+  unfold fuse
+  split
+  · exact hwf
+  · exact cleanProgJmps_wf (fuseCore P) (fuseCore_wf P hwf)
+
+/-- `fuse` preserves `Prog.closed`. -/
+public theorem fuse_closed (P : Prog) (hc : P.closed = true) : (fuse P).closed = true := by
+  unfold fuse
+  split
+  · exact hc
+  · exact cleanProgJmps_closed (fuseCore P) (fuseCore_closed P hc)
 
 /-! ## 4. Algebraic & Comparison Equivalence Helpers -/
 

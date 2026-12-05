@@ -61,6 +61,9 @@ public import LeanQbe.T.DivConstLemmas
 public import LeanQbe.T.Driver
 public import LeanQbe.T.FastInterp.Byte3Det
 public import LeanQbe.T.FastInterp.ByteArrayLE
+public import LeanQbe.T.FastInterp.CleanJmpCfgLemmas
+public import LeanQbe.T.FastInterp.CleanJmpLemmas
+public import LeanQbe.T.FastInterp.CleanJmpThreadLemmas
 public import LeanQbe.T.FastInterp.CodeLemmas
 public import LeanQbe.T.FastInterp.Compile
 public import LeanQbe.T.FastInterp.CompileSound
