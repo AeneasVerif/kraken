@@ -82,3 +82,10 @@ private def busy : MachineData :=
     Operation.interp (w := .W64) (.jcc .z "known") ⟨0, 2⟩ { s with status := { s.status with zf := true } } (fun st => .done ⟨st, 2⟩) (fun a st => .done ⟨st, a⟩)) with
   | .done st => st.pc == 16
   | _ => false
+
+/-! `toUInt32x4` and `ofUInt32x4` order the dwords from the lowest up. -/
+
+#guard (0x33333333_22222222_11111111_00000000#128).toUInt32x4 ==
+  (0x00000000#32, 0x11111111#32, 0x22222222#32, 0x33333333#32)
+#guard BitVec.ofUInt32x4 (0x00000000#32, 0x11111111#32, 0x22222222#32, 0x33333333#32) ==
+  0x33333333_22222222_11111111_00000000#128
