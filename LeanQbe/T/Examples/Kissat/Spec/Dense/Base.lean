@@ -616,4 +616,42 @@ theorem Level0WitnessInv.toCore {F0 : CNF Nat} {F_cur : List (List Nat)}
       reason_lit_mem := fun idx hidx hne => absurd (hw.level0_rsn_none idx hidx) hne
       srch_ok := hw.srch_ok }
 
+/-- Lift `Level0WitnessInv` to `CoreWitnessInv` (no `frame_trail[0]` side condition: the
+`CoreWitnessInv.frame_trail_{lt,mono}` fields are guarded at level `0`). -/
+theorem Level0WitnessInv.toCore0 {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hw : Level0WitnessInv F0 F_cur h vs) :
+    CoreWitnessInv F0 F_cur h vs := by
+  have hcl0 : h.cur_level.toNat = 0 := by rw [hw.cur_level_zero]; rfl
+  refine
+    { ext_sound := hw.ext_sound
+      inconsistent_sound := hw.inconsistent_sound
+      arena := hw.arena
+      watches := hw.watches
+      cur_level_le := by omega
+      trail_lits_lt := hw.trail_lits_lt
+      trail_vars_nodup := hw.trail_vars_nodup
+      vals_domain := hw.vals_domain
+      vals_neg_iff := hw.vals_neg_iff
+      trail_vals_true := hw.trail_vals_true
+      vals_pos_on_trail := fun l hl h1 hpos => by
+        have := hw.vals_lvl_zero l hl h1; omega
+      vals_lvl_le := fun l hl h1 => by rw [hw.vals_lvl_zero l hl h1]; omega
+      dec_earliest := fun _ j _ hj _ hpos => by
+        have := hw.lvl_zero j hj; omega
+      levels_inhabited := fun L h1 hle => by omega
+      vals_level0_sound := fun l hl h1 _ => hw.vals_level0_sound l hl h1
+      trail_pos_inv := hw.trail_pos_inv
+      vals_level0_rsn_none := fun l hl h1 _ => hw.vals_level0_rsn_none l hl h1
+      frame_trail_lt := fun L hL => by
+        have hLz : L = 0 := by omega
+        subst hLz; simp
+      frame_trail_mono := fun L1 L2 h12 hL2 => by
+        have h1 : L1 = 0 := by omega
+        have h2 : L2 = 0 := by omega
+        subst h1 h2; exact Nat.le_refl _
+      frame_trail_before_lt := fun L h1 hL => by omega
+      reason_inv := fun idx hidx hne => absurd (hw.level0_rsn_none idx hidx) hne
+      reason_lit_mem := fun idx hidx hne => absurd (hw.level0_rsn_none idx hidx) hne
+      srch_ok := hw.srch_ok }
+
 end LeanQbe.T.Examples.Kissat.Spec.Dense
