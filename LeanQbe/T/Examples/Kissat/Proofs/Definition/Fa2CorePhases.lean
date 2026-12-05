@@ -128,7 +128,7 @@ public theorem bv32_off_toNat (k : Nat) {mv x : BitVec 32}
   let o_flags : BitVec 32 := 4224 + 6 * mv
   let o_cl_off : BitVec 32 := 4224 + 29 * mv
   let o_cl_meta : BitVec 32 := 4224 + 33 * mv
-  let o_arena : BitVec 32 := 4224 + 45 * mv
+  let o_arena : BitVec 32 := 4224 + 47 * mv
   Expr.group (sig := [[i32]]) (fun Js_4 =>
     Blocks.cons (fun p_44 =>
       Expr.let_ { sig := [i32, i32], code := OpCode.cmp CmpOp.ugt i32 Ty.bool (by decide),
@@ -252,7 +252,7 @@ public theorem bv32_off_toNat (k : Nat) {mv x : BitVec 32}
 @[expose] public def coreTraceMarkExpr (pScr : BitVec 64)
     (mv nv v roff rsz : BitVec 32) (Jc : Cont []) : Expr Val Cont [] :=
   let o_flags : BitVec 32 := 4224 + 6 * mv
-  let o_arena : BitVec 32 := 4224 + 45 * mv
+  let o_arena : BitVec 32 := 4224 + 47 * mv
   Expr.group (sig := [[i32]]) (fun Js_5 =>
     Blocks.cons (fun p_76 =>
       Expr.let_ { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool (by decide),
@@ -293,7 +293,7 @@ private theorem core_trace_mark_wp {Γ : Env} {Q : Post []} {X : XPost}
     (hmv_n : (scr0[fkhMaxV]?.getD 0#32).toNat = mv.toNat)
     (hmv_lo : 256 ≤ mv.toNat) (hmv_hi : mv.toNat ≤ 8192)
     (hnv_le : nv.toNat ≤ mv.toNat)
-    (hfit : 4224 + 45 * mv.toNat + acap.toNat ≤ scr0.length)
+    (hfit : 4224 + 47 * mv.toNat + acap.toNat ≤ scr0.length)
     (hlt_cap : scr0.length < 2 ^ 30)
     (hrsz_le : rsz.toNat ≤ 65535) (hbnd : roff.toNat + rsz.toNat ≤ acap.toNat)
     (hikb : FidCoreInv scr0 mv.toNat nc.toNat scrb)
@@ -322,8 +322,8 @@ private theorem core_trace_mark_wp {Γ : Env} {Q : Post []} {X : XPost}
       · ftactic =>
         have hk_lt : k.toNat < rsz.toNat := hc
         have hk1 : (k + 1#32).toNat = k.toNat + 1 := fa2_bv32_add1_toNat (by omega)
-        have har_off : (4224#32 + 45#32 * mv + roff + k).toNat =
-            4224 + 45 * mv.toNat + roff.toNat + k.toNat := by
+        have har_off : (4224#32 + 47#32 * mv + roff + k).toNat =
+            4224 + 47 * mv.toNat + roff.toNat + k.toNat := by
           simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.reduceToNat]; omega
         refine wp_join0 (fun ms => ∃ scrs, CoreMem scrs ms) ?_ ?_
         · rintro _ ms ⟨scrs, hiks, hms⟩
@@ -337,10 +337,10 @@ private theorem core_trace_mark_wp {Γ : Env} {Q : Post []} {X : XPost}
           sym =>
             fsteps_nogrp
             · ftactic =>
-              let lv := scrk[(4224#32 + 45#32 * mv + roff + k).toNat]'(by omega) >>> 1#32
+              let lv := scrk[(4224#32 + 47#32 * mv + roff + k).toNat]'(by omega) >>> 1#32
               have hlv_lt : lv.toNat < nv.toNat := by
-                have h1 : (4224 + 45 % 2 ^ 32 * mv.toNat + roff.toNat + k.toNat) % 2 ^ 32 =
-                    (4224#32 + 45#32 * mv + roff + k).toNat := by omega
+                have h1 : (4224 + 47 % 2 ^ 32 * mv.toNat + roff.toNat + k.toNat) % 2 ^ 32 =
+                    (4224#32 + 47#32 * mv + roff + k).toNat := by omega
                 grind
               have hidx_f := bv32_off_toNat 6 (mv := mv) (x := lv) (by omega)
               have hstep_f := core_step_flags hmv_n hikk (by omega) hidx_f
@@ -360,7 +360,7 @@ public theorem core_phase2_trace_wp {Γ : Env} {Q : Post []} {X : XPost}
     (hac_n : (scr0[fkhAcap]?.getD 0#32).toNat = acap.toNat)
     (hmv_lo : 256 ≤ mv.toNat) (hmv_hi : mv.toNat ≤ 8192)
     (hnc_le : nc.toNat ≤ 4 * mv.toNat) (hnv_le : nv.toNat ≤ mv.toNat)
-    (hfit : 4224 + 45 * mv.toNat + acap.toNat ≤ scr0.length)
+    (hfit : 4224 + 47 * mv.toNat + acap.toNat ≤ scr0.length)
     (hlt_cap : scr0.length < 2 ^ 30)
     (hti0 : ti0.toNat ≤ mv.toNat) (hikm : FidCoreInv scr0 mv.toNat nc.toNat scrm)
     (hmm : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scrm ⋆ R) mm)
@@ -502,7 +502,7 @@ public theorem core_phase2_trace_wp {Γ : Env} {Q : Post []} {X : XPost}
   let o_rsn : BitVec 32 := 4224 + mv
   let o_cl_meta : BitVec 32 := 4224 + 33 * mv
   let o_cl_aux : BitVec 32 := 4224 + 37 * mv
-  let o_arena : BitVec 32 := 4224 + 45 * mv
+  let o_arena : BitVec 32 := 4224 + 47 * mv
   Expr.group (sig := [[.bool]]) (fun _ =>
     Blocks.cons (fun p_36 =>
       Expr.group (sig := [[.bool]]) (fun _ =>
@@ -634,7 +634,7 @@ public theorem core_phase3_clause_wp {Γ : Env} {Q : Post []} {X : XPost}
     (hmv_n : (scr0[fkhMaxV]?.getD 0#32).toNat = mv.toNat)
     (hmv_lo : 256 ≤ mv.toNat) (hmv_hi : mv.toNat ≤ 8192)
     (hnc_le : nc.toNat ≤ 4 * mv.toNat) (hnv_le : nv.toNat ≤ mv.toNat)
-    (hfit : 4224 + 45 * mv.toNat + acap.toNat ≤ scr0.length)
+    (hfit : 4224 + 47 * mv.toNat + acap.toNat ≤ scr0.length)
     (hlt_cap : scr0.length < 2 ^ 30)
     (hcid'_lt : cid'.toNat < nc.toNat)
     (hsz_le : sz.toNat ≤ 65535)
@@ -711,23 +711,23 @@ public theorem core_phase3_clause_wp {Γ : Env} {Q : Post []} {X : XPost}
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
-                            have har_off : (4224#32 + 45#32 * mv + off + j).toNat =
-                                4224 + 45 * mv.toNat + off.toNat + j.toNat := by
+                            have har_off : (4224#32 + 47#32 * mv + off + j).toNat =
+                                4224 + 47 * mv.toNat + off.toNat + j.toNat := by
                               simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.reduceToNat]
                               omega
-                            let lv := scrj[(4224#32 + 45#32 * mv + off + j).toNat]'(by omega) >>>
+                            let lv := scrj[(4224#32 + 47#32 * mv + off + j).toNat]'(by omega) >>>
                               1#32
                             have hlv_lt : lv.toNat < nv.toNat := by
-                              have h1 : (4224 + 45 % 2 ^ 32 * mv.toNat + off.toNat + j.toNat) %
-                                  2 ^ 32 = (4224#32 + 45#32 * mv + off + j).toNat := by omega
+                              have h1 : (4224 + 47 % 2 ^ 32 * mv.toNat + off.toNat + j.toNat) %
+                                  2 ^ 32 = (4224#32 + 47#32 * mv + off + j).toNat := by omega
                               grind
                             have hrs_off : (4224#32 + mv + lv).toNat =
                                 4224 + mv.toNat + lv.toNat := by
                               simp only [BitVec.toNat_add, BitVec.reduceToNat]; omega
                             let r0 := scrj[(4224#32 + mv + lv).toNat]'(by omega)
                             have hr0_lt : r0.toNat < nc.toNat := by
-                              have h1 : (4224 + 45 % 2 ^ 32 * mv.toNat + off.toNat + j.toNat) %
-                                  2 ^ 32 = (4224#32 + 45#32 * mv + off + j).toNat := by omega
+                              have h1 : (4224 + 47 % 2 ^ 32 * mv.toNat + off.toNat + j.toNat) %
+                                  2 ^ 32 = (4224#32 + 47#32 * mv + off + j).toNat := by omega
                               have h2 : (4224 + mv.toNat + lv.toNat) % 2 ^ 32 =
                                   (4224#32 + mv + lv).toNat := by omega
                               grind
@@ -801,15 +801,15 @@ public theorem core_phase3_clause_wp {Γ : Env} {Q : Post []} {X : XPost}
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
-                          have hj_off : (4224#32 + 45#32 * mv + off + sz + j).toNat =
-                              4224 + 45 * mv.toNat + off.toNat + sz.toNat + j.toNat := by
+                          have hj_off : (4224#32 + 47#32 * mv + off + sz + j).toNat =
+                              4224 + 47 * mv.toNat + off.toNat + sz.toNat + j.toNat := by
                             simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.reduceToNat]
                             omega
-                          let ant := scrj[(4224#32 + 45#32 * mv + off + sz + j).toNat]'(by omega)
+                          let ant := scrj[(4224#32 + 47#32 * mv + off + sz + j).toNat]'(by omega)
                           have hant_lt : ant.toNat < nc.toNat := by
-                            have h1 : (4224 + 45 % 2 ^ 32 * mv.toNat + off.toNat + sz.toNat +
+                            have h1 : (4224 + 47 % 2 ^ 32 * mv.toNat + off.toNat + sz.toNat +
                                 j.toNat) % 2 ^ 32 =
-                                (4224#32 + 45#32 * mv + off + sz + j).toNat := by omega
+                                (4224#32 + 47#32 * mv + off + sz + j).toNat := by omega
                             grind
                           have hidx := bv32_off_toNat 33 (mv := mv) (x := ant) (by omega)
                           have hstep := core_step_meta_or hmv_n hnc_le hikj hant_lt hidx

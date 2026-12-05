@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Kitten
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_assign
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_ticks
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_watch_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Base
@@ -15,7 +14,6 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1FlipHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
-import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Trail
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Views
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Watch
 import LeanQbe.T.Logic.C0HeadStep
@@ -60,13 +58,16 @@ private def kittenAddRest (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState) 
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oAna)) ks.ana ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oKl)) ks.kl ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oAssump)) ks.assump ⋆
+  array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) ks.whead ⋆
-  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink)) (kittenInterleave ks.wnext ks.wblit)
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
+    (kittenInterleave ks.wnext ks.wblit) ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks.wtail
 
 private def K2AddMem (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (Rfr : Mem 64 → Prop) : Mem 64 → Prop :=
   array (t := i32) kPtr (kittenHdrWords ks) ⋆
-  (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
+  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
   (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
   (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
   (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
@@ -84,21 +85,11 @@ private theorem k2_sep_rot8 {a b c d e f g h : Mem 64 → Prop} {m : Mem 64}
     (g ⋆ (e ⋆ (a ⋆ (b ⋆ (c ⋆ (d ⋆ (f ⋆ h))))))) m :=
   sep_cast hm (by ac_rfl)
 
-private theorem k2_sep_rot7_g {a b c d e f g h : Mem 64 → Prop} {m : Mem 64}
-    (hm : (a ⋆ (b ⋆ (c ⋆ (d ⋆ (e ⋆ (f ⋆ (g ⋆ h))))))) m) :
-    (g ⋆ (a ⋆ (b ⋆ (c ⋆ (d ⋆ (e ⋆ (f ⋆ h))))))) m :=
-  sep_cast hm (by ac_rfl)
-
-private theorem k2_sep_unrot7_g {a b c d e f g h : Mem 64 → Prop} {m : Mem 64}
-    (hm : (g ⋆ (a ⋆ (b ⋆ (c ⋆ (d ⋆ (e ⋆ (f ⋆ h))))))) m) :
-    (a ⋆ (b ⋆ (c ⋆ (d ⋆ (e ⋆ (f ⋆ (g ⋆ h))))))) m :=
-  sep_cast hm (by ac_rfl)
-
 private theorem k2_add_unfold_mem {E : KittenSub} {kPtr lits_ptr : BitVec 64}
     {ks : KittenState} {xs : List (BitVec 32)} {Rother : Mem 64 → Prop} {m : Mem 64}
     (hm : (kittenMem E kPtr ks ⋆ (array (t := i32) lits_ptr xs ⋆ Rother)) m) :
     (array (t := i32) kPtr (kittenHdrWords ks) ⋆
-      (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
+      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
@@ -124,11 +115,35 @@ private theorem k2_hdr_set_alen_nc_add (ks : KittenState) (al' nc' : BitVec 32)
     (h2 : pk2 = pk1.set (4 / 4) nc') :
     pk2 = kittenHdrWords { ks with alen := al', nc := nc' } := by subst h2 h1; rfl
 
+private theorem k2_hdr_set_nunits (ks : KittenState) (nu' : BitVec 32)
+    (hlen : ks.hdrTail.length = 7) {pk : List (BitVec 32)}
+    (h1 : pk = (kittenHdrWords ks).set (116 / 4) nu') :
+    pk = kittenHdrWords { ks with hdrTail := ks.hdrTail.set 4 nu' } := by
+  subst h1
+  rcases ks with ⟨nv, nc, lvl, prop, te, un, inc, qf, ql, qs, qst, tk, tl, al, ac, na, nkl,
+    nana, st, ph, op, mv, mo, mc, neq, ht, la, rs, qp, qn, qsa, tr, fl, an, kl, as, vl, wh,
+    wn, wb, co, cs, wt, un_, ar⟩
+  rcases ht with _ | ⟨t0, _ | ⟨t1, _ | ⟨t2, _ | ⟨t3, _ | ⟨t4, _ | ⟨t5, _ | ⟨t6, _ | _⟩⟩⟩⟩⟩⟩⟩ <;>
+    simp_all [kittenHdrWords]
+
+private theorem k2_hdr_116 (ks : KittenState) (hlen : ks.hdrTail.length = 7)
+    (hkh : (kittenHdrWords ks).length = 32 := kittenHdrWords_length hlen) :
+    (kittenHdrWords ks)[116 / 4]'(by rw [hkh]; decide) = ks.hdrTail[4]?.getD 0#32 := by
+  rcases ks with ⟨nv, nc, lvl, prop, te, un, inc, qf, ql, qs, qst, tk, tl, al, ac, na, nkl,
+    nana, st, ph, op, mv, mo, mc, neq, ht, la, rs, qp, qn, qsa, tr, fl, an, kl, as, vl, wh,
+    wn, wb, co, cs, wt, un_, ar⟩
+  rcases ht with _ | ⟨t0, _ | ⟨t1, _ | ⟨t2, _ | ⟨t3, _ | ⟨t4, _ | ⟨t5, _ | ⟨t6, _ | _⟩⟩⟩⟩⟩⟩⟩ <;>
+    simp_all [kittenHdrWords]
+
+private theorem k2_sep_rot3 {A B C D : Mem 64 → Prop} :
+    (A ⋆ (B ⋆ (C ⋆ D))) = (B ⋆ (C ⋆ (A ⋆ D))) := by
+  ac_rfl
+
 private theorem k2_add_incons_cast {E : KittenSub} {kPtr : BitVec 64} {ks : KittenState}
     {pk : List (BitVec 32)} {Rfr : Mem 64 → Prop} {m : Mem 64}
     (hpk : pk = kittenHdrWords { ks with incons := 1#32 })
     (hm : (array (t := i32) kPtr pk ⋆
-      (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
+      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
@@ -143,7 +158,7 @@ private theorem k2_add_ge2_cast {E : KittenSub} {kPtr : BitVec 64} {ks : KittenS
     (hco : pco = ks.clOff.set ks.nc.toNat ks.alen)
     (hcs : pcs = ks.clSz.set ks.nc.toNat sz)
     (hm : (array (t := i32) kPtr pk ⋆
-      (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
+      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) pco ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) pcs ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ar ⋆
@@ -159,6 +174,35 @@ private theorem k2_add_ge2_cast {E : KittenSub} {kPtr : BitVec 64} {ks : KittenS
       clSz := ks.clSz.set ks.nc.toNat sz, nc := ks.nc + 1#32 } := hpk
   rw [← hpk', ← hco, ← hcs]; exact hm
 
+private theorem k2_add_sz1_cast {E : KittenSub} {kPtr lits_ptr : BitVec 64} {ks : KittenState}
+    {xs : List (BitVec 32)} {lit : BitVec 32} {pk1 pk2 pco pcs par : List (BitVec 32)}
+    {Rother : Mem 64 → Prop} {m : Mem 64}
+    (hm : (array (t := i32) lits_ptr xs ⋆
+      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) par ⋆
+      (array (t := i32) kPtr pk2 ⋆
+      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
+      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) pco ⋆
+      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) pcs ⋆
+      (kittenAddRest E kPtr ks ⋆ Rother))))))) m)
+    (h1 : pk1 = (kittenHdrWords ks).set (52 / 4) (ks.alen + 1#32))
+    (h2 : pk2 = pk1.set (4 / 4) (ks.nc + 1#32))
+    (hco : pco = ks.clOff.set ks.nc.toNat ks.alen)
+    (hcs : pcs = ks.clSz.set ks.nc.toNat 1#32)
+    (har : par = ks.arena.set ks.alen.toNat lit) :
+    (kittenMem E kPtr { ks with
+      arena := ks.arena.set ks.alen.toNat lit, alen := ks.alen + 1#32,
+      clOff := ks.clOff.set ks.nc.toNat ks.alen,
+      clSz := ks.clSz.set ks.nc.toNat 1#32, nc := ks.nc + 1#32 } ⋆
+      (array (t := i32) lits_ptr xs ⋆ Rother)) m := by
+  have hm' : (array (t := i32) kPtr pk2 ⋆
+      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
+      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) pco ⋆
+      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) pcs ⋆
+      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) par ⋆
+      (kittenAddRest E kPtr ks ⋆ (array (t := i32) lits_ptr xs ⋆ Rother))))))) m :=
+    sep_cast hm (by ac_rfl)
+  exact k2_add_ge2_cast (k2_hdr_set_alen_nc_add ks _ _ h1 h2) hco hcs (har ▸ hm')
+
 private theorem k2_hwm_clean_of_range {L : KittenLayout} {hw0 hw' : BitVec 32}
     {ks ks' : KittenState} (hhwm : KittenHwmClean L hw0 ks) (hmv_eq : ks'.max_v = ks.max_v)
     (hfin : hw0 = 0xFFFFFFFF#32 ∧ hw' = 0xFFFFFFFF#32 ∨
@@ -168,7 +212,9 @@ private theorem k2_hwm_clean_of_range {L : KittenLayout} {hw0 hw' : BitVec 32}
           ks'.flags[v]? = ks.flags[v]? ∧ ks'.vals[2 * v]? = ks.vals[2 * v]? ∧
           ks'.vals[2 * v + 1]? = ks.vals[2 * v + 1]? ∧
           ks'.whead[2 * v]? = ks.whead[2 * v]? ∧
-          ks'.whead[2 * v + 1]? = ks.whead[2 * v + 1]?)) :
+          ks'.whead[2 * v + 1]? = ks.whead[2 * v + 1]? ∧
+          ks'.wtail[2 * v]? = ks.wtail[2 * v]? ∧
+          ks'.wtail[2 * v + 1]? = ks.wtail[2 * v + 1]?)) :
     KittenHwmClean L hw' ks' := by
   rcases hfin with ⟨rfl, rfl⟩ | ⟨hne, hle1, hle2, heq⟩
   · exact Or.inl rfl
@@ -177,7 +223,8 @@ private theorem k2_hwm_clean_of_range {L : KittenLayout} {hw0 hw' : BitVec 32}
     · refine Or.inr ⟨hmv_eq ▸ h1, hmv_eq ▸ h2, hmv_eq ▸ h3, hmv_eq ▸ hle2, fun v hvw hvm => ?_⟩
       rw [hmv_eq] at hvm
       have ha := heq v hvw hvm; have hc := hcl v (Nat.le_trans hle1 hvw) hvm
-      rw [ha.1, ha.2.1, ha.2.2.1, ha.2.2.2.1, ha.2.2.2.2.1, ha.2.2.2.2.2.1, ha.2.2.2.2.2.2]
+      rw [ha.1, ha.2.1, ha.2.2.1, ha.2.2.2.1, ha.2.2.2.2.1, ha.2.2.2.2.2.1, ha.2.2.2.2.2.2.1,
+        ha.2.2.2.2.2.2.2.1, ha.2.2.2.2.2.2.2.2]
       exact hc
 
 private theorem k2_hwm_eq_of_ticks_watch {ks : KittenState} (tk cid l0 l1 : BitVec 32)
@@ -187,27 +234,23 @@ private theorem k2_hwm_eq_of_ticks_watch {ks : KittenState} (tk cid l0 l1 : BitV
       st.lvlArr[v]? = ks.lvlArr[v]? ∧ st.rsn[v]? = ks.rsn[v]? ∧
       st.flags[v]? = ks.flags[v]? ∧ st.vals[2 * v]? = ks.vals[2 * v]? ∧
       st.vals[2 * v + 1]? = ks.vals[2 * v + 1]? ∧ st.whead[2 * v]? = ks.whead[2 * v]? ∧
-      st.whead[2 * v + 1]? = ks.whead[2 * v + 1]? := fun v hv _ => by
-  dsimp only [kittenWatchStep, kittenWatchStep0]
-  exact ⟨rfl, rfl, rfl, rfl, rfl,
-    by rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)],
-    by rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]⟩
-
-private theorem k2_hwm_eq_of_assign {ks : KittenState} {lit rsn : BitVec 32}
-    {hw : Nat} (hlit : lit.toNat / 2 < hw) :
-    let st := kittenAssignStep ks lit rsn
-    ∀ v, hw ≤ v → v < ks.max_v.toNat →
-      st.lvlArr[v]? = ks.lvlArr[v]? ∧ st.rsn[v]? = ks.rsn[v]? ∧
-      st.flags[v]? = ks.flags[v]? ∧ st.vals[2 * v]? = ks.vals[2 * v]? ∧
-      st.vals[2 * v + 1]? = ks.vals[2 * v + 1]? ∧ st.whead[2 * v]? = ks.whead[2 * v]? ∧
-      st.whead[2 * v + 1]? = ks.whead[2 * v + 1]? := fun v hv _ => by
-  have hdiv : (lit >>> 1).toNat = lit.toNat / 2 := k1_bv32_lshr_1 lit
-  dsimp only [kittenAssignStep]; rw [hdiv, show (lit ^^^ 1#32).toNat = lit.toNat ^^^ 1 from by simp]
-  rcases k1_nat_xor1_cases lit.toNat with ⟨_, _⟩ | ⟨_, _⟩ <;>
-    exact ⟨List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
-      List.getElem?_set_ne (by omega),
+      st.whead[2 * v + 1]? = ks.whead[2 * v + 1]? ∧
+      st.wtail[2 * v]? = ks.wtail[2 * v]? ∧ st.wtail[2 * v + 1]? = ks.wtail[2 * v + 1]? :=
+  fun v hv _ => by
+    dsimp only [kittenWatchStep, kittenWatchStep0]
+    refine ⟨rfl, rfl, rfl, rfl, rfl, ?_, ?_,
       by rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)],
-      by rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)], rfl, rfl⟩
+      by rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]⟩
+    · by_cases h1 : ks.wtail[l0.toNat]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 <;>
+      by_cases h2 : (ks.wtail.set l0.toNat (cid <<< (1 : Nat)))[l1.toNat]?.getD 0xFFFFFFFF#32 =
+        0xFFFFFFFF#32 <;>
+      simp [h1, h2, List.getElem?_set_ne (show l1.toNat ≠ 2 * v by omega),
+        List.getElem?_set_ne (show l0.toNat ≠ 2 * v by omega)]
+    · by_cases h1 : ks.wtail[l0.toNat]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 <;>
+      by_cases h2 : (ks.wtail.set l0.toNat (cid <<< (1 : Nat)))[l1.toNat]?.getD 0xFFFFFFFF#32 =
+        0xFFFFFFFF#32 <;>
+      simp [h1, h2, List.getElem?_set_ne (show l1.toNat ≠ 2 * v + 1 by omega),
+        List.getElem?_set_ne (show l0.toNat ≠ 2 * v + 1 by omega)]
 
 private theorem k2_add_clause_hwm_id {L : KittenLayout} {ks : KittenState} {hw0 hw' : BitVec 32}
     {gu' : List (BitVec 32)} {sz : BitVec 32} {xs : List (BitVec 32)}
@@ -219,40 +262,342 @@ private theorem k2_add_clause_hwm_id {L : KittenLayout} {ks : KittenState} {hw0 
   rw [hgu'_33, Option.getD_some]; refine k2_hwm_clean_of_range hhwm0' rfl ?_
   rcases hhwm_rel with ⟨h0, h1⟩ | ⟨h0, h1, h2, _⟩
   · exact Or.inl ⟨h0, h1⟩
-  · exact Or.inr ⟨h0, h1, h2, fun v _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  · exact Or.inr ⟨h0, h1, h2, fun v _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
-private theorem k2_add_clause_sz1_bnd {E : KittenSub} (hE : E.Valid) {ks : KittenState}
-    {xs : List (BitVec 32)} {sz : BitVec 32} (h0_xs : 0 < xs.length) (h0_sz : 0 < sz.toNat)
-    (htrl_len : ks.trl.length = E.effV) (hte_lt : ks.trl_end.toNat < ks.nv.toNat)
-    (hnv_le : ks.nv.toNat ≤ E.effV) :
-    ∀ M, (∀ i < sz.toNat, (xs[i]?.getD 0#32).toNat < 2 * M) →
-      KittenLitsBounded M ks → (∀ l ∈ kittenTrailLits ks, l < 2 * M) →
-      KittenLitsBounded M (kittenAssignStep ks xs[0] 0xFFFFFFFF#32) ∧
-        (∀ l ∈ kittenTrailLits (kittenAssignStep ks xs[0] 0xFFFFFFFF#32), l < 2 * M) := by
-  have := kittenSub_effV_bounds hE
-  intro M hM hBM hTM; refine ⟨⟨hBM.1, hBM.2⟩, fun l hl => ?_⟩
-  unfold kittenTrailLits at hl; rw [List.mem_map] at hl; obtain ⟨b, hb, rfl⟩ := hl
-  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hb
-  have hi' : i < (ks.trl_end + 1#32).toNat :=
-    Nat.lt_of_lt_of_le hi (by dsimp only [kittenAssignStep]; exact List.length_take_le _ _)
-  have hte1 : (ks.trl_end + 1#32).toNat = ks.trl_end.toNat + 1 := by bv_omega
-  simp only [List.getElem_take, kittenAssignStep]
-  have htrl_lt : ks.trl_end.toNat < ks.trl.length := by rw [htrl_len]; omega
-  by_cases hie : i = ks.trl_end.toNat
-  · subst hie; rw [List.getElem_set_self (by rw [List.length_set]; exact htrl_lt)]
-    have := hM 0 h0_sz; rwa [List.getElem?_eq_getElem h0_xs, Option.getD_some] at this
-  · have hte1_lt : i < ks.trl_end.toNat := by rw [hte1] at hi'; omega
-    rw [List.getElem_set_ne (by omega)]
-    refine hTM _ (List.mem_map.mpr ⟨ks.trl[i]'(by omega), ?_, rfl⟩)
-    rw [List.mem_iff_getElem]
-    exact ⟨i, by rw [List.length_take, Nat.min_eq_left (Nat.le_of_lt htrl_lt)]; exact hte1_lt,
-      by simp⟩
+private theorem k2_add_clause_sz1_preserves {E : KittenSub} (hE : E.Valid)
+    {P : (Nat → Bool) → Prop} {ks : KittenState} {lit tk' : BitVec 32}
+    (hinv : KittenInv E.cap P ks) (hmv : ks.max_v = E.mv32) (hsync : KittenTrailSynced ks)
+    (hnc_lt : ks.nc.toNat < E.maxCl) (hfit : ks.alen.toNat + 1 ≤ E.acap)
+    (hlit_nv : lit.toNat < 2 * ks.nv.toNat) (hent : kittenSemEntails P [lit.toNat]) :
+    let st1 : KittenState :=
+      { ks with
+        arena := ks.arena.set ks.alen.toNat lit
+        alen := ks.alen + 1#32
+        clOff := ks.clOff.set ks.nc.toNat ks.alen
+        clSz := ks.clSz.set ks.nc.toNat 1#32
+        nc := ks.nc + 1#32
+        ticks := tk' }
+    let nu := ks.hdrTail[4]?.getD 0#32
+    let stF : KittenState :=
+      if nu.toNat < E.effV then
+        { st1 with units := st1.units.set nu.toNat ks.nc,
+                   hdrTail := st1.hdrTail.set 4 (nu + 1#32) }
+      else st1
+    KittenInv E.cap P stF ∧ KittenTrailSynced stF ∧
+      (∀ M, lit.toNat < 2 * M → KittenLitsBounded M ks → KittenLitsBounded M stF) := by
+  intro st1 nu stF
+  have hm := kittenSub_effV_bounds hE; have hmc := kittenSub_maxCl_bounds hE
+  have hac := kittenSub_acap_bounds hE
+  have hsh := kittenInv_shapes_at hE hinv hmv; have hcl := kittenInv_clauses_at hE hinv hmv
+  have hnc1 : (ks.nc + 1#32).toNat = ks.nc.toNat + 1 := by bv_omega
+  have hal1 : (ks.alen + 1#32).toNat = ks.alen.toNat + 1 := by
+    unfold dimacsBound at hac; bv_omega
+  have hstF_fields :
+      stF.arena = ks.arena.set ks.alen.toNat lit ∧ stF.alen = ks.alen + 1#32 ∧
+      stF.clOff = ks.clOff.set ks.nc.toNat ks.alen ∧ stF.clSz = ks.clSz.set ks.nc.toNat 1#32 ∧
+      stF.nc = ks.nc + 1#32 ∧ stF.nv = ks.nv ∧ stF.max_v = ks.max_v ∧
+      stF.max_orig = ks.max_orig ∧ stF.max_cl = ks.max_cl ∧ stF.acap = ks.acap ∧
+      stF.nassump = ks.nassump ∧ stF.nkl = ks.nkl ∧ stF.nana = ks.nana ∧
+      stF.incons = ks.incons ∧ stF.assump = ks.assump ∧ stF.flags = ks.flags ∧
+      stF.vals = ks.vals ∧ stF.whead = ks.whead ∧ stF.wtail = ks.wtail ∧
+      stF.wnext = ks.wnext ∧ stF.wblit = ks.wblit ∧ stF.trl = ks.trl ∧
+      stF.trl_end = ks.trl_end ∧ stF.prop = ks.prop ∧ stF.unass = ks.unass ∧
+      stF.lvl = ks.lvl ∧ stF.lvlArr = ks.lvlArr ∧ stF.rsn = ks.rsn := by
+    dsimp only [stF]; split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+      rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have hshF : stF.ShapesOk E := by
+    have hsh1 : st1.ShapesOk E :=
+      { hsh with
+        clOff_len := by simp [st1, hsh.clOff_len]
+        clSz_len := by simp [st1, hsh.clSz_len]
+        arena_len := by simp [st1, hsh.arena_len] }
+    dsimp only [stF]; split
+    · exact { hsh1 with
+        hdrTail_len := by simp [hsh1.hdrTail_len]
+        units_len := by simp [hsh1.units_len] }
+    · exact hsh1
+  have hcl_old : ∀ c < ks.nc.toNat,
+      kittenClauseOff stF c = kittenClauseOff ks c ∧
+      kittenClauseSize stF c = kittenClauseSize ks c ∧
+      kittenClauseLits stF c = kittenClauseLits ks c ∧
+      stF.clSz[c]? = ks.clSz[c]? := fun c hc => by
+    have hwf := hcl.cl_wf c hc
+    have hoff : kittenClauseOff stF c = kittenClauseOff ks c := by
+      unfold kittenClauseOff; rw [hstF_fields.2.2.1, List.getElem?_set_ne (by omega)]
+    have hcs : stF.clSz[c]? = ks.clSz[c]? := by
+      rw [hstF_fields.2.2.2.1, List.getElem?_set_ne (by omega)]
+    have hsz : kittenClauseSize stF c = kittenClauseSize ks c := by
+      unfold kittenClauseSize; rw [hcs]
+    refine ⟨hoff, hsz, ?_, hcs⟩
+    unfold kittenClauseLits; rw [hoff, hsz]; congr 1
+    apply List.ext_getElem
+    · simp only [List.length_take, List.length_drop, hstF_fields.1, List.length_set]
+    · intro k hk1 _
+      have hk_lt : k < kittenClauseSize ks c := by simp [List.length_take] at hk1; omega
+      simp only [List.getElem_take, List.getElem_drop, hstF_fields.1]
+      have hne : ks.alen.toNat ≠ kittenClauseOff ks c + k := by have := hwf.1; omega
+      rw [List.getElem_set_ne hne]
+  have hnew_off : kittenClauseOff stF ks.nc.toNat = ks.alen.toNat := by
+    unfold kittenClauseOff
+    rw [hstF_fields.2.2.1, List.getElem?_set_self (by rw [hsh.clOff_len]; exact hnc_lt),
+      Option.getD_some]
+  have hnew_cs : stF.clSz[ks.nc.toNat]? = some 1#32 := by
+    rw [hstF_fields.2.2.2.1, List.getElem?_set_self (by rw [hsh.clSz_len]; exact hnc_lt)]
+  have hnew_sz : kittenClauseSize stF ks.nc.toNat = 1 := by
+    unfold kittenClauseSize; rw [hnew_cs]; decide
+  have hnew_lits : kittenClauseLits stF ks.nc.toNat = [lit.toNat] := by
+    unfold kittenClauseLits; rw [hnew_off, hnew_sz, hstF_fields.1]
+    have har_lt : ks.alen.toNat < ks.arena.length := by rw [hsh.arena_len]; omega
+    have h1 : ((ks.arena.set ks.alen.toNat lit).drop ks.alen.toNat).take 1 = [lit] := by
+      apply List.ext_getElem
+        (by simp only [List.length_take, List.length_drop, List.length_set,
+          List.length_cons, List.length_nil]; omega)
+      intro k hk1 _
+      have hk0 : k = 0 := by simp [List.length_take] at hk1; omega
+      subst hk0
+      rw [List.getElem_cons_zero]
+      simp only [List.getElem_take, List.getElem_drop, Nat.add_zero]
+      exact List.getElem_set_self (by rw [List.length_set]; exact har_lt)
+    rw [h1]; rfl
+  have hclF : KittenClausesOk E P stF := by
+    refine ⟨by rw [hstF_fields.2.2.2.2.2.2.2.2.2.1]; exact hcl.acap_eq,
+      by rw [hstF_fields.2.2.2.2.2.2.1]; exact hcl.max_v_eq,
+      by rw [hstF_fields.2.2.2.2.2.2.2.1]; exact hcl.max_orig_eq,
+      by rw [hstF_fields.2.2.2.2.2.2.2.2.1]; exact hcl.max_cl_eq,
+      by rw [hstF_fields.2.2.2.2.2.1]; exact hcl.nv_le,
+      by rw [hstF_fields.2.2.2.2.1, hnc1]; omega,
+      by rw [hstF_fields.2.1, hal1]; exact hfit,
+      by rw [hstF_fields.2.2.2.2.2.2.2.2.2.2.1]; exact hcl.nassump_le,
+      by rw [hstF_fields.2.2.2.2.2.2.2.2.2.2.2.1]; exact hcl.nkl_le,
+      by rw [hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hcl.nana_le,
+      ?_, ?_, ?_, ?_, ?_,
+      by rw [hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hcl.incons_ok,
+      by rw [hstF_fields.2.2.2.2.2.2.2.2.2.2.1, hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+        hstF_fields.2.2.2.2.2.1]; exact hcl.assump_ok,
+      by rw [hstF_fields.2.2.2.2.2.1, hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
+         exact hcl.flags_clean⟩
+    · dsimp only [stF]; split
+      · rename_i hlt
+        have hnu1 : (nu + 1#32).toNat = nu.toNat + 1 := by bv_omega
+        change ((st1.hdrTail.set 4 (nu + 1#32))[4]?.getD 0#32).toNat ≤ E.effV
+        rw [List.getElem?_set_self (by simp [st1, hsh.hdrTail_len]), Option.getD_some, hnu1]; omega
+      · exact hcl.nunits_le
+    · intro c hc; rw [hstF_fields.2.2.2.2.1, hnc1] at hc
+      by_cases hlt : c < ks.nc.toNat
+      · have ho := hcl_old c hlt; have hw := hcl.cl_wf c hlt
+        refine ⟨by rw [ho.1, ho.2.1, hstF_fields.2.1, hal1]; omega,
+          by rw [ho.2.2.1, hstF_fields.2.2.2.2.2.1]; exact hw.2.1,
+          by rw [ho.2.2.1]; exact hw.2.2.1,
+          by rw [ho.2.2.2]; exact hw.2.2.2.1,
+          fun hlrn => by
+            rw [ho.2.2.2] at hlrn ⊢
+            obtain ⟨hle, hmono_a, hant⟩ := hw.2.2.2.2 hlrn
+            refine ⟨by rw [ho.1]; exact hle,
+              fun c1 hc1 => by
+                rw [(hcl_old c1 (by omega)).1, (hcl_old c1 (by omega)).2.1, ho.1]
+                exact hmono_a c1 hc1,
+              fun j hj => ?_⟩
+            have hlt_a : kittenClauseOff ks c - ((ks.clSz[c]?.getD 0#32) >>> 16).toNat + j <
+                ks.alen.toNat := by have := hw.1; omega
+            rw [ho.1, hstF_fields.1, List.getElem?_set_ne (by omega)]
+            exact hant j hj⟩
+      · have hce : c = ks.nc.toNat := by omega
+        subst hce
+        refine ⟨by rw [hnew_off, hnew_sz, hstF_fields.2.1, hal1]; exact Nat.le_refl _,
+          fun l hl => by
+            rw [hnew_lits] at hl; simp at hl; subst hl
+            rw [hstF_fields.2.2.2.2.2.1]; exact hlit_nv,
+          by rw [hnew_lits]; exact hent,
+          by rw [hnew_cs]; decide,
+          fun hlrn => by rw [hnew_cs] at hlrn; simp at hlrn⟩
+    · intro c1 c2 h12 hc2; rw [hstF_fields.2.2.2.2.1, hnc1] at hc2
+      have ho1 := hcl_old c1 (by omega)
+      rw [ho1.1, ho1.2.1]
+      by_cases h2e : c2 = ks.nc.toNat
+      · subst h2e; rw [hnew_off]; exact (hcl.cl_wf c1 (by omega)).1
+      · rw [(hcl_old c2 (by omega)).1]; exact hcl.cl_mono c1 c2 h12 (by omega)
+    · intro i hi
+      by_cases hlt : nu.toNat < E.effV
+      · have hstF_u : stF.units = st1.units.set nu.toNat ks.nc := by
+          dsimp only [stF]; simp only [hlt, ↓reduceIte]
+        have hstF_ht : stF.hdrTail = st1.hdrTail.set 4 (nu + 1#32) := by
+          dsimp only [stF]; simp only [hlt, ↓reduceIte]
+        have hnu1 : (nu + 1#32).toNat = nu.toNat + 1 := by bv_omega
+        have hi' : i < nu.toNat + 1 := by
+          rw [hstF_ht, List.getElem?_set_self (by simp [st1, hsh.hdrTail_len]),
+            Option.getD_some, hnu1] at hi
+          exact hi
+        rw [hstF_u]
+        by_cases hie : i = nu.toNat
+        · subst hie
+          have hu_get : (st1.units.set nu.toNat ks.nc)[nu.toNat]?.getD 0#32 = ks.nc := by
+            rw [List.getElem?_set_self (by simp [st1, hsh.units_len]; exact hlt),
+              Option.getD_some]
+          rw [hu_get, hstF_fields.2.2.2.2.1, hnc1, hnew_sz]
+          exact ⟨by omega, rfl⟩
+        · have hi_old : i < nu.toNat := by omega
+          obtain ⟨hu_nc, hu_sz⟩ := hcl.units_ok i hi_old
+          have hu_eq : (st1.units.set nu.toNat ks.nc)[i]? = ks.units[i]? :=
+            List.getElem?_set_ne (Ne.symm hie)
+          have hco := hcl_old (ks.units[i]?.getD 0#32).toNat hu_nc
+          rw [hu_eq, hstF_fields.2.2.2.2.1, hnc1, hco.2.1]
+          exact ⟨by omega, hu_sz⟩
+      · have hstF_u : stF.units = ks.units := by
+          dsimp only [stF, st1]; simp only [hlt, ↓reduceIte]
+        have hstF_ht : stF.hdrTail = ks.hdrTail := by
+          dsimp only [stF, st1]; simp only [hlt, ↓reduceIte]
+        rw [hstF_ht] at hi
+        obtain ⟨hu_nc, hu_sz⟩ := hcl.units_ok i hi
+        have hco := hcl_old (ks.units[i]?.getD 0#32).toNat hu_nc
+        rw [hstF_u, hstF_fields.2.2.2.2.1, hnc1, hco.2.1]
+        exact ⟨by omega, hu_sz⟩
+    · have hf1 : stF.hdrTail[1]? = ks.hdrTail[1]? := by
+        dsimp only [stF]; split
+        · exact List.getElem?_set_ne (by decide)
+        · rfl
+      rw [hf1, hstF_fields.2.2.2.2.1, hnc1]
+      rcases hcl.fail_cid_ok with hf | hf
+      · exact Or.inl hf
+      · exact Or.inr (by omega)
+  have hwF : KittenWatchesOk stF := by
+    obtain ⟨chains, wslot, hlen, hnd, hws_sum, hwc, hbnd⟩ := hinv.watches
+    refine ⟨chains, fun w => if w / 2 < ks.nc.toNat then wslot w else w % 2,
+      by rw [hstF_fields.2.2.2.2.2.1]; exact hlen, hnd, ?_,
+      by rw [hstF_fields.2.2.2.2.2.1, hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+          hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+          hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hwc,
+      fun l hl w hw => ?_⟩
+    · intro cid hcid
+      have h20 : (2 * cid) / 2 = cid := by omega
+      have h21 : (2 * cid + 1) / 2 = cid := by omega
+      dsimp only; rw [h20, h21]; split
+      · rename_i hc; exact hws_sum cid hc
+      · omega
+    · rw [hstF_fields.2.2.2.2.2.1] at hl
+      obtain ⟨hw1, hw2, hw3, hw4, hw5, hw6, hw7⟩ := hbnd l hl w hw
+      have hcid : w / 2 < ks.nc.toNat := by omega
+      have hws_eq : (if w / 2 < ks.nc.toNat then wslot w else w % 2) = wslot w :=
+        ite_eq_left_of_eq_true _ _ (eq_true hcid)
+      have hws_lt : wslot w < 2 := by
+        have hs := hws_sum (w / 2) hcid
+        rcases Nat.mod_two_eq_zero_or_one w with hm0 | hm1
+        · rw [show 2 * (w / 2) = w by omega] at hs; omega
+        · rw [show 2 * (w / 2) + 1 = w by omega] at hs; omega
+      have ho := hcl_old (w / 2) hcid; have hwf := hcl.cl_wf (w / 2) hcid
+      have har_get : ∀ off < 2, stF.arena[kittenClauseOff ks (w / 2) + off]? =
+          ks.arena[kittenClauseOff ks (w / 2) + off]? := fun off hoff => by
+        rw [hstF_fields.1, List.getElem?_set_ne (by have := hwf.1; omega)]
+      dsimp only; rw [hws_eq]
+      refine ⟨by rw [hstF_fields.2.2.2.2.1, hnc1]; omega, by rw [ho.2.1]; exact hw2,
+        by rw [ho.1, har_get (wslot w) hws_lt]; exact hw3,
+        by rw [hstF_fields.2.2.2.2.2.1, hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
+           exact hw4,
+        by rw [hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, ho.2.2.1]; exact hw5,
+        by rw [hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, ho.2.1]; exact hw6,
+        fun h2 => by
+          rw [ho.2.1] at h2
+          rw [hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, ho.1,
+            har_get (wslot w ^^^ 1) (by
+              rcases (show wslot w = 0 ∨ wslot w = 1 by omega) with h | h <;> simp [h])]
+          exact hw7 h2⟩
+  have hbaF : KittenBaseAssignOk P stF := by
+    have h := hinv.assign
+    have h7 := h.trl_nodup; have h8 := h.trl_lt
+    unfold kittenTrailLits at h7 h8
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+      (try simp only [kittenTrailLits, hstF_fields.2.2.2.2.2.1,
+        hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+        hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+        hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+        hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+        hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+        hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+        hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+        hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2])
+    · exact h.trl_end_le
+    · exact h.prop_le
+    · exact h.unass_eq
+    · exact h.vals_dom
+    · exact h.vals_neg_iff
+    · exact h.vals_nz_iff_trl
+    · exact h7
+    · exact h8
+    · exact h.trl_lvl_le
+    · exact h.unass_lvl_zero
+    · exact h.trl_lvl_mono
+    · exact h.dec_earliest
+    · exact h.lvl0_ok
+  have hsyncF : KittenTrailSynced stF := by
+    intro i hi
+    simp only [hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hi ⊢
+    exact hsync i hi
+  refine ⟨kittenInv_of_sub hE hshF hclF hwF hbaF ?_, hsyncF, fun M hM hBM => ?_⟩
+  · intro i hi
+    rw [hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hi
+    rw [hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+      hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2]
+    rcases hinv.reasons i hi with hff | ⟨hr_lt, hmem, hall⟩
+    · exact Or.inl hff
+    · have ho := hcl_old _ hr_lt
+      exact Or.inr ⟨by rw [hstF_fields.2.2.2.2.1, hnc1]; omega,
+        by rw [ho.2.2.1]; exact hmem, fun l hl hne => by
+          rw [ho.2.2.1] at hl; exact hall l hl hne⟩
+  · refine ⟨fun cid hcid l hl => ?_, fun w hw hsz => by
+      rw [hstF_fields.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
+      rw [hstF_fields.2.2.2.2.1, hnc1] at hw
+      by_cases hlt : w / 2 < ks.nc.toNat
+      · have hsz_ks : 2 ≤ kittenClauseSize ks (w / 2) := by
+          rw [← (hcl_old (w / 2) hlt).2.1]; exact hsz
+        exact hBM.2 w (by omega) hsz_ks
+      · have hce : w / 2 = ks.nc.toNat := by omega
+        rw [hce, hnew_sz] at hsz; omega⟩
+    rw [hstF_fields.2.2.2.2.1, hnc1] at hcid
+    by_cases hlt : cid < ks.nc.toNat
+    · rw [(hcl_old cid hlt).2.2.1] at hl; exact hBM.1 cid hlt l hl
+    · have hce : cid = ks.nc.toNat := by omega
+      subst hce; rw [hnew_lits] at hl; simp at hl; subst hl; exact hM
 
 private abbrev k2AddStM (ks : KittenState) (ar : List (BitVec 32)) (sz : BitVec 32) : KittenState :=
   { ks with
     arena := ar, alen := ks.alen + sz,
     clOff := ks.clOff.set ks.nc.toNat ks.alen,
     clSz := ks.clSz.set ks.nc.toNat sz, nc := ks.nc + 1#32 }
+
+private theorem k2_watches_wtail_pre {E : KittenSub} {P : (Nat → Bool) → Prop}
+    {ks : KittenState} {l : BitVec 32} (hE : E.Valid) (hinv : KittenInv E.cap P ks)
+    (hnc_lt : ks.nc.toNat < E.maxCl) (hl : l.toNat < 2 * ks.nv.toNat) :
+    (ks.wtail[l.toNat]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 ∨
+      ((ks.wtail[l.toNat]?.getD 0xFFFFFFFF#32).toNat < 2 * E.maxCl ∧
+        ks.wtail[l.toNat]?.getD 0xFFFFFFFF#32 ≠ ks.nc <<< 1)) ∧
+    (ks.wtail[l.toNat]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 ∨
+      ((ks.wtail[l.toNat]?.getD 0xFFFFFFFF#32).toNat < 2 * E.maxCl ∧
+        ks.wtail[l.toNat]?.getD 0xFFFFFFFF#32 ≠ (ks.nc <<< 1 ||| 1#32))) := by
+  have hmc := kittenSub_maxCl_bounds hE
+  obtain ⟨chains, _, _, _, _, hwc, hbnd⟩ := hinv.watches
+  have hwt := (hwc l.toNat hl).2
+  cases hlast : (chains[l.toNat]?.getD []).getLast? with
+  | none =>
+    rw [hlast] at hwt
+    exact ⟨Or.inl hwt, Or.inl hwt⟩
+  | some w =>
+    rw [hlast] at hwt
+    have hw_lt := (hbnd l.toNat hl w (List.mem_of_getLast? hlast)).1
+    have hbw_eq : ks.wtail[l.toNat]?.getD 0xFFFFFFFF#32 = BitVec.ofNat 32 w := hwt
+    rw [hbw_eq]
+    have hw_b : w < 2 ^ 32 := by omega
+    have hlt2mc : (BitVec.ofNat 32 w).toNat < 2 * E.maxCl := by
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_b]; omega
+    have hne0 : BitVec.ofNat 32 w ≠ ks.nc <<< 1 := by bv_omega
+    have hne1 : BitVec.ofNat 32 w ≠ (ks.nc <<< 1 ||| 1#32) := by
+      have hnc_b : ks.nc.toNat < 32768 := by omega
+      have h1 := k1_bv32_cid_w1 hnc_lt (by omega)
+      intro heq
+      have h2 := congrArg BitVec.toNat heq
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_b, h1.1] at h2
+      omega
+    exact ⟨Or.inr ⟨hlt2mc, hne0⟩, Or.inr ⟨hlt2mc, hne1⟩⟩
 
 private theorem k2_add_clause_ge2_post {L : KittenLayout} {P : (Nat → Bool) → Prop}
     {ks : KittenState} {ar xs gu' : List (BitVec 32)} {sz tk' hw0 hw' : BitVec 32}
@@ -284,7 +629,7 @@ private theorem k2_add_clause_ge2_post {L : KittenLayout} {P : (Nat → Bool) �
   let ksW := kittenWatchStep (k2AddStM ks ar sz) ks.nc xs[0] xs[1]
   let ksF := kittenWatchStep { k2AddStM ks ar sz with ticks := tk' } ks.nc xs[0] xs[1]
   have hksF_eq : ksF = { ksW with ticks := tk' } := by
-    dsimp only [ksF, ksW, k2AddStM, kittenWatchStep, kittenWatchStep0]
+    dsimp only [ksF, ksW, k2AddStM, kittenWatchStep, kittenWatchStep0]; rfl
   have hhwmF : KittenHwmClean L (gu'[33]?.getD 0#32) ksF := by
     rw [hgu'_33, Option.getD_some]; refine k2_hwm_clean_of_range hhwm0' rfl ?_
     rcases hhwm_rel with ⟨h0, h1⟩ | ⟨h0, h1, h2, hlt⟩
@@ -313,7 +658,7 @@ private theorem k2_add_finish {P : (Nat → Bool) → Prop} {hp cap pScr pGu lit
     {R : Mem 64 → Prop} {Q : Post [.bool]}
     (hpre : KittenAddClauseFullPre P cap pScr pGu hdrTail gu scr xs sz)
     (hgu'_len : gu'.length = 64)
-    (hgu_other : ∀ i < 64, i ≠ 33 → gu'[i]? = gu[i]?)
+    (hgu_other : ∀ i < 64, i ≠ 5 → i ≠ 33 → gu'[i]? = gu[i]?)
     (hgu'_33 : gu'[33]? = some hw')
     (hhw0 : hw0 = gu[33]'(by rw [hpre.gu_len]; decide))
     (hhwm_rel : hw0 = 0xFFFFFFFF#32 ∧ hw' = 0xFFFFFFFF#32 ∨
@@ -417,7 +762,7 @@ private theorem k2_add_clause_ge2 {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hWatch : Γ.Has "kitten_watch_clause" kittenWatchClauseSpec)
     (hE : E.Valid) (hinv : KittenInv E.cap P ks) (hmv : ks.max_v = E.mv32)
     (hmc : ks.max_cl = E.mc32) (hsync : KittenTrailSynced ks) (hlvl0 : ks.lvl = 0#32)
-    (hnc_lt : ks.nc.toNat < E.maxCl) (hsz2 : 2 ≤ sz.toNat) (hsz_max : sz.toNat < 2 ^ 28)
+    (hnc_lt : ks.nc.toNat < E.maxCl) (hsz2 : 2 ≤ sz.toNat) (hsz_max : sz.toNat ≤ 16383)
     (hsz_le : sz.toNat ≤ xs.length) (hfit : ks.alen.toNat + sz.toNat ≤ E.acap)
     (hxlits : ∀ i < sz.toNat, (xs[i]?.getD 0#32).toNat < 2 * ks.nv.toNat)
     (hent : kittenSemEntails P ((xs.take sz.toNat).map BitVec.toNat))
@@ -632,9 +977,18 @@ private theorem k2_add_clause_ge2 {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hxl1 : xs[1].toNat < 2 * E.effV := by
                     have h1 := hxlits 1 (by omega)
                     rw [List.getElem?_eq_getElem hxs1, Option.getD_some] at h1; omega
+                  have hxl0_nv : xs[0].toNat < 2 * ks.nv.toNat := by
+                    have h0 := hxlits 0 (by omega)
+                    rw [List.getElem?_eq_getElem hxs0, Option.getD_some] at h0; exact h0
+                  have hxl1_nv : xs[1].toNat < 2 * ks.nv.toNat := by
+                    have h1 := hxlits 1 (by omega)
+                    rw [List.getElem?_eq_getElem hxs1, Option.getD_some] at h1; exact h1
+                  have hwt0 := (k2_watches_wtail_pre hE hinv hnc_lt hxl0_nv).1
+                  have hwt1 := (k2_watches_wtail_pre hE hinv hnc_lt hxl1_nv).2
                   c0_hcall hWatch
                   refine ⟨E, { stM with ticks := tk' }, Rfr, hE, { hstM_sh with }, hmv, hmc,
-                    hnc_lt, hxl0, hxl1, sep_cast hm3_xs (by dsimp only [Rfr]; ac_rfl),
+                    hnc_lt, hxl0, hxl1, hwt0, hwt1,
+                    sep_cast hm3_xs (by dsimp only [Rfr]; ac_rfl),
                     fun m4 hm4 => ?_⟩
                   dsimp only
                   have hpost := k2_add_clause_ge2_post (L := E.cap) (P := P) (tk' := tk')
@@ -647,10 +1001,189 @@ private theorem k2_add_clause_ge2 {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         (fun h => absurd h (by decide)) hpost.2.2.2.2.2.2.2.1 hpost.1
                         hpost.2.2.2.2.2.2.2.2
 
+private def k2AddSz1TailExpr (E : KittenSub) (kPtr : BitVec 64) (nc : BitVec 32) :
+    Expr Val Cont [.bool] :=
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 29, ()) } fun p =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
+    fun p =>
+  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p.fst, ()) }
+    fun p =>
+  Expr.load i32 (Arg.var p.fst) fun ld =>
+  Expr.group (sig := [[]])
+    (fun _ => Blocks.cons (fun _ => Expr.ret (Arg.imm true, ())) Blocks.nil)
+    fun Js =>
+    Expr.let_
+      { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool rfl,
+        args := (Arg.var ld, Arg.var E.mv32, ()) } fun p =>
+    Expr.jnz (Arg.var p.fst)
+      (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld, ()) } fun p =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
+        fun p =>
+      Expr.let_
+        { sig := [i64, i64], code := OpCode.add i64,
+          args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oUnits)), Arg.var p.fst, ()) } fun p =>
+      Expr.store (t := i32) (Arg.var nc) (Arg.var p.fst)
+        (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 29, ()) } fun p =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
+          fun p =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.add i64,
+            args := (Arg.var kPtr, Arg.var p.fst, ()) } fun p =>
+        Expr.let_
+          { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var ld, Arg.imm 1, ()) }
+          fun p_1 =>
+        Expr.store (t := i32) (Arg.var p_1.fst) (Arg.var p.fst) (Expr.jump Js.fst ())))
+      (Expr.jump Js.fst ())
+
+private theorem k2_add_clause_sz1_tail {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {L : KittenLayout} {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
+    {ks st1t : KittenState} {xs gu' : List (BitVec 32)} {sz hw0 hw : BitVec 32}
+    {Rfr : Mem 64 → Prop} {m2 : Mem 64}
+    (hE : E.Valid) (hEcap : E.cap = L) (hmv_ks : ks.max_v = E.mv32)
+    (hsh1t : st1t.ShapesOk E) (hnu_same : st1t.hdrTail[4]? = ks.hdrTail[4]?)
+    (hst1t_eq : st1t.max_v = ks.max_v ∧ st1t.nv = ks.nv ∧ st1t.lvl = 0#32 ∧
+      st1t.nassump = ks.nassump ∧ st1t.assump = ks.assump ∧ st1t.lvlArr = ks.lvlArr ∧
+      st1t.rsn = ks.rsn ∧ st1t.flags = ks.flags ∧ st1t.vals = ks.vals ∧
+      st1t.whead = ks.whead ∧ st1t.wtail = ks.wtail ∧
+      st1t.trl = ks.trl ∧ st1t.trl_end = ks.trl_end)
+    (hsz1 : sz.toNat = 1) (h0_xs : 0 < xs.length) (hgu'_33 : gu'[33]? = some hw)
+    (hhwm0' : KittenHwmClean L hw0 ks)
+    (hhwm_rel' : hw0 = 0xFFFFFFFF#32 ∧ hw = 0xFFFFFFFF#32 ∨
+      hw0 ≠ 0xFFFFFFFF#32 ∧ hw0.toNat ≤ hw.toNat ∧ hw.toNat ≤ ks.max_v.toNat ∧
+        ∀ i < sz.toNat, (xs[i]?.getD 0#32).toNat / 2 + 1 ≤ hw.toNat)
+    (hinvF : KittenInv E.cap P
+      (if (ks.hdrTail[4]?.getD 0#32).toNat < E.effV then
+        { st1t with units := st1t.units.set (ks.hdrTail[4]?.getD 0#32).toNat ks.nc,
+                    hdrTail := st1t.hdrTail.set 4 ((ks.hdrTail[4]?.getD 0#32) + 1#32) }
+      else st1t))
+    (hsyncF : KittenTrailSynced
+      (if (ks.hdrTail[4]?.getD 0#32).toNat < E.effV then
+        { st1t with units := st1t.units.set (ks.hdrTail[4]?.getD 0#32).toNat ks.nc,
+                    hdrTail := st1t.hdrTail.set 4 ((ks.hdrTail[4]?.getD 0#32) + 1#32) }
+      else st1t))
+    (hbndF : ∀ M, xs[0].toNat < 2 * M → KittenLitsBounded M ks → KittenLitsBounded M
+      (if (ks.hdrTail[4]?.getD 0#32).toNat < E.effV then
+        { st1t with units := st1t.units.set (ks.hdrTail[4]?.getD 0#32).toNat ks.nc,
+                    hdrTail := st1t.hdrTail.set 4 ((ks.hdrTail[4]?.getD 0#32) + 1#32) }
+      else st1t))
+    (hm2 : (kittenMem E kPtr st1t ⋆ Rfr) m2)
+    (hfinish : ∀ (ok : Bool) (ks' : KittenState) {m' : Mem 64},
+      (kittenMem E kPtr ks' ⋆ Rfr) m' →
+      KittenInv L P ks' → ks'.max_v = E.mv32 → KittenTrailSynced ks' →
+      ks'.lvl = 0#32 → ks'.nv = ks.nv → ks'.nassump = ks.nassump → ks'.assump = ks.assump →
+      (ok = false → ks' = ks) →
+      (2 ≤ sz.toNat → ks'.trl_end = ks.trl_end ∧ ks'.prop = ks.prop ∧
+        ks'.unass = ks.unass ∧ ks'.incons = ks.incons) →
+      KittenHwmClean L (gu'[33]?.getD 0#32) ks' →
+      (∀ M, (∀ i < sz.toNat, (xs[i]?.getD 0#32).toNat < 2 * M) →
+        KittenLitsBounded M ks → (∀ l ∈ kittenTrailLits ks, l < 2 * M) →
+        KittenLitsBounded M ks' ∧ (∀ l ∈ kittenTrailLits ks', l < 2 * M)) →
+      Q (ok, ()) m') :
+    wp Γ Q X (k2AddSz1TailExpr E kPtr ks.nc) m2 := by
+  let nu := ks.hdrTail[4]?.getD 0#32
+  let stF : KittenState :=
+    if nu.toNat < E.effV then
+      { st1t with
+        units := st1t.units.set nu.toNat ks.nc
+        hdrTail := st1t.hdrTail.set 4 (nu + 1#32) }
+    else st1t
+  have hhwm1 : KittenHwmClean L (gu'[33]?.getD 0#32) stF := by
+    have hstF_eq : stF.max_v = ks.max_v ∧ stF.lvlArr = ks.lvlArr ∧ stF.rsn = ks.rsn ∧
+        stF.flags = ks.flags ∧ stF.vals = ks.vals ∧ stF.whead = ks.whead ∧
+        stF.wtail = ks.wtail := by
+      dsimp only [stF]; split <;> exact ⟨hst1t_eq.1, hst1t_eq.2.2.2.2.2.1,
+        hst1t_eq.2.2.2.2.2.2.1, hst1t_eq.2.2.2.2.2.2.2.1, hst1t_eq.2.2.2.2.2.2.2.2.1,
+        hst1t_eq.2.2.2.2.2.2.2.2.2.1, hst1t_eq.2.2.2.2.2.2.2.2.2.2.1⟩
+    rw [hgu'_33, Option.getD_some]
+    refine k2_hwm_clean_of_range hhwm0' hstF_eq.1 ?_
+    rcases hhwm_rel' with ⟨h0, h1⟩ | ⟨h0, h1, h2, _⟩
+    · exact Or.inl ⟨h0, h1⟩
+    · exact Or.inr ⟨h0, h1, h2, fun v _ _ => by
+        rw [hstF_eq.2.1, hstF_eq.2.2.1, hstF_eq.2.2.2.1, hstF_eq.2.2.2.2.1,
+          hstF_eq.2.2.2.2.2.1, hstF_eq.2.2.2.2.2.2]
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+  have hnu_eq : (kittenHdrWords st1t)[116 / 4]'(by
+      rw [kittenHdrWords_length hsh1t.hdrTail_len]; decide) = nu := by
+    rw [k2_hdr_116 st1t hsh1t.hdrTail_len]; dsimp only [nu]; rw [hnu_same]
+  have hm2u : K2AddMem E kPtr st1t Rfr m2 :=
+    Eq.mp (congrFun (kittenMem_eq_add_fr E kPtr st1t Rfr) m2) hm2
+  dsimp only [k2AddSz1TailExpr]
+  dsimp only [K2AddMem] at hm2u
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rw [hnu_eq]
+      refine wp_unroll_group fun Ju hJu => ?_
+      sym =>
+        fsteps_nogrp
+        · ftactic =>
+            have hc_lt : nu < E.mv32 := by assumption
+            have hnu_lt : nu.toNat < E.effV := by
+              have := kittenSub_mv32_toNat hE; bv_omega
+            have hnu_un : nu.toNat < st1t.units.length := by
+              rw [hsh1t.units_len]; exact hnu_lt
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                rename_i _ pUn pUn_h _ _ mF pHu pHu_h _ hmF
+                have hpkF := k2_hdr_set_nunits st1t (nu + 1#32) hsh1t.hdrTail_len pHu_h
+                rw [pUn_h, hpkF] at hmF
+                have hstF_t : stF = { st1t with
+                    units := st1t.units.set nu.toNat ks.nc
+                    hdrTail := st1t.hdrTail.set 4 (nu + 1#32) } := by
+                  dsimp only [stF]; split
+                  · rfl
+                  · exact absurd hnu_lt ‹_›
+                have hmF_k : (kittenMem E kPtr stF ⋆ Rfr) mF := by
+                  rw [hstF_t, kittenMem_eq_add_fr]; dsimp only [nu]; exact hmF
+                exact hfinish true stF hmF_k (hEcap ▸ hinvF)
+                  (by rw [hstF_t, hst1t_eq.1, hmv_ks])
+                  hsyncF (by rw [hstF_t]; exact hst1t_eq.2.2.1)
+                  (by rw [hstF_t]; exact hst1t_eq.2.1)
+                  (by rw [hstF_t]; exact hst1t_eq.2.2.2.1)
+                  (by rw [hstF_t]; exact hst1t_eq.2.2.2.2.1)
+                  (fun h => absurd h (by decide)) (fun h2 => by omega) hhwm1
+                  (fun M hM hBM _ =>
+                    ⟨hbndF M (by
+                      have h0 := hM 0 (by omega)
+                      rwa [List.getElem?_eq_getElem h0_xs, Option.getD_some] at h0) hBM,
+                     by rw [hstF_t]
+                        change ∀ l ∈ kittenTrailLits st1t, l < 2 * M
+                        rwa [show kittenTrailLits st1t = kittenTrailLits ks by
+                          unfold kittenTrailLits; rw [hst1t_eq.2.2.2.2.2.2.2.2.2.2.2.1,
+                            hst1t_eq.2.2.2.2.2.2.2.2.2.2.2.2]]⟩)
+        · ftactic =>
+            have hc_ge : ¬ nu < E.mv32 := by assumption
+            have hnu_ge : ¬ nu.toNat < E.effV := by
+              have := kittenSub_mv32_toNat hE; bv_omega
+            have hstF_f : stF = st1t := by
+              dsimp only [stF]; split
+              · exact absurd ‹_› hnu_ge
+              · rfl
+            have hmF_k : (kittenMem E kPtr stF ⋆ Rfr) m2 := by
+              rw [hstF_f]; exact hm2
+            exact hfinish true stF hmF_k (hEcap ▸ hinvF)
+              (by rw [hstF_f, hst1t_eq.1, hmv_ks])
+              hsyncF (by rw [hstF_f]; exact hst1t_eq.2.2.1)
+              (by rw [hstF_f]; exact hst1t_eq.2.1)
+              (by rw [hstF_f]; exact hst1t_eq.2.2.2.1)
+              (by rw [hstF_f]; exact hst1t_eq.2.2.2.2.1)
+              (fun h => absurd h (by decide)) (fun h2 => by omega) hhwm1
+              (fun M hM hBM _ =>
+                ⟨hbndF M (by
+                  have h0 := hM 0 (by omega)
+                  rwa [List.getElem?_eq_getElem h0_xs, Option.getD_some] at h0) hBM,
+                 by rw [hstF_f]
+                    change ∀ l ∈ kittenTrailLits st1t, l < 2 * M
+                    rwa [show kittenTrailLits st1t = kittenTrailLits ks by
+                      unfold kittenTrailLits; rw [hst1t_eq.2.2.2.2.2.2.2.2.2.2.2.1,
+                        hst1t_eq.2.2.2.2.2.2.2.2.2.2.2.2]]⟩)
+
 /-- Full-strength `FullMem`-free FrameCalc WP proof for `kitten_add_clause`. -/
 public theorem kitten_add_clause_full_wp (Γ : Env)
     (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
-    (hAssign : Γ.Has "kitten_assign" kittenAssignSpec)
     (hAddTicks : Γ.Has "kitten_add_ticks" kittenAddTicksSpec)
     (hWatch : Γ.Has "kitten_watch_clause" kittenWatchClauseSpec) :
     ∀ (hp lits_ptr : BitVec 64) (sz : BitVec 32) (P : (Nat → Bool) → Prop)
@@ -683,14 +1216,14 @@ public theorem kitten_add_clause_full_wp (Γ : Env)
     rw [hks_def, hL_def]; exact hpre.xs_lt
   have hsh : ks.ShapesOk E := hE_def ▸ hinvL.shapes
   have hcl : KittenClausesOk E P ks := hE_def ▸ hinvL.clauses
-  have hmv_ks : ks.max_v = E.mv32 := hcl.max_v_eq
-  have hmc_ks : ks.max_cl = E.mc32 := hcl.max_cl_eq
+  have hmv_ks : ks.max_v = E.mv32 := hcl.max_v_eq; have hmc_ks : ks.max_cl = E.mc32 := hcl.max_cl_eq
   have hnv_le : ks.nv.toNat ≤ E.effV := hcl.nv_le
   have hgu33_lt : 33 < gu.length := by rw [hpre.gu_len]; decide
+  have hgu5_lt : 5 < gu.length := by rw [hpre.gu_len]; decide
   obtain ⟨hw0, hhw0_def⟩ : ∃ hw0, hw0 = gu[33] := ⟨_, rfl⟩
+  obtain ⟨miv0, hmiv0_def⟩ : ∃ miv0, miv0 = gu[5] := ⟨_, rfl⟩
   have hhwm0' : KittenHwmClean L hw0 ks := by
-    rw [hhw0_def, hks_def, hL_def]
-    simpa [List.getElem?_eq_getElem hgu33_lt] using hpre.hwmClean
+    rw [hhw0_def, hks_def, hL_def]; simpa [List.getElem?_eq_getElem hgu33_lt] using hpre.hwmClean
   have hL_scr : L.scrLen = cap.toNat := hL_def ▸ kittenLayoutOfCap_scrLen hpre.scr_ge
   have hscr_len' : scr.length = L.scrLen := hpre.scr_len.trans hL_scr.symm
   have hmv32 : (BitVec.ofNat 64 (kittenMaxVars cap.toNat)).setWidth 32 = L.mv32 :=
@@ -714,364 +1247,394 @@ public theorem kitten_add_clause_full_wp (Γ : Env)
     ftactic =>
       rw [hpGu_eq]
       have hgu132 : gu[132 / 4] = hw0 := hhw0_def.symm
-      rw [hgu132]
-      refine wp_join_state1 (α := List (BitVec 32) × BitVec 32) Prod.snd
-        (fun st m1 => st.1.length = 64 ∧
-          (∀ i < 64, i ≠ 33 → st.1[i]? = gu[i]?) ∧ st.1[33]? = some st.2 ∧
-          (hw0 = 0xFFFFFFFF#32 ∧ st.2 = 0xFFFFFFFF#32 ∨
-            hw0 ≠ 0xFFFFFFFF#32 ∧ hw0.toNat ≤ st.2.toNat ∧ st.2.toNat ≤ E.effV ∧
-              ∀ i < sz.toNat, (xs[i]?.getD 0#32).toNat / 2 + 1 ≤ st.2.toNat) ∧
-          (array (t := i64) (hp + 32#64) hdrTail ⋆
-            (array (t := i32) pGu st.1 ⋆ (array (t := i32) lits_ptr xs ⋆
-              (array (t := i32) pScr scr ⋆ R)))) m1) ?_ ?_
-      · rintro _Jgu ⟨gu', hw'⟩ m1 ⟨hgu'_len, hgu_other, hgu'_33, hhwm_rel, hm1⟩
-        clear hm_top
+      have hgu20 : gu[20 / 4] = miv0 := hmiv0_def.symm
+      rw [hgu132, hgu20]
+      have hhw0_le : hw0 ≠ 0xFFFFFFFF#32 → hw0.toNat ≤ E.effV := fun hne => by
+        rcases hhwm0' with hff | ⟨_, _, _, hle, _⟩
+        · exact absurd hff hne
+        · have heff := kittenSub_mv32_toNat hE; rw [← hmv_ks] at heff; omega
+      refine wp_while_state (ts := [i32, i32, i32]) (α := Nat × BitVec 32 × BitVec 32)
+        (fun p => (p.2.1, p.2.2, BitVec.ofNat 32 p.1, ())) (fun p => sz.toNat - p.1)
+        (fun p m' => p.1 ≤ sz.toNat ∧
+          (hw0 = 0xFFFFFFFF#32 ∧ p.2.1 = 0xFFFFFFFF#32 ∨
+            hw0 ≠ 0xFFFFFFFF#32 ∧ hw0.toNat ≤ p.2.1.toNat ∧ p.2.1.toNat ≤ E.effV ∧
+              ∀ i < p.1, (xs[i]?.getD 0#32).toNat / 2 + 1 ≤ p.2.1.toNat) ∧
+          m' = m) ?_ ?_
+      · intro _Jlp hJlp
+        exact head_wp_jump rfl rfl (hJlp (0, hw0, miv0) m
+          ⟨Nat.zero_le _, by
+            by_cases hff : hw0 = 0xFFFFFFFF#32
+            · exact Or.inl ⟨hff, hff⟩
+            · exact Or.inr ⟨hff, Nat.le_refl _, hhw0_le hff,
+                fun _ h => absurd h (Nat.not_lt_zero _)⟩, rfl⟩)
+      · rintro _Jlp ⟨xi, hw, miv⟩ m_lp ⟨hxi, hrel, hm_lp⟩ ih
         rw [Blocks.get_here]; dsimp only
+        have hm_xs : (array (t := i32) lits_ptr xs ⋆
+            (array (t := i64) (hp + 32#64) hdrTail ⋆
+              (array (t := i32) pGu gu ⋆
+                (array (t := i32) pScr scr ⋆ R)))) m_lp :=
+          hm_lp.symm ▸ sep_cast hm_top (by ac_rfl)
         sym =>
           fsteps_nogrp
-          ftactic =>
-            rw [hcap_eq]
-            c0_hcall hMaxV
-            dsimp only [kittenMaxVarsSpec]
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                  exfalso
-                  have h0 : BitVec.setWidth 32
-                      (BitVec.ofNat 64 (kittenMaxVars cap.toNat)) = 0#32 := by assumption
-                  rw [hmv32] at h0
-                  have h0' := congrArg BitVec.toNat h0
-                  rw [kittenLayout_mv32_toNat hL,
-                    show (0#32 : BitVec 32).toNat = 0 from rfl] at h0'
-                  have := hL.1; omega
-              · ftactic =>
-                  rw [hpScr_eq, hmv32]; dsimp only
-                  rw [k1_flip_kPtr_eq_c0 L hL pScr]
-                  obtain ⟨kPtr, hkPtr_def⟩ : ∃ kPtr, kPtr = L.kPtr pScr := ⟨_, rfl⟩
-                  rw [← hkPtr_def]
-                  let Rfr := array (t := i32) pScr (scr.take L.k6Base) ⋆
+          · ftactic =>
+              have hxi_lt : xi < sz.toNat := by
+                have hlt : BitVec.ofNat 32 xi < sz := by assumption
+                have := hpre.sz_lt; bv_omega
+              have hxi_xs : (BitVec.ofNat 32 xi).toNat < xs.length := by
+                have := hpre.sz_le; have := hpre.sz_lt; bv_omega
+              have hxi_sw : (BitVec.setWidth 64 (BitVec.ofNat 32 xi)).toNat < xs.length := by
+                have := hpre.sz_le; have := hpre.sz_lt; bv_omega
+              have hxi_eq : (BitVec.ofNat 32 xi).toNat = xi := by
+                have := hpre.sz_lt; bv_omega
+              have hxl := hxlits xi hxi_lt
+              have hxi_get : xs[(BitVec.ofNat 32 xi).toNat] = xs[xi]'(by omega) := by congr 1
+              have hxv_eq : ((xs[(BitVec.ofNat 32 xi).toNat] >>> (1 : Nat)) +
+                  1#32).toNat = (xs[xi]?.getD 0#32).toNat / 2 + 1 := by
+                rw [hxi_get, List.getElem?_eq_getElem (by omega : xi < xs.length),
+                  Option.getD_some]
+                rw [List.getElem?_eq_getElem (by omega : xi < xs.length),
+                  Option.getD_some] at hxl
+                bv_omega
+              have hxv_le : ((xs[(BitVec.ofNat 32 xi).toNat] >>> (1 : Nat)) +
+                  1#32).toNat ≤ E.effV := by rw [hxv_eq]; omega
+              have hadd_bv : BitVec.ofNat 32 xi + (1 : BitVec 32) =
+                  BitVec.ofNat 32 (xi + 1) := by
+                have := hpre.sz_lt; apply BitVec.eq_of_toNat_eq; bv_omega
+              clear hm_top
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  refine wp_join_state1 (α := BitVec 32) id (fun _ m1 => m1 = m) ?_ ?_
+                  · rintro _Jm miv1 m1 hm1
+                    rw [Blocks.get_here]
+                    refine wp_unroll_group fun Jhw hJhw => ?_
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic =>
+                          have hne_hw : hw ≠ 0xFFFFFFFF#32 := by assumption
+                          have hlt_hw : hw.toNat <
+                              ((xs[(BitVec.ofNat 32 xi).toNat] >>> (1 : Nat)) + 1#32).toNat := by
+                            have hlt : hw < (xs[(BitVec.ofNat 32 xi).toNat] >>> (1 : Nat)) + 1#32 :=
+                              by assumption
+                            bv_omega
+                          rcases hrel with ⟨_, hff⟩ | ⟨h0ne, hlo, _, halt⟩
+                          · exact absurd hff hne_hw
+                          · rw [hadd_bv]
+                            dsimp only at *
+                            exact ih (xi + 1,
+                              (xs[(BitVec.ofNat 32 xi).toNat] >>> (1 : Nat)) + 1#32, miv1) m1
+                              (by omega) ⟨by omega, Or.inr ⟨h0ne,
+                                Nat.le_trans hlo (Nat.le_of_lt hlt_hw), hxv_le, fun i hi => by
+                                by_cases hii : i = xi
+                                · subst hii; rw [hxv_eq]; exact Nat.le_refl _
+                                · have hlt_i := halt i (by omega)
+                                  exact Nat.le_trans hlt_i (Nat.le_of_lt hlt_hw)⟩, hm1⟩
+                      · ftactic =>
+                          have hnot :
+                              ¬ hw < (xs[(BitVec.ofNat 32 xi).toNat] >>> (1 : Nat)) + 1#32 := by
+                            assumption
+                          have hhc : (xs[xi]?.getD 0#32).toNat / 2 + 1 ≤ hw.toNat := by
+                            rw [← hxv_eq]; bv_omega
+                          rw [hadd_bv]
+                          exact ih (xi + 1, hw, miv1) m1 (by omega) ⟨by omega, by
+                            rcases hrel with h1 | ⟨h0ne, hlo, hhi, halt⟩
+                            · exact Or.inl h1
+                            · exact Or.inr ⟨h0ne, hlo, hhi, fun i hi => by
+                                dsimp only at *
+                                by_cases hii : i = xi
+                                · subst hii; exact hhc
+                                · exact halt i (by omega)⟩, hm1⟩
+                      · ftactic =>
+                          have hff : hw = 0xFFFFFFFF#32 := by assumption
+                          rw [hadd_bv]
+                          exact ih (xi + 1, hw, miv1) m1 (by omega) ⟨by omega, by
+                            rcases hrel with h1 | ⟨_, _, hhi, _⟩
+                            · exact Or.inl h1
+                            · rw [hff] at hhi; change 0xFFFFFFFF ≤ E.effV at hhi; omega, hm1⟩
+                  · intro _Jm hJm
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic => exact hm_lp
+                      · ftactic => exact hm_lp
+          · ftactic =>
+              have hxi_eq : xi = sz.toNat := by
+                have hnot : ¬ BitVec.ofNat 32 xi < sz := by assumption
+                have := hpre.sz_lt; bv_omega
+              subst hxi_eq
+              clear hm_xs
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  rename_i _ pGu5 pGu5_h _ hmGu5
+                  rw [pGu5_h] at hmGu5
+                  let gu5 := gu.set 5 miv
+                  have hgu5_len : gu5.length = 64 := by simp [gu5, hpre.gu_len]
+                  have hgu5_33 : gu5[33]? = some hw0 := by
+                    rw [List.getElem?_set_ne (by decide),
+                      List.getElem?_eq_getElem hgu33_lt, ← hhw0_def]
+                  refine wp_join0 (fun m1 => ∃ gu' : List (BitVec 32),
+                    gu'.length = 64 ∧ (∀ i < 64, i ≠ 5 → i ≠ 33 → gu'[i]? = gu[i]?) ∧
+                    gu'[33]? = some hw ∧
                     (array (t := i64) (hp + 32#64) hdrTail ⋆
-                      (array (t := i32) pGu gu' ⋆
-                        (array (t := i32) lits_ptr xs ⋆ R)))
-                  have hhwm_rel' : hw0 = 0xFFFFFFFF#32 ∧ hw' = 0xFFFFFFFF#32 ∨
-                      hw0 ≠ 0xFFFFFFFF#32 ∧ hw0.toNat ≤ hw'.toNat ∧
-                      hw'.toNat ≤ ks.max_v.toNat ∧
-                      ∀ i < sz.toNat,
-                        (xs[i]?.getD 0#32).toNat / 2 + 1 ≤ hw'.toNat := by
-                    rw [hmv_ks, kittenSub_mv32_toNat hE]; exact hhwm_rel
-                  have hfinish : ∀ (ok : Bool) (ks' : KittenState) {m' : Mem 64},
-                      (kittenMem E kPtr ks' ⋆ Rfr) m' →
-                      KittenInv L P ks' → ks'.max_v = E.mv32 → KittenTrailSynced ks' →
-                      ks'.lvl = 0#32 → ks'.nv = ks.nv → ks'.nassump = ks.nassump →
-                      ks'.assump = ks.assump → (ok = false → ks' = ks) →
-                      (2 ≤ sz.toNat → ks'.trl_end = ks.trl_end ∧ ks'.prop = ks.prop ∧
-                        ks'.unass = ks.unass ∧ ks'.incons = ks.incons) →
-                      KittenHwmClean L (gu'[33]?.getD 0#32) ks' →
-                      (∀ M, (∀ i < sz.toNat, (xs[i]?.getD 0#32).toNat < 2 * M) →
-                        KittenLitsBounded M ks → (∀ l ∈ kittenTrailLits ks, l < 2 * M) →
-                        KittenLitsBounded M ks' ∧ (∀ l ∈ kittenTrailLits ks', l < 2 * M)) →
-                      Q (ok, ()) m' := by
-                    subst hkPtr_def; subst hE_def; subst hks_def; subst hL_def
-                    exact k2_add_finish hpre hgu'_len hgu_other hgu'_33 hhw0_def hhwm_rel' hQ
-                  have hhwm_id := k2_add_clause_hwm_id hgu'_33 hhwm0' hhwm_rel'
-                  have hmK0 : (kittenMem E kPtr ks ⋆ Rfr) m1 := by
-                    subst hkPtr_def; subst hE_def; subst hks_def; subst hL_def
-                    have h_scr := array_scratch_eq_kitten (p := pScr) hL hscr_len'
-                    have hm1' : (array (t := i32) pScr scr ⋆
-                        (array (t := i64) (hp + 32#64) hdrTail ⋆
-                          (array (t := i32) pGu gu' ⋆
-                            (array (t := i32) lits_ptr xs ⋆ R)))) m1 :=
-                      sep_cast hm1 (by ac_rfl)
-                    rw [h_scr] at hm1'
-                    exact sep_cast hm1' (by dsimp only [Rfr]; ac_rfl)
-                  have hmK_ro : (kittenMem E kPtr ks ⋆
-                      (array (t := i32) lits_ptr xs ⋆
-                        (array (t := i32) pScr (scr.take L.k6Base) ⋆
-                        (array (t := i64) (hp + 32#64) hdrTail ⋆
-                          (array (t := i32) pGu gu' ⋆ R))))) m1 :=
-                    sep_cast hmK0 (by dsimp only [Rfr]; ac_rfl)
-                  have hmAdd := k2_add_unfold_mem hmK_ro
-                  have mkK : Unit → (kittenMem E kPtr ks ⋆ Rfr) m1 := fun _ => hmK0
-                  have hkh : (kittenHdrWords ks).length = 32 :=
-                    kittenHdrWords_length hsh.hdrTail_len
-                  have hmv_h : (kittenHdrWords ks)[84 / 4]'(by omega) = E.mv32 :=
-                    hmv_ks
-                  have hmc_h : (kittenHdrWords ks)[92 / 4]'(by omega) = E.mc32 :=
-                    hmc_ks
-                  clear hm1 hmK0 hmK_ro
-                  generalize hRother : (array (t := i32) pScr (scr.take L.k6Base) ⋆
-                    (array (t := i64) (hp + 32#64) hdrTail ⋆
-                      (array (t := i32) pGu gu' ⋆ R))) = Rother at hmAdd
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        have hsz0 : sz.toNat = 0 := by
-                          have h0 : sz = 0#32 := by assumption
-                          bv_omega
-                        have hunsat : ∀ β, ¬ P β :=
-                          kittenSemEntails_unsat_of_nil (by
-                            simpa [hsz0] using hpre.entails)
-                        have hpk := k2_hdr_set_incons ks ‹_›
-                        have h1 := k2_add_incons_cast hpk ‹_›
-                        rw [← hRother] at h1
-                        exact hfinish true _ (sep_cast h1 (by dsimp only [Rfr]; ac_rfl))
-                          (kittenSetIncons_preserves_inv hinvL hunsat) hmv_ks hsync hlvl0
-                          rfl rfl rfl (fun h => absurd h (by decide)) (fun h2 => by omega)
-                          hhwm_id (fun _ _ hB hT => ⟨hB, hT⟩)
-                    · ftactic =>
-                        have hsz1 : sz.toNat = 1 := by
-                          have h1 : sz = 1#32 := by assumption
-                          bv_omega
-                        have h0_xs : 0 < xs.length := by have := hpre.sz_le; omega
-                        have hxl0 : xs[0].toNat < 2 * ks.nv.toNat := by
-                          have := hxlits 0 (by omega)
-                          rwa [List.getElem?_eq_getElem h0_xs, Option.getD_some] at this
-                        have hxl0_vl : xs[0].toNat < ks.vals.length := by
-                          rw [hsh.vals_len]; omega
-                        have ht1 : xs.take sz.toNat = [xs[0]] := by
-                          rw [hsz1]; cases xs with
-                          | nil => simp at h0_xs
-                          | cons x t => simp
-                        simp only [hmv_h]
-                        rw [k1_ptr_vals kPtr hE]
-                        have hm_xs := k2_sep_rot7_g hmAdd
-                        clear hmAdd
+                      (array (t := i32) pGu gu' ⋆ (array (t := i32) lits_ptr xs ⋆
+                        (array (t := i32) pScr scr ⋆ R)))) m1) ?_ ?_
+                  · rintro _Jgu m1 ⟨gu', hgu'_len, hgu_other, hgu'_33, hm1⟩
+                    clear hmGu5 hm_top
+                    rw [Blocks.get_here]
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        rw [hcap_eq]
+                        c0_hcall hMaxV
+                        dsimp only [kittenMaxVarsSpec]
                         sym =>
                           fsteps_nogrp
-                          ftactic =>
-                            refine wp_unroll_group fun J1 hJ1 => ?_
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  have hsome2 : ks.vals[xs[0].toNat]? = some 2#8 := by
-                                    rw [List.getElem?_eq_getElem hxl0_vl]
-                                    exact congrArg some (k1_u8_of_sw32 (by decide) ‹_›)
-                                  have hunsat : ∀ β, ¬ P β := fun β hβ =>
-                                    (sat_cnfClause_litNeg_iff β xs[0].toNat).mp
-                                      ((kitten_falsified_lvl0_entails hinvL
-                                        hlvl0 hxl0 hsome2).2 β hβ)
-                                      (by simpa [ht1] using hpre.entails β hβ)
-                                  have hpk := k2_hdr_set_incons ks ‹_›
-                                  have h1 := k2_add_incons_cast hpk (k2_sep_unrot7_g ‹_›)
-                                  rw [← hRother] at h1
-                                  exact hfinish true _ (sep_cast h1 (by dsimp only [Rfr]; ac_rfl))
-                                    (kittenSetIncons_preserves_inv hinvL hunsat) hmv_ks hsync hlvl0
-                                    rfl rfl rfl (fun h => absurd h (by decide)) (fun h2 => by omega)
-                                    hhwm_id (fun _ _ hB hT => ⟨hB, hT⟩)
-                              · ftactic =>
-                                  refine wp_unroll_group fun J2 hJ2 => ?_
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic =>
-                                        have huv0 : ks.vals[xs[0].toNat]?.getD 0#8 = 0#8 := by
-                                          rw [List.getElem?_eq_getElem hxl0_vl, Option.getD_some]
-                                          exact k1_u8_of_sw32 (by decide) ‹_›
-                                        have hsome0 : ks.vals[xs[0].toNat]? = some 0#8 := by
-                                          rw [List.getElem?_eq_getElem hxl0_vl]
-                                          exact congrArg some (k1_u8_of_sw32 (by decide) ‹_›)
-                                        have hte_lt := kitten_trl_end_lt_of_unassigned hsh hnv_le
-                                          hinvL.assign hxl0 huv0
-                                        obtain ⟨hinv1, hsync1⟩ := kittenAssignStep_preserves_inv
-                                          hL hinvL hsync hxl0 hsome0
-                                          (fun _ => by simpa [ht1] using hpre.entails)
-                                          (fun hp => by rw [hlvl0] at hp; simp at hp) (Or.inl rfl)
-                                        have hxl0_ev : xs[0].toNat < 2 * E.effV :=
-                                          Nat.lt_of_lt_of_le hxl0 (Nat.mul_le_mul_left 2 hnv_le)
-                                        c0_hcall hAssign
-                                        refine ⟨E, ks, Rfr, hE, hsh, hmv_ks,
-                                          by simpa using hxl0_ev,
-                                          Nat.lt_of_lt_of_le hte_lt hnv_le, mkK (),
-                                          fun m' hm' => ?_⟩
+                          · ftactic =>
+                              exfalso
+                              have h0 : BitVec.setWidth 32
+                                  (BitVec.ofNat 64 (kittenMaxVars cap.toNat)) = 0#32 := by
+                                assumption
+                              rw [hmv32] at h0
+                              have h0' := congrArg BitVec.toNat h0
+                              rw [kittenLayout_mv32_toNat hL,
+                                show (0#32 : BitVec 32).toNat = 0 from rfl] at h0'
+                              have := hL.1; omega
+                          · ftactic =>
+                              rw [hpScr_eq, hmv32]; dsimp only
+                              rw [k1_flip_kPtr_eq_c0 L hL pScr]
+                              obtain ⟨kPtr, hkPtr_def⟩ : ∃ kPtr, kPtr = L.kPtr pScr := ⟨_, rfl⟩
+                              rw [← hkPtr_def]
+                              let Rfr := array (t := i32) pScr (scr.take L.k6Base) ⋆
+                                (array (t := i64) (hp + 32#64) hdrTail ⋆
+                                  (array (t := i32) pGu gu' ⋆
+                                    (array (t := i32) lits_ptr xs ⋆ R)))
+                              have hhwm_rel' : hw0 = 0xFFFFFFFF#32 ∧ hw = 0xFFFFFFFF#32 ∨
+                                  hw0 ≠ 0xFFFFFFFF#32 ∧ hw0.toNat ≤ hw.toNat ∧
+                                  hw.toNat ≤ ks.max_v.toNat ∧
+                                  ∀ i < sz.toNat,
+                                    (xs[i]?.getD 0#32).toNat / 2 + 1 ≤ hw.toNat := by
+                                rw [hmv_ks, kittenSub_mv32_toNat hE]; exact hrel
+                              have hfinish : ∀ (ok : Bool) (ks' : KittenState) {m' : Mem 64},
+                                  (kittenMem E kPtr ks' ⋆ Rfr) m' →
+                                  KittenInv L P ks' → ks'.max_v = E.mv32 →
+                                  KittenTrailSynced ks' → ks'.lvl = 0#32 → ks'.nv = ks.nv →
+                                  ks'.nassump = ks.nassump → ks'.assump = ks.assump →
+                                  (ok = false → ks' = ks) →
+                                  (2 ≤ sz.toNat → ks'.trl_end = ks.trl_end ∧
+                                    ks'.prop = ks.prop ∧ ks'.unass = ks.unass ∧
+                                    ks'.incons = ks.incons) →
+                                  KittenHwmClean L (gu'[33]?.getD 0#32) ks' →
+                                  (∀ M, (∀ i < sz.toNat, (xs[i]?.getD 0#32).toNat < 2 * M) →
+                                    KittenLitsBounded M ks →
+                                    (∀ l ∈ kittenTrailLits ks, l < 2 * M) →
+                                    KittenLitsBounded M ks' ∧
+                                      (∀ l ∈ kittenTrailLits ks', l < 2 * M)) →
+                                  Q (ok, ()) m' := by
+                                subst hkPtr_def; subst hE_def; subst hks_def; subst hL_def
+                                exact k2_add_finish hpre hgu'_len hgu_other hgu'_33 hhw0_def
+                                  hhwm_rel' hQ
+                              have hhwm_id := k2_add_clause_hwm_id hgu'_33 hhwm0' hhwm_rel'
+                              have hmK0 : (kittenMem E kPtr ks ⋆ Rfr) m1 := by
+                                subst hkPtr_def; subst hE_def; subst hks_def; subst hL_def
+                                have h_scr := array_scratch_eq_kitten (p := pScr) hL hscr_len'
+                                have hm1' : (array (t := i32) pScr scr ⋆
+                                    (array (t := i64) (hp + 32#64) hdrTail ⋆
+                                      (array (t := i32) pGu gu' ⋆
+                                        (array (t := i32) lits_ptr xs ⋆ R)))) m1 :=
+                                  sep_cast hm1 (by ac_rfl)
+                                rw [h_scr] at hm1'
+                                exact sep_cast hm1' (by dsimp only [Rfr]; ac_rfl)
+                              have hmK_ro : (kittenMem E kPtr ks ⋆
+                                  (array (t := i32) lits_ptr xs ⋆
+                                    (array (t := i32) pScr (scr.take L.k6Base) ⋆
+                                    (array (t := i64) (hp + 32#64) hdrTail ⋆
+                                      (array (t := i32) pGu gu' ⋆ R))))) m1 :=
+                                sep_cast hmK0 (by dsimp only [Rfr]; ac_rfl)
+                              have hmAdd := k2_add_unfold_mem hmK_ro
+                              have mkK : Unit → (kittenMem E kPtr ks ⋆ Rfr) m1 := fun _ => hmK0
+                              have hkh : (kittenHdrWords ks).length = 32 :=
+                                kittenHdrWords_length hsh.hdrTail_len
+                              have hmv_h : (kittenHdrWords ks)[84 / 4]'(by omega) = E.mv32 :=
+                                hmv_ks
+                              have hmc_h : (kittenHdrWords ks)[92 / 4]'(by omega) = E.mc32 :=
+                                hmc_ks
+                              clear hm1 hmK0 hmK_ro
+                              generalize hRother : (array (t := i32) pScr (scr.take L.k6Base) ⋆
+                                (array (t := i64) (hp + 32#64) hdrTail ⋆
+                                  (array (t := i32) pGu gu' ⋆ R))) = Rother at hmAdd
+                              have hretFalse : Q (false, ()) m1 :=
+                                hfinish false ks (mkK ()) hinvL hmv_ks hsync hlvl0
+                                  rfl rfl rfl (fun _ => rfl)
+                                  (fun _ => ⟨rfl, rfl, rfl, rfl⟩) hhwm_id
+                                  (fun _ _ hB hT => ⟨hB, hT⟩)
+                              sym =>
+                                fsteps_nogrp
+                                · ftactic =>
+                                    have hsz0 : sz.toNat = 0 := by
+                                      have h0 : sz = 0#32 := by assumption
+                                      bv_omega
+                                    have hunsat : ∀ β, ¬ P β :=
+                                      kittenSemEntails_unsat_of_nil (by
+                                        simpa [hsz0] using hpre.entails)
+                                    have hpk := k2_hdr_set_incons ks ‹_›
+                                    have h1 := k2_add_incons_cast hpk ‹_›
+                                    c0_hcall hAddTicks
+                                    refine ⟨E, { ks with incons := 1#32 },
+                                      array (t := i32) lits_ptr xs ⋆ Rother, hE, { hsh with }, h1,
+                                      fun tk' m2 hm2 => ?_⟩
+                                    dsimp only
+                                    sym =>
+                                      fsteps_nogrp
+                                      ftactic =>
+                                        rw [← hRother] at hm2
+                                        exact hfinish true { ks with incons := 1#32, ticks := tk' }
+                                          (sep_cast hm2 (by dsimp only [Rfr]; ac_rfl))
+                                          (kittenAddTicks_preserves_inv
+                                            (kittenSetIncons_preserves_inv hinvL hunsat) tk')
+                                          hmv_ks hsync hlvl0 rfl rfl rfl
+                                          (fun h => absurd h (by decide)) (fun h2 => by omega)
+                                          hhwm_id (fun _ _ hB hT => ⟨hB, hT⟩)
+                                · ftactic => exact hretFalse
+                                · ftactic => exact hretFalse
+                                · ftactic =>
+                                    have hsz1 : sz.toNat = 1 := by
+                                      have h1 : sz = 1#32 := by assumption
+                                      bv_omega
+                                    have hnc_lt : ks.nc.toNat < E.maxCl := by
+                                      have hnl : ¬ ks.nc ≥ (kittenHdrWords ks)[92 / 4] := by
+                                        assumption
+                                      rw [hmc_h] at hnl; have := kittenSub_mc32_toNat hE; grind
+                                    have hca1 : ks.acap.toNat = E.acap := by
+                                      unfold dimacsBound at hac_b; have := hcl.acap_eq; grind
+                                    have hfit : ks.alen.toNat + 1 ≤ E.acap := by
+                                      have hnot : ¬ ks.alen + 1#32 > ks.acap := by assumption
+                                      have := hcl.alen_le; unfold dimacsBound at hac_b; grind
+                                    have h0_xs : 0 < xs.length := by have := hpre.sz_le; omega
+                                    have hxl0 : xs[0].toNat < 2 * ks.nv.toNat := by
+                                      have := hxlits 0 (by omega)
+                                      rwa [List.getElem?_eq_getElem h0_xs, Option.getD_some] at this
+                                    have ht1 : (xs.take sz.toNat).map BitVec.toNat =
+                                        [xs[0].toNat] := by
+                                      rw [hsz1]; cases xs with
+                                      | nil => simp at h0_xs
+                                      | cons x t => simp
+                                    have hal_ar : ks.alen.toNat < ks.arena.length := by
+                                      rw [hsh.arena_len]; omega
+                                    have hnc_co : ks.nc.toNat < ks.clOff.length := by
+                                      rw [hsh.clOff_len]; exact hnc_lt
+                                    have hnc_cs : ks.nc.toNat < ks.clSz.length := by
+                                      rw [hsh.clSz_len]; exact hnc_lt
+                                    have hnc_h : (kittenHdrWords ks)[4 / 4]'(by omega) = ks.nc :=
+                                      rfl
+                                    have hal_h : (kittenHdrWords ks)[52 / 4]'(by omega) =
+                                        ks.alen := rfl
+                                    simp only [hmv_h, hmc_h, hnc_h, hal_h]
+                                    rw [k2_add_ptr_clOff_c0 kPtr hE, k1_ptr_clsz_step kPtr hE,
+                                      k1_ptr_units_step kPtr hE, k1_ptr_arena_step kPtr hE]
+                                    have hmAdd' := k2_sep_rot8 hmAdd
+                                    clear hmAdd
+                                    sym =>
+                                      fsteps_nogrp
+                                      ftactic =>
+                                        rename_i _ pH2 pH2_h _ hm1_s
+                                        let st1 : KittenState :=
+                                          { ks with
+                                            arena := ks.arena.set ks.alen.toNat xs[0]
+                                            alen := ks.alen + 1#32
+                                            clOff := ks.clOff.set ks.nc.toNat ks.alen
+                                            clSz := ks.clSz.set ks.nc.toNat 1#32
+                                            nc := ks.nc + 1#32 }
+                                        have hsh1 : st1.ShapesOk E :=
+                                          { hsh with
+                                            clOff_len := by simp [st1, hsh.clOff_len]
+                                            clSz_len := by simp [st1, hsh.clSz_len]
+                                            arena_len := by simp [st1, hsh.arena_len] }
+                                        have hm1_k : (kittenMem E kPtr st1 ⋆
+                                            (array (t := i32) lits_ptr xs ⋆ Rother)) _ :=
+                                          k2_add_sz1_cast hm1_s ‹_› pH2_h ‹_› ‹_› ‹_›
+                                        c0_hcall hAddTicks
+                                        refine ⟨E, st1, array (t := i32) lits_ptr xs ⋆ Rother,
+                                          hE, hsh1, hm1_k, fun tk' m2 hm2 => ?_⟩
                                         dsimp only
-                                        have hhwm1 : KittenHwmClean L (gu'[33]?.getD 0#32)
-                                            (kittenAssignStep ks xs[0] 0xFFFFFFFF#32) := by
-                                          rw [hgu'_33, Option.getD_some]
-                                          refine k2_hwm_clean_of_range hhwm0' rfl ?_
-                                          rcases hhwm_rel' with ⟨h0, h1⟩ | ⟨h0, h1, h2, hlt⟩
-                                          · exact Or.inl ⟨h0, h1⟩
-                                          · have hx0 := hlt 0 (by omega)
-                                            rw [List.getElem?_eq_getElem h0_xs,
-                                              Option.getD_some] at hx0
-                                            exact Or.inr ⟨h0, h1, h2,
-                                              k2_hwm_eq_of_assign (hw := hw'.toNat)
-                                                (Nat.lt_of_succ_le hx0)⟩
-                                        refine head_wp_jump rfl rfl (hJ2 () _ ?_)
-                                        rw [Blocks.get_here]
-                                        refine head_wp_jump rfl rfl (hJ1 () _ ?_)
-                                        rw [Blocks.get_here]
-                                        sym =>
-                                          fsteps_nogrp
-                                          ftactic =>
-                                            exact hfinish true _ hm' hinv1 hmv_ks hsync1 hlvl0
-                                              rfl rfl rfl (fun h => absurd h (by decide))
-                                              (fun h2 => by omega) hhwm1
-                                              (k2_add_clause_sz1_bnd hE (xs := xs) (sz := sz)
-                                                h0_xs (by omega) hsh.trl_len hte_lt hnv_le)
-                                    · ftactic =>
-                                        exact hfinish true ks (mkK ()) hinvL hmv_ks hsync hlvl0
-                                          rfl rfl rfl (fun h => absurd h (by decide))
-                                          (fun h2 => by omega) hhwm_id (fun _ _ hB hT => ⟨hB, hT⟩)
-                    · ftactic =>
-                        exact hfinish false ks (mkK ()) hinvL hmv_ks hsync
-                          hlvl0 rfl rfl rfl (fun _ => rfl)
-                          (fun _ => ⟨rfl, rfl, rfl, rfl⟩) hhwm_id
-                          (fun _ _ hB hT => ⟨hB, hT⟩)
-                    · ftactic =>
-                        exact hfinish false ks (mkK ()) hinvL hmv_ks hsync
-                          hlvl0 rfl rfl rfl (fun _ => rfl)
-                          (fun _ => ⟨rfl, rfl, rfl, rfl⟩) hhwm_id
-                          (fun _ _ hB hT => ⟨hB, hT⟩)
-                    · ftactic =>
-                        have hsz2 : 2 ≤ sz.toNat := by
-                          have h0 : sz ≠ 0#32 := by assumption
-                          have h1 : sz ≠ 1#32 := by assumption
-                          grind
-                        have hnc_lt : ks.nc.toNat < E.maxCl := by
-                          have hnl : ¬ ks.nc ≥ (kittenHdrWords ks)[92 / 4] := by
-                            assumption
-                          rw [hmc_h] at hnl; have := kittenSub_mc32_toNat hE; grind
-                        have hca1 : ks.acap.toNat = E.acap := by
-                          unfold dimacsBound at hac_b; have := hcl.acap_eq; grind
-                        have hfit : ks.alen.toNat + sz.toNat ≤ E.acap := by
-                          have hnot : ¬ ks.alen + sz > ks.acap := by assumption
-                          have := hcl.alen_le; unfold dimacsBound at hac_b
-                          have := hpre.sz_lt; grind
-                        simp only [hmv_h, hmc_h]
-                        rw [k2_add_ptr_clOff_c0 kPtr hE, k1_ptr_clsz_step kPtr hE,
-                          k1_ptr_arena_step kPtr hE]
-                        have hmK' : (kittenMem E kPtr ks ⋆
-                            (array (t := i32) lits_ptr xs ⋆
-                              (array (t := i32) pScr (scr.take L.k6Base) ⋆
-                              (array (t := i64) (hp + 32#64) hdrTail ⋆
-                                (array (t := i32) pGu gu' ⋆ R))))) m1 :=
-                          sep_cast (mkK ()) (by dsimp only [Rfr]; ac_rfl)
-                        exact k2_add_clause_ge2 hAddTicks hWatch hE hinvE hmv_ks
-                          hmc_ks hsync hlvl0 hnc_lt hsz2 hpre.sz_lt
-                          hpre.sz_le hfit hxlits hpre.entails hgu'_33
-                          (by rw [hEcap]; exact hhwm0') hhwm_rel' hmK'
-                          (fun ok ks' m' hm' hi' hmv' hsy' hlv' hnv' hna' has' hne' hge' hhw' =>
-                            hfinish ok ks' (sep_cast hm' (by dsimp only [Rfr]; ac_rfl))
-                              (hEcap ▸ hi') hmv' hsy' hlv' hnv' hna' has' hne' hge'
-                              (hEcap ▸ hhw'))
-      · intro _Jgu hJgu
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have hne : hw0 ≠ 0xFFFFFFFF#32 := by assumption
-              have hhw0_le : hw0.toNat ≤ E.effV := by
-                rcases hhwm0' with hff | ⟨_, _, _, hle, _⟩
-                · exact absurd hff hne
-                · have heff := kittenSub_mv32_toNat hE
-                  rw [← hmv_ks] at heff; omega
-              refine wp_while_state (ts := [i32, i32]) (α := Nat × BitVec 32)
-                (fun p => (p.2, BitVec.ofNat 32 p.1, ())) (fun p => sz.toNat - p.1)
-                (fun p m' => p.1 ≤ sz.toNat ∧ hw0.toNat ≤ p.2.toNat ∧
-                  p.2.toNat ≤ E.effV ∧
-                  (∀ i < p.1, (xs[i]?.getD 0#32).toNat / 2 + 1 ≤ p.2.toNat) ∧
-                  m' = m) ?_ ?_
-              · intro _Jlp hJlp
-                exact head_wp_jump rfl rfl (hJlp (0, hw0) m
-                  ⟨Nat.zero_le _, Nat.le_refl _, hhw0_le,
-                    fun _ h => absurd h (Nat.not_lt_zero _), rfl⟩)
-              · rintro _Jlp ⟨xi, hw⟩ m' ⟨hxi, hlo, hhi, halt, rfl⟩ ih
-                rw [Blocks.get_here]; dsimp only
-                have hm_xs : (array (t := i32) lits_ptr xs ⋆
-                    (array (t := i64) (hp + 32#64) hdrTail ⋆
-                      (array (t := i32) pGu gu ⋆
-                        (array (t := i32) pScr scr ⋆ R)))) m' :=
-                  sep_cast hm_top (by ac_rfl)
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      have hxi_lt : xi < sz.toNat := by
-                        have hlt : BitVec.ofNat 32 xi < sz := by assumption
-                        have := hpre.sz_lt; bv_omega
-                      have hxi_xs : (BitVec.ofNat 32 xi).toNat < xs.length := by
-                        have := hpre.sz_le; have := hpre.sz_lt; bv_omega
-                      have hxi_sw : (BitVec.setWidth 64 (BitVec.ofNat 32 xi)).toNat < xs.length :=
-                        by have := hpre.sz_le; have := hpre.sz_lt; bv_omega
-                      have hxi_eq : (BitVec.ofNat 32 xi).toNat = xi := by
-                        have := hpre.sz_lt; bv_omega
-                      have hxl := hxlits xi hxi_lt
-                      have hxi_get : xs[(BitVec.ofNat 32 xi).toNat] = xs[xi]'(by omega) := by
-                        congr 1
-                      have hxv_eq : ((xs[(BitVec.ofNat 32 xi).toNat] >>> (1 : Nat)) +
-                          (1 : BitVec 32)).toNat = (xs[xi]?.getD 0#32).toNat / 2 + 1 := by
-                        rw [hxi_get, List.getElem?_eq_getElem (by omega : xi < xs.length),
-                          Option.getD_some]
-                        rw [List.getElem?_eq_getElem (by omega : xi < xs.length),
-                          Option.getD_some] at hxl
-                        bv_omega
-                      have hxv_le : ((xs[(BitVec.ofNat 32 xi).toNat] >>> (1 : Nat)) +
-                          (1 : BitVec 32)).toNat ≤ E.effV := by rw [hxv_eq]; omega
-                      have hadd_bv : BitVec.ofNat 32 xi + (1 : BitVec 32) =
-                          BitVec.ofNat 32 (xi + 1) :=
-                        by have := hpre.sz_lt; apply BitVec.eq_of_toNat_eq; bv_omega
-                      clear hm_top
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          refine wp_unroll_group fun Jhw hJhw => ?_
-                          sym =>
-                            fsteps_nogrp
-                            · ftactic =>
-                                have hhw_lt : hw.toNat ≤
-                                    ((xs[(BitVec.ofNat 32 xi).toNat] >>> (1 : Nat)) +
-                                      (1 : BitVec 32)).toNat := by
-                                  have hlt : hw < (xs[(BitVec.ofNat 32 xi).toNat] >>> (1 : Nat))
-                                      + (1 : BitVec 32) := by assumption
-                                  bv_omega
-                                rw [hadd_bv]
-                                exact ih (xi + 1, (xs[(BitVec.ofNat 32 xi).toNat] >>>
-                                  (1 : Nat)) + (1 : BitVec 32)) m' (by omega)
-                                  ⟨by omega, Nat.le_trans hlo hhw_lt, hxv_le, fun i hi => by
-                                    by_cases hii : i = xi
-                                    · subst hii; dsimp only; rw [hxv_eq]; exact Nat.le_refl _
-                                    · exact Nat.le_trans (halt i (by omega)) hhw_lt, rfl⟩
-                            · ftactic =>
-                                have hhc : (xs[xi]?.getD 0#32).toNat / 2 + 1 ≤ hw.toNat := by
-                                  have hnot : ¬ hw <
-                                      (xs[(BitVec.ofNat 32 xi).toNat] >>> (1 : Nat)) + 1#32 :=
-                                    by assumption
-                                  rw [← hxv_eq]; bv_omega
-                                rw [hadd_bv]
-                                exact ih (xi + 1, hw) m' (by omega)
-                                  ⟨by omega, hlo, hhi, fun i hi => by
-                                    by_cases hii : i = xi
-                                    · subst hii; exact hhc
-                                    · exact halt i (by omega), rfl⟩
-                  · ftactic =>
-                      have hxi_eq : xi = sz.toNat := by
-                        have hnot : ¬ BitVec.ofNat 32 xi < sz := by assumption
-                        have := hpre.sz_lt; bv_omega
-                      subst hxi_eq
-                      clear hm_xs
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          obtain ⟨pk, hm_out, hpk⟩ : ∃ pk,
-                              (array (t := i64) (hp + 32#64) hdrTail ⋆
-                                (array (t := i32) pGu pk ⋆ (array (t := i32) lits_ptr xs ⋆
-                                  (array (t := i32) pScr scr ⋆ R)))) _ ∧
-                              pk = gu.set (132 / 4) hw := ⟨_, ‹_›, ‹_›⟩
-                          have hpk' : pk = gu.set 33 hw := hpk
-                          subst hpk'
-                          exact hJgu (gu.set 33 hw, hw) _
-                            ⟨by simp [hpre.gu_len],
-                              fun i _ hni => List.getElem?_set_ne (Ne.symm hni),
-                              by exact List.getElem?_set_self hgu33_lt,
-                              Or.inr ⟨hne, hlo, hhi, halt⟩, hm_out⟩
-          · ftactic =>
-              have heq : hw0 = 0xFFFFFFFF#32 := by assumption
-              exact hJgu (gu, hw0) m
-                ⟨hpre.gu_len, fun _ _ _ => rfl,
-                  by rw [List.getElem?_eq_getElem hgu33_lt, ← hhw0_def],
-                  Or.inl ⟨heq, heq⟩, hm_top⟩
+                                        let st1t : KittenState := { st1 with ticks := tk' }
+                                        have hsh1t : st1t.ShapesOk E := { hsh1 with }
+                                        clear hm1_k hm1_s hmAdd'
+                                        obtain ⟨hinv1, hsync1, hbnd1⟩ :=
+                                          k2_add_clause_sz1_preserves hE hinvE hmv_ks hsync hnc_lt
+                                            hfit hxl0 (ht1 ▸ hpre.entails)
+                                        rw [← hRother] at hm2
+                                        exact k2_add_clause_sz1_tail hE hEcap hmv_ks
+                                          hsh1t rfl ⟨rfl, rfl, hlvl0, rfl, rfl, rfl, rfl, rfl, rfl,
+                                            rfl, rfl, rfl, rfl⟩ hsz1 h0_xs hgu'_33 hhwm0' hhwm_rel'
+                                          hinv1 hsync1 hbnd1
+                                          (sep_cast hm2 (by dsimp only [Rfr]; ac_rfl)) hfinish
+                                · ftactic => exact hretFalse
+                                · ftactic => exact hretFalse
+                                · ftactic => exact hretFalse
+                                · ftactic =>
+                                    have hsz2 : 2 ≤ sz.toNat := by
+                                      have h0 : sz ≠ 0#32 := by assumption
+                                      have h1 : sz ≠ 1#32 := by assumption
+                                      grind
+                                    have hsz_max : sz.toNat ≤ 16383 := by
+                                      have hnot : ¬ sz > 16383#32 := by assumption
+                                      bv_omega
+                                    have hnc_lt : ks.nc.toNat < E.maxCl := by
+                                      have hnl : ¬ ks.nc ≥ (kittenHdrWords ks)[92 / 4] := by
+                                        assumption
+                                      rw [hmc_h] at hnl; have := kittenSub_mc32_toNat hE; grind
+                                    have hca1 : ks.acap.toNat = E.acap := by
+                                      unfold dimacsBound at hac_b; have := hcl.acap_eq; grind
+                                    have hfit : ks.alen.toNat + sz.toNat ≤ E.acap := by
+                                      have hnot : ¬ ks.alen + sz > ks.acap := by assumption
+                                      have := hcl.alen_le; unfold dimacsBound at hac_b
+                                      have := hpre.sz_lt; grind
+                                    simp only [hmv_h, hmc_h]
+                                    rw [k2_add_ptr_clOff_c0 kPtr hE, k1_ptr_clsz_step kPtr hE,
+                                      k1_ptr_arena_step kPtr hE]
+                                    have hmK' : (kittenMem E kPtr ks ⋆
+                                        (array (t := i32) lits_ptr xs ⋆
+                                          (array (t := i32) pScr (scr.take L.k6Base) ⋆
+                                          (array (t := i64) (hp + 32#64) hdrTail ⋆
+                                            (array (t := i32) pGu gu' ⋆ R))))) m1 :=
+                                      sep_cast (mkK ()) (by dsimp only [Rfr]; ac_rfl)
+                                    exact k2_add_clause_ge2 hAddTicks hWatch hE hinvE hmv_ks
+                                      hmc_ks hsync hlvl0 hnc_lt hsz2 hsz_max
+                                      hpre.sz_le hfit hxlits hpre.entails hgu'_33
+                                      (by rw [hEcap]; exact hhwm0') hhwm_rel' hmK'
+                                      (fun ok ks' m' hm' hi' hmv' hsy' hlv' hnv' hna' has' hne'
+                                          hge' hhw' =>
+                                        hfinish ok ks' (sep_cast hm' (by dsimp only [Rfr]; ac_rfl))
+                                          (hEcap ▸ hi') hmv' hsy' hlv' hnv' hna' has' hne' hge'
+                                          (hEcap ▸ hhw'))
+                  · intro _Jgu hJgu
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic =>
+                          have hne : hw ≠ 0xFFFFFFFF#32 := by assumption
+                          rename_i _ pGu33 pGu33_h _ hmGu33
+                          rw [pGu33_h, show (20 / 4 : Nat) = 5 from rfl,
+                            show (132 / 4 : Nat) = 33 from rfl] at hmGu33
+                          exact ⟨(gu.set 5 miv).set 33 hw, by simp [hpre.gu_len],
+                            fun i _ h5 h33 => by
+                              rw [List.getElem?_set_ne (Ne.symm h33),
+                                List.getElem?_set_ne (Ne.symm h5)],
+                            List.getElem?_set_self (by rw [List.length_set, hpre.gu_len]; decide),
+                            sep_cast hmGu33 k2_sep_rot3⟩
+                      · ftactic =>
+                          have hff : hw = 0xFFFFFFFF#32 := by assumption
+                          have hhw0_ff : hw0 = 0xFFFFFFFF#32 := by
+                            rcases hrel with ⟨h0, _⟩ | ⟨_, _, hhi, _⟩
+                            · exact h0
+                            · rw [hff] at hhi; change 0xFFFFFFFF ≤ E.effV at hhi; omega
+                          rw [show (20 / 4 : Nat) = 5 from rfl] at hmGu5
+                          exact ⟨gu.set 5 miv, by simp [hpre.gu_len],
+                            fun i _ h5 _ => List.getElem?_set_ne (Ne.symm h5),
+                            by rw [hgu5_33, hhw0_ff, hff], sep_cast hmGu5 k2_sep_rot3⟩
 
 /-- Public `Spec.Kitten.kittenAddClauseSpec` FrameCalc WP proof for `kitten_add_clause`. -/
 public theorem kitten_add_clause_wp (Γ : Env)
     (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
-    (hAssign : Γ.Has "kitten_assign" kittenAssignSpec)
     (hAddTicks : Γ.Has "kitten_add_ticks" kittenAddTicksSpec)
     (hWatch : Γ.Has "kitten_watch_clause" kittenWatchClauseSpec) :
     ∀ args m Q X, kittenAddClauseSpec args m Q X →
@@ -1096,7 +1659,7 @@ public theorem kitten_add_clause_wp (Γ : Env)
       array (t := i32) lits_ptr xs ⋆ (bytes hp (KissatDimacs.toBytes h.d) ⋆ R)) m := by
     rw [fullHdr_eq_d_tail h hp] at hm
     exact sep_cast hm (by ac_rfl)
-  refine kitten_add_clause_full_wp Γ hMaxV hAssign hAddTicks hWatch
+  refine kitten_add_clause_full_wp Γ hMaxV hAddTicks hWatch
     hp lits_ptr sz P h.scratch_cap h.scratch_buf h.glue_used (fullHdrTailWords h)
     gu scr xs (bytes hp (KissatDimacs.toBytes h.d) ⋆ R) m Q X hpre hm'
     fun ok gu' scr' m' hpost hm_out => ?_
@@ -1113,7 +1676,6 @@ public theorem kitten_add_clause_wp (Γ : Env)
 /-- Public `Spec.Kitten.kittenAddClauseFullSpec` FrameCalc WP proof for `kitten_add_clause`. -/
 public theorem kitten_add_clause_full_wp_spec (Γ : Env)
     (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
-    (hAssign : Γ.Has "kitten_assign" kittenAssignSpec)
     (hAddTicks : Γ.Has "kitten_add_ticks" kittenAddTicksSpec)
     (hWatch : Γ.Has "kitten_watch_clause" kittenWatchClauseSpec) :
     ∀ args m Q X, kittenAddClauseFullSpec args m Q X →
@@ -1131,7 +1693,7 @@ public theorem kitten_add_clause_full_wp_spec (Γ : Env)
       array (t := i32) lits_ptr xs ⋆ (bytes hp (KissatDimacs.toBytes h.d) ⋆ R)) m := by
     rw [fullHdr_eq_d_tail h hp] at hm
     exact sep_cast hm (by ac_rfl)
-  refine kitten_add_clause_full_wp Γ hMaxV hAssign hAddTicks hWatch
+  refine kitten_add_clause_full_wp Γ hMaxV hAddTicks hWatch
     hp lits_ptr sz P h.scratch_cap h.scratch_buf h.glue_used (fullHdrTailWords h)
     gu scr xs (bytes hp (KissatDimacs.toBytes h.d) ⋆ R) m Q X hpre hm'
     fun ok gu' scr' m' hpost hm_out => ?_

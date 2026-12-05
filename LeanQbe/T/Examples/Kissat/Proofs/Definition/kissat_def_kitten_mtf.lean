@@ -68,7 +68,7 @@ public theorem kissat_def_kitten_mtf_wp (Γ : Env) :
   rintro ⟨hp, v, ⟨⟩⟩ m Q X ⟨h, scr, R, hok, hm, hQ⟩
   have hmv_lo : 256 ≤ (scr[fkhMaxV]?.getD 0#32).toNat := fidK6BufOk_mv_lo hok
   have hmv_hi : (scr[fkhMaxV]?.getD 0#32).toNat ≤ 8192 := fidK6BufOk_mv_hi hok
-  have hfit : 4224 + 45 * (scr[fkhMaxV]?.getD 0#32).toNat + (scr[fkhAcap]?.getD 0#32).toNat ≤
+  have hfit : 4224 + 47 * (scr[fkhMaxV]?.getD 0#32).toNat + (scr[fkhAcap]?.getD 0#32).toNat ≤
       scr.length := fidK6BufOk_fit hok
   have h4214 : 4214 < scr.length := by unfold fkhMaxV at *; omega
   have h4192 : 4192 < scr.length := by omega

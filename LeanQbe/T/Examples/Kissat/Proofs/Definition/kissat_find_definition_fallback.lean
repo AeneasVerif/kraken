@@ -63,11 +63,21 @@ public theorem kissat_find_definition_fallback_wp_framed (Γ : Env)
   unfold Func.wp kissat_find_definition_fallback_body
   sym =>
     fsteps_nogrp
-    · ftactic => exact hQ h vs0 m0 (hPost.refl _ _) htmk0 (fun _ _ => rfl) (fun _ _ => rfl) hm0
-    · ftactic => exact hQ h vs0 m0 (hPost.refl _ _) htmk0 (fun _ _ => rfl) (fun _ _ => rfl) hm0
-    · ftactic => exact hQ h vs0 m0 (hPost.refl _ _) htmk0 (fun _ _ => rfl) (fun _ _ => rfl) hm0
-    · ftactic => exact hQ h vs0 m0 (hPost.refl _ _) htmk0 (fun _ _ => rfl) (fun _ _ => rfl) hm0
-    · ftactic => exact hQ h vs0 m0 (hPost.refl _ _) htmk0 (fun _ _ => rfl) (fun _ _ => rfl) hm0
+    · ftactic =>
+        exact hQ h vs0 m0 (hPost.refl _ _) htmk0
+          (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) hm0
+    · ftactic =>
+        exact hQ h vs0 m0 (hPost.refl _ _) htmk0
+          (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) hm0
+    · ftactic =>
+        exact hQ h vs0 m0 (hPost.refl _ _) htmk0
+          (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) hm0
+    · ftactic =>
+        exact hQ h vs0 m0 (hPost.refl _ _) htmk0
+          (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) hm0
+    · ftactic =>
+        exact hQ h vs0 m0 (hPost.refl _ _) htmk0
+          (fun _ _ => rfl) (fun _ _ => rfl) (fun _ => rfl) hm0
     · ftactic =>
         have hscr_lt : h.scratch_cap.toNat < dimacsBound := hb0.scratch_cap_lt
         have hmv_lt : h.max_vars.toNat < 2 * dimacsBound := hb0.max_vars_lt
@@ -141,7 +151,9 @@ public theorem kissat_find_definition_fallback_wp_framed (Γ : Env)
                   exact m7b_solve_core_wp hE hPost hF Γ h_watch h_solve h_core h_cert
                     (acap := acap_v) (ab := ab) (pl := v <<< 1) (nl := (v <<< 1) ||| 1#32)
                     hb0 hlen0 hv0 hcap_def hv_lt hnp hnn hpl hnl hpos0 hneg0
-                    htmp_s htmk_s hk6_s' hpres_s hm_s' hQ
+                    htmp_s htmk_s hk6_s' hteid_ok hpres_s hm_s'
+                    fun h' vs' m' hp' ht' hsp' hsn' h1059 hm' =>
+                      hQ h' vs' m' hp' ht' hsp' hsn' (fun _ => h1059) hm'
                 · intro J_exit hExit
                   sym =>
                     fsteps_nogrp
@@ -266,7 +278,7 @@ public theorem kissat_find_definition_fallback_wp_framed (Γ : Env)
                                         have hw_entry : Entry F_cur h vs0
                                             (if side = 0#32 then 2 * v.toNat else 2 * v.toNat + 1)
                                             (scr1[off_s.toNat + idx1.toNat]?.getD 0#32) := by
-                                          rw [hpres1 _ hoff_bd]
+                                          rw [hpres1.1 _ (Or.inl hoff_bd)]
                                           by_cases h0 : side = 0#32
                                           · simp only [h0, ↓reduceIte] at hcnt hoff ⊢
                                             rw [hoff, show (0#32 : BitVec 32).toNat = 0 from rfl,
@@ -337,7 +349,9 @@ public theorem kissat_find_definition_fallback_wp_framed (Γ : Env)
                                                     refine m7b_bin_wp hPost hF
                                                       (acap := BitVec.setWidth 32 (h.scratch_cap -
                                                         BitVec.setWidth 64 (1096#64 + 2912#64)))
-                                                      hb0 hlen0 hbin_lt hacap hscan1_orig ?_ ?_
+                                                      hb0 hlen0 hbin_lt hacap
+                                                      (du_eid_and_1023 side idx1 (by omega))
+                                                      hscan1_orig ?_ ?_
                                                     · intro nv' nc' alen' nunits' teid' ab'
                                                         tmp' exp' tmk' scr' m' hteid' hsc'
                                                       refine hJb (nv', nc', alen', nunits',
@@ -375,7 +389,9 @@ public theorem kissat_find_definition_fallback_wp_framed (Γ : Env)
                                                       (acap := BitVec.setWidth 32 (h.scratch_cap -
                                                         BitVec.setWidth 64 (1096#64 + 2912#64)))
                                                       hb0 hlen0 hclause hmc_pos hmc_le hmc_mv
-                                                      hacap hab1_f hscan1_orig ?_ ?_
+                                                      hacap hab1_f
+                                                      (du_eid_and_1023 side idx1 (by omega))
+                                                      hscan1_orig ?_ ?_
                                                     · intro nv' nc' alen' nunits' teid' ab'
                                                         tmp' exp' tmk' scr' m' hteid' hsc'
                                                       refine hJb (nv', nc', alen', nunits',

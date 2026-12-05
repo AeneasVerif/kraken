@@ -33,14 +33,18 @@ import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_analyze_cla
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_analyze
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_solve
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_core
+import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_pick_random
+import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_shrink_and_shuffle
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_def_kitten_extract_and_solve
+import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_definition_dir
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_definition
+import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_gates_dir
 import LeanQbe.T.Examples.Kissat.Proofs.Definition.kissat_find_gates
 
 /-!
 # Canonical Upward-Only Certificate Hub for `Definition` (`Proofs.Definition`)
 
-Assembles `SegCert deps Src.Definition.fns Spec.Definition.specs` from the `26` per-function
+Assembles `SegCert deps Src.Definition.fns Spec.Definition.specs` from the `30` per-function
 FrameCalc WP proofs under `LeanQbe.T.Examples.Kissat.Proofs.Definition.*`
 (`set_option framecalc.check true`, `0` `Proof.*` imports, `0` `FullMem`, `0` `public section`).
 -/
@@ -71,12 +75,12 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
   , ⟨"kitten_init", [i64, i32], [], kittenInitUnitSpec, true⟩
   , ⟨"kitten_add_clause", [i64, i64, i32], [.bool], kittenAddClauseUnitSpec, true⟩
   , ⟨"kitten_solve", [i64, i64], [i64], kittenSolveUnitSpec, true⟩
-  , ⟨"kissat_find_equivalence_gate", [i64, i32, i32], [.bool],
-      findEquivGateM8SpecWith defGatesEmpFrame, true⟩
+  , ⟨"kissat_find_equivalence_gate_dir", [i64, i32, i32, .bool], [.bool],
+      findEquivGateDirM8SpecWith defGatesEmpFrame, true⟩
   , ⟨"kissat_find_and_gate", [i64, i32, i32, i32], [.bool],
-      findAndGateM8SpecWith defGatesEmpFrame, true⟩
-  , ⟨"kissat_find_if_then_else_gate", [i64, i32, i32, i32], [.bool],
-      findIteGateM8SpecWith defGatesEmpFrame, true⟩ ]
+      findAndGateM8BveSpecWith defGatesEmpFrame, true⟩
+  , ⟨"kissat_find_ite_gate_side", [i64, i32, i32, i32, .bool], [.bool],
+      findIteGateSideM8SpecWith defGatesEmpFrame, true⟩ ]
 
 public theorem specs_sigs :
     Spec.Definition.specs.map SpecEntry.sig = Src.Definition.fns.map Fn.sig := by
@@ -93,7 +97,7 @@ public theorem deps_nodup :
     (deps.map SpecEntry.name).Nodup := by
   decide
 
-/-- Top-level segmented soundness certificate for `Src.Definition` (`26` functions, `12` deps). -/
+/-- Top-level segmented soundness certificate for `Src.Definition` (`30` functions, `12` deps). -/
 public theorem cert : SegCert deps Src.Definition.fns Spec.Definition.specs := by
   intro Γ hDeps hOwn
   have hEqFb : Γ.Has "kissat_find_equivalence_gate_fallback"
@@ -133,20 +137,20 @@ public theorem cert : SegCert deps Src.Definition.fns Spec.Definition.specs := b
   have hKSolve : Γ.Has "kitten_solve" kittenSolveUnitSpec :=
     hDeps.has (e := ⟨"kitten_solve", [i64, i64], [i64], kittenSolveUnitSpec, true⟩)
       (by simp [deps]) (by unfold kittenSolveUnitSpec; xfree)
-  have hEq : Γ.Has "kissat_find_equivalence_gate"
-      (findEquivGateM8SpecWith defGatesEmpFrame) :=
-    hDeps.has (e := ⟨"kissat_find_equivalence_gate", [i64, i32, i32], [.bool],
-        findEquivGateM8SpecWith defGatesEmpFrame, true⟩)
-      (by simp [deps]) (by xfree)
-  have hAnd : Γ.Has "kissat_find_and_gate" (findAndGateM8SpecWith defGatesEmpFrame) :=
+  have hEqDir : Γ.Has "kissat_find_equivalence_gate_dir"
+      (findEquivGateDirM8SpecWith defGatesEmpFrame) :=
+    hDeps.has (e := ⟨"kissat_find_equivalence_gate_dir", [i64, i32, i32, .bool], [.bool],
+        findEquivGateDirM8SpecWith defGatesEmpFrame, true⟩)
+      (by simp [deps]) (findEquivGateDirM8SpecWith_xfree _)
+  have hAnd : Γ.Has "kissat_find_and_gate" (findAndGateM8BveSpecWith defGatesEmpFrame) :=
     hDeps.has (e := ⟨"kissat_find_and_gate", [i64, i32, i32, i32], [.bool],
-        findAndGateM8SpecWith defGatesEmpFrame, true⟩)
-      (by simp [deps]) (by xfree)
-  have hIte : Γ.Has "kissat_find_if_then_else_gate"
-      (findIteGateM8SpecWith defGatesEmpFrame) :=
-    hDeps.has (e := ⟨"kissat_find_if_then_else_gate", [i64, i32, i32, i32], [.bool],
-        findIteGateM8SpecWith defGatesEmpFrame, true⟩)
-      (by simp [deps]) (by xfree)
+        findAndGateM8BveSpecWith defGatesEmpFrame, true⟩)
+      (by simp [deps]) (findAndGateM8BveSpecWith_xfree _)
+  have hIte : Γ.Has "kissat_find_ite_gate_side"
+      (findIteGateSideM8SpecWith defGatesEmpFrame) :=
+    hDeps.has (e := ⟨"kissat_find_ite_gate_side", [i64, i32, i32, i32, .bool], [.bool],
+        findIteGateSideM8SpecWith defGatesEmpFrame, true⟩)
+      (by simp [deps]) (findIteGateSideM8SpecWith_xfree _)
   have hWatchFb : Γ.Has "kissat_def_kitten_watch_fallback" defKittenWatchFallbackSpec :=
     hOwn.has (e := ⟨"kissat_def_kitten_watch_fallback", [i64, i32, i32, i32, i32], [],
         defKittenWatchFallbackSpec, true⟩)
@@ -234,18 +238,29 @@ public theorem cert : SegCert deps Src.Definition.fns Spec.Definition.specs := b
   have hCore : Γ.Has "kissat_def_kitten_core" defKittenCoreSpec :=
     hOwn.has (e := ⟨"kissat_def_kitten_core", [i64], [], defKittenCoreSpec, true⟩)
       (by simp [Spec.Definition.specs]) (by unfold defKittenCoreSpec; xfree)
+  have hRand : Γ.Has "kissat_def_pick_random" defPickRandomSpec :=
+    hOwn.has (e := ⟨"kissat_def_pick_random", [i64, i32], [i32], defPickRandomSpec, true⟩)
+      (by simp [Spec.Definition.specs]) (by unfold defPickRandomSpec; xfree)
+  have hShrink : Γ.Has "kissat_def_kitten_shrink_and_shuffle" defKittenShrinkAndShuffleSpec :=
+    hOwn.has (e := ⟨"kissat_def_kitten_shrink_and_shuffle", [i64, i32], [.bool],
+        defKittenShrinkAndShuffleSpec, true⟩)
+      (by simp [Spec.Definition.specs]) (by unfold defKittenShrinkAndShuffleSpec; xfree)
   have hExtract :
       Γ.Has "kissat_def_kitten_extract_and_solve" defKittenExtractAndSolveSpec :=
-    hOwn.has (e := ⟨"kissat_def_kitten_extract_and_solve", [i64, i32, i32, i32, .bool, i32],
-        [.bool], defKittenExtractAndSolveSpec, true⟩)
+    hOwn.has (e := ⟨"kissat_def_kitten_extract_and_solve", [i64, i32, i32, i32, i32, i32],
+        [i64], defKittenExtractAndSolveSpec, true⟩)
       (by simp [Spec.Definition.specs]) (by unfold defKittenExtractAndSolveSpec; xfree)
-  have hFindDef : Γ.Has "kissat_find_definition" findDefinitionSpec :=
-    hOwn.has (e := ⟨"kissat_find_definition", [i64, i32, i32, i32], [],
-        findDefinitionSpec, true⟩)
-      (by simp [Spec.Definition.specs]) (by unfold findDefinitionSpec; xfree)
+  have hFindDefDir : Γ.Has "kissat_find_definition_dir" findDefinitionDirSpec :=
+    hOwn.has (e := ⟨"kissat_find_definition_dir", [i64, i32, i32, i32, .bool], [],
+        findDefinitionDirSpec, true⟩)
+      (by simp [Spec.Definition.specs]) (by unfold findDefinitionDirSpec; xfree)
+  have hFindGatesDir : Γ.Has "kissat_find_gates_dir" findGatesDirSpec :=
+    hOwn.has (e := ⟨"kissat_find_gates_dir", [i64, i32, i32, i32, .bool], [],
+        findGatesDirSpec, true⟩)
+      (by simp [Spec.Definition.specs]) (by unfold findGatesDirSpec; xfree)
   simp only [Src.Definition.fns, Spec.Definition.specs]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_watch_fallback_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_assign_fallback_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_mtf_fallback_wp Γ⟩
@@ -275,9 +290,14 @@ public theorem cert : SegCert deps Src.Definition.fns Spec.Definition.specs := b
       kissat_def_kitten_analyze_wp Γ hAnaCl hBt hMtf hWatch hAssign⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_solve_wp Γ hBt hAssign hProp hAna⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_kitten_core_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_def_pick_random_wp Γ⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩,
+      kissat_def_kitten_shrink_and_shuffle_wp Γ hWatch hRand hSolve hCore⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       kissat_def_kitten_extract_and_solve_wp Γ hDefMaxV hWatch hSolve hCore⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_find_definition_wp Γ hDefMaxV hExtract hCert⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_find_gates_wp Γ hEq hAnd hIte hFindDef⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_find_definition_dir_wp Γ hDefMaxV hExtract hShrink hCert⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_find_definition_wp Γ hFindDefDir⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_find_gates_dir_wp Γ hEqDir hAnd hIte hFindDefDir⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_find_gates_wp Γ hFindGatesDir⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

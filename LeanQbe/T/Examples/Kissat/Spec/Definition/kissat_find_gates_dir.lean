@@ -40,6 +40,7 @@ and falls back to `kissat_find_definition_dir`. -/
         DefEntryOk F vs.arena h.cur_vars.toNat (2 * v.toNat + 1)
           (vs.scratch_buf[m8NegOff + j]?.getD 0#32)) ∧
       (vs.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat ∧
+      DefNonBinDisjoint vs.scratch_buf vs.arena np.toNat nn.toNat ∧
       (Eq (h.At hp) ⋆ ArrSet h defGatesM8Arrs vs ⋆ R) m ∧
       ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         DefGatesM8Ext F np.toNat nn.toNat vs.scratch_buf (h, vs) (h', vs') →

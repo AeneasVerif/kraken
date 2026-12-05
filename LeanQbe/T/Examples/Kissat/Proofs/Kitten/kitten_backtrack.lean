@@ -80,7 +80,7 @@ private theorem k1_bt_tail_step (L : KittenLayout) {ks st : KittenState}
   have hne_x0 : lit.toNat ^^^ 1 ≠ 2 * w := by omega
   have hne_x1 : lit.toNat ^^^ 1 ≠ 2 * w + 1 := by omega
   dsimp only; rw [hdiv, hxor]
-  refine ⟨List.getElem?_set_ne hne_v, List.getElem?_set_ne hne_v, rfl, ?_, ?_, rfl, rfl⟩
+  refine ⟨List.getElem?_set_ne hne_v, List.getElem?_set_ne hne_v, rfl, ?_, ?_, rfl, rfl, rfl, rfl⟩
   · rw [List.getElem?_set_ne hne_x0, List.getElem?_set_ne hne_l0]
   · rw [List.getElem?_set_ne hne_x1, List.getElem?_set_ne hne_l1]
 

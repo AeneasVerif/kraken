@@ -42,13 +42,14 @@ private theorem solveKeep_to_Q {hp pk : BitVec 64} {hdr : List (BitVec 64)}
       slab'[khNv]? = kbuf[khNv]? →
       (kbuf[khNc]?.getD 0#32).toNat ≤ (slab'[khNc]?.getD 0#32).toNat →
       slab'[khOrigNc]? = kbuf[khOrigNc]? → slab'[khAcap]? = kbuf[khAcap]? →
+      (∀ cid < (kbuf[khNc]?.getD 0#32).toNat, slab'[2400 + cid]? = kbuf[2400 + cid]?) →
       (array64 (hp + 32) (hdr.set hdrFuelIdx fuel') ⋆ array (t := i32) pk slab' ⋆ R) m' →
       Q (r, ()) m')
     {fuel' : BitVec 64} (hfl : fuel'.toNat ≤ (hdr[hdrFuelIdx]?.getD 0#64).toNat)
     (hs : SolveKeep kbuf kb)
     (hm : (array64 (hp + 32) (hdr.set hdrFuelIdx fuel') ⋆ array (t := i32) pk kb ⋆ R) m)
     (r : BitVec 64) : Q (r, ()) m :=
-  hQ r fuel' kb m hfl hs.1 hs.2.1 hs.2.2.1 hs.2.2.2.1 hs.2.2.2.2.1 hs.2.2.2.2.2 hm
+  hQ r fuel' kb m hfl hs.1 hs.2.1 hs.2.2.1 hs.2.2.2.1 hs.2.2.2.2.1 hs.2.2.2.2.2.1 hs.2.2.2.2.2.2 hm
 
 private theorem solve_call_bt {Γ : Env} {Q : Post [i64]} {X : XPost}
     {pk : BitVec 64} {kbuf kb : List (BitVec 32)} {F : Mem 64 → Prop}
@@ -86,8 +87,10 @@ private theorem solve_call_prop {Γ : Env} {Q : Post [i64]} {X : XPost}
     wp Γ Q X (Expr.call (as := [i64]) (bs := [i32])
       "kissat_def_kitten_propagate_fallback" (.var pk, ()) kcont) m := by
   refine wp_call_of_spec _ _ (hProp (pk, ()) m _ X ?_)
-  refine ⟨kb, F, hs.1, by framecalc, fun r kb' m' hok hlen h0 h1 h2 h15 _ hm' => ?_⟩
-  exact hk r kb' m' (solveKeep_of_prop hs hok hlen h0 h1 h2 h15) (by framecalc)
+  refine ⟨kb, F, hs.1, by framecalc, fun r kb' m' hok hlen h0 h1 h2 h15 haux hm' => ?_⟩
+  exact hk r kb' m' (solveKeep_of_prop hs hok hlen h0 h1 h2 h15
+    (fun cid hcid => (haux cid (by have hnc := hs.1.2.2.1; unfold khNc at hnc hcid; omega)).2.2))
+    (by framecalc)
 
 private theorem solve_call_analyze {Γ : Env} {Q : Post [i64]} {X : XPost}
     {pk : BitVec 64} {kbuf kb : List (BitVec 32)} {F : Mem 64 → Prop}
@@ -99,8 +102,8 @@ private theorem solve_call_analyze {Γ : Env} {Q : Post [i64]} {X : XPost}
     wp Γ Q X (Expr.call (as := [i64, i32]) (bs := [.bool])
       "kissat_def_kitten_analyze_fallback" (.var pk, .var cfl, ()) kcont) m := by
   refine wp_call_of_spec _ _ (hAna (pk, cfl, ()) m _ X ?_)
-  refine ⟨kb, F, hs.1, by framecalc, fun ok kb' m' hok hlen h0 h2 h15 h1 hm' => ?_⟩
-  exact hk ok kb' m' (solveKeep_of_analyze hs hok hlen h0 h2 h15 h1) (by framecalc)
+  refine ⟨kb, F, hs.1, by framecalc, fun ok kb' m' hok hlen h0 h2 h15 h1 haux hm' => ?_⟩
+  exact hk ok kb' m' (solveKeep_of_analyze hs hok hlen h0 h2 h15 h1 haux) (by framecalc)
 
 private theorem hdr_set_17_idem {hdr : List (BitVec 64)} (v1 v2 : BitVec 64) :
     (hdr.set 17 v1).set 17 v2 = hdr.set 17 v2 := by
@@ -181,6 +184,7 @@ private theorem solve_pick_wp {Γ : Env}
       slab'[khNv]? = kbuf[khNv]? →
       (kbuf[khNc]?.getD 0#32).toNat ≤ (slab'[khNc]?.getD 0#32).toNat →
       slab'[khOrigNc]? = kbuf[khOrigNc]? → slab'[khAcap]? = kbuf[khAcap]? →
+      (∀ cid < (kbuf[khNc]?.getD 0#32).toNat, slab'[2400 + cid]? = kbuf[2400 + cid]?) →
       (array64 (hp + 32) (hdr.set hdrFuelIdx fuel') ⋆ array (t := i32) pk slab' ⋆ R) m' →
       Q (r, ()) m')
     (hJo : ∀ cf' kb' m', SolveKeep kbuf kb' →
@@ -372,7 +376,7 @@ public theorem kissat_def_kitten_solve_fallback_wp (Γ : Env)
           subst_eqs; framecalc
         clear hnv_c hnc_c hc hm2_raw
         have hacap_eq : kbuf[15]? = some (kb2[15]'(by omega)) := by
-          have h15 : kb2[15]? = kbuf[15]? := hsk2.2.2.2.2.2
+          have h15 : kb2[15]? = kbuf[15]? := hsk2.2.2.2.2.2.1
           rw [← h15, List.getElem?_eq_getElem (by omega)]
         generalize kb2[0] = nv at hnv_le ⊢
         generalize kb2[1] = nc at hnc_le ⊢
@@ -395,7 +399,7 @@ public theorem kissat_def_kitten_solve_fallback_wp (Γ : Env)
           have hac_fit : 2912 + acap.toNat ≤ kbu.length := by
             have hf := k6BufOk_acap_fit hsku.1
             unfold khAcap at hf
-            have h15 : kbu[15]? = some acap := hsku.2.2.2.2.2.trans hacap_eq
+            have h15 : kbu[15]? = some acap := hsku.2.2.2.2.2.1.trans hacap_eq
             rw [h15] at hf; simpa using hf
           let UInv (kb' : List (BitVec 32)) (m' : Mem 64) : Prop :=
             SolveKeep kbuf kb' ∧

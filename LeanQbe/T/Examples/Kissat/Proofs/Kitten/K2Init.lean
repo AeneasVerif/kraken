@@ -78,8 +78,13 @@ public theorem k2i_pull8 {A0 A1 A2 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop} :
       (A8 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R))))))))) := by
   rw [k2i_pull7 (A0 := A1), k2i_pull1]
 
+public theorem k2i_pull9 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 R : Mem 64 → Prop} :
+    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ R)))))))))) =
+      (A9 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R)))))))))) := by
+  rw [k2i_pull8 (A0 := A1), k2i_pull1]
+
 /-- Arrays of `kittenMem` untouched by `kitten_init` (`trl`, `ana`, `kl`, `assump`, `wlink`,
-`clOff`, `clSz`, `arena`). -/
+`clOff`, `clSz`, `units`, `arena`). -/
 @[expose] public def kittenInitRest (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState) :
     Mem 64 → Prop :=
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks.trl ⋆
@@ -90,7 +95,20 @@ public theorem k2i_pull8 {A0 A1 A2 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop} :
     (kittenInterleave ks.wnext ks.wblit) ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena
+
+public theorem k2i_ptr_wtail_of_whead (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
+    ((((kPtr + BitVec.ofNat 64 (4 * E.oWHead)) +
+        BitVec.setWidth 64 (E.mv32 <<< (1 : Nat)) * 4) +
+        BitVec.setWidth 64 (E.mc32 <<< (2 : Nat)) * 4) +
+        BitVec.setWidth 64 E.mc32 * 4) +
+        BitVec.setWidth 64 E.mc32 * 4 =
+      kPtr + BitVec.ofNat 64 (4 * E.oWTail) := by
+  have := kittenSub_effV_bounds hE; have := kittenSub_maxCl_bounds hE
+  have := kittenSub_mv32_toNat hE; have := kittenSub_mc32_toNat hE
+  unfold KittenSub.oWTail KittenSub.oClSz KittenSub.oClOff KittenSub.oWLink KittenSub.oWHead
+  grind
 
 public theorem kittenMem_eq_init (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState) :
     kittenMem E kPtr ks =
@@ -103,12 +121,11 @@ public theorem kittenMem_eq_init (E : KittenSub) (kPtr : BitVec 64) (ks : Kitten
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
        array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) ks.whead ⋆
+       array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks.wtail ⋆
        kittenInitRest E kPtr ks) := by
-  unfold kittenMem kittenInitRest; simp only [sep_assoc]
-  congr 1; congr 1; congr 1; congr 1; congr 1; congr 1
-  rw [k2i_pull1]
-  congr 1; rw [k2i_pull4]
-  congr 1; rw [k2i_pull4]
+  unfold kittenMem kittenInitRest
+  funext m; apply propext
+  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
 
 /-- Split `array (t := i32) p scr` at an arbitrary valid target sub-layout `E` (`E.cap = L`),
 even when the previous header's `max_v` differs from `E.effV`. -/
@@ -180,7 +197,7 @@ public theorem k2i_mc_clamp_le {E : KittenSub} (hE : E.Valid)
 public theorem k2i_acap_eq {E : KittenSub} (hE : E.Valid) {cap : BitVec 64}
     (hlen : E.cap.scrLen = cap.toNat) :
     ((cap -
-      ((((((1280#32 + (E.cap.mv32 <<< (1#32 : BitVec 32))) + 32#32) + 12#32 * E.mv32) +
+      ((((((1280#32 + (E.cap.mv32 <<< (1#32 : BitVec 32))) + 32#32) + 15#32 * E.mv32) +
         (E.mv32 >>> (1#32 : BitVec 32))) + 6#32 * E.mc32).setWidth 64)).setWidth 32) =
       BitVec.ofNat 32 E.acap := by
   have := hE.1.2.1; have := kittenSub_effV_bounds hE
@@ -223,6 +240,8 @@ public theorem k2i_finish_inv_hwm {E : KittenSub} (hE : E.Valid)
     (e_mo : ks'.max_orig = BitVec.ofNat 32 E.maxOrig) (e_mc : ks'.max_cl = E.mc32)
     (e_al : ks'.alen = 0#32) (e_in : ks'.incons = 0#32) (e_na : ks'.nassump = 0#32)
     (e_nk : ks'.nkl = 0#32) (e_nn : ks'.nana = 0#32)
+    (e_fc : ks'.hdrTail[1]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32)
+    (e_nu : ks'.hdrTail[4]?.getD 0#32 = 0#32)
     (hlvl_p : ∀ v < lim.toNat, ks'.lvlArr[v]? = some 0#32)
     (hlvl_t : ∀ v, lim.toNat ≤ v → v < E.effV → ks'.lvlArr[v]? = ks0.lvlArr[v]?)
     (hrsn_p : ∀ v < lim.toNat, ks'.rsn[v]? = some 0xFFFFFFFF#32)
@@ -232,7 +251,9 @@ public theorem k2i_finish_inv_hwm {E : KittenSub} (hE : E.Valid)
     (hval_p : ∀ l < 2 * lim.toNat, ks'.vals[l]? = some 0#8)
     (hval_t : ∀ l, 2 * lim.toNat ≤ l → l < 2 * E.effV → ks'.vals[l]? = ks0.vals[l]?)
     (hwh_p : ∀ l < 2 * lim.toNat, ks'.whead[l]? = some 0xFFFFFFFF#32)
-    (hwh_t : ∀ l, 2 * lim.toNat ≤ l → l < 2 * E.effV → ks'.whead[l]? = ks0.whead[l]?) :
+    (hwh_t : ∀ l, 2 * lim.toNat ≤ l → l < 2 * E.effV → ks'.whead[l]? = ks0.whead[l]?)
+    (hwt_p : ∀ l < 2 * lim.toNat, ks'.wtail[l]? = some 0xFFFFFFFF#32)
+    (hwt_t : ∀ l, 2 * lim.toNat ≤ l → l < 2 * E.effV → ks'.wtail[l]? = ks0.wtail[l]?) :
     (∀ P, KittenInv E.cap P ks') ∧ KittenTrailSynced ks' ∧
     KittenHwmClean E.cap
       (if nv = E.mv32 then 0#32 else if prev_mv ≠ E.mv32 then 0xFFFFFFFF#32
@@ -245,7 +266,9 @@ public theorem k2i_finish_inv_hwm {E : KittenSub} (hE : E.Valid)
       ks0.lvlArr[v]? = some 0#32 ∧ ks0.rsn[v]? = some 0xFFFFFFFF#32 ∧
       ks0.flags[v]? = some 0#32 ∧ ks0.vals[2 * v]? = some 0#8 ∧
       ks0.vals[2 * v + 1]?.getD 0#8 = 0#8 ∧ ks0.whead[2 * v]?.getD 0#32 = 0xFFFFFFFF#32 ∧
-      ks0.whead[2 * v + 1]?.getD 0#32 = 0xFFFFFFFF#32 := by
+      ks0.whead[2 * v + 1]?.getD 0#32 = 0xFFFFFFFF#32 ∧
+      ks0.wtail[2 * v]?.getD 0#32 = 0xFFFFFFFF#32 ∧
+      ks0.wtail[2 * v + 1]?.getD 0#32 = 0xFFFFFFFF#32 := by
     intro v hlv hvnv; rw [hlim_eq] at hlv; split at hlv
     · rename_i hc
       rcases hhwm0 with rfl | ⟨_, _, _, _, hcl⟩
@@ -258,7 +281,8 @@ public theorem k2i_finish_inv_hwm {E : KittenSub} (hE : E.Valid)
           k2i_getD_some (by rw [hsh0.rsn_len]; omega) hvc.2.1,
           k2i_getD_some (by rw [hsh0.flags_len]; omega) hvc.2.2.1,
           k2i_getD_some (by rw [hsh0.vals_len]; omega) hvc.2.2.2.1,
-          hvc.2.2.2.2.1, hvc.2.2.2.2.2.1, hvc.2.2.2.2.2.2⟩
+          hvc.2.2.2.2.1, hvc.2.2.2.2.2.1, hvc.2.2.2.2.2.2.1,
+          hvc.2.2.2.2.2.2.2.1, hvc.2.2.2.2.2.2.2.2⟩
     · omega
   have hvars' : ∀ v < nv.toNat, ks'.lvlArr[v]? = some 0#32 ∧ ks'.rsn[v]? = some 0xFFFFFFFF#32 ∧
       ks'.flags[v]? = some 0#32 := fun v hv => by
@@ -269,19 +293,22 @@ public theorem k2i_finish_inv_hwm {E : KittenSub} (hE : E.Valid)
         hfl_t v (by omega) (by omega)]
       exact ⟨hc.1, hc.2.1, hc.2.2.1⟩
   have hlits' : ∀ l < 2 * nv.toNat, ks'.vals[l]? = some 0#8 ∧
-      ks'.whead[l]? = some 0xFFFFFFFF#32 := fun l hl => by
+      ks'.whead[l]? = some 0xFFFFFFFF#32 ∧ ks'.wtail[l]? = some 0xFFFFFFFF#32 := fun l hl => by
     by_cases hll : l < 2 * lim.toNat
-    · exact ⟨hval_p l hll, hwh_p l hll⟩
+    · exact ⟨hval_p l hll, hwh_p l hll, hwt_p l hll⟩
     · have hc := hclean0 (l / 2) (by omega) (by omega)
-      rw [hval_t l (by omega) (by omega), hwh_t l (by omega) (by omega)]
+      rw [hval_t l (by omega) (by omega), hwh_t l (by omega) (by omega),
+        hwt_t l (by omega) (by omega)]
       rcases Nat.mod_two_eq_zero_or_one l with hm0 | hm1
       · rw [show l = 2 * (l / 2) by omega]
-        exact ⟨hc.2.2.2.1, k2i_getD_some (by rw [hsh0.whead_len]; omega) hc.2.2.2.2.2.1⟩
+        exact ⟨hc.2.2.2.1, k2i_getD_some (by rw [hsh0.whead_len]; omega) hc.2.2.2.2.2.1,
+          k2i_getD_some (by rw [hsh0.wtail_len]; omega) hc.2.2.2.2.2.2.2.1⟩
       · rw [show l = 2 * (l / 2) + 1 by omega]
         exact ⟨k2i_getD_some (by rw [hsh0.vals_len]; omega) hc.2.2.2.2.1,
-          k2i_getD_some (by rw [hsh0.whead_len]; omega) hc.2.2.2.2.2.2⟩
+          k2i_getD_some (by rw [hsh0.whead_len]; omega) hc.2.2.2.2.2.2.1,
+          k2i_getD_some (by rw [hsh0.wtail_len]; omega) hc.2.2.2.2.2.2.2.2⟩
   have hinv := kittenInit_finish_inv hE hsh' hnv_le e_nv e_nc e_lvl e_prop e_te e_un e_ac e_mv
-    e_mo e_mc e_al e_in e_na e_nk e_nn hvars' hlits'
+    e_mo e_mc e_al e_in e_na e_nk e_nn e_fc e_nu hvars' hlits'
   refine ⟨hinv.1, hinv.2, ?_⟩
   have hvalid' : 256 ≤ ks'.max_v.toNat ∧ ks'.max_v.toNat ≤ E.cap.maxV ∧ ks'.max_v.toNat % 2 = 0 :=
     by rw [e_mv, hmv_toNat]; exact hE.2
@@ -292,7 +319,7 @@ public theorem k2i_finish_inv_hwm {E : KittenSub} (hE : E.Valid)
     have hv' := hvars' v (by rw [hmv_eq, hmv_toNat]; exact hvL)
     have hl0 := hlits' (2 * v) (by rw [hmv_eq, hmv_toNat]; omega)
     have hl1 := hlits' (2 * v + 1) (by rw [hmv_eq, hmv_toNat]; omega)
-    simp [hv'.1, hv'.2.1, hv'.2.2, hl0.1, hl0.2, hl1.1, hl1.2]
+    simp [hv'.1, hv'.2.1, hv'.2.2, hl0.1, hl0.2.1, hl0.2.2, hl1.1, hl1.2.1, hl1.2.2]
   · simp only [hmv_eq, ↓reduceIte]
     split
     · exact Or.inl rfl
@@ -317,7 +344,9 @@ public theorem k2i_finish_inv_hwm {E : KittenSub} (hE : E.Valid)
             hval_t (2 * v) (by rw [hlim_nv]; omega) (by omega),
             hval_t (2 * v + 1) (by rw [hlim_nv]; omega) (by omega),
             hwh_t (2 * v) (by rw [hlim_nv]; omega) (by omega),
-            hwh_t (2 * v + 1) (by rw [hlim_nv]; omega) (by omega), hks0_eq]
+            hwh_t (2 * v + 1) (by rw [hlim_nv]; omega) (by omega),
+            hwt_t (2 * v) (by rw [hlim_nv]; omega) (by omega),
+            hwt_t (2 * v + 1) (by rw [hlim_nv]; omega) (by omega), hks0_eq]
           exact hcl v (by have := (hult_iff _ _).mp hult; omega)
             (by rw [hprev_raw, hpm, hmv_toNat]; exact hvm)
         · simp only [hult, Bool.false_eq_true, ↓reduceIte]
@@ -331,7 +360,9 @@ public theorem k2i_finish_inv_hwm {E : KittenSub} (hE : E.Valid)
             hval_t (2 * v) (by omega) (by omega),
             hval_t (2 * v + 1) (by omega) (by omega),
             hwh_t (2 * v) (by omega) (by omega),
-            hwh_t (2 * v + 1) (by omega) (by omega), hks0_eq]
+            hwh_t (2 * v + 1) (by omega) (by omega),
+            hwt_t (2 * v) (by omega) (by omega),
+            hwt_t (2 * v + 1) (by omega) (by omega), hks0_eq]
           exact hcl v hvL (by rw [hprev_raw, hpm, hmv_toNat]; exact hvm)
 
 public theorem k2i_build_full_post {h : FullHdr} {E : KittenSub} {ks' : KittenState}
@@ -349,7 +380,8 @@ public theorem k2i_build_full_post {h : FullHdr} {E : KittenSub} {ks' : KittenSt
     (e_in : ks'.incons = 0#32) (e_na : ks'.nassump = 0#32) (e_st : ks'.status = 0#32)
     (e_op : ks'.openCnt = 0#32) (e_mv : ks'.max_v = E.mv32) (e_nq : ks'.neq = 0#32)
     (hgu'_len : gu'.length = 64)
-    (hgu_other : ∀ i < 64, i ≠ 33 → gu'[i]? = gu[i]?)
+    (hgu_other : ∀ i < 64, i ≠ 5 → i ≠ 33 → gu'[i]? = gu[i]?)
+    (hgu5_zero : gu'[5]? = some 0#32)
     (hgu33_eq : gu'[33]? = some
       (if nv = E.mv32 then 0#32 else if prev_mv ≠ E.mv32 then 0xFFFFFFFF#32
        else if hw.ult nv then nv else hw)) :
@@ -396,6 +428,7 @@ public theorem k2i_build_full_post {h : FullHdr} {E : KittenSub} {ks' : KittenSt
       scr_len := hscr'_len
       prefix_eq := hpref
       gu_other := hgu_other
+      gu5_zero := hgu5_zero
       hw_eq_max := hgu33_mv
       hw_lt_max := hhwm_lt
       hwmClean := by rw [hof, hgu33_eq, Option.getD_some, ← hEcap]; exact hhwmF
@@ -505,10 +538,10 @@ public theorem k2i_fill_i32_loop {Γ : Env} {Q : Post []} {X : XPost}
             rw [show BitVec.ofNat 32 lim.toNat = lim from BitVec.eq_of_toNat_eq (by simp)]
             exact hcont arr m' hlen hpref htail hm')
 
-/-- Compact right-associated 9-array mutable heap view for `kitten_init`. -/
+/-- Compact right-associated 10-array mutable heap view for `kitten_init`. -/
 @[expose, reducible] public def K2InitMem (E : KittenSub) (kPtr : BitVec 64)
     (hdr lvl rsn qp qn qst fl : List (BitVec 32)) (vals : List (BitVec 8))
-    (wh : List (BitVec 32)) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+    (wh wt : List (BitVec 32)) (R : Mem 64 → Prop) : Mem 64 → Prop :=
   array (t := i32) kPtr hdr ⋆
     (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) lvl ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) rsn ⋆
@@ -517,7 +550,115 @@ public theorem k2i_fill_i32_loop {Γ : Env} {Q : Post []} {X : XPost}
             (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oQStamp)) qst ⋆
               (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) fl ⋆
                 (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) vals ⋆
-                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) wh ⋆ R))))))))
+                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) wh ⋆
+                    (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) wt ⋆ R)))))))))
+
+/-- Generic `while (i < lim) { a[i] = val; b[i] = val; i++; }` loop for `whead` + `wtail`. -/
+public theorem k2i_fill_pair_i32_loop {Γ : Env} {Q : Post []} {X : XPost}
+    {ptrA ptrB : BitVec 64} {xsA xsB : List (BitVec 32)} {lim val : BitVec 32}
+    {R : Mem 64 → Prop} {m : Mem 64} {cont : Tup Val [i32] → Expr Val Cont []}
+    (hlimA : lim.toNat ≤ xsA.length) (hlimB : lim.toNat ≤ xsB.length)
+    (hlim_b : lim.toNat < 2 ^ 31)
+    (hm : (array (t := i32) ptrA xsA ⋆ (array (t := i32) ptrB xsB ⋆ R)) m)
+    (hcont : ∀ (xsA' xsB' : List (BitVec 32)) (m' : Mem 64),
+      xsA'.length = xsA.length → xsB'.length = xsB.length →
+      (∀ j < lim.toNat, xsA'[j]? = some val) →
+      (∀ j, lim.toNat ≤ j → j < xsA.length → xsA'[j]? = xsA[j]?) →
+      (∀ j < lim.toNat, xsB'[j]? = some val) →
+      (∀ j, lim.toNat ≤ j → j < xsB.length → xsB'[j]? = xsB[j]?) →
+      (array (t := i32) ptrA xsA' ⋆ (array (t := i32) ptrB xsB' ⋆ R)) m' →
+      wp Γ Q X (cont (lim, ())) m') :
+    wp Γ Q X
+      (Expr.group (sig := [[i32]])
+        (fun Js =>
+          Blocks.cons
+            (fun p =>
+              Expr.let_
+                { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool rfl,
+                  args := (Arg.var p.fst, Arg.var lim, ()) }
+                fun c =>
+                Expr.jnz (Arg.var c.fst)
+                  (Expr.let_
+                    { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) }
+                    fun e =>
+                    Expr.let_
+                      { sig := [i64, i64], code := OpCode.mul i64,
+                        args := (Arg.var e.fst, Arg.imm 4, ()) }
+                      fun o =>
+                      Expr.let_
+                        { sig := [i64, i64], code := OpCode.add i64,
+                          args := (Arg.var ptrA, Arg.var o.fst, ()) }
+                        fun a =>
+                        Expr.store (t := i32) (Arg.imm val) (Arg.var a.fst)
+                          (Expr.let_
+                            { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) }
+                            fun e2 =>
+                            Expr.let_
+                              { sig := [i64, i64], code := OpCode.mul i64,
+                                args := (Arg.var e2.fst, Arg.imm 4, ()) }
+                              fun o2 =>
+                              Expr.let_
+                                { sig := [i64, i64], code := OpCode.add i64,
+                                  args := (Arg.var ptrB, Arg.var o2.fst, ()) }
+                                fun b =>
+                                Expr.store (t := i32) (Arg.imm val) (Arg.var b.fst)
+                                  (Expr.let_
+                                    { sig := [i32, i32], code := OpCode.add i32,
+                                      args := (Arg.var p.fst, Arg.imm 1, ()) }
+                                    fun n =>
+                                    Expr.jump Js.fst (Arg.var n.fst, ()))))
+                  (cont p))
+            Blocks.nil)
+        (fun Js => Expr.jump Js.fst (Arg.imm 0, ()))) m := by
+  refine wp_while_state (ts := [i32]) (α := Nat × List (BitVec 32) × List (BitVec 32))
+    (fun st => (BitVec.ofNat 32 st.1, ())) (fun st => lim.toNat - st.1)
+    (fun st m' => st.1 ≤ lim.toNat ∧ st.2.1.length = xsA.length ∧ st.2.2.length = xsB.length ∧
+      (∀ j < st.1, st.2.1[j]? = some val) ∧
+      (∀ j, st.1 ≤ j → j < xsA.length → st.2.1[j]? = xsA[j]?) ∧
+      (∀ j < st.1, st.2.2[j]? = some val) ∧
+      (∀ j, st.1 ≤ j → j < xsB.length → st.2.2[j]? = xsB[j]?) ∧
+      (array (t := i32) ptrA st.2.1 ⋆ (array (t := i32) ptrB st.2.2 ⋆ R)) m') ?_ ?_
+  · intro J hJ
+    exact wp_jump_state
+      (proj := fun st : Nat × List (BitVec 32) × List (BitVec 32) => (BitVec.ofNat 32 st.1, ()))
+      (0, xsA, xsB) rfl
+      (hJ (0, xsA, xsB) m ⟨Nat.zero_le _, rfl, rfl,
+        fun _ h => absurd h (Nat.not_lt_zero _), fun _ _ _ => rfl,
+        fun _ h => absurd h (Nat.not_lt_zero _), fun _ _ _ => rfl, hm⟩)
+  · rintro J ⟨i, a, b⟩ m' ⟨hi_le, hlenA, hlenB, hprefA, htailA, hprefB, htailB, hm'⟩ ih
+    dsimp only at hi_le hlenA hlenB hprefA htailA hprefB htailB hm' ih ⊢
+    rw [Blocks.get_here]
+    have hbi : (BitVec.ofNat 32 i).toNat = i := by
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hi_lt : i < lim.toNat := by
+            have hc : (BitVec.ofNat 32 i).toNat < lim.toNat := by assumption
+            rwa [hbi] at hc
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              rename_i _ pa pa_h _ _ _ pb pb_h _ hm2
+              rw [pb_h, pa_h, hbi] at hm2
+              rw [show (BitVec.ofNat 32 i + 1 : BitVec 32) = BitVec.ofNat 32 (i + 1) from
+                k2i_bv_succ i (by omega)]
+              exact ih (i + 1, a.set i val, b.set i val) _ (by omega)
+                ⟨by omega, by rw [List.length_set, hlenA], by rw [List.length_set, hlenB],
+                  k2i_arr_step a hlenA i (by omega) val hprefA,
+                  fun j hj1 hj2 => by
+                    rw [List.getElem?_set_ne (by omega)]; exact htailA j (by omega) hj2,
+                  k2i_arr_step b hlenB i (by omega) val hprefB,
+                  fun j hj1 hj2 => by
+                    rw [List.getElem?_set_ne (by omega)]; exact htailB j (by omega) hj2,
+                  hm2⟩
+      · ftactic =>
+          have hi_eq : i = lim.toNat := by
+            have hc : ¬ (BitVec.ofNat 32 i).toNat < lim.toNat := by assumption
+            rw [hbi] at hc; omega
+          subst hi_eq
+          rw [show BitVec.ofNat 32 lim.toNat = lim from BitVec.eq_of_toNat_eq (by simp)]
+          exact hcont a b m' hlenA hlenB hprefA htailA hprefB htailB hm'
 
 /-- Generic `while (i < lim) { arr[i] = (u8)0; i++; }` loop on `array (t := i8) ptr xs ⋆ R`. -/
 public theorem k2i_fill_i8_zero_loop {Γ : Env} {Q : Post []} {X : XPost}

@@ -41,10 +41,12 @@ public theorem kissat_find_if_then_else_gate_fallback_wp_framed (Γ : Env)
     (hFindIteSide : ∀ (neg : Bool) (scr_c : List (BitVec 32)) (m_c : Mem 64)
       (Qc : Post [.bool]) (Xc : XPost),
       ScrFrame scr scr_c 1024 1066 →
+      scr_c[1059]? = scr[1059]? →
       (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
         array (t := i32) h.scratch_buf scr_c ⋆ R) m_c →
       (∀ (ok : Bool) (scr' : List (BitVec 32)) (m' : Mem 64),
         ScrFrame scr_c scr' 1024 1066 →
+        scr'[1059]? = scr_c[1059]? →
         (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
           array (t := i32) h.scratch_buf scr' ⋆ R) m' →
         Qc (ok, ()) m') →
@@ -52,6 +54,7 @@ public theorem kissat_find_if_then_else_gate_fallback_wp_framed (Γ : Env)
         (hp, v, np, nn, neg, ()) m_c Qc Xc)
     (hQ : ∀ (ok : Bool) (scr' : List (BitVec 32)) (m' : Mem 64),
       ScrFrame scr scr' 1024 1066 →
+      scr'[1059]? = scr[1059]? →
       (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
         array (t := i32) h.scratch_buf scr' ⋆ R) m' →
       Q (ok, ()) m') :
@@ -61,17 +64,17 @@ public theorem kissat_find_if_then_else_gate_fallback_wp_framed (Γ : Env)
     fsteps_nogrp
     ftactic => (
       refine wp_call_of_spec _ _
-        (hFindIteSide false scr m0 _ X (scrFrame_refl scr _ _) hm0 ?_)
-      intro ok1 scr1 m1 hf1 hm1
+        (hFindIteSide false scr m0 _ X (scrFrame_refl scr _ _) rfl hm0 ?_)
+      intro ok1 scr1 m1 hf1 hp1 hm1
       sym =>
         fsteps_nogrp
-        · ftactic => exact hQ true scr1 m1 hf1 hm1
+        · ftactic => exact hQ true scr1 m1 hf1 hp1 hm1
         · ftactic => (
-            refine wp_call_of_spec _ _ (hFindIteSide true scr1 m1 _ X hf1 hm1 ?_)
-            intro ok2 scr2 m2 hf2 hm2
+            refine wp_call_of_spec _ _ (hFindIteSide true scr1 m1 _ X hf1 hp1 hm1 ?_)
+            intro ok2 scr2 m2 hf2 hp2 hm2
             sym =>
               fsteps
-              ftactic => exact hQ ok2 scr2 m2 (scrFrame_trans hf1 hf2) hm2))
+              ftactic => exact hQ ok2 scr2 m2 (scrFrame_trans hf1 hf2) (hp2.trans hp1) hm2))
 
 public theorem kissat_find_if_then_else_gate_fallback_wp (Γ : Env)
     (hFindIteSide : Γ.Has "kissat_find_ite_gate_side_fallback" findIteGateSideFallbackSpec) :
@@ -80,7 +83,7 @@ public theorem kissat_find_if_then_else_gate_fallback_wp (Γ : Env)
   intro (hp, v, np, nn, ()) m0 Q X
     ⟨h, ar, vals, scr, nv, R, hvals, hscr, hnp, hnn, hp_ok, hn_ok, hm0, hQ⟩
   exact kissat_find_if_then_else_gate_fallback_wp_framed Γ hp v np nn m0 Q X h ar vals scr R hm0
-    (fun neg scr_c m_c Qc Xc hf hm_c hQc =>
+    (fun neg scr_c m_c Qc Xc hf _hp_c hm_c hQc =>
       hFindIteSide (hp, v, np, nn, neg, ()) m_c Qc Xc
         ⟨h, ar, vals, scr_c, nv, R, hvals, by rw [hf.1]; exact hscr, hnp, hnn,
           fun i hi => by rw [hf.2 i (by omega) (Or.inl (by omega))]; exact hp_ok i hi,

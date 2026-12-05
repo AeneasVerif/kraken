@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Src.Kitten
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_analyze_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_ticks
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_move_to_front
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_watch_clause
@@ -495,22 +496,22 @@ private theorem k2a_jlvl_swap {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hnkl_pos : 1 ≤ stF.nkl.toNat) (hnkl_le : stF.nkl.toNat ≤ stF.nv.toNat)
     (hkl_ntF : ∀ k, 1 ≤ k → k < stF.nkl.toNat →
       let l := (stF.kl[k]?.getD 0#32).toNat
-      l < 2 * stF.nv.toNat ∧ 0 < (stF.lvlArr[l / 2]?.getD 0#32).toNat ∧
-      (stF.lvlArr[l / 2]?.getD 0#32).toNat < stF.lvl.toNat ∧ stF.vals[l]? = some 2#8)
+      l < 2 * stF.nv.toNat ∧ (stF.lvlArr[l / 2]?.getD 0#32).toNat < stF.lvl.toNat ∧
+      stF.vals[l]? = some 2#8)
     (hmf : K2AnalyzeMem E kPtr stF R mf)
     (hcont : ∀ (jlvl : BitVec 32) (stSw : KittenState) (m4 : Mem 64),
       jlvl.toNat < ks.lvl.toNat →
       (stF.nkl.toNat = 1 → jlvl = 0#32) →
-      (2 ≤ stF.nkl.toNat → 0 < jlvl.toNat) →
       KittenInv E.cap P stSw → KittenTrailSynced stSw → KittenAnaPreserved ks stSw →
       kittenTailEq E.cap ks stSw → stSw.nkl = stF.nkl → stSw.nana = stF.nana →
-      stSw.ana = stF.ana → stSw.kl[0]? = some uip →
+      stSw.ana = stF.ana → stSw.alen = stF.alen → stSw.hdrTail = stF.hdrTail →
+      stSw.arena = stF.arena → stSw.kl[0]? = some uip →
       (∀ x ∈ uip.toNat :: ((stF.kl.take stF.nkl.toNat).drop 1).map BitVec.toNat,
         x ∈ (stSw.kl.take stSw.nkl.toNat).map BitVec.toNat) →
       (∀ k, 1 ≤ k → k < stSw.nkl.toNat →
         let l := (stSw.kl[k]?.getD 0#32).toNat
-        l < 2 * stSw.nv.toNat ∧ 0 < (stSw.lvlArr[l / 2]?.getD 0#32).toNat ∧
-        (stSw.lvlArr[l / 2]?.getD 0#32).toNat ≤ jlvl.toNat ∧ stSw.vals[l]? = some 2#8) →
+        l < 2 * stSw.nv.toNat ∧ (stSw.lvlArr[l / 2]?.getD 0#32).toNat ≤ jlvl.toNat ∧
+        stSw.vals[l]? = some 2#8) →
       K2AnalyzeMem E kPtr stSw R m4 → wp Γ Q X (cont stF.nkl jlvl) m4) :
     wp Γ Q X (k2aJlvlSwapExpr E kPtr uip cont) mf := by
   have hev := kittenSub_effV_bounds hE
@@ -538,11 +539,11 @@ private theorem k2a_jlvl_swap {Γ : Env} {Q : Post [.bool]} {X : XPost}
         exact wp_jump_state
           (proj := fun t : BitVec 32 × BitVec 32 × BitVec 32 => (t.1, t.2.1, t.2.2, ()))
           (0#32, 1#32, 1#32) rfl (hL3 (0#32, 1#32, 1#32) ⟨by decide, hnkl_pos, hlvl_pos,
-            fun _ => ⟨rfl, rfl⟩, fun h => by simp at h, fun k h1 h2 => by simp at h2; omega⟩)
+            fun _ => rfl, fun h => by simp at h, fun k h1 h2 => by simp at h2; omega⟩)
       · rintro L3 ⟨jlvl, wi, i⟩ hinvJ ih3
         rw [Blocks.get_here]
-        have ⟨hi1, hi_le, hj_lt, hi_eq1, hi_ge2, hall_le⟩ := hinvJ
-        dsimp only at hi1 hi_le hj_lt hi_eq1 hi_ge2 hall_le ih3
+        have ⟨hi1, hi_le, hj_lt, hi_eq0, hi_pos, hall_le⟩ := hinvJ
+        dsimp only at hi1 hi_le hj_lt hi_eq0 hi_pos hall_le ih3
         sym =>
           fstep
           ftactic =>
@@ -599,7 +600,14 @@ private theorem k2a_jlvl_swap {Γ : Env} {Q : Post [.bool]} {X : XPost}
             · have hi_eq : i.toNat = stF.nkl.toNat := by
                 have hc : ¬ i.toNat < stF.nkl.toNat := by simpa [Arg.val, BitVec.ult] using hi_f
                 omega
-              rw [hi_eq] at hi_eq1 hi_ge2 hall_le
+              rw [hi_eq] at hi_pos hall_le
+              have hwi_rng : 2 ≤ stF.nkl.toNat →
+                  1 ≤ wi.toNat ∧ wi.toNat < stF.nkl.toNat := by
+                intro h2
+                by_cases h0 : jlvl = 0#32
+                · exact ⟨by rw [hi_eq0 h0]; decide, by rw [hi_eq0 h0]; exact h2⟩
+                · have hp := hi_pos (Nat.pos_of_ne_zero fun hz => h0 (BitVec.eq_of_toNat_eq hz))
+                  exact ⟨hp.1, hp.2.1⟩
               let stSw : KittenState := if 2 ≤ stF.nkl.toNat ∧ wi ≠ 1#32 then
                 { stKl0 with
                   kl := (stKl0.kl.set 1 (stKl0.kl[wi.toNat]?.getD 0#32)).set wi.toNat
@@ -607,17 +615,29 @@ private theorem k2a_jlvl_swap {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 else stKl0
               obtain ⟨hinvSw, hsyncSw, hpresSwF, htlSwF, hsw_nkl, hsw_nana, hsw_ana, hsw0,
                 hsw_mem, hsw_nt⟩ := k2a_swap_kl_preserves hE hinvF hmvF hsyncF hnkl_pos hnkl_le
-                  (fun h2 => ⟨(hi_ge2 h2).1, (hi_ge2 h2).2.1⟩)
+                  hwi_rng
                   (fun k hk1 hk_lt => let h := hkl_ntF k hk1 hk_lt
-                    ⟨h.1, h.2.1, hall_le k hk1 hk_lt, h.2.2.2⟩)
+                    ⟨h.1, hall_le k hk1 hk_lt, h.2.2⟩)
               have hpresSw := kittenAnaPreserved_trans hpresF hpresSwF
               have htlSw := kittenTailEq_trans htlF htlSwF
               refine wp_join0 (fun m4 => K2AnalyzeMem E kPtr stSw R m4) ?_ ?_
               · intro J4 m4 hm4
                 rw [Blocks.get_here]
-                exact hcont jlvl stSw m4 hj_lt (fun h1 => (hi_eq1 h1).1)
-                  (fun h2 => (hi_ge2 h2).2.2.1) hinvSw hsyncSw hpresSw htlSw hsw_nkl hsw_nana
-                  hsw_ana hsw0 (by rw [hsw_nkl]; exact hsw_mem) hsw_nt hm4
+                exact hcont jlvl stSw m4 hj_lt
+                  (fun h1 => by
+                    by_cases h0 : jlvl = 0#32
+                    · exact h0
+                    · have hp := hi_pos
+                        (Nat.pos_of_ne_zero fun hz => h0 (BitVec.eq_of_toNat_eq hz))
+                      omega)
+                  hinvSw hsyncSw hpresSw htlSw hsw_nkl hsw_nana hsw_ana
+                  (by dsimp only [stSw, stKl0]
+                      by_cases h : 2 ≤ stF.nkl.toNat ∧ wi ≠ 1#32 <;> simp [h])
+                  (by dsimp only [stSw, stKl0]
+                      by_cases h : 2 ≤ stF.nkl.toNat ∧ wi ≠ 1#32 <;> simp [h])
+                  (by dsimp only [stSw, stKl0]
+                      by_cases h : 2 ≤ stF.nkl.toNat ∧ wi ≠ 1#32 <;> simp [h])
+                  hsw0 (by rw [hsw_nkl]; exact hsw_mem) hsw_nt hm4
               · intro J4 hJ4
                 sym =>
                   fstep
@@ -633,7 +653,7 @@ private theorem k2a_jlvl_swap {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             have h1_kl : 1 < (stF.kl.set 0 uip).length := by
                               rw [List.length_set, hklF_len]; omega
                             have hwi_kl : wi.toNat < (stF.kl.set 0 uip).length := by
-                              have h1 := (hi_ge2 hnkl_ge2).2.1
+                              have h1 := (hwi_rng hnkl_ge2).2
                               have h2 := hclF.nkl_le
                               rw [List.length_set, hklF_len]; omega
                             sym =>
@@ -665,348 +685,894 @@ private theorem k2a_jlvl_swap {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         dsimp only [stSw]; rw [k1a_ite_f (fun h => hnkl_lt2 h.1)]
                       exact hJ4 _ (by rw [hsw_eq]; exact hmKl0)
 
-/-! ## 3. Phase 3 (`nkl >= 2` Learned Clause) & Phase 4 (Backtrack + MTF + Assign) -/
+/-! ## 3. Phase 3 (`nkl == 1` vs `nkl >= 2` Watch & Assign) -/
 
-private def k2aNkl2Expr (E : KittenSub) (kPtr : BitVec 64) (uip nkl : BitVec 32) :
-    Expr Val Cont [.bool] :=
-  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 1, ()) } fun p =>
-  Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
-    fun p =>
-  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p.fst, ()) }
-    fun p =>
-  Expr.load i32 (Arg.var p.fst) fun ld_1 =>
-  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 13, ()) } fun p =>
-  Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
-    fun p =>
-  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p.fst, ()) }
-    fun p =>
-  Expr.load i32 (Arg.var p.fst) fun ld_2 =>
-  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 14, ()) } fun p =>
-  Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p.fst, Arg.imm 4, ()) }
-    fun p =>
-  Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p.fst, ()) }
-    fun p =>
-  Expr.load i32 (Arg.var p.fst) fun ld_3 =>
+private theorem k2a_hdr28_eq (ks : KittenState) (h : ks.hdrTail.length = 7) :
+    (kittenHdrWords ks)[112 / 4]'(by rw [kittenHdrWords_length h]; decide) =
+      ks.hdrTail[3]?.getD 0#32 := by
+  unfold kittenHdrWords
+  rw [List.getElem_append_right (by simp), List.getElem?_eq_getElem (by omega), Option.getD_some]
+  simp
+
+private theorem k2a_hdr29_eq (ks : KittenState) (h : ks.hdrTail.length = 7) :
+    (kittenHdrWords ks)[116 / 4]'(by rw [kittenHdrWords_length h]; decide) =
+      ks.hdrTail[4]?.getD 0#32 := by
+  unfold kittenHdrWords
+  rw [List.getElem_append_right (by simp), List.getElem?_eq_getElem (by omega), Option.getD_some]
+  simp
+
+private theorem k2a_mv32_toNat {E : KittenSub} (hE : E.Valid) : E.mv32.toNat = E.effV := by
+  have hev := kittenSub_effV_bounds hE
+  dsimp only [KittenSub.mv32]
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+
+private def k2aUnitOrWatchExpr (E : KittenSub) (kPtr : BitVec 64)
+    (uip nkl nc : BitVec 32) : Expr Val Cont [.bool] :=
+  Expr.let_
+    { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
+      args := (Arg.var nkl, Arg.imm 1, ()) } fun p =>
+  Expr.jnz (Arg.var p.fst)
+    (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var E.mc32, ()) }
+      fun p_1 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_1.fst, Arg.imm 4, ()) }
+      fun p_2 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oClSz)), Arg.var p_2.fst, ()) }
+      fun p_3 =>
+    Expr.let_
+      { sig := [i32, i32], code := OpCode.shl i32, args := (Arg.var E.mv32, Arg.imm 1, ()) }
+      fun p_4 =>
+    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_4.fst, ()) }
+      fun p_5 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_5.fst, Arg.imm 4, ()) }
+      fun p_6 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p_3.fst, Arg.var p_6.fst, ()) }
+      fun p_7 =>
+    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 29, ()) } fun p_8 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_8.fst, Arg.imm 4, ()) }
+      fun p_9 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p_9.fst, ()) }
+      fun p_10 =>
+    Expr.load i32 (Arg.var p_10.fst) fun ld_10 =>
+    Expr.group (sig := [[]])
+      (fun _ => Blocks.cons
+        (fun _ =>
+          Expr.call (as := [i64, i32, i32]) (bs := []) "kitten_assign"
+            (Arg.var kPtr, Arg.var uip, Arg.var nc, ()) fun _ =>
+          Expr.ret (Arg.imm true, ()))
+        Blocks.nil)
+      fun Js =>
+      Expr.let_
+        { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool rfl,
+          args := (Arg.var ld_10, Arg.var E.mv32, ()) } fun p_11 =>
+      Expr.jnz (Arg.var p_11.fst)
+        (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld_10, ()) }
+          fun p_12 =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.mul i64,
+            args := (Arg.var p_12.fst, Arg.imm 4, ()) } fun p_13 =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.add i64,
+            args := (Arg.var p_7.fst, Arg.var p_13.fst, ()) } fun p_14 =>
+        Expr.store (Arg.var (t := i32) nc) (Arg.var p_14.fst)
+          (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 29, ()) }
+            fun p_15 =>
+          Expr.let_
+            { sig := [i64, i64], code := OpCode.mul i64,
+              args := (Arg.var p_15.fst, Arg.imm 4, ()) } fun p_16 =>
+          Expr.let_
+            { sig := [i64, i64], code := OpCode.add i64,
+              args := (Arg.var kPtr, Arg.var p_16.fst, ()) } fun p_17 =>
+          Expr.let_
+            { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var ld_10, Arg.imm 1, ()) }
+            fun p_18 =>
+          Expr.store (Arg.var (t := i32) p_18.fst) (Arg.var p_17.fst) (Expr.jump Js.fst ())))
+        (Expr.jump Js.fst ()))
+    (Expr.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 0, ()) } fun p_1 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_1.fst, Arg.imm 4, ()) }
+      fun p_2 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oKl)), Arg.var p_2.fst, ()) } fun p_3 =>
+    Expr.load i32 (Arg.var p_3.fst) fun ld_0 =>
+    Expr.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 1, ()) } fun p_4 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_4.fst, Arg.imm 4, ()) }
+      fun p_5 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oKl)), Arg.var p_5.fst, ()) } fun p_6 =>
+    Expr.load i32 (Arg.var p_6.fst) fun ld_1 =>
+    Expr.call (as := [i64, i32, i32, i32]) (bs := []) "kitten_watch_clause"
+      (Arg.var kPtr, Arg.var nc, Arg.var ld_0, Arg.var ld_1, ()) fun _ =>
+    Expr.call (as := [i64, i32, i32]) (bs := []) "kitten_assign"
+      (Arg.var kPtr, Arg.var uip, Arg.var nc, ()) fun _ =>
+    Expr.ret (Arg.imm true, ()))
+
+private theorem k2a_bt_clause_false_or_uip {E : KittenSub} {P : (Nat → Bool) → Prop}
+    {ks stQ stSw stBt : KittenState} {uip jlvl old_nc : BitVec 32}
+    (hE : E.Valid) (hinvBt : KittenInv E.cap P stBt) (hmvBt : stBt.max_v = E.mv32)
+    (hsyncBt : KittenTrailSynced stBt) (_hshBt : stBt.ShapesOk E) (hshQ : stQ.ShapesOk E)
+    (hlits_Bt : kittenClauseLits stBt old_nc.toNat =
+      (stQ.kl.take stBt.nkl.toNat).map BitVec.toNat)
+    (hkl_eq : stQ.kl = stSw.kl) (hsw_nkl : stBt.nkl = stSw.nkl) (hsw0 : stSw.kl[0]? = some uip)
+    (hnkl_pos : 1 ≤ stSw.nkl.toNat)
+    (hsw_nt : ∀ k, 1 ≤ k → k < stSw.nkl.toNat →
+      let l := (stSw.kl[k]?.getD 0#32).toNat
+      l < 2 * stSw.nv.toNat ∧ (stSw.lvlArr[l / 2]?.getD 0#32).toNat ≤ jlvl.toNat ∧
+      stSw.vals[l]? = some 2#8)
+    (hsw_nv : stSw.nv = ks.nv) (_hbt_nv : stBt.nv = ks.nv) (hsw_la : stSw.lvlArr = ks.lvlArr)
+    (hvals_Q : stQ.vals = stSw.vals)
+    (hkl_bt_trl : ∀ l < 2 * ks.nv.toNat, stQ.vals[l]? = some 2#8 →
+      (ks.lvlArr[l / 2]?.getD 0#32).toNat ≤ jlvl.toNat →
+      ∃ j < stBt.trl_end.toNat, (stBt.trl[j]?.getD 0#32).toNat = l ^^^ 1) :
+    uip.toNat ∈ kittenClauseLits stBt old_nc.toNat ∧
+    (∀ x ∈ kittenClauseLits stBt old_nc.toNat, x = uip.toNat ∨ stBt.vals[x]? = some 2#8) := by
+  have hev := kittenSub_effV_bounds hE
+  have hclBt := kittenInv_clauses_at hE hinvBt hmvBt
+  have hnkl_le : stBt.nkl.toNat ≤ E.effV := hclBt.nkl_le
+  have hkl_lenQ : stQ.kl.length = E.effV := hshQ.kl_len
+  have hbt_pos : 1 ≤ stBt.nkl.toNat := hsw_nkl ▸ hnkl_pos
+  have hsw_le : stSw.nkl.toNat ≤ E.effV := hsw_nkl ▸ hnkl_le
+  refine ⟨?_, ?_⟩
+  · rw [hlits_Bt, List.mem_map]
+    refine ⟨uip, ?_, rfl⟩
+    have hget0 : (stQ.kl.take stBt.nkl.toNat)[0]? = some uip := by
+      rw [List.getElem?_take_of_lt (by omega), hkl_eq, hsw0]
+    exact List.mem_of_getElem? hget0
+  · intro x hx
+    rw [hlits_Bt, List.mem_map] at hx
+    rcases hx with ⟨bv, hbv, rfl⟩
+    rw [List.mem_iff_getElem?] at hbv
+    obtain ⟨k, hbv_eq⟩ := hbv
+    have hk_nkl : k < stBt.nkl.toNat := by
+      by_cases h : k < stBt.nkl.toNat
+      · exact h
+      · have hc := hbv_eq; rw [List.getElem?_take] at hc; simp [h] at hc
+    have hbv_q : stQ.kl[k]? = some bv := by
+      have htk := hbv_eq
+      rw [List.getElem?_take_of_lt hk_nkl] at htk
+      exact htk
+    by_cases hk0 : k = 0
+    · subst hk0
+      rw [hkl_eq, hsw0] at hbv_q
+      left; cases hbv_q; rfl
+    · right
+      have hk1 : 1 ≤ k := Nat.pos_of_ne_zero hk0
+      have hk_sw : k < stSw.nkl.toNat := hsw_nkl ▸ hk_nkl
+      have hnt := hsw_nt k hk1 hk_sw
+      have hgetk : (stSw.kl[k]?.getD 0#32).toNat = bv.toNat := by
+        rw [← hkl_eq, hbv_q, Option.getD_some]
+      rw [hgetk] at hnt
+      have hlt_ks : bv.toNat < 2 * ks.nv.toNat := by rw [← hsw_nv]; exact hnt.1
+      have hlv_le : (ks.lvlArr[bv.toNat / 2]?.getD 0#32).toNat ≤ jlvl.toNat := by
+        rw [← hsw_la]; exact hnt.2.1
+      have hval_q : stQ.vals[bv.toNat]? = some 2#8 := by rw [hvals_Q]; exact hnt.2.2
+      obtain ⟨j, hj_lt, hj_eq⟩ := hkl_bt_trl bv.toNat hlt_ks hval_q hlv_le
+      have hj_tr := (hsyncBt j hj_lt).2
+      have hxx : (bv.toNat ^^^ 1) ^^^ 1 = bv.toNat := by
+        apply Nat.eq_of_testBit_eq; intro i
+        simp only [Nat.testBit_xor]
+        cases bv.toNat.testBit i <;> cases (1 : Nat).testBit i <;> rfl
+      rw [hj_eq, hxx] at hj_tr
+      exact hj_tr
+
+private theorem k2a_bv32_shl1_or1 {x : BitVec 32} (hx : x.toNat < 32768) :
+    ((x <<< 1#32) ||| 1#32).toNat = 2 * x.toNat + 1 := by
+  have hlt : x.toNat < 2 ^ 28 := by omega
+  have hor : ((x <<< (1 : Nat)) ||| 1#32).toNat = 2 * x.toNat + 1 := by
+    apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind
+  simpa [show x <<< 1#32 = x <<< (1 : Nat) from rfl] using hor
+
+private theorem k2a_unit_or_watch_assign {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
+    {ks stQ stSw stBt : KittenState} {uip jlvl old_nc : BitVec 32}
+    {R : Mem 64 → Prop} {mBt : Mem 64}
+    (hWatch : Γ.Has "kitten_watch_clause" kittenWatchClauseSpec)
+    (hAssign : Γ.Has "kitten_assign" kittenAssignSpec)
+    (hE : E.Valid) (hinvQ : KittenInv E.cap P stQ) (hmvQ : stQ.max_v = E.mv32)
+    (hshQ : stQ.ShapesOk E) (hncQ : stQ.nc = old_nc) (hq_nv : stQ.nv = ks.nv)
+    (hinvBt : KittenInv E.cap P stBt) (hmvBt : stBt.max_v = E.mv32)
+    (hsyncBt : KittenTrailSynced stBt)
+    (hhtl_bt : kittenTailEq E.cap ks stBt) (hlvlBt : stBt.lvl = jlvl)
+    (hbt_nv : stBt.nv = ks.nv) (hbt_nass : stBt.nassump = ks.nassump)
+    (hbt_ass : stBt.assump = ks.assump) (hbt_inc : stBt.incons = ks.incons)
+    (hbt_st : stBt.status = ks.status) (hbt_nq : stBt.neq = ks.neq)
+    (hbt_wh : stBt.whead = stQ.whead) (hbt_wn : stBt.wnext = stQ.wnext)
+    (hbt_wt : stBt.wtail = stQ.wtail)
+    (hnkl_pos : 1 ≤ stBt.nkl.toNat) (hnc_lt_E : old_nc.toNat < E.maxCl)
+    (hnc_lt_Bt : old_nc.toNat < stBt.nc.toNat)
+    (hsz_Bt : kittenClauseSize stBt old_nc.toNat = stBt.nkl.toNat)
+    (hlits_Bt : kittenClauseLits stBt old_nc.toNat =
+      (stQ.kl.take stBt.nkl.toNat).map BitVec.toNat)
+    (har_0 : (stBt.arena[kittenClauseOff stBt old_nc.toNat]?.getD 0#32).toNat =
+      (stBt.kl[0]?.getD 0#32).toNat)
+    (har_1 : 2 ≤ stBt.nkl.toNat →
+      (stBt.arena[kittenClauseOff stBt old_nc.toNat + 1]?.getD 0#32).toNat =
+        (stBt.kl[1]?.getD 0#32).toNat)
+    (hkl_eq_Q : stQ.kl = stSw.kl) (hkl_eq_Bt : stBt.kl = stSw.kl)
+    (hnkl_eq : stBt.nkl = stSw.nkl) (hsw0 : stSw.kl[0]? = some uip)
+    (hsw_nt : ∀ k, 1 ≤ k → k < stSw.nkl.toNat →
+      let l := (stSw.kl[k]?.getD 0#32).toNat
+      l < 2 * stSw.nv.toNat ∧ (stSw.lvlArr[l / 2]?.getD 0#32).toNat ≤ jlvl.toNat ∧
+      stSw.vals[l]? = some 2#8)
+    (hsw_nv : stSw.nv = ks.nv) (hsw_la : stSw.lvlArr = ks.lvlArr)
+    (hvals_Q : stQ.vals = stSw.vals) (hj_lt : jlvl.toNat < ks.lvl.toNat)
+    (huip_lt_k : uip.toNat < 2 * ks.nv.toNat) (huip_v0 : stBt.vals[uip.toNat]? = some 0#8)
+    (hno_uip : ¬ ∃ i < stBt.trl_end.toNat,
+      (stBt.trl[i]?.getD 0#32).toNat / 2 = uip.toNat / 2)
+    (hte_lt_nv : stBt.trl_end.toNat < stBt.nv.toNat)
+    (hdec_ks : ∀ d ∈ kittenTrailDecisions stBt, ∃ i < ks.trl_end.toNat,
+      (ks.trl[i]?.getD 0#32).toNat = d ∧ d ∈ kittenTrailDecisions ks ∧
+      (ks.lvlArr[d / 2]?.getD 0#32).toNat ≤ jlvl.toNat)
+    (hA2_bt : ∀ i < ks.trl_end.toNat,
+      (ks.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ jlvl.toNat →
+      i < stBt.trl_end.toNat ∧ stBt.trl[i]? = ks.trl[i]? ∧
+      stBt.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]? =
+        ks.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]?)
+    (hkl_bt_trl : ∀ l < 2 * ks.nv.toNat, stQ.vals[l]? = some 2#8 →
+      (ks.lvlArr[l / 2]?.getD 0#32).toNat ≤ jlvl.toNat →
+      ∃ j < stBt.trl_end.toNat, (stBt.trl[j]?.getD 0#32).toNat = l ^^^ 1)
+    (hmBt : (kittenMem E kPtr stBt ⋆ R) mBt)
+    (hQ : ∀ ok ks' m', KittenAnalyzePost E P ks ks' ok →
+      (kittenMem E kPtr ks' ⋆ R) m' → Q (ok, ()) m') :
+    wp Γ Q X (k2aUnitOrWatchExpr E kPtr uip stBt.nkl old_nc) mBt := by
+  have hev := kittenSub_effV_bounds hE
+  have hmc_b := kittenSub_maxCl_bounds hE
+  have hmv_nat : E.mv32.toNat = E.effV := k2a_mv32_toNat hE
+  have hshBt := kittenInv_shapes_at hE hinvBt hmvBt
+  have hclBt := kittenInv_clauses_at hE hinvBt hmvBt
+  have hnc_ne : old_nc ≠ 0xFFFFFFFF#32 := by
+    intro heq
+    have : old_nc.toNat = 4294967295 := by simp [heq]
+    omega
+  obtain ⟨huip_mem, hlits_f⟩ := k2a_bt_clause_false_or_uip hE hinvBt hmvBt hsyncBt hshBt hshQ
+    hlits_Bt hkl_eq_Q hnkl_eq hsw0 (hnkl_eq ▸ hnkl_pos) hsw_nt hsw_nv hbt_nv hsw_la hvals_Q
+    hkl_bt_trl
+  dsimp only [k2aUnitOrWatchExpr]
+  sym =>
+    fstep
+    ftactic =>
+      refine ⟨fun hnkl1_t => ?_, fun hnkl1_f => ?_⟩
+      · have hnkl1 : stBt.nkl = 1#32 := by simpa [Arg.val] using hnkl1_t
+        have hsz1 : kittenClauseSize stBt old_nc.toNat = 1 := by
+          rw [hsz_Bt, hnkl1]; rfl
+        have hmBtA := kittenMem_to_k2Analyze hmBt
+        have h29_Bt := k2a_hdr29_eq stBt hshBt.hdrTail_len
+        have hkhBt : (kittenHdrWords stBt).length = 32 :=
+          kittenHdrWords_length hshBt.hdrTail_len
+        let nu := stBt.hdrTail[4]?.getD 0#32
+        let stU := if nu.toNat < E.effV then
+          { stBt with
+            hdrTail := stBt.hdrTail.set 4 (nu + 1#32)
+            units := stBt.units.set nu.toNat old_nc }
+          else stBt
+        have hmvU : stU.max_v = E.mv32 := by
+          dsimp only [stU]; by_cases h : nu.toNat < E.effV <;> simp [h, hmvBt]
+        obtain ⟨hinvU, hsyncU, hshU, htlU, hnc_lt_U, hu_lvl, hu_nv, hu_te, hu_trl, hu_la,
+          hu_rsn, hu_vals, hu_nass, hu_ass, hu_inc, hu_st, hu_nq, hu_lits⟩ :=
+          k2a_add_unit_preserves hE hinvBt hmvBt hsyncBt hhtl_bt hnc_lt_Bt hsz1
+        dsimp only [K2AnalyzeMem] at hmBtA
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            rw [h29_Bt, k1_ptr_units_step kPtr hE]
+            refine wp_unroll_group fun Js hJs => ?_
+            let assignCall : Expr Val Cont [.bool] :=
+              Expr.call (as := [i64, i32, i32]) (bs := []) "kitten_assign"
+                (Arg.var kPtr, Arg.var uip, Arg.var old_nc, ()) fun _ =>
+                Expr.ret (Arg.imm (t := .bool) true, ())
+            have hrunJs : ∀ mU, (kittenMem E kPtr stU ⋆ R) mU → wp Γ Q X assignCall mU := by
+              intro mU hmU
+              dsimp only [assignCall]
+              refine wp_call_of_spec _ _
+                (hAssign (kPtr, uip, old_nc, ()) mU _ _
+                  ⟨E, P, stU, R, hE, hinvU, hsyncU, hmvU,
+                    by rw [hu_nv, hbt_nv]; exact huip_lt_k,
+                    by rw [hu_te, hu_nv]; exact hte_lt_nv,
+                    by rw [hu_vals]; exact huip_v0,
+                    fun _ h => absurd h hnc_ne,
+                    fun _ h => absurd h hnc_ne,
+                    Or.inr ⟨hnc_lt_U, by
+                      rw [hu_lits]; intro x hx
+                      rcases hlits_f x hx with h | h
+                      · exact Or.inl h
+                      · exact Or.inr (by rw [hu_vals]; exact h),
+                      by rw [hu_lits]; exact huip_mem⟩,
+                    hmU, ?_⟩)
+              intro ksFin mFin hAssignPost hmFin
+              exact hQ true ksFin mFin
+                (k2a_assignPost_finish hE hinvU hmvU htlU hAssignPost hnc_ne
+                  (hu_nv.trans hbt_nv) (hu_nass.trans hbt_nass) (hu_ass.trans hbt_ass)
+                  (hu_inc.trans hbt_inc) (hu_st.trans hbt_st) (hu_nq.trans hbt_nq)
+                  (hu_lvl.trans hlvlBt) hu_te hu_trl hu_la hu_rsn hj_lt huip_lt_k hte_lt_nv
+                  hbt_nv hno_uip hdec_ks hA2_bt) hmFin
+            sym =>
+              fstep
+              ftactic =>
+                refine ⟨fun hnu_t => ?_, fun hnu_f => ?_⟩
+                · have hnu_lt : nu.toNat < E.effV := by
+                    simpa [Arg.val, BitVec.ult, hmv_nat] using hnu_t
+                  have hnu_len : nu.toNat < stBt.units.length := by
+                    rw [hshBt.units_len]; exact hnu_lt
+                  have hkhBt_u : (kittenHdrWords
+                      { stBt with units := stBt.units.set nu.toNat old_nc }).length = 32 := hkhBt
+                  have hmBtU := hmBtA
+                  rw [k2a_units_to_front] at hmBtU
+                  sym =>
+                    fsteps_nogrp
+                    ftactic =>
+                      rename_i _ pUn pUn_h _ _ mU pNu pNu_h _ hmU
+                      rw [pNu_h, pUn_h] at hmU
+                      have hstU_eq : stU = { stBt with
+                          hdrTail := stBt.hdrTail.set 4 (nu + 1#32)
+                          units := stBt.units.set nu.toNat old_nc } := by
+                        dsimp only [stU]; exact k1a_ite_t hnu_lt
+                      have hhdr_u := k2a_hdr_set_nunits stBt (nu + 1#32) hshBt.hdrTail_len
+                        (pk := (kittenHdrWords stBt).set (116 / 4) (nu + 1#32)) rfl
+                      rw [hhdr_u] at hmU
+                      have hmU' : K2AnalyzeMem E kPtr stU R mU := by
+                        rw [hstU_eq]
+                        dsimp only [K2AnalyzeMem]
+                        rw [k2a_units_to_front]
+                        simp only [sep_assoc]
+                        exact hmU
+                      rw [Blocks.get_here]
+                      exact hrunJs mU (k2Analyze_to_kittenMem hmU')
+                · have hnu_ge : ¬ nu.toNat < E.effV := by
+                    simpa [Arg.val, BitVec.ult, hmv_nat] using hnu_f
+                  have hstU_eq : stU = stBt := by
+                    dsimp only [stU]; exact k1a_ite_f hnu_ge
+                  sym =>
+                    fstep
+                    ftactic =>
+                      refine hJs () _ (by
+                        rw [Blocks.get_here]
+                        exact hrunJs _ (k2Analyze_to_kittenMem (by rw [hstU_eq]; exact hmBtA)))
+      · have hnkl_ne1 : stBt.nkl ≠ 1#32 := by simpa [Arg.val] using hnkl1_f
+        have hnkl_ge2 : 2 ≤ stBt.nkl.toNat := by
+          have : stBt.nkl.toNat ≠ 1 := fun h =>
+            hnkl_ne1 (BitVec.eq_of_toNat_eq (by simpa using h))
+          omega
+        have hsz_ge2 : 2 ≤ kittenClauseSize stBt old_nc.toNat := by omega
+        have hkl_lenBt : stBt.kl.length = E.effV := hshBt.kl_len
+        have hl0_lt_Bt : 0 < stBt.kl.length := by rw [hkl_lenBt]; omega
+        have hl1_lt_Bt : 1 < stBt.kl.length := by rw [hkl_lenBt]; omega
+        let l0 := stBt.kl[0]?.getD 0#32
+        let l1 := stBt.kl[1]?.getD 0#32
+        have hl0_eq : stBt.kl[0]'hl0_lt_Bt = l0 := by
+          dsimp only [l0]; rw [List.getElem?_eq_getElem hl0_lt_Bt, Option.getD_some]
+        have hl1_eq : stBt.kl[1]'hl1_lt_Bt = l1 := by
+          dsimp only [l1]; rw [List.getElem?_eq_getElem hl1_lt_Bt, Option.getD_some]
+        have hl0_uip : l0 = uip := by dsimp only [l0]; rw [hkl_eq_Bt, hsw0]; rfl
+        have hl0_lt : l0.toNat < 2 * stBt.nv.toNat := by rw [hl0_uip, hbt_nv]; exact huip_lt_k
+        have hl1_lt : l1.toNat < 2 * stBt.nv.toNat := by
+          dsimp only [l1]; rw [hbt_nv, hkl_eq_Bt, ← hsw_nv]
+          exact (hsw_nt 1 (by omega) (by rw [← hnkl_eq]; omega)).1
+        have hnv_le : stBt.nv.toNat ≤ E.effV := hclBt.nv_le
+        have hl0_ev : l0.toNat < 2 * E.effV := by omega
+        have hl1_ev : l1.toNat < 2 * E.effV := by omega
+        have hw0_eq : old_nc <<< 1#32 = old_nc <<< (1 : Nat) := rfl
+        have hw0_val : (old_nc <<< (1 : Nat)).toNat = 2 * old_nc.toNat := by
+          rw [BitVec.toNat_shiftLeft]; simp; unfold Ref.dimacsBound at *; omega
+        have hw0_ge : 2 * old_nc.toNat ≤ (old_nc <<< 1#32).toNat := by rw [hw0_eq]; omega
+        have hw1_ge : 2 * old_nc.toNat ≤ ((old_nc <<< 1#32) ||| 1#32).toNat := by
+          have h_or := k2a_bv32_shl1_or1 (by omega : old_nc.toNat < 32768)
+          omega
+        have hwt0 := k2a_watch_wtail_pre (l := l0) hE hinvQ hmvQ hncQ hnc_lt_E hbt_wt
+          (by rw [hq_nv, ← hbt_nv]; exact hl0_lt) hw0_ge
+        have hwt1 := k2a_watch_wtail_pre (l := l1) hE hinvQ hmvQ hncQ hnc_lt_E hbt_wt
+          (by rw [hq_nv, ← hbt_nv]; exact hl1_lt) hw1_ge
+        have hl1_mem : l1.toNat ∈ kittenClauseLits stBt old_nc.toNat := by
+          rw [hlits_Bt, List.mem_map]
+          refine ⟨l1, ?_, rfl⟩
+          have hget1 : (stQ.kl.take stBt.nkl.toNat)[1]? = some l1 := by
+            rw [List.getElem?_take_of_lt (by omega), hkl_eq_Q, ← hkl_eq_Bt]
+            dsimp only [l1]; rw [List.getElem?_eq_getElem hl1_lt_Bt]; rfl
+          exact List.mem_of_getElem? hget1
+        have hmBtA := kittenMem_to_k2Analyze hmBt
+        dsimp only [K2AnalyzeMem] at hmBtA
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            rw [hl0_eq, hl1_eq]
+            refine wp_call_of_spec _ _
+              (hWatch (kPtr, old_nc, l0, l1, ()) _ _ _
+                ⟨E, stBt, R, hE, hshBt, hmvBt, hclBt.max_cl_eq, hnc_lt_E, hl0_ev, hl1_ev,
+                  hwt0, hwt1, hmBt, ?_⟩)
+            intro mW hmW
+            let stW := kittenWatchStep stBt old_nc l0 l1
+            obtain ⟨hinvW, hsyncW, hshW, htlW⟩ := k2a_watch_step_preserves_inv hE hinvQ hinvBt hmvBt
+              hsyncBt hhtl_bt hncQ hnc_lt_Bt (by rw [hbt_nv, hq_nv]) hbt_wh hbt_wn
+              hbt_wt hl0_lt hl1_lt hsz_ge2 (hl0_uip ▸ huip_mem) hl1_mem
+              (by simpa [l0] using har_0) (by simpa [l1] using har_1 hnkl_ge2)
+            refine wp_call_of_spec _ _
+              (hAssign (kPtr, uip, old_nc, ()) mW _ _
+                ⟨E, P, stW, R, hE, hinvW, hsyncW, hmvBt,
+                  by change uip.toNat < 2 * stBt.nv.toNat; rw [hbt_nv]; exact huip_lt_k,
+                  hte_lt_nv, huip_v0,
+                  fun _ h => absurd h hnc_ne,
+                  fun _ h => absurd h hnc_ne,
+                  Or.inr ⟨hnc_lt_Bt, hlits_f, huip_mem⟩,
+                  hmW, ?_⟩)
+            intro ksFin mFin hAssignPost hmFin
+            exact hQ true ksFin mFin
+              (k2a_assignPost_finish hE hinvW hmvBt htlW hAssignPost hnc_ne
+                hbt_nv hbt_nass hbt_ass hbt_inc hbt_st hbt_nq hlvlBt rfl rfl rfl rfl
+                hj_lt huip_lt_k hte_lt_nv hbt_nv hno_uip hdec_ks hA2_bt) hmFin
+
+private def k2aLearnTailExpr (E : KittenSub) (kPtr : BitVec 64)
+    (uip nkl nc enc_na jlvl : BitVec 32) : Expr Val Cont [.bool] :=
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var nc, ()) } fun p_117 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_117.fst, Arg.imm 4, ()) }
+    fun p_118 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64,
+      args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oClSz)), Arg.var p_118.fst, ()) }
+    fun p_119 =>
+  Expr.let_
+    { sig := [i32, i32], code := OpCode.or i32, args := (Arg.var nkl, Arg.imm 16384, ()) }
+    fun p_120 =>
+  Expr.let_
+    { sig := [i32, i32], code := OpCode.shl i32, args := (Arg.var enc_na, Arg.imm 16, ()) }
+    fun p_121 =>
+  Expr.let_
+    { sig := [i32, i32], code := OpCode.or i32, args := (Arg.var p_120.fst, Arg.var p_121.fst, ()) }
+    fun p_122 =>
+  Expr.store (Arg.var (t := i32) p_122.fst) (Arg.var p_119.fst)
+    (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 1, ()) } fun p_123 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_123.fst, Arg.imm 4, ()) }
+      fun p_124 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p_124.fst, ()) }
+      fun p_125 =>
+    Expr.let_
+      { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var nc, Arg.imm 1, ()) }
+      fun p_126 =>
+    Expr.store (Arg.var (t := i32) p_126.fst) (Arg.var p_125.fst)
+      (Expr.call (as := [i64, i64]) (bs := []) "kitten_add_ticks"
+        (Arg.var kPtr, Arg.imm 1, ()) fun _ =>
+      Expr.call (as := [i64, i32]) (bs := []) "kitten_backtrack"
+        (Arg.var kPtr, Arg.var jlvl, ()) fun _ =>
+      k2aUnitOrWatchExpr E kPtr uip nkl nc))
+
+private theorem k2a_learn_ticks_bt {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
+    {ks stQ stSw : KittenState} {ar7 : List (BitVec 32)} {uip jlvl enc_na : BitVec 32}
+    {R : Mem 64 → Prop} {mOff : Mem 64}
+    (hAddTicks : Γ.Has "kitten_add_ticks" kittenAddTicksSpec)
+    (hBt : Γ.Has "kitten_backtrack" kittenBacktrackSpec)
+    (hWatch : Γ.Has "kitten_watch_clause" kittenWatchClauseSpec)
+    (hAssign : Γ.Has "kitten_assign" kittenAssignSpec)
+    (hE : E.Valid) (hinvQ : KittenInv E.cap P stQ) (hmvQ : stQ.max_v = E.mv32)
+    (hshQ : stQ.ShapesOk E) (hsyncQ : KittenTrailSynced stQ) (htlQ : kittenTailEq E.cap ks stQ)
+    (hnc_lt : stQ.nc.toNat < E.maxCl) (hnkl_pos : 1 ≤ stQ.nkl.toNat)
+    (hnant_le : stQ.alen.toNat + (stQ.hdrTail[3]?.getD 0#32).toNat ≤ E.acap)
+    (hant_ok : ∀ j < (stQ.hdrTail[3]?.getD 0#32).toNat,
+      (stQ.arena[stQ.alen.toNat + j]?.getD 0#32).toNat < stQ.nc.toNat)
+    (hfit : stQ.alen.toNat + (stQ.hdrTail[3]?.getD 0#32).toNat + stQ.nkl.toNat ≤ E.acap)
+    (har7_len : ar7.length = E.acap)
+    (har7_old : ∀ k < stQ.alen.toNat + (stQ.hdrTail[3]?.getD 0#32).toNat, ar7[k]? = stQ.arena[k]?)
+    (har7_lits : ∀ k < stQ.nkl.toNat,
+      ar7[stQ.alen.toNat + (stQ.hdrTail[3]?.getD 0#32).toNat + k]? = stQ.kl[k]?)
+    (hkl_lt : ∀ k < stQ.nkl.toNat, (stQ.kl[k]?.getD 0#32).toNat < 2 * stQ.nv.toNat)
+    (hent_klQ : kittenSemEntails P ((stQ.kl.take stQ.nkl.toNat).map BitVec.toNat))
+    (henc_le : enc_na.toNat ≤ (stQ.hdrTail[3]?.getD 0#32).toNat) (henc_16 : enc_na.toNat ≤ 65535)
+    (hkl_eq_Q : stQ.kl = stSw.kl) (hnkl_eq : stQ.nkl = stSw.nkl) (hsw0 : stSw.kl[0]? = some uip)
+    (hsw_nt : ∀ k, 1 ≤ k → k < stSw.nkl.toNat →
+      let l := (stSw.kl[k]?.getD 0#32).toNat
+      l < 2 * stSw.nv.toNat ∧ (stSw.lvlArr[l / 2]?.getD 0#32).toNat ≤ jlvl.toNat ∧
+      stSw.vals[l]? = some 2#8)
+    (hsw_nv : stSw.nv = ks.nv) (hsw_la : stSw.lvlArr = ks.lvlArr)
+    (hvals_Q : stQ.vals = stSw.vals) (hj_lt : jlvl.toNat < ks.lvl.toNat)
+    (huip_lt_k : uip.toNat < 2 * ks.nv.toNat)
+    (huip_lvl_k : ks.lvlArr[uip.toNat / 2]?.getD 0#32 = ks.lvl)
+    (hpresSw : KittenAnaPreserved ks stSw) (hstQ_eq : K2AnaQSt stSw stQ)
+    (hmOff : K2AnalyzeMem E kPtr { stQ with
+      arena := ar7
+      alen := (stQ.alen + (stQ.hdrTail[3]?.getD 0#32)) + stQ.nkl
+      clOff := stQ.clOff.set stQ.nc.toNat (stQ.alen + (stQ.hdrTail[3]?.getD 0#32)) } R mOff)
+    (hQ : ∀ ok ks' m', KittenAnalyzePost E P ks ks' ok →
+      (kittenMem E kPtr ks' ⋆ R) m' → Q (ok, ()) m') :
+    wp Γ Q X (k2aLearnTailExpr E kPtr uip stQ.nkl stQ.nc enc_na jlvl) mOff := by
+  have hev := kittenSub_effV_bounds hE
+  have hmc_b := kittenSub_maxCl_bounds hE
+  have hcs_len : stQ.nc.toNat < stQ.clSz.length := by rw [hshQ.clSz_len]; exact hnc_lt
+  let nant := stQ.hdrTail[3]?.getD 0#32
+  let l_off := stQ.alen + nant
+  let stPre : KittenState := { stQ with
+    arena := ar7
+    alen := l_off + stQ.nkl
+    clOff := stQ.clOff.set stQ.nc.toNat l_off
+    clSz := stQ.clSz.set stQ.nc.toNat ((stQ.nkl ||| 16384#32) ||| (enc_na <<< 16#32))
+    nc := stQ.nc + 1#32 }
+  have hshPre : stPre.ShapesOk E :=
+    { hshQ with
+      clOff_len := by simp [stPre, hshQ.clOff_len]
+      clSz_len := by simp [stPre, hshQ.clSz_len]
+      arena_len := har7_len }
+  have hkhOff : (kittenHdrWords { stQ with
+      arena := ar7
+      alen := (stQ.alen + (stQ.hdrTail[3]?.getD 0#32)) + stQ.nkl
+      clOff := stQ.clOff.set stQ.nc.toNat (stQ.alen + (stQ.hdrTail[3]?.getD 0#32)) }).length = 32 :=
+    kittenHdrWords_length hshQ.hdrTail_len
+  dsimp only [k2aLearnTailExpr]
+  dsimp only [K2AnalyzeMem] at hmOff
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rename_i _ pCo pCo_h _ pCs pCs_h _ _ _ pNc pNc_h _ hmPre
+      rw [pNc_h, pCs_h, pCo_h, k2a_hdr_set_nc] at hmPre
+      have hmPre' : (kittenMem E kPtr stPre ⋆ R) _ := k2Analyze_to_kittenMem hmPre
+      refine wp_call_of_spec _ _
+        (hAddTicks (kPtr, 1#64, ()) _ _ _ ⟨E, stPre, R, hE, hshPre, hmPre', ?_⟩)
+      intro tk' mTk hmTk
+      let stL := { stPre with ticks := tk' }
+      obtain ⟨hinvL, hsyncL, hshL, htlL, hnc_lt_L, hoff_L, hsz_L, hlits_L⟩ :=
+        k2a_learn_clause_preserves hE hinvQ hmvQ hsyncQ htlQ hnc_lt hnkl_pos hnant_le hant_ok
+          hfit har7_len har7_old har7_lits hkl_lt hent_klQ henc_le henc_16
+      have hmvL : stL.max_v = E.mv32 := hmvQ
+      refine wp_call_of_spec _ _
+        (hBt (kPtr, jlvl, ()) mTk _ _
+          ⟨E, P, stL, R, ⟨hE, hinvL, hmvL, Or.inr hsyncL⟩, hmTk, ?_⟩)
+      rintro stBt mBt hbtPost hmBt
+      have ⟨_, _, _, _, hbtPres, htlBt, _, _⟩ := hbtPost
+      have htl_bt := kittenTailEq_trans htlL htlBt
+      obtain ⟨_, _, _, _, _, _, _, hq_st⟩ := hstQ_eq
+      have hstQ_nv : stQ.nv = ks.nv := by rw [hq_st]; exact hpresSw.nv
+      have hstQ_te : stQ.trl_end = ks.trl_end := by rw [hq_st]; exact hpresSw.trl_end
+      have hstQ_tr : stQ.trl = ks.trl := by rw [hq_st]; exact hpresSw.trl
+      have hstQ_la : stQ.lvlArr = ks.lvlArr := by rw [hq_st]; exact hpresSw.lvlArr
+      have hstQ_rs : stQ.rsn = ks.rsn := by rw [hq_st]; exact hpresSw.rsn
+      have hstQ_nass : stQ.nassump = ks.nassump := by rw [hq_st]; exact hpresSw.nassump
+      have hstQ_ass : stQ.assump = ks.assump := by rw [hq_st]; exact hpresSw.assump
+      have hstQ_inc : stQ.incons = ks.incons := by rw [hq_st]; exact hpresSw.incons
+      have hstQ_st : stQ.status = ks.status := by rw [hq_st]; exact hpresSw.status
+      have hstQ_nq : stQ.neq = ks.neq := by rw [hq_st]; exact hpresSw.neq
+      obtain ⟨huip_v0, hno_uip, hte_lt_nv, hdec_ks, hA2_bt, hkl_bt_trl⟩ :=
+        k2a_bt_uip_ready hE hbtPost (hbtPost.pres.max_v.trans hmvL) hinvL hsyncL hstQ_nv hstQ_te
+          hstQ_tr hstQ_la hstQ_rs hj_lt huip_lt_k huip_lvl_k
+      have hbt_nkl : stBt.nkl = stQ.nkl := hbtPres.nkl
+      have hsz_Bt : kittenClauseSize stBt stQ.nc.toNat = stBt.nkl.toNat := by
+        rw [hbt_nkl]; unfold kittenClauseSize; rw [hbtPres.clSz]; exact hsz_L
+      have hlits_Bt : kittenClauseLits stBt stQ.nc.toNat =
+          (stQ.kl.take stBt.nkl.toNat).map BitVec.toNat := by
+        rw [hbt_nkl]; unfold kittenClauseLits kittenClauseOff kittenClauseSize
+        rw [hbtPres.clOff, hbtPres.clSz, hbtPres.arena]; exact hlits_L
+      have hclQ := kittenInv_clauses_at hE hinvQ hmvQ
+      have hacQ : stQ.acap.toNat = E.acap := by
+        have hac := kittenSub_acap_bounds hE
+        rw [hclQ.acap_eq, BitVec.toNat_ofNat]
+        exact Nat.mod_eq_of_lt (by unfold Ref.dimacsBound at *; omega)
+      have hloff_toNat : l_off.toNat = stQ.alen.toNat + nant.toNat := by
+        have hadd := k2a_learn_bounds_check hE hacQ hclQ.nkl_le hnant_le
+        exact hadd.1
+      have har_0 : (stBt.arena[kittenClauseOff stBt stQ.nc.toNat]?.getD 0#32).toNat =
+          (stBt.kl[0]?.getD 0#32).toNat := by
+        have hco : kittenClauseOff stBt stQ.nc.toNat = l_off.toNat := by
+          unfold kittenClauseOff; rw [hbtPres.clOff]; exact hoff_L
+        rw [hco, hloff_toNat, hbtPres.arena, hbtPres.kl]
+        change (ar7[stQ.alen.toNat + nant.toNat]?.getD 0#32).toNat = (stQ.kl[0]?.getD 0#32).toNat
+        have h0 := har7_lits 0 hnkl_pos
+        rw [Nat.add_zero] at h0; rw [h0]
+      have har_1 : 2 ≤ stBt.nkl.toNat →
+          (stBt.arena[kittenClauseOff stBt stQ.nc.toNat + 1]?.getD 0#32).toNat =
+            (stBt.kl[1]?.getD 0#32).toNat := by
+        intro h2
+        have hco : kittenClauseOff stBt stQ.nc.toNat = l_off.toNat := by
+          unfold kittenClauseOff; rw [hbtPres.clOff]; exact hoff_L
+        rw [hco, hloff_toNat, hbtPres.arena, hbtPres.kl]
+        change (ar7[stQ.alen.toNat + nant.toNat + 1]?.getD 0#32).toNat =
+          (stQ.kl[1]?.getD 0#32).toNat
+        rw [har7_lits 1 (by rw [← hbt_nkl]; exact h2)]
+      rw [← hbt_nkl]
+      exact k2a_unit_or_watch_assign hWatch hAssign hE hinvQ hmvQ hshQ rfl hstQ_nv
+        hbtPost.inv (hbtPost.pres.max_v.trans hmvL) hbtPost.sync htl_bt hbtPost.lvl_eq
+        (hbtPres.nv.trans hstQ_nv)
+        (hbtPres.nassump.trans hstQ_nass) (hbtPres.assump.trans hstQ_ass)
+        (hbtPres.incons.trans hstQ_inc) (hbtPres.status.trans hstQ_st)
+        (hbtPres.neq.trans hstQ_nq) hbtPres.whead hbtPres.wnext hbtPres.wtail
+        (hbt_nkl ▸ hnkl_pos) hnc_lt (hbtPres.nc ▸ hnc_lt_L) hsz_Bt hlits_Bt har_0 har_1
+        hkl_eq_Q (hbtPres.kl.trans hkl_eq_Q) (hbt_nkl.trans hnkl_eq) hsw0 hsw_nt hsw_nv
+        hsw_la hvals_Q hj_lt huip_lt_k huip_v0 hno_uip hte_lt_nv hdec_ks hA2_bt
+        (fun l hl hv hlv => hkl_bt_trl l hl hv hlv) hmBt hQ
+
+private def k2aPostMtfLearnExpr (E : KittenSub) (kPtr : BitVec 64)
+    (uip nkl jlvl : BitVec 32) : Expr Val Cont [.bool] :=
+  Expr.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 28, ()) } fun p_90 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_90.fst, Arg.imm 4, ()) }
+    fun p_91 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p_91.fst, ()) }
+    fun p_92 =>
+  Expr.load i32 (Arg.var p_92.fst) fun ld_6 =>
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 1, ()) } fun p_93 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_93.fst, Arg.imm 4, ()) }
+    fun p_94 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p_94.fst, ()) }
+    fun p_95 =>
+  Expr.load i32 (Arg.var p_95.fst) fun ld_7 =>
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 13, ()) } fun p_96 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_96.fst, Arg.imm 4, ()) }
+    fun p_97 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p_97.fst, ()) }
+    fun p_98 =>
+  Expr.load i32 (Arg.var p_98.fst) fun ld_8 =>
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 14, ()) } fun p_99 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_99.fst, Arg.imm 4, ()) }
+    fun p_100 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var kPtr, Arg.var p_100.fst, ()) }
+    fun p_101 =>
+  Expr.load i32 (Arg.var p_101.fst) fun ld_9 =>
   Expr.let_
     { sig := [i32, i32], code := OpCode.cmp CmpOp.uge i32 Ty.bool rfl,
-      args := (Arg.var ld_1, Arg.var E.mc32, ()) } fun p =>
-  Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm false, ()))
+      args := (Arg.var ld_7, Arg.var E.mc32, ()) } fun p_102 =>
+  Expr.jnz (Arg.var p_102.fst) (Expr.ret (Arg.imm false, ()))
     (Expr.let_
       { sig := [i32, i32], code := OpCode.add i32,
-        args := (Arg.var ld_2, Arg.var nkl, ()) } fun p =>
+        args := (Arg.var ld_8, Arg.var ld_6, ()) } fun p_103 =>
+    Expr.let_
+      { sig := [i32, i32], code := OpCode.add i32,
+        args := (Arg.var p_103.fst, Arg.var nkl, ()) } fun p_104 =>
     Expr.let_
       { sig := [i32, i32], code := OpCode.cmp CmpOp.ugt i32 Ty.bool rfl,
-        args := (Arg.var p.fst, Arg.var ld_3, ()) } fun p =>
-    Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm false, ()))
-      (Expr.group (sig := [[i32]])
+        args := (Arg.var p_104.fst, Arg.var ld_9, ()) } fun p_105 =>
+    Expr.jnz (Arg.var p_105.fst) (Expr.ret (Arg.imm false, ()))
+      (Expr.let_
+        { sig := [i32, i32], code := OpCode.add i32,
+          args := (Arg.var ld_8, Arg.var ld_6, ()) } fun p_106 =>
+      Expr.group (sig := [[i32]])
         (fun Js =>
           Blocks.cons
-            (fun p =>
+            (fun p_107 =>
               Expr.let_
                 { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool rfl,
-                  args := (Arg.var p.fst, Arg.var nkl, ()) } fun p_2 =>
-              Expr.jnz (Arg.var p_2.fst)
+                  args := (Arg.var p_107.fst, Arg.var nkl, ()) } fun p_108 =>
+              Expr.jnz (Arg.var p_108.fst)
                 (Expr.let_
                   { sig := [i32, i32], code := OpCode.add i32,
-                    args := (Arg.var ld_2, Arg.var p.fst, ()) } fun p_3 =>
-                Expr.let_
-                  { sig := [i32], code := OpCode.zext 32 64,
-                    args := (Arg.var p_3.fst, ()) } fun p_4 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var p_4.fst, Arg.imm 4, ()) } fun p_5 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena)),
-                      Arg.var p_5.fst, ()) } fun p_6 =>
-                Expr.let_
-                  { sig := [i32], code := OpCode.zext 32 64,
-                    args := (Arg.var p.fst, ()) } fun p_7 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.mul i64,
-                    args := (Arg.var p_7.fst, Arg.imm 4, ()) } fun p_8 =>
-                Expr.let_
-                  { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oKl)),
-                      Arg.var p_8.fst, ()) } fun p_9 =>
-                Expr.load i32 (Arg.var p_9.fst) fun ld =>
-                Expr.store (Arg.var (t := i32) ld) (Arg.var p_6.fst)
-                  (Expr.let_
-                    { sig := [i32, i32], code := OpCode.add i32,
-                      args := (Arg.var p.fst, Arg.imm 1, ()) } fun p =>
-                  Expr.jump Js.fst (Arg.var p.fst, ())))
-                (Expr.let_
-                  { sig := [i32], code := OpCode.zext 32 64,
-                    args := (Arg.imm 13, ()) } fun p =>
+                    args := (Arg.var p_106.fst, Arg.var p_107.fst, ()) } fun p =>
+                Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) }
+                  fun p =>
                 Expr.let_
                   { sig := [i64, i64], code := OpCode.mul i64,
                     args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
                 Expr.let_
                   { sig := [i64, i64], code := OpCode.add i64,
-                    args := (Arg.var kPtr, Arg.var p.fst, ()) } fun p =>
+                    args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oArena)), Arg.var p.fst, ()) }
+                  fun p =>
+                Expr.let_
+                  { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_107.fst, ()) }
+                  fun p_109 =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.mul i64,
+                    args := (Arg.var p_109.fst, Arg.imm 4, ()) } fun p_110 =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oKl)),
+                      Arg.var p_110.fst, ()) } fun p_111 =>
+                Expr.load i32 (Arg.var p_111.fst) fun ld =>
+                Expr.store (Arg.var (t := i32) ld) (Arg.var p.fst)
+                  (Expr.let_
+                    { sig := [i32, i32], code := OpCode.add i32,
+                      args := (Arg.var p_107.fst, Arg.imm 1, ()) } fun p =>
+                  Expr.jump Js.fst (Arg.var p.fst, ())))
+                (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 13, ()) }
+                  fun p_109 =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.mul i64,
+                    args := (Arg.var p_109.fst, Arg.imm 4, ()) } fun p_110 =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var kPtr, Arg.var p_110.fst, ()) } fun p_111 =>
                 Expr.let_
                   { sig := [i32, i32], code := OpCode.add i32,
-                    args := (Arg.var ld_2, Arg.var nkl, ()) } fun p_3 =>
-                Expr.store (Arg.var (t := i32) p_3.fst) (Arg.var p.fst)
+                    args := (Arg.var p_106.fst, Arg.var nkl, ()) } fun p_112 =>
+                Expr.store (Arg.var (t := i32) p_112.fst) (Arg.var p_111.fst)
                   (Expr.let_
-                    { sig := [i32], code := OpCode.zext 32 64,
-                      args := (Arg.var ld_1, ()) } fun p =>
+                    { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ld_7, ()) }
+                    fun p_113 =>
                   Expr.let_
                     { sig := [i64, i64], code := OpCode.mul i64,
-                      args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
+                      args := (Arg.var p_113.fst, Arg.imm 4, ()) } fun p_114 =>
                   Expr.let_
                     { sig := [i64, i64], code := OpCode.add i64,
                       args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oClOff)),
-                        Arg.var p.fst, ()) } fun p =>
-                  Expr.store (Arg.var (t := i32) ld_2) (Arg.var p.fst)
-                    (Expr.let_
-                      { sig := [i32], code := OpCode.zext 32 64,
-                        args := (Arg.var ld_1, ()) } fun p =>
-                    Expr.let_
-                      { sig := [i64, i64], code := OpCode.mul i64,
-                        args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                    Expr.let_
-                      { sig := [i64, i64], code := OpCode.add i64,
-                        args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oClSz)),
-                          Arg.var p.fst, ()) } fun p =>
-                    Expr.store (Arg.var (t := i32) nkl) (Arg.var p.fst)
-                      (Expr.let_
-                        { sig := [i32], code := OpCode.zext 32 64,
-                          args := (Arg.imm 1, ()) } fun p =>
+                        Arg.var p_114.fst, ()) } fun p_115 =>
+                  Expr.store (Arg.var (t := i32) p_106.fst) (Arg.var p_115.fst)
+                    (Expr.group (sig := [[i32]])
+                      (fun _Js =>
+                        Blocks.cons
+                          (fun p_116 => k2aLearnTailExpr E kPtr uip nkl ld_7 p_116.fst jlvl)
+                          Blocks.nil)
+                      fun Js =>
                       Expr.let_
-                        { sig := [i64, i64], code := OpCode.mul i64,
-                          args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                      Expr.let_
-                        { sig := [i64, i64], code := OpCode.add i64,
-                          args := (Arg.var kPtr, Arg.var p.fst, ()) } fun p =>
-                      Expr.let_
-                        { sig := [i32, i32], code := OpCode.add i32,
-                          args := (Arg.var ld_1, Arg.imm 1, ()) } fun p_4 =>
-                      Expr.store (Arg.var (t := i32) p_4.fst) (Arg.var p.fst)
-                        (Expr.let_
-                          { sig := [i32], code := OpCode.sext 32 64,
-                            args := (Arg.imm 0, ()) } fun p =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.mul i64,
-                            args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oKl)),
-                              Arg.var p.fst, ()) } fun p =>
-                        Expr.load i32 (Arg.var p.fst) fun ld =>
-                        Expr.let_
-                          { sig := [i32], code := OpCode.sext 32 64,
-                            args := (Arg.imm 1, ()) } fun p =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.mul i64,
-                            args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var (kPtr + BitVec.ofNat 64 (4 * E.oKl)),
-                              Arg.var p.fst, ()) } fun p =>
-                        Expr.load i32 (Arg.var p.fst) fun ld_4 =>
-                        Expr.call (as := [i64, i32, i32, i32]) (bs := []) "kitten_watch_clause"
-                          (Arg.var kPtr, Arg.var ld_1, Arg.var ld, Arg.var ld_4, ()) fun _ =>
-                        Expr.call (as := [i64, i32, i32]) (bs := []) "kitten_assign"
-                          (Arg.var kPtr, Arg.var uip, Arg.var ld_1, ()) fun _ =>
-                        Expr.ret (Arg.imm true, ())))))))
+                        { sig := [i32, i32], code := OpCode.cmp CmpOp.ugt i32 Ty.bool rfl,
+                          args := (Arg.var ld_6, Arg.imm 65535, ()) } fun p =>
+                      Expr.jnz (Arg.var p.fst)
+                        (Expr.jump Js.fst (Arg.imm 65535, ()))
+                        (Expr.jump Js.fst (Arg.var ld_6, ()))))))
             Blocks.nil)
         fun Js => Expr.jump Js.fst (Arg.imm 0, ())))
 
-private theorem k2a_nkl2_learn {Γ : Env} {Q : Post [.bool]} {X : XPost}
+private theorem k2a_post_mtf_learn {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
-    {ks stSw ksBt st5 : KittenState} {uip jlvl : BitVec 32}
-    {R : Mem 64 → Prop} {m5 : Mem 64}
+    {ks stSw stQ : KittenState} {uip jlvl : BitVec 32}
+    {R : Mem 64 → Prop} {mQ : Mem 64}
+    (hAddTicks : Γ.Has "kitten_add_ticks" kittenAddTicksSpec)
+    (hBt : Γ.Has "kitten_backtrack" kittenBacktrackSpec)
     (hWatch : Γ.Has "kitten_watch_clause" kittenWatchClauseSpec)
     (hAssign : Γ.Has "kitten_assign" kittenAssignSpec)
-    (hE : E.Valid) (hinv5 : KittenInv E.cap P st5) (hmv5 : st5.max_v = E.mv32)
-    (hsync5 : KittenTrailSynced st5) (hst5_eq : K2AnaQSt ksBt st5)
-    (hbtPres : KittenBtPreserved stSw ksBt) (hpresSw : KittenAnaPreserved ks stSw)
-    (htl_st5 : kittenTailEq E.cap ks st5) (hlvlBt : ksBt.lvl = jlvl)
-    (hj_lt : jlvl.toNat < ks.lvl.toNat) (hjlvl_pos : 0 < jlvl.toNat)
-    (huip_lt_k : uip.toNat < 2 * ks.nv.toNat)
-    (huip_none : ¬ ∃ i < ksBt.trl_end.toNat,
-      (ksBt.trl[i]?.getD 0#32).toNat / 2 = uip.toNat / 2)
-    (huip_v0 : ksBt.vals[uip.toNat]? = some 0#8) (hte_lt_nv : ksBt.trl_end.toNat < ksBt.nv.toNat)
-    (hkl_bt_trl : ∀ l < 2 * ks.nv.toNat, stSw.vals[l]? = some 2#8 →
-      (ks.lvlArr[l / 2]?.getD 0#32).toNat ≤ jlvl.toNat →
-      ∃ j < ksBt.trl_end.toNat, (ksBt.trl[j]?.getD 0#32).toNat = l ^^^ 1)
-    (hdec_ks : ∀ d ∈ kittenTrailDecisions ksBt, ∃ i < ks.trl_end.toNat,
-      (ks.trl[i]?.getD 0#32).toNat = d ∧ d ∈ kittenTrailDecisions ks ∧
-      (ks.lvlArr[d / 2]?.getD 0#32).toNat ≤ jlvl.toNat)
-    (hA2_bt : ∀ i < ks.trl_end.toNat,
-      (ks.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ jlvl.toNat →
-      i < ksBt.trl_end.toNat ∧ ksBt.trl[i]? = ks.trl[i]? ∧
-      ksBt.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]? =
-        ks.lvlArr[(ks.trl[i]?.getD 0#32).toNat / 2]?)
-    (hsw0 : stSw.kl[0]? = some uip)
+    (hE : E.Valid) (hinvQ : KittenInv E.cap P stQ) (hmvQ : stQ.max_v = E.mv32)
+    (hshQ : stQ.ShapesOk E) (hsyncQ : KittenTrailSynced stQ) (htlQ : kittenTailEq E.cap ks stQ)
+    (hent_klQ : kittenSemEntails P ((stQ.kl.take stQ.nkl.toNat).map BitVec.toNat))
+    (hcaQ : stQ.acap.toNat = E.acap) (hnkl_pos : 1 ≤ stQ.nkl.toNat)
+    (hnant_le : stQ.alen.toNat + (stQ.hdrTail[3]?.getD 0#32).toNat ≤ E.acap)
+    (hant_ok : ∀ j < (stQ.hdrTail[3]?.getD 0#32).toNat,
+      (stQ.arena[stQ.alen.toNat + j]?.getD 0#32).toNat < stQ.nc.toNat)
+    (hkl_lt : ∀ k < stQ.nkl.toNat, (stQ.kl[k]?.getD 0#32).toNat < 2 * stQ.nv.toNat)
+    (hkl_eq_Q : stQ.kl = stSw.kl) (hnkl_eq : stQ.nkl = stSw.nkl) (hsw0 : stSw.kl[0]? = some uip)
     (hsw_nt : ∀ k, 1 ≤ k → k < stSw.nkl.toNat →
       let l := (stSw.kl[k]?.getD 0#32).toNat
-      l < 2 * stSw.nv.toNat ∧ 0 < (stSw.lvlArr[l / 2]?.getD 0#32).toNat ∧
-      (stSw.lvlArr[l / 2]?.getD 0#32).toNat ≤ jlvl.toNat ∧ stSw.vals[l]? = some 2#8)
-    (hnkl5_ge2 : 2 ≤ st5.nkl.toNat) (hca5 : st5.acap.toNat = E.acap)
-    (hent_kl5 : kittenSemEntails P ((st5.kl.take st5.nkl.toNat).map BitVec.toNat))
-    (hm5 : K2AnalyzeMem E kPtr st5 R m5)
+      l < 2 * stSw.nv.toNat ∧ (stSw.lvlArr[l / 2]?.getD 0#32).toNat ≤ jlvl.toNat ∧
+      stSw.vals[l]? = some 2#8)
+    (hsw_nv : stSw.nv = ks.nv) (hsw_la : stSw.lvlArr = ks.lvlArr)
+    (hvals_Q : stQ.vals = stSw.vals) (hj_lt : jlvl.toNat < ks.lvl.toNat)
+    (huip_lt_k : uip.toNat < 2 * ks.nv.toNat)
+    (huip_lvl_k : ks.lvlArr[uip.toNat / 2]?.getD 0#32 = ks.lvl)
+    (hpresSw : KittenAnaPreserved ks stSw) (hstQ_eq : K2AnaQSt stSw stQ)
+    (hretQ : KittenAnalyzePost E P ks stQ false)
+    (hmQ : K2AnalyzeMem E kPtr stQ R mQ)
     (hQ : ∀ ok ks' m', KittenAnalyzePost E P ks ks' ok →
       (kittenMem E kPtr ks' ⋆ R) m' → Q (ok, ()) m') :
-    wp Γ Q X (k2aNkl2Expr E kPtr uip st5.nkl) m5 := by
+    wp Γ Q X (k2aPostMtfLearnExpr E kPtr uip stQ.nkl jlvl) mQ := by
   have hev := kittenSub_effV_bounds hE
-  have hmc_b := kittenSub_maxCl_bounds hE
   have hac := kittenSub_acap_bounds hE
-  have hsh5 := kittenInv_shapes_at hE hinv5 hmv5
-  have hcl5 := kittenInv_clauses_at hE hinv5 hmv5
-  have hbt_nv : ksBt.nv = ks.nv := hbtPres.nv.trans hpresSw.nv
-  have hkh5 : (kittenHdrWords st5).length = 32 := kittenHdrWords_length hsh5.hdrTail_len
-  have h1_5 : (kittenHdrWords st5)[4 / 4]'(by rw [hkh5]; decide) = st5.nc := rfl
-  have h13_5 : (kittenHdrWords st5)[52 / 4]'(by rw [hkh5]; decide) = st5.alen := rfl
-  have h14_5 : (kittenHdrWords st5)[56 / 4]'(by rw [hkh5]; decide) = st5.acap := rfl
-  have hret5 : KittenAnalyzePost E P ks st5 false :=
-    k2a_ret5_post hinv5 hsync5 htl_st5 hbtPres hpresSw hbt_nv hst5_eq
-  dsimp only [k2aNkl2Expr]
-  dsimp only [K2AnalyzeMem] at hm5
+  have hclQ := kittenInv_clauses_at hE hinvQ hmvQ
+  have hkhQ : (kittenHdrWords stQ).length = 32 := kittenHdrWords_length hshQ.hdrTail_len
+  have h1_Q : (kittenHdrWords stQ)[4 / 4]'(by rw [hkhQ]; decide) = stQ.nc := rfl
+  have h13_Q : (kittenHdrWords stQ)[52 / 4]'(by rw [hkhQ]; decide) = stQ.alen := rfl
+  have h14_Q : (kittenHdrWords stQ)[56 / 4]'(by rw [hkhQ]; decide) = stQ.acap := rfl
+  have h28_Q := k2a_hdr28_eq stQ hshQ.hdrTail_len
+  dsimp only [k2aPostMtfLearnExpr]
+  dsimp only [K2AnalyzeMem] at hmQ
   sym =>
     fstep; fstep; fstep; fstep
     fstep; fstep; fstep; fstep
     fstep; fstep; fstep; fstep
+    fstep; fstep; fstep; fstep
     ftactic =>
-      rw [h1_5, h13_5, h14_5]
+      rw [h28_Q, h1_Q, h13_Q, h14_Q]
       sym =>
         fstep
         ftactic =>
-          refine ⟨fun hnc_ge => ?_, fun hnc_lt' => ?_⟩
-          · exact hQ false st5 m5 hret5 (k2Analyze_to_kittenMem hm5)
+          refine ⟨fun _ => ?_, fun hnc_lt' => ?_⟩
+          · exact hQ false stQ mQ hretQ (k2Analyze_to_kittenMem hmQ)
           · have hmc32 : E.mc32.toNat = E.maxCl := kittenSub_mc32_toNat hE
-            have hnc_lt : st5.nc.toNat < E.maxCl := by
-              have hc : ¬ E.mc32.toNat ≤ st5.nc.toNat := by
+            have hnc_lt : stQ.nc.toNat < E.maxCl := by
+              have hc : ¬ E.mc32.toNat ≤ stQ.nc.toNat := by
                 simpa [Arg.val, BitVec.ule] using hnc_lt'
               omega
-            have hal_le : st5.alen.toNat ≤ E.acap := hcl5.alen_le
-            have hnkl_le : st5.nkl.toNat ≤ E.effV := hcl5.nkl_le
-            have hadd_al : (st5.alen + st5.nkl).toNat = st5.alen.toNat + st5.nkl.toNat := by
-              rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by unfold Ref.dimacsBound at hac; omega)]
+            have hnkl_le : stQ.nkl.toNat ≤ E.effV := hclQ.nkl_le
+            have hbc := k2a_learn_bounds_check hE hcaQ hnkl_le hnant_le
             sym =>
-              fstep; fstep
+              fstep; fstep; fstep
               ftactic =>
-                refine ⟨fun hfit_f => ?_, fun hfit_t => ?_⟩
-                · exact hQ false st5 m5 hret5 (k2Analyze_to_kittenMem hm5)
-                · have hfit : st5.alen.toNat + st5.nkl.toNat ≤ E.acap := by
-                    have hc : ¬ st5.acap.toNat < (st5.alen + st5.nkl).toNat := by
-                      simpa [Arg.val, liftCmp, CmpOp.evalBits, BitVec.ult] using hfit_t
-                    rw [hadd_al, hca5] at hc; omega
-                  refine wp_while_state1 (fun p : BitVec 32 × List (BitVec 32) => p.1)
-                    (fun p => st5.nkl.toNat - p.1.toNat)
-                    (fun p m7 => p.1.toNat ≤ st5.nkl.toNat ∧ p.2.length = E.acap ∧
-                      (∀ k < st5.alen.toNat, p.2[k]? = st5.arena[k]?) ∧
-                      (∀ k < p.1.toNat, p.2[st5.alen.toNat + k]? = st5.kl[k]?) ∧
-                      K2AnalyzeMem E kPtr { st5 with arena := p.2 } R m7)
-                    (fun L7 hL7 => hL7 (0#32, st5.arena) m5
-                      ⟨Nat.zero_le _, hsh5.arena_len, fun _ _ => rfl,
-                        fun _ hk => by simp at hk, hm5⟩) ?_
-                  rintro L7 ⟨i7, ar7⟩ m7 ⟨hi7_le, har7_len, har7_old, har7_lits, hm7⟩ ih7
-                  rw [Blocks.get_here]
-                  dsimp only at hi7_le har7_len har7_old har7_lits hm7
+                refine ⟨fun _ => ?_, fun hfit_t => ?_⟩
+                · exact hQ false stQ mQ hretQ (k2Analyze_to_kittenMem hmQ)
+                · have hfit : stQ.alen.toNat + (stQ.hdrTail[3]?.getD 0#32).toNat + stQ.nkl.toNat ≤
+                      E.acap := hbc.2.2 (by simpa [Arg.val, liftCmp, CmpOp.evalBits] using hfit_t)
+                  let base := stQ.alen.toNat + (stQ.hdrTail[3]?.getD 0#32).toNat
                   sym =>
-                    fstep
+                    fsteps_nogrp
                     ftactic =>
-                      refine ⟨fun hi7_t => ?_, fun hi7_f => ?_⟩
-                      · have hi7_lt : i7.toNat < st5.nkl.toNat := by
-                          simpa [Arg.val, BitVec.ult] using hi7_t
-                        have hi7_kl : i7.toNat < st5.kl.length := by rw [hsh5.kl_len]; omega
-                        have hoff_i : (st5.alen + i7).toNat = st5.alen.toNat + i7.toNat := by
-                          rw [BitVec.toNat_add,
-                            Nat.mod_eq_of_lt (by unfold Ref.dimacsBound at hac; omega)]
-                        have hoff_ar : (st5.alen + i7).toNat < ar7.length := by
-                          rw [hoff_i, har7_len]; omega
-                        have hi7_1 : (i7 + 1#32).toNat = i7.toNat + 1 := by
-                          rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
-                            Nat.mod_eq_of_lt (by omega)]
-                        dsimp only [K2AnalyzeMem] at hm7
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
-                            rename_i _ pAr pAr_h _ hm7'
-                            have hstep := k2a_arena_copy_step har7_len hsh5.kl_len hi7_lt hnkl_le
-                              hfit hi7_1 har7_old har7_lits
-                            have hpAr_eq : pAr = ar7.set (st5.alen.toNat + i7.toNat)
-                                (st5.kl[i7.toNat]?.getD 0#32) := by
-                              rw [pAr_h, hoff_i, List.getElem?_eq_getElem hi7_kl, Option.getD_some]
-                            rw [hpAr_eq] at hm7'
-                            exact ih7 (i7 + 1#32, ar7.set (st5.alen.toNat + i7.toNat)
-                                (st5.kl[i7.toNat]?.getD 0#32)) _
-                              (by dsimp only; rw [hi7_1]; omega)
-                              ⟨hstep.1, hstep.2.1, hstep.2.2.1, hstep.2.2.2, hm7'⟩
-                      · have hi7_eq : i7.toNat = st5.nkl.toNat := by
-                          have hc : ¬ i7.toNat < st5.nkl.toNat := by
-                            simpa [Arg.val, BitVec.ult] using hi7_f
-                          omega
-                        rw [hi7_eq] at har7_lits
-                        have hco_len : st5.nc.toNat < st5.clOff.length := by
-                          rw [hsh5.clOff_len]; exact hnc_lt
-                        have hcs_len : st5.nc.toNat < st5.clSz.length := by
-                          rw [hsh5.clSz_len]; exact hnc_lt
-                        have hkl0_len : 0 < st5.kl.length := by rw [hsh5.kl_len]; omega
-                        have hkl1_len : 1 < st5.kl.length := by rw [hsh5.kl_len]; omega
-                        have hkh7 : (kittenHdrWords { st5 with arena := ar7 }).length = 32 := hkh5
-                        dsimp only [K2AnalyzeMem] at hm7
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
-                            rename_i _ pH1 pH1_h _ _ _ pCo pCo_h _ _ _ pCs pCs_h _ _
-                              _ pH2 pH2_h _ hmM
-                            let stM : KittenState :=
-                              { st5 with
-                                arena := ar7
-                                alen := st5.alen + st5.nkl
-                                clOff := st5.clOff.set st5.nc.toNat st5.alen
-                                clSz := st5.clSz.set st5.nc.toNat st5.nkl
-                                nc := st5.nc + 1#32 }
-                            rw [pH2_h, pH1_h, pCo_h, pCs_h, k2a_hdr_set_alen, k2a_hdr_set_nc] at hmM
-                            have hmM' : (kittenMem E kPtr stM ⋆ R) _ := k2Analyze_to_kittenMem hmM
-                            have hkl0_eq : st5.kl[0]'hkl0_len = st5.kl[0]?.getD 0#32 := by
-                              rw [List.getElem?_eq_getElem hkl0_len, Option.getD_some]
-                            have hkl1_eq : st5.kl[1]'hkl1_len = st5.kl[1]?.getD 0#32 := by
-                              rw [List.getElem?_eq_getElem hkl1_len, Option.getD_some]
-                            have hsw1_lt : (stSw.kl[1]?.getD 0#32).toNat < 2 * stSw.nv.toNat := by
-                              obtain ⟨_, _, _, _, _, _, _, hst5⟩ := hst5_eq
-                              have hge2_sw : 2 ≤ stSw.nkl.toNat := by
-                                rw [← hbtPres.nkl]; rw [hst5] at hnkl5_ge2; exact hnkl5_ge2
-                              exact (hsw_nt 1 (by omega) (by omega)).1
-                            obtain ⟨hshM, hmvM, hmcM, hk0_lt, hk1_lt, hshW, hmvW, hstW_eq, hteW⟩ :=
-                              k2a_nkl2_watch_prep hE hinv5 hmv5 hst5_eq hbtPres hpresSw hsw0
-                                huip_lt_k hsw1_lt hte_lt_nv har7_len
-                            have hnv_le5 : st5.nv.toNat ≤ E.effV := hcl5.nv_le
-                            change (st5.kl[0]?.getD 0#32).toNat < 2 * st5.nv.toNat at hk0_lt
-                            change (st5.kl[1]?.getD 0#32).toNat < 2 * st5.nv.toNat at hk1_lt
-                            rw [hkl0_eq, hkl1_eq]
-                            refine wp_call_of_spec _ _
-                              (hWatch (kPtr, st5.nc, st5.kl[0]?.getD 0#32,
-                                  st5.kl[1]?.getD 0#32, ()) _ _ _
-                                ⟨E, stM, R, hE, hshM, hmvM, hmcM, hnc_lt,
-                                  by omega, by omega, hmM', ?_⟩)
-                            intro mW hmW
-                            let stW := kittenWatchStep stM st5.nc (st5.kl[0]?.getD 0#32)
-                              (st5.kl[1]?.getD 0#32)
-                            change stW.trl_end.toNat < stW.nv.toNat at hteW
-                            have huip_ev : uip.toNat < 2 * E.effV := by
-                              have hnv5 : ks.nv.toNat ≤ E.effV := by
-                                obtain ⟨_, _, _, _, _, _, _, hst5⟩ := hst5_eq
-                                have := hcl5.nv_le; rw [hst5, hbt_nv] at this; exact this
+                      refine wp_while_state1 (fun p : BitVec 32 × List (BitVec 32) => p.1)
+                        (fun p => stQ.nkl.toNat - p.1.toNat)
+                        (fun p m7 => p.1.toNat ≤ stQ.nkl.toNat ∧ p.2.length = E.acap ∧
+                          (∀ k < base, p.2[k]? = stQ.arena[k]?) ∧
+                          (∀ k < p.1.toNat, p.2[base + k]? = stQ.kl[k]?) ∧
+                          K2AnalyzeMem E kPtr { stQ with arena := p.2 } R m7)
+                        (fun L7 hL7 => hL7 (0#32, stQ.arena) mQ
+                          ⟨Nat.zero_le _, hshQ.arena_len, fun _ _ => rfl,
+                            fun _ hk => by simp at hk, hmQ⟩) ?_
+                      rintro L7 ⟨i7, ar7⟩ m7 ⟨hi7_le, har7_len, har7_old, har7_lits, hm7⟩ ih7
+                      rw [Blocks.get_here]
+                      dsimp only at hi7_le har7_len har7_old har7_lits hm7
+                      sym =>
+                        fstep
+                        ftactic =>
+                          refine ⟨fun hi7_t => ?_, fun hi7_f => ?_⟩
+                          · have hi7_lt : i7.toNat < stQ.nkl.toNat := by
+                              simpa [Arg.val, BitVec.ult] using hi7_t
+                            have hi7_kl : i7.toNat < stQ.kl.length := by rw [hshQ.kl_len]; omega
+                            have hoff_i : (stQ.alen + (stQ.hdrTail[3]?.getD 0#32) + i7).toNat =
+                                base + i7.toNat := by
+                              rw [BitVec.toNat_add, hbc.1,
+                                Nat.mod_eq_of_lt (by unfold Ref.dimacsBound at hac; omega)]
+                            have hoff_ar : (stQ.alen + (stQ.hdrTail[3]?.getD 0#32) + i7).toNat <
+                                ar7.length := by rw [hoff_i, har7_len]; omega
+                            have hi7_1 : (i7 + 1#32).toNat = i7.toNat + 1 := by
+                              rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+                                Nat.mod_eq_of_lt (by omega)]
+                            dsimp only [K2AnalyzeMem] at hm7
+                            sym =>
+                              fsteps_nogrp
+                              ftactic =>
+                                rename_i _ pAr pAr_h _ hm7'
+                                have hstep := k2a_arena_copy_step_at har7_len hshQ.kl_len hi7_lt
+                                  hnkl_le hfit hi7_1 har7_old har7_lits
+                                have hpAr_eq : pAr = ar7.set (base + i7.toNat)
+                                    (stQ.kl[i7.toNat]?.getD 0#32) := by
+                                  rw [pAr_h, hoff_i, List.getElem?_eq_getElem hi7_kl,
+                                    Option.getD_some]
+                                rw [hpAr_eq] at hm7'
+                                exact ih7 (i7 + 1#32, ar7.set (base + i7.toNat)
+                                    (stQ.kl[i7.toNat]?.getD 0#32)) _
+                                  (by dsimp only; rw [hi7_1]; omega)
+                                  ⟨hstep.1, hstep.2.1, hstep.2.2.1, hstep.2.2.2, hm7'⟩
+                          · have hi7_eq : i7.toNat = stQ.nkl.toNat := by
+                              have hc : ¬ i7.toNat < stQ.nkl.toNat := by
+                                simpa [Arg.val, BitVec.ult] using hi7_f
                               omega
-                            refine wp_call_of_spec _ _
-                              (hAssign (kPtr, uip, st5.nc, ()) _ _ _
-                                ⟨E, stW, R, hE, hshW, hmvW, huip_ev,
-                                  by have : stW.nv.toNat ≤ E.effV := hnv_le5; omega, hmW, ?_⟩)
-                            intro mFin hmFin
-                            exact hQ true (kittenAssignStep stW uip st5.nc) mFin
-                              (k2a_nkl2_assign_finish hE hinv5 hmv5 hsync5 hst5_eq hbtPres hpresSw
-                                htl_st5 hlvlBt hj_lt hjlvl_pos huip_lt_k huip_none huip_v0 hte_lt_nv
-                                hkl_bt_trl hdec_ks hA2_bt hsw0 hsw_nt hnc_lt hnkl5_ge2 hfit
-                                har7_len har7_old har7_lits hent_kl5) hmFin
+                            rw [hi7_eq] at har7_lits
+                            have hco_len : stQ.nc.toNat < stQ.clOff.length := by
+                              rw [hshQ.clOff_len]; exact hnc_lt
+                            have hkh7 : (kittenHdrWords { stQ with arena := ar7 }).length = 32 :=
+                              hkhQ
+                            dsimp only [K2AnalyzeMem] at hm7
+                            sym =>
+                              fsteps_nogrp
+                              ftactic =>
+                                rename_i _ pH1 pH1_h _ _ _ pCo pCo_h _ hmOff
+                                rw [pCo_h, pH1_h, k2a_hdr_set_alen] at hmOff
+                                refine wp_unroll_group fun Js hJs => ?_
+                                sym =>
+                                  fstep
+                                  ftactic =>
+                                    refine ⟨fun hgt_t => ?_, fun hgt_f => ?_⟩
+                                    · have hgt : 65535 < (stQ.hdrTail[3]?.getD 0#32).toNat := by
+                                        simpa [Arg.val, liftCmp, CmpOp.evalBits, BitVec.ult]
+                                          using hgt_t
+                                      refine hJs (65535#32, ()) _ ?_
+                                      rw [Blocks.get_here]
+                                      exact k2a_learn_ticks_bt hAddTicks hBt hWatch hAssign hE
+                                        hinvQ hmvQ hshQ hsyncQ htlQ hnc_lt hnkl_pos hnant_le
+                                        hant_ok hfit har7_len har7_old har7_lits hkl_lt hent_klQ
+                                        (by change 65535 ≤ _; omega) (by decide) hkl_eq_Q hnkl_eq
+                                        hsw0 hsw_nt hsw_nv hsw_la hvals_Q hj_lt huip_lt_k huip_lvl_k
+                                        hpresSw hstQ_eq hmOff hQ
+                                    · have hle : (stQ.hdrTail[3]?.getD 0#32).toNat ≤ 65535 := by
+                                        have hc : ¬ 65535 < (stQ.hdrTail[3]?.getD 0#32).toNat := by
+                                          simpa [Arg.val, liftCmp, CmpOp.evalBits, BitVec.ult]
+                                            using hgt_f
+                                        omega
+                                      refine hJs (stQ.hdrTail[3]?.getD 0#32, ()) _ ?_
+                                      rw [Blocks.get_here]
+                                      exact k2a_learn_ticks_bt hAddTicks hBt hWatch hAssign hE
+                                        hinvQ hmvQ hshQ hsyncQ htlQ hnc_lt hnkl_pos hnant_le
+                                        hant_ok hfit har7_len har7_old har7_lits hkl_lt hent_klQ
+                                        (Nat.le_refl _) hle hkl_eq_Q hnkl_eq hsw0 hsw_nt hsw_nv
+                                        hsw_la hvals_Q hj_lt huip_lt_k huip_lvl_k hpresSw hstQ_eq
+                                        hmOff hQ
 
-private def k2aPostBtExpr (E : KittenSub) (kPtr : BitVec 64)
+private def k2aPostSwapExpr (E : KittenSub) (kPtr : BitVec 64)
     (uip nana nkl jlvl : BitVec 32) : Expr Val Cont [.bool] :=
-  Expr.call (as := [i64, i32]) (bs := []) "kitten_backtrack" (Arg.var kPtr, Arg.var jlvl, ())
-    fun _ =>
   Expr.group (sig := [[i32]])
     (fun Js =>
       Blocks.cons
@@ -1016,8 +1582,7 @@ private def k2aPostBtExpr (E : KittenSub) (kPtr : BitVec 64)
               args := (Arg.var p.fst, Arg.var nana, ()) } fun p_1 =>
           Expr.jnz (Arg.var p_1.fst)
             (Expr.let_
-              { sig := [i32], code := OpCode.zext 32 64,
-                args := (Arg.var p.fst, ()) } fun p_2 =>
+              { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) } fun p_2 =>
             Expr.let_
               { sig := [i64, i64], code := OpCode.mul i64,
                 args := (Arg.var p_2.fst, Arg.imm 4, ()) } fun p_3 =>
@@ -1032,21 +1597,15 @@ private def k2aPostBtExpr (E : KittenSub) (kPtr : BitVec 64)
               { sig := [i32, i32], code := OpCode.add i32,
                 args := (Arg.var p.fst, Arg.imm 1, ()) } fun p =>
             Expr.jump Js.fst (Arg.var p.fst, ()))
-            (Expr.let_
-              { sig := [i32, i32], code := OpCode.cmp CmpOp.eq i32 Ty.bool rfl,
-                args := (Arg.var nkl, Arg.imm 1, ()) } fun p =>
-            Expr.jnz (Arg.var p.fst)
-              (Expr.call (as := [i64, i32, i32]) (bs := []) "kitten_assign"
-                (Arg.var kPtr, Arg.var uip, Arg.imm 0xFFFFFFFF, ()) fun _ =>
-              Expr.ret (Arg.imm true, ()))
-              (k2aNkl2Expr E kPtr uip nkl)))
+            (k2aPostMtfLearnExpr E kPtr uip nkl jlvl))
         Blocks.nil)
     fun Js => Expr.jump Js.fst (Arg.imm 0, ())
 
-private theorem k2a_post_bt {Γ : Env} {Q : Post [.bool]} {X : XPost}
+private theorem k2a_post_swap {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
     {ks stF stSw : KittenState} {uip jlvl : BitVec 32}
     {R : Mem 64 → Prop} {m4 : Mem 64}
+    (hAddTicks : Γ.Has "kitten_add_ticks" kittenAddTicksSpec)
     (hBt : Γ.Has "kitten_backtrack" kittenBacktrackSpec)
     (hMtf : Γ.Has "kitten_move_to_front" kittenMoveToFrontSpec)
     (hWatch : Γ.Has "kitten_watch_clause" kittenWatchClauseSpec)
@@ -1058,8 +1617,6 @@ private theorem k2a_post_bt {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (uip.toNat :: ((stF.kl.take stF.nkl.toNat).drop 1).map BitVec.toNat))
     (hnkl_pos : 1 ≤ stF.nkl.toNat)
     (hj_lt : jlvl.toNat < ks.lvl.toNat)
-    (hj0_of_1 : stF.nkl.toNat = 1 → jlvl = 0#32)
-    (hjpos_of_2 : 2 ≤ stF.nkl.toNat → 0 < jlvl.toNat)
     (hinvSw : KittenInv E.cap P stSw) (hsyncSw : KittenTrailSynced stSw)
     (hpresSw : KittenAnaPreserved ks stSw) (htlSw : kittenTailEq E.cap ks stSw)
     (hsw_nkl : stSw.nkl = stF.nkl) (hsw_nana : stSw.nana = stF.nana)
@@ -1068,112 +1625,96 @@ private theorem k2a_post_bt {Γ : Env} {Q : Post [.bool]} {X : XPost}
       x ∈ (stSw.kl.take stSw.nkl.toNat).map BitVec.toNat)
     (hsw_nt : ∀ k, 1 ≤ k → k < stSw.nkl.toNat →
       let l := (stSw.kl[k]?.getD 0#32).toNat
-      l < 2 * stSw.nv.toNat ∧ 0 < (stSw.lvlArr[l / 2]?.getD 0#32).toNat ∧
-      (stSw.lvlArr[l / 2]?.getD 0#32).toNat ≤ jlvl.toNat ∧ stSw.vals[l]? = some 2#8)
+      l < 2 * stSw.nv.toNat ∧ (stSw.lvlArr[l / 2]?.getD 0#32).toNat ≤ jlvl.toNat ∧
+      stSw.vals[l]? = some 2#8)
+    (hnant_le : stSw.alen.toNat + (stSw.hdrTail[3]?.getD 0#32).toNat ≤ E.acap)
+    (hant_ok : ∀ j < (stSw.hdrTail[3]?.getD 0#32).toNat,
+      (stSw.arena[stSw.alen.toNat + j]?.getD 0#32).toNat < stSw.nc.toNat)
     (hm4 : K2AnalyzeMem E kPtr stSw R m4)
     (hQ : ∀ ok ks' m', KittenAnalyzePost E P ks ks' ok →
       (kittenMem E kPtr ks' ⋆ R) m' → Q (ok, ()) m') :
-    wp Γ Q X (k2aPostBtExpr E kPtr uip stF.nana stF.nkl jlvl) m4 := by
+    wp Γ Q X (k2aPostSwapExpr E kPtr uip stF.nana stF.nkl jlvl) m4 := by
   have hev := kittenSub_effV_bounds hE
   have hmvSw : stSw.max_v = E.mv32 := hpresSw.max_v.trans hmv
-  dsimp only [k2aPostBtExpr]
-  refine wp_call_of_spec _ _
-    (hBt (kPtr, jlvl, ()) m4 _ _
-      ⟨E, P, stSw, R, ⟨hE, hinvSw, hmvSw, Or.inr hsyncSw⟩, k2Analyze_to_kittenMem hm4, ?_⟩)
-  rintro ksBt mBt ⟨hinvBt, hsyncBt, hlvlBt, hte_le, hbtPres, htlBt, hbtKept, hB1⟩ hmBt
-  have hmvBt : ksBt.max_v = E.mv32 := hbtPres.max_v.trans hmvSw
-  have hshBt := kittenInv_shapes_at hE hinvBt hmvBt
-  have hclBt := kittenInv_clauses_at hE hinvBt hmvBt
-  have htl_bt := kittenTailEq_trans htlSw htlBt
-  obtain ⟨huip_none, huip_v0, hte_lt_nv, hkl_bt_trl, hdec_ks, hA2_bt⟩ :=
-    k2a_after_bt_facts hinvSw hsyncSw hpresSw huip_lt_k huip_lvl_k hj_lt hinvBt hlvlBt hte_le
-      hbtPres hbtKept hB1
+  have hshSw := kittenInv_shapes_at hE hinvSw hmvSw
+  have hclSw := kittenInv_clauses_at hE hinvSw hmvSw
   have hna_le : stF.nana.toNat ≤ E.effV := by
-    have := hclBt.nana_le; rw [hbtPres.nana, hsw_nana] at this; exact this
+    have := hclSw.nana_le; rw [hsw_nana] at this; exact this
+  dsimp only [k2aPostSwapExpr]
   refine wp_while_state1 (fun p : BitVec 32 × KittenState => p.1)
     (fun p => stF.nana.toNat - p.1.toNat)
-    (fun p mM => p.1.toNat ≤ stF.nana.toNat ∧ p.2.ShapesOk E ∧ K2AnaQSt ksBt p.2 ∧
-      (kittenMem E kPtr p.2 ⋆ R) mM)
-    (fun LM hLM => hLM (0#32, ksBt) mBt
-      ⟨Nat.zero_le _, hshBt, ⟨_, _, _, _, _, _, _, rfl⟩, hmBt⟩) ?_
-  rintro LM ⟨ai, stM⟩ mM ⟨hai_le, hshM, hstM_eq, hmM⟩ ihM
+    (fun p mQ => p.1.toNat ≤ stF.nana.toNat ∧ p.2.ShapesOk E ∧ K2AnaQSt stSw p.2 ∧
+      (kittenMem E kPtr p.2 ⋆ R) mQ)
+    (fun LM hLM => hLM (0#32, stSw) m4
+      ⟨Nat.zero_le _, hshSw, ⟨_, _, _, _, _, _, _, rfl⟩, k2Analyze_to_kittenMem hm4⟩) ?_
+  rintro LM ⟨ai, stQ⟩ mQ ⟨hai_le, hshQ, hstQ_eq, hmQ⟩ ihQ
   rw [Blocks.get_here]
-  dsimp only at hai_le hshM hstM_eq hmM
+  dsimp only at hai_le hshQ hstQ_eq hmQ
   sym =>
     fstep
     ftactic =>
       refine ⟨fun hai_t => ?_, fun hai_f => ?_⟩
       · have hai_lt : ai.toNat < stF.nana.toNat := by simpa [Arg.val, BitVec.ult] using hai_t
-        have hai_an : ai.toNat < stM.ana.length := by rw [hshM.ana_len]; omega
+        have hai_an : ai.toNat < stQ.ana.length := by rw [hshQ.ana_len]; omega
         have hai1 : (ai + 1#32).toNat = ai.toNat + 1 := by
           rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
             Nat.mod_eq_of_lt (by omega)]
-        have hmMA := kittenMem_to_k2Analyze hmM
-        dsimp only [K2AnalyzeMem] at hmMA
+        have hmQA := kittenMem_to_k2Analyze hmQ
+        dsimp only [K2AnalyzeMem] at hmQA
         sym =>
           fsteps_nogrp
           ftactic =>
-            obtain ⟨qf, ql, qs, qst, qp, qn, qsa, hstM⟩ := hstM_eq
-            have hmvM : stM.max_v = E.mv32 := by rw [hstM]; exact hmvBt
-            have hnvM : stM.nv.toNat ≤ E.effV := by rw [hstM]; exact hclBt.nv_le
+            obtain ⟨qf, ql, qs, qst, qp, qn, qsa, hstQ⟩ := hstQ_eq
+            have hmvQ : stQ.max_v = E.mv32 := by rw [hstQ]; exact hmvSw
+            have hnvQ : stQ.nv.toNat ≤ E.effV := by rw [hstQ]; exact hclSw.nv_le
             refine wp_call_of_spec _ _
-              (hMtf (kPtr, stM.ana[ai.toNat]'hai_an, ()) mM _ _
-                ⟨E, stM, R, hE, hshM, hmvM, hnvM, hmM, ?_⟩)
-            intro qf' ql' qs' qst' qp' qn' qsa' mM' stM' hshM' hmM'
+              (hMtf (kPtr, stQ.ana[ai.toNat]'hai_an, ()) mQ _ _
+                ⟨E, stQ, R, hE, hshQ, hmvQ, hnvQ, hmQ, ?_⟩)
+            intro qf' ql' qs' qst' qp' qn' qsa' mQ' stQ' hshQ' hmQ'
             sym =>
               fstep
               ftactic =>
-                exact ihM (ai + 1#32, stM') mM'
+                exact ihQ (ai + 1#32, stQ') mQ'
                   (by dsimp only; rw [hai1]; omega)
-                  ⟨by rw [hai1]; omega, hshM',
-                    ⟨qf', ql', qs', qst', qp', qn', qsa', by dsimp only [stM']; rw [hstM]⟩, hmM'⟩
-      · obtain ⟨hinv5, hsync5, htl_st5, hent_kl5, hca5, _⟩ :=
-          k2a_ana_mtf_exit_inv hE hinvBt hmvBt hsyncBt htl_bt hbtPres hsw_nkl hsw_mem hent_uip
-            hshM hstM_eq
-        obtain ⟨qf, ql, qs, qst, qp, qn, qsa, hstM⟩ := hstM_eq
-        have hmv5 : stM.max_v = E.mv32 := by rw [hstM]; exact hmvBt
-        have hnkl5 : stM.nkl = stF.nkl := by rw [hstM, hbtPres.nkl, hsw_nkl]
-        sym =>
-          fstep
-          ftactic =>
-            refine ⟨fun hnkl1_t => ?_, fun hnkl1_f => ?_⟩
-            · have hnkl1 : stF.nkl = 1#32 := by simpa [Arg.val] using hnkl1_t
-              have hj0 : jlvl = 0#32 := hj0_of_1 (by rw [hnkl1]; rfl)
-              have hcl5 := kittenInv_clauses_at hE hinv5 hmv5
-              have hbt_nv : ksBt.nv = ks.nv := hbtPres.nv.trans hpresSw.nv
-              have huip_ev : uip.toNat < 2 * E.effV := by
-                have := hcl5.nv_le; rw [hstM, hbt_nv] at this; omega
-              have hte_ev : stM.trl_end.toNat < E.effV := by
-                have := hcl5.nv_le; rw [hstM] at this ⊢; dsimp only at this ⊢; omega
-              have hent1 : kittenSemEntails P [uip.toNat] := by
-                have htake := k2a_kl_take1_eq (st5 := stM) (ksBt := ksBt) (stSw := stSw)
-                  ⟨by rw [hstM], by rw [hstM]⟩ hbtPres.kl (hbtPres.nkl.trans hsw_nkl) hnkl1 hsw0
-                rwa [htake] at hent_kl5
-              refine wp_call_of_spec _ _
-                (hAssign (kPtr, uip, 0xFFFFFFFF#32, ()) mM _ _
-                  ⟨E, stM, R, hE, hshM, hmv5, huip_ev, hte_ev, hmM, ?_⟩)
-              intro mFin hmFin
-              exact hQ true (kittenAssignStep stM uip 0xFFFFFFFF#32) mFin
-                (k2a_nkl1_finish hE hinv5 hsync5 ⟨qf, ql, qs, qst, qp, qn, qsa, hstM⟩
-                  hbtPres hpresSw htl_st5 hlvlBt hj0 hj_lt huip_lt_k huip_none huip_v0 hte_lt_nv
-                  hent1 hdec_ks hA2_bt) hmFin
-            · have hnkl_ne1 : stF.nkl ≠ 1#32 := by simpa [Arg.val] using hnkl1_f
-              have hnkl_ge2 : 2 ≤ stF.nkl.toNat := by
-                have : stF.nkl.toNat ≠ 1 := fun h =>
-                  hnkl_ne1 (BitVec.eq_of_toNat_eq (by simpa using h))
-                omega
-              rw [← hnkl5]
-              exact k2a_nkl2_learn hWatch hAssign hE hinv5 hmv5 hsync5
-                ⟨qf, ql, qs, qst, qp, qn, qsa, hstM⟩ hbtPres hpresSw htl_st5 hlvlBt hj_lt
-                (hjpos_of_2 hnkl_ge2) huip_lt_k huip_none huip_v0 hte_lt_nv hkl_bt_trl hdec_ks
-                hA2_bt hsw0 hsw_nt (by rw [hnkl5]; exact hnkl_ge2) hca5 hent_kl5
-                (kittenMem_to_k2Analyze hmM) hQ
+                  ⟨by rw [hai1]; omega, hshQ',
+                    ⟨qf', ql', qs', qst', qp', qn', qsa', by dsimp only [stQ']; rw [hstQ]⟩, hmQ'⟩
+      · obtain ⟨hinvQ, hsyncQ, htlQ, hent_klQ, hcaQ, _⟩ :=
+          k2a_mtf_pre_learn_inv hE hinvSw hmvSw hsyncSw htlSw hsw_mem hent_uip hshQ hstQ_eq
+        obtain ⟨qf, ql, qs, qst, qp, qn, qsa, hstQ⟩ := hstQ_eq
+        have hmvQ : stQ.max_v = E.mv32 := by rw [hstQ]; exact hmvSw
+        have hnklQ : stQ.nkl = stF.nkl := by rw [hstQ, hsw_nkl]
+        have hkl_eq_Q : stQ.kl = stSw.kl := by rw [hstQ]
+        have hnkl_eq : stQ.nkl = stSw.nkl := by rw [hstQ]
+        have hvals_Q : stQ.vals = stSw.vals := by rw [hstQ]
+        have hnant_le_Q : stQ.alen.toNat + (stQ.hdrTail[3]?.getD 0#32).toNat ≤ E.acap := by
+          rw [hstQ]; exact hnant_le
+        have hant_ok_Q : ∀ j < (stQ.hdrTail[3]?.getD 0#32).toNat,
+            (stQ.arena[stQ.alen.toNat + j]?.getD 0#32).toNat < stQ.nc.toNat := by
+          rw [hstQ]; exact hant_ok
+        have hkl_lt : ∀ k < stQ.nkl.toNat, (stQ.kl[k]?.getD 0#32).toNat < 2 * stQ.nv.toNat := by
+          intro k hk
+          by_cases hk0 : k = 0
+          · subst hk0
+            have hk0' : (stQ.kl[0]?.getD 0#32).toNat = uip.toNat := by
+              rw [hkl_eq_Q, hsw0]; rfl
+            rw [hk0', show stQ.nv = ks.nv by rw [hstQ]; exact hpresSw.nv]
+            exact huip_lt_k
+          · have hk1 : 1 ≤ k := Nat.pos_of_ne_zero hk0
+            rw [hkl_eq_Q, show stQ.nv = stSw.nv by rw [hstQ]]
+            exact (hsw_nt k hk1 (by rw [← hnkl_eq]; exact hk)).1
+        have hretQ := k2a_ret_q_post hinvQ hsyncQ htlQ hpresSw ⟨qf, ql, qs, qst, qp, qn, qsa, hstQ⟩
+        rw [← hnklQ]
+        exact k2a_post_mtf_learn hAddTicks hBt hWatch hAssign hE hinvQ hmvQ hshQ hsyncQ htlQ
+          hent_klQ hcaQ (hnklQ ▸ hnkl_pos) hnant_le_Q hant_ok_Q hkl_lt hkl_eq_Q hnkl_eq hsw0
+          hsw_nt hpresSw.nv hpresSw.lvlArr hvals_Q hj_lt huip_lt_k huip_lvl_k hpresSw
+          ⟨qf, ql, qs, qst, qp, qn, qsa, hstQ⟩ hretQ (kittenMem_to_k2Analyze hmQ) hQ
 
 /-! ## 4. Main `Func.wp` Theorem for `kitten_analyze` -/
 
 /-- FrameCalc `Func.wp` proof for `kitten_analyze`. -/
 public theorem kitten_analyze_wp (Γ : Env)
     (hAnaCl : Γ.Has "kitten_analyze_clause" kittenAnalyzeClauseSpec)
+    (hAddTicks : Γ.Has "kitten_add_ticks" kittenAddTicksSpec)
     (hBt : Γ.Has "kitten_backtrack" kittenBacktrackSpec)
     (hMtf : Γ.Has "kitten_move_to_front" kittenMoveToFrontSpec)
     (hWatch : Γ.Has "kitten_watch_clause" kittenWatchClauseSpec)
@@ -1217,19 +1758,23 @@ public theorem kitten_analyze_wp (Γ : Env)
       rename_i
         _ p16 p16_h _ _
         _ p17 p17_h _ _
-        _ p20 p20_h _ hm0
-      rw [p20_h, p17_h, p16_h, k2a_hdr_set_init] at hm0
+        _ p20 p20_h _ _
+        _ p28 p28_h _ hm0
+      rw [p28_h, p20_h, p17_h, p16_h, k2a_hdr_set_init ks hsh.hdrTail_len] at hm0
       dsimp only
       rw [h21, h23, hptr_lv, hptr_rs, hptr_tr, hptr_fl, hptr_an, hptr_kl, hptr_co, hptr_cs,
         hptr_ar]
-      let ks0 : KittenState := { ks with nkl := 1#32, nana := 0#32, openCnt := 0#32 }
+      let ks0 : KittenState :=
+        { ks with nkl := 1#32, nana := 0#32, openCnt := 0#32, hdrTail := ks.hdrTail.set 3 0#32 }
       obtain ⟨hinv0, hpres0, htl0⟩ := k2a_init_anaInv hE hinv hmv hsync hlvl_pos hvdec
       have hm0' : (kittenMem E kPtr ks0 ⋆ R) _ := k2Analyze_to_kittenMem hm0
       refine wp_call_of_spec _ _
         (hAnaCl (kPtr, confl_cid, 0xFFFFFFFF#32, ()) _ _ _
           ⟨E, P, ks0, ks.trl_end.toNat, R,
             ⟨hE, hinv0, hconfl_lt, hvdec,
-              k2a_init_clause_res hinv hsync hconfl_lt hconfl_fals, fun h => absurd rfl h⟩,
+              by simpa only [ks0, kittenClauseLits, kittenClauseOff, kittenClauseSize] using
+                k2a_init_clause_res hinv hsync hconfl_lt hconfl_fals,
+              fun h => absurd rfl h⟩,
             hm0', ?_⟩)
       rintro ks1 m1 ⟨hinv1, hpres1, htl1, hent1, _⟩ hm1
       have hpres_k1 := kittenAnaPreserved_trans hpres0 hpres1
@@ -1344,14 +1889,22 @@ public theorem kitten_analyze_wp (Γ : Env)
                               rw [← hBrk.pres.lvlArr, ← hBrk.pres.lvl]; exact huip_lvl
                             refine k2a_jlvl_swap
                               (cont := fun nkl jlvl =>
-                                k2aPostBtExpr E kPtr uip stF.nana nkl jlvl)
+                                k2aPostSwapExpr E kPtr uip stF.nana nkl jlvl)
                               hE hmv hlvl_pos hinvF hsyncF hpresF htlF hBrk.nkl_pos hBrk.nkl_le
                               hkl_ntB hmf ?_
-                            intro jlvl stSw m4 hj_lt hj0_1 hjpos_2 hinvSw hsyncSw hpresSw htlSw
-                              hsw_nkl hsw_nana hsw_ana hsw0 hsw_mem hsw_nt hm4
-                            exact k2a_post_bt hBt hMtf hWatch hAssign hE hmv huip_lt_k huip_lvl_k
-                              hent_uip hBrk.nkl_pos hj_lt hj0_1 hjpos_2 hinvSw hsyncSw hpresSw
-                              htlSw hsw_nkl hsw_nana hsw_ana hsw0 hsw_mem hsw_nt hm4 hQ
+                            intro jlvl stSw m4 hj_lt _hj0_1 hinvSw hsyncSw hpresSw htlSw
+                              hsw_nkl hsw_nana hsw_ana hsw_al hsw_ht hsw_ar hsw0 hsw_mem hsw_nt hm4
+                            have hnant_sw : stSw.alen.toNat + (stSw.hdrTail[3]?.getD 0#32).toNat ≤
+                                E.acap := by
+                              rw [hsw_al, hsw_ht]; simpa [stF] using hBrk.nant_le
+                            have hant_sw : ∀ j < (stSw.hdrTail[3]?.getD 0#32).toNat,
+                                (stSw.arena[stSw.alen.toNat + j]?.getD 0#32).toNat <
+                                  stSw.nc.toNat := by
+                              rw [hsw_al, hsw_ht, hsw_ar, hpresSw.nc]
+                              simpa [stF, hBrk.pres.nc] using hBrk.ant_ok
+                            exact k2a_post_swap hAddTicks hBt hMtf hWatch hAssign hE hmv huip_lt_k
+                              huip_lvl_k hent_uip hBrk.nkl_pos hj_lt hinvSw hsyncSw hpresSw htlSw
+                              hsw_nkl hsw_nana hsw_ana hsw0 hsw_mem hsw_nt hnant_sw hant_sw hm4 hQ
           · rintro B L' ⟨idx_bv, st⟩ mL hB hL ⟨hinvL, hpresL, htlL, hentL, hmL⟩
             rw [Blocks.get_here]
             exact k2a_uip_loop_step hAnaCl hE hpres_k1.lvl hinvL hpresL htlL hentL hmL hB hL

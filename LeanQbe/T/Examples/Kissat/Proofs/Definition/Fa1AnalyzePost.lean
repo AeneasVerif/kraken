@@ -200,7 +200,7 @@ public theorem fidAna_post_res_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp :
   have hmv_hi : mv.toNat ≤ 8192 := by
     have := fidK6BufOk_mv_hi hok; unfold fkhMaxV at this; rwa [hmv_eq] at this
   have hcap_lt : scr0.length < 2 ^ 30 := fidK6BufOk_len_lt hok
-  have hbge : 4224 + 45 * mv.toNat ≤ scr0.length := by
+  have hbge : 4224 + 47 * mv.toNat ≤ scr0.length := by
     have := fidK6BufOk_fit hok; unfold fkhMaxV at this; rw [hmv_eq] at this; omega
   have hlin : scr_in.length = scr0.length := hkin.1
   have h4208_lt : 4208 < scr_in.length := by omega
@@ -460,7 +460,7 @@ public theorem fidAna_post_res_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp :
                                     have := fidK6BufOk_alen_le hbuf_e
                                     rwa [← h4206_e, ← h4207_e] at this
                                   have hacap_lt :
-                                      acap.toNat + 4224 + 45 * mv.toNat ≤ scr0.length := by
+                                      acap.toNat + 4224 + 47 * mv.toNat ≤ scr0.length := by
                                     have h1 := fidK6BufOk_fit hok; unfold fkhMaxV fkhAcap at h1
                                     rw [hmv_eq, ← hke.2.2.2.1 4207 (by omega) (by omega)] at h1
                                     rw [show scre[4207]?.getD 0#32 = acap from by
@@ -495,12 +495,12 @@ public theorem fidAna_post_res_wp (Γ : Env) (Fr : Fa1Frame) (h : FullHdr) (hp :
                                       omega)) := List.getElem?_eq_getElem _
                                   rw [← hac_ge] at hacap_lt halen_le
                                   have hacap_lt' :
-                                      4224 + 45 * (scr0[4214]'h4214).toNat +
+                                      4224 + 47 * (scr0[4214]'h4214).toNat +
                                         (scr0[4207]'(by
                                           have := fidK6BufOk_fit hok
                                           unfold fkhMaxV at *; omega)).toNat ≤
                                       scr0.length := by
-                                    change 4224 + 45 * mv.toNat + _ ≤ scr0.length; omega
+                                    change 4224 + 47 * mv.toNat + _ ≤ scr0.length; omega
                                   exact fidAna_commit_wp Γ Fr h hp R Q X scr0 scre nres
                                     nkl nc alen uip me hWatch hAssign hFr hok h4214
                                     hmv_lo hmv_hi hacap_lt' hcap_lt hnc_eq hac_eq0

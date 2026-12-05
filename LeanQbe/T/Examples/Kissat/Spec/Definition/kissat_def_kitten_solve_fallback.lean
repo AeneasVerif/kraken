@@ -31,6 +31,7 @@ open LeanQbe.T
         slab'[khNv]? = slab[khNv]? →
         (slab[khNc]?.getD 0#32).toNat ≤ (slab'[khNc]?.getD 0#32).toNat →
         slab'[khOrigNc]? = slab[khOrigNc]? → slab'[khAcap]? = slab[khAcap]? →
+        (∀ cid < (slab[khNc]?.getD 0#32).toNat, slab'[2400 + cid]? = slab[2400 + cid]?) →
         (array64 (hp + 32) (hdrWords.set hdrFuelIdx fuel') ⋆ array (t := i32) pk slab' ⋆ R) m' →
         Q (r, ()) m'
 

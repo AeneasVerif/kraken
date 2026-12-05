@@ -43,7 +43,7 @@ structure KittenSaveCorePost (P : (Nat → Bool) → Prop) (h : FullHdr)
   inv : KittenInv (kittenLayoutOfCap h.scratch_cap.toNat) P
     (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr')
   core_le : core_cnt.toNat ≤ top_end.toNat
-  alen_le_off :
+  alen_le_off : 0 < core_cnt.toNat →
     (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr).alen.toNat ≤
       top_end.toNat - core_cnt.toNat
   nv_eq : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').nv =

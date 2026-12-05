@@ -90,6 +90,11 @@ with literal `< 2 * nv`, or a large arena clause reference satisfying `GateClaus
   else
     GateClauseOk ar nv w.toNat
 
+/-- Weak structural validity of a BVE occurrence entry `w`: non-binary entries have their
+header+size slot (`w + 2`) inside `ar`. Preserved by `GateClausesMarkedGarb`. -/
+@[expose] def GateHdrEntryOk (ar : List (BitVec 32)) (w : BitVec 32) : Prop :=
+  (w &&& 0x80000000#32) = 0#32 → w.toNat + 2 < ar.length
+
 /-- Scratch-buffer slot index caching the BVE priority heap length across `bve_elim_clause`
 and `Eliminate` helpers (`4133` in M8 mode `16384 ≤ scratch_cap`, `1059` otherwise). -/
 @[expose] def bveHeapIdx (h : FullHdr) : Nat :=

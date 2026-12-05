@@ -335,6 +335,7 @@ private theorem m7b_scan_push_unit_arena
     (hl : DefArrLensOk h defUnitArrs vs0)
     (hs : M7bScanInv Post F F_cur hp h vs0 R nv nc alen nunits tmp exp tmk scr m)
     (hnc : nc.toNat < 128) (halen : alen.toNat + 1 ≤ h.scratch_cap.toNat - 4008)
+    (heid : (eid &&& 1023#32).toNat < 512)
     (hm' :
       let scr0 := scr.set (k6Base + 2912 + alen.toNat) litVal
       let scr3 := ((scr0.set (k6Base + k6ClOff + nc.toNat) alen).set
@@ -377,16 +378,52 @@ private theorem m7b_scan_push_unit_arena
         (BitVec.ofNat 32 nc.toNat) := by
       simp only [scr4, scr3, ← hal_eq, ← hnc_eq]
     rwa [hs4]
-  have hpres' : ∀ i < 1024, scr4[i]? = vs0.scratch_buf[i]? := fun i hi => by
-    have h0 : k6Base + 2912 + alen.toNat ≠ i := by unfold k6Base; omega
-    have h1 : k6Base + k6ClOff + nc.toNat ≠ i := by unfold k6Base k6ClOff; omega
-    have h2 : k6Base + k6ClMeta + nc.toNat ≠ i := by unfold k6Base k6ClMeta; omega
-    have h3 : k6Base + k6ClAux + nc.toNat ≠ i := by unfold k6Base k6ClAux; omega
-    have h4 : k6Base + 2656 + nunits.toNat ≠ i := by unfold k6Base; omega
-    simp only [scr4, scr3, scr0]
-    rw [List.getElem?_set_ne h4, List.getElem?_set_ne h3, List.getElem?_set_ne h2,
-      List.getElem?_set_ne h1, List.getElem?_set_ne h0]
-    exact hpres i hi
+  have hpres' : (∀ i, (i < 1024 ∨ i = 1059) → scr4[i]? = vs0.scratch_buf[i]?) ∧
+      ∀ cid < (nc + 1#32).toNat,
+        (scr4[k6Base + k6ClAux + cid]?.getD 0#32 &&& 1023#32).toNat < 512 := by
+    refine ⟨fun i hi => ?_, fun cid hcid => ?_⟩
+    · have h0 : k6Base + 2912 + alen.toNat ≠ i := by
+        unfold k6Base; rcases hi with hi | rfl <;> omega
+      have h1 : k6Base + k6ClOff + nc.toNat ≠ i := by
+        unfold k6Base k6ClOff; rcases hi with hi | rfl <;> omega
+      have h2 : k6Base + k6ClMeta + nc.toNat ≠ i := by
+        unfold k6Base k6ClMeta; rcases hi with hi | rfl <;> omega
+      have h3 : k6Base + k6ClAux + nc.toNat ≠ i := by
+        unfold k6Base k6ClAux; rcases hi with hi | rfl <;> omega
+      have h4 : k6Base + 2656 + nunits.toNat ≠ i := by
+        unfold k6Base; rcases hi with hi | rfl <;> omega
+      simp only [scr4, scr3, scr0]
+      rw [List.getElem?_set_ne h4, List.getElem?_set_ne h3, List.getElem?_set_ne h2,
+        List.getElem?_set_ne h1, List.getElem?_set_ne h0]
+      exact hpres.1 i hi
+    · have hnc1 : (nc + 1#32).toNat = nc.toNat + 1 := by bv_omega
+      rw [hnc1] at hcid
+      have h0 : k6Base + 2912 + alen.toNat ≠ k6Base + k6ClAux + cid := by
+        unfold k6Base k6ClAux; omega
+      have h4 : k6Base + 2656 + nunits.toNat ≠ k6Base + k6ClAux + cid := by
+        unfold k6Base k6ClAux; omega
+      by_cases hcur : cid = nc.toNat
+      · subst hcur
+        have hscr_len : scr.length = h.scratch_cap.toNat := hk6.1
+        have hcap_ge : m7DefMinCap ≤ h.scratch_cap.toNat := hk6.2.1
+        have hm7 : m7DefMinCap = 8192 := rfl
+        have hlt : k6Base + k6ClAux + nc.toNat < scr.length := by
+          unfold k6Base k6ClAux; omega
+        simp only [scr4, scr3, scr0]
+        rw [List.getElem?_set_ne h4,
+          List.getElem?_set_self (by simp only [List.length_set]; exact hlt), Option.getD_some]
+        exact heid
+      · have hcid_lt : cid < nc.toNat := by omega
+        have h1 : k6Base + k6ClOff + nc.toNat ≠ k6Base + k6ClAux + cid := by
+          unfold k6Base k6ClOff k6ClAux; omega
+        have h2 : k6Base + k6ClMeta + nc.toNat ≠ k6Base + k6ClAux + cid := by
+          unfold k6Base k6ClMeta k6ClAux; omega
+        have h3 : k6Base + k6ClAux + nc.toNat ≠ k6Base + k6ClAux + cid := by
+          unfold k6Base k6ClAux; omega
+        simp only [scr4, scr3, scr0]
+        rw [List.getElem?_set_ne h4, List.getElem?_set_ne h3,
+          List.getElem?_set_ne h2, List.getElem?_set_ne h1, List.getElem?_set_ne h0]
+        exact hpres.2 cid hcid_lt
   refine ⟨htmk, hk6', htmp, ?_, hpres', ?_⟩
   · have hhdr : h.set_fuel h.fuel = h := by cases h; rfl
     have h1 := hPost.of_workScr (F := F_cur) (h := h) (vs := vs0)
@@ -424,6 +461,7 @@ public theorem m7b_bin_wp
     (hb : DefHdrBounds h0) (hl : DefArrLensOk h0 defUnitArrs vs0)
     (hbin_lt : (w &&& 0x7FFFFFFF#32).toNat < 2 * h0.cur_vars.toNat)
     (hacap : acap.toNat = h0.scratch_cap.toNat - 4008)
+    (heid : (eid &&& 1023#32).toNat < 512)
     (hs : M7bScanInv Post F F_cur hp h0 vs0 R nv nc alen nunits tmp exp tmk scr m)
     (hJb : ∀ nv' nc' alen' nunits' teid' ab' tmp' exp' tmk' scr' m',
       (teid' = teid ∨ teid' = eid) →
@@ -571,7 +609,7 @@ public theorem m7b_bin_wp
                               tmp, exp2, tmk2, pk4) m4 ⟨hab2, ?_⟩
                             rw [hscr4]
                             refine m7b_scan_push_unit_arena hPost hF hl hmt_o hnc_lt hal_lt
-                              (litVal := lvVal) (eid := eid) ?_
+                              (litVal := lvVal) (eid := eid) heid ?_
                             dsimp only
                             rw [← hscr4]
                             simpa only [sep_assoc] using hm4
@@ -976,6 +1014,7 @@ public theorem m7b_clause_wp
     (hclause : GateClauseOk vs0.arena h0.cur_vars.toNat w.toNat)
     (hmc_pos : 1 ≤ mc.toNat) (hmc_le : mc.toNat ≤ 100) (hmc_mv : mc.toNat ≤ h0.max_vars.toNat)
     (hacap : acap.toNat = h0.scratch_cap.toNat - 4008) (hab : ab = false)
+    (heid : (eid &&& 1023#32).toNat < 512)
     (hs : M7bScanInv Post F F_cur hp h0 vs0 R nv nc alen nunits tmp exp tmk scr m)
     (hJb : ∀ nv' nc' alen' nunits' teid' ab' tmp' exp' tmk' scr' m',
       (teid' = teid ∨ teid' = eid) →
@@ -1191,7 +1230,7 @@ public theorem m7b_clause_wp
                                                       4 = 1096 + 2656 + nunits.toNat by bv_omega]
                                               refine hJ453 (nunits + 1#32, scr_f) m_u
                                                 (m7bScanInv_push_unit hPost hF hl hsc_co hnc_lt
-                                                  hcsz_pos hcsz_le100 hal_csz ?_)
+                                                  hcsz_pos hcsz_le100 hal_csz heid ?_)
                                               rw [hscr_f] at hm_u
                                               dsimp only [scr_f] at hm_u ⊢
                                               simpa only [sep_assoc] using hm_u
@@ -1212,7 +1251,7 @@ public theorem m7b_clause_wp
                                                   1096 + 2400 + nc.toNat by bv_omega]
                                           refine hJ453 (nunits, scr_f) m3
                                             (m7bScanInv_push_clause hPost hF hl hsc_co hnc_lt
-                                              hcsz_pos hcsz_le100 hal_csz hne1 ?_)
+                                              hcsz_pos hcsz_le100 hal_csz hne1 heid ?_)
                                           rw [hscr_f] at hm3
                                           dsimp only [scr_f] at hm3 ⊢
                                           simpa only [sep_assoc] using hm3

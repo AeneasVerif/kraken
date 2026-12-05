@@ -32,6 +32,7 @@ lists using `kissat_def_pick_random`, re-solves, and writes gate/core masks into
       0 < (scr[fkhNv]?.getD 0#32).toNat ∧
       (scr[fkhNv]?.getD 0#32).toNat ≤ mv ∧
       (scr[fkhOrigNc]?.getD 0#32).toNat ≤ 2 * mv ∧
+      (scr[fkhOrigNc]?.getD 0#32).toNat ≤ (scr[fkhNc]?.getD 0#32).toNat ∧
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆ R) m ∧
       ∀ (ok : Bool) (fuel' : BitVec 64) (scr' : List (BitVec 32)) (m' : Mem 64),
         let h' : FullHdr := h.set_fuel fuel'

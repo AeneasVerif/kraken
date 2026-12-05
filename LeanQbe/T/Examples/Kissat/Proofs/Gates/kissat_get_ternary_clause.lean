@@ -45,82 +45,109 @@ public theorem kissat_get_ternary_clause_wp (Γ : Env) :
   unfold Func.wp kissat_get_ternary_clause_body
   sym =>
     fsteps_nogrp
-    ftactic => (
-      refine wp_loop_group (ts := [i32, i32, i32, i32])
-        (fun rem (cnt, l0, l1, i, ()) mi =>
-          mi = m0 ∧ i.toNat ≤ sz.toNat ∧ rem = sz.toNat - i.toNat)
-        ?_ ?_
-      · rintro L rem ⟨cnt, l0, l1, i, ⟨⟩⟩ mi hL ⟨rfl, hi_le, rfl⟩
-        sym =>
-          fsteps_nogrp
-          · ftactic => (
-              have hi_lt : i.toNat < sz.toNat := by
-                have hc' : i.toNat <
-                    ar[(cr.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat := by
-                  assumption
-                simpa only [sz, hcr2_nat] using hc'
-              have ⟨hcri_lt, hli_lt⟩ := gateClauseOk_lit_lt hcl (i := i) (by omega)
-              have hi1 : (i + 1#32).toNat = i.toNat + 1 := by grind
-              have hcri_norm :
-                  ((cr.toNat + 3) % 2 ^ 64 + i.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                    cr.toNat + 3 + i.toNat := by grind
-              sym =>
-                fsteps_nogrp
-                ftactic => (
-                  refine wp_join_state_pure (ts := [i32, i32, i32])
-                    (α := BitVec 32 × BitVec 32 × BitVec 32)
-                    (fun x => (x.1, x.2.1, x.2.2, ())) (fun _ => True) ?_ ?_
-                  · rintro _ ⟨c', a', b'⟩ _
+    · ftactic => exact hQ false scr m0 (scrFrame_refl scr _ _) hm0
+    · ftactic => {
+        refine wp_loop_group (ts := [i32, i32, i32, i32, i32])
+          (fun rem (cnt, a, b, c, i, ()) mi =>
+            mi = m0 ∧ i.toNat ≤ sz.toNat ∧ rem = sz.toNat - i.toNat)
+          ?_ ?_
+        · rintro L rem ⟨cnt, a, b, c, i, ⟨⟩⟩ mi hL ⟨rfl, hi_le, rfl⟩
+          sym =>
+            fsteps_nogrp
+            · ftactic => {
+                have hi_lt : i.toNat < sz.toNat := by
+                  have hc' : i.toNat <
+                      ar[(cr.toNat + 2) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4].toNat := by
+                    assumption
+                  simpa only [sz, hcr2_nat] using hc'
+                have ⟨hcri_lt, hli_lt⟩ := gateClauseOk_lit_lt hcl (i := i) (by omega)
+                have hi1 : (i + 1#32).toNat = i.toNat + 1 := by grind
+                have hcri_norm :
+                    ((cr.toNat + 3) % 2 ^ 64 + i.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
+                      cr.toNat + 3 + i.toNat := by grind
+                sym =>
+                  fsteps_nogrp
+                  · ftactic => exact hQ false scr mi (scrFrame_refl scr _ _) hm0
+                  · ftactic => {
+                      refine wp_join_state_pure (ts := [i32, i32, i32, i32])
+                        (α := BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32)
+                        (fun x => (x.1, x.2.1, x.2.2.1, x.2.2.2, ())) (fun _ => True) ?_ ?_
+                      · rintro _ ⟨cnt', a', b', c'⟩ _
+                        rw [Blocks.get_here]; dsimp only
+                        sym =>
+                          fsteps
+                          ftactic => {
+                            exact hL (sz.toNat - (i + 1#32).toNat)
+                              (cnt', a', b', c', i + 1#32, ()) mi (by omega)
+                              ⟨rfl, by omega, rfl⟩ }
+                      · intro J hJ
+                        sym =>
+                          fsteps_nogrp
+                          · ftactic => {
+                              refine wp_join_state_pure (ts := [i32, i32, i32])
+                                (α := BitVec 32 × BitVec 32 × BitVec 32)
+                                (fun p => (p.1, p.2.1, p.2.2, ())) (fun _ => True) ?_ ?_
+                              · rintro _ ⟨a', b', c'⟩ _
+                                rw [Blocks.get_here]; dsimp only
+                                sym =>
+                                  fsteps
+                                  ftactic => exact hJ (cnt + 1#32, a', b', c') trivial
+                              · intro J42 hJ42
+                                sym =>
+                                  fsteps_nogrp
+                                  · ftactic => exact hJ42 (_, b, c) trivial
+                                  · ftactic => {
+                                      refine wp_join_state_pure (ts := [i32, i32])
+                                        (α := BitVec 32 × BitVec 32)
+                                        (fun p => (p.1, p.2, ())) (fun _ => True) ?_ ?_
+                                      · rintro _ ⟨b', c'⟩ _
+                                        rw [Blocks.get_here]; dsimp only
+                                        simp only [wp_jump]
+                                        exact hJ42 (a, b', c') trivial
+                                      · intro J43 hJ43
+                                        sym =>
+                                          fsteps
+                                          · ftactic => exact hJ43 (_, c) trivial
+                                          · ftactic => exact hJ43 (b, _) trivial
+                                          · ftactic =>
+                                              exact hQ false scr mi
+                                                (scrFrame_refl scr _ _) hm0 } }
+                          · ftactic => exact hJ (cnt, a, b, c) trivial } }
+            · ftactic => exact hQ false scr mi (scrFrame_refl scr _ _) hm0
+            · ftactic => {
+                refine wp_join_state_pure (ts := [i32, i32])
+                  (α := BitVec 32 × BitVec 32)
+                  (fun p => (p.1, p.2, ())) (fun _ => True) ?_ ?_
+                · rintro _ ⟨a', b'⟩ _
+                  rw [Blocks.get_here]; dsimp only
+                  refine wp_join_state_pure (ts := [i32, i32])
+                    (α := BitVec 32 × BitVec 32)
+                    (fun p => (p.1, p.2, ())) (fun _ => True) ?_ ?_
+                  · rintro _ ⟨a'', c''⟩ _
                     rw [Blocks.get_here]; dsimp only
-                    sym =>
-                      fsteps
-                      ftactic => (
-                        exact hL (sz.toNat - (i + 1#32).toNat)
-                          (c', a', b', i + 1#32, ()) mi (by omega) ⟨rfl, by omega, rfl⟩)
-                  · intro J hJ
                     sym =>
                       fsteps_nogrp
                       · ftactic => exact hQ false scr mi (scrFrame_refl scr _ _) hm0
-                      · ftactic => (
-                          refine wp_join_state_pure (ts := [i32, i32, i32])
-                            (α := BitVec 32 × BitVec 32 × BitVec 32)
-                            (fun x => (x.1, x.2.1, x.2.2, ())) (fun _ => True) ?_ ?_
-                          · rintro _ x _
-                            rw [Blocks.get_here]; dsimp only
-                            simp only [wp_jump]
-                            exact hJ x trivial
-                          · intro J37 hJ37
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic => (
-                                  refine wp_join_state_pure (ts := [i32, i32])
-                                    (α := BitVec 32 × BitVec 32)
-                                    (fun p => (p.1, p.2, ())) (fun _ => True) ?_ ?_
-                                  · rintro _ ⟨a', b'⟩ _
-                                    rw [Blocks.get_here]; dsimp only
-                                    sym =>
-                                      fsteps
-                                      ftactic => (exact hJ37 (cnt + 1#32, a', b') trivial)
-                                  · intro J42 hJ42
-                                    sym =>
-                                      fsteps
-                                      · ftactic => exact hJ42 (_, l1) trivial
-                                      · ftactic => exact hJ42 (l0, _) trivial
-                                      · ftactic =>
-                                          exact hQ false scr mi
-                                            (scrFrame_refl scr _ _) hm0)
-                              · ftactic => exact hJ37 (cnt, l0, l1) trivial)
-                      · ftactic => exact hJ (cnt, l0, l1) trivial))
-          · ftactic => exact hQ false scr mi (scrFrame_refl scr _ _) hm0
-          · ftactic => (
-              have ho1_eq : (out_off + 1#32).toNat = out_off.toNat + 1 := by grind
-              refine hQ true _ _ ?_ (by simp only [sep_assoc]; assumption)
-              subst_vars
-              exact scrFrame_set_trans
-                (scrFrame_set (by omega) (by omega))
-                (by omega) (by omega))
-      · intro L hL
-        simp only [wp_jump]
-        exact hL sz.toNat (0#32, 0#32, 0#32, 0#32, ()) m0 ⟨rfl, Nat.zero_le _, by simp⟩)
+                      · ftactic => {
+                          have ho1_eq : (out_off + 1#32).toNat = out_off.toNat + 1 := by grind
+                          refine hQ true _ _ ?_ (by simp only [sep_assoc]; assumption)
+                          subst_vars
+                          exact scrFrame_set_trans
+                            (scrFrame_set (by omega) (by omega))
+                            (by omega) (by omega) }
+                  · intro J52 hJ52
+                    sym =>
+                      fsteps
+                      · ftactic => exact hJ52 (c, a') trivial
+                      · ftactic => exact hJ52 (a', c) trivial
+                · intro J51 hJ51
+                  sym =>
+                    fsteps
+                    · ftactic => exact hJ51 (b, a) trivial
+                    · ftactic => exact hJ51 (a, b) trivial }
+        · intro L hL
+          simp only [wp_jump]
+          exact hL sz.toNat (0#32, 0xFFFFFFFF#32, 0xFFFFFFFF#32, 0xFFFFFFFF#32, 0#32, ()) m0
+            ⟨rfl, Nat.zero_le _, by simp⟩ }
 
 end LeanQbe.T.Examples.Kissat.Proofs.Gates

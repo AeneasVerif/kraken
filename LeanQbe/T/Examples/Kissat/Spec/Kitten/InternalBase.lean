@@ -248,6 +248,7 @@ structure KittenAnaInv (E : KittenSub) (P : (Nat → Bool) → Prop)
     ((ks.clSz[cid]?.getD 0#32 &&& 0x4000#32) ≠ 0#32 →
       let nant := (ks.clSz[cid]?.getD 0#32 >>> 16).toNat
       nant ≤ kittenClauseOff ks cid ∧
+      (∀ c1 < cid, kittenClauseOff ks c1 + kittenClauseSize ks c1 ≤ kittenClauseOff ks cid - nant) ∧
       ∀ j < nant, (ks.arena[kittenClauseOff ks cid - nant + j]?.getD 0#32).toNat < cid)
   cl_mono : ∀ c1 c2, c1 < c2 → c2 < ks.nc.toNat →
     kittenClauseOff ks c1 + kittenClauseSize ks c1 ≤ kittenClauseOff ks c2
@@ -273,14 +274,11 @@ structure KittenAnaInv (E : KittenSub) (P : (Nat → Bool) → Prop)
   kl_nonTop : ∀ i, 1 ≤ i → i < ks.nkl.toNat →
     let l := (ks.kl[i]?.getD 0#32).toNat
     l < 2 * ks.nv.toNat ∧ (ks.flags[l / 2]?.getD 0#32 &&& 2#32) ≠ 0#32 ∧
-    0 < (ks.lvlArr[l / 2]?.getD 0#32).toNat ∧
     (ks.lvlArr[l / 2]?.getD 0#32).toNat < ks.lvl.toNat ∧
     ks.vals[l]? = some 2#8
   kl_injective : ∀ v < ks.nv.toNat, (ks.flags[v]?.getD 0#32 &&& 2#32) ≠ 0#32 →
     (ks.lvlArr[v]?.getD 0#32).toNat < ks.lvl.toNat →
     ∃ i, 1 ≤ i ∧ i < ks.nkl.toNat ∧ (ks.kl[i]?.getD 0#32).toNat / 2 = v
-  nkl_count : ∀ v < ks.nv.toNat, (ks.flags[v]?.getD 0#32 &&& 2#32) ≠ 0#32 →
-    0 < (ks.lvlArr[v]?.getD 0#32).toNat
   kl_nodup : (((ks.kl.take ks.nkl.toNat).drop 1).map (fun l => l.toNat / 2)).Nodup
   open_eq : ks.openCnt.toNat =
     ((List.range idx).filter fun j =>
@@ -289,6 +287,9 @@ structure KittenAnaInv (E : KittenSub) (P : (Nat → Bool) → Prop)
   seen_in_trl : ∀ v < ks.nv.toNat, (ks.flags[v]?.getD 0#32 &&& 2#32) ≠ 0#32 →
     ks.lvlArr[v]?.getD 0#32 = ks.lvl →
     ∃ j < ks.trl_end.toNat, (ks.trl[j]?.getD 0#32).toNat / 2 = v
+  nant_le : ks.alen.toNat + (ks.hdrTail[3]?.getD 0#32).toNat ≤ E.acap
+  ant_ok : ∀ j < (ks.hdrTail[3]?.getD 0#32).toNat,
+    (ks.arena[ks.alen.toNat + j]?.getD 0#32).toNat < ks.nc.toNat
 
 /-- Trail decision literals (`lvl > 0`, `rsn = 0xFFFFFFFF`). -/
 @[expose] def kittenTrailDecisions (ks : KittenState) : List Nat :=
@@ -300,7 +301,8 @@ structure KittenAnaInv (E : KittenSub) (P : (Nat → Bool) → Prop)
 /-- Bound on all clause literals and watch blockers (`< 2 * M`). -/
 @[expose] def KittenLitsBounded (M : Nat) (ks : KittenState) : Prop :=
   (∀ cid < ks.nc.toNat, ∀ l ∈ kittenClauseLits ks cid, l < 2 * M) ∧
-  (∀ w < 2 * ks.nc.toNat, (ks.wblit[w]?.getD 0#32 &&& 0x7FFFFFFF#32).toNat < 2 * M)
+  (∀ w < 2 * ks.nc.toNat, 2 ≤ kittenClauseSize ks (w / 2) →
+    (ks.wblit[w]?.getD 0#32 &&& 0x7FFFFFFF#32).toNat < 2 * M)
 
 /-! ## 4. Full-Strength `FullMem`-Free Pre/Post Bundles (`init`, `add_clause`, `solve`) -/
 

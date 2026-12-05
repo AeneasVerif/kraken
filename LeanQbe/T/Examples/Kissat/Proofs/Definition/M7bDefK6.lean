@@ -60,6 +60,7 @@ private theorem m7b_solve_and_core_wp
       TmkZeroArr vs'.tarjan_mark h0.cur_vars.toNat →
       (∀ i < np.toNat, vs'.scratch_buf[i]? = vs0.scratch_buf[i]?) →
       (∀ j < nn.toNat, vs'.scratch_buf[m7NegOff + j]? = vs0.scratch_buf[m7NegOff + j]?) →
+      (vs'.scratch_buf[1059]? = vs0.scratch_buf[1059]?) →
       (Eq (h'.At hp) ⋆ ArrSet h' defUnitArrs vs' ⋆ F hp h' vs' ⋆ R) m' →
       Q () m') :
     let scr := h0.scratch_buf
@@ -195,10 +196,10 @@ private theorem m7b_solve_and_core_wp
     Eq (h0.d.At hp) ⋆ array (t := i32) scr scrPre ⋆
       ArrSet h0 (defUnitArrs.filter (· ≠ .scratch_buf)) vsMidSl ⋆ F hp h0 vsMidSl ⋆ R,
     m7bHdrWords_len h0, hk6_w, by dsimp only [scr, k, vsMidSl]; framecalc, ?_⟩
-  intro r fuel' sl_s m_s hfuel' hk6_s hsl_s _ _ hsl_s_orig _ hm_s
+  intro r fuel' sl_s m_s hfuel' hk6_s hsl_s _ hsl_s_nc hsl_s_orig _ haux_s hm_s
   rw [m7bHdrWords_fuel] at hfuel'
   have hs_s : M7bSlabInv Post F F_cur hp h0 vs0 R fuel' tmp exp tmk scrPre sl_s m_s :=
-    m7bSlabInv_solve hPost hF hl ⟨m_w, hs_w⟩ hfuel' hk6_s hsl_s (by
+    m7bSlabInv_solve hPost hF hl ⟨m_w, hs_w⟩ hfuel' hk6_s hsl_s hsl_s_orig hsl_s_nc haux_s (by
       have hm_re0 :
           (Eq ((h0.set_fuel fuel').At hp) ⋆ array (t := i32) scr scrPre ⋆
             array (t := i32) k sl_s ⋆
@@ -212,17 +213,18 @@ private theorem m7b_solve_and_core_wp
     · ftactic =>
         have hs_s' := hs_s
         rcases hs_s' with ⟨_, _, _, _, _, _, _, _, hpost_s, hpres_s, _⟩
-        have hpres_s' : ∀ i < 1024,
+        have hpres_s' : ∀ i, (i < 1024 ∨ i = 1059) →
             ({ vs0 with tmp_lits := tmp, wsort := exp, tarjan_mark := tmk,
                         scratch_buf := scrPre ++ sl_s } : ArrVals).scratch_buf[i]? =
-              vs0.scratch_buf[i]? := hpres_s
+              vs0.scratch_buf[i]? := hpres_s.1
         have hm7neg : m7NegOff = 512 := rfl
         exact hQ (h0.set_fuel fuel')
           { vs0 with tmp_lits := tmp, wsort := exp, tarjan_mark := tmk,
                      scratch_buf := scrPre ++ sl_s } m_s
           hpost_s htmk_z0
-          (fun i hi => hpres_s' i (by omega))
-          (fun j hj => hpres_s' (m7NegOff + j) (by omega))
+          (fun i hi => hpres_s' i (Or.inl (by omega)))
+          (fun j hj => hpres_s' (m7NegOff + j) (Or.inl (by omega)))
+          (hpres_s' 1059 (Or.inr rfl))
           (m7bSlabInv_to_defUnit hs_s)
     · ftactic =>
         refine wp_call_of_spec _ _ (hΓ_c (k, ()) _ _ X ?_)
@@ -271,6 +273,20 @@ private theorem m7b_solve_and_core_wp
         have hsl_c2 : sl_c[khOrigNc]? = some nc := by
           rw [hpres_c khOrigNc (by have := hk6_s.1; unfold khOrigNc; omega)
             (Or.inl (by unfold khOrigNc; decide)), hsl_s2]
+        have hsl_c_orig : sl_c[khOrigNc]? = sl_s[khOrigNc]? :=
+          hpres_c khOrigNc (by have := hk6_s.1; unfold khOrigNc; omega)
+            (Or.inl (by unfold khOrigNc; decide))
+        have hsl_c_nc : sl_c[khNc]? = sl_s[khNc]? :=
+          hpres_c khNc (by have := hk6_s.1; unfold khNc; omega)
+            (Or.inl (by unfold khNc; decide))
+        have hnc_le_c : (sl_c[khOrigNc]?.getD 0#32).toNat ≤ (sl_c[khNc]?.getD 0#32).toNat := by
+          have hs_s' := hs_s
+          rcases hs_s' with ⟨_, _, _, _, _, _, _, _, _, hpres_s, _⟩
+          rw [hsl_c_orig, hsl_c_nc]; exact hpres_s.2.1
+        have haux_c : ∀ cid < (sl_s[khOrigNc]?.getD 0#32).toNat,
+            sl_c[2400 + cid]? = sl_s[2400 + cid]? := fun cid hcid => by
+          rw [hsl_s2, Option.getD_some] at hcid
+          exact hpres_c (2400 + cid) (by have := hk6_s.1; omega) (Or.inr (Or.inr (by omega)))
         have hlen_full_s : (scrPre ++ sl_s).length = h0.scratch_cap.toNat := by
           rw [List.length_append, hsl_s, ← List.length_append, hfull_len0]
         have hm_c1 :
@@ -320,7 +336,8 @@ private theorem m7b_solve_and_core_wp
           rw [show (h0.set_fuel fuel').scratch_buf = scr by cases h0; rfl] at hm_c'
           exact hm_c'
         have hs_c : M7bSlabInv Post F F_cur hp h0 vs0 R fuel' tmp exp tmk scrPre sl_c m_c :=
-          m7bSlabInv_update_slab hPost hF hl ⟨m_s, hs_s⟩ hk6_c hsl_c hm_c1
+          m7bSlabInv_update_slab hPost hF hl ⟨m_s, hs_s⟩ hk6_c hsl_c hsl_c_orig hnc_le_c
+            haux_c hm_c1
         have h2_lt : 2 < sl_c.length := by have := hk6_c.1; omega
         rw [(FC.array_isArray i32 4 rfl).split_mul k sl_c 2 h2_lt,
           show BitVec.ofNat 64 (4 * 2) = 8#64 from rfl, cell_i32_eq_bytes] at hm_c1
@@ -368,6 +385,7 @@ public theorem m7b_k6_run_wp
       TmkZeroArr vs'.tarjan_mark h0.cur_vars.toNat →
       (∀ i < np.toNat, vs'.scratch_buf[i]? = vs0.scratch_buf[i]?) →
       (∀ j < nn.toNat, vs'.scratch_buf[m7NegOff + j]? = vs0.scratch_buf[m7NegOff + j]?) →
+      (vs'.scratch_buf[1059]? = vs0.scratch_buf[1059]?) →
       (Eq (h'.At hp) ⋆ ArrSet h' defUnitArrs vs' ⋆ F hp h' vs' ⋆ R) m' →
       Q () m') :
     wp Γ Q X
@@ -399,6 +417,7 @@ public theorem m7b_k6_run_wp
   let WatchInv : (BitVec 32 × List (BitVec 32)) → Mem 64 → Prop := fun (ci, sl) m' =>
     ci.toNat ≤ nc.toNat ∧ sl.length = slab.length ∧ K6BufOk sl ∧
     sl[khOrigNc]? = some nc ∧ sl[khNc]? = some nc ∧
+    (∀ cid < nc.toNat, sl[2400 + cid]? = slab[2400 + cid]?) ∧
     (Eq (h0.At hp) ⋆ array (t := i32) scr scrPre ⋆ array (t := i32) k sl ⋆
       ArrSet h0 (defUnitArrs.filter (· ≠ .scratch_buf)) vsMid0 ⋆ F hp h0 vsMid0 ⋆ R) m'
   unfold m7bK6RunAst
@@ -412,8 +431,8 @@ public theorem m7b_k6_run_wp
           fsteps_nogrp
           ftactic =>
             rw [hhdr0] at hm0
-            exact hJ (0#32, slab) m ⟨Nat.zero_le _, rfl, hk60, hs_orig, hs_nc, hm0⟩
-      · rintro J ⟨ci, sl⟩ m_w ⟨hci_le, hsl_len, hk6_w, hsl_orig, hsl_nc, hm_w⟩ hLoop
+            exact hJ (0#32, slab) m ⟨Nat.zero_le _, rfl, hk60, hs_orig, hs_nc, fun _ _ => rfl, hm0⟩
+      · rintro J ⟨ci, sl⟩ m_w ⟨hci_le, hsl_len, hk6_w, hsl_orig, hsl_nc, haux_w, hm_w⟩ hLoop
         rw [Blocks.get_here]; dsimp only
         sym =>
           fsteps_nogrp
@@ -531,21 +550,30 @@ public theorem m7b_k6_run_wp
                                       have hk1_w' : sl'[khNc]? = some nc := by
                                         rw [hpres_w' khNc (by unfold khNc; omega)
                                           (Or.inl (by unfold khNc; decide)), hsl_nc]
+                                      have haux_w' : ∀ cid < nc.toNat,
+                                          sl'[2400 + cid]? = slab[2400 + cid]? := fun cid hcid =>
+                                        (hpres_w' (2400 + cid) (by have := hk6_w.1; omega)
+                                          (Or.inr (by omega))).trans (haux_w cid hcid)
                                       sym =>
                                         fsteps_nogrp
                                         ftactic =>
                                           exact ⟨sl', hci_next, hsl'_len.trans hsl_len, hk6_w',
-                                            hk2_w', hk1_w', by framecalc⟩
+                                            hk2_w', hk1_w', haux_w', by framecalc⟩
                       · ftactic =>
                           have hci_next : (ci + 1#32).toNat ≤ nc.toNat := by grind
                           sym =>
                             fsteps_nogrp
                             ftactic =>
-                              exact ⟨sl, hci_next, hsl_len, hk6_w, hsl_orig, hsl_nc, hm_w⟩
+                              exact ⟨sl, hci_next, hsl_len, hk6_w, hsl_orig, hsl_nc, haux_w, hm_w⟩
           · ftactic =>
               have _hci_eq : ci.toNat = nc.toNat := by bv_omega
+              have haux_w' : ∀ cid < (slab[khOrigNc]?.getD 0#32).toNat,
+                  sl[2400 + cid]? = slab[2400 + cid]? := fun cid hcid => by
+                rw [hs_orig, Option.getD_some] at hcid; exact haux_w cid hcid
               have hs_w : M7bSlabInv Post F F_cur hp h0 vs0 R h0.fuel tmp exp tmk scrPre sl m_w :=
-                m7bSlabInv_update_slab hPost hF hl ⟨m, hs0⟩ hk6_w hsl_len (by
+                m7bSlabInv_update_slab hPost hF hl ⟨m, hs0⟩ hk6_w hsl_len
+                  (hsl_orig.trans hs_orig.symm) (by rw [hsl_orig, hsl_nc]; exact Nat.le_refl _)
+                  haux_w' (by
                   change (Eq ((h0.set_fuel h0.fuel).At hp) ⋆ array (t := i32) scr scrPre ⋆
                     array (t := i32) k sl ⋆
                     ArrSet h0 (defUnitArrs.filter (· ≠ .scratch_buf)) vsMid0 ⋆

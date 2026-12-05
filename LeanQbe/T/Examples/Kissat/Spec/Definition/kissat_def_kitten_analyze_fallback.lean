@@ -29,6 +29,7 @@ open LeanQbe.T
         slab'[khNv]? = slab[khNv]? → slab'[khOrigNc]? = slab[khOrigNc]? →
         slab'[khAcap]? = slab[khAcap]? →
         (slab[khNc]?.getD 0#32).toNat ≤ (slab'[khNc]?.getD 0#32).toNat →
+        (∀ cid < (slab[khNc]?.getD 0#32).toNat, slab'[2400 + cid]? = slab[2400 + cid]?) →
         (array (t := i32) pk slab' ⋆ R) m' → Q (ok, ()) m'
 
 end LeanQbe.T.Examples.Kissat.Spec.Definition

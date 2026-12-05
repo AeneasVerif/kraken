@@ -247,20 +247,31 @@ public theorem propKeep_of_backtrack {kbuf kb kb' : List (BitVec 32)} (hk : Prop
 @[expose] public def AnaPost (kbuf kb : List (BitVec 32)) : Prop :=
   K6BufOk kb ∧ kb.length = kbuf.length ∧ kb[0]? = kbuf[0]? ∧
   kb[2]? = kbuf[2]? ∧ kb[15]? = kbuf[15]? ∧
-  (kbuf[1]?.getD 0#32).toNat ≤ (kb[1]?.getD 0#32).toNat
+  (kbuf[1]?.getD 0#32).toNat ≤ (kb[1]?.getD 0#32).toNat ∧
+  (∀ cid < (kbuf[khNc]?.getD 0#32).toNat, kb[2400 + cid]? = kbuf[2400 + cid]?)
 
 public theorem anaPost_of_propKeep {kbuf kb : List (BitVec 32)} (hk : PropKeep kbuf kb) :
     AnaPost kbuf kb :=
-  ⟨hk.1, hk.2.1, hk.2.2.1, hk.2.2.2.2.1, hk.2.2.2.2.2.2.1, by rw [hk.2.2.2.1]; exact Nat.le_refl _⟩
+  ⟨hk.1, hk.2.1, hk.2.2.1, hk.2.2.2.2.1, hk.2.2.2.2.2.2.1,
+    by rw [hk.2.2.2.1]; exact Nat.le_refl _,
+    fun cid hcid => (hk.2.2.2.2.2.2.2 cid (by
+      have hnc_le := hk.1.2.2.1; unfold khNc at hnc_le hcid
+      rw [← hk.2.2.2.1] at hcid; omega)).2.2⟩
 
 public theorem anaPost_of_watch {kbuf kb kb' : List (BitVec 32)} (hs : AnaPost kbuf kb)
     (hlen : kb'.length = kb.length)
     (hkeep : ∀ idx < kb.length, (idx < 736 ∨ 1888 ≤ idx) → kb'[idx]? = kb[idx]?) :
     AnaPost kbuf kb' := by
   have := k6BufOk_base_ge hs.1
-  have := hs.1.2.2.1
+  have hnc_le := hs.1.2.2.1
   refine ⟨k6BufOk_of_pres hs.1 hlen (by grind [khNc]) (by grind [khAlen]) (by grind [khAcap])
-    (fun cid hcid => by grind [khNc]), by grind [AnaPost]⟩
+    (fun cid hcid => by grind [khNc]),
+    by grind [AnaPost], by grind [AnaPost], by grind [AnaPost], by grind [AnaPost],
+    by grind [AnaPost],
+    fun cid hcid => by
+      have := hs.2.2.2.2.2.1
+      unfold khNc at hcid hnc_le
+      exact (hkeep (2400 + cid) (by omega) (Or.inr (by omega))).trans (hs.2.2.2.2.2.2 cid hcid)⟩
 
 public theorem anaPost_of_assign {kbuf kb kb' : List (BitVec 32)} (hs : AnaPost kbuf kb)
     (hlen : kb'.length = kb.length)
@@ -269,6 +280,8 @@ public theorem anaPost_of_assign {kbuf kb kb' : List (BitVec 32)} (hs : AnaPost 
     AnaPost kbuf kb' := by
   unfold khTrlEnd khUnass at hkeep
   have hb := k6BufOk_base_ge hs.1
+  have hnc_le := hs.1.2.2.1
+  have hnc_mono := hs.2.2.2.2.2.1
   have hok := k6BufOk_of_frame hs.1 hlen fun idx _ hor => by
     rcases hor with rfl | rfl | rfl | ⟨_, _⟩
     · exact hkeep 1 (by omega) (by decide) (by decide) (Or.inl (by decide)) (Or.inl (by decide))
@@ -280,8 +293,10 @@ public theorem anaPost_of_assign {kbuf kb kb' : List (BitVec 32)} (hs : AnaPost 
   have hk2 := hkeep 2 (by omega) (by decide) (by decide) (Or.inl (by decide)) (Or.inl (by decide))
   have hk15 := hkeep 15 (by omega) (by decide) (by decide) (Or.inl (by decide)) (Or.inl (by decide))
   refine ⟨hok, hlen.trans hs.2.1, hk0.trans hs.2.2.1, hk2.trans hs.2.2.2.1,
-    hk15.trans hs.2.2.2.2.1, ?_⟩
-  rw [hk1]; exact hs.2.2.2.2.2
+    hk15.trans hs.2.2.2.2.1, by rw [hk1]; exact hnc_mono, fun cid hcid => ?_⟩
+  unfold khNc at hcid hnc_le
+  exact (hkeep (2400 + cid) (by omega) (by omega) (by omega)
+    (Or.inr (by omega)) (Or.inr (by omega))).trans (hs.2.2.2.2.2.2 cid hcid)
 
 public theorem analyze_append_anaPost {kbuf kb : List (BitVec 32)} (hk : PropKeep kbuf kb)
     {nc_old alen lsz n_ant : BitVec 32}
@@ -357,8 +372,13 @@ public theorem analyze_append_anaPost {kbuf kb : List (BitVec 32)} (hk : PropKee
         rw [ho_c, hm_c, ha_c, hk15]
         exact k6BufOk_clause_ok hok hcid_lt
   refine ⟨hok5, hlen5.trans hk.2.1, hk0.trans hk.2.2.1, hk2.trans hk.2.2.2.2.1,
-    hk15.trans hk.2.2.2.2.2.2.1, ?_⟩
-  rw [← hk.2.2.2.1, hnc_eq, hk1, Option.getD_some, hnc1]; omega
+    hk15.trans hk.2.2.2.2.2.2.1, ?_, fun cid hcid => ?_⟩
+  · rw [← hk.2.2.2.1, hnc_eq, hk1, Option.getD_some, hnc1]; omega
+  · have hcid_nc : cid < nc_old.toNat := by
+      unfold khNc at hcid; rw [← hnc_eq, hk.2.2.2.1]; exact hcid
+    have ha_c : kb5[2400 + cid]? = kb[2400 + cid]? := by
+      dsimp only [kb5, kb4, kb3, kb2, kb1]; repeat rw [List.getElem?_set_ne (by omega)]
+    exact ha_c.trans (hk.2.2.2.2.2.2.2 cid (by omega)).2.2
 
 /-! ## 5. `SolveKeep` Invariant (Solve) -/
 
@@ -366,21 +386,26 @@ public theorem analyze_append_anaPost {kbuf kb : List (BitVec 32)} (hk : PropKee
 @[expose] public def SolveKeep (kbuf kb : List (BitVec 32)) : Prop :=
   K6BufOk kb ∧ kb.length = kbuf.length ∧ kb[0]? = kbuf[0]? ∧
   (kbuf[1]?.getD 0#32).toNat ≤ (kb[1]?.getD 0#32).toNat ∧
-  kb[2]? = kbuf[2]? ∧ kb[15]? = kbuf[15]?
+  kb[2]? = kbuf[2]? ∧ kb[15]? = kbuf[15]? ∧
+  (∀ cid < (kbuf[khNc]?.getD 0#32).toNat, kb[2400 + cid]? = kbuf[2400 + cid]?)
 
 public theorem solveKeep_refl {kbuf : List (BitVec 32)} (h : K6BufOk kbuf) :
     SolveKeep kbuf kbuf :=
-  ⟨h, rfl, rfl, Nat.le_refl _, rfl, rfl⟩
+  ⟨h, rfl, rfl, Nat.le_refl _, rfl, rfl, fun _ _ => rfl⟩
 
 public theorem solveKeep_of_set {kbuf kb : List (BitVec 32)} (hs : SolveKeep kbuf kb)
     {idx : Nat} (hidx : idx ≠ 0 ∧ idx ≠ 1 ∧ idx ≠ 2 ∧ idx ≠ 14 ∧ idx ≠ 15 ∧
       ¬(1888 ≤ idx ∧ idx < 2656)) (v : BitVec 32) :
     SolveKeep kbuf (kb.set idx v) := by
+  have hnc_le := hs.1.2.2.1
+  have hnc_mono := hs.2.2.2.1
   refine ⟨k6BufOk_set_safe hs.1 ⟨hidx.2.1, hidx.2.2.2.1, hidx.2.2.2.2.1, hidx.2.2.2.2.2⟩ v,
     List.length_set.trans hs.2.1, (List.getElem?_set_ne hidx.1).trans hs.2.2.1, ?_,
     (List.getElem?_set_ne hidx.2.2.1).trans hs.2.2.2.2.1,
-    (List.getElem?_set_ne hidx.2.2.2.2.1).trans hs.2.2.2.2.2⟩
-  rw [List.getElem?_set_ne hidx.2.1]; exact hs.2.2.2.1
+    (List.getElem?_set_ne hidx.2.2.2.2.1).trans hs.2.2.2.2.2.1, fun cid hcid => ?_⟩
+  · rw [List.getElem?_set_ne hidx.2.1]; exact hs.2.2.2.1
+  · unfold khNc at hnc_le hcid
+    exact (List.getElem?_set_ne (by omega)).trans (hs.2.2.2.2.2.2 cid hcid)
 
 public theorem solveKeep_of_backtrack {kbuf kb kb' : List (BitVec 32)} (hs : SolveKeep kbuf kb)
     (hlen : kb'.length = kb.length)
@@ -390,6 +415,8 @@ public theorem solveKeep_of_backtrack {kbuf kb kb' : List (BitVec 32)} (hs : Sol
     SolveKeep kbuf kb' := by
   unfold khLvl khProp khTrlEnd khUnass khQsearch at hkeep
   have hb := k6BufOk_base_ge hs.1
+  have hnc_le := hs.1.2.2.1
+  have hnc_mono := hs.2.2.2.1
   have hk_at : ∀ idx, idx < 16 → idx ≠ 3 → idx ≠ 4 → idx ≠ 5 → idx ≠ 6 → idx ≠ 10 →
       kb'[idx]? = kb[idx]? :=
     fun idx hi h3 h4 h5 h6 h10 =>
@@ -407,9 +434,12 @@ public theorem solveKeep_of_backtrack {kbuf kb kb' : List (BitVec 32)} (hs : Sol
     (hk_at 2 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)).trans
       hs.2.2.2.2.1,
     (hk_at 15 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)).trans
-      hs.2.2.2.2.2⟩
-  rw [hk_at 1 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)]
-  exact hs.2.2.2.1
+      hs.2.2.2.2.2.1, fun cid hcid => ?_⟩
+  · rw [hk_at 1 (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)]
+    exact hs.2.2.2.1
+  · unfold khNc at hnc_le hcid
+    exact (hkeep (2400 + cid) (by omega) (by omega) (by omega) (by omega) (by omega)
+      (by omega) (Or.inr (by omega)) (Or.inr (by omega))).trans (hs.2.2.2.2.2.2 cid hcid)
 
 public theorem solveKeep_of_assign {kbuf kb kb' : List (BitVec 32)} (hs : SolveKeep kbuf kb)
     (hlen : kb'.length = kb.length)
@@ -418,6 +448,8 @@ public theorem solveKeep_of_assign {kbuf kb kb' : List (BitVec 32)} (hs : SolveK
     SolveKeep kbuf kb' := by
   unfold khTrlEnd khUnass at hkeep
   have hb := k6BufOk_base_ge hs.1
+  have hnc_le := hs.1.2.2.1
+  have hnc_mono := hs.2.2.2.1
   have hk_at : ∀ idx, idx < 16 → idx ≠ 5 → idx ≠ 6 → kb'[idx]? = kb[idx]? :=
     fun idx hi h5 h6 => hkeep idx (by omega) h5 h6 (Or.inl (by omega)) (Or.inl (by omega))
   have hok := k6BufOk_of_frame hs.1 hlen fun idx _ hor => by
@@ -429,26 +461,35 @@ public theorem solveKeep_of_assign {kbuf kb kb' : List (BitVec 32)} (hs : SolveK
   refine ⟨hok, hlen.trans hs.2.1,
     (hk_at 0 (by decide) (by decide) (by decide)).trans hs.2.2.1, ?_,
     (hk_at 2 (by decide) (by decide) (by decide)).trans hs.2.2.2.2.1,
-    (hk_at 15 (by decide) (by decide) (by decide)).trans hs.2.2.2.2.2⟩
-  rw [hk_at 1 (by decide) (by decide) (by decide)]; exact hs.2.2.2.1
+    (hk_at 15 (by decide) (by decide) (by decide)).trans hs.2.2.2.2.2.1, fun cid hcid => ?_⟩
+  · rw [hk_at 1 (by decide) (by decide) (by decide)]; exact hs.2.2.2.1
+  · unfold khNc at hnc_le hcid
+    exact (hkeep (2400 + cid) (by omega) (by omega) (by omega)
+      (Or.inr (by omega)) (Or.inr (by omega))).trans (hs.2.2.2.2.2.2 cid hcid)
 
 public theorem solveKeep_of_prop {kbuf kb kb' : List (BitVec 32)} (hs : SolveKeep kbuf kb)
     (hok : K6BufOk kb') (hlen : kb'.length = kb.length)
     (h0 : kb'[khNv]? = kb[khNv]?) (h1 : kb'[khNc]? = kb[khNc]?)
-    (h2 : kb'[khOrigNc]? = kb[khOrigNc]?) (h15 : kb'[khAcap]? = kb[khAcap]?) :
+    (h2 : kb'[khOrigNc]? = kb[khOrigNc]?) (h15 : kb'[khAcap]? = kb[khAcap]?)
+    (haux : ∀ cid < (kb[khNc]?.getD 0#32).toNat, kb'[2400 + cid]? = kb[2400 + cid]?) :
     SolveKeep kbuf kb' :=
   ⟨hok, hlen.trans hs.2.1, h0.trans hs.2.2.1,
     by rw [show kb'[1]? = kb[1]? from h1]; exact hs.2.2.2.1,
-    h2.trans hs.2.2.2.2.1, h15.trans hs.2.2.2.2.2⟩
+    h2.trans hs.2.2.2.2.1, h15.trans hs.2.2.2.2.2.1,
+    fun cid hcid => (haux cid (Nat.lt_of_lt_of_le hcid hs.2.2.2.1)).trans
+      (hs.2.2.2.2.2.2 cid hcid)⟩
 
 public theorem solveKeep_of_analyze {kbuf kb kb' : List (BitVec 32)} (hs : SolveKeep kbuf kb)
     (hok : K6BufOk kb') (hlen : kb'.length = kb.length)
     (h0 : kb'[khNv]? = kb[khNv]?) (h2 : kb'[khOrigNc]? = kb[khOrigNc]?)
     (h15 : kb'[khAcap]? = kb[khAcap]?)
-    (h1 : (kb[khNc]?.getD 0#32).toNat ≤ (kb'[khNc]?.getD 0#32).toNat) :
+    (h1 : (kb[khNc]?.getD 0#32).toNat ≤ (kb'[khNc]?.getD 0#32).toNat)
+    (haux : ∀ cid < (kb[khNc]?.getD 0#32).toNat, kb'[2400 + cid]? = kb[2400 + cid]?) :
     SolveKeep kbuf kb' :=
   ⟨hok, hlen.trans hs.2.1, h0.trans hs.2.2.1, Nat.le_trans hs.2.2.2.1 h1,
-    h2.trans hs.2.2.2.2.1, h15.trans hs.2.2.2.2.2⟩
+    h2.trans hs.2.2.2.2.1, h15.trans hs.2.2.2.2.2.1,
+    fun cid hcid => (haux cid (Nat.lt_of_lt_of_le hcid hs.2.2.2.1)).trans
+      (hs.2.2.2.2.2.2 cid hcid)⟩
 
 /-! ## 6. `CoreInv` Invariant (Core) -/
 

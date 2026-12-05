@@ -41,10 +41,11 @@ private theorem anaPost_to_Q {pk : BitVec 64} {kbuf kb : List (BitVec 32)} {R : 
       slab'[khNv]? = kbuf[khNv]? → slab'[khOrigNc]? = kbuf[khOrigNc]? →
       slab'[khAcap]? = kbuf[khAcap]? →
       (kbuf[khNc]?.getD 0#32).toNat ≤ (slab'[khNc]?.getD 0#32).toNat →
+      (∀ cid < (kbuf[khNc]?.getD 0#32).toNat, slab'[2400 + cid]? = kbuf[2400 + cid]?) →
       (array (t := i32) pk slab' ⋆ R) m' → Q (ok, ()) m')
     (ha : AnaPost kbuf kb) (hm : (array (t := i32) pk kb ⋆ R) m) (ok : Bool) :
     Q (ok, ()) m :=
-  hQ ok kb m ha.1 ha.2.1 ha.2.2.1 ha.2.2.2.1 ha.2.2.2.2.1 ha.2.2.2.2.2 hm
+  hQ ok kb m ha.1 ha.2.1 ha.2.2.1 ha.2.2.2.1 ha.2.2.2.2.1 ha.2.2.2.2.2.1 ha.2.2.2.2.2.2 hm
 
 private theorem propKeep_to_anaQ {pk : BitVec 64} {kbuf kb : List (BitVec 32)} {R : Mem 64 → Prop}
     {Q : Post [.bool]} {m : Mem 64}
@@ -52,6 +53,7 @@ private theorem propKeep_to_anaQ {pk : BitVec 64} {kbuf kb : List (BitVec 32)} {
       slab'[khNv]? = kbuf[khNv]? → slab'[khOrigNc]? = kbuf[khOrigNc]? →
       slab'[khAcap]? = kbuf[khAcap]? →
       (kbuf[khNc]?.getD 0#32).toNat ≤ (slab'[khNc]?.getD 0#32).toNat →
+      (∀ cid < (kbuf[khNc]?.getD 0#32).toNat, slab'[2400 + cid]? = kbuf[2400 + cid]?) →
       (array (t := i32) pk slab' ⋆ R) m' → Q (ok, ()) m')
     (hpk : PropKeep kbuf kb) (hm : (array (t := i32) pk kb ⋆ R) m) (ok : Bool) :
     Q (ok, ()) m :=
@@ -203,6 +205,7 @@ private theorem ana_bt_append_wp {Γ : Env}
       slab'[khNv]? = kbuf[khNv]? → slab'[khOrigNc]? = kbuf[khOrigNc]? →
       slab'[khAcap]? = kbuf[khAcap]? →
       (kbuf[khNc]?.getD 0#32).toNat ≤ (slab'[khNc]?.getD 0#32).toNat →
+      (∀ cid < (kbuf[khNc]?.getD 0#32).toNat, slab'[2400 + cid]? = kbuf[2400 + cid]?) →
       (array (t := i32) pk slab' ⋆ R) m' → Q (ok, ()) m') :
     wp Γ Q X (aBtAppendE pk cfl nv clvl qh b26 uip nana1 nana2 nres nkl jlv wi) m0 := by
   dsimp only [aBtAppendE, aMinEntryE, aSGrpBN, aSGrpB3, aSGrpB2, aSGrpB1, aSJF, aSSt3, aSLd3,
@@ -356,6 +359,7 @@ private theorem ana_min_jlv_wp {Γ : Env}
       slab'[khNv]? = kbuf[khNv]? → slab'[khOrigNc]? = kbuf[khOrigNc]? →
       slab'[khAcap]? = kbuf[khAcap]? →
       (kbuf[khNc]?.getD 0#32).toNat ≤ (slab'[khNc]?.getD 0#32).toNat →
+      (∀ cid < (kbuf[khNc]?.getD 0#32).toNat, slab'[2400 + cid]? = kbuf[2400 + cid]?) →
       (array (t := i32) pk slab' ⋆ R) m' → Q (ok, ()) m') :
     wp Γ Q X (aMinEntryE pk cfl nv clvl qh b26 uip) m0 := by
   have hlen0 := k6BufOk_base_ge hpk0.1

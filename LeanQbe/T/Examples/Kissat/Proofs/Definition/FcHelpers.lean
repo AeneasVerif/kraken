@@ -120,6 +120,21 @@ public theorem fc_eid_bits {side eid : BitVec 32}
 public abbrev gatesNonCallArrs : List ArrayFieldTag :=
   defGatesArrs.filter (· ∉ defGateCallArrs)
 
+public abbrev gatesM8NonScrArrs : List ArrayFieldTag :=
+  defGatesM8Arrs.filter (· ≠ .scratch_buf)
+
+public abbrev gatesM8NonCallArrs : List ArrayFieldTag :=
+  defGatesM8Arrs.filter (· ∉ defGateCallArrs)
+
+public abbrev gatesM8NonBveAndArrs : List ArrayFieldTag :=
+  defGatesM8Arrs.filter (· ∉ bveGateM8Arrs)
+
+public abbrev gatesM8NonBveIteArrs : List ArrayFieldTag :=
+  defGatesM8Arrs.filter (· ∉ bveElimClauseArrs)
+
+public abbrev gatesM8NonUnitArrs : List ArrayFieldTag :=
+  defGatesM8Arrs.filter (· ∉ defUnitArrs)
+
 public abbrev unitNonExtractArrs : List ArrayFieldTag :=
   defUnitArrs.filter (· ∉ defExtractArrs)
 
@@ -170,6 +185,34 @@ public theorem arrSet_carve_unit_extract (h : FullHdr) (vs : ArrVals) :
     ArrSet h defUnitArrs vs =
       (ArrSet h defExtractArrs vs ⋆ ArrSet h unitNonExtractArrs vs) :=
   ArrSet.carve defExtractArrs defExtractArrs_sub_unit defUnitArrs_nodup defExtractArrs_nodup
+
+public theorem arrSet_carve_gatesM8_scr (h : FullHdr) (vs : ArrVals) :
+    ArrSet h defGatesM8Arrs vs =
+      (array (t := i32) h.scratch_buf vs.scratch_buf ⋆ ArrSet h gatesM8NonScrArrs vs) :=
+  ArrSet.extract_filter (a := .scratch_buf) (by decide) defGatesM8Arrs_nodup
+
+public theorem arrSet_carve_gatesM8_call (h : FullHdr) (vs : ArrVals) :
+    ArrSet h defGatesM8Arrs vs =
+      (ArrSet h defGateCallArrs vs ⋆ ArrSet h gatesM8NonCallArrs vs) :=
+  ArrSet.carve defGateCallArrs defGateCallArrs_sub_gatesM8
+    defGatesM8Arrs_nodup defGateCallArrs_nodup
+
+public theorem arrSet_carve_gatesM8_bveAnd (h : FullHdr) (vs : ArrVals) :
+    ArrSet h defGatesM8Arrs vs =
+      (ArrSet h bveGateM8Arrs vs ⋆ ArrSet h gatesM8NonBveAndArrs vs) :=
+  ArrSet.carve bveGateM8Arrs bveGateM8Arrs_sub_gatesM8
+    defGatesM8Arrs_nodup bveGateM8Arrs_nodup
+
+public theorem arrSet_carve_gatesM8_bveIte (h : FullHdr) (vs : ArrVals) :
+    ArrSet h defGatesM8Arrs vs =
+      (ArrSet h bveElimClauseArrs vs ⋆ ArrSet h gatesM8NonBveIteArrs vs) :=
+  ArrSet.carve bveElimClauseArrs bveElimClauseArrs_sub_gatesM8
+    defGatesM8Arrs_nodup bveElimClauseArrs_nodup
+
+public theorem arrSet_carve_gatesM8_unit (h : FullHdr) (vs : ArrVals) :
+    ArrSet h defGatesM8Arrs vs =
+      (ArrSet h defUnitArrs vs ⋆ ArrSet h gatesM8NonUnitArrs vs) :=
+  ArrSet.carve defUnitArrs defUnitArrs_sub_gatesM8 defGatesM8Arrs_nodup defUnitArrs_nodup
 
 public theorem defHdrBounds_set_fuel {h : FullHdr} (hb : DefHdrBounds h) (fuel' : BitVec 64) :
     DefHdrBounds (h.set_fuel fuel') :=
@@ -344,7 +387,7 @@ public theorem fc_clsOk_frame {mv_nat nc_n alen_n n_units_n : Nat}
 public theorem fc_bufOk_of_init {scr : List (BitVec 32)} {mv_s nc alen acap_s : BitVec 32}
     {nu : Nat}
     (hmv_lo : 256 ≤ mv_s.toNat) (hmv_hi : mv_s.toNat ≤ 8192)
-    (hcap : 4224 + 45 * mv_s.toNat + acap_s.toNat ≤ scr.length)
+    (hcap : 4224 + 47 * mv_s.toNat + acap_s.toNat ≤ scr.length)
     (hlen_lt : scr.length < 2 ^ 30)
     (hscr4193 : scr[fkhNc]? = some nc) (hscr4206 : scr[fkhAlen]? = some alen)
     (hscr4207 : scr[fkhAcap]? = some acap_s) (hscr4214 : scr[fkhMaxV]? = some mv_s)
@@ -356,7 +399,9 @@ public theorem fc_bufOk_of_init {scr : List (BitVec 32)} {mv_s nc alen acap_s : 
 public theorem fc_bufOk_watch_frame {scr scr' : List (BitVec 32)} {mv : Nat}
     (hok : FidK6BufOk scr) (hscr' : scr'.length = scr.length)
     (hmv : mv = (scr[fkhMaxV]?.getD 0#32).toNat)
-    (hagree : ∀ idx, idx < scr.length → idx < 4224 + 11 * mv ∨ 4224 + 29 * mv ≤ idx →
+    (hagree : ∀ idx, idx < scr.length →
+      idx < 4224 + 11 * mv ∨ (4224 + 29 * mv ≤ idx ∧ idx < 4224 + 45 * mv) ∨
+        4224 + 47 * mv ≤ idx →
       scr'[idx]? = scr[idx]?) :
     FidK6BufOk scr' := by
   have := hok.1; have := hok.2.2.1; have := hok.2.2.2.2.1

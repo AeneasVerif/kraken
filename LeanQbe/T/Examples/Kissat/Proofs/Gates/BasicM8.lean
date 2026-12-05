@@ -7,8 +7,15 @@ module
 public import LeanQbe.T.Examples.Kissat.Proofs.Gates.Basic
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_get_ternary_clause
+public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_equivalence_gate_dir
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_equivalence_gate
+public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_eliminate_variable_score
+public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_elim_heap_up
+public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_elim_heap_down
+public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_elim_heap_push
+public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_bve_elim_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_and_gate
+public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_bve_get_ternary_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_match_ternary_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_ite_gate_side
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_if_then_else_gate
@@ -37,13 +44,25 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Gates
+open LeanQbe.T.Examples.Kissat.Ref
 
 /-! ## 1. `Spec.XFree` Witnesses -/
 
 public theorem getTernaryClauseSpec_xfree : getTernaryClauseSpec.XFree := by xfree
+public theorem findEquivalenceGateDirSpec_xfree :
+    findEquivalenceGateDirSpec.XFree := by xfree
 public theorem findEquivalenceGateSpec_xfree : findEquivalenceGateSpec.XFree := by xfree
+public theorem eliminateVariableScoreSpec_xfree :
+    eliminateVariableScoreSpec.XFree := by xfree
+public theorem elimHeapUpSpec_xfree : elimHeapUpSpec.XFree := by xfree
+public theorem elimHeapDownSpec_xfree : elimHeapDownSpec.XFree := by xfree
+public theorem elimHeapPushSpec_xfree : elimHeapPushSpec.XFree := by xfree
+public theorem bveElimClauseSpec_xfree : bveElimClauseSpec.XFree := by xfree
 public theorem findAndGateSpec_xfree : findAndGateSpec.XFree := by xfree
+public theorem bveGetTernaryClauseSpec_xfree :
+    bveGetTernaryClauseSpec.XFree := by xfree
 public theorem matchTernaryClauseSpec_xfree : matchTernaryClauseSpec.XFree := by xfree
 public theorem findIteGateSideSpec_xfree : findIteGateSideSpec.XFree := by xfree
 public theorem findIfThenElseGateSpec_xfree : findIfThenElseGateSpec.XFree := by xfree
@@ -140,5 +159,110 @@ public theorem m8_setMaskBit_var_wp {τ : List Ty} (Γ : Env) (pScr : BitVec 64)
   rename_i m' scr' hscr' _ hm'
   refine hk scr' m' (scrFrame_trans hfr0 (by
     rw [hscr']; exact scrFrame_set hm_idx.2.1 (Nat.lt_trans hm_idx.2.2 (by decide)))) hm'
+
+/-! ## 5. Shared BVE Score, Heap, Header, Flags & Arena Helpers -/
+
+/-- Project `OccCountOk` from `BveVarScoreOk` and `WatchStackLayout`. -/
+public theorem occCountOk_of_bveVarScoreOk {h : FullHdr} {wvec wstk qs : List (BitVec 32)}
+    {sc : List (BitVec 64)} {lit : BitVec 32}
+    (hb : BveVarScoreOk h wvec wstk qs sc) (hlit : lit.toNat < 2 * h.cur_vars.toNat)
+    (hlay : WatchStackLayout h.cur_vars.toNat h.wlen.toNat wvec wstk) :
+    OccCountOk wvec wstk lit := by
+  have hmx := hb.max_vars_lt
+  have hwc := hb.wcap_lt
+  unfold dimacsBound at hmx hwc
+  have hcv := hb.cur_vars_le
+  have hwl := hb.wlen_le
+  have hwv := hb.wvec_len
+  have hws := hb.wstk_len
+  have hbd := hlay.bounds lit.toNat hlit
+  exact ⟨by omega, by omega, by omega, by omega⟩
+
+public theorem gatesBve_toBveHeapPushOk {h : FullHdr} {arrs : List ArrayFieldTag} {vs : ArrVals}
+    (hb : GatesBveBounds h) (hlen : ArrLensOk h arrs vs)
+    (hwv : .watch_vec ∈ arrs) (hws : .watch_stk ∈ arrs) (hqs : .q_stamp ∈ arrs)
+    (hsc : .score ∈ arrs) (hstk1 : .work_stk1 ∈ arrs) (hsig : .sim_sig ∈ arrs) :
+    BveHeapPushOk h vs.watch_vec vs.watch_stk vs.q_stamp vs.work_stk1 vs.score vs.sim_sig :=
+  ⟨⟨hb.max_vars_lt, hb.wcap_lt, hb.cur_vars_le, hb.wlen_le,
+    hlen .watch_vec hwv, hlen .watch_stk hws, hlen .q_stamp hqs, hlen .score hsc⟩,
+   ⟨hb.max_vars_lt, hb.cur_vars_le, hlen .work_stk1 hstk1, hlen .sim_sig hsig⟩⟩
+
+public theorem gatesBveHdrRel_refl (h : FullHdr) : GatesBveHdrRel h h :=
+  ⟨h.arena_garbage, h.num_irred, h.num_redundant, by cases h; rfl⟩
+
+public theorem gatesBveHdrRel_trans {h1 h2 h3 : FullHdr}
+    (h12 : GatesBveHdrRel h1 h2) (h23 : GatesBveHdrRel h2 h3) :
+    GatesBveHdrRel h1 h3 := by
+  rcases h12 with ⟨ag2, ni2, nr2, rfl⟩
+  rcases h23 with ⟨ag3, ni3, nr3, rfl⟩
+  refine ⟨ag3, ni3, nr3, ?_⟩
+  cases h1; rfl
+
+public theorem gatesBveHdrRel_bounds {h h' : FullHdr}
+    (hb : GatesBveBounds h) (hr : GatesBveHdrRel h h') : GatesBveBounds h' := by
+  rcases hr with ⟨ag', ni', nr', rfl⟩
+  exact ⟨hb.max_vars_lt, hb.arena_cap_lt, hb.wcap_lt, hb.scratch_cap_lt,
+    hb.cur_vars_le, hb.arena_len_le, hb.wlen_le, hb.scr_min⟩
+
+public theorem bveHeapIdx_eq_of_hdrRel {h h' : FullHdr} (hr : GatesBveHdrRel h h') :
+    bveHeapIdx h' = bveHeapIdx h := by
+  rcases hr with ⟨ag', ni', nr', rfl⟩
+  rfl
+
+public theorem bveFlagsRel_refl (vals : List (BitVec 8)) (fl : List (BitVec 32)) :
+    BveFlagsRel vals fl fl :=
+  ⟨rfl, fun _ _ => Or.inl rfl⟩
+
+public theorem bveFlagsRel_trans {vals : List (BitVec 8)} {fl0 fl1 fl2 : List (BitVec 32)}
+    (h01 : BveFlagsRel vals fl0 fl1) (h12 : BveFlagsRel vals fl1 fl2) :
+    BveFlagsRel vals fl0 fl2 := by
+  refine ⟨h12.1.trans h01.1, fun v hv => ?_⟩
+  rcases h12.2 v (h01.1.symm ▸ hv) with heq12 | ⟨hval0, hset12⟩
+  · rw [heq12]; exact h01.2 v hv
+  · rcases h01.2 v hv with heq01 | ⟨_, hset01⟩
+    · right; exact ⟨hval0, by rw [heq01] at hset12; exact hset12⟩
+    · right; refine ⟨hval0, ?_⟩
+      rw [hset12, hset01, Option.getD_some, BitVec.or_assoc,
+        show (16#32 ||| 16#32) = 16#32 from rfl]
+
+public theorem gateClausesMarkedGarb_refl (P : Nat → Prop) (ar : List (BitVec 32)) :
+    GateClausesMarkedGarb P ar ar :=
+  ⟨rfl, fun _ _ => Or.inl rfl⟩
+
+public theorem gateClausesMarkedGarb_mono {P Q : Nat → Prop} {ar ar' : List (BitVec 32)}
+    (h : GateClausesMarkedGarb P ar ar') (hPQ : ∀ i, P i → Q i) :
+    GateClausesMarkedGarb Q ar ar' :=
+  ⟨h.1, fun i hi => match h.2 i hi with
+    | Or.inl heq => Or.inl heq
+    | Or.inr ⟨hP, heq⟩ => Or.inr ⟨hPQ i hP, heq⟩⟩
+
+public theorem gateClausesMarkedGarb_trans {P : Nat → Prop} {ar0 ar1 ar2 : List (BitVec 32)}
+    (h01 : GateClausesMarkedGarb P ar0 ar1) (h12 : GateClausesMarkedGarb P ar1 ar2) :
+    GateClausesMarkedGarb P ar0 ar2 := by
+  refine ⟨h12.1.trans h01.1, fun i hi => ?_⟩
+  rcases h12.2 i (h01.1.symm ▸ hi) with heq12 | ⟨hP, hset12⟩
+  · rw [heq12]; exact h01.2 i hi
+  · rcases h01.2 i hi with heq01 | ⟨_, hset01⟩
+    · right; exact ⟨hP, by rw [heq01] at hset12; exact hset12⟩
+    · right; refine ⟨hP, ?_⟩
+      rw [hset12, hset01, Option.getD_some, BitVec.or_assoc,
+        show (0x00080000#32 ||| 0x00080000#32) = 0x00080000#32 from rfl]
+
+public theorem gateEntryOk_to_hdr {ar : List (BitVec 32)} {nv : Nat} {w : BitVec 32}
+    (h : GateEntryOk ar nv w) : GateHdrEntryOk ar w := by
+  intro hnb
+  simp only [GateEntryOk, hnb, ne_eq, not_true_eq_false, ↓reduceIte] at h
+  exact Nat.lt_of_lt_of_le (by omega) h.1
+
+public theorem gateHdrEntryOk_garb {P : Nat → Prop} {ar ar' : List (BitVec 32)}
+    {w : BitVec 32} (hgarb : GateClausesMarkedGarb P ar ar')
+    (h : GateHdrEntryOk ar w) : GateHdrEntryOk ar' w := by
+  intro hnb
+  rw [hgarb.1]
+  exact h hnb
+
+public theorem bveHeapIdx_m8 {h : FullHdr} (hcap : 16384 ≤ h.scratch_cap.toNat) :
+    bveHeapIdx h = 4133 := by
+  simp only [bveHeapIdx, hcap, ↓reduceIte]
 
 end LeanQbe.T.Examples.Kissat.Proofs.Gates

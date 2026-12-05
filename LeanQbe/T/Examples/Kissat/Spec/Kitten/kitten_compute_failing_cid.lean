@@ -28,6 +28,7 @@ open LeanQbe.T
     ∃ (E : KittenSub) (P : (Nat → Bool) → Prop) (ks : KittenState) (R : Mem 64 → Prop),
       E.Valid ∧ KittenInv E.cap P ks ∧ KittenTrailSynced ks ∧ ks.max_v = E.mv32 ∧
       (fail_lit = 0xFFFFFFFF#32 ∨ fail_lit.toNat < 2 * ks.nv.toNat) ∧
+      (fail_lit ≠ 0xFFFFFFFF#32 → ks.vals[fail_lit.toNat]? = some 2#8) ∧
       (kittenMem E kPtr ks ⋆ R) m ∧
       ∀ (cid : BitVec 32) (ks' : KittenState) (m' : Mem 64),
         KittenInv E.cap P ks' →

@@ -45,7 +45,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
     (h.scratch_cap.toNat - 4008) ∧
   tmp.length = h.max_vars.toNat ∧
   Post F_cur (h, vs0) (h, vs) ∧
-  (∀ i < 1024, scr[i]? = vs0.scratch_buf[i]?) ∧
+  ((∀ i, (i < 1024 ∨ i = 1059) → scr[i]? = vs0.scratch_buf[i]?) ∧
+    ∀ cid < nc.toNat, (scr[k6Base + k6ClAux + cid]?.getD 0#32 &&& 1023#32).toNat < 512) ∧
   (Eq (h.At hp) ⋆ array (t := i8) h.values vs.values ⋆
     array (t := i32) h.tmp_lits vs.tmp_lits ⋆ array (t := i32) h.arena vs.arena ⋆
     array (t := i32) h.wsort vs.wsort ⋆ array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
@@ -70,7 +71,8 @@ public theorem m7bScanInv_init
     cases vs0; rfl
   refine ⟨tmkScanInv_init (hl .tarjan_mark (by decide)) (hl .wsort (by decide)) htmk,
     k6ScanInv_init (hl .scratch_buf (by decide)) hcap hb.scratch_cap_lt,
-    hl .tmp_lits (by decide), ?_, fun _ _ => rfl, ?_⟩
+    hl .tmp_lits (by decide), ?_,
+    ⟨fun _ _ => rfl, fun cid hcid => by simp at hcid⟩, ?_⟩
   · rw [h1]; exact hPost.refl _ _
   · rw [h1]; exact du_mem_carve_scan hm
 
@@ -199,8 +201,12 @@ public theorem m7bScanInv_set_scr_arena
       tmp exp tmk (scr.set idx val) m' := by
   rcases hs with ⟨htmk, hk6, htmp, _, hpres, _⟩
   have hk6' := k6ScanInv_set_arena hk6 hidx val
-  refine ⟨htmk, hk6', htmp, ?_, fun i hi => by
-      rw [List.getElem?_set_ne (by omega)]; exact hpres i hi, ?_⟩
+  have hnc_le := hk6.2.2.2.2.1
+  refine ⟨htmk, hk6', htmp, ?_, ⟨fun i hi => by
+      rw [List.getElem?_set_ne (by rcases hi with hi | rfl <;> omega)]; exact hpres.1 i hi,
+    fun cid hcid => by
+      have hne : idx ≠ k6Base + k6ClAux + cid := by unfold k6Base k6ClAux; omega
+      rw [List.getElem?_set_ne hne]; exact hpres.2 cid hcid⟩, ?_⟩
   · have hhdr : h.set_fuel h.fuel = h := by cases h; rfl
     have h1 := hPost.of_workScr (F := F_cur) (h := h) (vs := vs0)
       (fuel' := h.fuel) (tmp' := tmp) (wsort' := exp)
@@ -236,7 +242,7 @@ public theorem m7bScanInv_push_clause
     (hs : M7bScanInv Post F F_cur hp h vs0 R nv nc alen nunits tmp exp tmk scr m)
     (hnc : nc.toNat < 128) (hcsz_pos : 1 ≤ csz.toNat) (hcsz_le : csz.toNat ≤ 100)
     (halen : alen.toNat + csz.toNat ≤ h.scratch_cap.toNat - 4008)
-    (hc1 : csz ≠ 1#32)
+    (hc1 : csz ≠ 1#32) (heid : (eid &&& 1023#32).toNat < 512)
     {m' : Mem 64}
     (hm' :
       let scr3 := ((scr.set (k6Base + k6ClOff + nc.toNat) alen).set
@@ -271,13 +277,41 @@ public theorem m7bScanInv_push_clause
         (k6Base + k6ClAux + nc.toNat) eid := by
       simp only [scr3, ← hal_eq, ← hcsz_eq]
     rwa [hs3]
-  have hpres' : ∀ i < 1024, scr3[i]? = vs0.scratch_buf[i]? := fun i hi => by
-    have h1 : k6Base + k6ClOff + nc.toNat ≠ i := by unfold k6Base k6ClOff; omega
-    have h2 : k6Base + k6ClMeta + nc.toNat ≠ i := by unfold k6Base k6ClMeta; omega
-    have h3 : k6Base + k6ClAux + nc.toNat ≠ i := by unfold k6Base k6ClAux; omega
-    simp only [scr3]
-    rw [List.getElem?_set_ne h3, List.getElem?_set_ne h2, List.getElem?_set_ne h1]
-    exact hpres i hi
+  have hpres' : (∀ i, (i < 1024 ∨ i = 1059) → scr3[i]? = vs0.scratch_buf[i]?) ∧
+      ∀ cid < (nc + 1#32).toNat,
+        (scr3[k6Base + k6ClAux + cid]?.getD 0#32 &&& 1023#32).toNat < 512 := by
+    refine ⟨fun i hi => ?_, fun cid hcid => ?_⟩
+    · have h1 : k6Base + k6ClOff + nc.toNat ≠ i := by
+        unfold k6Base k6ClOff; rcases hi with hi | rfl <;> omega
+      have h2 : k6Base + k6ClMeta + nc.toNat ≠ i := by
+        unfold k6Base k6ClMeta; rcases hi with hi | rfl <;> omega
+      have h3 : k6Base + k6ClAux + nc.toNat ≠ i := by
+        unfold k6Base k6ClAux; rcases hi with hi | rfl <;> omega
+      simp only [scr3]
+      rw [List.getElem?_set_ne h3, List.getElem?_set_ne h2, List.getElem?_set_ne h1]
+      exact hpres.1 i hi
+    · have hnc1 : (nc + 1#32).toNat = nc.toNat + 1 := by bv_omega
+      rw [hnc1] at hcid
+      by_cases hcur : cid = nc.toNat
+      · subst hcur
+        have hscr_len : scr.length = h.scratch_cap.toNat := hk6.1
+        have hcap_ge : m7DefMinCap ≤ h.scratch_cap.toNat := hk6.2.1
+        have hm7 : m7DefMinCap = 8192 := rfl
+        have hlt : k6Base + k6ClAux + nc.toNat < scr.length := by
+          unfold k6Base k6ClAux; omega
+        simp only [scr3]
+        rw [List.getElem?_set_self (by simp [List.length_set, hlt]), Option.getD_some]
+        exact heid
+      · have hcid_lt : cid < nc.toNat := by omega
+        have h1 : k6Base + k6ClOff + nc.toNat ≠ k6Base + k6ClAux + cid := by
+          unfold k6Base k6ClOff k6ClAux; omega
+        have h2 : k6Base + k6ClMeta + nc.toNat ≠ k6Base + k6ClAux + cid := by
+          unfold k6Base k6ClMeta k6ClAux; omega
+        have h3 : k6Base + k6ClAux + nc.toNat ≠ k6Base + k6ClAux + cid := by
+          unfold k6Base k6ClAux; omega
+        simp only [scr3]
+        rw [List.getElem?_set_ne h3, List.getElem?_set_ne h2, List.getElem?_set_ne h1]
+        exact hpres.2 cid hcid_lt
   refine ⟨htmk, hk6', htmp, ?_, hpres', ?_⟩
   · have hhdr : h.set_fuel h.fuel = h := by cases h; rfl
     have h1 := hPost.of_workScr (F := F_cur) (h := h) (vs := vs0)
@@ -313,6 +347,7 @@ public theorem m7bScanInv_push_unit
     (hs : M7bScanInv Post F F_cur hp h vs0 R nv nc alen nunits tmp exp tmk scr m)
     (hnc : nc.toNat < 128) (hcsz_pos : 1 ≤ csz.toNat) (hcsz_le : csz.toNat ≤ 100)
     (halen : alen.toNat + csz.toNat ≤ h.scratch_cap.toNat - 4008)
+    (heid : (eid &&& 1023#32).toNat < 512)
     {m' : Mem 64}
     (hm' :
       let scr3 := ((scr.set (k6Base + k6ClOff + nc.toNat) alen).set
@@ -353,15 +388,48 @@ public theorem m7bScanInv_push_unit
         (BitVec.ofNat 32 nc.toNat) := by
       simp only [scr4, scr3, ← hal_eq, ← hcsz_eq, ← hnc_eq]
     rwa [hs4]
-  have hpres' : ∀ i < 1024, scr4[i]? = vs0.scratch_buf[i]? := fun i hi => by
-    have h1 : k6Base + k6ClOff + nc.toNat ≠ i := by unfold k6Base k6ClOff; omega
-    have h2 : k6Base + k6ClMeta + nc.toNat ≠ i := by unfold k6Base k6ClMeta; omega
-    have h3 : k6Base + k6ClAux + nc.toNat ≠ i := by unfold k6Base k6ClAux; omega
-    have h4 : k6Base + 2656 + nunits.toNat ≠ i := by unfold k6Base; omega
-    simp only [scr4, scr3]
-    rw [List.getElem?_set_ne h4, List.getElem?_set_ne h3, List.getElem?_set_ne h2,
-      List.getElem?_set_ne h1]
-    exact hpres i hi
+  have hpres' : (∀ i, (i < 1024 ∨ i = 1059) → scr4[i]? = vs0.scratch_buf[i]?) ∧
+      ∀ cid < (nc + 1#32).toNat,
+        (scr4[k6Base + k6ClAux + cid]?.getD 0#32 &&& 1023#32).toNat < 512 := by
+    refine ⟨fun i hi => ?_, fun cid hcid => ?_⟩
+    · have h1 : k6Base + k6ClOff + nc.toNat ≠ i := by
+        unfold k6Base k6ClOff; rcases hi with hi | rfl <;> omega
+      have h2 : k6Base + k6ClMeta + nc.toNat ≠ i := by
+        unfold k6Base k6ClMeta; rcases hi with hi | rfl <;> omega
+      have h3 : k6Base + k6ClAux + nc.toNat ≠ i := by
+        unfold k6Base k6ClAux; rcases hi with hi | rfl <;> omega
+      have h4 : k6Base + 2656 + nunits.toNat ≠ i := by
+        unfold k6Base; rcases hi with hi | rfl <;> omega
+      simp only [scr4, scr3]
+      rw [List.getElem?_set_ne h4, List.getElem?_set_ne h3, List.getElem?_set_ne h2,
+        List.getElem?_set_ne h1]
+      exact hpres.1 i hi
+    · have hnc1 : (nc + 1#32).toNat = nc.toNat + 1 := by bv_omega
+      rw [hnc1] at hcid
+      have h4 : k6Base + 2656 + nunits.toNat ≠ k6Base + k6ClAux + cid := by
+        unfold k6Base k6ClAux; omega
+      by_cases hcur : cid = nc.toNat
+      · subst hcur
+        have hscr_len : scr.length = h.scratch_cap.toNat := hk6.1
+        have hcap_ge : m7DefMinCap ≤ h.scratch_cap.toNat := hk6.2.1
+        have hm7 : m7DefMinCap = 8192 := rfl
+        have hlt : k6Base + k6ClAux + nc.toNat < scr.length := by
+          unfold k6Base k6ClAux; omega
+        simp only [scr4, scr3]
+        rw [List.getElem?_set_ne h4, List.getElem?_set_self (by simp [List.length_set, hlt]),
+          Option.getD_some]
+        exact heid
+      · have hcid_lt : cid < nc.toNat := by omega
+        have h1 : k6Base + k6ClOff + nc.toNat ≠ k6Base + k6ClAux + cid := by
+          unfold k6Base k6ClOff k6ClAux; omega
+        have h2 : k6Base + k6ClMeta + nc.toNat ≠ k6Base + k6ClAux + cid := by
+          unfold k6Base k6ClMeta k6ClAux; omega
+        have h3 : k6Base + k6ClAux + nc.toNat ≠ k6Base + k6ClAux + cid := by
+          unfold k6Base k6ClAux; omega
+        simp only [scr4, scr3]
+        rw [List.getElem?_set_ne h4, List.getElem?_set_ne h3,
+          List.getElem?_set_ne h2, List.getElem?_set_ne h1]
+        exact hpres.2 cid hcid_lt
   refine ⟨htmk, hk6', htmp, ?_, hpres', ?_⟩
   · have hhdr : h.set_fuel h.fuel = h := by cases h; rfl
     have h1 := hPost.of_workScr (F := F_cur) (h := h) (vs := vs0)

@@ -33,18 +33,19 @@ open LeanQbe.T.Examples.Kissat.Src.Definition
 private def BtKeep (scr0 : List (BitVec 32)) (mv : Nat) (scr : List (BitVec 32)) : Prop :=
   scr.length = scr0.length ∧
   ∀ idx < scr0.length,
-    (idx < 4195 ∨ (4199 ≤ idx ∧ idx < 4224) ∨
+    (idx < 4195 ∨ (4199 ≤ idx ∧ idx < 4202) ∨ (4203 ≤ idx ∧ idx < 4224) ∨
       (4224 + 2 * mv ≤ idx ∧ idx < 4224 + 9 * mv) ∨ 4224 + 11 * mv ≤ idx) →
     scr[idx]? = scr0[idx]?
 
 private theorem btKeep_eq_hdr {scr0 scra scr' : List (BitVec 32)} {mv idx : Nat}
     {val : BitVec 32} (heq : scr' = scra.set idx val)
-    (hidx : (4195 ≤ idx ∧ idx < 4199) ∨
+    (hidx : (4195 ≤ idx ∧ idx < 4199) ∨ idx = 16808 / 4 ∨
       idx = 16788 / 4 ∨ idx = 16780 / 4 ∨ idx = 16784 / 4 ∨ idx = 16792 / 4)
     (hk : BtKeep scr0 mv scra) :
     BtKeep scr0 mv scr' :=
   heq ▸ ⟨by simp [hk.1], fun i hi hor => by
-    rw [List.getElem?_set_ne (by rcases hidx with ⟨h1, h2⟩ | rfl | rfl | rfl | rfl <;> omega)]
+    rw [List.getElem?_set_ne
+      (by rcases hidx with ⟨h1, h2⟩ | rfl | rfl | rfl | rfl | rfl <;> omega)]
     exact hk.2 i hi hor⟩
 
 private theorem btKeep_eq_arr {scr0 scra scr' : List (BitVec 32)} {mv : BitVec 32} {k : Nat}
@@ -95,7 +96,7 @@ public theorem kissat_def_kitten_backtrack_wp (Γ : Env) :
   rintro ⟨hp, target_lvl, ⟨⟩⟩ m Q X ⟨h, scr, R, hok, hm, hQ⟩
   have hmv_lo : 256 ≤ (scr[fkhMaxV]?.getD 0#32).toNat := fidK6BufOk_mv_lo hok
   have hmv_hi : (scr[fkhMaxV]?.getD 0#32).toNat ≤ 8192 := fidK6BufOk_mv_hi hok
-  have hfit : 4224 + 45 * (scr[fkhMaxV]?.getD 0#32).toNat + (scr[fkhAcap]?.getD 0#32).toNat ≤
+  have hfit : 4224 + 47 * (scr[fkhMaxV]?.getD 0#32).toNat + (scr[fkhAcap]?.getD 0#32).toNat ≤
       scr.length := fidK6BufOk_fit hok
   have h4214 : 4214 < scr.length := by unfold fkhMaxV at *; omega
   have h4192 : 4192 < scr.length := by omega
@@ -145,15 +146,17 @@ public theorem kissat_def_kitten_backtrack_wp (Γ : Env) :
                               · ftactic =>
                                   refine ⟨_, ?_, by framecalc⟩
                                   refine btKeep_eq_hdr (by assumption)
-                                    (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) ?_
+                                    (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))) ?_
                                   refine btKeep_eq_hdr (by assumption)
-                                    (Or.inr (Or.inr (Or.inl rfl))) ?_
-                                  exact btKeep_eq_hdr (by assumption) (Or.inr (Or.inl rfl)) hke
+                                    (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) ?_
+                                  exact btKeep_eq_hdr (by assumption)
+                                    (Or.inr (Or.inr (Or.inl rfl))) hke
                               · ftactic =>
                                   refine ⟨_, ?_, by framecalc⟩
                                   refine btKeep_eq_hdr (by assumption)
-                                    (Or.inr (Or.inr (Or.inl rfl))) ?_
-                                  exact btKeep_eq_hdr (by assumption) (Or.inr (Or.inl rfl)) hke))
+                                    (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) ?_
+                                  exact btKeep_eq_hdr (by assumption)
+                                    (Or.inr (Or.inr (Or.inl rfl))) hke))
                   (fun Je Lt rem ⟨te, ⟨⟩⟩ ml hJe hLt ⟨scrl, hte_le, hrem, hkl, hml⟩ => by
                     subst hrem
                     have hll : scrl.length = scr.length := hkl.1
@@ -218,23 +221,60 @@ public theorem kissat_def_kitten_backtrack_wp (Γ : Env) :
                             rw [hll, hv0_n]; omega
                           have hv1_lt : (4224#32 + 9#32 * mv + (lit ^^^ 1#32)).toNat <
                               scrl.length := by rw [hll, hv1_n]; omega
+                          have h4202_lt : 16808 / 4 < scrl.length := by rw [hll]; omega
+                          have hqsv_n : (4224#32 + 4#32 * mv + v).toNat =
+                              4224 + 4 * mv.toNat + v.toNat :=
+                            fa1_k6_off_add mv v (k := 4) hmv_hi (by decide) (by omega)
+                          have hqsv_lt : (4224#32 + 4#32 * mv + v).toNat < scrl.length := by
+                            rw [hll, hqsv_n]; omega
+                          have hqs_ok : ∀ qs : BitVec 32, qs.toNat < nv.toNat →
+                              (4224#32 + 4#32 * mv + qs).toNat < scrl.length := fun qs hqs => by
+                            rw [hll, fa1_k6_off_add mv qs (k := 4) hmv_hi (by decide) (by omega)]
+                            omega
+                          let invBt : Mem 64 → Prop := fun m' =>
+                            ∃ scr' : List (BitVec 32), BtKeep scr mv.toNat scr' ∧
+                              (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m'
                           sym =>
-                            fsteps
+                            fsteps_nogrp
                             ftactic =>
-                              refine hLt (te - 1#32).toNat (te - 1#32, ()) _ (by omega)
-                                ⟨_, by omega, rfl, ?_, by framecalc⟩
-                              refine btKeep_eq_hdr (by assumption)
-                                (Or.inr (Or.inr (Or.inr (Or.inr rfl)))) ?_
-                              refine btKeep_eq_rsn (by assumption) hmv_hi
-                                (Nat.lt_of_lt_of_le hv_lt hnv_le) ?_
-                              refine btKeep_eq_v (by assumption) hmv_hi
-                                (Nat.lt_of_lt_of_le hv_lt hnv_le) ?_
-                              refine btKeep_eq_arr (k := 9) (by assumption) hmv_hi
-                                (Or.inr (Or.inr rfl)) (fun _ => hln_lt)
-                                (fun h => absurd rfl h) ?_
-                              refine btKeep_eq_arr (k := 9) (by assumption) hmv_hi
-                                (Or.inr (Or.inr rfl)) (fun _ => hlit_lt)
-                                (fun h => absurd rfl h) hkl
+                              have hk5 : BtKeep scr mv.toNat _ :=
+                                btKeep_eq_hdr (by assumption)
+                                  (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl)))))
+                                  (btKeep_eq_rsn (by assumption) hmv_hi
+                                    (Nat.lt_of_lt_of_le hv_lt hnv_le)
+                                    (btKeep_eq_v (by assumption) hmv_hi
+                                      (Nat.lt_of_lt_of_le hv_lt hnv_le)
+                                      (btKeep_eq_arr (k := 9) (by assumption) hmv_hi
+                                        (Or.inr (Or.inr rfl)) (fun _ => hln_lt)
+                                        (fun h => absurd rfl h)
+                                        (btKeep_eq_arr (k := 9) (by assumption) hmv_hi
+                                          (Or.inr (Or.inr rfl)) (fun _ => hlit_lt)
+                                          (fun h => absurd rfl h) hkl))))
+                              refine wp_join0 invBt
+                                (fun _ m' ⟨scr', hk', hm'⟩ => by
+                                  sym =>
+                                    fsteps
+                                    ftactic =>
+                                      exact hLt (te - 1#32).toNat (te - 1#32, ()) m' (by omega)
+                                        ⟨scr', by omega, rfl, hk', hm'⟩)
+                                (fun _ _ => by
+                                  sym =>
+                                    fsteps_nogrp
+                                    ftactic =>
+                                      refine wp_join0 invBt
+                                        (fun _ m' ⟨scr', hk', hm'⟩ => by
+                                          have h4202' : 4202 < scr'.length := by rw [hk'.1]; omega
+                                          sym =>
+                                            fsteps
+                                            ftactic =>
+                                              exact ⟨_, btKeep_eq_hdr (by assumption)
+                                                (Or.inr (Or.inl rfl)) hk', by framecalc⟩)
+                                        (fun _ _ => by
+                                          sym =>
+                                            fsteps_nogrp
+                                            · ftactic => exact ⟨_, hk5, by framecalc⟩
+                                            · ftactic => exact ⟨_, hk5, by framecalc⟩
+                                            · ftactic => exact ⟨_, hk5, by framecalc⟩))
                       · ftactic => exact ⟨scrl, hkl, hml⟩)
                   (fun _ Lt _ hLt => by
                     sym =>

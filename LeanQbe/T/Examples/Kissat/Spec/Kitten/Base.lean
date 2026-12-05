@@ -320,8 +320,9 @@ inductive KittenWChain (wnext : List (BitVec 32)) : BitVec 32 → List Nat → P
   (ks.trl.take ks.trl_end.toNat).map BitVec.toNat
 
 @[expose] def KittenWatchesOk (ks : KittenState) : Prop :=
-  ∃ chains : List (List Nat),
+  ∃ (chains : List (List Nat)) (wslot : Nat → Nat),
     chains.length = 2 * ks.nv.toNat ∧ chains.flatten.Nodup ∧
+    (∀ cid < ks.nc.toNat, wslot (2 * cid) + wslot (2 * cid + 1) = 1) ∧
     (∀ l < 2 * ks.nv.toNat,
       KittenWChain ks.wnext (ks.whead[l]?.getD 0xFFFFFFFF#32) (chains[l]?.getD []) ∧
       ks.wtail[l]?.getD 0xFFFFFFFF#32 =
@@ -330,13 +331,35 @@ inductive KittenWChain (wnext : List (BitVec 32)) : BitVec 32 → List Nat → P
         | some w => BitVec.ofNat 32 w) ∧
     (∀ l < 2 * ks.nv.toNat, ∀ w ∈ chains[l]?.getD [],
       w < 2 * ks.nc.toNat ∧ 2 ≤ kittenClauseSize ks (w / 2) ∧
-      (ks.arena[kittenClauseOff ks (w / 2) + (w % 2)]?.getD 0#32).toNat = l ∧
+      (ks.arena[kittenClauseOff ks (w / 2) + wslot w]?.getD 0#32).toNat = l ∧
       let wb := ks.wblit[w]?.getD 0#32
       let bv := (wb &&& 0x7FFFFFFF#32).toNat
       bv < 2 * ks.nv.toNat ∧ bv ∈ kittenClauseLits ks (w / 2) ∧
       ((wb &&& 0x80000000#32) ≠ 0#32 ↔ kittenClauseSize ks (w / 2) = 2) ∧
       (kittenClauseSize ks (w / 2) = 2 →
-        bv = (ks.arena[kittenClauseOff ks (w / 2) + (w % 2 ^^^ 1)]?.getD 0#32).toNat))
+        bv = (ks.arena[kittenClauseOff ks (w / 2) + (wslot w ^^^ 1)]?.getD 0#32).toNat))
+
+theorem KittenWatchesOk.ofPositional {ks : KittenState}
+    (h : ∃ chains : List (List Nat),
+      chains.length = 2 * ks.nv.toNat ∧ chains.flatten.Nodup ∧
+      (∀ l < 2 * ks.nv.toNat,
+        KittenWChain ks.wnext (ks.whead[l]?.getD 0xFFFFFFFF#32) (chains[l]?.getD []) ∧
+        ks.wtail[l]?.getD 0xFFFFFFFF#32 =
+          match (chains[l]?.getD []).getLast? with
+          | none => 0xFFFFFFFF#32
+          | some w => BitVec.ofNat 32 w) ∧
+      (∀ l < 2 * ks.nv.toNat, ∀ w ∈ chains[l]?.getD [],
+        w < 2 * ks.nc.toNat ∧ 2 ≤ kittenClauseSize ks (w / 2) ∧
+        (ks.arena[kittenClauseOff ks (w / 2) + (w % 2)]?.getD 0#32).toNat = l ∧
+        let wb := ks.wblit[w]?.getD 0#32
+        let bv := (wb &&& 0x7FFFFFFF#32).toNat
+        bv < 2 * ks.nv.toNat ∧ bv ∈ kittenClauseLits ks (w / 2) ∧
+        ((wb &&& 0x80000000#32) ≠ 0#32 ↔ kittenClauseSize ks (w / 2) = 2) ∧
+        (kittenClauseSize ks (w / 2) = 2 →
+          bv = (ks.arena[kittenClauseOff ks (w / 2) + (w % 2 ^^^ 1)]?.getD 0#32).toNat))) :
+    KittenWatchesOk ks :=
+  let ⟨chains, h1, h2, h3, h4⟩ := h
+  ⟨chains, fun w => w % 2, h1, h2, fun cid _ => by dsimp only; omega, h3, h4⟩
 
 structure KittenClausesOk (E : KittenSub) (P : (Nat → Bool) → Prop) (ks : KittenState) : Prop where
   acap_eq : ks.acap = BitVec.ofNat 32 E.acap
@@ -358,6 +381,7 @@ structure KittenClausesOk (E : KittenSub) (P : (Nat → Bool) → Prop) (ks : Ki
     ((ks.clSz[cid]?.getD 0#32 &&& 0x4000#32) ≠ 0#32 →
       let nant := (ks.clSz[cid]?.getD 0#32 >>> 16).toNat
       nant ≤ kittenClauseOff ks cid ∧
+      (∀ c1 < cid, kittenClauseOff ks c1 + kittenClauseSize ks c1 ≤ kittenClauseOff ks cid - nant) ∧
       ∀ j < nant, (ks.arena[kittenClauseOff ks cid - nant + j]?.getD 0#32).toNat < cid)
   cl_mono : ∀ c1 c2, c1 < c2 → c2 < ks.nc.toNat →
     kittenClauseOff ks c1 + kittenClauseSize ks c1 ≤ kittenClauseOff ks c2

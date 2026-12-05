@@ -144,7 +144,7 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
       (findAndGateM7CallSpecWith Entry (m7bGatesCallFrame F)))
     (h_ite : Γ.Has "kissat_find_if_then_else_gate_fallback"
       (findIteGateM7CallSpecWith Entry (m7bGatesCallFrame F)))
-    (h_xor : Γ.Has "kissat_find_xor_gate"
+    (_h_xor : Γ.Has "kissat_find_xor_gate"
       (findXorGateM7CallSpecWith Entry (m7bGatesCallFrame F)))
     (h_k6 : Γ.Has "kissat_find_definition_fallback"
       (findDefinitionFallbackSpecWith Entry Post (defFromGatesFrame F))) :
@@ -168,7 +168,7 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
     let vs := { vs0 with scratch_buf := scr }
     k.toNat ≤ 34 ∧ scr.length = h.scratch_cap.toNat ∧
     Post F_cur (h, vs0) (h, vs) ∧
-    (∀ i < 1024, scr[i]? = vs0.scratch_buf[i]?) ∧
+    (∀ i, (i < 1024 ∨ i = 1059) → scr[i]? = vs0.scratch_buf[i]?) ∧
     (Eq (h.At hp) ⋆ ArrSet h defGatesArrs vs ⋆ F hp h vs ⋆ R) m
   unfold Func.wp kissat_find_gates_fallback_body
   sym =>
@@ -218,7 +218,8 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
                   refine ⟨by bv_omega, hscr',
                      hPost.of_scr hlen0 hscr',
                      fun i hi => by
-                       rw [List.getElem?_set_ne (by omega)]; exact hpres_k i hi, ?_⟩
+                       rw [List.getElem?_set_ne (by rcases hi with hi | rfl <;> omega)]
+                       exact hpres_k i hi, ?_⟩
                   apply fg_frame_step hF1
                   rw [← fg_def_arrs_insert_scr h vs0 scr']
                   simp only [arrAtom_eq_array, ArrayFieldTag.ptr, ArrayFieldTag.elemTy, ArrVals.get,
@@ -234,18 +235,21 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
                   framecalc
           · ftactic =>
               exact hQ h { vs0 with scratch_buf := scr } m hpost_k htmk0
-                (fun i hi => hpres_k i (by omega))
-                (fun j hj => hpres_k (m7NegOff + j) (by omega)) hm_k
+                (fun i hi => hpres_k i (Or.inl (by omega)))
+                (fun j hj => hpres_k (m7NegOff + j) (Or.inl (by omega)))
+                (fun _ => hpres_k 1059 (Or.inr rfl)) hm_k
           · ftactic =>
               exact hQ h { vs0 with scratch_buf := scr } m hpost_k htmk0
-                (fun i hi => hpres_k i (by omega))
-                (fun j hj => hpres_k (m7NegOff + j) (by omega)) hm_k
+                (fun i hi => hpres_k i (Or.inl (by omega)))
+                (fun j hj => hpres_k (m7NegOff + j) (Or.inl (by omega)))
+                (fun _ => hpres_k 1059 (Or.inr rfl)) hm_k
           · ftactic =>
               let vs1 : ArrVals := { vs0 with scratch_buf := scr }
               have hlen1 : DefArrLensOk h defGatesArrs vs1 := fun a ha => by
                 cases a <;> first | exact hlen0 _ ha | exact hscr_len
               obtain ⟨hpos1, hneg1⟩ :=
-                fg_pres_entries hE (vs0 := vs0) (vs := vs1) hnp hnn rfl hpres_k hpos0 hneg0
+                fg_pres_entries hE (vs0 := vs0) (vs := vs1) hnp hnn rfl
+                  (fun i hi => hpres_k i (Or.inl hi)) hpos0 hneg0
               rw [defGatesArrs_carve_gateCall] at hm_k
               refine wp_call_of_spec _ _ (h_eq (hp, np, nn, ()) _ _ X ?_)
               refine ⟨h, vs1, R, hb0, defArrLensOk_sub defGateCallArrs_sub_gates hlen1,
@@ -259,13 +263,17 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
                 let vs_e : ArrVals := { vs1 with lit_mark := lm1, scratch_buf := scr1 }
                 have hpost_e := hPost.to_unit.trans hpost_k
                   (hPost.of_litMarkScr hlm1_len hlm1_clr (hscr1.1.trans hscr_len))
-                have hpres_e : ∀ i < 1024, scr1[i]? = vs0.scratch_buf[i]? := fun i hi =>
-                  (hscr1.2 i (by dsimp only [vs1]; omega) (Or.inl hi)).trans (hpres_k i hi)
+                have hpres_e : ∀ i, (i < 1024 ∨ i = 1059) → scr1[i]? = vs0.scratch_buf[i]? :=
+                  fun i hi =>
+                    (hscr1.2 i (by dsimp only [vs1]; omega)
+                      (by rcases hi with hi | rfl; exact Or.inl hi; exact Or.inr (by decide))).trans
+                      (hpres_k i hi)
                 have hlen_e : DefArrLensOk h defGatesArrs vs_e := fun a ha => by
                   cases a <;> first | exact hlen1 _ ha | exact hlm1_len |
                     exact hscr1.1.trans hscr_len
                 obtain ⟨hpos_e, hneg_e⟩ :=
-                  fg_pres_entries hE (vs0 := vs0) (vs := vs_e) hnp hnn rfl hpres_e hpos0 hneg0
+                  fg_pres_entries hE (vs0 := vs0) (vs := vs_e) hnp hnn rfl
+                    (fun i hi => hpres_e i (Or.inl hi)) hpos0 hneg0
                 have hm_e := fg_gatesCall_repack (fun a ha => by
                   have hna : a ∉ defGateCallArrs := by
                     simp only [List.mem_filter, decide_eq_true_eq] at ha; exact ha.2
@@ -275,23 +283,26 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
                   fsteps_nogrp
                   · ftactic =>
                       exact hQ h vs_e m1 hpost_e htmk0
-                        (fun i hi => hpres_e i (by omega))
-                        (fun j hj => hpres_e (m7NegOff + j) (by omega)) hm_e
+                        (fun i hi => hpres_e i (Or.inl (by omega)))
+                        (fun j hj => hpres_e (m7NegOff + j) (Or.inl (by omega)))
+                        (fun _ => hpres_e 1059 (Or.inr rfl)) hm_e
                   · ftactic =>
                       have hl_eq := fg_v_shl1_toNat hcv_lt hv_lt
                       have h0_and : ((v <<< 1) &&& 1#32) = 0#32 := fg_and_1_eq.1
                       have h1_and : (((v <<< 1) ||| 1#32) &&& 1#32) = 1#32 := fg_and_1_eq.2
                       rw [defGatesArrs_carve_gateCall] at hm_e
-                      refine wp_call_of_spec _ _ (h_and (hp, v <<< 1, np, nn, ()) _ _ X ?_)
+                      refine wp_call_of_spec _ _
+                        (h_and (hp, (v <<< 1) ||| 1#32, nn, np, ()) _ _ X ?_)
                       refine ⟨h, F_cur, vs_e, R, hb0,
                         defArrLensOk_sub defGateCallArrs_sub_gates hlen_e, hlm1_clr,
-                        hcap0, by rw [hl_eq.1]; omega, hnp, hnn,
+                        hcap0, by rw [hl_eq.2]; omega, hnn, hnp,
                         fun i hi => by
-                          rw [ite_eq_right (by rw [h0_and]; simp), Nat.zero_add, hl_eq.1]
-                          exact hpos_e i hi,
+                          rw [ite_eq_left (by rw [h1_and]; simp), hl_eq.2]
+                          exact hneg_e i hi,
                         fun j hj => by
-                          rw [ite_eq_right (by rw [h0_and]; simp), hl_eq.1, fg_xor_two_mul]
-                          exact hneg_e j hj, ?_, ?_⟩
+                          rw [ite_eq_left (by rw [h1_and]; simp), Nat.zero_add, hl_eq.2,
+                            fg_xor_two_mul_add1]
+                          exact hpos_e j hj, ?_, ?_⟩
                       · dsimp only [Arg.val, FullHdr.At, vs_e]; rw [m7bGatesCallFrame]; framecalc
                       · intro ok2 lm2 scr2 m2
                         dsimp only
@@ -301,18 +312,22 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
                         have hpost_a1 := hPost.to_unit.trans hpost_e
                           (hPost.of_litMarkScr hlm2_len hlm2_clr
                             (hscr2.1.trans (hscr1.1.trans hscr_len)))
-                        have hpres_a1 : ∀ i < 1024, scr2[i]? = vs0.scratch_buf[i]? :=
+                        have hpres_a1 : ∀ i, (i < 1024 ∨ i = 1059) →
+                            scr2[i]? = vs0.scratch_buf[i]? :=
                           fun i hi =>
                             (hscr2.2 i (by
                               rw [show vs_e.scratch_buf.length = h.scratch_cap.toNat from
                                 hlen_e .scratch_buf (by decide)]
-                              omega) (Or.inl hi)).trans (hpres_e i hi)
+                              omega)
+                              (by rcases hi with hi | rfl
+                                  exact Or.inl hi; exact Or.inr (by decide))).trans
+                              (hpres_e i hi)
                         have hlen_a1 : DefArrLensOk h defGatesArrs vs_a1 := fun a ha => by
                           cases a <;> first | exact hlen_e _ ha | exact hlm2_len |
                             exact hscr2.1.trans (hscr1.1.trans hscr_len)
                         obtain ⟨hpos_a1, hneg_a1⟩ :=
                           fg_pres_entries hE (vs0 := vs0) (vs := vs_a1) hnp hnn rfl
-                            hpres_a1 hpos0 hneg0
+                            (fun i hi => hpres_a1 i (Or.inl hi)) hpos0 hneg0
                         have hm_a1 := fg_gatesCall_repack (fun a ha => by
                           have hna : a ∉ defGateCallArrs := by
                             simp only [List.mem_filter, decide_eq_true_eq] at ha; exact ha.2
@@ -322,22 +337,23 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
                           fsteps_nogrp
                           · ftactic =>
                               exact hQ h vs_a1 m2 hpost_a1 htmk0
-                                (fun i hi => hpres_a1 i (by omega))
-                                (fun j hj => hpres_a1 (m7NegOff + j) (by omega)) hm_a1
+                                (fun i hi => hpres_a1 i (Or.inl (by omega)))
+                                (fun j hj => hpres_a1 (m7NegOff + j) (Or.inl (by omega)))
+                                (fun _ => hpres_a1 1059 (Or.inr rfl)) hm_a1
                           · ftactic =>
                               rw [defGatesArrs_carve_gateCall] at hm_a1
                               refine wp_call_of_spec _ _
-                                (h_and (hp, (v <<< 1) ||| 1#32, nn, np, ()) _ _ X ?_)
+                                (h_and (hp, v <<< 1, np, nn, ()) _ _ X ?_)
                               refine ⟨h, F_cur, vs_a1, R, hb0,
                                 defArrLensOk_sub defGateCallArrs_sub_gates hlen_a1,
-                                hlm2_clr, hcap0, by rw [hl_eq.2]; omega, hnn, hnp,
+                                hlm2_clr, hcap0, by rw [hl_eq.1]; omega, hnp, hnn,
                                 fun i hi => by
-                                  rw [ite_eq_left (by rw [h1_and]; simp), hl_eq.2]
-                                  exact hneg_a1 i hi,
+                                  rw [ite_eq_right (by rw [h0_and]; simp), Nat.zero_add, hl_eq.1]
+                                  exact hpos_a1 i hi,
                                 fun j hj => by
-                                  rw [ite_eq_left (by rw [h1_and]; simp), Nat.zero_add, hl_eq.2,
-                                    fg_xor_two_mul_add1]
-                                  exact hpos_a1 j hj, ?_, ?_⟩
+                                  rw [ite_eq_right (by rw [h0_and]; simp), hl_eq.1,
+                                    fg_xor_two_mul]
+                                  exact hneg_a1 j hj, ?_, ?_⟩
                               · dsimp only [Arg.val, FullHdr.At, vs_a1]; rw [m7bGatesCallFrame]
                                 framecalc
                               · intro ok3 lm3 scr3 m3
@@ -348,12 +364,16 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
                                 have hpost_a2 := hPost.to_unit.trans hpost_a1
                                   (hPost.of_litMarkScr hlm3_len hlm3_clr
                                     (hscr3.1.trans (hscr2.1.trans (hscr1.1.trans hscr_len))))
-                                have hpres_a2 : ∀ i < 1024, scr3[i]? = vs0.scratch_buf[i]? :=
+                                have hpres_a2 : ∀ i, (i < 1024 ∨ i = 1059) →
+                                    scr3[i]? = vs0.scratch_buf[i]? :=
                                   fun i hi =>
                                     (hscr3.2 i (by
                                       rw [show vs_a1.scratch_buf.length = h.scratch_cap.toNat from
                                         hlen_a1 .scratch_buf (by decide)]
-                                      omega) (Or.inl hi)).trans (hpres_a1 i hi)
+                                      omega)
+                                      (by rcases hi with hi | rfl
+                                          exact Or.inl hi; exact Or.inr (by decide))).trans
+                                      (hpres_a1 i hi)
                                 have hlen_a2 : DefArrLensOk h defGatesArrs vs_a2 :=
                                   fun a ha => by
                                     cases a <;> first | exact hlen_a1 _ ha | exact hlm3_len |
@@ -361,7 +381,7 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
                                         (hscr2.1.trans (hscr1.1.trans hscr_len))
                                 obtain ⟨hpos_a2, hneg_a2⟩ :=
                                   fg_pres_entries hE (vs0 := vs0) (vs := vs_a2) hnp hnn rfl
-                                    hpres_a2 hpos0 hneg0
+                                    (fun i hi => hpres_a2 i (Or.inl hi)) hpos0 hneg0
                                 have hm_a2 := fg_gatesCall_repack (fun a ha => by
                                   have hna : a ∉ defGateCallArrs := by
                                     simp only [List.mem_filter, decide_eq_true_eq] at ha
@@ -372,8 +392,9 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
                                   fsteps_nogrp
                                   · ftactic =>
                                       exact hQ h vs_a2 m3 hpost_a2 htmk0
-                                        (fun i hi => hpres_a2 i (by omega))
-                                        (fun j hj => hpres_a2 (m7NegOff + j) (by omega))
+                                        (fun i hi => hpres_a2 i (Or.inl (by omega)))
+                                        (fun j hj => hpres_a2 (m7NegOff + j) (Or.inl (by omega)))
+                                        (fun _ => hpres_a2 1059 (Or.inr rfl))
                                         hm_a2
                                   · ftactic =>
                                       rw [defGatesArrs_carve_gateCall] at hm_a2
@@ -388,19 +409,21 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
                                         framecalc
                                       · intro ok4 scr4 m4
                                         dsimp only
-                                        intro hscr4 hm4
+                                        intro hscr4 h1059_4 hm4
                                         let vs_i : ArrVals := { vs_a2 with scratch_buf := scr4 }
                                         have hpost_i := hPost.to_unit.trans hpost_a2
                                           (hPost.of_scr hlen_a2
                                             (hscr4.1.trans (hlen_a2 .scratch_buf (by decide))))
-                                        have hpres_i : ∀ i < 1024,
+                                        have hpres_i : ∀ i, (i < 1024 ∨ i = 1059) →
                                             scr4[i]? = vs0.scratch_buf[i]? :=
-                                          fun i hi =>
-                                            (hscr4.2 i (by
-                                              rw [show vs_a2.scratch_buf.length =
-                                                  h.scratch_cap.toNat from
-                                                hlen_a2 .scratch_buf (by decide)]
-                                              omega) (Or.inl hi)).trans (hpres_a2 i hi)
+                                          fun i hi => by
+                                            rcases hi with hi | rfl
+                                            · exact (hscr4.2 i (by
+                                                rw [show vs_a2.scratch_buf.length =
+                                                    h.scratch_cap.toNat from
+                                                  hlen_a2 .scratch_buf (by decide)]
+                                                omega) (Or.inl hi)).trans (hpres_a2 i (Or.inl hi))
+                                            · exact (h1059_4 rfl).trans (hpres_a2 1059 (Or.inr rfl))
                                         have hlen_i : DefArrLensOk h defGatesArrs vs_i :=
                                           fun a ha => by
                                             cases a <;> first | exact hlen_a2 _ ha |
@@ -408,7 +431,7 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
                                                 (hlen_a2 .scratch_buf (by decide))
                                         obtain ⟨hpos_i, hneg_i⟩ :=
                                           fg_pres_entries hE (vs0 := vs0) (vs := vs_i) hnp hnn rfl
-                                            hpres_i hpos0 hneg0
+                                            (fun i hi => hpres_i i (Or.inl hi)) hpos0 hneg0
                                         have hm_i := fg_gatesCall_repack (fun a ha => by
                                           have hna : a ∉ defGateCallArrs := by
                                             simp only [List.mem_filter,
@@ -421,96 +444,44 @@ public theorem kissat_find_gates_fallback_wp_framed (Γ : Env)
                                           fsteps_nogrp
                                           · ftactic =>
                                               exact hQ h vs_i m4 hpost_i htmk0
-                                                (fun i hi => hpres_i i (by omega))
+                                                (fun i hi => hpres_i i (Or.inl (by omega)))
                                                 (fun j hj => hpres_i (m7NegOff + j)
-                                                  (by omega))
+                                                  (Or.inl (by omega)))
+                                                (fun _ => hpres_i 1059 (Or.inr rfl))
                                                 hm_i
                                           · ftactic =>
-                                              rw [defGatesArrs_carve_gateCall] at hm_i
                                               refine wp_call_of_spec _ _
-                                                (h_xor (hp, v, np, nn, ()) _ _ X ?_)
+                                                (h_k6 (hp, v, np, nn, ()) _ _ X ?_)
                                               refine ⟨h, F_cur, vs_i, R, hb0,
-                                                defArrLensOk_sub defGateCallArrs_sub_gates
+                                                defArrLensOk_sub defUnitArrs_sub_gates
                                                   hlen_i,
-                                                hlm3_clr, hcap0, hv_lt, hnp, hnn,
+                                                hv0, htmk0, hcap0, hv_lt, hnp, hnn,
                                                 hpos_i, hneg_i, ?_, ?_⟩
                                               · dsimp only [Arg.val, FullHdr.At, vs_i]
-                                                rw [m7bGatesCallFrame]; framecalc
-                                              · intro ok5 lm5 scr5 m5
-                                                dsimp only
-                                                intro hlm5_len hlm5_clr hscr5 hm5
-                                                let vs_x : ArrVals :=
-                                                  { vs_i with lit_mark := lm5,
-                                                              scratch_buf := scr5 }
-                                                have hpost_x := hPost.to_unit.trans hpost_i
-                                                  (hPost.of_litMarkScr hlm5_len hlm5_clr
-                                                    (hscr5.1.trans
-                                                      (hlen_i .scratch_buf (by decide))))
-                                                have hpres_x : ∀ i < 1024,
-                                                    scr5[i]? = vs0.scratch_buf[i]? :=
-                                                  fun i hi =>
-                                                    (hscr5.2 i (by
-                                                      rw [show vs_i.scratch_buf.length =
-                                                          h.scratch_cap.toNat from
-                                                        hlen_i .scratch_buf (by decide)]
-                                                      omega) (Or.inl hi)).trans (hpres_i i hi)
-                                                have hlen_x : DefArrLensOk h defGatesArrs vs_x :=
-                                                  fun a ha => by
-                                                    cases a <;> first
-                                                      | exact hlen_i _ ha
-                                                      | exact hlm5_len
-                                                      | exact hscr5.1.trans
-                                                          (hlen_i .scratch_buf (by decide))
-                                                obtain ⟨hpos_x, hneg_x⟩ :=
-                                                  fg_pres_entries hE (vs0 := vs0) (vs := vs_x)
-                                                    hnp hnn rfl hpres_x hpos0 hneg0
-                                                have hm_x := fg_gatesCall_repack (fun a ha => by
-                                                  have hna : a ∉ defGateCallArrs := by
-                                                    simp only [List.mem_filter,
-                                                      decide_eq_true_eq] at ha
-                                                    exact ha.2
-                                                  cases a <;>
-                                                    first | exact absurd (by decide) hna | rfl)
-                                                    hm5
-                                                dsimp only [Arg.val, FullHdr.At] at hm_x
-                                                sym =>
-                                                  fsteps_nogrp
-                                                  · ftactic =>
-                                                      exact hQ h vs_x m5 hpost_x htmk0
-                                                        (fun i hi => hpres_x i (by omega))
-                                                        (fun j hj => hpres_x (m7NegOff + j)
-                                                          (by omega))
-                                                        hm_x
-                                                  · ftactic =>
-                                                      refine wp_call_of_spec _ _
-                                                        (h_k6 (hp, v, np, nn, ()) _ _ X ?_)
-                                                      refine ⟨h, F_cur, vs_x, R, hb0,
-                                                        defArrLensOk_sub defUnitArrs_sub_gates
-                                                          hlen_x,
-                                                        hv0, htmk0, hcap0, hv_lt, hnp, hnn,
-                                                        hpos_x, hneg_x, ?_, ?_⟩
-                                                      · dsimp only [Arg.val, FullHdr.At, vs_x]
-                                                        rw [fg_def_arrs_carve_lm] at hm_x
-                                                        rw [defFromGatesFrame]; framecalc
-                                                      · intro h' vs' m' hpost' htmk' hsp hsn
-                                                          hm'
-                                                        dsimp only [Arg.val, FullHdr.At] at hm' ⊢
-                                                        rw [defFromGatesFrame] at hm'
-                                                        have hm'' : (Eq (h'.toBytes.At hp) ⋆
-                                                            ArrSet h' defGatesArrs vs' ⋆
-                                                            F hp h' vs' ⋆ R) m' := by
-                                                          rw [fg_def_arrs_carve_lm]; framecalc
-                                                        exact hQ h' vs' m'
-                                                          (hPost.to_unit.trans hpost_x hpost')
-                                                          htmk'
-                                                          (fun i hi =>
-                                                            (hsp i hi).trans
-                                                              (hpres_x i (by omega)))
-                                                          (fun j hj =>
-                                                            (hsn j hj).trans
-                                                              (hpres_x (m7NegOff + j)
-                                                                (by omega)))
-                                                          hm''
+                                                rw [fg_def_arrs_carve_lm] at hm_i
+                                                rw [defFromGatesFrame]; framecalc
+                                              · intro h' vs' m' hpost' htmk' hsp hsn h1059_k
+                                                  hm'
+                                                dsimp only [Arg.val, FullHdr.At] at hm' ⊢
+                                                rw [defFromGatesFrame] at hm'
+                                                have hm'' : (Eq (h'.toBytes.At hp) ⋆
+                                                    ArrSet h' defGatesArrs vs' ⋆
+                                                    F hp h' vs' ⋆ R) m' := by
+                                                  rw [fg_def_arrs_carve_lm]; framecalc
+                                                exact hQ h' vs' m'
+                                                  (hPost.to_unit.trans hpost_i hpost')
+                                                  htmk'
+                                                  (fun i hi =>
+                                                    (hsp i hi).trans
+                                                      (hpres_i i (Or.inl (by omega))))
+                                                  (fun j hj =>
+                                                    (hsn j hj).trans
+                                                      (hpres_i (m7NegOff + j)
+                                                        (Or.inl (by omega))))
+                                                  (fun _ =>
+                                                    (h1059_k (by omega)).trans
+                                                      (hpres_i 1059 (Or.inr rfl)))
+                                                  hm''
 
 /-- Unframed small-footprint WP soundness proof for `kissat_find_gates_fallback`. -/
 public theorem kissat_find_gates_fallback_wp (Γ : Env)
@@ -520,7 +491,7 @@ public theorem kissat_find_gates_fallback_wp (Γ : Env)
       (findAndGateM7SpecWith defGatesEmpFrame))
     (h_ite : Γ.Has "kissat_find_if_then_else_gate_fallback"
       (findIteGateM7SpecWith defGatesEmpFrame))
-    (h_xor : Γ.Has "kissat_find_xor_gate"
+    (_h_xor : Γ.Has "kissat_find_xor_gate"
       (findXorGateM7SpecWith defGatesEmpFrame))
     (h_k6 : Γ.Has "kissat_find_definition_fallback" findDefinitionFallbackSpec) :
     ∀ a m Q X, findGatesFallbackSpec a m Q X →
@@ -533,7 +504,7 @@ public theorem kissat_find_gates_fallback_wp (Γ : Env)
       (fun a' m' Q' X' hs' => h_eq a' m' Q' X' (findEquivGateM7SpecWith_le_emp a' m' Q' X' hs'))
       (adapt_and_m7_canon defEntryOk_ops h_and)
       (adapt_ite_m7_canon defEntryOk_ops h_ite)
-      (adapt_xor_m7_canon defEntryOk_ops h_xor)
+      (adapt_xor_m7_canon defEntryOk_ops _h_xor)
       (fun a' m' Q' X' hs' => h_k6 a' m' Q' X' (findDefFromGates_le_spec a' m' Q' X' hs'))
       a m Q X (findGatesFallbackSpec_le_framed a m Q X hs)
 

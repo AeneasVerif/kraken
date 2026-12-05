@@ -86,7 +86,7 @@ public theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
   dsimp only [Func.wp, kissat_def_kitten_analyze_body]
   have hmv_lo : 256 ≤ (scr0[fkhMaxV]?.getD 0#32).toNat := fidK6BufOk_mv_lo hok
   have hmv_hi' : (scr0[fkhMaxV]?.getD 0#32).toNat ≤ 8192 := fidK6BufOk_mv_hi hok
-  have hfit : 4224 + 45 * (scr0[fkhMaxV]?.getD 0#32).toNat + (scr0[fkhAcap]?.getD 0#32).toNat ≤
+  have hfit : 4224 + 47 * (scr0[fkhMaxV]?.getD 0#32).toNat + (scr0[fkhAcap]?.getD 0#32).toNat ≤
       scr0.length := fidK6BufOk_fit hok
   have hmin : fidK6MinLen ≤ scr0.length := fidK6BufOk_min_len hok
   have h4214 : 4214 < scr0.length := by unfold fidK6MinLen at hmin; omega
@@ -97,7 +97,7 @@ public theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
     rw [List.getElem?_eq_getElem h4214, Option.getD_some]
   have hmv_lo' : 256 ≤ mv.toNat := by unfold fkhMaxV at hmv_lo; rwa [hmv_eq] at hmv_lo
   have hmv_hi : mv.toNat ≤ 8192 := by unfold fkhMaxV at hmv_hi'; rwa [hmv_eq] at hmv_hi'
-  have hlen_scr : 4224 + 45 * mv.toNat ≤ scr0.length := by
+  have hlen_scr : 4224 + 47 * mv.toNat ≤ scr0.length := by
     unfold fkhMaxV at hfit; rw [hmv_eq] at hfit; omega
   have h4209_lt : 4209 < scr0.length := by omega
   have h4208_lt : 4208 < (scr0.set 4209 1#32).length := by simp only [List.length_set]; omega

@@ -40,7 +40,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
 private def coreIncMarkExpr (pScr : BitVec 64)
     (mv nv off_i sz_i : BitVec 32) (Jm : Cont []) : Expr Val Cont [] :=
   let o_flags : BitVec 32 := 4224 + 6 * mv
-  let o_arena : BitVec 32 := 4224 + 45 * mv
+  let o_arena : BitVec 32 := 4224 + 47 * mv
   Expr.group (sig := [[i32]]) (fun Js_5 =>
     Blocks.cons (fun p_76 =>
       Expr.let_ { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool (by decide),
@@ -77,7 +77,7 @@ private theorem core_inc_mark_wp {Γ : Env} {Q : Post []} {X : XPost}
     (hmv_n : (scr0[fkhMaxV]?.getD 0#32).toNat = mv.toNat)
     (hmv_lo : 256 ≤ mv.toNat) (hmv_hi : mv.toNat ≤ 8192)
     (hnv_le : nv.toNat ≤ mv.toNat)
-    (hfit : 4224 + 45 * mv.toNat + acap.toNat ≤ scr0.length)
+    (hfit : 4224 + 47 * mv.toNat + acap.toNat ≤ scr0.length)
     (hlt_cap : scr0.length < 2 ^ 30)
     (hszi_le : sz_i.toNat ≤ 65535) (hbnd : off_i.toNat + sz_i.toNat ≤ acap.toNat)
     (hikb : FidCoreInv scr0 mv.toNat nc.toNat scrb)
@@ -106,8 +106,8 @@ private theorem core_inc_mark_wp {Γ : Env} {Q : Post []} {X : XPost}
       · ftactic =>
         have hk_lt : k.toNat < sz_i.toNat := hc
         have hk1 : (k + 1#32).toNat = k.toNat + 1 := fa2_bv32_add1_toNat (by omega)
-        have har_off : (4224#32 + 45#32 * mv + off_i + k).toNat =
-            4224 + 45 * mv.toNat + off_i.toNat + k.toNat := by
+        have har_off : (4224#32 + 47#32 * mv + off_i + k).toNat =
+            4224 + 47 * mv.toNat + off_i.toNat + k.toNat := by
           simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.reduceToNat]; omega
         refine wp_join0 (fun ms => ∃ scrs, CoreMem scrs ms) ?_ ?_
         · rintro _ ms ⟨scrs, hiks, hms⟩
@@ -121,10 +121,10 @@ private theorem core_inc_mark_wp {Γ : Env} {Q : Post []} {X : XPost}
           sym =>
             fsteps_nogrp
             · ftactic =>
-              let lv := scrk[(4224#32 + 45#32 * mv + off_i + k).toNat]'(by omega) >>> 1#32
+              let lv := scrk[(4224#32 + 47#32 * mv + off_i + k).toNat]'(by omega) >>> 1#32
               have hlv_lt : lv.toNat < nv.toNat := by
-                have h1 : (4224 + 45 % 2 ^ 32 * mv.toNat + off_i.toNat + k.toNat) % 2 ^ 32 =
-                    (4224#32 + 45#32 * mv + off_i + k).toNat := by omega
+                have h1 : (4224 + 47 % 2 ^ 32 * mv.toNat + off_i.toNat + k.toNat) % 2 ^ 32 =
+                    (4224#32 + 47#32 * mv + off_i + k).toNat := by omega
                 grind
               have hidx_f := bv32_off_toNat 6 (mv := mv) (x := lv) (by omega)
               have hstep_f := core_step_flags hmv_n hikk (by omega) hidx_f
@@ -161,7 +161,7 @@ public theorem kissat_def_kitten_core_wp (_Γ : Env) :
   have hmv_lo' : 256 ≤ mv.toNat := by simpa only [hmv_eq] using hmv_lo
   have hmv_hi' : mv.toNat ≤ 8192 := by simpa only [hmv_eq] using hmv_hi
   have hnc_le : nc.toNat ≤ 4 * mv.toNat := by simpa only [hnc_eq, hmv_eq] using hnc_le0
-  have hfit' : 4224 + 45 * mv.toNat + acap.toNat ≤ scr0.length := by
+  have hfit' : 4224 + 47 * mv.toNat + acap.toNat ≤ scr0.length := by
     simpa only [hmv_eq, hac_eq] using hfit
   have hret0 : Q () m0 := hQ scr0 m0 rfl (fun _ _ _ => rfl) hok0 hm0
   let CoreMem : List (BitVec 32) → Mem 64 → Prop := fun scr m =>

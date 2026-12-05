@@ -100,17 +100,17 @@ public theorem fa1_arr32_mul4_div4 (idx : BitVec 32) :
   grind
 
 public theorem fa1_k6_off_k (mv : BitVec 32) {k : Nat}
-    (hmv : mv.toNat ≤ 8192) (hk : k ≤ 45) :
+    (hmv : mv.toNat ≤ 8192) (hk : k ≤ 47) :
     (4224#32 + BitVec.ofNat 32 k * mv).toNat = 4224 + k * mv.toNat := by
   have := Nat.mul_le_mul hk hmv; grind
 
 public theorem fa1_k6_off_add (mv : BitVec 32) {k : Nat} (x : BitVec 32)
-    (hmv : mv.toNat ≤ 8192) (hk : k ≤ 45) (hx : x.toNat < 2 ^ 30) :
+    (hmv : mv.toNat ≤ 8192) (hk : k ≤ 47) (hx : x.toNat < 2 ^ 30) :
     (4224#32 + BitVec.ofNat 32 k * mv + x).toNat = 4224 + k * mv.toNat + x.toNat := by
   have := Nat.mul_le_mul hk hmv; grind
 
 public theorem fa1_k6_off_add2 (mv x y : BitVec 32) {k : Nat}
-    (hmv : mv.toNat ≤ 8192) (hk : k ≤ 45) (hxy : x.toNat + y.toNat < 2 ^ 30) :
+    (hmv : mv.toNat ≤ 8192) (hk : k ≤ 47) (hxy : x.toNat + y.toNat < 2 ^ 30) :
     (4224#32 + BitVec.ofNat 32 k * mv + x + y).toNat =
       4224 + k * mv.toNat + x.toNat + y.toNat := by
   have := Nat.mul_le_mul hk hmv; grind

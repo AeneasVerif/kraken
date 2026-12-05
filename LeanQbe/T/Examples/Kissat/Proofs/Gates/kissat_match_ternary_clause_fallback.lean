@@ -140,57 +140,32 @@ public theorem kissat_match_ternary_clause_fallback_wp (Γ : Env) :
                                 rw [Blocks.get_here]; dsimp only
                                 sym =>
                                   fsteps_nogrp
-                                  ftactic => (
-                                    refine wp_join_group (ts := []) (fun _ mb' => mb' = m_s) ?_ ?_
-                                    · rintro _ ⟨⟩ _ rfl
-                                      rw [Blocks.get_here]
-                                      simp only [wp_jump]
-                                      exact hJj () m_s rfl
-                                    · intro _ hJskip
-                                      sym =>
-                                        fsteps_nogrp
-                                        · ftactic => (
-                                            refine wp_join_group (ts := [])
-                                              (fun _ ms' => ms' = m_s) ?_ ?_
-                                            · rintro _ ⟨⟩ _ rfl
-                                              rw [Blocks.get_here]; dsimp only
-                                              sym =>
-                                                fsteps_nogrp
-                                                ftactic => (
-                                                  refine wp_join_group (ts := [])
-                                                    (fun _ mo' => mo' = m_s) ?_ ?_
-                                                  · rintro _ ⟨⟩ _ rfl
-                                                    rw [Blocks.get_here]
-                                                    sym =>
-                                                      fsteps
-                                                      ftactic => (
-                                                        rcases hQw with hF | hQ
-                                                        · exact hF.elim
-                                                        exact hQ (j ||| 0x80000000#32) scr_s m_s
-                                                          hf_s
-                                                          (Or.inr (by
-                                                            rw [u32_and7fff_or8000_toNat j
-                                                              (by omega)]
-                                                            exact hj_lt)) hm_s')
-                                                  · intro _ hJor
-                                                    sym =>
-                                                      fsteps
-                                                      · ftactic => exact rfl
-                                                      · ftactic => exact rfl
-                                                      · ftactic => exact rfl)
-                                            · intro _ hJns
-                                              sym =>
-                                                fsteps
-                                                · ftactic => (
-                                                    rcases hQw with hF | hQ
-                                                    · exact hF.elim
-                                                    exact hQ j scr_s m_s hf_s
-                                                      (Or.inr (by
-                                                        rw [u32_and7fff_self j (by omega)]
-                                                        exact hj_lt)) hm_s')
-                                                · ftactic => exact rfl
-                                                · ftactic => exact rfl)
-                                        · ftactic => exact rfl)
+                                  · ftactic => (
+                                      refine wp_join_group (ts := []) (fun _ mo' => mo' = m_s) ?_ ?_
+                                      · rintro _ ⟨⟩ _ rfl
+                                        rw [Blocks.get_here]
+                                        sym =>
+                                          fsteps
+                                          ftactic => (
+                                            rcases hQw with hF | hQ
+                                            · exact hF.elim
+                                            exact hQ (j ||| 0x80000000#32) scr_s m_s hf_s
+                                              (Or.inr (by
+                                                rw [u32_and7fff_or8000_toNat j (by omega)]
+                                                exact hj_lt)) hm_s')
+                                      · intro _ hJor
+                                        sym =>
+                                          fsteps
+                                          · ftactic => (
+                                              rcases hQw with hF | hQ
+                                              · exact hF.elim
+                                              exact hQ j scr_s m_s hf_s
+                                                (Or.inr (by
+                                                  rw [u32_and7fff_self j (by omega)]
+                                                  exact hj_lt)) hm_s')
+                                          · ftactic => exact rfl
+                                          · ftactic => exact rfl)
+                                  · ftactic => exact rfl
                               · rintro Bk Lk rem_k ⟨sx_k, sy_k, k, ⟨⟩⟩ _ hBk hLk ⟨rfl, hk_le, rfl⟩
                                 sym =>
                                   fsteps_nogrp

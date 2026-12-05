@@ -168,6 +168,7 @@ parameterized by `L : GatesLayout` (`gatesM7Ite` or `gatesM8Ite`) and abstract f
       ∀ (ok : Bool) (scr' : List (BitVec 32)) (m' : Mem 64),
         let vs' := { vs with scratch_buf := scr' }
         ScrFrame vs.scratch_buf scr' L.winLo L.winHi →
+        (L.winHi = 1066 → scr'[1059]? = vs.scratch_buf[1059]?) →
         (Eq (h.At hp) ⋆ ArrSet h defGateCallArrs vs' ⋆ F hp h vs' ⋆ R) m' →
         Q (ok, ()) m'
 

@@ -81,6 +81,20 @@ private theorem k1_pull12 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 
       (A10 ⋆ (A11 ⋆ R))))))))))))) := by
   rw [k1_pull11 (A0 := A1), k1_pull1]
 
+private theorem k1_pull13 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 A13 R : Mem 64 → Prop} :
+    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆
+      (A11 ⋆ (A12 ⋆ (A13 ⋆ R)))))))))))))) =
+    (A13 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆
+      (A10 ⋆ (A11 ⋆ (A12 ⋆ R)))))))))))))) := by
+  rw [k1_pull12 (A0 := A1), k1_pull1]
+
+private theorem k1_pull14 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 A13 A14 R : Mem 64 → Prop} :
+    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆
+      (A11 ⋆ (A12 ⋆ (A13 ⋆ (A14 ⋆ R))))))))))))))) =
+    (A14 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆
+      (A10 ⋆ (A11 ⋆ (A12 ⋆ (A13 ⋆ R))))))))))))))) := by
+  rw [k1_pull13 (A0 := A1), k1_pull1]
+
 private theorem k1_pull6_end {A0 A1 A2 A3 A4 A5 A6 : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ A6)))))) =
       (A6 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ A5)))))) := by
@@ -90,6 +104,11 @@ private theorem k1_pull9_end {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ A9))))))))) =
       (A9 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ A8))))))))) := by
   rw [sep_comm A8 A9]; exact k1_pull8 (R := A8)
+
+private theorem k1_pull10_end {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 : Mem 64 → Prop} :
+    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ A10)))))))))) =
+      (A10 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ A9)))))))))) := by
+  rw [sep_comm A9 A10]; exact k1_pull9 (R := A9)
 
 /-! ## 1. `kitten_add_ticks` View -/
 
@@ -110,6 +129,8 @@ private theorem k1_pull9_end {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 : Mem 64 → Prop} :
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink)) (kittenInterleave ks.wnext ks.wblit) ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks.wtail ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena
 
 public theorem kittenMem_eq_hdr_tail (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState) :
@@ -133,6 +154,7 @@ public theorem kittenMem_eq_hdr_tail (E : KittenSub) (kPtr : BitVec 64) (ks : Ki
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oAssump)) ks.assump ⋆
   array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena
 
 public theorem kittenMem_eq_watch (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState) :
@@ -142,10 +164,12 @@ public theorem kittenMem_eq_watch (E : KittenSub) (kPtr : BitVec 64) (ks : Kitte
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
          (kittenInterleave ks.wnext ks.wblit) ⋆
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
+       array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks.wtail ⋆
        kittenWatchRest E kPtr ks) := by
   unfold kittenMem kittenWatchRest; simp only [sep_assoc]
   congr 1; rw [k1_pull11]
   congr 1; rw [k1_pull11]
+  congr 1; rw [k1_pull12]
   congr 1; rw [k1_pull12]
 
 /-! ## 3. `kitten_assign` View -/
@@ -160,9 +184,7 @@ public theorem kittenMem_eq_watch (E : KittenSub) (kPtr : BitVec 64) (ks : Kitte
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oAssump)) ks.assump ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) ks.whead ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink)) (kittenInterleave ks.wnext ks.wblit) ⋆
-  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
-  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
-  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks.wtail
 
 public theorem kittenMem_eq_assign (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState) :
     kittenMem E kPtr ks =
@@ -172,11 +194,19 @@ public theorem kittenMem_eq_assign (E : KittenSub) (kPtr : BitVec 64) (ks : Kitt
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks.trl ⋆
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
        array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
+       array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
+       array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
+       array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
+       array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
        kittenAssignRest E kPtr ks) := by
   unfold kittenMem kittenAssignRest; simp only [sep_assoc]
   congr 1; congr 1; congr 1; rw [k1_pull3]
   congr 1; rw [k1_pull3]
   congr 1; rw [k1_pull6]
+  congr 1; rw [k1_pull8]
+  congr 1; rw [k1_pull8]
+  congr 1; rw [k1_pull9]
+  congr 1; rw [k1_pull9_end]
 
 /-! ## 4. `kitten_move_to_front` View -/
 
@@ -193,6 +223,8 @@ public theorem kittenMem_eq_assign (E : KittenSub) (kPtr : BitVec 64) (ks : Kitt
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink)) (kittenInterleave ks.wnext ks.wblit) ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks.wtail ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena
 
 public theorem kittenMem_eq_mtf (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState) :
@@ -223,6 +255,8 @@ public theorem kittenMem_eq_mtf (E : KittenSub) (kPtr : BitVec 64) (ks : KittenS
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink)) (kittenInterleave ks.wnext ks.wblit) ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks.wtail ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena
 
 public theorem kittenMem_eq_bt (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState) :
@@ -243,7 +277,6 @@ public theorem kittenMem_eq_bt (E : KittenSub) (kPtr : BitVec 64) (ks : KittenSt
 
 @[expose] public def kittenAnaRest (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState) :
     Mem 64 → Prop :=
-  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks.rsn ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oQPrev)) ks.qprev ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oQNext)) ks.qnext ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oQStamp)) ks.qstampArr ⋆
@@ -251,12 +284,15 @@ public theorem kittenMem_eq_bt (E : KittenSub) (kPtr : BitVec 64) (ks : KittenSt
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oAssump)) ks.assump ⋆
   array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) ks.whead ⋆
-  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink)) (kittenInterleave ks.wnext ks.wblit)
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink)) (kittenInterleave ks.wnext ks.wblit) ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks.wtail ⋆
+  array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units
 
 public theorem kittenMem_eq_ana (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState) :
     kittenMem E kPtr ks =
       (array (t := i32) kPtr (kittenHdrWords ks) ⋆
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ks.lvlArr ⋆
+       array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks.rsn ⋆
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oAna)) ks.ana ⋆
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oKl)) ks.kl ⋆
@@ -265,12 +301,12 @@ public theorem kittenMem_eq_ana (E : KittenSub) (kPtr : BitVec 64) (ks : KittenS
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
        kittenAnaRest E kPtr ks) := by
   unfold kittenMem kittenAnaRest; simp only [sep_assoc]
-  congr 1; congr 1; rw [k1_pull5]
-  congr 1; rw [k1_pull5]
-  congr 1; rw [k1_pull5]
-  congr 1; rw [k1_pull9]
-  congr 1; rw [k1_pull9]
-  congr 1; rw [k1_pull9_end]
+  congr 1; congr 1; congr 1; rw [k1_pull4]
+  congr 1; rw [k1_pull4]
+  congr 1; rw [k1_pull4]
+  congr 1; rw [k1_pull8]
+  congr 1; rw [k1_pull8]
+  congr 1; rw [k1_pull10_end]
 
 /-! ## 7. `kitten_propagate` View -/
 
@@ -296,11 +332,15 @@ public theorem kittenMem_eq_prop (E : KittenSub) (kPtr : BitVec 64) (ks : Kitten
          (kittenInterleave ks.wnext ks.wblit) ⋆
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
+       array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks.wtail ⋆
+       array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
        kittenPropRest E kPtr ks) := by
   unfold kittenMem kittenPropRest; simp only [sep_assoc]
   congr 1; congr 1; congr 1; rw [k1_pull3]
   congr 1; rw [k1_pull3]
+  congr 1; rw [k1_pull6]
+  congr 1; rw [k1_pull6]
   congr 1; rw [k1_pull6]
   congr 1; rw [k1_pull6]
   congr 1; rw [k1_pull6]

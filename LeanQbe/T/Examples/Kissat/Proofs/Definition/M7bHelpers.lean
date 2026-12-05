@@ -397,6 +397,7 @@ public theorem defGatesExt_postOps :
         TmkZeroArr vs'.tarjan_mark h.cur_vars.toNat →
         (∀ i < np.toNat, vs'.scratch_buf[i]? = vs.scratch_buf[i]?) →
         (∀ j < nn.toNat, vs'.scratch_buf[m7NegOff + j]? = vs.scratch_buf[m7NegOff + j]?) →
+        (1059 < h.scratch_cap.toNat → vs'.scratch_buf[1059]? = vs.scratch_buf[1059]?) →
         (Eq (h'.At hp) ⋆ ArrSet h' defUnitArrs vs' ⋆ F hp h' vs' ⋆ R) m' →
         Q () m'
 
@@ -423,6 +424,7 @@ public theorem defGatesExt_postOps :
         TmkZeroArr vs'.tarjan_mark h.cur_vars.toNat →
         (∀ i < np.toNat, vs'.scratch_buf[i]? = vs.scratch_buf[i]?) →
         (∀ j < nn.toNat, vs'.scratch_buf[m7NegOff + j]? = vs.scratch_buf[m7NegOff + j]?) →
+        (1059 < h.scratch_cap.toNat → vs'.scratch_buf[1059]? = vs.scratch_buf[1059]?) →
         (Eq (h'.At hp) ⋆ ArrSet h' defGatesArrs vs' ⋆ F hp h' vs' ⋆ R) m' →
         Q () m'
 
@@ -450,8 +452,8 @@ public theorem findDefinitionFallbackSpec_le_framed :
     ⟨h, F_cur, vs, R, hb, hl, hv, htmk, hcap, hv_lt, hnp, hnn, hpos, hneg, hm, hQ⟩
   refine ⟨h, F_cur, vs, R, hb, hl, hv, htmk, hcap, hv_lt, hnp, hnn, hpos, hneg,
     by simpa only [sep_emp] using hm, ?_⟩
-  intro h' vs' m' hext htmk' hsp hsn hm'
-  exact hQ h' vs' m' hext htmk' hsp hsn (by simpa only [sep_emp] using hm')
+  intro h' vs' m' hext htmk' hsp hsn h1059 hm'
+  exact hQ h' vs' m' hext htmk' hsp hsn h1059 (by simpa only [sep_emp] using hm')
 
 public theorem findDefinitionFallbackSpecWith_le_spec :
     (findDefinitionFallbackSpecWith
@@ -462,8 +464,8 @@ public theorem findDefinitionFallbackSpecWith_le_spec :
     ⟨h, F_cur, vs, R, hb, hl, hv, htmk, hcap, hv_lt, hnp, hnn, hpos, hneg, hm, hQ⟩
   refine ⟨h, F_cur, vs, R, hb, hl, hv, htmk, hcap, hv_lt, hnp, hnn, hpos, hneg,
     by simpa only [sep_emp] using hm, ?_⟩
-  intro h' vs' m' hext htmk' hsp hsn hm'
-  exact hQ h' vs' m' hext htmk' hsp hsn (by simpa only [sep_emp] using hm')
+  intro h' vs' m' hext htmk' hsp hsn h1059 hm'
+  exact hQ h' vs' m' hext htmk' hsp hsn h1059 (by simpa only [sep_emp] using hm')
 
 public theorem findGatesFallbackSpec_le_framed :
     findGatesFallbackSpec.Le
@@ -475,8 +477,9 @@ public theorem findGatesFallbackSpec_le_framed :
     ⟨h, F_cur, vs, R, hb, hl, hv, hlm, htmk, hcap, hv_lt, hnp, hnn, hpos, hneg, hm, hQ⟩
   refine ⟨h, F_cur, vs, R, hb, hl, hv, hlm, htmk, hcap, hv_lt, hnp, hnn, hpos, hneg,
     by simpa only [defGatesEmpFrame, sep_emp] using hm, ?_⟩
-  intro h' vs' m' hext htmk' hsp hsn hm'
-  exact hQ h' vs' m' hext htmk' hsp hsn (by simpa only [defGatesEmpFrame, sep_emp] using hm')
+  intro h' vs' m' hext htmk' hsp hsn h1059 hm'
+  exact hQ h' vs' m' hext htmk' hsp hsn h1059
+    (by simpa only [defGatesEmpFrame, sep_emp] using hm')
 
 /-- Extra-frame wrapper adding the `10` non-`defGateCallArrs` arrays of `defGatesArrs` when
 `kissat_find_gates_fallback` calls a `Deps` gate extractor. -/
@@ -602,8 +605,8 @@ public theorem findIteGateM7SpecWith_le_emp :
   · simpa only [m7bGatesCallFrame, defGatesEmpFrame, sep_emp, sep_assoc] using hm
   · intro ok scr' m'
     dsimp only
-    intro hscr hm'
-    apply hQ ok scr' m' hscr
+    intro hscr h1059 hm'
+    apply hQ ok scr' m' hscr h1059
     have heq : ∀ a ∈ defGatesArrs.filter (· ∉ defGateCallArrs),
         ({ vs with scratch_buf := scr' } : ArrVals) a = vs a := by
       intro a ha
@@ -680,6 +683,7 @@ by `Entry` and `F`. -/
       ∀ (ok : Bool) (scr' : List (BitVec 32)) (m' : Mem 64),
         let vs' := { vs with scratch_buf := scr' }
         ScrFrame vs.scratch_buf scr' gatesM7Ite.winLo gatesM7Ite.winHi →
+        (gatesM7Ite.winHi = 1066 → scr'[1059]? = vs.scratch_buf[1059]?) →
         (Eq (h.At hp) ⋆ ArrSet h defGateCallArrs vs' ⋆ F hp h vs' ⋆ R) m' →
         Q (ok, ()) m'
 
@@ -767,14 +771,14 @@ public theorem findDefFromGates_le_spec :
   refine ⟨h, F_cur, vs, arrAtom h .lit_mark vs ⋆ R,
     hb, hl, hv, htmk, hcap, hv_lt, hnp, hnn, hpos, hneg, ?_, ?_⟩
   · simpa only [defFromGatesFrame, defGatesEmpFrame, sep_emp, sep_assoc] using hm
-  · intro h' vs' m' hext htmk' hsp hsn hm'
+  · intro h' vs' m' hext htmk' hsp hsn h1059 hm'
     have hext' := m7b_defUnitExt_mono_lm hext
     have hcfg : h.CfgEq h' := defUnitExt_cfgEq hext
     have hlm_val : vs'.lit_mark = vs.lit_mark := defUnitExt_false_lm_eq hext
     have hatom : arrAtom h' .lit_mark vs' = arrAtom h .lit_mark vs := by
       rw [arrAtom_congr_hdr hcfg.symm .lit_mark]
       exact arrAtom_congr_vals (a := .lit_mark) hlm_val
-    apply hQ h' vs' m' hext' htmk' hsp hsn
+    apply hQ h' vs' m' hext' htmk' hsp hsn h1059
     rw [defFromGatesFrame, defGatesEmpFrame, hatom]
     simpa only [sep_emp, sep_assoc] using hm'
 

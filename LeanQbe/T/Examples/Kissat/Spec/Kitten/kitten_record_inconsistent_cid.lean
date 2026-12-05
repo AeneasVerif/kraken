@@ -28,7 +28,10 @@ open LeanQbe.T
   fun (kPtr, confl, ()) m Q _ =>
     ∃ (E : KittenSub) (P : (Nat → Bool) → Prop) (ks : KittenState) (R : Mem 64 → Prop),
       E.Valid ∧ KittenInv E.cap P ks ∧ KittenTrailSynced ks ∧ ks.max_v = E.mv32 ∧
+      ks.lvl = 0#32 ∧
       (confl = 0xFFFFFFFF#32 ∨ confl.toNat < ks.nc.toNat) ∧
+      (confl ≠ 0xFFFFFFFF#32 →
+        ∀ l ∈ kittenClauseLits ks confl.toNat, ks.vals[l]? = some 2#8) ∧
       (kittenMem E kPtr ks ⋆ R) m ∧
       ∀ (cid : BitVec 32) (ks' : KittenState) (m' : Mem 64),
         KittenInv E.cap P ks' →
