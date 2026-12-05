@@ -145,7 +145,6 @@ public theorem rsn_ret20
     (hm6g : M6Geom hp extX) (hm6r : ExtRel ext extX)
     (hfr : HFr h hX) (hb : DenseHdrBounds hX) (hlen : ArrLensOk hX resumeSparseArrs vsX)
     (hw : Level0WitnessInv F0 F_cur hX vsX)
-    (hft : (vsX.frame_trail[0]?.getD 0#32).toNat ≤ hX.trail_end.toNat)
     (hnd : ArenaVarsNodup hX.arena_len.toNat vsX.arena)
     (hll : LastLearnedWf hX.arena_len.toNat vsX.arena vsX.last_learned)
     (hdm : hX.dense_mode = 0#64)
@@ -163,8 +162,6 @@ public theorem rsn_ret20
       h'.fuel.toNat ≤ h.fuel.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
       (r = 20#64 → F0.Unsat) →
       vs'.glue_used[23]? = vs.glue_used[23]? →
-      ((vs.frame_trail[0]?.getD 0#32).toNat ≤ h.trail_end.toNat →
-        (vs'.frame_trail[0]?.getD 0#32).toNat ≤ h'.trail_end.toNat) →
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' resumeSparseArrs vs' ⋆
         F hp h' ⋆ R) m' → Q (r, ()) m') :
     Q (20#64, ()) mX := by
@@ -174,7 +171,7 @@ public theorem rsn_ret20
     (fun a ha => by rw [expectedArrLen_congr_hdr (h := hX) (h' := hI) rfl]; exact hlen a ha)
     ⟨[[]], level0WitnessInv_unsat_set_inc hw hdm hunsat⟩
     (fun hne => absurd rfl hne) hnd hll hdm hfl
-    (Or.inr (Or.inr rfl)) (fun _ => hunsat) hgu (fun _ => hft) ?_
+    (Or.inr (Or.inr rfl)) (fun _ => hunsat) hgu ?_
   rw [← ArrSet.congr_hdr (h := hX) (h' := hI) rfl,
     ← hF hp hX hI ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩]
   exact hm
@@ -349,7 +346,6 @@ public theorem rsn_flush_trail_call
     (hFlush : Γ.Has "kissat_flush_trail" PropSearch.flushTrailSpec)
     (hm6g : M6Geom hp ext) (hb : DenseHdrBounds h) (hm6c : DenseM6CapBounds h)
     (hlen : ArrLensOk h resumeSparseArrs vs) (hw : Level0WitnessInv F0 F_cur h vs)
-    (hft : (vs.frame_trail[0]?.getD 0#32).toNat ≤ h.trail_end.toNat)
     (hwat : DenseWatchLargeOk h vs) (hnd : ArenaVarsNodup h.arena_len.toNat vs.arena)
     (hll : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned) (hdm : h.dense_mode = 0#64)
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h resumeSparseArrs vs ⋆ R) m)
@@ -363,7 +359,6 @@ public theorem rsn_flush_trail_call
       h'.dense_mode = 0#64 → h'.fuel.toNat ≤ h.fuel.toNat →
       (fr = 0#64 ∨ fr = 1#64 ∨ fr = 20#64) → (fr = 20#64 → F0.Unsat) →
       vs'.glue_used[23]? = vs.glue_used[23]? →
-      (vs'.frame_trail[0]?.getD 0#32).toNat ≤ h'.trail_end.toNat →
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' resumeSparseArrs vs' ⋆ R) m' →
       wp Γ Q X (k (fr, ())) m') :
     wp Γ Q X (Expr.call (as := [i64]) (bs := [i64]) "kissat_flush_trail"
@@ -376,7 +371,7 @@ public theorem rsn_flush_trail_call
   dsimp only [PropSearch.flushTrailSpec, vals, Arg.val]
   refine ⟨F0, F_cur, h, ext, vs, ArrSet h (resumeSparseArrs.filter (· ∉ flushTrailArrs)) vs ⋆ R,
     hm6g, PropSearchHdrBounds.ofDenseCaps hb hm6c, arrLensOk_mono flushTrailArrs_sub_resume hlen,
-    hw.toCore hft, hwat, hnd, hdm, ?_, ?_⟩
+    hw.toCore0, hwat, hnd, hdm, ?_, ?_⟩
   · unfold FlushTrailM6Mem; rw [hfilt]; exact sep_cast hm (by ac_rfl)
   · intro fr h' ext' vs' m' hm6g' hm6s' hfp' hb' hlen' hun' hgu' hcw_ex _ _ hwat' hnd' hperm'
       hfr_cases _ hfl' _ _ _ h20 h0 h1 hm'
@@ -402,8 +397,6 @@ public theorem rsn_flush_trail_call
       change LastLearnedWf h'.arena_len.toNat vs'.arena vs.last_learned
       rw [hfp'.arena_len]; exact arenaPermEq_pres_lastLearned hperm' hll
     obtain ⟨F_cur', hcw'⟩ := hcw_ex
-    have hft' : (vs''.frame_trail[0]?.getD 0#32).toNat ≤ h'.trail_end.toNat :=
-      hcw'.frame_trail_lt 0 (Nat.zero_le _)
     have hcl' : h'.cur_level = 0#64 := by
       rcases hfr_cases with rfl | rfl | rfl
       · exact (h0 rfl).1
@@ -421,7 +414,7 @@ public theorem rsn_flush_trail_call
       { hl0 with arena := hl0.arena }
     exact hK fr h' ext' vs'' m' hm6g' hm6s'.toW2aRel hfp'.toDenseHdrFrame hb'.dense hlen''
       ⟨F_cur', hw''⟩ hwat' hnd' hll' (hfp'.dense_mode.trans hdm) hfl' hfr_cases
-      (fun h20' => (h20 h20').1) hgu' hft' hm''
+      (fun h20' => (h20 h20').1) hgu' hm''
 
 /-- Framed WP soundness proof for `kissat_resume_sparse_nosort`. -/
 public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bool)
@@ -439,7 +432,7 @@ public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bo
     ∀ a m Q X, resumeSparseSpecWith trackTrail HFr ExtRel F a m Q X →
       Func.wp Γ kissat_resume_sparse_nosort_body a m Q X := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, F0, ext, vs, R, hm6g0, hb0, hm6c0, hlen0, ⟨F_cur0, hw0⟩,
-    hft0, hnd0, hll0, hdm0, hm0, hQ⟩
+    hnd0, hll0, hdm0, hm0, hQ⟩
   unfold Func.wp kissat_resume_sparse_nosort_body
   let h0 := h.set_dense_mode 0#64
   have hdw0 : DenseWatchesInv F_cur0 h0.cur_vars.toNat h0.arena_len.toNat h0.wlen.toNat
@@ -460,7 +453,7 @@ public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bo
           ⟨F_cur0, hw0'⟩ (fun hne => absurd rfl hne) hnd0 hll0 rfl (Nat.le_refl _)
           (Or.inr (Or.inr rfl))
           (fun _ => hw0'.ext_sound.2 (hw0'.inconsistent_sound (by assumption)))
-          rfl (fun _ => hft0) (by
+          rfl (by
             rw [← ArrSet.congr_hdr (h := h) (h' := h0) rfl,
               ← hF hp h h0 ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩]
             framecalc)
@@ -468,7 +461,7 @@ public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bo
         have hoom0 : h0.oom ≠ 0#64 := by assumption
         exact hQ 0#64 h0 ext vs _ hm6g0 (hExtRefl ext) hfr0 { hb0 with } hlen0
           ⟨F_cur0, hw0'⟩ (fun _ hoom => absurd hoom hoom0) hnd0 hll0 rfl (Nat.le_refl _)
-          (Or.inl rfl) (fun hc => by cases hc) rfl (fun _ => hft0) (by
+          (Or.inl rfl) (fun hc => by cases hc) rfl (by
             rw [← ArrSet.congr_hdr (h := h) (h' := h0) rfl,
               ← hF hp h h0 ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩]
             framecalc)
@@ -497,7 +490,7 @@ public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bo
                 (R := array64 (hp - 2304#64) ext ⋆ F hp h1 ⋆ R)
                 hWatchLarge hb1 hlen1 hw1 hbin1 hnd0 hll0 rfl (sep_cast hm1 (by ac_rfl)) ?_
               intro oom2 wlen2 wu2 ar2 wvec2 wstk2 wsort2 m2 hb2 hlen2 hw2 hwat2 hnd2 hll2
-                hgu2 hft2 hm2
+                hgu2 _ hm2
               let h2 := ((h1.set_oom oom2).set_wlen wlen2).set_wusable wu2
               let vs2 : ArrVals :=
                 { vs1 with
@@ -510,7 +503,7 @@ public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bo
                 · ftactic =>
                     exact hQ 0#64 h2 ext vs2 _ hm6g0 (hExtRefl ext) hfr02 hb2 hlen2
                       ⟨F_cur0, hw2⟩ (fun _ _ => hwat2) hnd2 hll2 rfl (Nat.le_refl _) (Or.inl rfl)
-                      (fun hc => by cases hc) hgu2 (fun _ => by rw [hft2]; exact hft0)
+                      (fun hc => by cases hc) hgu2
                       (sep_cast hm2 (by ac_rfl))
                 · ftactic =>
                     let h2p := h2.set_propagated 0#64
@@ -531,10 +524,8 @@ public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bo
                         ← hF hp h2 h2p ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩]
                       clear hm2; framecalc
                     · intro pr h3 ext3 vs3 m3 hm6g3 hm6r3 hfr3 hb3 hlen3 hw3 hwat3 hnd3 hll3 hdm3
-                        hte3 hfl3 _ hpr1 hgu3 hft3_eq hm3
+                        _ hfl3 _ hpr1 hgu3 _ hm3
                       have hfr03 : HFr h h3 := hHFr.trans hfr02p hfr3
-                      have hft3 : (vs3.frame_trail[0]?.getD 0#32).toNat ≤ h3.trail_end.toNat := by
-                        rw [hft3_eq, hft2]; exact Nat.le_trans hft0 hte3
                       have hm6c3 : DenseM6CapBounds h3 :=
                         ⟨by have hd : h3.delayed_cap = h2p.delayed_cap :=
                               congrArg FullHdrCfg.delayed_cap (hHFr.cfg hfr3)
@@ -545,13 +536,13 @@ public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bo
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
-                            exact rsn_ret20 hHFr hF hm6g3 hm6r3 hfr03 hb3 hlen3 hw3 hft3 hnd3
+                            exact rsn_ret20 hHFr hF hm6g3 hm6r3 hfr03 hb3 hlen3 hw3 hnd3
                               hll3 hdm3 hfl3 (hpr1 (by assumption)) (hgu3.trans hgu2)
                               (by clear hm3; framecalc) hQ
                         · ftactic =>
                             exact hQ 0#64 h3 ext3 vs3 _ hm6g3 hm6r3 hfr03 hb3 hlen3 ⟨F_cur0, hw3⟩
                               (fun _ _ => hwat3) hnd3 hll3 hdm3 hfl3 (Or.inl rfl)
-                              (fun hc => by cases hc) (hgu3.trans hgu2) (fun _ => hft3) hm3
+                              (fun hc => by cases hc) (hgu3.trans hgu2) hm3
                         · ftactic =>
                             refine wp_join_group (ts := []) (fun _ mJ =>
                               ∃ (hJ : FullHdr) (extJ : List (BitVec 64)) (vsJ : ArrVals),
@@ -563,27 +554,26 @@ public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bo
                                 LastLearnedWf hJ.arena_len.toNat vsJ.arena vsJ.last_learned ∧
                                 hJ.dense_mode = 0#64 ∧ hJ.fuel.toNat ≤ h.fuel.toNat ∧
                                 vsJ.glue_used[23]? = vs.glue_used[23]? ∧
-                                (vsJ.frame_trail[0]?.getD 0#32).toNat ≤ hJ.trail_end.toNat ∧
                                 (Eq (hJ.At hp) ⋆ array64 (hp - 2304#64) extJ ⋆
                                   ArrSet hJ resumeSparseArrs vsJ ⋆ F hp hJ ⋆ R) mJ) ?_ ?_
                             · rintro _ ⟨⟩ mJ ⟨hJ, extJ, vsJ, hm6gJ, hm6rJ, hfrJ, hbJ, hlenJ,
-                                hwJ, hwatJ, hndJ, hllJ, hdmJ, hflJ, hguJ, hftJ, hmJ⟩
+                                hwJ, hwatJ, hndJ, hllJ, hdmJ, hflJ, hguJ, hmJ⟩
                               rw [Blocks.get_here]
                               sym =>
                                 fsteps_nogrp
                                 ftactic =>
                                   exact hQ 1#64 hJ extJ vsJ _ hm6gJ hm6rJ hfrJ hbJ hlenJ hwJ
                                     (fun _ _ => hwatJ) hndJ hllJ hdmJ hflJ (Or.inr (Or.inl rfl))
-                                    (fun hc => by cases hc) hguJ (fun _ => hftJ) hmJ
+                                    (fun hc => by cases hc) hguJ hmJ
                             · intro _ hDone
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
                                     refine rsn_flush_trail_call (h := h3) (R := F hp h3 ⋆ R)
-                                      hFlush hm6g3 hb3 hm6c3 hlen3 hw3 hft3 hwat3 hnd3 hll3 hdm3
+                                      hFlush hm6g3 hb3 hm6c3 hlen3 hw3 hwat3 hnd3 hll3 hdm3
                                       (sep_cast hm3 (by ac_rfl)) ?_
                                     intro fr h4 ext4 vs4 m4 hm6g4 hm6s4 hfr4 hb4 hlen4 hw4 hwat4
-                                      hnd4 hll4 hdm4 hfl4 hfr_cases h20 hgu4 hft4 hm4
+                                      hnd4 hll4 hdm4 hfl4 hfr_cases h20 hgu4 hm4
                                     have hfr04 := hHFr.trans hfr03 (hHFr.of_dense hfr4)
                                     have hm6r04 := hExtTrans hm6r3 (hExtW2a hm6s4)
                                     have hfl04 := Nat.le_trans hfl4 hfl3
@@ -595,20 +585,20 @@ public theorem kissat_resume_sparse_nosort_wp_framed (Γ : Env) (trackTrail : Bo
                                           exact hQ 20#64 h4 ext4 vs4 _ hm6g4 hm6r04 hfr04 hb4 hlen4
                                             hw4 (fun hne => absurd rfl hne) hnd4 hll4 hdm4 hfl04
                                             (Or.inr (Or.inr rfl)) (fun _ => h20 (by assumption))
-                                            hgu04 (fun _ => hft4) (sep_cast hm4 (by ac_rfl))
+                                            hgu04 (sep_cast hm4 (by ac_rfl))
                                       · ftactic =>
                                           exact hQ 0#64 h4 ext4 vs4 _ hm6g4 hm6r04 hfr04 hb4 hlen4
                                             hw4 (fun _ _ => hwat4) hnd4 hll4 hdm4 hfl04
                                             (Or.inl rfl) (fun hc => by cases hc)
-                                            hgu04 (fun _ => hft4) (sep_cast hm4 (by ac_rfl))
+                                            hgu04 (sep_cast hm4 (by ac_rfl))
                                       · ftactic =>
                                           exact ⟨h4, ext4, vs4, hm6g4, hm6r04, hfr04, hb4, hlen4,
-                                            hw4, hwat4, hnd4, hll4, hdm4, hfl04, hgu04, hft4,
+                                            hw4, hwat4, hnd4, hll4, hdm4, hfl04, hgu04,
                                             sep_cast hm4 (by ac_rfl)⟩
                                 · ftactic =>
                                     exact ⟨h3, ext3, vs3, hm6g3, hm6r3, hfr03, hb3, hlen3,
                                       ⟨F_cur0, hw3⟩, hwat3, hnd3, hll3, hdm3, hfl3,
-                                      hgu3.trans hgu2, hft3, hm3⟩
+                                      hgu3.trans hgu2, hm3⟩
                                 · ftactic => exact absurd hw3.cur_level_zero (by assumption)
 
 /-- Unframed small-footprint WP soundness proof for `kissat_resume_sparse_nosort`. -/

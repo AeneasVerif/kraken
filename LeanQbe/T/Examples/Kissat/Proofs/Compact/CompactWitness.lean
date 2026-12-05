@@ -167,7 +167,7 @@ public theorem coreWitnessInv_compact_build {F0 : CNF Nat} {F_cur : List (List N
     (hcv : h.cur_vars.toNat = ncv) (hncv_le : ncv ≤ old_cv)
     (hinc : h.inconsistent = 0#64) (hdm : h.dense_mode = 0#64)
     (hte : h.trail_end = 0#64) (hcl : h.cur_level = 0#64)
-    (hft0 : (vs.frame_trail[0]?.getD 0#32).toNat = 0)
+    (_hft0 : (vs.frame_trail[0]?.getD 0#32).toNat = 0)
     (hdom : ∀ l < 2 * ncv,
       vs.values[l]?.getD 0#8 = 0#8 ∨ vs.values[l]?.getD 0#8 = 1#8 ∨
       vs.values[l]?.getD 0#8 = 0xFF#8)
@@ -296,7 +296,7 @@ public theorem coreWitnessInv_compact_build {F0 : CNF Nat} {F_cur : List (List N
       frame_trail_lt := fun L hL => by
         rw [hcl0] at hL
         have hL0 : L = 0 := by omega
-        subst hL0; simp [hft0]
+        subst hL0; simp
       frame_trail_mono := fun L1 L2 h12 hL2 => by
         rw [hcl0] at hL2
         have h1 : L1 = 0 := by omega
@@ -318,7 +318,7 @@ public theorem coreWitnessInv_compact_unsat {F0 : CNF Nat} {F_cur : List (List N
     (har : CompactArenaOk ncv inv F_cur h.arena_len.toNat vs.arena)
     (hcv : h.cur_vars.toNat = ncv) (hncv_le : ncv ≤ old_cv) (hdm : h.dense_mode = 0#64)
     (hte : h.trail_end = 0#64) (hcl : h.cur_level = 0#64)
-    (hft0 : (vs.frame_trail[0]?.getD 0#32).toNat = 0)
+    (_hft0 : (vs.frame_trail[0]?.getD 0#32).toNat = 0)
     (hdom : ∀ l < 2 * ncv,
       vs.values[l]?.getD 0#8 = 0#8 ∨ vs.values[l]?.getD 0#8 = 1#8 ∨
       vs.values[l]?.getD 0#8 = 0xFF#8)
@@ -364,7 +364,7 @@ public theorem coreWitnessInv_compact_unsat {F0 : CNF Nat} {F_cur : List (List N
       frame_trail_lt := fun L hL => by
         rw [hcl0] at hL
         have hL0 : L = 0 := by omega
-        subst hL0; simp [hft0]
+        subst hL0; simp
       frame_trail_mono := fun L1 L2 h12 hL2 => by
         rw [hcl0] at hL2
         have h1 : L1 = 0 := by omega

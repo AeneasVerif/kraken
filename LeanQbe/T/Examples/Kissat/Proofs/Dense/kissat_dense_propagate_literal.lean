@@ -128,7 +128,8 @@ private theorem dpl_conflict_exit {F : BitVec 64 → FullHdr → Mem 64 → Prop
       hmcl.trans hfrL.hdr.min_clr_len, hel.trans hfrL.hdr.extend_len,
       hdl.trans hfrL.hdr.delayed_len, hdc.trans hfrL.hdr.d_cur, hdv.trans hfrL.hdr.d_val⟩,
      hal.trans hfrL.arena_len, hwl.trans hfrL.wlen, hfl.trans hfrL.fuel,
-     hdm.trans hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk, by rw [hal]; exact hfrL.arena_refs⟩
+     hdm.trans hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk, by rw [hal]; exact hfrL.arena_refs,
+     hfrL.arena_tail⟩
   have hmv : hC.max_vars = hL.max_vars := congrArg FullHdrCfg.max_vars hcfgC.symm
   have hac : hC.arena_cap = hL.arena_cap := congrArg FullHdrCfg.arena_cap hcfgC.symm
   have hwc : hC.wcap = hL.wcap := congrArg FullHdrCfg.wcap hcfgC.symm
@@ -189,7 +190,7 @@ private theorem dpl_assign_pre {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
   have hfr1 : DensePropFrame h h1 vs vs1 :=
     ⟨{ hfrL.hdr with cfg := hfrL.hdr.cfg }, hfrL.arena_len, hfrL.wlen, hfrL.fuel,
-     hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk, hfrL.arena_refs⟩
+     hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk, hfrL.arena_refs, hfrL.arena_tail⟩
   exact hK h1 vs1 m1 hfr1 hb1 hlen1 hw1 hndL hprL
     (by change h.trail_end.toNat ≤ (hL.trail_end + 1#64).toNat; omega) hincL
     (dpl_mem_carve hfr1.hdr.cfg hm1)
@@ -228,7 +229,10 @@ private theorem dpl_mark_garb_step {F : BitVec 64 → FullHdr → Mem 64 → Pro
   let vs1 := { vsL with arena := ar1 }
   refine hK h1 vs1
     ⟨{ hfrL.hdr with cfg := hfrL.hdr.cfg }, hfrL.arena_len, hfrL.wlen, hfrL.fuel,
-      hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk, hrefs.trans hfrL.arena_refs⟩
+      hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk, hrefs.trans hfrL.arena_refs,
+      fun idx hi => by
+        have hb := (arenaScanRefs_mem_bounds hcr_mem).2; rw [hfrL.arena_len] at hb
+        exact (List.getElem?_set_ne (by omega)).trans (hfrL.arena_tail idx hi)⟩
     { hbL with } ?_ hw1 (hnd1 hndL) rfl rfl rfl ?_
   · intro a ha
     cases a with
@@ -657,7 +661,8 @@ private theorem dpl_dec_clause_count_pres {F : BitVec 64 → FullHdr → Mem 64 
     ⟨⟨hfrL.hdr.trans (by simp [FullHdr.set_num_redundant]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, rfl⟩),
       hfrL.arena_len, hfrL.wlen, hfrL.fuel, hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk,
-      hfrL.arena_refs⟩, { hbL with }, { hwL with cur_level_zero := hwL.cur_level_zero },
+      hfrL.arena_refs, hfrL.arena_tail⟩,
+      { hbL with }, { hwL with cur_level_zero := hwL.cur_level_zero },
       rfl, rfl, rfl, rfl⟩
   have hirr : ∀ x, DensePropFrame h (hL.set_num_irred x) vs vsL ∧
       DenseHdrBounds (hL.set_num_irred x) ∧
@@ -669,7 +674,8 @@ private theorem dpl_dec_clause_count_pres {F : BitVec 64 → FullHdr → Mem 64 
     ⟨⟨hfrL.hdr.trans (by simp [FullHdr.set_num_irred]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, rfl⟩),
       hfrL.arena_len, hfrL.wlen, hfrL.fuel, hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk,
-      hfrL.arena_refs⟩, { hbL with }, { hwL with cur_level_zero := hwL.cur_level_zero },
+      hfrL.arena_refs, hfrL.arena_tail⟩,
+      { hbL with }, { hwL with cur_level_zero := hwL.cur_level_zero },
       rfl, rfl, rfl, rfl⟩
   have ⟨hfrD, hbD, hwD, halD, hprD, hteD, hincD⟩ :
       DensePropFrame h hD vs vsL ∧ DenseHdrBounds hD ∧
@@ -939,7 +945,7 @@ private theorem dpl_mark_elim_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 6
           have hfrS : DensePropFrame h hD vs vsS :=
             ⟨hfrD.hdr, hfrD.arena_len, hfrD.wlen, hfrD.fuel, hfrD.dense_mode,
               by rw [hwv_eq]; exact hfrD.watch_vec, by rw [hws_eq]; exact hfrD.watch_stk,
-              by rw [har_eq]; exact hfrD.arena_refs⟩
+              by rw [har_eq]; exact hfrD.arena_refs, by rw [har_eq]; exact hfrD.arena_tail⟩
           have hmS_uncarve : (Eq (hD.At hp) ⋆ array (t := i8) h.values vsS.values ⋆
               array (t := i32) h.watch_vec vsS.watch_vec ⋆
               array (t := i32) h.watch_stk vsS.watch_stk ⋆

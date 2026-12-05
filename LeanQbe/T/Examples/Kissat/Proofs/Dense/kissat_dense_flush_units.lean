@@ -860,11 +860,8 @@ public theorem kissat_dense_flush_units_wp (Γ : Env)
           · have he : vs1' a = vs a := by
               cases a <;> first | rfl | exact absurd (by decide) hs | exact absurd ha (by decide)
             rw [he, expectedArrLen_congr_hdr hfr1.hdr.cfg]; exact hlen0 a ha
-        have hft0 : (vs1'.frame_trail[0]?.getD 0#32).toNat ≤ h1.trail_end.toNat := by
-          have := hw0.frame_trail_lt 0 (Nat.zero_le _)
-          change (vs.frame_trail[0]?.getD 0#32).toNat ≤ _; omega
         have hw1' : CoreWitnessInv F0 F_cur h1 vs1' :=
-          ({ hw1 with arena := hw1.arena } : Level0WitnessInv F0 F_cur h1 vs1').toCore hft0
+          ({ hw1 with arena := hw1.arena } : Level0WitnessInv F0 F_cur h1 vs1').toCore0
         have hm1' : (Eq (h1.At hp) ⋆ ArrSet h1 denseUnitArrs vs1' ⋆ R) m1 := by
           rw [ArrSet.carve (h := h1) (as := denseUnitArrs) (vs := vs1') densePropArrs
             (by decide) denseUnitArrs_nodup densePropArrs_nodup,

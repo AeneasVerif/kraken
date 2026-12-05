@@ -117,7 +117,7 @@ private theorem subst_m6Geom_wm4Write {hp : BitVec 64} {ext : List (BitVec 64)}
     (hg : M6Geom hp ext) (v : BitVec 64) : M6Geom hp (wm4Write ext v) := by
   unfold wm4Write
   split
-  · exact hg.set wm4Word v
+  · exact hg.set wm4Word _
   · exact hg
 
 private theorem subst_m6ExtW2aRel_wm4Write (ext : List (BitVec 64)) (v : BitVec 64) :
@@ -923,7 +923,7 @@ private theorem coreWitness_lvl0_of_clauseTrail {F0 : CNF Nat} {F_cur : List (Li
       (arenaClauseRefs vs2.arena h'.arena_len.toNat) vs2.arena)
     (hva : vs2.values = vs1.values) (hlv : vs2.level = vs1.level) (hrs : vs2.reason = vs1.reason)
     (htr : vs2.trail = vs1.trail) (htp : vs2.trail_pos = vs1.trail_pos)
-    (hft : vs2.frame_trail = vs1.frame_trail) : CoreWitnessInv F0 F_cur h' vs2 := by
+    (_hft : vs2.frame_trail = vs1.frame_trail) : CoreWitnessInv F0 F_cur h' vs2 := by
   have hcl0_nat : h'.cur_level.toNat = 0 := by rw [hcl0]; rfl
   have hl0 : Level0WitnessInv F0 F_cur h' vs2 :=
     { cur_level_zero := hcl0, ext_sound := tok.ext_sound
@@ -941,7 +941,7 @@ private theorem coreWitness_lvl0_of_clauseTrail {F0 : CNF Nat} {F_cur : List (Li
         rw [hva] at h1; rw [hrs]; exact tok.vals_level0_rsn_none l hl h1
           (Nat.le_zero.mp (hcl0_nat ▸ tok.vals_lvl_le l hl h1))
       srch_ok := hsrch }
-  exact hl0.toCore (by rw [hft]; exact tok.frame_trail_lt 0 (Nat.zero_le _))
+  exact hl0.toCore0
 
 public theorem assignUnitSpecWith_of_spec {as : List ArrayFieldTag}
     (hnd : as.Nodup) (hsub : Spec.Clause.assignUnitArrs ⊆ as) :
@@ -1273,8 +1273,6 @@ public theorem substWatchLargeSpecWith_of_spec :
   have hvs_eq : mergeArrVals watchLargeArrs vs' vs = vs' := by cases vs; rfl
   rw [hvs_eq] at hm3
   have hw_l0 := hsp.witness.toLevel0 hl0
-  have hft0 : (vs'.frame_trail[0]?.getD 0#32).toNat ≤ h'.trail_end.toNat := by
-    have h0 := hsp.witness.frame_trail_lt 0 (Nat.zero_le _); exact h0
   have hw_l0' : Level0WitnessInv F0 F_cur h' vs' :=
     { hw_l0 with
       arena := ha'
@@ -1285,7 +1283,7 @@ public theorem substWatchLargeSpecWith_of_spec :
         exact hw'
       srch_ok := hsrch' }
   have hsp' : SubstSparseInvW F0 F_cur h' vs' :=
-    { witness := hw_l0'.toCore hft0
+    { witness := hw_l0'.toCore0
       lit_mark_zero := hsp.lit_mark_zero
       arena_nodup := arenaPermEq_pres_nodup hperm' hsp.arena_nodup
       last_learned := arenaPermEq_pres_lastLearned hperm' hsp.last_learned

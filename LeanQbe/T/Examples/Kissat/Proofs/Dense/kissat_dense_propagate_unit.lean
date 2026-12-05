@@ -158,7 +158,10 @@ private theorem dpu_mark_garb_step {F : BitVec 64 → FullHdr → Mem 64 → Pro
   let vs1 := { vsL with arena := ar1 }
   refine hK h1 vs1
     ⟨{ hfrL.hdr with cfg := hfrL.hdr.cfg }, hfrL.arena_len, hfrL.wlen, hfrL.fuel,
-      hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk, hrefs.trans hfrL.arena_refs⟩
+      hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk, hrefs.trans hfrL.arena_refs,
+      fun idx hi => by
+        have hb := (arenaScanRefs_mem_bounds hcr_mem).2; rw [hfrL.arena_len] at hb
+        exact (List.getElem?_set_ne (by omega)).trans (hfrL.arena_tail idx hi)⟩
     { hbL with } ?_ hw1 (hnd1 hndL) hl0L ?_
   · intro a ha
     cases a with
@@ -332,7 +335,8 @@ private theorem dpu_dec_clause_count_pres {F : BitVec 64 → FullHdr → Mem 64 
     ⟨⟨hfrL.hdr.trans (by simp [FullHdr.set_num_redundant]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, rfl⟩),
       hfrL.arena_len, hfrL.wlen, hfrL.fuel, hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk,
-      hfrL.arena_refs⟩, { hbL with }, { hwL with ext_sound := hwL.ext_sound }, hl0L, rfl⟩
+      hfrL.arena_refs, hfrL.arena_tail⟩,
+      { hbL with }, { hwL with ext_sound := hwL.ext_sound }, hl0L, rfl⟩
   have hirr : ∀ x, DensePropFrame h (hL.set_num_irred x) vs vsL ∧
       DenseHdrBounds (hL.set_num_irred x) ∧
       CoreWitnessInv F0 F_cur (hL.set_num_irred x) vsL ∧
@@ -341,7 +345,8 @@ private theorem dpu_dec_clause_count_pres {F : BitVec 64 → FullHdr → Mem 64 
     ⟨⟨hfrL.hdr.trans (by simp [FullHdr.set_num_irred]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, rfl⟩),
       hfrL.arena_len, hfrL.wlen, hfrL.fuel, hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk,
-      hfrL.arena_refs⟩, { hbL with }, { hwL with ext_sound := hwL.ext_sound }, hl0L, rfl⟩
+      hfrL.arena_refs, hfrL.arena_tail⟩,
+      { hbL with }, { hwL with ext_sound := hwL.ext_sound }, hl0L, rfl⟩
   have ⟨hfrD, hbD, hwD, hl0D, halD⟩ : DensePropFrame h hD vs vsL ∧ DenseHdrBounds hD ∧
       CoreWitnessInv F0 F_cur hD vsL ∧ hD.cur_level = 0#64 ∧ hD.arena_len = hL.arena_len := by
     dsimp only [hD, decClauseCountHdr]

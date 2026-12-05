@@ -757,9 +757,6 @@ public theorem searchPropagateCoreSpecWith_of_spec :
     · have he : vs'' a = vs a := by
         cases a <;> first | rfl | exact absurd (by decide) hs | exact absurd ha (by decide)
       rw [he, expectedArrLen_congr_hdr hfr.cfg]; exact hlen a ha
-  have hft0 : (vs''.frame_trail[0]?.getD 0#32).toNat ≤ h'.trail_end.toNat := by
-    have h0 := hw.frame_trail_lt 0 (Nat.zero_le _)
-    change (vs.frame_trail[0]?.getD 0#32).toNat ≤ h'.trail_end.toNat; omega
   have hnd' : ArenaVarsNodup h'.arena_len.toNat vs''.arena := by
     change ArenaVarsNodup h'.arena_len.toNat vs'.arena
     rw [halen']; exact arenaPermEq_pres_nodup hperm' hnd
@@ -768,7 +765,7 @@ public theorem searchPropagateCoreSpecWith_of_spec :
     rw [halen']; exact arenaPermEq_pres_lastLearned hperm' hll
   have hw'' : Level0WitnessInv F0 F_cur h' vs'' := { hw' with arena := hw'.arena }
   have hwat'' : DenseWatchLargeOk h' vs'' := hwat'
-  refine hQ r h' ext' vs'' m' hm6g' hm6r' hfr hb' hlen'' (Level0WitnessInv.toCore hw'' hft0)
+  refine hQ r h' ext' vs'' m' hm6g' hm6r' hfr hb' hlen'' hw''.toCore0
     hwat'' hnd' hll' hw'.cur_level_zero hdm' hfl' hr hr1 hgu ?_
   rw [ArrSet.carve (h := h') (as := enterDenseArrs) (vs := vs'')
     propSearchArrs propSearchArrs_sub_enter enterDenseArrs_nodup propSearchArrs_nodup,
@@ -931,7 +928,6 @@ public theorem searchPropagateCoreSpecWith_of_spec :
       M6Geom hp ext ∧ DenseHdrBounds h ∧ DenseM6CapBounds h ∧
       ArrLensOk h resumeSparseArrs vs ∧
       (∃ F_cur, Level0WitnessInv F0 F_cur h vs) ∧
-      (vs.frame_trail[0]?.getD 0#32).toNat ≤ h.trail_end.toNat ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
       h.dense_mode ≠ 0#64 ∧
@@ -947,8 +943,6 @@ public theorem searchPropagateCoreSpecWith_of_spec :
         h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
         vs'.glue_used[23]? = vs.glue_used[23]? →
-        ((vs.frame_trail[0]?.getD 0#32).toNat ≤ h.trail_end.toNat →
-          (vs'.frame_trail[0]?.getD 0#32).toNat ≤ h'.trail_end.toNat) →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
           ArrSet h' resumeSparseArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
@@ -1106,24 +1100,24 @@ public theorem denseFlushUnitsSpec_le_framed :
 public theorem resumeSparseNosortSpec_le_framed :
     resumeSparseNosortSpec.Le
       (resumeSparseSpecWith true DenseHdrFrame M6ExtW2aRel denseEmpFrame) := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, F0, ext, vs, R, hm6g, hb, hm6c, hlen, hw, hft0, hnd, hll, hdm, hm, hQ⟩
-  exact ⟨h, F0, ext, vs, R, hm6g, hb, hm6c, hlen, hw, hft0, hnd, hll, hdm,
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, F0, ext, vs, R, hm6g, hb, hm6c, hlen, hw, hnd, hll, hdm, hm, hQ⟩
+  exact ⟨h, F0, ext, vs, R, hm6g, hb, hm6c, hlen, hw, hnd, hll, hdm,
     by simpa only [denseEmpFrame, sep_emp, sep_assoc] using hm,
     fun r h' ext' vs' m' hm6g' hm6r' hfr hb' hlen' hw' hwat' hnd' hll' hdm' hfl' hr h20
-        hgu hft hm' =>
+        hgu hm' =>
       hQ r h' ext' vs' m' hm6g' hm6r' hfr hb' hlen' hw' hnd' hll' hdm' hwat' hfl' hr h20
-        hgu hft (by simpa only [denseEmpFrame, sep_emp, sep_assoc] using hm')⟩
+        hgu (by simpa only [denseEmpFrame, sep_emp, sep_assoc] using hm')⟩
 
 public theorem resumeSparseSpecWith_le_nosort :
     (resumeSparseSpecWith true DenseHdrFrame M6ExtW2aRel denseEmpFrame).Le
       resumeSparseNosortSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, F0, ext, vs, R, hm6g, hb, hm6c, hlen, hw, hft0, hnd, hll, hdm, hm, hQ⟩
-  exact ⟨h, F0, ext, vs, R, hm6g, hb, hm6c, hlen, hw, hft0, hnd, hll, hdm,
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, F0, ext, vs, R, hm6g, hb, hm6c, hlen, hw, hnd, hll, hdm, hm, hQ⟩
+  exact ⟨h, F0, ext, vs, R, hm6g, hb, hm6c, hlen, hw, hnd, hll, hdm,
     by simpa only [denseEmpFrame, sep_emp, sep_assoc] using hm,
     fun r h' ext' vs' m' hm6g' hm6r' hfr hb' hlen' hw' hnd' hll' hdm' hwat' hfl' hr h20
-        hgu hft hm' =>
+        hgu hm' =>
       hQ r h' ext' vs' m' hm6g' hm6r' hfr hb' hlen' hw' hwat' hnd' hll' hdm' hfl'
-        hr h20 hgu hft (by simpa only [denseEmpFrame, sep_emp, sep_assoc] using hm')⟩
+        hr h20 hgu (by simpa only [denseEmpFrame, sep_emp, sep_assoc] using hm')⟩
 
 public theorem resumeSparseModeSpec_le_framed :
     resumeSparseModeSpec.Le (resumeSparseSpecWith true DenseHdrFrame M6ExtW2aRel denseEmpFrame) :=
