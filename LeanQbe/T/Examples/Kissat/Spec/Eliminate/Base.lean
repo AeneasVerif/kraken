@@ -55,10 +55,10 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
 @[expose] def bveResolvePairArrs : List ArrayFieldTag :=
   bveGateM8Arrs ++ [.tmp_lits]
 
-/-- Exact `15`-array footprint of `kissat_bve_flush_units_while_connected`
-(`Dense.densePropArrs` + `q_stamp`, `score`, `work_stk1`, `sim_sig`, `scratch_buf`). -/
+/-- Exact `19`-array footprint of `kissat_bve_flush_units_while_connected`
+(`Dense.densePropArrs` + `work_stk1`, `sim_sig`, `scratch_buf`). -/
 @[expose] def bveFlushArrs : List ArrayFieldTag :=
-  densePropArrs ++ [.q_stamp, .score, .work_stk1, .sim_sig, .scratch_buf]
+  densePropArrs ++ [.work_stk1, .sim_sig, .scratch_buf]
 
 /-- Exact `12`-array transitive footprint of `kissat_bve_weaken_clauses`. -/
 @[expose] def bveWeakenArrs : List ArrayFieldTag :=
@@ -71,19 +71,18 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
    .extend_stk, .scratch_buf]
 
 /-- Exact `25`-array transitive footprint of `kissat_bve_commit_resolvents`
-(`Dense.denseUnitArrs` + `tmp_lits`, `wsort`, `glue_used`, `work_stk1`, `sim_sig`, `scratch_buf`,
-`q_prev`, `q_next`). -/
+(`Dense.denseUnitArrs` + `tmp_lits`, `wsort`, `glue_used`, `work_stk1`, `sim_sig`, `scratch_buf`). -/
 @[expose] def bveCommitArrs : List ArrayFieldTag :=
   denseUnitArrs ++
-    [.tmp_lits, .wsort, .glue_used, .work_stk1, .sim_sig, .scratch_buf, .q_prev, .q_next]
+    [.tmp_lits, .wsort, .glue_used, .work_stk1, .sim_sig, .scratch_buf]
 
 /-- Exact `28`-array transitive footprint of `kissat_eliminate_variable`
-(`Dense.denseUnitArrs` + `lit_mark`, `tmp_lits`, `wsort`, `scratch_buf`, `extend_stk`, `q_prev`,
-`q_next`, `tarjan_mark`, `glue_used`, `work_stk1`, `sim_sig`). Frames out `work_stk2`, `min_clr`,
+(`Dense.denseUnitArrs` + `lit_mark`, `tmp_lits`, `wsort`, `scratch_buf`, `extend_stk`,
+`tarjan_mark`, `glue_used`, `work_stk1`, `sim_sig`). Frames out `work_stk2`, `min_clr`,
 `red_refs`, `last_learned`, `delayed`, and all non-BVE arrays. -/
 @[expose] def elimVarArrs : List ArrayFieldTag :=
   denseUnitArrs ++
-    [.lit_mark, .tmp_lits, .wsort, .scratch_buf, .extend_stk, .q_prev, .q_next,
+    [.lit_mark, .tmp_lits, .wsort, .scratch_buf, .extend_stk,
      .tarjan_mark, .glue_used, .work_stk1, .sim_sig]
 
 /-- Exact `32`-array transitive footprint of `kissat_eliminate_variables`
@@ -100,7 +99,7 @@ theorem bveCollectArrs_length : bveCollectArrs.length = 10 := by decide
 theorem bveCollectArrs_nodup : bveCollectArrs.Nodup := by decide
 theorem bveResolvePairArrs_length : bveResolvePairArrs.length = 12 := by decide
 theorem bveResolvePairArrs_nodup : bveResolvePairArrs.Nodup := by decide
-theorem bveFlushArrs_length : bveFlushArrs.length = 15 := by decide
+theorem bveFlushArrs_length : bveFlushArrs.length = 19 := by decide
 theorem bveFlushArrs_nodup : bveFlushArrs.Nodup := by decide
 theorem bveWeakenArrs_length : bveWeakenArrs.length = 12 := by decide
 theorem bveWeakenArrs_nodup : bveWeakenArrs.Nodup := by decide

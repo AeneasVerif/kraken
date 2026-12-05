@@ -45,10 +45,10 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
    .q_stamp, .score, .q_prev, .q_next]
 
 /-- Exact `23`-array transitive footprint of `kissat_forward_check_clause`
-(`Dense.denseUnitArrs` + `lit_mark`, `tmp_lits`, `wsort`, `glue_used`, `q_prev`, `q_next`;
+(`Dense.denseUnitArrs` + `lit_mark`, `tmp_lits`, `wsort`, `glue_used`;
 `red_refs`, `tarjan_mark`, `last_learned`, `mark`, `scratch_buf` framed out). -/
 @[expose] def checkClauseArrs : List ArrayFieldTag :=
-  denseUnitArrs ++ [.lit_mark, .tmp_lits, .wsort, .glue_used, .q_prev, .q_next]
+  denseUnitArrs ++ [.lit_mark, .tmp_lits, .wsort, .glue_used]
 
 /-- Exact `25`-array transitive footprint of `kissat_forward_subsume_during_elimination`
 (`checkClauseArrs` + `red_refs`, `scratch_buf`; `tarjan_mark`, `last_learned`, `mark`

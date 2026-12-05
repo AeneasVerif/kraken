@@ -37,31 +37,32 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 
 /-! ## 1. Exact Transitive Array Footprint Lists & Expected Lengths (`Spec.ArrSet`) -/
 
-/-- Exact `10`-array transitive footprint of `kissat_dense_propagate_literal` and
+/-- Exact `16`-array transitive footprint of `kissat_dense_propagate_literal` and
 `kissat_dense_propagate` (`Backtrack.assign_at_level` + dense watch/arena scans). -/
 @[expose] def densePropArrs : List ArrayFieldTag :=
-  [.values, .flags, .level, .reason, .trail, .trail_pos, .watch_vec, .arena, .watch_stk, .phases]
+  [.values, .flags, .level, .reason, .trail, .trail_pos, .watch_vec, .arena, .watch_stk,
+   .phases, .q_prev, .q_next, .q_stamp, .heap, .pos, .score]
 
-/-- Exact `17`-array transitive footprint of `kissat_dense_propagate_unit` and
+/-- Exact `19`-array transitive footprint of `kissat_dense_propagate_unit` and
 `kissat_dense_flush_units` (`densePropArrs` + `Clause.assign_unit` / `Backtrack.backtrack`). -/
 @[expose] def denseUnitArrs : List ArrayFieldTag :=
-  densePropArrs ++ [.frame_trail, .phases_target, .phases_best, .heap, .pos, .q_stamp, .score]
+  densePropArrs ++ [.frame_trail, .phases_target, .phases_best]
 
 /-- Exact `24`-array transitive footprint of `kissat_resume_sparse_nosort` and
 `kissat_resume_sparse_mode` (`Collect` + `PropSearch` + `flush_trail`). -/
 @[expose] def resumeSparseArrs : List ArrayFieldTag :=
-  denseUnitArrs ++ [.wsort, .last_learned, .delayed, .scratch_buf, .q_prev, .q_next, .glue_used]
+  denseUnitArrs ++ [.wsort, .last_learned, .delayed, .scratch_buf, .glue_used]
 
 /-- Exact `25`-array transitive footprint of `kissat_enter_dense_mode_opts`,
 `kissat_enter_dense_mode_extended`, `kissat_enter_dense_mode_cong`, and
 `kissat_enter_dense_mode`. -/
 @[expose] def enterDenseArrs : List ArrayFieldTag :=
   denseUnitArrs ++
-    [.wsort, .last_learned, .delayed, .scratch_buf, .lit_mark, .q_prev, .q_next, .glue_used]
+    [.wsort, .last_learned, .delayed, .scratch_buf, .lit_mark, .glue_used]
 
-theorem densePropArrs_length : densePropArrs.length = 10 := by decide
+theorem densePropArrs_length : densePropArrs.length = 16 := by decide
 theorem densePropArrs_nodup : densePropArrs.Nodup := by decide
-theorem denseUnitArrs_length : denseUnitArrs.length = 17 := by decide
+theorem denseUnitArrs_length : denseUnitArrs.length = 19 := by decide
 theorem denseUnitArrs_nodup : denseUnitArrs.Nodup := by decide
 theorem resumeSparseArrs_length : resumeSparseArrs.length = 24 := by decide
 theorem resumeSparseArrs_nodup : resumeSparseArrs.Nodup := by decide

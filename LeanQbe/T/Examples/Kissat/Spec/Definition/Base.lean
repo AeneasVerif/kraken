@@ -183,28 +183,28 @@ open LeanQbe.T.Examples.Kissat.Spec.Gates
 @[expose] def defExtractArrs : List ArrayFieldTag :=
   [.values, .tmp_lits, .arena, .wsort, .tarjan_mark, .scratch_buf]
 
-/-- Exact `7`-array footprint of level-0 `kissat_assign_at_level`. -/
+/-- Exact `13`-array footprint of level-0 `kissat_assign_at_level`. -/
 @[expose] def defAssignArrs : List ArrayFieldTag :=
-  [.values, .flags, .level, .reason, .trail, .trail_pos, .phases]
+  [.values, .flags, .level, .reason, .trail, .trail_pos, .phases,
+   .q_prev, .q_next, .q_stamp, .heap, .pos, .score]
 
 /-- Exact `4`-array footprint of framed syntactic gate extractors (`Deps`). -/
 @[expose] def defGateCallArrs : List ArrayFieldTag :=
   [.values, .lit_mark, .arena, .scratch_buf]
 
-/-- Exact `13`-array footprint of `kissat_def_certify_unit` and `kissat_find_definition*`. -/
+/-- Exact `19`-array footprint of `kissat_def_certify_unit` and `kissat_find_definition*`. -/
 @[expose] def defUnitArrs : List ArrayFieldTag :=
-  [.values, .flags, .level, .reason, .trail, .trail_pos, .tmp_lits, .arena, .phases, .wsort,
-   .tarjan_mark, .glue_used, .scratch_buf]
+  [.values, .flags, .level, .reason, .trail, .trail_pos, .q_prev, .q_next, .q_stamp, .heap,
+   .pos, .score, .tmp_lits, .arena, .phases, .wsort, .tarjan_mark, .glue_used, .scratch_buf]
 
-/-- Exact `14`-array footprint of `kissat_find_gates*` (adds `lit_mark` for gate extractors). -/
+/-- Exact `20`-array footprint of `kissat_find_gates*` (adds `lit_mark` for gate extractors). -/
 @[expose] def defGatesArrs : List ArrayFieldTag :=
   .lit_mark :: defUnitArrs
 
-/-- Exact `20`-array footprint of `kissat_find_gates_dir` and `kissat_find_gates` in V2
-(`defGatesArrs` + BVE heap/watch arrays `watch_vec`, `watch_stk`, `q_stamp`, `score`,
-`work_stk1`, `sim_sig`). -/
+/-- Exact `24`-array footprint of `kissat_find_gates_dir` and `kissat_find_gates` in V2
+(`defGatesArrs` + BVE watch/work arrays `watch_vec`, `watch_stk`, `work_stk1`, `sim_sig`). -/
 @[expose] def defGatesM8Arrs : List ArrayFieldTag :=
-  defGatesArrs ++ [.watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .sim_sig]
+  defGatesArrs ++ [.watch_vec, .watch_stk, .work_stk1, .sim_sig]
 
 /-- Expected element length of each `ArrayFieldTag` touched by `Definition`. -/
 @[expose] def defArrLen (h : FullHdr) : ArrayFieldTag → Nat
@@ -271,15 +271,24 @@ entailment from the ghost formula `F` (witness-free). -/
 inductive DefUnitStep (F : List (List Nat)) (allowLm : Bool) :
     (FullHdr × ArrVals) → (FullHdr × ArrVals) → Prop where
   | assignL0 {h : FullHdr} {vs : ArrVals} (lit : BitVec 32)
-      (flags' : List (BitVec 32)) (phases' : List (BitVec 8))
-      (unass' unfl' : BitVec 64)
+      (flags' qp' qn' qs' hp' ps' : List (BitVec 32))
+      (sc' : List (BitVec 64)) (phases' : List (BitVec 8))
+      (unass' unfl' qsi' qss' qf' ql' hl' : BitVec 64)
       (hlit : lit.toNat < 2 * h.cur_vars.toNat)
       (hun : vs.values[lit.toNat]?.getD 0#8 = 0#8)
       (hent : (cnfOfClauses F).EntailsClause (cnfClause [lit.toNat]))
       (hfl : flags'.length = h.max_vars.toNat)
+      (hqp : qp'.length = h.max_vars.toNat)
+      (hqn : qn'.length = h.max_vars.toNat)
+      (hqs : qs'.length = h.max_vars.toNat)
+      (hhp : hp'.length = h.max_vars.toNat)
+      (hps : ps'.length = h.max_vars.toNat)
+      (hsc : sc'.length = h.max_vars.toNat)
       (hph : phases'.length = h.max_vars.toNat) :
       DefUnitStep F allowLm (h, vs)
-        (((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed unfl',
+        ((((((((h.set_trail_end (h.trail_end + 1#64)).set_unassigned unass').set_unflushed
+          unfl').set_q_search_idx qsi').set_q_search_stamp qss').set_q_first qf').set_q_last
+          ql').set_heap_len hl',
          { vs with
            values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
            flags := flags'
@@ -287,7 +296,13 @@ inductive DefUnitStep (F : List (List Nat)) (allowLm : Bool) :
            reason := vs.reason.set (lit.toNat / 2) 0xFFFFFFFF#32
            trail := vs.trail.set h.trail_end.toNat lit
            trail_pos := vs.trail_pos.set (lit.toNat / 2) (BitVec.ofNat 32 h.trail_end.toNat)
-           phases := phases' })
+           phases := phases'
+           q_prev := qp'
+           q_next := qn'
+           q_stamp := qs'
+           heap := hp'
+           pos := ps'
+           score := sc' })
   | setInconsistent {h : FullHdr} {vs : ArrVals} (lit : BitVec 32)
       (hlit : lit.toNat < 2 * h.cur_vars.toNat)
       (hfalse : vs.values[lit.toNat]?.getD 0#8 = 0xFF#8)
@@ -353,6 +368,8 @@ inductive DefGatesM8Step (F : List (List Nat)) (np nn : Nat) (scr0 : List (BitVe
       vs'.tmp_lits = vs.tmp_lits → vs'.wsort = vs.wsort → vs'.tarjan_mark = vs.tarjan_mark →
       vs'.glue_used = vs.glue_used → vs'.watch_vec = vs.watch_vec →
       vs'.watch_stk = vs.watch_stk → vs'.q_stamp = vs.q_stamp → vs'.score = vs.score →
+      vs'.q_prev = vs.q_prev → vs'.q_next = vs.q_next →
+      vs'.heap = vs.heap → vs'.pos = vs.pos →
       vs'.lit_mark.length = vs.lit_mark.length → LitMarkClear vs'.lit_mark →
       BveFlagsRel vs.values vs.flags vs'.flags →
       GateClausesMarkedGarb (ScrMaskNonBinBoth scr0 np nn) vs.arena vs'.arena →

@@ -46,22 +46,22 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 /-- Exact `25`-array transitive footprint of `kissat_substitute_eliminate_vars`. -/
 @[expose] public def substElimArrs : List ArrayFieldTag :=
   denseUnitArrs ++
-    [.repr, .shrink_stk, .wsort, .delayed, .extend_stk, .q_prev, .q_next, .glue_used]
+    [.repr, .shrink_stk, .wsort, .delayed, .extend_stk, .glue_used]
 
 /-- Exact `26`-array transitive footprint of `kissat_substitute_binaries`. -/
 @[expose] public def substBinsArrs : List ArrayFieldTag :=
   denseUnitArrs ++
-    [.lit_mark, .repr, .wsort, .shrink_stk, .q_prev, .q_next, .glue_used, .delayed, .scratch_buf]
+    [.lit_mark, .repr, .wsort, .shrink_stk, .glue_used, .delayed, .scratch_buf]
 
 /-- Exact `27`-array transitive footprint of `kissat_substitute_clauses`. -/
 @[expose] public def substClausesArrs : List ArrayFieldTag :=
   denseUnitArrs ++
-    [.lit_mark, .repr, .wsort, .work_stk1, .tarjan_mark, .q_prev, .q_next, .glue_used,
+    [.lit_mark, .repr, .wsort, .work_stk1, .tarjan_mark, .glue_used,
      .delayed, .scratch_buf]
 
 /-- Exact `32`-array transitive footprint of `kissat_substitute`. -/
 @[expose] public def substArrs : List ArrayFieldTag :=
-  denseUnitArrs ++ [.lit_mark, .repr, .shrink_stk, .q_prev, .q_next, .wsort, .work_stk1,
+  denseUnitArrs ++ [.lit_mark, .repr, .shrink_stk, .wsort, .work_stk1,
     .work_stk2, .tarjan_mark, .tarjan_reach, .glue_used, .last_learned, .delayed, .extend_stk,
     .scratch_buf]
 

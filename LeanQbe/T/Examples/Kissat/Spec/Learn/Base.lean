@@ -219,19 +219,20 @@ end EagerSubsumeArenaRel
 
 /-! ## 3. Wide `ArrSet` Footprints (`oneLitArrays` / `learnClauseArrays`) -/
 
-/-- Exact `18`-array transitive footprint of `kissat_one_literal_on_conflict_level`
+/-- Exact `20`-array transitive footprint of `kissat_one_literal_on_conflict_level`
 (`Backtrack.{backtrack_after_conflict,assign_at_level}` + `Watch.{defrag,push,unwatch}` +
 arena/level/reason). -/
 @[expose] def oneLitArrays : List ArrayFieldTag :=
   [.values, .flags, .level, .reason, .trail, .trail_pos, .frame_trail, .watch_vec, .arena,
-   .watch_stk, .phases, .phases_target, .phases_best, .heap, .pos, .q_stamp, .wsort, .score]
+   .watch_stk, .phases, .phases_target, .phases_best, .heap, .pos, .q_prev, .q_next, .q_stamp,
+   .wsort, .score]
 
 /-- Exact `32`-array transitive footprint of `kissat_learn_clause`
 (`reduceArrays` + `.lit_mark`, `.tmp_lits`). -/
 @[expose] def learnClauseArrays : List ArrayFieldTag :=
   reduceArrays ++ [.lit_mark, .tmp_lits]
 
-theorem oneLitArrays_length : oneLitArrays.length = 18 := by decide
+theorem oneLitArrays_length : oneLitArrays.length = 20 := by decide
 theorem oneLitArrays_nodup : oneLitArrays.Nodup := by decide
 theorem learnClauseArrays_length : learnClauseArrays.length = 32 := by decide
 theorem learnClauseArrays_nodup : learnClauseArrays.Nodup := by decide
@@ -251,7 +252,7 @@ abbrev LearnClauseMem (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
 
 /-! ## 4. Small-Footprint Lengths & OTFS / Cut / Sparse Witness Invariants -/
 
-/-- Capacity and array-length bounds for the `18` arrays owned by
+/-- Capacity and array-length bounds for the `20` arrays owned by
 `kissat_one_literal_on_conflict_level`. -/
 structure OneLitLengthsOk (h : FullHdr) (vs : ArrVals) : Prop where
   max_vars_lt : h.max_vars.toNat < 2 * dimacsBound
@@ -280,6 +281,8 @@ structure OneLitLengthsOk (h : FullHdr) (vs : ArrVals) : Prop where
   q_stamp_len : vs.q_stamp.length = h.max_vars.toNat
   wsort_len : vs.wsort.length = 2 * h.max_vars.toNat
   score_len : vs.score.length = h.max_vars.toNat
+  q_prev_len : vs.q_prev.length = h.max_vars.toNat
+  q_next_len : vs.q_next.length = h.max_vars.toNat
 
 /-- Capacity and array-length bounds for all `31` arrays owned by `kissat_learn_clause`
 (extends `ReduceLengthsOk` with `tmp_len_le`, `lit_mark_len`, `tmp_lits_len`). -/
