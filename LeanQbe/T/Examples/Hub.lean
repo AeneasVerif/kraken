@@ -695,8 +695,6 @@ public import LeanQbe.T.Examples.FastInterp.KissatFi
 public import LeanQbe.T.Examples.FastInterp.KissatFiDet
 public import LeanQbe.T.Examples.FastInterp.KissatFiLemmas
 public import LeanQbe.T.Examples.FastInterp.KissatFiPrepass
-public import LeanQbe.T.Examples.FastInterp.KissatTier3
-public import LeanQbe.T.Examples.FastInterp.KissatTier3Lemmas
 public import LeanQbe.T.Examples.FastInterp.Kit
 public import LeanQbe.T.Examples.FastInterp.KitLemmas
 public import LeanQbe.T.Examples.FastInterp.LratFiLemmas
