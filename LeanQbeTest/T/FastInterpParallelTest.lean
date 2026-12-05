@@ -179,7 +179,7 @@ private def checkSameCompiled (plan? : Option InlPlan) (M : Module)
     let p2Par := fusePar p1Par defaultParWorkers defaultParThreshold
     let p2Ser := FastInterp.fuse p1Ser
     let eqProgs := p0Par == p0Ser && p1Par == p1Ser && p2Par == p2Ser &&
-      p0Par.code.size == 108665 && p1Par.code.size == 93775 && p2Par.code.size == 75415
+      p0Par.code.size == 108768 && p1Par.code.size == 93876 && p2Par.code.size == 75516
     have hM' : Mpar = fiPrepass kissatFiPlan kissatFiMod :=
       fiPrepassPar_eq kissatFiPlan kissatFiMod defaultParWorkers defaultParThreshold
     have hCSeq : FastInterp.compile Mpar = .ok p0Par :=

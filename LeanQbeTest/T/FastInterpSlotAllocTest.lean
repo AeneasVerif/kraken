@@ -40,8 +40,9 @@ Verifies `PR-FI8b1` (`LeanQbe.T.FastInterp.SlotAlloc`, `SlotAllocWfLemmas`, `Slo
 4. Real `422`-function `kissatFiOptDualMod`:
    - Opaque theorem instantiation `kissatOptDual_slotAlloc_fuse_sound` (zero kernel unfolding).
    - Live `#guard` verifying `422/422` functions pass `allocFn` + `checkFnSlotAlloc`, exact
-     `sumSlots` (`23239 -> 6255`), `maxSlots` (`222 -> 62`), `numSlots ≤ 16` (`69 -> 278`),
-     `.zext` (`4117 -> 0`), `.mov` (`13366 -> 2593`), `SA+FUSE` code size (`90325 -> 75415`),
+     `sumSlots` (`23276 -> 6256`), `maxSlots` (`222 -> 62`), `numSlots ≤ 16` (`69 -> 278`),
+     `.zext` (`4117 -> 0`), `.mov` (`13368 -> 2593`), `SA+FUSE` code size (`90428 -> 75516`),
+     `divConstFlat` reduction (`.udiv = 8`, `.urem = 3`),
      preserved `ld`/`st` superinstructions + `20` unlocked `incjlt`s, and live verified
      `runFastInterpRc` on `php_4_3.cnf -> 20` and `r3sat_75_320_sat.cnf -> 10`.
 5. Single-line `#print axioms` audit (`<= std3`) on EVERY exported theorem/def in
@@ -91,6 +92,12 @@ private def countLdSuper (code : Array Instr) : Nat :=
 private def countStSuper (code : Array Instr) : Nat :=
   code.foldl (fun c ins => match ins with
     | .st4x .. | .st1x .. | .st8d .. => c + 1 | _ => c) 0
+
+private def countUdiv (code : Array Instr) : Nat :=
+  code.foldl (fun c ins => match ins with | .udiv .. | .udiv0 .. => c + 1 | _ => c) 0
+
+private def countUrem (code : Array Instr) : Nat :=
+  code.foldl (fun c ins => match ins with | .urem .. => c + 1 | _ => c) 0
 
 /-! ## 1. Differential `collatzFiMod`: Raw vs `slotAlloc` vs `slotAlloc.fuse` -/
 
@@ -505,13 +512,14 @@ private def noFallbackCheck (P Psa : Prog) : Bool := Id.run do
     let statsOk :=
       P.fns.size == 422 &&
       noFallbackCheck P Psa &&
-      sumSlots P == 23239 && sumSlots Psa == 6255 &&
+      sumSlots P == 23276 && sumSlots Psa == 6256 &&
       maxSlots P == 222 && maxSlots Psa == 62 &&
       countLe16 P == 69 && countLe16 Psa == 278 &&
       countZext P.code == 4117 && countZext Psa.code == 0 &&
-      countMov P.code == 13366 && countMov Psa.code == 2593 &&
-      P.code.size == 108665 && Psa.code.size == 93775 &&
-      Pf.code.size == 90325 && PsaF.code.size == 75415 &&
+      countMov P.code == 13368 && countMov Psa.code == 2593 &&
+      P.code.size == 108768 && Psa.code.size == 93876 &&
+      Pf.code.size == 90428 && PsaF.code.size == 75516 &&
+      countUdiv PsaF.code == 8 && countUrem PsaF.code == 3 &&
       countLdSuper PsaF.code == countLdSuper Pf.code &&
       countStSuper PsaF.code == countStSuper Pf.code &&
       countIncJlt PsaF.code == 20

@@ -33,6 +33,9 @@ Verifies `PR-A` (`LeanQbe.T.FastInterp.IrPrepass`, `IrPrepassLemmas`, `KissatFiP
 2. Differential `#guard` execution & bytecode inspection of a multi-function inlineable module
    (`scale4` + `scale_entry`): confirms `mulI 4 -> shlI 2` strength reduction and callee inlining
    plus identical `runFastInterpRc` outputs across all three pipelines.
+2b. Differential `#guard` execution & bytecode inspection of `divConstMod`: confirms `divConstFlat`
+   eliminates constant `.udiv`/`.urem` (emitting `.umulw`) with identical `runFastInterpRc`
+   outputs.
 3. Opaque typecheck instantiation of `kissatFiOptDual_verified6` and
    `kissatFiOptDual_runFastInterpRc_sound` (zero kernel unfolding of `422`-fn `kissatFiMod`).
 4. Single-line `#print axioms` audit (`<= std3`) on EVERY exported theorem in `IrPrepass`,
@@ -70,6 +73,15 @@ private def hasMulI (code : Array Instr) : Bool :=
 
 private def hasShlI2 (code : Array Instr) : Bool :=
   code.any fun | .shlI _ _ 2 _ => true | _ => false
+
+private def hasUdiv (code : Array Instr) : Bool :=
+  code.any fun | .udiv .. | .udiv0 .. => true | _ => false
+
+private def hasUrem (code : Array Instr) : Bool :=
+  code.any fun | .urem .. => true | _ => false
+
+private def hasUmulw (code : Array Instr) : Bool :=
+  code.any fun | .umulw .. => true | _ => false
 
 /-! ## 1. Verified `collatzMod` Wrapper: Raw vs `fiPrepassNoInl` vs `fiPrepass` -/
 
@@ -293,6 +305,87 @@ private def scalePlan : InlPlan :=
       else false
     else false
   | _, _, _ => false
+
+/-! ## 2b. `divConstFlat` Differential Regression Test -/
+
+private def divConstFn : Fn :=
+  tqbe $div_const(%p1:l, %l1:l, %p2:l, %l2:l, %po:l, %n:l) -> l {
+    %q:l = udiv %l1, 10
+    %r:l = urem %l1, 7
+    %c1:b = cultl %l1, 10
+    jnz %c1, {
+      %s1:l = add %q, %r
+      ret %s1
+    }, {
+      %s2:l = add %q, %r
+      %s3:l = add %s2, 1000
+      ret %s3
+    }
+  }
+
+private def divConstMod : Module :=
+  ⟨[divConstFn], [], []⟩
+
+private def divConstExpected (l1 : BitVec 64) : BitVec 64 :=
+  let q := l1 / 10#64
+  let r := l1 % 7#64
+  if BitVec.ult l1 10#64 then q + r else q + r + 1000#64
+
+private def divConstEnv : Env
+  | "div_const", [.bits 64, .bits 64, .bits 64, .bits 64, .bits 64, .bits 64], [.bits 64] =>
+      fun (_, l1, _, _, _, _, ()) m Q _ => Q (divConstExpected l1, ()) m
+  | _, _, _ => fun _ _ _ _ => False
+
+private theorem divConst_wf : divConstFn.Wf := by t_wf_reify
+private theorem divConstMod_acyclic : divConstMod.checkAcyclic = true := by t_kernel_rfl
+
+private theorem divConstMod_ok : ModuleOk divConstEnv divConstMod := by
+  refine Module.moduleOk_of_checkAcyclic divConstMod_acyclic
+    (fun f hf => by simp [divConstMod] at hf; subst hf; exact divConst_wf) ?_
+  intro f hf xs m Q X hc
+  simp [divConstMod] at hf; subst hf
+  rcases xs with ⟨p1, l1, p2, l2, po, n, ⟨⟩⟩
+  unfold Func.wp divConstFn
+  dsimp only [divConstFn, divConstEnv, divConstExpected] at hc
+  dsimp only [wp, Op.wp, OpCode.wp, Arg.val, vals, liftCmp, CmpOp.evalBits, lift2,
+    i64, Ty.hasFloat] at hc ⊢
+  refine ⟨by decide, by decide, ?_⟩
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  refine ⟨fun h10 => ?_, fun hge10 => ?_⟩
+  · simpa [show BitVec.ult l1 10#64 = true from h10] using hc
+  · simpa [show BitVec.ult l1 10#64 = false from hge10] using hc
+
+private theorem divConst_mem : divConstFn ∈ divConstMod.fns := by
+  simp [divConstMod]
+
+private theorem divConst_spec6At :
+    Spec6At divConstEnv divConstMod divConstFn (fun _ _ _ => True)
+      (fun bs1 _ _ rc _ => rc = divConstExpected (BitVec.ofNat 64 bs1.length)) := by
+  refine ⟨⟨rfl, rfl⟩, fun bs1 bs2 n _ _ => ?_⟩
+  exact divConstMod_ok.ofModule.wp_mem divConst_mem
+    ⟨List.mem_append_left _ (List.mem_map_of_mem divConst_mem), rfl⟩
+
+#guard
+  let mNoInl := fiPrepassNoInl divConstMod
+  match hRaw : FastInterp.compile divConstMod, hNoInl : FastInterp.compile mNoInl with
+  | .ok pRaw, .ok pNoInl =>
+    let vRaw := Verified6.ofSpec divConstMod_ok rfl divConst_mem divConst_spec6At hRaw
+    let vNoInl := Verified6.ofPrepassNoInlEq rfl divConstMod_ok rfl divConst_mem
+      divConst_spec6At hNoInl
+    let optChecks :=
+      hasUdiv pRaw.code && hasUrem pRaw.code &&
+      !hasUdiv pNoInl.code && !hasUrem pNoInl.code &&
+      hasUmulw pNoInl.code
+    let lens := [0, 1, 7, 9, 10, 19, 100]
+    optChecks && lens.all fun k =>
+      let b := toBA (List.replicate k 0)
+      if h : b.size + 0 + 0 < USize.size then
+        let rRaw := runFastInterpRc vRaw b ByteArray.empty 0 trivial h
+        let rNoInl := runFastInterpRc vNoInl b ByteArray.empty 0 trivial h
+        let exp := UInt64.ofBitVec (divConstExpected (BitVec.ofNat 64 k))
+        rRaw == exp && rNoInl == rRaw
+      else false
+  | _, _ => false
 
 /-! ## 3. Opaque Typecheck Instantiation of `kissatFiOptDual_verified6` -/
 

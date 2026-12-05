@@ -19,8 +19,10 @@ import LeanQbe.T.InlineLemmas
 import LeanQbe.T.InlinePlanSeg
 import LeanQbe.T.InlinePlanLemmas
 import LeanQbe.T.OptFlatValueLemmas
+import LeanQbe.T.OptFlatMemLemmas
 import LeanQbe.T.OptFlatCfgLemmas0
 import LeanQbe.T.OptFlatBranchLemmas0
+import LeanQbe.T.DivConstLemmas
 import LeanQbe.T.PassFlatKit
 
 /-!
@@ -183,29 +185,34 @@ public theorem fiPrepassFlat_wfCheck {as rs : List Ty} (tf : TFlat rs)
     (fiPrepassFlat as tf).wfCheck (pushTypes as []) [] = true := by
   rw [fiPrepassFlat_eq]
   have hw1 := fiOptFlat_wfCheck tf hwf
-  have hw2 := OptFlatBranch.tailDupFlat_wfCheck _ {} hw1
-  have hw3 := OptFlatValue.foldFlat_wfCheck _ hw2
-  exact OptFlatCfg.dcePFlat_wfCheck _ hw3
+  have hw2 := OptFlatMem.divConstFlat_wfCheck _ hw1
+  have hw3 := OptFlatBranch.tailDupFlat_wfCheck _ {} hw2
+  have hw4 := OptFlatValue.foldFlat_wfCheck _ hw3
+  exact OptFlatCfg.dcePFlat_wfCheck _ hw4
 
-/-- `denoteFunc (fiPrepassFlat as tf)` equals `dceP ∘ fold ∘ tailDup ∘ opt` on `denoteFunc tf`. -/
+/-- `denoteFunc (fiPrepassFlat as tf)` equals
+`dceP ∘ fold ∘ tailDup ∘ divConst ∘ opt` on `denoteFunc tf`. -/
 public theorem denoteFunc_fiPrepassFlat {as rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
     denoteFunc (as := as) (fiPrepassFlat as tf) =
-      Func.dceP (Func.fold (Func.tailDup (Func.opt (denoteFunc (as := as) tf)) {})) := by
+      Func.dceP (Func.fold (Func.tailDup
+        (Func.divConst (Func.opt (denoteFunc (as := as) tf))) {})) := by
   have hw1 := fiOptFlat_wfCheck tf hwf
-  have hw2 := OptFlatBranch.tailDupFlat_wfCheck _ {} hw1
-  have hw3 := OptFlatValue.foldFlat_wfCheck _ hw2
+  have hw2 := OptFlatMem.divConstFlat_wfCheck _ hw1
+  have hw3 := OptFlatBranch.tailDupFlat_wfCheck _ {} hw2
+  have hw4 := OptFlatValue.foldFlat_wfCheck _ hw3
   rw [fiPrepassFlat_eq,
-    OptFlatCfg.denoteFunc_dcePFlat _ hw3,
-    OptFlatValue.denoteFunc_foldFlat _ hw2,
-    OptFlatBranch.denoteFunc_tailDupFlat _ {} hw1,
+    OptFlatCfg.denoteFunc_dcePFlat _ hw4,
+    OptFlatValue.denoteFunc_foldFlat _ hw3,
+    OptFlatBranch.denoteFunc_tailDupFlat _ {} hw2,
+    OptFlatMem.denoteFunc_divConstFlat _ hw1,
     denoteFunc_fiOptFlat tf hwf]
 
 /-- For any well-formed `f : Fn`, `(fiPrepassFn f).body` equals the PHOAS composition
-`Func.dceP (Func.fold (Func.tailDup (Func.opt f.body) {}))`. -/
+`Func.dceP (Func.fold (Func.tailDup (Func.divConst (Func.opt f.body)) {}))`. -/
 public theorem fiPrepassFn_body_eq {f : Fn} (hf : f.Wf) :
     (fiPrepassFn f).body =
-      Func.dceP (Func.fold (Func.tailDup (Func.opt f.body) {})) := by
+      Func.dceP (Func.fold (Func.tailDup (Func.divConst (Func.opt f.body)) {})) := by
   have hwf0 := PassFlatKit.reifyFunc_wfCheck hf
   change denoteFunc (as := f.as) (fiPrepassFlat f.as (reifyFunc f.body)) = _
   rw [denoteFunc_fiPrepassFlat (reifyFunc f.body) hwf0]
@@ -218,7 +225,7 @@ public theorem fiPrepassFn_wf (f : Fn) : (fiPrepassFn f).Wf :=
 
 section FiPrepassCompose
 
-attribute [local irreducible] Func.opt Func.tailDup Func.fold Func.dceP
+attribute [local irreducible] Func.opt Func.divConst Func.tailDup Func.fold Func.dceP
 
 /-- `fiPrepassFn` preserves `Fn.callsOk` for any well-formed function. -/
 public theorem fiPrepassFn_callsOk {allowed : List SigEntry} {exits : List Sym}
@@ -226,17 +233,16 @@ public theorem fiPrepassFn_callsOk {allowed : List SigEntry} {exits : List Sym}
     (fiPrepassFn f).callsOk allowed exits := by
   have h1 := Func.opt_wf hf
   have hc1 := Func.opt_callsOk hf hc
-  have h2 := Func.tailDup_wf h1 {}
-  have hc2 := Func.tailDup_callsOk h1 {} hc1
-  have h3 := Func.fold_wf h2
-  have hc3 := Func.fold_callsOk h2 hc2
-  have hc4 := Func.dceP_callsOk h3 0 hc3
-  have heq := fiPrepassFn_body_eq hf
-  unfold Fn.callsOk
-  change ((fiPrepassFn f).body (fun _ => Unit) (fun _ => Unit) (Tup.units f.as)).callsOk
-    allowed exits
-  rw [heq]
-  exact hc4
+  have h2 := Func.divConst_wf h1
+  have hc2 := Func.divConst_callsOk h1 hc1
+  have h3 := Func.tailDup_wf h2 {}
+  have hc3 := Func.tailDup_callsOk h2 {} hc2
+  have h4 := Func.fold_wf h3
+  have hc4 := Func.fold_callsOk h3 hc3
+  have hc5 := Func.dceP_callsOk h4 0 hc4
+  exact Eq.mp (congrArg (fun g =>
+    (g (fun _ => Unit) (fun _ => Unit) (Tup.units f.as)).callsOk allowed exits)
+    (fiPrepassFn_body_eq hf).symm) hc5
 
 /-- `fiPrepassFn` refines `Func.wp` for any well-formed function. -/
 public theorem fiPrepassFn_spec {Γ : Env} {f : Fn} (hf : f.Wf)
@@ -245,12 +251,14 @@ public theorem fiPrepassFn_spec {Γ : Env} {f : Fn} (hf : f.Wf)
     Func.wp Γ (fiPrepassFn f).body xs m Q X := by
   have h1 := Func.opt_wf hf
   have hs1 := Func.opt_spec hf h
-  have h2 := Func.tailDup_wf h1 {}
-  have hs2 := Func.tailDup_spec h1 {} hs1
-  have h3 := Func.fold_wf h2
-  have hs3 := Func.fold_spec h2 hs2
-  have hs4 := Func.dceP_spec h3 hs3
-  exact Eq.mp (congrArg (fun g => Func.wp Γ g xs m Q X) (fiPrepassFn_body_eq hf).symm) hs4
+  have h2 := Func.divConst_wf h1
+  have hs2 := Func.divConst_spec h1 hs1
+  have h3 := Func.tailDup_wf h2 {}
+  have hs3 := Func.tailDup_spec h2 {} hs2
+  have h4 := Func.fold_wf h3
+  have hs4 := Func.fold_spec h3 hs3
+  have hs5 := Func.dceP_spec h4 hs4
+  exact Eq.mp (congrArg (fun g => Func.wp Γ g xs m Q X) (fiPrepassFn_body_eq hf).symm) hs5
 
 end FiPrepassCompose
 
