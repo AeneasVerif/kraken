@@ -71,12 +71,14 @@ private theorem assignUnitArrs_nodup : Spec.Clause.assignUnitArrs.Nodup := by de
 
 private theorem denseHdrBounds_of_assignUnit {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs' : ArrVals}
-    {te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' : BitVec 64}
+    {te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' : BitVec 64}
     (hb : Spec.Dense.DenseHdrBounds h)
     (hok : Spec.Clause.AssignUnitOk F0 F_cur
-      (Spec.Clause.assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss') vs') :
+      (Spec.Clause.assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss'
+        qf' ql') vs') :
     Spec.Dense.DenseHdrBounds
-      (Spec.Clause.assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss') :=
+      (Spec.Clause.assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss'
+        qf' ql') :=
   { max_vars_lt := hok.max_vars_lt, arena_cap_lt := hb.arena_cap_lt, wcap_lt := hb.wcap_lt
     cur_vars_le := hok.cur_vars_le, arena_len_le := hb.arena_len_le, wlen_le := hb.wlen_le
     trail_end_le := hok.trail_end_le, propagated_le := hok.propagated_le }
@@ -90,9 +92,11 @@ private theorem assignUnit_core_le {as : List ArrayFieldTag}
     (hent : lit.toNat < 2 * h.cur_vars.toNat →
       (cnfOfClauses F_cur).EntailsClause (cnfClause [lit.toNat]))
     (hm : (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ R) m)
-    (hQ : ∀ (ok : Bool) (te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' : BitVec 64)
+    (hQ : ∀ (ok : Bool) (te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss'
+        qf' ql' : BitVec 64)
       (vs' : ArrVals) (m' : Mem 64),
       let h' := Spec.Clause.assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss'
+        qf' ql'
       Spec.Dense.DenseHdrBounds h' → Spec.Dense.ArrLensOk h' as vs' →
       Spec.Dense.CoreWitnessInv F0 F_cur h' vs' → h'.cur_level = 0#64 →
       (∀ a, a ∉ Spec.Clause.assignUnitArrs → vs' a = vs a) →
@@ -105,7 +109,7 @@ private theorem assignUnit_core_le {as : List ArrayFieldTag}
       trail_end_le := hb.trail_end_le, propagated_le := hb.propagated_le
       cur_level_lt := BitVec.isLt _, arr_lens := arrLensOk_sub hsub hlen
       trail_ok := Proofs.Clause.coreWitnessInv_toClauseTrailOk hcw }, hent, hm0, ?_⟩
-  intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' vs' m' h' hpst hm'
+  intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' vs' m' h' hpst hm'
   let vs'' := patchArr Spec.Clause.assignUnitArrs vs' vs
   have hm2 := arrSet_merge_mem hsub hnd assignUnitArrs_nodup hp (h := h) (h' := h') rfl hm'
   have hlen'' : Spec.Dense.ArrLensOk h' as vs'' := arrLensOk_patch rfl hpst.ok_post.arr_lens hlen
@@ -124,7 +128,7 @@ private theorem assignUnit_core_le {as : List ArrayFieldTag}
     (patchArr_mem (a := .values) (by decide)) (patchArr_mem (a := .level) (by decide))
     (patchArr_mem (a := .reason) (by decide)) (patchArr_mem (a := .trail) (by decide))
     (patchArr_mem (a := .trail_pos) (by decide)) (patchArr_mem (a := .frame_trail) (by decide))
-  exact hQ ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' vs'' m'
+  exact hQ ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' vs'' m'
     (denseHdrBounds_of_assignUnit hb hpst.ok_post) hlen'' hcw'' hpst.cur_level_zero
     (fun _ hnot => patchArr_not_mem hnot) hpst.on_false_lt hm2
 
@@ -194,7 +198,8 @@ public theorem bb_backtrack_le :
       e_ar (hun .watch_vec (by decide)) (hun .watch_stk (by decide))
   have ⟨hcf, hcv, htmp, hmcl, hext, _, hdc, hdv⟩ := bm.df
   refine hQ h' vs' m' ⟨hcf, hcv, htmp, hmcl, hext, hdc, hdv⟩ (bm.denseBounds hb) hl' hcw' hdw'
-    hcl0 bm.dm bm.prb bm.oom bm.fl bm.al e_ar (hun .last_learned (by decide)) ?_
+    hcl0 bm.dm bm.prb bm.oom bm.fl bm.al e_ar (hun .last_learned (by decide))
+    (hun .lit_mark (by decide)) (congrArg (·[23]?) (hun .glue_used (by decide))) ?_
   simpa only [Proofs.Backbone.backboneEmpFrame, sep_emp, sep_assoc] using hm'
 
 public theorem bb_assignUnit_le :
@@ -206,7 +211,7 @@ public theorem bb_assignUnit_le :
   have hm0 : (Eq (h.At hp) ⋆ ArrSet h Spec.Dense.enterDenseArrs vs ⋆ R) m := by
     simpa only [Proofs.Backbone.backboneEmpFrame, sep_emp, sep_assoc] using hm
   refine assignUnit_core_le hnd hsub hb hlen hcw (fun _ => hent) hm0 ?_
-  intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' vs' m' h'
+  intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' vs' m' h'
     hb' hlen' hcw' hcl0' hunown hfail hm'
   have e_ar : vs'.arena = vs.arena := hunown .arena (by decide)
   have e_ll : vs'.last_learned = vs.last_learned := hunown .last_learned (by decide)
@@ -214,7 +219,8 @@ public theorem bb_assignUnit_le :
     Proofs.Dense.denseWatchLargeOk_congr hdw rfl rfl rfl rfl e_ar
       (hunown .watch_vec (by decide)) (hunown .watch_stk (by decide))
   refine hQ ok h' vs' m' ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hb' hlen' hcw' hdw' hcl0' hdm rfl rfl
-    rfl e_ar e_ll (fun hok => (hfail hlit hok).1) ?_
+    rfl e_ar e_ll (hunown .lit_mark (by decide))
+    (congrArg (·[23]?) (hunown .glue_used (by decide))) (fun hok => (hfail hlit hok).1) ?_
   simpa only [Proofs.Backbone.backboneEmpFrame, sep_emp, sep_assoc] using hm'
 
 private theorem prioBin_core_le {as : List ArrayFieldTag}
@@ -312,7 +318,7 @@ public theorem trans_assignUnit_le :
   have hm0 : (Eq (h.At hp) ⋆ ArrSet h Spec.Transitive.transLitArrs vs ⋆ R) m := by
     simpa only [sep_emp, sep_assoc] using hm
   refine assignUnit_core_le hnd hsub hb hlen hcw hent hm0 ?_
-  intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' vs' m' h'
+  intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' vs' m' h'
     hb' hlen' hcw' hcl0' hunown hfail hm'
   have e_ar : vs'.arena = vs.arena := hunown .arena (by decide)
   have hdw' : DenseWatchLargeOk h' vs' :=
@@ -342,7 +348,7 @@ public theorem trans_backtrack_le :
       e_ar (hun .watch_vec (by decide)) (hun .watch_stk (by decide))
   refine hQ h' vs' emp m' ⟨bm.df, bm.al, bm.prb, bm.dm.trans hdm, hcl0, bm.fl ▸ Nat.le_refl _⟩
     e_ar (hun .work_stk1 (by decide)) bm.flags bm.fl (bm.denseBounds hb)
-    hl' hcw' hdw' rfl ?_
+    hl' hcw' hdw' (congrArg (·[23]?) (hun .glue_used (by decide))) rfl ?_
   simpa only [sep_emp, sep_assoc] using hm'
 
 public theorem trans_defragVectors_le :
@@ -403,7 +409,7 @@ public theorem trans_defragVectors_le :
     Nat.le_refl _⟩ rfl
     ⟨hb.max_vars_lt, hb.arena_cap_lt, hb.wcap_lt, hb.cur_vars_le, hb.arena_len_le,
       hwb'.wlen_le, hb.trail_end_le, hb.propagated_le⟩
-    hlen' hcw' hdw' rfl ?_
+    hlen' hcw' hdw' rfl rfl ?_
   simpa only [sep_emp, sep_assoc] using hm'
 
 public theorem trans_prioritizeBin_le :
@@ -417,7 +423,7 @@ public theorem trans_prioritizeBin_le :
   refine prioBin_core_le (by decide) (by decide) hb hcap hlen hcw hdw hdm hm0 ?_
   intro ok wstk' scr' m' _vs' hlen' hcw' hdw' hm'
   exact hQ ok { vs with watch_stk := wstk', scratch_buf := scr' } emp m'
-    rfl rfl rfl rfl hlen' hcw' hdw' rfl (by simpa only [sep_emp, sep_assoc] using hm')
+    rfl rfl rfl rfl hlen' hcw' hdw' rfl rfl (by simpa only [sep_emp, sep_assoc] using hm')
 
 /-! ## 10. `Substitute` Adapters (`Proofs.Substitute.deps`) -/
 
@@ -456,7 +462,7 @@ public theorem subst_assignUnit_le :
   have hsub : Spec.Clause.assignUnitArrs ⊆ Spec.Dense.denseUnitArrs := by decide
   have hnd : Spec.Dense.denseUnitArrs.Nodup := Spec.Dense.denseUnitArrs_nodup
   refine assignUnit_core_le hnd hsub hb hlen hcw hent hm ?_
-  intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' vs' m' h'
+  intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' vs' m' h'
     hb' hlen' hcw' hcl0' hunown hfail hm'
   have e_ar : vs'.arena = vs.arena := hunown .arena (by decide)
   have e_wv : vs'.watch_vec = vs.watch_vec := hunown .watch_vec (by decide)
@@ -465,83 +471,6 @@ public theorem subst_assignUnit_le :
     (fun hdw => Proofs.Dense.denseWatchLargeOk_congr hdw rfl rfl rfl rfl e_ar e_wv e_ws)
     (fun hdw => Proofs.Dense.denseWatchLargeOk_congr hdw rfl rfl rfl rfl e_ar e_wv e_ws)
     hcl0' hdm rfl rfl e_ar hfail hm'
-
-public theorem subst_addBin_le :
-    Proofs.Substitute.substAddBinSpec.Le Spec.Clause.addBinTopSpec := by
-  rintro ⟨hp, a, b, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hb, hlen, hcw, _, hcl0, hdm, hent, hm, hQ⟩
-  have hsub : Spec.Clause.addBinArrs ⊆ Proofs.Substitute.addBinArrs := by decide
-  have hnd : Proofs.Substitute.addBinArrs.Nodup := Proofs.Substitute.addBinArrs_nodup
-  have hm0 := arrSet_carve_mem hsub hnd (by decide) hp h vs hm
-  have hw0 : Spec.Dense.WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
-      vs.arena vs.watch_vec vs.watch_stk := by
-    have hw := hcw.watches; rw [hdm] at hw
-    simp only [Spec.Dense.ModeWatchesInv, ↓reduceIte] at hw; exact hw
-  have hok : Spec.Clause.AddBinOk F0 F_cur h vs :=
-    { max_vars_lt := hb.max_vars_lt, wcap_lt := hb.wcap_lt, cur_vars_le := hb.cur_vars_le
-      wlen_le := hb.wlen_le, trail_end_le := hb.trail_end_le, propagated_le := hb.propagated_le
-      cur_level_zero := hcl0, arr_lens := arrLensOk_sub hsub hlen
-      trail_ok := Proofs.Clause.coreWitnessInv_toClauseTrailOk hcw, layout := hw0.layout }
-  refine ⟨F0, F_cur, h, vs,
-    ArrSet h (Proofs.Substitute.addBinArrs.filter (· ∉ Spec.Clause.addBinArrs)) vs ⋆ R,
-    hok, ⟨F_cur, h.arena_len.toNat, vs.arena, hcw.watches⟩, hent, hm0, ?_⟩
-  intro r te' unass' unfl' wlen' wu' nb' oom' inc' vs' m' h' hpst hm'
-  let vs'' := patchArr Spec.Clause.addBinArrs vs' vs
-  have hm2 := arrSet_merge_mem hsub hnd (by decide) hp (h := h) (h' := h') rfl hm'
-  have hlen'' : Spec.Dense.ArrLensOk h' Proofs.Substitute.addBinArrs vs'' :=
-    arrLensOk_patch rfl hpst.ok.arr_lens hlen
-  have hcf : h.CfgEq h' := rfl
-  have hb' : Spec.Dense.DenseHdrBounds h' :=
-    { max_vars_lt := hpst.ok.max_vars_lt, arena_cap_lt := hb.arena_cap_lt
-      wcap_lt := hpst.ok.wcap_lt, cur_vars_le := hpst.ok.cur_vars_le
-      arena_len_le := hb.arena_len_le, wlen_le := hpst.ok.wlen_le
-      trail_end_le := hpst.ok.trail_end_le, propagated_le := hpst.ok.propagated_le }
-  have e_va : vs''.values = vs'.values := patchArr_mem (a := .values) (by decide)
-  have e_lv : vs''.level = vs'.level := patchArr_mem (a := .level) (by decide)
-  have e_rs : vs''.reason = vs'.reason := patchArr_mem (a := .reason) (by decide)
-  have e_tr : vs''.trail = vs'.trail := patchArr_mem (a := .trail) (by decide)
-  have e_tp : vs''.trail_pos = vs'.trail_pos := patchArr_mem (a := .trail_pos) (by decide)
-  have e_ft : vs''.frame_trail = vs.frame_trail :=
-    patchArr_not_mem (a := .frame_trail) (by decide)
-  have e_wv : vs''.watch_vec = vs'.watch_vec := patchArr_mem (a := .watch_vec) (by decide)
-  have e_ws : vs''.watch_stk = vs'.watch_stk := patchArr_mem (a := .watch_stk) (by decide)
-  have e_ar : vs''.arena = vs.arena := patchArr_not_mem (a := .arena) (by decide)
-  have hw0 : Spec.Dense.WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
-      vs.arena vs.watch_vec vs.watch_stk := by
-    have hw := hcw.watches; rw [hdm] at hw
-    simp only [Spec.Dense.ModeWatchesInv, ↓reduceIte] at hw; exact hw
-  have hmwi' : Spec.Dense.ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
-      h'.dense_mode vs''.arena vs''.watch_vec vs''.watch_stk := by
-    change Spec.Dense.ModeWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wlen'.toNat
-      h.dense_mode vs''.arena vs''.watch_vec vs''.watch_stk
-    rw [Spec.Dense.ModeWatchesInv, ite_eq_left hdm]
-    refine ⟨by rw [e_wv, e_ws]; exact hpst.ok.layout, fun l hl => ?_⟩
-    rw [e_ar, e_wv, e_ws]
-    have hwe := hpst.watch_ext l hl
-    have hadd : Spec.Dense.watchSize vs.watch_vec l +
-        (Spec.Dense.watchSize vs'.watch_vec l - Spec.Dense.watchSize vs.watch_vec l) =
-        Spec.Dense.watchSize vs'.watch_vec l := by omega
-    rw [← hadd]
-    exact watchSlice_of_binExtend (hw0.slices l hl) hwe.2.1 _ fun k hk1 hk2 =>
-      hwe.2.2 k hk1 (by omega)
-  have har' : Spec.Dense.ArenaClausesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat vs''.arena := by
-    change Spec.Dense.ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs''.arena
-    rw [e_ar]; exact hcw.arena
-  have hcw' := coreWitness_lvl0_of_trail hpst.ok.trail_ok hpst.ok.cur_level_zero har' hmwi'
-    (by change Spec.Arena.arenaLargeSrchOk
-          (arenaClauseRefs vs''.arena h'.arena_len.toNat) vs''.arena
-        rw [e_ar]; exact hcw.srch_ok)
-    e_va e_lv e_rs e_tr e_tp (e_ft.trans (hpst.unowned_eq .frame_trail (by decide)).symm)
-  have hwext'' : Spec.Clause.WatchBinExtendOk F_cur h vs vs'' := by
-    intro l hl; rw [e_wv, e_ws]; exact hpst.watch_ext l hl
-  have hdw_fn : DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs'' := fun hdw =>
-    Proofs.Clause.watchBinExtendOk_denseWatchLargeOk hw0 hdw hwext'' rfl rfl rfl hpst.oom_zero e_ar
-  have hdw_oom_fn : DenseWatchLargeOk (h.set_oom 1#64) vs →
-      DenseWatchLargeOk (h'.set_oom 1#64) vs'' := fun hdw =>
-    Proofs.Clause.watchBinExtendOk_denseWatchLargeOk (h := h.set_oom 1#64)
-      (h' := h'.set_oom 1#64) hw0 hdw hwext'' rfl rfl rfl
-      (fun h0 => False.elim (by change (1#64 : BitVec 64) = 0#64 at h0; cases h0)) e_ar
-  exact hQ r h' vs'' m' ⟨hcf, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hb' hlen'' hcw' hdw_fn hdw_oom_fn
-    hpst.ok.cur_level_zero hdm rfl rfl e_ar hpst.ret hpst.on_20 hpst.on_2 hm2
 
 public theorem subst_backtrack_le :
     Proofs.Substitute.substBacktrackSpec.Le Spec.Backtrack.backtrackSpec := by
@@ -578,48 +507,46 @@ public theorem sparseCollect_core_le {as : List ArrayFieldTag}
       h'.dense_mode = 0#64 → h'.fuel = h.fuel → h.trail_end.toNat ≤ h'.trail_end.toNat →
       (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) →
       (r = 0#64 ∨ r = 1#64 → h'.oom = 0#64) →
-      (r = 1#64 → h.trail_end.toNat < h'.trail_end.toNat) → (r = 2#64 → F0.Unsat) →
+      (r = 1#64 → h.trail_end.toNat < h'.trail_end.toNat) →
+      (h.cur_level = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+        vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?) →
+      (r = 1#64 → ∃ l < 2 * h'.cur_vars.toNat,
+        vs'.values[l]?.getD 0#8 = 1#8 ∧
+        (h.cur_level = 0#64 → vs.values[l]?.getD 0#8 = 0#8)) →
+      (r = 2#64 → F0.Unsat) →
       (r = 3#64 → h'.oom ≠ 0#64) →
       (∀ a, a ∉ Spec.Collect.sparseCollectArrs → vs' a = vs a) →
       (Eq (h'.At hp) ⋆ ArrSet h' as vs' ⋆ R) m' → Q (r, ()) m') :
     Spec.Collect.sparseCollectSpec (hp, ()) m Q X := by
-  let vs0 : ArrVals := { vs with frame_trail := [] }
-  have hvs0_eq : ∀ a ∈ Spec.Collect.sparseCollectArrs, vs0 a = vs a := fun a ha => by
-    have hne : a ≠ .frame_trail := fun h0 => absurd (h0 ▸ ha) (by decide)
-    cases a <;> first | rfl | exact absurd rfl hne
   have hm0 := arrSet_carve_mem hsub hnd sparseCollectArrs_nodup hp h vs hm
-  have hcongr : ArrSet h Spec.Collect.sparseCollectArrs vs =
-      ArrSet h Spec.Collect.sparseCollectArrs vs0 :=
-    ArrSet.congr_vals fun a ha => (hvs0_eq a ha).symm
-  rw [hcongr] at hm0
-  have hlen0 : Spec.Dense.ArrLensOk h Spec.Collect.sparseCollectArrs vs0 := fun a ha => by
-    rw [hvs0_eq a ha]; exact hlen a (hsub ha)
-  have hl0_0 : Spec.Dense.Level0WitnessInv F0 F_cur h vs0 := level0Witness_congr hl0
-    hl0.cur_level_zero rfl rfl rfl hl0.arena hl0.watches hl0.srch_ok rfl rfl rfl rfl rfl
-  have hcw0 : Spec.Dense.CoreWitnessInv F0 F_cur h vs0 :=
-    hl0_0.toCore (by change (([] : List (BitVec 32))[0]?.getD 0#32).toNat ≤ _; simp)
+  have hlen0 : Spec.Dense.ArrLensOk h Spec.Collect.sparseCollectArrs vs := arrLensOk_sub hsub hlen
+  have hcw0 : Spec.Dense.CoreWitnessInv F0 F_cur h vs := hl0.toCore0
   have hcl0_zero : 0 < h.cur_level.toNat → False := fun hgt => by
     have hz : h.cur_level.toNat = 0 := by rw [hl0.cur_level_zero]; rfl
     omega
-  have hdw0 : 0 < h.cur_level.toNat → DenseWatchLargeOk h vs0 := fun hgt =>
+  have hdw0 : 0 < h.cur_level.toNat → DenseWatchLargeOk h vs := fun hgt =>
     False.elim (hcl0_zero hgt)
-  have hmarked : 0 < h.cur_level.toNat → Spec.Collect.CollectReasonsMarked h vs0 := fun hgt =>
+  have hmarked : 0 < h.cur_level.toNat → Spec.Collect.CollectReasonsMarked h vs := fun hgt =>
     False.elim (hcl0_zero hgt)
   have hcw0_ex : ∃ dm0 oom0 : BitVec 64, (0 < h.cur_level.toNat → dm0 = 0#64 ∧ oom0 = h.oom) ∧
-      Spec.Dense.CoreWitnessInv F0 F_cur ((h.set_dense_mode dm0).set_oom oom0) vs0 :=
+      Spec.Dense.CoreWitnessInv F0 F_cur ((h.set_dense_mode dm0).set_oom oom0) vs :=
     ⟨h.dense_mode, h.oom, fun hgt => False.elim (hcl0_zero hgt), by cases h; exact hcw0⟩
-  refine ⟨h, F0, F_cur, vs0, ArrSet h (as.filter (· ∉ Spec.Collect.sparseCollectArrs)) vs ⋆ R,
+  refine ⟨h, F0, F_cur, vs, ArrSet h (as.filter (· ∉ Spec.Collect.sparseCollectArrs)) vs ⋆ R,
     hb, hm6.scratch_cap_lt, hlen0, hcw0_ex, hdw0, hnodup, hdm, hmarked, hm0, ?_⟩
-  intro r unass' unfl' te' alen' wlen' wu' fred' ni' nr' nb' oom' vs' m' h'
-    hb' hlen' hunown hret hll' hcw' hdw' hnd' hte_le h01 _ hr1 hr2 hr3 hm'
+  intro r h' vs' m' hfr hb' hlen' _hun_c hret hll' hcw' hdw' hnd' _hgarb' _h0garb
+    hcl_le h01 _hpos_c hte_le h1 hvp h1u h2 h3 hm'
   let vs'' := patchArr Spec.Collect.sparseCollectArrs vs' vs
-  have hm2 := arrSet_merge_mem hsub hnd sparseCollectArrs_nodup hp (h := h) (h' := h') rfl hm'
-  have hlen'' : Spec.Dense.ArrLensOk h' as vs'' := arrLensOk_patch rfl hlen' hlen
+  have hm2 := arrSet_merge_mem hsub hnd sparseCollectArrs_nodup hp (h := h) (h' := h') hfr.cfg hm'
+  have hlen'' : Spec.Dense.ArrLensOk h' as vs'' := arrLensOk_patch hfr.cfg hlen' hlen
   have hvs''_mem : ∀ a ∈ Spec.Collect.sparseCollectArrs, vs'' a = vs' a :=
     fun _ ha => patchArr_mem ha
   have hvs''_nmem : ∀ a, a ∉ Spec.Collect.sparseCollectArrs → vs'' a = vs a :=
     fun _ ha => patchArr_not_mem ha
-  have hcl0' : h'.cur_level = 0#64 := hl0.cur_level_zero
+  have hcl0' : h'.cur_level = 0#64 := by
+    apply BitVec.eq_of_toNat_eq
+    have hz : h.cur_level.toNat = 0 := by rw [hl0.cur_level_zero]; rfl
+    change h'.cur_level.toNat = 0
+    omega
   have hl0_raw := hcw'.toLevel0 hcl0'
   have e_ar : vs''.arena = vs'.arena := hvs''_mem .arena (by decide)
   have e_wv : vs''.watch_vec = vs'.watch_vec := hvs''_mem .watch_vec (by decide)
@@ -650,8 +577,14 @@ public theorem sparseCollect_core_le {as : List ArrayFieldTag}
     rw [e_ar, e_ll]; exact hll'
   have hnd'' : Spec.Dense.ArenaVarsNodup h'.arena_len.toNat vs''.arena := by
     rw [e_ar]; exact hnd'
-  exact hQ r h' vs'' m' ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hb' hlen'' hl0'' hdw'' hnd'' hll''
-    hdm rfl hte_le hret h01 (fun h1 => (hr1 h1).2) (fun h2 => (hr2 h2).2) hr3 hvs''_nmem hm2
+  exact hQ r h' vs'' m'
+    ⟨hfr.cfg, hfr.cur_vars, hfr.tmp_len, hfr.min_clr_len, hfr.extend_len,
+     hfr.delayed_len, hfr.d_cur, hfr.d_val⟩
+    hb' hlen'' hl0'' hdw'' hnd'' hll'' (hfr.dense_mode.trans hdm) hfr.fuel
+    (hte_le hl0.cur_level_zero) hret h01 (fun h1r => (h1 h1r).2 hl0.cur_level_zero)
+    (fun h0 l hl hne => by simpa only [e_va] using hvp h0 l hl hne)
+    (fun h1r => by simpa only [e_va] using h1u h1r)
+    h2 h3 hvs''_nmem hm2
 
 public theorem dense_backtrack_le :
     Proofs.Dense.backtrackSpec.Le Spec.Backtrack.backtrackSpec := by
@@ -668,7 +601,8 @@ public theorem dense_backtrack_le :
     Proofs.Dense.denseWatchLargeOk_congr hdw bm.dm bm.df.cur_vars bm.al bm.oom
       e_ar (hun .watch_vec (by decide)) (hun .watch_stk (by decide))
   refine hQ h' vs' m' bm.df (bm.denseBounds hb) hl' hcw' hdw' hcl0 bm.dm bm.oom bm.fl bm.al
-    e_ar (hun .last_learned (by decide)) ?_
+    e_ar (hun .last_learned (by decide)) (congrArg (·[23]?) (hun .glue_used (by decide)))
+    (hun .lit_mark (by decide)) ?_
   simpa only [Proofs.Dense.denseEmpFrame, sep_emp, sep_assoc] using hm'
 
 public theorem dense_sparseCollect_le :
@@ -677,7 +611,7 @@ public theorem dense_sparseCollect_le :
   have hsub : Spec.Collect.sparseCollectArrs ⊆ Proofs.Dense.sparseCollectArrs := by decide
   have hnd : Proofs.Dense.sparseCollectArrs.Nodup := by decide
   exact sparseCollect_core_le hnd hsub hb hm6 hlen hl0 hnodup hdm hm fun r h' vs' m' hfr hb'
-    hlen' hl0' hdw' hnd' hll' hdm' hfl' hte' hret h01 h1 h2 _ _ hm' =>
+    hlen' hl0' hdw' hnd' hll' hdm' hfl' hte' hret h01 h1 _hvp _h1u h2 _ _ hm' =>
     hQ r h' vs' m' hfr hb' hlen' hl0' hdw' hnd' hll' hdm' hfl' hte' hret h1 h2 hm'
 
 public theorem dense_flushBinaryWatches_le :
@@ -748,8 +682,84 @@ public theorem dense_flushBinaryWatches_le :
         rw [e_ar]; exact hcw.srch_ok)
     e_va e_lv e_rs e_tr e_tp e_ft rfl hcl0
   refine hQ h' vs'' m' ⟨hcf, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ hb' hlen'' hcw' hdw' hcl0 hdm
-    rfl rfl e_ar e_ll ?_
+    rfl rfl e_ar e_ll rfl rfl ?_
   simpa only [Proofs.Dense.denseEmpFrame, sep_emp, sep_assoc] using hm2
+
+private theorem watchSliceOk_binPrefix {F_cur : List (List Nat)} {cv alen : Nat}
+    {ar wstk : List (BitVec 32)} {lit : Nat} :
+    ∀ {bn p rem : Nat}, bn ≤ rem →
+      (∀ j < bn, (wstk[p + j]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32) →
+      Spec.Dense.WatchSliceOk F_cur cv alen ar wstk lit p rem →
+      (∀ k < bn, ∃ w0, wstk[p + k]? = some w0 ∧ (w0 &&& 0x80000000#32) ≠ 0#32 ∧
+        w0 ≠ 0xFFFFFFFF#32 ∧ (w0 &&& 0x7FFFFFFF#32).toNat < 2 * cv ∧
+        (cnfOfClauses F_cur).EntailsClause (cnfClause [lit, (w0 &&& 0x7FFFFFFF#32).toNat])) ∧
+      Spec.Dense.WatchSliceOk F_cur cv alen ar wstk lit (p + bn) (rem - bn) := by
+  intro bn
+  induction bn with
+  | zero =>
+    intro p rem _ _ hsl
+    refine ⟨fun k hk => absurd hk (Nat.not_lt_zero _), ?_⟩
+    simpa using hsl
+  | succ bn ih =>
+    intro p rem hle hbin hsl
+    have hb0 := hbin 0 (Nat.zero_lt_succ _)
+    cases hsl with
+    | empty => omega
+    | large hw _ h0 _ _ _ =>
+      rw [Nat.add_zero] at hb0
+      rw [hw, Option.getD_some] at hb0
+      exact absurd h0 hb0
+    | bin hw hnf hne hlt hent hrest =>
+      have ⟨hpref, htail⟩ := ih (p := p + 1) (by omega)
+        (fun j hj => by rw [Nat.add_assoc, Nat.add_comm 1 j]; exact hbin (j + 1) (by omega)) hrest
+      refine ⟨fun k hk => ?_, ?_⟩
+      · cases k with
+        | zero => exact ⟨_, by simpa using hw, hnf, hne, hlt, hent⟩
+        | succ k' =>
+          obtain ⟨w', hw', hprops⟩ := hpref k' (by omega)
+          exact ⟨w', by rw [show p + (k' + 1) = p + 1 + k' by omega]; exact hw', hprops⟩
+      · rw [show p + (bn + 1) = p + 1 + bn by omega, Nat.add_sub_add_right]
+        exact htail
+
+private theorem watchSliceOk_prepend_bins {F_cur : List (List Nat)} {cv alen : Nat}
+    {ar wstk' : List (BitVec 32)} {lit : Nat} :
+    ∀ {n p rem : Nat},
+      (∀ j < n, ∃ w0, wstk'[p + j]? = some w0 ∧ (w0 &&& 0x80000000#32) ≠ 0#32 ∧
+        w0 ≠ 0xFFFFFFFF#32 ∧ (w0 &&& 0x7FFFFFFF#32).toNat < 2 * cv ∧
+        (cnfOfClauses F_cur).EntailsClause (cnfClause [lit, (w0 &&& 0x7FFFFFFF#32).toNat])) →
+      Spec.Dense.WatchSliceOk F_cur cv alen ar wstk' lit (p + n) rem →
+      Spec.Dense.WatchSliceOk F_cur cv alen ar wstk' lit p (rem + n) := by
+  intro n
+  induction n with
+  | zero => intro p rem _ hsl; simpa using hsl
+  | succ n ih =>
+    intro p rem hbins hsl
+    obtain ⟨w0, hw0, hnf, hne, hlt, hent⟩ := hbins 0 (Nat.zero_lt_succ _)
+    have hsl' := ih (p := p + 1) (rem := rem)
+      (fun j hj => by rw [Nat.add_assoc, Nat.add_comm 1 j]; exact hbins (j + 1) (by omega))
+      (by rw [← show p + (n + 1) = p + 1 + n by omega]; exact hsl)
+    rw [show rem + (n + 1) = rem + n + 1 by omega]
+    exact .bin (by simpa using hw0) hnf hne hlt hent hsl'
+
+private theorem arenaWatchLargePairs_drop_binPrefix {wstk : List (BitVec 32)} :
+    ∀ {bn p rem : Nat}, bn ≤ rem →
+      (∀ j < bn, (wstk[p + j]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32) →
+      Spec.Arena.arenaWatchLargePairs wstk p rem =
+        Spec.Arena.arenaWatchLargePairs wstk (p + bn) (rem - bn)
+  | 0, _, _, _, _ => by simp
+  | bn + 1, p, rem + 1, hle, hbin => by
+    have hp0 := hbin 0 (Nat.zero_lt_succ bn)
+    simp only [Nat.add_zero] at hp0
+    have hlhs : Spec.Arena.arenaWatchLargePairs wstk p (rem + 1) =
+        Spec.Arena.arenaWatchLargePairs wstk (p + 1) rem := by
+      cases rem <;> simp [Spec.Arena.arenaWatchLargePairs, hp0]
+    rw [hlhs]
+    have ih := arenaWatchLargePairs_drop_binPrefix (wstk := wstk) (bn := bn) (p := p + 1)
+      (rem := rem) (by omega) (fun j hj => by
+        simpa [Nat.add_assoc, Nat.add_comm 1 j] using hbin (j + 1) (by omega))
+    rw [show p + (bn + 1) = (p + 1) + bn by omega,
+      show rem + 1 - (bn + 1) = rem - bn by omega]
+    exact ih
 
 public theorem dense_sortBinaryWatches_le :
     Proofs.Dense.sortBinaryWatchesSpec.Le Spec.Watch.sortBinaryWatchesSpec := by
@@ -760,30 +770,79 @@ public theorem dense_sortBinaryWatches_le :
   have hwhb : Spec.Watch.WatchHdrBounds h :=
     { max_vars_lt := hb.max_vars_lt, wcap_lt := hb.wcap_lt
       cur_vars_le := hb.cur_vars_le, wlen_le := hb.wlen_le }
+  have hlay : WatchStackLayout h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk :=
+    Proofs.Dense.modeWatchesInv_layout hl0.watches
   refine ⟨h, vs,
     ArrSet h (Spec.Dense.resumeSparseArrs.filter (· ∉ Spec.Watch.watchBaseArrs)) vs ⋆ R,
-    hwhb, arrLensOk_sub hsub hlen, hm0, ?_⟩
-  have heta : { vs with watch_stk := vs.watch_stk } = vs := by cases vs; rfl
-  refine hQ vs.watch_stk m (hlen .watch_stk (by decide)) ?_ ?_ ?_
-  · rw [heta]; exact hl0
-  · rw [heta]; exact hdw
-  · rw [heta]; exact hm
+    hwhb, arrLensOk_sub hsub hlen, hlay, hm0, ?_⟩
+  intro wstk' m' _ hlen_w hlay' hsort hm'
+  let vs' := { vs with watch_stk := wstk' }
+  have hm2 := arrSet_merge_mem hsub Spec.Dense.resumeSparseArrs_nodup watchBaseArrs_nodup hp
+    (h := h) (h' := h) rfl hm'
+  have hpatch : patchArr Spec.Watch.watchBaseArrs (vs.set .watch_stk wstk') vs = vs' := by
+    apply ArrVals.ext; intro a
+    by_cases ha : a ∈ Spec.Watch.watchBaseArrs
+    · rw [patchArr_mem ha]
+      cases a <;> first | rfl | exact absurd ha (by decide)
+    · rw [patchArr_not_mem ha]
+      cases a <;> first | rfl | exact absurd (by decide) ha
+  rw [hpatch] at hm2
+  have hmw0 := hl0.watches
+  simp only [Spec.Dense.ModeWatchesInv, hdm, ↓reduceIte] at hmw0
+  have hmw' : Spec.Dense.ModeWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
+      h.dense_mode vs'.arena vs'.watch_vec vs'.watch_stk := by
+    simp only [Spec.Dense.ModeWatchesInv, hdm, ↓reduceIte]
+    refine ⟨hlay', fun l hl => ?_⟩
+    obtain ⟨bn, hbn, hpref, htail⟩ := hsort l hl
+    have ⟨hbins, hsl_tail⟩ := watchSliceOk_binPrefix hbn
+      (fun j hj => (hpref j hj).1) (hmw0.slices l hl)
+    have hsl_tail' := watchSliceOk_of_defrag (wstk' := wstk') hsl_tail fun k hk => by
+      rw [Nat.add_assoc]
+      exact htail (bn + k) (by omega) (by omega)
+    rw [← Nat.sub_add_cancel hbn]
+    refine watchSliceOk_prepend_bins (fun j hj => ?_) hsl_tail'
+    obtain ⟨k, hk, heq⟩ := (hpref j hj).2
+    obtain ⟨w0, hw0, hprops⟩ := hbins k hk
+    exact ⟨w0, heq.trans hw0, hprops⟩
+  have hl0' : Spec.Dense.Level0WitnessInv F0 F_cur h vs' := { hl0 with watches := hmw' }
+  have hdw' : DenseWatchLargeOk h vs' := by
+    intro hdm' l hl
+    obtain ⟨bn, hbn, hpref, htail⟩ := hsort l hl
+    have hbin_new : ∀ j < bn,
+        (wstk'[watchOff vs.watch_vec l + j]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32 := fun j hj => by
+      obtain ⟨k, hk, heq⟩ := (hpref j hj).2
+      rw [heq]
+      exact (hpref k hk).1
+    have hp_eq : Spec.Arena.arenaWatchLargePairs wstk'
+          (watchOff vs.watch_vec l) (watchSize vs.watch_vec l) =
+        Spec.Arena.arenaWatchLargePairs vs.watch_stk
+          (watchOff vs.watch_vec l) (watchSize vs.watch_vec l) := by
+      rw [arenaWatchLargePairs_drop_binPrefix hbn hbin_new,
+        arenaWatchLargePairs_drop_binPrefix hbn (fun j hj => (hpref j hj).1)]
+      exact Proofs.Dense.arenaWatchLargePairs_congr fun k hk => by
+        rw [Nat.add_assoc]
+        exact htail (bn + k) (by omega) (by omega)
+    simpa only [vs', hp_eq] using hdw hdm' l hl
+  refine hQ wstk' m' hlen_w hl0' hdw' ?_
+  simpa only [Proofs.Dense.denseEmpFrame, sep_emp, sep_assoc] using hm2
 
 public theorem dense_assignAtLevel_le :
     Proofs.Dense.assignAtLevelSpec.Le Spec.Backtrack.assignAtLevelSpec := by
   rintro ⟨hp, lit, rsn, alvl, ⟨⟩⟩ m Q X ⟨h, vs, R, hb, hlen, hlit, hte, hvals, hal, hm, hQ⟩
-  have hsub : assignArrs ⊆ Spec.Dense.densePropArrs := by decide
+  have hsub : assignDeactArrs ⊆ Spec.Dense.densePropArrs := by decide
   have hm0 : (Eq (h.At hp) ⋆ ArrSet h Spec.Dense.densePropArrs vs ⋆ R) m := by
     simpa only [Proofs.Dense.denseEmpFrame, sep_emp, sep_assoc] using hm
-  refine assignAtLevel_core_le Spec.Dense.densePropArrs_nodup hsub (dimacs2_lt_i31 hb.max_vars_lt)
-    hb.cur_vars_le hlen hm0 (fun hbad => by
+  refine assignAtLevel_deact_core_le Spec.Dense.densePropArrs_nodup hsub
+    (dimacs2_lt_i31 hb.max_vars_lt) hb.cur_vars_le hlen hm0 (fun hbad => by
       rcases hbad with h1 | h2 | h3
       · omega
       · have := hb.cur_vars_le; omega
       · simp [hvals] at h3) ?_
-  intro _ flags' phases' unass' m' hfl hph hm'
-  rw [hal] at hm'; simp only [↓reduceIte] at hm'
-  refine hQ flags' phases' unass' (h.unflushed + 1#64) m' hfl hph ?_
+  intro _ flags' unass' qsi' qss' qf' ql' hl' qp' qn' hp' ps' phases' m'
+    hfl hph hqp hqn hhp hps _ h' vs' hm'
+  dsimp only [h', vs'] at hm'; rw [hal] at hm'; simp only [↓reduceIte] at hm'
+  refine hQ flags' phases' unass' (h.unflushed + 1#64) qsi' qss' qf' ql' hl' qp' qn' hp' ps' m'
+    hfl hph hqp hqn hhp hps ?_
   dsimp only [Proofs.Dense.denseEmpFrame]
   simpa only [sep_emp, sep_assoc] using hm'
 
@@ -794,7 +853,7 @@ public theorem dense_assignUnit_le :
   have hm0 : (Eq (h.At hp) ⋆ ArrSet h Spec.Dense.denseUnitArrs vs ⋆ R) m := by
     simpa only [Proofs.Dense.denseEmpFrame, sep_emp, sep_assoc] using hm
   refine assignUnit_core_le Spec.Dense.denseUnitArrs_nodup hsub hb hlen hcw (fun _ => hent) hm0 ?_
-  intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' vs' m' h'
+  intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' vs' m' h'
     hb' hlen' hcw' hcl0' hunown hfail hm'
   have har : vs'.arena = vs.arena := hunown .arena (by decide)
   have hdpf : Spec.Dense.DensePropFrame h h' vs vs' :=

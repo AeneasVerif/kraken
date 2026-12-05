@@ -116,10 +116,11 @@ public theorem rephaseSpec_xfree : Spec.XFree rephaseSpec := by xfree
 
 /-! ## 2. Footprint `Subset` & `Nodup` Facts -/
 
-/-- Exact `12`-array footprint of `kissat_propagate_beyond_conflicts`. -/
+/-- Exact `19`-array footprint of `kissat_propagate_beyond_conflicts`. -/
 @[expose] public def walkPropBeyondArrs : List ArrayFieldTag :=
   [.values, .flags, .level, .reason, .trail, .trail_pos,
-   .watch_vec, .arena, .watch_stk, .phases, .wsort, .delayed]
+   .watch_vec, .arena, .watch_stk, .phases, .q_prev, .q_next, .q_stamp,
+   .heap, .pos, .score, .glue_used, .wsort, .delayed]
 
 public theorem walkPropBeyondArrs_nodup : walkPropBeyondArrs.Nodup := by decide
 public theorem walkPropBeyondArrs_sub_warmup : walkPropBeyondArrs ⊆ walkWarmupArrs := by decide
@@ -166,11 +167,14 @@ public theorem walkBreakArrs_sub_pick : walkBreakArrs ⊆ walkPickArrs := by dec
 
 /-! ## 3. Small-Footprint `kissat_propagate_beyond_conflicts` (`walkPropBeyondSpec`) -/
 
-/-- Exact `9`-field header update performed by `kissat_propagate_beyond_conflicts`. -/
+/-- Exact `14`-field header update performed by `kissat_propagate_beyond_conflicts`. -/
 @[expose] public noncomputable def walkPropBeyondHdr (h : FullHdr)
-    (te' prop' unass' unfl' wlen' wu' fuel' oom' st' : BitVec 64) : FullHdr :=
-  ((((((((h.set_trail_end te').set_propagated prop').set_unassigned unass').set_unflushed
-    unfl').set_wlen wlen').set_wusable wu').set_fuel fuel').set_oom oom').set_search_ticks st'
+    (te' prop' unass' unfl' wlen' wu' fuel' oom' st' qsi' qss' qf' ql' hl' : BitVec 64) :
+    FullHdr :=
+  (((((((((((((h.set_trail_end te').set_propagated prop').set_unassigned unass').set_unflushed
+    unfl').set_wlen wlen').set_wusable wu').set_fuel fuel').set_oom oom').set_search_ticks
+    st').set_q_search_idx qsi').set_q_search_stamp qss').set_q_first qf').set_q_last
+    ql').set_heap_len hl'
 
 /-- Small-footprint `M6HdrExt + walkPropBeyondArrs` contract for
 `kissat_propagate_beyond_conflicts`. -/
@@ -182,11 +186,13 @@ public theorem walkBreakArrs_sub_pick : walkBreakArrs ⊆ walkPickArrs := by dec
       ArrLensOk h walkPropBeyondArrs vs ∧ CoreWitnessInv F0 F_cur h vs ∧
       DenseWatchLargeOk h vs ∧ ArenaVarsNodup h.arena_len.toNat vs.arena ∧ h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h walkPropBeyondArrs vs ⋆ R) m ∧
-      ∀ (te' prop' unass' unfl' wlen' wu' fuel' oom' st' r : BitVec 64)
+      ∀ (te' prop' unass' unfl' wlen' wu' fuel' oom' st' qsi' qss' qf' ql' hl' r : BitVec 64)
         (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         let h' := walkPropBeyondHdr h te' prop' unass' unfl' wlen' wu' fuel' oom' st'
+          qsi' qss' qf' ql' hl'
         M6Geom hp ext' → DenseHdrBounds h' → ArrLensOk h' walkPropBeyondArrs vs' →
         (∀ a, a ∉ walkPropBeyondArrs → vs' a = vs a) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         ArenaPermEq h.arena_len.toNat vs.arena vs'.arena →

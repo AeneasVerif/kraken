@@ -121,6 +121,7 @@ public theorem m6ExtW2aRel_wm4Write (ext : List (BitVec 64)) (v : BitVec 64) :
         h'.cur_level = 0#64 → h'.dense_mode = h.dense_mode → h'.probing = h.probing →
         h'.oom = h.oom → h'.fuel = h.fuel → h'.arena_len = h.arena_len →
         vs'.arena = vs.arena → vs'.last_learned = vs.last_learned →
+        vs'.lit_mark = vs.lit_mark → vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ ArrSet h' enterDenseArrs vs' ⋆ F hp h' ⋆ R) m' → Q () m'
 
 public abbrev bbBacktrackSpec : Spec [i64, i64] [] :=
@@ -148,6 +149,7 @@ public theorem bbBacktrackSpec_xfree : Spec.XFree bbBacktrackSpec := by xfree
         h'.cur_level = 0#64 → h'.dense_mode = 0#64 → h'.probing = h.probing →
         h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) → (r = 1#64 → F0.Unsat) →
+        vs'.lit_mark = vs.lit_mark → vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' enterDenseArrs vs' ⋆
           F hp h' ⋆ R) m' → Q (r, ()) m'
 
@@ -213,6 +215,7 @@ public theorem bbPrioritizeBinCapSpec_xfree : Spec.XFree bbPrioritizeBinCapSpec 
         h'.cur_level = 0#64 → h'.dense_mode = 0#64 → h'.probing = h.probing →
         h'.fuel = h.fuel → h'.arena_len = h.arena_len →
         vs'.arena = vs.arena → vs'.last_learned = vs.last_learned →
+        vs'.lit_mark = vs.lit_mark → vs'.glue_used[23]? = vs.glue_used[23]? →
         (ok = false → F0.Unsat) →
         (Eq (h'.At hp) ⋆ ArrSet h' enterDenseArrs vs' ⋆ F hp h' ⋆ R) m' → Q (ok, ()) m'
 
@@ -252,6 +255,7 @@ public theorem bbAddTicksSpec_xfree : Spec.XFree bbAddTicksSpec := by xfree
         h'.cur_level = 0#64 → h'.dense_mode = 0#64 → h'.probing = h.probing →
         h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+        vs'.lit_mark = vs.lit_mark → vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' enterDenseArrs vs' ⋆
           F hp h' ⋆ R) m' → Q (r, ()) m'
 

@@ -46,9 +46,9 @@ public theorem kissat_walk_wp {Γ : Env}
   refine hWarmup (hp, ()) m _ X
     ⟨h0, F0, F_cur, ext0, vs0, ArrSet h0 (walkArrs.filter (· ∉ walkWarmupArrs)) vs0 ⋆ R,
       hg0, hb0, hdel0, (fun a ha => hlen0 a (walkWarmupArrs_sub_walk ha)), hcw0, hwat0, hnd0,
-      hdm0, hm_w, fun unass1 te1 prop1 unfl1 wlen1 wu1 hl1 qsi1 qss1 ta1 ba1 oom1 fuel1 ext1
-        vs1 m1 hg1 hb1 hlen1 hun1 hcw1 hwat1 hnd1 hperm1 hfu1 hfd1 hm1 => ?_⟩
-  let h1 := warmupHdr h0 unass1 te1 prop1 unfl1 wlen1 wu1 hl1 qsi1 qss1 ta1 ba1 oom1 fuel1
+      hdm0, hm_w, fun unass1 te1 prop1 unfl1 wlen1 wu1 hl1 qsi1 qss1 qf1 ql1 ta1 ba1 oom1
+        fuel1 ext1 vs1 m1 hg1 hb1 hlen1 hun1 hgl1 hcw1 hwat1 hnd1 hperm1 hfu1 hfd1 hm1 => ?_⟩
+  let h1 := warmupHdr h0 unass1 te1 prop1 unfl1 wlen1 wu1 hl1 qsi1 qss1 qf1 ql1 ta1 ba1 oom1 fuel1
   have hcfg1 : h0.CfgEq h1 := by cases h0; rfl
   have hm1_walk := walk_merge_xin walkWarmupArrs_sub_walk walkArrs_nodup walkWarmupArrs_nodup
     hcfg1 hun1 hm1
@@ -62,8 +62,6 @@ public theorem kissat_walk_wp {Γ : Env}
   have hlm1 : LitMarksClear h1.max_vars.toNat vs1.lit_mark := by
     have hke : vs1.lit_mark = vs0.lit_mark := hun1 .lit_mark (by decide)
     rw [hmx1, hke]; exact hlm0
-  have hgl1 : vs1.glue_used[23]? = vs0.glue_used[23]? :=
-    congrArg (fun x => x[23]?) (hun1 .glue_used (by decide))
   refine wp_call_of_spec (as := [i64]) (bs := []) (Arg.var hp, PUnit.unit) _ ?_
   have hm1_r0 := walk_carve_xin walkRunArrs_sub_walk walkArrs_nodup walkRunArrs_nodup hm1_walk
   have hm1_r : (Eq (h1.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆ ArrSet h1 walkRunArrs vs1 ⋆

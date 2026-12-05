@@ -237,7 +237,7 @@ public theorem kissat_resume_sparse_mode_wp_framed (Γ : Env) (trackTrail : Bool
                             ← hF hp h2 h2p ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩]
                           clear hm2; framecalc
                         · intro pr h3 ext3 vs3 m3 hm6g3 hm6r3 hfr3 hb3 hlen3 hw3 hwat3 hnd3 hll3
-                            hdm3 _ hfl3 _ hpr1 hgu3 _ hm3
+                            hdm3 hfl3 _ hpr1 hgu3 _ hm3
                           have hfr03 : HFr h h3 := hHFr.trans hfr02p hfr3
                           have hm6c3 : DenseM6CapBounds h3 :=
                             ⟨by have hd : h3.delayed_cap = h2p.delayed_cap :=

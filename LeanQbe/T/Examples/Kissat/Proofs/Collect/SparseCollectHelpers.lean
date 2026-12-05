@@ -174,7 +174,7 @@ public theorem flush_post_ok {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitV
     have := hb.arena_cap_lt; have := hb.arena_len_le; omega
   have hst_tn : (BitVec.ofNat 64 st).toNat = st := Nat.mod_eq_of_lt hst_lt_264
   have hrel0 : SweepHdrRel h hF vs vsF :=
-    { cf := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    { cf := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
       cl_le := Nat.le_refl _
       ft_pos := fun _ => rfl
       ll := rfl
@@ -185,6 +185,7 @@ public theorem flush_post_ok {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitV
           ArrVals.get_set_ne _ (ne_of_not_mem_sparse .watch_vec ha) wvec']
         exact ArrVals.get_set_ne vs (ne_of_not_mem_sparse .arena ha) arPre
       te_le := fun _ => Nat.le_refl _
+      vals_mono0 := fun _ _ _ _ => rfl
       oom_eq := rfl }
   have hvsF_ar : vsF.arena = arPre := rfl
   have hvsF_wv : vsF.watch_vec = wvec' := rfl
@@ -285,7 +286,9 @@ public theorem sweep_skip_step {hp : BitVec 64} {F0 : CNF Nat} {F_cur : List (Li
       vsPre.trail vsL.reason vsL.arena vsL.values hL.cur_level.toNat first_red)
     (hroot : hL.cur_level = 0#64 →
       CoreWitnessInv F0 F_cur (hL.set_arena_len (BitVec.ofNat 64 dst.toNat)) vsL ∧
-      (new_unit = true → h0.cur_level = 0#64 → h0.trail_end.toNat < hL.trail_end.toNat))
+      (new_unit = true → (h0.cur_level = 0#64 → h0.trail_end.toNat < hL.trail_end.toNat) ∧
+        ∃ l < 2 * hL.cur_vars.toNat, vsL.values[l]?.getD 0#8 = 1#8 ∧
+          (h0.cur_level = 0#64 → vs0.values[l]?.getD 0#8 = 0#8)))
     (hnu_root : new_unit = true → hL.cur_level = 0#64)
     (hpos : 0 < hL.cur_level.toNat → new_unit = false ∧ hL.cur_level = h0.cur_level ∧
       vsL.values = vs0.values ∧ vsL.level = vs0.level ∧ vsL.trail = vs0.trail ∧
@@ -846,7 +849,9 @@ public theorem sweep_keep_step {hp : BitVec 64} {F0 : CNF Nat} {F_cur : List (Li
       vsPre.trail vsL.reason vsL.arena vsL.values hC.cur_level.toNat first_red)
     (hrootC : hC.cur_level = 0#64 →
       CoreWitnessInv F0 F_cur (hC.set_arena_len (BitVec.ofNat 64 dst.toNat)) vsC ∧
-      (new_unit = true → h0.cur_level = 0#64 → h0.trail_end.toNat < hC.trail_end.toNat))
+      (new_unit = true → (h0.cur_level = 0#64 → h0.trail_end.toNat < hC.trail_end.toNat) ∧
+        ∃ l < 2 * hC.cur_vars.toNat, vsC.values[l]?.getD 0#8 = 1#8 ∧
+          (h0.cur_level = 0#64 → vs0.values[l]?.getD 0#8 = 0#8)))
     (hnu_root : new_unit = true → hC.cur_level = 0#64)
     (hposL : 0 < hC.cur_level.toNat → new_unit = false ∧ hC.cur_level = h0.cur_level ∧
       vsC.values = vs0.values ∧ vsC.level = vs0.level ∧ vsC.trail = vs0.trail ∧
@@ -1177,7 +1182,7 @@ public theorem sparseCollectHdrFrame_of_sweep {h0 hM : FullHdr}
     {dst garb' fred' ni nr wlen' wu' oom' : BitVec 64} :
     SparseCollectHdrFrame h0 (sparseCollectOutHdr hM dst garb' fred' ni nr wlen' wu' oom') :=
   ⟨hcf.cfg, hcf.cur_vars, hcf.dense_mode, hcf.inconsistent, hcf.fuel, hcf.tmp_len, hcf.probing,
-    hcf.min_clr_len, hcf.extend_len⟩
+    hcf.min_clr_len, hcf.extend_len, hcf.delayed_len, hcf.d_cur, hcf.d_val⟩
 
 private theorem coreWitnessInv_sparse_upd {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hM h' : FullHdr} {vsBase vs' : ArrVals} {dst : BitVec 64}
@@ -1341,6 +1346,11 @@ public theorem post_unsat_oom_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
     (h0.cur_level = 0#64 → h0.trail_end.toNat ≤ h'.trail_end.toNat) ∧
     (r = 1#64 → h'.cur_level = 0#64 ∧
       (h0.cur_level = 0#64 → h0.trail_end.toNat < h'.trail_end.toNat)) ∧
+    (h0.cur_level = 0#64 → ∀ l < 2 * h0.cur_vars.toNat,
+      vs0.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs0.values[l]?) ∧
+    (r = 1#64 → ∃ l < 2 * h'.cur_vars.toNat,
+      vs'.values[l]?.getD 0#8 = 1#8 ∧
+      (h0.cur_level = 0#64 → vs0.values[l]?.getD 0#8 = 0#8)) ∧
     (r = 2#64 → F0.Unsat) ∧ (r = 3#64 → h'.oom ≠ 0#64) := by
   let h' := sparseCollectOutHdr hM dst (BitVec.ofNat 64 pre_garb) fred' ni nr hM.wlen
     hM.wusable hM.oom
@@ -1382,7 +1392,7 @@ public theorem post_unsat_oom_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
     cases hM
     exact ⟨hrelM.cf.cfg, hrelM.cf.cur_vars, hrelM.cf.dense_mode, hrelM.cf.inconsistent,
       hrelM.cf.fuel, hrelM.cf.tmp_len, hrelM.cf.probing, hrelM.cf.min_clr_len,
-      hrelM.cf.extend_len⟩
+      hrelM.cf.extend_len, hrelM.cf.delayed_len, hrelM.cf.d_cur, hrelM.cf.d_val⟩
   refine ⟨hscf',
     hb', hlen', fun a ha => ?_, by rcases hr_cases with rfl | rfl <;> decide,
     hll_wf, hw', hdwl', by change ArenaVarsNodup dst.toNat vsM.arena; exact hndM,
@@ -1392,6 +1402,8 @@ public theorem post_unsat_oom_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
     hrelM.cl_le,
     fun h => by rcases hr_cases with rfl | rfl <;> simp at h,
     fun hp0 => ?_, hrelM.te_le,
+    fun h => by rcases hr_cases with rfl | rfl <;> simp at h,
+    fun h0c l hl hne => hrelM.vals_mono0 h0c l hl hne,
     fun h => by rcases hr_cases with rfl | rfl <;> simp at h,
     fun hr2' => (hr2 hr2').2, hr3⟩
   · change vs' a = vs0 a; dsimp only [vs']
@@ -1425,7 +1437,9 @@ public theorem post_rewatch_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hwEnd : CoreWitnessInv F0 F_cur (hM.set_arena_len dst) (vsM.set .last_learned llL))
     (hndM : ArenaVarsNodup dst.toNat vsM.arena)
     (hunitM : new_unit = true → hM.cur_level = 0#64 ∧
-      (h0.cur_level = 0#64 → h0.trail_end.toNat < hM.trail_end.toNat))
+      (h0.cur_level = 0#64 → h0.trail_end.toNat < hM.trail_end.toNat) ∧
+      ∃ l < 2 * hM.cur_vars.toNat, vsM.values[l]?.getD 0#8 = 1#8 ∧
+        (h0.cur_level = 0#64 → vs0.values[l]?.getD 0#8 = 0#8))
     (hposM : 0 < hM.cur_level.toNat → new_unit = false ∧ hM.cur_level = h0.cur_level ∧
       vsM.values = vs0.values ∧ vsM.level = vs0.level ∧ vsM.trail = vs0.trail ∧
       vsM.trail_pos = vs0.trail_pos ∧ hM.trail_end = h0.trail_end ∧ hM.unflushed = h0.unflushed)
@@ -1467,6 +1481,11 @@ public theorem post_rewatch_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
     (r = 1#64 → h'.cur_level = 0#64 ∧
       (h0.cur_level = 0#64 → h0.trail_end.toNat < h'.trail_end.toNat)) ∧
     (h0.cur_level = 0#64 → h0.trail_end.toNat ≤ h'.trail_end.toNat) ∧
+    (h0.cur_level = 0#64 → ∀ l < 2 * h0.cur_vars.toNat,
+      vs0.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs0.values[l]?) ∧
+    (r = 1#64 → ∃ l < 2 * h'.cur_vars.toNat,
+      vs'.values[l]?.getD 0#8 = 1#8 ∧
+      (h0.cur_level = 0#64 → vs0.values[l]?.getD 0#8 = 0#8)) ∧
     (r = 2#64 → F0.Unsat) ∧ (r = 3#64 → oomW ≠ 0#64) := by
   let h' := sparseCollectOutHdr hM dst (BitVec.ofNat 64 pre_garb) fred' ni nr wlenW wuW oomW
   let vs' := ((((vsM.set .last_learned llL).set .arena arW).set .watch_vec wvecW).set
@@ -1568,8 +1587,23 @@ public theorem post_rewatch_exit {F0 : CNF Nat} {F_cur : List (List Nat)}
       · exact absurd hr1 (by decide)
       · exact absurd hr1 (by decide)
       · exact absurd hr1 (by decide)
-      · exact hunitM hnu,
+      · exact ⟨(hunitM hnu).1, (hunitM hnu).2.1⟩,
     hrelM.te_le,
+    fun h0c l hl hne => by
+      have hvs'_v : vs'.values = vsM.values :=
+        hvs'_vals.trans (by simpa [ArrVals.get, ArrayFieldTag.elemTy] using hbase_v)
+      rw [hvs'_v]
+      exact hrelM.vals_mono0 h0c l hl hne,
+    fun hr1 => by
+      cases hok : ok <;> cases hnu : new_unit <;>
+        simp only [hok, hnu, Bool.false_eq_true, ↓reduceIte] at hr1
+      · exact absurd hr1 (by decide)
+      · exact absurd hr1 (by decide)
+      · exact absurd hr1 (by decide)
+      · obtain ⟨_, _, l, hl_lt, hv1, hv0⟩ := hunitM hnu
+        have hvs'_v : vs'.values = vsM.values :=
+          hvs'_vals.trans (by simpa [ArrVals.get, ArrayFieldTag.elemTy] using hbase_v)
+        exact ⟨l, hl_lt, by rw [hvs'_v]; exact hv1, hv0⟩,
     fun hr2 => by
       cases hok : ok <;> cases hnu : new_unit <;>
         simp only [hok, hnu, Bool.false_eq_true, ↓reduceIte] at hr2 <;>
@@ -2058,7 +2092,9 @@ public theorem sweep_unit_or_sat_step {hp : BitVec 64} {F0 : CNF Nat} {F_cur : L
       vsPre.trail vsL.reason vsL.arena vsL.values hL.cur_level.toNat first_red)
     (hnu_rootL : new_unit = true → hL.cur_level = 0#64)
     (hrootL : hL.cur_level = 0#64 →
-      new_unit = true → h0.cur_level = 0#64 → h0.trail_end.toNat < hL.trail_end.toNat)
+      new_unit = true → (h0.cur_level = 0#64 → h0.trail_end.toNat < hL.trail_end.toNat) ∧
+        ∃ l < 2 * hL.cur_vars.toNat, vsL.values[l]?.getD 0#8 = 1#8 ∧
+          (h0.cur_level = 0#64 → vs0.values[l]?.getD 0#8 = 0#8))
     (hposL : 0 < hL.cur_level.toNat → new_unit = false ∧ hL.cur_level = h0.cur_level ∧
       vsL.values = vs0.values ∧ vsL.level = vs0.level ∧ vsL.trail = vs0.trail ∧
       vsL.trail_pos = vs0.trail_pos ∧ hL.trail_end = h0.trail_end ∧ hL.unflushed = h0.unflushed ∧
@@ -2079,6 +2115,11 @@ public theorem sweep_unit_or_sat_step {hp : BitVec 64} {F0 : CNF Nat} {F_cur : L
     (hst_cases : st = 1#64 ∨ st = 0xFFFFFFFF#64)
     (hst_1 : st = 1#64 → hC.cur_level = 0#64 ∧
       (hL.cur_level = 0#64 → hL.trail_end.toNat < hC.trail_end.toNat))
+    (hvalC : hL.cur_level = 0#64 → ∀ l < 2 * hL.cur_vars.toNat,
+      vsL.values[l]?.getD 0#8 ≠ 0#8 → vsC.values[l]? = vsL.values[l]?)
+    (hst_1v : st = 1#64 → ∃ l < 2 * hC.cur_vars.toNat,
+      vsC.values[l]?.getD 0#8 = 1#8 ∧
+      (hL.cur_level = 0#64 → vsL.values[l]?.getD 0#8 = 0#8))
     (hst_pos : 0 < hC.cur_level.toNat →
       hC.cur_level = hL.cur_level ∧ vsC.values = vsL.values ∧ vsC.level = vsL.level ∧
       vsC.trail = vsL.trail ∧ vsC.trail_pos = vsL.trail_pos ∧
@@ -2117,7 +2158,7 @@ public theorem sweep_unit_or_sat_step {hp : BitVec 64} {F0 : CNF Nat} {F_cur : L
   have hdb : dimacsBound = 2 ^ 28 := rfl
   have hdst_al : dst.toNat ≤ h0.arena_len.toNat := by omega
   have hrelC := sweepHdrRel_of_sweep hrelL hfrC_cf hunwC
-    (fun hpC => (hst_pos hpC).2.2.2.2.2.1) hllC hclC_le hteC_le hoomC
+    (fun hpC => (hst_pos hpC).2.2.2.2.2.1) hllC hclC_le hteC_le hvalC hoomC
   have hcapC : hC.arena_cap = h0.arena_cap := congrArg FullHdrCfg.arena_cap hrelC.cf.cfg
   have hmvC : hC.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hrelC.cf.cfg
   have hal_cap : h0.arena_len.toNat ≤ h0.arena_cap.toNat := by
@@ -2192,7 +2233,7 @@ public theorem sweep_unit_or_sat_step {hp : BitVec 64} {F0 : CNF Nat} {F_cur : L
     hC, vsC, rwL, hbC, hlenC, hrelC, hcmpD_C, hcmpS_C, hcC.watch_layout, hltC, hwokC,
     hst_inC, htailC, hfrC, fun h => absurd h (by decide), fun hcl0 => ?_, fun hnu => ?_,
     fun hpC => ?_, hmC⟩
-  · refine ⟨?_, fun hnu h0c => ?_⟩
+  · refine ⟨?_, fun hnu => ?_⟩
     · have hdmC : hC.dense_mode = 0#64 := hrelC.cf.dense_mode.trans hdm0
       have hte_l : hC.trail_end.toNat ≤ vsC.trail.length := by
         have h1 := hbC.trail_end_le; have h2 := hbC.cur_vars_le
@@ -2201,12 +2242,27 @@ public theorem sweep_unit_or_sat_step {hp : BitVec 64} {F0 : CNF Nat} {F_cur : L
         omega
       exact sweepClauseCoreInv_to_coreWitness hcl0 hdmC hcC hte_l dst.isLt
     · by_cases h1 : st = 1#64
-      · have hLc : hL.cur_level = 0#64 := BitVec.eq_of_toNat_eq (by
-          have := hrelL.cl_le; rw [h0c] at this; simpa using this)
-        exact Nat.lt_of_le_of_lt (hrelL.te_le h0c) ((hst_1 h1).2 hLc)
+      · refine ⟨fun h0c => ?_, ?_⟩
+        · have hLc : hL.cur_level = 0#64 := BitVec.eq_of_toNat_eq (by
+            have := hrelL.cl_le; rw [h0c] at this; simpa using this)
+          exact Nat.lt_of_le_of_lt (hrelL.te_le h0c) ((hst_1 h1).2 hLc)
+        · obtain ⟨l, hl_lt, hv1, hv0⟩ := hst_1v h1
+          refine ⟨l, hl_lt, hv1, fun h0c => ?_⟩
+          have hLc : hL.cur_level = 0#64 := BitVec.eq_of_toNat_eq (by
+            have := hrelL.cl_le; rw [h0c] at this; simpa using this)
+          have hvL0 : vsL.values[l]?.getD 0#8 = 0#8 := hv0 hLc
+          exact Classical.byContradiction fun hne0 => by
+            have hl0 : l < 2 * h0.cur_vars.toNat := by
+              rw [← hrelC.cf.cur_vars]; exact hl_lt
+            have hveq := hrelL.vals_mono0 h0c l hl0 hne0
+            rw [hveq] at hvL0; exact hne0 hvL0
       · rw [ite_eq_right h1] at hnu
         have hLc := hnu_rootL hnu
-        exact Nat.lt_of_lt_of_le (hrootL hLc hnu h0c) (hteC_le hLc)
+        obtain ⟨hteL, l, hl_lt, hv1, hv0⟩ := hrootL hLc hnu
+        refine ⟨fun h0c => Nat.lt_of_lt_of_le (hteL h0c) (hteC_le hLc), l,
+          by rw [hfrC_cf.cur_vars]; exact hl_lt, ?_, hv0⟩
+        have hveq := hvalC hLc l hl_lt (by rw [hv1]; decide)
+        rw [hveq]; exact hv1
   · by_cases h1 : st = 1#64
     · exact (hst_1 h1).1
     · rw [ite_eq_right h1] at hnu
@@ -2299,6 +2355,8 @@ public theorem sweep_early_unsat_oom_facts {F0 : CNF Nat} {F_cur : List (List Na
     (hllC : vsC.last_learned = vsL.last_learned)
     (hclC_le : hC.cur_level.toNat ≤ hL.cur_level.toNat)
     (hteC_le : hL.cur_level = 0#64 → hL.trail_end.toNat ≤ hC.trail_end.toNat)
+    (hvalC : hL.cur_level = 0#64 → ∀ l < 2 * hL.cur_vars.toNat,
+      vsL.values[l]?.getD 0#8 ≠ 0#8 → vsC.values[l]? = vsL.values[l]?)
     (hcC : SweepClauseCoreInv F0 F_cur dst.toNat hC vsC)
     (hcmpD_L : CompactRangeOk F_cur h0.cur_vars.toNat start dst.toNat vsL.arena)
     (hcmpS_L : CompactRangeOk F_cur h0.cur_vars.toNat start start vsL.arena)
@@ -2345,7 +2403,8 @@ public theorem sweep_early_unsat_oom_facts {F0 : CNF Nat} {F_cur : List (List Na
   have hrelC_oom : SweepHdrRel h0 (hC.set_oom h0.oom) vs0 vsC :=
     { cf := ⟨hcfC.cfg, hcfC.cur_vars, hcfC.arena_len, hcfC.arena_garbage, hcfC.first_reducible,
         hcfC.num_irred, hcfC.num_redundant, hcfC.dense_mode, hcfC.inconsistent, hcfC.fuel,
-        hcfC.tmp_len, hcfC.probing, hcfC.min_clr_len, hcfC.extend_len⟩
+        hcfC.tmp_len, hcfC.probing, hcfC.min_clr_len, hcfC.extend_len, hcfC.delayed_len,
+        hcfC.d_cur, hcfC.d_val⟩
       cl_le := by
         change hC.cur_level.toNat ≤ h0.cur_level.toNat; exact Nat.le_trans hclC_le hrelL.cl_le
       ft_pos := fun hp => by change 0 < hC.cur_level.toNat at hp; rw [hcl0] at hp; simp at hp
@@ -2355,6 +2414,13 @@ public theorem sweep_early_unsat_oom_facts {F0 : CNF Nat} {F_cur : List (List Na
         have hLc : hL.cur_level = 0#64 := BitVec.eq_of_toNat_eq (by
           have := hrelL.cl_le; rw [h0c] at this; simpa using this)
         exact Nat.le_trans (hrelL.te_le h0c) (hteC_le hLc)
+      vals_mono0 := fun h0c l hl hne => by
+        have hLc : hL.cur_level = 0#64 := BitVec.eq_of_toNat_eq (by
+          have := hrelL.cl_le; rw [h0c] at this; simpa using this)
+        have h1 := hrelL.vals_mono0 h0c l hl hne
+        have hneL : vsL.values[l]?.getD 0#8 ≠ 0#8 := by rwa [h1]
+        have hlL : l < 2 * hL.cur_vars.toNat := by rw [hrelL.cf.cur_vars]; exact hl
+        exact (hvalC hLc l hlL hneL).trans h1
       oom_eq := by cases hC; rfl }
   obtain ⟨hcmpD_C, hcmpS_C, hltC, hwokC⟩ := sweep_preserve_watches hst_dst hdst_al harL_len harC_len
     hdst_cap hrelL hcfC hcmpD_L hcmpS_L hltL hwokL hpre_ar hcC.watch_slices hwlp_eq

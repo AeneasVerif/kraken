@@ -187,6 +187,9 @@ structure CollectSweepHdrFrame (h h' : FullHdr) : Prop where
   probing : h'.probing = h.probing
   min_clr_len : h'.min_clr_len = h.min_clr_len
   extend_len : h'.extend_len = h.extend_len
+  delayed_len : h'.delayed_len = h.delayed_len
+  d_cur : h'.d.cur = h.d.cur
+  d_val : h'.d.val = h.d.val
 
 /-- Header frame preserved by `kissat_sparse_collect_impl` / `kissat_sparse_collect_reduce` /
 `kissat_sparse_collect`. -/
@@ -200,6 +203,9 @@ structure SparseCollectHdrFrame (h h' : FullHdr) : Prop where
   probing : h'.probing = h.probing
   min_clr_len : h'.min_clr_len = h.min_clr_len
   extend_len : h'.extend_len = h.extend_len
+  delayed_len : h'.delayed_len = h.delayed_len
+  d_cur : h'.d.cur = h.d.cur
+  d_val : h'.d.val = h.d.val
 
 /-- Exact `FullHdr` update of `kissat_flush_binary_watches*`. -/
 @[expose] noncomputable def collectFlushHdr (h : FullHdr) (wlen' wu' nb' : BitVec 64) :

@@ -304,7 +304,7 @@ private theorem bb_top_roundPost_to_core {F0 : CNF Nat} {F_cur : List (List Nat)
 private structure BbLoopState (HFr : FullHdr → FullHdr → Prop)
     (ExtRel : List (BitVec 64) → List (BitVec 64) → Prop) (F0 : CNF Nat)
     (F_cur : List (List Nat)) (hp : BitVec 64) (h0 : FullHdr) (ext0 : List (BitVec 64))
-    (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) : Prop where
+    (vs0 : ArrVals) (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) : Prop where
   m6_geom : M6Geom hp ext
   ext_rel : ExtRel ext0 ext
   hdr_fr : HFr h0 h
@@ -319,6 +319,8 @@ private structure BbLoopState (HFr : FullHdr → FullHdr → Prop)
   cur_level_zero : h.cur_level = 0#64
   dense_zero : h.dense_mode = 0#64
   fuel_le : h.fuel.toNat ≤ h0.fuel.toNat
+  lit_mark_eq : vs.lit_mark = vs0.lit_mark
+  glue_used23_eq : vs.glue_used[23]? = vs0.glue_used[23]?
 
 private theorem bb_set_probing_self (h : FullHdr) : h.set_probing h.probing = h := by
   cases h; rfl
@@ -329,7 +331,7 @@ private theorem bb_top_ret {HFr : FullHdr → FullHdr → Prop}
     {r : BitVec 64} {F : BackboneExtraFrame} {R : Mem 64 → Prop} {m' : Mem 64}
     {Q : Post [i64]}
     (hF : ∀ {hp h1 h2}, BbHdrFrame h1 h2 → h1.cur_level = h2.cur_level → F hp h1 = F hp h2)
-    (hOps : BbHdrFrameOps HFr) (st : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext vs)
+    (hOps : BbHdrFrameOps HFr) (st : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h ext vs)
     (hr : r = 1#64 ∨ r = 20#64) (hu : r = 20#64 → F0.Unsat)
     (hm : (Eq ((h.set_probing h0.probing).At hp) ⋆ array64 (hp - 2304#64) ext ⋆
       ArrSet h bbTopArrs vs ⋆ F hp h ⋆ R) m')
@@ -355,14 +357,14 @@ private theorem bb_top_ret {HFr : FullHdr → FullHdr → Prop}
       last_learned_wf := st.last_learned_wf
       dense_zero := st.dense_zero }
   refine hQ r h' ext vs m' ⟨htop', hOps.trans st.hdr_fr (hOps.of_bb hfr_step), st.ext_rel,
-    st.cur_level_zero, rfl, st.fuel_le, hr, hu⟩ ?_
+    st.cur_level_zero, rfl, st.fuel_le, st.lit_mark_eq, st.glue_used23_eq, hr, hu⟩ ?_
   rwa [← ArrSet.congr_hdr (h := h) (h' := h') rfl, ← hF hfr_step rfl]
 
 private theorem bb_top_hdrUpdate {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h h' : FullHdr} {ext0 ext : List (BitVec 64)}
-    {vs : ArrVals} (hOps : BbHdrFrameOps HFr)
-    (st : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext vs)
+    {vs0 vs : ArrVals} (hOps : BbHdrFrameOps HFr)
+    (st : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h ext vs)
     (hcfg : h.CfgEq h') (hcv : h'.cur_vars = h.cur_vars)
     (htl : h'.tmp_len = h.tmp_len) (hmc : h'.min_clr_len = h.min_clr_len)
     (hel : h'.extend_len = h.extend_len) (hdc : h'.d.cur = h.d.cur) (hdv : h'.d.val = h.d.val)
@@ -371,7 +373,7 @@ private theorem bb_top_hdrUpdate {HFr : FullHdr → FullHdr → Prop}
     (hwl : h'.wlen = h.wlen) (hdm : h'.dense_mode = h.dense_mode)
     (hinc : h'.inconsistent = h.inconsistent) (hfu : h'.fuel = h.fuel)
     (hoom : h'.oom = h.oom) :
-    BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h' ext vs := by
+    BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h' ext vs := by
   have hp' := bb_top_hdr_pres hcfg hcv htl hmc hel hdc hdv hcl hte hpr hal hwl hdm hinc
     st.bounds st.arrs_ok st.witness
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
@@ -389,7 +391,9 @@ private theorem bb_top_hdrUpdate {HFr : FullHdr → FullHdr → Prop}
       last_learned_wf := by simpa only [hal] using st.last_learned_wf
       cur_level_zero := by rw [hcl, st.cur_level_zero]
       dense_zero := by rw [hdm, st.dense_zero]
-      fuel_le := by rw [hfu]; exact st.fuel_le }
+      fuel_le := by rw [hfu]; exact st.fuel_le
+      lit_mark_eq := st.lit_mark_eq
+      glue_used23_eq := st.glue_used23_eq }
 
 private theorem bb_top_comp_bound (wm4 : BitVec 64) :
     let comp := ((wm4 >>> 2#64) &&& 0xFFFF#64) + 1#64
@@ -406,15 +410,15 @@ private theorem bb_top_comp_bound (wm4 : BitVec 64) :
 private theorem bb_top_spec_prop {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {hp : BitVec 64} {h0 h : FullHdr} {ext0 ext : List (BitVec 64)}
-    {vs : ArrVals} {F : BackboneExtraFrame} {R : Mem 64 → Prop} {m : Mem 64}
+    {vs0 vs : ArrVals} {F : BackboneExtraFrame} {R : Mem 64 → Prop} {m : Mem 64}
     {Q' : Post [i64]} {X : XPost}
     (hOps : BbHdrFrameOps HFr) (hExt : BbExtRelOps ExtRel)
-    (st : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext vs)
+    (st : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h ext vs)
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h bbTopArrs vs ⋆
       F hp h ⋆ R) m)
     (hK : ∀ (pr : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs_ed : ArrVals)
       (m' : Mem 64),
-      BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h' ext' (bbTopMergeEd vs_ed vs) →
+      BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h' ext' (bbTopMergeEd vs_ed vs) →
       h'.probing = h.probing →
       (pr = 0#64 ∨ pr = 1#64 ∨ pr = 2#64) → (pr = 1#64 → F0.Unsat) →
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
@@ -427,14 +431,14 @@ private theorem bb_top_spec_prop {HFr : FullHdr → FullHdr → Prop}
     st.witness, st.watch_ok, st.arena_nodup, st.last_learned_wf, st.cur_level_zero, st.dense_zero,
     hm, ?_⟩
   intro pr h' ext' vs_ed m' hm6g' hext' hfr' hb' hlen' hw' hwat' hnd' hll' hcl' hdm' hpr' hfu'
-    hdom' huns' hm'
+    hdom' huns' hlm' hgu' hm'
   let vs' : ArrVals :=
     { vs_ed with
       mark := vs.mark
       work_stk1 := vs.work_stk1
       work_stk2 := vs.work_stk2 }
   have hmv' : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfr'.cfg
-  have hst' : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h' ext' vs' :=
+  have hst' : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h' ext' vs' :=
     { m6_geom := hm6g'
       ext_rel := hExt.trans st.ext_rel hext'
       hdr_fr := hOps.trans st.hdr_fr (hOps.of_bb hfr')
@@ -448,7 +452,9 @@ private theorem bb_top_spec_prop {HFr : FullHdr → FullHdr → Prop}
       last_learned_wf := hll'
       cur_level_zero := hcl'
       dense_zero := hdm'
-      fuel_le := Nat.le_trans hfu' st.fuel_le }
+      fuel_le := Nat.le_trans hfu' st.fuel_le
+      lit_mark_eq := hlm'.trans st.lit_mark_eq
+      glue_used23_eq := hgu'.trans st.glue_used23_eq }
   exact hK pr h' ext' vs_ed m' hst' hpr' hdom' huns' hm'
 
 private structure BbRndSt where
@@ -461,11 +467,11 @@ private structure BbRndSt where
 
 private theorem bb_top_update_flags {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {hp : BitVec 64} {h0 h : FullHdr} {ext0 ext : List (BitVec 64)} {vs : ArrVals}
-    (st : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext vs)
+    {hp : BitVec 64} {h0 h : FullHdr} {ext0 ext : List (BitVec 64)} {vs0 vs : ArrVals}
+    (st : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h ext vs)
     {fl' : List (BitVec 32)}
     (hfl : fl'.length = vs.flags.length) :
-    BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext { vs with flags := fl' } :=
+    BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h ext { vs with flags := fl' } :=
   { st with
     arrs_ok := fun a ha => by
       by_cases he : a = .flags
@@ -478,15 +484,15 @@ private theorem bb_top_update_flags {HFr : FullHdr → FullHdr → Prop}
 private theorem bb_top_spec_assign {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {ext0 ext : List (BitVec 64)}
-    {vs : ArrVals} {F : BackboneExtraFrame} {R : Mem 64 → Prop} {m : Mem 64}
+    {vs0 vs : ArrVals} {F : BackboneExtraFrame} {R : Mem 64 → Prop} {m : Mem 64}
     {Q' : Post [.bool]} {X : XPost} {lit : BitVec 32} (hOps : BbHdrFrameOps HFr)
-    (st : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext vs)
+    (st : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h ext vs)
     (hlit : lit.toNat < 2 * h.cur_vars.toNat)
     (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [lit.toNat]))
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h bbTopArrs vs ⋆
       F hp h ⋆ R) m)
     (hK : ∀ (ok : Bool) (h' : FullHdr) (vs_ed : ArrVals) (m' : Mem 64),
-      BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h' ext (bbTopMergeEd vs_ed vs) →
+      BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h' ext (bbTopMergeEd vs_ed vs) →
       h'.probing = h.probing →
       (ok = false → F0.Unsat) →
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
@@ -497,10 +503,11 @@ private theorem bb_top_spec_assign {HFr : FullHdr → FullHdr → Prop}
   refine ⟨h, F0, F_cur, vs, array64 (hp - 2304#64) ext ⋆ R,
     st.bounds, st.arrs_ok, st.witness, st.watch_ok, st.arena_nodup,
     st.last_learned_wf, st.cur_level_zero, st.dense_zero, hlit, hent, by framecalc, ?_⟩
-  intro ok h' vs_ed m' hfr' hb' hlen' hw' hwat' hcl' hdm' hpr' hfu' hal' har' hll' huns' hm'
+  intro ok h' vs_ed m' hfr' hb' hlen' hw' hwat' hcl' hdm' hpr' hfu' hal' har' hll' hlm' hgu'
+    huns' hm'
   let vs' := bbTopMergeEd vs_ed vs
   have hmv' : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfr'.cfg
-  have hst' : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h' ext vs' :=
+  have hst' : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h' ext vs' :=
     { m6_geom := st.m6_geom
       ext_rel := st.ext_rel
       hdr_fr := hOps.trans st.hdr_fr (hOps.of_bb hfr')
@@ -514,7 +521,9 @@ private theorem bb_top_spec_assign {HFr : FullHdr → FullHdr → Prop}
       last_learned_wf := by rw [hal', har', hll']; exact st.last_learned_wf
       cur_level_zero := hcl'
       dense_zero := hdm'
-      fuel_le := by rw [hfu']; exact st.fuel_le }
+      fuel_le := by rw [hfu']; exact st.fuel_le
+      lit_mark_eq := hlm'.trans st.lit_mark_eq
+      glue_used23_eq := hgu'.trans st.glue_used23_eq }
   exact hK ok h' vs_ed m' hst' hpr' huns' (by framecalc)
 
 private structure BbAssignSt where
@@ -536,7 +545,7 @@ private theorem bb_top_spec_backtrack {HFr : FullHdr → FullHdr → Prop}
     (hm0 : (Eq (h0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆ ArrSet h0 bbTopArrs vs0 ⋆
       F hp h0 ⋆ R) m0)
     (hK : ∀ (h1 : FullHdr) (vs1 : ArrVals) (m1 : Mem 64),
-      BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h1 ext0 (bbTopMergeEd vs1 vs0) →
+      BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h1 ext0 (bbTopMergeEd vs1 vs0) →
       h1.probing = h0.probing →
       (Eq (h1.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
         ArrSet h1 bbTopArrs (bbTopMergeEd vs1 vs0) ⋆ F hp h1 ⋆ R) m1 →
@@ -546,10 +555,10 @@ private theorem bb_top_spec_backtrack {HFr : FullHdr → FullHdr → Prop}
   refine ⟨h0, F0, F_cur, vs0, array64 (hp - 2304#64) ext0 ⋆ R,
     hok0.bounds, hok0.arrs_ok, hw0, hok0.watch_ok, rfl, hne0, hok0.dense_zero,
     hok0.arena_nodup, hok0.last_learned_wf, by framecalc, ?_⟩
-  intro h1 vs1 m1 hfr1 hb1 hlen1 hw1 hwat1 hcl1 hdm1 hpr1 _ hfu1 hal1 har1 hll1 hm1
+  intro h1 vs1 m1 hfr1 hb1 hlen1 hw1 hwat1 hcl1 hdm1 hpr1 _ hfu1 hal1 har1 hll1 hlm1 hgu1 hm1
   let vs1m : ArrVals := bbTopMergeEd vs1 vs0
   have hmv1 : h1.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hfr1.cfg
-  have hst1 : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h1 ext0 vs1m :=
+  have hst1 : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h1 ext0 vs1m :=
     { m6_geom := hok0.m6_geom
       ext_rel := hExt.refl ext0
       hdr_fr := hOps.of_bb hfr1
@@ -563,21 +572,23 @@ private theorem bb_top_spec_backtrack {HFr : FullHdr → FullHdr → Prop}
       last_learned_wf := by rw [hal1, har1, hll1]; exact hok0.last_learned_wf
       cur_level_zero := hcl1
       dense_zero := by rw [hdm1, hok0.dense_zero]
-      fuel_le := by rw [hfu1]; exact Nat.le_refl _ }
+      fuel_le := by rw [hfu1]; exact Nat.le_refl _
+      lit_mark_eq := hlm1
+      glue_used23_eq := hgu1 }
   exact hK h1 vs1 m1 hst1 hpr1 (by framecalc)
 
 private theorem bb_top_spec_flush {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {ext0 ext : List (BitVec 64)}
-    {vs : ArrVals} {F : BackboneExtraFrame} {R : Mem 64 → Prop} {m : Mem 64}
+    {vs0 vs : ArrVals} {F : BackboneExtraFrame} {R : Mem 64 → Prop} {m : Mem 64}
     {Q' : Post [i64]} {X : XPost}
     (hOps : BbHdrFrameOps HFr) (hExt : BbExtRelOps ExtRel)
-    (st : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext vs)
+    (st : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h ext vs)
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h bbTopArrs vs ⋆
       F hp h ⋆ R) m)
     (hK : ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs_ed : ArrVals)
       (m' : Mem 64) (F_cur' : List (List Nat)),
-      BbLoopState HFr ExtRel F0 F_cur' hp h0 ext0 h' ext' (bbTopMergeEd vs_ed vs) →
+      BbLoopState HFr ExtRel F0 F_cur' hp h0 ext0 vs0 h' ext' (bbTopMergeEd vs_ed vs) →
       h'.probing = h.probing →
       (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
@@ -590,10 +601,10 @@ private theorem bb_top_spec_flush {HFr : FullHdr → FullHdr → Prop}
     ⟨F_cur, st.witness⟩, st.watch_ok, st.arena_nodup, st.last_learned_wf, st.cur_level_zero,
     st.dense_zero, hm, ?_⟩
   intro r h' ext' vs_ed m' hm6g' hext' hfr' hb' hlen' ⟨F_cur', hw'⟩ hwat' hnd' hll' hcl' hdm'
-    hpr' hfu' hdom' huns' hm'
+    hpr' hfu' hdom' huns' hlm' hgu' hm'
   let vs' := bbTopMergeEd vs_ed vs
   have hmv' : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfr'.cfg
-  have hst' : BbLoopState HFr ExtRel F0 F_cur' hp h0 ext0 h' ext' vs' :=
+  have hst' : BbLoopState HFr ExtRel F0 F_cur' hp h0 ext0 vs0 h' ext' vs' :=
     { m6_geom := hm6g'
       ext_rel := hExt.trans st.ext_rel hext'
       hdr_fr := hOps.trans st.hdr_fr (hOps.of_bb hfr')
@@ -607,20 +618,22 @@ private theorem bb_top_spec_flush {HFr : FullHdr → FullHdr → Prop}
       last_learned_wf := hll'
       cur_level_zero := hcl'
       dense_zero := hdm'
-      fuel_le := Nat.le_trans hfu' st.fuel_le }
+      fuel_le := Nat.le_trans hfu' st.fuel_le
+      lit_mark_eq := hlm'.trans st.lit_mark_eq
+      glue_used23_eq := hgu'.trans st.glue_used23_eq }
   exact hK r h' ext' vs_ed m' F_cur' hst' hpr' hdom' huns' hm'
 
 private theorem bb_top_spec_sched {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} {F0 : CNF Nat}
     {FlEq : List (BitVec 32) → List (BitVec 32) → Prop}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {ext0 ext : List (BitVec 64)}
-    {vs : ArrVals} {F : BackboneExtraFrame} {R : Mem 64 → Prop} {m : Mem 64}
+    {vs0 vs : ArrVals} {F : BackboneExtraFrame} {R : Mem 64 → Prop} {m : Mem 64}
     {Q' : Post [i64]} {X : XPost}
-    (st : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext vs)
+    (st : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h ext vs)
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h bbTopArrs vs ⋆
       F hp h ⋆ R) m)
     (hK : ∀ (cand_n0 : BitVec 64) (fl4 ws1_4 : List (BitVec 32)) (m' : Mem 64),
-      BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext
+      BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h ext
         { vs with flags := fl4, work_stk1 := ws1_4 } →
       cand_n0.toNat ≤ 2 * h.cur_vars.toNat →
       (∀ i < cand_n0.toNat, (ws1_4[i]?.getD 0#32).toNat < 2 * h.cur_vars.toNat) →
@@ -636,7 +649,7 @@ private theorem bb_top_spec_sched {HFr : FullHdr → FullHdr → Prop}
     by framecalc, ?_⟩
   intro cand_n0 fl4 ws1_4 m4 hfl_len _ hws1_len hcn0_le hlt0 hm4
   let vs4 : ArrVals := { vs with flags := fl4, work_stk1 := ws1_4 }
-  have hst4 : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext vs4 :=
+  have hst4 : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h ext vs4 :=
     { st with
       arrs_ok := fun a ha => by
         cases a with
@@ -666,18 +679,18 @@ private theorem bb_top_spec_sched {HFr : FullHdr → FullHdr → Prop}
 private theorem bb_top_roundPost_to_state {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h_s h_n : FullHdr}
-    {ext0 ext_s : List (BitVec 64)} {vs_s vs_n : ArrVals} {keep_n : BitVec 64}
+    {ext0 ext_s : List (BitVec 64)} {vs0 vs_s vs_n : ArrVals} {keep_n : BitVec 64}
     {F : BackboneExtraFrame} {R : Mem 64 → Prop} {mn : Mem 64}
     (hOps : BbHdrFrameOps HFr)
-    (hst_s : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h_s ext_s vs_s)
+    (hst_s : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h_s ext_s vs_s)
     (hpost_n : BbTopRoundPost F0 F_cur HFr h_s h_n vs_s vs_n keep_n.toNat)
     (hm_n : (Eq (h_n.At hp) ⋆ ArrSet h_n bbTopArrs vs_n ⋆ F hp h_n ⋆
       (array64 (hp - 2304#64) ext_s ⋆ R)) mn) :
-    BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h_n ext_s vs_n ∧
+    BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h_n ext_s vs_n ∧
     h_n.cur_vars = h_s.cur_vars ∧
     (Eq (h_n.At hp) ⋆ array64 (hp - 2304#64) ext_s ⋆ ArrSet h_n bbTopArrs vs_n ⋆
       F hp h_n ⋆ R) mn := by
-  have hst_n : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h_n ext_s vs_n :=
+  have hst_n : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h_n ext_s vs_n :=
     { m6_geom := hst_s.m6_geom
       ext_rel := hst_s.ext_rel
       hdr_fr := hOps.trans hst_s.hdr_fr hpost_n.hdr_fr
@@ -691,7 +704,9 @@ private theorem bb_top_roundPost_to_state {HFr : FullHdr → FullHdr → Prop}
       last_learned_wf := hpost_n.last_learned_wf
       cur_level_zero := hpost_n.cur_level_zero
       dense_zero := hpost_n.dense_zero
-      fuel_le := by rw [hpost_n.fuel_eq]; exact hst_s.fuel_le }
+      fuel_le := by rw [hpost_n.fuel_eq]; exact hst_s.fuel_le
+      lit_mark_eq := hpost_n.lit_mark_eq.trans hst_s.lit_mark_eq
+      glue_used23_eq := hpost_n.glue_used23_eq.trans hst_s.glue_used23_eq }
   exact ⟨hst_n, hOps.cur_vars hpost_n.hdr_fr, by framecalc using hm_n⟩
 
 private theorem bb_top_init_state {HFr : FullHdr → FullHdr → Prop}
@@ -700,7 +715,7 @@ private theorem bb_top_init_state {HFr : FullHdr → FullHdr → Prop}
     (hOps : BbHdrFrameOps HFr) (hExt : BbExtRelOps ExtRel)
     (hok0 : BbTopOk hp h0 F0 ext0 vs0) (hw0 : CoreWitnessInv F0 F_cur h0 vs0)
     (hzero : h0.cur_level = 0#64) :
-    BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h0 ext0 vs0 :=
+    BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h0 ext0 vs0 :=
   { m6_geom := hok0.m6_geom
     ext_rel := hExt.refl ext0
     hdr_fr := hOps.refl h0
@@ -714,15 +729,17 @@ private theorem bb_top_init_state {HFr : FullHdr → FullHdr → Prop}
     last_learned_wf := hok0.last_learned_wf
     cur_level_zero := hzero
     dense_zero := hok0.dense_zero
-    fuel_le := Nat.le_refl _ }
+    fuel_le := Nat.le_refl _
+    lit_mark_eq := rfl
+    glue_used23_eq := rfl }
 
 private theorem bb_top_spec_keep {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} {F0 : CNF Nat}
     {KBnd : FullHdr → ArrVals → BitVec 64 → Prop}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {ext0 ext : List (BitVec 64)}
-    {vs : ArrVals} {cand_n : BitVec 64} {F : BackboneExtraFrame} {R : Mem 64 → Prop}
+    {vs0 vs : ArrVals} {cand_n : BitVec 64} {F : BackboneExtraFrame} {R : Mem 64 → Prop}
     {m : Mem 64} {Q' : Post []} {X : XPost}
-    (st : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext vs)
+    (st : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h ext vs)
     (hcn : cand_n.toNat ≤ 2 * h.cur_vars.toNat)
     (hlt : ∀ i < cand_n.toNat, (vs.work_stk1[i]?.getD 0#32).toNat < 2 * h.cur_vars.toNat)
     (hKBnd : ∀ {h : FullHdr} {vs : ArrVals} {cn : BitVec 64},
@@ -732,7 +749,7 @@ private theorem bb_top_spec_keep {HFr : FullHdr → FullHdr → Prop}
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h bbTopArrs vs ⋆
       F hp h ⋆ R) m)
     (hK : ∀ (fl_k : List (BitVec 32)) (mk : Mem 64),
-      BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h ext { vs with flags := fl_k } →
+      BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h ext { vs with flags := fl_k } →
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
         ArrSet h bbTopArrs { vs with flags := fl_k } ⋆ F hp h ⋆ R) mk → Q' () mk) :
     bbTopKeepSpecWith F KBnd (hp, cand_n, ()) m Q' X := by
@@ -748,9 +765,9 @@ private theorem bb_top_spec_keep {HFr : FullHdr → FullHdr → Prop}
 private theorem bb_top_ui_lit_ok {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h_s h_n ast_h : FullHdr}
-    {ext0 ext_s : List (BitVec 64)} {vs_s vs_n ast_vs : ArrVals} {keep_n ui : BitVec 64}
+    {ext0 ext_s : List (BitVec 64)} {vs0 vs_s vs_n ast_vs : ArrVals} {keep_n ui : BitVec 64}
     (hOps : BbHdrFrameOps HFr)
-    (hst_a : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 ast_h ext_s ast_vs)
+    (hst_a : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 ast_h ext_s ast_vs)
     (hpost_n : BbTopRoundPost F0 F_cur HFr h_s h_n vs_s vs_n keep_n.toNat)
     (hcv_a : ast_h.cur_vars = h_s.cur_vars) (hws2_a : ast_vs.work_stk2 = vs_n.work_stk2)
     (hui_lt : ui.toNat < (h_n.res_sz &&& 0x7FFFFFFFFFFFFFFF#64).toNat) :
@@ -783,11 +800,11 @@ private theorem bb_top_ui_lit_ok {HFr : FullHdr → FullHdr → Prop}
 private theorem bb_top_ui_delayed_step {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h_a : FullHdr} {ext0 ext_s : List (BitVec 64)}
-    {vs_a : ArrVals} {ui : BitVec 64} (hOps : BbHdrFrameOps HFr)
-    (hst_a : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h_a ext_s vs_a)
+    {vs0 vs_a : ArrVals} {ui : BitVec 64} (hOps : BbHdrFrameOps HFr)
+    (hst_a : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h_a ext_s vs_a)
     (hui_len : ui.toNat < vs_a.work_stk2.length) :
     let h_d := h_a.set_delayed_len (h_a.delayed_len + 1#64)
-    BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h_d ext_s vs_a ∧
+    BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h_d ext_s vs_a ∧
     (ui + 1#64).toNat = ui.toNat + 1 := by
   intro h_d
   have hmx := hst_a.bounds.max_vars_lt
@@ -817,9 +834,10 @@ private theorem bb_top_ui_keep_pres {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} (hOps : BbHdrFrameOps HFr)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h0 h_s h_n h_p : FullHdr} {ext0 ext_s ext_p : List (BitVec 64)}
-    {vs_s vs_nm vs_a vs_ed_p : ArrVals} {keep_n : BitVec 64}
-    (hst_s : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h_s ext_s vs_s)
-    (hst_p : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h_p ext_p (bbTopMergeEd vs_ed_p vs_a))
+    {vs0 vs_s vs_nm vs_a vs_ed_p : ArrVals} {keep_n : BitVec 64}
+    (hst_s : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h_s ext_s vs_s)
+    (hst_p : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h_p ext_p
+      (bbTopMergeEd vs_ed_p vs_a))
     (hpost_n : BbTopRoundPost F0 F_cur HFr h_s h_n vs_s vs_nm keep_n.toNat)
     (hws1_a : vs_a.work_stk1 = vs_nm.work_stk1) :
     keep_n.toNat ≤ 2 * h_p.cur_vars.toNat ∧
@@ -837,10 +855,10 @@ private theorem bb_top_ui_lit_step {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} (hOps : BbHdrFrameOps HFr)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h0 h_s h_n h_a h2 : FullHdr} {ext0 ext_s ext_a ext2 : List (BitVec 64)}
-    {vs_s vs_nm vs_a vs2 : ArrVals} {keep_n ui : BitVec 64}
-    (hst_s : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h_s ext_s vs_s)
-    (hst_a : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h_a ext_a vs_a)
-    (hst2 : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h2 ext2 vs2)
+    {vs0 vs_s vs_nm vs_a vs2 : ArrVals} {keep_n ui : BitVec 64}
+    (hst_s : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h_s ext_s vs_s)
+    (hst_a : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h_a ext_a vs_a)
+    (hst2 : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h2 ext2 vs2)
     (hpost_n : BbTopRoundPost F0 F_cur HFr h_s h_n vs_s vs_nm keep_n.toNat)
     (hws2_a : vs_a.work_stk2 = vs_nm.work_stk2)
     (hui_lt : ui.toNat < (h_n.res_sz &&& 0x7FFFFFFFFFFFFFFF#64).toNat) :
@@ -902,7 +920,7 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
   obtain ⟨F_cur, hw0⟩ := hok0.witness
   unfold Func.wp kissat_binary_clauses_backbone_body
   refine wp_join0 (fun m1 => ∃ h1 vs1,
-      BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h1 ext0 vs1 ∧ h1.probing = h0.probing ∧
+      BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h1 ext0 vs1 ∧ h1.probing = h0.probing ∧
       (Eq (h1.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆ ArrSet h1 bbTopArrs vs1 ⋆
         F hp h1 ⋆ R) m1) ?_ ?_
   · rintro _ m1 ⟨h1, vs1, hst1, hpr1, hm1⟩
@@ -983,7 +1001,7 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                               congrArg (fun c => c.max_vars.toNat) hfr_w.cfg
                             have hcv_w : h_w.cur_vars = h4a.cur_vars := hfr_w.cur_vars
                             have hst_w :
-                                BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 h_w ext_w vs_w :=
+                                BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h_w ext_w vs_w :=
                               { m6_geom := hmg_w
                                 ext_rel := hExt.trans hst4a.ext_rel hex_w
                                 hdr_fr := hOps.trans hst4a.hdr_fr (hOps.of_bb hfr_w)
@@ -999,7 +1017,9 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                   simpa only [hal_w] using hst4a.last_learned_wf
                                 cur_level_zero := by rw [hcl_w, hst4a.cur_level_zero]
                                 dense_zero := by rw [hdm_w, hst4a.dense_zero]
-                                fuel_le := by rw [hfu_w]; exact hst4a.fuel_le }
+                                fuel_le := by rw [hfu_w]; exact hst4a.fuel_le
+                                lit_mark_eq := hst4a.lit_mark_eq
+                                glue_used23_eq := hst4a.glue_used23_eq }
                             clear hSched hWm4Get hWm4Set hm2 hm_se hm4' hm_g hst4 hst4a
                             sym =>
                               fsteps_nogrp
@@ -1010,7 +1030,8 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                   subst hmm
                                   rw [Blocks.get_here]
                                   let BrkPost : BbRndSt → Mem 64 → Prop := fun st m' =>
-                                    BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 st.h st.ext st.vs ∧
+                                    BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0
+                                      st.h st.ext st.vs ∧
                                     st.cn.toNat ≤ 2 * st.h.cur_vars.toNat ∧
                                     (∀ i < st.cn.toNat,
                                       (st.vs.work_stk1[i]?.getD 0#32).toNat <
@@ -1033,7 +1054,8 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                     intro fl_k mk hst_k hm_k'
                                     let PostInv : BitVec 64 → Mem 64 → Prop := fun rf mf =>
                                       ∃ F_cur' h_f ext_f vs_f,
-                                        BbLoopState HFr ExtRel F0 F_cur' hp h0 ext0 h_f ext_f vs_f ∧
+                                        BbLoopState HFr ExtRel F0 F_cur' hp h0 ext0 vs0
+                                          h_f ext_f vs_f ∧
                                         (rf = 1#64 ∨ rf = 20#64) ∧ (rf = 20#64 → F0.Unsat) ∧
                                         (Eq (h_f.At hp) ⋆ array64 (hp - 2304#64) ext_f ⋆
                                           ArrSet h_f bbTopArrs vs_f ⋆ F hp h_f ⋆ R) mf
@@ -1133,7 +1155,7 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                                         let UiBrkPost : BbAssignSt → Mem 64 →
                                                             Prop := fun ast ma =>
                                                           BbLoopState HFr ExtRel F0 F_cur
-                                                            hp h0 ext0 ast.h st.ext ast.vs ∧
+                                                            hp h0 ext0 vs0 ast.h st.ext ast.vs ∧
                                                           ast.vs.work_stk1 = vs_nm.work_stk1 ∧
                                                           ast.vs.work_stk2 = vs_nm.work_stk2 ∧
                                                           (ast.res = 1#64 ∨ ast.res = 20#64) ∧

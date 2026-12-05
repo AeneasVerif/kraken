@@ -1160,7 +1160,9 @@ private theorem postCopy_postHdr_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVe
       vsPre.trail vsL.reason vsL.arena vsL.values hL.cur_level.toNat first_red)
     (hrootL : hL.cur_level = 0#64 →
       CoreWitnessInv F0 F_cur (hL.set_arena_len (BitVec.ofNat 64 dst.toNat)) vsL ∧
-      (new_unit = true → h0.cur_level = 0#64 → h0.trail_end.toNat < hL.trail_end.toNat))
+      (new_unit = true → (h0.cur_level = 0#64 → h0.trail_end.toNat < hL.trail_end.toNat) ∧
+        ∃ l < 2 * hL.cur_vars.toNat, vsL.values[l]?.getD 0#8 = 1#8 ∧
+          (h0.cur_level = 0#64 → vs0.values[l]?.getD 0#8 = 0#8)))
     (hnu_root : new_unit = true → hL.cur_level = 0#64)
     (hposL : 0 < hL.cur_level.toNat → new_unit = false ∧ hL.cur_level = h0.cur_level ∧
       vsL.values = vs0.values ∧ vsL.level = vs0.level ∧ vsL.trail = vs0.trail ∧
@@ -1204,12 +1206,16 @@ private theorem postCopy_postHdr_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVe
     intro a ha; by_cases har : a = .arena
     · subst har; exact harC_len
     · rw [hCL, hna a har]; exact hlenL a ha
+  have hvsC_v : vsC.values = vsL.values := by
+    simpa [ArrVals.get, ArrayFieldTag.elemTy] using hna .values (by decide)
   have hrelC : SweepHdrRel h0 hC vs0 vsC :=
     { cf := hCL ▸ hrelL.cf, cl_le := hCL ▸ hrelL.cl_le,
       ft_pos := fun hp => (hna .frame_trail (by decide)).trans (hrelL.ft_pos (hCL ▸ hp)),
       ll := (hna .last_learned (by decide)).trans hrelL.ll,
       unw := fun a ha => (hna a (fun e => ha (e ▸ by decide))).trans (hrelL.unw a ha),
-      te_le := hCL ▸ hrelL.te_le, oom_eq := hCL ▸ hrelL.oom_eq }
+      te_le := hCL ▸ hrelL.te_le,
+      vals_mono0 := fun h0c l hl hne => by rw [hvsC_v]; exact hrelL.vals_mono0 h0c l hl hne,
+      oom_eq := hCL ▸ hrelL.oom_eq }
   have hcapL : hL.arena_cap = h0.arena_cap := congrArg FullHdrCfg.arena_cap hrelL.cf.cfg
   have hcapC : hC.arena_cap = h0.arena_cap := by rw [hCL, hcapL]
   have hC_mv : hC.max_vars = h0.max_vars := by
@@ -1235,7 +1241,12 @@ private theorem postCopy_postHdr_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVe
     { hrelL with
       ft_pos := fun hp => (hrelL.ft_pos hp).trans (hpre_vs .frame_trail (by decide)).symm,
       ll := hrelL.ll.trans (hpre_vs .last_learned (by decide)).symm,
-      unw := fun a ha => (hrelL.unw a ha).trans (hpre_vs a (fun e => ha (e ▸ by decide))).symm }
+      unw := fun a ha => (hrelL.unw a ha).trans (hpre_vs a (fun e => ha (e ▸ by decide))).symm,
+      vals_mono0 := fun h0c l hl hne => by
+        have hvsP_v : vsPre.values = vs0.values := by
+          simpa [ArrVals.get, ArrayFieldTag.elemTy] using hpre_vs .values (by decide)
+        rw [hvsP_v] at hne ⊢
+        exact hrelL.vals_mono0 h0c l hl hne }
   obtain ⟨hnew_lt0, hnew_sub0, hnew_drop0, hnew_ent0, hlayC, hltC⟩ :=
     sweep_copy_new_props hrelL_pre hltL hlayL hkeep_lt hCL hna hnew_lt hsub hdrop hent hsrc_lits
   have hfit : dst.toNat + 3 + st.toNat ≤ hC.arena_cap.toNat := by
@@ -1287,11 +1298,16 @@ private theorem postCopy_postHdr_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVe
       (compactRange_refs_lt hcmpS_C_pair.1 (by rw [hCL, halL]; exact hst_le0) r hr hrlt)).1
   have hrootC : hC.cur_level = 0#64 →
       CoreWitnessInv F0 F_cur (hC.set_arena_len (BitVec.ofNat 64 dst.toNat)) vsC ∧
-      (new_unit = true → h0.cur_level = 0#64 → h0.trail_end.toNat < hC.trail_end.toNat) := by
+      (new_unit = true → (h0.cur_level = 0#64 → h0.trail_end.toNat < hC.trail_end.toNat) ∧
+        ∃ l < 2 * hC.cur_vars.toNat, vsC.values[l]?.getD 0#8 = 1#8 ∧
+          (h0.cur_level = 0#64 → vs0.values[l]?.getD 0#8 = 0#8)) := by
     intro hcl0
     obtain ⟨hwL0, hnu0⟩ := hrootL (hCL ▸ hcl0)
     refine ⟨coreWitnessInv_copy_arena (hCL ▸ hwL0) hna (hCL ▸ hrelL.cf.dense_mode.trans hdm0)
-      (hcvC ▸ hcmpC_D) hlayC hltC hkeep_dst hrefs_C hcongr_C (by omega), hCL ▸ hnu0⟩
+      (hcvC ▸ hcmpC_D) hlayC hltC hkeep_dst hrefs_C hcongr_C (by omega), fun hnu => ?_⟩
+    obtain ⟨hte, l, hl_lt, hv1, hv0⟩ := hnu0 hnu
+    exact ⟨fun h0c => by rw [hCL]; exact hte h0c, l, by rw [hCL]; exact hl_lt,
+      by rw [hvsC_v]; exact hv1, hv0⟩
   have hposC : 0 < hC.cur_level.toNat → new_unit = false ∧ hC.cur_level = h0.cur_level ∧
       vsC.values = vs0.values ∧ vsC.level = vs0.level ∧ vsC.trail = vs0.trail ∧
       vsC.trail_pos = vs0.trail_pos ∧ hC.trail_end = h0.trail_end ∧ hC.unflushed = h0.unflushed ∧
@@ -1479,7 +1495,9 @@ public theorem postCopy_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVec 64)
       vsPre.trail vsL.reason vsL.arena vsL.values hL.cur_level.toNat first_red)
     (hrootL : hL.cur_level = 0#64 →
       CoreWitnessInv F0 F_cur (hL.set_arena_len (BitVec.ofNat 64 dst.toNat)) vsL ∧
-      (new_unit = true → h0.cur_level = 0#64 → h0.trail_end.toNat < hL.trail_end.toNat))
+      (new_unit = true → (h0.cur_level = 0#64 → h0.trail_end.toNat < hL.trail_end.toNat) ∧
+        ∃ l < 2 * hL.cur_vars.toNat, vsL.values[l]?.getD 0#8 = 1#8 ∧
+          (h0.cur_level = 0#64 → vs0.values[l]?.getD 0#8 = 0#8)))
     (hnu_root : new_unit = true → hL.cur_level = 0#64)
     (hposL : 0 < hL.cur_level.toNat → new_unit = false ∧ hL.cur_level = h0.cur_level ∧
       vsL.values = vs0.values ∧ vsL.level = vs0.level ∧ vsL.trail = vs0.trail ∧

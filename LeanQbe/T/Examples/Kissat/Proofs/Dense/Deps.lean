@@ -99,10 +99,11 @@ public theorem densePropFrame_ops : PropFrameOps (fun _ _ => True) DensePropFram
    .phases_target, .phases_best, .q_prev, .q_next, .q_stamp, .frame_trail,
    .heap, .pos, .score, .watch_vec, .watch_stk, .wsort, .last_learned, .scratch_buf]
 
-/-- Exact `13`-array footprint of `kissat_search_propagate`. -/
+/-- Exact `19`-array footprint of `kissat_search_propagate`. -/
 @[expose] public def propSearchArrs : List ArrayFieldTag :=
-  [.values, .flags, .level, .reason, .trail, .trail_pos, .watch_vec, .arena, .watch_stk,
-   .phases, .wsort, .delayed, .glue_used]
+  [.values, .flags, .level, .reason, .trail, .trail_pos,
+   .watch_vec, .arena, .watch_stk, .phases, .q_prev, .q_next, .q_stamp,
+   .heap, .pos, .score, .glue_used, .wsort, .delayed]
 
 public theorem watchLargeArrs_nodup : watchLargeArrs.Nodup := by decide
 public theorem sparseCollectArrs_nodup : sparseCollectArrs.Nodup := by decide
@@ -308,7 +309,6 @@ public theorem assignUnitSpec_xfree : Spec.XFree assignUnitSpec := by xfree
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
         h'.dense_mode = 0#64 → h'.fuel = h.fuel →
-        (vs'.frame_trail[0]?.getD 0#32).toNat ≤ h'.trail_end.toNat →
         h.trail_end.toNat ≤ h'.trail_end.toNat →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64 ∨ r = 3#64) →
         (r = 1#64 → h.trail_end.toNat < h'.trail_end.toNat) →
@@ -389,7 +389,7 @@ public theorem sparseCollectSpec_xfree : Spec.XFree sparseCollectSpec := by xfre
         Level0WitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
         h'.dense_mode = 0#64 → h'.arena_len = h.arena_len →
         ArenaPermEq h.arena_len.toNat vs.arena vs'.arena →
-        h.trail_end.toNat ≤ h'.trail_end.toNat → h'.fuel.toNat ≤ h.fuel.toNat →
+        h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) → (r = 1#64 → F0.Unsat) →
         vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' propSearchArrs vs' ⋆ R) m' →
@@ -417,7 +417,7 @@ public theorem searchPropagateSpec_xfree : Spec.XFree searchPropagateSpec := by 
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
         h'.dense_mode = 0#64 →
-        h.trail_end.toNat ≤ h'.trail_end.toNat → h'.fuel.toNat ≤ h.fuel.toNat →
+        h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) → (r = 1#64 → F0.Unsat) →
         vs'.glue_used[23]? = vs.glue_used[23]? →
         vs'.frame_trail = vs.frame_trail →
@@ -598,7 +598,7 @@ public theorem sparseCollectL0SpecWith_of_spec :
     arrLensOk_mono sparseCollectArrs_sub_resume hlen, hw,
     hw_src.imp denseWatchLargeOk_set_oom id, hnd, hdm,
     by simpa only [sep_assoc] using hm, ?_⟩
-  intro r h' vs' m' hfr hb' hlen' hw' hwat' hnd' hll' hdm' hfl' _ hte' hr hr1 hr2 hm'
+  intro r h' vs' m' hfr hb' hlen' hw' hwat' hnd' hll' hdm' hfl' hte' hr hr1 hr2 hm'
   let vs'' : ArrVals := { vs' with delayed := vs.delayed, glue_used := vs.glue_used }
   have hsc_eq : ArrSet h' sparseCollectArrs vs'' = ArrSet h' sparseCollectArrs vs' :=
     ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
@@ -636,7 +636,7 @@ public theorem sparseCollectCoreSpecWith_of_spec :
     hb, hm6, arrLensOk_mono sparseCollectArrs_sub_enter hlen, hw.toLevel0 hl0,
     hw_src.imp denseWatchLargeOk_set_oom id, hnd, hdm,
     by simpa only [sep_assoc] using hm, ?_⟩
-  intro r h' vs' m' hfr hb' hlen' hw' hwat' hnd' hll' hdm' hfl' hft0' hte' hr _ hr2 hm'
+  intro r h' vs' m' hfr hb' hlen' hw' hwat' hnd' hll' hdm' hfl' hte' hr _ hr2 hm'
   let vs'' : ArrVals :=
     { vs' with delayed := vs.delayed, lit_mark := vs.lit_mark, glue_used := vs.glue_used }
   have hsc_eq : ArrSet h' sparseCollectArrs vs'' = ArrSet h' sparseCollectArrs vs' :=
@@ -653,10 +653,9 @@ public theorem sparseCollectCoreSpecWith_of_spec :
     · have he : vs'' a = vs a := by
         cases a <;> first | rfl | exact absurd (by decide) hs | exact absurd ha (by decide)
       rw [he, expectedArrLen_congr_hdr hfr.cfg]; exact hlen a ha
-  have hft0 : (vs''.frame_trail[0]?.getD 0#32).toNat ≤ h'.trail_end.toNat := hft0'
   have hw'' : Level0WitnessInv F0 F_cur h' vs'' := { hw' with arena := hw'.arena }
   have hwat'' : DenseWatchLargeOk h' vs'' := hwat'
-  refine hQ r h' vs'' m' hfr hb' hlen'' (Level0WitnessInv.toCore hw'' hft0) hwat'' hnd' hll'
+  refine hQ r h' vs'' m' hfr hb' hlen'' hw''.toCore0 hwat'' hnd' hll'
     hw'.cur_level_zero hdm' hfl' hr hr2 rfl rfl ?_
   rw [ArrSet.carve (h := h') (as := enterDenseArrs) (vs := vs'')
     sparseCollectArrs sparseCollectArrs_sub_enter enterDenseArrs_nodup sparseCollectArrs_nodup,
@@ -671,30 +670,25 @@ public theorem searchPropagateL0SpecWith_of_spec :
   rw [ArrSet.carve (h := h) (as := resumeSparseArrs) (vs := vs)
     propSearchArrs propSearchArrs_sub_resume resumeSparseArrs_nodup propSearchArrs_nodup] at hm
   have hfilt : resumeSparseArrs.filter (· ∉ propSearchArrs) =
-      [.q_prev, .q_next, .q_stamp, .heap, .pos, .score, .frame_trail, .phases_target,
-       .phases_best, .last_learned, .scratch_buf] := by decide
+      [.frame_trail, .phases_target, .phases_best, .last_learned, .scratch_buf] := by decide
   rw [hfilt] at hm
   simp only [denseEmpFrame, sep_emp, sep_assoc] at hm
   refine ⟨h, F0, F_cur, ext, vs,
-    ArrSet h [.q_prev, .q_next, .q_stamp, .heap, .pos, .score, .frame_trail, .phases_target,
-      .phases_best, .last_learned, .scratch_buf] vs ⋆ R,
+    ArrSet h [.frame_trail, .phases_target, .phases_best, .last_learned, .scratch_buf] vs ⋆ R,
     hm6g, hb, hm6c, arrLensOk_mono propSearchArrs_sub_resume hlen, hw, hwat, hnd, hdm,
     by simpa only [sep_assoc] using hm, ?_⟩
-  intro r h' ext' vs' m' hm6g' hm6r' hfr hb' hlen' hw' hwat' hdm' halen' hperm' hte' hfl' hr hr1
+  intro r h' ext' vs' m' hm6g' hm6r' hfr hb' hlen' hw' hwat' hdm' halen' hperm' hfl' hr hr1
     hgu hm'
   let vs'' : ArrVals :=
     { vs' with
-      q_prev := vs.q_prev, q_next := vs.q_next, q_stamp := vs.q_stamp, heap := vs.heap,
-      pos := vs.pos, score := vs.score, frame_trail := vs.frame_trail,
-      phases_target := vs.phases_target, phases_best := vs.phases_best,
-      last_learned := vs.last_learned, scratch_buf := vs.scratch_buf }
+      frame_trail := vs.frame_trail, phases_target := vs.phases_target,
+      phases_best := vs.phases_best, last_learned := vs.last_learned,
+      scratch_buf := vs.scratch_buf }
   have hps_eq : ArrSet h' propSearchArrs vs'' = ArrSet h' propSearchArrs vs' :=
     ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
   have hrest_eq :
-      ArrSet h' [.q_prev, .q_next, .q_stamp, .heap, .pos, .score, .frame_trail, .phases_target,
-        .phases_best, .last_learned, .scratch_buf] vs'' =
-      ArrSet h [.q_prev, .q_next, .q_stamp, .heap, .pos, .score, .frame_trail, .phases_target,
-        .phases_best, .last_learned, .scratch_buf] vs := by
+      ArrSet h' [.frame_trail, .phases_target, .phases_best, .last_learned, .scratch_buf] vs'' =
+      ArrSet h [.frame_trail, .phases_target, .phases_best, .last_learned, .scratch_buf] vs := by
     rw [ArrSet.congr_hdr hfr.cfg.symm]
     exact ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
   have hlen'' : ArrLensOk h' resumeSparseArrs vs'' := fun a ha => by
@@ -712,7 +706,7 @@ public theorem searchPropagateL0SpecWith_of_spec :
     rw [halen']; exact arenaPermEq_pres_lastLearned hperm' hll
   have hw'' : Level0WitnessInv F0 F_cur h' vs'' := { hw' with arena := hw'.arena }
   have hwat'' : DenseWatchLargeOk h' vs'' := hwat'
-  refine hQ r h' ext' vs'' m' hm6g' hm6r' hfr hb' hlen'' hw'' hwat'' hnd' hll' hdm' hte' hfl' hr
+  refine hQ r h' ext' vs'' m' hm6g' hm6r' hfr hb' hlen'' hw'' hwat'' hnd' hll' hdm' hfl' hr
     hr1 hgu rfl ?_
   rw [ArrSet.carve (h := h') (as := resumeSparseArrs) (vs := vs'')
     propSearchArrs propSearchArrs_sub_resume resumeSparseArrs_nodup propSearchArrs_nodup,
@@ -728,30 +722,29 @@ public theorem searchPropagateCoreSpecWith_of_spec :
   rw [ArrSet.carve (h := h) (as := enterDenseArrs) (vs := vs)
     propSearchArrs propSearchArrs_sub_enter enterDenseArrs_nodup propSearchArrs_nodup] at hm
   have hfilt : enterDenseArrs.filter (· ∉ propSearchArrs) =
-      [.q_prev, .q_next, .q_stamp, .heap, .pos, .score, .frame_trail, .phases_target,
-       .phases_best, .last_learned, .scratch_buf, .lit_mark] := by decide
+      [.frame_trail, .phases_target, .phases_best, .last_learned, .scratch_buf, .lit_mark] := by
+    decide
   rw [hfilt] at hm
   simp only [denseEmpFrame, sep_emp, sep_assoc] at hm
   refine ⟨h, F0, F_cur, ext, vs,
-    ArrSet h [.q_prev, .q_next, .q_stamp, .heap, .pos, .score, .frame_trail, .phases_target,
-      .phases_best, .last_learned, .scratch_buf, .lit_mark] vs ⋆ R,
+    ArrSet h [.frame_trail, .phases_target, .phases_best, .last_learned, .scratch_buf,
+      .lit_mark] vs ⋆ R,
     hm6g, hb, hm6c, arrLensOk_mono propSearchArrs_sub_enter hlen, hw.toLevel0 hl0, hwat, hnd, hdm,
     by simpa only [sep_assoc] using hm, ?_⟩
-  intro r h' ext' vs' m' hm6g' hm6r' hfr hb' hlen' hw' hwat' hdm' halen' hperm' hte' hfl' hr hr1
+  intro r h' ext' vs' m' hm6g' hm6r' hfr hb' hlen' hw' hwat' hdm' halen' hperm' hfl' hr hr1
     hgu hm'
   let vs'' : ArrVals :=
     { vs' with
-      q_prev := vs.q_prev, q_next := vs.q_next, q_stamp := vs.q_stamp, heap := vs.heap,
-      pos := vs.pos, score := vs.score, frame_trail := vs.frame_trail,
-      phases_target := vs.phases_target, phases_best := vs.phases_best,
-      last_learned := vs.last_learned, scratch_buf := vs.scratch_buf, lit_mark := vs.lit_mark }
+      frame_trail := vs.frame_trail, phases_target := vs.phases_target,
+      phases_best := vs.phases_best, last_learned := vs.last_learned,
+      scratch_buf := vs.scratch_buf, lit_mark := vs.lit_mark }
   have hps_eq : ArrSet h' propSearchArrs vs'' = ArrSet h' propSearchArrs vs' :=
     ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
   have hrest_eq :
-      ArrSet h' [.q_prev, .q_next, .q_stamp, .heap, .pos, .score, .frame_trail, .phases_target,
-        .phases_best, .last_learned, .scratch_buf, .lit_mark] vs'' =
-      ArrSet h [.q_prev, .q_next, .q_stamp, .heap, .pos, .score, .frame_trail, .phases_target,
-        .phases_best, .last_learned, .scratch_buf, .lit_mark] vs := by
+      ArrSet h' [.frame_trail, .phases_target, .phases_best, .last_learned, .scratch_buf,
+        .lit_mark] vs'' =
+      ArrSet h [.frame_trail, .phases_target, .phases_best, .last_learned, .scratch_buf,
+        .lit_mark] vs := by
     rw [ArrSet.congr_hdr hfr.cfg.symm]
     exact ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
   have hlen'' : ArrLensOk h' enterDenseArrs vs'' := fun a ha => by

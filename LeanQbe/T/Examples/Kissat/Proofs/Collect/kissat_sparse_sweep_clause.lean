@@ -104,6 +104,11 @@ private abbrev ScPost (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs
     (r = 1#64 →
       h'.cur_level = 0#64 ∧
       (h.cur_level = 0#64 → h.trail_end.toNat < h'.trail_end.toNat)) →
+    (h.cur_level = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+      vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?) →
+    (r = 1#64 → ∃ l < 2 * h'.cur_vars.toNat,
+      vs'.values[l]?.getD 0#8 = 1#8 ∧
+      (h.cur_level = 0#64 → vs.values[l]?.getD 0#8 = 0#8)) →
     (3 ≤ r.toNat ∧ r.toNat ≤ old_sz.toNat →
       h' = h ∧ (∀ a, a ≠ .arena → vs' a = vs a) ∧
       (∀ j < r.toNat,
@@ -245,6 +250,7 @@ private structure ScBt0Ok (F0 : CNF Nat) (F_cur : List (List Nat)) (dst : Nat)
   te_keep : h0.cur_level = 0#64 → h0.trail_end.toNat ≤ h'.trail_end.toNat
   lvl0_val : ∀ l < 2 * h0.cur_vars.toNat, (vsPre.level[l / 2]?.getD 0#32).toNat = 0 →
     vs'.values[l]?.getD 0#8 = vsPre.values[l]?.getD 0#8
+  val_eq0 : h0.cur_level = 0#64 → vs'.values = vsPre.values
   mem : (Eq (h'.At hp) ⋆ ArrSet h' collectSweepClauseArrs vs' ⋆ R) m'
 
 private theorem sc_bt0_ok_req {h : FullHdr} {vs : ArrVals}
@@ -263,56 +269,43 @@ private theorem sc_bt0_ok_req {h : FullHdr} {vs : ArrVals}
       rw [h0] at hlt; omega
     vals_len := by
       have h1 : vs.values.length = 2 * h.max_vars.toNat :=
-        col_arrLensOk_get hlen (a := .values) (by decide)
-      omega
+        col_arrLensOk_get hlen (a := .values) (by decide); omega
     ptgt_len := by
       have h1 : vs.phases_target.length = h.max_vars.toNat :=
-        col_arrLensOk_get hlen (a := .phases_target) (by decide)
-      omega
+        col_arrLensOk_get hlen (a := .phases_target) (by decide); omega
     pbst_len := by
       have h1 : vs.phases_best.length = h.max_vars.toNat :=
-        col_arrLensOk_get hlen (a := .phases_best) (by decide)
-      omega
+        col_arrLensOk_get hlen (a := .phases_best) (by decide); omega
     fl_len := by
       have h1 : vs.flags.length = h.max_vars.toNat :=
-        col_arrLensOk_get hlen (a := .flags) (by decide)
-      omega
+        col_arrLensOk_get hlen (a := .flags) (by decide); omega
     lvl_len := by
       have h1 : vs.level.length = h.max_vars.toNat :=
-        col_arrLensOk_get hlen (a := .level) (by decide)
-      omega
+        col_arrLensOk_get hlen (a := .level) (by decide); omega
     rsns_len := by
       have h1 : vs.reason.length = h.max_vars.toNat :=
-        col_arrLensOk_get hlen (a := .reason) (by decide)
-      omega
+        col_arrLensOk_get hlen (a := .reason) (by decide); omega
     trl_len := by
       have h1 : vs.trail.length = h.max_vars.toNat :=
-        col_arrLensOk_get hlen (a := .trail) (by decide)
-      omega
+        col_arrLensOk_get hlen (a := .trail) (by decide); omega
     tpos_len := by
       have h1 : vs.trail_pos.length = h.max_vars.toNat :=
-        col_arrLensOk_get hlen (a := .trail_pos) (by decide)
-      omega
+        col_arrLensOk_get hlen (a := .trail_pos) (by decide); omega
     qs_len := by
       have h1 : vs.q_stamp.length = h.max_vars.toNat :=
-        col_arrLensOk_get hlen (a := .q_stamp) (by decide)
-      omega
+        col_arrLensOk_get hlen (a := .q_stamp) (by decide); omega
     ftrl_len := by
       have h1 : vs.frame_trail.length = h.max_vars.toNat + 1 :=
-        col_arrLensOk_get hlen (a := .frame_trail) (by decide)
-      omega
+        col_arrLensOk_get hlen (a := .frame_trail) (by decide); omega
     hp_len := by
       have h1 : vs.heap.length = h.max_vars.toNat :=
-        col_arrLensOk_get hlen (a := .heap) (by decide)
-      omega
+        col_arrLensOk_get hlen (a := .heap) (by decide); omega
     ps_len := by
       have h1 : vs.pos.length = h.max_vars.toNat :=
-        col_arrLensOk_get hlen (a := .pos) (by decide)
-      omega
+        col_arrLensOk_get hlen (a := .pos) (by decide); omega
     sc_len := by
       have h1 : vs.score.length = h.max_vars.toNat :=
-        col_arrLensOk_get hlen (a := .score) (by decide)
-      omega }
+        col_arrLensOk_get hlen (a := .score) (by decide); omega }
 
 private theorem sc_bt0_self {F0 : CNF Nat} {F_cur : List (List Nat)} {dst : Nat}
     {h0 hPre : FullHdr} {vs0 vsPre : ArrVals} {R : Mem 64 → Prop} {hp : BitVec 64}
@@ -325,7 +318,7 @@ private theorem sc_bt0_self {F0 : CNF Nat} {F_cur : List (List Nat)} {dst : Nat}
     {m : Mem 64} (hm : (Eq (hPre.At hp) ⋆ ArrSet hPre collectSweepClauseArrs vsPre ⋆ R) m) :
     ScBt0Ok F0 F_cur dst h0 vs0 R hp hPre vsPre hPre vsPre m :=
   ⟨hfr, hb, hlen, hunw, rfl, rfl, rfl, rfl, rfl, hcore, hpre_cl, rfl, hte_k,
-    fun _ _ _ => rfl, hm⟩
+    fun _ _ _ => rfl, fun _ => rfl, hm⟩
 
 private theorem sc_bt0_step {F0 : CNF Nat} {F_cur : List (List Nat)} {dst : Nat}
     {h0 hPre : FullHdr} {vs0 vsPre : ArrVals} {R : Mem 64 → Prop} {hp : BitVec 64}
@@ -377,7 +370,7 @@ private theorem sc_bt0_step {F0 : CNF Nat} {F_cur : List (List Nat)} {dst : Nat}
     arrLensOk_sweep_of_backtrack hlen hva hpt hpb hlv hrs htrl htp hhp hps (by cases hPre; rfl)
   refine ⟨hfr', hb', hlen', fun a ha => ?_, rfl, rfl, rfl, rfl, by cases hPre; rfl,
     sweepClauseCoreInv_of_backtrack0 hcore hbt0, by cases hPre; rfl, by cases hPre; rfl,
-    fun h => absurd h h0_cl, fun l hl hl0 => ?_, hm'⟩
+    fun h => absurd h h0_cl, fun l hl hl0 => ?_, fun h => absurd h h0_cl, hm'⟩
   · have hm : a ∉ collectBacktrackArrs := fun hm => ha (collectBacktrackArrs_sub_sweepClause hm)
     have heq : vs' a = vsPre a := by
       cases a <;> first | rfl | exact absurd (by decide) hm
@@ -440,6 +433,7 @@ private theorem sc_q_sat_early {hp src dst : BitVec 64} {old_sz : BitVec 32}
     hcore' (Nat.le_refl _) (fun _ => ?_) (fun _ => Nat.le_refl _)
     (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) (fun h0 => absurd h0 (by decide))
     (fun h0 => absurd h0 (by decide)) (fun _ => rfl) (fun h0 => absurd h0 (by decide))
+    (fun _ _ _ _ => rfl) (fun h0 => absurd h0 (by decide))
     (fun ⟨_, hle⟩ => by
       change (0xFFFFFFFF#64 : BitVec 64).toNat ≤ old_sz.toNat at hle
       rw [show (0xFFFFFFFF#64 : BitVec 64).toNat = 4294967295 from rfl] at hle; omega)
@@ -461,6 +455,8 @@ private theorem sc_q_unsat {hp src dst : BitVec 64} {old_sz : BitVec 32}
     (hcore' : SweepClauseCoreInv F0 F_cur dst.toNat h' vs')
     (hcl0 : h'.cur_level = 0#64) (hoom : h'.oom = h.oom)
     (hte : h.cur_level = 0#64 → h.trail_end.toNat ≤ h'.trail_end.toNat)
+    (hval_mono : h.cur_level = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+      vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?)
     (hunsat : F0.Unsat) (hwv : vs'.watch_vec = vs.watch_vec)
     (hws : vs'.watch_stk = vs.watch_stk)
     (hm' : (Eq (h'.At hp) ⋆ ArrSet h' collectSweepClauseArrs vs' ⋆ R) m') :
@@ -470,7 +466,7 @@ private theorem sc_q_unsat {hp src dst : BitVec 64} {old_sz : BitVec 32}
   refine hQ 0xFFFFFFFE#64 h' vs' m' hfr hb' hlen' hunw hout hcore' hcl_le
     (fun hp0 => by rw [hcl0] at hp0; exact absurd hp0 (by decide)) hte
     (Or.inl rfl) (fun _ => ⟨hcl0, hunsat⟩) (fun h0 => absurd h0 (by decide))
-    (fun _ => hoom) (fun h0 => absurd h0 (by decide))
+    (fun _ => hoom) (fun h0 => absurd h0 (by decide)) hval_mono (fun h0 => absurd h0 (by decide))
     (fun ⟨_, hle⟩ => by
       change (0xFFFFFFFE#64 : BitVec 64).toNat ≤ old_sz.toNat at hle
       have hal_le := hb.arena_len_le; have hac_lt := hb.arena_cap_lt
@@ -492,6 +488,8 @@ private theorem sc_q_sat_unit {hp src dst : BitVec 64} {old_sz : BitVec 32}
     (hcore' : SweepClauseCoreInv F0 F_cur dst.toNat h' vs')
     (hcl0 : h'.cur_level = 0#64) (hoom : h'.oom = h.oom)
     (hte : h.cur_level = 0#64 → h.trail_end.toNat ≤ h'.trail_end.toNat)
+    (hval_mono : h.cur_level = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+      vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?)
     (hwv : vs'.watch_vec = vs.watch_vec) (hws : vs'.watch_stk = vs.watch_stk)
     (hm' : (Eq (h'.At hp) ⋆ ArrSet h' collectSweepClauseArrs vs' ⋆ R) m') :
     Q (0xFFFFFFFF#64, ()) m' := by
@@ -501,6 +499,7 @@ private theorem sc_q_sat_unit {hp src dst : BitVec 64} {old_sz : BitVec 32}
     (fun hp0 => by rw [hcl0] at hp0; exact absurd hp0 (by decide)) hte
     (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) (fun h0 => absurd h0 (by decide))
     (fun h0 => absurd h0 (by decide)) (fun _ => hoom) (fun h0 => absurd h0 (by decide))
+    hval_mono (fun h0 => absurd h0 (by decide))
     (fun ⟨_, hle⟩ => by
       change (0xFFFFFFFF#64 : BitVec 64).toNat ≤ old_sz.toNat at hle
       have hal_le := hb.arena_len_le; have hac_lt := hb.arena_cap_lt
@@ -562,6 +561,9 @@ private theorem sc_q_keep {hp src dst : BitVec 64} {old_sz : BitVec 32}
     (fun _ => rfl)
     (fun h0 => by have ht := congrArg BitVec.toNat h0; rw [hsw] at ht
                   change new_sz = 1 at ht; omega)
+    (fun _ _ _ _ => rfl)
+    (fun h0 => by have ht := congrArg BitVec.toNat h0; rw [hsw] at ht
+                  change new_sz = 1 at ht; omega)
     (fun _ => by
       rw [hsw]
       exact ⟨rfl, fun _ ha => ArrVals.get_set_ne vs ha arL, hlits, hsub, hdrop, hent⟩)
@@ -590,6 +592,7 @@ private theorem sc_q_assign0 {hp src dst : BitVec 64} {old_sz : BitVec 32}
     (hcore_bt : SweepClauseCoreInv F0 F_cur dst.toNat hBt vsBt)
     (hcl0_bt : hBt.cur_level = 0#64) (hoom_bt : hBt.oom = h.oom)
     (hte_bt : h.cur_level = 0#64 → h.trail_end.toNat ≤ hBt.trail_end.toNat)
+    (hval_eq0 : h.cur_level = 0#64 → vsBt.values = vs.values)
     {ulit : BitVec 32} (hulit_lt : ulit.toNat < 2 * hBt.cur_vars.toNat)
     (hval0 : vsBt.values[ulit.toNat]?.getD 0#8 = 0#8)
     (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [ulit.toNat]))
@@ -664,12 +667,18 @@ private theorem sc_q_assign0 {hp src dst : BitVec 64} {old_sz : BitVec 32}
     bv_omega
   have hcl_le : h'.cur_level.toNat ≤ h.cur_level.toNat := by
     rw [hcl', show (0#64 : BitVec 64).toNat = 0 from rfl]; exact Nat.zero_le _
+  have hvl : vsBt.values.length = 2 * hBt.max_vars.toNat :=
+    col_arrLensOk_get hlen_bt (a := .values) (by decide)
+  have hcv_le := hb_bt.cur_vars_le
+  have hm_vm := sc_assign0_vals_mono hcore_bt.trail_inv (by omega : ulit.toNat < vsBt.values.length)
+    hulit_lt hval0 hval_eq0
   refine hQ 1#64 h' vs' m' hfr' hb' hlen' (fun a ha => ?_) hout_bt hcore' hcl_le
     (fun hp0 => by rw [hcl'] at hp0; exact absurd hp0 (by decide))
     (fun h0 => Nat.le_of_lt (Nat.lt_of_le_of_lt (hte_bt h0) hte_inc))
     (Or.inr (Or.inr (Or.inl rfl))) (fun h0 => absurd h0 (by decide))
     (fun h0 => absurd h0 (by decide)) (fun _ => hoom')
     (fun _ => ⟨hcl', fun h0 => Nat.lt_of_le_of_lt (hte_bt h0) hte_inc⟩)
+    hm_vm.1 (fun _ => by cases hBt; exact hm_vm.2)
     (fun ⟨_, hle⟩ => by change (1#64 : BitVec 64).toNat ≤ _ at hle; contradiction)
     (fun _ _ => by
       rw [show vs'.watch_vec = vsBt.watch_vec from rfl,
@@ -694,6 +703,8 @@ private theorem sc_q_bin_oom {hp src dst : BitVec 64} {old_sz : BitVec 32}
     (hcore_bt : SweepClauseCoreInv F0 F_cur dst.toNat hBt vsBt)
     (hcl0_bt : hBt.cur_level = 0#64)
     (hte_bt : h.cur_level = 0#64 → h.trail_end.toNat ≤ hBt.trail_end.toNat)
+    (hval_mono : h.cur_level = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+      vs.values[l]?.getD 0#8 ≠ 0#8 → vsBt.values[l]? = vs.values[l]?)
     (hwlp : ∀ l < 2 * hBt.cur_vars.toNat,
       Arena.arenaWatchLargePairs vsBt.watch_stk (watchOff vsBt.watch_vec l)
         (watchSize vsBt.watch_vec l) =
@@ -732,7 +743,7 @@ private theorem sc_q_bin_oom {hp src dst : BitVec 64} {old_sz : BitVec 32}
                   rw [this]; exact hte_bt h0)
     (Or.inr (Or.inl rfl)) (fun h0 => absurd h0 (by decide))
     (fun _ => ⟨hcl', by cases hBt; rfl⟩) (fun hne => absurd rfl hne)
-    (fun h0 => absurd h0 (by decide))
+    (fun h0 => absurd h0 (by decide)) hval_mono (fun h0 => absurd h0 (by decide))
     (fun ⟨_, hle⟩ => by
       change (0xFFFFFFFD#64 : BitVec 64).toNat ≤ old_sz.toNat at hle
       have hal_le := hb.arena_len_le; have hac_lt := hb.arena_cap_lt
@@ -891,6 +902,7 @@ private theorem sc_q_bin_ok {hp src dst : BitVec 64} {old_sz : BitVec 32}
     (fun _ => by rw [hte']; exact Nat.le_refl _)
     (Or.inr (Or.inr (Or.inr (Or.inl rfl)))) (fun h0 => absurd h0 (by decide))
     (fun h0 => absurd h0 (by decide)) (fun _ => hoom') (fun h0 => absurd h0 (by decide))
+    (fun _ _ _ _ => rfl) (fun h0 => absurd h0 (by decide))
     (fun ⟨_, hle⟩ => by
       change (0xFFFFFFFF#64 : BitVec 64).toNat ≤ old_sz.toNat at hle
       have hac_lt := hb.arena_cap_lt; have : dimacsBound = 2 ^ 28 := rfl
@@ -1005,6 +1017,7 @@ private theorem sc_bt0_oom_group_wp (Γ : Env) (hBt : Γ.Has "kissat_backtrack" 
     (hcore : SweepClauseCoreInv F0 F_cur dst.toNat hPre vsPre)
     (hte_k : h0.cur_level = 0#64 → h0.trail_end.toNat ≤ hPre.trail_end.toNat)
     (hcl_eq : h0.cur_level = 0#64 → hPre.cur_level = 0#64)
+    (hval_eq0 : h0.cur_level = 0#64 → vsPre.values = vs0.values)
     (hwlp : ∀ l < 2 * hPre.cur_vars.toNat,
       Arena.arenaWatchLargePairs vsPre.watch_stk (watchOff vsPre.watch_vec l)
         (watchSize vsPre.watch_vec l) =
@@ -1031,7 +1044,7 @@ private theorem sc_bt0_oom_group_wp (Γ : Env) (hBt : Γ.Has "kissat_backtrack" 
           framecalc using hm_oom
         exact sc_q_bin_oom hb0 hds hsro hQ hok.frame hok.bounds hok.lens hok.unw
           (fun i hi => by rw [hok.arena_eq]; exact hout i hi) hok.core hok.cl0
-          hok.te_keep (fun l hl => by
+          hok.te_keep (fun h0 l _ _ => by rw [hok.val_eq0 h0, hval_eq0 h0]) (fun l hl => by
             rw [hok.frame.cur_vars, ← hfr.cur_vars] at hl
             rw [hok.wvec_eq, hok.wstk_eq]
             exact hwlp l hl) hm_oom'
@@ -1391,7 +1404,7 @@ private theorem sc_bin_branch_wp (Γ : Env)
                                       ((ArrVals.get_set_ne _ ha2 _).trans
                                         ((ArrVals.get_set_ne _ ha3 _).trans (hunw0 a ha))))
                                   hout0 hcore3 (fun _ => Nat.le_refl _)
-                                  (fun h0 => by cases h; exact h0)
+                                  (fun h0 => by cases h; exact h0) (fun _ => rfl)
                                   (by have hcv : (pushWatchHdr h wlen2 wu3).cur_vars =
                                           h.cur_vars := by cases h; rfl
                                       intro l hl
@@ -1408,7 +1421,7 @@ private theorem sc_bin_branch_wp (Γ : Env)
               exact sc_bt0_oom_group_wp Γ hBt hp src dst old_sz h h1 F0 F_cur vs vs1 R Q X hb hds
                 hsro hQ (collectSweepHdrFrame_pushWatch h wlen1 wu1)
                 (denseHdrBounds_pushWatch hb hwb1) hlen1 hunw1 hout0 hcore1
-                (fun _ => Nat.le_refl _) (fun h0 => by cases h; exact h0)
+                (fun _ => Nat.le_refl _) (fun h0 => by cases h; exact h0) (fun _ => rfl)
                 (by have hcv : h1.cur_vars = h.cur_vars := by cases h; rfl
                     intro l hl
                     rw [hcv] at hl
@@ -1492,7 +1505,8 @@ private theorem sc_bt0_unsat_wp (Γ : Env) (hBt : Γ.Has "kissat_backtrack" back
         exact sc_q_unsat hb hds hsro hQ hok.frame hok.bounds hok.lens hok.unw
           (fun i hi => by
             rw [hok.arena_eq]; exact hout i (hi.elim Or.inl fun h1 => Or.inr (by omega)))
-          hok.core hok.cl0 hok.oom_eq hok.te_keep (sc_unsat_of_filter_nil hw_bt horig hdrop0')
+          hok.core hok.cl0 hok.oom_eq hok.te_keep (fun h0 l _ _ => by rw [hok.val_eq0 h0]; rfl)
+          (sc_unsat_of_filter_nil hw_bt horig hdrop0')
           hok.wvec_eq hok.wstk_eq hok.mem
   · intro Js hJs
     exact sc_bt0_body_wp Γ hBt hp dst.toNat h h F0 F_cur vs (vs.set .arena arL) R Q X
@@ -1639,6 +1653,7 @@ private theorem sc_unit_after_bt_wp (Γ : Env)
             hBt.cur_vars := by cases hBt; rfl
         exact sc_q_unsat hb hds hsro hQ hok.frame hok.bounds hok.lens hok.unw
           hout_bt hok.core hok.cl0 hok.oom_eq hok.te_keep
+          (fun h0 l _ _ => by rw [hok.val_eq0 h0]; rfl)
           (sc_unsat_of_unit_false hw_bt (by rw [hcv_s]; exact hulit_lt_bt) hent_u hff)
           hok.wvec_eq hok.wstk_eq hok.mem
     · ftactic =>
@@ -1679,14 +1694,15 @@ private theorem sc_unit_after_bt_wp (Γ : Env)
                 fsteps
                 ftactic =>
                   exact sc_q_assign0 hb hdm hds hsro hQ hok.frame hok.bounds hok.lens
-                    hok.unw hout_bt hok.core hok.cl0 hok.oom_eq hok.te_keep
+                    hok.unw hout_bt hok.core hok.cl0 hok.oom_eq hok.te_keep hok.val_eq0
                     hulit_lt_bt hval0 hent_u hfl_n hqp_n hqn_n hhp_n hps_n
                     hok.wvec_eq hok.wstk_eq hm'
           · ftactic => exact hok.bounds
           · ftactic => exact hok.lens
     · ftactic =>
         exact sc_q_sat_unit hb hsro hQ hok.frame hok.bounds hok.lens hok.unw
-          hout_bt hok.core hok.cl0 hok.oom_eq hok.te_keep hok.wvec_eq hok.wstk_eq hok.mem
+          hout_bt hok.core hok.cl0 hok.oom_eq hok.te_keep
+          (fun h0 l _ _ => by rw [hok.val_eq0 h0]; rfl) hok.wvec_eq hok.wstk_eq hok.mem
 
 private theorem sc_bin_prepare {src dst : BitVec 64} {old_sz : BitVec 32}
     {h : FullHdr} {F0 : CNF Nat} {F_cur : List (List Nat)} {vs : ArrVals}

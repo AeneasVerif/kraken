@@ -40,11 +40,12 @@ public theorem kissat_sparse_collect_reduce_wp (Γ : Env)
     ftactic =>
       refine wp_call_of_spec _ _ (hImpl _ m _ X ⟨h, F0, F_cur, vs, R, hb, hcap_b, hlen,
         hw0, hdwl0, hnd, hdm0, hrmk0, hm,
-        fun r h' vs' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 hm' => ?_⟩)
+        fun r h' vs' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20
+          hm' => ?_⟩)
       sym =>
         fsteps
         ftactic =>
           exact hQ r h' vs' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18
-            hm'
+            h19 h20 hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Collect

@@ -178,7 +178,8 @@ public theorem viv_arrLensOk_merge {h h' : FullHdr} {as sub : List ArrayFieldTag
 /-- Shared postcondition package of `kissat_propagate_ignore(h, ignore_ref)` and
 `kissat_search_propagate(h)` over `M6HdrExt + propSearchArrs` (`12` arrays). -/
 public structure VivPropPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
-    (h h' : FullHdr) (ext ext' : List (BitVec 64)) (vs vs' : ArrVals) (r : BitVec 64) :
+    (h h' : FullHdr) (ext ext' : List (BitVec 64)) (vs vs' : ArrVals) (r : BitVec 64)
+    (canFlush : Bool := false) :
     Prop where
   m6 : M6Geom hp ext'
   ext_rel : M6ExtInitOk ext → M6ExtInitOk ext' ∧ Tiers.M6ExtW2bPres ext ext'
@@ -200,23 +201,28 @@ public structure VivPropPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitV
   arena_perm : ArenaPermEq h.arena_len.toNat vs.arena vs'.arena
   nodup_pres : ArenaVarsNodup h.arena_len.toNat vs.arena →
     ArenaVarsNodup h'.arena_len.toNat vs'.arena
-  trail_end_ge : h.trail_end.toNat ≤ h'.trail_end.toNat
-  trail_pres : ∀ i < h.trail_end.toNat, vs'.trail[i]? = vs.trail[i]?
-  level_pres : ∀ i < h.trail_end.toNat,
-    vs'.level[(vs.trail[i]?.getD 0#32).toNat / 2]? =
-      vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?
-  reason_pres : ∀ i < h.trail_end.toNat,
-    vs'.reason[(vs.trail[i]?.getD 0#32).toNat / 2]? =
-      vs.reason[(vs.trail[i]?.getD 0#32).toNat / 2]?
+  trail_end_ge : (canFlush = false ∨ h.cur_level ≠ 0#64 ∨ h.probing ≠ 0#64) →
+    h.trail_end.toNat ≤ h'.trail_end.toNat
+  trail_pres : (canFlush = false ∨ h.cur_level ≠ 0#64 ∨ h.probing ≠ 0#64) →
+    ∀ i < h.trail_end.toNat, vs'.trail[i]? = vs.trail[i]?
+  level_pres : (canFlush = false ∨ h.cur_level ≠ 0#64 ∨ h.probing ≠ 0#64) →
+    ∀ i < h.trail_end.toNat,
+      vs'.level[(vs.trail[i]?.getD 0#32).toNat / 2]? =
+        vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?
+  reason_pres : (canFlush = false ∨ h.cur_level ≠ 0#64 ∨ h.probing ≠ 0#64) →
+    ∀ i < h.trail_end.toNat,
+      vs'.reason[(vs.trail[i]?.getD 0#32).toNat / 2]? =
+        vs.reason[(vs.trail[i]?.getD 0#32).toNat / 2]?
   fuel_le : h'.fuel.toNat ≤ h.fuel.toNat
   watch_ok : DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs'
   ret : r = 0#64 ∨ r = 1#64 ∨ r = 2#64
-  on_0 : r = 0#64 → h'.propagated = h'.trail_end ∧ h'.confl_type = h.confl_type ∧
+  on_0 : r = 0#64 → h'.propagated = h'.trail_end ∧ (h.confl_type = 0#64 → h'.confl_type = 0#64) ∧
     (h.oom = 0#64 → h'.oom = 0#64)
   on_1 : r = 1#64 → h'.oom = 0#64 ∧ VivConflictOk F_cur h' vs'
   on_1_root : r = 1#64 → h.cur_level = 0#64 → F0.Unsat
   on_2 : r = 2#64 → h'.oom ≠ 0#64 ∨ h'.fuel = 0#64
-  noop : h.propagated = h.trail_end → r = 0#64 ∧ ext' = ext ∧ h' = h ∧ vs' = vs
+  noop : (canFlush = false ∨ h.cur_level ≠ 0#64 ∨ h.unflushed = 0#64 ∨ h.probing ≠ 0#64) →
+    h.propagated = h.trail_end → r = 0#64 ∧ ext' = ext ∧ h' = h ∧ vs' = vs
 
 /-- Small-footprint `M6HdrExt + propSearchArrs` contract for
 `kissat_propagate_ignore(h, ignore_ref)`: BCP skipping large clause `ignore_ref`. -/
@@ -230,7 +236,7 @@ public structure VivPropPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitV
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧ h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h Proofs.Dense.propSearchArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-        VivPropPost F0 F_cur hp h h' ext ext' vs vs' r →
+        VivPropPost F0 F_cur hp h h' ext ext' vs vs' r (canFlush := false) →
         (r = 1#64 → h'.confl_type = 2#64 → h'.confl_ref ≠ ignore_ref) →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
           ArrSet h' Proofs.Dense.propSearchArrs vs' ⋆ R) m' →
@@ -249,7 +255,7 @@ public theorem vivPropIgnoreSpec_xfree : Spec.XFree vivPropIgnoreSpec := by xfre
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧ h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h Proofs.Dense.propSearchArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-        VivPropPost F0 F_cur hp h h' ext ext' vs vs' r →
+        VivPropPost F0 F_cur hp h h' ext ext' vs vs' r (canFlush := true) →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
           ArrSet h' Proofs.Dense.propSearchArrs vs' ⋆ R) m' →
         Q (r, ()) m'

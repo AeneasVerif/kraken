@@ -101,14 +101,15 @@ public structure WarmupInv (F0 : CNF Nat) (F_cur : List (List Nat)) (h0 h : Full
     (hp : BitVec 64) (ext : List (BitVec 64)) (vs0 vs : ArrVals) : Prop where
   hdr_eq : h =
     (((warmupHdr h0 h.unassigned h.trail_end h.propagated h.unflushed h.wlen h.wusable
-      h.heap_len h.q_search_idx h.q_search_stamp h.target_assigned h.best_assigned
-      h.oom h.fuel).set_cur_level h.cur_level).set_probing h.probing).set_search_ticks
-      h.search_ticks
+      h.heap_len h.q_search_idx h.q_search_stamp h.q_first h.q_last h.target_assigned
+      h.best_assigned h.oom h.fuel).set_cur_level h.cur_level).set_probing
+      h.probing).set_search_ticks h.search_ticks
   geom : M6Geom hp ext
   bounds : WalkHdrBounds h
   del_lt : h.delayed_cap.toNat < dimacsBound
   lens : ArrLensOk h walkWarmupArrs vs
   unowned : ∀ a, a ∉ walkWarmupArrs → vs a = vs0 a
+  gu23 : vs.glue_used[23]? = vs0.glue_used[23]?
   core : CoreWitnessInv F0 F_cur h vs
   wlok : DenseWatchLargeOk h vs
   nodup : ArenaVarsNodup h.arena_len.toNat vs.arena
@@ -128,6 +129,7 @@ public theorem walkWarmupInv_of_init {F0 : CNF Nat} {F_cur : List (List Nat)}
     del_lt := hdel
     lens := hlen
     unowned := fun _ _ => rfl
+    gu23 := rfl
     core := hcw
     wlok := hwat
     nodup := hnd
@@ -166,8 +168,8 @@ public theorem walkWarmup_set_probing {F0 : CNF Nat} {F_cur : List (List Nat)}
   exact
     { hdr_eq := by
         have h1 : h' = (((warmupHdr h0 h.unassigned h.trail_end h.propagated h.unflushed h.wlen
-            h.wusable h.heap_len h.q_search_idx h.q_search_stamp h.target_assigned
-            h.best_assigned h.oom h.fuel).set_cur_level h.cur_level).set_probing
+            h.wusable h.heap_len h.q_search_idx h.q_search_stamp h.q_first h.q_last
+            h.target_assigned h.best_assigned h.oom h.fuel).set_cur_level h.cur_level).set_probing
             pb').set_search_ticks h.search_ticks :=
           congrArg (·.set_probing pb') inv.hdr_eq
         change h' = _
@@ -177,6 +179,7 @@ public theorem walkWarmup_set_probing {F0 : CNF Nat} {F_cur : List (List Nat)}
       del_lt := hdel ▸ inv.del_lt
       lens := arrLensOk_congr_hdr hcfg inv.lens
       unowned := inv.unowned
+      gu23 := inv.gu23
       core := walk_coreWitnessInv_congr inv.core hcv hal hwl hte hcl hdm hin
         rfl rfl rfl rfl rfl rfl rfl rfl rfl
       wlok := denseWatchLargeOk_congr inv.wlok hdm hcv hal hoom rfl rfl rfl
@@ -201,11 +204,15 @@ public theorem walkWarmupInv_apply_ret {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hcl : h.cur_level = 0#64) (hcl0 : h0.cur_level = 0#64)
     (hm : (Eq (((h.set_probing h0.probing).set_search_ticks h0.search_ticks).At hp) ⋆
       (array64 (hp - 2304#64) ext ⋆ (ArrSet h walkWarmupArrs vs ⋆ R))) m)
-    (hQ : ∀ (unass' te' prop' unfl' wlen' wu' hl' qsi' qss' ta' ba' oom' fuel' : BitVec 64)
+    (hQ : ∀ (unass' te' prop' unfl' wlen' wu' hl' qsi' qss' qf' ql' ta' ba' oom'
+        fuel' : BitVec 64)
       (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
-      let h' := warmupHdr h0 unass' te' prop' unfl' wlen' wu' hl' qsi' qss' ta' ba' oom' fuel'
+      let h' := warmupHdr h0 unass' te' prop' unfl' wlen' wu' hl' qsi' qss' qf' ql' ta' ba'
+        oom' fuel'
       M6Geom hp ext' → WalkHdrBounds h' → ArrLensOk h' walkWarmupArrs vs' →
-      (∀ a, a ∉ walkWarmupArrs → vs' a = vs0 a) → CoreWitnessInv F0 F_cur h' vs' →
+      (∀ a, a ∉ walkWarmupArrs → vs' a = vs0 a) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
+      CoreWitnessInv F0 F_cur h' vs' →
       DenseWatchLargeOk h' vs' →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       ArenaPermEq h0.arena_len.toNat vs0.arena vs'.arena →
@@ -216,7 +223,8 @@ public theorem walkWarmupInv_apply_ret {F0 : CNF Nat} {F_cur : List (List Nat)}
     Q () m := by
   let hFin := (h.set_probing h0.probing).set_search_ticks h0.search_ticks
   let hSpec := warmupHdr h0 h.unassigned h.trail_end h.propagated h.unflushed h.wlen h.wusable
-    h.heap_len h.q_search_idx h.q_search_stamp h.target_assigned h.best_assigned h.oom h.fuel
+    h.heap_len h.q_search_idx h.q_search_stamp h.q_first h.q_last h.target_assigned
+    h.best_assigned h.oom h.fuel
   have hSpec_eq : hFin = hSpec := by
     dsimp only [hFin, hSpec]
     have h1 := congrArg (fun x => (x.set_probing h0.probing).set_search_ticks h0.search_ticks)
@@ -241,9 +249,10 @@ public theorem walkWarmupInv_apply_ret {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hin : hSpec.inconsistent = h.inconsistent := by rw [← hSpec_eq]; cases h; rfl
   have hfu : hSpec.fuel = h.fuel := by dsimp only [hSpec]; cases h0; rfl
   exact hQ h.unassigned h.trail_end h.propagated h.unflushed h.wlen h.wusable h.heap_len
-    h.q_search_idx h.q_search_stamp h.target_assigned h.best_assigned h.oom h.fuel ext vs m
+    h.q_search_idx h.q_search_stamp h.q_first h.q_last h.target_assigned h.best_assigned
+    h.oom h.fuel ext vs m
     inv.geom (walkHdrBounds_of_cfgEq hcfg inv.bounds hcv hal hwl hte hpr)
-    (arrLensOk_congr_hdr hcfg inv.lens) inv.unowned
+    (arrLensOk_congr_hdr hcfg inv.lens) inv.unowned inv.gu23
     (walk_coreWitnessInv_congr inv.core hcv hal hwl hte hcl_eq hdm hin
       rfl rfl rfl rfl rfl rfl rfl rfl rfl)
     (denseWatchLargeOk_congr inv.wlok hdm hcv hal hoom rfl rfl rfl)
@@ -256,11 +265,15 @@ public theorem walkWarmup_ret0 {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hcw : CoreWitnessInv F0 F_cur h0 vs0) (hwat : DenseWatchLargeOk h0 vs0)
     (hnd : ArenaVarsNodup h0.arena_len.toNat vs0.arena)
     (hm : WarmupMem h0 hp ext vs0 R m)
-    (hQ : ∀ (unass' te' prop' unfl' wlen' wu' hl' qsi' qss' ta' ba' oom' fuel' : BitVec 64)
+    (hQ : ∀ (unass' te' prop' unfl' wlen' wu' hl' qsi' qss' qf' ql' ta' ba' oom'
+        fuel' : BitVec 64)
       (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
-      let h' := warmupHdr h0 unass' te' prop' unfl' wlen' wu' hl' qsi' qss' ta' ba' oom' fuel'
+      let h' := warmupHdr h0 unass' te' prop' unfl' wlen' wu' hl' qsi' qss' qf' ql' ta' ba'
+        oom' fuel'
       M6Geom hp ext' → WalkHdrBounds h' → ArrLensOk h' walkWarmupArrs vs' →
-      (∀ a, a ∉ walkWarmupArrs → vs' a = vs0 a) → CoreWitnessInv F0 F_cur h' vs' →
+      (∀ a, a ∉ walkWarmupArrs → vs' a = vs0 a) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
+      CoreWitnessInv F0 F_cur h' vs' →
       DenseWatchLargeOk h' vs' →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       ArenaPermEq h0.arena_len.toNat vs0.arena vs'.arena →
@@ -269,12 +282,13 @@ public theorem walkWarmup_ret0 {F0 : CNF Nat} {F_cur : List (List Nat)}
       WarmupMem h' hp ext' vs' R m' → Q () m') :
     Q () m := by
   have heq : h0 = warmupHdr h0 h0.unassigned h0.trail_end h0.propagated h0.unflushed h0.wlen
-      h0.wusable h0.heap_len h0.q_search_idx h0.q_search_stamp h0.target_assigned h0.best_assigned
-      h0.oom h0.fuel := by cases h0; rfl
+      h0.wusable h0.heap_len h0.q_search_idx h0.q_search_stamp h0.q_first h0.q_last
+      h0.target_assigned h0.best_assigned h0.oom h0.fuel := by cases h0; rfl
   rw [heq] at hm
   exact hQ h0.unassigned h0.trail_end h0.propagated h0.unflushed h0.wlen h0.wusable h0.heap_len
-    h0.q_search_idx h0.q_search_stamp h0.target_assigned h0.best_assigned h0.oom h0.fuel ext vs0 m
-    hg (by rw [← heq]; exact hb) (by rw [← heq]; exact hlen) (fun _ _ => rfl)
+    h0.q_search_idx h0.q_search_stamp h0.q_first h0.q_last h0.target_assigned h0.best_assigned
+    h0.oom h0.fuel ext vs0 m
+    hg (by rw [← heq]; exact hb) (by rw [← heq]; exact hlen) (fun _ _ => rfl) rfl
     (by rw [← heq]; exact hcw) (by rw [← heq]; exact hwat) (by rw [← heq]; exact hnd)
     ⟨rfl, fun _ _ => ⟨rfl, rfl, List.Perm.refl _⟩⟩ (Nat.le_refl _) (fun _ => rfl) hm
 
@@ -359,6 +373,7 @@ public theorem walkWarmup_call_ndv {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       del_lt := hdel' ▸ inv.del_lt
       lens := hlen'
       unowned := walk_unowned_trans inv.unowned (walk_unowned_mono nextDecVarArrs_sub_warmup hun)
+      gu23 := (congrArg (·[23]?) (hun .glue_used (by decide))).trans inv.gu23
       core := walk_coreWitnessInv_congr inv.core hcv' hal' hwl' hte' hcl' hdm' hin'
         rfl rfl rfl rfl rfl rfl rfl rfl rfl
       wlok := denseWatchLargeOk_congr inv.wlok hdm' hcv' hal' hoom' rfl rfl rfl
@@ -384,15 +399,16 @@ public theorem walkWarmup_call_assign {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     (hargs : vals args = (hp, lit, 0xFFFFFFFF#32, ()))
     (hbd1 : WalkHdrBounds h1) (hlen1 : ArrLensOk h1 walkWarmupArrs vs1)
     (hun1 : ∀ a, a ∉ walkWarmupArrs → vs1 a = vs0 a)
+    (hgu1 : vs1.glue_used[23]? = vs0.glue_used[23]?)
     (hnd1 : ArenaVarsNodup h1.arena_len.toNat vs1.arena)
     (hwat1 : DenseWatchLargeOk h1 vs1)
     (hperm1 : ArenaPermEq h0.arena_len.toNat vs0.arena vs1.arena)
     (hfu1 : h1.fuel.toNat ≤ h0.fuel.toNat) (hg : M6Geom hp ext)
     (hdel1 : h1.delayed_cap.toNat < dimacsBound)
     (h1_hdr : h1 = (((((warmupHdr h0 h1.unassigned h1.trail_end h1.propagated h1.unflushed h1.wlen
-      h1.wusable h1.heap_len h1.q_search_idx h1.q_search_stamp h1.target_assigned h1.best_assigned
-      h1.oom h1.fuel).set_cur_level h1.cur_level).set_probing h1.probing).set_search_ticks
-      h1.search_ticks)))
+      h1.wusable h1.heap_len h1.q_search_idx h1.q_search_stamp h1.q_first h1.q_last
+      h1.target_assigned h1.best_assigned h1.oom h1.fuel).set_cur_level h1.cur_level).set_probing
+      h1.probing).set_search_ticks h1.search_ticks)))
     (hlit : lit.toNat < 2 * h1.cur_vars.toNat) (hval0 : vs1.values[lit.toNat]?.getD 0#8 = 0#8)
     (hcur_nz : BitVec.ofNat 32 h1.cur_level.toNat ≠ 0#32)
     (hte_lt : h1.trail_end.toNat < h1.max_vars.toNat)
@@ -474,6 +490,7 @@ public theorem walkWarmup_call_assign {Γ : Env} {rs : List Ty} {Q : Post rs} {X
       del_lt := hdel' ▸ hdel1
       lens := hlen'
       unowned := hun'
+      gu23 := hgu1
       core := hcw'
       wlok := denseWatchLargeOk_congr hwat1 (by cases h1; rfl) (by cases h1; rfl)
         (by cases h1; rfl) (by cases h1; rfl) rfl rfl rfl
@@ -507,9 +524,10 @@ public theorem walkWarmup_call_prop_beyond {Γ : Env} {rs : List Ty} {Q : Post r
       inv.geom, inv.bounds.dense, inv.del_lt,
       (fun a ha => inv.lens a (walkPropBeyondArrs_sub_warmup ha)), inv.core, inv.wlok,
       inv.nodup, hdm,
-      hm1, fun te' prop' unass' unfl' wlen' wu' fuel' oom' st' r ext' vs' m' hg' hdb' hlen' hun'
-        hcw' hwat' hnd' hperm' hfu' hr hpr hm' => ?_⟩
-  let h' := walkPropBeyondHdr h te' prop' unass' unfl' wlen' wu' fuel' oom' st'
+      hm1, fun te' prop' unass' unfl' wlen' wu' fuel' oom' st' qsi' qss' qf' ql' hl' r ext' vs' m'
+        hg' hdb' hlen' hun' hgu' hcw' hwat' hnd' hperm' hfu' hr hpr hm' => ?_⟩
+  let h' := walkPropBeyondHdr h te' prop' unass' unfl' wlen' wu' fuel' oom' st' qsi' qss' qf' ql'
+    hl'
   have hcfg : h.CfgEq h' := by cases h; rfl
   have hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hcfg
   have hdel : h'.delayed_cap = h.delayed_cap := congrArg FullHdrCfg.delayed_cap hcfg
@@ -517,9 +535,10 @@ public theorem walkWarmup_call_prop_beyond {Γ : Env} {rs : List Ty} {Q : Post r
   have inv' : WarmupInv F0 F_cur h0 h' hp ext' vs0 vs' :=
     { hdr_eq := by
         have h1 := congrArg (fun x =>
-          ((((((((x.set_trail_end te').set_propagated prop').set_unassigned unass').set_unflushed
-            unfl').set_wlen wlen').set_wusable wu').set_fuel fuel').set_oom
-            oom').set_search_ticks st') inv.hdr_eq
+          (((((((((((((x.set_trail_end te').set_propagated prop').set_unassigned
+            unass').set_unflushed unfl').set_wlen wlen').set_wusable wu').set_fuel
+            fuel').set_oom oom').set_search_ticks st').set_q_search_idx qsi').set_q_search_stamp
+            qss').set_q_first qf').set_q_last ql').set_heap_len hl') inv.hdr_eq
         change h' = _ at h1; rw [h1]; cases h; cases h0; rfl
       geom := hg'
       bounds := ⟨hdb', hsc ▸ inv.bounds.scratch_cap_lt⟩
@@ -527,6 +546,7 @@ public theorem walkWarmup_call_prop_beyond {Γ : Env} {rs : List Ty} {Q : Post r
       lens := walk_arrLensOk_merge hcfg inv.lens hlen' hun'
       unowned := walk_unowned_trans inv.unowned
         (walk_unowned_mono walkPropBeyondArrs_sub_warmup hun')
+      gu23 := hgu'.trans inv.gu23
       core := hcw'
       wlok := hwat'
       nodup := hnd'
@@ -684,6 +704,7 @@ public theorem walkWarmup_call_backtrack0 {Γ : Env} {rs : List Ty} {Q : Post rs
         del_lt := hdel' ▸ inv.del_lt
         lens := hlen'
         unowned := hun'
+        gu23 := inv.gu23
         core := hcw'
         wlok := denseWatchLargeOk_congr inv.wlok hdm' hcv' hal' hoom' rfl rfl rfl
         nodup := hal' ▸ inv.nodup

@@ -88,11 +88,15 @@ private theorem walk_warmup_after_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
     {vs0 : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     (hcl0 : h0.cur_level = 0#64) (hdm0 : h0.dense_mode = 0#64)
     {bst : WarmupBrkSt} (hBrk : WarmupBrkPost F0 F_cur h0 hp vs0 R bst m)
-    (hQ : ∀ (unass' te' prop' unfl' wlen' wu' hl' qsi' qss' ta' ba' oom' fuel' : BitVec 64)
+    (hQ : ∀ (unass' te' prop' unfl' wlen' wu' hl' qsi' qss' qf' ql' ta' ba' oom'
+        fuel' : BitVec 64)
       (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
-      let h' := warmupHdr h0 unass' te' prop' unfl' wlen' wu' hl' qsi' qss' ta' ba' oom' fuel'
+      let h' := warmupHdr h0 unass' te' prop' unfl' wlen' wu' hl' qsi' qss' qf' ql' ta' ba'
+        oom' fuel'
       M6Geom hp ext' → WalkHdrBounds h' → ArrLensOk h' walkWarmupArrs vs' →
-      (∀ a, a ∉ walkWarmupArrs → vs' a = vs0 a) → CoreWitnessInv F0 F_cur h' vs' →
+      (∀ a, a ∉ walkWarmupArrs → vs' a = vs0 a) →
+      vs'.glue_used[23]? = vs0.glue_used[23]? →
+      CoreWitnessInv F0 F_cur h' vs' →
       DenseWatchLargeOk h' vs' →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       ArenaPermEq h0.arena_len.toNat vs0.arena vs'.arena →
@@ -351,10 +355,12 @@ private theorem walk_warmup_assign_and_prop_wp {Γ : Env} {rs : List Ty} {Q : Po
          rw [List.length_set]; exact hl)
    have hun1_dec : ∀ a, a ∉ walkWarmupArrs → vs1_dec a = vs0 a :=
      walk_unowned_trans inv1.unowned (walk_unowned_mono walkWarmupDecArrs_sub hun_dec)
+   have hgu1_dec : vs1_dec.glue_used[23]? = vs0.glue_used[23]? :=
+     (congrArg (·[23]?) (hun_dec .glue_used (by decide))).trans inv1.gu23
    have hcur_hdr : h1_cur = (((((warmupHdr h0 h1_cur.unassigned h1_cur.trail_end
        h1_cur.propagated h1_cur.unflushed h1_cur.wlen h1_cur.wusable h1_cur.heap_len
-       h1_cur.q_search_idx h1_cur.q_search_stamp h1_cur.target_assigned
-       h1_cur.best_assigned h1_cur.oom h1_cur.fuel).set_cur_level
+       h1_cur.q_search_idx h1_cur.q_search_stamp h1_cur.q_first h1_cur.q_last
+       h1_cur.target_assigned h1_cur.best_assigned h1_cur.oom h1_cur.fuel).set_cur_level
        h1_cur.cur_level).set_probing h1_cur.probing).set_search_ticks
        h1_cur.search_ticks)) := by
      have h_u := congrArg (·.set_cur_level nlvl) inv1.hdr_eq
@@ -387,8 +393,8 @@ private theorem walk_warmup_assign_and_prop_wp {Γ : Env} {rs : List Ty} {Q : Po
      simp only [BitVec.toNat_ofNat] at h0_nat
      rw [Nat.mod_eq_of_lt (by omega)] at h0_nat
      omega
-   refine walkWarmup_call_assign hAssign rfl hbd1_dec hlen1_dec hun1_dec hnd1_cur hwat1_cur
-     inv1.perm hfu1_cur inv1.geom hdel1_cur hcur_hdr hlit_cur hval_cur hcur_nz hte_cur_lt
+   refine walkWarmup_call_assign hAssign rfl hbd1_dec hlen1_dec hun1_dec hgu1_dec hnd1_cur
+     hwat1_cur inv1.perm hfu1_cur inv1.geom hdel1_cur hcur_hdr hlit_cur hval_cur hcur_nz hte_cur_lt
      hbd' hlen' hcw' hm_pre_a rfl fun h2 vs2 m2 hcv2 inv2 hm2 => ?_
    have hcv2_0 : h2.cur_vars = h0.cur_vars := hcv2.trans (by cases h1; exact hcv1)
    refine wp_join_group (ts := []) (fun _ m' =>

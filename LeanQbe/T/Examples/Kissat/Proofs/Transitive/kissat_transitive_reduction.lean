@@ -696,8 +696,6 @@ public theorem kissat_transitive_reduction_wp (Γ : Env)
         wsort := vs_full.wsort
         work_stk1 := vs_full.work_stk1
         work_stk2 := vs_full.work_stk2
-        q_prev := vs_full.q_prev
-        q_next := vs_full.q_next
         glue_used := vs_full.glue_used
         delayed := vs_full.delayed
         scratch_buf := vs_full.scratch_buf }

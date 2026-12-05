@@ -284,6 +284,8 @@ public structure BbTopRoundPost (F0 : CNF Nat) (F_cur : List (List Nat))
   cur_level_zero : h'.cur_level = 0#64
   dense_zero : h'.dense_mode = 0#64
   fuel_eq : h'.fuel = h.fuel
+  lit_mark_eq : vs'.lit_mark = vs.lit_mark
+  glue_used23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
   keep_le : keep ≤ 2 * h'.cur_vars.toNat
   keep_lt : ∀ i < keep, (vs'.work_stk1[i]?.getD 0#32).toNat < 2 * h'.cur_vars.toNat
   ucnt_le : (h'.res_sz &&& 0x7FFFFFFFFFFFFFFF#64).toNat ≤ 2 * h'.cur_vars.toNat
@@ -302,6 +304,8 @@ public structure BbTopPostWith (HFr : FullHdr → FullHdr → Prop)
   cur_level_zero : h'.cur_level = 0#64
   probing_eq : h'.probing = h.probing
   fuel_le : h'.fuel.toNat ≤ h.fuel.toNat
+  lit_mark_eq : vs'.lit_mark = vs.lit_mark
+  glue_used23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
   res_cases : r = 1#64 ∨ r = 20#64
   unsat_on_20 : r = 20#64 → F0.Unsat
 
@@ -311,7 +315,8 @@ public theorem BbTopPostWith.toBbTopPost {hp : BitVec 64} {h h' : FullHdr} {F0 :
     BbTopPost hp h h' F0 ext ext' vs vs' r :=
   { top_ok := p.top_ok, hdr_fr := p.hdr_fr, ext_rel := p.ext_rel,
     cur_level_zero := p.cur_level_zero, probing_eq := p.probing_eq,
-    fuel_le := p.fuel_le, res_cases := p.res_cases, unsat_on_20 := p.unsat_on_20 }
+    fuel_le := p.fuel_le, lit_mark_eq := p.lit_mark_eq, glue_used23_eq := p.glue_used23_eq,
+    res_cases := p.res_cases, unsat_on_20 := p.unsat_on_20 }
 
 /-- `F`-framed `kissat_backtrack(h, 0)` contract carrying `bbTopArrs`. -/
 @[expose] public def bbTopBacktrackSpecWith (F : BackboneExtraFrame) : Spec [i64, i64] [] :=
@@ -331,6 +336,7 @@ public theorem BbTopPostWith.toBbTopPost {hp : BitVec 64} {h h' : FullHdr} {F0 :
         h'.cur_level = 0#64 → h'.dense_mode = h.dense_mode → h'.probing = h.probing →
         h'.oom = h.oom → h'.fuel = h.fuel → h'.arena_len = h.arena_len →
         vs_ed.arena = vs.arena → vs_ed.last_learned = vs.last_learned →
+        vs_ed.lit_mark = vs.lit_mark → vs_ed.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ ArrSet h' bbTopArrs vs' ⋆ F hp h' ⋆ R) m' → Q () m'
 
 /-- `F`-framed `kissat_search_propagate` contract carrying `bbTopArrs` + M6 extension. -/
@@ -358,6 +364,7 @@ public theorem BbTopPostWith.toBbTopPost {hp : BitVec 64} {h h' : FullHdr} {F0 :
         h'.cur_level = 0#64 → h'.dense_mode = 0#64 → h'.probing = h.probing →
         h'.fuel.toNat ≤ h.fuel.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
         (r = 1#64 → F0.Unsat) →
+        vs_ed.lit_mark = vs.lit_mark → vs_ed.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' bbTopArrs vs' ⋆ F hp h' ⋆
           R) m' →
         Q (r, ()) m'
@@ -387,6 +394,7 @@ public theorem BbTopPostWith.toBbTopPost {hp : BitVec 64} {h h' : FullHdr} {F0 :
         h'.cur_level = 0#64 → h'.dense_mode = 0#64 → h'.probing = h.probing →
         h'.fuel.toNat ≤ h.fuel.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
+        vs_ed.lit_mark = vs.lit_mark → vs_ed.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' bbTopArrs vs' ⋆ F hp h' ⋆
           R) m' →
         Q (r, ()) m'
@@ -449,6 +457,7 @@ public theorem BbTopPostWith.toBbTopPost {hp : BitVec 64} {h h' : FullHdr} {F0 :
         h'.cur_level = 0#64 → h'.dense_mode = 0#64 →
         h'.probing = h.probing → h'.fuel = h.fuel → h'.arena_len = h.arena_len →
         vs_ed.arena = vs.arena → vs_ed.last_learned = vs.last_learned →
+        vs_ed.lit_mark = vs.lit_mark → vs_ed.glue_used[23]? = vs.glue_used[23]? →
         (ok = false → F0.Unsat) →
         (Eq (h'.At hp) ⋆ ArrSet h' bbTopArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (ok, ()) m'
@@ -612,9 +621,9 @@ public theorem bbTopBacktrackSpecWith_le_emp :
   rw [hmerge.1] at hm
   refine ⟨h, F0, F_cur, vs, ArrSet h [.mark, .work_stk1, .work_stk2] vs ⋆ R,
     hb, arrLensOk_mono (by decide) hlen, hw, hwat, htl, hne, hdm, hnd, hll, by framecalc,
-    fun h' vs_ed m' hfr hb' hlen' hw' hwat' hcl' hdm' hpr' hoo' hfu' hal' har' hll' hm' => ?_⟩
+    fun h' vs_ed m' hfr hb' hlen' hw' hwat' hcl' hdm' hpr' hoo' hfu' hal' har' hll' hlm' hgu' hm' => ?_⟩
   have hm2 := arrSet_bbTop_enterDense_merge (vs := vs) (vs_ed := vs_ed) hfr.cfg
-  refine hQ h' vs_ed m' hfr hb' hlen' hw' hwat' hcl' hdm' hpr' hoo' hfu' hal' har' hll' ?_
+  refine hQ h' vs_ed m' hfr hb' hlen' hw' hwat' hcl' hdm' hpr' hoo' hfu' hal' har' hll' hlm' hgu' ?_
   rw [hm2.2]; simp only [backboneEmpFrame]; framecalc
 
 public theorem bbTopSearchPropSpecWith_le_emp :
@@ -627,10 +636,10 @@ public theorem bbTopSearchPropSpecWith_le_emp :
   refine ⟨h, F0, F_cur, ext, vs, ArrSet h [.mark, .work_stk1, .work_stk2] vs ⋆ R,
     hmg, hb, hmc, arrLensOk_mono (by decide) hlen, hw, hwat, hnd, hll, hcl, hdm, by framecalc,
     fun r h' ext' vs_ed m' hmg' hextr hfr hb' hlen' hw' hwat' hnd' hll' hcl' hdm' hpr' hfu' hr huns
-      hm' => ?_⟩
+      hlm' hgu' hm' => ?_⟩
   have hm2 := arrSet_bbTop_enterDense_merge (vs := vs) (vs_ed := vs_ed) hfr.cfg
   refine hQ r h' ext' vs_ed m' hmg' hextr hfr hb' hlen' hw' hwat' hnd' hll' hcl' hdm' hpr' hfu' hr
-    huns ?_
+    huns hlm' hgu' ?_
   rw [hm2.2]; simp only [backboneEmpFrame]; framecalc
 
 public theorem bbTopFlushTrailSpecWith_le_emp :
@@ -643,10 +652,10 @@ public theorem bbTopFlushTrailSpecWith_le_emp :
   refine ⟨h, F0, ext, vs, ArrSet h [.mark, .work_stk1, .work_stk2] vs ⋆ R,
     hmg, hb, hmc, arrLensOk_mono (by decide) hlen, hw, hwat, hnd, hll, hcl, hdm, by framecalc,
     fun r h' ext' vs_ed m' hmg' hextr hfr hb' hlen' hw' hwat' hnd' hll' hcl' hdm' hpr' hfu' hr huns
-      hm' => ?_⟩
+      hlm' hgu' hm' => ?_⟩
   have hm2 := arrSet_bbTop_enterDense_merge (vs := vs) (vs_ed := vs_ed) hfr.cfg
   refine hQ r h' ext' vs_ed m' hmg' hextr hfr hb' hlen' hw' hwat' hnd' hll' hcl' hdm' hpr' hfu' hr
-    huns ?_
+    huns hlm' hgu' ?_
   rw [hm2.2]; simp only [backboneEmpFrame]; framecalc
 
 public theorem bbTopPrioritizeBinSpecWith_le_emp :
@@ -696,9 +705,9 @@ public theorem bbTopAssignUnitSpecWith_le_emp :
   rw [hmerge.1] at hm
   refine ⟨h, F0, F_cur, vs, ArrSet h [.mark, .work_stk1, .work_stk2] vs ⋆ R,
     hb, arrLensOk_mono (by decide) hlen, hw, hwat, hnd, hll, hcl, hdm, hlt, hent, by framecalc,
-    fun ok h' vs_ed m' hfr hb' hlen' hw' hwat' hcl' hdm' hpr' hfu' hal' har' hll' huns hm' => ?_⟩
+    fun ok h' vs_ed m' hfr hb' hlen' hw' hwat' hcl' hdm' hpr' hfu' hal' har' hll' hlm' hgu' huns hm' => ?_⟩
   have hm2 := arrSet_bbTop_enterDense_merge (vs := vs) (vs_ed := vs_ed) hfr.cfg
-  refine hQ ok h' vs_ed m' hfr hb' hlen' hw' hwat' hcl' hdm' hpr' hfu' hal' har' hll' huns ?_
+  refine hQ ok h' vs_ed m' hfr hb' hlen' hw' hwat' hcl' hdm' hpr' hfu' hal' har' hll' hlm' hgu' huns ?_
   rw [hm2.2]; simp only [backboneEmpFrame]; framecalc
 
 public theorem bbTopSchedSpecWith_le_emp :
@@ -803,6 +812,8 @@ public theorem bbTopRoundSpecWith_le_emp :
       cur_level_zero := hpre.cur_level_zero
       dense_zero := hdm
       fuel_eq := rfl
+      lit_mark_eq := rfl
+      glue_used23_eq := rfl
       keep_le := hpost.keep_le
       keep_lt := hpost.keep_lt
       ucnt_le := hpost.ucnt_le

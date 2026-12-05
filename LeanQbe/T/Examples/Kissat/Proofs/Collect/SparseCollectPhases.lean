@@ -2266,6 +2266,8 @@ public structure SweepHdrRel (h0 hL : FullHdr) (vs0 vsL : ArrVals) : Prop where
   ll : vsL.last_learned = vs0.last_learned
   unw : ∀ a, a ∉ sparseCollectArrs → vsL a = vs0 a
   te_le : h0.cur_level = 0#64 → h0.trail_end.toNat ≤ hL.trail_end.toNat
+  vals_mono0 : h0.cur_level = 0#64 → ∀ l < 2 * h0.cur_vars.toNat,
+    vs0.values[l]?.getD 0#8 ≠ 0#8 → vsL.values[l]? = vs0.values[l]?
   oom_eq : hL.oom = h0.oom
 
 public theorem sweepHdrRel_of_flush {h0 hL : FullHdr} {vs0 vsL : ArrVals}
@@ -2273,11 +2275,12 @@ public theorem sweepHdrRel_of_flush {h0 hL : FullHdr} {vs0 vsL : ArrVals}
     (hvs : ∀ a, a ∉ ([.watch_vec, .watch_stk, .wsort] : List ArrayFieldTag) → vsL a = vs0 a) :
     SweepHdrRel h0 hL vs0 vsL := by
   subst hL_eq
-  exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
+  have hval_eq : vsL.values = vs0.values := hvs .values (by decide)
+  exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩,
     Nat.le_refl _, fun _ => hvs .frame_trail (by decide), hvs .last_learned (by decide),
     fun a ha => hvs a (fun hm => by
       simp at hm; rcases hm with rfl | rfl | rfl <;> exact ha (by decide)),
-    fun _ => Nat.le_refl _, rfl⟩
+    fun _ => Nat.le_refl _, fun _ _ _ _ => by rw [hval_eq], rfl⟩
 
 public theorem sweepHdrRel_of_sweep {h0 hL hC : FullHdr} {vs0 vsL vsC : ArrVals}
     (hrel : SweepHdrRel h0 hL vs0 vsL) (hcfC : CollectSweepHdrFrame hL hC)
@@ -2286,15 +2289,23 @@ public theorem sweepHdrRel_of_sweep {h0 hL hC : FullHdr} {vs0 vsL vsC : ArrVals}
     (hllC : vsC.last_learned = vsL.last_learned)
     (hclC : hC.cur_level.toNat ≤ hL.cur_level.toNat)
     (hteC : hL.cur_level = 0#64 → hL.trail_end.toNat ≤ hC.trail_end.toNat)
+    (hvalC : hL.cur_level = 0#64 → ∀ l < 2 * hL.cur_vars.toNat,
+      vsL.values[l]?.getD 0#8 ≠ 0#8 → vsC.values[l]? = vsL.values[l]?)
     (hoomC : hC.oom = hL.oom) :
     SweepHdrRel h0 hC vs0 vsC := by
   refine ⟨collectSweepHdrFrame_trans hrel.cf hcfC, Nat.le_trans hclC hrel.cl_le,
     fun hpos => (hftC hpos).trans (hrel.ft_pos (Nat.lt_of_lt_of_le hpos hclC)),
     hllC.trans hrel.ll, fun a ha => (hunwC a ha).trans (hrel.unw a ha),
-    fun h0c => ?_, hoomC.trans hrel.oom_eq⟩
-  have hLc : hL.cur_level = 0#64 := BitVec.eq_of_toNat_eq (by
-    have hle := hrel.cl_le; rw [h0c] at hle; simp at hle; exact hle)
-  exact Nat.le_trans (hrel.te_le h0c) (hteC hLc)
+    fun h0c => ?_, fun h0c l hl hne => ?_, hoomC.trans hrel.oom_eq⟩
+  · have hLc : hL.cur_level = 0#64 := BitVec.eq_of_toNat_eq (by
+      have hle := hrel.cl_le; rw [h0c] at hle; simp at hle; exact hle)
+    exact Nat.le_trans (hrel.te_le h0c) (hteC hLc)
+  · have hLc : hL.cur_level = 0#64 := BitVec.eq_of_toNat_eq (by
+      have hle := hrel.cl_le; rw [h0c] at hle; simp at hle; exact hle)
+    have h1 := hrel.vals_mono0 h0c l hl hne
+    have hneL : vsL.values[l]?.getD 0#8 ≠ 0#8 := by rwa [h1]
+    have hlL : l < 2 * hL.cur_vars.toNat := by rw [hrel.cf.cur_vars]; exact hl
+    exact (hvalC hLc l hlL hneL).trans h1
 
 /-- Reason-clause marking over `MoveRangeChain` `[first_red, dst)`. -/
 @[expose] public def ReasonMarkRange (te0 : Nat) (trl0 : List (BitVec 32))
@@ -2350,7 +2361,9 @@ public inductive SweepFirstRedOk (F_cur : List (List Nat)) (cv start dst rwL : N
     (unsat = true → hL.cur_level = 0#64) ∧
     (hL.cur_level = 0#64 →
       CoreWitnessInv F0 F_cur (hL.set_arena_len (BitVec.ofNat 64 dst.toNat)) vsL ∧
-      (new_unit = true → h0.cur_level = 0#64 → h0.trail_end.toNat < hL.trail_end.toNat)) ∧
+      (new_unit = true → (h0.cur_level = 0#64 → h0.trail_end.toNat < hL.trail_end.toNat) ∧
+        ∃ l < 2 * hL.cur_vars.toNat, vsL.values[l]?.getD 0#8 = 1#8 ∧
+          (h0.cur_level = 0#64 → vs0.values[l]?.getD 0#8 = 0#8))) ∧
     (new_unit = true → hL.cur_level = 0#64) ∧
     (0 < hL.cur_level.toNat → new_unit = false ∧ hL.cur_level = h0.cur_level ∧
       vsL.values = vs0.values ∧ vsL.level = vs0.level ∧ vsL.trail = vs0.trail ∧

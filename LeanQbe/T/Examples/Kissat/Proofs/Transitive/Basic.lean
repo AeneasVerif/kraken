@@ -537,14 +537,14 @@ public theorem denseHdrBounds_of_wlen {h : FullHdr} (hb : DenseHdrBounds h)
 @[expose] public def transLitActiveArrs : List ArrayFieldTag :=
   [.values, .flags, .trail, .watch_vec, .watch_stk]
 
-/-- Remaining `11` arrays in `transLitArrs` untouched by the C body of
+/-- Remaining `13` arrays in `transLitArrs` untouched by the C body of
 `kissat_transitive_reduce_literal`. -/
 @[expose] public def transLitRestArrs : List ArrayFieldTag :=
   transLitArrs.filter (· ∉ transLitActiveArrs)
 
-/-- Additional `9` arrays in `transReductionArrs` beyond `transLitArrs`. -/
+/-- Additional `7` arrays in `transReductionArrs` beyond `transLitArrs`. -/
 @[expose] public def transRedExtraArrs : List ArrayFieldTag :=
-  [.arena, .wsort, .work_stk1, .work_stk2, .q_prev, .q_next, .glue_used, .delayed, .scratch_buf]
+  [.arena, .wsort, .work_stk1, .work_stk2, .glue_used, .delayed, .scratch_buf]
 
 public theorem transLitActiveArrs_subset : transLitActiveArrs ⊆ transLitArrs := by decide
 public theorem transLitActiveArrs_nodup : transLitActiveArrs.Nodup := by decide
@@ -576,8 +576,6 @@ public theorem arrSet_transRedExtra_eq (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.wsort vs.wsort ⋆
        array (t := i32) h.work_stk1 vs.work_stk1 ⋆
        array (t := i32) h.work_stk2 vs.work_stk2 ⋆
-       array (t := i32) h.q_prev vs.q_prev ⋆
-       array (t := i32) h.q_next vs.q_next ⋆
        array (t := i32) h.glue_used vs.glue_used ⋆
        array (t := i32) h.delayed vs.delayed ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf) := by

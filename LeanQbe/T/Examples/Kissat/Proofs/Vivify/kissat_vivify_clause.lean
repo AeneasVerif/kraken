@@ -611,7 +611,7 @@ private theorem viv_clause_assign_prop_wp {Γ : Env}
                 · exact absurd rfl hpr_ne2
               have hoom_a : ha.oom = 0#64 := by cases hb; exact hoomb
               have hoom_p : hp_r.oom = 0#64 := (hprop.on_0 hpr0).2.2 hoom_a
-              have hconfl_p : hp_r.confl_type = 0#64 := (hprop.on_0 hpr0).2.1.trans hconfl_a
+              have hconfl_p : hp_r.confl_type = 0#64 := (hprop.on_0 hpr0).2.1 hconfl_a
               have htl_p_len : vs_p.tmp_lits.length = hp_r.max_vars.toNat :=
                 r_p.lens .tmp_lits (by decide)
               have hvl_p_len : vs_p.values.length = 2 * hp_r.max_vars.toNat :=

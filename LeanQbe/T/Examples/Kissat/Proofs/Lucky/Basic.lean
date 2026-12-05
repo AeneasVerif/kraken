@@ -1237,7 +1237,7 @@ public theorem luckyMem_carve_analyze (hp : BitVec 64) (h : FullHdr)
         h'.probing = h.probing →
         h'.fuel.toNat ≤ h.fuel.toNat →
         LuckySparseInvW F0 F_cur hp h' ext' vs' →
-        LuckyTrailExt h h' vs vs' →
+        ((h.cur_level ≠ 0#64 ∨ h.probing ≠ 0#64) → LuckyTrailExt h h' vs vs') →
         (r = 1#64 → h'.oom = 0#64 ∧ LearnConflictOkW F_cur h' vs') →
         vs'.glue_used[23]? = vs.glue_used[23]? →
         (LuckyMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' →

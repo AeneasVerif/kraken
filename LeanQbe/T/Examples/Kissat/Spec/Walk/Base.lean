@@ -81,16 +81,16 @@ open LeanQbe.T.Examples.Kissat.Spec.PropSearch
    .heap, .pos, .q_prev, .q_next, .q_stamp, .wsort, .work_stk1, .work_stk2,
    .tarjan_mark, .tarjan_reach, .score, .glue_used, .delayed, .scratch_buf]
 
-/-- Exact `21`-array transitive footprint of `kissat_warmup`. -/
+/-- Exact `23`-array transitive footprint of `kissat_warmup`. -/
 @[expose] def walkWarmupArrs : List ArrayFieldTag :=
   [.values, .flags, .level, .reason, .trail, .trail_pos, .frame_trail, .frame_dec,
    .watch_vec, .arena, .watch_stk, .phases, .phases_target, .phases_best,
-   .heap, .pos, .score, .q_prev, .q_stamp, .wsort, .delayed]
+   .heap, .pos, .score, .q_prev, .q_next, .q_stamp, .glue_used, .wsort, .delayed]
 
 /-- Exact `31`-array transitive footprint of `kissat_walk` and `kissat_rephase`. -/
 @[expose] def walkArrs : List ArrayFieldTag :=
   walkWarmupArrs ++
-    [.q_next, .glue_used, .lit_mark, .walk_vals, .walk_best, .work_stk1, .work_stk2,
+    [.lit_mark, .walk_vals, .walk_best, .work_stk1, .work_stk2,
      .tarjan_mark, .tarjan_reach, .scratch_buf]
 
 theorem walkFitCbvalArrs_nodup : walkFitCbvalArrs.Nodup := by decide
@@ -107,7 +107,7 @@ theorem walkWarmupArrs_nodup : walkWarmupArrs.Nodup := by decide
 theorem walkArrs_nodup : walkArrs.Nodup := by decide
 
 theorem walkRunArrs_length : walkRunArrs.length = 28 := by decide
-theorem walkWarmupArrs_length : walkWarmupArrs.length = 21 := by decide
+theorem walkWarmupArrs_length : walkWarmupArrs.length = 23 := by decide
 theorem walkArrs_length : walkArrs.length = 31 := by decide
 
 /-! ## 2. Walk Exponential-Table Invariant, Scratch Prefix & Bounds -/
@@ -144,20 +144,21 @@ structure WalkHdrBounds (h : FullHdr) : Prop where
   ((((h1.set_num_binary nb').set_arena_garbage ag').set_num_irred ni').set_inconsistent
     inc').set_walk_cnt_stat wcnt'
 
-/-- Exact `FullHdr` update performed by `kissat_warmup` (`13` mutable fields; `cur_level` and
+/-- Exact `FullHdr` update performed by `kissat_warmup` (`15` mutable fields; `cur_level` and
 `probing` / `search_ticks` return restored to their entry values). -/
 @[expose] noncomputable def warmupHdr (h : FullHdr)
-    (unass' te' prop' unfl' wlen' wu' hl' qsi' qss' ta' ba' oom' fuel' : BitVec 64) : FullHdr :=
-  ((((((((((((h.set_unassigned unass').set_trail_end te').set_propagated prop').set_unflushed
+    (unass' te' prop' unfl' wlen' wu' hl' qsi' qss' qf' ql' ta' ba' oom' fuel' : BitVec 64) :
+    FullHdr :=
+  ((((((((((((((h.set_unassigned unass').set_trail_end te').set_propagated prop').set_unflushed
     unfl').set_wlen wlen').set_wusable wu').set_heap_len hl').set_q_search_idx
-    qsi').set_q_search_stamp qss').set_target_assigned ta').set_best_assigned ba').set_oom
-    oom').set_fuel fuel'
+    qsi').set_q_search_stamp qss').set_q_first qf').set_q_last ql').set_target_assigned
+    ta').set_best_assigned ba').set_oom oom').set_fuel fuel'
 
 /-- Exact `FullHdr` update performed by `kissat_walk` (`25` mutable fields). -/
 @[expose] noncomputable def walkHdr (h : FullHdr)
     (unass' te' prop' unfl' wlen' wu' nb' hl' qsi' qss' qf' ql' ta' ba' oom' fuel'
       ctype' cref' c0' c1' st' ag' ni' inc' wcnt' : BitVec 64) : FullHdr :=
-  let h1 := warmupHdr h unass' te' prop' unfl' wlen' wu' hl' qsi' qss' ta' ba' oom' fuel'
+  let h1 := warmupHdr h unass' te' prop' unfl' wlen' wu' hl' qsi' qss' qf' ql' ta' ba' oom' fuel'
   let h2 := propSearchHdr h1 unass' unfl' wlen' wu' fuel' ctype' cref' c0' c1' oom' te' prop' st'
     qsi' qss' qf' ql' hl'
   ((((h2.set_num_binary nb').set_arena_garbage ag').set_num_irred ni').set_inconsistent

@@ -236,8 +236,13 @@ private theorem scan_decide_prop_wp {Γ : Env} {F : BitVec 64 → FullHdr → Me
     apply BitVec.eq_of_toNat_eq
     rw [bv64_setWidth32_toNat (by omega), hnlvl_toNat, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega)]
-  exact hK r h_asn h_p ext_p vs_asn vs_p mp hcfg_p hr hcv_p hcl_p hfl_p hinv_p htr_p
-    hte_asn htrl_asn hlvl_asn hcf_p hgu23_p hmp
+  have hcl_asn_nz : h_asn.cur_level ≠ 0#64 := by
+    intro h0
+    have h0' := congrArg BitVec.toNat h0
+    change nlvl.toNat = (0#64).toNat at h0'
+    rw [hnlvl_toNat] at h0'; simp at h0'
+  exact hK r h_asn h_p ext_p vs_asn vs_p mp hcfg_p hr hcv_p hcl_p hfl_p hinv_p
+    (htr_p (Or.inl hcl_asn_nz)) hte_asn htrl_asn hlvl_asn hcf_p hgu23_p hmp
 
 private theorem scan_ana_branch_wp {Γ : Env} {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h1 : FullHdr}

@@ -393,7 +393,7 @@ public theorem viv_rel_prop_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     refine ⟨hdl_lt, ?_, ?_, ?_⟩
     · rw [hvp.values_pres _ hdl_lt hne0]; exact hval
     · rw [hvp.level_pres_vals _ hdl_lt hne0]; exact hlvl
-    · have hrp := hvp.reason_pres idx hidx
+    · have hrp := hvp.reason_pres (Or.inl rfl) idx hidx
       rw [htr] at hrp
       rw [hrp]; exact hrsn
   have r1 : VivRel F0 F_cur hp h vs e h' vs' e' :=

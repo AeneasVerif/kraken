@@ -63,6 +63,11 @@ backtracks to level `0` if a clause collapses to a unit. -/
         (r = 1#64 →
           h'.cur_level = 0#64 ∧
           (h.cur_level = 0#64 → h.trail_end.toNat < h'.trail_end.toNat)) →
+        (h.cur_level = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+          vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?) →
+        (r = 1#64 → ∃ l < 2 * h'.cur_vars.toNat,
+          vs'.values[l]?.getD 0#8 = 1#8 ∧
+          (h.cur_level = 0#64 → vs.values[l]?.getD 0#8 = 0#8)) →
         (r = 2#64 → F0.Unsat) →
         (r = 3#64 → h'.oom ≠ 0#64) →
         (Eq (h'.At hp) ⋆ ArrSet h' sparseCollectArrs vs' ⋆ R) m' →

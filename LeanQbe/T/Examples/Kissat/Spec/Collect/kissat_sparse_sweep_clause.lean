@@ -123,6 +123,11 @@ binary reasons when `PH_RSN` shrinks to size `2`). -/
         (r = 1#64 →
           h'.cur_level = 0#64 ∧
           (h.cur_level = 0#64 → h.trail_end.toNat < h'.trail_end.toNat)) →
+        (h.cur_level = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+          vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?) →
+        (r = 1#64 → ∃ l < 2 * h'.cur_vars.toNat,
+          vs'.values[l]?.getD 0#8 = 1#8 ∧
+          (h.cur_level = 0#64 → vs.values[l]?.getD 0#8 = 0#8)) →
         (3 ≤ r.toNat ∧ r.toNat ≤ old_sz.toNat →
           h' = h ∧ (∀ a, a ≠ .arena → vs' a = vs a) ∧
           (∀ j < r.toNat,

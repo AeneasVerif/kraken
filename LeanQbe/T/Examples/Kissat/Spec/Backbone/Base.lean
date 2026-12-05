@@ -425,6 +425,8 @@ structure BbTopPost (hp : BitVec 64) (h h' : FullHdr) (F0 : CNF Nat)
   cur_level_zero : h'.cur_level = 0#64
   probing_eq : h'.probing = h.probing
   fuel_le : h'.fuel.toNat ≤ h.fuel.toNat
+  lit_mark_eq : vs'.lit_mark = vs.lit_mark
+  glue_used23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
   res_cases : r = 1#64 ∨ r = 20#64
   unsat_on_20 : r = 20#64 → F0.Unsat
 

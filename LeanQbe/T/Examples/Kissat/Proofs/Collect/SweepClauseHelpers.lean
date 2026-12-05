@@ -44,7 +44,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Watch
 /-! ## 1. Header & `ArrLensOk` Helpers -/
 
 public theorem collectSweepHdrFrame_refl (h : FullHdr) : CollectSweepHdrFrame h h :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 public theorem collectSweepHdrFrame_trans {h1 h2 h3 : FullHdr}
     (h12 : CollectSweepHdrFrame h1 h2) (h23 : CollectSweepHdrFrame h2 h3) :
@@ -55,34 +55,36 @@ public theorem collectSweepHdrFrame_trans {h1 h2 h3 : FullHdr}
    h23.num_redundant.trans h12.num_redundant, h23.dense_mode.trans h12.dense_mode,
    h23.inconsistent.trans h12.inconsistent, h23.fuel.trans h12.fuel,
    h23.tmp_len.trans h12.tmp_len, h23.probing.trans h12.probing,
-   h23.min_clr_len.trans h12.min_clr_len, h23.extend_len.trans h12.extend_len⟩
+   h23.min_clr_len.trans h12.min_clr_len, h23.extend_len.trans h12.extend_len,
+   h23.delayed_len.trans h12.delayed_len, h23.d_cur.trans h12.d_cur,
+   h23.d_val.trans h12.d_val⟩
 
 public theorem collectSweepHdrFrame_pushWatch (h : FullHdr) (wlen' wu' : BitVec 64) :
     CollectSweepHdrFrame h (pushWatchHdr h wlen' wu') := by
-  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 public theorem collectSweepHdrFrame_set_wusable (h : FullHdr) (wu' : BitVec 64) :
     CollectSweepHdrFrame h (h.set_wusable wu') := by
-  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 public theorem collectSweepHdrFrame_set_oom (h : FullHdr) (oom' : BitVec 64) :
     CollectSweepHdrFrame h (h.set_oom oom') := by
-  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 public theorem collectSweepHdrFrame_set_num_binary (h : FullHdr) (nb' : BitVec 64) :
     CollectSweepHdrFrame h (h.set_num_binary nb') := by
-  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 public theorem collectSweepHdrFrame_assignLvl0 (h : FullHdr)
     (unass' qsi' qss' qf' ql' hl' : BitVec 64) :
     CollectSweepHdrFrame h (assignHdrLvl0Set h unass' qsi' qss' qf' ql' hl') := by
-  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 public theorem collectSweepHdrFrame_backtrack (h : FullHdr)
     (ta' ba' hl' unass' qsi' qss' te' prop' tlvl : BitVec 64) :
     CollectSweepHdrFrame h
       (backtrackHdrSet h ta' ba' hl' unass' qsi' qss' te' prop' tlvl) := by
-  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 public theorem denseHdrBounds_to_watch {h : FullHdr} (hb : DenseHdrBounds h) :
     WatchHdrBounds h :=
@@ -1973,5 +1975,44 @@ public theorem sweepClauseCoreInv_of_backtrack0 {F0 : CNF Nat} {F_cur : List (Li
       watch_layout := by rw [hcv', hwl', hwv', hws']; exact hinv.watch_layout
       watch_slices := by
         rw [hcv', har', hwv', hws']; exact hinv.watch_slices }
+
+public theorem sc_assign0_vals_mono {h hBt : FullHdr} {vs vsBt : ArrVals} {ulit : BitVec 32}
+    (htinv : Spec.Backtrack.BacktrackTrailInv hBt vsBt.values vsBt.level vsBt.trail
+      vsBt.trail_pos vsBt.frame_trail)
+    (hval_len : ulit.toNat < vsBt.values.length) (hulit_lt : ulit.toNat < 2 * hBt.cur_vars.toNat)
+    (hval0 : vsBt.values[ulit.toNat]?.getD 0#8 = 0#8)
+    (hval_eq0 : h.cur_level = 0#64 → vsBt.values = vs.values) :
+    let vals' := (vsBt.values.set ulit.toNat 1#8).set (ulit.toNat ^^^ 1) 0xFF#8
+    (h.cur_level = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+      vs.values[l]?.getD 0#8 ≠ 0#8 → vals'[l]? = vs.values[l]?) ∧
+    (∃ l < 2 * hBt.cur_vars.toNat, vals'[l]?.getD 0#8 = 1#8 ∧
+      (h.cur_level = 0#64 → vs.values[l]?.getD 0#8 = 0#8)) := by
+  intro vals'
+  have hval_neg0 : vsBt.values[ulit.toNat ^^^ 1]?.getD 0#8 = 0#8 := by
+    have hneg_lt : ulit.toNat ^^^ 1 < 2 * hBt.cur_vars.toNat := by
+      change litNeg ulit.toNat < 2 * hBt.cur_vars.toNat; rw [litNeg_eq]; split <;> omega
+    rcases htinv.vals_domain (ulit.toNat ^^^ 1) hneg_lt with h0d | h1d | hffd
+    · exact h0d
+    · exfalso
+      have hff0 := (htinv.vals_neg_iff ulit.toNat hulit_lt).mpr h1d
+      rw [hval0] at hff0; exact absurd hff0 (by decide)
+    · exfalso
+      have h10 := (htinv.vals_neg_iff (ulit.toNat ^^^ 1) hneg_lt).mp hffd
+      have hinv : (ulit.toNat ^^^ 1) ^^^ 1 = ulit.toNat := by
+        change litNeg (litNeg ulit.toNat) = ulit.toNat
+        simp only [litNeg_eq]; split <;> split <;> omega
+      rw [hinv, hval0] at h10; exact absurd h10 (by decide)
+  refine ⟨fun h0 l _ hne => ?_, ulit.toNat, hulit_lt, ?_, fun h0 => by
+      rw [← hval_eq0 h0]; exact hval0⟩
+  · have hveq : vsBt.values = vs.values := hval_eq0 h0
+    have hne_bt : vsBt.values[l]?.getD 0#8 ≠ 0#8 := by rwa [hveq]
+    have hl1 : l ≠ ulit.toNat := fun he => hne_bt (he ▸ hval0)
+    have hl2 : l ≠ ulit.toNat ^^^ 1 := fun he => hne_bt (he ▸ hval_neg0)
+    dsimp only [vals']
+    rw [List.getElem?_set_ne hl2.symm, List.getElem?_set_ne hl1.symm, hveq]
+  · have hne_neg : ulit.toNat ≠ ulit.toNat ^^^ 1 := by
+      change ulit.toNat ≠ litNeg ulit.toNat; rw [litNeg_eq]; split <;> omega
+    dsimp only [vals']
+    rw [List.getElem?_set_ne hne_neg.symm, List.getElem?_set_self hval_len, Option.getD_some]
 
 end LeanQbe.T.Examples.Kissat.Proofs.Collect

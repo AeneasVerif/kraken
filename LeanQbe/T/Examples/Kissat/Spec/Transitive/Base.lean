@@ -40,27 +40,27 @@ mutable; `flags`, `score`, and `q_stamp` read-only). -/
 @[expose] def transSortArrs : List ArrayFieldTag :=
   [.work_stk1, .work_stk2, .flags, .score, .q_stamp]
 
-/-- Exact `16`-array transitive footprint of `kissat_transitive_reduce_literal`
+/-- Exact `18`-array transitive footprint of `kissat_transitive_reduce_literal`
 (`values`, `flags`, `trail`, `watch_vec`, `watch_stk` + `Watch.remove_binary_watch` +
 `Clause.assign_unit`; `arena`, `work_stk1`, `work_stk2`, `mark`, `lit_mark`, `last_learned`,
 `wsort`, `delayed`, `scratch_buf` framed out). -/
 @[expose] def transLitArrs : List ArrayFieldTag :=
   [.values, .flags, .level, .reason, .trail, .trail_pos, .frame_trail,
    .watch_vec, .watch_stk, .phases, .phases_target, .phases_best,
-   .heap, .pos, .q_stamp, .score]
+   .heap, .pos, .q_prev, .q_next, .q_stamp, .score]
 
 /-- Exact `25`-array transitive footprint of `kissat_transitive_reduction`
-(`transLitArrs` + `arena`, `wsort`, `work_stk1`, `work_stk2`, `q_prev`, `q_next`, `glue_used`,
+(`transLitArrs` + `arena`, `wsort`, `work_stk1`, `work_stk2`, `glue_used`,
 `delayed`, `scratch_buf` via `PropSearch.search_propagate`, `PropSearch.flush_trail`, and
 `Watch.defrag_vectors`; `mark`, `lit_mark`, `last_learned`, `frame_dec`, `extend_stk`, `red_refs`
 framed out). -/
 @[expose] def transReductionArrs : List ArrayFieldTag :=
-  transLitArrs ++ [.arena, .wsort, .work_stk1, .work_stk2, .q_prev, .q_next, .glue_used,
+  transLitArrs ++ [.arena, .wsort, .work_stk1, .work_stk2, .glue_used,
     .delayed, .scratch_buf]
 
 theorem transSortArrs_length : transSortArrs.length = 5 := by decide
 theorem transSortArrs_nodup : transSortArrs.Nodup := by decide
-theorem transLitArrs_length : transLitArrs.length = 16 := by decide
+theorem transLitArrs_length : transLitArrs.length = 18 := by decide
 theorem transLitArrs_nodup : transLitArrs.Nodup := by decide
 theorem transReductionArrs_length : transReductionArrs.length = 25 := by decide
 theorem transReductionArrs_nodup : transReductionArrs.Nodup := by decide

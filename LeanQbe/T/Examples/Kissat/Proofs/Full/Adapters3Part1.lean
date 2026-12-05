@@ -417,7 +417,7 @@ public theorem reduce_sparseCollect_le :
     ⟨h.dense_mode, h.oom, fun _ => ⟨hrc.dense_zero, rfl⟩, by cases h; exact hcw⟩,
     fun _ => hdw, hnd, hrc.dense_zero, hmk, hm_pre, ?_⟩
   intro r h' vs' m' hfr hb' hlen' hun_c hret hll' hcw' hdw' hnd' _hgarb' _h0garb
-    hcl_le h01 hpos_c _hte_le h1 h2 h3 hm'
+    hcl_le h01 hpos_c _hte_le h1 _hvp _h1u h2 h3 hm'
   have hcf : h.CfgEq h' := hfr.cfg
   have hdc : h'.delayed_cap = h.delayed_cap := congrArg FullHdrCfg.delayed_cap hcf
   have hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hcf

@@ -39,13 +39,15 @@ level `0`, and restores `probing` and `search_ticks` while preserving `CoreWitne
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h walkWarmupArrs vs ⋆ R) m ∧
-      ∀ (unass' te' prop' unfl' wlen' wu' hl' qsi' qss' ta' ba' oom' fuel' : BitVec 64)
+      ∀ (unass' te' prop' unfl' wlen' wu' hl' qsi' qss' qf' ql' ta' ba' oom' fuel' : BitVec 64)
         (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
-        let h' := warmupHdr h unass' te' prop' unfl' wlen' wu' hl' qsi' qss' ta' ba' oom' fuel'
+        let h' := warmupHdr h unass' te' prop' unfl' wlen' wu' hl' qsi' qss' qf' ql' ta' ba'
+          oom' fuel'
         M6Geom hp ext' →
         WalkHdrBounds h' →
         ArrLensOk h' walkWarmupArrs vs' →
         (∀ a, a ∉ walkWarmupArrs → vs' a = vs a) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         CoreWitnessInv F0 F_cur h' vs' →
         DenseWatchLargeOk h' vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →

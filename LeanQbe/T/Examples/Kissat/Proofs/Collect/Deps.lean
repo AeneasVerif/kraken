@@ -984,6 +984,11 @@ public theorem flushBinRangeSparseSpec_of_spec {Γ : Env}
         (r = 1#64 →
           h'.cur_level = 0#64 ∧
           (h.cur_level = 0#64 → h.trail_end.toNat < h'.trail_end.toNat)) →
+        (h.cur_level = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
+          vs.values[l]?.getD 0#8 ≠ 0#8 → vs'.values[l]? = vs.values[l]?) →
+        (r = 1#64 → ∃ l < 2 * h'.cur_vars.toNat,
+          vs'.values[l]?.getD 0#8 = 1#8 ∧
+          (h.cur_level = 0#64 → vs.values[l]?.getD 0#8 = 0#8)) →
         (3 ≤ r.toNat ∧ r.toNat ≤ old_sz.toNat →
           h' = h ∧ (∀ a, a ≠ .arena → vs' a = vs a) ∧
           (∀ j < r.toNat,
@@ -1015,7 +1020,7 @@ public theorem sweepClauseSparseSpec_of_spec {Γ : Env}
       hinv, hent,
       arrSet_carve_wrap collectSweepClauseArrs_sub_sparse sparseCollectArrs_nodup
         collectSweepClauseArrs_nodup hm,
-      fun r h' vs' m' hfr hb' hlen' hunw hout hc' hclle hpos hte0 hrc h2 hd hnd h1 hsub hwlp
+      fun r h' vs' m' hfr hb' hlen' hunw hout hc' hclle hpos hte0 hrc h2 hd hnd h1 hvm h1v hsub hwlp
         hm' => ?_⟩
   let vsM := colMergeArrVals collectSweepClauseArrs vs' vs
   have hc : h.CfgEq h' := hfr.cfg
@@ -1089,6 +1094,7 @@ public theorem sweepClauseSparseSpec_of_spec {Γ : Env}
       a10, a11, fun hr => by simpa only [hrs, har_eq] using a12 hr⟩
   refine hQ r h' vsM m' hfr hb' hlen_full hunwM
     (fun i hi => by rw [har_eq]; exact hout i hi) hcM hclle hposM hte0 hrc h2 hd hnd h1
+    (by simpa only [hva] using hvm) (by simpa only [hva] using h1v)
     (fun h3 => let ⟨h1a, h1b, h1c⟩ := hsub h3; ⟨h1a, fun a ha => by
       by_cases hm : a ∈ collectSweepClauseArrs
       · exact (colMergeArrVals_mem hm).trans (h1b a ha)
