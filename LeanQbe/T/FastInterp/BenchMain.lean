@@ -5,8 +5,11 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.FastInterp.Entry
+import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.ParallelCompile
 import LeanQbe.T.FastInterp.SlotAllocLemmas
+import LeanQbe.T.Inline
+import LeanQbe.T.InlinePlan
 import LeanQbe.T.Examples.FastInterp.SolverInstances
 import LeanQbe.T.Examples.FastInterp.KissatFiPrepass
 import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
@@ -23,12 +26,12 @@ import LeanQbe.T.Notation
 
 Standalone compiled native Lean binary (`fastinterp_bench`) exercising our `100%` verified
 (`<= std3`, `0` `sorry`/`unsafe`/`partial`), fuel-free, base-0 `FastInterp` runtime
-(`Verified6.ofSpec` + `fiPrepass` / `fiPrepassNoInl` for `lrat`, `arisca`, `bv`, `bignum`, and
-`kissat` by default, `--no-prepass` to disable + `Verified6.slotAlloc` by default,
-`--no-slot-alloc` to disable + `Verified6.fuse` by default, `--no-fuse` to disable +
-`runFastInterpWith` / `runFastInterpRc` / `VM.runSafe`) on real solver workloads with nanosecond
-wall-clock timing split into `compile_ms` (with `opt_ms`, `slot_ms`, and `fuse_ms` breakouts),
-`initMem_ms`, and `runSafe_ms`:
+(`Verified6.ofSpec` + `fiPrepass` for `lrat`, `arisca`, `bv`, `bignum`, and `kissat` by
+default via `--inl-tuned`, `--inl-{def40,b5,none}` or `--no-prepass` to configure +
+`Verified6.slotAlloc` by default, `--no-slot-alloc` to disable + `Verified6.fuse` by default,
+`--no-fuse` to disable + `runFastInterpWith` / `runFastInterpRc` / `VM.runSafe`) on real solver
+workloads with nanosecond wall-clock timing split into `compile_ms` (with `opt_ms`, `slot_ms`,
+and `fuse_ms` breakouts), `initMem_ms`, and `runSafe_ms`:
 
 - `collatz`: `collatzMod` wrapped via `FiHdr` (`[u64 n][u64 fuel]`), e.g. `collatz(27, 200)` × N.
 - `lrat`: `lratBytesModule` on built-in accept/reject vectors or `--cnf` + `--lrat` files.
@@ -38,6 +41,7 @@ wall-clock timing split into `compile_ms` (with `opt_ms`, `slot_ms`, and `fuse_m
   `--iters`, optional linear-time SAT model re-check via `kissatFiRecheckModelBA`).
 - `bignum`: `81`-fn `bignumFiMod` (`rtC0CoreMod` + `bignum_fi`) exercising `bn_mul` (`n=16, 64`),
   `bn_add` (`n=64`), and `bn_divmod` (`64/32`) against pure Lean `Nat` oracles & checksums.
+- `profile`: static + dynamic total `VM.stepSafe` instruction/call/jump profiler.
 - `self-test`: end-to-end verified check across all solver suites + bignum asserting exact `rc`.
 -/
 
@@ -320,6 +324,63 @@ private def bvFiOptNoInl_verified6 {M' : Module}
     kbFiMod_moduleOk rfl
     (bvFiModOf_entry_mem (kbPlanLinkedMod kissatUnsatPkg))
     bvFi_spec6At hc
+
+private def fiPrepassPolicy (policy : InlinePolicy) (M : Module) : Module :=
+  fiPrepass (policyToInlPlan policy M) M
+
+private def fiPrepassPolicyPar (policy : InlinePolicy) (M : Module) : Module :=
+  fiPrepassPar (policyToInlPlan policy M) M
+
+private theorem fiPrepassPolicyPar_eq (policy : InlinePolicy) (M : Module) :
+    fiPrepassPolicyPar policy M = fiPrepassPolicy policy M :=
+  fiPrepassPar_eq (policyToInlPlan policy M) M
+
+private def lratBytesOpt_verified6 (plan : InlPlan) {M' : Module}
+    (hEq : M' = fiPrepass plan lratBytesModule) {P : Prog}
+    (hc : FastInterp.compile M' = .ok P) : Verified6 :=
+  Verified6.ofPrepassEq plan (M' := M') hEq
+    lratBytesExactEnv_moduleOk lratBytesModule_externs
+    lratCheckBytes_mem_module lratBytes_spec6At hc
+
+private def ariscaFiOpt_verified6 (plan : InlPlan) {M' : Module}
+    (hEq : M' = fiPrepass plan ariscaFiMod) {P : Prog}
+    (hc : FastInterp.compile M' = .ok P) : Verified6 :=
+  Verified6.ofPrepassEq plan (M' := M') hEq
+    ariscaFiMod_moduleOk ariscaFiMod_externs
+    ariscaFiMod_entry_mem ariscaFi_spec6At hc
+
+private def bvFiOpt_verified6 (plan : InlPlan) {M' : Module}
+    (hEq : M' = fiPrepass plan bvFiConcreteMod) {P : Prog}
+    (hc : FastInterp.compile M' = .ok P) : Verified6 :=
+  Verified6.ofPrepassEq plan (M' := M') hEq
+    kbFiMod_moduleOk rfl
+    (bvFiModOf_entry_mem (kbPlanLinkedMod kissatUnsatPkg))
+    bvFi_spec6At hc
+
+private def ariscaFiExtraPlan : InlPlan :=
+  [ ("ar_parse_art_header_and_tables", ["ar_next_word"])
+  , ("ar_sort_combine", ["ar_mcmp"])
+  , ("ar_gallop", ["ar_mcmp"])
+  , ("ar_merge_products", ["ar_gallop", "ar_mcmp"])
+  , ("ar_apply", ["ar_cmul", "ar_munion", "ar_mvanish"])
+  , ("ar_build_R", ["ar_mcmp"])
+  , ("ar_dmul", ["ar_dzero"])
+  , ("ar_dcanon", ["ar_mcmp"])
+  , ("ar_install_rule", ["ar_mvanish"])
+  , ("ar_do_gate", ["ar_next_word", "ar_dmul"])
+  , ("ar_do_cone", ["ar_next_word"])
+  , ("arisca_check_aig", ["ar_next_word"])
+  ]
+
+private def lratFiPlan : InlPlan :=
+  policyToInlPlan InlinePolicy.b5 lratBytesModule
+
+private def ariscaFiPlan : InlPlan :=
+  mergeInlPlan (policyToInlPlan (InlinePolicy.const 40) ariscaFiMod) ariscaFiExtraPlan
+
+private def bvFiPlan : InlPlan :=
+  mergeInlPlan (policyToInlPlan (InlinePolicy.const 40) bvFiConcreteMod)
+    [("bv_dimacs_write", ["bv_write_lit"])]
 
 private def withPreparedMod {α : Type}
     (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool)
@@ -664,8 +725,55 @@ private def runCollatzCmd (doSlotAlloc doFuse doParallel doPack64 : Bool)
           IO.eprintln "ERROR: collatz buffer exceeds USize.size"
           return 1
 
+private def withPreparedModInl {α : Type}
+    (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool) (inlMode : String)
+    (M : Module) (tunedPlan : InlPlan)
+    (vRaw : ∀ {P : Prog}, FastInterp.compile M = .ok P → Verified6)
+    (hPreRaw : ∀ {P : Prog} (hc : FastInterp.compile M = .ok P) a b c, (vRaw hc).Pre a b c)
+    (vOptNoInl : ∀ {M' : Module}, M' = fiPrepassNoInl M →
+      ∀ {P : Prog}, FastInterp.compile M' = .ok P → Verified6)
+    (hPreOptNoInl : ∀ {M' : Module} (hEq : M' = fiPrepassNoInl M)
+      {P : Prog} (hc : FastInterp.compile M' = .ok P) a b c, (vOptNoInl hEq hc).Pre a b c)
+    (vOptPlan : ∀ (plan : InlPlan) {M' : Module}, M' = fiPrepass plan M →
+      ∀ {P : Prog}, FastInterp.compile M' = .ok P → Verified6)
+    (hPreOptPlan : ∀ (plan : InlPlan) {M' : Module} (hEq : M' = fiPrepass plan M)
+      {P : Prog} (hc : FastInterp.compile M' = .ok P) a b c, (vOptPlan plan hEq hc).Pre a b c)
+    (lbl : String) (onErr : String → IO α)
+    (k : Nat → Nat → Nat → Nat → Nat → Nat → Nat → (V : Verified6) →
+      Option { pp : PackedProg // checkPacked V.P pp = true } →
+      (∀ a b c, V.Pre a b c) → IO α) : IO α :=
+  match inlMode with
+  | "def40" =>
+    withPreparedMod doPrepass doSlotAlloc doFuse doParallel doPack64 M
+      (fiPrepassPolicy (InlinePolicy.const 40)) (fiPrepassPolicyPar (InlinePolicy.const 40))
+      (fiPrepassPolicyPar_eq (InlinePolicy.const 40) M)
+      vRaw hPreRaw
+      (fun hEq => vOptPlan (policyToInlPlan (InlinePolicy.const 40) M) hEq)
+      (fun hEq => hPreOptPlan (policyToInlPlan (InlinePolicy.const 40) M) hEq)
+      lbl onErr k
+  | "b5" =>
+    withPreparedMod doPrepass doSlotAlloc doFuse doParallel doPack64 M
+      (fiPrepassPolicy InlinePolicy.b5) (fiPrepassPolicyPar InlinePolicy.b5)
+      (fiPrepassPolicyPar_eq InlinePolicy.b5 M)
+      vRaw hPreRaw
+      (fun hEq => vOptPlan (policyToInlPlan InlinePolicy.b5 M) hEq)
+      (fun hEq => hPreOptPlan (policyToInlPlan InlinePolicy.b5 M) hEq)
+      lbl onErr k
+  | "tuned" =>
+    withPreparedMod doPrepass doSlotAlloc doFuse doParallel doPack64 M
+      (fiPrepass tunedPlan) (fun m => fiPrepassPar tunedPlan m)
+      (fiPrepassPar_eq tunedPlan M)
+      vRaw hPreRaw
+      (fun hEq => vOptPlan tunedPlan hEq)
+      (fun hEq => hPreOptPlan tunedPlan hEq)
+      lbl onErr k
+  | _ =>
+    withPreparedMod doPrepass doSlotAlloc doFuse doParallel doPack64 M
+      fiPrepassNoInl (fun m => fiPrepassNoInlPar m) (fiPrepassNoInlPar_eq M)
+      vRaw hPreRaw vOptNoInl hPreOptNoInl lbl onErr k
+
 private def runLratCmd (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool)
-    (args : List String) : IO UInt32 := do
+    (inlMode : String) (args : List String) : IO UInt32 := do
   let cfg ← match parseLratArgs args {} with
     | .ok c => pure c
     | .error e => IO.eprintln s!"ERROR: {e}"; return 2
@@ -676,10 +784,10 @@ private def runLratCmd (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool)
       IO.eprintln "ERROR: lrat requires both --cnf and --lrat (or neither for built-in vector)"
       return 2
   let workBytes := cfg.workBytes.getD (fiLratOutlenPolicy.sizeFor (cnf.size + prf.size))
-  withPreparedMod doPrepass doSlotAlloc doFuse doParallel doPack64 lratBytesModule
-    fiPrepassNoInl (fun m => fiPrepassNoInlPar m) (fiPrepassNoInlPar_eq lratBytesModule)
-    lratBytes_verified6 (by intros; trivial)
+  withPreparedModInl doPrepass doSlotAlloc doFuse doParallel doPack64 inlMode lratBytesModule
+    lratFiPlan lratBytes_verified6 (by intros; trivial)
     lratBytesOptNoInl_verified6 (by intros; trivial)
+    lratBytesOpt_verified6 (by intros; trivial)
     "lratBytesModule" (fun e => do IO.eprintln s!"ERROR: {e}"; return 1)
     fun optNs rawCompNs slotNs fuseNs packNs _rawIns _saIns V packOpt hPre => do
       let compNs := optNs + rawCompNs + slotNs + fuseNs + packNs
@@ -691,7 +799,7 @@ private def runLratCmd (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool)
           let runNs := st.initMemNs + st.runSafeNs
           IO.println (s!"bench=lrat cnf_bytes={cnf.size} prf_bytes={prf.size} " ++
             s!"work_bytes={workBytes} iters={cfg.iters} rc={st.rc} " ++
-            s!"prepass={doPrepass} slot_alloc={doSlotAlloc} fused={doFuse} " ++
+            s!"prepass={doPrepass} inl={inlMode} slot_alloc={doSlotAlloc} fused={doFuse} " ++
             s!"pack64={doPack64} ins={V.P.code.size} " ++
             s!"compile_ms={fmtMs compNs} opt_ms={fmtMs optNs} slot_ms={fmtMs slotNs} " ++
             s!"fuse_ms={fmtMs fuseNs} pack_ms={fmtMs packNs} " ++
@@ -703,7 +811,7 @@ private def runLratCmd (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool)
         return 1
 
 private def runAriscaCmd (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool)
-    (args : List String) : IO UInt32 := do
+    (inlMode : String) (args : List String) : IO UInt32 := do
   let cfg ← match parseAriscaArgs args {} with
     | .ok c => pure c
     | .error e => IO.eprintln s!"ERROR: {e}"; return 2
@@ -715,10 +823,10 @@ private def runAriscaCmd (doPrepass doSlotAlloc doFuse doParallel doPack64 : Boo
       return 2
   let bs1 := ariscaFiInput1 aig
   let workBytes := cfg.workBytes.getD (fiAriscaOutlenPolicy.sizeFor (aig.size + art.size))
-  withPreparedMod doPrepass doSlotAlloc doFuse doParallel doPack64 ariscaFiMod
-    fiPrepassNoInl (fun m => fiPrepassNoInlPar m) (fiPrepassNoInlPar_eq ariscaFiMod)
-    ariscaFi_verified6 (by intros; trivial)
+  withPreparedModInl doPrepass doSlotAlloc doFuse doParallel doPack64 inlMode ariscaFiMod
+    ariscaFiPlan ariscaFi_verified6 (by intros; trivial)
     ariscaFiOptNoInl_verified6 (by intros; trivial)
+    ariscaFiOpt_verified6 (by intros; trivial)
     "ariscaFiMod" (fun e => do IO.eprintln s!"ERROR: {e}"; return 1)
     fun optNs rawCompNs slotNs fuseNs packNs _rawIns _saIns V packOpt hPre => do
       let compNs := optNs + rawCompNs + slotNs + fuseNs + packNs
@@ -730,7 +838,7 @@ private def runAriscaCmd (doPrepass doSlotAlloc doFuse doParallel doPack64 : Boo
           let runNs := st.initMemNs + st.runSafeNs
           IO.println (s!"bench=arisca aig_bytes={aig.size} art_bytes={art.size} " ++
             s!"work_bytes={workBytes} iters={cfg.iters} rc={st.rc} " ++
-            s!"prepass={doPrepass} slot_alloc={doSlotAlloc} fused={doFuse} " ++
+            s!"prepass={doPrepass} inl={inlMode} slot_alloc={doSlotAlloc} fused={doFuse} " ++
             s!"pack64={doPack64} ins={V.P.code.size} " ++
             s!"compile_ms={fmtMs compNs} opt_ms={fmtMs optNs} slot_ms={fmtMs slotNs} " ++
             s!"fuse_ms={fmtMs fuseNs} pack_ms={fmtMs packNs} " ++
@@ -742,7 +850,7 @@ private def runAriscaCmd (doPrepass doSlotAlloc doFuse doParallel doPack64 : Boo
         return 1
 
 private def runBvCmd (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool)
-    (args : List String) : IO UInt32 := do
+    (inlMode : String) (args : List String) : IO UInt32 := do
   let cfg ← match parseBvArgs args {} with
     | .ok c => pure c
     | .error e => IO.eprintln s!"ERROR: {e}"; return 2
@@ -754,10 +862,10 @@ private def runBvCmd (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool)
   let workBytes := cfg.workBytes.getD defWork
   let bs1 := bvFiInput1 cfg.fuel prog
   let bs2 := ByteArray.empty
-  withPreparedMod doPrepass doSlotAlloc doFuse doParallel doPack64 bvFiConcreteMod
-    fiPrepassNoInl (fun m => fiPrepassNoInlPar m) (fiPrepassNoInlPar_eq bvFiConcreteMod)
-    bvFi_verified6 (by intros; trivial)
+  withPreparedModInl doPrepass doSlotAlloc doFuse doParallel doPack64 inlMode bvFiConcreteMod
+    bvFiPlan bvFi_verified6 (by intros; trivial)
     bvFiOptNoInl_verified6 (by intros; trivial)
+    bvFiOpt_verified6 (by intros; trivial)
     "bvFiMod" (fun e => do IO.eprintln s!"ERROR: {e}"; return 1)
     fun optNs rawCompNs slotNs fuseNs packNs _rawIns _saIns V packOpt hPre => do
       let compNs := optNs + rawCompNs + slotNs + fuseNs + packNs
@@ -769,7 +877,7 @@ private def runBvCmd (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool)
           let runNs := st.initMemNs + st.runSafeNs
           IO.println (s!"bench=bv prog_bytes={prog.size} fuel={cfg.fuel} " ++
             s!"work_bytes={workBytes} iters={cfg.iters} rc={st.rc} " ++
-            s!"prepass={doPrepass} slot_alloc={doSlotAlloc} fused={doFuse} " ++
+            s!"prepass={doPrepass} inl={inlMode} slot_alloc={doSlotAlloc} fused={doFuse} " ++
             s!"pack64={doPack64} ins={V.P.code.size} " ++
             s!"compile_ms={fmtMs compNs} opt_ms={fmtMs optNs} slot_ms={fmtMs slotNs} " ++
             s!"fuse_ms={fmtMs fuseNs} pack_ms={fmtMs packNs} " ++
@@ -998,7 +1106,8 @@ private def checkEq (label : String) (got exp : UInt64) : IO Bool := do
     IO.eprintln s!"FAIL [{label}]: expected rc={exp}, got rc={got}"
     pure false
 
-private def runSelfTest (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool) : IO UInt32 := do
+private def runSelfTest (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool)
+    (inlMode : String := "tuned") : IO UInt32 := do
   let mut ok := true
   -- 1. Collatz (`Verified6.ofSpec` + optional `slotAlloc` + `fuse` + `pack64` + `runFastInterpRc`).
   let rc1 ← match ← timedCompile doParallel collatzFiMod with
@@ -1037,11 +1146,11 @@ private def runSelfTest (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool
         pure ok1
   ok := ok && rc1
 
-  -- 2. LRAT (`lratBytes_verified6` + optional `fiPrepassNoInl` + `slotAlloc` + `fuse` + `pack64`).
-  let rc2 ← withPreparedMod doPrepass doSlotAlloc doFuse doParallel doPack64 lratBytesModule
-    fiPrepassNoInl (fun m => fiPrepassNoInlPar m) (fiPrepassNoInlPar_eq lratBytesModule)
-    lratBytes_verified6 (by intros; trivial)
+  -- 2. LRAT (`lratBytes_verified6` + optional `fiPrepass` + `slotAlloc` + `fuse` + `pack64`).
+  let rc2 ← withPreparedModInl doPrepass doSlotAlloc doFuse doParallel doPack64 inlMode
+    lratBytesModule lratFiPlan lratBytes_verified6 (by intros; trivial)
     lratBytesOptNoInl_verified6 (by intros; trivial)
+    lratBytesOpt_verified6 (by intros; trivial)
     "lratBytesModule" (fun e => do IO.eprintln s!"FAIL [lrat compile]: {e}"; return false)
     fun optNs rawCompNs slotNs fuseNs packNs rawIns saIns V packOpt hPre => do
       let mut ok2 := ok
@@ -1056,8 +1165,8 @@ private def runSelfTest (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool
         if !withOk then IO.eprintln "FAIL [lrat accept runFastInterpWith]"; ok2 := false
         ok2 := ok2 && (← checkEq "lrat(accept)" stOk.rc 1)
         IO.println (s!"self-test lrat(accept): rc={stOk.rc} (expected 1) " ++
-          s!"prepass={doPrepass} slot_alloc={doSlotAlloc} fused={doFuse} pack64={doPack64} " ++
-          s!"ins={rawIns}->{saIns}->{V.P.code.size} compile_ms={fmtMs compNs} " ++
+          s!"prepass={doPrepass} inl={inlMode} slot_alloc={doSlotAlloc} fused={doFuse} " ++
+          s!"pack64={doPack64} ins={rawIns}->{saIns}->{V.P.code.size} compile_ms={fmtMs compNs} " ++
           s!"opt_ms={fmtMs optNs} slot_ms={fmtMs slotNs} fuse_ms={fmtMs fuseNs} " ++
           s!"pack_ms={fmtMs packNs} initMem_ms={fmtMs stOk.initMemNs} " ++
           s!"runSafe_ms={fmtMs stOk.runSafeNs}")
@@ -1074,11 +1183,11 @@ private def runSelfTest (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool
       pure ok2
   ok := ok && rc2
 
-  -- 3. Arisca (`ariscaFi_verified6` + optional `fiPrepassNoInl` + `slotAlloc` + `fuse` + `pack64`).
-  let rc3 ← withPreparedMod doPrepass doSlotAlloc doFuse doParallel doPack64 ariscaFiMod
-    fiPrepassNoInl (fun m => fiPrepassNoInlPar m) (fiPrepassNoInlPar_eq ariscaFiMod)
-    ariscaFi_verified6 (by intros; trivial)
+  -- 3. Arisca (`ariscaFi_verified6` + optional `fiPrepass` + `slotAlloc` + `fuse` + `pack64`).
+  let rc3 ← withPreparedModInl doPrepass doSlotAlloc doFuse doParallel doPack64 inlMode
+    ariscaFiMod ariscaFiPlan ariscaFi_verified6 (by intros; trivial)
     ariscaFiOptNoInl_verified6 (by intros; trivial)
+    ariscaFiOpt_verified6 (by intros; trivial)
     "ariscaFiMod" (fun e => do IO.eprintln s!"FAIL [arisca compile]: {e}"; return false)
     fun optNs rawCompNs slotNs fuseNs packNs rawIns saIns V packOpt hPre => do
       let mut ok3 := ok
@@ -1091,8 +1200,8 @@ private def runSelfTest (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool
         ok3 := ok3 && (← checkEq "arisca(mul2) direct" rcDirect 20)
         ok3 := ok3 && (← checkEq "arisca(mul2) split" st.rc 20)
         IO.println (s!"self-test arisca(mul2): rc={st.rc} (expected 20) " ++
-          s!"prepass={doPrepass} slot_alloc={doSlotAlloc} fused={doFuse} pack64={doPack64} " ++
-          s!"ins={rawIns}->{saIns}->{V.P.code.size} compile_ms={fmtMs compNs} " ++
+          s!"prepass={doPrepass} inl={inlMode} slot_alloc={doSlotAlloc} fused={doFuse} " ++
+          s!"pack64={doPack64} ins={rawIns}->{saIns}->{V.P.code.size} compile_ms={fmtMs compNs} " ++
           s!"opt_ms={fmtMs optNs} slot_ms={fmtMs slotNs} fuse_ms={fmtMs fuseNs} " ++
           s!"pack_ms={fmtMs packNs} initMem_ms={fmtMs st.initMemNs} " ++
           s!"runSafe_ms={fmtMs st.runSafeNs}")
@@ -1101,11 +1210,11 @@ private def runSelfTest (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool
       pure ok3
   ok := ok && rc3
 
-  -- 4. Bitblast (`486`-fn `bvFi_verified6` + optional `fiPrepassNoInl` + `slotAlloc` + `fuse`).
-  let rc4 ← withPreparedMod doPrepass doSlotAlloc doFuse doParallel doPack64 bvFiConcreteMod
-    fiPrepassNoInl (fun m => fiPrepassNoInlPar m) (fiPrepassNoInlPar_eq bvFiConcreteMod)
-    bvFi_verified6 (by intros; trivial)
+  -- 4. Bitblast (`486`-fn `bvFi_verified6` + optional `fiPrepass` + `slotAlloc` + `fuse`).
+  let rc4 ← withPreparedModInl doPrepass doSlotAlloc doFuse doParallel doPack64 inlMode
+    bvFiConcreteMod bvFiPlan bvFi_verified6 (by intros; trivial)
     bvFiOptNoInl_verified6 (by intros; trivial)
+    bvFiOpt_verified6 (by intros; trivial)
     "bvFiMod" (fun e => do IO.eprintln s!"FAIL [bv compile]: {e}"; return false)
     fun optNs rawCompNs slotNs fuseNs packNs rawIns saIns V packOpt hPre => do
       let mut ok4 := ok
@@ -1118,8 +1227,8 @@ private def runSelfTest (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool
         ok4 := ok4 && (← checkEq "bv(BCONST false) direct" rcDirect 20)
         ok4 := ok4 && (← checkEq "bv(BCONST false) split" st.rc 20)
         IO.println (s!"self-test bv(BCONST false): rc={st.rc} (expected 20) " ++
-          s!"prepass={doPrepass} slot_alloc={doSlotAlloc} fused={doFuse} pack64={doPack64} " ++
-          s!"ins={rawIns}->{saIns}->{V.P.code.size} compile_ms={fmtMs compNs} " ++
+          s!"prepass={doPrepass} inl={inlMode} slot_alloc={doSlotAlloc} fused={doFuse} " ++
+          s!"pack64={doPack64} ins={rawIns}->{saIns}->{V.P.code.size} compile_ms={fmtMs compNs} " ++
           s!"opt_ms={fmtMs optNs} slot_ms={fmtMs slotNs} fuse_ms={fmtMs fuseNs} " ++
           s!"pack_ms={fmtMs packNs} initMem_ms={fmtMs st.initMemNs} " ++
           s!"runSafe_ms={fmtMs st.runSafeNs}")
@@ -1199,9 +1308,524 @@ private def runSelfTest (doPrepass doSlotAlloc doFuse doParallel doPack64 : Bool
       s!"fused={doFuse} parallel={doParallel} pack64={doPack64}): FAILED")
     return 1
 
+/-! ## 6b. Static & Dynamic FastInterp Profiler (`profile`) -/
+
+private def fmtPct (num den : Nat) : String :=
+  if den == 0 then "0.00%"
+  else
+    let bp := (num * 10000 + den / 2) / den
+    let whole := bp / 100
+    let frac := bp % 100
+    let fracStr := if frac < 10 then s!"0{frac}" else s!"{frac}"
+    s!"{whole}.{fracStr}%"
+
+private def condBranchTgt : Instr → Option UInt32
+  | .jnz _ t | .jeq _ _ t | .jne _ _ t | .jult _ _ t | .juge _ _ t
+  | .jeqI _ _ t | .jneI _ _ t | .jtst _ _ t | .jntst _ _ t
+  | .jvgt _ _ t | .jvge _ _ t | .jsgt8 _ t | .jslt8 _ t
+  | .incjlt _ _ t => some t
+  | _ => none
+
+private def isMemInstr : Instr → Bool
+  | .ld1 .. | .ld2 .. | .ld4 .. | .ld8 .. | .ldBool ..
+  | .st1 .. | .st2 .. | .st4 .. | .st8 ..
+  | .ld4x .. | .st4x .. | .ld1x .. | .st1x ..
+  | .ld8d .. | .st8d .. => true
+  | _ => false
+
+private def isFusedInstr : Instr → Bool
+  | .ld4x .. | .st4x .. | .ld1x .. | .st1x .. | .ld8d .. | .st8d ..
+  | .jeq .. | .jne .. | .jult .. | .juge ..
+  | .jeqI .. | .jneI .. | .jtst .. | .jntst ..
+  | .jvgt .. | .jvge .. | .jsgt8 .. | .jslt8 .. | .incjlt .. => true
+  | _ => false
+
+private def isJmpTarget (code : Array Instr) (tgt : UInt32) : Bool :=
+  match code[tgt.toNat]? with
+  | some (.jmp _) => true
+  | _ => false
+
+private structure StaticProgStats where
+  ins : Nat := 0
+  jmps : Nat := 0
+  jmpFt : Nat := 0
+  jmpChain : Nat := 0
+  condBr : Nat := 0
+  condFt : Nat := 0
+  condToJmp : Nat := 0
+  calls : Nat := 0
+  rets : Nat := 0
+  memOps : Nat := 0
+  fusedOps : Nat := 0
+
+private def collectStaticProgStats (P : Prog) : StaticProgStats := Id.run do
+  let code := P.code
+  let mut st : StaticProgStats := { ins := code.size }
+  for i in [:code.size] do
+    let ins := code[i]!
+    match ins with
+    | .jmp tgt =>
+      st := { st with
+        jmps := st.jmps + 1
+        jmpFt := if tgt.toNat == i + 1 then st.jmpFt + 1 else st.jmpFt
+        jmpChain := if isJmpTarget code tgt then st.jmpChain + 1 else st.jmpChain }
+    | .call .. => st := { st with calls := st.calls + 1 }
+    | .ret _ => st := { st with rets := st.rets + 1 }
+    | _ =>
+      match condBranchTgt ins with
+      | some tgt =>
+        st := { st with
+          condBr := st.condBr + 1
+          condFt := if tgt.toNat == i + 1 then st.condFt + 1 else st.condFt
+          condToJmp := if isJmpTarget code tgt then st.condToJmp + 1 else st.condToJmp }
+      | none => pure ()
+    if isMemInstr ins then st := { st with memOps := st.memOps + 1 }
+    if isFusedInstr ins then st := { st with fusedOps := st.fusedOps + 1 }
+  return st
+
+private def findFnIdxByPc (fns : Array FnInfo) (pc : USize) : Nat :=
+  let pcn := pc.toNat
+  let rec go (i : Nat) : Nat :=
+    if h : i < fns.size then
+      let f := fns[i]
+      if f.entry.toNat ≤ pcn && pcn < f.entry.toNat + f.codeLen.toNat then i
+      else go (i + 1)
+    else 0
+  go 0
+
+private def arrU64At (a : Array UInt64) (i : Nat) : UInt64 :=
+  if h : i < a.size then a[i] else 0
+
+private def incArrU64 (a : Array UInt64) (i : Nat) : Array UInt64 :=
+  if h : i < a.size then
+    let v := a[i] + 1
+    a.set i v
+  else a
+
+private def incEdgeList (callee : Nat) : List (Nat × UInt64) → List (Nat × UInt64)
+  | [] => [(callee, 1)]
+  | (k, n) :: rest =>
+    if k == callee then (k, n + 1) :: rest
+    else (k, n) :: incEdgeList callee rest
+
+private def incEdges (edges : Array (List (Nat × UInt64))) (caller callee : Nat) :
+    Array (List (Nat × UInt64)) :=
+  if caller < edges.size then
+    edges.modify caller (incEdgeList callee)
+  else edges
+
+private structure ProfResult where
+  rc : UInt64
+  steps : UInt64
+  calls : UInt64
+  rets : UInt64
+  jmps : UInt64
+  jmpFt : UInt64
+  jmpChain : UInt64
+  condBr : UInt64
+  condTaken : UInt64
+  condToJmp : UInt64
+  memOps : UInt64
+  fusedOps : UInt64
+  fnSteps : Array UInt64
+  callCounts : Array UInt64
+  edges : Array (List (Nat × UInt64))
+  opCounts : Array UInt64
+  biCounts : Array UInt64
+  triCounts : Array UInt64
+
+private def profNOps : Nat := 87
+
+private def profOpNames : Array String :=
+  #[ "jmp", "jnz", "jeq", "jne", "jult", "juge", "jeqI", "jneI", "jtst", "jntst"
+   , "jvgt", "jvge", "jsgt8", "jslt8", "incjlt", "call", "ret", "trap"
+   , "addM64", "addM32", "subM64", "subM32", "mulM64", "mulM32", "negM", "notM"
+   , "addI64", "addI32", "subI64", "subI32", "mulI64", "mulI32"
+   , "and", "or", "xor", "andI", "orI", "xorI"
+   , "shlM", "lshr", "ashr", "rotl", "rotr"
+   , "shlI64_3", "shlI64_o", "shlI32", "lshrI", "ashrI", "rotlI", "rotrI"
+   , "mov", "movI", "cmp", "cmpI", "select", "zext", "sext", "trunc"
+   , "addc", "subb", "umulw", "smulw", "udiv", "sdiv", "urem", "srem", "udiv0", "sdiv0"
+   , "clz", "ctz", "popcnt", "bswap"
+   , "ld1", "ld2", "ld4", "ld8", "ldBool", "st1", "st2", "st4", "st8"
+   , "ld4x", "st4x", "ld1x", "st1x", "ld8d", "st8d" ]
+
+private def profOpId (ins : Instr) : Nat :=
+  let m64 : UInt64 := 0xffffffffffffffff
+  match ins with
+  | .jmp _ => 0 | .jnz .. => 1 | .jeq .. => 2 | .jne .. => 3 | .jult .. => 4
+  | .juge .. => 5 | .jeqI .. => 6 | .jneI .. => 7 | .jtst .. => 8 | .jntst .. => 9
+  | .jvgt .. => 10 | .jvge .. => 11 | .jsgt8 .. => 12 | .jslt8 .. => 13 | .incjlt .. => 14
+  | .call .. => 15 | .ret _ => 16 | .trap => 17
+  | .addM _ _ _ m => if m == m64 then 18 else 19
+  | .subM _ _ _ m => if m == m64 then 20 else 21
+  | .mulM _ _ _ m => if m == m64 then 22 else 23
+  | .negM .. => 24 | .notM .. => 25
+  | .addI _ _ _ m => if m == m64 then 26 else 27
+  | .subI _ _ _ m => if m == m64 then 28 else 29
+  | .mulI _ _ _ m => if m == m64 then 30 else 31
+  | .and .. => 32 | .or .. => 33 | .xor .. => 34
+  | .andI .. => 35 | .orI .. => 36 | .xorI .. => 37
+  | .shlM .. => 38 | .lshr .. => 39 | .ashr .. => 40 | .rotl .. => 41 | .rotr .. => 42
+  | .shlI _ _ amt m => if m == m64 then (if amt == 3 then 43 else 44) else 45
+  | .lshrI .. => 46 | .ashrI .. => 47 | .rotlI .. => 48 | .rotrI .. => 49
+  | .mov .. => 50 | .movI .. => 51 | .cmp .. => 52 | .cmpI .. => 53
+  | .select .. => 54 | .zext .. => 55 | .sext .. => 56 | .trunc .. => 57
+  | .addc .. => 58 | .subb .. => 59 | .umulw .. => 60 | .smulw .. => 61
+  | .udiv .. => 62 | .sdiv .. => 63 | .urem .. => 64 | .srem .. => 65
+  | .udiv0 .. => 66 | .sdiv0 .. => 67
+  | .clz .. => 68 | .ctz .. => 69 | .popcnt .. => 70 | .bswap .. => 71
+  | .ld1 .. => 72 | .ld2 .. => 73 | .ld4 .. => 74 | .ld8 .. => 75 | .ldBool .. => 76
+  | .st1 .. => 77 | .st2 .. => 78 | .st4 .. => 79 | .st8 .. => 80
+  | .ld4x .. => 81 | .st4x .. => 82 | .ld1x .. => 83 | .st1x .. => 84
+  | .ld8d .. => 85 | .st8d .. => 86
+
+private def isCtrlBreak : Instr → Bool
+  | .jmp _ | .call .. | .ret _ | .trap => true
+  | ins => (condBranchTgt ins).isSome
+
+private def runProfileLoop (P : Prog) (s : VM.State) (h : VM.SafeHalts P s)
+    (curFn : Nat) (fnStk : List Nat)
+    (steps calls rets jmps jmpFt jmpChain condBr condTaken condToJmp memOps fusedOps : UInt64)
+    (fnSteps callCounts : Array UInt64) (edges : Array (List (Nat × UInt64)))
+    (hasP1 hasP2 : Bool) (prevPc prevOp1 prevOp2 : Nat)
+    (opCounts biCounts triCounts : Array UInt64) :
+    ProfResult :=
+  let pc := s.pc
+  let ins := P.code.uget pc h.safeStep.hpc
+  let steps' := steps + 1
+  let fnSteps' := incArrU64 fnSteps curFn
+  let memOps' := if isMemInstr ins then memOps + 1 else memOps
+  let fusedOps' := if isFusedInstr ins then fusedOps + 1 else fusedOps
+  let curOp := profOpId ins
+  let opCounts' := incArrU64 opCounts curOp
+  let seqOk1 := hasP1 && pc.toNat == prevPc + 1
+  let biCounts' :=
+    if seqOk1 then incArrU64 biCounts (prevOp1 * profNOps + curOp) else biCounts
+  let triCounts' :=
+    if seqOk1 && hasP2 then
+      incArrU64 triCounts ((prevOp2 * profNOps + prevOp1) * profNOps + curOp)
+    else triCounts
+  let (calls', rets', jmps', jmpFt', jmpChain', condBr', callCounts', edges', curFn', fnStk') :=
+    match ins with
+    | .call fnIdx _ _ =>
+      let ci := fnIdx.toNat
+      (calls + 1, rets, jmps, jmpFt, jmpChain, condBr,
+        incArrU64 callCounts ci, incEdges edges curFn ci, ci, curFn :: fnStk)
+    | .ret _ =>
+      let (nextFn, nextStk) := match fnStk with
+        | [] => (curFn, [])
+        | caller :: rest => (caller, rest)
+      (calls, rets + 1, jmps, jmpFt, jmpChain, condBr,
+        callCounts, edges, nextFn, nextStk)
+    | .jmp tgt =>
+      let isFt := tgt.toNat == pc.toNat + 1
+      let isCh := isJmpTarget P.code tgt
+      (calls, rets, jmps + 1,
+        (if isFt then jmpFt + 1 else jmpFt),
+        (if isCh then jmpChain + 1 else jmpChain),
+        condBr, callCounts, edges, curFn, fnStk)
+    | _ =>
+      let isCb := (condBranchTgt ins).isSome
+      (calls, rets, jmps, jmpFt, jmpChain,
+        (if isCb then condBr + 1 else condBr),
+        callCounts, edges, curFn, fnStk)
+  match hres : VM.stepSafe P s h.safeStep with
+  | .done rs _mem' =>
+    { rc := rs.headD 0
+      steps := steps'
+      calls := calls'
+      rets := rets'
+      jmps := jmps'
+      jmpFt := jmpFt'
+      jmpChain := jmpChain'
+      condBr := condBr'
+      condTaken := condTaken
+      condToJmp := condToJmp
+      memOps := memOps'
+      fusedOps := fusedOps'
+      fnSteps := fnSteps'
+      callCounts := callCounts'
+      edges := edges'
+      opCounts := opCounts'
+      biCounts := biCounts'
+      triCounts := triCounts' }
+  | .next s' =>
+    let (condTaken', condToJmp') :=
+      match condBranchTgt ins with
+      | some tgt =>
+        let taken := s'.pc == tgt.toUSize && s'.pc != pc + 1
+        let toJmp := if taken then isJmpTarget P.code tgt else false
+        (if taken then condTaken + 1 else condTaken,
+         if toJmp then condToJmp + 1 else condToJmp)
+      | none => (condTaken, condToJmp)
+    let keepSeq := !(isCtrlBreak ins) && s'.pc.toNat == pc.toNat + 1
+    runProfileLoop P s' (h.next hres) curFn' fnStk'
+      steps' calls' rets' jmps' jmpFt' jmpChain' condBr' condTaken' condToJmp'
+      memOps' fusedOps' fnSteps' callCounts' edges'
+      keepSeq (if keepSeq then seqOk1 else false) pc.toNat curOp prevOp1
+      opCounts' biCounts' triCounts'
+termination_by (⟨s, h⟩ : { s : VM.State // VM.SafeHalts P s })
+decreasing_by exact hres
+
+private def insertDescBy {α : Type} (key : α → Nat) (x : α) : List α → List α
+  | [] => [x]
+  | y :: ys => if key x ≥ key y then x :: y :: ys else y :: insertDescBy key x ys
+
+private def sortDescBy {α : Type} (key : α → Nat) : List α → List α
+  | [] => []
+  | x :: xs => insertDescBy key x (sortDescBy key xs)
+
+private structure FnMeta where
+  name : Sym
+  size : Nat
+  isLeaf : Bool
+  numCalls : Nat
+  numLoops : Nat
+  sites : Nat
+  loopSites : Nat
+
+private def collectModuleMeta (M : Module) : List FnMeta :=
+  let sites := fnsCallSites M.fns
+  let loopSites := fnsLoopCallSites M.fns
+  M.fns.map fun fn =>
+    { name := fn.name
+      size := fn.size
+      isLeaf := fn.isLeaf
+      numCalls := fn.numCalls
+      numLoops := fn.numLoops
+      sites := lookupCallSite sites fn.name
+      loopSites := lookupCallSite loopSites fn.name }
+
+private def findFnMeta? (ms : List FnMeta) (nm : String) : Option FnMeta :=
+  ms.find? (·.name == nm)
+
+private def countPlanInCallers (plan : InlPlan) (callee : Sym) : Nat :=
+  plan.foldl (fun acc (_, cs) => if cs.contains callee then acc + 1 else acc) 0
+
+private def reportProfile (lbl : String) (doPrepass doSlotAlloc doFuse : Bool)
+    (optNs rawCompNs slotNs fuseNs : Nat) (M : Module) (V : Verified6)
+    (bs1 bs2 : ByteArray) (workBytes : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList workBytes)
+    (hFit : bs1.size + bs2.size + workBytes < USize.size) : IO UInt32 := do
+  let P := V.P
+  let metas := collectModuleMeta M
+  let planDef := policyToInlPlan (InlinePolicy.const 40) M
+  let planB5 := policyToInlPlan InlinePolicy.b5 M
+  let sStats := collectStaticProgStats P
+  let ⟨s0, hs0⟩ ← ioBarrierEq
+    (initVMState V.entryInfo (canonArgsList bs1.size bs2.size workBytes)
+      (initMemRawFast bs1 bs2 workBytes))
+  have hHaltsFast : VM.SafeHalts V.P
+      (initVMState V.entryInfo (canonArgsList bs1.size bs2.size workBytes)
+        (initMemRawFast bs1 bs2 workBytes)) := by
+    rw [initMemRawFast_eq]
+    exact V.hHalts bs1 bs2 workBytes hPre hFit
+  let hs : VM.SafeHalts V.P s0 := hs0.symm ▸ hHaltsFast
+  let curFn0 := findFnIdxByPc P.fns s0.pc
+  let nFns := P.fns.size
+  let zeros := Array.mk (List.replicate nFns (0 : UInt64))
+  let emptyEdges := Array.mk (List.replicate nFns ([] : List (Nat × UInt64)))
+  let zOp := Array.replicate profNOps (0 : UInt64)
+  let zBi := Array.replicate (profNOps * profNOps) (0 : UInt64)
+  let zTri := Array.replicate (profNOps * profNOps * profNOps) (0 : UInt64)
+  let pr := runProfileLoop P s0 hs curFn0 [] 0 0 0 0 0 0 0 0 0 0 0 zeros zeros emptyEdges
+    false false 0 0 0 zOp zBi zTri
+  let tot := pr.steps.toNat
+  let callsNat := pr.calls.toNat
+  let compNs := optNs + rawCompNs + slotNs + fuseNs
+  IO.println (s!"PROFILE {lbl}: rc={pr.rc} prepass={doPrepass} " ++
+    s!"slot_alloc={doSlotAlloc} fused={doFuse}")
+  IO.println (s!"  compile_ms={fmtMs compNs} " ++
+    s!"(opt={fmtMs optNs} raw={fmtMs rawCompNs} slot={fmtMs slotNs} fuse={fmtMs fuseNs})")
+  IO.println (s!"  static: mod_fns={M.fns.length} prog_fns={P.fns.size} ins={sStats.ins} " ++
+    s!"jmp={sStats.jmps} ({fmtPct sStats.jmps sStats.ins}, ft={sStats.jmpFt}, " ++
+    s!"chain={sStats.jmpChain}) cond={sStats.condBr} (ft={sStats.condFt}, " ++
+    s!"to_jmp={sStats.condToJmp}) call={sStats.calls} ret={sStats.rets} " ++
+    s!"mem={sStats.memOps} fused={sStats.fusedOps}")
+  IO.println s!"  static_plans: const40_callers={planDef.length} b5_callers={planB5.length}"
+  IO.println (s!"  dynamic: dispatches={tot} calls={callsNat} ({fmtPct callsNat tot}) " ++
+    s!"rets={pr.rets} ({fmtPct pr.rets.toNat tot}) " ++
+    s!"jmps={pr.jmps} ({fmtPct pr.jmps.toNat tot}, " ++
+    s!"ft={pr.jmpFt} [{fmtPct pr.jmpFt.toNat tot}], " ++
+    s!"chain={pr.jmpChain} [{fmtPct pr.jmpChain.toNat tot}]) " ++
+    s!"cond={pr.condBr} ({fmtPct pr.condBr.toNat tot}, taken={pr.condTaken}, " ++
+    s!"to_jmp={pr.condToJmp}) mem={pr.memOps} ({fmtPct pr.memOps.toNat tot}) " ++
+    s!"fused={pr.fusedOps} ({fmtPct pr.fusedOps.toNat tot})")
+  let opRows := sortDescBy (·.2) (Id.run do
+    let mut rows : List (Nat × Nat) := []
+    for i in [:profNOps] do
+      let c := (arrU64At pr.opCounts i).toNat
+      if c > 0 then rows := (i, c) :: rows
+    return rows)
+  IO.println "  top_opcodes:"
+  for (opId, cnt) in opRows.take 25 do
+    IO.println s!"    {profOpNames.getD opId "?"}: {cnt} ({fmtPct cnt tot})"
+  let biRows := sortDescBy (·.2) (Id.run do
+    let mut rows : List (Nat × Nat) := []
+    for i in [:profNOps * profNOps] do
+      let c := (arrU64At pr.biCounts i).toNat
+      if c > 0 then rows := (i, c) :: rows
+    return rows)
+  IO.println "  top_2op:"
+  for (idx, cnt) in biRows.take 25 do
+    let a := idx / profNOps
+    let b := idx % profNOps
+    let nmA := profOpNames.getD a "?"
+    let nmB := profOpNames.getD b "?"
+    IO.println s!"    {nmA} -> {nmB}: {cnt} ({fmtPct cnt tot})"
+  let triRows := sortDescBy (·.2) (Id.run do
+    let mut rows : List (Nat × Nat) := []
+    for i in [:profNOps * profNOps * profNOps] do
+      let c := (arrU64At pr.triCounts i).toNat
+      if c > 0 then rows := (i, c) :: rows
+    return rows)
+  IO.println "  top_3op:"
+  for (idx, cnt) in triRows.take 25 do
+    let ab := idx / profNOps
+    let c := idx % profNOps
+    let a := ab / profNOps
+    let b := ab % profNOps
+    let nmA := profOpNames.getD a "?"
+    let nmB := profOpNames.getD b "?"
+    let nmC := profOpNames.getD c "?"
+    IO.println s!"    {nmA} -> {nmB} -> {nmC}: {cnt} ({fmtPct cnt tot})"
+  let fnRows := (List.range nFns).filterMap fun i =>
+    let dc := (arrU64At pr.callCounts i).toNat
+    let ds := (arrU64At pr.fnSteps i).toNat
+    if dc > 0 || ds > 0 then some (i, dc, ds) else none
+  let topCallees := sortDescBy (fun (_, dc, ds) => dc * 1000000000 + ds) fnRows |>.take 40
+  IO.println "  top_fns (by dyn_calls then self_steps):"
+  for (i, dc, ds) in topCallees do
+    let nm := P.fnNames[i]?.getD "?"
+    let fi := P.fns[i]!
+    let metaStr := match findFnMeta? metas nm with
+      | some m =>
+        let defC := countPlanInCallers planDef nm
+        let b5C := countPlanInCallers planB5 nm
+        s!"ir={m.size} leaf={m.isLeaf} loops={m.numLoops} scalls={m.numCalls} " ++
+          s!"sites={m.sites}(lp={m.loopSites}) def40={defC} b5={b5C}"
+      | none => "ir=?"
+    let avgSteps := if dc == 0 then 0 else ds / dc
+    IO.println (s!"    [{i}] {nm}: calls={dc} ({fmtPct dc callsNat}) " ++
+      s!"self_steps={ds} ({fmtPct ds tot}) avg_steps={avgSteps} " ++
+      s!"codeLen={fi.codeLen} slots={fi.numSlots} {metaStr}")
+  let mut allEdges : List (Nat × Nat × Nat) := []
+  for caller in [:nFns] do
+    for (callee, cnt) in pr.edges[caller]! do
+      allEdges := (caller, callee, cnt.toNat) :: allEdges
+  let topEdges := sortDescBy (fun (_, _, cnt) => cnt) allEdges |>.take 40
+  IO.println "  top_edges (caller -> callee):"
+  for (caller, callee, cnt) in topEdges do
+    let crNm := P.fnNames[caller]?.getD "?"
+    let ceNm := P.fnNames[callee]?.getD "?"
+    let crIr := (findFnMeta? metas crNm).map (·.size) |>.getD 0
+    let ceMeta := findFnMeta? metas ceNm
+    let ceIr := ceMeta.map (·.size) |>.getD 0
+    let ceLeaf := ceMeta.map (·.isLeaf) |>.getD false
+    let inD := (planFor planDef crNm).contains ceNm
+    let inB := (planFor planB5 crNm).contains ceNm
+    IO.println (s!"    {crNm}(ir={crIr}) -> {ceNm}(ir={ceIr},leaf={ceLeaf}): " ++
+      s!"calls={cnt} ({fmtPct cnt callsNat}) def40={inD} b5={inB}")
+  return 0
+
+private def runProfileCmd (doPrepass doSlotAlloc doFuse doParallel : Bool)
+    (inlMode : String) (args : List String) : IO UInt32 := do
+  match args with
+  | "lrat" :: rest =>
+    let cfg ← match parseLratArgs rest {} with
+      | .ok c => pure c
+      | .error e => IO.eprintln s!"ERROR: {e}"; return 2
+    let (cnf, prf) ← match cfg.cnfPath, cfg.lratPath with
+      | some cp, some lp => pure (← IO.FS.readBinFile cp, ← IO.FS.readBinFile lp)
+      | none, none => pure (toBA nvDimacsBytes, toBA nvLratAcceptBytes)
+      | _, _ => IO.eprintln "ERROR: lrat requires both --cnf and --lrat"; return 2
+    let workBytes := cfg.workBytes.getD (fiLratOutlenPolicy.sizeFor (cnf.size + prf.size))
+    withPreparedModInl doPrepass doSlotAlloc doFuse doParallel false inlMode lratBytesModule
+      lratFiPlan lratBytes_verified6 (by intros; trivial)
+      lratBytesOptNoInl_verified6 (by intros; trivial)
+      lratBytesOpt_verified6 (by intros; trivial)
+      "lratBytesModule" (fun e => do IO.eprintln s!"ERROR: {e}"; return 1)
+      fun optNs rawCompNs slotNs fuseNs _packNs _rawIns _saIns V _packOpt hPre => do
+        if hFit : cnf.size + prf.size + workBytes < USize.size then
+          reportProfile s!"lrat(inl={inlMode})" doPrepass doSlotAlloc doFuse
+            optNs rawCompNs slotNs fuseNs lratBytesModule V cnf prf workBytes (hPre _ _ _) hFit
+        else
+          IO.eprintln "ERROR: lrat buffer exceeds USize.size"; return 1
+  | "arisca" :: rest =>
+    let cfg ← match parseAriscaArgs rest {} with
+      | .ok c => pure c
+      | .error e => IO.eprintln s!"ERROR: {e}"; return 2
+    let (aig, art) ← match cfg.aigPath, cfg.artPath with
+      | some ap, some rp => pure (← IO.FS.readBinFile ap, ← IO.FS.readBinFile rp)
+      | none, none => pure (toBA mul2AigBytes, toBA mul2ArtBytes)
+      | _, _ => IO.eprintln "ERROR: arisca requires both --aig and --art"; return 2
+    let bs1 := ariscaFiInput1 aig
+    let workBytes := cfg.workBytes.getD (fiAriscaOutlenPolicy.sizeFor (aig.size + art.size))
+    withPreparedModInl doPrepass doSlotAlloc doFuse doParallel false inlMode ariscaFiMod
+      ariscaFiPlan ariscaFi_verified6 (by intros; trivial)
+      ariscaFiOptNoInl_verified6 (by intros; trivial)
+      ariscaFiOpt_verified6 (by intros; trivial)
+      "ariscaFiMod" (fun e => do IO.eprintln s!"ERROR: {e}"; return 1)
+      fun optNs rawCompNs slotNs fuseNs _packNs _rawIns _saIns V _packOpt hPre => do
+        if hFit : bs1.size + art.size + workBytes < USize.size then
+          reportProfile s!"arisca(inl={inlMode})" doPrepass doSlotAlloc doFuse
+            optNs rawCompNs slotNs fuseNs ariscaFiMod V bs1 art workBytes (hPre _ _ _) hFit
+        else
+          IO.eprintln "ERROR: arisca buffer exceeds USize.size"; return 1
+  | "bv" :: rest =>
+    let cfg ← match parseBvArgs rest {} with
+      | .ok c => pure c
+      | .error e => IO.eprintln s!"ERROR: {e}"; return 2
+    let (prog, defWork) ← match cfg.progPath with
+      | some pp =>
+        let bs ← IO.FS.readBinFile pp
+        pure (bs, fiBitblastOutlenPolicy.sizeFor bs.size)
+      | none => pure (toBA trivUnsatProgBytes, 4096)
+    let workBytes := cfg.workBytes.getD defWork
+    let bs1 := bvFiInput1 cfg.fuel prog
+    let bs2 := ByteArray.empty
+    withPreparedModInl doPrepass doSlotAlloc doFuse doParallel false inlMode bvFiConcreteMod
+      bvFiPlan bvFi_verified6 (by intros; trivial)
+      bvFiOptNoInl_verified6 (by intros; trivial)
+      bvFiOpt_verified6 (by intros; trivial)
+      "bvFiMod" (fun e => do IO.eprintln s!"ERROR: {e}"; return 1)
+      fun optNs rawCompNs slotNs fuseNs _packNs _rawIns _saIns V _packOpt hPre => do
+        if hFit : bs1.size + bs2.size + workBytes < USize.size then
+          reportProfile s!"bv(inl={inlMode})" doPrepass doSlotAlloc doFuse
+            optNs rawCompNs slotNs fuseNs bvFiConcreteMod V bs1 bs2 workBytes (hPre _ _ _) hFit
+        else
+          IO.eprintln "ERROR: bv buffer exceeds USize.size"; return 1
+  | "kissat" :: rest =>
+    let cfg ← match parseKissatArgs rest {} with
+      | .ok c => pure c
+      | .error e => IO.eprintln s!"ERROR: {e}"; return 2
+    let path ← match cfg.cnfPaths with
+      | p :: _ => pure p
+      | [] => IO.eprintln "ERROR: profile kissat requires a .cnf path"; return 2
+    let cnf ← IO.FS.readBinFile path
+    let bs1 := kissatFiInput1 cfg.fuel cnf
+    let bs2 := ByteArray.empty
+    withPreparedKissat doPrepass doSlotAlloc doFuse doParallel false
+      (fun e => do IO.eprintln s!"ERROR: {e}"; return 1)
+      fun optNs rawCompNs slotNs fuseNs _packNs _rawIns _saIns V _packOpt hPre => do
+        if hFit : bs1.size + bs2.size + cfg.workBytes < USize.size then
+          reportProfile s!"kissat:{path}" doPrepass doSlotAlloc doFuse
+            optNs rawCompNs slotNs fuseNs kissatFiMod V bs1 bs2 cfg.workBytes (hPre _ _ _) hFit
+        else
+          IO.eprintln "ERROR: kissat buffer exceeds USize.size"; return 1
+  | other :: _ =>
+    IO.eprintln s!"ERROR: profile: unknown target '{other}' (expected lrat|arisca|bv|kissat)"
+    return 2
+  | [] =>
+    IO.eprintln "ERROR: profile requires a target (lrat|arisca|bv|kissat)"
+    return 2
+
 private def usageText : String :=
-  "usage: fastinterp_bench [--no-prepass | --prepass] [--no-slot-alloc | --slot-alloc] " ++
-  "[--no-fuse | --fuse] [--parallel | --serial] [--no-pack64 | --pack64] <subcommand>\n" ++
+  "usage: fastinterp_bench [--no-prepass | --prepass] " ++
+  "[--inl-tuned | --inl-def40 | --inl-b5 | --inl-none]\n" ++
+  "       [--no-slot-alloc | --slot-alloc] [--no-fuse | --fuse] " ++
+  "[--parallel | --serial] [--no-pack64 | --pack64] <subcommand>\n" ++
   "  self-test [--no-prepass] [--no-slot-alloc] [--no-fuse] [--serial] [--no-pack64]\n" ++
   "  collatz   [--no-slot-alloc] [--no-fuse] [--serial] [--no-pack64] [--n <N>] " ++
   "[--fuel <F>] [--iters <K>]\n" ++
@@ -1215,53 +1839,63 @@ private def usageText : String :=
   "[--case <name>] [--iters <K>]\n" ++
   "  kissat    [--no-prepass] [--no-slot-alloc] [--no-fuse] [--serial] [--no-pack64] " ++
   "[--work-mib <M> | --work-bytes <B>]\n" ++
-  "            [--fuel <F>] [--iters <K>] [--check-model | --no-check-model] <cnf-file>..."
+  "            [--fuel <F>] [--iters <K>] [--check-model | --no-check-model] <cnf-file>...\n" ++
+  "  profile   <lrat|arisca|bv|kissat> [target-args]"
 
 private def extractModeFlags :
-    List String → Bool → Bool → Bool → Bool → Bool → List String →
-    Bool × Bool × Bool × Bool × Bool × List String
-  | [], doPrepass, doSlotAlloc, doFuse, doParallel, doPack64, acc =>
-    (doPrepass, doSlotAlloc, doFuse, doParallel, doPack64, acc.reverse)
-  | "--no-prepass" :: rest, _, doSA, doFuse, doPar, doPack, acc =>
-    extractModeFlags rest false doSA doFuse doPar doPack acc
-  | "--prepass" :: rest, _, doSA, doFuse, doPar, doPack, acc =>
-    extractModeFlags rest true doSA doFuse doPar doPack acc
-  | "--no-slot-alloc" :: rest, doPre, _, doFuse, doPar, doPack, acc =>
-    extractModeFlags rest doPre false doFuse doPar doPack acc
-  | "--slot-alloc" :: rest, doPre, _, doFuse, doPar, doPack, acc =>
-    extractModeFlags rest doPre true doFuse doPar doPack acc
-  | "--no-fuse" :: rest, doPre, doSA, _, doPar, doPack, acc =>
-    extractModeFlags rest doPre doSA false doPar doPack acc
-  | "--fuse" :: rest, doPre, doSA, _, doPar, doPack, acc =>
-    extractModeFlags rest doPre doSA true doPar doPack acc
-  | "--serial" :: rest, doPre, doSA, doFuse, _, doPack, acc =>
-    extractModeFlags rest doPre doSA doFuse false doPack acc
-  | "--parallel" :: rest, doPre, doSA, doFuse, _, doPack, acc =>
-    extractModeFlags rest doPre doSA doFuse true doPack acc
-  | "--no-pack64" :: rest, doPre, doSA, doFuse, doPar, _, acc =>
-    extractModeFlags rest doPre doSA doFuse doPar false acc
-  | "--pack64" :: rest, doPre, doSA, doFuse, doPar, _, acc =>
-    extractModeFlags rest doPre doSA doFuse doPar true acc
-  | a :: rest, doPre, doSA, doFuse, doPar, doPack, acc =>
-    extractModeFlags rest doPre doSA doFuse doPar doPack (a :: acc)
+    List String → Bool → Bool → Bool → Bool → Bool → String → List String →
+    Bool × Bool × Bool × Bool × Bool × String × List String
+  | [], doPrepass, doSlotAlloc, doFuse, doParallel, doPack64, inlMode, acc =>
+    (doPrepass, doSlotAlloc, doFuse, doParallel, doPack64, inlMode, acc.reverse)
+  | "--no-prepass" :: rest, _, doSA, doFuse, doPar, doPack, inl, acc =>
+    extractModeFlags rest false doSA doFuse doPar doPack inl acc
+  | "--prepass" :: rest, _, doSA, doFuse, doPar, doPack, inl, acc =>
+    extractModeFlags rest true doSA doFuse doPar doPack inl acc
+  | "--no-slot-alloc" :: rest, doPre, _, doFuse, doPar, doPack, inl, acc =>
+    extractModeFlags rest doPre false doFuse doPar doPack inl acc
+  | "--slot-alloc" :: rest, doPre, _, doFuse, doPar, doPack, inl, acc =>
+    extractModeFlags rest doPre true doFuse doPar doPack inl acc
+  | "--no-fuse" :: rest, doPre, doSA, _, doPar, doPack, inl, acc =>
+    extractModeFlags rest doPre doSA false doPar doPack inl acc
+  | "--fuse" :: rest, doPre, doSA, _, doPar, doPack, inl, acc =>
+    extractModeFlags rest doPre doSA true doPar doPack inl acc
+  | "--serial" :: rest, doPre, doSA, doFuse, _, doPack, inl, acc =>
+    extractModeFlags rest doPre doSA doFuse false doPack inl acc
+  | "--parallel" :: rest, doPre, doSA, doFuse, _, doPack, inl, acc =>
+    extractModeFlags rest doPre doSA doFuse true doPack inl acc
+  | "--no-pack64" :: rest, doPre, doSA, doFuse, doPar, _, inl, acc =>
+    extractModeFlags rest doPre doSA doFuse doPar false inl acc
+  | "--pack64" :: rest, doPre, doSA, doFuse, doPar, _, inl, acc =>
+    extractModeFlags rest doPre doSA doFuse doPar true inl acc
+  | "--inl-none" :: rest, doPre, doSA, doFuse, doPar, doPack, _, acc =>
+    extractModeFlags rest doPre doSA doFuse doPar doPack "none" acc
+  | "--inl-def40" :: rest, doPre, doSA, doFuse, doPar, doPack, _, acc =>
+    extractModeFlags rest doPre doSA doFuse doPar doPack "def40" acc
+  | "--inl-b5" :: rest, doPre, doSA, doFuse, doPar, doPack, _, acc =>
+    extractModeFlags rest doPre doSA doFuse doPar doPack "b5" acc
+  | "--inl-tuned" :: rest, doPre, doSA, doFuse, doPar, doPack, _, acc =>
+    extractModeFlags rest doPre doSA doFuse doPar doPack "tuned" acc
+  | a :: rest, doPre, doSA, doFuse, doPar, doPack, inl, acc =>
+    extractModeFlags rest doPre doSA doFuse doPar doPack inl (a :: acc)
 
 private def runMain (args : List String) : IO UInt32 := do
-  let (doPrepass, doSlotAlloc, doFuse, doParallel, doPack64, restArgs) :=
-    extractModeFlags args true true true true true []
+  let (doPrepass, doSlotAlloc, doFuse, doParallel, doPack64, inlMode, restArgs) :=
+    extractModeFlags args true true true true true "tuned" []
   match restArgs with
   | [] | ["-h"] | ["--help"] =>
     IO.println usageText
     return 0
-  | "self-test" :: [] => runSelfTest doPrepass doSlotAlloc doFuse doParallel doPack64
+  | "self-test" :: [] => runSelfTest doPrepass doSlotAlloc doFuse doParallel doPack64 inlMode
   | "self-test" :: bad :: _ =>
     IO.eprintln s!"ERROR: self-test: unexpected argument '{bad}'"
     return 2
   | "collatz" :: rest => runCollatzCmd doSlotAlloc doFuse doParallel doPack64 rest
-  | "lrat" :: rest => runLratCmd doPrepass doSlotAlloc doFuse doParallel doPack64 rest
-  | "arisca" :: rest => runAriscaCmd doPrepass doSlotAlloc doFuse doParallel doPack64 rest
-  | "bv" :: rest => runBvCmd doPrepass doSlotAlloc doFuse doParallel doPack64 rest
+  | "lrat" :: rest => runLratCmd doPrepass doSlotAlloc doFuse doParallel doPack64 inlMode rest
+  | "arisca" :: rest => runAriscaCmd doPrepass doSlotAlloc doFuse doParallel doPack64 inlMode rest
+  | "bv" :: rest => runBvCmd doPrepass doSlotAlloc doFuse doParallel doPack64 inlMode rest
   | "bignum" :: rest => runBigNumCmd doPrepass doSlotAlloc doFuse doParallel doPack64 rest
   | "kissat" :: rest => runKissatCmd doPrepass doSlotAlloc doFuse doParallel doPack64 rest
+  | "profile" :: rest => runProfileCmd doPrepass doSlotAlloc doFuse doParallel inlMode rest
   | cmd :: _ =>
     IO.eprintln s!"ERROR: unknown subcommand '{cmd}'"
     IO.eprintln usageText

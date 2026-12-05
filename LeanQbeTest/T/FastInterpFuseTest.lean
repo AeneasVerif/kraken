@@ -525,9 +525,9 @@ private def collatzFusedFn : FnInfo := entryFnAt collatzFused 0
 #guard collatzFused.code.any (fun | .jtst _ _ _ => true | _ => false)
 #guard collatzFused.code.any (fun | .jeqI _ _ _ => true | _ => false)
 
--- Exact dispatch reduction on `collatz_check(27, 200)` (`1684` -> `1128`, `-33.0%` dispatches)
+-- Exact dispatch reduction on `collatz_check(27, 200)` (`1684` -> `1127`, `-33.1%` dispatches)
 #guard dispatchCount collatzP 0 [27, 200] [] 5000 == 1684
-#guard dispatchCount collatzFused 0 [27, 200] [] 5000 == 1128
+#guard dispatchCount collatzFused 0 [27, 200] [] 5000 == 1127
 #guard dispatchCount collatzFused 0 [27, 200] [] 5000 * 100 ≤
   dispatchCount collatzP 0 [27, 200] [] 5000 * 70
 
@@ -730,9 +730,9 @@ private def watchInBs : ByteArray := ByteArray.mk #[
 private def watchInitList : List UInt8 := watchInBs.data.toList
 private def watchMem : ByteArray := initMemRaw watchInBs ByteArray.empty 0
 
--- Dispatch reduction on `watch_scan` over 8 watches (`194` -> `102`, `-47.4%` dispatches!)
+-- Dispatch reduction on `watch_scan` over 8 watches (`194` -> `101`, `-47.9%` dispatches!)
 #guard dispatchCount watchP 1 [0, 32, 8, 48] watchInitList 2000 == 194
-#guard dispatchCount watchFused 1 [0, 32, 8, 48] watchInitList 2000 == 102
+#guard dispatchCount watchFused 1 [0, 32, 8, 48] watchInitList 2000 == 101
 #guard dispatchCount watchFused 1 [0, 32, 8, 48] watchInitList 2000 * 100 ≤
   dispatchCount watchP 1 [0, 32, 8, 48] watchInitList 2000 * 55
 
@@ -813,16 +813,51 @@ theorem incjlt_fused_halts :
 
 /-! ## 6. Single-Line Kernel Axiom Footprint Checks (`<= std3`) -/
 
+#print axioms LeanQbe.T.FastInterp.cleanProgJmps_wf
+#print axioms LeanQbe.T.FastInterp.cleanProgJmps_closed
+#print axioms LeanQbe.T.FastInterp.cleanProgJmps_fn_spec
+#print axioms LeanQbe.T.FastInterp.cleanProgJmps_sound
+#print axioms LeanQbe.T.FastInterp.fuseCore_wf
+#print axioms LeanQbe.T.FastInterp.fuseCore_closed
+#print axioms LeanQbe.T.FastInterp.fuseCore_fn_spec
+#print axioms LeanQbe.T.FastInterp.fuseCore_sound
 #print axioms LeanQbe.T.FastInterp.fuse_wf
 #print axioms LeanQbe.T.FastInterp.fuse_closed
+#print axioms LeanQbe.T.FastInterp.fuse_fn_spec
 #print axioms LeanQbe.T.FastInterp.fuse_sound
 #print axioms LeanQbe.T.FastInterp.tryMatch4_sim
 #print axioms LeanQbe.T.FastInterp.tryMatch3_sim
 #print axioms LeanQbe.T.FastInterp.tryMatch2_sim
 #print axioms LeanQbe.T.FastInterp.stepSafe_eq_dstep_super
+/-- info:
+'_private.LeanQbeTest.T.FastInterpFuseTest.0.LeanQbeTest.T.FastInterpFuseTest.collatz_fused_halts'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms collatz_fused_halts
+/-- info:
+'_private.LeanQbeTest.T.FastInterpFuseTest.0.LeanQbeTest.T.FastInterpFuseTest.mul4_fused_halts'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms mul4_fused_halts
-#print axioms kissatWatch_fused_halts
+/-- info:
+'_private.LeanQbeTest.T.FastInterpFuseTest.0.LeanQbeTest.T.FastInterpFuseTest.incjlt_fused_halts'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
 #print axioms incjlt_fused_halts
 
 end LeanQbeTest.T.FastInterpFuseTest
+
+namespace Ax
+open LeanQbe.T.FastInterp LeanQbeTest.T.FastInterpFuseTest
+
+private theorem kissatWatch :
+    VM.SafeHalts watchFused (initVMState watchFusedFn [0, 32, 2, 48] watchMem) :=
+  kissatWatch_fused_halts
+
+/-- info:
+'_private.LeanQbeTest.T.FastInterpFuseTest.0.Ax.kissatWatch'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms kissatWatch
+
+end Ax

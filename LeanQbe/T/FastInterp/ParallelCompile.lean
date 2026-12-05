@@ -780,10 +780,10 @@ private theorem foldFuseBuilds_eq_buildAllFns (P : Prog)
 
 /-- Parallel `fuse`: LPT-balances per-function live hinting, live checking, peephole fusion scan,
 and scan verification across `workers` tasks, then emits fused code sequentially. -/
-@[expose] public def fusePar (P : Prog)
+@[expose] public def fuseCorePar (P : Prog)
     (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold) : Prog :=
   if !P.wf || !progClosed P || P.fns.size == 0 then P
-  else if workers ≤ 1 || P.fns.size < threshold then FastInterp.fuse P
+  else if workers ≤ 1 || P.fns.size < threshold then fuseCore P
   else
     let costs := P.fns.map fun fn => fn.codeLen.toNat * (fn.numSlots.toNat + 1)
     let slices := P.fns.map (extractSlice P.code)
@@ -800,17 +800,17 @@ and scan verification across `workers` tasks, then emits fused code sequentially
     | none => P
     | some (builds, _) => emitAllFns P.fnNames builds 0 0 #[] #[]
 
-/-- `fusePar` returns the exact bit-identical `Prog` as `FastInterp.fuse P`. -/
-public theorem fusePar_eq (P : Prog)
+/-- `fuseCorePar` returns the exact bit-identical `Prog` as `fuseCore P`. -/
+public theorem fuseCorePar_eq (P : Prog)
     (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold) :
-    fusePar P workers threshold = FastInterp.fuse P := by
-  dsimp only [fusePar]
+    fuseCorePar P workers threshold = fuseCore P := by
+  dsimp only [fuseCorePar]
   split
-  · next h => simp [FastInterp.fuse, h]
+  · next h => simp [fuseCore, h]
   · next h =>
     split
     · rfl
-    · simp only [FastInterp.fuse, h, Bool.false_eq_true, ↓reduceIte]
+    · simp only [fuseCore, h, Bool.false_eq_true, ↓reduceIte]
       let slices := P.fns.map (extractSlice P.code)
       have hSlices : slices.size = P.fns.size := Array.size_map
       let g : Fin P.fns.size → Option (FnBuild × Bool) := fun i =>
@@ -834,5 +834,74 @@ public theorem fusePar_eq (P : Prog)
         | none => P
         | some (builds, _) => emitAllFns P.fnNames builds 0 0 #[] #[]
       rw [array_mkEmpty_eq_empty, foldFuseBuilds_eq_buildAllFns P res.1 hRes hSpec 0 #[] 0 false]
+
+@[expose] public def cleanJmpWorker (fns : Array FnInfo) (slices : Array (Array Instr))
+    (hSlices : slices.size = fns.size) (_ : Unit) :
+    { f : ParFnItem → Array Instr //
+      ∀ i : Fin fns.size,
+        f ⟨cloneFnInfo fns[i.1], slices[i.1]'(Nat.lt_of_lt_of_eq i.2 hSlices.symm)⟩ =
+          cleanFnSlice0 fns fns[i.1]
+            (slices[i.1]'(Nat.lt_of_lt_of_eq i.2 hSlices.symm)) } :=
+  let fnsL := fns.map cloneFnInfo
+  have hFns : fnsL = fns := map_cloneFnInfo_eq fns
+  ⟨fun it => cleanFnSlice0 fnsL (cloneFnInfo it.fn) it.slice,
+   fun i => by simp [hFns, cloneFnInfo_eq]⟩
+
+@[expose] public def cleanProgJmpsPar (P : Prog)
+    (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold) : Prog :=
+  if !P.wf || !progClosed P || P.fns.size == 0 || 2 ^ 32 ≤ totalCodeLen P then P
+  else if workers ≤ 1 || P.fns.size < threshold then cleanProgJmps P
+  else
+    let costs := P.fns.map fun fn => fn.codeLen.toNat * (fn.numSlots.toNat + 1)
+    let slices := P.fns.map (extractSlice P.code)
+    have hSlices : slices.size = P.fns.size := Array.size_map
+    let g : Fin P.fns.size → Array Instr := fun i =>
+      cleanFnSlice0 P.fns P.fns[i.1] (slices[i.1]'(Nat.lt_of_lt_of_eq i.2 hSlices.symm))
+    let mkItem : Fin P.fns.size → ParFnItem := fun i =>
+      ⟨cloneFnInfo P.fns[i.1], slices[i.1]'(Nat.lt_of_lt_of_eq i.2 hSlices.symm)⟩
+    let res := parEvalFinLptCore workers threshold costs P.fns.size g mkItem
+      (cleanJmpWorker P.fns slices hSlices)
+    let out := packSlicesZero P.fnNames P.fns res.1
+    if out.wf && progClosed out then out else P
+
+/-- `cleanProgJmpsPar` returns the exact bit-identical `Prog` as `cleanProgJmps P`. -/
+public theorem cleanProgJmpsPar_eq (P : Prog)
+    (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold) :
+    cleanProgJmpsPar P workers threshold = cleanProgJmps P := by
+  dsimp only [cleanProgJmpsPar]
+  split
+  · next h => simp [cleanProgJmps, h]
+  · next h =>
+    split
+    · rfl
+    · simp only [cleanProgJmps, h, Bool.false_eq_true, ↓reduceIte]
+      let slices := P.fns.map (extractSlice P.code)
+      have hSlices : slices.size = P.fns.size := Array.size_map
+      let g : Fin P.fns.size → Array Instr := fun i =>
+        cleanFnSlice0 P.fns P.fns[i.1] (slices[i.1]'(Nat.lt_of_lt_of_eq i.2 hSlices.symm))
+      let mkItem : Fin P.fns.size → ParFnItem := fun i =>
+        ⟨cloneFnInfo P.fns[i.1], slices[i.1]'(Nat.lt_of_lt_of_eq i.2 hSlices.symm)⟩
+      let costs := P.fns.map fun fn => fn.codeLen.toNat * (fn.numSlots.toNat + 1)
+      let res := parEvalFinLptCore workers threshold costs P.fns.size g mkItem
+        (cleanJmpWorker P.fns slices hSlices)
+      have hRes : res.1 = cleanSlicesSeq P := by
+        rw [res.2]
+        unfold cleanSlicesSeq
+        simp [g, slices]
+      rw [hRes]
+
+@[expose] public def fusePar (P : Prog)
+    (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold) : Prog :=
+  if !P.wf || !progClosed P || P.fns.size == 0 then P
+  else cleanProgJmpsPar (fuseCorePar P workers threshold) workers threshold
+
+/-- `fusePar` returns the exact bit-identical `Prog` as `FastInterp.fuse P`. -/
+public theorem fusePar_eq (P : Prog)
+    (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold) :
+    fusePar P workers threshold = FastInterp.fuse P := by
+  dsimp only [fusePar, FastInterp.fuse]
+  split
+  · rfl
+  · rw [fuseCorePar_eq P workers threshold, cleanProgJmpsPar_eq (fuseCore P) workers threshold]
 
 end LeanQbe.T.FastInterp

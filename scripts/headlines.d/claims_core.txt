@@ -103,3 +103,16 @@ LeanQbe.Claims.Core.AigerWitness LeanQbe.Claims.Core.AigerWitness.aig_check_witn
 LeanQbe.Claims.Core.AigerWitness LeanQbe.Claims.Core.AigerWitness.aig_witness_nv0_toggle_hits
 LeanQbe.Claims.Core.AigerWitness LeanQbe.Claims.Core.AigerWitness.aig_witness_nv_valid
 LeanQbe.Claims.Core.AigerWitness LeanQbe.Claims.Core.AigerWitness.aig_witness_nv_reject
+# LeanQbe.Claims.Core.AigerBmc
+LeanQbe.Claims.Core.AigerBmc LeanQbe.Claims.Core.AigerBmc.bmcProb_def
+LeanQbe.Claims.Core.AigerBmc LeanQbe.Claims.Core.AigerBmc.bmcProb_equiv_iff
+LeanQbe.Claims.Core.AigerBmc LeanQbe.Claims.Core.AigerBmc.bmcProb_nonequiv
+LeanQbe.Claims.Core.AigerBmc LeanQbe.Claims.Core.AigerBmc.parseCecProb_bmcEnc
+LeanQbe.Claims.Core.AigerBmc LeanQbe.Claims.Core.AigerBmc.safeUpTo_iff_kIndBase
+LeanQbe.Claims.Core.AigerBmc LeanQbe.Claims.Core.AigerBmc.aigBmc_moduleOk
+LeanQbe.Claims.Core.AigerBmc LeanQbe.Claims.Core.AigerBmc.aigBmcLinked_moduleOk
+LeanQbe.Claims.Core.AigerBmc LeanQbe.Claims.Core.AigerBmc.aigBmcLinkedMod_fns_length
+LeanQbe.Claims.Core.AigerBmc LeanQbe.Claims.Core.AigerBmc.aig_bmc_linked_sound
+LeanQbe.Claims.Core.AigerBmc LeanQbe.Claims.Core.AigerBmc.aig_bmc_safe_kIndBase
+LeanQbe.Claims.Core.AigerBmc LeanQbe.Claims.Core.AigerBmc.aig_bmc_nv_safe
+LeanQbe.Claims.Core.AigerBmc LeanQbe.Claims.Core.AigerBmc.aig_bmc_nv_cex
