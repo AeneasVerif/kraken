@@ -107,22 +107,27 @@ public theorem clause_popWatch_le : Proofs.Clause.popWatchSpec.Le Spec.Watch.pop
 public theorem clause_assignAtLevel_le :
     Proofs.Clause.assignAtLevelSpec.Le Spec.Backtrack.assignAtLevelSpec := by
   rintro ⟨hp, lit, rsn, alvl, ⟨⟩⟩ m Q X ⟨h, vs, R, hmv, hcv, hte, hlit, hval, halvl, hlen, hm, hQ⟩
-  let v := lit.toNat / 2
-  let unass' := if vs.flags[v]?.getD 0#32 &&& 1#32 ≠ 0#32 ∧ 0 < h.unassigned.toNat
-    then h.unassigned - 1#64 else h.unassigned
-  let ph' := if h.probing = 0#64
-    then vs.phases.set v (if lit &&& 1#32 ≠ 0#32 then 255#8 else 1#8) else vs.phases
-  let fl' := vs.flags.set v (vs.flags[v]?.getD 0#32 &&& ~~~1#32)
   obtain ⟨_, hph_l, hfl_l, _, _, _, _⟩ := assignArrLens_of_dense hlen (fun _ ha => ha)
-  refine assignAtLevel_core (by decide : Proofs.Clause.assignLvlArrs.Perm assignStdArrs) hcv hmv
+  have hperm : Proofs.Clause.assignLvlArrs.Perm assignDeactStdArrs := by decide
+  have ha : ∀ a, a ∈ assignDeactStdArrs → a ∈ Proofs.Clause.assignLvlArrs :=
+    fun a hmem => hperm.symm.mem_iff.mp hmem
+  refine assignAtLevel_lvl0_core hperm halvl hcv hmv
     (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
-    (by omega) (by omega) hval hm fun m' hm' => ?_
-  refine hQ fl' ph' unass' (h.unflushed + 1#64) m' (by simp [fl', hfl_l])
-    (by dsimp [ph']; split <;> simp [hph_l]) ?_
-  rw [show Proofs.Clause.assignLvlHdr h unass' (h.unflushed + 1#64) =
-    Spec.Backtrack.assignHdrSet h lit vs.flags alvl from
-      halvl ▸ clause_assignLvlHdr_eq h lit vs.flags unass' rfl]
-  simpa only [assignVs, halvl, ↓reduceIte] using hm'
+    ((hlen .q_prev (ha _ (by decide))) ▸ hcv) ((hlen .q_next (ha _ (by decide))) ▸ hcv)
+    ((hlen .q_stamp (ha _ (by decide))) ▸ hcv) ((hlen .heap (ha _ (by decide))) ▸ hcv)
+    ((hlen .pos (ha _ (by decide))) ▸ hcv) ((hlen .score (ha _ (by decide))) ▸ hcv)
+    (by omega) (by omega) hval hm
+    fun unass' qsi' qss' qf' ql' hl' fl' qp' qn' hp' ps' m' hfl' hqp' hqn' hhp' hps' hm' => ?_
+  let ph' := if h.probing = 0#64
+    then vs.phases.set (lit.toNat / 2) (if lit &&& 1#32 ≠ 0#32 then 255#8 else 1#8) else vs.phases
+  refine hQ fl' qp' qn' hp' ps' ph' unass' (h.unflushed + 1#64) qsi' qss' qf' ql' hl' m'
+    (by omega) (by dsimp [ph']; split <;> simp [hph_l])
+    (hqp'.trans (hlen .q_prev (ha _ (by decide))))
+    (hqn'.trans (hlen .q_next (ha _ (by decide))))
+    (hhp'.trans (hlen .heap (ha _ (by decide))))
+    (hps'.trans (hlen .pos (ha _ (by decide)))) ?_
+  rw [clause_assignLvlHdr_eq]
+  simpa only [ph'] using hm'
 
 /-- Adapter `Proofs.Clause.backtrackSpec ≤ Spec.Backtrack.backtrackSpec`. -/
 public theorem clause_backtrack_le :
@@ -148,10 +153,10 @@ public theorem clause_backtrack_le :
     intro ta' ba' hl' unass' qsi' qss' te' prop' vals' ptgt' pbst' lvl' rsns' trl' tpos'
       hp' ps' m' ⟨hptl, hpbl, hraw⟩ hm'
     refine bt_else_core hperm hlen hcv hte (Nat.lt_of_not_le hle)
-      ⟨hcok.trail_lits_lt, hcok.trail_vars_nodup, hcok.vals_domain, hcok.vals_true_iff,
-        hcok.vals_false_iff, hcok.lvl_le, hcok.dec_earliest, hcok.levels_inhabited,
-        hcok.level0_sound, hcok.trail_pos_inv, hcok.level0_rsn_none, hcok.frame_trail_lt,
-        hcok.frame_trail_mono, hcok.frame_trail_before_lt⟩ hptl hpbl hraw hm'
+      ⟨hcok.trail_lits_lt, hcok.trail_vars_nodup, hcok.vals_domain, hcok.vals_neg_iff,
+        hcok.trail_vals_true, hcok.vals_pos_on_trail, hcok.vals_lvl_le, hcok.dec_earliest,
+        hcok.levels_inhabited, hcok.vals_level0_sound, hcok.trail_pos_inv, hcok.vals_level0_rsn_none,
+        hcok.frame_trail_lt, hcok.frame_trail_mono, hcok.frame_trail_before_lt⟩ hptl hpbl hraw hm'
       fun _ hx hlen' h_unowned htele hprople _ _ hm'' => ?_
     obtain ⟨_, _, _, _, _, _, _, hcl', _⟩ :=
       backtrackHdrSet_fields h ta' ba' hl' unass' qsi' qss' te' prop' tgt
@@ -162,9 +167,10 @@ public theorem clause_backtrack_le :
     exact hQ te' prop' 0#64 unass' ta' ba' hl' qsi' qss' _ m'
       (by rw [hhdr_eq]; exact ⟨hlen', h_unowned, htele, hprople, hcl'.trans htgt⟩)
       (by rw [hhdr_eq]; exact ⟨hcok.ext_sound, hcok.inconsistent_sound, hx.cur_level_le,
-        p.trail_lits_lt, p.trail_vars_nodup, p.vals_domain, p.vals_true_iff, p.vals_false_iff,
-        p.lvl_le, p.dec_earliest, p.levels_inhabited, p.level0_sound, p.trail_pos_inv,
-        p.level0_rsn_none, p.frame_trail_lt, p.frame_trail_mono, p.frame_trail_before_lt⟩)
+        p.trail_lits_lt, p.trail_vars_nodup, p.vals_domain, p.vals_neg_iff, p.trail_vals_true,
+        p.vals_pos_on_trail, p.vals_lvl_le, p.dec_earliest, p.levels_inhabited, p.vals_level0_sound,
+        p.trail_pos_inv, p.vals_level0_rsn_none, p.frame_trail_lt, p.frame_trail_mono,
+        p.frame_trail_before_lt⟩)
       (by rw [hhdr_eq]; exact hm'')
 
 /-! ## 6. `Deduce` Adapters (`3/3`) -/
@@ -384,28 +390,101 @@ public theorem learn_assignAtLevel_le :
   by_cases hcond : h.cur_vars.toNat ≤ lit.toNat / 2 ∨ h.max_vars.toNat ≤ h.trail_end.toNat ∨
       vs.values[lit.toNat]?.getD 0#8 ≠ 0#8
   · simp only [hcond, ↓reduceIte] at hQ
-    refine ⟨h, vs.values, vs.phases, vs.flags, vs.level, vs.reason, vs.trail, vs.trail_pos, R,
+    have hm_c := ArrSet.carve (h := h) (as := Proofs.Learn.assignLvlArrays) (vs := vs)
+      assignStdArrs (by decide) (by decide) (by decide)
+    have hm0 : (Spec.Backtrack.AssignMem hp h vs.values vs.phases vs.flags vs.level vs.reason
+        vs.trail vs.trail_pos ⋆
+        (ArrSet h (Proofs.Learn.assignLvlArrays.filter (· ∉ assignStdArrs)) vs ⋆ R)) m := by
+      rw [hm_c, ← sep_assoc, assignArrs_mem_iff] at hm; exact hm
+    have hcond_full : h.cur_vars.toNat ≤ lit.toNat / 2 ∨ h.max_vars.toNat ≤ h.trail_end.toNat ∨
+        vs.values[lit.toNat]?.getD 0#8 ≠ 0#8 ∨ alvl ≠ 0#32 := by
+      rcases hcond with h1 | h2 | h3
+      · exact Or.inl h1
+      · exact Or.inr (Or.inl h2)
+      · exact Or.inr (Or.inr (Or.inl h3))
+    refine ⟨h, vs.values, vs.phases, vs.flags, vs.level, vs.reason, vs.trail, vs.trail_pos,
+      ArrSet h (Proofs.Learn.assignLvlArrays.filter (· ∉ assignStdArrs)) vs ⋆ R,
       ⟨hcv, by have hmv := hlen.max_vars_lt; rw [dimacsBound_val] at hmv; omega,
         hlen.values_len ▸ Nat.mul_le_mul_left 2 hcv, hlen.phases_len ▸ hcv, hlen.flags_len ▸ hcv,
         hlen.level_len ▸ hcv, hlen.reason_len ▸ hcv, hlen.trail_pos_len ▸ hcv,
-        Nat.le_of_eq hlen.trail_len.symm⟩,
-      by rw [← assignArrs_mem_iff hp h vs,
-        ← ArrSet.perm (by decide : Proofs.Learn.assignLvlArrays.Perm assignStdArrs)]; exact hm,
-      by simp only [hcond, ↓reduceIte]; exact hQ⟩
+        Nat.le_of_eq hlen.trail_len.symm⟩, ?_⟩
+    simp only [hcond_full, hcond, ↓reduceIte]; exact ⟨hm0, hQ⟩
   · simp only [hcond, ↓reduceIte] at hQ; simp only [not_or, Nat.not_le, Decidable.not_not] at hcond
     rcases hcond with ⟨hlit, hte, h0⟩; let v := lit.toNat / 2
-    let unass' := if vs.flags[v]?.getD 0#32 &&& 1#32 ≠ 0#32 ∧ 0 < h.unassigned.toNat
-      then h.unassigned - 1#64 else h.unassigned
-    let ph' := if h.probing = 0#64
-      then vs.phases.set v (if lit &&& 1#32 ≠ 0#32 then 255#8 else 1#8) else vs.phases
-    let fl' := if alvl = 0#32 then vs.flags.set v (vs.flags[v]?.getD 0#32 &&& ~~~1#32) else vs.flags
-    refine assignAtLevel_core (by decide : Proofs.Learn.assignLvlArrays.Perm assignStdArrs) hcv
-      hlen.max_vars_lt (hlen.values_len ▸ Nat.mul_le_mul_left 2 hcv) (hlen.phases_len ▸ hcv)
-      (hlen.flags_len ▸ hcv) (hlen.level_len ▸ hcv) (hlen.reason_len ▸ hcv)
-      (hlen.trail_pos_len ▸ hcv) (Nat.le_of_eq hlen.trail_len.symm) hlit hte h0 hm fun m' hm' =>
-      hQ fl' unass' ph' m' (by dsimp [fl']; split <;> simp [hlen.flags_len])
+    by_cases hal : alvl = 0#32
+    · refine assignAtLevel_lvl0_core (by decide : Proofs.Learn.assignLvlArrays.Perm assignDeactStdArrs)
+        hal hcv hlen.max_vars_lt (hlen.values_len ▸ Nat.mul_le_mul_left 2 hcv)
+        (hlen.phases_len ▸ hcv) (hlen.flags_len ▸ hcv) (hlen.level_len ▸ hcv)
+        (hlen.reason_len ▸ hcv) (hlen.trail_pos_len ▸ hcv) (Nat.le_of_eq hlen.trail_len.symm)
+        (hlen.q_prev_len ▸ hcv) (hlen.q_next_len ▸ hcv) (hlen.q_stamp_len ▸ hcv)
+        (hlen.heap_len_arr ▸ hcv) (hlen.pos_len ▸ hcv) (hlen.score_len ▸ hcv) hlit hte h0 hm ?_
+      intro unass' qsi' qss' qf' ql' hl' fl' qp' qn' hp' ps' m' hfl' hqp' hqn' hhp' hps' hm'
+      let ph' := if h.probing = 0#64
+        then vs.phases.set v (if lit &&& 1#32 ≠ 0#32 then 255#8 else 1#8) else vs.phases
+      refine hQ unass' (h.unflushed + 1#64) qsi' qss' qf' ql' hl' fl' qp' qn' hp' ps' ph' m'
+        (hfl'.trans hlen.flags_len) (by dsimp [ph']; split <;> simp [hlen.phases_len])
+        (hqp'.trans hlen.q_prev_len) (hqn'.trans hlen.q_next_len) (hhp'.trans hlen.heap_len_arr)
+        (hps'.trans hlen.pos_len) (fun hnz => absurd hal hnz) ?_
+      have hh' : Spec.Backtrack.assignHdrLvl0Set h unass' qsi' qss' qf' ql' hl' =
+          Proofs.Learn.assignLvlDeactHdr h unass' (h.unflushed + 1#64) qsi' qss' qf' ql' hl' := by
+        cases h; rfl
+      have hvs' :
+          ({ vs with
+            values := (vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 0xFF#8
+            phases := ph'
+            flags := fl', level := vs.level.set v 0#32
+            reason := vs.reason.set v 4294967295#32
+            trail := vs.trail.set h.trail_end.toNat lit
+            trail_pos := vs.trail_pos.set v (BitVec.ofNat 32 h.trail_end.toNat)
+            q_prev := qp', q_next := qn', heap := hp', pos := ps' } : ArrVals) =
+          Proofs.Learn.assignLvlDeactArrVals h vs lit rsn alvl fl' qp' qn' hp' ps' ph' := by
+        dsimp only [Proofs.Learn.assignLvlDeactArrVals, Proofs.Learn.assignLvlArrVals, ph', v]
+        simp only [hal, ↓reduceIte, show (255#8 : BitVec 8) = 0xFF#8 from rfl,
+          show (4294967295#32 : BitVec 32) = 0xFFFFFFFF#32 from rfl]
+      rw [hh', hvs'] at hm'; exact hm'
+    · let unass' := if vs.flags[v]?.getD 0#32 &&& 1#32 ≠ 0#32 ∧ 0 < h.unassigned.toNat
+        then h.unassigned - 1#64 else h.unassigned
+      let ph' := if h.probing = 0#64
+        then vs.phases.set v (if lit &&& 1#32 ≠ 0#32 then 255#8 else 1#8) else vs.phases
+      have hm_c := ArrSet.carve (h := h) (as := Proofs.Learn.assignLvlArrays) (vs := vs)
+        assignStdArrs (by decide) (by decide) (by decide)
+      have hm0 : (Eq (h.At hp) ⋆ ArrSet h assignStdArrs vs ⋆
+          (ArrSet h (Proofs.Learn.assignLvlArrays.filter (· ∉ assignStdArrs)) vs ⋆ R)) m := by
+        rw [hm_c, ← sep_assoc] at hm; exact hm
+      refine assignAtLevel_core (List.Perm.refl assignStdArrs) hal hcv hlen.max_vars_lt
+        (hlen.values_len ▸ Nat.mul_le_mul_left 2 hcv) (hlen.phases_len ▸ hcv)
+        (hlen.flags_len ▸ hcv) (hlen.level_len ▸ hcv) (hlen.reason_len ▸ hcv)
+        (hlen.trail_pos_len ▸ hcv) (Nat.le_of_eq hlen.trail_len.symm) hlit hte h0 hm0 ?_
+      intro m' hm'
+      let h_c := Spec.Backtrack.assignHdrSet h lit vs.flags alvl
+      let vs_c := assignVs h vs lit rsn alvl
+      have h_eq : h_c = Proofs.Learn.assignLvlDeactHdr h unass' h.unflushed h.q_search_idx
+          h.q_search_stamp h.q_first h.q_last h.heap_len := by
+        dsimp only [h_c, Spec.Backtrack.assignHdrSet, Proofs.Learn.assignLvlDeactHdr, unass']
+        rw [ite_eq_right hal]; cases h; rfl
+      have hvs_eq : vs_c = Proofs.Learn.assignLvlDeactArrVals h vs lit rsn alvl vs.flags
+          vs.q_prev vs.q_next vs.heap vs.pos ph' := by
+        dsimp only [vs_c, assignVs, Proofs.Learn.assignLvlDeactArrVals,
+          Proofs.Learn.assignLvlArrVals, ph', v]
+        simp only [hal, ↓reduceIte, show (255#8 : BitVec 8) = 0xFF#8 from rfl,
+          show (4294967295#32 : BitVec 32) = 0xFFFFFFFF#32 from rfl]
+        cases vs; rfl
+      have hrest_hdr : ArrSet h (Proofs.Learn.assignLvlArrays.filter (· ∉ assignStdArrs)) vs =
+          ArrSet h_c (Proofs.Learn.assignLvlArrays.filter (· ∉ assignStdArrs)) vs_c := by
+        rw [ArrSet.congr_hdr (h' := h_c) (by cases h; rfl)]
+        exact ArrSet.congr_vals fun a ha => by
+          cases a <;> first | exact absurd ha (by decide) | rfl
+      have hm_m : (Eq (h_c.At hp) ⋆ ArrSet h_c Proofs.Learn.assignLvlArrays vs_c ⋆ R) m' := by
+        rw [hrest_hdr] at hm'
+        rw [ArrSet.carve (h := h_c) (as := Proofs.Learn.assignLvlArrays) (vs := vs_c)
+          assignStdArrs (by decide) (by decide) (by decide), ← sep_assoc]
+        exact hm'
+      rw [h_eq, hvs_eq] at hm_m
+      exact hQ unass' h.unflushed h.q_search_idx h.q_search_stamp h.q_first h.q_last h.heap_len
+        vs.flags vs.q_prev vs.q_next vs.heap vs.pos ph' m' hlen.flags_len
         (by dsimp [ph']; split <;> simp [hlen.phases_len])
-        (by rw [← learn_assignLvlHdr_eq h lit vs.flags alvl unass' rfl] at hm'; exact hm')
+        hlen.q_prev_len hlen.q_next_len hlen.heap_len_arr hlen.pos_len
+        (fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩) hm_m
 
 /-- `Proofs.Learn.backtrackAfterConflictSpec ≤ Spec.Backtrack.backtrackAfterConflictSpec`. -/
 public theorem learn_backtrackAfterConflict_le :
@@ -428,22 +507,27 @@ public theorem learn_backtrackAfterConflict_le :
         Nat.le_refl _, (Nat.min_eq_left hle).symm, (fun l hl => by
           rcases hotfs.vals_domain l hl with h0 | h1 | h255
           · simp only [h0]; split <;> rfl
-          · obtain ⟨i, hi, hti⟩ := (hotfs.vals_true_iff l hl).mp h1
-            simp only [Nat.le_trans (hti ▸ hotfs.lvl_le i hi) hle, ↓reduceIte]
-          · obtain ⟨i, hi, hti⟩ := (hotfs.vals_false_iff l hl).mp h255
-            have hli := hotfs.lvl_le i hi; rw [hti, div2_xor_one] at hli
+          · simp only [Nat.le_trans (hotfs.vals_lvl_le l hl h1) hle, ↓reduceIte]
+          · have h1 := (hotfs.vals_neg_iff l hl).mp h255
+            have hlt1 : l ^^^ 1 < 2 * h.cur_vars.toNat := by omega
+            have hli := hotfs.vals_lvl_le (l ^^^ 1) hlt1 h1
+            rw [div2_xor_one] at hli
             simp only [Nat.le_trans hli hle, ↓reduceIte]),
-        (fun i hi => by dsimp; simp only [Nat.le_trans (hotfs.lvl_le i hi) hle, ↓reduceIte]),
+        (fun i hi => by
+          dsimp
+          have hti := hotfs.vals_lvl_le _ (hotfs.trail_lits_lt i hi) (hotfs.trail_vals_true i hi)
+          simp only [Nat.le_trans hti hle, ↓reduceIte]),
         fun hlt => absurd hlt (Nat.not_lt_of_ge hle), fun hsps _ => hsps⟩)
       (by rw [hhdr]; exact hm)
   · simp only [hle, ↓reduceIte]
     intro ta' ba' hl' unass' qsi' qss' te' prop' vals' ptgt' pbst' lvl' rsns' trl' tpos'
       hp' ps' m' ⟨hptl, hpbl, hraw⟩ hm'
     refine bt_else_core hperm hden hlen.cur_vars_le hlen.trail_end_le (Nat.lt_of_not_le hle)
-      ⟨hotfs.trail_lits_lt, hotfs.trail_vars_nodup, hotfs.vals_domain, hotfs.vals_true_iff,
-        hotfs.vals_false_iff, hotfs.lvl_le, hotfs.dec_earliest, hotfs.levels_inhabited,
-        hotfs.level0_sound, hotfs.trail_pos_inv, hotfs.level0_rsn_none, hotfs.frame_trail_lt,
-        hotfs.frame_trail_mono, hotfs.frame_trail_before_lt⟩ hptl hpbl hraw hm'
+      ⟨hotfs.trail_lits_lt, hotfs.trail_vars_nodup, hotfs.vals_domain, hotfs.vals_neg_iff,
+        hotfs.trail_vals_true, hotfs.vals_pos_on_trail, hotfs.vals_lvl_le, hotfs.dec_earliest,
+        hotfs.levels_inhabited, hotfs.vals_level0_sound, hotfs.trail_pos_inv,
+        hotfs.vals_level0_rsn_none, hotfs.frame_trail_lt, hotfs.frame_trail_mono,
+        hotfs.frame_trail_before_lt⟩ hptl hpbl hraw hm'
       fun hinv hx hlen' h_unowned htele hprople hvals_eq hlvl_eq hm'' => ?_
     obtain ⟨hmv2, hcv', hal', hwl', hdm', hinc', _, hcl', _⟩ :=
       backtrackHdrSet_fields h ta' ba' hl' unass' qsi' qss' te' prop' tgt
@@ -458,9 +542,9 @@ public theorem learn_backtrackAfterConflict_le :
         arenaClausesInv_of_hdr_eq hcv' hal' hotfs.arena,
         arenaVarsNodup_of_hdr_eq hal' hotfs.arena_nodup,
         sparseWatchesInv_of_hdr_eq hcv' hal' hwl' hoom' hotfs.watches, hx.cur_level_le,
-        p.trail_lits_lt,
-        p.trail_vars_nodup, p.vals_domain, p.vals_true_iff, p.vals_false_iff, p.lvl_le,
-        p.dec_earliest, p.levels_inhabited, p.level0_sound, p.trail_pos_inv, p.level0_rsn_none,
+        p.trail_lits_lt, p.trail_vars_nodup, p.vals_domain, p.vals_neg_iff, p.trail_vals_true,
+        p.vals_pos_on_trail, p.vals_lvl_le, p.dec_earliest, p.levels_inhabited,
+        p.vals_level0_sound, p.trail_pos_inv, p.vals_level0_rsn_none,
         p.frame_trail_lt, p.frame_trail_mono, p.frame_trail_before_lt,
         fun idx hidx _ => hri' idx hidx trivial, fun idx hidx _ => hrm' idx hidx trivial⟩,
         fun idx hidx => hri' idx hidx trivial, fun idx hidx => hrm' idx hidx trivial⟩
@@ -606,10 +690,11 @@ private theorem learnCut_to_deduceCut {F0 : CNF Nat} {F_cur : List (List Nat)} {
     dense_zero := hc.dense_zero, arena := hc.arena, arena_nodup := hc.arena_nodup
     watches := hc.watches, cur_level_le := hc.cur_level_le, trail_lits_lt := hc.trail_lits_lt
     trail_vars_nodup := hc.trail_vars_nodup, vals_domain := hc.vals_domain
-    vals_true_iff := hc.vals_true_iff, vals_false_iff := hc.vals_false_iff, lvl_le := hc.lvl_le
+    vals_neg_iff := hc.vals_neg_iff, trail_vals_true := hc.trail_vals_true
+    vals_pos_on_trail := hc.vals_pos_on_trail, vals_lvl_le := hc.vals_lvl_le
     dec_earliest := hc.dec_earliest, levels_inhabited := hc.levels_inhabited
-    level0_sound := hc.level0_sound, trail_pos_inv := hc.trail_pos_inv
-    level0_rsn_none := hc.level0_rsn_none, frame_trail_lt := hc.frame_trail_lt
+    vals_level0_sound := hc.vals_level0_sound, trail_pos_inv := hc.trail_pos_inv
+    vals_level0_rsn_none := hc.vals_level0_rsn_none, frame_trail_lt := hc.frame_trail_lt
     frame_trail_mono := hc.frame_trail_mono, frame_trail_before_lt := hc.frame_trail_before_lt
     reason_inv_below := hc.reason_inv_below, reason_lit_mem_below := hc.reason_lit_mem_below
     cut_le := hc.cut_le, reason_inv_cut := hc.reason_inv_cut
@@ -622,10 +707,11 @@ private theorem deduceOtfs_to_learnOtfs {F0 : CNF Nat} {F_cur : List (List Nat)}
     dense_zero := hc.dense_zero, arena := hc.arena, arena_nodup := hc.arena_nodup
     watches := hc.watches, cur_level_le := hc.cur_level_le, trail_lits_lt := hc.trail_lits_lt
     trail_vars_nodup := hc.trail_vars_nodup, vals_domain := hc.vals_domain
-    vals_true_iff := hc.vals_true_iff, vals_false_iff := hc.vals_false_iff, lvl_le := hc.lvl_le
+    vals_neg_iff := hc.vals_neg_iff, trail_vals_true := hc.trail_vals_true
+    vals_pos_on_trail := hc.vals_pos_on_trail, vals_lvl_le := hc.vals_lvl_le
     dec_earliest := hc.dec_earliest, levels_inhabited := hc.levels_inhabited
-    level0_sound := hc.level0_sound, trail_pos_inv := hc.trail_pos_inv
-    level0_rsn_none := hc.level0_rsn_none, frame_trail_lt := hc.frame_trail_lt
+    vals_level0_sound := hc.vals_level0_sound, trail_pos_inv := hc.trail_pos_inv
+    vals_level0_rsn_none := hc.vals_level0_rsn_none, frame_trail_lt := hc.frame_trail_lt
     frame_trail_mono := hc.frame_trail_mono, frame_trail_before_lt := hc.frame_trail_before_lt
     reason_inv_below := hc.reason_inv_below, reason_lit_mem_below := hc.reason_lit_mem_below }
 
@@ -823,21 +909,29 @@ public theorem analyze_assignAtLevel0_le :
     Proofs.Analyze.assignAtLevel0Spec.Le Spec.Backtrack.assignAtLevelSpec := by
   rintro ⟨hp, lit, rsn, alvl, ⟨⟩⟩ m Q X ⟨h, vs, R, hlen, halvl, hlit, hte, h0, hm, hQ⟩
   have hrl := hlen.toRestoreBumpLengthsOk; have hcv := hrl.cur_vars_le; let v := lit.toNat / 2
-  let unass' := if vs.flags[v]?.getD 0#32 &&& 1#32 ≠ 0#32 ∧ 0 < h.unassigned.toNat
-    then h.unassigned - 1#64 else h.unassigned
   let ph' := if h.probing = 0#64
     then vs.phases.set v (if lit &&& 1#32 ≠ 0#32 then 255#8 else 1#8) else vs.phases
-  let fl' := vs.flags.set v (vs.flags[v]?.getD 0#32 &&& ~~~1#32)
-  refine assignAtLevel_core (by decide : Proofs.Analyze.assignArrays.Perm assignStdArrs) hcv
-    hrl.max_vars_lt (hrl.values_len ▸ Nat.mul_le_mul_left 2 hcv) (hlen.phases_len ▸ hcv)
+  refine assignAtLevel_lvl0_core (by decide : Proofs.Analyze.assign0Arrays.Perm assignDeactStdArrs)
+    halvl hcv hrl.max_vars_lt (hrl.values_len ▸ Nat.mul_le_mul_left 2 hcv) (hlen.phases_len ▸ hcv)
     (hrl.flags_len ▸ hcv) (hrl.level_len ▸ hcv) (hrl.reason_len ▸ hcv)
-    (hlen.trail_pos_len ▸ hcv) (Nat.le_of_eq hlen.trail_len.symm) hlit hte h0 hm fun m' hm' => ?_
+    (hlen.trail_pos_len ▸ hcv) (Nat.le_of_eq hlen.trail_len.symm)
+    (hlen.q_prev_len ▸ hcv) (hlen.q_next_len ▸ hcv) (hrl.q_stamp_len ▸ hcv)
+    (hrl.heap_len_arr ▸ hcv) (hrl.pos_len ▸ hcv) (hrl.score_len ▸ hcv) hlit hte h0 hm ?_
+  intro unass' qsi' qss' qf' ql' hl' fl' qp' qn' hp' ps' m' hfl' hqp' hqn' hhp' hps' hm'
   have hsw : BitVec.setWidth 32 h.trail_end = BitVec.ofNat 32 h.trail_end.toNat :=
     BitVec.eq_of_toNat_eq (by simp)
-  refine hQ fl' ph' unass' m' (by simp [fl', hrl.flags_len])
-    (by dsimp [ph']; split <;> simp [hlen.phases_len]) ?_
-  rw [analyze_assignHdr_eq h lit vs.flags unass' rfl, hsw]
-  simpa only [assignVs, halvl, ↓reduceIte] using hm'
+  refine hQ fl' qp' qn' hp' ps' ph' unass' (h.unflushed + 1#64) qsi' qss' qf' ql' hl' m'
+    (hfl'.trans hrl.flags_len) (by dsimp [ph']; split <;> simp [hlen.phases_len])
+    (hqp'.trans hlen.q_prev_len) (hqn'.trans hlen.q_next_len) (hhp'.trans hrl.heap_len_arr)
+    (hps'.trans hrl.pos_len) ?_
+  have hh' : Spec.Backtrack.assignHdrLvl0Set h unass' qsi' qss' qf' ql' hl' =
+      { h with trail_end := h.trail_end + 1#64, unassigned := unass',
+               unflushed := h.unflushed + 1#64, q_search_idx := qsi', q_search_stamp := qss',
+               q_first := qf', q_last := ql', heap_len := hl' } := by
+    cases h; rfl
+  rw [hh'] at hm'
+  simpa only [ph', v, hsw, show (255#8 : BitVec 8) = 0xFF#8 from rfl,
+    show (4294967295#32 : BitVec 32) = 0xFFFFFFFF#32 from rfl] using hm'
 
 /-- Adapter `Proofs.Analyze.btAfterConfl0Spec ≤ Spec.Backtrack.backtrackAfterConflictSpec`. -/
 public theorem analyze_btAfterConfl0_le :
@@ -859,10 +953,11 @@ public theorem analyze_btAfterConfl0_le :
   intro ta' ba' hl' unass' qsi' qss' te' prop' vals' ptgt' pbst' lvl' rsns' trl' tpos'
     hp' ps' m' ⟨hptl, hpbl, hraw⟩ hm'
   refine bt_else_core hperm hden hrl.cur_vars_le hlen.trail_end_le (Nat.lt_of_not_le hnot)
-    ⟨hotfs.trail_lits_lt, hotfs.trail_vars_nodup, hotfs.vals_domain, hotfs.vals_true_iff,
-      hotfs.vals_false_iff, hotfs.lvl_le, hotfs.dec_earliest, hotfs.levels_inhabited,
-      hotfs.level0_sound, hotfs.trail_pos_inv, hotfs.level0_rsn_none, hotfs.frame_trail_lt,
-      hotfs.frame_trail_mono, hotfs.frame_trail_before_lt⟩ hptl hpbl hraw hm'
+    ⟨hotfs.trail_lits_lt, hotfs.trail_vars_nodup, hotfs.vals_domain, hotfs.vals_neg_iff,
+      hotfs.trail_vals_true, hotfs.vals_pos_on_trail, hotfs.vals_lvl_le, hotfs.dec_earliest,
+      hotfs.levels_inhabited, hotfs.vals_level0_sound, hotfs.trail_pos_inv,
+      hotfs.vals_level0_rsn_none, hotfs.frame_trail_lt, hotfs.frame_trail_mono,
+      hotfs.frame_trail_before_lt⟩ hptl hpbl hraw hm'
     fun hinv hx hlen' h_unowned htele hprople _ _ hm'' => ?_
   obtain ⟨hmv2, hcv', hal', hwl', hdm', hinc', _, hcl', _, hfl', hpr', hel', htl', hmcl', hcfg'⟩ :=
     backtrackHdrSet_fields h ta' ba' hl' unass' qsi' qss' te' prop' tgt
@@ -873,8 +968,9 @@ public theorem analyze_btAfterConfl0_le :
   have hotfs' : Spec.Analyze.FailedLitOtfsCoreInvW F0 F_cur h' vs' :=
     ⟨hcv' ▸ hotfs.ext_sound, hinc' ▸ hotfs.inconsistent_sound, hdm' ▸ hotfs.dense_zero,
       arenaClausesInv_of_hdr_eq hcv' hal' hotfs.arena, hx.cur_level_le, p.trail_lits_lt,
-      p.trail_vars_nodup, p.vals_domain, p.vals_true_iff, p.vals_false_iff, p.lvl_le,
-      p.dec_earliest, p.levels_inhabited, p.level0_sound, p.trail_pos_inv, p.level0_rsn_none,
+      p.trail_vars_nodup, p.vals_domain, p.vals_neg_iff, p.trail_vals_true,
+      p.vals_pos_on_trail, p.vals_lvl_le, p.dec_earliest, p.levels_inhabited,
+      p.vals_level0_sound, p.trail_pos_inv, p.vals_level0_rsn_none,
       p.frame_trail_lt, p.frame_trail_mono, p.frame_trail_before_lt,
       fun idx hidx _ => hri' idx hidx trivial, fun idx hidx _ => hrm' idx hidx trivial⟩
   exact hQ h' vs' m' ⟨hcfg',
@@ -929,7 +1025,7 @@ public theorem decide_assign_le : Proofs.Decide.assignSpec.Le Spec.Backtrack.ass
     vs'.reason vs'.trail vs'.trail_pos ⋆ R) m' at hm'
   rw [← assignArrs_mem_iff hp h' vs',
     ← ArrSet.perm (by decide : Proofs.Decide.assignArrays.Perm assignStdArrs)] at hm'
-  dsimp only [vs', assignVs, h'] at hm'; simp only [halvl, ↓reduceIte] at hm'
+  dsimp only [vs', assignVs, h'] at hm'; simp only [halvl, ne_eq, not_false_eq_true, ↓reduceIte] at hm'
   rw [← decide_assignHdr_eq h lit vs.flags alvl halvl unass' rfl] at hm'
   exact hQ vs.flags unass' ph' m' hok.flags_len
     (by dsimp [ph']; split <;> simp [hok.phases_len]) hm'
@@ -953,10 +1049,10 @@ public theorem restart_backtrack_le :
     intro ta' ba' hl' unass' qsi' qss' te' prop' vals' ptgt' pbst' lvl' rsns' trl' tpos'
       hp' ps' m' ⟨hptl, hpbl, hraw⟩ hm'
     refine bt_else_core hperm hlen hb.cur_vars_le hb.trail_end_le (Nat.lt_of_not_le hle)
-      ⟨hcw.trail_lits_lt, hcw.trail_vars_nodup, hcw.vals_domain, hcw.vals_true_iff,
-        hcw.vals_false_iff, hcw.lvl_le, hcw.dec_earliest, hcw.levels_inhabited,
-        hcw.level0_sound, hcw.trail_pos_inv, hcw.level0_rsn_none, hcw.frame_trail_lt,
-        hcw.frame_trail_mono, hcw.frame_trail_before_lt⟩ hptl hpbl hraw hm'
+      ⟨hcw.trail_lits_lt, hcw.trail_vars_nodup, hcw.vals_domain, hcw.vals_neg_iff,
+        hcw.trail_vals_true, hcw.vals_pos_on_trail, hcw.vals_lvl_le, hcw.dec_earliest,
+        hcw.levels_inhabited, hcw.vals_level0_sound, hcw.trail_pos_inv, hcw.vals_level0_rsn_none,
+        hcw.frame_trail_lt, hcw.frame_trail_mono, hcw.frame_trail_before_lt⟩ hptl hpbl hraw hm'
       fun hinv hx hlen' h_unowned htele hprople _ _ hm'' => ?_
     obtain ⟨hmv2, hcv', hal', hwl', hdm', hinc', _, hcl', _⟩ :=
       backtrackHdrSet_fields h ta' ba' hl' unass' qsi' qss' te' prop' tgt
@@ -971,8 +1067,9 @@ public theorem restart_backtrack_le :
       hlen', h_unowned, ⟨rfl, rfl, rfl, rfl⟩,
       ⟨hcv' ▸ hcw.ext_sound, hinc' ▸ hcw.inconsistent_sound, hcv' ▸ hal' ▸ hcw.arena,
         hcv' ▸ hal' ▸ hwl' ▸ hdm' ▸ hcw.watches, hx.cur_level_le, p.trail_lits_lt,
-        p.trail_vars_nodup, p.vals_domain, p.vals_true_iff, p.vals_false_iff, p.lvl_le,
-        p.dec_earliest, p.levels_inhabited, p.level0_sound, p.trail_pos_inv, p.level0_rsn_none,
+        p.trail_vars_nodup, p.vals_domain, p.vals_neg_iff, p.trail_vals_true,
+        p.vals_pos_on_trail, p.vals_lvl_le, p.dec_earliest, p.levels_inhabited,
+        p.vals_level0_sound, p.trail_pos_inv, p.vals_level0_rsn_none,
         p.frame_trail_lt, p.frame_trail_mono, p.frame_trail_before_lt, hri', hrm',
         hal' ▸ hcw.srch_ok⟩,
       by rw [hcl']; exact (Nat.min_eq_right (Nat.le_of_not_le hle)).symm⟩ hm''
