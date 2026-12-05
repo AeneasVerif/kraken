@@ -84,6 +84,10 @@ public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.IrPrepass
 public import LeanQbe.T.FastInterp.IrPrepassLemmas
 public import LeanQbe.T.FastInterp.LayoutLemmas
+public import LeanQbe.T.FastInterp.LimbKernel
+public import LeanQbe.T.FastInterp.LimbKernelBodyLemmas
+public import LeanQbe.T.FastInterp.LimbKernelLemmas
+public import LeanQbe.T.FastInterp.LimbKernelLoopLemmas
 public import LeanQbe.T.FastInterp.Mem
 public import LeanQbe.T.FastInterp.MemLemmas
 public import LeanQbe.T.FastInterp.OpBridgeLemmas
