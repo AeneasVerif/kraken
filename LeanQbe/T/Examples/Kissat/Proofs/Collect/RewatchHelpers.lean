@@ -429,12 +429,101 @@ public theorem rw_watchSliceOk_append_large {F_cur : List (List Nat)} {cv al : N
       (ih (by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hp)
         (by simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hp1))
 
+private theorem rw_arenaSkipShrk_le_self {ar : List (BitVec 32)} {alen q : Nat} :
+    ∀ fuel, q ≤ alen → q ≤ arenaSkipShrk ar alen q fuel
+  | 0, h => by simp [arenaSkipShrk, h]
+  | fuel + 1, h => by
+    unfold arenaSkipShrk
+    split
+    · next hqa =>
+      split
+      · have h1 := rw_arenaSkipShrk_le_self (ar := ar) (alen := alen) (q := q + 1) fuel (by omega)
+        omega
+      · omega
+    · omega
+
+private theorem rw_arenaSkipShrk_congr_le {ar ar1 : List (BitVec 32)} {alen p q : Nat} :
+    ∀ fuel, q ≤ p → p ≤ alen → arenaSkipShrk ar alen q fuel ≤ p →
+      (∀ i < p, ar1[i]? = ar[i]?) →
+      arenaSkipShrk ar1 alen q fuel = arenaSkipShrk ar alen q fuel
+  | 0, _, _, _, _ => rfl
+  | fuel + 1, hqp, hpal, hle, heq => by
+    unfold arenaSkipShrk at hle ⊢
+    split at hle
+    · next hqa =>
+      have hq_lt_p : q < p := by
+        rcases Nat.lt_or_ge q p with hlt | hge
+        · exact hlt
+        · have hqp' : q = p := by omega
+          subst hqp'
+          split at hle
+          · have h1 :=
+              rw_arenaSkipShrk_le_self (ar := ar) (alen := alen) (q := q + 1) fuel (by omega)
+            omega
+          · omega
+      rw [ite_eq_left hqa, ite_eq_left hqa, heq q hq_lt_p]
+      split at hle
+      · next hne =>
+        rw [ite_eq_left hne, ite_eq_left hne]
+        exact rw_arenaSkipShrk_congr_le fuel (by omega) hpal hle heq
+      · next hne => rw [ite_eq_right hne, ite_eq_right hne]
+    · next hqa => rw [ite_eq_right hqa, ite_eq_right hqa]
+
+private theorem rw_arenaSkipShrk_congr_ge {ar ar1 : List (BitVec 32)} {alen lo q : Nat} :
+    ∀ fuel, lo ≤ q → (∀ i, lo ≤ i → i < alen → ar1[i]? = ar[i]?) →
+      arenaSkipShrk ar1 alen q fuel = arenaSkipShrk ar alen q fuel
+  | 0, _, _ => rfl
+  | fuel + 1, hlo, heq => by
+    unfold arenaSkipShrk
+    split
+    · next hqa =>
+      rw [heq q hlo hqa]
+      split
+      · exact rw_arenaSkipShrk_congr_ge fuel (by omega) heq
+      · rfl
+    · rfl
+
+private theorem rw_arenaSkipShrk_exists_lt {ar : List (BitVec 32)} {alen p q : Nat} :
+    ∀ fuel, q ≤ p → q < alen → alen ≤ ar.length → q + fuel = alen →
+      arenaSkipShrk ar alen q fuel ≤ p →
+      (∃ t0, q ≤ t0 ∧ t0 < alen ∧ ar[t0]? = some 0xFFFFFFFF#32) →
+      ∃ t, q ≤ t ∧ t < p ∧ ar[t]? = some 0xFFFFFFFF#32
+  | 0, _, hqa, _, hfl, _, _ => by omega
+  | fuel + 1, hqp, hqa, hal, hfl, hle, ⟨t0, ht0_1, ht0_2, ht0_v⟩ => by
+    unfold arenaSkipShrk at hle
+    rw [ite_eq_left hqa] at hle
+    have hq_lt_p : q < p := by
+      rcases Nat.lt_or_ge q p with hlt | hge
+      · exact hlt
+      · have hqp' : q = p := by omega
+        subst hqp'
+        split at hle
+        · have h1 :=
+            rw_arenaSkipShrk_le_self (ar := ar) (alen := alen) (q := q + 1) fuel (by omega)
+          omega
+        · omega
+    split at hle
+    · next hne =>
+      have hqt0 : q ≠ t0 := by
+        rintro rfl
+        have h1 : ar[q]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 := by simp [ht0_v]
+        exact hne h1
+      obtain ⟨t, ht1, ht2, htv⟩ :=
+        rw_arenaSkipShrk_exists_lt fuel (by omega) (by omega) hal (by omega) hle
+          ⟨t0, by omega, ht0_2, ht0_v⟩
+      exact ⟨t, by omega, ht2, htv⟩
+    · next hne =>
+      have hget : ar[q]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 := Classical.not_not.mp hne
+      have hq_len : q < ar.length := by omega
+      refine ⟨q, Nat.le_refl _, hq_lt_p, ?_⟩
+      rw [List.getElem?_eq_getElem hq_len, Option.getD_some] at hget
+      rw [List.getElem?_eq_getElem hq_len, hget]
+
 public theorem rw_arena_modify_body {F_cur : List (List Nat)} {cv alen wl acap : Nat}
     {ar ar1 wvec wstk : List (BitVec 32)} {p sz : Nat}
     (hal_le : alen ≤ acap) (har : ar.length = acap) (har1 : ar1.length = acap)
     (hp_ref : p ∈ arenaClauseRefs ar alen)
-    (hno : ∀ r ∈ arenaClauseRefs ar alen,
-      arenaClauseGarb ar r = false ∧ (arenaHdr ar r &&& 0x00800000#32) = 0#32)
+    (hno_p : arenaClauseGarb ar p = false ∧ (arenaHdr ar p &&& 0x00800000#32) = 0#32)
     (hinv : ArenaClausesInv F_cur cv alen ar)
     (hw : WatchesInv F_cur cv alen wl ar wvec wstk)
     (hsz_eq : arenaClauseSize ar p = sz)
@@ -446,8 +535,7 @@ public theorem rw_arena_modify_body {F_cur : List (List Nat)} {cv alen wl acap :
     WatchesInv F_cur cv alen wl ar1 wvec wstk ∧
     ArenaPermEq alen ar ar1 ∧
     (∀ r ∈ arenaClauseRefs ar alen,
-      arenaHdr ar1 r = arenaHdr ar r ∧ arenaClauseSize ar1 r = arenaClauseSize ar r ∧
-      arenaClauseGarb ar1 r = false ∧ (arenaHdr ar1 r &&& 0x00800000#32) = 0#32) ∧
+      arenaHdr ar1 r = arenaHdr ar r ∧ arenaClauseSize ar1 r = arenaClauseSize ar r) ∧
     ∀ r ∈ arenaClauseRefs ar alen, r ≠ p → ar1[r + 1]? = ar[r + 1]? := by
   have hwf : ∀ r ∈ arenaClauseRefs ar alen,
       r + 3 ≤ arenaNextOff ar alen r ∧ arenaNextOff ar alen r ≤ alen := by
@@ -456,61 +544,76 @@ public theorem rw_arena_modify_body {F_cur : List (List Nat)} {cv alen wl acap :
     exact ⟨by omega, hrw.2.2.2.1⟩
   have hp_wf := hinv.refs_wf p hp_ref
   have hn_p : arenaNextOff ar alen p = p + 3 + sz := by
-    rw [rw_arenaNextOff_no_shrk (hno p hp_ref).2 (by omega), hsz_eq]
+    rw [rw_arenaNextOff_no_shrk hno_p.2 (by omega), hsz_eq]
   have hmeta : ∀ r ∈ arenaClauseRefs ar alen,
       arenaHdr ar1 r = arenaHdr ar r ∧ arenaClauseSize ar1 r = arenaClauseSize ar r ∧
       arenaNextOff ar1 alen r = arenaNextOff ar alen r ∧
-      arenaClauseGarb ar1 r = false ∧ (arenaHdr ar1 r &&& 0x00800000#32) = 0#32 := by
+      arenaClauseGarb ar1 r = arenaClauseGarb ar r := by
     intro r hr
     have hrw := hinv.refs_wf r hr
-    have hnor := hno r hr
-    have hn_r : arenaNextOff ar alen r = r + 3 + arenaClauseSize ar r :=
-      rw_arenaNextOff_no_shrk hnor.2 (by omega)
     have hr0 : ar1[r]? = ar[r]? := by
       rcases Nat.lt_trichotomy r p with hlt | rfl | hgt
       · have := rw_refs_disjoint hwf hr hp_ref hlt
-        exact hout r (by omega)
-      · exact hout r (by omega)
+        exact hout r (Or.inl (by omega))
+      · exact hout r (Or.inl (by omega))
       · have := rw_refs_disjoint hwf hp_ref hr hgt
-        exact hout r (by omega)
+        exact hout r (Or.inr (by omega))
     have hr2 : ar1[r + 2]? = ar[r + 2]? := by
       rcases Nat.lt_trichotomy r p with hlt | rfl | hgt
       · have := rw_refs_disjoint hwf hr hp_ref hlt
-        rw [hn_r] at this
-        exact hout (r + 2) (by omega)
+        exact hout (r + 2) (Or.inl (by omega))
       · exact h2eq
       · have := rw_refs_disjoint hwf hp_ref hr hgt
-        exact hout (r + 2) (by omega)
+        exact hout (r + 2) (Or.inr (by omega))
     have hhdr : arenaHdr ar1 r = arenaHdr ar r := by
       unfold arenaHdr; rw [hr0]
     have hszr : arenaClauseSize ar1 r = arenaClauseSize ar r := by
       unfold arenaClauseSize; rw [hr2]
-    have hgb : arenaClauseGarb ar1 r = false := by
-      unfold arenaClauseGarb; rw [hhdr]; exact hnor.1
-    have hsh : (arenaHdr ar1 r &&& 0x00800000#32) = 0#32 := by
-      rw [hhdr]; exact hnor.2
+    have hgb : arenaClauseGarb ar1 r = arenaClauseGarb ar r := by
+      unfold arenaClauseGarb; rw [hhdr]
     have hn1 : arenaNextOff ar1 alen r = arenaNextOff ar alen r := by
-      rw [rw_arenaNextOff_no_shrk hsh (by rw [hszr]; omega), hszr, hn_r]
-    exact ⟨hhdr, hszr, hn1, hgb, hsh⟩
+      unfold arenaNextOff
+      have h3r : ¬ r + 3 > alen := by omega
+      rw [ite_eq_right h3r, ite_eq_right h3r]
+      have hdr_eq : ar1[r]?.getD 0#32 = ar[r]?.getD 0#32 := by rw [hr0]
+      have sz_eq : (ar1[r + 2]?.getD 0#32).toNat = (ar[r + 2]?.getD 0#32).toNat := by rw [hr2]
+      rw [hdr_eq, sz_eq]
+      have hfitr : ¬ r + 3 + (ar[r + 2]?.getD 0#32).toNat > alen := by
+        change ¬ r + 3 + arenaClauseSize ar r > alen; omega
+      rw [ite_eq_right hfitr, ite_eq_right hfitr]
+      split
+      · next hsh =>
+        rcases Nat.lt_trichotomy r p with hlt | rfl | hgt
+        · have hd := rw_refs_disjoint hwf hr hp_ref hlt
+          have hnxt_eq : arenaNextOff ar alen r =
+              arenaSkipShrk ar alen (r + 3 + (ar[r + 2]?.getD 0#32).toNat)
+                (alen - (r + 3 + (ar[r + 2]?.getD 0#32).toNat)) := by
+            unfold arenaNextOff
+            rw [ite_eq_right h3r, ite_eq_right hfitr, ite_eq_left hsh]
+          exact rw_arenaSkipShrk_congr_le _ (by change r + 3 + arenaClauseSize ar r ≤ p; omega)
+            (by omega) (hnxt_eq ▸ hd) (fun i hi => hout i (Or.inl (by omega)))
+        · exact absurd hno_p.2 hsh
+        · have hd := rw_refs_disjoint hwf hp_ref hr hgt
+          rw [hn_p] at hd
+          exact rw_arenaSkipShrk_congr_ge (lo := p + 3 + sz) _ (by omega)
+            (fun i hi1 _ => hout i (Or.inr (by omega)))
+      · rfl
+    exact ⟨hhdr, hszr, hn1, hgb⟩
   have hrefs : arenaClauseRefs ar1 alen = arenaClauseRefs ar alen :=
     rw_arenaScanRefs_congr_aux ar ar1 alen alen 0 fun r hr => (hmeta r hr).2.2.1
   have hlits_oth : ∀ r ∈ arenaClauseRefs ar alen, r ≠ p →
       arenaClauseLits ar1 r = arenaClauseLits ar r := by
     intro r hr hne
     have hrw := hinv.refs_wf r hr
-    have hnor := hno r hr
-    have hn_r : arenaNextOff ar alen r = r + 3 + arenaClauseSize ar r :=
-      rw_arenaNextOff_no_shrk (alen := alen) hnor.2 (by
-        have := hrw.2.2.1; have := hrw.2.2.2.1; omega)
     have hszr := (hmeta r hr).2.1
     have hall : ∀ idx, r + 3 ≤ idx → idx < r + 3 + arenaClauseSize ar r →
         ar1[idx]? = ar[idx]? := by
       intro idx hi1 hi2
       rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
       · have hd := rw_refs_disjoint hwf hr hp_ref hlt
-        exact hout idx (by rw [hn_r] at hd; omega)
+        exact hout idx (Or.inl (by omega))
       · have hd := rw_refs_disjoint hwf hp_ref hr hgt
-        exact hout idx (by rw [hn_p] at hd; omega)
+        exact hout idx (Or.inr (by rw [hn_p] at hd; omega))
     unfold arenaClauseLits
     rw [hszr]
     have htake : (ar1.drop (r + 3)).take (arenaClauseSize ar r) =
@@ -532,45 +635,79 @@ public theorem rw_arena_modify_body {F_cur : List (List Nat)} {cv alen wl acap :
     { len_ok := hinv.len_ok
       refs_wf := fun r hr => by
         rw [hrefs] at hr
-        obtain ⟨_, hszr, hn1, _, _⟩ := hmeta r hr
+        obtain ⟨_, hszr, hn1, _⟩ := hmeta r hr
         rw [hszr, hn1]
         exact hinv.refs_wf r hr
       shrk_term := fun r hr hsh => by
         rw [hrefs] at hr
-        exact absurd (hmeta r hr).2.2.2.2 hsh
+        have hsh0 : (arenaHdr ar r &&& 0x00800000#32) ≠ 0#32 := by
+          rw [← (hmeta r hr).1]; exact hsh
+        have hszr := (hmeta r hr).2.1
+        rcases Nat.lt_trichotomy r p with hlt | rfl | hgt
+        · have hrw := hinv.refs_wf r hr
+          have hd := rw_refs_disjoint hwf hr hp_ref hlt
+          have hnxt_eq : arenaNextOff ar alen r =
+              arenaSkipShrk ar alen (r + 3 + arenaClauseSize ar r)
+                (alen - (r + 3 + arenaClauseSize ar r)) := by
+            unfold arenaNextOff
+            dsimp only
+            have h3r : ¬ r + 3 > alen := by omega
+            have hfitr : ¬ r + 3 + (ar[r + 2]?.getD 0#32).toNat > alen := by
+              change ¬ r + 3 + arenaClauseSize ar r > alen; omega
+            rw [ite_eq_right h3r, ite_eq_right hfitr]
+            change (if (arenaHdr ar r &&& 0x00800000#32) ≠ 0#32 then
+              arenaSkipShrk ar alen (r + 3 + arenaClauseSize ar r)
+                (alen - (r + 3 + arenaClauseSize ar r))
+              else r + 3 + arenaClauseSize ar r) = _
+            rw [ite_eq_left hsh0]
+          have hq_lt : r + 3 + arenaClauseSize ar r < alen := by
+            obtain ⟨t, ht1, ht2, _⟩ := hinv.shrk_term r hr hsh0; omega
+          obtain ⟨t, ht1, ht2, htv⟩ := rw_arenaSkipShrk_exists_lt _ (by omega) hq_lt (by omega)
+            (by omega) (hnxt_eq ▸ hd) (hinv.shrk_term r hr hsh0)
+          exact ⟨t, by rw [hszr]; exact ht1, by omega,
+            (hout t (Or.inl (by omega))).trans htv⟩
+        · exact absurd hno_p.2 hsh0
+        · have hd := rw_refs_disjoint hwf hp_ref hr hgt
+          rw [hn_p] at hd
+          obtain ⟨t, ht1, ht2, htv⟩ := hinv.shrk_term r hr hsh0
+          exact ⟨t, by rw [hszr]; exact ht1, ht2, (hout t (Or.inr (by omega))).trans htv⟩
       lits_lt := fun r hr hng l hl => by
         rw [hrefs] at hr
+        have hng0 : arenaClauseGarb ar r = false := by
+          unfold arenaClauseGarb; rw [← (hmeta r hr).1]; exact hng
         by_cases hrp : r = p
         · subst hrp
-          exact hinv.lits_lt r hr (hno r hr).1 l (hperm.mem_iff.mp hl)
+          exact hinv.lits_lt r hr hng0 l (hperm.mem_iff.mp hl)
         · rw [hlits_oth r hr hrp] at hl
-          exact hinv.lits_lt r hr (hno r hr).1 l hl
+          exact hinv.lits_lt r hr hng0 l hl
       entails := fun r hr hng => by
         rw [hrefs] at hr
+        have hng0 : arenaClauseGarb ar r = false := by
+          unfold arenaClauseGarb; rw [← (hmeta r hr).1]; exact hng
         by_cases hrp : r = p
         · subst hrp
-          exact entails_of_mem_or_false (hinv.entails r hr (hno r hr).1) fun l hl =>
+          exact entails_of_mem_or_false (hinv.entails r hr hng0) fun l hl =>
             Or.inl (hperm.mem_iff.mpr hl)
         · rw [hlits_oth r hr hrp]
-          exact hinv.entails r hr (hno r hr).1 }
+          exact hinv.entails r hr hng0 }
   have hw1 : WatchesInv F_cur cv alen wl ar1 wvec wstk :=
     { layout := hw.layout
       slices := fun l hl => rw_watchSliceOk_congr_refs hrefs (hw.slices l hl) }
   have hperm_eq : ArenaPermEq alen ar ar1 := by
     refine ⟨hrefs, fun r hr => ?_⟩
-    obtain ⟨_, hszr, _, hgb, _⟩ := hmeta r hr
-    refine ⟨hszr, by rw [hgb, (hno r hr).1], ?_⟩
+    obtain ⟨_, hszr, _, hgb⟩ := hmeta r hr
+    refine ⟨hszr, hgb, ?_⟩
     by_cases hrp : r = p
     · subst hrp; exact hperm
     · rw [hlits_oth r hr hrp]
   refine ⟨hrefs, hinv1, hw1, hperm_eq, fun r hr => ?_, fun r hr hrp => ?_⟩
-  · obtain ⟨hh, hs, _, hg, hsh⟩ := hmeta r hr
-    exact ⟨hh, hs, hg, hsh⟩
+  · obtain ⟨hh, hs, _, _⟩ := hmeta r hr
+    exact ⟨hh, hs⟩
   · rcases Nat.lt_or_gt_of_ne hrp with hlt | hgt
     · have := rw_refs_disjoint hwf hr hp_ref hlt
-      exact hout (r + 1) (by omega)
+      exact hout (r + 1) (Or.inl (by omega))
     · have := rw_refs_disjoint hwf hp_ref hr hgt
-      exact hout (r + 1) (by omega)
+      exact hout (r + 1) (Or.inr (by rw [hn_p] at this; omega))
 
 public theorem rw_pushWatch_preserves_watchesInv {F_cur : List (List Nat)}
     {cv alen wl wl' : Nat} {ar wvec wstk wvec' wstk' : List (BitVec 32)}
@@ -745,8 +882,6 @@ public theorem rw_wlp_append_large {F_cur : List (List Nat)} {cv al : Nat}
 public theorem rw_watchLargePairsOk_ar_prefix {F_cur : List (List Nat)}
     {cv alen : Nat} {oom : BitVec 64} {ar ar1 wvec wstk : List (BitVec 32)} {p sz : Nat}
     (hp_ref : p ∈ arenaClauseRefs ar alen) (hinv : ArenaClausesInv F_cur cv alen ar)
-    (hno : ∀ r ∈ arenaClauseRefs ar alen,
-      arenaClauseGarb ar r = false ∧ (arenaHdr ar r &&& 0x00800000#32) = 0#32)
     (hrefs : arenaClauseRefs ar1 alen = arenaClauseRefs ar alen)
     (hout : ∀ idx, idx < p + 1 ∨ p + 3 + sz ≤ idx → ar1[idx]? = ar[idx]?)
     (hlt : ∀ l < 2 * cv, ∀ pr ∈ Arena.arenaWatchLargePairs wstk (watchOff wvec l)
@@ -761,13 +896,12 @@ public theorem rw_watchLargePairsOk_ar_prefix {F_cur : List (List Nat)}
   obtain ⟨h1, hr, hmatch⟩ := (hwok l hl).2 pr hp
   have hpr_lt : pr.2.toNat < p := hlt l hl pr hp
   have hrw := hinv.refs_wf pr.2.toNat hr
-  have hn := rw_arenaNextOff_no_shrk (alen := alen) (hno pr.2.toNat hr).2
-    (by have := hrw.2.2.1; have := hrw.2.2.2.1; omega)
   have hwf : ∀ r ∈ arenaClauseRefs ar alen,
       r + 3 ≤ arenaNextOff ar alen r ∧ arenaNextOff ar alen r ≤ alen :=
     fun r h => ⟨by have := (hinv.refs_wf r h).2.2.1; omega, (hinv.refs_wf r h).2.2.2.1⟩
   have hd := rw_refs_disjoint hwf hr hp_ref hpr_lt
   have hc3 := hrw.2.1
+  have hsz_le := hrw.2.2.1
   have heq0 : ar1[pr.2.toNat]? = ar[pr.2.toNat]? := hout _ (Or.inl (by omega))
   have heq3 : ar1[pr.2.toNat + 3]? = ar[pr.2.toNat + 3]? := hout _ (Or.inl (by omega))
   have heq4 : ar1[pr.2.toNat + 4]? = ar[pr.2.toNat + 4]? := hout _ (Or.inl (by omega))

@@ -32,6 +32,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Forward
 open LeanQbe.T.Examples.Kissat.Src.Forward
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
@@ -170,6 +171,34 @@ private theorem cs_copy_step_refs {refs : List Nat} {rr : List (BitVec 32)}
     · subst h; rw [List.getElem?_set_self hi_rr, Option.getD_some]; exact hval,
     fun k hk => by dsimp only [rr']; rw [List.getElem?_set_ne (by omega)]; exact hhi k hk⟩
 
+private noncomputable def csH (h : FullHdr) (ni nr : BitVec 64) : FullHdr :=
+  { h with num_irred := ni, num_redundant := nr }
+
+@[simp] private theorem csH_max_vars (h : FullHdr) (ni nr : BitVec 64) :
+    (csH h ni nr).max_vars = h.max_vars := rfl
+@[simp] private theorem csH_cur_vars (h : FullHdr) (ni nr : BitVec 64) :
+    (csH h ni nr).cur_vars = h.cur_vars := rfl
+@[simp] private theorem csH_arena_cap (h : FullHdr) (ni nr : BitVec 64) :
+    (csH h ni nr).arena_cap = h.arena_cap := rfl
+@[simp] private theorem csH_arena_len (h : FullHdr) (ni nr : BitVec 64) :
+    (csH h ni nr).arena_len = h.arena_len := rfl
+@[simp] private theorem csH_red_cap (h : FullHdr) (ni nr : BitVec 64) :
+    (csH h ni nr).red_cap = h.red_cap := rfl
+@[simp] private theorem csH_scratch_cap (h : FullHdr) (ni nr : BitVec 64) :
+    (csH h ni nr).scratch_cap = h.scratch_cap := rfl
+@[simp] private theorem csH_arena_garbage (h : FullHdr) (ni nr : BitVec 64) :
+    (csH h ni nr).arena_garbage = h.arena_garbage := rfl
+@[simp] private theorem csH_values (h : FullHdr) (ni nr : BitVec 64) :
+    (csH h ni nr).values = h.values := rfl
+@[simp] private theorem csH_flags (h : FullHdr) (ni nr : BitVec 64) :
+    (csH h ni nr).flags = h.flags := rfl
+@[simp] private theorem csH_arena (h : FullHdr) (ni nr : BitVec 64) :
+    (csH h ni nr).arena = h.arena := rfl
+@[simp] private theorem csH_red_refs (h : FullHdr) (ni nr : BitVec 64) :
+    (csH h ni nr).red_refs = h.red_refs := rfl
+@[simp] private theorem csH_scratch_buf (h : FullHdr) (ni nr : BitVec 64) :
+    (csH h ni nr).scratch_buf = h.scratch_buf := rfl
+
 private abbrev CsMem (F : FwdExtraFrame) (hp : BitVec 64) (h : FullHdr)
     (vals : List (BitVec 8)) (fl : List (BitVec 32)) (R : Mem 64 → Prop)
     (ag : BitVec 64) (ar rr scr : List (BitVec 32)) (m : Mem 64) : Prop :=
@@ -177,9 +206,35 @@ private abbrev CsMem (F : FwdExtraFrame) (hp : BitVec 64) (h : FullHdr)
     array (t := i32) h.flags fl ⋆ array (t := i32) h.arena ar ⋆
     array (t := i32) h.red_refs rr ⋆ array (t := i32) h.scratch_buf scr ⋆ F hp h ⋆ R) m
 
+private abbrev CsMem1 (F : FwdExtraFrame) (hp : BitVec 64) (h : FullHdr)
+    (vals : List (BitVec 8)) (fl : List (BitVec 32)) (R : Mem 64 → Prop)
+    (ag ni nr : BitVec 64) (ar rr scr : List (BitVec 32)) (m : Mem 64) : Prop :=
+  (Eq (((csH h ni nr).set_arena_garbage ag).At hp) ⋆ array (t := i8) h.values vals ⋆
+    array (t := i32) h.flags fl ⋆ array (t := i32) h.arena ar ⋆
+    array (t := i32) h.red_refs rr ⋆ array (t := i32) h.scratch_buf scr ⋆ F hp h ⋆ R) m
+
 private theorem cs_hdrFrame_ag (h : FullHdr) (ag : BitVec 64) :
     DenseHdrFrame h (h.set_arena_garbage ag) :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem csH_frame_ag (h : FullHdr) (ni nr ag : BitVec 64) :
+    DenseHdrFrame h ((csH h ni nr).set_arena_garbage ag) :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem csH_self (h : FullHdr) : csH h h.num_irred h.num_redundant = h := by
+  unfold csH; cases h; rfl
+
+private theorem csH_fin (h : FullHdr) (ag ni nr : BitVec 64) :
+    ((h.set_arena_garbage ag).set_num_irred ni).set_num_redundant nr =
+      (csH h ni nr).set_arena_garbage ag := by
+  unfold csH FullHdr.set_arena_garbage FullHdr.set_num_irred FullHdr.set_num_redundant
+  cases h; rfl
+
+private theorem csH_decClauseCount (h : FullHdr) (ni nr ag : BitVec 64) (chdr : BitVec 32) :
+    let hc := decClauseCountHdr ((csH h ni nr).set_arena_garbage ag) chdr
+    hc = (csH h hc.num_irred hc.num_redundant).set_arena_garbage ag := by
+  unfold csH decClauseCountHdr FullHdr.set_arena_garbage; cases h
+  split <;> (try split) <;> (try split) <;> rfl
 
 /-! ## 2. Phase 2 Bucket-Sort Sub-Proof (`cs_phase2_wp`) -/
 
@@ -610,22 +665,26 @@ private theorem cs_phase2_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
 /-- Framed WP soundness proof for `kissat_forward_collect_and_sort`. -/
 public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
     (F : FwdExtraFrame) (hF : FwdFrameOk F)
-    (hNext : Γ.Has "kissat_arena_next" (arenaNextSpecWith F)) :
+    (hNext : Γ.Has "kissat_arena_next" (arenaNextSpecWith F))
+    (hMarkRem : Γ.Has "kissat_forward_mark_removed_clause" (forwardMarkRemovedClauseSpecWith F))
+    (hDec : Γ.Has "kissat_dec_clause_count" (decClauseCountSpecWith F hF)) :
     ∀ a m Q X, forwardCollectAndSortSpecWith F a m Q X →
       Func.wp Γ kissat_forward_collect_and_sort_body a m Q X := by
-  rintro ⟨hp, ⟨⟩⟩ m0 Q X ⟨h, F_cur, vals, fl, ar0, rr0, scr0, R, hok0, ha0, hnd0, hsrch0,
+  rintro ⟨hp, ⟨⟩⟩ m0 Q X ⟨h, F_cur, vals, fl0, ar0, rr0, scr0, R, hok0, ha0, hnd0, hsrch0,
     hm0, hQ⟩
   have hmv_lt := hok0.max_vars_lt; have hac_lt := hok0.arena_cap_lt
   have hrc_lt := hok0.red_cap_lt; have hsc_lt := hok0.scratch_cap_lt
   have hcv_le := hok0.cur_vars_le; have hal_le := hok0.arena_len_le
-  have hvals_len := hok0.vals_len; have hfl_len := hok0.fl_len
+  have hvals_len := hok0.vals_len; have hfl0_len := hok0.fl_len
   unfold dimacsBound at hmv_lt hac_lt hrc_lt hsc_lt
   have hhalf_eq : (h.red_cap >>> (1 : Nat)).toNat = h.red_cap.toNat / 2 := cs_half_toNat h.red_cap
   let refs0 := arenaClauseRefs ar0 h.arena_len.toNat
-  let Phase1St := BitVec 64 × BitVec 64 × BitVec 64 × List (BitVec 32) × List (BitVec 32)
-  let Phase1Inv : Phase1St → Mem 64 → Prop := fun (ncand, p, ag, ar, rr) mp =>
+  let Phase1St := BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 × BitVec 64 ×
+    List (BitVec 32) × List (BitVec 32) × List (BitVec 32)
+  let Phase1Inv : Phase1St → Mem 64 → Prop := fun (ncand, p, ag, ni, nr, flc, ar, rr) mp =>
     p.toNat ≤ h.arena_len.toNat ∧
     (p.toNat = h.arena_len.toNat ∨ p.toNat ∈ refs0) ∧
+    flc.length = h.max_vars.toNat ∧
     ar.length = h.arena_cap.toNat ∧ rr.length = h.red_cap.toNat ∧
     ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar ∧
     ArenaVarsNodup h.arena_len.toNat ar ∧
@@ -633,7 +692,7 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
     Spec.Arena.arenaLargeSrchOk (arenaClauseRefs ar h.arena_len.toNat) ar ∧
     ncand.toNat ≤ h.red_cap.toNat / 2 ∧
     (∀ i < ncand.toNat, (rr[i]?.getD 0#32).toNat ∈ refs0) ∧
-    CsMem F hp h vals fl R ag ar rr scr0 mp
+    CsMem1 F hp h vals flc R ag ni nr ar rr scr0 mp
   unfold Func.wp kissat_forward_collect_and_sort_body
   sym =>
     fsteps_nogrp
@@ -644,19 +703,23 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
         sym =>
           fsteps_nogrp
           ftactic =>
-            refine hLoop (0#64, 0#64, h.arena_garbage, ar0, rr0) m0
-              ⟨Nat.zero_le _, ?_, hok0.ar_len, hok0.rr_len, ha0, hnd0, rfl, hsrch0,
-               Nat.zero_le _, fun _ hi => by simp at hi, hm0⟩
-            by_cases hz : h.arena_len.toNat = 0
-            · exact Or.inl hz.symm
-            · exact Or.inr (arenaClauseRefs_zero_mem ha0 (Nat.pos_of_ne_zero hz))
-      · rintro _ ⟨ncand, p, ag, ar, rr⟩ mp
-          ⟨hp_le, hp_mem, har_len, hrr_len, ha, hnd, hrefs, hsrch, hnc_le, hrr_ok, hmp⟩ hLoop
+            refine hLoop (0#64, 0#64, h.arena_garbage, h.num_irred, h.num_redundant,
+              fl0, ar0, rr0) m0 ⟨Nat.zero_le _, ?_, hfl0_len, hok0.ar_len, hok0.rr_len,
+              ha0, hnd0, rfl, hsrch0, Nat.zero_le _, fun _ hi => by simp at hi, ?_⟩
+            · by_cases hz : h.arena_len.toNat = 0
+              · exact Or.inl hz.symm
+              · exact Or.inr (arenaClauseRefs_zero_mem ha0 (Nat.pos_of_ne_zero hz))
+            · rw [csH_self]; exact hm0
+      · rintro _ ⟨ncand, p, ag, ni, nr, flc, ar, rr⟩ mp
+          ⟨hp_le, hp_mem, hflc_len, har_len, hrr_len, ha, hnd, hrefs, hsrch,
+           hnc_le, hrr_ok, hmp⟩ hLoop
         rw [Blocks.get_here]; dsimp only
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hp_lt : p.toNat < h.arena_len.toNat := by assumption
+              have hp_lt : p.toNat < h.arena_len.toNat := by
+                simpa only [FullHdr.set_arena_garbage, csH_arena_len] using
+                  (by assumption : p.toNat < ((csH h ni nr).set_arena_garbage ag).arena_len.toNat)
               have hp_ref : p.toNat ∈ arenaClauseRefs ar h.arena_len.toNat :=
                 hrefs.symm ▸ hp_mem.resolve_left (by omega)
               have hwf_p := ha.refs_wf p.toNat hp_ref
@@ -671,22 +734,32 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
               sym =>
                 fsteps_nogrp
                 ftactic =>
+                  let h_s := (csH h ni nr).set_arena_garbage ag
                   refine wp_call_of_spec _ _ (hNext _ mp _ X ?_)
                   dsimp only [arenaNextSpecWith, T.vals, Arg.val]
-                  refine ⟨h.set_arena_garbage ag, ar,
-                    array (t := i8) h.values vals ⋆ array (t := i32) h.flags fl ⋆
+                  refine ⟨h_s, ar,
+                    array (t := i8) h.values vals ⋆ array (t := i32) h.flags flc ⋆
                     array (t := i32) h.red_refs rr ⋆ array (t := i32) h.scratch_buf scr0 ⋆ R,
-                    ⟨hal_le, har_len, by change h.arena_cap.toNat < 2 ^ 62; omega⟩, ?_, ?_⟩
-                  · rw [← hF hp h (h.set_arena_garbage ag) (cs_hdrFrame_ag h ag)]
+                    ⟨by simp only [h_s, FullHdr.set_arena_garbage, csH_arena_len, csH_arena_cap]
+                        exact hal_le,
+                     by simp only [h_s, FullHdr.set_arena_garbage, csH_arena_cap]; exact har_len,
+                     by simp only [h_s, FullHdr.set_arena_garbage, csH_arena_cap]
+                        change h.arena_cap.toNat < 2 ^ 62; omega⟩, ?_, ?_⟩
+                  · rw [← hF hp h h_s (csH_frame_ag h ni nr ag)]
+                    simp only [h_s, FullHdr.set_arena_garbage, csH_arena]
                     framecalc
                   · let np := (BitVec.ofNat 32 (arenaNextOff ar
-                      (h.set_arena_garbage ag).arena_len.toNat (p.setWidth 32).toNat)).setWidth 64
+                      h_s.arena_len.toNat (p.setWidth 32).toNat)).setWidth 64
                     have hnp_toNat : np.toNat = arenaNextOff ar h.arena_len.toNat p.toNat := by
                       have := hnb.2
-                      dsimp only [np, FullHdr.set_arena_garbage]; grind (instances := 0)
-                    let CandSt := BitVec 64 × BitVec 32 × BitVec 64 × List (BitVec 32) ×
-                      List (BitVec 32)
-                    let CandInv : CandSt → Mem 64 → Prop := fun (ncj, _hdj, agj, arj, rrj) mj =>
+                      have hal_s : h_s.arena_len = h.arena_len := by
+                        simp only [h_s, FullHdr.set_arena_garbage, csH_arena_len]
+                      dsimp only [np]; rw [hal_s, hp32]; grind (instances := 0)
+                    let CandSt := BitVec 64 × BitVec 32 × BitVec 64 × BitVec 64 × BitVec 64 ×
+                      List (BitVec 32) × List (BitVec 32) × List (BitVec 32)
+                    let CandInv : CandSt → Mem 64 → Prop :=
+                        fun (ncj, _hdj, agj, nij, nrj, flj, arj, rrj) mj =>
+                      flj.length = h.max_vars.toNat ∧
                       arj.length = h.arena_cap.toNat ∧ rrj.length = h.red_cap.toNat ∧
                       ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat arj ∧
                       ArenaVarsNodup h.arena_len.toNat arj ∧
@@ -694,23 +767,23 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
                       Spec.Arena.arenaLargeSrchOk (arenaClauseRefs arj h.arena_len.toNat) arj ∧
                       ncj.toNat ≤ h.red_cap.toNat / 2 ∧
                       (∀ i < ncj.toNat, (rrj[i]?.getD 0#32).toNat ∈ refs0) ∧
-                      CsMem F hp h vals fl R agj arj rrj scr0 mj
+                      CsMem1 F hp h vals flj R agj nij nrj arj rrj scr0 mj
                     sym =>
                       fsteps_nogrp
                       ftactic =>
                         refine wp_join_state (ts := [i64, i32]) (α := CandSt)
                           (fun st => (st.1, st.2.1, ())) CandInv ?_ ?_
-                        · rintro _ ⟨ncj, _hdj, agj, arj, rrj⟩ mj
-                            ⟨harj, hrrj, haj, hndj, hrefsj, hsrchj, hncj, hrrj_ok, hmj⟩
+                        · rintro _ ⟨ncj, _hdj, agj, nij, nrj, flj, arj, rrj⟩ mj
+                            ⟨hflj, harj, hrrj, haj, hndj, hrefsj, hsrchj, hncj, hrrj_ok, hmj⟩
                           rw [Blocks.get_here]; dsimp only
                           sym =>
                             fsteps_nogrp
                             ftactic =>
-                              exact hLoop (ncj, np, agj, arj, rrj) mj
+                              exact hLoop (ncj, np, agj, nij, nrj, flj, arj, rrj) mj
                                 (by dsimp only; rw [hnp_toNat]; have := hnb.1; have := hnb.2; omega)
                                 ⟨by rw [hnp_toNat]; exact hnb.2,
                                  by rw [hnp_toNat]; exact hnp_mem,
-                                 harj, hrrj, haj, hndj, hrefsj, hsrchj, hncj, hrrj_ok, hmj⟩
+                                 hflj, harj, hrrj, haj, hndj, hrefsj, hsrchj, hncj, hrrj_ok, hmj⟩
                         · intro _ hJp
                           sym =>
                             fsteps_nogrp
@@ -739,7 +812,7 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
                                   arenaClauseGarb arc p.toNat = false ∧
                                   arenaClauseSize arc p.toNat = sz_p.toNat ∧
                                   hdr_c = arenaHdr arc p.toNat ∧
-                                  CsMem F hp h vals fl R ag arc rr scr0 mc
+                                  CsMem1 F hp h vals flc R ag ni nr arc rr scr0 mc
                                 refine wp_join_state (ts := [i32]) (α := HdrSt)
                                   (fun st => (st.1, ())) HdrInv ?_ ?_
                                 · rintro _ ⟨hdr_c, arc⟩ mc
@@ -763,46 +836,125 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
                                         sym =>
                                           fsteps_nogrp
                                           ftactic =>
-                                            refine wp_join_state (ts := [i64]) (α := BitVec 64 ×
-                                                BitVec 64 × List (BitVec 32) × List (BitVec 32))
+                                            refine wp_join_state (ts := [i64])
+                                              (α := BitVec 64 × BitVec 64 × BitVec 64 ×
+                                                BitVec 64 × List (BitVec 32) ×
+                                                List (BitVec 32) × List (BitVec 32))
                                               (fun st => (st.1, ()))
-                                              (fun (nc', ag', ar', rr') mr =>
-                                                CandInv (nc', hdr_c, ag', ar', rr') mr) ?_ ?_
-                                            · rintro _ ⟨nc', ag', ar', rr'⟩ mr hC
+                                              (fun (nc', ag', ni', nr', fl', ar', rr') mr =>
+                                                CandInv (nc', hdr_c, ag', ni', nr', fl', ar', rr')
+                                                  mr) ?_ ?_
+                                            · rintro _ ⟨nc', ag', ni', nr', fl', ar', rr'⟩ mr hC
                                               rw [Blocks.get_here]; dsimp only
                                               sym =>
                                                 fsteps_nogrp
                                                 ftactic =>
-                                                  exact hJp (nc', hdr_c, ag', ar', rr') mr hC
+                                                  exact hJp (nc', hdr_c, ag', ni', nr', fl',
+                                                    ar', rr') mr hC
                                             · intro _ hJ40
                                               sym =>
                                                 fsteps_nogrp
                                                 · ftactic =>
-                                                    have hmg := cs_mark_garb_pres (by omega) hac
-                                                      hndc hsrchc hp_refc hhc
-                                                    exact hJ40 (ncand,
-                                                      ag + 3#64 + sz_p.setWidth 64,
-                                                      arc.set p.toNat (hdr_c ||| 0x00080000#32), rr)
-                                                      _ ⟨by simp [harc], hrr_len, hmg.1, hmg.2.1,
-                                                       hmg.2.2.1.trans hrefsc, hmg.2.2.2, hnc_le,
-                                                       hrr_ok, by framecalc⟩
+                                                    refine wp_call_of_spec _ _
+                                                      (hMarkRem (hp, p.setWidth 32, ()) mc _ X ?_)
+                                                    refine ⟨h_s, arc, vals, flc,
+                                                      array (t := i32) h.red_refs rr ⋆
+                                                      array (t := i32) h.scratch_buf scr0 ⋆ R,
+                                                      by simp only [h_s, FullHdr.set_arena_garbage,
+                                                           csH_max_vars]; exact hmv_lt,
+                                                      by simp only [h_s, FullHdr.set_arena_garbage,
+                                                           csH_arena_cap]; exact hac_lt,
+                                                      by simp only [h_s, FullHdr.set_arena_garbage,
+                                                           csH_cur_vars, csH_max_vars]
+                                                         exact hcv_le,
+                                                      by simp only [h_s, FullHdr.set_arena_garbage,
+                                                           csH_arena_len, csH_arena_cap]
+                                                         exact hal_le,
+                                                      by simp only [h_s, FullHdr.set_arena_garbage,
+                                                           csH_arena_cap]; exact harc,
+                                                      by simp only [h_s, FullHdr.set_arena_garbage,
+                                                           csH_max_vars]; exact hvals_len,
+                                                      by simp only [h_s, FullHdr.set_arena_garbage,
+                                                           csH_max_vars]; exact hflc_len,
+                                                      (by rw [hp32]; omega),
+                                                      fun _ => by
+                                                        have har2 : (arc[p.toNat + 2]'(
+                                                            by omega)).toNat = sz_p.toNat := by
+                                                          rw [← hszc]; unfold arenaClauseSize
+                                                          rw [List.getElem?_eq_getElem (by omega),
+                                                            Option.getD_some]
+                                                        have hwf_bd : p.toNat + 3 + sz_p.toNat ≤
+                                                            h.arena_len.toNat := by
+                                                          rw [hszc] at hwf_c
+                                                          exact Nat.le_trans hwf_c.2.2.1
+                                                            hwf_c.2.2.2.1
+                                                        have hal_s : h_s.arena_len = h.arena_len :=
+                                                          by simp only [h_s,
+                                                            FullHdr.set_arena_garbage,
+                                                            csH_arena_len]
+                                                        rw [hal_s, hp32, List.getElem?_eq_getElem
+                                                          (by omega), Option.getD_some, har2]
+                                                        exact hwf_bd,
+                                                      ?_, fun fl' m1 hfl'_len _ hm1 => ?_⟩
+                                                    · rw [← hF hp h h_s (csH_frame_ag h ni nr ag)]
+                                                      simp only [h_s, FullHdr.set_arena_garbage,
+                                                        csH_arena, csH_values, csH_flags]
+                                                      framecalc
+                                                    · have hfl' : fl'.length = h.max_vars.toNat :=
+                                                        hfl'_len.trans hflc_len
+                                                      refine wp_call_of_spec _ _
+                                                        (hDec (hp, hdr_c, ()) m1 _ X ?_)
+                                                      refine ⟨h_s,
+                                                        array (t := i8) h.values vals ⋆
+                                                        array (t := i32) h.flags fl' ⋆
+                                                        array (t := i32) h.arena arc ⋆
+                                                        array (t := i32) h.red_refs rr ⋆
+                                                        array (t := i32) h.scratch_buf scr0 ⋆ R,
+                                                        by simp only [h_s,
+                                                             FullHdr.set_arena_garbage,
+                                                             csH_values, csH_flags,
+                                                             csH_arena] at hm1
+                                                           framecalc,
+                                                        fun m2 hm2 => ?_⟩
+                                                      let hc := decClauseCountHdr h_s hdr_c
+                                                      have hhc_eq := csH_decClauseCount h ni nr ag
+                                                        hdr_c
+                                                      rw [hhc_eq] at hm2
+                                                      let ag' := ag + 3#64 + sz_p.setWidth 64
+                                                      rw [← hF hp h _
+                                                        (csH_frame_ag h _ _ ag)] at hm2
+                                                      sym =>
+                                                        fsteps_nogrp
+                                                        ftactic =>
+                                                          have hmg := cs_mark_garb_pres (by omega)
+                                                            hac hndc hsrchc hp_refc hhc
+                                                          refine hJ40 (ncand, ag', hc.num_irred,
+                                                            hc.num_redundant, fl',
+                                                            arc.set p.toNat
+                                                              (hdr_c ||| 0x00080000#32),
+                                                            rr) _ ⟨hfl', by simp [harc], hrr_len,
+                                                            hmg.1, hmg.2.1, hmg.2.2.1.trans hrefsc,
+                                                            hmg.2.2.2, hnc_le, hrr_ok, ?_⟩
+                                                          framecalc
                                                 · ftactic =>
                                                     refine wp_join_state (ts := [i64])
                                                       (α := BitVec 64 × List (BitVec 32))
                                                       (fun st => (st.1, ()))
                                                       (fun (nc', rr') mr =>
-                                                        CandInv (nc', hdr_c, ag, arc, rr') mr) ?_ ?_
+                                                        CandInv (nc', hdr_c, ag, ni, nr, flc,
+                                                          arc, rr') mr) ?_ ?_
                                                     · rintro _ ⟨nc', rr'⟩ mr hC
                                                       rw [Blocks.get_here]; dsimp only
                                                       sym =>
                                                         fsteps_nogrp
                                                         ftactic =>
-                                                          exact hJ40 (nc', ag, arc, rr') mr hC
+                                                          exact hJ40 (nc', ag, ni, nr, flc,
+                                                            arc, rr') mr hC
                                                     · intro _ hJ41
-                                                      have hkeep : CandInv (ncand, hdr_c, ag, arc,
-                                                          rr) mc :=
-                                                        ⟨harc, hrr_len, hac, hndc, hrefsc, hsrchc,
-                                                         hnc_le, hrr_ok, hmc⟩
+                                                      have hkeep : CandInv (ncand, hdr_c, ag, ni,
+                                                          nr, flc, arc, rr) mc :=
+                                                        ⟨hflc_len, harc, hrr_len, hac, hndc, hrefsc,
+                                                         hsrchc, hnc_le, hrr_ok, hmc⟩
                                                       sym =>
                                                         fsteps_nogrp
                                                         · ftactic =>
@@ -817,15 +969,20 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
                                                             sym =>
                                                               fsteps_nogrp
                                                               ftactic =>
-                                                                exact hJ41 (ncand + 1#64,
+                                                                refine hJ41 (ncand + 1#64,
                                                                   rr.set ncand.toNat
                                                                     (p.setWidth 32)) _
-                                                                  ⟨harc, by simp [hrr_len], hac,
-                                                                   hndc, hrefsc, hsrchc, by omega,
-                                                                   hrr', by framecalc⟩
-                                                        · ftactic => exact hJ41 (ncand, rr) mc hkeep
-                                                        · ftactic => exact hJ41 (ncand, rr) mc hkeep
-                                                        · ftactic => exact hJ41 (ncand, rr) mc hkeep
+                                                                  ⟨hflc_len, harc,
+                                                                    by simp [hrr_len],
+                                                                   hac, hndc, hrefsc, hsrchc,
+                                                                   by omega, hrr', ?_⟩
+                                                                framecalc
+                                                        · ftactic =>
+                                                            exact hJ41 (ncand, rr) mc hkeep
+                                                        · ftactic =>
+                                                            exact hJ41 (ncand, rr) mc hkeep
+                                                        · ftactic =>
+                                                            exact hJ41 (ncand, rr) mc hkeep
                                       · rintro _ _ ⟨scnt_k, k⟩ mk hBk hLk ⟨hk_le, rfl⟩
                                         rw [Blocks.get_here]; dsimp only
                                         sym =>
@@ -841,32 +998,28 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
                                                     vals.length := by omega
                                               have hk1 : (k + 1#32).toNat = k.toNat + 1 := by
                                                 grind (instances := 0)
-                                              sym =>
-                                                fsteps_nogrp
-                                                · ftactic => exact hBk (true, scnt_k, k) mk rfl
-                                                · ftactic =>
-                                                    refine wp_join_state_pure (ts := [i32])
-                                                      (α := BitVec 32) (fun x => (x, ()))
-                                                      (fun _ => True) ?_ ?_
-                                                    · intro _ sc' _
-                                                      rw [Blocks.get_here]; dsimp only
-                                                      sym =>
-                                                        fsteps_nogrp
-                                                        ftactic =>
-                                                          exact hLk (sc', k + 1#32) mk
-                                                            (by dsimp only; omega)
-                                                            ⟨by dsimp only; omega, rfl⟩
-                                                    · intro _ hJs
-                                                      have hfl_lt :
-                                                          ((arc[p.toNat + k.toNat + 3]'hpi_ar) >>>
-                                                            (1 : Nat)).toNat < fl.length := by
-                                                        rw [BitVec.toNat_ushiftRight,
-                                                          Nat.shiftRight_eq_div_pow]; omega
-                                                      sym =>
-                                                        fsteps_nogrp
-                                                        · ftactic => exact trivial
-                                                        · ftactic => exact trivial
-                                                        · ftactic => exact trivial
+                                              have hfl_lt :
+                                                  ((arc[p.toNat + k.toNat + 3]'hpi_ar) >>>
+                                                    (1 : Nat)).toNat < flc.length := by
+                                                rw [BitVec.toNat_ushiftRight,
+                                                  Nat.shiftRight_eq_div_pow]; omega
+                                              refine wp_join_state_pure (ts := [i32])
+                                                (α := BitVec 32) (fun x => (x, ()))
+                                                (fun _ => True) ?_ ?_
+                                              · intro _ sc' _
+                                                rw [Blocks.get_here]; dsimp only
+                                                sym =>
+                                                  fsteps_nogrp
+                                                  · ftactic => exact hBk (true, sc', k) mk rfl
+                                                  · ftactic =>
+                                                      exact hLk (sc', k + 1#32) mk
+                                                        (by dsimp only; omega)
+                                                        ⟨by dsimp only; omega, rfl⟩
+                                              · intro _ hJs
+                                                sym =>
+                                                  fsteps_nogrp
+                                                  · ftactic => exact trivial
+                                                  · ftactic => exact trivial
                                           · ftactic => exact hBk (false, scnt_k, k) mk rfl
                                       · intro _ _ _ hLk
                                         sym =>
@@ -878,39 +1031,75 @@ public theorem kissat_forward_collect_and_sort_wp_framed (Γ : Env)
                                     · ftactic =>
                                         have hcl := cs_clear_sub_pres (by omega) ha hnd hsrch
                                           hp_ref hp_ar hhdr_eq
-                                        exact hJc (hdr_p &&& ~~~0x01000000#32,
+                                        refine hJc (hdr_p &&& ~~~0x01000000#32,
                                           ar.set p.toNat (hdr_p &&& ~~~0x01000000#32)) _
                                           ⟨by simp [har_len], hcl.1, hcl.2.1,
                                            hcl.2.2.1.trans hrefs, hcl.2.2.2.1,
                                            hcl.2.2.2.2.1.trans hng,
                                            hcl.2.2.2.2.2.1.trans hsz_eq.symm, hcl.2.2.2.2.2.2,
-                                           by framecalc⟩
+                                           ?_⟩
+                                        framecalc
                                     · ftactic =>
                                         exact hJc (hdr_p, ar) mp ⟨har_len, ha, hnd, hrefs, hsrch,
                                           hng, hsz_eq.symm, hhdr_eq, hmp⟩
                             · ftactic =>
-                                exact hJp (ncand, ar[p.toNat]'hp_ar, ag, ar, rr)
-                                  mp ⟨har_len, hrr_len, ha, hnd, hrefs, hsrch, hnc_le, hrr_ok, hmp⟩
+                                exact hJp (ncand, ar[p.toNat]'hp_ar, ag, ni, nr, flc, ar, rr)
+                                  mp ⟨hflc_len, har_len, hrr_len, ha, hnd, hrefs, hsrch,
+                                    hnc_le, hrr_ok, hmp⟩
                             · ftactic =>
-                                exact hJp (ncand, ar[p.toNat]'hp_ar, ag, ar, rr)
-                                  mp ⟨har_len, hrr_len, ha, hnd, hrefs, hsrch, hnc_le, hrr_ok, hmp⟩
+                                exact hJp (ncand, ar[p.toNat]'hp_ar, ag, ni, nr, flc, ar, rr)
+                                  mp ⟨hflc_len, har_len, hrr_len, ha, hnd, hrefs, hsrch,
+                                    hnc_le, hrr_ok, hmp⟩
           · ftactic =>
-              exact cs_phase2_wp Γ F hF Q X F_cur hp h vals fl ar0 ar rr scr0 R ncand ag mp
-                { hok0 with rr_len := hrr_len } har_len hrr_len ha hnd hsrch hrefs hnc_le hrr_ok
-                hmp hQ
+              rw [← csH_arena h ni nr, ← csH_red_refs h ni nr, ← csH_red_cap h ni nr]
+              exact cs_phase2_wp Γ F hF Q X F_cur hp (csH h ni nr) vals flc ar0 ar rr scr0 R
+                ncand ag mp
+                ⟨by simpa only [csH_max_vars] using hok0.max_vars_lt,
+                 by simpa only [csH_arena_cap] using hok0.arena_cap_lt,
+                 by simpa only [csH_red_cap] using hok0.red_cap_lt,
+                 by simpa only [csH_scratch_cap] using hok0.scratch_cap_lt,
+                 by simpa only [csH_cur_vars, csH_max_vars] using hok0.cur_vars_le,
+                 by simpa only [csH_arena_len, csH_arena_cap] using hok0.arena_len_le,
+                 by simpa only [csH_max_vars] using hvals_len,
+                 by simpa only [csH_max_vars] using hflc_len,
+                 by simpa only [csH_arena_cap] using hok0.ar_len,
+                 by simpa only [csH_red_cap] using hrr_len,
+                 by simpa only [csH_scratch_cap] using hok0.scr_len⟩
+                (by simp only [csH_arena_cap]; exact har_len)
+                (by simp only [csH_red_cap]; exact hrr_len)
+                (by simp only [csH_cur_vars, csH_arena_len]; exact ha)
+                (by simp only [csH_arena_len]; exact hnd)
+                (by simp only [csH_arena_len]; exact hsrch)
+                (by simp only [csH_arena_len]; exact hrefs)
+                (by simp only [csH_red_cap]; exact hnc_le)
+                (by simp only [csH_arena_len]; exact hrr_ok)
+                (by simp only [CsMem, csH_values, csH_flags, csH_arena, csH_red_refs,
+                      csH_scratch_buf]
+                    rwa [hF hp h (csH h ni nr) ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩] at hmp)
+                (fun ncand' ag' ar' rr' scr' m' hok' ha' hnd' hrefs' hsrch' hnc' hrr' hm' => by
+                  rw [← csH_fin h ag' ni nr] at hok' hm'
+                  simp only [csH_cur_vars, csH_arena_len, csH_red_cap]
+                    at ha' hnd' hrefs' hsrch' hnc' hrr'
+                  simp only [csH_values, csH_flags, csH_arena, csH_red_refs,
+                    csH_scratch_buf] at hm'
+                  exact hQ ncand' ag' ni nr flc ar' rr' scr' m' hok' ha' hnd' hrefs' hsrch' hnc'
+                    hrr' hm')
 
 /-- Unframed small-footprint WP soundness proof for `kissat_forward_collect_and_sort`. -/
 public theorem kissat_forward_collect_and_sort_wp (Γ : Env)
-    (hNext : Γ.Has "kissat_arena_next" arenaNextSpec) :
+    (hNext : Γ.Has "kissat_arena_next" arenaNextSpec)
+    (hMarkRem : Γ.Has "kissat_forward_mark_removed_clause" forwardMarkRemovedClauseSpec)
+    (hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec) :
     ∀ a m Q X, forwardCollectAndSortSpec a m Q X →
       Func.wp Γ kissat_forward_collect_and_sort_body a m Q X := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, F_cur, vals, fl, ar, rr, scr, R, hok, ha, hnd, hsrch, hm, hQ⟩
   exact kissat_forward_collect_and_sort_wp_framed Γ fwdEmpFrame fwdEmpFrame_ok
-    (arenaNextSpecWith_emp_of_spec hNext) (hp, ()) m Q X
+    (arenaNextSpecWith_emp_of_spec hNext) (forwardMarkRemovedClauseSpecWith_emp_of_spec hMarkRem)
+    (decClauseCountSpecWith_emp_of_spec hDec) (hp, ()) m Q X
     ⟨h, F_cur, vals, fl, ar, rr, scr, R, hok, ha, hnd, hsrch,
       by simpa only [fwdEmpFrame, sep_emp] using hm,
-      fun ncand ag' ar' rr' scr' m' hok' ha' hnd' hrefs' hsrch' hnc hrr hm' =>
-        hQ ncand ag' ar' rr' scr' m' hok' ha' hnd' hrefs' hsrch' hnc hrr
+      fun ncand ag' ni' nr' fl' ar' rr' scr' m' hok' ha' hnd' hrefs' hsrch' hnc hrr hm' =>
+        hQ ncand ag' ni' nr' fl' ar' rr' scr' m' hok' ha' hnd' hrefs' hsrch' hnc hrr
           (by simpa only [fwdEmpFrame, sep_emp] using hm')⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Forward

@@ -39,7 +39,7 @@ promoting surviving binaries via `kissat_push_watch`, and clearing `last_learned
         (ar' rsns' wvec' wstk' ll' ws' : List (BitVec 32)) (m' : Mem 64),
         let h' := compactArenaUpdHdr h al' fred' ni' nr' wl' wu' nb' oom'
         CompactArenaPost F0 F_cur ncv inv h old_cv ast al' wl' oom'
-          ar ar' rsns rsns' wvec wvec' wstk wstk' ll' ws ws' →
+          ar ar' vals lvl rsns rsns' ws1 wvec wvec' wstk wstk' ll' ws ws' →
         (Eq (h'.At hp) ⋆ array (t := i32) h.arena ar' ⋆ array (t := i8) h.values vals ⋆
           array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns' ⋆
           array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvec' ⋆

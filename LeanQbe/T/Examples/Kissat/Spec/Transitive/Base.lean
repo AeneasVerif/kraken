@@ -119,6 +119,7 @@ structure TransSortOk (ws1 ws2 fl : List (BitVec 32)) (sc : List (BitVec 64))
     (qs : List (BitVec 32)) (n : BitVec 64) : Prop where
   n_le : n.toNat ≤ ws1.length
   n_le_ws2 : n.toNat ≤ ws2.length
+  n_lt_u32 : n.toNat < 2 ^ 32
   ws1_lt : ws1.length < 2 ^ 62
   ws2_lt : ws2.length < 2 ^ 62
   fl_lt : fl.length < 2 ^ 62
@@ -151,6 +152,7 @@ theorem transSortOk_of_bounds {h : FullHdr} {vs : ArrVals} {n : BitVec 64}
   exact
     { n_le := by omega
       n_le_ws2 := by omega
+      n_lt_u32 := by omega
       ws1_lt := by omega
       ws2_lt := by omega
       fl_lt := by omega

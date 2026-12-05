@@ -167,8 +167,8 @@ public theorem compactUnmapLit_inj {old_cv ncv : Nat} {vals : List (BitVec 8)}
     (heq : Examples.Kissat.Ref.compactUnmapLit inv l1 =
       Examples.Kissat.Ref.compactUnmapLit inv l2) :
     l1 = l2 := by
-  obtain ⟨ov1, _, _, _, hi1, hm1⟩ := h.inv_ok (l1 / 2) (by omega)
-  obtain ⟨ov2, _, _, _, hi2, hm2⟩ := h.inv_ok (l2 / 2) (by omega)
+  obtain ⟨ov1, _, _, hi1, hm1⟩ := h.inv_ok (l1 / 2) (by omega)
+  obtain ⟨ov2, _, _, hi2, hm2⟩ := h.inv_ok (l2 / 2) (by omega)
   have := h.old_cv_lt; have := h.ncv_le
   grind [Ref.compactUnmapLit]
 

@@ -18,6 +18,7 @@ open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
 /-- Exact `26`-array (`substBinsArrs`) + `M6HdrExt` specification of `kissat_substitute_binaries(h)`:
@@ -37,8 +38,13 @@ rewrites every binary watch slice according to `repr`, trims/defragments watch t
         ArrLensOk h' substBinsArrs vs' →
         SubstRewriteInvW F0 F_cur h' vs' → DenseWatchLargeOk (h'.set_oom 1#64) vs' →
         h'.fuel.toNat ≤ h.fuel.toNat →
-        h'.arena_len = h.arena_len → vs'.arena = vs.arena →
+        h'.arena_len = h.arena_len →
+        arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
         ReprEquiv F_cur h'.cur_vars.toNat vs'.repr → (ok = false → F0.Unsat) →
+        (ok = true → h'.oom = 0#64 → ∀ l < 2 * h'.cur_vars.toNat,
+          arenaWatchLargePairs vs'.watch_stk
+            (watchOff vs'.watch_vec l) (watchSize vs'.watch_vec l) = []) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (SubstM6Mem hp h' ext' substBinsArrs vs' ⋆ R) m' →
         Q (ok, ()) m'
 

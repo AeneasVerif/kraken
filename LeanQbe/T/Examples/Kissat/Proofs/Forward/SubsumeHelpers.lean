@@ -331,8 +331,9 @@ public theorem sub_call_reconnect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   refine ⟨h, F_cur, vs.values, vs.arena, vs.watch_vec, vs.watch_stk, vs.wsort,
     ArrSet h (forwardSubArrs.filter (· ∉ subReconnectArrs)) vs ⋆ R,
     hrok, hs.wit.arena, hs.denseWatches hdm0, hs.nodup, hs.wit.srch_ok, sub_sep_arr5.mp hm, ?_⟩
-  intro oom' wl' wu' ag' ar' wvec' wstk' wsort' m' hrok' ha' hdw' hnd' hrefs' hsrch' hm'
-  let h' := (((h.set_oom oom').set_wlen wl').set_wusable wu').set_arena_garbage ag'
+  intro oom' wl' wu' ag' ni' nr' ar' wvec' wstk' wsort' m' hrok' ha' hdw' hnd' hrefs' hsrch' hm'
+  let h' := (((((h.set_oom oom').set_wlen wl').set_wusable wu').set_arena_garbage ag').set_num_irred
+    ni').set_num_redundant nr'
   let vs' := { vs with arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
   have hfrStep : ForwardDenseFrame h h' :=
     ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hs.frame.cur_level_zero⟩
@@ -397,7 +398,7 @@ public theorem sub_call_dedup {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
   let vs'' : ArrVals :=
     { vs' with
       arena := vs.arena, tmp_lits := vs.tmp_lits, wsort := vs.wsort,
-      red_refs := vs.red_refs, scratch_buf := vs.scratch_buf }
+      glue_used := vs.glue_used, red_refs := vs.red_refs, scratch_buf := vs.scratch_buf }
   have hfr_sub : ∀ a ∈ dedupBinsArrs, vs'' a = vs' a := fun a ha => by
     cases a <;> first | rfl | exact absurd ha (by decide)
   have hfr_out : ∀ a ∈ forwardSubArrs, a ∉ dedupBinsArrs → vs'' a = vs a := fun a ha hnot => by
@@ -455,10 +456,11 @@ public theorem sub_call_flush_units {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     hs.bounds, fun a ha => hs.lens a (subDenseUnit_sub ha), hs.wit, hs.nodup,
     hs.frame.cur_level_zero, hs.dense_nz hdm0, sub_sep_carve.mp hm, ?_⟩
   intro ok h' vs' m' hdp' hb' hlen' hw' hnd' hl0' huns hm'
-  have hfr' : ForwardDenseFrame h h' := ForwardDenseFrame.of_densePropFrame hdp' hl0'
+  have hfr' : ForwardDenseFrame h h' := ForwardDenseFrame.of_denseFlushFrame hdp' hl0'
   let vs'' : ArrVals :=
     { vs' with
       lit_mark := vs.lit_mark, tmp_lits := vs.tmp_lits, wsort := vs.wsort,
+      glue_used := vs.glue_used, q_prev := vs.q_prev, q_next := vs.q_next,
       red_refs := vs.red_refs, scratch_buf := vs.scratch_buf }
   have hfr_sub : ∀ a ∈ denseUnitArrs, vs'' a = vs' a := fun a ha => by
     cases a <;> first | rfl | exact absurd ha (by decide)
@@ -523,14 +525,17 @@ public theorem sub_call_collect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   refine ⟨h, F_cur, vs.values, vs.flags, vs.arena, vs.red_refs, vs.scratch_buf,
     ArrSet h (forwardSubArrs.filter (· ∉ subCollectArrs)) vs ⋆ R,
     hcok, hs.wit.arena, hs.nodup, hs.wit.srch_ok, sub_sep_arr5.mp hm, ?_⟩
-  intro ncand ag' ar' rr' scr' m' hcok' ha' hnd' hrefs' hsrch' hnc hrr hm'
-  let h' := h.set_arena_garbage ag'
-  let vs' := { vs with arena := ar', red_refs := rr', scratch_buf := scr' }
+  intro ncand ag' ni' nr' fl' ar' rr' scr' m' hcok' ha' hnd' hrefs' hsrch' hnc hrr hm'
+  let h' := ((h.set_arena_garbage ag').set_num_irred ni').set_num_redundant nr'
+  let vs' := { vs with flags := fl', arena := ar', red_refs := rr', scratch_buf := scr' }
   have hwat' : ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
       h'.dense_mode vs'.arena vs'.watch_vec vs'.watch_stk :=
     modeWatchesInv_congr_refs hrefs' hs.wit.watches
   have hlen' : ArrLensOk h' forwardSubArrs vs' := sub_lens_upd rfl hs.lens fun a _ => by
     cases a with
+    | flags =>
+      rw [show (vs'.get .flags).length = fl'.length from rfl, hcok'.fl_len]
+      exact (hs.lens .flags (by decide)).symm
     | arena =>
       rw [show (vs'.get .arena).length = ar'.length from rfl, hcok'.ar_len]
       exact (hs.lens .arena (by decide)).symm
@@ -555,7 +560,7 @@ public theorem sub_call_collect {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   exact hK ncand h' vs' m'
     ⟨hs.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl,
       hs.frame.cur_level_zero⟩,
-     denseHdrBounds_set_arena_garbage hs.bounds ag',
+     { denseHdrBounds_set_arena_garbage hs.bounds ag' with max_vars_lt := hs.bounds.max_vars_lt },
      ⟨hs.cap.red_cap_lt, hs.cap.scratch_cap_lt⟩, hlen',
      coreWitnessInv_update_arena_watches_lvl0 hs.wit hs.frame.cur_level_zero rfl
        hs.frame.cur_level_zero rfl hs.wit.inconsistent_sound rfl rfl rfl rfl rfl rfl ha' hwat'

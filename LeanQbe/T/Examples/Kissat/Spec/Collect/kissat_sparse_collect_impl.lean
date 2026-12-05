@@ -35,7 +35,7 @@ backtracks to level `0` if a clause collapses to a unit. -/
       ArrLensOk h sparseCollectArrs vs ∧
       (∃ dm0 oom0 : BitVec 64, (0 < h.cur_level.toNat → dm0 = 0#64 ∧ oom0 = h.oom) ∧
         CoreWitnessInv F0 F_cur ((h.set_dense_mode dm0).set_oom oom0) vs) ∧
-      (0 < h.cur_level.toNat → DenseWatchLargeOk h vs) ∧
+      ((if use_first_red then True else 0 < h.cur_level.toNat) → DenseWatchLargeOk h vs) ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       h.dense_mode = 0#64 ∧
       (0 < h.cur_level.toNat → CollectReasonsMarked h vs) ∧

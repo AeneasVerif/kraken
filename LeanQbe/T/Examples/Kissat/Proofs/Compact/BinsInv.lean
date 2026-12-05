@@ -49,8 +49,8 @@ public theorem compactBijOk_inv_inj {old_cv ncv : Nat} {vals : List (BitVec 8)}
     {map inv : List (BitVec 32)} (h : CompactBijOk old_cv ncv vals map inv)
     {nv1 nv2 : Nat} (h1 : nv1 < ncv) (h2 : nv2 < ncv)
     (heq : (inv[nv1]?.getD 0#32).toNat = (inv[nv2]?.getD 0#32).toNat) : nv1 = nv2 := by
-  obtain ⟨ov1, _, _, _, hi1, hm1⟩ := h.inv_ok nv1 h1
-  obtain ⟨ov2, _, _, _, hi2, hm2⟩ := h.inv_ok nv2 h2
+  obtain ⟨ov1, _, _, hi1, hm1⟩ := h.inv_ok nv1 h1
+  obtain ⟨ov2, _, _, hi2, hm2⟩ := h.inv_ok nv2 h2
   have := h.old_cv_lt; have := h.ncv_le; grind
 
 /-- Relocates a `CompactPreBinSliceOk` proof across equal slice contents in `wstk`. -/
@@ -364,7 +364,7 @@ public theorem compactBins_finalize {old_cv ncv wlen : Nat} {vals : List (BitVec
       watchOff wvec2 l = watchOff wvec1 (2 * ov + l % 2) ∧
       watchSize wvec2 l = watchSize wvec1 (2 * ov + l % 2) := by
     intro l hl_lt
-    obtain ⟨ov, hov_lt, _, _, hinv, _⟩ := hbij.inv_ok (l / 2) (by omega)
+    obtain ⟨ov, hov_lt, _, hinv, _⟩ := hbij.inv_ok (l / 2) (by omega)
     have hm := hmap (l / 2) (by omega) ov (by
       have := hbij.old_cv_lt; rw [hinv, Option.getD_some, bv32_ofNat_toNat (by omega)]) hov_lt
     refine ⟨ov, hov_lt, hinv, ?_, ?_⟩

@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Spec.Dense
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
 public import LeanQbe.T.Examples.Kissat.Src.Dense
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -45,7 +46,7 @@ open LeanQbe.T.Examples.Kissat.Src.Dense
     , ⟨"kissat_backtrack", [i64, i64], [], backtrackSpec, true⟩
     , ⟨"kissat_assign_unit", [i64, i32], [.bool], assignUnitSpec, true⟩
     , ⟨"kissat_search_propagate", [i64], [i64], searchPropagateSpec, true⟩
-    , ⟨"kissat_flush_trail", [i64], [i64], flushTrailSpec, true⟩
+    , ⟨"kissat_flush_trail", [i64], [i64], Spec.PropSearch.flushTrailSpec, true⟩
     , ⟨"kissat_watch_large_clauses", [i64], [], Spec.Collect.watchLargeClausesSpec, true⟩
     , ⟨"kissat_flush_large_connected", [i64], [], Spec.Collect.flushLargeConnectedSpec, true⟩
     , ⟨"kissat_flush_large_watches_dedup", [i64], [],
@@ -63,14 +64,20 @@ public theorem cert : SegCert deps Src.Dense.fns Spec.Dense.specs := by
   have hAr : Γ.Sat Spec.Arena.specs := fun e he => hDeps e (by
     simp only [deps, List.mem_append]; exact Or.inl he)
   have hNext := Spec.Arena.has_kissat_arena_next hAr
+  have hDec : Γ.Has "kissat_dec_clause_count" Spec.Limits.decClauseCountSpec :=
+    Env.Sat.has hDeps
+      (e := ⟨"kissat_dec_clause_count", [i64, i32], [], Spec.Limits.decClauseCountSpec, true⟩)
+      (by simp [deps]) (by xfree)
   have hBt : Γ.Has "kissat_backtrack" backtrackSpec :=
     Env.Sat.has hDeps
       (e := ⟨"kissat_backtrack", [i64, i64], [], backtrackSpec, true⟩)
       (by simp [deps]) backtrackSpec_xfree
-  have hFlush : Γ.Has "kissat_flush_trail" flushTrailSpec :=
+  have hFlush : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec :=
     Env.Sat.has hDeps
-      (e := ⟨"kissat_flush_trail", [i64], [i64], flushTrailSpec, true⟩)
-      (by simp [deps]) flushTrailSpec_xfree
+      (e := ⟨"kissat_flush_trail", [i64], [i64], Spec.PropSearch.flushTrailSpec, true⟩)
+      (by simp [deps]) Spec.PropSearch.flushTrailSpec_xfree
+  have hFlushDense : Γ.Has "kissat_flush_trail" flushTrailSpec :=
+    fun a m Q X hs => hFlush a m Q X (dense_flushTrail_le_propSearch a m Q X hs)
   have hCollect : Γ.Has "kissat_sparse_collect" sparseCollectSpec :=
     Env.Sat.has hDeps
       (e := ⟨"kissat_sparse_collect", [i64], [i64], sparseCollectSpec, true⟩)
@@ -83,14 +90,32 @@ public theorem cert : SegCert deps Src.Dense.fns Spec.Dense.specs := by
     Env.Sat.has hDeps
       (e := ⟨"kissat_flush_binary_watches", [i64], [], flushBinaryWatchesSpec, true⟩)
       (by simp [deps]) flushBinaryWatchesSpec_xfree
+  have hFlushDedup : Γ.Has "kissat_flush_large_watches_dedup"
+      Spec.Collect.flushLargeWatchesDedupSpec :=
+    Env.Sat.has hDeps
+      (e := ⟨"kissat_flush_large_watches_dedup", [i64], [],
+        Spec.Collect.flushLargeWatchesDedupSpec, true⟩)
+      (by simp [deps]) Spec.Collect.flushLargeWatchesDedupSpec_xfree
+  have hFlushConn : Γ.Has "kissat_flush_large_connected" Spec.Collect.flushLargeConnectedSpec :=
+    Env.Sat.has hDeps
+      (e := ⟨"kissat_flush_large_connected", [i64], [],
+        Spec.Collect.flushLargeConnectedSpec, true⟩)
+      (by simp [deps]) Spec.Collect.flushLargeConnectedSpec_xfree
+  have hFlushElim : Γ.Has "kissat_flush_elim_large_clauses"
+      Spec.Collect.flushElimLargeClausesSpec :=
+    Env.Sat.has hDeps
+      (e := ⟨"kissat_flush_elim_large_clauses", [i64], [],
+        Spec.Collect.flushElimLargeClausesSpec, true⟩)
+      (by simp [deps]) Spec.Collect.flushElimLargeClausesSpec_xfree
+  have hWatchLarge : Γ.Has "kissat_watch_large_clauses" Spec.Collect.watchLargeClausesSpec :=
+    Env.Sat.has hDeps
+      (e := ⟨"kissat_watch_large_clauses", [i64], [],
+        Spec.Collect.watchLargeClausesSpec, true⟩)
+      (by simp [deps]) Spec.Collect.watchLargeClausesSpec_xfree
   have hPush : Γ.Has "kissat_push_watch" pushWatchSpec :=
     Env.Sat.has hDeps
       (e := ⟨"kissat_push_watch", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩)
       (by simp [deps]) pushWatchSpec_xfree
-  have hSort : Γ.Has "kissat_sort_binary_watches" sortBinaryWatchesSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_sort_binary_watches", [i64], [], sortBinaryWatchesSpec, true⟩)
-      (by simp [deps]) sortBinaryWatchesSpec_xfree
   have hAssign : Γ.Has "kissat_assign_at_level" assignAtLevelSpec :=
     Env.Sat.has hDeps
       (e := ⟨"kissat_assign_at_level", [i64, i32, i32, i32], [], assignAtLevelSpec, true⟩)
@@ -99,30 +124,26 @@ public theorem cert : SegCert deps Src.Dense.fns Spec.Dense.specs := by
     Env.Sat.has hDeps
       (e := ⟨"kissat_assign_unit", [i64, i32], [.bool], assignUnitSpec, true⟩)
       (by simp [deps]) assignUnitSpec_xfree
-  have hRank : Γ.Has "kissat_collect_lit_rank" litRankSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_collect_lit_rank", [i64, i64, i32], [i64], litRankSpec, true⟩)
-      (by simp [deps]) litRankSpec_xfree
-  have hPushImpl : Γ.Has "kissat_push_watch_impl" pushWatchSpec :=
-    Env.Sat.has hDeps
-      (e := ⟨"kissat_push_watch_impl", [i64, i32, i32, i32, i32], [.bool], pushWatchSpec, true⟩)
-      (by simp [deps]) pushWatchSpec_xfree
-  have hEx := Spec.Dense.has_kissat_enter_dense_mode_extended hOwn
-  have hNosort := Spec.Dense.has_kissat_resume_sparse_nosort hOwn
+  have hOpts := Spec.Dense.has_kissat_enter_dense_mode_opts hOwn
   have hLit := Spec.Dense.has_kissat_dense_propagate_literal hOwn
+  have hDenseProp := Spec.Dense.has_kissat_dense_propagate hOwn
   have hPUnit := Spec.Dense.has_kissat_dense_propagate_unit hOwn
   simp only [Src.Dense.fns, Spec.Dense.specs]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_count_occurrences_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      kissat_enter_dense_mode_extended_wp Γ hBt hFlush hCollect hProp hFlushBin hPush hNext⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_enter_dense_mode_wp Γ hEx⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_resume_sparse_nosort_wp Γ hCollect hProp⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_resume_sparse_mode_wp Γ hNosort hSort⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_dense_propagate_literal_wp Γ hAssign⟩
+      kissat_enter_dense_mode_opts_wp Γ hBt hFlushDense hCollect hFlushBin hFlushDedup hPush hNext⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_enter_dense_mode_extended_wp Γ hOpts⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_enter_dense_mode_cong_wp Γ hOpts⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_enter_dense_mode_wp Γ hOpts⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩,
+      kissat_resume_sparse_nosort_wp Γ hFlushConn hWatchLarge hProp hFlush⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩,
+      kissat_resume_sparse_mode_wp Γ hFlushConn hFlushElim hWatchLarge hProp hFlush⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_dense_propagate_literal_wp Γ hAssign hDec⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_dense_propagate_wp Γ hLit⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_dense_propagate_unit_wp Γ hUnit⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_dense_flush_units_wp Γ hPUnit⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_watch_large_clauses_wp Γ hNext hRank hPushImpl⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_dense_propagate_unit_wp Γ hUnit hDec⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_dense_flush_units_wp Γ hDenseProp hDec⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, kissat_forward_mark_removed_clause_wp Γ⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Dense

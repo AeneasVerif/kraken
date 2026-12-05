@@ -261,22 +261,22 @@ private theorem dedup_after_shrink_state {F0 : CNF Nat} {F_cur : List (List Nat)
 
 private theorem dedup_after_assignUnit {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 hU : FullHdr} {vs0 vsU vs' : ArrVals}
-    {te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' : BitVec 64}
+    {te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' : BitVec 64}
     {lit : BitVec 32} {ok : Bool}
     (hfrU : ForwardDenseFrame h0 hU) (hwlU : hU.wlen = h0.wlen)
     (harU : vsU.arena = vs0.arena) (hbU : DenseHdrBounds hU)
     (hlenU : ArrLensOk hU dedupBinsArrs vsU) (hwU : CoreWitnessInv F0 F_cur hU vsU)
     (hlmU : LitMarksClear hU.max_vars.toNat vsU.lit_mark)
     (hpost : AssignUnitPost F0 F_cur hU
-      (assignUnitHdr hU te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss')
+      (assignUnitHdr hU te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql')
       vsU vs' lit ok) :
-    let h' := assignUnitHdr hU te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss'
+    let h' := assignUnitHdr hU te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql'
     ForwardDenseFrame h0 h' ∧ h'.wlen = h0.wlen ∧ vs'.arena = vs0.arena ∧
     DenseHdrBounds h' ∧ ArrLensOk h' dedupBinsArrs vs' ∧
     CoreWitnessInv F0 F_cur h' vs' ∧ LitMarksClear h'.max_vars.toNat vs'.lit_mark := by
   intro h'
   have hfrStep : ForwardDenseFrame hU h' :=
-    forwardDenseFrame_of_assignUnitHdr _ _ _ _ _ _ _ _ _ _ _ hpost.cur_level_zero
+    forwardDenseFrame_of_assignUnitHdr _ _ _ _ _ _ _ _ _ _ _ _ _ hpost.cur_level_zero
   have hfr' : ForwardDenseFrame h0 h' := hfrU.trans hfrStep
   have hcv' : h'.cur_vars = hU.cur_vars := hfrStep.hdr.cur_vars
   have hal' : h'.arena_len = hU.arena_len := hfrStep.arena_len
@@ -584,15 +584,16 @@ private theorem dedup_mk_assign_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
    fun a ha => hlen a (assignUnitArrs_sub_dedupBins ha), coreWitnessInv_to_clauseTrailOk hw⟩
 
 private theorem dedup_pack_assign_post {hU : FullHdr} {vsU vs' : ArrVals}
-    {hp te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' : BitVec 64}
+    {hp te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' : BitVec 64}
     {F : FwdExtraFrame} {R : Mem 64 → Prop} {m' : Mem 64}
     (hun : ∀ a, a ∉ assignUnitArrs → vs' a = vsU a)
-    (hm' : (Eq ((assignUnitHdr hU te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss').At hp) ⋆
-      ArrSet (assignUnitHdr hU te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss')
+    (hm' : (Eq ((assignUnitHdr hU te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss'
+        qf' ql').At hp) ⋆
+      ArrSet (assignUnitHdr hU te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql')
         assignUnitArrs vs' ⋆
-      F hp (assignUnitHdr hU te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss') ⋆
+      F hp (assignUnitHdr hU te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql') ⋆
       (ArrSet hU dedupAssignRest vsU ⋆ R)) m') :
-    let h' := assignUnitHdr hU te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss'
+    let h' := assignUnitHdr hU te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql'
     (Eq (h'.At hp) ⋆ ArrSet h' dedupBinsArrs vs' ⋆ F hp h' ⋆ R) m' := by
   intro h'
   rw [dedup_carve_assign h' vs', ← dedup_assign_rest_congr (h := hU) (h' := h') rfl hun]
@@ -900,10 +901,10 @@ private theorem dedup_assign_step_wp (Γ : Env) (Q : Post [.bool]) (X : XPost)
           dedup_mk_assign_ok hstU.2.2.2.1 hstU.2.2.2.2.1 hstU.2.2.2.2.2,
           fun _ => by simpa [hlit_n] using hulP hul_t,
           dedup_sep_to_assign.mp hmU_carve, ?_⟩
-        intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' vs' m' hpost hm'
+        intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' vs' m' hpost hm'
         have hst' := dedup_after_assignUnit hstU.1 hstU.2.1 hstU.2.2.1 hstU.2.2.2.1
           hstU.2.2.2.2.1 hstU.2.2.2.2.2 hlmU hpost
-        let h' := assignUnitHdr hU te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss'
+        let h' := assignUnitHdr hU te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql'
         have hm'_pack := dedup_pack_assign_post hpost.unowned_eq hm'
         sym =>
           fsteps_nogrp
@@ -921,6 +922,143 @@ private theorem dedup_assign_step_wp (Γ : Env) (Q : Post [.bool]) (X : XPost)
         exact hJA (hU, vsU) mU
           ⟨by rw [hl1_n]; omega, hstU.1, hstU.2.1, hstU.2.2.1, hstU.2.2.2.1,
            hstU.2.2.2.2.1, hstU.2.2.2.2.2, hlmU, dedup_unpack_mem hstU.1.hdr.cfg hmU_pack⟩
+
+private def dedupKeepBinAst (lmPtr wstkPtr : BitVec 64) (q : BitVec 64) (w0 ot : BitVec 32)
+    (ul : Bool) (J : Cont [i64, .bool]) : Expr Val Cont [.bool] :=
+  Expr.group (sig := [[.bool]])
+    (fun _ =>
+      Blocks.cons
+        (fun p_7 =>
+          Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var ot, PUnit.unit) }
+            fun p_8 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var lmPtr, Arg.var p_8.fst, PUnit.unit) }
+              fun p_9 =>
+              Expr.let_
+                { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 1, PUnit.unit) }
+                fun p_10 =>
+                Expr.store (t := i8) (Arg.var p_10.fst) (Arg.var p_9.fst)
+                  (Expr.let_
+                    { sig := [i64, i64], code := OpCode.mul i64,
+                      args := (Arg.var q, Arg.imm 4, PUnit.unit) }
+                    fun p_11 =>
+                    Expr.let_
+                      { sig := [i64, i64], code := OpCode.add i64,
+                        args := (Arg.var wstkPtr, Arg.var p_11.fst, PUnit.unit) }
+                      fun p_12 =>
+                      Expr.store (t := i32) (Arg.var w0) (Arg.var p_12.fst)
+                        (Expr.let_
+                          { sig := [i64, i64], code := OpCode.add i64,
+                            args := (Arg.var q, Arg.imm 1, PUnit.unit) }
+                          fun p => Expr.jump J (Arg.var p.fst, Arg.var p_7.fst, PUnit.unit))))
+        Blocks.nil)
+    fun Js =>
+    Expr.let_
+      { sig := [i32, i32], code := OpCode.xor i32, args := (Arg.var ot, Arg.imm 1, PUnit.unit) }
+      fun p =>
+      Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, PUnit.unit) }
+        fun p =>
+        Expr.let_
+          { sig := [i64, i64], code := OpCode.add i64,
+            args := (Arg.var lmPtr, Arg.var p.fst, PUnit.unit) }
+          fun p =>
+          Expr.load i8 (Arg.var p.fst) fun ld =>
+            Expr.let_
+              { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 0, PUnit.unit) }
+              fun p =>
+              Expr.let_
+                { sig := [i8], code := OpCode.zext 8 32, args := (Arg.var ld, PUnit.unit) }
+                fun p_7 =>
+                Expr.let_
+                  { sig := [i8], code := OpCode.zext 8 32, args := (Arg.var p.fst, PUnit.unit) }
+                  fun p =>
+                  Expr.let_
+                    { sig := [i32, i32], code := OpCode.cmp CmpOp.ne i32 .bool (by decide),
+                      args := (Arg.var p_7.fst, Arg.var p.fst, PUnit.unit) }
+                    fun p =>
+                    Expr.jnz (Arg.var p.fst) (Expr.jump Js.fst (Arg.imm true, PUnit.unit))
+                      (Expr.jump Js.fst (Arg.var ul, PUnit.unit))
+
+private theorem dedup_keep_bin_wp (Γ : Env) (Q : Post [.bool]) (X : XPost)
+    (F : FwdExtraFrame) {F_cur : List (List Nat)} {hp : BitVec 64} {h0 hL : FullHdr}
+    {vsL : ArrVals} {R : Mem 64 → Prop} {l offv endv p q nbP : BitVec 64} {ul : Bool}
+    {wstkP flP : List (BitVec 32)} {lmP : List (BitVec 8)} {mP : Mem 64}
+    {w0 ot : BitVec 32} (J : Cont [i64, .bool])
+    (hot_eq : ot = w0 &&& 0x7FFFFFFF#32)
+    (hoff_q : offv.toNat ≤ q.toNat) (hq_p : q.toNat ≤ p.toNat)
+    (hp_lt : p.toNat < endv.toNat) (hq_ws : q.toNat < wstkP.length)
+    (hwsP : wstkP.length = h0.wcap.toNat) (hlmP : lmP.length = 2 * h0.max_vars.toNat)
+    (hflP : flP.length = h0.max_vars.toNat)
+    (houtP : ∀ idx, idx < offv.toNat ∨ q.toNat ≤ idx → wstkP[idx]? = vsL.watch_stk[idx]?)
+    (hprefP : DenseWatchSliceOk F_cur hL.cur_vars.toNat hL.arena_len.toNat vsL.arena
+      wstkP l.toNat offv.toNat (q.toNat - offv.toNat))
+    (hrem_p1 : DenseWatchSliceOk F_cur hL.cur_vars.toNat hL.arena_len.toNat vsL.arena
+      vsL.watch_stk l.toNat (p + 1).toNat (endv.toNat - (p + 1).toNat))
+    (hlmInvP : DedupLmInv F_cur h0.max_vars.toNat hL.cur_vars.toNat l.toNat offv.toNat
+      q.toNat wstkP lmP)
+    (hulP : ul = true → (cnfOfClauses F_cur).EntailsClause (cnfClause [l.toNat]))
+    (hbin0 : (w0 &&& 0x80000000#32) ≠ 0#32) (hne0 : w0 ≠ 0xFFFFFFFF#32)
+    (hot_lt : ot.toNat < 2 * hL.cur_vars.toNat)
+    (hot_lt0 : ot.toNat < 2 * h0.max_vars.toNat)
+    (hotx_lt : (ot ^^^ 1#32).toNat < 2 * h0.max_vars.toNat)
+    (hent0 : (cnfOfClauses F_cur).EntailsClause (cnfClause [l.toNat, ot.toNat]))
+    (hp1_n : (p + 1).toNat = p.toNat + 1) (hq1_n : (q + 1).toNat = q.toNat + 1)
+    (hmP : DedupHeap F hp h0 hL vsL R nbP wstkP lmP flP mP)
+    (hB : ∀ (st : BitVec 64 × Bool × BitVec 64 × List (BitVec 32) × List (BitVec 8) ×
+        List (BitVec 32)) (m' : Mem 64),
+      DedupPInv F F_cur hp h0 hL vsL R l offv endv
+        (p + 1, st.1, st.2.1, st.2.2.1, st.2.2.2.1, st.2.2.2.2.1, st.2.2.2.2.2) m' →
+      J (st.1, st.2.1, ()) m') :
+    wp Γ Q X (dedupKeepBinAst h0.lit_mark h0.watch_stk q w0 ot ul J) mP := by
+  unfold dedupKeepBinAst
+  refine wp_join_state1 (t := .bool) (α := Bool) (fun b => b)
+    (fun b m1 => m1 = mP ∧
+      (b = true → (cnfOfClauses F_cur).EntailsClause (cnfClause [l.toNat]))) ?_ ?_
+  · intro _ ul' m1 ⟨hm1, hul'⟩
+    subst m1; rw [Blocks.get_here]; dsimp only
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        rename_i _ lm' lm'_h _ _ m2 wstk' wstk'_h _ hm2
+        exact hB (q + 1, ul', nbP, wstk', lm', flP) m2
+          (dedup_bin_keep_inv hoff_q hq_p hp_lt hq_ws hwsP hlmP hflP houtP hprefP hrem_p1 hlmInvP
+            hul' hbin0 hne0 (hot_eq ▸ hot_lt) (hot_eq ▸ hent0) hp1_n hq1_n wstk'_h
+            (by rw [lm'_h, hot_eq, bv32_and_7fffffff_toNat])
+            (by unfold DedupHeap; simpa only [sep_assoc] using hm2))
+  · intro _ hU1
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hotx_lm : (ot ^^^ 1#32).toNat < lmP.length := by omega
+          have hnz_x : lmP[(ot ^^^ 1#32).toNat]?.getD 0#8 ≠ 0#8 := by
+            rw [List.getElem?_eq_getElem hotx_lm, Option.getD_some]
+            intro heq
+            have hne_c : ¬BitVec.setWidth 32 lmP[(ot ^^^ 1#32).toNat] = BitVec.ofNat 32 0 := by
+              assumption
+            rw [heq] at hne_c; exact hne_c rfl
+          have hx_ent := (hlmInvP (ot ^^^ 1#32).toNat hotx_lt hnz_x).2.1
+          rw [BitVec.toNat_xor] at hx_ent
+          have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
+          rw [h1] at hx_ent
+          exact ⟨rfl, fun _ => fwd_resolve_bin_same_lit hent0 hx_ent⟩
+      · ftactic => exact ⟨rfl, hulP⟩
+
+private theorem dedup_shr1_lt {w n : Nat} (x : BitVec w) [NeZero w] (h1 : 1 < 2 ^ w)
+    (hx : x.toNat < 2 * n) : (x >>> 1#w).toNat < n := by
+  simp only [BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  have h1n : (1#w : BitVec w).toNat = 1 := Nat.mod_eq_of_lt h1
+  rw [h1n]; omega
+
+private theorem dedup_shr1_shl1_lt {w n : Nat} (x : BitVec w) [NeZero w] (h1 : 1 < 2 ^ w)
+    (hx : x.toNat < n) : ((x >>> 1#w) <<< 1#w).toNat < n := by
+  simp only [BitVec.ushiftRight_eq', BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft,
+    BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  have h1n : (1#w : BitVec w).toNat = 1 := Nat.mod_eq_of_lt h1
+  rw [h1n, Nat.shiftLeft_eq]
+  have hmod : (x.toNat / 2 ^ 1 * 2 ^ 1) % 2 ^ w ≤ x.toNat :=
+    Nat.le_trans (Nat.mod_le _ _) (by omega)
+  omega
 
 /-- Framed FrameCalc WP soundness proof for `kissat_remove_duplicated_binaries`. -/
 public theorem kissat_remove_duplicated_binaries_wp_framed (Γ : Env)
@@ -1001,8 +1139,13 @@ public theorem kissat_remove_duplicated_binaries_wp_framed (Γ : Env)
                     2 ^ 64 := by
                 rw [BitVec.toNat_add]; dsimp only [offv, szv]
                 rw [Dense.bv32_setWidth64_toNat, Dense.bv32_setWidth64_toNat]
+              have hl_fl_lt : (l >>> 1#64).toNat < vsL.flags.length :=
+                dedup_shr1_lt l (by decide) (by omega)
               sym =>
                 fsteps_nogrp
+                · ftactic =>
+                    exact hLoop (l + 1, hL, vsL) mL (by dsimp only; rw [hl1_n]; omega)
+                      ⟨by rw [hl1_n]; omega, hfrL, hwlL, harL, hbL, hlenL, hwL, hlmL, hmL⟩
                 · ftactic =>
                     exact hLoop (l + 1, hL, vsL) mL (by dsimp only; rw [hl1_n]; omega)
                       ⟨by rw [hl1_n]; omega, hfrL, hwlL, harL, hbL, hlenL, hwL, hlmL, hmL⟩
@@ -1120,134 +1263,159 @@ public theorem kissat_remove_duplicated_binaries_wp_framed (Γ : Env)
                               exact hP (p + 1, qB, ulB, nbB, wstkB, lmB, flB) mB
                                 (by dsimp only; rw [hp1_n]; omega) hinvB
                             · intro _ hB
-                              refine wp_join0 (fun mE => mE = mP) ?_ ?_
-                              · intro _ mE hmE
-                                subst mE; rw [Blocks.get_here]
-                                have hotx_lt : (ot ^^^ 1#32).toNat < 2 * h0.max_vars.toNat := by
-                                  rw [BitVec.toNat_xor]; simp
-                                  have := dedup_xor1_lt hot_lt0; omega
+                              have hot_fl_lt : (ot >>> 1#32).toNat < flP.length :=
+                                dedup_shr1_lt ot (by decide) (by omega)
+                              have hl_val_lt : ((l >>> 1#64) <<< 1#64).toNat <
+                                  vsL.values.length :=
+                                dedup_shr1_shl1_lt l (by decide) (by omega)
+                              have hot_val_lt : ((ot >>> 1#32) <<< 1#32).toNat <
+                                  vsL.values.length :=
+                                dedup_shr1_shl1_lt ot (by decide) (by omega)
+                              have hot_fl_lt2 : (ot >>> 1#32).toNat < flP.length := hot_fl_lt
+                              refine wp_join0 (fun mK => mK = mP) ?_ ?_
+                              · intro _ mK hmK
+                                subst mK; rw [Blocks.get_here]
                                 have hq1_n : (q + 1).toNat = q.toNat + 1 := by
                                   rw [BitVec.toNat_add]; simp; omega
-                                refine wp_join_state1 (t := .bool) (α := Bool) (fun b => b)
-                                  (fun b m1 => m1 = mP ∧
-                                    (b = true → (cnfOfClauses F_cur).EntailsClause
-                                      (cnfClause [l.toNat]))) ?_ ?_
-                                · intro _ ul' m1 ⟨hm1, hul'⟩
-                                  subst m1; rw [Blocks.get_here]; dsimp only
-                                  refine wp_join_state0 (α := List (BitVec 8))
-                                    (fun lm' m1' => lm' = lmP.set ot.toNat 1#8 ∧
-                                      DedupHeap F hp h0 hL vsL R nbP wstkP lm' flP m1') ?_ ?_
-                                  · intro _ lm' m1' ⟨hlm'_eq, hm1'⟩
-                                    rw [Blocks.get_here]
-                                    sym =>
-                                      fsteps_nogrp
-                                      ftactic =>
-                                        rename_i m2 wstk' wstk'_h _ hm2
-                                        exact hB (q + 1, ul', nbP, wstk', lm', flP) m2
-                                          (dedup_bin_keep_inv hoff_q hq_p hp_lt (by omega) hwsP hlmP
-                                            hflP houtP hprefP hrem_p1 hlmInvP hul' hbin0 hne0 hot_lt
-                                            hent0 hp1_n hq1_n wstk'_h hlm'_eq
-                                            (by unfold DedupHeap; simpa only [sep_assoc] using hm2))
-                                  · intro _ hLm
-                                    sym =>
-                                      fsteps_nogrp
-                                      ftactic =>
-                                        rename_i m1' lm' lm'_h _ hm1'
-                                        exact hLm lm' m1'
-                                          ⟨by rw [lm'_h]
-                                              dsimp only [ot]
-                                              rw [bv32_and_7fffffff_toNat],
-                                            by simpa only [sep_assoc] using hm1'⟩
-                                · intro _ hU1
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic =>
-                                        have hotx_lm : (ot ^^^ 1#32).toNat < lmP.length := by omega
-                                        have hnz_x : lmP[(ot ^^^ 1#32).toNat]?.getD 0#8 ≠ 0#8 := by
-                                          rw [List.getElem?_eq_getElem hotx_lm, Option.getD_some]
-                                          intro heq
-                                          have hne_c :
-                                              ¬BitVec.setWidth 32 lmP[(ot ^^^ 1#32).toNat] =
-                                              BitVec.ofNat 32 0 := by
-                                            simpa only [ot] using (by assumption :
-                                              ¬BitVec.setWidth 32
-                                                (lmP[(wstkP[p.toNat] &&& 2147483647#32 ^^^
-                                                  1#32).toNat]'hotx_lm) = BitVec.ofNat 32 0)
-                                          rw [heq] at hne_c; exact hne_c rfl
-                                        have hx_ent :=
-                                          (hlmInvP (ot ^^^ 1#32).toNat hotx_lt hnz_x).2.1
-                                        rw [BitVec.toNat_xor] at hx_ent
-                                        have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
-                                        rw [h1] at hx_ent
-                                        exact ⟨rfl, fun _ =>
-                                          fwd_resolve_bin_same_lit hent0 hx_ent⟩
-                                    · ftactic => exact ⟨rfl, hulP⟩
-                              · intro _ hElse
+                                sym =>
+                                  fsteps_nogrp
+                                  ftactic =>
+                                    rename_i m2 wstk' wstk'_h _ hm2
+                                    exact hB (q + 1, ul, nbP, wstk', lmP, flP) m2
+                                      ⟨by rw [hq1_n]; omega, by rw [hq1_n, hp1_n]; omega,
+                                       by rw [hp1_n]; omega,
+                                       by rw [wstk'_h, List.length_set]; exact hwsP,
+                                       hlmP, hflP,
+                                       fun idx hidx => by
+                                         rw [wstk'_h, List.getElem?_set_ne
+                                           (by rw [hq1_n] at hidx; omega)]
+                                         exact houtP idx (by rw [hq1_n] at hidx; omega),
+                                       by rw [wstk'_h, hq1_n]
+                                          exact dedup_set1_bin hprefP hoff_q (by omega) hbin0 hne0
+                                            hot_lt hent0,
+                                       hrem_p1,
+                                       by rw [wstk'_h, hq1_n]
+                                          exact dedupLmInv_pres_write hlmInvP (by omega)
+                                            fun k hk1 hk2 => by
+                                              rw [List.getElem?_set_ne (by omega)],
+                                       hulP,
+                                       by unfold DedupHeap; simpa only [sep_assoc] using hm2⟩
+                              · intro _ hKeepTail
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
-                                      let DSt := BitVec 64 × List (BitVec 32)
-                                      let DInv : DSt → Mem 64 → Prop := fun (nbD, flD) mD =>
-                                        flD.length = h0.max_vars.toNat ∧
-                                        DedupHeap F hp h0 hL vsL R nbD wstkP lmP flD mD
-                                      refine wp_join_state0 (α := DSt) DInv ?_ ?_
-                                      · rintro _ ⟨nb1, fl1⟩ m1 ⟨hfl1, hm1⟩
-                                        rw [Blocks.get_here]
-                                        refine wp_join_state0 (α := DSt) DInv ?_ ?_
-                                        · rintro _ ⟨nb2, fl2⟩ m2 ⟨hfl2, hm2⟩
-                                          rw [Blocks.get_here]
-                                          refine wp_join_state0 (α := DSt) DInv ?_ ?_
-                                          · rintro _ ⟨nb3, fl3⟩ m3 ⟨hfl3, hm3⟩
-                                            rw [Blocks.get_here]; rw [wp_jump]
-                                            exact hB (q, ul, nb3, wstkP, lmP, fl3) m3
-                                              ⟨hoff_q, by rw [hp1_n]; exact Nat.le_succ_of_le hq_p,
-                                               by rw [hp1_n]; exact Nat.succ_le_of_lt hp_lt,
-                                               hwsP, hlmP, hfl3, houtP, hprefP, hrem_p1,
-                                               hlmInvP, hulP, hm3⟩
-                                          · intro _ hJ3
-                                            have hot_fl : (ot >>> 1#32).toNat < fl2.length := by
-                                              simp only [BitVec.ushiftRight_eq',
-                                                BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-                                              have : (1#32 : BitVec 32).toNat = 1 := rfl
-                                              rw [this]; omega
-                                            sym =>
-                                              fsteps_nogrp
-                                              · ftactic =>
-                                                  rename_i m3 fl3 fl3_h _ hm3
-                                                  exact hJ3 (nb2, fl3) m3
-                                                    ⟨by rw [fl3_h, List.length_set]; exact hfl2,
-                                                     by simpa only [sep_assoc] using hm3⟩
-                                              · ftactic => exact hJ3 (nb2, fl2) m2 ⟨hfl2, hm2⟩
-                                        · intro _ hJ2
-                                          have hl_fl : (l >>> 1#64).toNat < fl1.length := by
-                                            simp only [BitVec.ushiftRight_eq',
-                                              BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-                                            have : (1#64 : BitVec 64).toNat = 1 := rfl
-                                            rw [this]; omega
-                                          sym =>
-                                            fsteps_nogrp
-                                            · ftactic =>
-                                                rename_i m2 fl2 fl2_h _ hm2
-                                                exact hJ2 (nb1, fl2) m2
-                                                  ⟨by rw [fl2_h, List.length_set]; exact hfl1,
-                                                   by simpa only [sep_assoc] using hm2⟩
-                                            · ftactic => exact hJ2 (nb1, fl1) m1 ⟨hfl1, hm1⟩
-                                      · intro _ hJ1
+                                      refine wp_join_state (α := BSt) (fun s => (s.1, s.2.1, ()))
+                                        (fun s mB => DedupPInv F F_cur hp h0 hL vsL R l offv
+                                          (offv + szv)
+                                          (p + 1, s.1, s.2.1, s.2.2.1, s.2.2.2.1, s.2.2.2.2.1,
+                                           s.2.2.2.2.2) mB) ?_ ?_
+                                      · rintro _ ⟨qB, ulB, nbB, wstkB, lmB, flB⟩ mB hinvB
+                                        rw [Blocks.get_here]; dsimp only; rw [wp_jump]
+                                        exact hB (qB, ulB, nbB, wstkB, lmB, flB) mB hinvB
+                                      · intro _ hB2
+                                        have hotx_lt : (ot ^^^ 1#32).toNat <
+                                            2 * h0.max_vars.toNat := by
+                                          rw [BitVec.toNat_xor]; simp
+                                          have := dedup_xor1_lt hot_lt0; omega
+                                        have hq1_n : (q + 1).toNat = q.toNat + 1 := by
+                                          rw [BitVec.toNat_add]; simp; omega
                                         sym =>
                                           fsteps_nogrp
                                           · ftactic =>
-                                              rename_i m1 hm1
-                                              have hset_nb : (hL.set_num_binary nbP).set_num_binary
-                                                  (nbP - 1#64) = hL.set_num_binary (nbP - 1#64) :=
-                                                by cases hL; rfl
-                                              have hFnb := hF hp (hL.set_num_binary nbP)
-                                                (hL.set_num_binary (nbP - 1#64))
-                                                ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-                                              refine hJ1 (nbP - 1#64, flP) m1 ⟨hflP, ?_⟩
-                                              rw [← hFnb, ← hset_nb]
-                                              simpa only [sep_assoc] using hm1
-                                          · ftactic => exact hJ1 (nbP, flP) mP ⟨hflP, hmP⟩
-                                          · ftactic => exact hJ1 (nbP, flP) mP ⟨hflP, hmP⟩
+                                              let DSt := BitVec 64 × List (BitVec 32)
+                                              let DInv : DSt → Mem 64 → Prop := fun (nbD, flD) mD =>
+                                                flD.length = h0.max_vars.toNat ∧
+                                                DedupHeap F hp h0 hL vsL R nbD wstkP lmP flD mD
+                                              refine wp_join_state0 (α := DSt) DInv ?_ ?_
+                                              · rintro _ ⟨nb0, fl0⟩ m0 ⟨hfl0, hm0⟩
+                                                rw [Blocks.get_here]; rw [wp_jump]
+                                                exact hB2 (q, ul, nb0, wstkP, lmP, fl0) m0
+                                                  ⟨hoff_q,
+                                                   by rw [hp1_n]; exact Nat.le_succ_of_le hq_p,
+                                                   by rw [hp1_n]; exact Nat.succ_le_of_lt hp_lt,
+                                                   hwsP, hlmP, hfl0, houtP, hprefP, hrem_p1,
+                                                   hlmInvP, hulP, hm0⟩
+                                              · intro _ hJ0
+                                                sym =>
+                                                  fsteps_nogrp
+                                                  · ftactic =>
+                                                      refine wp_join_state0 (α := DSt) DInv ?_ ?_
+                                                      · rintro _ ⟨nb1, fl1⟩ m1 ⟨hfl1, hm1⟩
+                                                        rw [Blocks.get_here]
+                                                        refine wp_join_state0 (α := DSt) DInv ?_ ?_
+                                                        · rintro _ ⟨nb2, fl2⟩ m2 ⟨hfl2, hm2⟩
+                                                          rw [Blocks.get_here]
+                                                          refine wp_join_state0 (α := DSt)
+                                                            DInv ?_ ?_
+                                                          · rintro _ ⟨nb3, fl3⟩ m3 ⟨hfl3, hm3⟩
+                                                            rw [Blocks.get_here]
+                                                            exact hJ0 (nb3, fl3) m3 ⟨hfl3, hm3⟩
+                                                          · intro _ hJ3
+                                                            have hot_fl : (ot >>> 1#32).toNat <
+                                                                fl2.length := by
+                                                              rw [hfl2, ← hflP]; exact hot_fl_lt2
+                                                            sym =>
+                                                              fsteps_nogrp
+                                                              · ftactic =>
+                                                                  rename_i m3 fl3 fl3_h _ hm3
+                                                                  exact hJ3 (nb2, fl3) m3
+                                                                    ⟨by rw [fl3_h, List.length_set]
+                                                                        exact hfl2,
+                                                                     by simpa only [sep_assoc]
+                                                                          using hm3⟩
+                                                              · ftactic =>
+                                                                  exact hJ3 (nb2, fl2) m2
+                                                                    ⟨hfl2, hm2⟩
+                                                        · intro _ hJ2
+                                                          have hl_fl : (l >>> 1#64).toNat <
+                                                              fl1.length :=
+                                                            dedup_shr1_lt l (by decide) (by omega)
+                                                          sym =>
+                                                            fsteps_nogrp
+                                                            · ftactic =>
+                                                                rename_i m2 fl2 fl2_h _ hm2
+                                                                exact hJ2 (nb1, fl2) m2
+                                                                  ⟨by rw [fl2_h, List.length_set]
+                                                                      exact hfl1,
+                                                                   by simpa only [sep_assoc]
+                                                                        using hm2⟩
+                                                            · ftactic =>
+                                                                exact hJ2 (nb1, fl1) m1 ⟨hfl1, hm1⟩
+                                                      · intro _ hJ1
+                                                        sym =>
+                                                          fsteps_nogrp
+                                                          · ftactic =>
+                                                              rename_i m1 hm1
+                                                              have hset_nb :
+                                                                  (hL.set_num_binary
+                                                                    nbP).set_num_binary
+                                                                    (nbP - 1#64) =
+                                                                  hL.set_num_binary
+                                                                    (nbP - 1#64) := by
+                                                                cases hL; rfl
+                                                              have hFnb := hF hp
+                                                                (hL.set_num_binary nbP)
+                                                                (hL.set_num_binary (nbP - 1#64))
+                                                                ⟨rfl, rfl, rfl, rfl, rfl, rfl,
+                                                                 rfl, rfl⟩
+                                                              refine hJ1 (nbP - 1#64, flP) m1
+                                                                ⟨hflP, ?_⟩
+                                                              rw [← hFnb, ← hset_nb]
+                                                              simpa only [sep_assoc] using hm1
+                                                          · ftactic =>
+                                                              exact hJ1 (nbP, flP) mP ⟨hflP, hmP⟩
+                                                  · ftactic => exact hJ0 (nbP, flP) mP ⟨hflP, hmP⟩
+                                          · ftactic =>
+                                              exact dedup_keep_bin_wp Γ Q X F
+                                                (F_cur := F_cur) (hp := hp) (h0 := h0) (hL := hL)
+                                                (vsL := vsL) (R := R) (l := l) (offv := offv)
+                                                (endv := offv + szv) (p := p) (q := q) (nbP := nbP)
+                                                (ul := ul) (wstkP := wstkP) (flP := flP)
+                                                (lmP := lmP) (mP := mP) (w0 := wstkP[p.toNat])
+                                                (ot := ot) _ rfl hoff_q hq_p hp_lt (by omega)
+                                                hwsP hlmP hflP houtP hprefP hrem_p1 hlmInvP hulP
+                                                hbin0 hne0 hot_lt (by omega) hotx_lt hent0 hp1_n
+                                                hq1_n hmP hB2
                                   · ftactic => exact rfl
                         · ftactic =>
                             refine dedup_clear_lm_wp Γ Q X F_cur h0.max_vars.toNat

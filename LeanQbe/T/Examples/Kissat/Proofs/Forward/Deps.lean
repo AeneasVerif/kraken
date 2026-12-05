@@ -314,7 +314,7 @@ public theorem markAddedLiteralSpecWith_emp_of_spec {Γ : Env}
       ∀ (fl' : List (BitVec 32)) (m' : Mem 64),
         fl'.length = fl.length →
         (∀ v < h.max_vars.toNat,
-          (fl'[v]?.getD 0#32 &&& ~~~0x00000400#32) = (fl[v]?.getD 0#32 &&& ~~~0x00000400#32)) →
+          (fl'[v]?.getD 0#32 &&& ~~~0x00000010#32) = (fl[v]?.getD 0#32 &&& ~~~0x00000010#32)) →
         (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
           array (t := i32) h.flags fl' ⋆ F hp h ⋆ R) m' →
         Q () m'
@@ -530,7 +530,7 @@ public theorem denseFlushUnitsSpecWithFwd_emp_of_spec {Γ : Env}
       scan_lit.toNat < 2 * h.cur_vars.toNat ∧
       (check_bins = true → scan_lit.toNat ∈ arenaClauseLits ar cref.toNat) ∧
       (∀ x < 2 * h.cur_vars.toNat,
-        lm[x]?.getD 0#8 ≠ 0#8 ↔ x ∈ arenaClauseLits ar cref.toNat) ∧
+        lm[x]?.getD 0#8 ≠ 0#8 → x ∈ arenaClauseLits ar cref.toNat) ∧
       (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i8) h.lit_mark lm ⋆
         array (t := i32) h.flags fl ⋆ array (t := i32) h.arena ar ⋆
         array (t := i32) h.watch_vec wvec ⋆ array (t := i32) h.watch_stk wstk ⋆ F hp h ⋆ R) m ∧
@@ -550,6 +550,7 @@ public theorem denseFlushUnitsSpecWithFwd_emp_of_spec {Γ : Env}
         arenaClauseLits ar' cref.toNat = arenaClauseLits ar cref.toNat →
         (r = 0xFFFFFFFF#32 ∨ r = 0xFFFFFFFE#32 ∨
           (r.toNat ∈ arenaClauseLits ar cref.toNat ∧
+            lm[r.toNat]?.getD 0#8 ≠ 0#8 ∧
             (cnfOfClauses F_cur).EntailsClause
               (cnfClause ((arenaClauseLits ar cref.toNat).filter (· != r.toNat))))) →
         (Eq (h'.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i8) h.lit_mark lm ⋆

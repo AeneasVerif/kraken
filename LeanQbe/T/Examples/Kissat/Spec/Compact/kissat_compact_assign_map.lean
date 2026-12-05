@@ -33,6 +33,10 @@ assigns a dense bijection `(map, inv)` in `work_stk1`/`work_stk2` over surviving
       ∀ (ncv : BitVec 64) (ws1' ws2' : List (BitVec 32)) (m' : Mem 64),
         ws1'.length = ws1.length → ws2'.length = ws2.length →
         CompactBijOk h.cur_vars.toNat ncv.toNat vals ws1' ws2' →
+        (∀ nv1 nv2, nv1 < ncv.toNat → nv2 < ncv.toNat → nv1 ≠ nv2 →
+          ∀ ov1 ov2 : BitVec 32, ws2'[nv1]? = some ov1 → ws2'[nv2]? = some ov2 →
+            ¬((lvl[ov1.toNat]?.getD 0#32 = 0#32 ∧ vals[2 * ov1.toNat]?.getD 0#8 ≠ 0#8) ∧
+              (lvl[ov2.toNat]?.getD 0#32 = 0#32 ∧ vals[2 * ov2.toNat]?.getD 0#8 ≠ 0#8))) →
         (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆ array (t := i32) h.flags fl ⋆
           array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk1 ws1' ⋆
           array (t := i32) h.work_stk2 ws2' ⋆ R) m' →

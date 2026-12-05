@@ -34,17 +34,21 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec.Compact
 open LeanQbe.T.Examples.Kissat.Src.Compact
 
-private def cntFix (vals : List (BitVec 8)) (hi : Nat) : Nat :=
-  (List.range hi).countP (fun u => decide (vals[2 * u]?.getD 0#8 ≠ 0#8))
+private def cntFix (vals : List (BitVec 8)) (lvl : List (BitVec 32)) (hi : Nat) : Nat :=
+  (List.range hi).countP (fun u =>
+    decide (lvl[u]?.getD 0#32 = 0#32 ∧ vals[2 * u]?.getD 0#8 ≠ 0#8))
 
-private theorem cntFix_step (vals : List (BitVec 8)) (u : Nat) :
-    cntFix vals (u + 1) = cntFix vals u + (if vals[2 * u]?.getD 0#8 ≠ 0#8 then 1 else 0) := by
+private theorem cntFix_step (vals : List (BitVec 8)) (lvl : List (BitVec 32)) (u : Nat) :
+    cntFix vals lvl (u + 1) =
+      cntFix vals lvl u +
+        (if lvl[u]?.getD 0#32 = 0#32 ∧ vals[2 * u]?.getD 0#8 ≠ 0#8 then 1 else 0) := by
   dsimp only [cntFix]
   rw [List.range_succ, List.countP_append, List.countP_singleton]
-  by_cases hne : vals[2 * u]?.getD 0#8 ≠ 0#8 <;> simp [hne]
+  by_cases hne : lvl[u]?.getD 0#32 = 0#32 ∧ vals[2 * u]?.getD 0#8 ≠ 0#8 <;> simp [hne]
 
-private theorem cntFix_mono (vals : List (BitVec 8)) {a b : Nat} (hab : a ≤ b) :
-    cntFix vals a ≤ cntFix vals b := by
+private theorem cntFix_mono (vals : List (BitVec 8)) (lvl : List (BitVec 32))
+    {a b : Nat} (hab : a ≤ b) :
+    cntFix vals lvl a ≤ cntFix vals lvl b := by
   obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le hab
   induction d with
   | zero => simp
@@ -52,20 +56,21 @@ private theorem cntFix_mono (vals : List (BitVec 8)) {a b : Nat} (hab : a ≤ b)
     rw [← Nat.add_assoc, cntFix_step]
     exact Nat.le_trans (ih (Nat.le_add_right _ _)) (Nat.le_add_right _ _)
 
-private structure ExtLoop1St (old_cv : BitVec 64) (vals : List (BitVec 8)) where
+private structure ExtLoop1St (old_cv : BitVec 64) (vals : List (BitVec 8))
+    (lvl : List (BitVec 32)) where
   nfix : BitVec 64
   v : BitVec 64
   hv : v.toNat ≤ old_cv.toNat
   hnf : nfix.toNat ≤ v.toNat
-  hcnt : nfix.toNat = cntFix vals v.toNat
+  hcnt : nfix.toNat = cntFix vals lvl v.toNat
 
 private structure ExtLoop2St (h : FullHdr) (old_cv : BitVec 64) (vals : List (BitVec 8))
-    (ext0 : List (BitVec 32)) where
+    (lvl ext0 : List (BitVec 32)) where
   v2 : BitVec 64
   p : BitVec 64
   ext2 : List (BitVec 32)
   hv2 : v2.toNat ≤ old_cv.toNat
-  hp : p.toNat = h.extend_len.toNat + cntFix vals v2.toNat
+  hp : p.toNat = h.extend_len.toNat + cntFix vals lvl v2.toNat
   hext : ext2.length = ext0.length
 
 private structure ExtLoop3St (ncv p0 : BitVec 64) (ext0 : List (BitVec 32)) where
@@ -81,13 +86,15 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
     ∀ a m Q X, compactRecordExtSpec a m Q X →
       Func.wp Γ kissat_compact_record_extend_body a m Q X := by
   rintro ⟨hp, old_cv, ncv, ⟨⟩⟩ m Q X hs
-  obtain ⟨h, vals, ws2, ext0, R, hok, hm, hQ⟩ := hs
+  obtain ⟨h, vals, lvl, ws2, ext0, R, hok, hm, hQ⟩ := hs
   have hold_lt := hok.old_cv_lt
   have hec_lt := hok.extend_cap_lt
   have hncv_le := hok.ncv_le
   have hel_le := hok.extend_len_le
   have hv_len := hok.vals_len
   have hv_lt := hok.vals_lt
+  have hlvl_len := hok.lvl_len
+  have hlvl_lt := hok.lvl_lt
   have hws2_len := hok.ws2_len
   have hws2_lt := hok.ws2_lt
   have hext_len := hok.extStk_len
@@ -102,7 +109,7 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
             (by rw [hset_self]; exact hm)
     · ftactic =>
         refine wp_while_state
-          (fun st1 : ExtLoop1St old_cv vals => (st1.nfix, st1.v, ()))
+          (fun st1 : ExtLoop1St old_cv vals lvl => (st1.nfix, st1.v, ()))
           (fun st1 => old_cv.toNat - st1.v.toNat)
           (fun _ m1 => m1 = m)
           ?_ ?_
@@ -119,6 +126,8 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
                 have hv_lt1 : st1.v.toNat < old_cv.toNat := hc
                 have hnf_le1 : st1.nfix.toNat ≤ st1.v.toNat := st1.hnf
                 have hv1_eq : (st1.v + 1#64).toNat = st1.v.toNat + 1 := bv64_add1_toNat (by omega)
+                have hv_lvl : st1.v.toNat < lvl.length := by omega
+                have hv4_div : st1.v.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = st1.v.toNat := by omega
                 have h2v_eq : (st1.v <<< (1 : BitVec 64)).toNat = 2 * st1.v.toNat :=
                   bv64_shl1_toNat (by omega)
                 have h2v_lt : (st1.v <<< (1 : BitVec 64)).toNat < vals.length := by
@@ -128,9 +137,16 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
                 sym =>
                   fsteps
                   · ftactic =>
+                      have hl0 : lvl[st1.v.toNat]?.getD 0#32 = 0#32 := by
+                        rw [List.getElem?_eq_getElem hv_lvl, Option.getD_some]
+                        simpa [hv4_div] using
+                          (by assumption :
+                            lvl[st1.v.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by omega) = 0#32)
                       have hsext : (vals[(st1.v <<< (1 : BitVec 64)).toNat]'h2v_lt).signExtend 32 ≠
                           0#32 := by simpa using hc
-                      have hnz : vals[2 * st1.v.toNat]?.getD 0#8 ≠ 0#8 := by
+                      have hnz : lvl[st1.v.toNat]?.getD 0#32 = 0#32 ∧
+                          vals[2 * st1.v.toNat]?.getD 0#8 ≠ 0#8 := by
+                        refine ⟨hl0, ?_⟩
                         rw [List.getElem?_eq_getElem
                           (by omega : 2 * st1.v.toNat < vals.length), Option.getD_some]
                         intro hz
@@ -145,12 +161,24 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
                   · ftactic =>
                       have hsext : (vals[(st1.v <<< (1 : BitVec 64)).toNat]'h2v_lt).signExtend 32 =
                           0#32 := by simpa using hc
-                      have hze : ¬ vals[2 * st1.v.toNat]?.getD 0#8 ≠ 0#8 := by
+                      have hze : ¬ (lvl[st1.v.toNat]?.getD 0#32 = 0#32 ∧
+                          vals[2 * st1.v.toNat]?.getD 0#8 ≠ 0#8) := by
+                        intro ⟨_, hne⟩
                         rw [List.getElem?_eq_getElem
-                          (by omega : 2 * st1.v.toNat < vals.length), Option.getD_some]
-                        intro hne
+                          (by omega : 2 * st1.v.toNat < vals.length), Option.getD_some] at hne
                         exact hne (bv8_sext32_eq0 (by
                           simpa only [h2v_eq] using hsext))
+                      have := st1.hnf
+                      exact hstep1 ⟨st1.nfix, st1.v + 1#64, by rw [hv1_eq]; omega,
+                        by rw [hv1_eq]; omega,
+                        by rw [hv1_eq, cntFix_step, ite_eq_right hze, st1.hcnt]; omega⟩
+                        m1 (by rw [hv1_eq]; omega) rfl
+                  · ftactic =>
+                      have hlne : lvl[st1.v.toNat]?.getD 0#32 ≠ 0#32 := by
+                        rw [List.getElem?_eq_getElem hv_lvl, Option.getD_some]
+                        simpa [hv4_div] using hc
+                      have hze : ¬ (lvl[st1.v.toNat]?.getD 0#32 = 0#32 ∧
+                          vals[2 * st1.v.toNat]?.getD 0#8 ≠ 0#8) := fun ⟨hl0, _⟩ => hlne hl0
                       have := st1.hnf
                       exact hstep1 ⟨st1.nfix, st1.v + 1#64, by rw [hv1_eq]; omega,
                         by rw [hv1_eq]; omega,
@@ -159,7 +187,8 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
             · ftactic =>
                 have hv1_eq : st1.v.toNat = old_cv.toNat := by have := st1.hv; omega
                 have hnf_le_cv : st1.nfix.toNat ≤ old_cv.toNat := hv1_eq ▸ st1.hnf
-                have hnf_tot : st1.nfix.toNat = cntFix vals old_cv.toNat := hv1_eq ▸ st1.hcnt
+                have hnf_tot : st1.nfix.toNat = cntFix vals lvl old_cv.toNat :=
+                  hv1_eq ▸ st1.hcnt
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
@@ -174,10 +203,10 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
                           c0_bound
                         grind (instances := 0)
                       refine wp_while_state
-                        (fun st2 : ExtLoop2St h old_cv vals ext0 => (st2.v2, st2.p, ()))
+                        (fun st2 : ExtLoop2St h old_cv vals lvl ext0 => (st2.v2, st2.p, ()))
                         (fun st2 => old_cv.toNat - st2.v2.toNat)
                         (fun st2 => Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆
-                          array (t := i32) h.work_stk2 ws2 ⋆
+                          array (t := i32) h.level lvl ⋆ array (t := i32) h.work_stk2 ws2 ⋆
                           array (t := i32) h.extend_stk st2.ext2 ⋆ R)
                         ?_ ?_
                       · intro J2 hJ2
@@ -193,10 +222,13 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
                               have hv2_lt : st2.v2.toNat < old_cv.toNat := hc
                               clear hc
                               have hp2_eq : st2.p.toNat =
-                                  h.extend_len.toNat + cntFix vals st2.v2.toNat := st2.hp
+                                  h.extend_len.toNat + cntFix vals lvl st2.v2.toNat := st2.hp
                               have hext2_eq : st2.ext2.length = ext0.length := st2.hext
                               have hv2_1_eq : (st2.v2 + 1#64).toNat = st2.v2.toNat + 1 :=
                                 bv64_add1_toNat (by omega)
+                              have hv2_lvl : st2.v2.toNat < lvl.length := by omega
+                              have hv2_4_div : st2.v2.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
+                                  st2.v2.toNat := by omega
                               have h2v2_eq :
                                   (st2.v2 <<< (1 : BitVec 64)).toNat = 2 * st2.v2.toNat :=
                                 bv64_shl1_toNat (by omega)
@@ -208,9 +240,10 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
                                   refine wp_join_group (ts := [i64])
                                     (fun (p', ()) mJ =>
                                       p'.toNat =
-                                        h.extend_len.toNat + cntFix vals (st2.v2.toNat + 1) ∧
+                                        h.extend_len.toNat + cntFix vals lvl (st2.v2.toNat + 1) ∧
                                       ∃ extJ : List (BitVec 32), extJ.length = ext0.length ∧
                                         (Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆
+                                          array (t := i32) h.level lvl ⋆
                                           array (t := i32) h.work_stk2 ws2 ⋆
                                           array (t := i32) h.extend_stk extJ ⋆ R) mJ)
                                     ?_ ?_
@@ -224,10 +257,18 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
                                     sym =>
                                       fsteps_nogrp
                                       · ftactic =>
+                                          have hl0 : lvl[st2.v2.toNat]?.getD 0#32 = 0#32 := by
+                                            rw [List.getElem?_eq_getElem hv2_lvl, Option.getD_some]
+                                            simpa [hv2_4_div] using
+                                              (by assumption :
+                                                lvl[st2.v2.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
+                                                  omega) = 0#32)
                                           have hsext : BitVec.signExtend 32
                                               (vals[(st2.v2 <<< (1 : BitVec 64)).toNat]'h2v2_lt) ≠
                                                 0#32 := by simpa using hc
-                                          have hnz2 : vals[2 * st2.v2.toNat]?.getD 0#8 ≠ 0#8 := by
+                                          have hnz2 : lvl[st2.v2.toNat]?.getD 0#32 = 0#32 ∧
+                                              vals[2 * st2.v2.toNat]?.getD 0#8 ≠ 0#8 := by
+                                            refine ⟨hl0, ?_⟩
                                             rw [List.getElem?_eq_getElem
                                               (by omega : 2 * st2.v2.toNat < vals.length),
                                               Option.getD_some]
@@ -238,10 +279,11 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
                                                 0#8 by simpa only [h2v2_eq] using hz]
                                             rfl
                                           have hcf_lt :
-                                              cntFix vals st2.v2.toNat + 1 ≤ st1.nfix.toNat := by
-                                            have h1 := cntFix_step vals st2.v2.toNat
+                                              cntFix vals lvl st2.v2.toNat + 1 ≤
+                                                st1.nfix.toNat := by
+                                            have h1 := cntFix_step vals lvl st2.v2.toNat
                                             rw [ite_eq_left hnz2] at h1
-                                            have h2 := cntFix_mono vals
+                                            have h2 := cntFix_mono vals lvl
                                               (show st2.v2.toNat + 1 ≤ old_cv.toNat by omega)
                                             omega
                                           have hp_lt : st2.p.toNat < st2.ext2.length := by omega
@@ -265,13 +307,23 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
                                           have hsext : BitVec.signExtend 32
                                               (vals[(st2.v2 <<< (1 : BitVec 64)).toNat]'h2v2_lt) =
                                                 0#32 := by simpa using hc
-                                          have hze2 : ¬ vals[2 * st2.v2.toNat]?.getD 0#8 ≠ 0#8 := by
+                                          have hze2 : ¬ (lvl[st2.v2.toNat]?.getD 0#32 = 0#32 ∧
+                                              vals[2 * st2.v2.toNat]?.getD 0#8 ≠ 0#8) := by
+                                            intro ⟨_, hne⟩
                                             rw [List.getElem?_eq_getElem
                                               (by omega : 2 * st2.v2.toNat < vals.length),
-                                              Option.getD_some]
-                                            intro hne
+                                              Option.getD_some] at hne
                                             exact hne (bv8_sext32_eq0 (by
                                               simpa only [h2v2_eq] using hsext))
+                                          refine ⟨by rw [cntFix_step, ite_eq_right hze2]; omega,
+                                            st2.ext2, st2.hext, hm2⟩
+                                      · ftactic =>
+                                          have hlne : lvl[st2.v2.toNat]?.getD 0#32 ≠ 0#32 := by
+                                            rw [List.getElem?_eq_getElem hv2_lvl, Option.getD_some]
+                                            simpa [hv2_4_div] using hc
+                                          have hze2 : ¬ (lvl[st2.v2.toNat]?.getD 0#32 = 0#32 ∧
+                                              vals[2 * st2.v2.toNat]?.getD 0#8 ≠ 0#8) :=
+                                            fun ⟨hl0, _⟩ => hlne hl0
                                           refine ⟨by rw [cntFix_step, ite_eq_right hze2]; omega,
                                             st2.ext2, st2.hext, hm2⟩
                           · ftactic =>
@@ -291,6 +343,7 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
                                     (fun st3 : ExtLoop3St ncv st2.p ext0 => (st3.p3, st3.nv, ()))
                                     (fun st3 => ncv.toNat - st3.nv.toNat)
                                     (fun st3 => Eq (h.At hp) ⋆ array (t := i8) h.values vals ⋆
+                                      array (t := i32) h.level lvl ⋆
                                       array (t := i32) h.work_stk2 ws2 ⋆
                                       array (t := i32) h.extend_stk st3.ext3 ⋆ R)
                                     ?_ ?_

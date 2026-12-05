@@ -122,7 +122,11 @@ public abbrev trLitPostExpr (V : Ty → Type) (L : List Ty → Type)
     (p_37 : Tup V [i64]) => Expr.jump Js.fst (Arg.var p_37.fst, Arg.var p.fst, ())))) (Expr.let_
     { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p_32.fst, Arg.imm 1, ()) } fun
     (p : Tup V [i64]) => Expr.jump Js.fst (Arg.var p.fst, Arg.var p_32.snd.fst, ())))))
-    (Expr.group (fun (Js_2 : Tup L [[i64]]) => Blocks.cons (fun (p_34 : Tup V [i64]) =>
+    (Expr.let_
+      { sig := [i64, i64], code := OpCode.sub i64,
+        args := (Arg.var p_32.snd.fst, Arg.var p_19.fst, ()) }
+      fun (p_ns : Tup V [i64]) =>
+    Expr.group (fun (Js_2 : Tup L [[i64]]) => Blocks.cons (fun (p_34 : Tup V [i64]) =>
     Expr.let_
     { sig := [i64, i64],
       code := OpCode.cmp CmpOp.ult i64 .bool rfl,
@@ -147,15 +151,7 @@ public abbrev trLitPostExpr (V : Ty → Type) (L : List Ty → Type)
     (p_40 : Tup V [i64]) => Expr.let_
     { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var ld_2, Arg.var p_40.fst, ()) }
     fun (p_41 : Tup V [i64]) => Expr.let_
-    { sig := [i64, i64],
-      code := OpCode.sub i64,
-      args := (Arg.var p_29.fst, Arg.var p_19.fst, ()) }
-    fun (p_42 : Tup V [i64]) => Expr.let_
-    { sig := [i64, i64],
-      code := OpCode.sub i64,
-      args := (Arg.var p_42.fst, Arg.var p_30.snd.fst, ()) }
-    fun (p_43 : Tup V [i64]) => Expr.let_
-    { sig := [i64], code := OpCode.trunc 64 32, args := (Arg.var p_43.fst, ()) } fun (p_44 : Tup
+    { sig := [i64], code := OpCode.trunc 64 32, args := (Arg.var p_ns.fst, ()) } fun (p_44 : Tup
     V [i32]) => Expr.store (Arg.var p_44.fst) (Arg.var p_41.fst) (Expr.let_
     { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var p.fst, Arg.imm 464, ()) } fun
     (p_45 : Tup V [i64]) => Expr.load i64 (Arg.var p_45.fst) fun (ld : V i64) => Expr.let_
@@ -547,6 +543,9 @@ public theorem tr_lit_post_wp {Γ : Env}
                     subst p_c
                     obtain ⟨hq_eq, hq_ge, hq_le, hsl_c, hpeq_c⟩ := hci.at_end
                     subst hq_eq
+                    sym =>
+                    fsteps_nogrp
+                    ftactic =>
                     refine wp_while_state1 (t := i64)
                       (α := Nat × FullHdr × ArrVals)
                       (fun st => BitVec.ofNat 64 st.1)
@@ -638,7 +637,7 @@ public theorem tr_lit_post_wp {Γ : Env}
                               have hcv_le_s := hb_s.bounds.cur_vars_le
                               rw [hb_s.cur_vars_eq] at hcv_le_s; omega
                             have hsz_fin :
-                                BitVec.setWidth 32 (wend_64 - w0_64 - BitVec.ofNat 64 red) =
+                                BitVec.setWidth 32 (BitVec.ofNat 64 (end_v - red) - w0_64) =
                                   BitVec.ofNat 32 (end_v - off - red) := by
                               have := hb_s.off_le_end
                               apply BitVec.eq_of_toNat_eq; grind (instances := 0)

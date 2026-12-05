@@ -5,9 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
+public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_mark_reason_clauses_impl
+public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_rewatch_arena
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact_flush_trail
-public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact_mark_live
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact_assign_map
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact_record_extend
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact_binaries
@@ -26,7 +27,8 @@ import LeanQbe.T.Logic.FrameCalc
 Defines the frame-parameterized (`F : BitVec 64 → FullHdr → Mem 64 → Prop`) call contracts used by
 `kissat_compact_flush_trail`, `kissat_compact_arena`, and top-level `kissat_compact` (`Compact-B`),
 along with empty-frame specializations from canonical `Spec.Compact.*`, `Spec.Arena.arenaNextSpec`,
-`Proofs.Dense.pushWatchSpec`, and `Proofs.Learn.defragVectorsSpec` (`0` `FullMem`, `0` `Proof.*`).
+`Spec.Collect.{markReasonsSpec,rewatchArenaSpec}`, `Proofs.Dense.pushWatchSpec`, and
+`Proofs.Learn.defragVectorsSpec` (`0` `FullMem`, `0` `Proof.*`).
 -/
 
 set_option autoImplicit false
@@ -39,6 +41,7 @@ open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
+open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Compact
 
@@ -79,9 +82,9 @@ public theorem CompactFrameRel.of_compactArenaUpdHdr (h : FullHdr)
 public theorem compactFrameOk_emp : CompactFrameOk compactEmpFrame :=
   fun _ _ _ _ _ hm => hm
 
-/-- `7`-array footprint of `kissat_compact_arena`. -/
+/-- `9`-array footprint of `kissat_compact_arena`. -/
 @[expose] public def compactArenaArrs : List ArrayFieldTag :=
-  [.arena, .values, .work_stk1, .watch_vec, .watch_stk, .last_learned, .wsort]
+  [.arena, .values, .level, .reason, .work_stk1, .watch_vec, .watch_stk, .last_learned, .wsort]
 
 public theorem compactArenaArrs_nodup : compactArenaArrs.Nodup := by decide
 public theorem compactArenaArrs_min_stk : .min_stk ∉ compactArenaArrs := by decide
@@ -89,47 +92,32 @@ public theorem compactArenaArrs_subset_compactArrs : compactArenaArrs ⊆ compac
 public theorem compactArenaArrs_push_sub : [.watch_vec, .watch_stk, .wsort] ⊆ compactArenaArrs := by
   decide
 
-private theorem compactMarkLiveArrs_sub :
-    [.values, .flags, .watch_vec, .watch_stk, .arena, .work_stk1] ⊆ compactArrs := by decide
 private theorem compactAssignMapArrs_sub :
-    [.values, .work_stk1, .work_stk2] ⊆ compactArrs := by decide
+    [.values, .flags, .level, .work_stk1, .work_stk2] ⊆ compactArrs := by decide
 private theorem compactRecordExtArrs_sub :
-    [.values, .work_stk2, .extend_stk] ⊆ compactArrs := by decide
+    [.values, .level, .work_stk2, .extend_stk] ⊆ compactArrs := by decide
+private theorem compactMarkReasonsArrs_sub :
+    [.trail, .level, .reason, .frame_trail, .arena] ⊆ compactArrs := by decide
 private theorem compactBinsArrs_sub :
-    [.values, .work_stk1, .watch_vec, .watch_stk] ⊆ compactArrs := by decide
+    [.values, .level, .work_stk1, .watch_vec, .watch_stk] ⊆ compactArrs := by decide
 private theorem compactQueueArrs_sub :
-    [.q_stamp, .q_prev, .q_next, .wsort] ⊆ compactArrs := by decide
+    [.q_stamp, .q_prev, .q_next, .wsort, .flags] ⊆ compactArrs := by decide
 private theorem compactHeapArrs_sub :
-    [.score, .heap, .pos] ⊆ compactArrs := by decide
+    [.score, .heap, .pos, .flags, .work_stk1] ⊆ compactArrs := by decide
+private theorem compactRewatchArrs_sub :
+    collectRewatchArrs ⊆ compactArrs := by decide
 private theorem watchSortArrs_sub :
     Learn.watchSortArrays ⊆ compactArrs := by decide
 
-/-- Witness + cursor predicate carried when bridging `Proofs.Compact` to legacy `FullWitnessInv`
-contracts (`needWit = true`). -/
-@[expose] public def CompactBridgeInv (h : FullHdr) (vs : ArrVals) : Prop :=
-  (∃ F0 F_cur, CoreWitnessInv F0 F_cur h vs) ∧
-  DenseWatchLargeOk h vs ∧
-  (∀ L, 1 ≤ L → L ≤ h.cur_level.toNat →
-    (vs.frame_dec[L]?.getD 0#32).toNat < 2 * h.cur_vars.toNat) ∧
-  ArenaVarsNodup h.arena_len.toNat vs.arena ∧
-  LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
-  h.dense_mode = 0#64 ∧ h.extend_len.toNat ≤ h.extend_cap.toNat
-
-/-- Optional legacy-witness gate controlled by `needWit`. -/
-@[expose] public def compactBridgeReq (needWit : Bool) (h : FullHdr) (vs : ArrVals) : Prop :=
-  if needWit then CompactBridgeInv h vs else True
-
 /-! ## 2. Standalone Framed Contracts (`flush_trail`, `arena`, `rewatch_arena`) -/
 
-/-- Framed M6 contract for `kissat_flush_trail` / `kissat_compact_flush_trail`,
-parameterized over array footprint `as` and legacy witness flag `needWit`. -/
+/-- Framed M6 contract for `kissat_flush_trail` / `kissat_compact_flush_trail`. -/
 @[expose] public def compactFlushSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop)
-    (as : List ArrayFieldTag := compactFlushArrs) (needWit : Bool := false)
+    (as : List ArrayFieldTag := compactFlushArrs)
     (ExtRel : List (BitVec 64) → List (BitVec 64) → Prop := M6ExtW2aRel) :
     Spec [i64] [i64] :=
   fun (hp, ()) m Q _ =>
     ∃ (h : FullHdr) (F0 : CNF Nat) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
-      compactBridgeReq needWit h vs ∧
       M6Geom hp ext ∧ DenseHdrBounds h ∧ h.delayed_cap.toNat < dimacsBound ∧
       ArrLensOk h as vs ∧
       (∃ F_cur, CoreWitnessInv F0 F_cur h vs) ∧
@@ -140,9 +128,7 @@ parameterized over array footprint `as` and legacy witness flag `needWit`. -/
         ArrSet h as vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → ExtRel ext ext' →
-        (if needWit then h.CfgEq h' ∧ h'.cur_vars = h.cur_vars ∧
-          h'.extend_len.toNat ≤ h'.extend_cap.toNat else DenseHdrFrame h h') →
-        DenseHdrBounds h' →
+        DenseHdrFrame h h' → DenseHdrBounds h' →
         ArrLensOk h' as vs' →
         (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
         DenseWatchLargeOk h' vs' →
@@ -150,70 +136,77 @@ parameterized over array footprint `as` and legacy witness flag `needWit`. -/
         h'.dense_mode = 0#64 →
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
-        (if needWit then True else h'.cur_level.toNat ≤ h.cur_level.toNat) →
+        h'.cur_level.toNat ≤ h.cur_level.toNat →
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
         h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 20#64 → F0.Unsat) →
-        (r = 1#64 → h'.cur_level = 0#64 ∧ h'.inconsistent = 0#64) →
-        (needWit = true →
-          LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned ∧
-          (∀ L, 1 ≤ L → L ≤ h'.cur_level.toNat →
-            (vs'.frame_dec[L]?.getD 0#32).toNat < 2 * h'.cur_vars.toNat)) →
+        (r = 1#64 → h'.cur_level = 0#64 ∧ h'.trail_end = 0#64 ∧ h'.unflushed = 0#64 ∧
+          h'.inconsistent = 0#64) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
           ArrSet h' as vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
 
-/-- Framed `7`-array contract for `kissat_compact_arena(h, old_cv)`. -/
+/-- Framed `9`-array contract for `kissat_compact_arena(h, old_cv)`. -/
 @[expose] public def compactArenaSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop) :
     Spec [i64, i64] [i64] :=
   fun (hp, old_cv, ()) m Q _ =>
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (ncv : Nat)
       (inv : List (BitVec 32)) (ar : List (BitVec 32)) (vals : List (BitVec 8))
-      (ws1 wvec wstk ll ws : List (BitVec 32)) (R : Mem 64 → Prop),
-      CompactArenaPre F0 F_cur ncv inv h old_cv ar vals ws1 wvec wstk ll ws ∧
+      (lvl rsns ws1 wvec wstk ll ws : List (BitVec 32)) (R : Mem 64 → Prop),
+      CompactArenaPre F0 F_cur ncv inv h old_cv ar vals lvl rsns ws1 wvec wstk ll ws ∧
       (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
+        array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns ⋆
         array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvec ⋆
         array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.last_learned ll ⋆
         array (t := i32) h.wsort ws ⋆ F hp h ⋆ R) m ∧
       ∀ (ast al' fred' ni' nr' wl' wu' nb' oom' : BitVec 64)
-        (ar' wvec' wstk' ll' ws' : List (BitVec 32)) (m' : Mem 64),
+        (ar' rsns' wvec' wstk' ll' ws' : List (BitVec 32)) (m' : Mem 64),
         let h' := compactArenaUpdHdr h al' fred' ni' nr' wl' wu' nb' oom'
         CompactArenaPost F0 F_cur ncv inv h old_cv ast al' wl' oom'
-          ar ar' wvec wvec' wstk wstk' ll' ws ws' →
+          ar ar' vals lvl rsns rsns' ws1 wvec wvec' wstk wstk' ll' ws ws' →
         (Eq (h'.At hp) ⋆ array (t := i32) h.arena ar' ⋆ array (t := i8) h.values vals ⋆
+          array (t := i32) h.level lvl ⋆ array (t := i32) h.reason rsns' ⋆
           array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.watch_vec wvec' ⋆
           array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.last_learned ll' ⋆
           array (t := i32) h.wsort ws' ⋆ F hp h' ⋆ R) m' →
         Q (ast, ()) m'
 
-/-- Framed `compactArrs` contract for `kissat_rewatch_arena(h, dst)`. -/
+/-- Framed `compactArrs` contract for `kissat_rewatch_arena(h, dst)` (arbitrary `cur_level`). -/
 @[expose] public def compactRewatchSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop) :
     Spec [i64, i64] [.bool] :=
   fun (hp, dst, ()) m Q _ =>
-    ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
-      CompactHdrBounds h ∧ ArrLensOk h compactArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ ArenaVarsNodup h.arena_len.toNat vs.arena ∧
-      h.dense_mode = 0#64 ∧ h.cur_level = 0#64 ∧
-      dst.toNat = h.arena_len.toNat ∧
+    ∃ (h : FullHdr) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
+      Watch.WatchArenaBounds h ∧ ArrLensOk h compactArrs vs ∧
+      dst.toNat = h.arena_len.toNat ∧ h.dense_mode = 0#64 ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      Arena.arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena ∧
+      DenseWatchLargeOk h vs ∧
       (∀ l < 2 * h.cur_vars.toNat,
-        Spec.Arena.arenaWatchLargePairs vs.watch_stk
+        Arena.arenaWatchLargePairs vs.watch_stk
           (watchOff vs.watch_vec l) (watchSize vs.watch_vec l) = []) ∧
+      ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena ∧
+      WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
+        vs.arena vs.watch_vec vs.watch_stk ∧
       (∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
-        (arenaHdr vs.arena r &&& 0x00080000#32) = 0#32 ∧
+        arenaClauseGarb vs.arena r = false ∧
         (arenaHdr vs.arena r &&& 0x00800000#32) = 0#32) ∧
       (Eq (h.At hp) ⋆ ArrSet h compactArrs vs ⋆ F hp h ⋆ R) m ∧
-      ∀ (ok : Bool) (wlen' wu' oom' : BitVec 64)
-        (arena' wvec' wstk' ws' : List (BitVec 32)) (m' : Mem 64),
-        let h' := ((h.set_wlen wlen').set_wusable wu').set_oom oom'
+      ∀ (ok : Bool) (arena' wvec' wstk' wsort' : List (BitVec 32))
+        (wlen' wu' oom' : BitVec 64) (m' : Mem 64),
+        let h' := collectRewatchHdr h wlen' wu' oom'
         let vs' :=
-          { vs with arena := arena', watch_vec := wvec', watch_stk := wstk', wsort := ws' }
-        CompactHdrBounds h' → ArrLensOk h' compactArrs vs' →
-        CoreWitnessInv F0 F_cur h' vs' →
+          { vs with arena := arena', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
+        Watch.WatchArenaBounds h' → ArrLensOk h' compactArrs vs' →
+        ArenaClausesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat arena' →
+        WatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
+          arena' wvec' wstk' →
+        ArenaPermEq h.arena_len.toNat vs.arena arena' →
+        (∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
+          arenaHdr arena' r = arenaHdr vs.arena r ∧
+          arenaClauseSize arena' r = arenaClauseSize vs.arena r) →
+        Arena.arenaLargeSrchOk (arenaClauseRefs arena' h'.arena_len.toNat) arena' →
         DenseWatchLargeOk h' vs' →
-        (ArenaVarsNodup h.arena_len.toNat vs.arena →
-          ArenaVarsNodup h'.arena_len.toNat vs'.arena) →
-        arenaClauseRefs vs'.arena h'.arena_len.toNat =
-          arenaClauseRefs vs.arena h.arena_len.toNat →
         (ok = false → oom' = 1#64) → (ok = true → oom' = h.oom) →
         (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (ok, ()) m'
@@ -227,13 +220,10 @@ public theorem compactRewatchSpec_xfree : Spec.XFree compactRewatchSpec := by xf
 /-! ## 3. Uniform `compactArrs` Framed Call Specs for `kissat_compact` -/
 
 /-- Framed `compactArrs` call spec for `kissat_compact_flush_trail`. -/
-@[expose] public def compactFlushCallSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop)
-    (needWit : Bool := false)
-    (ExtRel : List (BitVec 64) → List (BitVec 64) → Prop := M6ExtW2aRel) :
+@[expose] public def compactFlushCallSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop) :
     Spec [i64] [i64] :=
   fun (hp, ()) m Q _ =>
     ∃ (h : FullHdr) (F0 : CNF Nat) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
-      compactBridgeReq needWit h vs ∧
       M6Geom hp ext ∧ DenseHdrBounds h ∧ h.delayed_cap.toNat < dimacsBound ∧
       ArrLensOk h compactArrs vs ∧
       (∃ F_cur, CoreWitnessInv F0 F_cur h vs) ∧
@@ -244,67 +234,53 @@ public theorem compactRewatchSpec_xfree : Spec.XFree compactRewatchSpec := by xf
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
         ArrSet h compactArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
-        M6Geom hp ext' → ExtRel ext ext' →
-        (if needWit then h.CfgEq h' ∧ h'.cur_vars = h.cur_vars ∧
-          h'.extend_len.toNat ≤ h'.extend_cap.toNat else DenseHdrFrame h h') →
-        DenseHdrBounds h' →
+        M6Geom hp ext' → M6ExtW2aRel ext ext' →
+        DenseHdrFrame h h' → DenseHdrBounds h' →
         ArrLensOk h' compactArrs vs' →
-        (if needWit then
-          ∀ L, 1 ≤ L → L ≤ h'.cur_level.toNat →
-            (vs'.frame_dec[L]?.getD 0#32).toNat < 2 * h'.cur_vars.toNat
-         else ∀ a ∈ compactArrs, a ∉ compactFlushArrs → vs' a = vs a) →
+        (∀ a ∈ compactArrs, a ∉ compactFlushArrs → vs' a = vs a) →
         (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
         DenseWatchLargeOk h' vs' →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
         h'.dense_mode = 0#64 →
-        (if needWit then True else h'.cur_level.toNat ≤ h.cur_level.toNat) →
+        h'.cur_level.toNat ≤ h.cur_level.toNat →
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →
         h'.fuel.toNat ≤ h.fuel.toNat →
         (r = 20#64 → F0.Unsat) →
-        (r = 1#64 → h'.cur_level = 0#64 ∧ h'.inconsistent = 0#64) →
+        (r = 1#64 → h'.cur_level = 0#64 ∧ h'.trail_end = 0#64 ∧ h'.unflushed = 0#64 ∧
+          h'.inconsistent = 0#64) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
           ArrSet h' compactArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
 
-/-- Framed `compactArrs` call spec for `kissat_compact_mark_live`. -/
-@[expose] public def compactMarkLiveCallSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop)
-    (needWit : Bool := false) : Spec [i64] [] :=
-  fun (hp, ()) m Q _ =>
-    ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
-      compactBridgeReq needWit h vs ∧
-      CompactMarkLiveOk h vs.values vs.flags vs.watch_vec vs.watch_stk vs.arena vs.work_stk1 ∧
-      ArrLensOk h compactArrs vs ∧
-      (Eq (h.At hp) ⋆ ArrSet h compactArrs vs ⋆ F hp h ⋆ R) m ∧
-      ∀ (ws1' : List (BitVec 32)) (m' : Mem 64),
-        let vs' := { vs with work_stk1 := ws1' }
-        ws1'.length = vs.work_stk1.length →
-        (Eq (h.At hp) ⋆ ArrSet h compactArrs vs' ⋆ F hp h ⋆ R) m' →
-        Q () m'
-
 /-- Framed `compactArrs` call spec for `kissat_compact_assign_map`. -/
-@[expose] public def compactAssignMapCallSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop)
-    (needWit : Bool := false) : Spec [i64] [i64] :=
+@[expose] public def compactAssignMapCallSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop) :
+    Spec [i64] [i64] :=
   fun (hp, ()) m Q _ =>
     ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
-      (if needWit then DenseHdrBounds h else True) ∧
-      CompactAssignMapOk h vs.values vs.work_stk1 vs.work_stk2 ∧
+      CompactAssignMapOk h vs.values vs.flags vs.level vs.work_stk1 vs.work_stk2 ∧
       ArrLensOk h compactArrs vs ∧
       (Eq (h.At hp) ⋆ ArrSet h compactArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (ncv : BitVec 64) (ws1' ws2' : List (BitVec 32)) (m' : Mem 64),
         let vs' := { vs with work_stk1 := ws1', work_stk2 := ws2' }
         ws1'.length = vs.work_stk1.length → ws2'.length = vs.work_stk2.length →
         CompactBijOk h.cur_vars.toNat ncv.toNat vs.values ws1' ws2' →
+        (∀ nv1 nv2, nv1 < ncv.toNat → nv2 < ncv.toNat → nv1 ≠ nv2 →
+          ∀ ov1 ov2 : BitVec 32, ws2'[nv1]? = some ov1 → ws2'[nv2]? = some ov2 →
+            ¬((vs.level[ov1.toNat]?.getD 0#32 = 0#32 ∧
+                vs.values[2 * ov1.toNat]?.getD 0#8 ≠ 0#8) ∧
+              (vs.level[ov2.toNat]?.getD 0#32 = 0#32 ∧
+                vs.values[2 * ov2.toNat]?.getD 0#8 ≠ 0#8))) →
         (Eq (h.At hp) ⋆ ArrSet h compactArrs vs' ⋆ F hp h ⋆ R) m' →
         Q (ncv, ()) m'
 
 /-- Framed `compactArrs` call spec for `kissat_compact_record_extend`. -/
-@[expose] public def compactRecordExtCallSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop)
-    (needWit : Bool := false) : Spec [i64, i64, i64] [.bool] :=
+@[expose] public def compactRecordExtCallSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop) :
+    Spec [i64, i64, i64] [.bool] :=
   fun (hp, old_cv, ncv, ()) m Q _ =>
     ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
-      (if needWit then DenseHdrBounds h else True) ∧
-      CompactRecordExtOk h old_cv ncv vs.values vs.work_stk2 vs.extend_stk ∧
+      CompactRecordExtOk h old_cv ncv vs.values vs.level vs.work_stk2 vs.extend_stk ∧
       ArrLensOk h compactArrs vs ∧
       (Eq (h.At hp) ⋆ ArrSet h compactArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (ok : Bool) (elen' : BitVec 64) (extStk' : List (BitVec 32)) (m' : Mem 64),
@@ -315,15 +291,27 @@ public theorem compactRewatchSpec_xfree : Spec.XFree compactRewatchSpec := by xf
         (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (ok, ()) m'
 
+/-- Framed `compactArrs` call spec for `kissat_mark_reason_clauses_impl`. -/
+@[expose] public def compactMarkReasonsCallSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop) :
+    Spec [i64, .bool] [] :=
+  fun (hp, set_flag, ()) m Q _ =>
+    ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
+      MarkReasonsPre h vs.trail vs.level vs.reason vs.frame_trail vs.arena ∧
+      ArrLensOk h compactArrs vs ∧
+      (Eq (h.At hp) ⋆ ArrSet h compactArrs vs ⋆ F hp h ⋆ R) m ∧
+      ∀ m',
+        let ar' := markReasonsEff set_flag h vs.trail vs.level vs.reason vs.frame_trail vs.arena
+        let vs' := { vs with arena := ar' }
+        (Eq (h.At hp) ⋆ ArrSet h compactArrs vs' ⋆ F hp h ⋆ R) m' →
+        Q () m'
+
 /-- Framed `compactArrs` call spec for `kissat_compact_binaries`. -/
-@[expose] public def compactBinsCallSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop)
-    (needWit : Bool := false) : Spec [i64, i64, i64] [] :=
+@[expose] public def compactBinsCallSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop) :
+    Spec [i64, i64, i64] [] :=
   fun (hp, old_cv, ncv, ()) m Q _ =>
     ∃ (h : FullHdr) (F_cur : List (List Nat)) (inv : List (BitVec 32)) (vs : ArrVals)
       (R : Mem 64 → Prop),
-      (if needWit then inv = vs.work_stk2 ∧ DenseHdrBounds h ∧ CompactBridgeInv h vs ∧
-        (∃ F0, CoreWitnessInv F0 F_cur h vs) else True) ∧
-      CompactBinsOk h old_cv ncv vs.values vs.work_stk1 vs.watch_vec vs.watch_stk ∧
+      CompactBinsOk h old_cv ncv vs.values vs.level vs.work_stk1 vs.watch_vec vs.watch_stk ∧
       CompactBijOk old_cv.toNat ncv.toNat vs.values vs.work_stk1 inv ∧
       WatchesInv F_cur old_cv.toNat h.arena_len.toNat h.wlen.toNat
         vs.arena vs.watch_vec vs.watch_stk ∧
@@ -338,11 +326,10 @@ public theorem compactRewatchSpec_xfree : Spec.XFree compactRewatchSpec := by xf
         Q () m'
 
 /-- Framed `compactArrs` call spec for `kissat_defrag_vectors`. -/
-@[expose] public def compactDefragCallSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop)
-    (needWit : Bool := false) : Spec [i64] [] :=
+@[expose] public def compactDefragCallSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop) :
+    Spec [i64] [] :=
   fun (hp, ()) m Q _ =>
     ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
-      (if needWit then DenseHdrBounds h else True) ∧
       Learn.WatchSortLengthsOk h vs ∧
       Learn.WatchStackLayout h vs.watch_vec vs.watch_stk ∧
       ArrLensOk h compactArrs vs ∧
@@ -362,168 +349,142 @@ public theorem compactRewatchSpec_xfree : Spec.XFree compactRewatchSpec := by xf
         Q () m'
 
 /-- Framed `compactArrs` call spec for `kissat_compact_arena`. -/
-@[expose] public def compactArenaCallSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop)
-    (needWit : Bool := false) : Spec [i64, i64] [i64] :=
+@[expose] public def compactArenaCallSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop) :
+    Spec [i64, i64] [i64] :=
   fun (hp, old_cv, ()) m Q _ =>
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (ncv : Nat)
       (inv : List (BitVec 32)) (vs : ArrVals) (R : Mem 64 → Prop),
-      (if needWit then inv = vs.work_stk2 else True) ∧
-      CompactArenaPre F0 F_cur ncv inv h old_cv
-        vs.arena vs.values vs.work_stk1 vs.watch_vec vs.watch_stk vs.last_learned vs.wsort ∧
+      CompactArenaPre F0 F_cur ncv inv h old_cv vs.arena vs.values vs.level vs.reason
+        vs.work_stk1 vs.watch_vec vs.watch_stk vs.last_learned vs.wsort ∧
       ArrLensOk h compactArrs vs ∧
       (Eq (h.At hp) ⋆ ArrSet h compactArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (ast al' fred' ni' nr' wl' wu' nb' oom' : BitVec 64)
-        (ar' wvec' wstk' ll' ws' : List (BitVec 32)) (m' : Mem 64),
+        (ar' rsns' wvec' wstk' ll' ws' : List (BitVec 32)) (m' : Mem 64),
         let h' := compactArenaUpdHdr h al' fred' ni' nr' wl' wu' nb' oom'
         let vs' :=
           { vs with
-            arena := ar', watch_vec := wvec', watch_stk := wstk',
+            arena := ar', reason := rsns', watch_vec := wvec', watch_stk := wstk',
             last_learned := ll', wsort := ws' }
-        CompactArenaPost F0 F_cur ncv inv h old_cv ast al' wl' oom'
-          vs.arena ar' vs.watch_vec wvec' vs.watch_stk wstk' ll' vs.wsort ws' →
+        CompactArenaPost F0 F_cur ncv inv h old_cv ast al' wl' oom' vs.arena ar' vs.values
+          vs.level vs.reason rsns' vs.work_stk1 vs.watch_vec wvec' vs.watch_stk wstk'
+          ll' vs.wsort ws' →
         (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ F hp h' ⋆ R) m' →
         Q (ast, ()) m'
 
-/-- Core/scratch preservation across `kissat_compact_{queue,heap}` (`needWit = true`). -/
-public structure CompactPostCorePres (h h' : FullHdr) (vs vs' : ArrVals) : Prop where
-  cfg : h.CfgEq h'
-  arena_len : h'.arena_len = h.arena_len
-  wlen : h'.wlen = h.wlen
-  cur_vars : h'.cur_vars = h.cur_vars
-  trail_end : h'.trail_end = h.trail_end
-  propagated : h'.propagated = h.propagated
-  cur_level : h'.cur_level = h.cur_level
-  inconsistent : h'.inconsistent = h.inconsistent
-  dense_mode : h'.dense_mode = h.dense_mode
-  oom : h'.oom = h.oom
-  fuel : h'.fuel = h.fuel
-  extend_len : h'.extend_len = h.extend_len
-  arena : vs'.arena = vs.arena
-  watch_vec : vs'.watch_vec = vs.watch_vec
-  watch_stk : vs'.watch_stk = vs.watch_stk
-  last_learned : vs'.last_learned = vs.last_learned
-  work_stk2 : vs'.work_stk2 = vs.work_stk2
-  frame_trail0 : vs'.frame_trail[0]?.getD 0#32 = vs.frame_trail[0]?.getD 0#32
-  values : vs'.values = vs.values
-
-/-- Post-compaction `kissat_compact_variables` summary when bridging (`needWit = true`). -/
-public structure CompactVarsBridgePost (h : FullHdr) (vs : ArrVals)
-    (old_cv ncv : BitVec 64) (h' : FullHdr) (vs' : ArrVals) : Prop where
-  compat : CompactCfgCompat h h'
-  cur_vars : h'.cur_vars = ncv
-  trail_end : h'.trail_end = 0#64
-  propagated : h'.propagated = 0#64
-  cur_level : h'.cur_level = 0#64
-  arena_len : h'.arena_len = h.arena_len
-  wlen : h'.wlen = h.wlen
-  inconsistent : h'.inconsistent = h.inconsistent
-  dense_mode : h'.dense_mode = h.dense_mode
-  oom : h'.oom = h.oom
-  fuel : h'.fuel = h.fuel
-  extend_len : h'.extend_len = h.extend_len
-  arena : vs'.arena = vs.arena
-  watch_vec : vs'.watch_vec = vs.watch_vec
-  watch_stk : vs'.watch_stk = vs.watch_stk
-  last_learned : vs'.last_learned = vs.last_learned
-  work_stk2 : vs'.work_stk2 = vs.work_stk2
-  frame_trail0 : (vs'.frame_trail[0]?.getD 0#32).toNat = 0
-  vals_zero : ∀ l < 2 * h.max_vars.toNat, l < 2 * old_cv.toNat → vs'.values[l]?.getD 0#8 = 0#8
-
 /-- Framed `compactArrs` call spec for `kissat_compact_variables`. -/
-@[expose] public def compactVarsCallSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop)
-    (needWit : Bool := false) : Spec [i64, i64, i64] [] :=
+@[expose] public def compactVarsCallSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop) :
+    Spec [i64, i64, i64] [] :=
   fun (hp, old_cv, ncv, ()) m Q _ =>
     ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
-      (if needWit then DenseHdrBounds h else True) ∧
       h.max_vars.toNat < 2 * dimacsBound ∧
       h.cur_vars = old_cv ∧ old_cv.toNat ≤ h.max_vars.toNat ∧ ncv.toNat ≤ old_cv.toNat ∧
+      h.trail_end.toNat ≤ h.max_vars.toNat ∧ h.cur_level.toNat ≤ h.max_vars.toNat ∧
       ArrLensOk h compactArrs vs ∧
-      (∀ nv < ncv.toNat, (vs.work_stk2[nv]?.getD 0#32).toNat < old_cv.toNat) ∧
-      (Eq (h.At hp) ⋆ ArrSet h compactArrs vs ⋆ F hp h ⋆ R) m ∧
-      (if needWit then
-        ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-          ArrLensOk h' compactArrs vs' →
-          CompactVarsBridgePost h vs old_cv ncv h' vs' →
-          (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ F hp h' ⋆ R) m' →
-          Q () m'
-       else
-        ∀ (tgt_asg bst_asg : BitVec 64) (vs' : ArrVals) (m' : Mem 64),
-          let h' := compactVarsUpdHdr h ncv tgt_asg bst_asg
-          ArrLensOk h' compactArrs vs' →
-          (∀ a ∈ compactArrs, a ∉ compactVarsArrs → vs' a = vs a) →
-          vs'.frame_trail = vs.frame_trail.set 0 0#32 →
-          vs'.frame_dec = vs.frame_dec.set 0 0xFFFFFFFF#32 →
-          (∀ l < 2 * h.max_vars.toNat, l < 2 * old_cv.toNat →
-            vs'.values[l]?.getD 0#8 = 0#8) →
-          vs'.work_stk2 = vs.work_stk2 →
-          (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ F hp h' ⋆ R) m' →
-          Q () m')
+      (∀ nv < ncv.toNat,
+        nv ≤ (vs.work_stk2[nv]?.getD 0#32).toNat ∧
+        (vs.work_stk2[nv]?.getD 0#32).toNat < old_cv.toNat) ∧
+      (0 < h.cur_level.toNat →
+        (∀ i < h.trail_end.toNat,
+          let v := (vs.trail[i]?.getD 0#32).toNat / 2
+          v < old_cv.toNat ∧ (vs.work_stk1[v]?.getD 0xFFFFFFFF#32).toNat < ncv.toNat) ∧
+        (∀ L, 1 ≤ L → L ≤ h.cur_level.toNat →
+          let dv := (vs.frame_dec[L]?.getD 0#32).toNat / 2
+          dv < old_cv.toNat ∧ (vs.work_stk1[dv]?.getD 0xFFFFFFFF#32).toNat < ncv.toNat)) ∧
+      (Eq (h.At hp) ⋆ ArrSet h compactArrs vs ⋆ swpSchedRegion h ⋆ F hp h ⋆ R) m ∧
+      ∀ (tgt_asg bst_asg n_unass qsi' : BitVec 64) (vs' : ArrVals) (m' : Mem 64),
+        let h' := compactVarsUpdHdr h ncv tgt_asg bst_asg n_unass qsi'
+        ArrLensOk h' compactArrs vs' →
+        (∀ a ∈ compactArrs, a ∉ compactVarsArrs → vs' a = vs a) →
+        vs'.frame_trail = vs.frame_trail.set 0 0#32 →
+        (h.cur_level = 0#64 → vs'.frame_dec = vs.frame_dec.set 0 0xFFFFFFFF#32) →
+        FrameDecOk h' vs'.frame_dec →
+        (∀ nv < ncv.toNat,
+          let ov := (vs.work_stk2[nv]?.getD 0#32).toNat
+          vs'.level[nv]? = vs.level[ov]? ∧
+          vs'.values[2 * nv]? = vs.values[2 * ov]? ∧
+          (vs'.values[2 * nv + 1]? = vs.values[2 * ov + 1]? ∨
+            (vs.level[ov]? = some 0#32 ∧ vs.values[2 * ov]?.getD 0#8 ≠ 0#8 ∧
+              vs'.values[2 * nv + 1]? = some (-vs.values[2 * ov]?.getD 0#8)))) →
+        (∀ nv < ncv.toNat,
+          let ov := (vs.work_stk2[nv]?.getD 0#32).toNat
+          let vp := vs.values[2 * ov]?.getD 0#8
+          let rv := vs.reason[ov]?.getD 0xFFFFFFFF#32
+          vs'.reason[nv]? = some
+            (if vp = 0#8 ∨ vs.level[ov]?.getD 0#32 = 0#32 then 0xFFFFFFFF#32
+             else if rv ≠ 0xFFFFFFFF#32 ∧ (rv &&& 0x80000000#32) ≠ 0#32 then
+               let ot := rv &&& 0x7FFFFFFF#32
+               let ov2 := ot.toNat / 2
+               if ov2 < old_cv.toNat ∧
+                   (vs.work_stk1[ov2]?.getD 0xFFFFFFFF#32) ≠ 0xFFFFFFFF#32 then
+                 (((vs.work_stk1[ov2]?.getD 0xFFFFFFFF#32 <<< 1#32) |||
+                   (ot &&& 1#32)) &&& 0x7FFFFFFF#32) ||| 0x80000000#32
+               else 0xFFFFFFFF#32
+             else rv)) →
+        (0 < h.cur_level.toNat →
+          (∀ i < h.trail_end.toNat,
+            let tl := (vs.trail[i]?.getD 0#32).toNat
+            let mv := (vs.work_stk1[tl / 2]?.getD 0xFFFFFFFF#32).toNat
+            vs'.trail[i]? = some (BitVec.ofNat 32 (2 * mv + tl % 2)) ∧
+            ((∀ j, i < j → j < h.trail_end.toNat →
+              (vs.work_stk1[(vs.trail[j]?.getD 0#32).toNat / 2]?.getD
+                0xFFFFFFFF#32).toNat ≠ mv) →
+              (vs'.trail_pos[mv]?.getD 0#32).toNat = i)) ∧
+          (∀ L, 1 ≤ L → L ≤ h.cur_level.toNat →
+            let dl := (vs.frame_dec[L]?.getD 0#32).toNat
+            let mv := (vs.work_stk1[dl / 2]?.getD 0xFFFFFFFF#32).toNat
+            vs'.frame_dec[L]? = some (BitVec.ofNat 32 (2 * mv + dl % 2)))) →
+        vs'.work_stk1 = vs.work_stk1 →
+        vs'.work_stk2 = vs.work_stk2 →
+        (vs'.glue_used[23]?.getD 0#32).toNat ≤ h'.max_vars.toNat + 1 →
+        (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ swpSchedRegion h' ⋆ F hp h' ⋆ R) m' →
+        Q () m'
 
 /-- Framed `compactArrs` call spec for `kissat_compact_queue`. -/
-@[expose] public def compactQueueCallSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop)
-    (needWit : Bool := false) : Spec [i64, i64] [] :=
+@[expose] public def compactQueueCallSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop) :
+    Spec [i64, i64] [] :=
   fun (hp, ncv, ()) m Q _ =>
     ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
-      (if needWit then DenseHdrBounds h else True) ∧
       ncv.toNat ≤ h.cur_vars.toNat ∧
-      CompactQueueOk ncv vs.q_stamp vs.q_prev vs.q_next vs.wsort ∧
+      CompactQueueOk ncv vs.q_stamp vs.q_prev vs.q_next vs.wsort vs.flags ∧
       ArrLensOk h compactArrs vs ∧
       (Eq (h.At hp) ⋆ ArrSet h compactArrs vs ⋆ F hp h ⋆ R) m ∧
-      (if needWit then
-        ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-          ArrLensOk h' compactArrs vs' →
-          CompactPostCorePres h h' vs vs' →
-          (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ F hp h' ⋆ R) m' →
-          Q () m'
-       else
-        ∀ (qf' ql' qsi' qss' qcs' : BitVec 64) (qs' qp' qn' ws' : List (BitVec 32))
-          (m' : Mem 64),
-          let h' := compactQueueUpdHdr h qf' ql' qsi' qss' qcs'
-          let vs' := { vs with q_stamp := qs', q_prev := qp', q_next := qn', wsort := ws' }
-          qs'.length = vs.q_stamp.length → qp'.length = vs.q_prev.length →
-          qn'.length = vs.q_next.length → ws'.length = vs.wsort.length →
-          (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ F hp h' ⋆ R) m' →
-          Q () m')
+      ∀ (qf' ql' qsi' qss' qcs' : BitVec 64) (qs' qp' qn' ws' : List (BitVec 32)) (m' : Mem 64),
+        let h' := compactQueueUpdHdr h qf' ql' qsi' qss' qcs'
+        let vs' := { vs with q_stamp := qs', q_prev := qp', q_next := qn', wsort := ws' }
+        qs'.length = vs.q_stamp.length → qp'.length = vs.q_prev.length →
+        qn'.length = vs.q_next.length → ws'.length = vs.wsort.length →
+        (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ F hp h' ⋆ R) m' →
+        Q () m'
 
 /-- Framed `compactArrs` call spec for `kissat_compact_heap`. -/
-@[expose] public def compactHeapCallSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop)
-    (needWit : Bool := false) : Spec [i64, i64] [] :=
+@[expose] public def compactHeapCallSpecWith (F : BitVec 64 → FullHdr → Mem 64 → Prop) :
+    Spec [i64, i64] [] :=
   fun (hp, ncv, ()) m Q _ =>
     ∃ (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop),
-      (if needWit then DenseHdrBounds h else True) ∧
       ncv.toNat ≤ h.cur_vars.toNat ∧
-      CompactHeapOk ncv vs.score vs.heap vs.pos ∧
+      CompactHeapOk h ncv vs.score vs.heap vs.pos vs.flags vs.work_stk1 ∧
       ArrLensOk h compactArrs vs ∧
       (Eq (h.At hp) ⋆ ArrSet h compactArrs vs ⋆ F hp h ⋆ R) m ∧
-      (if needWit then
-        ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-          ArrLensOk h' compactArrs vs' →
-          CompactPostCorePres h h' vs vs' →
-          (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ F hp h' ⋆ R) m' →
-          Q () m'
-       else
-        ∀ (hparr' ps' : List (BitVec 32)) (m' : Mem 64),
-          let h' := h.set_heap_len ncv
-          let vs' := { vs with heap := hparr', pos := ps' }
-          hparr'.length = vs.heap.length → ps'.length = vs.pos.length →
-          (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ F hp h' ⋆ R) m' →
-          Q () m')
+      ∀ (hlen' : BitVec 64) (hparr' ps' : List (BitVec 32)) (m' : Mem 64),
+        let h' := h.set_heap_len hlen'
+        let vs' := { vs with heap := hparr', pos := ps' }
+        hparr'.length = vs.heap.length → ps'.length = vs.pos.length →
+        (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ F hp h' ⋆ R) m' →
+        Q () m'
 
 /-- Bundled framed callees required by `kissat_compact_wp_framed`. -/
-public structure CompactCallees (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 → Prop)
-    (needWit : Bool := false)
-    (ExtRel : List (BitVec 64) → List (BitVec 64) → Prop := M6ExtW2aRel) : Prop where
+public structure CompactCallees (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 → Prop) : Prop where
   frame : CompactFrameOk F
-  flush : Γ.Has "kissat_compact_flush_trail" (compactFlushCallSpecWith F needWit ExtRel)
-  mark : Γ.Has "kissat_compact_mark_live" (compactMarkLiveCallSpecWith F needWit)
-  map : Γ.Has "kissat_compact_assign_map" (compactAssignMapCallSpecWith F needWit)
-  ext : Γ.Has "kissat_compact_record_extend" (compactRecordExtCallSpecWith F needWit)
-  bins : Γ.Has "kissat_compact_binaries" (compactBinsCallSpecWith F needWit)
-  defrag : Γ.Has "kissat_defrag_vectors" (compactDefragCallSpecWith F needWit)
-  arena : Γ.Has "kissat_compact_arena" (compactArenaCallSpecWith F needWit)
-  vars : Γ.Has "kissat_compact_variables" (compactVarsCallSpecWith F needWit)
-  queue : Γ.Has "kissat_compact_queue" (compactQueueCallSpecWith F needWit)
-  heap : Γ.Has "kissat_compact_heap" (compactHeapCallSpecWith F needWit)
+  flush : Γ.Has "kissat_compact_flush_trail" (compactFlushCallSpecWith F)
+  map : Γ.Has "kissat_compact_assign_map" (compactAssignMapCallSpecWith F)
+  ext : Γ.Has "kissat_compact_record_extend" (compactRecordExtCallSpecWith F)
+  markReasons : Γ.Has "kissat_mark_reason_clauses_impl" (compactMarkReasonsCallSpecWith F)
+  bins : Γ.Has "kissat_compact_binaries" (compactBinsCallSpecWith F)
+  defrag : Γ.Has "kissat_defrag_vectors" (compactDefragCallSpecWith F)
+  arena : Γ.Has "kissat_compact_arena" (compactArenaCallSpecWith F)
+  vars : Γ.Has "kissat_compact_variables" (compactVarsCallSpecWith F)
+  queue : Γ.Has "kissat_compact_queue" (compactQueueCallSpecWith F)
+  heap : Γ.Has "kissat_compact_heap" (compactHeapCallSpecWith F)
   rewatch : Γ.Has "kissat_rewatch_arena" (compactRewatchSpecWith F)
 
 /-! ## 4. Empty-Frame Specializations (`compactEmpFrame`) -/
@@ -532,24 +493,24 @@ public theorem compactFlushSpecWith_emp_of_spec {Γ : Env}
     (hFlush : Γ.Has "kissat_flush_trail" compactFlushSpec) :
     Γ.Has "kissat_flush_trail" (compactFlushSpecWith compactEmpFrame) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
-    ⟨h, F0, ext, vs, R, _, hg, hb, hdc, hlen, hw, hwat, hnd, hdm, hm, hQ⟩
+    ⟨h, F0, ext, vs, R, hg, hb, hdc, hlen, hw, hwat, hnd, hdm, hm, hQ⟩
   refine hFlush (hp, ()) m Q X ⟨h, F0, ext, vs, R, hg, hb, hdc, hlen, hw, hwat, hnd, hdm, ?_, ?_⟩
   · simpa only [compactEmpFrame, sep_emp] using hm
   · intro r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hwat' hnd' hdm' href' hcl' hr hfu' h20 h1
-      hm'
+      hgu' hm'
     exact hQ r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hwat' hnd' hdm' href' hcl' hr hfu' h20 h1
-      (fun h => by cases h) (by simpa only [compactEmpFrame, sep_emp] using hm')
+      hgu' (by simpa only [compactEmpFrame, sep_emp] using hm')
 
 public theorem compactArenaSpecWith_emp_of_spec {Γ : Env}
     (hArena : Γ.Has "kissat_compact_arena" compactArenaSpec) :
     Γ.Has "kissat_compact_arena" (compactArenaSpecWith compactEmpFrame) := by
   rintro ⟨hp, old_cv, ⟨⟩⟩ m Q X
-    ⟨h, F0, F_cur, ncv, inv, ar, vals, ws1, wvec, wstk, ll, ws, R, hpre, hm, hQ⟩
+    ⟨h, F0, F_cur, ncv, inv, ar, vals, lvl, rsns, ws1, wvec, wstk, ll, ws, R, hpre, hm, hQ⟩
   refine hArena (hp, old_cv, ()) m Q X
-    ⟨h, F0, F_cur, ncv, inv, ar, vals, ws1, wvec, wstk, ll, ws, R, hpre,
+    ⟨h, F0, F_cur, ncv, inv, ar, vals, lvl, rsns, ws1, wvec, wstk, ll, ws, R, hpre,
       by simpa only [compactEmpFrame, sep_emp, sep_assoc] using hm, ?_⟩
-  intro ast al' fred' ni' nr' wl' wu' nb' oom' ar' wvec' wstk' ll' ws' m' _ hpost hm'
-  exact hQ ast al' fred' ni' nr' wl' wu' nb' oom' ar' wvec' wstk' ll' ws' m' hpost
+  intro ast al' fred' ni' nr' wl' wu' nb' oom' ar' rsns' wvec' wstk' ll' ws' m' _ hpost hm'
+  exact hQ ast al' fred' ni' nr' wl' wu' nb' oom' ar' rsns' wvec' wstk' ll' ws' m' hpost
     (by simpa only [compactEmpFrame, sep_emp, sep_assoc] using hm')
 
 private theorem compact_carve_open {hp : BitVec 64} {h : FullHdr} {sub : List ArrayFieldTag}
@@ -592,19 +553,19 @@ private theorem compactFlushCall_emp_of_spec {Γ : Env}
     (hFlush : Γ.Has "kissat_compact_flush_trail" compactFlushSpec) :
     Γ.Has "kissat_compact_flush_trail" (compactFlushCallSpecWith compactEmpFrame) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
-    ⟨h, F0, ext, vs, R, _, hg, hb, hdc, hlen, hw, hwat, hnd, hll, hdm, hm, hQ⟩
+    ⟨h, F0, ext, vs, R, hg, hb, hdc, hlen, hw, hwat, hnd, hll, hdm, hm, hQ⟩
   have hm0 := compact_carve_open compactFlushArrs_subset_compactArrs compactFlushArrs_nodup hm
   have hsub_len : ArrLensOk h compactFlushArrs vs := fun a ha =>
     hlen a (compactFlushArrs_subset_compactArrs ha)
   refine hFlush (hp, ()) m Q X
     ⟨h, F0, ext, vs, ArrSet h (compactArrs.filter (· ∉ compactFlushArrs)) vs ⋆ R,
       hg, hb, hdc, hsub_len, hw, hwat, hnd, hdm, by simpa only [sep_assoc] using hm0, ?_⟩
-  intro r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hwat' hnd' hdm' href' hcl' hr hfu' h20 h1 hm'
+  intro r h' ext' vs' m' hg' hw2a' hfr' hb' hlen' hw' hwat' hnd' hdm' href' hcl' hr hfu' h20 h1 hgu'
+    hm'
   let vs_out : ArrVals :=
     { vs' with
       work_stk1 := vs.work_stk1, work_stk2 := vs.work_stk2, extend_stk := vs.extend_stk
-      last_learned := vs.last_learned, frame_dec := vs.frame_dec, walk_best := vs.walk_best
-      q_prev := vs.q_prev, q_next := vs.q_next }
+      last_learned := vs.last_learned, frame_dec := vs.frame_dec, walk_best := vs.walk_best }
   have heq_sub : ∀ a ∈ compactFlushArrs, vs_out a = vs' a := fun a ha => by
     cases a <;> first | rfl | exact absurd ha (by decide)
   have heq_out : ∀ a ∈ compactArrs, a ∉ compactFlushArrs → vs_out a = vs a := fun a ha hnot => by
@@ -638,54 +599,36 @@ private theorem compactFlushCall_emp_of_spec {Γ : Env}
     simpa only [compactEmpFrame, sep_emp, sep_assoc] using hm'
   exact hQ r h' ext' vs_out m' hg' hw2a' hfr' hb' hlen_out heq_out hw_out
     (Proofs.Dense.denseWatchLargeOk_congr hwat' rfl rfl rfl rfl rfl rfl rfl)
-    hnd_out hll_out hdm' hcl' hr hfu' h20 h1 hm_out
-
-private theorem compactMarkLiveCall_emp_of_spec {Γ : Env}
-    (hMark : Γ.Has "kissat_compact_mark_live" compactMarkLiveSpec) :
-    Γ.Has "kissat_compact_mark_live" (compactMarkLiveCallSpecWith compactEmpFrame) := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, vs, R, _, hok, hlen, hm, hQ⟩
-  have hm0 := compact_carve_open_noext compactMarkLiveArrs_sub (by decide) hm
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm0
-  refine hMark (hp, ()) m Q X
-    ⟨h, vs.values, vs.flags, vs.watch_vec, vs.watch_stk, vs.arena, vs.work_stk1,
-      ArrSet h (compactArrs.filter (· ∉
-        [.values, .flags, .watch_vec, .watch_stk, .arena, .work_stk1])) vs ⋆ R,
-      hok, by simpa only [sep_assoc] using hm0, ?_⟩
-  intro ws1' m' hws1' hm'
-  let vs' := { vs with work_stk1 := ws1' }
-  have hm'' : (Eq (h.At hp) ⋆ ArrSet h compactArrs vs' ⋆ compactEmpFrame hp h ⋆ R) m' := by
-    refine compact_carve_close h vs compactMarkLiveArrs_sub (by decide) rfl
-      (fun a _ ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
-    simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, vs'] using hm'
-  exact hQ ws1' m' hws1' hm''
+    hnd_out hll_out hdm' hcl' hr hfu' h20 h1 hgu' hm_out
 
 private theorem compactAssignMapCall_emp_of_spec {Γ : Env}
     (hMap : Γ.Has "kissat_compact_assign_map" compactAssignMapSpec) :
     Γ.Has "kissat_compact_assign_map" (compactAssignMapCallSpecWith compactEmpFrame) := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, vs, R, _, hok, hlen, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, vs, R, hok, hlen, hm, hQ⟩
   have hm0 := compact_carve_open_noext compactAssignMapArrs_sub (by decide) hm
   simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm0
   refine hMap (hp, ()) m Q X
-    ⟨h, vs.values, vs.work_stk1, vs.work_stk2,
-      ArrSet h (compactArrs.filter (· ∉ [.values, .work_stk1, .work_stk2])) vs ⋆ R,
+    ⟨h, vs.values, vs.flags, vs.level, vs.work_stk1, vs.work_stk2,
+      ArrSet h (compactArrs.filter (· ∉ [.values, .flags, .level, .work_stk1, .work_stk2])) vs ⋆
+        R,
       hok, by simpa only [sep_assoc] using hm0, ?_⟩
-  intro ncv ws1' ws2' m' hws1' hws2' hbij hm'
+  intro ncv ws1' ws2' m' hws1' hws2' hbij huniq hm'
   let vs' := { vs with work_stk1 := ws1', work_stk2 := ws2' }
   have hm'' : (Eq (h.At hp) ⋆ ArrSet h compactArrs vs' ⋆ compactEmpFrame hp h ⋆ R) m' := by
     refine compact_carve_close h vs compactAssignMapArrs_sub (by decide) rfl
       (fun a _ ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
     simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, vs'] using hm'
-  exact hQ ncv ws1' ws2' m' hws1' hws2' hbij hm''
+  exact hQ ncv ws1' ws2' m' hws1' hws2' hbij huniq hm''
 
 private theorem compactRecordExtCall_emp_of_spec {Γ : Env}
     (hExt : Γ.Has "kissat_compact_record_extend" compactRecordExtSpec) :
     Γ.Has "kissat_compact_record_extend" (compactRecordExtCallSpecWith compactEmpFrame) := by
-  rintro ⟨hp, old_cv, ncv, ⟨⟩⟩ m Q X ⟨h, vs, R, _, hok, hlen, hm, hQ⟩
+  rintro ⟨hp, old_cv, ncv, ⟨⟩⟩ m Q X ⟨h, vs, R, hok, hlen, hm, hQ⟩
   have hm0 := compact_carve_open_noext compactRecordExtArrs_sub (by decide) hm
   simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm0
   refine hExt (hp, old_cv, ncv, ()) m Q X
-    ⟨h, vs.values, vs.work_stk2, vs.extend_stk,
-      ArrSet h (compactArrs.filter (· ∉ [.values, .work_stk2, .extend_stk])) vs ⋆ R,
+    ⟨h, vs.values, vs.level, vs.work_stk2, vs.extend_stk,
+      ArrSet h (compactArrs.filter (· ∉ [.values, .level, .work_stk2, .extend_stk])) vs ⋆ R,
       hok, by simpa only [sep_assoc] using hm0, ?_⟩
   intro ok elen' extStk' m' hext' hel' hfalse hm'
   let h' := h.set_extend_len elen'
@@ -696,15 +639,35 @@ private theorem compactRecordExtCall_emp_of_spec {Γ : Env}
     simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, h', vs'] using hm'
   exact hQ ok elen' extStk' m' hext' hel' hfalse hm''
 
+private theorem compactMarkReasonsCall_emp_of_spec {Γ : Env}
+    (hMark : Γ.Has "kissat_mark_reason_clauses_impl" markReasonsSpec) :
+    Γ.Has "kissat_mark_reason_clauses_impl" (compactMarkReasonsCallSpecWith compactEmpFrame) := by
+  rintro ⟨hp, set_flag, ⟨⟩⟩ m Q X ⟨h, vs, R, hpre, hlen, hm, hQ⟩
+  have hm0 := compact_carve_open_noext compactMarkReasonsArrs_sub (by decide) hm
+  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm0
+  refine hMark (hp, set_flag, ()) m Q X
+    ⟨h, vs.trail, vs.level, vs.reason, vs.frame_trail, vs.arena,
+      ArrSet h (compactArrs.filter (· ∉ [.trail, .level, .reason, .frame_trail, .arena])) vs ⋆ R,
+      hpre, by simpa only [sep_assoc] using hm0, ?_⟩
+  intro m' hm'
+  let ar' := markReasonsEff set_flag h vs.trail vs.level vs.reason vs.frame_trail vs.arena
+  let vs' := { vs with arena := ar' }
+  have hm'' : (Eq (h.At hp) ⋆ ArrSet h compactArrs vs' ⋆ compactEmpFrame hp h ⋆ R) m' := by
+    refine compact_carve_close h vs compactMarkReasonsArrs_sub (by decide) rfl
+      (fun a _ ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
+    simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, vs', ar'] using hm'
+  exact hQ m' hm''
+
 private theorem compactBinsCall_emp_of_spec {Γ : Env}
     (hBins : Γ.Has "kissat_compact_binaries" compactBinsSpec) :
     Γ.Has "kissat_compact_binaries" (compactBinsCallSpecWith compactEmpFrame) := by
-  rintro ⟨hp, old_cv, ncv, ⟨⟩⟩ m Q X ⟨h, F_cur, inv, vs, R, _, hok, hbij, hwat, hlen, hm, hQ⟩
+  rintro ⟨hp, old_cv, ncv, ⟨⟩⟩ m Q X ⟨h, F_cur, inv, vs, R, hok, hbij, hwat, hlen, hm, hQ⟩
   have hm0 := compact_carve_open_noext compactBinsArrs_sub (by decide) hm
   simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm0
   refine hBins (hp, old_cv, ncv, ()) m Q X
-    ⟨h, F_cur, inv, vs.values, vs.work_stk1, vs.watch_vec, vs.watch_stk,
-      ArrSet h (compactArrs.filter (· ∉ [.values, .work_stk1, .watch_vec, .watch_stk])) vs ⋆ R,
+    ⟨h, F_cur, inv, vs.values, vs.level, vs.work_stk1, vs.watch_vec, vs.watch_stk,
+      ArrSet h (compactArrs.filter (· ∉ [.values, .level, .work_stk1, .watch_vec, .watch_stk]))
+        vs ⋆ R,
       hok, hbij, ⟨h.arena_len.toNat, vs.arena, hwat⟩,
       by simpa only [sep_assoc] using hm0, ?_⟩
   intro wu' nb' wvec' wstk' m' h' hwv' hws' hbin' hm'
@@ -718,7 +681,7 @@ private theorem compactBinsCall_emp_of_spec {Γ : Env}
 private theorem compactDefragCall_emp_of_spec {Γ : Env}
     (hDefrag : Γ.Has "kissat_defrag_vectors" Learn.defragVectorsSpec) :
     Γ.Has "kissat_defrag_vectors" (compactDefragCallSpecWith compactEmpFrame) := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, vs, R, _, hok, hlay, hlen, hm, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, vs, R, hok, hlay, hlen, hm, hQ⟩
   have hm0 := compact_carve_open_noext watchSortArrs_sub (by decide) hm
   refine hDefrag (hp, ()) m Q X
     ⟨h, vs, ArrSet h (compactArrs.filter (· ∉ Learn.watchSortArrays)) vs ⋆ R,
@@ -735,29 +698,31 @@ private theorem compactDefragCall_emp_of_spec {Γ : Env}
 private theorem compactArenaCall_emp_of_spec {Γ : Env}
     (hArena : Γ.Has "kissat_compact_arena" compactArenaSpec) :
     Γ.Has "kissat_compact_arena" (compactArenaCallSpecWith compactEmpFrame) := by
-  rintro ⟨hp, old_cv, ⟨⟩⟩ m Q X ⟨h, F0, F_cur, ncv, inv, vs, R, _, hpre, hlen, hm, hQ⟩
+  rintro ⟨hp, old_cv, ⟨⟩⟩ m Q X ⟨h, F0, F_cur, ncv, inv, vs, R, hpre, hlen, hm, hQ⟩
   have hm0 := compact_carve_open_noext compactArenaArrs_subset_compactArrs compactArenaArrs_nodup hm
   have har_eq :
       ArrSet h compactArenaArrs vs =
       (array (t := i32) h.arena vs.arena ⋆ array (t := i8) h.values vs.values ⋆
+       array (t := i32) h.level vs.level ⋆ array (t := i32) h.reason vs.reason ⋆
        array (t := i32) h.work_stk1 vs.work_stk1 ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
        array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.last_learned vs.last_learned ⋆
        array (t := i32) h.wsort vs.wsort) := by
     simp only [compactArenaArrs, ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc]
   rw [har_eq] at hm0
   refine hArena (hp, old_cv, ()) m Q X
-    ⟨h, F0, F_cur, ncv, inv, vs.arena, vs.values, vs.work_stk1, vs.watch_vec, vs.watch_stk,
-      vs.last_learned, vs.wsort,
+    ⟨h, F0, F_cur, ncv, inv, vs.arena, vs.values, vs.level, vs.reason, vs.work_stk1,
+      vs.watch_vec, vs.watch_stk, vs.last_learned, vs.wsort,
       ArrSet h (compactArrs.filter (· ∉ compactArenaArrs)) vs ⋆ R,
       hpre, by simpa only [sep_assoc] using hm0, ?_⟩
-  intro ast al' fred' ni' nr' wl' wu' nb' oom' ar' wvec' wstk' ll' ws' m' h' hpost hm'
+  intro ast al' fred' ni' nr' wl' wu' nb' oom' ar' rsns' wvec' wstk' ll' ws' m' h' hpost hm'
   let vs' :=
     { vs with
-      arena := ar', watch_vec := wvec', watch_stk := wstk',
+      arena := ar', reason := rsns', watch_vec := wvec', watch_stk := wstk',
       last_learned := ll', wsort := ws' }
   have har_eq' :
       ArrSet h compactArenaArrs vs' =
       (array (t := i32) h.arena ar' ⋆ array (t := i8) h.values vs.values ⋆
+       array (t := i32) h.level vs.level ⋆ array (t := i32) h.reason rsns' ⋆
        array (t := i32) h.work_stk1 vs.work_stk1 ⋆ array (t := i32) h.watch_vec wvec' ⋆
        array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.last_learned ll' ⋆
        array (t := i32) h.wsort ws') := by
@@ -768,7 +733,7 @@ private theorem compactArenaCall_emp_of_spec {Γ : Env}
       (fun a _ ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
     rw [har_eq']
     simpa only [sep_assoc] using hm'
-  exact hQ ast al' fred' ni' nr' wl' wu' nb' oom' ar' wvec' wstk' ll' ws' m' hpost hm''
+  exact hQ ast al' fred' ni' nr' wl' wu' nb' oom' ar' rsns' wvec' wstk' ll' ws' m' hpost hm''
 
 private theorem arrSet_congr_compat {h h' : FullHdr} (hc : CompactCfgCompat h h')
     {as : List ArrayFieldTag} {vs : ArrVals} :
@@ -783,32 +748,41 @@ private theorem compactVarsCall_emp_of_spec {Γ : Env}
     (hVars : Γ.Has "kissat_compact_variables" compactVarsSpec) :
     Γ.Has "kissat_compact_variables" (compactVarsCallSpecWith compactEmpFrame) := by
   rintro ⟨hp, old_cv, ncv, ⟨⟩⟩ m Q X
-    ⟨h, vs, R, _, hmv, hcv, hold, hncv, hlen, hinv, hm, hQ⟩
-  have hm0 := compact_carve_open_noext compactVarsArrs_subset_compactArrs compactVarsArrs_nodup hm
+    ⟨h, vs, R, hmv, hcv, hold, hncv, hte, hcl, hlen, hstk, hpos, hm, hQ⟩
+  rw [ArrSet.carve compactVarsArrs compactVarsArrs_subset_compactArrs compactArrs_nodup (by decide)]
+    at hm
+  have hm0 : (Eq (h.At hp) ⋆ ArrSet h compactVarsArrs vs ⋆ swpSchedRegion h ⋆
+      (ArrSet h (compactArrs.filter (· ∉ compactVarsArrs)) vs ⋆ R)) m := by
+    simp only [compactEmpFrame, sep_emp, sep_assoc] at hm
+    rw [← sep_assoc (ArrSet h (compactArrs.filter (· ∉ compactVarsArrs)) vs)
+        (swpSchedRegion h) R,
+      sep_comm (ArrSet h (compactArrs.filter (· ∉ compactVarsArrs)) vs) (swpSchedRegion h),
+      sep_assoc (swpSchedRegion h)] at hm
+    simpa only [sep_assoc] using hm
   have hsub_len : ArrLensOk h compactVarsArrs vs := fun a ha =>
     hlen a (compactVarsArrs_subset_compactArrs ha)
   refine hVars (hp, old_cv, ncv, ()) m Q X
     ⟨h, vs, ArrSet h (compactArrs.filter (· ∉ compactVarsArrs)) vs ⋆ R,
-      hmv, hcv, hold, hncv, hsub_len, hinv, by simpa only [sep_assoc] using hm0, ?_⟩
-  intro tgt_asg bst_asg vs' m' _ hlens' hft' hfd' hvals' hws2' hm'
-  let h' := compactVarsUpdHdr h ncv tgt_asg bst_asg
+      hmv, hcv, hold, hncv, hte, hcl, hsub_len, hstk, hpos, hm0, ?_⟩
+  intro tgt_asg bst_asg n_unass qsi' vs' m' h' hlens' hft' hfd' hfok' hval_lvl' hrsn' htrl'
+    hws1' hws2' hgu' hm'
   let vs_out : ArrVals :=
     { vs' with
-      trail := vs.trail, trail_pos := vs.trail_pos, watch_vec := vs.watch_vec,
-      arena := vs.arena, watch_stk := vs.watch_stk, heap := vs.heap, wsort := vs.wsort,
-      delayed := vs.delayed, work_stk1 := vs.work_stk1, extend_stk := vs.extend_stk,
-      last_learned := vs.last_learned }
+      watch_vec := vs.watch_vec, arena := vs.arena, watch_stk := vs.watch_stk
+      heap := vs.heap, wsort := vs.wsort, delayed := vs.delayed
+      extend_stk := vs.extend_stk, last_learned := vs.last_learned }
   have heq_sub : ∀ a ∈ compactVarsArrs, vs_out a = vs' a := fun a ha => by
     cases a <;> first | rfl | exact absurd ha (by decide)
   have heq_out : ∀ a ∈ compactArrs, a ∉ compactVarsArrs → vs_out a = vs a := fun a ha hnot => by
     cases a <;> first | rfl | exact absurd ha (by decide) | exact absurd (by decide) hnot
   have hcompat := compactVarsUpdHdr_compat (tgt_asg := tgt_asg) (bst_asg := bst_asg)
-    (show ncv.toNat ≤ h.max_vars.toNat by omega)
+    (n_unass := n_unass) (qsi' := qsi') (show ncv.toNat ≤ h.max_vars.toNat by omega)
   have hlens_out : ArrLensOk h' compactArrs vs_out := fun a ha => by
     by_cases hmem : a ∈ compactVarsArrs
     · rw [heq_sub a hmem]; exact hlens' a hmem
     · rw [heq_out a ha hmem, hcompat.expectedArrLen_eq a]; exact hlen a ha
-  have hm_out : (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs_out ⋆ compactEmpFrame hp h' ⋆ R) m' := by
+  have hm_out : (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs_out ⋆ swpSchedRegion h' ⋆
+      compactEmpFrame hp h' ⋆ R) m' := by
     rw [← ArrSet.congr_vals heq_sub] at hm'
     have hrest_v :
         ArrSet h (compactArrs.filter (· ∉ compactVarsArrs)) vs =
@@ -823,18 +797,25 @@ private theorem compactVarsCall_emp_of_spec {Γ : Env}
     rw [hrest_v] at hm'
     rw [ArrSet.carve compactVarsArrs compactVarsArrs_subset_compactArrs
       compactArrs_nodup (by decide)]
-    simpa only [compactEmpFrame, sep_emp, sep_assoc] using hm'
-  exact hQ tgt_asg bst_asg vs_out m' hlens_out heq_out hft' hfd' hvals' hws2' hm_out
+    simp only [compactEmpFrame, sep_emp, sep_assoc]
+    simp only [sep_assoc] at hm'
+    rw [← sep_assoc (ArrSet h' (compactArrs.filter (· ∉ compactVarsArrs)) vs_out)
+        (swpSchedRegion h') R,
+      sep_comm (ArrSet h' (compactArrs.filter (· ∉ compactVarsArrs)) vs_out) (swpSchedRegion h'),
+      sep_assoc (swpSchedRegion h')]
+    exact hm'
+  exact hQ tgt_asg bst_asg n_unass qsi' vs_out m' hlens_out heq_out hft' hfd' hfok'
+    hval_lvl' hrsn' htrl' hws1' hws2' hgu' hm_out
 
 private theorem compactQueueCall_emp_of_spec {Γ : Env}
     (hQueue : Γ.Has "kissat_compact_queue" compactQueueSpec) :
     Γ.Has "kissat_compact_queue" (compactQueueCallSpecWith compactEmpFrame) := by
-  rintro ⟨hp, ncv, ⟨⟩⟩ m Q X ⟨h, vs, R, _, _, hok, hlen, hm, hQ⟩
+  rintro ⟨hp, ncv, ⟨⟩⟩ m Q X ⟨h, vs, R, _, hok, hlen, hm, hQ⟩
   have hm0 := compact_carve_open_noext compactQueueArrs_sub (by decide) hm
   simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm0
   refine hQueue (hp, ncv, ()) m Q X
-    ⟨h, vs.q_stamp, vs.q_prev, vs.q_next, vs.wsort,
-      ArrSet h (compactArrs.filter (· ∉ [.q_stamp, .q_prev, .q_next, .wsort])) vs ⋆ R,
+    ⟨h, vs.q_stamp, vs.q_prev, vs.q_next, vs.wsort, vs.flags,
+      ArrSet h (compactArrs.filter (· ∉ [.q_stamp, .q_prev, .q_next, .wsort, .flags])) vs ⋆ R,
       hok, by simpa only [sep_assoc] using hm0, ?_⟩
   intro qf' ql' qsi' qss' qcs' qs' qp' qn' ws' m' h' hqs' hqp' hqn' hws' hm'
   let vs' := { vs with q_stamp := qs', q_prev := qp', q_next := qn', wsort := ws' }
@@ -847,48 +828,89 @@ private theorem compactQueueCall_emp_of_spec {Γ : Env}
 private theorem compactHeapCall_emp_of_spec {Γ : Env}
     (hHeap : Γ.Has "kissat_compact_heap" compactHeapSpec) :
     Γ.Has "kissat_compact_heap" (compactHeapCallSpecWith compactEmpFrame) := by
-  rintro ⟨hp, ncv, ⟨⟩⟩ m Q X ⟨h, vs, R, _, _, hok, hlen, hm, hQ⟩
+  rintro ⟨hp, ncv, ⟨⟩⟩ m Q X ⟨h, vs, R, _, hok, hlen, hm, hQ⟩
   have hm0 := compact_carve_open_noext compactHeapArrs_sub (by decide) hm
   simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hm0
   refine hHeap (hp, ncv, ()) m Q X
-    ⟨h, vs.score, vs.heap, vs.pos,
-      ArrSet h (compactArrs.filter (· ∉ [.score, .heap, .pos])) vs ⋆ R,
+    ⟨h, vs.score, vs.heap, vs.pos, vs.flags, vs.work_stk1,
+      ArrSet h (compactArrs.filter (· ∉ [.score, .heap, .pos, .flags, .work_stk1])) vs ⋆ R,
       hok, by simpa only [sep_assoc] using hm0, ?_⟩
-  intro hparr' ps' m' hhp' hps' hm'
-  let h' := h.set_heap_len ncv
+  intro hlen' hparr' ps' m' hhp' hps' hm'
+  let h' := h.set_heap_len hlen'
   let vs' := { vs with heap := hparr', pos := ps' }
   have hm'' : (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ compactEmpFrame hp h' ⋆ R) m' := by
     refine compact_carve_close h vs compactHeapArrs_sub (by decide) rfl
       (fun a _ ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
     simpa only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc, h', vs'] using hm'
-  exact hQ hparr' ps' m' hhp' hps' hm''
+  exact hQ hlen' hparr' ps' m' hhp' hps' hm''
+
+public theorem compactRewatch_emp_of_spec {Γ : Env}
+    (hRew : Γ.Has "kissat_rewatch_arena" rewatchArenaSpec) :
+    Γ.Has "kissat_rewatch_arena" compactRewatchSpec := by
+  rintro ⟨hp, dst, ⟨⟩⟩ m Q X
+    ⟨h, F_cur, vs, R, hwb, hl, hdst, hdm, hnd, hsrch, hdwl, hnil, har, hwat, hgarb, hm, hQ⟩
+  have hm0 := compact_carve_open_noext compactRewatchArrs_sub (by decide) hm
+  have hsub_len : ArrLensOk h collectRewatchArrs vs := fun a ha =>
+    hl a (compactRewatchArrs_sub ha)
+  refine hRew (hp, dst, ()) m Q X
+    ⟨h, F_cur, vs, ArrSet h (compactArrs.filter (· ∉ collectRewatchArrs)) vs ⋆ R,
+      hwb, hsub_len, hdst, hdm, hnd, hsrch, hdwl, hnil, har, hwat, hgarb,
+      by simpa only [sep_assoc] using hm0, ?_⟩
+  intro ok ar' wvec' wstk' wsort' wlen' wu' oom' m' h' vs'_r hwb' hl' har' hwat' hperm hhdr
+    hsrch' hdwl' ho0 ho1 hm'
+  let vs' : ArrVals :=
+    { vs with arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
+  have hcfg : h.CfgEq h' := by
+    dsimp only [h', collectRewatchHdr]; cases h; rfl
+  have heq_sub : ∀ a ∈ collectRewatchArrs, vs' a = vs'_r a := fun a ha => by
+    rcases (by simpa [collectRewatchArrs] using ha :
+        a = .arena ∨ a = .values ∨ a = .level ∨ a = .watch_vec ∨ a = .watch_stk ∨ a = .wsort)
+      with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+  have heq_out : ∀ a ∈ compactArrs, a ∉ collectRewatchArrs → vs' a = vs a := fun a _ hnot => by
+    cases a <;> first | rfl | exact absurd (by decide) hnot
+  have hl_out : ArrLensOk h' compactArrs vs' := fun a ha => by
+    by_cases hmem : a ∈ collectRewatchArrs
+    · rw [heq_sub a hmem]; exact hl' a hmem
+    · rw [heq_out a ha hmem, (CompactCfgCompat.of_cfgEq hcfg).expectedArrLen_eq a]
+      exact hl a ha
+  rw [← ArrSet.congr_vals heq_sub, ArrSet.congr_hdr hcfg.symm] at hm'
+  have hm'' : (Eq (h'.At hp) ⋆ ArrSet h' compactArrs vs' ⋆ compactEmpFrame hp h' ⋆ R) m' :=
+    compact_carve_close h vs compactRewatchArrs_sub (by decide) hcfg heq_out
+      (by simpa only [ArrSet.congr_hdr hcfg.symm, sep_assoc] using hm')
+  have hdwl_out : DenseWatchLargeOk h' vs' := by
+    refine Proofs.Dense.denseWatchLargeOk_congr hdwl' rfl rfl rfl rfl ?_ ?_ ?_
+    · exact heq_sub .arena (by decide)
+    · exact heq_sub .watch_vec (by decide)
+    · exact heq_sub .watch_stk (by decide)
+  exact hQ ok ar' wvec' wstk' wsort' wlen' wu' oom' m' hwb' hl_out har' hwat' hperm hhdr
+    hsrch' hdwl_out ho0 ho1 hm''
 
 /-- Build empty-frame `CompactCallees Γ compactEmpFrame` from canonical upstream and intra-segment
 contracts. -/
 public theorem compactCallees_emp {Γ : Env}
     (hfl : Γ.Has "kissat_compact_flush_trail" compactFlushSpec)
-    (hmk : Γ.Has "kissat_compact_mark_live" compactMarkLiveSpec)
     (hmp : Γ.Has "kissat_compact_assign_map" compactAssignMapSpec)
     (hre : Γ.Has "kissat_compact_record_extend" compactRecordExtSpec)
+    (hmr : Γ.Has "kissat_mark_reason_clauses_impl" markReasonsSpec)
     (hbn : Γ.Has "kissat_compact_binaries" compactBinsSpec)
     (hdf : Γ.Has "kissat_defrag_vectors" Learn.defragVectorsSpec)
     (har : Γ.Has "kissat_compact_arena" compactArenaSpec)
     (hvr : Γ.Has "kissat_compact_variables" compactVarsSpec)
     (hqu : Γ.Has "kissat_compact_queue" compactQueueSpec)
     (hhp : Γ.Has "kissat_compact_heap" compactHeapSpec)
-    (hrw : Γ.Has "kissat_rewatch_arena" compactRewatchSpec) :
+    (hrw : Γ.Has "kissat_rewatch_arena" rewatchArenaSpec) :
     CompactCallees Γ compactEmpFrame :=
   { frame := compactFrameOk_emp
     flush := compactFlushCall_emp_of_spec hfl
-    mark := compactMarkLiveCall_emp_of_spec hmk
     map := compactAssignMapCall_emp_of_spec hmp
     ext := compactRecordExtCall_emp_of_spec hre
+    markReasons := compactMarkReasonsCall_emp_of_spec hmr
     bins := compactBinsCall_emp_of_spec hbn
     defrag := compactDefragCall_emp_of_spec hdf
     arena := compactArenaCall_emp_of_spec har
     vars := compactVarsCall_emp_of_spec hvr
     queue := compactQueueCall_emp_of_spec hqu
     heap := compactHeapCall_emp_of_spec hhp
-    rewatch := hrw }
+    rewatch := compactRewatch_emp_of_spec hrw }
 
 end LeanQbe.T.Examples.Kissat.Proofs.Compact

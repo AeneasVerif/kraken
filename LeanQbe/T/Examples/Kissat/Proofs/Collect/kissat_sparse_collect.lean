@@ -33,16 +33,17 @@ public theorem kissat_sparse_collect_wp (Γ : Env)
     ∀ xs m Q X, sparseCollectSpec xs m Q X →
       Func.wp Γ kissat_sparse_collect_body xs m Q X := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
-    ⟨h, F0, F_cur, vs, R, hb, hcap_b, hlen, ⟨dm0, oom0, hdm0_pos, hw_dm⟩, hdwl0, hnd, hdm0, hrmk0,
-      hm, hQ⟩
+    ⟨h, F0, F_cur, vs, R, hb, hcap_b, hlen, hw0, hdwl0, hnd, hdm0, hrmk0, hm, hQ⟩
   sym =>
     fsteps
-    fcall hImpl
-    · ftactic =>
-        sym =>
-          fsteps
-          ftactic =>
-            refine hQ _ _ _ _ _ _ _ _ _ _ _ _ _ _ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-              (by framecalc) <;> assumption
+    ftactic =>
+      refine wp_call_of_spec _ _ (hImpl _ m _ X ⟨h, F0, F_cur, vs, R, hb, hcap_b, hlen,
+        hw0, hdwl0, hnd, hdm0, hrmk0, hm,
+        fun r h' vs' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 hm' => ?_⟩)
+      sym =>
+        fsteps
+        ftactic =>
+          exact hQ r h' vs' m' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18
+            hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Collect

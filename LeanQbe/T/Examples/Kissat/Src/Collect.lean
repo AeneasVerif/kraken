@@ -445,7 +445,7 @@ u64 kissat_sparse_sweep_clause(FullHdr *h, u64 src, u64 dst, u32 old_sz, bool at
     u32 v = lit >> 1;
     if ((u64)v < cv && lvl[v] == 0u && vals[lit] != (i8)0) {
       if (vals[lit] > (i8)0) { return 0xFFFFFFFFULL; }
-    } else if ((u64)v < cv && is_red && (fl[v] & FL_ACTIVE) == 0u) {
+    } else if ((u64)v < cv && is_red && !is_rsn && (fl[v] & FL_ACTIVE) == 0u) {
       return 0xFFFFFFFFULL;
     } else {
       ar[dst + 3ULL + (u64)new_sz] = lit;
@@ -453,7 +453,10 @@ u64 kissat_sparse_sweep_clause(FullHdr *h, u64 src, u64 dst, u32 old_sz, bool at
     }
     i = i + 1u;
   }
-  if (new_sz == 0u) { return 0xFFFFFFFEULL; }
+  if (new_sz == 0u) {
+    if (h->cur_level > 0ULL) { kissat_backtrack(h, 0ULL); }
+    return 0xFFFFFFFEULL;
+  }
   if (new_sz == 1u) {
     u32 ulit = ar[dst + 3ULL];
     if (h->cur_level > 0ULL) { kissat_backtrack(h, 0ULL); }
@@ -473,9 +476,13 @@ u64 kissat_sparse_sweep_clause(FullHdr *h, u64 src, u64 dst, u32 old_sz, bool at
     }
     u32 b0 = (l1 & PW_LIT_MASK) | PW_BIN_FLAG;
     u32 b1 = (l0 & PW_LIT_MASK) | PW_BIN_FLAG;
-    if (!kissat_push_watch(h, l0, b0, 0u, 1u)) { h->oom = 1ULL; return 0xFFFFFFFDULL; }
+    if (!kissat_push_watch(h, l0, b0, 0u, 1u)) {
+      if (h->cur_level > 0ULL) { kissat_backtrack(h, 0ULL); }
+      h->oom = 1ULL; return 0xFFFFFFFDULL;
+    }
     if (!kissat_push_watch(h, l1, b1, 0u, 1u)) {
       kissat_pop_watch(h, l0, 1u);
+      if (h->cur_level > 0ULL) { kissat_backtrack(h, 0ULL); }
       h->oom = 1ULL; return 0xFFFFFFFDULL;
     }
     h->num_binary = h->num_binary + 1ULL;
@@ -655,7 +662,7 @@ u64 kissat_sparse_collect_impl(FullHdr *h, bool use_first_red) {
     if (st == 0xFFFFFFFEULL) { unsat = true; break; }
     if (st == 0xFFFFFFFDULL) { break; }
     if (st == 1ULL) { new_unit = true; at_root = (h->cur_level == 0ULL); src = nsrc; continue; }
-    if (st == 0xFFFFFFFFULL) { src = nsrc; continue; }
+    if (st == 0xFFFFFFFFULL) { at_root = (h->cur_level == 0ULL); src = nsrc; continue; }
     u32 new_sz = (u32)st;
     u32 nhdr = hdr & (~(PH_SHRK | PH_RSN));
     ar[dst] = nhdr;

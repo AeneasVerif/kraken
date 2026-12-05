@@ -448,5 +448,12 @@ public structure SearchPropPost (canFlush isBeyond : Bool) (ignore_ref : BitVec 
     r = 0#64 ∧ ext' = ext ∧ vs' = vs ∧
     h' = ((((h.set_trail_end 0#64).set_propagated 0#64).set_unflushed 0#64).set_confl_ref
       0xFFFFFFFF#64).set_confl_type 0#64
+  no_large_pres :
+    (∀ l < 2 * h.cur_vars.toNat,
+      arenaWatchLargePairs vs.watch_stk
+        (watchOff vs.watch_vec l) (watchSize vs.watch_vec l) = []) →
+    ∀ l < 2 * h'.cur_vars.toNat,
+      arenaWatchLargePairs vs'.watch_stk
+        (watchOff vs'.watch_vec l) (watchSize vs'.watch_vec l) = []
 
 end LeanQbe.T.Examples.Kissat.Spec.PropSearch

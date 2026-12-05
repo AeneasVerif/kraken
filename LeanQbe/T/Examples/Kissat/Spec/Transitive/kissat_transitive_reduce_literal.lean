@@ -29,19 +29,20 @@ literal detection, while framing `arena`, `work_stk1`, `mark`, `lit_mark`, `last
 `wsort`, `delayed`, and `scratch_buf`. -/
 @[expose] def transitiveReduceLiteralSpec : Spec [i64, i32, .bool] [.bool] :=
   fun (hp, src, _stop_early, ()) m Q _ =>
-    ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals)
-      (R : Mem 64 → Prop),
-      DenseHdrBounds h ∧ ArrLensOk h transLitArrs vs ∧
+    ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
+      (vs : ArrVals) (R : Mem 64 → Prop),
+      M6Geom hp ext ∧ DenseHdrBounds h ∧ ArrLensOk h transLitArrs vs ∧
       CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
       h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
       src.toNat < 2 * h.cur_vars.toNat ∧
-      (Eq (h.At hp) ⋆ ArrSet h transLitArrs vs ⋆ R) m ∧
-      ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h transLitArrs vs ⋆ R) m ∧
+      ∀ (ok : Bool) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
+        M6Geom hp ext' → M6ExtW2aRel ext ext' →
         TransLitFrame h h' → vs'.arena = vs.arena →
         DenseHdrBounds h' → ArrLensOk h' transLitArrs vs' →
         CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
         (ok = false → F0.Unsat) →
-        (Eq (h'.At hp) ⋆ ArrSet h' transLitArrs vs' ⋆ R) m' →
+        (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' transLitArrs vs' ⋆ R) m' →
         Q (ok, ()) m'
 
 theorem transitiveReduceLiteralSpec_xfree : Spec.XFree transitiveReduceLiteralSpec := by xfree

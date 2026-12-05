@@ -6,6 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Transitive.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_add_ticks
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 public import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
@@ -656,6 +658,65 @@ public theorem transLitFrame_of_hdrStep {h h' : FullHdr}
   rw [hs]
   exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, hdm, hl0⟩
 
+public theorem transLitHdrStep_addTicksHdr (h : FullHdr) (ticks : BitVec 64) :
+    TransLitHdrStep h (Spec.Tiers.addTicksHdr h ticks) := by
+  unfold Spec.Tiers.addTicksHdr
+  split
+  · rw [TransLitHdrStep]; cases h; rfl
+  · rw [TransLitHdrStep]; cases h; rfl
+
+public theorem m6Geom_addTicksExt {hp sw probing stable ticks : BitVec 64}
+    {ext : List (BitVec 64)} (hm6 : M6Geom hp ext) :
+    M6Geom hp (Spec.Tiers.addTicksExt sw probing stable ext ticks) := by
+  dsimp only [Spec.Tiers.addTicksExt, Spec.Tiers.m6Ensure]
+  split
+  · exact hm6.set _ _
+  · refine ⟨hm6.cfg, ?_⟩
+    rw [List.length_set]
+    unfold Spec.Tiers.m6InitExt
+    simp only [List.length_set, List.length_replicate]
+    rfl
+
+public theorem m6ExtW2aRel_addTicksExt (sw probing stable : BitVec 64) (ext : List (BitVec 64))
+    (ticks : BitVec 64) :
+    M6ExtW2aRel ext (Spec.Tiers.addTicksExt sw probing stable ext ticks) := by
+  intro hi
+  have hidx_gt : 8 ≤ Spec.Tiers.addTicksIdx probing stable := by
+    unfold Spec.Tiers.addTicksIdx Spec.Config.m6WWmBase Spec.Tiers.m6WmProbingTicks
+      Spec.Tiers.m6WmStableTicks Spec.Tiers.m6WmFocusedTicks
+    split
+    · omega
+    · split <;> omega
+  have hidx_lt : Spec.Tiers.addTicksIdx probing stable < 288 := by
+    unfold Spec.Tiers.addTicksIdx Spec.Config.m6WWmBase Spec.Tiers.m6WmProbingTicks
+      Spec.Tiers.m6WmStableTicks Spec.Tiers.m6WmFocusedTicks
+    split
+    · omega
+    · split <;> omega
+  have hm : Spec.Tiers.m6Ensure sw ext = ext := by
+    unfold Spec.Tiers.m6Ensure
+    simp only [hi.2, ↓reduceIte]
+  unfold Spec.Tiers.addTicksExt
+  rw [hm]
+  refine ⟨⟨by rw [List.length_set]; exact hi.1,
+      by rw [List.getElem?_set_ne (by omega)]; exact hi.2⟩,
+    fun k hk1 hk8 => List.getElem?_set_ne (by omega)⟩
+
+public theorem watchSliceOk_ne_sentinel {F_cur : List (List Nat)} {cv alen : Nat}
+    {ar wstk : List (BitVec 32)} {lit p len : Nat} {w0 : BitVec 32}
+    (h : WatchSliceOk F_cur cv alen ar wstk lit p len) (hlen : 0 < len)
+    (hget : wstk[p]? = some w0) : w0 ≠ 0xFFFFFFFF#32 := by
+  cases h with
+  | empty => omega
+  | bin hp _ hne _ _ _ => exact (Option.some.inj (hp.symm.trans hget)) ▸ hne
+  | large hp _ hf _ _ _ =>
+    rw [← Option.some.inj (hp.symm.trans hget)]
+    intro heq; rw [heq] at hf; exact absurd hf (by decide)
+
+public theorem flushTrailArrs_subset_transReductionArrs :
+    Spec.PropSearch.flushTrailArrs ⊆ transReductionArrs := by
+  decide
+
 /-- Context-invariant closure laws for `kissat_transitive_reduce_literal`. -/
 public structure TransLitCtxOk
     (Ctx : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop) : Prop where
@@ -694,6 +755,14 @@ public structure TransRedCtxOk
   set_work_stk1 : ∀ {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {ws1' : List (BitVec 32)}
       {R_ctx : Mem 64 → Prop},
     ws1'.length = vs.work_stk1.length → Ctx hp h vs R_ctx → Ctx hp h (vs.set .work_stk1 ws1') R_ctx
+  set_work_stk2 : ∀ {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {ws2' : List (BitVec 32)}
+      {R_ctx : Mem 64 → Prop},
+    ws2'.length = vs.work_stk2.length → Ctx hp h vs R_ctx → Ctx hp h (vs.set .work_stk2 ws2') R_ctx
+  flush_step : ∀ {hp : BitVec 64} {h h' : FullHdr} {vs vs' : ArrVals} {R_ctx : Mem 64 → Prop},
+    Spec.PropSearch.FlushTrailHdrPres h h' →
+    (∀ a, a ∉ Spec.PropSearch.flushTrailArrs → vs' a = vs a) →
+    ArrLensOk h' Spec.PropSearch.flushTrailArrs vs' →
+    Ctx hp h vs R_ctx → Ctx hp h' vs' R_ctx
 
 /-- Empty context predicate for standalone `Spec.Transitive` instantiations. -/
 @[expose] public def EmpCtx (_ : BitVec 64) (_ : FullHdr) (_ : ArrVals)
@@ -713,7 +782,9 @@ public theorem transRedCtxOk_emp : TransRedCtxOk EmpCtx :=
     set_trail := fun _ h => h
     set_watch_vec := fun _ h => h
     set_watch_stk := fun _ h => h
-    set_work_stk1 := fun _ h => h }
+    set_work_stk1 := fun _ h => h
+    set_work_stk2 := fun _ h => h
+    flush_step := fun _ _ _ h => h }
 
 /-- Lift a `TransReduction` context invariant into a `TransReduceLiteral` context invariant by
 carrying `ArrSet h transRedExtraArrs vs` inside `R_lit`. -/
@@ -845,21 +916,23 @@ public theorem liftTransLitCtx_ok
     (Ctx : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop) :
     Spec [i64, i32, .bool] [.bool] :=
   fun (hp, src, _stop_early, ()) m Q _ =>
-    ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals)
-      (R_ctx R : Mem 64 → Prop),
-      DenseHdrBounds h ∧ ArrLensOk h transLitArrs vs ∧
+    ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
+      (vs : ArrVals) (R_ctx R : Mem 64 → Prop),
+      M6Geom hp ext ∧ DenseHdrBounds h ∧ ArrLensOk h transLitArrs vs ∧
       CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
       h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
       src.toNat < 2 * h.cur_vars.toNat ∧
       Ctx hp h vs R_ctx ∧
-      (Eq (h.At hp) ⋆ ArrSet h transLitArrs vs ⋆ R_ctx ⋆ R) m ∧
-      ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (R_ctx' : Mem 64 → Prop) (m' : Mem 64),
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h transLitArrs vs ⋆ R_ctx ⋆ R) m ∧
+      ∀ (ok : Bool) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals)
+        (R_ctx' : Mem 64 → Prop) (m' : Mem 64),
+        M6Geom hp ext' → M6ExtW2aRel ext ext' →
         TransLitFrame h h' → vs'.arena = vs.arena →
         DenseHdrBounds h' → ArrLensOk h' transLitArrs vs' →
         CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
         (ok = false → F0.Unsat) →
         Ctx hp h' vs' R_ctx' →
-        (Eq (h'.At hp) ⋆ ArrSet h' transLitArrs vs' ⋆ R_ctx' ⋆ R) m' →
+        (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' transLitArrs vs' ⋆ R_ctx' ⋆ R) m' →
         Q (ok, ()) m'
 
 /-- Context-parameterized small-footprint spec for `kissat_backtrack(h, 0)`. -/
@@ -878,6 +951,7 @@ public theorem liftTransLitCtx_ok
         vs'.work_stk1 = vs.work_stk1 → vs'.flags = vs.flags →
         h'.fuel = h.fuel → DenseHdrBounds h' → ArrLensOk h' transReductionArrs vs' →
         CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         Ctx hp h' vs' R_ctx' →
         (Eq (h'.At hp) ⋆ ArrSet h' transReductionArrs vs' ⋆ R_ctx' ⋆ R) m' →
         Q () m'
@@ -898,6 +972,7 @@ public theorem liftTransLitCtx_ok
         vs'.flags = vs.flags → vs'.work_stk1 = vs.work_stk1 →
         ArrLensOk h transReductionArrs vs' → CoreWitnessInv F0 F_cur h vs' →
         DenseWatchLargeOk h vs' →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         Ctx hp h vs' R_ctx' →
         (Eq (h.At hp) ⋆ ArrSet h transReductionArrs vs' ⋆ R_ctx' ⋆ R) m' →
         Q (ok, ()) m'
@@ -919,6 +994,7 @@ public theorem liftTransLitCtx_ok
         vs'.flags = vs.flags → vs'.work_stk1 = vs.work_stk1 →
         ArrLensOk h transReductionArrs vs' → CoreWitnessInv F0 F_cur h vs' →
         DenseWatchLargeOk h vs' →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         Ctx hp h vs' R_ctx' →
         (Eq (h.At hp) ⋆ ArrSet h transReductionArrs vs' ⋆ R_ctx' ⋆ R) m' →
         Q (ok, ()) m'
@@ -943,6 +1019,7 @@ public theorem liftTransLitCtx_ok
         ArenaPermEq h.arena_len.toNat vs.arena vs'.arena →
         vs'.work_stk1 = vs.work_stk1 →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) → (r = 1#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         Ctx hp h' vs' R_ctx' →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
           ArrSet h' transReductionArrs vs' ⋆ R_ctx' ⋆ R) m' →
@@ -970,6 +1047,7 @@ requiring `ArenaVarsNodup`. -/
         ArenaPermEq h.arena_len.toNat vs.arena vs'.arena →
         vs'.work_stk1 = vs.work_stk1 →
         (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) → (r = 1#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         Ctx hp h' vs' R_ctx' →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
           ArrSet h' transReductionArrs vs' ⋆ R_ctx' ⋆ R) m' →
@@ -995,6 +1073,7 @@ requiring `ArenaVarsNodup`. -/
         TransReductionFrame h h' → vs'.arena = vs.arena →
         DenseHdrBounds h' → ArrLensOk h' transReductionArrs vs' →
         CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         Ctx hp h' vs' R_ctx' →
         (Eq (h'.At hp) ⋆ ArrSet h' transReductionArrs vs' ⋆ R_ctx' ⋆ R) m' →
         Q () m'
@@ -1010,11 +1089,13 @@ requiring `ArenaVarsNodup`. -/
       (∀ i < n.toNat, (vs.work_stk1[i]?.getD 0#32).toNat < h.cur_vars.toNat) ∧
       Ctx hp h vs R_ctx ∧
       (Eq (h.At hp) ⋆ ArrSet h transReductionArrs vs ⋆ R_ctx ⋆ R) m ∧
-      ∀ (ws1' : List (BitVec 32)) (m' : Mem 64),
+      ∀ (ws1' ws2' : List (BitVec 32)) (m' : Mem 64),
         ws1'.length = vs.work_stk1.length →
+        ws2'.length = vs.work_stk2.length →
         (∀ i < n.toNat, (ws1'[i]?.getD 0#32).toNat < h.cur_vars.toNat) →
-        Ctx hp h (vs.set .work_stk1 ws1') R_ctx →
-        (Eq (h.At hp) ⋆ ArrSet h transReductionArrs (vs.set .work_stk1 ws1') ⋆ R_ctx ⋆ R) m' →
+        Ctx hp h ((vs.set .work_stk1 ws1').set .work_stk2 ws2') R_ctx →
+        (Eq (h.At hp) ⋆ ArrSet h transReductionArrs ((vs.set .work_stk1 ws1').set .work_stk2 ws2') ⋆
+          R_ctx ⋆ R) m' →
         Q () m'
 
 /-- Minimal loop-preserved header frame needed inside `kissat_transitive_reduction`. -/
@@ -1043,13 +1124,15 @@ public theorem TransRedLoopBase.of_transLitFrame {h h' : FullHdr}
 legacy `fullTransLitM6Spec`; `ar_opt = some ar` pins `vs_full.arena = ar`). -/
 @[expose] public def liftTransLitModeCtx
     (Ctx : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop)
-    (ar_opt : Option (List (BitVec 32))) (ws1_ref : List (BitVec 32)) :
+    (ar_opt : Option (List (BitVec 32))) (ws1_ref : List (BitVec 32))
+    (gu_ref : Option (BitVec 32)) :
     BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop :=
   fun hp h vs_lit R_lit =>
     ∃ (vs_full : ArrVals) (R_red : Mem 64 → Prop),
       (∀ a ∈ transLitArrs, vs_full a = vs_lit a) ∧
       (∀ ar, ar_opt = some ar → vs_full.arena = ar) ∧
       vs_full.work_stk1 = ws1_ref ∧
+      vs_full.glue_used[23]? = gu_ref ∧
       ArrLensOk h transRedExtraArrs vs_full ∧
       Ctx hp h vs_full R_red ∧
       R_lit = (ArrSet h transRedExtraArrs vs_full ⋆ R_red)
@@ -1060,25 +1143,32 @@ legacy `fullTransLitM6Spec`; `ar_opt = some ar` pins `vs_full.arena = ar`). -/
     (Ctx : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop) (vs_ref : ArrVals) :
     Spec [i64, i32, .bool] [.bool] :=
   fun (hp, src, _stop_early, ()) m Q _ =>
-    ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals)
-      (R_ctx R : Mem 64 → Prop),
-      DenseHdrBounds h ∧ ArrLensOk h transLitArrs vs ∧
+    ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (ext : List (BitVec 64))
+      (vs : ArrVals) (R_ctx R : Mem 64 → Prop),
+      M6Geom hp ext ∧ DenseHdrBounds h ∧ ArrLensOk h transLitArrs vs ∧
       CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
       src.toNat < 2 * h.cur_vars.toNat ∧
       vs.arena = vs_ref.arena ∧
-      liftTransLitModeCtx Ctx (some vs_ref.arena) vs_ref.work_stk1 hp h vs R_ctx ∧
-      (Eq (h.At hp) ⋆ ArrSet h transLitArrs vs ⋆ R_ctx ⋆ R) m ∧
-      ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (vs_ar' : List (BitVec 32))
-        (F_cur' : List (List Nat)) (R_ctx' : Mem 64 → Prop) (m' : Mem 64),
+      liftTransLitModeCtx Ctx (some vs_ref.arena) vs_ref.work_stk1 vs_ref.glue_used[23]?
+        hp h vs R_ctx ∧
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h transLitArrs vs ⋆ R_ctx ⋆ R) m ∧
+      ∀ (ok : Bool) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals)
+        (vs_ar' : List (BitVec 32)) (F_cur' : List (List Nat))
+        (R_ctx' : Mem 64 → Prop) (m' : Mem 64),
+        M6Geom hp ext' → M6ExtW2aRel ext ext' →
         TransRedLoopBase h h' →
         (strict = true → TransLitFrame h h' ∧ vs_ar' = vs.arena ∧ F_cur' = F_cur) →
         DenseHdrBounds h' → ArrLensOk h' transLitArrs vs' →
         CoreWitnessInv F0 F_cur' h' (vs'.set .arena vs_ar') →
         DenseWatchLargeOk h' (vs'.set .arena vs_ar') →
+        ArenaVarsNodup h'.arena_len.toNat vs_ar' →
         (ok = false → F0.Unsat) →
-        liftTransLitModeCtx Ctx (some vs_ar') vs_ref.work_stk1 hp h' vs' R_ctx' →
-        (Eq (h'.At hp) ⋆ ArrSet h' transLitArrs vs' ⋆ R_ctx' ⋆ R) m' →
+        liftTransLitModeCtx Ctx (some vs_ar') vs_ref.work_stk1 vs_ref.glue_used[23]?
+          hp h' vs' R_ctx' →
+        (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
+          ArrSet h' transLitArrs vs' ⋆ R_ctx' ⋆ R) m' →
         Q (ok, ()) m'
 
 /-- Context-parameterized `Spec.Transitive.transitiveReductionSpec`. -/
@@ -1102,6 +1192,7 @@ legacy `fullTransLitM6Spec`; `ar_opt = some ar` pins `vs_full.arena = ar`). -/
         CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
         ArenaPermEq h.arena_len.toNat vs.arena vs'.arena →
         (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         Ctx hp h' vs' R_ctx' →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
           ArrSet h' transReductionArrs vs' ⋆ R_ctx' ⋆ R) m' →
@@ -1117,7 +1208,8 @@ legacy `fullTransLitM6Spec`; `ar_opt = some ar` pins `vs_full.arena = ar`). -/
       (vs : ArrVals) (R_ctx R : Mem 64 → Prop),
       M6Geom hp ext ∧ DenseHdrBounds h ∧ DenseM6CapBounds h ∧
       ArrLensOk h transReductionArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧ h.dense_mode = 0#64 ∧
+      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      ArenaVarsNodup h.arena_len.toNat vs.arena ∧ h.dense_mode = 0#64 ∧
       Ctx hp h vs R_ctx ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
         ArrSet h transReductionArrs vs ⋆ R_ctx ⋆ R) m ∧
@@ -1129,7 +1221,9 @@ legacy `fullTransLitM6Spec`; `ar_opt = some ar` pins `vs_full.arena = ar`). -/
           ArenaPermEq h.arena_len.toNat vs.arena vs'.arena ∧ F_cur' = F_cur) →
         DenseHdrBounds h' → ArrLensOk h' transReductionArrs vs' →
         CoreWitnessInv F0 F_cur' h' vs' → DenseWatchLargeOk h' vs' →
+        ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         Ctx hp h' vs' R_ctx' →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
           ArrSet h' transReductionArrs vs' ⋆ R_ctx' ⋆ R) m' →

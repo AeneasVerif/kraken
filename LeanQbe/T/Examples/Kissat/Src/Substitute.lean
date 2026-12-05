@@ -189,7 +189,7 @@ bool kissat_substitute_binaries(FullHdr *h) {
   u32 *dbuf = (u32 *)h->scratch_buf;
   u64 dcap = h->scratch_cap;
   u32 *ustk = (u32 *)h->shrink_stk;
-  u64 ucap = h->max_vars << 1;
+  u64 ucap = h->max_vars;
   u64 un = 0ULL;
   u64 zi = 0ULL;
   while (zi < nlits) { lm[zi] = (u8)0; zi = zi + 1ULL; }

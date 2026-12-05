@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_dec_clause_count
 public import LeanQbe.T.Examples.Kissat.Src.Dense
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
@@ -30,6 +31,7 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Src.Dense
 
 private abbrev DplRest : List ArrayFieldTag :=
@@ -141,10 +143,10 @@ private theorem dpl_conflict_exit {F : BitVec 64 → FullHdr → Mem 64 → Prop
     ⟨hcl.trans hwL.cur_level_zero, by rw [hcv]; exact hwL.ext_sound, fun _ => huns,
      by rw [hcv, hal]; exact hwL.arena, by rw [hcv, hal, hwl, hdm]; exact hwL.watches,
      by rw [hte, hcv]; exact hwL.trail_lits_lt, by rw [hte]; exact hwL.trail_vars_nodup,
-     by rw [hcv]; exact hwL.vals_domain, by rw [hcv, hte]; exact hwL.vals_true_iff,
-     by rw [hcv, hte]; exact hwL.vals_false_iff, by rw [hte]; exact hwL.lvl_zero,
-     by rw [hte]; exact hwL.level0_sound, by rw [hte]; exact hwL.trail_pos_inv,
-     by rw [hte]; exact hwL.level0_rsn_none, by rw [hal]; exact hwL.srch_ok⟩
+     by rw [hcv]; exact hwL.vals_domain, by rw [hcv]; exact hwL.vals_neg_iff,
+     by rw [hte]; exact hwL.trail_vals_true, by rw [hcv]; exact hwL.vals_lvl_zero,
+     by rw [hcv]; exact hwL.vals_level0_sound, by rw [hte]; exact hwL.trail_pos_inv,
+     by rw [hcv]; exact hwL.vals_level0_rsn_none, by rw [hal]; exact hwL.srch_ok⟩
   refine hQ false hC vsL mC hfrC hbC hlenC hwC (by rw [hal]; exact hndL) (hpr.trans hprL)
     (by rw [hte]; exact hteL) (fun _ => ⟨hwL.ext_sound.2 huns, by rw [hinc]; decide⟩)
     (fun hf => by cases hf) ?_
@@ -608,36 +610,404 @@ private abbrev DplStateOk (F : BitVec 64 → FullHdr → Mem 64 → Prop) (F0 : 
     array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
     array (t := i32) h.arena vsL.arena ⋆ ArrSet h DplRest vsL ⋆ F hp hL ⋆ R) ml
 
+private abbrev DplRestNoFlags : List ArrayFieldTag :=
+  [.level, .reason, .trail, .trail_pos, .phases]
+
+private theorem dpl_hdrFrame_decClauseCountHdr (h : FullHdr) (hdr : BitVec 32) :
+    DenseHdrFrame h (decClauseCountHdr h hdr) := by
+  unfold decClauseCountHdr
+  by_cases h1 : (hdr &&& 0x00080000#32) ≠ 0#32
+  · simp [h1, DenseHdrFrame.refl]
+  · by_cases h2 : (hdr &&& 0x00400000#32) ≠ 0#32
+    · by_cases h3 : 0#64 < h.num_redundant
+      · simp [h1, h2, h3, FullHdr.set_num_redundant]
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · simp [h1, h2, h3, DenseHdrFrame.refl]
+    · by_cases h3 : 0#64 < h.num_irred
+      · simp [h1, h2, h3, FullHdr.set_num_irred]
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · simp [h1, h2, h3, DenseHdrFrame.refl]
+
+private theorem dpl_dec_clause_count_pres {F : BitVec 64 → FullHdr → Mem 64 → Prop}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h hL : FullHdr}
+    {vs vsL : ArrVals} {R : Mem 64 → Prop} {hdr0 : BitVec 32} {mD : Mem 64}
+    (hF : ∀ hp h h', DenseHdrFrame h h' → h'.trail_end = h.trail_end → F hp h = F hp h')
+    (hfrL : DensePropFrame h hL vs vsL) (hbL : DenseHdrBounds hL)
+    (hlenL : ArrLensOk hL densePropArrs vsL) (hwL : Level0WitnessInv F0 F_cur hL vsL)
+    (hmD : (Eq ((decClauseCountHdr hL hdr0).At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+      array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h.arena vsL.arena ⋆ ArrSet h DplRest vsL ⋆ F hp hL ⋆ R) mD) :
+    let hD := decClauseCountHdr hL hdr0
+    DensePropFrame h hD vs vsL ∧ DenseHdrBounds hD ∧ ArrLensOk hD densePropArrs vsL ∧
+    Level0WitnessInv F0 F_cur hD vsL ∧ hD.arena_len = hL.arena_len ∧
+    hD.propagated = hL.propagated ∧ hD.trail_end = hL.trail_end ∧
+    hD.inconsistent = hL.inconsistent ∧
+    (Eq (hD.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+      array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h.arena vsL.arena ⋆ ArrSet h DplRest vsL ⋆ F hp hD ⋆ R) mD := by
+  intro hD
+  have hhd := dpl_hdrFrame_decClauseCountHdr hL hdr0
+  have hred : ∀ x, DensePropFrame h (hL.set_num_redundant x) vs vsL ∧
+      DenseHdrBounds (hL.set_num_redundant x) ∧
+      Level0WitnessInv F0 F_cur (hL.set_num_redundant x) vsL ∧
+      (hL.set_num_redundant x).arena_len = hL.arena_len ∧
+      (hL.set_num_redundant x).propagated = hL.propagated ∧
+      (hL.set_num_redundant x).trail_end = hL.trail_end ∧
+      (hL.set_num_redundant x).inconsistent = hL.inconsistent := fun x =>
+    ⟨⟨hfrL.hdr.trans (by simp [FullHdr.set_num_redundant]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl,
+        rfl, rfl⟩),
+      hfrL.arena_len, hfrL.wlen, hfrL.fuel, hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk,
+      hfrL.arena_refs⟩, { hbL with }, { hwL with cur_level_zero := hwL.cur_level_zero },
+      rfl, rfl, rfl, rfl⟩
+  have hirr : ∀ x, DensePropFrame h (hL.set_num_irred x) vs vsL ∧
+      DenseHdrBounds (hL.set_num_irred x) ∧
+      Level0WitnessInv F0 F_cur (hL.set_num_irred x) vsL ∧
+      (hL.set_num_irred x).arena_len = hL.arena_len ∧
+      (hL.set_num_irred x).propagated = hL.propagated ∧
+      (hL.set_num_irred x).trail_end = hL.trail_end ∧
+      (hL.set_num_irred x).inconsistent = hL.inconsistent := fun x =>
+    ⟨⟨hfrL.hdr.trans (by simp [FullHdr.set_num_irred]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl,
+        rfl, rfl⟩),
+      hfrL.arena_len, hfrL.wlen, hfrL.fuel, hfrL.dense_mode, hfrL.watch_vec, hfrL.watch_stk,
+      hfrL.arena_refs⟩, { hbL with }, { hwL with cur_level_zero := hwL.cur_level_zero },
+      rfl, rfl, rfl, rfl⟩
+  have ⟨hfrD, hbD, hwD, halD, hprD, hteD, hincD⟩ :
+      DensePropFrame h hD vs vsL ∧ DenseHdrBounds hD ∧
+      Level0WitnessInv F0 F_cur hD vsL ∧ hD.arena_len = hL.arena_len ∧
+      hD.propagated = hL.propagated ∧ hD.trail_end = hL.trail_end ∧
+      hD.inconsistent = hL.inconsistent := by
+    dsimp only [hD, decClauseCountHdr]
+    repeat' split
+    all_goals first | exact ⟨hfrL, hbL, hwL, rfl, rfl, rfl, rfl⟩ | exact hred _ | exact hirr _
+  have hlenD : ArrLensOk hD densePropArrs vsL := fun a ha => by
+    rw [expectedArrLen_congr_hdr (h := hL) (h' := hD) hhd.cfg]
+    exact hlenL a ha
+  refine ⟨hfrD, hbD, hlenD, hwD, halD, hprD, hteD, hincD, ?_⟩
+  dsimp only [hD] at hmD ⊢; rw [← hF hp hL hD hhd hteD]; exact hmD
+
+private abbrev dplMarkElimAst (hp flPtr arenaPtr valuesPtr : BitVec 64) (cr csz : BitVec 32)
+    (Jdone : Cont []) : Expr Val Cont [.bool] :=
+  Expr.group
+    (fun (Js_2 : Tup Cont [[i32]]) =>
+      Blocks.cons
+        (fun (p_67 : Tup Val [i32]) =>
+          Expr.let_
+            { sig := [i32, i32], code := OpCode.cmp .ult i32 Ty.bool rfl,
+              args := (Arg.var p_67.fst, Arg.var csz, ()) } fun p_68 =>
+          Expr.jnz (Arg.var p_68.fst)
+            (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cr, ()) }
+              fun p_69 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var p_69.fst, Arg.imm 3, ()) } fun p_70 =>
+            Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_67.fst, ()) }
+              fun p_71 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var p_70.fst, Arg.var p_71.fst, ()) } fun p_72 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.mul i64,
+                args := (Arg.var p_72.fst, Arg.imm 4, ()) } fun p_73 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.add i64,
+                args := (Arg.var arenaPtr, Arg.var p_73.fst, ()) } fun p_74 =>
+            Expr.load i32 (Arg.var p_74.fst) fun ld_14 =>
+            Expr.let_
+              { sig := [i32, i32], code := OpCode.lshr i32,
+                args := (Arg.var ld_14, Arg.imm 1, ()) } fun p_75 =>
+            Expr.group
+              (fun (_ : Tup Cont [[]]) =>
+                Blocks.cons
+                  (fun (_ : Tup Val []) =>
+                    Expr.let_
+                      { sig := [i32, i32], code := OpCode.add i32,
+                        args := (Arg.var p_67.fst, Arg.imm 1, ()) } fun p =>
+                    Expr.jump Js_2.fst (Arg.var p.fst, ()))
+                  Blocks.nil)
+              fun (Js : Tup Cont [[]]) =>
+            Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_75.fst, ()) }
+              fun p_76 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var hp, Arg.imm 776, ()) }
+              fun p =>
+            Expr.load i64 (Arg.var p.fst) fun ld_15 =>
+            Expr.let_
+              { sig := [i64, i64], code := OpCode.cmp .ult i64 Ty.bool rfl,
+                args := (Arg.var p_76.fst, Arg.var ld_15, ()) } fun p =>
+            Expr.jnz (Arg.var p.fst)
+              (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_75.fst, ()) }
+                fun p =>
+              Expr.let_ { sig := [i32], code := OpCode.sext 32 64, args := (Arg.imm 1, ()) }
+                fun p_77 =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.shl i64,
+                  args := (Arg.var p.fst, Arg.var p_77.fst, ()) } fun p =>
+              Expr.let_
+                { sig := [i64, i64], code := OpCode.add i64,
+                  args := (Arg.var valuesPtr, Arg.var p.fst, ()) } fun p =>
+              Expr.load i8 (Arg.var p.fst) fun ld =>
+              Expr.let_ { sig := [i32], code := OpCode.trunc 32 8, args := (Arg.imm 0, ()) }
+                fun p =>
+              Expr.let_ { sig := [i8], code := OpCode.sext 8 32, args := (Arg.var ld, ()) }
+                fun p_78 =>
+              Expr.let_ { sig := [i8], code := OpCode.sext 8 32, args := (Arg.var p.fst, ()) }
+                fun p =>
+              Expr.let_
+                { sig := [i32, i32], code := OpCode.cmp .eq i32 Ty.bool rfl,
+                  args := (Arg.var p_78.fst, Arg.var p.fst, ()) } fun p =>
+              Expr.jnz (Arg.var p.fst)
+                (Expr.let_
+                  { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_75.fst, ()) }
+                  fun p =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.mul i64,
+                    args := (Arg.var p.fst, Arg.imm 4, ()) } fun p =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var flPtr, Arg.var p.fst, ()) } fun p =>
+                Expr.let_
+                  { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p_75.fst, ()) }
+                  fun p_79 =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.mul i64,
+                    args := (Arg.var p_79.fst, Arg.imm 4, ()) } fun p_80 =>
+                Expr.let_
+                  { sig := [i64, i64], code := OpCode.add i64,
+                    args := (Arg.var flPtr, Arg.var p_80.fst, ()) } fun p_81 =>
+                Expr.load i32 (Arg.var p_81.fst) fun ld =>
+                Expr.let_
+                  { sig := [i32, i32], code := OpCode.or i32,
+                    args := (Arg.var ld, Arg.imm 16, ()) } fun p_82 =>
+                Expr.store (Arg.var p_82.fst) (Arg.var p.fst) (Expr.jump Js.fst ()))
+                (Expr.jump Js.fst ()))
+              (Expr.jump Js.fst ()))
+            (Expr.jump Jdone ()))
+        Blocks.nil)
+    fun (Js_2 : Tup Cont [[i32]]) => Expr.jump Js_2.fst (Arg.imm 0, ())
+
+private theorem dpl_mark_elim_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 → Prop)
+    (Q : Post [.bool]) (X : XPost) (hp : BitVec 64) (h hD : FullHdr)
+    (F0 : CNF Nat) (F_cur : List (List Nat)) (vs vsL : ArrVals) (R : Mem 64 → Prop)
+    (cr csz : BitVec 32) (Jdone : Cont []) (mD : Mem 64)
+    (hfrD : DensePropFrame h hD vs vsL) (hbD : DenseHdrBounds hD)
+    (hlenD : ArrLensOk hD densePropArrs vsL) (hwD : Level0WitnessInv F0 F_cur hD vsL)
+    (hcr_mem : cr.toNat ∈ arenaClauseRefs vsL.arena hD.arena_len.toNat)
+    (hng : arenaClauseGarb vsL.arena cr.toNat = false)
+    (hcsz_eq : csz.toNat = arenaClauseSize vsL.arena cr.toNat)
+    (hmD : (Eq (hD.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+      array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h.arena vsL.arena ⋆ ArrSet h DplRest vsL ⋆ F hp hD ⋆ R) mD)
+    (hDone : ∀ (vs1 : ArrVals) (m1 : Mem 64),
+      vs1.arena = vsL.arena →
+      DensePropFrame h hD vs vs1 → ArrLensOk hD densePropArrs vs1 →
+      Level0WitnessInv F0 F_cur hD vs1 → ArenaVarsNodup hD.arena_len.toNat vs1.arena →
+      (Eq (hD.At hp) ⋆ array (t := i8) h.values vs1.values ⋆
+        array (t := i32) h.watch_vec vs1.watch_vec ⋆ array (t := i32) h.watch_stk vs1.watch_stk ⋆
+        array (t := i32) h.arena vs1.arena ⋆ ArrSet h DplRest vs1 ⋆ F hp hD ⋆ R) m1 →
+      Jdone () m1)
+    (hndD : ArenaVarsNodup hD.arena_len.toNat vsL.arena) :
+    wp Γ Q X (dplMarkElimAst hp hD.flags h.arena h.values cr csz Jdone) mD := by
+  have hmvD := hbD.max_vars_lt; have hacD := hbD.arena_cap_lt
+  have hcvD := hbD.cur_vars_le; have halD := hbD.arena_len_le
+  unfold dimacsBound at hmvD hacD
+  have har_len : vsL.arena.length = hD.arena_cap.toNat := hlenD .arena (by decide)
+  have hvals_len : vsL.values.length = 2 * hD.max_vars.toNat := hlenD .values (by decide)
+  have hfl_len : vsL.flags.length = hD.max_vars.toNat := hlenD .flags (by decide)
+  have hcr_wf := hwD.arena.refs_wf cr.toNat hcr_mem
+  have hbd_cr : cr.toNat + 3 + csz.toNat ≤ vsL.arena.length := by rw [hcsz_eq]; omega
+  have hfl_ptr : hD.flags = h.flags := congrArg FullHdrCfg.flags hfrD.hdr.cfg
+  have hmD_carve : (Eq (hD.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+      array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h.arena vsL.arena ⋆ array (t := i32) hD.flags vsL.flags ⋆
+      ArrSet h DplRestNoFlags vsL ⋆ F hp hD ⋆ R) mD := by
+    change (Eq (hD.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+      array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h.arena vsL.arena ⋆
+      (array (t := i32) h.flags vsL.flags ⋆ ArrSet h DplRestNoFlags vsL) ⋆ F hp hD ⋆ R) mD at hmD
+    rw [← hfl_ptr] at hmD
+    framecalc
+  clear hmD
+  let Inv : (BitVec 32 × ArrVals) → Mem 64 → Prop := fun (mi, vsS) ml =>
+    mi.toNat ≤ csz.toNat ∧
+    vsS.values = vsL.values ∧ vsS.watch_vec = vsL.watch_vec ∧
+    vsS.watch_stk = vsL.watch_stk ∧ vsS.arena = vsL.arena ∧
+    ArrSet h DplRestNoFlags vsS = ArrSet h DplRestNoFlags vsL ∧
+    vsS.flags.length = hD.max_vars.toNat ∧
+    ArrLensOk hD densePropArrs vsS ∧
+    Level0WitnessInv F0 F_cur hD vsS ∧
+    (Eq (hD.At hp) ⋆ array (t := i8) h.values vsS.values ⋆
+      array (t := i32) h.watch_vec vsS.watch_vec ⋆ array (t := i32) h.watch_stk vsS.watch_stk ⋆
+      array (t := i32) h.arena vsS.arena ⋆ array (t := i32) hD.flags vsS.flags ⋆
+      ArrSet h DplRestNoFlags vsS ⋆ F hp hD ⋆ R) ml
+  unfold dplMarkElimAst
+  refine wp_while_state1 (α := BitVec 32 × ArrVals) (t := i32) (fun st => st.1)
+    (fun st => csz.toNat - st.1.toNat) Inv ?_ ?_
+  · intro _ hIn
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        exact hIn (0#32, vsL) mD ⟨Nat.zero_le _, rfl, rfl, rfl, rfl, rfl, hfl_len, hlenD,
+          hwD, hmD_carve⟩
+  · rintro _ ⟨mi, vsS⟩ ml
+      ⟨hmi_le, hvs_eq, hwv_eq, hws_eq, har_eq, hrest_eq, hflS_len, hlenS, hwS, hmS⟩ hLoop
+    rw [Blocks.get_here]; dsimp only
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hmi_lt : mi.toNat < csz.toNat := by assumption
+          have hmi_ar : cr.toNat + 3 + mi.toNat < vsS.arena.length := by rw [har_eq]; omega
+          have hcr_n : (cr.setWidth 64).toNat = cr.toNat := bv32_setWidth64_toNat cr
+          have hidx_k := dpl_idx_add3_zext_mul4 (cr.setWidth 64) mi (by rw [hcr_n]; omega)
+          have hmi_inc : (mi + 1#32).toNat = mi.toNat + 1 := by
+            have := csz.isLt; bv_omega
+          have hlt_dec : csz.toNat - (mi + 1#32).toNat < csz.toNat - mi.toNat := by
+            rw [hmi_inc]; omega
+          refine wp_join_group (ts := []) (fun _ mN => ∃ vsN, Inv (mi + 1#32, vsN) mN) ?_ ?_
+          · rintro _ ⟨⟩ mN ⟨vsN, hinvN⟩
+            rw [Blocks.get_here]
+            exact hLoop (mi + 1#32, vsN) mN hlt_dec hinvN
+          · intro _ hNext
+            let ml32 := vsS.arena[((cr.setWidth 64 + 3#64 + mi.setWidth 64) * 4#64).toNat / 4]'
+              (by rw [hidx_k, hcr_n]; exact hmi_ar)
+            let mv := ml32 >>> 1#32
+            have hmv_n : (mv.setWidth 64).toNat = mv.toNat := bv32_setWidth64_toNat mv
+            have hidx_raw : (cr.toNat + 3 + mi.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
+                cr.toNat + 3 + mi.toNat := by
+              rw [Nat.mod_eq_of_lt (by omega), show (4 : Nat) % 2 ^ 64 = 4 from rfl,
+                Nat.mod_eq_of_lt (by omega)]
+              omega
+            have hml_eq : ml32 = vsL.arena[cr.toNat + 3 + mi.toNat]'(by
+                rw [← har_eq]; exact hmi_ar) := by
+              simp only [ml32, hidx_k, hcr_n, har_eq]
+            have hml_raw :
+                vsS.arena[(cr.toNat + 3 + mi.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'
+                  (by rw [hidx_raw]; exact hmi_ar) = ml32 := by
+              rw [hml_eq]; congr 1
+            have hmv_lt : mv.toNat < hD.cur_vars.toNat := by
+              have hmi_arL : cr.toNat + 3 + mi.toNat < vsL.arena.length := by
+                rw [← har_eq]; exact hmi_ar
+              have hm_lit := (arenaClauseLits_mem_iff (by rw [← hcsz_eq]; exact hbd_cr)).mpr
+                ⟨mi.toNat, by rw [← hcsz_eq]; exact hmi_lt, by
+                  rw [List.getElem?_eq_getElem hmi_arL, Option.getD_some]⟩
+              have hl_lt := hwD.arena.lits_lt cr.toNat hcr_mem hng _ hm_lit
+              rw [← hml_eq] at hl_lt
+              have hsh : mv.toNat = ml32.toNat / 2 := by
+                rw [show mv = ml32 >>> (1#32 : BitVec 32).toNat from rfl,
+                  BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+                rfl
+              omega
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  have hshl_mv :
+                      ((mv.setWidth 64) <<<
+                        (BitVec.signExtend 64 (1#32 : BitVec 32)).toNat).toNat =
+                      2 * mv.toNat := by
+                    have h1 : (BitVec.signExtend 64 (1#32 : BitVec 32)).toNat = 1 := by decide
+                    rw [h1, BitVec.toNat_shiftLeft, hmv_n, Nat.shiftLeft_eq, Nat.pow_one,
+                      Nat.mod_eq_of_lt (by omega)]
+                    omega
+                  have hmv2_bd : 2 * mv.toNat < vsS.values.length := by
+                    rw [hvs_eq, hvals_len]; omega
+                  have hmv_fl : mv.toNat < vsS.flags.length := by rw [hflS_len]; omega
+                  have hidx_fl := dpl_idx_mul4 (mv.setWidth 64) (by omega)
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic =>
+                        rename_i m1 pk1 hpk1 _ hm1
+                        let vsN := { vsS with flags := pk1 }
+                        have hfl'_len : pk1.length = hD.max_vars.toNat := by
+                          rw [hpk1, List.length_set, hflS_len]
+                        have hlenN : ArrLensOk hD densePropArrs vsN := fun a ha => by
+                          cases a with
+                          | flags => exact hfl'_len
+                          | _ => exact hlenS _ ha
+                        have hwN : Level0WitnessInv F0 F_cur hD vsN :=
+                          { hwS with cur_level_zero := hwS.cur_level_zero }
+                        have hrestN : ArrSet h DplRestNoFlags vsN = ArrSet h DplRestNoFlags vsS :=
+                          ArrSet.congr_vals fun a ha => by
+                            cases a <;> first | rfl | exact absurd ha (by decide)
+                        refine ⟨vsN, by omega, hvs_eq, hwv_eq, hws_eq, har_eq,
+                          hrestN.trans hrest_eq, hfl'_len, hlenN, hwN, ?_⟩
+                        rw [hrestN]
+                        dsimp only [vsN]
+                        framecalc
+              · ftactic =>
+                  exact ⟨vsS, by omega, hvs_eq, hwv_eq, hws_eq, har_eq, hrest_eq,
+                    hflS_len, hlenS, hwS, hmS⟩
+      · ftactic =>
+          have hfrS : DensePropFrame h hD vs vsS :=
+            ⟨hfrD.hdr, hfrD.arena_len, hfrD.wlen, hfrD.fuel, hfrD.dense_mode,
+              by rw [hwv_eq]; exact hfrD.watch_vec, by rw [hws_eq]; exact hfrD.watch_stk,
+              by rw [har_eq]; exact hfrD.arena_refs⟩
+          have hmS_uncarve : (Eq (hD.At hp) ⋆ array (t := i8) h.values vsS.values ⋆
+              array (t := i32) h.watch_vec vsS.watch_vec ⋆
+              array (t := i32) h.watch_stk vsS.watch_stk ⋆
+              array (t := i32) h.arena vsS.arena ⋆ ArrSet h DplRest vsS ⋆ F hp hD ⋆ R) ml := by
+            change (Eq (hD.At hp) ⋆ array (t := i8) h.values vsS.values ⋆
+              array (t := i32) h.watch_vec vsS.watch_vec ⋆
+              array (t := i32) h.watch_stk vsS.watch_stk ⋆
+              array (t := i32) h.arena vsS.arena ⋆
+              (array (t := i32) h.flags vsS.flags ⋆ ArrSet h DplRestNoFlags vsS) ⋆
+              F hp hD ⋆ R) ml
+            rw [← hfl_ptr]
+            framecalc
+          exact hDone vsS ml har_eq hfrS hlenS hwS (by rw [har_eq]; exact hndD) hmS_uncarve
+
+private abbrev dplMarkGarbBodyAst (hp arenaPtr : BitVec 64) (cr hdr0 csz : BitVec 32)
+    (p2 : BitVec 64) (Jloop : Cont [i64]) : Expr Val Cont [.bool] :=
+  Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cr, ()) } fun p_63 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_63.fst, Arg.imm 4, ()) }
+    fun p_64 =>
+  Expr.let_
+    { sig := [i64, i64], code := OpCode.add i64,
+      args := (Arg.var arenaPtr, Arg.var p_64.fst, ()) } fun p_65 =>
+  Expr.let_
+    { sig := [i32, i32], code := OpCode.or i32, args := (Arg.var hdr0, Arg.imm 524288, ()) }
+    fun p_66 =>
+  Expr.store (Arg.var p_66.fst) (Arg.var p_65.fst)
+    (Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var hp, Arg.imm 472, ()) }
+      fun p_67 =>
+    Expr.load i64 (Arg.var p_67.fst) fun ld =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var ld, Arg.imm 3, ()) }
+      fun p_68 =>
+    Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var csz, ()) } fun p_69 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var p_68.fst, Arg.var p_69.fst, ()) } fun p_70 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var hp, Arg.imm 472, ()) }
+      fun p_71 =>
+    Expr.store (Arg.var p_70.fst) (Arg.var p_71.fst) (Expr.jump Jloop (Arg.var p2, ())))
+
 private abbrev dplPostScanAst (hp arenaPtr valuesPtr : BitVec 64) (cr hdr0 csz : BitVec 32)
     (p2 : BitVec 64) (Jloop : Cont [i64]) (p_62 : Tup Val [.bool, i32, i32, i32]) :
     Expr Val Cont [.bool] :=
   Expr.jnz (Arg.var p_62.fst)
-    (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var cr, ()) } fun p_63 =>
+    (Expr.call (as := [i64, i32]) (bs := []) "kissat_dec_clause_count"
+      (Arg.var hp, Arg.var hdr0, ()) fun (_ : Tup Val []) =>
+    Expr.group
+      (fun (_ : Tup Cont [[]]) =>
+        Blocks.cons
+          (fun (_ : Tup Val []) => dplMarkGarbBodyAst hp arenaPtr cr hdr0 csz p2 Jloop)
+          Blocks.nil)
+      fun (Js : Tup Cont [[]]) =>
     Expr.let_
-      { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_63.fst, Arg.imm 4, ()) }
+      { sig := [i32, i32], code := OpCode.and i32, args := (Arg.var hdr0, Arg.imm 4194304, ()) }
       fun p_64 =>
     Expr.let_
-      { sig := [i64, i64], code := OpCode.add i64,
-        args := (Arg.var arenaPtr, Arg.var p_64.fst, ()) } fun p_65 =>
-    Expr.let_
-      { sig := [i32, i32], code := OpCode.or i32, args := (Arg.var hdr0, Arg.imm 524288, ()) }
-      fun p_66 =>
-    Expr.store (Arg.var p_66.fst) (Arg.var p_65.fst)
+      { sig := [i32, i32], code := OpCode.cmp .eq i32 Ty.bool rfl,
+        args := (Arg.var p_64.fst, Arg.imm 0, ()) } fun p_65 =>
+    Expr.jnz (Arg.var p_65.fst)
       (Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var hp, Arg.imm 472, ()) }
-        fun p_67 =>
-      Expr.load i64 (Arg.var p_67.fst) fun ld =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var ld, Arg.imm 3, ()) }
-        fun p_68 =>
-      Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var csz, ()) } fun p_69 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64,
-          args := (Arg.var p_68.fst, Arg.var p_69.fst, ()) } fun p_70 =>
-      Expr.let_
-        { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var hp, Arg.imm 472, ()) }
-        fun p_71 =>
-      Expr.store (Arg.var p_70.fst) (Arg.var p_71.fst) (Expr.jump Jloop (Arg.var p2, ()))))
+        { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var hp, Arg.imm 800, ()) }
+        fun p_66 =>
+      Expr.load i64 (Arg.var p_66.fst) fun ld_13 =>
+      dplMarkElimAst hp ld_13 arenaPtr valuesPtr cr csz Js.fst)
+      (Expr.jump Js.fst ()))
     (Expr.let_
       { sig := [i32, i32], code := OpCode.cmp .eq i32 Ty.bool rfl,
         args := (Arg.var p_62.snd.fst, Arg.imm 0, ()) } fun p_63 =>
@@ -685,9 +1055,91 @@ private abbrev dplPostScanAst (hp arenaPtr valuesPtr : BitVec 64) (cr hdr0 csz :
           (Expr.jump Js.fst ()))
         (Expr.jump Js.fst ())))
 
+private theorem dpl_post_scan_sat_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 → Prop)
+    (hF : ∀ hp h h', DenseHdrFrame h h' → h'.trail_end = h.trail_end → F hp h = F hp h')
+    (_hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec)
+    (Q : Post [.bool]) (X : XPost) (hp p2 : BitVec 64) (h hD : FullHdr) (F0 : CNF Nat)
+    (F_cur : List (List Nat)) (vs vsL : ArrVals) (R : Mem 64 → Prop)
+    (nl32 cr hdr0 csz : BitVec 32) (end64 : BitVec 64) (Jloop : Cont [i64]) (mD : Mem 64)
+    (hfrD : DensePropFrame h hD vs vsL) (hbD : DenseHdrBounds hD)
+    (hlenD : ArrLensOk hD densePropArrs vsL) (hwD : Level0WitnessInv F0 F_cur hD vsL)
+    (hndD : ArenaVarsNodup hD.arena_len.toNat vsL.arena)
+    (hprD : hD.propagated = h.propagated) (hteD : h.trail_end.toNat ≤ hD.trail_end.toNat)
+    (hincD : hD.inconsistent = h.inconsistent) (hcr_ar : cr.toNat < vsL.arena.length)
+    (hcr_mem : cr.toNat ∈ arenaClauseRefs vsL.arena hD.arena_len.toNat)
+    (hng : arenaClauseGarb vsL.arena cr.toNat = false)
+    (hcsz_eq : csz.toNat = arenaClauseSize vsL.arena cr.toNat)
+    (hslice2 : DenseWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vsL.arena vs.watch_stk
+      nl32.toNat p2.toNat (end64.toNat - p2.toNat))
+    (hhdr0 : hdr0 = vsL.arena[cr.toNat]'hcr_ar)
+    (hmD : (Eq (hD.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+      array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
+      array (t := i32) h.arena vsL.arena ⋆ ArrSet h DplRest vsL ⋆ F hp hD ⋆ R) mD)
+    (hCont : ∀ h1 vs1 m1,
+      DplStateOk F F0 F_cur hp h vs R h1 vs1 m1 →
+      DenseWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs1.arena vs.watch_stk
+        nl32.toNat p2.toNat (end64.toNat - p2.toNat) →
+      Jloop (p2, ()) m1) :
+    wp Γ Q X (Expr.group
+      (fun (_ : Tup Cont [[]]) =>
+        Blocks.cons
+          (fun (_ : Tup Val []) => dplMarkGarbBodyAst hp h.arena cr hdr0 csz p2 Jloop)
+          Blocks.nil)
+      fun (Js : Tup Cont [[]]) =>
+      Expr.let_
+        { sig := [i32, i32], code := OpCode.and i32,
+          args := (Arg.var hdr0, Arg.imm 4194304, ()) } fun p_64 =>
+      Expr.let_
+        { sig := [i32, i32], code := OpCode.cmp .eq i32 Ty.bool rfl,
+          args := (Arg.var p_64.fst, Arg.imm 0, ()) } fun p_65 =>
+      Expr.jnz (Arg.var p_65.fst)
+        (Expr.let_
+          { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var hp, Arg.imm 800, ()) }
+          fun p_66 =>
+        Expr.load i64 (Arg.var p_66.fst) fun ld_13 =>
+        dplMarkElimAst hp ld_13 h.arena h.values cr csz Js.fst)
+        (Expr.jump Js.fst ())) mD := by
+  have halD : hD.arena_len = h.arena_len := hfrD.arena_len
+  have hacD : hD.arena_cap = h.arena_cap := congrArg FullHdrCfg.arena_cap hfrD.hdr.cfg
+  have hac0 := hbD.arena_cap_lt; unfold dimacsBound at hac0
+  have harD_len : vsL.arena.length = h.arena_cap.toNat := by
+    rw [← hacD]; exact hlenD .arena (by decide)
+  have hcr_n : (cr.setWidth 64).toNat = cr.toNat := bv32_setWidth64_toNat cr
+  have hidx_cr := dpl_idx_mul4 (cr.setWidth 64) (by omega)
+  refine wp_join_group (ts := []) (fun _ mE => ∃ vsE,
+    vsE.arena = vsL.arena ∧ DensePropFrame h hD vs vsE ∧ ArrLensOk hD densePropArrs vsE ∧
+    Level0WitnessInv F0 F_cur hD vsE ∧ ArenaVarsNodup hD.arena_len.toNat vsE.arena ∧
+    (Eq (hD.At hp) ⋆ array (t := i8) h.values vsE.values ⋆
+      array (t := i32) h.watch_vec vsE.watch_vec ⋆ array (t := i32) h.watch_stk vsE.watch_stk ⋆
+      array (t := i32) h.arena vsE.arena ⋆ ArrSet h DplRest vsE ⋆ F hp hD ⋆ R) mE) ?_ ?_
+  · rintro _ ⟨⟩ mE ⟨vsE, harE_eq, hfrE, hlenE, hwE, hndE, hmE⟩
+    rw [Blocks.get_here]
+    unfold dplMarkGarbBodyAst
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        refine dpl_mark_garb_step (hp := hp) (R := R) hF hfrE hbD hlenE hwE hndE
+          (by rw [harE_eq]; exact hcr_mem) (by rw [harE_eq]; exact hcr_ar)
+          (ag' := hD.arena_garbage + 3#64 + csz.setWidth 64) ?_ ?_
+        · simp only [harE_eq]; framecalc
+        · intro h1 vs1 hfr1 hb1 hlen1 hw1 hnd1 hpr1 hte1 hinc1 hm1
+          exact hCont h1 vs1 _
+            ⟨hfr1, hb1, hlen1, hw1, hnd1, hpr1.trans hprD, hte1 ▸ hteD, hinc1.trans hincD, hm1⟩
+            (dpl_slice_trans hfrD hfr1 hslice2)
+  · intro Js hJs
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          exact dpl_mark_elim_wp Γ F Q X hp h hD F0 F_cur vs vsL R cr csz Js mD hfrD hbD
+            hlenD hwD hcr_mem hng hcsz_eq hmD (fun vs1 m1 har1 hfr1 hlen1 hw1 hnd1 hm1 =>
+              hJs () m1 ⟨vs1, har1, hfr1, hlen1, hw1, hnd1, hm1⟩) hndD
+      · ftactic =>
+          exact ⟨vsL, rfl, hfrD, hlenD, hwD, hndD, hmD⟩
+
 private theorem dpl_post_scan_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 → Prop)
     (hF : ∀ hp h h', DenseHdrFrame h h' → h'.trail_end = h.trail_end → F hp h = F hp h')
     (hAssign : Γ.Has "kissat_assign_at_level" (assignAtLevelSpecWith F))
+    (_hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec)
     (Q : Post [.bool]) (X : XPost) (hp p2 : BitVec 64) (h hL : FullHdr) (F0 : CNF Nat)
     (F_cur : List (List Nat)) (vs vsL : ArrVals) (R : Mem 64 → Prop)
     (nl32 cr csz : BitVec 32) (end64 : BitVec 64)
@@ -744,14 +1196,27 @@ private theorem dpl_post_scan_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 6
   sym =>
     fsteps_nogrp
     · ftactic =>
-        refine dpl_mark_garb_step (hp := hp) (R := R) hF hfrL hbL hlenL hwL hndL
-          (by rw [halL]; exact hcr_mem) hcr_ar
-          (ag' := hL.arena_garbage + 3#64 + csz.setWidth 64) ?_ ?_
-        · clear hmL; framecalc
-        · intro h1 vs1 hfr1 hb1 hlen1 hw1 hnd1 hpr1 hte1 hinc1 hm1
-          exact hCont h1 vs1 _
-            ⟨hfr1, hb1, hlen1, hw1, hnd1, hpr1.trans hprL, hte1 ▸ hteL, hinc1.trans hincL, hm1⟩
-            (dpl_slice_trans hfrL hfr1 hslice2)
+        have hm_pre : (Eq (hL.At hp) ⋆ (array (t := i8) h.values vsL.values ⋆
+            array (t := i32) h.watch_vec vsL.watch_vec ⋆
+            array (t := i32) h.watch_stk vsL.watch_stk ⋆
+            array (t := i32) h.arena vsL.arena ⋆ ArrSet h DplRest vsL ⋆ F hp hL ⋆ R)) ml := by
+          framecalc
+        refine wp_call_of_spec _ _ (_hDec _ ml _ X ?_)
+        dsimp only [decClauseCountSpec, vals, Arg.val]
+        refine ⟨hL, _, hm_pre, fun mD hmD => ?_⟩
+        have hmD1 : (Eq ((decClauseCountHdr hL (vsL.arena[cr.toNat]'hcr_ar)).At hp) ⋆
+            array (t := i8) h.values vsL.values ⋆
+            array (t := i32) h.watch_vec vsL.watch_vec ⋆
+            array (t := i32) h.watch_stk vsL.watch_stk ⋆
+            array (t := i32) h.arena vsL.arena ⋆ ArrSet h DplRest vsL ⋆ F hp hL ⋆ R) mD := by
+          framecalc
+        obtain ⟨hfrD, hbD, hlenD, hwD, halD, hprD, hteD, hincD, hmD'⟩ :=
+          dpl_dec_clause_count_pres hF hfrL hbL hlenL hwL hmD1
+        exact dpl_post_scan_sat_wp Γ F hF _hDec Q X hp p2 h _ F0 F_cur vs vsL R nl32 cr
+          (vsL.arena[cr.toNat]'hcr_ar) csz end64 Jloop mD hfrD hbD hlenD hwD
+          (by rw [halD]; exact hndL) (hprD.trans hprL) (by rw [hteD]; exact hteL)
+          (hincD.trans hincL) hcr_ar (by rw [halD, halL]; exact hcr_mem) hng hcsz_eq hslice2 rfl
+          hmD' hCont
     · ftactic =>
         have hsf : sat = false := by cases sat <;> simp_all
         have h0 : nf = 0#32 := by assumption
@@ -885,9 +1350,56 @@ private abbrev dplWhileAst (hp valuesPtr wstkPtr arenaPtr nlits off64 end64 : Bi
                               args := (Arg.var hp, Arg.imm 544, ()) } fun p_58 =>
                           Expr.store (Arg.var p_57.fst) (Arg.var p_58.fst)
                             (Expr.ret (Arg.imm false, ()))))))
-                    (Expr.call (as := [i64, i32, i32, i32]) (bs := []) "kissat_assign_at_level"
-                      (Arg.var hp, Arg.var p_38.fst, Arg.imm 4294967295, Arg.imm 0, ())
-                      fun (_ : Tup Val []) => Expr.jump Js_1.fst (Arg.var p_35.fst, ())))))
+                    (Expr.let_
+                      { sig := [i64, i64], code := OpCode.add i64,
+                        args := (Arg.var hp, Arg.imm 800, ()) } fun p_53 =>
+                    Expr.load i64 (Arg.var p_53.fst) fun ld =>
+                    Expr.group
+                      (fun (_Js : Tup Cont [[]]) =>
+                        Blocks.cons
+                          (fun (_ : Tup Val []) => Expr.jump Js_1.fst (Arg.var p_35.fst, ()))
+                          Blocks.nil)
+                      fun Js =>
+                    Expr.let_
+                      { sig := [i32, i32], code := OpCode.lshr i32,
+                        args := (Arg.var p_38.fst, Arg.imm 1, ()) } fun p_54 =>
+                    Expr.let_
+                      { sig := [i32], code := OpCode.zext 32 64,
+                        args := (Arg.var p_54.fst, ()) } fun p_55 =>
+                    Expr.let_
+                      { sig := [i64, i64], code := OpCode.add i64,
+                        args := (Arg.var hp, Arg.imm 776, ()) } fun p_56 =>
+                    Expr.load i64 (Arg.var p_56.fst) fun ld_9 =>
+                    Expr.let_
+                      { sig := [i64, i64], code := OpCode.cmp .ult i64 Ty.bool rfl,
+                        args := (Arg.var p_55.fst, Arg.var ld_9, ()) } fun p_57 =>
+                    Expr.jnz (Arg.var p_57.fst)
+                      (Expr.let_
+                        { sig := [i32, i32], code := OpCode.lshr i32,
+                          args := (Arg.var p_38.fst, Arg.imm 1, ()) } fun p_58 =>
+                      Expr.let_
+                        { sig := [i32], code := OpCode.zext 32 64,
+                          args := (Arg.var p_58.fst, ()) } fun p_59 =>
+                      Expr.let_
+                        { sig := [i64, i64], code := OpCode.mul i64,
+                          args := (Arg.var p_59.fst, Arg.imm 4, ()) } fun p_60 =>
+                      Expr.let_
+                        { sig := [i64, i64], code := OpCode.add i64,
+                          args := (Arg.var ld, Arg.var p_60.fst, ()) } fun p_61 =>
+                      Expr.load i32 (Arg.var p_61.fst) fun ld =>
+                      Expr.let_
+                        { sig := [i32, i32], code := OpCode.and i32,
+                          args := (Arg.var ld, Arg.imm 2, ()) } fun p_62 =>
+                      Expr.let_
+                        { sig := [i32, i32], code := OpCode.cmp .eq i32 Ty.bool rfl,
+                          args := (Arg.var p_62.fst, Arg.imm 0, ()) } fun p_63 =>
+                      Expr.jnz (Arg.var p_63.fst)
+                        (Expr.call (as := [i64, i32, i32, i32]) (bs := [])
+                          "kissat_assign_at_level"
+                          (Arg.var hp, Arg.var p_38.fst, Arg.imm 4294967295, Arg.imm 0, ())
+                          fun (_ : Tup Val []) => Expr.jump Js.fst ())
+                        (Expr.jump Js.fst ()))
+                      (Expr.jump Js.fst ())))))
               (Expr.let_
                 { sig := [i64, i64], code := OpCode.cmp .uge i64 Ty.bool rfl,
                   args := (Arg.var p_35.fst, Arg.var end64, ()) } fun p_38 =>
@@ -985,6 +1497,7 @@ private abbrev dplWhileAst (hp valuesPtr wstkPtr arenaPtr nlits off64 end64 : Bi
 private theorem dpl_while_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 → Prop)
     (hF : ∀ hp h h', DenseHdrFrame h h' → h'.trail_end = h.trail_end → F hp h = F hp h')
     (hAssign : Γ.Has "kissat_assign_at_level" (assignAtLevelSpecWith F))
+    (hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec)
     (Q : Post [.bool]) (X : XPost) (hp off64 end64 : BitVec 64) (nl32 : BitVec 32)
     (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop)
     (Jexit : Cont [i64]) (m : Mem 64)
@@ -1096,13 +1609,100 @@ private theorem dpl_while_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 �
               assumption
             rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
             exact bv8_dom_zero_of_not_pos_neg hdom_ot (by rw [hnp]; decide) (by rw [hnn]; decide)
-          refine wp_call_of_spec _ _ (hAssign _ ml _ X ?_)
-          refine dpl_assign_pre hfrL hbL hlenL hwL hndL hprL hteL hincL
-            (by rw [hcvL]; exact hot_lt') hot0 hot_ent hmL ?_
-          intro h1 vs1 m1 hfr1 hb1 hlen1 hw1 hnd1 hpr1 hte1 hinc1 hm1
-          exact hLoop (p + 1#64, h1, vs1) m1 hlt1
-            ⟨by omega, ⟨hfr1, hb1, hlen1, hw1, hnd1, hpr1, hte1, hinc1, hm1⟩,
-              dpl_slice_trans hfrL hfr1 hslice1⟩
+          have hfl_ptr : hL.flags = h.flags := congrArg FullHdrCfg.flags hfrL.hdr.cfg
+          have hfl_len : vsL.flags.length = h.max_vars.toNat := by
+            rw [← hmvL]; exact hlenL .flags (by decide)
+          have hotv_lt : (ot >>> 1#32).toNat < h.cur_vars.toNat := by
+            have hsh : (ot >>> 1#32).toNat = ot.toNat / 2 := by
+              rw [show ot >>> 1#32 = ot >>> (1#32 : BitVec 32).toNat from rfl,
+                BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+              rfl
+            omega
+          have hotv_mul4 : (((ot >>> 1#32).setWidth 64) * 4#64).toNat / 4 =
+              (ot >>> 1#32).toNat := by
+            have hz : ((ot >>> 1#32).setWidth 64).toNat = (ot >>> 1#32).toNat :=
+              bv32_setWidth64_toNat _
+            rw [BitVec.toNat_mul, hz, show (4#64 : BitVec 64).toNat = 4 from rfl,
+              Nat.mod_eq_of_lt (by omega)]
+            omega
+          have hotv_bd : (((ot >>> 1#32).setWidth 64) * 4#64).toNat / 4 < vsL.flags.length := by
+            rw [hotv_mul4]; omega
+          have hmL_fl : (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+              array (t := i32) h.watch_vec vsL.watch_vec ⋆
+              array (t := i32) h.watch_stk vsL.watch_stk ⋆
+              array (t := i32) h.arena vsL.arena ⋆ array (t := i32) hL.flags vsL.flags ⋆
+              ArrSet h DplRestNoFlags vsL ⋆ F hp hL ⋆ R) ml := by
+            change (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+              array (t := i32) h.watch_vec vsL.watch_vec ⋆
+              array (t := i32) h.watch_stk vsL.watch_stk ⋆
+              array (t := i32) h.arena vsL.arena ⋆
+              (array (t := i32) h.flags vsL.flags ⋆ ArrSet h DplRestNoFlags vsL) ⋆
+              F hp hL ⋆ R) ml at hmL
+            rw [← hfl_ptr] at hmL
+            framecalc
+          clear hmL
+          refine wp_join_group (ts := []) (fun _ mN => ∃ h1 vs1,
+            DplStateOk F F0 F_cur hp h vs R h1 vs1 mN ∧
+            DenseWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs1.arena vs.watch_stk
+              nl32.toNat (p + 1#64).toNat (end64.toNat - (p + 1#64).toNat)) ?_ ?_
+          · rintro _ ⟨⟩ mN ⟨h1, vs1, hst1, hsl1⟩
+            rw [Blocks.get_here]
+            exact hLoop (p + 1#64, h1, vs1) mN hlt1 ⟨by omega, hst1, hsl1⟩
+          · intro _ hJ
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  have hmL_back : (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+                      array (t := i32) h.watch_vec vsL.watch_vec ⋆
+                      array (t := i32) h.watch_stk vsL.watch_stk ⋆
+                      array (t := i32) h.arena vsL.arena ⋆ ArrSet h DplRest vsL ⋆
+                      F hp hL ⋆ R) ml := by
+                    change (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+                      array (t := i32) h.watch_vec vsL.watch_vec ⋆
+                      array (t := i32) h.watch_stk vsL.watch_stk ⋆
+                      array (t := i32) h.arena vsL.arena ⋆
+                      (array (t := i32) h.flags vsL.flags ⋆ ArrSet h DplRestNoFlags vsL) ⋆
+                      F hp hL ⋆ R) ml
+                    rw [← hfl_ptr]
+                    framecalc
+                  refine wp_call_of_spec _ _ (hAssign _ ml _ X ?_)
+                  refine dpl_assign_pre hfrL hbL hlenL hwL hndL hprL hteL hincL
+                    (by rw [hcvL]; exact hot_lt') hot0 hot_ent hmL_back ?_
+                  intro h1 vs1 m1 hfr1 hb1 hlen1 hw1 hnd1 hpr1 hte1 hinc1 hm1
+                  exact hJ () m1 ⟨h1, vs1, ⟨hfr1, hb1, hlen1, hw1, hnd1, hpr1, hte1, hinc1, hm1⟩,
+                    dpl_slice_trans hfrL hfr1 hslice1⟩
+              · ftactic =>
+                  have hmL_back : (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+                      array (t := i32) h.watch_vec vsL.watch_vec ⋆
+                      array (t := i32) h.watch_stk vsL.watch_stk ⋆
+                      array (t := i32) h.arena vsL.arena ⋆ ArrSet h DplRest vsL ⋆
+                      F hp hL ⋆ R) ml := by
+                    change (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+                      array (t := i32) h.watch_vec vsL.watch_vec ⋆
+                      array (t := i32) h.watch_stk vsL.watch_stk ⋆
+                      array (t := i32) h.arena vsL.arena ⋆
+                      (array (t := i32) h.flags vsL.flags ⋆ ArrSet h DplRestNoFlags vsL) ⋆
+                      F hp hL ⋆ R) ml
+                    rw [← hfl_ptr]
+                    framecalc
+                  exact ⟨hL, vsL, ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL_back⟩,
+                    hslice1⟩
+              · ftactic =>
+                  have hmL_back : (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+                      array (t := i32) h.watch_vec vsL.watch_vec ⋆
+                      array (t := i32) h.watch_stk vsL.watch_stk ⋆
+                      array (t := i32) h.arena vsL.arena ⋆ ArrSet h DplRest vsL ⋆
+                      F hp hL ⋆ R) ml := by
+                    change (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+                      array (t := i32) h.watch_vec vsL.watch_vec ⋆
+                      array (t := i32) h.watch_stk vsL.watch_stk ⋆
+                      array (t := i32) h.arena vsL.arena ⋆
+                      (array (t := i32) h.flags vsL.flags ⋆ ArrSet h DplRestNoFlags vsL) ⋆
+                      F hp hL ⋆ R) ml
+                    rw [← hfl_ptr]
+                    framecalc
+                  exact ⟨hL, vsL, ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL_back⟩,
+                    hslice1⟩
       · ftactic =>
           exact ⟨hL, vsL, hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL⟩
       · ftactic =>
@@ -1185,7 +1785,7 @@ private theorem dpl_while_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 �
                   sat nf u csz)) ?_ ?_
           · rintro _ ⟨sat, nf, u, u_d, ⟨⟩⟩ mS ⟨rfl, hscan⟩
             rw [Blocks.get_here]; simp only [hcr_eq]
-            exact dpl_post_scan_wp Γ F hF hAssign Q X hp (p + 1#64 + 1#64) h hL F0 F_cur
+            exact dpl_post_scan_wp Γ F hF hAssign hDec Q X hp (p + 1#64 + 1#64) h hL F0 F_cur
               vs vsL R nl32 cr csz end64 sat nf u u_d _ mS hfrL hbL hlenL hwL hndL hprL
               hteL hincL hcr_ar hcr_mem hng hcsz_eq (by omega) hslice2' hscan hmL
               (fun h1 vs1 m1 hst1 hsl1 => hLoop (p + 1#64 + 1#64, h1, vs1) m1 hlt2
@@ -1203,7 +1803,8 @@ private theorem dpl_while_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 �
 public theorem kissat_dense_propagate_literal_wp_framed (Γ : Env)
     (F : BitVec 64 → FullHdr → Mem 64 → Prop)
     (hF : ∀ hp h h', DenseHdrFrame h h' → h'.trail_end = h.trail_end → F hp h = F hp h')
-    (hAssign : Γ.Has "kissat_assign_at_level" (assignAtLevelSpecWith F)) :
+    (hAssign : Γ.Has "kissat_assign_at_level" (assignAtLevelSpecWith F))
+    (hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec) :
     ∀ a m Q X, densePropLitSpecWith F a m Q X →
       Func.wp Γ kissat_dense_propagate_literal_body a m Q X := by
   rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨h, F0, F_cur, vs, R, hb0, hlen0, hw0, hnd0, hdm0, hm0, hQ⟩
@@ -1278,18 +1879,19 @@ public theorem kissat_dense_propagate_literal_wp_framed (Γ : Env)
               exact hQ true hE vsE mE hfrE hbE hlenE hwE hndE hprE hteE
                 (fun hf => by cases hf) (fun _ => hincE) (dpl_mem_uncarve hfrE.hdr.cfg hmE)
         · intro _ hExit
-          exact dpl_while_wp Γ F hF hAssign Q X hp off64 end64 nl32 h F0 F_cur vs R _ m hb0 hlen0
-            hw0 hnd0 hdm0 hnl_lt hnl_ent hoff_eq (by rw [hend_eq, hsz_eq])
+          exact dpl_while_wp Γ F hF hAssign hDec Q X hp off64 end64 nl32 h F0 F_cur vs R _ m hb0
+            hlen0 hw0 hnd0 hdm0 hnl_lt hnl_ent hoff_eq (by rw [hend_eq, hsz_eq])
             (by rw [hend_eq, hoff_eq, hsz_eq]; exact hbd_nl) hm0 hExit hQ
 
 /-- Unframed small-footprint WP soundness proof for `kissat_dense_propagate_literal`. -/
 public theorem kissat_dense_propagate_literal_wp (Γ : Env)
-    (hAssign : Γ.Has "kissat_assign_at_level" assignAtLevelSpec) :
+    (hAssign : Γ.Has "kissat_assign_at_level" assignAtLevelSpec)
+    (hDec : Γ.Has "kissat_dec_clause_count" decClauseCountSpec) :
     ∀ a m Q X, densePropagateLiteralSpec a m Q X →
       Func.wp Γ kissat_dense_propagate_literal_body a m Q X :=
   fun a m Q X hs =>
     kissat_dense_propagate_literal_wp_framed Γ denseEmpFrame
-      (fun hp h h' hf _ => denseEmpFrame_cfgEq hp h h' hf.cfg) hAssign
+      (fun hp h h' hf _ => denseEmpFrame_cfgEq hp h h' hf.cfg) hAssign hDec
       a m Q X (densePropLitSpec_le_framed a m Q X hs)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Dense
