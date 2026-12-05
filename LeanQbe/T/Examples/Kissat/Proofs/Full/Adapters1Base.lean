@@ -414,12 +414,15 @@ public structure BtPre (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) : 
     (vs.trail[i]?.getD 0#32).toNat / 2 = (vs.trail[j]?.getD 0#32).toNat / 2 → i = j
   vals_domain : ∀ l, l < 2 * h.cur_vars.toNat →
     vs.values[l]?.getD 0#8 = 0#8 ∨ vs.values[l]?.getD 0#8 = 1#8 ∨ vs.values[l]?.getD 0#8 = 255#8
-  vals_true_iff : ∀ l, l < 2 * h.cur_vars.toNat → (vs.values[l]?.getD 0#8 = 1#8 ↔
-    ∃ i, i < h.trail_end.toNat ∧ (vs.trail[i]?.getD 0#32).toNat = l)
-  vals_false_iff : ∀ l, l < 2 * h.cur_vars.toNat → (vs.values[l]?.getD 0#8 = 255#8 ↔
-    ∃ i, i < h.trail_end.toNat ∧ (vs.trail[i]?.getD 0#32).toNat = l ^^^ 1)
-  lvl_le : ∀ i, i < h.trail_end.toNat →
-    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat
+  vals_neg_iff : ∀ l, l < 2 * h.cur_vars.toNat → (vs.values[l]?.getD 0#8 = 255#8 ↔
+    vs.values[l ^^^ 1]?.getD 0#8 = 1#8)
+  trail_vals_true : ∀ i, i < h.trail_end.toNat →
+    vs.values[(vs.trail[i]?.getD 0#32).toNat]?.getD 0#8 = 1#8
+  vals_pos_on_trail : ∀ l, l < 2 * h.cur_vars.toNat → vs.values[l]?.getD 0#8 = 1#8 →
+    0 < (vs.level[l / 2]?.getD 0#32).toNat →
+    ∃ i, i < h.trail_end.toNat ∧ (vs.trail[i]?.getD 0#32).toNat = l
+  vals_lvl_le : ∀ l, l < 2 * h.cur_vars.toNat → vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat ≤ h.cur_level.toNat
   dec_earliest : ∀ i j, i < h.trail_end.toNat → j < h.trail_end.toNat →
     (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat =
       (vs.level[(vs.trail[j]?.getD 0#32).toNat / 2]?.getD 0#32).toNat →
@@ -427,18 +430,19 @@ public structure BtPre (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) : 
       vs.reason[(vs.trail[j]?.getD 0#32).toNat / 2]?.getD 4294967295#32 = 4294967295#32 → j ≤ i
   levels_inhabited : ∀ L, 1 ≤ L → L ≤ h.cur_level.toNat → ∃ i, i < h.trail_end.toNat ∧
     (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = L
-  level0_sound : ∀ i, i < h.trail_end.toNat →
-    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 →
-    (Ref.cnfOfClauses F_cur).EntailsClause (Ref.cnfClause [(vs.trail[i]?.getD 0#32).toNat])
+  vals_level0_sound : ∀ l, l < 2 * h.cur_vars.toNat → vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat = 0 →
+    (Ref.cnfOfClauses F_cur).EntailsClause (Ref.cnfClause [l])
   trail_pos_inv : ∀ i, i < h.trail_end.toNat →
     (vs.trail_pos[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = i
-  level0_rsn_none : ∀ idx, idx < h.trail_end.toNat →
-    (vs.level[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 →
-    vs.reason[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 4294967295#32 = 4294967295#32
+  vals_level0_rsn_none : ∀ l, l < 2 * h.cur_vars.toNat → vs.values[l]?.getD 0#8 = 1#8 →
+    (vs.level[l / 2]?.getD 0#32).toNat = 0 →
+    vs.reason[l / 2]?.getD 4294967295#32 = 4294967295#32
   frame_trail_lt : ∀ L, L ≤ h.cur_level.toNat →
-    (vs.frame_trail[L]?.getD 0#32).toNat ≤ h.trail_end.toNat
+    (if L = 0 then 0 else (vs.frame_trail[L]?.getD 0#32).toNat) ≤ h.trail_end.toNat
   frame_trail_mono : ∀ L1 L2, L1 ≤ L2 → L2 ≤ h.cur_level.toNat →
-    (vs.frame_trail[L1]?.getD 0#32).toNat ≤ (vs.frame_trail[L2]?.getD 0#32).toNat
+    (if L1 = 0 then 0 else (vs.frame_trail[L1]?.getD 0#32).toNat) ≤
+    (if L2 = 0 then 0 else (vs.frame_trail[L2]?.getD 0#32).toNat)
   frame_trail_before_lt : ∀ L, 1 ≤ L → L ≤ h.cur_level.toNat → ∀ i,
     i < (vs.frame_trail[L]?.getD 0#32).toNat →
     (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat < L
@@ -447,8 +451,8 @@ private theorem BtPre.toTrailInv {F_cur : List (List Nat)} {h : FullHdr} {vs : A
     (p : BtPre F_cur h vs) (htrl_len : h.trail_end.toNat ≤ vs.trail.length) :
     Spec.Backtrack.BacktrackTrailInv h vs.values vs.level vs.trail vs.trail_pos vs.frame_trail :=
   ⟨p.trail_lits_lt, nodup_map_div2_of_pw htrl_len p.trail_vars_nodup, p.vals_domain,
-    p.vals_true_iff, p.vals_false_iff, p.lvl_le, p.trail_pos_inv, p.frame_trail_lt,
-    p.frame_trail_mono, p.frame_trail_before_lt⟩
+    p.vals_neg_iff, p.trail_vals_true, p.vals_pos_on_trail, p.vals_lvl_le, p.trail_pos_inv,
+    p.frame_trail_lt, p.frame_trail_mono, p.frame_trail_before_lt⟩
 
 public noncomputable abbrev btHdr := Spec.Backtrack.backtrackHdrSet
 public abbrev btVs (vs : ArrVals) (vals' ptgt' pbst' : List (BitVec 8))
@@ -491,7 +495,7 @@ private theorem backtrackRaw_trail_xfer {F_cur : List (List Nat)}
     BacktrackTrailXfer F_cur h (btHdr h ta' ba' hl' unass' qsi' qss' te' prop' target_lvl) vs
       (btVs vs vals8' ptgt' pbst' lvl' rsns' trl' tpos' hp' ps') := by
   rcases hraw with ⟨_, _, _, htl, _, _, _, htele, _, _, _, _, _, _, hpost⟩
-  obtain ⟨hinv', hte_eq, htrl_eq, _, hlvl_kept, hrsn_kept⟩ := hpost h_inv
+  obtain ⟨hinv', hte_eq, htrl_eq, hvals_eq, hlvl_kept, hrsn_kept⟩ := hpost h_inv
   obtain ⟨_, hcv_b, _, _, _, _, hte_b, hcl_b, _⟩ :=
     backtrackHdrSet_fields h ta' ba' hl' unass' qsi' qss' te' prop' target_lvl
   let hr := Spec.Backtrack.backtrackRawHdrSet h hl' unass' qsi' qss' te' prop' target_lvl
@@ -571,9 +575,11 @@ private theorem backtrackRaw_trail_xfer {F_cur : List (List Nat)}
         have := (hf k1 hk1).2; rw [hfeq, (hf k2 hk2).2] at this; omega
   refine ⟨hte_b ▸ hcl_b ▸ h_cl_le,
     ⟨hte_b ▸ hcv_b ▸ hhr_te ▸ hhr_cv ▸ hinv'.trail_lits_lt, hte_b ▸ hnodup',
-      hcv_b ▸ hhr_cv ▸ hinv'.vals_domain, hte_b ▸ hcv_b ▸ hhr_te ▸ hhr_cv ▸ hinv'.vals_true_iff,
-      hte_b ▸ hcv_b ▸ hhr_te ▸ hhr_cv ▸ hinv'.vals_false_iff,
-      hte_b ▸ hcl_b ▸ hhr_te ▸ hhr_cl ▸ hinv'.lvl_le, ?_, hcl_b ▸ hte_b ▸ h_inhab', ?_,
+      hcv_b ▸ hhr_cv ▸ hinv'.vals_domain, hcv_b ▸ hhr_cv ▸ hinv'.vals_neg_iff,
+      hte_b ▸ hhr_te ▸ hinv'.trail_vals_true,
+      hte_b ▸ hcv_b ▸ hhr_te ▸ hhr_cv ▸ hinv'.vals_pos_on_trail,
+      hcv_b ▸ hcl_b ▸ hhr_cv ▸ hhr_cl ▸ hinv'.vals_lvl_le,
+      ?_, hcl_b ▸ hte_b ▸ h_inhab', ?_,
       hte_b ▸ hhr_te ▸ hinv'.trail_pos_inv, ?_,
       hcl_b ▸ hte_b ▸ hhr_te ▸ hhr_cl ▸ hinv'.frame_trail_lt,
       hcl_b ▸ hhr_cl ▸ hinv'.frame_trail_mono, hcl_b ▸ hhr_cl ▸ hinv'.frame_trail_before_lt⟩,
@@ -597,18 +603,24 @@ private theorem backtrackRaw_trail_xfer {F_cur : List (List Nat)}
         (by omega) (by simp [List.length_take]; omega) (by simp [List.length_take]; omega)
         heq_i heq_j htake_nd
       omega
-  · rw [hte_b]; dsimp only [btVs]; intro i hi hl0
-    obtain ⟨j, hj, _, htr_eq, hle_j, _⟩ := h_idx_full hi
-    have hlv_eq := hlvl_kept j hj; dsimp at hlv_eq; simp only [hle_j, ↓reduceIte] at hlv_eq
-    rw [htr_eq] at hl0
-    simpa [htr_eq] using hpre.level0_sound j hj ((congrArg BitVec.toNat hlv_eq).symm.trans hl0)
-  · rw [hte_b]; dsimp only [btVs]; intro idx hidx hl0
-    obtain ⟨j, hj, _, htr_eq, hle_j, _⟩ := h_idx_full hidx
-    have hlv_eq := hlvl_kept j hj; have hrs_eq := hrsn_kept j hj
-    dsimp at hlv_eq hrs_eq; simp only [hle_j, ↓reduceIte] at hlv_eq hrs_eq
-    rw [htr_eq] at hl0
-    simpa [htr_eq, hpre.level0_rsn_none j hj ((congrArg BitVec.toNat hlv_eq).symm.trans hl0)]
-      using hrs_eq
+  · rw [hcv_b]; dsimp only [btVs]; intro l hl hv1 hl0
+    have hve := hvals_eq l hl
+    have hle_t : (vs.level[l / 2]?.getD 0#32).toNat ≤ target_lvl.toNat := by
+      by_contra hgt; simp only [hgt, ↓reduceIte] at hve; rw [hve] at hv1; cases hv1
+    simp only [hle_t, ↓reduceIte] at hve
+    have hlv := hraw.2.2.2.2.2.2.2.2.2.2.2.2.1 (l / 2) (by omega) hle_t
+    exact hpre.vals_level0_sound l hl (hv1.symm.trans hve).symm
+      ((congrArg BitVec.toNat hlv).symm.trans hl0)
+  · rw [hcv_b]; dsimp only [btVs]; intro l hl hv1 hl0
+    have hve := hvals_eq l hl
+    have hle_t : (vs.level[l / 2]?.getD 0#32).toNat ≤ target_lvl.toNat := by
+      by_contra hgt; simp only [hgt, ↓reduceIte] at hve; rw [hve] at hv1; cases hv1
+    simp only [hle_t, ↓reduceIte] at hve
+    have hlv := hraw.2.2.2.2.2.2.2.2.2.2.2.2.1 (l / 2) (by omega) hle_t
+    have hrs := hraw.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (l / 2) (by omega) hle_t
+    rw [hrs]
+    exact hpre.vals_level0_rsn_none l hl (hv1.symm.trans hve).symm
+      ((congrArg BitVec.toNat hlv).symm.trans hl0)
 
 /-! ## 4b. Shared Header, Array-Length, `Assign`, `Watch`, and `Backtrack` Helpers -/
 
@@ -620,11 +632,11 @@ public theorem clause_backtrackHdr_self (h : FullHdr) :
     Proofs.Clause.backtrackHdr h h.trail_end h.propagated h.cur_level h.unassigned
       h.target_assigned h.best_assigned h.heap_len h.q_search_idx h.q_search_stamp = h := by
   cases h; rfl
-public theorem clause_assignLvlHdr_eq (h : FullHdr) (lit : BitVec 32) (fl : List (BitVec 32))
-    (unass' : BitVec 64) (hun : unass' = if fl[lit.toNat / 2]?.getD 0#32 &&& 1#32 ≠ 0#32 ∧
-        0 < h.unassigned.toNat then h.unassigned - 1#64 else h.unassigned) :
-    Proofs.Clause.assignLvlHdr h unass' (h.unflushed + 1#64) =
-      Spec.Backtrack.assignHdrSet h lit fl 0#32 := by subst hun; cases h; rfl
+public theorem clause_assignLvlHdr_eq (h : FullHdr)
+    (unass' qsi' qss' qf' ql' hl' : BitVec 64) :
+    Proofs.Clause.assignLvlHdr h unass' (h.unflushed + 1#64) qsi' qss' qf' ql' hl' =
+      Spec.Backtrack.assignHdrLvl0Set h unass' qsi' qss' qf' ql' hl' := by
+  cases h; rfl
 public theorem learn_assignLvlHdr_eq (h : FullHdr) (lit : BitVec 32) (fl : List (BitVec 32))
     (alvl : BitVec 32) (unass' : BitVec 64)
     (hun : unass' = if fl[lit.toNat / 2]?.getD 0#32 &&& 1#32 ≠ 0#32 ∧ 0 < h.unassigned.toNat
