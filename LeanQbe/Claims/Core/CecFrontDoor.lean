@@ -6,6 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Cec.FrontDoor.Link
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.FullNv
+public import LeanQbe.T.Examples.Cec.FrontDoor19.Link
+public import LeanQbe.T.Examples.Cec.FrontDoor19.Proofs.FullNv
 
 /-!
 # Arch-Free Front-Door AIGER Pair CEC Claims (`Claims.Core.CecFrontDoor`)
@@ -320,4 +322,77 @@ end
 #guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.Claims.Core.CecFrontDoor.cec_fd_seq_accept_nv
 
+section Aiger19
+open Examples.Cec.FrontDoor19.Src.CheckReset Examples.Cec.FrontDoor19.Src.Module
+open Examples.Cec.FrontDoor19.Link Examples.Cec.FrontDoor19.Proofs.FullNv
+public section
+theorem ResetCompat_def (g0 g1 : AigerSeq) (rm : RMap) :
+    ResetCompat g0 g1 rm = ∀ j : Nat, j < g1.L → match rm.entries.getD j .free with
+      | .goldBit idx inv => ∃ b : Bool, g1.latchReset.getD j .undef = LatchReset.ofBool b ∧
+        g0.latchReset.getD idx .undef = LatchReset.ofBool (b ^^ inv)
+      | .constVal v => g1.latchReset.getD j .undef = LatchReset.ofBool v
+      | .free => True := rfl
+theorem cecFd19Pair_moduleOk :
+    ModuleOk Examples.Cec.FrontDoor19.Proofs.Full.fd19PairEnv cecFd19PairModule :=
+  Examples.Cec.FrontDoor19.Proofs.Full.cecFd19Pair_moduleOk
+theorem cecFd19Linked_moduleOk : ModuleOk cecFd19LinkedEnv cecFd19LinkedMod :=
+  Examples.Cec.FrontDoor19.Link.cecFd19Linked_moduleOk
+theorem cecFd19LinkedMod_fns_length : cecFd19LinkedMod.fns.length = 551 :=
+  Examples.Cec.FrontDoor19.Link.cecFd19LinkedMod_fns_length
+theorem cec_check_aiger19_pair_linked_sound
+    (descPtr hintsPtr hintsLen : BitVec 64) (d : CecPairDescState)
+    (aig0Bs aig1Bs rmapBs hintsBs workBs : List UInt8) (R : Mem 64 → Prop) (m : Mem 64)
+    (hNz : descPtr ≠ 0#64) (hA0 : aig0Bs.length = d.aig0_len.toNat)
+    (hA1 : aig1Bs.length = d.aig1_len.toNat) (hRm : rmapBs.length = d.rmap_len.toNat)
+    (hH : hintsBs.length = hintsLen.toNat) (hW : workBs.length = d.work_cap.toNat)
+    (hm : (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆ bytesMem d.aig1_ptr aig1Bs ⋆
+      bytesMem d.rmap_ptr rmapBs ⋆ bytesMem hintsPtr hintsBs ⋆ bytesMem d.work_ptr workBs ⋆ R) m) :
+    Func.wp (Env.ofModule cecFd19LinkedMod cecFd19LinkedEnv)
+      cec_check_aiger19_pair_body (descPtr, hintsPtr, hintsLen, ()) m
+      (fun (res, ()) m' => ∃ workBs' : List UInt8, workBs'.length = d.work_cap.toNat ∧
+        (res = fdAccept64 ∨ res = fdSat64 ∨ res = fdReject64) ∧
+        (cecPairDescMem descPtr d ⋆ bytesMem d.aig0_ptr aig0Bs ⋆ bytesMem d.aig1_ptr aig1Bs ⋆
+          bytesMem d.rmap_ptr rmapBs ⋆ bytesMem hintsPtr hintsBs ⋆
+          bytesMem d.work_ptr workBs' ⋆ R) m' ∧
+        (res = fdAccept64 → ∃ (h0 h1 : Aiger19) (rm : RMap) (p : CecProb)
+          (hrm : rm.Wf h0.base.I h0.base.L h1.base.L), parseAiger19 aig0Bs = some h0 ∧
+          parseAiger19 aig1Bs = some h1 ∧ h0.cons.size = 0 ∧ h1.cons.size = 0 ∧
+          parseRMap rmapBs h0.base.I h0.base.L h1.base.L = some rm ∧
+          ResetCompat h0.base h1.base rm ∧ buildStepMiterProb h0.base h1.base rm = some p ∧
+          h0.base.I = h1.base.I ∧ h0.base.O = h1.base.O ∧
+          ∃ (hIn : h1.base.I = h0.base.I) (hOut : h1.base.O = h0.base.O),
+          TraceEquiv (h0.base.toSeqCircuit rm.piConsts) (h1.base.toSeqCircuit rm.piConsts)
+            hIn hOut (rm.toRegCorr h0.base.L h1.base.L hrm).Rel) ∧
+        (res = fdSat64 → ∃ (h0 h1 : Aiger19) (rm : RMap) (p : CecProb),
+          parseAiger19 aig0Bs = some h0 ∧ parseAiger19 aig1Bs = some h1 ∧ h0.cons.size = 0 ∧
+          h1.cons.size = 0 ∧ parseRMap rmapBs h0.base.I h0.base.L h1.base.L = some rm ∧
+          ResetCompat h0.base h1.base rm ∧ buildStepMiterProb h0.base h1.base rm = some p ∧
+          MiterNonEquiv p.toMiter)) (fun _ _ _ _ => False) :=
+  Examples.Cec.FrontDoor19.Link.cec_check_aiger19_pair_linked_sound descPtr hintsPtr hintsLen d
+    aig0Bs aig1Bs rmapBs hintsBs workBs R m hNz hA0 hA1 hRm hH hW hm
+theorem cec_fd19_hdr9_accept_nv : ∀ Q : Post [i64],
+    Func.wp (Env.ofModule cecFd19LinkedMod cecFd19LinkedEnv) cec_check_aiger19_pair_body
+      (fd19NvDescPtr, hdr9NvCase.hintsPtr, BitVec.ofNat 64 hdr9NvCase.hintsBs.length, ())
+      hdr9NvCase.mem Q (fun _ _ _ _ => False) → ∃ m' : Mem 64, Q (fdAccept64, ()) m' :=
+  Examples.Cec.FrontDoor19.Proofs.FullNv.cec_fd19_hdr9_accept_nv
+theorem cec_fd19_bjf_accept_nv : ∀ Q : Post [i64],
+    Func.wp (Env.ofModule cecFd19LinkedMod cecFd19LinkedEnv) cec_check_aiger19_pair_body
+      (fd19NvDescPtr, bjfNvCase.hintsPtr, BitVec.ofNat 64 bjfNvCase.hintsBs.length, ())
+      bjfNvCase.mem Q (fun _ _ _ _ => False) → ∃ m' : Mem 64, Q (fdAccept64, ()) m' :=
+  Examples.Cec.FrontDoor19.Proofs.FullNv.cec_fd19_bjf_accept_nv
+theorem cec_fd19_rst_mismatch_reject_nv : ∀ Q : Post [i64],
+    Func.wp (Env.ofModule cecFd19LinkedMod cecFd19LinkedEnv) cec_check_aiger19_pair_body
+      (fd19NvDescPtr, rstNvCase.hintsPtr, BitVec.ofNat 64 rstNvCase.hintsBs.length, ())
+      rstNvCase.mem Q (fun _ _ _ _ => False) → ∃ m' : Mem 64, Q (fdReject64, ()) m' :=
+  Examples.Cec.FrontDoor19.Proofs.FullNv.cec_fd19_rst_mismatch_reject_nv
+end
+/-- info: 'LeanQbe.Claims.Core.CecFrontDoor.cecFd19Linked_moduleOk' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Core.CecFrontDoor.cecFd19Linked_moduleOk
+/-- info: 'LeanQbe.Claims.Core.CecFrontDoor.cec_check_aiger19_pair_linked_sound' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.Claims.Core.CecFrontDoor.cec_check_aiger19_pair_linked_sound
+end Aiger19
 end LeanQbe.Claims.Core.CecFrontDoor
