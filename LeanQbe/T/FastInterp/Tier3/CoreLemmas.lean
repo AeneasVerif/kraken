@@ -68,6 +68,40 @@ public theorem lt_lim4_of_lt {sz addr : UInt64} (h : addr.toNat + 4 ≤ sz.toNat
 public theorem lt_lim8_of_lt {sz addr : UInt64} (h : addr.toNat + 8 ≤ sz.toNat) :
     addr < lim8 sz := lt_lim_sub_of_lt (k := 7) (by decide) rfl h
 
+public theorem t3_addr_mask40_eq {sz : UInt64} (m : T3Mem sz) {addr : UInt64}
+    (h : addr.toNat < sz.toNat) : addr &&& 0xFFFFFFFFFF = addr := by
+  have h1 : addr.toNat < m.mem.size := m.hsz ▸ h
+  have h2 : addr.toNat < 2 ^ 40 := Nat.lt_trans h1 m.h40
+  apply UInt64.toNat.inj
+  change (addr.toBitVec &&& (0xFFFFFFFFFF : UInt64).toBitVec).toNat = addr.toNat
+  rw [BitVec.toNat_and, UInt64.toNat_toBitVec,
+    show ((0xFFFFFFFFFF : UInt64).toBitVec).toNat = 2 ^ 40 - 1 from rfl,
+    Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt h2]
+
+public theorem t3_lt_lim1_mask40 {sz : UInt64} (m : T3Mem sz) (addr : UInt64)
+    (h : addr < lim1 sz) : addr &&& 0xFFFFFFFFFF = addr :=
+  t3_addr_mask40_eq m (UInt64.lt_iff_toNat_lt.mp h)
+
+private theorem t3_lt_lim_sub_mask40 {sz addr k : UInt64} (m : T3Mem sz)
+    (h : addr < if sz < k then 0 else sz - k) : addr &&& 0xFFFFFFFFFF = addr := by
+  apply t3_addr_mask40_eq m
+  by_cases h0 : sz < k
+  · simp only [h0, ↓reduceIte] at h
+    exact absurd (UInt64.lt_iff_toNat_lt.mp h) (by simp)
+  · simp only [h0, ↓reduceIte] at h
+    have hs := UInt64.lt_iff_toNat_lt.mp h
+    have hle : k ≤ sz := by
+      rw [UInt64.le_iff_toNat_le]
+      exact Nat.le_of_not_lt fun hlt => h0 (UInt64.lt_iff_toNat_lt.mpr hlt)
+    rw [UInt64.toNat_sub_of_le _ _ hle] at hs; omega
+
+public theorem t3_lt_lim2_mask40 {sz : UInt64} (m : T3Mem sz) (addr : UInt64)
+    (h : addr < lim2 sz) : addr &&& 0xFFFFFFFFFF = addr := t3_lt_lim_sub_mask40 m h
+public theorem t3_lt_lim4_mask40 {sz : UInt64} (m : T3Mem sz) (addr : UInt64)
+    (h : addr < lim4 sz) : addr &&& 0xFFFFFFFFFF = addr := t3_lt_lim_sub_mask40 m h
+public theorem t3_lt_lim8_mask40 {sz : UInt64} (m : T3Mem sz) (addr : UInt64)
+    (h : addr < lim8 sz) : addr &&& 0xFFFFFFFFFF = addr := t3_lt_lim_sub_mask40 m h
+
 /-! ## 2. Value Environment Refinement (`EnvRefines`) -/
 
 /-- Evaluate a single `Arg K t` against a newest-first `List UInt64`. -/
@@ -304,39 +338,80 @@ public theorem frameChainOk_lookupLabel {rs : List Ty} {table : List (BlkSpec rs
         frameChainOk_lookupLabel hrest hvis hspec
       exact ⟨vs_tgt, ls_tgt, hl, hdep, isSuffixOf_trans hsuff' hsuff, hok'⟩
 
-/-! ## 4. Loop Lifting (`T3Post`, `T3LoopMatch`, `runSafeLoop_of_rel`) -/
+/-! ## 4. Loop Lifting (`T3PostCall`, `T3LoopMatchCall`, `runSafeLoop_of_rel`,
+  `runSafeCallLoop_of_rel`) -/
 
-/-- Block-body postcondition connecting `T3LoopOut` to `interpFlat` outcome and `Cont`. -/
-@[expose] public def T3Post {rs : List Ty} {sz : UInt64} (res : Tup Val rs) (m' : Mem 64)
-    (sz0 : Nat) (Cont : Nat → T3YieldState sz → Prop) (fuel : Nat)
+/-- Block-body postcondition connecting `T3LoopOut` to `interpFlat` outcome, `.call`, and `Cont`. -/
+@[expose] public def T3PostCall {rs : List Ty} {sz : UInt64} (res : Tup Val rs) (m' : Mem 64)
+    (sz0 : Nat) (CallPre : String → List UInt64 → T3Mem sz → Prop)
+    (CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop)
+    (Cont : Nat → T3YieldState sz → Prop) (fuel : Nat)
     (out : T3LoopOut sz (T3YieldState sz)) : Prop :=
   match out with
   | .done resU memOut => resU = encTup res ∧ MemRefines memOut.mem m' ∧ memOut.mem.size = sz0
   | .trap => False
   | .yield s' => ∃ fuel_rem < fuel, Cont fuel_rem s'
+  | .call fn args mem resume =>
+    CallPre fn args mem ∧
+    ∀ resU mem1, CallPost fn args mem resU mem1 →
+      ∃ fuel_rem < fuel, Cont fuel_rem (resume resU mem1)
+
+/-- Call-free specialization of `T3PostCall`. -/
+public abbrev T3Post {rs : List Ty} {sz : UInt64} (res : Tup Val rs) (m' : Mem 64)
+    (sz0 : Nat) (Cont : Nat → T3YieldState sz → Prop) (fuel : Nat)
+    (out : T3LoopOut sz (T3YieldState sz)) : Prop :=
+  T3PostCall res m' sz0 (fun _ _ _ => False) (fun _ _ _ _ _ => False) Cont fuel out
+
+public theorem t3PostCall_mono {rs : List Ty} {sz : UInt64} {res : Tup Val rs} {m' : Mem 64}
+    {sz0 : Nat} {CallPre : String → List UInt64 → T3Mem sz → Prop}
+    {CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop}
+    {Cont : Nat → T3YieldState sz → Prop} {f1 f2 : Nat} (hle : f1 ≤ f2)
+    {out : T3LoopOut sz (T3YieldState sz)}
+    (h : T3PostCall res m' sz0 CallPre CallPost Cont f1 out) :
+    T3PostCall res m' sz0 CallPre CallPost Cont f2 out := by
+  cases out with
+  | done _ _ | trap => exact h
+  | yield _ => obtain ⟨fr, hlt, hc⟩ := h; exact ⟨fr, Nat.lt_of_lt_of_le hlt hle, hc⟩
+  | call _ _ _ _ =>
+    exact ⟨h.1, fun r m1 hp =>
+      let ⟨fr, hlt, hc⟩ := h.2 r m1 hp; ⟨fr, Nat.lt_of_lt_of_le hlt hle, hc⟩⟩
 
 public theorem t3Post_mono {rs : List Ty} {sz : UInt64} {res : Tup Val rs} {m' : Mem 64}
     {sz0 : Nat} {Cont : Nat → T3YieldState sz → Prop} {f1 f2 : Nat} (hle : f1 ≤ f2)
     {out : T3LoopOut sz (T3YieldState sz)} (h : T3Post res m' sz0 Cont f1 out) :
-    T3Post res m' sz0 Cont f2 out := by
-  cases out with
-  | done _ _ | trap => exact h
-  | yield _ => obtain ⟨fr, hlt, hc⟩ := h; exact ⟨fr, Nat.lt_of_lt_of_le hlt hle, hc⟩
+    T3Post res m' sz0 Cont f2 out :=
+  t3PostCall_mono hle h
 
 /-- Strong-induction invariant for `go fuel_u64 ...`: allows `≤ fuel` yield at `fuel_u64 == 0`. -/
-@[expose] public def T3LoopMatch {rs : List Ty} {sz : UInt64} (res : Tup Val rs) (m' : Mem 64)
-    (sz0 : Nat) (Cont : Nat → T3YieldState sz → Prop) (fuel : Nat) (fuel_u64 : UInt64)
+@[expose] public def T3LoopMatchCall {rs : List Ty} {sz : UInt64} (res : Tup Val rs) (m' : Mem 64)
+    (sz0 : Nat) (CallPre : String → List UInt64 → T3Mem sz → Prop)
+    (CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop)
+    (Cont : Nat → T3YieldState sz → Prop) (fuel : Nat) (fuel_u64 : UInt64)
     (out : T3LoopOut sz (T3YieldState sz)) : Prop :=
   match out with
   | .done resU memOut => resU = encTup res ∧ MemRefines memOut.mem m' ∧ memOut.mem.size = sz0
   | .trap => False
   | .yield s' =>
     ∃ fuel_rem, (if fuel_u64 == 0 then fuel_rem ≤ fuel else fuel_rem < fuel) ∧ Cont fuel_rem s'
+  | .call fn args mem resume =>
+    CallPre fn args mem ∧
+    ∀ resU mem1, CallPost fn args mem resU mem1 →
+      ∃ fuel_rem, (if fuel_u64 == 0 then fuel_rem ≤ fuel else fuel_rem < fuel) ∧
+        Cont fuel_rem (resume resU mem1)
 
-public theorem t3Post_of_loopMatch {rs : List Ty} {sz : UInt64} {res : Tup Val rs} {m' : Mem 64}
-    {sz0 : Nat} {Cont : Nat → T3YieldState sz → Prop} {fuel1 fuel : Nat} (hlt : fuel1 < fuel)
+/-- Call-free specialization of `T3LoopMatchCall`. -/
+public abbrev T3LoopMatch {rs : List Ty} {sz : UInt64} (res : Tup Val rs) (m' : Mem 64)
+    (sz0 : Nat) (Cont : Nat → T3YieldState sz → Prop) (fuel : Nat) (fuel_u64 : UInt64)
+    (out : T3LoopOut sz (T3YieldState sz)) : Prop :=
+  T3LoopMatchCall res m' sz0 (fun _ _ _ => False) (fun _ _ _ _ _ => False) Cont fuel fuel_u64 out
+
+public theorem t3PostCall_of_loopMatch {rs : List Ty} {sz : UInt64} {res : Tup Val rs}
+    {m' : Mem 64} {sz0 : Nat} {CallPre : String → List UInt64 → T3Mem sz → Prop}
+    {CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop}
+    {Cont : Nat → T3YieldState sz → Prop} {fuel1 fuel : Nat} (hlt : fuel1 < fuel)
     {fuel_u64 : UInt64} {out : T3LoopOut sz (T3YieldState sz)}
-    (h : T3LoopMatch res m' sz0 Cont fuel1 fuel_u64 out) : T3Post res m' sz0 Cont fuel out := by
+    (h : T3LoopMatchCall res m' sz0 CallPre CallPost Cont fuel1 fuel_u64 out) :
+    T3PostCall res m' sz0 CallPre CallPost Cont fuel out := by
   cases out with
   | done _ _ | trap => exact h
   | yield _ =>
@@ -344,31 +419,77 @@ public theorem t3Post_of_loopMatch {rs : List Ty} {sz : UInt64} {res : Tup Val r
     cases hb : (fuel_u64 == 0) <;> rw [hb] at hfr
     · exact ⟨fr, Nat.lt_trans hfr hlt, hc⟩
     · exact ⟨fr, Nat.lt_of_le_of_lt hfr hlt, hc⟩
+  | call _ _ _ _ =>
+    refine ⟨h.1, fun r m1 hp => ?_⟩
+    obtain ⟨fr, hfr, hc⟩ := h.2 r m1 hp
+    cases hb : (fuel_u64 == 0) <;> rw [hb] at hfr
+    · exact ⟨fr, Nat.lt_trans hfr hlt, hc⟩
+    · exact ⟨fr, Nat.lt_of_le_of_lt hfr hlt, hc⟩
 
-public theorem t3LoopMatch_of_post {rs : List Ty} {sz : UInt64} {res : Tup Val rs} {m' : Mem 64}
-    {sz0 : Nat} {Cont : Nat → T3YieldState sz → Prop} {fuel : Nat} {fuel_u64 : UInt64}
+public theorem t3Post_of_loopMatch {rs : List Ty} {sz : UInt64} {res : Tup Val rs} {m' : Mem 64}
+    {sz0 : Nat} {Cont : Nat → T3YieldState sz → Prop} {fuel1 fuel : Nat} (hlt : fuel1 < fuel)
+    {fuel_u64 : UInt64} {out : T3LoopOut sz (T3YieldState sz)}
+    (h : T3LoopMatch res m' sz0 Cont fuel1 fuel_u64 out) : T3Post res m' sz0 Cont fuel out :=
+  t3PostCall_of_loopMatch hlt h
+
+public theorem t3LoopMatchCall_of_post {rs : List Ty} {sz : UInt64} {res : Tup Val rs}
+    {m' : Mem 64} {sz0 : Nat} {CallPre : String → List UInt64 → T3Mem sz → Prop}
+    {CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop}
+    {Cont : Nat → T3YieldState sz → Prop} {fuel : Nat} {fuel_u64 : UInt64}
     (hnz : ¬ (fuel_u64 == 0) = true) {out : T3LoopOut sz (T3YieldState sz)}
-    (h : T3Post res m' sz0 Cont fuel out) : T3LoopMatch res m' sz0 Cont fuel fuel_u64 out := by
+    (h : T3PostCall res m' sz0 CallPre CallPost Cont fuel out) :
+    T3LoopMatchCall res m' sz0 CallPre CallPost Cont fuel fuel_u64 out := by
   cases out with
   | done _ _ | trap => exact h
   | yield _ =>
     obtain ⟨fr, hfr, hc⟩ := h
     exact ⟨fr, by rw [Bool.eq_false_iff.mpr hnz]; exact hfr, hc⟩
+  | call _ _ _ _ =>
+    refine ⟨h.1, fun r m1 hp => ?_⟩
+    obtain ⟨fr, hfr, hc⟩ := h.2 r m1 hp
+    exact ⟨fr, by rw [Bool.eq_false_iff.mpr hnz]; exact hfr, hc⟩
+
+public theorem t3LoopMatch_of_post {rs : List Ty} {sz : UInt64} {res : Tup Val rs} {m' : Mem 64}
+    {sz0 : Nat} {Cont : Nat → T3YieldState sz → Prop} {fuel : Nat} {fuel_u64 : UInt64}
+    (hnz : ¬ (fuel_u64 == 0) = true) {out : T3LoopOut sz (T3YieldState sz)}
+    (h : T3Post res m' sz0 Cont fuel out) : T3LoopMatch res m' sz0 Cont fuel fuel_u64 out :=
+  t3LoopMatchCall_of_post hnz h
+
+public theorem t3LoopMatchCall_yield_beq {rs : List Ty} {sz : UInt64} {res : Tup Val rs}
+    {m' : Mem 64} {sz0 : Nat} {CallPre : String → List UInt64 → T3Mem sz → Prop}
+    {CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop}
+    {Cont : Nat → T3YieldState sz → Prop} {fuel : Nat} {fu : UInt64}
+    {s' : T3YieldState sz} (hfuel : (fu == 0) = true) (hc : Cont fuel s') :
+    T3LoopMatchCall res m' sz0 CallPre CallPost Cont fuel fu (.yield s') :=
+  ⟨fuel, by rw [hfuel]; exact Nat.le_refl fuel, hc⟩
 
 public theorem t3LoopMatch_yield_beq {rs : List Ty} {sz : UInt64} {res : Tup Val rs} {m' : Mem 64}
     {sz0 : Nat} {Cont : Nat → T3YieldState sz → Prop} {fuel : Nat} {fu : UInt64}
     {s' : T3YieldState sz} (hfuel : (fu == 0) = true) (hc : Cont fuel s') :
     T3LoopMatch res m' sz0 Cont fuel fu (.yield s') :=
-  ⟨fuel, by rw [hfuel]; exact Nat.le_refl fuel, hc⟩
+  t3LoopMatchCall_yield_beq hfuel hc
 
-public theorem t3Post_of_loopMatch_nz {rs : List Ty} {sz : UInt64} {res : Tup Val rs} {m' : Mem 64}
-    {sz0 : Nat} {Cont : Nat → T3YieldState sz → Prop} {fuel : Nat} {fuel_u64 : UInt64}
+public theorem t3PostCall_of_loopMatch_nz {rs : List Ty} {sz : UInt64} {res : Tup Val rs}
+    {m' : Mem 64} {sz0 : Nat} {CallPre : String → List UInt64 → T3Mem sz → Prop}
+    {CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop}
+    {Cont : Nat → T3YieldState sz → Prop} {fuel : Nat} {fuel_u64 : UInt64}
     (hnz : ¬ (fuel_u64 == 0) = true) {out : T3LoopOut sz (T3YieldState sz)}
-    (h : T3LoopMatch res m' sz0 Cont fuel fuel_u64 out) : T3Post res m' sz0 Cont fuel out := by
+    (h : T3LoopMatchCall res m' sz0 CallPre CallPost Cont fuel fuel_u64 out) :
+    T3PostCall res m' sz0 CallPre CallPost Cont fuel out := by
   cases out with
   | done _ _ | trap => exact h
   | yield _ =>
     obtain ⟨fr, hfr, hc⟩ := h; rw [Bool.eq_false_iff.mpr hnz] at hfr; exact ⟨fr, hfr, hc⟩
+  | call _ _ _ _ =>
+    refine ⟨h.1, fun r m1 hp => ?_⟩
+    obtain ⟨fr, hfr, hc⟩ := h.2 r m1 hp
+    rw [Bool.eq_false_iff.mpr hnz] at hfr; exact ⟨fr, hfr, hc⟩
+
+public theorem t3Post_of_loopMatch_nz {rs : List Ty} {sz : UInt64} {res : Tup Val rs} {m' : Mem 64}
+    {sz0 : Nat} {Cont : Nat → T3YieldState sz → Prop} {fuel : Nat} {fuel_u64 : UInt64}
+    (hnz : ¬ (fuel_u64 == 0) = true) {out : T3LoopOut sz (T3YieldState sz)}
+    (h : T3LoopMatch res m' sz0 Cont fuel fuel_u64 out) : T3Post res m' sz0 Cont fuel out :=
+  t3PostCall_of_loopMatch_nz hnz h
 
 /-- Decode the top `d` level-ordered register slots into newest-first `us`. -/
 @[expose] public def usOfRegs (regs : List UInt64) (d : Nat) : List UInt64 := (regs.take d).reverse
@@ -413,18 +534,35 @@ private theorem runSafeLoop_unfold {sz : UInt64}
     (s : T3YieldState sz) (f : ∀ y, T3ChunkStep go y s → T3Safe go y) :
     (match hgo : go 0xFFFFFFFFFFFFFFFF s with
       | .done resU memOut => .ok resU memOut | .trap => .trap
-      | .yield s' => runSafeLoop go s' ((Acc.intro s f : T3Safe go s).inv hgo)) =
+      | .yield s' => runSafeLoop go s' ((Acc.intro s f : T3Safe go s).inv hgo)
+      | .call _ _ _ _ => .trap) =
       runSafeLoop go s (Acc.intro s f) := by
-  dsimp only [runSafeLoop]; split <;> split
-  · next _ _ h1 _ _ h2 => rw [h1] at h2; cases h2; rfl
-  · next h1 h2 => rw [h1] at h2; cases h2
-  · next h1 _ h2 => rw [h1] at h2; cases h2
-  · next h1 _ _ h2 => rw [h1] at h2; cases h2
-  · rfl
-  · next h1 _ h2 => rw [h1] at h2; cases h2
-  · next _ h1 _ _ h2 => rw [h1] at h2; cases h2
-  · next _ h1 h2 => rw [h1] at h2; cases h2
-  · next _ h1 _ h2 => rw [h1] at h2; cases h2; rfl
+  dsimp only [runSafeLoop]
+  split
+  · next res mem h1 =>
+    split
+    · next res' mem' h2 => rw [h1] at h2; cases h2; rfl
+    · next h2 => rw [h1] at h2; cases h2
+    · next _ h2 => rw [h1] at h2; cases h2
+    · next _ _ _ _ h2 => rw [h1] at h2; cases h2
+  · next h1 =>
+    split
+    · next _ _ h2 => rw [h1] at h2; cases h2
+    · rfl
+    · next _ h2 => rw [h1] at h2; cases h2
+    · next _ _ _ _ h2 => rw [h1] at h2; try cases h2
+  · next _ h1 =>
+    split
+    · next _ _ h2 => rw [h1] at h2; cases h2
+    · next h2 => rw [h1] at h2; cases h2
+    · next _ h2 => rw [h1] at h2; cases h2; rfl
+    · next _ _ _ _ h2 => rw [h1] at h2; cases h2
+  · next _ _ _ _ h1 =>
+    split
+    · next _ _ h2 => rw [h1] at h2; cases h2
+    · next h2 => rw [h1] at h2; try cases h2
+    · next _ h2 => rw [h1] at h2; cases h2
+    · rfl
 
 /-- Lift a `T3Post` step theorem for `go 0xFFFFFFFFFFFFFFFF` into `T3Safe` + `runSafeLoop`. -/
 public theorem runSafeLoop_of_rel {rs : List Ty} {sz : UInt64} {res : Tup Val rs} {m' : Mem 64}
@@ -447,7 +585,9 @@ public theorem runSafeLoop_of_rel {rs : List Ty} {sz : UInt64} {res : Tup Val rs
       · next _ _ h => rw [hgo] at h; cases h; rw [hu]; exact hp
       · next h => rw [hgo] at h; cases h
       · next _ h => rw [hgo] at h; cases h
+      · next _ _ _ _ h => rw [hgo] at h; cases h
     | trap => rw [hgo] at hp; exact False.elim hp
+    | call _ _ _ _ => rw [hgo] at hp; exact False.elim hp.1
     | yield s' =>
       rw [hgo] at hp; obtain ⟨fuel_rem, hlt, hs'⟩ := hp
       obtain ⟨hSafe', hrun'⟩ := ih fuel_rem hlt s' hs'
@@ -458,6 +598,7 @@ public theorem runSafeLoop_of_rel {rs : List Ty} {sz : UInt64} {res : Tup Val rs
       · next _ _ h => rw [hgo] at h; cases h
       · next h => rw [hgo] at h; cases h
       · next _ h => rw [hgo] at h; cases h; rw [hu]; exact hrun'
+      · next _ _ _ _ h => rw [hgo] at h; cases h
 
 /-- Fast-path wrapper theorem: runs `go 0xFFFFFFFFFFFFFFFF s₀` unboxed with cold `.yield`
 fallback into `runSafeLoop`. -/
@@ -468,7 +609,8 @@ public theorem fastEntry_of_rel {rs : List Ty} {sz : UInt64} {res : Tup Val rs} 
     {fuel0 : Nat} {s0 : T3YieldState sz} (hs0 : Inv fuel0 s0) :
     ∃ hSafe : T3Safe go s0, match (match hgo : go 0xFFFFFFFFFFFFFFFF s0 with
         | .done resU memOut => .ok resU memOut | .trap => .trap
-        | .yield s' => runSafeLoop go s' (hSafe.inv hgo) : T3Out sz) with
+        | .yield s' => runSafeLoop go s' (hSafe.inv hgo)
+        | .call _ _ _ _ => .trap : T3Out sz) with
       | .ok resU memOut => resU = encTup res ∧ MemRefines memOut.mem m' ∧ memOut.mem.size = sz0
       | .trap => False := by
   obtain ⟨hSafe, hrun⟩ := runSafeLoop_of_rel go Inv hstep fuel0 s0 hs0
@@ -481,15 +623,194 @@ public theorem fastEntry_of_rel {rs : List Ty} {sz : UInt64} {res : Tup Val rs} 
         | .trap => False := fun _ hx => hx ▸ hrun
     exact h1 _ (runSafeLoop_unfold go s0 ih)
 
+private theorem runSafeCallLoop_eq_step {sz : UInt64}
+    (step : UInt64 → T3YieldState sz → T3LoopOut sz (T3YieldState sz))
+    (CallPre : String → List UInt64 → T3Mem sz → Prop)
+    (CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop)
+    (onCall : (fn : String) → (args : List UInt64) → (mem : T3Mem sz) →
+      CallPre fn args mem → T3Out sz)
+    (hCall : ∀ fn args mem (hp : CallPre fn args mem),
+      match onCall fn args mem hp with
+      | .ok resU mem1 => CallPost fn args mem resU mem1
+      | .trap => False)
+    (s : T3YieldState sz) (hSafe : T3CallSafe step CallPre CallPost s)
+    (out : T3LoopOut sz (T3YieldState sz)) (hout : out = step 0xFFFFFFFFFFFFFFFF s) :
+    runCallEntry step CallPre CallPost onCall hCall s out hout hSafe =
+      runSafeCallLoop step CallPre CallPost onCall hCall s hSafe := by
+  rcases hSafe with ⟨⟨_, ih⟩, hpre⟩
+  change runCallEntry step CallPre CallPost onCall hCall s out hout ⟨Acc.intro s ih, hpre⟩ =
+    runSafeCallLoopAcc step CallPre CallPost onCall hCall s (Acc.intro s ih) hpre
+  dsimp only [runCallEntry, runSafeCallLoop, runSafeCallLoopAcc]
+  split
+  · next res mem _ h1 =>
+    split
+    · next res' mem' h2 => rw [← h1] at h2; cases h2; rfl
+    · next h2 => rw [← h1] at h2; cases h2
+    · next _ h2 => rw [← h1] at h2; cases h2
+    · next _ _ _ _ h2 => rw [← h1] at h2; cases h2
+  · next _ h1 =>
+    split
+    · next _ _ h2 => rw [← h1] at h2; cases h2
+    · rfl
+    · next _ h2 => rw [← h1] at h2; cases h2
+    · next _ _ _ _ h2 => rw [← h1] at h2; try cases h2
+  · next s' _ h1 =>
+    split
+    · next _ _ h2 => rw [← h1] at h2; cases h2
+    · next h2 => rw [← h1] at h2; cases h2
+    · next s'' h2 =>
+      have heq : s' = s'' := by rw [← h1] at h2; cases h2; rfl
+      subst heq; rfl
+    · next _ _ _ _ h2 => rw [← h1] at h2; cases h2
+  · next fn args mem resume _ h1 =>
+    split
+    · next resU1 mem1 h3 =>
+      split
+      · next _ _ h2 => rw [← h1] at h2; cases h2
+      · next h2 => rw [← h1] at h2; cases h2
+      · next _ h2 => rw [← h1] at h2; cases h2
+      · next fn' args' mem' resume' h2 =>
+        have hEq : fn = fn' ∧ args = args' ∧ mem = mem' ∧ resume = resume' := by
+          rw [← h1] at h2; cases h2; exact ⟨rfl, rfl, rfl, rfl⟩
+        obtain ⟨rfl, rfl, rfl, rfl⟩ := hEq
+        split
+        · next resU2 mem2 h4 => rw [h3] at h4; cases h4; rfl
+        · next h4 => rw [h3] at h4; cases h4
+    · next h3 =>
+      split
+      · next _ _ h2 => rw [← h1] at h2; cases h2
+      · rfl
+      · next _ h2 => rw [← h1] at h2; cases h2
+      · next fn' args' mem' resume' h2 =>
+        have hEq : fn = fn' ∧ args = args' ∧ mem = mem' ∧ resume = resume' := by
+          rw [← h1] at h2; cases h2; exact ⟨rfl, rfl, rfl, rfl⟩
+        obtain ⟨rfl, rfl, rfl, rfl⟩ := hEq
+        split
+        · next _ _ h4 => rw [h3] at h4; cases h4
+        · rfl
+
+/-- Lift a `T3PostCall` step theorem into `T3CallSafe` + `runSafeCallLoop`. -/
+public theorem runSafeCallLoop_of_rel {rs : List Ty} {sz : UInt64} {res : Tup Val rs}
+    {m' : Mem 64} {sz0 : Nat} (step : UInt64 → T3YieldState sz → T3LoopOut sz (T3YieldState sz))
+    (CallPre : String → List UInt64 → T3Mem sz → Prop)
+    (CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop)
+    (onCall : (fn : String) → (args : List UInt64) → (mem : T3Mem sz) →
+      CallPre fn args mem → T3Out sz)
+    (hCall : ∀ fn args mem (hp : CallPre fn args mem), match onCall fn args mem hp with
+      | .ok resU mem1 => CallPost fn args mem resU mem1 | .trap => False)
+    (Inv : Nat → T3YieldState sz → Prop)
+    (hstep : ∀ fuel s, Inv fuel s →
+      T3PostCall res m' sz0 CallPre CallPost Inv fuel (step 0xFFFFFFFFFFFFFFFF s)) :
+    ∀ fuel s, Inv fuel s → ∃ hSafe : T3CallSafe step CallPre CallPost s,
+      match runSafeCallLoop step CallPre CallPost onCall hCall s hSafe with
+      | .ok resU memOut => resU = encTup res ∧ MemRefines memOut.mem m' ∧ memOut.mem.size = sz0
+      | .trap => False := by
+  intro fuel; induction fuel using Nat.strongRecOn with
+  | ind fuel ih =>
+    intro s hs; have hp := hstep fuel s hs
+    cases hgo : step 0xFFFFFFFFFFFFFFFF s with
+    | done resU memOut =>
+      rw [hgo] at hp
+      have hSafe : T3CallSafe step CallPre CallPost s :=
+        ⟨Acc.intro s fun y hy => by
+          rcases hy with hy | ⟨_, _, _, _, _, _, hc, _⟩ <;>
+            first | (rw [hgo] at hy; cases hy) | (rw [hgo] at hc; cases hc),
+         fun t ht => by
+          cases ht with
+          | refl => intro _ _ _ _ hc; rw [hgo] at hc; cases hc
+          | head hy _ => rcases hy with hy | ⟨_, _, _, _, _, _, hc, _⟩ <;>
+              first | (rw [hgo] at hy; cases hy) | (rw [hgo] at hc; cases hc)⟩
+      refine ⟨hSafe, ?_⟩
+      rw [← runSafeCallLoop_eq_step step CallPre CallPost onCall hCall s hSafe _ hgo.symm]
+      dsimp only [runCallEntry]; exact hp
+    | trap => rw [hgo] at hp; exact False.elim hp
+    | yield s' =>
+      rw [hgo] at hp; obtain ⟨fuel_rem, hlt, hs'⟩ := hp
+      obtain ⟨hSafe', hrun'⟩ := ih fuel_rem hlt s' hs'
+      have hSafe : T3CallSafe step CallPre CallPost s :=
+        ⟨Acc.intro s fun y hy => by
+          rcases hy with hy | ⟨_, _, _, _, _, _, hc, _⟩ <;>
+            first | (rw [hgo] at hy; cases hy; exact hSafe'.acc) | (rw [hgo] at hc; cases hc),
+         fun t ht => by
+          cases ht with
+          | refl => intro _ _ _ _ hc; rw [hgo] at hc; cases hc
+          | head hy ht' => rcases hy with hy | ⟨_, _, _, _, _, _, hc, _⟩ <;>
+              first | (rw [hgo] at hy; cases hy; exact hSafe'.pre t ht') |
+                (rw [hgo] at hc; cases hc)⟩
+      refine ⟨hSafe, ?_⟩
+      rw [← runSafeCallLoop_eq_step step CallPre CallPost onCall hCall s hSafe _ hgo.symm]
+      dsimp only [runCallEntry]; exact hrun'
+    | call fn args mem resume =>
+      rw [hgo] at hp; obtain ⟨hPre, hCont⟩ := hp
+      have hSafe : T3CallSafe step CallPre CallPost s := by
+        refine ⟨Acc.intro s fun y hy => ?_, fun t ht => ?_⟩
+        · rcases hy with hy | ⟨_, _, _, _, resU, mem1, hc, _, hpost, rfl⟩ <;>
+            first | (rw [hgo] at hy; cases hy) |
+              (rw [hgo] at hc; cases hc; obtain ⟨fr, hlt, hs'⟩ := hCont resU mem1 hpost
+               exact (ih fr hlt (resume resU mem1) hs').1.acc)
+        · cases ht with
+          | refl => intro _ _ _ _ hc; rw [hgo] at hc; cases hc; exact hPre
+          | head hy ht' =>
+            rcases hy with hy | ⟨_, _, _, _, resU, mem1, hc, _, hpost, rfl⟩ <;>
+              first | (rw [hgo] at hy; cases hy) |
+                (rw [hgo] at hc; cases hc; obtain ⟨fr, hlt, hs'⟩ := hCont resU mem1 hpost
+                 exact (ih fr hlt (resume resU mem1) hs').1.pre t ht')
+      refine ⟨hSafe, ?_⟩
+      rw [← runSafeCallLoop_eq_step step CallPre CallPost onCall hCall s hSafe _ hgo.symm]
+      dsimp only [runCallEntry]
+      have hc := hCall fn args mem (hSafe.pre s .refl fn args mem resume hgo)
+      split
+      · next resU memOut hres =>
+        split at hres
+        · next resU1 mem1 h1 =>
+          rw [h1] at hc; obtain ⟨fr, hlt, hs'⟩ := hCont resU1 mem1 hc
+          have ih2 := (ih fr hlt (resume resU1 mem1) hs').2; rw [hres] at ih2; exact ih2
+        · cases hres
+      · next hres =>
+        split at hres
+        · next resU1 mem1 h1 =>
+          rw [h1] at hc; obtain ⟨fr, hlt, hs'⟩ := hCont resU1 mem1 hc
+          have ih2 := (ih fr hlt (resume resU1 mem1) hs').2; rw [hres] at ih2; exact ih2
+        · next h1 => rw [h1] at hc; exact False.elim hc
+
+/-- Fast-path wrapper theorem for call-escaping Tier-3 entries using `runCallEntry`. -/
+public theorem fastCallEntry_of_rel {rs : List Ty} {sz : UInt64} {res : Tup Val rs}
+    {m' : Mem 64} {sz0 : Nat}
+    (step : UInt64 → T3YieldState sz → T3LoopOut sz (T3YieldState sz))
+    (CallPre : String → List UInt64 → T3Mem sz → Prop)
+    (CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop)
+    (onCall : (fn : String) → (args : List UInt64) → (mem : T3Mem sz) →
+      CallPre fn args mem → T3Out sz)
+    (hCall : ∀ fn args mem (hp : CallPre fn args mem),
+      match onCall fn args mem hp with
+      | .ok resU mem1 => CallPost fn args mem resU mem1
+      | .trap => False)
+    (Inv : Nat → T3YieldState sz → Prop)
+    (hstep : ∀ fuel s, Inv fuel s →
+      T3PostCall res m' sz0 CallPre CallPost Inv fuel (step 0xFFFFFFFFFFFFFFFF s))
+    {fuel0 : Nat} {s0 : T3YieldState sz} (hs0 : Inv fuel0 s0)
+    (out : T3LoopOut sz (T3YieldState sz)) (hout : out = step 0xFFFFFFFFFFFFFFFF s0) :
+    ∃ hSafe : T3CallSafe step CallPre CallPost s0,
+      match runCallEntry step CallPre CallPost onCall hCall s0 out hout hSafe with
+      | .ok resU memOut => resU = encTup res ∧ MemRefines memOut.mem m' ∧ memOut.mem.size = sz0
+      | .trap => False := by
+  obtain ⟨hSafe, hrun⟩ :=
+    runSafeCallLoop_of_rel step CallPre CallPost onCall hCall Inv hstep fuel0 s0 hs0
+  refine ⟨hSafe, ?_⟩
+  rw [runSafeCallLoop_eq_step]
+  exact hrun
+
 /-! ## 5. Per-`TFlat`-Node Step Lemmas -/
 
 public theorem t3_step_ret {M : Module} {fuel : Nat} {rs : List Ty} {ls : List (GroupFrame rs)}
     {vs : List ((t : Ty) × Val t)} {us : List UInt64} {vs' : Tup (Arg K) rs} {m : Mem 64}
     {sz : UInt64} {mem : T3Mem sz} {res : Tup Val rs} {m' : Mem 64} {sz0 : Nat}
+    {CallPre : String → List UInt64 → T3Mem sz → Prop}
+    {CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop}
     {Cont : Nat → T3YieldState sz → Prop}
     (hEnv : EnvRefines vs us) (hMem : MemRefines mem.mem m) (hsz : mem.mem.size = sz0)
     (hInterp : interpFlat M fuel ls vs (.ret vs') m = .ok res m') :
-    T3Post res m' sz0 Cont fuel (.done (evalArgsListU us vs') mem) := by
+    T3PostCall res m' sz0 CallPre CallPost Cont fuel (.done (evalArgsListU us vs') mem) := by
   cases fuel with
   | zero => dsimp only [interpFlat] at hInterp; cases hInterp
   | succ _ =>
@@ -516,11 +837,16 @@ public theorem t3_step_exit {M : Module} {fuel : Nat} {rs : List Ty} {ls : List 
 public theorem t3_step_jnz {M : Module} {fuel : Nat} {rs : List Ty} {ls : List (GroupFrame rs)}
     {vs : List ((t : Ty) × Val t)} {us : List UInt64} {c : Arg K .bool} {t e : TFlat rs}
     {m : Mem 64} {sz : UInt64} {res : Tup Val rs} {m' : Mem 64} {sz0 : Nat}
+    {CallPre : String → List UInt64 → T3Mem sz → Prop}
+    {CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop}
     {Cont : Nat → T3YieldState sz → Prop} {tOut eOut : T3LoopOut sz (T3YieldState sz)}
     (hEnv : EnvRefines vs us) (hInterp : interpFlat M fuel ls vs (.jnz c t e) m = .ok res m')
-    (ht : ∀ f, f < fuel → interpFlat M f ls vs t m = .ok res m' → T3Post res m' sz0 Cont f tOut)
-    (he : ∀ f, f < fuel → interpFlat M f ls vs e m = .ok res m' → T3Post res m' sz0 Cont f eOut) :
-    T3Post res m' sz0 Cont fuel (if (evalArgU us c != 0) then tOut else eOut) := by
+    (ht : ∀ f, f < fuel → interpFlat M f ls vs t m = .ok res m' →
+      T3PostCall res m' sz0 CallPre CallPost Cont f tOut)
+    (he : ∀ f, f < fuel → interpFlat M f ls vs e m = .ok res m' →
+      T3PostCall res m' sz0 CallPre CallPost Cont f eOut) :
+    T3PostCall res m' sz0 CallPre CallPost Cont fuel
+      (if (evalArgU us c != 0) then tOut else eOut) := by
   cases fuel with
   | zero => dsimp only [interpFlat] at hInterp; cases hInterp
   | succ f =>
@@ -533,16 +859,18 @@ public theorem t3_step_jnz {M : Module} {fuel : Nat} {rs : List Ty} {ls : List (
       | true =>
         have hnz : (evalArgU us c != 0) = true := by rw [hcU]; rfl
         simp only [hnz, ↓reduceIte]
-        exact t3Post_mono (Nat.le_succ f) (ht f (Nat.lt_succ_self f) hInterp)
+        exact t3PostCall_mono (Nat.le_succ f) (ht f (Nat.lt_succ_self f) hInterp)
       | false =>
         have hz : (evalArgU us c != 0) = false := by rw [hcU]; rfl
         simp only [hz, Bool.false_eq_true, ↓reduceIte]
-        exact t3Post_mono (Nat.le_succ f) (he f (Nat.lt_succ_self f) hInterp)
+        exact t3PostCall_mono (Nat.le_succ f) (he f (Nat.lt_succ_self f) hInterp)
 
 public theorem t3_step_group {M : Module} {fuel : Nat} {rs : List Ty}
     {table : List (BlkSpec rs)} {visIds grpIds : List Nat} {ls : List (GroupFrame rs)}
     {vs : List ((t : Ty) × Val t)} {sig : List (List Ty)} {bodies : TBlocks rs sig}
     {k : TFlat rs} {m : Mem 64} {sz : UInt64} {res : Tup Val rs} {m' : Mem 64} {sz0 : Nat}
+    {CallPre : String → List UInt64 → T3Mem sz → Prop}
+    {CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop}
     {Cont : Nat → T3YieldState sz → Prop} {kOut : T3LoopOut sz (T3YieldState sz)}
     (hChain : FrameChainOk table visIds vs ls)
     (hlen : grpIds.length = (pushTBlocks bodies []).length)
@@ -554,19 +882,22 @@ public theorem t3_step_group {M : Module} {fuel : Nat} {rs : List Ty}
     (hk : ∀ f, f < fuel →
       FrameChainOk table (grpIds ++ visIds) vs (GroupFrame.ofTBlocks bodies vs :: ls) →
       interpFlat M f (GroupFrame.ofTBlocks bodies vs :: ls) vs k m = .ok res m' →
-      T3Post res m' sz0 Cont f kOut) : T3Post res m' sz0 Cont fuel kOut := by
+      T3PostCall res m' sz0 CallPre CallPost Cont f kOut) :
+    T3PostCall res m' sz0 CallPre CallPost Cont fuel kOut := by
   cases fuel with
   | zero => dsimp only [interpFlat] at hInterp; cases hInterp
   | succ f =>
     dsimp only [interpFlat] at hInterp
     have hChain' : FrameChainOk table (grpIds ++ visIds) vs
         (GroupFrame.ofTBlocks bodies vs :: ls) := .cons hChain (isSuffixOf_refl vs) hlen hentries
-    exact t3Post_mono (Nat.le_succ f) (hk f (Nat.lt_succ_self f) hChain' hInterp)
+    exact t3PostCall_mono (Nat.le_succ f) (hk f (Nat.lt_succ_self f) hChain' hInterp)
 
 public theorem t3_step_jump {M : Module} {fuel : Nat} {rs : List Ty} {table : List (BlkSpec rs)}
     {visIds : List Nat} {ls : List (GroupFrame rs)} {vs : List ((t : Ty) × Val t)}
     {us : List UInt64} {ts : List Ty} {j tgtId : Nat} {args : Tup (Arg K) ts} {m : Mem 64}
     {sz : UInt64} {res : Tup Val rs} {m' : Mem 64} {sz0 : Nat}
+    {CallPre : String → List UInt64 → T3Mem sz → Prop}
+    {CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop}
     {Cont : Nat → T3YieldState sz → Prop} {out : T3LoopOut sz (T3YieldState sz)} {spec : BlkSpec rs}
     (hEnv : EnvRefines vs us) (hChain : FrameChainOk table visIds vs ls)
     (hvis : visIds[j]? = some tgtId) (hspec : table[tgtId]? = some spec) (hts : spec.argTys = ts)
@@ -576,8 +907,9 @@ public theorem t3_step_jump {M : Module} {fuel : Nat} {rs : List Ty} {table : Li
       let vs_next := pushTup (hts ▸ vargs) vs_tgt
       let us_next := pushEncTup (evalArgsU us args) (us.drop (us.length - spec.savedDepth))
       EnvRefines vs_next us_next → FrameChainOk table spec.visIds vs_next ls_tgt →
-      interpFlat M f ls_tgt vs_next spec.body m = .ok res m' → T3Post res m' sz0 Cont fuel out) :
-    T3Post res m' sz0 Cont fuel out := by
+      interpFlat M f ls_tgt vs_next spec.body m = .ok res m' →
+      T3PostCall res m' sz0 CallPre CallPost Cont fuel out) :
+    T3PostCall res m' sz0 CallPre CallPost Cont fuel out := by
   subst hts
   cases fuel with
   | zero => dsimp only [interpFlat] at hInterp; cases hInterp
@@ -608,15 +940,17 @@ private theorem enc_i64_eq_ofBitVec (a : BitVec 64) : enc i64 a = UInt64.ofBitVe
 public theorem t3_step_load_bool {M : Module} {fuel : Nat} {rs : List Ty}
     {ls : List (GroupFrame rs)} {vs : List ((t : Ty) × Val t)} {us : List UInt64}
     {a : Arg K i64} {k : TFlat rs} {m : Mem 64} {sz : UInt64} {mem : T3Mem sz}
-    {res : Tup Val rs} {m' : Mem 64} {sz0 : Nat} {Cont : Nat → T3YieldState sz → Prop}
+    {res : Tup Val rs} {m' : Mem 64} {sz0 : Nat}
+    {CallPre : String → List UInt64 → T3Mem sz → Prop}
+    {CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop}
+    {Cont : Nat → T3YieldState sz → Prop}
     {kOut : (v : UInt64) → T3LoopOut sz (T3YieldState sz)}
     (hEnv : EnvRefines vs us) (hMem : MemRefines mem.mem m)
     (hInterp : interpFlat M fuel ls vs (.load .bool a k) m = .ok res m')
-    (hk : ∀ (b : Bool) (f : Nat) (_hlt : f < fuel) (hbd : evalArgU us a < lim1 sz),
-      t3Ld1 mem (evalArgU us a) hbd = enc .bool b → t3Ld1 mem (evalArgU us a) hbd ≤ 1 →
-      interpFlat M f ls (⟨.bool, b⟩ :: vs) k m = .ok res m' →
-      T3Post res m' sz0 Cont f (kOut (t3Ld1 mem (evalArgU us a) hbd))) :
-    T3Post res m' sz0 Cont fuel (if hbd : evalArgU us a < lim1 sz then
+    (hk : ∀ (x : UInt64) (b : Bool) (f : Nat) (_hlt : f < fuel),
+      x = enc .bool b → x ≤ 1 → interpFlat M f ls (⟨.bool, b⟩ :: vs) k m = .ok res m' →
+      T3PostCall res m' sz0 CallPre CallPost Cont f (kOut x)) :
+    T3PostCall res m' sz0 CallPre CallPost Cont fuel (if hbd : evalArgU us a < lim1 sz then
       let v := t3Ld1 mem (evalArgU us a) hbd; if v ≤ 1 then kOut v else .trap else .trap) := by
   cases fuel with
   | zero => dsimp only [interpFlat] at hInterp; cases hInterp
@@ -643,12 +977,16 @@ public theorem t3_step_load_bool {M : Module} {fuel : Nat} {rs : List Ty}
           exact hld'
         have hle : t3Ld1 mem (evalArgU us a) hbd ≤ 1 := by rw [hb_ld]; cases b <;> decide
         simp only [hbd, ↓reduceDIte, hle, ↓reduceIte]
-        exact t3Post_mono (Nat.le_succ f) (hk b f (Nat.lt_succ_self f) hbd hb_ld hle hInterp)
+        exact t3PostCall_mono (Nat.le_succ f)
+          (hk _ b f (Nat.lt_succ_self f) hb_ld hle hInterp)
 
 public theorem t3_step_load_bits {M : Module} {fuel : Nat} {rs : List Ty}
     {ls : List (GroupFrame rs)} {vs : List ((t : Ty) × Val t)} {us : List UInt64}
     {n : Nat} {a : Arg K i64} {k : TFlat rs} {m : Mem 64} {sz : UInt64} {mem : T3Mem sz}
-    {res : Tup Val rs} {m' : Mem 64} {sz0 : Nat} {Cont : Nat → T3YieldState sz → Prop}
+    {res : Tup Val rs} {m' : Mem 64} {sz0 : Nat}
+    {CallPre : String → List UInt64 → T3Mem sz → Prop}
+    {CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop}
+    {Cont : Nat → T3YieldState sz → Prop}
     {bytes : Nat} (lim : UInt64 → UInt64)
     (ldFn : (mem : T3Mem sz) → (addr : UInt64) → addr < lim sz → UInt64)
     (hlim : ∀ addr : UInt64, addr.toNat + bytes ≤ sz.toNat → addr < lim sz)
@@ -659,13 +997,11 @@ public theorem t3_step_load_bits {M : Module} {fuel : Nat} {rs : List Ty}
     {kOut : (v : UInt64) → T3LoopOut sz (T3YieldState sz)}
     (hEnv : EnvRefines vs us) (hMem : MemRefines mem.mem m)
     (hInterp : interpFlat M fuel ls vs (.load (.bits n) a k) m = .ok res m')
-    (hk : ∀ (v : BitVec n) (f : Nat) (_hlt : f < fuel) (hbd : evalArgU us a < lim sz),
-      let w := ldFn mem (evalArgU us a) hbd &&& mask64 n
-      w = enc (.bits n) v → interpFlat M f ls (⟨.bits n, v⟩ :: vs) k m = .ok res m' →
-      T3Post res m' sz0 Cont f (kOut w)) :
-    T3Post res m' sz0 Cont fuel
-      (if hbd : evalArgU us a < lim sz then kOut (ldFn mem (evalArgU us a) hbd &&& mask64 n)
-      else .trap) := by
+    (hk : ∀ (x : UInt64) (v : BitVec n) (f : Nat) (_hlt : f < fuel),
+      x = enc (.bits n) v → interpFlat M f ls (⟨.bits n, v⟩ :: vs) k m = .ok res m' →
+      T3PostCall res m' sz0 CallPre CallPost Cont f (kOut x)) :
+    T3PostCall res m' sz0 CallPre CallPost Cont fuel (if hbd : evalArgU us a < lim sz then
+      let w := ldFn mem (evalArgU us a) hbd &&& mask64 n; kOut w else .trap) := by
   cases fuel with
   | zero => dsimp only [interpFlat] at hInterp; cases hInterp
   | succ f =>
@@ -689,7 +1025,7 @@ public theorem t3_step_load_bits {M : Module} {fuel : Nat} {rs : List Ty}
             congr 1
           rw [hc]; exact h1
         simp only [hbd, ↓reduceDIte]
-        exact t3Post_mono (Nat.le_succ f) (hk v f (Nat.lt_succ_self f) hbd hweq hInterp)
+        exact t3PostCall_mono (Nat.le_succ f) (hk _ v f (Nat.lt_succ_self f) hweq hInterp)
 
 private theorem t3Ld_mask_aux {sz : UInt64} {mem : T3Mem sz} {m : Mem 64}
     (hMem : MemRefines mem.mem m) {n bytes : Nat} (hn : n ≤ 64)
@@ -738,7 +1074,10 @@ private theorem enc_eq_ofNat_toBits {t : Ty} (ht : t.wordSupported = true) (v : 
 public theorem t3_step_store {M : Module} {fuel : Nat} {rs : List Ty} {ls : List (GroupFrame rs)}
     {vs : List ((t : Ty) × Val t)} {us : List UInt64} {t : Ty} {v : Arg K t} {a : Arg K i64}
     {k : TFlat rs} {m : Mem 64} {sz : UInt64} {mem : T3Mem sz} {res : Tup Val rs} {m' : Mem 64}
-    {sz0 : Nat} {Cont : Nat → T3YieldState sz → Prop} {bytes : Nat} (lim : UInt64 → UInt64)
+    {sz0 : Nat}
+    {CallPre : String → List UInt64 → T3Mem sz → Prop}
+    {CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop}
+    {Cont : Nat → T3YieldState sz → Prop} {bytes : Nat} (lim : UInt64 → UInt64)
     (stFn : (mem : T3Mem sz) → (addr val : UInt64) → addr < lim sz → T3Mem sz)
     (hlim : ∀ addr : UInt64, addr.toNat + bytes ≤ sz.toNat → addr < lim sz)
     (hst : ∀ (m0 : Mem 64) (mem0 : T3Mem sz) (a_val : BitVec 64) (v_val : Val t)
@@ -749,15 +1088,12 @@ public theorem t3_step_store {M : Module} {fuel : Nat} {rs : List Ty} {ls : List
     (hbytes1 : 1 ≤ bytes) (htb : t.bytes = bytes) {kOut : T3Mem sz → T3LoopOut sz (T3YieldState sz)}
     (hEnv : EnvRefines vs us) (hMem : MemRefines mem.mem m) (hsz : mem.mem.size = sz0)
     (hInterp : interpFlat M fuel ls vs (.store v a k) m = .ok res m')
-    (hk : ∀ (v_val : Val t) (a_val : BitVec 64) (f : Nat) (_hlt : f < fuel)
-        (hbd : evalArgU us a < lim sz),
-      let mem1 := stFn mem (evalArgU us a) (evalArgU us v) hbd
+    (hk : ∀ (mem1 : T3Mem sz) (v_val : Val t) (a_val : BitVec 64) (f : Nat) (_hlt : f < fuel),
       MemRefines mem1.mem (storeMem m t a_val v_val) → mem1.mem.size = sz0 →
       interpFlat M f ls vs k (storeMem m t a_val v_val) = .ok res m' →
-      T3Post res m' sz0 Cont f (kOut mem1)) :
-    T3Post res m' sz0 Cont fuel
-      (if hbd : evalArgU us a < lim sz then kOut (stFn mem (evalArgU us a) (evalArgU us v) hbd)
-      else .trap) := by
+      T3PostCall res m' sz0 CallPre CallPost Cont f (kOut mem1)) :
+    T3PostCall res m' sz0 CallPre CallPost Cont fuel (if hbd : evalArgU us a < lim sz then
+      let mem1 := stFn mem (evalArgU us a) (evalArgU us v) hbd; kOut mem1 else .trap) := by
   cases fuel with
   | zero => dsimp only [interpFlat] at hInterp; cases hInterp
   | succ f =>
@@ -784,8 +1120,8 @@ public theorem t3_step_store {M : Module} {fuel : Nat} {rs : List Ty} {ls : List
               stFn mem (UInt64.ofBitVec a_val) (enc t v_val) hbd0 := by
             have hvU : evalArgU us v = enc t v_val := evalArgU_eq_enc hEnv hv; congr 1
           simp only [hbd, ↓reduceDIte]; rw [← hcongr] at hsz1 hMem1
-          exact t3Post_mono (Nat.le_succ f)
-            (hk v_val a_val f (Nat.lt_succ_self f) hbd hMem1 (hsz1.trans hsz) hInterp)
+          exact t3PostCall_mono (Nat.le_succ f)
+            (hk _ v_val a_val f (Nat.lt_succ_self f) hMem1 (hsz1.trans hsz) hInterp)
 
 private theorem t3St_refines_aux {t : Ty} (ht : t.wordSupported = true) {bytes : Nat}
     (htb : t.bytes = bytes) (hb1 : 1 ≤ bytes) (m0 : Mem 64) {sz : UInt64} (mem0 : T3Mem sz)
@@ -815,7 +1151,8 @@ public theorem t3St2_refines {sz : UInt64} {t : Ty} (ht : t.wordSupported = true
       (storeMem m0 t a v) :=
   t3St_refines_aux ht htb (by decide) m0 mem0 a v hMem hok fun htoU h henc => by
     have h2 := st2_of_storeMem (v := v) hMem mem0.hfit htb htsz hok (htoU ▸ h)
-    dsimp only [t3St2]; rw [henc] at h2; exact h2
+    have hm := t3_lt_lim2_mask40 mem0 (UInt64.ofBitVec a) hbd
+    dsimp only [t3St2]; simp only [hm, henc] at h2 ⊢; exact h2
 public theorem t3St4_refines {sz : UInt64} {t : Ty} (ht : t.wordSupported = true)
     (htb : t.bytes = 4) (htsz : t.size ≤ 64) (m0 : Mem 64) (mem0 : T3Mem sz) (a : BitVec 64)
     (v : Val t) (hbd : UInt64.ofBitVec a < lim4 sz) (hMem : MemRefines mem0.mem m0)
@@ -824,7 +1161,8 @@ public theorem t3St4_refines {sz : UInt64} {t : Ty} (ht : t.wordSupported = true
       (storeMem m0 t a v) :=
   t3St_refines_aux ht htb (by decide) m0 mem0 a v hMem hok fun htoU h henc => by
     have h4 := st4_of_storeMem (v := v) hMem mem0.hfit htb htsz hok (htoU ▸ h)
-    dsimp only [t3St4]; rw [henc] at h4; exact h4
+    have hm := t3_lt_lim4_mask40 mem0 (UInt64.ofBitVec a) hbd
+    dsimp only [t3St4]; simp only [hm, henc] at h4 ⊢; exact h4
 public theorem t3St8_refines {sz : UInt64} {t : Ty} (ht : t.wordSupported = true)
     (htb : t.bytes = 8) (htsz : t.size ≤ 64) (m0 : Mem 64) (mem0 : T3Mem sz) (a : BitVec 64)
     (v : Val t) (hbd : UInt64.ofBitVec a < lim8 sz) (hMem : MemRefines mem0.mem m0)
@@ -833,22 +1171,26 @@ public theorem t3St8_refines {sz : UInt64} {t : Ty} (ht : t.wordSupported = true
       (storeMem m0 t a v) :=
   t3St_refines_aux ht htb (by decide) m0 mem0 a v hMem hok fun htoU h henc => by
     have h8 := st8_of_storeMem (v := v) hMem mem0.hfit htb htsz hok (htoU ▸ h)
-    dsimp only [t3St8]; rw [henc] at h8; exact h8
+    have hm := t3_lt_lim8_mask40 mem0 (UInt64.ofBitVec a) hbd
+    dsimp only [t3St8]; simp only [hm, henc] at h8 ⊢; exact h8
 
 /-! ## 7. `OpCode` Step Lemmas (`opSim`-backed) -/
 
 public theorem t3_step_let_guarded {M : Module} {fuel : Nat} {rs : List Ty}
     {ls : List (GroupFrame rs)} {vs : List ((t : Ty) × Val t)} {us : List UInt64}
     {ts : List Ty} {op : Op K ts} {k : TFlat rs} {m : Mem 64} {sz : UInt64}
-    {res : Tup Val rs} {m' : Mem 64} {sz0 : Nat} {Cont : Nat → T3YieldState sz → Prop}
-    {cond : Bool} (resU : Tup (fun _ : Ty => UInt64) ts)
+    {res : Tup Val rs} {m' : Mem 64} {sz0 : Nat}
+    {CallPre : String → List UInt64 → T3Mem sz → Prop}
+    {CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop}
+    {Cont : Nat → T3YieldState sz → Prop} {cond : Bool} (resU : Tup (fun _ : Ty => UInt64) ts)
     {kOut : T3LoopOut sz (T3YieldState sz)} (hsupp : op.code.wordSupported = true)
     (heval : evalWord op.code (evalArgsU us op.args) = if cond then some resU else none)
     (hEnv : EnvRefines vs us) (hInterp : interpFlat M fuel ls vs (.let_ op k) m = .ok res m')
     (hk : ∀ (r : Tup Val ts) (f : Nat) (_hlt : f < fuel),
       EnvRefines (pushTup r vs) (pushEncTup resU us) →
-      interpFlat M f ls (pushTup r vs) k m = .ok res m' → T3Post res m' sz0 Cont f kOut) :
-    T3Post res m' sz0 Cont fuel (if cond then kOut else .trap) := by
+      interpFlat M f ls (pushTup r vs) k m = .ok res m' →
+      T3PostCall res m' sz0 CallPre CallPost Cont f kOut) :
+    T3PostCall res m' sz0 CallPre CallPost Cont fuel (if cond then kOut else .trap) := by
   cases fuel with
   | zero => dsimp only [interpFlat] at hInterp; cases hInterp
   | succ f =>
@@ -867,21 +1209,57 @@ public theorem t3_step_let_guarded {M : Module} {fuel : Nat} {rs : List Ty}
         | true =>
           simp only [hcond, ↓reduceIte, Option.some.injEq] at hsim
           have hEnv' := envRefines_pushTup r hEnv; rw [← hsim] at hEnv'
-          exact t3Post_mono (Nat.le_succ f) (hk r f (Nat.lt_succ_self f) hEnv' hInterp)
+          exact t3PostCall_mono (Nat.le_succ f) (hk r f (Nat.lt_succ_self f) hEnv' hInterp)
 
 public theorem t3_step_let_total {M : Module} {fuel : Nat} {rs : List Ty}
     {ls : List (GroupFrame rs)} {vs : List ((t : Ty) × Val t)} {us : List UInt64}
-    {ts : List Ty} {op : Op K ts} {k : TFlat rs} {m : Mem 64} {sz : UInt64}
-    {res : Tup Val rs} {m' : Mem 64} {sz0 : Nat} {Cont : Nat → T3YieldState sz → Prop}
-    (resU : Tup (fun _ : Ty => UInt64) ts) {kOut : T3LoopOut sz (T3YieldState sz)}
-    (hsupp : op.code.wordSupported = true)
-    (heval : evalWord op.code (evalArgsU us op.args) = some resU)
-    (hEnv : EnvRefines vs us) (hInterp : interpFlat M fuel ls vs (.let_ op k) m = .ok res m')
+    {ts : List Ty} {op : Op K ts} {k : TFlat rs} {m : Mem 64} {sz : UInt64} {res : Tup Val rs}
+    {m' : Mem 64} {sz0 : Nat} {CallPre : String → List UInt64 → T3Mem sz → Prop}
+    {CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop}
+    {Cont : Nat → T3YieldState sz → Prop} (resU : Tup (fun _ : Ty => UInt64) ts)
+    {kOut : T3LoopOut sz (T3YieldState sz)} (hsupp : op.code.wordSupported = true)
+    (heval : evalWord op.code (evalArgsU us op.args) = some resU) (hEnv : EnvRefines vs us)
+    (hInterp : interpFlat M fuel ls vs (.let_ op k) m = .ok res m')
     (hk : ∀ (r : Tup Val ts) (f : Nat) (_hlt : f < fuel),
       EnvRefines (pushTup r vs) (pushEncTup resU us) →
-      interpFlat M f ls (pushTup r vs) k m = .ok res m' → T3Post res m' sz0 Cont f kOut) :
-    T3Post res m' sz0 Cont fuel kOut :=
+      interpFlat M f ls (pushTup r vs) k m = .ok res m' →
+      T3PostCall res m' sz0 CallPre CallPost Cont f kOut) :
+    T3PostCall res m' sz0 CallPre CallPost Cont fuel kOut :=
   t3_step_let_guarded (cond := true) resU hsupp heval hEnv hInterp hk
+
+public theorem t3_step_let1_guarded {M : Module} {fuel : Nat} {rs : List Ty}
+    {ls : List (GroupFrame rs)} {vs : List ((t : Ty) × Val t)} {us : List UInt64} {t0 : Ty}
+    {op : Op K [t0]} {k : TFlat rs} {m : Mem 64} {sz : UInt64} {res : Tup Val rs} {m' : Mem 64}
+    {sz0 : Nat} {CallPre : String → List UInt64 → T3Mem sz → Prop}
+    {CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop}
+    {Cont : Nat → T3YieldState sz → Prop} {cond : Bool} (resU : UInt64)
+    {kOut : UInt64 → T3LoopOut sz (T3YieldState sz)} (hsupp : op.code.wordSupported = true)
+    (heval : evalWord op.code (evalArgsU us op.args) = if cond then some (resU, ()) else none)
+    (hEnv : EnvRefines vs us) (hInterp : interpFlat M fuel ls vs (.let_ op k) m = .ok res m')
+    (hk : ∀ (x : UInt64) (r : Tup Val [t0]) (f : Nat) (_hlt : f < fuel),
+      EnvRefines (pushTup r vs) (x :: us) →
+      interpFlat M f ls (pushTup r vs) k m = .ok res m' →
+      T3PostCall res m' sz0 CallPre CallPost Cont f (kOut x)) :
+    T3PostCall res m' sz0 CallPre CallPost Cont fuel
+      (if cond then (let x := resU; kOut x) else .trap) :=
+  t3_step_let_guarded (resU, ()) hsupp heval hEnv hInterp fun r f hlt hE hI => by
+    dsimp only [pushEncTup] at hE; exact hk resU r f hlt hE hI
+
+public theorem t3_step_let1_total {M : Module} {fuel : Nat} {rs : List Ty}
+    {ls : List (GroupFrame rs)} {vs : List ((t : Ty) × Val t)} {us : List UInt64} {t0 : Ty}
+    {op : Op K [t0]} {k : TFlat rs} {m : Mem 64} {sz : UInt64} {res : Tup Val rs} {m' : Mem 64}
+    {sz0 : Nat} {CallPre : String → List UInt64 → T3Mem sz → Prop}
+    {CallPost : String → List UInt64 → T3Mem sz → List UInt64 → T3Mem sz → Prop}
+    {Cont : Nat → T3YieldState sz → Prop} (resU : UInt64)
+    {kOut : UInt64 → T3LoopOut sz (T3YieldState sz)} (hsupp : op.code.wordSupported = true)
+    (heval : evalWord op.code (evalArgsU us op.args) = some (resU, ()))
+    (hEnv : EnvRefines vs us) (hInterp : interpFlat M fuel ls vs (.let_ op k) m = .ok res m')
+    (hk : ∀ (x : UInt64) (r : Tup Val [t0]) (f : Nat) (_hlt : f < fuel),
+      EnvRefines (pushTup r vs) (x :: us) →
+      interpFlat M f ls (pushTup r vs) k m = .ok res m' →
+      T3PostCall res m' sz0 CallPre CallPost Cont f (kOut x)) :
+    T3PostCall res m' sz0 CallPre CallPost Cont fuel (let x := resU; kOut x) :=
+  t3_step_let1_guarded (cond := true) resU hsupp heval hEnv hInterp hk
 
 /-! ## 8. Clean `evalWord` Reduction Helpers for Every Supported `OpCode` -/
 
@@ -994,4 +1372,128 @@ public theorem evalWord_bitcast (t u : Ty) (h : t.size = u.size)
     (ht : t.wordSupported = true) (hu : u.wordSupported = true) (a : UInt64) :
     evalWord (.bitcast t u h) (a, ()) = some (a, ()) := by
   dsimp only [evalWord]; simp only [ht, hu, Bool.and_self, ↓reduceIte]
+
+/-! ## 9. Verified `.call` Escape Hook (`T3ModuleCallPre`, `T3ModuleCallPost`,
+  `t3_step_call_escape`) -/
+
+/-- Level-ordered callee return words extracted from `resU : List UInt64`. -/
+@[expose] public def callRetWords : List Ty → List UInt64 → List UInt64
+  | [], _ => []
+  | _ :: ts, resU => resU.headD 0 :: callRetWords ts (resU.drop 1)
+
+/-- Push encoded callee return words onto a newest-first `List UInt64` matching `pushTup`. -/
+@[expose] public def pushCallRets : List Ty → List UInt64 → List UInt64 → List UInt64
+  | [], _, us => us
+  | _ :: ts, resU, us => pushCallRets ts (resU.drop 1) (resU.headD 0 :: us)
+
+private theorem callRetWords_length : (bs : List Ty) → (resU : List UInt64) →
+    (callRetWords bs resU).length = bs.length
+  | [], _ => rfl
+  | _ :: ts, resU => by simp [callRetWords, callRetWords_length]
+
+private theorem callRetWords_reverse_append :
+    (bs : List Ty) → (resU us : List UInt64) →
+    (callRetWords bs resU).reverse ++ us = pushCallRets bs resU us
+  | [], _, _ => rfl
+  | _ :: ts, resU, us => by
+    dsimp only [callRetWords, pushCallRets]
+    rw [List.reverse_cons, List.append_assoc, List.singleton_append]
+    exact callRetWords_reverse_append ts (resU.drop 1) (resU.headD 0 :: us)
+
+public theorem envRefines_pushCallRets :
+    {bs : List Ty} → (rets : Tup Val bs) → {vs : List ((t : Ty) × Val t)} →
+    {us resU : List UInt64} →
+    resU = encTup rets → EnvRefines vs us →
+    EnvRefines (pushTup rets vs) (pushCallRets bs resU us)
+  | [], (), _, _, _, _, hEnv => hEnv
+  | _ :: _, (r, rs), _, _, _, hEq, hEnv => by
+    subst hEq; dsimp only [pushTup, pushCallRets, encTup, encVal_eq_enc, List.headD_cons,
+      List.drop_succ_cons, List.drop_zero]
+    exact envRefines_pushCallRets rs rfl (envRefines_push rfl hEnv)
+
+public theorem envRefines_callResumeRegs {bs : List Ty} (rets : Tup Val bs)
+    {vs : List ((t : Ty) × Val t)} {xs resU pad : List UInt64}
+    (hresU : resU = encTup rets) (hEnv : EnvRefines vs xs.reverse) :
+    EnvRefines (pushTup rets vs)
+      (usOfRegs (xs ++ callRetWords bs resU ++ pad) (xs.length + bs.length)) := by
+  dsimp only [usOfRegs]
+  have hlen : (xs ++ callRetWords bs resU).length = xs.length + bs.length := by
+    rw [List.length_append, callRetWords_length]
+  rw [show xs ++ callRetWords bs resU ++ pad = (xs ++ callRetWords bs resU) ++ pad from rfl,
+    List.take_left' hlen, List.reverse_append, callRetWords_reverse_append]
+  exact envRefines_pushCallRets rets hresU hEnv
+
+/-- Module-level call precondition: `(f, argsU, mem)` corresponds to a terminating `interpFlat`
+callee execution in `M`. -/
+@[expose] public def T3ModuleCallPre (M : Module) {sz : UInt64}
+    (f : Sym) (argsU : List UInt64) (mem : T3Mem sz) : Prop :=
+  ∃ (as bs : List Ty) (fuel : Nat) (calleeBody : Func as bs)
+    (vargs : Tup Val as) (m : Mem 64) (rets : Tup Val bs) (m' : Mem 64),
+    argsU = encTup vargs ∧ lookupFn M f as bs = some calleeBody ∧
+    MemRefines mem.mem m ∧
+    interpFlat M fuel [] (pushTup vargs []) (reifyFunc calleeBody) m = .ok rets m'
+
+/-- Module-level call postcondition: `(resU, mem1)` refines every matching terminating `interpFlat`
+callee execution in `M` and preserves `mem.mem.size`. -/
+@[expose] public def T3ModuleCallPost (M : Module) {sz : UInt64}
+    (f : Sym) (argsU : List UInt64) (mem : T3Mem sz)
+    (resU : List UInt64) (mem1 : T3Mem sz) : Prop :=
+  ∀ (as bs : List Ty) (fuel : Nat) (calleeBody : Func as bs)
+    (vargs : Tup Val as) (m : Mem 64) (rets : Tup Val bs) (m' : Mem 64),
+    argsU = encTup vargs → lookupFn M f as bs = some calleeBody →
+    MemRefines mem.mem m →
+    interpFlat M fuel [] (pushTup vargs []) (reifyFunc calleeBody) m = .ok rets m' →
+    resU = encTup rets ∧ MemRefines mem1.mem m' ∧ mem1.mem.size = mem.mem.size
+
+/-- Soundness contract for an `onCall` handler passed to a call-escaping Tier-3 function. -/
+@[expose] public def T3CallHandlerOk (M : Module) {sz : UInt64}
+    (onCall : (fn : String) → (args : List UInt64) → (mem : T3Mem sz) →
+      T3ModuleCallPre M fn args mem → T3Out sz) : Prop :=
+  ∀ fn args mem (hp : T3ModuleCallPre M fn args mem),
+    match onCall fn args mem hp with
+    | .ok resU mem1 => T3ModuleCallPost M fn args mem resU mem1
+    | .trap => False
+
+/-- Per-`.call`-node step lemma emitting `T3LoopOut.call` against `(T3ModuleCallPre M,
+T3ModuleCallPost M)`. -/
+public theorem t3_step_call_escape {M : Module} {fuel : Nat} {rs : List Ty}
+    {ls : List (GroupFrame rs)} {vs : List ((t : Ty) × Val t)} {us : List UInt64}
+    {f : Sym} {as bs : List Ty} {args : Tup (Arg K) as} {k : TFlat rs} {m : Mem 64}
+    {sz : UInt64} {mem : T3Mem sz} {res : Tup Val rs} {m' : Mem 64} {sz0 : Nat}
+    {Cont : Nat → T3YieldState sz → Prop}
+    {resume : List UInt64 → T3Mem sz → T3YieldState sz}
+    (hEnv : EnvRefines vs us) (hMem : MemRefines mem.mem m) (hsz : mem.mem.size = sz0)
+    (hInterp : interpFlat M fuel ls vs (.call f bs args k) m = .ok res m')
+    (hk : ∀ (rets : Tup Val bs) (m1 : Mem 64) (f1 : Nat) (_hlt : f1 < fuel)
+        (resU : List UInt64) (mem1 : T3Mem sz),
+      resU = encTup rets → MemRefines mem1.mem m1 → mem1.mem.size = sz0 →
+      interpFlat M f1 ls (pushTup rets vs) k m1 = .ok res m' →
+      Cont f1 (resume resU mem1)) :
+    T3PostCall res m' sz0 (T3ModuleCallPre M) (T3ModuleCallPost M) Cont fuel
+      (.call f (evalArgsListU us args) mem resume) := by
+  cases fuel with
+  | zero => dsimp only [interpFlat] at hInterp; cases hInterp
+  | succ f1 =>
+    dsimp only [interpFlat] at hInterp
+    cases ha : evalArgs vs args with
+    | none => rw [ha] at hInterp; cases hInterp
+    | some vargs =>
+      rw [ha] at hInterp; dsimp only at hInterp
+      cases hlu : lookupFn M f as bs with
+      | none => rw [hlu] at hInterp; cases hInterp
+      | some calleeBody =>
+        rw [hlu] at hInterp; dsimp only at hInterp
+        cases hcallee : interpFlat M f1 [] (pushTup vargs []) (reifyFunc calleeBody) m with
+        | outOfFuel => rw [hcallee] at hInterp; cases hInterp
+        | ub => rw [hcallee] at hInterp; cases hInterp
+        | exit _ _ _ => rw [hcallee] at hInterp; cases hInterp
+        | ok rets m1 =>
+          rw [hcallee] at hInterp; dsimp only at hInterp
+          have hargs : evalArgsListU us args = encTup vargs := evalArgsListU_eq_encTup hEnv ha
+          refine ⟨⟨as, bs, f1, calleeBody, vargs, m, rets, m1, hargs, hlu, hMem, hcallee⟩, ?_⟩
+          intro resU mem1 hpost
+          have hs := hpost as bs f1 calleeBody vargs m rets m1 hargs hlu hMem hcallee
+          exact ⟨f1, Nat.lt_succ_self f1, hk rets m1 f1 (Nat.lt_succ_self f1) resU mem1
+            hs.1 hs.2.1 (hs.2.2.trans hsz) hInterp⟩
+
 end LeanQbe.T.FastInterp.Tier3

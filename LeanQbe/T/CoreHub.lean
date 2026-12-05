@@ -85,7 +85,9 @@ public import LeanQbe.T.FastInterp.OpEmitLemmas
 public import LeanQbe.T.FastInterp.OpSimLemmas
 public import LeanQbe.T.FastInterp.RelLemmas
 public import LeanQbe.T.FastInterp.Tier3.Core
+public import LeanQbe.T.FastInterp.Tier3.CoreElab
 public import LeanQbe.T.FastInterp.Tier3.CoreLemmas
+public import LeanQbe.T.FastInterp.Tier3.Dispatch
 public import LeanQbe.T.FastInterp.Tier3.Elab
 public import LeanQbe.T.FastInterp.VM
 public import LeanQbe.T.FastInterp.VMLemmas

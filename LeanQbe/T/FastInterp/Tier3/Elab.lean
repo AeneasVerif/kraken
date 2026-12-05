@@ -11,12 +11,14 @@ public import LeanQbe.T.FastInterp.Word
 public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.Tier3.Core
 public import LeanQbe.T.FastInterp.Tier3.CoreLemmas
+public import LeanQbe.T.FastInterp.Tier3.CoreElab
 public meta import Lean
 public meta import LeanQbe.T.Ops
 public meta import LeanQbe.T.Flat
 public meta import LeanQbe.T.FastInterp.Word
 public meta import LeanQbe.T.FastInterp.Tier3.Core
 public meta import LeanQbe.T.FastInterp.Tier3.CoreLemmas
+public meta import LeanQbe.T.FastInterp.Tier3.CoreElab
 
 /-!
 # Tier-3 Pure-Lean Function Emitter & Translation Validator (`LeanQbe.T.FastInterp.Tier3.Elab`)
@@ -25,9 +27,10 @@ Provides the `tier3_fn! <name> := <fnTerm>` command elaborator:
 - Normalizes `reifyFunc fn.body` using kernel WHNF (`Lean.Kernel.whnf`, zero `unsafe`).
 - Flattens `.group` frames into an indexed CFG block table and computes the register slot width `N`.
 - Emits the unboxed `UInt64` + `T3Mem` inner loop `<name>Go` (`termination_by fuel.toNat`), cold
-  `T3YieldState` wrapper `<name>Step`, and fuel-free `Acc`-guarded entry `<name>`.
+  `T3YieldState` wrapper `<name>Step`, and fuel-free `Acc`-guarded entry `<name>` (using
+  `runCallEntry` + `T3LoopOut.call` resume blocks when the function contains `.call` nodes).
 - Constructs a kernel-checked per-function refinement theorem `<name>_refines` (`<= std3`,
-  zero `sorry`) directly from the generic `CoreLemmas` translation-validation lemmas.
+  zero `sorry`) stated syntactically over the entry constant `<name>`.
 -/
 
 set_option autoImplicit false
@@ -35,496 +38,14 @@ namespace LeanQbe.T.FastInterp.Tier3
 open Lean Meta Elab Command
 open LeanQbe.T LeanQbe.T.FastInterp
 meta section
-/-! ## 1. Kernel Reduction, Literal Decoding, and `OpCode` Metadata -/
 
-private def kwhnf (cmd : String) (e : Lean.Expr) : MetaM Lean.Expr := do
-  match Lean.Kernel.whnf (← getEnv) (← getLCtx) e with
-  | .ok w => return w.consumeMData
-  | .error _ => throwError "{cmd}: kernel reduction failed on{indentExpr e}"
-
-private def natOf (cmd what : String) (e : Lean.Expr) : MetaM Nat := do
-  let w ← kwhnf cmd e
-  match w with
-  | .lit (.natVal n) => return n
-  | _ =>
-    if let some n ← Meta.evalNat w then return n
-    throwError "{cmd}: {what} did not reduce to a Nat literal:{indentExpr w}"
-
-private def mkNatLe (a b : Nat) : Lean.Expr :=
-  mkApp4 (mkConst ``LE.le [.zero]) (mkConst ``Nat) (mkConst ``instLENat)
-    (mkRawNatLit a) (mkRawNatLit b)
-private def mkNatLtExpr (a b : Lean.Expr) : Lean.Expr :=
-  mkApp4 (mkConst ``LT.lt [.zero]) (mkConst ``Nat) (mkConst ``instLTNat) a b
-private def mkNatLt (a b : Nat) : Lean.Expr := mkNatLtExpr (mkRawNatLit a) (mkRawNatLit b)
-private def mkEqRefl (ty val : Lean.Expr) : Lean.Expr :=
-  mkApp2 (mkConst ``Eq.refl [.succ .zero]) ty val
-private def mkOptSome (ty val : Lean.Expr) : Lean.Expr :=
-  mkApp2 (mkConst ``Option.some [.zero]) ty val
-private def mkEqBoolTrueRefl : Lean.Expr := mkEqRefl (mkConst ``Bool) (mkConst ``Bool.true)
-private def mkDecideLe (a b : Nat) : Lean.Expr :=
-  mkApp3 (mkConst ``of_decide_eq_true) (mkNatLe a b)
-    (mkApp2 (mkConst ``Nat.decLe) (mkRawNatLit a) (mkRawNatLit b)) mkEqBoolTrueRefl
-private def mkDecideLt (a b : Nat) : Lean.Expr :=
-  mkApp3 (mkConst ``of_decide_eq_true) (mkNatLt a b)
-    (mkApp2 (mkConst ``Nat.decLt) (mkRawNatLit a) (mkRawNatLit b)) mkEqBoolTrueRefl
-private def mkU64LitExpr (k : Nat) : Lean.Expr := mkApp (mkConst ``UInt64.ofNat) (mkRawNatLit k)
-private def mkU32LitExpr (k : Nat) : Lean.Expr := mkApp (mkConst ``UInt32.ofNat) (mkRawNatLit k)
-
-private def mkU64ListExpr (xs : List Lean.Expr) : Lean.Expr :=
-  let u64 := mkConst ``UInt64
-  xs.foldr (fun x acc => mkApp3 (mkConst ``List.cons [.zero]) u64 x acc)
-    (mkApp (mkConst ``List.nil [.zero]) u64)
-
-private def mkNatListExpr (ns : List Nat) : Lean.Expr :=
-  let natTy := mkConst ``Nat
-  ns.foldr (fun n acc => mkApp3 (mkConst ``List.cons [.zero]) natTy (mkRawNatLit n) acc)
-    (mkApp (mkConst ``List.nil [.zero]) natTy)
-
-private def mkU64Tup1 (a : Lean.Expr) : Lean.Expr :=
-  mkApp4 (mkConst ``Prod.mk [.zero, .zero]) (mkConst ``UInt64) (mkConst ``PUnit [.succ .zero])
-    a (mkConst ``PUnit.unit [.succ .zero])
-
-private def mkU64Tup2 (a b : Lean.Expr) : Lean.Expr :=
-  let unitTy := mkConst ``PUnit [.succ .zero]
-  let u64 := mkConst ``UInt64
-  let tailTy := mkApp2 (mkConst ``Prod [.zero, .zero]) u64 unitTy
-  mkApp4 (mkConst ``Prod.mk [.zero, .zero]) u64 tailTy a (mkU64Tup1 b)
-
-private inductive TyKind where
-  | bool
-  | bits (n bytes : Nat)
-
-private def decodeTy (cmd : String) (e : Lean.Expr) : MetaM TyKind := do
-  let w ← kwhnf cmd e
-  if w.isAppOfArity ``Ty.bool 0 then
-    return .bool
-  if w.isAppOfArity ``Ty.bits 1 then
-    let n ← natOf cmd "bits width" (w.getArg! 0)
-    unless n ≤ 64 do
-      throwError "{cmd}: bit width {n} > 64 is not word-supported"
-    return .bits n ((n + 7) / 8)
-  throwError "{cmd}: unsupported non-word Ty:{indentExpr w}"
-
-private def decodeTyList (cmd : String) (e : Lean.Expr) : MetaM (List TyKind) := do
-  let mut cur ← kwhnf cmd e
-  let mut acc : Array TyKind := #[]
-  while cur.isAppOfArity ``List.cons 3 do
-    acc := acc.push (← decodeTy cmd (cur.getArg! 1))
-    cur ← kwhnf cmd (cur.getArg! 2)
-  unless cur.isAppOfArity ``List.nil 1 do
-    throwError "{cmd}: expected List Ty, got{indentExpr cur}"
-  return acc.toList
-
-private def tyKindExpr : TyKind → Lean.Expr
-  | .bool => mkConst ``Ty.bool | .bits n _ => mkApp (mkConst ``Ty.bits) (mkRawNatLit n)
-private def tyWordWidth : TyKind → Nat | .bool => 1 | .bits n _ => n
-private def tyKindStr : TyKind → String | .bool => "bool" | .bits n _ => s!"i{n}"
-
-private inductive ArgSpec where
-  | var (idx : Nat)
-  | imm (val : Nat) (valExpr : Lean.Expr)
-
-private def decodeArg (cmd : String) (ty : TyKind) (e : Lean.Expr) : MetaM ArgSpec := do
-  let w ← kwhnf cmd e
-  if w.isAppOfArity ``Arg.var 3 then
-    let idx ← natOf cmd "var index" (w.getArg! 2)
-    return .var idx
-  if w.isAppOfArity ``Arg.imm 3 then
-    let valE := w.getArg! 2
-    match ty with
-    | .bool =>
-      let b ← kwhnf cmd valE
-      if b.isAppOfArity ``Bool.true 0 then return .imm 1 b
-      if b.isAppOfArity ``Bool.false 0 then return .imm 0 b
-      throwError "{cmd}: bool immediate did not reduce:{indentExpr b}"
-    | .bits n _ =>
-      let k ← natOf cmd "bitvec immediate"
-        (mkApp2 (mkConst ``BitVec.toNat) (mkRawNatLit n) valE)
-      return .imm k valE
-  throwError "{cmd}: malformed Arg:{indentExpr w}"
-
-private def mkTyListExpr (ts : List TyKind) : Lean.Expr :=
-  let tyTy := mkConst ``Ty
-  ts.foldr (fun t acc => mkApp3 (mkConst ``List.cons [.zero]) tyTy (tyKindExpr t) acc)
-    (mkApp (mkConst ``List.nil [.zero]) tyTy)
-
-private def mkNormArgExpr (t : TyKind) : ArgSpec → Lean.Expr
-  | .var idx => mkApp3 (mkConst ``Arg.var) (mkConst ``K) (tyKindExpr t) (mkRawNatLit idx)
-  | .imm _ vE => mkApp3 (mkConst ``Arg.imm) (mkConst ``K) (tyKindExpr t) vE
-
-private def mkNormTupArgs : List TyKind → List ArgSpec → Lean.Expr
-  | [], [] => mkConst ``PUnit.unit [.succ .zero]
-  | t :: ts, a :: as =>
-    let argK := mkApp (mkConst ``Arg) (mkConst ``K)
-    mkApp4 (mkConst ``Prod.mk [.zero, .zero]) (mkApp argK (tyKindExpr t))
-      (mkApp3 (mkConst ``Tup) (mkConst ``Ty) argK (mkTyListExpr ts))
-      (mkNormArgExpr t a) (mkNormTupArgs ts as)
-  | _, _ => mkConst ``PUnit.unit [.succ .zero]
-
-private def decodeTupArgs (cmd : String) (tys : List TyKind) (e : Lean.Expr) :
-    MetaM (List ArgSpec) := do
-  match tys with
-  | [] => return []
-  | t :: rest =>
-    let w ← kwhnf cmd e
-    unless w.isAppOfArity ``Prod.mk 4 do
-      throwError "{cmd}: expected operand pair for {tyKindStr t}, got{indentExpr w}"
-    return (← decodeArg cmd t (w.getArg! 2)) :: (← decodeTupArgs cmd rest (w.getArg! 3))
-
-private def gId (n : Name) : Ident := mkCIdent n
-
-/-! ## 2. `OpCode` Decoding & CFG Flattening -/
-
-private structure OpInfo where
-  isGuarded : Bool := false
-  hasDirectPair : Bool := false
-  numRes : Nat := 1
-  opCodeExpr : Lean.Expr
-  mkStx : Array Term → Term
-  mkCondStx : Array Term → Term := fun _ => mkCIdent ``Bool.true
-  mkCondExpr : Array Lean.Expr → MetaM Lean.Expr := fun _ => pure (mkConst ``Bool.true)
-  mkResValStx : Array Term → Term × Option (Term × Term) := fun _ => (mkIdent `_v, none)
-  mkEvalWordProof : Array Lean.Expr → Lean.Expr
-
-private def decodeCmpOp (cmd : String) (e : Lean.Expr) : MetaM (Name × Lean.Expr) := do
-  let w ← kwhnf cmd e
-  let candidates := [
-    ``CmpOp.eq, ``CmpOp.ne, ``CmpOp.ult, ``CmpOp.ule, ``CmpOp.ugt,
-    ``CmpOp.uge, ``CmpOp.slt, ``CmpOp.sle, ``CmpOp.sgt, ``CmpOp.sge
-  ]
-  for nm in candidates do
-    if w.isAppOfArity nm 0 then return (nm, mkConst nm)
-  throwError "{cmd}: unsupported CmpOp:{indentExpr w}"
-
-private def mkNatStx (n : Nat) : Term := Syntax.mkNumLit (toString n)
-
-private def decodeOpCode (cmd : String) (codeExpr : Lean.Expr) :
-    MetaM (List TyKind × OpInfo) := do
-  let w ← kwhnf cmd codeExpr
-  let mk1 (tE : Lean.Expr) (t : TyKind) (mkS : Term → Term) (ew : Name)
-      (ex : Array Lean.Expr := #[]) : MetaM (List TyKind × OpInfo) :=
-    return ([t], {
-      opCodeExpr := w, mkStx := fun a => mkS a[0]!
-      mkEvalWordProof := fun a =>
-        mkAppN (mkConst ew) (#[tE, mkEqBoolTrueRefl] ++ ex ++ #[a[0]!]) })
-  let mk2 (tE : Lean.Expr) (t : TyKind) (mkS : Term → Term → Term) (ew : Name) :
-      MetaM (List TyKind × OpInfo) :=
-    return ([t, t], {
-      opCodeExpr := w, mkStx := fun a => mkS a[0]! a[1]!
-      mkEvalWordProof := fun a => mkAppN (mkConst ew) #[tE, mkEqBoolTrueRefl, a[0]!, a[1]!] })
-  let mkB1 (n : Nat) (mkS : Term → Term) (ew : Name) : MetaM (List TyKind × OpInfo) := do
-    unless n ≤ 64 do throwError "{cmd}: width {n} > 64"
-    return ([.bits n ((n + 7) / 8)], {
-      opCodeExpr := w, mkStx := fun a => mkS a[0]!
-      mkEvalWordProof := fun a =>
-        mkAppN (mkConst ew) #[mkRawNatLit n, mkDecideLe n 64, a[0]!] })
-  let mkB2 (n : Nat) (mkS : Term → Term → Term) (ew : Name)
-      (guarded : Bool := false) (numRes : Nat := 1) (hasDirectPair : Bool := false)
-      (mkCS : Array Term → Term := fun _ => mkCIdent ``Bool.true)
-      (mkCE : Array Lean.Expr → MetaM Lean.Expr := fun _ => pure (mkConst ``Bool.true))
-      (mkRV : Array Term → Term × Option (Term × Term) := fun _ => (mkIdent `_v, none)) :
-      MetaM (List TyKind × OpInfo) := do
-    unless n ≤ 64 do throwError "{cmd}: width {n} > 64"
-    return ([.bits n ((n + 7) / 8), .bits n ((n + 7) / 8)], {
-      isGuarded := guarded, hasDirectPair, numRes, opCodeExpr := w
-      mkStx := fun a => mkS a[0]! a[1]!, mkCondStx := mkCS, mkCondExpr := mkCE
-      mkResValStx := mkRV
-      mkEvalWordProof := fun a =>
-        mkAppN (mkConst ew) #[mkRawNatLit n, mkDecideLe n 64, a[0]!, a[1]!] })
-  if w.isAppOfArity ``OpCode.copy 1 then
-    let tE := w.getArg! 0; return ← mk1 tE (← decodeTy cmd tE) id ``evalWord_copy
-  for (opNm, mkB, ewNm) in [
-      (``OpCode.add, fun a b => Unhygienic.run `($a + $b), ``evalWord_add),
-      (``OpCode.sub, fun a b => Unhygienic.run `($a - $b), ``evalWord_sub),
-      (``OpCode.mul, fun a b => Unhygienic.run `($a * $b), ``evalWord_mul)] do
-    if w.isAppOfArity opNm 1 then
-      let tE := w.getArg! 0; let t ← decodeTy cmd tE; let wi := tyWordWidth t
-      let mkS a b := Unhygienic.run `(($(mkB a b)) &&& $(gId ``mask64) $(mkNatStx wi))
-      return ← mk2 tE t mkS ewNm
-  if w.isAppOfArity ``OpCode.neg 1 then
-    let tE := w.getArg! 0; let t ← decodeTy cmd tE; let wi := tyWordWidth t
-    let mkS a := Unhygienic.run `((0 - $a) &&& $(gId ``mask64) $(mkNatStx wi))
-    return ← mk1 tE t mkS ``evalWord_neg
-  for (opNm, mkB, ewNm) in [
-      (``OpCode.and, fun a b => Unhygienic.run `($a &&& $b), ``evalWord_and),
-      (``OpCode.or, fun a b => Unhygienic.run `($a ||| $b), ``evalWord_or),
-      (``OpCode.xor, fun a b => Unhygienic.run `($a ^^^ $b), ``evalWord_xor)] do
-    if w.isAppOfArity opNm 1 then
-      let tE := w.getArg! 0; return ← mk2 tE (← decodeTy cmd tE) mkB ewNm
-  if w.isAppOfArity ``OpCode.not 1 then
-    let tE := w.getArg! 0; let t ← decodeTy cmd tE; let wi := tyWordWidth t
-    let mkS a := Unhygienic.run `((~~~$a) &&& $(gId ``mask64) $(mkNatStx wi))
-    return ← mk1 tE t mkS ``evalWord_not
-  for (opNm, fnNm, ewNm) in [
-      (``OpCode.shl, ``shlWord, ``evalWord_shl), (``OpCode.lshr, ``lshrWord, ``evalWord_lshr),
-      (``OpCode.ashr, ``ashrWord, ``evalWord_ashr), (``OpCode.rotl, ``rotlWord, ``evalWord_rotl),
-      (``OpCode.rotr, ``rotrWord, ``evalWord_rotr)] do
-    if w.isAppOfArity opNm 1 then
-      let tE := w.getArg! 0; let t ← decodeTy cmd tE; let wi := tyWordWidth t
-      let mkS a b := Unhygienic.run `($(gId fnNm) $(mkNatStx wi) $a $b)
-      return ← mk2 tE t mkS ewNm
-  if w.isAppOfArity ``OpCode.bswap 1 then
-    let tE := w.getArg! 0; let t ← decodeTy cmd tE; let wi := tyWordWidth t
-    unless wi == 16 || wi == 32 || wi == 64 do throwError "{cmd}: bswap width {wi} unsupported"
-    let mkS a := Unhygienic.run `($(gId ``bswapWord) $(mkNatStx wi) $a)
-    return ← mk1 tE t mkS ``evalWord_bswap #[mkEqBoolTrueRefl]
-  for (opNm, fnNm, ewNm) in [
-      (``OpCode.clz, ``clzAux, ``evalWord_clz), (``OpCode.ctz, ``ctzAux, ``evalWord_ctz),
-      (``OpCode.popcnt, ``popcntAux, ``evalWord_popcnt)] do
-    if w.isAppOfArity opNm 1 then
-      let n ← natOf cmd "bitop width" (w.getArg! 0)
-      let mkS a := Unhygienic.run `($(gId fnNm) $(mkNatStx n) $a &&& $(gId ``mask64) $(mkNatStx n))
-      return ← mkB1 n mkS ewNm
-  if w.isAppOfArity ``OpCode.cmp 4 then
-    let (oNm, oE) ← decodeCmpOp cmd (w.getArg! 0)
-    let tE := w.getArg! 1; let t ← decodeTy cmd tE; let wi := tyWordWidth t
-    return ([t, t], {
-      opCodeExpr := w
-      mkStx := fun a =>
-        Unhygienic.run `($(gId ``cmpWord) $(gId oNm) $(mkNatStx wi) $(a[0]!) $(a[1]!))
-      mkEvalWordProof := fun a =>
-        mkAppN (mkConst ``evalWord_cmp)
-          #[oE, tE, w.getArg! 2, w.getArg! 3, mkEqBoolTrueRefl, a[0]!, a[1]!] })
-  if w.isAppOfArity ``OpCode.select 1 then
-    let tE := w.getArg! 0; let t ← decodeTy cmd tE
-    return ([.bool, t, t], {
-      opCodeExpr := w
-      mkStx := fun a => Unhygienic.run `(if $(a[0]!) != 0 then $(a[1]!) else $(a[2]!))
-      mkEvalWordProof := fun a =>
-        mkAppN (mkConst ``evalWord_select) #[tE, mkEqBoolTrueRefl, a[0]!, a[1]!, a[2]!] })
-  if w.isAppOfArity ``OpCode.zext 2 then
-    let m ← natOf cmd "zext m" (w.getArg! 0); let n ← natOf cmd "zext n" (w.getArg! 1)
-    unless m ≤ 64 && n ≤ 64 && m ≤ n do throwError "{cmd}: invalid zext {m}->{n}"
-    return ([.bits m ((m + 7) / 8)], {
-      opCodeExpr := w, mkStx := fun a => a[0]!
-      mkEvalWordProof := fun a => mkAppN (mkConst ``evalWord_zext)
-        #[mkRawNatLit m, mkRawNatLit n, mkDecideLe m 64, mkDecideLe n 64, mkDecideLe m n, a[0]!] })
-  if w.isAppOfArity ``OpCode.sext 2 then
-    let m ← natOf cmd "sext m" (w.getArg! 0); let n ← natOf cmd "sext n" (w.getArg! 1)
-    unless m ≤ 64 && n ≤ 64 && m ≤ n do throwError "{cmd}: invalid sext {m}->{n}"
-    return ([.bits m ((m + 7) / 8)], {
-      opCodeExpr := w
-      mkStx := fun a => Unhygienic.run `($(gId ``sextWord) $(mkNatStx m) $(mkNatStx n) $(a[0]!))
-      mkEvalWordProof := fun a => mkAppN (mkConst ``evalWord_sext)
-        #[mkRawNatLit m, mkRawNatLit n, mkDecideLe m 64, mkDecideLe n 64, mkDecideLe m n, a[0]!] })
-  if w.isAppOfArity ``OpCode.trunc 2 then
-    let m ← natOf cmd "trunc m" (w.getArg! 0); let n ← natOf cmd "trunc n" (w.getArg! 1)
-    unless m ≤ 64 && n ≤ 64 && n ≤ m do throwError "{cmd}: invalid trunc {m}->{n}"
-    return ([.bits m ((m + 7) / 8)], {
-      opCodeExpr := w
-      mkStx := fun a => Unhygienic.run `($(a[0]!) &&& $(gId ``mask64) $(mkNatStx n))
-      mkEvalWordProof := fun a => mkAppN (mkConst ``evalWord_trunc)
-        #[mkRawNatLit m, mkRawNatLit n, mkDecideLe m 64, mkDecideLe n 64, mkDecideLe n m, a[0]!] })
-  if w.isAppOfArity ``OpCode.ofBool 1 then
-    let n ← natOf cmd "ofBool n" (w.getArg! 0)
-    unless n ≤ 64 do throwError "{cmd}: ofBool width {n} > 64"
-    return ([.bool], {
-      opCodeExpr := w
-      mkStx := fun a => Unhygienic.run `($(a[0]!) &&& $(gId ``mask64) $(mkNatStx n))
-      mkEvalWordProof := fun a =>
-        mkAppN (mkConst ``evalWord_ofBool) #[mkRawNatLit n, mkDecideLe n 64, a[0]!] })
-  for (opNm, fnNm, ewNm) in [
-      (``OpCode.addc, ``addcWord, ``evalWord_addc),
-      (``OpCode.subb, ``subbWord, ``evalWord_subb)] do
-    if w.isAppOfArity opNm 1 then
-      let n ← natOf cmd "carryop n" (w.getArg! 0)
-      unless n ≤ 64 do throwError "{cmd}: width {n} > 64"
-      let tn := TyKind.bits n ((n + 7) / 8)
-      return ([tn, tn, .bool], {
-        numRes := 2, opCodeExpr := w
-        mkStx := fun a =>
-          Unhygienic.run `($(gId fnNm) $(mkNatStx n) $(a[0]!) $(a[1]!) $(a[2]!))
-        mkEvalWordProof := fun a =>
-          mkAppN (mkConst ewNm) #[mkRawNatLit n, mkDecideLe n 64, a[0]!, a[1]!, a[2]!] })
-  for (opNm, hiNm, ewNm) in [
-      (``OpCode.umulw, ``umulHiWord, ``evalWord_umulw),
-      (``OpCode.smulw, ``smulHiWord, ``evalWord_smulw)] do
-    if w.isAppOfArity opNm 1 then
-      let n ← natOf cmd "mulw n" (w.getArg! 0)
-      return ← mkB2 n (fun _ _ => mkIdent `_unused) ewNm false 2 true (mkRV := fun a =>
-        (mkIdent `_unused, some (
-          Unhygienic.run `(($(a[0]!) * $(a[1]!)) &&& $(gId ``mask64) $(mkNatStx n)),
-          Unhygienic.run `($(gId hiNm) $(mkNatStx n) $(a[0]!) $(a[1]!)))))
-  for (opNm, ewNm, mkOpS) in [
-      (``OpCode.udiv, ``evalWord_udiv, fun a b => Unhygienic.run `($a / $b)),
-      (``OpCode.urem, ``evalWord_urem, fun a b => Unhygienic.run `($a % $b))] do
-    if w.isAppOfArity opNm 1 then
-      let n ← natOf cmd "udiv/rem n" (w.getArg! 0)
-      return ← mkB2 n mkOpS ewNm true 1
-        (mkCS := fun a => Unhygienic.run `($(a[1]!) != 0))
-        (mkCE := fun a => mkAppM ``bne #[a[1]!, mkU64LitExpr 0])
-  for (opNm, fnNm, ewNm) in [
-      (``OpCode.sdiv, ``sdivWord, ``evalWord_sdiv), (``OpCode.srem, ``sremWord, ``evalWord_srem)] do
-    if w.isAppOfArity opNm 1 then
-      let n ← natOf cmd "sdiv/rem n" (w.getArg! 0)
-      let mkS a b := Unhygienic.run `($(gId fnNm) $(mkNatStx n) $a $b)
-      return ← mkB2 n mkS ewNm true 1
-        (mkCS := fun a => Unhygienic.run `($(gId ``sdivWordOk) $(mkNatStx n) $(a[0]!) $(a[1]!)))
-        (mkCE := fun a => pure (mkApp3 (mkConst ``sdivWordOk) (mkRawNatLit n) a[0]! a[1]!))
-  if w.isAppOfArity ``OpCode.udiv0 1 then
-    let n ← natOf cmd "udiv0 n" (w.getArg! 0)
-    return ← mkB2 n (fun a b => Unhygienic.run `(if $b == 0 then 0 else $a / $b)) ``evalWord_udiv0
-  if w.isAppOfArity ``OpCode.sdiv0 1 then
-    let n ← natOf cmd "sdiv0 n" (w.getArg! 0)
-    let mkS a b := Unhygienic.run `(if $b == 0 then 0 else $(gId ``sdivWord) $(mkNatStx n) $a $b)
-    return ← mkB2 n mkS ``evalWord_sdiv0
-  if w.isAppOfArity ``OpCode.bitcast 3 then
-    let tE := w.getArg! 0; let uE := w.getArg! 1; let hE := w.getArg! 2
-    let t ← decodeTy cmd tE; let _ ← decodeTy cmd uE
-    return ([t], {
-      opCodeExpr := w, mkStx := fun a => a[0]!
-      mkEvalWordProof := fun a =>
-        mkAppN (mkConst ``evalWord_bitcast)
-          #[tE, uE, hE, mkEqBoolTrueRefl, mkEqBoolTrueRefl, a[0]!] })
-  throwError "{cmd}: unsupported OpCode:{indentExpr w}"
-
-private structure BlkEntry where
-  id : Nat
-  savedDepth : Nat
-  argTys : List TyKind
-  argTysExpr : Lean.Expr
-  bodyExpr : Lean.Expr
-  visIds : List Nat
-  deriving Inhabited
-
-private inductive FlatNode where
-  | let_ (opExpr resTysExpr kExpr : Lean.Expr) (resTys : List TyKind)
-      (argSpecs : List ArgSpec) (opInfo : OpInfo) (k : FlatNode)
-  | load (tyExpr : Lean.Expr) (ty : TyKind) (addr : ArgSpec) (kExpr : Lean.Expr) (k : FlatNode)
-  | store (tyExpr : Lean.Expr) (ty : TyKind) (val addr : ArgSpec) (kExpr : Lean.Expr) (k : FlatNode)
-  | jnz (cond : ArgSpec) (tExpr eExpr : Lean.Expr) (t e : FlatNode)
-  | jump (j tgtId : Nat) (tsExpr argsExpr : Lean.Expr) (argSpecs : List ArgSpec)
-  | ret (vsExpr : Lean.Expr) (argSpecs : List ArgSpec)
-  | exit (fnmExpr asExpr argsExpr : Lean.Expr)
-  | hlt
-  | group (sigExpr bodiesExpr kExpr : Lean.Expr) (grpIds : List Nat) (k : FlatNode)
-  deriving Inhabited
-
-private structure CfgState where
-  blocks : Array BlkEntry
-  trees : Array FlatNode
-
-private def collectTBlocks (cmd : String) (e : Lean.Expr) :
-    MetaM (List (Lean.Expr × List TyKind × Lean.Expr)) := do
-  let mut cur ← kwhnf cmd e
-  let mut acc : Array (Lean.Expr × List TyKind × Lean.Expr) := #[]
-  while cur.isAppOfArity ``TBlocks.cons 5 do
-    let tsE := cur.getArg! 1
-    let ts ← decodeTyList cmd tsE
-    let bE := cur.getArg! 3
-    acc := acc.push (tsE, ts, bE)
-    cur ← kwhnf cmd (cur.getArg! 4)
-  unless cur.isAppOfArity ``TBlocks.nil 1 do
-    throwError "{cmd}: expected TBlocks, got{indentExpr cur}"
-  -- `pushTBlocks bodies []` reverses `TBlocks.cons` order.
-  return acc.toList.reverse
-
-private def parseCfgNode (cmd : String) (rsE : Lean.Expr) (rsTys : List TyKind) (depth : Nat)
-    (visIds : List Nat) (nodeE : Lean.Expr) (st : CfgState)
-    (fuel : Nat := 100000) : MetaM (FlatNode × Lean.Expr × CfgState) := do
-  match fuel with
-  | 0 => throwError "{cmd}: TFlat AST depth limit exceeded"
-  | fuel + 1 =>
-  let w ← kwhnf cmd nodeE
-  if w.isAppOfArity ``TFlat.let_ 4 then
-    let resTysE := w.getArg! 1; let opE := w.getArg! 2; let kE := w.getArg! 3
-    let resTys ← decodeTyList cmd resTysE
-    let opW ← kwhnf cmd opE
-    unless opW.isAppOfArity ``Op.mk 5 do throwError "{cmd}: expected Op.mk, got{indentExpr opW}"
-    let (inTys, opInfo) ← decodeOpCode cmd (opW.getArg! 3)
-    let argSpecs ← decodeTupArgs cmd inTys (opW.getArg! 4)
-    let normOp := mkApp5 (mkConst ``Op.mk) (mkConst ``K) resTysE (opW.getArg! 2)
-      opInfo.opCodeExpr (mkNormTupArgs inTys argSpecs)
-    let (kNode, normK, st') ← parseCfgNode cmd rsE rsTys (depth + resTys.length) visIds kE st fuel
-    let normNode := mkApp4 (mkConst ``TFlat.let_) rsE resTysE normOp normK
-    return (.let_ normOp resTysE normK resTys argSpecs opInfo kNode, normNode, st')
-  if w.isAppOfArity ``TFlat.load 4 then
-    let tyE := w.getArg! 1; let aE := w.getArg! 2; let kE := w.getArg! 3
-    let ty ← decodeTy cmd tyE
-    match ty with
-    | .bool => pure ()
-    | .bits _ b => unless b ∈ [1, 2, 4, 8] do throwError "{cmd}: unsupported load width {b}"
-    let addr ← decodeArg cmd (.bits 64 8) aE
-    let (kNode, normK, st') ← parseCfgNode cmd rsE rsTys (depth + 1) visIds kE st fuel
-    let normNode := mkApp4 (mkConst ``TFlat.load) rsE tyE (mkNormArgExpr (.bits 64 8) addr) normK
-    return (.load tyE ty addr normK kNode, normNode, st')
-  if w.isAppOfArity ``TFlat.store 5 then
-    let tyE := w.getArg! 1; let vE := w.getArg! 2; let aE := w.getArg! 3; let kE := w.getArg! 4
-    let ty ← decodeTy cmd tyE
-    match ty with
-    | .bool => pure ()
-    | .bits _ b => unless b ∈ [1, 2, 4, 8] do throwError "{cmd}: unsupported store width {b}"
-    let val ← decodeArg cmd ty vE
-    let addr ← decodeArg cmd (.bits 64 8) aE
-    let (kNode, normK, st') ← parseCfgNode cmd rsE rsTys depth visIds kE st fuel
-    let normNode := mkApp5 (mkConst ``TFlat.store) rsE tyE
-      (mkNormArgExpr ty val) (mkNormArgExpr (.bits 64 8) addr) normK
-    return (.store tyE ty val addr normK kNode, normNode, st')
-  if w.isAppOfArity ``TFlat.call 6 then
-    throwError "{cmd}: .call is not supported in Tier-3 single-function hot loops"
-  if w.isAppOfArity ``TFlat.jnz 4 then
-    let cond ← decodeArg cmd .bool (w.getArg! 1)
-    let (tNode, normT, st1) ← parseCfgNode cmd rsE rsTys depth visIds (w.getArg! 2) st fuel
-    let (eNode, normE, st2) ← parseCfgNode cmd rsE rsTys depth visIds (w.getArg! 3) st1 fuel
-    let normNode := mkApp4 (mkConst ``TFlat.jnz) rsE (mkNormArgExpr .bool cond) normT normE
-    return (.jnz cond normT normE tNode eNode, normNode, st2)
-  if w.isAppOfArity ``TFlat.jump 4 then
-    let tsE := w.getArg! 1
-    let j ← natOf cmd "jump label" (w.getArg! 2)
-    let some tgtId := visIds[j]? | throwError "{cmd}: jump label {j} out of scope"
-    let ts ← decodeTyList cmd tsE
-    let argSpecs ← decodeTupArgs cmd ts (w.getArg! 3)
-    let normArgs := mkNormTupArgs ts argSpecs
-    return (.jump j tgtId tsE normArgs argSpecs,
-      mkApp4 (mkConst ``TFlat.jump) rsE tsE (mkRawNatLit j) normArgs, st)
-  if w.isAppOfArity ``TFlat.ret 2 then
-    let argSpecs ← decodeTupArgs cmd rsTys (w.getArg! 1)
-    let normVs := mkNormTupArgs rsTys argSpecs
-    return (.ret normVs argSpecs, mkApp2 (mkConst ``TFlat.ret) rsE normVs, st)
-  if w.isAppOfArity ``TFlat.exit 4 then
-    let fnm := w.getArg! 1; let asE := w.getArg! 2; let argsE := w.getArg! 3
-    return (.exit fnm asE argsE, mkApp4 (mkConst ``TFlat.exit) rsE fnm asE argsE, st)
-  if w.isAppOfArity ``TFlat.hlt 1 then return (.hlt, mkApp (mkConst ``TFlat.hlt) rsE, st)
-  if w.isAppOfArity ``TFlat.group 4 then
-    let entries ← collectTBlocks cmd (w.getArg! 2)
-    let startId := st.blocks.size
-    let grpIds := (List.range entries.length).map (startId + ·)
-    let newVis := grpIds ++ visIds
-    let mut blocks := st.blocks; let mut trees := st.trees
-    for ((tsE, ts, bE), idx) in entries.zipIdx do
-      blocks := blocks.push {
-        id := startId + idx, savedDepth := depth, argTys := ts, argTysExpr := tsE,
-        bodyExpr := bE, visIds := newVis }
-      trees := trees.push .hlt
-    let mut stCur : CfgState := { blocks, trees }
-    let mut normPairs : Array (Lean.Expr × Lean.Expr) := Array.mkEmpty entries.length
-    for ((tsE, ts, bE), idx) in entries.zipIdx do
-      let bid := startId + idx
-      let (bNode, normB, stNext) ←
-        parseCfgNode cmd rsE rsTys (depth + ts.length) newVis bE stCur fuel
-      let curBlk := stNext.blocks[bid]!
-      stCur := {
-        blocks := stNext.blocks.set! bid { curBlk with bodyExpr := normB },
-        trees := stNext.trees.set! bid bNode }
-      normPairs := normPairs.push (tsE, normB)
-    let listTyTy := mkApp (mkConst ``List [.zero]) (mkConst ``Ty)
-    let (normBodies, normSig) := normPairs.toList.reverse.foldr
-      (fun (tsE, normB) (accB, accSig) =>
-        (mkApp5 (mkConst ``TBlocks.cons) rsE tsE accSig normB accB,
-         mkApp3 (mkConst ``List.cons [.zero]) listTyTy tsE accSig))
-      (mkApp (mkConst ``TBlocks.nil) rsE, mkApp (mkConst ``List.nil [.zero]) listTyTy)
-    let (kNode, normK, stEnd) ← parseCfgNode cmd rsE rsTys depth newVis (w.getArg! 3) stCur fuel
-    let normNode := mkApp4 (mkConst ``TFlat.group) rsE normSig normBodies normK
-    return (.group normSig normBodies normK grpIds kNode, normNode, stEnd)
-  throwError "{cmd}: unexpected TFlat node:{indentExpr w}"
-
-/-! ## 3. Pure-Lean `UInt64` + `T3Mem` Code Emitter (`Syntax`) -/
+/-! ## 1. Pure-Lean `UInt64` + `T3Mem` Code Emitter (`Syntax`) -/
 
 private def regIdent (lvl : Nat) : Ident := mkIdent (Name.mkSimple s!"_x{lvl}")
 
 private def argStx (vars : Array Term) : ArgSpec → Term
   | .var idx => vars[vars.size - 1 - idx]!
-  | .imm k _ => mkNatStx k
+  | .imm k _ => mkU64LitStx k
 
 private def limNameOfBytes : Nat → Name
   | 1 => ``lim1 | 2 => ``lim2 | 4 => ``lim4 | _ => ``lim8
@@ -541,128 +62,271 @@ private def bytesOfTyKind : TyKind → Nat
 private def mkListTerm (elems : Array Term) : Term :=
   elems.foldr (fun x acc => Unhygienic.run `($x :: $acc)) (Unhygienic.run `([]))
 
-private def emitNodeStx (goId : Ident) (blocks : Array BlkEntry) (numSlots : Nat)
-    (vars : Array Term) (memId : Ident) (freshCtr : Nat) : FlatNode → Term
-  | .ret _ args =>
-    let retTerms := (args.map (argStx vars)).toArray
-    Unhygienic.run `($(gId ``T3LoopOut.done) $(mkListTerm retTerms) $memId)
-  | .hlt | .exit _ _ _ => Unhygienic.run `($(gId ``T3LoopOut.trap))
-  | .jnz c _ _ t e =>
-    let tStx := emitNodeStx goId blocks numSlots vars memId freshCtr t
-    let eStx := emitNodeStx goId blocks numSlots vars memId (freshCtr + 1000) e
-    Unhygienic.run `(if $(argStx vars c) != 0 then $tStx else $eStx)
-  | .group _ _ _ _ k => emitNodeStx goId blocks numSlots vars memId freshCtr k
-  | .jump _ tgtId _ _ args =>
-    let spec := blocks[tgtId]!; let argTerms := (args.map (argStx vars)).toArray
+private def freshIdent (pfx : String) : StateM Nat Ident := do
+  let n ← get
+  set (n + 1)
+  return mkIdent (Name.mkSimple s!"{pfx}{n}")
+
+private def argExpr (vars : Array Lean.Expr) : ArgSpec → Lean.Expr
+  | .var idx => vars[vars.size - 1 - idx]!
+  | .imm k _ => mkU64LitExpr k
+
+private def freshSym (pfx : String) (ctr : IO.Ref Nat) : BaseIO Name := do
+  let n ← ctr.modifyGet fun c => (c, c + 1)
+  return Name.mkSimple s!"{pfx}{n}"
+
+private def elabLeaf (stx : Term) (ty : Lean.Expr) : TermElabM Lean.Expr := do
+  let e ← Term.elabTermEnsuringType stx ty
+  Term.synthesizeSyntheticMVarsNoPostponing
+  instantiateMVars e
+
+private def elabNodeExpr (blocks : Array BlkEntry) (numSlots : Nat)
+    (szFVar fuelFVar hfuelFVar ihFVar : Lean.Expr) (ctr : IO.Ref Nat)
+    (varExprs : Array Lean.Expr) (varTerms : Array Term)
+    (memExpr : Lean.Expr) (memTerm : Term) : FlatNode → TermElabM Lean.Expr
+  | .ret _ args => do
+    let yieldStTy := mkApp (mkConst ``T3YieldState) szFVar
+    let retList := mkU64ListExpr (args.map (argExpr varExprs))
+    return mkApp4 (mkConst ``T3LoopOut.done) szFVar yieldStTy retList memExpr
+  | .hlt | .exit _ _ _ => do
+    let yieldStTy := mkApp (mkConst ``T3YieldState) szFVar
+    return mkApp2 (mkConst ``T3LoopOut.trap) szFVar yieldStTy
+  | .jnz c _ _ t e => do
+    let loopOutTy := mkApp2 (mkConst ``T3LoopOut) szFVar (mkApp (mkConst ``T3YieldState) szFVar)
+    let tE ← elabNodeExpr blocks numSlots szFVar fuelFVar hfuelFVar ihFVar ctr
+      varExprs varTerms memExpr memTerm t
+    let eE ← elabNodeExpr blocks numSlots szFVar fuelFVar hfuelFVar ihFVar ctr
+      varExprs varTerms memExpr memTerm e
+    let beqE ← mkAppM ``bne #[argExpr varExprs c, mkU64LitExpr 0]
+    let condE ← mkAppM ``Eq #[beqE, mkConst ``Bool.true]
+    let instDec ← mkAppM ``instDecidableEqBool #[beqE, mkConst ``Bool.true]
+    return mkApp5 (mkConst ``ite [.succ .zero]) loopOutTy condE instDec tE eE
+  | .group _ _ _ _ k =>
+    elabNodeExpr blocks numSlots szFVar fuelFVar hfuelFVar ihFVar ctr
+      varExprs varTerms memExpr memTerm k
+  | .jump _ tgtId _ _ args => do
+    let spec := blocks[tgtId]!
+    let argExprs := (args.map (argExpr varExprs)).toArray
+    let slotExprs := (Array.range numSlots).map fun i =>
+      if i < spec.savedDepth then varExprs[i]!
+      else if i < spec.savedDepth + argExprs.size then argExprs[i - spec.savedDepth]!
+      else mkU64LitExpr 0
+    let fuSub ← mkAppM ``HSub.hSub #[fuelFVar, mkU64LitExpr 1]
+    let decPf := mkApp2 (mkConst ``fuel_dec_lt) fuelFVar hfuelFVar
+    return mkAppN ihFVar (#[fuSub, decPf, mkU32LitExpr tgtId] ++ slotExprs ++ #[memExpr])
+  | .load _ .bool addr _ k => do
+    let yieldStTy := mkApp (mkConst ``T3YieldState) szFVar
+    let loopOutTy := mkApp2 (mkConst ``T3LoopOut) szFVar yieldStTy
+    let trapE := mkApp2 (mkConst ``T3LoopOut.trap) szFVar yieldStTy
+    let aE := argExpr varExprs addr
+    let hbdTy ← mkAppM ``LT.lt #[aE, mkApp (mkConst ``lim1) szFVar]
+    let hbdNm ← freshSym "_hbd" ctr; let xNm ← freshSym "_v" ctr
+    let xId := mkIdent xNm
+    let tBr ← withLocalDeclD hbdNm hbdTy fun hbdFVar => do
+      let ldE := mkApp4 (mkConst ``t3Ld1) szFVar memExpr aE hbdFVar
+      let body ← withLetDecl xNm (mkConst ``UInt64) ldE fun xFVar => do
+        let kE ← elabNodeExpr blocks numSlots szFVar fuelFVar hfuelFVar ihFVar ctr
+          (varExprs.push xFVar) (varTerms.push xId) memExpr memTerm k
+        let leCond ← mkAppM ``LE.le #[xFVar, mkU64LitExpr 1]
+        let iteE ← mkAppOptM ``ite #[some loopOutTy, some leCond, none, some kE, some trapE]
+        mkLetFVars #[xFVar] iteE (usedLetOnly := false)
+      mkLambdaFVars #[hbdFVar] body
+    let fBr ← withLocalDeclD `_ (mkNot hbdTy) fun nh => mkLambdaFVars #[nh] trapE
+    mkAppOptM ``dite #[some loopOutTy, some hbdTy, none, some tBr, some fBr]
+  | .load _ (.bits n b) addr _ k => do
+    let yieldStTy := mkApp (mkConst ``T3YieldState) szFVar
+    let loopOutTy := mkApp2 (mkConst ``T3LoopOut) szFVar yieldStTy
+    let trapE := mkApp2 (mkConst ``T3LoopOut.trap) szFVar yieldStTy
+    let aE := argExpr varExprs addr
+    let hbdTy ← mkAppM ``LT.lt #[aE, mkApp (mkConst (limNameOfBytes b)) szFVar]
+    let hbdNm ← freshSym "_hbd" ctr; let xNm ← freshSym "_v" ctr
+    let xId := mkIdent xNm
+    let tBr ← withLocalDeclD hbdNm hbdTy fun hbdFVar => do
+      let ldRaw := mkApp4 (mkConst (ldNameOfBytes b)) szFVar memExpr aE hbdFVar
+      let ldE ← mkAppM ``HAnd.hAnd #[ldRaw, mkApp (mkConst ``mask64) (mkRawNatLit n)]
+      let body ← withLetDecl xNm (mkConst ``UInt64) ldE fun xFVar => do
+        let kE ← elabNodeExpr blocks numSlots szFVar fuelFVar hfuelFVar ihFVar ctr
+          (varExprs.push xFVar) (varTerms.push xId) memExpr memTerm k
+        mkLetFVars #[xFVar] kE (usedLetOnly := false)
+      mkLambdaFVars #[hbdFVar] body
+    let fBr ← withLocalDeclD `_ (mkNot hbdTy) fun nh => mkLambdaFVars #[nh] trapE
+    mkAppOptM ``dite #[some loopOutTy, some hbdTy, none, some tBr, some fBr]
+  | .store _ ty val addr _ k => do
+    let b := bytesOfTyKind ty
+    let yieldStTy := mkApp (mkConst ``T3YieldState) szFVar
+    let loopOutTy := mkApp2 (mkConst ``T3LoopOut) szFVar yieldStTy
+    let trapE := mkApp2 (mkConst ``T3LoopOut.trap) szFVar yieldStTy
+    let aE := argExpr varExprs addr; let vE := argExpr varExprs val
+    let hbdTy ← mkAppM ``LT.lt #[aE, mkApp (mkConst (limNameOfBytes b)) szFVar]
+    let hbdNm ← freshSym "_hbd" ctr; let mNm ← freshSym "_m" ctr
+    let mId := mkIdent mNm; let memSzTy := mkApp (mkConst ``T3Mem) szFVar
+    let tBr ← withLocalDeclD hbdNm hbdTy fun hbdFVar => do
+      let stE := mkApp5 (mkConst (stNameOfBytes b)) szFVar memExpr aE vE hbdFVar
+      let body ← withLetDecl mNm memSzTy stE fun mFVar => do
+        let kE ← elabNodeExpr blocks numSlots szFVar fuelFVar hfuelFVar ihFVar ctr
+          varExprs varTerms mFVar mId k
+        mkLetFVars #[mFVar] kE (usedLetOnly := false)
+      mkLambdaFVars #[hbdFVar] body
+    let fBr ← withLocalDeclD `_ (mkNot hbdTy) fun nh => mkLambdaFVars #[nh] trapE
+    mkAppOptM ``dite #[some loopOutTy, some hbdTy, none, some tBr, some fBr]
+  | .call fnm _ _ _ _ _ resumeId bsTys argSpecs => do
+    let loopOutTy := mkApp2 (mkConst ``T3LoopOut) szFVar (mkApp (mkConst ``T3YieldState) szFVar)
+    let argTerms := (argSpecs.map (argStx varTerms)).toArray
+    let argsListStx := mkListTerm argTerms
+    let fnmStx := Syntax.mkStrLit fnm
+    let resId := mkIdent (← freshSym "_cr" ctr); let m1Id := mkIdent (← freshSym "_cm" ctr)
+    let mut retTerms : Array Term := Array.mkEmpty bsTys.length
+    let mut curDrop : Term := resId
+    for idx in [:bsTys.length] do
+      retTerms := retTerms.push (Unhygienic.run `($(curDrop).headD $(mkU64LitStx 0)))
+      if idx + 1 < bsTys.length then
+        curDrop := Unhygienic.run `(($(curDrop).drop 1))
     let slotTerms := (Array.range numSlots).map fun i =>
-      if i < spec.savedDepth then vars[i]!
-      else if i < spec.savedDepth + argTerms.size then argTerms[i - spec.savedDepth]!
-      else mkNatStx 0
-    let blkStx := Unhygienic.run `($(gId ``UInt32.ofNat) $(mkNatStx tgtId))
-    Syntax.mkApp goId (#[(mkIdent `_sz : Term),
-      Unhygienic.run `($(mkIdent `_fuel) - 1), blkStx] ++ slotTerms ++ #[(memId : Term)])
-  | .load _ .bool addr _ k =>
-    let szId := mkIdent `_sz; let hbdId := mkIdent (Name.mkSimple s!"_hbd{freshCtr}")
-    let xId := mkIdent (Name.mkSimple s!"_v{freshCtr}")
-    let kStx := emitNodeStx goId blocks numSlots (vars.push xId) memId (freshCtr + 1) k
-    Unhygienic.run `(if $hbdId:ident : $(argStx vars addr) < $(gId ``lim1) $szId then
-      let $xId : UInt64 := $(gId ``t3Ld1) $memId $(argStx vars addr) $hbdId
-      if $xId ≤ 1 then $kStx else $(gId ``T3LoopOut.trap)
-    else $(gId ``T3LoopOut.trap))
-  | .load _ (.bits n b) addr _ k =>
-    let szId := mkIdent `_sz; let hbdId := mkIdent (Name.mkSimple s!"_hbd{freshCtr}")
-    let xId := mkIdent (Name.mkSimple s!"_v{freshCtr}")
-    let kStx := emitNodeStx goId blocks numSlots (vars.push xId) memId (freshCtr + 1) k
-    Unhygienic.run `(if $hbdId:ident : $(argStx vars addr) < $(gId (limNameOfBytes b)) $szId then
-      let $xId : UInt64 :=
-        $(gId (ldNameOfBytes b)) $memId $(argStx vars addr) $hbdId &&& $(gId ``mask64) $(mkNatStx n)
-      $kStx
-    else $(gId ``T3LoopOut.trap))
-  | .store _ ty val addr _ k =>
-    let szId := mkIdent `_sz; let b := bytesOfTyKind ty
-    let hbdId := mkIdent (Name.mkSimple s!"_hbd{freshCtr}")
-    let mId := mkIdent (Name.mkSimple s!"_m{freshCtr}")
-    let kStx := emitNodeStx goId blocks numSlots vars mId (freshCtr + 1) k
-    Unhygienic.run `(if $hbdId:ident : $(argStx vars addr) < $(gId (limNameOfBytes b)) $szId then
-      let $mId : $(gId ``T3Mem) $szId :=
-        $(gId (stNameOfBytes b)) $memId $(argStx vars addr) $(argStx vars val) $hbdId
-      $kStx
-    else $(gId ``T3LoopOut.trap))
-  | .let_ _ _ _ _ argSpecs opInfo k =>
-    let aTerms := (argSpecs.map (argStx vars)).toArray
+      if i < varTerms.size then varTerms[i]!
+      else if i < varTerms.size + retTerms.size then retTerms[i - varTerms.size]!
+      else mkU64LitStx 0
+    let blkStx := Unhygienic.run `($(gId ``UInt32.ofNat) $(mkNatStx resumeId))
+    let stateStx := Unhygienic.run `(⟨$blkStx, $(mkListTerm slotTerms), $m1Id⟩)
+    let callStx := Unhygienic.run `($(gId ``T3LoopOut.call) $fnmStx $argsListStx $memTerm
+      (fun $resId $m1Id => $stateStx))
+    elabLeaf callStx loopOutTy
+  | .let_ _ _ _ _ argSpecs opInfo k => do
+    let u64 := mkConst ``UInt64
+    let yieldStTy := mkApp (mkConst ``T3YieldState) szFVar
+    let loopOutTy := mkApp2 (mkConst ``T3LoopOut) szFVar yieldStTy
+    let trapE := mkApp2 (mkConst ``T3LoopOut.trap) szFVar yieldStTy
+    let aTerms := (argSpecs.map (argStx varTerms)).toArray
     if opInfo.isGuarded then
-      let xId := mkIdent (Name.mkSimple s!"_v{freshCtr}")
-      let kStx := emitNodeStx goId blocks numSlots (vars.push xId) memId (freshCtr + 1) k
-      Unhygienic.run `(if $(opInfo.mkCondStx aTerms) then
-        (let $xId : UInt64 := $(opInfo.mkStx aTerms); $kStx) else $(gId ``T3LoopOut.trap))
+      let condE ← elabLeaf (opInfo.mkCondStx aTerms) (mkConst ``Bool)
+      let valE ← elabLeaf (opInfo.mkStx aTerms) u64
+      let xNm ← freshSym "_v" ctr; let xId := mkIdent xNm
+      let body ← withLetDecl xNm u64 valE fun xFVar => do
+        let kE ← elabNodeExpr blocks numSlots szFVar fuelFVar hfuelFVar ihFVar ctr
+          (varExprs.push xFVar) (varTerms.push xId) memExpr memTerm k
+        mkLetFVars #[xFVar] kE (usedLetOnly := false)
+      let condEq ← mkAppM ``Eq #[condE, mkConst ``Bool.true]
+      let instDec ← mkAppM ``instDecidableEqBool #[condE, mkConst ``Bool.true]
+      return mkApp5 (mkConst ``ite [.succ .zero]) loopOutTy condEq instDec body trapE
     else if opInfo.numRes == 1 then
-      let xId := mkIdent (Name.mkSimple s!"_v{freshCtr}")
-      let kStx := emitNodeStx goId blocks numSlots (vars.push xId) memId (freshCtr + 1) k
-      Unhygienic.run `(let $xId : UInt64 := $(opInfo.mkStx aTerms); $kStx)
+      let valE ← elabLeaf (opInfo.mkStx aTerms) u64
+      let xNm ← freshSym "_v" ctr; let xId := mkIdent xNm
+      withLetDecl xNm u64 valE fun xFVar => do
+        let kE ← elabNodeExpr blocks numSlots szFVar fuelFVar hfuelFVar ihFVar ctr
+          (varExprs.push xFVar) (varTerms.push xId) memExpr memTerm k
+        mkLetFVars #[xFVar] kE (usedLetOnly := false)
     else
       match (opInfo.mkResValStx aTerms).2 with
       | some (loStx, hiStx) =>
-        let x0 := mkIdent (Name.mkSimple s!"_v{freshCtr}")
-        let x1 := mkIdent (Name.mkSimple s!"_w{freshCtr}")
-        let kStx :=
-          emitNodeStx goId blocks numSlots (vars.push x0 |>.push x1) memId (freshCtr + 1) k
-        Unhygienic.run `(let $x0 : UInt64 := $loStx; let $x1 : UInt64 := $hiStx; $kStx)
+        let loE ← elabLeaf loStx u64; let hiE ← elabLeaf hiStx u64
+        let x0Nm ← freshSym "_v" ctr; let x1Nm ← freshSym "_w" ctr
+        let x0Id := mkIdent x0Nm; let x1Id := mkIdent x1Nm
+        withLetDecl x0Nm u64 loE fun x0FVar =>
+        withLetDecl x1Nm u64 hiE fun x1FVar => do
+          let kE ← elabNodeExpr blocks numSlots szFVar fuelFVar hfuelFVar ihFVar ctr
+            (varExprs.push x0FVar |>.push x1FVar) (varTerms.push x0Id |>.push x1Id)
+            memExpr memTerm k
+          mkLetFVars #[x0FVar, x1FVar] kE (usedLetOnly := false)
       | none =>
-        let pId := mkIdent (Name.mkSimple s!"_p{freshCtr}")
-        let p0 : Term := Unhygienic.run `($pId.1); let p1 : Term := Unhygienic.run `($pId.2)
-        let kStx :=
-          emitNodeStx goId blocks numSlots (vars.push p0 |>.push p1) memId (freshCtr + 1) k
-        Unhygienic.run `(let $pId : UInt64 × UInt64 := $(opInfo.mkStx aTerms); $kStx)
+        let pairTy := mkApp2 (mkConst ``Prod [.zero, .zero]) u64 u64
+        let pE ← elabLeaf (opInfo.mkStx aTerms) pairTy
+        let pNm ← freshSym "_p" ctr; let pId := mkIdent pNm
+        let p0T : Term := Unhygienic.run `($pId.1); let p1T : Term := Unhygienic.run `($pId.2)
+        withLetDecl pNm pairTy pE fun pFVar => do
+          let p0E := mkProj ``Prod 0 pFVar; let p1E := mkProj ``Prod 1 pFVar
+          let kE ← elabNodeExpr blocks numSlots szFVar fuelFVar hfuelFVar ihFVar ctr
+            (varExprs.push p0E |>.push p1E) (varTerms.push p0T |>.push p1T) memExpr memTerm k
+          mkLetFVars #[pFVar] kE (usedLetOnly := false)
 
-private def hasJumpNode : FlatNode → Bool
-  | .jump .. => true
-  | .jnz _ _ _ t e => hasJumpNode t || hasJumpNode e
-  | .group _ _ _ _ k | .load _ _ _ _ k | .store _ _ _ _ _ k | .let_ _ _ _ _ _ _ k =>
-    hasJumpNode k
-  | _ => false
+private def elabGoDecl (isPub : Bool) (goVisNm : Name) (numSlots : Nat) (hasJumps : Bool)
+    (blocks : Array BlkEntry) (trees : Array FlatNode) : TermElabM Unit := do
+  let u64 := mkConst ``UInt64; let u32 := mkConst ``UInt32
+  let slotIds : Array Ident := (Array.range numSlots).map regIdent
+  let memId := mkIdent `_mem
+  let (goTy, goVal) ← withLocalDeclD `_sz u64 fun szFVar => do
+    let yieldStTy := mkApp (mkConst ``T3YieldState) szFVar
+    let loopOutTy := mkApp2 (mkConst ``T3LoopOut) szFVar yieldStTy
+    let memSzTy := mkApp (mkConst ``T3Mem) szFVar
+    withLocalDeclD `_fuel u64 fun fuelFVar => do
+    let beqFuel ← mkAppM ``BEq.beq #[fuelFVar, mkU64LitExpr 0]
+    let condFuel ← mkAppM ``Eq #[beqFuel, mkConst ``Bool.true]
+    let instDecFuel ← mkAppM ``instDecidableEqBool #[beqFuel, mkConst ``Bool.true]
+    withLocalDeclD `_blk u32 fun blkFVar => do
+    let slotDecls := (Array.range numSlots).map fun i =>
+      (Name.mkSimple s!"_x{i}", fun _ => pure u64)
+    withLocalDeclsD slotDecls fun slotFVars =>
+    withLocalDeclD `_mem memSzTy fun memFVar => do
+      let stepFunTy ← mkForallFVars (#[blkFVar] ++ slotFVars ++ #[memFVar]) loopOutTy
+      let ihTy ← withLocalDeclD `y u64 fun y =>
+        withLocalDeclD `hy (mkApp2 (mkConst ``t3FuelRel) y fuelFVar) fun hy =>
+          mkForallFVars #[y, hy] stepFunTy
+      let hUnusedTy ← withLocalDeclD `y u64 fun y =>
+        withLocalDeclD `hy (mkApp2 (mkConst ``t3FuelRel) y fuelFVar) fun hy =>
+          mkForallFVars #[y, hy] (mkApp3 (mkConst ``Acc [.succ .zero]) u64 (mkConst ``t3FuelRel) y)
+      let elabDispExpr (ihFVar : Lean.Expr) : TermElabM Lean.Expr :=
+        withLocalDeclD `_hfuel (mkNot condFuel) fun hfuelFVar => do
+        let ctr ← IO.mkRef 1
+        let mut bodyExprs : Array Lean.Expr := Array.mkEmpty blocks.size
+        for k in [:blocks.size] do
+          let spec := blocks[k]!
+          let d := spec.savedDepth + spec.argTys.length
+          let initExprs := slotFVars[:d].toArray
+          let initTerms : Array Term := (slotIds[:d].toArray).map (·)
+          let e ← elabNodeExpr blocks numSlots szFVar fuelFVar hfuelFVar ihFVar ctr
+            initExprs initTerms memFVar memId trees[k]!
+          bodyExprs := bodyExprs.push e
+        let mut dispExpr := mkApp2 (mkConst ``T3LoopOut.trap) szFVar yieldStTy
+        for idxRev in [:blocks.size] do
+          let k := blocks.size - 1 - idxRev
+          let beqBlk ← mkAppM ``BEq.beq #[blkFVar, mkU32LitExpr k]
+          let condBlk ← mkAppM ``Eq #[beqBlk, mkConst ``Bool.true]
+          let instDecBlk ← mkAppM ``instDecidableEqBool #[beqBlk, mkConst ``Bool.true]
+          dispExpr := mkApp5 (mkConst ``ite [.succ .zero]) loopOutTy condBlk instDecBlk
+            bodyExprs[k]! dispExpr
+        let yieldSt ← mkAppM ``T3YieldState.mk #[blkFVar, mkU64ListExpr slotFVars.toList, memFVar]
+        let yieldOut := mkApp3 (mkConst ``T3LoopOut.yield) szFVar yieldStTy yieldSt
+        let posBranch ← withLocalDeclD `_hfuel condFuel fun hpos => mkLambdaFVars #[hpos] yieldOut
+        let negBranch ← mkLambdaFVars #[hfuelFVar] dispExpr
+        return mkApp5 (mkConst ``dite [.succ .zero])
+          loopOutTy condFuel instDecFuel posBranch negBranch
+      let goBody ← if hasJumps then
+          withLocalDeclD `_hUnused hUnusedTy fun hUnusedFVar =>
+          withLocalDeclD `_ih ihTy fun ihFVar => do
+            let diteExpr ← elabDispExpr ihFVar
+            let stepLam ← mkLambdaFVars
+              (#[fuelFVar, hUnusedFVar, ihFVar, blkFVar] ++ slotFVars ++ #[memFVar]) diteExpr
+            let motive ← withLocalDeclD `f u64 fun f =>
+              withLocalDeclD `h (mkApp3 (mkConst ``Acc [.succ .zero]) u64 (mkConst ``t3FuelRel) f)
+                fun h => mkLambdaFVars #[f, h] stepFunTy
+            let accFn := mkConst ``Acc.rec [.succ .zero, .succ .zero]
+            pure (mkAppN accFn (#[u64, mkConst ``t3FuelRel, motive, stepLam, fuelFVar,
+              mkApp (mkConst ``t3FuelAcc) fuelFVar, blkFVar] ++ slotFVars ++ #[memFVar]))
+        else elabDispExpr (mkConst ``True.intro)
+      let val ← mkLambdaFVars
+        (#[szFVar, fuelFVar, blkFVar] ++ slotFVars ++ #[memFVar]) goBody
+      let ty ← inferType val
+      pure (ty, val)
+  Lean.withExporting (isExporting := isPub) do
+    Lean.addAndCompile (.defnDecl {
+      name := goVisNm, levelParams := [], type := goTy,
+      value := goVal, hints := .regular 0, safety := .safe })
 
-private def emitRuntimeDecls (shortNm : Name) (arity numSlots : Nat)
+private def emitRuntimeDecls (shortNm : Name) (arity numSlots : Nat) (hasCalls : Bool)
     (blocks : Array BlkEntry) (trees : Array FlatNode) : CommandElabM (Name × Name × Name) := do
   let curNs ← getCurrNamespace
   let goShort := shortNm.appendAfter "Go"; let stepShort := shortNm.appendAfter "Step"
   let goId := mkIdent goShort; let stepId := mkIdent stepShort; let entryId := mkIdent shortNm
-  let szId := mkIdent `_sz; let fuelId := mkIdent `_fuel
-  let blkId := mkIdent `_blk; let memId := mkIdent `_mem
-  let slotIds : Array Ident := (Array.range numSlots).map regIdent
-  let slotTerms : Array Term := slotIds.map fun i => i
+  let szId := mkIdent `_sz; let fuelId := mkIdent `_fuel; let memId := mkIdent `_mem
   let argIds : Array Ident := (Array.range arity).map fun i => mkIdent (Name.mkSimple s!"_a{i}")
-  let mut dispatchStx : Term := Unhygienic.run `($(gId ``T3LoopOut.trap))
-  for idxRev in [:blocks.size] do
-    let k := blocks.size - 1 - idxRev; let spec := blocks[k]!
-    let initVars : Array Term := (slotIds[:spec.savedDepth + spec.argTys.length].toArray).map (·)
-    let bodyStx := emitNodeStx goId blocks numSlots initVars memId (k * 10000 + 1) trees[k]!
-    let kStx := Unhygienic.run `($(gId ``UInt32.ofNat) $(mkNatStx k))
-    dispatchStx := Unhygienic.run `(if $blkId == $kStx then $bodyStx else $dispatchStx)
-  let hfuelId := mkIdent `_hfuel; let slotListTerm := mkListTerm slotTerms
   let isPub := (← getScope).isPublic
   let mkVis (short : Name) : CommandElabM Name := do
     let env ← getEnv
     return if isPub then curNs ++ short else mkPrivateName env (curNs ++ short)
-  let goCmd ← if trees.any hasJumpNode then `(
-      def $goId ($szId $fuelId : UInt64) ($blkId : UInt32)
-          $[($slotIds : UInt64)]* ($memId : $(gId ``T3Mem) $szId) :
-          $(gId ``T3LoopOut) $szId ($(gId ``T3YieldState) $szId) :=
-        if $hfuelId:ident : $fuelId == 0 then
-          $(gId ``T3LoopOut.yield) ⟨$blkId, $slotListTerm, $memId⟩
-        else $dispatchStx
-      termination_by $(fuelId).toNat
-      decreasing_by all_goals exact $(gId ``fuel_dec_lt) $hfuelId)
-    else `(
-      def $goId ($szId $fuelId : UInt64) ($blkId : UInt32)
-          $[($slotIds : UInt64)]* ($memId : $(gId ``T3Mem) $szId) :
-          $(gId ``T3LoopOut) $szId ($(gId ``T3YieldState) $szId) :=
-        if $hfuelId:ident : $fuelId == 0 then
-          $(gId ``T3LoopOut.yield) ⟨$blkId, $slotListTerm, $memId⟩
-        else $dispatchStx)
-  elabCommand goCmd
+  let goVisNm ← mkVis goShort
+  let hasJumps := trees.any hasJumpNode
+  liftTermElabM (elabGoDecl isPub goVisNm numSlots hasJumps blocks trees)
   let sId := mkIdent `_s
   let stepArgs := (Array.range numSlots).map fun i =>
-    Unhygienic.run `($(sId).regs.getD $(mkNatStx i) 0)
+    Unhygienic.run `($(sId).regs.getD $(mkNatStx i) $(mkU64LitStx 0))
   let stepBody := Syntax.mkApp goId
     (#[(szId : Term), (fuelId : Term), Unhygienic.run `($(sId).blk)] ++
       stepArgs ++ #[Unhygienic.run `($(sId).mem)])
@@ -670,21 +334,49 @@ private def emitRuntimeDecls (shortNm : Name) (arity numSlots : Nat)
     def $stepId ($szId $fuelId : UInt64) ($sId : $(gId ``T3YieldState) $szId) :
         $(gId ``T3LoopOut) $szId ($(gId ``T3YieldState) $szId) := $stepBody))
   let initPad := (Array.range numSlots).map fun i =>
-    if i < arity then (argIds[i]! : Term) else mkNatStx 0
+    if i < arity then (argIds[i]! : Term) else mkU64LitStx 0
   let fastCall := Syntax.mkApp goId
-    (#[(szId : Term), mkNatStx 0xFFFFFFFFFFFFFFFF, mkNatStx 0] ++ initPad ++ #[(memId : Term)])
-  elabCommand (← `(
-    @[inline] def $entryId {$szId : UInt64} $[($argIds : UInt64)]*
-        ($memId : $(gId ``T3Mem) $szId)
-        (hSafe : $(gId ``T3Safe) ($stepId $szId) ⟨0, $(mkListTerm initPad), $memId⟩) :
-        $(gId ``T3Out) $szId :=
-      match hgo : $fastCall with
-      | .done resU memOut => $(gId ``T3Out.ok) resU memOut
-      | .trap => $(gId ``T3Out.trap)
-      | .yield s' => $(gId ``runSafeLoop) ($stepId $szId) s' (hSafe.inv hgo)))
+    (#[(szId : Term), mkU64LitStx 0xFFFFFFFFFFFFFFFF,
+       Unhygienic.run `($(gId ``UInt32.ofNat) $(mkNatStx 0))] ++ initPad ++ #[(memId : Term)])
+  if hasCalls then
+    let cpId := mkIdent `_CallPre; let cpoId := mkIdent `_CallPost
+    let ocId := mkIdent `_onCall; let hcallId := mkIdent `_hCall
+    let fnId := mkIdent `fn; let argsId := mkIdent `args
+    let memId2 := mkIdent `mem; let hpId := mkIdent `hp
+    let ocCall : Term := Unhygienic.run `($ocId $fnId $argsId $memId2 $hpId)
+    elabCommand (← `(
+      @[inline] def $entryId {$szId : UInt64}
+          ($cpId : String → List UInt64 → $(gId ``T3Mem) $szId → Prop)
+          ($cpoId : String → List UInt64 → $(gId ``T3Mem) $szId →
+            List UInt64 → $(gId ``T3Mem) $szId → Prop)
+          ($ocId : (fn : String) → (args : List UInt64) → (mem : $(gId ``T3Mem) $szId) →
+            $cpId fn args mem → $(gId ``T3Out) $szId)
+          ($hcallId : ∀ ($fnId : String) ($argsId : List UInt64) ($memId2 : $(gId ``T3Mem) $szId)
+              ($hpId : $cpId $fnId $argsId $memId2),
+            (match ($ocCall) with
+            | .ok resU mem1 => $cpoId $fnId $argsId $memId2 resU mem1
+            | .trap => False))
+          $[($argIds : UInt64)]* ($memId : $(gId ``T3Mem) $szId)
+          (hSafe : $(gId ``T3CallSafe) ($stepId $szId) $cpId $cpoId
+            ⟨$(gId ``UInt32.ofNat) $(mkNatStx 0), $(mkListTerm initPad), $memId⟩) :
+          $(gId ``T3Out) $szId :=
+        $(gId ``runCallEntry) ($stepId $szId) $cpId $cpoId $ocId $hcallId
+          ⟨$(gId ``UInt32.ofNat) $(mkNatStx 0), $(mkListTerm initPad), $memId⟩ $fastCall rfl hSafe))
+  else
+    elabCommand (← `(
+      @[inline] def $entryId {$szId : UInt64} $[($argIds : UInt64)]*
+          ($memId : $(gId ``T3Mem) $szId)
+          (hSafe : $(gId ``T3Safe) ($stepId $szId)
+            ⟨$(gId ``UInt32.ofNat) $(mkNatStx 0), $(mkListTerm initPad), $memId⟩) :
+          $(gId ``T3Out) $szId :=
+        match hgo : $fastCall with
+        | .done resU memOut => $(gId ``T3Out.ok) resU memOut
+        | .trap => $(gId ``T3Out.trap)
+        | .yield s' => $(gId ``runSafeLoop) ($stepId $szId) s' (hSafe.inv hgo)
+        | .call _ _ _ _ => $(gId ``T3Out.trap)))
   return (← mkVis goShort, ← mkVis stepShort, ← mkVis shortNm)
 
-/-! ## 4. Direct Kernel-Checked Proof Builder (`MetaM`) -/
+/-! ## 2. Direct Kernel-Checked Proof Builder (`MetaM`) -/
 
 private structure ProofEnv where
   M : Lean.Expr
@@ -694,6 +386,8 @@ private structure ProofEnv where
   res : Lean.Expr
   m' : Lean.Expr
   sz0 : Lean.Expr
+  callPreExpr : Lean.Expr
+  callPostExpr : Lean.Expr
   invExpr : Lean.Expr
   goConst : Name
   ih : Lean.Expr
@@ -825,38 +519,38 @@ private def proveLoadBool (cmd : String) (pe : ProofEnv) (ps : PathState)
   let tgt := ps.target.consumeMData
   unless tgt.isAppOfArity ``dite 5 do
     throwError "{cmd}: expected dite for .load bool, got{indentExpr tgt}"
-  let .lam hbdNm _ (.letE vNm vTy _ iteExpr _) _ := tgt.getArg! 3
+  let .lam _hbdNm _ (.letE vNm vTy _ iteExpr _) _ := tgt.getArg! 3
     | throwError "{cmd}: unexpected bool load shape"
   let iteW := iteExpr.consumeMData
   unless iteW.isAppOfArity ``ite 5 do
     throwError "{cmd}: expected ite in bool load, got{indentExpr iteW}"
   let bodyTrue := iteW.getArg! 3
+  if bodyTrue.hasLooseBVar 1 then
+    throwError "{cmd}: unexpected proof dependency in bool load body"
   let kOut ← withLocalDeclD vNm vTy fun x => mkLambdaFVars #[x] (bodyTrue.instantiate1 x)
-  let hbdTy := tgt.getArg! 1
-  let hk ← withLocalDeclD `b (mkConst ``Bool) fun bFVar =>
+  let hk ← withLocalDeclD vNm vTy fun xFVar =>
+    withLocalDeclD `b (mkConst ``Bool) fun bFVar =>
     withLocalDeclD `fuel1 (mkConst ``Nat) fun f1 =>
-    withLocalDeclD `hlt (mkNatLtExpr f1 ps.fuel) fun hlt1 =>
-    withLocalDeclD hbdNm hbdTy fun hbdFVar => do
-      let ldExpr ← mkAppM ``t3Ld1 #[ps.mem, hbdTy.getAppArgs[2]!, hbdFVar]
-      let hbLdTy ← mkAppM ``Eq #[ldExpr, ← mkAppM ``enc #[mkConst ``Ty.bool, bFVar]]
-      let hleTy ← mkAppM ``LE.le #[ldExpr, mkU64LitExpr 1]
+    withLocalDeclD `hlt (mkNatLtExpr f1 ps.fuel) fun hlt1 => do
+      let hbLdTy ← mkAppM ``Eq #[xFVar, ← mkAppM ``enc #[mkConst ``Ty.bool, bFVar]]
+      let hleTy ← mkAppM ``LE.le #[xFVar, mkU64LitExpr 1]
       withLocalDeclD `hb_ld hbLdTy fun hbLd =>
       withLocalDeclD `hle hleTy fun hle => do
         let pairB := mkApp4 (mkConst ``Sigma.mk [.zero, .zero])
           (mkConst ``Ty) (mkConst ``Val) (mkConst ``Ty.bool) bFVar
         let newVs ← mkAppM ``List.cons #[pairB, ps.vs]
         let hChain1 ← mkAppM ``frameChainOk_cons_vs #[pairB, ps.hChain]
-        withInterpDecl pe f1 ps.ls newVs kE ps.m fun hI1 =>
-        withLetDecl vNm vTy ldExpr fun xFVar => do
-          let hEnv1 ← mkAppM ``envRefines_push #[hbLd, ps.hEnv]
+        let hEnv1 ← mkAppM ``envRefines_push #[hbLd, ps.hEnv]
+        withInterpDecl pe f1 ps.ls newVs kE ps.m fun hI1 => do
           let nextPs : PathState := {
             ps with vars := ps.vars.push xFVar, fuel := f1, vs := newVs, hEnv := hEnv1,
                     hChain := hChain1, hInterp := hI1, target := bodyTrue.instantiate1 xFVar }
-          let pf ← mkLetFVars #[xFVar] (← proveNode cmd pe nextPs kNode fuel)
-          mkLambdaFVars #[bFVar, f1, hlt1, hbdFVar, hbLd, hle, hI1] pf
+          mkLambdaFVars #[xFVar, bFVar, f1, hlt1, hbLd, hle, hI1]
+            (← proveNode cmd pe nextPs kNode fuel)
   mkAppOptM ``t3_step_load_bool #[some pe.M, some ps.fuel, some pe.rsExpr, some ps.ls,
     some ps.vs, some (mkU64ListExpr ps.vars.toList.reverse), none, some kE, some ps.m,
-    some pe.sz, some ps.mem, some pe.res, some pe.m', some pe.sz0, some pe.invExpr,
+    some pe.sz, some ps.mem, some pe.res, some pe.m', some pe.sz0,
+    some pe.callPreExpr, some pe.callPostExpr, some pe.invExpr,
     some kOut, some ps.hEnv, some ps.hMem, some ps.hInterp, some hk]
 termination_by (fuel, 1)
 
@@ -865,52 +559,53 @@ private def proveLoadBits (cmd : String) (pe : ProofEnv) (ps : PathState)
   let tgt := ps.target.consumeMData
   unless tgt.isAppOfArity ``dite 5 do
     throwError "{cmd}: expected dite for .load bits, got{indentExpr tgt}"
-  let .lam hbdNm _ (.letE vNm vTy _ body _) _ := tgt.getArg! 3
+  let .lam _hbdNm _ (.letE vNm vTy _ body _) _ := tgt.getArg! 3
     | throwError "{cmd}: unexpected bits load shape"
+  if body.hasLooseBVar 1 then
+    throwError "{cmd}: unexpected proof dependency in bits load body"
   let kOut ← withLocalDeclD vNm vTy fun x => mkLambdaFVars #[x] (body.instantiate1 x)
   let (limNm, hlimNm, hldNm) := limConstOfBytes b; let ldNm := ldNameOfBytes b
   let nLit := mkRawNatLit n; let bLit := mkRawNatLit b
-  let hbdTy := tgt.getArg! 1; let addrExpr := hbdTy.getAppArgs[2]!
   let hlim ← mkAppOptM hlimNm #[some pe.sz]
   let hld ← mkAppOptM hldNm #[some pe.sz, some ps.mem, some ps.m, some ps.hMem,
     some nLit, some (mkDecideLe n 64), some (mkEqRefl (mkConst ``Nat) bLit)]
   let bitsTyE := mkApp (mkConst ``Ty.bits) nLit
-  let hk ← withLocalDeclD `v (mkApp (mkConst ``BitVec) nLit) fun vFVar =>
+  let hk ← withLocalDeclD vNm vTy fun xFVar =>
+    withLocalDeclD `v (mkApp (mkConst ``BitVec) nLit) fun vFVar =>
     withLocalDeclD `fuel1 (mkConst ``Nat) fun f1 =>
-    withLocalDeclD `hlt (mkNatLtExpr f1 ps.fuel) fun hlt1 =>
-    withLocalDeclD hbdNm hbdTy fun hbdFVar => do
-      let ldCall ← mkAppM ldNm #[ps.mem, addrExpr, hbdFVar]
-      let wExpr ← mkAppM ``HAnd.hAnd #[ldCall, mkApp (mkConst ``mask64) nLit]
-      let hweqTy ← mkAppM ``Eq #[wExpr, ← mkAppM ``enc #[bitsTyE, vFVar]]
+    withLocalDeclD `hlt (mkNatLtExpr f1 ps.fuel) fun hlt1 => do
+      let hweqTy ← mkAppM ``Eq #[xFVar, ← mkAppM ``enc #[bitsTyE, vFVar]]
       withLocalDeclD `hweq hweqTy fun hweq => do
         let pairV := mkApp4 (mkConst ``Sigma.mk [.zero, .zero])
           (mkConst ``Ty) (mkConst ``Val) bitsTyE vFVar
         let newVs ← mkAppM ``List.cons #[pairV, ps.vs]
         let hChain1 ← mkAppM ``frameChainOk_cons_vs #[pairV, ps.hChain]
-        withInterpDecl pe f1 ps.ls newVs kE ps.m fun hI1 =>
-        withLetDecl vNm vTy wExpr fun xFVar => do
-          let hEnv1 ← mkAppM ``envRefines_push #[hweq, ps.hEnv]
+        let hEnv1 ← mkAppM ``envRefines_push #[hweq, ps.hEnv]
+        withInterpDecl pe f1 ps.ls newVs kE ps.m fun hI1 => do
           let nextPs : PathState := {
             ps with vars := ps.vars.push xFVar, fuel := f1, vs := newVs, hEnv := hEnv1,
                     hChain := hChain1, hInterp := hI1, target := body.instantiate1 xFVar }
-          let pf ← mkLetFVars #[xFVar] (← proveNode cmd pe nextPs kNode fuel)
-          mkLambdaFVars #[vFVar, f1, hlt1, hbdFVar, hweq, hI1] pf
+          mkLambdaFVars #[xFVar, vFVar, f1, hlt1, hweq, hI1]
+            (← proveNode cmd pe nextPs kNode fuel)
   mkAppOptM ``t3_step_load_bits #[some pe.M, some ps.fuel, some pe.rsExpr, some ps.ls,
     some ps.vs, some (mkU64ListExpr ps.vars.toList.reverse), some nLit, none, some kE,
-    some ps.m, some pe.sz, some ps.mem, some pe.res, some pe.m', some pe.sz0, some pe.invExpr,
+    some ps.m, some pe.sz, some ps.mem, some pe.res, some pe.m', some pe.sz0,
+    some pe.callPreExpr, some pe.callPostExpr, some pe.invExpr,
     some bLit, some (mkConst limNm), some (mkApp (mkConst ldNm) pe.sz), some hlim, some hld,
     some (mkDecideLe 1 b), some (mkEqRefl (mkConst ``Nat) bLit),
     some kOut, some ps.hEnv, some ps.hMem, some ps.hInterp, some hk]
 termination_by (fuel, 1)
 
 private def proveStore (cmd : String) (pe : ProofEnv) (ps : PathState)
-    (tyE : Lean.Expr) (ty : TyKind) (val addr : ArgSpec) (kE : Lean.Expr)
+    (tyE : Lean.Expr) (ty : TyKind) (_val _addr : ArgSpec) (kE : Lean.Expr)
     (kNode : FlatNode) (fuel : Nat) : MetaM Lean.Expr := do
   let b := bytesOfTyKind ty; let tgt := ps.target.consumeMData
   unless tgt.isAppOfArity ``dite 5 do
     throwError "{cmd}: expected dite for .store, got{indentExpr tgt}"
-  let .lam hbdNm _ (.letE mNm mTy _ body _) _ := tgt.getArg! 3
+  let .lam _hbdNm _ (.letE mNm mTy _ body _) _ := tgt.getArg! 3
     | throwError "{cmd}: unexpected store shape"
+  if body.hasLooseBVar 1 then
+    throwError "{cmd}: unexpected proof dependency in store body"
   let kOut ← withLocalDeclD mNm mTy fun memV => mkLambdaFVars #[memV] (body.instantiate1 memV)
   let (limNm, stNm, hstNm) := stConstOfBytes b; let bLit := mkRawNatLit b
   let hlimNm := match b with
@@ -918,34 +613,87 @@ private def proveStore (cmd : String) (pe : ProofEnv) (ps : PathState)
   let hlim ← mkAppOptM hlimNm #[some pe.sz]
   let hst ← mkAppOptM hstNm #[some pe.sz, some tyE, some mkEqBoolTrueRefl,
     some (mkEqRefl (mkConst ``Nat) bLit), some (mkDecideLe (tyWordWidth ty) 64)]
-  let aExpr := resolveArgExpr ps.vars addr; let vExpr := resolveArgExpr ps.vars val
-  let valTy ← mkAppM ``Val #[tyE]; let hbdTy := tgt.getArg! 1
-  let hk ← withLocalDeclD `v_val valTy fun vvFVar =>
+  let valTy ← mkAppM ``Val #[tyE]
+  let hk ← withLocalDeclD mNm mTy fun memFVar =>
+    withLocalDeclD `v_val valTy fun vvFVar =>
     withLocalDeclD `a_val (mkApp (mkConst ``BitVec) (mkRawNatLit 64)) fun avFVar =>
     withLocalDeclD `fuel1 (mkConst ``Nat) fun f1 =>
-    withLocalDeclD `hlt (mkNatLtExpr f1 ps.fuel) fun hlt1 =>
-    withLocalDeclD hbdNm hbdTy fun hbdFVar => do
-      let mem1Expr ← mkAppM stNm #[ps.mem, aExpr, vExpr, hbdFVar]
+    withLocalDeclD `hlt (mkNatLtExpr f1 ps.fuel) fun hlt1 => do
       let mNext ← mkAppM ``storeMem #[ps.m, tyE, avFVar, vvFVar]
-      let hMem1Ty ← mkAppM ``MemRefines #[← mkAppM ``T3Mem.mem #[mem1Expr], mNext]
-      let hsz1Ty ← mkAppM ``Eq
-        #[← mkAppM ``ByteArray.size #[← mkAppM ``T3Mem.mem #[mem1Expr]], pe.sz0]
+      let memFVarMem ← mkAppM ``T3Mem.mem #[memFVar]
+      let hMem1Ty ← mkAppM ``MemRefines #[memFVarMem, mNext]
+      let hsz1Ty ← mkAppM ``Eq #[← mkAppM ``ByteArray.size #[memFVarMem], pe.sz0]
       withLocalDeclD `hMem1 hMem1Ty fun hMem1 =>
       withLocalDeclD `hsz1 hsz1Ty fun hsz1 =>
-      withInterpDecl pe f1 ps.ls ps.vs kE mNext fun hI1 =>
-      withLetDecl mNm mTy mem1Expr fun memFVar => do
+      withInterpDecl pe f1 ps.ls ps.vs kE mNext fun hI1 => do
         let nextPs : PathState := {
           ps with fuel := f1, m := mNext, mem := memFVar, hMem := hMem1, hsz := hsz1,
                   hInterp := hI1, target := body.instantiate1 memFVar }
-        let pf ← mkLetFVars #[memFVar] (← proveNode cmd pe nextPs kNode fuel)
-        mkLambdaFVars #[vvFVar, avFVar, f1, hlt1, hbdFVar, hMem1, hsz1, hI1] pf
+        mkLambdaFVars #[memFVar, vvFVar, avFVar, f1, hlt1, hMem1, hsz1, hI1]
+          (← proveNode cmd pe nextPs kNode fuel)
   mkAppOptM ``t3_step_store #[some pe.M, some ps.fuel, some pe.rsExpr, some ps.ls,
     some ps.vs, some (mkU64ListExpr ps.vars.toList.reverse), some tyE, none, none, some kE,
-    some ps.m, some pe.sz, some ps.mem, some pe.res, some pe.m', some pe.sz0, some pe.invExpr,
+    some ps.m, some pe.sz, some ps.mem, some pe.res, some pe.m', some pe.sz0,
+    some pe.callPreExpr, some pe.callPostExpr, some pe.invExpr,
     some bLit, some (mkConst limNm), some (mkApp (mkConst stNm) pe.sz), some hlim, some hst,
     some (mkDecideLe 1 b), some (mkEqRefl (mkConst ``Nat) bLit),
     some kOut, some ps.hEnv, some ps.hMem, some ps.hsz, some ps.hInterp, some hk]
 termination_by (fuel, 1)
+
+private def proveCall (cmd : String) (pe : ProofEnv) (ps : PathState)
+    (fnmE asE bsE argsE kE : Lean.Expr) (resumeId : Nat) (bsTys : List TyKind) :
+    MetaM Lean.Expr := do
+  let tgt := ps.target.consumeMData
+  unless tgt.isAppOfArity ``T3LoopOut.call 6 do
+    throwError "{cmd}: expected T3LoopOut.call for .call, got{indentExpr tgt}"
+  let resume := tgt.getArg! 5
+  let spec := pe.blocks[resumeId]!
+  let specE := mkBlkSpecExpr pe.rsExpr spec
+  let blkSpecTy := mkApp (mkConst ``BlkSpec) pe.rsExpr
+  let optBlkSpecTy := mkApp (mkConst ``Option [.zero]) blkSpecTy
+  let someSpec := mkOptSome blkSpecTy specE
+  let htblTy ← mkAppM ``Eq #[← mkAppM ``getElem? #[pe.tableExpr, mkRawNatLit resumeId], someSpec]
+  let htbl := mkApp2 (mkConst ``id [.zero]) htblTy (mkEqRefl optBlkSpecTy someSpec)
+  let hDepthLe ← mkAppOptM ``blkTable_depth_le #[some pe.rsExpr, some pe.tableExpr,
+    some (mkRawNatLit pe.numSlots), some mkEqBoolTrueRefl, some (mkRawNatLit resumeId),
+    some specE, some htbl]
+  let xsList := ps.vars.toList
+  let xsE := mkU64ListExpr xsList
+  let padE := mkU64ListExpr
+    (List.replicate (pe.numSlots - (xsList.length + bsTys.length)) (mkU64LitExpr 0))
+  let usE := mkU64ListExpr xsList.reverse
+  let retsTy ← mkAppM ``Tup #[mkConst ``Val, bsE]
+  let mem64Ty := mkApp (mkConst ``Mem) (mkRawNatLit 64)
+  let resUListTy := mkApp (mkConst ``List [.zero]) (mkConst ``UInt64)
+  let t3MemSzTy := mkApp (mkConst ``T3Mem) pe.sz
+  let hk ← withLocalDeclD `rets retsTy fun retsFVar =>
+    withLocalDeclD `m1 mem64Ty fun m1FVar =>
+    withLocalDeclD `f1 (mkConst ``Nat) fun f1 =>
+    withLocalDeclD `hlt (mkNatLtExpr f1 ps.fuel) fun hlt1 =>
+    withLocalDeclD `resU resUListTy fun resUFVar =>
+    withLocalDeclD `mem1 t3MemSzTy fun mem1FVar => do
+      let hresUTy ← mkAppM ``Eq #[resUFVar, ← mkAppOptM ``encTup #[some bsE, some retsFVar]]
+      let hMem1Ty ← mkAppM ``MemRefines #[← mkAppM ``T3Mem.mem #[mem1FVar], m1FVar]
+      let hsz1Ty ← mkAppM ``Eq #[← mkAppM ``ByteArray.size #[← mkAppM ``T3Mem.mem #[mem1FVar]],
+        pe.sz0]
+      let newVs ← mkAppM ``pushTup #[retsFVar, ps.vs]
+      let hChain1 ← mkAppM ``frameChainOk_pushTup_vs #[retsFVar, ps.hChain]
+      withLocalDeclD `hresU hresUTy fun hresU =>
+      withLocalDeclD `hMem1 hMem1Ty fun hMem1 =>
+      withLocalDeclD `hsz1 hsz1Ty fun hsz1 =>
+      withInterpDecl pe f1 ps.ls newVs kE m1FVar fun hI1 => do
+        let hEnv1 ← mkAppOptM ``envRefines_callResumeRegs #[some bsE, some retsFVar, some ps.vs,
+          some xsE, some resUFVar, some padE, some hresU, some ps.hEnv]
+        let p1 ← mkAndChain [htbl, hDepthLe, hEnv1, hChain1, hMem1, hsz1, hI1]
+        let resSt := resume.beta #[resUFVar, mem1FVar]
+        let wSpec ← mkExistsChain [specE, newVs, ps.ls, m1FVar]
+          (pe.invExpr.beta #[f1, resSt]) p1
+        mkLambdaFVars #[retsFVar, m1FVar, f1, hlt1, resUFVar, mem1FVar, hresU, hMem1, hsz1, hI1]
+          wSpec
+  mkAppOptM ``t3_step_call_escape #[some pe.M, some ps.fuel, some pe.rsExpr, some ps.ls, some ps.vs,
+    some usE, some fnmE, some asE, some bsE, some argsE, some kE, some ps.m, some pe.sz,
+    some ps.mem, some pe.res, some pe.m', some pe.sz0, some pe.invExpr, some resume,
+    some ps.hEnv, some ps.hMem, some ps.hsz, some ps.hInterp, some hk]
 
 private def proveLet (cmd : String) (pe : ProofEnv) (ps : PathState)
     (opE resTysE kE : Lean.Expr) (argSpecs : List ArgSpec) (opInfo : OpInfo)
@@ -972,13 +720,45 @@ private def proveLet (cmd : String) (pe : ProofEnv) (ps : PathState)
     if isGuarded then
       mkAppOptM ``t3_step_let_guarded #[some pe.M, some ps.fuel, some pe.rsExpr, some ps.ls,
         some ps.vs, some usE, some resTysE, some opE, some kE, some ps.m, some pe.sz,
-        some pe.res, some pe.m', some pe.sz0, some pe.invExpr,
-        some (← opInfo.mkCondExpr argExprs), some resU, some kOutExpr,
+        some pe.res, some pe.m', some pe.sz0, some pe.callPreExpr, some pe.callPostExpr,
+        some pe.invExpr, some (← opInfo.mkCondExpr argExprs), some resU, some kOutExpr,
         some mkEqBoolTrueRefl, some heval, some ps.hEnv, some ps.hInterp, some hk]
     else
       mkAppOptM ``t3_step_let_total #[some pe.M, some ps.fuel, some pe.rsExpr, some ps.ls,
         some ps.vs, some usE, some resTysE, some opE, some kE, some ps.m, some pe.sz,
-        some pe.res, some pe.m', some pe.sz0, some pe.invExpr, some resU, some kOutExpr,
+        some pe.res, some pe.m', some pe.sz0, some pe.callPreExpr, some pe.callPostExpr,
+        some pe.invExpr, some resU, some kOutExpr,
+        some mkEqBoolTrueRefl, some heval, some ps.hEnv, some ps.hInterp, some hk]
+  let mkStep1 (xNm : Name) (xTy xVal body : Lean.Expr) (isGuarded : Bool) : MetaM Lean.Expr := do
+    let kOut ← withLocalDeclD xNm xTy fun x => mkLambdaFVars #[x] (body.instantiate1 x)
+    let rTy ← mkAppM ``Tup #[mkConst ``Val, resTysE]
+    let t0E := resTysE.getArg! 1
+    let hk ← withLocalDeclD xNm xTy fun xFVar =>
+      withLocalDeclD `r rTy fun rFVar =>
+      withLocalDeclD `fuel1 (mkConst ``Nat) fun f1 =>
+      withLocalDeclD `hlt (mkNatLtExpr f1 ps.fuel) fun hlt1 => do
+        let vs1 ← mkAppM ``pushTup #[rFVar, ps.vs]
+        let hChain1 ← mkAppM ``frameChainOk_pushTup_vs #[rFVar, ps.hChain]
+        let us1 ← mkAppM ``List.cons #[xFVar, usE]
+        let hEnv1Ty ← mkAppM ``EnvRefines #[vs1, us1]
+        withLocalDeclD `hEnv1 hEnv1Ty fun hEnv1 =>
+        withInterpDecl pe f1 ps.ls vs1 kE ps.m fun hI1 => do
+          let nextPs : PathState := {
+            ps with vars := ps.vars.push xFVar, fuel := f1, vs := vs1, hEnv := hEnv1,
+                    hChain := hChain1, hInterp := hI1, target := body.instantiate1 xFVar }
+          mkLambdaFVars #[xFVar, rFVar, f1, hlt1, hEnv1, hI1]
+            (← proveNode cmd pe nextPs kNode fuel)
+    if isGuarded then
+      mkAppOptM ``t3_step_let1_guarded #[some pe.M, some ps.fuel, some pe.rsExpr, some ps.ls,
+        some ps.vs, some usE, some t0E, some opE, some kE, some ps.m, some pe.sz,
+        some pe.res, some pe.m', some pe.sz0, some pe.callPreExpr, some pe.callPostExpr,
+        some pe.invExpr, some (← opInfo.mkCondExpr argExprs), some xVal, some kOut,
+        some mkEqBoolTrueRefl, some heval, some ps.hEnv, some ps.hInterp, some hk]
+    else
+      mkAppOptM ``t3_step_let1_total #[some pe.M, some ps.fuel, some pe.rsExpr, some ps.ls,
+        some ps.vs, some usE, some t0E, some opE, some kE, some ps.m, some pe.sz,
+        some pe.res, some pe.m', some pe.sz0, some pe.callPreExpr, some pe.callPostExpr,
+        some pe.invExpr, some xVal, some kOut,
         some mkEqBoolTrueRefl, some heval, some ps.hEnv, some ps.hInterp, some hk]
   let tgt := ps.target.consumeMData
   if opInfo.isGuarded then
@@ -986,14 +766,11 @@ private def proveLet (cmd : String) (pe : ProofEnv) (ps : PathState)
       throwError "{cmd}: expected ite for guarded .let_, got{indentExpr tgt}"
     let tBr := tgt.getArg! 3
     let .letE xNm xTy xVal body _ := tBr | throwError "{cmd}: expected let in guarded branch"
-    withLetDecl xNm xTy xVal fun x => do
-      mkLetFVars #[x] (← mkStepTail (mkU64Tup1 x) (ps.vars.push x) (body.instantiate1 x) tBr true)
+    mkStep1 xNm xTy xVal body true
   else if opInfo.numRes == 1 then
     let .letE xNm xTy xVal body _ := tgt
       | throwError "{cmd}: expected let for 1-res .let_, got{indentExpr tgt}"
-    withLetDecl xNm xTy xVal fun x => do
-      mkLetFVars #[x]
-        (← mkStepTail (mkU64Tup1 x) (ps.vars.push x) (body.instantiate1 x) tgt false)
+    mkStep1 xNm xTy xVal body false
   else if opInfo.hasDirectPair then
     let .letE x0Nm x0Ty x0Val b0 _ := tgt
       | throwError "{cmd}: expected 1st let for 2-res .let_, got{indentExpr tgt}"
@@ -1022,14 +799,16 @@ private def proveNode (cmd : String) (pe : ProofEnv) (ps : PathState) (node : Fl
   | .ret vsE _ =>
     mkAppOptM ``t3_step_ret #[some pe.M, some ps.fuel, some pe.rsExpr, some ps.ls, some ps.vs,
       some (mkU64ListExpr ps.vars.toList.reverse), some vsE, some ps.m, some pe.sz, some ps.mem,
-      some pe.res, some pe.m', some pe.sz0, some pe.invExpr,
-      some ps.hEnv, some ps.hMem, some ps.hsz, some ps.hInterp]
+      some pe.res, some pe.m', some pe.sz0, some pe.callPreExpr, some pe.callPostExpr,
+      some pe.invExpr, some ps.hEnv, some ps.hMem, some ps.hsz, some ps.hInterp]
   | .hlt => do
-    let postTy ← mkAppM ``T3Post #[pe.res, pe.m', pe.sz0, pe.invExpr, ps.fuel, ps.target]
+    let postTy ← mkAppM ``T3PostCall #[pe.res, pe.m', pe.sz0,
+      pe.callPreExpr, pe.callPostExpr, pe.invExpr, ps.fuel, ps.target]
     mkAppOptM ``t3_step_hlt #[some pe.M, some ps.fuel, some pe.rsExpr, some ps.ls, some ps.vs,
       some ps.m, some pe.res, some pe.m', some postTy, some ps.hInterp]
   | .exit fnmE asE argsE => do
-    let postTy ← mkAppM ``T3Post #[pe.res, pe.m', pe.sz0, pe.invExpr, ps.fuel, ps.target]
+    let postTy ← mkAppM ``T3PostCall #[pe.res, pe.m', pe.sz0,
+      pe.callPreExpr, pe.callPostExpr, pe.invExpr, ps.fuel, ps.target]
     mkAppOptM ``t3_step_exit #[some pe.M, some ps.fuel, some pe.rsExpr, some ps.ls, some ps.vs,
       some fnmE, some asE, some argsE, some ps.m, some pe.res, some pe.m', some postTy,
       some ps.hInterp]
@@ -1046,7 +825,8 @@ private def proveNode (cmd : String) (pe : ProofEnv) (ps : PathState) (node : Fl
         mkLambdaFVars #[f1, hlt1, hI1] (← proveNode cmd pe nextPs bNode fuel)
     mkAppOptM ``t3_step_jnz #[some pe.M, some ps.fuel, some pe.rsExpr, some ps.ls, some ps.vs,
       some (mkU64ListExpr ps.vars.toList.reverse), none, some tE, some eE, some ps.m,
-      some pe.sz, some pe.res, some pe.m', some pe.sz0, some pe.invExpr, some tOut, some eOut,
+      some pe.sz, some pe.res, some pe.m', some pe.sz0, some pe.callPreExpr, some pe.callPostExpr,
+      some pe.invExpr, some tOut, some eOut,
       some ps.hEnv, some ps.hInterp, some (← mkBr tE tOut tNode), some (← mkBr eE eOut eNode)]
   | .group sigE bodiesE kE grpIds kNode => do
     let newVis := grpIds ++ ps.visIds
@@ -1063,12 +843,13 @@ private def proveNode (cmd : String) (pe : ProofEnv) (ps : PathState) (node : Fl
     let partialApp ← mkAppOptM ``t3_step_group #[some pe.M, some ps.fuel, some pe.rsExpr,
       some pe.tableExpr, some (mkNatListExpr ps.visIds), some (mkNatListExpr grpIds), some ps.ls,
       some ps.vs, some sigE, some bodiesE, some kE, some ps.m, some pe.sz, some pe.res,
-      some pe.m', some pe.sz0, some pe.invExpr, some ps.target, some ps.hChain,
+      some pe.m', some pe.sz0, some pe.callPreExpr, some pe.callPostExpr,
+      some pe.invExpr, some ps.target, some ps.hChain,
       some (mkEqRefl (mkConst ``Nat) (mkRawNatLit grpIds.length))]
     let .forallE _ hentriesTy _ _ ← whnf (← inferType partialApp)
       | throwError "{cmd}: expected forall for t3_step_group hentries"
     let he ← buildHentries pe ps.hEnv grpIds ps.visIds hentriesTy
-    return mkApp3 partialApp he ps.hInterp hk
+    pure (mkApp3 partialApp he ps.hInterp hk)
   | .jump j tgtId tsE argsE _ => do
     let spec := pe.blocks[tgtId]!; let specE := mkBlkSpecExpr pe.rsExpr spec
     let blkSpecTy := mkApp (mkConst ``BlkSpec) pe.rsExpr
@@ -1103,39 +884,75 @@ private def proveNode (cmd : String) (pe : ProofEnv) (ps : PathState) (node : Fl
           let ihArgs := #[fu1Nat, pe.hdec, pe.fu1, mkEqRefl (mkConst ``Nat) fu1Nat,
             mkU32LitExpr tgtId] ++ yExprs ++ #[ps.mem, f1, specE, vsNext, lsTgt, ps.m, hspec,
             hEnvNext, hChainNext, ps.hMem, ps.hsz, hINext]
-          let postProof ← mkAppOptM ``t3Post_of_loopMatch #[some pe.rsExpr, some pe.sz,
-            some pe.res, some pe.m', some pe.sz0, some pe.invExpr, some f1, some ps.fuel,
-            some hlt1, some pe.fu1, some ps.target, some (mkAppN pe.ih ihArgs)]
+          let postProof ← mkAppOptM ``t3PostCall_of_loopMatch #[some pe.rsExpr, some pe.sz,
+            some pe.res, some pe.m', some pe.sz0, some pe.callPreExpr, some pe.callPostExpr,
+            some pe.invExpr, some f1, some ps.fuel, some hlt1, some pe.fu1, some ps.target,
+            some (mkAppN pe.ih ihArgs)]
           mkLambdaFVars #[f1, hlt1, vargs, vsTgt, lsTgt, hEnvNext, hChainNext, hINext] postProof
     mkAppOptM ``t3_step_jump #[some pe.M, some ps.fuel, some pe.rsExpr, some pe.tableExpr,
       some (mkNatListExpr ps.visIds), some ps.ls, some ps.vs, some usE, some tsE,
       some (mkRawNatLit j), some (mkRawNatLit tgtId), some argsE, some ps.m, some pe.sz,
-      some pe.res, some pe.m', some pe.sz0, some pe.invExpr, some ps.target, some specE,
+      some pe.res, some pe.m', some pe.sz0, some pe.callPreExpr, some pe.callPostExpr,
+      some pe.invExpr, some ps.target, some specE,
       some ps.hEnv, some ps.hChain, some hvis, some hspec, some hts, some ps.hInterp, some hk]
   | .load _ .bool _ kE kNode => proveLoadBool cmd pe ps kE kNode fuel
   | .load _ (.bits n b) _ kE kNode => proveLoadBits cmd pe ps n b kE kNode fuel
   | .store tyE ty val addr kE kNode => proveStore cmd pe ps tyE ty val addr kE kNode fuel
+  | .call _ fnmE asE bsE argsE kE resumeId bsTys _ =>
+    proveCall cmd pe ps fnmE asE bsE argsE kE resumeId bsTys
   | .let_ opE resTysE kE _ argSpecs opInfo kNode =>
     proveLet cmd pe ps opE resTysE kE argSpecs opInfo kNode fuel
 termination_by (fuel, 0)
 end
 
-private def extractBlkBodiesFromEq1 (cmd : String) (eq1Type : Lean.Expr)
-    (numBlks : Nat) (args : Array Lean.Expr) : MetaM (Lean.Expr × Array Lean.Expr) := do
-  let eqInst ← instantiateForall eq1Type args
-  let .app (.app (.app _ _) _) rhs := eqInst.consumeMData
-    | throwError "{cmd}: unexpected go.eq_1 shape{indentExpr eqInst}"
+private def extractGoUnfolding (cmd : String) (goNm : Name) (hasJumps : Bool)
+    (sz : Lean.Expr) (fu : Lean.Expr) (goArgs : Array Lean.Expr) :
+    MetaM (Lean.Expr × Lean.Expr) := do
+  let goVal := (← getConstInfo goNm).value!
+  let loopOutTy := mkApp2 (mkConst ``T3LoopOut) sz (mkApp (mkConst ``T3YieldState) sz)
+  let goCall := mkAppN (mkConst goNm) goArgs
+  if !hasJumps then
+    let rhs := (goVal.beta goArgs).consumeMData
+    let heq := mkApp2 (mkConst ``id [.zero])
+      (mkApp3 (mkConst ``Eq [.succ .zero]) loopOutTy goCall rhs) (mkEqRefl loopOutTy goCall)
+    return (rhs, heq)
+  let accApp := (goVal.beta goArgs).consumeMData
+  let numTail := goArgs.size - 2
+  unless accApp.isAppOfArity ``Acc.rec (6 + numTail) do
+    throwError "{cmd}: expected Acc.rec in {goNm}, got{indentExpr accApp}"
+  let accArgs := accApp.getAppArgs
+  let motive := accArgs[2]!; let step := accArgs[3]!
+  let alpha := motive.beta #[fu, mkApp (mkConst ``t3FuelAcc) fu]
+  let mut hEq := mkApp3 (mkConst ``accRec_t3Fuel_eq [.succ .zero]) alpha step fu
+  let tailArgs := accArgs.extract 6 (6 + numTail)
+  for arg in tailArgs do
+    hEq ← mkAppM ``congrFun #[hEq, arg]
+  let u64 := mkConst ``UInt64
+  let relApp := mkApp2 (mkConst ``t3FuelRel) (mkBVar 0) fu
+  let t3AccApp := mkApp (mkConst ``t3FuelAcc) (mkBVar 1)
+  let funY := mkLambda `y .default u64 (mkLambda `hy .default relApp t3AccApp)
+  let ihRec := mkLambda `y .default u64
+    (mkLambda `hy .default relApp
+      (mkAppN accApp.getAppFn #[u64, mkConst ``t3FuelRel, motive, step, mkBVar 1, t3AccApp]))
+  let goRecLam := mkLambda `y .default u64
+    (mkLambda `hy .default relApp (mkApp2 (mkConst goNm) sz (mkBVar 1)))
+  let recTy ← inferType goRecLam
+  let hRecEq := mkApp2 (mkConst ``id [.zero])
+    (mkApp3 (mkConst ``Eq [.succ .zero]) recTy ihRec goRecLam) (mkEqRefl recTy goRecLam)
+  let stepLamFn ← withLocalDeclD `g recTy fun g =>
+    mkLambdaFVars #[g] (step.beta (#[fu, funY, g] ++ tailArgs))
+  let hEq2 ← mkAppM ``Eq.trans #[hEq, ← mkAppM ``congrArg #[stepLamFn, hRecEq]]
+  let rhs := (step.beta (#[fu, funY, goRecLam] ++ tailArgs)).consumeMData
+  let heq := mkApp2 (mkConst ``id [.zero])
+    (mkApp3 (mkConst ``Eq [.succ .zero]) loopOutTy goCall rhs) hEq2
+  return (rhs, heq)
+
+private def extractBlkDisp (cmd : String) (rhs hfuel : Lean.Expr) : MetaM Lean.Expr := do
   unless rhs.isAppOfArity ``dite 5 do
-    throwError "{cmd}: expected top-level dite in go.eq_1{indentExpr rhs}"
+    throwError "{cmd}: expected top-level dite in Go unfolding{indentExpr rhs}"
   let .lam _ _ disp _ := rhs.getArg! 4
-    | throwError "{cmd}: expected lambda in else branch of go.eq_1"
-  let mut out := Array.mkEmpty numBlks; let mut tree := disp
-  for _ in [:numBlks] do
-    let w := tree.consumeMData
-    unless w.isAppOfArity ``ite 5 do
-      throwError "{cmd}: expected dispatch ite in go.eq_1{indentExpr w}"
-    out := out.push (w.getArg! 3); tree := w.getArg! 4
-  return (rhs, out)
+    | throwError "{cmd}: expected lambda in else branch of Go unfolding"
+  return disp.instantiate1 hfuel
 
 private def mkTupProjEncs (argsE : Lean.Expr) : List TyKind → MetaM (List Lean.Expr)
   | [] => return []
@@ -1143,11 +960,16 @@ private def mkTupProjEncs (argsE : Lean.Expr) : List TyKind → MetaM (List Lean
     return (← mkAppM ``enc #[tyKindExpr t, mkProj ``Prod 0 argsE]) ::
       (← mkTupProjEncs (mkProj ``Prod 1 argsE) rest)
 
-private def addProofThm (isPub : Bool) (declNm : Name) (val : Lean.Expr) : MetaM Unit := do
-  let ty ← instantiateMVars (← inferType val); let env ← getEnv
+private def addProofThm (isPub : Bool) (declNm : Name) (val : Lean.Expr)
+    (tyOverride? : Option Lean.Expr := none) : MetaM Unit := do
+  let ty ← match tyOverride? with
+    | some t => instantiateMVars t
+    | none => instantiateMVars (← inferType val)
+  let env ← getEnv
   let nm := if isPub then declNm else mkPrivateName env declNm
   Lean.withExporting (isExporting := isPub) do
     addDecl (.thmDecl { name := nm, levelParams := [], type := ty, value := val })
+
 private def addTblDef (isPub : Bool) (declNm : Name) (ty val : Lean.Expr) : CoreM Name := do
   let env ← getEnv; let nm := if isPub then declNm else mkPrivateName env declNm
   Lean.withExporting (isExporting := isPub) do
@@ -1155,6 +977,7 @@ private def addTblDef (isPub : Bool) (declNm : Name) (ty val : Lean.Expr) : Core
       name := nm, levelParams := [], type := ty,
       value := val, hints := .abbrev, safety := .safe })
   return nm
+
 private def withGoBinders (tblExpr M sz res m' sz0 fuN : Lean.Expr) (rsExpr : Lean.Expr)
     (numSlots : Nat) (k : Array Lean.Expr → MetaM Lean.Expr) : MetaM Lean.Expr := do
   let blkSpecTy := mkApp (mkConst ``BlkSpec) rsExpr
@@ -1190,76 +1013,78 @@ private def withGoBinders (tblExpr M sz res m' sz0 fuN : Lean.Expr) (rsExpr : Le
       withLocalDeclD `hsz hszTy fun hsz => withLocalDeclD `hInterp hInterpTy fun hInterp =>
         k (#[fu, hfu, blk] ++ xs ++
           #[mem, fuel, spec, vs, ls, m, htbl, hEnv, hChain, hMem, hsz, hInterp])
+
 private def blockedWordOps : Std.HashSet Name := Std.HashSet.ofList [
   ``mulHi64, ``umulHiWord, ``smulHiWord, ``addcWord, ``subbWord, ``cmpWord, ``sextWord,
   ``shlWord, ``lshrWord, ``ashrWord, ``rotlWord, ``rotrWord, ``bswapWord, ``clzAux,
   ``ctzAux, ``popcntAux, ``sdivWord, ``sremWord, ``sdivWordOk, ``mask64, ``t3Ld1, ``t3Ld2,
-  ``t3Ld4, ``t3Ld8, ``t3St1, ``t3St2, ``t3St4, ``t3St8, ``UInt64.add, ``UInt64.sub,
-  ``UInt64.mul, ``UInt64.div, ``UInt64.mod, ``UInt64.land, ``UInt64.lor, ``UInt64.xor,
-  ``UInt64.shiftLeft, ``UInt64.shiftRight, ``UInt64.complement ]
-private def withNoWordUnfold {α : Type} (x : MetaM α) : MetaM α := do
+  ``t3Ld4, ``t3Ld8, ``t3St1, ``t3St2, ``t3St4, ``t3St8, ``lim1, ``lim2, ``lim4, ``lim8,
+  ``UInt64.lt, ``UInt64.decLt, ``UInt64.add,
+  ``UInt64.sub, ``UInt64.mul, ``UInt64.div, ``UInt64.mod, ``UInt64.land, ``UInt64.lor,
+  ``UInt64.xor, ``UInt64.shiftLeft, ``UInt64.shiftRight, ``UInt64.complement ]
+
+private def withNoWordUnfold {α : Type} (extra? : Option Name := none) (x : MetaM α) : MetaM α := do
   let old? := (← read).customCanUnfoldPredicate?
   Lean.Meta.withCanUnfoldPred (fun cfg cinfo => do
-    if blockedWordOps.contains cinfo.name then return false
+    if blockedWordOps.contains cinfo.name || extra? == some cinfo.name then return false
     match old? with
     | some p => p cfg cinfo | none => Lean.Meta.canUnfoldDefault cfg cinfo) x
 
-private def buildBlkBranch (cmd : String) (pe : ProofEnv) (eq1Nm : Name) (eq1Type : Lean.Expr)
+private def buildBlkBranch (cmd : String) (pe : ProofEnv)
     (fu blk mem fuel spec vs ls m htbl hEnv hChain hMem hsz hInterp hfuel : Lean.Expr)
     (xs : Array Lean.Expr) (goalOfOut : Lean.Expr → MetaM Lean.Expr) (treeK : FlatNode)
-    (k : Nat) : MetaM Lean.Expr := do
+    (goCall blkToNat c blkBodyK bRest heqCur : Lean.Expr) (k : Nat) : MetaM Lean.Expr := do
   let blkSpecTy := mkApp (mkConst ``BlkSpec) pe.rsExpr
-  let natTy := mkConst ``Nat; let u32 := mkConst ``UInt32; let regsE := mkU64ListExpr xs.toList
+  let natTy := mkConst ``Nat; let regsE := mkU64ListExpr xs.toList
   let loopOutTy := mkApp2 (mkConst ``T3LoopOut) pe.sz (mkApp (mkConst ``T3YieldState) pe.sz)
-  let hblkEqTy ← mkAppM ``Eq #[← mkAppM ``UInt32.toNat #[blk], mkRawNatLit k]
-  withLocalDeclD `hk hblkEqTy fun hk => do
-    let hblkU32 ← mkAppM ``u32_eq_ofNat_of_toNat #[mkDecideLt k (2 ^ 32), hk]
-    let b := pe.blocks[k]!
-    let tblLam ← mkLam1 `i natTy fun i => do
-      mkAppM ``Eq #[← mkAppM ``getElem? #[pe.tableExpr, i], mkOptSome blkSpecTy spec]
+  let hblkEqTy ← mkAppM ``Eq #[blkToNat, mkRawNatLit k]
+  let b := pe.blocks[k]!
+  let d := b.savedDepth + b.argTys.length
+  let tblLam ← mkLam1 `i natTy fun i => do
+    mkAppM ``Eq #[← mkAppM ``getElem? #[pe.tableExpr, i], mkOptSome blkSpecTy spec]
+  let envLam ← mkLam1 `sp blkSpecTy fun sp => do
+    let dep ← mkAppM ``HAdd.hAdd #[← mkAppM ``BlkSpec.savedDepth #[sp],
+      ← mkAppM ``List.length #[← mkAppM ``BlkSpec.argTys #[sp]]]
+    mkAppM ``EnvRefines #[vs, ← mkAppM ``usOfRegs #[regsE, dep]]
+  let chainLam ← mkLam1 `sp blkSpecTy fun sp => do
+    mkAppM ``FrameChainOk #[pe.tableExpr, ← mkAppM ``BlkSpec.visIds #[sp], vs, ls]
+  let interpLam ← mkLam1 `sp blkSpecTy fun sp => do
+    mkAppM ``Eq #[
+      ← mkAppM ``interpFlat #[pe.M, fuel, ls, vs, ← mkAppM ``BlkSpec.body #[sp], m],
+      ← mkAppM ``InterpResult.ok #[pe.res, pe.m']]
+  let outLam ← mkLam1 `o loopOutTy goalOfOut
+  let haFn ← withLocalDeclD `hk hblkEqTy fun hk => do
     let heqSpec ← mkAppM ``Option.some.inj #[← mkNdrec tblLam htbl hk]
     let heqSpecSymm ← mkEqSymm heqSpec
-    let d := b.savedDepth + b.argTys.length
-    let specArgsK := #[pe.sz, fu, mkU32LitExpr k] ++ xs ++ #[mem]
-    let (rhsDiteK, blkBodiesK) ← extractBlkBodiesFromEq1 cmd eq1Type pe.blocks.size specArgsK
-    let blkBodyK := blkBodiesK[k]!
-    let goBLam := mkLambda `b .default u32
-      (mkAppN (mkConst pe.goConst) (#[pe.sz, fu, mkBVar 0] ++ xs ++ #[mem]))
-    let hgo1 ← mkAppM ``congrArg #[goBLam, hblkU32]
-    let hgo2 ← mkAppM ``Eq.trans #[mkAppN (mkConst eq1Nm) specArgsK,
-      ← mkAppOptM ``dite_eq_right #[some (rhsDiteK.getArg! 1), some (rhsDiteK.getArg! 2),
-        some hfuel, some (rhsDiteK.getArg! 0),
-        some (rhsDiteK.getArg! 3), some (rhsDiteK.getArg! 4)]]
-    let heqGo ← mkAppM ``Eq.trans #[hgo1, hgo2]
-    let envLam ← mkLam1 `sp blkSpecTy fun sp => do
-      let dep ← mkAppM ``HAdd.hAdd #[← mkAppM ``BlkSpec.savedDepth #[sp],
-        ← mkAppM ``List.length #[← mkAppM ``BlkSpec.argTys #[sp]]]
-      mkAppM ``EnvRefines #[vs, ← mkAppM ``usOfRegs #[regsE, dep]]
-    let chainLam ← mkLam1 `sp blkSpecTy fun sp => do
-      mkAppM ``FrameChainOk #[pe.tableExpr, ← mkAppM ``BlkSpec.visIds #[sp], vs, ls]
-    let interpLam ← mkLam1 `sp blkSpecTy fun sp => do
-      mkAppM ``Eq #[
-        ← mkAppM ``interpFlat #[pe.M, fuel, ls, vs, ← mkAppM ``BlkSpec.body #[sp], m],
-        ← mkAppM ``InterpResult.ok #[pe.res, pe.m']]
     let ps : PathState := {
       vars := xs[:d].toArray, visIds := b.visIds, fuel, ls, vs, m, mem,
       hEnv := ← mkNdrec envLam hEnv heqSpecSymm,
       hChain := ← mkNdrec chainLam hChain heqSpecSymm,
       hMem, hsz, hInterp := ← mkNdrec interpLam hInterp heqSpecSymm, target := blkBodyK }
-    let postK ← withNoWordUnfold (proveNode cmd pe ps treeK)
-    let lmK ← mkAppOptM ``t3LoopMatch_of_post #[some pe.rsExpr, some pe.sz, some pe.res,
-      some pe.m', some pe.sz0, some pe.invExpr, some fuel, some fu, some hfuel, some blkBodyK,
-      some postK]
-    let outLam ← mkLam1 `o loopOutTy goalOfOut
-    mkLambdaFVars #[hk] (← mkAppM ``Eq.mpr #[← mkAppM ``congrArg #[outLam, heqGo], lmK])
+    let postK ← proveNode cmd pe ps treeK
+    let lmK ← mkAppOptM ``t3LoopMatchCall_of_post #[some pe.rsExpr, some pe.sz, some pe.res,
+      some pe.m', some pe.sz0, some pe.callPreExpr, some pe.callPostExpr,
+      some pe.invExpr, some fuel, some fu, some hfuel, some blkBodyK, some postK]
+    mkLambdaFVars #[hk] lmK
+  let hcFn := mkApp3 (mkConst ``u32_beq_true_of_toNat_eq) blk (mkRawNatLit k)
+    (mkDecideLt k (2 ^ 32))
+  return mkAppN (mkConst ``t3_ite_branch_sound) #[loopOutTy, outLam, goCall, blkBodyK, bRest, c,
+    blkToNat, mkRawNatLit k, heqCur, hcFn, haFn]
+
+private def mkFalseCallPrePost (sz : Lean.Expr) : MetaM (Lean.Expr × Lean.Expr) := do
+  let u64ListTy := mkApp (mkConst ``List [.zero]) (mkConst ``UInt64)
+  let memSzTy := mkApp (mkConst ``T3Mem) sz
+  let pre ← mkLam1 `_fn (mkConst ``String) fun _ =>
+    mkLam1 `_args u64ListTy fun _ => mkLam1 `_mem memSzTy fun _ => pure (mkConst ``False)
+  let post ← mkLam1 `_fn (mkConst ``String) fun _ =>
+    mkLam1 `_args u64ListTy fun _ => mkLam1 `_mem memSzTy fun _ =>
+    mkLam1 `_res u64ListTy fun _ => mkLam1 `_mem1 memSzTy fun _ => pure (mkConst ``False)
+  return (pre, post)
 
 private def buildGoSound (cmd : String) (isPub : Bool) (baseNm goNm : Name)
-    (rsExpr tblExpr : Lean.Expr) (blocks : Array BlkEntry) (trees : Array FlatNode)
-    (numSlots : Nat) : MetaM Name := do
+    (rsExpr tblExpr : Lean.Expr) (hasCalls hasJumps : Bool) (blocks : Array BlkEntry)
+    (trees : Array FlatNode) (numSlots : Nat) : MetaM Name := do
   let natTy := mkConst ``Nat
-  let some eqns ← Lean.Meta.getEqnsFor? goNm
-    | throwError "{cmd}: failed to generate equation theorem for {goNm}"
-  let eq1Nm := eqns[0]!; let eq1Type := (← getConstInfo eq1Nm).type
   let goSoundProof ←
     withLocalDecl `M .implicit (mkConst ``Module) fun M =>
     withLocalDecl `sz .implicit (mkConst ``UInt64) fun sz => do
@@ -1267,6 +1092,10 @@ private def buildGoSound (cmd : String) (isPub : Bool) (baseNm goNm : Name)
     withLocalDecl `res .implicit resTy fun res =>
     withLocalDecl `m' .implicit (mkApp (mkConst ``Mem) (mkRawNatLit 64)) fun m' =>
     withLocalDecl `sz0 .implicit natTy fun sz0 => do
+      let (callPreExpr, callPostExpr) ← if hasCalls then
+          pure (← mkAppOptM ``T3ModuleCallPre #[some M, some sz],
+            ← mkAppOptM ``T3ModuleCallPost #[some M, some sz])
+        else mkFalseCallPrePost sz
       let invExpr ← mkAppM ``T3Inv #[tblExpr, M, sz, res, m', sz0]
       let loopOutTy := mkApp2 (mkConst ``T3LoopOut) sz (mkApp (mkConst ``T3YieldState) sz)
       let motive ← withLocalDeclD `fu_n natTy fun fuN => do
@@ -1274,7 +1103,8 @@ private def buildGoSound (cmd : String) (isPub : Bool) (baseNm goNm : Name)
           let fu := bvs[0]!; let blk := bvs[2]!; let xs := bvs.extract 3 (3 + numSlots)
           let mem := bvs[3 + numSlots]!; let fuel := bvs[4 + numSlots]!
           let goCall := mkAppN (mkConst goNm) (#[sz, fu, blk] ++ xs ++ #[mem])
-          mkForallFVars bvs (← mkAppM ``T3LoopMatch #[res, m', sz0, invExpr, fuel, fu, goCall])
+          mkForallFVars bvs (← mkAppM ``T3LoopMatchCall
+            #[res, m', sz0, callPreExpr, callPostExpr, invExpr, fuel, fu, goCall])
         mkLambdaFVars #[fuN] mb
       let indStep ← withLocalDeclD `fu_n natTy fun fuN => do
         let ihTy ← withLocalDeclD `m natTy fun mFVar =>
@@ -1292,14 +1122,15 @@ private def buildGoSound (cmd : String) (isPub : Bool) (baseNm goNm : Name)
             let hsz := bvs[13 + numSlots]!; let hInterp := bvs[14 + numSlots]!
             let goArgs := #[sz, fu, blk] ++ xs ++ #[mem]
             let goCall := mkAppN (mkConst goNm) goArgs
-            let (rhsDite, _) ← extractBlkBodiesFromEq1 cmd eq1Type blocks.size goArgs
+            let (rhsDite, heqBase) ← extractGoUnfolding cmd goNm hasJumps sz fu goArgs
             let beqLhs ← mkAppM ``BEq.beq #[fu, mkU64LitExpr 0]
             let beqCond ← mkAppM ``Eq #[beqLhs, mkConst ``Bool.true]
             let instDecBeq ← mkAppM ``instDecidableEqBool #[beqLhs, mkConst ``Bool.true]
-            let goalOfOut outE := mkAppM ``T3LoopMatch #[res, m', sz0, invExpr, fuel, fu, outE]
+            let goalOfOut outE := mkAppM ``T3LoopMatchCall
+              #[res, m', sz0, callPreExpr, callPostExpr, invExpr, fuel, fu, outE]
             let posBranch ← withLocalDeclD `hfuel beqCond fun hfuel => do
               let yieldSt ← mkAppM ``T3YieldState.mk #[blk, mkU64ListExpr xs.toList, mem]
-              let heqGo ← mkAppM ``Eq.trans #[mkAppN (mkConst eq1Nm) goArgs,
+              let heqGo ← mkAppM ``Eq.trans #[heqBase,
                 ← mkAppOptM ``dite_eq_left #[some (rhsDite.getArg! 1), some (rhsDite.getArg! 2),
                   some hfuel, some (rhsDite.getArg! 0), some (rhsDite.getArg! 3),
                   some (rhsDite.getArg! 4)]]
@@ -1307,9 +1138,9 @@ private def buildGoSound (cmd : String) (isPub : Bool) (baseNm goNm : Name)
                 some (mkRawNatLit numSlots), some mkEqBoolTrueRefl, none, some spec, some htbl]
               let p1 ← mkAndChain [htbl, hDepthLe, hEnv, hChain, hMem, hsz, hInterp]
               let wSpec ← mkExistsChain [spec, vs, ls, m] (invExpr.beta #[fuel, yieldSt]) p1
-              let yieldProof ← mkAppOptM ``t3LoopMatch_yield_beq #[some rsExpr, some sz,
-                some res, some m', some sz0, some invExpr, some fuel, some fu, some yieldSt,
-                some hfuel, some wSpec]
+              let yieldProof ← mkAppOptM ``t3LoopMatchCall_yield_beq #[some rsExpr, some sz,
+                some res, some m', some sz0, some callPreExpr, some callPostExpr, some invExpr,
+                some fuel, some fu, some yieldSt, some hfuel, some wSpec]
               let outLam ← mkLam1 `o loopOutTy goalOfOut
               mkLambdaFVars #[hfuel]
                 (← mkAppM ``Eq.mpr #[← mkAppM ``congrArg #[outLam, heqGo], yieldProof])
@@ -1319,29 +1150,49 @@ private def buildGoSound (cmd : String) (isPub : Bool) (baseNm goNm : Name)
               let hdec ← mkNdrec (← mkLam1 `n natTy fun n => mkAppM ``LT.lt #[fu1Nat, n])
                 (← mkAppM ``fuel_dec_lt #[hfuel]) hfu
               let pe : ProofEnv := {
-                M, rsExpr, tableExpr := tblExpr, sz, res, m', sz0, invExpr,
+                M, rsExpr, tableExpr := tblExpr, sz, res, m', sz0,
+                callPreExpr, callPostExpr, invExpr,
                 goConst := goNm, ih, fu, fu1, hdec, blocks, numSlots }
               let blkToNat ← mkAppM ``UInt32.toNat #[blk]
               let pred ← withLocalDeclD `n natTy fun nFVar => do
                 let g ← goalOfOut goCall; let hEqTy ← mkAppM ``Eq #[blkToNat, nFVar]
                 withLocalDeclD `hn hEqTy fun hnFVar => do
                   mkLambdaFVars #[nFVar] (← mkForallFVars #[hnFVar] g)
-              let rec buildNatDispatch (k : Nat) (curPred : Lean.Expr) : MetaM Lean.Expr := do
-                if k < blocks.size then
-                  let h0 ← buildBlkBranch cmd pe eq1Nm eq1Type fu blk mem fuel spec vs ls m
-                    htbl hEnv hChain hMem hsz hInterp hfuel xs goalOfOut trees[k]! k
-                  let nextPred := mkLambda `j .default natTy
-                    (curPred.beta #[mkApp (mkConst ``Nat.succ) (mkBVar 0)])
-                  let rest ← buildNatDispatch (k + 1) nextPred
-                  let rem := mkRawNatLit (blocks.size - 1 - k)
-                  let hs ← withLocalDeclD `j natTy fun jFVar =>
-                    withLocalDeclD `hj (mkNatLtExpr jFVar rem) fun hj =>
-                      mkLambdaFVars #[jFVar, hj] (mkApp2 rest jFVar hj)
-                  pure (mkApp4 (mkConst ``nat_forall_lt_succ) rem curPred h0 hs)
-                else pure (mkApp (mkConst ``nat_forall_lt_zero) curPred)
-              let dispatchAll ← buildNatDispatch 0 pred
-              let hltBlks ← mkAppM ``getElem?_some_lt #[htbl]
-              mkLambdaFVars #[hfuel] (mkApp3 dispatchAll blkToNat hltBlks (mkEqRefl natTy blkToNat))
+              let disp ← extractBlkDisp cmd rhsDite hfuel
+              let heqDisp ← mkAppM ``Eq.trans #[heqBase,
+                ← mkAppOptM ``dite_eq_right #[some (rhsDite.getArg! 1), some (rhsDite.getArg! 2),
+                  some hfuel, some (rhsDite.getArg! 0),
+                  some (rhsDite.getArg! 3), some (rhsDite.getArg! 4)]]
+              withNoWordUnfold (some goNm) do
+                let zeroLeTy ← mkAppM ``LE.le #[mkRawNatLit 0, blkToNat]
+                let heqCur0 := mkLambda `_ .default zeroLeTy heqDisp
+                let rec buildNatDispatch (k : Nat) (curPred curDisp heqCur : Lean.Expr) :
+                    MetaM Lean.Expr := do
+                  if k < blocks.size then
+                    let w := curDisp.consumeMData
+                    unless w.isAppOfArity ``ite 5 do
+                      throwError "{cmd}: expected dispatch ite for block {k}{indentExpr w}"
+                    let c := (w.getArg! 1).consumeMData.getArg! 1
+                    let a := w.getArg! 3; let b := w.getArg! 4
+                    let h0 ← buildBlkBranch cmd pe fu blk mem fuel spec vs ls m
+                      htbl hEnv hChain hMem hsz hInterp hfuel xs goalOfOut trees[k]!
+                      goCall blkToNat c a b heqCur k
+                    let nextPred := mkLambda `j .default natTy
+                      (curPred.beta #[mkApp (mkConst ``Nat.succ) (mkBVar 0)])
+                    let heqNext := if k + 1 < blocks.size then
+                        let hcSkip := mkApp3 (mkConst ``u32_beq_false_of_succ_le) blk
+                          (mkRawNatLit k) (mkDecideLt k (2 ^ 32))
+                        mkAppN (mkConst ``t3_ite_skip) #[loopOutTy, goCall, a, b, c, blkToNat,
+                          mkRawNatLit k, heqCur, hcSkip]
+                      else heqCur
+                    let rest ← buildNatDispatch (k + 1) nextPred b heqNext
+                    let rem := mkRawNatLit (blocks.size - 1 - k)
+                    pure (mkApp4 (mkConst ``nat_forall_lt_succ) rem curPred h0 rest)
+                  else pure (mkApp (mkConst ``nat_forall_lt_zero) curPred)
+                let dispatchAll ← buildNatDispatch 0 pred disp heqCur0
+                let hltBlks ← mkAppM ``getElem?_some_lt #[htbl]
+                mkLambdaFVars #[hfuel]
+                  (mkApp3 dispatchAll blkToNat hltBlks (mkEqRefl natTy blkToNat))
             let body ← mkAppOptM ``Decidable.byCases #[some beqCond, some (← goalOfOut goCall),
               some instDecBeq, some posBranch, some negBranch]
             mkLambdaFVars bvs body
@@ -1366,8 +1217,8 @@ private def unpackExistsN : Nat → Lean.Expr →
         mkLambdaFVars #[x, hx] (← unpackExistsN n hx fun xs hlast => k (#[x] ++ xs) hlast)
     mkAppM ``Exists.elim #[h, inner]
 
-private def buildRefinesThm (isPub : Bool) (baseNm stepNm _entryNm goSoundNm : Name)
-    (fnExpr rsExpr tblExpr : Lean.Expr) (fnAs : List TyKind)
+private def buildRefinesThm (isPub : Bool) (baseNm goNm stepNm entryNm goSoundNm : Name)
+    (fnExpr rsExpr tblExpr : Lean.Expr) (hasCalls : Bool) (fnAs : List TyKind)
     (blocks : Array BlkEntry) (numSlots : Nat) : MetaM Unit := do
   let tyTy := mkConst ``Ty; let natTy := mkConst ``Nat; let u64 := mkConst ``UInt64
   let mem64Ty := mkApp (mkConst ``Mem) (mkRawNatLit 64)
@@ -1377,13 +1228,31 @@ private def buildRefinesThm (isPub : Bool) (baseNm stepNm _entryNm goSoundNm : N
   let resTy ← mkAppM ``Tup #[mkConst ``Val, rsExpr]
   let blkSpecTy := mkApp (mkConst ``BlkSpec) rsExpr
   let optBlkSpecTy := mkApp (mkConst ``Option [.zero]) blkSpecTy
-  let refinesProof ←
+  let withCallBinders (M sz : Lean.Expr)
+      (k : Option (Lean.Expr × Lean.Expr) → MetaM (Lean.Expr × Lean.Expr)) :
+      MetaM (Lean.Expr × Lean.Expr) := do
+    if hasCalls then
+      let preE ← mkAppOptM ``T3ModuleCallPre #[some M, some sz]
+      let u64ListTy := mkApp (mkConst ``List [.zero]) u64
+      let memSzTy := mkApp (mkConst ``T3Mem) sz
+      let onCallTy ←
+        withLocalDeclD `fn (mkConst ``String) fun fnV =>
+        withLocalDeclD `args u64ListTy fun argsV =>
+        withLocalDeclD `mem memSzTy fun memV =>
+        withLocalDeclD `hp (mkApp3 preE fnV argsV memV) fun hpV =>
+          mkForallFVars #[fnV, argsV, memV, hpV] (mkApp (mkConst ``T3Out) sz)
+      withLocalDeclD `onCall onCallTy fun onCall => do
+      let hCallTy ← mkAppOptM ``T3CallHandlerOk #[some M, some sz, some onCall]
+      withLocalDeclD `hCall hCallTy fun hCall => k (some (onCall, hCall))
+    else k none
+  let (refinesProof, refinesTy) ←
     withLocalDecl `M .implicit (mkConst ``Module) fun M =>
     withLocalDecl `fuel .implicit natTy fun fuel =>
     withLocalDeclD `args argsTy fun args =>
     withLocalDecl `m .implicit mem64Ty fun m =>
     withLocalDecl `sz .implicit u64 fun sz =>
-    withLocalDeclD `mem (mkApp (mkConst ``T3Mem) sz) fun mem => do
+    withLocalDeclD `mem (mkApp (mkConst ``T3Mem) sz) fun mem =>
+    withCallBinders M sz fun callFn? => do
     let hMemTy ← mkAppM ``MemRefines #[← mkAppM ``T3Mem.mem #[mem], m]
     withLocalDeclD `hMem hMemTy fun hMem =>
     withLocalDecl `res .implicit resTy fun res =>
@@ -1393,10 +1262,14 @@ private def buildRefinesThm (isPub : Bool) (baseNm stepNm _entryNm goSoundNm : N
     withLocalDeclD `hInterp hITy fun hInterp => do
       let sz0 ← mkAppM ``ByteArray.size #[← mkAppM ``T3Mem.mem #[mem]]
       let invExpr ← mkAppM ``T3Inv #[tblExpr, M, sz, res, m', sz0]
-      let stepSz ← mkAppM stepNm #[sz]
+      let (callPreE, callPostE) ← if hasCalls then
+          pure (← mkAppOptM ``T3ModuleCallPre #[some M, some sz],
+            ← mkAppOptM ``T3ModuleCallPost #[some M, some sz])
+        else mkFalseCallPrePost sz
+      let stepSz := mkApp (mkConst stepNm) sz
       let argEncs ← mkTupProjEncs args fnAs
-      let regs0 := mkU64ListExpr (argEncs ++ (List.range (numSlots - fnAs.length)).map
-        fun _ => mkU64LitExpr 0)
+      let zeroPad := (List.range (numSlots - fnAs.length)).map fun _ => mkU64LitExpr 0
+      let regs0 := mkU64ListExpr (argEncs ++ zeroPad)
       let s0 ← mkAppM ``T3YieldState.mk #[mkU32LitExpr 0, regs0, mem]
       let maxFuel := mkU64LitExpr 0xFFFFFFFFFFFFFFFF
       let maxFuelNat ← mkAppM ``UInt64.toNat #[maxFuel]
@@ -1416,17 +1289,18 @@ private def buildRefinesThm (isPub : Bool) (baseNm stepNm _entryNm goSoundNm : N
             let regsS ← mkAppM ``T3YieldState.regs #[s]
             let regGetDs := (Array.range numSlots).map fun i =>
               mkAppN (mkConst ``List.getD [.zero]) #[u64, regsS, mkRawNatLit i, mkU64LitExpr 0]
-            let gsArgs := #[M, sz, res, m', sz0, maxFuelNat, maxFuel, mkEqRefl natTy maxFuelNat,
-              ← mkAppM ``T3YieldState.blk #[s]] ++ regGetDs ++ #[← mkAppM ``T3YieldState.mem #[s],
-              f1, spec, vs, ls, mS, cs[0]!, hEnvS, cs[3]!, cs[4]!, cs[5]!, cs[6]!]
+            let gsArgs := #[M, sz, res, m', sz0, maxFuelNat, maxFuel,
+              mkEqRefl natTy maxFuelNat, ← mkAppM ``T3YieldState.blk #[s]] ++ regGetDs ++
+              #[← mkAppM ``T3YieldState.mem #[s], f1, spec, vs, ls, mS, cs[0]!, hEnvS,
+                cs[3]!, cs[4]!, cs[5]!, cs[6]!]
             let eTy ← mkAppM ``Eq #[← mkAppM ``BEq.beq #[maxFuel, mkU64LitExpr 0],
               mkConst ``Bool.true]
             let hnz ← withLocalDeclD `e eTy fun e => mkLambdaFVars #[e]
               (mkApp4 (mkConst ``Bool.noConfusion [.zero])
                 (mkConst ``False) (mkConst ``Bool.false) (mkConst ``Bool.true) e)
-            mkAppOptM ``t3Post_of_loopMatch_nz #[some rsExpr, some sz, some res, some m',
-              some sz0, some invExpr, some f1, some maxFuel, some hnz, some hStepCall,
-              some (mkAppN (mkConst goSoundNm) gsArgs)]
+            mkAppOptM ``t3PostCall_of_loopMatch_nz #[some rsExpr, some sz, some res, some m',
+              some sz0, some callPreE, some callPostE, some invExpr, some f1, some maxFuel,
+              some hnz, some hStepCall, some (mkAppN (mkConst goSoundNm) gsArgs)]
           mkLambdaFVars #[f1, s, hInv] body
       let spec0 := mkBlkSpecExpr rsExpr blocks[0]!
       let vs0 ← mkAppM ``pushTup #[args, mkApp (mkConst ``List.nil [.zero]) valSigmaTy]
@@ -1445,16 +1319,58 @@ private def buildRefinesThm (isPub : Bool) (baseNm stepNm _entryNm goSoundNm : N
         ← mkAppM ``envRefines_of_encTup #[args], hChain0, hMem, mkEqRefl natTy sz0,
         ← mkNdrec interpMotive hInterp hNorm]
       let hs0 ← mkExistsChain [spec0, vs0, ls0, m] (invExpr.beta #[fuel, s0]) p1
-      let fe ← mkAppOptM ``fastEntry_of_rel #[some rsExpr, some sz, some res, some m', some sz0,
-        some stepSz, some invExpr, some hstep, some fuel, some s0, some hs0]
-      mkLambdaFVars #[M, fuel, args, m, sz, mem, hMem, res, m', hInterp] fe
-  addProofThm isPub (baseNm.appendAfter "_refines") refinesProof
+      let t3OutTy := mkApp (mkConst ``T3Out) sz
+      let resUListTy := mkApp (mkConst ``List [.zero]) u64
+      let t3MemSzTy := mkApp (mkConst ``T3Mem) sz
+      let okArm ← withLocalDeclD `resU resUListTy fun resU =>
+        withLocalDeclD `memOut t3MemSzTy fun memOut => do
+          let e1 ← mkAppM ``Eq #[resU, ← mkAppOptM ``encTup #[some rsExpr, some res]]
+          let e2 ← mkAppM ``MemRefines #[← mkAppM ``T3Mem.mem #[memOut], m']
+          let e3 ← mkAppM ``Eq #[← mkAppM ``ByteArray.size #[← mkAppM ``T3Mem.mem #[memOut]], sz0]
+          let body ← mkAppM ``And #[e1, ← mkAppM ``And #[e2, e3]]
+          mkLambdaFVars #[resU, memOut] body
+      let (fe, safeTy, entryPred, callAll) ← match callFn? with
+        | some (onCall, hCall) => do
+          let loopOutTy := mkApp2 (mkConst ``T3LoopOut) sz (mkApp (mkConst ``T3YieldState) sz)
+          let fastCallE := mkAppN (mkConst goNm)
+            (#[sz, maxFuel, mkU32LitExpr 0] ++ argEncs.toArray ++ zeroPad.toArray ++ #[mem])
+          let fe ← mkAppOptM ``fastCallEntry_of_rel #[some rsExpr, some sz, some res, some m',
+            some sz0, some stepSz, some callPreE, some callPostE, some onCall, some hCall,
+            some invExpr, some hstep, some fuel, some s0, some hs0, some fastCallE,
+            some (mkEqRefl loopOutTy fastCallE)]
+          let safeTy ← mkAppOptM ``T3CallSafe #[some sz, some (mkApp (mkConst ``T3YieldState) sz),
+            some stepSz, some callPreE, some callPostE, some s0]
+          let pred ← withLocalDeclD `hSafe safeTy fun hSafe => do
+            let entryCall := mkAppN (mkConst entryNm)
+              (#[sz, callPreE, callPostE, onCall, hCall] ++ argEncs.toArray ++ #[mem, hSafe])
+            let matchExpr := mkApp5 (mkConst ``T3Out.casesOn [.succ .zero]) sz
+              (mkLambda `x .default t3OutTy (mkSort .zero)) entryCall okArm (mkConst ``False)
+            mkLambdaFVars #[hSafe] matchExpr
+          pure (fe, safeTy, pred, #[onCall, hCall])
+        | none => do
+          let fe ← mkAppOptM ``fastEntry_of_rel #[some rsExpr, some sz, some res, some m',
+            some sz0, some stepSz, some invExpr, some hstep, some fuel, some s0, some hs0]
+          let safeTy ← mkAppOptM ``T3Safe #[some sz, some (mkApp (mkConst ``T3YieldState) sz),
+            some stepSz, some s0]
+          let pred ← withLocalDeclD `hSafe safeTy fun hSafe => do
+            let entryCall := mkAppN (mkConst entryNm) (#[sz] ++ argEncs.toArray ++ #[mem, hSafe])
+            let matchExpr := mkApp5 (mkConst ``T3Out.casesOn [.succ .zero]) sz
+              (mkLambda `x .default t3OutTy (mkSort .zero)) entryCall okArm (mkConst ``False)
+            mkLambdaFVars #[hSafe] matchExpr
+          pure (fe, safeTy, pred, #[])
+      let expectedExTy ← mkAppOptM ``Exists #[some safeTy, some entryPred]
+      let allBinders := #[M, fuel, args, m, sz, mem] ++ callAll ++ #[hMem, res, m', hInterp]
+      let prf ← mkLambdaFVars allBinders fe
+      let ty ← mkForallFVars allBinders expectedExTy
+      return (prf, ty)
+  addProofThm isPub (baseNm.appendAfter "_refines") refinesProof (some refinesTy)
 
-/-! ## 5. `tier3_fn!` Command Elaborator -/
+/-! ## 3. `tier3_fn!` Command Elaborator -/
 
-/-- Elaborate a closed, call-free `LeanQbe.T.Fn` term into an unboxed Tier-3 block-dispatch
+/-- Elaborate a closed `LeanQbe.T.Fn` term into an unboxed Tier-3 block-dispatch
 implementation (`<name>`, `<name>Step`, `<name>Go`) plus a kernel-checked equivalence theorem
-`<name>_refines` (`<= std3`). -/
+`<name>_refines` (`<= std3`, stated syntactically over `<name>`). If the function contains `.call`
+nodes, `<name>` accepts `(CallPre, CallPost, onCall, hCall)` via `runCallEntry`. -/
 scoped syntax "tier3_fn! " ident " := " term : command
 
 scoped elab_rules : command
@@ -1483,7 +1399,10 @@ scoped elab_rules : command
     let numSlots := stFinal.blocks.foldl (fun a b => Nat.max a (b.savedDepth + b.argTys.length)) 0
     return (fnE, rsE, fnAs, stFinal.blocks, stFinal.trees, numSlots)
   let isPub := (← getScope).isPublic
-  let (goNm, stepNm, entryNm) ← emitRuntimeDecls id.getId fnAs.length numSlots blocks trees
+  let hasCalls := trees.any hasCallNode
+  let hasJumps := trees.any hasJumpNode
+  let (goNm, stepNm, entryNm) ←
+    emitRuntimeDecls id.getId fnAs.length numSlots hasCalls blocks trees
   liftTermElabM do
     let blkSpecTy := mkApp (mkConst ``BlkSpec) rsExpr
     let tblListE := (blocks.toList.map (mkBlkSpecExpr rsExpr)).foldr
@@ -1491,8 +1410,9 @@ scoped elab_rules : command
       (mkApp (mkConst ``List.nil [.zero]) blkSpecTy)
     let tblNm ← addTblDef isPub (baseNm.appendAfter "_table")
       (mkApp (mkConst ``List [.zero]) blkSpecTy) tblListE
-    let goSoundNm ← buildGoSound cmd isPub baseNm goNm rsExpr (mkConst tblNm) blocks trees numSlots
-    buildRefinesThm isPub baseNm stepNm entryNm goSoundNm fnExpr rsExpr (mkConst tblNm)
-      fnAs blocks numSlots
+    let goSoundNm ← buildGoSound cmd isPub baseNm goNm rsExpr (mkConst tblNm)
+      hasCalls hasJumps blocks trees numSlots
+    buildRefinesThm isPub baseNm goNm stepNm entryNm goSoundNm fnExpr rsExpr (mkConst tblNm)
+      hasCalls fnAs blocks numSlots
 end
 end LeanQbe.T.FastInterp.Tier3

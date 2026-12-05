@@ -99,17 +99,34 @@ tier3_fn! collatzT3 := collatzCheckFn
 tier3_fn! mul4x4T3 := mul4x4Fn
 tier3_fn! watchScanT3 := watchScanFn
 
+private def collatzSumFn : Fn :=
+  tqbe $collatz_sum(%n:l, %fuel:l) -> l {
+    loop @lp(%i:l = 1, %acc:l = 0) {
+      %done:b = cultl %n, %i
+      jnz %done, { ret %acc }, {
+        %ok:l = call $collatz_check(%i, %fuel)
+        %acc1:l = add %acc, %ok
+        %i1:l = add %i, 1
+        continue @lp(%i1, %acc1)
+      }
+    }
+  }
+
+tier3_fn! collatzSumT3 := collatzSumFn
+
 /-! ## 3. Differential `#guard` Tests vs `interpFn` and Direct `T3Safe` Calls -/
 
 private def emptyT3Mem : T3Mem 0 :=
-  ⟨ByteArray.empty, rfl, Nat.lt_of_lt_of_le (by decide) USize.le_size⟩
+  ⟨ByteArray.empty, rfl, Nat.lt_of_lt_of_le (by decide) USize.le_size, by decide⟩
 
 private def withT3Mem {α : Type} (bs : ByteArray)
     (k : {sz : UInt64} → T3Mem sz → α) (fallback : α) : α :=
   if h : bs.size < USize.size then
-    have h64 : bs.size < 2 ^ 64 := Nat.lt_of_lt_of_le h USize.size_le
-    k (⟨bs, by rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt h64], h⟩ :
-      T3Mem (UInt64.ofNat bs.size))
+    if h40 : bs.size < 2 ^ 40 then
+      have h64 : bs.size < 2 ^ 64 := Nat.lt_of_lt_of_le h USize.size_le
+      k (⟨bs, by rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt h64], h, h40⟩ :
+        T3Mem (UInt64.ofNat bs.size))
+    else fallback
   else fallback
 
 private def packU32LE (xs : List UInt32) : ByteArray :=
@@ -157,11 +174,13 @@ private theorem collatz1_safe :
     dsimp only [T3ChunkStep, collatzT3Step] at h
     have hdone : collatzT3Go 0 0xFFFFFFFFFFFFFFFF 0 1 10 0 0 emptyT3Mem =
         .done [1] emptyT3Mem := by
-      rw [collatzT3Go]; simp; rw [collatzT3Go]; simp [cmpWord]
-    rw [show ([1, 10, 0, 0] : List UInt64).getD 0 0 = 1 from rfl,
-      show ([1, 10, 0, 0] : List UInt64).getD 1 0 = 10 from rfl,
-      show ([1, 10, 0, 0] : List UInt64).getD 2 0 = 0 from rfl,
-      show ([1, 10, 0, 0] : List UInt64).getD 3 0 = 0 from rfl, hdone] at h
+      dsimp only [collatzT3Go]
+      rw [accRec_t3Fuel_eq]; dsimp
+      rw [accRec_t3Fuel_eq]; dsimp [cmpWord]
+    rw [show ([1, 10, 0, 0] : List UInt64).getD 0 (UInt64.ofNat 0) = 1 from rfl,
+      show ([1, 10, 0, 0] : List UInt64).getD 1 (UInt64.ofNat 0) = 10 from rfl,
+      show ([1, 10, 0, 0] : List UInt64).getD 2 (UInt64.ofNat 0) = 0 from rfl,
+      show ([1, 10, 0, 0] : List UInt64).getD 3 (UInt64.ofNat 0) = 0 from rfl, hdone] at h
     cases h
 
 #guard match collatzT3 1 10 emptyT3Mem collatz1_safe with
@@ -226,8 +245,33 @@ where
 
 #guard testWatchScanDiff == true
 
+private def runCollatzSumAux : Nat → T3YieldState 0 → T3Out 0
+  | 0, _ => .trap
+  | k + 1, s =>
+    match collatzSumT3Step 0 0xFFFFFFFFFFFFFFFF s with
+    | .done res mem' => .ok res mem'
+    | .trap => .trap
+    | .yield s' => runCollatzSumAux k s'
+    | .call "collatz_check" [x, f] mem resume =>
+      match collatzT3Go 0 0xFFFFFFFFFFFFFFFF 0 x f 0 0 mem with
+      | .done res mem' => runCollatzSumAux k (resume res mem')
+      | _ => .trap
+    | .call _ _ _ _ => .trap
+
+private def testCollatzSumDiff : Bool :=
+  let m0 : Mem 64 := ∅
+  match interpFn ⟨[collatzCheckFn, collatzSumFn], [], []⟩ 5000 collatzSumFn
+      (10#64, 200#64, ()) m0,
+        runCollatzSumAux 200 ⟨0, [10, 200, 0, 0, 0], emptyT3Mem⟩ with
+  | .ok (sumSpec, ()) _, .ok [sumT3] _ =>
+    sumT3 == 10 && UInt64.ofNat sumSpec.toNat == sumT3
+  | _, _ => false
+
+#guard testCollatzSumDiff == true
+
 #print axioms collatzT3_refines
 #print axioms mul4x4T3_refines
 #print axioms watchScanT3_refines
+#print axioms collatzSumT3_refines
 
 end LeanQbeTest.T.FastInterpTier3Test
