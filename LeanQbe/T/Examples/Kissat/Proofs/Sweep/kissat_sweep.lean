@@ -49,7 +49,7 @@ public theorem kissat_sweep_wp (Γ : Env)
     (hVars : Γ.Has "kissat_sweep_variables" sweepVarsSpec) :
     ∀ args m Q X, sweepDenseSpec args m Q X →
       Func.wp Γ kissat_sweep_body args m Q X := by
-  rintro ⟨hp, budget, tick_lim, ⟨⟩⟩ m Q X ⟨h, F0, vs, R, hg, hinv, hlen, hm, hQ⟩
+  rintro ⟨hp, budget, tick_lim, ⟨⟩⟩ m Q X ⟨h, F0, vs, R, hg, hinv, hlen, hsched, hm, hQ⟩
   have hmv_lt := hg.dense.max_vars_lt
   have hcv_le := hg.dense.cur_vars_le
   have hscr_lt := hg.scratch_cap_lt
@@ -67,22 +67,22 @@ public theorem kissat_sweep_wp (Γ : Env)
         · ftactic =>
             exact hQ 1#64 h vs m (SweepDenseFrame.refl (by
               rcases hinv with ⟨F_cur, hw⟩; exact hw.cur_level_zero))
-              rfl (Nat.le_refl _) hg hinv hlen rfl (Or.inl rfl) (fun h => by cases h) hm
+              rfl (Nat.le_refl _) hg hinv hlen rfl hsched (Or.inl rfl) (fun h => by cases h) hm
         · ftactic =>
             exact hQ 1#64 h vs m (SweepDenseFrame.refl (by
               rcases hinv with ⟨F_cur, hw⟩; exact hw.cur_level_zero))
-              rfl (Nat.le_refl _) hg hinv hlen rfl (Or.inl rfl) (fun h => by cases h) hm
+              rfl (Nat.le_refl _) hg hinv hlen rfl hsched (Or.inl rfl) (fun h => by cases h) hm
         · ftactic =>
             exact hQ 1#64 h vs m (SweepDenseFrame.refl (by
               rcases hinv with ⟨F_cur, hw⟩; exact hw.cur_level_zero))
-              rfl (Nat.le_refl _) hg hinv hlen rfl (Or.inl rfl) (fun h => by cases h) hm
+              rfl (Nat.le_refl _) hg hinv hlen rfl hsched (Or.inl rfl) (fun h => by cases h) hm
         · ftactic =>
             let St := BitVec 64 × List (BitVec 32)
             let Inv : St → Mem 64 → Prop := fun (i, tmk_i) mi =>
               i.toNat ≤ h.cur_vars.toNat ∧ tmk_i.length = 2 * h.max_vars.toNat ∧
               (∀ v < i.toNat, tmk_i[v]?.getD 0#32 = 0#32) ∧
               (Eq (h.At hp) ⋆ array (t := i32) h.tarjan_mark tmk_i ⋆
-                ArrSet h (sweepVarsArrs.erase .tarjan_mark) vs ⋆ R) mi
+                ArrSet h (sweepVarsArrs.erase .tarjan_mark) vs ⋆ swpSchedRegion h ⋆ R) mi
             refine wp_while_state1 (α := St)
               (fun st => st.1) (fun st => h.cur_vars.toNat - st.1.toNat) Inv ?_ ?_
             · intro _ hLoop
@@ -124,7 +124,8 @@ public theorem kissat_sweep_wp (Γ : Env)
                         hw.lit_marks_clear
                     have htmk1 : SweepTmkZero h.cur_vars.toNat vs1.tarjan_mark :=
                       fun v hv => ht_z v (hi_eq ▸ hv)
-                    have hm1 : (Eq (h.At hp) ⋆ ArrSet h sweepVarsArrs vs1 ⋆ R) mi := by
+                    have hm1 : (Eq (h.At hp) ⋆ ArrSet h sweepVarsArrs vs1 ⋆
+                        swpSchedRegion h ⋆ R) mi := by
                       rw [sweep_carve_tmk]
                       have hcon : ArrSet h (sweepVarsArrs.erase .tarjan_mark) vs1 =
                           ArrSet h (sweepVarsArrs.erase .tarjan_mark) vs :=
@@ -136,21 +137,22 @@ public theorem kissat_sweep_wp (Γ : Env)
                       framecalc
                     refine wp_call_of_spec _ _ (hVars (hp, budget, tick_lim, ()) mi _ X ?_)
                     dsimp only [sweepVarsSpec, vals, Arg.val]
-                    refine ⟨h, F0, vs1, R, hg, ⟨F_cur, hw1⟩, hlen1, htmk1, hm1, ?_⟩
-                    intro r h' vs' m' hfr' hcv' hfuel' hg' hinv' hlen' hrefs' htmk' hr' huns' hm'
+                    refine ⟨h, F0, vs1, R, hg, ⟨F_cur, hw1⟩, hlen1, htmk1, hsched, hm1, ?_⟩
+                    intro r h' vs' m' hfr' hcv' hfuel' hg' hinv' hlen' hrefs' htmk' hsched'
+                      hr' huns' hm'
                     sym =>
                       fsteps
                       · ftactic =>
-                          exact hQ 20#64 h' vs' m' hfr' hcv' hfuel' hg' hinv' hlen' hrefs'
+                          exact hQ 20#64 h' vs' m' hfr' hcv' hfuel' hg' hinv' hlen' hrefs' hsched'
                             (Or.inr rfl) (fun _ => huns' (by assumption)) hm'
                       · ftactic =>
                           rcases hinv' with ⟨F_cur', hw'⟩
                           have huns_f0 : F0.Unsat :=
                             sweepDenseInvW_unsat_of_inconsistent hw' (by assumption)
                           exact hQ 20#64 h' vs' m' hfr' hcv' hfuel' hg' ⟨F_cur', hw'⟩ hlen' hrefs'
-                            (Or.inr rfl) (fun _ => huns_f0) hm'
+                            hsched' (Or.inr rfl) (fun _ => huns_f0) hm'
                       · ftactic =>
-                          exact hQ 1#64 h' vs' m' hfr' hcv' hfuel' hg' hinv' hlen' hrefs'
+                          exact hQ 1#64 h' vs' m' hfr' hcv' hfuel' hg' hinv' hlen' hrefs' hsched'
                             (Or.inl rfl) (fun h => by cases h) hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

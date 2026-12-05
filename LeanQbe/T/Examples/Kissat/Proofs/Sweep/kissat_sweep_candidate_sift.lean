@@ -119,7 +119,7 @@ public theorem kissat_sweep_candidate_sift_wp (Γ : Env) :
                           have hc0_deg := hdeg_idx (r <<< (1 : Nat) + 1#32) hcn
                           have hc1_deg := hdeg_idx (r <<< (1 : Nat) + 1#32 + 1#32) hc1n
                           sym =>
-                            fsteps_nogrp
+                            fsteps
                             · ftactic => exact ⟨rfl, by grind, hc1n⟩
                             · ftactic => exact ⟨rfl, by grind, hcn⟩
                       · ftactic => exact ⟨rfl, by grind, hcn⟩))

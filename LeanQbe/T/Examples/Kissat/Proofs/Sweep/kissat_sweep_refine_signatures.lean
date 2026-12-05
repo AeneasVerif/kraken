@@ -10,7 +10,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
-import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.SimHelpers
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
@@ -47,6 +46,7 @@ private theorem refSig_arr_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h sweepSimArrs vs =
       (array (t := i32) h.work_stk1 vs.work_stk1 ⋆
        array (t := i64) h.sim_sig vs.sim_sig ⋆
+       array (t := i32) h.glue_used vs.glue_used ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf) := by
   simp only [sweepSimArrs, ArrSet.cons, ArrSet.nil, arrAtom, array64_eq_array, sep_emp, sep_assoc]
 
@@ -56,7 +56,7 @@ public theorem kissat_sweep_refine_signatures_wp (Γ : Env)
     ∀ args m Q X, sweepRefineSigSpec args m Q X →
       Func.wp Γ kissat_sweep_refine_signatures_body args m Q X := by
   rintro ⟨hp, nv, bit_idx, ⟨⟩⟩ m Q X
-    ⟨h, vs, R, hmv_lt, hcap_lt, hcv_le, hlen, heff, hnv_eff, hnv_mx, hcone, hm, hQ⟩
+    ⟨h, vs, R, hmv_lt, hcap_lt, hcv_le, hlen, heff, hnv_L, hknv_eff, hnv_mx, hcone, hm, hQ⟩
   let L := kittenLayoutOfCap h.scratch_cap.toNat
   let ks := kittenStateOfScratch L vs.scratch_buf
   have hsig_len : vs.sim_sig.length = h.max_vars.toNat := hlen .sim_sig (by decide)
@@ -98,7 +98,7 @@ public theorem kissat_sweep_refine_signatures_wp (Γ : Env)
             have hkPtr : h.scratch_buf +
                 BitVec.setWidth 64 ((1280 : BitVec 32) + (L.mv32 <<< OfNat.ofNat 1)) * 4 =
                 L.kPtr h.scratch_buf := sim_kPtr_eq L hL h.scratch_buf
-            have hvals_ptr := k1_ptr_vals (L.kPtr h.scratch_buf) hE
+            have hvals_ptr := swp_ptr_vals (L.kPtr h.scratch_buf) hE
             have hmv_lt31 : L.maxV < 2 ^ 31 := by have := hL.2.1; omega
             have hdrop : (vs.scratch_buf.drop L.k6Base).length = E.cap.slabLen := by
               rw [List.length_drop, hscr_L, kittenSubOf_cap L ks.max_v.toNat]
@@ -108,17 +108,21 @@ public theorem kissat_sweep_refine_signatures_wp (Γ : Env)
                 (kittenHdrWords (KittenState.ofSlab L (vs.scratch_buf.drop L.k6Base))).length =
                   32 :=
               kittenHdrWords_length hsh_ks.hdrTail_len
+            have htk_len : (vs.scratch_buf.take L.k6Base).length = L.k6Base :=
+              List.length_take_of_le (by rw [hscr_L]; unfold KittenLayout.scrLen; omega)
             have hfl_addr :
                 L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * E.oFlags) =
                   BitVec.ofNat 64 (E.oFlags * 4) + L.kPtr h.scratch_buf := by grind
             have hvl_addr :
                 L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * E.oVals) =
                   BitVec.ofNat 64 (E.oVals * 4) + L.kPtr h.scratch_buf := by grind
+            rw [hmv_eq, hkPtr]
             sym =>
               fsteps_nogrp
               ftactic =>
                 let Rloop :=
                   Eq (h.At hp) ⋆ array (t := i32) h.work_stk1 vs.work_stk1 ⋆
+                  array (t := i32) h.glue_used vs.glue_used ⋆
                   array (t := i32) h.scratch_buf (vs.scratch_buf.take L.k6Base) ⋆
                   array (t := i32) (L.kPtr h.scratch_buf) (kittenHdrWords ks) ⋆
                   array (t := i32) (BitVec.ofNat 64 (E.oFlags * 4) + L.kPtr h.scratch_buf)
@@ -158,63 +162,84 @@ public theorem kissat_sweep_refine_signatures_wp (Γ : Env)
                             ((vs.work_stk1[(i.setWidth 64).toNat]'hi_ws).setWidth 64).toNat <
                               sig.length := by
                           rw [hsigL]; grind
-                        have hi_vals : (i <<< (1 : Nat)).toNat < ks.vals.length := by
-                          rw [hsh_ks.vals_len, hE_eff]; grind
+                        have hi_kimp : 1280 + i.toNat < (vs.scratch_buf.take L.k6Base).length := by
+                          rw [htk_len]; unfold KittenLayout.k6Base
+                          change nv.toNat ≤ L.maxV at hnv_L; omega
                         have hi1 : (i + 1).toNat = i.toNat + 1 := by grind
-                        have hmv_nat' :
-                            kittenMaxVars h.scratch_cap.toNat % 2 ^ 64 % 2 ^ 32 = L.mv32.toNat := by
-                          simpa [BitVec.toNat_setWidth, BitVec.toNat_ofNat] using
-                            congrArg BitVec.toNat hmv_eq
-                        simp only [hmv_eq, hmv_nat']
-                        have h1280 : (1280 + 2 * L.mv32.toNat) % 2 ^ 32 + 21 -
-                            (1280 + 2 * L.mv32.toNat) % 2 ^ 32 = 21 :=
-                          Nat.add_sub_cancel_left _ 21
                         have h21 :
-                            (kittenHdrWords (KittenState.ofSlab L (vs.scratch_buf.drop L.k6Base)))[
-                              (1280 + 2 * L.mv32.toNat) % 2 ^ 32 + 21 -
-                                (1280 + 2 * L.mv32.toNat) % 2 ^ 32]'(by
-                              rw [h1280, kittenHdrWords_length_eq]; omega) =
-                              E.mv32 := by
-                          have h21' :
-                              (kittenHdrWords (KittenState.ofSlab L
-                                (vs.scratch_buf.drop L.k6Base)))[21]'(by
-                                  rw [kittenHdrWords_length_eq]; omega) =
-                                E.mv32 := hE_mv
-                          simpa [h1280] using h21'
-                        rw [hkPtr, h21, hvals_ptr, hvl_addr]
+                            (kittenHdrWords
+                              (KittenState.ofSlab L (vs.scratch_buf.drop L.k6Base)))[21]'(by
+                              rw [kittenHdrWords_length_eq]; omega) = E.mv32 := hE_mv
+                        have h0 :
+                            (kittenHdrWords
+                              (KittenState.ofSlab L (vs.scratch_buf.drop L.k6Base)))[0]'(by
+                              rw [kittenHdrWords_length_eq]; omega) = ks.nv := rfl
+                        rw [h21, hvals_ptr, hvl_addr]
                         sym =>
-                          fsteps
-                          · ftactic => rw [hi1]; omega
-                          · ftactic =>
-                              rename_i _ pk _ hpk hm_next
-                              dsimp only [Rloop, FullHdr.At]
-                              exact ⟨by grind, pk, hpk.trans hsigL,
-                                sep_cast hm_next (by simp only [sep_assoc])⟩
-                          · ftactic => rw [hi1]; omega
-                          · ftactic =>
-                              rename_i _ pk _ hpk hm_next
-                              dsimp only [Rloop, FullHdr.At]
-                              exact ⟨by grind, pk, hpk.trans hsigL,
-                                sep_cast hm_next (by simp only [sep_assoc])⟩
+                          fsteps_nogrp
+                          ftactic =>
+                            refine wp_join_state (fun _ : List (BitVec 64) => ())
+                              (fun sig' m' => sig'.length = h.max_vars.toNat ∧
+                                (array (t := i64) h.sim_sig sig' ⋆ Rloop) m')
+                              (fun _ sig' m' ⟨hsig', hm'⟩ => by
+                                rw [Blocks.get_here]
+                                sym =>
+                                  fsteps_nogrp
+                                  · ftactic => rw [hi1]; omega
+                                  · ftactic => exact ⟨by grind, sig', hsig', hm'⟩)
+                              (fun Jif hJif => by
+                                refine wp_join_state (fun _ : Unit => ()) (fun _ m' => m' = ml)
+                                  (fun _ _ m' hm' => by
+                                    rw [Blocks.get_here]; subst hm'
+                                    sym =>
+                                      fsteps_nogrp
+                                      ftactic =>
+                                        rename_i _ pk _ hpk hm_next
+                                        exact hJif pk _ ⟨hpk.trans hsigL,
+                                          sep_cast hm_next
+                                            (by dsimp only [Rloop]; simp only [sep_assoc])⟩)
+                                  (fun Jelse hJelse => by
+                                    sym =>
+                                      fsteps_nogrp
+                                      · ftactic =>
+                                          have hki_lt :
+                                              ((vs.scratch_buf.take L.k6Base)[i.toNat + 1280]'(by
+                                                omega)).toNat < ks.nv.toNat := by
+                                            rw [← h0]; assumption
+                                          have hki_vals :
+                                              (((vs.scratch_buf.take L.k6Base)[i.toNat + 1280]'(by
+                                                omega)) <<< (1 : Nat)).toNat < ks.vals.length := by
+                                            rw [hsh_ks.vals_len, hE_eff]
+                                            have := hL.2.1; have := heff.2.1; grind
+                                          sym =>
+                                            fsteps_nogrp
+                                            · ftactic =>
+                                                rename_i _ pk _ hpk hm_next
+                                                exact hJif pk _ ⟨hpk.trans hsigL,
+                                                  sep_cast hm_next
+                                                    (by dsimp only [Rloop]; simp only [sep_assoc])⟩
+                                            · ftactic => exact hJelse () ml rfl
+                                      · ftactic => exact hJelse () ml rfl))
                     · ftactic =>
                         refine hQ sig ml hsigL ?_
                         have hm' : (Eq (h.At hp) ⋆ array (t := i32) h.work_stk1 vs.work_stk1 ⋆
                             array (t := i64) h.sim_sig sig ⋆
+                            array (t := i32) h.glue_used vs.glue_used ⋆
                             (array (t := i32) h.scratch_buf (vs.scratch_buf.take L.k6Base) ⋆
                               kittenMem E (L.kPtr h.scratch_buf) ks) ⋆ R) ml := by
-                          dsimp only [FullHdr.At]
-                          rw [← hfl_addr, ← hvl_addr] at hml
-                          rw [kittenMem_eq_sim]
-                          refine sep_cast hml ?_
+                          dsimp only [FullHdr.At] at hml ⊢
+                          rw [kittenMem_eq_sim, hfl_addr, hvl_addr]
                           have hpre :
                               (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.work_stk1 vs.work_stk1 ⋆
                                 array (t := i64) h.sim_sig sig) =
                               (array (t := i64) h.sim_sig sig ⋆ Eq (h.toBytes.At hp) ⋆
                                 array (t := i32) h.work_stk1 vs.work_stk1) := by ac_rfl
+                          refine sep_cast hml ?_
                           simp only [← sep_assoc]
                           rw [hpre]
                         have hm'' : (Eq (h.At hp) ⋆ array (t := i32) h.work_stk1 vs.work_stk1 ⋆
                             array (t := i64) h.sim_sig sig ⋆
+                            array (t := i32) h.glue_used vs.glue_used ⋆
                             array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R) ml := by
                           rw [array_scratch_eq_kitten hL hscr_L, hE_eq]
                           exact hm'

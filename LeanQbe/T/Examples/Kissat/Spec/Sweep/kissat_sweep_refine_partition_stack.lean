@@ -33,7 +33,7 @@ and assigned/eliminated variables. -/
       let ks := kittenStateOfScratch L vs.scratch_buf
       SweepKittenHdr h hp ∧ ArrLensOk h sweepRefinePartStackArrs vs ∧
       nv.toNat ≤ L.maxV ∧ swpValidEffV L.maxV ks.max_v.toNat ∧
-      ks.nv.toNat ≤ ks.max_v.toNat ∧
+      ks.nv.toNat ≤ ks.max_v.toNat ∧ ks.nv.toNat ≤ h.max_vars.toNat ∧
       (∀ ki < ks.nv.toNat,
         (vs.scratch_buf[1280 + L.maxV + ki]?.getD 0#32).toNat < h.cur_vars.toNat) ∧
       SweepPartStackOk ks.nv.toNat h.max_vars.toNat part_n.toNat vs.sim_sig ∧

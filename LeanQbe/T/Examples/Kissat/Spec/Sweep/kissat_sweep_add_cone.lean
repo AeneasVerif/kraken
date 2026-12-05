@@ -44,12 +44,9 @@ extracts a bounded transitive cone into `Kitten` (`nv | nc << 16`) with lazy var
         (∀ a : ArrayFieldTag, a ∉ sweepConeArrs → vs' a = vs a) →
         vs'.values = vs.values → vs'.watch_vec = vs.watch_vec →
         vs'.watch_stk = vs.watch_stk → vs'.repr = vs.repr →
-        (∀ v < h.max_vars.toNat,
-          (vs'.flags[v]?.getD 0#32 &&& ~~~0x00000400#32) =
-          (vs.flags[v]?.getD 0#32 &&& ~~~0x00000400#32)) →
         arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat →
         SweepDenseInvW F0 F_cur h' vs' → ArrLensOk h' sweepConeArrs vs' →
-        SweepConeOk F_cur h' vs' nv → nc ≤ 3 * kittenMaxVars h'.scratch_cap.toNat →
+        SweepConeOk F_cur h' vs' nv →
         r.toNat = nv + nc * 2 ^ 16 →
         (∀ i < 64, i ≠ 0 → i ≠ 1 → i ≠ 2 → i ≠ 3 → i ≠ 4 → i ≠ 5 →
           i ≠ swpGuHwm → i ≠ swpGuImported → vs'.glue_used[i]? = vs.glue_used[i]?) →

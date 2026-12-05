@@ -7,20 +7,21 @@ module
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Deps
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_substitute_arena
 public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_substitute_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_dense_substitute
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # Shared Helpers & Callee Wrappers for Equivalent-Literal Substitution (`Proofs.Sweep.SubstHelpers`)
 
-Small-footprint `ArrSet` helpers and callee wrappers for sweep substitution. Provides:
-1. Pure `BitVec`, list, and `LitEquiv` / CNF entailment helpers.
-2. `ElsState` invariant package and `SweepDenseInvW` transitions (OOM, inconsistent, `repr`,
-   `markGarb`, same-length arena rewrite, in-place arena shrink, watch-pop, watch-compact).
-3. Small-footprint `ArrSet` carving/merging callee wrappers for `kissat_congruence_find`,
-   `kissat_push_watch`, `kissat_assign_unit`, `kissat_new_binary_clause`,
-   `kissat_sweep_substitute_arena`, `kissat_sweep_substitute_literal`, and `kissat_dense_propagate`.
+Small-footprint `ArrSet` helpers and callee wrappers for V2 sweep substitution over the 25-array
+`sweepElsArArrs` footprint and `SweepDenseInvExceptL`:
+1. Pure `BitVec`, list, `LitEquiv` / CNF, arena same-length rewrite, and `DenseWatchSliceOk` /
+   `DenseWatchesExceptL` helpers.
+2. `ElsState` invariant package (`SweepDenseInvExceptL`, `repr_eq`, `lm_eq`, `gu_other`, `refs`)
+   and pure transitions.
+3. Small-footprint `ArrSet` carving/merging callee wrappers for `kissat_assign_unit`,
+   `kissat_forward_mark_removed_clause`, `kissat_mark_added_literal`, `kissat_push_watch`
+   (bin/occ on `SweepDenseInvExceptL` and `SweepDenseInvW`), and `kissat_sweep_substitute_arena`.
 -/
 
 set_option autoImplicit false
@@ -38,15 +39,12 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Clause
 open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Sweep
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Forward
 
 /-! ## 1. Pure `BitVec`, List & `LitEquiv` / CNF Helpers -/
-
-public theorem els_bv8_zext32_eq0_iff (v : BitVec 8) :
-    BitVec.setWidth 32 v = 0#32 ↔ v = 0#8 := by
-  revert v; decide
 
 public theorem els_bv8_sext32_eq0_iff (v : BitVec 8) :
     BitVec.signExtend 32 v = 0#32 ↔ v = 0#8 := by
@@ -55,6 +53,82 @@ public theorem els_bv8_sext32_eq0_iff (v : BitVec 8) :
 public theorem els_xor1_lt {x n : Nat} (hx : x < 2 * n) : x ^^^ 1 < 2 * n := by
   have hdiv : (x ^^^ 1) / 2 = x / 2 := nat_xor1_div2 x
   omega
+
+public theorem els_bv32_and_hi_zero {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
+    (x &&& 0x80000000#32) = 0#32 := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_and]
+  change (x.toNat &&& 2 ^ 31) = 0
+  apply Nat.eq_of_testBit_eq; intro k
+  rw [Nat.testBit_and, Nat.testBit_two_pow, Nat.zero_testBit]
+  by_cases hk : k = 31
+  · subst hk; simp [Nat.testBit_lt_two_pow hx]
+  · simp [decide_eq_false (Ne.symm hk)]
+
+public theorem els_bv32_bin_word_props {x : BitVec 32} (hx : x.toNat < 2 ^ 30) :
+    let w := (x &&& 0x7FFFFFFF#32) ||| 0x80000000#32
+    (w &&& 0x80000000#32) ≠ 0#32 ∧ w ≠ 0xFFFFFFFF#32 ∧
+    (w &&& 0x7FFFFFFF#32).toNat = x.toNat := by
+  have hmask : (x &&& 0x7FFFFFFF#32) = x := by
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_and]
+    change (x.toNat &&& (2 ^ 31 - 1)) = x.toNat
+    rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt (by omega)]
+  have hor_nat : (x ||| 0x80000000#32).toNat = x.toNat + 2 ^ 31 := by
+    rw [BitVec.toNat_or]
+    change (x.toNat ||| 2 ^ 31) = x.toNat + 2 ^ 31
+    apply Nat.eq_of_testBit_eq; intro k
+    rw [Nat.testBit_or, Nat.testBit_two_pow]
+    by_cases hk : k < 31
+    · have hne : decide (31 = k) = false := decide_eq_false (by omega)
+      rw [hne, Bool.or_false]
+      have hdiv : (x.toNat + 2 ^ 31) / 2 ^ k = x.toNat / 2 ^ k + 2 ^ (31 - k) := by
+        have hpow : 2 ^ 31 = 2 ^ (31 - k) * 2 ^ k := by
+          rw [← Nat.pow_add, Nat.sub_add_cancel (by omega)]
+        rw [hpow, Nat.add_mul_div_right _ _ (Nat.two_pow_pos k)]
+      simp only [Nat.testBit, Nat.shiftRight_eq_div_pow, hdiv]
+      have h2 : 2 ^ (31 - k) % 2 = 0 := by
+        have : 1 ≤ 31 - k := by omega
+        obtain ⟨m, hm⟩ : ∃ m, 31 - k = m + 1 := ⟨31 - k - 1, by omega⟩
+        rw [hm, Nat.pow_succ]; omega
+      have hmod : (x.toNat / 2 ^ k + 2 ^ (31 - k)) % 2 = (x.toNat / 2 ^ k) % 2 := by omega
+      simp [hmod]
+    · by_cases h31 : k = 31
+      · subst h31; simp only [decide_true, Bool.or_true]
+        simp only [Nat.testBit, Nat.shiftRight_eq_div_pow]
+        have : (x.toNat + 2 ^ 31) / 2 ^ 31 = 1 := by omega
+        simp [this]
+      · have hgt : 31 < k := by omega
+        have hne : decide (31 = k) = false := decide_eq_false (by omega)
+        have hlt2k : x.toNat + 2 ^ 31 < 2 ^ k := by
+          have : 2 ^ 32 ≤ 2 ^ k := Nat.pow_le_pow_right (by omega) (by omega)
+          omega
+        rw [hne, Bool.or_false, Nat.testBit_lt_two_pow (by omega),
+          Nat.testBit_lt_two_pow hlt2k]
+  have hand_mask : ((x ||| 0x80000000#32) &&& 0x7FFFFFFF#32).toNat = x.toNat := by
+    rw [BitVec.toNat_and, hor_nat]
+    change ((x.toNat + 2 ^ 31) &&& (2 ^ 31 - 1)) = x.toNat
+    rw [Nat.and_two_pow_sub_one_eq_mod]
+    omega
+  refine ⟨?_, ?_, ?_⟩
+  · change (((x &&& 0x7FFFFFFF#32) ||| 0x80000000#32) &&& 0x80000000#32) ≠ 0#32
+    rw [hmask]; intro h0
+    have h1 := congrArg (fun b : BitVec 32 => b.toNat.testBit 31) h0
+    rw [BitVec.toNat_and, hor_nat, Nat.testBit_and] at h1
+    have ht1 : (x.toNat + 2 ^ 31).testBit 31 = true := by
+      simp only [Nat.testBit, Nat.shiftRight_eq_div_pow]
+      have : (x.toNat + 2 ^ 31) / 2 ^ 31 = 1 := by omega
+      simp [this]
+    have ht2 : (0x80000000#32 : BitVec 32).toNat.testBit 31 = true := by decide
+    rw [ht1, ht2] at h1; simp at h1
+  · change ((x &&& 0x7FFFFFFF#32) ||| 0x80000000#32) ≠ 0xFFFFFFFF#32
+    rw [hmask]; intro hff
+    have h1 := congrArg BitVec.toNat hff
+    rw [hor_nat] at h1
+    have : (0xFFFFFFFF#32 : BitVec 32).toNat = 2 ^ 32 - 1 := by decide
+    omega
+  · change (((x &&& 0x7FFFFFFF#32) ||| 0x80000000#32) &&& 0x7FFFFFFF#32).toNat = x.toNat
+    rw [hmask]; exact hand_mask
 
 public theorem els_list_take_set_succ {α : Type _} (xs : List α) {n : Nat} (hn : n < xs.length)
     (x : α) : (xs.set n x).take (n + 1) = xs.take n ++ [x] := by
@@ -71,63 +145,6 @@ public theorem els_list_take_set_succ {α : Type _} (xs : List α) {n : Nat} (hn
       rw [List.getElem_set_self (by rw [List.length_set]; exact hn),
         List.getElem_append_right (by rw [List.length_take]; omega)]
       simp [List.length_take, Nat.min_eq_left (Nat.le_of_lt hn)]
-
-public theorem els_nodup_of_map_div2 {xs : List (BitVec 32)}
-    (h : (xs.map fun x => x.toNat / 2).Nodup) : (xs.map BitVec.toNat).Nodup := by
-  induction xs with
-  | nil => simp
-  | cons x xs ih =>
-    simp only [List.map_cons, List.nodup_cons, List.mem_map] at h ⊢
-    exact ⟨fun ⟨y, hy, hyx⟩ => h.1 ⟨y, hy, by omega⟩, ih h.2⟩
-
-public theorem els_nodup_getElem_ne {α : Type _} :
-    ∀ {xs : List α}, xs.Nodup → ∀ {i j : Nat} (hi : i < xs.length) (hj : j < xs.length),
-      i ≠ j → xs[i]'hi ≠ xs[j]'hj
-  | [], _, _, _, hi, _, _ => absurd hi (Nat.not_lt_zero _)
-  | _ :: xs, hnd, 0, j + 1, _, hj, _ => fun heq => by
-    simp only [List.nodup_cons, List.getElem_cons_zero, List.getElem_cons_succ] at hnd heq
-    exact hnd.1 (heq ▸ List.getElem_mem _)
-  | _ :: xs, hnd, i + 1, 0, hi, _, _ => fun heq => by
-    simp only [List.nodup_cons, List.getElem_cons_zero, List.getElem_cons_succ] at hnd heq
-    exact hnd.1 (heq.symm ▸ List.getElem_mem _)
-  | _ :: xs, hnd, i + 1, j + 1, hi, hj, hne => by
-    simp only [List.nodup_cons] at hnd
-    exact els_nodup_getElem_ne hnd.2 (by simp at hi; exact hi) (by simp at hj; exact hj) (by omega)
-  | _ :: _, _, 0, 0, _, _, hne => absurd rfl hne
-
-private theorem els_nodup_length_le_range :
-    ∀ (n : Nat) (xs : List Nat), xs.Nodup → (∀ x ∈ xs, x < n) → xs.length ≤ n
-  | 0, [], _, _ => Nat.le_refl 0
-  | 0, x :: _, _, hlt => absurd (hlt x List.mem_cons_self) (Nat.not_lt_zero _)
-  | n + 1, xs, hnd, hlt => by
-    have hfilt_nd : (xs.filter (· != n)).Nodup := hnd.sublist List.filter_sublist
-    have hfilt_lt : ∀ x ∈ xs.filter (· != n), x < n := fun x hx => by
-      obtain ⟨hm, hne⟩ := List.mem_filter.mp hx
-      have hxlt := hlt x hm
-      have hxn : x ≠ n := bne_iff_ne.mp hne
-      omega
-    have hih := els_nodup_length_le_range n (xs.filter (· != n)) hfilt_nd hfilt_lt
-    have hstep : xs.length ≤ (xs.filter (· != n)).length + 1 := by
-      clear hfilt_nd hfilt_lt hih hlt
-      induction xs with
-      | nil => simp
-      | cons y ys ih =>
-        rw [List.nodup_cons] at hnd
-        by_cases hyn : y = n
-        · subst y
-          have hnot : n ∉ ys := hnd.1
-          have hall : ys.filter (· != n) = ys :=
-            List.filter_eq_self.mpr fun z hz => bne_iff_ne.mpr fun h => hnot (h ▸ hz)
-          simp [hall]
-        · have hb : (y != n) = true := bne_iff_ne.mpr hyn
-          simp only [List.filter_cons, hb, ↓reduceIte, List.length_cons]
-          have := ih hnd.2
-          omega
-    omega
-
-public theorem els_nodup_subset_length {n : Nat} {xs : List Nat} (hnd : xs.Nodup)
-    (hlt : ∀ x ∈ xs, x < n) : xs.length ≤ n :=
-  els_nodup_length_le_range n xs hnd hlt
 
 public theorem els_entails_clause_subst {f : CNF Nat} {cs cs' : List Nat}
     (hmap : ∀ l ∈ cs, ∃ l' ∈ cs', LitEquiv f l l')
@@ -154,70 +171,329 @@ public theorem els_entails_unit_of_dup {f : CNF Nat} {a : Nat}
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
     rcases hl with hl | hl <;> exact ⟨a, by simp, hl ▸ litEquiv_refl f a⟩) hc
 
-public theorem els_litEquiv_entails_bin {f : CNF Nat} {a b : Nat} (h : LitEquiv f a b) :
-    f.EntailsClause (cnfClause [a, b ^^^ 1]) ∧ f.EntailsClause (cnfClause [a ^^^ 1, b]) := by
-  constructor <;> (
-    rw [CNF.entails_clause_def]; intro α hα
-    have e := litEquiv_iff_eval.mp h α hα
-    rw [← clauseEvalVal_iff]
+public theorem els_entails_clause_subst_or_false {f : CNF Nat} {cs cs' : List Nat}
+    (hmap : ∀ l ∈ cs, (∃ l' ∈ cs', LitEquiv f l l') ∨ f.EntailsClause (cnfClause [l ^^^ 1]))
+    (hc : f.EntailsClause (cnfClause cs)) : f.EntailsClause (cnfClause cs') := by
+  rw [CNF.entails_clause_def] at hc ⊢
+  intro α hα
+  have h1 := (clauseEvalVal_iff α _).mpr (hc α hα)
+  rw [← clauseEvalVal_iff]; rw [clauseEvalVal, List.any_eq_true] at h1 ⊢
+  obtain ⟨l, hl, hsat⟩ := h1
+  rcases hmap l hl with ⟨l', hl', heq⟩ | hfalse
+  · exact ⟨l', hl', by rw [← litEquiv_iff_eval.mp heq α hα]; exact hsat⟩
+  · have hf := (clauseEvalVal_iff α _).mpr (CNF.entails_clause_def.mp hfalse α hα)
     simp only [clauseEvalVal, List.any_cons, List.any_nil, Bool.or_false,
-      show a ^^^ 1 = litNeg a from rfl, show b ^^^ 1 = litNeg b from rfl, evalLitVal_litNeg]
-    rw [e]; cases evalLitVal α b <;> rfl)
+      show l ^^^ 1 = litNeg l from rfl, evalLitVal_litNeg, hsat] at hf
+    cases hf
 
-public theorem els_litEquiv_unsat_contra {f : CNF Nat} {a b : Nat}
-    (heqv : LitEquiv f a b) (ha : f.EntailsClause (cnfClause [a]))
-    (hb : f.EntailsClause (cnfClause [b ^^^ 1])) : f.Unsat := by
-  have hb' : f.EntailsClause (cnfClause [b]) :=
-    els_entails_clause_subst (fun l hl => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
-      subst hl; exact ⟨b, by simp, heqv⟩) ha
-  exact dense_unsat_of_lit_neg hb' hb
+/-! ## 2. `SweepDenseInvExceptL`, `DenseWatchesExceptL` & Arena Helpers -/
 
-public theorem els_vals_contra {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hd : SweepDenseInvW F0 F_cur h vs)
-    {a b : Nat} (ha : a < 2 * h.cur_vars.toNat) (hb : b < 2 * h.cur_vars.toNat)
-    (heqv : LitEquiv (cnfOfClauses F_cur) a b)
-    (hva_nz : vs.values[a]?.getD 0#8 ≠ 0#8) (hvb_nz : vs.values[b]?.getD 0#8 ≠ 0#8)
-    (hne : vs.values[a]?.getD 0#8 ≠ vs.values[b]?.getD 0#8) :
-    (cnfOfClauses F_cur).Unsat := by
-  have hl0 := hd.witness.toLevel0 hd.cur_level_zero
-  rcases hl0.vals_domain a ha with ha0 | ha1 | haf
-  · exact absurd ha0 hva_nz
-  · rcases hl0.vals_domain b hb with hb0 | hb1 | hbf
-    · exact absurd hb0 hvb_nz
-    · exact absurd (ha1.trans hb1.symm) hne
-    · exact els_litEquiv_unsat_contra heqv
-        (dense_vals_true_entails hl0 ha ha1) (dense_vals_false_entails hl0 hb hbf)
-  · rcases hl0.vals_domain b hb with hb0 | hb1 | hbf
-    · exact absurd hb0 hvb_nz
-    · exact els_litEquiv_unsat_contra (litEquiv_symm heqv)
-        (dense_vals_true_entails hl0 hb hb1) (dense_vals_false_entails hl0 ha haf)
-    · exact absurd (haf.trans hbf.symm) hne
+public theorem sweepDenseInvW_to_exceptL {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} (hd : SweepDenseInvW F0 F_cur h vs) (skipL : Nat) :
+    SweepDenseInvExceptL F0 F_cur h vs skipL := by
+  have hdm := hd.dense_nz
+  have hdw : DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
+      vs.arena vs.watch_vec vs.watch_stk := by
+    have hmw := hd.witness.watches; simp only [ModeWatchesInv, hdm, ↓reduceIte] at hmw; exact hmw
+  exact
+    { trail_ok := coreWitnessInv_to_clauseTrailOk hd.witness
+      cur_level_zero := hd.cur_level_zero
+      arena := hd.witness.arena
+      watches := ⟨hdw.layout, fun j hj _ => hdw.slices j hj⟩
+      srch_ok := hd.witness.srch_ok
+      lit_marks_clear := hd.lit_marks_clear
+      arena_nodup := hd.arena_nodup
+      dense_nz := hdm }
 
-public theorem els_unit_of_val {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hd : SweepDenseInvW F0 F_cur h vs)
-    {a b : Nat} (ha : a < 2 * h.cur_vars.toNat)
-    (heqv : LitEquiv (cnfOfClauses F_cur) a b) (hva_nz : vs.values[a]?.getD 0#8 ≠ 0#8) :
-    ((0#32).slt ((vs.values[a]?.getD 0#8).signExtend 32) = true →
-      (cnfOfClauses F_cur).EntailsClause (cnfClause [b])) ∧
-    ((0#32).slt ((vs.values[a]?.getD 0#8).signExtend 32) = false →
-      (cnfOfClauses F_cur).EntailsClause (cnfClause [b ^^^ 1])) := by
-  have hl0 := hd.witness.toLevel0 hd.cur_level_zero
-  have hsubst : ∀ {x y}, LitEquiv (cnfOfClauses F_cur) x y →
-      (cnfOfClauses F_cur).EntailsClause (cnfClause [x]) →
-      (cnfOfClauses F_cur).EntailsClause (cnfClause [y]) := fun {x y} hx he =>
-    els_entails_clause_subst (fun l hl => by
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
-      subst l; exact ⟨y, by simp, hx⟩) he
-  rcases hl0.vals_domain a ha with ha0 | ha1 | haf
-  · exact absurd ha0 hva_nz
-  · refine ⟨fun _ => hsubst heqv (dense_vals_true_entails hl0 ha ha1), fun hf => ?_⟩
-    rw [ha1] at hf; exfalso; revert hf; decide
-  · refine ⟨fun ht => ?_, fun _ => hsubst (litEquiv_neg heqv)
-      (dense_vals_false_entails hl0 ha haf)⟩
-    rw [haf] at ht; exfalso; revert ht; decide
+public theorem sweepDenseInvExceptL_to_denseInvW {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} {skipL : Nat}
+    (he : SweepDenseInvExceptL F0 F_cur h vs skipL)
+    (hsl : skipL < 2 * h.cur_vars.toNat →
+      DenseWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_stk skipL
+        (watchOff vs.watch_vec skipL) (watchSize vs.watch_vec skipL)) :
+    SweepDenseInvW F0 F_cur h vs := by
+  have hdw : DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
+      vs.arena vs.watch_vec vs.watch_stk :=
+    ⟨he.watches.layout, fun j hj => by
+      by_cases hjs : j = skipL
+      · subst hjs; exact hsl hj
+      · exact he.watches.slices j hj hjs⟩
+  have hmw : ModeWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat h.dense_mode
+      vs.arena vs.watch_vec vs.watch_stk := by
+    simp only [ModeWatchesInv, he.dense_nz, ↓reduceIte]; exact hdw
+  exact
+    { witness := coreWitnessInv_of_clauseTrailOk_lvl0 he.trail_ok he.cur_level_zero
+        he.arena hmw he.srch_ok
+      cur_level_zero := he.cur_level_zero
+      lit_marks_clear := he.lit_marks_clear
+      arena_nodup := he.arena_nodup
+      dense_nz := he.dense_nz }
 
-/-! ## 2. Arena Same-Length Rewrite & Watch-Pop Pure Helpers -/
+public theorem sweepDenseInvExceptL_unsat_of_inconsistent {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} {skipL : Nat}
+    (he : SweepDenseInvExceptL F0 F_cur h vs skipL) (hinc : h.inconsistent ≠ 0#64) : F0.Unsat :=
+  he.trail_ok.ext_sound.2 (he.trail_ok.inconsistent_sound hinc)
+
+public theorem els_exceptL_vals_false_entails {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs : ArrVals} {skipL l : Nat}
+    (he : SweepDenseInvExceptL F0 F_cur h vs skipL)
+    (hl : l < 2 * h.cur_vars.toNat) (hf : vs.values[l]?.getD 0#8 = 0xFF#8) :
+    (cnfOfClauses F_cur).EntailsClause (cnfClause [l ^^^ 1]) := by
+  have h1 : vs.values[l ^^^ 1]?.getD 0#8 = 1#8 := (he.trail_ok.vals_neg_iff l hl).mp hf
+  have hl1 : l ^^^ 1 < 2 * h.cur_vars.toNat := els_xor1_lt hl
+  have hlv := he.trail_ok.vals_lvl_le (l ^^^ 1) hl1 h1
+  rw [he.cur_level_zero] at hlv
+  exact he.trail_ok.vals_level0_sound (l ^^^ 1) hl1 h1 (by simpa using hlv)
+
+public theorem clauseTrailOk_congr {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h h' : FullHdr} {vs vs' : ArrVals} (ht : ClauseTrailOk F0 F_cur h vs)
+    (hcv : h'.cur_vars = h.cur_vars) (hcl : h'.cur_level = h.cur_level)
+    (hte : h'.trail_end = h.trail_end)
+    (hinc : h'.inconsistent ≠ 0#64 → (cnfOfClauses F_cur).Unsat)
+    (hva : vs'.values = vs.values) (hlv : vs'.level = vs.level) (hrs : vs'.reason = vs.reason)
+    (htr : vs'.trail = vs.trail) (htp : vs'.trail_pos = vs.trail_pos)
+    (hft : vs'.frame_trail = vs.frame_trail) : ClauseTrailOk F0 F_cur h' vs' :=
+  { ext_sound := hcv ▸ ht.ext_sound
+    inconsistent_sound := hinc
+    cur_level_le := hcl ▸ hte ▸ ht.cur_level_le
+    trail_lits_lt := hte ▸ hcv ▸ htr ▸ ht.trail_lits_lt
+    trail_vars_nodup := hte ▸ htr ▸ ht.trail_vars_nodup
+    vals_domain := hcv ▸ hva ▸ ht.vals_domain
+    vals_neg_iff := hcv ▸ hva ▸ ht.vals_neg_iff
+    trail_vals_true := hte ▸ htr ▸ hva ▸ ht.trail_vals_true
+    vals_pos_on_trail := hcv ▸ hte ▸ hva ▸ hlv ▸ htr ▸ ht.vals_pos_on_trail
+    vals_lvl_le := hcv ▸ hva ▸ hlv ▸ hcl ▸ ht.vals_lvl_le
+    dec_earliest := hte ▸ hlv ▸ hrs ▸ htr ▸ ht.dec_earliest
+    levels_inhabited := hcl ▸ hte ▸ hlv ▸ htr ▸ ht.levels_inhabited
+    vals_level0_sound := hcv ▸ hva ▸ hlv ▸ ht.vals_level0_sound
+    trail_pos_inv := hte ▸ htr ▸ htp ▸ ht.trail_pos_inv
+    vals_level0_rsn_none := hcv ▸ hva ▸ hlv ▸ hrs ▸ ht.vals_level0_rsn_none
+    frame_trail_lt := hcl ▸ hte ▸ hft ▸ ht.frame_trail_lt
+    frame_trail_mono := hcl ▸ hft ▸ ht.frame_trail_mono
+    frame_trail_before_lt := hcl ▸ hft ▸ hlv ▸ htr ▸ ht.frame_trail_before_lt }
+
+public theorem els_exceptL_congr {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat}
+    {h h' : FullHdr} {vs vs' : ArrVals}
+    (he : SweepDenseInvExceptL F0 F_cur h vs skipL)
+    (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
+    (hwl : h'.wlen = h.wlen) (hdm : h'.dense_mode = h.dense_mode)
+    (hcl0 : h'.cur_level = 0#64) (hte : h'.trail_end = h.trail_end)
+    (hinc : h'.inconsistent ≠ 0#64 → (cnfOfClauses F_cur).Unsat)
+    (hva : vs'.values = vs.values) (hlv : vs'.level = vs.level) (hrs : vs'.reason = vs.reason)
+    (htr : vs'.trail = vs.trail) (htp : vs'.trail_pos = vs.trail_pos)
+    (hft : vs'.frame_trail = vs.frame_trail) (har : vs'.arena = vs.arena)
+    (hwv : vs'.watch_vec = vs.watch_vec) (hws : vs'.watch_stk = vs.watch_stk)
+    (hlm : ∀ l < 2 * h'.max_vars.toNat, vs'.lit_mark[l]?.getD 0#8 = 0#8) :
+    SweepDenseInvExceptL F0 F_cur h' vs' skipL :=
+  { trail_ok :=
+      { ext_sound := hcv ▸ he.trail_ok.ext_sound
+        inconsistent_sound := hinc
+        cur_level_le := by rw [hcl0, hte]; exact Nat.zero_le _
+        trail_lits_lt := hte ▸ hcv ▸ htr ▸ he.trail_ok.trail_lits_lt
+        trail_vars_nodup := hte ▸ htr ▸ he.trail_ok.trail_vars_nodup
+        vals_domain := hcv ▸ hva ▸ he.trail_ok.vals_domain
+        vals_neg_iff := hcv ▸ hva ▸ he.trail_ok.vals_neg_iff
+        trail_vals_true := hte ▸ htr ▸ hva ▸ he.trail_ok.trail_vals_true
+        vals_pos_on_trail := hcv ▸ hte ▸ hva ▸ hlv ▸ htr ▸ he.trail_ok.vals_pos_on_trail
+        vals_lvl_le := by
+          rw [hcv, hva, hlv, hcl0]
+          simpa only [he.cur_level_zero] using he.trail_ok.vals_lvl_le
+        dec_earliest := hte ▸ hlv ▸ hrs ▸ htr ▸ he.trail_ok.dec_earliest
+        levels_inhabited := fun L h1 h2 => by rw [hcl0] at h2; simp at h2; omega
+        vals_level0_sound := hcv ▸ hva ▸ hlv ▸ he.trail_ok.vals_level0_sound
+        trail_pos_inv := hte ▸ htr ▸ htp ▸ he.trail_ok.trail_pos_inv
+        vals_level0_rsn_none := hcv ▸ hva ▸ hlv ▸ hrs ▸ he.trail_ok.vals_level0_rsn_none
+        frame_trail_lt := by
+          intro d hd; rw [hcl0] at hd; rw [hte, hft]
+          exact he.trail_ok.frame_trail_lt d (by rw [he.cur_level_zero]; exact hd)
+        frame_trail_mono := by
+          intro a b hab hb; rw [hcl0] at hb; rw [hft]
+          exact he.trail_ok.frame_trail_mono a b hab (by rw [he.cur_level_zero]; exact hb)
+        frame_trail_before_lt := by
+          intro L h1 h2; rw [hcl0] at h2; simp at h2; omega }
+    cur_level_zero := hcl0
+    arena := hcv ▸ hal ▸ har ▸ he.arena
+    watches := hcv ▸ hal ▸ hwl ▸ har ▸ hwv ▸ hws ▸ he.watches
+    srch_ok := hal ▸ har ▸ he.srch_ok
+    lit_marks_clear := hlm
+    arena_nodup := hal ▸ har ▸ he.arena_nodup
+    dense_nz := hdm ▸ he.dense_nz }
+
+public theorem denseWatchesExceptL_with_refs {F_cur : List (List Nat)} {cv al wl skipL : Nat}
+    {ar ar' wvec wstk : List (BitVec 32)}
+    (hw : DenseWatchesExceptL F_cur cv al wl ar wvec wstk skipL)
+    (href : ∀ r ∈ arenaClauseRefs ar al, r ∈ arenaClauseRefs ar' al) :
+    DenseWatchesExceptL F_cur cv al wl ar' wvec wstk skipL := by
+  have hent : (cnfOfClauses F_cur).Entails (cnfOfClauses F_cur) := by
+    rw [CNF.entails_def]; exact fun _ h => h
+  exact ⟨hw.layout, fun l hl hne =>
+    denseWatchSliceOk_mono hent (Nat.le_refl _) href (fun _ _ => rfl) (hw.slices l hl hne)⟩
+
+/-- Replacing any single binary watch entry `(ow & PW_LIT_MASK) == oldL` inside a
+`DenseWatchSliceOk` with `(newL & PW_LIT_MASK) | PW_BIN_FLAG` (under `LitEquiv F_cur oldL newL`)
+preserves `DenseWatchSliceOk`. Works at ANY index `idx` (even inside `skipL`!). -/
+public theorem denseWatchSliceOk_replace_bin_at {F_cur : List (List Nat)} {cv al : Nat}
+    {ar wstk : List (BitVec 32)} {lit p rem idx : Nat} {oldL newL : BitVec 32}
+    (hslice : DenseWatchSliceOk F_cur cv al ar wstk lit p rem)
+    (hnew_lt : newL.toNat < 2 * cv) (hnew30 : newL.toNat < 2 ^ 30)
+    (heqv : LitEquiv (cnfOfClauses F_cur) oldL.toNat newL.toNat)
+    (hidx_bin : ∀ ow, wstk[idx]? = some ow →
+      (ow &&& 0x80000000#32) ≠ 0#32 ∧ (ow &&& 0x7FFFFFFF#32) = oldL) :
+    let newW := (newL &&& 0x7FFFFFFF#32) ||| 0x80000000#32
+    DenseWatchSliceOk F_cur cv al ar (wstk.set idx newW) lit p rem := by
+  intro newW
+  obtain ⟨hnb, hne, hpay⟩ := els_bv32_bin_word_props hnew30
+  induction hslice with
+  | empty => exact .empty
+  | @bin p rem w0 hp hf hns hlt hent _ ih =>
+    by_cases hpi : p = idx
+    · subst hpi
+      obtain ⟨_, hold⟩ := hidx_bin w0 hp
+      have hp_lt : p < wstk.length := by
+        cases h : wstk[p]? with
+        | none => rw [h] at hp; cases hp
+        | some _ => exact (List.getElem?_eq_some_iff.mp h).1
+      have hent' : (cnfOfClauses F_cur).EntailsClause
+          (cnfClause [lit, (newW &&& 0x7FFFFFFF#32).toNat]) := by
+        rw [hpay]; rw [hold] at hent
+        exact els_entails_bin_subst (litEquiv_refl _ _) heqv hent
+      exact .bin (List.getElem?_set_self hp_lt) hnb hne (by rw [hpay]; exact hnew_lt) hent' ih
+    · exact .bin (by rw [List.getElem?_set_ne (Ne.symm hpi)]; exact hp) hf hns hlt hent ih
+  | @occ p rem w0 cref hp1 hp2 hf hsz3 hcr_lt href _ ih =>
+    have hpi1 : p ≠ idx := fun h => by subst h; exact (hidx_bin w0 hp1).1 hf
+    have hpi2 : p + 1 ≠ idx := fun h => by
+      subst h; exact (hidx_bin cref hp2).1 (els_bv32_and_hi_zero hcr_lt)
+    exact .occ (by rw [List.getElem?_set_ne (Ne.symm hpi1)]; exact hp1)
+      (by rw [List.getElem?_set_ne (Ne.symm hpi2)]; exact hp2) hf hsz3 hcr_lt href ih
+
+/-- Replacing a single word in `wstk` with a non-sentinel word preserves `WatchStackLayout`. -/
+public theorem watchStackLayout_set_ne_sent {cv wlen idx : Nat} {wvec wstk : List (BitVec 32)}
+    {w : BitVec 32} (hlay : WatchStackLayout cv wlen wvec wstk) (hne : w ≠ 0xFFFFFFFF#32) :
+    WatchStackLayout cv wlen wvec (wstk.set idx w) := by
+  refine ⟨hlay.bounds, hlay.pos_off, hlay.disjoint, fun l hl k hk => ?_⟩
+  by_cases hEq : watchOff wvec l + k = idx
+  · rw [hEq]
+    by_cases hlt : idx < wstk.length
+    · rw [List.getElem?_set_self hlt]; simpa using hne
+    · rw [List.getElem?_eq_none (by simp; omega)]; simp
+  · rw [List.getElem?_set_ne (Ne.symm hEq)]; exact hlay.no_sentinel l hl k hk
+
+/-- Compacting literal `ot`'s watch slice (`ot ≠ skipL`) in-place preserves `DenseWatchesExceptL`
+and preserves `skipL`'s watch size and slice contents verbatim. -/
+public theorem denseWatchesExceptL_compact_other {F_cur : List (List Nat)}
+    {cv al wlen skipL ot newSz : Nat} {ar wvec wstk wstk' : List (BitVec 32)}
+    (hw : DenseWatchesExceptL F_cur cv al wlen ar wvec wstk skipL)
+    (hot : ot < 2 * cv) (hne_skip : ot ≠ skipL) (h2o1 : 2 * ot + 1 < wvec.length)
+    (hle_sz : newSz ≤ watchSize wvec ot)
+    (hout : ∀ idx, idx < watchOff wvec ot ∨ watchOff wvec ot + watchSize wvec ot ≤ idx →
+      wstk'[idx]? = wstk[idx]?)
+    (hsl' : DenseWatchSliceOk F_cur cv al ar wstk' ot (watchOff wvec ot) newSz) :
+    let wvec' := wvec.set (2 * ot + 1) (BitVec.ofNat 32 newSz)
+    DenseWatchesExceptL F_cur cv al wlen ar wvec' wstk' skipL ∧
+    watchSize wvec' skipL = watchSize wvec skipL ∧
+    (skipL < 2 * cv → ∀ k < watchSize wvec skipL,
+      wstk'[watchOff wvec' skipL + k]? = wstk[watchOff wvec skipL + k]?) := by
+  intro wvec'
+  have hnsz32 : newSz < 2 ^ 32 := by
+    have : watchSize wvec ot < 2 ^ 32 := (wvec[2 * ot + 1]?.getD 0#32).isLt; omega
+  have hlay' := watchStackLayout_shrink_slice hw.layout hot h2o1 hle_sz hnsz32 hout
+    (fun k hk => denseWatchSliceOk_ne_sentinel hsl' k hk)
+  have hoff_eq : ∀ j, watchOff wvec' j = watchOff wvec j := fun j => by
+    unfold watchOff; dsimp only [wvec']; rw [List.getElem?_set_ne (by omega)]
+  have hsz_ne : ∀ j, j ≠ ot → watchSize wvec' j = watchSize wvec j := fun j hj => by
+    unfold watchSize; dsimp only [wvec']; rw [List.getElem?_set_ne (by omega)]
+  have hsz_self : watchSize wvec' ot = newSz := by
+    unfold watchSize; dsimp only [wvec']
+    rw [List.getElem?_set_self h2o1, Option.getD_some, bv32_ofNat_toNat hnsz32]
+  have hpres_ne : ∀ j < 2 * cv, j ≠ ot → ∀ k < watchSize wvec j,
+      wstk'[watchOff wvec j + k]? = wstk[watchOff wvec j + k]? := fun j hj hjo k hk => by
+    by_cases hsz0 : watchSize wvec ot = 0
+    · exact hout (watchOff wvec j + k) (by omega)
+    · have hdisj := hw.layout.disjoint j ot hj hot hjo (by omega) (by omega)
+      exact hout (watchOff wvec j + k) (by omega)
+  refine ⟨⟨hlay', fun j hj hjs => ?_⟩, hsz_ne skipL (Ne.symm hne_skip), fun hsk k hk => ?_⟩
+  · rw [hoff_eq j]
+    by_cases hjo : j = ot
+    · subst hjo; rw [hsz_self]; exact hsl'
+    · rw [hsz_ne j hjo]
+      exact denseWatchSliceOk_relocate (hpres_ne j hj hjo) (hw.slices j hj hjs)
+  · rw [hoff_eq skipL]; exact hpres_ne skipL hsk (Ne.symm hne_skip) k hk
+
+/-- Pushing a binary watch onto `lit ≠ skipL` preserves `DenseWatchesExceptL` and preserves
+`skipL`'s watch size and slice contents verbatim. -/
+public theorem denseWatchesExceptL_of_push_bin {F_cur : List (List Nat)} {cv al wl wl' skipL : Nat}
+    {ar wvec wstk wvec' wstk' : List (BitVec 32)} {lit w0 : BitVec 32} {ok : Bool}
+    (hw : DenseWatchesExceptL F_cur cv al wl ar wvec wstk skipL)
+    (hne_skip : lit.toNat ≠ skipL) (hlay' : WatchStackLayout cv wl' wvec' wstk')
+    (hoth : ∀ l < 2 * cv, l ≠ lit.toNat →
+      watchSize wvec' l = watchSize wvec l ∧
+      ∀ k < watchSize wvec l, wstk'[watchOff wvec' l + k]? = wstk[watchOff wvec l + k]?)
+    (htrue : ok = true →
+      lit.toNat < 2 * cv ∧
+      watchSize wvec' lit.toNat = watchSize wvec lit.toNat + 1 ∧
+      (∀ k < watchSize wvec lit.toNat,
+        wstk'[watchOff wvec' lit.toNat + k]? = wstk[watchOff wvec lit.toNat + k]?) ∧
+      wstk'[watchOff wvec' lit.toNat + watchSize wvec lit.toNat]? = some w0)
+    (hfalse : ok = false →
+      lit.toNat < 2 * cv →
+      watchSize wvec' lit.toNat = watchSize wvec lit.toNat ∧
+      ∀ k < watchSize wvec lit.toNat,
+        wstk'[watchOff wvec' lit.toNat + k]? = wstk[watchOff wvec lit.toNat + k]?)
+    (hbin : (w0 &&& 0x80000000#32) ≠ 0#32) (hne : w0 ≠ 0xFFFFFFFF#32)
+    (hlt : (w0 &&& 0x7FFFFFFF#32).toNat < 2 * cv)
+    (hent : (cnfOfClauses F_cur).EntailsClause
+      (cnfClause [lit.toNat, (w0 &&& 0x7FFFFFFF#32).toNat])) :
+    DenseWatchesExceptL F_cur cv al wl' ar wvec' wstk' skipL := by
+  refine ⟨hlay', fun l hl hls => ?_⟩
+  by_cases hll : l = lit.toNat
+  · subst hll
+    cases ok with
+    | false =>
+      obtain ⟨hsz, hcpy⟩ := hfalse rfl hl
+      rw [hsz]; exact denseWatchSliceOk_relocate hcpy (hw.slices _ hl hne_skip)
+    | true =>
+      obtain ⟨_, hsz, hcpy, hw0⟩ := htrue rfl
+      rw [hsz]
+      exact denseWatchSliceOk_append_bin hcpy (hw.slices _ hl hne_skip) hw0 hbin hne hlt hent
+  · obtain ⟨hsz, hcpy⟩ := hoth l hl hll
+    rw [hsz]; exact denseWatchSliceOk_relocate hcpy (hw.slices l hl hls)
+
+/-- Pushing a 2-word occurrence watch onto `lit ≠ skipL` preserves `DenseWatchesExceptL`. -/
+public theorem denseWatchesExceptL_of_push_occ {F_cur : List (List Nat)} {cv al wl wl' skipL : Nat}
+    {ar wvec wstk wvec' wstk' : List (BitVec 32)} {lit w0 cref : BitVec 32} {ok : Bool}
+    (hw : DenseWatchesExceptL F_cur cv al wl ar wvec wstk skipL)
+    (hne_skip : lit.toNat ≠ skipL) (hlay' : WatchStackLayout cv wl' wvec' wstk')
+    (hoth : ∀ l < 2 * cv, l ≠ lit.toNat →
+      watchSize wvec' l = watchSize wvec l ∧
+      ∀ k < watchSize wvec l, wstk'[watchOff wvec' l + k]? = wstk[watchOff wvec l + k]?)
+    (htrue : ok = true →
+      lit.toNat < 2 * cv ∧
+      watchSize wvec' lit.toNat = watchSize wvec lit.toNat + 2 ∧
+      (∀ k < watchSize wvec lit.toNat,
+        wstk'[watchOff wvec' lit.toNat + k]? = wstk[watchOff wvec lit.toNat + k]?) ∧
+      wstk'[watchOff wvec' lit.toNat + watchSize wvec lit.toNat]? = some w0 ∧
+      wstk'[watchOff wvec' lit.toNat + watchSize wvec lit.toNat + 1]? = some cref)
+    (hfalse : ok = false →
+      lit.toNat < 2 * cv →
+      watchSize wvec' lit.toNat = watchSize wvec lit.toNat ∧
+      ∀ k < watchSize wvec lit.toNat,
+        wstk'[watchOff wvec' lit.toNat + k]? = wstk[watchOff wvec lit.toNat + k]?)
+    (hnb : (w0 &&& 0x80000000#32) = 0#32) (hsz3 : 3 ≤ w0.toNat)
+    (hcr_lt : cref.toNat < 0x80000000) (href : cref.toNat ∈ arenaClauseRefs ar al) :
+    DenseWatchesExceptL F_cur cv al wl' ar wvec' wstk' skipL := by
+  refine ⟨hlay', fun l hl hls => ?_⟩
+  by_cases hll : l = lit.toNat
+  · subst hll
+    cases ok with
+    | false =>
+      obtain ⟨hsz, hcpy⟩ := hfalse rfl hl
+      rw [hsz]; exact denseWatchSliceOk_relocate hcpy (hw.slices _ hl hne_skip)
+    | true =>
+      obtain ⟨_, hsz, hcpy, hw0, hw1⟩ := htrue rfl
+      rw [hsz]
+      exact denseWatchSliceOk_append_occ hcpy (hw.slices _ hl hne_skip) hw0 hw1 hnb hsz3 hcr_lt href
+  · obtain ⟨hsz, hcpy⟩ := hoth l hl hll
+    rw [hsz]; exact denseWatchSliceOk_relocate hcpy (hw.slices l hl hls)
 
 public theorem arenaClausesInv_replaceSameLen {F_cur : List (List Nat)} {cv al cref : Nat}
     {ar ar' : List (BitVec 32)}
@@ -303,390 +579,382 @@ public theorem arenaClausesInv_replaceSameLen {F_cur : List (List Nat)} {cv al c
     · obtain ⟨_, hgb, hlits⟩ := hoth r hr hrc
       rw [hgb] at hng; rw [hlits]; exact hnd r hr hng
 
-/-- Popping `popK` words from the front of literal `l`'s watch slice preserves `DenseWatchesInv`. -/
-public theorem denseWatchesInv_pop_slice {F_cur : List (List Nat)} {cv al wlen l popK : Nat}
-    {ar wvec wstk : List (BitVec 32)}
-    (hw : DenseWatchesInv F_cur cv al wlen ar wvec wstk)
-    (hl : l < 2 * cv) (h2l1 : 2 * l + 1 < wvec.length) (hwlen32 : wlen < 2 ^ 32)
-    (hpop : popK ≤ watchSize wvec l)
-    (hsl' : DenseWatchSliceOk F_cur cv al ar wstk l (watchOff wvec l + popK)
-      (watchSize wvec l - popK)) :
-    let wvec' := (wvec.set (2 * l) (BitVec.ofNat 32 (watchOff wvec l + popK))).set
-      (2 * l + 1) (BitVec.ofNat 32 (watchSize wvec l - popK))
-    DenseWatchesInv F_cur cv al wlen ar wvec' wstk := by
-  intro wvec'
-  have hbd_l := hw.layout.bounds l hl
-  have hoff32 : watchOff wvec l + popK < 2 ^ 32 := by omega
-  have hsz32 : watchSize wvec l - popK < 2 ^ 32 := by omega
-  have hoff_l' : watchOff wvec' l = watchOff wvec l + popK := by
-    change (wvec'[2 * l]?.getD 0#32).toNat = watchOff wvec l + popK
-    dsimp only [wvec']
-    rw [List.getElem?_set_ne (by omega), List.getElem?_set_self (by omega), Option.getD_some,
-      bv32_ofNat_toNat hoff32]
-  have hsz_l' : watchSize wvec' l = watchSize wvec l - popK := by
-    change (wvec'[2 * l + 1]?.getD 0#32).toNat = watchSize wvec l - popK
-    dsimp only [wvec']
-    rw [List.getElem?_set_self (by rw [List.length_set]; exact h2l1), Option.getD_some,
-      bv32_ofNat_toNat hsz32]
-  have hoth : ∀ j ≠ l, watchOff wvec' j = watchOff wvec j ∧
-      watchSize wvec' j = watchSize wvec j := fun j hne => by
-    unfold watchOff watchSize; dsimp only [wvec']
-    exact ⟨by rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)],
-           by rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]⟩
-  have hlay' : WatchStackLayout cv wlen wvec' wstk := by
-    refine ⟨?_, ?_, ?_, ?_⟩
-    · intro j hj
-      by_cases hjl : j = l
-      · subst hjl; rw [hoff_l', hsz_l']; omega
-      · obtain ⟨ho, hs⟩ := hoth j hjl; rw [ho, hs]; exact hw.layout.bounds j hj
-    · intro j hj hpos
-      by_cases hjl : j = l
-      · subst hjl; rw [hoff_l']; rw [hsz_l'] at hpos
-        have := hw.layout.pos_off j hj (by omega); omega
-      · obtain ⟨ho, hs⟩ := hoth j hjl; rw [ho]; rw [hs] at hpos
-        exact hw.layout.pos_off j hj hpos
-    · intro j1 j2 hj1 hj2 hne hp1 hp2
-      have hb1 : watchOff wvec j1 ≤ watchOff wvec' j1 ∧
-          watchOff wvec' j1 + watchSize wvec' j1 = watchOff wvec j1 + watchSize wvec j1 ∧
-          0 < watchSize wvec j1 := by
-        by_cases h1 : j1 = l
-        · subst h1; rw [hoff_l', hsz_l']; rw [hsz_l'] at hp1; exact ⟨by omega, by omega, by omega⟩
-        · obtain ⟨ho, hs⟩ := hoth j1 h1; rw [ho, hs]; exact ⟨Nat.le_refl _, rfl, hs ▸ hp1⟩
-      have hb2 : watchOff wvec j2 ≤ watchOff wvec' j2 ∧
-          watchOff wvec' j2 + watchSize wvec' j2 = watchOff wvec j2 + watchSize wvec j2 ∧
-          0 < watchSize wvec j2 := by
-        by_cases h2 : j2 = l
-        · subst h2; rw [hoff_l', hsz_l']; rw [hsz_l'] at hp2; exact ⟨by omega, by omega, by omega⟩
-        · obtain ⟨ho, hs⟩ := hoth j2 h2; rw [ho, hs]; exact ⟨Nat.le_refl _, rfl, hs ▸ hp2⟩
-      have hd := hw.layout.disjoint j1 j2 hj1 hj2 hne hb1.2.2 hb2.2.2
-      omega
-    · intro j hj idx hidx
-      by_cases hjl : j = l
-      · subst hjl; rw [hoff_l']; rw [hsz_l'] at hidx
-        simpa [Nat.add_assoc] using hw.layout.no_sentinel j hj (popK + idx) (by omega)
-      · obtain ⟨ho, hs⟩ := hoth j hjl; rw [ho]; rw [hs] at hidx
-        exact hw.layout.no_sentinel j hj idx hidx
-  refine ⟨hlay', fun j hj => ?_⟩
-  by_cases hjl : j = l
-  · subst hjl; rw [hoff_l', hsz_l']; exact hsl'
-  · obtain ⟨ho, hs⟩ := hoth j hjl; rw [ho, hs]; exact hw.slices j hj
+/-! ## 3. `ElsState` Package & Transitions (`sweepElsArArrs`, `SweepDenseInvExceptL`) -/
 
-/-- Compacting literal `ot`'s watch slice in-place from `watchSize` down to `newSz` preserves
-`DenseWatchesInv`. -/
-public theorem denseWatchesInv_compact_slice {F_cur : List (List Nat)} {cv al wlen ot newSz : Nat}
-    {ar wvec wstk wstk' : List (BitVec 32)}
-    (hw : DenseWatchesInv F_cur cv al wlen ar wvec wstk)
-    (hot : ot < 2 * cv) (h2o1 : 2 * ot + 1 < wvec.length) (hle_sz : newSz ≤ watchSize wvec ot)
-    (hout : ∀ idx, idx < watchOff wvec ot ∨ watchOff wvec ot + watchSize wvec ot ≤ idx →
-      wstk'[idx]? = wstk[idx]?)
-    (hsl' : DenseWatchSliceOk F_cur cv al ar wstk' ot (watchOff wvec ot) newSz) :
-    let wvec' := wvec.set (2 * ot + 1) (BitVec.ofNat 32 newSz)
-    DenseWatchesInv F_cur cv al wlen ar wvec' wstk' := by
-  intro wvec'
-  have hnsz32 : newSz < 2 ^ 32 := by
-    have : watchSize wvec ot < 2 ^ 32 := (wvec[2 * ot + 1]?.getD 0#32).isLt; omega
-  have hlay' := watchStackLayout_shrink_slice hw.layout hot h2o1 hle_sz hnsz32 hout
-    (fun k hk => denseWatchSliceOk_ne_sentinel hsl' k hk)
-  refine ⟨hlay', fun j hj => ?_⟩
-  by_cases hjo : j = ot
-  · subst hjo
-    have ho : watchOff wvec' j = watchOff wvec j := by
-      unfold watchOff; dsimp only [wvec']; rw [List.getElem?_set_ne (by omega)]
-    have hs : watchSize wvec' j = newSz := by
-      unfold watchSize; dsimp only [wvec']
-      rw [List.getElem?_set_self h2o1, Option.getD_some, bv32_ofNat_toNat hnsz32]
-    rw [ho, hs]; exact hsl'
-  · have ho : watchOff wvec' j = watchOff wvec j := by
-      unfold watchOff; dsimp only [wvec']; rw [List.getElem?_set_ne (by omega)]
-    have hs : watchSize wvec' j = watchSize wvec j := by
-      unfold watchSize; dsimp only [wvec']; rw [List.getElem?_set_ne (by omega)]
-    rw [ho, hs]
-    refine denseWatchSliceOk_relocate (fun k hk => ?_) (hw.slices j hj)
-    by_cases hsz0 : watchSize wvec ot = 0
-    · exact hout (watchOff wvec j + k) (by omega)
-    · have hdisj := hw.layout.disjoint j ot hj hot hjo (by omega) (by omega)
-      exact hout (watchOff wvec j + k) (by omega)
-
-/-! ## 3. Shared `ElsState` Package & Transitions -/
-
-/-- Unified invariant bundle for the 3 substitution functions (`as = sweepElsArArrs` or
-`sweepDenseElsArrs`). -/
-public structure ElsState (as : List ArrayFieldTag) (F0 : CNF Nat) (F_cur : List (List Nat))
+/-- Unified invariant bundle for V2 substitution over `sweepElsArArrs` and
+`SweepDenseInvExceptL F0 F_cur h vs skipL`. -/
+public structure ElsState (F0 : CNF Nat) (F_cur : List (List Nat)) (skipL : Nat)
     (h0 : FullHdr) (vs0 : ArrVals) (h : FullHdr) (vs : ArrVals) : Prop where
   frame : SweepDenseFrame h0 h
   cur_vars : h.cur_vars = h0.cur_vars
   fuel : h.fuel = h0.fuel
   bounds : SweepHdrBounds h
-  inv : SweepDenseInvW F0 F_cur h vs
-  lens : ArrLensOk h as vs
-  unowned : ∀ a, a ∉ as → vs a = vs0 a
-  repr : CongReprInv F_cur (2 * h.cur_vars.toNat) vs.repr
+  inv : SweepDenseInvExceptL F0 F_cur h vs skipL
+  lens : ArrLensOk h sweepElsArArrs vs
+  unowned : ∀ a, a ∉ sweepElsArArrs → vs a = vs0 a
+  repr_eq : vs.repr = vs0.repr
+  lm_eq : vs.lit_mark = vs0.lit_mark
+  gu_other : ∀ i < 64, i ≠ 24 → i ≠ 25 → vs.glue_used[i]? = vs0.glue_used[i]?
   refs : arenaClauseRefs vs.arena h.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat
 
-public theorem elsState_refl {as : List ArrayFieldTag} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 : FullHdr} {vs0 : ArrVals} (hb : SweepHdrBounds h0) (hi : SweepDenseInvW F0 F_cur h0 vs0)
-    (hl : ArrLensOk h0 as vs0) (hr : CongReprInv F_cur (2 * h0.cur_vars.toNat) vs0.repr) :
-    ElsState as F0 F_cur h0 vs0 h0 vs0 :=
-  ⟨SweepDenseFrame.refl hi.cur_level_zero, rfl, rfl, hb, hi, hl, fun _ _ => rfl, hr, rfl⟩
+public theorem elsState_refl {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat}
+    {h0 : FullHdr} {vs0 : ArrVals} (hb : SweepHdrBounds h0)
+    (hi : SweepDenseInvExceptL F0 F_cur h0 vs0 skipL) (hl : ArrLensOk h0 sweepElsArArrs vs0) :
+    ElsState F0 F_cur skipL h0 vs0 h0 vs0 :=
+  ⟨SweepDenseFrame.refl hi.cur_level_zero, rfl, rfl, hb, hi, hl,
+   fun _ _ => rfl, rfl, rfl, fun _ _ _ _ => rfl, rfl⟩
 
-public theorem elsState_set_oom {as : List ArrayFieldTag} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {vs0 vs : ArrVals} (st : ElsState as F0 F_cur h0 vs0 h vs) (v : BitVec 64) :
-    ElsState as F0 F_cur h0 vs0 (h.set_oom v) vs :=
+public theorem elsState_set_oom {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} (st : ElsState F0 F_cur skipL h0 vs0 h vs)
+    (v : BitVec 64) : ElsState F0 F_cur skipL h0 vs0 (h.set_oom v) vs :=
   { frame := st.frame.trans (sweepDenseFrame_set_oom st.inv.cur_level_zero v)
     cur_vars := st.cur_vars
     fuel := st.fuel
     bounds := sweepHdrBounds_set_oom st.bounds v
-    inv := sweepDenseInvW_congr st.inv rfl rfl rfl rfl st.inv.cur_level_zero rfl
-      st.inv.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl st.inv.lit_marks_clear
+    inv := els_exceptL_congr st.inv rfl rfl rfl rfl st.inv.cur_level_zero rfl
+      st.inv.trail_ok.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl st.inv.lit_marks_clear
     lens := arrLensOk_congr_hdr rfl st.lens
     unowned := st.unowned
-    repr := st.repr
+    repr_eq := st.repr_eq
+    lm_eq := st.lm_eq
+    gu_other := st.gu_other
     refs := st.refs }
 
-public theorem elsState_set_inconsistent {as : List ArrayFieldTag} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
-    (st : ElsState as F0 F_cur h0 vs0 h vs) (huns : (cnfOfClauses F_cur).Unsat) :
-    ElsState as F0 F_cur h0 vs0 (h.set_inconsistent 1#64) vs :=
+public theorem elsState_set_inconsistent {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} (st : ElsState F0 F_cur skipL h0 vs0 h vs)
+    (huns : (cnfOfClauses F_cur).Unsat) :
+    ElsState F0 F_cur skipL h0 vs0 (h.set_inconsistent 1#64) vs :=
   { frame := st.frame.trans (sweepDenseFrame_set_inconsistent st.inv.cur_level_zero 1#64)
     cur_vars := st.cur_vars
     fuel := st.fuel
     bounds := sweepHdrBounds_set_inconsistent st.bounds 1#64
-    inv := sweepDenseInvW_congr st.inv rfl rfl rfl rfl st.inv.cur_level_zero rfl
+    inv := els_exceptL_congr st.inv rfl rfl rfl rfl st.inv.cur_level_zero rfl
       (fun _ => huns) rfl rfl rfl rfl rfl rfl rfl rfl rfl st.inv.lit_marks_clear
     lens := arrLensOk_congr_hdr rfl st.lens
     unowned := st.unowned
-    repr := st.repr
+    repr_eq := st.repr_eq
+    lm_eq := st.lm_eq
+    gu_other := st.gu_other
     refs := st.refs }
 
-public theorem elsState_set_repr {as : List ArrayFieldTag} {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {vs0 vs : ArrVals} (st : ElsState as F0 F_cur h0 vs0 h vs)
-    (hmem : .repr ∈ as) {repr' : List (BitVec 32)} (hlen : repr'.length = 2 * h.max_vars.toNat)
-    (hrepr' : CongReprInv F_cur (2 * h.cur_vars.toNat) repr') :
-    ElsState as F0 F_cur h0 vs0 h { vs with repr := repr' } :=
+public theorem elsState_set_num_binary {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} (st : ElsState F0 F_cur skipL h0 vs0 h vs)
+    (v : BitVec 64) : ElsState F0 F_cur skipL h0 vs0 (h.set_num_binary v) vs :=
+  { frame := st.frame.trans (sweepDenseFrame_set_num_binary st.inv.cur_level_zero v)
+    cur_vars := st.cur_vars
+    fuel := st.fuel
+    bounds := sweepHdrBounds_set_num_binary st.bounds v
+    inv := els_exceptL_congr st.inv rfl rfl rfl rfl st.inv.cur_level_zero rfl
+      st.inv.trail_ok.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl st.inv.lit_marks_clear
+    lens := arrLensOk_congr_hdr rfl st.lens
+    unowned := st.unowned
+    repr_eq := st.repr_eq
+    lm_eq := st.lm_eq
+    gu_other := st.gu_other
+    refs := st.refs }
+
+public theorem elsState_set_num_redundant {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} (st : ElsState F0 F_cur skipL h0 vs0 h vs)
+    (v : BitVec 64) : ElsState F0 F_cur skipL h0 vs0 (h.set_num_redundant v) vs :=
+  { frame := st.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl,
+      st.inv.cur_level_zero⟩
+    cur_vars := st.cur_vars
+    fuel := st.fuel
+    bounds := ⟨{ st.bounds.dense with max_vars_lt := st.bounds.dense.max_vars_lt },
+      st.bounds.scratch_cap_lt, st.bounds.tmp_len_le, st.bounds.min_clr_len_le⟩
+    inv := els_exceptL_congr st.inv rfl rfl rfl rfl st.inv.cur_level_zero rfl
+      st.inv.trail_ok.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl st.inv.lit_marks_clear
+    lens := arrLensOk_congr_hdr rfl st.lens
+    unowned := st.unowned
+    repr_eq := st.repr_eq
+    lm_eq := st.lm_eq
+    gu_other := st.gu_other
+    refs := st.refs }
+
+public theorem elsState_set_num_irred {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} (st : ElsState F0 F_cur skipL h0 vs0 h vs)
+    (v : BitVec 64) : ElsState F0 F_cur skipL h0 vs0 (h.set_num_irred v) vs :=
+  { frame := st.frame.trans ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl,
+      st.inv.cur_level_zero⟩
+    cur_vars := st.cur_vars
+    fuel := st.fuel
+    bounds := ⟨{ st.bounds.dense with max_vars_lt := st.bounds.dense.max_vars_lt },
+      st.bounds.scratch_cap_lt, st.bounds.tmp_len_le, st.bounds.min_clr_len_le⟩
+    inv := els_exceptL_congr st.inv rfl rfl rfl rfl st.inv.cur_level_zero rfl
+      st.inv.trail_ok.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl st.inv.lit_marks_clear
+    lens := arrLensOk_congr_hdr rfl st.lens
+    unowned := st.unowned
+    repr_eq := st.repr_eq
+    lm_eq := st.lm_eq
+    gu_other := st.gu_other
+    refs := st.refs }
+
+public theorem elsState_set_tmp {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} (st : ElsState F0 F_cur skipL h0 vs0 h vs)
+    {tmp' : List (BitVec 32)} (hlen : tmp'.length = h.max_vars.toNat) :
+    ElsState F0 F_cur skipL h0 vs0 h { vs with tmp_lits := tmp' } :=
   { frame := st.frame
     cur_vars := st.cur_vars
     fuel := st.fuel
     bounds := st.bounds
-    inv := sweepDenseInvW_congr st.inv rfl rfl rfl rfl st.inv.cur_level_zero rfl
-      st.inv.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl st.inv.lit_marks_clear
+    inv := els_exceptL_congr st.inv rfl rfl rfl rfl st.inv.cur_level_zero rfl
+      st.inv.trail_ok.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl st.inv.lit_marks_clear
     lens := fun a ha => by cases a <;> first | exact hlen | exact st.lens _ ha
     unowned := fun a ha => by
-      cases a <;> first | exact absurd hmem ha | exact st.unowned _ ha
-    repr := hrepr'
+      cases a <;> first | exact absurd (by decide) ha | exact st.unowned _ ha
+    repr_eq := st.repr_eq
+    lm_eq := st.lm_eq
+    gu_other := st.gu_other
     refs := st.refs }
 
-public theorem elsState_set_repr_lm_tmp {as : List ArrayFieldTag} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
-    (st : ElsState as F0 F_cur h0 vs0 h vs)
-    (hr : .repr ∈ as) (hlm : .lit_mark ∈ as) (htmp : .tmp_lits ∈ as)
-    {repr' : List (BitVec 32)} {lm' : List (BitVec 8)} {tmp' : List (BitVec 32)}
-    (hr_len : repr'.length = 2 * h.max_vars.toNat) (hlm_len : lm'.length = 2 * h.max_vars.toNat)
-    (htmp_len : tmp'.length = h.max_vars.toNat)
-    (hclear : ∀ l < 2 * h.max_vars.toNat, lm'[l]?.getD 0#8 = 0#8)
-    (hrepr' : CongReprInv F_cur (2 * h.cur_vars.toNat) repr') :
-    ElsState as F0 F_cur h0 vs0 h { vs with repr := repr', lit_mark := lm', tmp_lits := tmp' } :=
+public theorem elsState_set_scr {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} (st : ElsState F0 F_cur skipL h0 vs0 h vs)
+    {scr' : List (BitVec 32)} (hlen : scr'.length = h.scratch_cap.toNat) :
+    ElsState F0 F_cur skipL h0 vs0 h { vs with scratch_buf := scr' } :=
   { frame := st.frame
     cur_vars := st.cur_vars
     fuel := st.fuel
     bounds := st.bounds
-    inv := sweepDenseInvW_congr st.inv rfl rfl rfl rfl st.inv.cur_level_zero rfl
-      st.inv.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl hclear
-    lens := fun a ha => by
-      cases a <;> first | exact hr_len | exact hlm_len | exact htmp_len | exact st.lens _ ha
+    inv := els_exceptL_congr st.inv rfl rfl rfl rfl st.inv.cur_level_zero rfl
+      st.inv.trail_ok.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl st.inv.lit_marks_clear
+    lens := fun a ha => by cases a <;> first | exact hlen | exact st.lens _ ha
     unowned := fun a ha => by
-      cases a <;> first
-        | exact absurd hr ha | exact absurd hlm ha | exact absurd htmp ha | exact st.unowned _ ha
-    repr := hrepr'
+      cases a <;> first | exact absurd (by decide) ha | exact st.unowned _ ha
+    repr_eq := st.repr_eq
+    lm_eq := st.lm_eq
+    gu_other := st.gu_other
     refs := st.refs }
 
-public theorem elsState_set_sweep_flags_repr {as : List ArrayFieldTag} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
-    (st : ElsState as F0 F_cur h0 vs0 h vs)
-    (hfl_m : .flags ∈ as) (hr_m : .repr ∈ as)
-    {fl' repr' : List (BitVec 32)} (sc' : BitVec 64)
-    (hfl_len : fl'.length = h.max_vars.toNat) (hr_len : repr'.length = 2 * h.max_vars.toNat)
-    (hrepr' : CongReprInv F_cur (2 * h.cur_vars.toNat) repr') :
-    ElsState as F0 F_cur h0 vs0 (h.set_sweep_cnt sc') { vs with flags := fl', repr := repr' } :=
-  { frame := st.frame.trans (sweepDenseFrame_set_sweep_cnt st.inv.cur_level_zero sc')
-    cur_vars := st.cur_vars
-    fuel := st.fuel
-    bounds := sweepHdrBounds_set_sweep_cnt st.bounds sc'
-    inv := sweepDenseInvW_congr st.inv rfl rfl rfl rfl st.inv.cur_level_zero rfl
-      st.inv.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl st.inv.lit_marks_clear
-    lens := fun a ha => by
-      cases a <;> first | exact hfl_len | exact hr_len | exact st.lens _ ha
-    unowned := fun a ha => by
-      cases a <;> first | exact absurd hfl_m ha | exact absurd hr_m ha | exact st.unowned _ ha
-    repr := hrepr'
-    refs := st.refs }
-
-public theorem elsState_markGarb {as : List ArrayFieldTag} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
-    (st : ElsState as F0 F_cur h0 vs0 h vs) (har_m : .arena ∈ as)
+public theorem elsState_markGarb {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} (st : ElsState F0 F_cur skipL h0 vs0 h vs)
     {cref : Nat} (href : cref ∈ arenaClauseRefs vs.arena h.arena_len.toNat) (ag' : BitVec 64) :
     let ar' := vs.arena.set cref (arenaHdr vs.arena cref ||| 0x00080000#32)
-    ElsState as F0 F_cur h0 vs0 (h.set_arena_garbage ag') { vs with arena := ar' } ∧
+    ElsState F0 F_cur skipL h0 vs0 (h.set_arena_garbage ag') { vs with arena := ar' } ∧
     arenaClauseRefs ar' h.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat := by
   intro ar'
-  have har_len : vs.arena.length = h.arena_cap.toNat := st.lens .arena har_m
+  have har_len : vs.arena.length = h.arena_cap.toNat := st.lens .arena (by decide)
   have hal : h.arena_len.toNat ≤ vs.arena.length := by
     have := st.bounds.dense.arena_len_le; omega
-  obtain ⟨hrefs, ha', hnd', _, _⟩ := arenaClausesInv_markGarb hal st.inv.witness.arena href
-  have hwat' := modeWatchesInv_with_refs st.inv.witness.watches (fun r hr => hrefs ▸ hr)
-  have hw' := coreWitnessInv_update_arena_watches_lvl0 (h' := h.set_arena_garbage ag')
-    (vs' := { vs with arena := ar' }) st.inv.witness st.inv.cur_level_zero rfl
-    st.inv.cur_level_zero rfl st.inv.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl ha' hwat'
-    (by
-      change arenaLargeSrchOk (arenaClauseRefs ar' h.arena_len.toNat) ar'
-      exact arenaLargeSrchOk_markGarb hal st.inv.witness.arena href st.inv.witness.srch_ok)
+  obtain ⟨hrefs, ha', hnd', _, _⟩ := arenaClausesInv_markGarb hal st.inv.arena href
+  have hwat' := denseWatchesExceptL_with_refs st.inv.watches (fun r hr => hrefs ▸ hr)
+  have hsrch' : arenaLargeSrchOk (arenaClauseRefs ar' h.arena_len.toNat) ar' :=
+    arenaLargeSrchOk_markGarb hal st.inv.arena href st.inv.srch_ok
   refine ⟨?_, hrefs⟩
   exact
     { frame := st.frame.trans (sweepDenseFrame_set_arena_garbage st.inv.cur_level_zero ag')
       cur_vars := st.cur_vars
       fuel := st.fuel
       bounds := sweepHdrBounds_set_arena_garbage st.bounds ag'
-      inv := ⟨hw', st.inv.cur_level_zero, st.inv.lit_marks_clear, hnd' st.inv.arena_nodup,
-        st.inv.dense_nz⟩
+      inv :=
+        { trail_ok := clauseTrailOk_congr st.inv.trail_ok rfl rfl rfl
+            st.inv.trail_ok.inconsistent_sound rfl rfl rfl rfl rfl rfl
+          cur_level_zero := st.inv.cur_level_zero
+          arena := ha'
+          watches := hwat'
+          srch_ok := hsrch'
+          lit_marks_clear := st.inv.lit_marks_clear
+          arena_nodup := hnd' st.inv.arena_nodup
+          dense_nz := st.inv.dense_nz }
       lens := fun a ha => by
         cases a with
         | arena => change ar'.length = h.arena_cap.toNat; simp [ar', har_len]
         | _ => exact st.lens _ ha
       unowned := fun a ha => by
-        cases a <;> first | exact absurd har_m ha | exact st.unowned _ ha
-      repr := st.repr
+        cases a <;> first | exact absurd (by decide) ha | exact st.unowned _ ha
+      repr_eq := st.repr_eq
+      lm_eq := st.lm_eq
+      gu_other := st.gu_other
       refs := hrefs.trans st.refs }
 
-public theorem elsState_update_arena {as : List ArrayFieldTag} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
-    (st : ElsState as F0 F_cur h0 vs0 h vs) (har_m : .arena ∈ as)
+public theorem elsState_update_arena {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} (st : ElsState F0 F_cur skipL h0 vs0 h vs)
     {ar' : List (BitVec 32)} (har_len' : ar'.length = h.arena_cap.toNat)
     (ha' : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar')
     (hnd' : ArenaVarsNodup h.arena_len.toNat ar')
     (hrefs : arenaClauseRefs ar' h.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat)
     (hsrch' : arenaLargeSrchOk (arenaClauseRefs ar' h.arena_len.toNat) ar') :
-    ElsState as F0 F_cur h0 vs0 h { vs with arena := ar' } := by
-  have hwat' := modeWatchesInv_with_refs st.inv.witness.watches (fun r hr => hrefs ▸ hr)
-  have hw' := coreWitnessInv_update_arena_watches_lvl0 (h' := h)
-    (vs' := { vs with arena := ar' }) st.inv.witness st.inv.cur_level_zero rfl
-    st.inv.cur_level_zero rfl st.inv.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl ha' hwat'
-    hsrch'
-  exact
-    { frame := st.frame
-      cur_vars := st.cur_vars
-      fuel := st.fuel
-      bounds := st.bounds
-      inv := ⟨hw', st.inv.cur_level_zero, st.inv.lit_marks_clear, hnd', st.inv.dense_nz⟩
-      lens := fun a ha => by
-        cases a with
-        | arena => exact har_len'
-        | _ => exact st.lens _ ha
-      unowned := fun a ha => by
-        cases a <;> first | exact absurd har_m ha | exact st.unowned _ ha
-      repr := st.repr
-      refs := hrefs.trans st.refs }
+    ElsState F0 F_cur skipL h0 vs0 h { vs with arena := ar' } :=
+  { frame := st.frame
+    cur_vars := st.cur_vars
+    fuel := st.fuel
+    bounds := st.bounds
+    inv :=
+      { trail_ok := clauseTrailOk_congr st.inv.trail_ok rfl rfl rfl
+          st.inv.trail_ok.inconsistent_sound rfl rfl rfl rfl rfl rfl
+        cur_level_zero := st.inv.cur_level_zero
+        arena := ha'
+        watches := denseWatchesExceptL_with_refs st.inv.watches (fun r hr => hrefs ▸ hr)
+        srch_ok := hsrch'
+        lit_marks_clear := st.inv.lit_marks_clear
+        arena_nodup := hnd'
+        dense_nz := st.inv.dense_nz }
+    lens := fun a ha => by
+      cases a with
+      | arena => exact har_len'
+      | _ => exact st.lens _ ha
+    unowned := fun a ha => by
+      cases a <;> first | exact absurd (by decide) ha | exact st.unowned _ ha
+    repr_eq := st.repr_eq
+    lm_eq := st.lm_eq
+    gu_other := st.gu_other
+    refs := hrefs.trans st.refs }
 
-public theorem elsState_watchPop {as : List ArrayFieldTag} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
-    (st : ElsState as F0 F_cur h0 vs0 h vs) (hwv_m : .watch_vec ∈ as)
-    {l popK : Nat} (hl : l < 2 * h.cur_vars.toNat) (hpop : popK ≤ watchSize vs.watch_vec l)
-    (wu' : BitVec 64)
-    (hsl' : DenseWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena vs.watch_stk l
-      (watchOff vs.watch_vec l + popK) (watchSize vs.watch_vec l - popK)) :
-    let wvec' := (vs.watch_vec.set (2 * l) (BitVec.ofNat 32 (watchOff vs.watch_vec l + popK))).set
-      (2 * l + 1) (BitVec.ofNat 32 (watchSize vs.watch_vec l - popK))
-    ElsState as F0 F_cur h0 vs0 (h.set_wusable wu') { vs with watch_vec := wvec' } := by
+public theorem elsState_watchCompact_other {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} (st : ElsState F0 F_cur skipL h0 vs0 h vs)
+    {ot newSz : Nat} (hot : ot < 2 * h.cur_vars.toNat) (hne : ot ≠ skipL)
+    (hle_sz : newSz ≤ watchSize vs.watch_vec ot) {wstk' : List (BitVec 32)}
+    (hws_len : wstk'.length = h.wcap.toNat)
+    (hout : ∀ idx, idx < watchOff vs.watch_vec ot ∨
+      watchOff vs.watch_vec ot + watchSize vs.watch_vec ot ≤ idx →
+      wstk'[idx]? = vs.watch_stk[idx]?)
+    (hsl' : DenseWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena wstk' ot
+      (watchOff vs.watch_vec ot) newSz) (wu' : BitVec 64) :
+    let wvec' := vs.watch_vec.set (2 * ot + 1) (BitVec.ofNat 32 newSz)
+    ElsState F0 F_cur skipL h0 vs0 (h.set_wusable wu')
+      { vs with watch_vec := wvec', watch_stk := wstk' } ∧
+    watchSize wvec' skipL = watchSize vs.watch_vec skipL ∧
+    (skipL < 2 * h.cur_vars.toNat → ∀ k < watchSize vs.watch_vec skipL,
+      wstk'[watchOff wvec' skipL + k]? = vs.watch_stk[watchOff vs.watch_vec skipL + k]?) := by
   intro wvec'
-  have hwc := st.bounds.dense.wcap_lt; unfold dimacsBound at hwc
-  have hwl_le := st.bounds.dense.wlen_le
   have hcv_le := st.bounds.dense.cur_vars_le
-  have hwv_len : vs.watch_vec.length = 4 * h.max_vars.toNat := st.lens .watch_vec hwv_m
-  have hdm : h.dense_mode ≠ 0#64 := st.inv.dense_nz
-  have hdw : DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
-      vs.arena vs.watch_vec vs.watch_stk := by
-    have hmw := st.inv.witness.watches; simp only [ModeWatchesInv, hdm, ↓reduceIte] at hmw
-    exact hmw
-  have hdw' := denseWatchesInv_pop_slice hdw hl (by omega) (by omega) hpop hsl'
-  have hmw' : ModeWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat h.dense_mode
-      vs.arena wvec' vs.watch_stk := by
-    simp only [ModeWatchesInv, hdm, ↓reduceIte]; exact hdw'
-  have hw' := coreWitnessInv_update_arena_watches_lvl0 (h' := h.set_wusable wu')
-    (vs' := { vs with watch_vec := wvec' }) st.inv.witness st.inv.cur_level_zero rfl
-    st.inv.cur_level_zero rfl st.inv.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl
-    st.inv.witness.arena hmw' st.inv.witness.srch_ok
+  have hwv_len : vs.watch_vec.length = 4 * h.max_vars.toNat := st.lens .watch_vec (by decide)
+  obtain ⟨hdw', hsz_l, hcpy_l⟩ := denseWatchesExceptL_compact_other st.inv.watches hot hne
+    (by omega) hle_sz hout hsl'
+  refine ⟨?_, hsz_l, hcpy_l⟩
   exact
     { frame := st.frame.trans (sweepDenseFrame_set_wusable st.inv.cur_level_zero wu')
       cur_vars := st.cur_vars
       fuel := st.fuel
       bounds := sweepHdrBounds_set_wusable st.bounds wu'
-      inv := ⟨hw', st.inv.cur_level_zero, st.inv.lit_marks_clear, st.inv.arena_nodup, hdm⟩
-      lens := fun a ha => by
-        cases a with
-        | watch_vec => change wvec'.length = 4 * h.max_vars.toNat; simp [wvec', hwv_len]
-        | _ => exact st.lens _ ha
-      unowned := fun a ha => by
-        cases a <;> first | exact absurd hwv_m ha | exact st.unowned _ ha
-      repr := st.repr
-      refs := st.refs }
-
-public theorem elsState_watchCompact {as : List ArrayFieldTag} {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
-    (st : ElsState as F0 F_cur h0 vs0 h vs)
-    (hwv_m : .watch_vec ∈ as) (hws_m : .watch_stk ∈ as)
-    {ot newSz : Nat} (hot : ot < 2 * h.cur_vars.toNat) (hle_sz : newSz ≤ watchSize vs.watch_vec ot)
-    {wstk' : List (BitVec 32)} (hws_len : wstk'.length = h.wcap.toNat)
-    (hout : ∀ idx, idx < watchOff vs.watch_vec ot ∨
-      watchOff vs.watch_vec ot + watchSize vs.watch_vec ot ≤ idx →
-      wstk'[idx]? = vs.watch_stk[idx]?)
-    (hsl' : DenseWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena wstk' ot
-      (watchOff vs.watch_vec ot) newSz)
-    (wu' nb' : BitVec 64) :
-    let wvec' := vs.watch_vec.set (2 * ot + 1) (BitVec.ofNat 32 newSz)
-    ElsState as F0 F_cur h0 vs0 ((h.set_wusable wu').set_num_binary nb')
-      { vs with watch_vec := wvec', watch_stk := wstk' } := by
-  intro wvec'
-  have hcv_le := st.bounds.dense.cur_vars_le
-  have hwv_len : vs.watch_vec.length = 4 * h.max_vars.toNat := st.lens .watch_vec hwv_m
-  have hdm : h.dense_mode ≠ 0#64 := st.inv.dense_nz
-  have hdw : DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
-      vs.arena vs.watch_vec vs.watch_stk := by
-    have hmw := st.inv.witness.watches; simp only [ModeWatchesInv, hdm, ↓reduceIte] at hmw
-    exact hmw
-  have hdw' := denseWatchesInv_compact_slice hdw hot (by omega) hle_sz hout hsl'
-  have hmw' : ModeWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat h.dense_mode
-      vs.arena wvec' wstk' := by
-    simp only [ModeWatchesInv, hdm, ↓reduceIte]; exact hdw'
-  have hw' := coreWitnessInv_update_arena_watches_lvl0
-    (h' := (h.set_wusable wu').set_num_binary nb')
-    (vs' := { vs with watch_vec := wvec', watch_stk := wstk' }) st.inv.witness
-    st.inv.cur_level_zero rfl st.inv.cur_level_zero rfl st.inv.witness.inconsistent_sound
-    rfl rfl rfl rfl rfl rfl st.inv.witness.arena hmw' st.inv.witness.srch_ok
-  exact
-    { frame := (st.frame.trans (sweepDenseFrame_set_wusable st.inv.cur_level_zero wu')).trans
-        (sweepDenseFrame_set_num_binary (h := h.set_wusable wu') st.inv.cur_level_zero nb')
-      cur_vars := st.cur_vars
-      fuel := st.fuel
-      bounds := sweepHdrBounds_set_num_binary (sweepHdrBounds_set_wusable st.bounds wu') nb'
-      inv := ⟨hw', st.inv.cur_level_zero, st.inv.lit_marks_clear, st.inv.arena_nodup, hdm⟩
+      inv :=
+        { trail_ok := clauseTrailOk_congr st.inv.trail_ok rfl rfl rfl
+            st.inv.trail_ok.inconsistent_sound rfl rfl rfl rfl rfl rfl
+          cur_level_zero := st.inv.cur_level_zero
+          arena := st.inv.arena
+          watches := hdw'
+          srch_ok := st.inv.srch_ok
+          lit_marks_clear := st.inv.lit_marks_clear
+          arena_nodup := st.inv.arena_nodup
+          dense_nz := st.inv.dense_nz }
       lens := fun a ha => by
         cases a with
         | watch_vec => change wvec'.length = 4 * h.max_vars.toNat; simp [wvec', hwv_len]
         | watch_stk => exact hws_len
         | _ => exact st.lens _ ha
       unowned := fun a ha => by
-        cases a <;> first | exact absurd hwv_m ha | exact absurd hws_m ha | exact st.unowned _ ha
-      repr := st.repr
+        cases a <;> first | exact absurd (by decide) ha | exact st.unowned _ ha
+      repr_eq := st.repr_eq
+      lm_eq := st.lm_eq
+      gu_other := st.gu_other
       refs := st.refs }
 
-/-! ## 4. Small-Footprint `ArrSet` Callee Wrappers -/
+public theorem elsState_watchReplace_bin {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} (st : ElsState F0 F_cur skipL h0 vs0 h vs)
+    {idx : Nat} {oldL newL : BitVec 32}
+    (hnew_lt : newL.toNat < 2 * h.cur_vars.toNat) (hnew30 : newL.toNat < 2 ^ 30)
+    (heqv : LitEquiv (cnfOfClauses F_cur) oldL.toNat newL.toNat)
+    (hidx_bin : ∀ ow, vs.watch_stk[idx]? = some ow →
+      (ow &&& 0x80000000#32) ≠ 0#32 ∧ (ow &&& 0x7FFFFFFF#32) = oldL) :
+    let newW := (newL &&& 0x7FFFFFFF#32) ||| 0x80000000#32
+    ElsState F0 F_cur skipL h0 vs0 h { vs with watch_stk := vs.watch_stk.set idx newW } := by
+  intro newW
+  obtain ⟨_, hne_s, _⟩ := els_bv32_bin_word_props hnew30
+  have hws_len : vs.watch_stk.length = h.wcap.toNat := st.lens .watch_stk (by decide)
+  exact
+    { frame := st.frame
+      cur_vars := st.cur_vars
+      fuel := st.fuel
+      bounds := st.bounds
+      inv :=
+        { trail_ok := clauseTrailOk_congr st.inv.trail_ok rfl rfl rfl
+            st.inv.trail_ok.inconsistent_sound rfl rfl rfl rfl rfl rfl
+          cur_level_zero := st.inv.cur_level_zero
+          arena := st.inv.arena
+          watches :=
+            ⟨watchStackLayout_set_ne_sent st.inv.watches.layout hne_s,
+             fun j hj hjs => denseWatchSliceOk_replace_bin_at (st.inv.watches.slices j hj hjs)
+               hnew_lt hnew30 heqv hidx_bin⟩
+          srch_ok := st.inv.srch_ok
+          lit_marks_clear := st.inv.lit_marks_clear
+          arena_nodup := st.inv.arena_nodup
+          dense_nz := st.inv.dense_nz }
+      lens := fun a ha => by
+        cases a with
+        | watch_stk =>
+          change (vs.watch_stk.set idx newW).length = h.wcap.toNat
+          simp [hws_len]
+        | _ => exact st.lens _ ha
+      unowned := fun a ha => by
+        cases a <;> first | exact absurd (by decide) ha | exact st.unowned _ ha
+      repr_eq := st.repr_eq
+      lm_eq := st.lm_eq
+      gu_other := st.gu_other
+      refs := st.refs }
 
-private theorem sep_carve_single {P0 P1 P2 P3 : Mem 64 → Prop} {m : Mem 64} :
-    (P0 ⋆ (P1 ⋆ P2) ⋆ P3) m ↔ (P1 ⋆ (P0 ⋆ P2 ⋆ P3)) m := by
-  have heq : (P0 ⋆ (P1 ⋆ P2) ⋆ P3) = (P1 ⋆ (P0 ⋆ P2 ⋆ P3)) := by ac_rfl
-  rw [heq]
+public theorem elsState_watchMutate_skipL {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} (st : ElsState F0 F_cur skipL h0 vs0 h vs)
+    (hsk_lt : skipL < 2 * h.cur_vars.toNat) {wstk' : List (BitVec 32)}
+    (hws_len : wstk'.length = h.wcap.toNat)
+    (hout : ∀ idx, idx < watchOff vs.watch_vec skipL ∨
+      watchOff vs.watch_vec skipL + watchSize vs.watch_vec skipL ≤ idx →
+      wstk'[idx]? = vs.watch_stk[idx]?)
+    (hns : ∀ k < watchSize vs.watch_vec skipL,
+      wstk'[watchOff vs.watch_vec skipL + k]? ≠ some 0xFFFFFFFF#32) :
+    ElsState F0 F_cur skipL h0 vs0 h { vs with watch_stk := wstk' } := by
+  have hlay' : WatchStackLayout h.cur_vars.toNat h.wlen.toNat vs.watch_vec wstk' := by
+    refine ⟨st.inv.watches.layout.bounds, st.inv.watches.layout.pos_off,
+      st.inv.watches.layout.disjoint, fun j hj k hk => ?_⟩
+    by_cases hjs : j = skipL
+    · subst hjs; exact hns k hk
+    · by_cases hsz0 : watchSize vs.watch_vec skipL = 0
+      · rw [hout (watchOff vs.watch_vec j + k) (by omega)]
+        exact st.inv.watches.layout.no_sentinel j hj k hk
+      · have hdisj := st.inv.watches.layout.disjoint j skipL hj hsk_lt hjs (by omega) (by omega)
+        rw [hout (watchOff vs.watch_vec j + k) (by omega)]
+        exact st.inv.watches.layout.no_sentinel j hj k hk
+  exact
+    { frame := st.frame
+      cur_vars := st.cur_vars
+      fuel := st.fuel
+      bounds := st.bounds
+      inv :=
+        { trail_ok := clauseTrailOk_congr st.inv.trail_ok rfl rfl rfl
+            st.inv.trail_ok.inconsistent_sound rfl rfl rfl rfl rfl rfl
+          cur_level_zero := st.inv.cur_level_zero
+          arena := st.inv.arena
+          watches := ⟨hlay', fun j hj hjs => by
+            refine denseWatchSliceOk_relocate (fun k hk => ?_) (st.inv.watches.slices j hj hjs)
+            dsimp only at hk ⊢
+            by_cases hsz0 : watchSize vs.watch_vec skipL = 0
+            · exact hout (watchOff vs.watch_vec j + k) (by omega)
+            · have hdisj := st.inv.watches.layout.disjoint j skipL hj hsk_lt hjs (by omega)
+                (by omega)
+              exact hout (watchOff vs.watch_vec j + k) (by omega)⟩
+          srch_ok := st.inv.srch_ok
+          lit_marks_clear := st.inv.lit_marks_clear
+          arena_nodup := st.inv.arena_nodup
+          dense_nz := st.inv.dense_nz }
+      lens := fun a ha => by
+        cases a with
+        | watch_stk => exact hws_len
+        | _ => exact st.lens _ ha
+      unowned := fun a ha => by
+        cases a <;> first | exact absurd (by decide) ha | exact st.unowned _ ha
+      repr_eq := st.repr_eq
+      lm_eq := st.lm_eq
+      gu_other := st.gu_other
+      refs := st.refs }
+
+/-! ## 4. Small-Footprint `ArrSet` Callee Wrappers (`sweepElsArArrs`) -/
 
 private theorem sep_carve_sub {P0 P1 P2 P3 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ (P1 ⋆ P2) ⋆ P3) m ↔ (P0 ⋆ P1 ⋆ (P2 ⋆ P3)) m := by
   have heq : (P0 ⋆ (P1 ⋆ P2) ⋆ P3) = (P0 ⋆ P1 ⋆ (P2 ⋆ P3)) := by ac_rfl
+  rw [heq]
+
+private theorem sep_carve_push2 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} :
+    (P0 ⋆ (P1 ⋆ (P2 ⋆ P3)) ⋆ P4) m ↔ (P0 ⋆ P1 ⋆ P2 ⋆ (P3 ⋆ P4)) m := by
+  have heq : (P0 ⋆ (P1 ⋆ (P2 ⋆ P3)) ⋆ P4) = (P0 ⋆ P1 ⋆ P2 ⋆ (P3 ⋆ P4)) := by ac_rfl
   rw [heq]
 
 private theorem sep_carve_push3 {P0 P1 P2 P3 P4 P5 : Mem 64 → Prop} {m : Mem 64} :
@@ -694,248 +962,301 @@ private theorem sep_carve_push3 {P0 P1 P2 P3 P4 P5 : Mem 64 → Prop} {m : Mem 6
   have heq : (P0 ⋆ (P1 ⋆ (P2 ⋆ (P3 ⋆ P4))) ⋆ P5) = (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ (P4 ⋆ P5)) := by ac_rfl
   rw [heq]
 
-/-- Wrapper for `kissat_congruence_find(h.repr, l)` over any `ArrSet` containing `.repr`. -/
-public theorem els_call_cong_find {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hFind : Γ.Has "kissat_congruence_find" congFindSpec)
-    {as : List ArrayFieldTag} (hnd : as.Nodup) (hmem : .repr ∈ as)
-    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
-    {l : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
-    {k : Tup Val [i32] → Expr Val Cont rs}
-    (st : ElsState as F0 F_cur h0 vs0 h vs) (hl : l.toNat < 2 * h.cur_vars.toNat)
-    (hm : (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ R) m)
-    (hk : ∀ (r : BitVec 32) (repr' : List (BitVec 32)) (m' : Mem 64),
-      let vs' := { vs with repr := repr' }
-      ElsState as F0 F_cur h0 vs0 h vs' →
-      r.toNat ≤ l.toNat → r.toNat < 2 * h.cur_vars.toNat →
-      LitEquiv (cnfOfClauses F_cur) l.toNat r.toNat →
-      (Eq (h.At hp) ⋆ ArrSet h as vs' ⋆ R) m' →
-      wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X
-      (Expr.call (as := [i64, i32]) (bs := [i32]) "kissat_congruence_find"
-        (Arg.var h.repr, Arg.var l, ()) k) m := by
-  have hsub : [.repr] ⊆ as := by intro a ha; simp at ha; subst ha; exact hmem
-  have hcarve := ArrSet.carve (h := h) (as := as) (vs := vs) [.repr] hsub hnd (by decide)
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hcarve
-  rw [hcarve] at hm
-  refine wp_call_of_spec _ k (hFind (h.repr, l, ()) m _ X ?_)
-  refine ⟨F_cur, 2 * h.cur_vars.toNat, vs.repr,
-    Eq (h.At hp) ⋆ ArrSet h (as.filter (· ∉ [.repr])) vs ⋆ R,
-    st.repr, hl, sep_carve_single.mp hm, ?_⟩
-  intro r repr' m' hlen' hinv' hle hlt heqv hm'
-  let vs' := { vs with repr := repr' }
-  have hlen_rp : repr'.length = 2 * h.max_vars.toNat := hlen'.trans (st.lens .repr hmem)
-  have st' : ElsState as F0 F_cur h0 vs0 h vs' := elsState_set_repr st hmem hlen_rp hinv'
-  have hcarve' := ArrSet.carve (h := h) (as := as) (vs := vs') [.repr] hsub hnd (by decide)
-  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp] at hcarve'
-  have hrest : ArrSet h (as.filter (· ∉ [.repr])) vs' =
-      ArrSet h (as.filter (· ∉ [.repr])) vs := by
-    refine ArrSet.congr_vals fun a ha => ?_
-    have hne : a ≠ .repr := by simpa [List.mem_filter] using (List.mem_filter.mp ha).2
-    cases a <;> first | exact absurd rfl hne | rfl
-  refine hk r repr' m' st' hle hlt heqv ?_
-  rw [hcarve', hrest]
-  exact sep_carve_single.mpr hm'
-
-/-- Wrapper for `kissat_assign_unit(hp, u)` over any `ArrSet` containing `assignUnitArrs`. -/
+/-- Wrapper for `kissat_assign_unit(hp, u)` over `sweepElsArArrs` with `SweepDenseInvExceptL`
+(13-arg `assignUnitHdr`). -/
 public theorem els_call_assign_unit {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hUnit : Γ.Has "kissat_assign_unit" Clause.assignUnitSpec)
-    {as : List ArrayFieldTag} (hnd : as.Nodup) (hsub : assignUnitArrs ⊆ as)
-    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
-    {u : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat} {hp : BitVec 64}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} {u : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
     {k : Tup Val [.bool] → Expr Val Cont rs}
-    (st : ElsState as F0 F_cur h0 vs0 h vs) (hu_lt : u.toNat < 2 * h.cur_vars.toNat)
+    (st : ElsState F0 F_cur skipL h0 vs0 h vs) (hu_lt : u.toNat < 2 * h.cur_vars.toNat)
     (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [u.toNat]))
-    (hm : (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ R) m)
+    (hm : (Eq (h.At hp) ⋆ ArrSet h sweepElsArArrs vs ⋆ R) m)
     (hk : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      ElsState as F0 F_cur h0 vs0 h' vs' →
-      vs'.tmp_lits = vs.tmp_lits → vs'.work_stk2 = vs.work_stk2 →
+      ElsState F0 F_cur skipL h0 vs0 h' vs' →
+      vs'.arena = vs.arena → vs'.watch_vec = vs.watch_vec → vs'.watch_stk = vs.watch_stk →
+      vs'.tmp_lits = vs.tmp_lits → vs'.scratch_buf = vs.scratch_buf →
       (ok = false → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
-      (Eq (h'.At hp) ⋆ ArrSet h' as vs' ⋆ R) m' →
+      (Eq (h'.At hp) ⋆ ArrSet h' sweepElsArArrs vs' ⋆ R) m' →
       wp Γ Q X (k (ok, ())) m') :
     wp Γ Q X
       (Expr.call (as := [i64, i32]) (bs := [.bool]) "kissat_assign_unit"
         (Arg.var hp, Arg.var u, ()) k) m := by
   have hnd_au : assignUnitArrs.Nodup := by decide
-  have hcarve := ArrSet.carve (h := h) (as := as) (vs := vs) assignUnitArrs hsub hnd hnd_au
+  have hcarve := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs) assignUnitArrs
+    assignUnitArrs_sub_sweepElsAr sweepElsArArrs_nodup hnd_au
   rw [hcarve] at hm
   refine wp_call_of_spec _ k (hUnit (hp, u, ()) m _ X ?_)
   have hau : AssignUnitOk F0 F_cur h vs :=
     ⟨st.bounds.dense.max_vars_lt, st.bounds.dense.cur_vars_le, st.bounds.dense.trail_end_le,
-     st.bounds.dense.propagated_le, h.cur_level.isLt, arrLensOk_subset hsub st.lens,
-     coreWitnessInv_to_clauseTrailOk st.inv.witness⟩
-  refine ⟨F0, F_cur, h, vs, ArrSet h (as.filter (· ∉ assignUnitArrs)) vs ⋆ R,
+     st.bounds.dense.propagated_le, h.cur_level.isLt,
+     arrLensOk_subset assignUnitArrs_sub_sweepElsAr st.lens, st.inv.trail_ok⟩
+  refine ⟨F0, F_cur, h, vs, ArrSet h (sweepElsArArrs.filter (· ∉ assignUnitArrs)) vs ⋆ R,
     hau, fun _ => hent, sep_carve_sub.mp hm, ?_⟩
-  intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' vs' m'
+  intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' vs' m'
   dsimp only
   intro hpost hm'
-  let h' := assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss'
+  let h' := assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql'
   have hfrStep : SweepDenseFrame h h' :=
-    sweepDenseFrame_of_assignUnitHdr _ _ _ _ _ _ _ _ _ _ _ hpost.cur_level_zero
+    sweepDenseFrame_of_assignUnitHdr _ _ _ _ _ _ _ _ _ _ _ _ _ hpost.cur_level_zero
   have hb' : SweepHdrBounds h' :=
-    sweepHdrBounds_of_assignUnitHdr st.bounds _ _ _ _ _ _ _ _ _ _ _
+    sweepHdrBounds_of_assignUnitHdr st.bounds _ _ _ _ _ _ _ _ _ _ _ _ _
       hpost.ok_post.trail_end_le hpost.ok_post.propagated_le
+  have har_eq : vs'.arena = vs.arena := hpost.unowned_eq .arena (by decide)
+  have hwv_eq : vs'.watch_vec = vs.watch_vec := hpost.unowned_eq .watch_vec (by decide)
+  have hws_eq : vs'.watch_stk = vs.watch_stk := hpost.unowned_eq .watch_stk (by decide)
   have hlm_eq : vs'.lit_mark = vs.lit_mark := hpost.unowned_eq .lit_mark (by decide)
   have hrepr_eq : vs'.repr = vs.repr := hpost.unowned_eq .repr (by decide)
-  have hinv' : SweepDenseInvW F0 F_cur h' vs' :=
-    sweepDenseInvW_of_assignUnit st.inv ok hfrStep rfl rfl hpost
-      (hpost.unowned_eq .arena (by decide)) (hpost.unowned_eq .watch_vec (by decide))
-      (hpost.unowned_eq .watch_stk (by decide))
-      (by rw [hlm_eq]; exact st.inv.lit_marks_clear)
-  have hlen' : ArrLensOk h' as vs' :=
+  have hgu_eq : vs'.glue_used = vs.glue_used := hpost.unowned_eq .glue_used (by decide)
+  have hinv' : SweepDenseInvExceptL F0 F_cur h' vs' skipL :=
+    { trail_ok := hpost.ok_post.trail_ok
+      cur_level_zero := hpost.cur_level_zero
+      arena := har_eq ▸ st.inv.arena
+      watches := har_eq ▸ hwv_eq ▸ hws_eq ▸ st.inv.watches
+      srch_ok := har_eq ▸ st.inv.srch_ok
+      lit_marks_clear := by rw [hlm_eq]; exact st.inv.lit_marks_clear
+      arena_nodup := har_eq ▸ st.inv.arena_nodup
+      dense_nz := st.inv.dense_nz }
+  have hlen' : ArrLensOk h' sweepElsArArrs vs' :=
     arrLensOk_merge rfl st.lens hpost.ok_post.arr_lens hpost.unowned_eq
-  have hun' : ∀ a, a ∉ as → vs' a = vs0 a := fun a ha =>
-    (hpost.unowned_eq a fun hm => ha (hsub hm)).trans (st.unowned a ha)
-  have hrepr' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr := by
-    rw [hrepr_eq]; exact st.repr
-  have st' : ElsState as F0 F_cur h0 vs0 h' vs' :=
-    ⟨st.frame.trans hfrStep, st.cur_vars, st.fuel, hb', hinv', hlen', hun', hrepr',
-     by rw [show vs'.arena = vs.arena from hpost.unowned_eq .arena (by decide)]; exact st.refs⟩
-  obtain ⟨_, h2⟩ := arrSet_carve_sub_congr (h := h) (h' := h') hsub hnd hnd_au rfl hpost.unowned_eq
-  have hrest_eq : ArrSet h (as.filter (· ∉ assignUnitArrs)) vs =
-      ArrSet h' (as.filter (· ∉ assignUnitArrs)) vs' := by
+  have hun' : ∀ a, a ∉ sweepElsArArrs → vs' a = vs0 a := fun a ha =>
+    (hpost.unowned_eq a fun hm => ha (assignUnitArrs_sub_sweepElsAr hm)).trans (st.unowned a ha)
+  have st' : ElsState F0 F_cur skipL h0 vs0 h' vs' :=
+    ⟨st.frame.trans hfrStep, st.cur_vars, st.fuel, hb', hinv', hlen', hun',
+     hrepr_eq.trans st.repr_eq, hlm_eq.trans st.lm_eq,
+     fun i hi h24 h25 => by rw [hgu_eq]; exact st.gu_other i hi h24 h25,
+     by rw [har_eq]; exact st.refs⟩
+  obtain ⟨_, h2⟩ := arrSet_carve_sub_congr (h := h) (h' := h') assignUnitArrs_sub_sweepElsAr
+    sweepElsArArrs_nodup hnd_au rfl hpost.unowned_eq
+  have hrest_eq : ArrSet h (sweepElsArArrs.filter (· ∉ assignUnitArrs)) vs =
+      ArrSet h' (sweepElsArArrs.filter (· ∉ assignUnitArrs)) vs' := by
     rw [ArrSet.congr_hdr (h' := h') rfl]
     refine ArrSet.congr_vals fun a ha => ?_
     exact (hpost.unowned_eq a (by simpa [List.mem_filter] using (List.mem_filter.mp ha).2)).symm
-  refine hk ok h' vs' m' st' (hpost.unowned_eq .tmp_lits (by decide))
-    (hpost.unowned_eq .work_stk2 (by decide)) (hpost.on_false_lt hu_lt) ?_
+  refine hk ok h' vs' m' st' har_eq hwv_eq hws_eq (hpost.unowned_eq .tmp_lits (by decide))
+    (hpost.unowned_eq .scratch_buf (by decide)) (hpost.on_false_lt hu_lt) ?_
   rw [h2, ← hrest_eq]
   exact sep_carve_sub.mpr hm'
 
-/-- Wrapper for `kissat_new_binary_clause(hp, a, b)` over any `ArrSet` containing `addBinArrs`. -/
-public theorem els_call_add_bin {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hAddBin : Γ.Has "kissat_new_binary_clause" addBinTopSpec)
-    {as : List ArrayFieldTag} (hnd : as.Nodup) (hsub : addBinArrs ⊆ as)
-    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
-    {a b : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
-    {k : Tup Val [i64] → Expr Val Cont rs}
-    (st : ElsState as F0 F_cur h0 vs0 h vs)
-    (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [a.toNat, b.toNat]))
-    (hm : (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ R) m)
-    (hk : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      ElsState as F0 F_cur h0 vs0 h' vs' →
-      vs'.work_stk2 = vs.work_stk2 →
-      (r = 20#64 → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
-      (Eq (h'.At hp) ⋆ ArrSet h' as vs' ⋆ R) m' →
-      wp Γ Q X (k (r, ())) m') :
-    wp Γ Q X
-      (Expr.call (as := [i64, i32, i32]) (bs := [i64]) "kissat_new_binary_clause"
-        (Arg.var hp, Arg.var a, Arg.var b, ()) k) m := by
-  have hnd_ab : addBinArrs.Nodup := by decide
-  have hcarve := ArrSet.carve (h := h) (as := as) (vs := vs) addBinArrs hsub hnd hnd_ab
-  rw [hcarve] at hm
-  refine wp_call_of_spec _ k (hAddBin (hp, a, b, ()) m _ X ?_)
-  dsimp only [addBinTopSpec, addBinSpec]
-  have hab : AddBinOk F0 F_cur h vs :=
-    ⟨st.bounds.dense.max_vars_lt, st.bounds.dense.wcap_lt, st.bounds.dense.cur_vars_le,
-     st.bounds.dense.wlen_le, st.bounds.dense.trail_end_le, st.bounds.dense.propagated_le,
-     st.inv.cur_level_zero, arrLensOk_subset hsub st.lens,
-     coreWitnessInv_to_clauseTrailOk st.inv.witness, modeWatchesInv_layout st.inv.witness.watches⟩
-  refine ⟨F0, F_cur, h, vs, ArrSet h (as.filter (· ∉ addBinArrs)) vs ⋆ R,
-    hab, ⟨F_cur, h.arena_len.toNat, vs.arena, st.inv.witness.watches⟩,
-    fun _ _ => hent, sep_carve_sub.mp hm, ?_⟩
-  intro r te' unass' unfl' wlen' wu' nb' oom' inc' vs' m' hpost hm'
-  let h' := addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc'
-  have hfrStep : SweepDenseFrame h h' :=
-    sweepDenseFrame_of_addBinHdr _ _ _ _ _ _ _ _ st.inv.cur_level_zero
-  have hb' : SweepHdrBounds h' :=
-    sweepHdrBounds_of_addBinHdr st.bounds _ _ _ _ _ _ _ _
-      hpost.ok.trail_end_le hpost.ok.wlen_le hpost.ok.propagated_le
-  have hlm_eq : vs'.lit_mark = vs.lit_mark := hpost.unowned_eq .lit_mark (by decide)
-  have hrepr_eq : vs'.repr = vs.repr := hpost.unowned_eq .repr (by decide)
-  have hinv' : SweepDenseInvW F0 F_cur h' vs' :=
-    sweepDenseInvW_of_addBin st.inv r hfrStep rfl hpost
-      (hpost.unowned_eq .arena (by decide))
-      (by rw [hlm_eq]; exact st.inv.lit_marks_clear)
-  have hlen' : ArrLensOk h' as vs' :=
-    arrLensOk_merge rfl st.lens hpost.ok.arr_lens hpost.unowned_eq
-  have hun' : ∀ a, a ∉ as → vs' a = vs0 a := fun a ha =>
-    (hpost.unowned_eq a fun hm => ha (hsub hm)).trans (st.unowned a ha)
-  have hrepr' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vs'.repr := by
-    rw [hrepr_eq]; exact st.repr
-  have st' : ElsState as F0 F_cur h0 vs0 h' vs' :=
-    ⟨st.frame.trans hfrStep, st.cur_vars, st.fuel, hb', hinv', hlen', hun', hrepr',
-     by rw [show vs'.arena = vs.arena from hpost.unowned_eq .arena (by decide)]; exact st.refs⟩
-  obtain ⟨_, h2⟩ := arrSet_carve_sub_congr (h := h) (h' := h') hsub hnd hnd_ab rfl hpost.unowned_eq
-  have hrest_eq : ArrSet h (as.filter (· ∉ addBinArrs)) vs =
-      ArrSet h' (as.filter (· ∉ addBinArrs)) vs' := by
-    rw [ArrSet.congr_hdr (h' := h') rfl]
-    refine ArrSet.congr_vals fun a ha => ?_
-    exact (hpost.unowned_eq a (by simpa [List.mem_filter] using (List.mem_filter.mp ha).2)).symm
-  refine hk r h' vs' m' st' (hpost.unowned_eq .work_stk2 (by decide)) hpost.on_20 ?_
-  rw [h2, ← hrest_eq]
-  exact sep_carve_sub.mpr hm'
-
-/-- Wrapper for `kissat_push_watch(hp, rl, w0, cr, 2)` in dense mode over
-`sweepElsArArrs`. -/
-public theorem els_call_push_watch_occ {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hPush : Γ.Has "kissat_push_watch" pushWatchSpec)
-    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
-    {rl sz w0 cr : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
-    {k : Tup Val [.bool] → Expr Val Cont rs}
-    (st : ElsState sweepElsArArrs F0 F_cur h0 vs0 h vs)
-    (hw0 : w0 = sz &&& 0x7FFFFFFF#32)
-    (hsz3 : 3 ≤ sz.toNat) (hsz_lt : sz.toNat < 2 ^ 31)
-    (hcr_lt : cr.toNat < 0x80000000) (hcr_ne : cr ≠ 0xFFFFFFFF#32)
+/-- Wrapper for `kissat_forward_mark_removed_clause(hp, cr)` over `sweepElsArArrs`. -/
+public theorem els_call_forward_mark_removed {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (hMarkRem : Γ.Has "kissat_forward_mark_removed_clause" forwardMarkRemovedClauseSpec)
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat} {hp : BitVec 64}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} {cr : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
+    {k : Tup Val [] → Expr Val Cont rs}
+    (st : ElsState F0 F_cur skipL h0 vs0 h vs)
     (hcr_ref : cr.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
     (hm : (Eq (h.At hp) ⋆ ArrSet h sweepElsArArrs vs ⋆ R) m)
+    (hk : ∀ (fl' : List (BitVec 32)) (m' : Mem 64),
+      let vs' := { vs with flags := fl' }
+      ElsState F0 F_cur skipL h0 vs0 h vs' →
+      (Eq (h.At hp) ⋆ ArrSet h sweepElsArArrs vs' ⋆ R) m' →
+      wp Γ Q X (k ()) m') :
+    wp Γ Q X
+      (Expr.call (as := [i64, i32]) (bs := []) "kissat_forward_mark_removed_clause"
+        (Arg.var hp, Arg.var cr, ()) k) m := by
+  have hsub : [.arena, .values, .flags] ⊆ sweepElsArArrs := by decide
+  have hcarve := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
+    [.arena, .values, .flags] hsub sweepElsArArrs_nodup (by decide)
+  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarve
+  rw [hcarve] at hm
+  have hwf := st.inv.arena.refs_wf cr.toNat hcr_ref
+  have har_len : vs.arena.length = h.arena_cap.toNat := st.lens .arena (by decide)
+  have hal_le := st.bounds.dense.arena_len_le
+  refine wp_call_of_spec _ k (hMarkRem (hp, cr, ()) m _ X ?_)
+  refine ⟨h, vs.arena, vs.values, vs.flags,
+    ArrSet h (sweepElsArArrs.filter (· ∉ [.arena, .values, .flags])) vs ⋆ R,
+    st.bounds.dense.max_vars_lt, st.bounds.dense.arena_cap_lt, st.bounds.dense.cur_vars_le,
+    hal_le, har_len, st.lens .values (by decide), st.lens .flags (by decide),
+    by have := hwf.2.1; have := hwf.2.2.1; have := hwf.2.2.2.1; omega,
+    fun _ => by
+      have h1 := hwf.2.2.1; have h2 := hwf.2.2.2.1
+      unfold arenaClauseSize at h1; omega,
+    sep_carve_push3.mp hm, ?_⟩
+  intro fl' m' hfl_len' _ hm'
+  let vs' := { vs with flags := fl' }
+  have hfl_len : fl'.length = h.max_vars.toNat := hfl_len'.trans (st.lens .flags (by decide))
+  have st' : ElsState F0 F_cur skipL h0 vs0 h vs' :=
+    { frame := st.frame
+      cur_vars := st.cur_vars
+      fuel := st.fuel
+      bounds := st.bounds
+      inv := els_exceptL_congr st.inv rfl rfl rfl rfl st.inv.cur_level_zero rfl
+        st.inv.trail_ok.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
+        st.inv.lit_marks_clear
+      lens := fun a ha => by cases a <;> first | exact hfl_len | exact st.lens _ ha
+      unowned := fun a ha => by
+        cases a <;> first | exact absurd (by decide) ha | exact st.unowned _ ha
+      repr_eq := st.repr_eq
+      lm_eq := st.lm_eq
+      gu_other := st.gu_other
+      refs := st.refs }
+  have hcarve' := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs')
+    [.arena, .values, .flags] hsub sweepElsArArrs_nodup (by decide)
+  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarve'
+  have hrest_eq : ArrSet h (sweepElsArArrs.filter (· ∉ [.arena, .values, .flags])) vs' =
+      ArrSet h (sweepElsArArrs.filter (· ∉ [.arena, .values, .flags])) vs := by
+    refine ArrSet.congr_vals fun a ha => ?_
+    have hnot : a ∉ ([.arena, .values, .flags] : List ArrayFieldTag) := by
+      simpa [List.mem_filter] using (List.mem_filter.mp ha).2
+    cases a <;> first | exact absurd (by decide) hnot | rfl
+  refine hk fl' m' st' ?_
+  rw [hcarve', hrest_eq]
+  exact sep_carve_push3.mpr hm'
+
+/-- Wrapper for `kissat_mark_added_literal(hp, lit)` over `sweepElsArArrs`. -/
+public theorem els_call_mark_added_literal {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (hMarkAdd : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec)
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat} {hp : BitVec 64}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} {lit : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
+    {k : Tup Val [] → Expr Val Cont rs}
+    (st : ElsState F0 F_cur skipL h0 vs0 h vs)
+    (hm : (Eq (h.At hp) ⋆ ArrSet h sweepElsArArrs vs ⋆ R) m)
+    (hk : ∀ (fl' gu' : List (BitVec 32)) (m' : Mem 64),
+      let vs' := { vs with flags := fl', glue_used := gu' }
+      ElsState F0 F_cur skipL h0 vs0 h vs' →
+      (Eq (h.At hp) ⋆ ArrSet h sweepElsArArrs vs' ⋆ R) m' →
+      wp Γ Q X (k ()) m') :
+    wp Γ Q X
+      (Expr.call (as := [i64, i32]) (bs := []) "kissat_mark_added_literal"
+        (Arg.var hp, Arg.var lit, ()) k) m := by
+  have hsub : [.flags, .glue_used] ⊆ sweepElsArArrs := by decide
+  have hcarve := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
+    [.flags, .glue_used] hsub sweepElsArArrs_nodup (by decide)
+  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarve
+  rw [hcarve] at hm
+  have hmv := st.bounds.dense.max_vars_lt; unfold dimacsBound at hmv
+  have hcv_le := st.bounds.dense.cur_vars_le
+  have hfl_len : vs.flags.length = h.max_vars.toNat := st.lens .flags (by decide)
+  have hgu_len : vs.glue_used.length = 64 := st.lens .glue_used (by decide)
+  refine wp_call_of_spec _ k (hMarkAdd (hp, lit, ()) m _ X ?_)
+  refine ⟨h, vs.flags, vs.glue_used,
+    ArrSet h (sweepElsArArrs.filter (· ∉ [.flags, .glue_used])) vs ⋆ R,
+    by omega, by omega, hgu_len, sep_carve_push2.mp hm, ?_⟩
+  split
+  · refine hk vs.flags vs.glue_used m st ?_
+    rw [hcarve]; exact hm
+  · intro m'
+    dsimp only
+    intro hm'
+    let v := lit.toNat / 2
+    let fv := vs.flags[v]?.getD 0#32
+    let fbit := if (lit &&& 1#32) ≠ 0#32 then 64#32 else 32#32
+    let fl' := vs.flags.set v (fv ||| 8#32 ||| fbit)
+    let gu' := if (fv &&& fbit) = 0#32 then extSet64List vs.glue_used 24
+      (extGet64Val vs.glue_used 24 + 1#64) else vs.glue_used
+    let vs' := { vs with flags := fl', glue_used := gu' }
+    have hfl' : fl'.length = h.max_vars.toNat := by simp [fl', hfl_len]
+    have hgu' : gu'.length = 64 := by
+      dsimp only [gu']; split <;> simp [extSet64List, hgu_len]
+    have hgu_oth : ∀ i < 64, i ≠ 24 → i ≠ 25 → gu'[i]? = vs0.glue_used[i]? := by
+      intro i hi h24 h25
+      have heq : gu'[i]? = vs.glue_used[i]? := by
+        dsimp only [gu']; split
+        · unfold extSet64List
+          rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+        · rfl
+      exact heq.trans (st.gu_other i hi h24 h25)
+    have st' : ElsState F0 F_cur skipL h0 vs0 h vs' :=
+      { frame := st.frame
+        cur_vars := st.cur_vars
+        fuel := st.fuel
+        bounds := st.bounds
+        inv := els_exceptL_congr st.inv rfl rfl rfl rfl st.inv.cur_level_zero rfl
+          st.inv.trail_ok.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
+          st.inv.lit_marks_clear
+        lens := fun a ha => by cases a <;> first | exact hfl' | exact hgu' | exact st.lens _ ha
+        unowned := fun a ha => by
+          cases a <;> first | exact absurd (by decide) ha | exact st.unowned _ ha
+        repr_eq := st.repr_eq
+        lm_eq := st.lm_eq
+        gu_other := hgu_oth
+        refs := st.refs }
+    have hcarve' := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs')
+      [.flags, .glue_used] hsub sweepElsArArrs_nodup (by decide)
+    simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarve'
+    have hrest_eq : ArrSet h (sweepElsArArrs.filter (· ∉ [.flags, .glue_used])) vs' =
+        ArrSet h (sweepElsArArrs.filter (· ∉ [.flags, .glue_used])) vs := by
+      refine ArrSet.congr_vals fun a ha => ?_
+      have hnot : a ∉ ([.flags, .glue_used] : List ArrayFieldTag) := by
+        simpa [List.mem_filter] using (List.mem_filter.mp ha).2
+      cases a <;> first | exact absurd (by decide) hnot | rfl
+    refine hk fl' gu' m' st' ?_
+    rw [hcarve', hrest_eq]
+    exact sep_carve_push2.mpr hm'
+
+/-- Wrapper for `kissat_push_watch(hp, lit, w0, 0, 1)` over `sweepElsArArrs` with
+`SweepDenseInvExceptL` (`lit ≠ skipL`). Preserves `skipL`'s watch slice verbatim! -/
+public theorem els_call_push_watch_bin {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (hPush : Γ.Has "kissat_push_watch" pushWatchSpec)
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat} {hp : BitVec 64}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} {lit w0 : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
+    {k : Tup Val [.bool] → Expr Val Cont rs}
+    (st : ElsState F0 F_cur skipL h0 vs0 h vs) (hne_skip : lit.toNat ≠ skipL)
+    (hbin : (w0 &&& 0x80000000#32) ≠ 0#32) (hne : w0 ≠ 0xFFFFFFFF#32)
+    (hpay_lt : (w0 &&& 0x7FFFFFFF#32).toNat < 2 * h.cur_vars.toNat)
+    (hent : (cnfOfClauses F_cur).EntailsClause
+      (cnfClause [lit.toNat, (w0 &&& 0x7FFFFFFF#32).toNat]))
+    (hm : (Eq (h.At hp) ⋆ ArrSet h sweepElsArArrs vs ⋆ R) m)
     (hk : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      ElsState sweepElsArArrs F0 F_cur h0 vs0 h' vs' →
+      ElsState F0 F_cur skipL h0 vs0 h' vs' →
+      vs'.arena = vs.arena → vs'.tmp_lits = vs.tmp_lits → vs'.scratch_buf = vs.scratch_buf →
+      (skipL < 2 * h.cur_vars.toNat →
+        watchSize vs'.watch_vec skipL = watchSize vs.watch_vec skipL ∧
+        ∀ j < watchSize vs.watch_vec skipL,
+          vs'.watch_stk[watchOff vs'.watch_vec skipL + j]? =
+            vs.watch_stk[watchOff vs.watch_vec skipL + j]?) →
       (Eq (h'.At hp) ⋆ ArrSet h' sweepElsArArrs vs' ⋆ R) m' →
       wp Γ Q X (k (ok, ())) m') :
     wp Γ Q X
       (Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool]) "kissat_push_watch"
-        (Arg.var hp, Arg.var rl, Arg.var w0, Arg.var cr, Arg.imm 2, ()) k) m := by
-  subst hw0
-  obtain ⟨hw0_f, hw0_ne, hw0_3⟩ := bv32_mask_7fffffff_props hsz3 hsz_lt
+        (Arg.var hp, Arg.var lit, Arg.var w0, Arg.imm 0, Arg.imm 1, ()) k) m := by
   have hsub : [.watch_vec, .watch_stk, .wsort] ⊆ sweepElsArArrs := by decide
   have hcarve := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
     [.watch_vec, .watch_stk, .wsort] hsub sweepElsArArrs_nodup (by decide)
   simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarve
   rw [hcarve] at hm
-  have hdm : h.dense_mode ≠ 0#64 := st.inv.dense_nz
-  have hdw : DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
-      vs.arena vs.watch_vec vs.watch_stk := by
-    have hmw := st.inv.witness.watches; simp only [ModeWatchesInv, hdm, ↓reduceIte] at hmw
-    exact hmw
-  refine wp_call_of_spec _ k (hPush (hp, rl, sz &&& 0x7FFFFFFF#32, cr, 2#32, ()) m _ X ?_)
+  refine wp_call_of_spec _ k (hPush (hp, lit, w0, 0#32, 1#32, ()) m _ X ?_)
   refine ⟨h, vs.watch_vec, vs.watch_stk, vs.wsort,
     ArrSet h (sweepElsArArrs.filter (· ∉ [.watch_vec, .watch_stk, .wsort])) vs ⋆ R,
     st.bounds.dense.max_vars_lt, st.bounds.dense.wcap_lt, st.bounds.dense.cur_vars_le,
     st.bounds.dense.wlen_le, st.lens .watch_vec (by decide), st.lens .watch_stk (by decide),
-    st.lens .wsort (by decide), hdw.layout, (fun h => by cases h),
-    (fun _ => ⟨hw0_ne, hcr_ne⟩), sep_carve_push3.mp hm, ?_⟩
+    st.lens .wsort (by decide), st.inv.watches.layout, (fun _ => hne), (fun h => by cases h),
+    sep_carve_push3.mp hm, ?_⟩
   intro ok wlen' wusable' wvec' wstk' wsort' m'
   dsimp only
   intro hpost hm'
   let h' := (h.set_wlen wlen').set_wusable wusable'
   let vs' := { vs with watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
   obtain ⟨hwl', hwv_l', hws_l', hwsrt_l', hlay', hoth, hok_t, hok_f⟩ := hpost
-  have hdw' : DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wlen'.toNat
-      vs.arena wvec' wstk' :=
-    denseWatchesInv_of_push_occ hdw hlay' hoth
-      (fun ht => by
-        obtain ⟨h1, _, h2, h3, h4, h5⟩ := hok_t ht
-        exact ⟨h1, h2, h3, h4, h5 rfl⟩)
-      hok_f hw0_f hw0_3 hcr_lt hcr_ref
-  have hmw' : ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat
-      h'.dense_mode vs'.arena vs'.watch_vec vs'.watch_stk := by
-    have hdm' : h'.dense_mode ≠ 0#64 := hdm
-    simp only [ModeWatchesInv, hdm', ↓reduceIte]; exact hdw'
-  have hw' := coreWitnessInv_update_arena_watches_lvl0 (h' := h') (vs' := vs') st.inv.witness
-    st.inv.cur_level_zero rfl st.inv.cur_level_zero rfl st.inv.witness.inconsistent_sound
-    rfl rfl rfl rfl rfl rfl st.inv.witness.arena hmw' st.inv.witness.srch_ok
-  have st' : ElsState sweepElsArArrs F0 F_cur h0 vs0 h' vs' :=
+  have hdw' := denseWatchesExceptL_of_push_bin st.inv.watches hne_skip hlay' hoth
+    (fun ht => by
+      obtain ⟨h1, _, h2, h3, h4, _⟩ := hok_t ht
+      exact ⟨h1, by rw [h2]; rfl, h3, h4⟩)
+    hok_f hbin hne hpay_lt hent
+  have st' : ElsState F0 F_cur skipL h0 vs0 h' vs' :=
     { frame := (st.frame.trans (sweepDenseFrame_set_wlen st.inv.cur_level_zero wlen')).trans
         (sweepDenseFrame_set_wusable (h := h.set_wlen wlen') st.inv.cur_level_zero wusable')
       cur_vars := st.cur_vars
       fuel := st.fuel
       bounds := sweepHdrBounds_set_wusable (sweepHdrBounds_set_wlen st.bounds wlen' hwl') wusable'
-      inv := ⟨hw', st.inv.cur_level_zero, st.inv.lit_marks_clear, st.inv.arena_nodup, hdm⟩
+      inv :=
+        { trail_ok := clauseTrailOk_congr st.inv.trail_ok rfl rfl rfl
+            st.inv.trail_ok.inconsistent_sound rfl rfl rfl rfl rfl rfl
+          cur_level_zero := st.inv.cur_level_zero
+          arena := st.inv.arena
+          watches := hdw'
+          srch_ok := st.inv.srch_ok
+          lit_marks_clear := st.inv.lit_marks_clear
+          arena_nodup := st.inv.arena_nodup
+          dense_nz := st.inv.dense_nz }
       lens := fun a ha => by
         cases a <;> first | exact hwv_l' | exact hws_l' | exact hwsrt_l' | exact st.lens _ ha
       unowned := fun a ha => by
         cases a <;> first | exact absurd (by decide) ha | exact st.unowned _ ha
-      repr := st.repr
+      repr_eq := st.repr_eq
+      lm_eq := st.lm_eq
+      gu_other := st.gu_other
       refs := st.refs }
   have hcarve' := ArrSet.carve (h := h') (as := sweepElsArArrs) (vs := vs')
     [.watch_vec, .watch_stk, .wsort] hsub sweepElsArArrs_nodup (by decide)
@@ -947,169 +1268,137 @@ public theorem els_call_push_watch_occ {Γ : Env} {rs : List Ty} {Q : Post rs} {
     have hnot : a ∉ ([.watch_vec, .watch_stk, .wsort] : List ArrayFieldTag) := by
       simpa [List.mem_filter] using (List.mem_filter.mp ha).2
     cases a <;> first | exact absurd (by decide) hnot | rfl
-  refine hk ok h' vs' m' st' ?_
+  refine hk ok h' vs' m' st' rfl rfl rfl (fun hsk => hoth skipL hsk (Ne.symm hne_skip)) ?_
   rw [hcarve', hrest_eq]
   exact sep_carve_push3.mpr hm'
 
-/-- Wrapper for `kissat_sweep_substitute_arena(hp, cr, rl)` over `sweepElsArArrs`. -/
-public theorem els_call_substitute_arena {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hElsAr : Γ.Has "kissat_sweep_substitute_arena" sweepElsArSpec)
-    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
-    {cr rl : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
+/-- Wrapper for `kissat_push_watch(hp, lit, w0, cr, 2)` over `sweepElsArArrs` with
+`SweepDenseInvExceptL` (`lit ≠ skipL`). Preserves `skipL`'s watch slice verbatim! -/
+public theorem els_call_push_watch_occ {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (hPush : Γ.Has "kissat_push_watch" pushWatchSpec)
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {skipL : Nat} {hp : BitVec 64}
+    {h0 h : FullHdr} {vs0 vs : ArrVals} {lit w0 cr : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
     {k : Tup Val [.bool] → Expr Val Cont rs}
-    (st : ElsState sweepElsArArrs F0 F_cur h0 vs0 h vs)
-    (hcr : cr.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
-    (hrl : rl.toNat < 2 * h.cur_vars.toNat)
+    (st : ElsState F0 F_cur skipL h0 vs0 h vs) (hne_skip : lit.toNat ≠ skipL)
+    (hnb : (w0 &&& 0x80000000#32) = 0#32) (hw0_ne : w0 ≠ 0xFFFFFFFF#32) (hsz3 : 3 ≤ w0.toNat)
+    (hcr_lt : cr.toNat < 0x80000000) (hcr_ne : cr ≠ 0xFFFFFFFF#32)
+    (hcr_ref : cr.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
     (hm : (Eq (h.At hp) ⋆ ArrSet h sweepElsArArrs vs ⋆ R) m)
     (hk : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      ElsState sweepElsArArrs F0 F_cur h0 vs0 h' vs' →
-      (ok = false → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
+      ElsState F0 F_cur skipL h0 vs0 h' vs' →
+      vs'.arena = vs.arena → vs'.tmp_lits = vs.tmp_lits → vs'.scratch_buf = vs.scratch_buf →
+      (skipL < 2 * h.cur_vars.toNat →
+        watchSize vs'.watch_vec skipL = watchSize vs.watch_vec skipL ∧
+        ∀ j < watchSize vs.watch_vec skipL,
+          vs'.watch_stk[watchOff vs'.watch_vec skipL + j]? =
+            vs.watch_stk[watchOff vs.watch_vec skipL + j]?) →
       (Eq (h'.At hp) ⋆ ArrSet h' sweepElsArArrs vs' ⋆ R) m' →
       wp Γ Q X (k (ok, ())) m') :
     wp Γ Q X
-      (Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "kissat_sweep_substitute_arena"
-        (Arg.var hp, Arg.var cr, Arg.var rl, ()) k) m := by
-  refine wp_call_of_spec _ k (hElsAr (hp, cr, rl, ()) m _ X ?_)
-  refine ⟨h, F0, F_cur, vs, R, st.bounds, st.inv, st.lens, hcr, hrl, st.repr, hm, ?_⟩
-  intro ok h' vs' m' hfr' hcv' hfl' hb' hinv' hlen' hun' hrefs' hrepr' hfail' hm'
-  exact hk ok h' vs' m'
-    ⟨st.frame.trans hfr', hcv'.trans st.cur_vars, hfl'.trans st.fuel, hb', hinv', hlen',
-     fun a ha => (hun' a ha).trans (st.unowned a ha), hrepr', hrefs'.trans st.refs⟩ hfail' hm'
+      (Expr.call (as := [i64, i32, i32, i32, i32]) (bs := [.bool]) "kissat_push_watch"
+        (Arg.var hp, Arg.var lit, Arg.var w0, Arg.var cr, Arg.imm 2, ()) k) m := by
+  have hsub : [.watch_vec, .watch_stk, .wsort] ⊆ sweepElsArArrs := by decide
+  have hcarve := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
+    [.watch_vec, .watch_stk, .wsort] hsub sweepElsArArrs_nodup (by decide)
+  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarve
+  rw [hcarve] at hm
+  refine wp_call_of_spec _ k (hPush (hp, lit, w0, cr, 2#32, ()) m _ X ?_)
+  refine ⟨h, vs.watch_vec, vs.watch_stk, vs.wsort,
+    ArrSet h (sweepElsArArrs.filter (· ∉ [.watch_vec, .watch_stk, .wsort])) vs ⋆ R,
+    st.bounds.dense.max_vars_lt, st.bounds.dense.wcap_lt, st.bounds.dense.cur_vars_le,
+    st.bounds.dense.wlen_le, st.lens .watch_vec (by decide), st.lens .watch_stk (by decide),
+    st.lens .wsort (by decide), st.inv.watches.layout, (fun h => by cases h),
+    (fun _ => ⟨hw0_ne, hcr_ne⟩), sep_carve_push3.mp hm, ?_⟩
+  intro ok wlen' wusable' wvec' wstk' wsort' m'
+  dsimp only
+  intro hpost hm'
+  let h' := (h.set_wlen wlen').set_wusable wusable'
+  let vs' := { vs with watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
+  obtain ⟨hwl', hwv_l', hws_l', hwsrt_l', hlay', hoth, hok_t, hok_f⟩ := hpost
+  have hdw' := denseWatchesExceptL_of_push_occ st.inv.watches hne_skip hlay' hoth
+    (fun ht => by
+      obtain ⟨h1, _, h2, h3, h4, h5⟩ := hok_t ht
+      exact ⟨h1, by rw [h2]; rfl, h3, h4, h5 rfl⟩)
+    hok_f hnb hsz3 hcr_lt hcr_ref
+  have st' : ElsState F0 F_cur skipL h0 vs0 h' vs' :=
+    { frame := (st.frame.trans (sweepDenseFrame_set_wlen st.inv.cur_level_zero wlen')).trans
+        (sweepDenseFrame_set_wusable (h := h.set_wlen wlen') st.inv.cur_level_zero wusable')
+      cur_vars := st.cur_vars
+      fuel := st.fuel
+      bounds := sweepHdrBounds_set_wusable (sweepHdrBounds_set_wlen st.bounds wlen' hwl') wusable'
+      inv :=
+        { trail_ok := clauseTrailOk_congr st.inv.trail_ok rfl rfl rfl
+            st.inv.trail_ok.inconsistent_sound rfl rfl rfl rfl rfl rfl
+          cur_level_zero := st.inv.cur_level_zero
+          arena := st.inv.arena
+          watches := hdw'
+          srch_ok := st.inv.srch_ok
+          lit_marks_clear := st.inv.lit_marks_clear
+          arena_nodup := st.inv.arena_nodup
+          dense_nz := st.inv.dense_nz }
+      lens := fun a ha => by
+        cases a <;> first | exact hwv_l' | exact hws_l' | exact hwsrt_l' | exact st.lens _ ha
+      unowned := fun a ha => by
+        cases a <;> first | exact absurd (by decide) ha | exact st.unowned _ ha
+      repr_eq := st.repr_eq
+      lm_eq := st.lm_eq
+      gu_other := st.gu_other
+      refs := st.refs }
+  have hcarve' := ArrSet.carve (h := h') (as := sweepElsArArrs) (vs := vs')
+    [.watch_vec, .watch_stk, .wsort] hsub sweepElsArArrs_nodup (by decide)
+  simp only [ArrSet.cons, ArrSet.nil, arrAtom, sep_emp, sep_assoc] at hcarve'
+  have hrest_eq : ArrSet h' (sweepElsArArrs.filter (· ∉ [.watch_vec, .watch_stk, .wsort])) vs' =
+      ArrSet h (sweepElsArArrs.filter (· ∉ [.watch_vec, .watch_stk, .wsort])) vs := by
+    rw [ArrSet.congr_hdr (h' := h) rfl]
+    refine ArrSet.congr_vals fun a ha => ?_
+    have hnot : a ∉ ([.watch_vec, .watch_stk, .wsort] : List ArrayFieldTag) := by
+      simpa [List.mem_filter] using (List.mem_filter.mp ha).2
+    cases a <;> first | exact absurd (by decide) hnot | rfl
+  refine hk ok h' vs' m' st' rfl rfl rfl (fun hsk => hoth skipL hsk (Ne.symm hne_skip)) ?_
+  rw [hcarve', hrest_eq]
+  exact sep_carve_push3.mpr hm'
 
-/-- Wrapper for `kissat_sweep_substitute_literal(hp, l, rl)` over `sweepDenseElsArrs`. -/
-public theorem els_call_substitute_literal {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hElsLit : Γ.Has "kissat_sweep_substitute_literal" sweepElsLitSpec)
+/-- Wrapper for `kissat_sweep_substitute_arena(hp, cr, l, rl)` over `sweepElsArArrs`. -/
+public theorem els_call_substitute_arena {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (hElsAr : Γ.Has "kissat_sweep_substitute_arena" sweepElsArSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
-    {l rl : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
-    {k : Tup Val [.bool] → Expr Val Cont rs}
-    (st : ElsState sweepDenseElsArrs F0 F_cur h0 vs0 h vs)
+    {cr l rl : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
+    {k : Tup Val [i64] → Expr Val Cont rs}
+    (st : ElsState F0 F_cur l.toNat h0 vs0 h vs)
+    (hcr : cr.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
     (hl : l.toNat < 2 * h.cur_vars.toNat) (hrl : rl.toNat < 2 * h.cur_vars.toNat)
+    (hneq : l.toNat / 2 ≠ rl.toNat / 2)
     (heqv : LitEquiv (cnfOfClauses F_cur) l.toNat rl.toNat)
-    (hm : (Eq (h.At hp) ⋆ ArrSet h sweepDenseElsArrs vs ⋆ R) m)
-    (hk : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      ElsState sweepDenseElsArrs F0 F_cur h0 vs0 h' vs' →
-      vs'.work_stk2 = vs.work_stk2 →
-      (ok = false → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
-      (Eq (h'.At hp) ⋆ ArrSet h' sweepDenseElsArrs vs' ⋆ R) m' →
-      wp Γ Q X (k (ok, ())) m') :
+    (hm : (Eq (h.At hp) ⋆ ArrSet h sweepElsArArrs vs ⋆ R) m)
+    (hk : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+      ElsState F0 F_cur l.toNat h0 vs0 h' vs' →
+      vs'.scratch_buf = vs.scratch_buf →
+      watchSize vs'.watch_vec l.toNat = watchSize vs.watch_vec l.toNat →
+      (∀ j < watchSize vs.watch_vec l.toNat,
+        vs'.watch_stk[watchOff vs'.watch_vec l.toNat + j]? =
+          vs.watch_stk[watchOff vs.watch_vec l.toNat + j]?) →
+      (r >>> 32 = 0#64 ∨ r >>> 32 = 1#64 ∨ r >>> 32 = 2#64 ∨ r >>> 32 = 3#64 ∨
+        r >>> 32 = 4#64) →
+      (r >>> 32 = 2#64 →
+        (r &&& 0xFFFFFFFF#64).toNat < 2 * h'.cur_vars.toNat ∧
+        (cnfOfClauses F_cur).EntailsClause
+          (cnfClause [rl.toNat, (r &&& 0xFFFFFFFF#64).toNat])) →
+      (r >>> 32 = 3#64 →
+        3 ≤ (r &&& 0xFFFFFFFF#64).toNat ∧ (r &&& 0xFFFFFFFF#64).toNat < 0x80000000) →
+      (Eq (h'.At hp) ⋆ ArrSet h' sweepElsArArrs vs' ⋆ R) m' →
+      wp Γ Q X (k (r, ())) m') :
     wp Γ Q X
-      (Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "kissat_sweep_substitute_literal"
-        (Arg.var hp, Arg.var l, Arg.var rl, ()) k) m := by
-  have hcarve := ArrSet.carve (h := h) (as := sweepDenseElsArrs) (vs := vs)
-    sweepElsArArrs sweepElsArArrs_sub_sweepDenseEls sweepDenseElsArrs_nodup sweepElsArArrs_nodup
-  rw [hcarve] at hm
-  refine wp_call_of_spec _ k (hElsLit (hp, l, rl, ()) m _ X ?_)
-  refine ⟨h, F0, F_cur, vs,
-    ArrSet h (sweepDenseElsArrs.filter (· ∉ sweepElsArArrs)) vs ⋆ R,
-    st.bounds, st.inv, arrLensOk_subset sweepElsArArrs_sub_sweepDenseEls st.lens,
-    hl, hrl, heqv, st.repr, sep_carve_sub.mp hm, ?_⟩
-  intro ok h' vs' m' hfr' hcv' hfl' hb' hinv' hlen' hun' hrefs' hrepr' hfail' hm'
-  have hlen_all : ArrLensOk h' sweepDenseElsArrs vs' :=
-    arrLensOk_merge hfr'.hdr.cfg st.lens hlen' hun'
-  have hun_all : ∀ a, a ∉ sweepDenseElsArrs → vs' a = vs0 a := fun a ha =>
-    (hun' a fun hm => ha (sweepElsArArrs_sub_sweepDenseEls hm)).trans (st.unowned a ha)
-  have hws2 : vs'.work_stk2 = vs.work_stk2 := hun' .work_stk2 (by decide)
-  obtain ⟨_, h2⟩ := arrSet_carve_sub_congr (h := h) (h' := h')
-    sweepElsArArrs_sub_sweepDenseEls sweepDenseElsArrs_nodup sweepElsArArrs_nodup
-    hfr'.hdr.cfg hun'
-  have hrest_eq : ArrSet h (sweepDenseElsArrs.filter (· ∉ sweepElsArArrs)) vs =
-      ArrSet h' (sweepDenseElsArrs.filter (· ∉ sweepElsArArrs)) vs' := by
-    rw [ArrSet.congr_hdr hfr'.hdr.cfg]
-    refine ArrSet.congr_vals fun a ha => ?_
-    exact (hun' a (by simpa [List.mem_filter] using (List.mem_filter.mp ha).2)).symm
-  refine hk ok h' vs' m'
-    ⟨st.frame.trans hfr', hcv'.trans st.cur_vars, hfl'.trans st.fuel, hb', hinv', hlen_all,
-     hun_all, hrepr', hrefs'.trans st.refs⟩ hws2 hfail' ?_
-  rw [h2, ← hrest_eq]
-  exact sep_carve_sub.mpr hm'
-
-private def mergeDenseProp (vs_old vs_new : ArrVals) : ArrVals :=
-  { vs_old with
-    values := vs_new.values, flags := vs_new.flags, level := vs_new.level,
-    reason := vs_new.reason, trail := vs_new.trail, trail_pos := vs_new.trail_pos,
-    watch_vec := vs_new.watch_vec, arena := vs_new.arena, watch_stk := vs_new.watch_stk,
-    phases := vs_new.phases }
-
-/-- Wrapper for `kissat_dense_propagate(hp)` over `sweepDenseElsArrs`. -/
-public theorem els_call_dense_propagate {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (hProp : Γ.Has "kissat_dense_propagate" densePropagateSpec)
-    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    {k : Tup Val [.bool] → Expr Val Cont rs}
-    (st : ElsState sweepDenseElsArrs F0 F_cur h0 vs0 h vs)
-    (hm : (Eq (h.At hp) ⋆ ArrSet h sweepDenseElsArrs vs ⋆ R) m)
-    (hk : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      ElsState sweepDenseElsArrs F0 F_cur h0 vs0 h' vs' →
-      vs'.work_stk2 = vs.work_stk2 →
-      (ok = false → F0.Unsat ∧ h'.inconsistent ≠ 0#64) →
-      (Eq (h'.At hp) ⋆ ArrSet h' sweepDenseElsArrs vs' ⋆ R) m' →
-      wp Γ Q X (k (ok, ())) m') :
-    wp Γ Q X
-      (Expr.call (as := [i64]) (bs := [.bool]) "kissat_dense_propagate"
-        (Arg.var hp, ()) k) m := by
-  have hcarve := ArrSet.carve (h := h) (as := sweepDenseElsArrs) (vs := vs)
-    densePropArrs densePropArrs_sub_sweepDenseEls sweepDenseElsArrs_nodup densePropArrs_nodup
-  rw [hcarve] at hm
-  refine wp_call_of_spec _ k (hProp (hp, ()) m _ X ?_)
-  refine ⟨h, F0, F_cur, vs,
-    ArrSet h (sweepDenseElsArrs.filter (· ∉ densePropArrs)) vs ⋆ R,
-    st.bounds.dense, arrLensOk_subset densePropArrs_sub_sweepDenseEls st.lens,
-    st.inv.witness.toLevel0 st.inv.cur_level_zero, st.inv.arena_nodup, st.inv.dense_nz,
-    sep_carve_sub.mp hm, ?_⟩
-  intro ok h' vs' m' hfr' hb' hlen' hl0' hnd' hte_le _ hfail' hm'
-  let vsm := mergeDenseProp vs vs'
-  have hout : ∀ a, a ∉ densePropArrs → vsm a = vs a := fun a ha => by
-    cases a <;> first | rfl | exact absurd (by decide) ha
-  have hin : ∀ a ∈ densePropArrs, vsm a = vs' a := fun a ha => by
-    cases a <;> first | rfl | exact absurd ha (by decide)
-  have hlen_sub : ArrLensOk h' densePropArrs vsm := fun a ha => by rw [hin a ha]; exact hlen' a ha
-  have hlen_all : ArrLensOk h' sweepDenseElsArrs vsm :=
-    arrLensOk_merge hfr'.hdr.cfg st.lens hlen_sub hout
-  have hun_all : ∀ a, a ∉ sweepDenseElsArrs → vsm a = vs0 a := fun a ha =>
-    (hout a fun hm => ha (densePropArrs_sub_sweepDenseEls hm)).trans (st.unowned a ha)
-  have hmv' : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hfr'.hdr.cfg
-  have hft0 : (vsm.frame_trail[0]?.getD 0#32).toNat ≤ h'.trail_end.toNat := by
-    have h0' := st.inv.witness.frame_trail_lt 0 (Nat.zero_le _)
-    have : vsm.frame_trail = vs.frame_trail := rfl
-    rw [this]; omega
-  have hl0m : Level0WitnessInv F0 F_cur h' vsm :=
-    { cur_level_zero := hl0'.cur_level_zero
-      ext_sound := hl0'.ext_sound
-      inconsistent_sound := hl0'.inconsistent_sound
-      arena := hl0'.arena
-      watches := hl0'.watches
-      trail_lits_lt := hl0'.trail_lits_lt
-      trail_vars_nodup := hl0'.trail_vars_nodup
-      vals_domain := hl0'.vals_domain
-      vals_true_iff := hl0'.vals_true_iff
-      vals_false_iff := hl0'.vals_false_iff
-      lvl_zero := hl0'.lvl_zero
-      level0_sound := hl0'.level0_sound
-      trail_pos_inv := hl0'.trail_pos_inv
-      level0_rsn_none := hl0'.level0_rsn_none
-      srch_ok := hl0'.srch_ok }
-  have hinv' : SweepDenseInvW F0 F_cur h' vsm :=
-    sweepDenseInvW_of_denseProp hl0m hnd'
-      (by rw [hmv']; exact st.inv.lit_marks_clear)
-      (by rw [hfr'.dense_mode]; exact st.inv.dense_nz) hft0
-  have hfrStep : SweepDenseFrame h h' := sweepDenseFrame_of_denseProp hfr' hl0'.cur_level_zero
-  have hrepr' : CongReprInv F_cur (2 * h'.cur_vars.toNat) vsm.repr := by
-    rw [hfr'.hdr.cur_vars]; exact st.repr
-  have hArr : ArrSet h' densePropArrs vsm = ArrSet h' densePropArrs vs' := ArrSet.congr_vals hin
-  obtain ⟨_, h2⟩ := arrSet_carve_sub_congr (h := h) (h' := h')
-    densePropArrs_sub_sweepDenseEls sweepDenseElsArrs_nodup densePropArrs_nodup
-    hfr'.hdr.cfg hout
-  have hrest_eq : ArrSet h (sweepDenseElsArrs.filter (· ∉ densePropArrs)) vs =
-      ArrSet h' (sweepDenseElsArrs.filter (· ∉ densePropArrs)) vsm := by
-    rw [ArrSet.congr_hdr hfr'.hdr.cfg]
-    refine ArrSet.congr_vals fun a ha => ?_
-    exact (hout a (by simpa [List.mem_filter] using (List.mem_filter.mp ha).2)).symm
-  refine hk ok h' vsm m'
-    ⟨st.frame.trans hfrStep, hfr'.hdr.cur_vars.trans st.cur_vars, hfr'.fuel.trans st.fuel,
-     sweepHdrBounds_of_denseProp st.bounds hfr' hb', hinv', hlen_all, hun_all, hrepr',
-     hfr'.arena_refs.trans st.refs⟩
-    rfl hfail' ?_
-  rw [h2, hArr, ← hrest_eq]
-  exact sep_carve_sub.mpr hm'
+      (Expr.call (as := [i64, i32, i32, i32]) (bs := [i64]) "kissat_sweep_substitute_arena"
+        (Arg.var hp, Arg.var cr, Arg.var l, Arg.var rl, ()) k) m := by
+  refine wp_call_of_spec _ k (hElsAr (hp, cr, l, rl, ()) m _ X ?_)
+  refine ⟨h, F0, F_cur, vs, R, st.bounds, st.inv, st.lens, hcr, hl, hrl, hneq, heqv, hm, ?_⟩
+  intro r h' vs' m' hfr' hcv' hfl' hb' hinv' hlen' hun' hrp' hlm' hscr' hrefs' hsz' hcpy' hgu'
+    hst' hst2' hst3' hm'
+  exact hk r h' vs' m'
+    ⟨st.frame.trans hfr', hcv'.trans st.cur_vars, hfl'.trans st.fuel, hb', hinv', hlen',
+     fun a ha => (hun' a ha).trans (st.unowned a ha), hrp'.trans st.repr_eq,
+     hlm'.trans st.lm_eq, fun i hi h24 h25 => (hgu' i hi h24 h25).trans (st.gu_other i hi h24 h25),
+     hrefs'.trans st.refs⟩
+    hscr' hsz' hcpy' hst' hst2' hst3' hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

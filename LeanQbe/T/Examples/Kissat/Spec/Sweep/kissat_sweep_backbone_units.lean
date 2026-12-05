@@ -46,7 +46,7 @@ initial `SweepPartStackOk` equivalence partition in `sim_sig`. -/
         SweepHwmOk h' vs'.glue_used vs'.scratch_buf →
         (r = 0xFFFFFFFFFFFFFFFF#64 → F0.Unsat) →
         (r ≠ 0xFFFFFFFFFFFFFFFF#64 →
-          r.toNat ≤ nv.toNat + 1 ∧
+          r.toNat ≤ 2 * h'.max_vars.toNat ∧
           SweepPartStackOk ks'.nv.toNat h'.max_vars.toNat r.toNat vs'.sim_sig) →
         (Eq (h'.At hp) ⋆ ArrSet h' sweepUnitsArrs vs' ⋆ R) m' →
         Q (r, ()) m'

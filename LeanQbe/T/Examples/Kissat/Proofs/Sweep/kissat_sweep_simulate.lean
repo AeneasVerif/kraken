@@ -14,7 +14,6 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
-import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.SimHelpers
 import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
@@ -51,13 +50,15 @@ private theorem sim_set_fuel_self (h : FullHdr) : h.set_fuel h.fuel = h := by
   cases h; rfl
 
 private theorem sim_vs_self (vs : ArrVals) :
-    { vs with sim_sig := vs.sim_sig, scratch_buf := vs.scratch_buf } = vs := by
+    ((vs.set .sim_sig vs.sim_sig).set .glue_used vs.glue_used).set .scratch_buf vs.scratch_buf =
+      vs := by
   cases vs; rfl
 
 private theorem sim_arr_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h sweepSimArrs vs =
       (array (t := i32) h.work_stk1 vs.work_stk1 ⋆
        array (t := i64) h.sim_sig vs.sim_sig ⋆
+       array (t := i32) h.glue_used vs.glue_used ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf) := by
   simp only [sweepSimArrs, ArrSet.cons, ArrSet.nil, arrAtom, array64_eq_array, sep_emp, sep_assoc]
 
@@ -69,7 +70,8 @@ private theorem sim_tailEq_trans {L : KittenLayout} {ks0 ks1 ks2 : KittenState}
     have b := h12.2.2 v (h01.1 ▸ hv1) (h01.2.1 ▸ hv2)
     exact ⟨b.1.trans a.1, b.2.1.trans a.2.1, b.2.2.1.trans a.2.2.1,
       b.2.2.2.1.trans a.2.2.2.1, b.2.2.2.2.1.trans a.2.2.2.2.1,
-      b.2.2.2.2.2.1.trans a.2.2.2.2.2.1, b.2.2.2.2.2.2.trans a.2.2.2.2.2.2⟩⟩
+      b.2.2.2.2.2.1.trans a.2.2.2.2.2.1, b.2.2.2.2.2.2.1.trans a.2.2.2.2.2.2.1,
+      b.2.2.2.2.2.2.2.1.trans a.2.2.2.2.2.2.2.1, b.2.2.2.2.2.2.2.2.trans a.2.2.2.2.2.2.2.2⟩⟩
 
 /-- FrameCalc WP soundness proof for `kissat_sweep_simulate`. -/
 public theorem kissat_sweep_simulate_wp (Γ : Env)
@@ -88,6 +90,7 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
   have hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat := hkOk.toBounds.dense.cur_vars_le
   have hsig_len : vs.sim_sig.length = h.max_vars.toNat := hlen .sim_sig (by decide)
   have hws_len : vs.work_stk1.length = 2 * h.max_vars.toNat := hlen .work_stk1 (by decide)
+  have hgu_len : vs.glue_used.length = 64 := hlen .glue_used (by decide)
   have hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat := hlen .scratch_buf (by decide)
   have hmin_scr : kittenMinScr ≤ h.scratch_cap.toNat := hcone.scr_ge
   have hL : L.Valid := kittenLayoutOfCap_valid hmin_scr hcap_lt
@@ -106,13 +109,15 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
         fsteps_nogrp
         · ftactic =>
             have hsf := sim_set_fuel_self h; have hvs := sim_vs_self vs
-            exact hQ 0#32 h.fuel vs.sim_sig vs.scratch_buf m hsig_len hscr_len (Nat.le_refl _)
-              (by rw [hsf, hvs]; exact hcone) (by rw [hsf]; exact hhw)
+            exact hQ 0#32 h.fuel vs.sim_sig vs.glue_used vs.scratch_buf m hsig_len hgu_len
+              hscr_len (Nat.le_refl _) (fun _ _ _ _ => rfl) (fun _ _ => rfl) rfl
+              (by rw [hsf, hvs]; exact hcone) (by rw [hsf, hvs]; exact hhw)
               (fun hc => by contradiction) (fun _ => by decide) (by rw [hsf, hvs]; exact hm)
         · ftactic =>
             have hsf := sim_set_fuel_self h; have hvs := sim_vs_self vs
-            exact hQ 0#32 h.fuel vs.sim_sig vs.scratch_buf m hsig_len hscr_len (Nat.le_refl _)
-              (by rw [hsf, hvs]; exact hcone) (by rw [hsf]; exact hhw)
+            exact hQ 0#32 h.fuel vs.sim_sig vs.glue_used vs.scratch_buf m hsig_len hgu_len
+              hscr_len (Nat.le_refl _) (fun _ _ _ _ => rfl) (fun _ _ => rfl) rfl
+              (by rw [hsf, hvs]; exact hcone) (by rw [hsf, hvs]; exact hhw)
               (fun hc => by contradiction) (fun _ => by decide) (by rw [hsf, hvs]; exact hm)
         · ftactic =>
             have hkPtr := sim_kPtr_eq L hL h.scratch_buf
@@ -123,6 +128,7 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
               ftactic =>
                 let Rloop :=
                   Eq (h.At hp) ⋆ array (t := i32) h.work_stk1 vs.work_stk1 ⋆
+                  array (t := i32) h.glue_used vs.glue_used ⋆
                   array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R
                 refine wp_loop_inv (ts := [i32])
                   (fun (i, ()) ml => i.toNat ≤ nv.toNat ∧ ∃ sig : List (BitVec 64),
@@ -169,8 +175,9 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                               exact ⟨by grind, sig', hsig'.trans hsigL,
                                 sep_cast hm_next (by simp only [sep_assoc])⟩
                     · ftactic =>
-                        have hinv : KittenInv L (ConeModelSet F_cur vs.work_stk1 nv.toNat) ks :=
-                          hks ▸ hcone.inv
+                        let P := ConeModelSet F_cur (sweepKExt L vs.scratch_buf) ks.nv.toNat
+                        have hinv : KittenInv L P ks := by
+                          dsimp only [P]; rw [hks]; exact hcone.inv
                         let E := kittenSubOf L ks.max_v.toNat
                         have hE : E.Valid := kittenSubOf_valid hL ks.max_v.toNat
                         have hE_eff : E.effV = ks.max_v.toNat := kittenSubOf_effV hinv.heff
@@ -199,6 +206,7 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                               sim_hdr_set_nassump ks 0#32
                             have hm1_k : (array (t := i64) h.sim_sig sig ⋆ Eq (h.At hp) ⋆
                                 array (t := i32) h.work_stk1 vs.work_stk1 ⋆
+                                array (t := i32) h.glue_used vs.glue_used ⋆
                                 array (t := i32) h.scratch_buf (vs.scratch_buf.take L.k6Base) ⋆
                                 kittenMem E (L.kPtr h.scratch_buf) ks1 ⋆ R) m1 := by
                               dsimp only [FullHdr.At]
@@ -213,43 +221,66 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                                 array (t := i32) h.scratch_buf (vs.scratch_buf.take L.k6Base) ⋆
                                 kittenMem E (L.kPtr h.scratch_buf) ks1 ⋆
                                 (array (t := i32) h.work_stk1 vs.work_stk1 ⋆
-                                  array (t := i64) h.sim_sig sig ⋆ R)) m1 :=
+                                  array (t := i64) h.sim_sig sig ⋆
+                                  array (t := i32) h.glue_used vs.glue_used ⋆ R)) m1 :=
                               sep_cast hm1_k (by ac_rfl)
                             have hsh1 : ks1.ShapesOk E := { hsh_ks with }
                             have hinv1 := kittenInv_set_nassump0 hinv
                             have htl1 := kittenTailEq_set_nassump (L := L) ks 0#32
                             have hj1 := sim_join_scratch
                               (R0 := Eq (h.At hp) ⋆ array (t := i32) h.work_stk1 vs.work_stk1 ⋆
-                                array (t := i64) h.sim_sig sig ⋆ R)
+                                array (t := i64) h.sim_sig sig ⋆
+                                array (t := i32) h.glue_used vs.glue_used ⋆ R)
                               hL_scr hscr_len hE (kittenSubOf_cap L ks.max_v.toNat) hsh1 hE_mv
                               (sep_cast hm1 (by ac_rfl))
                             dsimp only at hj1
-                            rcases hj1 with ⟨hscr1_len, _, hof1, hm1_arr⟩
+                            rcases hj1 with ⟨hscr1_len, hpre1, hof1, hm1_arr⟩
                             let scr1 := vs.scratch_buf.take L.k6Base ++ kittenToSlab ks1
                             c0_hcall hSolve
-                            refine ⟨h, scr1, ConeModelSet F_cur vs.work_stk1 nv.toNat,
+                            refine ⟨h, vs.glue_used, scr1, P,
                               array (t := i32) h.work_stk1 vs.work_stk1 ⋆
                                 array (t := i64) h.sim_sig sig ⋆ R,
-                              hcap_lt, hscr1_len, hof1 ▸ hinv1,
-                              (by rw [hof1]; dsimp only [ks1]; rw [hks, hcone.nv_eq]; simp),
+                              hcap_lt, hgu_len, hscr1_len, hof1 ▸ hinv1, hcone.nv_le_maxV,
                               sep_cast hm1_arr (by ac_rfl), ?_⟩
-                            intro st0 fuel' scr2 m2
+                            intro st0 fuel' gu2 scr2 m2
                             dsimp only
-                            intro hscr2_len hfuel' _ hinv2 _ hnv2 htl2 hna2 _ _ _ hunsat2 hm2
+                            intro hgu2_len hscr2_len hfuel' hgu2_other hpre2_1 hinv2 _ hnv2 htl2
+                              hna2 _ _ _ hunsat2 hm2
+                            have hpre2 : ∀ i < L.k6Base, scr2[i]? = vs.scratch_buf[i]? :=
+                              fun i hi => (hpre2_1 i hi).trans (hpre1 i hi)
                             have htl12 : kittenTailEq L ks (kittenStateOfScratch L scr2) := by
                               rw [hof1] at htl2; exact sim_tailEq_trans htl1 htl2
-                            have hhw2 : SweepHwmOk (h.set_fuel fuel') vs.glue_used scr2 :=
-                              sweepHwmOk_setFuel_of_tailEq hhw (hks ▸ htl12) fuel'
+                            have hgu2_hwm : gu2[swpGuHwm]? = vs.glue_used[swpGuHwm]? :=
+                              hgu2_other swpGuHwm (by unfold swpGuHwm; omega)
+                                (by unfold swpGuHwm; decide) (by unfold swpGuHwm; decide)
+                            have hhw2 : SweepHwmOk (h.set_fuel fuel') gu2 scr2 := by
+                              have h0 := sweepHwmOk_setFuel_of_tailEq hhw (hks ▸ htl12) fuel'
+                              dsimp only [SweepHwmOk] at h0 ⊢
+                              rwa [hgu2_hwm]
                             have hnv2' :
-                                (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat)
-                                  scr2).nv = BitVec.ofNat 32 nv.toNat := by
-                              rw [hnv2]; simp
+                                (kittenStateOfScratch L scr2).nv =
+                                  (kittenStateOfScratch L vs.scratch_buf).nv := by
+                              rw [hnv2, hof1, ← hks]
+                            have hvs2_eq :
+                                ((vs.set .sim_sig sig).set .glue_used gu2).set .scratch_buf scr2 =
+                                  { vs with
+                                    sim_sig := sig
+                                    glue_used := gu2
+                                    scratch_buf := scr2 } := by
+                              cases vs; rfl
                             have hcone2 : SweepConeOk F_cur (h.set_fuel fuel')
-                                { vs with sim_sig := sig, scratch_buf := scr2 } nv.toNat :=
-                              sweepConeOk_of_sim hcone fuel' sig scr2 hinv2 hnv2'
+                                { vs with
+                                  sim_sig := sig
+                                  glue_used := gu2
+                                  scratch_buf := scr2 } nv.toNat :=
+                              sweepConeOk_of_sim hcone fuel' sig gu2 scr2 hscr_len hscr2_len
+                                hpre2 (by dsimp only [P] at hinv2; rwa [hks] at hinv2) hnv2'
                             have hm2_full : (Eq ((h.set_fuel fuel').At hp) ⋆
                                 ArrSet (h.set_fuel fuel') sweepSimArrs
-                                  { vs with sim_sig := sig, scratch_buf := scr2 } ⋆ R) m2 := by
+                                  { vs with
+                                    sim_sig := sig
+                                    glue_used := gu2
+                                    scratch_buf := scr2 } ⋆ R) m2 := by
                               rw [sim_arr_eq]
                               exact sep_cast hm2 (by ac_rfl)
                             sym =>
@@ -257,28 +288,33 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                               · ftactic =>
                                   have hna2' : (kittenStateOfScratch L scr2).nassump = 0#32 := by
                                     rw [hna2, hof1]
-                                  exact hQ 0xFFFFFFFF#32 fuel' sig scr2 m2 hsigL hscr2_len hfuel'
-                                    hcone2 hhw2
+                                  exact hQ 0xFFFFFFFF#32 fuel' sig gu2 scr2 m2 hsigL hgu2_len
+                                    hscr2_len hfuel' hgu2_other hpre2 hnv2'
+                                    (hvs2_eq.symm ▸ hcone2) (by rw [hvs2_eq]; exact hhw2)
                                     (fun _ => sim_unsat_empty_assump hna2'
                                       (hunsat2 (by assumption)))
-                                    (fun hne => absurd rfl hne) hm2_full
+                                    (fun hne => absurd rfl hne) (hvs2_eq.symm ▸ hm2_full)
                               · ftactic =>
-                                  exact hQ 0#32 fuel' sig scr2 m2 hsigL hscr2_len hfuel'
-                                    hcone2 hhw2 (fun hc => by contradiction) (fun _ => by decide)
-                                    hm2_full
+                                  exact hQ 0#32 fuel' sig gu2 scr2 m2 hsigL hgu2_len hscr2_len
+                                    hfuel' hgu2_other hpre2 hnv2' (hvs2_eq.symm ▸ hcone2)
+                                    (by rw [hvs2_eq]; exact hhw2) (fun hc => by contradiction)
+                                    (fun _ => by decide) (hvs2_eq.symm ▸ hm2_full)
                               · ftactic =>
                                   have hlen2 : ArrLensOk (h.set_fuel fuel') sweepSimArrs
-                                      { vs with sim_sig := sig, scratch_buf := scr2 } := by
+                                      { vs with
+                                        sim_sig := sig
+                                        glue_used := gu2
+                                        scratch_buf := scr2 } := by
                                     intro a ha
                                     simp only [sweepSimArrs, List.mem_cons,
                                       List.not_mem_nil, or_false] at ha
-                                    rcases ha with rfl | rfl | rfl
+                                    rcases ha with rfl | rfl | rfl | rfl
                                     · exact hws_len
                                     · exact hsigL
+                                    · exact hgu2_len
                                     · exact hscr2_len
-                                  have hnv_eff2 : nv.toNat ≤
+                                  have hknv_eff2 : (kittenStateOfScratch L scr2).nv.toNat ≤
                                       (kittenStateOfScratch L scr2).max_v.toNat := by
-                                    rw [← hnv2]
                                     have hle := hinv2.clauses.nv_le
                                     rw [kittenSubOf_effV hinv2.heff] at hle
                                     exact hle
@@ -288,17 +324,32 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                                         (Nat.le_mul_of_pos_left _ (by decide)))
                                   c0_hcall hSig
                                   refine ⟨h.set_fuel fuel',
-                                    { vs with sim_sig := sig, scratch_buf := scr2 }, R,
+                                    { vs with
+                                      sim_sig := sig
+                                      glue_used := gu2
+                                      scratch_buf := scr2 }, R,
                                     hmv_lt, hcap_lt, hcv_le,
-                                    hlen2, hinv2.heff, hnv_eff2, hnv_mx2,
+                                    hlen2, hinv2.heff, hcone.nv_le_maxV, hknv_eff2, hnv_mx2,
                                     hcone2.cone_lt, hm2_full, ?_⟩
                                   intro sig' m' hsig' hm'
+                                  have hvs'_eq :
+                                      ((vs.set .sim_sig sig').set .glue_used gu2).set
+                                        .scratch_buf scr2 =
+                                      { vs with
+                                        sim_sig := sig'
+                                        glue_used := gu2
+                                        scratch_buf := scr2 } := by
+                                    cases vs; rfl
                                   sym =>
                                     fsteps_nogrp
                                     ftactic =>
-                                      exact hQ 1#32 fuel' sig' scr2 m' hsig' hscr2_len hfuel'
-                                        (sweepConeOk_of_sim hcone fuel' sig' scr2 hinv2 hnv2')
-                                        hhw2 (fun hc => by contradiction) (fun _ => by decide)
-                                        (by simpa using hm')
+                                      exact hQ 1#32 fuel' sig' gu2 scr2 m' hsig' hgu2_len hscr2_len
+                                        hfuel' hgu2_other hpre2 hnv2'
+                                        (hvs'_eq.symm ▸ sweepConeOk_of_sim hcone fuel' sig' gu2 scr2
+                                          hscr_len hscr2_len hpre2
+                                          (by dsimp only [P] at hinv2; rwa [hks] at hinv2) hnv2')
+                                        (by rw [hvs'_eq]; exact hhw2)
+                                        (fun hc => by contradiction) (fun _ => by decide)
+                                        (by rw [hvs'_eq]; exact hm')
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

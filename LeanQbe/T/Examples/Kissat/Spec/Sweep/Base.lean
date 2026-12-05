@@ -36,6 +36,7 @@ open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Clause
 open LeanQbe.T.Examples.Kissat.Spec.Kitten
@@ -246,25 +247,44 @@ end SweepDenseFrame
   let w := sig[idx / 2]?.getD 0#64
   if idx % 2 = 0 then w.setWidth 32 else (w >>> 32).setWidth 32
 
-/-- Intrusive doubly-linked sweep-schedule list invariant over `tarjan_reach[0 ..< 2 * cv)` and
-`glue_used[6..7]` (`swp_prev` / `swp_next` pointers are either `0xFFFFFFFF#32` or `< cv`). -/
+/-- Intrusive acyclic doubly-linked sweep-schedule list over `tarjan_reach[0 ..< 2 * cv)`
+(`sw_prev` at `[0 ..< cv)`, `sw_next` at `[cv ..< 2 * cv)`) and `glue_used[6..7]`, witnessed by
+the duplicate-free list `nodes` of scheduled variables `< cv`. -/
+@[expose] def SweepSchedList (cv : Nat) (gu trc : List (BitVec 32)) (nodes : List Nat) : Prop :=
+  nodes.Nodup ∧ (∀ x ∈ nodes, x < cv) ∧
+  gu[swpGuFirst]?.getD 0xFFFFFFFF#32 =
+    (match nodes.head? with | none => 0xFFFFFFFF#32 | some v => BitVec.ofNat 32 v) ∧
+  gu[swpGuLast]?.getD 0xFFFFFFFF#32 =
+    (match nodes.getLast? with | none => 0xFFFFFFFF#32 | some v => BitVec.ofNat 32 v) ∧
+  (∀ v < cv, v ∉ nodes →
+    trc[v]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 ∧
+    trc[cv + v]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32) ∧
+  (∀ (i : Nat) (hi : i < nodes.length),
+    trc[nodes[i]'hi]?.getD 0xFFFFFFFF#32 =
+      (if h0 : 0 < i then BitVec.ofNat 32 (nodes[i - 1]'(by omega)) else 0xFFFFFFFF#32) ∧
+    trc[cv + nodes[i]'hi]?.getD 0xFFFFFFFF#32 =
+      (if h1 : i + 1 < nodes.length then BitVec.ofNat 32 (nodes[i + 1]'h1) else 0xFFFFFFFF#32))
+
+/-- Acyclic intrusive doubly-linked sweep-schedule invariant over `tarjan_reach[0 ..< 2 * cv)` and
+`glue_used[6..7]`. -/
 @[expose] def SweepSchedOk (cv : Nat) (gu trc : List (BitVec 32)) : Prop :=
-  let first := gu[swpGuFirst]?.getD 0xFFFFFFFF#32
-  let last := gu[swpGuLast]?.getD 0xFFFFFFFF#32
-  (first = 0xFFFFFFFF#32 ∨ first.toNat < cv) ∧
-  (last = 0xFFFFFFFF#32 ∨ last.toNat < cv) ∧
-  (∀ i < 2 * cv,
-    let w := trc[i]?.getD 0xFFFFFFFF#32
-    w = 0xFFFFFFFF#32 ∨ w.toNat < cv)
+  ∃ nodes, SweepSchedList cv gu trc nodes
 
 /-- Partition-stack invariant on `sim_sig[0 ..< part_n)` (`0xFFFFFFFF#32`-delimited classes of
-Kitten literals `< 2 * ks_nv`, terminated by `0xFFFFFFFF#32` when non-empty). -/
+Kitten literals `< 2 * ks_nv` with pairwise distinct variables, classes of size `≥ 2` when
+`2 < part_n`, terminated by `0xFFFFFFFF#32` when non-empty). -/
 @[expose] def SweepPartStackOk (ks_nv max_vars part_n : Nat) (sig : List (BitVec 64)) : Prop :=
   part_n ≤ 2 * max_vars ∧
   (∀ i < part_n,
     let w := sweepSimU32At sig i
     w = 0xFFFFFFFF#32 ∨ w.toNat < 2 * ks_nv) ∧
-  (0 < part_n → sweepSimU32At sig (part_n - 1) = 0xFFFFFFFF#32)
+  (0 < part_n → sweepSimU32At sig (part_n - 1) = 0xFFFFFFFF#32) ∧
+  (2 < part_n → ∀ i < part_n, sweepSimU32At sig i = 0xFFFFFFFF#32 →
+    2 ≤ i ∧ sweepSimU32At sig (i - 1) ≠ 0xFFFFFFFF#32 ∧
+    sweepSimU32At sig (i - 2) ≠ 0xFFFFFFFF#32) ∧
+  (∀ i < part_n, ∀ j < part_n, i ≠ j →
+    sweepSimU32At sig i ≠ 0xFFFFFFFF#32 → sweepSimU32At sig j ≠ 0xFFFFFFFF#32 →
+    (sweepSimU32At sig i).toNat / 2 ≠ (sweepSimU32At sig j).toNat / 2)
 
 /-- Union-find parent monotonicity (`repr[l] ≤ l`) on `0 ..< nlits`. -/
 @[expose] def CongReprWf (nlits : Nat) (repr : List (BitVec 32)) : Prop :=
@@ -303,13 +323,17 @@ Kitten literals `< 2 * ks_nv`, terminated by `0xFFFFFFFF#32` when non-empty). -/
 @[expose] def SweepTmkZero (cur_vars : Nat) (tmk : List (BitVec 32)) : Prop :=
   ∀ v < cur_vars, tmk[v]?.getD 0#32 = 0#32
 
-/-- Semantic invariant for the extracted local Kitten sub-problem (`nv` cone vars, `ks.nv` imported). -/
+/-- Semantic invariant for the extracted local Kitten sub-problem (`nv` cone vars,
+`ks.nv` imported). -/
 structure SweepConeOk (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (nv : Nat) :
     Prop where
   nv_pos : 1 ≤ nv
   nv_le_maxV : nv ≤ kittenMaxVars h.scratch_cap.toNat
   nv_le_cv : nv ≤ h.cur_vars.toNat
+  ks_nv_le_cv : (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat)
+    vs.scratch_buf).nv.toNat ≤ h.cur_vars.toNat
   cone_lt : ∀ i < nv, (vs.work_stk1[i]?.getD 0#32).toNat < h.cur_vars.toNat
+  cone_nodup : ∀ i < nv, ∀ j < nv, i ≠ j → vs.work_stk1[i]? ≠ vs.work_stk1[j]?
   kimp_ok : ∀ i < nv,
     let ki := vs.scratch_buf[1280 + i]?.getD 0xFFFFFFFF#32
     ki = 0xFFFFFFFF#32 ∨
@@ -321,6 +345,13 @@ structure SweepConeOk (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (nv
       vs.scratch_buf).nv.toNat,
     (vs.scratch_buf[1280 + kittenMaxVars h.scratch_cap.toNat + ki]?.getD 0#32).toNat <
       h.cur_vars.toNat
+  kext_nodup : ∀ a < (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat)
+      vs.scratch_buf).nv.toNat,
+    ∀ b < (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat)
+      vs.scratch_buf).nv.toNat,
+    a ≠ b →
+    vs.scratch_buf[1280 + kittenMaxVars h.scratch_cap.toNat + a]? ≠
+      vs.scratch_buf[1280 + kittenMaxVars h.scratch_cap.toNat + b]?
   scr_ge : kittenMinScr ≤ h.scratch_cap.toNat
   inv : KittenInv (kittenLayoutOfCap h.scratch_cap.toNat)
     (ConeModelSet F_cur (sweepKExt (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf)
@@ -370,6 +401,28 @@ structure SweepDenseInvW (F0 : CNF Nat) (F_cur : List (List Nat))
     (h : FullHdr) (vs : ArrVals) : Prop where
   witness : CoreWitnessInv F0 F_cur h vs
   cur_level_zero : h.cur_level = 0#64
+  lit_marks_clear : ∀ l < 2 * h.max_vars.toNat, vs.lit_mark[l]?.getD 0#8 = 0#8
+  arena_nodup : ArenaVarsNodup h.arena_len.toNat vs.arena
+  dense_nz : h.dense_mode ≠ 0#64
+
+/-- Dense watch invariant on all literals except `skipL` (which is mid-compaction in
+`kissat_sweep_substitute_literal` while preserving `WatchStackLayout`). -/
+structure DenseWatchesExceptL (F_cur : List (List Nat)) (cv al wl : Nat)
+    (ar wvec wstk : List (BitVec 32)) (skipL : Nat) : Prop where
+  layout : WatchStackLayout cv wl wvec wstk
+  slices : ∀ l < 2 * cv, l ≠ skipL →
+    DenseWatchSliceOk F_cur cv al ar wstk l (watchOff wvec l) (watchSize wvec l)
+
+/-- Level-0 dense sweeping invariant relaxing `DenseWatchSliceOk` on `skipL` alone (used by
+module-internal `kissat_sweep_substitute_arena` during in-place compaction of `skipL`). -/
+structure SweepDenseInvExceptL (F0 : CNF Nat) (F_cur : List (List Nat))
+    (h : FullHdr) (vs : ArrVals) (skipL : Nat) : Prop where
+  trail_ok : ClauseTrailOk F0 F_cur h vs
+  cur_level_zero : h.cur_level = 0#64
+  arena : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena
+  watches : DenseWatchesExceptL F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
+    vs.arena vs.watch_vec vs.watch_stk skipL
+  srch_ok : arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena
   lit_marks_clear : ∀ l < 2 * h.max_vars.toNat, vs.lit_mark[l]?.getD 0#8 = 0#8
   arena_nodup : ArenaVarsNodup h.arena_len.toNat vs.arena
   dense_nz : h.dense_mode ≠ 0#64
