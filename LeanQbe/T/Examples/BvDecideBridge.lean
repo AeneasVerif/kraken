@@ -162,7 +162,7 @@ on a `cnfSize`-byte DIMACS input. -/
 @[expose] def fullBridgeWorkLen (cnfSize : Nat) : Nat :=
   max 16384 (cnfSize * 24 + 8192)
 
-/-- Run the verified `418`-function full Kissat module (`Src.Full.kissatModule`) inside the
+/-- Run the verified `454`-function full Kissat module (`Src.Full.kissatModule`) inside the
 verified first-order interpreter (`interpModule`), returning `20` on UNSAT, `10` on SAT, or `0`
 on unknown / out-of-fuel / malformed input. -/
 @[expose] def solveFullInterp (cnf : ByteArray) (fuel : UInt64) : UInt64 :=
@@ -273,7 +273,7 @@ theorem solveFullInterp_sound (ba : ByteArray) (fuel : UInt64)
   · simp at h
 
 /-- End-to-end zero-axiom `BVLogicalExpr` reflection theorem backed by `interpModule` running
-the verified `418`-function `Kissat.Src.Full` C0 SAT solver (`<= std3`). -/
+the verified `454`-function `Kissat.Src.Full` C0 SAT solver (`<= std3`). -/
 theorem unsat_of_verifyBVExprFullInterp (bv : BVLogicalExpr) (fuel : UInt64)
     (h : verifyBVExprWith solveFullInterp bv fuel = true) :
     bv.Unsat :=

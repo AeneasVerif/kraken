@@ -102,11 +102,11 @@ public theorem kissatScalarBytesEq_def (w1 w2 : List UInt8) :
   Iff.rfl
 
 /-- Scalar-offset predicate for Vibesat work buffers (excludes Kissat `FullHdr` slots and, when
-`1051876 ≤ wlen`, the 8-byte `WasmVmCtx.mem_base` slot at `vibesatVmBaseOff wlen`). -/
+`1048576 ≤ wlen`, the 8-byte `WasmVmCtx.mem_base` slot at `vibesatVmBaseOff wlen`). -/
 public theorem isVibesatScalarOff_def (wlen off : Nat) :
     isVibesatScalarOff wlen off =
       (isKissatScalarOff off &&
-       !(1051876 ≤ wlen && vibesatVmBaseOff wlen ≤ off && off < vibesatVmBaseOff wlen + 8)) := rfl
+       !(1048576 ≤ wlen && vibesatVmBaseOff wlen ≤ off && off < vibesatVmBaseOff wlen + 8)) := rfl
 
 /-- Scalar-byte equality between two Vibesat work buffers. -/
 public theorem vibesatScalarBytesEq_def (w1 w2 : List UInt8) :

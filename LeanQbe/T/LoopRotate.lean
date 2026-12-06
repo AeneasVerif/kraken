@@ -822,19 +822,32 @@ structure ArmSnap where
 /-- Straight-line header candidate captured bottom-up before reaching `.group`. -/
 structure HdrCand where
   hdr : HdrPlan
-  sHdr : Trie Unit
+  hdrOps : Nat
+  hdrTests : Nat
   armT : ArmSnap
   armE : ArmSnap
+
+/-- Cached summary of a single-block `.group (sig := [tsJoin]) (.cons joinBlk .nil) hdrBody`
+propagated bottom-up so an enclosing loop `.group` inspects `joinBlk` and `hdrBody`'s join
+candidates in `O(1)` without re-traversing either subtree. -/
+structure JoinGroupInfo where
+  joinPlan : RotPlan
+  joinLive : Trie Unit
+  joinJumps : JumpCounts
+  hdrCands : List HdrCand
 
 /-- Bottom-up analysis summary per `TFlat` subtree. -/
 structure PlanInfo where
   plan : RotPlan
+  hasRot : Bool
   size : Nat
   noGroup : Bool
   live : Trie Unit
   jumps : JumpCounts
   condJumps : JumpCounts
   cand? : Option HdrCand
+  joinCands : List HdrCand
+  joinGroup? : Option JoinGroupInfo
 
 /-- Record `TFlat` index operands (converted via `nv` into de Bruijn levels) into `s`. -/
 def addIdxArgs (nv : Nat) : {ts : List Ty} → Tup (Arg K) ts → Trie Unit → Trie Unit
@@ -846,7 +859,7 @@ def addIdxArgs (nv : Nat) : {ts : List Ty} → Tup (Arg K) ts → Trie Unit → 
 
 /-- Compress a `PlanInfo`'s plan to `.leaf` when zero rotations appear below it. -/
 def compressInfo (i : PlanInfo) : PlanInfo :=
-  if i.plan.hasRot then i else { i with plan := .leaf }
+  if i.hasRot then i else { i with plan := .leaf }
 
 /-- Snapshot a `PlanInfo` for inclusion inside `HdrCand` with conditional jump counts. -/
 def toArmSnap (i : PlanInfo) (cj : JumpCounts) : ArmSnap :=
@@ -1063,37 +1076,54 @@ def isJumpZero {rs : List Ty} : TFlat rs → Bool
   | _ => false
 
 mutual
-/-- Structural single-pass bottom-up analyzer on `TFlat rs`. -/
+/-- Strictly linear single-pass bottom-up analyzer on `TFlat rs`: computes rotation plans,
+liveness, jump counts, straight-line header candidates, chained join-exit header candidates
+(deepest-header first, bounded by `maxJoinHdrOps` / `maxJoinHdrTests`), and inner single-block
+`.group` summaries without ever re-traversing any subtree. -/
 def analyzeTFlat (cfg : RotConfig) {rs : List Ty} (nv : Nat) : TFlat rs → PlanInfo
   | .let_ (ts := ts) op k =>
     let ki := analyzeTFlat cfg (nv + ts.length) k
+    let safe := isSafeHdrOp op.code
     let cand? := match ki.cand? with
       | some c =>
-        if isSafeHdrOp op.code && c.hdr.length < cfg.maxHdrOps then
-          some { c with hdr := .let_ ts :: c.hdr, sHdr := addIdxArgs nv op.args c.sHdr }
+        if safe && c.hdrOps < cfg.maxHdrOps then
+          some { c with hdr := .let_ ts :: c.hdr, hdrOps := c.hdrOps + 1 }
         else none
       | none => none
-    compressInfo ⟨.letP ki.plan, 1 + ki.size, ki.noGroup,
-      addIdxArgs nv op.args ki.live, ki.jumps, ki.condJumps, cand?⟩
+    let joinCands :=
+      if safe then
+        ki.joinCands.filterMap fun c =>
+          if c.hdrOps < cfg.maxJoinHdrOps then
+            some { c with hdr := .let_ ts :: c.hdr, hdrOps := c.hdrOps + 1 }
+          else none
+      else []
+    compressInfo ⟨.letP ki.plan, ki.hasRot, 1 + ki.size, ki.noGroup,
+      addIdxArgs nv op.args ki.live, ki.jumps, ki.condJumps, cand?, joinCands, none⟩
   | .load t a k =>
     let ki := analyzeTFlat cfg (nv + 1) k
     let cand? := match ki.cand? with
       | some c =>
-        if c.hdr.length < cfg.maxHdrOps then
-          let sHdr := addIdxArgs nv (ts := [i64]) (a, ()) c.sHdr
-          some ⟨.load t :: c.hdr, sHdr, c.armT, c.armE⟩
+        if c.hdrOps < cfg.maxHdrOps then
+          some { c with hdr := .load t :: c.hdr, hdrOps := c.hdrOps + 1 }
         else none
       | none => none
-    compressInfo ⟨.loadP ki.plan, 1 + ki.size, ki.noGroup,
-      addIdxArgs nv (ts := [i64]) (a, ()) ki.live, ki.jumps, ki.condJumps, cand?⟩
+    let joinCands :=
+      ki.joinCands.filterMap fun c =>
+        if c.hdrOps < cfg.maxJoinHdrOps then
+          some { c with hdr := .load t :: c.hdr, hdrOps := c.hdrOps + 1 }
+        else none
+    compressInfo ⟨.loadP ki.plan, ki.hasRot, 1 + ki.size, ki.noGroup,
+      addIdxArgs nv (ts := [i64]) (a, ()) ki.live, ki.jumps, ki.condJumps,
+      cand?, joinCands, none⟩
   | .store v a k =>
     let ki := analyzeTFlat cfg nv k
     let l := addIdxArgs nv (ts := [_, i64]) (v, a, ()) ki.live
-    compressInfo ⟨.storeP ki.plan, 1 + ki.size, ki.noGroup, l, ki.jumps, ki.condJumps, none⟩
+    compressInfo ⟨.storeP ki.plan, ki.hasRot, 1 + ki.size, ki.noGroup,
+      l, ki.jumps, ki.condJumps, none, [], none⟩
   | .call _ (bs := bs) args k =>
     let ki := analyzeTFlat cfg (nv + bs.length) k
-    compressInfo ⟨.callP ki.plan, 1 + ki.size, ki.noGroup,
-      addIdxArgs nv args ki.live, ki.jumps, ki.condJumps, none⟩
+    compressInfo ⟨.callP ki.plan, ki.hasRot, 1 + ki.size, ki.noGroup,
+      addIdxArgs nv args ki.live, ki.jumps, ki.condJumps, none, [], none⟩
   | .jnz c t e =>
     let ti := analyzeTFlat cfg nv t
     let ei := analyzeTFlat cfg nv e
@@ -1101,16 +1131,31 @@ def analyzeTFlat (cfg : RotConfig) {rs : List Ty} (nv : Nat) : TFlat rs → Plan
     let ce := match e with | .jump j _ => [(j, 1)] | _ => ei.condJumps
     let sC := addIdxArgs nv (ts := [.bool]) (c, ()) .empty
     let l := trieUnion sC (trieUnion ti.live ei.live)
-    let cand : HdrCand := ⟨[], sC, toArmSnap ti ct, toArmSnap ei ce⟩
-    compressInfo ⟨.jnzP ti.plan ei.plan, 1 + ti.size + ei.size, ti.noGroup && ei.noGroup,
-      l, mergeJumps ti.jumps ei.jumps, mergeJumps ct ce, some cand⟩
+    let cand : HdrCand := ⟨[], 0, 0, toArmSnap ti ct, toArmSnap ei ce⟩
+    let chainT : List HdrCand :=
+      if isJumpZero e then
+        ti.joinCands.filterMap fun c' =>
+          if c'.hdrTests < cfg.maxJoinHdrTests then
+            some { c' with hdr := .test true :: c'.hdr, hdrTests := c'.hdrTests + 1 }
+          else none
+      else []
+    let chainE : List HdrCand :=
+      if isJumpZero t then
+        ei.joinCands.filterMap fun c' =>
+          if c'.hdrTests < cfg.maxJoinHdrTests then
+            some { c' with hdr := .test false :: c'.hdr, hdrTests := c'.hdrTests + 1 }
+          else none
+      else []
+    compressInfo ⟨.jnzP ti.plan ei.plan, ti.hasRot || ei.hasRot, 1 + ti.size + ei.size,
+      ti.noGroup && ei.noGroup, l, mergeJumps ti.jumps ei.jumps, mergeJumps ct ce,
+      some cand, chainT ++ chainE ++ [cand], none⟩
   | .jump j args =>
-    ⟨.leaf, 1, true, addIdxArgs nv args .empty, [(j, 1)], [], none⟩
+    ⟨.leaf, false, 1, true, addIdxArgs nv args .empty, [(j, 1)], [], none, [], none⟩
   | .ret vs =>
-    ⟨.leaf, 1, true, addIdxArgs nv vs .empty, [], [], none⟩
+    ⟨.leaf, false, 1, true, addIdxArgs nv vs .empty, [], [], none, [], none⟩
   | .exit _ args =>
-    ⟨.leaf, 1, true, addIdxArgs nv args .empty, [], [], none⟩
-  | .hlt => ⟨.leaf, 1, true, .empty, [], [], none⟩
+    ⟨.leaf, false, 1, true, addIdxArgs nv args .empty, [], [], none, [], none⟩
+  | .hlt => ⟨.leaf, false, 1, true, .empty, [], [], none, [], none⟩
   | .group (sig := [ts]) (.cons b .nil) k =>
     let bi := analyzeTFlat cfg (nv + ts.length) b
     let ki := analyzeTFlat cfg nv k
@@ -1125,79 +1170,37 @@ def analyzeTFlat (cfg : RotConfig) {rs : List Ty} (nv : Nat) : TFlat rs → Plan
     let rp? := match baseRp? with
       | some rp => some rp
       | none =>
-        match b with
-        | .group (sig := [tsJoin]) (.cons joinBlk .nil) hdrBody =>
-          let ji := analyzeTFlat cfg (nv + ts.length + tsJoin.length) joinBlk
-          if getJumpCount 0 ji.jumps == 0 && getJumpCount 1 ji.jumps == 0 then
-            let joinMask := liveMaskOf nv ts.length ji.live
-            let cands := extractJoinCands cfg (nv + ts.length) hdrBody
-            cands.findSome? fun cand =>
-              decideRotJoin cfg ts nv joinMask ji.plan hdrBody cand ki
+        match b, bi.joinGroup? with
+        | .group (sig := [_]) (.cons _ .nil) hdrBody, some jg =>
+          if getJumpCount 0 jg.joinJumps == 0 && getJumpCount 1 jg.joinJumps == 0 then
+            let joinMask := liveMaskOf nv ts.length jg.joinLive
+            jg.hdrCands.findSome? fun cand =>
+              decideRotJoin cfg ts nv joinMask jg.joinPlan hdrBody cand ki
           else none
-        | _ => none
+        | _, _ => none
+    let jg : JoinGroupInfo := ⟨bi.plan, bi.live, bi.jumps, ki.joinCands⟩
     match rp? with
-    | some rp => ⟨rp, totSize, false, totLive, outJumps, outCond, none⟩
+    | some rp => ⟨rp, true, totSize, false, totLive, outJumps, outCond, none, [], some jg⟩
     | none =>
-      compressInfo ⟨.groupKeep [bi.plan] ki.plan, totSize, false, totLive, outJumps, outCond, none⟩
+      compressInfo ⟨.groupKeep [bi.plan] ki.plan, bi.hasRot || ki.hasRot, totSize, false,
+        totLive, outJumps, outCond, none, [], some jg⟩
   | .group (sig := sig) bs k =>
-    let (bsP, bSz, bLive, bJumps, bCond) := analyzeTBlocks cfg nv bs
+    let (bsP, bHasRot, bSz, bLive, bJumps, bCond) := analyzeTBlocks cfg nv bs
     let ki := analyzeTFlat cfg nv k
-    compressInfo ⟨.groupKeep bsP ki.plan, 1 + bSz + ki.size, false,
+    compressInfo ⟨.groupKeep bsP ki.plan, bHasRot || ki.hasRot, 1 + bSz + ki.size, false,
       trieUnion bLive ki.live, shiftJumps sig.length (mergeJumps bJumps ki.jumps),
-      shiftJumps sig.length (mergeJumps bCond ki.condJumps), none⟩
+      shiftJumps sig.length (mergeJumps bCond ki.condJumps), none, [], none⟩
 
 /-- Block-list companion for `analyzeTFlat`. -/
 def analyzeTBlocks (cfg : RotConfig) {rs : List Ty} (nv : Nat) :
     {sig : List (List Ty)} → TBlocks rs sig →
-    List RotPlan × Nat × Trie Unit × JumpCounts × JumpCounts
-  | _, .nil => ([], 0, .empty, [], [])
+    List RotPlan × Bool × Nat × Trie Unit × JumpCounts × JumpCounts
+  | _, .nil => ([], false, 0, .empty, [], [])
   | _, .cons (ts := ts) b bs =>
     let bi := analyzeTFlat cfg (nv + ts.length) b
-    let (ps, sz, l, jc, cj) := analyzeTBlocks cfg nv bs
-    (bi.plan :: ps, bi.size + sz, trieUnion bi.live l,
+    let (ps, hr, sz, l, jc, cj) := analyzeTBlocks cfg nv bs
+    (bi.plan :: ps, bi.hasRot || hr, bi.size + sz, trieUnion bi.live l,
       mergeJumps bi.jumps jc, mergeJumps bi.condJumps cj)
-
-/-- Extract candidate headers from `hdrBody` inside `.group [tsJoin] joinBlk hdrBody`, chaining
-`.test` branches whose exit arm is `.jump 0 _` (`joinOnlyTestExits`) within `maxJoinHdrOps` and
-`maxJoinHdrTests`. Deepest-header candidates come first. -/
-def extractJoinCands (cfg : RotConfig) {rs : List Ty} (nv : Nat) : TFlat rs → List HdrCand
-  | .let_ (ts := ts) op k =>
-    if isSafeHdrOp op.code then
-      (extractJoinCands cfg (nv + ts.length) k).filterMap fun c =>
-        if HdrPlan.hdrOps c.hdr < cfg.maxJoinHdrOps then
-          some { c with hdr := .let_ ts :: c.hdr, sHdr := addIdxArgs nv op.args c.sHdr }
-        else none
-    else []
-  | .load t a k =>
-    (extractJoinCands cfg (nv + 1) k).filterMap fun c =>
-      if HdrPlan.hdrOps c.hdr < cfg.maxJoinHdrOps then
-        let sHdr := addIdxArgs nv (ts := [i64]) (a, ()) c.sHdr
-        some ⟨.load t :: c.hdr, sHdr, c.armT, c.armE⟩
-      else none
-  | .jnz c t e =>
-    let ti := analyzeTFlat cfg nv t
-    let ei := analyzeTFlat cfg nv e
-    let ct := match t with | .jump j _ => [(j, 1)] | _ => ti.condJumps
-    let ce := match e with | .jump j _ => [(j, 1)] | _ => ei.condJumps
-    let sC := addIdxArgs nv (ts := [.bool]) (c, ()) .empty
-    let baseCands : List HdrCand :=
-      [⟨[], sC, toArmSnap ti ct, toArmSnap ei ce⟩]
-    let chainT : List HdrCand :=
-      if isJumpZero e then
-        (extractJoinCands cfg nv t).filterMap fun c' =>
-          if HdrPlan.hdrTests c'.hdr < cfg.maxJoinHdrTests then
-            some { c' with hdr := .test true :: c'.hdr, sHdr := trieUnion sC c'.sHdr }
-          else none
-      else []
-    let chainE : List HdrCand :=
-      if isJumpZero t then
-        (extractJoinCands cfg nv e).filterMap fun c' =>
-          if HdrPlan.hdrTests c'.hdr < cfg.maxJoinHdrTests then
-            some { c' with hdr := .test false :: c'.hdr, sHdr := trieUnion sC c'.sHdr }
-          else none
-      else []
-    chainT ++ chainE ++ baseCands
-  | _ => []
 end
 
 /-- Construct a `RotPlan` directly from a reified `TFlat` body in a single linear pass. -/

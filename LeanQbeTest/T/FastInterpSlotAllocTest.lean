@@ -40,10 +40,10 @@ Verifies `PR-FI8b1` (`LeanQbe.T.FastInterp.SlotAlloc`, `SlotAllocWfLemmas`, `Slo
 4. Real `455`-function `kissatFiOptDualMod`:
    - Opaque theorem instantiation `kissatOptDual_slotAlloc_fuse_sound` (zero kernel unfolding).
    - Live `#guard` verifying `455/455` functions pass `allocFn` + `checkFnSlotAlloc`, exact
-     `sumSlots` (`24313 -> 6258`), `maxSlots` (`279 -> 62`), `numSlots ≤ 16` (`68 -> 278`),
-     `.zext` (`4117 -> 0`), `.mov` (`13339 -> 2602`), `SA+FUSE` code size (`82101 -> 65366`),
+     `sumSlots` (`26101 -> 8058`), `maxSlots` (`266 -> 80`), `numSlots ≤ 16` (`75 -> 269`),
+     `.zext` (`4383 -> 9`), `.mov` (`17849 -> 2986`), `SA+FUSE` code size (`98078 -> 73188`),
      `divConstFlat` reduction (`.udiv = 8`, `.urem = 3`),
-     preserved `ld`/`st` superinstructions + `20` unlocked `incjlt`s, and live verified
+     preserved `ld`/`st` superinstructions + `817` `incjlt`s, and live verified
      `runFastInterpRc` on `php_4_3.cnf -> 20` and `r3sat_75_320_sat.cnf -> 10`.
 5. Single-line `#print axioms` audit (`<= std3`) on EVERY exported theorem/def in
    `SlotAllocWfLemmas` and `SlotAllocLemmas`.
@@ -512,17 +512,17 @@ private def noFallbackCheck (P Psa : Prog) : Bool := Id.run do
     let statsOk :=
       P.fns.size == 455 &&
       noFallbackCheck P Psa &&
-      sumSlots P == 23804 && sumSlots Psa == 7306 &&
-      maxSlots P == 272 && maxSlots Psa == 77 &&
-      countLe16 P == 70 && countLe16 Psa == 251 &&
-      countZext P.code == 4148 && countZext Psa.code == 8 &&
-      countMov P.code == 16643 && countMov Psa.code == 2689 &&
-      P.code.size == 119835 && Psa.code.size == 100791 &&
-      Pf.code.size == 90942 && PsaF.code.size == 67630 &&
+      sumSlots P == 26101 && sumSlots Psa == 8058 &&
+      maxSlots P == 266 && maxSlots Psa == 80 &&
+      countLe16 P == 75 && countLe16 Psa == 269 &&
+      countZext P.code == 4383 && countZext Psa.code == 9 &&
+      countMov P.code == 17849 && countMov Psa.code == 2986 &&
+      P.code.size == 129816 && Psa.code.size == 109507 &&
+      Pf.code.size == 98078 && PsaF.code.size == 73188 &&
       countUdiv PsaF.code == 8 && countUrem PsaF.code == 3 &&
       countLdSuper PsaF.code == countLdSuper Pf.code &&
-      countStSuper Pf.code == 1113 && countStSuper PsaF.code == 1391 &&
-      countIncJlt PsaF.code == 731
+      countStSuper Pf.code == 1265 && countStSuper PsaF.code == 1596 &&
+      countIncJlt PsaF.code == 817
     let phpBs := kissatFiInput1 100000000 (mkPhpDimacs 4 3).toUTF8
     let satBs := kissatFiInput1 100000000 r3sat75_320_sat.toUTF8
     let work := 2 * 1024 * 1024
