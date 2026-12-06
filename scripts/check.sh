@@ -241,6 +241,10 @@ if [ "$RESOLVED_SCOPE" = "class0" ]; then
     timeout 30 bash "$ROOT/native/check.sh" --static-only \
       || err "native/ static TCB guard failed (native/check.sh --static-only)"
   fi
+  if [ -f "$ROOT/scripts/check_pack64_vm.py" ]; then
+    timeout 30 python3 -B "$ROOT/scripts/check_pack64_vm.py" --root "$ROOT" \
+      || err "Pack64VM primary switch-cliff / disasm guard failed (check_pack64_vm.py)"
+  fi
   check_e1_g5_hygiene
   while IFS= read -r cf; do
     [ -f "$cf" ] || continue
@@ -371,6 +375,10 @@ echo "== 4. axiom & isUnsafe audit"
 if [ -f "$ROOT/scripts/check_readme_claims.py" ]; then
   timeout 15 python3 -B "$ROOT/scripts/check_readme_claims.py" --root "$ROOT" --verify-headlines \
     || err "README claims manifest headlines verification failed"
+fi
+if [ -f "$ROOT/scripts/check_pack64_vm.py" ]; then
+  timeout 30 python3 -B "$ROOT/scripts/check_pack64_vm.py" --root "$ROOT" \
+    || err "Pack64VM primary switch-cliff / disasm guard failed (check_pack64_vm.py)"
 fi
 # Build log: every `#print axioms` that the build printed.
 grep -E "depends on axioms|does not depend on any axioms" "$TMP/build.log" >"$TMP/axioms.txt" || true

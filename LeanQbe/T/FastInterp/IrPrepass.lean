@@ -22,6 +22,8 @@ before `FastInterp.compile` / `FastInterp.compileFlat`:
 * `Module.mapFns`: generic per-function `Module` transformer preserving `externs` and `exits`.
 * `stripPrefetchFlat`: strips non-faulting `.prefetch` hints (`[i64] → []`) directly in `TFlat`,
   exposing dead address calculations to subsequent `dcePFlat`.
+* `fiLoopRotateFlat` / `fiCondThreadFlat`: FastInterp-guarded `loopRotateFlat` (`fiGrpDepth ≤ 14`)
+  and `condThreadWithPlanFlat` (`fiDecideBlockAct` jump guard preventing exponential cascades).
 * `FiPassKind`, `FiPassKind.apply`, `runFiPasses`: declarative, composable `TFlat → TFlat` pass
   pipeline (verified via `TFlatPass` in `IrPrepassLemmas`).
 * `fiOptFlat` / `fiPrepassFlat`: deduplicated `TFlat` cleanup and pre-pass pipelines.
@@ -71,6 +73,167 @@ de Bruijn indices and lets subsequent `dcePFlat` eliminate dead address computat
   | _, .cons b bs => .cons (stripPrefetchFlat b) (stripPrefetchBFlat bs)
 end
 
+mutual
+/-- Maximum `.group` nesting depth of `TFlat` expression `tf`. -/
+@[expose] public def fiGrpDepth {rs : List Ty} : TFlat rs → Nat
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => fiGrpDepth k
+  | .jnz _ t e => max (fiGrpDepth t) (fiGrpDepth e)
+  | .group bs k => max (1 + fiGrpDepthB bs) (fiGrpDepth k)
+  | _ => 0
+
+/-- Block-list companion of `fiGrpDepth`. -/
+@[expose] public def fiGrpDepthB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
+  | _, .nil => 0
+  | _, .cons b bs => max (fiGrpDepth b) (fiGrpDepthB bs)
+end
+
+/-- Maximum `.group` nesting depth eligible for `OptFlatLoop.loopRotateFlat` without triggering
+quadratic/exponential `LoopRotate.analyzeTFlat` join-candidate re-analysis. -/
+@[expose] public def fiLoopRotateMaxDepth : Nat := 14
+
+/-- Gated `OptFlatLoop.loopRotateFlat` preserving rotation for loops with `fiGrpDepth ≤ 14`. -/
+@[expose] public def fiLoopRotateFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+  if fiGrpDepth tf ≤ fiLoopRotateMaxDepth then OptFlatLoop.loopRotateFlat as tf else tf
+
+/-- PHOAS mirror of `fiLoopRotateFlat` used by `TFlatPass.ofPhoas`. -/
+@[expose] public def fiLoopRotatePhoas {as rs : List Ty} (f : Func as rs) : Func as rs :=
+  let tf := reifyFunc f
+  if fiGrpDepth tf ≤ fiLoopRotateMaxDepth then Func.loopRotate (denoteFunc tf) else denoteFunc tf
+
+mutual
+/-- True iff `tf` contains any `.jump` instruction (used to block deletion cascades across
+non-emittable labels in `fiDecideBlockAct`). -/
+@[expose] public def fiHasAnyJump {rs : List Ty} : TFlat rs → Bool
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => fiHasAnyJump k
+  | .jnz _ t e => fiHasAnyJump t || fiHasAnyJump e
+  | .jump _ _ => true
+  | .ret _ | .exit _ _ | .hlt => false
+  | .group bs k => fiHasAnyJumpB bs || fiHasAnyJump k
+
+/-- Block-list companion of `fiHasAnyJump`. -/
+@[expose] public def fiHasAnyJumpB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool
+  | _, .nil => false
+  | _, .cons b bs => fiHasAnyJump b || fiHasAnyJumpB bs
+end
+
+/-- FastInterp `CondThreadOpt` block action selector preventing exponential `inline?` cascades
+across deleted `.keep false true` and un-emittable split targets. -/
+@[expose] public def fiDecideBlockAct {rs : List Ty} (selfIdx : Nat) (ts : List Ty)
+    (b : TFlat rs) (st : CondThreadOpt.BlkStat)
+    (splitOnly : Bool := false) : CondThreadOpt.BlockAct :=
+  if st.total == 0 then .keep false false
+  else
+    let selfRec := CondThreadOpt.tflatJumpsTo selfIdx b
+    let isPureRet := match b with | .ret _ => true | _ => false
+    if !selfRec && !fiHasAnyJump b &&
+        (((!isPureRet || st.total ≤ 1) && (CondThreadOpt.tflatSmallNoGroup? 1 b).isSome) ||
+         (!splitOnly && st.total ≤ 1 && (CondThreadOpt.tflatSmallNoGroup? 3 b).isSome)) then
+      .keep false true
+    else
+      match CondThreadOpt.findSplitCandidate? 16 ts st b 0 false with
+      | some (p, t, e, wrapped) =>
+        let (tJ, fJ) := (st.immBools.drop p).headD (0, 0)
+        let dynJ := st.total - tJ - fJ
+        let inlT := !wrapped && (CondThreadOpt.tflatSmallNoGroup? 8 t).isSome &&
+          !CondThreadOpt.tflatJumpsTo selfIdx t
+        let inlF := !wrapped && (CondThreadOpt.tflatSmallNoGroup? 8 e).isSome &&
+          !CondThreadOpt.tflatJumpsTo selfIdx e
+        let keepT := (tJ > 0 && (!inlT || fiHasAnyJump t)) || dynJ > 0
+        let keepF := (fJ > 0 && (!inlF || fiHasAnyJump e)) || dynJ > 0
+        let keepDisp := dynJ ≥ 2
+        .splitBool p keepT keepF keepDisp inlT inlF
+      | none =>
+        let hasGroupHead := match b with | .group _ _ => true | _ => false
+        .keep true (st.total > 0 && !hasGroupHead && !splitOnly && !(isPureRet && st.total ≥ 2))
+
+/-- Group block-action planner using `fiDecideBlockAct`. -/
+@[expose] public def fiDecideGroupActs {rs : List Ty} (len : Nat) :
+    Nat → {sig : List (List Ty)} → TBlocks rs sig → List CondThreadOpt.BlkStat → Bool →
+    List CondThreadOpt.BlockAct × List (Option (CondThreadOpt.BlockOracleInfo rs))
+  | _, _, .nil, _, _ => ([], [])
+  | idx, ts :: _, .cons b bs, stats, splitOnly =>
+    let st := stats.headD {}
+    let selfIdx := len - 1 - idx
+    let act := fiDecideBlockAct selfIdx ts b st splitOnly
+    let info : Option (CondThreadOpt.BlockOracleInfo rs) :=
+      match act with
+      | .keep _ false => none
+      | _ => some ⟨ts, b, act, selfIdx⟩
+    let (acts, infos) := fiDecideGroupActs len (idx + 1) bs stats.tail splitOnly
+    (act :: acts, info :: infos)
+
+mutual
+/-- Single-pass `CTPlan` builder using `fiDecideGroupActs`. -/
+@[expose] public def fiBuildCTPlan {rs : List Ty}
+    (env : List (Option (CondThreadOpt.BlockOracleInfo rs))) :
+    TFlat rs → CondThreadOpt.StatTree → (splitOnly : Bool := false) → CondThreadOpt.CTPlan
+  | .let_ _ k, .node1 sk, s | .load _ _ k, .node1 sk, s | .store _ _ k, .node1 sk, s
+  | .call _ _ _ k, .node1 sk, s => .node1 (fiBuildCTPlan env k sk s)
+  | .jnz _ t e, .node2 st se, s =>
+    .node2 (fiBuildCTPlan env t st s) (fiBuildCTPlan env e se s)
+  | .jump (ts := ts) j args, .leaf, _ =>
+    match (env.drop j).headD none with
+    | some info =>
+      if h : info.ts = ts then
+        let args' : Tup (Arg K) info.ts := h ▸ args
+        match info.act with
+        | .keep _ false => .jump false
+        | .keep _ true => .jump (CondThreadOpt.simCanThread info.selfIdx info.ts info.body args')
+        | .splitBool p _ _ _ inlT inlF =>
+          match CondThreadOpt.splitMember? p info.ts with
+          | some m =>
+            match CondThreadOpt.getTupMem m args' with
+            | .imm true => .jump inlT
+            | .imm false => .jump inlF
+            | .var _ => .jump false
+          | none => .jump false
+      else .jump false
+    | none => .jump false
+  | .group (sig := sig) bs k, .group blkStats sbs sk, splitOnly =>
+    let (acts, newInfos) := fiDecideGroupActs sig.length 0 bs blkStats splitOnly
+    let env' := newInfos.reverse ++ env
+    .group acts (fiBuildCTPlanB env' bs sbs splitOnly) (fiBuildCTPlan env' k sk splitOnly)
+  | _, _, _ => .leaf
+
+/-- Block-list companion of `fiBuildCTPlan`. -/
+@[expose] public def fiBuildCTPlanB {rs : List Ty}
+    (env : List (Option (CondThreadOpt.BlockOracleInfo rs))) :
+    {sig : List (List Ty)} → TBlocks rs sig → CondThreadOpt.StatTreeB →
+    (splitOnly : Bool := false) → CondThreadOpt.CTPlanB
+  | _, .nil, .nil, _ => .nil
+  | _, .cons b bs, .cons sb sbs, splitOnly =>
+    .cons (fiBuildCTPlan env b sb splitOnly) (fiBuildCTPlanB env bs sbs splitOnly)
+  | _, _, _, _ => .nil
+end
+
+/-- Single native `TFlat` iteration of `fiCondThreadFlat` using `condThreadWithPlanFlat`. -/
+@[expose] public def fiCondThreadOnceFlat (as : List Ty) (splitOnly : Bool := false)
+    {rs : List Ty} (tf : TFlat rs) : TFlat rs × Bool :=
+  let (st, _) := CondThreadOpt.collectStats 0 tf
+  let plan := fiBuildCTPlan [] tf st splitOnly
+  if plan.hasChanges then (OptFlatBranch.condThreadWithPlanFlat as plan tf, true)
+  else (tf, false)
+
+/-- Bounded two-iteration native `TFlat` branch-threading pass via
+`OptFlatBranch.condThreadWithPlanFlat`. -/
+@[expose] public def fiCondThreadFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+  let (tf1, ch1) := fiCondThreadOnceFlat as false tf
+  if ch1 then (fiCondThreadOnceFlat as true tf1).1 else tf1
+
+/-- PHOAS mirror of `fiCondThreadOnceFlat` used by `TFlatPass.ofPhoas`. -/
+@[expose] public def fiCondThreadOncePhoas (splitOnly : Bool := false)
+    {as rs : List Ty} (f : Func as rs) : Func as rs × Bool :=
+  let tf := reifyFunc f
+  let (st, _) := CondThreadOpt.collectStats 0 tf
+  let plan := fiBuildCTPlan [] tf st splitOnly
+  if plan.hasChanges then (Func.condThreadWithPlan plan (denoteFunc tf), true)
+  else (denoteFunc tf, false)
+
+/-- PHOAS mirror of `fiCondThreadFlat` used by `TFlatPass.ofPhoas`. -/
+@[expose] public def fiCondThreadPhoas {as rs : List Ty} (f : Func as rs) : Func as rs :=
+  let (f1, ch1) := fiCondThreadOncePhoas false f
+  if ch1 then (fiCondThreadOncePhoas true f1).1 else f1
+
 /-- Primitive `TFlat → TFlat` pass identifiers composed by `IrPrepass`. -/
 public inductive FiPassKind
   | stripPrefetch
@@ -97,8 +260,8 @@ public inductive FiPassKind
   | .simplifyGroupPlan, tf => OptFlatSimplifyGroup.simplifyGroupPlanFlat as tf
   | .divConst, tf => OptFlatMem.divConstFlat as tf
   | .licm, tf => OptFlatLoop.licmFlat as tf
-  | .loopRotate, tf => OptFlatLoop.loopRotateFlat as tf LoopRotate.defaultRotConfig
-  | .condThread, tf => OptFlatBranch.condThreadPassFlat as tf
+  | .loopRotate, tf => fiLoopRotateFlat as tf
+  | .condThread, tf => fiCondThreadFlat as tf
   | .tailDup, tf => OptFlatBranch.tailDupFlat as tf {}
 
 /-- Sequentially apply a `List FiPassKind` pipeline over `tf`. -/

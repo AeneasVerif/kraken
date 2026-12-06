@@ -15,6 +15,7 @@ import LeanQbe.T.InlinePlan
 import LeanQbe.T.Examples.FastInterp.SolverInstances
 import LeanQbe.T.Examples.FastInterp.KissatFiPrepass
 import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
+import LeanQbe.T.Examples.FastInterp.SolverFiPrepass
 import LeanQbe.T.Examples.FastInterp.KitLemmas
 import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Examples.UnionFindLemmas
@@ -655,9 +656,6 @@ private def ariscaFiOptNoInl_verified6 {M' : Module}
     ariscaFiMod_moduleOk ariscaFiMod_externs
     ariscaFiMod_entry_mem ariscaFi_spec6At hc
 
-private def bvFiConcreteMod : Module :=
-  bvFiModOf (kbPlanLinkedMod kissatUnsatPkg)
-
 private def cecConcreteMod : Module :=
   cecFiModOf cecPlanLinkedMod
 
@@ -712,31 +710,6 @@ private def cecFiOpt_verified6 (plan : InlPlan) {M' : Module}
     (hc : FastInterp.compile M' = .ok P) : Verified6 :=
   Verified6.ofPrepassEq plan (M' := M') hEq
     cecPlanFiMod_moduleOk rfl (cecFiModOf_entry_mem cecPlanLinkedMod) cecFi_spec6At hc
-
-private def ariscaFiExtraPlan : InlPlan :=
-  [ ("ar_parse_art_header_and_tables", ["ar_next_word"])
-  , ("ar_sort_combine", ["ar_mcmp"])
-  , ("ar_gallop", ["ar_mcmp"])
-  , ("ar_merge_products", ["ar_gallop", "ar_mcmp"])
-  , ("ar_apply", ["ar_cmul", "ar_munion", "ar_mvanish"])
-  , ("ar_build_R", ["ar_mcmp"])
-  , ("ar_dmul", ["ar_dzero"])
-  , ("ar_dcanon", ["ar_mcmp"])
-  , ("ar_install_rule", ["ar_mvanish"])
-  , ("ar_do_gate", ["ar_next_word", "ar_dmul"])
-  , ("ar_do_cone", ["ar_next_word"])
-  , ("arisca_check_aig", ["ar_next_word"])
-  ]
-
-private def lratFiPlan : InlPlan :=
-  policyToInlPlan InlinePolicy.b5 lratBytesModule
-
-private def ariscaFiPlan : InlPlan :=
-  mergeInlPlan (policyToInlPlan (InlinePolicy.const 40) ariscaFiMod) ariscaFiExtraPlan
-
-private def bvFiPlan : InlPlan :=
-  mergeInlPlan (policyToInlPlan (InlinePolicy.const 40) bvFiConcreteMod)
-    [("bv_dimacs_write", ["bv_write_lit"])]
 
 private def cecFiPlan : InlPlan :=
   policyToInlPlan (InlinePolicy.const 40) cecConcreteMod

@@ -14,7 +14,7 @@ public import LeanQbe.T.FastInterp.SuperOpLemmas
 
 Pure-Lean fuel-free packed VM (`runPackedSafe` / `runPackedLoop`) executing `PackedProg` (`Pack64`)
 in a single tight `UInt8` dispatch loop (`disp41`: `0..40` + `255` dense primary table,
-`41..111` secondary dispatch, `K=32` mined CFG-safe superinstructions) over pooled flat
+`41..113` secondary dispatch, `K=32` mined CFG-safe superinstructions) over pooled flat
 `Frame` buffers and `Mem` linear memory, with `<= 6` register ABI arguments (`env`, `words`,
 `pc`, `hi`, `mem`, `ctl`). Cold operations delegate via `@[noinline] stepPackCold`.
 -/
@@ -441,7 +441,7 @@ public theorem stepSuperTriple_sound (P : Prog) (pp : PackedProg)
     (PackedStepRel.trans hp1.poolSafe hloop2 (.next pc3 hi3 mem3 ctl)
       (PackedStepRel.one hp2.poolSafe (.next pc3 hi3 mem3 ctl) hloop3))
 
-/-- Secondary dispatch (`41..111` base ops + secondary superops). -/
+/-- Secondary dispatch (`41..113` base ops + secondary superops). -/
 @[expose, always_inline] public def stepPackSecondary (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
     (henv : env = ⟨pp.fns, pp.consts, pp.cold⟩) (w : ByteArray) (hw : w = pp.words)
@@ -472,6 +472,8 @@ public theorem stepSuperTriple_sound (P : Prog) (pp : PackedProg)
     .next (if cond then (pimm w o hf hz).toUSize else pc + 1) hi mem ctl
   let ldPool (idx : UInt8) (hcb : idx.toNat * 8 + 8 ≤ env.consts.size) : UInt64 :=
     env.consts.ugetUInt64LE (idx.toUSize * 8) (pack_u8_mul8_le hcb)
+  let ldPool16 (idx : UInt16) (hcb : idx.toNat * 8 + 8 ≤ env.consts.size) : UInt64 :=
+    env.consts.ugetUInt64LE (idx.toUSize * 8) (pack_u16_mul8_le hcb)
   match hOp : pb0 w hf with
   | 41 =>
     have h := cast_hins (dec_op41 hOp (hdecBase 41 hOp rfl)) hp.poolSafe.hins
@@ -610,7 +612,7 @@ public theorem stepSuperTriple_sound (P : Prog) (pp : PackedProg)
   | 82 =>
     have hcb := dec_op82_bound hOp (hdecBase 82 hOp rfl)
     have h := cast_hins (dec_op82 hOp (hdecBase 82 hOp rfl)) hp.poolSafe.hins
-    set1 (ps1 w o hf hz) (pg2 w o hf hz hi hhi h.2 &&& ldPool (pb3 w o hf hz) hcb) h.1
+    set1 (ps1 w o hf hz) (pg2 w o hf hz hi hhi h.2 &&& ldPool16 (pimm w o hf hz).toUInt16 hcb) h.1
   | 83 =>
     have h := cast_hins (dec_op83 hOp (hdecBase 83 hOp rfl)) hp.poolSafe.hins
     set1 (ps1 w o hf hz) (pg2 w o hf hz hi hhi h.2.1 <<< (pg3 w o hf hz hi hhi h.2.2 &&& 63)) h.1
@@ -633,7 +635,7 @@ public theorem stepSuperTriple_sound (P : Prog) (pp : PackedProg)
   | 87 =>
     have hcb := dec_op87_bound hOp (hdecBase 87 hOp rfl)
     have h := cast_hins (dec_op87 hOp (hdecBase 87 hOp rfl)) hp.poolSafe.hins
-    set1 (ps1 w o hf hz) (ldPool (pb2 w o hf hz) hcb) h
+    set1 (ps1 w o hf hz) (ldPool16 (pimm w o hf hz).toUInt16 hcb) h
   | 88 =>
     have h := cast_hins (dec_op88 hOp (hdecBase 88 hOp rfl)) hp.poolSafe.hins
     let v := if packSext8Cmp (pg2 w o hf hz hi hhi h.2) (pimm w o hf hz).toUInt64 then 1 else 0
@@ -655,7 +657,7 @@ public theorem stepSuperTriple_sound (P : Prog) (pp : PackedProg)
   | 92 =>
     have hcb := dec_op92_bound hOp (hdecBase 92 hOp rfl)
     have h := cast_hins (dec_op92 hOp (hdecBase 92 hOp rfl)) hp.poolSafe.hins
-    set1 (ps1 w o hf hz) (pg2 w o hf hz hi hhi h.2 ||| ldPool (pb3 w o hf hz) hcb) h.1
+    set1 (ps1 w o hf hz) (pg2 w o hf hz hi hhi h.2 ||| ldPool16 (pimm w o hf hz).toUInt16 hcb) h.1
   | 93 =>
     have h := cast_hins (dec_op93 hOp (hdecBase 93 hOp rfl)) hp.poolSafe.hins
     set1 (ps1 w o hf hz) (~~~pg2 w o hf hz hi hhi h.2) h.1
@@ -740,9 +742,17 @@ public theorem stepSuperTriple_sound (P : Prog) (pp : PackedProg)
     have h := cast_hins (dec_op111 hOp (hdecBase 111 hOp rfl)) hp.poolSafe.hins
     set1 (ps1 w o hf hz)
       (if pg2 w o hf hz hi hhi h.2.1 != pg3 w o hf hz hi hhi h.2.2 then 1 else 0) h.1
+  | 112 =>
+    have h := cast_hins (dec_op112 hOp (hdecBase 112 hOp rfl)) hp.poolSafe.hins
+    let v := ld1 mem (pg1 w o hf hz hi hhi h.1 + pg2 w o hf hz hi hhi h.2.1).toUSize
+      (h.2.2 hhi h.1 h.2.1)
+    br (v - 1 < 0x7f)
+  | 113 =>
+    have h := cast_hins (dec_op113 hOp (hdecBase 113 hOp rfl)) hp.poolSafe.hins
+    br ((pg1 w o hf hz hi hhi h &&& 0xff) - 1 < 0x7f)
   | _ => .next pc hi mem ctl
 
-/-- Fast packed dispatch (`disp41` primary `0..40` + `255` cold + secondary `41..111`). -/
+/-- Fast packed dispatch (`disp41` primary `0..40` + `255` cold + secondary `41..113`). -/
 @[expose, always_inline] public def stepPacked (P : Prog) (pp : PackedProg)
     (hchk : checkPacked P pp = true) (env : PackEnv)
     (henv : env = ⟨pp.fns, pp.consts, pp.cold⟩) (w : ByteArray) (hw : w = pp.words)
@@ -774,6 +784,8 @@ public theorem stepSuperTriple_sound (P : Prog) (pp : PackedProg)
     .next (if cond then (pimm w o hf hz).toUSize else pc + 1) hi mem ctl
   let ldPool (idx : UInt8) (hcb : idx.toNat * 8 + 8 ≤ env.consts.size) : UInt64 :=
     env.consts.ugetUInt64LE (idx.toUSize * 8) (pack_u8_mul8_le hcb)
+  let ldPool16 (idx : UInt16) (hcb : idx.toNat * 8 + 8 ≤ env.consts.size) : UInt64 :=
+    env.consts.ugetUInt64LE (idx.toUSize * 8) (pack_u16_mul8_le hcb)
   match hOp : pb0 w hf with
   | 0 =>
     have h := cast_hins (dec_op0 hOp (hdecBase 0 hOp rfl)) hp.poolSafe.hins

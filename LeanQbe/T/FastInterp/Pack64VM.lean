@@ -283,6 +283,18 @@ private theorem stepPackSecondary_sound (P : Prog) (pp : PackedProg)
   · next hOp => pack_op hs (dec_op109 hOp (hdecBase 109 hOp rfl))
   · next hOp => pack_op hs (dec_op110 hOp (hdecBase 110 hOp rfl))
   · next hOp => pack_op hs (dec_op111 hOp (hdecBase 111 hOp rfl))
+  · next hOp =>
+    refine PackedStepRel.one hs _ (by
+      have h := dec_op112 hOp (hdecBase 112 hOp rfl)
+      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]
+      rw [br_decide_eq]; dsimp only [VM.stepSafeAux]; unfold pg1 pg2; rfl
+    )
+  · next hOp =>
+    refine PackedStepRel.one hs _ (by
+      have h := dec_op113 hOp (hdecBase 113 hOp rfl)
+      rw [stepLoop_of_instr_eq hs h (cast_hins h hs.hins)]
+      rw [br_decide_eq]; dsimp only [VM.stepSafeAux]; unfold pg1; rfl
+    )
   · exfalso
     rcases hsec with ⟨hgt, hne⟩
     have hns : superDescOfOp? (pb0 pp.words hf) = none := by

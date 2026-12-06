@@ -822,6 +822,7 @@ public import LeanQbe.T.Examples.FastInterp.Kit
 public import LeanQbe.T.Examples.FastInterp.KitElab
 public import LeanQbe.T.Examples.FastInterp.KitLemmas
 public import LeanQbe.T.Examples.FastInterp.LratFiLemmas
+public import LeanQbe.T.Examples.FastInterp.SolverFiPrepass
 public import LeanQbe.T.Examples.FastInterp.SolverInstances
 public import LeanQbe.T.Examples.FastInterp.VibesatFi
 public import LeanQbe.T.Examples.FastInterp.VibesatFiDet

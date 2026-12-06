@@ -439,6 +439,147 @@ public theorem stripPrefetchFlat_tflatPass : TFlatPass (fun _ {_} tf => stripPre
   spec tf hwf xs m Q X hwp :=
     (stripPrefetchFlat_wp tf (CtxTypes.push xs .nil) .nil hwf m).2 hwp
 
+private theorem fiLoopRotateFlat_wfCheck {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    (fiLoopRotateFlat as tf).wfCheck (pushTypes as []) [] = true := by
+  dsimp only [fiLoopRotateFlat]
+  split
+  · exact OptFlatLoop.loopRotateFlat_wfCheck tf LoopRotate.defaultRotConfig hwf
+  · exact hwf
+
+private theorem denoteFunc_fiLoopRotateFlat {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    denoteFunc (as := as) (fiLoopRotateFlat as tf) =
+      fiLoopRotatePhoas (denoteFunc (as := as) tf) := by
+  dsimp only [fiLoopRotateFlat, fiLoopRotatePhoas]
+  rw [reifyFunc_denoteFunc_eq tf hwf]
+  split
+  · exact OptFlatLoop.denoteFunc_loopRotateFlat tf LoopRotate.defaultRotConfig hwf
+  · rfl
+
+private theorem fiLoopRotatePhoas_callsOk {allowed : List SigEntry} {exits : List Sym}
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((fiLoopRotatePhoas f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
+      allowed exits := by
+  dsimp only [fiLoopRotatePhoas]
+  have hren : denoteFunc (as := as) (reifyFunc f) = f := Func.renorm_eq_self hf
+  rw [hren]
+  split
+  · exact Func.loopRotate_callsOk hf LoopRotate.defaultRotConfig hc
+  · exact hc
+
+private theorem fiLoopRotatePhoas_spec {Γ : Env} {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost} (h : Func.spec Γ f xs m Q X) :
+    Func.spec Γ (fiLoopRotatePhoas f) xs m Q X := by
+  dsimp only [fiLoopRotatePhoas]
+  have hren : denoteFunc (as := as) (reifyFunc f) = f := Func.renorm_eq_self hf
+  rw [hren]
+  split
+  · exact Func.loopRotate_spec hf LoopRotate.defaultRotConfig h
+  · exact h
+
+private theorem fiCondThreadOncePhoas_wf {as rs : List Ty} (splitOnly : Bool) {f : Func as rs} :
+    (fiCondThreadOncePhoas splitOnly f).1.Wf := by
+  dsimp only [fiCondThreadOncePhoas]
+  split
+  · exact Func.condThreadWithPlan_wf _ (Func.wf_of_denote (reifyFunc f) rfl)
+  · exact Func.wf_of_denote (reifyFunc f) rfl
+
+private theorem fiCondThreadOncePhoas_callsOk {allowed : List SigEntry} {exits : List Sym}
+    {as rs : List Ty} (splitOnly : Bool) {f : Func as rs} (hf : f.Wf)
+    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((fiCondThreadOncePhoas splitOnly f).1 (fun _ => Unit) (fun _ => Unit)
+      (Tup.units as)).callsOk allowed exits := by
+  dsimp only [fiCondThreadOncePhoas]
+  have hren : denoteFunc (as := as) (reifyFunc f) = f := Func.renorm_eq_self hf
+  rw [hren]
+  split
+  · exact Func.condThreadWithPlan_callsOk _ hf hc
+  · exact hc
+
+private theorem fiCondThreadOncePhoas_spec {Γ : Env} {as rs : List Ty} (splitOnly : Bool)
+    {f : Func as rs} (hf : f.Wf) {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (h : Func.spec Γ f xs m Q X) :
+    Func.spec Γ (fiCondThreadOncePhoas splitOnly f).1 xs m Q X := by
+  dsimp only [fiCondThreadOncePhoas]
+  have hren : denoteFunc (as := as) (reifyFunc f) = f := Func.renorm_eq_self hf
+  rw [hren]
+  split
+  · exact Func.condThreadWithPlan_spec _ hf h
+  · exact h
+
+private theorem fiCondThreadPhoas_wf {as rs : List Ty} {f : Func as rs} :
+    (fiCondThreadPhoas f).Wf := by
+  dsimp only [fiCondThreadPhoas]
+  split
+  · exact fiCondThreadOncePhoas_wf true
+  · exact fiCondThreadOncePhoas_wf false
+
+private theorem fiCondThreadPhoas_callsOk {allowed : List SigEntry} {exits : List Sym}
+    {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    (hc : (f (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits) :
+    ((fiCondThreadPhoas f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
+      allowed exits := by
+  dsimp only [fiCondThreadPhoas]
+  have hf1 : (fiCondThreadOncePhoas false f).1.Wf := fiCondThreadOncePhoas_wf false
+  have hc1 := fiCondThreadOncePhoas_callsOk false hf hc
+  split
+  · exact fiCondThreadOncePhoas_callsOk true hf1 hc1
+  · exact hc1
+
+private theorem fiCondThreadPhoas_spec {Γ : Env} {as rs : List Ty} {f : Func as rs} (hf : f.Wf)
+    {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost} (h : Func.spec Γ f xs m Q X) :
+    Func.spec Γ (fiCondThreadPhoas f) xs m Q X := by
+  dsimp only [fiCondThreadPhoas]
+  have hf1 : (fiCondThreadOncePhoas false f).1.Wf := fiCondThreadOncePhoas_wf false
+  have hs1 := fiCondThreadOncePhoas_spec false hf h
+  split
+  · exact fiCondThreadOncePhoas_spec true hf1 hs1
+  · exact hs1
+
+private theorem fiCondThreadOnceFlat_eq {as rs : List Ty} (tf : TFlat rs) (splitOnly : Bool)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    (fiCondThreadOnceFlat as splitOnly tf).1 =
+        reifyFunc (fiCondThreadOncePhoas splitOnly (denoteFunc (as := as) tf)).1 ∧
+      (fiCondThreadOnceFlat as splitOnly tf).2 =
+        (fiCondThreadOncePhoas splitOnly (denoteFunc (as := as) tf)).2 := by
+  dsimp only [fiCondThreadOnceFlat, fiCondThreadOncePhoas]
+  rw [reifyFunc_denoteFunc_eq tf hwf]
+  split
+  · exact ⟨OptFlatBranch.condThreadWithPlanFlat_eq _ tf hwf, rfl⟩
+  · exact ⟨(reifyFunc_denoteFunc_eq tf hwf).symm, rfl⟩
+
+private theorem fiCondThreadFlat_eq {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    fiCondThreadFlat as tf = reifyFunc (fiCondThreadPhoas (denoteFunc (as := as) tf)) := by
+  dsimp only [fiCondThreadFlat, fiCondThreadPhoas]
+  have h1 := fiCondThreadOnceFlat_eq tf false hwf
+  rw [h1.2]
+  split
+  · have hf1 : (fiCondThreadOncePhoas false (denoteFunc (as := as) tf)).1.Wf :=
+      fiCondThreadOncePhoas_wf false
+    have hwf1 : (fiCondThreadOnceFlat as false tf).1.wfCheck (pushTypes as []) [] = true := by
+      rw [h1.1]; exact PassFlatKit.reifyFunc_wfCheck hf1
+    have h2 := fiCondThreadOnceFlat_eq (fiCondThreadOnceFlat as false tf).1 true hwf1
+    rw [h2.1, h1.1]
+    exact congrArg reifyFunc (congrArg (fun g => (fiCondThreadOncePhoas true g).1)
+      (Func.renorm_eq_self hf1))
+  · exact h1.1
+
+private theorem fiCondThreadFlat_wfCheck {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    (fiCondThreadFlat as tf).wfCheck (pushTypes as []) [] = true := by
+  rw [fiCondThreadFlat_eq tf hwf]
+  exact PassFlatKit.reifyFunc_wfCheck fiCondThreadPhoas_wf
+
+private theorem denoteFunc_fiCondThreadFlat {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    denoteFunc (as := as) (fiCondThreadFlat as tf) =
+      fiCondThreadPhoas (denoteFunc (as := as) tf) := by
+  rw [fiCondThreadFlat_eq tf hwf]
+  exact Func.renorm_eq_self fiCondThreadPhoas_wf
+
 /-- Every primitive `FiPassKind` pass is a sound `TFlatPass`. -/
 public theorem FiPassKind.apply_tflatPass :
     (p : FiPassKind) → TFlatPass (fun as {_} tf => p.apply as tf)
@@ -474,17 +615,17 @@ public theorem FiPassKind.apply_tflatPass :
       OptFlatLoop.licmFlat_wfCheck OptFlatLoop.denoteFunc_licmFlat
       Func.licm_callsOk (fun hf _ _ _ _ h => Func.licm_spec hf h)
   | .loopRotate =>
-    TFlatPass.ofPhoas
-      (fun as {_} tf => OptFlatLoop.loopRotateFlat as tf LoopRotate.defaultRotConfig)
-      (fun f => Func.loopRotate f LoopRotate.defaultRotConfig)
-      (fun tf hwf => OptFlatLoop.loopRotateFlat_wfCheck tf LoopRotate.defaultRotConfig hwf)
-      (fun tf hwf => OptFlatLoop.denoteFunc_loopRotateFlat tf LoopRotate.defaultRotConfig hwf)
-      (fun hf hc => Func.loopRotate_callsOk hf LoopRotate.defaultRotConfig hc)
-      (fun hf _ _ _ _ h => Func.loopRotate_spec hf LoopRotate.defaultRotConfig h)
+    TFlatPass.ofPhoas fiLoopRotateFlat fiLoopRotatePhoas
+      (fun tf hwf => fiLoopRotateFlat_wfCheck tf hwf)
+      (fun tf hwf => denoteFunc_fiLoopRotateFlat tf hwf)
+      (fun hf hc => fiLoopRotatePhoas_callsOk hf hc)
+      (fun hf _ _ _ _ h => fiLoopRotatePhoas_spec hf h)
   | .condThread =>
-    TFlatPass.ofPhoas OptFlatBranch.condThreadPassFlat (fun f => Func.condThreadPass f)
-      OptFlatBranch.condThreadPassFlat_wfCheck OptFlatBranch.denoteFunc_condThreadPassFlat
-      Func.condThreadPass_callsOk (fun hf _ _ _ _ h => Func.condThreadPass_spec hf h)
+    TFlatPass.ofPhoas fiCondThreadFlat fiCondThreadPhoas
+      (fun tf hwf => fiCondThreadFlat_wfCheck tf hwf)
+      (fun tf hwf => denoteFunc_fiCondThreadFlat tf hwf)
+      (fun hf hc => fiCondThreadPhoas_callsOk hf hc)
+      (fun hf _ _ _ _ h => fiCondThreadPhoas_spec hf h)
   | .tailDup =>
     TFlatPass.ofPhoas (fun as {_} tf => OptFlatBranch.tailDupFlat as tf {})
       (fun f => Func.tailDup f {})
