@@ -415,6 +415,8 @@ public import LeanQbe.T.SpillFlags
 public import LeanQbe.T.SpillRemat
 public import LeanQbe.T.SpillW62
 public import LeanQbe.T.StepSimp
+public import LeanQbe.T.TFlatShiftKit
+public import LeanQbe.T.TFlatShiftKitLemmas
 public import LeanQbe.T.TailDup
 public import LeanQbe.T.TailDupLemmas
 public import LeanQbe.T.Target
