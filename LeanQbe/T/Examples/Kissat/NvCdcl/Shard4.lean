@@ -49,8 +49,7 @@ private theorem shard4_eval :
 theorem shard4_run :
     USlabRun kissatModule "kissat_scale_delta_probe" [i64, i64] [i64]
       shard4Args shard4In shard4Rets shard4Out :=
-  USlabRun.of_interpUMemo cdclUTbl_compiles (cache := []) (fnId := 28)
-    (fun _ h => by cases h) rfl rfl shard4_eval
+  USlabRun.of_interpUMemo_nil cdclUTbl_compiles (fnId := 28) rfl rfl shard4_eval
 
 end
 

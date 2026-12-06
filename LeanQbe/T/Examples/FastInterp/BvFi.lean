@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 public import LeanQbe.T.Examples.Bitblast.Src.Header
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver.Base
 public import LeanQbe.T.Frontend.C0.Elab
-meta import LeanQbe.T.Frontend.C0.Elab
+meta import LeanQbe.T.Examples.FastInterp.KitElab
 
 /-!
 # Bitblast FastInterp Base-0 Thin Wrapper & Observation (`FastInterp.BvFi`)
@@ -45,22 +45,7 @@ open LeanQbe.T.Examples.Bitblast.Spec
 
 /-! ## 1. Thin 6-Argument Base-0 C0 Wrapper (`bv_solve_fi`) -/
 
-local elab "fastinterp_c0! " pfx:ident src:str : command =>
-  LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) src.getString
-    (forceExpose := true) (emitModule := false)
-
-fastinterp_c0! bvFi "
-extern u64 bv_solve_bytes(u64 prog_ptr, u64 prog_len, u64 work_ptr,
-                          u64 work_cap, u64 fuel);
-
-u64 bv_solve_fi(u64 p1, u64 len1, u64 p2, u64 len2, u64 po, u64 n) {
-  if (len1 < 16ULL) { return 0ULL; }
-  u64 w = (po + 63ULL) & (~63ULL);
-  if (w - po > n) { return 0ULL; }
-  u64 fuel = *(u64 *)p1;
-  return bv_solve_bytes(p1 + 16ULL, len1 - 16ULL, w, n - (w - po), fuel);
-}
-"
+fastinterp_wrap5_fuel_c0! bvFi bv_solve_fi bv_solve_bytes
 
 /-! ## 2. Parametric Module Linking (`bvFiModOf`) & Input Packing -/
 

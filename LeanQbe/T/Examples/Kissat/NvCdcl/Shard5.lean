@@ -127,8 +127,7 @@ private theorem shard5_eval :
 theorem shard5_run :
     USlabRun kissatModule "kissat_enter_dense_mode" [i64] [.bool]
       shard5Args shard5In shard5Rets shard5Out :=
-  USlabRun.of_interpUMemo cdclUTbl_compiles (cache := []) (fnId := 257)
-    (fun _ h => by cases h) rfl rfl shard5_eval
+  USlabRun.of_interpUMemo_nil cdclUTbl_compiles (fnId := 257) rfl rfl shard5_eval
 
 end
 

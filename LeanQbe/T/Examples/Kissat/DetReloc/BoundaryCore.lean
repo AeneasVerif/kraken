@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Det.ClaimTypes
+public import LeanQbe.T.Det.Frame
 public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryCallees
 import Kraken.Mem
 import Kraken.Separation
@@ -66,20 +67,6 @@ public theorem bv64_mod8_0 {w : BitVec 64} (hw : w.toNat % 8 = 0) :
   rw [h0]
   decide
 
-public theorem fn_eq_of_name_eq' :
-    ∀ {fs : List Fn}, (fs.map Fn.name).Nodup →
-      ∀ {f₁ f₂ : Fn}, f₁ ∈ fs → f₂ ∈ fs → f₁.name = f₂.name → f₁ = f₂
-  | [], _, _, _, h1, _, _ => nomatch h1
-  | _ :: _, hnd, f₁, f₂, h1, h2, hname => by
-    simp only [List.map_cons, List.nodup_cons, List.mem_map] at hnd
-    rcases List.mem_cons.mp h1 with rfl | h1'
-    · rcases List.mem_cons.mp h2 with rfl | h2'
-      · rfl
-      · exact False.elim (hnd.1 ⟨f₂, h2', hname.symm⟩)
-    · rcases List.mem_cons.mp h2 with rfl | h2'
-      · exact False.elim (hnd.1 ⟨f₁, h1', hname⟩)
-      · exact fn_eq_of_name_eq' hnd.2 h1' h2' hname
-
 private theorem ltSeeded_moduleOk : ModuleOk ltSeededEnv kissatModule := by
   refine ⟨full_moduleOk.nodup, fun pre fn post hsplit => ?_⟩
   obtain ⟨hwf, hcalls, _⟩ := full_moduleOk.fnsOk pre fn post hsplit
@@ -89,7 +76,7 @@ private theorem ltSeeded_moduleOk : ModuleOk ltSeededEnv kissatModule := by
       (List.nodup_append.mp full_moduleOk.nodup).1
     have hfn : fn ∈ kissatModule.fns := by rw [hsplit]; simp
     have heq : fn = fnSolveBytesSeeded :=
-      fn_eq_of_name_eq' hfnd hfn fnSolveBytesSeeded_mem hnm.symm
+      fn_eq_of_name_eq hfnd hfn fnSolveBytesSeeded_mem hnm.symm
     subst heq
     have hlt := ofTable_extract
       (tbl := [⟨"kissat_solve_bytes_seeded", [i64, i64, i64, i64, i64, i64], [i64],
@@ -155,112 +142,6 @@ public theorem kissat_solve_bytes_lt3456_eq
   obtain ⟨fuel', res, m', hrun, hok⟩ :=
     interpFn_terminates_of_wp ltSeeded_moduleOk rfl fnSolveBytes_mem hwp
   rw [detOutcome_eq_of_interpFn hrun, hok.1, hok.2]; rfl
-
-public theorem interpFlat_frame {M : Module} :
-    ∀ {fuel : Nat} {rs : List Ty} {ls : List (GroupFrame rs)}
-      {vs : List ((t : Ty) × Val t)} {tf : TFlat rs} {m F m' : Mem 64} {r : Tup Val rs},
-      m.inter F = ∅ →
-      interpFlat M fuel ls vs tf m = .ok r m' →
-      m'.inter F = ∅ ∧
-      interpFlat M fuel ls vs tf (m.union F) = .ok r (m'.union F)
-  | 0, _, _, _, _, _, _, _, _, _, hrun => by cases hrun
-  | fuel + 1, rs, ls, vs, tf, m, F, m', r, hdj, hrun => by
-    cases tf with
-    | let_ op k =>
-      dsimp only [interpFlat] at hrun ⊢
-      cases hev : evalOp vs op with
-      | none => rw [hev] at hrun; cases hrun
-      | some v =>
-        rw [hev] at hrun; dsimp only at hrun ⊢
-        exact interpFlat_frame hdj hrun
-    | load t a k =>
-      dsimp only [interpFlat] at hrun ⊢
-      cases ha : evalArg vs a with
-      | none => rw [ha] at hrun; cases hrun
-      | some av =>
-        rw [ha] at hrun; dsimp only at hrun ⊢
-        cases hl : loadVal m t av with
-        | none => rw [hl] at hrun; cases hrun
-        | some v =>
-          rw [hl] at hrun; dsimp only at hrun ⊢
-          have hsep : (Eq m ⋆ Eq F) (m.union F) := sep_iff.mpr ⟨m, F, rfl, hdj, rfl, rfl⟩
-          rw [loadVal_frame hsep hl]
-          exact interpFlat_frame hdj hrun
-    | store v a k =>
-      dsimp only [interpFlat] at hrun ⊢
-      cases hv : evalArg vs v with
-      | none => rw [hv] at hrun; cases hrun
-      | some vv =>
-        cases ha : evalArg vs a with
-        | none => rw [hv, ha] at hrun; cases hrun
-        | some av =>
-          rw [hv, ha] at hrun; dsimp only at hrun ⊢
-          cases hl : m.loadInt av _ with
-          | none => rw [hl] at hrun; cases hrun
-          | some iv =>
-            rw [hl] at hrun; dsimp only at hrun ⊢
-            have hsep : (Eq m ⋆ Eq F) (m.union F) := sep_iff.mpr ⟨m, F, rfl, hdj, rfl, rfl⟩
-            have hst_ok : storeOk m _ av := ⟨iv, hl⟩
-            obtain ⟨_, hl'⟩ := storeOk_frame hsep hst_ok
-            rw [hl']; dsimp only
-            have hst_f := storeMem_frame hsep hst_ok vv
-            rw [sep_iff] at hst_f
-            obtain ⟨m1, _, hu1, hdj1, rfl, rfl⟩ := hst_f
-            rw [← hu1]
-            exact interpFlat_frame hdj1 hrun
-    | call f bs args k =>
-      dsimp only [interpFlat] at hrun ⊢
-      cases ha : evalArgs vs args with
-      | none => rw [ha] at hrun; cases hrun
-      | some vargs =>
-        rw [ha] at hrun; dsimp only at hrun ⊢
-        cases hlook : lookupFn M f _ bs with
-        | none => rw [hlook] at hrun; cases hrun
-        | some body =>
-          rw [hlook] at hrun; dsimp only at hrun ⊢
-          cases hc : interpFlat M fuel [] (pushTup vargs []) (reifyFunc body) m with
-          | outOfFuel => rw [hc] at hrun; cases hrun
-          | ub => rw [hc] at hrun; cases hrun
-          | exit _ _ _ => rw [hc] at hrun; cases hrun
-          | ok _ _ =>
-            rw [hc] at hrun; dsimp only at hrun ⊢
-            obtain ⟨hdj_mid, hc'⟩ := interpFlat_frame hdj hc
-            rw [hc']; dsimp only
-            exact interpFlat_frame hdj_mid hrun
-    | jnz c t e =>
-      dsimp only [interpFlat] at hrun ⊢
-      cases hc : evalArg vs c with
-      | none => rw [hc] at hrun; cases hrun
-      | some b =>
-        rw [hc] at hrun
-        cases b <;> dsimp only at hrun ⊢ <;> exact interpFlat_frame hdj hrun
-    | jump j args =>
-      dsimp only [interpFlat] at hrun ⊢
-      cases ha : evalArgs vs args with
-      | none => rw [ha] at hrun; cases hrun
-      | some vargs =>
-        rw [ha] at hrun; dsimp only at hrun ⊢
-        cases hl : lookupLabel ls j with
-        | none => rw [hl] at hrun; cases hrun
-        | some entry =>
-          rcases entry with ⟨ts', b, vs_tgt, ls_tgt⟩
-          rw [hl] at hrun; dsimp only at hrun ⊢
-          cases hdec : listTyDecEq ts' _ with
-          | isFalse _ => rw [hdec] at hrun; cases hrun
-          | isTrue _ =>
-            rw [hdec] at hrun; dsimp only at hrun ⊢
-            exact interpFlat_frame hdj hrun
-    | ret vs' =>
-      dsimp only [interpFlat] at hrun ⊢
-      cases ha : evalArgs vs vs' with
-      | none => rw [ha] at hrun; cases hrun
-      | some _ =>
-        rw [ha] at hrun; cases hrun; exact ⟨hdj, rfl⟩
-    | exit _ _ => dsimp only [interpFlat] at hrun; split at hrun <;> cases hrun
-    | hlt => dsimp only [interpFlat] at hrun; cases hrun
-    | group bodies k =>
-      dsimp only [interpFlat] at hrun ⊢
-      exact interpFlat_frame hdj hrun
 
 /-! ## 2. Canonical Relocation Theorem (`3456 ≤ wlen`, `canonWorkInit`) -/
 

@@ -213,25 +213,7 @@ public theorem kissatFiObs_eq_list (len1 len2 : Nat) (rc : UInt64) (out : ByteAr
   · simp only [h10, Bool.false_eq_true, ↓reduceIte]
     exact ⟨trivial, rfl⟩
 
-private theorem bytesAt_get?_of_sep {p : BitVec 64} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64} (hlen : bs.length ≤ 2 ^ 64)
-    (hm : (bytes p bs ⋆ R) m) {i : Nat} (hi : i < bs.length) :
-    m.get? (p + BitVec.ofNat 64 i) = some bs[i] := by
-  rw [sep_iff] at hm
-  rcases hm with ⟨_, rf, hu, hdj, rfl, _⟩
-  have hnot : p + BitVec.ofNat 64 i ∉ rf := by
-    intro hmr
-    have hbot := Std.ExtHashMap.eq_empty_iff_forall_not_mem.mp hdj (p + BitVec.ofNat 64 i)
-    rw [Std.ExtHashMap.inter_eq, Std.ExtHashMap.mem_inter_iff] at hbot
-    exact hbot ⟨(mem_At_iff bs p _).mpr ⟨i, hi, rfl⟩, hmr⟩
-  rw [← hu]
-  change ((bs.At p).union rf)[p + BitVec.ofNat 64 i]? = _
-  rw [Std.ExtHashMap.union_eq, Std.ExtHashMap.getElem?_union,
-    Std.ExtHashMap.getElem?_eq_none hnot, Option.none_or,
-    ← Std.ExtHashMap.get?_eq_getElem?, get?_At_idx bs p i (by omega) hlen,
-    List.getElem?_eq_getElem hi]
-
-private theorem memRefines_extract_of_bytes {mem' : ByteArray} {m' : Mem 64}
+public theorem memRefines_extract_of_bytes {mem' : ByteArray} {m' : Mem 64}
     {p : BitVec 64} {bs : List UInt8} {R : Mem 64 → Prop}
     (href : MemRefines mem' m') (hsz : mem'.size < USize.size)
     (hfit : p.toNat + bs.length ≤ mem'.size)
@@ -278,23 +260,6 @@ private theorem bytes_join_sep {p : BitVec 64} {xs ys : List UInt8}
   exact sep_cast hm (by ac_rfl)
 
 /-! ## 3. Lifting `kissat_solve_bytes` Across `kissat_solve_fi` + Outer Frame -/
-
-private theorem bv64_sub16_eq {n : Nat} (h16 : 16 ≤ n) (hlt : n < 2 ^ 64) :
-    BitVec.ofNat 64 n - 16#64 = BitVec.ofNat 64 (n - 16) := by
-  apply BitVec.eq_of_toNat_eq
-  have hn : (BitVec.ofNat 64 n).toNat = n := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-  have hle : (16#64 : BitVec 64) ≤ BitVec.ofNat 64 n := BitVec.le_def.mpr (by rw [hn]; exact h16)
-  rw [BitVec.toNat_sub_of_le hle, hn, show (16#64 : BitVec 64).toNat = 16 from rfl,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-
-private theorem bv64_sub_pad_eq {po n : BitVec 64}
-    (hfit : po.toNat + n.toNat < 2 ^ 64) (hle : (fiAlign64Bv po - po).toNat ≤ n.toNat) :
-    n - (fiAlign64Bv po - po) = BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat) := by
-  have hsub := fiAlign64Bv_sub_toNat_of_le hfit hle
-  have hle_bv : fiAlign64Bv po - po ≤ n := BitVec.le_def.mpr hle
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub_of_le hle_bv, hsub, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by have := n.isLt; omega)]
 
 private theorem not_mem_kissat_fi_bool :
     !(fullSpecs.map SpecEntry.name).elem "kissat_solve_fi" = true := by
@@ -362,10 +327,10 @@ private theorem kissat_solve_fi_wp_pass (Γ : Env) :
   c0_hstraight
   have harg_in : (0#64 : BitVec 64) + 16#64 = fiInnerInPtr := rfl
   have harg_len : BitVec.ofNat 64 bs1.length - 16#64 = BitVec.ofNat 64 (bs1.length - 16) :=
-    bv64_sub16_eq h16 hbs_lt
+    bv64_sub16_ofNat h16 hbs_lt
   have harg_cap : n - (fiAlign64Bv po - po) =
       BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat) :=
-    bv64_sub_pad_eq hpo_fit hle
+    bv64_sub_pad_of_le hpo_fit hle
   refine ⟨Q, X, ?_, ?_, fun _ _ _ _ h => h⟩
   · dsimp only [Arg.val]
     change Γ "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64]

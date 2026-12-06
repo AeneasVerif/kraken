@@ -81,12 +81,9 @@ private theorem shard27_eval :
 
 theorem shard27_run :
     USlabRun cecRawMod "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64]
-      shard27Args shard27In shard27Rets shard27Out := by
-  refine USlabRun.of_interpUMemo cecTier2UTbl_compiles (cache := [shard26Memo])
-    (fnId := 453) ?_ (by t_kernel_rfl) rfl shard27_eval
-  intro e he f as bs hsig
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  subst he; cases hsig; exact shard26_run
+      shard27Args shard27In shard27Rets shard27Out :=
+  USlabRun.of_interpUMemo_singleton cecTier2UTbl_compiles (e := shard26Memo)
+    rfl shard26_run (fnId := 453) (by t_kernel_rfl) rfl shard27_eval
 
 /-- Checkpointed shard 28: `cec_cone_refute_kissat` (fn 535, 6852 steps). -/
 @[expose] def shard28Args : List Nat :=
@@ -123,12 +120,9 @@ private theorem shard28_eval :
 
 theorem shard28_run :
     USlabRun cecRawMod "cec_cone_refute_kissat" [i64, i32, i32, i32, i32] [.bool]
-      shard28Args shard28In shard28Rets shard28Out := by
-  refine USlabRun.of_interpUMemo cecTier2UTbl_compiles (cache := [shard27Memo])
-    (fnId := 535) ?_ (by t_kernel_rfl) rfl shard28_eval
-  intro e he f as bs hsig
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  subst he; cases hsig; exact shard27_run
+      shard28Args shard28In shard28Rets shard28Out :=
+  USlabRun.of_interpUMemo_singleton cecTier2UTbl_compiles (e := shard27Memo)
+    rfl shard27_run (fnId := 535) (by t_kernel_rfl) rfl shard28_eval
 
 /-- Checkpointed shard 29: `cec_cone_refute` (fn 536, 809 steps). -/
 @[expose] def shard29Args : List Nat :=

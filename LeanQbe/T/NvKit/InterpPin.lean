@@ -1312,6 +1312,29 @@ theorem tblSound_of_flat {Γ : Env} {M : Module} (hM : ModuleOk Γ M) {tbl : Lis
   obtain ⟨e, hmem, rfl, rfl, rfl, rfl⟩ := lookupFlat_some hl
   exact hM.ofModule.wp_mem (htbl e hmem) (fn := e.toFn) hG
 
+/-- Any `reifyFns`-built table whose functions are well-formed and satisfy `Func.wp Γ` is sound
+for an arbitrary environment `Γ` (including non-`Env.ofModule` SCC/linked environments). -/
+theorem tblSound_of_wp {Γ : Env} {fns : List Fn}
+    (hwf : ∀ fn ∈ fns, fn.Wf)
+    (hwp : ∀ fn ∈ fns, ∀ xs m P E, Γ fn.name fn.as fn.rs xs m P E → Func.wp Γ fn.body xs m P E) :
+    TblSound Γ (reifyFns fns) := by
+  intro f as bs tf hl xs m P E hG
+  obtain ⟨e, hmem, rfl, rfl, rfl, rfl⟩ := lookupFlat_some hl
+  rcases List.mem_map.mp hmem with ⟨fn, hfn, rfl⟩
+  exact Func.renorm_spec (hwf fn hfn) (hwp fn hfn xs m P E hG)
+
+/-- **`Func.wp` pin (arbitrary `TblSound Γ`):** generalizes `wp_pin_of_interp` from
+`Env.ofModule M Γ` to any environment `Γ` for which `TblSound Γ tbl` holds. -/
+theorem wp_pin_of_interp_tbl {Γ : Env} {tbl : List TFlatFn} (htbl : TblSound Γ tbl)
+    {as rs : List Ty} {body : Func as rs} (hwf : body.Wf)
+    {xs : Tup Val as} {m : Mem 64} {s s' : SlabMem} (hrel : s.Rel m) {fuel : Nat}
+    {res : Tup Val rs}
+    (hrun : interp tbl fuel [] (pushTup xs []) (reifyFunc body) s = some (res, s'))
+    {Q : Post rs} {X : XPost} (hwp : Func.wp Γ body xs m Q X) :
+    ∃ m', s'.Rel m' ∧ Q res m' :=
+  interp_wp_sound htbl fuel Q X [] [] (pushTup xs []) (reifyFunc body)
+    s s' res m .nil hrel (Func.renorm_spec hwf hwp) hrun
+
 /-- `reifyFunc`-built tables over a sub-list of `M.fns` denote functions of `M`. -/
 theorem reifyFns_in {Γ : Env} {M : Module} (hM : ModuleOk Γ M) {sub : List Fn}
     (hsub : ∀ fn ∈ sub, fn ∈ M.fns) : ∀ e ∈ reifyFns sub, e.toFn ∈ M.fns := by

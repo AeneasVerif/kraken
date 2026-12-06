@@ -343,12 +343,6 @@ private theorem parseHeader_cur_lockstep_false {inPtr workPtr : BitVec 64}
   obtain ⟨hok, _, hrun_w⟩ := detOutcome_spec full_moduleOk rfl fnMem_parseHeader hwp
   exact congrArg Prod.fst ((interpFn_ok_eq h1 hrun_w).1.trans hok)
 
-private theorem interpFn_frame {M : Module} {fn : Fn}
-    {fuel : Nat} {args : Tup Val fn.as} {m F m' : Mem 64} {r : Tup Val fn.rs}
-    (hdj : m.inter F = ∅) (hrun : interpFn M fuel fn args m = .ok r m') :
-    m'.inter F = ∅ ∧ interpFn M fuel fn args (m.union F) = .ok r (m'.union F) :=
-  interpFlat_frame hdj hrun
-
 private theorem interpFn_congr_m {M : Module} {f : Nat} {fn : Fn} {args : Tup Val fn.as}
     {m₁ m₁' m₂ m₂' : Mem 64} {r : Tup Val fn.rs}
     (hm1 : m₁ = m₁') (hm2 : m₂ = m₂') (h : interpFn M f fn args m₁ = .ok r m₂) :

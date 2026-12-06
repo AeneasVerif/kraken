@@ -1174,6 +1174,25 @@ theorem interpUMemo_succ (tblD : Nat) (utbl : UTbl) (cache : List UCallMemo) (fu
     interpUMemo tblD utbl cache (fuel + 1) ls vs uf s =
       interpUMemoStep tblD utbl cache (interpUMemo tblD utbl cache fuel) ls vs uf s := rfl
 
+/-- Erase one function entry from a depth-`d` 8-way `UTbl` (for negative fallback witnesses). -/
+def utblErase : Nat → UTbl → Nat → UTbl
+  | _, .empty, _ => .empty
+  | 0, _, _ => .empty
+  | d + 1, .node c0 c1 c2 c3 c4 c5 c6 c7, idx =>
+    let shift := 8 ^ d
+    let branch := idx / shift
+    let rem := idx % shift
+    match branch with
+    | 0 => .node (utblErase d c0 rem) c1 c2 c3 c4 c5 c6 c7
+    | 1 => .node c0 (utblErase d c1 rem) c2 c3 c4 c5 c6 c7
+    | 2 => .node c0 c1 (utblErase d c2 rem) c3 c4 c5 c6 c7
+    | 3 => .node c0 c1 c2 (utblErase d c3 rem) c4 c5 c6 c7
+    | 4 => .node c0 c1 c2 c3 (utblErase d c4 rem) c5 c6 c7
+    | 5 => .node c0 c1 c2 c3 c4 (utblErase d c5 rem) c6 c7
+    | 6 => .node c0 c1 c2 c3 c4 c5 (utblErase d c6 rem) c7
+    | _ => .node c0 c1 c2 c3 c4 c5 c6 (utblErase d c7 rem)
+  | _ + 1, .leaf _, _ => .empty
+
 end
 
 end LeanQbe.T.NvKit

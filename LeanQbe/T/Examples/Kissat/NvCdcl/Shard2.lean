@@ -118,8 +118,7 @@ private theorem shard2_eval :
 theorem shard2_run :
     USlabRun kissatModule "kissat_lucky_scan" [i64, .bool, .bool] [i64]
       shard2Args shard2In shard2Rets shard2Out :=
-  USlabRun.of_interpUMemo cdclUTbl_compiles (cache := []) (fnId := 206)
-    (fun _ h => by cases h) rfl rfl shard2_eval
+  USlabRun.of_interpUMemo_nil cdclUTbl_compiles (fnId := 206) rfl rfl shard2_eval
 
 end
 

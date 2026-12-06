@@ -109,41 +109,9 @@ public theorem cecHybFiClosedModOf_entry_mem (guest host : Module) :
 
 /-! ## 2. Arithmetic, Header-Carving & Opaque Name/Wasm Helpers -/
 
-private theorem bv64_sub16_ofNat {n : Nat} (h16 : 16 ≤ n) (hlt : n < 2 ^ 64) :
-    BitVec.ofNat 64 n - 16#64 = BitVec.ofNat 64 (n - 16) := by
-  apply BitVec.eq_of_toNat_eq
-  have hn : (BitVec.ofNat 64 n).toNat = n := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-  have hle : (16#64 : BitVec 64) ≤ BitVec.ofNat 64 n :=
-    BitVec.le_def.mpr (by rw [hn]; exact h16)
-  rw [BitVec.toNat_sub_of_le hle, hn, show (16#64 : BitVec 64).toNat = 16 from rfl,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-
-private theorem bv64_sub_pad_of_le {po n : BitVec 64}
-    (hfit : po.toNat + n.toNat < 2 ^ 64) (hle : (fiAlign64Bv po - po).toNat ≤ n.toNat) :
-    n - (fiAlign64Bv po - po) = BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat) := by
-  have hsub := fiAlign64Bv_sub_toNat_of_le hfit hle
-  have hle_bv : fiAlign64Bv po - po ≤ n := BitVec.le_def.mpr hle
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub_of_le hle_bv, hsub, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by have := n.isLt; omega)]
-
-private theorem fiCanon_po_n_fit {len1 len2 n : Nat} (hfit : len1 + len2 + n < 2 ^ 64) :
-    (fiPtrOut len1 len2).toNat + (BitVec.ofNat 64 n).toNat < 2 ^ 64 := by
-  unfold fiPtrOut
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega)]
-  exact hfit
-
 private theorem bv64_and_le_self (x mask : BitVec 64) : (x &&& mask).toNat ≤ x.toNat := by
   rw [BitVec.toNat_and]
   exact Nat.and_le_left
-
-private theorem region_carve_split {w k : BitVec 64} {avail : Nat}
-    (hle : k.toNat ≤ avail) (havail : avail ≤ 2 ^ 64) :
-    region w avail = (region w k.toNat ⋆ region (w + k) (avail - k.toNat)) := by
-  have heq : avail = k.toNat + (avail - k.toNat) := by omega
-  conv => lhs; rw [heq]
-  rw [region_split (by omega), BitVec.ofNat_toNat, BitVec.setWidth_eq]
 
 private theorem array64_six_eq (w x0 x1 x2 x3 x4 x5 : BitVec 64) :
     array64 w [x0, x1, x2, x3, x4, x5] =
@@ -252,10 +220,6 @@ private theorem hyb_closed_cons {Γ : Env} {rs : List Ty} {ts : List Ty}
     Closed Γ Q X (.cons b bs) Js =
       ((∀ xs m, wp Γ Q X (b xs) m → Js.1 xs m) ∧ Closed Γ Q X bs Js.2) := rfl
 
-private theorem not_mem_of_elem_false {xs : List String} {s : String} (h : !xs.elem s = true) :
-    s ∉ xs := by
-  intro hm; rw [List.elem_eq_true_of_mem hm] at h; cases h
-
 private theorem baHostMod_no_cec_hyb_fi :
     !(baHostMod.fns.map Fn.name).elem "cec_hyb_check_fi" = true := by t_kernel_rfl
 
@@ -270,12 +234,6 @@ private theorem cecHyb_no_wasm_guest :
 
 private theorem fullSpecs_no_wasm_guest :
     !(fullSpecs.map SpecEntry.name).elem "arisca_wasm_solve_aig" = true := by t_kernel_rfl
-
-private theorem names_eq_of_fnSigs_eq {K : Module}
-    (hSigs : K.fns.map Fn.sig = kissatModule.fns.map Fn.sig) :
-    K.fns.map Fn.name = kissatModule.fns.map Fn.name := by
-  have := congrArg (List.map Prod.fst) hSigs
-  simpa [List.map_map, Function.comp_def, Fn.sig] using this
 
 private theorem inlinePlan_kissat_sigs :
     (kissatModule.inlinePlan fullPlan).fns.map Fn.sig = kissatModule.fns.map Fn.sig := by
@@ -556,11 +514,11 @@ public theorem cec_hyb_check_fi_wp (Γ : Env)
               have h128_eq : (128#64 : BitVec 64).toNat = 128 := rfl
               rw [region_align64_split hpo_fit hpad]
               change (region po (fiAlign64PadNat po.toNat) ⋆ region w availNat) = _
-              rw [region_carve_split (w := w) (k := 128#64) (by rw [h128_eq]; omega)
+              rw [region_carve_split (w := w) (wcap := 128#64) (by rw [h128_eq]; omega)
                     (by have := n.isLt; omega), h128_eq, ← hrem_nat,
-                  region_carve_split (w := w + 128#64) (k := wcap) (by omega)
+                  region_carve_split (w := w + 128#64) (wcap := wcap) (by omega)
                     (by have := remBV.isLt; omega), ← hhost_nat,
-                  region_carve_split (w := w + 128#64 + wcap) (k := workCap) (by omega)
+                  region_carve_split (w := w + 128#64 + wcap) (wcap := workCap) (by omega)
                     (by have := hostRem.isLt; omega), ← har_nat]
               dsimp only [wmemPtr, workPtr, arWorkPtr]
               ac_rfl

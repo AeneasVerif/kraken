@@ -37,12 +37,6 @@ open LeanQbe.T.Examples.Kissat.Spec
 
 @[expose] public section
 
-private theorem kissatRelocCfg_numRegions' : kissatRelocCfg.numRegions = 3 := rfl
-
-private theorem bv64_add_ofNat_assoc' (b : BitVec 64) (m n : Nat) :
-    (b + BitVec.ofNat 64 m) + BitVec.ofNat 64 n = b + BitVec.ofNat 64 (m + n) := by
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-
 /-! ## 1. Placement Construction from `DetBuffersOk` -/
 
 /-- Caller-level disjointness between input buffer `[p1, p1 + len1)` and work buffer
@@ -110,7 +104,7 @@ theorem placementOfBuffers_valid {inPtr workPtr : BitVec 64} {inLen workLen : Na
     rw [this, Nat.mod_eq_of_lt (by omega)]
   refine
     { nonnull := fun r hr => by
-        rw [kissatRelocCfg_numRegions'] at hr
+        rw [kissatRelocCfg_numRegions] at hr
         match r with
         | 0 => rw [hb0]; exact hbuf.1
         | 1 => rw [hb1]; exact hbuf.2.1
@@ -120,14 +114,14 @@ theorem placementOfBuffers_valid {inPtr workPtr : BitVec 64} {inLen workLen : Na
           rw [hbase2_nat] at this; change workPtr.toNat + 3456 = 0 at this; omega
         | n + 3 => omega
       alignBound := fun r hr => by
-        rw [kissatRelocCfg_numRegions'] at hr
+        rw [kissatRelocCfg_numRegions] at hr
         match r with
         | 0 => decide
         | 1 => decide
         | 2 => decide
         | n + 3 => omega
       aligned := fun r hr => by
-        rw [kissatRelocCfg_numRegions'] at hr
+        rw [kissatRelocCfg_numRegions] at hr
         match r with
         | 0 => exact Nat.one_dvd _
         | 1 => rw [hb1]; exact Nat.dvd_of_mod_eq_zero hbuf.2.2.1
@@ -137,7 +131,7 @@ theorem placementOfBuffers_valid {inPtr workPtr : BitVec 64} {inLen workLen : Na
           exact Nat.dvd_of_mod_eq_zero (by rw [hbase2_nat]; have := hbuf.2.2.1; omega)
         | n + 3 => omega
       structSize := fun r hr sd hsd => by
-        rw [kissatRelocCfg_numRegions'] at hr
+        rw [kissatRelocCfg_numRegions] at hr
         match r with
         | 0 => cases hsd
         | 1 =>
@@ -147,7 +141,7 @@ theorem placementOfBuffers_valid {inPtr workPtr : BitVec 64} {inLen workLen : Na
         | 2 => cases hsd
         | n + 3 => omega
       fits := fun r hr => by
-        rw [kissatRelocCfg_numRegions'] at hr
+        rw [kissatRelocCfg_numRegions] at hr
         have hrs : relocSlack = 2 ^ 40 := rfl
         match r with
         | 0 => rw [hb0, hs0]; omega
@@ -160,7 +154,7 @@ theorem placementOfBuffers_valid {inPtr workPtr : BitVec 64} {inLen workLen : Na
         have hmax : relocMaxTotalSize = 2 ^ 61 := rfl
         have h56 := hbuf.2.2.2.2.2; omega
       disjoint := fun r1 hr1 r2 hr2 hne p h1p h2p => by
-        rw [kissatRelocCfg_numRegions'] at hr1 hr2
+        rw [kissatRelocCfg_numRegions] at hr1 hr2
         rcases h1p with ⟨o1, ho1, rfl⟩
         rcases h2p with ⟨o2, ho2, hpeq⟩
         have hadd : ∀ (b : BitVec 64) (sz o : Nat),
@@ -240,7 +234,7 @@ theorem placementOfBuffers_scalRel_totalCap {inPtr₁ workPtr₁ inPtr₂ workPt
     have hbase2 : (workP + 3456#64).toNat = workP.toNat + 3456 := by
       rw [BitVec.toNat_add, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by decide : 3456 < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
-    rw [kissatRelocCfg_numRegions'] at hr
+    rw [kissatRelocCfg_numRegions] at hr
     match r with
     | 0 => change inP.toNat + workLen + 1 < 2 ^ 64; omega
     | 1 => change workP.toNat + workLen + 1 < 2 ^ 64; omega
@@ -591,7 +585,7 @@ private theorem canonWorkInit_dom {inPtr workPtr : BitVec 64} {cnfBytes w : List
     · exact ⟨1, by decide, ⟨i, hi3456, rfl⟩⟩
     · refine ⟨2, by decide, ⟨i - 3456, by change i - 3456 < w.length - 3456; omega, ?_⟩⟩
       change _ = (workPtr + 3456#64) + BitVec.ofNat 64 (i - 3456)
-      rw [bv64_add_ofNat_assoc', show 3456 + (i - 3456) = i by omega]
+      rw [bv64_add_ofNat_assoc, show 3456 + (i - 3456) = i by omega]
   · have hsome : ((cnfBytes.At inPtr)[p]?).isSome = true := by
       cases hst : (cnfBytes.At inPtr)[p]?
       · exact absurd hst h1
@@ -602,7 +596,7 @@ private theorem canonWorkInit_dom {inPtr workPtr : BitVec 64} {cnfBytes w : List
 
 private theorem region_lt3_cases {r : RegionId} (hr : r < kissatRelocCfg.numRegions) :
     r = 0 ∨ r = 1 ∨ r = 2 := by
-  rw [kissatRelocCfg_numRegions'] at hr
+  rw [kissatRelocCfg_numRegions] at hr
   match r with
   | 0 => exact .inl rfl
   | 1 => exact .inr (.inl rfl)
@@ -639,7 +633,7 @@ private theorem canonWorkInit_get? {inPtr workPtr : BitVec 64} {cnfBytes w : Lis
           ⟨j - 3456, by change j - 3456 < w.length - 3456; omega, ?_⟩
         change inPtr + BitVec.ofNat 64 off =
           (workPtr + 3456#64) + BitVec.ofNat 64 (j - 3456)
-        rw [bv64_add_ofNat_assoc', show 3456 + (j - 3456) = j by omega]
+        rw [bv64_add_ofNat_assoc, show 3456 + (j - 3456) = j by omega]
         exact hje
     rw [Std.ExtHashMap.getElem?_eq_none hnot, Option.none_or,
       ← Std.ExtHashMap.get?_eq_getElem?]
@@ -658,7 +652,7 @@ private theorem canonWorkInit_get? {inPtr workPtr : BitVec 64} {cnfBytes w : Lis
     have ho_lt : 3456 + off < (canonWorkInit ρ w).length := by
       rw [canonWorkInit_length]; rw [hs2] at hoff; omega
     have hwa : ρ.base 2 + BitVec.ofNat 64 off = workPtr + BitVec.ofNat 64 (3456 + off) := by
-      change (workPtr + 3456#64) + BitVec.ofNat 64 off = _; rw [bv64_add_ofNat_assoc']
+      change (workPtr + 3456#64) + BitVec.ofNat 64 off = _; rw [bv64_add_ofNat_assoc]
     have hm_w : ((canonWorkInit ρ w).At workPtr)[workPtr + BitVec.ofNat 64 (3456 + off)]? =
         (canonWorkInit ρ w)[3456 + off]? := by
       rw [← Std.ExtHashMap.get?_eq_getElem?]
@@ -683,7 +677,7 @@ private theorem canonWorkInit_load_slot {inPtr workPtr : BitVec 64} {cnfBytes w 
       some (Int.toBytes 8 (if q = 290 then ρ.base 0 else ρ.base 2).toInt) := by
     rw [loadBytes_eq_some_iff]
     refine ⟨Int.toBytes_length _ _, fun k hk => ?_⟩
-    rw [bv64_add_ofNat_assoc',
+    rw [bv64_add_ofNat_assoc,
       canonWorkInit_get? hb hdj hw3 (by decide) (by rw [hs1]; omega)]
     exact canonWorkInit_slot ρ hw3 hq hk
   have hlv := loadVal_i64_of_loadBytes hbs
@@ -941,7 +935,7 @@ theorem readU64LE_eq_loadVal {bs : List UInt8} {off : Nat} {p : BitVec 64}
   have hbs : Mem.loadBytes m (p + BitVec.ofNat 64 off) 8 = some ext := by
     rw [loadBytes_eq_some_iff]
     refine ⟨rfl, fun k hk => ?_⟩
-    rw [bv64_add_ofNat_assoc', bytesAt_get?_of_sep hlen hm (by omega)]
+    rw [bv64_add_ofNat_assoc, bytesAt_get?_of_sep hlen hm (by omega)]
     rcases (show k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 by omega) with
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
   refine ⟨BitVec.ofInt 64 (Int.ofBytes ext), loadVal_i64_of_loadBytes hbs, ?_⟩
@@ -989,11 +983,11 @@ theorem kissatScalarBytesEq_of_memRel {inPtr₁ workPtr₁ inPtr₂ workPtr₂ :
     have ha1 : (placementOfBuffers inPtr₁ workPtr₁ inLen workLen).base 2 +
         BitVec.ofNat 64 (off - 3456) = workPtr₁ + BitVec.ofNat 64 off := by
       change (workPtr₁ + 3456#64) + BitVec.ofNat 64 (off - 3456) = _
-      rw [bv64_add_ofNat_assoc', show 3456 + (off - 3456) = off by omega]
+      rw [bv64_add_ofNat_assoc, show 3456 + (off - 3456) = off by omega]
     have ha2 : (placementOfBuffers inPtr₂ workPtr₂ inLen workLen).base 2 +
         BitVec.ofNat 64 (off - 3456) = workPtr₂ + BitVec.ofNat 64 off := by
       change (workPtr₂ + 3456#64) + BitVec.ofNat 64 (off - 3456) = _
-      rw [bv64_add_ofNat_assoc', show 3456 + (off - 3456) = off by omega]
+      rw [bv64_add_ofNat_assoc, show 3456 + (off - 3456) = off by omega]
     rw [← ha1, ← ha2]
     exact hm.scalarBytes 2 (by decide) (off - 3456) hsub hsc2
 

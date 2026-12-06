@@ -79,10 +79,6 @@ open LeanQbe.T.Examples.Bitblast.Spec.Driver
 open LeanQbe.T.Examples.Bitblast.Proofs.AriscaNative
 open LeanQbe.T.Examples.Bitblast.Proofs.FullNvKb
 
-private theorem u64_eq_of_bv64 {x : UInt64} {y : BitVec 64} (h : x.toBitVec = y) :
-    x = UInt64.ofBitVec y :=
-  congrArg UInt64.ofBitVec h
-
 /-! ## 1. LratBytes (`lratBytesModule`) -/
 
 /-- Canonical entry `Fn` of `lratBytesModule`. -/

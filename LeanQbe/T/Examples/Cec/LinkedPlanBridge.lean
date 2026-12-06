@@ -8,7 +8,6 @@ public import LeanQbe.T.BenchmarkCertKit
 public import LeanQbe.T.Examples.Kissat.KissatAbiCommon
 public import LeanQbe.T.Examples.Cec.KissatLink
 public import LeanQbe.T.Examples.Cec.Proofs.FullNv
-import LeanQbe.T.Examples.Cec.NvSlabWp
 import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 
 /-!
@@ -46,7 +45,6 @@ open LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Proofs.Full
 open LeanQbe.T.Examples.Cec.Proofs.FullNv
 open LeanQbe.T.Examples.Cec.KissatLink
-open LeanQbe.T.Examples.Cec.NvSlabWp
 open Kraken
 
 /-! ## 1. `ModuleOk` Projections & Arbitrary-Host `FnSpec` -/

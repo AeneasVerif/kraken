@@ -126,8 +126,7 @@ private theorem shard6_eval :
 theorem shard6_run :
     USlabRun kissatModule "kissat_resume_sparse_nosort" [i64] [i64]
       shard6Args shard6In shard6Rets shard6Out :=
-  USlabRun.of_interpUMemo cdclUTbl_compiles (cache := []) (fnId := 258)
-    (fun _ h => by cases h) rfl rfl shard6_eval
+  USlabRun.of_interpUMemo_nil cdclUTbl_compiles (fnId := 258) rfl rfl shard6_eval
 
 end
 

@@ -861,10 +861,8 @@ private theorem shard22_eval :
 
 theorem shard22_run :
     USlabRun cecRawMod "kissat_analyze" [i64] [i64]
-      shard22Args shard22In shard22Rets shard22Out := by
-  refine USlabRun.of_interpUMemo cecTier2UTbl_compiles (cache := [])
-    (fnId := 191) ?_ (by t_kernel_rfl) rfl shard22_eval
-  intro _ h; cases h
+      shard22Args shard22In shard22Rets shard22Out :=
+  USlabRun.of_interpUMemo_nil cecTier2UTbl_compiles (fnId := 191) (by t_kernel_rfl) rfl shard22_eval
 
 /-- Checkpointed shard 23: `kissat_lucky_scan` (fn 206, 9871 steps). -/
 @[expose] def shard23Args : List Nat :=
@@ -907,12 +905,9 @@ private theorem shard23_eval :
 
 theorem shard23_run :
     USlabRun cecRawMod "kissat_lucky_scan" [i64, .bool, .bool] [i64]
-      shard23Args shard23In shard23Rets shard23Out := by
-  refine USlabRun.of_interpUMemo cecTier2UTbl_compiles (cache := [shard22Memo])
-    (fnId := 206) ?_ (by t_kernel_rfl) rfl shard23_eval
-  intro e he f as bs hsig
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  subst he; cases hsig; exact shard22_run
+      shard23Args shard23In shard23Rets shard23Out :=
+  USlabRun.of_interpUMemo_singleton cecTier2UTbl_compiles (e := shard22Memo)
+    rfl shard22_run (fnId := 206) (by t_kernel_rfl) rfl shard23_eval
 
 /-- Checkpointed shard 24: `kissat_lucky` (fn 208, 7635 steps). -/
 @[expose] def shard24Args : List Nat :=
@@ -948,12 +943,9 @@ private theorem shard24_eval :
 
 theorem shard24_run :
     USlabRun cecRawMod "kissat_lucky" [i64] [i64]
-      shard24Args shard24In shard24Rets shard24Out := by
-  refine USlabRun.of_interpUMemo cecTier2UTbl_compiles (cache := [shard23Memo])
-    (fnId := 208) ?_ (by t_kernel_rfl) rfl shard24_eval
-  intro e he f as bs hsig
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  subst he; cases hsig; exact shard23_run
+      shard24Args shard24In shard24Rets shard24Out :=
+  USlabRun.of_interpUMemo_singleton cecTier2UTbl_compiles (e := shard23Memo)
+    rfl shard23_run (fnId := 208) (by t_kernel_rfl) rfl shard24_eval
 
 /-- Checkpointed shard 25: `kissat_preprocess` (fn 449, 17 steps). -/
 @[expose] def shard25Args : List Nat :=
@@ -975,12 +967,9 @@ private theorem shard25_eval :
 
 theorem shard25_run :
     USlabRun cecRawMod "kissat_preprocess" [i64] [i64]
-      shard25Args shard25In shard25Rets shard25Out := by
-  refine USlabRun.of_interpUMemo cecTier2UTbl_compiles (cache := [shard24Memo])
-    (fnId := 449) ?_ (by t_kernel_rfl) rfl shard25_eval
-  intro e he f as bs hsig
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  subst he; cases hsig; exact shard24_run
+      shard25Args shard25In shard25Rets shard25Out :=
+  USlabRun.of_interpUMemo_singleton cecTier2UTbl_compiles (e := shard24Memo)
+    rfl shard24_run (fnId := 449) (by t_kernel_rfl) rfl shard25_eval
 
 end
 

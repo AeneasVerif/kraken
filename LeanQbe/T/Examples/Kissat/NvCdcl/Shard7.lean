@@ -63,8 +63,7 @@ private theorem shard7_eval :
 theorem shard7_run :
     USlabRun kissatModule "kissat_substitute" [i64] [i64]
       shard7Args shard7In shard7Rets shard7Out :=
-  USlabRun.of_interpUMemo cdclUTbl_compiles (cache := []) (fnId := 252)
-    (fun _ h => by cases h) rfl rfl shard7_eval
+  USlabRun.of_interpUMemo_nil cdclUTbl_compiles (fnId := 252) rfl rfl shard7_eval
 
 end
 

@@ -576,7 +576,6 @@ public import LeanQbe.T.Examples.Cec.FrontDoor19.Src.Parse19
 public import LeanQbe.T.Examples.Cec.FrontDoorLinkedBridge
 public import LeanQbe.T.Examples.Cec.HybLink
 public import LeanQbe.T.Examples.Cec.HybLinkedPlanBridge
-public import LeanQbe.T.Examples.Cec.HybSlab
 public import LeanQbe.T.Examples.Cec.KissatLink
 public import LeanQbe.T.Examples.Cec.KittenPlanBridge
 public import LeanQbe.T.Examples.Cec.LinkedPlanBridge
@@ -592,7 +591,6 @@ public import LeanQbe.T.Examples.Cec.Netlist.Hier
 public import LeanQbe.T.Examples.Cec.Netlist.Lower
 public import LeanQbe.T.Examples.Cec.Netlist.Parser
 public import LeanQbe.T.Examples.Cec.Netlist.Syntax
-public import LeanQbe.T.Examples.Cec.NvSlabWp
 public import LeanQbe.T.Examples.Cec.NvTier2.FullNvTier2
 public import LeanQbe.T.Examples.Cec.NvTier2.Input
 public import LeanQbe.T.Examples.Cec.NvTier2.Shard01
@@ -820,6 +818,7 @@ public import LeanQbe.T.Examples.FastInterp.KissatFiDet
 public import LeanQbe.T.Examples.FastInterp.KissatFiLemmas
 public import LeanQbe.T.Examples.FastInterp.KissatFiPrepass
 public import LeanQbe.T.Examples.FastInterp.Kit
+public import LeanQbe.T.Examples.FastInterp.KitElab
 public import LeanQbe.T.Examples.FastInterp.KitLemmas
 public import LeanQbe.T.Examples.FastInterp.LratFiLemmas
 public import LeanQbe.T.Examples.FastInterp.SolverInstances

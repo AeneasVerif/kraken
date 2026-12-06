@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.FastInterp.Kit
 public import LeanQbe.T.Examples.FastInterp.KissatFi
 public import LeanQbe.T.Examples.Vibesat.Src.Full
 public import LeanQbe.T.Frontend.C0.Elab
-meta import LeanQbe.T.Frontend.C0.Elab
+meta import LeanQbe.T.Examples.FastInterp.KitElab
 
 /-!
 # Vibesat FastInterp Base-0 Thin Wrapper & Model Extraction (`FastInterp.VibesatFi`)
@@ -41,22 +41,7 @@ open LeanQbe.T.Examples.Vibesat.Src.Full
 
 /-! ## 1. Thin 6-Argument Base-0 C0 Wrapper (`vibesat_solve_fi`) -/
 
-local elab "fastinterp_c0! " pfx:ident src:str : command =>
-  LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) src.getString
-    (forceExpose := true) (emitModule := false)
-
-fastinterp_c0! vibesatFi "
-extern u64 vibesat_solve_bytes(u64 cnf_ptr, u64 cnf_len, u64 work_ptr,
-                               u64 work_cap, u64 fuel);
-
-u64 vibesat_solve_fi(u64 p1, u64 len1, u64 p2, u64 len2, u64 po, u64 n) {
-  if (len1 < 16ULL) { return 0ULL; }
-  u64 w = (po + 63ULL) & (~63ULL);
-  if (w - po > n) { return 0ULL; }
-  u64 fuel = *(u64 *)p1;
-  return vibesat_solve_bytes(p1 + 16ULL, len1 - 16ULL, w, n - (w - po), fuel);
-}
-"
+fastinterp_wrap5_fuel_c0! vibesatFi vibesat_solve_fi vibesat_solve_bytes
 
 /-! ## 2. Parametric Guest+Host Linking, Input Packing & Sizing -/
 

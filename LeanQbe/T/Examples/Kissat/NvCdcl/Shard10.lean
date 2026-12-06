@@ -127,8 +127,7 @@ private theorem shard10_eval :
 theorem shard10_run :
     USlabRun kissatModule "kissat_lucky" [i64] [i64]
       shard10Args shard10In shard10Rets shard10Out :=
-  USlabRun.of_interpUMemo cdclUTbl_compiles (cache := []) (fnId := 208)
-    (fun _ h => by cases h) rfl rfl shard10_eval
+  USlabRun.of_interpUMemo_nil cdclUTbl_compiles (fnId := 208) rfl rfl shard10_eval
 
 end
 

@@ -73,14 +73,8 @@ private theorem shard11_eval :
 theorem shard11_run :
     USlabRun kissatModule "kissat_search" [i64] [i64]
       shard11Args shard11In shard11Rets shard11Out :=
-by
-  refine USlabRun.of_interpUMemo cdclUTbl_compiles
-    (cache := [shard10Memo]) (fnId := 451)
-    ?_ rfl rfl shard11_eval
-  intro e he f as bs hsig
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl
-  · cases hsig; exact shard10_run
+  USlabRun.of_interpUMemo_singleton cdclUTbl_compiles (e := shard10Memo)
+    rfl shard10_run (fnId := 451) rfl rfl shard11_eval
 
 end
 

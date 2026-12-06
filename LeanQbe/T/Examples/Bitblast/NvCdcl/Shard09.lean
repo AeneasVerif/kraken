@@ -168,10 +168,8 @@ private theorem shard17_eval :
 /-- Certified `USlabRun` witness for `kissat_lucky_scan` (shard 17, `6384` IR steps). -/
 theorem shard17_run :
     USlabRun kbRawMod "kissat_lucky_scan" [i64, .bool, .bool] [i64]
-      shard17Args shard17In shard17Rets shard17Out := by
-  refine USlabRun.of_interpUMemo bvCdclUTbl_compiles (cache := [])
-    (fnId := 206) ?_ rfl rfl shard17_eval
-  intro _ h; cases h
+      shard17Args shard17In shard17Rets shard17Out :=
+  USlabRun.of_interpUMemo_nil bvCdclUTbl_compiles (fnId := 206) rfl rfl shard17_eval
 
 @[expose] def shard18Args : List Nat :=
   [6584]
@@ -319,12 +317,9 @@ private theorem shard18_eval :
 /-- Certified `USlabRun` witness for `kissat_lucky` (shard 18, `14109` IR steps). -/
 theorem shard18_run :
     USlabRun kbRawMod "kissat_lucky" [i64] [i64]
-      shard18Args shard18In shard18Rets shard18Out := by
-  refine USlabRun.of_interpUMemo bvCdclUTbl_compiles (cache := [shard17Memo])
-    (fnId := 208) ?_ rfl rfl shard18_eval
-  intro e he f as bs hsig
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  subst he; cases hsig; exact shard17_run
+      shard18Args shard18In shard18Rets shard18Out :=
+  USlabRun.of_interpUMemo_singleton bvCdclUTbl_compiles (e := shard17Memo)
+    rfl shard17_run (fnId := 208) rfl rfl shard18_eval
 
 end
 

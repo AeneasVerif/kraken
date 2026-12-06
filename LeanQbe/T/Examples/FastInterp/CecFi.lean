@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Cec.Ref.Miter
 public import LeanQbe.T.Examples.Cec.Ref.Wire
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Frontend.C0.Elab
-meta import LeanQbe.T.Frontend.C0.Elab
+meta import LeanQbe.T.Examples.FastInterp.KitElab
 
 /-!
 # CEC v2 & Front-Door FastInterp Base-0 Thin Wrappers (`FastInterp.CecFi`)
@@ -38,21 +38,7 @@ open LeanQbe.T.Examples.Cec.Ref
 
 /-! ## 1. Thin 6-Argument Base-0 C0 Wrappers (`cec_check_fi`, `cec_fd_check_fi`) -/
 
-local elab "fastinterp_c0! " pfx:ident src:str : command =>
-  LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) src.getString
-    (forceExpose := true) (emitModule := false)
-
-fastinterp_c0! cecFi "
-extern u64 cec_check_bytes(u64 prob_ptr, u64 prob_len, u64 hints_ptr, u64 hints_len,
-                           u64 work_ptr, u64 work_cap);
-
-u64 cec_check_fi(u64 p1, u64 len1, u64 p2, u64 len2, u64 po, u64 n) {
-  if (len1 < 16ULL) { return 0ULL; }
-  u64 w = (po + 63ULL) & (~63ULL);
-  if (w - po > n) { return 0ULL; }
-  return cec_check_bytes(p1 + 16ULL, len1 - 16ULL, p2, len2, w, n - (w - po));
-}
-"
+fastinterp_wrap6_c0! cecFi cec_check_fi cec_check_bytes
 
 fastinterp_c0! cecFdFi "
 extern u64 cec_fd_check_bytes(u64 pack_ptr, u64 pack_len, u64 hints_ptr, u64 hints_len,

@@ -96,8 +96,7 @@ private theorem shard1_eval :
 theorem shard1_run :
     USlabRun kissatModule "kissat_parse_dimacs_body" [i64, i64] [i64]
       shard1Args shard1In shard1Rets shard1Out :=
-  USlabRun.of_interpUMemo cdclUTbl_compiles (cache := []) (fnId := 130)
-    (fun _ h => by cases h) rfl rfl shard1_eval
+  USlabRun.of_interpUMemo_nil cdclUTbl_compiles (fnId := 130) rfl rfl shard1_eval
 
 end
 
