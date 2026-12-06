@@ -228,6 +228,11 @@ name = "LeanQbeBootstrap0"
 name = "LeanQbeBootstrap0Test"
 globs = ["LeanQbeBootstrap0Test.+"]
 
+# Optional Intel XED metatheory & corpus specification library (`LeanQbe.T.Examples.Xed.*`).
+[[lean_lib]]
+name = "LeanQbeXed"
+globs = ["LeanQbe.T.Examples.Xed.+"]
+
 # The executables only instantiate the generic driver `LeanQbe.T.Driver`, one per target: no module
 # can import both Kraken.X64 and Kraken.AArch64, so there is no single executable with a target flag.
 [[lean_exe]]
