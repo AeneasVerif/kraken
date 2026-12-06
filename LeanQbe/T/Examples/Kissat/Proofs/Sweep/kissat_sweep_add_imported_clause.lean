@@ -715,7 +715,8 @@ public theorem kissat_sweep_add_imported_clause_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hMaxV; dsimp only [kittenMaxVarsSpec]
+      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hMaxV
+      dsimp only [kittenMaxVarsSpec]
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -996,7 +997,8 @@ public theorem kissat_sweep_add_imported_clause_wp (Γ : Env)
                                         (fun t ht => hli.xs'_pre t (by omega))
                                     have hgu1_33 : gu1[33]? = vs.glue_used[33]? := by
                                       rw [hgu1, List.getElem?_set_ne (by decide)]
-                                    c0_hcall hAddCl
+                                    apply wp_call_of_spec; dsimp only [vals, Arg.val]
+                                    apply hAddCl
                                     refine ⟨h, ConeModelSet F_cur (sweepKExt L scr1) n_imp.toNat,
                                       gu1, scr1, xs', array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R,
                                       hk.2, hk.1.scratch_cap_lt, hgu1_len, hscr1_len, hinv1,

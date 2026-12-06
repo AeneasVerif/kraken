@@ -20,11 +20,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.PartHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.DriverHelpers
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 
 
@@ -45,8 +41,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Clause LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Kitten LeanQbe.T.Examples.Kissat.Spec.Sweep
 open LeanQbe.T.Examples.Kissat.Proofs.Dense LeanQbe.T.Examples.Kissat.Proofs.Forward
 open LeanQbe.T.Examples.Kissat.Proofs.Kitten
-open LeanQbe.T.Examples.Kissat.Src.Sweep LeanQbe.T.C0HeadStep LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Kissat.Src.Sweep LeanQbe.T.FC LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
 
 /-! ## 1. Loop State Invariant, Partition Compaction, & Pure Helpers -/
@@ -596,7 +592,7 @@ public theorem classes_flip_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
       (Arg.var hp, Arg.var bl, ()) k) m := by
   have hlen_scr : vs.scratch_buf.length = h.scratch_cap.toNat := hu.lens .scratch_buf (by decide)
   rw [sweepClasses_carve_scr h vs] at hm
-  c0_hcall hFlip
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hFlip
   refine ⟨ConeModelSet F_cur (sweepKExt (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf)
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf).nv.toNat,
     h, vs.scratch_buf, _, ⟨hu.cone.scr_ge, hu.bounds.scratch_cap_lt, hlen_scr, hu.cone.inv, hlit⟩,
@@ -646,7 +642,7 @@ public theorem classes_solve_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   have hgu_len : vs.glue_used.length = 64 := hu.lens .glue_used (by decide)
   have hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat := hu.lens .scratch_buf (by decide)
   rw [sweepClasses_carve_gu_scr h vs] at hm
-  c0_hcall hSolve
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSolve
   refine ⟨h, vs.glue_used, vs.scratch_buf,
     ConeModelSet F_cur (sweepKExt (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf)
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf).nv.toNat,
@@ -703,7 +699,7 @@ public theorem classes_refine_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     Nat.le_trans hu.cone.ks_nv_le_cv hu.bounds.dense.cur_vars_le
   rw [ArrSet.carve sweepRefinePartStackArrs sweepRefinePartStackArrs_sub_sweepClasses
     sweepClassesArrs_nodup sweepRefinePartStackArrs_nodup] at hm
-  c0_hcall hRefine
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hRefine
   refine ⟨h, vs, _, hu.khdr, arrLensOk_subset sweepRefinePartStackArrs_sub_sweepClasses hu.lens,
     hu.cone.nv_le_maxV, hks.2.2.2, hks.1, hks_mv, hu.cone.kext_lt, hu.part_ok,
     by framecalc, fun out_n wsrt' sig' m' hwsrt' hsig' hpart' hm' => ?_⟩
@@ -754,7 +750,8 @@ public theorem classes_saveCore_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     wp Γ Q X (.call (as := [i64, i32]) (bs := [i32]) "kitten_save_core_to_top"
       (Arg.var hp, Arg.var acap, ()) k) m := by
   have hlen_scr : vs.scratch_buf.length = h.scratch_cap.toNat := hu.lens .scratch_buf (by decide)
-  rw [sweepClasses_carve_scr h vs] at hm; c0_hcall hSave
+  rw [sweepClasses_carve_scr h vs] at hm
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSave
   refine ⟨ConeModelSet F_cur (sweepKExt (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf)
       (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) vs.scratch_buf).nv.toNat,
     h, vs.scratch_buf, _, ⟨hu.cone.scr_ge, hu.bounds.scratch_cap_lt, hlen_scr, hu.cone.inv, hacap⟩,
@@ -795,7 +792,7 @@ public theorem classes_applyCore_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       (Arg.var hp, Arg.var off, Arg.var cnt, ()) k) m := by
   rw [ArrSet.carve sweepApplyCoreArrs sweepApplyCoreArrs_sub_sweepClasses
     sweepClassesArrs_nodup sweepApplyCoreArrs_nodup] at hm
-  c0_hcall hApply
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hApply
   refine ⟨h, F0, F_cur, vs, _, hu.khdr, hu.dense.toCoreInvW,
     arrLensOk_subset sweepApplyCoreArrs_sub_sweepClasses hu.lens, hu.cone.inv, hu.cone.kext_lt,
     hbd, by framecalc,
@@ -867,7 +864,7 @@ public theorem classes_addBinRaw_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
      hu.bounds.dense.wlen_le, arrLensOk_subset addBinRawArrs_sub_sweepClasses hu.lens, hlay⟩
   rw [ArrSet.carve addBinRawArrs addBinRawArrs_sub_sweepClasses
     sweepClassesArrs_nodup (by decide)] at hm
-  c0_hcall hAddBin
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAddBin
   refine ⟨F_cur, h, vs, _, hok, ⟨F_cur, h.arena_len.toNat, vs.arena, hu.dense.witness.watches⟩,
     fun _ _ => hent, by framecalc, fun r wlen' wu' nb' oom' vs_sub m' hab hm' => ?_⟩
   let h' := addBinRawHdr h wlen' wu' nb' oom'
@@ -966,7 +963,7 @@ public theorem classes_subLit_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       (Arg.var hp, Arg.var l, Arg.var rl, ()) k) m := by
   rw [ArrSet.carve sweepElsArArrs sweepElsArArrs_sub_sweepClasses
     sweepClassesArrs_nodup sweepElsArArrs_nodup] at hm
-  c0_hcall hSub
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSub
   refine ⟨h, F0, F_cur, vs, _, hu.bounds, hu.dense,
     arrLensOk_subset sweepElsArArrs_sub_sweepClasses hu.lens, hl, hrl, hne, heq, by framecalc,
     fun ok h' vs_sub m' hfr1 hcv1 hfuel1 hb1 hd1 hlens1 hout1 hrep1 _ hscr1 hgu1 hrefs1

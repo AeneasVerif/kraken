@@ -13,13 +13,8 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.SimHelpers
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.FrameCalc.Std.Join
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_sweep_flip_round`
@@ -34,9 +29,8 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Kitten
@@ -110,7 +104,7 @@ public theorem kissat_sweep_flip_round_wp (Γ : Env)
         exact hQ 0#32 scr m hscr_len (fun _ _ => rfl) (hks ▸ hinv) (hks ▸ hnv)
           (hks ▸ flip_tailEq_refl L ks) rfl rfl rfl hm
     · ftactic =>
-        c0_hcall hMaxV
+        apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hMaxV
         dsimp only [kittenMaxVarsSpec]
         sym =>
           fsteps_nogrp
@@ -251,7 +245,9 @@ public theorem kissat_sweep_flip_round_wp (Γ : Env)
                                                             sym =>
                                                               fsteps_nogrp
                                                               ftactic =>
-                                                                c0_hcall hFlip
+                                                                apply wp_call_of_spec
+                                                                dsimp only [vals, Arg.val]
+                                                                apply hFlip
                                                                 refine ⟨P, h, scr1, R,
                                                                   ⟨hmin_scr, hcap_lt, hscr1_len,
                                                                     hinv1,
