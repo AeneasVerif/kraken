@@ -5,6 +5,7 @@ public import LeanQbe.T.AbiLemmas
 import Kraken.AArch64.Parser
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.KStep
+import LeanQbe.T.Arm64.IselStepRules
 
 /-!
 # AAPCS64 Arm64 Frame Verification
@@ -13,7 +14,6 @@ up to `armFrameSize ns ≤ 2 ^ 64`.
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
 
 public section
 
@@ -34,8 +34,7 @@ theorem armFrameSize_mod (ns : Nat) : armFrameSize ns % 16 = 0 := by
 theorem armCheckSP_eq_false (s : MachineData) (hsp : (get s .SP).toNat % 16 = 0) :
     (s.regs.getRegOrSp RegOrSp.SP % 16#64 != 0#64) = false := by
   have h' : s.regs.SP.toBitVec % 16#64 = 0#64 := by
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_umod, BitVec.toNat_ofNat]; simpa [get_sp] using hsp
+    rw [get_sp] at hsp; bv_omega
   simp [Reg64s.getRegOrSp, Reg64s.getRegOrSp64, RegOrSp.base, BitVec.take, h']
 
 @[t_step_simp]
@@ -54,19 +53,11 @@ theorem armAtSpIdx_eval [Labels] (s : MachineData) (r : XReg) (p : Std.Rco Int64
 
 /-! ## 2. Frame helpers & shared building-block `Program.wp` lemmas -/
 
-private theorem armFrame_upd_regs {s s' : MachineData} {gClob : List Reg} {fClob : FlagMask}
+private theorem armFrame_upd_regs2 {s s' : MachineData} {gClob : List Reg} {fClob : FlagMask}
     (hkeep : ∀ r, r ∉ gClob → get s' r = get s r)
     (hflg : fClob = maskAll ∨ s'.status = s.status) :
-    armMach.Frame armCondReads s s' gClob [] fClob := by
-  refine ⟨hkeep, fun v => v.elim, ?_⟩
-  rcases hflg with rfl | hst
-  · intro c hd; cases c <;> (
-      dsimp only [FlagMask.disjoint, armCondReads, maskAll, maskN, maskZ, maskC, maskV] at hd
-      exact absurd hd (by decide))
-  · intro c _; simp [hst]
-
-private theorem Reg64s_getXReg_setSP (regs : Reg64s) (v : UInt64) (x : XReg) :
-    ({ regs with SP := v } : Reg64s).getXReg x = regs.getXReg x := by cases x <;> rfl
+    armMach.Frame armCondReads s s' gClob [] fClob :=
+  armFrame_upd_regs hkeep (hflg.elim Or.inl (fun h => Or.inr (Or.inr h)))
 
 private theorem armKeep_regs {s s' : MachineData} (gClob : List Reg)
     (hsp : .SP ∉ gClob → s'.regs.SP = s.regs.SP)
@@ -77,7 +68,7 @@ private theorem armKeep_regs {s s' : MachineData} (gClob : List Reg)
 private theorem armFrame_keep_scratch {s s' : MachineData} (hsp : s'.regs.SP = s.regs.SP)
     (hx : ∀ x, x ≠ .X16 → x ≠ .X17 → s'.regs.getXReg x = s.regs.getXReg x)
     (hst : s'.status = s.status) : armMach.Frame armCondReads s s' armScratch [] maskNone :=
-  armFrame_upd_regs (armKeep_regs _ (fun _ => hsp) (fun y hy => by
+  armFrame_upd_regs2 (armKeep_regs _ (fun _ => hsp) (fun y hy => by
     have h := ne_of_not_mem_armScratch hy
     exact hx y (fun e => h.1 (e ▸ rfl)) (fun e => h.2 (e ▸ rfl)))) (Or.inr hst)
 
@@ -96,9 +87,10 @@ private theorem armSpOp_wp [Host] (isSub : Bool) (n : Nat) (s : MachineData) :
             SP := UInt64.ofBitVec (op (get s .SP) (BitVec.ofNat 64 n)) } })) :
       _root_.Program.wp [armLdrPool .X16 n, d]
         (SpPost (op (get s .SP) (BitVec.ofNat 64 n)) s) (fun _ _ => False) s := by
-    refine armWp_cons (armLdrPoolBv_wp .X16 (BitVec.ofNat 64 n) s) ?_; rintro _ rfl
+    open scoped LeanQbe.T.Arm64.IselStep in
+    dsimp only [armLdrPool]; isel_steps
     refine armWp_mono (armDirFallsTo_wp hd) ?_; rintro _ rfl; exact ⟨by simp, fun x hx => by
-      dsimp only; rw [Reg64s_getXReg_setSP, Reg64s.getXReg_setXReg_of_ne _ _ _ _ hx.symm], rfl, rfl⟩
+      dsimp only; rw [getXReg_with_SP, Reg64s.getXReg_setXReg_of_ne _ _ _ _ hx.symm], rfl, rfl⟩
   cases isSub <;> (
     simp only [↓reduceIte, Bool.false_eq_true, armSubSp, armSubSpIns, armAddSp, armAddSpIns,
       emitClean_ite]; split
@@ -335,7 +327,7 @@ private theorem armSlotLd_wp [Host] (rd : Reg) (i : Nat) (v : BitVec 64) {R : Me
     refine armWp_mono (armMovToSp_wp .X17 s₁) ?_; rintro _ rfl
     refine ⟨by simp [get_sp, get_reg, hx17], fun r hr1 hr2 => ?_, hst1, hdmem1⟩
     cases r with | SP => exact absurd rfl hr1 | reg y =>
-      have hy := ne_of_not_mem_armScratch hr2; simp only [get_reg, Reg64s_getXReg_setSP]
+      have hy := ne_of_not_mem_armScratch hr2; simp only [get_reg, getXReg_with_SP]
       exact congrArg UInt64.toBitVec (hx1 y (fun e => hy.2 (e ▸ rfl)) (fun e => hy.1 (e ▸ rfl)))
 
 private theorem arm_save_step_tl {i : Nat} {stepRs restRs : List Reg} {R Rmid : Mem 64 → Prop}
@@ -544,7 +536,7 @@ private theorem armPrologue_spec {h : Host} {k ns : Nat} {s : MachineData} {ra :
   rw [hsp₁, show get s₁ (.reg .X30) = ra.toBitVec by
     rw [get_reg, hx1 .X30 (by decide)]; exact hra] at hm2; dsimp only [sp'] at hm2
   refine ⟨⟨by simp [get_sp, hsp2, hsp1], sep_cast hm2 (by ac_rfl)⟩,
-    armFrame_upd_regs (armKeep_regs _ (fun e => absurd List.mem_cons_self e) (fun x hx => by
+    armFrame_upd_regs2 (armKeep_regs _ (fun e => absurd List.mem_cons_self e) (fun x hx => by
       have h16 : x ≠ .X16 := fun e => hx (by simp [e, armScratch])
       rw [hx2 x h16, hx1 x h16])) (Or.inr (hst2.trans hst1))⟩
 
@@ -569,7 +561,7 @@ private theorem armEpilogue_spec {h : Host} {k ns : Nat} {s : MachineData} {ra :
   refine armWp_mono (armSpOp_wp false (armFrameSize ns) s₁) ?_; rintro s' ⟨hsp2, hx2, hst2, hd2⟩
   refine ⟨⟨by simp [get_sp, hsp2, hsp1], by rw [get_reg, hx2 .X30 (by decide), hx30], by
     rw [hd2, hd1]; framecalc using hmem⟩,
-    armFrame_upd_regs (armKeep_regs _ (fun e => absurd List.mem_cons_self e) (fun x hx => by
+    armFrame_upd_regs2 (armKeep_regs _ (fun e => absurd List.mem_cons_self e) (fun x hx => by
       have h16 : x ≠ .X16 := fun e => hx (by simp [e, armScratch])
       rw [hx2 x h16, hx1 x (fun e => hx (by simp [e])) h16])) (Or.inr (hst2.trans hst1))⟩
 
@@ -589,7 +581,7 @@ private theorem armSlotLd_spec {h : Host} {k i : Nat} {rd : Reg} {v : BitVec 64}
     armMach.FallsTo armCondReads h k (armSlotLd rd i) (rd :: armScratch) [] maskNone s
       (fun s' => get s' rd = v ∧ s'.dmem = s.dmem) post :=
   letI := h; armFallsTo_of_wp (armWp_mono (armSlotLd_wp rd i v s hsp hmem)
-    (fun _ ⟨hv, hk, hst', hd⟩ => ⟨⟨hv, hd⟩, armFrame_upd_regs (fun r hr => by
+    (fun _ ⟨hv, hk, hst', hd⟩ => ⟨⟨hv, hd⟩, armFrame_upd_regs2 (fun r hr => by
       rw [List.mem_cons, not_or] at hr; exact hk r hr.1 hr.2) (Or.inr hst')⟩))
 
 private theorem armSaveRegs_spec {h : Host} {k i : Nat} {rs : List Reg} {s : MachineData}
@@ -611,7 +603,7 @@ private theorem armRestoreRegs_spec {h : Host} {k i : Nat} {rs : List Reg} {s₀
     armMach.FallsTo armCondReads h k (armRestoreRegs i rs) (rs ++ armScratch) [] maskNone s
       (fun s' => (∀ r ∈ rs, get s' r = get s₀ r) ∧ s'.dmem = s.dmem) post := by
   letI := h; refine armFallsTo_of_wp (armWp_mono (armRestoreRegs_wp i rs s₀ s hnd hsub hsp hmem) ?_)
-  rintro s' ⟨hsp', hres, hx', hst', hd⟩; refine ⟨⟨hres, hd⟩, armFrame_upd_regs (fun r hr => ?_)
+  rintro s' ⟨hsp', hres, hx', hst', hd⟩; refine ⟨⟨hres, hd⟩, armFrame_upd_regs2 (fun r hr => ?_)
     (Or.inr hst')⟩; rw [List.mem_append, not_or] at hr
   cases r with | SP => exact hsp' | reg x =>
     have hsc := ne_of_not_mem_armScratch hr.2
@@ -633,7 +625,7 @@ private theorem armCanonAbi_spec {h : Host} {k : Nat} {t : Ty} {r : Reg} {v : Va
     cases r with
     | reg x =>
       apply armFallsTo_of_wp; refine armWp_mono (armCanonAbiXReg_wp s htS hh) ?_
-      rintro _ ⟨s'', rfl, hregs, hst, hd, hAbi⟩; refine ⟨⟨hAbi, hd⟩, armFrame_upd_regs
+      rintro _ ⟨s'', rfl, hregs, hst, hd, hAbi⟩; refine ⟨⟨hAbi, hd⟩, armFrame_upd_regs2
         (armKeep_regs _ (fun _ => by rw [hregs]; exact Reg64s.SP_setXReg _ _ _) (fun y hy => by
           rw [hregs]
           exact Reg64s.getXReg_setXReg_of_ne _ _ _ _ (Ne.symm fun (e : y = x) => hy (by simp [e]))))
@@ -652,7 +644,7 @@ private theorem armCanonAbi_spec {h : Host} {k : Nat} {t : Ty} {r : Reg} {v : Va
       refine armWp_append (armCanonAbiXReg_wp _ htS (by simpa [get_wr_same] using hh)) ?_
       rintro s₂ ⟨s'', rfl, hregs, hst, hd, hAbi⟩
       refine armWp_mono (armMovToSp_wp .X16 s₂) ?_; rintro _ rfl
-      refine ⟨⟨by simpa [get_sp] using hAbi, hd⟩, armFrame_upd_regs
+      refine ⟨⟨by simpa [get_sp] using hAbi, hd⟩, armFrame_upd_regs2
         (armKeep_regs _ (fun e => absurd List.mem_cons_self e) (fun y hy => by
           have hy16 : y ≠ .X16 := fun e => hy (by simp [e, armScratch])
           change s₂.regs.getXReg y = s.regs.getXReg y

@@ -106,42 +106,25 @@ private theorem fallsTo_shl2_z (w : Width) (hw : w = .W32 ∨ w = .W64) (s : Mac
     · intro h; cases h
 
 private theorem bv_mul3 {w : Width} (v : BitVec w.bits) : v + (v <<< 1) = v * 3#w.bits := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_mul,
-    BitVec.toNat_ofNat, Nat.shiftLeft_eq]
-  rw [Nat.add_mod_mod, Nat.mul_mod_mod, show v.toNat + v.toNat * 2 ^ 1 = v.toNat * 3 by omega]
+  cases w <;> simp only [Width.bits, BitVec.shiftLeft_eq_mul_twoPow] <;> bv_omega
 
 private theorem bv_mul5 {w : Width} (v : BitVec w.bits) : v + (v <<< 2) = v * 5#w.bits := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_mul,
-    BitVec.toNat_ofNat, Nat.shiftLeft_eq]
-  rw [Nat.add_mod_mod, Nat.mul_mod_mod, show v.toNat + v.toNat * 2 ^ 2 = v.toNat * 5 by omega]
+  cases w <;> simp only [Width.bits, BitVec.shiftLeft_eq_mul_twoPow] <;> bv_omega
 
 private theorem bv_mul9 {w : Width} (v : BitVec w.bits) : v + (v <<< 3) = v * 9#w.bits := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, BitVec.toNat_mul,
-    BitVec.toNat_ofNat, Nat.shiftLeft_eq]
-  rw [Nat.add_mod_mod, Nat.mul_mod_mod, show v.toNat + v.toNat * 2 ^ 3 = v.toNat * 9 by omega]
+  cases w <;> simp only [Width.bits, BitVec.shiftLeft_eq_mul_twoPow] <;> bv_omega
 
 private theorem bv_mul6 {w : Width} (v : BitVec w.bits) :
     (v + (v <<< 1)) + (v + (v <<< 1)) = v * 6#w.bits := by
-  rw [bv_mul3, ← BitVec.mul_add]
-  congr 1; cases w <;> decide
+  cases w <;> simp only [Width.bits, BitVec.shiftLeft_eq_mul_twoPow] <;> bv_omega
 
 private theorem bv_mul10 {w : Width} (v : BitVec w.bits) :
     (v + (v <<< 2)) + (v + (v <<< 2)) = v * 10#w.bits := by
-  rw [bv_mul5, ← BitVec.mul_add]
-  congr 1; cases w <;> decide
+  cases w <;> simp only [Width.bits, BitVec.shiftLeft_eq_mul_twoPow] <;> bv_omega
 
 private theorem bv_mul12 {w : Width} (v : BitVec w.bits) :
     (v + (v <<< 1)) <<< 2 = v * 12#w.bits := by
-  rw [bv_mul3]
-  have h3 : 3 % 2 ^ w.bits = 3 := Nat.mod_eq_of_lt (by cases w <;> decide)
-  have h12 : 12 % 2 ^ w.bits = 12 := Nat.mod_eq_of_lt (by cases w <;> decide)
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_shiftLeft, BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.shiftLeft_eq,
-    h3, h12]
-  rw [Nat.mod_mul_mod, Nat.mul_assoc]
+  cases w <;> simp only [Width.bits, BitVec.shiftLeft_eq_mul_twoPow] <;> bv_omega
 
 theorem opBinLeaMul_isMul {w : Width} {k : AluBinKind} {ra : Reg64} {cb : BitVec w.bits}
     {rd : Reg64} {res : List Instr × FlagMask} (h : opBinLeaMul? w k ra cb rd = some res) :

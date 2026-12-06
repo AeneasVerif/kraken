@@ -5,6 +5,7 @@ public import LeanQbe.T.Arm64.IselBitLemmas
 public import LeanQbe.T.OpsLemmas
 public import LeanQbe.T.AbiLemmas
 public import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.IselStepAttr
 
 /-!
 # AArch64 Scalar Instruction Selection Proofs — Part 1
@@ -74,10 +75,6 @@ theorem armFrame_scratch2 {s s₁ s₂ : MachineData}
 theorem x16_mem_scratch : XRegOrSp.reg .X16 ∈ armScratch := by simp [armScratch]
 theorem x17_mem_scratch : XRegOrSp.reg .X17 ∈ armScratch := by simp [armScratch]
 
-private theorem getGpr_setSp_ne_reg {regs : Reg64s} {v : UInt64} {x : XReg} :
-    ({ regs with SP := v } : Reg64s).getXReg x = regs.getXReg x := by
-  cases x <;> rfl
-
 /-! ## 2. Low-level directive `Program.wp` builders & operand materialization -/
 
 @[t_step_simp]
@@ -100,27 +97,58 @@ theorem armCset64_wp [Host] (d : XReg) (c : ArmCond) (s : MachineData) :
     · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, BitVec.setWidth_eq]
       exact hk _ (by simp [wr, hc]))
 
-local macro "close_armMov_wp" hk:ident : tactic =>
+local macro "close_armMov_ft" hk:ident : tactic =>
   `(tactic| (
-    refine armDirFallsTo_wp fun {_} p next jmp P hkP => by
-      simp only [t_step_simp]
-      rw [Int64.toInt_ofNat_of_lt (by omega : _ < 2 ^ 63), BitVec.ofInt_natCast, bv64_mask16_eq $hk]
-      exact hkP _ rfl
+    intro _ p next jmp P hkP
+    simp only [t_step_simp]
+    rw [Int64.toInt_ofNat_of_lt (by omega : _ < 2 ^ 63), BitVec.ofInt_natCast, bv64_mask16_eq $hk]
+    exact hkP _ rfl
   ))
+
+@[scoped isel_step]
+theorem fallsTo_movz (d : XReg) (k : Nat) (hk : k < 65536) (sh : MovShift .W64)
+    (s : MachineData) :
+    armDirFallsTo (ins (w := .W64) (.MOVZ (zr d .W64) (.int64 (Int64.ofNat k)) sh)) s
+      (· = wr s d (BitVec.ofNat 64 k <<< sh.toNat)) := by
+  close_armMov_ft hk
+
+@[scoped isel_step]
+theorem fallsTo_movn (d : XReg) (k : Nat) (hk : k < 65536) (sh : MovShift .W64)
+    (s : MachineData) :
+    armDirFallsTo (ins (w := .W64) (.MOVN (zr d .W64) (.int64 (Int64.ofNat k)) sh)) s
+      (· = wr s d (~~~(BitVec.ofNat 64 k <<< sh.toNat))) := by
+  close_armMov_ft hk
+
+@[scoped isel_step]
+theorem fallsTo_movk (d : XReg) (k : Nat) (hk : k < 65536) (sh : MovShift .W64)
+    (s : MachineData) :
+    armDirFallsTo (ins (w := .W64) (.MOVK (zr d .W64) (.int64 (Int64.ofNat k)) sh)) s
+      (· = wr s d
+        (((s.regs.getXReg d).toBitVec &&& ~~~(0xFFFF#64 <<< sh.toNat)) |||
+          (BitVec.ofNat 64 k <<< sh.toNat))) := by
+  close_armMov_ft hk
+
+@[scoped isel_step]
+theorem fallsTo_orrImm64 (d : XReg) (c : BitVec 64) (s : MachineData) :
+    armDirFallsTo (ins (.ORR_i (.low (.reg d) .W64) (xzr .W64) (.int64 (Int64.ofBitVec c)))) s
+      (· = wr s d c) :=
+  fun {_} _ _ _ _ hk => by
+    simp only [t_step_simp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64]
+    rw [ofInt_toInt_ofBitVec, BitVec.zero_or]; exact hk _ rfl
 
 private theorem armMovz_wp [Host] (d : XReg) (k : Nat) (hk : k < 65536) (sh : MovShift .W64)
     (s : MachineData) :
     _root_.Program.wp [ins (w := .W64) (.MOVZ (zr d .W64) (.int64 (Int64.ofNat k)) sh)]
       (fun s' => s' = wr s d (BitVec.ofNat 64 k <<< sh.toNat))
-      (fun _ _ => False) s := by
-  close_armMov_wp hk
+      (fun _ _ => False) s :=
+  armDirFallsTo_wp (fallsTo_movz d k hk sh s)
 
 private theorem armMovn_wp [Host] (d : XReg) (k : Nat) (hk : k < 65536) (sh : MovShift .W64)
     (s : MachineData) :
     _root_.Program.wp [ins (w := .W64) (.MOVN (zr d .W64) (.int64 (Int64.ofNat k)) sh)]
       (fun s' => s' = wr s d (~~~(BitVec.ofNat 64 k <<< sh.toNat)))
-      (fun _ _ => False) s := by
-  close_armMov_wp hk
+      (fun _ _ => False) s :=
+  armDirFallsTo_wp (fallsTo_movn d k hk sh s)
 
 private theorem armMovk_wp [Host] (d : XReg) (k : Nat) (hk : k < 65536) (sh : MovShift .W64)
     (s : MachineData) :
@@ -128,16 +156,21 @@ private theorem armMovk_wp [Host] (d : XReg) (k : Nat) (hk : k < 65536) (sh : Mo
       (fun s' => s' = wr s d
         (((s.regs.getXReg d).toBitVec &&& ~~~(0xFFFF#64 <<< sh.toNat)) |||
           (BitVec.ofNat 64 k <<< sh.toNat)))
-      (fun _ _ => False) s := by
-  close_armMov_wp hk
+      (fun _ _ => False) s :=
+  armDirFallsTo_wp (fallsTo_movk d k hk sh s)
 
 private theorem armOrrImm64_wp [Host] (d : XReg) (c : BitVec 64) (s : MachineData) :
     _root_.Program.wp
       [ins (.ORR_i (.low (.reg d) .W64) (xzr .W64) (.int64 (Int64.ofBitVec c)))]
       (fun s' => s' = wr s d c) (fun _ _ => False) s :=
-  armDirFallsTo_wp fun {_} p next jmp P hk => by
-    simp only [t_step_simp, Reg64s.setRegOrSp, Reg64s.setRegOrSp64]
-    rw [ofInt_toInt_ofBitVec, BitVec.zero_or]
+  armDirFallsTo_wp (fallsTo_orrImm64 d c s)
+
+@[scoped isel_step]
+private theorem fallsTo_ldrPoolBv (d : XReg) (c : BitVec 64) (s : MachineData) :
+    armDirFallsTo (armLdrPoolBv d c) s (· = wr s d c) :=
+  fun {_} _ _ _ _ hk => by
+    simp only [t_step_simp, Literal.interpLoad, BitVec.setWidth_eq]
+    rw [← Int64.toInt_toBitVec, Int64.toBitVec_ofBitVec, BitVec.ofInt_toInt]
     exact hk _ rfl
 
 theorem armMovImm_wp [Host] (d : XReg) (c : BitVec 64) (s : MachineData) :
@@ -145,57 +178,52 @@ theorem armMovImm_wp [Host] (d : XReg) (c : BitVec 64) (s : MachineData) :
       (fun s' => s' = wr s d c) (fun _ _ => False) s := by
   dsimp only [armMovImmI]
   split
-  · rename_i hc0
-    have hcz : c = 0#64 := beq_iff_eq.mp hc0
-    subst hcz
-    simp only [emitClean_cons, emitClean_nil]
-    exact armWp_mono (armMovz_wp d 0 (by decide) .LSL0 s) fun _ hs' => by
-      simpa [BitVec.shiftLeft_zero] using hs'
+  · rename_i hc0; have hcz := beq_iff_eq.mp hc0; subst hcz
+    simp only [emitClean_cons, emitClean_nil, armMovzI]
+    isel_steps
+    · simp [BitVec.shiftLeft_zero]
+    · decide
   · split
-    · rename_i hcm1
-      have hneg1 : c = ~~~0#64 := beq_iff_eq.mp hcm1
-      subst hneg1
-      simp only [emitClean_cons, emitClean_nil]
-      exact armWp_mono (armMovn_wp d 0 (by decide) .LSL0 s) fun _ hs' => by
-        simpa [BitVec.shiftLeft_zero] using hs'
+    · rename_i hcm1; have hcm := beq_iff_eq.mp hcm1; subst hcm
+      simp only [emitClean_cons, emitClean_nil, armMovnI]
+      isel_steps
+      · simp [BitVec.shiftLeft_zero]
+      · decide
     · split
-      · rename_i k sh h1
-        obtain ⟨hk, heq⟩ := armMovz1_eq h1
-        simp only [emitClean_cons, emitClean_nil]
-        exact armWp_mono (armMovz_wp d k hk sh s) fun _ hs' => by simpa [heq] using hs'
+      · rename_i k sh h1; obtain ⟨hk, heq⟩ := armMovz1_eq h1
+        simp only [emitClean_cons, emitClean_nil, armMovzI]
+        isel_steps
+        · simp [heq]
+        · exact hk
       · split
-        · rename_i k sh h1
-          obtain ⟨hk, heq⟩ := armMovz1_eq h1
-          simp only [emitClean_cons, emitClean_nil]
-          exact armWp_mono (armMovn_wp d k hk sh s) fun _ hs' => by
-            rw [heq, BitVec.not_not] at hs'; exact hs'
+        · rename_i k sh h1; obtain ⟨hk, heq⟩ := armMovz1_eq h1
+          simp only [emitClean_cons, emitClean_nil, armMovnI]
+          isel_steps
+          · rw [heq, BitVec.not_not]
+          · exact hk
         · split
           · simp only [emitClean_cons, emitClean_nil]
-            exact armOrrImm64_wp d c s
+            isel_steps; rfl
           · split
-            · rename_i k1 sh1 k2 sh2 h2
-              obtain ⟨hk1, hk2, heq⟩ := armMovz2_eq h2
-              simp only [emitClean_cons, emitClean_nil]
-              refine armWp_cons (armMovz_wp d k1 hk1 sh1 s) ?_
-              rintro s₁ rfl
-              refine armWp_mono (armMovk_wp d k2 hk2 sh2 (wr s d _)) ?_
-              rintro s₂ rfl
-              simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec, wr_wr_same, heq]
+            · rename_i k1 sh1 k2 sh2 h2; obtain ⟨hk1, hk2, heq⟩ := armMovz2_eq h2
+              simp only [emitClean_cons, emitClean_nil, armMovzI, armMovkI]
+              isel_steps
+              · simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec, wr_wr_same, heq]
+              · exact hk2
+              · exact hk1
             · split
-              · rename_i k1 sh1 k2 sh2 h2
-                obtain ⟨hk1, hk2, heq⟩ := armMovz2_eq h2
+              · rename_i k1 sh1 k2 sh2 h2; obtain ⟨hk1, hk2, heq⟩ := armMovz2_eq h2
                 have hk2' : k2 ^^^ 0xFFFF < 65536 := by
                   rw [← Nat.mod_eq_of_lt hk2]
                   exact Nat.xor_lt_two_pow (n := 16) (Nat.mod_lt k2 (by decide)) (by decide)
-                simp only [emitClean_cons, emitClean_nil]
-                refine armWp_cons (armMovn_wp d k1 hk1 sh1 s) ?_
-                rintro s₁ rfl
-                refine armWp_mono (armMovk_wp d (k2 ^^^ 0xFFFF) hk2' sh2 (wr s d _)) ?_
-                rintro s₂ rfl
                 have hs2 : sh2.toNat < 64 := by cases sh2 <;> decide
-                simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec, wr_wr_same,
-                  movk_not_pair_comp hk2 hs2 heq]
-              · simp only [emitClean_cons, emitClean_nil]
+                simp only [emitClean_cons, emitClean_nil, armMovnI, armMovkI]
+                isel_steps
+                · simp only [Reg64s.getXReg_setXReg_same, UInt64.toBitVec_ofBitVec, wr_wr_same,
+                    movk_not_pair_comp hk2 hs2 heq]
+                · exact hk2'
+                · exact hk1
+              · simp only [emitClean_cons, emitClean_nil, armIselLdrPoolBvI]
                 exact armLdrPoolBv_wp d c s
 
 theorem armImm12_some {n : Nat} {c : BitVec n} {ei : ExtOrImmReg}
@@ -2362,133 +2390,109 @@ theorem armStore_spec {h : Host} {k : Nat} {t : Ty} {pa : PArg Reg Empty ArmCond
 
 /-! ## 5. Non-`op` `NoLab` theorems -/
 
-theorem armClearFlags_noLab (l : Sym) : Kraken.Directive.label l ∉ armGpr.clearFlags :=
-  emitClean_noLab _ l
+theorem armClearFlags_noLab (l : Sym) : Kraken.Directive.label l ∉ armGpr.clearFlags := by
+  nolab_auto
 
-theorem armMov_noLab (rd rs : Reg) (l : Sym) : Kraken.Directive.label l ∉ armGpr.mov rd rs :=
-  emitClean_noLab _ l
+theorem armMov_noLab (rd rs : Reg) (l : Sym) : Kraken.Directive.label l ∉ armGpr.mov rd rs := by
+  nolab_auto
 
 theorem armMovi_noLab (rd : Reg) (c : BitVec 64) (l : Sym) :
-    Kraken.Directive.label l ∉ armGpr.movi rd c :=
-  emitClean_noLab _ l
+    Kraken.Directive.label l ∉ armGpr.movi rd c := by nolab_auto
 
 theorem armSetcc_noLab (rd : Reg) (c : ArmCond) (l : Sym) :
-    Kraken.Directive.label l ∉ armGpr.setcc rd c :=
-  emitClean_noLab _ l
+    Kraken.Directive.label l ∉ armGpr.setcc rd c := by nolab_auto
 
-theorem armJmp_noLab (tgt l : Sym) : Kraken.Directive.label l ∉ armGpr.jmp tgt :=
-  emitClean_noLab _ l
+theorem armJmp_noLab (tgt l : Sym) : Kraken.Directive.label l ∉ armGpr.jmp tgt := by
+  nolab_auto
 
-theorem armJcc_noLab (c : ArmCond) (tgt l : Sym) : Kraken.Directive.label l ∉ armGpr.jcc c tgt :=
-  emitClean_noLab _ l
+theorem armJcc_noLab (c : ArmCond) (tgt l : Sym) : Kraken.Directive.label l ∉ armGpr.jcc c tgt := by
+  nolab_auto
 
 theorem armJnzGpr_noLab (r : Reg) (tgt l : Sym) :
-    Kraken.Directive.label l ∉ (armGpr.jnzGpr r tgt).1 :=
-  emitClean_noLab _ l
+    Kraken.Directive.label l ∉ (armGpr.jnzGpr r tgt).1 := by nolab_auto
 
 theorem armLoad_noLab {t : Ty} {rd : Reg} {a : AddrArg Reg} {c : List Directive} {clob : FlagMask}
-    (hc : armGpr.load t rd a = some (c, clob)) (l : Sym) : Kraken.Directive.label l ∉ c :=
-  emitCleanPair_noLab hc l
+    (hc : armGpr.load t rd a = some (c, clob)) (l : Sym) : Kraken.Directive.label l ∉ c := by
+  nolab_auto
 
 theorem armLoadZextIdx_noLab {t : Ty} {rd base idx : Reg} {sc : AddrScale} {disp : Int64}
     {c : List Directive} {clob : FlagMask}
     (hc : armLoadZextIdx t rd base idx sc disp = some (c, clob)) (l : Sym) :
-    Kraken.Directive.label l ∉ c :=
-  emitCleanPair_noLab hc l
+    Kraken.Directive.label l ∉ c := by nolab_auto
 
 theorem armLoadSext_noLab {m n : Nat} {rd : Reg} {a : AddrArg Reg} {c : List Directive}
     {clob : FlagMask} (hc : armGpr.loadSext m n rd a = some (c, clob)) (l : Sym) :
-    Kraken.Directive.label l ∉ c :=
-  emitCleanPair_noLab hc l
+    Kraken.Directive.label l ∉ c := by nolab_auto
 
 theorem armLoadSextZextIdx_noLab {m n : Nat} {rd base idx : Reg} {sc : AddrScale}
     {disp : Int64} {c : List Directive} {clob : FlagMask}
     (hc : armLoadSextZextIdx m n rd base idx sc disp = some (c, clob)) (l : Sym) :
-    Kraken.Directive.label l ∉ c :=
-  emitCleanPair_noLab hc l
+    Kraken.Directive.label l ∉ c := by nolab_auto
 
 theorem armStore_noLab {t : Ty} {pa : PArg Reg Empty ArmCond t} {a : AddrArg Reg}
     {c : List Directive} {clob : FlagMask} (hc : armGpr.store t pa a = some (c, clob)) (l : Sym) :
-    Kraken.Directive.label l ∉ c :=
-  emitCleanPair_noLab hc l
+    Kraken.Directive.label l ∉ c := by nolab_auto
 
 theorem armStoreZextIdx_noLab {t : Ty} {pa : PArg Reg Empty ArmCond t} {base idx : Reg}
     {sc : AddrScale} {disp : Int64} {c : List Directive} {clob : FlagMask}
     (hc : armStoreZextIdx t pa base idx sc disp = some (c, clob)) (l : Sym) :
-    Kraken.Directive.label l ∉ c :=
-  emitCleanPair_noLab hc l
-
-private theorem option_map_emitClean3_noLab {α β} {x : Option (List Instr × α × β)}
-    {c : List Directive} {a : α} {b : β}
-    (h : x.map (fun (ci, cl, scr') => (emitClean ci, cl, scr')) = some (c, a, b))
-    (l : Sym) : Kraken.Directive.label l ∉ c := by
-  rcases x with _ | ⟨ci, _, _⟩ <;> simp_all
-  rcases h with ⟨rfl, _⟩; exact emitClean_noLab ci l
-
-private theorem option_map_emitClean4_noLab {α β γ} {x : Option (List Instr × α × β × γ)}
-    {c : List Directive} {a : α} {b : β} {g : γ}
-    (h : x.map (fun (ci, cl, s', sa') => (emitClean ci, cl, s', sa')) = some (c, a, b, g))
-    (l : Sym) : Kraken.Directive.label l ∉ c := by
-  rcases x with _ | ⟨ci, _, _, _⟩ <;> simp_all
-  rcases h with ⟨rfl, _⟩; exact emitClean_noLab ci l
+    Kraken.Directive.label l ∉ c := by nolab_auto
 
 theorem armLoadScr_noLab {scr : List (Reg × BitVec 64)} {t : Ty} {rd : Reg} {a : AddrArg Reg}
     {c : List Directive} {clob : FlagMask} {scrOut : List (Reg × BitVec 64)}
     (hc : armLoadScr scr t rd a = some (c, clob, scrOut)) (l : Sym) :
-    Kraken.Directive.label l ∉ c := option_map_emitClean3_noLab hc l
+    Kraken.Directive.label l ∉ c := by nolab_auto
 
 theorem armLoadZextIdxScr_noLab {scr : List (Reg × BitVec 64)} {t : Ty} {rd base idx : Reg}
     {sc : AddrScale} {disp : Int64} {c : List Directive} {clob : FlagMask}
     {scrOut : List (Reg × BitVec 64)} (hc : armLoadZextIdxScr scr t rd base idx sc disp =
       some (c, clob, scrOut)) (l : Sym) :
-    Kraken.Directive.label l ∉ c := option_map_emitClean3_noLab hc l
+    Kraken.Directive.label l ∉ c := by nolab_auto
 
 theorem armStoreScr_noLab {scr : List (Reg × BitVec 64)} {t : Ty}
     {pa : PArg Reg Empty ArmCond t} {a : AddrArg Reg} {c : List Directive} {clob : FlagMask}
     {scrOut : List (Reg × BitVec 64)} (hc : armStoreScr scr t pa a = some (c, clob, scrOut))
-    (l : Sym) : Kraken.Directive.label l ∉ c := option_map_emitClean3_noLab hc l
+    (l : Sym) : Kraken.Directive.label l ∉ c := by nolab_auto
 
 theorem armStoreZextIdxScr_noLab {scr : List (Reg × BitVec 64)} {t : Ty}
     {pa : PArg Reg Empty ArmCond t} {base idx : Reg} {sc : AddrScale} {disp : Int64}
     {c : List Directive} {clob : FlagMask} {scrOut : List (Reg × BitVec 64)}
     (hc : armStoreZextIdxScr scr t pa base idx sc disp = some (c, clob, scrOut)) (l : Sym) :
-    Kraken.Directive.label l ∉ c := option_map_emitClean3_noLab hc l
+    Kraken.Directive.label l ∉ c := by nolab_auto
 
 theorem armLoadAddrScr_noLab {scr sa} {t : Ty} {rd : Reg} {a : AddrArg Reg} {c clob scrOut saOut}
     (hc : armLoadAddrScr scr sa t rd a = some (c, clob, scrOut, saOut)) (l : Sym) :
-    Kraken.Directive.label l ∉ c := option_map_emitClean4_noLab hc l
+    Kraken.Directive.label l ∉ c := by nolab_auto
 
 theorem armLoadZextIdxAddrScr_noLab {scr sa} {t : Ty} {rd base idx : Reg} {sc : AddrScale}
     {disp : Int64} {c clob scrOut saOut}
     (hc : armLoadZextIdxAddrScr scr sa t rd base idx sc disp = some (c, clob, scrOut, saOut))
-    (l : Sym) : Kraken.Directive.label l ∉ c := option_map_emitClean4_noLab hc l
+    (l : Sym) : Kraken.Directive.label l ∉ c := by nolab_auto
 
 theorem armStoreAddrScr_noLab {scr sa} {t : Ty} {pa : PArg Reg Empty ArmCond t} {a : AddrArg Reg}
     {c clob scrOut saOut} (hc : armStoreAddrScr scr sa t pa a = some (c, clob, scrOut, saOut))
-    (l : Sym) : Kraken.Directive.label l ∉ c := option_map_emitClean4_noLab hc l
+    (l : Sym) : Kraken.Directive.label l ∉ c := by nolab_auto
 
 theorem armStoreZextIdxAddrScr_noLab {scr sa} {t : Ty} {pa : PArg Reg Empty ArmCond t}
     {base idx : Reg} {sc : AddrScale} {disp : Int64} {c clob scrOut saOut}
     (hc : armStoreZextIdxAddrScr scr sa t pa base idx sc disp = some (c, clob, scrOut, saOut))
-    (l : Sym) : Kraken.Directive.label l ∉ c := option_map_emitClean4_noLab hc l
+    (l : Sym) : Kraken.Directive.label l ∉ c := by nolab_auto
 
 theorem armLoadSextAddrScr_noLab {scr sa} {m n : Nat} {rd : Reg} {a : AddrArg Reg}
     {c clob scrOut saOut}
     (hc : armLoadSextAddrScr scr sa m n rd a = some (c, clob, scrOut, saOut)) (l : Sym) :
-    Kraken.Directive.label l ∉ c := option_map_emitClean4_noLab hc l
+    Kraken.Directive.label l ∉ c := by nolab_auto
 
 theorem armLoadSextZextIdxAddrScr_noLab {scr sa} {m n : Nat} {rd base idx : Reg} {sc : AddrScale}
     {disp : Int64} {c clob scrOut saOut}
     (hc : armLoadSextZextIdxAddrScr scr sa m n rd base idx sc disp = some (c, clob, scrOut, saOut))
-    (l : Sym) : Kraken.Directive.label l ∉ c := option_map_emitClean4_noLab hc l
+    (l : Sym) : Kraken.Directive.label l ∉ c := by nolab_auto
 
 theorem armTestOp_noLab {w : Nat} {neg : Bool}
     {pa pb : PArg Reg Empty ArmCond (.bits w)} {pd : PDst Reg Empty ArmCond .bool}
     {c : List Directive} {clob : FlagMask}
     (hc : armGpr.testOp w neg pa pb pd = some (c, clob)) (l : Sym) :
-    Kraken.Directive.label l ∉ c :=
-  emitCleanPair_noLab hc l
+    Kraken.Directive.label l ∉ c := by nolab_auto
 
 end LeanQbe.T.Arm64
-
 

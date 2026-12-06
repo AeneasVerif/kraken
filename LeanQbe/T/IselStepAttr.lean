@@ -60,6 +60,7 @@ private meta partial def extractInstrKey (e : Lean.Expr) : Name :=
            nm == `LeanQbe.T.Amd64.insI || nm == `LeanQbe.T.Amd64.ins32I ||
            nm == `LeanQbe.T.Amd64.ins16I || nm == `LeanQbe.T.Amd64.ins8I ||
            nm == `LeanQbe.T.Arm64.ins || nm == `LeanQbe.T.Arm64.insI ||
+           nm == `LeanQbe.T.Arm64.armIselInsI ||
            nm == `Kraken.X64.Instr.regular || nm == `Kraken.X64.Instr.avx ||
            nm == `Kraken.AArch64.Instr.mk) && e.getAppNumArgs ≥ 1 then
     extractInstrKey e.appArg!
@@ -123,27 +124,37 @@ private meta def isWpGoal (g : MVarId) : MetaM Bool := do
 
 private meta partial def unpackPostHyp (g : MVarId) (fvarId : FVarId) : MetaM MVarId :=
   g.withContext do
-    let ty ← instantiateMVars (← fvarId.getType)
-    let ty := ty.consumeMData.headBeta
+    let ty := (← instantiateMVars (← fvarId.getType)).consumeMData.headBeta
     if ty.isAppOfArity ``Exists 2 || ty.isAppOfArity ``And 2 then
+      let s ← saveState
       try
-        let g' ← g.changeLocalDecl fvarId ty
-        let #[rc] ← g'.cases fvarId | return g'
+        let g1 ← g.replaceLocalDeclDefEq fvarId ty
+        let #[rc] ← g1.cases fvarId | s.restore; return g
         let mut cur := rc.mvarId
         for f in rc.fields.reverse do
           if let .fvar fid := f then
             cur ← unpackPostHyp cur fid
         return cur
       catch _ =>
-        return g
+        s.restore; return g
     else if ty.isAppOfArity ``Eq 3 then
+      let s ← saveState
       try
-        let g' ← g.changeLocalDecl fvarId ty
-        return (← Lean.Meta.subst g' fvarId)
+        let g1 ← g.replaceLocalDeclDefEq fvarId ty
+        let (_, g2) ← Lean.Meta.substCore g1 fvarId (symm := false)
+        return g2
       catch _ =>
-        return g
+        s.restore
+        let s2 ← saveState
+        try
+          let g1 ← g.replaceLocalDeclDefEq fvarId ty
+          let (_, g2) ← Lean.Meta.substCore g1 fvarId (symm := true)
+          return g2
+        catch _ =>
+          s2.restore; return g
     else if ty.isConstOf ``True then
-      try return (← g.clear fvarId) catch _ => return g
+      let s ← saveState
+      try return (← g.clear fvarId) catch _ => s.restore; return g
     else
       return g
 
@@ -168,6 +179,7 @@ private meta def tryEntries (g : MVarId) (tailGoals : List MVarId) (isLast : Boo
       match e.kind with
       | .wp =>
         let subgoals ← g.apply (← mkConstWithFreshMVarLevels e.ruleName)
+          { newGoals := .nonDependentOnly }
         if subgoals.isEmpty then s.restore; continue
         let hk ←
           if !e.isLast then
@@ -180,7 +192,9 @@ private meta def tryEntries (g : MVarId) (tailGoals : List MVarId) (isLast : Boo
         let (_, hk') ← hk.introN e.nIntros
         let hkFinal ←
           if isLast && !e.isLast then
-            let [hq] ← hk'.apply (← mkConstWithFreshMVarLevels `Program.wp_nil)
+            let [hq] ← hk'.withContext do
+                hk'.apply (← mkConstWithFreshMVarLevels `Program.wp_nil)
+                  { newGoals := .nonDependentOnly }
               | s.restore; continue
             pure hq
           else
@@ -192,14 +206,19 @@ private meta def tryEntries (g : MVarId) (tailGoals : List MVarId) (isLast : Boo
           if e.kind == .x64FallsTo then `LeanQbe.T.Amd64.x64_wp_step_dir
           else `LeanQbe.T.Arm64.arm_wp_step_dir
         let [hdGoal, hkGoal] ← g.apply (← mkConstWithFreshMVarLevels stepNm)
+            { newGoals := .nonDependentOnly }
           | s.restore; continue
-        let sideGoals ← hdGoal.apply (← mkConstWithFreshMVarLevels e.ruleName)
+        let sideGoals ← hdGoal.withContext do
+          hdGoal.apply (← mkConstWithFreshMVarLevels e.ruleName)
+            { newGoals := .nonDependentOnly }
         let (_, hk1) ← hkGoal.intro1
         let (hp, hk2) ← hk1.intro1
         let hk3 ← unpackPostHyp hk2 hp
         let hkFinal ←
           if isLast then
-            let [hq] ← hk3.apply (← mkConstWithFreshMVarLevels `Program.wp_nil)
+            let [hq] ← hk3.withContext do
+                hk3.apply (← mkConstWithFreshMVarLevels `Program.wp_nil)
+                  { newGoals := .nonDependentOnly }
               | s.restore; continue
             pure hq
           else
@@ -210,7 +229,9 @@ private meta def tryEntries (g : MVarId) (tailGoals : List MVarId) (isLast : Boo
   return false
 
 /-- Perform one head-indexed `Program.wp` step using active `@[scoped isel_step]` rules. -/
-meta def iselStepOnce (entries : Array IselStepEntry) : TacticM Bool := withMainContext do
+meta def iselStepOnce (entries : Array IselStepEntry) : TacticM Bool := do
+  if (← getGoals).isEmpty then return false
+  withMainContext do
   let g ← getMainGoal
   let tailGoals := (← getGoals).tail!
   let ty := (← instantiateMVars (← g.getType)).consumeMData.headBeta
@@ -253,5 +274,60 @@ elab "isel_steps" : tactic => do
     if !(← iselStepOnce entries) then break
 
 end IselStep
+
+/-! ## `nolab_auto`: Automated `NoLab` Label-Cleanliness Discharger -/
+
+theorem emitCleanMap3_noLab {I D α β : Type} {x : Option (List I × α × β)}
+    {c : List (Kraken.Directive I D)} {a : α} {b : β}
+    (h : x.map (fun (ci, cl, s') => (emitClean ci, cl, s')) = some (c, a, b)) (l : String) :
+    (Kraken.Directive.label l : Kraken.Directive I D) ∉ c := by
+  rcases Option.map_eq_some_iff.mp h with ⟨⟨ci, _, _⟩, _, h1⟩
+  simp only [Prod.mk.injEq] at h1; rcases h1 with ⟨rfl, _⟩
+  exact emitClean_noLab ci l
+
+theorem emitCleanMap4_noLab {I D α β γ : Type} {x : Option (List I × α × β × γ)}
+    {c : List (Kraken.Directive I D)} {a : α} {b : β} {g : γ}
+    (h : x.map (fun (ci, cl, s', sa') => (emitClean ci, cl, s', sa')) = some (c, a, b, g))
+    (l : String) :
+    (Kraken.Directive.label l : Kraken.Directive I D) ∉ c := by
+  rcases Option.map_eq_some_iff.mp h with ⟨⟨ci, _, _, _⟩, _, h1⟩
+  simp only [Prod.mk.injEq] at h1; rcases h1 with ⟨rfl, _⟩
+  exact emitClean_noLab ci l
+
+/-- Structural discharger for `Kraken.Directive.label l ∉ c` goals over `emitClean*` emitters. -/
+theorem empty_elim_nolab {P : Prop} (e : Empty) : P := e.elim
+
+theorem map_pair_nolab {α β : Type} {x : Option α} {f : α → β} {y : β} {Q : Prop}
+    (h : x.map f = some y) (hk : ∀ a, x = some a → f a = y → Q) : Q := by
+  rcases Option.map_eq_some_iff.mp h with ⟨a, hx, hf⟩
+  exact hk a hx hf
+
+syntax "nolab_step" (colGt ident)? : tactic
+macro_rules
+  | `(tactic| nolab_step) => `(tactic| (
+      try intros
+      first
+      | (apply empty_elim_nolab; assumption)
+      | contradiction
+      | exact emitClean_noLab _ _
+      | (apply emitCleanPair_noLab; assumption)
+      | (apply emitCleanOpt_noLab; assumption)
+      | (apply emitCleanMap3_noLab; assumption)
+      | (apply emitCleanMap4_noLab; assumption)))
+  | `(tactic| nolab_step $h:ident) => `(tactic| (
+      try intros
+      repeat' (first
+        | nolab_step
+        | (apply map_pair_nolab $h; intro _ $h hmk;
+           simp only [Prod.mk.injEq] at hmk; rcases hmk with ⟨heq, _⟩; subst heq)
+        | (simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at $h:ident;
+           rcases $h:ident with ⟨heq, _⟩; subst heq)
+        | (dsimp only at $h:ident; split at $h:ident)
+        | (split at $h:ident))))
+
+macro "nolab_auto" h:(colGt ident)? : tactic =>
+  match h with
+  | some id => `(tactic| nolab_step $id)
+  | none => `(tactic| nolab_step)
 
 end LeanQbe.T

@@ -155,48 +155,50 @@ public theorem noLitAddrInstr_of_getElem? {prog : _root_.Program} {i : Nat} {ins
   | 8, 1 => some .E3
   | _, _ => none
 
-private theorem decRegOrSp_regSpCode {w : RegWidth} (r : RegOrSp w) :
+@[scoped grind =] private theorem decRegOrSp_regSpCode {w : RegWidth} (r : RegOrSp w) :
     decRegOrSp w (regSpCode r) = r := by
   rcases r with ⟨rx, w'⟩
   cases rx with
   | reg x => cases x <;> rfl
   | SP => rfl
 
-private theorem decRegOrZr_regZrCode {w : RegWidth} (r : RegOrZr w) :
+@[scoped grind =] private theorem decRegOrZr_regZrCode {w : RegWidth} (r : RegOrZr w) :
     decRegOrZr w (regZrCode r) = r := by
   rcases r with ⟨rx, w'⟩
   cases rx with
   | reg x => cases x <;> rfl
   | XZR => rfl
 
-private theorem decCondCode_condCode (c : CondCode) : decCondCode (condCode c) = c := by
+@[scoped grind =] private theorem decCondCode_condCode (c : CondCode) :
+    decCondCode (condCode c) = c := by
   cases c <;> rfl
 
-private theorem decImmShift_immShiftCode (s : ImmShift) :
+@[scoped grind =] private theorem decImmShift_immShiftCode (s : ImmShift) :
     decImmShift (immShiftCode s) = s := by
   cases s <;> rfl
 
-private theorem decMovShift_movShiftCode {w : RegWidth} (s : MovShift w) :
+@[scoped grind =] private theorem decMovShift_movShiftCode {w : RegWidth} (s : MovShift w) :
     decMovShift w (movShiftCode s) = some s := by
   cases s <;> rfl
 
-private theorem decShiftType_shiftTypeCode (s : ShiftType) :
+@[scoped grind =] private theorem decShiftType_shiftTypeCode (s : ShiftType) :
     decShiftType (shiftTypeCode s) = s := by
   cases s <;> rfl
 
-private theorem decExtendType_extendTypeCode (t : ExtendType) :
+@[scoped grind =] private theorem decExtendType_extendTypeCode (t : ExtendType) :
     decExtendType (extendTypeCode t) = t := by
   cases t <;> rfl
 
-private theorem decExtendAmt_extendAmtCode (a : ExtendAmount) :
+@[scoped grind =] private theorem decExtendAmt_extendAmtCode (a : ExtendAmount) :
     decExtendAmt (extendAmtCode a) = some a := by
   cases a <;> rfl
 
-private theorem decMemExtendType_memExtendTypeCode (t : MemExtendType) :
+@[scoped grind =] private theorem decMemExtendType_memExtendTypeCode (t : MemExtendType) :
     decMemExtendType (memExtendTypeCode t) = some t := by
   cases t <;> rfl
 
-private theorem decMemExtendAmt_of_matches {scale sBit : Nat} {amt : MemExtendAmount}
+private theorem decMemExtendAmt_of_matches
+    {scale sBit : Nat} {amt : MemExtendAmount}
     (h : memExtendSBitMatches scale sBit amt) :
     decMemExtendAmt scale sBit = some amt := by
   unfold memExtendSBitMatches at h
@@ -675,17 +677,13 @@ private theorem int64_ofInt_natCast (n : Nat) : Int64.ofInt (Int.ofNat n) = Int6
   apply int64_eq_of_toBitVec_eq
   simp [Int64.toBitVec_ofInt, Int64.toBitVec_ofNat']
 
-private theorem bv64_ofInt_add (a b : Int) :
+@[scoped grind =] private theorem bv64_ofInt_add (a b : Int) :
     BitVec.ofInt 64 a + BitVec.ofInt 64 b = BitVec.ofInt 64 (a + b) := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_ofInt]
-  omega
+  bv_omega
 
-private theorem bv64_ofInt_sub (a b : Int) :
+@[scoped grind =] private theorem bv64_ofInt_sub (a b : Int) :
     BitVec.ofInt 64 a - BitVec.ofInt 64 b = BitVec.ofInt 64 (a - b) := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_sub, BitVec.toNat_ofInt]
-  omega
+  bv_omega
 
 public theorem evalConstInt_interp [Labels] (p : Std.Rco Int64) :
     ∀ {c : ConstExpr} {v : Int}, evalConstInt c = .ok v →

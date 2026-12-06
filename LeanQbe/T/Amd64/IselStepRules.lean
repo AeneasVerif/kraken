@@ -52,139 +52,59 @@ theorem x64_wp_step_last [Host] {E : Int64 → MachineData → Prop}
 
 namespace IselStep
 
-private theorem fallsTo_mov64 (s : MachineData) (rd rs : Reg64) :
+@[scoped isel_step]
+theorem fallsTo_mov64 (s : MachineData) (rd rs : Reg64) :
     Directive.FallsTo (ins (.mov (.reg (q rd)) (.reg (q rs)))) s
       (· = { s with regs := s.regs.set64 rd (s.regs.get64 rs) }) := by
   intro _ _ _ _ _ hk; simp only [t_step_simp]; exact hk _ rfl
 
-private theorem fallsTo_movi64 (s : MachineData) (rd : Reg64) (c0 : BitVec 64) :
+@[scoped isel_step]
+theorem fallsTo_movi64 (s : MachineData) (rd : Reg64) (c0 : BitVec 64) :
     Directive.FallsTo (ins (.mov (.reg (q rd)) (.imm (.int64 (Int64.ofBitVec c0))))) s
       (· = { s with regs := s.regs.set64 rd c0 }) := by
   intro _ _ _ _ _ hk
   simp only [t_step_simp, Int64.toBitVec_ofBitVec, BitVec.truncate_eq_setWidth, BitVec.setWidth_eq]
   exact hk _ rfl
 
-private theorem fallsTo_movl32 (s : MachineData) (rd rs : Reg64) :
+@[scoped isel_step]
+theorem fallsTo_movl32 (s : MachineData) (rd rs : Reg64) :
     Directive.FallsTo (ins32 (.mov (.reg (d rd)) (.reg (d rs)))) s
       (· = { s with regs := s.regs.set64 rd (((s.regs.get64 rs).setWidth 32).zeroExtend 64) }) := by
   intro _ _ _ _ _ hk; simp only [t_step_simp]; exact hk _ rfl
 
-private theorem fallsTo_add64_reg (s : MachineData) (rd rs : Reg64) :
+@[scoped isel_step]
+theorem fallsTo_add64_reg (s : MachineData) (rd rs : Reg64) :
     Directive.FallsTo (ins (.add (.reg (q rd)) (.reg (q rs)))) s
       (fun s' => ∃ status,
         s' = { s with regs := s.regs.set64 rd (s.regs.get64 rd + s.regs.get64 rs), status }) := by
   intro _ _ _ _ _ hk; simp only [t_step_simp]; rw [BitVec.add_comm]; exact hk _ ⟨_, rfl⟩
 
-private theorem fallsTo_sub64_reg (s : MachineData) (rd rs : Reg64) :
+@[scoped isel_step]
+theorem fallsTo_sub64_reg (s : MachineData) (rd rs : Reg64) :
     Directive.FallsTo (ins (.sub (.reg (q rd)) (.reg (q rs)))) s
       (fun s' => ∃ status,
         s' = { s with regs := s.regs.set64 rd (s.regs.get64 rd - s.regs.get64 rs), status }) := by
   intro _ _ _ _ _ hk; simp only [t_step_simp]; exact hk _ ⟨_, rfl⟩
 
-private theorem fallsTo_lea64 (s : MachineData) (rd : Reg64) (addr : AddrExpr) (a : BitVec 64)
+@[scoped isel_step]
+theorem fallsTo_lea64 (s : MachineData) (rd : Reg64) (addr : AddrExpr) (a : BitVec 64)
     (ha : ∀ [Labels] (p : Std.Rco Int64),
       (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = a) :
     Directive.FallsTo (ins (.lea (q rd) addr)) s
       (· = { s with regs := s.regs.set64 rd a }) := by
   intro _ p _ _ _ hk; simp only [t_step_simp, ha p]; exact hk _ rfl
 
-@[scoped isel_step]
 theorem x64_step_mov_cons [Host] {E : Int64 → MachineData → Prop}
     {rd rs : Reg64} {rest : List Directive} {s : MachineData} {Q : MachineData → Prop}
     (hk : _root_.Program.wp rest Q E { s with regs := s.regs.set64 rd (s.regs.get64 rs) }) :
     _root_.Program.wp (ins (.mov (.reg (q rd)) (.reg (q rs))) :: rest) Q E s :=
   x64_wp_step_dir (fallsTo_mov64 s rd rs) (fun _ h => h ▸ hk)
 
-@[scoped isel_step]
 theorem x64_step_mov_last [Host] {E : Int64 → MachineData → Prop}
     {rd rs : Reg64} {s : MachineData} {Q : MachineData → Prop}
     (hk : Q { s with regs := s.regs.set64 rd (s.regs.get64 rs) }) :
     _root_.Program.wp [ins (.mov (.reg (q rd)) (.reg (q rs)))] Q E s :=
   x64_wp_step_last (fallsTo_mov64 s rd rs) (fun _ h => h ▸ hk)
-
-@[scoped isel_step]
-theorem x64_step_movi_cons [Host] {E : Int64 → MachineData → Prop}
-    {rd : Reg64} {c0 : BitVec 64} {rest : List Directive} {s : MachineData} {Q : MachineData → Prop}
-    (hk : _root_.Program.wp rest Q E { s with regs := s.regs.set64 rd c0 }) :
-    _root_.Program.wp
-      (ins (.mov (.reg (q rd)) (.imm (.int64 (Int64.ofBitVec c0)))) :: rest) Q E s :=
-  x64_wp_step_dir (fallsTo_movi64 s rd c0) (fun _ h => h ▸ hk)
-
-@[scoped isel_step]
-theorem x64_step_movi_last [Host] {E : Int64 → MachineData → Prop}
-    {rd : Reg64} {c0 : BitVec 64} {s : MachineData} {Q : MachineData → Prop}
-    (hk : Q { s with regs := s.regs.set64 rd c0 }) :
-    _root_.Program.wp
-      [ins (.mov (.reg (q rd)) (.imm (.int64 (Int64.ofBitVec c0))))] Q E s :=
-  x64_wp_step_last (fallsTo_movi64 s rd c0) (fun _ h => h ▸ hk)
-
-@[scoped isel_step]
-theorem x64_step_movl_cons [Host] {E : Int64 → MachineData → Prop}
-    {rd rs : Reg64} {rest : List Directive} {s : MachineData} {Q : MachineData → Prop}
-    (hk : _root_.Program.wp rest Q E
-      { s with regs := s.regs.set64 rd (((s.regs.get64 rs).setWidth 32).zeroExtend 64) }) :
-    _root_.Program.wp (ins32 (.mov (.reg (d rd)) (.reg (d rs))) :: rest) Q E s :=
-  x64_wp_step_dir (fallsTo_movl32 s rd rs) (fun _ h => h ▸ hk)
-
-@[scoped isel_step]
-theorem x64_step_movl_last [Host] {E : Int64 → MachineData → Prop}
-    {rd rs : Reg64} {s : MachineData} {Q : MachineData → Prop}
-    (hk : Q { s with regs := s.regs.set64 rd (((s.regs.get64 rs).setWidth 32).zeroExtend 64) }) :
-    _root_.Program.wp [ins32 (.mov (.reg (d rd)) (.reg (d rs)))] Q E s :=
-  x64_wp_step_last (fallsTo_movl32 s rd rs) (fun _ h => h ▸ hk)
-
-@[scoped isel_step]
-theorem x64_step_add64_reg_cons [Host] {E : Int64 → MachineData → Prop}
-    {rd rs : Reg64} {rest : List Directive} {s : MachineData} {Q : MachineData → Prop}
-    (hk : ∀ (st : StatusFlags),
-      _root_.Program.wp rest Q E
-        { s with regs := s.regs.set64 rd (s.regs.get64 rd + s.regs.get64 rs), status := st }) :
-    _root_.Program.wp (ins (.add (.reg (q rd)) (.reg (q rs))) :: rest) Q E s :=
-  x64_wp_step_dir (fallsTo_add64_reg s rd rs) (fun _ ⟨st, heq⟩ => heq ▸ hk st)
-
-@[scoped isel_step]
-theorem x64_step_add64_reg_last [Host] {E : Int64 → MachineData → Prop}
-    {rd rs : Reg64} {s : MachineData} {Q : MachineData → Prop}
-    (hk : ∀ (st : StatusFlags),
-      Q { s with regs := s.regs.set64 rd (s.regs.get64 rd + s.regs.get64 rs), status := st }) :
-    _root_.Program.wp [ins (.add (.reg (q rd)) (.reg (q rs)))] Q E s :=
-  x64_wp_step_last (fallsTo_add64_reg s rd rs) (fun _ ⟨st, heq⟩ => heq ▸ hk st)
-
-@[scoped isel_step]
-theorem x64_step_sub64_reg_cons [Host] {E : Int64 → MachineData → Prop}
-    {rd rs : Reg64} {rest : List Directive} {s : MachineData} {Q : MachineData → Prop}
-    (hk : ∀ (st : StatusFlags),
-      _root_.Program.wp rest Q E
-        { s with regs := s.regs.set64 rd (s.regs.get64 rd - s.regs.get64 rs), status := st }) :
-    _root_.Program.wp (ins (.sub (.reg (q rd)) (.reg (q rs))) :: rest) Q E s :=
-  x64_wp_step_dir (fallsTo_sub64_reg s rd rs) (fun _ ⟨st, heq⟩ => heq ▸ hk st)
-
-@[scoped isel_step]
-theorem x64_step_sub64_reg_last [Host] {E : Int64 → MachineData → Prop}
-    {rd rs : Reg64} {s : MachineData} {Q : MachineData → Prop}
-    (hk : ∀ (st : StatusFlags),
-      Q { s with regs := s.regs.set64 rd (s.regs.get64 rd - s.regs.get64 rs), status := st }) :
-    _root_.Program.wp [ins (.sub (.reg (q rd)) (.reg (q rs)))] Q E s :=
-  x64_wp_step_last (fallsTo_sub64_reg s rd rs) (fun _ ⟨st, heq⟩ => heq ▸ hk st)
-
-@[scoped isel_step]
-theorem x64_step_lea_cons [Host] {E : Int64 → MachineData → Prop}
-    {rd : Reg64} {addr : AddrExpr} {a : BitVec 64} {rest : List Directive}
-    {s : MachineData} {Q : MachineData → Prop}
-    (ha : ∀ [Labels] (p : Std.Rco Int64),
-      (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = a)
-    (hk : _root_.Program.wp rest Q E { s with regs := s.regs.set64 rd a }) :
-    _root_.Program.wp (ins (.lea (q rd) addr) :: rest) Q E s :=
-  x64_wp_step_dir (fallsTo_lea64 s rd addr a ha) (fun _ h => h ▸ hk)
-
-@[scoped isel_step]
-theorem x64_step_lea_last [Host] {E : Int64 → MachineData → Prop}
-    {rd : Reg64} {addr : AddrExpr} {a : BitVec 64} {s : MachineData} {Q : MachineData → Prop}
-    (ha : ∀ [Labels] (p : Std.Rco Int64),
-      (@AddrExpr.interp _ ⟨.W64⟩ addr s.regs p).zeroExtend 64 = a)
-    (hk : Q { s with regs := s.regs.set64 rd a }) :
-    _root_.Program.wp [ins (.lea (q rd) addr)] Q E s :=
-  x64_wp_step_last (fallsTo_lea64 s rd addr a ha) (fun _ h => h ▸ hk)
 
 theorem get64_ne_of_not_mem (r : Reg64) (g : List Reg64)
     (h : r ∉ g) (x : Reg64) (hx : x ∈ g) : x ≠ r :=

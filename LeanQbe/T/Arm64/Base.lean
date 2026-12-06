@@ -85,11 +85,11 @@ theorem get_reg (s : MachineData) (r : XReg) : get s (.reg r) = (s.regs.getXReg 
 
 theorem get_sp (s : MachineData) : get s .SP = s.regs.SP.toBitVec := rfl
 
-@[simp] theorem get_wr_same (s : MachineData) (d : XReg) (v : BitVec 64) :
+@[simp, grind =] theorem get_wr_same (s : MachineData) (d : XReg) (v : BitVec 64) :
     get (wr s d v) (.reg d) = v := by
   simp [get_reg]
 
-@[simp] theorem get_wr_of_ne (s : MachineData) (d : XReg) (v : BitVec 64) (r : Reg)
+@[simp, grind =] theorem get_wr_of_ne (s : MachineData) (d : XReg) (v : BitVec 64) (r : Reg)
     (h : r ≠ .reg d) : get (wr s d v) r = get s r := by
   cases r with
   | SP => simp [get_sp]
@@ -103,9 +103,13 @@ theorem get_sp (s : MachineData) : get s .SP = s.regs.SP.toBitVec := rfl
   · subst r; exact get_wr_same s d v
   · exact get_wr_of_ne s d v r ‹_›
 
-@[simp] theorem wr_wr_same (s : MachineData) (d : XReg) (v v' : BitVec 64) :
+@[simp, grind =] theorem wr_wr_same (s : MachineData) (d : XReg) (v v' : BitVec 64) :
     wr (wr s d v) d v' = wr s d v' := by
   simp [wr]
+
+@[simp, grind =] theorem getXReg_with_SP (regs : Reg64s) (v : UInt64) (xr : XReg) :
+    ({ regs with SP := v } : Reg64s).getXReg xr = regs.getXReg xr := by
+  cases xr <;> rfl
 
 @[simp] theorem dmem_wr (s : MachineData) (d : XReg) (v : BitVec 64) :
     (wr s d v).dmem = s.dmem := rfl
@@ -153,7 +157,7 @@ def armCondReads : ArmCond → FlagMask
   | .ge | .lt => maskN ||| maskV
   | .gt | .le => maskZ ||| maskN ||| maskV
 
-theorem armNegCond_interp (c : ArmCond) (st : StatusFlags) :
+@[grind =] theorem armNegCond_interp (c : ArmCond) (st : StatusFlags) :
     (armNegCond c).interp st = !c.interp st := by
   rcases st with ⟨n, z, c', v⟩
   cases c <;> cases n <;> cases z <;> cases c' <;> cases v <;> rfl
@@ -288,17 +292,21 @@ attribute [t_step_simp] Directive.interp Instr.interp Operation.interp ConstExpr
   AddrExpr.interpLoad AddrExpr.interpStore AddrExpr.checkSPAlignment AddrExpr.eval Effects.All
   MachineData.setRegOrZr MachineData.setRegOrSp
 
-@[t_step_simp]
+attribute [grind =] Reg64s.getXReg_setXReg_same Reg64s.getXReg_setXReg_of_ne
+  Reg64s.setXReg_setXReg_same Reg64s.SP_setXReg Reg64s.getRegOrSp_reg64 Reg64s.getRegOrSp_sp64
+  Reg64s.setRegOrSp_reg64 Reg64s.setRegOrSp_sp64
+
+@[t_step_simp, grind =]
 theorem setRegOrZr_zr (regs : Reg64s) (d : XReg) (w : RegWidth) (v : BitVec w.bits) :
     regs.setRegOrZr (zr d w) v = regs.setXReg d (v.setWidth 64) := by
   cases w <;> simp [zr]
 
-@[t_step_simp]
+@[t_step_simp, grind =]
 theorem getRegOrZr_zr (regs : Reg64s) (r : XReg) (w : RegWidth) :
     regs.getRegOrZr (zr r w) = (regs.getXReg r).toBitVec.setWidth w.bits := by
   cases w <;> simp [zr]
 
-@[t_step_simp]
+@[t_step_simp, grind =]
 theorem getRegOrZr_xzr (regs : Reg64s) (w : RegWidth) :
     regs.getRegOrZr (xzr w) = 0#w.bits := by
   simp [xzr]
