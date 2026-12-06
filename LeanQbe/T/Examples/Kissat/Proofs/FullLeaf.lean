@@ -100,6 +100,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters1
 import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters2
 import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Part1
 import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.CertTactics
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 
@@ -341,7 +342,7 @@ public theorem fullLeafSpecs_nodup :
 
 /-! ## 3. Per-Subsystem Capability Bundle & Internal Spec Weakening -/
 
-private theorem internal_initWorkspace_le :
+public theorem internal_initWorkspace_le :
     Spec.Internal.kissatInitWorkspaceSpec.Le Spec.Internal.kissatInitWorkspaceFullSpec := by
   rintro ⟨cnf_ptr, cend, work_base, avail, fuel, ⟨⟩⟩ m Q X
     ⟨cnfBytes, R, hcend, hcfit, hwfit, hm, hFail, hOk⟩
@@ -394,465 +395,46 @@ private theorem internal_initWorkspace_le :
 
 private theorem sat_internalBasic {Γ : Env} (h : Γ.Sat Spec.Internal.fullSpecs) :
     Γ.Sat Spec.Internal.specs := by
-  intro e he
-  simp only [Spec.Internal.specs, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl
-  · exact h _ (by simp [Spec.Internal.fullSpecs])
-  · exact h _ (by simp [Spec.Internal.fullSpecs])
-  · exact h _ (by simp [Spec.Internal.fullSpecs])
-  · exact h _ (by simp [Spec.Internal.fullSpecs])
-  · exact h _ (by simp [Spec.Internal.fullSpecs])
-  · exact h _ (by simp [Spec.Internal.fullSpecs])
-  · exact h _ (by simp [Spec.Internal.fullSpecs])
-  · exact h _ (by simp [Spec.Internal.fullSpecs])
-  · exact h _ (by simp [Spec.Internal.fullSpecs])
-  · exact h _ (by simp [Spec.Internal.fullSpecs])
-  · exact h _ (by simp [Spec.Internal.fullSpecs])
-  · exact Env.Sat.has_of_le h (by simp [Spec.Internal.fullSpecs]) internal_initWorkspace_le
-  · exact h _ (by simp [Spec.Internal.fullSpecs])
-  · exact h _ (by simp [Spec.Internal.fullSpecs])
+  sat_deps [h] using [internal_initWorkspace_le]
 
-private structure LeafSats (Γ : Env) : Prop where
-  float64    : Γ.Sat Spec.Float64.specs
-  dimacs     : Γ.Sat Spec.Dimacs.specs
-  limits     : Γ.Sat Spec.Limits.specs
-  arena      : Γ.Sat Spec.Arena.specs
-  watch      : Γ.Sat Spec.Watch.specs
-  heap       : Γ.Sat Spec.Heap.specs
-  backtrack  : Γ.Sat Spec.Backtrack.specs
-  clause     : Γ.Sat Spec.Clause.specs
-  tiers      : Γ.Sat Spec.Tiers.specs
-  bump       : Γ.Sat Spec.Bump.specs
-  internal   : Γ.Sat Spec.Internal.fullSpecs
-  internal0  : Γ.Sat Spec.Internal.specs
-  parse      : Γ.Sat Spec.Parse.specs
-  collect    : Γ.Sat Spec.Collect.specs
-  compact    : Γ.Sat Spec.Compact.specs
-  reduce     : Γ.Sat Spec.Reduce.specs
-  deduce     : Γ.Sat Spec.Deduce.specs
-  minimize   : Γ.Sat Spec.Minimize.specs
-  learn      : Γ.Sat Spec.Learn.specs
-  analyze    : Γ.Sat Spec.Analyze.specs
-  decide     : Γ.Sat Spec.Decide.specs
-  restart    : Γ.Sat Spec.Restart.specs
-  extend     : Γ.Sat Spec.Extend.specs
-  lucky      : Γ.Sat Spec.Lucky.specs
-  vivify     : Γ.Sat Spec.Vivify.specs
-  backbone   : Γ.Sat Spec.Backbone.specs
-  transitive : Γ.Sat Spec.Transitive.specs
-  substitute : Γ.Sat Spec.Substitute.specs
-  dense      : Γ.Sat Spec.Dense.specs
-  congruence : Γ.Sat Spec.Congruence.specs
-  kitten     : Γ.Sat Spec.Kitten.allSpecs
-  sweep      : Γ.Sat Spec.Sweep.specs
-  forward    : Γ.Sat Spec.Forward.specs
-  gates      : Γ.Sat Spec.Gates.specs
-  definition : Γ.Sat Spec.Definition.specs
-  eliminate  : Γ.Sat Spec.Eliminate.specs
-  factor     : Γ.Sat Spec.Factor.specs
-  reorder    : Γ.Sat Spec.Reorder.specs
-  probe      : Γ.Sat Spec.Probe.specs
-  walk       : Γ.Sat Spec.Walk.specs
-
-private theorem leafSats_of_sat {Γ : Env} (hLeaf : Γ.Sat fullLeafSpecs) : LeafSats Γ := by
-  have hPre : Γ.Sat prePropLeafSpecs := hLeaf.left
-  have hPost : Γ.Sat postPropLeafSpecs := hLeaf.right
-  dsimp only [prePropLeafSpecs] at hPre
-  dsimp only [postPropLeafSpecs] at hPost
-  rcases Env.Sat.append_iff.mp hPre with ⟨r1, sInt⟩
-  rcases Env.Sat.append_iff.mp r1 with ⟨r1, sBmp⟩
-  rcases Env.Sat.append_iff.mp r1 with ⟨r1, sTr⟩
-  rcases Env.Sat.append_iff.mp r1 with ⟨r1, sCl⟩
-  rcases Env.Sat.append_iff.mp r1 with ⟨r1, sBt⟩
-  rcases Env.Sat.append_iff.mp r1 with ⟨r1, sHp⟩
-  rcases Env.Sat.append_iff.mp r1 with ⟨r1, sWat⟩
-  rcases Env.Sat.append_iff.mp r1 with ⟨r1, sAr⟩
-  rcases Env.Sat.append_iff.mp r1 with ⟨r1, sLim⟩
-  rcases Env.Sat.append_iff.mp r1 with ⟨sFloat, sDim⟩
-  rcases Env.Sat.append_iff.mp hPost with ⟨r2, sWlk⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sPrb⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sReo⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sFac⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sElm⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sDef⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sGat⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sFwd⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sSwp⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sKit⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sCng⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sDns⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sSub⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sTrn⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sBb⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sViv⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sLck⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sExt⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sRst⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sDec⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sAna⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sLrn⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sMin⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sDed⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sRed⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, sCmp⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨sPar, sCol⟩
-  exact
-    { float64 := sFloat, dimacs := sDim, limits := sLim, arena := sAr, watch := sWat
-      heap := sHp, backtrack := sBt, clause := sCl, tiers := sTr, bump := sBmp
-      internal := sInt, internal0 := sat_internalBasic sInt
-      parse := sPar, collect := sCol, compact := sCmp, reduce := sRed, deduce := sDed
-      minimize := sMin, learn := sLrn, analyze := sAna, decide := sDec, restart := sRst
-      extend := sExt, lucky := sLck, vivify := sViv, backbone := sBb, transitive := sTrn
-      substitute := sSub, dense := sDns, congruence := sCng, kitten := sKit, sweep := sSwp
-      forward := sFwd, gates := sGat, definition := sDef, eliminate := sElm, factor := sFac
-      reorder := sReo, probe := sPrb, walk := sWlk }
-
-/-! ## 4. Per-Subsystem Dependency Discharges (`leafSat_deps`) -/
-
-private theorem clause_deps_sat {Γ : Env} (s : LeafSats Γ) : Γ.Sat Proofs.Clause.deps := by
-  refine Env.Sat.append s.arena ?_
-  intro e he
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl
-  · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) clause_hasBin_le
-  · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) clause_pushWatch_le
-  · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) clause_popWatch_le
-  · exact Env.Sat.has_of_le s.backtrack (by simp [Spec.Backtrack.specs]) clause_backtrack_le
-  · exact Env.Sat.has_of_le s.backtrack (by simp [Spec.Backtrack.specs]) clause_assignAtLevel_le
-  · exact s.limits _ (by simp [Spec.Limits.specs])
-
-private theorem parse_deps_sat {Γ : Env} (s : LeafSats Γ) (hPS : Γ.Sat propSearchBridgeDeps) :
-    Γ.Sat Proofs.Parse.deps := by
-  refine ((s.dimacs.append s.float64).append s.heap).append ?_
-  intro e he
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl
-  · exact s.limits _ (by simp [Spec.Limits.specs])
-  · exact Env.Sat.has_of_le s.backtrack (by simp [Spec.Backtrack.specs]) parse_assignAtLevel_le
-  · exact Env.Sat.has_of_le s.clause (by simp [Spec.Clause.specs]) parse_newClause_le
-  · exact hPS _ (by simp [propSearchBridgeDeps])
-  · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) parse_defragVectors_le
-
-private theorem compact_deps_sat {Γ : Env} (s : LeafSats Γ)
-    (hPS : Γ.Sat propSearchBridgeDeps) : Γ.Sat Proofs.Compact.compactDeps := by
-  refine Env.Sat.append s.arena ?_
-  intro e he
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact s.float64 _ (by simp [Spec.Float64.specs])
-  · exact s.float64 _ (by simp [Spec.Float64.specs])
-  · exact s.float64 _ (by simp [Spec.Float64.specs])
-  · exact s.float64 _ (by simp [Spec.Float64.specs])
-  · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) compact_pushWatch_le
-  · exact s.heap _ (by simp [Spec.Heap.specs])
-  · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) compact_defragVectors_le
-  · exact hPS _ (by simp [propSearchBridgeDeps])
-  · exact s.collect _ (by simp [Spec.Collect.specs])
-  · exact s.collect _ (by simp [Spec.Collect.specs])
-
-private theorem reduce_deps_sat {Γ : Env} (s : LeafSats Γ)
-    (hPS : Γ.Sat propSearchBridgeDeps) : Γ.Sat Proofs.Reduce.deps := by
-  refine (s.arena.append s.compact).append ?_
-  intro e he
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl
-  · exact s.collect _ (by simp [Spec.Collect.specs])
-  · exact Env.Sat.has_of_le s.tiers (by simp [Spec.Tiers.specs]) tiers_wmSet_le
-  · exact Env.Sat.has_of_le s.limits (by simp [Spec.Limits.specs]) reduce_decClauseCount_le
-  · exact Env.Sat.has_of_le s.limits (by simp [Spec.Limits.specs]) reduce_isqrt_le
-  · exact Env.Sat.has_of_le s.backtrack (by simp [Spec.Backtrack.specs]) reduce_backtrack_le
-  · exact hPS _ (by simp [propSearchBridgeDeps])
-  · exact Env.Sat.has_of_le s.tiers (by simp [Spec.Tiers.specs]) reduce_tierLimits_le
-  · exact Env.Sat.has_of_le s.float64 (by simp [Spec.Float64.specs]) reduce_log10_le
-  · exact Env.Sat.has_of_le s.float64 (by simp [Spec.Float64.specs]) reduce_sub_le
-  · exact Env.Sat.has_of_le s.float64 (by simp [Spec.Float64.specs]) reduce_div_le
-  · exact Env.Sat.has_of_le s.float64 (by simp [Spec.Float64.specs]) reduce_toU64_le
-  · exact Env.Sat.has_of_le s.float64 (by simp [Spec.Float64.specs]) reduce_mul_le
-  · exact Env.Sat.has_of_le s.float64 (by simp [Spec.Float64.specs]) reduce_fromU64_le
-  · exact Env.Sat.has_of_le s.collect (by simp [Spec.Collect.specs])
-      reduce_sparseCollectReduce_le
-  · exact Env.Sat.has_of_le s.collect (by simp [Spec.Collect.specs]) reduce_sparseCollect_le
-  · exact Env.Sat.has_of_le s.internal (by simp [Spec.Internal.fullSpecs]) reduce_classify_le
-
-private theorem deduce_deps_sat {Γ : Env} (s : LeafSats Γ) : Γ.Sat Proofs.Deduce.deps := by
-  refine ((s.arena.append s.tiers).append ?_).append ?_
-  · intro e he
-    simp only [Proofs.Deduce.watchDeps, List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl | rfl
-    · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) deduce_defragVectors_le
-    · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) deduce_pushWatch_le
-    · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) deduce_unwatchLarge_le
-  · intro e he
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl <;> exact s.limits _ (by simp [Spec.Limits.specs])
-
-private theorem learn_deps_sat {Γ : Env} (s : LeafSats Γ) : Γ.Sat Proofs.Learn.deps := by
-  refine Env.Sat.append s.reduce ?_
-  intro e he
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl
-  · exact Env.Sat.has_of_le s.backtrack (by simp [Spec.Backtrack.specs])
-      learn_backtrackAfterConflict_le
-  · exact Env.Sat.has_of_le s.backtrack (by simp [Spec.Backtrack.specs]) learn_assignAtLevel_le
-  · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) learn_defragVectors_le
-  · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) learn_pushWatch_le
-  · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) learn_unwatchLarge_le
-  · exact Env.Sat.has_of_le s.clause (by simp [Spec.Clause.specs]) learn_newClause_le
-
-private theorem analyze_deps_sat {Γ : Env} (s : LeafSats Γ) : Γ.Sat Proofs.Analyze.deps := by
-  refine (s.learn.append s.minimize).append ?_
-  intro e he
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact Env.Sat.has_of_le s.deduce (by simp [Spec.Deduce.specs]) analyze_resetAnalyzed_le
-  · exact Env.Sat.has_of_le s.bump (by simp [Spec.Bump.specs]) analyze_bumpAnalyzed_le
-  · exact Env.Sat.has_of_le s.backtrack (by simp [Spec.Backtrack.specs]) analyze_btAfterConfl0_le
-  · exact Env.Sat.has_of_le s.backtrack (by simp [Spec.Backtrack.specs]) analyze_assignAtLevel0_le
-  · exact Env.Sat.has_of_le s.limits (by simp [Spec.Limits.specs]) analyze_tickReluctant_le
-  · exact Env.Sat.has_of_le s.limits (by simp [Spec.Limits.specs]) analyze_updateSmooth_le
-  · exact Env.Sat.has_of_le s.tiers (by simp [Spec.Tiers.specs]) analyze_delaying_le
-  · exact Env.Sat.has_of_le s.tiers (by simp [Spec.Tiers.specs]) analyze_decisionRateAllow_le
-  · exact Env.Sat.has_of_le s.tiers (by simp [Spec.Tiers.specs]) analyze_bumpDelay_le
-  · exact Env.Sat.has_of_le s.tiers (by simp [Spec.Tiers.specs]) analyze_reduceDelay_le
-  · exact Env.Sat.has_of_le s.deduce (by simp [Spec.Deduce.specs]) analyze_deduce1uip_le
-  · exact Env.Sat.has_of_le s.tiers (by simp [Spec.Tiers.specs]) analyze_updateTierLimits_le
-  · exact Env.Sat.has_of_le s.tiers (by simp [Spec.Tiers.specs]) analyze_drUpdate_le
-
-private theorem vivify_deps_sat {Γ : Env} (s : LeafSats Γ)
-    (hPS : Γ.Sat propSearchBridgeDeps) : Γ.Sat Proofs.Vivify.deps := by
-  refine ((((s.arena.append s.backtrack).append s.clause).append s.limits).append
-    s.tiers).append ?_
-  intro e he
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl
-  · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) dense_pushWatch_le
-  · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) viv_unwatchLarge_le
-  · exact hPS _ (by simp [propSearchBridgeDeps])
-  · exact hPS _ (by simp [propSearchBridgeDeps, Spec.PropSearch.specs])
-  · exact s.collect _ (by simp [Spec.Collect.specs])
-  · exact s.collect _ (by simp [Spec.Collect.specs])
-
-private theorem backbone_deps_sat {Γ : Env} (s : LeafSats Γ)
-    (hPS : Γ.Sat propSearchBridgeDeps) : Γ.Sat Proofs.Backbone.deps := by
-  refine Env.Sat.append s.float64 ?_
-  intro e he
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl
-  · exact Env.Sat.has_of_le s.backtrack (by simp [Spec.Backtrack.specs]) bb_backtrack_le
-  · exact Env.Sat.has_of_le s.clause (by simp [Spec.Clause.specs]) bb_assignUnit_le
-  · exact s.tiers _ (by simp [Spec.Tiers.specs])
-  · exact hPS _ (by simp [propSearchBridgeDeps])
-  · exact hPS _ (by simp [propSearchBridgeDeps])
-
-private theorem transitive_deps_sat {Γ : Env} (s : LeafSats Γ)
-    (hPS : Γ.Sat propSearchBridgeDeps) : Γ.Sat Proofs.Transitive.deps := by
-  intro e he
-  simp only [Proofs.Transitive.deps, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact s.tiers _ (by simp [Spec.Tiers.specs])
-  · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) trans_removeBinWatch_le
-  · exact Env.Sat.has_of_le s.clause (by simp [Spec.Clause.specs]) trans_assignUnit_le
-  · exact Env.Sat.has_of_le s.backtrack (by simp [Spec.Backtrack.specs]) trans_backtrack_le
-  · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) trans_prioritizeBin_le
-  · exact hPS _ (by simp [propSearchBridgeDeps])
-  · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) trans_defragVectors_le
-  · exact hPS _ (by simp [propSearchBridgeDeps, Spec.PropSearch.specs])
-
-private theorem substitute_deps_sat {Γ : Env} (s : LeafSats Γ)
-    (hPS : Γ.Sat propSearchBridgeDeps) : Γ.Sat Proofs.Substitute.deps := by
-  have sPS : Γ.Sat Spec.PropSearch.specs :=
-    fun e he => hPS e (by simp [propSearchBridgeDeps, he])
-  refine (((((((s.arena.append s.extend).append s.clause).append s.watch).append s.collect).append
-    sPS).append s.float64).append s.tiers).append ?_
-  intro e he
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl
-  · exact s.backtrack _ (by simp [Spec.Backtrack.specs])
-  · exact Env.Sat.has_of_le s.backtrack (by simp [Spec.Backtrack.specs]) subst_backtrack_le
-
-private theorem dense_deps_sat {Γ : Env} (s : LeafSats Γ)
-    (hPS : Γ.Sat propSearchBridgeDeps) : Γ.Sat Proofs.Dense.deps := by
-  refine Env.Sat.append s.arena ?_
-  intro e he
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact s.limits _ (by simp [Spec.Limits.specs])
-  · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) dense_pushWatch_le
-  · exact Env.Sat.has_of_le s.backtrack (by simp [Spec.Backtrack.specs]) dense_assignAtLevel_le
-  · exact Env.Sat.has_of_le s.backtrack (by simp [Spec.Backtrack.specs]) dense_backtrack_le
-  · exact Env.Sat.has_of_le s.clause (by simp [Spec.Clause.specs]) dense_assignUnit_le
-  · exact hPS _ (by simp [propSearchBridgeDeps])
-  · exact hPS _ (by simp [propSearchBridgeDeps, Spec.PropSearch.specs])
-  · exact s.collect _ (by simp [Spec.Collect.specs])
-  · exact s.collect _ (by simp [Spec.Collect.specs])
-  · exact s.collect _ (by simp [Spec.Collect.specs])
-  · exact s.collect _ (by simp [Spec.Collect.specs])
-  · exact Env.Sat.has_of_le s.collect (by simp [Spec.Collect.specs]) dense_flushBinaryWatches_le
-  · exact Env.Sat.has_of_le s.collect (by simp [Spec.Collect.specs]) dense_sparseCollect_le
-
-private theorem sweep_deps_sat {Γ : Env} (s : LeafSats Γ) : Γ.Sat Proofs.Sweep.deps := by
-  intro e he
-  simp only [Proofs.Sweep.deps, Proofs.Sweep.sweepDeps, List.mem_cons, List.not_mem_nil,
-    or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl
-  · exact s.limits _ (by simp [Spec.Limits.specs])
-  · exact s.arena _ (by simp [Spec.Arena.specs])
-  · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) dense_pushWatch_le
-  · exact s.clause _ (by simp [Spec.Clause.specs])
-  · exact s.clause _ (by simp [Spec.Clause.specs])
-  · exact s.dense _ (by simp [Spec.Dense.specs])
-  · exact s.dense _ (by simp [Spec.Dense.specs])
-  · exact Env.Sat.has_of_le s.congruence (by simp [Spec.Congruence.specs]) sweep_congFind_le
-  · exact s.kitten _ (by simp [Spec.Kitten.allSpecs])
-  · exact Env.Sat.has_of_le s.kitten (by simp [Spec.Kitten.allSpecs]) sweep_kitten_init_le
-  · exact Env.Sat.has_of_le s.kitten (by simp [Spec.Kitten.allSpecs]) sweep_kitten_addClause_le
-  · exact s.kitten _ (by simp [Spec.Kitten.allSpecs])
-  · exact Env.Sat.has_of_le s.kitten (by simp [Spec.Kitten.allSpecs]) sweep_kitten_solve_le
-  · exact s.kitten _ (by simp [Spec.Kitten.allSpecs])
-  · exact s.dense _ (by simp [Spec.Dense.specs])
-
-private theorem definition_deps_sat {Γ : Env} (s : LeafSats Γ) :
-    Γ.Sat Proofs.Definition.deps := by
-  intro e he
-  simp only [Proofs.Definition.deps, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact Env.Sat.has_of_le s.gates (by simp [Spec.Gates.specs]) def_findEquivGateM7_le
-  · exact Env.Sat.has_of_le s.gates (by simp [Spec.Gates.specs]) def_findAndGateM7_le
-  · exact Env.Sat.has_of_le s.gates (by simp [Spec.Gates.specs]) def_findIteGateM7_le
-  · exact Env.Sat.has_of_le s.gates (by simp [Spec.Gates.specs]) def_findXorGateM7_le
-  · exact s.kitten _ (by simp [Spec.Kitten.allSpecs])
-  · exact Env.Sat.has_of_le s.backtrack (by simp [Spec.Backtrack.specs]) def_assignAtLevel0_le
-  · exact Env.Sat.has_of_le s.kitten (by simp [Spec.Kitten.allSpecs]) def_kitten_init_le
-  · exact Env.Sat.has_of_le s.kitten (by simp [Spec.Kitten.allSpecs]) def_kitten_addClause_le
-  · exact Env.Sat.has_of_le s.kitten (by simp [Spec.Kitten.allSpecs]) def_kitten_solve_le
-  · exact Env.Sat.has_of_le s.gates (by simp [Spec.Gates.specs]) def_findEquivGateDirM8_le
-  · exact Env.Sat.has_of_le s.gates (by simp [Spec.Gates.specs]) def_findAndGateM8Bve_le
-  · exact Env.Sat.has_of_le s.gates (by simp [Spec.Gates.specs]) def_findIteGateSideM8_le
-
-private theorem gates_deps_sat {Γ : Env} (s : LeafSats Γ) : Γ.Sat Proofs.Gates.deps := by
-  intro e he
-  simp only [Proofs.Gates.deps, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl
-  · exact s.backbone _ (by simp [Spec.Backbone.specs])
-  · exact s.float64 _ (by simp [Spec.Float64.specs])
-  · exact s.float64 _ (by simp [Spec.Float64.specs])
-  · exact s.limits _ (by simp [Spec.Limits.specs])
-
-private theorem probe_deps_sat {Γ : Env} (s : LeafSats Γ)
-    (hPS : Γ.Sat propSearchBridgeDeps) : Γ.Sat Proofs.Probe.deps := by
-  have sPS : Γ.Sat Spec.PropSearch.specs :=
-    fun e he => hPS e (by simp [propSearchBridgeDeps, he])
-  refine (((((s.tiers.append s.dense).append sPS).append s.transitive).append
-    s.float64).append s.limits).append ?_
-  intro e he
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact Env.Sat.has_of_le s.internal (by simp [Spec.Internal.fullSpecs]) probe_classify_le
-  · exact Env.Sat.has_of_le s.congruence (by simp [Spec.Congruence.specs]) probe_congruence_le
-  · exact Env.Sat.has_of_le s.substitute (by simp [Spec.Substitute.specs]) probe_substitute_le
-  · exact Env.Sat.has_of_le s.backbone (by simp [Spec.Backbone.specs]) probe_backbone_le
-  · exact Env.Sat.has_of_le s.vivify (by simp [Spec.Vivify.specs]) probe_vivify_le
-  · exact Env.Sat.has_of_le s.sweep (by simp [Spec.Sweep.specs]) probe_sweep_le
-  · exact Env.Sat.has_of_le s.factor (by simp [Spec.Factor.specs]) probe_factor_le
+/-! ## 4. Automated Leaf-Certificate Dependency Synthesis (`sat_cert_deps`) -/
 
 private theorem leafCerts_deps_sat {Γ : Env} (hLeaf : Γ.Sat fullLeafSpecs)
     (hPS : Γ.Sat propSearchBridgeDeps) : ∀ c ∈ fullLeafCerts, Γ.Sat c.deps := by
-  have s := leafSats_of_sat hLeaf
-  have sPS : Γ.Sat Spec.PropSearch.specs :=
-    fun e he => hPS e (by simp [propSearchBridgeDeps, he])
-  intro c hc
-  unfold fullLeafCerts at hc
-  rcases List.mem_append.mp hc with hc | hc
-  · simp only [prePropLeafCerts, List.mem_cons, List.not_mem_nil, or_false] at hc
-    rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact Env.Sat.nil Γ
-    · exact Env.Sat.nil Γ
-    · exact s.float64
-    · exact Env.Sat.nil Γ
-    · exact Env.Sat.nil Γ
-    · exact Env.Sat.nil Γ
-    · exact s.heap
-    · exact clause_deps_sat s
-    · exact s.float64
-    · exact (s.float64.append s.heap).append s.tiers
-    · exact (((s.dimacs.append s.float64).append s.heap).append s.limits).append s.tiers
-  · simp only [postPropLeafCerts, List.mem_cons, List.not_mem_nil, or_false] at hc
-    rcases hc with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl
-    · exact parse_deps_sat s hPS
-    · exact (s.arena.append s.backtrack).append s.watch
-    · exact compact_deps_sat s hPS
-    · exact reduce_deps_sat s hPS
-    · exact deduce_deps_sat s
-    · exact Env.Sat.nil Γ
-    · exact learn_deps_sat s
-    · exact analyze_deps_sat s
-    · refine (((s.float64.append s.limits).append s.heap).append s.tiers).append ?_
-      intro e he
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at he; subst he
-      exact Env.Sat.has_of_le s.backtrack (by simp [Spec.Backtrack.specs]) decide_assign_le
-    · refine ((((s.float64.append s.limits).append s.heap).append s.tiers).append
-        s.decide).append ?_
-      intro e he
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at he; subst he
-      exact Env.Sat.has_of_le s.backtrack (by simp [Spec.Backtrack.specs]) restart_backtrack_le
-    · exact Env.Sat.nil Γ
-    · refine (s.arena.append s.analyze).append ?_
-      intro e he
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl | rfl
-      · exact Env.Sat.has_of_le s.backtrack (by simp [Spec.Backtrack.specs]) lucky_assign_le
-      · exact Env.Sat.has_of_le s.backtrack (by simp [Spec.Backtrack.specs]) lucky_backtrack_le
-      · exact hPS _ (by simp [propSearchBridgeDeps])
-    · exact vivify_deps_sat s hPS
-    · exact backbone_deps_sat s hPS
-    · exact transitive_deps_sat s hPS
-    · exact substitute_deps_sat s hPS
-    · exact dense_deps_sat s hPS
-    · exact ((((s.arena.append s.clause).append s.collect).append s.limits).append
-        s.watch).append s.dense
-    · exact Env.Sat.nil Γ
-    · exact sweep_deps_sat s
-    · refine ((((s.arena.append s.clause).append s.dense).append s.limits).append
-        s.backbone).append ?_
-      intro e he
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl | rfl | rfl
-      · exact s.watch _ (by simp [Spec.Watch.specs])
-      · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) forward_pushWatch_le
-      · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) forward_unwatchLarge_le
-      · exact Env.Sat.has_of_le s.collect (by simp [Spec.Collect.specs])
-          forward_flushBinaryWatches_le
-    · exact gates_deps_sat s
-    · exact definition_deps_sat s
-    · refine (((((((((((((s.arena.append s.backtrack).append s.clause).append s.collect).append
-        s.definition).append s.dense).append s.extend).append s.float64).append s.forward).append
-        s.gates).append s.internal0).append s.limits).append s.tiers).append s.watch).append ?_
-      intro e he
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl | rfl | rfl
-      · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) eliminate_defragVectors_le
-      · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) eliminate_pushWatch_le
-      · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs]) eliminate_deleteBinary_le
-      · exact Env.Sat.has_of_le s.watch (by simp [Spec.Watch.specs])
-          eliminate_removeBinaryWatch_le
-    · exact (((s.arena.append s.watch).append s.limits).append s.internal0).append s.backtrack
-    · refine ((s.float64.append s.arena).append ?_).append s.heap
-      intro e he
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl
-      · exact Env.Sat.has_of_le s.bump (by simp [Spec.Bump.specs]) reorder_rescaleScores_le
-      · exact s.bump _ (by simp [Spec.Bump.specs])
-    · exact probe_deps_sat s hPS
-    · refine ((((((((s.arena.append s.backtrack).append s.collect).append s.decide).append
-        s.float64).append s.forward).append sPS).append s.tiers).append s.watch).append ?_
-      intro e he
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at he; subst he
-      exact hPS _ (by simp [propSearchBridgeDeps])
+  have sInt : Γ.Sat Spec.Internal.fullSpecs := by sat_proj hLeaf
+  have sInt0 := sat_internalBasic sInt
+  sat_cert_deps [hLeaf, sInt0, hPS] using [
+    clause_hasBin_le, clause_pushWatch_le, clause_popWatch_le, clause_backtrack_le,
+    clause_assignAtLevel_le, parse_assignAtLevel_le, parse_newClause_le,
+    parse_defragVectors_le, compact_pushWatch_le, compact_defragVectors_le,
+    tiers_wmSet_le, reduce_decClauseCount_le, reduce_isqrt_le, reduce_backtrack_le,
+    reduce_tierLimits_le, reduce_log10_le, reduce_sub_le, reduce_div_le, reduce_toU64_le,
+    reduce_mul_le, reduce_fromU64_le, reduce_sparseCollectReduce_le,
+    reduce_sparseCollect_le, reduce_classify_le, deduce_defragVectors_le,
+    deduce_pushWatch_le, deduce_unwatchLarge_le, learn_backtrackAfterConflict_le,
+    learn_assignAtLevel_le, learn_defragVectors_le, learn_pushWatch_le,
+    learn_unwatchLarge_le, learn_newClause_le, analyze_resetAnalyzed_le,
+    analyze_bumpAnalyzed_le, analyze_btAfterConfl0_le, analyze_assignAtLevel0_le,
+    analyze_tickReluctant_le, analyze_updateSmooth_le, analyze_delaying_le,
+    analyze_decisionRateAllow_le, analyze_bumpDelay_le, analyze_reduceDelay_le,
+    analyze_deduce1uip_le, analyze_updateTierLimits_le, analyze_drUpdate_le,
+    decide_assign_le, restart_backtrack_le, lucky_assign_le, lucky_backtrack_le,
+    dense_pushWatch_le, viv_unwatchLarge_le, bb_backtrack_le, bb_assignUnit_le,
+    trans_removeBinWatch_le, trans_assignUnit_le, trans_backtrack_le,
+    trans_prioritizeBin_le, trans_defragVectors_le, subst_backtrack_le,
+    dense_assignAtLevel_le, dense_backtrack_le, dense_assignUnit_le,
+    dense_flushBinaryWatches_le, dense_sparseCollect_le, sweep_congFind_le,
+    sweep_kitten_init_le, sweep_kitten_addClause_le, sweep_kitten_solve_le,
+    forward_pushWatch_le, forward_unwatchLarge_le, forward_flushBinaryWatches_le,
+    def_findEquivGateM7_le, def_findAndGateM7_le,
+    def_findIteGateM7_le, def_findXorGateM7_le, def_assignAtLevel0_le,
+    def_kitten_init_le, def_kitten_addClause_le, def_kitten_solve_le,
+    def_findEquivGateDirM8_le, def_findAndGateM8Bve_le, def_findIteGateSideM8_le,
+    eliminate_defragVectors_le, eliminate_pushWatch_le, eliminate_deleteBinary_le,
+    eliminate_removeBinaryWatch_le, reorder_rescaleScores_le, probe_classify_le,
+    probe_congruence_le, probe_substitute_le, probe_backbone_le, probe_vivify_le,
+    probe_sweep_le, probe_factor_le
+  ]
 
 /-! ## 5. Public Leaf-Table & `Search.deps` Exports -/
 
@@ -872,38 +454,11 @@ public theorem leafSat_searchDeps {Γ : Env} (hLeaf : Γ.Sat fullLeafSpecs)
     (hFlush : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec)
     (hSearchProp : Γ.Has "kissat_search_propagate" Proofs.Search.searchPropagateSpec) :
     Γ.Sat Proofs.Search.deps := by
-  have s := leafSats_of_sat hLeaf
-  refine (((s.lucky.append s.compact).append s.extend).append s.dimacs).append ?_
-  intro e he
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact s.analyze _ (by simp [Spec.Analyze.specs])
-  · exact s.reduce _ (by simp [Spec.Reduce.specs])
-  · have hxf : Spec.XFree Spec.PropSearch.flushTrailSpec := Spec.PropSearch.flushTrailSpec_xfree
-    intro xs m Q X h
-    dsimp only [SpecEntry.eff] at h
-    exact hFlush xs m Q X (hxf xs m Q _ X h)
-  · exact s.eliminate _ (by simp [Spec.Eliminate.specs])
-  · have hxf : Spec.XFree Proofs.Search.searchPropagateSpec := by
-      unfold Proofs.Search.searchPropagateSpec; xfree
-    intro xs m Q X h
-    dsimp only [SpecEntry.eff] at h
-    exact hSearchProp xs m Q X (hxf xs m Q _ X h)
-  · exact Env.Sat.has_of_le s.collect (by simp [Spec.Collect.specs]) search_sparseCollect_le
-  · exact Env.Sat.has_of_le s.limits (by simp [Spec.Limits.specs]) search_scaleDeltaProbe_le
-  · exact Env.Sat.has_of_le s.probe (by simp [Spec.Probe.specs]) search_probe_le
-  · exact Env.Sat.has_of_le s.backtrack (by simp [Spec.Backtrack.specs]) search_backtrack_le
-  · exact Env.Sat.has_of_le s.eliminate (by simp [Spec.Eliminate.specs]) search_eliminate_le
-  · exact Env.Sat.has_of_le s.internal (by simp [Spec.Internal.fullSpecs]) search_classify_le
-  · exact Env.Sat.has_of_le s.tiers (by simp [Spec.Tiers.specs]) search_setWatermark_le
-  · exact Env.Sat.has_of_le s.restart (by simp [Spec.Restart.specs]) search_switchMode_le
-  · exact Env.Sat.has_of_le s.restart (by simp [Spec.Restart.specs]) search_restarting_le
-  · exact Env.Sat.has_of_le s.restart (by simp [Spec.Restart.specs]) search_restart_le
-  · exact Env.Sat.has_of_le s.reorder (by simp [Spec.Reorder.specs]) search_reorder_le
-  · exact Env.Sat.has_of_le s.walk (by simp [Spec.Walk.specs]) search_rephase_le
-  · exact Env.Sat.has_of_le s.decide (by simp [Spec.Decide.specs]) search_decide_le
-  · exact Env.Sat.has_of_le s.internal (by simp [Spec.Internal.fullSpecs]) search_initWorkspace_le
-  · exact Env.Sat.has_of_le s.parse (by simp [Spec.Parse.specs]) search_parseDimacsBody_le
+  sat_deps [hLeaf, hFlush, hSearchProp] using [
+    search_sparseCollect_le, search_scaleDeltaProbe_le, search_probe_le, search_backtrack_le,
+    search_eliminate_le, search_classify_le, search_setWatermark_le, search_switchMode_le,
+    search_restarting_le, search_restart_le, search_reorder_le, search_rephase_le,
+    search_decide_le, search_initWorkspace_le, search_parseDimacsBody_le
+  ]
 
 end LeanQbe.T.Examples.Kissat.Proofs.FullLeaf

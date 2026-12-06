@@ -38,6 +38,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FbCallees
 public import LeanQbe.T.Examples.Kissat.Proofs.Probe.Deps
+import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters1Base
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
@@ -53,10 +54,10 @@ import LeanQbe.T.Examples.Kissat.Proofs.Probe.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Probe.Calls
 
 /-!
-# Shard-2 `Spec.Le` Callee Adapters (`Proofs.Full.Adapters2`)
+# Shard-2 `Spec.Le` Callee Adapters (`Proofs.Full.Adapters2Part1`)
 
-Weakens all `24` provable local callee contracts in `Forward`, `Eliminate`, `Sweep`,
-`Definition`, and `Probe` to their canonical `Spec.<Callee>.<fn>Spec` counterparts.
+Weakens `Forward`, `Eliminate`, `Sweep`, and `Dense` local callee contracts to canonical
+`Spec.<Callee>.<fn>Spec` counterparts, reusing `Adapters1Base` watch/defrag cores.
 -/
 
 set_option autoImplicit false
@@ -65,13 +66,11 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Full
 
 open Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
-open LeanQbe.T.Examples.Kissat.Ref
-open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
 
-/-! ## 1. Shared ArrSet & Frame Helpers -/
+/-! ## 1. Shared ArrSet & Watch/Collect Helpers -/
 
 public theorem arrSet_carve_wrap {hp : BitVec 64} {h : FullHdr} {sup sub : List ArrayFieldTag}
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -92,23 +91,6 @@ public theorem arrSet_merge_wrap {hp : BitVec 64} {h h' : FullHdr} {sup sub : Li
   rw [← ArrSet.merge sub hsub hnd_sup hnd_sub]
   framecalc using hm
 
-/-! ## 2. Forward & Eliminate Adapters (`Watch` & `Collect`) -/
-
-private theorem arrSet_watchBase (h : FullHdr) (vs : ArrVals) :
-    ArrSet h Spec.Watch.watchBaseArrs vs =
-      (array (t := i32) h.watch_vec vs.watch_vec ⋆
-        array (t := i32) h.watch_stk vs.watch_stk) := by
-  simp only [Spec.Watch.watchBaseArrs, ArrSet, ArrSet.sepL, List.map, arrAtom_eq_array,
-    ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get, sep_emp]
-
-private theorem arrSet_watchPush (h : FullHdr) (vs : ArrVals) :
-    ArrSet h Spec.Watch.watchPushArrs vs =
-      (array (t := i32) h.watch_vec vs.watch_vec ⋆
-        array (t := i32) h.watch_stk vs.watch_stk ⋆
-        array (t := i32) h.wsort vs.wsort) := by
-  simp only [Spec.Watch.watchPushArrs, ArrSet, ArrSet.sepL, List.map, arrAtom_eq_array,
-    ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get, sep_emp, sep_assoc]
-
 private theorem arrSet_deleteBinary (h : FullHdr) (vs : ArrVals) :
     ArrSet h Spec.Watch.deleteBinaryArrs vs =
       (array (t := i32) h.flags vs.flags ⋆
@@ -127,502 +109,259 @@ private theorem arrSet_collectFlush (h : FullHdr) (vs : ArrVals) :
   simp only [Spec.Collect.collectFlushArrs, ArrSet, ArrSet.sepL, List.map, arrAtom_eq_array,
     ArrayFieldTag.elemTy, ArrayFieldTag.ptr, ArrVals.get, sep_emp, sep_assoc]
 
-private def mkWatchArrVals (fl wvec wstk wsort : List (BitVec 32)) : ArrVals :=
-  ArrVals.ofFn fun a =>
-    match a with
-    | .flags => fl
-    | .watch_vec => wvec
-    | .watch_stk => wstk
-    | .wsort => wsort
-    | _ => []
-
-private def mkFlushArrVals (vals : List (BitVec 8))
-    (lvl wvec wstk wsort : List (BitVec 32)) : ArrVals :=
-  ArrVals.ofFn fun a =>
-    match a with
-    | .values => vals
-    | .level => lvl
-    | .watch_vec => wvec
-    | .watch_stk => wstk
-    | .wsort => wsort
-    | _ => []
-
-@[simp] private theorem mkWatch_get_flags (fl wvec wstk wsort : List (BitVec 32)) :
-    (mkWatchArrVals fl wvec wstk wsort).get .flags = fl :=
-  ArrVals.get_ofFn _ .flags
-
-@[simp] private theorem mkWatch_get_wvec (fl wvec wstk wsort : List (BitVec 32)) :
-    (mkWatchArrVals fl wvec wstk wsort).get .watch_vec = wvec :=
-  ArrVals.get_ofFn _ .watch_vec
-
-@[simp] private theorem mkWatch_get_wstk (fl wvec wstk wsort : List (BitVec 32)) :
-    (mkWatchArrVals fl wvec wstk wsort).get .watch_stk = wstk :=
-  ArrVals.get_ofFn _ .watch_stk
-
-@[simp] private theorem mkWatch_get_wsort (fl wvec wstk wsort : List (BitVec 32)) :
-    (mkWatchArrVals fl wvec wstk wsort).get .wsort = wsort :=
-  ArrVals.get_ofFn _ .wsort
-
-@[simp] private theorem mkFlush_get_values (vals : List (BitVec 8))
-    (lvl wvec wstk wsort : List (BitVec 32)) :
-    (mkFlushArrVals vals lvl wvec wstk wsort).get .values = vals :=
-  ArrVals.get_ofFn _ .values
-
-@[simp] private theorem mkFlush_get_level (vals : List (BitVec 8))
-    (lvl wvec wstk wsort : List (BitVec 32)) :
-    (mkFlushArrVals vals lvl wvec wstk wsort).get .level = lvl :=
-  ArrVals.get_ofFn _ .level
-
-@[simp] private theorem mkFlush_get_wvec (vals : List (BitVec 8))
-    (lvl wvec wstk wsort : List (BitVec 32)) :
-    (mkFlushArrVals vals lvl wvec wstk wsort).get .watch_vec = wvec :=
-  ArrVals.get_ofFn _ .watch_vec
-
-@[simp] private theorem mkFlush_get_wstk (vals : List (BitVec 8))
-    (lvl wvec wstk wsort : List (BitVec 32)) :
-    (mkFlushArrVals vals lvl wvec wstk wsort).get .watch_stk = wstk :=
-  ArrVals.get_ofFn _ .watch_stk
-
-@[simp] private theorem mkFlush_get_wsort (vals : List (BitVec 8))
-    (lvl wvec wstk wsort : List (BitVec 32)) :
-    (mkFlushArrVals vals lvl wvec wstk wsort).get .wsort = wsort :=
-  ArrVals.get_ofFn _ .wsort
-
-private theorem defragVectors_core {hp : BitVec 64} {m : Mem 64} {Q : Post []} {X : XPost}
-    {h : FullHdr} {wvec wstk wsort : List (BitVec 32)} (R' : Mem 64 → Prop)
-    (hb : Spec.Watch.WatchHdrBounds h)
-    (hwvec : wvec.length = 4 * h.max_vars.toNat)
-    (hwstk : wstk.length = h.wcap.toNat)
+private theorem defragVectors_raw_le {hp : BitVec 64} {m : Mem 64} {Q : Post []} {X : XPost}
+    {h : FullHdr} {wvec wstk wsort : List (BitVec 32)} {R' : Mem 64 → Prop}
+    (hmv : h.max_vars.toNat < 2 * dimacsBound) (hwc : h.wcap.toNat < 2 * dimacsBound)
+    (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat) (hwl : h.wlen.toNat ≤ h.wcap.toNat)
+    (hwvec : wvec.length = 4 * h.max_vars.toNat) (hwstk : wstk.length = h.wcap.toNat)
     (hwsort : wsort.length = 2 * h.max_vars.toNat)
     (hlay : Spec.Dense.WatchStackLayout h.cur_vars.toNat h.wlen.toNat wvec wstk)
     (hm : (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
       array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort wsort ⋆ R') m)
     (hQ : ∀ (wlen' : BitVec 64) (wvec' wstk' wsort' : List (BitVec 32)) (m' : Mem 64),
       let h' := (h.set_wlen wlen').set_wusable 0#64
-      Spec.Watch.WatchHdrBounds h' →
-      wvec'.length = 4 * h'.max_vars.toNat →
-      wstk'.length = h'.wcap.toNat →
-      wsort'.length = 2 * h'.max_vars.toNat →
+      wlen'.toNat ≤ h.wcap.toNat →
+      wvec'.length = 4 * h.max_vars.toNat → wstk'.length = h.wcap.toNat →
+      wsort'.length = 2 * h.max_vars.toNat →
       Spec.Dense.WatchStackLayout h.cur_vars.toNat wlen'.toNat wvec' wstk' →
       (1 ≤ h.wlen.toNat → 1 ≤ wlen'.toNat) →
-      (∀ l < 2 * h.cur_vars.toNat,
-        Spec.Dense.watchSize wvec' l = Spec.Dense.watchSize wvec l ∧
-        ∀ k < Spec.Dense.watchSize wvec l,
-          wstk'[Spec.Dense.watchOff wvec' l + k]? = wstk[Spec.Dense.watchOff wvec l + k]?) →
+      (∀ l < 2 * h.cur_vars.toNat, WatchSliceEq wvec wstk wvec' wstk' l) →
       (Eq (h'.At hp) ⋆ array (t := i32) h.watch_vec wvec' ⋆
         array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.wsort wsort' ⋆ R') m' →
       Q () m') :
     Spec.Watch.defragVectorsSpec (hp, ()) m Q X := by
-  let vs := mkWatchArrVals [] wvec wstk wsort
-  have hlen : Spec.Dense.ArrLensOk h Spec.Watch.watchPushArrs vs := by
-    intro a ha
-    rcases List.mem_cons.mp ha with rfl | ha
-    · dsimp only [Spec.Dense.expectedArrLen, vs]; rw [mkWatch_get_wvec]; exact hwvec
-    · rcases List.mem_cons.mp ha with rfl | ha
-      · dsimp only [Spec.Dense.expectedArrLen, vs]; rw [mkWatch_get_wstk]; exact hwstk
-      · rcases List.mem_cons.mp ha with rfl | ha
-        · dsimp only [Spec.Dense.expectedArrLen, vs]; rw [mkWatch_get_wsort]; exact hwsort
-        · cases ha
-  refine ⟨h, vs, R', hb, hlen, hlay, ?_, ?_⟩
-  · rw [arrSet_watchPush]
-    framecalc using hm
-  · intro wvec' wstk' wsort' wlen' m'
-    dsimp only
-    intro hb' hlen' hlay' h1 hpres hmem
-    have hdeq : Spec.Watch.defragHdr h wlen' = (h.set_wlen wlen').set_wusable 0#64 := by
-      cases h; rfl
-    have hmvh : (Spec.Watch.defragHdr h wlen').max_vars = h.max_vars := by cases h; rfl
-    have hwch : (Spec.Watch.defragHdr h wlen').wcap = h.wcap := by cases h; rfl
-    have hmvh2 : ((h.set_wlen wlen').set_wusable 0#64).max_vars = h.max_vars := by cases h; rfl
-    have hwch2 : ((h.set_wlen wlen').set_wusable 0#64).wcap = h.wcap := by cases h; rfl
-    have hwv : wvec'.length = 4 * ((h.set_wlen wlen').set_wusable 0#64).max_vars.toNat := by
-      have h0 : wvec'.length = 4 * (Spec.Watch.defragHdr h wlen').max_vars.toNat :=
-        hlen' .watch_vec (by decide)
-      rwa [hmvh, ← hmvh2] at h0
-    have hws : wstk'.length = ((h.set_wlen wlen').set_wusable 0#64).wcap.toNat := by
-      have h0 : wstk'.length = (Spec.Watch.defragHdr h wlen').wcap.toNat :=
-        hlen' .watch_stk (by decide)
-      rwa [hwch, ← hwch2] at h0
-    have hwo : wsort'.length = 2 * ((h.set_wlen wlen').set_wusable 0#64).max_vars.toNat := by
-      have h0 : wsort'.length = 2 * (Spec.Watch.defragHdr h wlen').max_vars.toNat :=
-        hlen' .wsort (by decide)
-      rwa [hmvh, ← hmvh2] at h0
-    rw [arrSet_watchPush, hdeq] at hmem
-    have hp1 : ((h.set_wlen wlen').set_wusable 0#64).watch_vec = h.watch_vec := by cases h; rfl
-    have hp2 : ((h.set_wlen wlen').set_wusable 0#64).watch_stk = h.watch_stk := by cases h; rfl
-    have hp3 : ((h.set_wlen wlen').set_wusable 0#64).wsort = h.wsort := by cases h; rfl
-    simp only [ArrVals.set, hp1, hp2, hp3] at hmem
-    have hcv' : (Spec.Watch.defragHdr h wlen').cur_vars = h.cur_vars := by cases h; rfl
-    have hwl' : (Spec.Watch.defragHdr h wlen').wlen = wlen' := by cases h; rfl
-    have hpres' : ∀ l < 2 * h.cur_vars.toNat,
-        Spec.Dense.watchSize wvec' l = Spec.Dense.watchSize wvec l ∧
-        ∀ k < Spec.Dense.watchSize wvec l,
-          wstk'[Spec.Dense.watchOff wvec' l + k]? = wstk[Spec.Dense.watchOff wvec l + k]? := by
-      intro l hl
-      exact hpres l hl
-    exact hQ wlen' wvec' wstk' wsort' m' (by rwa [← hdeq]) hwv hws hwo
-      (by simpa [hcv', hwl'] using hlay') h1 hpres' (by framecalc using hmem)
+  let vs : ArrVals := { ArrVals.empty with watch_vec := wvec, watch_stk := wstk, wsort := wsort }
+  refine defrag_core (vs := vs) rfl hmv hwc hcv hwl hwvec hwstk hwsort hlay
+    (by rw [watchPushArrs_mem_iff]; framecalc using hm)
+    fun wlen' wvec' wstk' wsort' m' hwl' hw1 hwv' hws' hwo' hlay' hpres hmem => ?_
+  have hdeq : Spec.Watch.defragHdr h wlen' = (h.set_wlen wlen').set_wusable 0#64 := by
+    cases h; rfl
+  have hpv : ((h.set_wlen wlen').set_wusable 0#64).watch_vec = h.watch_vec := by cases h; rfl
+  have hps : ((h.set_wlen wlen').set_wusable 0#64).watch_stk = h.watch_stk := by cases h; rfl
+  have hpo : ((h.set_wlen wlen').set_wusable 0#64).wsort = h.wsort := by cases h; rfl
+  have hcv' : (Spec.Watch.defragHdr h wlen').cur_vars = h.cur_vars := by cases h; rfl
+  have hwln' : (Spec.Watch.defragHdr h wlen').wlen = wlen' := by cases h; rfl
+  rw [watchPushArrs_mem_iff, hdeq, hpv, hps, hpo] at hmem
+  exact hQ wlen' wvec' wstk' wsort' m' hwl' hwv' hws' hwo'
+    (by simpa only [hcv', hwln'] using hlay') hw1 hpres (by framecalc using hmem)
 
-private theorem pushWatch_core {hp : BitVec 64} {lit p1 p2 p3 : BitVec 32}
-    {m : Mem 64} {Q : Post [.bool]} {X : XPost}
-    {h : FullHdr} {wvec wstk wsort : List (BitVec 32)} (R' : Mem 64 → Prop)
-    (hb : Spec.Watch.WatchHdrBounds h)
-    (hwvec : wvec.length = 4 * h.max_vars.toNat)
-    (hwstk : wstk.length = h.wcap.toNat)
-    (hwsort : wsort.length = 2 * h.max_vars.toNat)
-    (hlay : Spec.Dense.WatchStackLayout h.cur_vars.toNat h.wlen.toNat wvec wstk)
-    (h1 : p3.toNat = 1 → p1 ≠ 0xFFFFFFFF#32)
-    (h2 : p3.toNat = 2 → p1 ≠ 0xFFFFFFFF#32 ∧ p2 ≠ 0xFFFFFFFF#32)
-    (hm : (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
-      array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort wsort ⋆ R') m)
-    (hQ : ∀ (ok : Bool) (wlen' wu' : BitVec 64) (wvec' wstk' wsort' : List (BitVec 32))
-        (m' : Mem 64),
-      let h' := (h.set_wlen wlen').set_wusable wu'
-      Proofs.Dense.PushWatchPost h wvec wstk lit p1 p2 p3 ok wlen' wvec' wstk' wsort' →
-      (Eq (h'.At hp) ⋆ array (t := i32) h.watch_vec wvec' ⋆
-        array (t := i32) h.watch_stk wstk' ⋆ array (t := i32) h.wsort wsort' ⋆ R') m' →
-      Q (ok, ()) m') :
-    Spec.Watch.pushWatchSpec (hp, lit, p1, p2, p3, ()) m Q X := by
-  let vs := mkWatchArrVals [] wvec wstk wsort
-  have hlen : Spec.Dense.ArrLensOk h Spec.Watch.watchPushArrs vs := by
-    intro a ha
-    rcases List.mem_cons.mp ha with rfl | ha
-    · dsimp only [Spec.Dense.expectedArrLen, vs]; rw [mkWatch_get_wvec]; exact hwvec
-    · rcases List.mem_cons.mp ha with rfl | ha
-      · dsimp only [Spec.Dense.expectedArrLen, vs]; rw [mkWatch_get_wstk]; exact hwstk
-      · rcases List.mem_cons.mp ha with rfl | ha
-        · dsimp only [Spec.Dense.expectedArrLen, vs]; rw [mkWatch_get_wsort]; exact hwsort
-        · cases ha
-  refine ⟨h, vs, R', hb, hlen, hlay, h1, h2, ?_, ?_⟩
-  · rw [arrSet_watchPush]
-    framecalc using hm
-  · intro ok wvec' wstk' wsort' wlen' wu' m'
-    dsimp only
-    intro hb' hlen' hlay' hoth hok_t hok_f hmem
-    have hpeq : Spec.Watch.pushWatchHdr h wlen' wu' = (h.set_wlen wlen').set_wusable wu' := by
-      cases h; rfl
-    have hmvh : (Spec.Watch.pushWatchHdr h wlen' wu').max_vars = h.max_vars := by cases h; rfl
-    have hwch : (Spec.Watch.pushWatchHdr h wlen' wu').wcap = h.wcap := by cases h; rfl
-    have hwv : wvec'.length = 4 * h.max_vars.toNat := by
-      have h0 : wvec'.length = 4 * (Spec.Watch.pushWatchHdr h wlen' wu').max_vars.toNat :=
-        hlen' .watch_vec (by decide)
-      rwa [hmvh] at h0
-    have hws : wstk'.length = h.wcap.toNat := by
-      have h0 : wstk'.length = (Spec.Watch.pushWatchHdr h wlen' wu').wcap.toNat :=
-        hlen' .watch_stk (by decide)
-      rwa [hwch] at h0
-    have hwo : wsort'.length = 2 * h.max_vars.toNat := by
-      have h0 : wsort'.length = 2 * (Spec.Watch.pushWatchHdr h wlen' wu').max_vars.toNat :=
-        hlen' .wsort (by decide)
-      rwa [hmvh] at h0
-    rw [arrSet_watchPush, hpeq] at hmem
-    have hp1 : ((h.set_wlen wlen').set_wusable wu').watch_vec = h.watch_vec := by cases h; rfl
-    have hp2 : ((h.set_wlen wlen').set_wusable wu').watch_stk = h.watch_stk := by cases h; rfl
-    have hp3 : ((h.set_wlen wlen').set_wusable wu').wsort = h.wsort := by cases h; rfl
-    simp only [ArrVals.set, hp1, hp2, hp3] at hmem
-    have hcv' : (Spec.Watch.pushWatchHdr h wlen' wu').cur_vars = h.cur_vars := by cases h; rfl
-    have hwl' : (Spec.Watch.pushWatchHdr h wlen' wu').wlen = wlen' := by cases h; rfl
-    have hwle : wlen'.toNat ≤ h.wcap.toNat := by
-      have := hb'.wlen_le; rwa [hwl', hwch] at this
-    exact hQ ok wlen' wu' wvec' wstk' wsort' m'
-      ⟨hwle, hwv, hws, hwo, by simpa [hcv', hwl'] using hlay', hoth, hok_t,
-        fun hf hlt => (hok_f hf).1 hlt⟩
-      (by framecalc using hmem)
+public theorem dense_pushWatch_le :
+    Proofs.Dense.pushWatchSpec.Le Spec.Watch.pushWatchSpec := by
+  rintro ⟨hp, lit, p1, p2, p3, ⟨⟩⟩ m Q X
+    ⟨h, wvec, wstk, wsort, R, hmv, hwc, hcv, hwl, hwv, hws, hwo, hlay, h1, h2, hm, hQ⟩
+  let vs : ArrVals := { ArrVals.empty with watch_vec := wvec, watch_stk := wstk, wsort := wsort }
+  refine pushWatch_core (vs := vs) rfl hmv hwc hcv hwl hwv hws hwo hlay h1 h2
+    (by rw [watchPushArrs_mem_iff]; framecalc using hm)
+    fun ok wvec' wstk' wsort' wlen' wu' m' hwl' hwv' hws' hwo' hlay' hoth hok1 hok0 hmem => ?_
+  have hpeq : Spec.Watch.pushWatchHdr h wlen' wu' = (h.set_wlen wlen').set_wusable wu' := by
+    cases h; rfl
+  have hpv : ((h.set_wlen wlen').set_wusable wu').watch_vec = h.watch_vec := by cases h; rfl
+  have hps : ((h.set_wlen wlen').set_wusable wu').watch_stk = h.watch_stk := by cases h; rfl
+  have hpo : ((h.set_wlen wlen').set_wusable wu').wsort = h.wsort := by cases h; rfl
+  have hcv' : (Spec.Watch.pushWatchHdr h wlen' wu').cur_vars = h.cur_vars := by cases h; rfl
+  have hwln' : (Spec.Watch.pushWatchHdr h wlen' wu').wlen = wlen' := by cases h; rfl
+  rw [watchPushArrs_mem_iff, hpeq, hpv, hps, hpo] at hmem
+  exact hQ ok wlen' wu' wvec' wstk' wsort' m'
+    ⟨hwl', hwv', hws', hwo', by simpa only [hcv', hwln'] using hlay', hoth, hok1, hok0⟩
+    (by framecalc using hmem)
+
+/-! ## 2. Forward & Eliminate Adapters (`Watch` & `Collect`) -/
 
 public theorem forward_defragVectors_le :
     Proofs.Forward.defragVectorsSpec.Le Spec.Watch.defragVectorsSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, wvec, wstk, wsort, R, hok, hlay, hm, hQ⟩
-  exact defragVectors_core R
-    ⟨hok.max_vars_lt, hok.wcap_lt, hok.cur_vars_le, hok.wlen_le⟩
+  refine defragVectors_raw_le hok.max_vars_lt hok.wcap_lt hok.cur_vars_le hok.wlen_le
     hok.wvec_len hok.wstk_len hok.wsort_len hlay
     (by dsimp only [Proofs.Forward.fwdEmpFrame] at hm; framecalc using hm)
-    fun wlen' wvec' wstk' wsort' m' hb' hwv hws hwo hlay' h1 hpres hm' =>
-      hQ wlen' wvec' wstk' wsort' m'
-        ⟨hb'.max_vars_lt, hb'.wcap_lt, hb'.cur_vars_le, hb'.wlen_le, hwv, hws, hwo⟩
-        hlay' h1 hpres (by dsimp only [Proofs.Forward.fwdEmpFrame]; framecalc using hm')
+    fun wlen' wvec' wstk' wsort' m' hwl' hwv hws hwo hlay' h1 hpres hm' => ?_
+  have hmvh : ((h.set_wlen wlen').set_wusable 0#64).max_vars = h.max_vars := by cases h; rfl
+  have hwch : ((h.set_wlen wlen').set_wusable 0#64).wcap = h.wcap := by cases h; rfl
+  have hcvh : ((h.set_wlen wlen').set_wusable 0#64).cur_vars = h.cur_vars := by cases h; rfl
+  have hwlh : ((h.set_wlen wlen').set_wusable 0#64).wlen = wlen' := by cases h; rfl
+  exact hQ wlen' wvec' wstk' wsort' m'
+    ⟨hmvh ▸ hok.max_vars_lt, hwch ▸ hok.wcap_lt, hcvh ▸ hmvh ▸ hok.cur_vars_le,
+      hwlh ▸ hwch ▸ hwl', hmvh ▸ hwv, hwch ▸ hws, hmvh ▸ hwo⟩
+    hlay' h1 hpres (by dsimp only [Proofs.Forward.fwdEmpFrame]; framecalc using hm')
 
 public theorem forward_pushWatch_le :
     Proofs.Forward.pushWatchSpec.Le Spec.Watch.pushWatchSpec := by
   rintro ⟨hp, lit, p1, p2, p3, ⟨⟩⟩ m Q X ⟨h, wvec, wstk, wsort, R, hok, hlay, h1, h2, hm, hQ⟩
-  exact pushWatch_core R
-    ⟨hok.max_vars_lt, hok.wcap_lt, hok.cur_vars_le, hok.wlen_le⟩
-    hok.wvec_len hok.wstk_len hok.wsort_len hlay h1 h2
-    (by dsimp only [Proofs.Forward.fwdEmpFrame] at hm; framecalc using hm)
-    fun ok wlen' wu' wvec' wstk' wsort' m' hpost hm' =>
-      hQ ok wlen' wu' wvec' wstk' wsort' m' hpost
-        (by dsimp only [Proofs.Forward.fwdEmpFrame]; framecalc using hm')
+  exact dense_pushWatch_le (hp, lit, p1, p2, p3, ()) m Q X
+    ⟨h, wvec, wstk, wsort, R, hok.max_vars_lt, hok.wcap_lt, hok.cur_vars_le, hok.wlen_le,
+      hok.wvec_len, hok.wstk_len, hok.wsort_len, hlay, h1, h2,
+      by dsimp only [Proofs.Forward.fwdEmpFrame] at hm; framecalc using hm,
+      fun ok wlen' wu' wvec' wstk' wsort' m' hpost hm' =>
+        hQ ok wlen' wu' wvec' wstk' wsort' m' hpost
+          (by dsimp only [Proofs.Forward.fwdEmpFrame]; framecalc using hm')⟩
 
 public theorem forward_unwatchLarge_le :
     Proofs.Forward.unwatchLargeSpec.Le Spec.Watch.unwatchLargeSpec := by
   rintro ⟨hp, lit, cref, ⟨⟩⟩ m Q X
     ⟨h, wvec, wstk, R, hmv, hwc, hcv, hwl, hwv, hws, hlay, hm, hQ⟩
-  let vs := mkWatchArrVals [] wvec wstk []
-  have hlen : Spec.Dense.ArrLensOk h Spec.Watch.watchBaseArrs vs := by
-    intro a ha
-    rcases List.mem_cons.mp ha with rfl | ha
-    · dsimp only [Spec.Dense.expectedArrLen, vs]; rw [mkWatch_get_wvec]; exact hwv
-    · rcases List.mem_cons.mp ha with rfl | ha
-      · dsimp only [Spec.Dense.expectedArrLen, vs]; rw [mkWatch_get_wstk]; exact hws
-      · cases ha
-  refine ⟨h, vs, R, ⟨hmv, hwc, hcv, hwl⟩, hlen, hlay, ?_, ?_⟩
-  · rw [arrSet_watchBase]
-    dsimp only [Proofs.Forward.fwdEmpFrame] at hm; framecalc using hm
-  · intro wvec' wstk' wu' m'
-    dsimp only
-    intro hlen' hlay' hmode _ _ hm'
-    have hmvh : (h.set_wusable wu').max_vars = h.max_vars := by cases h; rfl
-    have hwch : (h.set_wusable wu').wcap = h.wcap := by cases h; rfl
-    have hwv' : wvec'.length = 4 * h.max_vars.toNat := by
-      have h0 : wvec'.length = 4 * (h.set_wusable wu').max_vars.toNat :=
-        hlen' .watch_vec (by decide)
-      rwa [hmvh] at h0
-    have hws' : wstk'.length = h.wcap.toNat := by
-      have h0 : wstk'.length = (h.set_wusable wu').wcap.toNat :=
-        hlen' .watch_stk (by decide)
-      rwa [hwch] at h0
-    rw [arrSet_watchBase] at hm'
-    have hp1 : (h.set_wusable wu').watch_vec = h.watch_vec := by cases h; rfl
-    have hp2 : (h.set_wusable wu').watch_stk = h.watch_stk := by cases h; rfl
-    simp only [ArrVals.set, hp1, hp2] at hm'
-    have hcv' : (h.set_wusable wu').cur_vars = h.cur_vars := by cases h; rfl
-    have hwl' : (h.set_wusable wu').wlen = h.wlen := by cases h; rfl
-    have hdm' : (h.set_wusable wu').dense_mode = h.dense_mode := by cases h; rfl
-    refine hQ wu' wvec' wstk' m' hwv' hws' (by simpa [hcv', hwl'] using hlay')
-      (fun F_cur al ar hm0 => by
-        simpa [hcv', hwl', hdm'] using hmode F_cur al ar hm0) ?_
-    dsimp only [Proofs.Forward.fwdEmpFrame]; framecalc using hm'
+  let vs : ArrVals := { ArrVals.empty with watch_vec := wvec, watch_stk := wstk }
+  have hlen : Spec.Dense.ArrLensOk h Spec.Watch.watchBaseArrs vs := fun a ha => by
+    cases a <;> first | exact hwv | exact hws | exact absurd ha (by decide)
+  refine ⟨h, vs, R, ⟨hmv, hwc, hcv, hwl⟩, hlen, hlay,
+    by rw [watchBaseArrs_mem_iff]; dsimp only [Proofs.Forward.fwdEmpFrame] at hm
+       framecalc using hm, ?_⟩
+  intro wvec' wstk' wu' m' h' vs' hlen' hlay' hmode _ _ hm'
+  have hmvh : h'.max_vars = h.max_vars := by cases h; rfl
+  have hwch : h'.wcap = h.wcap := by cases h; rfl
+  have hpv : h'.watch_vec = h.watch_vec := by cases h; rfl
+  have hps : h'.watch_stk = h.watch_stk := by cases h; rfl
+  have hcv' : h'.cur_vars = h.cur_vars := by cases h; rfl
+  have hwl' : h'.wlen = h.wlen := by cases h; rfl
+  have hdm' : h'.dense_mode = h.dense_mode := by cases h; rfl
+  rw [watchBaseArrs_mem_iff] at hm'
+  dsimp only [vs', ArrVals.set] at hm'
+  rw [hpv, hps] at hm'
+  exact hQ wu' wvec' wstk' m' (hmvh ▸ hlen' .watch_vec (by decide))
+    (hwch ▸ hlen' .watch_stk (by decide)) (by simpa [hcv', hwl'] using hlay')
+    (fun F_cur al ar hm0 => by simpa [hcv', hwl', hdm'] using hmode F_cur al ar hm0)
+    (by dsimp only [Proofs.Forward.fwdEmpFrame]; framecalc using hm')
 
 public theorem forward_flushBinaryWatches_le :
     Proofs.Forward.flushBinaryWatchesSpec.Le Spec.Collect.flushBinaryWatchesSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X
     ⟨h, F_cur, alen, ar, vals, lvl, wvec, wstk, wsort, R,
       hmv, hwc, hcv, hwl, hvl, hll, hwv, hws, hwo, hwat, hm, hQ⟩
-  let vs := mkFlushArrVals vals lvl wvec wstk wsort
-  have hlen : Spec.Dense.ArrLensOk h Spec.Collect.collectFlushArrs vs := by
-    intro a ha
-    rcases List.mem_cons.mp ha with rfl | ha
-    · dsimp only [Spec.Dense.expectedArrLen, vs]; rw [mkFlush_get_values]; exact hvl
-    · rcases List.mem_cons.mp ha with rfl | ha
-      · dsimp only [Spec.Dense.expectedArrLen, vs]; rw [mkFlush_get_level]; exact hll
-      · rcases List.mem_cons.mp ha with rfl | ha
-        · dsimp only [Spec.Dense.expectedArrLen, vs]; rw [mkFlush_get_wvec]; exact hwv
-        · rcases List.mem_cons.mp ha with rfl | ha
-          · dsimp only [Spec.Dense.expectedArrLen, vs]; rw [mkFlush_get_wstk]; exact hws
-          · rcases List.mem_cons.mp ha with rfl | ha
-            · dsimp only [Spec.Dense.expectedArrLen, vs]; rw [mkFlush_get_wsort]; exact hwo
-            · cases ha
-  refine ⟨h, F_cur, alen, ar, vs, R, ⟨hmv, hwc, hcv, hwl⟩, hlen, hwat, ?_, ?_⟩
-  · rw [arrSet_collectFlush]
-    dsimp only [Proofs.Forward.fwdEmpFrame] at hm; framecalc using hm
-  · intro wvec' wstk' wsort' wlen' wu' nb' m'
-    dsimp only
-    intro hb' hlen' hbin hm'
-    have hceq : Spec.Collect.collectFlushHdr h wlen' wu' nb' =
-        ((h.set_wlen wlen').set_wusable wu').set_num_binary nb' := by cases h; rfl
-    have hmvh : (Spec.Collect.collectFlushHdr h wlen' wu' nb').max_vars = h.max_vars := by
-      cases h; rfl
-    have hwch : (Spec.Collect.collectFlushHdr h wlen' wu' nb').wcap = h.wcap := by cases h; rfl
-    have hwv' : wvec'.length = 4 * h.max_vars.toNat := by
-      have h0 : wvec'.length = 4 * (Spec.Collect.collectFlushHdr h wlen' wu' nb').max_vars.toNat :=
-        hlen' .watch_vec (by decide)
-      rwa [hmvh] at h0
-    have hws' : wstk'.length = h.wcap.toNat := by
-      have h0 : wstk'.length = (Spec.Collect.collectFlushHdr h wlen' wu' nb').wcap.toNat :=
-        hlen' .watch_stk (by decide)
-      rwa [hwch] at h0
-    have hwo' : wsort'.length = 2 * h.max_vars.toNat := by
-      have h0 : wsort'.length = 2 * (Spec.Collect.collectFlushHdr h wlen' wu' nb').max_vars.toNat :=
-        hlen' .wsort (by decide)
-      rwa [hmvh] at h0
-    rw [arrSet_collectFlush, hceq] at hm'
-    have hp1 : (((h.set_wlen wlen').set_wusable wu').set_num_binary nb').values = h.values := by
-      cases h; rfl
-    have hp2 : (((h.set_wlen wlen').set_wusable wu').set_num_binary nb').level = h.level := by
-      cases h; rfl
-    have hp3 : (((h.set_wlen wlen').set_wusable wu').set_num_binary nb').watch_vec =
-        h.watch_vec := by cases h; rfl
-    have hp4 : (((h.set_wlen wlen').set_wusable wu').set_num_binary nb').watch_stk =
-        h.watch_stk := by cases h; rfl
-    have hp5 : (((h.set_wlen wlen').set_wusable wu').set_num_binary nb').wsort = h.wsort := by
-      cases h; rfl
-    simp only [ArrVals.set, vs, hp1, hp2, hp3, hp4, hp5] at hm'
-    have hcv' : (Spec.Collect.collectFlushHdr h wlen' wu' nb').cur_vars = h.cur_vars := by
-      cases h; rfl
-    have hwl' : (Spec.Collect.collectFlushHdr h wlen' wu' nb').wlen = wlen' := by cases h; rfl
-    have hwle : wlen'.toNat ≤ h.wcap.toNat := by
-      have := hb'.wlen_le; rwa [hwl', hwch] at this
-    have hmode' : Spec.Dense.ModeWatchesInv F_cur h.cur_vars.toNat alen wlen'.toNat
-        h.dense_mode ar wvec' wstk' := by
-      simpa [hcv', hwl'] using Proofs.Collect.binOnlyWatchesInv_to_mode hbin
-    have hnil' : ∀ l < 2 * h.cur_vars.toNat,
-        Spec.Arena.arenaWatchLargePairs wstk' (Spec.Dense.watchOff wvec' l)
-          (Spec.Dense.watchSize wvec' l) = [] := fun l hl => by
-      have hs := hbin.slices l (hcv' ▸ hl)
-      generalize Spec.Dense.watchOff wvec' l = p at hs ⊢
-      generalize Spec.Dense.watchSize wvec' l = rem at hs ⊢
-      induction hs with
-      | empty => rfl
-      | @bin p rem w0 hp hf _ _ _ _ ih =>
-        unfold Spec.Arena.arenaWatchLargePairs
-        rw [hp]; dsimp only [Option.getD]; rw [ite_eq_right hf]; exact ih
-    refine hQ wlen' wu' nb' wvec' wstk' wsort' m' hwle hwv' hws' hwo' hmode' hnil' ?_
-    dsimp only [Proofs.Forward.fwdEmpFrame]; framecalc using hm'
+  let vs : ArrVals :=
+    { ArrVals.empty with
+      values := vals, level := lvl, watch_vec := wvec, watch_stk := wstk, wsort := wsort }
+  have hlen : Spec.Dense.ArrLensOk h Spec.Collect.collectFlushArrs vs := fun a ha => by
+    cases a <;>
+      first | exact hvl | exact hll | exact hwv | exact hws | exact hwo
+            | exact absurd ha (by decide)
+  refine ⟨h, F_cur, alen, ar, vs, R, ⟨hmv, hwc, hcv, hwl⟩, hlen, hwat,
+    by rw [arrSet_collectFlush]; dsimp only [Proofs.Forward.fwdEmpFrame] at hm
+       framecalc using hm, ?_⟩
+  intro wvec' wstk' wsort' wlen' wu' nb' m' h' vs' hb' hlen' hbin hm'
+  have hceq : h' = ((h.set_wlen wlen').set_wusable wu').set_num_binary nb' := by cases h; rfl
+  have hmvh : h'.max_vars = h.max_vars := by cases h; rfl
+  have hwch : h'.wcap = h.wcap := by cases h; rfl
+  have hcv' : h'.cur_vars = h.cur_vars := by cases h; rfl
+  have hwl' : h'.wlen = wlen' := by cases h; rfl
+  have hp1 : h'.values = h.values := by cases h; rfl
+  have hp2 : h'.level = h.level := by cases h; rfl
+  have hp3 : h'.watch_vec = h.watch_vec := by cases h; rfl
+  have hp4 : h'.watch_stk = h.watch_stk := by cases h; rfl
+  have hp5 : h'.wsort = h.wsort := by cases h; rfl
+  rw [arrSet_collectFlush, hp1, hp2, hp3, hp4, hp5] at hm'
+  dsimp only [vs', vs, ArrVals.set] at hm'
+  rw [hceq] at hm'
+  have hnil' : ∀ l < 2 * h.cur_vars.toNat,
+      Spec.Arena.arenaWatchLargePairs wstk' (Spec.Dense.watchOff wvec' l)
+        (Spec.Dense.watchSize wvec' l) = [] := fun l hl => by
+    have hs := hbin.slices l (hcv' ▸ hl)
+    generalize Spec.Dense.watchOff wvec' l = p at hs ⊢
+    generalize Spec.Dense.watchSize wvec' l = rem at hs ⊢
+    induction hs with
+    | empty => rfl
+    | @bin p rem w0 hp_b hf _ _ _ _ ih =>
+      unfold Spec.Arena.arenaWatchLargePairs
+      rw [hp_b]; dsimp only [Option.getD]; rw [ite_eq_right hf]; exact ih
+  exact hQ wlen' wu' nb' wvec' wstk' wsort' m' (hwl' ▸ hwch ▸ hb'.wlen_le)
+    (hmvh ▸ hlen' .watch_vec (by decide)) (hwch ▸ hlen' .watch_stk (by decide))
+    (hmvh ▸ hlen' .wsort (by decide))
+    (by simpa [hcv', hwl'] using Proofs.Collect.binOnlyWatchesInv_to_mode hbin) hnil'
+    (by dsimp only [Proofs.Forward.fwdEmpFrame]; framecalc using hm')
 
 public theorem eliminate_defragVectors_le :
     Proofs.Eliminate.defragVectorsSpec.Le Spec.Watch.defragVectorsSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, wvec, wstk, wsort, R, hok, hlay, hm, hQ⟩
-  exact defragVectors_core R
-    ⟨hok.max_vars_lt, hok.wcap_lt, hok.cur_vars_le, hok.wlen_le⟩
-    hok.wvec_len hok.wstk_len hok.wsort_len hlay
-    (by dsimp only [Proofs.Eliminate.elimEmpFrame] at hm; framecalc using hm)
-    fun wlen' wvec' wstk' wsort' m' hb' hwv hws hwo hlay' h1 hpres hm' =>
-      hQ wlen' wvec' wstk' wsort' m'
-        ⟨hb'.max_vars_lt, hb'.wcap_lt, hb'.cur_vars_le, hb'.wlen_le, hwv, hws, hwo⟩
-        hlay' h1 hpres (by dsimp only [Proofs.Eliminate.elimEmpFrame]; framecalc using hm')
+  exact forward_defragVectors_le (hp, ()) m Q X
+    ⟨h, wvec, wstk, wsort, R, hok, hlay,
+      by dsimp only [Proofs.Eliminate.elimEmpFrame, Proofs.Forward.fwdEmpFrame] at hm ⊢
+         framecalc using hm,
+      fun wlen' wvec' wstk' wsort' m' hok' hlay' h1 hpres hm' =>
+        hQ wlen' wvec' wstk' wsort' m' hok' hlay' h1 hpres
+          (by dsimp only [Proofs.Eliminate.elimEmpFrame, Proofs.Forward.fwdEmpFrame] at hm' ⊢
+              framecalc using hm')⟩
 
 public theorem eliminate_pushWatch_le :
     Proofs.Eliminate.pushWatchSpec.Le Spec.Watch.pushWatchSpec := by
   rintro ⟨hp, lit, p1, p2, p3, ⟨⟩⟩ m Q X ⟨h, wvec, wstk, wsort, R, hok, hlay, h1, h2, hm, hQ⟩
-  exact pushWatch_core R
-    ⟨hok.max_vars_lt, hok.wcap_lt, hok.cur_vars_le, hok.wlen_le⟩
-    hok.wvec_len hok.wstk_len hok.wsort_len hlay h1 h2
-    (by dsimp only [Proofs.Eliminate.elimEmpFrame] at hm; framecalc using hm)
-    fun ok wlen' wu' wvec' wstk' wsort' m' hpost hm' =>
-      hQ ok wlen' wu' wvec' wstk' wsort' m' hpost
-        (by dsimp only [Proofs.Eliminate.elimEmpFrame]; framecalc using hm')
+  exact forward_pushWatch_le (hp, lit, p1, p2, p3, ()) m Q X
+    ⟨h, wvec, wstk, wsort, R, hok, hlay, h1, h2,
+      by dsimp only [Proofs.Eliminate.elimEmpFrame, Proofs.Forward.fwdEmpFrame] at hm ⊢
+         framecalc using hm,
+      fun ok wlen' wu' wvec' wstk' wsort' m' hpost hm' =>
+        hQ ok wlen' wu' wvec' wstk' wsort' m' hpost
+          (by dsimp only [Proofs.Eliminate.elimEmpFrame, Proofs.Forward.fwdEmpFrame] at hm' ⊢
+              framecalc using hm')⟩
 
 public theorem eliminate_deleteBinary_le :
     Proofs.Eliminate.deleteBinarySpec.Le Spec.Watch.deleteBinarySpec := by
   rintro ⟨hp, lit, oth, ⟨⟩⟩ m Q X
     ⟨h, fl, wvec, wstk, R, hmv, hwc, hcv, hwl, hfl, hwv, hws, hlay, hlit, hoth, hm, hQ⟩
-  let vs := mkWatchArrVals fl wvec wstk []
-  have hlen : Spec.Dense.ArrLensOk h Spec.Watch.deleteBinaryArrs vs := by
-    intro a ha
-    rcases List.mem_cons.mp ha with rfl | ha
-    · dsimp only [Spec.Dense.expectedArrLen, vs]; rw [mkWatch_get_flags]; exact hfl
-    · rcases List.mem_cons.mp ha with rfl | ha
-      · dsimp only [Spec.Dense.expectedArrLen, vs]; rw [mkWatch_get_wvec]; exact hwv
-      · rcases List.mem_cons.mp ha with rfl | ha
-        · dsimp only [Spec.Dense.expectedArrLen, vs]; rw [mkWatch_get_wstk]; exact hws
-        · cases ha
-  refine ⟨h, vs, R, ⟨hmv, hwc, hcv, hwl⟩, hlen, hlay, hlit, hoth, ?_, ?_⟩
-  · rw [arrSet_deleteBinary]
-    dsimp only [Proofs.Eliminate.elimEmpFrame] at hm; framecalc using hm
-  · intro fl' wvec' wstk' wu' nb' m'
-    dsimp only
-    intro hlen' hlay' hmode hm'
-    have hdeq : Spec.Watch.deleteBinaryHdr h wu' nb' =
-        (h.set_wusable wu').set_num_binary nb' := by cases h; rfl
-    have hmvh : (Spec.Watch.deleteBinaryHdr h wu' nb').max_vars = h.max_vars := by cases h; rfl
-    have hwch : (Spec.Watch.deleteBinaryHdr h wu' nb').wcap = h.wcap := by cases h; rfl
-    have hfl' : fl'.length = h.max_vars.toNat := by
-      have h0 : fl'.length = (Spec.Watch.deleteBinaryHdr h wu' nb').max_vars.toNat :=
-        hlen' .flags (by decide)
-      rwa [hmvh] at h0
-    have hwv' : wvec'.length = 4 * h.max_vars.toNat := by
-      have h0 : wvec'.length = 4 * (Spec.Watch.deleteBinaryHdr h wu' nb').max_vars.toNat :=
-        hlen' .watch_vec (by decide)
-      rwa [hmvh] at h0
-    have hws' : wstk'.length = h.wcap.toNat := by
-      have h0 : wstk'.length = (Spec.Watch.deleteBinaryHdr h wu' nb').wcap.toNat :=
-        hlen' .watch_stk (by decide)
-      rwa [hwch] at h0
-    rw [arrSet_deleteBinary, hdeq] at hm'
-    have hp1 : ((h.set_wusable wu').set_num_binary nb').flags = h.flags := by cases h; rfl
-    have hp2 : ((h.set_wusable wu').set_num_binary nb').watch_vec = h.watch_vec := by
-      cases h; rfl
-    have hp3 : ((h.set_wusable wu').set_num_binary nb').watch_stk = h.watch_stk := by
-      cases h; rfl
-    simp only [ArrVals.set, hp1, hp2, hp3] at hm'
-    have hcv' : (Spec.Watch.deleteBinaryHdr h wu' nb').cur_vars = h.cur_vars := by cases h; rfl
-    have hwl' : (Spec.Watch.deleteBinaryHdr h wu' nb').wlen = h.wlen := by cases h; rfl
-    have hdm' : (Spec.Watch.deleteBinaryHdr h wu' nb').dense_mode = h.dense_mode := by
-      cases h; rfl
-    refine hQ wu' nb' fl' wvec' wstk' m' hfl' hwv' hws' (by simpa [hcv', hwl'] using hlay')
-      (fun F_cur al ar hm0 => by
-        simpa [hcv', hwl', hdm'] using hmode F_cur al ar hm0) ?_
-    dsimp only [Proofs.Eliminate.elimEmpFrame]; framecalc using hm'
+  let vs : ArrVals := { ArrVals.empty with flags := fl, watch_vec := wvec, watch_stk := wstk }
+  have hlen : Spec.Dense.ArrLensOk h Spec.Watch.deleteBinaryArrs vs := fun a ha => by
+    cases a <;> first | exact hfl | exact hwv | exact hws | exact absurd ha (by decide)
+  refine ⟨h, vs, R, ⟨hmv, hwc, hcv, hwl⟩, hlen, hlay, hlit, hoth,
+    by rw [arrSet_deleteBinary]; dsimp only [Proofs.Eliminate.elimEmpFrame] at hm
+       framecalc using hm, ?_⟩
+  intro fl' wvec' wstk' wu' nb' m' h' vs' hlen' hlay' hmode hm'
+  have hdeq : h' = (h.set_wusable wu').set_num_binary nb' := by cases h; rfl
+  have hmvh : h'.max_vars = h.max_vars := by cases h; rfl
+  have hwch : h'.wcap = h.wcap := by cases h; rfl
+  have hcv' : h'.cur_vars = h.cur_vars := by cases h; rfl
+  have hwl' : h'.wlen = h.wlen := by cases h; rfl
+  have hdm' : h'.dense_mode = h.dense_mode := by cases h; rfl
+  have hp1 : h'.flags = h.flags := by cases h; rfl
+  have hp2 : h'.watch_vec = h.watch_vec := by cases h; rfl
+  have hp3 : h'.watch_stk = h.watch_stk := by cases h; rfl
+  rw [arrSet_deleteBinary, hp1, hp2, hp3, hdeq] at hm'
+  dsimp only [vs', ArrVals.set] at hm'
+  exact hQ wu' nb' fl' wvec' wstk' m' (hmvh ▸ hlen' .flags (by decide))
+    (hmvh ▸ hlen' .watch_vec (by decide)) (hwch ▸ hlen' .watch_stk (by decide))
+    (by simpa [hcv', hwl'] using hlay')
+    (fun F_cur al ar hm0 => by simpa [hcv', hwl', hdm'] using hmode F_cur al ar hm0)
+    (by dsimp only [Proofs.Eliminate.elimEmpFrame]; framecalc using hm')
 
 public theorem eliminate_removeBinaryWatch_le :
     Proofs.Eliminate.removeBinaryWatchSpec.Le Spec.Watch.removeBinaryWatchSpec := by
   rintro ⟨hp, lit, oth, ⟨⟩⟩ m Q X
     ⟨h, wvec, wstk, R, hmv, hwc, hcv, hwl, hwv, hws, hlay, hm, hQ⟩
-  let vs := mkWatchArrVals [] wvec wstk []
-  have hlen : Spec.Dense.ArrLensOk h Spec.Watch.watchBaseArrs vs := by
-    intro a ha
-    rcases List.mem_cons.mp ha with rfl | ha
-    · dsimp only [Spec.Dense.expectedArrLen, vs]; rw [mkWatch_get_wvec]; exact hwv
-    · rcases List.mem_cons.mp ha with rfl | ha
-      · dsimp only [Spec.Dense.expectedArrLen, vs]; rw [mkWatch_get_wstk]; exact hws
-      · cases ha
-  have hvs_wv : vs.watch_vec = wvec := mkWatch_get_wvec [] wvec wstk []
-  have hvs_ws : vs.watch_stk = wstk := mkWatch_get_wstk [] wvec wstk []
-  refine ⟨h, vs, R, ⟨hmv, hwc, hcv, hwl⟩, hlen,
-    by rw [hvs_wv]; exact hlay.bounds lit.toNat, ?_, ?_⟩
-  · rw [arrSet_watchBase, hvs_wv, hvs_ws]
-    dsimp only [Proofs.Eliminate.elimEmpFrame] at hm; framecalc using hm
-  · intro wvec' wstk' wu' m'
-    dsimp only
-    intro hlen' hlit hoth hstk _ _ hlay' hmode _ hm'
-    have hmvh : (h.set_wusable wu').max_vars = h.max_vars := by cases h; rfl
-    have hwch : (h.set_wusable wu').wcap = h.wcap := by cases h; rfl
-    have hwv' : wvec'.length = 4 * h.max_vars.toNat := by
-      have h0 : wvec'.length = 4 * (h.set_wusable wu').max_vars.toNat :=
-        hlen' .watch_vec (by decide)
-      rwa [hmvh] at h0
-    have hws' : wstk'.length = h.wcap.toNat := by
-      have h0 : wstk'.length = (h.set_wusable wu').wcap.toNat :=
-        hlen' .watch_stk (by decide)
-      rwa [hwch] at h0
-    rw [arrSet_watchBase] at hm'
-    have hp1 : (h.set_wusable wu').watch_vec = h.watch_vec := by cases h; rfl
-    have hp2 : (h.set_wusable wu').watch_stk = h.watch_stk := by cases h; rfl
-    simp only [ArrVals.set, hp1, hp2] at hm'
-    have hcv' : (h.set_wusable wu').cur_vars = h.cur_vars := by cases h; rfl
-    have hwl' : (h.set_wusable wu').wlen = h.wlen := by cases h; rfl
-    have hdm' : (h.set_wusable wu').dense_mode = h.dense_mode := by cases h; rfl
-    have hlay_out : Spec.Dense.WatchStackLayout h.cur_vars.toNat h.wlen.toNat wvec' wstk' := by
-      rw [← hcv', ← hwl']
-      exact hlay' (by rw [hvs_wv, hvs_ws]; exact hlay)
-    refine hQ wu' wvec' wstk' m' hwv' hws' hlay_out
-      (by simpa [hvs_wv] using hlit)
-      (by simpa [hvs_wv] using hoth)
-      (by simpa [hvs_wv, hvs_ws] using hstk)
-      (fun F_cur al ar hm0 => by
-        simpa [hvs_wv, hvs_ws, hcv', hwl', hdm'] using hmode F_cur al ar hm0) ?_
-    dsimp only [Proofs.Eliminate.elimEmpFrame]; framecalc using hm'
+  let vs : ArrVals := { ArrVals.empty with watch_vec := wvec, watch_stk := wstk }
+  have hlen : Spec.Dense.ArrLensOk h Spec.Watch.watchBaseArrs vs := fun a ha => by
+    cases a <;> first | exact hwv | exact hws | exact absurd ha (by decide)
+  refine ⟨h, vs, R, ⟨hmv, hwc, hcv, hwl⟩, hlen, hlay.bounds lit.toNat,
+    by rw [watchBaseArrs_mem_iff]; dsimp only [Proofs.Eliminate.elimEmpFrame] at hm
+       framecalc using hm, ?_⟩
+  intro wvec' wstk' wu' m' h' vs' hlen' hlit hoth hstk _ _ hlay' hmode _ hm'
+  have hmvh : h'.max_vars = h.max_vars := by cases h; rfl
+  have hwch : h'.wcap = h.wcap := by cases h; rfl
+  have hcv' : h'.cur_vars = h.cur_vars := by cases h; rfl
+  have hwl' : h'.wlen = h.wlen := by cases h; rfl
+  have hdm' : h'.dense_mode = h.dense_mode := by cases h; rfl
+  have hpv : h'.watch_vec = h.watch_vec := by cases h; rfl
+  have hps : h'.watch_stk = h.watch_stk := by cases h; rfl
+  rw [watchBaseArrs_mem_iff, hpv, hps] at hm'
+  dsimp only [vs', ArrVals.set] at hm'
+  exact hQ wu' wvec' wstk' m' (hmvh ▸ hlen' .watch_vec (by decide))
+    (hwch ▸ hlen' .watch_stk (by decide)) (hcv' ▸ hwl' ▸ hlay' hlay) hlit hoth hstk
+    (fun F_cur al ar hm0 => by simpa [hcv', hwl', hdm'] using hmode F_cur al ar hm0)
+    (by dsimp only [Proofs.Eliminate.elimEmpFrame]; framecalc using hm')
 
-/-! ## 3. Sweep & Dense Adapters (`Congruence` & `Watch`) -/
+/-! ## 3. Sweep Adapters (`Congruence` & `Kitten`) -/
 
 public theorem sweep_congFind_le :
     Proofs.Sweep.congFindSpec.Le Spec.Congruence.congFindSpec := by
   rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨F_cur, nv, repr, R, hc, hlt, hm, hQ⟩
-  refine ⟨F_cur, nv, repr, R, ⟨⟨hc.1.1, hc.1.2⟩, hc.2⟩, hlt, hm, ?_⟩
-  intro r repr' m' hlen hc' hle hr heq hm'
-  exact hQ r repr' m' hlen ⟨⟨hc'.1.1, hc'.1.2⟩, hc'.2⟩ hle hr heq hm'
-
-public theorem dense_pushWatch_le :
-    Proofs.Dense.pushWatchSpec.Le Spec.Watch.pushWatchSpec := by
-  rintro ⟨hp, lit, p1, p2, p3, ⟨⟩⟩ m Q X
-    ⟨h, wvec, wstk, wsort, R, hmv, hwc, hcv, hwl, hwv, hws, hwo, hlay, h1, h2, hm, hQ⟩
-  exact pushWatch_core R ⟨hmv, hwc, hcv, hwl⟩ hwv hws hwo hlay h1 h2 hm hQ
+  exact ⟨F_cur, nv, repr, R, ⟨⟨hc.1.1, hc.1.2⟩, hc.2⟩, hlt, hm,
+    fun r repr' m' hlen hc' hle hr heq hm' =>
+      hQ r repr' m' hlen ⟨⟨hc'.1.1, hc'.1.2⟩, hc'.2⟩ hle hr heq hm'⟩
 
 public theorem sweep_kitten_init_le :
-    Proofs.Sweep.sweepKittenInitSpec.Le Spec.Kitten.kittenInitFullSpec := by
-  rintro ⟨hp, nv, ⟨⟩⟩ m Q X ⟨h, gu, scr, R, hgu, hscr, hlt, hge, hnv, hhwm, hm, hQ⟩
-  exact ⟨h, gu, scr, R, hgu, hscr, hlt, hge, hnv, hhwm, hm, hQ⟩
+    Proofs.Sweep.sweepKittenInitSpec.Le Spec.Kitten.kittenInitFullSpec :=
+  fun ⟨_, _, ⟨⟩⟩ _ _ _ h => h
 
 public theorem sweep_kitten_addClause_le :
-    Proofs.Sweep.sweepKittenAddClauseSpec.Le Spec.Kitten.kittenAddClauseFullSpec := by
-  rintro ⟨hp, lp, sz, ⟨⟩⟩ m Q X
-    ⟨h, P, gu, scr, xs, R, hge, hlt, hgu, hscr, hinv, hsync, hlvl, hsz_le, hsz_lt,
-      hxs, hent, hhwm, hm, hQ⟩
-  exact ⟨h, P, gu, scr, xs, R, hge, hlt, hgu, hscr, hinv, hsync, hlvl, hsz_le, hsz_lt,
-    hxs, hent, hhwm, hm, hQ⟩
+    Proofs.Sweep.sweepKittenAddClauseSpec.Le Spec.Kitten.kittenAddClauseFullSpec :=
+  fun ⟨_, _, _, ⟨⟩⟩ _ _ _ h => h
 
 public theorem sweep_kitten_solve_le :
-    Proofs.Sweep.sweepKittenSolveSpec.Le Spec.Kitten.kittenSolveFullSpec := by
-  rintro ⟨hp, tl, ⟨⟩⟩ m Q X ⟨P, h, scr, R, hpre, hm, hQ⟩
-  exact ⟨P, h, scr, R, hpre, hm, hQ⟩
+    Proofs.Sweep.sweepKittenSolveSpec.Le Spec.Kitten.kittenSolveFullSpec :=
+  fun ⟨_, _, ⟨⟩⟩ _ _ _ h => h
 
 end LeanQbe.T.Examples.Kissat.Proofs.Full

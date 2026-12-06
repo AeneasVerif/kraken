@@ -461,12 +461,33 @@ public structure BtPre (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) : 
     i < (vs.frame_trail[L]?.getD 0#32).toNat →
     (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat < L
 
-private theorem BtPre.toTrailInv {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
+public theorem BtPre.toTrailInv {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
     (p : BtPre F_cur h vs) (htrl_len : h.trail_end.toNat ≤ vs.trail.length) :
     Spec.Backtrack.BacktrackTrailInv h vs.values vs.level vs.trail vs.trail_pos vs.frame_trail :=
   ⟨p.trail_lits_lt, nodup_map_div2_of_pw htrl_len p.trail_vars_nodup, p.vals_domain,
     p.vals_neg_iff, p.trail_vals_true, p.vals_pos_on_trail, p.vals_lvl_le, p.trail_pos_inv,
     p.frame_trail_lt, p.frame_trail_mono, p.frame_trail_before_lt⟩
+
+public theorem BtPre.of_core {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
+    (c : Spec.Dense.CoreWitnessInv F0 F_cur h vs) : BtPre F_cur h vs :=
+  ⟨c.trail_lits_lt, c.trail_vars_nodup, c.vals_domain, c.vals_neg_iff, c.trail_vals_true,
+    c.vals_pos_on_trail, c.vals_lvl_le, c.dec_earliest, c.levels_inhabited, c.vals_level0_sound,
+    c.trail_pos_inv, c.vals_level0_rsn_none, c.frame_trail_lt, c.frame_trail_mono,
+    c.frame_trail_before_lt⟩
+
+public theorem BtPre.of_otfs {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
+    (c : Spec.Learn.LearnOtfsCoreInvW F0 F_cur h vs) : BtPre F_cur h vs :=
+  ⟨c.trail_lits_lt, c.trail_vars_nodup, c.vals_domain, c.vals_neg_iff, c.trail_vals_true,
+    c.vals_pos_on_trail, c.vals_lvl_le, c.dec_earliest, c.levels_inhabited, c.vals_level0_sound,
+    c.trail_pos_inv, c.vals_level0_rsn_none, c.frame_trail_lt, c.frame_trail_mono,
+    c.frame_trail_before_lt⟩
+
+public theorem BtPre.of_failedLit {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullHdr}
+    {vs : ArrVals} (c : Spec.Analyze.FailedLitOtfsCoreInvW F0 F_cur h vs) : BtPre F_cur h vs :=
+  ⟨c.trail_lits_lt, c.trail_vars_nodup, c.vals_domain, c.vals_neg_iff, c.trail_vals_true,
+    c.vals_pos_on_trail, c.vals_lvl_le, c.dec_earliest, c.levels_inhabited, c.vals_level0_sound,
+    c.trail_pos_inv, c.vals_level0_rsn_none, c.frame_trail_lt, c.frame_trail_mono,
+    c.frame_trail_before_lt⟩
 
 public noncomputable abbrev btHdr := Spec.Backtrack.backtrackHdrSet
 public abbrev btVs (vs : ArrVals) (vals' ptgt' pbst' : List (BitVec 8))
@@ -495,7 +516,7 @@ public structure BacktrackTrailXfer (F_cur : List (List Nat)) (h h' : FullHdr)
         h'.cur_level.toNat →
         ∃ k < idx, (vs'.trail[k]?.getD 0#32).toNat = (vs.trail[m]?.getD 0#32).toNat
 
-private theorem backtrackRaw_trail_xfer {F_cur : List (List Nat)}
+public theorem backtrackRaw_trail_xfer {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} {target_lvl hl' unass' qsi' qss' te' prop' : BitVec 64}
     {ta' ba' : BitVec 64} {ptgt' pbst' vals8' : List (BitVec 8)}
     {lvl' rsns' trl' tpos' hp' ps' : List (BitVec 32)}
@@ -1230,5 +1251,66 @@ public theorem backtrack_dense_reasons_xfer {F_cur : List (List Nat)}
     fun idx hidx hne hbit => by
       rw [← arenaClauseLits_reduce_eq]; exact hres.2 idx hidx trivial hne hbit⟩
 
+public theorem otfs_backtrack_to_reduceCore {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {h : FullHdr} {vs vs' : ArrVals} {target_lvl ta' ba' hl' unass' qsi' qss' te' prop' : BitVec 64}
+    (hw : Spec.Learn.LearnOtfsCoreInvW F0 F_cur h vs)
+    (hll : Spec.Reduce.LastLearnedWf h vs.arena vs.last_learned)
+    (hte_len : h.trail_end.toNat ≤ vs.trail.length)
+    (hlt : target_lvl.toNat < h.cur_level.toNat)
+    (har : vs'.arena = vs.arena) (hwv : vs'.watch_vec = vs.watch_vec)
+    (hws : vs'.watch_stk = vs.watch_stk) (hftr : vs'.frame_trail = vs.frame_trail)
+    (hllr : vs'.last_learned = vs.last_learned)
+    (hbt : Spec.Backtrack.BacktrackRawPost h vs.values vs.level vs.reason vs.trail vs.trail_pos
+      vs.frame_trail vs.heap vs.pos target_lvl hl' unass' qsi' qss' te' prop' vs'.values
+      vs'.level vs'.reason vs'.trail vs'.trail_pos vs'.heap vs'.pos) :
+    Spec.Reduce.ReduceSparseCoreInvW F0 F_cur
+      (Spec.Backtrack.backtrackHdrSet h ta' ba' hl' unass' qsi' qss' te' prop' target_lvl) vs' := by
+  let p0 := BtPre.of_otfs hw
+  have hinv := p0.toTrailInv hte_len
+  have hx := backtrackRaw_trail_xfer (ta' := ta') (ba' := ba')
+    (ptgt' := vs'.phases_target) (pbst' := vs'.phases_best) hte_len hlt hinv p0 hbt
+  obtain ⟨_, hcv', hal', hwl', hdm', hinc', _, _, _⟩ :=
+    backtrackHdrSet_fields h ta' ba' hl' unass' qsi' qss' te' prop' target_lvl
+  have ⟨hri', hrm'⟩ := backtrack_reduce_reasons_xfer hx hbt hinv hlt
+    hw.arena hw.reason_inv_below hw.reason_lit_mem_below
+  let h' := btHdr h ta' ba' hl' unass' qsi' qss' te' prop' target_lvl
+  have hoom' : h'.oom = h.oom := by cases h; rfl
+  let p := hx.pre
+  have hrefs : Spec.Reduce.arenaClauseRefs h' vs'.arena =
+      Spec.Reduce.arenaClauseRefs h vs.arena := by
+    rw [har, arenaClauseRefs_reduce_eq, arenaClauseRefs_reduce_eq, hal']
+  exact
+    { ext_sound := hcv' ▸ hw.ext_sound
+      inconsistent_sound := hinc' ▸ hw.inconsistent_sound
+      dense_zero := hdm' ▸ hw.dense_zero
+      arena := har.symm ▸ arenaClausesInv_of_hdr_eq hcv' hal' hw.arena
+      arena_nodup := har.symm ▸ arenaVarsNodup_of_hdr_eq hal' hw.arena_nodup
+      watches := har.symm ▸ hwv.symm ▸ hws.symm ▸
+        sparseWatchesInv_of_hdr_eq hcv' hal' hwl' hoom' hw.watches
+      last_learned := fun i hi => by rw [hllr, hrefs]; exact hll i hi
+      cur_level_le := hx.cur_level_le
+      trail_lits_lt := p.trail_lits_lt
+      trail_vars_nodup := p.trail_vars_nodup
+      vals_domain := p.vals_domain
+      vals_neg_iff := p.vals_neg_iff
+      trail_vals_true := p.trail_vals_true
+      vals_pos_on_trail := p.vals_pos_on_trail
+      vals_lvl_le := p.vals_lvl_le
+      dec_earliest := p.dec_earliest
+      levels_inhabited := p.levels_inhabited
+      vals_level0_sound := p.vals_level0_sound
+      trail_pos_inv := p.trail_pos_inv
+      vals_level0_rsn_none := p.vals_level0_rsn_none
+      frame_trail_lt := hftr.symm ▸ p.frame_trail_lt
+      frame_trail_mono := hftr.symm ▸ p.frame_trail_mono
+      frame_trail_before_lt := hftr.symm ▸ p.frame_trail_before_lt
+      reason_inv := fun idx hidx hne => by
+        have h0 := hri' idx hidx trivial hne
+        dsimp only [btVs] at h0
+        rwa [← har] at h0
+      reason_lit_mem := fun idx hidx hne hmask => by
+        have h0 := hrm' idx hidx trivial hne hmask
+        dsimp only [btVs] at h0
+        rwa [← har] at h0 }
 
 end LeanQbe.T.Examples.Kissat.Proofs.Full

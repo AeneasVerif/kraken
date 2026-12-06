@@ -18,8 +18,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Search
 import LeanQbe.T.Examples.Kissat.Proofs.Full.AdaptersPropSearch
 import LeanQbe.T.Examples.Kissat.Proofs.UnsatPkg
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.CertTactics
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
-import LeanQbe.T.Examples.Kissat.Proofs.Internal.InitHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
 import LeanQbe.T.FlatLemmas
@@ -116,45 +116,16 @@ public theorem fullLeafSpecs_nodup :
 
 private theorem propSearchDeps_sat {Γ : Env} (hPre : Γ.Sat FullLeaf.prePropLeafSpecs) :
     Γ.Sat Proofs.PropSearch.deps := by
-  dsimp only [FullLeaf.prePropLeafSpecs] at hPre
-  rcases Env.Sat.append_iff.mp hPre with ⟨r1, _⟩
-  rcases Env.Sat.append_iff.mp r1 with ⟨r1, _⟩
-  rcases Env.Sat.append_iff.mp r1 with ⟨r1, sTiers⟩
-  rcases Env.Sat.append_iff.mp r1 with ⟨r1, _⟩
-  rcases Env.Sat.append_iff.mp r1 with ⟨r1, sBt⟩
-  rcases Env.Sat.append_iff.mp r1 with ⟨r1, _⟩
-  rcases Env.Sat.append_iff.mp r1 with ⟨r1, sWatch⟩
-  rcases Env.Sat.append_iff.mp r1 with ⟨r1, _⟩
-  rcases Env.Sat.append_iff.mp r1 with ⟨r1, sLimits⟩
-  rcases Env.Sat.append_iff.mp r1 with ⟨sFloat, _⟩
-  intro e he
-  simp only [Proofs.PropSearch.deps, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact sWatch _ (by simp [Spec.Watch.specs])
-  · exact sFloat _ (by simp [Spec.Float64.specs])
-  · exact sLimits _ (by simp [Spec.Limits.specs])
-  · exact sLimits _ (by simp [Spec.Limits.specs])
-  · exact sTiers _ (by simp [Spec.Tiers.specs])
-  · exact sBt _ (by simp [Spec.Backtrack.specs])
-  · exact sBt _ (by simp [Spec.Backtrack.specs])
+  sat_deps [hPre]
 
 private theorem propSearchBridgeDeps_sat {Γ : Env} (hProp : Γ.Sat Spec.PropSearch.specs) :
     Γ.Sat FullLeaf.propSearchBridgeDeps := by
-  refine Env.Sat.append hProp ?_
-  intro e he
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) parse_searchPropagate_le
-  · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) compact_flushTrail_le
-  · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) reduce_searchPropagate_le
-  · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) lucky_luckyPropagate_le
-  · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) viv_propIgnore_le
-  · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) viv_searchProp_le
-  · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) backbone_bbSearchProp_le
-  · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) backbone_bbFlushTrail_le
-  · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) transitive_searchPropagate_le
-  · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) dense_searchPropagate_le
-  · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) walk_propBeyond_le
+  sat_deps [hProp] using [
+    parse_searchPropagate_le, compact_flushTrail_le, reduce_searchPropagate_le,
+    lucky_luckyPropagate_le, viv_propIgnore_le, viv_searchProp_le,
+    backbone_bbSearchProp_le, backbone_bbFlushTrail_le, transitive_searchPropagate_le,
+    dense_searchPropagate_le, walk_propBeyond_le
+  ]
 
 /-- Closed `TableImpl` over all `449` non-`Search` functions (`40` subsystems). -/
 public theorem leafTableImpl (Γ : Env) (hLeaf : Γ.Sat fullLeafSpecs) :
@@ -340,73 +311,11 @@ public theorem full_solve_bytes_sound
 
 /-! ## 4. CEC / HybLink Capability Projections -/
 
-private theorem fullEnv_sat_internal : fullEnv.Sat Spec.Internal.fullSpecs :=
-  fullEnv_sat.left.left.left.right
+private theorem fullEnv_sat_internal : fullEnv.Sat Spec.Internal.fullSpecs := by
+  sat_proj fullEnv_sat
 
 private theorem fullEnv_sat_kitten : fullEnv.Sat Spec.Kitten.allSpecs := by
-  have hPost : fullEnv.Sat FullLeaf.postPropLeafSpecs := fullEnv_sat.left.right
-  dsimp only [FullLeaf.postPropLeafSpecs] at hPost
-  rcases Env.Sat.append_iff.mp hPost with ⟨r2, _⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, _⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, _⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, _⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, _⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, _⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, _⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, _⟩
-  rcases Env.Sat.append_iff.mp r2 with ⟨r2, _⟩
-  exact (Env.Sat.append_iff.mp r2).2
-
-private theorem internal_initWorkspace_le :
-    Spec.Internal.kissatInitWorkspaceSpec.Le Spec.Internal.kissatInitWorkspaceFullSpec := by
-  rintro ⟨cnf_ptr, cend, work_base, avail, fuel, ⟨⟩⟩ m Q X
-    ⟨cnfBytes, R, hcend, hcfit, hwfit, hm, hFail, hOk⟩
-  refine ⟨cnfBytes, R, hcend, hcfit, hwfit, hm, hFail, ?_⟩
-  intro h0 ext0 a j rest m' hp hav3456 hext0 hsOk hm'
-  have hh := hsOk.header_eq
-  have hcur : h0.cur_vars = h0.d.mv := by rw [← hh]; cases h0; rfl
-  have haren : h0.arena_len = 0#64 := by rw [← hh]; rfl
-  have hwlen : h0.wlen = 1#64 := by rw [← hh]; rfl
-  have htrl : h0.trail_end = 0#64 := by rw [← hh]; rfl
-  have hprop : h0.propagated = 0#64 := by rw [← hh]; rfl
-  have hclvl : h0.cur_level = 0#64 := by rw [← hh]; rfl
-  have hfuel : h0.fuel = fuel := by rw [← hh]; rfl
-  have hoom : h0.oom = 0#64 := by rw [← hh]; rfl
-  have hinc : h0.inconsistent = 0#64 := by rw [← hh]; rfl
-  have hprb : h0.probing = 0#64 := by rw [← hh]; rfl
-  have htmp : h0.tmp_len = 0#64 := by rw [← hh]; rfl
-  have hmclr : h0.min_clr_len = 0#64 := by rw [← hh]; rfl
-  have hwOk : Spec.Internal.InitWorkspaceHdrOk h0 hp (avail.toNat - 2304)
-      cnf_ptr cnfBytes j rest fuel :=
-    { mv_lt := hsOk.mv_lt, max_vars_eq := hsOk.max_vars_eq, max_vars_lt := hsOk.max_vars_lt
-      nc_lt := hsOk.nc_lt, arena_cap_lt := hsOk.arena_cap_lt, wcap_lt := hsOk.wcap_lt
-      delayed_cap_lt := hsOk.delayed_cap_lt, red_cap_lt := hsOk.red_cap_lt
-      extend_cap_lt := hsOk.extend_cap_lt, scratch_cap_lt := hsOk.scratch_cap_lt
-      avail_ge := hsOk.avail_ge, hp_fit := hsOk.hp_fit, hsize := hsOk.hsize
-      ptrs_eq := hsOk.ptrs_eq, watch_stk_eq := hsOk.watch_stk_eq
-      delayed_eq := hsOk.delayed_eq, red_refs_eq := hsOk.red_refs_eq
-      extend_stk_eq := hsOk.extend_stk_eq, scratch_buf_eq := hsOk.scratch_buf_eq
-      cur_vars_le := by rw [hcur, hsOk.max_vars_eq]; omega
-      arena_len_le := by rw [haren]; simp
-      wlen_le := by rw [hwlen]; simpa using hsOk.wcap_pos
-      trail_end_le := by rw [htrl]; simp, propagated_le := by rw [hprop]; simp
-      tmp_len_le := by rw [htmp]; simp, min_clr_len_le := by rw [hmclr]; simp
-      parse_ok := hsOk.parse_ok, j_le := hsOk.j_le, drop_eq := hsOk.drop_eq
-      d_cur_eq := hsOk.d_cur_eq, cur_vars_eq := hcur, arena_len_eq := haren
-      wlen_eq := hwlen, trail_end_eq := htrl, propagated_eq := hprop, cur_level_eq := hclvl
-      fuel_eq := hfuel, oom_eq := hoom, incons_eq := hinc, probing_eq := hprb }
-  have hg : Proofs.Internal.InitGeom h0 hp (avail.toNat - 2304) :=
-    { mx_lt := hsOk.max_vars_lt, ac_lt := hsOk.arena_cap_lt, wc_lt := hsOk.wcap_lt
-      dc_lt := hsOk.delayed_cap_lt, rc_lt := hsOk.red_cap_lt, ec_lt := hsOk.extend_cap_lt
-      sc_lt := hsOk.scratch_cap_lt, avail_ge := hsOk.avail_ge, hp_fit := hsOk.hp_fit
-      hsize := hsOk.hsize, ptrs_eq := hsOk.ptrs_eq, watch_stk_eq := hsOk.watch_stk_eq
-      delayed_eq := hsOk.delayed_eq, red_refs_eq := hsOk.red_refs_eq
-      extend_stk_eq := hsOk.extend_stk_eq, scratch_buf_eq := hsOk.scratch_buf_eq }
-  have hm_out : (bytes cnf_ptr cnfBytes ⋆ array64 work_base ext0 ⋆ Eq (h0.At hp) ⋆
-      region (hp + 1152#64) (avail.toNat - 3456) ⋆ R) m' := by
-    rw [show avail.toNat - 3456 = avail.toNat - 2304 - 1152 by omega]
-    exact sep_mono_mid (fun _ hx => Proofs.Internal.initStateArrsMem_to_region hg a hx) hm'
-  exact hOk h0 ext0 j rest m' hav3456 hext0 hwOk hm_out
+  sat_proj fullEnv_sat
 
 private theorem kitten_init_sep (H G S R1 R2 R3 R : Mem 64 → Prop) :
     (H ⋆ (R1 ⋆ G ⋆ R2 ⋆ S ⋆ R3) ⋆ R) = (H ⋆ G ⋆ S ⋆ (R1 ⋆ R2 ⋆ R3 ⋆ R)) := by
@@ -492,7 +401,7 @@ private theorem kitten_solve_le :
 public theorem fullEnv_has_kissat_init_workspace :
     fullEnv.Has "kissat_init_workspace" Spec.Internal.kissatInitWorkspaceSpec :=
   Env.Sat.has_of_le (b := true) fullEnv_sat_internal (by simp [Spec.Internal.fullSpecs])
-    internal_initWorkspace_le
+    FullLeaf.internal_initWorkspace_le
 
 public theorem fullEnv_has_kitten_max_vars :
     fullEnv.Has "kitten_max_vars" Spec.Kitten.kittenMaxVarsSpec :=
