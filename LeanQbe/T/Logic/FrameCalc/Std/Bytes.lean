@@ -4,6 +4,7 @@ public import LeanQbe.T.Logic.FrameCalc.Std.Addr
 public meta import LeanQbe.T.Logic.FrameCalc.Std.Addr
 public import LeanQbe.T.Logic.FrameCalc.Std.List
 public meta import LeanQbe.T.Logic.FrameCalc.Std.List
+public import LeanQbe.T.Logic.FrameCalc.Std.RecordSupport
 public import Kraken.SeparationMem
 public import LeanQbe.T.Logic.Mem
 public meta import Lean.Meta.Sym.Simp
@@ -559,6 +560,18 @@ private partial def foldNatArg? (e : Expr) : MetaM (Option (Nat × Option Expr))
           (``UInt8.toBytes, ``UInt8.toBytes_length, 1)] do
       if bs.isAppOfArity fnNm 1 then
         return some (sz, some (mkApp (mkConst thmNm) bs.appArg!))
+    if bs.isAppOfArity ``LeanQbe.T.FC.c0ArrToBytes 4 then
+      let elemFn := bs.getArg! 2
+      if elemFn.isAppOfArity ``LeanQbe.T.FC.c0ScalarToBytes 2 then
+        let bE := elemFn.getArg! 0
+        let wE := elemFn.getArg! 1
+        let nE := bs.getArg! 1
+        if let (some b, some n) := (FC.natLit? bE, FC.natLit? nE) then
+          let sz := b * n
+          let rawPf := mkApp4 (mkConst ``LeanQbe.T.FC.c0ArrToBytes_bits_length)
+            bE wE nE (bs.getArg! 3)
+          let pf ← mkExpectedTypeHint rawPf (← mkEq e (mkNatLit sz))
+          return some (sz, some pf)
     if bs.isApp && bs.appFn!.isConst then
       let fnName := bs.appFn!.constName!
       let lenThm := fnName.appendAfter "_length"

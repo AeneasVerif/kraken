@@ -884,15 +884,22 @@ provides three commands that turn C0 `struct` declarations into verified Lean re
 `@[fc_bytes]` byte-layout theorems:
 
 - `c0_record_bytes! [S1, S2] "<C0 source>"`
-- `c0_decl_and_record_bytes! [modPfx] [S1, S2] "<C0 source>"`
+- `c0_decl_and_record_bytes! [(opts)] [modPfx] [S1, S2] "<C0 source>"`
 - `c0_header_record_bytes! [S1, S2] "<header.h>"`
 
-For each struct `S`, the elaborator generates: `structure S` (with explicit `_pad<k>` fields for
-any alignment/trailing padding), `S.sizeof`, `@[reducible] S.At`, `S.toBytes` (balanced binary
-tree), `S.fromBytes`, 2-argument `S.set_<path>` setters, `[grind hom] S.toBytes_length`,
-`@[fc_bytes]` `S.slice_<path>` and `S.set_<path>_toBytes` rules, `S.fromBytes_toBytes`,
-`S.toBytes_fromBytes`, `S.toBytes_inj`, `S.of_region`, and `S.of_region_frame` (plus `whole_<f>`
-and `toBytes_eq` for 1-field unpadded structs so loads/stores need zero `dsimp`).
+For each struct or union `S` (supporting integer/pointer/`bool`/`f64` scalars, named nested
+structs/unions, inline anonymous structs/unions, fixed-size 1D/multidimensional/struct arrays
+`C0Arr Elem N`, trailing `0`-byte flexible array markers `T arr[]`, and packed SysV LP64
+bitfields), the elaborator generates: `structure S` (with explicit `_pad<k>` fields for any
+alignment/trailing padding), `S.sizeof`, `@[reducible] S.At`, `S.toBytes` (balanced binary tree),
+`S.fromBytes`, 2-argument `S.set_<path>` setters, typed bitfield & union-overlay projections/setters
+(`@[simp, grind =] S.<f>_set_<f>`), `[grind hom] S.toBytes_length`, `@[fc_bytes]` `S.slice_<path>`
+and `S.set_<path>_toBytes` rules (including per-element rules for fixed arrays with `N ≤ 16` and
+sub-width union overlay slices), `S.fromBytes_toBytes`, `S.toBytes_fromBytes`, `S.toBytes_inj`,
+`S.of_region`, and `S.of_region_frame` (plus `whole_<f>` and `toBytes_eq` for 1-slot unpadded
+aggregates so loads/stores need zero `dsimp`). For OPT-12 `.ult`-bisected C0 `switch` statements,
+pair `fsteps_nogrp` with `c0_switch_dispatch` from `LeanQbe.T.Logic.C0Switch` (available in both
+`by` and `sym =>` modes).
 
 ### Canonical Heap Spelling: `Eq (s.At a)`
 

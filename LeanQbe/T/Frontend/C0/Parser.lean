@@ -933,6 +933,11 @@ mutual
       expectSym ")"
       expectSym ";"
       pure (.assertStmt c line)
+    | .kw "static" =>
+      failAt ("function-local 'static' variables are unsupported in C0 " ++
+        "(pass explicit state pointer for single-instance/re-entrant ownership)")
+    | .kw "extern" =>
+      failAt "block-scoped 'extern' declarations are unsupported in C0"
     | .kw "_Static_assert" | .kw "static_assert" =>
       let _ ← nextTok
       let (cond, msg) ← parseStaticAssertArgs
@@ -1183,6 +1188,11 @@ where
     let name ← expectIdent
     if (← peekTok).kind == .sym "[" then
       return ← parseConstTableTail isExtern isInline isConst retTy name
+    let nextKind := (← peekTok).kind
+    if nextKind == .sym "=" || nextKind == .sym ";" || nextKind == .sym "," then
+      failAt (s!"top-level global variable '{name}' is unsupported in C0 " ++
+        "(pass explicit state pointer for single-instance/re-entrant ownership; " ++
+        "for constants use enum/#define, static const tbl[N], or c0_rodata_blob!)")
     let params ← parseParams
     if ← matchSym ";" then
       pure [.fnDecl { retTy, name, params }]
