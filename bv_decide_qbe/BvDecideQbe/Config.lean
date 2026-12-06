@@ -69,7 +69,7 @@ instance : Coe Lean.Elab.Tactic.BVDecide.BVDecideConfig QbeConfig where
 /-- Resolved feature switches after applying `QbeMode` defaults and per-feature overrides. -/
 structure QbeFeatures where
   mode : QbeMode := .enhanced
-  autoAcNf : Bool := true
+  autoAcNf : Bool := false
   extraNormalize : Bool := false
   simCex : Bool := true
   ringDispatch : Bool := false
@@ -85,7 +85,8 @@ structure QbeFeatures where
 /-- Resolve per-feature switches from `mode` and explicit `Option` overrides in `cfg`.
 In `.upstream` mode, every `D1–D8` divergence defaults to `false`. -/
 def resolveQbeFeatures (mode : QbeMode) (cfg : QbeConfig) (inCut : Bool := false)
-    (defaultArisca : Bool := false) (defaultCec : Bool := false) : QbeFeatures :=
+    (defaultArisca : Bool := false) (defaultCec : Bool := false)
+    (defaultAutoAcNf : Bool := false) : QbeFeatures :=
   match mode with
   | .upstream => {
       mode := .upstream
@@ -103,7 +104,7 @@ def resolveQbeFeatures (mode : QbeMode) (cfg : QbeConfig) (inCut : Bool := false
     }
   | .enhanced => {
       mode := .enhanced
-      autoAcNf := cfg.autoAcNf.getD true
+      autoAcNf := cfg.autoAcNf.getD (inCut || defaultAutoAcNf)
       extraNormalize := cfg.extraNormalize.getD inCut
       simCex := cfg.simCex.getD true
       ringDispatch := cfg.ringDispatch.getD inCut
@@ -115,5 +116,28 @@ def resolveQbeFeatures (mode : QbeMode) (cfg : QbeConfig) (inCut : Bool := false
       cec := cfg.cec.getD defaultCec
       solverVariant := cfg.solverVariant
     }
+
+/-- Balanced `O(len log len)` packer of `ws[off .. off + len)` into a single `Nat`. -/
+@[expose] def packWordsRange (ws : Array Nat) (off len : Nat) : Nat :=
+  if len = 0 then
+    0
+  else if len = 1 then
+    ws.getD off 0
+  else
+    let mid := len / 2
+    packWordsRange ws off mid +
+      Nat.shiftLeft (packWordsRange ws (off + mid) (len - mid)) (32 * mid)
+termination_by len
+decreasing_by
+  · exact Nat.div_lt_self (by omega) (by decide)
+  · omega
+
+/-- Pack an `Array Nat` of 32-bit `BVP1` words into a single little-endian `Nat`. -/
+@[expose] def packU32WordsArray (ws : Array Nat) : Nat :=
+  packWordsRange ws 0 ws.size
+
+/-- Pack a `List Nat` of 32-bit `BVP1` words into a single little-endian `Nat`. -/
+@[expose] def packU32WordsList (ws : List Nat) : Nat :=
+  packU32WordsArray ws.toArray
 
 end BvDecideQbe

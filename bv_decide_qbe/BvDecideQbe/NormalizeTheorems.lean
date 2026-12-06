@@ -398,4 +398,53 @@ theorem signExtend_eq_replicate_append {v w : Nat} (x : BitVec v) (hle : v ≤ w
     have hlt2 : i - v < w - v := by omega
     simp [hlt, hlt2, hmsb]
 
+/-! ## 5. Mechanism C `Bool`-Atom Word Reconstruction & `L=4` Limb Cut Composition -/
+
+/-- Explicit-argument `BitVec.getLsbD_ofBoolListLE` rewrite for Mechanism C `Bool`-atom
+word-slice reconstruction (`(BitVec.ofBoolListLE bs).getLsbD i = bs.getD i false`). -/
+theorem getLsbD_ofBoolListLE_eq (bs : List Bool) (i : Nat) :
+    (BitVec.ofBoolListLE bs).getLsbD i = bs.getD i false :=
+  BitVec.getLsbD_ofBoolListLE
+
+/-- Unfold `BitVec.ofBoolListLE []` to `0#0` for `bv_normalize` reflection. -/
+theorem ofBoolListLE_nil : BitVec.ofBoolListLE [] = 0#0 := rfl
+
+/-- Unfold `BitVec.ofBoolListLE (b :: bs)` to `BitVec.ofBoolListLE bs ++ BitVec.ofBool b`. -/
+theorem ofBoolListLE_cons (b : Bool) (bs : List Bool) :
+    BitVec.ofBoolListLE (b :: bs) = BitVec.ofBoolListLE bs ++ BitVec.ofBool b := rfl
+
+/-- Kernel-fast `Nat.ble` reflection bridge avoiding `decide` wrappers on limb coverage bounds. -/
+theorem nat_le_of_ble_true {a b : Nat} (h : Nat.ble a b = true) : a ≤ b :=
+  Nat.le_of_ble_eq_true h
+
+/-- `L=4` multi-limb equality composition (`w ≤ s0 + s1 + s2 + s3`, e.g. `4 × 64 = 256`-bit limbs):
+proving 4 contiguous `extractLsb'` slice equalities proves `lhs = rhs` with zero `BitVec.cast`. -/
+theorem eq_of_extractLsb'_four {w s0 s1 s2 s3 : Nat} {lhs rhs : BitVec w}
+    (hcov : w ≤ s0 + s1 + s2 + s3)
+    (h0 : BitVec.extractLsb' 0 s0 lhs = BitVec.extractLsb' 0 s0 rhs)
+    (h1 : BitVec.extractLsb' s0 s1 lhs = BitVec.extractLsb' s0 s1 rhs)
+    (h2 : BitVec.extractLsb' (s0 + s1) s2 lhs = BitVec.extractLsb' (s0 + s1) s2 rhs)
+    (h3 : BitVec.extractLsb' (s0 + s1 + s2) s3 lhs =
+          BitVec.extractLsb' (s0 + s1 + s2) s3 rhs) :
+    lhs = rhs := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  by_cases c0 : i < s0
+  · have e := congrArg (fun v => v.getLsbD i) h0
+    simpa [BitVec.getLsbD_extractLsb', c0] using e
+  · by_cases c1 : i < s0 + s1
+    · have hlt : i - s0 < s1 := by omega
+      have hadd : s0 + (i - s0) = i := by omega
+      have e := congrArg (fun v => v.getLsbD (i - s0)) h1
+      simpa [BitVec.getLsbD_extractLsb', hlt, hadd] using e
+    · by_cases c2 : i < s0 + s1 + s2
+      · have hlt : i - (s0 + s1) < s2 := by omega
+        have hadd : (s0 + s1) + (i - (s0 + s1)) = i := by omega
+        have e := congrArg (fun v => v.getLsbD (i - (s0 + s1))) h2
+        simpa [BitVec.getLsbD_extractLsb', hlt, hadd] using e
+      · have hlt : i - (s0 + s1 + s2) < s3 := by omega
+        have hadd : (s0 + s1 + s2) + (i - (s0 + s1 + s2)) = i := by omega
+        have e := congrArg (fun v => v.getLsbD (i - (s0 + s1 + s2))) h3
+        simpa [BitVec.getLsbD_extractLsb', hlt, hadd] using e
+
 end BvDecideQbe.NormalizeRules

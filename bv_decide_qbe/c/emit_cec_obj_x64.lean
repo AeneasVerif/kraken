@@ -12,9 +12,9 @@ private def cecExports : List String :=
   , "cec_eval_orig_cex"
   , "cec_compute_layout" ]
 
-#guard LeanQbe.T.Examples.Cec.Build.Amd64.EmitData.fns.length == 523
-#guard LeanQbe.T.Examples.Cec.Build.Amd64.EmitData.hints.length == 523
-#guard (LeanQbe.T.Examples.Cec.Build.Amd64.EmitData.fns.map (·.name)).eraseDups.length == 523
+#guard LeanQbe.T.Examples.Cec.Build.Amd64.EmitData.fns.length == 556
+#guard LeanQbe.T.Examples.Cec.Build.Amd64.EmitData.hints.length == 556
+#guard (LeanQbe.T.Examples.Cec.Build.Amd64.EmitData.fns.map (·.name)).eraseDups.length == 556
 #guard ["cec_init_ctx", "cec_run_ctx", "cec_check_bytes", "cec_eval_orig_cex",
     "cec_compute_layout"].all fun nm =>
   LeanQbe.T.Examples.Cec.Build.Amd64.EmitData.fns.any (·.name == nm)

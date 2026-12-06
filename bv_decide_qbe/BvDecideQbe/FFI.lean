@@ -41,6 +41,9 @@ private def bvProgWordsToBytesLEName : Name :=
 private def bvProgParseName : Name :=
   `LeanQbe.T.Examples.Bitblast.Ref.BVProg.parse
 
+private def unpackWordsLinearName : Name :=
+  `BvDecideQbe.unpackWordsLinear
+
 @[expose] def bvProgU32Bound : Nat := 4294967296
 
 /-- Private decoded result from `bv_solve_bytes` header/model inspection. -/
@@ -309,9 +312,15 @@ def defaultFuel : UInt64 := fuelOfTimeout 10
 Constructor `UnsatWitness.mk` is `private` to `BvDecideQbe.FFI`. -/
 structure UnsatWitness where
   private mk ::
-  words : List Nat
+  wordsArray : Array Nat
+  wordCount : Nat
+  packed : Nat
   addAxiom : (axiomDeclRange? : Option Syntax := none) → MetaM Name
-  addAxiomWithWsExpr : (axiomDeclRange? : Option Syntax := none) → MetaM (Name × Expr)
+  addAxiomWithPacked : (axiomDeclRange? : Option Syntax := none) → MetaM (Name × Expr × Expr)
+
+/-- Backward-compatible `List Nat` projection of `UnsatWitness.wordsArray`. -/
+def UnsatWitness.words (w : UnsatWitness) : List Nat :=
+  w.wordsArray.toList
 
 /-- Outcome of an in-process verified `bv_solve_bytes` invocation. -/
 inductive VerifiedSolveResult where
@@ -358,11 +367,12 @@ def mkNatListExpr (ws : List Nat) : Expr :=
   let cons := mkApp (mkConst ``List.cons [0]) natTy
   ws.reverse.foldl (fun acc w => mkApp2 cons (mkCachedNatLit w) acc) nil
 
-/-- Build the `Prop` matching `LinkedCert` conclusion word-for-word:
-`∃ e : BVLogicalExpr, BVProg.parse (BVProg.wordsToBytesLE ws) = some e ∧ e.Unsat`. -/
-private def mkBvSolveAxiomType (wsExpr : Expr) : Expr :=
+/-- Build the packed `Prop` matching `LinkedCert` conclusion word-for-word over 2 `Nat` literals:
+`∃ e, BVProg.parse (BVProg.wordsToBytesLE (unpackWordsLinear wc pk)) = some e ∧ e.Unsat`. -/
+private def mkBvSolvePackedAxiomType (wcExpr pkExpr : Expr) : Expr :=
   let bvLogTy := mkConst ``BVLogicalExpr
   let optBvLogTy := mkApp (mkConst ``Option [0]) bvLogTy
+  let wsExpr := mkApp2 (mkConst unpackWordsLinearName) wcExpr pkExpr
   let bytesExpr := mkApp (mkConst bvProgWordsToBytesLEName) wsExpr
   let parsedExpr := mkApp (mkConst bvProgParseName) bytesExpr
   let eqExpr := mkApp3 (mkConst ``Eq [1]) optBvLogTy parsedExpr
@@ -371,12 +381,15 @@ private def mkBvSolveAxiomType (wsExpr : Expr) : Expr :=
   let pred := mkLambda `e .default bvLogTy (mkApp2 (mkConst ``And) eqExpr unsatExpr)
   mkApp2 (mkConst ``Exists [1]) bvLogTy pred
 
-private def getClosedU32NatLit? (e : Expr) : Option Nat :=
+private def getClosedNatLit? (e : Expr) : Option Nat :=
   match e with
-  | .lit (.natVal w) => if w < bvProgU32Bound then some w else none
-  | .app (.app (.app (.const ``OfNat.ofNat _) (.const ``Nat [])) (.lit (.natVal w))) _ =>
-    if w < bvProgU32Bound then some w else none
+  | .lit (.natVal n) => some n
+  | .app (.app (.app (.const ``OfNat.ofNat _) (.const ``Nat [])) (.lit (.natVal n))) _ => some n
   | _ => none
+
+private def getClosedU32NatLit? (e : Expr) : Option Nat := do
+  let w ← getClosedNatLit? e
+  if w < bvProgU32Bound then some w else none
 
 private partial def isClosedU32NatListExpr (e : Expr) : Bool :=
   match e with
@@ -385,9 +398,21 @@ private partial def isClosedU32NatListExpr (e : Expr) : Bool :=
     (getClosedU32NatLit? hd).isSome && isClosedU32NatListExpr tl
   | _ => false
 
+private def isClosedPackedWordsExpr (e : Expr) : Bool :=
+  match e with
+  | .app (.app (.const fn []) wcExpr) pkExpr =>
+    if fn != unpackWordsLinearName then
+      false
+    else
+      match getClosedU32NatLit? wcExpr, getClosedNatLit? pkExpr with
+      | some wc, some pk => Nat.beq (Nat.shiftRight pk (32 * wc)) 0
+      | _, _ => false
+  | _ => false
+
 /-- Structurally validate that `ty` has the exact trusted `bv_solve_bytes` axiom shape:
 `∃ e : BVLogicalExpr, BVProg.parse (BVProg.wordsToBytesLE ws) = some e ∧ e.Unsat`
-with a closed `List Nat` of `< 2^32` literals. Defends axiom audits against prefix spoofing. -/
+with either a packed `(unpackWordsLinear wc pk)` pair of closed `Nat` literals
+(`wc < 2^32`, `pk < 2^(32 * wc)`) or a closed `List Nat` of `< 2^32` literals. -/
 def isValidBvSolveAxiomType (ty : Expr) : Bool :=
   match ty with
   | .app (.app (.const ``Exists [1]) (.const ``BVLogicalExpr []))
@@ -401,7 +426,7 @@ def isValidBvSolveAxiomType (ty : Expr) : Bool :=
           (.app (.const parseNm []) (.app (.const w2bNm []) wsExpr)))
           (.app (.app (.const ``Option.some [0]) (.const ``BVLogicalExpr [])) (.bvar 0)) =>
         parseNm == bvProgParseName && w2bNm == bvProgWordsToBytesLEName &&
-          isClosedU32NatListExpr wsExpr
+          (isClosedPackedWordsExpr wsExpr || isClosedU32NatListExpr wsExpr)
       | _ => false
     | _ => false
   | _ => false
@@ -536,9 +561,11 @@ theorem packWordsArrayU32LE_eq_packWordsU32LE (words : Array Nat) :
   simpa using packWordsArrayU32LEGo_eq words 0
     (ByteArray.emptyWithCapacity (words.toList.length * 4))
 
-private def emitBvSolveAxiom (wsExpr : Expr) (axiomDeclRange? : Option Syntax) :
-    MetaM (Name × Expr) := do
-  let axType := mkBvSolveAxiomType wsExpr
+private def emitBvSolvePackedAxiom (wordCount packed : Nat) (axiomDeclRange? : Option Syntax) :
+    MetaM (Name × Expr × Expr) := do
+  let wcExpr := mkRawNatLit wordCount
+  let pkExpr := mkRawNatLit packed
+  let axType := mkBvSolvePackedAxiomType wcExpr pkExpr
   let auxAxiomName ← Lean.mkAuxDeclName `_leanqbe.bv_solve.ax
   Lean.addDecl <| .axiomDecl {
     name := auxAxiomName
@@ -548,25 +575,23 @@ private def emitBvSolveAxiom (wsExpr : Expr) (axiomDeclRange? : Option Syntax) :
   }
   if let some ref := axiomDeclRange? then
     Elab.addDeclarationRangesFromSyntax auxAxiomName ref
-  return (auxAxiomName, wsExpr)
-
-private def mkUnsatWitness (words : List Nat) : UnsatWitness :=
-  let commit := fun axiomDeclRange? =>
-    emitBvSolveAxiom (mkNatListExpr words) axiomDeclRange?
-  {
-    words := words
-    addAxiom := fun axiomDeclRange? => return (← commit axiomDeclRange?).1
-    addAxiomWithWsExpr := commit
-  }
+  return (auxAxiomName, wcExpr, pkExpr)
 
 private def mkUnsatWitnessArray (words : Array Nat) : UnsatWitness :=
+  let wc := words.size
+  let pk := packU32WordsArray words
   let commit := fun axiomDeclRange? =>
-    emitBvSolveAxiom (mkNatListExprArray words) axiomDeclRange?
+    emitBvSolvePackedAxiom wc pk axiomDeclRange?
   {
-    words := words.toList
+    wordsArray := words
+    wordCount := wc
+    packed := pk
     addAxiom := fun axiomDeclRange? => return (← commit axiomDeclRange?).1
-    addAxiomWithWsExpr := commit
+    addAxiomWithPacked := commit
   }
+
+private def mkUnsatWitness (words : List Nat) : UnsatWitness :=
+  mkUnsatWitnessArray words.toArray
 
 private def solvePackedBVProg (progBA : ByteArray) (mkWitness : Unit → UnsatWitness)
     (initWorkBytes maxWorkBytes fuel : UInt64) : IO SolveOutcome := do

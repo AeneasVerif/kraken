@@ -291,6 +291,7 @@ lean_lib BvDecideQbe where
   roots := #[]
   globs := #[
     `BvDecideQbe,
+    `BvDecideQbe.FastParse,
     `BvDecideQbe.Tactic,
     `BvDecideQbe.FFIProof
   ]
