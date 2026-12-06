@@ -580,8 +580,7 @@ private theorem cg_find_rebuild_wp (Γ : Env)
        .group (sig := [[.bool, i64]]) (fun _Jc => .cons (fun pc =>
          .jump J_out (.var pc.1, (.var pbuf.1, (.var pbuf.2.1, (.var pc.2.1, ()))))) .nil)
        fun Jc =>
-       .let_ ⟨.sext 32 64, (.imm 0, ())⟩ fun z0 =>
-       .let_ ⟨.cmp .ne i64 .bool rfl, (.var pbuf.1, (.var z0.1, ()))⟩ fun cnz =>
+       .let_ ⟨.cmp .ne i64 .bool rfl, (.var pbuf.2.1, (.imm 0, ()))⟩ fun cnz =>
        .jnz (.var cnz.1)
          (.call (as := [i64, i64, i64]) (bs := [i64]) "kissat_cong_save_clear_bins"
             (.var hp, (.var pbuf.1, (.var pbuf.2.1, ()))) fun r =>
@@ -855,7 +854,7 @@ private theorem cg_save_bins_call_wp (Γ : Env)
     rw [hv]; exact ⟨by omega, hnb_ev, hnb_ent⟩
 
 private def CgBufSpec (h : FullHdr) (bp bcap : BitVec 64) : Prop :=
-  (bp = 0#64) ∨ ∃ kind : CgBinBufKind,
+  (bp = 0#64 ∧ bcap = 0#64) ∨ ∃ kind : CgBinBufKind,
     match kind with
     | .arenaTail => bp = h.arena + h.arena_len * 4#64 ∧
         h.arena_len.toNat + bcap.toNat ≤ h.arena_cap.toNat
@@ -896,7 +895,7 @@ private theorem cg_save_bins_wp (Γ : Env)
     have hbuf_ar : CgBufSpec h (h.arena + h.arena_len * 4#64) (h.arena_cap - h.arena_len) :=
       Or.inr ⟨.arenaTail, rfl, by have := hst.core.bounds.arena_len_le; omega⟩
     have hbuf_null : CgBufSpec h (BitVec.signExtend 64 0#32) 0#64 :=
-      Or.inl hse0
+      Or.inl ⟨hse0, rfl⟩
     sym =>
       fsteps_nogrp
       ftactic =>
@@ -913,18 +912,16 @@ private theorem cg_save_bins_wp (Γ : Env)
                 rcases hmc with ⟨hc, vsc, hstc, hlmc, hbsc, hmc⟩
                 exact hJ dbr bp bcap nb hc vsc mc hstc hlmc hbsc hmc)
               fun Jc hJc => by
-                by_cases hnz : bp ≠ 0#64
-                · rcases hspec with hz | ⟨kind, hk⟩
-                  · exact absurd hz hnz
+                by_cases hnz : bcap ≠ 0#64
+                · rcases hspec with ⟨_, hb0⟩ | ⟨kind, hk⟩
+                  · exact absurd hb0 hnz
                   · sym =>
                       fsteps_nogrp
                       ftactic =>
                         exact cg_save_bins_call_wp Γ hSave hst hlm hk hm
                           fun h' vs' nb m' hst' hlm' hbs' hm' =>
                             hJc (true, nb, ()) m' ⟨h', vs', hst', hlm', hbs', hm'⟩
-                · have hbp0 : bp = 0#64 := Classical.not_not.mp hnz
-                  subst hbp0
-                  sym => fsteps_nogrp; ftactic => exact ⟨h, vs, hst, hlm, trivial, hm⟩)
+                · sym => fsteps_nogrp; ftactic => exact ⟨h, vs, hst, hlm, trivial, hm⟩)
           fun Jb hJb => by
             refine wp_join_group (ts := []) (fun () mb => mb = m)
               (fun _ () mb hmb => by

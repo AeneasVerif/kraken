@@ -2462,7 +2462,7 @@ u64 kissat_congruence(FullHdr *h, u64 tick_lim) {
       bin_buf = (u32 *)h->work_stk1;
       bin_cap = h->max_vars << 1;
     }
-    if (bin_buf != (u32 *)0) {
+    if (bin_cap != 0ULL) {
       bin_words = kissat_cong_save_clear_bins(h, bin_buf, bin_cap);
     } else {
       do_bin_rebuild = false;
