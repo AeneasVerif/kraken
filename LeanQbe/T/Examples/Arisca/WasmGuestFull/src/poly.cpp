@@ -291,6 +291,7 @@ void Polynomial::neg_self() {
   sort_and_combine(terms, ring);
 }
 
+
 IndexedPoly IndexedPoly::zero(const CoeffRing& ring, VarSpace vs) {
   IndexedPoly ip;
   ip.ring_ = ring;
@@ -591,7 +592,7 @@ void IndexedPoly::table_erase(const Term& term, uint64_t h) noexcept {
   table_[hole] = HashBucket{kEmptyBucket, 0U};
 }
 
-void IndexedPoly::dec_var_count(VarId v) {
+ARISCA_NOINLINE void IndexedPoly::dec_var_count(VarId v) {
   if (const auto idx = find_var_bucket(v); idx.has_value()) {
     VarBucket& bucket = buckets_[*idx];
     if (bucket.count > 0U) {
@@ -613,35 +614,28 @@ void IndexedPoly::add_var_slot(VarId v, uint32_t sid, uint32_t gen) {
   });
 }
 
-void IndexedPoly::insert_or_add(Term term, uint64_t sig, const u128& coeff_in) {
-  (void)sig;
-  const u128 coeff = ring_.trunc(coeff_in);
-  if (coeff == 0) {
-    return;
+ARISCA_NOINLINE bool IndexedPoly::try_add_existing_slot(uint32_t sid, const u128& coeff) {
+  const u128 new_c = ring_.add(slot_coeffs_[sid], coeff);
+  if (new_c != 0) {
+    slot_coeffs_[sid] = new_c;
+    return true;
   }
-  const uint64_t h = term.hash();
-  if (const auto sid_opt = table_find(term, h); sid_opt.has_value()) {
-    const uint32_t sid = *sid_opt;
-    const u128 new_c = ring_.add(slot_coeffs_[sid], coeff);
-    if (new_c != 0) {
-      slot_coeffs_[sid] = new_c;
-      return;
-    }
-    PolySlot& slot = slots_[sid];
-    table_erase(slot.term, slot.hash);
-    const Term removed_term = std::move(slot.term);
-    slot.term = Term::empty();
-    slot_coeffs_[sid] = 0;
-    slot.hash = 0;
-    slot.clear_occupied();
-    free_slots_.push_back(sid);
-    --active_count_;
-    for (VarId u : removed_term.vars()) {
-      dec_var_count(u);
-    }
-    return;
+  PolySlot& slot = slots_[sid];
+  table_erase(slot.term, slot.hash);
+  const Term removed_term = std::move(slot.term);
+  slot.term = Term::empty();
+  slot_coeffs_[sid] = 0;
+  slot.hash = 0;
+  slot.clear_occupied();
+  free_slots_.push_back(sid);
+  --active_count_;
+  for (VarId u : removed_term.vars()) {
+    dec_var_count(u);
   }
+  return true;
+}
 
+ARISCA_NOINLINE void IndexedPoly::insert_new_slot(Term term, uint64_t h, const u128& coeff) {
   uint32_t sid = 0;
   uint32_t gen = 0;
   if (!free_slots_.empty()) {
@@ -667,7 +661,117 @@ void IndexedPoly::insert_or_add(Term term, uint64_t sig, const u128& coeff_in) {
   }
 }
 
-Expected<std::size_t, SizeLimitExceeded> IndexedPoly::probe_size(const ProbeQuery& q) const {
+ARISCA_NOINLINE void IndexedPoly::insert_or_add(Term term, uint64_t sig, const u128& coeff_in) {
+  (void)sig;
+  const u128 coeff = ring_.trunc(coeff_in);
+  if (coeff == 0) {
+    return;
+  }
+  const uint64_t h = term.hash();
+  if (const auto sid_opt = table_find(term, h); sid_opt.has_value()) {
+    (void)try_add_existing_slot(*sid_opt, coeff);
+    return;
+  }
+  insert_new_slot(std::move(term), h, coeff);
+}
+
+ARISCA_NOINLINE std::size_t IndexedPoly::dedup_probe_prods(
+    const CoeffRing& ring,
+    std::vector<ProbeMono>& prods,
+    std::vector<uint32_t>& ht) {
+  std::size_t uniq_len = 0U;
+  if (prods.size() <= 16U) {
+    for (std::size_t i = 0U; i < prods.size(); ++i) {
+      bool merged = false;
+      for (std::size_t j = 0U; j < uniq_len; ++j) {
+        if (prods[j].hash == prods[i].hash && prods[j].term == prods[i].term) {
+          prods[j].coeff = ring.add(prods[j].coeff, prods[i].coeff);
+          merged = true;
+          break;
+        }
+      }
+      if (!merged) {
+        if (uniq_len != i) {
+          prods[uniq_len] = std::move(prods[i]);
+        }
+        ++uniq_len;
+      }
+    }
+    return uniq_len;
+  }
+
+  std::size_t ht_cap = 64U;
+  while (ht_cap < prods.size() * 2U) {
+    ht_cap <<= 1U;
+  }
+  ht.assign(ht_cap, kEmptyBucket);
+  const std::size_t mask = ht_cap - 1U;
+  for (std::size_t i = 0U; i < prods.size(); ++i) {
+    const uint64_t h = prods[i].hash;
+    std::size_t sl = static_cast<std::size_t>(h) & mask;
+    bool merged = false;
+    while (ht[sl] != kEmptyBucket) {
+      const uint32_t uid = ht[sl];
+      if (prods[uid].hash == h && prods[uid].term == prods[i].term) {
+        prods[uid].coeff = ring.add(prods[uid].coeff, prods[i].coeff);
+        merged = true;
+        break;
+      }
+      sl = (sl + 1U) & mask;
+    }
+    if (!merged) {
+      if (uniq_len != i) {
+        prods[uniq_len] = std::move(prods[i]);
+      }
+      ht[sl] = static_cast<uint32_t>(uniq_len++);
+    }
+  }
+  return uniq_len;
+}
+
+ARISCA_NOINLINE void IndexedPoly::collect_probe_prods(
+    const VarBucket& bucket,
+    VarId v,
+    const Polynomial& rhs,
+    std::vector<ProbeMono>& prods) const {
+  for (const SlotRef& r : bucket.refs()) {
+    const PolySlot& slot = slots_[r.sid];
+    if (!slot.occupied() || slot.gen() != r.gen) {
+      continue;
+    }
+    const u128 sc = slot_coeffs_[r.sid];
+    for (const Mono& rm : rhs.terms) {
+      const u128 c = ring_.mul(sc, rm.coeff);
+      if (c != 0) {
+        if (auto res = slot.term.union_without(v, rm.term); res.has_value()) {
+          const uint64_t h = res->first.hash();
+          prods.push_back(ProbeMono{c, h, std::move(res->first)});
+        }
+      }
+    }
+  }
+}
+
+ARISCA_NOINLINE std::size_t IndexedPoly::count_probe_new_len(
+    std::size_t cnt,
+    std::span<const ProbeMono> prods,
+    std::size_t uniq_len) const {
+  std::size_t new_len = active_count_ - cnt;
+  for (std::size_t uid = 0U; uid < uniq_len; ++uid) {
+    if (prods[uid].coeff == 0) {
+      continue;
+    }
+    if (const auto sid_opt = table_find(prods[uid].term, prods[uid].hash); !sid_opt.has_value()) {
+      ++new_len;
+    } else if (ring_.add(slot_coeffs_[*sid_opt], prods[uid].coeff) == 0) {
+      --new_len;
+    }
+  }
+  return new_len;
+}
+
+ARISCA_NOINLINE Expected<std::size_t, SizeLimitExceeded> IndexedPoly::probe_size(
+    const ProbeQuery& q) const {
   const VarId v = q.v;
   const Polynomial& rhs = *q.rhs;
   const std::size_t limit = q.limit;
@@ -687,88 +791,11 @@ Expected<std::size_t, SizeLimitExceeded> IndexedPoly::probe_size(const ProbeQuer
     return make_unexpected(SizeLimitExceeded{max_prod, limit});
   }
 
-  struct ProbeMono {
-    u128 coeff{0};
-    uint64_t hash{0};
-    Term term;
-  };
   std::vector<ProbeMono> prods;
   prods.reserve(std::min<std::size_t>(max_prod, 8192U));
-  for (const SlotRef& r : bucket.refs()) {
-    const PolySlot& slot = slots_[r.sid];
-    if (!slot.occupied() || slot.gen() != r.gen) {
-      continue;
-    }
-    const u128 sc = slot_coeffs_[r.sid];
-    for (const Mono& rm : rhs.terms) {
-      const u128 c = ring_.mul(sc, rm.coeff);
-      if (c != 0) {
-        if (auto res = slot.term.union_without(v, rm.term); res.has_value()) {
-          const uint64_t h = res->first.hash();
-          prods.push_back(ProbeMono{c, h, std::move(res->first)});
-        }
-      }
-    }
-  }
-
-  std::size_t uniq_len = 0U;
-  if (prods.size() <= 16U) {
-    for (std::size_t i = 0U; i < prods.size(); ++i) {
-      bool merged = false;
-      for (std::size_t j = 0U; j < uniq_len; ++j) {
-        if (prods[j].hash == prods[i].hash && prods[j].term == prods[i].term) {
-          prods[j].coeff = ring_.add(prods[j].coeff, prods[i].coeff);
-          merged = true;
-          break;
-        }
-      }
-      if (!merged) {
-        if (uniq_len != i) {
-          prods[uniq_len] = std::move(prods[i]);
-        }
-        ++uniq_len;
-      }
-    }
-  } else {
-    std::size_t ht_cap = 64U;
-    while (ht_cap < prods.size() * 2U) {
-      ht_cap <<= 1U;
-    }
-    probe_scratch_.ht.assign(ht_cap, kEmptyBucket);
-    const std::size_t mask = ht_cap - 1U;
-    for (std::size_t i = 0U; i < prods.size(); ++i) {
-      const uint64_t h = prods[i].hash;
-      std::size_t sl = static_cast<std::size_t>(h) & mask;
-      bool merged = false;
-      while (probe_scratch_.ht[sl] != kEmptyBucket) {
-        const uint32_t uid = probe_scratch_.ht[sl];
-        if (prods[uid].hash == h && prods[uid].term == prods[i].term) {
-          prods[uid].coeff = ring_.add(prods[uid].coeff, prods[i].coeff);
-          merged = true;
-          break;
-        }
-        sl = (sl + 1U) & mask;
-      }
-      if (!merged) {
-        if (uniq_len != i) {
-          prods[uniq_len] = std::move(prods[i]);
-        }
-        probe_scratch_.ht[sl] = static_cast<uint32_t>(uniq_len++);
-      }
-    }
-  }
-
-  std::size_t new_len = active_count_ - cnt;
-  for (std::size_t uid = 0U; uid < uniq_len; ++uid) {
-    if (prods[uid].coeff == 0) {
-      continue;
-    }
-    if (const auto sid_opt = table_find(prods[uid].term, prods[uid].hash); !sid_opt.has_value()) {
-      ++new_len;
-    } else if (ring_.add(slot_coeffs_[*sid_opt], prods[uid].coeff) == 0) {
-      --new_len;
-    }
-  }
+  collect_probe_prods(bucket, v, rhs, prods);
+  const std::size_t uniq_len = dedup_probe_prods(ring_, prods, probe_scratch_.ht);
+  const std::size_t new_len = count_probe_new_len(cnt, prods, uniq_len);
   if (new_len > limit) {
     return make_unexpected(SizeLimitExceeded{new_len, limit});
   }
@@ -820,7 +847,7 @@ ARISCA_NOINLINE void apply_neg_additions(
 
 }  // namespace
 
-void IndexedPoly::neg_var(VarId v) {
+ARISCA_NOINLINE void IndexedPoly::neg_var(VarId v) {
   const auto idx = find_var_bucket(v);
   if (!idx.has_value()) {
     return;
@@ -844,7 +871,7 @@ void IndexedPoly::neg_var(VarId v) {
   apply_neg_additions(*this, additions);
 }
 
-void IndexedPoly::shrink_if_sparse() {
+ARISCA_NOINLINE void IndexedPoly::shrink_if_sparse() {
   if (active_count_ == 0U) {
     slot_coeffs_.clear();
     slots_.clear();
@@ -864,33 +891,27 @@ void IndexedPoly::shrink_if_sparse() {
   }
 }
 
-Expected<void, SizeLimitExceeded> IndexedPoly::substitute_checked(const SubstQuery& q) {
-  const VarId v = q.v;
-  const Polynomial& rhs = *q.rhs;
-  const std::optional<std::size_t> limit = q.limit;
-  auto taken = take_var_bucket(v);
-  if (!taken.has_value() || taken->count == 0U) {
-    return {};
-  }
-  VarBucket bucket = std::move(*taken);
-  const std::size_t n_rhs = rhs.terms.size();
-  const std::size_t max_prod = sat_mul(static_cast<std::size_t>(bucket.count), n_rhs);
-  if (q.prod_limit.has_value() && max_prod > *q.prod_limit) {
-    restore_var_bucket(std::move(bucket));
-    return make_unexpected(SizeLimitExceeded{max_prod, *q.prod_limit});
-  }
-  if (limit.has_value()) {
-    const std::size_t cap = std::max<std::size_t>(sat_mul(*limit, 8U), 65536U);
-    if (max_prod > cap) {
-      restore_var_bucket(std::move(bucket));
-      return make_unexpected(SizeLimitExceeded{max_prod, *limit});
+ARISCA_NOINLINE void IndexedPoly::insert_subst_products(
+    IndexedPoly& poly,
+    const CoeffRing& ring,
+    VarId v,
+    std::span<const TakenMono> taken_v,
+    std::span<const Mono> rhs_terms) {
+  for (const TakenMono& tm : taken_v) {
+    for (const Mono& rm : rhs_terms) {
+      const u128 c = ring.mul(tm.coeff, rm.coeff);
+      if (c != 0) {
+        if (auto res = tm.term.union_without(v, rm.term); res.has_value()) {
+          poly.insert_or_add(std::move(res->first), res->second, c);
+        }
+      }
     }
   }
+}
 
-  struct TakenMono {
-    u128 coeff{0};
-    Term term;
-  };
+ARISCA_NOINLINE std::vector<IndexedPoly::TakenMono> IndexedPoly::collect_taken_var_terms(
+    VarId v,
+    const VarBucket& bucket) {
   std::vector<TakenMono> taken_v;
   taken_v.reserve(static_cast<std::size_t>(bucket.count));
   for (const SlotRef& r : bucket.refs()) {
@@ -915,17 +936,35 @@ Expected<void, SizeLimitExceeded> IndexedPoly::substitute_checked(const SubstQue
     }
     taken_v.push_back(TakenMono{m_coeff, std::move(m_term)});
   }
+  return taken_v;
+}
 
-  for (const TakenMono& tm : taken_v) {
-    for (const Mono& rm : rhs.terms) {
-      const u128 c = ring_.mul(tm.coeff, rm.coeff);
-      if (c != 0) {
-        if (auto res = tm.term.union_without(v, rm.term); res.has_value()) {
-          insert_or_add(std::move(res->first), res->second, c);
-        }
-      }
+ARISCA_NOINLINE Expected<void, SizeLimitExceeded> IndexedPoly::substitute_checked(
+    const SubstQuery& q) {
+  const VarId v = q.v;
+  const Polynomial& rhs = *q.rhs;
+  const std::optional<std::size_t> limit = q.limit;
+  auto taken = take_var_bucket(v);
+  if (!taken.has_value() || taken->count == 0U) {
+    return {};
+  }
+  VarBucket bucket = std::move(*taken);
+  const std::size_t n_rhs = rhs.terms.size();
+  const std::size_t max_prod = sat_mul(static_cast<std::size_t>(bucket.count), n_rhs);
+  if (q.prod_limit.has_value() && max_prod > *q.prod_limit) {
+    restore_var_bucket(std::move(bucket));
+    return make_unexpected(SizeLimitExceeded{max_prod, *q.prod_limit});
+  }
+  if (limit.has_value()) {
+    const std::size_t cap = std::max<std::size_t>(sat_mul(*limit, 8U), 65536U);
+    if (max_prod > cap) {
+      restore_var_bucket(std::move(bucket));
+      return make_unexpected(SizeLimitExceeded{max_prod, *limit});
     }
   }
+
+  std::vector<TakenMono> taken_v = collect_taken_var_terms(v, bucket);
+  insert_subst_products(*this, ring_, v, taken_v, rhs.terms);
 
   shrink_if_sparse();
   if (limit.has_value() && active_count_ > *limit) {

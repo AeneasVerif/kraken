@@ -2,7 +2,7 @@ CXX        ?= g++
 CXXFLAGS   ?= -std=c++20 -O3 -Wall -Wextra -Werror
 BUILD      ?= /tmp/cec_tools_build
 ARISCA_DIR ?= ../../LeanQbe/T/Examples/Arisca/WasmGuestFull/src
-ARISCA_OBJ  = $(BUILD)/arisca_circuit.o $(BUILD)/arisca_poly.o $(BUILD)/arisca_art_emit.o $(BUILD)/arisca_reduce.o
+ARISCA_OBJ  = $(BUILD)/arisca_circuit.o $(BUILD)/arisca_poly.o $(BUILD)/arisca_art_emit.o $(BUILD)/arisca_reduce.o $(BUILD)/arisca_solve_driver.o
 
 .PHONY: all clean
 

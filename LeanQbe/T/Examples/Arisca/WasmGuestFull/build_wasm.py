@@ -37,7 +37,7 @@ def default_wasm_dir() -> Path:
 DEFAULT_WASM_DIR = default_wasm_dir()
 WASM_NAME = "arisca_certgen_cpp.wasm"
 
-SOLVER_SRCS = ("circuit", "poly", "art_emit", "reduce")
+SOLVER_SRCS = ("circuit", "poly", "art_emit", "reduce", "solve_driver")
 
 DEFAULT_OPT_FLAGS = [
     "-O2",

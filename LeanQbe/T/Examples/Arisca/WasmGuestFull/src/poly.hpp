@@ -395,6 +395,8 @@ struct SubstQuery {
 /// proportional open-addressed `var_ht_` table.
 class IndexedPoly {
  public:
+  IndexedPoly() noexcept = default;
+
   [[nodiscard]] static IndexedPoly zero(const CoeffRing& ring, VarSpace vs);
   [[nodiscard]] static IndexedPoly from_polynomial(Polynomial p, VarSpace vs);
 
@@ -604,6 +606,43 @@ class IndexedPoly {
   void dec_var_count(VarId v);
   void add_var_slot(VarId v, uint32_t sid, uint32_t gen);
   void shrink_if_sparse();
+
+  struct TakenMono {
+    u128 coeff{0};
+    Term term;
+  };
+
+  struct ProbeMono {
+    u128 coeff{0};
+    uint64_t hash{0};
+    Term term;
+  };
+
+  [[nodiscard]] bool try_add_existing_slot(uint32_t sid, const u128& coeff);
+  void insert_new_slot(Term term, uint64_t h, const u128& coeff);
+  [[nodiscard]] std::vector<TakenMono> collect_taken_var_terms(
+      VarId v,
+      const VarBucket& bucket);
+  static void insert_subst_products(
+      IndexedPoly& poly,
+      const CoeffRing& ring,
+      VarId v,
+      std::span<const TakenMono> taken_v,
+      std::span<const Mono> rhs_terms);
+
+  void collect_probe_prods(
+      const VarBucket& bucket,
+      VarId v,
+      const Polynomial& rhs,
+      std::vector<ProbeMono>& prods) const;
+  static std::size_t dedup_probe_prods(
+      const CoeffRing& ring,
+      std::vector<ProbeMono>& prods,
+      std::vector<uint32_t>& ht);
+  [[nodiscard]] std::size_t count_probe_new_len(
+      std::size_t cnt,
+      std::span<const ProbeMono> prods,
+      std::size_t uniq_len) const;
 
   struct ProbeScratch {
     std::vector<uint32_t> ht;
