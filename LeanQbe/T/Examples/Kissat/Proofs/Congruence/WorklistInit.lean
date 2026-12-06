@@ -16,10 +16,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.WorklistHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.WorklistPhases
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Logic.ControlComb
@@ -47,7 +44,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open Std Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -478,7 +475,7 @@ public theorem wl_mrg_rehashLoop_wp (Γ : Env)
                           have htk1 : (tk + 1 : BitVec 64).toNat = tk.toNat + 1 := by bv_omega
                           have hht_o_eq : (BitVec.ofNat 64 ht_off).toNat = ht_off :=
                             Nat.mod_eq_of_lt (by omega)
-                          c0_hcall hEval
+                          refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hEval
                           refine ⟨congAndArityMax, F0, F_cur, hb, vsb, vsb.scratch_buf,
                             g_len.toNat, occ_bkt, bkt_off, tail_off, inq_off, q_off, R,
                             Nat.le_refl _, hcb.arr_lens, hcb.core, hclrb, hcb.repr_inv, hht_pos,
@@ -1825,7 +1822,7 @@ public theorem wl_mrg_bktEval_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hEval
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hEval
       refine ⟨congAndArityMax, F0, F_cur, hb, vsb, vsb.scratch_buf,
         g_len, occ_bkt, bkt_off, tail_off, inq_off, q_off, R,
         Nat.le_refl _, hcb.arr_lens, hcb.core, hclrb, hcb.repr_inv,

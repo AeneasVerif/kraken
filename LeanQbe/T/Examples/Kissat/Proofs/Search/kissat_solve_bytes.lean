@@ -7,9 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_solve_bytes
 public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_solve_bytes_seeded
 public import LeanQbe.T.Examples.Kissat.Src.Search
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_solve_bytes` (`Proofs.Search.kissat_solve_bytes`)
@@ -26,7 +24,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Search
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Lib
 open LeanQbe.T.Examples.Kissat.Spec.Search
@@ -41,7 +39,9 @@ public theorem kissat_solve_bytes_wp (Γ : Env)
   unfold solveBytesSpec Solver.solveBytesSpec FnContract.toSpec at hs
   obtain ⟨⟨cnfBytes, wlen⟩, R, hpre, hm, hk⟩ := hs
   unfold Func.wp kissat_solve_bytes_body
-  c0_hcall hSeeded
+  refine wp_call_of_spec _ _ ?_
+  dsimp only [vals, Arg.val]
+  apply hSeeded
   unfold solveBytesSeededSpec FnContract.toSpec
   refine ⟨(cnfBytes, wlen), R, hpre, hm, ?_⟩
   rintro ⟨r, ⟨⟩⟩ ⟨⟩ m' hpost hm'
@@ -60,7 +60,9 @@ public theorem kissat_solve_bytes_dual_wp (Γ : Env)
   unfold Solver.solveBytesDualSpec FnContract.toSpec at hs
   obtain ⟨⟨cnfBytes, wlen⟩, R, hpre, hm, hk⟩ := hs
   unfold Func.wp kissat_solve_bytes_body
-  c0_hcall hSeeded
+  refine wp_call_of_spec _ _ ?_
+  dsimp only [vals, Arg.val]
+  apply hSeeded
   unfold Solver.solveBytesSeededDualSpec FnContract.toSpec
   refine ⟨(cnfBytes, wlen), R, hpre, hm, ?_⟩
   rintro ⟨r, ⟨⟩⟩ ⟨⟩ m' ⟨hpost, hsat⟩ hm'

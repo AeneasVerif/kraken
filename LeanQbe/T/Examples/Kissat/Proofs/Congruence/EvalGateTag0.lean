@@ -17,10 +17,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateAst
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 
@@ -45,7 +42,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open Std Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -1201,7 +1198,7 @@ public theorem ev_tag0_wp (Γ : Env)
                         let R_sort := (Eq (hi0.At hp) ⋆
                           (ArrSet hi0 (congEvalGateArrs.filter (· ≠ .tmp_lits))
                             (vsi0.set .tmp_lits tmpl) ⋆ R))
-                        c0_hcall hSort
+                        refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hSort
                         refine ⟨tmpl, R_sort, by omega,
                           by dsimp only [R_sort]; framecalc using hm_tl,
                           fun tmps ms htl_s hperm_s _ hms => ?_⟩

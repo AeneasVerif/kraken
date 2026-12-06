@@ -8,10 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_push_heap
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_up
 public import LeanQbe.T.Examples.Kissat.Src.Heap
 import LeanQbe.T.Examples.Kissat.Proofs.Heap.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `kissat_push_heap` (`Proofs.Heap.kissat_push_heap`)
@@ -24,7 +21,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Heap
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Heap
 open LeanQbe.T.Examples.Kissat.Src.Heap
@@ -53,14 +50,14 @@ public theorem kissat_push_heap_wp (Γ : Env)
         sym =>
           fsteps
           ftactic =>
-            c0_hcall hUp
+            dsimp only [LeanQbe.T.wp, LeanQbe.T.vals, Arg.val]
+            refine ⟨_, X, ?_, fun ⟨⟩ _ h => h, fun _ _ _ _ h => h⟩
+            apply hUp
             refine ⟨h.set_heap_len (h.heap_len + 1#64),
               hp.set h.heap_len.toNat v, ps.set v.toNat (h.heap_len.setWidth 32), sc, R,
               heapOk_upd (heapOk_set_heap_len _ ⟨hcv_lt, hhp_len, hps_len, hsc_len⟩)
                 (by simp) (by simp),
-              ?_, ?_⟩
-            · framecalc
-            · intro hp' ps' m' hhp' hps' hm'
-              exact hQ (h.heap_len + 1#64) hp' ps' m' (by simp [hhp']) (by simp [hps']) hm'
+              by framecalc, fun hp' ps' m' hhp' hps' hm' => ?_⟩
+            exact hQ (h.heap_len + 1#64) hp' ps' m' (by simp [hhp']) (by simp [hps']) hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Heap

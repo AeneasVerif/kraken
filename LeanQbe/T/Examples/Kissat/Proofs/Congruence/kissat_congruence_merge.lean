@@ -13,10 +13,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -35,7 +32,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -347,7 +344,7 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hFind
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hFind
       have hr0_carve : (array (t := i32) h.repr vs.repr ⋆
           (Eq (h.At hp) ⋆ ArrSet h (congMergeArrs.filter (· ∉ [.repr])) vs ⋆ R)) m0 := by
         rw [mg_carve_repr] at hm0; framecalc
@@ -367,7 +364,7 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
       sym =>
         fsteps_nogrp
         ftactic =>
-          c0_hcall hFind
+          refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hFind
           have hr1_carve : (array (t := i32) h.repr vs1.repr ⋆
               (Eq (h.At hp) ⋆ ArrSet h (congMergeArrs.filter (· ∉ [.repr])) vs1 ⋆ R)) m1 := by
             rw [mg_carve_repr] at hm1_pack; framecalc
@@ -465,7 +462,7 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
                         rw [mg_carve_addBin, show vs3.repr = repr3 from rfl] at hm3_pack
                         framecalc
                       clear hm3_pack
-                      c0_hcall hAddBin
+                      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hAddBin
                       refine ⟨F0, F_cur, hc, vs3.set .arena ar,
                         (array (t := i32) hc.repr repr3 ⋆ R),
                         mergeState_to_addBinOk hst3,
@@ -528,7 +525,8 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
                                         rw [mg_carve_addBin] at hm4_pack
                                         framecalc
                                       clear hm4_pack
-                                      c0_hcall hAddBin
+                                      refine wp_call_of_spec _ _ ?_
+                                      dsimp only [vals, Arg.val]; apply hAddBin
                                       refine ⟨F0, F_cur, h4, vs4.set .arena ar,
                                         (array (t := i32) h4.repr vs4.repr ⋆ R),
                                         mergeState_to_addBinOk hst4,

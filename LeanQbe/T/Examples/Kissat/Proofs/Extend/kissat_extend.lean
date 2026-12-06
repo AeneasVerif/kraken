@@ -9,10 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_extend_stack
 public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_unpermute_model
 public import LeanQbe.T.Examples.Kissat.Src.Extend
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `kissat_extend` (`Proofs.Extend.kissat_extend`)
@@ -25,7 +22,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Extend
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Extend
 open LeanQbe.T.Examples.Kissat.Src.Extend
@@ -38,16 +35,18 @@ public theorem kissat_extend_wp (Γ : Env)
   unfold Func.wp kissat_extend_body
   sym =>
     fsteps
+    fcall hStack
     ftactic =>
-      c0_hcall hStack
-      refine ⟨h, vals, fl, ext, R, hok, hm, fun vals1 m1 hlen1 hm1 => ?_⟩
-      c0_hcall hUnperm
-      refine ⟨h, vals1, ext, array (t := i32) h.flags fl ⋆ R,
-        ⟨hlen1 ▸ hok.vals_len, hok.ext_len, hok.el_le, hok.mv_bound, hok.ec_bound⟩,
-        by framecalc using hm1, fun vals2 m2 hlen2 hm2 => ?_⟩
+      dsimp only [LeanQbe.T.wp, LeanQbe.T.vals, Arg.val]
+      refine ⟨_, X, ?_, fun ⟨⟩ _ h => h, fun _ _ _ _ h => h⟩
+      apply hUnperm
+      refine ⟨h, _, ext, array (t := i32) h.flags fl ⋆ R,
+        ⟨(by assumption : List.length _ = _).symm ▸ hok.vals_len,
+          hok.ext_len, hok.el_le, hok.mv_bound, hok.ec_bound⟩,
+        by framecalc, fun vals2 m2 hlen2 hm2 => ?_⟩
       sym =>
         fsteps
-        ftactic =>
-          exact hQ vals2 m2 (hlen2.trans hlen1) (by framecalc using hm2)
+        tactic =>
+          exact hQ vals2 m2 (hlen2.trans (by assumption)) (by framecalc using hm2)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Extend

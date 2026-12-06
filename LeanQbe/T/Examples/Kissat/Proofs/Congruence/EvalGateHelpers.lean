@@ -18,10 +18,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.GateTheory
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateAst
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 
@@ -46,7 +43,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -938,7 +935,7 @@ public theorem ev_unit_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hUnit
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hUnit
       refine ⟨F0, F_cur, h, vs, _,
         arrLensOk_mono congUnitFoldArrs_sub_evalGate hok.1.arr_lens, hok.1.core, hok.1.repr_inv,
         Or.inr ⟨hok.1.hdr.cur_vars ▸ hlit, hent⟩, hm_sub, ?_⟩
@@ -993,7 +990,7 @@ public theorem ev_equiv_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hEquiv
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hEquiv
       refine ⟨F0, F_cur, h, vs, g_len, ht_off, ht_sz, _,
         arrLensOk_mono congEvalEquivArrs_sub_evalGate hok.1.arr_lens, hok.1.core, hok.1.repr_inv,
         hok.1.hdr.cur_vars ▸ ha, hok.1.hdr.cur_vars ▸ hb, heqv,
@@ -1049,7 +1046,7 @@ public theorem ev_ht_remove_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hHtRemove
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hHtRemove
       refine ⟨h, vs, _, hmv, hsc, arrLensOk_mono congHtRemoveArrs_sub_evalGate hok.1.arr_lens,
         har_mv, ht_pos, ht_cap, hm_sub, ?_⟩
       intro scr' m' hlen' hfr hslots hm'
@@ -1146,7 +1143,7 @@ public theorem ev_add_bin_step_wp (Γ : Env)
         (by simpa only [arrAtom] using hm_tl)
       clear hm_tl
       have hm_ab := ev_carve_heap addBinArrs_sub_evalGate addBinArrs_nodup hm_p0
-      c0_hcall hAddBin
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hAddBin
       refine ⟨F0, F_cur, h, vs, _, cg_addBinOk_of_core hok.1.core.bounds
         (arrLensOk_mono addBinArrs_sub_evalGate hok.1.arr_lens) hok.1.core.witness
         hok.1.core.cur_level_zero,
@@ -1184,7 +1181,7 @@ public theorem ev_add_bin_step_wp (Γ : Env)
                 evCoreOk_oom_antsz hok_ab, hm_oom⟩
             · intro Jg2 hJg2
               have hm_dp := ev_carve_heap densePropArrs_sub_evalGate densePropArrs_nodup hm_m
-              c0_hcall hDenseProp
+              refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hDenseProp
               refine ⟨h_ab, F0, F_cur, vs_m, _, hok_ab.1.core.bounds,
                 arrLensOk_mono densePropArrs_sub_evalGate hok_ab.1.arr_lens,
                 hok_ab.1.core.witness.toLevel0 hok_ab.1.core.cur_level_zero,
@@ -1267,7 +1264,7 @@ public theorem ev_add_bin_step_void_wp (Γ : Env)
         (by simpa only [arrAtom] using hm_tl)
       clear hm_tl
       have hm_ab := ev_carve_heap addBinArrs_sub_evalGate addBinArrs_nodup hm_p0
-      c0_hcall hAddBin
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hAddBin
       refine ⟨F0, F_cur, h, vs, _, cg_addBinOk_of_core hok.1.core.bounds
         (arrLensOk_mono addBinArrs_sub_evalGate hok.1.arr_lens) hok.1.core.witness
         hok.1.core.cur_level_zero,
@@ -1302,7 +1299,7 @@ public theorem ev_add_bin_step_void_wp (Γ : Env)
                 framecalc using hm'
               exact hJg1 () m' ⟨_, vs_m, htmp_m, evCoreOk_oom_antsz hok_ab, hm_oom⟩
             · have hm_dp := ev_carve_heap densePropArrs_sub_evalGate densePropArrs_nodup hm_m
-              c0_hcall hDenseProp
+              refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hDenseProp
               refine ⟨h_ab, F0, F_cur, vs_m, _, hok_ab.1.core.bounds,
                 arrLensOk_mono densePropArrs_sub_evalGate hok_ab.1.arr_lens,
                 hok_ab.1.core.witness.toLevel0 hok_ab.1.core.cur_level_zero,

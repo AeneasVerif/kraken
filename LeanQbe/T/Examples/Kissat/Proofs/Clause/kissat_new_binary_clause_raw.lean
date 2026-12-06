@@ -9,10 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Src.Clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.C0Grind
 
@@ -36,7 +33,7 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Grind
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -181,7 +178,9 @@ public theorem kissat_new_binary_clause_raw_wp (Γ : Env)
           sym =>
             fsteps_nogrp
             ftactic =>
-              c0_hcall hPush'
+              refine wp_call_of_spec _ _ ?_
+              dsimp only [LeanQbe.T.vals, Arg.val]
+              apply hPush'
               refine ⟨h, vs, R, hok.max_vars_lt, hok.wcap_lt, hok.cur_vars_le, hok.wlen_le,
                 hok.arr_lens, hok.layout, (fun _ => hwb_ne), (fun h2 => absurd h2 (by decide)),
                 trivial, hm_f, ?_⟩
@@ -195,7 +194,9 @@ public theorem kissat_new_binary_clause_raw_wp (Γ : Env)
                     subst ok1
                     have hlen1 := addBinRawArrs_lens_push hok.arr_lens rfl rfl
                       hpost1.2.1 hpost1.2.2.1 hpost1.2.2.2.1 hflg_len hgu_len
-                    c0_hcall hPush'
+                    refine wp_call_of_spec _ _ ?_
+                    dsimp only [LeanQbe.T.vals, Arg.val]
+                    apply hPush'
                     refine ⟨h1, vs1, R, hok.max_vars_lt, hok.wcap_lt, hok.cur_vars_le, hpost1.1,
                       hlen1, hpost1.2.2.2.2.1, (fun _ => hwa_ne),
                       (fun h2 => absurd h2 (by decide)), trivial, hm1, ?_⟩
@@ -217,7 +218,9 @@ public theorem kissat_new_binary_clause_raw_wp (Γ : Env)
                             have h2_eq := hm2
                             rw [← FullHdr.At, arrSet_carve_addBinRaw_mark h2 vs2] at h2_eq
                             simpa only [h2, vs2, clauseEmpFrame, sep_emp, sep_assoc] using h2_eq
-                          c0_hcall hMark
+                          refine wp_call_of_spec _ _ ?_
+                          dsimp only [LeanQbe.T.vals, Arg.val]
+                          apply hMark
                           refine ⟨h2, vs2.flags, vs2.glue_used,
                             (ArrSet h2 [.watch_vec, .watch_stk, .wsort] vs2 ⋆ R),
                             (by rw [h2_cv]; exact hcv_32), hcv_le_fl, hgu_len,
@@ -253,7 +256,9 @@ public theorem kissat_new_binary_clause_raw_wp (Γ : Env)
                             · rw [ite_eq_right hc1]
                           have hcv_le_fl1 : h2.cur_vars.toNat ≤ fl1.length := by
                             rw [h2_cv, hfl1_len]; exact hok.cur_vars_le
-                          c0_hcall hMark
+                          refine wp_call_of_spec _ _ ?_
+                          dsimp only [LeanQbe.T.vals, Arg.val]
+                          apply hMark
                           refine ⟨h2, fl1, gu1,
                             (ArrSet h2 [.watch_vec, .watch_stk, .wsort] vs2 ⋆ R),
                             (by rw [h2_cv]; exact hcv_32), hcv_le_fl1, hgu1_len,

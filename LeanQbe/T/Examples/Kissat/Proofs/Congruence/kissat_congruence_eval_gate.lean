@@ -26,10 +26,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateTag0
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateTag1
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateTag2Helpers
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateTag2
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 
@@ -52,7 +49,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open Std Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Src.Congruence
 open LeanQbe.T.Examples.Kissat.Spec
@@ -651,7 +648,7 @@ private theorem ev_raw_ext_tag0_wp (Γ : Env)
         have hm_tl := ev_carve_single_heap (a := .tmp_lits) (by decide) hm0
         change (Eq (h0.At hp) ⋆ array (t := i32) h0.tmp_lits vsi.tmp_lits ⋆
           (ArrSet h0 (congEvalGateArrs.filter (· ≠ .tmp_lits)) vsi ⋆ R)) m0 at hm_tl
-        c0_hcall hSort
+        refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hSort
         refine ⟨vsi.tmp_lits, _, by omega,
           by framecalc using hm_tl, fun tmps m1 htl_s hperm _ hm1 => ?_⟩
         have htl_s' : tmps.length = h0.max_vars.toNat := htl_s.trans htl0
@@ -1013,7 +1010,7 @@ private theorem ev_ht_remove_pre_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hHtRemove
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hHtRemove
       refine ⟨h, vs, _, hmv, hsc,
         fun a ha => hok.1.arr_lens a (congHtRemoveArrs_sub_evalGate ha),
         har_mv, ht_pos, ht_cap, hm_sub, ?_⟩

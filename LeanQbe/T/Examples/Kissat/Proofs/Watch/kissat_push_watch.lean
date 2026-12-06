@@ -8,9 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch_impl
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
 public import LeanQbe.T.Examples.Kissat.Src.Watch
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_push_watch`
@@ -28,7 +26,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Watch
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Src.Watch
 
@@ -41,7 +39,9 @@ public theorem kissat_push_watch_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     · ftactic =>
-        c0_hcall hImpl
+        refine wp_call_of_spec _ _ ?_
+        dsimp only [LeanQbe.T.vals, Arg.val]
+        apply hImpl
         exact ⟨h, vs, R, hb, hl, hlay, hw0, hw1, hm, hQ⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Watch

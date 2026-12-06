@@ -14,10 +14,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CoreHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.GateTheory
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -37,7 +34,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -291,7 +288,7 @@ public theorem kissat_congruence_eval_equiv_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hFind
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hFind
       refine ⟨F_cur, 2 * h0.cur_vars.toNat, vs0.repr,
         Eq (h0.At hp) ⋆ ArrSet h0 (congEvalEquivArrs.filter (· ∉ [.repr])) vs0 ⋆ R,
         hrepr0, ha_lt, sep_cast hm0 (by ac_rfl), ?_⟩
@@ -302,7 +299,7 @@ public theorem kissat_congruence_eval_equiv_wp (Γ : Env)
       sym =>
         fsteps_nogrp
         ftactic =>
-          c0_hcall hFind
+          refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hFind
           refine ⟨F_cur, 2 * h0.cur_vars.toNat, repr1,
             Eq (h0.At hp) ⋆ ArrSet h0 (congEvalEquivArrs.filter (· ∉ [.repr])) vs0 ⋆ R,
             hrepr1, hb_lt, sep_cast hm1' (by ac_rfl), ?_⟩
@@ -329,7 +326,7 @@ public theorem kissat_congruence_eval_equiv_wp (Γ : Env)
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  c0_hcall hEquiv
+                  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hEquiv
                   refine ⟨F0, F_cur, h0, vs2,
                     ArrSet h0 (congEvalEquivArrs.filter (· ∉ congEquivFoldArrs)) vs2 ⋆ R,
                     (fun t ht => hst2.arr_lens t (congEquivFoldArrs_sub_evalEquiv ht)),
@@ -423,7 +420,8 @@ public theorem kissat_congruence_eval_equiv_wp (Γ : Env)
                                       vs3 ⋆ R)) m3 := by
                                   rw [ee_carve_enqVar] at hm3_pack
                                   exact sep_cast hm3_pack (by ac_rfl)
-                                c0_hcall hEnq
+                                refine wp_call_of_spec _ _ ?_
+                                dsimp only [vals, Arg.val]; apply hEnq
                                 refine ⟨h3, vs3, g_len, ht_off, ht_sz,
                                   ArrSet h3 (congEvalEquivArrs.filter (· ∉ congEnqVarArrs)) vs3 ⋆
                                     R,

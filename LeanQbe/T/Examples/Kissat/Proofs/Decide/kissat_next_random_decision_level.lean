@@ -16,10 +16,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_to_u64
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -35,7 +32,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Decide
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Src.Decide
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Limits
@@ -190,7 +187,9 @@ public theorem kissat_next_random_decision_level_wp_framed
         have hcv_lt : h.cur_vars.toNat < 2 ^ 32 := hok.cur_vars_lt
         have hvals_le : 2 * h.cur_vars.toNat ≤ vs.values.length := hok.values_le
         have hfl_le : h.cur_vars.toNat ≤ vs.flags.length := hok.flags_le
-        c0_hcall hMode
+        refine wp_call_of_spec _ _ ?_
+        dsimp only [vals, Arg.val]
+        apply hMode
         refine ⟨h, vs, F, R, hok, hInv, by rw [randecArrs_unfold_sep]; framecalc, ?_⟩
         intro h1 gu1 F1 m1 h1_core h1_ph hpre1 hok1 hInv1 hm1
         have h1_cfg := h1_core.cfg
@@ -211,7 +210,9 @@ public theorem kissat_next_random_decision_level_wp_framed
         sym =>
           fsteps_nogrp
           ftactic => (
-            c0_hcall hGet64
+            refine wp_call_of_spec _ _ ?_
+            dsimp only [vals, Arg.val]
+            apply hGet64
             refine ⟨h1, { vs with glue_used := gu1 }, F1, R, h1_ok gu1 hok1.1, hInv1,
               by rw [randecArrs_unfold_sep, h1_v, h1_f, h1_gu]; framecalc, ?_⟩
             sym =>
@@ -258,7 +259,9 @@ public theorem kissat_next_random_decision_level_wp_framed
                                           · ftactic => (
                                               have htries_lt : tries.toNat < maxT.toNat := by
                                                 assumption
-                                              c0_hcall hLcg
+                                              refine wp_call_of_spec _ _ ?_
+                                              dsimp only [vals, Arg.val]
+                                              apply hLcg
                                               refine ⟨h1.set_rng_state rng,
                                                 { vs with glue_used := gu4 }, F1, R,
                                                 randecOk_set_rng rng (h1_ok gu4 hlen4), hInv4, by
@@ -365,7 +368,9 @@ public theorem kissat_next_random_decision_level_wp_framed
                                       rwa [set_rng_state_self] at hr)
                                     hok1.1 hpre1 hInv1 hm1
                               · ftactic => (
-                                  c0_hcall hGet64
+                                  refine wp_call_of_spec _ _ ?_
+                                  dsimp only [vals, Arg.val]
+                                  apply hGet64
                                   refine ⟨h1, { vs with glue_used := gu1 }, F1, R, h1_ok gu1 hok1.1,
                                     hInv1, by rw [rdU, h1_v, h1_f, h1_gu]; framecalc, ?_⟩
                                   sym =>
@@ -377,7 +382,9 @@ public theorem kissat_next_random_decision_level_wp_framed
                                             rwa [set_rng_state_self] at hr)
                                           hok1.1 hpre1 hInv1 hm1
                                     · ftactic => (
-                                        c0_hcall hGet64
+                                        refine wp_call_of_spec _ _ ?_
+                                        dsimp only [vals, Arg.val]
+                                        apply hGet64
                                         refine ⟨h1, { vs with glue_used := gu1 }, F1, R,
                                           h1_ok gu1 hok1.1, hInv1, by
                                             rw [randecArrs_unfold_sep, h1_v, h1_f, h1_gu]
@@ -386,7 +393,9 @@ public theorem kissat_next_random_decision_level_wp_framed
                                         sym =>
                                           fsteps_nogrp
                                           ftactic => (
-                                            c0_hcall hSet64
+                                            refine wp_call_of_spec _ _ ?_
+                                            dsimp only [vals, Arg.val]
+                                            apply hSet64
                                             refine ⟨h1, { vs with glue_used := gu1 }, F1, R,
                                               h1_ok gu1 hok1.1, hInv1,
                                               by
@@ -411,17 +420,23 @@ public theorem kissat_next_random_decision_level_wp_framed
                                                   sym =>
                                                     fsteps_nogrp
                                                     ftactic => (
-                                                      c0_hcall hLog10
+                                                      refine wp_call_of_spec _ _ ?_
+                                                      dsimp only [vals, Arg.val]
+                                                      apply hLog10
                                                       intro lg
                                                       sym =>
                                                         fsteps_nogrp
                                                         ftactic => (
-                                                          c0_hcall hMul
+                                                          refine wp_call_of_spec _ _ ?_
+                                                          dsimp only [vals, Arg.val]
+                                                          apply hMul
                                                           intro m_len
                                                           sym =>
                                                             fsteps_nogrp
                                                             ftactic => (
-                                                              c0_hcall hToU64
+                                                              refine wp_call_of_spec _ _ ?_
+                                                              dsimp only [vals, Arg.val]
+                                                              apply hToU64
                                                               intro len1
                                                               sym =>
                                                                 fsteps_nogrp
@@ -434,17 +449,29 @@ public theorem kissat_next_random_decision_level_wp_framed
                                                                     sym =>
                                                                       fsteps_nogrp
                                                                       ftactic => (
-                                                                        c0_hcall hMul
+                                                                        refine wp_call_of_spec
+                                                                          _ _ ?_
+                                                                        dsimp only [vals, Arg.val]
+                                                                        apply hMul
                                                                         intro m_d
                                                                         sym =>
                                                                           fsteps_nogrp
                                                                           ftactic => (
-                                                                            c0_hcall hToU64
+                                                                            refine wp_call_of_spec
+                                                                              _ _ ?_
+                                                                            dsimp only
+                                                                              [vals, Arg.val]
+                                                                            apply hToU64
                                                                             intro delta
                                                                             sym =>
                                                                               fsteps_nogrp
                                                                               ftactic => (
-                                                                                c0_hcall hSet64
+                                                                                refine
+                                                                                  wp_call_of_spec
+                                                                                  _ _ ?_
+                                                                                dsimp only
+                                                                                  [vals, Arg.val]
+                                                                                apply hSet64
                                                                                 refine ⟨h1,
                                                                                   { vs with
                                                                                     glue_used :=
@@ -473,7 +500,13 @@ public theorem kissat_next_random_decision_level_wp_framed
                                                                                 sym =>
                                                                                   fsteps_nogrp
                                                                                   ftactic => (
-                                                                                    c0_hcall hSet64
+                                                                                    refine
+                                                                                     wp_call_of_spec
+                                                                                     _ _ ?_
+                                                                                    dsimp only
+                                                                                      [vals,
+                                                                                        Arg.val]
+                                                                                    apply hSet64
                                                                                     refine ⟨h1,
                                                                                       { vs with
                                                                                         glue_used :=

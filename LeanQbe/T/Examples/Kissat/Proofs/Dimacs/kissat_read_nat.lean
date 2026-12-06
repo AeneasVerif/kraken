@@ -9,9 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_is_digit
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_is_ws
 public import LeanQbe.T.Examples.Kissat.Src.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.Basic
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `kissat_read_nat` (`Proofs.Dimacs.kissat_read_nat`)
@@ -26,7 +24,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Dimacs
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec.Dimacs
 open LeanQbe.T.Examples.Kissat.Src.Dimacs
@@ -45,9 +43,11 @@ theorem kissat_read_nat_wp (Γ : Env)
         rw [hnil] at hQ; dsimp only at hQ; exact hQ
     · ftactic =>
         have hi0_lt : i0 < bs.length := cursor_lt_of_not_mod_le hcur hbound hi0 (by assumption)
-        c0_hcall hDig
-        · simp only [kissatIsDigitSpec]
-          sym =>
+        refine wp_call_of_spec _ _ ?_
+        dsimp only [LeanQbe.T.vals, Arg.val]
+        apply hDig
+        simp only [kissatIsDigitSpec]
+        sym =>
             fsteps_nogrp
             · ftactic =>
                 have hdig0 : isDimacsDigit bs[i0] = true := by
@@ -100,9 +100,11 @@ theorem kissat_read_nat_wp (Γ : Env)
                       · ftactic =>
                           have hk_lt : k < bs.length :=
                             cursor_lt_of_mod_lt hbound hkl (by assumption)
-                          c0_hcall hDig
-                          · simp only [kissatIsDigitSpec]
-                            sym =>
+                          refine wp_call_of_spec _ _ ?_
+                          dsimp only [LeanQbe.T.vals, Arg.val]
+                          apply hDig
+                          simp only [kissatIsDigitSpec]
+                          sym =>
                               fsteps_nogrp
                               · ftactic =>
                                   have hdig_k : isDimacsDigit bs[k] = true := by
@@ -146,9 +148,11 @@ theorem kissat_read_nat_wp (Γ : Env)
                                     rw [← isDigitWord_ofUInt8, ← u8_toBitVec_zext64,
                                       ← ofInt_ofBytes_take1 bs k hk_lt]
                                     assumption
-                                  c0_hcall hWs
-                                  · simp only [kissatIsWsSpec]
-                                    sym =>
+                                  refine wp_call_of_spec _ _ ?_
+                                  dsimp only [LeanQbe.T.vals, Arg.val]
+                                  apply hWs
+                                  simp only [kissatIsWsSpec]
+                                  sym =>
                                       fsteps_nogrp
                                       · ftactic =>
                                           have hws_k : isDimacsWs bs[k] = true := by

@@ -10,9 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_deactivate_variabl
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Basic
 public import LeanQbe.T.Examples.Kissat.Src.Backtrack
 import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Deps
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 
@@ -30,7 +28,8 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Backtrack
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC ProofUtil
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+  ProofUtil
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Src.Backtrack
@@ -410,7 +409,9 @@ private theorem kissat_assign_at_level_lvl0_wp (Γ : Env)
                             rw [hpk_1, hpk_2, hpk_r] at hm_g3'
                             try rw [hdiv_nat] at hm_g3'
                             have hdeact_m := hdeact_m_of hm_g3'
-                            c0_hcall hDeact
+                            refine wp_call_of_spec _ _ ?_
+                            dsimp only [LeanQbe.T.vals, Arg.val]
+                            apply hDeact
                             refine ⟨h_u, vals', fl, qp, qn, qs, hp, ps, sc, _,
                               (by rw [hcv_u]; omega), hvals'_len,
                               (by rw [hcv_u]; exact hfl_len), (by rw [hcv_u]; exact hdeact.qp_len),

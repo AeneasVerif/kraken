@@ -8,10 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause
 public import LeanQbe.T.Examples.Kissat.Src.Clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc WP Proof of `kissat_new_binary_clause` (`Proofs.Clause.kissat_new_binary_clause`)
@@ -31,7 +28,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -46,7 +43,9 @@ public theorem kissat_new_binary_clause_wp_framed (Γ : Env)
     ∀ p m Q X, S p m Q X → Func.wp Γ kissat_new_binary_clause_body p m Q X := by
   rintro ⟨hp, a, b, ⟨⟩⟩ m Q X hspec
   unfold Func.wp kissat_new_binary_clause_body
-  c0_hcall hImpl
+  refine wp_call_of_spec _ _ ?_
+  dsimp only [LeanQbe.T.vals, Arg.val]
+  apply hImpl
   exact hspec
 
 /-- Canonical soundness proof for `kissat_new_binary_clause` against `Spec.Clause.addBinTopSpec`. -/

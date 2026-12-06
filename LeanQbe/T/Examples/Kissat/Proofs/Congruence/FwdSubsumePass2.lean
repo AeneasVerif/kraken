@@ -17,10 +17,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.FwdSubsumeHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.FwdSubsumePhases
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.FwdSubsumePhases2
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 
@@ -44,7 +41,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -313,7 +310,7 @@ private theorem fs_pass2_push_wp (Γ : Env) (hWatchPush : Γ.Has "kissat_push_wa
                     have hmc_wp : (Eq (h.At hp) ⋆ ArrSet h watchPushArrs vs ⋆
                         (ArrSet h (congFwdSubsumeArrs.filter (· ∉ watchPushArrs)) vs ⋆ R)) mc := by
                       rw [fs_carve_watchPush] at hmc; framecalc
-                    c0_hcall hWatchPush
+                    refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hWatchPush
                     refine ⟨h, vs, _, cg_watchHdrBounds_of_denseHdr hst.core.bounds,
                       fun a ha => hst.arr_lens a (watchPushArrs_sub_fwdSubsume ha), hdw.layout,
                       (fun h1 => absurd h1 (by decide)),
@@ -561,7 +558,7 @@ private theorem fs_pass2_unit_wp (Γ : Env) (hAddUnit : Γ.Has "kissat_assign_un
         fsteps_nogrp
         ftactic =>
           clear hm_d_tmp
-          c0_hcall hAddUnit
+          refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hAddUnit
           refine ⟨F0, F_cur, h_d, vs_mg,
             ArrSet h_d (congFwdSubsumeArrs.filter (· ∉ assignUnitArrs)) vs_mg ⋆ R,
             cg_assignUnitOk_of_core hst_d.core.bounds

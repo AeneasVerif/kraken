@@ -24,10 +24,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_sync_tier_limits
 public import LeanQbe.T.Examples.Kissat.Proofs.Restart.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Restart.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
@@ -43,7 +40,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Restart
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Src.Restart
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Config
@@ -240,14 +237,18 @@ private theorem switchMode_after_jm
     have hInv2 : HInv hp h2 vs1 F1 := ctx.trans_mod hmod12 hgl1 hInv1
     rw [ArrSet.congr_hdr (show h1.CfgEq h2 from by rw [hh2_eq]; rfl)] at hm1
     sym => fsteps_nogrp; ftactic => (
-      c0_hcall hSync
+      refine wp_call_of_spec _ _ ?_
+      dsimp only [vals, Arg.val]
+      apply hSync
       refine ⟨h2, ext1, vs1, F1, R, hm6_1, hInv2, by rw [hh2_eq]; framecalc, ?_⟩
       intro h2a ext1a m1a h22a_core hSw22a hm6_1a hInv2a hm1a
       have h02a_core : CoreHdrEq h h2a := h01_core.trans (hc12_core.trans h22a_core)
       have hSw02a : PSw h h2a := ctx.hSwTrans hSw02 hSw22a
       clear hm1
       sym => fsteps_nogrp; ftactic => (
-        c0_hcall hEmaSwap
+        refine wp_call_of_spec _ _ ?_
+        dsimp only [vals, Arg.val]
+        apply hEmaSwap
         refine ⟨h2a, vs1, F1, array64 (hp - 2304#64) ext1a ⋆ R, hgl1, hInv2a, by framecalc, ?_⟩
         intro h3 vs3 F3 m2 h2a3_core hSw2a3 hfl3 hVs13 _hgu3 hinit3 _hst3 hInv3 hm2
         have h03_core : CoreHdrEq h h3 := h02a_core.trans h2a3_core
@@ -257,7 +258,9 @@ private theorem switchMode_after_jm
         have hgl3 : vs3.glue_used.length = 64 := hinit3.1
         clear hm1a
         sym => fsteps_nogrp; ftactic => (
-        c0_hcall hDrInit
+        refine wp_call_of_spec _ _ ?_
+        dsimp only [vals, Arg.val]
+        apply hDrInit
         refine ⟨h3, ext1a, vs3, F3, R, hm6_1a, hInv3, by framecalc, ?_⟩
         intro ext2 m3 hm6_2 _ _ hInv3' hm3
         clear hm2
@@ -306,7 +309,9 @@ private theorem switchMode_after_jm
                             ArrSet.congr_hdr (show h3.CfgEq h4 from rfl) ▸ hm4
                           clear hm4
                           sym => fsteps_nogrp; ftactic => (
-                            c0_hcall hGet64
+                            refine wp_call_of_spec _ _ ?_
+                            dsimp only [vals, Arg.val]
+                            apply hGet64
                             refine ⟨h4, vs3, F3, array64 (hp - 2304#64) ext3 ⋆ R, hgl3, hInv4,
                               by framecalc, ?_⟩
                             clear hm4'
@@ -318,13 +323,17 @@ private theorem switchMode_after_jm
                               sym =>
                                 fsteps_nogrp
                                 · ftactic => (
-                                              c0_hcall hGet64
+                                              refine wp_call_of_spec _ _ ?_
+                                              dsimp only [vals, Arg.val]
+                                              apply hGet64
                                               refine ⟨h4, vs3, F3, array64 (hp - 2304#64) ext3 ⋆ R,
                                                 hgl3, hInv4, by framecalc, ?_⟩
                                               let rseq0 := if (60#64 : BitVec 64).toNat < 63 then
                                                 extGet64Val vs3.glue_used 60 else 0#64
                                               sym => fsteps_nogrp; ftactic => (
-                                                c0_hcall hSet64
+                                                refine wp_call_of_spec _ _ ?_
+                                                dsimp only [vals, Arg.val]
+                                                apply hSet64
                                                 refine ⟨h4, vs3, F3,
                                                   array64 (hp - 2304#64) ext3 ⋆ R,
                                                   hgl3, hInv4, by framecalc, ?_⟩
@@ -344,11 +353,20 @@ private theorem switchMode_after_jm
                                                   · intro Jq qarg m7' hm7'
                                                     subst m7'; rw [Blocks.get_here]
                                                     sym => fsteps_nogrp; ftactic => (
-                                                      c0_hcall hLog; intro lg
+                                                      refine wp_call_of_spec _ _ ?_
+                                                      dsimp only [vals, Arg.val]
+                                                      apply hLog
+                                                      intro lg
                                                       sym => fsteps_nogrp; ftactic => (
-                                                        c0_hcall hMul; intro p_rl
+                                                        refine wp_call_of_spec _ _ ?_
+                                                        dsimp only [vals, Arg.val]
+                                                        apply hMul
+                                                        intro p_rl
                                                         sym => fsteps_nogrp; ftactic => (
-                                                          c0_hcall hTo; intro rlen
+                                                          refine wp_call_of_spec _ _ ?_
+                                                          dsimp only [vals, Arg.val]
+                                                          apply hTo
+                                                          intro rlen
                                                           sym => fsteps_nogrp; ftactic => (
                                                             refine wp_join_state (ts := [i64])
                                                               (fun r => (r, ()))
@@ -356,11 +374,19 @@ private theorem switchMode_after_jm
                                                             · intro Jrl rlen1 m8 hm8
                                                               subst m8; rw [Blocks.get_here]
                                                               sym => fsteps_nogrp; ftactic => (
-                                                                c0_hcall hMul; intro p_rd
+                                                                refine wp_call_of_spec _ _ ?_
+                                                                dsimp only [vals, Arg.val]
+                                                                apply hMul
+                                                                intro p_rd
                                                                 sym => fsteps_nogrp; ftactic => (
-                                                                  c0_hcall hTo; intro rdelta
+                                                                  refine wp_call_of_spec _ _ ?_
+                                                                  dsimp only [vals, Arg.val]
+                                                                  apply hTo
+                                                                  intro rdelta
                                                                   sym => fsteps_nogrp; ftactic => (
-                                                                    c0_hcall hSet64
+                                                                    refine wp_call_of_spec _ _ ?_
+                                                                    dsimp only [vals, Arg.val]
+                                                                    apply hSet64
                                                                     refine ⟨h4, vs6, F3,
                                                                       array64 (hp - 2304#64) ext3 ⋆
                                                                         R,
@@ -385,7 +411,9 @@ private theorem switchMode_after_jm
                                                                           hgu7_len hgu7_pre)
                                                                     sym =>
                                                                       fsteps_nogrp; ftactic => (
-                                                                      c0_hcall hSet64
+                                                                      refine wp_call_of_spec _ _ ?_
+                                                                      dsimp only [vals, Arg.val]
+                                                                      apply hSet64
                                                                       refine ⟨h4, vs7, F3,
                                                                         array64 (hp - 2304#64)
                                                                           ext3 ⋆ R,
@@ -445,7 +473,10 @@ private theorem switchMode_after_jm
                                   clear hm3b
                                   rw [Blocks.get_here]
                                   sym => fsteps_nogrp; ftactic => (
-                                    c0_hcall hIlog; intro d10 hd10_lo hd10_hi
+                                    refine wp_call_of_spec _ _ ?_
+                                    dsimp only [vals, Arg.val]
+                                    apply hIlog
+                                    intro d10 hd10_lo hd10_hi
                                     refine wp_join_state (ts := [i64]) (fun q => (q, ()))
                                       DeltaInv ?_ ?_
                                     · intro Jd2 q m' hm'
@@ -524,11 +555,20 @@ private theorem kissat_switch_search_mode_to_focused
       · ftactic => (
           let h1 := h.set_stable 0#64
           sym => fsteps_nogrp; ftactic => (
-            c0_hcall hNlog; intro nl
+            refine wp_call_of_spec _ _ ?_
+            dsimp only [vals, Arg.val]
+            apply hNlog
+            intro nl
             sym => fsteps_nogrp; ftactic => (
-              c0_hcall hMul; intro p_mc
+              refine wp_call_of_spec _ _ ?_
+              dsimp only [vals, Arg.val]
+              apply hMul
+              intro p_mc
               sym => fsteps_nogrp; ftactic => (
-                c0_hcall hTo; intro scaled
+                refine wp_call_of_spec _ _ ?_
+                dsimp only [vals, Arg.val]
+                apply hTo
+                intro scaled
                 let h2 := ((h1.set_mode_confl_lim (h.conflicts + scaled)).set_mode_saved_ticks
                   h.search_ticks).set_q_search_idx h.q_last
                 let QsiInv : Mem 64 → Prop := fun m' => ∃ qss : BitVec 64,
@@ -799,13 +839,17 @@ private theorem switchMode_rm_swap
                         rw [← ArrSet.congr_hdr (cfgEq_set_heap_len hc1 hl'), switchMode_mem_unfold]
                         framecalc
                       clear hm_p3
-                      c0_hcall hHeapUp
+                      refine wp_call_of_spec _ _ ?_
+                      dsimp only [vals, Arg.val]
+                      apply hHeapUp
                       refine ⟨h_dec, vs_23, F, array64 (hp - 2304#64) ext ⋆ R,
                         heapOk_of_switch (vs := vs) hok h1_cv hhp_2 hps_3, hInv_23, hm_h, ?_⟩
                       intro hp_u ps_u m_u hhp_u hps_u
                       dsimp only
                       intro hInv_u hm_u
-                      c0_hcall hHeapDown
+                      refine wp_call_of_spec _ _ ?_
+                      dsimp only [vals, Arg.val]
+                      apply hHeapDown
                       refine ⟨h_dec, { vs_23 with heap := hp_u, pos := ps_u }, F,
                         array64 (hp - 2304#64) ext ⋆ R,
                         heapOk_of_switch (vs := vs) hok h1_cv (hhp_u.trans hhp_2)
@@ -1055,7 +1099,9 @@ private theorem kissat_switch_search_mode_to_stable
                 rw [ArrSet.congr_hdr hc1] at hm_rp
                 sym => fsteps_nogrp; ftactic => (
                   clear hm_rp hm_dt
-                  c0_hcall hWm4Get
+                  refine wp_call_of_spec _ _ ?_
+                  dsimp only [vals, Arg.val]
+                  apply hWm4Get
                   refine ⟨h1, ext, vs, F, R, hm6, hInv1, by framecalc, ?_⟩
                   intro wm4 hwm4 hm_wm4
                   sym => fsteps_nogrp; ftactic => (
@@ -1127,7 +1173,9 @@ private theorem kissat_switch_search_mode_to_stable
                                           (switchModeHdrMod_set_heap_len
                                             (switchModeHdrMod_refl h_w) hl)
                                           hhp_l hps_l hgl_w hInv_w
-                                        c0_hcall hHeapPush
+                                        refine wp_call_of_spec _ _ ?_
+                                        dsimp only [vals, Arg.val]
+                                        apply hHeapPush
                                         refine ⟨h_cur, vs_cur, F_w, array64 (hp - 2304#64) ext1 ⋆ R,
                                           hok_p, hInv_cur, by framecalc, ?_⟩
                                         intro hl' hp' ps' m_hp hhp' hps'
@@ -1197,7 +1245,9 @@ private theorem kissat_switch_search_mode_to_stable
                                         (switchModeHdrMod_set_heap_len
                                           (switchModeHdrMod_refl h1) 0#64)
                                       sym => fsteps_nogrp; ftactic => (
-                                        c0_hcall hWm4Set
+                                        refine wp_call_of_spec _ _ ?_
+                                        dsimp only [vals, Arg.val]
+                                        apply hWm4Set
                                         refine ⟨h1_0, ext, vs_ps, F, R, hm6, hok.glue_used_len,
                                           hInv_ps, by
                                           rw [← ArrSet.congr_hdr (show h.CfgEq h1_0 from hc1),

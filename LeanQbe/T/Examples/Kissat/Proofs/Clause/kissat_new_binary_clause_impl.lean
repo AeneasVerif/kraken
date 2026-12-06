@@ -9,10 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Src.Clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.ControlComb
 
@@ -38,7 +35,7 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Grind
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -271,7 +268,9 @@ private theorem addBinFlagsNb_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hMark
+      refine wp_call_of_spec _ _ ?_
+      dsimp only [LeanQbe.T.vals, Arg.val]
+      apply hMark
       refine ⟨h2, vs2.flags, vs2.glue_used,
         (ArrSet h2 [.values, .level, .reason, .trail, .trail_pos, .watch_vec, .watch_stk,
           .phases, .wsort, .q_prev, .q_next, .q_stamp, .heap, .pos, .score] vs2 ⋆ F hp h2 ⋆ R),
@@ -298,7 +297,9 @@ private theorem addBinFlagsNb_wp (Γ : Env)
       sym =>
         fsteps_nogrp
         ftactic =>
-          c0_hcall hMark
+          refine wp_call_of_spec _ _ ?_
+          dsimp only [LeanQbe.T.vals, Arg.val]
+          apply hMark
           refine ⟨h2, fl1, gu1,
             (ArrSet h2 [.values, .level, .reason, .trail, .trail_pos, .watch_vec, .watch_stk,
               .phases, .wsort, .q_prev, .q_next, .q_stamp, .heap, .pos, .score] vs2 ⋆ F hp h2 ⋆ R),
@@ -457,7 +458,9 @@ private theorem addBinPushTail_wp (Γ : Env)
           simpa only [FullHdr.At, sep_assoc] using hm_end
         exact hQ_o m_end hm_end'
   · intro J2 hJ2
-    c0_hcall hPush
+    refine wp_call_of_spec _ _ ?_
+    dsimp only [LeanQbe.T.vals, Arg.val]
+    apply hPush
     refine ⟨h, vs, R, hmv_lt, hwc_lt, hcv_le, hwl_le, hlen, hlay, (fun _ => hwb_ne),
       (fun h2 => absurd h2 (by decide)), hW, hm, ?_⟩
     intro ok1 wlen1 wu1 wvec1 wstk1 wsort1 m1 hpost1 hm1
@@ -471,7 +474,9 @@ private theorem addBinPushTail_wp (Γ : Env)
           have hlen1 := addBinArrs_lens_push hlen rfl rfl
             hpost1.2.1 hpost1.2.2.1 hpost1.2.2.2.1 hflg_len hgu_len
           have hW1 := hW_push h wlen1 wu1 hW hpost1.1
-          c0_hcall hPush
+          refine wp_call_of_spec _ _ ?_
+          dsimp only [LeanQbe.T.vals, Arg.val]
+          apply hPush
           refine ⟨h1, vs1, R, hmv_lt, hwc_lt, hcv_le, hpost1.1, hlen1,
             hpost1.2.2.2.2.1, (fun _ => hwa_ne), (fun h2 => absurd h2 (by decide)), hW1, hm1, ?_⟩
           intro ok2 wlen2 wu2 wvec2 wstk2 wsort2 m2 hpost2 hm2
@@ -674,7 +679,9 @@ public theorem kissat_new_binary_clause_impl_wp_framed (Γ : Env)
             rw [Blocks.get_here]
             have hte_lt : h.trail_end.toNat < h.cur_vars.toNat :=
               clauseTrailOk_trail_end_lt_of_unassigned hok.trail_ok hlt_b hvb0
-            c0_hcall hAssign
+            refine wp_call_of_spec _ _ ?_
+            dsimp only [LeanQbe.T.vals, Arg.val]
+            apply hAssign
             refine ⟨h, vs, R, hok.max_vars_lt, hok.cur_vars_le, hte_lt, hlt_b, hvb0, rfl,
               hok.arr_lens, hW, hpack m h vs.flags rfl hm, ?_⟩
             intro flags' qprev' qnext' heap' pos' phases' unass' unfl' qsi' qss' qf' ql' hl'
@@ -707,7 +714,9 @@ public theorem kissat_new_binary_clause_impl_wp_framed (Γ : Env)
                   have hent_a := entails_unit_of_fals (entails_swap2 hent_ab) hb1
                   have hte_lt : h.trail_end.toNat < h.cur_vars.toNat :=
                     clauseTrailOk_trail_end_lt_of_unassigned hok.trail_ok hlt_a hza
-                  c0_hcall hAssign
+                  refine wp_call_of_spec _ _ ?_
+                  dsimp only [LeanQbe.T.vals, Arg.val]
+                  apply hAssign
                   refine ⟨h, vs, R, hok.max_vars_lt, hok.cur_vars_le, hte_lt, hlt_a, hza, rfl,
                     hok.arr_lens, hW, hpack m h vs.flags rfl hm, ?_⟩
                   intro flags' qprev' qnext' heap' pos' phases' unass' unfl' qsi' qss' qf' ql' hl'

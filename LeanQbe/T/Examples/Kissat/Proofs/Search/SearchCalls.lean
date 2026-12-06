@@ -13,9 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # `SearchMem` Call Wrappers & Termination Measure (`Proofs.Search.SearchCalls`)
@@ -33,7 +31,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Search
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Compact
@@ -684,7 +682,9 @@ public theorem search_call_lucky {Γ : Env}
     wp Γ Q X (.call (as := [i64]) (bs := [i64]) "kissat_lucky" (Arg.var hp, ()) k) m := by
   have hm0 : (SearchMem hp h ext vs ⋆ empHdrFrame hp h ⋆ R) m := by
     unfold empHdrFrame; rw [sep_assoc, sep_comm emp R, ← sep_assoc, sep_emp]; exact hm
-  c0_hcall (hLucky.of_le (searchLuckySpecWith_of_spec empHdrFrame_ok))
+  refine wp_call_of_spec _ _ ?_
+  dsimp only [vals, Arg.val]
+  apply (hLucky.of_le (searchLuckySpecWith_of_spec empHdrFrame_ok))
   exact ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm0,
     fun r h' ext' vs' m' hm6' hc' hb' hl' hr' h20 h02 hex hm' =>
       hk r h' ext' vs' m' hm6' hc' hb' hl' hr' h20 h02 hex (by
@@ -713,7 +713,9 @@ public theorem search_call_propagate {Γ : Env}
       (.call (as := [i64]) (bs := [i64]) "kissat_search_propagate" (Arg.var hp, ()) k) m := by
   have hm0 : (SearchMem hp h ext vs ⋆ empHdrFrame hp h ⋆ R) m := by
     unfold empHdrFrame; rw [sep_assoc, sep_comm emp R, ← sep_assoc, sep_emp]; exact hm
-  c0_hcall (hProp.of_le (searchPropagateSrchSpecWith_of_spec empHdrFrame_ok))
+  refine wp_call_of_spec _ _ ?_
+  dsimp only [vals, Arg.val]
+  apply (hProp.of_le (searchPropagateSrchSpecWith_of_spec empHdrFrame_ok))
   exact ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hl, hw, hm0,
     fun r h' ext' vs' m' hm6' hc' hb' hl' hw' hfl' hte' hr' h1' hm' =>
       hk r h' ext' vs' m' hm6' hc' hb' hl' hw' hfl' hte' hr' h1' (by
@@ -740,7 +742,9 @@ public theorem search_call_analyze {Γ : Env}
     wp Γ Q X (.call (as := [i64]) (bs := [i64]) "kissat_analyze" (Arg.var hp, ()) k) m := by
   have hm0 : (SearchMem hp h ext vs ⋆ empHdrFrame hp h ⋆ R) m := by
     unfold empHdrFrame; rw [sep_assoc, sep_comm emp R, ← sep_assoc, sep_emp]; exact hm
-  c0_hcall (hAnalyze.of_le (searchAnalyzeSpecWith_of_spec empHdrFrame_ok))
+  refine wp_call_of_spec _ _ ?_
+  dsimp only [vals, Arg.val]
+  apply (hAnalyze.of_le (searchAnalyzeSpecWith_of_spec empHdrFrame_ok))
   exact ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hl, hw, hoom, hconfl, hm0,
     fun r h' ext' vs' m' hm6' hc' hb' hl' hr' hfl' h20' h1' hm' =>
       hk r h' ext' vs' m' hm6' hc' hb' hl' hr' hfl' h20' h1' (by
@@ -767,7 +771,9 @@ public theorem search_call_reduce {Γ : Env}
       (Arg.var hp, Arg.imm false, ()) k) m := by
   have hm0 : (SearchMem hp h ext vs ⋆ empHdrFrame hp h ⋆ R) m := by
     unfold empHdrFrame; rw [sep_assoc, sep_comm emp R, ← sep_assoc, sep_emp]; exact hm
-  c0_hcall (hReduce.of_le (searchReduceSpecWith_of_spec empHdrFrame_ok))
+  refine wp_call_of_spec _ _ ?_
+  dsimp only [vals, Arg.val]
+  apply (hReduce.of_le (searchReduceSpecWith_of_spec empHdrFrame_ok))
   exact ⟨rfl, F0, h, ext, vs, R, hm6, hb, hl, hsp, hm0,
     fun r h' ext' vs' m' hm6' hcomp hb' hl' hsp' hr' hfl' h20' hm' =>
       hk r h' ext' vs' m' hm6' hcomp hb' hl' hsp' hr' hfl' h20' (by
@@ -795,7 +801,9 @@ public theorem search_call_simplify {Γ : Env}
       (Arg.var hp, Arg.imm dp, Arg.imm de, ()) k) m := by
   have hm0 : (SearchMem hp h ext vs ⋆ empHdrFrame hp h ⋆ R) m := by
     unfold empHdrFrame; rw [sep_assoc, sep_comm emp R, ← sep_assoc, sep_emp]; exact hm
-  c0_hcall (hSimp.of_le (searchSimplifySpecWith_of_spec empHdrFrame_ok))
+  refine wp_call_of_spec _ _ ?_
+  dsimp only [vals, Arg.val]
+  apply (hSimp.of_le (searchSimplifySpecWith_of_spec empHdrFrame_ok))
   exact ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm0,
     fun r h' ext' vs' m' hm6' hcomp hb' hl' hr' hfl' h20' h1' hm' =>
       hk r h' ext' vs' m' hm6' hcomp hb' hl' hr' hfl' h20' h1' (by

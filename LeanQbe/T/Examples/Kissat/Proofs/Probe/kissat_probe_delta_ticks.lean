@@ -13,9 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Probe
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -33,7 +31,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Probe
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Config
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -56,7 +54,9 @@ public theorem kissat_probe_delta_ticks_wp_framed (Γ : Env) (F : ProbeExtraFram
     fsteps_nogrp
     · ftactic => exact hQ 10000000#64 h ext m hm6 (hHrefl h) (hRefl ext) hm
     · ftactic => (
-        c0_hcall hGetWm
+        refine wp_call_of_spec _ _ ?_
+        dsimp only [LeanQbe.T.vals, Arg.val]
+        apply hGetWm
         dsimp only [dtGetWmSpec]
         refine ⟨h, ext, R, by decide, hm6, ?_, ?_⟩
         · framecalc using hm

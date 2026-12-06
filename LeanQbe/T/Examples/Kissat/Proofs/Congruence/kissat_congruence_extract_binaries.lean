@@ -17,10 +17,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.BinHelpers
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -43,7 +40,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -52,6 +49,21 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Src.Congruence
+
+local macro "step_eb" : tactic =>
+  `(tactic| (
+    repeat (first
+      | rw [wp_let_add_eq]
+      | rw [wp_let_mul_eq]
+      | rw [wp_let_zext_eq]
+      | rw [wp_let_sext_eq]
+      | rw [wp_let_trunc_eq]
+      | rw [wp_let_and_eq]
+      | rw [wp_let_or_eq]
+      | rw [wp_let_cmp_eq _ _ rfl])
+    dsimp only [Arg.val, vals, cast_eq, lift2, liftCmp, CmpOp.evalBits,
+      i64, i32, i8, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+    repeat (first | refine ⟨by decide, ?_⟩ | rw [ite_eq_right_iff]; intro _)))
 
 private theorem eb_call_next {Γ : Env} {hp : BitVec 64} {cr : BitVec 32}
     {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -67,7 +79,7 @@ private theorem eb_call_next {Γ : Env} {hp : BitVec 64} {cr : BitVec 32}
   have hm' : (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
       (ArrSet h (congExtractBinsArrs.filter (· ∉ [.arena])) vs ⋆ R)) m := by
     rw [eb_carve_arena] at hm; exact sep_cast hm (by ac_rfl)
-  c0_hcall hNext
+  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hNext
   exact ⟨h, vs.arena, _, hok, hm', hcont⟩
 
 private theorem eb_call_match {Γ : Env} {hp : BitVec 64} {x l k_lit : BitVec 32}
@@ -92,7 +104,7 @@ private theorem eb_call_match {Γ : Env} {hp : BitVec 64} {x l k_lit : BitVec 32
   have hm' : (Eq (h.At hp) ⋆ ArrSet h congCountBinsArrs vs ⋆
       (ArrSet h (congExtractBinsArrs.filter (· ∉ congCountBinsArrs)) vs ⋆ R)) m := by
     rw [eb_carve_countBins] at hm; exact sep_cast hm (by ac_rfl)
-  c0_hcall hMatch
+  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hMatch
   exact ⟨F_cur, h, h.arena_len.toNat, vs.arena, vs, _, hwb,
     fun t ht => hlen t (congCountBinsArrs_sub_extractBins ht), hmw, hx, hm', hcont⟩
 
@@ -116,7 +128,7 @@ private theorem eb_call_hasBin {Γ : Env} {hp : BitVec 64} {a b : BitVec 32}
   have hm' : (Eq (h.At hp) ⋆ ArrSet h watchBaseArrs vs ⋆
       (ArrSet h (congExtractBinsArrs.filter (· ∉ watchBaseArrs)) vs ⋆ R)) m := by
     rw [eb_carve_watchBase] at hm; exact sep_cast hm (by ac_rfl)
-  c0_hcall hHasBin
+  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hHasBin
   exact ⟨h, F_cur, h.arena_len.toNat, vs.arena, vs, _, hwb,
     fun t ht => hlen t (by revert t ht; decide), hmw, hm', hcont⟩
 
@@ -146,7 +158,7 @@ private theorem eb_call_addBin {Γ : Env} {hp : BitVec 64} {a b : BitVec 32}
   have hm' : (Eq (h.At hp) ⋆ ArrSet h addBinArrs vs ⋆
       (ArrSet h (congExtractBinsArrs.filter (· ∉ addBinArrs)) vs ⋆ R)) m := by
     rw [eb_carve_addBin] at hm; exact sep_cast hm (by ac_rfl)
-  c0_hcall hAddBin
+  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hAddBin
   refine ⟨F0, F_cur, h, vs, _,
     cg_addBinOk_of_core hc.bounds (fun t ht => hlen t (addBinArrs_sub_extractBins ht))
       hc.witness hc.cur_level_zero,
@@ -569,7 +581,7 @@ private theorem eb_phase2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hlay_l : WatchStackLayout h.cur_vars.toNat h.wlen.toNat vsl.watch_vec vsl.watch_stk := by
     have hwt := hcl.witness.watches; unfold ModeWatchesInv at hwt; split at hwt <;> exact hwt.layout
   dsimp only [eb_phase2_expr]
-  c0_hcall hSortBin
+  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hSortBin
   refine ⟨h, vsl, _, cg_watchHdrBounds_of_denseHdr hcl.bounds,
     fun t ht => hlenl t (by revert t ht; decide), hlay_l, hmp_wb,
     fun wstk' m_w hwl' hlay' hsort hm_w => ?_⟩
@@ -600,12 +612,17 @@ private theorem eb_phase2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
       (fun _ hl => by simp at hl ⊢; rcases hl with rfl | rfl <;> simp) hent⟩
   have hnp_half : (npairs >>> (1 : Nat)).toNat = npairs.toNat / 2 := by
     rw [BitVec.toNat_ushiftRight]; simp [Nat.shiftRight_eq_div_pow]
-  c0_hsteps_nogrp
-  c0_hcall hSortLex
+  dsimp only
+  rw [wp_let_sext_eq, wp_let_lshr_eq]
+  dsimp only [Arg.val, vals, cast_eq, lift2, i64, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+  repeat (first | refine ⟨by decide, ?_⟩ | rw [ite_eq_right_iff]; intro _)
+  rw [show (BitVec.signExtend 64 1).toNat % 64 = 1 from by decide]
+  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hSortLex
   refine ⟨P_lex, scr_l, _, hP_sym, by rw [hnp_half]; omega, by omega,
     fun j hj => hpairs j (by
       change j < (npairs >>> (1 : Nat)).toNat at hj; rw [hnp_half] at hj; omega),
     hm_w_sav, fun scr_s m_s hscr_sl hpairs_s _ hm_s => ?_⟩
+  dsimp only
   let vss := vsw.set .scratch_buf scr_s
   have ⟨hlens, hcs⟩ := eb_core_with_scr hcw hlenw (hscr_sl.trans hscrl_l)
   have hvss_ar : vss.arena = vs.arena := hvs_l_ar
@@ -617,130 +634,134 @@ private theorem eb_phase2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
         ArrSet h (congExtractBinsArrs.filter (· ∉ [.scratch_buf, .arena, .values])) vsw) ⋆
         R) m_s := sep_cast hm_s (by ac_rfl)
     rwa [eb_merge_scr h vsw scr_s] at hm
-  c0_hstep; c0_hsteps_nogrp
-  refine LeanQbe.T.wp_loop_inv (ts := [i64])
-    (fun (bi, ()) m2 => EbPhase2Inv F0 F_cur hp h vs scr_s npairs R bi m2)
-    (fun (bi, ()) _ => npairs.toNat - bi.toNat)
-    (fun J2 hJ2 => by
-      c0_hsteps!; refine hJ2 (0#64, ()) m_s ⟨Nat.zero_le _, by decide, h, vss, rfl, hlens, hcs,
-        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hvss_ar, hvss_ft, rfl, hvss_gu, hm_s'⟩)
-    (fun J2 (bi, ()) m2 ⟨hbi_le, hbi_ev, h', vs', hcfg', hlen', hc', hcv', hfu', hal', htl',
-      hmcl', hel', hdl', hd', har', hft', hscr', hgu', hm2⟩ ih2 => ?_)
-  have hmxc' := hc'.bounds.max_vars_lt; have hscc' := hc'.caps.scratch_cap_lt
-  unfold dimacsBound at hmxc' hscc'
-  have hscr'l : vs'.scratch_buf.length = h'.scratch_cap.toNat := hlen' .scratch_buf (by decide)
-  change vs'.scratch_buf.length = h'.scratch_cap.toNat at hscr'l
-  have hscr_cap_eq : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hcfg'
-  have hscr_buf_eq : h'.scratch_buf = h.scratch_buf := congrArg FullHdrCfg.scratch_buf hcfg'
-  have hm2_sav : (array (t := i32) h.scratch_buf vs'.scratch_buf ⋆
-      array (t := i32) h'.arena vs'.arena ⋆ array (t := i8) h'.values vs'.values ⋆
-      (Eq (h'.At hp) ⋆ ArrSet h' (congExtractBinsArrs.filter
-        (· ∉ [.scratch_buf, .arena, .values])) vs' ⋆ R)) m2 := by
-    have hm := hm2; rw [eb_carve_scr_arena_vals, hscr_buf_eq] at hm
-    exact sep_cast hm (by ac_rfl)
-  c0_hsteps_nogrp
-  · have hbi_lt : bi.toNat < npairs.toNat := by assumption
-    have hbi_ev_lt : bi.toNat + 1 < npairs.toNat := by omega
-    have hbi0 : bi.toNat < vs'.scratch_buf.length := by rw [hscr'l, hscr_cap_eq]; omega
-    have hbi1 : (bi + 1#64).toNat < vs'.scratch_buf.length := by
-      have : (bi + 1#64).toNat = bi.toNat + 1 := by bv_omega
-      rw [hscr'l, hscr_cap_eq]; omega
-    have hbi2 : (bi + 2#64).toNat = bi.toNat + 2 := by bv_omega
-    let k_idx := bi.toNat / 2
-    have hk_pair := hpairs_s k_idx (by dsimp only [k_idx]; rw [hnp_half]; omega)
-    have h2k : bi.toNat = 2 * k_idx := by omega
-    have h2k1 : (bi + 1#64).toNat = 2 * k_idx + 1 := by
-      have : (bi + 1#64).toNat = bi.toNat + 1 := by bv_omega
-      omega
-    let la := vs'.scratch_buf[bi.toNat]'hbi0
-    let lb := vs'.scratch_buf[(bi + 1#64).toNat]'hbi1
-    have hla_eq : la = scr_s[2 * k_idx]?.getD 0#32 := by
-      rw [List.getElem?_eq_getElem (by rw [← hscr']; omega), Option.getD_some]
-      exact Option.some.inj (by simp only [la, ← List.getElem?_eq_getElem, h2k, hscr'])
-    have hlb_eq : lb = scr_s[2 * k_idx + 1]?.getD 0#32 := by
-      rw [List.getElem?_eq_getElem (by rw [← hscr']; omega), Option.getD_some]
-      exact Option.some.inj (by simp only [lb, ← List.getElem?_eq_getElem, h2k1, hscr'])
-    have hla_lt : la.toNat < 2 * h'.cur_vars.toNat := by
-      rw [hcv', hla_eq]; exact hk_pair.1
-    have hlb_lt : lb.toNat < 2 * h'.cur_vars.toNat := by
-      rw [hcv', hlb_eq]; exact hk_pair.2.1
-    have hbin_ent : (cnfOfClauses F_cur).EntailsClause (cnfClause [la.toNat, lb.toNat]) := by
-      rw [hla_eq, hlb_eq]; exact hk_pair.2.2
-    have hm2_scr : (array (t := i32) h.scratch_buf vs'.scratch_buf ⋆
-        (array (t := i32) h'.arena vs'.arena ⋆ array (t := i8) h'.values vs'.values ⋆
+  sym =>
+    fstep
+    ftactic =>
+      refine LeanQbe.T.wp_loop_inv (ts := [i64])
+        (fun (bi, ()) m2 => EbPhase2Inv F0 F_cur hp h vs scr_s npairs R bi m2)
+        (fun (bi, ()) _ => npairs.toNat - bi.toNat)
+        (fun J2 hJ2 => by
+          sym =>
+            fsteps
+            ftactic => exact ⟨Nat.zero_le _, by decide, h, vss, rfl, hlens, hcs,
+              rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hvss_ar, hvss_ft, rfl, hvss_gu, hm_s'⟩)
+        (fun J2 (bi, ()) m2 ⟨hbi_le, hbi_ev, h', vs', hcfg', hlen', hc', hcv', hfu', hal', htl',
+          hmcl', hel', hdl', hd', har', hft', hscr', hgu', hm2⟩ ih2 => ?_)
+      have hmxc' := hc'.bounds.max_vars_lt; have hscc' := hc'.caps.scratch_cap_lt
+      unfold dimacsBound at hmxc' hscc'
+      have hscr'l : vs'.scratch_buf.length = h'.scratch_cap.toNat := hlen' .scratch_buf (by decide)
+      change vs'.scratch_buf.length = h'.scratch_cap.toNat at hscr'l
+      have hscr_cap_eq : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hcfg'
+      have hscr_buf_eq : h'.scratch_buf = h.scratch_buf := congrArg FullHdrCfg.scratch_buf hcfg'
+      have hm2_sav : (array (t := i32) h.scratch_buf vs'.scratch_buf ⋆
+          array (t := i32) h'.arena vs'.arena ⋆ array (t := i8) h'.values vs'.values ⋆
           (Eq (h'.At hp) ⋆ ArrSet h' (congExtractBinsArrs.filter
-            (· ∉ [.scratch_buf, .arena, .values])) vs' ⋆ R))) m2 :=
-      sep_cast hm2_sav (by ac_rfl)
-    refine eb_load32 rfl hbi0 hm2_scr ?_
-    c0_hsteps_nogrp
-    refine eb_load32 rfl hbi1 hm2_scr ?_
-    c0_hsteps_nogrp; c0_hstep
-    refine eb_call_hasBin hHasBin (cg_watchHdrBounds_of_denseHdr hc'.bounds) hlen'
-      hc'.witness.watches hm2 fun ok _ => ?_
-    c0_hsplit
-    · c0_hsteps!
-      exact ih2 (bi + 2#64, ()) m2 (by dsimp only; rw [hbi2]; omega)
-        ⟨by rw [hbi2]; omega, by rw [hbi2]; omega, h', vs', hcfg', hlen', hc',
-          hcv', hfu', hal', htl', hmcl', hel', hdl', hd', har', hft', hscr', hgu', hm2⟩
-    · c0_hsteps_nogrp
-      refine eb_call_addBin hAddBin hc' hlen' hbin_ent hm2
-        fun r te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl'
-          vs'' m'' hp'' hcfg'' hlen'' hc''
-          hcv'' hfu'' hal'' htl'' hmcl'' hel'' hdl'' hd'' har'' hft'' hws1'' hscr'' hm'' => ?_
-      have hgu'' : vs''.glue_used[23]? = vs.glue_used[23]? := hp''.glue_used_23_eq.trans hgu'
-      c0_hsplit
-      · c0_hsteps!
-        exact hQ 20#64 _ vs'' m'' (hcfg'.trans hcfg'') hlen'' hc'' (hcv''.trans hcv')
-          (hfu''.trans hfu') (hal''.trans hal') (htl''.trans htl') (hmcl''.trans hmcl')
-          (hel''.trans hel') (hdl''.trans hdl') (hd''.trans hd') (har''.trans har')
-          (hft''.trans hft') (Or.inr rfl) (fun _ => (hp''.on_20 (by assumption)).1) hgu'' hm''
-      c0_hsplit
-      · obtain ⟨hcfg_r, hlen_r, hc_r⟩ := eb_reset_oom_ant_dense hc'' hlen''
-        let h_r := ((addBinHdr h' te' unass' unfl' wlen' wu' nb' oom' inc'
-          qsi' qss' qf' ql' hl').set_oom 0#64).set_ant_sz 1#64
-        sym =>
-          fsteps
-          · ftactic => {
-              rename_i m_s hm_s
-              rw [ArrSet.congr_hdr (h := addBinHdr h' te' unass' unfl' wlen' wu' nb' oom' inc'
-                qsi' qss' qf' ql' hl') (h' := h_r) rfl] at hm_s
-              change (Eq (h_r.At hp) ⋆ (ArrSet h_r congExtractBinsArrs vs'' ⋆ R)) m_s at hm_s
-              exact hQ 20#64 h_r vs'' m_s (hcfg''.trans hcfg') hlen_r hc_r
-                (hcv''.trans hcv') (hfu''.trans hfu') (hal''.trans hal') (htl''.trans htl')
-                (hmcl''.trans hmcl') (hel''.trans hel') (hdl''.trans hdl') (hd''.trans hd')
-                (har''.trans har') (hft''.trans hft') (Or.inr rfl)
-                (fun _ => cg_unsat_of_inconsistent hc_r.witness (by assumption))
-                hgu'' (sep_cast hm_s (by ac_rfl))
-            }
-          · ftactic => {
-              rename_i m_s hm_s
-              rw [ArrSet.congr_hdr (h := addBinHdr h' te' unass' unfl' wlen' wu' nb' oom' inc'
-                qsi' qss' qf' ql' hl') (h' := h_r) rfl] at hm_s
-              change (Eq (h_r.At hp) ⋆ (ArrSet h_r congExtractBinsArrs vs'' ⋆ R)) m_s at hm_s
-              exact hQ 1#64 h_r vs'' m_s (hcfg''.trans hcfg') hlen_r hc_r
-                (hcv''.trans hcv') (hfu''.trans hfu') (hal''.trans hal') (htl''.trans htl')
-                (hmcl''.trans hmcl') (hel''.trans hel') (hdl''.trans hdl') (hd''.trans hd')
-                (har''.trans har') (hft''.trans hft') (Or.inl rfl)
-                (fun h20 => absurd h20 (by decide)) hgu'' (sep_cast hm_s (by ac_rfl))
-            }
-      c0_hsteps!
-      exact ih2 (bi + 2#64, ()) m'' (by dsimp only; rw [hbi2]; omega)
-        ⟨by rw [hbi2]; omega, by rw [hbi2]; omega, _, vs'', hcfg'.trans hcfg'', hlen'', hc'',
-          hcv''.trans hcv', hfu''.trans hfu', hal''.trans hal', htl''.trans htl',
-          hmcl''.trans hmcl', hel''.trans hel', hdl''.trans hdl', hd''.trans hd',
-          har''.trans har', hft''.trans hft', hscr''.trans hscr', hgu'', hm''⟩
-  · clear hm2_sav
-    sym =>
-      fsteps
-      · ftactic => {
-          exact hQ 20#64 h' vs' m2 hcfg' hlen' hc' hcv' hfu' hal' htl' hmcl' hel' hdl' hd' har'
-            hft' (Or.inr rfl) (fun _ => cg_unsat_of_inconsistent hc'.witness (by assumption))
-            hgu' hm2
-        }
-      · ftactic => {
-          exact hQ 1#64 h' vs' m2 hcfg' hlen' hc' hcv' hfu' hal' htl' hmcl' hel' hdl' hd' har'
-            hft' (Or.inl rfl) (fun h20 => absurd h20 (by decide)) hgu' hm2
-        }
+            (· ∉ [.scratch_buf, .arena, .values])) vs' ⋆ R)) m2 := by
+        have hm := hm2; rw [eb_carve_scr_arena_vals, hscr_buf_eq] at hm
+        exact sep_cast hm (by ac_rfl)
+      rw [Blocks.get_here]
+      sym =>
+        fsteps_nogrp
+        · ftactic => {
+        have hbi_lt : bi.toNat < npairs.toNat := by assumption
+        have hbi_ev_lt : bi.toNat + 1 < npairs.toNat := by omega
+        have hbi0 : bi.toNat < vs'.scratch_buf.length := by rw [hscr'l, hscr_cap_eq]; omega
+        have hbi1 : (bi + 1#64).toNat < vs'.scratch_buf.length := by
+          have : (bi + 1#64).toNat = bi.toNat + 1 := by bv_omega
+          rw [hscr'l, hscr_cap_eq]; omega
+        have hbi2 : (bi + 2#64).toNat = bi.toNat + 2 := by bv_omega
+        let k_idx := bi.toNat / 2
+        have hk_pair := hpairs_s k_idx (by dsimp only [k_idx]; rw [hnp_half]; omega)
+        have h2k : bi.toNat = 2 * k_idx := by omega
+        have hbi_p1 : bi.toNat + 1 < vs'.scratch_buf.length := by bv_omega
+        have h2k1 : bi.toNat + 1 = 2 * k_idx + 1 := by omega
+        let la := vs'.scratch_buf[bi.toNat]'hbi0
+        let lb := vs'.scratch_buf[bi.toNat + 1]'hbi_p1
+        have hla_eq : la = scr_s[2 * k_idx]?.getD 0#32 := by
+          rw [List.getElem?_eq_getElem (by rw [← hscr']; omega), Option.getD_some]
+          exact Option.some.inj (by simp only [la, ← List.getElem?_eq_getElem, h2k, hscr'])
+        have hlb_eq : lb = scr_s[2 * k_idx + 1]?.getD 0#32 := by
+          rw [List.getElem?_eq_getElem (by rw [← hscr']; omega), Option.getD_some]
+          exact Option.some.inj (by simp only [lb, ← List.getElem?_eq_getElem, h2k1, hscr'])
+        have hla_lt : la.toNat < 2 * h'.cur_vars.toNat := by
+          rw [hcv', hla_eq]; exact hk_pair.1
+        have hlb_lt : lb.toNat < 2 * h'.cur_vars.toNat := by
+          rw [hcv', hlb_eq]; exact hk_pair.2.1
+        have hbin_ent : (cnfOfClauses F_cur).EntailsClause (cnfClause [la.toNat, lb.toNat]) := by
+          rw [hla_eq, hlb_eq]; exact hk_pair.2.2
+        rintro ⟨Js_2, ⟨⟩⟩ ⟨hJs_2, _⟩
+        refine eb_call_hasBin hHasBin (cg_watchHdrBounds_of_denseHdr hc'.bounds) hlen'
+          hc'.witness.watches hm2 fun ok _ => ?_
+        refine ⟨fun _ => hJs_2 () m2 (by
+          dsimp only [wp, vals, Arg.val]
+          exact ih2 (bi + 2#64, ()) m2 (by dsimp only; rw [hbi2]; omega)
+            ⟨by rw [hbi2]; omega, by rw [hbi2]; omega, h', vs', hcfg', hlen', hc',
+              hcv', hfu', hal', htl', hmcl', hel', hdl', hd', har', hft', hscr', hgu', hm2⟩),
+          fun _ => ?_⟩
+        refine eb_call_addBin hAddBin hc' hlen' hbin_ent hm2
+          fun r te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl'
+            vs'' m'' hp'' hcfg'' hlen'' hc''
+            hcv'' hfu'' hal'' htl'' hmcl'' hel'' hdl'' hd'' har'' hft'' hws1'' hscr'' hm'' => ?_
+        have hgu'' : vs''.glue_used[23]? = vs.glue_used[23]? := hp''.glue_used_23_eq.trans hgu'
+        rw [wp_let_cmp_eq _ _ rfl]
+        refine ⟨fun hc => ?_, fun _ => ?_⟩
+        · exact hQ 20#64 _ vs'' m'' (FullHdr.CfgEq.trans hcfg' hcfg'') hlen'' hc''
+            (hcv''.trans hcv') (hfu''.trans hfu') (hal''.trans hal') (htl''.trans htl')
+            (hmcl''.trans hmcl') (hel''.trans hel') (hdl''.trans hdl') (hd''.trans hd')
+            (har''.trans har') (hft''.trans hft') (Or.inr rfl)
+            (fun _ => (hp''.on_20 (of_decide_eq_true hc)).1)
+            hgu'' hm''
+        rw [wp_let_cmp_eq _ _ rfl]
+        refine ⟨fun hc => ?_, fun _ => ?_⟩
+        · obtain ⟨hcfg_r, hlen_r, hc_r⟩ := eb_reset_oom_ant_dense hc'' hlen''
+          let h_r := ((addBinHdr h' te' unass' unfl' wlen' wu' nb' oom' inc'
+            qsi' qss' qf' ql' hl').set_oom 0#64).set_ant_sz 1#64
+          sym =>
+            fsteps
+            · ftactic => {
+                rename_i m_s hm_s
+                rw [ArrSet.congr_hdr (h := addBinHdr h' te' unass' unfl' wlen' wu' nb' oom' inc'
+                  qsi' qss' qf' ql' hl') (h' := h_r) rfl] at hm_s
+                change (Eq (h_r.At hp) ⋆ (ArrSet h_r congExtractBinsArrs vs'' ⋆ R)) m_s at hm_s
+                exact hQ 20#64 h_r vs'' m_s (hcfg''.trans hcfg') hlen_r hc_r
+                  (hcv''.trans hcv') (hfu''.trans hfu') (hal''.trans hal') (htl''.trans htl')
+                  (hmcl''.trans hmcl') (hel''.trans hel') (hdl''.trans hdl') (hd''.trans hd')
+                  (har''.trans har') (hft''.trans hft') (Or.inr rfl)
+                  (fun _ => cg_unsat_of_inconsistent hc_r.witness (by assumption))
+                  hgu'' (sep_cast hm_s (by ac_rfl))
+              }
+            · ftactic => {
+                rename_i m_s hm_s
+                rw [ArrSet.congr_hdr (h := addBinHdr h' te' unass' unfl' wlen' wu' nb' oom' inc'
+                  qsi' qss' qf' ql' hl') (h' := h_r) rfl] at hm_s
+                change (Eq (h_r.At hp) ⋆ (ArrSet h_r congExtractBinsArrs vs'' ⋆ R)) m_s at hm_s
+                exact hQ 1#64 h_r vs'' m_s (hcfg''.trans hcfg') hlen_r hc_r
+                  (hcv''.trans hcv') (hfu''.trans hfu') (hal''.trans hal') (htl''.trans htl')
+                  (hmcl''.trans hmcl') (hel''.trans hel') (hdl''.trans hdl') (hd''.trans hd')
+                  (har''.trans har') (hft''.trans hft') (Or.inl rfl)
+                  (fun h20 => absurd h20 (by decide)) hgu'' (sep_cast hm_s (by ac_rfl))
+              }
+        · exact hJs_2 () m'' (ih2 (bi + 2#64, ()) m'' (by dsimp only; rw [hbi2]; omega)
+            ⟨by rw [hbi2]; omega, by rw [hbi2]; omega, _, vs'',
+              FullHdr.CfgEq.trans hcfg' hcfg'', hlen'', hc'',
+              hcv''.trans hcv', hfu''.trans hfu', hal''.trans hal', htl''.trans htl',
+              hmcl''.trans hmcl', hel''.trans hel', hdl''.trans hdl', hd''.trans hd',
+              har''.trans har', hft''.trans hft', hscr''.trans hscr', hgu'', hm''⟩)
+          }
+        · ftactic => {
+          clear hm2_sav
+          sym =>
+            fsteps
+            · ftactic => {
+                exact hQ 20#64 h' vs' m2 hcfg' hlen' hc' hcv' hfu' hal' htl' hmcl' hel' hdl' hd'
+                  har' hft' (Or.inr rfl)
+                  (fun _ => cg_unsat_of_inconsistent hc'.witness (by assumption)) hgu' hm2
+              }
+            · ftactic => {
+                exact hQ 1#64 h' vs' m2 hcfg' hlen' hc' hcv' hfu' hal' htl' hmcl' hel' hdl' hd' har'
+                  hft' (Or.inl rfl) (fun h20 => absurd h20 (by decide)) hgu' hm2
+              }
+          }
 
 /-- FrameCalc WP proof of `kissat_congruence_extract_binaries`. -/
 public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
@@ -768,16 +789,14 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     · ftactic => {
-        c0_hsteps!
         exact hQ 20#64 h vs m0 rfl hlen hcore rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-          (Or.inr rfl) (fun _ => cg_unsat_of_inconsistent hcore.witness hc) rfl hm0
+          (Or.inr rfl) (fun _ => cg_unsat_of_inconsistent hcore.witness (by assumption)) rfl hm0
       }
     · ftactic => {
-  clear hc
   have hm0_cb : (Eq (h.At hp) ⋆ ArrSet h congCountBinsArrs vs ⋆
       (ArrSet h (congExtractBinsArrs.filter (· ∉ congCountBinsArrs)) vs ⋆ R)) m0 := by
     rw [eb_carve_countBins] at hm0; exact sep_cast hm0 (by ac_rfl)
-  c0_hcall hCountBins
+  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hCountBins
   refine ⟨h, vs, _, cg_watchHdrBounds_of_denseHdr hcore.bounds,
     fun t ht => hlen t (congCountBinsArrs_sub_extractBins ht),
     cg_watchBounds_of_dense hcore.bounds hcore.witness, hm0_cb, fun ws1' m1 hws1' hm1 => ?_⟩
@@ -806,12 +825,15 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
     (fun (npairs, p, _ticks, ()) mp => EbPhase1Inv F0 F_cur hp h vs1 R npairs p mp)
     (fun (_npairs, p, _ticks, ()) _ => h.arena_len.toNat - p.toNat)
     (fun J1 hJ1 => by
-      c0_hsteps!; refine hJ1 (0#64, 0#64, 0#64, ()) m1 ⟨Nat.zero_le _, by decide,
-        Nat.zero_le _, href0, vs1.scratch_buf, hscr1l, fun _ h => by simp at h, ?_⟩
-      change (Eq (h.toBytes.At hp) ⋆ ArrSet h congExtractBinsArrs
-        (vs1.set .scratch_buf vs1.scratch_buf) ⋆ R) m1
-      rw [show vs1.set .scratch_buf vs1.scratch_buf = vs1 by ext a <;> cases a <;> rfl]
-      exact hm1_eb)
+      sym =>
+        fsteps
+        ftactic =>
+          refine ⟨Nat.zero_le _, by decide,
+            Nat.zero_le _, href0, vs1.scratch_buf, hscr1l, fun _ h => by simp at h, ?_⟩
+          change (Eq (h.toBytes.At hp) ⋆ ArrSet h congExtractBinsArrs
+            (vs1.set .scratch_buf vs1.scratch_buf) ⋆ R) m1
+          rw [show vs1.set .scratch_buf vs1.scratch_buf = vs1 by ext a <;> cases a <;> rfl]
+          exact hm1_eb)
     (fun J1 (npairs, p, ticks, ()) mp ⟨hnp_le, hnp_ev, hp_le, hp_ref, scr_l, hscrl_l, hpairs, hmp⟩
       ih1 => ?_)
   let vsl := vs1.set .scratch_buf scr_l
@@ -819,14 +841,20 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
   have hvs_l_ar : vsl.arena = vs.arena := rfl
   have hvsl_ar_l : vsl.arena.length = h.arena_cap.toNat := har1l
   have hvsl_vals_l : vsl.values.length = 2 * h.max_vars.toNat := hvals1l
-  c0_hstep
+  rw [Blocks.get_here]
+  rintro ⟨J, ⟨⟩⟩ ⟨hJ, _⟩
   have hExit : J () mp := by
     apply hJ () mp
     dsimp only
     exact eb_phase2_wp hHasBin hSortBin hSortLex hAddBin hlenl hcl hvs_l_ar rfl rfl hscrl_l rfl
       hnp_le hnp_ev hpairs hmp hQ
-  clear hJ; c0_hstep; c0_hsplit
-  · have hp_lt : p.toNat < h.arena_len.toNat := by assumption
+  clear hJ
+  rw [wp_let_cmp_eq _ _ rfl]
+  refine ⟨fun hc => ?_, fun _ => ?_⟩
+  · have hp_lt : p.toNat < h.arena_len.toNat := by
+      dsimp only [Arg.val, vals, cast_eq, lift2, liftCmp, CmpOp.evalBits,
+        i64, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hc
+      rw [BitVec.ult, decide_eq_true_eq] at hc; exact hc
     have hcr_mem : p.toNat ∈ arenaClauseRefs vs1.arena h.arena_len.toNat :=
       hp_ref.elim (fun heq => by omega) id
     have hcr_mem_l : p.toNat ∈ arenaClauseRefs vsl.arena h.arena_len.toNat := by
@@ -848,19 +876,23 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
           ArrSet h (congExtractBinsArrs.filter (· ∉ [.scratch_buf, .arena, .values])) vsl ⋆
           R)) mp := by
       have hm := hmp; rw [eb_carve_scr_arena_vals] at hm; exact sep_cast hm (by ac_rfl)
-    c0_hstep; c0_hsplit
+    rw [wp_let_cmp_eq _ _ rfl]
+    refine ⟨fun hc => ?_, fun _ => ?_⟩
     · {
-    have htk_lt : ticks.toNat < tick_lim.toNat := by assumption
+    have htk_lt : ticks.toNat < tick_lim.toNat := by
+      dsimp only [Arg.val, vals, cast_eq, lift2, liftCmp, CmpOp.evalBits,
+        i64, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hc
+      rw [BitVec.ult, decide_eq_true_eq] at hc; exact hc
     have hmp_ar : (array (t := i32) h.arena vsl.arena ⋆
         (array (t := i32) h.scratch_buf scr_l ⋆ array (t := i8) h.values vsl.values ⋆
           (Eq (h.At hp) ⋆ ArrSet h (congExtractBinsArrs.filter
             (· ∉ [.scratch_buf, .arena, .values])) vsl ⋆ R))) mp :=
       sep_cast hmp_sav (by ac_rfl)
-    c0_hsteps_nogrp
+    step_eb
     refine eb_load32 rfl hp0 hmp_ar ?_
-    c0_hsteps_nogrp
+    step_eb
     refine eb_load32 rfl hp2 hmp_ar ?_
-    c0_hsteps_nogrp
+    step_eb
     let hdr := vsl.arena[p.toNat]'hp0
     let sz := vsl.arena[(p + 2#64).toNat]'hp2
     refine eb_call_next hNext (cg_arenaOk_of_dense hcl.bounds hvsl_ar_l) hmp ?_
@@ -878,11 +910,12 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
         np.toNat ∈ arenaClauseRefs vs1.arena h.arena_len.toNat := by
       rw [hnp_nat, hvs1_ar, ← hvs_l_ar]
       exact cg_arenaClauseRefs_next_or_end hcl.witness.arena hcr_mem_l
-    c0_hsteps_nogrp
+    step_eb
     refine LeanQbe.T.wp_join_group (ts := [i64, i64])
       (fun (npairs', _ticks', ()) mn => EbPhase1Inv F0 F_cur hp h vs1 R npairs' np mn)
       (fun _ ⟨npairs', _ticks', ⟨⟩⟩ mn hmn => by
-        c0_hsteps!
+        rw [Blocks.get_here]
+        dsimp only [wp, vals, Arg.val]
         have hnp_arg : BitVec.setWidth 64 (BitVec.ofNat 32
             (arenaNextOff vsl.arena h.arena_len.toNat (BitVec.setWidth 32 p, ()).fst.toNat)) =
             np := by
@@ -891,25 +924,32 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
           rw [hp32_eq]
         rw [hnp_arg]
         exact ih1 (npairs', np, _ticks', ()) mn (by dsimp only; exact hdec) hmn) ?_
-    intro Jnxt hJnxt; c0_hsplit
+    intro Jnxt hJnxt
+    refine ⟨fun hc => ?_, fun _ => ?_⟩
     · have hhdr0 : (vsl.arena[p.toNat]?.getD 0#32 &&& (524288#32 ||| 4194304#32)) = 0#32 := by
-        rw [List.getElem?_eq_getElem hp0, Option.getD_some]; exact (by assumption)
-      c0_hstep; c0_hsplit
+        dsimp only [Arg.val, vals, cast_eq, lift2, liftCmp, CmpOp.evalBits,
+          i32, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hc
+        rw [List.getElem?_eq_getElem hp0, Option.getD_some]
+        simpa using hc
+      rw [wp_let_cmp_eq _ _ rfl]
+      refine ⟨fun hc => ?_, fun _ => ?_⟩
       · {
       have hsz3 : vsl.arena[p.toNat + 2]?.getD 0#32 = 3#32 := by
-        rw [← hp2_nat, List.getElem?_eq_getElem hp2, Option.getD_some]; exact (by assumption)
+        dsimp only [Arg.val, vals, cast_eq, lift2, liftCmp, CmpOp.evalBits,
+          i32, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hc
+        rw [← hp2_nat, List.getElem?_eq_getElem hp2, Option.getD_some]
+        simpa using hc
       have ⟨hp6, hcl3⟩ := eb_clause3_lits hcl hlenl hcr_mem_l hhdr0 hsz3
       have ⟨hl0_lt, hl1_lt, hl2_lt, hent3⟩ := hcl3 hp6
       have hp3 : (p + 3#64).toNat < vsl.arena.length := by bv_omega
       have hp4 : (p + 4#64).toNat < vsl.arena.length := by bv_omega
       have hp5 : (p + 5#64).toNat < vsl.arena.length := by bv_omega
-      c0_hsteps_nogrp
+      step_eb
       refine eb_load32 rfl hp3 hmp_ar ?_
-      c0_hsteps_nogrp
+      step_eb
       refine eb_load32 rfl hp4 hmp_ar ?_
-      c0_hsteps_nogrp
+      step_eb
       refine eb_load32 rfl hp5 hmp_ar ?_
-      c0_hsteps_nogrp
       let l0 := vsl.arena[(p + 3#64).toNat]'hp3
       let l1 := vsl.arena[(p + 4#64).toNat]'hp4
       let l2 := vsl.arena[(p + 5#64).toNat]'hp5
@@ -934,102 +974,118 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
             (Eq (h.At hp) ⋆ ArrSet h (congExtractBinsArrs.filter
               (· ∉ [.scratch_buf, .arena, .values])) vsl ⋆ R))) mp :=
         sep_cast hmp_sav (by ac_rfl)
-      c0_hstep; c0_hsteps_nogrp
-      refine eb_load8 rfl hv0 hmp_val ?_
-      c0_hsteps_nogrp
-      refine eb_load8 rfl hv1 hmp_val ?_
-      c0_hsteps_nogrp
-      refine eb_load8 rfl hv2 hmp_val ?_
-      c0_hsteps_nogrp
-      · let Jf : Tup Val [i32, i32, .bool] → Mem 64 → Prop := fun (ba, bb, found, ()) ma =>
-          ma = mp ∧ (found = true → ba.toNat < 2 * h.cur_vars.toNat ∧
-            bb.toNat < 2 * h.cur_vars.toNat ∧
-            (cnfOfClauses F_cur).EntailsClause (cnfClause [ba.toNat, bb.toNat]))
-        refine LeanQbe.T.wp_join_group (ts := [i32, i32, .bool]) Jf ?_ ?_
-        · rintro _ ⟨ba, bb, found, ⟨⟩⟩ ma ⟨hma_eq, hfound⟩; subst ma
-          c0_hstep; c0_hsplit
-          · have ⟨hba, hbb, hbin_ent⟩ := hfound (by assumption)
-            refine eb_call_hasBin hHasBin (cg_watchHdrBounds_of_denseHdr hcl.bounds) hlenl
-              hcl.witness.watches hmp fun ok _ => ?_
-            c0_hsplit
-            · c0_hsteps!
-              exact hJnxt (npairs, ticks + 1#64, ()) mp
-                ⟨hnp_le, hnp_ev, by rw [hnp_nat]; omega, hnp_ref, scr_l, hscrl_l, hpairs, hmp⟩
-            · c0_hsteps_nogrp; c0_hstep; c0_hsteps_nogrp
-              have hnp_p1 : (npairs + 1#64).toNat = npairs.toNat + 1 := by
-                rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-                  Nat.mod_eq_of_lt (by omega)]
-              have hnp_p2 : (npairs + 2#64).toNat = npairs.toNat + 2 := by
-                rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-                  Nat.mod_eq_of_lt (by omega)]
-              · have hfit_r : (npairs + 2#64).toNat ≤ h.scratch_cap.toNat := by assumption
-                have hfit : npairs.toNat + 2 ≤ h.scratch_cap.toNat := by
-                  rw [hnp_p2] at hfit_r; exact hfit_r
-                have hnp0 : npairs.toNat < scr_l.length := by omega
-                have hset_len : (scr_l.set npairs.toNat ba).length = scr_l.length := List.length_set
-                have hnp1 : (npairs + 1#64).toNat < (scr_l.set npairs.toNat ba).length := by omega
-                have hmp_scr : (array (t := i32) h.scratch_buf scr_l ⋆
-                    (array (t := i32) h.arena vsl.arena ⋆ array (t := i8) h.values vsl.values ⋆
-                      (Eq (h.At hp) ⋆ ArrSet h (congExtractBinsArrs.filter
-                        (· ∉ [.scratch_buf, .arena, .values])) vsl ⋆ R))) mp :=
-                  sep_cast hmp_sav (by ac_rfl)
-                refine eb_store32 rfl hnp0 hmp_scr fun m1' hm1' => ?_
-                c0_hsteps_nogrp
-                refine eb_store32 rfl hnp1 hm1' fun m hm => ?_
-                c0_hsteps!
-                dsimp only [Arg.val] at hm
-                let scr_l' := (scr_l.set npairs.toNat ba).set (npairs.toNat + 1) bb
-                have hm_p' : (Eq (h.At hp) ⋆ ArrSet h congExtractBinsArrs
-                    (vs1.set .scratch_buf scr_l') ⋆ R) m := by
-                  have : (vs1.set .scratch_buf scr_l') = vsl.set .scratch_buf scr_l' := by
-                    ext a <;> cases a <;> rfl
-                  rw [this, ← eb_merge_scr h vsl scr_l']
-                  dsimp only [scr_l']
-                  rw [show npairs.toNat + 1 = (npairs + 1).toNat from hnp_p1.symm]
-                  framecalc
-                exact hJnxt (npairs + 2#64, ticks + 1#64 + 2#64, ()) m
-                  ⟨by rw [hnp_p2]; exact hfit, by rw [hnp_p2]; omega, by rw [hnp_nat]; omega,
-                    hnp_ref, scr_l', by simp [scr_l', hscrl_l], fun j hj =>
-                      eb_pairs_push hscrl_l hfit hnp_ev hba hbb hbin_ent hpairs j
-                        (by rw [hnp_p2] at hj; exact hj), hm_p'⟩
-              · c0_hsteps!
-                exact hJnxt (npairs, ticks + 1#64 + 2#64, ()) mp
-                  ⟨hnp_le, hnp_ev, by rw [hnp_nat]; omega, hnp_ref, scr_l, hscrl_l, hpairs, hmp⟩
-          · c0_hsteps!
-            exact hJnxt (npairs, ticks + 1#64, ()) mp
-              ⟨hnp_le, hnp_ev, by rw [hnp_nat]; omega, hnp_ref, scr_l, hscrl_l, hpairs, hmp⟩
-        · intro Jm hJm
-          refine eb_call_match hMatch (cg_watchHdrBounds_of_denseHdr hcl.bounds) hlenl
-            hcl.witness.watches hl0_lt hmp fun ok1 hok1 => ?_
-          c0_hsplit
-          · c0_hsteps!; refine hJm (l1, l2, true, ()) mp ⟨rfl, fun _ => ⟨hl1_lt, hl2_lt, ?_⟩⟩
-            exact eb_resolve_pair (eb_entails3_rot1 hent3) (hok1 (by assumption))
-          · c0_hstep
-            refine eb_call_match hMatch (cg_watchHdrBounds_of_denseHdr hcl.bounds) hlenl
-              hcl.witness.watches hl1_lt hmp fun ok2 hok2 => ?_
-            c0_hsplit
-            · c0_hsteps!; refine hJm (l0, l2, true, ()) mp ⟨rfl, fun _ => ⟨hl0_lt, hl2_lt, ?_⟩⟩
-              exact eb_resolve_pair (eb_entails3_swap23 hent3) (hok2 (by assumption))
-            · c0_hstep
-              refine eb_call_match hMatch (cg_watchHdrBounds_of_denseHdr hcl.bounds) hlenl
-                hcl.witness.watches hl2_lt hmp fun ok3 hok3 => ?_
-              c0_hsplit
-              · c0_hsteps!; refine hJm (l0, l1, true, ()) mp ⟨rfl, fun _ => ⟨hl0_lt, hl1_lt, ?_⟩⟩
-                exact eb_resolve_pair hent3 (hok3 (by assumption))
-              · c0_hsteps!
-                exact hJm (0#32, 0#32, false, ()) mp ⟨rfl, fun hf => Bool.noConfusion hf⟩
-      all_goals exact (hJnxt (npairs, ticks + 1#64, ()) mp
-        ⟨hnp_le, hnp_ev, by rw [hnp_nat]; omega, hnp_ref, scr_l, hscrl_l, hpairs, hmp⟩)
-      }
-      · c0_hsteps!
+      rintro ⟨Js, ⟨⟩⟩ ⟨hJs, _⟩
+      have hJs_exit : Js (npairs, ticks + 1#64, ()) mp := hJs (npairs, ticks + 1#64, ()) mp (by
+        dsimp only [wp, vals, Arg.val]
         exact hJnxt (npairs, ticks + 1#64, ()) mp
+          ⟨hnp_le, hnp_ev, by rw [hnp_nat]; omega, hnp_ref, scr_l, hscrl_l, hpairs, hmp⟩)
+      step_eb
+      refine eb_load8 rfl hv0 hmp_val ?_
+      step_eb
+      refine ⟨fun _ => ?_, fun _ => hJs_exit⟩
+      step_eb
+      refine eb_load8 rfl hv1 hmp_val ?_
+      step_eb
+      refine ⟨fun _ => ?_, fun _ => hJs_exit⟩
+      step_eb
+      refine eb_load8 rfl hv2 hmp_val ?_
+      step_eb
+      refine ⟨fun _ => ?_, fun _ => hJs_exit⟩
+      let Jf : Tup Val [i32, i32, .bool] → Mem 64 → Prop := fun (ba, bb, found, ()) ma =>
+        ma = mp ∧ (found = true → ba.toNat < 2 * h.cur_vars.toNat ∧
+          bb.toNat < 2 * h.cur_vars.toNat ∧
+          (cnfOfClauses F_cur).EntailsClause (cnfClause [ba.toNat, bb.toNat]))
+      refine LeanQbe.T.wp_join_group (ts := [i32, i32, .bool]) Jf ?_ ?_
+      · rintro _ ⟨ba, bb, found, ⟨⟩⟩ ma ⟨hma_eq, hfound⟩; subst ma
+        rintro ⟨Js_1, ⟨⟩⟩ ⟨hJs_1, _⟩
+        refine ⟨fun hc => ?_, fun _ => ?_⟩
+        · have ⟨hba, hbb, hbin_ent⟩ := hfound hc
+          refine eb_call_hasBin hHasBin (cg_watchHdrBounds_of_denseHdr hcl.bounds) hlenl
+            hcl.witness.watches hmp fun ok _ => ?_
+          refine ⟨fun _ => ?_, fun _ => ?_⟩
+          · exact hJs_1 (npairs, ticks + 1#64, ()) mp hJs_exit
+          · step_eb
+            have hnp_p1 : (npairs + 1#64).toNat = npairs.toNat + 1 := by
+              rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
+                Nat.mod_eq_of_lt (by omega)]
+            have hnp_p2 : (npairs + 2#64).toNat = npairs.toNat + 2 := by
+              rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
+                Nat.mod_eq_of_lt (by omega)]
+            rintro ⟨Js_p, ⟨⟩⟩ ⟨hJs_p, _⟩
+            refine ⟨fun hc => ?_, fun _ => ?_⟩
+            · have hfit_r : (npairs + 2#64).toNat ≤ h.scratch_cap.toNat := by
+                dsimp only [Arg.val, vals, cast_eq, lift2, liftCmp, CmpOp.evalBits,
+                  i64, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hc
+                rw [BitVec.ule, decide_eq_true_eq] at hc; exact hc
+              have hfit : npairs.toNat + 2 ≤ h.scratch_cap.toNat := by
+                rw [hnp_p2] at hfit_r; exact hfit_r
+              have hnp0 : npairs.toNat < scr_l.length := by omega
+              have hset_len : (scr_l.set npairs.toNat ba).length = scr_l.length := List.length_set
+              have hnp1 : (npairs + 1#64).toNat < (scr_l.set npairs.toNat ba).length := by omega
+              have hmp_scr : (array (t := i32) h.scratch_buf scr_l ⋆
+                  (array (t := i32) h.arena vsl.arena ⋆ array (t := i8) h.values vsl.values ⋆
+                    (Eq (h.At hp) ⋆ ArrSet h (congExtractBinsArrs.filter
+                      (· ∉ [.scratch_buf, .arena, .values])) vsl ⋆ R))) mp :=
+                sep_cast hmp_sav (by ac_rfl)
+              refine eb_store32 rfl hnp0 hmp_scr fun m1' hm1' => ?_
+              step_eb
+              refine eb_store32 rfl hnp1 hm1' fun m hm => ?_
+              step_eb
+              let scr_l' := (scr_l.set npairs.toNat ba).set (npairs.toNat + 1) bb
+              have hm_p' : (Eq (h.At hp) ⋆ ArrSet h congExtractBinsArrs
+                  (vs1.set .scratch_buf scr_l') ⋆ R) m := by
+                have : (vs1.set .scratch_buf scr_l') = vsl.set .scratch_buf scr_l' := by
+                  ext a <;> cases a <;> rfl
+                rw [this, ← eb_merge_scr h vsl scr_l']
+                dsimp only [scr_l']
+                dsimp only [Arg.val] at hm
+                rw [show (npairs + 1).toNat = npairs.toNat + 1 from hnp_p1] at hm
+                exact sep_cast hm (by ac_rfl)
+              exact hJs_p (npairs + 2#64, ()) m
+                (hJs_1 (npairs + 2#64, ticks + 1#64 + 2#64, ()) m
+                  (hJs (npairs + 2#64, ticks + 1#64 + 2#64, ()) m
+                    (hJnxt (npairs + 2#64, ticks + 1#64 + 2#64, ()) m
+                      ⟨by rw [hnp_p2]; exact hfit, by rw [hnp_p2]; omega, by rw [hnp_nat]; omega,
+                        hnp_ref, scr_l', by simp [scr_l', hscrl_l], fun j hj =>
+                          eb_pairs_push hscrl_l hfit hnp_ev hba hbb hbin_ent hpairs j
+                            (by rw [hnp_p2] at hj; exact hj), hm_p'⟩)))
+            · exact hJs_p (npairs, ()) mp
+                (hJs_1 (npairs, ticks + 1#64 + 2#64, ()) mp
+                  (hJs (npairs, ticks + 1#64 + 2#64, ()) mp
+                    (hJnxt (npairs, ticks + 1#64 + 2#64, ()) mp
+                      ⟨hnp_le, hnp_ev, by rw [hnp_nat]; omega, hnp_ref,
+                        scr_l, hscrl_l, hpairs, hmp⟩)))
+        · exact hJs_1 (npairs, ticks + 1#64, ()) mp hJs_exit
+      · intro Jm hJm
+        refine eb_call_match hMatch (cg_watchHdrBounds_of_denseHdr hcl.bounds) hlenl
+          hcl.witness.watches hl0_lt hmp fun ok1 hok1 => ?_
+        refine ⟨fun hc => ?_, fun _ => ?_⟩
+        · refine hJm (l1, l2, true, ()) mp ⟨rfl, fun _ => ⟨hl1_lt, hl2_lt, ?_⟩⟩
+          exact eb_resolve_pair (eb_entails3_rot1 hent3) (hok1 hc)
+        · rintro ⟨Js2, ⟨⟩⟩ ⟨hJs2, _⟩
+          refine eb_call_match hMatch (cg_watchHdrBounds_of_denseHdr hcl.bounds) hlenl
+            hcl.witness.watches hl1_lt hmp fun ok2 hok2 => ?_
+          refine ⟨fun hc => ?_, fun _ => ?_⟩
+          · refine hJs2 (l0, l2, true, ()) mp (hJm (l0, l2, true, ()) mp
+              ⟨rfl, fun _ => ⟨hl0_lt, hl2_lt, ?_⟩⟩)
+            exact eb_resolve_pair (eb_entails3_swap23 hent3) (hok2 hc)
+          · rintro ⟨Js3, ⟨⟩⟩ ⟨hJs3, _⟩
+            refine eb_call_match hMatch (cg_watchHdrBounds_of_denseHdr hcl.bounds) hlenl
+              hcl.witness.watches hl2_lt hmp fun ok3 hok3 => ?_
+            refine ⟨fun hc => ?_, fun _ => ?_⟩
+            · refine hJs3 (l0, l1, true, ()) mp (hJs2 (l0, l1, true, ()) mp
+                (hJm (l0, l1, true, ()) mp ⟨rfl, fun _ => ⟨hl0_lt, hl1_lt, ?_⟩⟩))
+              exact eb_resolve_pair hent3 (hok3 hc)
+            · exact hJs3 (0#32, 0#32, false, ()) mp (hJs2 (0#32, 0#32, false, ()) mp
+                (hJm (0#32, 0#32, false, ()) mp ⟨rfl, fun hf => Bool.noConfusion hf⟩))
+      }
+      · exact hJnxt (npairs, ticks + 1#64, ()) mp
           ⟨hnp_le, hnp_ev, by rw [hnp_nat]; omega, hnp_ref, scr_l, hscrl_l, hpairs, hmp⟩
-    · c0_hsteps!
-      exact hJnxt (npairs, ticks + 1#64, ()) mp
+    · exact hJnxt (npairs, ticks + 1#64, ()) mp
         ⟨hnp_le, hnp_ev, by rw [hnp_nat]; omega, hnp_ref, scr_l, hscrl_l, hpairs, hmp⟩
     }
-    · c0_hsteps!; exact hExit
-  · c0_hsteps!; exact hExit
+    · exact hExit
+  · exact hExit
   }
   }
 

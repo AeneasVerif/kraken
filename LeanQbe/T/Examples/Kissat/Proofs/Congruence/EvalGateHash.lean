@@ -18,10 +18,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateAst
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 
@@ -47,7 +44,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -504,7 +501,7 @@ private theorem ev_hash_match_body_wp (Γ : Env)
                       have hm_sub := ev_carve_heap congMatchAndArrs_sub_evalGate
                         congMatchAndArrs_nodup hm_p0
                       clear hm_p0
-                      c0_hcall hAndMatch
+                      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hAndMatch
                       refine ⟨maxA, F_cur, hm0, vsm0, vsm0.scratch_buf, g_len, _, hmaxA,
                         hok0.1.core.bounds.max_vars_lt, hok0.1.core.bounds.cur_vars_le, hsc,
                         arrLensOk_mono congMatchAndArrs_sub_evalGate hok0.1.arr_lens, hvals,
@@ -544,7 +541,8 @@ private theorem ev_hash_match_body_wp (Γ : Env)
                                 have hm_sub := ev_carve_heap congMatchXorArrs_sub_evalGate
                                   congMatchXorArrs_nodup hm_p0
                                 clear hm_p0
-                                c0_hcall hXorMatch
+                                refine wp_call_of_spec _ _ ?_
+                                dsimp only [vals, Arg.val]; apply hXorMatch
                                 refine ⟨maxA, F_cur, hm0, vsm0, vsm0.scratch_buf, g_len, _, hmaxA,
                                   hok0.1.core.bounds.max_vars_lt, hok0.1.core.bounds.cur_vars_le,
                                   hsc, arrLensOk_mono congMatchXorArrs_sub_evalGate hok0.1.arr_lens,

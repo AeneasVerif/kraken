@@ -8,9 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors_impl
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors
 public import LeanQbe.T.Examples.Kissat.Src.Watch
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_defrag_vectors`
@@ -29,7 +27,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Watch
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Src.Watch
 
@@ -42,7 +40,9 @@ public theorem kissat_defrag_vectors_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     · ftactic =>
-        c0_hcall hImpl
+        refine wp_call_of_spec _ _ ?_
+        dsimp only [LeanQbe.T.vals, Arg.val]
+        apply hImpl
         exact ⟨h, vs, R, hb, hl, hlay, hm, fun wvec' wstk' wsort' wlen' m' => hQ _ _ _ _ _⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Watch

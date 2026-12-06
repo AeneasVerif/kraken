@@ -11,8 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CoreHelpers
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -31,7 +30,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -541,7 +540,7 @@ private theorem rb_assign_unit_step_wp {Γ : Env}
           cur_level_lt := h1d.cur_level.isLt
           arr_lens := fun a ha => hs1d.arr_lens a (assignUnitArrs_sub_rb ha)
           trail_ok := hs1d.trail_ok }
-      c0_hcall hAddUnit
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hAddUnit
       refine ⟨F0, F_cur, h1d, vs1, ArrSet h1d (rbArrs.filter (· ∉ assignUnitArrs)) vs1 ⋆ R',
         hok_au, fun _ => hent, sep_cast hm2 (by ac_rfl), ?_⟩
       dsimp only
@@ -564,8 +563,6 @@ private theorem rb_assign_unit_step_wp {Γ : Env}
       have hs2 := hs1d.of_assignUnit hpost
       cases ok with
       | false =>
-        c0_hstep
-        · cases (by assumption : false = true)
         have hlit_d : lit.toNat < 2 * h1d.cur_vars.toNat := by
           rw [hs1d.cur_vars, ← hs1.cur_vars]; exact hlit
         have ⟨hu, hinc⟩ := hpost.on_false_lt hlit_d rfl
@@ -579,11 +576,9 @@ private theorem rb_assign_unit_step_wp {Γ : Env}
                 ArrSet (h2.set_inconsistent 1#64) rbArrs vs2 ⋆ R') _ := sep_cast hm4 (by ac_rfl)
             exact ⟨h2.set_inconsistent 1#64, vs2, hs2.set_inconsistent_1 hu hcf, hm4'⟩
       | true =>
-        c0_hstep
-        rotate_left
-        · cases (by assumption : true = false)
-        c0_hstep
-        exact hJs_u () m3 ⟨h2, vs2, hs2, hm3'⟩
+        sym =>
+          fsteps
+          ftactic => exact ⟨h2, vs2, hs2, hm3'⟩
   · rintro Js_d hJs_d
     exact rb_dec_nb_body_wp (h := h1) (vs := vs1) (R' := R') hm1 fun nb' m2 hm2 =>
       hJs_d () m2 ⟨h1.set_num_binary nb', hs1.set_num_binary nb', hm2⟩
@@ -643,8 +638,8 @@ private theorem rb_push_bins_wp {Γ : Env}
       have hwt := hs1.watches; unfold ModeWatchesInv at hwt; split at hwt <;> exact hwt.layout
     have hm1p := hm1
     rw [rb_carve_watchPush] at hm1p
-    c0_hstep; c0_hstep
-    c0_hcall hPush
+    rw [wp_let_and_eq, wp_let_or_eq]
+    refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hPush
     refine ⟨h1, vs1, ArrSet h1 (rbArrs.filter (· ∉ watchPushArrs)) vs1 ⋆ R',
       cg_watchHdrBounds_of_denseHdr hs1.bounds,
       fun t ht => hs1.arr_lens t (watchPushArrs_sub_rb ht),
@@ -678,18 +673,13 @@ private theorem rb_push_bins_wp {Γ : Env}
       (fun _ => ⟨hwb.1, hwb.2.1, hwb.2.2.1, by rw [hwb.2.2.2]; exact hent⟩)
     cases ok1 with
     | false =>
-      c0_hstep
-      · cases (by assumption : false = true)
       have hm2' : (Eq (h2.At hp) ⋆ ArrSet h2 rbArrs vs2 ⋆ R') m2 := by
         rw [rb_carve_watchPush]; dsimp only [h2, vs2] at hm2 ⊢; exact sep_cast hm2 (by ac_rfl)
-      c0_hstep
-      exact hJs_oom () m2 ⟨h2, vs2, hs2, hm2'⟩
+      exact wp_jnz_false rfl (hJs_oom () m2 ⟨h2, vs2, hs2, hm2'⟩)
     | true =>
-      c0_hstep
-      rotate_left
-      · cases (by assumption : true = false)
-      c0_hstep; c0_hstep
-      c0_hcall hPush
+      refine wp_jnz_true rfl ?_
+      rw [wp_let_and_eq, wp_let_or_eq]
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hPush
       refine ⟨h2, vs2, ArrSet h2 (rbArrs.filter (· ∉ watchPushArrs)) vs2 ⋆ R',
         hwb2, hlen2, hlay2, fun _ => hwa.2.1, fun h2 => absurd h2 (by decide),
         by dsimp only [h2, vs2] at hm2; exact sep_cast hm2 (by ac_rfl), ?_⟩
@@ -726,16 +716,9 @@ private theorem rb_push_bins_wp {Γ : Env}
         (fun _ => ⟨hwa.1, hwa.2.1, hwa.2.2.1, by rw [hwa.2.2.2]; exact hent_ba⟩)
       cases ok2 with
       | false =>
-        c0_hstep
-        · cases (by assumption : false = true)
-        c0_hstep
-        exact hJs_oom () m3 ⟨h3, vs3, hs3, hm3'⟩
+        exact wp_jnz_false rfl (hJs_oom () m3 ⟨h3, vs3, hs3, hm3'⟩)
       | true =>
-        c0_hstep
-        rotate_left
-        · cases (by assumption : true = false)
-        c0_hstep
-        exact hDone h3 vs3 m3 hs3 hm3'
+        exact wp_jnz_true rfl (hDone h3 vs3 m3 hs3 hm3')
 
 @[reducible] private def rb_else_expr (Js_3 : Cont []) (Js : Cont [i64])
     (hp bi2 : BitVec 64) (a b : BitVec 32) (va vb : BitVec 8) : Expr Val Cont [] :=
@@ -784,21 +767,27 @@ private theorem rb_else_wp {Γ : Env}
     (Eq (h2.At hp) ⋆ ArrSet h2 rbArrs vs2 ⋆ R') m2) ?_ ?_
   · rintro _ ⟨⟩ m2 ⟨h2, vs2, hs2, hm2⟩; exact hDone h2 vs2 m2 hs2 hm2
   · rintro Js_5 hJs_5
-    c0_hstep; c0_hsplit
-    · have hva_ff : vs1.values[a.toNat]?.getD 0#8 = 0xFF#8 := by
+    sym =>
+      fsteps_nogrp
+      · ftactic => {
+      have hva_ff : vs1.values[a.toNat]?.getD 0#8 = 0xFF#8 := by
         have hdom := hs1.trail_ok.vals_domain _ ha_lt
         rw [List.getElem?_eq_getElem ha_bd, Option.getD_some] at hdom ⊢
         exact rb_bv8_eq_ff_of_sext_slt hdom (by assumption)
       have hent_b := rb_unit_of_other_false hs1.trail_ok hs1.cur_level ha_lt hva_ff hent
       exact rb_assign_unit_step_wp hAddUnit hs1 hb_lt hent_b hm1
         (fun h2 vs2 m2 hs2 hm2 => hJs_5 () m2 ⟨h2, vs2, hs2, hm2⟩)
-    · refine wp_join_group (ts := []) (fun _ m2 => ∃ (h2 : FullHdr) (vs2 : ArrVals),
+        }
+      · ftactic => {
+      refine wp_join_group (ts := []) (fun _ m2 => ∃ (h2 : FullHdr) (vs2 : ArrVals),
         RbState F0 F_cur h0 h2 vs0 vs2 ar ∧
         (Eq (h2.At hp) ⋆ ArrSet h2 rbArrs vs2 ⋆ R') m2) ?_ ?_
       · rintro _ ⟨⟩ m2 ⟨h2, vs2, hs2, hm2⟩; exact hJs_5 () m2 ⟨h2, vs2, hs2, hm2⟩
       · rintro Js_6 hJs_6
-        c0_hstep; c0_hsplit
-        · have hvb_ff : vs1.values[b.toNat]?.getD 0#8 = 0xFF#8 := by
+        sym =>
+          fsteps_nogrp
+          · ftactic => {
+          have hvb_ff : vs1.values[b.toNat]?.getD 0#8 = 0xFF#8 := by
             have hdom := hs1.trail_ok.vals_domain _ hb_lt
             rw [List.getElem?_eq_getElem hb_bd, Option.getD_some] at hdom ⊢
             exact rb_bv8_eq_ff_of_sext_slt hdom (by assumption)
@@ -808,8 +797,11 @@ private theorem rb_else_wp {Γ : Env}
           have hent_a := rb_unit_of_other_false hs1.trail_ok hs1.cur_level hb_lt hvb_ff hent_ba
           exact rb_assign_unit_step_wp hAddUnit hs1 ha_lt hent_a hm1
             (fun h2 vs2 m2 hs2 hm2 => hJs_6 () m2 ⟨h2, vs2, hs2, hm2⟩)
-        · exact rb_push_bins_wp hPush hs1 ha_lt hb_lt hent hm1
-            (fun h2 vs2 m2 hs2 hm2 => hJs_6 () m2 ⟨h2, vs2, hs2, hm2⟩) hOom
+            }
+          · ftactic =>
+              exact rb_push_bins_wp hPush hs1 ha_lt hb_lt hent hm1
+                (fun h2 vs2 m2 hs2 hm2 => hJs_6 () m2 ⟨h2, vs2, hs2, hm2⟩) hOom
+        }
 
 @[reducible] private def rb_step_expr (Jw Js : Cont [i64]) (hp bi2 : BitVec 64)
     (a b : BitVec 32) (va vb : BitVec 8) : Expr Val Cont [] :=
@@ -895,11 +887,12 @@ private theorem rb_step_wp {Γ : Env}
       exact rb_dec_nb_wp (h := h2) (vs := vs2) (R' := R') hm2 fun nb' m3 hm3 =>
         hJs_1 () m3 ⟨h2.set_num_binary nb', vs2, hs2.set_num_binary nb', hm3⟩
     · rintro Js_2 hJs_2
-      c0_hstep; c0_hsplit
-      · exact hJs_2 () m1 ⟨h1, vs1, hs1, hm1⟩
-      · c0_hstep; c0_hsplit
-        · exact hJs_2 () m1 ⟨h1, vs1, hs1, hm1⟩
-        · refine wp_join_group (ts := []) (fun _ m2 => ∃ (h2 : FullHdr) (vs2 : ArrVals),
+      sym =>
+        fsteps_nogrp
+        · ftactic => exact ⟨h1, vs1, hs1, hm1⟩
+        · ftactic => exact ⟨h1, vs1, hs1, hm1⟩
+        · ftactic => {
+          refine wp_join_group (ts := []) (fun _ m2 => ∃ (h2 : FullHdr) (vs2 : ArrVals),
             RbState F0 F_cur h0 h2 vs0 vs2 ar ∧
             (Eq (h2.At hp) ⋆ ArrSet h2 rbArrs vs2 ⋆ R') m2) ?_ ?_
           · rintro _ ⟨⟩ m2 ⟨h2, vs2, hs2, hm2⟩; exact hJs_1 () m2 ⟨h2, vs2, hs2, hm2⟩
@@ -910,39 +903,42 @@ private theorem rb_step_wp {Γ : Env}
               exact rb_else_wp hAddUnit hPush hs1 ha_lt hb_lt ha_bd hb_bd hent hm2
                 (fun h3 vs3 m3 hs3 hm3 => hJs_3 () m3 ⟨h3, vs3, hs3, hm3⟩) hOom
             · rintro Js_4 hJs_4
-              c0_hstep; c0_hsplit
-              · c0_hstep; c0_hsplit
-                · have hva_ff : vs1.values[a.toNat]?.getD 0#8 = 0xFF#8 := by
-                    have hdom := hs1.trail_ok.vals_domain _ ha_lt
-                    rw [List.getElem?_eq_getElem ha_bd, Option.getD_some] at hdom ⊢
-                    exact rb_bv8_eq_ff_of_sext_slt hdom (by assumption)
-                  have hvb_ff : vs1.values[b.toNat]?.getD 0#8 = 0xFF#8 := by
-                    have hdom := hs1.trail_ok.vals_domain _ hb_lt
-                    rw [List.getElem?_eq_getElem hb_bd, Option.getD_some] at hdom ⊢
-                    exact rb_bv8_eq_ff_of_sext_slt hdom (by assumption)
-                  have hcf := rb_unsat_of_both_false hs1.trail_ok hs1.cur_level
-                    ha_lt hb_lt hva_ff hvb_ff hent
-                  have hu := hs1.trail_ok.ext_sound.2 hcf
-                  refine wp_join_group (ts := []) (fun _ m2 => ∃ nb' : BitVec 64,
-                    (Eq ((h1.set_num_binary nb').At hp) ⋆
-                      ArrSet (h1.set_num_binary nb') rbArrs vs1 ⋆ R') m2) ?_ ?_
-                  · rintro _ ⟨⟩ m2 ⟨nb', hm2⟩
-                    sym =>
-                      fsteps
-                      ftactic =>
-                        rename_i hm3
-                        rw [ArrSet.congr_hdr (h := h1.set_num_binary nb')
-                          (h' := (h1.set_num_binary nb').set_inconsistent 1#64) rfl] at hm3
-                        have hm3' : (Eq (((h1.set_num_binary nb').set_inconsistent 1#64).At hp) ⋆
-                            ArrSet ((h1.set_num_binary nb').set_inconsistent 1#64) rbArrs vs1 ⋆
-                            R') _ := sep_cast hm3 (by ac_rfl)
-                        exact ⟨(h1.set_num_binary nb').set_inconsistent 1#64, vs1,
-                          (hs1.set_num_binary nb').set_inconsistent_1 hu hcf, hm3'⟩
-                  · rintro Js_inc hJs_inc
-                    exact rb_dec_nb_body_wp (h := h1) (vs := vs1) (R' := R') hm1
-                      fun nb' m2 hm2 => hJs_inc () m2 ⟨nb', hm2⟩
-                · exact hJs_4 () m1 hm1
-              · exact hJs_4 () m1 hm1
+              sym =>
+                fsteps_nogrp
+                · ftactic => {
+                have hva_ff : vs1.values[a.toNat]?.getD 0#8 = 0xFF#8 := by
+                  have hdom := hs1.trail_ok.vals_domain _ ha_lt
+                  rw [List.getElem?_eq_getElem ha_bd, Option.getD_some] at hdom ⊢
+                  exact rb_bv8_eq_ff_of_sext_slt hdom (by assumption)
+                have hvb_ff : vs1.values[b.toNat]?.getD 0#8 = 0xFF#8 := by
+                  have hdom := hs1.trail_ok.vals_domain _ hb_lt
+                  rw [List.getElem?_eq_getElem hb_bd, Option.getD_some] at hdom ⊢
+                  exact rb_bv8_eq_ff_of_sext_slt hdom (by assumption)
+                have hcf := rb_unsat_of_both_false hs1.trail_ok hs1.cur_level
+                  ha_lt hb_lt hva_ff hvb_ff hent
+                have hu := hs1.trail_ok.ext_sound.2 hcf
+                refine wp_join_group (ts := []) (fun _ m2 => ∃ nb' : BitVec 64,
+                  (Eq ((h1.set_num_binary nb').At hp) ⋆
+                    ArrSet (h1.set_num_binary nb') rbArrs vs1 ⋆ R') m2) ?_ ?_
+                · rintro _ ⟨⟩ m2 ⟨nb', hm2⟩
+                  sym =>
+                    fsteps
+                    ftactic =>
+                      rename_i hm3
+                      rw [ArrSet.congr_hdr (h := h1.set_num_binary nb')
+                        (h' := (h1.set_num_binary nb').set_inconsistent 1#64) rfl] at hm3
+                      have hm3' : (Eq (((h1.set_num_binary nb').set_inconsistent 1#64).At hp) ⋆
+                          ArrSet ((h1.set_num_binary nb').set_inconsistent 1#64) rbArrs vs1 ⋆
+                          R') _ := sep_cast hm3 (by ac_rfl)
+                      exact ⟨(h1.set_num_binary nb').set_inconsistent 1#64, vs1,
+                        (hs1.set_num_binary nb').set_inconsistent_1 hu hcf, hm3'⟩
+                · rintro Js_inc hJs_inc
+                  exact rb_dec_nb_body_wp (h := h1) (vs := vs1) (R' := R') hm1
+                    fun nb' m2 hm2 => hJs_inc () m2 ⟨nb', hm2⟩
+                  }
+                · ftactic => exact hm1
+                · ftactic => exact hm1
+          }
 
 public theorem kissat_cong_restore_bins_wp (Γ : Env)
     (hAddUnit : Γ.Has "kissat_assign_unit" assignUnitSpec)
@@ -982,8 +978,10 @@ public theorem kissat_cong_restore_bins_wp (Γ : Env)
                   hm0⟩)
           (fun Jw (bi, ()) m1 ⟨hbi_le, hbi_ev, h1, vs1, hs1, hm1⟩ ihw => ?_)
         rw [Blocks.get_here]; dsimp only
-        c0_hstep; c0_hsplit
-        · have hbi_lt : bi.toNat < nb_words.toNat := by assumption
+        sym =>
+          fstep; fstep
+          · ftactic => {
+          have hbi_lt : bi.toNat < nb_words.toNat := by assumption
           have hbi_2 : (bi + 2#64).toNat = bi.toNat + 2 := by
             have : nb_words.toNat < 2 ^ 61 := by omega
             bv_omega
@@ -1033,6 +1031,7 @@ public theorem kissat_cong_restore_bins_wp (Γ : Env)
                   (fun h2 vs2 m2 hs2 hm2 =>
                     hJs (bi + 2#64, ()) m2 ⟨by rw [hbi_2]; omega, by rw [hbi_2]; omega,
                       h2, vs2, hs2, sep_cast hm2 (by ac_rfl)⟩)
-        · exact hJs (bi, ()) m1 ⟨hbi_le, hbi_ev, h1, vs1, hs1, hm1⟩
+            }
+          · fsteps
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

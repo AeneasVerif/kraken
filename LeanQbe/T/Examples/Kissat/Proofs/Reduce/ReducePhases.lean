@@ -13,12 +13,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.InvHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.CallHelpers
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.C0HeadStep
 
 /-!
 # Modular Phase Proofs for `kissat_reduce` (`Proofs.Reduce.ReducePhases`)
@@ -41,7 +37,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Collect
@@ -479,7 +475,7 @@ private theorem red_mark_garb_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List N
                           ArrSet hG (reduceArrays.filter (· ∉ [.arena, .red_refs])) vsL ⋆ R))
                           mG' := by
                         rw [← har_ptr, ← hrr_ptr, ArrSet.congr_hdr hcfgG] at hmG
-                        framecalc
+                        framecalc using hmG
                       refine wp_join_state0 (fun st : FullHdr × ArrVals => fun mN =>
                         RedSt F0 F_cur hp h0 vs0 R st.1 ext st.2 mN ∧
                         ReasonsMarked st.1 st.2 ∧ RedRefsOk st.1 st.2 rc.toNat ∧

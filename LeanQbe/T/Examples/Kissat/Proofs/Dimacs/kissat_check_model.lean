@@ -10,9 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_next_lit
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_ws_comments
 public import LeanQbe.T.Examples.Kissat.Src.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.Basic
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `kissat_check_model` (`Proofs.Dimacs.kissat_check_model`)
@@ -27,7 +25,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Dimacs
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dimacs
@@ -117,7 +115,9 @@ theorem kissat_check_model_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hHdr
+      refine wp_call_of_spec _ _ ?_
+      dsimp only [LeanQbe.T.vals, Arg.val]
+      apply hHdr
       · refine ⟨d, bs, bytes vals_ptr valsBytes ⋆ R, rfl, hbound, by framecalc, ?_⟩
         cases hph : parseHeader bs with
         | none =>
@@ -263,7 +263,9 @@ theorem kissat_check_model_wp (Γ : Env)
                             sym =>
                               fsteps_nogrp
                               ftactic =>
-                                c0_hcall hNL
+                                refine wp_call_of_spec _ _ ?_
+                                dsimp only [LeanQbe.T.vals, Arg.val]
+                                apply hNL
                                 · refine ⟨{ d0 with
                                       cur := cnf_ptr + BitVec.ofNat 64 j',
                                       val := curVal' },
@@ -411,7 +413,9 @@ theorem kissat_check_model_wp (Γ : Env)
                           unfold dimacsBound at hnc_b; dsimp only [d0] at *; grind (instances := 0)
                         subst hk_eq
                         rw [Nat.sub_self, checkClausesVals] at hchk
-                        c0_hcall hSwc
+                        refine wp_call_of_spec _ _ ?_
+                        dsimp only [LeanQbe.T.vals, Arg.val]
+                        apply hSwc
                         · refine ⟨cnf_ptr, bs, j,
                             Eq ({ d0 with
                               cur := cnf_ptr + BitVec.ofNat 64 j,

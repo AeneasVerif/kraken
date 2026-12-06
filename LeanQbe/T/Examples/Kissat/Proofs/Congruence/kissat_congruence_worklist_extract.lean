@@ -15,10 +15,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.GateTheory
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.WorklistHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.WorklistPhases
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
@@ -41,7 +38,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open Std Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Src.Congruence
 open LeanQbe.T.Examples.Kissat.Spec
@@ -266,7 +263,7 @@ private theorem wl_ext_mainLoop_wp (Γ : Env)
                             have hmm_pack := ev_pack_single_heap (a := .scratch_buf)
                               (by decide) (by simpa only [arrAtom] using hm_scr)
                             clear hm_scr
-                            c0_hcall hEval
+                            refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hEval
                             refine ⟨congAndArityMax, F0, F_cur, hm, vsm, vsm.scratch_buf,
                               g_len.toNat, occ_bkt, bkt_off, tail_off, inq_off, q_off, R,
                               Nat.le_refl _, hst_m.arr_lens, hst_m.core, hok_m.2.1, hst_m.repr_inv,

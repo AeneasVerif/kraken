@@ -13,10 +13,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.XorHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.XorExtHelpers
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # FrameCalc WP Proof of `kissat_congruence_try_xor_ite`
@@ -38,7 +36,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -142,7 +140,7 @@ private theorem tryXor_call_hasClK {Γ : Env}
   let vs0 := vs.set .tmp_lits tmp'
   have hm_vs0 : (Eq (h.At hp) ⋆ ArrSet h congHasClauseKArrs vs0 ⋆ R) m := by
     rw [← tryXor_merge_tmp h vs tmp']; exact sep_cast hm (by ac_rfl)
-  c0_hcall hHasClK
+  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hHasClK
   refine ⟨F0, F_cur, h, vs0, R, hwb, hcb, hlen0, har, hnd, hwt, hvdom, hvf, hext, hmk,
     hl0, by decide, by decide, h3_le, hht0, hlt0, hnd0, hm_vs0,
     fun ok lm' m1 hlml' hmk1 hent1 hm1 => ?_⟩
@@ -173,11 +171,20 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
   rintro ⟨hp, ab, cl, g_len_cap, ht_off, ht_sz, ⟨⟩⟩ m0 Q X hSpec
   dsimp only [congTryXorIteSpec] at hSpec
   unfold Func.wp kissat_congruence_try_xor_ite_body
-  c0_hstraight!
+  repeat (first
+    | rw [wp_let_trunc_eq]
+    | rw [wp_let_sext_eq]
+    | rw [wp_let_lshr_eq]
+    | rw [wp_let_and_eq]
+    | rw [wp_let_cmp_eq _ _ rfl])
+  dsimp only [Arg.val, vals, cast_eq, lift2, liftCmp, CmpOp.evalBits,
+    i64, i32, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+  try rw [show (BitVec.signExtend 64 32).toNat % 64 = 32 from by decide]
+  repeat (first | refine ⟨by decide, ?_⟩ | rw [ite_eq_right_iff]; intro _)
   generalize ha_eq : BitVec.setWidth 32 ab = a at *
-  generalize hb_eq : BitVec.setWidth 32 (ab >>> (32 : Nat)) = b at *
+  generalize hb_eq : BitVec.setWidth 32 (ab >>> 32) = b at *
   generalize hgl_eq : g_len_cap &&& 0xFFFFFFFF#64 = g_len at *
-  generalize hgc_eq : g_len_cap >>> (32 : Nat) = g_cap at *
+  generalize hgc_eq : g_len_cap >>> 32 = g_cap at *
   clear ha_eq hb_eq hgl_eq hgc_eq
   rcases hSpec with
     ⟨maxA, F0, F_cur, h, vs, R, hmax2, hmax64, hwb, hcb, hlen, har, hnd, hwt,
@@ -224,24 +231,22 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
     ⟨by rw [hx1, (cg_nat_xor1 x.toNat).1]; exact hxy,
      by rw [hx1, (cg_nat_xor1 y.toNat).1]; exact hxy,
      by rw [hx1, hx1, (cg_nat_xor1 x.toNat).1, (cg_nat_xor1 y.toNat).1]; exact hxy⟩
-  c0_hsplit
-  · c0_hsteps!; exact retNoop vs hlen (fun _ _ _ => rfl) hmk m0 hm0
-  clear hc; c0_hsplit
-  · c0_hsteps!; exact retNoop vs hlen (fun _ _ _ => rfl) hmk m0 hm0
-  clear hc; c0_hsplit
-  · c0_hsteps!; exact retNoop vs hlen (fun _ _ _ => rfl) hmk m0 hm0
-  clear hc; dsimp only
+  refine ⟨fun _ => retNoop vs hlen (fun _ _ _ => rfl) hmk m0 hm0, fun _ => ?_⟩
+  rw [wp_let_lshr_eq, wp_let_lshr_eq, wp_let_cmp_eq _ _ rfl]
+  refine ⟨fun _ => retNoop vs hlen (fun _ _ _ => rfl) hmk m0 hm0, fun _ => ?_⟩
+  rw [wp_let_lshr_eq, wp_let_lshr_eq, wp_let_cmp_eq _ _ rfl]
+  refine ⟨fun _ => retNoop vs hlen (fun _ _ _ => rfl) hmk m0 hm0, fun _ => ?_⟩
   sym =>
     fsteps_nogrp
     · ftactic => {
   refine LeanQbe.T.wp_join_group (ts := [i32]) (fun _ m1 => m1 = m0) ?_ ?_
-  · rintro _ ⟨_, ⟨⟩⟩ m1 hm1; subst m1; rw [Blocks.get_here]; c0_hsteps_nogrp
+  · rintro _ ⟨_, ⟨⟩⟩ m1 hm1; subst m1; rw [Blocks.get_here]
     refine LeanQbe.T.wp_join_group (ts := [i32]) (fun _ m2 => m2 = m0) ?_ ?_
-    · rintro _ ⟨_, ⟨⟩⟩ m2 hm2; subst m2; rw [Blocks.get_here]; c0_hsteps_nogrp
+    · rintro _ ⟨_, ⟨⟩⟩ m2 hm2; subst m2; rw [Blocks.get_here]
       refine LeanQbe.T.wp_join_group (ts := []) (fun _ m3 => m3 = m0) ?_ ?_
-      · rintro _ ⟨⟩ m3 hm3; subst m3; rw [Blocks.get_here]; c0_hsteps_nogrp
+      · rintro _ ⟨⟩ m3 hm3; subst m3; rw [Blocks.get_here]
         refine LeanQbe.T.wp_join_group (ts := []) (fun _ m4 => m4 = m0) ?_ ?_
-        · rintro _ ⟨⟩ m4 hm4; subst m4; rw [Blocks.get_here]; c0_hsteps_nogrp
+        · rintro _ ⟨⟩ m4 hm4; subst m4; rw [Blocks.get_here]
           refine LeanQbe.T.wp_join_group (ts := []) (fun _ m5 => m5 = m0) ?_ ?_
           · rintro _ ⟨⟩ m5 hm5; subst m5; rw [Blocks.get_here]
             have h01 := hdiv1 a b hab_ne; have h02 := hdiv1 a cl hac_ne
@@ -263,7 +268,7 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
               h01.2.1 h02.2.1 h12.2.2 h3_le
               (by dsimp only [FullHdr.At]; exact sep_cast hm_s2 (by ac_rfl))
               fun ok1 vs1 m1 hlen1 hfr1 har1 hwv1 hws1 hva1 hsc1 htp1 hmk1 hht1 hent1 hm1 => ?_
-            c0_hsplit
+            refine ⟨fun hc => ?_, fun _ => ?_⟩
             · have hc1_ent := hent1 hc
               rw [hx1, hx1] at hc1_ent
               clear hc
@@ -287,7 +292,7 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
                 fun ok2 vs2 m2 hlen2 hfr2 har2 hwv2 hws2 hva2 hsc2 htp2 hmk2 hht2 hent2 hm2 => ?_
               have hfr2' : ∀ t, t ≠ .tmp_lits → t ≠ .lit_mark → vs2 t = vs t :=
                 fun t h1 h2 => (hfr2 t h1 h2).trans (hfr1 t h1 h2)
-              c0_hsplit
+              refine ⟨fun hc => ?_, fun _ => ?_⟩
               · have hc2_ent := hent2 hc
                 rw [hx1, hx1] at hc2_ent
                 clear hc
@@ -313,11 +318,11 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
                   fun ok3 vs3 m3 hlen3 hfr3 har3 hwv3 hws3 hva3 hsc3 htp3 hmk3 hht3 hent3 hm3 => ?_
                 have hfr3' : ∀ t, t ≠ .tmp_lits → t ≠ .lit_mark → vs3 t = vs t :=
                   fun t h1 h2 => (hfr3 t h1 h2).trans (hfr2' t h1 h2)
-                c0_hsplit
+                refine ⟨fun hc => ?_, fun _ => ?_⟩
                 · have hc3_ent := hent3 hc
                   rw [hx1, hx1] at hc3_ent
                   obtain ⟨xd1, xd2, xd3⟩ := cg_tryIte_xorDefs hent0 hc1_ent hc2_ent hc3_ent
-                  clear hc; c0_hsteps_nogrp
+                  clear hc
                   refine LeanQbe.T.wp_join_group (ts := [i64])
                     (fun (ret, ()) mf => ∃ scr' : List (BitVec 32),
                       scr'.length = h.scratch_cap.toNat ∧
@@ -328,7 +333,7 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
                       (Eq (h.At hp) ⋆ ArrSet h congHasClauseKArrs
                         (vs3.set .scratch_buf scr') ⋆ R) mf) ?_ ?_
                   · rintro _ ⟨ret, ⟨⟩⟩ mf ⟨scr', hlen', hg_lo, hg_hi, hpres, hpres_hi, hseq', hmf⟩
-                    rw [Blocks.get_here]; c0_hsteps!
+                    rw [Blocks.get_here]
                     have htl3 : vs3.tmp_lits.length = h.max_vars.toNat :=
                       hlen3 .tmp_lits (by decide)
                     have hlm3 : vs3.lit_mark.length = 2 * h.max_vars.toNat :=
@@ -350,10 +355,14 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
                       · rfl
                     exact hQ ret vs3.tmp_lits vs3.lit_mark scr' _ htl3 hlm3 hlen' hmk3
                       hg_lo hg_hi hpres hpres_hi hseq' (hcongr3 ▸ hmf)
-                  · intro Jend hJend; c0_hsplit
+                  · intro Jend hJend
+                    rw [wp_let_add_eq, wp_let_cmp_eq _ _ rfl]
+                    refine ⟨fun hc => ?_, fun _ => ?_⟩
                     · have hle12 : g_len.toNat + 12 ≤ g_cap.toNat := by
-                        have hle : ¬ g_cap.toNat < (g_len.toNat + 12) % 2 ^ 64 := by simpa using hc
-                        rw [Nat.mod_eq_of_lt (by omega)] at hle; omega
+                        dsimp only [Arg.val, vals, cast_eq, lift2, liftCmp, CmpOp.evalBits,
+                          i64, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hc
+                        rw [BitVec.ule, decide_eq_true_eq] at hc
+                        bv_omega
                       clear hc
                       have hscr_len : vs3.scratch_buf.length = h.scratch_cap.toNat :=
                         hlen3 .scratch_buf (by decide)
@@ -366,13 +375,13 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
                             R)) m3 := by
                         rw [tryXor_carve_scr] at hm3; exact sep_cast hm3 (by ac_rfl)
                       clear hm3; dsimp only
-                      c0_hcall hEmitXor
+                      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hEmitXor
                       refine ⟨maxA, F_cur, h.cur_vars.toNat, vs3.scratch_buf, _,
                         hmax2, hmax64, ha_lt, hb_lt, hcl_lt, hcv2,
                         by omega, by omega, xd1, by rwa [hscr3_eq], hm3_scr,
                         fun scr1 ma1 hl1 hp1 hp1_hi hseq1 hma1 => ?_⟩
                       have hg4 : (g_len + 4#64).toNat = g_len.toNat + 4 := by bv_omega
-                      c0_hcall hEmitXor
+                      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hEmitXor
                       refine ⟨maxA, F_cur, h.cur_vars.toNat, scr1, _,
                         hmax2, hmax64, hb_lt, ha_lt, hcl_lt, hcv2,
                         by omega, by omega, xd2,
@@ -383,7 +392,7 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
                           (g_len + 4#64 + 4#64).toNat 0 := by
                         rw [hg4] at hseq2
                         rwa [hg8, show g_len.toNat + 8 = g_len.toNat + 4 + 4 by omega]
-                      c0_hcall hEmitXor
+                      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hEmitXor
                       refine ⟨maxA, F_cur, h.cur_vars.toNat, scr2, _,
                         hmax2, hmax64, hcl_lt, ha_lt, hb_lt, hcv2,
                         by omega, by omega, xd3, hseq2', hma2,
@@ -395,7 +404,6 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
                           (vs3.set .scratch_buf scr3) ⋆ R) ma3 := by
                         rw [← tryXor_merge_scr h vs3 scr3]
                         exact sep_cast hma3 (by ac_rfl)
-                      c0_hsteps!
                       exact hJend (g_len + 4#64 + 4#64 + 4#64, ()) ma3 ⟨scr3, by omega,
                         by omega, by omega,
                         fun idx hidx => by
@@ -405,8 +413,7 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
                           rw [hp3_hi idx (by rw [hg8]; omega), hp2_hi idx (by rw [hg4]; omega),
                             hp1_hi idx (by omega), hscr3_eq],
                         by rwa [hg12, show g_len.toNat + 12 = g_len.toNat + 8 + 4 by omega], hma3'⟩
-                    · c0_hsteps!
-                      exact hJend (g_len, ()) m3 ⟨vs3.scratch_buf, hlen3 .scratch_buf (by decide),
+                    · exact hJend (g_len, ()) m3 ⟨vs3.scratch_buf, hlen3 .scratch_buf (by decide),
                         Nat.le_refl _, by omega,
                         fun _ _ => by rw [hsc3, hsc2, hsc1],
                         fun _ _ => by rw [hsc3, hsc2, hsc1],
@@ -417,25 +424,36 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
                               ArrSet h congHasClauseKArrs vs3 from
                             ArrSet.congr_vals fun t _ => by cases t <;> rfl]
                           exact hm3⟩
-                · c0_hsteps!; exact retNoop vs3 hlen3 hfr3' hmk3 m3 hm3
+                · exact retNoop vs3 hlen3 hfr3' hmk3 m3 hm3
                 }
-              · c0_hsteps!; exact retNoop vs2 hlen2 hfr2' hmk2 m2 hm2
+              · exact retNoop vs2 hlen2 hfr2' hmk2 m2 hm2
               }
-            · c0_hsteps!; exact retNoop vs1 hlen1 hfr1 hmk1 m1 hm1
+            · exact retNoop vs1 hlen1 hfr1 hmk1 m1 hm1
             }
-          · intro J5 hJ5; c0_hsplit; · c0_hsteps!; exact hJ5 () m0 rfl
-            clear hc; c0_hsplit; · c0_hsteps!; exact hJ5 () m0 rfl
-            · c0_hsteps!; exact retNoop vs hlen (fun _ _ _ => rfl) hmk m0 hm0
-        · intro J4 hJ4; c0_hsplit; · c0_hsteps!; exact hJ4 () m0 rfl
-          clear hc; c0_hsplit; · c0_hsteps!; exact hJ4 () m0 rfl
-          · c0_hsteps!; exact retNoop vs hlen (fun _ _ _ => rfl) hmk m0 hm0
-      · intro J3 hJ3; c0_hsplit; · c0_hsteps!; exact hJ3 () m0 rfl
-        clear hc; c0_hsplit; · c0_hsteps!; exact hJ3 () m0 rfl
-        · c0_hsteps!; exact retNoop vs hlen (fun _ _ _ => rfl) hmk m0 hm0
-    · intro J2 hJ2; c0_hsplit; · c0_hsteps!; exact hJ2 (_, ()) m0 rfl
-      · c0_hsteps!; exact hJ2 (_, ()) m0 rfl
-  · intro J1 hJ1; c0_hsplit; · c0_hsteps!; exact hJ1 (_, ()) m0 rfl
-    · c0_hsteps!; exact hJ1 (_, ()) m0 rfl
+          · intro J5 hJ5
+            rw [wp_let_and_eq, wp_let_cmp_eq _ _ rfl]
+            refine ⟨fun _ => hJ5 () m0 rfl, fun _ => ?_⟩
+            rw [wp_let_cmp_eq _ _ rfl]
+            exact ⟨fun _ => hJ5 () m0 rfl,
+              fun _ => retNoop vs hlen (fun _ _ _ => rfl) hmk m0 hm0⟩
+        · intro J4 hJ4
+          rw [wp_let_and_eq, wp_let_cmp_eq _ _ rfl]
+          refine ⟨fun _ => hJ4 () m0 rfl, fun _ => ?_⟩
+          rw [wp_let_cmp_eq _ _ rfl]
+          exact ⟨fun _ => hJ4 () m0 rfl,
+            fun _ => retNoop vs hlen (fun _ _ _ => rfl) hmk m0 hm0⟩
+      · intro J3 hJ3
+        rw [wp_let_and_eq, wp_let_cmp_eq _ _ rfl]
+        refine ⟨fun _ => hJ3 () m0 rfl, fun _ => ?_⟩
+        rw [wp_let_cmp_eq _ _ rfl]
+        exact ⟨fun _ => hJ3 () m0 rfl,
+          fun _ => retNoop vs hlen (fun _ _ _ => rfl) hmk m0 hm0⟩
+    · intro J2 hJ2
+      rw [wp_let_cmp_eq _ _ rfl]
+      exact ⟨fun _ => hJ2 (_, ()) m0 rfl, fun _ => hJ2 (_, ()) m0 rfl⟩
+  · intro J1 hJ1
+    rw [wp_let_cmp_eq _ _ rfl]
+    exact ⟨fun _ => hJ1 (_, ()) m0 rfl, fun _ => hJ1 (_, ()) m0 rfl⟩
     }
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

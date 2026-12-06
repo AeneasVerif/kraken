@@ -10,10 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_round_pack
 public import LeanQbe.T.Examples.Kissat.Src.Float64
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Float64.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `f64u_div` (`Proofs.Float64.f64u_div`)
@@ -97,7 +94,9 @@ public theorem f64u_div_wp (Γ : Env)
                     simp at h52
                 · ftactic =>
                     have heb : b >>> 52 = 0#64 := by assumption
-                    c0_hcall hMsb
+                    refine wp_call_of_spec _ _ ?_
+                    dsimp only [LeanQbe.T.vals, Arg.val]
+                    apply hMsb
                     refine fun msb hmsb => ?_
                     sym =>
                       fsteps_nogrp

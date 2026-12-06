@@ -10,9 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Watch
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.PushDefragHelpers
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_push_watch_impl`
@@ -32,7 +30,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Watch
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
@@ -412,7 +410,9 @@ public theorem kissat_push_watch_impl_wp (Γ : Env)
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
-                      c0_hcall hSlow
+                      refine wp_call_of_spec _ _ ?_
+                      dsimp only [LeanQbe.T.vals, Arg.val]
+                      apply hSlow
                       have hcnt_eq : BitVec.setWidth 32 (cnt.setWidth 64) = cnt :=
                         BitVec.eq_of_toNat_eq (by clear hQ hm0; bv_omega)
                       rw [hcnt_eq]

@@ -9,8 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_has_cl
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.XorHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.HckHelpers
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 
@@ -30,7 +29,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -222,29 +221,22 @@ public theorem kissat_congruence_has_clause_k_wp (Γ : Env) :
                                   · ftactic => rfl
                                   · ftactic => rfl
                 · intro J4 hJ4
-                  c0_hsteps_nogrp
-                  · have h5 : 5 ≤ k.toNat := by bv_omega
-                    have h4m := htmp_mem 4 (by omega)
-                    rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at h4m
-                    have h4lt : 4 < vs.tmp_lits.length := by omega
-                    dsimp only
-                    rw [show h.tmp_lits + BitVec.ofNat 64 4 * 4 =
-                      h.tmp_lits + BitVec.ofNat 64 (4 * 4) from rfl]
-                    sym =>
-                      fsteps
-                      ftactic => exact ⟨rfl, Or.inr h4m, fun h => by omega⟩
-                  · exact hJ4 (0xFFFFFFFF#32, ()) m0 ⟨rfl, Or.inl rfl, fun _ => rfl⟩
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic =>
+                        have h5 : 5 ≤ k.toNat := by bv_omega
+                        have h4m := htmp_mem 4 (by omega)
+                        rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at h4m
+                        exact ⟨rfl, Or.inr h4m, fun h => by omega⟩
+                    · ftactic => exact ⟨rfl, Or.inl rfl, fun _ => rfl⟩
         · intro J3 hJ3
-          c0_hsteps_nogrp
-          · have h4 : 4 ≤ k.toNat := by bv_omega
-            have h3m := htmp_mem 3 (by omega)
-            rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at h3m
-            have h3lt : 3 < vs.tmp_lits.length := by omega
-            rw [show h.tmp_lits + BitVec.ofNat 64 3 * 4 =
-              h.tmp_lits + BitVec.ofNat 64 (4 * 3) from rfl]
-            sym =>
-              fsteps
-              ftactic => exact ⟨rfl, Or.inr h3m, fun h => by omega⟩
-          · exact hJ3 (0xFFFFFFFF#32, ()) m0 ⟨rfl, Or.inl rfl, fun _ => rfl⟩
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                have h4 : 4 ≤ k.toNat := by bv_omega
+                have h3m := htmp_mem 3 (by omega)
+                rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at h3m
+                exact ⟨rfl, Or.inr h3m, fun h => by omega⟩
+            · ftactic => exact ⟨rfl, Or.inl rfl, fun _ => rfl⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

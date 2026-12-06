@@ -13,9 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_binary_watches
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CongTopHelpers
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
@@ -41,7 +39,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Clause
@@ -281,7 +279,7 @@ private theorem cg_restore_bins_call_wp (Γ : Env)
       dsimp only [arrAtom] at hm
       rw [cg_array_split_arena hal_le] at hm
       framecalc
-    c0_hcall hRestore
+    refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hRestore
     refine ⟨F0, F_cur, h, vs, vs.arena, vs.arena.drop h.arena_len.toNat,
       array (t := i32) h.arena (vs.arena.take h.arena_len.toNat) ⋆
         ArrSet h (congAllArrs.filter (· ∉ (congRestoreBinsArrs ++ [.wsort]) ++ [.arena])) vs ⋆ R,
@@ -310,7 +308,7 @@ private theorem cg_restore_bins_call_wp (Γ : Env)
       rw [cg_carve_restoreBins_with h vs .red_refs (by decide)] at hm
       dsimp only [arrAtom] at hm
       framecalc
-    c0_hcall hRestore
+    refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hRestore
     refine ⟨F0, F_cur, h, vs, vs.arena, vs.red_refs,
       ArrSet h (congAllArrs.filter (· ∉ (congRestoreBinsArrs ++ [.wsort]) ++ [.red_refs])) vs ⋆ R,
       hst.core.bounds, (fun _ ha => hst.arr_lens _ (hsub_rb _ ha)), htr, hst.core.witness.watches,
@@ -338,7 +336,7 @@ private theorem cg_restore_bins_call_wp (Γ : Env)
       rw [cg_carve_restoreBins_with h vs .work_stk1 (by decide)] at hm
       dsimp only [arrAtom] at hm
       framecalc
-    c0_hcall hRestore
+    refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hRestore
     refine ⟨F0, F_cur, h, vs, vs.arena, vs.work_stk1,
       ArrSet h (congAllArrs.filter (· ∉ (congRestoreBinsArrs ++ [.wsort]) ++ [.work_stk1])) vs ⋆ R,
       hst.core.bounds, (fun _ ha => hst.arr_lens _ (hsub_rb _ ha)), htr, hst.core.witness.watches,
@@ -533,7 +531,7 @@ private theorem cg_find_rebuild_wp (Γ : Env)
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
-                      c0_hcall hFind
+                      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hFind
                       refine ⟨F_cur, 2 * h.cur_vars.toNat, vsa.repr,
                         Eq (h.At hp) ⋆ array (t := i8) h.values vsa.values ⋆
                           (ArrSet h (congAllArrs.filter (· ∉ [.values, .repr])) vsa ⋆ R),
@@ -755,7 +753,7 @@ private theorem cg_save_bins_call_wp (Γ : Env)
       rw [cg_carve_saveBins_with h vs .arena (by decide)] at hm
       dsimp only [arrAtom] at hm
       rw [cg_array_split_arena hal_le] at hm; framecalc
-    c0_hcall hSave
+    refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hSave
     refine ⟨F_cur, h, vs, vs.arena, vs.arena.drop h.arena_len.toNat,
       array (t := i32) h.arena (vs.arena.take h.arena_len.toNat) ⋆
         ArrSet h (congAllArrs.filter (· ∉ congSaveClearBinsArrs ++ [.arena])) vs ⋆ R,
@@ -809,7 +807,7 @@ private theorem cg_save_bins_call_wp (Γ : Env)
         (ArrSet h (congAllArrs.filter (· ∉ congSaveClearBinsArrs ++ [.red_refs])) vs ⋆ R)) m := by
       rw [cg_carve_saveBins_with h vs .red_refs (by decide)] at hm
       dsimp only [arrAtom] at hm; framecalc
-    c0_hcall hSave
+    refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hSave
     refine ⟨F_cur, h, vs, vs.arena, vs.red_refs,
       ArrSet h (congAllArrs.filter (· ∉ congSaveClearBinsArrs ++ [.red_refs])) vs ⋆ R,
       hwb, hst.core.bounds.arena_cap_lt, hst.core.bounds.arena_len_le,
@@ -836,7 +834,7 @@ private theorem cg_save_bins_call_wp (Γ : Env)
         (ArrSet h (congAllArrs.filter (· ∉ congSaveClearBinsArrs ++ [.work_stk1])) vs ⋆ R)) m := by
       rw [cg_carve_saveBins_with h vs .work_stk1 (by decide)] at hm
       dsimp only [arrAtom] at hm; framecalc
-    c0_hcall hSave
+    refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hSave
     refine ⟨F_cur, h, vs, vs.arena, vs.work_stk1,
       ArrSet h (congAllArrs.filter (· ∉ congSaveClearBinsArrs ++ [.work_stk1])) vs ⋆ R,
       hwb, hst.core.bounds.arena_cap_lt, hst.core.bounds.arena_len_le,
@@ -1112,7 +1110,8 @@ private theorem cg_post_restore_wp (Γ : Env)
                             · ftactic =>
                                 have hsub_fl : ∀ a ∈ collectFlushArrs, a ∈ congAllArrs := by
                                   decide
-                                c0_hcall hFlush
+                                refine wp_call_of_spec _ _ ?_
+                                dsimp only [vals, Arg.val]; apply hFlush
                                 refine ⟨h, F_cur, h.arena_len.toNat, vs.arena, vs,
                                   ArrSet h (congAllArrs.filter (· ∉ collectFlushArrs)) vs ⋆ R,
                                   cg_watchHdrBounds_of_denseHdr hst.core.bounds,
@@ -1228,7 +1227,7 @@ public theorem cg_tail_v2_wp (Γ : Env)
                     have hm_fw : (Eq (h2.At hp) ⋆ ArrSet h2 congFwdSubsumeArrs vs2 ⋆
                         (ArrSet h2 (congAllArrs.filter (· ∉ congFwdSubsumeArrs)) vs2 ⋆ R)) m2 := by
                       rw [cg_carve_fwdSubsume] at hm2; framecalc
-                    c0_hcall hFwd
+                    refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hFwd
                     refine ⟨F0, F_cur, h2, vs2,
                       ArrSet h2 (congAllArrs.filter (· ∉ congFwdSubsumeArrs)) vs2 ⋆ R,
                       (fun _ ha => hst2.arr_lens _ (congFwdSubsumeArrs_sub_all ha)),

@@ -12,10 +12,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.MatchHelpers
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 
@@ -38,7 +35,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Src.Congruence
 open LeanQbe.T.Examples.Kissat.Spec
@@ -538,7 +535,7 @@ public theorem kissat_congruence_match_xor_wp {Γ : Env}
                       sym =>
                         fsteps_nogrp
                         ftactic =>
-                          c0_hcall hFind
+                          refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hFind
                           refine ⟨F_cur, 2 * h.cur_vars.toNat, repr1,
                             Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf vs.scratch_buf ⋆
                               array (t := i8) h.values vs.values ⋆
@@ -698,7 +695,8 @@ public theorem kissat_congruence_match_xor_wp {Γ : Env}
                                                       sym =>
                                                         fsteps_nogrp
                                                         ftactic =>
-                                                          c0_hcall hFind
+                                                          refine wp_call_of_spec _ _ ?_
+                                                          dsimp only [vals, Arg.val]; apply hFind
                                                           refine ⟨F_cur, 2 * h.cur_vars.toNat,
                                                             repr1,
                                                             Eq (h.At hp) ⋆
@@ -750,7 +748,8 @@ public theorem kissat_congruence_match_xor_wp {Γ : Env}
                               sym =>
                                 fsteps_nogrp
                                 ftactic =>
-                                    c0_hcall hSort
+                                    refine wp_call_of_spec _ _ ?_
+                                    dsimp only [vals, Arg.val]; apply hSort
                                     refine ⟨mclr1, Eq (h.At hp) ⋆
                                         array (t := i32) h.scratch_buf vs.scratch_buf ⋆
                                         array (t := i32) h.repr repr1 ⋆

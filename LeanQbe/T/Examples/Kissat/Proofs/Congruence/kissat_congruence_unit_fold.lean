@@ -15,10 +15,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CoreHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -38,7 +35,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -115,7 +112,7 @@ private theorem uf_mark_ret_step (Γ : Env)
               (ArrSet h (congUnitFoldArrs.filter (· ∉ congMarkTrailArrs)) vs ⋆ R)) m := by
             rw [uf_carve_markTrail] at hm
             framecalc
-          c0_hcall hMark
+          refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hMark
           refine ⟨F_cur, h, vs, _, hst.core.bounds.max_vars_lt, hst.core.bounds.cur_vars_le,
             hst.core.bounds.trail_end_le,
             fun a ha => hst.arr_lens a (congMarkTrailArrs_sub_unitFold ha),
@@ -176,7 +173,7 @@ public theorem kissat_congruence_unit_fold_wp (Γ : Env)
                 (ArrSet hj (congUnitFoldArrs.filter (· ∉ densePropArrs)) vsj ⋆ R)) m_j := by
               rw [uf_carve_denseProp] at hmj
               framecalc
-            c0_hcall hDenseProp
+            refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hDenseProp
             refine ⟨hj, F0, F_cur, vsj, _, hstj.core.bounds,
               fun a ha => hstj.arr_lens a (densePropArrs_sub_unitFold ha),
               cg_coreDense_to_level0 hstj.core, hstj.core.nodup, hstj.core.dense_nonzero,
@@ -236,7 +233,7 @@ public theorem kissat_congruence_unit_fold_wp (Γ : Env)
                         (ArrSet h (congUnitFoldArrs.filter (· ∉ assignUnitArrs)) vs ⋆ R)) m0 := by
                       rw [uf_carve_assignUnit] at hm0
                       framecalc
-                    c0_hcall hAddUnit
+                    refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hAddUnit
                     refine ⟨F0, F_cur, h, vs, _,
                       cg_assignUnitOk_of_core hst0.core.bounds
                         (fun a ha => hlen a (assignUnitArrs_sub_unitFold ha)) hst0.core.witness,
@@ -266,7 +263,7 @@ public theorem kissat_congruence_unit_fold_wp (Γ : Env)
                                 R)) m1 := by
                             rw [uf_carve_markTrail] at hm1_pack
                             framecalc
-                          c0_hcall hMark
+                          refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hMark
                           refine ⟨F_cur, h1, vs1, _, hst1.core.bounds.max_vars_lt,
                             hst1.core.bounds.cur_vars_le, hst1.core.bounds.trail_end_le,
                             fun a ha => hst1.arr_lens a (congMarkTrailArrs_sub_unitFold ha),

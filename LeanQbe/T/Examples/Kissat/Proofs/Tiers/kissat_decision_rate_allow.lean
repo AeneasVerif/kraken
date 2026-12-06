@@ -6,10 +6,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_div
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_allow
 public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -18,7 +15,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Tiers
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Src.Tiers
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Config
@@ -43,7 +40,9 @@ public theorem kissat_decision_rate_allow_wp_gen (Γ : Env)
   unfold Func.wp kissat_decision_rate_allow_body
   sym =>
     ftactic => (
-      c0_hcall hEnsure
+      refine wp_call_of_spec _ _ ?_
+      dsimp only [LeanQbe.T.vals, Arg.val]
+      apply hEnsure
       refine ⟨h, ext, R, hgeom, hok, by framecalc, ?_⟩
       intro ext1 m1 hgeom1 hi1 heq1 _ hm1
       have hlen1 : ext1.length = 288 := hgeom1.len
@@ -68,21 +67,13 @@ public theorem kissat_decision_rate_allow_wp_gen (Γ : Env)
                   · intro J1 hJ1
                     sym =>
                       fsteps_nogrp
-                      ftactic => (
-                        c0_hcall hSub
-                        dsimp only [f64uSubSpec]
-                        intro r1
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic => (
-                              apply hQ true ext1 _ hgeom1 hi1 heq1 (by framecalc))
-                          · ftactic => (
-                              c0_hcall hDiv
-                              dsimp only [f64uDivSpec]
-                              intro r2
-                              sym =>
-                                fsteps_nogrp
-                                all_goals try ftactic => exact hJ1 _)))
+                      fcall! hSub
+                      fsteps_nogrp
+                      · ftactic => (
+                          apply hQ true ext1 _ hgeom1 hi1 heq1 (by framecalc))
+                      · fcall! hDiv
+                        fsteps_nogrp
+                        all_goals try ftactic => exact hJ1 _)
             · intro J0 hJ0
               by_cases hst : h.stable = 0#64
               · sym =>

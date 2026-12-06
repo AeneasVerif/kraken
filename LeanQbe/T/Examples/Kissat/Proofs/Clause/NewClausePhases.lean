@@ -9,10 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Src.Clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -33,7 +30,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -393,7 +390,9 @@ private theorem newClauseBinFlagsNb_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hMark
+      refine wp_call_of_spec _ _ ?_
+      dsimp only [LeanQbe.T.vals, Arg.val]
+      apply hMark
       refine ⟨h2, vs2.flags, vs2.glue_used,
         (array (t := i32) h2.tmp_lits vs2.tmp_lits ⋆
           ArrSet h2 [.watch_vec, .arena, .watch_stk, .wsort] vs2 ⋆ F hp h2 ⋆ R),
@@ -423,7 +422,9 @@ private theorem newClauseBinFlagsNb_wp (Γ : Env)
         sym =>
           fsteps_nogrp
           ftactic =>
-            c0_hcall hMark
+            refine wp_call_of_spec _ _ ?_
+            dsimp only [LeanQbe.T.vals, Arg.val]
+            apply hMark
             refine ⟨h2, fl1, gu1,
               (array (t := i32) h2.tmp_lits vs2.tmp_lits ⋆
                 ArrSet h2 [.watch_vec, .arena, .watch_stk, .wsort] vs2 ⋆ F hp h2 ⋆ R),
@@ -608,7 +609,9 @@ private theorem newClauseBin_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hPush
+      refine wp_call_of_spec _ _ ?_
+      dsimp only [LeanQbe.T.vals, Arg.val]
+      apply hPush
       refine ⟨h, vs, R, hmv_lt, hwc_lt, hcv_le, hwl_le, hlen, hlay, (fun _ => hwb_ne),
         (fun h2 => absurd h2 (by decide)), hW, hpack_tl h vs _ (by assumption), ?_⟩
       intro ok1 wlen1 wu1 wvec1 wstk1 wsort1 m1 hpost1 hm1
@@ -630,7 +633,9 @@ private theorem newClauseBin_wp (Γ : Env)
             sym =>
               fsteps_nogrp
               ftactic =>
-                c0_hcall hPush
+                refine wp_call_of_spec _ _ ?_
+                dsimp only [LeanQbe.T.vals, Arg.val]
+                apply hPush
                 refine ⟨h1, vs1, R, hmv_lt, hwc_lt, hcv_le, hpost1.1, hlen1,
                   hpost1.2.2.2.2.1, (fun _ => hwa_ne), (fun h2 => absurd h2 (by decide)),
                   hW1, hpack_tl h1 vs1 _ (by rw [h1_tl]; assumption), ?_⟩
@@ -689,7 +694,9 @@ private theorem newClauseBin_wp (Γ : Env)
                               hok1_p.2.2.1
                             have h2w : watchSize wvec2 a.toNat = watchSize wvec1 a.toNat := hfa2.1
                             omega
-                          c0_hcall hPop
+                          refine wp_call_of_spec _ _ ?_
+                          dsimp only [LeanQbe.T.vals, Arg.val]
+                          apply hPop
                           refine ⟨h2, vs2, R, hmv_lt, hwc_lt, hcv_le, hpost2.1, hlen2,
                             hpost2.2.2.2.2.1, ha_lt, (by decide),
                             (by change 1 ≤ watchSize wvec2 a.toNat; omega),
@@ -827,7 +834,9 @@ private theorem newClausePostRet_wp
                     ftactic =>
                       let lit := vs.tmp_lits[mi.toNat]
                       have hcv_le_fl : h'.cur_vars.toNat ≤ fl.length := by rw [hcv_eq]; omega
-                      c0_hcall hMark
+                      refine wp_call_of_spec _ _ ?_
+                      dsimp only [LeanQbe.T.vals, Arg.val]
+                      apply hMark
                       refine ⟨h', fl, gu,
                         (array (t := i32) h.tmp_lits vs.tmp_lits ⋆
                           ArrSet h' [.watch_vec, .arena, .watch_stk, .wsort]
@@ -1095,7 +1104,9 @@ private theorem newClausePush_wp
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hPush
+      refine wp_call_of_spec _ _ ?_
+      dsimp only [LeanQbe.T.vals, Arg.val]
+      apply hPush
       refine ⟨h, vs, R, hmv_lt, hwc_lt, hcv_le, hwl_le, hlen, hlay,
         (fun h0 => absurd h0 (by decide)), (fun _ => ⟨hwb_ne, hcr_ne⟩),
         hW, hpack_tl h vs _ (by assumption), ?_⟩
@@ -1117,7 +1128,9 @@ private theorem newClausePush_wp
             sym =>
               fsteps_nogrp
               ftactic =>
-                c0_hcall hPush
+                refine wp_call_of_spec _ _ ?_
+                dsimp only [LeanQbe.T.vals, Arg.val]
+                apply hPush
                 refine ⟨h1, vs1, R, hmv_lt, hwc_lt, hcv_le, hpost1.1, hlen1,
                   hpost1.2.2.2.2.1, (fun h0 => absurd h0 (by decide)),
                   (fun _ => ⟨hwa_ne, hcr_ne⟩),
@@ -1165,7 +1178,9 @@ private theorem newClausePush_wp
                                 watchSize vs.watch_vec a.toNat + 2 := hok1_p.2.2.1
                             have h2w : watchSize wvec2 a.toNat = watchSize wvec1 a.toNat := hfa2.1
                             omega
-                          c0_hcall hPop
+                          refine wp_call_of_spec _ _ ?_
+                          dsimp only [LeanQbe.T.vals, Arg.val]
+                          apply hPop
                           refine ⟨h2, vs2, R, hmv_lt, hwc_lt, hcv_le, hpost2.1, hlen2,
                             hpost2.2.2.2.2.1, ha_lt, (by decide),
                             (by change 2 ≤ watchSize wvec2 a.toNat; omega),
