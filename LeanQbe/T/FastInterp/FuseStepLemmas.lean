@@ -245,11 +245,6 @@ public inductive StackRel_L {P : Prog} (ctx : FuseCtx P) :
     FrameAgree P.fns[idx].numSlots.toNat ((ctx.b hidx).liveIn.getD k #[]) s.frame s'.frame ∧
     StackRel_L ctx s.retCount s.stk s'.stk
 
-private theorem initFrame_length (numSlots : Nat) (args : List UInt64) :
-    (AVM.initFrame numSlots args).length = numSlots := by
-  simp only [AVM.initFrame, List.length_append, List.length_take, List.length_replicate]
-  omega
-
 private theorem findIdx?_loop_lt {α : Type} (p : α → Bool) (xs : Array α) :
     ∀ i k, Array.findIdx?.loop p xs i = some k → k < xs.size := by
   intro i k h
@@ -315,36 +310,7 @@ public theorem run_of_init_none_false {P : Prog} (fnName : String) (args : List 
   | succ k =>
     simp [AVM.run, AVM.step, AVM.init, hnone] at hrun
 
-public theorem run_step_next {P : Prog} {s s₁ : AVM.State}
-    (hstep : AVM.step P s = .next s₁) :
-    ∀ n rs m', AVM.run P n s = .done rs m' →
-      ∃ m_rem, n = m_rem + 1 ∧ 0 < m_rem ∧ AVM.run P m_rem s₁ = .done rs m' := by
-  intro n rs m' hrun
-  cases n with
-  | zero => simp [AVM.run] at hrun
-  | succ m =>
-    simp only [AVM.run, hstep] at hrun
-    have hm_pos : 0 < m := by
-      cases m with
-      | zero => simp [AVM.run] at hrun
-      | succ _ => exact Nat.succ_pos _
-    exact ⟨m, Nat.add_comm 1 m ▸ rfl, hm_pos, hrun⟩
-
-public theorem run_step_trap {P : Prog} {s : AVM.State}
-    (hstep : AVM.step P s = .trap) :
-    ∀ n rs m', AVM.run P n s = .done rs m' → False := by
-  intro n rs m' hrun
-  cases n with
-  | zero => simp [AVM.run] at hrun
-  | succ m => simp [AVM.run, hstep] at hrun
-
 /-! ## 3. `tryMatch` Bounds, `verifyScan_at`, and `Descr`-Factored `step_len1_sim` -/
-
-private theorem readSlice_length (f : List UInt64) (base count : Nat) :
-    (AVM.readSlice f base count).length = count := by
-  induction count generalizing base with
-  | zero => rfl
-  | succ m ih => simp [AVM.readSlice, ih]
 
 public theorem tryMatch4_bounds {slice : Array Instr} {liveIn : Array (Array Bool)}
     {entry k len : Nat} {ins : Instr}
@@ -663,13 +629,14 @@ private theorem frameAgree_set2_both {ns : Nat} {row row' : Array Bool} {f f' : 
     FrameAgree ns row'
       (AVM.frameSet (AVM.frameSet f d0 r0) d1 r1)
       (AVM.frameSet (AVM.frameSet f' d0 r0) d1 r1) := by
-  refine ⟨by simpa [AVM.frameSet] using ha.1, by simpa [AVM.frameSet] using ha.2.1, hrow', ?_⟩
+  refine ⟨by simpa [AVM.frameSet] using ha.f_len, by simpa [AVM.frameSet] using ha.f'_len,
+    hrow', ?_⟩
   intro v hv hr'
   simp only [AVM.frameSet, List.getD_eq_getElem?_getD, List.getElem?_set]
-  have hfl0 : d0.toNat < f.length := by rw [ha.1]; exact hd0
-  have hf'l0 : d0.toNat < f'.length := by rw [ha.2.1]; exact hd0
-  have hfl1 : d1.toNat < f.length := by rw [ha.1]; exact hd1
-  have hf'l1 : d1.toNat < f'.length := by rw [ha.2.1]; exact hd1
+  have hfl0 : d0.toNat < f.length := by rw [ha.f_len]; exact hd0
+  have hf'l0 : d0.toNat < f'.length := by rw [ha.f'_len]; exact hd0
+  have hfl1 : d1.toNat < f.length := by rw [ha.f_len]; exact hd1
+  have hf'l1 : d1.toNat < f'.length := by rw [ha.f'_len]; exact hd1
   by_cases h1 : d1.toNat = v
   · rw [← h1]; simp [hfl1, hf'l1]
   · rw [ite_eq_right_iff.mpr (fun h => absurd h h1),
@@ -679,7 +646,7 @@ private theorem frameAgree_set2_both {ns : Nat} {row row' : Array Bool} {f f' : 
     · rw [ite_eq_right_iff.mpr (fun h => absurd h h0),
         ite_eq_right_iff.mpr (fun h => absurd h h0)]
       simpa [List.getD_eq_getElem?_getD] using
-        ha.2.2.2 v hv (hstep v hv hr' (Ne.symm h0) (Ne.symm h1))
+        ha.agree v hv (hstep v hv hr' (Ne.symm h0) (Ne.symm h1))
 
 private def isPureDescr : Descr → Bool
   | .const .. | .un .. | .bin .. | .binI .. | .binTrap ..
@@ -969,46 +936,6 @@ private theorem step_len1_mem {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
         hlive1 u hu hr' (by rw [hdef_eq, hsem]; rfl)
   | _ => simp [hsem, isMemDescr] at hmk
 
-private theorem writeSlice_len_local (xs : List UInt64) (b : Nat) (ys : List UInt64) :
-    (AVM.writeSlice xs b ys).length = xs.length := by
-  induction ys generalizing xs b with
-  | nil => rfl
-  | cons _ _ ih => simp [AVM.writeSlice, ih]
-
-private theorem writeSlice_getD_out_local :
-    ∀ (ys : List UInt64) (xs : List UInt64) (b u : Nat),
-      (u < b ∨ b + ys.length ≤ u) →
-      (AVM.writeSlice xs b ys).getD u 0 = xs.getD u 0 := by
-  intro ys
-  induction ys with
-  | nil => intro xs b u _; rfl
-  | cons y ys' ih =>
-    intro xs b u hout
-    simp only [AVM.writeSlice, List.length_cons] at hout ⊢
-    rw [ih (xs.set b y) (b + 1) u (by omega)]
-    simp only [List.getD_eq_getElem?_getD, List.getElem?_set]
-    rw [ite_eq_right_iff.mpr (fun heq => absurd heq (by omega : b ≠ u))]
-
-private theorem writeSlice_getD_in_local :
-    ∀ (ys : List UInt64) (xs xs' : List UInt64) (b ns u : Nat),
-      xs.length = ns → xs'.length = ns → b + ys.length ≤ ns →
-      b ≤ u → u < b + ys.length →
-      (AVM.writeSlice xs b ys).getD u 0 = (AVM.writeSlice xs' b ys).getD u 0 := by
-  intro ys
-  induction ys with
-  | nil => intro xs xs' b ns u _ _ _ h1 h2; simp at h2; omega
-  | cons y ys' ih =>
-    intro xs xs' b ns u hl1 hl2 hle h1 h2
-    simp only [AVM.writeSlice, List.length_cons] at hle h2 ⊢
-    rcases Nat.eq_or_lt_of_le h1 with heq | hlt
-    · subst heq
-      rw [writeSlice_getD_out_local ys' _ (b + 1) b (Or.inl (by omega)),
-        writeSlice_getD_out_local ys' _ (b + 1) b (Or.inl (by omega))]
-      simp [List.getD_eq_getElem?_getD, hl1, hl2, show b < ns by omega]
-    · exact ih (xs.set b y) (xs'.set b y) (b + 1) ns u
-        (by rw [List.length_set]; exact hl1) (by rw [List.length_set]; exact hl2)
-        (by omega) hlt (by omega)
-
 private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     {idx : Nat} (hidx : idx < P.fns.size) {k : Nat}
     (hk : k < (ctx.b hidx).slice.size)
@@ -1206,15 +1133,9 @@ private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
     have hi_eq := frameAgree_get hfa hdwf.1 hduse.1
     have hlim_eq : AVM.frameGet (AVM.frameSet s.frame i (AVM.frameGet s'.frame i + 1)) lim =
         AVM.frameGet (AVM.frameSet s'.frame i (AVM.frameGet s'.frame i + 1)) lim := by
-      simp only [AVM.frameGet, AVM.frameSet, List.getD_eq_getElem?_getD, List.getElem?_set]
-      by_cases hli : i.toNat = lim.toNat
-      · have hl1 : i.toNat < s.frame.length := by rw [hfa.1]; exact hdwf.1
-        have hl2 : i.toNat < s'.frame.length := by rw [hfa.2.1]; exact hdwf.1
-        rw [← hli]; simp [hl1, hl2]
-      · rw [ite_eq_right_iff.mpr (fun h => absurd h hli),
-          ite_eq_right_iff.mpr (fun h => absurd h hli)]
-        have := frameAgree_get hfa hdwf.2 hduse.2
-        simpa [AVM.frameGet, List.getD_eq_getElem?_getD] using this
+      by_cases hli : i = lim
+      · subst hli; simp [frameGet_frameSet_self, hfa.f_len, hfa.f'_len, hdwf.1]
+      · simp [frameGet_set_ne _ (Ne.symm hli), frameAgree_get hfa hdwf.2 hduse.2]
     obtain ⟨htge, htoff, hboff⟩ := htgt_ok tgt (by rw [hsem]; rfl)
     have hmem_t := descr_succ_tgt (entry := P.fns[idx].entry.toNat)
       (codeLen := (ctx.b hidx).slice.size) (k := k) (by rw [hsem]; rfl)
@@ -1291,7 +1212,7 @@ private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
         rw [hargs, ctx.fn'_numSlots hcidx]
       · refine StackRel_L.cons hidx hk1 hb1 (by dsimp only; omega)
           (by dsimp only; rw [hpm1]; omega) hs_rc hs'_rc rfl
-          (by dsimp only; exact hdwf.2) hfa.1 hfa.2.1 ?_ (hs_rc ▸ hstk)
+          (by dsimp only; exact hdwf.2) hfa.f_len hfa.f'_len ?_ (hs_rc ▸ hstk)
         intro v hv hlive_k1 hnot
         dsimp only at hnot
         have hnd : isDefSlot P.fns ((ctx.b hidx).slice[k]'hk) v = false := by
@@ -1301,7 +1222,7 @@ private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
           simp only [Bool.and_eq_true, decide_eq_true_eq] at h
           exact hnot h
         have hlive_k := hlive1 v hv hlive_k1 hnd
-        exact hfa.2.2.2 v hv hlive_k
+        exact hfa.agree v hv hlive_k
   | ret resBase =>
     rw [hsem] at hdwf hduse
     simp only [descrWf, decide_eq_true_eq] at hdwf
@@ -1331,23 +1252,23 @@ private theorem step_len1_ctrl {P : Prog} (ctx : FuseCtx P) {s s' : AVM.State}
           right; right
           refine ⟨_, _, rfl, rfl,
             cidx, hcidx, ck, hk_c, hb_c, hpc_c, hpc'_c, hrc_c, hrc'_c, rfl, ?_, ?_⟩
-          · refine ⟨by rw [writeSlice_len_local]; exact hl1_c,
-              by rw [writeSlice_len_local]; exact hl2_c, ctx.liveRow_sz hcidx hk_c, ?_⟩
+          · refine ⟨by rw [writeSlice_length]; exact hl1_c,
+              by rw [writeSlice_length]; exact hl2_c, ctx.liveRow_sz hcidx hk_c, ?_⟩
             intro v hv hlive_ck
             have hlen_res :
                 (AVM.readSlice s'.frame resBase.toNat s'.retCount).length = s.retCount := by
               rw [readSlice_length, hs_rc, ← hs'_rc]
             by_cases hin : sf'.retBase.toNat ≤ v ∧ v < sf'.retBase.toNat + s.retCount
             · rw [hrb_c]
-              exact writeSlice_getD_in_local _ sf.frame sf'.frame sf'.retBase.toNat
+              exact writeSlice_getD_in_eq _ sf.frame sf'.frame sf'.retBase.toNat
                 P.fns[cidx].numSlots.toNat v hl1_c hl2_c (by rw [← hrb_c, hlen_res]; exact hrb_le_c)
                 hin.1 (by rw [hlen_res]; exact hin.2)
             · have hout : v < sf'.retBase.toNat ∨
                   sf'.retBase.toNat + (AVM.readSlice s'.frame resBase.toNat s'.retCount).length ≤
                     v := by
                 rw [hlen_res]; omega
-              rw [hrb_c, writeSlice_getD_out_local _ sf.frame sf'.retBase.toNat v hout,
-                writeSlice_getD_out_local _ sf'.frame sf'.retBase.toNat v hout]
+              rw [hrb_c, writeSlice_getD_out _ sf.frame sf'.retBase.toNat v hout,
+                writeSlice_getD_out _ sf'.frame sf'.retBase.toNat v hout]
               exact hfa_c v hv hlive_ck (by rw [hrb_c]; exact hin)
           · rw [hrc_c]; exact hrest_c
   | trap => right; left; exact ⟨rfl, rfl⟩

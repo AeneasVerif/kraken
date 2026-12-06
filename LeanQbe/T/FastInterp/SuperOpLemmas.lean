@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.FastInterp.SuperOpSpec
 public import LeanQbe.T.FastInterp.VMStep
 public import LeanQbe.T.FastInterp.VMSuperLemmas
+import LeanQbe.T.FastInterp.AVMFrameLemmas
 
 /-!
 # CFG-Safe Superinstruction Soundness & Generic Composition Lemmas (`SuperOpLemmas`)
@@ -669,12 +670,6 @@ public theorem superSet_lt_usize (hi : ByteArray) (s : Slot) (v : UInt64)
     (Frame.set hi s v hs hhi).size < USize.size := by
   rw [Frame.set_size]; exact hhi
 
-public theorem superU64_and_allOnes (x : UInt64) : x &&& 0xffffffffffffffff = x := by
-  apply UInt64.toNat.inj
-  rw [UInt64.toNat_and,
-    show (0xffffffffffffffff : UInt64).toNat = 2 ^ 64 - 1 from rfl,
-    Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt x.toNat_lt]
-
 private theorem u32_toUInt64_and_ffffffff (x : UInt32) :
     x.toUInt64 &&& 0xffffffff = x.toUInt64 := by
   apply UInt64.toNat.inj
@@ -788,7 +783,7 @@ with zero runtime overhead. -/
       (superSet_lt_usize hi s1 v h.1 hhi) hmem (fun _ => rfl)
       (by
         dsimp only [decodeBaseWord, VM.stepSafeAux]
-        simp only [superU64_and_allOnes]
+        simp only [u64_and_allOnes_eq]
         rfl)
   | .addI64, h =>
     let v := Frame.get hi s2 h.2 hhi + imm32.toUInt64
@@ -796,7 +791,7 @@ with zero runtime overhead. -/
       (superSet_lt_usize hi s1 v h.1 hhi) hmem (fun _ => rfl)
       (by
         dsimp only [decodeBaseWord, VM.stepSafeAux]
-        simp only [superU64_and_allOnes]
+        simp only [u64_and_allOnes_eq]
         rfl)
   | .jult, h =>
     let c := Frame.get hi s1 h.1 hhi < Frame.get hi s2 h.2 hhi
@@ -807,7 +802,7 @@ with zero runtime overhead. -/
       (superSet_lt_usize hi s1 v h.1 hhi) hmem (fun _ => rfl)
       (by
         dsimp only [decodeBaseWord, VM.stepSafeAux]
-        simp only [superU64_and_allOnes]
+        simp only [u64_and_allOnes_eq]
         rfl)
   | .ld4x, h =>
     let addr := Frame.get hi s2 h.2.1 hhi + (Frame.get hi s3 h.2.2.1 hhi <<< 2) + imm32.toUInt64
@@ -838,7 +833,7 @@ with zero runtime overhead. -/
       (superSet_lt_usize hi s1 v h.1 hhi) hmem (fun _ => rfl)
       (by
         dsimp only [decodeBaseWord, VM.stepSafeAux]
-        simp only [superU64_and_allOnes]
+        simp only [u64_and_allOnes_eq]
         rfl)
   | .jnz, h =>
     let c := Frame.get hi s1 h hhi != 0
@@ -959,7 +954,7 @@ with zero runtime overhead. -/
       (fun _ => rfl)
       (by
         dsimp only [decodeBaseWord, VM.stepSafeAux]
-        simp only [superU64_and_allOnes]
+        simp only [u64_and_allOnes_eq]
         rfl)
 
 /-- Continuation reasoning principle for `withBaseStep`: to prove `Q (withBaseStep ... cont)`,

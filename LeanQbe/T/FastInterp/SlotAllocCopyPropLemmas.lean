@@ -8,6 +8,8 @@ public import LeanQbe.T.FastInterp.SlotAllocWfLemmas
 public import LeanQbe.T.FastInterp.SlotAllocFastCertLemmas
 public import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.FastInterp.FuseLiveLemmas
+import LeanQbe.T.Logic.FrameCalc.FcFields
+meta import LeanQbe.T.Logic.FrameCalc.FcFields
 
 /-!
 # Copy-Prop Certificate & Transition Helpers (`LeanQbe.T.FastInterp.SlotAllocCopyPropLemmas`)
@@ -49,6 +51,10 @@ open LeanQbe.T
   (∀ p, p < ns' → ∀ c, pc.getD p none = some c → f'.getD p 0 = c) ∧
   (∀ p, p < ns' → ∀ q, pe.getD p none = some q → f'.getD p 0 = f'.getD q.toNat 0)
 
+fc_fields CertFrameRel =>
+  f_len, f'_len, lrow_sz, row_sz, vc_sz, df_sz, pc_sz, pe_sz,
+  df_wf, pe_lt, vc_ok, agree, pc_ok, pe_ok
+
 /-- Execute `k` single `AVM.step` transitions in `P`, returning `some s'` on `.next` chain. -/
 @[expose] public def avmRunSteps (P : Prog) : Nat → AVM.State → Option AVM.State
   | 0, s => some s
@@ -56,64 +62,6 @@ open LeanQbe.T
     match AVM.step P s with
     | .next s₁ => avmRunSteps P k s₁
     | _ => none
-
-
-public theorem frameSet_getD_eq {f : List UInt64} {d : Slot} (hd : d.toNat < f.length)
-    (v : UInt64) : (AVM.frameSet f d v).getD d.toNat 0 = v := by
-  simp [AVM.frameSet, List.getD_eq_getElem?_getD, hd]
-
-public theorem frameSet_getD_ne (f : List UInt64) (d : Slot) (v : UInt64) {w : Nat}
-    (hne : w ≠ d.toNat) : (AVM.frameSet f d v).getD w 0 = f.getD w 0 := by
-  simp only [AVM.frameSet, List.getD_eq_getElem?_getD, List.getElem?_set]
-  rw [ite_eq_right_iff.mpr (fun heq => absurd heq.symm hne)]
-
-
-public theorem readSlice_length (f : List UInt64) (base count : Nat) :
-    (AVM.readSlice f base count).length = count := by
-  induction count generalizing base with | zero => rfl | succ _ ih => simp [AVM.readSlice, ih]
-
-public theorem initFrame_length' (ns : Nat) (args : List UInt64) :
-    (AVM.initFrame ns args).length = ns := by
-  simp only [AVM.initFrame, List.length_append, List.length_take, List.length_replicate]; omega
-
-public theorem initFrame_getD_lt (ns : Nat) (args : List UInt64) {v : Nat} (hv : v < ns) :
-    (AVM.initFrame ns args).getD v 0 = args.getD v 0 := by
-  simp only [AVM.initFrame, List.getD_eq_getElem?_getD]
-  by_cases hlt : v < args.length
-  · rw [List.getElem?_append_left (by simp [List.length_take]; omega), List.getElem?_take_of_lt hv]
-  · rw [List.getElem?_append_right (by simp [List.length_take]; omega),
-      List.getElem?_eq_none (by omega : args.length ≤ v),
-      List.getElem?_replicate_of_lt (by simp [List.length_take]; omega)]; rfl
-
-public theorem writeSlice_length' (xs : List UInt64) (b : Nat) (ys : List UInt64) :
-    (AVM.writeSlice xs b ys).length = xs.length := by
-  induction ys generalizing xs b with | nil => rfl | cons _ _ ih => simp [AVM.writeSlice, ih]
-
-public theorem writeSlice_getD_out' :
-    ∀ (ys xs : List UInt64) (b u : Nat), (u < b ∨ b + ys.length ≤ u) →
-      (AVM.writeSlice xs b ys).getD u 0 = xs.getD u 0
-  | [], _, _, _, _ => rfl
-  | y :: ys', xs, b, u, hout => by
-    simp only [AVM.writeSlice, List.length_cons] at hout ⊢
-    rw [writeSlice_getD_out' ys' (xs.set b y) (b + 1) u (by omega)]
-    simp only [List.getD_eq_getElem?_getD, List.getElem?_set]
-    rw [ite_eq_right_iff.mpr (fun heq => absurd heq (by omega : b ≠ u))]
-
-public theorem writeSlice_getD_in' :
-    ∀ (ys xs : List UInt64) (b i : Nat), b + ys.length ≤ xs.length → (hi : i < ys.length) →
-      (AVM.writeSlice xs b ys).getD (b + i) 0 = ys[i]'hi
-  | [], _, _, _, _, hi => absurd hi (Nat.not_lt_zero _)
-  | y :: ys', xs, b, i, hle, hi => by
-    simp only [AVM.writeSlice, List.length_cons] at hle hi ⊢
-    cases i with
-    | zero =>
-      simp only [Nat.add_zero]
-      rw [writeSlice_getD_out' ys' (xs.set b y) (b + 1) b (Or.inl (by omega))]
-      simp [List.getD_eq_getElem?_getD, show b < xs.length by omega]
-    | succ i' =>
-      rw [show b + (i' + 1) = (b + 1) + i' by omega]
-      exact writeSlice_getD_in' ys' (xs.set b y) (b + 1) i'
-        (by rw [List.length_set]; omega) (by omega)
 
 public theorem checkSliceMap_spec {row : Array Slot} {base count : Nat} {base' : Slot}
     (h : checkSliceMap row base count base' = true) :
@@ -123,15 +71,6 @@ public theorem checkSliceMap_spec {row : Array Slot} {base count : Nat} {base' :
   · intro i hi; omega
   · intro i hi
     exact beq_iff_eq.mp ((rangeAll_iff 0 count _).mp hall i (Nat.zero_le _) (by omega))
-
-public theorem state_with_pc (s : AVM.State) {a : Nat} (b : Nat) {m : Mem 64} (h : a = b)
-    (hm : s.mem = m) : { s with pc := a } = { s with pc := b, mem := m } := by
-  cases s; dsimp only at hm; simp [h, hm]
-
-public theorem state_with_pc_frame (s : AVM.State) {a : Nat} (b : Nat) {f1 f2 : List UInt64}
-    (h : a = b) (hf : f1 = f2) :
-    { s with pc := a, frame := f1 } = { s with pc := b, frame := f2 } := by
-  cases s; simp [h, hf]
 
 public theorem avmRunSteps_done {P : Prog} :
     ∀ (k : Nat) (s s' : AVM.State) (n : Nat) (vs : List UInt64) (m : Mem 64),
@@ -294,7 +233,7 @@ public theorem certFrameRel_get {ns ns' : Nat} {lr : Array Bool} {row : Array Sl
     (h : CertFrameRel ns ns' lr row vc df pc pe f f') {s : Slot}
     (hs : s.toNat < ns) (hl : lr.getD s.toNat false = true) (hd : df.getD s.toNat false = false) :
     AVM.frameGet f s = AVM.frameGet f' (row.getD s.toNat 0) :=
-  (h.2.2.2.2.2.2.2.2.2.2.2.1 s.toNat hs hl hd).2
+  (h.agree s.toNat hs hl hd).2
 
 public theorem certFrameRel_readSlice {ns ns' : Nat} {lr : Array Bool} {row : Array Slot}
     {vc : Array (Option UInt64)} {df : Array Bool} {pc : Array (Option UInt64)}
@@ -311,7 +250,7 @@ public theorem certFrameRel_readSlice {ns ns' : Nat} {lr : Array Bool} {row : Ar
     simp only [rangeAll, Bool.and_eq_true, Bool.not_eq_true'] at hlive hmat
     simp only [AVM.readSlice]; congr 1
     · have h0 := hmap 0 (Nat.zero_lt_succ m); rw [Nat.add_zero, Nat.add_zero] at h0
-      rw [← h0]; exact (h.2.2.2.2.2.2.2.2.2.2.2.1 base (by omega) hlive.1 hmat.1).2
+      rw [← h0]; exact (h.agree base (by omega) hlive.1 hmat.1).2
     · refine ih (base + 1) (base' + 1) (by omega) hlive.2 hmat.2 fun i hi => ?_
       rw [show base + 1 + i = base + (i + 1) by omega, hmap (i + 1) (by omega)]; omega
 
@@ -548,25 +487,25 @@ public theorem certFrameRel_with_dfPre {ns ns' : Nat} {lr : Array Bool} {row : A
     CertFrameRel ns ns' lr row vc dfPre pcA peA f f'A := by
   have hdfPre_sz : dfPre.size = ns := by
     subst hdfPre_eq; split
-    · exact hfr.2.2.2.2.2.1
+    · exact hfr.df_sz
     · simp
-  refine ⟨hfr.1, hf'A, hfr.2.2.1, hfr.2.2.2.1, hfr.2.2.2.2.1, hdfPre_sz, hpc_sz, hpe_sz,
-    fun v hv hdv => ?_, fun p hp q hpq => hpe_lt p q hp hpq, hfr.2.2.2.2.2.2.2.2.2.2.1,
+  refine ⟨hfr.f_len, hf'A, hfr.lrow_sz, hfr.row_sz, hfr.vc_sz, hdfPre_sz, hpc_sz, hpe_sz,
+    fun v hv hdv => ?_, fun p hp q hpq => hpe_lt p q hp hpq, hfr.vc_ok,
     fun v hv hlv hndv => ?_, fun p hp c => hpc_ok p c hp, fun p hp q => hpe_ok p q hp⟩
   · subst hdfPre_eq
     split at hdv
-    · exact hfr.2.2.2.2.2.2.2.2.1 v hv hdv
+    · exact hfr.df_wf v hv hdv
     · rw [array_map_getD _ _ 0 false v (by simpa using hv), array_range_getD _ _ hv] at hdv
       simp only [Bool.and_eq_true] at hdv
-      exact hfr.2.2.2.2.2.2.2.2.1 v hv hdv.1
+      exact hfr.df_wf v hv hdv.1
   · refine ⟨hlive_lt v hv hlv, ?_⟩
     by_cases hdv : df.getD v false = false
-    · have h0 := hfr.2.2.2.2.2.2.2.2.2.2.2.1 v hv hlv hdv
+    · have h0 := hfr.agree v hv hlv hdv
       rw [h0.2, hnc v hv hlv hdv h0.1]
     · have hdt : df.getD v false = true := by cases h : df.getD v false <;> simp_all
       have hany : df.any id = true := by
         rw [Array.any_iff_exists]
-        have hv' : v < df.size := hfr.2.2.2.2.2.1 ▸ hv
+        have hv' : v < df.size := hfr.df_sz ▸ hv
         simp only [Array.getD, hv', ↓reduceDIte] at hdt
         have hx : df[v]'hv' = true := hdt
         exact ⟨v, hv', Nat.zero_le v, hv', by simp [hx]⟩
@@ -582,7 +521,7 @@ public theorem certFrameRel_with_dfPre {ns ns' : Nat} {lr : Array Bool} {row : A
         | some c2 =>
           simp only [hpc] at hndv
           have hce : c1 = c2 := by simpa using hndv
-          rw [hfr.2.2.2.2.2.2.2.2.2.2.1 v hv c1 hvc,
+          rw [hfr.vc_ok v hv c1 hvc,
             hpc_ok (row.getD v 0).toNat c2 (hlive_lt v hv hlv) hpc, hce]
 
 public theorem evalConstInstr_spec (fns : Array FnInfo) (fn : FnInfo) {vc : Array (Option UInt64)}

@@ -10,6 +10,8 @@ public import LeanQbe.T.FastInterp.MemLemmas
 public import LeanQbe.T.FastInterp.FuseLiveLemmas
 
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Logic.FrameCalc.FcFields
+meta import LeanQbe.T.Logic.FrameCalc.FcFields
 
 /-!
 # End-to-End Equivalence Proofs for Limb Kernels (`LeanQbe.T.FastInterp.LimbKernelLoopLemmas`)
@@ -105,28 +107,30 @@ private theorem joinSymVal_cases (len : Slot) (vT vF : SymVal) :
   (st1.stored = true → st2.stored = true ∧ st2.sOut? = st1.sOut?) ∧
   (∀ k, st1.written.getD k false = true → st2.written.getD k false = true)
 
+fc_fields SymMono => loads, arith, stored, written
+
 private theorem symMono_refl (st : SymState) : SymMono st st :=
   ⟨fun _ h => h, fun ha => ⟨ha, rfl, rfl, rfl, rfl⟩, fun hs => ⟨hs, rfl⟩, fun _ h => h⟩
 
 private theorem symMono_trans {a b c : SymState} (h1 : SymMono a b) (h2 : SymMono b c) :
     SymMono a c :=
-  ⟨fun s hs => h2.1 s (h1.1 s hs), fun ha => by
-    obtain ⟨hb, hop, hA, hB, hC⟩ := h1.2.1 ha
-    obtain ⟨hc, hop2, hA2, hB2, hC2⟩ := h2.2.1 hb
+  ⟨fun s hs => h2.loads s (h1.loads s hs), fun ha => by
+    obtain ⟨hb, hop, hA, hB, hC⟩ := h1.arith ha
+    obtain ⟨hc, hop2, hA2, hB2, hC2⟩ := h2.arith hb
     exact ⟨hc, hop2.trans hop, hA2.trans hA, hB2.trans hB, hC2.trans hC⟩,
    fun hs => by
-    obtain ⟨hb, ho⟩ := h1.2.2.1 hs; obtain ⟨hc, ho2⟩ := h2.2.2.1 hb
+    obtain ⟨hb, ho⟩ := h1.stored hs; obtain ⟨hc, ho2⟩ := h2.stored hb
     exact ⟨hc, ho2.trans ho⟩,
-   fun k hk => h2.2.2.2 k (h1.2.2.2 k hk)⟩
+   fun k hk => h2.written k (h1.written k hk)⟩
 
 private theorem liftTrapExplained {st1 st2 : SymState} {sIdx : Slot} {f0 : List UInt64}
     {m0 : Mem 64} (hm : SymMono st1 st2) (htrap : TrapExplained st1.loadsDone st1 sIdx f0 m0) :
     TrapExplained st2.loadsDone st2 sIdx f0 m0 := by
   rcases htrap with ⟨src, hs, hr⟩ |
       ⟨op, sA, sB, sOut, cS, av, bv, hst1, ha1, hop, hA, hB, hO, hC, hrA, hrB, hstM⟩
-  · exact Or.inl ⟨src, hm.1 src hs, hr⟩
-  · obtain ⟨ha2, hop2, hA2, hB2, hC2⟩ := hm.2.1 ha1
-    obtain ⟨hst2, hO2⟩ := hm.2.2.1 hst1
+  · exact Or.inl ⟨src, hm.loads src hs, hr⟩
+  · obtain ⟨ha2, hop2, hA2, hB2, hC2⟩ := hm.arith ha1
+    obtain ⟨hst2, hO2⟩ := hm.stored hst1
     exact Or.inr ⟨op, sA, sB, sOut, cS, av, bv, hst2, ha2, hop2.trans hop, hA2.trans hA,
       hB2.trans hB, hO2.trans hO, hC2.trans hC, hrA, hrB, hstM⟩
 
@@ -1197,7 +1201,7 @@ public theorem stepRotLatch_exec {P : Prog} {fn : FnInfo} {slice : Array Instr}
             let vi := AVM.frameGet f0 si + 1
             let f1 := AVM.frameSet s.frame si vi
             have hlimF1 : AVM.frameGet f1 sl = AVM.frameGet f0 sl := by
-              rw [frameGet_frameSet_other s.frame vi hc.1.2, hsLimEq]
+              rw [frameGet_frameSet_ne vi (slot_toNat_ne_of_ne hc.1.2), hsLimEq]
             have hstep : AVM.step P s = .next { s with
                 pc := if vi < AVM.frameGet f0 sl then fn.entry.toNat + hdr
                   else fn.entry.toNat + (latchOff + 1),
@@ -1288,7 +1292,7 @@ public theorem stepRotLatch_exec {P : Prog} {fn : FnInfo} {slice : Array Instr}
                     symStateRel_withPc (fn.entry.toNat + (latchOff + 1))
                       (symStateRel_setSlot hrel hsetC hinvC (fun h => absurd rfl h))
                   have hfgC : AVM.frameGet s1.frame hc = cval :=
-                    frameGet_frameSet_same s.frame hc cval hhcLt
+                    frameGet_frameSet_self cval hhcLt
                   have hbrTgt : AVM.step P s1 = .next { s1 with
                       pc := if AVM.frameGet f0 sIdx0 + 1 < AVM.frameGet f0 sl then
                           fn.entry.toNat + (backPc.toNat - fn.entry.toNat)

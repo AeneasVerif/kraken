@@ -7,10 +7,13 @@ module
 public import LeanQbe.T.FastInterp.Fuse
 public import LeanQbe.T.FastInterp.ProgClosed
 public import LeanQbe.T.FastInterp.Descr
+public import LeanQbe.T.FastInterp.AVMFrameLemmas
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Native.InterpArenaBytes
 import LeanQbe.T.FastInterp.WordLemmas
+import LeanQbe.T.Logic.FrameCalc.FcFields
+meta import LeanQbe.T.Logic.FrameCalc.FcFields
 
 /-!
 # Liveness, WF, and Single-Step Simulation Lemmas for `Fuse` (`LeanQbe.T.FastInterp.FuseLiveLemmas`)
@@ -892,11 +895,13 @@ public theorem memLoad_1_mask (m : Mem 64) (addr m1 : UInt64) (hm : m1 &&& 0xff 
   f.length = ns ∧ f'.length = ns ∧ row.size = ns ∧
     ∀ v, v < ns → row.getD v false = true → f.getD v 0 = f'.getD v 0
 
+fc_fields FrameAgree => f_len, f'_len, row_sz, agree
+
 public theorem frameAgree_get {ns : Nat} {row : Array Bool} {f f' : List UInt64}
     (ha : FrameAgree ns row f f') {s : Slot} (hs : s.toNat < ns)
     (hl : row.getD s.toNat false = true) :
     AVM.frameGet f s = AVM.frameGet f' s :=
-  ha.2.2.2 s.toNat hs hl
+  ha.agree s.toNat hs hl
 
 public theorem frameAgree_readSlice {ns : Nat} {row : Array Bool} {f f' : List UInt64}
     (ha : FrameAgree ns row f f') : ∀ (base count : Nat),
@@ -911,7 +916,7 @@ public theorem frameAgree_readSlice {ns : Nat} {row : Array Bool} {f f' : List U
     simp only [rangeAll, Bool.and_eq_true] at hr
     simp only [AVM.readSlice]
     congr 1
-    · exact ha.2.2.2 base (by omega) hr.1
+    · exact ha.agree base (by omega) hr.1
     · exact ih (base + 1) (by omega) hr.2
 
 public theorem frameAgree_set_both {ns : Nat} {row row' : Array Bool} {f f' : List UInt64}
@@ -919,16 +924,17 @@ public theorem frameAgree_set_both {ns : Nat} {row row' : Array Bool} {f f' : Li
     {d : Slot} (hd : d.toNat < ns) (x : UInt64)
     (hstep : ∀ v, v < ns → row'.getD v false = true → v ≠ d.toNat → row.getD v false = true) :
     FrameAgree ns row' (AVM.frameSet f d x) (AVM.frameSet f' d x) := by
-  refine ⟨by simpa [AVM.frameSet] using ha.1, by simpa [AVM.frameSet] using ha.2.1, hrow', ?_⟩
+  refine ⟨by simpa [AVM.frameSet] using ha.f_len, by simpa [AVM.frameSet] using ha.f'_len,
+    hrow', ?_⟩
   intro v hv hr'
   simp only [AVM.frameSet, List.getD_eq_getElem?_getD, List.getElem?_set]
   by_cases hdv : d.toNat = v
-  · have hl1 : d.toNat < f.length := by rw [ha.1]; exact hd
-    have hl2 : d.toNat < f'.length := by rw [ha.2.1]; exact hd
+  · have hl1 : d.toNat < f.length := by rw [ha.f_len]; exact hd
+    have hl2 : d.toNat < f'.length := by rw [ha.f'_len]; exact hd
     rw [← hdv]; simp [hl1, hl2]
   · rw [ite_eq_right_iff.mpr (fun heq => absurd heq hdv),
       ite_eq_right_iff.mpr (fun heq => absurd heq hdv)]
-    have hl := ha.2.2.2 v hv (hstep v hv hr' (Ne.symm hdv))
+    have hl := ha.agree v hv (hstep v hv hr' (Ne.symm hdv))
     simpa [List.getD_eq_getElem?_getD] using hl
 
 public theorem frameAgree_set_left_dead {ns : Nat} {row row' : Array Bool} {f f' : List UInt64}
@@ -936,58 +942,18 @@ public theorem frameAgree_set_left_dead {ns : Nat} {row row' : Array Bool} {f f'
     {d : Slot} (x : UInt64)
     (hstep : ∀ v, v < ns → row'.getD v false = true → v ≠ d.toNat ∧ row.getD v false = true) :
     FrameAgree ns row' (AVM.frameSet f d x) f' := by
-  refine ⟨by simpa [AVM.frameSet] using ha.1, ha.2.1, hrow', ?_⟩
+  refine ⟨by simpa [AVM.frameSet] using ha.f_len, ha.f'_len, hrow', ?_⟩
   intro v hv hr'
   have ⟨hne, hr⟩ := hstep v hv hr'
   simp only [AVM.frameSet, List.getD_eq_getElem?_getD, List.getElem?_set]
   rw [ite_eq_right_iff.mpr (fun heq => absurd heq (Ne.symm hne))]
-  simpa [List.getD_eq_getElem?_getD] using ha.2.2.2 v hv hr
+  simpa [List.getD_eq_getElem?_getD] using ha.agree v hv hr
 
 public theorem frameAgree_mono {ns : Nat} {row row' : Array Bool} {f f' : List UInt64}
     (ha : FrameAgree ns row f f') (hrow' : row'.size = ns)
     (hsub : ∀ v, v < ns → row'.getD v false = true → row.getD v false = true) :
     FrameAgree ns row' f f' :=
-  ⟨ha.1, ha.2.1, hrow', fun v hv hr' => ha.2.2.2 v hv (hsub v hv hr')⟩
-
-private theorem writeSlice_length (xs : List UInt64) (b : Nat) (ys : List UInt64) :
-    (AVM.writeSlice xs b ys).length = xs.length := by
-  induction ys generalizing xs b with
-  | nil => rfl
-  | cons _ _ ih => simp [AVM.writeSlice, ih]
-
-private theorem writeSlice_getD_out :
-    ∀ (ys : List UInt64) (xs : List UInt64) (b u : Nat),
-      (u < b ∨ b + ys.length ≤ u) →
-      (AVM.writeSlice xs b ys).getD u 0 = xs.getD u 0 := by
-  intro ys
-  induction ys with
-  | nil => intro xs b u _; rfl
-  | cons y ys' ih =>
-    intro xs b u hout
-    simp only [AVM.writeSlice, List.length_cons] at hout ⊢
-    rw [ih (xs.set b y) (b + 1) u (by omega)]
-    simp only [List.getD_eq_getElem?_getD, List.getElem?_set]
-    rw [ite_eq_right_iff.mpr (fun heq => absurd heq (by omega : b ≠ u))]
-
-private theorem writeSlice_getD_in_eq :
-    ∀ (ys : List UInt64) (xs xs' : List UInt64) (b ns u : Nat),
-      xs.length = ns → xs'.length = ns → b + ys.length ≤ ns →
-      b ≤ u → u < b + ys.length →
-      (AVM.writeSlice xs b ys).getD u 0 = (AVM.writeSlice xs' b ys).getD u 0 := by
-  intro ys
-  induction ys with
-  | nil => intro xs xs' b ns u _ _ _ h1 h2; simp at h2; omega
-  | cons y ys' ih =>
-    intro xs xs' b ns u hl1 hl2 hle h1 h2
-    simp only [AVM.writeSlice, List.length_cons] at hle h2 ⊢
-    rcases Nat.eq_or_lt_of_le h1 with heq | hlt
-    · subst heq
-      rw [writeSlice_getD_out ys' _ (b + 1) b (Or.inl (by omega)),
-        writeSlice_getD_out ys' _ (b + 1) b (Or.inl (by omega))]
-      simp [List.getD_eq_getElem?_getD, hl1, hl2, show b < ns by omega]
-    · exact ih (xs.set b y) (xs'.set b y) (b + 1) ns u
-        (by rw [List.length_set]; exact hl1) (by rw [List.length_set]; exact hl2)
-        (by omega) hlt (by omega)
+  ⟨ha.f_len, ha.f'_len, hrow', fun v hv hr' => ha.agree v hv (hsub v hv hr')⟩
 
 public theorem frameAgree_writeSlice_both {ns : Nat} {row row' : Array Bool}
     (f f' : List UInt64) (base : Nat) (res : List UInt64)
@@ -995,12 +961,13 @@ public theorem frameAgree_writeSlice_both {ns : Nat} {row row' : Array Bool}
     (hstep : ∀ v, v < ns → row'.getD v false = true → ¬(base ≤ v ∧ v < base + res.length) →
       row.getD v false = true) :
     FrameAgree ns row' (AVM.writeSlice f base res) (AVM.writeSlice f' base res) := by
-  refine ⟨by rw [writeSlice_length]; exact ha.1, by rw [writeSlice_length]; exact ha.2.1, hrow', ?_⟩
+  refine ⟨by rw [writeSlice_length]; exact ha.f_len, by rw [writeSlice_length]; exact ha.f'_len,
+    hrow', ?_⟩
   intro v hv hr'
   by_cases hin : base ≤ v ∧ v < base + res.length
-  · exact writeSlice_getD_in_eq res f f' base ns v ha.1 ha.2.1 hle hin.1 hin.2
+  · exact writeSlice_getD_in_eq res f f' base ns v ha.f_len ha.f'_len hle hin.1 hin.2
   · have hout : v < base ∨ base + res.length ≤ v := by omega
     rw [writeSlice_getD_out res f base v hout, writeSlice_getD_out res f' base v hout]
-    exact ha.2.2.2 v hv (hstep v hv hr' hin)
+    exact ha.agree v hv (hstep v hv hr' hin)
 
 end LeanQbe.T.FastInterp

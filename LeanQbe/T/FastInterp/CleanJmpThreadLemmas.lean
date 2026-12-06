@@ -455,7 +455,7 @@ private theorem packSlicesZero_thread_aux {P : Prog} (hwf : P.wf = true)
           { pc := sf.pc, frame := AVM.writeSlice sf.frame sf.retBase.toNat
               (AVM.readSlice s.frame resBase.toNat s.retCount),
             retCount := sf.retCount, mem := s.mem, stk := rest } :=
-        ⟨cIdx, rk, hcidx, hrk, hsf_pc, by dsimp only; rw [writeSlice_length_eq]; exact hsf_len,
+        ⟨cIdx, rk, hcidx, hrk, hsf_pc, by dsimp only; rw [writeSlice_length]; exact hsf_len,
           hsf_rc, fun x hx =>
             hstk x (by dsimp only at hx; rw [hs_stk]; exact List.mem_cons_of_mem _ hx)⟩
       obtain ⟨n', hn'⟩ := packSlicesZero_thread_aux hwf slices hsz htot_lt hsw n1 _ hvs1 hrun1

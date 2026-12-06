@@ -7,7 +7,10 @@ module
 public import LeanQbe.T.FastInterp.Frame
 public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FastInterp.MemLemmas
+import LeanQbe.T.FastInterp.AVMFrameLemmas
 import LeanQbe.T.Native.InterpArenaBytes
+import LeanQbe.T.Logic.FrameCalc.FcFields
+meta import LeanQbe.T.Logic.FrameCalc.FcFields
 
 /-!
 # Flat `ByteArray` Frame Lemmas (`LeanQbe.T.FastInterp.FrameLemmas`)
@@ -25,91 +28,15 @@ namespace LeanQbe.T.FastInterp
 open LeanQbe.T
 open LeanQbe.T.Native
 
-/-! ## 1. `ByteArray` Slice & `Frame.get` / `Frame.set` Lemmas -/
-
-private theorem nat_mod_mul_256 (x m : Nat) (hm : 0 < m) :
-    x % 256 + 256 * ((x / 256) % m) = x % (m * 256) := by
-  have hdiv := Nat.div_add_mod x 256
-  have hdiv2 := Nat.div_add_mod (x / 256) m
-  have h256 : 256 * (x / 256) = 256 * (m * (x / 256 / m) + x / 256 % m) :=
-    congrArg (256 * ·) hdiv2.symm
-  have hmul : x = m * 256 * (x / 256 / m) + (x % 256 + 256 * (x / 256 % m)) := by
-    calc x = 256 * (x / 256) + x % 256 := hdiv.symm
-      _ = 256 * (m * (x / 256 / m) + x / 256 % m) + x % 256 := by rw [h256]
-      _ = m * 256 * (x / 256 / m) + (x % 256 + 256 * (x / 256 % m)) := by
-        rw [Nat.mul_add, ← Nat.mul_assoc 256 m, Nat.mul_comm 256 m]; omega
-  have hlt : x % 256 + 256 * ((x / 256) % m) < m * 256 := by
-    have h1 : (x / 256) % m < m := Nat.mod_lt _ hm
-    have h2 : x % 256 < 256 := Nat.mod_lt _ (by decide)
-    calc x % 256 + 256 * ((x / 256) % m)
-        < 256 + 256 * ((x / 256) % m) := Nat.add_lt_add_right h2 _
-      _ = 256 * (1 + (x / 256) % m) := by rw [Nat.mul_add, Nat.mul_one]
-      _ ≤ 256 * m := Nat.mul_le_mul_left _ (by omega)
-      _ = m * 256 := Nat.mul_comm _ _
-  calc x % 256 + 256 * ((x / 256) % m)
-      = (m * 256 * (x / 256 / m) + (x % 256 + 256 * (x / 256 % m))) % (m * 256) := by
-        rw [Nat.mul_add_mod, Nat.mod_eq_of_lt hlt]
-    _ = x % (m * 256) := by rw [← hmul]
-
-private theorem nat_ofBytes_toBytes_eq (k x : Nat) :
-    Nat.ofBytes (Nat.toBytes k x) = x % 2 ^ (8 * k) := by
-  induction k generalizing x with
-  | zero => simp [Nat.toBytes, Nat.ofBytes, Nat.mod_one]
-  | succ k ih =>
-    simp only [Nat.toBytes, Nat.take, Nat.ofBytes_cons]
-    rw [ih (x / 256)]
-    have hmod : (UInt8.ofNat (x % 256)).toNat = x % 256 := by
-      rw [UInt8.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-    rw [hmod, Nat.mul_add, Nat.mul_one, Nat.pow_add, show (2 ^ 8 : Nat) = 256 by decide]
-    rw [Nat.add_comm, Nat.mul_comm ((x / 256) % 2 ^ (8 * k)) 256,
-      nat_mod_mul_256 x (2 ^ (8 * k)) (Nat.two_pow_pos _), Nat.mul_comm]
-
-private theorem list_drop_take_append_self {α : Type} (xs mid ys : List α)
-    (off len : Nat) (hxs : xs.length = off) (hmid : mid.length = len) :
-    ((xs ++ mid ++ ys).drop off).take len = mid := by
-  rw [List.append_assoc, List.drop_append, hxs, Nat.sub_self, List.drop_zero,
-    ← hxs, List.drop_length, List.nil_append, List.take_left' hmid]
-
-private theorem list_drop_take_append_left {α : Type} (xs mid ys : List α)
-    (off1 off2 _len1 len2 : Nat)
-    (hxs : xs.length = off1) (hle : off2 + len2 ≤ off1) :
-    ((xs ++ mid ++ ys).drop off2).take len2 = (xs.drop off2).take len2 := by
-  rw [List.append_assoc, List.drop_append, hxs]
-  have h2 : off2 < off1 ∨ off2 = off1 := by omega
-  rcases h2 with hlt | heq
-  · have hzero : off2 - off1 = 0 := by omega
-    rw [hzero, List.drop_zero, List.take_append_of_le_length (by
-      rw [List.length_drop, hxs]; omega)]
-  · have hlen2 : len2 = 0 := by omega
-    subst hlen2
-    simp
-
-private theorem list_drop_take_append_right {α : Type} (xs mid ys : List α)
-    (off1 off2 len1 len2 : Nat)
-    (hxs : xs.length = off1) (hmid : mid.length = len1) (hle : off1 + len1 ≤ off2) :
-    ((xs ++ mid ++ ys).drop off2).take len2 = (ys.drop (off2 - (off1 + len1))).take len2 := by
-  have hlen : (xs ++ mid).length = off1 + len1 := by rw [List.length_append, hxs, hmid]
-  rw [List.drop_append, List.drop_eq_nil_of_le (by rw [hlen]; exact hle), List.nil_append, hlen]
+/-! ## 1. `Frame.get` / `Frame.set` Read-Over-Write Lemmas -/
 
 public theorem Frame.get_set_same (hi : ByteArray) (s : Slot) (v : UInt64)
     (h : Frame.SlotOk hi s) (hsz : hi.size < USize.size) :
     Frame.get (Frame.set hi s v h hsz) s
       (by unfold Frame.SlotOk; rw [Frame.set_size]; exact h)
       (Frame.set_size hi s v h hsz ▸ hsz) = v := by
-  unfold Frame.get Frame.set Frame.slotGet Frame.slotSet
-  rw [ld8_eq_spec, st8_eq_spec]
-  unfold ld8Spec ldKSpec st8Spec stKSpec
-  rw [Frame.slotOff_toNat s, readBytesNatIn_eq,
-    baSlice_eq_drop_take _ _ 8 (by rw [writeBytesNatIn_size]; exact h),
-    writeBytesNatIn_data_toList _ _ _ _ (by unfold Frame.SlotOk at h; omega)]
-  have hbalen : hi.data.toList.length = hi.size := Array.length_toList
-  rw [list_drop_take_append_self _ _ _ (s.toNat * 8) 8
-    (by rw [List.length_take, hbalen]; unfold Frame.SlotOk at h; omega) (Nat.toBytes_length 8 _),
-    nat_ofBytes_toBytes_eq]
-  apply UInt64.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-  change (UInt64.ofNat (v.toNat % 2 ^ (8 * 8))).toNat = v.toNat
-  have hv : v.toNat < 2 ^ 64 := v.toBitVec.isLt
-  rw [show 8 * 8 = 64 by decide, Nat.mod_eq_of_lt hv, UInt64.toNat_ofNat', Nat.mod_eq_of_lt hv]
+  unfold Frame.get Frame.set Frame.slotGet Frame.slotSet ld8 st8
+  exact ba_ugetUInt64LE_usetUInt64LE_self hi (Frame.slotOff s) v _ _
 
 public theorem Frame.get_set_other (hi : ByteArray) (s1 s2 : Slot) (v : UInt64)
     (hne : s1 ≠ s2)
@@ -117,32 +44,13 @@ public theorem Frame.get_set_other (hi : ByteArray) (s1 s2 : Slot) (v : UInt64)
     Frame.get (Frame.set hi s1 v h1 hsz) s2
       (by unfold Frame.SlotOk; rw [Frame.set_size]; exact h2)
       (Frame.set_size hi s1 v h1 hsz ▸ hsz) = Frame.get hi s2 h2 hsz := by
-  unfold Frame.get Frame.set Frame.slotGet Frame.slotSet
-  rw [ld8_eq_spec, ld8_eq_spec, st8_eq_spec]
-  unfold ld8Spec ldKSpec st8Spec stKSpec
-  have h1' : s1.toNat * 8 + 7 < hi.size := h1
-  have h2' : s2.toNat * 8 + 7 < hi.size := h2
-  rw [Frame.slotOff_toNat s1, Frame.slotOff_toNat s2, readBytesNatIn_eq, readBytesNatIn_eq,
-    baSlice_eq_drop_take _ _ 8 (by rw [writeBytesNatIn_size]; omega),
-    baSlice_eq_drop_take hi _ 8 (by omega),
-    writeBytesNatIn_data_toList _ _ _ _ (by omega)]
-  have hbalen : hi.data.toList.length = hi.size := Array.length_toList
-  have hne_nat : s1.toNat ≠ s2.toNat := fun heq =>
-    hne (UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq heq))
-  have hslice : ((hi.data.toList.take (s1.toNat * 8) ++ Nat.toBytes 8 v.toNat ++
-      hi.data.toList.drop (s1.toNat * 8 + 8)).drop (s2.toNat * 8)).take 8 =
-      (hi.data.toList.drop (s2.toNat * 8)).take 8 := by
-    by_cases hlt : s2.toNat < s1.toNat
-    · have hle : s2.toNat * 8 + 8 ≤ s1.toNat * 8 := by omega
-      rw [list_drop_take_append_left _ _ _ (s1.toNat * 8) (s2.toNat * 8) 8 8
-        (by rw [List.length_take, hbalen]; omega) hle, List.take_drop]
-      have hmin : min (s2.toNat * 8 + 8) (s1.toNat * 8) = s2.toNat * 8 + 8 := by omega
-      rw [List.take_take, hmin, ← List.take_drop]
-    · have hle : s1.toNat * 8 + 8 ≤ s2.toNat * 8 := by omega
-      rw [list_drop_take_append_right _ _ _ (s1.toNat * 8) (s2.toNat * 8) 8 8
-        (by rw [List.length_take, hbalen]; omega) (Nat.toBytes_length 8 _) hle, List.drop_drop]
-      congr 2; omega
-  rw [hslice]
+  unfold Frame.get Frame.set Frame.slotGet Frame.slotSet ld8 st8
+  have hdisj : (Frame.slotOff s2).toNat + 8 ≤ (Frame.slotOff s1).toNat ∨
+      (Frame.slotOff s1).toNat + 8 ≤ (Frame.slotOff s2).toNat := by
+    rw [Frame.slotOff_toNat, Frame.slotOff_toNat]
+    have hnat := slot_toNat_ne_of_ne hne
+    omega
+  exact ba_ugetUInt64LE_usetUInt64LE_disjoint hi (Frame.slotOff s1) (Frame.slotOff s2) v _ _ _ hdisj
 
 /-! ## 2. `FrameRel` and `call`/`ret` Slice Lemmas -/
 
@@ -155,10 +63,12 @@ public theorem Frame.get_set_other (hi : ByteArray) (s1 s2 : Slot) (v : UInt64)
     ∀ (hs : Frame.SlotOk hi s) (hsz : hi.size < USize.size),
       Frame.get hi s hs hsz = AVM.frameGet af s
 
+fc_fields FrameRel => af_len, bytes_le, sz_lt, slot_eq
+
 public theorem FrameRel.slotOk {numSlots : UInt16} {af : List UInt64} {hi : ByteArray}
     (hrel : FrameRel numSlots af hi) {s : Slot} (hs : s.toNat < numSlots.toNat) :
     Frame.SlotOk hi s := by
-  have := hrel.2.1
+  have := hrel.bytes_le
   unfold Frame.SlotOk
   omega
 
@@ -166,7 +76,7 @@ public theorem FrameRel.sliceOk {numSlots : UInt16} {af : List UInt64} {hi : Byt
     (hrel : FrameRel numSlots af hi) {base count : UInt16}
     (hle : base.toNat + count.toNat ≤ numSlots.toNat) :
     Frame.SliceOk hi base count := by
-  have := hrel.2.1
+  have := hrel.bytes_le
   have hns : numSlots.toNat < 65536 := numSlots.toBitVec.isLt
   refine ⟨by omega, fun i hi_lt => ?_⟩
   omega
@@ -174,13 +84,13 @@ public theorem FrameRel.sliceOk {numSlots : UInt16} {af : List UInt64} {hi : Byt
 public theorem FrameRel.hi_lt_usize {numSlots : UInt16} {af : List UInt64}
     {hi : ByteArray} (hrel : FrameRel numSlots af hi) :
     hi.size < USize.size :=
-  hrel.2.2.1
+  hrel.sz_lt
 
 public theorem FrameRel.get {numSlots : UInt16} {af : List UInt64} {hi : ByteArray}
     (hrel : FrameRel numSlots af hi) {s : Slot} (hs : s.toNat < numSlots.toNat)
     (hslot : Frame.SlotOk hi s) (hsz : hi.size < USize.size) :
     Frame.get hi s hslot hsz = AVM.frameGet af s :=
-  hrel.2.2.2 s hs hslot hsz
+  hrel.slot_eq s hs hslot hsz
 
 public theorem FrameRel.set {numSlots : UInt16} {af : List UInt64} {hi : ByteArray}
     (hrel : FrameRel numSlots af hi) {s : Slot} (hs : s.toNat < numSlots.toNat) (v : UInt64)
@@ -196,15 +106,9 @@ public theorem FrameRel.set {numSlots : UInt16} {af : List UInt64} {hi : ByteArr
     have haf_lt : s.toNat < af.length := by rw [hrel.1]; exact hs
     by_cases heq : s = s2
     · subst heq
-      rw [Frame.get_set_same hi s v hslot hsz]
-      unfold AVM.frameGet AVM.frameSet
-      simp [List.getD_eq_getElem?_getD, List.getElem?_set_self haf_lt]
-    · rw [Frame.get_set_other hi s s2 v heq hslot hslot2' hsz]
-      rw [hrel.2.2.2 s2 hs2 hslot2' hsz]
-      unfold AVM.frameGet AVM.frameSet
-      have hne_nat : s.toNat ≠ s2.toNat := fun hn =>
-        heq (UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq hn))
-      simp [List.getD_eq_getElem?_getD, List.getElem?_set_ne hne_nat]
+      rw [Frame.get_set_same hi s v hslot hsz, frameGet_frameSet_self v haf_lt]
+    · rw [Frame.get_set_other hi s s2 v heq hslot hslot2' hsz, hrel.2.2.2 s2 hs2 hslot2' hsz,
+        frameGet_set_ne af (Ne.symm heq) v]
 
 public theorem FrameRel.initZero (numSlots : UInt16) :
     FrameRel numSlots (AVM.initFrame numSlots.toNat []) (Frame.initRegs numSlots) := by
