@@ -6,7 +6,8 @@ module
 
 public import LeanQbe.T.MainLinkReuseCover
 public meta import Lean
-public meta import LeanQbe.T.MainCertElab
+public meta import LeanQbe.T.MainCertMeta
+public meta import LeanQbe.T.MainCertFlatDecode
 public meta import LeanQbe.T.MainLinkReuseCover
 
 /-!

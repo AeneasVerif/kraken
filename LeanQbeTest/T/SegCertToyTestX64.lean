@@ -11,8 +11,7 @@ import LeanQbe.T.Amd64.TargLemmas
 import LeanQbeTest.T.SegCertToyTest
 import LeanQbeTest.T.SegCertToy.Build.Amd64.Full
 import LeanQbe.T.MainCertInline
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
+import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbeTest.T.SegCertToy.SrcFull
@@ -81,8 +80,8 @@ theorem toy_main_x64_68 :
 
 inline_mod! legacyInlMod SrcFull.toyModule SrcFull.toyPolicy
 
-compile_linked_chunks! legacyX64Cert
-  x64Target x64Layout x64LegalTarget x64LabelClean legacyInlMod 1 (flat := true)
+linked_seg_cert! legacyX64Cert
+  x64Target x64Layout x64LegalTarget x64LabelClean legacyInlMod (hints := live) (chunkSize := 1)
 
 theorem x64_seg_vs_legacy_code_eq :
     Build.Amd64.Full.fullCert.code = legacyX64Cert.code := rfl

@@ -8,8 +8,8 @@ import LeanQbe.T.BenchmarkCertKit
 import LeanQbeTest.T.Common.Fixtures
 import Std.Sat.CNF
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Arm64.Targ
@@ -57,14 +57,13 @@ theorem inlSrcMod_legalSig : LegalSigAll armLegalTarget inlSrcMod.fns :=
 def slice1Mod : Module := { fns := inlModB5.fns.take 2 }
 def slice2Mod : Module := { fns := inlModB5.fns.drop 2 }
 
-compile_linked_chunks! armB5Slice1
-  armTarget armLayout armLegalTarget armLabelClean slice1Mod 1 (flat := true)
+linked_seg_cert! armB5Slice1
+  armTarget armLayout armLegalTarget armLabelClean slice1Mod
+  (hints := live) (chunkSize := 1) (compileExt := true)
 
-eval_prefix_ext! extArmB5Slice1 armTarget armLegalTarget (inlModB5.fns.take 2) (flat := true)
-
-compile_linked_chunks! armB5Slice2
-  armTarget armLayout armLegalTarget armLabelClean slice2Mod 1 (ext := extArmB5Slice1)
-  (flat := true)
+linked_seg_cert! armB5Slice2
+  armTarget armLayout armLegalTarget armLabelClean slice2Mod
+  (hints := live) (ext := armB5Slice1.exportedExt) (chunkSize := 1)
 
 noncomputable def armCertB5Mat :
     LinkedCert armTarget armLayout armLegalTarget armLabelClean inlModB5 [] [] 0 2048 :=

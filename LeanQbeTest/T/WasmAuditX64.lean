@@ -3,7 +3,8 @@ module
 import LeanQbeTest.T.WasmAuditSpec
 import LeanQbeTest.T.WasmCertKit
 import LeanQbe.T.Amd64.TargLemmas
-import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 meta import LeanQbeTest.T.WasmAuditSpec
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Amd64.TargLemmas
@@ -32,8 +33,8 @@ open LeanQbeTest.T.WasmAuditSpec LeanQbeTest.T.WasmCertKit
 
 /-! ## 1. Multi-Chunk SysV x86-64 Compilation Certificate -/
 
-compile_linked_chunks! x64WasmCert
-  x64Target x64Layout x64LegalTarget x64LabelClean wasmQbeMod 1
+linked_seg_cert! x64WasmCert
+  x64Target x64Layout x64LegalTarget x64LabelClean wasmQbeMod (hints := live) (chunkSize := 1)
 
 theorem x64WasmCert_chunks : x64WasmCert.numChunks = 3 := rfl
 

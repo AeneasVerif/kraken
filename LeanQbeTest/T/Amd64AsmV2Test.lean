@@ -6,8 +6,9 @@ import LeanQbe.T.Amd64.AsmV2.InstrSound6
 import LeanQbe.T.Asm.Elf64
 import LeanQbeTest.T.Common.Fixtures
 import LeanQbeTest.T.Common.AxiomAudit
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Driver
@@ -49,8 +50,9 @@ open LeanQbeTest.T.Common.AxiomAudit
 
 /-! ## 1. Verified `LinkedCert` & `LinkedCertScc` `CodeBlob` Instantiation -/
 
-compile_linked_chunks! x64V2Cert
-  x64Target x64Layout x64LegalTarget x64LabelClean certMod 2 (compile := true)
+linked_seg_cert! x64V2Cert
+  x64Target x64Layout x64LegalTarget x64LabelClean certMod
+  (hints := live) (chunkSize := 2) (compile := true)
 
 private theorem x64V2Cert_calls :
     checkChunksCalls [] [] (x64V2Cert.chunks.map Chunk.acyc) = true := by

@@ -2,13 +2,12 @@ module
 
 import LeanQbe.T.Amd64.Native.Realize
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertProof
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbeTest.T.MainLinkFixtures
 meta import Lean
-meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Amd64.AsmV2.NativeBridge
 meta import LeanQbe.T.Native.Std3Guard
@@ -119,8 +118,9 @@ theorem cellDom_empty (v : UInt64) : cellDom v #[] = true := rfl
 /-! ## 3. Compiler Certificates: Acyclic `LinkedCert` and All-Acyclic `LinkedCertScc` -/
 
 open scoped LeanQbe.T in
-compile_linked_chunks! twoCert
-  x64Target x64Layout x64LegalTarget x64LabelClean twoChunkMod 1 (compile := true)
+linked_seg_cert! twoCert
+  x64Target x64Layout x64LegalTarget x64LabelClean twoChunkMod
+  (hints := live) (chunkSize := 1) (compile := true)
 
 /-- Two chunks: `doubleBump` is linked against the separately compiled `bump`. -/
 example : twoCert.numChunks = 2 := rfl

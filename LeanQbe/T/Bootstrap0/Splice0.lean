@@ -6,7 +6,7 @@ public import LeanQbe.T.Main
 public meta import Lean
 public meta import LeanQbe.T.LeanLCNF.Lower1
 public meta import LeanQbe.T.Frontend.C0.Elab
-public meta import LeanQbe.T.MainCertElab
+public meta import LeanQbe.T.MainCertMeta
 
 /-!
 # Topological Splicer for Lowered `LeanLCNF` Modules (`Bootstrap0`)

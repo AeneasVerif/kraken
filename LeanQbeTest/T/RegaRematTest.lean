@@ -1,15 +1,14 @@
 module
 
-import LeanQbe.T.MainCertCore
+import LeanQbe.T.MainCertSeg
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertInline
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbe.T.Spill
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.MainHints
-meta import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Examples.Kissat.Plain
@@ -189,11 +188,11 @@ def rematX64SrcMod : Module :=
 
 inline_mod! rematX64Mod rematX64SrcMod {} (compile := false)
 
-compile_linked_chunks! rematX64Leg x64Target x64Layout x64LegalTarget x64LabelClean
-  rematX64Mod 32 (flat := false)
+linked_seg_cert! rematX64Leg x64Target x64Layout x64LegalTarget x64LabelClean
+  (rematX64SrcMod.optInlinePolicy {}) (hints := live) (chunkSize := 32)
 
-compile_linked_chunks! rematX64Flat x64Target x64Layout x64LegalTarget x64LabelClean
-  rematX64Mod 32 (flat := true)
+linked_seg_cert! rematX64Flat x64Target x64Layout x64LegalTarget x64LabelClean
+  rematX64Mod (hints := live) (chunkSize := 32)
 
 theorem remat_x64_code_eq : rematX64Leg.code = rematX64Flat.code := rfl
 

@@ -200,18 +200,18 @@ structure MidTrace (rs : List Ty) where
 
 /-! ## 2. Control/Syntax & `MainFlat.lean` Optimization Gate Fixtures (`covOptMod`) -/
 
-def fnInlHelper : Fn :=
+@[expose] def fnInlHelper : Fn :=
   ⟨"cov_inl_helper", [i64], [i64], fun _ _ (x, ()) =>
     .let_ (op2 (.add i64) (.var x) (.imm 13#64)) fun (y, ()) =>
     .ret (.var y, ())⟩
 
-def fnPairCallee : Fn :=
+@[expose] def fnPairCallee : Fn :=
   ⟨"cov_pair_callee", [i64], [i64, i32], fun _ _ (x, ()) =>
     .let_ (op2 (.add i64) (.var x) (.imm 7#64)) fun (a, ()) =>
     .let_ (op1 (.trunc 64 32) (.var a)) fun (b, ()) =>
     .ret (.var a, .var b, ())⟩
 
-def fnCalls : Fn :=
+@[expose] def fnCalls : Fn :=
   ⟨"cov_calls", [.bool, .bool, i64], [i64, i32], fun _ _ (c1, c2, p, ()) =>
     .jnz (.var c1)
       (.exit "cov_ext_exit" (as := [i64]) (.var p, ()))
@@ -221,7 +221,7 @@ def fnCalls : Fn :=
          .call "cov_pair_callee" (as := [i64]) (bs := [i64, i32]) (.var e0, ()) fun (r0, r1, ()) =>
          .ret (.var r0, .var r1, ())))⟩
 
-def fnMemWidths : Fn :=
+@[expose] def fnMemWidths : Fn :=
   ⟨"cov_mem_widths", [i64, i64], [i32], fun _ _ (p0, p1, ()) =>
     .load i8 (.var p0) fun l8 =>
     .store (.var l8) (.var p1) <|
@@ -231,7 +231,7 @@ def fnMemWidths : Fn :=
     .store (.var l32) (.var p1) <|
     .ret (.var l32, ())⟩
 
-def fnNestedCfg : Fn :=
+@[expose] def fnNestedCfg : Fn :=
   ⟨"cov_nested_cfg", [.bool, i64, i64, i32], [i64], fun _ _ (c, x, y, z, ()) =>
     .group (sig := [[i64, i64, i32], [i64]])
       (fun (_, jJoin, ()) =>
@@ -249,7 +249,7 @@ def fnNestedCfg : Fn :=
           (.jump jPhi (.var x, .var y, .var z, ()))
           (.jump jPhi (.var y, .var x, .imm 1#32, ())))⟩
 
-def fnOptIfFPathMerge : Fn :=
+@[expose] def fnOptIfFPathMerge : Fn :=
   ⟨"cov_opt_iff_pc_mr", [.bool, i64, i64], [i64], fun _ _ (c, a, b, ()) =>
     .group (sig := [[i64]])
       (fun (_, ()) => .cons (fun (x, ()) =>
@@ -266,7 +266,7 @@ def fnOptIfFPathMerge : Fn :=
           (.let_ (op2 (.add i64) (.var a) (.imm 2#64)) fun (x1, ()) => .jump j (.var x1, ()))
           (.let_ (op2 (.add i64) (.var b) (.imm 3#64)) fun (x2, ()) => .jump j (.var x2, ())))⟩
 
-def fnOptPeelRot : Fn :=
+@[expose] def fnOptPeelRot : Fn :=
   ⟨"cov_opt_peel_rot", [i64], [i64], fun _ _ (n0, ()) =>
     .group (sig := [[i64, i64]])
       (fun (j, ()) => .cons (fun (i, acc, ()) =>
@@ -278,7 +278,7 @@ def fnOptPeelRot : Fn :=
           (.ret (.var acc, ()))) .nil)
       (fun (j, ()) => .jump j (.imm 0#64, .var n0, ()))⟩
 
-def fnOptZeroPeel : Fn :=
+@[expose] def fnOptZeroPeel : Fn :=
   ⟨"cov_opt_zpeel", [i64, i64], [i64], fun _ _ (n0, n1, ()) =>
     .group (sig := [[i64]])
       (fun (jDone, ()) => .cons (fun (v, ()) =>
@@ -311,7 +311,7 @@ def fnOptZeroPeel : Fn :=
     .let_ (op2 (.add i64) (.var q1) (.var s2)) fun (sum0, ()) =>
     .ret (.var sum0, .var msk, ())⟩
 
-def fnOptMidSimpIfT : Fn :=
+@[expose] def fnOptMidSimpIfT : Fn :=
   ⟨"cov_opt_midsimp_ift", [.bool, i64, i64, i64], [i64], fun _ _ (c, p, v, alt, ()) =>
     .store (.var v) (.var p) <|
     .group (sig := [[i64]])
@@ -323,7 +323,7 @@ def fnOptMidSimpIfT : Fn :=
           (.load i64 (.var p) fun lv => .jump j (.var lv, ()))
           (.jump j (.var alt, ())))⟩
 
-def fnOptLicmAddrRange : Fn :=
+@[expose] def fnOptLicmAddrRange : Fn :=
   ⟨"cov_opt_licm_ar", [.bool, i64, i64, i64, i64], [i64],
     fun _ _ (flag, p, k0, i0, acc0, ()) =>
     .group (sig := [[i64, i64]])
@@ -345,7 +345,7 @@ def fnOptLicmAddrRange : Fn :=
           (.ret (.var a, ()))) .nil)
       (fun (j, ()) => .jump j (.var i0, .var acc0, ()))⟩
 
-def fnOptCondThread : Fn :=
+@[expose] def fnOptCondThread : Fn :=
   ⟨"cov_opt_cthread", [.bool, i64, i64], [i64], fun _ _ (c, a, b, ()) =>
     .group (sig := [[i64]])
       (fun (_, ()) => .cons (fun (x, ()) =>
@@ -357,7 +357,7 @@ def fnOptCondThread : Fn :=
            .jump j (.var rv, ()))
           (.jump j (.var b, ())))⟩
 
-def fnOptTailDup : Fn :=
+@[expose] def fnOptTailDup : Fn :=
   ⟨"cov_opt_taildup", [.bool, i64, i64], [i64], fun _ _ (c, a, b, ()) =>
     .group (sig := [[i64]])
       (fun (_, ()) => .cons (fun (x, ()) =>
@@ -370,14 +370,14 @@ def fnOptTailDup : Fn :=
            .jump j (.var rv, ()))
           (.jump j (.var b, ())))⟩
 
-def covOptFns : List Fn :=
+@[expose] def covOptFns : List Fn :=
   [ fnInlHelper, fnPairCallee, fnCalls, fnMemWidths, fnNestedCfg
   , fnOptIfFPathMerge, fnOptPeelRot, fnOptZeroPeel, fnOptStraight
   , fnOptMidSimpIfT, fnOptLicmAddrRange, fnOptCondThread, fnOptTailDup ]
 
 /-! ## 3. Shared & Arch-Specific Opcode Coverage Fixtures (`covX64OpsMod`, `covArm64OpsMod`) -/
 
-def fnScalarAll : Fn :=
+@[expose] def fnScalarAll : Fn :=
   ⟨"cov_scalar_all", [i8, i16, i32, i64, .bool], [i8, i64],
     fun _ _ (x8, x16, x32, x64, b, ()) =>
     .let_ (op1 (.copy i8) (.var x8)) fun (c8, ()) =>
@@ -417,7 +417,7 @@ def fnScalarAll : Fn :=
     .let_ (op2 (.add i8) (.var tr8) (.var ud8)) fun (res8, ()) =>
     .ret (.var res8, .var sr64, ())⟩
 
-def fnCmpSel : Fn :=
+@[expose] def fnCmpSel : Fn :=
   ⟨"cov_cmp_sel", [i8, i16, i32, i64, .bool], [i64, .bool],
     fun _ _ (a8, a16, a32, a64, b0, ()) =>
     .let_ (op2 (.cmp .eq i8 .bool rfl) (.var a8) (.imm 1#8)) fun (c0, ()) =>
@@ -450,10 +450,10 @@ def fnCmpSel : Fn :=
     .let_ (op2 (.or .bool) (.var bf1) (.var c8)) fun (bf2, ()) =>
     .ret (.var sum, .var bf2, ())⟩
 
-def v4i32One : Val v4i32 := ((1#32, 1#32), (1#32, 1#32))
-def v8i32One : Val v8i32 := (v4i32One, v4i32One)
+@[expose] def v4i32One : Val v4i32 := ((1#32, 1#32), (1#32, 1#32))
+@[expose] def v8i32One : Val v8i32 := (v4i32One, v4i32One)
 
-def fnX64BitOps : Fn :=
+@[expose] def fnX64BitOps : Fn :=
   ⟨"cov_x64_bitops", [i8, i16, i32, i64], [i32, i64],
     fun _ _ (a8, a16, a32, a64, ()) =>
     .let_ (op1 (.clz 8) (.var a8)) fun (lz8, ()) =>
@@ -468,7 +468,7 @@ def fnX64BitOps : Fn :=
     .let_ (op2 (.add i32) (.var pp32) (.var z16)) fun (s32, ()) =>
     .ret (.var s32, .var pp64, ())⟩
 
-def fnX64Simd128 : Fn :=
+@[expose] def fnX64Simd128 : Fn :=
   ⟨"cov_x64_simd128", [i64, v4i32, v4i32, v4f32, v4f32], [v4i32, v4f32],
     fun _ _ (p, v0, v1, f0, f1, ()) =>
     .let_ (op1 (.copy v4i32) (.var v0)) fun (cp, ()) =>
@@ -491,7 +491,7 @@ def fnX64Simd128 : Fn :=
     .let_ (op2 (.fsub v4f32) (.var fa) (.var f0)) fun (fs, ()) =>
     .ret (.var outv, .var fs, ())⟩
 
-def fnX64SimdWide : Fn :=
+@[expose] def fnX64SimdWide : Fn :=
   ⟨"cov_x64_simd_wide", [v4i32, v4i32], [i32], fun _ _ (a, b, ()) =>
     .let_ (op2 (.mkpair v4i32 v4i32) (.var a) (.var b)) fun (w0, ()) =>
     .let_ (op2 (.mkpair v4i32 v4i32) (.var b) (.var a)) fun (w1, ()) =>

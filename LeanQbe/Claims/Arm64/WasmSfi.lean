@@ -2,7 +2,8 @@ module
 
 public import LeanQbe.Claims.Core.WasmSfi
 public import LeanQbe.T.Arm64.TargLemmas
-public import LeanQbe.T.MainCertElab
+public import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.Claims.Core.WasmSfi
 meta import LeanQbe.T.Arm64.TargLemmas
 meta import Kraken.AArch64.Syntax
@@ -14,7 +15,7 @@ meta import LeanQbe.T.MainHints
 ## Plain-English Claim
 Compiles the multi-function validated WebAssembly guest `wasmAuditMod` (`mix32`, `write_hash`,
 `sum_mix`) across 3 linked chunks (`chunkSize := 1`) onto AAPCS64 AArch64 (`armTarget`) via
-`compile_linked_chunks!` and proves closed arbitrary-`Host` Kraken AArch64
+`linked_seg_cert!` and proves closed arbitrary-`Host` Kraken AArch64
 `Eventually (step1 Host.exe)` memory-safety and host-isolation theorems (`0` residual program
 hypotheses, `0` `LeanQbeTest` imports, `≤ std3` axioms):
 1. `arm_wasm_fnspec` & `arm_wasm_host`: Whole-module `armTarget.FnSpec` for all 3 lowered
@@ -65,8 +66,9 @@ end KeyDefinitions
 
 /-! ## 1. Multi-Chunk AAPCS64 Compilation Certificate (`wasmAuditMod`) -/
 
-compile_linked_chunks! armWasmCert
-  armTarget armLayout armLegalTarget armLabelClean wasmQbeMod 1
+open scoped LeanQbe.T in
+linked_seg_cert! armWasmCert
+  armTarget armLayout armLegalTarget armLabelClean wasmQbeMod (hints := live) (chunkSize := 1)
 
 /-- Certificate links 3 chunks (one per guest function: `mix32`, `write_hash`, `sum_mix`). -/
 theorem armWasmCert_chunks : armWasmCert.numChunks = 3 := rfl

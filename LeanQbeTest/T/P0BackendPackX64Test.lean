@@ -1,6 +1,6 @@
 module
 
-import LeanQbe.T.MainCertCore
+import LeanQbe.T.MainCertSeg
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertInline
 import LeanQbe.T.Amd64.TargLemmas
@@ -11,9 +11,8 @@ import LeanQbe.T.SimplifyGroupPlan
 import LeanQbe.T.Opt
 import LeanQbe.T.Spill
 import LeanQbe.T.MainHints
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertElab
-meta import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Amd64.PrintATTAlign
@@ -198,13 +197,13 @@ inline_mod! p0Mod p0SrcMod {} (compile := false)
 
 /-! ## Dual-Mode `(flat := false)` vs `(flat := true)` Parity -/
 
-compile_linked_chunks! p0X64Leg x64Target x64Layout x64LegalTarget x64LabelClean
-  p0Mod 32 (ext := [(⟨"p0_ext", [i64, i64], [i64]⟩, 0)]) (exits := ["p0_ext_exit"])
-  (flat := false)
+linked_seg_cert! p0X64Leg x64Target x64Layout x64LegalTarget x64LabelClean
+  (p0SrcMod.optInlinePolicy {}) (hints := live)
+  (ext := [(⟨"p0_ext", [i64, i64], [i64]⟩, 0)]) (exits := ["p0_ext_exit"]) (chunkSize := 32)
 
-compile_linked_chunks! p0X64Flat x64Target x64Layout x64LegalTarget x64LabelClean
-  p0Mod 32 (ext := [(⟨"p0_ext", [i64, i64], [i64]⟩, 0)]) (exits := ["p0_ext_exit"])
-  (flat := true)
+linked_seg_cert! p0X64Flat x64Target x64Layout x64LegalTarget x64LabelClean
+  p0Mod (hints := live) (ext := [(⟨"p0_ext", [i64, i64], [i64]⟩, 0)])
+  (exits := ["p0_ext_exit"]) (chunkSize := 32)
 
 theorem p0_x64_code_eq : p0X64Leg.code = p0X64Flat.code := rfl
 

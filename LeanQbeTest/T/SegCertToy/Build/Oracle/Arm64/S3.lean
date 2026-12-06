@@ -21,10 +21,10 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def _decH (chunks : Array String) : armIsa.Hints :=
   decHints _regs _vregs _conds _locs chunks
 
-@[expose] def hint_toy_step3 : armIsa.Hints := _decH #["11000000000000300000"]
+@[expose] def hint_toy_step3 : armIsa.Hints := _decH #["110001060000000030000000"]
 @[expose] def ext_toy_step3 : List (SigEntry × Nat) := []
 
-@[expose] def hint_toy_main : armIsa.Hints := _decH #["14003023000231002211000000000F00020"]
+@[expose] def hint_toy_main : armIsa.Hints := _decH #["1400302300023100221112600000000F0002000"]
 @[expose] def ext_toy_main : List (SigEntry × Nat) :=
   [(("toy_mix2", [i64, i64], [i64]), 16),
    (("toy_step3", [i64], [i64]), 0)]

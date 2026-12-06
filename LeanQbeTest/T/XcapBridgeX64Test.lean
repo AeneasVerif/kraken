@@ -11,7 +11,8 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 meta import Lean
 meta import LeanQbe.T.MainHints
-import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbeTest.T.XcapBridgeTest
 
@@ -63,8 +64,8 @@ theorem x64AddrCodec_ofNat_roundtrip (n : Nat) :
 
 /-! ## 2. Direction 1: `LinkedCert` / `Compiled` → `T.FnSpec` → `Xcap.cptr` on x64 -/
 
-compile_linked_chunks! x64SelfCert
-  x64Target x64Layout x64LegalTarget x64LabelClean selfMod 2
+linked_seg_cert! x64SelfCert
+  x64Target x64Layout x64LegalTarget x64LabelClean selfMod (hints := live) (chunkSize := 2)
 
 /-- Direction 1 (`LinkedCert` → `Xcap.cptr`): `"double_add_ten"` compiled in `x64SelfCert` exports
 an XCAP `cptr` for every `TargetClosed` machine spec `Ψ`. -/

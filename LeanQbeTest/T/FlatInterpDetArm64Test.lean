@@ -9,7 +9,8 @@ import LeanQbe.T.Det.FlatInterpDet
 import LeanQbe.T.Det.TargetLift
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Arm64.TargLemmas
-import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 import LeanQbeTest.T.Common.Fixtures
 meta import Lean
 meta import LeanQbe.T.Det.OpDet
@@ -54,8 +55,8 @@ theorem certMod_noExit :
 theorem certMod_arm_legalSig : LegalSigAll armLegalTarget certMod.fns :=
   legalSigAll_of_check (by t_kernel_rfl)
 
-compile_linked_chunks! armDetCert
-  armTarget armLayout armLegalTarget armLabelClean certMod 2
+linked_seg_cert! armDetCert
+  armTarget armLayout armLegalTarget armLabelClean certMod (hints := live) (chunkSize := 2)
 
 private theorem armDetCert_calls :
     checkChunksCalls [] [] (armDetCert.chunks.map Chunk.acyc) = true := by rfl
@@ -125,8 +126,8 @@ theorem armDetSccCert_det_eventually :
     fnMain_mem_certMod (certMod_arm_legalSig fnMain fnMain_mem_certMod).1
     (certMod_arm_legalSig fnMain fnMain_mem_certMod).2
 
-compile_linked_chunks! armDetMono
-  armTarget armLayout armLegalTarget armLabelClean certMod 6
+linked_seg_cert! armDetMono
+  armTarget armLayout armLegalTarget armLabelClean certMod (hints := live) (chunkSize := 6)
 
 /-- Direct `compile_sound_det` instantiation on single-chunk `certMod` (`armDetMono.compiled`). -/
 theorem arm_compile_sound_det_certMod :

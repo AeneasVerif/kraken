@@ -83,9 +83,9 @@ GUARD_TARG_PROOF_RE = re.compile(
 )
 CERT_ELAB_MODS = frozenset(
     {
-        "LeanQbe.T.MainCertElab",
         "LeanQbe.T.MainCertInline",
         "LeanQbe.T.MainCertScc",
+        "LeanQbe.T.MainCertSegElab",
         "LeanQbe.T.MainCertSlices",
         "LeanQbe.T.MainLinkSplice",
     }
@@ -367,21 +367,19 @@ H1_SCOPE_RE = re.compile(
     r"|LeanQbe/T/MainCert[^/]*\.lean"
     r"|LeanQbe/Claims/.*\.lean)$"
 )
-# Exact 14 legacy live-hint Claims modules audited at PR-1/PR-2; shrink-only and
-# guarded by a self-pruning unit test until migrated onto precomputed Build/* oracles.
+# Exact 12 legacy live-hint Claims modules; shrink-only and guarded by a self-pruning unit
+# test until migrated onto precomputed Build/* oracles.
 H1_CLAIMS_GF: frozenset[str] = frozenset(
     {
         "LeanQbe/Claims/Arm64/AsmV2.lean",
         "LeanQbe/Claims/Arm64/Compiler.lean",
         "LeanQbe/Claims/Arm64/Kernels.lean",
-        "LeanQbe/Claims/Arm64/KissatPlain.lean",
         "LeanQbe/Claims/Arm64/LcnfRuntime.lean",
         "LeanQbe/Claims/Arm64/Lrat.lean",
         "LeanQbe/Claims/Arm64/WasmSfi.lean",
         "LeanQbe/Claims/X64/AsmV2.lean",
         "LeanQbe/Claims/X64/Compiler.lean",
         "LeanQbe/Claims/X64/Kernels.lean",
-        "LeanQbe/Claims/X64/KissatPlain.lean",
         "LeanQbe/Claims/X64/LcnfRuntime.lean",
         "LeanQbe/Claims/X64/Lrat.lean",
         "LeanQbe/Claims/X64/WasmSfi.lean",

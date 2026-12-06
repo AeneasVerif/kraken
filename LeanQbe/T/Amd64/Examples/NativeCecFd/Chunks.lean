@@ -7,10 +7,10 @@ module
 public import LeanQbe.T.Examples.Cec.Build.Amd64.FrontDoorLinked
 public import LeanQbe.T.Examples.Native.CecFrontDoorProc
 public import LeanQbe.T.Amd64.Examples.NativeCec.Chunks
+public import LeanQbe.T.MainCertSeg
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Examples.Native.CecFrontDoorProc
@@ -36,10 +36,10 @@ open LeanQbe.T.Examples.Cec.Build.Amd64
 open LeanQbe.T.Examples.Native.CecFrontDoorProc
 
 open scoped LeanQbe.T in
-compile_linked_chunks! cecFdWrapCert
-  x64Target x64Layout x64LegalTarget x64LabelClean cecFdWrapMod 1
+linked_seg_cert! cecFdWrapCert
+  x64Target x64Layout x64LegalTarget x64LabelClean cecFdWrapMod (hints := live)
   (ext := [(("cec_check_aiger_pair", [i64, i64, i64], [i64]), 2168)])
-  (maxBound := 4096)
+  (maxBound := 4096) (chunkSize := 1)
 
 theorem h_cecFdNative_fns :
     cecFdUnit.mod.fns = FrontDoorLinked.cecFdMod.fns ++ cecFdWrapMod.fns :=

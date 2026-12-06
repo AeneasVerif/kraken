@@ -2,7 +2,6 @@ module
 
 public import LeanQbe.T.Wasm.Safety
 public import LeanQbe.T.MainCertProof
-import LeanQbe.T.MainCertElab
 public import LeanQbe.T.MainCertScc
 meta import LeanQbe.T.Module
 

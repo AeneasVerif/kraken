@@ -1,11 +1,11 @@
 module
 
-import LeanQbe.T.MainCertCore
+import LeanQbe.T.MainCertSeg
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbeTest.T.Common.Fixtures
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbeTest.T.Common.Fixtures
 meta import LeanQbe.T.MainHints
@@ -26,20 +26,21 @@ namespace LeanQbeTest.T.CertAutoExtArm64Test
 
 open LeanQbe.T LeanQbe.T.Arm64 LeanQbeTest.T.Common.Fixtures
 
-compile_linked_chunks! cert1
-  armTarget armLayout armLegalTarget armLabelClean slice1Mod 1
+linked_seg_cert! cert1
+  armTarget armLayout armLegalTarget armLabelClean slice1Mod
+  (hints := live) (chunkSize := 1) (compileExt := true)
 
-eval_prefix_ext! ext1 armTarget armLegalTarget (autoFns.take 2)
+abbrev ext1 : List (SigEntry × Nat) := cert1.exportedExt
 
-compile_linked_chunks! cert2
-  armTarget armLayout armLegalTarget armLabelClean slice2Mod 2 (ext := ext1)
+linked_seg_cert! cert2
+  armTarget armLayout armLegalTarget armLabelClean slice2Mod
+  (hints := live) (ext := ext1) (chunkSize := 2) (compileExt := true)
 
-eval_prefix_ext! ext2 armTarget armLegalTarget ((autoFns.drop 2).take 2)
-  (ext := ext1) (maxBound := 1024)
+abbrev ext2 : List (SigEntry × Nat) := cert2.exportedExt
 
-compile_linked_chunks! cert3
-  armTarget armLayout armLegalTarget armLabelClean slice3Mod 1
-  (ext := ext2) (maxBound := 1024)
+linked_seg_cert! cert3
+  armTarget armLayout armLegalTarget armLabelClean slice3Mod
+  (hints := live) (ext := ext2) (maxBound := 1024) (chunkSize := 1)
 
 noncomputable def pref2Cert :
     LinkedCert armTarget armLayout armLegalTarget armLabelClean pref2Mod [] [] 0 2048 :=
