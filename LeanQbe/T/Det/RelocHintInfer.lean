@@ -193,7 +193,7 @@ mutual
 /-- One forward inference pass over `TFlat rs`, threading sequential `hid`, accumulated `HintAcc`,
 and a convergence flag `changed`. Mirrors `relocCheckFlatAux`'s exact `hid` assignment and branch
 refinements, skipping unreached block bodies until at least one jump reaches them. -/
-def inferFlatPass (cfg : RelocCfg) (sigs : SigLookup) (preserveScalRanges : Bool) {rs : List Ty}
+def inferHintFlatPass (cfg : RelocCfg) (sigs : SigLookup) (preserveScalRanges : Bool) {rs : List Ty}
     (ls : List (List LabelIdEntry)) (nv : Nat) (env : Trie VarInfo) (hid : Nat)
     (acc : HintAcc) (changed : Bool) (tf : TFlat rs) : Nat × HintAcc × Bool :=
   match tf with
@@ -202,7 +202,7 @@ def inferFlatPass (cfg : RelocCfg) (sigs : SigLookup) (preserveScalRanges : Bool
         match checkOp cfg nv env op with
         | some v => if v.length == ts.length then v else ts.map fun _ => .ofKind (.scal .any)
         | none => ts.map fun _ => .ofKind (.scal .any)
-      inferFlatPass cfg sigs preserveScalRanges ls (nv + ts.length)
+      inferHintFlatPass cfg sigs preserveScalRanges ls (nv + ts.length)
         (insertVarInfos env nv vis) hid acc changed k
   | .load t a k =>
       let (resK, env') :=
@@ -212,7 +212,7 @@ def inferFlatPass (cfg : RelocCfg) (sigs : SigLookup) (preserveScalRanges : Bool
             | some (rk, refK?) => (rk, applyAddrRef env (argLevel? nv a) refK?)
             | none => (.scal .any, env)
         | none => (.scal .any, env)
-      inferFlatPass cfg sigs preserveScalRanges ls (nv + 1)
+      inferHintFlatPass cfg sigs preserveScalRanges ls (nv + 1)
         (env'.insert nv (.ofKind resK)) hid acc changed k
   | .store (t := t) v a k =>
       let env' :=
@@ -222,7 +222,7 @@ def inferFlatPass (cfg : RelocCfg) (sigs : SigLookup) (preserveScalRanges : Bool
             | some refK? => applyAddrRef env (argLevel? nv a) refK?
             | none => env
         | _, _ => env
-      inferFlatPass cfg sigs preserveScalRanges ls nv env' hid acc changed k
+      inferHintFlatPass cfg sigs preserveScalRanges ls nv env' hid acc changed k
   | .call f bs _ k =>
       let rks :=
         match sigs f with
@@ -230,7 +230,7 @@ def inferFlatPass (cfg : RelocCfg) (sigs : SigLookup) (preserveScalRanges : Bool
             if sig.retKinds.length == bs.length then sig.retKinds
             else bs.map fun _ => .scal .any
         | none => bs.map fun _ => .scal .any
-      inferFlatPass cfg sigs preserveScalRanges ls (nv + bs.length)
+      inferHintFlatPass cfg sigs preserveScalRanges ls (nv + bs.length)
         (insertRKinds env nv rks) hid acc changed k
   | .jnz c t e =>
       match argInfo nv env .bool c with
@@ -238,12 +238,12 @@ def inferFlatPass (cfg : RelocCfg) (sigs : SigLookup) (preserveScalRanges : Bool
           let envT := applyBranchRefs env ci.trueRefs
           let envF := applyBranchRefs env ci.falseRefs
           let (hid1, acc1, ch1) :=
-            inferFlatPass cfg sigs preserveScalRanges ls nv envT hid acc changed t
-          inferFlatPass cfg sigs preserveScalRanges ls nv envF hid1 acc1 ch1 e
+            inferHintFlatPass cfg sigs preserveScalRanges ls nv envT hid acc changed t
+          inferHintFlatPass cfg sigs preserveScalRanges ls nv envF hid1 acc1 ch1 e
       | none =>
           let (hid1, acc1, ch1) :=
-            inferFlatPass cfg sigs preserveScalRanges ls nv env hid acc changed t
-          inferFlatPass cfg sigs preserveScalRanges ls nv env hid1 acc1 ch1 e
+            inferHintFlatPass cfg sigs preserveScalRanges ls nv env hid acc changed t
+          inferHintFlatPass cfg sigs preserveScalRanges ls nv env hid1 acc1 ch1 e
   | .jump (ts := ts) j args =>
       match lookupLabelId ls j with
       | some (ts', targetHid) =>
@@ -262,17 +262,18 @@ def inferFlatPass (cfg : RelocCfg) (sigs : SigLookup) (preserveScalRanges : Bool
       let hid₁ := hid + bsig.length
       if !hasGroupFlat k then
         let (_, acc0, ch0) :=
-          inferFlatPass cfg sigs preserveScalRanges ls' nv env hid acc changed k
-        inferBlocksPass cfg sigs preserveScalRanges ls' nv env hid hid₁ acc0 ch0 bodies
+          inferHintFlatPass cfg sigs preserveScalRanges ls' nv env hid acc changed k
+        inferHintBlocksPass cfg sigs preserveScalRanges ls' nv env hid hid₁ acc0 ch0 bodies
       else
         let (hid₂, acc1, ch1) :=
-          inferBlocksPass cfg sigs preserveScalRanges ls' nv env hid hid₁ acc changed bodies
-        inferFlatPass cfg sigs preserveScalRanges ls' nv env hid₂ acc1 ch1 k
+          inferHintBlocksPass cfg sigs preserveScalRanges ls' nv env hid hid₁ acc changed bodies
+        inferHintFlatPass cfg sigs preserveScalRanges ls' nv env hid₂ acc1 ch1 k
 
 /-- Visit every block body in `TBlocks rs sig` using current accumulated parameter kinds; unreached
 blocks (`acc.find? hintId = none`) advance `curHid` structurally without recording spurious
 placeholder jumps. -/
-def inferBlocksPass (cfg : RelocCfg) (sigs : SigLookup) (preserveScalRanges : Bool) {rs : List Ty}
+def inferHintBlocksPass (cfg : RelocCfg) (sigs : SigLookup) (preserveScalRanges : Bool)
+    {rs : List Ty}
     (ls : List (List LabelIdEntry)) (nv : Nat) (env : Trie VarInfo)
     (hintId curHid : Nat) (acc : HintAcc) (changed : Bool)
     {sig : List (List Ty)} (bs : TBlocks rs sig) : Nat × HintAcc × Bool :=
@@ -283,22 +284,23 @@ def inferBlocksPass (cfg : RelocCfg) (sigs : SigLookup) (preserveScalRanges : Bo
       | some _ =>
           let ks := resolveBlockKinds acc hintId ts
           let (nextHid, acc1, ch1) :=
-            inferFlatPass cfg sigs preserveScalRanges ls (nv + ts.length)
+            inferHintFlatPass cfg sigs preserveScalRanges ls (nv + ts.length)
               (insertRKinds env nv ks) curHid acc changed b
-          inferBlocksPass cfg sigs preserveScalRanges ls nv env (hintId + 1) nextHid acc1 ch1 rest
+          inferHintBlocksPass cfg sigs preserveScalRanges ls nv env (hintId + 1) nextHid acc1 ch1
+            rest
       | none =>
           let nextHid := countHidsFlat curHid b
-          inferBlocksPass cfg sigs preserveScalRanges ls nv env (hintId + 1) nextHid acc changed
+          inferHintBlocksPass cfg sigs preserveScalRanges ls nv env (hintId + 1) nextHid acc changed
             rest
 end
 
-/-- Iterate `inferFlatPass` until fixed point or `fuel = 0`. -/
+/-- Iterate `inferHintFlatPass` until fixed point or `fuel = 0`. -/
 def inferFlatFix (cfg : RelocCfg) (sigs : SigLookup) (preserveScalRanges : Bool) {rs : List Ty}
     (nv : Nat) (env : Trie VarInfo) (tf : TFlat rs) : Nat → HintAcc → HintAcc
   | 0, acc => acc
   | fuel + 1, acc =>
       let (_, acc', changed) :=
-        inferFlatPass cfg sigs preserveScalRanges [] nv env 0 acc false tf
+        inferHintFlatPass cfg sigs preserveScalRanges [] nv env 0 acc false tf
       if changed then inferFlatFix cfg sigs preserveScalRanges nv env tf fuel acc' else acc'
 
 /-- Convert a `HintAcc` trie into a `BlockHints` trie, replacing any unvisited `none` slots with
@@ -328,7 +330,7 @@ def inferBlockHintsFlat (cfg : RelocCfg) (sigs : SigLookup)
   else .empty
 
 /-- Untrusted CFG `BlockHints` inference for a `Fn` under `(cfg, sigs, sig)`. -/
-def inferBlockHints (cfg : RelocCfg) (sigs : SigLookup) (sig : RelocSig) (fn : Fn)
+def inferBlockHintsFn (cfg : RelocCfg) (sigs : SigLookup) (sig : RelocSig) (fn : Fn)
     (maxIter : Nat := 12) (preserveScalRanges : Bool := false) : BlockHints :=
   inferBlockHintsFlat (as := fn.as) cfg sigs sig (reifyFunc fn.body) maxIter preserveScalRanges
 
@@ -336,7 +338,7 @@ def inferBlockHints (cfg : RelocCfg) (sigs : SigLookup) (sig : RelocSig) (fn : F
 def inferBlockHintsTbl (cfg : RelocCfg) (tbl : SigTable) (fn : Fn)
     (maxIter : Nat := 12) (preserveScalRanges : Bool := false) : BlockHints :=
   match tbl.lookup fn.name with
-  | some sig => inferBlockHints cfg tbl.lookup sig fn maxIter preserveScalRanges
+  | some sig => inferBlockHintsFn cfg tbl.lookup sig fn maxIter preserveScalRanges
   | none => .empty
 
 /-- Build a `Sym → BlockHints` oracle that infers hints on demand for functions in `inferFns`
