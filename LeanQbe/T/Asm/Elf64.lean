@@ -11,6 +11,7 @@ Emits a standard little-endian `ET_REL` object with `.text`, optional `.rodata`,
 `.note.GNU-stack`, `.rela.text`, `.symtab` (strictly `STB_LOCAL` before `STB_GLOBAL`
 with `sh_info` equal to the first global symbol index), `.strtab`, and `.shstrtab`.
 Supports AArch64 mapping symbols (`$x`, `$d`), `R_AARCH64_CALL26`, `R_AARCH64_JUMP26`,
+`R_AARCH64_ADR_PREL_LO21`, `R_AARCH64_ADR_PREL_PG_HI21`, `R_AARCH64_ADD_ABS_LO12_NC`,
 `R_X86_64_PLT32`, and `R_X86_64_PC32`.
 -/
 
@@ -30,6 +31,9 @@ inductive ElfMach where
 inductive RelocKind where
   | aarch64Call26
   | aarch64Jump26
+  | aarch64AdrPrelLo21
+  | aarch64AdrPrelPgHi21
+  | aarch64AddAbsLo12Nc
   | x86_64Plt32
   | x86_64Pc32
   deriving Repr, BEq, DecidableEq, Inhabited
@@ -129,6 +133,9 @@ private def elfMachineCode : ElfMach → Nat
 private def relocTypeCode : RelocKind → Nat
   | .aarch64Call26 => 283
   | .aarch64Jump26 => 282
+  | .aarch64AdrPrelLo21 => 274
+  | .aarch64AdrPrelPgHi21 => 275
+  | .aarch64AddAbsLo12Nc => 277
   | .x86_64Plt32 => 4
   | .x86_64Pc32 => 2
 
@@ -198,6 +205,9 @@ private def validateRelocMach (mach : ElfMach) (k : RelocKind) : Except String U
   match mach, k with
   | .aarch64, .aarch64Call26 => .ok ()
   | .aarch64, .aarch64Jump26 => .ok ()
+  | .aarch64, .aarch64AdrPrelLo21 => .ok ()
+  | .aarch64, .aarch64AdrPrelPgHi21 => .ok ()
+  | .aarch64, .aarch64AddAbsLo12Nc => .ok ()
   | .x86_64, .x86_64Plt32 => .ok ()
   | .x86_64, .x86_64Pc32 => .ok ()
   | _, _ => .error "Elf64: relocation kind does not match target machine"

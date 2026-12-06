@@ -234,8 +234,8 @@ def x64JmpReg (r : Reg64) : List Directive := emitClean [x64JmpRegI r]
   frameSize := x64FrameSize
   prologue := x64Prologue
   epilogue := x64Epilogue
-  pushPrologue? := some x64PushPrologue
-  popEpilogue? := some x64PopEpilogue
+  enterFn? := some x64PushPrologue
+  leaveFn? := some x64PopEpilogue
   slotSt := x64SlotSt
   slotLd := x64SlotLd
   canonAbi := x64CanonAbi
@@ -253,5 +253,11 @@ def x64JmpReg (r : Reg64) : List Directive := emitClean [x64JmpRegI r]
   Saved sp ra ns :=
     region (sp - BitVec.ofNat 64 (x64FrameSize ns) + BitVec.ofNat 64 (8 * ns))
       (x64FrameSize ns - 8 * ns) ⋆ cell64 sp ra.toBitVec
+  CsFrame sp ra ns savedVals :=
+    cell64 sp ra.toBitVec ⋆
+      region (sp - BitVec.ofNat 64 (x64FrameSize (ns + savedVals.length)) +
+          BitVec.ofNat 64 (8 * ns))
+        (x64FrameSize (ns + savedVals.length) - 8 * (ns + savedVals.length)) ⋆
+      array64 (sp - BitVec.ofNat 64 (8 * savedVals.length)) savedVals.reverse
 
 end LeanQbe.T.Amd64

@@ -144,45 +144,53 @@ meta def hAt512 : armTarget.toIsa.Hints := hintWithSlots 64 [.reg .X19, .reg .X2
 #guard countDirs isStr (codeOf [leafFn] [hAt512]) == 3
 #guard countDirs isLdr (codeOf [leafFn] [hAt512]) == 3
 
-/-! ## 3. Generic `armFrameSpec` `saveRegs_spec` + `restoreRegs_spec` round-trip -/
+/-! ## 3. Generic `armFrameSpec` `enterFn_spec` + `leaveFn_spec` round-trip -/
 
-theorem armSaveRestore_roundtrip {h : Host} {k : Nat} {s : MachineData} {R : Mem 64 → Prop}
-    {post : MachineState → Prop}
-    (hsp : armFrameSpec.spOk (armMach.getGpr s armFrame.sp))
-    (hmem : s.dmem =⋆ region (armMach.getGpr s armFrame.sp + 0#64) 24 ⋆ R)
-    (hc : (armSaveRegs 0 [.reg .X19, .reg .X20, .reg .X21] ++
-        armRestoreRegs 0 [.reg .X19, .reg .X20, .reg .X21]).IsInfixAt
+theorem armSaveRestore_roundtrip {h : Host} {k : Nat} {s : MachineData} {ra : Int64}
+    {R : Mem 64 → Prop} {post : MachineState → Prop}
+    (hra : armFrameSpec.raReg s ra)
+    (hsp : armFrameSpec.spEntry (armMach.getGpr s armFrame.sp))
+    (hmem : s.dmem =⋆ armFrameSpec.RetAddr (armMach.getGpr s armFrame.sp) ra ⋆
+      region (armMach.getGpr s armFrame.sp - BitVec.ofNat 64 (armFrameSize 3)) (armFrameSize 3) ⋆ R)
+    (hc : ((armEnterFn 0 [.reg .X19, .reg .X20, .reg .X21]).1 ++
+        (armLeaveFn 0 [.reg .X19, .reg .X20, .reg .X21]).1).IsInfixAt
       (armMach.prog h) k)
     (hk : ∀ s' : MachineData,
       armMach.getGpr s' (.reg .X19) = armMach.getGpr s (.reg .X19) →
       armMach.getGpr s' (.reg .X20) = armMach.getGpr s (.reg .X20) →
       armMach.getGpr s' (.reg .X21) = armMach.getGpr s (.reg .X21) →
-      armMach.Run h (k + (armSaveRegs 0 [.reg .X19, .reg .X20, .reg .X21] ++
-        armRestoreRegs 0 [.reg .X19, .reg .X20, .reg .X21]).length) s' post) :
+      armMach.Run h (k + ((armEnterFn 0 [.reg .X19, .reg .X20, .reg .X21]).1 ++
+        (armLeaveFn 0 [.reg .X19, .reg .X20, .reg .X21]).1).length) s' post) :
     armMach.Run h k s post := by
   let rs : List Reg := [.reg .X19, .reg .X20, .reg .X21]
-  have hsave : armFrame.saveRegs? = some armSaveRegs := rfl
-  have hrest : armFrame.restoreRegs? = some armRestoreRegs := rfl
-  have hrs : ∀ r ∈ rs, r ∉ armFrame.scratch := by simp [rs, armScratch]
+  have henter : armFrame.enterFn? = some armEnterFn := rfl
+  have hleave : armFrame.leaveFn? = some armLeaveFn := rfl
   have hnd : rs.Nodup := by decide
   have hsub : ∀ r ∈ rs, r ∈ armFrame.calleeSaved := by simp [rs]
-  refine armFrameSpec.saveRegs_spec hsave (by decide) hrs hsp hmem hc.append.1 fun s1 hm1 hfr1 => ?_
-  refine armFrameSpec.restoreRegs_spec hrest hnd hsub (s₀ := s) (G := R) ?_ ?_ hc.append.2
+  refine armFrameSpec.enterFn_spec henter hra hsp hnd hsub (by decide) hmem hc.append.1
+    fun s1 ⟨hsp1, hm1⟩ _ => ?_
+  have hsp1Ok : armFrameSpec.spOk (armMach.getGpr s1 armFrame.sp) := by
+    rw [hsp1]; exact armFrameSpec.spOk_frame _ _ hsp
+  have hm1' : s1.dmem =⋆ region (armMach.getGpr s1 armFrame.sp) (8 * 0) ⋆
+      armFrameSpec.CsFrame
+        (armMach.getGpr s1 armFrame.sp + BitVec.ofNat 64 (armFrame.frameSize (0 + rs.length)))
+        ra 0 (rs.map (armMach.getGpr s)) ⋆ R := by
+    rw [hsp1, BitVec.sub_add_cancel]
+    exact hm1
+  refine armFrameSpec.leaveFn_spec hleave hnd hsub hsp1Ok (by decide) hm1' hc.append.2
     fun s2 hq2 _ => ?_
-  · rw [hfr1.1 _ armFrameSpec.sp_disj.1]; exact hsp
-  · rw [hfr1.1 _ armFrameSpec.sp_disj.1]; exact hm1
-  · have hlen : k + (armSaveRegs 0 rs ++ armRestoreRegs 0 rs).length =
-        k + (armSaveRegs 0 rs).length + (armRestoreRegs 0 rs).length := by
-      simp [List.length_append, Nat.add_assoc]
-    rw [← hlen]
-    exact hk s2 (hq2.1 (.reg .X19) (by simp [rs])) (hq2.1 (.reg .X20) (by simp [rs]))
-      (hq2.1 (.reg .X21) (by simp [rs]))
+  have hlen : k + ((armEnterFn 0 rs).1 ++ (armLeaveFn 0 rs).1).length =
+      k + (armEnterFn 0 rs).1.length + (armLeaveFn 0 rs).1.length := by
+    simp [List.length_append, Nat.add_assoc]
+  rw [← hlen]
+  exact hk s2 (hq2.2.2.1 (.reg .X19) (by simp [rs])) (hq2.2.2.1 (.reg .X20) (by simp [rs]))
+    (hq2.2.2.1 (.reg .X21) (by simp [rs]))
 
 /-! ## 4. Axiom audit (`[propext, Classical.choice, Quot.sound]`) -/
 
 #print axioms LeanQbe.T.Arm64.armFrameSpec
-#print axioms LeanQbe.T.Arm64.armSaveRegs_noLab
-#print axioms LeanQbe.T.Arm64.armRestoreRegs_noLab
+#print axioms LeanQbe.T.Arm64.armEnterFn_noLab
+#print axioms LeanQbe.T.Arm64.armLeaveFn_noLab
 #print axioms LeanQbe.T.Arm64.armLabelClean
 #print axioms LeanQbe.T.Rega.lowerFn_correct
 #print axioms LeanQbeTest.T.Arm64FrameStpTest.armSaveRestore_roundtrip

@@ -314,12 +314,9 @@ abbrev baseZ (zl : Bool) : BitVec 64 :=
     (hints.saved.map (T.mach.getGpr s₀))
 
 @[expose] def csSaved : Mem 64 → Prop :=
-  if T.frame.pushPrologue?.isSome && T.frame.popEpilogue?.isSome then
-    T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra ⋆
-    region (base T hints s₀ + BitVec.ofNat 64 (8 * hints.nslots))
-      (frame T hints - 8 * hints.totalSlots) ⋆
-    array64 (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 (8 * hints.saved.length))
-      (hints.saved.reverse.map (T.mach.getGpr s₀))
+  if T.frame.enterFn?.isSome && T.frame.leaveFn?.isSome then
+    T.frameSpec.CsFrame (T.mach.getGpr s₀ T.frame.sp) ra hints.nslots
+      (hints.saved.map (T.mach.getGpr s₀))
   else
     csSlots T hints s₀ ⋆
       T.frameSpec.Saved (T.mach.getGpr s₀ T.frame.sp) ra hints.totalSlots

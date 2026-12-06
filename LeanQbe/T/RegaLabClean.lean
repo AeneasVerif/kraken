@@ -210,23 +210,11 @@ theorem saveCsList_clean : ∀ (base : Nat) (rs : List I.Reg), NoLab I (saveCsLi
   | _, [] => NoLab.nil
   | _, _ :: rs => (hcl.slotSt _ _).append (saveCsList_clean _ rs)
 
-theorem restoreCs_clean (base : Nat) (rs : List I.Reg) : NoLab I (restoreCs I base rs) := by
-  cases rs with
-  | nil => exact NoLab.nil
-  | cons r rs' =>
-    dsimp only [restoreCs]
-    cases hfn : I.frame.restoreRegs? with
-    | none => exact restoreCsList_clean hcl base (r :: rs')
-    | some fn => exact hcl.restoreRegs fn base (r :: rs') hfn
+theorem restoreCs_clean (base : Nat) (rs : List I.Reg) : NoLab I (restoreCs I base rs) :=
+  restoreCsList_clean hcl base rs
 
-theorem saveCs_clean (base : Nat) (rs : List I.Reg) : NoLab I (saveCs I base rs) := by
-  cases rs with
-  | nil => exact NoLab.nil
-  | cons r rs' =>
-    dsimp only [saveCs]
-    cases hfn : I.frame.saveRegs? with
-    | none => exact saveCsList_clean hcl base (r :: rs')
-    | some fn => exact hcl.saveRegs fn base (r :: rs') hfn
+theorem saveCs_clean (base : Nat) (rs : List I.Reg) : NoLab I (saveCs I base rs) :=
+  saveCsList_clean hcl base rs
 
 omit hcl in
 private theorem tryGpr_some {st : SymState I} {α : Type} {sa : SymArg}
@@ -1160,22 +1148,22 @@ theorem fnEpilogue_clean (h : I.Hints) (E : Ext) : NoLab I (fnEpilogue I h E) :=
 theorem fnPrologueSave_clean (h : I.Hints) (E : Ext) : NoLab I (fnPrologueSave I h E) := by
   unfold fnPrologueSave; split
   · exact NoLab.nil
-  · cases hp : I.frame.pushPrologue? with
+  · cases hp : I.frame.enterFn? with
     | none => exact (hcl.prologue _).append (saveCs_clean hcl _ _)
     | some pro =>
-      cases he : I.frame.popEpilogue? with
+      cases he : I.frame.leaveFn? with
       | none => exact (hcl.prologue _).append (saveCs_clean hcl _ _)
-      | some _ => exact hcl.pushPrologue pro h.nslots h.saved hp
+      | some _ => exact hcl.enterFn pro h.nslots h.saved hp
 
 theorem fnRestoreEpilogue_clean (h : I.Hints) (E : Ext) : NoLab I (fnRestoreEpilogue I h E) := by
   unfold fnRestoreEpilogue; split
   · exact NoLab.nil
-  · cases hp : I.frame.pushPrologue? with
+  · cases hp : I.frame.enterFn? with
     | none => exact (restoreCs_clean hcl _ _).append (hcl.epilogue _)
     | some _ =>
-      cases he : I.frame.popEpilogue? with
+      cases he : I.frame.leaveFn? with
       | none => exact (restoreCs_clean hcl _ _).append (hcl.epilogue _)
-      | some epi => exact hcl.popEpilogue epi h.nslots h.saved he
+      | some epi => exact hcl.leaveFn epi h.nslots h.saved he
 
 omit hcl in
 theorem lowerTail_spec {h : I.Hints} {E : Ext} {st : SymState I} {mc tail : List I.Directive}

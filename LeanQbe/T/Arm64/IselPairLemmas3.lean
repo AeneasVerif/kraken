@@ -478,6 +478,34 @@ theorem armRestoreRegs_pureB {i : Nat} {rs : List Reg}
   have hlen : armFrame.calleeSaved.length = 11 := rfl
   exact (armRestoreRegsIns_pure rs i).emitClean (by omega)
 
+theorem armEnterFn_pureB {nslots : Nat} {saved : List Reg}
+    (hnd : saved.Nodup) (hsub : ∀ r ∈ saved, r ∈ armFrame.calleeSaved) :
+    PureB (armEnterFn nslots saved).1 := by
+  have hle := nodup_subset_length_le saved armFrame.calleeSaved hnd hsub
+  have hlen : armFrame.calleeSaved.length = 11 := rfl
+  refine PureIns.emitClean (n := 4 + 3 * saved.length) ?_ (by omega)
+  dsimp only [armEnterFnIns]
+  refine PureIns.append ?_ (armSaveRegsIns_pure saved nslots)
+  dsimp only [armPrologueIns, armSubSpIns]
+  refine PureIns.append ?_ (armStSpXRegIns_pure .X30 (8 * (nslots + saved.length)))
+  split
+  · exact (PureIns.single rfl).mono (by omega)
+  · exact PureIns.two rfl rfl
+
+theorem armLeaveFn_pureB {nslots : Nat} {saved : List Reg}
+    (hnd : saved.Nodup) (hsub : ∀ r ∈ saved, r ∈ armFrame.calleeSaved) :
+    PureB (armLeaveFn nslots saved).1 := by
+  have hle := nodup_subset_length_le saved armFrame.calleeSaved hnd hsub
+  have hlen : armFrame.calleeSaved.length = 11 := rfl
+  refine PureIns.emitClean (n := 3 * saved.length + 4) ?_ (by omega)
+  dsimp only [armLeaveFnIns]
+  refine PureIns.append (armRestoreRegsIns_pure saved nslots) ?_
+  dsimp only [armEpilogueIns, armAddSpIns]
+  split
+  · exact PureIns.mono (n := 4) (by omega)
+      ((armLdSpXRegIns_pure .X30 (8 * (nslots + saved.length))).append (PureIns.single rfl))
+  · exact (armLdSpXRegIns_pure .X30 (8 * (nslots + saved.length))).append (PureIns.two rfl rfl)
+
 theorem armCall_nonpair (sym : Sym) : NonPair (armFrame.call sym) :=
   ⟨by simp [emitClean], fun _ h => by simp [emitClean] at h; subst h; rfl⟩
 
