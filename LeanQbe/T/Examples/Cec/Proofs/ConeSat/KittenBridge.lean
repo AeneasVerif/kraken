@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.Cec.Proofs.ConeSat.CnfBridge
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.FrameCalc
 
 /-!
 # Kitten Workspace & Clause Soundness Bridge (`Cec.Proofs.ConeSat.KittenBridge`)
@@ -91,8 +92,8 @@ public theorem initWorkspace_to_cecSubWorkRaw {subWork hp : BitVec 64} {subAvail
     have hmm' : bytes hp h.toBytes mm := hmm
     exact FullHdr.toBytes_length h ▸ bytes_to_region hmm'
   have hm_assoc : (array64 subWork ext ⋆
-      ((Eq (h.At hp) ⋆ region (hp + 1152#64) (subAvail - 3456)) ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+      ((Eq (h.At hp) ⋆ region (hp + 1152#64) (subAvail - 3456)) ⋆ R)) m := by
+    framecalc using hm
   have h_l : (region subWork 2304 ⋆
       ((Eq (h.At hp) ⋆ region (hp + 1152#64) (subAvail - 3456)) ⋆ R)) m :=
     sep_mono hreg_l hm_assoc
@@ -102,8 +103,8 @@ public theorem initWorkspace_to_cecSubWorkRaw {subWork hp : BitVec 64} {subAvail
   have hhp2 : hp + 1152#64 = hp + BitVec.ofNat 64 1152 := rfl
   rw [region_merge_of_sum hhp2 (by omega : 1152 + (subAvail - 3456) = subAvail - 2304)
     (by omega)] at h_m
-  have h_top : ((region subWork 2304 ⋆ region hp (subAvail - 2304)) ⋆ R) m :=
-    sep_cast h_m (by ac_rfl)
+  have h_top : ((region subWork 2304 ⋆ region hp (subAvail - 2304)) ⋆ R) m := by
+    framecalc using h_m
   rw [region_merge_of_sum hhp (by omega : 2304 + (subAvail - 2304) = subAvail) hfit] at h_top
   exact sep_mono (fun _ hr => region_to_cecSubWorkRaw hfit hr) h_top
 
@@ -130,10 +131,10 @@ public theorem cecKittenMem_split_work {subWork : BitVec 64} {subAvail : Nat}
   have hreg_pre : (region (hp + 1152#64) ((subAvail - 2304) - 1152) ⋆
       (array64 subWork ext ⋆ Eq (h.At hp) ⋆ R)) m := by
     rw [show (subAvail - 2304) - 1152 = subAvail - 3456 by omega]
-    exact sep_cast hm_core (by ac_rfl)
+    framecalc using hm_core
   obtain ⟨gu, scr, hgu, hscr, hm_split⟩ := region_split_kittenWorkMem hk hreg_pre
   exact ⟨h, ext, gu, scr, hmin, hhp, hbound, hext, hk, hgu, hscr,
-    sep_cast hm_split (by ac_rfl)⟩
+    by framecalc using hm_split⟩
 
 public theorem cecKittenMem_collapse_work {subWork hp : BitVec 64} {subAvail maxV : Nat}
     {h : FullHdr} {ext : List (BitVec 64)} {gu scr : List (BitVec 32)}
@@ -148,14 +149,16 @@ public theorem cecKittenMem_collapse_work {subWork hp : BitVec 64} {subAvail max
       kittenWorkMem h hp (subAvail - 2304) gu scr ⋆ R) m) :
     (cecKittenMem subWork subAvail hp maxV ⋆ R) m := by
   have hm_wk : (kittenWorkMem h hp (subAvail - 2304) gu scr ⋆
-      (array64 subWork ext ⋆ Eq (h.At hp) ⋆ R)) m := sep_cast hm (by ac_rfl)
+      (array64 subWork ext ⋆ Eq (h.At hp) ⋆ R)) m := by
+    framecalc using hm
   have hm_reg := kittenWorkMem_to_region hk hgu hscr hm_wk
   have hminNat : 3456 ≤ subAvail := by
     have : cecKittenMinAvailNat = 524288 := rfl
     omega
   rw [show (subAvail - 2304) - 1152 = subAvail - 3456 by omega] at hm_reg
   have hm_rebuild : ((array64 subWork ext ⋆ Eq (h.At hp) ⋆
-      region (hp + 1152#64) (subAvail - 3456)) ⋆ R) m := sep_cast hm_reg (by ac_rfl)
+      region (hp + 1152#64) (subAvail - 3456)) ⋆ R) m := by
+    framecalc using hm_reg
   exact sep_mono (fun _ hx =>
     cecKittenMem_rebuild hmin hhp hbound hext (cecKittenHdrOk_iff_kittenHdrOk.mpr hk) hx)
     hm_rebuild
