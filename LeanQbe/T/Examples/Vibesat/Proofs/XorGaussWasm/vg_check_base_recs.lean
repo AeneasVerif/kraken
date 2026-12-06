@@ -43,7 +43,7 @@ open LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 private abbrev BaseRecsCarvedMem (hp : BitVec 64) (h : FullHdr)
     (ext : List (BitVec 64)) (vs : ArrVals) : Mem 64 → Prop :=
   Eq (h.At hp) ⋆ array (t := i8) h.values vs.values ⋆ array64 (hp - 2304#64) ext ⋆
-    ArrSet h (preprocessArrs.erase .values) vs
+    ArrSet h (preprocessArrs.erase .values) vs ⋆ swpSchedRegion h
 
 private theorem preprocessArrs_has_values : ArrayFieldTag.values ∈ preprocessArrs := by decide
 
@@ -178,11 +178,9 @@ private theorem base_recs_unit_sound {F0 F_cur hp h ext vs}
       · simp [hr0] at hne; exact absurd h0 hne
       · exact h1
       · simp [hr0] at hslt; rw [h255] at hslt; simp at hslt
-    obtain ⟨idx, hidx, htrl⟩ := (hWi.vals_true_iff _ hl).mp hval1
-    have hlvl0 : (vs.level[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
-      have := hWi.lvl_le idx hidx; omega
-    have hent := hWi.level0_sound idx hidx hlvl0
-    rw [htrl] at hent
+    have hlvl0 : (vs.level[(2 * v0 + 1) / 2]?.getD 0#32).toNat = 0 := by
+      have := hWi.vals_lvl_le _ hl hval1; omega
+    have hent := hWi.vals_level0_sound _ hl hval1 hlvl0
     have hrb : (rhs == 1#8) = false := by
       simp only [beq_eq_false_iff_ne]; intro heq; subst heq; simp at hr0
     rw [hrb]
@@ -197,11 +195,9 @@ private theorem base_recs_unit_sound {F0 F_cur hp h ext vs}
       · simp [hr1] at hne; exact absurd h0 hne
       · exact h1
       · simp [hr1] at hslt; rw [h255] at hslt; simp at hslt
-    obtain ⟨idx, hidx, htrl⟩ := (hWi.vals_true_iff _ hl).mp hval1
-    have hlvl0 : (vs.level[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by
-      have := hWi.lvl_le idx hidx; omega
-    have hent := hWi.level0_sound idx hidx hlvl0
-    rw [htrl] at hent
+    have hlvl0 : (vs.level[(2 * v0) / 2]?.getD 0#32).toNat = 0 := by
+      have := hWi.vals_lvl_le _ hl hval1; omega
+    have hent := hWi.vals_level0_sound _ hl hval1 hlvl0
     have hrb : rhs = 1#8 := BitVec.eq_of_toNat_eq (by simpa using hr1)
     rw [hrb]; simp only [beq_self_eq_true]
     intro α hα

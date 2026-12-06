@@ -338,7 +338,8 @@ public theorem searchPrepMem_load_mrk {hp : BitVec 64} {h : FullHdr} {ext : List
   rw [searchPrepMem_carve_mark, hmk_eq] at hm
   have hm1 : (array (t := i8) h.mark mrkCur ⋆
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.erase .mark) (vs.set .mark mrkCur) ⋆ R)) m :=
+        ArrSet h (preprocessArrs.erase .mark) (vs.set .mark mrkCur) ⋆
+        swpSchedRegion h ⋆ R)) m :=
     sep_cast hm (by ac_rfl)
   exact c0_load_array8 (xs := mrkCur) hm1 hv
 
@@ -353,7 +354,8 @@ public theorem searchPrepMem_store_mrk {hp : BitVec 64} {h : FullHdr} {ext : Lis
   rw [searchPrepMem_carve_mark, hmk_eq] at hm
   have hm1 : (array (t := i8) h.mark mrkCur ⋆
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.erase .mark) (vs.set .mark mrkCur) ⋆ R)) m :=
+        ArrSet h (preprocessArrs.erase .mark) (vs.set .mark mrkCur) ⋆
+        swpSchedRegion h ⋆ R)) m :=
     sep_cast hm (by ac_rfl)
   obtain ⟨hok, hst⟩ := c0_store_array8 (xs := mrkCur) val hm1 hv
   refine ⟨hok, ?_⟩
@@ -377,7 +379,8 @@ public theorem searchPrepMem_load_vals {hp : BitVec 64} {h : FullHdr} {ext : Lis
   simp only [arrAtom, hval] at hm
   have hm1 : (array (t := i8) h.values vs.values ⋆
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.erase .values) (vs.set .mark mrkCur) ⋆ R)) m :=
+        ArrSet h (preprocessArrs.erase .values) (vs.set .mark mrkCur) ⋆
+        swpSchedRegion h ⋆ R)) m :=
     sep_cast hm (by ac_rfl)
   exact c0_load_array8 (xs := vs.values) hm1 hi
 
@@ -430,7 +433,7 @@ public theorem vg_clear_marks_deriv_step {Γ : Env}
   have hmFocus : (array (t := i8) h.mark mrkCur ⋆
       array (t := i32) (memBase + BitVec.ofNat 64 tqOff) (u32Slice wmem tqOff tcnt) ⋆
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.erase .mark) vs ⋆
+        ArrSet h (preprocessArrs.erase .mark) vs ⋆ swpSchedRegion h ⋆
         bytes memBase (wmem.take tqOff) ⋆
         bytes (memBase + BitVec.ofNat 64 (tqOff + 4 * tcnt)) (wmem.drop (tqOff + 4 * tcnt)) ⋆
         R)) m := by

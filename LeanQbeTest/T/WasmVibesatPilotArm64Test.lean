@@ -36,7 +36,7 @@ Kept strictly separate from `WasmVibesatPilotX64Test.lean` so `Kraken.X64` and
    and `hostile` Wasm modules (`topoSortFns` callees-first).
 2. `Driver.compileFns` and `Driver.emitAsm` across all `23` `XorGaussWasm ++ Search`
    functions.
-3. Full `CompileGuard.runModuleGuard` (`maxBound <= 2048`) across all `447` functions of
+3. Full `CompileGuard.runModuleGuard` (`maxBound <= 2048`) across all `483` functions of
    closed `Full.vibesatAllModule` under `kissatInlPolicy` (`entryFn := vibesat_solve_bytes`).
 -/
 

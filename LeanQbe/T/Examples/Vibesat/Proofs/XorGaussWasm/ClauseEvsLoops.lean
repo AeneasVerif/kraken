@@ -51,7 +51,7 @@ public abbrev CevCarvedMem (hp : BitVec 64) (h : FullHdr)
     (ext : List (BitVec 64)) (vs : ArrVals) : Mem 64 → Prop :=
   Eq (h.At hp) ⋆ array (t := i8) h.values vs.values ⋆
     array (t := i32) h.arena vs.arena ⋆ array64 (hp - 2304#64) ext ⋆
-    ArrSet h (preprocessArrs.filter (· ∉ hasClauseEvsArrs)) vs
+    ArrSet h (preprocessArrs.filter (· ∉ hasClauseEvsArrs)) vs ⋆ swpSchedRegion h
 
 private theorem preprocessArrs_has_cevArrs :
     ∀ a ∈ hasClauseEvsArrs, a ∈ preprocessArrs := by decide
@@ -141,7 +141,8 @@ public theorem cev_arena_next {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       cap_lt := by have hlt := hb.dense.arena_cap_lt; unfold dimacsBound at hlt; omega }
   refine wp_call_of_spec _ _ (hNext (hp, cref, ()) m' _ X ⟨h, vs.arena,
     array (t := i8) h.values vs.values ⋆ array64 (hp - 2304#64) ext ⋆
-      ArrSet h (preprocessArrs.filter (· ∉ hasClauseEvsArrs)) vs ⋆ bytes memBase w ⋆ R,
+      ArrSet h (preprocessArrs.filter (· ∉ hasClauseEvsArrs)) vs ⋆
+      swpSchedRegion h ⋆ bytes memBase w ⋆ R,
     haOk, by
       dsimp only [CevMemInv, CevCarvedMem] at hm
       exact sep_cast hm (by ac_rfl),

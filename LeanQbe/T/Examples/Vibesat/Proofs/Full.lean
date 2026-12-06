@@ -24,7 +24,7 @@ import LeanQbe.T.Examples.Vibesat.Proofs.Search
 /-!
 # Canonical Assembly for `Vibesat.Src.Full.vibesatHostModule` (`Vibesat.Proofs.Full`)
 
-Assembles the `416` FrameCalc Kissat leaf functions (`Kissat.Proofs.Full.full_moduleOk` +
+Assembles the `449` FrameCalc Kissat leaf functions (`Kissat.Proofs.Full.full_moduleOk` +
 `leafTableImpl` + `leafSat_searchDeps`), `XorGaussWasm.cert` (`18` functions),
 `Vibesat.Proofs.Search.cert` (`5` functions), and `vibesatWasmExternSpec` into:
 - `vibesatHostModule_ok : ModuleOk vibesatHostEnv vibesatHostModule`
@@ -51,7 +51,7 @@ open Kraken.Bedrock2.Test
 
 /-! ## 1. Canonical Host Specification Table & Environment -/
 
-/-- Canonical `439`-entry specification table matching `Vibesat.Src.Full.vibesatHostFns` 1-to-1. -/
+/-- Canonical `472`-entry specification table matching `Vibesat.Src.Full.vibesatHostFns` 1-to-1. -/
 @[expose] public def vibesatHostSpecs : List SpecEntry :=
   Kissat.Proofs.Full.fullLeafSpecs ++ Spec.XorGaussWasm.specs ++ Spec.Search.specs
 
@@ -63,7 +63,7 @@ open Kraken.Bedrock2.Test
   , vibesatWasmExternSpec
   , true ⟩
 
-/-- Full `440`-entry specification table (`439` host functions + `vibesat_wasm_xorgauss`). -/
+/-- Full `473`-entry specification table (`472` host functions + `vibesat_wasm_xorgauss`). -/
 @[expose] public def vibesatHostTable : List SpecEntry :=
   vibesatHostSpecs ++ [vibesatWasmExternRow]
 

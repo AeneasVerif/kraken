@@ -36,12 +36,13 @@ kissat_c0! (postlude := false) search "
 
 extern u64 kissat_lucky(FullHdr *h);
 extern u64 kissat_search_propagate(FullHdr *h);
+extern u64 kissat_flush_trail(FullHdr *h);
 extern u64 kissat_sparse_collect(FullHdr *h);
 extern u64 kissat_compact(FullHdr *h);
 extern u64 kissat_scale_delta_probe(FullHdr *h, u64 delta);
 extern u64 kissat_probe(FullHdr *h, bool initial);
-extern bool kissat_compacting(FullHdr *h);
 extern void kissat_backtrack(FullHdr *h, u64 target_lvl);
+extern bool kissat_has_elim_candidates(FullHdr *h);
 extern u64 kissat_eliminate(FullHdr *h, bool initial);
 extern void kissat_classify(FullHdr *h);
 extern void kissat_set_watermark(FullHdr *h, u64 kind, u64 val);
@@ -70,7 +71,15 @@ u64 vibesat_preprocess_m6(FullHdr *h, u64 vm_ctx) {
   if (h->inconsistent != 0ULL) { return 20ULL; }
   if (kissat_search_propagate(h) == 1ULL) { return 20ULL; }
   if (h->oom != 0ULL || h->fuel == 0ULL) { return 0ULL; }
-  if (h->unflushed > 0ULL || h->trail_end > 0ULL) {
+  u64 init_units_v10 = 0ULL;
+  {
+    i8 *fv = (i8 *)h->values; u32 *flvl = (u32 *)h->level;
+    u64 fi = 0ULL;
+    while (fi < h->cur_vars) { if (flvl[fi] == 0u && fv[fi << 1] != (i8)0) {
+      init_units_v10 = init_units_v10 + 1ULL; } fi = fi + 1ULL;
+    }
+  }
+  if (h->unflushed > 0ULL || h->trail_end > 0ULL || init_units_v10 > 0ULL) {
     while (true) {
       u64 sr2 = kissat_sparse_collect(h);
       if (sr2 == 2ULL) { return 20ULL; }
@@ -82,7 +91,7 @@ u64 vibesat_preprocess_m6(FullHdr *h, u64 vm_ctx) {
     }
     h->unflushed = 0ULL;
   }
-  if (h->trail_end > 0ULL && h->unassigned > 0ULL) {
+  if ((h->trail_end > 0ULL || init_units_v10 > 0ULL) && h->unassigned > 0ULL) {
     u64 cr = kissat_compact(h);
     if (cr == 20ULL) { return 20ULL; }
     if (cr != 1ULL) { return 0ULL; }
@@ -104,11 +113,7 @@ u64 vibesat_preprocess_m6(FullHdr *h, u64 vm_ctx) {
   if (kissat_probe(h, true) == 20ULL) { return 20ULL; }
   if (h->inconsistent != 0ULL) { return 20ULL; }
   if (h->oom != 0ULL || h->fuel == 0ULL) { return 0ULL; }
-  if (kissat_compacting(h)) {
-    u64 cr = kissat_compact(h);
-    if (cr == 20ULL) { return 20ULL; }
-    if (cr != 1ULL) { return 0ULL; }
-  }
+
   if (h->inconsistent != 0ULL) { return 20ULL; }
   if (h->oom != 0ULL) { return 0ULL; }
   if (h->unassigned == 0ULL) { return 10ULL; }
@@ -118,17 +123,22 @@ u64 vibesat_preprocess_m6(FullHdr *h, u64 vm_ctx) {
 }
 
 u64 vibesat_simplify_m6(FullHdr *h, bool do_probe, bool do_elim) {
-  if (h->cur_level > 0ULL) { kissat_backtrack(h, 0ULL); }
-  if (do_probe && kissat_probe(h, false) == 20ULL) { return 20ULL; }
+  if (do_probe) {
+    if (h->cur_level > 0ULL) {
+      u64 sp__ = h->probing; h->probing = 1ULL;
+      kissat_backtrack(h, 0ULL);
+      h->probing = sp__;
+    }
+    if (kissat_probe(h, false) == 20ULL) { return 20ULL; }
+  }
   if (h->oom != 0ULL || h->fuel == 0ULL) { return 0ULL; }
-  if (do_elim && kissat_eliminate(h, false) == 20ULL) { return 20ULL; }
+  if (do_elim && kissat_has_elim_candidates(h)) {
+    if (h->cur_level > 0ULL) { kissat_backtrack(h, 0ULL); }
+    if (kissat_eliminate(h, false) == 20ULL) { return 20ULL; }
+  }
   if (h->inconsistent != 0ULL) { return 20ULL; }
   if (h->oom != 0ULL) { return 0ULL; }
-  if (kissat_compacting(h)) {
-    u64 cr = kissat_compact(h);
-    if (cr == 20ULL) { return 20ULL; }
-    if (cr != 1ULL) { return 0ULL; }
-  }
+
   if (h->inconsistent != 0ULL) { return 20ULL; }
   if (h->oom != 0ULL) { return 0ULL; }
   return 1ULL;
@@ -138,11 +148,15 @@ u64 vibesat_search_m6(FullHdr *h) {
   u64 reorder_limit = 10000ULL;
   u64 reordered = 0ULL;
   u64 last_reduce_cfl = 0xFFFFFFFFFFFFFFFFULL;
+  if (h->cur_level == 0ULL && (h->unflushed > 0ULL || h->propagated < h->trail_end)) {
+    if (kissat_flush_trail(h) == 20ULL) { return 20ULL; }
+  }
   u64 lkr = kissat_lucky(h);
   if (lkr == 10ULL || lkr == 20ULL) { return lkr; }
-  h->search_ticks = 0ULL; h->mode_saved_ticks = 0ULL;
+  h->mode_saved_ticks = h->search_ticks;
   kissat_classify(h);
-  kissat_set_watermark(h, M6_WM_PROBE_TICKS, 0ULL); h->fwd_str_cnt = 0ULL;
+  kissat_set_watermark(h, M6_WM_PROBE_TICKS, 0ULL);
+  kissat_set_watermark(h, M6_WM_ELIM_TICKS, 0ULL);
   while (true) {
     if (h->oom != 0ULL || h->fuel == 0ULL) { return 0ULL; }
     u64 pr = kissat_search_propagate(h);
@@ -182,7 +196,8 @@ u64 vibesat_search_m6(FullHdr *h) {
       if (sr == 20ULL) { return 20ULL; }
       if (sr != 1ULL) { return 0ULL; }
     } else if (h->conflicts != last_reduce_cfl && h->conflicts >= h->elim_limit &&
-               (h->num_irred + h->num_binary) > 0ULL) {
+               (h->num_irred + h->num_binary) > 0ULL &&
+               kissat_has_elim_candidates(h)) {
       h->fuel = h->fuel - 1ULL;
       u64 sr = vibesat_simplify_m6(h, false, true);
       if (sr == 20ULL) { return 20ULL; }

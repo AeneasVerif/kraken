@@ -23,7 +23,7 @@ import LeanQbe.T.Logic.MemLemmas
 Proofs for `FastInterp.VibesatFi` (`0` definitions aside from runtime-compiled `Verified6` bundles,
 `<= std3` axioms, `0` unsafe, `0` ISA imports, parametric over BOTH any `KissatUnsatPkg`/
 `KissatDualPkg` and any validated acyclic Wasm guest linked via `vibesatLinkedMod` or
-`linkGuestWithHost` — NEVER unfolds the `439`-fn host):
+`linkGuestWithHost` — NEVER unfolds the `472`-fn host):
 1. Structural facts (`vibesat_solve_fi_{sig,wf,callsOk}`, `vibesatFiWrapMod_checkAcyclic`,
    `linkGuestWithHost_eq_vibesatLinkedMod`, `vibesatHostFns_no_vibesat_solve_fi`).
 2. `vibesat_solve_fi_wp_pass`, `vibesat_solve_fi_wp`, `vibesat_solve_fi_dual_wp`.

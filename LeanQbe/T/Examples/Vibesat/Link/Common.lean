@@ -60,7 +60,7 @@ open LeanQbe.T.Examples.Vibesat.Proofs.Full
 @[expose] public noncomputable def vibesatLeafSegs : List InlSeg :=
   allSegs.dropLast
 
-/-- Plan-inlined `413` Kissat leaf functions matching `allSegChunks.dropLast`. -/
+/-- Plan-inlined `449` Kissat leaf functions matching `allSegChunks.dropLast`. -/
 @[expose] public noncomputable def vibesatLeafInlFns : List Fn :=
   InlSeg.allFns vibesatLeafSegs
 
@@ -76,7 +76,7 @@ open LeanQbe.T.Examples.Vibesat.Proofs.Full
 @[expose] public noncomputable def vibesatLeafInlMod : Module :=
   { fns := vibesatLeafInlFns, externs := [XorGaussWasm.vibesat_wasm_extern], exits := [] }
 
-/-- Tail extern list declaring the `413` leaf signatures plus `vibesat_wasm_xorgauss`. -/
+/-- Tail extern list declaring the `449` leaf signatures plus `vibesat_wasm_xorgauss`. -/
 @[expose] public noncomputable def vibesatTailInlExterns : List Extern :=
   (vibesatLeafInlFns.map fun f => ⟨f.name, f.as, f.rs⟩) ++ [XorGaussWasm.vibesat_wasm_extern]
 
@@ -84,7 +84,7 @@ open LeanQbe.T.Examples.Vibesat.Proofs.Full
 @[expose] public noncomputable def vibesatTailInlMod : Module :=
   { fns := vibesatTailInlFns, externs := vibesatTailInlExterns, exits := [] }
 
-/-- Plan-inlined full host module (`413` leaf + `23` tail functions). -/
+/-- Plan-inlined full host module (`449` leaf + `23` tail functions). -/
 @[expose] public def vibesatHostInlMod : Module :=
   Full.vibesatHostModule.inlinePlan fullPlan
 

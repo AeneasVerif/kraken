@@ -19,7 +19,7 @@ import LeanQbe.T.Logic.MemLemmas
 Constructs:
 - `vibesatLinkedMod topoMod`: closed combined module `{ fns := topoMod.fns ++ vibesatHostFns }`
 - `interpFn_kissat40_to_vibesat` / `interpFn_vibesat_to_kissat40`: bidirectional equivalence on
-  all `411` shared Kissat leaf functions (`t_kernel_rfl` over reified `TFlat` calls)
+  all `449` shared Kissat leaf functions (`t_kernel_rfl` over reified `TFlat` calls)
 - `vibesatFullEnv` & `vibesatFullModuleOk`: closed `ModuleOk` over `(vibesatLinkedMod topoMod)`
 - `vibesatDetEnv`: placement-aware `Env` overriding `11` functions (`7` Kissat +
   `kissat_check_model` with `detVibesatCheckModelSpec` + `vibesat_preprocess_m6` +
@@ -493,6 +493,7 @@ public theorem vibesatFullModuleOk {wm : WModule} (hv : validateModule wm = true
     ∃ (F0 : CNF Nat) (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals)
       (memBase memLen memCap : BitVec 64) (R : Mem 64 → Prop),
       AllDataArrsInRData ρ₁ h ∧
+      SwpSchedInRData ρ₁ h ∧
       (vmCtx ≠ 0#64 → memBase = ρ₁.base 3 ∧ memCap.toNat ≤ ρ₁.size 3) ∧
       M6Geom hp ext ∧ SearchHdrBounds h ∧ ArrLensOk h preprocessArrs vs ∧
       SearchSparseInv F0 h vs ∧ h.cur_level = 0#64 ∧
@@ -514,7 +515,8 @@ public theorem vibesatFullModuleOk {wm : WModule} (hv : validateModule wm = true
 
 public theorem detVibesatPreprocessSpec_le (ρ₁ : Placement) :
     (detVibesatPreprocessSpec ρ₁).Le vibesatPreprocessSpec := by
-  rintro ⟨hp, vmCtx, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, mb, ml, mc, R, _, _, hm6, hb, hl, hsp, hcl, hm, hQ⟩
+  rintro ⟨hp, vmCtx, ⟨⟩⟩ m Q X
+    ⟨F0, h, ext, vs, mb, ml, mc, R, _, _, _, hm6, hb, hl, hsp, hcl, hm, hQ⟩
   exact ⟨F0, h, ext, vs, mb, ml, mc, R, hm6, hb, hl, hsp, hcl, hm, hQ⟩
 
 /-- Placement-aware `vibesat_solve_bytes_wasm` specification ensuring `valsPtr` (`+2368`) and

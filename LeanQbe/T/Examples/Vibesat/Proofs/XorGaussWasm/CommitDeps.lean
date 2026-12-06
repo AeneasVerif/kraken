@@ -239,7 +239,7 @@ public theorem searchPrepMem_carve_tmp (hp : BitVec 64) (h : FullHdr)
     SearchPrepMem hp h ext vs =
       (array (t := i32) h.tmp_lits vs.tmp_lits ⋆
         (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-          ArrSet h (preprocessArrs.erase .tmp_lits) vs)) := by
+          ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ swpSchedRegion h)) := by
   unfold SearchPrepMem
   rw [ArrSet.extract (a := .tmp_lits) preprocessArrs_has_tmp_lits]
   simp only [arrAtom]
@@ -251,7 +251,7 @@ public theorem searchPrepMem_set_tmp {hp : BitVec 64} {h : FullHdr} {ext : List 
     {vs : ArrVals} {tmp' : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (array (t := i32) h.tmp_lits tmp' ⋆
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ R)) m) :
+        ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ swpSchedRegion h ⋆ R)) m) :
     (SearchPrepMem hp h ext (vs.set .tmp_lits tmp') ⋆ R) m := by
   have hnot : ArrayFieldTag.tmp_lits ∉ preprocessArrs.erase .tmp_lits := by decide
   have hrest : ArrSet h (preprocessArrs.erase .tmp_lits) vs =
@@ -285,14 +285,15 @@ public theorem xgHdrInv_set_tmp {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : B
             trail_lits_lt := hx.inv.witness.trail_lits_lt
             trail_vars_nodup := hx.inv.witness.trail_vars_nodup
             vals_domain := hx.inv.witness.vals_domain
-            vals_true_iff := hx.inv.witness.vals_true_iff
-            vals_false_iff := hx.inv.witness.vals_false_iff
-            lvl_le := hx.inv.witness.lvl_le
+            vals_neg_iff := hx.inv.witness.vals_neg_iff
+            trail_vals_true := hx.inv.witness.trail_vals_true
+            vals_pos_on_trail := hx.inv.witness.vals_pos_on_trail
+            vals_lvl_le := hx.inv.witness.vals_lvl_le
             dec_earliest := hx.inv.witness.dec_earliest
             levels_inhabited := hx.inv.witness.levels_inhabited
-            level0_sound := hx.inv.witness.level0_sound
+            vals_level0_sound := hx.inv.witness.vals_level0_sound
             trail_pos_inv := hx.inv.witness.trail_pos_inv
-            level0_rsn_none := hx.inv.witness.level0_rsn_none
+            vals_level0_rsn_none := hx.inv.witness.vals_level0_rsn_none
             frame_trail_lt := hx.inv.witness.frame_trail_lt
             frame_trail_mono := hx.inv.witness.frame_trail_mono
             frame_trail_before_lt := hx.inv.witness.frame_trail_before_lt
@@ -305,7 +306,8 @@ public theorem xgHdrInv_set_tmp {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : B
         arena_nodup := hx.inv.arena_nodup
         last_learned := hx.inv.last_learned
         extend_len_le := hx.inv.extend_len_le
-        dense_zero := hx.inv.dense_zero }
+        dense_zero := hx.inv.dense_zero
+        swp_sched_len_le := hx.inv.swp_sched_len_le }
     level0 := hx.level0 }
 
 /-- Setting `h.inconsistent = 1#64` preserves `SearchHdrBounds`, `ArrLensOk`, `cur_level = 0`,
@@ -343,7 +345,7 @@ private theorem searchPrepMem_carve_sub {hp : BitVec 64} {h : FullHdr}
     SearchPrepMem hp h ext vs =
       (Eq (h.At hp) ⋆ ArrSet h sub vs ⋆
         (array64 (hp - 2304#64) ext ⋆
-          ArrSet h (preprocessArrs.filter (· ∉ sub)) vs)) := by
+          ArrSet h (preprocessArrs.filter (· ∉ sub)) vs ⋆ swpSchedRegion h)) := by
   unfold SearchPrepMem
   rw [ArrSet.carve sub hsub preprocessArrs_nodup hnd]
   funext m; apply propext
@@ -355,7 +357,8 @@ private theorem searchPrepMem_merge_sub {hp : BitVec 64} {h h' : FullHdr}
     (hun : ∀ a, a ∉ sub → vs' a = vs a) :
     let vs'' := ArrVals.ofFn fun a => if a ∈ sub then vs' a else vs a
     (Eq (h'.At hp) ⋆ ArrSet h' sub vs' ⋆
-      (array64 (hp - 2304#64) ext ⋆ ArrSet h (preprocessArrs.filter (· ∉ sub)) vs)) =
+      (array64 (hp - 2304#64) ext ⋆ ArrSet h (preprocessArrs.filter (· ∉ sub)) vs ⋆
+        swpSchedRegion h)) =
       SearchPrepMem hp h' ext vs'' := by
   intro vs''
   have heq_sub : ∀ a ∈ sub, vs'' a = vs' a := fun _ ha =>
@@ -372,7 +375,8 @@ private theorem searchPrepMem_merge_sub {hp : BitVec 64} {h h' : FullHdr}
       exact (heq_out a ha.2).symm
   have _ := hun
   unfold SearchPrepMem
-  rw [← ArrSet.merge sub hsub preprocessArrs_nodup hnd, ← hset_in, ← hset_rest]
+  rw [← ArrSet.merge sub hsub preprocessArrs_nodup hnd, ← hset_in, ← hset_rest,
+    ← (Kissat.Spec.Compact.CompactCfgCompat.of_cfgEq hc).swpSchedRegion_eq]
   funext m; apply propext
   exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
 
@@ -410,14 +414,15 @@ private theorem coreWitnessInv_of_clauseTrailOk {F0 : CNF Nat} {F_cur : List (Li
     trail_lits_lt := ht.trail_lits_lt
     trail_vars_nodup := ht.trail_vars_nodup
     vals_domain := ht.vals_domain
-    vals_true_iff := ht.vals_true_iff
-    vals_false_iff := ht.vals_false_iff
-    lvl_le := ht.lvl_le
+    vals_neg_iff := ht.vals_neg_iff
+    trail_vals_true := ht.trail_vals_true
+    vals_pos_on_trail := ht.vals_pos_on_trail
+    vals_lvl_le := ht.vals_lvl_le
     dec_earliest := ht.dec_earliest
     levels_inhabited := ht.levels_inhabited
-    level0_sound := ht.level0_sound
+    vals_level0_sound := ht.vals_level0_sound
     trail_pos_inv := ht.trail_pos_inv
-    level0_rsn_none := ht.level0_rsn_none
+    vals_level0_rsn_none := ht.vals_level0_rsn_none
     frame_trail_lt := ht.frame_trail_lt
     frame_trail_mono := ht.frame_trail_mono
     frame_trail_before_lt := ht.frame_trail_before_lt
@@ -442,7 +447,8 @@ public theorem prep_assignUnit_call {Γ : Env}
       (fun _ _ _ _ => False) := by
   have hm_c : (Eq (h.At hp) ⋆ ArrSet h assignUnitArrs vs ⋆
       (array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.filter (· ∉ assignUnitArrs)) vs ⋆ R)) m := by
+        ArrSet h (preprocessArrs.filter (· ∉ assignUnitArrs)) vs ⋆
+        swpSchedRegion h ⋆ R)) m := by
     rw [searchPrepMem_carve_sub assignUnitArrs assignUnitArrs_sub_preprocess
       Kissat.Proofs.Clause.assignUnitArrs_nodup] at hm
     exact sep_cast hm (by ac_rfl)
@@ -455,10 +461,11 @@ public theorem prep_assignUnit_call {Γ : Env}
       arr_lens := fun a ha => hx.lens a (assignUnitArrs_sub_preprocess ha)
       trail_ok := Kissat.Proofs.Clause.coreWitnessInv_toClauseTrailOk hx.inv.witness }
   refine hAddU (hp, lit, ()) m _ _ ⟨F0, F_cur, h, vs,
-    (array64 (hp - 2304#64) ext ⋆ ArrSet h (preprocessArrs.filter (· ∉ assignUnitArrs)) vs ⋆ R),
+    (array64 (hp - 2304#64) ext ⋆ ArrSet h (preprocessArrs.filter (· ∉ assignUnitArrs)) vs ⋆
+      swpSchedRegion h ⋆ R),
     hok, fun _ => hent, hm_c, fun ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss'
-      vs' m' hpost hm' => ?_⟩
-  let h' := assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss'
+      qf' ql' vs' m' hpost hm' => ?_⟩
+  let h' := assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql'
   let vs'' := ArrVals.ofFn fun a => if a ∈ assignUnitArrs then vs' a else vs a
   have hcfg : h.CfgEq h' := rfl
   have heq_sub : ∀ a ∈ assignUnitArrs, vs'' a = vs' a := fun _ ha =>
@@ -502,12 +509,15 @@ public theorem prep_assignUnit_call {Γ : Env}
     { ext_sound := ht0.ext_sound, inconsistent_sound := ht0.inconsistent_sound
       cur_level_le := ht0.cur_level_le, trail_lits_lt := ht ▸ ht0.trail_lits_lt
       trail_vars_nodup := ht ▸ ht0.trail_vars_nodup, vals_domain := hv ▸ ht0.vals_domain
-      vals_true_iff := hv ▸ ht ▸ ht0.vals_true_iff
-      vals_false_iff := hv ▸ ht ▸ ht0.vals_false_iff, lvl_le := ht ▸ hl ▸ ht0.lvl_le
+      vals_neg_iff := hv ▸ ht0.vals_neg_iff
+      trail_vals_true := hv ▸ ht ▸ ht0.trail_vals_true
+      vals_pos_on_trail := hv ▸ hl ▸ ht ▸ ht0.vals_pos_on_trail
+      vals_lvl_le := hv ▸ hl ▸ ht0.vals_lvl_le
       dec_earliest := ht ▸ hl ▸ hr ▸ ht0.dec_earliest
       levels_inhabited := ht ▸ hl ▸ ht0.levels_inhabited
-      level0_sound := ht ▸ hl ▸ ht0.level0_sound, trail_pos_inv := ht ▸ htp ▸ ht0.trail_pos_inv
-      level0_rsn_none := ht ▸ hl ▸ hr ▸ ht0.level0_rsn_none
+      vals_level0_sound := hv ▸ hl ▸ ht0.vals_level0_sound
+      trail_pos_inv := ht ▸ htp ▸ ht0.trail_pos_inv
+      vals_level0_rsn_none := hv ▸ hl ▸ hr ▸ ht0.vals_level0_rsn_none
       frame_trail_lt := hft ▸ ht0.frame_trail_lt
       frame_trail_mono := hft ▸ ht0.frame_trail_mono
       frame_trail_before_lt := hft ▸ ht ▸ hl ▸ ht0.frame_trail_before_lt }
@@ -517,6 +527,7 @@ public theorem prep_assignUnit_call {Γ : Env}
   have hmk'' : vs''.mark = vs.mark := heq_out .mark (by decide)
   have hlm'' : vs''.lit_mark = vs.lit_mark := heq_out .lit_mark (by decide)
   have hll'' : vs''.last_learned = vs.last_learned := heq_out .last_learned (by decide)
+  have hgu'' : vs''.glue_used = vs.glue_used := heq_out .glue_used (by decide)
   have hcw'' := coreWitnessInv_of_clauseTrailOk hx.inv.witness htr'' hpost.cur_level_zero
     rfl rfl rfl rfl har'' hwv'' hws''
   have hx' : XgHdrInv F0 F_cur hp h' ext vs'' :=
@@ -532,7 +543,8 @@ public theorem prep_assignUnit_call {Γ : Env}
           arena_nodup := har'' ▸ hx.inv.arena_nodup
           last_learned := har'' ▸ hll'' ▸ hx.inv.last_learned
           extend_len_le := hx.inv.extend_len_le
-          dense_zero := hx.inv.dense_zero }
+          dense_zero := hx.inv.dense_zero
+          swp_sched_len_le := hgu'' ▸ hx.inv.swp_sched_len_le }
       level0 := hpost.cur_level_zero }
   exact ⟨h', vs'', hcfg, rfl, hpost.cur_level_zero, rfl, hx',
     fun hf => hpost.on_false_lt hlit hf, hm''⟩
@@ -596,7 +608,7 @@ public theorem prep_addBin_call {Γ : Env}
       (fun _ _ _ _ => False) := by
   have hm_c : (Eq (h.At hp) ⋆ ArrSet h addBinArrs vs ⋆
       (array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.filter (· ∉ addBinArrs)) vs ⋆ R)) m := by
+        ArrSet h (preprocessArrs.filter (· ∉ addBinArrs)) vs ⋆ swpSchedRegion h ⋆ R)) m := by
     rw [searchPrepMem_carve_sub addBinArrs addBinArrs_sub_preprocess
       Kissat.Proofs.Clause.addBinArrs_nodup] at hm
     exact sep_cast hm (by ac_rfl)
@@ -616,10 +628,12 @@ public theorem prep_addBin_call {Γ : Env}
       trail_ok := Kissat.Proofs.Clause.coreWitnessInv_toClauseTrailOk hx.inv.witness
       layout := hwt.layout }
   refine hAddB (hp, a, b, ()) m _ _ ⟨F0, F_cur, h, vs,
-    (array64 (hp - 2304#64) ext ⋆ ArrSet h (preprocessArrs.filter (· ∉ addBinArrs)) vs ⋆ R),
+    (array64 (hp - 2304#64) ext ⋆ ArrSet h (preprocessArrs.filter (· ∉ addBinArrs)) vs ⋆
+      swpSchedRegion h ⋆ R),
     hok, ⟨F_cur, h.arena_len.toNat, vs.arena, hx.inv.witness.watches⟩, hent, hm_c,
-    fun r te' unass' unfl' wlen' wu' nb' oom' inc' vs' m' hpost hm' => ?_⟩
-  let h' := addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc'
+    fun r te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl'
+      vs' m' hpost hm' => ?_⟩
+  let h' := addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl'
   let vs'' := ArrVals.ofFn fun a => if a ∈ addBinArrs then vs' a else vs a
   have hcfg : h.CfgEq h' := rfl
   have heq_sub : ∀ a ∈ addBinArrs, vs'' a = vs' a := fun _ ha =>
@@ -663,12 +677,15 @@ public theorem prep_addBin_call {Γ : Env}
     { ext_sound := ht0.ext_sound, inconsistent_sound := ht0.inconsistent_sound
       cur_level_le := ht0.cur_level_le, trail_lits_lt := ht ▸ ht0.trail_lits_lt
       trail_vars_nodup := ht ▸ ht0.trail_vars_nodup, vals_domain := hv ▸ ht0.vals_domain
-      vals_true_iff := hv ▸ ht ▸ ht0.vals_true_iff
-      vals_false_iff := hv ▸ ht ▸ ht0.vals_false_iff, lvl_le := ht ▸ hl ▸ ht0.lvl_le
+      vals_neg_iff := hv ▸ ht0.vals_neg_iff
+      trail_vals_true := hv ▸ ht ▸ ht0.trail_vals_true
+      vals_pos_on_trail := hv ▸ hl ▸ ht ▸ ht0.vals_pos_on_trail
+      vals_lvl_le := hv ▸ hl ▸ ht0.vals_lvl_le
       dec_earliest := ht ▸ hl ▸ hr ▸ ht0.dec_earliest
       levels_inhabited := ht ▸ hl ▸ ht0.levels_inhabited
-      level0_sound := ht ▸ hl ▸ ht0.level0_sound, trail_pos_inv := ht ▸ htp ▸ ht0.trail_pos_inv
-      level0_rsn_none := ht ▸ hl ▸ hr ▸ ht0.level0_rsn_none
+      vals_level0_sound := hv ▸ hl ▸ ht0.vals_level0_sound
+      trail_pos_inv := ht ▸ htp ▸ ht0.trail_pos_inv
+      vals_level0_rsn_none := hv ▸ hl ▸ hr ▸ ht0.vals_level0_rsn_none
       frame_trail_lt := hft_eq ▸ ht0.frame_trail_lt
       frame_trail_mono := hft_eq ▸ ht0.frame_trail_mono
       frame_trail_before_lt := hft_eq ▸ ht ▸ hl ▸ ht0.frame_trail_before_lt }
@@ -678,6 +695,9 @@ public theorem prep_addBin_call {Γ : Env}
   have hmk'' : vs''.mark = vs.mark := heq_out .mark (by decide)
   have hlm'' : vs''.lit_mark = vs.lit_mark := heq_out .lit_mark (by decide)
   have hll'' : vs''.last_learned = vs.last_learned := heq_out .last_learned (by decide)
+  have hgu'' : vs''.glue_used = vs'.glue_used := heq_sub .glue_used (by decide)
+  have hgu23'' : vs''.glue_used[23]? = vs.glue_used[23]? := by
+    rw [hgu'', hpost.glue_used_23_eq]
   have hwe'' : WatchBinExtendOk F_cur h vs vs'' := fun l hl => by
     rw [hwv'', hws'']
     exact hpost.watch_ext l hl
@@ -705,10 +725,11 @@ public theorem prep_addBin_call {Γ : Env}
       arena := har'' ▸ hx.inv.witness.arena, watches := hmw''
       cur_level_le := htr''.cur_level_le, trail_lits_lt := htr''.trail_lits_lt
       trail_vars_nodup := htr''.trail_vars_nodup, vals_domain := htr''.vals_domain
-      vals_true_iff := htr''.vals_true_iff, vals_false_iff := htr''.vals_false_iff
-      lvl_le := htr''.lvl_le, dec_earliest := htr''.dec_earliest
-      levels_inhabited := htr''.levels_inhabited, level0_sound := htr''.level0_sound
-      trail_pos_inv := htr''.trail_pos_inv, level0_rsn_none := htr''.level0_rsn_none
+      vals_neg_iff := htr''.vals_neg_iff, trail_vals_true := htr''.trail_vals_true
+      vals_pos_on_trail := htr''.vals_pos_on_trail, vals_lvl_le := htr''.vals_lvl_le
+      dec_earliest := htr''.dec_earliest, levels_inhabited := htr''.levels_inhabited
+      vals_level0_sound := htr''.vals_level0_sound, trail_pos_inv := htr''.trail_pos_inv
+      vals_level0_rsn_none := htr''.vals_level0_rsn_none
       frame_trail_lt := htr''.frame_trail_lt, frame_trail_mono := htr''.frame_trail_mono
       frame_trail_before_lt := htr''.frame_trail_before_lt
       reason_inv := fun idx hi hne => absurd (hnone' idx hi) hne
@@ -722,7 +743,10 @@ public theorem prep_addBin_call {Γ : Env}
           marks_clear := ⟨hmk'' ▸ hx.inv.marks_clear.1, hlm'' ▸ hx.inv.marks_clear.2⟩
           arena_nodup := har'' ▸ hx.inv.arena_nodup
           last_learned := har'' ▸ hll'' ▸ hx.inv.last_learned
-          extend_len_le := hx.inv.extend_len_le, dense_zero := hx.inv.dense_zero }
+          extend_len_le := hx.inv.extend_len_le, dense_zero := hx.inv.dense_zero
+          swp_sched_len_le := by
+            change (vs''.glue_used[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1
+            rw [hgu23'']; exact hx.inv.swp_sched_len_le }
       level0 := hx.level0 }
   exact ⟨h', vs'', hcfg, rfl, hx.level0, rfl, hpost.ret, fun h20 => (hpost.on_20 h20).1, hx', hm''⟩
 
@@ -748,7 +772,8 @@ public theorem prep_newClause_call {Γ : Env}
       (fun _ _ _ _ => False) := by
   have hm_c : (Eq (h.At hp) ⋆ ArrSet h newClauseArrs vs ⋆
       (array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.filter (· ∉ newClauseArrs)) vs ⋆ R)) m := by
+        ArrSet h (preprocessArrs.filter (· ∉ newClauseArrs)) vs ⋆
+        swpSchedRegion h ⋆ R)) m := by
     rw [searchPrepMem_carve_sub newClauseArrs newClauseArrs_sub_preprocess
       Kissat.Proofs.Clause.newClauseArrs_nodup] at hm
     exact sep_cast hm (by ac_rfl)
@@ -771,7 +796,8 @@ public theorem prep_newClause_call {Γ : Env}
     { len_le := hlen_le
       on_ge2 := fun _ => ⟨hlits, hnodup, hent⟩ }
   refine hAddC (hp, len, glue, red, ()) m _ _ ⟨F_cur, h, vs,
-    (array64 (hp - 2304#64) ext ⋆ ArrSet h (preprocessArrs.filter (· ∉ newClauseArrs)) vs ⋆ R),
+    (array64 (hp - 2304#64) ext ⋆ ArrSet h (preprocessArrs.filter (· ∉ newClauseArrs)) vs ⋆
+      swpSchedRegion h ⋆ R),
     hok, htmp, hm_c, ?_⟩
   have hnot2 : ¬ len.toNat < 2 := by omega
   have hne2 : ¬ len.toNat = 2 := by omega
@@ -821,6 +847,9 @@ public theorem prep_newClause_call {Γ : Env}
   have hmk'' : vs''.mark = vs.mark := heq_out .mark (by decide)
   have hlm'' : vs''.lit_mark = vs.lit_mark := heq_out .lit_mark (by decide)
   have hll'' : vs''.last_learned = vs.last_learned := heq_out .last_learned (by decide)
+  have hgu'' : vs''.glue_used = vs'.glue_used := heq_sub .glue_used (by decide)
+  have hgu23'' : vs''.glue_used[23]? = vs.glue_used[23]? := by
+    rw [hgu'', hpost.glue_used_23_eq]
   have hsrch_dw := Kissat.Proofs.Clause.newClauseLarge_srch_watchOk
     (fun a ha => hx.lens a (newClauseArrs_sub_preprocess ha))
     hx.inv.witness.arena hwt hx.inv.witness.srch_ok hx.inv.watch_ok htmp hge3
@@ -852,14 +881,15 @@ public theorem prep_newClause_call {Γ : Env}
       trail_lits_lt := htrl'' ▸ hx.inv.witness.trail_lits_lt
       trail_vars_nodup := htrl'' ▸ hx.inv.witness.trail_vars_nodup
       vals_domain := hval'' ▸ hx.inv.witness.vals_domain
-      vals_true_iff := hval'' ▸ htrl'' ▸ hx.inv.witness.vals_true_iff
-      vals_false_iff := hval'' ▸ htrl'' ▸ hx.inv.witness.vals_false_iff
-      lvl_le := htrl'' ▸ hlvl'' ▸ hx.inv.witness.lvl_le
+      vals_neg_iff := hval'' ▸ hx.inv.witness.vals_neg_iff
+      trail_vals_true := hval'' ▸ htrl'' ▸ hx.inv.witness.trail_vals_true
+      vals_pos_on_trail := hval'' ▸ hlvl'' ▸ htrl'' ▸ hx.inv.witness.vals_pos_on_trail
+      vals_lvl_le := hval'' ▸ hlvl'' ▸ hx.inv.witness.vals_lvl_le
       dec_earliest := htrl'' ▸ hlvl'' ▸ hrsn'' ▸ hx.inv.witness.dec_earliest
       levels_inhabited := htrl'' ▸ hlvl'' ▸ hx.inv.witness.levels_inhabited
-      level0_sound := htrl'' ▸ hlvl'' ▸ hx.inv.witness.level0_sound
+      vals_level0_sound := hval'' ▸ hlvl'' ▸ hx.inv.witness.vals_level0_sound
       trail_pos_inv := htrl'' ▸ htp'' ▸ hx.inv.witness.trail_pos_inv
-      level0_rsn_none := htrl'' ▸ hlvl'' ▸ hrsn'' ▸ hx.inv.witness.level0_rsn_none
+      vals_level0_rsn_none := hval'' ▸ hlvl'' ▸ hrsn'' ▸ hx.inv.witness.vals_level0_rsn_none
       frame_trail_lt := hft'' ▸ hx.inv.witness.frame_trail_lt
       frame_trail_mono := hft'' ▸ hx.inv.witness.frame_trail_mono
       frame_trail_before_lt := hft'' ▸ htrl'' ▸ hlvl'' ▸ hx.inv.witness.frame_trail_before_lt
@@ -880,7 +910,10 @@ public theorem prep_newClause_call {Γ : Env}
           marks_clear := ⟨hmk'' ▸ hx.inv.marks_clear.1, hlm'' ▸ hx.inv.marks_clear.2⟩
           arena_nodup := har'' ▸ hpost.nodup_pres hx.inv.arena_nodup
           last_learned := hll_wf
-          extend_len_le := hx.inv.extend_len_le, dense_zero := hx.inv.dense_zero }
+          extend_len_le := hx.inv.extend_len_le, dense_zero := hx.inv.dense_zero
+          swp_sched_len_le := by
+            change (vs''.glue_used[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1
+            rw [hgu23'']; exact hx.inv.swp_sched_len_le }
       level0 := hx.level0 }
   exact ⟨h', vs'', hcfg, rfl, hx.level0, rfl, hpost.ret, hx', hm''⟩
 
@@ -897,14 +930,14 @@ public theorem prep_hasBinary_call_wp {Γ : Env}
   have hCarve : SearchPrepMem hp h ext vs =
       (Eq (h.At hp) ⋆ ArrSet h watchBaseArrs vs ⋆
         (array64 (hp - 2304#64) ext ⋆
-          ArrSet h (preprocessArrs.filter (· ∉ watchBaseArrs)) vs)) := by
+          ArrSet h (preprocessArrs.filter (· ∉ watchBaseArrs)) vs ⋆ swpSchedRegion h)) := by
     unfold SearchPrepMem
     rw [ArrSet.carve watchBaseArrs preprocessArrs_has_watchBase preprocessArrs_nodup (by decide)]
     funext mx; apply propext
     exact ⟨fun hmx => sep_cast hmx (by ac_rfl), fun hmx => sep_cast hmx (by ac_rfl)⟩
   refine hBin (hp, a, b, ()) m Q X ⟨h, F_cur, h.arena_len.toNat, vs.arena, vs,
     (array64 (hp - 2304#64) ext ⋆
-      ArrSet h (preprocessArrs.filter (· ∉ watchBaseArrs)) vs ⋆ R),
+      ArrSet h (preprocessArrs.filter (· ∉ watchBaseArrs)) vs ⋆ swpSchedRegion h ⋆ R),
     XgHdrInv.watchHdrBounds hx,
     (fun tag htag => hx.lens tag (preprocessArrs_has_watchBase htag)),
     hx.inv.witness.watches, ?_, fun ok _ => hQ ok⟩
@@ -925,14 +958,14 @@ public theorem prep_hasTernary_call_wp {Γ : Env}
   have hCarve : SearchPrepMem hp h ext vs =
       (Eq (h.At hp) ⋆ ArrSet h hasTernaryArrs vs ⋆
         (array64 (hp - 2304#64) ext ⋆
-          ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs)) := by
+          ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs ⋆ swpSchedRegion h)) := by
     unfold SearchPrepMem
     rw [ArrSet.carve hasTernaryArrs preprocessArrs_has_hasTernary preprocessArrs_nodup (by decide)]
     funext mx; apply propext
     exact ⟨fun hmx => sep_cast hmx (by ac_rfl), fun hmx => sep_cast hmx (by ac_rfl)⟩
   refine hTern (hp, a, b, cl, ()) m Q X ⟨h, F_cur, vs,
     (array64 (hp - 2304#64) ext ⋆
-      ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs ⋆ R),
+      ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs ⋆ swpSchedRegion h ⋆ R),
     XgHdrInv.watchArenaBounds hx,
     (fun tag htag => hx.lens tag (preprocessArrs_has_hasTernary htag)),
     hx.inv.witness.arena, hx.inv.arena_nodup, hx.inv.witness.watches,
@@ -958,7 +991,8 @@ public theorem prep_assignUnit_call_wp {Γ : Env}
     Γ "kissat_assign_unit" [i64, i32] [.bool] (hp, lit, ()) m Q X := by
   have hm_c : (Eq (h.At hp) ⋆ ArrSet h assignUnitArrs vs ⋆
       (array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.filter (· ∉ assignUnitArrs)) vs ⋆ R)) m := by
+        ArrSet h (preprocessArrs.filter (· ∉ assignUnitArrs)) vs ⋆
+        swpSchedRegion h ⋆ R)) m := by
     rw [searchPrepMem_carve_sub assignUnitArrs assignUnitArrs_sub_preprocess
       Kissat.Proofs.Clause.assignUnitArrs_nodup] at hm
     exact sep_cast hm (by ac_rfl)
@@ -971,10 +1005,11 @@ public theorem prep_assignUnit_call_wp {Γ : Env}
       arr_lens := fun a ha => hx.lens a (assignUnitArrs_sub_preprocess ha)
       trail_ok := Kissat.Proofs.Clause.coreWitnessInv_toClauseTrailOk hx.inv.witness }
   refine hAddU (hp, lit, ()) m Q X ⟨F0, F_cur, h, vs,
-    (array64 (hp - 2304#64) ext ⋆ ArrSet h (preprocessArrs.filter (· ∉ assignUnitArrs)) vs ⋆ R),
+    (array64 (hp - 2304#64) ext ⋆ ArrSet h (preprocessArrs.filter (· ∉ assignUnitArrs)) vs ⋆
+      swpSchedRegion h ⋆ R),
     hok, fun _ => hent, hm_c, fun ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss'
-      vs' m' hpost hm' => ?_⟩
-  let h' := assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss'
+      qf' ql' vs' m' hpost hm' => ?_⟩
+  let h' := assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql'
   let vs'' := ArrVals.ofFn fun a => if a ∈ assignUnitArrs then vs' a else vs a
   have hcfg : h.CfgEq h' := rfl
   have heq_sub : ∀ a ∈ assignUnitArrs, vs'' a = vs' a := fun _ ha =>
@@ -1013,12 +1048,15 @@ public theorem prep_assignUnit_call_wp {Γ : Env}
     { ext_sound := ht0.ext_sound, inconsistent_sound := ht0.inconsistent_sound
       cur_level_le := ht0.cur_level_le, trail_lits_lt := ht ▸ ht0.trail_lits_lt
       trail_vars_nodup := ht ▸ ht0.trail_vars_nodup, vals_domain := hv ▸ ht0.vals_domain
-      vals_true_iff := hv ▸ ht ▸ ht0.vals_true_iff
-      vals_false_iff := hv ▸ ht ▸ ht0.vals_false_iff, lvl_le := ht ▸ hl ▸ ht0.lvl_le
+      vals_neg_iff := hv ▸ ht0.vals_neg_iff
+      trail_vals_true := hv ▸ ht ▸ ht0.trail_vals_true
+      vals_pos_on_trail := hv ▸ hl ▸ ht ▸ ht0.vals_pos_on_trail
+      vals_lvl_le := hv ▸ hl ▸ ht0.vals_lvl_le
       dec_earliest := ht ▸ hl ▸ hr ▸ ht0.dec_earliest
       levels_inhabited := ht ▸ hl ▸ ht0.levels_inhabited
-      level0_sound := ht ▸ hl ▸ ht0.level0_sound, trail_pos_inv := ht ▸ htp ▸ ht0.trail_pos_inv
-      level0_rsn_none := ht ▸ hl ▸ hr ▸ ht0.level0_rsn_none
+      vals_level0_sound := hv ▸ hl ▸ ht0.vals_level0_sound
+      trail_pos_inv := ht ▸ htp ▸ ht0.trail_pos_inv
+      vals_level0_rsn_none := hv ▸ hl ▸ hr ▸ ht0.vals_level0_rsn_none
       frame_trail_lt := hft ▸ ht0.frame_trail_lt
       frame_trail_mono := hft ▸ ht0.frame_trail_mono
       frame_trail_before_lt := hft ▸ ht ▸ hl ▸ ht0.frame_trail_before_lt }
@@ -1028,6 +1066,7 @@ public theorem prep_assignUnit_call_wp {Γ : Env}
   have hmk'' : vs''.mark = vs.mark := heq_out .mark (by decide)
   have hlm'' : vs''.lit_mark = vs.lit_mark := heq_out .lit_mark (by decide)
   have hll'' : vs''.last_learned = vs.last_learned := heq_out .last_learned (by decide)
+  have hgu'' : vs''.glue_used = vs.glue_used := heq_out .glue_used (by decide)
   have hcw'' := coreWitnessInv_of_clauseTrailOk hx.inv.witness htr'' hpost.cur_level_zero
     rfl rfl rfl rfl har'' hwv'' hws''
   have hx' : XgHdrInv F0 F_cur hp h' ext vs'' :=
@@ -1040,7 +1079,8 @@ public theorem prep_assignUnit_call_wp {Γ : Env}
           marks_clear := ⟨hmk'' ▸ hx.inv.marks_clear.1, hlm'' ▸ hx.inv.marks_clear.2⟩
           arena_nodup := har'' ▸ hx.inv.arena_nodup
           last_learned := har'' ▸ hll'' ▸ hx.inv.last_learned
-          extend_len_le := hx.inv.extend_len_le, dense_zero := hx.inv.dense_zero }
+          extend_len_le := hx.inv.extend_len_le, dense_zero := hx.inv.dense_zero
+          swp_sched_len_le := hgu'' ▸ hx.inv.swp_sched_len_le }
       level0 := hpost.cur_level_zero }
   exact hQ ok h' vs'' m' hcfg rfl hpost.cur_level_zero rfl hx'
     (fun hf => hpost.on_false_lt hlit hf) hm''
@@ -1064,7 +1104,7 @@ public theorem prep_addBin_call_wp {Γ : Env}
     Γ "kissat_new_binary_clause" [i64, i32, i32] [i64] (hp, a, b, ()) m Q X := by
   have hm_c : (Eq (h.At hp) ⋆ ArrSet h addBinArrs vs ⋆
       (array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.filter (· ∉ addBinArrs)) vs ⋆ R)) m := by
+        ArrSet h (preprocessArrs.filter (· ∉ addBinArrs)) vs ⋆ swpSchedRegion h ⋆ R)) m := by
     rw [searchPrepMem_carve_sub addBinArrs addBinArrs_sub_preprocess
       Kissat.Proofs.Clause.addBinArrs_nodup] at hm
     exact sep_cast hm (by ac_rfl)
@@ -1081,10 +1121,12 @@ public theorem prep_addBin_call_wp {Γ : Env}
       trail_ok := Kissat.Proofs.Clause.coreWitnessInv_toClauseTrailOk hx.inv.witness
       layout := hwt.layout }
   refine hAddB (hp, a, b, ()) m Q X ⟨F0, F_cur, h, vs,
-    (array64 (hp - 2304#64) ext ⋆ ArrSet h (preprocessArrs.filter (· ∉ addBinArrs)) vs ⋆ R),
+    (array64 (hp - 2304#64) ext ⋆ ArrSet h (preprocessArrs.filter (· ∉ addBinArrs)) vs ⋆
+      swpSchedRegion h ⋆ R),
     hok, ⟨F_cur, h.arena_len.toNat, vs.arena, hx.inv.witness.watches⟩, hent, hm_c,
-    fun r te' unass' unfl' wlen' wu' nb' oom' inc' vs' m' hpost hm' => ?_⟩
-  let h' := addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc'
+    fun r te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl'
+      vs' m' hpost hm' => ?_⟩
+  let h' := addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl'
   let vs'' := ArrVals.ofFn fun a => if a ∈ addBinArrs then vs' a else vs a
   have hcfg : h.CfgEq h' := rfl
   have heq_sub : ∀ a ∈ addBinArrs, vs'' a = vs' a := fun _ ha =>
@@ -1119,12 +1161,15 @@ public theorem prep_addBin_call_wp {Γ : Env}
     { ext_sound := ht0.ext_sound, inconsistent_sound := ht0.inconsistent_sound
       cur_level_le := ht0.cur_level_le, trail_lits_lt := ht ▸ ht0.trail_lits_lt
       trail_vars_nodup := ht ▸ ht0.trail_vars_nodup, vals_domain := hv ▸ ht0.vals_domain
-      vals_true_iff := hv ▸ ht ▸ ht0.vals_true_iff
-      vals_false_iff := hv ▸ ht ▸ ht0.vals_false_iff, lvl_le := ht ▸ hl ▸ ht0.lvl_le
+      vals_neg_iff := hv ▸ ht0.vals_neg_iff
+      trail_vals_true := hv ▸ ht ▸ ht0.trail_vals_true
+      vals_pos_on_trail := hv ▸ hl ▸ ht ▸ ht0.vals_pos_on_trail
+      vals_lvl_le := hv ▸ hl ▸ ht0.vals_lvl_le
       dec_earliest := ht ▸ hl ▸ hr ▸ ht0.dec_earliest
       levels_inhabited := ht ▸ hl ▸ ht0.levels_inhabited
-      level0_sound := ht ▸ hl ▸ ht0.level0_sound, trail_pos_inv := ht ▸ htp ▸ ht0.trail_pos_inv
-      level0_rsn_none := ht ▸ hl ▸ hr ▸ ht0.level0_rsn_none
+      vals_level0_sound := hv ▸ hl ▸ ht0.vals_level0_sound
+      trail_pos_inv := ht ▸ htp ▸ ht0.trail_pos_inv
+      vals_level0_rsn_none := hv ▸ hl ▸ hr ▸ ht0.vals_level0_rsn_none
       frame_trail_lt := hft_eq ▸ ht0.frame_trail_lt
       frame_trail_mono := hft_eq ▸ ht0.frame_trail_mono
       frame_trail_before_lt := hft_eq ▸ ht ▸ hl ▸ ht0.frame_trail_before_lt }
@@ -1134,6 +1179,9 @@ public theorem prep_addBin_call_wp {Γ : Env}
   have hmk'' : vs''.mark = vs.mark := heq_out .mark (by decide)
   have hlm'' : vs''.lit_mark = vs.lit_mark := heq_out .lit_mark (by decide)
   have hll'' : vs''.last_learned = vs.last_learned := heq_out .last_learned (by decide)
+  have hgu'' : vs''.glue_used = vs'.glue_used := heq_sub .glue_used (by decide)
+  have hgu23'' : vs''.glue_used[23]? = vs.glue_used[23]? := by
+    rw [hgu'', hpost.glue_used_23_eq]
   have hwe'' : WatchBinExtendOk F_cur h vs vs'' := fun l hl => by
     rw [hwv'', hws'']; exact hpost.watch_ext l hl
   have hlay'' : WatchStackLayout h'.cur_vars.toNat h'.wlen.toNat vs''.watch_vec vs''.watch_stk := by
@@ -1159,10 +1207,11 @@ public theorem prep_addBin_call_wp {Γ : Env}
       arena := har'' ▸ hx.inv.witness.arena, watches := hmw''
       cur_level_le := htr''.cur_level_le, trail_lits_lt := htr''.trail_lits_lt
       trail_vars_nodup := htr''.trail_vars_nodup, vals_domain := htr''.vals_domain
-      vals_true_iff := htr''.vals_true_iff, vals_false_iff := htr''.vals_false_iff
-      lvl_le := htr''.lvl_le, dec_earliest := htr''.dec_earliest
-      levels_inhabited := htr''.levels_inhabited, level0_sound := htr''.level0_sound
-      trail_pos_inv := htr''.trail_pos_inv, level0_rsn_none := htr''.level0_rsn_none
+      vals_neg_iff := htr''.vals_neg_iff, trail_vals_true := htr''.trail_vals_true
+      vals_pos_on_trail := htr''.vals_pos_on_trail, vals_lvl_le := htr''.vals_lvl_le
+      dec_earliest := htr''.dec_earliest, levels_inhabited := htr''.levels_inhabited
+      vals_level0_sound := htr''.vals_level0_sound, trail_pos_inv := htr''.trail_pos_inv
+      vals_level0_rsn_none := htr''.vals_level0_rsn_none
       frame_trail_lt := htr''.frame_trail_lt, frame_trail_mono := htr''.frame_trail_mono
       frame_trail_before_lt := htr''.frame_trail_before_lt
       reason_inv := fun idx hi hne => absurd (hnone' idx hi) hne
@@ -1176,7 +1225,10 @@ public theorem prep_addBin_call_wp {Γ : Env}
           marks_clear := ⟨hmk'' ▸ hx.inv.marks_clear.1, hlm'' ▸ hx.inv.marks_clear.2⟩
           arena_nodup := har'' ▸ hx.inv.arena_nodup
           last_learned := har'' ▸ hll'' ▸ hx.inv.last_learned
-          extend_len_le := hx.inv.extend_len_le, dense_zero := hx.inv.dense_zero }
+          extend_len_le := hx.inv.extend_len_le, dense_zero := hx.inv.dense_zero
+          swp_sched_len_le := by
+            change (vs''.glue_used[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1
+            rw [hgu23'']; exact hx.inv.swp_sched_len_le }
       level0 := hx.level0 }
   exact hQ r h' vs'' m' hcfg rfl hx.level0 rfl hpost.ret (fun h20 => (hpost.on_20 h20).1) hx' hm''
 
@@ -1201,7 +1253,8 @@ public theorem prep_newClause_call_wp {Γ : Env}
     Γ "kissat_new_clause" [i64, i32, i32, .bool] [i64] (hp, len, glue, red, ()) m Q X := by
   have hm_c : (Eq (h.At hp) ⋆ ArrSet h newClauseArrs vs ⋆
       (array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.filter (· ∉ newClauseArrs)) vs ⋆ R)) m := by
+        ArrSet h (preprocessArrs.filter (· ∉ newClauseArrs)) vs ⋆
+        swpSchedRegion h ⋆ R)) m := by
     rw [searchPrepMem_carve_sub newClauseArrs newClauseArrs_sub_preprocess
       Kissat.Proofs.Clause.newClauseArrs_nodup] at hm
     exact sep_cast hm (by ac_rfl)
@@ -1219,7 +1272,8 @@ public theorem prep_newClause_call_wp {Γ : Env}
   have htmp : NewClauseTmpOk F_cur h vs len :=
     { len_le := hlen_le, on_ge2 := fun _ => ⟨hlits, hnodup, hent⟩ }
   refine hAddC (hp, len, glue, red, ()) m Q X ⟨F_cur, h, vs,
-    (array64 (hp - 2304#64) ext ⋆ ArrSet h (preprocessArrs.filter (· ∉ newClauseArrs)) vs ⋆ R),
+    (array64 (hp - 2304#64) ext ⋆ ArrSet h (preprocessArrs.filter (· ∉ newClauseArrs)) vs ⋆
+      swpSchedRegion h ⋆ R),
     hok, htmp, hm_c, ?_⟩
   have hnot2 : ¬ len.toNat < 2 := by omega
   have hne2 : ¬ len.toNat = 2 := by omega
@@ -1261,6 +1315,9 @@ public theorem prep_newClause_call_wp {Γ : Env}
   have hmk'' : vs''.mark = vs.mark := heq_out .mark (by decide)
   have hlm'' : vs''.lit_mark = vs.lit_mark := heq_out .lit_mark (by decide)
   have hll'' : vs''.last_learned = vs.last_learned := heq_out .last_learned (by decide)
+  have hgu'' : vs''.glue_used = vs'.glue_used := heq_sub .glue_used (by decide)
+  have hgu23'' : vs''.glue_used[23]? = vs.glue_used[23]? := by
+    rw [hgu'', hpost.glue_used_23_eq]
   have hsrch_dw := Kissat.Proofs.Clause.newClauseLarge_srch_watchOk
     (fun a ha => hx.lens a (newClauseArrs_sub_preprocess ha))
     hx.inv.witness.arena hwt hx.inv.witness.srch_ok hx.inv.watch_ok htmp hge3
@@ -1291,14 +1348,15 @@ public theorem prep_newClause_call_wp {Γ : Env}
       trail_lits_lt := htrl'' ▸ hx.inv.witness.trail_lits_lt
       trail_vars_nodup := htrl'' ▸ hx.inv.witness.trail_vars_nodup
       vals_domain := hval'' ▸ hx.inv.witness.vals_domain
-      vals_true_iff := hval'' ▸ htrl'' ▸ hx.inv.witness.vals_true_iff
-      vals_false_iff := hval'' ▸ htrl'' ▸ hx.inv.witness.vals_false_iff
-      lvl_le := htrl'' ▸ hlvl'' ▸ hx.inv.witness.lvl_le
+      vals_neg_iff := hval'' ▸ hx.inv.witness.vals_neg_iff
+      trail_vals_true := hval'' ▸ htrl'' ▸ hx.inv.witness.trail_vals_true
+      vals_pos_on_trail := hval'' ▸ hlvl'' ▸ htrl'' ▸ hx.inv.witness.vals_pos_on_trail
+      vals_lvl_le := hval'' ▸ hlvl'' ▸ hx.inv.witness.vals_lvl_le
       dec_earliest := htrl'' ▸ hlvl'' ▸ hrsn'' ▸ hx.inv.witness.dec_earliest
       levels_inhabited := htrl'' ▸ hlvl'' ▸ hx.inv.witness.levels_inhabited
-      level0_sound := htrl'' ▸ hlvl'' ▸ hx.inv.witness.level0_sound
+      vals_level0_sound := hval'' ▸ hlvl'' ▸ hx.inv.witness.vals_level0_sound
       trail_pos_inv := htrl'' ▸ htp'' ▸ hx.inv.witness.trail_pos_inv
-      level0_rsn_none := htrl'' ▸ hlvl'' ▸ hrsn'' ▸ hx.inv.witness.level0_rsn_none
+      vals_level0_rsn_none := hval'' ▸ hlvl'' ▸ hrsn'' ▸ hx.inv.witness.vals_level0_rsn_none
       frame_trail_lt := hft'' ▸ hx.inv.witness.frame_trail_lt
       frame_trail_mono := hft'' ▸ hx.inv.witness.frame_trail_mono
       frame_trail_before_lt := hft'' ▸ htrl'' ▸ hlvl'' ▸ hx.inv.witness.frame_trail_before_lt
@@ -1318,7 +1376,10 @@ public theorem prep_newClause_call_wp {Γ : Env}
           marks_clear := ⟨hmk'' ▸ hx.inv.marks_clear.1, hlm'' ▸ hx.inv.marks_clear.2⟩
           arena_nodup := har'' ▸ hpost.nodup_pres hx.inv.arena_nodup
           last_learned := hll_wf
-          extend_len_le := hx.inv.extend_len_le, dense_zero := hx.inv.dense_zero }
+          extend_len_le := hx.inv.extend_len_le, dense_zero := hx.inv.dense_zero
+          swp_sched_len_le := by
+            change (vs''.glue_used[23]?.getD 0#32).toNat ≤ h.max_vars.toNat + 1
+            rw [hgu23'']; exact hx.inv.swp_sched_len_le }
       level0 := hx.level0 }
   exact hQ r h' vs'' m' hcfg rfl hx.level0 rfl hpost.ret hx' hm''
 

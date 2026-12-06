@@ -626,8 +626,8 @@ private theorem vg_bin_ev_rec_wp {Γ : Env}
   have hrec16 : (BitVec.ofNat 64 recOffN + 16#64).toNat = recOffN + 16 := by
     rw [bv64_ofNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hm_unfold : (Eq (h.toBytes.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-      ArrSet h preprocessArrs vs ⋆ wasmMemBytes memBase wmem ⋆ R) ml := by
-    unfold SearchPrepMem at hm'; exact hm'
+      ArrSet h preprocessArrs vs ⋆ swpSchedRegion h ⋆ wasmMemBytes memBase wmem ⋆ R) ml := by
+    unfold SearchPrepMem at hm'; exact sep_cast hm' (by ac_rfl)
   unfold vgBinEvRecExpr
   c0_hcall hRd8
   refine ⟨wmem, SearchPrepMem hp h ext vs ⋆ R, by rw [hrec_nat]; omega, hw64',

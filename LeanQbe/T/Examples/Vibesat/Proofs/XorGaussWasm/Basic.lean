@@ -110,13 +110,19 @@ public theorem entailsClause_filter_vals_false {F_cur : List (List Nat)} {F0 : C
   refine entails_of_mem_or_false hent fun l hl => ?_
   rcases hkept l hl with ⟨hlt, hfl | hk⟩
   · right
-    obtain ⟨idx, hidx, htrl⟩ := (hw.vals_false_iff l hlt).mp hfl
-    have hlv := hw.lvl_le idx hidx
+    have hv : (l ^^^ 1) / 2 = l / 2 := by
+      rcases Nat.mod_two_eq_zero_or_one l with hm | hm
+      · have h2 : l = 2 * (l / 2) := by omega
+        rw [h2, two_mul_xor_one]; omega
+      · have h2 : l = 2 * (l / 2) + 1 := by omega
+        rw [h2, two_mul_add_one_xor_one]; omega
+    have hlt_neg : l ^^^ 1 < 2 * h.cur_vars.toNat := by omega
+    have htrue : vs.values[l ^^^ 1]?.getD 0#8 = 1#8 := (hw.vals_neg_iff l hlt).mp hfl
+    have hlv := hw.vals_lvl_le (l ^^^ 1) hlt_neg htrue
     have hcl0 : h.cur_level.toNat = 0 := by rw [hl0]; rfl
-    rw [hcl0, Nat.le_zero] at hlv
-    have hs := hw.level0_sound idx hidx hlv
-    rw [htrl] at hs
-    simpa [litNeg, Nat.xor_assoc, Nat.xor_self, Nat.xor_zero] using hs
+    have hlvl0 : (vs.level[(l ^^^ 1) / 2]?.getD 0#32).toNat = 0 := by omega
+    have hs := hw.vals_level0_sound (l ^^^ 1) hlt_neg htrue hlvl0
+    simpa [litNeg] using hs
   · exact Or.inl hk
 
 /-- Parity of `swarPopcnt32` on `m < 32` equals `maskParity 5 m`. -/
@@ -813,12 +819,18 @@ public theorem XgHdrInv.watchLevel0ValsSound {F0 : CNF Nat} {F_cur : List (List 
     WatchLevel0ValsSound F_cur h.cur_vars.toNat vs.values where
   domain := hx.inv.witness.vals_domain
   false_sound := fun l hl hfl => by
-    obtain ⟨idx, hidx, htrl⟩ := (hx.inv.witness.vals_false_iff l hl).mp hfl
-    have hlv := hx.inv.witness.lvl_le idx hidx
+    have hv : (l ^^^ 1) / 2 = l / 2 := by
+      rcases Nat.mod_two_eq_zero_or_one l with hm | hm
+      · have h2 : l = 2 * (l / 2) := by omega
+        rw [h2, two_mul_xor_one]; omega
+      · have h2 : l = 2 * (l / 2) + 1 := by omega
+        rw [h2, two_mul_add_one_xor_one]; omega
+    have hlt_neg : l ^^^ 1 < 2 * h.cur_vars.toNat := by omega
+    have htrue : vs.values[l ^^^ 1]?.getD 0#8 = 1#8 := (hx.inv.witness.vals_neg_iff l hl).mp hfl
+    have hlv := hx.inv.witness.vals_lvl_le (l ^^^ 1) hlt_neg htrue
     have hcl0 : h.cur_level.toNat = 0 := by rw [hx.level0]; rfl
-    rw [hcl0, Nat.le_zero] at hlv
-    have hs := hx.inv.witness.level0_sound idx hidx hlv
-    rwa [htrl] at hs
+    have hlvl0 : (vs.level[(l ^^^ 1) / 2]?.getD 0#32).toNat = 0 := by omega
+    exact hx.inv.witness.vals_level0_sound (l ^^^ 1) hlt_neg htrue hlvl0
 
 public theorem preprocessArrs_has_watchBase : watchBaseArrs ⊆ preprocessArrs := by decide
 public theorem preprocessArrs_has_hasTernary : hasTernaryArrs ⊆ preprocessArrs := by decide
@@ -831,7 +843,7 @@ public theorem searchPrepMem_carve_arena (hp : BitVec 64) (h : FullHdr)
     SearchPrepMem hp h ext vs =
       (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
         (array64 (hp - 2304#64) ext ⋆
-          ArrSet h (preprocessArrs.erase .arena) vs)) := by
+          ArrSet h (preprocessArrs.erase .arena) vs ⋆ swpSchedRegion h)) := by
   unfold SearchPrepMem
   rw [ArrSet.extract (a := .arena) preprocessArrs_has_arena]
   simp only [arrAtom]
@@ -844,7 +856,7 @@ public theorem searchPrepMem_carve_mark (hp : BitVec 64) (h : FullHdr)
     SearchPrepMem hp h ext vs =
       (array (t := i8) h.mark vs.mark ⋆
         (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-          ArrSet h (preprocessArrs.erase .mark) vs)) := by
+          ArrSet h (preprocessArrs.erase .mark) vs ⋆ swpSchedRegion h)) := by
   unfold SearchPrepMem
   rw [ArrSet.extract (a := .mark) preprocessArrs_has_mark]
   simp only [arrAtom]
@@ -856,7 +868,7 @@ public theorem searchPrepMem_set_mark {hp : BitVec 64} {h : FullHdr} {ext : List
     {vs : ArrVals} {mrk' : List (BitVec 8)} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (array (t := i8) h.mark mrk' ⋆
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.erase .mark) vs ⋆ R)) m) :
+        ArrSet h (preprocessArrs.erase .mark) vs ⋆ swpSchedRegion h ⋆ R)) m) :
     (SearchPrepMem hp h ext (vs.set .mark mrk') ⋆ R) m := by
   have hnot : ArrayFieldTag.mark ∉ preprocessArrs.erase .mark := by decide
   have hrest : ArrSet h (preprocessArrs.erase .mark) vs =
@@ -880,7 +892,8 @@ public theorem prep_arenaNext_call {Γ : Env}
         m' = m)
       (fun _ _ _ _ => False) := by
   refine hNext (hp, cref, ()) m _ _ ⟨h, vs.arena,
-    (array64 (hp - 2304#64) ext ⋆ ArrSet h (preprocessArrs.erase .arena) vs ⋆ R),
+    (array64 (hp - 2304#64) ext ⋆ ArrSet h (preprocessArrs.erase .arena) vs ⋆
+      swpSchedRegion h ⋆ R),
     XgHdrInv.arenaOk hx, ?_, ⟨rfl, rfl⟩⟩
   rw [searchPrepMem_carve_arena] at hm
   exact sep_cast hm (by ac_rfl)
@@ -903,7 +916,8 @@ public theorem prep_arenaNext_call_sparse {Γ : Env}
       cap := hl .arena (by decide)
       cap_lt := by have hlt := hb.dense.arena_cap_lt; unfold dimacsBound at hlt; omega }
   refine hNext (hp, cref, ()) m _ _ ⟨h, vs.arena,
-    (array64 (hp - 2304#64) ext ⋆ ArrSet h (preprocessArrs.erase .arena) vs ⋆ R),
+    (array64 (hp - 2304#64) ext ⋆ ArrSet h (preprocessArrs.erase .arena) vs ⋆
+      swpSchedRegion h ⋆ R),
     haOk, ?_, ⟨rfl, rfl⟩⟩
   rw [searchPrepMem_carve_arena] at hm
   exact sep_cast hm (by ac_rfl)
@@ -927,14 +941,14 @@ public theorem prep_hasBinary_call {Γ : Env}
   have hCarve : SearchPrepMem hp h ext vs =
       (Eq (h.At hp) ⋆ ArrSet h watchBaseArrs vs ⋆
         (array64 (hp - 2304#64) ext ⋆
-          ArrSet h (preprocessArrs.filter (· ∉ watchBaseArrs)) vs)) := by
+          ArrSet h (preprocessArrs.filter (· ∉ watchBaseArrs)) vs ⋆ swpSchedRegion h)) := by
     unfold SearchPrepMem
     rw [ArrSet.carve watchBaseArrs preprocessArrs_has_watchBase preprocessArrs_nodup (by decide)]
     funext mx; apply propext
     exact ⟨fun hmx => sep_cast hmx (by ac_rfl), fun hmx => sep_cast hmx (by ac_rfl)⟩
   refine hBin (hp, a, b, ()) m _ _ ⟨h, F_cur, h.arena_len.toNat, vs.arena, vs,
     (array64 (hp - 2304#64) ext ⋆
-      ArrSet h (preprocessArrs.filter (· ∉ watchBaseArrs)) vs ⋆ R),
+      ArrSet h (preprocessArrs.filter (· ∉ watchBaseArrs)) vs ⋆ swpSchedRegion h ⋆ R),
     XgHdrInv.watchHdrBounds hx,
     (fun tag htag => hx.lens tag (preprocessArrs_has_watchBase htag)),
     hx.inv.witness.watches,
@@ -958,14 +972,14 @@ public theorem prep_hasTernary_call {Γ : Env}
   have hCarve : SearchPrepMem hp h ext vs =
       (Eq (h.At hp) ⋆ ArrSet h hasTernaryArrs vs ⋆
         (array64 (hp - 2304#64) ext ⋆
-          ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs)) := by
+          ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs ⋆ swpSchedRegion h)) := by
     unfold SearchPrepMem
     rw [ArrSet.carve hasTernaryArrs preprocessArrs_has_hasTernary preprocessArrs_nodup (by decide)]
     funext mx; apply propext
     exact ⟨fun hmx => sep_cast hmx (by ac_rfl), fun hmx => sep_cast hmx (by ac_rfl)⟩
   refine hTern (hp, a, b, cl, ()) m _ _ ⟨h, F_cur, vs,
     (array64 (hp - 2304#64) ext ⋆
-      ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs ⋆ R),
+      ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs ⋆ swpSchedRegion h ⋆ R),
     XgHdrInv.watchArenaBounds hx,
     (fun tag htag => hx.lens tag (preprocessArrs_has_hasTernary htag)),
     hx.inv.witness.arena, hx.inv.arena_nodup, hx.inv.witness.watches,

@@ -19,7 +19,7 @@ meta import Lean
 
 Reuses all frozen `Kissat` leaf `SegChunks` (`Float64..Walk`, `0` Kissat recompilation)
 plus the 4 compiled `Vibesat` tail slices (`Tail0..Tail3`), certifies linking with
-external guest bound `vibesatX64GuestBound = 1048` (`vibesat_solve_bytes` bound `1800 <= 2048`),
+external guest bound `vibesatX64GuestBound = 1048` (`vibesat_solve_bytes` bound `1864 <= 2048`),
 and discharges `vibesat_{x64_linked_*_fnSpec, x64_solve_bytes_unsat, x64_unsat_correct,
 x64_run_unsat}` strictly within standard axioms (`<= std3`).
 -/
@@ -128,19 +128,19 @@ private noncomputable def solveBytesBoundValX64 : Nat :=
 open Lean Elab Command Meta in
 run_cmd do
   let ty ← liftCoreM <| Meta.MetaM.run' <|
-    Meta.mkEq (mkConst ``solveBytesBoundValX64) (mkNatLit 1800)
-  let pf ← liftCoreM <| Meta.MetaM.run' <| Meta.mkEqRefl (mkNatLit 1800)
+    Meta.mkEq (mkConst ``solveBytesBoundValX64) (mkNatLit 1864)
+  let pf ← liftCoreM <| Meta.MetaM.run' <| Meta.mkEqRefl (mkNatLit 1864)
   liftCoreM <| Lean.addDecl (.thmDecl {
     name := `LeanQbe.T.Examples.Vibesat.Link.Amd64.solveBytesBoundValX64_eq
     levelParams := [], type := ty, value := pf
   })
 
-/-- Exact SysV x64 frame stack bound for `vibesat_solve_bytes` (`1800` bytes). -/
+/-- Exact SysV x64 frame stack bound for `vibesat_solve_bytes` (`1864` bytes). -/
 public theorem vibesat_x64_solve_bytes_bound :
-    vibesatX64HostCert.bound "vibesat_solve_bytes" = 1800 :=
+    vibesatX64HostCert.bound "vibesat_solve_bytes" = 1864 :=
   solveBytesBoundValX64_eq
 
-/-- SysV x64 `vibesat_solve_bytes` fits inside `x64KissatAbi.maxStack` (`1800 <= 2048`). -/
+/-- SysV x64 `vibesat_solve_bytes` fits inside `x64KissatAbi.maxStack` (`1864 <= 2048`). -/
 public theorem vibesat_x64_solve_bytes_bound_le :
     vibesatX64HostCert.bound "vibesat_solve_bytes" ≤ x64KissatAbi.maxStack := by
   have hge := x64KissatAbi.maxStack_ge

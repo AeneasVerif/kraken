@@ -8,6 +8,8 @@ public import LeanQbe.T.Examples.Vibesat.Src.Search
 public import LeanQbe.T.Examples.Vibesat.Spec.Search
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vibesat_xorgauss_wasm
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_fixed_bytes
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
+public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidates
 public import LeanQbe.T.Examples.Kissat.Proofs.Search
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Vibesat.Proofs.Search.vibesat_preprocess_m6
@@ -41,7 +43,7 @@ open LeanQbe.T.Examples.Vibesat.Src.Search
 open LeanQbe.T.Examples.Vibesat.Spec.Search
 open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 
-/-- Combined upstream dependency table for `Vibesat.Src.Search`: Kissat's `23` `Search.deps` plus
+/-- Combined upstream dependency table for `Vibesat.Src.Search`: Kissat's `24` `Search.deps` plus
 `kissat_fixed_bytes` and `vibesat_xorgauss_wasm`. -/
 @[expose] public def deps : List SpecEntry :=
   Kissat.Proofs.Search.deps ++
@@ -82,9 +84,6 @@ public theorem cert : SegCert deps Vibesat.Src.Search.fns Spec.Search.specs := b
   have hLucky := Kissat.Spec.Lucky.has_kissat_lucky fun _ he =>
     hK _ (by
       simp only [Kissat.Proofs.Search.deps, List.mem_append]; exact .inl (.inl (.inl (.inl he))))
-  have hCompacting := Kissat.Spec.Compact.has_kissat_compacting fun _ he =>
-    hK _ (by
-      simp only [Kissat.Proofs.Search.deps, List.mem_append]; exact .inl (.inl (.inl (.inr he))))
   have hCompact := Kissat.Spec.Compact.has_kissat_compact fun _ he =>
     hK _ (by
       simp only [Kissat.Proofs.Search.deps, List.mem_append]; exact .inl (.inl (.inl (.inr he))))
@@ -100,6 +99,12 @@ public theorem cert : SegCert deps Vibesat.Src.Search.fns Spec.Search.specs := b
   have hReduce := hK.has (e := ⟨"kissat_reduce", [i64, .bool], [i64],
     Kissat.Spec.Reduce.reduceSpec, true⟩)
     (by simp [Kissat.Proofs.Search.deps]) Kissat.Spec.Reduce.reduceSpec_xfree
+  have hFlush := hK.has (e := ⟨"kissat_flush_trail", [i64], [i64],
+    Kissat.Spec.PropSearch.flushTrailSpec, true⟩)
+    (by simp [Kissat.Proofs.Search.deps]) Kissat.Spec.PropSearch.flushTrailSpec_xfree
+  have hHasElim := hK.has (e := ⟨"kissat_has_elim_candidates", [i64], [.bool],
+    Kissat.Spec.Eliminate.hasElimCandidatesSpec, true⟩)
+    (by simp [Kissat.Proofs.Search.deps]) Kissat.Spec.Eliminate.hasElimCandidatesSpec_xfree
   have hProp := hK.has (e := ⟨"kissat_search_propagate", [i64], [i64], searchPropagateSpec,
     true⟩) (by simp [Kissat.Proofs.Search.deps]) (by unfold searchPropagateSpec; xfree)
   have hSparse := hK.has (e := ⟨"kissat_sparse_collect", [i64], [i64], sparseCollectSpec, true⟩)
@@ -145,11 +150,11 @@ public theorem cert : SegCert deps Vibesat.Src.Search.fns Spec.Search.specs := b
   simp only [Vibesat.Src.Search.fns, Spec.Search.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      vibesat_preprocess_m6_wp Γ hLucky hProp hSparse hCompact hXg hScale hProbe hCompacting⟩
+      vibesat_preprocess_m6_wp Γ hLucky hProp hSparse hCompact hXg hScale hProbe⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
-      vibesat_simplify_m6_wp Γ hBack hProbe hElim hCompacting hCompact⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, vibesat_search_m6_wp Γ hLucky hClassify hSetWm hProp hAnalyze
-      hReduce hSwitch hRestarting hRestart hReorder hRephase hSimp hDec⟩
+      vibesat_simplify_m6_wp Γ hBack hProbe hHasElim hElim⟩
+  · exact ⟨⟨rfl, rfl, rfl⟩, vibesat_search_m6_wp Γ hFlush hLucky hClassify hSetWm hProp hAnalyze
+      hReduce hSwitch hRestarting hRestart hReorder hRephase hHasElim hSimp hDec⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,
       vibesat_solve_bytes_wasm_wp Γ hInit hParseBody hPrep hSearch hExtend hCheck⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, vibesat_solve_bytes_wp Γ hParseHdr hFixed hWasm⟩
