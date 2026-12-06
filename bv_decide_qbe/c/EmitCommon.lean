@@ -39,35 +39,41 @@ private def findScript (dir? : Option String) (name : String) : IO System.FilePa
     if ← (d / name).pathExists then return d / name
   throw (IO.userError s!"cannot locate {name}")
 
-private partial def parseDispatchArgs (usage : String) (needsWasm : Bool)
+private partial def parseDispatchArgs (usage : String) (allowWasm needsWasm : Bool)
     (arch? dir? wasm? out? : Option String) :
     List String → IO (Option String × Option String × Option String × String)
   | [] =>
     match out?, needsWasm, wasm? with
-    | some o, false, _ => pure (arch?, dir?, none, o)
+    | some o, false, w => pure (arch?, dir?, w, o)
     | some o, true, some w => pure (arch?, dir?, some w, o)
     | _, _, _ => throw (IO.userError usage)
-  | "--arch" :: a :: rest => parseDispatchArgs usage needsWasm (some a) dir? wasm? out? rest
-  | "--dir" :: d :: rest => parseDispatchArgs usage needsWasm arch? (some d) wasm? out? rest
+  | "--arch" :: a :: rest =>
+    parseDispatchArgs usage allowWasm needsWasm (some a) dir? wasm? out? rest
+  | "--dir" :: d :: rest =>
+    parseDispatchArgs usage allowWasm needsWasm arch? (some d) wasm? out? rest
   | "--wasm" :: w :: rest =>
-    if !needsWasm then throw (IO.userError "unknown flag: --wasm")
-    else parseDispatchArgs usage needsWasm arch? dir? (some w) out? rest
-  | "-o" :: o :: rest => parseDispatchArgs usage needsWasm arch? dir? wasm? (some o) rest
+    if !(allowWasm || needsWasm) then throw (IO.userError "unknown flag: --wasm")
+    else parseDispatchArgs usage allowWasm needsWasm arch? dir? (some w) out? rest
+  | "-o" :: o :: rest =>
+    parseDispatchArgs usage allowWasm needsWasm arch? dir? wasm? (some o) rest
   | o :: rest =>
     if o.startsWith "-" then throw (IO.userError s!"unknown flag: {o}")
-    else parseDispatchArgs usage needsWasm arch? dir? wasm? (some o) rest
+    else parseDispatchArgs usage allowWasm needsWasm arch? dir? wasm? (some o) rest
 
 /-- Parse `[--arch x64|arm64] [--dir <c_dir>] [--wasm <in.wasm>] [-o] <out>` and invoke
 `<stem>_{x64,arm64}.lean` under `lean --run`. -/
-def dispatchMain (tool stem : String) (needsWasm : Bool := false)
+def dispatchMain (tool stem : String) (allowWasm : Bool := false) (needsWasm : Bool := false)
     (args : List String) : IO Unit := do
   let usage :=
     if needsWasm then
       s!"usage: {tool}.lean [--arch x64|arm64] [--dir <c_dir>] --wasm <in.wasm> [-o] <out.o>"
+    else if allowWasm then
+      s!"usage: {tool}.lean [--arch x64|arm64] [--dir <c_dir>] [--wasm <in.wasm>] [-o] <out.o>"
     else
       let ext := if stem.endsWith "_asm" then "out.s" else "out.o"
       s!"usage: {tool}.lean [--arch x64|arm64] [--dir <c_dir>] [-o] <{ext}>"
-  let (arch?, dir?, wasm?, outPath) ← parseDispatchArgs usage needsWasm none none none none args
+  let (arch?, dir?, wasm?, outPath) ←
+    parseDispatchArgs usage allowWasm needsWasm none none none none args
   let arch ← match arch? with
     | some a => normalizeArch a
     | none => detectHostArch

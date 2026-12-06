@@ -111,7 +111,9 @@ private def wasmGuestRelFiles : Array FilePath := #[
   "src" / "io.hpp",
   "src" / "poly.cpp", "src" / "poly.hpp",
   "src" / "reduce.cpp", "src" / "reduce.hpp",
+  "src" / "reduce_driver.hpp",
   "src" / "safe_annotations.hpp",
+  "src" / "solve_driver.cpp",
   "wasm_shim" / "freestanding_stl.hpp", "wasm_shim" / "wasm_entry.cpp",
   "wasm_shim" / "include" / "algorithm", "wasm_shim" / "include" / "array",
   "wasm_shim" / "include" / "cstddef", "wasm_shim" / "include" / "cstdint",
@@ -141,31 +143,31 @@ target arisca_guest_wasm (pkg : NPackage __name__) : FilePath := do
 target arisca_guest_obj (pkg : NPackage __name__) : FilePath := do
   let arch := hostArch
   let needMods : Array Lean.Name :=
-    #[ `LeanQbe.T.Driver, `LeanQbe.T.TopoSort, `LeanQbe.T.Wasm.Pipeline, `EmitCommon ] ++
+    #[ `LeanQbe.T.Driver, `LeanQbe.T.TopoSort, `LeanQbe.T.Wasm.Pipeline
+     , `LeanQbe.T.Examples.Arisca.Build.GuestEmit, `EmitCommon ] ++
       if arch == "arm64" then
-      #[ `LeanQbe.T.Arm64.Isa
+      #[ `LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmGuestHints
+       , `LeanQbe.T.Arm64.Isa
        , `LeanQbe.T.Arm64.AsmV2.ElfLower ]
     else
-      #[ `LeanQbe.T.Amd64.Isa
+      #[ `LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmGuestHints
+       , `LeanQbe.T.Amd64.Isa
        , `LeanQbe.T.Amd64.AsmV2.ElfLower ]
   let modJobs ← needMods.mapM (fetchModuleTransTrace "arisca_guest_obj")
-  let wasmJob ← arisca_guest_wasm.fetch
   let scriptJob ← inputTextFile (pkg.dir / "c" / "emit_arisca_guest_obj.lean")
   let archScriptJob ← inputTextFile (pkg.dir / "c" / s!"emit_arisca_guest_obj_{arch}.lean")
-  let depJob := (Job.mixArray modJobs).zipWith (fun _ p => p)
-    (Job.collectArray #[wasmJob, scriptJob, archScriptJob])
+  let depJob := (Job.mixArray modJobs).zipWith (fun _ _ => ())
+    (Job.mixArray #[scriptJob, archScriptJob])
   let outFile := pkg.buildDir / "c" / "arisca_guest.o"
-  depJob.mapM fun paths => do
+  depJob.mapM fun _ => do
     addPlatformTrace
     addPureTrace arch "arch"
-    let wasmPath := paths[0]!
     let art ← buildArtifactUnlessUpToDate outFile (build := do
       let lean ← getLeanInstall; let leanPath ← getAugmentedLeanPath; createParentDirs outFile
       proc {
         cmd := lean.lean.toString
         args := #[ "--run", (pkg.dir / "c" / "emit_arisca_guest_obj.lean").toString,
-                   "--arch", arch, "--dir", (pkg.dir / "c").toString,
-                   "--wasm", wasmPath.toString, outFile.toString ]
+                   "--arch", arch, "--dir", (pkg.dir / "c").toString, outFile.toString ]
         env := #[("LEAN_PATH", leanPath.toString)]
       }) (ext := "o") (restore := true)
     return art.path

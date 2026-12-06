@@ -12,6 +12,7 @@ public import LeanQbe.Claims.X64.BitblastKb
 public import LeanQbe.Claims.X64.Cec
 public import LeanQbe.Claims.X64.CecFrontDoor
 public import LeanQbe.Claims.X64.CecHybrid
+public import LeanQbe.Claims.X64.CecHybridGuest
 public import LeanQbe.Claims.X64.Lrat
 public import LeanQbe.Claims.X64.Arisca
 public import LeanQbe.Claims.X64.LcnfRuntime

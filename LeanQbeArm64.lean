@@ -203,6 +203,7 @@ public import LeanQbe.T.Arm64.CecCert
 public import LeanQbe.T.Arm64.CecCertKitten
 public import LeanQbe.T.Arm64.CecFrontDoorCert
 public import LeanQbe.T.Arm64.CecHybCert
+public import LeanQbe.T.Arm64.CecHybGuestCert
 public import LeanQbe.T.Arm64.CecNvTier2
 public import LeanQbe.T.Arm64.ChaCha
 public import LeanQbe.T.Arm64.DebugAsm
@@ -410,6 +411,7 @@ public import LeanQbe.T.Examples.Arisca.Build.Arm64.WasmFullWrappers
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.Ext
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.Hints
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmFull
+public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmGuestHints
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmGuestS00
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmGuestS01
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmGuestS02

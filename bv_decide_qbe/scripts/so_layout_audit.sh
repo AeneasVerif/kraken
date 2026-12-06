@@ -360,11 +360,14 @@ if [ "$AUDIT_ARISCA" -eq 1 ]; then
       [ -f "$ROOT/LeanQbe/T/Amd64/BitblastAriscaCert.lean" ]; then
     cd "$ROOT"
     ARISCA_LEAN_MODS=(
+      LeanQbe.T.Examples.Arisca.Build.GuestEmit
+      LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmGuestHints
       LeanQbe.T.Examples.Bitblast.Build.Amd64.ALinked
       LeanQbe.T.Amd64.BitblastAriscaCert
     )
     if [ "$SKIP_ARM64" -eq 0 ]; then
       ARISCA_LEAN_MODS+=(
+        LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmGuestHints
         LeanQbe.T.Examples.Bitblast.Build.Arm64.AEmitData
         LeanQbe.T.Examples.Bitblast.Build.Arm64.ALinked
         LeanQbe.T.Arm64.BitblastAriscaCert
@@ -380,12 +383,10 @@ if [ "$AUDIT_ARISCA" -eq 1 ]; then
     AR_AR="$BVDQ_DIR/.lake/build/lib/libarisca_qbe.a"
     AR_HOST_OBJ="$BVDQ_DIR/.lake/build/c/arisca_host.o"
     AR_GUEST_OBJ="$BVDQ_DIR/.lake/build/c/arisca_guest.o"
-    AR_WASM="$BVDQ_DIR/.lake/build/c/arisca_certgen_cpp.wasm"
     test -f "$AR_SO"
     test -f "$AR_AR"
     test -f "$AR_HOST_OBJ"
     test -f "$AR_GUEST_OBJ"
-    test -f "$AR_WASM"
 
     if readelf -d "$AR_SO" | grep -q TEXTREL; then
       echo "ERROR: TEXTREL found in $AR_SO" >&2
@@ -496,7 +497,7 @@ EOF
       echo "== [--arisca Arm64] Cross-emitting arisca_host/guest Arm64 + ld.lld -Bsymbolic + binary_layout_arm64! =="
       LEAN_LLD="$(lean --print-prefix)/bin/ld.lld"
       (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_arisca_obj_arm64.lean" "$TMP_DIR/arisca_host_arm64.o")
-      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_arisca_guest_obj_arm64.lean" "$AR_WASM" "$TMP_DIR/arisca_guest_arm64.o")
+      (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_arisca_guest_obj_arm64.lean" "$TMP_DIR/arisca_guest_arm64.o")
       timeout 60 "$LEAN_LLD" -shared -Bsymbolic -o "$TMP_DIR/libarisca_arm64.so" \
         "$TMP_DIR/arisca_host_arm64.o" "$TMP_DIR/arisca_guest_arm64.o"
       (cd "$BVDQ_DIR" && timeout 600 "${LEAN_SCOPE[@]}" lake env lean --run "$BVDQ_DIR/c/emit_arisca_asm_arm64.lean" "$TMP_DIR/arisca_arm64_ref.s")

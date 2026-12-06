@@ -228,6 +228,7 @@ public import LeanQbe.T.Amd64.CecCert
 public import LeanQbe.T.Amd64.CecCertKitten
 public import LeanQbe.T.Amd64.CecFrontDoorCert
 public import LeanQbe.T.Amd64.CecHybCert
+public import LeanQbe.T.Amd64.CecHybGuestCert
 public import LeanQbe.T.Amd64.CecNvTier2
 public import LeanQbe.T.Amd64.ChaCha
 public import LeanQbe.T.Amd64.DebugAsm
@@ -437,6 +438,7 @@ public import LeanQbe.T.Examples.Arisca.Build.Amd64.WasmFullWrappers
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.Ext
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.Hints
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmFull
+public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmGuestHints
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmGuestS00
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmGuestS01
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmGuestS02
