@@ -33,7 +33,6 @@ namespace LeanQbe.T.Examples.FastInterp
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.Arisca
 open LeanQbe.T.Examples.Arisca.Src.Module

@@ -37,7 +37,6 @@ namespace LeanQbe.T.Examples.FastInterp
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Proofs.Full

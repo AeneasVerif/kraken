@@ -48,7 +48,6 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Wasm
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.FastInterp
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.Kissat.Ref

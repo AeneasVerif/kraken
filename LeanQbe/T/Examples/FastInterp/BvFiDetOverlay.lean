@@ -37,7 +37,6 @@ namespace LeanQbe.T.Examples.FastInterp
 open Std Std.ExtHashMap
 open Std.Tactic.BVDecide
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Spec

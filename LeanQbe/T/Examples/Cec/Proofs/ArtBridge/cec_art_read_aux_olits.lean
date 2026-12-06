@@ -11,7 +11,6 @@ import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.Basic
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Driver.Basic
-import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
@@ -85,7 +84,7 @@ public theorem cec_art_read_aux_olits_wp (Γ : Env)
             fsteps
             · tactic =>
                 have hjLt : j.toNat < 2 * wLo.toNat := by bv_omega
-                c0_call hHint
+                cec_call hHint
                 dsimp only [vals, Arg.val]
                 have hptrEq : sL.hints_ptr = s.hints_ptr := by rw [hsEq]
                 refine ⟨sL, hintsBs,

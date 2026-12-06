@@ -10,7 +10,6 @@ public import LeanQbe.T.Examples.Cec.Src.ArtBridge
 import LeanQbe.T.Examples.Cec.Proofs.ArtBridge.Basic
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Driver.Basic
-import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
@@ -71,7 +70,7 @@ public theorem cec_art_build_cone_wp (Γ : Env)
           "cec_clear_local" (Arg.var cxPtr, Arg.var nvE, ()) fun _ =>
           Expr.ret (Arg.imm (t := .bool) false, Arg.imm (t := i32) 0#32, ())) mE := by
     intro nvE n2lE l2nE aigE mE hpmE haigLenE hmE
-    c0_call hClear
+    cec_call hClear
     refine ⟨s, n2lE, l2nE,
       array64 s.new_aig newW ⋆ array (t := i32) s.cone_buf cone ⋆ array64 aigPtr aigE ⋆ R,
       hpmE, ?_, ?_⟩

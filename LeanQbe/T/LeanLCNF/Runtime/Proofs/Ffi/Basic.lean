@@ -7,8 +7,8 @@ module
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.Base
 public import LeanQbe.T.Logic.C0StepRules
 public import LeanQbe.T.Logic.MemLemmas
-public import LeanQbe.T.Logic.FrameCalc.HeadCore
-public meta import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Ffi
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors

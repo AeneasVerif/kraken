@@ -39,7 +39,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 
 open Std.Sat Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.C0HeadStep
+open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Wasm
 open LeanQbe.T.Examples.Kissat
@@ -122,12 +122,14 @@ public theorem zero_wasm_loop_zeros_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
     have hi_lt : i.toNat < xs.length := by omega
     have hmul : (i * 8#64) = BitVec.ofNat 64 (8 * i.toNat) :=
       LeanQbe.T.DetGrind.bv64_mul8_eq_ofNat
+    c0_hstep; c0_hstep
+    rw [hmul]
+    refine FC.Head.head_wp_store rfl rfl (store_array64 0#64 hi_lt hmx) fun _ hmx' => ?_
     c0_hstraight
     have hi1_le : (i + 1#64).toNat ≤ 2048 := by rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
     have hlt_m : 2048 - (i + 1#64).toNat < 2048 - i.toNat := by
       rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-    refine ih (i + 1#64) _ hlt_m ⟨hi1_le, xs.set i.toNat 0#64, by simp [hxlen], ?_,
-      by framecalc⟩
+    refine ih (i + 1#64) _ hlt_m ⟨hi1_le, xs.set i.toNat 0#64, by simp [hxlen], ?_, hmx'⟩
     intro j hj
     have hj_le : j ≤ i.toNat := by
       rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,

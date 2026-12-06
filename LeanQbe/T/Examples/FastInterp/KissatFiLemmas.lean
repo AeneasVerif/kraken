@@ -34,7 +34,6 @@ namespace LeanQbe.T.Examples.FastInterp
 open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.Kissat.DetReloc
 open LeanQbe.T.Examples.Kissat.Ref

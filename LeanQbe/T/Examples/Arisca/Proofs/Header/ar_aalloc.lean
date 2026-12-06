@@ -22,6 +22,7 @@ import LeanQbe.T.Logic.Arith
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Header
 

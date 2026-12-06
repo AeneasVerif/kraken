@@ -21,6 +21,7 @@ helpers shared across `Proofs/OpsDivCpop/*.lean` (`0` `Proof.*` imports, `0` `pu
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop
 
