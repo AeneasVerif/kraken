@@ -397,6 +397,50 @@ private theorem viv_top_set_tier1 {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHd
       (by cases h; rfl) (by cases h; rfl),
     hcfg⟩
 
+private theorem viv_top_set_tier2_same {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr}
+    {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} (v : BitVec 64)
+    (hinv : VivTopInv F0 hp h0 vs0 ext0 ext h vs) :
+    VivTopInv F0 hp h0 vs0 ext0 ext (h.set_tier2 v) vs ∧ h.CfgEq (h.set_tier2 v) :=
+  let h' := h.set_tier2 v
+  have hcfg : h.CfgEq h' := by cases h; rfl
+  ⟨viv_top_of_hdr_ext hinv hcfg hinv.m6 hinv.m6_rel
+      (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
+      (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
+      (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
+      (by cases h; rfl) (by cases h; rfl),
+    hcfg⟩
+
+private theorem viv_top_clamp_tier2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F0 : CNF Nat} {hp : BitVec 64} {h0 h3_0 : FullHdr} {vs0 vs1 : ArrVals}
+    {ext0 ext3 : List (BitVec 64)} {R : Mem 64 → Prop} {m3 : Mem 64} {J : Cont []}
+    (hinv3_0 : VivTopInv F0 hp h0 vs0 ext0 ext3 h3_0 vs1)
+    (hm3_0 : (Eq (h3_0.At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆
+      ArrSet h3_0 vivFullArrs vs1 ⋆ R) m3)
+    (hJt2 : ∀ h3 m3',
+      VivTopInv F0 hp h0 vs0 ext0 ext3 h3 vs1 →
+      (Eq (h3.At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆ ArrSet h3 vivFullArrs vs1 ⋆ R) m3' →
+      J () m3') :
+    wp Γ Q X
+      (Expr.load i64 (Arg.var (hp + 704#64)) fun ld =>
+       tLet (.add i64) (Arg.var hp, Arg.imm 696#64, ()) fun p =>
+       Expr.load i64 (Arg.var p.fst) fun ld_1 =>
+       tLet (.cmp .ult i64 .bool (by decide)) (Arg.var ld, Arg.var ld_1, ()) fun p =>
+       Expr.jnz (Arg.var p.fst)
+         (tLet (.add i64) (Arg.var hp, Arg.imm 696#64, ()) fun p =>
+          Expr.load i64 (Arg.var p.fst) fun ld =>
+          tLet (.add i64) (Arg.var hp, Arg.imm 704#64, ()) fun p =>
+          Expr.store (t := i64) (Arg.var ld) (Arg.var p.fst) (Expr.jump J ()))
+         (Expr.jump J ())) m3 := by
+  dsimp only [tLet]
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        rename_i m3b hm3b
+        obtain ⟨hinv3b, hcfg3b⟩ := viv_top_set_tier2_same h3_0.tier1 hinv3_0
+        rw [ArrSet.congr_hdr hcfg3b] at hm3b
+        exact hJt2 (h3_0.set_tier2 h3_0.tier1) m3b hinv3b (by framecalc using hm3b)
+    · ftactic => exact hJt2 h3_0 m3 hinv3_0 hm3_0
+
 private theorem viv_top_set_tier2 {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {v : BitVec 64}
     (hinv : VivTopInv F0 hp h0 vs0 ext0 ext h vs)
@@ -772,12 +816,23 @@ public theorem kissat_vivify_wp (Γ : Env)
           fsteps_nogrp
           ftactic =>
             rename_i m3 hm3
-            let h3 := h2.set_tier2 (getTier2Val h2.switched (m6Ensure h1.switched ext) true)
-            obtain ⟨hinv3, hcfg23⟩ := viv_top_set_tier2 hinv2 hm6_2p hrel_2p
+            let h3_0 := h2.set_tier2 (getTier2Val h2.switched (m6Ensure h1.switched ext) true)
+            obtain ⟨hinv3_0, hcfg23⟩ := viv_top_set_tier2 hinv2 hm6_2p hrel_2p
             rw [ArrSet.congr_hdr hcfg23] at hm3
-            have hm3' : (Eq (h3.At hp) ⋆
+            have hm3_0 : (Eq (h3_0.At hp) ⋆
                 array64 (hp - 2304#64) (m6Ensure h2.switched (m6Ensure h1.switched ext)) ⋆
-                ArrSet h3 vivFullArrs vs1 ⋆ R) m3 := by framecalc using hm3
+                ArrSet h3_0 vivFullArrs vs1 ⋆ R) m3 := by framecalc using hm3
+            let ext3 := m6Ensure h2.switched (m6Ensure h1.switched ext)
+            let InvT2 : FullHdr → Mem 64 → Prop := fun h3 m3' =>
+              VivTopInv F0 hp h vs ext ext3 h3 vs1 ∧
+                (Eq (h3.At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆
+                  ArrSet h3 vivFullArrs vs1 ⋆ R) m3'
+            refine wp_join_state0 (α := FullHdr) InvT2 ?_ (fun _ hJt2 =>
+              viv_top_clamp_tier2_wp hinv3_0 hm3_0 (fun h3' m3' hinv' hm' =>
+                hJt2 h3' m3' ⟨hinv', hm'⟩))
+            intro _ h3 m3 ⟨hinv3, hm3'⟩
+            clear hm3_0 hinv3_0 hcfg23 hm3 hinv2 hcfg12 hm2' hm2 hm1
+            rw [Blocks.get_here]
             let StW := List (BitVec 64)
             let InvW : BitVec 64 × StW → Mem 64 → Prop := fun (_, extw) mw =>
               VivTopInv F0 hp h vs ext extw h3 vs1 ∧

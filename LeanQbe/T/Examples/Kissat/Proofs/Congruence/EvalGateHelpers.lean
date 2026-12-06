@@ -1478,4 +1478,49 @@ public theorem ev_finish_wp (Γ : Env)
                   fsteps_nogrp
                   ftactic => exact ⟨h, vs, hok, hm⟩
 
+public theorem ev_subst_else_if_wp (Γ : Env) {m : Mem 64} {r mode dst : BitVec 32}
+    {J : Cont [i32]} {Q : Post [i64]} {X : XPost}
+    (hJ : J ((if r = mode then dst else if r = mode ^^^ 1#32 then dst ^^^ 1#32 else r), ()) m) :
+    wp Γ Q X (evSubstElseIfExpr r mode dst J) m := by
+  unfold evSubstElseIfExpr
+  sym =>
+    fsteps_nogrp
+    · ftactic => rwa [ite_eq_left hc] at hJ
+    · ftactic =>
+        have hne1 : r ≠ mode := hc
+        refine wp_join_group (ts := [i32])
+          (fun (x, ()) mj => mj = m ∧ x = if r = mode ^^^ 1#32 then dst ^^^ 1#32 else r)
+          (fun _ ⟨x, _⟩ mj ⟨rfl, hx⟩ => by
+            rw [Blocks.get_here]; subst hx; dsimp only [wp, vals]
+            rwa [ite_eq_right hne1] at hJ) ?_
+        intro J1 hJ1
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              have hc' : r = mode ^^^ 1#32 := hc
+              exact ⟨rfl, by rw [ite_eq_left hc']; rfl⟩
+          · ftactic =>
+              have hc' : r ≠ mode ^^^ 1#32 := hc
+              exact ⟨rfl, by rw [ite_eq_right hc']⟩
+
+public theorem ev_subst_is_simp_wp (Γ : Env) {m : Mem 64} {is_simp : Bool}
+    {r mode dst : BitVec 32} {J : Cont [i32]} {Q : Post [i64]} {X : XPost}
+    (hJ : J ((if is_simp = false ∧ r = mode then dst
+              else if is_simp = false ∧ r = mode ^^^ 1#32 then dst ^^^ 1#32 else r), ()) m) :
+    wp Γ Q X (evSubstIsSimpExpr is_simp r mode dst J) m := by
+  unfold evSubstIsSimpExpr
+  cases is_simp
+  · sym =>
+      fsteps_nogrp
+      ftactic =>
+        refine wp_join_group (ts := [i32])
+          (fun (x, ()) mj => mj = m ∧
+            x = if r = mode then dst else if r = mode ^^^ 1#32 then dst ^^^ 1#32 else r)
+          (fun _ ⟨x, _⟩ mj ⟨rfl, hx⟩ => by
+            rw [Blocks.get_here]; subst hx; dsimp only [wp, vals]; simpa using hJ) ?_
+        intro J1 hJ1
+        exact ev_subst_else_if_wp Γ (hJ1 _ m ⟨rfl, rfl⟩)
+  · sym =>
+      fsteps_nogrp
+
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

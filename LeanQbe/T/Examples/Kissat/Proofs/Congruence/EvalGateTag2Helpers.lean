@@ -388,14 +388,9 @@ open LeanQbe.T.Examples.Kissat.Spec.Congruence
   .group (sig := [[i32]]) (fun (_J760, ()) => .cons (fun (p760, ()) =>
   .group (sig := [[i32]]) (fun (_J860, ()) => .cons (fun (p860, ()) =>
   .jump J659 (.var p660, (.var p760, (.var p860, ()))) ) .nil) fun (J860, ()) =>
-  evCmp32 .eq (.var ld658) (.var ld225) fun v861 =>
-  .jnz (.var v861) (.jump J860 (.var ld232, ())) (.jump J860 (.var ld658, ())) ) .nil)
-    fun (J760, ()) =>
-  evCmp32 .eq (.var ld654) (.var ld225) fun v761 =>
-  .jnz (.var v761) (.jump J760 (.var ld232, ())) (.jump J760 (.var ld654, ())) ) .nil)
-    fun (J660, ()) =>
-  evCmp32 .eq (.var ld650) (.var ld225) fun v661 =>
-  .jnz (.var v661) (.jump J660 (.var ld232, ())) (.jump J660 (.var ld650, ())) ) ) (
+  evSubstElseIfExpr ld658 ld225 ld232 J860 ) .nil) fun (J760, ()) =>
+  evSubstElseIfExpr ld654 ld225 ld232 J760 ) .nil) fun (J660, ()) =>
+  evSubstElseIfExpr ld650 ld225 ld232 J660 ) ) (
   .jump J644 (.var ld8, (.var p116_0, (.var p233_0, (.imm false, (.imm false, (.imm false, ()))))))
   ) ) (
   .jump J644 (.var ld8, (.var p116_0, (.var p233_0, (.imm false, (.imm false, (.imm false, ()))))))

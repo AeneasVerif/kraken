@@ -1203,7 +1203,11 @@ private abbrev evScanModeExpr {V : Ty → Type} {L : List Ty → Type}
       evLd32 tmpPtr p538 fun ld642 =>
       evCmp32 .eq (.var ld642) (.var mode) fun v643 => .jnz (.var v643) (
         .jump J537 (.imm true, (.var p538, ())) ) (
-        evL2 (.add i32) (.var p538) (.imm 1) fun v644 => .jump J538 (.var v644, ()) ) ) (
+        evLd32 tmpPtr p538 fun ld644 =>
+        evL2 (.xor i32) (.var mode) (.imm 1) fun v645 =>
+        evCmp32 .eq (.var ld644) (.var v645) fun v646 => .jnz (.var v646) (
+          .jump J537 (.imm true, (.var p538, ())) ) (
+          evL2 (.add i32) (.var p538) (.imm 1) fun v647 => .jump J538 (.var v647, ()) ) ) ) (
       .jump J537 (.imm false, (.var p538, ())) ) ) .nil) fun (J538, ()) =>
     .jump J538 (.imm 0, ())
 
@@ -1233,14 +1237,9 @@ private theorem ev_scan_mode_wp (Γ : Env)
       sym =>
         fsteps_nogrp
         · ftactic => rfl
-        · ftactic =>
-            have hk_lt : k.toNat < eff_a.toNat := BitVec.lt_def.mp ‹k < eff_a›
-            have hk1 : (k + 1#32).toNat = k.toNat + 1 := by bv_omega
-            rw [show (k + 1 : BitVec 32).toNat = k.toNat + 1 from hk1]; omega
-        · ftactic =>
-            have hk_lt : k.toNat < eff_a.toNat := BitVec.lt_def.mp ‹k < eff_a›
-            have hk1 : (k + 1#32).toNat = k.toNat + 1 := by bv_omega
-            exact ⟨by rw [show (k + 1 : BitVec 32).toNat = k.toNat + 1 from hk1]; omega, rfl⟩
+        · ftactic => rfl
+        · ftactic => bv_omega
+        · ftactic => exact ⟨by bv_omega, rfl⟩
         · ftactic => rfl)
 
 private abbrev evNormalDispatchExpr {V : Ty → Type} {L : List Ty → Type}

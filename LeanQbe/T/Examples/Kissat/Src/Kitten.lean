@@ -107,7 +107,9 @@ void kitten_init(FullHdr *h, u32 nv) {
   i = 0u;
   while (i < nl) { vals[i] = (u8)0; i = i + 1u; }
   i = 0u;
-  while (i < nl) { whead[i] = 0xFFFFFFFFu; wtail[i] = 0xFFFFFFFFu; i = i + 1u; }
+  while (i < nl) { whead[i] = 0xFFFFFFFFu; i = i + 1u; }
+  i = 0u;
+  while (i < nl) { wtail[i] = 0xFFFFFFFFu; i = i + 1u; }
   gu_hw[5] = 0u;
   if (nv == mv) { gu_hw[33] = 0u; }
   else if (prev_mv != mv) { gu_hw[33] = 0xFFFFFFFFu; }

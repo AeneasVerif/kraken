@@ -881,9 +881,9 @@ public theorem eg_pass0_cas9_ht_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
 
 @[expose] public def egPass0C5CollectExpr {V : Ty → Type} {L : List Ty → Type}
     (ar vals p : V i64) (sz32 : V i32)
-    (k : Tup V [i32, i32, i32, i32, i32, i32, .bool, .bool, i32] → Expr V L [i64]) :
+    (k : Tup V [i32, i32, i32, i32, i32, i32, .bool, i32] → Expr V L [i64]) :
     Expr V L [i64] :=
-  .group (sig := [[i32, i32, i32, i32, i32, i32, .bool, .bool, i32]]) (fun (_B0, ()) =>
+  .group (sig := [[i32, i32, i32, i32, i32, i32, .bool, i32]]) (fun (_B0, ()) =>
     .cons k .nil) fun (B0, ()) =>
   .group (sig := [[i32, i32, i32, i32, i32, i32, i32]]) (fun (L0, ()) =>
     .cons (fun (c0, (c1, (c2, (c3, (c4, (usz, (kk, ()))))))) =>
@@ -894,10 +894,7 @@ public theorem eg_pass0_cas9_ht_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
         egLd32Idx ar pk fun l => egLd8 vals l fun lv =>
         egSgn0 .sgt lv fun hp => .jnz (.var hp) (
           .jump B0 (.var c0, (.var c1, (.var c2, (.var c3, (.var c4,
-            (.var usz, (.imm (true : Bool), (.imm (false : Bool), (.var kk, ())))))))))) (
-        egSgn0 .slt lv fun hn => .jnz (.var hn) (
-          .jump B0 (.var c0, (.var c1, (.var c2, (.var c3, (.var c4,
-            (.var usz, (.imm (false : Bool), (.imm (true : Bool), (.var kk, ())))))))))) (
+            (.var usz, (.imm (true : Bool), (.var kk, ()))))))))) (
         .group (sig := [[i32, i32, i32, i32, i32, i32]]) (fun (_Jl, ()) =>
           .cons (fun (a0, (a1, (a2, (a3, (a4, (u', ())))))) =>
             egL2 (.add i32) (.var kk) (.imm (1 : BitVec 32)) fun kk1 =>
@@ -909,8 +906,7 @@ public theorem eg_pass0_cas9_ht_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
               egL2 (.add i32) (.var usz) (.imm (1 : BitVec 32)) fun u1 =>
               egCmp32 .ugt (.var u1) (.imm (5 : BitVec 32)) fun c5 => .jnz (.var c5)
                 (.jump B0 (.var a0, (.var a1, (.var a2, (.var a3, (.var a4,
-                  (.var u1, (.imm (false : Bool), (.imm (false : Bool),
-                    (.var kk, ()))))))))))
+                  (.var u1, (.imm (false : Bool), (.var kk, ())))))))))
                 (.jump Jl (.var a0, (.var a1, (.var a2, (.var a3, (.var a4,
                   (.var u1, ())))))))) .nil) fun (J5, ()) =>
           egCmp32 .eq (.var usz) (.imm (0 : BitVec 32)) fun c0e => .jnz (.var c0e)
@@ -935,9 +931,9 @@ public theorem eg_pass0_cas9_ht_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
             .cons (fun (a4, ()) => .jump J2 (.var c3, (.var a4, ()))) .nil) fun (J1, ()) =>
           egCmp32 .eq (.var usz) (.imm (4 : BitVec 32)) fun c4e => .jnz (.var c4e)
             (.jump J1 (.var l, ())) (.jump J1 (.var c4, ())))))))
-        (.jump Jl (.var c0, (.var c1, (.var c2, (.var c3, (.var c4, (.var usz, ()))))))))))
+        (.jump Jl (.var c0, (.var c1, (.var c2, (.var c3, (.var c4, (.var usz, ())))))))))
       (.jump B0 (.var c0, (.var c1, (.var c2, (.var c3, (.var c4,
-        (.var usz, (.imm (false : Bool), (.imm (false : Bool), (.var kk, ()))))))))))) .nil)
+        (.var usz, (.imm (false : Bool), (.var kk, ())))))))))) .nil)
     fun (L0, ()) =>
   .jump L0 (.imm (4294967295 : BitVec 32), (.imm (4294967295 : BitVec 32),
     (.imm (4294967295 : BitVec 32), (.imm (4294967295 : BitVec 32),
@@ -946,16 +942,16 @@ public theorem eg_pass0_cas9_ht_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
 public theorem eg_pass0_c5_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs0 : ArrVals} {hp p : BitVec 64} {sz_bv : BitVec 32}
     {R : Mem 64 → Prop} {mp : Mem 64} {Q : Post [i64]} {X : XPost}
-    {k : Tup Val [i32, i32, i32, i32, i32, i32, .bool, .bool, i32] → Expr Val Cont [i64]}
+    {k : Tup Val [i32, i32, i32, i32, i32, i32, .bool, i32] → Expr Val Cont [i64]}
     (inv0 : EgInv F0 F_cur h vs0)
     (hp_ref : p.toNat ∈ arenaClauseRefs vs0.arena h.arena_len.toNat)
     (hng : arenaClauseGarb vs0.arena p.toNat = false)
     (hsz_eq : arenaClauseSize vs0.arena p.toNat = sz_bv.toNat)
     (hbd_sz : p.toNat + 3 + sz_bv.toNat ≤ vs0.arena.length)
     (hmp : (Eq (h.At hp) ⋆ ArrSet h congExtractGatesArrs vs0 ⋆ R) mp)
-    (hk : ∀ c0 c1 c2 c3 c4 usz sat has_false kk,
-      (sat = false → has_false = false → egPass0C5Ok h.cur_vars.toNat usz c0 c1 c2 c3 c4) →
-      wp Γ Q X (k (c0, (c1, (c2, (c3, (c4, (usz, (sat, (has_false, (kk, ())))))))))) mp) :
+    (hk : ∀ c0 c1 c2 c3 c4 usz sat kk,
+      (sat = false → egPass0C5Ok h.cur_vars.toNat usz c0 c1 c2 c3 c4) →
+      wp Γ Q X (k (c0, (c1, (c2, (c3, (c4, (usz, (sat, (kk, ()))))))))) mp) :
     wp Γ Q X (egPass0C5CollectExpr h.arena h.values p sz_bv k) mp := by
   have hac := inv0.bounds.arena_cap_lt; have hmx := inv0.bounds.max_vars_lt
   unfold dimacsBound at hac hmx
@@ -966,16 +962,16 @@ public theorem eg_pass0_c5_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (L
   have hwf := inv0.arena_inv.refs_wf p.toNat hp_ref
   unfold egPass0C5CollectExpr
   dsimp only [egL1, egL2, egCmp32, egLd32Idx, egLd8, egSgn0]
-  refine wp_loop_break_group (brkTs := [i32, i32, i32, i32, i32, i32, .bool, .bool, i32])
+  refine wp_loop_break_group (brkTs := [i32, i32, i32, i32, i32, i32, .bool, i32])
     (lpTs := [i32, i32, i32, i32, i32, i32, i32])
-    (fun (c0, c1, c2, c3, c4, usz, sat, hf, _, ()) mb =>
-      mb = mp ∧ (sat = false → hf = false → egPass0C5Ok h.cur_vars.toNat usz c0 c1 c2 c3 c4))
+    (fun (c0, c1, c2, c3, c4, usz, sat, _, ()) mb =>
+      mb = mp ∧ (sat = false → egPass0C5Ok h.cur_vars.toNat usz c0 c1 c2 c3 c4))
     (fun rem (c0, c1, c2, c3, c4, usz, kk, ()) mk =>
       mk = mp ∧ rem = sz_bv.toNat - kk.toNat ∧ kk.toNat ≤ sz_bv.toNat ∧
       usz.toNat ≤ kk.toNat ∧ usz.toNat ≤ 5 ∧ egPass0C5Ok h.cur_vars.toNat usz c0 c1 c2 c3 c4)
     ?_ ?_ ?_
-  · rintro _ ⟨c0, c1, c2, c3, c4, usz, sat, hf, kk, ⟨⟩⟩ mb ⟨rfl, hc5⟩
-    rw [Blocks.get_here]; exact hk c0 c1 c2 c3 c4 usz sat hf kk hc5
+  · rintro _ ⟨c0, c1, c2, c3, c4, usz, sat, kk, ⟨⟩⟩ mb ⟨rfl, hc5⟩
+    rw [Blocks.get_here]; exact hk c0 c1 c2 c3 c4 usz sat kk hc5
   · rintro B0 L0 rem0 ⟨c0, c1, c2, c3, c4, usz, kk, ⟨⟩⟩ mk hB0 hL0
       ⟨hmk, rfl, hkk_le, hu_k, hu_le5, hc5⟩
     rw [hmk]; rw [Blocks.get_here]; dsimp only
@@ -1004,8 +1000,6 @@ public theorem eg_pass0_c5_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (L
             fsteps_nogrp
             · ftactic =>
                 exact ⟨rfl, fun hf => by cases hf⟩
-            · ftactic =>
-                exact ⟨rfl, fun _ hf => by cases hf⟩
             · ftactic =>
                 refine wp_join_group (ts := [i32, i32, i32, i32, i32, i32])
                   (fun (a0, a1, a2, a3, a4, usz', ()) mj =>
@@ -1039,7 +1033,7 @@ public theorem eg_pass0_c5_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (L
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
-                                    exact ⟨rfl, fun _ _ => hc5'⟩
+                                    exact ⟨rfl, fun _ => hc5'⟩
                                 · ftactic =>
                                     exact ⟨rfl, by bv_omega, by bv_omega, hc5'⟩)
                             fun J5 hJ5 => by
@@ -1116,7 +1110,7 @@ public theorem eg_pass0_c5_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (L
                       · ftactic =>
                           exact ⟨rfl, by omega, hu_le5, hc5⟩
       · ftactic =>
-          exact ⟨rfl, fun _ _ => hc5⟩
+          exact ⟨rfl, fun _ => hc5⟩
   · intro _ L0 _ hL0
     sym =>
       fsteps
@@ -1150,13 +1144,10 @@ public theorem eg_pass0_c5_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (L
           egCmp32 .eq (.var hmv) (.imm (0 : BitVec 32)) fun ch => .jnz (.var ch) (
             egCmp32 .uge (.var sz) (.imm (3 : BitVec 32)) fun cs => .jnz (.var cs) (
               egPass0C5CollectExpr ar vals p0 sz fun (c0, (c1, (c2, (c3, (c4, (usz, (sat,
-                  (has_false, (_kk, ()))))))))) =>
+                  (_kk, ())))))))) =>
               .group (sig := [[i64, i32, i32, i32, i32, i32]]) (fun (_J0c, ()) => .cons
                 (fun (ht', _) => .jump J0h (.var ht', ())) .nil) fun (J0c, ()) =>
               .jnz (.var sat)
-                (.jump J0c (.var ht_cnt, (.var c0, (.var c1, (.var c2,
-                  (.var c3, (.var c4, ()))))))) (
-              .jnz (.var has_false)
                 (.jump J0c (.var ht_cnt, (.var c0, (.var c1, (.var c2,
                   (.var c3, (.var c4, ()))))))) (
                 egCmp32 .uge (.var usz) (.imm (3 : BitVec 32)) fun cu3 => .jnz (.var cu3) (
@@ -1170,7 +1161,7 @@ public theorem eg_pass0_c5_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (L
                   (.jump J0c (.var ht_cnt, (.var c0, (.var c1, (.var c2,
                     (.var c3, (.var c4, ()))))))))
                 (.jump J0c (.var ht_cnt, (.var c0, (.var c1, (.var c2,
-                  (.var c3, (.var c4, ()))))))))))
+                  (.var c3, (.var c4, ())))))))))
             (.jump J0h (.var ht_cnt, ())))
           (.jump J0h (.var ht_cnt, ())))
         (.jump J0ex ()))
@@ -1337,7 +1328,7 @@ public theorem eg_pass0_wp {Γ : Env}
                             exact eg_pass0_c5_collect_wp inv0 hp0_ref hng
                               (by rw [hsz_get]; exact hsz_eq)
                               (by rw [hsz_get]; exact hbd_sz) hmp0_c
-                              fun c0 c1 c2 c3 c4 usz sat has_false _kk hc5 => by
+                              fun c0 c1 c2 c3 c4 usz sat _kk hc5 => by
                                 dsimp only
                                 refine wp_join_group (ts := [i64, i32, i32, i32, i32, i32])
                                   (fun (ht_cnt', _) mj => ∃ vs0' : ArrVals, EgInv F0 F_cur h vs0' ∧
@@ -1365,10 +1356,8 @@ public theorem eg_pass0_wp {Γ : Env}
                                     sym =>
                                       fsteps_nogrp
                                       · ftactic => exact hj0c_same
-                                      · ftactic => exact hj0c_same
                                       · ftactic =>
                                           have hsat_f : sat = false := by assumption
-                                          have hhf_f : has_false = false := by assumption
                                           have hu3 : 3 ≤ usz.toNat := by assumption
                                           have hu5 : usz.toNat ≤ 5 := by bv_omega
                                           have hucv_mod :
@@ -1377,7 +1366,7 @@ public theorem eg_pass0_wp {Γ : Env}
                                           have hucv : usz.toNat ≤ h.cur_vars.toNat := by
                                             rwa [Nat.mod_eq_of_lt (by omega)] at hucv_mod
                                           exact eg_pass0_cas9_ht_wp inv0 hgs hgcap hu3 hu5 hucv
-                                            (hc5 hsat_f hhf_f) hp0_ref hht0 hlim0
+                                            (hc5 hsat_f) hp0_ref hht0 hlim0
                                             (fun h64 => (hlim2 h64).1) hmp0_c
                                             fun ht_cnt' a0 a1 a2 a3 a4 vs' m' inv' ha' hv' hwv'
                                               hws' hws1' hrr' hpref' hht' hlim' hm' => by
