@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
@@ -244,7 +245,7 @@ public theorem searchPrepMem_carve_tmp (hp : BitVec 64) (h : FullHdr)
   rw [ArrSet.extract (a := .tmp_lits) preprocessArrs_has_tmp_lits]
   simp only [arrAtom]
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => by framecalc, fun hm => by framecalc⟩
 
 /-- Restore `SearchPrepMem` after updating only `vs.tmp_lits` to `tmp'`. -/
 public theorem searchPrepMem_set_tmp {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
@@ -261,7 +262,7 @@ public theorem searchPrepMem_set_tmp {hp : BitVec 64} {h : FullHdr} {ext : List 
     exact (ArrVals.get_set_ne vs hne tmp').symm
   have htl_eq : (vs.set .tmp_lits tmp').tmp_lits = tmp' := rfl
   rw [searchPrepMem_carve_tmp, htl_eq, ← hrest]
-  exact sep_cast hm (by ac_rfl)
+  framecalc
 
 /-- `XgHdrInv` is preserved when replacing `vs.tmp_lits` with a same-length list `tmp'`. -/
 public theorem xgHdrInv_set_tmp {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
@@ -349,7 +350,7 @@ private theorem searchPrepMem_carve_sub {hp : BitVec 64} {h : FullHdr}
   unfold SearchPrepMem
   rw [ArrSet.carve sub hsub preprocessArrs_nodup hnd]
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => by framecalc, fun hm => by framecalc⟩
 
 private theorem searchPrepMem_merge_sub {hp : BitVec 64} {h h' : FullHdr}
     {ext : List (BitVec 64)} {vs vs' : ArrVals} (sub : List ArrayFieldTag)
@@ -378,7 +379,7 @@ private theorem searchPrepMem_merge_sub {hp : BitVec 64} {h h' : FullHdr}
   rw [← ArrSet.merge sub hsub preprocessArrs_nodup hnd, ← hset_in, ← hset_rest,
     ← (Kissat.Spec.Compact.CompactCfgCompat.of_cfgEq hc).swpSchedRegion_eq]
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => by framecalc, fun hm => by framecalc⟩
 
 private theorem arrLensOk_merge_sub {h h' : FullHdr} {vs vs' : ArrVals}
     (sub : List ArrayFieldTag) (hc : h.CfgEq h')
@@ -451,7 +452,7 @@ public theorem prep_assignUnit_call {Γ : Env}
         swpSchedRegion h ⋆ R)) m := by
     rw [searchPrepMem_carve_sub assignUnitArrs assignUnitArrs_sub_preprocess
       Kissat.Proofs.Clause.assignUnitArrs_nodup] at hm
-    exact sep_cast hm (by ac_rfl)
+    framecalc
   have hok : AssignUnitOk F0 F_cur h vs :=
     { max_vars_lt := hx.bounds.dense.max_vars_lt
       cur_vars_le := hx.bounds.dense.cur_vars_le
@@ -477,7 +478,7 @@ public theorem prep_assignUnit_call {Γ : Env}
       assignUnitArrs_sub_preprocess Kissat.Proofs.Clause.assignUnitArrs_nodup hcfg
       hpost.unowned_eq
     rw [← hme]
-    exact sep_cast hm' (by ac_rfl)
+    framecalc
   have hb' : SearchHdrBounds h' :=
     { dense :=
         { max_vars_lt := hx.bounds.dense.max_vars_lt
@@ -611,7 +612,7 @@ public theorem prep_addBin_call {Γ : Env}
         ArrSet h (preprocessArrs.filter (· ∉ addBinArrs)) vs ⋆ swpSchedRegion h ⋆ R)) m := by
     rw [searchPrepMem_carve_sub addBinArrs addBinArrs_sub_preprocess
       Kissat.Proofs.Clause.addBinArrs_nodup] at hm
-    exact sep_cast hm (by ac_rfl)
+    framecalc
   have hwt : WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
       vs.arena vs.watch_vec vs.watch_stk := by
     have hmw := hx.inv.witness.watches
@@ -644,7 +645,7 @@ public theorem prep_addBin_call {Γ : Env}
     have hme := searchPrepMem_merge_sub (hp := hp) (ext := ext) addBinArrs
       addBinArrs_sub_preprocess Kissat.Proofs.Clause.addBinArrs_nodup hcfg hpost.unowned_eq
     rw [← hme]
-    exact sep_cast hm' (by ac_rfl)
+    framecalc
   have hb' : SearchHdrBounds h' :=
     { dense :=
         { max_vars_lt := hx.bounds.dense.max_vars_lt
@@ -776,7 +777,7 @@ public theorem prep_newClause_call {Γ : Env}
         swpSchedRegion h ⋆ R)) m := by
     rw [searchPrepMem_carve_sub newClauseArrs newClauseArrs_sub_preprocess
       Kissat.Proofs.Clause.newClauseArrs_nodup] at hm
-    exact sep_cast hm (by ac_rfl)
+    framecalc
   have hwt : WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
       vs.arena vs.watch_vec vs.watch_stk := by
     have hmw := hx.inv.witness.watches
@@ -814,7 +815,7 @@ public theorem prep_newClause_call {Γ : Env}
     have hme := searchPrepMem_merge_sub (hp := hp) (ext := ext) newClauseArrs
       newClauseArrs_sub_preprocess Kissat.Proofs.Clause.newClauseArrs_nodup hcfg hpost.unowned_eq
     rw [← hme]
-    exact sep_cast hm' (by ac_rfl)
+    framecalc
   have hb' : SearchHdrBounds h' :=
     { dense :=
         { max_vars_lt := hx.bounds.dense.max_vars_lt
@@ -934,7 +935,7 @@ public theorem prep_hasBinary_call_wp {Γ : Env}
     unfold SearchPrepMem
     rw [ArrSet.carve watchBaseArrs preprocessArrs_has_watchBase preprocessArrs_nodup (by decide)]
     funext mx; apply propext
-    exact ⟨fun hmx => sep_cast hmx (by ac_rfl), fun hmx => sep_cast hmx (by ac_rfl)⟩
+    exact ⟨fun hmx => by framecalc, fun hmx => by framecalc⟩
   refine hBin (hp, a, b, ()) m Q X ⟨h, F_cur, h.arena_len.toNat, vs.arena, vs,
     (array64 (hp - 2304#64) ext ⋆
       ArrSet h (preprocessArrs.filter (· ∉ watchBaseArrs)) vs ⋆ swpSchedRegion h ⋆ R),
@@ -942,7 +943,7 @@ public theorem prep_hasBinary_call_wp {Γ : Env}
     (fun tag htag => hx.lens tag (preprocessArrs_has_watchBase htag)),
     hx.inv.witness.watches, ?_, fun ok _ => hQ ok⟩
   rw [hCarve] at hm
-  exact sep_cast hm (by ac_rfl)
+  framecalc
 
 /-- `c0_hcall`-compatible wrapper for `kissat_has_ternary` over `SearchPrepMem`. -/
 public theorem prep_hasTernary_call_wp {Γ : Env}
@@ -962,7 +963,7 @@ public theorem prep_hasTernary_call_wp {Γ : Env}
     unfold SearchPrepMem
     rw [ArrSet.carve hasTernaryArrs preprocessArrs_has_hasTernary preprocessArrs_nodup (by decide)]
     funext mx; apply propext
-    exact ⟨fun hmx => sep_cast hmx (by ac_rfl), fun hmx => sep_cast hmx (by ac_rfl)⟩
+    exact ⟨fun hmx => by framecalc, fun hmx => by framecalc⟩
   refine hTern (hp, a, b, cl, ()) m Q X ⟨h, F_cur, vs,
     (array64 (hp - 2304#64) ext ⋆
       ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs ⋆ swpSchedRegion h ⋆ R),
@@ -971,7 +972,7 @@ public theorem prep_hasTernary_call_wp {Γ : Env}
     hx.inv.witness.arena, hx.inv.arena_nodup, hx.inv.witness.watches,
     XgHdrInv.watchLevel0ValsSound hx, ha, ?_, fun ok _ => hQ ok⟩
   rw [hCarve] at hm
-  exact sep_cast hm (by ac_rfl)
+  framecalc
 
 /-- `c0_hcall`-compatible wrapper for `prep_assignUnit_call`. -/
 public theorem prep_assignUnit_call_wp {Γ : Env}
@@ -995,7 +996,7 @@ public theorem prep_assignUnit_call_wp {Γ : Env}
         swpSchedRegion h ⋆ R)) m := by
     rw [searchPrepMem_carve_sub assignUnitArrs assignUnitArrs_sub_preprocess
       Kissat.Proofs.Clause.assignUnitArrs_nodup] at hm
-    exact sep_cast hm (by ac_rfl)
+    framecalc
   have hok : AssignUnitOk F0 F_cur h vs :=
     { max_vars_lt := hx.bounds.dense.max_vars_lt
       cur_vars_le := hx.bounds.dense.cur_vars_le
@@ -1021,7 +1022,7 @@ public theorem prep_assignUnit_call_wp {Γ : Env}
       assignUnitArrs_sub_preprocess Kissat.Proofs.Clause.assignUnitArrs_nodup hcfg
       hpost.unowned_eq
     rw [← hme]
-    exact sep_cast hm' (by ac_rfl)
+    framecalc
   have hb' : SearchHdrBounds h' :=
     { dense :=
         { max_vars_lt := hx.bounds.dense.max_vars_lt
@@ -1107,7 +1108,7 @@ public theorem prep_addBin_call_wp {Γ : Env}
         ArrSet h (preprocessArrs.filter (· ∉ addBinArrs)) vs ⋆ swpSchedRegion h ⋆ R)) m := by
     rw [searchPrepMem_carve_sub addBinArrs addBinArrs_sub_preprocess
       Kissat.Proofs.Clause.addBinArrs_nodup] at hm
-    exact sep_cast hm (by ac_rfl)
+    framecalc
   have hwt : WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
       vs.arena vs.watch_vec vs.watch_stk := by
     have hmw := hx.inv.witness.watches
@@ -1137,7 +1138,7 @@ public theorem prep_addBin_call_wp {Γ : Env}
     have hme := searchPrepMem_merge_sub (hp := hp) (ext := ext) addBinArrs
       addBinArrs_sub_preprocess Kissat.Proofs.Clause.addBinArrs_nodup hcfg hpost.unowned_eq
     rw [← hme]
-    exact sep_cast hm' (by ac_rfl)
+    framecalc
   have hb' : SearchHdrBounds h' :=
     { dense :=
         { max_vars_lt := hx.bounds.dense.max_vars_lt, arena_cap_lt := hx.bounds.dense.arena_cap_lt
@@ -1257,7 +1258,7 @@ public theorem prep_newClause_call_wp {Γ : Env}
         swpSchedRegion h ⋆ R)) m := by
     rw [searchPrepMem_carve_sub newClauseArrs newClauseArrs_sub_preprocess
       Kissat.Proofs.Clause.newClauseArrs_nodup] at hm
-    exact sep_cast hm (by ac_rfl)
+    framecalc
   have hwt : WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
       vs.arena vs.watch_vec vs.watch_stk := by
     have hmw := hx.inv.witness.watches
@@ -1290,7 +1291,7 @@ public theorem prep_newClause_call_wp {Γ : Env}
     have hme := searchPrepMem_merge_sub (hp := hp) (ext := ext) newClauseArrs
       newClauseArrs_sub_preprocess Kissat.Proofs.Clause.newClauseArrs_nodup hcfg hpost.unowned_eq
     rw [← hme]
-    exact sep_cast hm' (by ac_rfl)
+    framecalc
   have hb' : SearchHdrBounds h' :=
     { dense :=
         { max_vars_lt := hx.bounds.dense.max_vars_lt, arena_cap_lt := hx.bounds.dense.arena_cap_lt

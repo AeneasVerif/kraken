@@ -101,7 +101,7 @@ public theorem wasmOptFrame_pull (vmCtx memBase memLen memCap : BitVec 64)
   by_cases h : vmCtx = 0#64
   · simp [wasmOptFrame, h]
   · simp only [wasmOptFrame, h, ↓reduceIte]
-    exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+    exact ⟨fun hm => by framecalc, fun hm => by framecalc⟩
 
 /-! ## 2. `BitVec 64`, `region`, and `KissatDimacs` Helpers -/
 
@@ -178,7 +178,8 @@ public theorem cells3_to_region24 {a v0 v1 v2 : BitVec 64} {m : Mem 64}
     have h8 : (a + 8 : BitVec 64) = a + 8#64 := rfl
     have h16 : (a + 8 + 8 : BitVec 64) = a + 16#64 := by rw [BitVec.add_assoc]; rfl
     rw [h16, h8]
-    simpa [sep_emp, sep_assoc] using sep_cast h (by ac_rfl)
+    simpa [sep_emp, sep_assoc] using (by framecalc :
+      (cell64 a v0 ⋆ cell64 (a + 8#64) v1 ⋆ cell64 (a + 16#64) v2 ⋆ emp) m)
   exact array64_to_region (xs := [v0, v1, v2]) (by simp) ha
 
 public theorem kissatDimacs_to_region32 {a : BitVec 64} {d : KissatDimacs} {m : Mem 64}
@@ -274,10 +275,12 @@ public theorem prepFrame_set_hdr
   have hm1 : (SearchPrepMem hp h' ext vs ⋆ (F hp h ⋆ R)) m := by
     unfold SearchPrepMem
     rw [← ArrSet.congr_hdr hc, swpSchedRegion_cfgEq hc]
-    exact sep_cast hm (by ac_rfl)
-  exact sep_cast (sep_mono_r (P := SearchPrepMem hp h' ext vs) (Q := F hp h ⋆ R)
-    (Q' := F hp h' ⋆ R) (fun _ hx => sep_mono (fun _ hy => hF hp h h' (.of_cfgEq hc) _ hy) hx)
-    hm1) (by ac_rfl)
+    framecalc
+  have hm2 : (SearchPrepMem hp h' ext vs ⋆ (F hp h' ⋆ R)) m :=
+    sep_mono_r (P := SearchPrepMem hp h' ext vs) (Q := F hp h ⋆ R)
+      (Q' := F hp h' ⋆ R) (fun _ hx => sep_mono (fun _ hy => hF hp h h' (.of_cfgEq hc) _ hy) hx)
+      hm1
+  simpa [sep_assoc] using hm2
 
 public theorem prepAll_carve {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
