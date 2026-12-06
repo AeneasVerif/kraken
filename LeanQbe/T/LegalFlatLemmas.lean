@@ -19,10 +19,10 @@ public section
 
 namespace LeanQbe.T
 
-private theorem legalOp_addc_direct_heq (lt : LegalTarget)
+private theorem legalOp_addcSubb_direct_heq (lt : LegalTarget)
     {V : Ty → Type} {L : List Ty → Type}
-    {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) (n : Nat)
-    (hcode : isDirectLegalOp lt (.addc n) = true)
+    {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) (isAdd : Bool) (n : Nat)
+    (hcode : isDirectLegalOp lt (if isAdd then .addc n else .subb n) = true)
     (args₁ : Tup (Arg (LVar lt V)) [.bits n, .bits n, .bool])
     (args₂ : Tup (Arg V) [.bits n, .bits n, .bool])
     (hargs : ∀ (_ : lt.legalSig [.bits n, .bits n, .bool] = [.bits n, .bits n, .bool]),
@@ -31,78 +31,39 @@ private theorem legalOp_addc_direct_heq (lt : LegalTarget)
     {k₂ : Tup V [.bits n, .bool] → Expr V L rs₂}
     (hk : ∀ (xs₁ : Tup (LVar lt V) [.bits n, .bool]) (xs₂ : Tup V [.bits n, .bool]),
       DirectTupRel lt V xs₁ xs₂ → HEq (k₁ xs₁) (k₂ xs₂)) :
-    HEq (legalOp lt ⟨.addc n, args₁⟩ k₁) (Expr.let_ ⟨.addc n, args₂⟩ k₂) := by
-  dsimp only [isDirectLegalOp] at hcode
-  obtain ⟨hn, _, hw⟩ := directBits_parts hcode
-  have ht := directScalarTy_spec hcode
-  obtain ⟨ha, hb, hc⟩ := ternary_args_heq ht ht rfl hargs
-  rcases args₁ with ⟨a₁, b₁, c₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, c₂, ⟨⟩⟩
-  dsimp only at ha hb hc
-  dsimp only [legalOp]
-  have hn0 : (n == 0) = false := beq_false_ne (Nat.ne_of_gt hn)
-  have hnw : (n == lt.widenWidth n) = true := beq_iff_eq.mpr hw.symm
-  simp only [hn0, Bool.false_eq_true, ↓reduceIte, hnw]
-  refine expr_let_gen_heq hrs (by simp [hw]) (by simp [hw])
-    (heq_of_eq1 OpCode.addc hw)
-    (triple_tup_heq (congrArg Ty.bits hw) (congrArg Ty.bits hw) rfl
-      (tup1_list_heq ht ha) (tup1_list_heq ht hb) (tup1_heq rfl hc))
-    fun xs₁ xs₂ hxs => ?_
-  rcases xs₁ with ⟨s₁, co₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, co₂, ⟨⟩⟩
-  have hsc : HEq s₁ s₂ ∧ co₁ = co₂ := by
-    have hs : HEq (show Tup V [.bits (lt.widenWidth n), .bool] from (s₁, co₁, ()))
-        (show Tup V [.bits n, .bool] from (s₂, co₂, ())) := hxs
-    have h1 : ∀ {a b : Nat} (h : a = b) {u₁ : V (.bits a)} {u₂ : V (.bits b)} {v₁ v₂ : V .bool},
-        HEq (show Tup V [.bits a, .bool] from (u₁, v₁, ()))
-            (show Tup V [.bits b, .bool] from (u₂, v₂, ())) →
-        HEq u₁ u₂ ∧ v₁ = v₂ := by
-      intro a b hab _ _ _ _ heq; subst hab; cases eq_of_heq heq; exact ⟨HEq.rfl, rfl⟩
-    exact h1 hw hs
-  exact hk _ _ (directTupRel_bitsBool hw hsc.1 hsc.2)
+    HEq (legalOp lt ⟨if isAdd then .addc n else .subb n, args₁⟩ k₁)
+      (Expr.let_ ⟨if isAdd then .addc n else .subb n, args₂⟩ k₂) := by
+  cases isAdd <;> dsimp only [isDirectLegalOp] at hcode <;>
+    obtain ⟨hn, _, hw⟩ := directBits_parts hcode <;>
+    have ht := directScalarTy_spec hcode <;>
+    obtain ⟨ha, hb, hc⟩ := ternary_args_heq ht ht rfl hargs <;>
+    rcases args₁ with ⟨a₁, b₁, c₁, ⟨⟩⟩ <;> rcases args₂ with ⟨a₂, b₂, c₂, ⟨⟩⟩ <;>
+    dsimp only at ha hb hc <;> dsimp only [legalOp] <;>
+    have hn0 : (n == 0) = false := beq_false_ne (Nat.ne_of_gt hn) <;>
+    have hnw : (n == lt.widenWidth n) = true := beq_iff_eq.mpr hw.symm <;>
+    simp only [hn0, Bool.false_eq_true, ↓reduceIte, hnw] <;>
+    (refine expr_let_gen_heq hrs (by simp [hw]) (by simp [hw])
+      (by first | exact heq_of_eq1 OpCode.addc hw | exact heq_of_eq1 OpCode.subb hw)
+      (triple_tup_heq (congrArg Ty.bits hw) (congrArg Ty.bits hw) rfl
+        (tup1_list_heq ht ha) (tup1_list_heq ht hb) (tup1_heq rfl hc))
+      fun xs₁ xs₂ hxs => ?_
+     rcases xs₁ with ⟨s₁, co₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, co₂, ⟨⟩⟩
+     have hsc : HEq s₁ s₂ ∧ co₁ = co₂ := by
+       have hs : HEq (show Tup V [.bits (lt.widenWidth n), .bool] from (s₁, co₁, ()))
+           (show Tup V [.bits n, .bool] from (s₂, co₂, ())) := hxs
+       have h1 : ∀ {a b : Nat} (h : a = b) {u₁ : V (.bits a)} {u₂ : V (.bits b)}
+           {v₁ v₂ : V .bool},
+           HEq (show Tup V [.bits a, .bool] from (u₁, v₁, ()))
+               (show Tup V [.bits b, .bool] from (u₂, v₂, ())) →
+           HEq u₁ u₂ ∧ v₁ = v₂ := by
+         intro a b hab _ _ _ _ heq; subst hab; cases eq_of_heq heq; exact ⟨HEq.rfl, rfl⟩
+       exact h1 hw hs
+     exact hk _ _ (directTupRel_bitsBool hw hsc.1 hsc.2))
 
-private theorem legalOp_subb_direct_heq (lt : LegalTarget)
+private theorem legalOp_mulw_direct_heq (lt : LegalTarget)
     {V : Ty → Type} {L : List Ty → Type}
-    {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) (n : Nat)
-    (hcode : isDirectLegalOp lt (.subb n) = true)
-    (args₁ : Tup (Arg (LVar lt V)) [.bits n, .bits n, .bool])
-    (args₂ : Tup (Arg V) [.bits n, .bits n, .bool])
-    (hargs : ∀ (_ : lt.legalSig [.bits n, .bits n, .bool] = [.bits n, .bits n, .bool]),
-      HEq (joinArgs lt args₁) args₂)
-    {k₁ : Tup (LVar lt V) [.bits n, .bool] → Expr V L rs₁}
-    {k₂ : Tup V [.bits n, .bool] → Expr V L rs₂}
-    (hk : ∀ (xs₁ : Tup (LVar lt V) [.bits n, .bool]) (xs₂ : Tup V [.bits n, .bool]),
-      DirectTupRel lt V xs₁ xs₂ → HEq (k₁ xs₁) (k₂ xs₂)) :
-    HEq (legalOp lt ⟨.subb n, args₁⟩ k₁) (Expr.let_ ⟨.subb n, args₂⟩ k₂) := by
-  dsimp only [isDirectLegalOp] at hcode
-  obtain ⟨hn, _, hw⟩ := directBits_parts hcode
-  have ht := directScalarTy_spec hcode
-  obtain ⟨ha, hb, hc⟩ := ternary_args_heq ht ht rfl hargs
-  rcases args₁ with ⟨a₁, b₁, c₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, c₂, ⟨⟩⟩
-  dsimp only at ha hb hc
-  dsimp only [legalOp]
-  have hn0 : (n == 0) = false := beq_false_ne (Nat.ne_of_gt hn)
-  have hnw : (n == lt.widenWidth n) = true := beq_iff_eq.mpr hw.symm
-  simp only [hn0, Bool.false_eq_true, ↓reduceIte, hnw]
-  refine expr_let_gen_heq hrs (by simp [hw]) (by simp [hw])
-    (heq_of_eq1 OpCode.subb hw)
-    (triple_tup_heq (congrArg Ty.bits hw) (congrArg Ty.bits hw) rfl
-      (tup1_list_heq ht ha) (tup1_list_heq ht hb) (tup1_heq rfl hc))
-    fun xs₁ xs₂ hxs => ?_
-  rcases xs₁ with ⟨s₁, co₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, co₂, ⟨⟩⟩
-  have hsc : HEq s₁ s₂ ∧ co₁ = co₂ := by
-    have hs : HEq (show Tup V [.bits (lt.widenWidth n), .bool] from (s₁, co₁, ()))
-        (show Tup V [.bits n, .bool] from (s₂, co₂, ())) := hxs
-    have h1 : ∀ {a b : Nat} (h : a = b) {u₁ : V (.bits a)} {u₂ : V (.bits b)} {v₁ v₂ : V .bool},
-        HEq (show Tup V [.bits a, .bool] from (u₁, v₁, ()))
-            (show Tup V [.bits b, .bool] from (u₂, v₂, ())) →
-        HEq u₁ u₂ ∧ v₁ = v₂ := by
-      intro a b hab _ _ _ _ heq; subst hab; cases eq_of_heq heq; exact ⟨HEq.rfl, rfl⟩
-    exact h1 hw hs
-  exact hk _ _ (directTupRel_bitsBool hw hsc.1 hsc.2)
-
-private theorem legalOp_umulw_direct_heq (lt : LegalTarget)
-    {V : Ty → Type} {L : List Ty → Type}
-    {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) (n : Nat)
-    (hcode : isDirectLegalOp lt (.umulw n) = true)
+    {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) (isSigned : Bool) (n : Nat)
+    (hcode : isDirectLegalOp lt (if isSigned then .smulw n else .umulw n) = true)
     (args₁ : Tup (Arg (LVar lt V)) [.bits n, .bits n])
     (args₂ : Tup (Arg V) [.bits n, .bits n])
     (hargs : ∀ (_ : lt.legalSig [.bits n, .bits n] = [.bits n, .bits n]),
@@ -111,71 +72,32 @@ private theorem legalOp_umulw_direct_heq (lt : LegalTarget)
     {k₂ : Tup V [.bits n, .bits n] → Expr V L rs₂}
     (hk : ∀ (xs₁ : Tup (LVar lt V) [.bits n, .bits n]) (xs₂ : Tup V [.bits n, .bits n]),
       DirectTupRel lt V xs₁ xs₂ → HEq (k₁ xs₁) (k₂ xs₂)) :
-    HEq (legalOp lt ⟨.umulw n, args₁⟩ k₁) (Expr.let_ ⟨.umulw n, args₂⟩ k₂) := by
-  dsimp only [isDirectLegalOp] at hcode
-  obtain ⟨hn, _, hw⟩ := directBits_parts hcode
-  have ht := directScalarTy_spec hcode
-  obtain ⟨ha, hb⟩ := binary_args_heq ht ht hargs
-  rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
-  dsimp only at ha hb
-  dsimp only [legalOp]
-  have hn0 : (n == 0) = false := beq_false_ne (Nat.ne_of_gt hn)
-  have hnw : (n == lt.widenWidth n) = true := beq_iff_eq.mpr hw.symm
-  simp only [hn0, Bool.false_eq_true, ↓reduceIte, hnw]
-  refine expr_let_gen_heq hrs (by simp [hw]) (by simp [hw])
-    (heq_of_eq1 OpCode.umulw hw)
-    (pair_tup_heq (congrArg Ty.bits hw) (congrArg Ty.bits hw)
-      (tup1_list_heq ht ha) (tup1_list_heq ht hb))
-    fun xs₁ xs₂ hxs => ?_
-  rcases xs₁ with ⟨lo₁, hi₁, ⟨⟩⟩; rcases xs₂ with ⟨lo₂, hi₂, ⟨⟩⟩
-  have hlh : HEq lo₁ lo₂ ∧ HEq hi₁ hi₂ := by
-    have h1 : ∀ {a b : Nat} (h : a = b)
-        {u₁ v₁ : V (.bits a)} {u₂ v₂ : V (.bits b)},
-        HEq (show Tup V [.bits a, .bits a] from (u₁, v₁, ()))
-            (show Tup V [.bits b, .bits b] from (u₂, v₂, ())) →
-        HEq u₁ u₂ ∧ HEq v₁ v₂ := by
-      intro a b hab _ _ _ _ heq; subst hab; cases eq_of_heq heq; exact ⟨HEq.rfl, HEq.rfl⟩
-    exact h1 hw hxs
-  exact hk _ _ (directTupRel_bits2 hw hlh.1 hlh.2)
-
-private theorem legalOp_smulw_direct_heq (lt : LegalTarget)
-    {V : Ty → Type} {L : List Ty → Type}
-    {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) (n : Nat)
-    (hcode : isDirectLegalOp lt (.smulw n) = true)
-    (args₁ : Tup (Arg (LVar lt V)) [.bits n, .bits n])
-    (args₂ : Tup (Arg V) [.bits n, .bits n])
-    (hargs : ∀ (_ : lt.legalSig [.bits n, .bits n] = [.bits n, .bits n]),
-      HEq (joinArgs lt args₁) args₂)
-    {k₁ : Tup (LVar lt V) [.bits n, .bits n] → Expr V L rs₁}
-    {k₂ : Tup V [.bits n, .bits n] → Expr V L rs₂}
-    (hk : ∀ (xs₁ : Tup (LVar lt V) [.bits n, .bits n]) (xs₂ : Tup V [.bits n, .bits n]),
-      DirectTupRel lt V xs₁ xs₂ → HEq (k₁ xs₁) (k₂ xs₂)) :
-    HEq (legalOp lt ⟨.smulw n, args₁⟩ k₁) (Expr.let_ ⟨.smulw n, args₂⟩ k₂) := by
-  dsimp only [isDirectLegalOp] at hcode
-  obtain ⟨hn, _, hw⟩ := directBits_parts hcode
-  have ht := directScalarTy_spec hcode
-  obtain ⟨ha, hb⟩ := binary_args_heq ht ht hargs
-  rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
-  dsimp only at ha hb
-  dsimp only [legalOp]
-  have hn0 : (n == 0) = false := beq_false_ne (Nat.ne_of_gt hn)
-  have hnw : (n == lt.widenWidth n) = true := beq_iff_eq.mpr hw.symm
-  simp only [hn0, Bool.false_eq_true, ↓reduceIte, hnw]
-  refine expr_let_gen_heq hrs (by simp [hw]) (by simp [hw])
-    (heq_of_eq1 OpCode.smulw hw)
-    (pair_tup_heq (congrArg Ty.bits hw) (congrArg Ty.bits hw)
-      (tup1_list_heq ht ha) (tup1_list_heq ht hb))
-    fun xs₁ xs₂ hxs => ?_
-  rcases xs₁ with ⟨lo₁, hi₁, ⟨⟩⟩; rcases xs₂ with ⟨lo₂, hi₂, ⟨⟩⟩
-  have hlh : HEq lo₁ lo₂ ∧ HEq hi₁ hi₂ := by
-    have h1 : ∀ {a b : Nat} (h : a = b)
-        {u₁ v₁ : V (.bits a)} {u₂ v₂ : V (.bits b)},
-        HEq (show Tup V [.bits a, .bits a] from (u₁, v₁, ()))
-            (show Tup V [.bits b, .bits b] from (u₂, v₂, ())) →
-        HEq u₁ u₂ ∧ HEq v₁ v₂ := by
-      intro a b hab _ _ _ _ heq; subst hab; cases eq_of_heq heq; exact ⟨HEq.rfl, HEq.rfl⟩
-    exact h1 hw hxs
-  exact hk _ _ (directTupRel_bits2 hw hlh.1 hlh.2)
+    HEq (legalOp lt ⟨if isSigned then .smulw n else .umulw n, args₁⟩ k₁)
+      (Expr.let_ ⟨if isSigned then .smulw n else .umulw n, args₂⟩ k₂) := by
+  cases isSigned <;> dsimp only [isDirectLegalOp] at hcode <;>
+    obtain ⟨hn, _, hw⟩ := directBits_parts hcode <;>
+    have ht := directScalarTy_spec hcode <;>
+    obtain ⟨ha, hb⟩ := binary_args_heq ht ht hargs <;>
+    rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩ <;> rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩ <;>
+    dsimp only at ha hb <;> dsimp only [legalOp] <;>
+    have hn0 : (n == 0) = false := beq_false_ne (Nat.ne_of_gt hn) <;>
+    have hnw : (n == lt.widenWidth n) = true := beq_iff_eq.mpr hw.symm <;>
+    simp only [hn0, Bool.false_eq_true, ↓reduceIte, hnw] <;>
+    (refine expr_let_gen_heq hrs (by simp [hw]) (by simp [hw])
+      (by first | exact heq_of_eq1 OpCode.umulw hw | exact heq_of_eq1 OpCode.smulw hw)
+      (pair_tup_heq (congrArg Ty.bits hw) (congrArg Ty.bits hw)
+        (tup1_list_heq ht ha) (tup1_list_heq ht hb))
+      fun xs₁ xs₂ hxs => ?_
+     rcases xs₁ with ⟨lo₁, hi₁, ⟨⟩⟩; rcases xs₂ with ⟨lo₂, hi₂, ⟨⟩⟩
+     have hlh : HEq lo₁ lo₂ ∧ HEq hi₁ hi₂ := by
+       have h1 : ∀ {a b : Nat} (h : a = b)
+           {u₁ v₁ : V (.bits a)} {u₂ v₂ : V (.bits b)},
+           HEq (show Tup V [.bits a, .bits a] from (u₁, v₁, ()))
+               (show Tup V [.bits b, .bits b] from (u₂, v₂, ())) →
+           HEq u₁ u₂ ∧ HEq v₁ v₂ := by
+         intro a b hab _ _ _ _ heq; subst hab; cases eq_of_heq heq; exact ⟨HEq.rfl, HEq.rfl⟩
+       exact h1 hw hxs
+     exact hk _ _ (directTupRel_bits2 hw hlh.1 hlh.2))
 
 private theorem legalOp_zext_direct_heq (lt : LegalTarget)
     {V : Ty → Type} {L : List Ty → Type}
@@ -269,105 +191,62 @@ private theorem legalOp_trunc_direct_heq (lt : LegalTarget)
   rcases xs₁ with ⟨r₁, ⟨⟩⟩; rcases xs₂ with ⟨r₂, ⟨⟩⟩
   exact hk _ _ (directTupRel_bits1 hwn (tup1_heq (congrArg Ty.bits hwn) hxs))
 
-private theorem legalOp_fptoui_direct_heq (lt : LegalTarget)
+private theorem legalOp_fptoi_direct_heq (lt : LegalTarget)
     {V : Ty → Type} {L : List Ty → Type}
-    {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) (f : Fmt) (n : Nat)
-    (hcode : isDirectLegalOp lt (.fptoui f n) = true)
+    {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) (isSigned : Bool) (f : Fmt) (n : Nat)
+    (hcode : isDirectLegalOp lt (if isSigned then .fptosi f n else .fptoui f n) = true)
     (args₁ : Tup (Arg (LVar lt V)) [.float f]) (args₂ : Tup (Arg V) [.float f])
     (hargs : ∀ (_ : lt.legalSig [.float f] = [.float f]), HEq (joinArgs lt args₁) args₂)
     {k₁ : Tup (LVar lt V) [.bits n] → Expr V L rs₁} {k₂ : Tup V [.bits n] → Expr V L rs₂}
     (hk : ∀ (xs₁ : Tup (LVar lt V) [.bits n]) (xs₂ : Tup V [.bits n]),
       DirectTupRel lt V xs₁ xs₂ → HEq (k₁ xs₁) (k₂ xs₂)) :
-    HEq (legalOp lt ⟨.fptoui f n, args₁⟩ k₁) (Expr.let_ ⟨.fptoui f n, args₂⟩ k₂) := by
-  dsimp only [isDirectLegalOp] at hcode; simp only [Bool.and_eq_true] at hcode
-  obtain ⟨hn, _, hw⟩ := directBits_parts hcode.2
-  have ha := unary_args_heq rfl hargs
-  rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
-  dsimp only [legalOp]
-  have hn0 : (n == 0) = false := beq_false_ne (Nat.ne_of_gt hn)
-  simp only [hn0, Bool.false_eq_true, ↓reduceIte]
-  refine expr_let_gen_heq hrs rfl (by simp [hw])
-    (heq_of_eq1 (OpCode.fptoui f) hw) (single_tup_heq rfl (tup1_heq rfl ha))
-    fun xs₁ xs₂ hxs => ?_
-  rcases xs₁ with ⟨r₁, ⟨⟩⟩; rcases xs₂ with ⟨r₂, ⟨⟩⟩
-  exact hk _ _ (directTupRel_bits1 hw (tup1_heq (congrArg Ty.bits hw) hxs))
+    HEq (legalOp lt ⟨if isSigned then .fptosi f n else .fptoui f n, args₁⟩ k₁)
+      (Expr.let_ ⟨if isSigned then .fptosi f n else .fptoui f n, args₂⟩ k₂) := by
+  cases isSigned <;> simp only [eq_self, Bool.false_eq_true, ↓reduceIte] at hcode ⊢ <;>
+    dsimp only [isDirectLegalOp] at hcode <;> simp only [Bool.and_eq_true] at hcode <;>
+    obtain ⟨hn, _, hw⟩ := directBits_parts hcode.2 <;>
+    have ha := unary_args_heq rfl hargs <;>
+    rcases args₁ with ⟨a₁, ⟨⟩⟩ <;> rcases args₂ with ⟨a₂, ⟨⟩⟩ <;>
+    dsimp only [legalOp] <;>
+    have hn0 : (n == 0) = false := beq_false_ne (Nat.ne_of_gt hn) <;>
+    have hnw : (n == lt.widenWidth n) = true := beq_iff_eq.mpr hw.symm <;>
+    (simp only [hn0, Bool.false_eq_true, ↓reduceIte]; try simp only [hnw, ↓reduceIte]) <;>
+    (refine expr_let_gen_heq hrs rfl (by simp [hw])
+      (by first | exact heq_of_eq1 (OpCode.fptoui f) hw | exact heq_of_eq1 (OpCode.fptosi f) hw)
+      (single_tup_heq rfl (tup1_heq rfl ha)) fun xs₁ xs₂ hxs => ?_
+     rcases xs₁ with ⟨r₁, ⟨⟩⟩; rcases xs₂ with ⟨r₂, ⟨⟩⟩
+     exact hk _ _ (directTupRel_bits1 hw (tup1_heq (congrArg Ty.bits hw) hxs)))
 
-private theorem legalOp_fptosi_direct_heq (lt : LegalTarget)
+private theorem legalOp_itofp_direct_heq (lt : LegalTarget)
     {V : Ty → Type} {L : List Ty → Type}
-    {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) (f : Fmt) (n : Nat)
-    (hcode : isDirectLegalOp lt (.fptosi f n) = true)
-    (args₁ : Tup (Arg (LVar lt V)) [.float f]) (args₂ : Tup (Arg V) [.float f])
-    (hargs : ∀ (_ : lt.legalSig [.float f] = [.float f]), HEq (joinArgs lt args₁) args₂)
-    {k₁ : Tup (LVar lt V) [.bits n] → Expr V L rs₁} {k₂ : Tup V [.bits n] → Expr V L rs₂}
-    (hk : ∀ (xs₁ : Tup (LVar lt V) [.bits n]) (xs₂ : Tup V [.bits n]),
-      DirectTupRel lt V xs₁ xs₂ → HEq (k₁ xs₁) (k₂ xs₂)) :
-    HEq (legalOp lt ⟨.fptosi f n, args₁⟩ k₁) (Expr.let_ ⟨.fptosi f n, args₂⟩ k₂) := by
-  dsimp only [isDirectLegalOp] at hcode; simp only [Bool.and_eq_true] at hcode
-  obtain ⟨hn, _, hw⟩ := directBits_parts hcode.2
-  have ha := unary_args_heq rfl hargs
-  rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
-  dsimp only [legalOp]
-  have hn0 : (n == 0) = false := beq_false_ne (Nat.ne_of_gt hn)
-  have hnw : (n == lt.widenWidth n) = true := beq_iff_eq.mpr hw.symm
-  simp only [hn0, Bool.false_eq_true, ↓reduceIte, hnw]
-  refine expr_let_gen_heq hrs rfl (by simp [hw])
-    (heq_of_eq1 (OpCode.fptosi f) hw) (single_tup_heq rfl (tup1_heq rfl ha))
-    fun xs₁ xs₂ hxs => ?_
-  rcases xs₁ with ⟨r₁, ⟨⟩⟩; rcases xs₂ with ⟨r₂, ⟨⟩⟩
-  exact hk _ _ (directTupRel_bits1 hw (tup1_heq (congrArg Ty.bits hw) hxs))
-
-private theorem legalOp_uitofp_direct_heq (lt : LegalTarget)
-    {V : Ty → Type} {L : List Ty → Type}
-    {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) (n : Nat) (f : Fmt)
-    (hcode : isDirectLegalOp lt (.uitofp n f) = true)
+    {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) (isSigned : Bool) (n : Nat) (f : Fmt)
+    (hcode : isDirectLegalOp lt (if isSigned then .sitofp n f else .uitofp n f) = true)
     (args₁ : Tup (Arg (LVar lt V)) [.bits n]) (args₂ : Tup (Arg V) [.bits n])
     (hargs : ∀ (_ : lt.legalSig [.bits n] = [.bits n]), HEq (joinArgs lt args₁) args₂)
     {k₁ : Tup (LVar lt V) [.float f] → Expr V L rs₁} {k₂ : Tup V [.float f] → Expr V L rs₂}
     (hk : ∀ (xs₁ : Tup (LVar lt V) [.float f]) (xs₂ : Tup V [.float f]),
       DirectTupRel lt V xs₁ xs₂ → HEq (k₁ xs₁) (k₂ xs₂)) :
-    HEq (legalOp lt ⟨.uitofp n f, args₁⟩ k₁) (Expr.let_ ⟨.uitofp n f, args₂⟩ k₂) := by
-  dsimp only [isDirectLegalOp] at hcode; simp only [Bool.and_eq_true] at hcode
-  obtain ⟨hn, _, hw⟩ := directBits_parts hcode.2
-  have ht := directScalarTy_spec hcode.2
-  have ha := unary_args_heq ht hargs
-  rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
-  dsimp only [legalOp]
-  have hn0 : (n == 0) = false := beq_false_ne (Nat.ne_of_gt hn)
-  simp only [hn0, Bool.false_eq_true, ↓reduceIte]
-  refine expr_let_gen_heq hrs (by simp [hw]) rfl
-    (heq_of_eq1 (fun w => OpCode.uitofp w f) hw)
-    (single_tup_heq (congrArg Ty.bits hw) (tup1_list_heq ht ha)) fun xs₁ xs₂ hxs => ?_
-  rcases xs₁ with ⟨r₁, ⟨⟩⟩; rcases xs₂ with ⟨r₂, ⟨⟩⟩
-  have hreq : r₁ = r₂ := (Prod.mk.inj (eq_of_heq hxs)).1
-  subst hreq
-  exact hk ((.var r₁, ()), ()) (r₁, ()) (DirectTupRel.single (t := .float f) fun _ => HEq.rfl)
-
-private theorem legalOp_sitofp_direct_heq (lt : LegalTarget)
-    {V : Ty → Type} {L : List Ty → Type}
-    {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) (n : Nat) (f : Fmt)
-    (hcode : isDirectLegalOp lt (.sitofp n f) = true)
-    (args₁ : Tup (Arg (LVar lt V)) [.bits n]) (args₂ : Tup (Arg V) [.bits n])
-    (hargs : ∀ (_ : lt.legalSig [.bits n] = [.bits n]), HEq (joinArgs lt args₁) args₂)
-    {k₁ : Tup (LVar lt V) [.float f] → Expr V L rs₁} {k₂ : Tup V [.float f] → Expr V L rs₂}
-    (hk : ∀ (xs₁ : Tup (LVar lt V) [.float f]) (xs₂ : Tup V [.float f]),
-      DirectTupRel lt V xs₁ xs₂ → HEq (k₁ xs₁) (k₂ xs₂)) :
-    HEq (legalOp lt ⟨.sitofp n f, args₁⟩ k₁) (Expr.let_ ⟨.sitofp n f, args₂⟩ k₂) := by
-  dsimp only [isDirectLegalOp] at hcode; simp only [Bool.and_eq_true] at hcode
-  obtain ⟨hn, _, hw⟩ := directBits_parts hcode.2
-  have ht := directScalarTy_spec hcode.2
-  have ha := unary_args_heq ht hargs
-  rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩
-  dsimp only [legalOp, emitSextToW]
-  have hn0 : (n == 0) = false := beq_false_ne (Nat.ne_of_gt hn)
-  have hwn : lt.widenWidth n ≤ n := Nat.le_of_eq hw
-  simp only [hn0, Bool.false_eq_true, ↓reduceIte, hwn, Bool.false_or]
-  refine expr_let_gen_heq hrs (by simp [hw]) rfl
-    (heq_of_eq1 (fun w => OpCode.sitofp w f) hw)
-    (single_tup_heq (congrArg Ty.bits hw) (tup1_list_heq ht ha)) fun xs₁ xs₂ hxs => ?_
-  rcases xs₁ with ⟨r₁, ⟨⟩⟩; rcases xs₂ with ⟨r₂, ⟨⟩⟩
-  have hreq : r₁ = r₂ := (Prod.mk.inj (eq_of_heq hxs)).1
-  subst hreq
-  exact hk ((.var r₁, ()), ()) (r₁, ()) (DirectTupRel.single (t := .float f) fun _ => HEq.rfl)
+    HEq (legalOp lt ⟨if isSigned then .sitofp n f else .uitofp n f, args₁⟩ k₁)
+      (Expr.let_ ⟨if isSigned then .sitofp n f else .uitofp n f, args₂⟩ k₂) := by
+  cases isSigned <;> simp only [eq_self, Bool.false_eq_true, ↓reduceIte] at hcode ⊢ <;>
+    dsimp only [isDirectLegalOp] at hcode <;> simp only [Bool.and_eq_true] at hcode <;>
+    obtain ⟨hn, _, hw⟩ := directBits_parts hcode.2 <;>
+    have ht := directScalarTy_spec hcode.2 <;>
+    have ha := unary_args_heq ht hargs <;>
+    rcases args₁ with ⟨a₁, ⟨⟩⟩ <;> rcases args₂ with ⟨a₂, ⟨⟩⟩ <;>
+    dsimp only [legalOp, emitSextToW] <;>
+    have hn0 : (n == 0) = false := beq_false_ne (Nat.ne_of_gt hn) <;>
+    have hwn : lt.widenWidth n ≤ n := Nat.le_of_eq hw <;>
+    (simp only [hn0, Bool.false_eq_true, ↓reduceIte]; try simp only [hwn, Bool.false_or]) <;>
+    (refine expr_let_gen_heq hrs (by simp [hw]) rfl
+      (by first
+        | exact heq_of_eq1 (fun w => OpCode.uitofp w f) hw
+        | exact heq_of_eq1 (fun w => OpCode.sitofp w f) hw)
+      (single_tup_heq (congrArg Ty.bits hw) (tup1_list_heq ht ha)) fun xs₁ xs₂ hxs => ?_
+     rcases xs₁ with ⟨r₁, ⟨⟩⟩; rcases xs₂ with ⟨r₂, ⟨⟩⟩
+     have hreq : r₁ = r₂ := (Prod.mk.inj (eq_of_heq hxs)).1
+     subst hreq
+     exact hk ((.var r₁, ()), ()) (r₁, ()) (DirectTupRel.single (t := .float f) fun _ => HEq.rfl))
 
 private theorem castArgBits_heq {V : Ty → Type} {m n : Nat} (h : m = n) (x : Arg V (.bits m)) :
     HEq (castArgBits h x) x := by
@@ -589,10 +468,10 @@ private theorem legalOp_direct_heq (lt : LegalTarget) {V : Ty → Type} {L : Lis
       (heq_of_eq1 OpCode.ofBool hw) (single_tup_heq rfl (tup1_heq rfl ha)) fun xs₁ xs₂ hxs => ?_
     rcases xs₁ with ⟨r₁, ⟨⟩⟩; rcases xs₂ with ⟨r₂, ⟨⟩⟩
     exact hk _ _ (directTupRel_bits1 hw (tup1_heq (congrArg Ty.bits hw) hxs))
-  | addc n => exact legalOp_addc_direct_heq lt hrs n hcode args₁ args₂ hargs hk
-  | subb n => exact legalOp_subb_direct_heq lt hrs n hcode args₁ args₂ hargs hk
-  | umulw n => exact legalOp_umulw_direct_heq lt hrs n hcode args₁ args₂ hargs hk
-  | smulw n => exact legalOp_smulw_direct_heq lt hrs n hcode args₁ args₂ hargs hk
+  | addc n => exact legalOp_addcSubb_direct_heq lt hrs true n hcode args₁ args₂ hargs hk
+  | subb n => exact legalOp_addcSubb_direct_heq lt hrs false n hcode args₁ args₂ hargs hk
+  | umulw n => exact legalOp_mulw_direct_heq lt hrs false n hcode args₁ args₂ hargs hk
+  | smulw n => exact legalOp_mulw_direct_heq lt hrs true n hcode args₁ args₂ hargs hk
   | udiv n | sdiv n | urem n | srem n | udiv0 n | sdiv0 n =>
     dsimp only [isDirectLegalOp] at hcode
     obtain ⟨hn, _, hw⟩ := directBits_parts hcode
@@ -736,10 +615,10 @@ private theorem legalOp_direct_heq (lt : LegalTarget) {V : Ty → Type} {L : Lis
       erw [legalFCmpTree_float]
       exact single_direct_let_heq hrs (t := .bool) rfl _
         (eq_of_heq (pair_tup_heq rfl rfl (tup1_heq rfl ha) (tup1_heq rfl hb))) hk
-  | fptoui f n => exact legalOp_fptoui_direct_heq lt hrs f n hcode args₁ args₂ hargs hk
-  | fptosi f n => exact legalOp_fptosi_direct_heq lt hrs f n hcode args₁ args₂ hargs hk
-  | uitofp n f => exact legalOp_uitofp_direct_heq lt hrs n f hcode args₁ args₂ hargs hk
-  | sitofp n f => exact legalOp_sitofp_direct_heq lt hrs n f hcode args₁ args₂ hargs hk
+  | fptoui f n => exact legalOp_fptoi_direct_heq lt hrs false f n hcode args₁ args₂ hargs hk
+  | fptosi f n => exact legalOp_fptoi_direct_heq lt hrs true f n hcode args₁ args₂ hargs hk
+  | uitofp n f => exact legalOp_itofp_direct_heq lt hrs false n f hcode args₁ args₂ hargs hk
+  | sitofp n f => exact legalOp_itofp_direct_heq lt hrs true n f hcode args₁ args₂ hargs hk
   | fcvt f g =>
     have ha := unary_args_heq rfl hargs
     rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩

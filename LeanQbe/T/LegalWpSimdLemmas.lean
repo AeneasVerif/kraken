@@ -1056,52 +1056,94 @@ theorem legalShufd_wp (target : LegalTarget) (hv : target.valid = true)
               extractLsb_128_shuffleDwords hMod (toBits (.pair a b) x) q hq imm j hj)
             k m hk
 
-theorem legalBlendw_wp (target : LegalTarget) (hv : target.valid = true)
-    {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} (imm : BitVec 8) :
+private theorem legalSimdBin_wp (target : LegalTarget) (hv : target.valid = true)
+    {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (mkCode : (u : Ty) → OpCode [u, u] [u])
+    (bvOp : {w : Nat} → BitVec w → BitVec w → BitVec w)
+    (hwp : ∀ u (x y : Val u) p, OpCode.wp (mkCode u) (x, y, ()) p =
+      (u.size ≠ 0 ∧ u.size % 128 = 0 ∧ p (ofBits u (bvOp (toBits u x) (toBits u y)), ())))
+    (scalar128 : Arg Val i32 → Arg Val i32 → Arg Val i32 → Arg Val i32 →
+      Arg Val i32 → Arg Val i32 → Arg Val i32 → Arg Val i32 →
+      (Arg Val i32 → Arg Val i32 → Arg Val i32 → Arg Val i32 → Expr Val Cont rs) → Expr Val Cont rs)
+    (hOn128 : ∀ {a0 a1 a2 a3 b0 b1 b2 b3 : Arg Val i32} {u v : BitVec 128}
+      (cont : Arg Val i32 → Arg Val i32 → Arg Val i32 → Arg Val i32 → Expr Val Cont rs)
+      (mem : Mem 64),
+      a0.val = bvLane 32 0 u → a1.val = bvLane 32 1 u → a2.val = bvLane 32 2 u →
+        a3.val = bvLane 32 3 u →
+      b0.val = bvLane 32 0 v → b1.val = bvLane 32 1 v → b2.val = bvLane 32 2 v →
+        b3.val = bvLane 32 3 v →
+      (∀ r0 r1 r2 r3 : Arg Val i32,
+        r0.val = bvLane 32 0 (bvOp u v) → r1.val = bvLane 32 1 (bvOp u v) →
+        r2.val = bvLane 32 2 (bvOp u v) → r3.val = bvLane 32 3 (bvOp u v) →
+        wp Γ Q X (cont r0 r1 r2 r3) mem) →
+      wp Γ Q X (scalar128 a0 a1 a2 a3 b0 b1 b2 b3 cont) mem)
+    (hExt : ∀ {w : Nat} (_hw : w % 128 = 0) (u v : BitVec w) q (_hq : q < w / 128)
+      j (_hj : j < 128),
+      (bvOp u v).getLsbD (128 * q + j) =
+        (bvOp (BitVec.extractLsb' (128 * q) 128 u) (BitVec.extractLsb' (128 * q) 128 v)).getLsbD j)
+    (hSplit : ∀ a b, a.size ≠ 0 ∧ a.size % 128 = 0 → b.size ≠ 0 ∧ b.size % 128 = 0 →
+      ∀ (x y : Val (.pair a b)),
+      ofBits (.pair a b) (bvOp (toBits (.pair a b) x) (toBits (.pair a b) y)) =
+        (ofBits a (bvOp (toBits a x.1) (toBits a y.1)),
+         ofBits b (bvOp (toBits b x.2) (toBits b y.2))))
+    (legalFn : (t : Ty) → Tup (Arg Val) (target.legalTys t) → Tup (Arg Val) (target.legalTys t) →
+      (Tup (Arg Val) (target.legalTys t) → Expr Val Cont rs) → Expr Val Cont rs)
+    (hlegal_pair : ∀ a b xs ys k,
+      legalFn (.pair a b) xs ys k =
+        if (Ty.pair a b).size == 0 || (Ty.pair a b).size % 128 != 0 then Expr.hlt
+        else if h : target.keepsPacked (.pair a b) then
+          let xs' := packedToTup h xs
+          let ys' := packedToTup h ys
+          if target.vecIntOpSupported (mkCode (.pair a b)) (.pair a b) false then
+            .let_ (op2 (mkCode (.pair a b)) xs'.1 ys'.1) fun (r, ()) =>
+              k (tupToPacked h (.var r, ()))
+          else legalSimdScalar128 target scalar128 (.pair a b) xs ys k
+        else if a.size != 0 && a.size % 128 == 0 && b.size != 0 && b.size % 128 == 0 then
+          let hf := Bool.eq_false_iff.mpr h
+          let (xa, xb) := tupSplit (splitToTup hf xs)
+          let (ya, yb) := tupSplit (splitToTup hf ys)
+          legalFn a xa ya fun ra => legalFn b xb yb fun rb =>
+            k (tupToSplit hf (tupAppend ra rb))
+        else legalSimdScalar128 target scalar128 (.pair a b) xs ys k)
+    (hlegal_base : ∀ t, (∀ a b, t ≠ .pair a b) → ∀ xs ys k,
+      legalFn t xs ys k =
+        if t.size == 0 || t.size % 128 != 0 then Expr.hlt
+        else legalSimdScalar128 target scalar128 t xs ys k) :
     ∀ (t : Ty), target.supportsTy t = true → t.size ≠ 0 → t.size % 128 = 0 →
     ∀ (xs ys : Tup (Arg Val) (target.legalTys t)) (x y : Val t),
       valsTup xs = encodeVal target t x → valsTup ys = encodeVal target t y →
       ∀ (k : Tup (Arg Val) (target.legalTys t) → Expr Val Cont rs) (m : Mem 64),
         (∀ res : Tup (Arg Val) (target.legalTys t),
-          valsTup res = encodeVal target t (ofBits t (blendWords (toBits t x) (toBits t y) imm)) →
+          valsTup res = encodeVal target t (ofBits t (bvOp (toBits t x) (toBits t y))) →
           wp Γ Q X (k res) m) →
-        wp Γ Q X (legalBlendw target imm t xs ys k) m
+        wp Γ Q X (legalFn t xs ys k) m
   | t, ht, hNe, hMod, xs, ys, x, y, hx, hy, k, m, hk => by
     have hBad : ∀ {u : Ty}, u.size ≠ 0 → u.size % 128 = 0 →
         (u.size == 0 || u.size % 128 != 0) = false := fun h1 h2 => by
       simp [beq_false_of_ne h1, h2]
-    have hOn128 : ∀ {a0 a1 a2 a3 b0 b1 b2 b3 : Arg Val i32} {u v : BitVec 128}
-        (cont : Arg Val i32 → Arg Val i32 → Arg Val i32 → Arg Val i32 → Expr Val Cont rs)
-          (mem : Mem 64),
-        a0.val = bvLane 32 0 u → a1.val = bvLane 32 1 u → a2.val = bvLane 32 2 u →
-          a3.val = bvLane 32 3 u →
-        b0.val = bvLane 32 0 v → b1.val = bvLane 32 1 v → b2.val = bvLane 32 2 v →
-          b3.val = bvLane 32 3 v →
-        (∀ r0 r1 r2 r3 : Arg Val i32,
-          r0.val = bvLane 32 0 (blendWords u v imm) →
-          r1.val = bvLane 32 1 (blendWords u v imm) →
-          r2.val = bvLane 32 2 (blendWords u v imm) →
-          r3.val = bvLane 32 3 (blendWords u v imm) →
-          wp Γ Q X (cont r0 r1 r2 r3) mem) →
-        wp Γ Q X (scalarBlendw128 imm a0 a1 a2 a3 b0 b1 b2 b3 cont) mem :=
-      fun cont mem ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 hcont =>
-        scalarBlendw128_wp imm ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 hcont
     cases t with
-    | bool | bits _ | float _ =>
-      dsimp only [legalBlendw]
+    | bool =>
+      rw [hlegal_base .bool (fun _ _ h => by cases h)]
       simp only [hBad hNe hMod, Bool.false_eq_true, ↓reduceIte]
-      exact legalSimdScalar128_wp target hv _ (fun u v => blendWords u v imm) hOn128
-        _ ht ⟨hNe, hMod⟩ xs ys x y hx hy _
-        (fun q hq j hj => extractLsb_128_blendWords hMod (toBits _ x) (toBits _ y) q hq imm j hj)
-        k m hk
+      exact legalSimdScalar128_wp target hv _ bvOp hOn128 _ ht ⟨hNe, hMod⟩ xs ys x y hx hy _
+        (fun q hq j hj => hExt hMod (toBits _ x) (toBits _ y) q hq j hj) k m hk
+    | bits n =>
+      rw [hlegal_base (.bits n) (fun _ _ h => by cases h)]
+      simp only [hBad hNe hMod, Bool.false_eq_true, ↓reduceIte]
+      exact legalSimdScalar128_wp target hv _ bvOp hOn128 _ ht ⟨hNe, hMod⟩ xs ys x y hx hy _
+        (fun q hq j hj => hExt hMod (toBits _ x) (toBits _ y) q hq j hj) k m hk
+    | float f =>
+      rw [hlegal_base (.float f) (fun _ _ h => by cases h)]
+      simp only [hBad hNe hMod, Bool.false_eq_true, ↓reduceIte]
+      exact legalSimdScalar128_wp target hv _ bvOp hOn128 _ ht ⟨hNe, hMod⟩ xs ys x y hx hy _
+        (fun q hq j hj => hExt hMod (toBits _ x) (toBits _ y) q hq j hj) k m hk
     | pair a b =>
-      dsimp only [legalBlendw]
-      simp only [hBad hNe hMod, Bool.false_eq_true, ↓reduceIte]
+      rw [hlegal_pair]; simp only [hBad hNe hMod, Bool.false_eq_true, ↓reduceIte]
       by_cases hPack : target.keepsPacked (.pair a b) = true
       · simp only [hPack, ↓reduceDIte]
-        by_cases hVec : target.vecIntOpSupported (.blendw (.pair a b) imm) (.pair a b) false = true
+        by_cases hVec : target.vecIntOpSupported (mkCode (.pair a b)) (.pair a b) false = true
         · simp only [hVec, ↓reduceIte, wp, Op.wp, op2, vals]
-          rw [OpCode.wp_blendw]
+          rw [hwp]
           refine ⟨hNe, hMod, ?_⟩
           have hx' : (packedToTup hPack xs).fst.val = x := by
             have h1 := valsTup_packedToTup_encode target hPack hx
@@ -1112,14 +1154,11 @@ theorem legalBlendw_wp (target : LegalTarget) (hv : target.valid = true)
             rw [valsTup_single] at h1
             exact congrArg Prod.fst h1
           rw [hx', hy']
-          apply hk
-          exact valsTup_tupToPacked_encode target hPack rfl
+          exact hk _ (valsTup_tupToPacked_encode target hPack rfl)
         · simp only [hVec, Bool.false_eq_true, ↓reduceIte]
-          exact legalSimdScalar128_wp target hv _ (fun u v => blendWords u v imm) hOn128
-            (.pair a b) ht ⟨hNe, hMod⟩ xs ys x y hx hy _
-            (fun q hq j hj =>
-              extractLsb_128_blendWords hMod (toBits (.pair a b) x) (toBits (.pair a b) y) q hq imm
-              j hj)
+          exact legalSimdScalar128_wp target hv _ bvOp hOn128 (.pair a b) ht ⟨hNe, hMod⟩
+            xs ys x y hx hy _
+            (fun q hq j hj => hExt hMod (toBits (.pair a b) x) (toBits (.pair a b) y) q hq j hj)
             k m hk
       · have hPackF : target.keepsPacked (.pair a b) = false := Bool.eq_false_iff.mpr hPack
         simp only [hPack]
@@ -1143,21 +1182,40 @@ theorem legalBlendw_wp (target : LegalTarget) (hv : target.valid = true)
             simpa [tupSplit_tupAppend] using (congrArg Prod.fst hSplitYs).symm
           have hyb : valsTup (tupSplit (splitToTup hPackF ys)).2 = encodeVal target b y.2 := by
             simpa [tupSplit_tupAppend] using (congrArg Prod.snd hSplitYs).symm
-          apply legalBlendw_wp target hv imm a hSupPair.1 haNe haMod _ _ x.1 y.1 hxa hya
+          apply legalSimdBin_wp target hv mkCode bvOp hwp scalar128 hOn128 hExt hSplit legalFn
+            hlegal_pair hlegal_base a hSupPair.1 haNe haMod _ _ x.1 y.1 hxa hya
           intro ra hRa
-          apply legalBlendw_wp target hv imm b hSupPair.2 hbNe hbMod _ _ x.2 y.2 hxb hyb
+          apply legalSimdBin_wp target hv mkCode bvOp hwp scalar128 hOn128 hExt hSplit legalFn
+            hlegal_pair hlegal_base b hSupPair.2 hbNe hbMod _ _ x.2 y.2 hxb hyb
           intro rb hRb
           apply hk
           apply valsTup_tupToSplit_encode target hPackF
-          rw [simdPair_split_blendWords a b ⟨haNe, haMod⟩ ⟨hbNe, hbMod⟩ x y imm]
-          rw [valsTup_tupAppend, hRa, hRb]
+          rw [hSplit a b ⟨haNe, haMod⟩ ⟨hbNe, hbMod⟩ x y, valsTup_tupAppend, hRa, hRb]
         · simp only [hSplit128, Bool.false_eq_true, ↓reduceIte]
-          exact legalSimdScalar128_wp target hv _ (fun u v => blendWords u v imm) hOn128
-            (.pair a b) ht ⟨hNe, hMod⟩ xs ys x y hx hy _
-            (fun q hq j hj =>
-              extractLsb_128_blendWords hMod (toBits (.pair a b) x) (toBits (.pair a b) y) q hq imm
-              j hj)
+          exact legalSimdScalar128_wp target hv _ bvOp hOn128 (.pair a b) ht ⟨hNe, hMod⟩
+            xs ys x y hx hy _
+            (fun q hq j hj => hExt hMod (toBits (.pair a b) x) (toBits (.pair a b) y) q hq j hj)
             k m hk
+
+theorem legalBlendw_wp (target : LegalTarget) (hv : target.valid = true)
+    {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} (imm : BitVec 8) :
+    ∀ (t : Ty), target.supportsTy t = true → t.size ≠ 0 → t.size % 128 = 0 →
+    ∀ (xs ys : Tup (Arg Val) (target.legalTys t)) (x y : Val t),
+      valsTup xs = encodeVal target t x → valsTup ys = encodeVal target t y →
+      ∀ (k : Tup (Arg Val) (target.legalTys t) → Expr Val Cont rs) (m : Mem 64),
+        (∀ res : Tup (Arg Val) (target.legalTys t),
+          valsTup res = encodeVal target t (ofBits t (blendWords (toBits t x) (toBits t y) imm)) →
+          wp Γ Q X (k res) m) →
+        wp Γ Q X (legalBlendw target imm t xs ys k) m :=
+  legalSimdBin_wp target hv (fun u => .blendw u imm) (fun u v => blendWords u v imm)
+    (fun u x y p => OpCode.wp_blendw u imm (x, y, ()) p) (scalarBlendw128 imm)
+    (fun _ _ ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 hc =>
+      scalarBlendw128_wp imm ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 hc)
+    (fun hw u v q hq j hj => extractLsb_128_blendWords hw u v q hq imm j hj)
+    (fun a b ha hb x y => simdPair_split_blendWords a b ha hb x y imm)
+    (legalBlendw target imm) (fun _ _ _ _ _ => rfl)
+    (fun | .bool | .bits _ | .float _ => fun _ _ _ _ => rfl
+         | .pair a b => fun h _ _ _ => absurd rfl (h a b))
 
 theorem legalAlignr_wp (target : LegalTarget) (hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} (imm : BitVec 8) :
@@ -1168,99 +1226,16 @@ theorem legalAlignr_wp (target : LegalTarget) (hv : target.valid = true)
         (∀ res : Tup (Arg Val) (target.legalTys t),
           valsTup res = encodeVal target t (ofBits t (alignBytes (toBits t x) (toBits t y) imm)) →
           wp Γ Q X (k res) m) →
-        wp Γ Q X (legalAlignr target imm t xs ys k) m
-  | t, ht, hNe, hMod, xs, ys, x, y, hx, hy, k, m, hk => by
-    have hBad : ∀ {u : Ty}, u.size ≠ 0 → u.size % 128 = 0 →
-        (u.size == 0 || u.size % 128 != 0) = false := fun h1 h2 => by
-      simp [beq_false_of_ne h1, h2]
-    have hOn128 : ∀ {a0 a1 a2 a3 b0 b1 b2 b3 : Arg Val i32} {u v : BitVec 128}
-        (cont : Arg Val i32 → Arg Val i32 → Arg Val i32 → Arg Val i32 → Expr Val Cont rs)
-          (mem : Mem 64),
-        a0.val = bvLane 32 0 u → a1.val = bvLane 32 1 u → a2.val = bvLane 32 2 u →
-          a3.val = bvLane 32 3 u →
-        b0.val = bvLane 32 0 v → b1.val = bvLane 32 1 v → b2.val = bvLane 32 2 v →
-          b3.val = bvLane 32 3 v →
-        (∀ r0 r1 r2 r3 : Arg Val i32,
-          r0.val = bvLane 32 0 (alignBytes u v imm) →
-          r1.val = bvLane 32 1 (alignBytes u v imm) →
-          r2.val = bvLane 32 2 (alignBytes u v imm) →
-          r3.val = bvLane 32 3 (alignBytes u v imm) →
-          wp Γ Q X (cont r0 r1 r2 r3) mem) →
-        wp Γ Q X (scalarAlignr128 imm a0 a1 a2 a3 b0 b1 b2 b3 cont) mem :=
-      fun cont mem ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 hcont =>
-        scalarAlignr128_wp imm ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 hcont
-    cases t with
-    | bool | bits _ | float _ =>
-      dsimp only [legalAlignr]
-      simp only [hBad hNe hMod, Bool.false_eq_true, ↓reduceIte]
-      exact legalSimdScalar128_wp target hv _ (fun u v => alignBytes u v imm) hOn128
-        _ ht ⟨hNe, hMod⟩ xs ys x y hx hy _
-        (fun q hq j hj => extractLsb_128_alignBytes hMod (toBits _ x) (toBits _ y) q hq imm j hj)
-        k m hk
-    | pair a b =>
-      dsimp only [legalAlignr]
-      simp only [hBad hNe hMod, Bool.false_eq_true, ↓reduceIte]
-      by_cases hPack : target.keepsPacked (.pair a b) = true
-      · simp only [hPack, ↓reduceDIte]
-        by_cases hVec : target.vecIntOpSupported (.alignr (.pair a b) imm) (.pair a b) false = true
-        · simp only [hVec, ↓reduceIte, wp, Op.wp, op2, vals]
-          rw [OpCode.wp_alignr]
-          refine ⟨hNe, hMod, ?_⟩
-          have hx' : (packedToTup hPack xs).fst.val = x := by
-            have h1 := valsTup_packedToTup_encode target hPack hx
-            rw [valsTup_single] at h1
-            exact congrArg Prod.fst h1
-          have hy' : (packedToTup hPack ys).fst.val = y := by
-            have h1 := valsTup_packedToTup_encode target hPack hy
-            rw [valsTup_single] at h1
-            exact congrArg Prod.fst h1
-          rw [hx', hy']
-          apply hk
-          exact valsTup_tupToPacked_encode target hPack rfl
-        · simp only [hVec, Bool.false_eq_true, ↓reduceIte]
-          exact legalSimdScalar128_wp target hv _ (fun u v => alignBytes u v imm) hOn128
-            (.pair a b) ht ⟨hNe, hMod⟩ xs ys x y hx hy _
-            (fun q hq j hj =>
-              extractLsb_128_alignBytes hMod (toBits (.pair a b) x) (toBits (.pair a b) y) q hq imm
-              j hj)
-            k m hk
-      · have hPackF : target.keepsPacked (.pair a b) = false := Bool.eq_false_iff.mpr hPack
-        simp only [hPack]
-        by_cases hSplit128 :
-          (a.size != 0 && a.size % 128 == 0 && b.size != 0 && b.size % 128 == 0) = true
-        · simp only [hSplit128, ↓reduceIte]
-          rcases (by simpa [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] using hSplit128 :
-              ((a.size ≠ 0 ∧ a.size % 128 = 0) ∧ b.size ≠ 0) ∧ b.size % 128 = 0) with
-            ⟨⟨⟨haNe, haMod⟩, hbNe⟩, hbMod⟩
-          have hSupPair : target.supportsTy a = true ∧ target.supportsTy b = true := by
-            simpa [LegalTarget.supportsTy] using ht
-          have hSplitXs := tupSplit_valsTup (fx := splitToTup hPackF xs)
-          rw [valsTup_splitToTup_encode target hPackF hx] at hSplitXs
-          have hSplitYs := tupSplit_valsTup (fx := splitToTup hPackF ys)
-          rw [valsTup_splitToTup_encode target hPackF hy] at hSplitYs
-          have hxa : valsTup (tupSplit (splitToTup hPackF xs)).1 = encodeVal target a x.1 := by
-            simpa [tupSplit_tupAppend] using (congrArg Prod.fst hSplitXs).symm
-          have hxb : valsTup (tupSplit (splitToTup hPackF xs)).2 = encodeVal target b x.2 := by
-            simpa [tupSplit_tupAppend] using (congrArg Prod.snd hSplitXs).symm
-          have hya : valsTup (tupSplit (splitToTup hPackF ys)).1 = encodeVal target a y.1 := by
-            simpa [tupSplit_tupAppend] using (congrArg Prod.fst hSplitYs).symm
-          have hyb : valsTup (tupSplit (splitToTup hPackF ys)).2 = encodeVal target b y.2 := by
-            simpa [tupSplit_tupAppend] using (congrArg Prod.snd hSplitYs).symm
-          apply legalAlignr_wp target hv imm a hSupPair.1 haNe haMod _ _ x.1 y.1 hxa hya
-          intro ra hRa
-          apply legalAlignr_wp target hv imm b hSupPair.2 hbNe hbMod _ _ x.2 y.2 hxb hyb
-          intro rb hRb
-          apply hk
-          apply valsTup_tupToSplit_encode target hPackF
-          rw [simdPair_split_alignBytes a b ⟨haNe, haMod⟩ ⟨hbNe, hbMod⟩ x y imm]
-          rw [valsTup_tupAppend, hRa, hRb]
-        · simp only [hSplit128, Bool.false_eq_true, ↓reduceIte]
-          exact legalSimdScalar128_wp target hv _ (fun u v => alignBytes u v imm) hOn128
-            (.pair a b) ht ⟨hNe, hMod⟩ xs ys x y hx hy _
-            (fun q hq j hj =>
-              extractLsb_128_alignBytes hMod (toBits (.pair a b) x) (toBits (.pair a b) y) q hq imm
-              j hj)
-            k m hk
+        wp Γ Q X (legalAlignr target imm t xs ys k) m :=
+  legalSimdBin_wp target hv (fun u => .alignr u imm) (fun u v => alignBytes u v imm)
+    (fun u x y p => OpCode.wp_alignr u imm (x, y, ()) p) (scalarAlignr128 imm)
+    (fun _ _ ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 hc =>
+      scalarAlignr128_wp imm ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 hc)
+    (fun hw u v q hq j hj => extractLsb_128_alignBytes hw u v q hq imm j hj)
+    (fun a b ha hb x y => simdPair_split_alignBytes a b ha hb x y imm)
+    (legalAlignr target imm) (fun _ _ _ _ _ => rfl)
+    (fun | .bool | .bits _ | .float _ => fun _ _ _ _ => rfl
+         | .pair a b => fun h _ _ _ => absurd rfl (h a b))
 
 theorem legalShufb_wp (target : LegalTarget) (hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} :
@@ -1271,99 +1246,15 @@ theorem legalShufb_wp (target : LegalTarget) (hv : target.valid = true)
         (∀ res : Tup (Arg Val) (target.legalTys t),
           valsTup res = encodeVal target t (ofBits t (shuffleBytes (toBits t x) (toBits t y))) →
           wp Γ Q X (k res) m) →
-        wp Γ Q X (legalShufb target t xs ys k) m
-  | t, ht, hNe, hMod, xs, ys, x, y, hx, hy, k, m, hk => by
-    have hBad : ∀ {u : Ty}, u.size ≠ 0 → u.size % 128 = 0 →
-        (u.size == 0 || u.size % 128 != 0) = false := fun h1 h2 => by
-      simp [beq_false_of_ne h1, h2]
-    have hOn128 : ∀ {a0 a1 a2 a3 b0 b1 b2 b3 : Arg Val i32} {u v : BitVec 128}
-        (cont : Arg Val i32 → Arg Val i32 → Arg Val i32 → Arg Val i32 → Expr Val Cont rs)
-          (mem : Mem 64),
-        a0.val = bvLane 32 0 u → a1.val = bvLane 32 1 u → a2.val = bvLane 32 2 u →
-          a3.val = bvLane 32 3 u →
-        b0.val = bvLane 32 0 v → b1.val = bvLane 32 1 v → b2.val = bvLane 32 2 v →
-          b3.val = bvLane 32 3 v →
-        (∀ r0 r1 r2 r3 : Arg Val i32,
-          r0.val = bvLane 32 0 (shuffleBytes u v) →
-          r1.val = bvLane 32 1 (shuffleBytes u v) →
-          r2.val = bvLane 32 2 (shuffleBytes u v) →
-          r3.val = bvLane 32 3 (shuffleBytes u v) →
-          wp Γ Q X (cont r0 r1 r2 r3) mem) →
-        wp Γ Q X (scalarShufb128 a0 a1 a2 a3 b0 b1 b2 b3 cont) mem :=
-      fun cont mem ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 hcont =>
-        scalarShufb128_wp ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 hcont
-    cases t with
-    | bool | bits _ | float _ =>
-      dsimp only [legalShufb]
-      simp only [hBad hNe hMod, Bool.false_eq_true, ↓reduceIte]
-      exact legalSimdScalar128_wp target hv _ shuffleBytes hOn128
-        _ ht ⟨hNe, hMod⟩ xs ys x y hx hy _
-        (fun q hq j hj => extractLsb_128_shuffleBytes hMod (toBits _ x) (toBits _ y) q hq j hj)
-        k m hk
-    | pair a b =>
-      dsimp only [legalShufb]
-      simp only [hBad hNe hMod, Bool.false_eq_true, ↓reduceIte]
-      by_cases hPack : target.keepsPacked (.pair a b) = true
-      · simp only [hPack, ↓reduceDIte]
-        by_cases hVec : target.vecIntOpSupported (.shufb (.pair a b)) (.pair a b) false = true
-        · simp only [hVec, ↓reduceIte, wp, Op.wp, op2, vals]
-          rw [OpCode.wp_shufb]
-          refine ⟨hNe, hMod, ?_⟩
-          have hx' : (packedToTup hPack xs).fst.val = x := by
-            have h1 := valsTup_packedToTup_encode target hPack hx
-            rw [valsTup_single] at h1
-            exact congrArg Prod.fst h1
-          have hy' : (packedToTup hPack ys).fst.val = y := by
-            have h1 := valsTup_packedToTup_encode target hPack hy
-            rw [valsTup_single] at h1
-            exact congrArg Prod.fst h1
-          rw [hx', hy']
-          apply hk
-          exact valsTup_tupToPacked_encode target hPack rfl
-        · simp only [hVec, Bool.false_eq_true, ↓reduceIte]
-          exact legalSimdScalar128_wp target hv _ shuffleBytes hOn128
-            (.pair a b) ht ⟨hNe, hMod⟩ xs ys x y hx hy _
-            (fun q hq j hj =>
-              extractLsb_128_shuffleBytes hMod (toBits (.pair a b) x) (toBits (.pair a b) y) q hq j
-              hj)
-            k m hk
-      · have hPackF : target.keepsPacked (.pair a b) = false := Bool.eq_false_iff.mpr hPack
-        simp only [hPack]
-        by_cases hSplit128 :
-          (a.size != 0 && a.size % 128 == 0 && b.size != 0 && b.size % 128 == 0) = true
-        · simp only [hSplit128, ↓reduceIte]
-          rcases (by simpa [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] using hSplit128 :
-              ((a.size ≠ 0 ∧ a.size % 128 = 0) ∧ b.size ≠ 0) ∧ b.size % 128 = 0) with
-            ⟨⟨⟨haNe, haMod⟩, hbNe⟩, hbMod⟩
-          have hSupPair : target.supportsTy a = true ∧ target.supportsTy b = true := by
-            simpa [LegalTarget.supportsTy] using ht
-          have hSplitXs := tupSplit_valsTup (fx := splitToTup hPackF xs)
-          rw [valsTup_splitToTup_encode target hPackF hx] at hSplitXs
-          have hSplitYs := tupSplit_valsTup (fx := splitToTup hPackF ys)
-          rw [valsTup_splitToTup_encode target hPackF hy] at hSplitYs
-          have hxa : valsTup (tupSplit (splitToTup hPackF xs)).1 = encodeVal target a x.1 := by
-            simpa [tupSplit_tupAppend] using (congrArg Prod.fst hSplitXs).symm
-          have hxb : valsTup (tupSplit (splitToTup hPackF xs)).2 = encodeVal target b x.2 := by
-            simpa [tupSplit_tupAppend] using (congrArg Prod.snd hSplitXs).symm
-          have hya : valsTup (tupSplit (splitToTup hPackF ys)).1 = encodeVal target a y.1 := by
-            simpa [tupSplit_tupAppend] using (congrArg Prod.fst hSplitYs).symm
-          have hyb : valsTup (tupSplit (splitToTup hPackF ys)).2 = encodeVal target b y.2 := by
-            simpa [tupSplit_tupAppend] using (congrArg Prod.snd hSplitYs).symm
-          apply legalShufb_wp target hv a hSupPair.1 haNe haMod _ _ x.1 y.1 hxa hya
-          intro ra hRa
-          apply legalShufb_wp target hv b hSupPair.2 hbNe hbMod _ _ x.2 y.2 hxb hyb
-          intro rb hRb
-          apply hk
-          apply valsTup_tupToSplit_encode target hPackF
-          rw [simdPair_split_shuffleBytes a b ⟨haNe, haMod⟩ ⟨hbNe, hbMod⟩ x y]
-          rw [valsTup_tupAppend, hRa, hRb]
-        · simp only [hSplit128, Bool.false_eq_true, ↓reduceIte]
-          exact legalSimdScalar128_wp target hv _ shuffleBytes hOn128
-            (.pair a b) ht ⟨hNe, hMod⟩ xs ys x y hx hy _
-            (fun q hq j hj =>
-              extractLsb_128_shuffleBytes hMod (toBits (.pair a b) x) (toBits (.pair a b) y) q hq j
-              hj)
-            k m hk
+        wp Γ Q X (legalShufb target t xs ys k) m :=
+  legalSimdBin_wp target hv .shufb shuffleBytes
+    (fun u x y p => OpCode.wp_shufb u (x, y, ()) p) scalarShufb128
+    (fun _ _ ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 hc =>
+      scalarShufb128_wp ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 hc)
+    (fun hw u v q hq j hj => extractLsb_128_shuffleBytes hw u v q hq j hj)
+    simdPair_split_shuffleBytes (legalShufb target) (fun _ _ _ _ _ => rfl)
+    (fun | .bool | .bits _ | .float _ => fun _ _ _ _ => rfl
+         | .pair a b => fun h _ _ _ => absurd rfl (h a b))
 
 
 end LegalWp

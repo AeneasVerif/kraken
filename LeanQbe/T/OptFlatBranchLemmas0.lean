@@ -34,28 +34,6 @@ open TailDup
 
 /-! ## 1. `validateDupPlanFlat` Equivalence -/
 
-local macro "dup_val_step" p:Lean.Parser.Tactic.elimTarget "," eq1:Lean.Parser.Tactic.rwRule ","
-    eq2:Lean.Parser.Tactic.rwRule "," e:term "," next:tactic : tactic => `(tactic| (
-  obtain ⟨_, h⟩ := Option.isSome_iff_exists.1 $e
-  dsimp only [denote]; rw [h]; dsimp only
-  cases $p with
-  | node1 _ => rw [$eq1, $eq2]; dsimp only; $next
-  | leaf | node2 _ _ | group _ _ _ => rw [$eq1, $eq2]))
-
-local macro "dup_val_ret" eq1:Lean.Parser.Tactic.rwRule ","
-    eq2:Lean.Parser.Tactic.rwRule : term =>
-  `(fun plan vs' hΓ _ _ _ hwf => by
-    obtain ⟨_, h⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf)
-    dsimp only [denote]; rw [h]; dsimp only
-    cases plan <;> rw [$eq1, $eq2])
-
-local macro "dup_val_exit" eq1:Lean.Parser.Tactic.rwRule ","
-    eq2:Lean.Parser.Tactic.rwRule : term =>
-  `(fun plan _ args hΓ _ _ _ hwf => by
-    obtain ⟨_, h⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf)
-    dsimp only [denote]; rw [h]; dsimp only
-    cases plan <;> rw [$eq1, $eq2])
-
 private theorem validateDupPlanFlat_both {rs : List Ty} :
     (∀ (tf : TFlat rs) {Γ Δ vs ls inVD} {_outVD : Nat} {inLD} {_outLD : Nat} {inVE inLE}
       (plan : DupPlan),
@@ -75,13 +53,13 @@ private theorem validateDupPlanFlat_both {rs : List Ty} :
     (LR := fun Δ inLD inLE ls => CtxTypes Δ ls ∧ TrieCtxMatch inLD inLE ls) ⟨
     fun plan op k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_let hwf
-      dup_val_step plan, validateDupPlanFlat.eq_def, validatePlan.eq_def,
+      t_plan_val_step plan, validateDupPlanFlat.eq_def, validatePlan.eq_def,
         denoteArgs_isSome_of_checkArgs hΓ ha,
         (exact ih (outVD' := 0) (outLD' := 0) _ (CtxTypes.push (Tup.units _) hΓ)
           (trieCtxMatch_insertTupEnv hmV _) hlr hk),
     fun plan t a k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
-      dup_val_step plan, validateDupPlanFlat.eq_def, validatePlan.eq_def,
+      t_plan_val_step plan, validateDupPlanFlat.eq_def, validatePlan.eq_def,
         denoteArg_isSome_of_checkArg hΓ ha,
         (exact ih (outVD' := 0) (outLD' := 0) _ (.cons hΓ) (hmV.cons t ()) hlr hk),
     fun plan v a k hΓ _ hmV hlr hwf ih => by
@@ -96,7 +74,7 @@ private theorem validateDupPlanFlat_both {rs : List Ty} :
       | leaf | node2 _ _ | group _ _ _ => rw [validateDupPlanFlat.eq_def, validatePlan.eq_def],
     fun plan f bs args k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_call hwf
-      dup_val_step plan, validateDupPlanFlat.eq_def, validatePlan.eq_def,
+      t_plan_val_step plan, validateDupPlanFlat.eq_def, validatePlan.eq_def,
         denoteArgs_isSome_of_checkArgs hΓ ha,
         (exact ih (outVD' := 0) (outLD' := 0) _ (CtxTypes.push (Tup.units bs) hΓ)
           (trieCtxMatch_insertTupEnv hmV _) hlr hk),
@@ -116,8 +94,8 @@ private theorem validateDupPlanFlat_both {rs : List Ty} :
       cases plan with
       | leaf => rw [validateDupPlanFlat.eq_def, validatePlan.eq_def]; dsimp only; rw [hres]; rfl
       | node1 _ | node2 _ _ | group _ _ _ => rw [validateDupPlanFlat.eq_def, validatePlan.eq_def],
-    dup_val_ret validateDupPlanFlat.eq_def, validatePlan.eq_def,
-    dup_val_exit validateDupPlanFlat.eq_def, validatePlan.eq_def,
+    t_plan_val_ret validateDupPlanFlat.eq_def, validatePlan.eq_def,
+    t_plan_val_exit validateDupPlanFlat.eq_def, validatePlan.eq_def,
     fun plan _ _ _ _ _ => by
       dsimp only [denote]; cases plan <;> rw [validateDupPlanFlat.eq_def, validatePlan.eq_def],
     @fun sig _ Δ _ _ inVD outVD inLD outLD inVE inLE plan bodies k _ hΔ _ hlr hwf ihB ihK => by
@@ -211,28 +189,6 @@ private theorem rewriteKeptBlocks_nil_eq {rs : List Ty} :
     rw [rewriteKeptBlocks.eq_def]; dsimp only [filterActsSig]
     exact rewriteKeptBlocks_nil_eq acts' bs ovd old
 
-local macro "dup_rw_step" p:Lean.Parser.Tactic.elimTarget "," eq1:Lean.Parser.Tactic.rwRule ","
-    eq2:Lean.Parser.Tactic.rwRule "," rw_a:Lean.Parser.Tactic.rwRule "," ctor:term ","
-    next:tactic : tactic => `(tactic| (
-  dsimp only [denote]; rw [$rw_a]; dsimp only
-  cases $p with
-  | node1 _ =>
-    rw [$eq1, $eq2]; dsimp only [flattenOp, toTFlat]
-    refine congrArg $ctor ?_; $next
-  | leaf | node2 _ _ | group _ _ _ => rw [$eq1, $eq2]; rfl))
-
-local macro "dup_rw_ret" eq1:Lean.Parser.Tactic.rwRule ","
-    eq2:Lean.Parser.Tactic.rwRule : term =>
-  `(fun plan vs' hΓ _ hmV _ hwf => by
-    dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV vs' hwf]; dsimp only
-    cases plan <;> rw [$eq1, $eq2] <;> rfl)
-
-local macro "dup_rw_exit" eq1:Lean.Parser.Tactic.rwRule ","
-    eq2:Lean.Parser.Tactic.rwRule : term =>
-  `(fun plan _ args hΓ _ hmV _ hwf => by
-    dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args hwf]; dsimp only
-    cases plan <;> rw [$eq1, $eq2] <;> rfl)
-
 private theorem rewriteDupFlat_both {rs : List Ty} :
     (∀ (tf : TFlat rs) {Γ Δ vs ls inVD outVD inLD outLD inVE inLE} (plan : DupPlan),
       CtxTypes Γ vs → CtxTypes Δ ls → TrieCtxMatch inVD inVE vs →
@@ -254,14 +210,14 @@ private theorem rewriteDupFlat_both {rs : List Ty} :
   refine relSim_mutual ⟨
     @fun ts _ Δ _ _ inVD outVD _ _ inVE _ plan op k hΓ _ hmV hmL hwf ih => by
       obtain ⟨ha, hk⟩ := wf_let hwf
-      dup_rw_step plan, rewriteExpr.eq_def, rewriteDupFlat.eq_def,
+      t_plan_rw_step plan, rewriteExpr.eq_def, rewriteDupFlat.eq_def,
         denoteArgs_eq_some_resolveEnvArgs hΓ hmV op.args ha, TFlat.let_ _, {
         have hfresh := trieCtxMatch_insertFreshWith (fun _ _ od => Arg.var od) hmV ts outVD
         rw [mkFreshVar_eq_toArgTup] at hfresh
         exact ih _ (ctxTypes_pushTup_rev _ hΓ) hfresh hmL hk },
     @fun _ Δ _ _ _ outVD _ _ _ _ plan t a k hΓ _ hmV hmL hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
-      dup_rw_step plan, rewriteExpr.eq_def, rewriteDupFlat.eq_def,
+      t_plan_rw_step plan, rewriteExpr.eq_def, rewriteDupFlat.eq_def,
         denoteArg_eq_some_resolveEnvArg hΓ hmV a ha, TFlat.load t _,
         (exact ih _ (.cons hΓ) (hmV.cons t (Arg.var outVD)) hmL hk),
     fun plan v a k hΓ _ hmV hmL hwf ih => by
@@ -276,7 +232,7 @@ private theorem rewriteDupFlat_both {rs : List Ty} :
       | leaf | node2 _ _ | group _ _ _ => rw [rewriteExpr.eq_def, rewriteDupFlat.eq_def]; rfl,
     @fun _ _ Δ _ _ inVD outVD _ _ inVE _ plan f bs args k hΓ _ hmV hmL hwf ih => by
       obtain ⟨ha, hk⟩ := wf_call hwf
-      dup_rw_step plan, rewriteExpr.eq_def, rewriteDupFlat.eq_def,
+      t_plan_rw_step plan, rewriteExpr.eq_def, rewriteDupFlat.eq_def,
         denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha, TFlat.call f bs _, {
         have hfresh := trieCtxMatch_insertFreshWith (fun _ _ od => Arg.var od) hmV bs outVD
         rw [mkFreshVar_eq_toArgTup] at hfresh
@@ -307,8 +263,8 @@ private theorem rewriteDupFlat_both {rs : List Ty} :
           | keep _ | dead => exact False.elim hm
           | dup _ => exact (hm _ _ _).symm
       | node1 _ | node2 _ _ | group _ _ _ => rw [rewriteExpr.eq_def, rewriteDupFlat.eq_def]; rfl,
-    dup_rw_ret rewriteExpr.eq_def, rewriteDupFlat.eq_def,
-    dup_rw_exit rewriteExpr.eq_def, rewriteDupFlat.eq_def,
+    t_plan_rw_ret rewriteExpr.eq_def, rewriteDupFlat.eq_def,
+    t_plan_rw_exit rewriteExpr.eq_def, rewriteDupFlat.eq_def,
     fun plan _ _ _ _ _ => by
       dsimp only [denote]; cases plan <;> rw [rewriteExpr.eq_def, rewriteDupFlat.eq_def] <;> rfl,
     @fun sig _ Δ vs ls inVD outVD inLD outLD inVE inLE plan bodies k _ hΔ _ hmL hwf ihB ihK => by

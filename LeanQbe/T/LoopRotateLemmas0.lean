@@ -27,20 +27,20 @@ open LoopRotate
 
 /-! ## Decidable equality and tuple plumbing helpers -/
 
-theorem tysDecEq_self_isTrue (dts : List Ty) : tysDecEq dts dts = isTrue rfl := by
+@[grind =] theorem tysDecEq_self_isTrue (dts : List Ty) : tysDecEq dts dts = isTrue rfl := by
   cases h : tysDecEq dts dts with | isTrue _ => rfl | isFalse hne => exact absurd rfl hne
 
-theorem tyDecEq_self_isTrue (t : Ty) : tyDecEq t t = isTrue rfl := by
+@[grind =] theorem tyDecEq_self_isTrue (t : Ty) : tyDecEq t t = isTrue rfl := by
   cases h : tyDecEq t t with | isTrue _ => rfl | isFalse hne => exact absurd rfl hne
 
 /-- Heterogeneous-tuple concatenation preserves `vals` pointwise. -/
-theorem vals_tupAppend : {as bs : List Ty} → (x : Tup (Arg Val) as) →
+@[grind =] theorem vals_tupAppend : {as bs : List Ty} → (x : Tup (Arg Val) as) →
     (y : Tup (Arg Val) bs) → vals (tupAppend x y) = tupAppend (vals x) (vals y)
   | [], _, (), _ => rfl
   | _ :: _, _, (_, x), y => Prod.ext rfl (vals_tupAppend x y)
 
 /-- `tupSplit` is the exact inverse of `tupAppend`. -/
-theorem tupSplit_tupAppend {f : Ty → Type} : {as bs : List Ty} → (xs : Tup f as) →
+@[grind =] theorem tupSplit_tupAppend {f : Ty → Type} : {as bs : List Ty} → (xs : Tup f as) →
     (ys : Tup f bs) → tupSplit as (tupAppend xs ys) = (xs, ys)
   | [], _, (), _ => rfl
   | _ :: _, _, (_, x), ys => by dsimp only [tupAppend, tupSplit]; rw [tupSplit_tupAppend x ys]
@@ -93,17 +93,17 @@ theorem tupWiden_tail_cast {V : Ty → Type} {t : Ty} {ts : List Ty} {bs₁ bs�
     ((none : OptArg V t), tupWiden ts bs₁ (Eq.mp h x)) = (none, tupWiden ts bs₂ ys) := by
   subst hb; have hxy : Eq.mp h x = ys := eq_of_heq ((cast_heq h x).trans hx); rw [hxy]
 
-theorem tupSelectArgs_nil_mask {V : Ty → Type} {t : Ty} {ts : List Ty}
+@[grind =] theorem tupSelectArgs_nil_mask {V : Ty → Type} {t : Ty} {ts : List Ty}
     (a : Arg V t) (as : Tup (Arg V) ts) :
     tupSelectArgs (t :: ts) [] (a, as) = (a, tupSelectArgs ts [] as) := by
   dsimp only [tupSelectArgs]; split; exact eq_mpr_of_heq _ _ _ .rfl; contradiction
 
-theorem tupSelectArgs_true {V : Ty → Type} {t : Ty} {ts : List Ty} {bs : List Bool}
+@[grind =] theorem tupSelectArgs_true {V : Ty → Type} {t : Ty} {ts : List Ty} {bs : List Bool}
     (a : Arg V t) (as : Tup (Arg V) ts) :
     tupSelectArgs (t :: ts) (true :: bs) (a, as) = (a, tupSelectArgs ts bs as) := by
   dsimp only [tupSelectArgs]; split; exact eq_mpr_of_heq _ _ _ .rfl; contradiction
 
-theorem tupSelectArgs_false {V : Ty → Type} {t : Ty} {ts : List Ty} {bs : List Bool}
+@[grind =] theorem tupSelectArgs_false {V : Ty → Type} {t : Ty} {ts : List Ty} {bs : List Bool}
     (a : Arg V t) (as : Tup (Arg V) ts) :
     tupSelectArgs (t :: ts) (false :: bs) (a, as) = tupSelectArgs ts bs as := by
   dsimp only [tupSelectArgs]; split; contradiction; exact eq_mpr_of_heq _ _ _ .rfl
@@ -132,16 +132,16 @@ theorem tupSelectArgs_argRel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
       dsimp only [filterTys]
       simpa only [h, Bool.false_eq_true, ↓reduceIte] using tupSelectVals ts bs.tail vs
 
-theorem tupSelectVals_nil_mask {t : Ty} {ts : List Ty} (v : Val t) (vs : Tup Val ts) :
+@[grind =] theorem tupSelectVals_nil_mask {t : Ty} {ts : List Ty} (v : Val t) (vs : Tup Val ts) :
     tupSelectVals (t :: ts) [] (v, vs) = (v, tupSelectVals ts [] vs) := by
   dsimp only [tupSelectVals]; split; exact eq_mpr_of_heq _ _ _ .rfl; contradiction
 
-theorem tupSelectVals_true {t : Ty} {ts : List Ty} {bs : List Bool}
+@[grind =] theorem tupSelectVals_true {t : Ty} {ts : List Ty} {bs : List Bool}
     (v : Val t) (vs : Tup Val ts) :
     tupSelectVals (t :: ts) (true :: bs) (v, vs) = (v, tupSelectVals ts bs vs) := by
   dsimp only [tupSelectVals]; split; exact eq_mpr_of_heq _ _ _ .rfl; contradiction
 
-theorem tupSelectVals_false {t : Ty} {ts : List Ty} {bs : List Bool}
+@[grind =] theorem tupSelectVals_false {t : Ty} {ts : List Ty} {bs : List Bool}
     (v : Val t) (vs : Tup Val ts) :
     tupSelectVals (t :: ts) (false :: bs) (v, vs) = tupSelectVals ts bs vs := by
   dsimp only [tupSelectVals]; split; contradiction; exact eq_mpr_of_heq _ _ _ .rfl
@@ -163,7 +163,8 @@ theorem tupWiden_false_eq {V : Ty → Type} {t : Ty} {ts : List Ty} {bs : List B
     tupWiden (t :: ts) (false :: bs) xs = (none, tupWiden ts bs ys) := by
   subst h; dsimp only [tupWiden]; split; contradiction; exact tupWiden_tail_cast rfl _ _ _ .rfl
 
-theorem vals_tupSelectArgs : {ts : List Ty} → (bs : List Bool) → (args : Tup (Arg Val) ts) →
+@[grind =] theorem vals_tupSelectArgs :
+    {ts : List Ty} → (bs : List Bool) → (args : Tup (Arg Val) ts) →
     vals (tupSelectArgs ts bs args) = tupSelectVals ts bs (vals args)
   | [], _, () => rfl
   | _ :: _, [], (_, args) => by
@@ -247,7 +248,8 @@ theorem vals_tupSelectArgs_optVarsToArgs_tupWiden : (ts : List Ty) → (sub sup 
   | s :: ss, ms, (ys, rest), tl =>
     tupAppend (tupSelectVals s.tys (ms.headD []) ys) (hdrSelect ss ms.tail rest tl)
 
-theorem splitTail_hdrSelect {tail : List Ty} : (hdr : HdrPlan) → (ms : List (List Bool)) →
+@[grind =] theorem splitTail_hdrSelect {tail : List Ty} :
+    (hdr : HdrPlan) → (ms : List (List Bool)) →
     (hv : HdrVals hdr) → (tl : Tup Val tail) → splitTail hdr ms (hdrSelect hdr ms hv tl) = tl
   | [], _, (), _ => rfl
   | _ :: ss, ms, (_, rest), tl => by
