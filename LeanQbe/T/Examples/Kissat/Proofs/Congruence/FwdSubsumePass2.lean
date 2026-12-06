@@ -217,8 +217,8 @@ public theorem fs_size_cv_le {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullH
                                .let_ ⟨.mul i64, (.var pl1.1, (.imm 4, ()))⟩ fun pl2 =>
                                .let_ ⟨.add i64, (.var pTmp, (.var pl2.1, ()))⟩ fun pl3 =>
                                .load i32 (.var pl3.1) fun lr0 =>
-                               fs_subsumption_expr pRepr pArena pVals pLitMark pW2 pWvec
-                                 wstkC tl p57.1 p63.2.2.2.1 csz cref lr0 p62.1 fun p72 =>
+                               fs_subsumption_expr pRepr pArena pVals pLitMark pTmp pW2 pWvec
+                                 wstkC tl p57.1 p63.2.2.2.1 cref lr0 p62.1 fun p72 =>
                                fs_clear_lm_expr pLitMark pTmp p63.2.2.2.1
                                  (.group (sig := [[i64, .bool, .bool]]) (fun _Jfin => .cons
                                     (fun pfin =>
@@ -921,8 +921,7 @@ private theorem fs_pass2_body_wp (Γ : Env)
                      fsteps_nogrp
                      ftactic =>
                       clear hm_tw
-                      refine fs_subsumption_wp Γ hFind hstk hcr_ref_k
-                        (by rw [har_k]; exact hng_c) (by rw [har_k]; exact hcsz_eq)
+                      refine fs_subsumption_wp Γ hFind hstk
                         (tl := tl) (by rw [htk21]; omega)
                         hlr0_lt hmsz_cv hmk_ok hmk ?_
                       intro tk_k _ lr _ sub_k vs_cl m_cl htkk_le hlr_lt hst_cl hne_cl hm_cl

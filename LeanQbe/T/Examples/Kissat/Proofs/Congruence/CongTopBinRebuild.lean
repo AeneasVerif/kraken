@@ -1000,19 +1000,14 @@ private theorem cg_save_bins_wp (Γ : Env)
                 .jump Js2.1 (.var eq1.1, ()))
                (.jump Js2.1 (.var p.1, ())))
             (.jump Js2.1 (.var p.1, ())))
-         (.let_ ⟨.add i64, (.var hp, (.imm 1072, ()))⟩ fun acc1 =>
-          .load i64 (.var acc1.1) fun cc =>
-          .let_ ⟨.add i64, (.var cc, (.var p.1, ()))⟩ fun cc' =>
-          .let_ ⟨.add i64, (.var hp, (.imm 1072, ()))⟩ fun acc2 =>
-          .store (t := i64) (.var cc'.1) (.var acc2.1)
-          (.group (sig := [[]]) (fun _Jfl => .cons (fun _ => .jump Jret.1 ()) .nil)
+         (.group (sig := [[]]) (fun _Jfl => .cons (fun _ => .jump Jret.1 ()) .nil)
            fun Jfl =>
            .let_ ⟨.cmp .ugt i64 .bool rfl, (.var p.1, (.imm 0, ()))⟩ fun cpos =>
            .jnz (.var cpos.1)
              (.jnz (.var do_br) (.jump Jfl.1 ())
                (.call (as := [i64]) (bs := []) "kissat_flush_binary_watches" (.var hp, ())
                   fun _ => .jump Jfl.1 ()))
-             (.jump Jfl.1 ())))) .nil)
+             (.jump Jfl.1 ()))) .nil)
      fun Js1 => .jump Js1.1 (.imm 0, (.imm 0, ())))
     (.jump Jret.1 ())
 
@@ -1105,9 +1100,6 @@ private theorem cg_post_restore_wp (Γ : Env)
                 · sym =>
                     fsteps_nogrp
                     ftactic =>
-                      let h_cc := h.set_cong_cnt (h.cong_cnt + eq_cnt)
-                      have hstc := cg_coreState_with_cong_cnt hst (h.cong_cnt + eq_cnt)
-                      have hlmc : CongLitMarksClear h_cc.max_vars.toNat vs.lit_mark := hlm
                       refine wp_join_group (ts := [])
                         (fun () mf => ∃ hf vsf, CongCoreState F0 F_cur congAllArrs h0 hf vs0 vsf ∧
                           CongLitMarksClear hf.max_vars.toNat vsf.lit_mark ∧
@@ -1116,51 +1108,39 @@ private theorem cg_post_restore_wp (Γ : Env)
                         fun Jfl hJfl => by
                           sym =>
                             fsteps_nogrp
-                            · ftactic =>
-                                refine ⟨h_cc, vs, hstc, hlmc, ?_⟩
-                                rw [ArrSet.congr_hdr (h := h_cc) (h' := h) rfl]
-                                fold_pk; framecalc
+                            · ftactic => exact ⟨h, vs, hst, hlm, hm⟩
                             · ftactic =>
                                 have hsub_fl : ∀ a ∈ collectFlushArrs, a ∈ congAllArrs := by
                                   decide
                                 c0_hcall hFlush
-                                refine ⟨h_cc, F_cur, h_cc.arena_len.toNat, vs.arena, vs,
-                                  ArrSet h_cc (congAllArrs.filter (· ∉ collectFlushArrs)) vs ⋆
-                                    R,
-                                  cg_watchHdrBounds_of_denseHdr hstc.core.bounds,
-                                  (fun _ ha => hstc.arr_lens _ (hsub_fl _ ha)),
-                                  hstc.core.witness.watches, ?_,
+                                refine ⟨h, F_cur, h.arena_len.toNat, vs.arena, vs,
+                                  ArrSet h (congAllArrs.filter (· ∉ collectFlushArrs)) vs ⋆ R,
+                                  cg_watchHdrBounds_of_denseHdr hst.core.bounds,
+                                  (fun _ ha => hst.arr_lens _ (hsub_fl _ ha)),
+                                  hst.core.witness.watches, ?_,
                                   fun wv' ws' wso' wl' wu' nb' mf hwb' hlen' hbo' hmf => ?_⟩
                                 · refine sep_cast
-                                    (P := Eq (h_cc.At hp) ⋆ ArrSet h congAllArrs vs ⋆ R)
-                                    (by fold_pk; framecalc) ?_
-                                  rw [← ArrSet.congr_hdr (h := h_cc) (h' := h) rfl,
-                                    cg_carve_flushBins]; ac_rfl
-                                let hf := collectFlushHdr h_cc wl' wu' nb'
+                                    (P := Eq (h.At hp) ⋆ ArrSet h congAllArrs vs ⋆ R) hm ?_
+                                  rw [cg_carve_flushBins]; ac_rfl
+                                let hf := collectFlushHdr h wl' wu' nb'
                                 let vs_fb := ((vs.set .watch_vec wv').set .watch_stk ws').set
                                   .wsort wso'
                                 let vsf := cgOverlay collectFlushArrs vs_fb vs
-                                have hstf := cg_coreState_of_flushBins hstc hwb' hlen' hbo'
-                                have hlmf : CongLitMarksClear hf.max_vars.toNat
-                                    vsf.lit_mark := by
-                                  change CongLitMarksClear hf.max_vars.toNat
-                                    (vsf.get .lit_mark)
+                                have hstf := cg_coreState_of_flushBins hst hwb' hlen' hbo'
+                                have hlmf : CongLitMarksClear hf.max_vars.toNat vsf.lit_mark := by
+                                  change CongLitMarksClear hf.max_vars.toNat (vsf.get .lit_mark)
                                   rw [cgOverlay_not_mem (a := .lit_mark) (by decide)]
-                                  exact hlmc
+                                  exact hlm
                                 have hmf_all : (Eq (hf.At hp) ⋆
                                     ArrSet hf congAllArrs vsf ⋆ R) mf := by
                                   rw [cgOverlay_arrSet hsub_fl congAllArrs_nodup (by decide)]
                                   have hre : ArrSet hf
                                       (congAllArrs.filter (· ∉ collectFlushArrs)) vs =
-                                      ArrSet h_cc
-                                        (congAllArrs.filter (· ∉ collectFlushArrs)) vs :=
-                                    ArrSet.congr_hdr (h := hf) (h' := h_cc) rfl
+                                      ArrSet h (congAllArrs.filter (· ∉ collectFlushArrs)) vs :=
+                                    ArrSet.congr_hdr (h := hf) (h' := h) rfl
                                   rw [hre]; framecalc
                                 exact hJfl () mf ⟨hf, vsf, hstf, hlmf, hmf_all⟩
-                            · ftactic =>
-                                refine ⟨h_cc, vs, hstc, hlmc, ?_⟩
-                                rw [ArrSet.congr_hdr (h := h_cc) (h' := h) rfl]
-                                fold_pk; framecalc
+                            · ftactic => exact ⟨h, vs, hst, hlm, hm⟩
         · ftactic => exact ⟨h, vs, hst, hlm, hm⟩
 
 /-! ## 6. Complete V2 Tail Expression & WP Proof -/

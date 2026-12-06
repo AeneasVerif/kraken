@@ -1538,7 +1538,9 @@ private theorem ev_tag1_dedup_wp (Γ : Env)
 /-! ## 5. Canonical XOR-Gate WP Theorem (`ev_tag1_wp`) -/
 
 private def t1SubstLit (is_simp : Bool) (mode dst_lit x : BitVec 32) : BitVec 32 :=
-  if is_simp = false ∧ x = mode then dst_lit else x
+  if is_simp = false ∧ x = mode then dst_lit
+  else if is_simp = false ∧ x = (mode ^^^ 1#32) then (dst_lit ^^^ 1#32)
+  else x
 
 private theorem t1_rawS_xor {F_cur : List (List Nat)} {scr tmp : List (BitVec 32)}
     {g_n eff_n : Nat} {lhs mode dst_lit : BitVec 32} {is_simp : Bool}
@@ -1571,7 +1573,9 @@ private theorem t1_rawS_xor {F_cur : List (List Nat)} {scr tmp : List (BitVec 32
     dsimp only [Function.comp, t1SubstLit]
     split
     · rename_i hsp; rw [hsp.2]; exact (litEquiv_eval hα (hmode_eqv hsp.1)).symm
-    · rfl
+    · split
+      · rename_i hsp; rw [hsp.2]; exact (litEquiv_eval hα (ev_litEquiv_xor1 (hmode_eqv hsp.1))).symm
+      · rfl
   have hfold : ∀ xs : List (BitVec 32),
       xorEvalList α (xs.map BitVec.toNat) =
         (xs.map (fun x => evalLitVal α x.toNat)).foldr (fun b acc => b != acc) false := by
@@ -1633,9 +1637,7 @@ private theorem t1_eval_loop_wp (Γ : Env)
       .store (t := i32) (.var v767) (.var v765) (
       evL2 (.add i32) (.var p548_1) (.imm 1) fun v768 =>
       .jump J756 (.var v762, (.var v768, ())) ) ) ) .nil) fun (J653, ()) =>
-      .jnz (.var is_simp) (.jump J653 (.var ld652, ())) (
-      evCmp32 .eq (.var ld652) (.var mode) fun v654 =>
-      .jnz (.var v654) (.jump J653 (.var dst_lit, ())) (.jump J653 (.var ld652, ())) ) ) (
+      evSubstIsSimpExpr is_simp ld652 mode dst_lit J653 ) (
       K p548_0 p548_1 ) ) .nil)
       fun (J548, ()) => .jump J548 (.imm 0, (.imm 0, (.imm 0, ())))) m0 := by
   let rawS := (tmp0.take eff_a.toNat).map (t1SubstLit is_simp mode dst_lit)
@@ -1682,8 +1684,10 @@ private theorem t1_eval_loop_wp (Γ : Env)
             have hr0_lt : r0.toNat < 2 * cv := by
               dsimp only [r0, t1SubstLit]; split
               · rename_i hsp; exact (hmode_eqv hsp.1).1
-              · have h := htmp_lt il.toNat hil_lt
-                rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at h
+              · split
+                · rename_i hsp; exact ev_bv32_xor1_lt_cv (hmode_eqv hsp.1).1
+                · have h := htmp_lt il.toNat hil_lt
+                  rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at h
             have hr0_vlen : r0.toNat < vals0.length := by omega
             have hdrop_il : (rawS.drop il.toNat).map BitVec.toNat =
                 r0.toNat :: (rawS.drop (il.toNat + 1)).map BitVec.toNat := by
@@ -1789,23 +1793,7 @@ private theorem t1_eval_loop_wp (Γ : Env)
                               exact t1_il_step_eval α hfl h1),
                             by framecalc using hm_new⟩) ?_
             intro J653 hJ653
-            cases is_simp
-            · sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    refine ⟨?_, rfl⟩
-                    dsimp only [r0, t1SubstLit]
-                    rw [← hget_il, ite_eq_left ⟨rfl, hc⟩]
-                · ftactic =>
-                    refine ⟨?_, rfl⟩
-                    dsimp only [r0, t1SubstLit]
-                    rw [← hget_il, ite_eq_right (fun h => hc h.2)]
-            · sym =>
-                fsteps_nogrp
-                ftactic =>
-                  refine ⟨?_, rfl⟩
-                  dsimp only [r0, t1SubstLit]
-                  rw [← hget_il, ite_eq_right (by simp)]
+            exact ev_subst_is_simp_wp Γ (hJ653 _ mk ⟨by rw [hget_il]; rfl, rfl⟩)
         · ftactic =>
             have hil_eq : il.toNat = eff_a.toNat := by omega
             refine hK fl na tmp mk hfl (Nat.le_trans hna_il hil_eff) htl hlt_t ?_ hmk
