@@ -133,8 +133,42 @@ run_meta do
   checkNoForbiddenMods "AsmV2NativeBridgeArm64Test" env.header.moduleNames
     (fun m => isForbiddenX64Mod m || isForbiddenVecMod m || isForbiddenVllMod m ||
       modContains m "Arm64.Asm.")
+  -- Cross-check `native/Test/VerifiedKernelTest.lean` embedded `lratArm64Hex` & entry offset
+  -- byte-for-byte against `NativeLratBytes.lratImg.image`.
+  let vkSrc ← IO.FS.readFile "native/Test/VerifiedKernelTest.lean"
+  let hexDigit (n : Nat) : Char :=
+    if n < 10 then Char.ofNat (48 + n) else Char.ofNat (87 + n)
+  let wantHex : String := Id.run do
+    let bs := lratImg.image.text
+    let mut out : Array Char := Array.mkEmpty (bs.size * 2)
+    for i in [:bs.size] do
+      let b := (bs.get! i).toNat
+      out := out.push (hexDigit (b / 16))
+      out := out.push (hexDigit (b % 16))
+    return String.ofList out.toList
+  let extractHex (marker : String) : String := Id.run do
+    let parts := vkSrc.splitOn marker
+    if parts.length < 2 then return ""
+    let rest := parts[1]!
+    let block := (rest.splitOn "\n  ]").headD ""
+    let mut acc := ""
+    for ln in block.splitOn "\n" do
+      let qs := ln.splitOn "\""
+      if qs.length >= 3 then acc := acc ++ qs[1]!
+    return acc
+  let gotHex := extractHex "private def lratArm64Hex : String := String.join"
+  if gotHex != wantHex then
+    throwError ("VerifiedKernelTest.lean lratArm64Hex drift: " ++
+      s!"embedded len={gotHex.length / 2} vs live {lratImg.image.text.size}")
+  let some wantEntry := lratImg.image.entry? "lrat_check_bytes"
+    | throwError "NativeLratBytes.lratImg.image missing lrat_check_bytes entry"
+  let entryNeedle :=
+    s!"| .aarch64 => do return (← hexDecodeIO \"lratArm64Hex\" lratArm64Hex, {wantEntry})"
+  if (vkSrc.splitOn entryNeedle).length < 2 then
+    throwError s!"VerifiedKernelTest.lean arm64 entry offset drift (expected {wantEntry})"
   IO.println ("OK (AsmV2NativeBridgeArm64Test): assembleArm64CodeImage checkValid, " ++
-    s!"CodeBlob size={blob.bytes.size}, closed RUP+RAT accept/reject Returns, axioms PASS")
+    s!"CodeBlob size={blob.bytes.size}, VerifiedKernelTest hex parity " ++
+    s!"({lratImg.image.text.size} B, entry {wantEntry}), closed RUP+RAT Returns, axioms PASS")
 
 #print axioms lratArm64_codeBlob_and_entry
 #print axioms lratArm64_unsat_from_returns

@@ -146,7 +146,7 @@ def compute_rdeps(
         f = raw.strip()
         if not f:
             continue
-        if f in FAIL_CLOSED_FILES:
+        if f in FAIL_CLOSED_FILES or f.startswith(("native/", "attest/")):
             return None
         p = root / f
         if not p.is_file():

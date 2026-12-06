@@ -55,6 +55,10 @@ open LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
 
 public section
 section KeyDefinitions
+/-- `armTarget.Defined h l`: label `l` occurs in `h.prog`. -/
+public theorem armTarget_Defined_def (h : Host) (l : Sym) :
+    armTarget.Defined h l ↔
+      ∃ k : Nat, (armTarget.mach.prog h)[k]? = some (armTarget.frame.label l) := Iff.rfl
 /-- Meaning of `armTarget.FnSpec`: every `(args, m)` satisfying `spec` reaches return `ra` with
 `Q rets m'`, restored `X19..X29`/`SP`, and `Exit` stack, or a valid tail/exit call (`X`). -/
 public theorem armFnSpec_def (h : Host) (sym : Sym) {as bs : List Ty} (spec : Spec as bs)

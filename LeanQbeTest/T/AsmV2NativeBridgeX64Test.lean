@@ -131,8 +131,42 @@ run_meta do
   checkNoForbiddenMods "AsmV2NativeBridgeX64Test" env.header.moduleNames
     (fun m => isForbiddenArmMod m || isForbiddenVllMod m ||
       modContains m "Amd64.Asm.")
+  -- Cross-check `native/Test/VerifiedKernelTest.lean` embedded `lratX64Hex` & entry offset
+  -- byte-for-byte against `NativeLratBytes.lratImg`.
+  let vkSrc ← IO.FS.readFile "native/Test/VerifiedKernelTest.lean"
+  let hexDigit (n : Nat) : Char :=
+    if n < 10 then Char.ofNat (48 + n) else Char.ofNat (87 + n)
+  let wantHex : String := Id.run do
+    let bs := lratImg.text
+    let mut out : Array Char := Array.mkEmpty (bs.size * 2)
+    for i in [:bs.size] do
+      let b := (bs.get! i).toNat
+      out := out.push (hexDigit (b / 16))
+      out := out.push (hexDigit (b % 16))
+    return String.ofList out.toList
+  let extractHex (marker : String) : String := Id.run do
+    let parts := vkSrc.splitOn marker
+    if parts.length < 2 then return ""
+    let rest := parts[1]!
+    let block := (rest.splitOn "\n  ]").headD ""
+    let mut acc := ""
+    for ln in block.splitOn "\n" do
+      let qs := ln.splitOn "\""
+      if qs.length >= 3 then acc := acc ++ qs[1]!
+    return acc
+  let gotHex := extractHex "private def lratX64Hex : String := String.join"
+  if gotHex != wantHex then
+    throwError ("VerifiedKernelTest.lean lratX64Hex drift: " ++
+      s!"embedded len={gotHex.length / 2} vs live {lratImg.text.size}")
+  let some wantEntry := lratImg.entry? "lrat_check_bytes"
+    | throwError "NativeLratBytes.lratImg missing lrat_check_bytes entry"
+  let entryNeedle :=
+    s!"| .x86_64 => do return (← hexDecodeIO \"lratX64Hex\" lratX64Hex, {wantEntry})"
+  if (vkSrc.splitOn entryNeedle).length < 2 then
+    throwError s!"VerifiedKernelTest.lean x64 entry offset drift (expected {wantEntry})"
   IO.println ("OK (AsmV2NativeBridgeX64Test): assembleX64CodeImage checkValid, CodeBlob size=" ++
-    s!"{blob.bytes.size}, closed RUP+RAT accept/reject Returns, axioms PASS")
+    s!"{blob.bytes.size}, VerifiedKernelTest hex parity ({lratImg.text.size} B, " ++
+    s!"entry {wantEntry}), closed RUP+RAT accept/reject Returns, axioms PASS")
 
 #print axioms lratX64_codeBlob_and_entry
 #print axioms lratX64_unsat_from_returns

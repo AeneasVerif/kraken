@@ -20,11 +20,12 @@ into a closed SysV x86-64 certificate `fullCert` (`entry stack bound = 1816 B`):
    workspace, and `1816 B` stack returns to `ra` preserving callee-saved registers and heap framing
    with `%rax ∈ {0#64, 10#64, 20#64}`: `%rax = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧
    cnf.Unsat` AND `%rax = 10#64 → ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α`.
-3. `run_unsat`, `run_unsat_php`, `run_unsat_cdcl`, & `run_sat`: Unconditional closed concrete
-   Kraken runs on `fullCert.host` terminating at `x64Init.ra0`: `run_unsat` (`20#64`, `(x1)∧(¬x1)`),
-   `run_unsat_php` (`20#64`, `PHP(3,2)`, `¬ UnitUnsatTrace`, `kissat_lucky`), `run_unsat_cdcl`
-   (`20#64`, `3v8c`, genuine CDCL: `conflicts = 5`, `decisions = 3`, `learned_lits = 2`,
-   `inconsistent = 1`), and `run_sat` (`10#64`, `"p cnf 1 1\n1 0\n"`, `¬ satCnf.Unsat ∧ ∃ α, Sat`).
+3. `run_unsat`, `run_unsat_maxB`, `run_unsat_php`, `run_unsat_cdcl`, & `run_sat`: Unconditional
+   closed concrete Kraken runs on `fullCert.host` terminating at `x64Init.ra0`: `run_unsat`
+   (`20#64`, `(x1)∧(¬x1)`), `run_unsat_maxB` (`2048 B`), `run_unsat_php` (`20#64`, `PHP(3,2)`,
+   `¬ UnitUnsatTrace`, `kissat_lucky`), `run_unsat_cdcl` (`20#64`, `3v8c`, genuine CDCL:
+   `conflicts = 5`, `decisions = 3`, `learned_lits = 2`, `inconsistent = 1`), and `run_sat`
+   (`10#64`, `"p cnf 1 1\n1 0\n"`, `¬ satCnf.Unsat ∧ ∃ α, Sat`).
 4. `fid_x64_emit_eq`, `fid_x64_obj_sound`, & `fid_x64_obj_sound_aligned`: `compileModule` on
    `FEmitData.{fns, hints}` equals `(fullCert.code, fullCert.bounds)`; whenever `lowerDirectives
    globals fullCert.code loopAlign true = .ok lm` with `lm.relocs = []`, `lm.bytes` is
@@ -69,6 +70,10 @@ public theorem x64Target_Defined_def (h : _root_.Host) (l : Sym) :
 /-- `x64Target.Exit sp n`: caller-freed `n + 8`-byte stack region `[sp - n, sp + 8)`. -/
 public theorem x64Target_Exit_def (sp : BitVec 64) (n : Nat) :
     x64Target.Exit sp n = region (sp - BitVec.ofNat 64 n) (n + 8) := rfl
+
+/-- `fullEnv` is the canonical `454`-function Kissat 4.0.4 specification table. -/
+public theorem fullEnv_def : fullEnv = Env.ofTable fullSpecs := rfl
+
 /-- `x64Target.FnSpec h sym spec n nX`: Kraken assembly-level execution satisfies `spec` on SysV
 entry states with `n`-byte stack + frame `R`, returning via `Q` or exiting cleanly via `X`. -/
 public theorem x64Target_FnSpec_def (h : _root_.Host) (sym : Sym) {as bs : List Ty}
@@ -219,7 +224,20 @@ theorem run_unsat :
           nvM6UnsatWorkPtr, BitVec.ofNat 64 m6NvWorkLen, 16#64, ()))
         (x64Target.mach.labelAddr fullCert.host "kissat_solve_bytes")) :=
   LeanQbe.T.Amd64.KissatFidelity.run_unsat
-
+/-- Unconditional concrete-host x86-64 UNSAT execution (`%rax = 20#64`) at `2048B` ceiling. -/
+theorem run_unsat_maxB :
+    Eventually (x64Target.mach.step fullCert.host)
+      (fun st => x64Target.mach.pc st = x64Init.ra0 ∧
+        x64Target.mach.getGpr (x64Target.mach.data st) x64Init.ret0 = 20#64 ∧
+        (x64Target.mach.mem (x64Target.mach.data st) =⋆
+          (fun m' => nvM6UnsatCnf.Unsat ∧
+            (bytes nvM6CnfPtr nvM6UnsatBytes ⋆ region nvM6UnsatWorkPtr m6NvWorkLen ⋆ emp) m') ⋆
+          x64Target.Exit x64Init.sp0 2048 ⋆ emp))
+      (x64Target.mach.mkState (x64Init.initState (as := [i64, i64, i64, i64, i64]) 2048
+        (m6NvPayload nvM6UnsatBytes) (nvM6CnfPtr, BitVec.ofNat 64 nvM6UnsatBytes.length,
+          nvM6UnsatWorkPtr, BitVec.ofNat 64 m6NvWorkLen, 16#64, ()))
+        (x64Target.mach.labelAddr fullCert.host "kissat_solve_bytes")) :=
+  LeanQbe.T.Amd64.KissatFidelity.run_unsat_maxB
 /-- Unconditional concrete-host x86-64 `PHP(3,2)` UNSAT run (`¬ UnitUnsatTrace`, `lucky`). -/
 theorem run_unsat_php :
     Eventually (x64Target.mach.step fullCert.host)
@@ -235,7 +253,6 @@ theorem run_unsat_php :
           phpWorkPtr, BitVec.ofNat 64 m6NvWorkLen, 1024#64, ()))
         (x64Target.mach.labelAddr fullCert.host "kissat_solve_bytes")) :=
   LeanQbe.T.Amd64.KissatFidelityNvPhp.run_unsat_php
-
 /-- Unconditional concrete-host x86-64 `3v8c` genuine-CDCL UNSAT run (`¬ UnitUnsatTrace`,
 `conflicts = 5 ≥ 1`, `decisions = 3 ≥ 1`, `learned_lits = 2 ≥ 1`, `inconsistent = 1`). -/
 theorem run_unsat_cdcl :
@@ -257,7 +274,6 @@ theorem run_unsat_cdcl :
           cdclWorkPtr, BitVec.ofNat 64 m6NvWorkLen, 1024#64, ()))
         (x64Target.mach.labelAddr fullCert.host "kissat_solve_bytes")) :=
   LeanQbe.T.Amd64.KissatFidelityNvCdcl.run_unsat_cdcl
-
 /-- Unconditional concrete-host x86-64 SAT run (`%rax = 10#64`, `¬ satCnf.Unsat ∧ ∃ α, Sat`). -/
 theorem run_sat :
     Eventually (x64Target.mach.step fullCert.host)
@@ -273,7 +289,6 @@ theorem run_sat :
           satWorkPtr, BitVec.ofNat 64 m6NvWorkLen, 1024#64, ()))
         (x64Target.mach.labelAddr fullCert.host "kissat_solve_bytes")) :=
   LeanQbe.T.Amd64.KissatFidelityNvPhp.run_sat
-
 section ObjEmit
 open LeanQbe.T.Asm LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Examples.Kissat.Build.Amd64
 /-- Kernel `compileModule` equality: computable `FEmitData.{fns, hints}` emit `fullCert.code`. -/
@@ -357,6 +372,9 @@ end
 /-- info: 'LeanQbe.Claims.X64.KissatFidelity.run_unsat' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms run_unsat
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.run_unsat_maxB' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms run_unsat_maxB
 /-- info: 'LeanQbe.Claims.X64.KissatFidelity.run_unsat_php' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms run_unsat_php

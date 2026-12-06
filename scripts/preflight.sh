@@ -298,16 +298,16 @@ if errs:
 PY
 fi
 
-# 3c3. Claims X64/Arm64 parity guard when LeanQbe/Claims/ changes (<0.2s).
+# 3c3. Claims X64/Arm64 parity guard when LeanQbe/Claims/ or parity script changes (<0.5s).
 if [ -f "$ROOT/scripts/check_claims_parity.py" ]; then
   claims_changed="$({
     if git rev-parse --verify "${BASE}^{commit}" >/dev/null 2>&1; then
-      git diff --name-only "$BASE" -- LeanQbe/Claims/ 2>/dev/null || true
+      git diff --name-only --diff-filter=ACMRD "$BASE" 2>/dev/null || true
     else
-      git diff --name-only HEAD -- LeanQbe/Claims/ 2>/dev/null || true
+      git diff --name-only --diff-filter=ACMRD HEAD 2>/dev/null || true
     fi
-    git ls-files --others --exclude-standard LeanQbe/Claims/ 2>/dev/null || true
-  } | head -n 1 || true)"
+    git ls-files --others --exclude-standard LeanQbe/Claims 2>/dev/null || true
+  } | grep -E '^(LeanQbe/Claims/|scripts/check_claims_parity\.py$)' || true)"
   if [ -n "$claims_changed" ]; then
     echo "== preflight: 3c3. LeanQbe/Claims/ X64/Arm64 parity guard (<1s) =="
     timeout 15 python3 -B "$ROOT/scripts/check_claims_parity.py" --root "$ROOT"

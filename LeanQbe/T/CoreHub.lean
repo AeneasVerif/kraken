@@ -310,6 +310,7 @@ public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.Spec
 public import LeanQbe.T.Native.Std3Guard
 public import LeanQbe.T.Native.Std3GuardElab
+public import LeanQbe.T.Native.Std3GuardSyntax
 public import LeanQbe.T.Native.VerifiedImage
 public import LeanQbe.T.Notation
 public import LeanQbe.T.NotationSugar

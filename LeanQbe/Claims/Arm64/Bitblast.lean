@@ -55,6 +55,41 @@ open LeanQbe.T.Examples.Bitblast.Spec
 public section
 
 section KeyDefinitions
+/-- `armTarget.Defined h l`: label `l` occurs in `h.prog`. -/
+public theorem armTarget_Defined_def (h : _root_.Host) (l : Sym) :
+    armTarget.Defined h l ↔
+      ∃ k : Nat, (armTarget.mach.prog h)[k]? = some (armTarget.frame.label l) := Iff.rfl
+
+/-- `armTarget.FnSpec h sym spec n nX`: machine execution satisfies `spec` on valid AAPCS64
+entry states with `n`-byte stack + frame `R`, returning via `Q` or exiting cleanly via `X`. -/
+public theorem armTarget_FnSpec_def (h : _root_.Host) (sym : Sym) {as bs : List Ty}
+    (spec : Spec as bs) (n nX : Nat) :
+    armTarget.FnSpec h sym spec n nX ↔
+      ∀ (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost), spec args m Q X →
+      ∀ (s : armTarget.mach.MData) (ra : armTarget.mach.Addr) (R : Mem 64 → Prop),
+        armTarget.ArgsIn args s → armTarget.frameSpec.raReg s ra →
+        armTarget.frameSpec.spEntry (armTarget.mach.getGpr s armTarget.frame.sp) →
+        (armTarget.mach.mem s =⋆ Eq m ⋆
+          armTarget.Entry (armTarget.mach.getGpr s armTarget.frame.sp) ra n ⋆ R) →
+        Eventually (armTarget.mach.step h) (fun st =>
+          (armTarget.mach.pc st = ra ∧ ∃ rets m', Q rets m' ∧
+            armTarget.RetsIn rets (armTarget.mach.data st) ∧
+            armTarget.Restored s (armTarget.mach.data st) ∧
+            (armTarget.mach.mem (armTarget.mach.data st) =⋆
+              Eq m' ⋆ armTarget.Exit (armTarget.mach.getGpr s armTarget.frame.sp) n ⋆ R)) ∨
+          (∃ sym' cs xs m', X sym' cs xs m' ∧ armTarget.Defined h sym' ∧
+            armTarget.mach.pc st = armTarget.mach.labelAddr h sym' ∧
+            armTarget.ArgsIn xs (armTarget.mach.data st) ∧
+            armTarget.frameSpec.spEntry
+              (armTarget.mach.getGpr (armTarget.mach.data st) armTarget.frame.sp) ∧
+            ∃ (ra' : armTarget.mach.Addr) (n' : Nat) (F : Mem 64 → Prop),
+              nX ≤ n' ∧ n' + armTarget.frame.raBytes ≤ 2 ^ 64 ∧
+              armTarget.frameSpec.raReg (armTarget.mach.data st) ra' ∧
+              (armTarget.mach.mem (armTarget.mach.data st) =⋆ Eq m' ⋆
+                armTarget.Entry (armTarget.mach.getGpr (armTarget.mach.data st) armTarget.frame.sp)
+                  ra' n' ⋆ F ⋆ R)))
+          (armTarget.mach.mkState s (armTarget.mach.labelAddr h sym)) := Iff.rfl
+
 /-- `bvSolveBytesSpec`: preserves `(bytes progPtr progBytes ⋆ region workPtr workCap ⋆ R)`,
 guarantees `20#64 → ∀ prog, BVProg.parse = some prog → prog.Unsat`, plus trivial-UNSAT. -/
 public theorem bvSolveBytesSpec_def (progPtr progLen workPtr workCap fuel : BitVec 64)
@@ -96,6 +131,10 @@ public theorem bvSolveBytesAriscaSpec_def :
               Wasm.WasmMemInv true vmCtx memBase memLen' memCap Rhost m') →
             Q (ret, ⟨⟩) m' := rfl
 end KeyDefinitions
+
+/-- Signature legality for all functions in `KLinked.kbMod` on `armLegalTarget`. -/
+theorem kb_arm64_legalSigAll : LegalSigAll armLegalTarget KLinked.kbMod.fns :=
+  T.Arm64.BitblastPlanFidelity.kb_arm64_legalSigAll
 
 /-- Entry stack bound guarantee for `"bv_solve_bytes"` in `KLinked.kbCert`. -/
 theorem kb_arm64_bound_le : KLinked.kbCert.bound "bv_solve_bytes" ≤ 2048 :=
