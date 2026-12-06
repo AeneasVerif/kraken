@@ -12,10 +12,10 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.InitHelpers
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # Kissat Initial Scalar Normalization Equivalence (`Kissat.DetReloc.InitScalarBridge`)

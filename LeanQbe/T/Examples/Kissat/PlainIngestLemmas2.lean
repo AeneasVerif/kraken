@@ -4,12 +4,12 @@ public import LeanQbe.T.Examples.Kissat.PlainIngestLemmas1
 import LeanQbe.T.Frontend.C0.RecordBytesElab
 meta import LeanQbe.T.Frontend.C0.RecordBytesElab
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import Lean.Elab.Tactic
-meta import LeanQbe.T.Logic.C0HeadStep
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.Std.Join
 
 /-!
 # Soundness Proofs for Kissat `D-Plain` Tables & Initialization (`Stage 3`, Part 2)
