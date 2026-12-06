@@ -107,7 +107,7 @@ private theorem collatzCheck_wp (Γ : Env) (n fuel : BitVec 64) (m : Mem 64)
   obtain ⟨f', hf'⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hfpos)
   refine ⟨fun hodd => ⟨fun _ => hxQ 0#64 (fun h => by cases h), fun hov => ?_⟩,
     fun heven => ?_⟩
-  · have hle : x.toNat ≤ 6148914691236517204 := by bv_omega
+  · have hle : x.toNat ≤ 6148914691236517204 := by simp [BitVec.ult] at hov; omega
     have hmul : (x * 3 + 1 : BitVec 64).toNat = 3 * x.toNat + 1 := by bv_omega
     refine hlt (f - 1).toNat _ _ (by omega) ⟨rfl, rfl, fun rc hrc => hxQ rc (fun h => ?_)⟩
     have hmod : x.toNat % 2 ≠ 0 := fun hz => hodd <| BitVec.eq_of_toNat_eq <| by
