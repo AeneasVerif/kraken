@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `bn_sub` (`Runtime.Proofs.BigNum.bn_sub`)
@@ -49,14 +50,14 @@ public theorem bn_sub_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
   sym =>
     fsteps_nogrp
     · tactic =>
-        have hna0 : na.toNat = 0 := by c0_bv_omega
+        have hna0 : na.toNat = 0 := by bv_omega
         have hdiff0 : limbsVal (aXs.take na.toNat) - limbsVal (bXs.take nb.toNat) = 0 := by
           rw [hna0, limbsVal_take_zero]; omega
         simpa [hdiff0, limbLenNat_zero, limbsVal_take_zero] using
           hQ outXs m rfl (by rw [hdiff0, limbLenNat_zero]; exact Nat.zero_le _)
             (by rw [hdiff0, limbLenNat_zero, limbsVal_take_zero]) hm
     · tactic =>
-        have hnaPos : 0 < na.toNat := by c0_bv_omega
+        have hnaPos : 0 < na.toNat := by bv_omega
         refine wp_pair_up_loop 0 na.toNat na.isLt (α := List (BitVec 64))
           (fun i borrow outXs' mL => outXs'.length = outXs.length ∧
             limbsVal (outXs'.take i) + limbsVal (bXs.take (min i nb.toNat)) =
@@ -75,7 +76,7 @@ public theorem bn_sub_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
         sym =>
           fsteps_nogrp
           · tactic =>
-              have hlt : i < na.toNat := by c0_bv_omega
+              have hlt : i < na.toNat := by bv_omega
               have hi8 : (BitVec.ofNat 64 i * 8#64).toNat / 8 = i := by
                 rw [bv64_mul8_toNat, hiToNat, Nat.mod_eq_of_lt (by omega),
                   Nat.mul_div_right _ (by decide)]
@@ -99,15 +100,15 @@ public theorem bn_sub_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
                 sym =>
                   fsteps
                   · tactic =>
-                      have hiB : i < nb.toNat := by c0_bv_omega
+                      have hiB : i < nb.toNat := by bv_omega
                       simp only [hi8]
                       exact hJb (bXs[i]'(Nat.lt_of_lt_of_le hiB hnb), ()) mL
                         ⟨by simp [vbRef, hiB], rfl⟩
                   · tactic =>
-                      have hniB : ¬ i < nb.toNat := by c0_bv_omega
+                      have hniB : ¬ i < nb.toNat := by bv_omega
                       exact hJb (0#64, ()) mL ⟨by simp [vbRef, hniB], rfl⟩
           · tactic =>
-              have hiEq : i = na.toNat := by c0_bv_omega
+              have hiEq : i = na.toNat := by bv_omega
               subst hiEq
               have hBMinEq : limbsVal (bXs.take (min na.toNat nb.toNat)) =
                   limbsVal (bXs.take nb.toNat) := by

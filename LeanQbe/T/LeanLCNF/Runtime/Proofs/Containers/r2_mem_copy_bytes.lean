@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `r2_mem_copy_bytes` (`Runtime.Proofs.Containers.r2_mem_copy_bytes`)
@@ -68,7 +69,7 @@ public theorem r2_mem_copy_bytes_wp (Γ : Env) :
             omega
         · tactic =>
             have hiLen : (List.take iNat srcData).length = iNat := List.length_take_of_le (by omega)
-            refine ⟨iNat + 1, by omega, by apply BitVec.eq_of_toNat_eq; simp, ?_⟩
+            refine ⟨iNat + 1, by omega, by bv_omega, ?_⟩
             have htake : List.take (iNat + 1) srcData =
                 List.take iNat srcData ++ Int.toBytes 1 (BitVec.ofInt 8
                   (Int.ofBytes (List.take 1 (List.drop iNat srcData)))).toInt := by

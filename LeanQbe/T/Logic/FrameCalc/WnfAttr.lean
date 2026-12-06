@@ -117,6 +117,8 @@ def simpAtLocationSym {δ : Type} (tacName : String) (mvarId : MVarId) (loc : Lo
       let mut ids := #[]
       for d in (← getLCtx) do
         if !d.isImplementationDetail && !d.isAuxDecl && (← isProp d.type) then
+          let ty ← instantiateMVars d.type
+          if ← FC.isSpatialHyp ty then continue
           ids := ids.push d.fvarId
       return ids
     for i in [:fvarIds.size] do

@@ -896,12 +896,11 @@ theorem lowerCases_sound {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
                 rw [h1Mod] at hrEv
                 have hrEv' : LArg.eval ρ' (Ty.bits 64) r = some (BitVec.ofNat 64 tag) := by
                   have hvSelf : BitVec.setWidth 64 v = v := by
-                    apply BitVec.eq_of_toNat_eq
-                    simp only [BitVec.toNat_setWidth, Nat.mod_eq_of_lt v.isLt]
+                    have := v.isLt
+                    bv_omega
                   have hvEq : BitVec.ofNat 64 tag = v >>> 1 := by
                     rw [htagEq, hvSelf]
-                    apply BitVec.eq_of_toNat_eq
-                    simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (v >>> 1).isLt]
+                    bv_omega
                   rw [hvEq]; exact hrEv
                 exact dispatchAlts_wp (by omega) htagLt cs ds (n + 1) n' ek ρ' JL r
                   hneCD hcsPat hdsPat hmonoCD hhw hek hrEv' hrId
@@ -970,8 +969,7 @@ theorem lowerCases_sound {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
                       rw [h1Mod] at hrEvS
                       have hvEq : v64 >>> 1 = BitVec.ofNat 64 tag := by
                         rw [hb]
-                        apply BitVec.eq_of_toNat_eq
-                        simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (v64 >>> 1).isLt]
+                        bv_omega
                       exact hj J' rS ρS mem (BitVec.ofNat 64 tag)
                         (JEnvAgreeBelow.refl _ J') (hvEq ▸ hrEvS) ⟨rfl, rfl⟩
                     · exact absurd hvBit ‹_›
@@ -989,11 +987,9 @@ theorem lowerCases_sound {m : LcModule} {env : LEnv} {Δ : HEnv} {Γ : Env}
                       subst hekEq
                       have hsetW :
                           BitVec.setWidth 64 (BitVec.ofNat 8 o.tag) = BitVec.ofNat 64 tag := by
+                        have := hoWf.2.2.2.2.2.1
                         rw [hoTag]
-                        apply BitVec.eq_of_toNat_eq
-                        have hlt8 : o.tag < 2 ^ 8 := hoWf.2.2.2.2.2.1
-                        have hlt64 : o.tag < 2 ^ 64 := Nat.lt_trans hlt8 (by decide)
-                        simp [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hlt8, Nat.mod_eq_of_lt hlt64]
+                        bv_omega
                       exact hj J' t64 ρ64 mem (BitVec.ofNat 64 tag)
                         (JEnvAgreeBelow.refl _ J') (hsetW ▸ ht64Ev) ⟨rfl, rfl⟩
 

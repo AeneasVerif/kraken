@@ -31,11 +31,8 @@ open Std.ExtHashMap
 
 private theorem pure_mono {α : Type} (a : α) : LMMono (pure a : LM α) := by
   intro n a' n' h
-  rw [lm_pure_run] at h
-  injection h with hp
-  have hn : n = n' := congrArg Prod.snd hp
-  subst hn
-  exact Nat.le_refl _
+  lm_step at h
+  omega
 
 theorem incRef_mono {x : LArg} {cnt : Nat} {k : LM LExpr} (hk : LMMono k) :
     LMMono (incRef x cnt k) := by
@@ -54,29 +51,18 @@ theorem emitInc_mono {x : LArg} {ty : LcTy} {cnt : Nat} {chk : Bool} {k : LM LEx
     · exact incRef_mono hk
     · refine isScalarObj_mono fun _ => withJoin_mono (fun _ => hk) fun _ => ?_
       intro n e n' hrun
-      rw [lm_bind_run] at hrun
-      rcases hrun with ⟨eInc, n1, heInc, hpure⟩
-      rw [lm_pure_run] at hpure
-      injection hpure with hpr
-      have hn1 : n1 = n' := congrArg Prod.snd hpr
-      subst hn1
-      exact incRef_mono (pure_mono _) n eInc n1 heInc
+      lm_bind_pure hrun => eInc heInc
+      exact incRef_mono (pure_mono _) n eInc n' heInc
 
 theorem decRefJ_mono {rt x : LArg} {j : LExpr} : LMMono (decRefJ rt x j) := by
   unfold decRefJ
   refine loadAt_mono fun _ => cmpOp_mono fun _ => fun n e n' hrun => ?_
-  rw [lm_bind_run] at hrun
-  rcases hrun with ⟨cold, n1, hcold, hrest⟩
-  rw [lm_bind_run] at hrest
-  rcases hrest with ⟨hot, n2, hhot, hpure⟩
-  rw [lm_pure_run] at hpure
-  injection hpure with hpr
-  have hn2 : n2 = n' := congrArg Prod.snd hpr
-  subst hn2
+  lm_bind hrun => cold n1 hcold
+  lm_bind_pure hrun => hot hhot
   have h1 : n ≤ n1 := call0_mono (pure_mono j) n cold n1 hcold
-  have h2 : n1 ≤ n2 :=
+  have h2 : n1 ≤ n' :=
     cmpOp_mono (fun _ => op1_mono fun _ => op1_mono fun _ => storeAt_mono (pure_mono j))
-      n1 hot n2 hhot
+      n1 hot n' hhot
   exact Nat.le_trans h1 h2
 
 theorem emitDec1_mono {rt x : LArg} {ty : LcTy} {chk : Bool} {k : LM LExpr} (hk : LMMono k) :
@@ -88,13 +74,8 @@ theorem emitDec1_mono {rt x : LArg} {ty : LcTy} {chk : Bool} {k : LM LExpr} (hk 
     · exact withJoin_mono (fun _ => hk) fun _ => decRefJ_mono
     · refine isScalarObj_mono fun _ => withJoin_mono (fun _ => hk) fun _ => ?_
       intro n e n' hrun
-      rw [lm_bind_run] at hrun
-      rcases hrun with ⟨eDec, n1, heDec, hpure⟩
-      rw [lm_pure_run] at hpure
-      injection hpure with hpr
-      have hn1 : n1 = n' := congrArg Prod.snd hpr
-      subst hn1
-      exact decRefJ_mono n eDec n1 heDec
+      lm_bind_pure hrun => eDec heDec
+      exact decRefJ_mono n eDec n' heDec
 
 theorem emitDec_mono {rt x : LArg} {ty : LcTy} {chk : Bool} {k : LM LExpr} (hk : LMMono k) :
     ∀ cnt, LMMono (emitDec rt x ty cnt chk k)

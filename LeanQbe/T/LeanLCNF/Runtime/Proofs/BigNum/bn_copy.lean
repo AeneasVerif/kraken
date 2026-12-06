@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 /-!
 # WP Soundness Proof for `bn_copy` (`Runtime.Proofs.BigNum.bn_copy`)
@@ -47,7 +48,7 @@ public theorem bn_copy_wp (Γ : Env) :
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hiLt : idx < n.toNat := by c0_bv_omega
+          have hiLt : idx < n.toNat := by bv_omega
           have hlt61 : idx < 2 ^ 61 := by have := hinv.len_eq; omega
           have hsrc : (BitVec.ofNat 64 idx).toNat < srcXs.length := by
             rw [ArrayCursorInv.toNat_ofNat_lt hlt64]; omega
@@ -63,7 +64,7 @@ public theorem bn_copy_wp (Γ : Env) :
                   (by rw [hinv.inv, replacePrefix_set (by omega) (by omega)]))
                 (by simp only [bv64_mul8_toNat_div8 hlt61] at *; framecalc)
       · ftactic =>
-          obtain ⟨rfl, _, _, rfl⟩ := hinv.done (by c0_bv_omega)
+          obtain ⟨rfl, _, _, rfl⟩ := hinv.done (by bv_omega)
           framecalc
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum

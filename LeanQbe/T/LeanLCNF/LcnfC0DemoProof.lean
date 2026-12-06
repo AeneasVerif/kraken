@@ -4,6 +4,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0Demo
 public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.C0Step
 import LeanQbe.T.Logic.Cells
 import LeanQbe.T.Logic.MemLemmas
@@ -45,50 +46,28 @@ open Runtime.Proofs.Strings (rtR2bEnv rtR2bEnv_sat)
 @[expose] def addNatFastOk (a b : BitVec 64) : Bool :=
   ((a &&& b &&& 1#64) != 0#64) && !((a - 1#64 + b).ult b)
 
-theorem addNatFastOk_boxNat {aVal bVal : Nat} (hlt : aVal + bVal < 2 ^ 63) :
-    addNatFastOk (boxNat aVal) (boxNat bVal) = true ∧
-      (boxNat aVal - 1#64) + boxNat bVal = boxNat (aVal + bVal) := by
-  have ha : (boxNat aVal).toNat = 2 * aVal + 1 := by
-    unfold boxNat; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hb : (boxNat bVal).toNat = 2 * bVal + 1 := by
-    unfold boxNat; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hsub : (boxNat aVal - 1#64).toNat = 2 * aVal := by
-    rw [BitVec.toNat_sub_of_le (by simp [BitVec.le_def, ha])]
-    simp [ha]
-  have hadd : ((boxNat aVal - 1#64) + boxNat bVal).toNat = 2 * (aVal + bVal) + 1 := by
-    rw [BitVec.toNat_add, hsub, hb, Nat.mod_eq_of_lt (by omega)]
-    omega
-  have hsumEq : (boxNat aVal - 1#64) + boxNat bVal = boxNat (aVal + bVal) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [hadd, boxNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  refine ⟨?_, hsumEq⟩
-  have ha1 : (boxNat aVal &&& 1#64) = 1#64 := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by decide),
-      Nat.and_one_is_mod, ha]
-    omega
-  have hb1 : (boxNat bVal &&& 1#64) = 1#64 := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by decide),
-      Nat.and_one_is_mod, hb]
-    omega
-  have hlsb : (boxNat aVal &&& boxNat bVal &&& 1#64) = 1#64 := by
-    rw [BitVec.and_assoc, hb1, ha1]
-  have hbit : ((boxNat aVal &&& boxNat bVal &&& 1#64) != 0#64) = true := by
-    rw [hlsb]; decide
-  have hult : ((boxNat aVal - 1#64 + boxNat bVal).ult (boxNat bVal)) = false := by
-    rw [BitVec.ult, decide_eq_false_iff_not, hadd, hb]
-    omega
-  unfold addNatFastOk
-  simp [hbit, hult]
-
 private theorem rt_boxNat_and_one (n : Nat) (hn : n < 2 ^ 63) :
     (boxNat n &&& 1#64) = 1#64 := by
-  have h1 : (1#64).toNat = 1 := by decide
+  have h1 : (1#64).toNat = 1 := rfl
   have hmod : (2 * n + 1) % 2 ^ 64 = 2 * n + 1 := Nat.mod_eq_of_lt (by omega)
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_and, h1, Nat.and_one_is_mod, boxNat, BitVec.toNat_ofNat, hmod]
   omega
+
+theorem addNatFastOk_boxNat {aVal bVal : Nat} (hlt : aVal + bVal < 2 ^ 63) :
+    addNatFastOk (boxNat aVal) (boxNat bVal) = true ∧
+      (boxNat aVal - 1#64) + boxNat bVal = boxNat (aVal + bVal) := by
+  have hsumEq : (boxNat aVal - 1#64) + boxNat bVal = boxNat (aVal + bVal) := by
+    unfold boxNat; bv_omega
+  refine ⟨?_, hsumEq⟩
+  have hlsb : (boxNat aVal &&& boxNat bVal &&& 1#64) = 1#64 := by
+    rw [BitVec.and_assoc, rt_boxNat_and_one bVal (by omega), rt_boxNat_and_one aVal (by omega)]
+  have hbit : ((boxNat aVal &&& boxNat bVal &&& 1#64) != 0#64) = true := by
+    rw [hlsb]; decide
+  have hult : ((boxNat aVal - 1#64 + boxNat bVal).ult (boxNat bVal)) = false := by
+    rw [BitVec.ult, decide_eq_false_iff_not]; unfold boxNat; bv_omega
+  unfold addNatFastOk
+  simp [hbit, hult]
 
 private theorem wp_call_pred {Γ : Env} {rs as bs : List Ty} {f : Sym}
     {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs}
@@ -109,10 +88,7 @@ private theorem rt_lcnfObj_header_setWidth32 (o : LcnfObj) (_hwf : o.Wf) :
   unfold LcnfObj.header
   simp only [BitVec.setWidth_or, hsh 32 (by omega), hsh 48 (by omega), hsh 56 (by omega),
     BitVec.or_zero]
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans o.rc.isLt
-    (by decide))]
-  rw [Nat.mod_eq_of_lt o.rc.isLt]
+  bv_omega
 
 private theorem rt_str_load_rc {o : LcnfObj} {objs : List LcnfObj} {R : Mem 64 → Prop}
     {m : Mem 64} (hwf : o.Wf) (hmem : o ∈ objs)
@@ -371,11 +347,11 @@ theorem demo_addNat_wp :
                 (.var rt, .imm 1#64, .var a, .var b, ()) fun v7 =>
                 .jump Js.1 (.var v7.1, ()))) m
   c0_let_simp
-  refine wp_join_group (fun xs m' => Q xs m') ?_ ?_
-  · rintro J ⟨r, ⟨⟩⟩ m' hq
-    rw [Blocks.get.eq_1, wp_ret]
+  fjoin_state (proj := fun r : BitVec 64 => (r, ())) (inv := fun r m' => Q (r, ()) m')
+  · next r m' hq =>
+    rw [wp_ret]
     exact hq
-  · intro J hJ
+  · next J hJ =>
     rw [wp_jnz]; dsimp only [Arg.val_var]
     refine ⟨fun hsc => ?_, fun hslow => ?_⟩
     · have hbit : ((a &&& b &&& 1#64) != 0#64) = true := hsc
@@ -389,12 +365,12 @@ theorem demo_addNat_wp :
           (linkRtC0Env_of_r1 (by decide) (has_lcnf_nat_slow rtR1Env_sat _ _ _ _ hspec)) ?_
         intro ⟨res, ⟨⟩⟩ m' hq
         rw [wp_jump]
-        exact hJ (res, ()) m' hq
+        exact hJ res m' hq
       · have hcond : addNatFastOk a b = true := by
           unfold addNatFastOk; simp [hbit, hfast]
         rw [ite_eq_left (by simp [hcond])] at hspec
         rw [wp_jump]
-        exact hJ ((a - 1#64) + b, ()) m hspec
+        exact hJ ((a - 1#64) + b) m hspec
     · have hcond : addNatFastOk a b = false := by
         have hnb : ((a &&& b &&& 1#64) != 0#64) = false := hslow
         unfold addNatFastOk; simp [hnb]
@@ -403,7 +379,7 @@ theorem demo_addNat_wp :
         (linkRtC0Env_of_r1 (by decide) (has_lcnf_nat_slow rtR1Env_sat _ _ _ _ hspec)) ?_
       intro ⟨res, ⟨⟩⟩ m' hq
       rw [wp_jump]
-      exact hJ (res, ()) m' hq
+      exact hJ res m' hq
 
 theorem demo_addToStr_wp :
     ∀ xs m Q X, addToStrSpec xs m Q X →
@@ -559,11 +535,11 @@ theorem demo_fmtSumTagged_wp :
   have hloadRc : loadVal m2 i32 s2 = some 1#32 := by
     have hld := rt_str_load_rc hs2Can.wf List.mem_cons_self hm2'
     simpa [s2Obj, mkStrObj] using hld
-  refine wp_join_group (fun _ m' => Q (tag, ()) m') ?_ ?_
-  · rintro J ⟨⟩ m' hq
-    rw [Blocks.get.eq_1, wp_ret]
+  fjoin0 (fun (m' : Mem 64) => Q (tag, ()) m')
+  · next m' hq =>
+    rw [wp_ret]
     exact hq
-  · intro J hJ
+  · next J hJ =>
     refine wp_load_of (v := 1#32) (by simpa [Arg.val_var] using hloadRc) ?_
     c0_let_simp
     rw [wp_jnz]
@@ -696,7 +672,7 @@ theorem demo_fmtSumTagged_wp :
         exact hk st' objs' m' (hpr1.trans hpr2) (by omega) hrCan hrIn' hm'
     · intro ⟨⟩ m' hq
       rw [wp_jump]
-      exact hJ () m' hq
+      exact hJ m' hq
 
 /-! ## 4. Whole-Module Soundness & Compositional `ModuleOk` -/
 

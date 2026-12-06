@@ -308,22 +308,24 @@ theorem ctxIdsBelow_lookup_jp {c : LCtx} {n j lbl : Nat} {ts : List LcTy}
     (hc : ctxIdsBelow c n) (hlu : c.jps.lookup j = some (lbl, ts)) : lbl < n :=
   hc.2.2.1 (j, lbl, ts) (mem_of_lookup_eq_some hlu)
 
-theorem c0VEnv_get_set_self (ρ : Frontend.C0.VEnv) (id : Nat) (t : Ty) (v : Val t) :
+@[scoped grind =] theorem c0VEnv_get_set_self (ρ : Frontend.C0.VEnv) (id : Nat) (t : Ty)
+    (v : Val t) :
     (ρ.set id t v).get id t = some v := by
   simp only [Frontend.C0.VEnv.get, Frontend.C0.VEnv.set, ↓reduceIte]
   exact castTy_self' t v
 
-theorem c0VEnv_get_set_ne (ρ : Frontend.C0.VEnv) {id id' : Nat} (hne : id ≠ id')
+@[scoped grind =] theorem c0VEnv_get_set_ne (ρ : Frontend.C0.VEnv) {id id' : Nat} (hne : id ≠ id')
     (t u : Ty) (v : Val t) :
     (ρ.set id' t v).get id u = ρ.get id u := by
   simp only [Frontend.C0.VEnv.get, Frontend.C0.VEnv.set, hne, ↓reduceIte]
 
-theorem LArg.eval_vArg_set_self (ρ : Frontend.C0.VEnv) (v : Frontend.C0.LVar) (val : Val v.ty) :
+@[scoped grind =] theorem LArg.eval_vArg_set_self (ρ : Frontend.C0.VEnv) (v : Frontend.C0.LVar)
+    (val : Val v.ty) :
     LArg.eval (ρ.set v.id v.ty val) v.ty (vArg v) = some val := by
   simp only [LArg.eval, vArg, ↓reduceIte]
   exact c0VEnv_get_set_self ρ v.id v.ty val
 
-theorem LArg.eval_imm_self (ρ : Frontend.C0.VEnv) (t : Ty) (v : Val t) :
+@[scoped grind =] theorem LArg.eval_imm_self (ρ : Frontend.C0.VEnv) (t : Ty) (v : Val t) :
     LArg.eval ρ t (.imm t v) = some v := by
   simp only [LArg.eval, ↓reduceDIte]
 
@@ -372,12 +374,12 @@ theorem evalArgs_bind_of_ltBound {ρ : Frontend.C0.VEnv} {n : Nat} :
     rw [LArg.eval_bind_of_ltBound (has a (List.mem_cons_self ..)) xs hge,
       evalArgs_bind_of_ltBound xs (fun a' ha' => has a' (List.mem_cons_of_mem _ ha')) hge]
 
-theorem JEnv.get_set_self (J : JEnv) (lid : Nat) (ts : List Ty) (k : Cont ts) :
+@[scoped grind =] theorem JEnv.get_set_self (J : JEnv) (lid : Nat) (ts : List Ty) (k : Cont ts) :
     (J.set lid ts k).get lid ts = some k := by
   simp only [JEnv.get, JEnv.set, ↓reduceIte]
   exact castListTy_self' ts k
 
-theorem JEnv.get_set_ne (J : JEnv) {lid lid' : Nat} (hne : lid ≠ lid')
+@[scoped grind =] theorem JEnv.get_set_ne (J : JEnv) {lid lid' : Nat} (hne : lid ≠ lid')
     (ts us : List Ty) (k : Cont ts) :
     (J.set lid' ts k).get lid us = J.get lid us := by
   simp only [JEnv.get, JEnv.set, hne, ↓reduceIte]
@@ -389,10 +391,10 @@ theorem JEnv.get_set_of_lt (J : JEnv) {lid lid' n : Nat} (hlt : lid < n) (hle : 
 
 /-! ### Exact Characterization of `fresh`, `freshVar`, and `ts.mapM freshVar` -/
 
-theorem fresh_run (n : Nat) : fresh.run n = .ok (n, n + 1) :=
+@[scoped grind =] theorem fresh_run (n : Nat) : fresh.run n = .ok (n, n + 1) :=
   rfl
 
-theorem freshVar_run (t : Ty) (n : Nat) :
+@[scoped grind =] theorem freshVar_run (t : Ty) (n : Nat) :
     (freshVar t).run n = .ok ({ id := n, name := "", ty := t }, n + 1) :=
   rfl
 
@@ -413,6 +415,20 @@ theorem mapM_freshVar_run : ∀ (ts : List Ty) (n : Nat),
       StateT.bind, Except.bind, Pure.pure, StateT.pure, Except.pure, freshVar, fresh,
       modifyGet, MonadStateOf.modifyGet, StateT.modifyGet, ih]
     congr 2; omega
+
+theorem sem_mapM_freshVar_bind_run {β : Type} (ts : List Ty)
+    (f : List Frontend.C0.LVar → LM β) (n : Nat) {r : β × Nat} :
+    ((ts.mapM freshVar >>= f).run n = .ok r) ↔
+      (f (mkFreshVars ts n)).run (n + ts.length) = .ok r := by
+  rw [sem_lm_bind_run]
+  constructor
+  · rintro ⟨vs, n1, hvs, hf⟩
+    rw [mapM_freshVar_run] at hvs
+    simp only [Except.ok.injEq, Prod.mk.injEq] at hvs
+    rcases hvs with ⟨rfl, rfl⟩
+    exact hf
+  · intro hf
+    exact ⟨mkFreshVars ts n, n + ts.length, mapM_freshVar_run ts n, hf⟩
 
 theorem mkFreshVars_map_ty : ∀ (ts : List Ty) (n : Nat),
     (mkFreshVars ts n).map (·.ty) = ts

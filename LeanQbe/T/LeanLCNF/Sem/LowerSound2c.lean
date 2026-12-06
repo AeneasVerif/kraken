@@ -150,11 +150,7 @@ private theorem word_zext64_of_toBits {w : Nat} {word : Word} {bv : BitVec w}
 
 private theorem bv64_sub1_ofNat_eq {n : Nat} (h1 : 1 ≤ n) (hlt : n < 2 ^ 64) :
     BitVec.ofNat 64 n - 1#64 = BitVec.ofNat 64 (n - 1) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt hlt, Nat.mod_eq_of_lt (by omega : n - 1 < 2 ^ 64),
-    Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64)]
-  omega
+  bv_omega
 
 public theorem uintWidth?_cases {ty : String} {w : Nat} (h : uintWidth? ty = some w) :
     w = 8 ∨ w = 16 ∨ w = 32 ∨ w = 64 := by

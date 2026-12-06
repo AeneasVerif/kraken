@@ -8,6 +8,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0Rt
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.C0HeadStep
@@ -301,27 +302,13 @@ public theorem bv64_ult_iff (a b : Nat) (_ha : a < 2 ^ 64) (_hb : b < 2 ^ 64) :
   simp [BitVec.ult]
 
 public theorem bv64_sub1_mul8 {n : Nat} (hn : 0 < n) (hlt : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n - 1#64) * 8#64 = BitVec.ofNat 64 (8 * (n - 1)) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, BitVec.toNat_sub, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-  have h1 : (2 ^ 64 - 1 + n % 2 ^ 64) % 2 ^ 64 = n - 1 := by
-    rw [Nat.mod_eq_of_lt hlt]; omega
-  rw [h1, show (8#64 : BitVec 64).toNat = 8 by rfl]
-  simp only [BitVec.toNat_ofNat, Nat.mul_comm]
+    (BitVec.ofNat 64 n - 1#64) * 8#64 = BitVec.ofNat 64 (8 * (n - 1)) := by bv_omega
 
 public theorem bv64_ofNat_add1 (n : Nat) :
-    BitVec.ofNat 64 n + 1#64 = BitVec.ofNat 64 (n + 1) := by
-  apply BitVec.eq_of_toNat_eq
-  simp [Nat.add_mod]
+    BitVec.ofNat 64 n + 1#64 = BitVec.ofNat 64 (n + 1) := by bv_omega
 
 public theorem bv64_ofNat_sub1 {n : Nat} (hn : 0 < n) (hlt : n < 2 ^ 64) :
-    BitVec.ofNat 64 n - 1#64 = BitVec.ofNat 64 (n - 1) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub]
-  simp only [BitVec.toNat_ofNat]
-  rw [Nat.mod_eq_of_lt hlt, show (1 : Nat) % 2 ^ 64 = 1 by decide,
-    show 2 ^ 64 - 1 + n = 2 ^ 64 + (n - 1) by omega, Nat.add_mod_left,
-    Nat.mod_eq_of_lt (by omega)]
+    BitVec.ofNat 64 n - 1#64 = BitVec.ofNat 64 (n - 1) := by bv_omega
 
 public theorem nodup_take_last {α : Type _} {xs : List α} (hne : xs ≠ []) :
     xs.take (xs.length - 1) ++
@@ -354,16 +341,7 @@ public theorem rc32_toNat_eq_one_iff (rc : BitVec 32) : rc.toNat = 1 ↔ rc = 1#
 
 public theorem rc32_bv64_iff (rc : BitVec 32) (k : Nat) (hk : k < 2 ^ 32) :
     BitVec.ofNat 64 rc.toNat = BitVec.ofNat 64 k ↔ rc = BitVec.ofNat 32 k := by
-  constructor
-  · intro h
-    apply BitVec.eq_of_toNat_eq
-    have h1 := congrArg BitVec.toNat h
-    have hlt : rc.toNat < 2 ^ 64 := Nat.lt_trans rc.isLt (by decide)
-    rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt,
-      Nat.mod_eq_of_lt (by omega : k < 2 ^ 64)] at h1
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]
-    exact h1
-  · intro h; subst h; simp [BitVec.toNat_ofNat]
+  constructor <;> intro h <;> have := rc.isLt <;> bv_omega
 
 public theorem bv64_ofNat_eq_zero_iff {rc : BitVec 32} :
     BitVec.ofNat 64 rc.toNat = 0#64 ↔ rc = 0#32 := rc32_bv64_iff rc 0 (by decide)

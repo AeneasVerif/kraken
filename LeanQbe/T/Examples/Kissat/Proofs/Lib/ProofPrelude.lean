@@ -178,21 +178,30 @@ syntax (name := tacArrLensSub) "arr_lens_sub" : tactic
     evalTactic (← `(tactic|
       (intro a ha;
        try simp (discharger := first | exact ha | decide) only [
-         ArrVals.get_ofFn, arrVals_get_set_ne_of_not_mem];
+         ArrVals.get, ArrVals.get_ofFn, arrVals_get_set_ne_of_not_mem];
        first
        | (simp only [ha, ↓reduceIte]; rfl)
-       | rfl
-       | (cases a <;> first | exact absurd ha (by decide) | rfl))))
+       | rfl)))
     return
   catch _ => restoreState s2
-  let gs ← unrollForallMem g ``arrVals_forall_mem_eq_of_list
-  for sg in gs do
-    setGoals [sg]
-    evalTactic (← `(tactic|
-      (simp (discharger := first | decide | assumption) only [
-         ArrVals.get, ArrVals.get_set_self, ArrVals.get_set_ne, ArrVals.get_ofFn] at *;
-       first | rfl | assumption | decide | omega)))
-  setGoals []
+  let s3 ← saveState
+  try
+    let gs ← unrollForallMem g ``arrVals_forall_mem_eq_of_list
+    for sg in gs do
+      setGoals [sg]
+      evalTactic (← `(tactic|
+        (simp (discharger := first | decide | assumption) only [
+           ArrVals.get, ArrVals.get_set_self, ArrVals.get_set_ne, ArrVals.get_ofFn] at *;
+         first | rfl | assumption | decide | omega)))
+    setGoals []
+    return
+  catch _ =>
+    restoreState s3
+  evalTactic (← `(tactic|
+    (intro a ha;
+     try simp (discharger := first | exact ha | decide) only [
+       ArrVals.get, ArrVals.get_ofFn, arrVals_get_set_ne_of_not_mem];
+     cases a <;> first | exact absurd ha (by decide) | rfl)))
 
 @[tactic tacArrLensSub] def evalArrLensSub : Tactic := fun _ => do
   evalTactic (← `(tactic|
@@ -275,6 +284,37 @@ syntax (name := tacArrLensSub) "arr_lens_sub" : tactic
         (try simp only [expectedArrLen] at *;
          first | rfl | assumption | omega)))
   setGoals []
+
+private def closeArrPureGoal? (prop : Lean.Expr) :
+    FC.GrindContextM (Option Lean.Expr) := do
+  let prop ← FC.withCtx (instantiateMVars prop)
+  if prop.hasExprMVar then return none
+  let kind? ← FC.withCtx do
+    let p ← whnfR prop
+    if p.isAppOfArity ``ArrLensOk 3 then return some true
+    if let some (ty, lhs, _) := p.eq? then
+      if ty.consumeMData.isConstOf ``ArrVals || lhs.consumeMData.isAppOfArity ``ArrSet 3 then
+        return some false
+    match p with
+    | .forallE _ d _ _ =>
+      if d.consumeMData.isConstOf ``ArrayFieldTag then return some false
+    | _ => pure ()
+    return none
+  let some isLens := kind? | return none
+  FC.withCtx do
+    try
+      let m ← mkFreshExprMVar prop
+      let gs ← Term.TermElabM.run' <| Tactic.run m.mvarId! do
+        if isLens then evalArrLensSub .missing else evalArrCongr .missing
+      if gs.isEmpty then
+        let pf ← instantiateMVars m
+        unless pf.hasExprMVar do return some pf
+      return none
+    catch _ =>
+      return none
+
+initialize
+  FC.registerFcallPureCloser closeArrPureGoal?
 
 end
 

@@ -153,14 +153,7 @@ public theorem bind_isShared_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
         exact hget
       rw [hgy] at hgt1; injection hgt1 with hvt; subst hvt
       refine ⟨bv, by simp [rf', HValEnv.set, hxy_ne, hyh], ?_⟩
-      have howf := hwf_all o ho
-      have hmod := hoa ▸ howf.2.1
-      apply BitVec.eq_of_toNat_eq
-      have hmod1 : (1#64).toNat = 1 := rfl
-      have hmod0 : (0#64).toNat = 0 := rfl
-      simp only [BitVec.toNat_and, hmod1, hmod0]
-      have hband := Nat.and_one_is_mod bv.toNat
-      omega
+      exact bv64_and1_eq_zero_of_mod8 (hoa ▸ (hwf_all o ho).2.1)
     · have hsth1 : SharedTargetsHeap { rf' with ctx := ctx1 } :=
         sharedTargetsHeap_put_fresh hnd hsth hfr (v := vx) rfl (fun q hq => hq)
       exact hsth1 p hp vt hgt htno
@@ -250,15 +243,8 @@ public theorem bind_borrowed_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
           split at hpb <;> simp [pure, Except.pure, Except.ok.injEq] at hpb
           · rw [← hpb.1] at hpu; cases hpu; exact hsrc_ne rfl
           · rw [← hpb.1] at hpu; cases hpu
-  have hev_src : bv_src &&& 1#64 = 0#64 := by
-    have howf := hwf_all o_src hosrc
-    have hmod := hoasrc ▸ howf.2.1
-    apply BitVec.eq_of_toNat_eq
-    have hmod1 : (1#64).toNat = 1 := rfl
-    have hmod0 : (0#64).toNat = 0 := rfl
-    simp only [BitVec.toNat_and, hmod1, hmod0]
-    have hband := Nat.and_one_is_mod bv_src.toNat
-    omega
+  have hev_src : bv_src &&& 1#64 = 0#64 :=
+    bv64_and1_eq_zero_of_mod8 (hoasrc ▸ (hwf_all o_src hosrc).2.1)
   have hpcb' : ParentChildBacked rf' σ.objs := by
     apply parentChildBacked_bindBorrowed hnd hpcb hfr (v := vx) rfl hpar_ne
     intro p hp hev
@@ -377,12 +363,7 @@ public theorem box_fresh_alloc_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
     refine ⟨p, rfl, ?_, fun _ => ?_, fun h => absurd h hty_nt⟩
     · rw [ObjRep.eq_2]
       exact Or.inr ⟨rfl, newObj, List.mem_cons_self, rfl, hnew_wf, rfl, rfl, rfl⟩
-    · apply BitVec.eq_of_toNat_eq
-      have hmod1 : (1#64).toNat = 1 := rfl
-      have hmod0 : (0#64).toNat = 0 := rfl
-      simp only [BitVec.toNat_and, hmod1, hmod0]
-      have hband := Nat.and_one_is_mod p.toNat
-      omega
+    · exact bv64_and1_eq_zero_of_mod2 (by omega)
   have hfab := rcInv_fresh_alloc_bind hinv hclean hhih hres hrem hwr hnew_wf rfl hp_fr
     hch_mem hno_self hrem_lb (by simp [RtC0State.workCap, hmeta.2.2.2.2.2.1]) hbn (fun a ha => ha)
     (fun o ho hrc => by simp [newObj, LcnfObj.childFields])
@@ -662,13 +643,8 @@ private theorem count_fields_le_applyArgsHandles {rt : BitVec 64} {rf : RcFrame}
                     have hih_o := hih.2.1 o ho howf hrc
                     by_cases hbo : bv = o.addr
                     · have hmod := howf.2.1
-                      have hev : bv &&& 1#64 = 0#64 := by
-                        apply BitVec.eq_of_toNat_eq
-                        have hmod1 : (1#64).toNat = 1 := rfl
-                        have hmod0 : (0#64).toNat = 0 := rfl
-                        simp only [BitVec.toNat_and, hmod1, hmod0]
-                        have := Nat.and_one_is_mod bv.toNat
-                        rw [hbo] at *; omega
+                      have hev : bv &&& 1#64 = 0#64 :=
+                        bv64_and1_eq_zero_of_mod8 (hbo ▸ hmod)
                       have hno_f : vz0.noRc = false := by
                         cases h : vz0.noRc
                         · rfl
@@ -985,12 +961,7 @@ public theorem ctor_fresh_alloc_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
     · intro _ _ _ _ _ _ _; trivial
     · exact hobj_rep
     · intro _ _ _; trivial
-  have hev_p : p &&& 1#64 = 0#64 := by
-    apply BitVec.eq_of_toNat_eq
-    have hmod1 : (1#64).toNat = 1 := rfl
-    have hmod0 : (0#64).toNat = 0 := rfl
-    simp only [BitVec.toNat_and, hmod1, hmod0]
-    have := Nat.and_one_is_mod p.toNat; omega
+  have hev_p : p &&& 1#64 = 0#64 := bv64_and1_eq_zero_of_mod2 (by omega)
   have hrep : ValRep ty pvH (Word.i64 p) σ'.objs := by
     simp only [ValRep, hty_ns, Bool.false_eq_true, ↓reduceIte]
     refine ⟨p, rfl, ?_, fun _ => hev_p, fun h => absurd h hty_nt⟩

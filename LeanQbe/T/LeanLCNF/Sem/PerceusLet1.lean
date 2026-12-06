@@ -183,15 +183,7 @@ public theorem even_mem_of_not_isTaggedPVal_objRep {pv : PVal} {bv : BitVec 64}
     | clo f a args => simp [ObjRep] at hrep
   obtain ⟨o, ho, hoa⟩ := hmem
   have howf := hwf_all o ho
-  have hmod : bv.toNat % 8 = 0 := hoa ▸ howf.2.1
-  have hev : bv &&& 1#64 = 0#64 := by
-    apply BitVec.eq_of_toNat_eq
-    have hmod1 : (1#64).toNat = 1 := rfl
-    have hmod0 : (0#64).toNat = 0 := rfl
-    simp only [BitVec.toNat_and, hmod1, hmod0]
-    have hband := Nat.and_one_is_mod bv.toNat
-    omega
-  exact ⟨⟨o, ho, hoa⟩, hev⟩
+  exact ⟨⟨o, ho, hoa⟩, bv64_and1_eq_zero_of_mod8 (hoa ▸ howf.2.1)⟩
 
 end BitAndValRepHelpers
 
