@@ -216,6 +216,80 @@ fails, reduces to `Fn.midFromEarly lt ef`. -/
 @[expose] def Fn.midWith (lt : LegalTarget) (crossData : List Nat) (f : Fn) : Fn :=
   Fn.midFromEarlyWith lt crossData f.earlyOpt
 
+/-! ## Configurable mid-end pass schedule (`PassCfg` / `Fn.midWithPassCfg`, `sem-ext` S1/S2) -/
+
+/-- Configurable mid-end pass schedule for property-preserving compilation (`sem-ext` S1/S2).
+Named `PassCfg` / `Fn.midWithPassCfg` to avoid colliding with `Fn.midWith` (`CrossPlan` hints) or
+`Fn.midWithCfg` (`OptConfig` gating). -/
+structure PassCfg where
+  /-- Run pre-`Legal` optimizations (`earlyOpt` vs CT-safe pre-pass vs identity). -/
+  early : Bool := true
+  /-- Allow load/branch-erasing passes (`memLoad`, `deadLoadElim`, `assumeElim`,
+  `condThreadLateOpt`, `tailDup`, `loopRotate`). Disabled in `PassCfg.ctSafe`. -/
+  allowErasing : Bool := true
+  /-- Enable `ifOpt` / `ifOptBits` branchless `.select` diamond conversion. -/
+  enableIfOpt : Bool := true
+  /-- Run `Fn.legal lt` (`false` yields zero-pass mode when source is already legal). -/
+  runLegal : Bool := true
+  deriving DecidableEq, Repr
+
+/-- Standard full mid-end optimization pipeline (`Fn.midWithPassCfg .full lt f = f.mid lt`). -/
+@[expose] def PassCfg.full : PassCfg := {}
+
+/-- DOIT Constant-Time safe mid-end schedule (`S2`): keeps pure value passes (`canon`, `copy`,
+`gvn`, `divConst`, `dceP`, `licm`, `simplifyGroupFast`) and safe branchless `.select`
+conversion (`ifOptBits`, which excludes `.udiv0`/`.sdiv0`), plus `Legal` (with `.urem`-free
+`emitCountMod`), while disabling load/branch-erasing passes. -/
+@[expose] def PassCfg.ctSafe : PassCfg :=
+  { early := true, allowErasing := false, enableIfOpt := true, runLegal := true }
+
+/-- Legalization-only mid-end schedule. -/
+@[expose] def PassCfg.legalOnly : PassCfg :=
+  { early := false, allowErasing := false, enableIfOpt := false, runLegal := true }
+
+/-- Zero-pass mid-end schedule (`S-B` backend spike: `Fn.midWithPassCfg .zeroPass lt f = f`). -/
+@[expose] def PassCfg.zeroPass : PassCfg :=
+  { early := false, allowErasing := false, enableIfOpt := false, runLegal := false }
+
+/-- Pre-`Legal` CT-safe value/select pass sequence (`canon → copy → gvn → dceP [→ ifOptBits] →
+renorm`). -/
+@[expose] def Func.earlyCtSafe (enableIfOpt : Bool) {as rs : List Ty} (f : Func as rs) :
+    Func as rs :=
+  let f1 := Func.dceP (Func.gvn (Func.copy (Func.canon f)))
+  let f2 := if enableIfOpt then Func.ifOptBits f1 else f1
+  Func.renorm f2
+
+/-- Post-`Legal` CT-safe value/CFG pass sequence (`canon → divConst → copy → gvn [→ ifOptBits] →
+simplifyGroupFast → licm → dceP → renorm`). -/
+@[expose] def Func.lateCtSafe (enableIfOpt : Bool) {as rs : List Ty} (f : Func as rs) :
+    Func as rs :=
+  let f1 := Func.gvn (Func.copy (Func.divConst (Func.canon f)))
+  let f2 := if enableIfOpt then Func.ifOptBits f1 else f1
+  let f3 := Func.dceP (Func.licm (Func.simplifyGroupFast f2))
+  Func.renorm f3
+
+/-- Pre-`Legal` stage selected by `PassCfg` (`Fn.earlyWithPassCfg .full f = f.earlyOpt`). -/
+@[expose] def Fn.earlyWithPassCfg (cfg : PassCfg) (f : Fn) : Fn :=
+  if !cfg.early then f
+  else if cfg.allowErasing && cfg.enableIfOpt then f.earlyOpt
+  else ⟨f.name, f.as, f.rs, Func.earlyCtSafe cfg.enableIfOpt f.body⟩
+
+/-- Run the mid-end pipeline configured by `PassCfg` (`f.mid lt` when `cfg = .full`, `f` when
+`cfg = .zeroPass`, `f.legal lt` when `cfg = .legalOnly`, or `PassCfg.ctSafe`). -/
+@[expose] def Fn.midWithPassCfg (cfg : PassCfg) (lt : LegalTarget) (f : Fn) : Fn :=
+  if !cfg.runLegal then
+    let ef := f.earlyWithPassCfg cfg
+    if !cfg.early && !cfg.allowErasing && !cfg.enableIfOpt then f
+    else ⟨ef.name, ef.as, ef.rs, Func.lateCtSafe cfg.enableIfOpt ef.body⟩
+  else if cfg.early && cfg.allowErasing && cfg.enableIfOpt then
+    f.mid lt
+  else
+    let ef := f.earlyWithPassCfg cfg
+    let lf := ef.legal lt
+    if !cfg.early && !cfg.allowErasing && !cfg.enableIfOpt then lf
+    else if cfg.allowErasing then Fn.midFromEarly lt ef
+    else ⟨lf.name, lf.as, lf.rs, Func.lateCtSafe cfg.enableIfOpt lf.body⟩
+
 /-! ## Certified backend compilation and module linking -/
 
 /-- Shared single-function backend lowering (`midFn → Rega.lowerFn → I.postPair`). -/
@@ -245,6 +319,11 @@ oracle hints (`hints.crossData`). -/
     Except String (List I.Directive) :=
   compileFnWithMid I (fun h fn => Fn.midWith lt h.crossData fn) hints f
 
+/-- Compile a single function using configurable `PassCfg` (`Fn.midWithPassCfg cfg lt`). -/
+@[expose] def compileFnWithPassCfg (cfg : PassCfg) (I : Isa) (lt : LegalTarget)
+    (hints : I.Hints) (f : Fn) : Except String (List I.Directive) :=
+  compileFnWithMid I (fun _ fn => Fn.midWithPassCfg cfg lt fn) hints f
+
 /-- Shared sequential list compiler parameterized by per-function compilation step. -/
 @[expose, reducible] def compileList (I : Isa)
     (step : I.Hints → Fn → Except String (List I.Directive)) :
@@ -271,6 +350,11 @@ oracle hints (`hints.crossData`). -/
 @[expose] def compileWithCfg (cfg : OptConfig) (I : Isa) (lt : LegalTarget) :
     List Fn → List I.Hints → Except String (List I.Directive) :=
   compileList I (compileFnWithCfg cfg I lt)
+
+/-- `compile` using configurable `PassCfg` (`compileFnWithPassCfg cfg I lt`). -/
+@[expose] def compileWithPassCfg (cfg : PassCfg) (I : Isa) (lt : LegalTarget) :
+    List Fn → List I.Hints → Except String (List I.Directive) :=
+  compileList I (compileFnWithPassCfg cfg I lt)
 
 /-- Look up a stack bound keyed by legalized `SigEntry := Sym × List Ty × List Ty` via
 `SigEntry.beq` (avoiding slow kernel `DecidableEq` on `List Ty`). -/

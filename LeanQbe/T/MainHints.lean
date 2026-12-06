@@ -21,6 +21,10 @@ never invoked inside `compileFn`, `compile`, or `compileModule`. -/
 def Fn.computeHints (I : Isa) (lt : LegalTarget) (f : Fn) : I.Hints :=
   Spill.hints I (f.mid lt)
 
+/-- Compute register-allocation / spill hints for `Fn.midWithPassCfg cfg lt f`. -/
+def Fn.computeHintsWithPassCfg (cfg : PassCfg) (I : Isa) (lt : LegalTarget) (f : Fn) : I.Hints :=
+  Spill.hints I (Fn.midWithPassCfg cfg lt f)
+
 /-- Non-`optParam` wrapper around `Spill.hints` (`Fn → I.Hints`) for dynamic meta cert
 resolution without importing `Spill` or `MainHints` in `MainCert*`. -/
 def spillHintsFn (I : Isa) (f : Fn) : I.Hints :=

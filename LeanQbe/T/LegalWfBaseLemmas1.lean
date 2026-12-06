@@ -771,6 +771,35 @@ theorem emitMaskToN_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} 
   maskToNEmit_eq_emitMaskToN n w x₁ k₁ ▸ maskToNEmit_eq_emitMaskToN n w x₂ k₂ ▸
     (maskToNEmit n w).run_wf (.cons hx .nil) hk
 
+theorem emitCountModMul_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (w n : Nat)
+    {x₁ : Arg V₁ (.bits w)} {x₂ : Arg V₂ (.bits w)} (hx : ArgRel G (.bits w) x₁ x₂)
+    {k₁ : Arg V₁ (.bits w) → Expr V₁ L₁ rs} {k₂ : Arg V₂ (.bits w) → Expr V₂ L₂ rs}
+    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂, ArgRel G' (.bits w) y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂))
+      :
+    Wf G D (emitCountModMul w n x₁ k₁) (emitCountModMul w n x₂ k₂) := by
+  refine .let_ (.mk (.umulw w) (.cons hx (.cons (.imm _) .nil))) fun r₁ r₂ => ?_
+  rcases r₁ with ⟨lo₁, hi₁, ⟨⟩⟩; rcases r₂ with ⟨lo₂, hi₂, ⟨⟩⟩; dsimp only [Tup.zip]
+  refine .let_ (.mk (.sub (.bits w)) (.cons (ArgRel.weaken (by grind) hx)
+    (.cons (.var (by simp)) .nil))) fun t1₁ t1₂ => ?_
+  rcases t1₁ with ⟨t1₁, ⟨⟩⟩; rcases t1₂ with ⟨t1₂, ⟨⟩⟩; dsimp only [Tup.zip]
+  refine .let_ (.mk (.lshr (.bits w)) (.cons (.var (by simp)) (.cons (.imm _) .nil)))
+    fun t2₁ t2₂ => ?_
+  rcases t2₁ with ⟨t2₁, ⟨⟩⟩; rcases t2₂ with ⟨t2₂, ⟨⟩⟩; dsimp only [Tup.zip]
+  refine .let_ (.mk (.add (.bits w)) (.cons (.var (by simp))
+    (.cons (.var (by simp)) .nil))) fun t3₁ t3₂ => ?_
+  rcases t3₁ with ⟨t3₁, ⟨⟩⟩; rcases t3₂ with ⟨t3₂, ⟨⟩⟩; dsimp only [Tup.zip]
+  refine .let_ (.mk (.lshr (.bits w)) (.cons (.var (by simp)) (.cons (.imm _) .nil)))
+    fun q₁ q₂ => ?_
+  rcases q₁ with ⟨q₁, ⟨⟩⟩; rcases q₂ with ⟨q₂, ⟨⟩⟩; dsimp only [Tup.zip]
+  refine .let_ (.mk (.mul (.bits w)) (.cons (.var (by simp)) (.cons (.imm _) .nil)))
+    fun qn₁ qn₂ => ?_
+  rcases qn₁ with ⟨qn₁, ⟨⟩⟩; rcases qn₂ with ⟨qn₂, ⟨⟩⟩; dsimp only [Tup.zip]
+  refine .let_ (.mk (.sub (.bits w)) (.cons (ArgRel.weaken (by grind) hx)
+    (.cons (.var (by simp)) .nil))) fun rem₁ rem₂ => ?_
+  rcases rem₁ with ⟨rem₁, ⟨⟩⟩; rcases rem₂ with ⟨rem₂, ⟨⟩⟩; dsimp only [Tup.zip]
+  exact hk (fun _ hp => by simp [hp]) (.var rem₁) (.var rem₂) (.var (by simp))
+
 theorem emitCountMod_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (n w : Nat)
     {c₁ : Arg V₁ (.bits w)} {c₂ : Arg V₂ (.bits w)} (hc : ArgRel G (.bits w) c₁ c₂)
@@ -780,7 +809,23 @@ theorem emitCountMod_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
     Wf G D (emitCountMod n w c₁ k₁) (emitCountMod n w c₂ k₂) := by
   cases hc with
   | imm cb => exact hk (fun _ h => h) _ _ (.imm _)
-  | var hm => exact Wf.let2 _ (.var hm) (.imm _) hk
+  | var hm =>
+    dsimp only [emitCountMod]
+    split
+    · exact hk (fun _ h => h) _ _ (.imm _)
+    · split
+      · exact hk (fun _ h => h) _ _ (.var hm)
+      · split
+        · exact Wf.let2 (.and (.bits w)) (.var hm) (.imm _) hk
+        · split
+          · exact emitCountModMul_wf w n (.var hm) hk
+          · refine .let_ (.mk (.zext w 64) (.cons (.var hm) .nil)) fun x₁ x₂ => ?_
+            rcases x₁ with ⟨x₁, ⟨⟩⟩; rcases x₂ with ⟨x₂, ⟨⟩⟩; dsimp only [Tup.zip]
+            refine emitCountModMul_wf 64 n (.var (by simp)) fun p12 rem₁ rem₂ hrem => ?_
+            refine .let_ (.mk (.trunc 64 w) (.cons hrem .nil)) fun y₁ y₂ => ?_
+            rcases y₁ with ⟨y₁, ⟨⟩⟩; rcases y₂ with ⟨y₂, ⟨⟩⟩; dsimp only [Tup.zip]
+            exact hk (fun _ hp => by simp [p12 _ (List.mem_cons_of_mem _ hp)])
+              (.var y₁) (.var y₂) (.var (by simp))
 
 theorem unpackToLeaves_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty} :
     ∀ (t : Ty) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
