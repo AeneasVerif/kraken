@@ -63,7 +63,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref hiding dimacsBound parseDimacs

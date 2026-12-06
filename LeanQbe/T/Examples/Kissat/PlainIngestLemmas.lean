@@ -1,9 +1,9 @@
 module
 
 public import LeanQbe.T.Examples.Kissat.PlainIngestLemmas2
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Examples.Kissat.PlainStepTactics
 meta import Lean.Elab.Tactic
-meta import LeanQbe.T.Logic.C0Step
+meta import LeanQbe.T.Examples.Kissat.PlainStepTactics
 
 /-!
 # Soundness Proofs for Kissat `D-Plain` Assign, Backtrack & Parse (`Stage 3`, Part 3)

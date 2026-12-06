@@ -50,7 +50,6 @@ open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.ProofKit
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ByteArrayDecimal
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat LeanQbe.T.Examples.Kissat.Ref

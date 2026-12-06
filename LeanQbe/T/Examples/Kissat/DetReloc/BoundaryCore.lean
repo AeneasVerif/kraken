@@ -31,7 +31,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Kissat.DetReloc
 
 open Std.Sat Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC LeanQbe.T.C0HeadStep
+open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref

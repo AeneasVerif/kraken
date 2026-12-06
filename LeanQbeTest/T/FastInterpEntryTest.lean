@@ -10,7 +10,8 @@ import LeanQbe.T.Examples.FastInterp.SolverInstances
 import LeanQbe.T.Examples.FastInterp.KitLemmas
 import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Notation
 meta import LeanQbe.T.FastInterp.Entry
@@ -46,7 +47,6 @@ namespace LeanQbeTest.T.FastInterpEntryTest
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.FastInterp
 open LeanQbe.T.Examples.FastInterp
 open LeanQbe.T.Examples.LratBytes

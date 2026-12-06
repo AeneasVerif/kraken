@@ -71,7 +71,7 @@ private theorem bin_push_step1 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     have h1 : (other &&& 0x7FFFFFFF#32).toNat = other.toNat &&& 0x7FFFFFFF := rfl
     rw [h1, hmod2, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt (by omega)])
   unfold binPushStep1Expr
-  refine C0HeadStep.head_wp_call (vs := (hp, l, tag, 0#32, 1#32, ())) rfl (hPushArr _ _ _ _ ?_)
+  refine FC.Head.head_wp_call (vs := (hp, l, tag, 0#32, 1#32, ())) rfl (hPushArr _ _ _ _ ?_)
   refine ⟨h, vs, R, by decide, by decide, watchHdrBounds_of_factor hcState.bounds,
     hcState.lens, hcState.wit.watches.layout, fun _ => by rw [htag, hmask]; exact ht.2.1,
     fun h2 => absurd h2 (by decide), commitMem_to_arrSet rfl (fun _ _ _ => rfl) hm, ?_⟩
@@ -109,7 +109,7 @@ private theorem mark_added_commit_step {Γ : Env} {rs : List Ty} {Q : Post rs} {
       CommitMem hp h h vs' vs' R m' → wp Γ Q X k m') :
     wp Γ Q X (.call (as := [i64, i32]) (bs := []) "kissat_mark_added_literal"
       (Arg.var hp, Arg.var lit, ()) fun _ => k) m := by
-  refine C0HeadStep.head_wp_call (vs := (hp, lit, ())) rfl (hMarkArr _ _ _ _ ?_)
+  refine FC.Head.head_wp_call (vs := (hp, lit, ())) rfl (hMarkArr _ _ _ _ ?_)
   refine ⟨h, vs, R, hc.bounds, hc.lens, commitMem_to_arrSet rfl (fun _ _ _ => rfl) hm, ?_⟩
   rw [ite_eq_right (Nat.not_le_of_gt hlit)]
   intro m'; dsimp only; intro hm'
@@ -526,7 +526,7 @@ private theorem large_rollback {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
       rw [BitVec.toNat_add]; change (k.toNat + 1) % 2 ^ 32 = k.toNat + 1
       have := j.isLt; omega
     rw [htl_p]; dsimp only [CommitMem] at hm'; sym => fsteps_nogrp; ftactic =>
-      refine C0HeadStep.head_wp_call
+      refine FC.Head.head_wp_call
         (vs := (hp, vs'.tmp_lits[k.toNat], BitVec.setWidth 32 ncr, ())) rfl
         (hUwArr _ _ _ _ ?_)
       refine ⟨h', vs', R, by decide, by decide, watchHdrBounds_of_factor hc'.bounds,
@@ -659,7 +659,7 @@ private theorem large_push_loop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
         bv32_msb_zero (by rw [hcr_toNat]; exact hcr_u32)
       have htl_p : h.tmp_lits = h'.tmp_lits := hr0.2.2.2.2.1.trans h'r.2.2.2.2.1.symm
       rw [htl_p]; sym => fsteps_nogrp; ftactic =>
-        refine C0HeadStep.head_wp_call
+        refine FC.Head.head_wp_call
           (vs := (hp, vs'.tmp_lits[j.toNat], BitVec.setWidth 32 ncr, 0#32, 1#32, ()))
           rfl (hPush _ _ _ _ ?_)
         refine ⟨h', vs', R, by decide, by decide, watchHdrBounds_of_factor hc'.bounds,
@@ -859,7 +859,7 @@ private theorem phase2b_large_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
   let vs_tl := vs'.set .tmp_lits tl'
   have hc_tl := commitState_set_tmp_lits hc' htl'_len
   have hm_tl := commitMem_tl_to_arrSet hm2
-  refine C0HeadStep.head_wp_call (vs := (hp, new_len, 0#32, false, ())) rfl
+  refine FC.Head.head_wp_call (vs := (hp, new_len, 0#32, false, ())) rfl
     (hAllocArr _ _ _ _ ⟨h', vs_tl, R, hc_tl.bounds, hc_tl.lens, hm_tl, ?_⟩)
   by_cases h_oom : h'.arena_cap.toNat - h'.arena_len.toNat < 3 + new_len.toNat
   · simp only [h_oom, ↓reduceIte]

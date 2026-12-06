@@ -12,7 +12,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Compact.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.VarsState
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
-import LeanQbe.T.Logic.C0StepTactics
+import LeanQbe.T.Examples.Kissat.PlainStepTactics
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
@@ -1349,7 +1349,7 @@ private theorem vars_swp_wp (Γ : Env) (Q : Post [])
               by omega
             have hgu23_m : (BitVec.setWidth 64 (23#32 : BitVec 32) * 4#64).toNat % 4 = 0 := by
               decide
-            c0_let_simp
+            c0_hstraight
             sym =>
               fstep
               ftactic =>
@@ -1366,7 +1366,7 @@ private theorem vars_swp_wp (Γ : Env) (Q : Post [])
                 have hm_swp := vars_swp_region_close hmax_bd' (st.hlen.trans hsch_len) hm_gu'
                 exact hJ_swp gu' m_gu hlen_gu hgu23_v (by framecalc)
           · intro J2 hJ2
-            c0_let_simp
+            c0_hstraight
             sym =>
               fstep
               · ftactic =>

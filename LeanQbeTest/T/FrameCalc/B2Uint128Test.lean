@@ -8,8 +8,6 @@ import LeanQbeTest.T.FrameCalc.Budget
 import LeanQbeTest.T.FrameCalc.Bedrock2.Uint128
 import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.Frontend.C0
-meta import LeanQbe.T.Logic.C0HeadStep
-
 /-!
 # framecalc v2: Bedrock2 `uint128_32` (`uint128_add`), memory safety + frame
 
