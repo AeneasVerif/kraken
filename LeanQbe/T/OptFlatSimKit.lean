@@ -276,6 +276,64 @@ macro "flat_pass_corollaries" flat:term "," phoas:term "," phoasWf:term ","
     $wfThm f.body hwf
 )
 
+/-- Peel nested `congrArg (TFlat.let_ _)` constructors and close the tail equality with `k`. -/
+syntax "t_congr_let " term : tactic
+macro_rules
+  | `(tactic| t_congr_let $k) =>
+    `(tactic| first | exact $k | (refine congrArg (TFlat.let_ _) ?_; t_congr_let $k))
+
+/-- Shared step tactic for unary/binary plan validators (`OptFlatBranchLemmas0` &
+`OptFlatSimplifyGroupLemmas`). -/
+macro "t_plan_val_step" p:Lean.Parser.Tactic.elimTarget "," eq1:Lean.Parser.Tactic.rwRule ","
+    eq2:Lean.Parser.Tactic.rwRule "," e:term "," next:tactic : tactic => `(tactic| (
+  obtain ⟨_, h⟩ := Option.isSome_iff_exists.1 $e
+  dsimp only [denote]; rw [h]; dsimp only
+  cases $p with
+  | node1 _ => rw [$eq1, $eq2]; dsimp only; $next
+  | leaf | node2 _ _ | group _ _ _ => rw [$eq1, $eq2]))
+
+/-- Shared `ret` proof term for plan validators. -/
+macro "t_plan_val_ret" eq1:Lean.Parser.Tactic.rwRule ","
+    eq2:Lean.Parser.Tactic.rwRule : term =>
+  `(fun plan vs' hΓ _ _ _ hwf => by
+    obtain ⟨_, h⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf)
+    dsimp only [denote]; rw [h]; dsimp only
+    cases plan <;> rw [$eq1, $eq2])
+
+/-- Shared `exit` proof term for plan validators. -/
+macro "t_plan_val_exit" eq1:Lean.Parser.Tactic.rwRule ","
+    eq2:Lean.Parser.Tactic.rwRule : term =>
+  `(fun plan _ args hΓ _ _ _ hwf => by
+    obtain ⟨_, h⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ hwf)
+    dsimp only [denote]; rw [h]; dsimp only
+    cases plan <;> rw [$eq1, $eq2])
+
+/-- Shared step tactic for unary/binary plan rewriters (`OptFlatBranchLemmas0` &
+`OptFlatSimplifyGroupLemmas`). -/
+macro "t_plan_rw_step" p:Lean.Parser.Tactic.elimTarget "," eq1:Lean.Parser.Tactic.rwRule ","
+    eq2:Lean.Parser.Tactic.rwRule "," rw_a:Lean.Parser.Tactic.rwRule "," ctor:term ","
+    next:tactic : tactic => `(tactic| (
+  dsimp only [denote]; rw [$rw_a]; dsimp only
+  cases $p with
+  | node1 _ =>
+    rw [$eq1, $eq2]; dsimp only [flattenOp, toTFlat]
+    refine congrArg $ctor ?_; $next
+  | leaf | node2 _ _ | group _ _ _ => rw [$eq1, $eq2]; rfl))
+
+/-- Shared `ret` proof term for plan rewriters. -/
+macro "t_plan_rw_ret" eq1:Lean.Parser.Tactic.rwRule ","
+    eq2:Lean.Parser.Tactic.rwRule : term =>
+  `(fun plan vs' hΓ _ hmV _ hwf => by
+    dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV vs' hwf]; dsimp only
+    cases plan <;> rw [$eq1, $eq2] <;> rfl)
+
+/-- Shared `exit` proof term for plan rewriters. -/
+macro "t_plan_rw_exit" eq1:Lean.Parser.Tactic.rwRule ","
+    eq2:Lean.Parser.Tactic.rwRule : term =>
+  `(fun plan _ args hΓ _ hmV _ hwf => by
+    dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args hwf]; dsimp only
+    cases plan <;> rw [$eq1, $eq2] <;> rfl)
+
 /-! ## 3. `(W, KL)` Forward-Pass Simulation Combinators -/
 
 private abbrev CoreP (rs : List Ty) (W : Ty → Type) (L₁ L₂ : List Ty → Type) (S : Type) :=

@@ -132,62 +132,41 @@ private theorem addrRangeSweepFlat_both :
           (trieCtxMatch_insertTupEnv hm _) hk
       | emit1 op' wrap =>
         simp only [applyARStep, toTFlat]
-        exact congrArg (TFlat.let_ _) (ih (curD, next + _, plan.step1)
+        t_congr_let (ih (curD, next + _, plan.step1)
           (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
       | rangeSubCmp w o x lo width outD' =>
         simp only [applyARStep, toTFlat, idxArgs, op2, Tup.levels, List.length,
           idxArg_imm_eq, idxArg_succ_self, Nat.zero_add, Nat.add_assoc]
-        exact congrArg (TFlat.let_ _) (congrArg (TFlat.let_ _)
-          (ih (curD, next + 1, plan.step1) (ctxTypes_pushTup_rev _ hΓ)
-            (trieCtxMatch_insertTupEnv hm (ts := [.bool]) _) hk))
+        t_congr_let (ih (curD, next + 1, plan.step1) (ctxTypes_pushTup_rev _ hΓ)
+          (trieCtxMatch_insertTupEnv hm (ts := [.bool]) _) hk)
       | addrShl n isSub base inv iv ivD sh _ disp =>
         by_cases hdisp : (disp == 0#n) = true
         · simp only [applyARStep, hdisp, ↓reduceIte, toTFlat, idxArgs, op2, Tup.levels,
             List.length, idxArg_imm_eq, idxArg_succ_self, idxArg_add2_self,
             Nat.zero_add, Nat.add_assoc,
             show (1 : Nat) + 1 = 2 from rfl, show (1 : Nat) + 2 = 3 from rfl]
-          exact congrArg (TFlat.let_ _) (congrArg (TFlat.let_ _)
-            (congrArg (TFlat.let_ _) (congrArg (TFlat.let_ _)
-              (ih (curD, next + 1, plan.step1) (ctxTypes_pushTup_rev _ hΓ)
-                (trieCtxMatch_insertTupEnv hm (ts := [.bits n]) _) hk))))
-        · by_cases hfold : plan.foldDisp = true
-          · simp only [applyARStep, hdisp, hfold, Bool.false_eq_true, ↓reduceIte, toTFlat,
+          t_congr_let (ih (curD, next + 1, plan.step1) (ctxTypes_pushTup_rev _ hΓ)
+            (trieCtxMatch_insertTupEnv hm (ts := [.bits n]) _) hk)
+        · by_cases hfold : plan.foldDisp = true <;> (
+            simp only [applyARStep, hdisp, hfold, Bool.false_eq_true, ↓reduceIte, toTFlat,
               idxArgs, op2, Tup.levels, List.length, idxArg_imm_eq, idxArg_succ_self,
               idxArg_add2_self, Nat.zero_add, Nat.add_assoc,
               show (1 : Nat) + 1 = 2 from rfl, show (1 : Nat) + 2 = 3 from rfl,
               show (1 : Nat) + 3 = 4 from rfl]
-            exact congrArg (TFlat.let_ _) (congrArg (TFlat.let_ _)
-              (congrArg (TFlat.let_ _) (congrArg (TFlat.let_ _) (congrArg (TFlat.let_ _)
-                (ih (curD, next + 1, plan.step1) (ctxTypes_pushTup_rev _ hΓ)
-                  (trieCtxMatch_insertTupEnv hm (ts := [.bits n]) _) hk)))))
-          · simp only [applyARStep, hdisp, hfold, Bool.false_eq_true, ↓reduceIte, toTFlat,
-              idxArgs, op2, Tup.levels, List.length, idxArg_imm_eq, idxArg_succ_self,
-              idxArg_add2_self, Nat.zero_add, Nat.add_assoc,
-              show (1 : Nat) + 1 = 2 from rfl, show (1 : Nat) + 3 = 4 from rfl]
-            exact congrArg (TFlat.let_ _) (congrArg (TFlat.let_ _)
-              (congrArg (TFlat.let_ _) (congrArg (TFlat.let_ _) (congrArg (TFlat.let_ _)
-                (ih (curD, next + 1, plan.step1) (ctxTypes_pushTup_rev _ hΓ)
-                  (trieCtxMatch_insertTupEnv hm (ts := [.bits n]) _) hk)))))
+            t_congr_let (ih (curD, next + 1, plan.step1) (ctxTypes_pushTup_rev _ hΓ)
+              (trieCtxMatch_insertTupEnv hm (ts := [.bits n]) _) hk))
       | addrPlain n isSub base inv iv invD ivD disp =>
         by_cases hdisp : (disp == 0#n) = true
         · simp only [applyARStep, hdisp, ↓reduceIte, toTFlat, idxArgs, op2, Tup.levels,
             List.length, idxArg_succ_self, Nat.zero_add, Nat.add_assoc]
-          exact congrArg (TFlat.let_ _) (congrArg (TFlat.let_ _)
-            (ih (curD, next + 1, plan.step1) (ctxTypes_pushTup_rev _ hΓ)
-              (trieCtxMatch_insertTupEnv hm (ts := [.bits n]) _) hk))
-        · by_cases hfold : plan.foldDisp = true
-          · simp only [applyARStep, hdisp, hfold, Bool.false_eq_true, ↓reduceIte, toTFlat,
+          t_congr_let (ih (curD, next + 1, plan.step1) (ctxTypes_pushTup_rev _ hΓ)
+            (trieCtxMatch_insertTupEnv hm (ts := [.bits n]) _) hk)
+        · by_cases hfold : plan.foldDisp = true <;> (
+            simp only [applyARStep, hdisp, hfold, Bool.false_eq_true, ↓reduceIte, toTFlat,
               idxArgs, op2, Tup.levels, List.length, idxArg_imm_eq, idxArg_succ_self,
               Nat.zero_add, Nat.add_assoc, show (1 : Nat) + 1 = 2 from rfl]
-            exact congrArg (TFlat.let_ _) (congrArg (TFlat.let_ _) (congrArg (TFlat.let_ _)
-              (ih (curD, next + 1, plan.step1) (ctxTypes_pushTup_rev _ hΓ)
-                (trieCtxMatch_insertTupEnv hm (ts := [.bits n]) _) hk)))
-          · simp only [applyARStep, hdisp, hfold, Bool.false_eq_true, ↓reduceIte, toTFlat,
-              idxArgs, op2, Tup.levels, List.length, idxArg_imm_eq, idxArg_succ_self,
-              Nat.zero_add, Nat.add_assoc, show (1 : Nat) + 1 = 2 from rfl]
-            exact congrArg (TFlat.let_ _) (congrArg (TFlat.let_ _) (congrArg (TFlat.let_ _)
-              (ih (curD, next + 1, plan.step1) (ctxTypes_pushTup_rev _ hΓ)
-                (trieCtxMatch_insertTupEnv hm (ts := [.bits n]) _) hk))),
+            t_congr_let (ih (curD, next + 1, plan.step1) (ctxTypes_pushTup_rev _ hΓ)
+              (trieCtxMatch_insertTupEnv hm (ts := [.bits n]) _) hk)),
     fun ⟨curD, next, plan⟩ t a k hΓ _ _ hm hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       simp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hm a ha]
