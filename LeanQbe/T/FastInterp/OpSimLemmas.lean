@@ -628,11 +628,16 @@ theorem opSim {as rs : List Ty} (c : OpCode as rs) (hs : c.wordSupported = true)
     injection h with h; subst h
     dsimp only [evalWord, encWordTup]
     simp only [hs.1, hs.2, Bool.and_self, ↓reduceIte, bitcast_enc_eq hs.1 hs.2 hsz]
+  | prefetch _ =>
+    rcases xs with ⟨_, ⟨⟩⟩
+    dsimp only [OpCode.eval?] at h
+    injection h with h; subst h
+    rfl
   | ternlog _ _ | fshl _ | fshr _ | cls _ | rbit _ | blend _ _ _
   | mkpair _ _ | unpair _ _ | shufd _ _ | shufb _ | alignr _ _ | blendw _ _
   | sha256rnds2 | sha256msg1 | sha256msg2
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
-  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | prefetch _ =>
+  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ =>
     simp [OpCode.wordSupported] at hs
 
 end LeanQbe.T.FastInterp

@@ -239,33 +239,57 @@ private theorem emitBlocks_last_isTerminator (base : Nat) (ctx : Ctx) :
         exact hrest.2
 end
 
-private theorem compileFnsLoop_fns_size (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat)) :
-    ∀ (fns : List Fn) (c : Array Instr) (i : Array FnInfo) (nm : Array String) {P : Prog},
-      compileFnsLoop fnTable fnMeta fns c i nm = .ok P →
+private theorem compileTFlatFnsLoop_fns_size (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat)) :
+    ∀ (fns : List TFlatFn) (c : Array Instr) (i : Array FnInfo) (nm : Array String) {P : Prog},
+      compileTFlatFnsLoop fnTable fnMeta fns c i nm = .ok P →
       P.fns.size = i.size + fns.length
   | [], c, i, nm, P, h => by
-    dsimp only [compileFnsLoop, bind, Except.bind, pure, Except.pure, Pure.pure] at h
+    dsimp only [compileTFlatFnsLoop] at h
     split at h
     · cases h
     · cases h; simp
   | fn :: rest, c, i, nm, P, h => by
-    dsimp only [compileFnsLoop, bind, Except.bind] at h
+    dsimp only [compileTFlatFnsLoop] at h
     split at h
     · cases h
-    · split at h
-      · cases h
-      · have ih := compileFnsLoop_fns_size fnTable fnMeta rest _ (i.push _) (nm.push _) h
-        rw [Array.size_push] at ih
-        simp only [List.length_cons]
-        omega
+    · have ih := compileTFlatFnsLoop_fns_size fnTable fnMeta rest _ (i.push _) (nm.push _) h
+      rw [Array.size_push] at ih
+      simp only [List.length_cons]
+      omega
+
+private theorem reifyCheckFns_length (sigs : List SigEntry) :
+    ∀ (fns : List Fn) {flatFns : List TFlatFn},
+      reifyCheckFns sigs fns = .ok flatFns →
+      flatFns.length = fns.length
+  | [], flatFns, h => by
+    dsimp only [reifyCheckFns] at h
+    cases h; rfl
+  | fn :: rest, flatFns, h => by
+    dsimp only [reifyCheckFns] at h
+    cases h1 : reifyCheckFnErr sigs fn with
+    | error e => rw [h1] at h; cases h
+    | ok ff =>
+      rw [h1] at h
+      cases h2 : reifyCheckFns sigs rest with
+      | error e => rw [h2] at h; cases h
+      | ok rest' =>
+        rw [h2] at h
+        cases h
+        simp [reifyCheckFns_length sigs rest h2]
 
 private theorem compile_fns_size {M : Module} {P : Prog} (hc : compile M = .ok P) :
     P.fns.size = M.fns.length := by
-  dsimp only [compile, bind, Except.bind] at hc
+  dsimp only [compile] at hc
   split at hc; · cases hc
   · split at hc; · cases hc
-    · split at hc; · cases hc
-      · simpa using compileFnsLoop_fns_size _ _ M.fns #[] #[] #[] hc
+    · cases hrf : reifyCheckFns (M.fns.map Fn.sig) M.fns with
+      | error e => rw [hrf] at hc; cases hc
+      | ok flatFns =>
+        rw [hrf] at hc
+        dsimp only at hc
+        have hlen := reifyCheckFns_length (M.fns.map Fn.sig) M.fns hrf
+        have hsz := compileTFlatFnsLoop_fns_size _ _ flatFns #[] #[] #[] hc
+        simpa [hlen] using hsz
 
 /-- Compiled bytecode programs always satisfy `Prog.closed P = true` (every function ends with
 a terminator instruction `jmp` / `ret` / `trap`). -/
@@ -635,6 +659,13 @@ public theorem fuse_entryInfo {P : Prog} {name : String} {idx : Nat} {info : FnI
     (hFind : P.findFn name = some idx) (hEntry : P.fns[idx]? = some info) :
     (FastInterp.fuse P).fns[idx]? = some ((FastInterp.fuse P).fns[idx]?.getD default) :=
   (fuse_fn_spec P name hFind hEntry).2.1
+
+/-- Public re-export of `compileFlat_eq_compile`: `compileFlat externs fns` equals
+`compile ⟨fns.map TFlatFn.toFn, externs, exits⟩` whenever all `fns` pass `TFlatFn.wfCheck`. -/
+public theorem compileFlat_eq (externs : List Extern) (exits : List Sym)
+    (fns : List TFlatFn) (hwf : ∀ f ∈ fns, f.wfCheck = true) :
+    compileFlat externs fns = compile ⟨fns.map TFlatFn.toFn, externs, exits⟩ :=
+  compileFlat_eq_compile externs exits fns hwf
 
 /-- Construct a `Verified6` bundle directly from `Spec6At`, `ModuleOk`, and runtime
 `hc : compile M = .ok P` (zero kernel evaluation of `compile`). -/

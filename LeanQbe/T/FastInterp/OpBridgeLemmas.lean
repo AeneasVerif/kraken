@@ -1204,11 +1204,17 @@ theorem reachIn_emitOp {P : Prog} {info : FnInfo}
   | addc _ | subb _ | umulw _ | smulw _ | udiv _ | sdiv _ | urem _ | srem _ | udiv0 _ | sdiv0 _ =>
     exact reachIn_emitOp_wideDiv hwf h65 s vs _ args r hsup hcode hlo hhi hrel hdepth hlen heval
       trivial
+  | prefetch _ =>
+    rcases r with ⟨⟩
+    exact ⟨s.frame,
+      by change ReachIn P 0 s { s with pc := s.pc + 0, frame := s.frame }
+         simpa using reachIn_zero P s,
+      hlen, by simpa using hdepth, hrel, fun _ _ => rfl⟩
   | ternlog _ _ | fshl _ | fshr _ | cls _ | rbit _ | blend _ _ _
   | mkpair _ _ | unpair _ _ | shufd _ _ | shufb _ | alignr _ _ | blendw _ _
   | sha256rnds2 | sha256msg1 | sha256msg2
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
-  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | prefetch _ =>
+  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ =>
     simp [opCodeFiSupported] at hsup
 
 end LeanQbe.T.FastInterp

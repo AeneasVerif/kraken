@@ -4,6 +4,7 @@ public import LeanQbe.T.FastInterp.Compile
 public import LeanQbe.T.FastInterp.CompileWfLemmas
 public import LeanQbe.T.FastInterp.Descr
 public import LeanQbe.T.FlatInterp
+import LeanQbe.T.FlatDirectLemmas
 
 /-!
 # Bytecode Layout, `emit_length`, `CodeAt`, and `compile_wf` (`LeanQbe.T.FastInterp.CodeLemmas`)
@@ -176,130 +177,119 @@ theorem emitTern2_length (depth : Nat) {t0 t1 t2 : Ty} (a0 : Arg K t0) (a1 : Arg
 
 private theorem emitOp_length_aux (depth : Nat) :
     {ts : List Ty} → (op : Op K ts) →
-    (emitOp depth op).length = (emitOp 0 op).length ∧ 0 < (emitOp depth op).length
-  | _, ⟨.copy _, (_, ())⟩ => ⟨rfl, Nat.zero_lt_succ 0⟩
+    (emitOp depth op).length = (emitOp 0 op).length
+  | _, ⟨.copy _, (_, ())⟩ => rfl
   | _, ⟨.add t, (a, b, ())⟩ => by
-    cases t <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases t <;> cases a <;> cases b <;> rfl
   | _, ⟨.sub t, (a, b, ())⟩ => by
-    cases t <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases t <;> cases a <;> cases b <;> rfl
   | _, ⟨.mul t, (a, b, ())⟩ => by
-    cases t <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases t <;> cases a <;> cases b <;> rfl
   | _, ⟨.neg t, (a, ())⟩ => by
-    cases t <;> cases a <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases t <;> cases a <;> rfl
   | _, ⟨.and t, (a, b, ())⟩ => by
-    cases t <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases t <;> cases a <;> cases b <;> rfl
   | _, ⟨.or t, (a, b, ())⟩ => by
-    cases t <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases t <;> cases a <;> cases b <;> rfl
   | _, ⟨.xor t, (a, b, ())⟩ => by
-    cases t <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases t <;> cases a <;> cases b <;> rfl
   | _, ⟨.not t, (a, ())⟩ => by
-    cases t <;> cases a <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases t <;> cases a <;> rfl
   | _, ⟨.shl t, (a, b, ())⟩ => by
     cases t with
-    | bits n => cases n <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
-    | _ => exact ⟨rfl, Nat.zero_lt_succ _⟩
+    | bits n => cases n <;> cases a <;> cases b <;> rfl
+    | _ => rfl
   | _, ⟨.lshr t, (a, b, ())⟩ => by
     cases t with
-    | bits n => cases n <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
-    | _ => exact ⟨rfl, Nat.zero_lt_succ _⟩
+    | bits n => cases n <;> cases a <;> cases b <;> rfl
+    | _ => rfl
   | _, ⟨.ashr t, (a, b, ())⟩ => by
     cases t with
-    | bits n => cases n <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
-    | _ => exact ⟨rfl, Nat.zero_lt_succ _⟩
+    | bits n => cases n <;> cases a <;> cases b <;> rfl
+    | _ => rfl
   | _, ⟨.rotl t, (a, b, ())⟩ => by
     cases t with
-    | bits n => cases n <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
-    | _ => exact ⟨rfl, Nat.zero_lt_succ _⟩
+    | bits n => cases n <;> cases a <;> cases b <;> rfl
+    | _ => rfl
   | _, ⟨.rotr t, (a, b, ())⟩ => by
     cases t with
-    | bits n => cases n <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
-    | _ => exact ⟨rfl, Nat.zero_lt_succ _⟩
+    | bits n => cases n <;> cases a <;> cases b <;> rfl
+    | _ => rfl
   | _, ⟨.bswap t, (a, ())⟩ => by
     cases t with
     | bits n =>
       cases a <;> (
         change List.length (if n % 8 != 0 then _ else if n == 0 then _ else _) =
-            List.length (if n % 8 != 0 then _ else if n == 0 then _ else _) ∧
-          0 < List.length (if n % 8 != 0 then _ else if n == 0 then _ else _)
+            List.length (if n % 8 != 0 then _ else if n == 0 then _ else _)
         split <;> try split
-        all_goals exact ⟨rfl, Nat.zero_lt_succ _⟩)
-    | _ => exact ⟨rfl, Nat.zero_lt_succ _⟩
+        all_goals rfl)
+    | _ => rfl
   | _, ⟨.clz n, (a, ())⟩ => by
-    cases n <;> cases a <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases n <;> cases a <;> rfl
   | _, ⟨.ctz n, (a, ())⟩ => by
-    cases n <;> cases a <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases n <;> cases a <;> rfl
   | _, ⟨.popcnt n, (a, ())⟩ => by
-    cases n <;> cases a <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases n <;> cases a <;> rfl
   | _, ⟨.cmp o t _ rfl, (a, b, ())⟩ => by
-    cases t <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases t <;> cases a <;> cases b <;> rfl
   | _, ⟨.select t, (c, a, b, ())⟩ => by
-    cases t <;> cases c <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases t <;> cases c <;> cases a <;> cases b <;> rfl
   | _, ⟨.zext m n, (a, ())⟩ => by
     cases a <;> (
-      change List.length (if m ≤ n then _ else _) = List.length (if m ≤ n then _ else _) ∧
-        0 < List.length (if m ≤ n then _ else _)
-      split <;> exact ⟨rfl, Nat.zero_lt_succ _⟩)
+      change List.length (if m ≤ n then _ else _) = List.length (if m ≤ n then _ else _)
+      split <;> rfl)
   | _, ⟨.sext m n, (a, ())⟩ => by
     cases a <;> (
       change List.length (if !(m ≤ n) then _ else if m == 0 then _ else _) =
-          List.length (if !(m ≤ n) then _ else if m == 0 then _ else _) ∧
-        0 < List.length (if !(m ≤ n) then _ else if m == 0 then _ else _)
+          List.length (if !(m ≤ n) then _ else if m == 0 then _ else _)
       split <;> try split
-      all_goals exact ⟨rfl, Nat.zero_lt_succ _⟩)
+      all_goals rfl)
   | _, ⟨.trunc m n, (a, ())⟩ => by
     cases a <;> (
-      change List.length (if n ≤ m then _ else _) = List.length (if n ≤ m then _ else _) ∧
-        0 < List.length (if n ≤ m then _ else _)
-      split <;> exact ⟨rfl, Nat.zero_lt_succ _⟩)
+      change List.length (if n ≤ m then _ else _) = List.length (if n ≤ m then _ else _)
+      split <;> rfl)
   | _, ⟨.ofBool n, (c, ())⟩ => by
-    cases c <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases c <;> rfl
   | _, ⟨.addc n, (a, b, c, ())⟩ => by
-    cases a <;> cases b <;> cases c <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases a <;> cases b <;> cases c <;> rfl
   | _, ⟨.subb n, (a, b, c, ())⟩ => by
-    cases a <;> cases b <;> cases c <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases a <;> cases b <;> cases c <;> rfl
   | _, ⟨.umulw n, (a, b, ())⟩ => by
-    cases n <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases n <;> cases a <;> cases b <;> rfl
   | _, ⟨.smulw n, (a, b, ())⟩ => by
-    cases n <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases n <;> cases a <;> cases b <;> rfl
   | _, ⟨.udiv n, (a, b, ())⟩ => by
-    cases n <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases n <;> cases a <;> cases b <;> rfl
   | _, ⟨.sdiv n, (a, b, ())⟩ => by
-    cases n <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases n <;> cases a <;> cases b <;> rfl
   | _, ⟨.urem n, (a, b, ())⟩ => by
-    cases n <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases n <;> cases a <;> cases b <;> rfl
   | _, ⟨.srem n, (a, b, ())⟩ => by
-    cases n <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases n <;> cases a <;> cases b <;> rfl
   | _, ⟨.udiv0 n, (a, b, ())⟩ => by
-    cases n <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases n <;> cases a <;> cases b <;> rfl
   | _, ⟨.sdiv0 n, (a, b, ())⟩ => by
-    cases n <;> cases a <;> cases b <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
-  | _, ⟨.bitcast _ _ _, (a, ())⟩ => ⟨rfl, Nat.zero_lt_succ _⟩
-  | _, ⟨.blend t m h, _⟩ => by cases h; cases t <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases n <;> cases a <;> cases b <;> rfl
+  | _, ⟨.bitcast _ _ _, (a, ())⟩ => rfl
+  | _, ⟨.blend t m h, _⟩ => by cases h; cases t <;> rfl
   | _, ⟨.mkpair t u, _⟩ | _, ⟨.unpair t u, _⟩ => by
-    cases t <;> cases u <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases t <;> cases u <;> rfl
   | _, ⟨.ternlog t _, _⟩
   | _, ⟨.shufd t _, _⟩ | _, ⟨.shufb t, _⟩ | _, ⟨.alignr t _, _⟩ | _, ⟨.blendw t _, _⟩
   | _, ⟨.fadd t, _⟩ | _, ⟨.fsub t, _⟩ | _, ⟨.fmul t, _⟩ | _, ⟨.fdiv t, _⟩
   | _, ⟨.ffma t, _⟩ | _, ⟨.fsqrt t, _⟩ | _, ⟨.fneg t, _⟩ | _, ⟨.fabs t, _⟩
   | _, ⟨.fcmp _ t _ _, _⟩ => by
-    cases t <;> exact ⟨rfl, Nat.zero_lt_succ _⟩
+    cases t <;> rfl
   | _, ⟨.fshl _, _⟩ | _, ⟨.fshr _, _⟩
   | _, ⟨.cls _, _⟩ | _, ⟨.rbit _, _⟩
   | _, ⟨.sha256rnds2, _⟩ | _, ⟨.sha256msg1, _⟩ | _, ⟨.sha256msg2, _⟩
   | _, ⟨.fptoui _ _, _⟩ | _, ⟨.fptosi _ _, _⟩
   | _, ⟨.uitofp _ _, _⟩ | _, ⟨.sitofp _ _, _⟩ | _, ⟨.fcvt _ _, _⟩ | _, ⟨.prefetch _, _⟩ =>
-    ⟨rfl, Nat.zero_lt_succ _⟩
+    rfl
 
 theorem emitOp_length (depth : Nat) {ts : List Ty} (op : Op K ts) :
     (emitOp depth op).length = sizeOp op :=
-  (emitOp_length_aux depth op).1
-
-theorem emitOp_length_pos (depth : Nat) {ts : List Ty} (op : Op K ts) :
-    0 < (emitOp depth op).length :=
-  (emitOp_length_aux depth op).2
-
-theorem sizeOp_pos {ts : List Ty} (op : Op K ts) : 0 < sizeOp op :=
-  emitOp_length_pos 0 op
+  emitOp_length_aux depth op
 
 theorem emitLoad_length (depth : Nat) (t : Ty) (a : Arg K i64) :
     (emitLoad depth t a).length = argImmCost a + 1 := by
@@ -438,7 +428,8 @@ theorem emitBlocks_length (base : Nat) (ctx : Ctx) {rs : List Ty} :
 end
 
 theorem size_pos (dctx : DepthCtx) {rs : List Ty} : (tf : TFlat rs) → 0 < size dctx tf
-  | .let_ op _ => by dsimp only [size]; have := sizeOp_pos op; omega
+  | .let_ (ts := ts) _ k => by
+    dsimp only [size]; have := size_pos (dctx.pushDepth ts.length) k; omega
   | .load _ _ _ => by dsimp only [size]; omega
   | .store _ _ _ => by dsimp only [size]; omega
   | .call _ _ _ _ => by dsimp only [size]; omega
@@ -1036,8 +1027,46 @@ private theorem getElem?_array_push_lt {α : Type} (arr : Array α) (x : α) {i 
 private theorem bool_eq_true_of_not_eq_false {b : Bool} (h : ¬(!b) = true) : b = true := by
   cases b <;> simp_all
 
-private theorem checkFnErr_ok_iff (sigs : List SigEntry) (fn : Fn) :
-    checkFnErr sigs fn = .ok () →
+private theorem checkFnSigAndSlots_ok_iff (fnName : Sym) (as rs : List Ty) :
+    checkFnSigAndSlots fnName as rs = .ok () →
+    as.all tyFiSupported = true ∧
+    rs.all tyFiSupported = true ∧
+    as.length < 65536 ∧
+    rs.length < 65536 := by
+  intro h
+  dsimp only [checkFnSigAndSlots] at h
+  split at h; · cases h
+  rename_i h1
+  split at h; · cases h
+  rename_i h2
+  have h1' := bool_eq_true_of_not_eq_false h1
+  have h2' := bool_eq_true_of_not_eq_false h2
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h1' h2'
+  exact ⟨h1'.1, h1'.2, h2'.1, h2'.2⟩
+
+private theorem checkTFlatFnErr_ok_iff (sigs : List SigEntry) (fn : TFlatFn) :
+    checkTFlatFnErr sigs fn = .ok () →
+    fn.as.all tyFiSupported = true ∧
+    fn.rs.all tyFiSupported = true ∧
+    fn.as.length < 65536 ∧
+    fn.rs.length < 65536 ∧
+    fn.wfCheck = true ∧
+    tflatFiSupported sigs fn.body = true := by
+  intro h
+  dsimp only [checkTFlatFnErr] at h
+  cases hs : checkFnSigAndSlots fn.name fn.as fn.rs with
+  | error e => rw [hs] at h; cases h
+  | ok u =>
+    cases u; rw [hs] at h; dsimp only at h
+    split at h; · cases h
+    rename_i h3
+    obtain ⟨ha, hr, hal, hrl⟩ := checkFnSigAndSlots_ok_iff fn.name fn.as fn.rs hs
+    exact ⟨ha, hr, hal, hrl, bool_eq_true_of_not_eq_false h3,
+      tflatFiSupported_of_checkTFlatErr sigs fn.name _ h⟩
+
+private theorem reifyCheckFnErr_ok_iff (sigs : List SigEntry) (fn : Fn) (ff : TFlatFn) :
+    reifyCheckFnErr sigs fn = .ok ff →
+    ff = fnToTFlatFn fn ∧
     fn.as.all tyFiSupported = true ∧
     fn.rs.all tyFiSupported = true ∧
     fn.as.length < 65536 ∧
@@ -1045,25 +1074,57 @@ private theorem checkFnErr_ok_iff (sigs : List SigEntry) (fn : Fn) :
     (reifyFunc fn.body).wfCheck (pushTypes fn.as []) [] = true ∧
     tflatFiSupported sigs (reifyFunc fn.body) = true := by
   intro h
-  dsimp only [checkFnErr, bind, Except.bind] at h
-  split at h
-  · cases h
-  · rename_i h1
-    split at h
-    · cases h
-    · rename_i h2
-      split at h
-      · cases h
-      · rename_i h3
-        have h1' := bool_eq_true_of_not_eq_false h1
-        have h2' := bool_eq_true_of_not_eq_false h2
-        have h3' := bool_eq_true_of_not_eq_false h3
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at h1' h2'
-        exact ⟨h1'.1, h1'.2, h2'.1, h2'.2, h3', tflatFiSupported_of_checkTFlatErr sigs fn.name _ h⟩
+  dsimp only [reifyCheckFnErr] at h
+  cases hs : checkFnSigAndSlots fn.name fn.as fn.rs with
+  | error e => rw [hs] at h; cases h
+  | ok u =>
+    cases u; rw [hs] at h; dsimp only at h
+    split at h; · cases h
+    rename_i h3
+    cases hchk : checkTFlatErr sigs fn.name (reifyFunc fn.body) with
+    | error e => rw [hchk] at h; cases h
+    | ok u' =>
+      cases u'; rw [hchk] at h
+      obtain rfl := Except.ok.inj h
+      obtain ⟨ha, hr, hal, hrl⟩ := checkFnSigAndSlots_ok_iff fn.name fn.as fn.rs hs
+      exact ⟨rfl, ha, hr, hal, hrl, bool_eq_true_of_not_eq_false h3,
+        tflatFiSupported_of_checkTFlatErr sigs fn.name _ hchk⟩
 
-/-- Per-function compilation record produced by `compile`. -/
-structure CompiledFnSpec (P : Prog) (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat))
-    (idx : Nat) (fn : Fn) (info : FnInfo) : Prop where
+private theorem reifyCheckFns_ok_iff (sigs : List SigEntry) :
+    ∀ (fns : List Fn) (flatFns : List TFlatFn),
+      reifyCheckFns sigs fns = .ok flatFns →
+      flatFns = fns.map fnToTFlatFn ∧
+      ∀ fn ∈ fns, fn.as.all tyFiSupported = true ∧
+        fn.rs.all tyFiSupported = true ∧
+        fn.as.length < 65536 ∧ fn.rs.length < 65536 ∧
+        (reifyFunc fn.body).wfCheck (pushTypes fn.as []) [] = true ∧
+        tflatFiSupported sigs (reifyFunc fn.body) = true
+  | [], flatFns, h => by
+    dsimp only [reifyCheckFns] at h
+    obtain rfl := Except.ok.inj h
+    exact ⟨rfl, fun _ hm => by simp at hm⟩
+  | fn :: rest, flatFns, h => by
+    dsimp only [reifyCheckFns] at h
+    cases h1 : reifyCheckFnErr sigs fn with
+    | error e => rw [h1] at h; cases h
+    | ok ff =>
+      rw [h1] at h
+      cases h2 : reifyCheckFns sigs rest with
+      | error e => rw [h2] at h; cases h
+      | ok rest' =>
+        rw [h2] at h
+        obtain rfl := Except.ok.inj h
+        obtain ⟨hEq1, hSpec1⟩ := reifyCheckFnErr_ok_iff sigs fn ff h1
+        obtain ⟨hEqRest, hSpecRest⟩ := reifyCheckFns_ok_iff sigs rest rest' h2
+        refine ⟨by rw [hEq1, hEqRest, List.map_cons], fun g hg => ?_⟩
+        simp only [List.mem_cons] at hg
+        rcases hg with rfl | hg
+        · exact hSpec1
+        · exact hSpecRest g hg
+
+/-- Per-function compilation record produced by `compile` / `compileFlat`. -/
+structure CompiledTFlatFnSpec (P : Prog) (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat))
+    (idx : Nat) (fn : TFlatFn) (info : FnInfo) : Prop where
   getInfo : P.fns[idx]? = some info
   getName : P.fnNames[idx]? = some fn.name
   codeLenPos : 0 < info.codeLen.toNat
@@ -1074,24 +1135,29 @@ structure CompiledFnSpec (P : Prog) (fnTable : List FnEntry) (fnMeta : Array (Na
   arityLeSlots : info.arity.toNat ≤ info.numSlots.toNat
   slotsLt65536 : info.numSlots.toNat < 65536
   codeAt : CodeAt P info.entry.toNat
-    { depth := fn.as.length, lbls := [], fnTable := fnTable } (reifyFunc fn.body)
+    { depth := fn.as.length, lbls := [], fnTable := fnTable } fn.body
   codeLenEq : info.codeLen.toNat =
     (emit info.entry.toNat { depth := fn.as.length, lbls := [], fnTable := fnTable }
-      (reifyFunc fn.body)).length
+      fn.body).length
   reqSlotsOk : ∀ ins ∈ emit info.entry.toNat
-      { depth := fn.as.length, lbls := [], fnTable := fnTable } (reifyFunc fn.body),
+      { depth := fn.as.length, lbls := [], fnTable := fnTable } fn.body,
     instrReqSlots fnMeta info.retCount.toNat ins ≤ info.numSlots.toNat
 
-private theorem compileFnsLoop_spec (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat)) :
-    ∀ (rest : List Fn) (codeAcc : Array Instr) (infoAcc : Array FnInfo) (nameAcc : Array String)
-      {P : Prog},
+/-- Per-function compilation record produced by `compile` (on `Module` `Fn`). -/
+abbrev CompiledFnSpec (P : Prog) (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat))
+    (idx : Nat) (fn : Fn) (info : FnInfo) : Prop :=
+  CompiledTFlatFnSpec P fnTable fnMeta idx (fnToTFlatFn fn) info
+
+private theorem compileTFlatFnsLoop_spec (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat)) :
+    ∀ (rest : List TFlatFn) (codeAcc : Array Instr) (infoAcc : Array FnInfo)
+      (nameAcc : Array String) {P : Prog},
     infoAcc.size = nameAcc.size →
     (∀ fn ∈ rest, fn.as.length < 65536 ∧ fn.rs.length < 65536) →
     (∀ i, i < infoAcc.size →
       ∃ info, infoAcc[i]? = some info ∧ 0 < info.codeLen.toNat ∧
         info.entry.toNat + info.codeLen.toNat ≤ codeAcc.size ∧
         info.arity.toNat ≤ info.numSlots.toNat) →
-    compileFnsLoop fnTable fnMeta rest codeAcc infoAcc nameAcc = .ok P →
+    compileTFlatFnsLoop fnTable fnMeta rest codeAcc infoAcc nameAcc = .ok P →
     P.code.size < 2 ^ 32 ∧
     P.fns.size < 2 ^ 32 ∧
     P.fns.size = infoAcc.size + rest.length ∧
@@ -1100,9 +1166,9 @@ private theorem compileFnsLoop_spec (fnTable : List FnEntry) (fnMeta : Array (Na
     (∀ i, i < codeAcc.size → P.code[i]? = codeAcc[i]?) ∧
     (∀ i, i < infoAcc.size → P.fns[i]? = infoAcc[i]? ∧ P.fnNames[i]? = nameAcc[i]?) ∧
     (∀ j fn, j < rest.length → rest[j]? = some fn →
-      ∃ info, CompiledFnSpec P fnTable fnMeta (infoAcc.size + j) fn info)
+      ∃ info, CompiledTFlatFnSpec P fnTable fnMeta (infoAcc.size + j) fn info)
   | [], codeAcc, infoAcc, nameAcc, P, _, _, _, hloop => by
-    dsimp only [compileFnsLoop] at hloop
+    dsimp only [compileTFlatFnsLoop] at hloop
     split at hloop
     · cases hloop
     · rename_i h32
@@ -1113,135 +1179,128 @@ private theorem compileFnsLoop_spec (fnTable : List FnEntry) (fnMeta : Array (Na
       exact ⟨h32'.1, h32'.2, by simp, by simp, Nat.le_refl _, fun _ _ => rfl,
         fun _ _ => ⟨rfl, rfl⟩, fun j _ hj _ => by simp at hj⟩
   | fn :: rest, codeAcc, infoAcc, nameAcc, P, hsz, hlen65, hacc, hloop => by
-    dsimp only [compileFnsLoop] at hloop
+    dsimp only [compileTFlatFnsLoop] at hloop
     have hfn65 := hlen65 fn (List.mem_cons_self)
-    split at hloop
-    · cases hloop
-    · rename_i hns
-      split at hloop
-      · cases hloop
-      · rename_i hce
-        let ctx0 : Ctx := { depth := fn.as.length, lbls := [], fnTable := fnTable }
-        let fnCode := emit codeAcc.size ctx0 (reifyFunc fn.body)
-        let numSlots := computeNumSlots fnMeta fn.as.length fn.rs.length fnCode
-        have hns' : numSlots < 65536 := by
-          have := bool_eq_true_of_not_eq_false hns
-          exact of_decide_eq_true this
-        have hce' : codeAcc.size + fnCode.length < 2 ^ 32 := by
-          have := bool_eq_true_of_not_eq_false hce
-          exact of_decide_eq_true this
-        let info : FnInfo := {
-          entry := UInt32.ofNat codeAcc.size
-          codeLen := UInt32.ofNat fnCode.length
-          arity := UInt16.ofNat fn.as.length
-          retCount := UInt16.ofNat fn.rs.length
-          numSlots := UInt16.ofNat numSlots
-        }
-        have hinfoEntry : info.entry.toNat = codeAcc.size := by
-          dsimp only [info]; rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-        have hinfoLen : info.codeLen.toNat = fnCode.length := by
-          dsimp only [info]; rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-        have hinfoArity : info.arity.toNat = fn.as.length := by
-          dsimp only [info]; rw [UInt16.toNat_ofNat', Nat.mod_eq_of_lt hfn65.1]
-        have hinfoRet : info.retCount.toNat = fn.rs.length := by
-          dsimp only [info]; rw [UInt16.toNat_ofNat', Nat.mod_eq_of_lt hfn65.2]
-        have hinfoSlots : info.numSlots.toNat = numSlots := by
-          dsimp only [info]; rw [UInt16.toNat_ofNat', Nat.mod_eq_of_lt hns']
-        have hlenPos : 0 < fnCode.length := by
-          change 0 < (emit codeAcc.size ctx0 (reifyFunc fn.body)).length
-          rw [emit_length]
-          exact size_pos _ _
-        have harLe : fn.as.length ≤ numSlots :=
-          foldl_max_acc_le (instrReqSlots fnMeta fn.rs.length) fnCode fn.as.length
-        have hszArr : (codeAcc ++ fnCode.toArray).size = codeAcc.size + fnCode.length := by simp
-        have hacc' : ∀ i, i < (infoAcc.push info).size →
-            ∃ info', (infoAcc.push info)[i]? = some info' ∧ 0 < info'.codeLen.toNat ∧
-              info'.entry.toNat + info'.codeLen.toNat ≤ (codeAcc ++ fnCode.toArray).size ∧
-              info'.arity.toNat ≤ info'.numSlots.toNat := by
-          intro i hi
-          rw [Array.size_push] at hi
-          by_cases hlt : i < infoAcc.size
-          · rw [getElem?_array_push_lt _ _ hlt]
-            rcases hacc i hlt with ⟨info', hget', hpos, hbd, har⟩
-            exact ⟨info', hget', hpos, by omega, har⟩
-          · have heq : i = infoAcc.size := by omega
-            subst heq
-            simp only [Array.getElem?_push_size]
-            exact ⟨info, rfl, by omega, by omega, by omega⟩
-        have hih := compileFnsLoop_spec fnTable fnMeta rest (codeAcc ++ fnCode.toArray)
-          (infoAcc.push info) (nameAcc.push fn.name) (by simp [hsz])
-          (fun f hf => hlen65 f (List.mem_cons_of_mem fn hf)) hacc' hloop
-        rcases hih with ⟨hc32, hf32, hfLen, hnLen, hcodeLe, hcodeAt, hprev, hrest⟩
-        have hcodeLeSelf : codeAcc.size ≤ P.code.size := Nat.le_trans (by omega) hcodeLe
-        have hcodeEq : ∀ i, i < codeAcc.size → P.code[i]? = codeAcc[i]? := by
-          intro i hi
-          rw [hcodeAt i (by omega), Array.getElem?_append_left hi]
-        refine ⟨hc32, hf32, by rw [Array.size_push] at hfLen; simp only [List.length_cons]; omega,
-          by rw [Array.size_push] at hnLen; simp only [List.length_cons]; omega,
-          hcodeLeSelf, hcodeEq, ?_, ?_⟩
-        · intro i hi
-          have hi' : i < (infoAcc.push info).size := by rw [Array.size_push]; omega
-          rcases hprev i hi' with ⟨h1, h2⟩
-          rw [getElem?_array_push_lt _ _ hi] at h1
-          rw [getElem?_array_push_lt _ _ (hsz ▸ hi)] at h2
-          exact ⟨h1, h2⟩
-        · intro j fn' hj hget
-          cases j with
-          | zero =>
-            simp only [List.getElem?_cons_zero, Option.some.injEq] at hget
-            subst hget
-            have hidxInfo : infoAcc.size < (infoAcc.push info).size := by simp
-            have hpInfo : P.fns[infoAcc.size]? = some info := by
-              rw [(hprev infoAcc.size hidxInfo).1, Array.getElem?_push_size]
-            have hpName : P.fnNames[infoAcc.size]? = some fn.name := by
-              have hpn := (hprev infoAcc.size hidxInfo).2
-              rw [hsz] at hpn
-              rw [hsz, hpn, Array.getElem?_push_size]
-            have hslice : CodeSliceAt P.code codeAcc.size fnCode := by
-              refine ⟨by omega, fun i hi => ?_⟩
-              rw [hcodeAt _ (by omega), Array.getElem?_append_right (Nat.le_add_right _ _)]
-              simp [Nat.add_sub_cancel_left]
-            have hinfoLen' : info.codeLen.toNat =
-                (emit info.entry.toNat ctx0 (reifyFunc fn.body)).length := by
-              rw [hinfoEntry]; exact hinfoLen
-            refine ⟨info, hpInfo, hpName, by omega, by omega, by omega, hinfoArity, hinfoRet,
-              by omega, by omega, ?_, hinfoLen', fun ins hins => ?_⟩
-            · rw [hinfoEntry]; exact hslice
-            · rw [hinfoSlots, hinfoRet]
-              have hins' : ins ∈ fnCode := by
-                dsimp only [fnCode, ctx0]; rw [← hinfoEntry]; exact hins
-              exact foldl_max_mem_le (instrReqSlots fnMeta fn.rs.length) hins'
-          | succ j' =>
-            simp only [List.length_cons, Nat.add_lt_add_iff_right] at hj
-            simp only [List.getElem?_cons_succ] at hget
-            rcases hrest j' fn' hj hget with ⟨info', hs'⟩
-            have heq : (infoAcc.push info).size + j' = infoAcc.size + (j' + 1) := by
-              rw [Array.size_push]; omega
-            rw [heq] at hs'
-            exact ⟨info', hs'⟩
+    cases hstep : compileTFlatStep fnTable fnMeta codeAcc.size fn with
+    | error e => rw [hstep] at hloop; cases hloop
+    | ok res =>
+      rw [hstep] at hloop
+      rcases res with ⟨codeArr, info, nm⟩
+      dsimp only at hloop
+      dsimp only [compileTFlatStep] at hstep
+      split at hstep; · cases hstep
+      rename_i hns
+      split at hstep; · cases hstep
+      rename_i hce
+      cases hstep
+      let ctx0 : Ctx := { depth := fn.as.length, lbls := [], fnTable := fnTable }
+      let fnCode := emit codeAcc.size ctx0 fn.body
+      let numSlots := computeNumSlots fnMeta fn.as.length fn.rs.length fnCode
+      have hns' : numSlots < 65536 := by
+        have := bool_eq_true_of_not_eq_false hns
+        exact of_decide_eq_true this
+      have hce' : codeAcc.size + fnCode.length < 2 ^ 32 := by
+        have := bool_eq_true_of_not_eq_false hce
+        exact of_decide_eq_true this
+      let info0 : FnInfo := {
+        entry := UInt32.ofNat codeAcc.size
+        codeLen := UInt32.ofNat fnCode.length
+        arity := UInt16.ofNat fn.as.length
+        retCount := UInt16.ofNat fn.rs.length
+        numSlots := UInt16.ofNat numSlots
+      }
+      change compileTFlatFnsLoop fnTable fnMeta rest (codeAcc ++ fnCode.toArray)
+        (infoAcc.push info0) (nameAcc.push fn.name) = .ok P at hloop
+      have hinfoEntry : info0.entry.toNat = codeAcc.size := by
+        dsimp only [info0]; rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+      have hinfoLen : info0.codeLen.toNat = fnCode.length := by
+        dsimp only [info0]; rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+      have hinfoArity : info0.arity.toNat = fn.as.length := by
+        dsimp only [info0]; rw [UInt16.toNat_ofNat', Nat.mod_eq_of_lt hfn65.1]
+      have hinfoRet : info0.retCount.toNat = fn.rs.length := by
+        dsimp only [info0]; rw [UInt16.toNat_ofNat', Nat.mod_eq_of_lt hfn65.2]
+      have hinfoSlots : info0.numSlots.toNat = numSlots := by
+        dsimp only [info0]; rw [UInt16.toNat_ofNat', Nat.mod_eq_of_lt hns']
+      have hlenPos : 0 < fnCode.length := by
+        change 0 < (emit codeAcc.size ctx0 fn.body).length
+        rw [emit_length]
+        exact size_pos _ _
+      have harLe : fn.as.length ≤ numSlots :=
+        foldl_max_acc_le (instrReqSlots fnMeta fn.rs.length) fnCode fn.as.length
+      have hszArr : (codeAcc ++ fnCode.toArray).size = codeAcc.size + fnCode.length := by simp
+      have hacc' : ∀ i, i < (infoAcc.push info0).size →
+          ∃ info', (infoAcc.push info0)[i]? = some info' ∧ 0 < info'.codeLen.toNat ∧
+            info'.entry.toNat + info'.codeLen.toNat ≤ (codeAcc ++ fnCode.toArray).size ∧
+            info'.arity.toNat ≤ info'.numSlots.toNat := by
+        intro i hi
+        rw [Array.size_push] at hi
+        by_cases hlt : i < infoAcc.size
+        · rw [getElem?_array_push_lt _ _ hlt]
+          rcases hacc i hlt with ⟨info', hget', hpos, hbd, har⟩
+          exact ⟨info', hget', hpos, by omega, har⟩
+        · have heq : i = infoAcc.size := by omega
+          subst heq
+          simp only [Array.getElem?_push_size]
+          exact ⟨info0, rfl, by omega, by omega, by omega⟩
+      have hih := compileTFlatFnsLoop_spec fnTable fnMeta rest (codeAcc ++ fnCode.toArray)
+        (infoAcc.push info0) (nameAcc.push fn.name) (by simp [hsz])
+        (fun f hf => hlen65 f (List.mem_cons_of_mem fn hf)) hacc' hloop
+      rcases hih with ⟨hc32, hf32, hfLen, hnLen, hcodeLe, hcodeAt, hprev, hrest⟩
+      have hcodeLeSelf : codeAcc.size ≤ P.code.size := Nat.le_trans (by omega) hcodeLe
+      have hcodeEq : ∀ i, i < codeAcc.size → P.code[i]? = codeAcc[i]? := by
+        intro i hi
+        rw [hcodeAt i (by omega), Array.getElem?_append_left hi]
+      refine ⟨hc32, hf32, by rw [Array.size_push] at hfLen; simp only [List.length_cons]; omega,
+        by rw [Array.size_push] at hnLen; simp only [List.length_cons]; omega,
+        hcodeLeSelf, hcodeEq, ?_, ?_⟩
+      · intro i hi
+        have hi' : i < (infoAcc.push info0).size := by rw [Array.size_push]; omega
+        rcases hprev i hi' with ⟨h1, h2⟩
+        rw [getElem?_array_push_lt _ _ hi] at h1
+        rw [getElem?_array_push_lt _ _ (hsz ▸ hi)] at h2
+        exact ⟨h1, h2⟩
+      · intro j fn' hj hget
+        cases j with
+        | zero =>
+          simp only [List.getElem?_cons_zero, Option.some.injEq] at hget
+          subst hget
+          have hidxInfo : infoAcc.size < (infoAcc.push info0).size := by simp
+          have hpInfo : P.fns[infoAcc.size]? = some info0 := by
+            rw [(hprev infoAcc.size hidxInfo).1, Array.getElem?_push_size]
+          have hpName : P.fnNames[infoAcc.size]? = some fn.name := by
+            have hpn := (hprev infoAcc.size hidxInfo).2
+            rw [hsz] at hpn
+            rw [hsz, hpn, Array.getElem?_push_size]
+          have hslice : CodeSliceAt P.code codeAcc.size fnCode := by
+            refine ⟨by omega, fun i hi => ?_⟩
+            rw [hcodeAt _ (by omega), Array.getElem?_append_right (Nat.le_add_right _ _)]
+            simp [Nat.add_sub_cancel_left]
+          have hinfoLen' : info0.codeLen.toNat =
+              (emit info0.entry.toNat ctx0 fn.body).length := by
+            rw [hinfoEntry]; exact hinfoLen
+          refine ⟨info0, hpInfo, hpName, by omega, by omega, by omega, hinfoArity, hinfoRet,
+            by omega, by omega, ?_, hinfoLen', fun ins hins => ?_⟩
+          · rw [hinfoEntry]; exact hslice
+          · rw [hinfoSlots, hinfoRet]
+            have hins' : ins ∈ fnCode := by
+              dsimp only [fnCode, ctx0]; rw [← hinfoEntry]; exact hins
+            exact foldl_max_mem_le (instrReqSlots fnMeta fn.rs.length) hins'
+        | succ j' =>
+          simp only [List.length_cons, Nat.add_lt_add_iff_right] at hj
+          simp only [List.getElem?_cons_succ] at hget
+          rcases hrest j' fn' hj hget with ⟨info', hs'⟩
+          have heq : (infoAcc.push info0).size + j' = infoAcc.size + (j' + 1) := by
+            rw [Array.size_push]; omega
+          rw [heq] at hs'
+          exact ⟨info', hs'⟩
 
-private theorem forIn_list_all_yield {α : Type 1} {ε : Type}
-    (step : α → PUnit → Except ε (ForInStep PUnit))
-    (hnodone : ∀ a u d, step a u ≠ Except.ok (ForInStep.done d)) :
-    ∀ (xs : List α) (u : PUnit),
-    forIn xs u step = Except.ok PUnit.unit →
-    ∀ a ∈ xs, step a PUnit.unit = Except.ok (ForInStep.yield PUnit.unit)
-  | [], _, _, _, ha => by simp at ha
-  | x :: xs, PUnit.unit, h, a, ha => by
-    rw [List.forIn_cons] at h
-    dsimp only [bind, Except.bind] at h
-    cases hx : step x PUnit.unit with
-    | error e => rw [hx] at h; cases h
-    | ok st =>
-      rw [hx] at h
-      cases st with
-      | done d => exact False.elim (hnodone x PUnit.unit d hx)
-      | yield u' =>
-        cases u'
-        simp only [List.mem_cons] at ha
-        rcases ha with rfl | ha
-        · exact hx
-        · exact forIn_list_all_yield step hnodone xs PUnit.unit h a ha
+private theorem mapIdx_map_comp {α β γ : Type _} (g : α → β) (f : Nat → β → γ)
+    (xs : List α) :
+    (xs.map g).mapIdx f = xs.mapIdx (fun i x => f i (g x)) := by
+  apply List.ext_getElem?
+  intro i
+  simp only [List.getElem?_mapIdx, List.getElem?_map]
+  cases xs[i]? <;> rfl
 
 private theorem compile_meta_aux {M : Module} {P : Prog} (h : compile M = .ok P) :
     let sigs := M.fns.map Fn.sig
@@ -1256,56 +1315,141 @@ private theorem compile_meta_aux {M : Module} {P : Prog} (h : compile M = .ok P)
     P.fns.size = M.fns.length ∧ P.fnNames.size = M.fns.length ∧
     (∀ idx fn, idx < M.fns.length → M.fns[idx]? = some fn →
       ∃ info, CompiledFnSpec P fnTable fnMeta idx fn info) := by
-  dsimp only [compile, bind, Except.bind, pure, Except.pure, Pure.pure] at h
+  dsimp only [compile] at h
   split at h; · cases h
-  · rename_i hex
-    split at h; · cases h
-    · rename_i hnd
-      have hexEmpty : M.externs = [] := by
-        have := bool_eq_true_of_not_eq_false hex
-        cases h0 : M.externs <;> simp_all [List.isEmpty]
-      have hnodup : M.namesNodup :=
-        Module.namesNodup_of_checkNamesNodup (bool_eq_true_of_not_eq_false hnd)
-      let sigs := M.fns.map Fn.sig
-      split at h; · cases h
-      · rename_i v hfor
-        cases v
-        have hallCheck : ∀ fn ∈ M.fns, checkFnErr sigs fn = .ok () := by
-          intro fn hfn
-          have hy := forIn_list_all_yield _ (fun fn _ d hc => by split at hc <;> cases hc)
-            M.fns PUnit.unit hfor fn hfn
-          cases hc : checkFnErr sigs fn with
-          | error e => rw [hc] at hy; cases hy
-          | ok u => cases u; rfl
-        have hallSpec : ∀ fn ∈ M.fns, fn.as.all tyFiSupported = true ∧
-            fn.rs.all tyFiSupported = true ∧ fn.as.length < 65536 ∧
-            fn.rs.length < 65536 ∧ (reifyFunc fn.body).wfCheck (pushTypes fn.as []) [] = true ∧
-            tflatFiSupported sigs (reifyFunc fn.body) = true :=
-          fun fn hmem => checkFnErr_ok_iff sigs fn (hallCheck fn hmem)
-        have hloop := compileFnsLoop_spec
-          (M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs))
-          (M.fns.map fun fn => (fn.as.length, fn.rs.length)).toArray
-          M.fns #[] #[] #[] rfl (fun fn hm => ⟨(hallSpec fn hm).2.2.1, (hallSpec fn hm).2.2.2.1⟩)
-          (fun i hi => by simp at hi) h
-        rcases hloop with ⟨hc32, hf32, hfLen, hnLen, _, _, _, hspec⟩
-        simp only [Array.size_empty, Nat.zero_add] at hfLen hnLen hspec
-        have hnamesEq : P.fnNames.toList = M.fns.map Fn.name := by
-          apply List.ext_getElem?
-          intro i
-          rw [Array.getElem?_toList]
-          by_cases hi : i < M.fns.length
-          · have hfg := List.getElem?_eq_getElem hi
-            rcases hspec i (M.fns[i]) hi hfg with ⟨_, hs⟩
-            rw [hs.getName, List.getElem?_map, hfg]; rfl
-          · have h1 : P.fnNames[i]? = none := Array.getElem?_eq_none (by omega)
-            have h2 : (M.fns.map Fn.name)[i]? = none := List.getElem?_eq_none (by simp; omega)
-            rw [h1, h2]
-        have hnodupNames : (P.fnNames.toList).Nodup := by
-          rw [hnamesEq]
-          dsimp only [Module.namesNodup, Module.names] at hnodup
-          rw [hexEmpty, List.map_nil, List.append_nil] at hnodup
-          exact hnodup
-        exact ⟨hexEmpty, hnodupNames, hallSpec, hc32, hf32, hfLen, hnLen, hspec⟩
+  rename_i hex
+  split at h; · cases h
+  rename_i hnd
+  have hexEmpty : M.externs = [] := by
+    have := bool_eq_true_of_not_eq_false hex
+    cases h0 : M.externs <;> simp_all [List.isEmpty]
+  have hnodup : M.namesNodup :=
+    Module.namesNodup_of_checkNamesNodup (bool_eq_true_of_not_eq_false hnd)
+  let sigs := M.fns.map Fn.sig
+  cases hrf : reifyCheckFns sigs M.fns with
+  | error e => rw [hrf] at h; cases h
+  | ok flatFns =>
+    rw [hrf] at h
+    dsimp only at h
+    obtain ⟨hFlatEq, hallSpec⟩ := reifyCheckFns_ok_iff sigs M.fns flatFns hrf
+    have htblEq :
+        flatFns.mapIdx (fun idx fn => (fn.name, idx, fn.as, fn.rs)) =
+          M.fns.mapIdx (fun idx fn => (fn.name, idx, fn.as, fn.rs)) := by
+      rw [hFlatEq, mapIdx_map_comp]; rfl
+    have hmetaEq :
+        (flatFns.map fun fn => (fn.as.length, fn.rs.length)).toArray =
+          (M.fns.map fun fn => (fn.as.length, fn.rs.length)).toArray := by
+      rw [hFlatEq, List.map_map]; rfl
+    have hloop := compileTFlatFnsLoop_spec
+      (flatFns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs))
+      (flatFns.map fun fn => (fn.as.length, fn.rs.length)).toArray
+      flatFns #[] #[] #[] rfl
+      (fun ff hm => by
+        rw [hFlatEq] at hm
+        obtain ⟨fn, hfn, rfl⟩ := List.mem_map.mp hm
+        exact ⟨(hallSpec fn hfn).2.2.1, (hallSpec fn hfn).2.2.2.1⟩)
+      (fun i hi => by simp at hi) h
+    rcases hloop with ⟨hc32, hf32, hfLen, hnLen, _, _, _, hspec⟩
+    have hfLen' : P.fns.size = M.fns.length := by
+      rw [hfLen, Array.size_empty, Nat.zero_add, hFlatEq, List.length_map]
+    have hnLen' : P.fnNames.size = M.fns.length := by
+      rw [hnLen, Array.size_empty, Nat.zero_add, hFlatEq, List.length_map]
+    have hspec' : ∀ idx fn, idx < M.fns.length → M.fns[idx]? = some fn →
+        ∃ info, CompiledFnSpec P (M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs))
+          (M.fns.map fun fn => (fn.as.length, fn.rs.length)).toArray idx fn info := by
+      intro idx fn hi hget
+      have hff : flatFns[idx]? = some (fnToTFlatFn fn) := by
+        rw [hFlatEq, List.getElem?_map, hget]; rfl
+      have hlt : idx < flatFns.length := by rw [hFlatEq, List.length_map]; exact hi
+      rcases hspec idx (fnToTFlatFn fn) hlt hff with ⟨info, hs⟩
+      rw [Array.size_empty, Nat.zero_add, htblEq, hmetaEq] at hs
+      exact ⟨info, hs⟩
+    have hnamesEq : P.fnNames.toList = M.fns.map Fn.name := by
+      apply List.ext_getElem?
+      intro i
+      rw [Array.getElem?_toList]
+      by_cases hi : i < M.fns.length
+      · have hfg := List.getElem?_eq_getElem hi
+        rcases hspec' i (M.fns[i]) hi hfg with ⟨_, hs⟩
+        rw [hs.getName, List.getElem?_map, hfg]; rfl
+      · have h1 : P.fnNames[i]? = none := Array.getElem?_eq_none (by omega)
+        have h2 : (M.fns.map Fn.name)[i]? = none := List.getElem?_eq_none (by simp; omega)
+        rw [h1, h2]
+    have hnodupNames : (P.fnNames.toList).Nodup := by
+      rw [hnamesEq]
+      dsimp only [Module.namesNodup, Module.names] at hnodup
+      rw [hexEmpty, List.map_nil, List.append_nil] at hnodup
+      exact hnodup
+    exact ⟨hexEmpty, hnodupNames, hallSpec, hc32, hf32, hfLen', hnLen', hspec'⟩
+
+private theorem checkTFlatFns_ok_iff_reify (sigs : List SigEntry) :
+    ∀ (fns : List TFlatFn),
+      (∀ f ∈ fns, f.wfCheck = true) →
+      match checkTFlatFns sigs fns with
+      | .error e => reifyCheckFns sigs (fns.map TFlatFn.toFn) = .error e
+      | .ok () => reifyCheckFns sigs (fns.map TFlatFn.toFn) = .ok fns
+  | [], _ => rfl
+  | f :: rest, hwf => by
+    have hwf0 : f.wfCheck = true := hwf f List.mem_cons_self
+    have hwfr : ∀ g ∈ rest, g.wfCheck = true :=
+      fun g hg => hwf g (List.mem_cons_of_mem f hg)
+    have hrf : reifyFunc (denoteFunc (as := f.as) f.body) = f.body :=
+      reifyFunc_denoteFunc_eq f.body hwf0
+    have hOne : reifyCheckFnErr sigs f.toFn =
+        match checkTFlatFnErr sigs f with
+        | .error e => .error e
+        | .ok () => .ok f := by
+      dsimp only [reifyCheckFnErr, checkTFlatFnErr, TFlatFn.toFn]
+      rw [hrf]
+      cases checkFnSigAndSlots f.name f.as f.rs with
+      | error e => rfl
+      | ok u =>
+        cases u; dsimp only
+        have hwfF : f.wfCheck = true := hwf0
+        have hwfRe : f.body.wfCheck (pushTypes f.as []) [] = true := hwf0
+        simp only [hwfF, hwfRe, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        cases checkTFlatErr sigs f.name f.body <;> rfl
+    dsimp only [checkTFlatFns]
+    rw [List.map_cons, reifyCheckFns, hOne]
+    cases checkTFlatFnErr sigs f with
+    | error e => rfl
+    | ok u =>
+      cases u
+      dsimp only
+      have ih := checkTFlatFns_ok_iff_reify sigs rest hwfr
+      cases hc : checkTFlatFns sigs rest with
+      | error e => simp [hc] at ih; simp [ih]
+      | ok u' => cases u'; simp [hc] at ih; simp [ih]
+
+/-- `compileFlat externs fns` produces the exact same `Except CompileError Prog` as
+`compile ⟨fns.map TFlatFn.toFn, externs, exits⟩` whenever all functions in `fns` are
+`wfCheck`-valid, with zero `reifyFunc` / `denoteFunc` round-trips. -/
+theorem compileFlat_eq_compile (externs : List Extern) (exits : List Sym)
+    (fns : List TFlatFn) (hwf : ∀ f ∈ fns, f.wfCheck = true) :
+    compileFlat externs fns = compile ⟨fns.map TFlatFn.toFn, externs, exits⟩ := by
+  dsimp only [compileFlat, compile]
+  have hndEq : checkTFlatNamesNodup externs fns =
+      ({ fns := fns.map TFlatFn.toFn, externs := externs, exits := exits } :
+        Module).checkNamesNodup := by
+    dsimp only [checkTFlatNamesNodup, Module.checkNamesNodup, Module.names]
+    rw [List.map_map]; rfl
+  have hsigEq : fns.map tflatFnSig = (fns.map TFlatFn.toFn).map Fn.sig := by
+    rw [List.map_map]; rfl
+  have htblEq :
+      (fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)) =
+        (fns.map TFlatFn.toFn).mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs) := by
+    rw [mapIdx_map_comp]; rfl
+  have hmetaEq :
+      (fns.map fun fn => (fn.as.length, fn.rs.length)).toArray =
+        ((fns.map TFlatFn.toFn).map fun fn => (fn.as.length, fn.rs.length)).toArray := by
+    rw [List.map_map]; rfl
+  rw [← hndEq, ← hsigEq]
+  split; · rfl
+  split; · rfl
+  have hChk := checkTFlatFns_ok_iff_reify (fns.map tflatFnSig) fns hwf
+  cases hc : checkTFlatFns (fns.map tflatFnSig) fns with
+  | error e => simp [hc] at hChk; simp [hChk]
+  | ok u => cases u; simp [hc] at hChk; simp [hChk, htblEq, hmetaEq]
 
 /-- Compiled bytecode programs satisfy `Prog.wf P = true`. -/
 theorem compile_wf {M : Module} {P : Prog} (h : compile M = .ok P) : Prog.wf P = true := by
@@ -1367,15 +1511,25 @@ theorem compile_wf {M : Module} {P : Prog} (h : compile M = .ok P) : Prog.wf P =
   have hmemFn : M.fns[idx] ∈ M.fns := List.getElem_mem hiM
   have hsupFn := (hallSpec (M.fns[idx]) hmemFn).2.2.2.2.2
   have hwfr : wfRange P.code P.fns info info.entry.toNat info.codeLen.toNat = true := by
-    rw [hs.codeLenEq]
-    apply wfRange_of_all _ info.entry.toNat hs.codeAt
+    have hCodeLen : info.codeLen.toNat =
+        (emit info.entry.toNat { depth := (M.fns[idx]).as.length, lbls := [], fnTable := fnTable }
+          (reifyFunc (M.fns[idx]).body)).length := hs.codeLenEq
+    have hAt : CodeAt P info.entry.toNat
+        { depth := (M.fns[idx]).as.length, lbls := [], fnTable := fnTable }
+        (reifyFunc (M.fns[idx]).body) := hs.codeAt
+    have hReq : ∀ ins ∈ emit info.entry.toNat
+        { depth := (M.fns[idx]).as.length, lbls := [], fnTable := fnTable }
+        (reifyFunc (M.fns[idx]).body),
+        instrReqSlots fnMeta info.retCount.toNat ins ≤ info.numSlots.toNat := hs.reqSlotsOk
+    rw [hCodeLen]
+    apply wfRange_of_all _ info.entry.toNat hAt
     intro ins hins
     apply instr_wf_of_meta hmetaLink
     exact emit_wfMeta sigs fnTable fnMeta info htbl hs.codeLt32
       info.entry.toNat { depth := (M.fns[idx]).as.length, lbls := [], fnTable := fnTable }
       (reifyFunc (M.fns[idx]).body) rfl (Nat.le_refl _)
-      (by rw [← emit_length info.entry.toNat, ← hs.codeLenEq]; exact Nat.le_refl _)
-      (fun _ hmem => by simp at hmem) hsupFn hins (hs.reqSlotsOk ins hins)
+      (by rw [← emit_length info.entry.toNat, ← hCodeLen]; exact Nat.le_refl _)
+      (fun _ hmem => by simp at hmem) hsupFn hins (hReq ins hins)
   exact ⟨⟨⟨hs.codeLenPos, hs.codeBounds⟩, hs.arityLeSlots⟩, hwfr⟩
 
 private theorem getElem_eq_of_nodup {l : List String} (hnd : l.Nodup) {i j : Nat}
@@ -1460,9 +1614,14 @@ theorem compile_fn_info {M : Module} {P : Prog} (h : compile M = .ok P) {fn : Fn
   have hfind : P.findFn fn.name = some idx := by
     dsimp only [Prog.findFn, Array.findIdx?]
     exact findIdx?_loop_eq hnodupNames (Nat.zero_le idx) (by omega) hs.getName
+  have hCodeLen : info.codeLen.toNat =
+      (emit info.entry.toNat
+        { depth := fn.as.length, lbls := [],
+          fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs) }
+        (reifyFunc fn.body)).length := hs.codeLenEq
   exact ⟨idx, info, hfnGet, hs.getInfo, hs.getName, hfind, hsup.1, hsup.2.1, hsup.2.2.1,
     hsup.2.2.2.1, hsup.2.2.2.2.1, hsup.2.2.2.2.2,
-    (by rw [hs.codeLenEq, emit_length]; rfl), hs.codeBounds, hs.codeLt32,
+    (by rw [hCodeLen, emit_length]; rfl), hs.codeBounds, hs.codeLt32,
     hs.arityEq, hs.retCountEq, hs.arityLeSlots, hs.slotsLt65536, hs.codeAt⟩
 
 /-- When `sigs.any (SigEntry.beq (f, as, bs)) = true`, `lookupFnIdx` and `FlatInterp.lookupFn`

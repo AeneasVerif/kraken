@@ -11,8 +11,8 @@ import LeanQbe.T.FastInterp.CodeLemmas
 
 Deterministic `Task.spawn`-parallel wrappers for per-function FastInterp compilation passes:
 * `fiPrepassNoInlPar` / `fiPrepassPar`: parallel `fiPrepassFn` over `Module.fns`;
-* `compilePar`: two-pass parallel `checkFnErr` + `size` prefix-sum + parallel `emit` +
-  `computeNumSlots` (verified via `CodeLemmas.emit_length`);
+* `compilePar`: two-pass parallel `reifyCheckFnErr` + `size` prefix-sum + parallel
+  `compileTFlatStep` (`1x reifyFunc` per fn, verified via `CodeLemmas.emit_length`);
 * `slotAllocPar`: LPT-scheduled parallel `computeLiveHints` + `checkFnLive` + `chooseSlotFn`;
 * `fusePar`: LPT-scheduled parallel `computeLiveHints` + `checkFnLive` + `scanSlice` +
   `verifyScan`.
@@ -293,44 +293,27 @@ public theorem map_cloneFnMetaElem_eq (fm : Array (Nat × Nat)) :
   intro i h1 h2
   simp [cloneFnMetaElem_eq]
 
-@[expose] public def checkAndSizeFn (sigs : List SigEntry) (fn : Fn) : Except CompileError Nat := do
-  checkFnErr sigs fn
-  return size { depth := fn.as.length, lbls := [] } (reifyFunc fn.body)
+@[expose] public def checkAndSizeFn (sigs : List SigEntry) (fn : Fn) :
+    Except CompileError (TFlatFn × Nat) :=
+  match reifyCheckFnErr sigs fn with
+  | .error e => .error e
+  | .ok ff => .ok (ff, size { depth := ff.as.length, lbls := [] } ff.body)
 
-@[expose] public def emitAtFn (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat))
-    (p : Fn × Nat) : Except CompileError (Array Instr × FnInfo × String) := do
-  let fn := p.1
-  let entry := p.2
-  let tf := reifyFunc fn.body
-  let ctx : Ctx := { depth := fn.as.length, lbls := [], fnTable := fnTable }
-  let fnCode := emit entry ctx tf
-  let numSlots := computeNumSlots fnMeta fn.as.length fn.rs.length fnCode
-  if !(numSlots < 65536) then
-    .error (.slotOverflow fn.name)
-  else if !(entry + fnCode.length < 2 ^ 32) then
-    .error .codeOverflow
-  else
-    let info : FnInfo := {
-      entry := UInt32.ofNat entry
-      codeLen := UInt32.ofNat fnCode.length
-      arity := UInt16.ofNat fn.as.length
-      retCount := UInt16.ofNat fn.rs.length
-      numSlots := UInt16.ofNat numSlots
-    }
-    .ok (fnCode.toArray, info, fn.name)
+@[expose] public def emitAtTFlatFn (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat))
+    (p : TFlatFn × Nat) : Except CompileError (Array Instr × FnInfo × String) :=
+  compileTFlatStep fnTable fnMeta p.2 p.1
 
 @[expose] public def checkPass1Seq :
-    List Fn → List (Except CompileError Nat) → Nat →
-    Except CompileError (List (Fn × Nat) × Nat)
-  | [], [], cur => .ok ([], cur)
-  | fn :: fns, res :: ress, cur =>
+    List (Except CompileError (TFlatFn × Nat)) → Nat →
+    Except CompileError (List TFlatFn × List (TFlatFn × Nat) × Nat)
+  | [], cur => .ok ([], [], cur)
+  | res :: ress, cur =>
     match res with
     | .error e => .error e
-    | .ok sz =>
-      match checkPass1Seq fns ress (cur + sz) with
+    | .ok (ff, sz) =>
+      match checkPass1Seq ress (cur + sz) with
       | .error e => .error e
-      | .ok (rest, tot) => .ok ((fn, cur) :: rest, tot)
-  | _, _, _ => .error .codeOverflow
+      | .ok (flatRest, entriesRest, tot) => .ok (ff :: flatRest, (ff, cur) :: entriesRest, tot)
 
 @[expose] public def foldPass2Seq :
     List (Except CompileError (Array Instr × FnInfo × String)) →
@@ -347,26 +330,26 @@ public theorem map_cloneFnMetaElem_eq (fm : Array (Nat × Nat)) :
       foldPass2Seq ress (codeAcc ++ codeArr) (infoAcc.push info) (nameAcc.push nm)
 
 @[expose] public def mkPass1Worker (sigs : List SigEntry) (_ : Unit) :
-    { f : Fn → Except CompileError Nat // ∀ a, f a = checkAndSizeFn sigs a } :=
+    { f : Fn → Except CompileError (TFlatFn × Nat) // ∀ a, f a = checkAndSizeFn sigs a } :=
   let sigsL := sigs.map cloneSig
   have hs : sigsL = sigs := map_cloneSig_eq sigs
   ⟨checkAndSizeFn sigsL, fun a => by rw [hs]⟩
 
 @[expose] public def mkPass2Worker (fnTable : List FnEntry) (fnMeta : Array (Nat × Nat))
     (_ : Unit) :
-    { f : Fn × Nat → Except CompileError (Array Instr × FnInfo × String) //
-      ∀ a, f a = emitAtFn fnTable fnMeta a } :=
+    { f : TFlatFn × Nat → Except CompileError (Array Instr × FnInfo × String) //
+      ∀ a, f a = emitAtTFlatFn fnTable fnMeta a } :=
   let ftL := fnTable.map cloneFnEntry
   let fmL := fnMeta.map cloneFnMetaElem
   have hft : ftL = fnTable := map_cloneFnEntry_eq fnTable
   have hfm : fmL = fnMeta := map_cloneFnMetaElem_eq fnMeta
-  ⟨emitAtFn ftL fmL, fun a => by rw [hft, hfm]⟩
+  ⟨emitAtTFlatFn ftL fmL, fun a => by rw [hft, hfm]⟩
 
-/-- Parallel two-pass compiler matching `FastInterp.compile M`:
-1. Checks signatures/types and computes function code sizes in parallel (`Task.spawn`), then scans
+/-- Parallel two-pass compiler matching `FastInterp.compile M` (`1x reifyFunc` per function):
+1. Reifies, validates, and computes function code sizes in parallel (`Task.spawn`), then scans
    errors in function order and computes exact `entry` offsets via prefix sum;
-2. Emits function bytecode with true `entry` offsets and computes `numSlots` in parallel, then
-   assembles `Prog` sequentially. -/
+2. Emits function bytecode from the pre-reified `TFlatFn`s with true `entry` offsets and computes
+   `numSlots` in parallel, then assembles `Prog` sequentially. -/
 @[expose] public def compilePar (M : Module)
     (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold) :
     Except CompileError Prog :=
@@ -379,34 +362,20 @@ public theorem map_cloneFnMetaElem_eq (fm : Array (Nat × Nat)) :
   else
     let sigs := M.fns.map Fn.sig
     let pass1 := parMapListCore workers threshold (checkAndSizeFn sigs) (mkPass1Worker sigs) M.fns
-    match checkPass1Seq M.fns pass1.1 0 with
+    match checkPass1Seq pass1.1 0 with
     | .error e => .error e
-    | .ok (fnEntries, totCode) =>
-      let fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
-      let fnMeta := (M.fns.map fun fn => (fn.as.length, fn.rs.length)).toArray
-      let pass2 := parMapListCore workers threshold (emitAtFn fnTable fnMeta)
+    | .ok (flatFns, fnEntries, totCode) =>
+      let fnTable := flatFns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
+      let fnMeta := (flatFns.map fun fn => (fn.as.length, fn.rs.length)).toArray
+      let pass2 := parMapListCore workers threshold (emitAtTFlatFn fnTable fnMeta)
         (mkPass2Worker fnTable fnMeta) fnEntries
       foldPass2Seq pass2.1 (Array.mkEmpty totCode)
         (Array.mkEmpty M.fns.length) (Array.mkEmpty M.fns.length)
 
-private def forCheckFns (sigs : List SigEntry) (fns : List Fn) : Except CompileError PUnit :=
-  forIn fns PUnit.unit fun fn _ => do
-    checkFnErr sigs fn
-    pure (ForInStep.yield PUnit.unit)
-
-private theorem forCheckFns_cons (sigs : List SigEntry) (fn : Fn) (rest : List Fn) :
-    forCheckFns sigs (fn :: rest) =
-      match checkFnErr sigs fn with
-      | .error err => .error err
-      | .ok _ => forCheckFns sigs rest := by
-  dsimp only [forCheckFns, forIn]
-  rw [List.forIn'_cons]
-  cases checkFnErr sigs fn <;> simp [bind, Except.bind, pure, Except.pure]
-
 private theorem checkPass1Seq_err (sigs : List SigEntry) :
     ∀ (fns : List Fn) (cur : Nat) (e : CompileError),
-      checkPass1Seq fns (fns.map (checkAndSizeFn sigs)) cur = .error e →
-      forCheckFns sigs fns = .error e := by
+      checkPass1Seq (fns.map (checkAndSizeFn sigs)) cur = .error e →
+      reifyCheckFns sigs fns = .error e := by
   intro fns
   induction fns with
   | nil =>
@@ -414,18 +383,16 @@ private theorem checkPass1Seq_err (sigs : List SigEntry) :
     simp [checkPass1Seq] at h
   | cons fn rest ih =>
     intro cur e h
-    rw [forCheckFns_cons]
-    simp only [List.map_cons, checkPass1Seq, checkAndSizeFn, bind, Except.bind, pure, Except.pure]
-      at h
-    cases hchk : checkFnErr sigs fn with
+    dsimp only [reifyCheckFns]
+    simp only [List.map_cons, checkPass1Seq, checkAndSizeFn] at h
+    cases hchk : reifyCheckFnErr sigs fn with
     | error e' =>
       simp only [hchk] at h ⊢
       exact congrArg Except.error (Except.error.inj h)
-    | ok u =>
-      cases u
+    | ok ff =>
       simp only [hchk] at h ⊢
-      cases h1 : checkPass1Seq rest (rest.map (checkAndSizeFn sigs))
-          (cur + size { depth := fn.as.length, lbls := [] } (reifyFunc fn.body)) with
+      cases h1 : checkPass1Seq (rest.map (checkAndSizeFn sigs))
+          (cur + size { depth := ff.as.length, lbls := [] } ff.body) with
       | error e'' =>
         simp only [h1] at h
         rw [ih _ _ h1]
@@ -434,72 +401,64 @@ private theorem checkPass1Seq_err (sigs : List SigEntry) :
         simp only [h1] at h
         contradiction
 
-private theorem checkPass1Seq_ok (sigs : List SigEntry) (fnTable : List FnEntry)
-    (fnMeta : Array (Nat × Nat)) :
-    ∀ (fns : List Fn) (cur : Nat) (fnEntries : List (Fn × Nat)) (tot : Nat),
-      checkPass1Seq fns (fns.map (checkAndSizeFn sigs)) cur = .ok (fnEntries, tot) →
-      forCheckFns sigs fns = .ok () ∧
-        ∀ codeAcc infoAcc nameAcc, codeAcc.size = cur →
-          foldPass2Seq (fnEntries.map (emitAtFn fnTable fnMeta)) codeAcc infoAcc nameAcc =
-            compileFnsLoop fnTable fnMeta fns codeAcc infoAcc nameAcc := by
+private theorem checkPass1Seq_ok (sigs : List SigEntry) :
+    ∀ (fns : List Fn) (cur : Nat) (flatFns : List TFlatFn)
+      (fnEntries : List (TFlatFn × Nat)) (tot : Nat),
+      checkPass1Seq (fns.map (checkAndSizeFn sigs)) cur = .ok (flatFns, fnEntries, tot) →
+      reifyCheckFns sigs fns = .ok flatFns ∧
+        ∀ fnTable fnMeta codeAcc infoAcc nameAcc, codeAcc.size = cur →
+          foldPass2Seq (fnEntries.map (emitAtTFlatFn fnTable fnMeta)) codeAcc infoAcc nameAcc =
+            compileTFlatFnsLoop fnTable fnMeta flatFns codeAcc infoAcc nameAcc := by
   intro fns
   induction fns with
   | nil =>
-    intro cur fnEntries tot h
+    intro cur flatFns fnEntries tot h
     simp only [List.map_nil, checkPass1Seq] at h
-    obtain ⟨rfl, rfl⟩ := Except.ok.inj h
+    obtain ⟨rfl, rfl, rfl⟩ := Except.ok.inj h
     constructor
     · rfl
-    · intro codeAcc infoAcc nameAcc _
-      simp only [List.map_nil, foldPass2Seq, compileFnsLoop, bind, Except.bind,
-        throw, throwThe, MonadExceptOf.throw]
+    · intro fnTable fnMeta codeAcc infoAcc nameAcc _
+      simp only [List.map_nil, foldPass2Seq, compileTFlatFnsLoop]
   | cons fn rest ih =>
-    intro cur fnEntries tot h
-    rw [forCheckFns_cons]
-    simp only [List.map_cons, checkPass1Seq, checkAndSizeFn, bind, Except.bind, pure, Except.pure]
-      at h
-    cases hchk : checkFnErr sigs fn with
+    intro cur flatFns fnEntries tot h
+    dsimp only [reifyCheckFns]
+    simp only [List.map_cons, checkPass1Seq, checkAndSizeFn] at h
+    cases hchk : reifyCheckFnErr sigs fn with
     | error e' =>
       simp only [hchk] at h
       contradiction
-    | ok u =>
-      cases u
+    | ok ff =>
       simp only [hchk] at h
-      cases h1 : checkPass1Seq rest (rest.map (checkAndSizeFn sigs))
-          (cur + size { depth := fn.as.length, lbls := [] } (reifyFunc fn.body)) with
+      cases h1 : checkPass1Seq (rest.map (checkAndSizeFn sigs))
+          (cur + size { depth := ff.as.length, lbls := [] } ff.body) with
       | error e' =>
         simp only [h1] at h
         contradiction
       | ok p1 =>
-        rcases p1 with ⟨restEntries, tot1⟩
+        rcases p1 with ⟨flatRest, restEntries, tot1⟩
         simp only [h1] at h
-        obtain ⟨rfl, rfl⟩ := Except.ok.inj h
-        obtain ⟨hForRest, hLoopRest⟩ := ih _ _ _ h1
+        obtain ⟨rfl, rfl, rfl⟩ := Except.ok.inj h
+        obtain ⟨hReifyRest, hLoopRest⟩ := ih _ _ _ _ h1
         constructor
-        · simp only [hForRest]
-        · intro codeAcc infoAcc nameAcc hSzAcc
-          simp only [List.map_cons, foldPass2Seq, emitAtFn, compileFnsLoop,
-            bind, Except.bind, throw, throwThe, MonadExceptOf.throw]
+        · rw [hReifyRest]
+        · intro fnTable fnMeta codeAcc infoAcc nameAcc hSzAcc
+          simp only [List.map_cons, foldPass2Seq, emitAtTFlatFn, compileTFlatFnsLoop]
           have hCur : cur = codeAcc.size := hSzAcc.symm
           rw [← hCur]
-          let ctx : Ctx := { depth := fn.as.length, lbls := [], fnTable := fnTable }
-          let tf := reifyFunc fn.body
-          let fnCode := emit cur ctx tf
-          cases hns : decide (computeNumSlots fnMeta fn.as.length fn.rs.length fnCode < 65536) with
-          | false => simp
-          | true =>
-            simp only [Bool.not_true]
-            cases hov : decide (cur + fnCode.length < 2 ^ 32) with
-            | false => simp
-            | true =>
-              simp only [Bool.not_true]
-              have hNewSz : (codeAcc ++ fnCode.toArray).size =
-                  cur + size { depth := fn.as.length, lbls := [] } tf := by
-                have hs1 : codeAcc.size = cur := hSzAcc
-                have hs2 : fnCode.toArray.size = fnCode.length := List.size_toArray
-                rw [Array.size_append, hs1, hs2]
-                exact congrArg (cur + ·) (emit_length cur ctx tf)
-              exact hLoopRest _ _ _ hNewSz
+          cases hStep : compileTFlatStep fnTable fnMeta cur ff with
+          | error e => rfl
+          | ok res =>
+            rcases res with ⟨codeArr, info, nm⟩
+            dsimp only [compileTFlatStep] at hStep
+            split at hStep; · cases hStep
+            split at hStep; · cases hStep
+            obtain ⟨rfl, rfl, rfl⟩ := Except.ok.inj hStep
+            have hNewSz : (codeAcc ++ (emit cur
+                { depth := ff.as.length, lbls := [], fnTable := fnTable } ff.body).toArray).size =
+                cur + size { depth := ff.as.length, lbls := [] } ff.body := by
+              rw [Array.size_append, hSzAcc, List.size_toArray]
+              exact congrArg (cur + ·) (emit_length cur _ ff.body)
+            exact hLoopRest fnTable fnMeta _ _ _ hNewSz
 
 private theorem array_mkEmpty_eq_empty {α : Type} (n : Nat) :
     (Array.mkEmpty n : Array α) = #[] := by
@@ -513,11 +472,9 @@ public theorem compilePar_eq (M : Module)
   dsimp only [compilePar]
   by_cases hext : !M.externs.isEmpty
   · simp only [hext, ↓reduceIte, FastInterp.compile]
-    rfl
   · simp only [hext, Bool.false_eq_true, ↓reduceIte]
     by_cases hdup : !M.checkNamesNodup
     · simp only [hdup, ↓reduceIte, FastInterp.compile, hext, Bool.false_eq_true]
-      rfl
     · simp only [hdup, Bool.false_eq_true, ↓reduceIte]
       by_cases hsmall : workers ≤ 1 || M.fns.length < threshold
       · simp [hsmall, FastInterp.compile, hext, hdup]
@@ -527,28 +484,24 @@ public theorem compilePar_eq (M : Module)
             M.fns.map (checkAndSizeFn (M.fns.map Fn.sig)) :=
           (parMapListCore workers threshold _ _ M.fns).2
         rw [hp1]
-        cases h1 : checkPass1Seq M.fns (M.fns.map (checkAndSizeFn (M.fns.map Fn.sig))) 0 with
+        cases h1 : checkPass1Seq (M.fns.map (checkAndSizeFn (M.fns.map Fn.sig))) 0 with
         | error e =>
           have herr := checkPass1Seq_err (M.fns.map Fn.sig) M.fns 0 e h1
-          dsimp only [forCheckFns] at herr
-          simp only [bind, Except.bind] at herr ⊢
           rw [herr]
         | ok p1 =>
-          rcases p1 with ⟨fnEntries, totCode⟩
-          let fnTable := M.fns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
-          let fnMeta := (M.fns.map fun fn => (fn.as.length, fn.rs.length)).toArray
-          obtain ⟨hForOk, hLoop⟩ := checkPass1Seq_ok (M.fns.map Fn.sig) fnTable fnMeta
-            M.fns 0 fnEntries totCode h1
-          dsimp only [forCheckFns] at hForOk
-          have hp2 : (parMapListCore workers threshold (emitAtFn fnTable fnMeta)
+          rcases p1 with ⟨flatFns, fnEntries, totCode⟩
+          obtain ⟨hReifyOk, hLoop⟩ := checkPass1Seq_ok (M.fns.map Fn.sig)
+            M.fns 0 flatFns fnEntries totCode h1
+          let fnTable := flatFns.mapIdx fun idx fn => (fn.name, idx, fn.as, fn.rs)
+          let fnMeta := (flatFns.map fun fn => (fn.as.length, fn.rs.length)).toArray
+          have hp2 : (parMapListCore workers threshold (emitAtTFlatFn fnTable fnMeta)
               (mkPass2Worker fnTable fnMeta) fnEntries).1 =
-              fnEntries.map (emitAtFn fnTable fnMeta) :=
+              fnEntries.map (emitAtTFlatFn fnTable fnMeta) :=
             (parMapListCore workers threshold _ _ fnEntries).2
-          simp only [bind, Except.bind] at hForOk ⊢
-          rw [hForOk]
+          rw [hReifyOk]
           dsimp only
           rw [hp2, array_mkEmpty_eq_empty, array_mkEmpty_eq_empty, array_mkEmpty_eq_empty]
-          exact hLoop #[] #[] #[] rfl
+          exact hLoop fnTable fnMeta #[] #[] #[] rfl
 
 /-! ## Parallel `FastInterp.slotAlloc` and `FastInterp.fuse` -/
 
