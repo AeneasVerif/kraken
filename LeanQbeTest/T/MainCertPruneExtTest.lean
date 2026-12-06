@@ -4,12 +4,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.MainCertSlices
+import LeanQbe.T.MainCertSeg
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbeTest.T.Common.Fixtures
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbeTest.T.Common.Fixtures
 meta import LeanQbe.T.MainHints
@@ -86,19 +86,17 @@ theorem modV2_len : modV2.fns.length = 5 := by rfl
 abbrev v1Slice1Mod : Module := { fns := modV1.fns.take 2 }
 abbrev v1Slice2Mod : Module := { fns := modV1.fns.drop 2 }
 
-compile_linked_chunks! certV1S1
-  x64Target x64Layout x64LegalTarget x64LabelClean v1Slice1Mod 1 (pruneExt := true)
+linked_seg_cert! certV1S1
+  x64Target x64Layout x64LegalTarget x64LabelClean v1Slice1Mod
+  (hints := live) (chunkSize := 1) (compileExt := true) (pruneExt := true)
 
-eval_prefix_ext! extV1S1Pruned
-  x64Target x64LegalTarget (modV1.fns.take 2) (pruneFor := v1Slice2Mod.fns)
+linked_seg_cert! certV1S2
+  x64Target x64Layout x64LegalTarget x64LabelClean v1Slice2Mod
+  (hints := live) (ext := certV1S1.exportedExt) (chunkSize := 1) (pruneExt := true)
 
-compile_linked_chunks! certV1S2
-  x64Target x64Layout x64LegalTarget x64LabelClean v1Slice2Mod 1
-  (ext := extV1S1Pruned) (pruneExt := true)
+/-! Confirm `certV1S1.exportedExt` holds 2 while `c0_ext` prunes to ONLY `p_used` (length 1). -/
 
-/-! Confirm `extV1S1Pruned` and `c0_ext` contain ONLY `p_used` (length 1, omitting `p_unused`). -/
-
-theorem pruned_prefix_len : extV1S1Pruned.length = 1 := rfl
+theorem pruned_prefix_len : certV1S1.exportedExt.length = 2 := rfl
 theorem pruned_c0_ext_len : certV1S2.aux.c0_ext.length = 1 := rfl
 theorem pruned_c0_ext_name : certV1S2.aux.c0_ext.map (fun p => p.1.1) = ["p_used"] := rfl
 theorem pruned_c1_ext_len : certV1S2.aux.c1_ext.length = 1 := rfl
@@ -121,8 +119,9 @@ noncomputable def certV1 :
 
 abbrev v2PrefixMod : Module := { fns := modV2.fns.take 3 }
 
-compile_linked_chunks! certV2Prefix
-  x64Target x64Layout x64LegalTarget x64LabelClean v2PrefixMod 1 (pruneExt := true)
+linked_seg_cert! certV2Prefix
+  x64Target x64Layout x64LegalTarget x64LabelClean v2PrefixMod
+  (hints := live) (chunkSize := 1) (pruneExt := true)
 
 /-- Confirm `p_unused` actually changed stack bound between `v1` and `v2`. -/
 theorem unused_bound_shifted :
@@ -149,18 +148,17 @@ noncomputable def certV2VerbatimReuse :
 
 theorem certMod_len : certMod.fns.length = 6 := rfl
 
-compile_linked_chunks! pS1
-  x64Target x64Layout x64LegalTarget x64LabelClean slice1Mod 1 (pruneExt := true)
+linked_seg_cert! pS1
+  x64Target x64Layout x64LegalTarget x64LabelClean slice1Mod
+  (hints := live) (chunkSize := 1) (compileExt := true) (pruneExt := true)
 
-eval_prefix_ext! pExt1 x64Target x64LegalTarget (autoFns.take 2) (pruneFor := slice2Mod.fns)
+linked_seg_cert! pS2
+  x64Target x64Layout x64LegalTarget x64LabelClean slice2Mod
+  (hints := live) (ext := pS1.exportedExt) (chunkSize := 1) (compileExt := true) (pruneExt := true)
 
-compile_linked_chunks! pS2
-  x64Target x64Layout x64LegalTarget x64LabelClean slice2Mod 1 (ext := pExt1) (pruneExt := true)
-
-eval_prefix_ext! pExt2 x64Target x64LegalTarget (autoFns.take 4) (pruneFor := slice3Mod.fns)
-
-compile_linked_chunks! pS3
-  x64Target x64Layout x64LegalTarget x64LabelClean slice3Mod 1 (ext := pExt2) (pruneExt := true)
+linked_seg_cert! pS3
+  x64Target x64Layout x64LegalTarget x64LabelClean slice3Mod
+  (hints := live) (ext := pS2.exportedExt) (chunkSize := 1) (pruneExt := true)
 
 noncomputable def treeSl1 :
     ChunkSlice x64Target x64LegalTarget [] 0 2048 certMod.fns :=

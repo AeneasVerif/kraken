@@ -4,10 +4,10 @@ public import LeanQbe.T.LeanLCNF.LcnfC0LoopDemo
 public import LeanQbe.T.LeanLCNF.LcnfC0LoopDemoProof
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64
 public import LeanQbe.T.Arm64.TargLemmas
+public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertFlat
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
 meta import Lean
+import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.LcnfC0FullCertArm64
 meta import LeanQbe.T.LeanLCNF.LcnfC0LoopDemo
@@ -34,9 +34,9 @@ open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.LeanLCNF Kraken
 open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Strings Runtime.Proofs.Lib
 
-compile_linked_chunks! factLoopArm64ProgCert armTarget armLayout armLegalTarget armLabelClean
-  (lcnfProgMod factLoopTfs) 1 (ext := rtC0CoreArm64AllExt) (exits := rtExitSyms) (nX := 64)
-  (maxBound := 2048) (maxDirs := 600) (flat := true)
+linked_seg_cert! factLoopArm64ProgCert armTarget armLayout armLegalTarget armLabelClean
+  (lcnfProgMod factLoopTfs) (hints := live) (ext := rtC0CoreArm64AllExt) (exits := rtExitSyms)
+  (nX := 64) (maxBound := 2048) (maxDirs := 600) (chunkSize := 1)
 
 /-- Closed 82-function AAPCS64 AArch64 linked certificate (`rtC0CoreMod ++ factLoopProgMod`). -/
 noncomputable def factLoopArm64Cert :

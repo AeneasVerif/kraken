@@ -1,6 +1,6 @@
 module
 
-import LeanQbe.T.MainCertCore
+import LeanQbe.T.MainCertSeg
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertInline
 import LeanQbe.T.Arm64.TargLemmas
@@ -12,9 +12,8 @@ import LeanQbe.T.Examples.ChaCha
 import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Notation
 import LeanQbe.T.MainHints
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertElab
-meta import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.Arm64.PrintAlign
@@ -207,11 +206,11 @@ def p0ArmSrcMod : Module :=
 
 inline_mod! p0ArmMod p0ArmSrcMod {} (compile := false)
 
-compile_linked_chunks! p0ArmLeg armTarget armLayout armLegalTarget armLabelClean
-  p0ArmMod 32 (flat := false)
+linked_seg_cert! p0ArmLeg armTarget armLayout armLegalTarget armLabelClean
+  (p0ArmSrcMod.optInlinePolicy {}) (hints := live) (chunkSize := 32)
 
-compile_linked_chunks! p0ArmFlat armTarget armLayout armLegalTarget armLabelClean
-  p0ArmMod 32 (flat := true)
+linked_seg_cert! p0ArmFlat armTarget armLayout armLegalTarget armLabelClean
+  p0ArmMod (hints := live) (chunkSize := 32)
 
 theorem p0_arm_code_eq : p0ArmLeg.code = p0ArmFlat.code := rfl
 

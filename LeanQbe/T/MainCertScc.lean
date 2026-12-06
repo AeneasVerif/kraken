@@ -3,14 +3,13 @@ module
 public import LeanQbe.T.MainLinkScc
 public import LeanQbe.T.MainCertCore
 public import LeanQbe.T.MainCertProof
-public import LeanQbe.T.MainCertElab
 public import LeanQbe.T.MainCertFlat
 public import LeanQbe.T.Scc
 import LeanQbe.T.MainFlatLemmas
 import LeanQbe.T.RegaFlatLemmas
 public meta import Lean
 public meta import LeanQbe.T.MainCertMeta
-public meta import LeanQbe.T.MainCertFlatElab
+meta import LeanQbe.T.MainFlat
 public meta import LeanQbe.T.LinkBudgetCore
 public meta import LeanQbe.T.Scc
 
@@ -18,7 +17,7 @@ public meta import LeanQbe.T.Scc
 # Mixed Acyclic + Cyclic Budget-SCC Compilation Certificates (`MainCertScc`)
 
 Noncomputable-by-default certificate layer over `MainLinkScc`, `MainCertCore`, `MainCertProof`,
-and `MainCertElab`:
+and `MainCertMeta`:
 * `LinkedCertScc`: closed whole-module certificate mixing `.acyc` and `.recBudgetSCC`.
 * `compile_linked_budget_scc!`: parallel sub-chunked kernel checking.
 -/
@@ -764,6 +763,32 @@ def evalLinkedBudgetSccChunks (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.H
     Except String EvalSccModuleData :=
   evalSccItemsCore I lt hintsOf raBytes ext0 extSigs0 exits nX bfs chunkSize maxBound maxDirs
     exportBounds
+
+private def evalOneFnStage1Flat (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints)
+    (f : TFlatFn) : Except String (Sym × I.Hints × TFlatFn × Rega.Ext) :=
+  if !f.wfCheck then .error s!"{f.name}: flat wfCheck failed"
+  else
+    let ef := earlyOptFlat f
+    if !ef.supportsSource lt then .error s!"{f.name}: unsupported source op for target"
+    else
+      let mf := midStageFlat lt ef
+      .ok (f.name, hintsOf mf.toFn, mf, TFlat.ext mf.body)
+
+private def spawnLowerFlatItems {α β : Type _} (I : Isa) (lt : LegalTarget)
+    (hintsOf : Fn → I.Hints) (xs : List α) (getFn : α → TFlatFn)
+    (mkOut : Sym → I.Hints → List I.Directive → TFlatFn → Rega.Ext → α → β) :
+    Except String (List β) :=
+  let tasks := xs.map fun x => Task.spawn fun () =>
+    match evalOneFnStage1Flat I lt hintsOf (getFn x) with
+    | .error e => .error e
+    | .ok (nm, h, mf, ext) =>
+      match Rega.lowerFlatFn I h ext mf with
+      | .ok c => .ok (mkOut nm h (I.postPair c) mf ext x)
+      | .error e => .error s!"{nm}: {e}"
+  let rec collect : List (Task (Except String β)) → Except String (List β)
+    | [] => .ok []
+    | t :: ts => do let v ← t.get; .ok (v :: (← collect ts))
+  collect tasks
 
 /-- Flat `TFlatFn` meta evaluator mirroring `evalLinkedBudgetSccChunks` via `MainFlat`. -/
 def evalLinkedBudgetSccChunksFlat (I : Isa) (lt : LegalTarget) (hintsOf : Fn → I.Hints)

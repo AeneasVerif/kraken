@@ -79,7 +79,7 @@ RUNTIME_TEST_GEN_SUITES: dict[str, str] = {
 
 EXEC_DECL_RE = re.compile(
     r"\b(?:def|abbrev|structure|inductive|class|instance|macro|syntax|elab"
-    r"|opaque|partial|unsafe)\b|kissat_c0!|c0_file!|def_c0!|compile_linked_chunks!"
+    r"|opaque|partial|unsafe)\b|kissat_c0!|c0_file!|def_c0!|linked_seg_cert!|seg_cert!|fn_cert!"
 )
 
 PROOF_LINE_RE = re.compile(

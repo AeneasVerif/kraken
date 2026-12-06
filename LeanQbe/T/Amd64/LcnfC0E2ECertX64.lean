@@ -5,10 +5,10 @@ public import LeanQbe.T.Amd64.LcnfC0FullCertX64
 public import LeanQbe.T.Amd64.LcnfC0RecDemoCertX64
 public import LeanQbe.T.Amd64.LcnfC0TreeDemoCertX64
 public import LeanQbe.T.Amd64.TargLemmas
+public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertFlat
 meta import Lean
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
+import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.LcnfC0FullCertX64
 meta import LeanQbe.T.LeanLCNF.E2EDemos
@@ -42,9 +42,9 @@ open LeanQbe.T.LeanLCNF.E2EDemos Kraken
 
 /-! ## 1. `E2EAddNat.addNat` (`lean_fn_compiled_acyclic` + `linkRtC0Cert rtC0CoreCert`) -/
 
-compile_linked_chunks! e2eAddNatX64ProgCert x64Target x64Layout x64LegalTarget x64LabelClean
-  (lcnfProgMod e2eAddNatTfs) 1 (ext := rtC0CoreAllExt) (exits := rtExitSyms) (nX := 64)
-  (maxBound := 2048) (maxDirs := 600) (flat := true)
+linked_seg_cert! e2eAddNatX64ProgCert x64Target x64Layout x64LegalTarget x64LabelClean
+  (lcnfProgMod e2eAddNatTfs) (hints := live) (ext := rtC0CoreAllExt) (exits := rtExitSyms)
+  (nX := 64) (maxBound := 2048) (maxDirs := 600) (chunkSize := 1)
 
 noncomputable def e2eAddNatX64Cert :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
@@ -69,9 +69,9 @@ theorem e2eAddNatX64_fnSpec [hh : Host] (k₀ : Nat)
 
 /-! ## 2. `E2EFactAcc.factAcc` (`lean_fn_compiled_loop` + `linkRtC0Cert rtC0CoreCert`) -/
 
-compile_linked_chunks! e2eFactAccX64ProgCert x64Target x64Layout x64LegalTarget x64LabelClean
-  (lcnfProgMod e2eFactAccTfs) 1 (ext := rtC0CoreAllExt) (exits := rtExitSyms) (nX := 64)
-  (maxBound := 2048) (maxDirs := 600) (flat := true)
+linked_seg_cert! e2eFactAccX64ProgCert x64Target x64Layout x64LegalTarget x64LabelClean
+  (lcnfProgMod e2eFactAccTfs) (hints := live) (ext := rtC0CoreAllExt) (exits := rtExitSyms)
+  (nX := 64) (maxBound := 2048) (maxDirs := 600) (chunkSize := 1)
 
 noncomputable def e2eFactAccX64Cert :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean

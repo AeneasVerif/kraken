@@ -3,10 +3,12 @@ module
 import LeanQbeTest.T.WasmBulkMemTest
 import LeanQbeTest.T.WasmCertKit
 import LeanQbe.T.Amd64.TargLemmas
-import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 meta import LeanQbeTest.T.WasmBulkMemTest
 meta import LeanQbe.T.Amd64.TargLemmas
 meta import Kraken.X64.Syntax
+meta import LeanQbe.T.MainHints
 
 /-!
 # Kraken x86-64 WebAssembly Bulk-Memory & Growth Certificate (`WasmBulkMemX64`)
@@ -32,8 +34,8 @@ open LeanQbeTest.T.WasmBulkMemTest LeanQbeTest.T.WasmCertKit
 
 /-! ## 1. Multi-Chunk SysV x86-64 Compilation Certificate -/
 
-compile_linked_chunks! x64BulkCert
-  x64Target x64Layout x64LegalTarget x64LabelClean bulkQbe 1
+linked_seg_cert! x64BulkCert
+  x64Target x64Layout x64LegalTarget x64LabelClean bulkQbe (hints := live) (chunkSize := 1)
 
 theorem x64_bm_chunks : x64BulkCert.numChunks = 4 := rfl
 

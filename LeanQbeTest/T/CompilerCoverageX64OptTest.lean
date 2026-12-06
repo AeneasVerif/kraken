@@ -1,13 +1,13 @@
 module
 
-import LeanQbe.T.MainCertCore
+import LeanQbe.T.MainCertSeg
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.Amd64.TargLemmas
 import LeanQbeTest.T.CompilerCoverageFixture
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.Amd64.Targ
+meta import LeanQbeTest.T.CompilerCoverageFixture
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.MainHints
 
@@ -28,13 +28,13 @@ namespace LeanQbeTest.T.CompilerCoverageX64OptTest
 
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbeTest.T.CompilerCoverage
 
-compile_linked_chunks! covX64OptLeg x64Target x64Layout x64LegalTarget x64LabelClean
-  covOptMod 32 (ext := [(⟨"cov_ext", [i64], [i64]⟩, 0)]) (exits := ["cov_ext_exit"])
-  (flat := false)
+linked_seg_cert! covX64OptLeg x64Target x64Layout x64LegalTarget x64LabelClean
+  (covOptSrcMod.optInlinePolicy covPol) (hints := live)
+  (ext := [(⟨"cov_ext", [i64], [i64]⟩, 0)]) (exits := ["cov_ext_exit"]) (chunkSize := 32)
 
-compile_linked_chunks! covX64OptFlat x64Target x64Layout x64LegalTarget x64LabelClean
-  covOptMod 32 (ext := [(⟨"cov_ext", [i64], [i64]⟩, 0)]) (exits := ["cov_ext_exit"])
-  (flat := true)
+linked_seg_cert! covX64OptFlat x64Target x64Layout x64LegalTarget x64LabelClean
+  covOptMod (hints := live) (ext := [(⟨"cov_ext", [i64], [i64]⟩, 0)])
+  (exits := ["cov_ext_exit"]) (chunkSize := 32)
 
 theorem x64_opt_code_eq : covX64OptLeg.code = covX64OptFlat.code := rfl
 

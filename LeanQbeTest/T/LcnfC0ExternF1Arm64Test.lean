@@ -4,7 +4,8 @@ import LeanQbe.T.MainCertProof
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.LeanLCNF.Lower1
 meta import Lean
-import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.LeanLCNF.Lower
 meta import LeanQbe.T.MainHints
@@ -69,13 +70,13 @@ def exitRtModArm : Module :=
 def fullF1ModArm : Module :=
   { fns := noExitModArm.fns ++ exitRtModArm.fns, externs := [], exits := rtExitSyms }
 
-compile_linked_chunks! armNoExitCert
-  armTarget armLayout armLegalTarget armLabelClean noExitModArm 1
+linked_seg_cert! armNoExitCert
+  armTarget armLayout armLegalTarget armLabelClean noExitModArm (hints := live) (chunkSize := 1)
   (compileExt := true)
 
-compile_linked_chunks! armExitCert
-  armTarget armLayout armLegalTarget armLabelClean exitRtModArm 1
-  (ext := armNoExitCert.exportedExt) (exits := rtExitSyms) (nX := 64)
+linked_seg_cert! armExitCert
+  armTarget armLayout armLegalTarget armLabelClean exitRtModArm (hints := live)
+  (ext := armNoExitCert.exportedExt) (exits := rtExitSyms) (nX := 64) (chunkSize := 1)
 
 /-- Lift zero-exit `armNoExitCert` to `exits = rtExitSyms`, `nX = 64` with zero recompilation. -/
 noncomputable def armWeakCert :

@@ -3,9 +3,9 @@ module
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64
 public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemoProof
+public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertFlat
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
+import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.LcnfC0FullCertArm64Bounds
@@ -17,7 +17,7 @@ meta import LeanQbe.T.MainHints
 # AAPCS64 AArch64 `LinkedCert` & Execution Witnesses for `ArrayDemo` (`LcnfC0ArrayDemoCertArm64`)
 
 Acyclically compiles `arrayDemoProgMod` (`ArrayDemo.{arrayPushSetGet, baPushSetGet, baCowSetGet}`,
-`3` fns) via `compile_linked_chunks!`, appends onto `rtC0CoreArm64Cert` (`80` pure-C0 runtime fns,
+`3` fns) via `linked_seg_cert!`, appends onto `rtC0CoreArm64Cert` (`80` pure-C0 runtime fns,
 `0` externs, `0` C runtime) via `LcnfC0LinkKit.linkRtC0Cert` (`83` fns total, `maxBound = 2048`),
 bridges `arrayDemoLinkedMod_moduleOk` to `armTarget.Defined` + `armTarget.FnSpec`, and proves
 closed concrete AAPCS64 AArch64 `Eventually` execution witnesses (`0` `import all`):
@@ -38,11 +38,11 @@ open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.LeanLCNF Kraken
 open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Containers Runtime.Spec.Strings
 
-/-! ## 1. `compile_linked_chunks!` & Compositional `linkRtC0Cert` -/
+/-! ## 1. `linked_seg_cert!` & Compositional `linkRtC0Cert` -/
 
-compile_linked_chunks! arrayDemoArm64ProgCert armTarget armLayout armLegalTarget armLabelClean
-  arrayDemoProgMod 3 (ext := rtC0CoreArm64AllExt) (exits := rtExitSyms) (nX := 64)
-  (maxDirs := 600) (flat := true)
+linked_seg_cert! arrayDemoArm64ProgCert armTarget armLayout armLegalTarget armLabelClean
+  arrayDemoProgMod (hints := live) (ext := rtC0CoreArm64AllExt) (exits := rtExitSyms)
+  (nX := 64) (chunkSize := 3) (maxDirs := 600)
 
 /-- Full `83`-function AAPCS64 AArch64 `LinkedCert` combining `rtC0CoreArm64Cert` (`80` fns) and
 `arrayDemoArm64ProgCert` (`3` R2 container client fns, `maxBound = 2048`, `0` externs). -/

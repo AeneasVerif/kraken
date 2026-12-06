@@ -3,10 +3,12 @@ module
 import LeanQbeTest.T.WasmBulkMemTest
 import LeanQbeTest.T.WasmCertKit
 import LeanQbe.T.Arm64.TargLemmas
-import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 meta import LeanQbeTest.T.WasmBulkMemTest
 meta import LeanQbe.T.Arm64.TargLemmas
 meta import Kraken.AArch64.Syntax
+meta import LeanQbe.T.MainHints
 
 /-!
 # Kraken AArch64 WebAssembly Bulk-Memory & Growth Certificate (`WasmBulkMemArm64`)
@@ -32,8 +34,8 @@ open LeanQbeTest.T.WasmBulkMemTest LeanQbeTest.T.WasmCertKit
 
 /-! ## 1. Multi-Chunk AAPCS64 Compilation Certificate -/
 
-compile_linked_chunks! armBulkCert
-  armTarget armLayout armLegalTarget armLabelClean bulkQbe 1
+linked_seg_cert! armBulkCert
+  armTarget armLayout armLegalTarget armLabelClean bulkQbe (hints := live) (chunkSize := 1)
 
 theorem arm_bm_chunks : armBulkCert.numChunks = 4 := rfl
 

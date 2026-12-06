@@ -11,7 +11,6 @@ import LeanQbe.T.Examples.Native.Collatz
 import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Examples.Native.LratBytes
 import LeanQbe.T.Native.Std3Guard
-meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!

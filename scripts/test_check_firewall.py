@@ -805,8 +805,6 @@ class TestHintsFirewall(unittest.TestCase):
         for expected in (
             "LeanQbe/T/MainCertCore.lean",
             "LeanQbe/T/MainCertMeta.lean",
-            "LeanQbe/T/MainCertElab.lean",
-            "LeanQbe/T/MainCertFlatElab.lean",
             "LeanQbe/T/MainCertScc.lean",
             "LeanQbe/T/MainCertSeg.lean",
             "LeanQbe/T/MainCertSegElab.lean",
@@ -826,14 +824,12 @@ class TestHintsFirewall(unittest.TestCase):
             "LeanQbe/Claims/Arm64/AsmV2.lean",
             "LeanQbe/Claims/Arm64/Compiler.lean",
             "LeanQbe/Claims/Arm64/Kernels.lean",
-            "LeanQbe/Claims/Arm64/KissatPlain.lean",
             "LeanQbe/Claims/Arm64/LcnfRuntime.lean",
             "LeanQbe/Claims/Arm64/Lrat.lean",
             "LeanQbe/Claims/Arm64/WasmSfi.lean",
             "LeanQbe/Claims/X64/AsmV2.lean",
             "LeanQbe/Claims/X64/Compiler.lean",
             "LeanQbe/Claims/X64/Kernels.lean",
-            "LeanQbe/Claims/X64/KissatPlain.lean",
             "LeanQbe/Claims/X64/LcnfRuntime.lean",
             "LeanQbe/Claims/X64/Lrat.lean",
             "LeanQbe/Claims/X64/WasmSfi.lean",
@@ -874,7 +870,7 @@ class TestHintsFirewall(unittest.TestCase):
                 "LeanQbe/T/Examples/Kissat/Build/Amd64/Dirty.lean",
                 "module\nimport LeanQbe.T.Helper\n",
             )
-            wf("LeanQbe/T/MainCertElab.lean", "module\nmeta import LeanQbe.T.MainHints\n")
+            wf("LeanQbe/T/MainCertSegElab.lean", "module\nmeta import LeanQbe.T.MainHints\n")
             wf(
                 "LeanQbe/T/Examples/Vibesat/Link/Amd64.lean",
                 "module\nimport LeanQbe.T.Spill\n",
@@ -896,7 +892,7 @@ class TestHintsFirewall(unittest.TestCase):
                     "LeanQbe/Claims/X64/NewBad.lean",
                     "LeanQbe/T/Examples/Kissat/Build/Amd64/Dirty.lean",
                     "LeanQbe/T/Examples/Vibesat/Link/Amd64.lean",
-                    "LeanQbe/T/MainCertElab.lean",
+                    "LeanQbe/T/MainCertSegElab.lean",
                 },
             )
             self.assertIn(

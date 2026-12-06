@@ -7,7 +7,8 @@ import LeanQbe.T.BenchmarkCertKit
 import LeanQbeTest.T.Common.Fixtures
 import LeanQbe.T.FlatLemmas
 meta import Lean
-import LeanQbe.T.MainCertElab
+import LeanQbe.T.MainCertSeg
+import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbeTest.T.Common.Fixtures
 meta import LeanQbe.T.MainHints
@@ -42,35 +43,36 @@ open LeanQbeTest.T.Common.Fixtures
 theorem certMod_legalSig : LegalSigAll x64LegalTarget certMod.fns :=
   legalSigAll_of_check (by t_kernel_rfl)
 
-/-! ## 2. Chunked native certificates via `compile_linked_chunks!` -/
+/-! ## 2. Chunked native certificates via `linked_seg_cert!` -/
 
-compile_linked_chunks! x64Cert3
-  x64Target x64Layout x64LegalTarget x64LabelClean certMod 2
+linked_seg_cert! x64Cert3
+  x64Target x64Layout x64LegalTarget x64LabelClean certMod (hints := live) (chunkSize := 2)
 
-compile_linked_chunks! x64Cert2
-  x64Target x64Layout x64LegalTarget x64LabelClean certMod 4
+linked_seg_cert! x64Cert2
+  x64Target x64Layout x64LegalTarget x64LabelClean certMod (hints := live) (chunkSize := 4)
 
-compile_linked_chunks! x64ExitCert
-  x64Target x64Layout x64LegalTarget x64LabelClean exitMod 1
-  (maxBound := 1024) (exits := ["bail"]) (nX := 32)
+linked_seg_cert! x64ExitCert
+  x64Target x64Layout x64LegalTarget x64LabelClean exitMod (hints := live)
+  (maxBound := 1024) (exits := ["bail"]) (nX := 32) (chunkSize := 1)
 
-compile_linked_chunks! x64EmptyCert
-  x64Target x64Layout x64LegalTarget x64LabelClean emptyMod 4
+linked_seg_cert! x64EmptyCert
+  x64Target x64Layout x64LegalTarget x64LabelClean emptyMod (hints := live) (chunkSize := 4)
 
-compile_linked_chunks! x64ExtCert
-  x64Target x64Layout x64LegalTarget x64LabelClean extSubMod 1
-  (ext := extCalleesSample)
+linked_seg_cert! x64ExtCert
+  x64Target x64Layout x64LegalTarget x64LabelClean extSubMod (hints := live)
+  (ext := extCalleesSample) (chunkSize := 1)
 
-compile_linked_chunks! x64AdaptiveCert
-  x64Target x64Layout x64LegalTarget x64LabelClean certMod 6 (maxDirs := 20)
+linked_seg_cert! x64AdaptiveCert
+  x64Target x64Layout x64LegalTarget x64LabelClean certMod (hints := live)
+  (chunkSize := 6) (maxDirs := 20)
 
-compile_linked_chunks! x64Part1
-  x64Target x64Layout x64LegalTarget x64LabelClean part1Mod 2
-  (compileExt := true)
+linked_seg_cert! x64Part1
+  x64Target x64Layout x64LegalTarget x64LabelClean part1Mod (hints := live)
+  (chunkSize := 2) (compileExt := true)
 
-compile_linked_chunks! x64Part2
-  x64Target x64Layout x64LegalTarget x64LabelClean part2Mod 2
-  (ext := x64Part1.exportedExt)
+linked_seg_cert! x64Part2
+  x64Target x64Layout x64LegalTarget x64LabelClean part2Mod (hints := live)
+  (ext := x64Part1.exportedExt) (chunkSize := 2)
 
 noncomputable def x64AppendedCert :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean certMod [] [] 0

@@ -5,10 +5,10 @@ public import LeanQbe.T.Arm64.LcnfC0FullCertArm64
 public import LeanQbe.T.Arm64.LcnfC0RecDemoCertArm64
 public import LeanQbe.T.Arm64.LcnfC0TreeDemoCertArm64
 public import LeanQbe.T.Arm64.TargLemmas
+public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertFlat
 meta import Lean
-import LeanQbe.T.MainCertElab
-import LeanQbe.T.MainCertFlatElab
+import LeanQbe.T.MainCertSegElab
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.LcnfC0FullCertArm64
 meta import LeanQbe.T.LeanLCNF.E2EDemos
@@ -42,9 +42,9 @@ open LeanQbe.T.LeanLCNF.E2EDemos Kraken
 
 /-! ## 1. `E2EAddNat.addNat` (`lean_fn_compiled_acyclic` + `linkRtC0Cert rtC0CoreArm64Cert`) -/
 
-compile_linked_chunks! e2eAddNatArm64ProgCert armTarget armLayout armLegalTarget armLabelClean
-  (lcnfProgMod e2eAddNatTfs) 1 (ext := rtC0CoreArm64AllExt) (exits := rtExitSyms) (nX := 64)
-  (maxBound := 2048) (maxDirs := 600) (flat := true)
+linked_seg_cert! e2eAddNatArm64ProgCert armTarget armLayout armLegalTarget armLabelClean
+  (lcnfProgMod e2eAddNatTfs) (hints := live) (ext := rtC0CoreArm64AllExt) (exits := rtExitSyms)
+  (nX := 64) (maxBound := 2048) (maxDirs := 600) (chunkSize := 1)
 
 noncomputable def e2eAddNatArm64Cert :
     LinkedCert armTarget armLayout armLegalTarget armLabelClean
@@ -69,9 +69,9 @@ theorem e2eAddNatArm64_fnSpec [hh : Host] (k₀ : Nat)
 
 /-! ## 2. `E2EFactAcc.factAcc` (`lean_fn_compiled_loop` + `linkRtC0Cert rtC0CoreArm64Cert`) -/
 
-compile_linked_chunks! e2eFactAccArm64ProgCert armTarget armLayout armLegalTarget armLabelClean
-  (lcnfProgMod e2eFactAccTfs) 1 (ext := rtC0CoreArm64AllExt) (exits := rtExitSyms) (nX := 64)
-  (maxBound := 2048) (maxDirs := 600) (flat := true)
+linked_seg_cert! e2eFactAccArm64ProgCert armTarget armLayout armLegalTarget armLabelClean
+  (lcnfProgMod e2eFactAccTfs) (hints := live) (ext := rtC0CoreArm64AllExt) (exits := rtExitSyms)
+  (nX := 64) (maxBound := 2048) (maxDirs := 600) (chunkSize := 1)
 
 noncomputable def e2eFactAccArm64Cert :
     LinkedCert armTarget armLayout armLegalTarget armLabelClean

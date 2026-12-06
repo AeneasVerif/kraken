@@ -1,15 +1,14 @@
 module
 
-import LeanQbe.T.MainCertCore
+import LeanQbe.T.MainCertSeg
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertInline
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbe.T.Spill
+import LeanQbe.T.MainCertSegElab
 meta import Lean
-meta import LeanQbe.T.MainCertElab
 meta import LeanQbe.T.MainHints
-meta import LeanQbe.T.MainCertFlatElab
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.Examples.Kissat.Plain
@@ -151,11 +150,11 @@ def rematArmSrcMod : Module :=
 
 inline_mod! rematArmMod rematArmSrcMod {} (compile := false)
 
-compile_linked_chunks! rematArmLeg armTarget armLayout armLegalTarget armLabelClean
-  rematArmMod 32 (flat := false)
+linked_seg_cert! rematArmLeg armTarget armLayout armLegalTarget armLabelClean
+  (rematArmSrcMod.optInlinePolicy {}) (hints := live) (chunkSize := 32)
 
-compile_linked_chunks! rematArmFlat armTarget armLayout armLegalTarget armLabelClean
-  rematArmMod 32 (flat := true)
+linked_seg_cert! rematArmFlat armTarget armLayout armLegalTarget armLabelClean
+  rematArmMod (hints := live) (chunkSize := 32)
 
 theorem remat_arm64_code_eq : rematArmLeg.code = rematArmFlat.code := rfl
 

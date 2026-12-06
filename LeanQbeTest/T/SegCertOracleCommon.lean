@@ -1175,7 +1175,9 @@ def runKissatPlainOracle (cfg : ArchOracleCfg) (args : List String)
   let outFile : System.FilePath := args.headD defaultOut
   let flats := plainFns.map toTFlatFn
   let modNs := s!"LeanQbe.T.{cfg.archDir}.KissatPlainOracle"
-  let (raw, _, rows) ← renderCfgOracle cfg false modNs [] 2048 flats
+  let (raw0, acc, rows) ← renderCfgOracle cfg false modNs [] 2048 flats
+  let endTag := s!"end {modNs}"
+  let raw := raw0.replace endTag s!"{fmtAllExt acc}\n{endTag}"
   let docBlock := String.intercalate "\n"
     [ "/-!"
     , s!"# {cfg.archDesc} KissatPlain Oracle (`{defaultOut}`)"
