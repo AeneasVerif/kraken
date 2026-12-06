@@ -18,7 +18,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Validate0
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
@@ -42,7 +42,6 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.Driver
 open Std Std.ExtHashMap Std.Sat Std.Tactic.BVDecide
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC
@@ -199,7 +198,7 @@ private theorem drv_bv32_mul4_add_eq (base : BitVec 64) (idx : BitVec 32) :
     Nat.mod_eq_of_lt (by omega : 4 * idx.toNat < 2 ^ 64)]
   omega
 
-@[local c0_load] private theorem drv_load_array32_mul4 {base : BitVec 64} {idx : BitVec 32}
+private theorem drv_load_array32_mul4 {base : BitVec 64} {idx : BitVec 32}
     {xs : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     (hi : idx.toNat < xs.length) (hm : (array (t := i32) base xs ⋆ R) m) :
     loadVal m i32 (base + idx.setWidth 64 * 4) = some (xs.getD idx.toNat 0#32) := by
@@ -207,7 +206,7 @@ private theorem drv_bv32_mul4_add_eq (base : BitVec 64) (idx : BitVec 32) :
   have hr := loadVal_array (t := i32) (by decide) hi hm
   simpa [Ty.bytes, Ty.size, list_getD_eq_getElem xs 0#32 hi] using hr
 
-@[local c0_store] private theorem drv_store_region_u64 {a v : BitVec 64} {n : Nat}
+private theorem drv_store_region_u64 {a v : BitVec 64} {n : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hn : 8 ≤ n) (hfit : n ≤ 2 ^ 64)
     (hm : (region a n ⋆ R) m) :
     storeOk m i64 a ∧ (region a n ⋆ R) (storeMem m i64 a v) :=
@@ -380,7 +379,7 @@ public theorem bv_solve_bytes_wp (Γ : Env)
         exact hQ 0#64 m hm (fun h => absurd h (by decide)) fun htu => absurd hc htu.2.2.1
       · have hwptr : workPtr ≠ 0#64 := hc; clear hc
         c0_hstraight
-        refine head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
+        refine FC.Head.head_wp_jnz rfl (fun hc => ?_) (fun hc => ?_)
         · dsimp only [Arg.val, Prod.fst] at hc
           c0_hstraight
           exact hQ 0#64 m hm (fun h => absurd h (by decide)) fun htu =>
@@ -467,8 +466,17 @@ public theorem bv_solve_bytes_wp (Γ : Env)
                       rw [hok'.so_len]; exact hrt_lt_nn
                     obtain ⟨R_so, hm2_so⟩ :=
                       drv_blast_focus_so_fc hcfg_wb' hok'.hdr_so hm2
+                    have hm2_hdr := hm2_so; rw [sep_assoc] at hm2_hdr
+                    have hm2_arr : (array (t := i32) hdr'.slice_off_ptr so' ⋆
+                        (bvHdrMem workBase hdr' ⋆ R_so)) m2 := sep_ac hm2_so
                     c0_hstraight
-                    clear hm2_so R_so
+                    refine FC.Head.head_wp_load rfl (load_hdr_slice_off_ptr_ofNat hm2_hdr) ?_
+                    c0_hstraight
+                    refine FC.Head.head_wp_load rfl (load_hdr_root_node_ofNat hm2_hdr) ?_
+                    c0_hstraight
+                    refine FC.Head.head_wp_load rfl (drv_load_array32_mul4 hrt_len hm2_arr) ?_
+                    c0_hstraight
+                    clear hm2_so hm2_hdr hm2_arr R_so
                     let rootLit := so'.getD hdr'.root_node.toNat 0#32
                     have hrt_get : so'[hdr'.root_node.toNat]'hrt_len = rootLit :=
                       list_getD_eq_getElem so' 0#32 hrt_len
@@ -484,7 +492,7 @@ public theorem bv_solve_bytes_wp (Γ : Env)
                         (hinv1_nn := hinv1.nn_eq) (hinv1_nc := hinv1.nc_eq)
                         (hroot_idx := hroot_idx) hconst
                     c0_hsplit
-                    · have hr0 : rootLit = 0#32 := by rw [hrt_get] at hc; exact hc
+                    · have hr0 : rootLit = 0#32 := hc
                       c0_hstraight
                       exact hQ 20#64 m2
                         (drv_restore_pad_fc (by omega)
@@ -494,18 +502,20 @@ public theorem bv_solve_bytes_wp (Γ : Env)
                           change g'.evalLit ρ (UInt32.ofBitVec rootLit) = false
                           rw [hr0]; exact Aig.evalLit_zero g' ρ))
                         (fun _ => rfl)
-                    · have hr_ne0 : rootLit ≠ 0#32 := by rw [hrt_get] at hc; exact hc
+                    · have hr_ne0 : rootLit ≠ 0#32 := hc
                       clear hc
                       c0_hstraight
                       c0_hsplit
-                      · have hr1 : rootLit = 1#32 := by rw [hrt_get] at hc; exact hc
+                      · have hr1 : rootLit = 1#32 := hc
                         have hm2_reg := drv_blast_to_pad_reg_fc hok' hcfg_wb' hcfg_av' hm2
                         clear hm2
+                        refine FC.Head.head_wp_store rfl rfl
+                          (drv_store_region_u64 (by omega) (by omega) hm2_reg) fun m hm => ?_
                         c0_hstraight
                         exact hQ 10#64 m (drv_restore_pad_fc (by omega) hm)
                           (fun h => absurd h (by decide))
                           fun htu => absurd (htu_root0 htu) (by rw [hr1]; decide)
-                      · have hr_ne1 : rootLit ≠ 1#32 := by rw [hrt_get] at hc; exact hc
+                      · have hr_ne1 : rootLit ≠ 1#32 := hc
                         clear hc
                         have haig_len_eq : hdr'.aig_len.toNat = g'.A + 1 + g'.nodes.size :=
                           haig'.aig_len_eq
@@ -521,6 +531,14 @@ public theorem bv_solve_bytes_wp (Γ : Env)
                         rw [sep_comm (bytes progPtr progBytes), sep_assoc, bvBlastMem_hdr_left,
                           sep_assoc, hcfg_wb'] at hm2
                         c0_hstraight
+                        refine FC.Head.head_wp_load rfl (load_hdr_aig_ptr_ofNat hm2) ?_
+                        c0_hstraight
+                        refine FC.Head.head_wp_load rfl (load_hdr_aig_len_ofNat hm2) ?_
+                        c0_hstraight
+                        refine FC.Head.head_wp_store rfl rfl (store_hdr_marks_ptr_ofNat _ hm2)
+                          fun m hm => ?_
+                        dsimp only [Arg.val] at hm
+                        c0_hstraight
                         rw [hmptr_bv, ← hcfg_wb',
                           show { hdr' with marks_ptr := marksPtr } = hdr'' from rfl,
                           ← sep_assoc, ← bvBlastMem_hdr_left, ← sep_assoc,
@@ -535,6 +553,8 @@ public theorem bv_solve_bytes_wp (Γ : Env)
                         · intro Js ml hml
                           have hm_reg := drv_blast_to_pad_reg_fc hok'' hcfg_wb' hcfg_av' hml
                           clear hml
+                          refine FC.Head.head_wp_store rfl rfl
+                            (drv_store_region_u64 (by omega) (by omega) hm_reg) fun m hm => ?_
                           c0_hstraight
                           exact hQ 0#64 m (drv_restore_pad_fc (by omega) hm)
                             (fun h => absurd h (by decide))
@@ -544,9 +564,19 @@ public theorem bv_solve_bytes_wp (Γ : Env)
                           rw [sep_comm (bytes progPtr progBytes), sep_assoc, bvBlastMem_hdr_left,
                             sep_assoc, hcfg_wb'] at hm2_hdr
                           c0_hstraight
+                          refine FC.Head.head_wp_load rfl (load_hdr_marks_ptr_ofNat hm2_hdr) ?_
+                          c0_hstraight
+                          refine FC.Head.head_wp_load rfl (load_hdr_work_end_ofNat hm2_hdr) ?_
+                          c0_hstraight
                           c0_hsplit
                           · exfalso; have hc' : hdr'.work_end.toNat < marksPtr.toNat := hc; omega
                           · clear hc
+                            c0_hstraight
+                            refine FC.Head.head_wp_load rfl (load_hdr_aig_len_ofNat hm2_hdr) ?_
+                            c0_hstraight
+                            refine FC.Head.head_wp_load rfl (load_hdr_work_end_ofNat hm2_hdr) ?_
+                            c0_hstraight
+                            refine FC.Head.head_wp_load rfl (load_hdr_marks_ptr_ofNat hm2_hdr) ?_
                             c0_hstraight
                             c0_hsplit
                             · exact hJs _ hm2_bl'
@@ -590,21 +620,13 @@ public theorem bv_solve_bytes_wp (Γ : Env)
                                 by show marksPtr.toNat + marks0.length < 2 ^ 64; omega,
                                 by rw [← hcfg_wb]; exact sep_ac hm_coi,
                                 fun marks1 m3 hm1_len hm1_bool hm3 => ?_⟩
-                              have hsw : (hdr'.root_node.setWidth 64).toNat =
-                                  hdr'.root_node.toNat := by simp [BitVec.toNat_setWidth]
-                              have hrt_sw : so'[(hdr'.root_node.setWidth 64).toNat]'(by
-                                  rw [hsw]; exact hrt_len) = rootLit := by
-                                simp only [hsw, hrt_get]
-                              rw [hrt_sw] at hm1_bool
-                              have hroot_lt_aig : (so'[(hdr'.root_node.setWidth 64).toNat]'(by
-                                  rw [hsw]; exact hrt_len) >>> 1).toNat < hdr''.aig_len.toNat := by
-                                rw [hrt_sw, haig_len_eq]
+                              have hroot_lt_aig : (rootLit >>> 1).toNat < hdr''.aig_len.toNat := by
+                                rw [haig_len_eq]
                                 unfold NodeDenotes at hroot_nd
                                 rw [hp.root_get] at hroot_nd
                                 simpa [rootLit, hroot_idx] using hroot_nd.1
                               dsimp only
                               drv_call hDimacs
-                              rw [hrt_sw]
                               have hlen_take' : (aw'.take hdr'.aig_len.toNat).length =
                                   hdr'.aig_len.toNat :=
                                 List.length_take_of_le (hok'.aig_len_eq ▸ haig_le_cap)
@@ -620,7 +642,7 @@ public theorem bv_solve_bytes_wp (Γ : Env)
                                 aigWordsMatch_take haig'.words_match haig_len_eq
                                   (by rw [hok'.aig_len_eq]; exact haig_le_cap),
                                 hlen_take', hm1_len,
-                                by rw [← hrt_sw]; exact hroot_lt_aig,
+                                hroot_lt_aig,
                                 by
                                   intro h0
                                   have h0' : marksPtr = 0#64 := h0
@@ -632,6 +654,16 @@ public theorem bv_solve_bytes_wp (Γ : Env)
                                 c0_hsplit
                                 · clear hc
                                   rw [hcfg_wb'] at hm4
+                                  simp only [sep_assoc] at hm4
+                                  c0_hstraight
+                                  refine FC.Head.head_wp_load rfl
+                                    (load_hdr_dimacs_start_ofNat hm4) ?_; c0_hstraight
+                                  refine FC.Head.head_wp_load rfl
+                                    (load_hdr_dimacs_len_ofNat hm4) ?_; c0_hstraight
+                                  refine FC.Head.head_wp_store rfl rfl
+                                    (store_hdr_work_base (h := workPtr + BitVec.ofNat 64 padNat)
+                                      0#64 hm4)
+                                    fun m hm => ?_
                                   c0_hstraight
                                   have hlen64 : (hdr3.dimacs_len.setWidth 64).toNat =
                                       (encodeDimacs (Ref.Tseitin.tseitin g' (marksToBool marks1)
@@ -650,8 +682,7 @@ public theorem bv_solve_bytes_wp (Γ : Env)
                                     hlen64,
                                     by rw [hdend, hcfg_wb', hcfg_av']; exact hwb_avail_fit,
                                     by rw [hkcap_wb]; omega,
-                                    drv_dimacs_to_kissat_fc (by rw [← hcfg_wb']; exact h128)
-                                      hkcap_wb hm,
+                                    (by framecalc using hm),
                                     fun r m5 hm5 hr_unsat => ?_⟩
                                   exact hQ r m5
                                     (drv_kissat_post_fc (padNat := padNat) rfl
@@ -670,15 +701,21 @@ public theorem bv_solve_bytes_wp (Γ : Env)
                                 · exact absurd hc (by decide)
                                 · clear hc
                                   rw [hcfg_wb', hcfg_av'] at hm4
+                                  simp only [sep_assoc] at hm4
+                                  refine FC.Head.head_wp_store rfl rfl
+                                    (store_hdr_work_base (h := workPtr + BitVec.ofNat 64 padNat)
+                                      0#64 hm4)
+                                    fun m hm => ?_
                                   c0_hstraight
                                   exact hQ 0#64 m
-                                    (drv_dimacs_fail_post_fc (padNat := padNat) (by omega)
-                                      (by omega) rfl hm)
+                                    (by framecalc using hm)
                                     (fun h => absurd h (by decide))
                                     fun htu => absurd (htu_root0 htu) hr_ne0
                   · have hret_f : ret = false := hc
                     have hm2_reg := drv_blast_to_pad_reg_fc hok' hcfg_wb' hcfg_av' hm2
                     clear hm2
+                    refine FC.Head.head_wp_store rfl rfl
+                      (drv_store_region_u64 (by omega) (by omega) hm2_reg) fun m hm => ?_
                     c0_hstraight
                     exact hQ 0#64 m (drv_restore_pad_fc (by omega) hm)
                       (fun h => absurd h (by decide)) fun htu => by
@@ -696,6 +733,8 @@ public theorem bv_solve_bytes_wp (Γ : Env)
                       (bytes progPtr progBytes ⋆ (region workPtr padNat ⋆ R))) m := by
                     dsimp only [workBase] at hm_pad; exact sep_ac hm_pad
                   clear hm_pad
+                  refine FC.Head.head_wp_store rfl rfl
+                    (drv_store_region_u64 (by omega) (by omega) hm_st) fun m hm => ?_
                   c0_hstraight
                   exact hQ 0#64 m (drv_restore_pad_fc (by omega) hm)
                     (fun h => absurd h (by decide)) fun htu => by
@@ -706,6 +745,8 @@ public theorem bv_solve_bytes_wp (Γ : Env)
                   (bytes progPtr progBytes ⋆ (region workPtr padNat ⋆ R))) m := by
                 dsimp only [workBase] at hm_pad; exact sep_ac hm_pad
               clear hm_pad
+              refine FC.Head.head_wp_store rfl rfl
+                (drv_store_region_u64 (by omega) (by omega) hm_st) fun m hm => ?_
               c0_hstraight
               exact hQ 0#64 m (drv_restore_pad_fc (by omega) hm)
                 (fun h => absurd h (by decide)) fun htu => by

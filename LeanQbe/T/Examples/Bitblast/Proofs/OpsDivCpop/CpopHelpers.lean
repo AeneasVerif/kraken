@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_lits_release
 public import LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop.Basic
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Rules
@@ -196,31 +196,36 @@ private theorem bv_cpop_init_inner_wp {Γ : Env} {h : Val i64} {buf0 w : BitVec 
         apply BitVec.eq_of_toNat_eq
         rw [BitVec.toNat_add, hk32, show (1#32 : BitVec 32).toNat = 1 from rfl,
           BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      c0_hfast_nogrp
-      · rw [hbv1]
-        let lp1 := lp.set (buf0.toNat + i * w.toNat + k) 0#32
-        refine hIH (k + 1, lp1) _ (by omega)
-          ⟨by omega, by omega, by simp [lp1, hlen], ?_, ?_, ?_, ?_⟩
-        · intro p hp
-          have hne : p ≠ buf0.toNat + i * w.toNat + k := by omega
-          dsimp only [lp1]; rw [list_getD_set_ne hne.symm]
-          exact hpres p (by
-            rcases hp with hp | hp
-            · exact Or.inl hp
-            · exact Or.inr (by omega))
-        · intro j hj0 hjlt
-          by_cases hjk : j = k
-          · subst hjk; dsimp only [lp1]; rw [list_getD_set_self lp 0#32 _ (by omega)]
-          · have hne : buf0.toNat + i * w.toNat + j ≠ buf0.toNat + i * w.toNat + k := by omega
-            dsimp only [lp1]; rw [list_getD_set_ne hne.symm]; exact hzero j hj0 (by omega)
-        · have hne : buf0.toNat + i * w.toNat ≠ buf0.toNat + i * w.toNat + k := by omega
-          dsimp only [lp1]; rw [list_getD_set_ne hne.symm]; exact hbit0
-        · have hm_raw : (array (t := i32) hdr.lits_ptr
-              (lp.set (BitVec.setWidth 64 (buf0 + row_off + BitVec.ofNat 32 k)).toNat 0#32) ⋆
-              (bvHdrMem h hdr ⋆ (array64 hdr.aig_ptr aw ⋆
-                (array (t := i32) hdr.ht_ptr ht ⋆ (R ⋆ Std.ExtHashMap.emp))))) _ := ‹_›
-          rw [hsw_dst] at hm_raw
-          framecalc using hm_raw
+      have hdst_lt : (BitVec.setWidth 64 (buf0 + row_off + BitVec.ofNat 32 k)).toNat <
+          lp.length := by omega
+      c0_hstraight
+      c0_hsplit
+      · sym =>
+          fsteps_nogrp
+          ftactic =>
+            rw [hbv1]
+            let lp1 := lp.set (buf0.toNat + i * w.toNat + k) 0#32
+            have hset_eq :
+                lp.set (BitVec.setWidth 64 (buf0 + row_off + BitVec.ofNat 32 k)).toNat 0#32 =
+                  lp1 := by
+              dsimp only [lp1]; rw [hsw_dst]
+            refine hIH (k + 1, lp1) _ (by omega)
+              ⟨by omega, by omega, by simp [lp1, hlen], ?_, ?_, ?_, ?_⟩
+            · intro p hp
+              have hne : p ≠ buf0.toNat + i * w.toNat + k := by omega
+              dsimp only [lp1]; rw [list_getD_set_ne hne.symm]
+              exact hpres p (by
+                rcases hp with hp | hp
+                · exact Or.inl hp
+                · exact Or.inr (by omega))
+            · intro j hj0 hjlt
+              by_cases hjk : j = k
+              · subst hjk; dsimp only [lp1]; rw [list_getD_set_self lp 0#32 _ (by omega)]
+              · have hne : buf0.toNat + i * w.toNat + j ≠ buf0.toNat + i * w.toNat + k := by omega
+                dsimp only [lp1]; rw [list_getD_set_ne hne.symm]; exact hzero j hj0 (by omega)
+            · have hne : buf0.toNat + i * w.toNat ≠ buf0.toNat + i * w.toNat + k := by omega
+              dsimp only [lp1]; rw [list_getD_set_ne hne.symm]; exact hbit0
+            · rw [← hset_eq]; framecalc
       · exfalso; omega
     · have hid : k = w.toNat := by omega
       subst hid
@@ -303,87 +308,94 @@ public theorem bv_cpop_init_loop_wp {Γ : Env} {h : Val i64} {a_off w buf0 : Bit
       have hsw_src : (BitVec.setWidth 64 (a_off + BitVec.ofNat 32 i)).toNat = a_off.toNat + i := by
         rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by
           have := (a_off + BitVec.ofNat 32 i).isLt; omega), hsrc_nat]
-      c0_hfast_nogrp
-      · have hsrc_get : lp[(BitVec.setWidth 64 (a_off + BitVec.ofNat 32 i)).toNat] =
-            lp0.getD (a_off.toNat + i) 0#32 := by
-          have hget : lp[(BitVec.setWidth 64 (a_off + BitVec.ofNat 32 i)).toNat] =
-              lp.getD (a_off.toNat + i) 0#32 := by
-            simp only [hsw_src]
-            simp [List.getD_eq_getElem?_getD, show a_off.toNat + i < lp.length by omega]
-          rw [hget]; apply hpres; omega
-        let lpInit := lp.set (buf0.toNat + i * w.toNat) (lp0.getD (a_off.toNat + i) 0#32)
-        have hm_raw : (array (t := i32) hdr.lits_ptr
-            (lp.set (BitVec.setWidth 64 (buf0 + BitVec.ofNat 32 i * w)).toNat
-              lp[(BitVec.setWidth 64 (a_off + BitVec.ofNat 32 i)).toNat]) ⋆
-            (bvHdrMem h hdr ⋆ (array64 hdr.aig_ptr aw ⋆
-              (array (t := i32) hdr.ht_ptr ht ⋆ (R ⋆ Std.ExtHashMap.emp))))) _ := ‹_›
-        have hmInit := opMem_of_lits
-          (by simpa only [Std.ExtHashMap.sep_emp, ← Std.ExtHashMap.sep_assoc, hsw_dst, hsrc_get]
-            using hm_raw)
-        apply bv_cpop_init_inner_wp (lp0 := lp) hinv rfl hpos_aig hw1 hlt hrow_eq hrow_nat hw2_32
-          hbuf hlencap (by simp only [List.length_set, hlen]; exact hcaplen)
-          (by simp only [List.length_set]) ?_ hmInit ?_
-        · intro p hp
-          have hne : p ≠ buf0.toNat + i * w.toNat := by omega
-          exact list_getD_set_ne hne.symm
-        · intro lp' m' hlen' hpres' hzero hbit0 hm'
-          have hbit0' : lp'.getD (buf0.toNat + i * w.toNat) 0#32 =
-              lp0.getD (a_off.toNat + i) 0#32 := by
-            rw [hbit0, list_getD_set_self lp 0#32 _ (by omega)]
-          have hpres0' : ∀ p, p < buf0.toNat ∨ buf0.toNat + (i + 1) * w.toNat ≤ p →
-              lp'.getD p 0#32 = lp0.getD p 0#32 := fun p hp => by
-            rw [hpres' p (by
-              rcases hp with hp | hp
-              · exact Or.inl (by omega)
-              · exact Or.inr hp)]
-            exact hpres p (by
-              rcases hp with hp | hp
-              · exact Or.inl hp
-              · rw [Nat.add_mul, Nat.one_mul] at hp; exact Or.inr (by omega))
-          have hwf' : SliceLitsWf hdr lp' buf0.toNat ((i + 1) * w.toNat) := by
-            rw [Nat.add_mul, Nat.one_mul]
-            refine ⟨by omega, fun j hj => ?_⟩
-            by_cases hji : j < i * w.toNat
-            · rw [hpres' (buf0.toNat + j) (Or.inl (by omega))]
-              exact hwf_cur.2 j hji
-            · have hj_ge : i * w.toNat ≤ j := by omega
-              rcases Nat.eq_or_lt_of_le hj_ge with heq | hgt
-              · rw [← heq, hbit0']; exact hwf_a.2 i hlt
-              · have hk0 : 0 < j - i * w.toNat := by omega
-                have hkw : j - i * w.toNat < w.toNat := by omega
-                rw [show buf0.toNat + j = buf0.toNat + i * w.toNat + (j - i * w.toNat) from
-                    by omega, hzero _ hk0 hkw]
-                simpa using hpos_aig
-          refine hIH (i + 1, lp') m' (by omega) ⟨by omega, hlen'.trans hlen, hpres0', hwf', ?_, hm'⟩
-          intro j hj ρ
-          by_cases hji : j = i
-          · subst j
-            apply BitVec.eq_of_getLsbD_eq
-            intro b hb
-            rw [sliceVal_getLsbD hb, BitVec.getLsbD_ofNat]
-            by_cases hb0 : b = 0
-            · subst b
-              dsimp only
-              rw [Nat.add_zero, hbit0', ← sliceVal_getLsbD hlt]
-              cases (sliceVal g ρ lp0 a_off.toNat w.toNat).getLsbD i <;>
-                simp [show 0 < w.toNat by omega]
-            · have hbpos : 0 < b := Nat.pos_of_ne_zero hb0
-              dsimp only
-              rw [hzero b hbpos hb, evalLit_zero]
-              have hdiv : ((sliceVal g ρ lp0 a_off.toNat w.toNat).getLsbD i).toNat / 2 ^ b = 0 := by
-                apply Nat.div_eq_of_lt
-                have h1lt : 1 < 2 ^ b := Nat.one_lt_two_pow (by omega)
-                cases (sliceVal g ρ lp0 a_off.toNat w.toNat).getLsbD i <;>
-                  simp only [Bool.toNat_true, Bool.toNat_false] <;> omega
-              simp [Nat.testBit, Nat.shiftRight_eq_div_pow, hdiv]
-          · have hjlt : j < i := by omega
-            have hval_old := hval_cur j hjlt ρ
-            rw [sliceVal_eq_of_agree (fun p hp1 hp2 => by
-              have hjm : j * w.toNat + w.toNat ≤ i * w.toNat := by
-                have := Nat.mul_le_mul_right w.toNat (show j + 1 ≤ i by omega)
-                rw [Nat.add_mul, Nat.one_mul] at this; exact this
-              exact hpres' p (Or.inl (by omega)))]
-            exact hval_old
+      have hsrc_lt : (BitVec.setWidth 64 (a_off + BitVec.ofNat 32 i)).toNat < lp.length := by
+        omega
+      have hdst_lt : (BitVec.setWidth 64 (buf0 + BitVec.ofNat 32 i * w)).toNat < lp.length := by
+        omega
+      c0_hstraight
+      c0_hsplit
+      · sym =>
+          fsteps_nogrp
+          ftactic =>
+            have hsrc_get : lp[(BitVec.setWidth 64 (a_off + BitVec.ofNat 32 i)).toNat] =
+                lp0.getD (a_off.toNat + i) 0#32 := by
+              have hget : lp[(BitVec.setWidth 64 (a_off + BitVec.ofNat 32 i)).toNat] =
+                  lp.getD (a_off.toNat + i) 0#32 := by
+                simp only [hsw_src]
+                simp [List.getD_eq_getElem?_getD, show a_off.toNat + i < lp.length by omega]
+              rw [hget]; apply hpres; omega
+            let lpInit := lp.set (buf0.toNat + i * w.toNat) (lp0.getD (a_off.toNat + i) 0#32)
+            have hset_eq : lp.set (BitVec.setWidth 64 (buf0 + BitVec.ofNat 32 i * w)).toNat
+                  lp[(BitVec.setWidth 64 (a_off + BitVec.ofNat 32 i)).toNat] = lpInit := by
+              dsimp only [lpInit]; rw [hsw_dst, hsrc_get]
+            refine bv_cpop_init_inner_wp (h := h) (R := R) (i := i) (lp0 := lp) (lpInit := lpInit)
+              hinv rfl hpos_aig hw1 hlt hrow_eq hrow_nat
+              hw2_32 hbuf hlencap (by simp only [lpInit, List.length_set, hlen]; exact hcaplen)
+              (by simp only [lpInit, List.length_set]) ?_ ?_ ?_
+            · intro p hp
+              have hne : p ≠ buf0.toNat + i * w.toNat := by omega
+              exact list_getD_set_ne hne.symm
+            · rw [← hset_eq]; framecalc
+            · intro lp' m' hlen' hpres' hzero hbit0 hm'
+              have hbit0' : lp'.getD (buf0.toNat + i * w.toNat) 0#32 =
+                  lp0.getD (a_off.toNat + i) 0#32 := by
+                rw [hbit0, list_getD_set_self lp 0#32 _ (by omega)]
+              have hpres0' : ∀ p, p < buf0.toNat ∨ buf0.toNat + (i + 1) * w.toNat ≤ p →
+                  lp'.getD p 0#32 = lp0.getD p 0#32 := fun p hp => by
+                rw [hpres' p (by
+                  rcases hp with hp | hp
+                  · exact Or.inl (by omega)
+                  · exact Or.inr hp)]
+                exact hpres p (by
+                  rcases hp with hp | hp
+                  · exact Or.inl hp
+                  · rw [Nat.add_mul, Nat.one_mul] at hp; exact Or.inr (by omega))
+              have hwf' : SliceLitsWf hdr lp' buf0.toNat ((i + 1) * w.toNat) := by
+                rw [Nat.add_mul, Nat.one_mul]
+                refine ⟨by omega, fun j hj => ?_⟩
+                by_cases hji : j < i * w.toNat
+                · rw [hpres' (buf0.toNat + j) (Or.inl (by omega))]
+                  exact hwf_cur.2 j hji
+                · have hj_ge : i * w.toNat ≤ j := by omega
+                  rcases Nat.eq_or_lt_of_le hj_ge with heq | hgt
+                  · rw [← heq, hbit0']; exact hwf_a.2 i hlt
+                  · have hk0 : 0 < j - i * w.toNat := by omega
+                    have hkw : j - i * w.toNat < w.toNat := by omega
+                    rw [show buf0.toNat + j = buf0.toNat + i * w.toNat + (j - i * w.toNat) from
+                        by omega, hzero _ hk0 hkw]
+                    simpa using hpos_aig
+              refine hIH (i + 1, lp') m' (by omega)
+                ⟨by omega, hlen'.trans hlen, hpres0', hwf', ?_, hm'⟩
+              intro j hj ρ
+              by_cases hji : j = i
+              · subst j
+                apply BitVec.eq_of_getLsbD_eq
+                intro b hb
+                rw [sliceVal_getLsbD hb, BitVec.getLsbD_ofNat]
+                by_cases hb0 : b = 0
+                · subst b
+                  dsimp only
+                  rw [Nat.add_zero, hbit0', ← sliceVal_getLsbD hlt]
+                  cases (sliceVal g ρ lp0 a_off.toNat w.toNat).getLsbD i <;>
+                    simp [show 0 < w.toNat by omega]
+                · have hbpos : 0 < b := Nat.pos_of_ne_zero hb0
+                  dsimp only
+                  rw [hzero b hbpos hb, evalLit_zero]
+                  have hdiv :
+                      ((sliceVal g ρ lp0 a_off.toNat w.toNat).getLsbD i).toNat / 2 ^ b = 0 := by
+                    apply Nat.div_eq_of_lt
+                    have h1lt : 1 < 2 ^ b := Nat.one_lt_two_pow (by omega)
+                    cases (sliceVal g ρ lp0 a_off.toNat w.toNat).getLsbD i <;>
+                      simp only [Bool.toNat_true, Bool.toNat_false] <;> omega
+                  simp [Nat.testBit, Nat.shiftRight_eq_div_pow, hdiv]
+              · have hjlt : j < i := by omega
+                have hval_old := hval_cur j hjlt ρ
+                rw [sliceVal_eq_of_agree (fun p hp1 hp2 => by
+                  have hjm : j * w.toNat + w.toNat ≤ i * w.toNat := by
+                    have := Nat.mul_le_mul_right w.toNat (show j + 1 ≤ i by omega)
+                    rw [Nat.add_mul, Nat.one_mul] at this; exact this
+                  exact hpres' p (Or.inl (by omega)))]
+                exact hval_old
       · exfalso; omega
     · have hid : i = w.toNat := by omega
       subst hid
@@ -476,36 +488,41 @@ public theorem bv_cpop_copy_out_wp {Γ : Env}
         apply BitVec.eq_of_toNat_eq
         rw [BitVec.toNat_add, hi32, show (1#32 : BitVec 32).toNat = 1 from rfl,
           BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      c0_hfast_nogrp
-      · rw [hbv1]
-        have hsrc_get : lp[(BitVec.setWidth 64 (cur_in + BitVec.ofNat 32 idx)).toNat] =
-            lp0.getD (cur_in.toNat + idx) 0#32 := by
-          have hget : lp[(BitVec.setWidth 64 (cur_in + BitVec.ofNat 32 idx)).toNat] =
-              lp.getD (cur_in.toNat + idx) 0#32 := by
-            simp only [hsw_src]
-            simp [List.getD_eq_getElem?_getD, show cur_in.toNat + idx < lp.length by omega]
-          rw [hget]; apply hpres; unfold DisjointSlice at hdisj; omega
-        let lp1 := lp.set (out_off.toNat + idx) (lp0.getD (cur_in.toNat + idx) 0#32)
-        refine hIH (idx + 1, lp1) _ (by omega) ⟨by omega, by simp [lp1, hlen], ?_, ?_, ?_⟩
-        · intro p hp
-          have hne : p ≠ out_off.toNat + idx := by omega
-          dsimp only [lp1]; rw [list_getD_set_ne hne.symm]
-          exact hpres p (by
-            rcases hp with hp | hp
-            · exact Or.inl hp
-            · exact Or.inr (by omega))
-        · intro j hj
-          by_cases hji : j = idx
-          · subst hji; dsimp only [lp1]; rw [list_getD_set_self lp 0#32 _ (by omega)]
-          · have hne : out_off.toNat + j ≠ out_off.toNat + idx := by omega
-            dsimp only [lp1]; rw [list_getD_set_ne hne.symm]; exact hcp j (by omega)
-        · have hm_raw : (array (t := i32) hdr.lits_ptr
-              (lp.set (BitVec.setWidth 64 (out_off + BitVec.ofNat 32 idx)).toNat
-                lp[(BitVec.setWidth 64 (cur_in + BitVec.ofNat 32 idx)).toNat]) ⋆
-              (bvHdrMem h hdr ⋆ (array64 hdr.aig_ptr aw ⋆
-                (array (t := i32) hdr.ht_ptr ht ⋆ (R ⋆ Std.ExtHashMap.emp))))) _ := ‹_›
-          rw [hsw_dst, hsrc_get] at hm_raw
-          framecalc using hm_raw
+      have hsrc_lt : (BitVec.setWidth 64 (cur_in + BitVec.ofNat 32 idx)).toNat < lp.length := by
+        omega
+      have hdst_lt : (BitVec.setWidth 64 (out_off + BitVec.ofNat 32 idx)).toNat < lp.length := by
+        omega
+      c0_hstraight
+      c0_hsplit
+      · sym =>
+          fsteps_nogrp
+          ftactic =>
+            rw [hbv1]
+            have hsrc_get : lp[(BitVec.setWidth 64 (cur_in + BitVec.ofNat 32 idx)).toNat] =
+                lp0.getD (cur_in.toNat + idx) 0#32 := by
+              have hget : lp[(BitVec.setWidth 64 (cur_in + BitVec.ofNat 32 idx)).toNat] =
+                  lp.getD (cur_in.toNat + idx) 0#32 := by
+                simp only [hsw_src]
+                simp [List.getD_eq_getElem?_getD, show cur_in.toNat + idx < lp.length by omega]
+              rw [hget]; apply hpres; unfold DisjointSlice at hdisj; omega
+            let lp1 := lp.set (out_off.toNat + idx) (lp0.getD (cur_in.toNat + idx) 0#32)
+            have hset_eq : lp.set (BitVec.setWidth 64 (out_off + BitVec.ofNat 32 idx)).toNat
+                  lp[(BitVec.setWidth 64 (cur_in + BitVec.ofNat 32 idx)).toNat] = lp1 := by
+              dsimp only [lp1]; rw [hsw_dst, hsrc_get]
+            refine hIH (idx + 1, lp1) _ (by omega) ⟨by omega, by simp [lp1, hlen], ?_, ?_, ?_⟩
+            · intro p hp
+              have hne : p ≠ out_off.toNat + idx := by omega
+              dsimp only [lp1]; rw [list_getD_set_ne hne.symm]
+              exact hpres p (by
+                rcases hp with hp | hp
+                · exact Or.inl hp
+                · exact Or.inr (by omega))
+            · intro j hj
+              by_cases hji : j = idx
+              · subst hji; dsimp only [lp1]; rw [list_getD_set_self lp 0#32 _ (by omega)]
+              · have hne : out_off.toNat + j ≠ out_off.toNat + idx := by omega
+                dsimp only [lp1]; rw [list_getD_set_ne hne.symm]; exact hcp j (by omega)
+            · rw [← hset_eq]; framecalc
       · exfalso; omega
     · have hid : idx = w.toNat := by omega
       subst hid

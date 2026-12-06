@@ -15,8 +15,7 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Tseitin.bv_dimacs_write_clauses
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
@@ -37,12 +36,14 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
 open Std Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep LeanQbe.T.ProofKit LeanQbe.T.Examples.LratBytes
+open LeanQbe.T.ProofKit LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 open LeanQbe.T.Examples.Bitblast.Spec LeanQbe.T.Examples.Bitblast.Spec.Tseitin
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Src.Tseitin
 open scoped LeanQbe.T.FC
+
+attribute [local framecalc] bvHdrMem_eq_bytes
 
 @[local framecalc ←] private theorem bytes_append_fc (a : BitVec 64) (xs ys : List UInt8)
     (hfit : FC.Later (xs.length + ys.length ≤ 2 ^ 64)) (m : Mem 64)
@@ -50,7 +51,7 @@ open scoped LeanQbe.T.FC
     bytes a (xs ++ ys) m :=
   FC.bytes_append_imp a xs ys hfit m h
 
-@[local c0_load] private theorem c0_load_bvHdr_work_base {h : BitVec 64} {hdr : BVHdrState}
+private theorem load_bvHdr_work_base {h : BitVec 64} {hdr : BVHdrState}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (bvHdrMem h hdr ⋆ R) m) :
     loadVal m i64 h = some hdr.work_base := by
   have hm' : (array64 h hdr.u64s ⋆ (array (t := i32) (h + 80#64) hdr.u32s ⋆ R)) m := by
@@ -58,7 +59,7 @@ open scoped LeanQbe.T.FC
   rw [show h = h + BitVec.ofNat 64 (8 * 0) from by bv_omega]
   simpa [BVHdrState.u64s] using loadVal_array64 (i := 0) (by simp [BVHdrState.u64s]) hm'
 
-@[local c0_load] private theorem c0_load_bvHdr_work_end {h : BitVec 64} {hdr : BVHdrState}
+private theorem load_bvHdr_work_end {h : BitVec 64} {hdr : BVHdrState}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (bvHdrMem h hdr ⋆ R) m) :
     loadVal m i64 (h + 8#64) = some hdr.work_end := by
   have hm' : (array64 h hdr.u64s ⋆ (array (t := i32) (h + 80#64) hdr.u32s ⋆ R)) m := by
@@ -66,7 +67,7 @@ open scoped LeanQbe.T.FC
   rw [show h + 8#64 = h + BitVec.ofNat 64 (8 * 1) from by bv_omega]
   simpa [BVHdrState.u64s] using loadVal_array64 (i := 1) (by simp [BVHdrState.u64s]) hm'
 
-@[local c0_load] private theorem c0_load_bvHdr_aig_ptr {h : BitVec 64} {hdr : BVHdrState}
+private theorem load_bvHdr_aig_ptr {h : BitVec 64} {hdr : BVHdrState}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (bvHdrMem h hdr ⋆ R) m) :
     loadVal m i64 (h + 24#64) = some hdr.aig_ptr := by
   have hm' : (array64 h hdr.u64s ⋆ (array (t := i32) (h + 80#64) hdr.u32s ⋆ R)) m := by
@@ -74,7 +75,7 @@ open scoped LeanQbe.T.FC
   rw [show h + 24#64 = h + BitVec.ofNat 64 (8 * 3) from by bv_omega]
   simpa [BVHdrState.u64s] using loadVal_array64 (i := 3) (by simp [BVHdrState.u64s]) hm'
 
-@[local c0_load] private theorem c0_load_bvHdr_marks_ptr {h : BitVec 64} {hdr : BVHdrState}
+private theorem load_bvHdr_marks_ptr {h : BitVec 64} {hdr : BVHdrState}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (bvHdrMem h hdr ⋆ R) m) :
     loadVal m i64 (h + 64#64) = some hdr.marks_ptr := by
   have hm' : (array64 h hdr.u64s ⋆ (array (t := i32) (h + 80#64) hdr.u32s ⋆ R)) m := by
@@ -82,7 +83,7 @@ open scoped LeanQbe.T.FC
   rw [show h + 64#64 = h + BitVec.ofNat 64 (8 * 8) from by bv_omega]
   simpa [BVHdrState.u64s] using loadVal_array64 (i := 8) (by simp [BVHdrState.u64s]) hm'
 
-@[local c0_load] private theorem c0_load_bvHdr_num_atoms {h : BitVec 64} {hdr : BVHdrState}
+private theorem load_bvHdr_num_atoms {h : BitVec 64} {hdr : BVHdrState}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (bvHdrMem h hdr ⋆ R) m) :
     loadVal m i32 (h + 96#64) = some hdr.num_atoms := by
   have hm' : (array (t := i32) (h + 80#64) hdr.u32s ⋆ (array64 h hdr.u64s ⋆ R)) m := by
@@ -91,7 +92,7 @@ open scoped LeanQbe.T.FC
     change h + 96#64 = (h + 80#64) + 16#64; bv_omega]
   simpa [BVHdrState.u32s] using loadVal_array (i := 4) (by decide) (by simp [BVHdrState.u32s]) hm'
 
-@[local c0_load] private theorem c0_load_bvHdr_aig_len {h : BitVec 64} {hdr : BVHdrState}
+private theorem load_bvHdr_aig_len {h : BitVec 64} {hdr : BVHdrState}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (bvHdrMem h hdr ⋆ R) m) :
     loadVal m i32 (h + 100#64) = some hdr.aig_len := by
   have hm' : (array (t := i32) (h + 80#64) hdr.u32s ⋆ (array64 h hdr.u64s ⋆ R)) m := by
@@ -100,7 +101,7 @@ open scoped LeanQbe.T.FC
     change h + 100#64 = (h + 80#64) + 20#64; bv_omega]
   simpa [BVHdrState.u32s] using loadVal_array (i := 5) (by decide) (by simp [BVHdrState.u32s]) hm'
 
-@[local c0_load] private theorem c0_load_bytes_u32 {a : BitVec 64} {i : BitVec 32}
+private theorem load_bytes_u32 {a : BitVec 64} {i : BitVec 32}
     {bs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (bytes a bs ⋆ R) m) (hi : i.toNat < bs.length) (hlen : bs.length ≤ 2 ^ 64) :
     loadVal m i8 (a + i.setWidth 64) = some (BitVec.ofNat 8 bs[i.toNat].toNat) := by
@@ -108,7 +109,7 @@ open scoped LeanQbe.T.FC
     BitVec.eq_of_toNat_eq <| by have := i.isLt; simp
   rw [heq]; exact load_bytes_at hi hlen hm
 
-@[local c0_load] private theorem c0_load_array64_u32_mul8_dw {a : BitVec 64} {i : BitVec 32}
+private theorem load_array64_u32_mul8_dw {a : BitVec 64} {i : BitVec 32}
     {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (array64 a xs ⋆ R) m) (hi : i.toNat < xs.length) :
     loadVal m i64 (a + i.setWidth 64 * 8#64) = some (xs[i.toNat]'hi) := by
@@ -258,6 +259,7 @@ private theorem wp_root0Body {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           Q (false, ()) m')) :
     wp Γ Q X (root0Body workBase) m := by
   unfold root0Body
+  refine FC.Head.head_wp_load rfl (load_bvHdr_work_base (h := workBase) (by framecalc using hm)) ?_
   c0_hstraight
   rw [hwb]
   refine wp_join0
@@ -267,6 +269,8 @@ private theorem wp_root0Body {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
         (hpost false hdr' m'').2 rfl (by framecalc))
     (fun Joom hJoom => ?_)
   c0_hstraight
+  refine FC.Head.head_wp_load rfl (load_bvHdr_work_end (by framecalc using hm)) ?_
+  c0_hstraight
   simp only [hwe]
   have hnot_lt : decide ((workBase + BitVec.ofNat 64 avail).toNat <
       (workBase + 128#64).toNat) = false := by
@@ -275,6 +279,8 @@ private theorem wp_root0Body {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       bv64_add_ofNat_toNat (by omega)
     rw [h1, h2]; exact decide_eq_false (by omega)
   refine wp_jnz_false hnot_lt ?_
+  c0_hstraight
+  refine FC.Head.head_wp_load rfl (load_bvHdr_work_end (by framecalc using hm)) ?_
   c0_hstraight
   simp only [hwe]
   have hrem_eq : (workBase + BitVec.ofNat 64 avail - (workBase + 128#64)).toNat = avail - 128 := by
@@ -291,6 +297,8 @@ private theorem wp_root0Body {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       change decide ((workBase + BitVec.ofNat 64 avail - (workBase + 128#64)).toNat < 12) = false
       rw [hrem_eq]; exact decide_eq_false hrem
     refine wp_jnz_false hc2 ?_
+    c0_hstraight
+    refine FC.Head.head_wp_load rfl (load_bvHdr_work_end (by framecalc using hm)) ?_
     c0_hstraight
     simp only [hwe]
     let start0 := workBase + BitVec.ofNat 64 avail - 12#64
@@ -314,15 +322,17 @@ private theorem wp_root0Body {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       natToBytes 1 ++ [asciiNewline]
     have hhdr_len : hdrBytes.length = 10 := by
       simp [hdrBytes, dimacsHeaderPrefix, natToBytes_lt_10]
-    c0_call hWriteHdr
+    c0_hcall hWriteHdr
     refine ⟨_, (by change start0.toNat + hdrBytes.length < 2 ^ 64; rw [hhdr_len]; omega),
       (by change (region start0 hdrBytes.length ⋆ _) m; rw [hhdr_len]; framecalc),
       fun m1 hm1 => ?_⟩
     dsimp only
-    c0_call hWriteEnd
+    simp only [BitVec.reduceToNat] at hm1
+    c0_hcall hWriteEnd
     refine ⟨_, (by
         have hlen10 : (dimacsHeaderPrefix ++ natToBytes 0 ++ [asciiSpace] ++
             natToBytes 1 ++ [asciiNewline]).length = 10 := hhdr_len
+        simp only [BitVec.reduceToNat]
         rw [hlen10]; bv_omega),
       (by framecalc using hm1), fun m2 hm2 => ?_⟩
     dsimp only
@@ -610,7 +620,13 @@ private theorem wp_pass2 {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
             have hk_idx : (BitVec.ofNat 32 (g.A + 1 + k)).toNat = g.A + 1 + k :=
               Nat.mod_eq_of_lt (by omega)
             have hidx_lt_m : g.A + 1 + k < marks.length := by rw [hms_l, hlen]; omega
+            have hk_lt_m : (BitVec.ofNat 32 (g.A + 1 + k)).toNat < marks.length := by
+              rw [hk_idx]; exact hidx_lt_m
+            have hms_len64 : marks.length ≤ 2 ^ 64 := by omega
             dsimp only [pass2Frame] at hm_st
+            c0_hstraight
+            refine FC.Head.head_wp_load rfl
+              (load_bytes_u32 (by framecalc using hm_st) hk_lt_m hms_len64) ?_
             c0_hstraight
             have hne_cond : decide (((BitVec.ofNat 8
                 marks[(BitVec.ofNat 32 (g.A + 1 + k)).toNat].toNat).setWidth 32) ≠
@@ -618,7 +634,12 @@ private theorem wp_pass2 {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
               simp only [hk_idx]; exact marks_ne_zero_decide marks (g.A + 1 + k) hidx_lt_m
             refine wp_jnz_bool (marks[g.A + 1 + k]'hidx_lt_m != 0) hne_cond
               (fun hmk_t => ?_) fun hmk_f => ?_
-            · c0_hstraight
+            · have haig_lt : (BitVec.ofNat 32 (g.A + 1 + k)).toNat < aigUsed.length := by
+                rw [hk_idx, haig_l, hlen]; omega
+              c0_hstraight
+              refine FC.Head.head_wp_load rfl
+                (load_array64_u32_mul8_dw (by framecalc using hm_st) haig_lt) ?_
+              c0_hstraight
               have hgate' : aigUsed[(BitVec.ofNat 32 (g.A + 1 + k)).toNat]'(by
                   rw [hk_idx, haig_l, hlen]; omega) =
                   packAigGate (g.nodes[k]'hk).1 (g.nodes[k]'hk).2 := by
@@ -877,6 +898,9 @@ public theorem bv_dimacs_write_bytes_at_wp (Γ : Env)
       have : Src.bvDimacsBound ≤ 2 ^ 28 := by decide
       omega
     c0_hstraight
+    refine FC.Head.head_wp_load rfl (load_bvHdr_aig_len (by framecalc using hm)) ?_
+    c0_hstraight
+    refine FC.Head.head_wp_load rfl (load_bvHdr_num_atoms (by framecalc using hm)) ?_
     refine wp_oomJoinP False h hdr
       (bytes dataBase preBs ⋆ array64 aigPtr aigUsed ⋆ bytes marksPtr marks ⋆
         bytes (marksPtr + BitVec.ofNat 64 marks.length) tailBs ⋆ R) _
@@ -885,8 +909,11 @@ public theorem bv_dimacs_write_bytes_at_wp (Γ : Env)
     have h_not_ule : decide (hdr.aig_len.toNat ≤ hdr.num_atoms.toNat) = false :=
       decide_eq_false (by omega)
     c0_hstraight; refine wp_jnz_false h_not_ule ?_; c0_hstraight
+    refine FC.Head.head_wp_load rfl (load_bvHdr_marks_ptr (by framecalc using hm)) ?_; c0_hstraight
     have hmptr_eq : hdr.marks_ptr = marksPtr := hmp; simp only [hmptr_eq]
     refine wp_jnz_false (decide_eq_false hmptr_ne) ?_; c0_hstraight
+    refine FC.Head.head_wp_load rfl (load_bvHdr_marks_ptr (by framecalc using hm)) ?_; c0_hstraight
+    refine FC.Head.head_wp_load rfl (load_bvHdr_aig_ptr (by framecalc using hm)) ?_; c0_hstraight
     have hmv0_lt : ((root >>> 1#32 + 1#32).setWidth 64).toNat < 268435456 := by
       have hshr : (root >>> 1#32).toNat = (root >>> 1).toNat := rfl
       have hr : (root >>> 1#32 + 1#32).toNat = (root >>> 1).toNat + 1 := by
@@ -894,7 +921,7 @@ public theorem bv_dimacs_write_bytes_at_wp (Γ : Env)
       rw [BitVec.toNat_setWidth, hr, Nat.mod_eq_of_lt (by omega)]; omega
     refine wp_jnz_false (decide_eq_false (by omega :
         ¬ 268435456 ≤ ((root >>> 1#32 + 1#32).setWidth 64).toNat)) ?_
-    c0_call hLitBytes; unfold bvLitBytesSpec; dsimp only; c0_hstraight; simp only [hmp, hap]
+    c0_hcall hLitBytes; unfold bvLitBytesSpec; dsimp only; c0_hstraight; simp only [hmp, hap]
     let msB := marksToBool marks
     refine wp_while_state (ts := [i32, i32, i64, i32]) (α := Nat)
       (fun k => (BitVec.ofNat 32 (pass1Mv g msB root k), BitVec.ofNat 32 (pass1Nc g msB k),
@@ -951,6 +978,11 @@ public theorem bv_dimacs_write_bytes_at_wp (Γ : Env)
                   g.A + 1 + k := by simp [hk_idx]
               have hidx_lt_m : g.A + 1 + k < marks.length := by rw [hms_l, hlen]; omega
               c0_hstraight
+              refine FC.Head.head_wp_load rfl
+                (load_bytes_u32 (a := marksPtr) (i := BitVec.ofNat 32 (g.A + 1 + k))
+                  (bs := marks) (by framecalc using hm)
+                  (by simp only [hk_idx]; exact hidx_lt_m) hlen_m64) ?_
+              c0_hstraight
               have hne_cond : decide (((BitVec.ofNat 8
                   marks[(BitVec.ofNat 32 (g.A + 1 + k)).toNat].toNat).setWidth 32) ≠
                   (BitVec.setWidth 8 0#32).setWidth 32) =
@@ -960,11 +992,15 @@ public theorem bv_dimacs_write_bytes_at_wp (Γ : Env)
                 (fun hmk_t => ?_) (fun hmk_f => ?_)
               · c0_hstraight
                 have hgate := haig_w.gate_eq k hk
-                have hgate' : aigUsed[(BitVec.setWidth 64
-                    (BitVec.ofNat 32 (g.A + 1 + k))).toNat]'(by
-                    rw [hk_idx64, haig_l, hlen]; omega) =
+                have hgate' : aigUsed[(BitVec.ofNat 32 (g.A + 1 + k)).toNat]'(by
+                    rw [hk_idx, haig_l, hlen]; omega) =
                     packAigGate (g.nodes[k]'hk).1 (g.nodes[k]'hk).2 := by
-                  simpa [hk_idx64] using hgate
+                  simpa [hk_idx] using hgate
+                refine FC.Head.head_wp_load rfl
+                  (load_array64_u32_mul8_dw (a := aigPtr) (i := BitVec.ofNat 32 (g.A + 1 + k))
+                    (xs := aigUsed) (by framecalc using hm)
+                    (by rw [hk_idx, haig_l, hlen]; omega)) ?_
+                c0_hstraight
                 simp only [hgate', BitVec.ofNat_eq_ofNat, packAigGate_lo, packAigGate_hi]
                 have hmk_g : msB.getD (g.A + 1 + k) false = true := by
                   change (marksToBool marks).getD (g.A + 1 + k) false = true
@@ -1014,10 +1050,10 @@ public theorem bv_dimacs_write_bytes_at_wp (Γ : Env)
                                 Nat.mod_eq_of_lt (by omega),
                                 show (268435456#64 - 4#64).toNat = 268435452 from rfl]; omega)) ?_
                             c0_hstraight
-                            c0_call hDecLen; unfold bvDecLenSpec; dsimp only; c0_hstraight
-                            c0_call hDecLen; unfold bvDecLenSpec; dsimp only; c0_hstraight
-                            c0_call hDecLen; unfold bvDecLenSpec; dsimp only; c0_hstraight
-                            c0_call hDecLen; unfold bvDecLenSpec; dsimp only; c0_hstraight
+                            c0_hcall hDecLen; unfold bvDecLenSpec; dsimp only; c0_hstraight
+                            c0_hcall hDecLen; unfold bvDecLenSpec; dsimp only; c0_hstraight
+                            c0_hcall hDecLen; unfold bvDecLenSpec; dsimp only; c0_hstraight
+                            c0_hcall hDecLen; unfold bvDecLenSpec; dsimp only; c0_hstraight
                             have hnc_j : BitVec.ofNat 32 (pass1Nc g msB k) + 4#32 =
                                 BitVec.ofNat 32 (pass1Nc g msB (k + 1)) := by
                               rw [show (4#32 : BitVec 32) = BitVec.ofNat 32 4 from rfl,
@@ -1061,11 +1097,11 @@ public theorem bv_dimacs_write_bytes_at_wp (Γ : Env)
                                 Nat.mod_eq_of_lt (by omega),
                                 show (268435456#64 - 3#64).toNat = 268435453 from rfl]; omega)) ?_
                             c0_hstraight
-                            c0_call hDecLen; unfold bvDecLenSpec; dsimp only; c0_hstraight
-                            c0_call hLitBytes; unfold bvLitBytesSpec; dsimp only; c0_hstraight
-                            c0_call hLitBytes; unfold bvLitBytesSpec; dsimp only; c0_hstraight
-                            c0_call hLitBytes; unfold bvLitBytesSpec; dsimp only; c0_hstraight
-                            c0_call hLitBytes; unfold bvLitBytesSpec; dsimp only; c0_hstraight
+                            c0_hcall hDecLen; unfold bvDecLenSpec; dsimp only; c0_hstraight
+                            c0_hcall hLitBytes; unfold bvLitBytesSpec; dsimp only; c0_hstraight
+                            c0_hcall hLitBytes; unfold bvLitBytesSpec; dsimp only; c0_hstraight
+                            c0_hcall hLitBytes; unfold bvLitBytesSpec; dsimp only; c0_hstraight
+                            c0_hcall hLitBytes; unfold bvLitBytesSpec; dsimp only; c0_hstraight
                             have hnc_j : BitVec.ofNat 32 (pass1Nc g msB k) + 3#32 =
                                 BitVec.ofNat 32 (pass1Nc g msB (k + 1)) := by
                               rw [show (3#32 : BitVec 32) = BitVec.ofNat 32 3 from rfl,
@@ -1083,8 +1119,8 @@ public theorem bv_dimacs_write_bytes_at_wp (Γ : Env)
                 exact hJ1 () m' ⟨rfl, hmv ▸ hmv_lt, hnc ▸ hnc_lt⟩)
         · have hk_eq : k = g.nodes.size := by omega
           subst hk_eq
-          c0_call hDecLen; unfold bvDecLenSpec; dsimp only; c0_hstraight
-          c0_call hDecLen; unfold bvDecLenSpec; dsimp only; c0_hstraight
+          c0_hcall hDecLen; unfold bvDecLenSpec; dsimp only; c0_hstraight
+          c0_hcall hDecLen; unfold bvDecLenSpec; dsimp only; c0_hstraight
           have ⟨_, _, hdbs_len, hdbs_eq⟩ := pass1_end_eq g msB root hrt0
           have ⟨hmv_to, hnc_to, hdbs_lt64, htotal_eq⟩ :=
             postPass1_hdr_eqs g msB root hnc_lt hmv_lt (hlen ▸ hbd) hrt0
@@ -1094,6 +1130,8 @@ public theorem bv_dimacs_write_bytes_at_wp (Γ : Env)
           let tailBytes := encodeDimacsClause
             (CNF.Clause.ofLiterals [litToDimacs { toBitVec := root }])
           rw [htotal_eq]
+          refine FC.Head.head_wp_load rfl (load_bvHdr_marks_ptr (by framecalc using hm)) ?_
+          c0_hstraight
           refine wp_oomJoinP (¬ bvDimacsFits g marks root tailBs.length) h hdr
             (bytes dataBase preBs ⋆ array64 aigPtr aigUsed ⋆ bytes marksPtr marks ⋆
               bytes (marksPtr + BitVec.ofNat 64 marks.length) tailBs ⋆ R) _
@@ -1102,14 +1140,18 @@ public theorem bv_dimacs_write_bytes_at_wp (Γ : Env)
             fun _ hJoom2 => by
               c0_hstraight
               by_cases htb : 4294967295 < dbs.length
-              · refine wp_jnz_true (decide_eq_true (by
+              · refine wp_jnz_true (by
+                  change decide ((4294967295 : BitVec 64).toNat < _) = true
                   rw [show (4294967295 : BitVec 64).toNat = 4294967295 from rfl,
-                    BitVec.toNat_ofNat, Nat.mod_eq_of_lt hdbs_lt64]; omega)) ?_
+                    BitVec.toNat_ofNat, Nat.mod_eq_of_lt hdbs_lt64]
+                  exact decide_eq_true (by omega)) ?_
                 exact hJoom2 m' (fun ⟨_, hlen_le⟩ => by change dbs.length ≤ _ at hlen_le; omega)
                   (by framecalc using hm)
-              · refine wp_jnz_false (decide_eq_false (by
+              · refine wp_jnz_false (by
+                  change decide ((4294967295 : BitVec 64).toNat < _) = false
                   rw [show (4294967295 : BitVec 64).toNat = 4294967295 from rfl,
-                    BitVec.toNat_ofNat, Nat.mod_eq_of_lt hdbs_lt64]; omega)) ?_
+                    BitVec.toNat_ofNat, Nat.mod_eq_of_lt hdbs_lt64]
+                  exact decide_eq_false (by omega)) ?_
                 have hwe_nat : hdr.work_end.toNat = dataBase.toNat + dataAvail := by
                   rw [hwe, bv64_add_ofNat_toNat (by omega)]
                 have hfl_nat : (hdr.marks_ptr + hdr.aig_len.setWidth 64).toNat =
@@ -1117,19 +1159,27 @@ public theorem bv_dimacs_write_bytes_at_wp (Γ : Env)
                   rw [hmp, BitVec.toNat_add, BitVec.toNat_setWidth, hms_l,
                     Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
                 c0_hstraight
+                refine FC.Head.head_wp_load rfl (load_bvHdr_work_end (by framecalc using hm)) ?_
+                c0_hstraight
                 refine wp_jnz_false (decide_eq_false (by rw [hwe_nat, hfl_nat]; omega)) ?_
                 have hsub_nat : (hdr.work_end - (hdr.marks_ptr + hdr.aig_len.setWidth 64)).toNat =
                     dataBase.toNat + dataAvail - (marksPtr.toNat + marks.length) := by
                   rw [bv64_sub_toNat (by rw [hwe_nat, hfl_nat]; omega), hwe_nat, hfl_nat]
                 c0_hstraight
+                refine FC.Head.head_wp_load rfl (load_bvHdr_work_end (by framecalc using hm)) ?_
+                c0_hstraight
                 by_cases hroom :
                     dataBase.toNat + dataAvail - (marksPtr.toNat + marks.length) < dbs.length
-                · refine wp_jnz_true (decide_eq_true (by
-                    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hdbs_lt64, hsub_nat]; omega)) ?_
+                · refine wp_jnz_true (by
+                    dsimp only [Arg.val, BitVec.ult]
+                    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hdbs_lt64, hsub_nat]
+                    exact decide_eq_true (by omega)) ?_
                   exact hJoom2 m' (fun ⟨_, hlen_le⟩ => by
                     change dbs.length ≤ _ at hlen_le; omega) (by framecalc using hm)
-                · refine wp_jnz_false (decide_eq_false (by
-                    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hdbs_lt64, hsub_nat]; omega)) ?_
+                · refine wp_jnz_false (by
+                    dsimp only [Arg.val, BitVec.ult]
+                    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hdbs_lt64, hsub_nat]
+                    exact decide_eq_false (by omega)) ?_
                   let dimacsStart : BitVec 64 := hdr.work_end - BitVec.ofNat 64 dbs.length
                   have hds_nat : dimacsStart.toNat = dataBase.toNat + dataAvail - dbs.length := by
                     dsimp only [dimacsStart, dbs, cnf] at hroom ⊢
@@ -1166,7 +1216,10 @@ public theorem bv_dimacs_write_bytes_at_wp (Γ : Env)
                     rw [hdbs_eq, List.append_assoc, List.length_append]
                   have hds_hdr_lt : dimacsStart.toNat + hdrBytes.length < 2 ^ 64 := by omega
                   rw [hdbs_split, region_split (by omega)] at hm_split; c0_hstraight
-                  c0_call hWriteHdr; unfold bvWriteDimacsHdrSpec; dsimp only
+                  refine FC.Head.head_wp_load rfl
+                    (load_bvHdr_work_end (by framecalc using hm_split)) ?_
+                  c0_hstraight
+                  c0_hcall hWriteHdr; unfold bvWriteDimacsHdrSpec; dsimp only
                   have hhdr_bs : dimacsHeaderPrefix ++
                       natToBytes (BitVec.ofNat 32 (pass1Mv g msB root g.nodes.size)).toNat ++
                       [asciiSpace] ++

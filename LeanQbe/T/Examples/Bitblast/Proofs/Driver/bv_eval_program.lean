@@ -8,8 +8,9 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Driver.bv_eval_program
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver.bv_eval_node
 public import LeanQbe.T.Examples.Bitblast.Src.Driver
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
+import LeanQbe.T.Logic.C0StepRules
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
@@ -27,7 +28,6 @@ namespace LeanQbe.T.Examples.Bitblast.Proofs.Driver
 open Std Std.Tactic.BVDecide
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Bitblast.Src
@@ -48,6 +48,7 @@ public theorem bv_eval_program_gen_wp (pin : Bool) (Γ : Env)
   have hok0 := hinv0.ws_ok
   have hm0_hdr := hm0
   rw [bvBlastMemAt_hdr_left] at hm0_hdr
+  refine FC.Head.head_wp_load rfl (load_hdr_n_nodes (h := h) (by framecalc using hm0_hdr)) ?_
   c0_hstraight
   clear hm0_hdr
   let State := Nat × BVHdrState × Aig × List (BitVec 32) × List (BitVec 64) ×
@@ -102,7 +103,7 @@ public theorem bv_eval_program_gen_wp (pin : Bool) (Γ : Env)
       have hwb1 : (if pin then h = cfg.work_base else True) := hh_eq
       have hni32 : (BitVec.ofNat 32 i).toNat < cfg.n_nodes := by
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi32]; exact hi_lt
-      c0_call hNode
+      c0_hcall hNode
       refine ⟨cfg, progPtr, progBytes, vars, cwords, nodes, prog, hdr1, g1, atomBases, so1,
         aw1, hts1, lp1, R, hwb1, hni32, hoom1, ?_, hml1, ?_⟩
       · simpa only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi32] using hinv1

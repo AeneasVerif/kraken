@@ -7,7 +7,9 @@ module
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop.Base
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.AigTemplates
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.Rules
 
@@ -23,11 +25,14 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop
 
 open LeanQbe.T
+open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpop
+
+attribute [local framecalc] LeanQbe.T.Examples.Bitblast.Proofs.Lib.bvHdrMem_eq_bytes
 
 /-! ## Pure AIG Literal & `sliceVal` / `SliceLitsWf` Helpers -/
 
@@ -236,16 +241,19 @@ public theorem aigBinOom_wp {rs : List Ty} (Γ : Env) {fn : String}
   intro ret hdr' g' aw' ht' m' hf' hg' hsz' hinv' _ hoom' hres' hm'
   rw [← hf'.lits_ptr] at hm'
   have hm'' := opMem_of_aig hm'
-  c0_hfast_nogrp
-  c0_hsplit
-  · have hne : hdr'.oom ≠ 0#32 := by simpa [bv_c0_bne_false] using hc
-    clear hc
-    exact hfail hdr' g' aw' ht' m' hf' hg' hsz' hinv' hne
-      (fun ha hb => hne (hoom' ho ha hb)) hm''
-  · have ho' : hdr'.oom = 0#32 := by simpa [bv_c0_bne_false] using hc
-    clear hc
-    rcases hres' ho' with ⟨hwf, heval⟩
-    exact hsucc ret hdr' g' aw' ht' m' hf' hg' hsz' hinv' ho' hwf heval hm''
+  clear hm'
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hne : hdr'.oom ≠ 0#32 := hc
+        clear hc
+        exact hfail hdr' g' aw' ht' m' hf' hg' hsz' hinv' hne
+          (fun ha hb => hne (hoom' ho ha hb)) hm''
+    · ftactic =>
+        have ho' : hdr'.oom = 0#32 := hc
+        clear hc
+        rcases hres' ho' with ⟨hwf, heval⟩
+        exact hsucc ret hdr' g' aw' ht' m' hf' hg' hsz' hinv' ho' hwf heval hm''
 
 public theorem wp_load_hdr_oom {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {h : Val i64} {hdr : BVHdrState}
@@ -257,8 +265,9 @@ public theorem wp_load_hdr_oom {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     wp Γ Q X
       (Expr.let_ (op2 (OpCode.add i64) (Arg.var h) (Arg.imm (t := i64) 120#64)) fun p_addr =>
         Expr.load i32 (Arg.var p_addr.fst) k) m := by
-  c0_hfast_nogrp
-  exact hk
+  sym =>
+    fsteps_nogrp
+    ftactic => exact hk
 
 public theorem wp_store_hdr_oom {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {h : Val i64} {hdr : BVHdrState}
@@ -272,8 +281,11 @@ public theorem wp_store_hdr_oom {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     wp Γ Q X
       (Expr.let_ (op2 (OpCode.add i64) (Arg.var h) (Arg.imm (t := i64) 120#64)) fun p_addr =>
         Expr.store (t := i32) (Arg.imm 1#32) (Arg.var p_addr.fst) k) m := by
-  c0_hfast_nogrp
-  exact hk m (by simpa only [Std.ExtHashMap.sep_emp, ← Std.ExtHashMap.sep_assoc] using hm)
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      refine hk _ ?_
+      framecalc
 
 public theorem wp_load_hdr_lits_ptr {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {h : Val i64} {hdr : BVHdrState}
@@ -285,8 +297,9 @@ public theorem wp_load_hdr_lits_ptr {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     wp Γ Q X
       (Expr.let_ (op2 (OpCode.add i64) (Arg.var h) (Arg.imm (t := i64) 56#64)) fun p_addr =>
         Expr.load i64 (Arg.var p_addr.fst) k) m := by
-  c0_hfast_nogrp
-  exact hk
+  sym =>
+    fsteps_nogrp
+    ftactic => exact hk
 
 public theorem wp_load_lits {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {h : Val i64} {hdr : BVHdrState}
