@@ -262,6 +262,7 @@ public import LeanQbe.T.Notation
 public import LeanQbe.T.NotationSugar
 public import LeanQbe.T.NvKit.GenMeta
 public import LeanQbe.T.NvKit.InterpPin
+public import LeanQbe.T.NvKit.Layout
 public import LeanQbe.T.NvKit.Shard
 public import LeanQbe.T.NvKit.SigsCommon
 public import LeanQbe.T.NvKit.UFlat
