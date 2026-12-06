@@ -931,6 +931,173 @@ theorem coal_fused_halts :
 #guard (runSafeWith coalesceIdxFused coalesceIdxFusedFn [0, 1]
   coalMem coal_fused_halts).1 == [0x2a]
 
+/-! ## 5d. Signed-Byte `cmpI 9 _ _ 1 56 -> .jnz` (`jsgt8`) Fusion -/
+
+private def sge1ByteCode : Array Instr := #[
+  .cmpI 9 1 0 1 56,
+  .jnz 1 4,
+  .movI 2 0,
+  .ret 2,
+  .movI 2 1,
+  .ret 2
+]
+
+private def sge1ByteProg : Prog := {
+  code := sge1ByteCode
+  fns := #[⟨0, 6, 1, 1, 3⟩]
+  fnNames := #["sge1_byte"]
+}
+
+private def sge1ByteFused : Prog := fuse sge1ByteProg
+private def sge1ByteFn : FnInfo := entryFnAt sge1ByteProg 0
+private def sge1ByteFusedFn : FnInfo := entryFnAt sge1ByteFused 0
+
+#guard sge1ByteFused.code.size < sge1ByteProg.code.size
+#guard sge1ByteFused.code.any (fun | .jsgt8 0 _ => true | _ => false)
+#guard !(sge1ByteFused.code.any (fun | .cmpI _ _ _ _ _ => true | _ => false))
+#guard dispatchCount sge1ByteFused 0 [1] [] 50 < dispatchCount sge1ByteProg 0 [1] [] 50
+#guard dispatchCount sge1ByteFused 0 [255] [] 50 < dispatchCount sge1ByteProg 0 [255] [] 50
+#guard dispatchCount sge1ByteFused 0 [1] [] 50 == 3
+#guard dispatchCount sge1ByteFused 0 [255] [] 50 == 3
+
+private def sge1ByteLiveProg : Prog := {
+  code := #[
+    .cmpI 9 1 0 1 56,
+    .jnz 1 3,
+    .ret 1,
+    .movI 2 1,
+    .ret 2
+  ]
+  fns := #[⟨0, 5, 1, 1, 3⟩]
+  fnNames := #["sge1_live"]
+}
+
+#guard !((fuse sge1ByteLiveProg).code.any (fun | .jsgt8 _ _ => true | _ => false))
+
+private theorem sge1Byte_wf : sge1ByteProg.wf = true := by
+  simp only [Prog.wf, Bool.and_eq_true, Array.all_eq_true']; decide
+private theorem sge1Byte_cl : sge1ByteProg.closed = true := by
+  simp only [Prog.closed, Array.all_eq_true']; decide
+private theorem sge1Byte_find : sge1ByteProg.findFn "sge1_byte" = some 0 := by
+  rw [Prog.findFn, Array.findIdx?, Array.findIdx?.loop]; decide
+
+theorem sge1Byte_fused_halts :
+    VM.SafeHalts sge1ByteFused (initVMState sge1ByteFusedFn [1] ByteArray.empty) :=
+  halts_fused_of_avm_done sge1ByteProg "sge1_byte" 0 sge1ByteFn [1] ∅ ByteArray.empty 50
+    sge1Byte_wf sge1Byte_cl sge1Byte_find (by decide) (by decide) initMem_empty_lt
+    (memRefines_empty _) (by rw [AVM.init, sge1Byte_find]; decide)
+
+theorem sge1Byte_neg_halts :
+    VM.SafeHalts sge1ByteFused (initVMState sge1ByteFusedFn [255] ByteArray.empty) :=
+  halts_fused_of_avm_done sge1ByteProg "sge1_byte" 0 sge1ByteFn [255] ∅ ByteArray.empty 50
+    sge1Byte_wf sge1Byte_cl sge1Byte_find (by decide) (by decide) initMem_empty_lt
+    (memRefines_empty _) (by rw [AVM.init, sge1Byte_find]; decide)
+
+#guard (runSafeWith sge1ByteFused sge1ByteFusedFn [0] ByteArray.empty (
+  halts_fused_of_avm_done sge1ByteProg "sge1_byte" 0 sge1ByteFn [0] ∅ ByteArray.empty 50
+    sge1Byte_wf sge1Byte_cl sge1Byte_find (by decide) (by decide) initMem_empty_lt
+    (memRefines_empty _) (by rw [AVM.init, sge1Byte_find]; decide))).1 == [0]
+#guard (runSafeWith sge1ByteFused sge1ByteFusedFn [1] ByteArray.empty sge1Byte_fused_halts).1 == [1]
+#guard (runSafeWith sge1ByteFused sge1ByteFusedFn [127] ByteArray.empty (
+  halts_fused_of_avm_done sge1ByteProg "sge1_byte" 0 sge1ByteFn [127] ∅ ByteArray.empty 50
+    sge1Byte_wf sge1Byte_cl sge1Byte_find (by decide) (by decide) initMem_empty_lt
+    (memRefines_empty _) (by rw [AVM.init, sge1Byte_find]; decide))).1 == [1]
+#guard (runSafeWith sge1ByteFused sge1ByteFusedFn [128] ByteArray.empty (
+  halts_fused_of_avm_done sge1ByteProg "sge1_byte" 0 sge1ByteFn [128] ∅ ByteArray.empty 50
+    sge1Byte_wf sge1Byte_cl sge1Byte_find (by decide) (by decide) initMem_empty_lt
+    (memRefines_empty _) (by rw [AVM.init, sge1Byte_find]; decide))).1 == [0]
+#guard (runSafeWith sge1ByteFused sge1ByteFusedFn [255] ByteArray.empty sge1Byte_neg_halts).1 == [0]
+#guard (runSafeWith sge1ByteFused sge1ByteFusedFn [0xffffffffffffff01] ByteArray.empty (
+  halts_fused_of_avm_done sge1ByteProg "sge1_byte" 0 sge1ByteFn [0xffffffffffffff01] ∅
+    ByteArray.empty 50 sge1Byte_wf sge1Byte_cl sge1Byte_find (by decide) (by decide)
+    initMem_empty_lt (memRefines_empty _) (by rw [AVM.init, sge1Byte_find]; decide))).1 == [1]
+
+/-! ## 5e. Indexed Value Compare `.addM + .ld1 + .cmpI 9 _ _ 1 56 + .jnz` (`jvgt`) Fusion -/
+
+private def jvgtSge1Code : Array Instr := #[
+  .addM 2 0 1 fullMask64,
+  .ld1 3 2 0xff,
+  .cmpI 9 4 3 1 56,
+  .jnz 4 6,
+  .movI 5 10,
+  .ret 5,
+  .movI 5 20,
+  .ret 5
+]
+
+private def jvgtSge1Prog : Prog := {
+  code := jvgtSge1Code
+  fns := #[⟨0, 8, 2, 1, 6⟩]
+  fnNames := #["jvgt_sge1"]
+}
+
+private def jvgtSge1Fused : Prog := fuse jvgtSge1Prog
+private def jvgtSge1Fn : FnInfo := entryFnAt jvgtSge1Prog 0
+private def jvgtSge1FusedFn : FnInfo := entryFnAt jvgtSge1Fused 0
+
+private def jvgtSge1InBs : ByteArray := ByteArray.mk #[0x00, 0x01, 0xff, 0x7f]
+private def jvgtSge1InitList : List UInt8 := jvgtSge1InBs.data.toList
+private def jvgtSge1Mem : ByteArray := initMemRaw jvgtSge1InBs ByteArray.empty 0
+
+#guard jvgtSge1Fused.code.size < jvgtSge1Prog.code.size
+#guard jvgtSge1Fused.code.any (fun | .jvgt 0 1 _ => true | _ => false)
+#guard !(jvgtSge1Fused.code.any (fun
+  | .addM _ _ _ _ | .ld1 _ _ _ | .cmpI _ _ _ _ _ | .jnz _ _ => true | _ => false))
+#guard dispatchCount jvgtSge1Fused 0 [0, 1] [0, 1, 255, 127] 50 * 2 ==
+  dispatchCount jvgtSge1Prog 0 [0, 1] [0, 1, 255, 127] 50
+#guard dispatchCount jvgtSge1Fused 0 [0, 2] [0, 1, 255, 127] 50 * 2 ==
+  dispatchCount jvgtSge1Prog 0 [0, 2] [0, 1, 255, 127] 50
+
+private def jvgtSge1LiveProg : Prog := {
+  code := #[
+    .addM 2 0 1 fullMask64,
+    .ld1 3 2 0xff,
+    .cmpI 9 4 3 1 56,
+    .jnz 4 5,
+    .ret 3,
+    .movI 5 20,
+    .ret 5
+  ]
+  fns := #[⟨0, 7, 2, 1, 6⟩]
+  fnNames := #["jvgt_live"]
+}
+
+#guard !((fuse jvgtSge1LiveProg).code.any (fun | .jvgt _ _ _ => true | _ => false))
+
+private theorem jvgtSge1_wf : jvgtSge1Prog.wf = true := by
+  simp only [Prog.wf, Bool.and_eq_true, Array.all_eq_true']; decide
+private theorem jvgtSge1_cl : jvgtSge1Prog.closed = true := by
+  simp only [Prog.closed, Array.all_eq_true']; decide
+private theorem jvgtSge1_find : jvgtSge1Prog.findFn "jvgt_sge1" = some 0 := by
+  rw [Prog.findFn, Array.findIdx?, Array.findIdx?.loop]; decide
+private theorem jvgtSge1_mem_lt : jvgtSge1Mem.size < USize.size :=
+  initMemRaw_lt_usize jvgtSge1InBs 0 (by decide)
+private theorem jvgtSge1_mem_ref : MemRefines jvgtSge1Mem (jvgtSge1InitList.At 0#64) := by
+  simpa [jvgtSge1Mem, jvgtSge1InitList] using initMemRaw_refines_bs jvgtSge1InBs 0 (by decide)
+
+theorem jvgtSge1_fused_halts :
+    VM.SafeHalts jvgtSge1Fused (initVMState jvgtSge1FusedFn [0, 1] jvgtSge1Mem) :=
+  halts_fused_of_runBs jvgtSge1Prog "jvgt_sge1" 0 jvgtSge1Fn [0, 1]
+    jvgtSge1InitList jvgtSge1Mem 50 jvgtSge1_wf jvgtSge1_cl jvgtSge1_find (by decide) (by decide)
+    jvgtSge1_mem_lt jvgtSge1_mem_ref (by decide)
+
+theorem jvgtSge1_neg_halts :
+    VM.SafeHalts jvgtSge1Fused (initVMState jvgtSge1FusedFn [0, 2] jvgtSge1Mem) :=
+  halts_fused_of_runBs jvgtSge1Prog "jvgt_sge1" 0 jvgtSge1Fn [0, 2]
+    jvgtSge1InitList jvgtSge1Mem 50 jvgtSge1_wf jvgtSge1_cl jvgtSge1_find (by decide) (by decide)
+    jvgtSge1_mem_lt jvgtSge1_mem_ref (by decide)
+
+#guard (runSafeWith jvgtSge1Fused jvgtSge1FusedFn [0, 0] jvgtSge1Mem (
+  halts_fused_of_runBs jvgtSge1Prog "jvgt_sge1" 0 jvgtSge1Fn [0, 0]
+    jvgtSge1InitList jvgtSge1Mem 50 jvgtSge1_wf jvgtSge1_cl jvgtSge1_find (by decide) (by decide)
+    jvgtSge1_mem_lt jvgtSge1_mem_ref (by decide))).1 == [10]
+#guard (runSafeWith jvgtSge1Fused jvgtSge1FusedFn [0, 1] jvgtSge1Mem jvgtSge1_fused_halts).1 == [20]
+#guard (runSafeWith jvgtSge1Fused jvgtSge1FusedFn [0, 2] jvgtSge1Mem jvgtSge1_neg_halts).1 == [10]
+#guard (runSafeWith jvgtSge1Fused jvgtSge1FusedFn [0, 3] jvgtSge1Mem (
+  halts_fused_of_runBs jvgtSge1Prog "jvgt_sge1" 0 jvgtSge1Fn [0, 3]
+    jvgtSge1InitList jvgtSge1Mem 50 jvgtSge1_wf jvgtSge1_cl jvgtSge1_find (by decide) (by decide)
+    jvgtSge1_mem_lt jvgtSge1_mem_ref (by decide))).1 == [20]
+
 /-! ## 6. Single-Line Kernel Axiom Footprint Checks (`<= std3`) -/
 
 #print axioms LeanQbe.T.FastInterp.cleanProgJmps_wf
@@ -974,6 +1141,26 @@ depends on axioms: [propext, Classical.choice, Quot.sound] -/
 depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in
 #print axioms coal_fused_halts
+/-- info:
+'_private.LeanQbeTest.T.FastInterpFuseTest.0.LeanQbeTest.T.FastInterpFuseTest.sge1Byte_fused_halts'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms sge1Byte_fused_halts
+/-- info:
+'_private.LeanQbeTest.T.FastInterpFuseTest.0.LeanQbeTest.T.FastInterpFuseTest.sge1Byte_neg_halts'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms sge1Byte_neg_halts
+/-- info:
+'_private.LeanQbeTest.T.FastInterpFuseTest.0.LeanQbeTest.T.FastInterpFuseTest.jvgtSge1_fused_halts'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms jvgtSge1_fused_halts
+/-- info:
+'_private.LeanQbeTest.T.FastInterpFuseTest.0.LeanQbeTest.T.FastInterpFuseTest.jvgtSge1_neg_halts'
+depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in
+#print axioms jvgtSge1_neg_halts
 
 end LeanQbeTest.T.FastInterpFuseTest
 

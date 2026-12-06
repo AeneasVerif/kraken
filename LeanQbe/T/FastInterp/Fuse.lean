@@ -534,14 +534,15 @@ def tryMatch4Body (slice : Array Instr) (liveIn : Array (Array Bool))
         else none
       | none => none
     else none
-  | .addM p b i m0, .ld1 v p' m1, .cmpI o c v' 0 56, .jnz c' tgt =>
+  | .addM p b i m0, .ld1 v p' m1, .cmpI o c v' imm 56, .jnz c' tgt =>
     if p' == p && v' == v && c' == c && m0 == fullMask64 &&
-        (m1 &&& 0xff) == 0xff && (o == 8 || o == 9) then
+        (m1 &&& 0xff) == 0xff &&
+        ((imm == 0 && (o == 8 || o == 9)) || (o == 9 && imm == 1)) then
       let tgtOff := tgt.toNat - entry
       if deadBr liveIn (k + 4) tgtOff p &&
           deadBr liveIn (k + 4) tgtOff v &&
           deadBr liveIn (k + 4) tgtOff c then
-        some (if o == 8 then .jvgt b i tgt else .jvge b i tgt)
+        some (if o == 8 || imm == 1 then .jvgt b i tgt else .jvge b i tgt)
       else none
     else none
   | _, _, _, _ => none
@@ -700,7 +701,8 @@ def tryMatch2Body (slice : Array Instr) (liveIn : Array (Array Bool))
           else if o == 1 then some (.jneI a imm tgt)
           else if o == 3 && imm == 0 then some (.jeqI a 0 tgt)
           else if o == 4 && imm == 0 then some (.jneI a 0 tgt)
-          else if o == 8 && imm == 0 && sh == 56 then some (.jsgt8 a tgt)
+          else if ((o == 8 && imm == 0) || (o == 9 && imm == 1)) && sh == 56 then
+            some (.jsgt8 a tgt)
           else if o == 6 && imm == 0 && sh == 56 then some (.jslt8 a tgt)
           else none
         else
