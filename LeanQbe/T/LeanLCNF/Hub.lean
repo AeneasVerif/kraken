@@ -12,8 +12,10 @@ public import LeanQbe.T.LeanLCNF.LExprSem
 public import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemo
 public import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemoProof
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
+public import LeanQbe.T.LeanLCNF.LcnfC0CertCommon
 public import LeanQbe.T.LeanLCNF.LcnfC0Containers
 public import LeanQbe.T.LeanLCNF.LcnfC0Demo
+public import LeanQbe.T.LeanLCNF.LcnfC0DemoCertCommon
 public import LeanQbe.T.LeanLCNF.LcnfC0DemoProof
 public import LeanQbe.T.LeanLCNF.LcnfC0Ffi
 public import LeanQbe.T.LeanLCNF.LcnfC0Full
