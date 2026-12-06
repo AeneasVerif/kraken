@@ -4,7 +4,7 @@ public import LeanQbe.T.FastInterp.IrPrepass
 public import LeanQbe.T.FastInterp.Compile
 public import LeanQbe.T.FastInterp.SlotAlloc
 public import LeanQbe.T.FastInterp.Fuse
-import LeanQbe.T.FastInterp.CodeLemmas
+import LeanQbe.T.FastInterp.CodeAtLemmas
 
 /-!
 # FastInterp Parallel Compilation and Optimization (`LeanQbe.T.FastInterp.ParallelCompile`)

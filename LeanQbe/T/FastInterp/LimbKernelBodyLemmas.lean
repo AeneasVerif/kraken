@@ -210,6 +210,17 @@ public theorem readLimbFast1_eq_mem64 {mem : ByteArray} {m : Mem 64} (src : Limb
     · simp only [hc, ↓reduceIte, ↓reduceDIte, Option.some.injEq] at hread ⊢
       exact hread
 
+private theorem int_toBytes_natCast' (n k : Nat) :
+    Int.toBytes n (k : Int) = Nat.toBytes n k := by
+  induction n generalizing k with
+  | zero => rfl
+  | succ n ih =>
+    simp only [Int.toBytes, Nat.toBytes, Int.take, Nat.take]
+    have hmod : ((k : Int) % (2 : Int) ^ 8).toNat = k % 2 ^ 8 := by
+      rw [show (2 : Int) ^ 8 = ((2 ^ 8 : Nat) : Int) by decide, ← Int.natCast_emod]; rfl
+    have hdiv : (k : Int) / 256 = ((k / 256 : Nat) : Int) := rfl
+    rw [hmod, hdiv, ih (k / 256)]
+
 public theorem st8_refines_memStore {mem : ByteArray} {m m' : Mem 64} {addr val : UInt64}
     (href : MemRefines mem m) (hsz : mem.size < USize.size)
     (hst : AVM.memStore m 8 addr val = some m')

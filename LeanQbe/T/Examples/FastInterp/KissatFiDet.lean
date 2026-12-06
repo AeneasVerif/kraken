@@ -1096,4 +1096,127 @@ public theorem kissatFiDual_eq_native_zero_work
     kissatFi_eq_native_zero_work A cert hleg hh k₀ hcode hu hc bs1 bs2 n h16 hpad h56 hFit
       inPtr workPtr hbuf hdj s ra R hargs hsp hmem
 
+/-! ## 4. Unified `Pack64` Theorem B Determinism Corollaries -/
+
+/-- `Pack64` `runFastInterpPackedWith` version of `kissatFi_run_eq_pureDet`. -/
+public theorem kissatFi_runPacked_eq_pureDet :
+    ∃ F : { x : List UInt8 × List UInt8 × BitVec 64 //
+        x.1.length + x.2.1.length < 2 ^ 56 } → BitVec 64 × List UInt8 × List UInt8,
+      (∀ (cnfBytes wInit : List UInt8) (fuel inPtr workPtr : BitVec 64)
+          (hfit : cnfBytes.length + wInit.length < 2 ^ 56),
+          DetBuffersOk inPtr workPtr cnfBytes.length wInit.length →
+          DisjointBytes inPtr cnfBytes.length workPtr wInit.length →
+          kissatSolveObs cnfBytes wInit fuel inPtr workPtr =
+            F ⟨(cnfBytes, maskKissatScalars wInit, fuel),
+              by rw [maskKissatScalars_length]; exact hfit⟩) ∧
+      (∀ {α : Type} {prog : Prog}
+          (hc : FastInterp.compile (kissatFiModOf kissatUnsatPkg) = .ok prog)
+          (pp : PackedProg :=
+            (kissatFi_verified6 kissatUnsatPkg rfl rfl rfl
+              kissat_solve_fi_not_mem_kissat hc).pack64)
+          (bs1 bs2 : ByteArray) (n : Nat)
+          (h16 : 16 ≤ bs1.size) (hpad : fiInnerWorkPad bs1.size bs2.size ≤ n)
+          (h56 : bs1.size + bs2.size + n < 2 ^ 56)
+          (hFit : bs1.size + bs2.size + n < USize.size)
+          (k : UInt64 → ByteArray → α),
+          let V := kissatFi_verified6 kissatUnsatPkg rfl rfl rfl kissat_solve_fi_not_mem_kissat hc
+          let cnf := FiHdr.payload bs1.data.toList
+          let pad := fiInnerWorkPad bs1.size bs2.size
+          let w := fiInnerWorkPtr bs1.size bs2.size
+          let wNat := fiInnerWorkPtrNat bs1.size bs2.size
+          let cap := fiInnerWorkCap bs1.size bs2.size n
+          let fuel := readU64LE bs1.data.toList 0
+          let obs := F ⟨(cnf, maskKissatScalars (List.replicate cap 0), fuel), by
+            have hcl : cnf.length = bs1.size - 16 := by
+              simp [cnf, FiHdr.payload, fiHdrSize, Array.length_toList]
+            have hcap_le : cap ≤ n := Nat.sub_le _ _
+            rw [maskKissatScalars_length, List.length_replicate, hcl]
+            omega⟩
+          ∃ (rc : UInt64) (mem' : ByteArray) (wOut : List UInt8),
+            runFastInterpPackedWith V pp bs1 bs2 n trivial hFit k = k rc mem' ∧
+            mem'.size = bs1.size + bs2.size + n ∧
+            wOut.length = cap ∧
+            (mem'.extract wNat (wNat + cap)).data.toList = wOut ∧
+            (extractOut bs1.size bs2.size n mem').data.toList = List.replicate pad 0 ++ wOut ∧
+            rc.toBitVec = obs.1 ∧
+            maskKissatScalars wOut = obs.2.1 ∧
+            (rc == 10 → extractSolverModel w wOut = obs.2.2) ∧
+            (kissatFiObs bs1.size bs2.size rc (extractOut bs1.size bs2.size n mem')).rc.toBitVec =
+              obs.1 ∧
+            (kissatFiObs bs1.size bs2.size rc
+              (extractOut bs1.size bs2.size n mem')).model.data.toList = obs.2.2) := by
+  obtain ⟨F, hF, hRun⟩ := kissatFi_run_eq_pureDet
+  refine ⟨F, hF, fun {α} {prog} hc pp bs1 bs2 n h16 hpad h56 hFit k => ?_⟩
+  have heq := runFastInterpPackedWith_eq
+    (kissatFi_verified6 kissatUnsatPkg rfl rfl rfl kissat_solve_fi_not_mem_kissat hc)
+    pp bs1 bs2 n trivial hFit k
+  dsimp only
+  rw [heq]
+  exact hRun hc bs1 bs2 n h16 hpad h56 hFit k
+
+/-- `Pack64` dual SAT+UNSAT specialization of `kissatFi_runPacked_eq_pureDet`. -/
+public theorem kissatFiDual_runPacked_eq_pureDet {α : Type} {prog : Prog}
+    (hc : FastInterp.compile (kissatFiModOfDual kissatDualPkg) = .ok prog)
+    (pp : PackedProg :=
+      (kissatFiDual_verified6 kissatDualPkg rfl rfl rfl kissat_solve_fi_not_mem_kissat hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat)
+    (h16 : 16 ≤ bs1.size) (hpad : fiInnerWorkPad bs1.size bs2.size ≤ n)
+    (h56 : bs1.size + bs2.size + n < 2 ^ 56)
+    (hFit : bs1.size + bs2.size + n < USize.size)
+    (k : UInt64 → ByteArray → α) :
+    let V := kissatFiDual_verified6 kissatDualPkg rfl rfl rfl kissat_solve_fi_not_mem_kissat hc
+    let cnf := FiHdr.payload bs1.data.toList
+    let pad := fiInnerWorkPad bs1.size bs2.size
+    let w := fiInnerWorkPtr bs1.size bs2.size
+    let wNat := fiInnerWorkPtrNat bs1.size bs2.size
+    let cap := fiInnerWorkCap bs1.size bs2.size n
+    let fuel := readU64LE bs1.data.toList 0
+    let obs := kissatSolveObs cnf (List.replicate cap 0) fuel fiInnerInPtr w
+    ∃ (rc : UInt64) (mem' : ByteArray) (wOut : List UInt8),
+      runFastInterpPackedWith V pp bs1 bs2 n trivial hFit k = k rc mem' ∧
+      mem'.size = bs1.size + bs2.size + n ∧
+      wOut.length = cap ∧
+      (mem'.extract wNat (wNat + cap)).data.toList = wOut ∧
+      (extractOut bs1.size bs2.size n mem').data.toList = List.replicate pad 0 ++ wOut ∧
+      rc.toBitVec = obs.1 ∧
+      maskKissatScalars wOut = obs.2.1 ∧
+      (rc == 10 → extractSolverModel w wOut = obs.2.2) ∧
+      (kissatFiObs bs1.size bs2.size rc (extractOut bs1.size bs2.size n mem')).rc.toBitVec =
+        obs.1 ∧
+      (kissatFiObs bs1.size bs2.size rc (extractOut bs1.size bs2.size n mem')).model.data.toList =
+        obs.2.2 := by
+  have heq := runFastInterpPackedWith_eq
+    (kissatFiDual_verified6 kissatDualPkg rfl rfl rfl kissat_solve_fi_not_mem_kissat hc)
+    pp bs1 bs2 n trivial hFit k
+  dsimp only
+  rw [heq]
+  exact kissatFiDual_run_eq_pureDet hc bs1 bs2 n h16 hpad h56 hFit k
+
+/-- `Pack64` `(rc, maskKissatScalars innerWork, model)` agreement for `runFastInterpPacked`. -/
+public theorem kissatFi_runFastInterpPacked_obs_eq_kissatSolveObs {prog : Prog}
+    (hc : FastInterp.compile (kissatFiModOf kissatUnsatPkg) = .ok prog)
+    (pp : PackedProg :=
+      (kissatFi_verified6 kissatUnsatPkg rfl rfl rfl kissat_solve_fi_not_mem_kissat hc).pack64)
+    (bs1 bs2 : ByteArray) (n : Nat)
+    (h16 : 16 ≤ bs1.size) (hpad : fiInnerWorkPad bs1.size bs2.size ≤ n)
+    (h56 : bs1.size + bs2.size + n < 2 ^ 56)
+    (hFit : bs1.size + bs2.size + n < USize.size) :
+    let V := kissatFi_verified6 kissatUnsatPkg rfl rfl rfl kissat_solve_fi_not_mem_kissat hc
+    let res := runFastInterpPacked V pp bs1 bs2 n trivial hFit
+    let fiObs := kissatFiObs bs1.size bs2.size res.1 res.2
+    let cnf := FiHdr.payload bs1.data.toList
+    let w := fiInnerWorkPtr bs1.size bs2.size
+    let cap := fiInnerWorkCap bs1.size bs2.size n
+    let fuel := readU64LE bs1.data.toList 0
+    (fiObs.rc.toBitVec,
+      maskKissatScalars (kissatFiInnerWork bs1.size bs2.size res.2.data.toList),
+      fiObs.model.data.toList) =
+      kissatSolveObs cnf (List.replicate cap 0) fuel fiInnerInPtr w := by
+  have heq := runFastInterpPacked_eq
+    (kissatFi_verified6 kissatUnsatPkg rfl rfl rfl kissat_solve_fi_not_mem_kissat hc)
+    pp bs1 bs2 n trivial hFit
+  dsimp only
+  rw [heq]
+  exact kissatFi_runFastInterp_obs_eq_kissatSolveObs hc bs1 bs2 n h16 hpad h56 hFit
+
 end LeanQbe.T.Examples.FastInterp

@@ -885,4 +885,88 @@ public theorem vibesatFiLinkedModOf_eq_native_zero_work
     hostCert h32 h64 hFresh hh k_g k_h hc_g hc_h hu hc bs1 bs2 n h16 hpad h56 hFit
     inPtr workPtr hbuf hdj s ra R hargs hsp hmemPre
 
+/-! ## 4. Unified `Pack64` Theorem B Determinism Corollary -/
+
+/-- `Pack64` `runFastInterpPackedWith` version of `vibesatFi_run_eq_irDet`. -/
+public theorem vibesatFi_runPacked_eq_irDet
+    {cfg : WNormConfig} {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
+    {guestTbl : SigTable} {guestHints : Sym → BlockHints}
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
+    (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
+    (hexits : topoMod.exits = [])
+    {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
+    (hmem : wm.memory.isSome = true)
+    (hty : (wm.types[wf.typeIdx]?).getD {} =
+      { params := [WValTy.i32, WValTy.i32, WValTy.i32], results := [WValTy.i32] })
+    (hfEntry : lowerFn wm wf ∈ topoMod.fns)
+    (hdisj : ∀ nm ∈ topoMod.fns.map Fn.name, nm ∉ vibesatHostInlMod.fns.map Fn.name)
+    (hGuestEntrySig : guestTbl.lookup "vibesat_wasm_xorgauss" = some vibesatWasmExtRelocSig)
+    (hGuestReloc : fnsRelocChecked vibesatRelocCfg guestTbl guestHints topoMod.fns = true)
+    (hFresh : "vibesat_solve_fi" ∉ topoMod.fns.map Fn.name) :
+    ∃ F : List UInt8 → List UInt8 → BitVec 64 → BitVec 64 × List UInt8 × List UInt8,
+      (∀ (inPtr workPtr fuel : BitVec 64) (cnfBytes workInit : List UInt8) (m : Mem 64),
+          DetBuffersOk inPtr workPtr cnfBytes.length workInit.length →
+          (bytes inPtr cnfBytes ⋆ bytes workPtr workInit) m →
+          let obs := F cnfBytes workInit fuel
+          let res := detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytes
+            (inPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 workInit.length,
+              fuel, ()) m
+          res.1 = (obs.1, ()) ∧
+          ∃ workOut : List UInt8, workOut.length = workInit.length ∧
+            (bytes inPtr cnfBytes ⋆ bytes workPtr workOut) res.2 ∧
+            vibesatScalarBytesEq workOut obs.2.2 ∧
+            (obs.1 = 10#64 → extractSolverModel workPtr workOut = obs.2.1)) ∧
+      (∀ {α : Type} {prog : Prog}
+          (hc : FastInterp.compile (vibesatFiModOf (vibesatLinkedMod topoMod)) = .ok prog)
+          (bs1 bs2 : ByteArray) (n : Nat),
+          16 ≤ bs1.size → fiInnerWorkPad bs1.size bs2.size ≤ n →
+          bs1.size + bs2.size + n < 2 ^ 56 →
+          ∀ (hFit : bs1.size + bs2.size + n < USize.size)
+            (pp : PackedProg :=
+              let hv := (decodeNormalizeAndLowerWasm_ok hdec).1
+              let hqm := (decodeNormalizeAndLowerWasm_ok hdec).2
+              (vibesatFi_verified6 hv (fun f hf => hqm ▸ hsub f hf) hacyc hext hexits
+                hwf hnm hmem hty hfEntry (hdisj_host_of_inl hdisj) hFresh hc).pack64)
+            (k : UInt64 → ByteArray → α),
+          let hv := (decodeNormalizeAndLowerWasm_ok hdec).1
+          let hqm := (decodeNormalizeAndLowerWasm_ok hdec).2
+          let hdisj_h := hdisj_host_of_inl hdisj
+          let V := vibesatFi_verified6 hv (fun f hf => hqm ▸ hsub f hf) hacyc hext hexits
+            hwf hnm hmem hty hfEntry hdisj_h hFresh hc
+          let cnf := FiHdr.payload bs1.data.toList
+          let pad := fiInnerWorkPad bs1.size bs2.size
+          let w := fiInnerWorkPtr bs1.size bs2.size
+          let wNat := fiInnerWorkPtrNat bs1.size bs2.size
+          let cap := fiInnerWorkCap bs1.size bs2.size n
+          let fuel := readU64LE bs1.data.toList 0
+          let obs := F cnf (List.replicate cap 0) fuel
+          ∃ (rc : UInt64) (mem' : ByteArray) (wOut : List UInt8),
+            runFastInterpPackedWith V pp bs1 bs2 n trivial hFit k = k rc mem' ∧
+            mem'.size = bs1.size + bs2.size + n ∧
+            wOut.length = cap ∧
+            (mem'.extract wNat (wNat + cap)).data.toList = wOut ∧
+            (extractOut bs1.size bs2.size n mem').data.toList = List.replicate pad 0 ++ wOut ∧
+            rc.toBitVec = obs.1 ∧
+            vibesatScalarBytesEq wOut obs.2.2 ∧
+            maskVibesatScalars wOut = maskVibesatScalars obs.2.2 ∧
+            (obs.1 = 10#64 → extractSolverModel w wOut = obs.2.1) ∧
+            (vibesatFiObs bs1.size bs2.size rc
+              (extractOut bs1.size bs2.size n mem')).rc.toBitVec = obs.1 ∧
+            (vibesatFiObs bs1.size bs2.size rc
+              (extractOut bs1.size bs2.size n mem')).model.data.toList =
+              (if obs.1 == 10#64 then obs.2.1 else [])) := by
+  obtain ⟨F, hF, hRun⟩ := vibesatFi_run_eq_irDet hdec hsub hacyc hext hexits hwf hnm hmem hty
+    hfEntry hdisj hGuestEntrySig hGuestReloc hFresh
+  refine ⟨F, hF, fun {α} {prog} hc bs1 bs2 n h16 hpad h56 hFit pp k => ?_⟩
+  let hv := (decodeNormalizeAndLowerWasm_ok hdec).1
+  let hqm := (decodeNormalizeAndLowerWasm_ok hdec).2
+  have heq := runFastInterpPackedWith_eq
+    (vibesatFi_verified6 hv (fun f hf => hqm ▸ hsub f hf) hacyc hext hexits
+      hwf hnm hmem hty hfEntry (hdisj_host_of_inl hdisj) hFresh hc)
+    pp bs1 bs2 n trivial hFit k
+  dsimp only
+  rw [heq]
+  exact hRun hc bs1 bs2 n h16 hpad h56 hFit k
+
 end LeanQbe.T.Examples.FastInterp

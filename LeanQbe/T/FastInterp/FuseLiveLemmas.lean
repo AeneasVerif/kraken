@@ -5,8 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.FastInterp.Fuse
-public import LeanQbe.T.FastInterp.VMSuperLemmas
-public import LeanQbe.T.FastInterp.VMLemmas
+public import LeanQbe.T.FastInterp.ProgClosed
+public import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Native.InterpArenaBytes

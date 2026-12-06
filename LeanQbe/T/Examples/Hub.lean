@@ -801,6 +801,7 @@ public import LeanQbe.T.Examples.Dimacs.Format
 public import LeanQbe.T.Examples.Dimacs.RoundTrip
 public import LeanQbe.T.Examples.FastInterp.AriscaFi
 public import LeanQbe.T.Examples.FastInterp.AriscaFiLemmas
+public import LeanQbe.T.Examples.FastInterp.BenchCollatz
 public import LeanQbe.T.Examples.FastInterp.BigNumFiPrepass
 public import LeanQbe.T.Examples.FastInterp.BvAriscaFi
 public import LeanQbe.T.Examples.FastInterp.BvAriscaFiLemmas

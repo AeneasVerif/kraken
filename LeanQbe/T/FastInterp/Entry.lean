@@ -14,6 +14,7 @@ public import LeanQbe.T.FastInterp.MemLemmas
 public import LeanQbe.T.FastInterp.VMLemmas
 public import LeanQbe.T.FastInterp.Pack64
 public import LeanQbe.T.FastInterp.Pack64VM
+public import LeanQbe.T.FastInterp.ParallelCompile
 public import LeanQbe.T.Det.FlatInterpDet
 public import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.FastInterp.Descr
@@ -732,6 +733,24 @@ agreement (`<= std3`). -/
 @[expose] public def Verified6.fuse (V : Verified6) : Verified6 :=
   V.fuseWith (FastInterp.fuse V.P) rfl
 
+/-- Construct a `Verified6` bundle directly from `Spec6At`, `ModuleOk`, and parallel
+`Task.spawn` runtime compilation `hc : compilePar M workers threshold = .ok P`. -/
+@[expose] public def Verified6.ofSpecPar {Γ : Env} {M : Module} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    {P : Prog} (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold)
+    (hc : compilePar M workers threshold = .ok P) : Verified6 :=
+  Verified6.ofSpec hM hext hfn hspec ((compilePar_eq M workers threshold).symm.trans hc)
+
+/-- Apply verified parallel superinstruction fusion (`FastInterp.fusePar`) to any `Verified6`
+bundle, producing the exact bit-identical `Prog` as `V.fuse`. -/
+@[expose] public def Verified6.fusePar (V : Verified6)
+    (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold) : Verified6 :=
+  V.fuseWith (FastInterp.fusePar V.P workers threshold)
+    (FastInterp.fusePar_eq V.P workers threshold)
+
 /-! ## 4. Fast Doubling Zero-Buffer & Memory Init (`fiZerosBA`, `initMemRawFast`) -/
 
 @[expose] public def fiZerosSeed : ByteArray :=
@@ -1093,6 +1112,25 @@ public theorem runFastInterpPackedWith_eq {α : Type} (V : Verified6) (pp : Pack
   split
   · next hchk => exact runFastInterpPackedCheckedWith_eq V pp hchk bs1 bs2 n hPre hFit k
   · rfl
+
+/-- Exact observational equivalence between `runFastInterpPackedRc` and `runFastInterpRc`. -/
+public theorem runFastInterpPackedRc_eq (V : Verified6) (pp : PackedProg)
+    (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size) :
+    runFastInterpPackedRc V pp bs1 bs2 n hPre hFit =
+    runFastInterpRc V bs1 bs2 n hPre hFit :=
+  runFastInterpPackedWith_eq V pp bs1 bs2 n hPre hFit fun rc _ => rc
+
+/-- Exact observational equivalence between `runFastInterpPacked` and `runFastInterp`. -/
+public theorem runFastInterpPacked_eq (V : Verified6) (pp : PackedProg)
+    (bs1 bs2 : ByteArray) (n : Nat)
+    (hPre : V.Pre bs1.data.toList bs2.data.toList n)
+    (hFit : bs1.size + bs2.size + n < USize.size) :
+    runFastInterpPacked V pp bs1 bs2 n hPre hFit =
+    runFastInterp V bs1 bs2 n hPre hFit :=
+  runFastInterpPackedWith_eq V pp bs1 bs2 n hPre hFit fun rc mem' =>
+    (rc, extractOut bs1.size bs2.size n mem')
 
 /-- End-to-end soundness of `runFastInterpPackedWith`. -/
 public theorem runFastInterpPackedWith_sound {α : Type} (V : Verified6) (pp : PackedProg)

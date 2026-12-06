@@ -832,6 +832,33 @@ module without requiring a custom `InlPlan`). -/
     {P : Prog} (hc : compile (fiPrepass plan M) = .ok P) : Verified6 :=
   Verified6.ofPrepassEq plan rfl hM hext hfn hspec hc
 
+/-- Construct a `Verified6` bundle directly from parallel `fiPrepassNoInlPar` and
+`compilePar` (`Task.spawn` workers, exact same `Pre`/`Post` contract). -/
+@[expose] public def Verified6.ofPrepassNoInlPar {Γ : Env} {M : Module} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    {P : Prog} (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold)
+    (hc : compilePar (fiPrepassNoInlPar M workers threshold) workers threshold = .ok P) :
+    Verified6 :=
+  Verified6.ofPrepassNoInlEq (fiPrepassNoInlPar_eq M workers threshold) hM hext hfn hspec
+    ((compilePar_eq (fiPrepassNoInlPar M workers threshold) workers threshold).symm.trans hc)
+
+/-- Construct a `Verified6` bundle directly from parallel `fiPrepassPar` and
+`compilePar` (`Task.spawn` workers, exact same `Pre`/`Post` contract). -/
+@[expose] public def Verified6.ofPrepassPar {Γ : Env} {M : Module} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (plan : InlPlan)
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec6At Γ M fn Pre Post)
+    {P : Prog} (workers : Nat := defaultParWorkers) (threshold : Nat := defaultParThreshold)
+    (hc : compilePar (fiPrepassPar plan M workers threshold) workers threshold = .ok P) :
+    Verified6 :=
+  Verified6.ofPrepassEq plan (fiPrepassPar_eq plan M workers threshold) hM hext hfn hspec
+    ((compilePar_eq (fiPrepassPar plan M workers threshold) workers threshold).symm.trans hc)
+
 /-! ## 5. Zero-Round-Trip `compileFlat` Bridging for `fiPrepass*TFlat` -/
 
 /-- Every `TFlatFn` in `fiPrepassNoInlTFlat M` passes `TFlatFn.wfCheck` when `ModuleOk Γ M`. -/
