@@ -165,6 +165,13 @@ end
 #guard (kissatModule.fns.map Fn.name).eraseDups.length == 454
 #guard kissatModule.checkAcyclic == true
 #guard kissatModule.externs.isEmpty && kissatModule.exits.isEmpty
+#guard
+  let names := kissatModule.fns.map Fn.name
+  [ "f64u_add", "f64u_add_slow", "f64s_add", "kissat_zero_tables_part1"
+  , "kissat_zero_tables_part2", "kissat_propagate_ignore_hot", "kissat_search_propagate"
+  , "kissat_analyze_reason", "kissat_analyze", "kissat_rephase", "kissat_sweep"
+  , "kissat_sparse_sweep_clause", "kissat_solve_bytes_seeded", "kissat_solve_bytes"
+  ].all fun nm => names.contains nm
 
 public section
 

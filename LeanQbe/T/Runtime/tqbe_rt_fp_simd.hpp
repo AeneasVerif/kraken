@@ -1269,4 +1269,46 @@ template <typename... Args>
   throw std::move(ex);
 }
 
+// ============================================================================
+// Differential semantic equivalence modulo NaN payload quantification
+// ============================================================================
+
+template <Fmt F>
+inline bool fp_is_nan(fval<F> v) {
+  return detail::fp_is_nan(v);
+}
+
+inline bool equiv_eq(bool a, bool b) { return a == b; }
+
+template <size_t N>
+inline bool equiv_eq(const bits<N>& a, const bits<N>& b) {
+  return a == b;
+}
+
+template <Fmt F>
+inline bool equiv_eq(fval<F> a, fval<F> b) {
+  if (fp_is_nan(a) && fp_is_nan(b)) return true;
+  return a.raw == b.raw;
+}
+
+template <typename A, typename B>
+inline bool equiv_eq(const pair<A, B>& a, const pair<A, B>& b) {
+  return equiv_eq(a.first, b.first) && equiv_eq(a.second, b.second);
+}
+
+namespace detail {
+
+template <typename Tuple, size_t... Is>
+inline bool equiv_eq_tuple_impl(const Tuple& a, const Tuple& b,
+                                std::index_sequence<Is...>) {
+  return (::tqbe::equiv_eq(std::get<Is>(a), std::get<Is>(b)) && ...);
+}
+
+} // namespace detail
+
+template <typename... Ts>
+inline bool equiv_eq(const std::tuple<Ts...>& a, const std::tuple<Ts...>& b) {
+  return detail::equiv_eq_tuple_impl(a, b, std::index_sequence_for<Ts...>{});
+}
+
 } // namespace tqbe
