@@ -21,7 +21,7 @@ meta import LeanQbe.T.Arm64.Examples.NativeCecFd.Enc14
 meta import LeanQbe.T.Arm64.Examples.NativeCecFd.Lit
 
 /-!
-# Pass-3 Kernel Validation Shard 14/16 for Arm64 `NativeCecFd`
+# Pass-3 Kernel Validation Shard 14/26 for Arm64 `NativeCecFd`
 -/
 
 set_option autoImplicit false
@@ -30,16 +30,12 @@ namespace LeanQbe.T.Arm64.Examples.NativeCecFd
 
 open LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.Native
 
-arm64_walk_shard wk46 := NativeCec.ds46 on cecFdImg using cecFdMeta at 46
-public theorem abiClean_ds46 : abiClean NativeCec.ds46 = true := by t_kernel_rfl
-public theorem noLitAddr_ds46 : noLitAddrProg NativeCec.ds46 = true := by t_kernel_rfl
+arm64_walk_shard wk28 := NativeCec.ds28 on cecFdImg using cecFdMeta at 28
+public theorem abiClean_ds28 : abiClean NativeCec.ds28 = true := by t_kernel_rfl
+public theorem noLitAddr_ds28 : noLitAddrProg NativeCec.ds28 = true := by t_kernel_rfl
 
-arm64_walk_shard wk47 := NativeCec.ds47 on cecFdImg using cecFdMeta at 47
-public theorem abiClean_ds47 : abiClean NativeCec.ds47 = true := by t_kernel_rfl
-public theorem noLitAddr_ds47 : noLitAddrProg NativeCec.ds47 = true := by t_kernel_rfl
-
-arm64_walk_shard wk48 := NativeCec.ds48 on cecFdImg using cecFdMeta at 48
-public theorem abiClean_ds48 : abiClean NativeCec.ds48 = true := by t_kernel_rfl
-public theorem noLitAddr_ds48 : noLitAddrProg NativeCec.ds48 = true := by t_kernel_rfl
+arm64_walk_shard wk29 := NativeCec.ds29 on cecFdImg using cecFdMeta at 29
+public theorem abiClean_ds29 : abiClean NativeCec.ds29 = true := by t_kernel_rfl
+public theorem noLitAddr_ds29 : noLitAddrProg NativeCec.ds29 = true := by t_kernel_rfl
 
 end LeanQbe.T.Arm64.Examples.NativeCecFd

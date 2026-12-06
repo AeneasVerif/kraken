@@ -48,7 +48,15 @@ theorem h_cecFdNative_fns :
 theorem h_cecFdNative_link :
     checkLinkList x64Layout []
       (FrontDoorLinked.cecFdCert.chunks ++ cecFdWrapCert.chunks) = true := by
-  t_kernel_rfl
+  refine LeanQbe.T.Examples.Bitblast.Build.Amd64.KLinked.checkLinkList_append_disj
+    FrontDoorLinked.cecFdCert.chunks cecFdWrapCert.chunks
+    FrontDoorLinked.cecFdCert.linkCheck cecFdWrapCert.linkCheck
+    (by t_kernel_rfl) ?_ (by t_kernel_rfl)
+  · rw [← FrontDoorLinked.cecFdCert.fns_eq, ← cecFdWrapCert.fns_eq]
+    change ∀ s ∈ ([cecFdCheckBytesFn] : List Fn).map Fn.name,
+      s ∉ FrontDoorLinked.cecFdMod.fns.map Fn.name
+    exact LeanQbe.T.Examples.Bitblast.Build.Amd64.KLinked.disj_singleton_of_not_contains
+      (by t_kernel_rfl)
 
 /-- Closed zero-recomp SysV x86-64 `LinkedCert` (`577` fns, `0` externs, `0` exits,
 `maxBound = 4096`). -/

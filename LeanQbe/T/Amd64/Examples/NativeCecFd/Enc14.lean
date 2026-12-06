@@ -14,7 +14,7 @@ meta import LeanQbe.T.Amd64.Examples.NativeCec.Chunks
 meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Meta
 
 /-!
-# Pass-2 Encode Shard 14/16 for Amd64 `NativeCecFd`
+# Pass-2 Encode Shard 14/28 for Amd64 `NativeCecFd`
 -/
 
 set_option autoImplicit false
@@ -23,8 +23,7 @@ namespace LeanQbe.T.Amd64.Examples.NativeCecFd
 
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
 
-x64_encode_shard enc50 := NativeCec.ds50 from cecFdMeta at 50
-x64_encode_shard enc51 := NativeCec.ds51 from cecFdMeta at 51
-x64_encode_shard enc52 := NativeCec.ds52 from cecFdMeta at 52
+x64_encode_shard enc28 := NativeCec.ds28 from cecFdMeta at 28
+x64_encode_shard enc29 := NativeCec.ds29 from cecFdMeta at 29
 
 end LeanQbe.T.Amd64.Examples.NativeCecFd

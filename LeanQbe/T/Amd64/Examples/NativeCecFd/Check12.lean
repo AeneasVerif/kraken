@@ -21,7 +21,7 @@ meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Enc12
 meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Lit
 
 /-!
-# Pass-3 Kernel Validation Shard 12/16 for Amd64 `NativeCecFd`
+# Pass-3 Kernel Validation Shard 12/28 for Amd64 `NativeCecFd`
 -/
 
 set_option autoImplicit false
@@ -30,19 +30,14 @@ namespace LeanQbe.T.Amd64.Examples.NativeCecFd
 
 open LeanQbe.T.Amd64.AsmV2.ImageCheck LeanQbe.T.Amd64.Native
 
-x64_check_shard chk44 := NativeCec.ds44 with enc44 on cecFdImg using cecFdMeta at 44
-public theorem abiClean_ds44 : abiClean NativeCec.ds44 = true := by t_kernel_rfl
-public theorem noBareRel_ds44 : noBareRelLabelProg NativeCec.ds44 = true := by
+x64_check_shard chk24 := NativeCec.ds24 with enc24 on cecFdImg using cecFdMeta at 24
+public theorem abiClean_ds24 : abiClean NativeCec.ds24 = true := by t_kernel_rfl
+public theorem noBareRel_ds24 : noBareRelLabelProg NativeCec.ds24 = true := by
   t_kernel_rfl
 
-x64_check_shard chk45 := NativeCec.ds45 with enc45 on cecFdImg using cecFdMeta at 45
-public theorem abiClean_ds45 : abiClean NativeCec.ds45 = true := by t_kernel_rfl
-public theorem noBareRel_ds45 : noBareRelLabelProg NativeCec.ds45 = true := by
-  t_kernel_rfl
-
-x64_check_shard chk46 := NativeCec.ds46 with enc46 on cecFdImg using cecFdMeta at 46
-public theorem abiClean_ds46 : abiClean NativeCec.ds46 = true := by t_kernel_rfl
-public theorem noBareRel_ds46 : noBareRelLabelProg NativeCec.ds46 = true := by
+x64_check_shard chk25 := NativeCec.ds25 with enc25 on cecFdImg using cecFdMeta at 25
+public theorem abiClean_ds25 : abiClean NativeCec.ds25 = true := by t_kernel_rfl
+public theorem noBareRel_ds25 : noBareRelLabelProg NativeCec.ds25 = true := by
   t_kernel_rfl
 
 end LeanQbe.T.Amd64.Examples.NativeCecFd

@@ -29,6 +29,18 @@ public import LeanQbe.T.Amd64.Examples.NativeCecFd.Check12
 public import LeanQbe.T.Amd64.Examples.NativeCecFd.Check13
 public import LeanQbe.T.Amd64.Examples.NativeCecFd.Check14
 public import LeanQbe.T.Amd64.Examples.NativeCecFd.Check15
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Check16
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Check17
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Check18
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Check19
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Check20
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Check21
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Check22
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Check23
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Check24
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Check25
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Check26
+public import LeanQbe.T.Amd64.Examples.NativeCecFd.Check27
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 meta import Lean
@@ -53,13 +65,25 @@ meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check12
 meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check13
 meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check14
 meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check15
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check16
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check17
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check18
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check19
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check20
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check21
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check22
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check23
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check24
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check25
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check26
+meta import LeanQbe.T.Amd64.Examples.NativeCecFd.Check27
 
 /-!
 # Closed x86-64 Realization of `CecFrontDoorProc` (`LeanQbe.T.Amd64.Examples.NativeCecFd`)
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`:
 - `cecFdImg`: kernel-validated `Nat`-literal image of `cecFdNativeCert.code`
-  (`577` functions, assembled from `16` sharded `ImageCheck` slices).
+  (`577` functions, assembled from `28` sharded `ImageCheck` slices).
 - `cecFdRealX64 : Realization byteSem cecFdUnit`: closed host-free realization for
   `["cec_fd_check_bytes"]`, checked for `abiClean` (`DF`/`MXCSR`/raw-data cleanliness).
 - Closed `cecFdX64_pinned_spec`, `cecFdX64_spec`, `cecFdX64_consistent`, and

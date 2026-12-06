@@ -29,6 +29,16 @@ public import LeanQbe.T.Arm64.Examples.NativeCecFd.Check12
 public import LeanQbe.T.Arm64.Examples.NativeCecFd.Check13
 public import LeanQbe.T.Arm64.Examples.NativeCecFd.Check14
 public import LeanQbe.T.Arm64.Examples.NativeCecFd.Check15
+public import LeanQbe.T.Arm64.Examples.NativeCecFd.Check16
+public import LeanQbe.T.Arm64.Examples.NativeCecFd.Check17
+public import LeanQbe.T.Arm64.Examples.NativeCecFd.Check18
+public import LeanQbe.T.Arm64.Examples.NativeCecFd.Check19
+public import LeanQbe.T.Arm64.Examples.NativeCecFd.Check20
+public import LeanQbe.T.Arm64.Examples.NativeCecFd.Check21
+public import LeanQbe.T.Arm64.Examples.NativeCecFd.Check22
+public import LeanQbe.T.Arm64.Examples.NativeCecFd.Check23
+public import LeanQbe.T.Arm64.Examples.NativeCecFd.Check24
+public import LeanQbe.T.Arm64.Examples.NativeCecFd.Check25
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 meta import Lean
@@ -53,13 +63,23 @@ meta import LeanQbe.T.Arm64.Examples.NativeCecFd.Check12
 meta import LeanQbe.T.Arm64.Examples.NativeCecFd.Check13
 meta import LeanQbe.T.Arm64.Examples.NativeCecFd.Check14
 meta import LeanQbe.T.Arm64.Examples.NativeCecFd.Check15
+meta import LeanQbe.T.Arm64.Examples.NativeCecFd.Check16
+meta import LeanQbe.T.Arm64.Examples.NativeCecFd.Check17
+meta import LeanQbe.T.Arm64.Examples.NativeCecFd.Check18
+meta import LeanQbe.T.Arm64.Examples.NativeCecFd.Check19
+meta import LeanQbe.T.Arm64.Examples.NativeCecFd.Check20
+meta import LeanQbe.T.Arm64.Examples.NativeCecFd.Check21
+meta import LeanQbe.T.Arm64.Examples.NativeCecFd.Check22
+meta import LeanQbe.T.Arm64.Examples.NativeCecFd.Check23
+meta import LeanQbe.T.Arm64.Examples.NativeCecFd.Check24
+meta import LeanQbe.T.Arm64.Examples.NativeCecFd.Check25
 
 /-!
 # Closed AArch64 Realization of `CecFrontDoorProc` (`LeanQbe.T.Arm64.Examples.NativeCecFd`)
 
 Zero `hbuild` hypotheses, `0` x86-64 imports, `<= std3`:
 - `cecFdImg`: kernel-validated `ImageLit` of `cecFdNativeCert.code`
-  (`577` functions, assembled from `16` sharded `ImageCheck` slices).
+  (`577` functions, assembled from `26` sharded `ImageCheck` slices).
 - `cecFdRealArm64 : Realization byteSem cecFdUnit`: closed host-free realization for
   `["cec_fd_check_bytes"]`, checked for `abiClean` (`x18`/`d8-d15`/raw-data cleanliness).
 - Closed `cecFdArm64_pinned_spec`, `cecFdArm64_spec`, `cecFdArm64_consistent`, and
