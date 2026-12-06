@@ -110,6 +110,9 @@ structure LabelClean (I : Isa) : Prop where
   selectNeg : ∀ fn n pc rx negFirst rd c cl,
     I.gpr.selectNeg? = some fn → fn n pc rx negFirst rd = some (c, cl) → NoLab I c :=
     by intros; contradiction
+  mulAdd : ∀ fn w isSub rn rm ra rd c cl,
+    I.gpr.mulAdd? = some fn → fn w isSub rn rm ra rd = some (c, cl) → NoLab I c :=
+    by intros; contradiction
   cmpMemZextIdx : ∀ co w rb ri sc disp pb pd c cl,
     I.gpr.cmpMemZextIdx co w rb ri sc disp pb pd = some (c, cl) → NoLab I c :=
     by intros; contradiction

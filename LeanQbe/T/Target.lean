@@ -529,6 +529,12 @@ structure GprIsa (Reg VReg Cond Directive : Type) where
     Option (List Directive × FlagMask)) := none
   /-- `true` when `selectNeg?` at `n = 32` zeroes bits `32..63` of `rd`. -/
   zeroUpper32SelectNeg : Bool := false
+  /-- Optional fused multiply-add / multiply-subtract lowering (`rd := ra ± rn * rm`) for
+  `w ∈ {32, 64}` (`isSub = false` -> `MADD`, `isSub = true` -> `MSUB`). -/
+  mulAdd? : Option ((w : Nat) → (isSub : Bool) → Reg → Reg → Reg → Reg →
+    Option (List Directive × FlagMask)) := none
+  /-- `true` when `mulAdd?` at `w = 32` zeroes bits `32..63` of `rd`. -/
+  zeroUpper32MulAdd : Bool := false
   /-- Scratch-constant + scratch-address tracking store lowering (`OPT-3b`). -/
   storeAddrScr? : Option (List (Reg × BitVec 64) → Option (ScrAddr Reg) → (t : Ty) →
     PArg Reg VReg Cond t → AddrArg Reg →
@@ -1877,6 +1883,18 @@ structure GprTargetExt {R V C D : Type} [DecidableEq R] (M : Machine R V C D)
       (fun s' => M.getGpr s' rd = v.signExtend 64 ∧ M.mem s' = M.mem s ∧
         ScrOk M scratch scrOut s' ∧
         ScrAddrOk M scratch g.scrAddrReg? (killScrAddr [rd] saOut) s') post :=
+    by intros; contradiction
+  mulAdd_spec : ∀ {fn h k w isSub rn rm ra rd c clob vn vm va s post},
+    g.mulAdd? = some fn → fn w isSub rn rm ra rd = some (c, clob) →
+    rn ∉ scratch → rm ∉ scratch → ra ∉ scratch → rd ∉ scratch →
+    GprHolds (M.getGpr s rn) (.bits w) vn →
+    GprHolds (M.getGpr s rm) (.bits w) vm →
+    GprHolds (M.getGpr s ra) (.bits w) va →
+    let res : BitVec w := if isSub then va - vn * vm else va + vn * vm
+    M.FallsTo g.condReads h k c (rd :: scratch) [] clob s
+      (fun s' => GprHolds (M.getGpr s' rd) (.bits w) res ∧
+        (w = 32 → g.zeroUpper32MulAdd = true → M.getGpr s' rd = res.setWidth 64) ∧
+        M.mem s' = M.mem s) post :=
     by intros; contradiction
   testMemZextIdx_spec : ∀ {fn h k w neg rb ri sc disp pb pd c clob va vb vi vb_arg s post},
     g.testMemZextIdx? = some fn →

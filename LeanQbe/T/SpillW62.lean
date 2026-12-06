@@ -680,7 +680,8 @@ private def scanDeferTree (I : Isa) (useCnt : Array Nat) (inEntry : Array Bool) 
         else dj
       | _, _ => dj
     let dl' :=
-      if !Rega.isLeaDeferCand I.gpr.deferShiftAlu I.gpr.selectNeg?.isSome op.code then dl
+      if !Rega.isLeaDeferCand I.gpr.deferShiftAlu I.gpr.selectNeg?.isSome
+          I.gpr.mulAdd?.isSome op.code then dl
       else match ts, k with
         | [_], .let_ _ _ _ _ op2 _ =>
           if !inEntry.getD nv0 false && useCnt.getD nv0 0 == tupCountVar nv0 op2.args then

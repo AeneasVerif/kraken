@@ -638,7 +638,8 @@ private theorem deferLeaNextFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints)
     (k : TFlat rs) (hwf : k.wfCheck Γ Δ = true) :
     deferLeaNextFlat I h vd' ve' nv ip st1 op k =
       deferLeaNext I h nv ip st1 op (denote VNat LNat k vs ls) := by
-  by_cases hcand : isLeaDeferCand I.gpr.deferShiftAlu I.gpr.selectNeg?.isSome op.code = true
+  by_cases hcand : isLeaDeferCand I.gpr.deferShiftAlu I.gpr.selectNeg?.isSome
+      I.gpr.mulAdd?.isSome op.code = true
   · dsimp only [deferLeaNextFlat]
     simp only [hcand, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
     cases ts with

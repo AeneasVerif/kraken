@@ -1521,11 +1521,16 @@ private theorem lowerOpBody_subZext_ok {zl : Bool}
     have htsnF : trySelectNeg T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ())
         (.gpr rd, ()) = none := by
       rcases hsn : T.gpr.selectNeg? with _ | fn <;> simp [trySelectNeg, hsn]
+    have htmaF : tryMulAdd T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ())
+        (.gpr rd, ()) = none := by
+      rcases hma : T.gpr.mulAdd? with _ | fn <;> simp [tryMulAdd, hma]
+    have htmzOpF : tryMoveZextOp? T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ())
+        (.gpr rd, ()) = none := rfl
     have htamF : tryAluMemVar T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ())
         (.gpr rd, ()) = none := by
       rcases hm816 with rfl | rfl <;> rfl
-    simp only [elideRegOp?, hreF, htfF, htlsF, htltF, hleaF, htmzF, htsnF, htamF, hmapN,
-      hnone_or] at hl
+    simp only [elideRegOp?, hreF, htfF, htlsF, htltF, hleaF, htmzF, htsnF, htmaF, htmzOpF, htamF,
+      hmapN, hnone_or] at hl
     dsimp only [pd] at hpickEq
     rw [hpickEq, hsome_or] at hl
     cases hl
@@ -2163,63 +2168,69 @@ private theorem lowerOpBody_ok {zl : Bool}
       hP hrd_eq hm hfr hrda (scrOk_nil _ _ _) hsa fun rvs s'' hP'' hA'' hM'' hI'' => ?_
     refine kont rvs s'' hP'' ?_ hM'' hI''
     dsimp only; rw [hz]; dsimp only [tupDstGprs, tupFlatMap, PDst.gprs, tyEq]; exact hA''
+  have finZ : ∀ (iz' : Bool) {c'' : List T.Directive} {cl' : FlagMask} {z'' : Bool},
+      c = c'' → clob = cl' → isZ = iz' → z32 = z'' → isVec = false →
+      flagsPost = killFlags T.toIsa cl' st.flags → extraBool? = none →
+      scrOut = [] → saOut = none →
+      (z'' = true → ∀ {rd} (ht : ts = [.bits 32]),
+        dsts = (ht ▸ (PDst.gpr rd, ())) → ∀ s' (rv : BitVec 32),
+        (P (ht ▸ (rv, ())) ∧ ∀ df, recordDefC T.toIsa.gpr.addrCse st.defs code args = some df →
+          0 < ts.length ∧ DefOk (G' (ht ▸ (rv, ()))) nv df) →
+        T.mach.getGpr s' rd = rv.setWidth 64 → T.mach.mem s' = T.mach.mem s →
+        T.mach.Frame T.gpr.condReads s s' (rd :: T.frame.scratch) [] cl' →
+        T.mach.Run host (k + c''.length) s' post) := by
+    rintro iz' c'' cl' z'' rfl rfl rfl rfl rfl rfl rfl rfl rfl hz rd ht hd s' rv ⟨hP, hdef⟩
+      hrd_eq hm hfr
+    subst ht; dsimp only at hd; subst hd
+    have hrda : isAllocGpr T.toIsa hints.saved rd = true := hdg rd (by simp [tupDstGprs])
+    refine lowerOp_z32_finish (saOut := none) hA hI (hMgrow (rv, ())) hdef
+      (hflTr (rv, ()) (hA.flags_ok.kill hfr) hA.flags_lt.kill).1
+      (hflTr (rv, ()) (hA.flags_ok.kill hfr) hA.flags_lt.kill).2
+      hP hrd_eq hm hfr hrda (scrOk_nil _ _ _) (by simp [killScrAddr, ScrAddrOk])
+      fun rvs s'' hP'' hA'' hM'' hI'' => ?_
+    refine kont rvs s'' hP'' ?_ hM'' hI''
+    dsimp only; rw [hz]; cases isZ <;>
+      · dsimp only [tupDstGprs, tupFlatMap, PDst.gprs, tyEq]; exact hA''
+  have finNoZ : ∀ {c'' : List T.Directive} {cl' : FlagMask} {z'' : Bool},
+      c = c'' → clob = cl' → isZ = z'' → z32 = z'' → isVec = false →
+      flagsPost = killFlags T.toIsa cl' st.flags → extraBool? = none →
+      scrOut = [] → saOut = none →
+      (z'' = false → ∀ s',
+        (∃ rvs, (P rvs ∧ ∀ df, recordDefC T.toIsa.gpr.addrCse st.defs code args = some df →
+            0 < ts.length ∧ DefOk (G' rvs) nv df) ∧ TRel (T.mach.PDstHolds s') dsts rvs) →
+        T.mach.mem s' = T.mach.mem s →
+        T.mach.Frame T.gpr.condReads s s' (tupDstGprs dsts ++ T.frame.scratch) [] cl' →
+        T.mach.Run host (k + c''.length) s' post) := by
+    rintro _ _ _ rfl rfl rfl rfl rfl rfl rfl rfl rfl hz s' ⟨rvs, hP, hdh⟩ hm hfr
+    exact fin hz s' [] ⟨rvs, hP, hdh, (fun h => by cases hz.symm.trans h), (fun _ h => nomatch h),
+      (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).1,
+      (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).2⟩ hm (scrOk_nil _ _ _)
+      (by simp [killScrAddr, ScrAddrOk]) hfr rfl
   rcases orElse_eq_some hpick with hzero | hpick
-  · obtain ⟨⟨c'', cl, z''⟩, htz, he⟩ := Option.map_eq_some_iff.mp hzero
-    cases he
-    refine tryMoviZero_ok hargsN hwpN hc htz
-      (fun hz s' ⟨rvs, hP, hdh⟩ hm hfr => fin hz s' [] ⟨rvs, hP, hdh,
-        (fun h => by cases hz.symm.trans h), (fun _ h => nomatch h),
-        (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).1,
-        (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).2⟩ hm (scrOk_nil _ _ _)
-        (by simp [killScrAddr, ScrAddrOk]) hfr rfl)
-      (fun hz {rd} ht hd s' rv ⟨hP, hdef⟩ hrd_eq hm hfr => ?_)
-    subst ht; dsimp only at hd; subst hd
-    have hrda : isAllocGpr T.toIsa hints.saved rd = true := hdg rd (by simp [tupDstGprs])
-    refine lowerOp_z32_finish (saOut := none) hA hI (hMgrow (rv, ())) hdef
-      (hflTr (rv, ()) (hA.flags_ok.kill hfr) hA.flags_lt.kill).1
-      (hflTr (rv, ()) (hA.flags_ok.kill hfr) hA.flags_lt.kill).2
-      hP hrd_eq hm hfr hrda (scrOk_nil _ _ _) (by simp [killScrAddr, ScrAddrOk])
-      fun rvs s'' hP'' hA'' hM'' hI'' => ?_
-    refine kont rvs s'' hP'' ?_ hM'' hI''
-    dsimp only; rw [hz]; dsimp only [tupDstGprs, tupFlatMap, PDst.gprs, tyEq]; exact hA''
+  · obtain ⟨⟨c'', cl, z''⟩, htz, he⟩ := Option.map_eq_some_iff.mp hzero; cases he
+    exact tryMoviZero_ok hargsN hwpN hc htz (finNoZ rfl rfl rfl rfl rfl rfl rfl rfl rfl)
+      (finZ z'' rfl rfl rfl rfl rfl rfl rfl rfl rfl)
   rcases orElse_eq_some hpick with hsneg | hpick
-  · obtain ⟨⟨c'', cl, z''⟩, hsn, he⟩ := Option.map_eq_some_iff.mp hsneg
-    cases he
-    refine trySelectNeg_ok hA hargsN hdg' hwpN hc hsn
-      (fun hz s' ⟨rvs, hP, hdh⟩ hm hfr => fin hz s' [] ⟨rvs, hP, hdh,
-        (fun h => by cases hz.symm.trans h), (fun _ h => nomatch h),
+  · obtain ⟨⟨c'', cl, z''⟩, hsn, he⟩ := Option.map_eq_some_iff.mp hsneg; cases he
+    exact trySelectNeg_ok hA hargsN hdg' hwpN hc hsn (finNoZ rfl rfl rfl rfl rfl rfl rfl rfl rfl)
+      (finZ z'' rfl rfl rfl rfl rfl rfl rfl rfl rfl)
+  rcases orElse_eq_some hpick with hmulA | hpick
+  · obtain ⟨⟨c'', cl, z''⟩, hma, he⟩ := Option.map_eq_some_iff.mp hmulA; cases he
+    exact tryMulAdd_ok hA hargsN hdg' hwpN hc hma (finNoZ rfl rfl rfl rfl rfl rfl rfl rfl rfl)
+      (finZ z'' rfl rfl rfl rfl rfl rfl rfl rfl rfl)
+  rcases orElse_eq_some hpick with hmz | hpick
+  · obtain ⟨⟨c'', cl, iz'', z''⟩, hmz', he⟩ := Option.map_eq_some_iff.mp hmz; cases he
+    exact tryMoveZextOp?_ok hA hargsN hwpN hc hmz'
+      (fun hz s' ⟨rvs, hP, hdh, hiz⟩ hm hfr => fin hz s' [] ⟨rvs, hP, hdh,
+        hiz, (fun _ h => nomatch h),
         (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).1,
         (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).2⟩ hm (scrOk_nil _ _ _)
         (by simp [killScrAddr, ScrAddrOk]) hfr rfl)
-      (fun hz {rd} ht hd s' rv ⟨hP, hdef⟩ hrd_eq hm hfr => ?_)
-    subst ht; dsimp only at hd; subst hd
-    have hrda : isAllocGpr T.toIsa hints.saved rd = true := hdg rd (by simp [tupDstGprs])
-    refine lowerOp_z32_finish (saOut := none) hA hI (hMgrow (rv, ())) hdef
-      (hflTr (rv, ()) (hA.flags_ok.kill hfr) hA.flags_lt.kill).1
-      (hflTr (rv, ()) (hA.flags_ok.kill hfr) hA.flags_lt.kill).2
-      hP hrd_eq hm hfr hrda (scrOk_nil _ _ _) (by simp [killScrAddr, ScrAddrOk])
-      fun rvs s'' hP'' hA'' hM'' hI'' => ?_
-    refine kont rvs s'' hP'' ?_ hM'' hI''
-    dsimp only; rw [hz]; dsimp only [tupDstGprs, tupFlatMap, PDst.gprs, tyEq]; exact hA''
+      (finZ iz'' rfl rfl rfl rfl rfl rfl rfl rfl rfl)
   rcases orElse_eq_some hpick with hamem | hpick
-  · obtain ⟨⟨c'', cl, z''⟩, ham, he⟩ := Option.map_eq_some_iff.mp hamem
-    cases he
-    refine tryAluMemVar_ok hA hI hM hargsN hdg' hwpN hc ham
-      (fun hz s' ⟨rvs, hP, hdh⟩ hm hfr => fin hz s' [] ⟨rvs, hP, hdh,
-        (fun h => by cases hz.symm.trans h), (fun _ h => nomatch h),
-        (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).1,
-        (hflTr rvs (hA.flags_ok.kill hfr) hA.flags_lt.kill).2⟩ hm (scrOk_nil _ _ _)
-        (by simp [killScrAddr, ScrAddrOk]) hfr rfl)
-      (fun hz {rd} ht hd s' rv ⟨hP, hdef⟩ hrd_eq hm hfr => ?_)
-    subst ht; dsimp only at hd; subst hd
-    have hrda : isAllocGpr T.toIsa hints.saved rd = true := hdg rd (by simp [tupDstGprs])
-    refine lowerOp_z32_finish (saOut := none) hA hI (hMgrow (rv, ())) hdef
-      (hflTr (rv, ()) (hA.flags_ok.kill hfr) hA.flags_lt.kill).1
-      (hflTr (rv, ()) (hA.flags_ok.kill hfr) hA.flags_lt.kill).2
-      hP hrd_eq hm hfr hrda (scrOk_nil _ _ _) (by simp [killScrAddr, ScrAddrOk])
-      fun rvs s'' hP'' hA'' hM'' hI'' => ?_
-    refine kont rvs s'' hP'' ?_ hM'' hI''
-    dsimp only; rw [hz]; dsimp only [tupDstGprs, tupFlatMap, PDst.gprs, tyEq]; exact hA''
+  · obtain ⟨⟨c'', cl, z''⟩, ham, he⟩ := Option.map_eq_some_iff.mp hamem; cases he
+    exact tryAluMemVar_ok hA hI hM hargsN hdg' hwpN hc ham
+      (finNoZ rfl rfl rfl rfl rfl rfl rfl rfl rfl) (finZ z'' rfl rfl rfl rfl rfl rfl rfl rfl rfl)
   rcases orElse_eq_some hpick with hpick' | hpick
   · refine lowerOpBody_pickPArgs_ok hsv (hdef := fun _ =>
         match recordDefC T.toIsa.gpr.addrCse st.defs code args with

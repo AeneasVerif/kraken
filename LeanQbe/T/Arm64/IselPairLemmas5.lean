@@ -1294,6 +1294,21 @@ private theorem pairGprSpecExt : GprTargetExt pairMach armGpr armScratch where
   loadSextZextIdxAddrScr_spec hfn hld hrd hb hi hscr hsa hgb hgi hm := by
     cases hfn; exact pair_fallsTo_of_arm (armLoadSextZextIdxAddrScr_pureB hld)
       (armTarget.gprSpecExt.loadSextZextIdxAddrScr_spec rfl hld hrd hb hi hscr hsa hgb hgi hm)
+  mulAdd_spec := fun {fn h k w isSub rn rm ra rd c clob vn vm va s post}
+      hfn hm hrn hrm hra hrd hgn hgm hga => by
+    cases hfn
+    have hp : PureB c := by
+      dsimp only [armGpr, armMulAdd, emitCleanPair] at hm
+      rcases Option.map_eq_some_iff.mp hm with ⟨⟨ci, cl'⟩, hci, hpair⟩
+      cases hpair
+      dsimp only [armMulAddIns] at hci
+      split at hci; · cases hci
+      cases rn <;> cases rm <;> cases ra <;> cases rd <;> try (cases hci; done)
+      simp only [Option.some.injEq, Prod.mk.injEq] at hci
+      rcases hci with ⟨rfl, rfl⟩
+      cases isSub <;> exact (PureIns.single rfl).emitClean (by decide)
+    exact pair_fallsTo_of_arm hp
+      (armTarget.gprSpecExt.mulAdd_spec rfl hm hrn hrm hra hrd hgn hgm hga)
 
 private def pairFrameTarget : FrameTarget pairMach armFrame armGpr.condReads where
   toFramePreds := pairFramePreds

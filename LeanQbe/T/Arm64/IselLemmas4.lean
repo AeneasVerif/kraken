@@ -1924,6 +1924,88 @@ private theorem armCmpMem_flags_spec_noWidth {h : Host} {k : Nat} {co : CmpOp} {
       · simp [hcf] at hfl
   exact armCmpMem_flags_spec hfl' hc hargs hd hload hpb
 
+/-- Verified `armMulAdd` (`MADD`/`MSUB` at `32`/`64` bits) specification. -/
+theorem armMulAdd_spec {h : Host} {k w : Nat} {isSub : Bool} {rn rm ra rd : Reg}
+    {c : List Directive} {clob : FlagMask} {vn vm va : BitVec w} {s : MachineData}
+    {post : MachineState → Prop}
+    (hc : armMulAdd w isSub rn rm ra rd = some (c, clob))
+    (hrn : GprHolds (armMach.getGpr s rn) (.bits w) vn)
+    (hrm : GprHolds (armMach.getGpr s rm) (.bits w) vm)
+    (hra : GprHolds (armMach.getGpr s ra) (.bits w) va) :
+    armMach.FallsTo armCondReads h k c (rd :: armScratch) [] clob s
+      (fun s' =>
+        let res : BitVec w := if isSub then va - vn * vm else va + vn * vm
+        GprHolds (armMach.getGpr s' rd) (.bits w) res ∧
+        (w = 32 → armGpr.zeroUpper32MulAdd = true → armMach.getGpr s' rd = res.setWidth 64) ∧
+        armMach.mem s' = armMach.mem s) post := by
+  dsimp only [armMulAdd, emitCleanPair] at hc
+  rcases Option.map_eq_some_iff.mp hc with ⟨⟨ci, cl'⟩, hci, hpair⟩
+  cases hpair
+  dsimp only [armMulAddIns] at hci
+  split at hci; · cases hci
+  rename_i hwNot
+  have hw : w = 32 ∨ w = 64 := by
+    have h1 : (w == 32 || w == 64) = true := not_not_eq_true hwNot
+    simpa [Bool.or_eq_true, beq_iff_eq] using h1
+  cases rn with | SP => cases hci | reg n =>
+  cases rm with | SP => cases hci | reg m =>
+  cases ra with | SP => cases hci | reg a =>
+  cases rd with | SP => cases hci | reg d =>
+  simp only [Option.some.injEq, Prod.mk.injEq] at hci
+  rcases hci with ⟨rfl, rfl⟩
+  have hgn : (s.regs.getXReg n).toBitVec.setWidth w = vn := by
+    simpa [armMach, get_reg, GprHolds] using hrn.2
+  have hgm : (s.regs.getXReg m).toBitVec.setWidth w = vm := by
+    simpa [armMach, get_reg, GprHolds] using hrm.2
+  have hga : (s.regs.getXReg a).toBitVec.setWidth w = va := by
+    simpa [armMach, get_reg, GprHolds] using hra.2
+  letI := h
+  refine armFallsTo_of_wp ?_
+  have mkFr : ∀ v, armMach.Frame armCondReads s (wr s d v) (.reg d :: armScratch) [] maskNone :=
+    fun v => ⟨fun r hr => get_wr_of_ne s d v r (fun e => hr (e ▸ List.mem_cons_self)),
+      fun v => Empty.elim v, fun _ _ => rfl⟩
+  rcases hw with rfl | rfl <;> cases isSub
+  · rw [show armWidthOf 32 = .W32 from rfl]
+    simp only [emitClean_cons, emitClean_nil, Bool.false_eq_true, ↓reduceIte]
+    refine armWp_mono (armDirFallsTo_wp (Q := fun s' => s' = wr s d ((va + vn * vm).setWidth 64))
+        fun {_} p next jmp Q hk => by
+          simp only [t_step_simp, RegWidth.bits, MemWidth.bits, hgn, hgm, hga]
+          rw [BitVec.add_comm]; exact hk _ rfl) fun s' hs' => by
+      subst hs'
+      refine ⟨⟨⟨by decide, ?_⟩, fun _ _ => ?_, rfl⟩, mkFr _⟩
+      · simp [get_wr_same]
+      · simp [get_wr_same]
+  · rw [show armWidthOf 32 = .W32 from rfl]
+    simp only [emitClean_cons, emitClean_nil, ↓reduceIte]
+    refine armWp_mono (armDirFallsTo_wp (Q := fun s' => s' = wr s d ((va - vn * vm).setWidth 64))
+        fun {_} p next jmp Q hk => by
+          simp only [t_step_simp, RegWidth.bits, MemWidth.bits, hgn, hgm, hga]
+          exact hk _ rfl) fun s' hs' => by
+      subst hs'
+      refine ⟨⟨⟨by decide, ?_⟩, fun _ _ => ?_, rfl⟩, mkFr _⟩
+      · simp [get_wr_same]
+      · simp [get_wr_same]
+  · rw [show armWidthOf 64 = .W64 from rfl]
+    simp only [emitClean_cons, emitClean_nil, Bool.false_eq_true, ↓reduceIte]
+    refine armWp_mono (armDirFallsTo_wp (Q := fun s' => s' = wr s d (va + vn * vm))
+        fun {_} p next jmp Q hk => by
+          simp only [t_step_simp, RegWidth.bits, MemWidth.bits,
+            BitVec.setWidth_eq] at hgn hgm hga ⊢
+          rw [hgn, hgm, hga, BitVec.add_comm]; exact hk _ rfl) fun s' hs' => by
+      subst hs'
+      refine ⟨⟨⟨by decide, ?_⟩, fun h32 _ => absurd h32 (by decide), rfl⟩, mkFr _⟩
+      simp [get_wr_same]
+  · rw [show armWidthOf 64 = .W64 from rfl]
+    simp only [emitClean_cons, emitClean_nil, ↓reduceIte]
+    refine armWp_mono (armDirFallsTo_wp (Q := fun s' => s' = wr s d (va - vn * vm))
+        fun {_} p next jmp Q hk => by
+          simp only [t_step_simp, RegWidth.bits, MemWidth.bits,
+            BitVec.setWidth_eq] at hgn hgm hga ⊢
+          rw [hgn, hgm, hga]; exact hk _ rfl) fun s' hs' => by
+      subst hs'
+      refine ⟨⟨⟨by decide, ?_⟩, fun h32 _ => absurd h32 (by decide), rfl⟩, mkFr _⟩
+      simp [get_wr_same]
+
 /-- Verified AArch64 scalar `GprTarget` specification. -/
 theorem armGprSpec : GprTarget armMach armGpr armScratch where
   negCond_reads := armNegCond_reads; negCond_eval s c := armNegCond_interp c s.status
@@ -1997,6 +2079,11 @@ theorem armCmpZeroJcc_noLab {co : CmpOp} {n : Nat} {r : Reg} {l : Sym}
 theorem armTestJcc_noLab {neg : Bool} {n : Nat} {r : Reg} {mask : BitVec n} {l : Sym}
     {c : List Directive} {clob : FlagMask}
     (hc : armGpr.testJcc neg n r mask l = some (c, clob)) (lab : Sym) :
+    Kraken.Directive.label lab ∉ c := emitCleanPair_noLab hc lab
+
+theorem armMulAdd_noLab {w : Nat} {isSub : Bool} {rn rm ra rd : Reg}
+    {c : List Directive} {clob : FlagMask}
+    (hc : armMulAdd w isSub rn rm ra rd = some (c, clob)) (lab : Sym) :
     Kraken.Directive.label lab ∉ c := emitCleanPair_noLab hc lab
 
 end LeanQbe.T.Arm64
