@@ -11,10 +11,11 @@ public import LeanQbe.T.Examples.Cec.HybLink
 public import LeanQbe.T.Examples.Bitblast.Proofs.AriscaNative
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.ProjectElab
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.C0StepRules
 
 /-!
 # CEC v2 Hybrid FastInterp Base-0 Wrapper Proofs (`FastInterp.CecHybridFiLemmas`)
@@ -44,7 +45,6 @@ namespace LeanQbe.T.Examples.FastInterp
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Wasm
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.Arisca.WasmFull
 open LeanQbe.T.Examples.Arisca.Spec.Lib

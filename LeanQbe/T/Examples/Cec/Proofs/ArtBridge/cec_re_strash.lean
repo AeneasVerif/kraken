@@ -17,7 +17,6 @@ import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Common.Arena
 import LeanQbe.T.Examples.Cec.Model.Strash
 import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas

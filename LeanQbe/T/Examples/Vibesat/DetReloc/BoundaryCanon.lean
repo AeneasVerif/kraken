@@ -20,8 +20,9 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.C0StepRules
 
 /-!
 # Vibesat Wasm-Level Same-Placement Canonicalization & Recombination

@@ -13,9 +13,10 @@ public import LeanQbe.T.Examples.Vibesat.DetReloc.DetEnv
 import LeanQbe.T.FastInterp.DetBridgeLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.ProjectElab
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.C0StepRules
 
 /-!
 # Vibesat FastInterp Base-0 Wrapper Proofs (`FastInterp.VibesatFiLemmas`)

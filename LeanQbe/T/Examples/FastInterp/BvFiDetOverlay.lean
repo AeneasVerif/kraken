@@ -12,10 +12,10 @@ import LeanQbe.T.InlinePlanLemmas
 import LeanQbe.T.OptLemmas
 import LeanQbe.T.Det.Frame
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # Bitblast `opsDet` & Kissat Overlay Discharge (`FastInterp.BvFiDetOverlay`)
