@@ -1910,24 +1910,9 @@ public theorem kissat_sparse_collect_impl_wp (Γ : Env)
                 exact hJp (0, 0, 0) m (preSweep_zero_ok hb hlen hw hnd hrmk0 hm)
             · ftactic =>
                 exact hJp (0, 0, 0) m (preSweep_zero_ok hb hlen hw hnd hrmk0 hm)
-        refine wp_join0 (fun m' => m' = m ∧ (use_first_red = true ∨ 0 < h.cur_level.toNat)) ?_ ?_
-        · rintro _ m' ⟨rfl, hcond⟩
-          rw [Blocks.get_here]; dsimp only
-          exact preSweep_enter hcond
-        · intro Js hJs
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                have hufr : use_first_red = true := by assumption
-                exact ⟨rfl, Or.inl hufr⟩
-            · ftactic =>
-                exact hJp (0, 0, 0) m (preSweep_zero_ok hb hlen hw hnd hrmk0 hm)
-            · ftactic =>
-                have hne : ¬h.cur_level = 0#64 := by assumption
-                have hcl_pos : 0 < h.cur_level.toNat :=
-                  Nat.pos_of_ne_zero fun hz => hne (BitVec.eq_of_toNat_eq hz)
-                exact ⟨rfl, Or.inr hcl_pos⟩
-            · ftactic =>
-                exact hJp (0, 0, 0) m (preSweep_zero_ok hb hlen hw hnd hrmk0 hm)
+        by_cases hufr : use_first_red = true
+        · exact wp_jnz_true hufr (preSweep_enter (Or.inl hufr))
+        · simp only [Bool.not_eq_true] at hufr
+          exact wp_jnz_false hufr (hJp (0, 0, 0) m (preSweep_zero_ok hb hlen hw hnd hrmk0 hm))
 
 end LeanQbe.T.Examples.Kissat.Proofs.Collect
