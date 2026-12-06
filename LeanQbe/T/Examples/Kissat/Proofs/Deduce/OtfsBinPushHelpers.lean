@@ -6,10 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.OtfsBinHelpers
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # Push-Pair and Watch-Scan Helpers for `kissat_binary_on_the_fly_strengthen`

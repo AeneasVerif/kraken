@@ -11,10 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_dec_clause_count
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Src.Deduce
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `kissat_binary_on_the_fly_strengthen`

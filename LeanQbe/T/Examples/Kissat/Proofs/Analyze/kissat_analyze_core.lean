@@ -9,11 +9,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_and_minimize
 public import LeanQbe.T.Examples.Kissat.Src.Analyze
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.CoreDeps
 import LeanQbe.T.Examples.Kissat.Proofs.Analyze.AnalyzeCoreSteps
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # WP Soundness Proof for `kissat_analyze_core` (`Proofs.Analyze.kissat_analyze_core`)

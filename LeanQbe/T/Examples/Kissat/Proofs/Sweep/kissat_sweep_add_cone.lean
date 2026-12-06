@@ -21,11 +21,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Trail
 import LeanQbe.T.Logic.Arith
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -38,8 +34,8 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
 
-open Std Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.C0HeadStep LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open Std Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Kitten LeanQbe.T.Examples.Kissat.Spec.Sweep
@@ -497,7 +493,7 @@ private theorem cone_occ_drop_garb_wp {Γ : Env}
   unfold dimacsBound at hmv_lt hac_lt
   rw [← hptrs.2.2.2.2.2.1]; unfold coneOccDropGarbExpr
   rw [cone_arrSet_carve_fwdMark h vs_k] at hmk
-  c0_hcall hFwdMark
+  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals]; simp only [Arg.val_var]; apply hFwdMark
   refine ⟨h, vs_k.arena, vs_k.values, vs_k.flags,
     ArrSet h [.tmp_lits, .watch_vec, .repr, .watch_stk, .shrink_stk,
       .work_stk1, .tarjan_mark, .glue_used, .scratch_buf] vs_k ⋆ R,
@@ -1150,7 +1146,7 @@ private theorem cone_watch_loop_wp {Γ : Env}
       lit.toNat st.2.2.2.2.2.toNat (pWEnd.toNat - st.2.2.2.2.2.toNat) ∧
     ∃ h_w vs_w, ConeBase F0 F_cur h0 vs0 h_w vs_w cv qi_l st.2.2.1.toNat st.1 st.2.2.2.2.1 ∧
       (Eq (h_w.At hp) ⋆ ArrSet h_w sweepConeArrs vs_w ⋆ R) mw
-  refine wp_while_state
+  refine wp_while_record_mem
     (fun s : JwSt => (s.1, s.2.1, s.2.2.1, s.2.2.2.1, s.2.2.2.2.1, s.2.2.2.2.2, ()))
     (fun st => pWEnd.toNat - st.2.2.2.2.2.toNat) JwInv ?_ ?_
   · exact fun Jw hJw => hJw (swN0, swOvf0, nv0, nc0, lim0, pOff) m
@@ -1314,7 +1310,7 @@ private theorem cone_layer_loop_wp {Γ : Env}
     ∃ h_l vs_l, ArrLensOk h0 sweepConeArrs vs_l ∧ ConeRoEq vs0 vs_l ∧ ConeGuOk h0 vs0 vs_l ∧
       ConeSwRefsOk h0 vs0 vs_l st.1 ∧ ConeInv F0 F_cur h0 vs0 h_l vs_l st.2.2.1.toNat st.2.2.2.2.2 ∧
       (Eq (h_l.At hp) ⋆ ArrSet h_l sweepConeArrs vs_l ⋆ R) ml
-  refine wp_while_state
+  refine wp_while_record_mem
     (fun s : JllSt => (s.1, s.2.1, s.2.2.1, s.2.2.2.1, s.2.2.2.2.1, s.2.2.2.2.2, ()))
     (fun st => layerEnd.toNat - st.2.2.2.2.1.toNat) JllInv ?_ ?_
   · exact fun Jll hJll => hJll (swN0, swOvf0, nv0, nc0, layerStart, lim0) m
@@ -1357,7 +1353,7 @@ private theorem cone_layer_loop_wp {Γ : Env}
         layerEnd.toNat ≤ st.2.2.1.toNat ∧ ∃ h_p vs_p,
           ConeBase F0 F_cur h0 vs0 h_p vs_p cv qi_l st.2.2.1.toNat st.1 st.2.2.2.2.1 ∧
           (Eq (h_p.At hp) ⋆ ArrSet h_p sweepConeArrs vs_p ⋆ R) mp
-      refine wp_while_state
+      refine wp_while_record_mem
         (fun s : JpolSt => (s.1, s.2.1, s.2.2.1, s.2.2.2.1, s.2.2.2.2.1, s.2.2.2.2.2, ()))
         (fun st => 2 - st.2.2.2.2.2.toNat) JpolInv ?_ ?_
       · exact fun Jpol hJpol => hJpol (swN_l, swOvf_l, nv_l, nc_l, lim_l, 0#32) ml
@@ -1951,7 +1947,7 @@ private theorem cone_exit_swept_wp {Γ : Env}
             exact sep_cast hm1_ex (by ac_rfl)
           have har'_len : ar'.length = h.arena_cap.toNat := by
             rw [hh.arena_cap, List.length_set, cone_len_ar hl_c]
-          c0_hcall hArenaNext
+          apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hArenaNext
           refine ⟨h, ar', ArrSet h (sweepConeArrs.erase .arena) vs_c ⋆ R,
             ⟨by rw [hh.arena_len, hh.arena_cap]; exact hal_le, har'_len,
              by rw [hh.arena_cap]; omega⟩,
@@ -2183,7 +2179,7 @@ private theorem cone_jd_loop_wp {Γ : Env}
       ConeSwRefsOk h0 vs0 vs_d st.1 ∧
       ConeInv F0 F_cur h0 vs0 h_d vs_d st.2.2.1.toNat st.2.2.2.2.2.2 ∧
       (Eq (h_d.At hp) ⋆ ArrSet h_d sweepConeArrs vs_d ⋆ R) md
-  refine wp_while_state
+  refine wp_while_record_mem
     (fun s : JdSt =>
       (s.1, s.2.1, s.2.2.1, s.2.2.2.1, s.2.2.2.2.1, s.2.2.2.2.2.1, s.2.2.2.2.2.2, ()))
     (fun st => dlim.toNat - st.2.2.2.2.2.1.toNat) JdInv ?_ ?_
@@ -2256,7 +2252,119 @@ private theorem cone_kitten_max_vars_use {k : Tup Val [i64] → Expr Val Cont [i
     (h : wp Γ Q X (k (BitVec.ofNat 64 (kittenMaxVars cap.toNat), ())) m) :
     kittenMaxVarsSpec (cap, ()) m (fun r m' => wp Γ Q X (k r) m') X := h
 
-set_option maxRecDepth 8192 in
+private theorem cone_e_let {V L rs ts} {op₁ op₂ : Op V ts} {k₁ k₂ : Tup V ts → Expr V L rs}
+    (ho : op₁ = op₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.let_ op₁ k₁ = Expr.let_ op₂ k₂ := by
+  subst ho; exact congrArg (Expr.let_ op₁) (funext hk)
+private theorem cone_e_load {V L rs t} {a₁ a₂ : Arg V i64} {k₁ k₂ : V t → Expr V L rs}
+    (ha : a₁ = a₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.load t a₁ k₁ = Expr.load t a₂ k₂ := by
+  subst ha; exact congrArg (Expr.load t a₁) (funext hk)
+private theorem cone_e_store {V L rs t} {v₁ v₂ : Arg V t} {a₁ a₂ : Arg V i64}
+    {k₁ k₂ : Expr V L rs} (hv : v₁ = v₂) (ha : a₁ = a₂) (hk : k₁ = k₂) :
+    Expr.store v₁ a₁ k₁ = Expr.store v₂ a₂ k₂ := by subst hv; subst ha; subst hk; rfl
+private theorem cone_e_call {V L rs} (f : Sym) {as bs : List Ty}
+    {a₁ a₂ : Tup (Arg V) as} {k₁ k₂ : Tup V bs → Expr V L rs}
+    (ha : a₁ = a₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.call f a₁ k₁ = Expr.call f a₂ k₂ := by
+  subst ha; exact congrArg (Expr.call f a₁) (funext hk)
+private theorem cone_e_jnz {V L rs} {c₁ c₂ : Arg V Ty.bool} {t₁ t₂ e₁ e₂ : Expr V L rs}
+    (hc : c₁ = c₂) (ht : t₁ = t₂) (he : e₁ = e₂) : Expr.jnz c₁ t₁ e₁ = Expr.jnz c₂ t₂ e₂ := by
+  subst hc; subst ht; subst he; rfl
+private theorem cone_e_grp {V L rs sig} {b₁ b₂ : Tup L sig → Blocks V L rs sig}
+    {k₁ k₂ : Tup L sig → Expr V L rs} (hb : ∀ j, b₁ j = b₂ j) (hk : ∀ j, k₁ j = k₂ j) :
+    Expr.group b₁ k₁ = Expr.group b₂ k₂ := by rw [funext hb, funext hk]
+private theorem cone_e_cons {V L rs ts sig} {h₁ h₂ : Tup V ts → Expr V L rs}
+    {t₁ t₂ : Blocks V L rs sig} (hh : ∀ x, h₁ x = h₂ x) (ht : t₁ = t₂) :
+    Blocks.cons h₁ t₁ = Blocks.cons h₂ t₂ := by rw [funext hh, ht]
+
+local syntax "cone_p1" : tactic
+local macro_rules
+  | `(tactic| cone_p1) => `(tactic| first
+      | refine cone_e_let rfl (fun _ => ?_) | refine cone_e_load rfl (fun _ => ?_)
+      | refine cone_e_store rfl rfl ?_ | refine cone_e_call _ rfl (fun _ => ?_)
+      | refine cone_e_jnz rfl ?_ ?_ | refine cone_e_grp (fun _ => ?_) (fun _ => ?_)
+      | refine cone_e_cons (fun _ => ?_) ?_ | exact rfl)
+local syntax "cone_p4" : tactic
+local macro_rules | `(tactic| cone_p4) => `(tactic|
+  (all_goals try cone_p1); (all_goals try cone_p1);
+  (all_goals try cone_p1); (all_goals try cone_p1))
+local syntax "cone_p16" : tactic
+local macro_rules | `(tactic| cone_p16) => `(tactic| cone_p4; cone_p4; cone_p4; cone_p4)
+local syntax "cone_p64" : tactic
+local macro_rules | `(tactic| cone_p64) => `(tactic| cone_p16; cone_p16; cone_p16; cone_p16)
+
+private def coneEntryExpr (hp : Val i64) (root_v : Val i32) : Expr Val Cont [i64] :=
+  let o64 (c : OpCode [i64, i64] [i64]) (a b : Arg Val i64) := Op.mk c (a, b, ())
+  let sx (a : Arg Val i32) := Op.mk (.sext 32 64) (a, ())
+  let zx (a : Arg Val i32) := Op.mk (.zext 32 64) (a, ())
+  let tr (a : Val i64) := Op.mk (.trunc 64 32) (.var a, ())
+  let c32 (op : CmpOp) (a b : Arg Val i32) := Op.mk (.cmp op i32 .bool rfl) (a, b, ())
+  let fld (t : Ty) (off : BitVec 64) (k : Val t → Expr Val Cont [i64]) :=
+    .let_ (o64 (.add i64) (.var hp) (.imm off)) fun x => .load t (.var x.1) k
+  let idxS (b : Val i64) (i : BitVec 32) (k : Val i64 → Expr Val Cont [i64]) :=
+    .let_ (sx (.imm i)) fun p => .let_ (o64 (.mul i64) (.var p.1) (.imm 4)) fun q =>
+    .let_ (o64 (.add i64) (.var b) (.var q.1)) fun r => k r.1
+  let idxZ (b : Val i64) (a : Arg Val i32) (k : Val i64 → Expr Val Cont [i64]) :=
+    .let_ (zx a) fun p => .let_ (o64 (.mul i64) (.var p.1) (.imm 4)) fun q =>
+    .let_ (o64 (.add i64) (.var b) (.var q.1)) fun r => k r.1
+  let sel (c : CmpOp) (a b t e : Arg Val i32) (k : Val i32 → Expr Val Cont [i64]) :=
+    .group (sig := [[i32]]) (fun _J => .cons (fun v => k v.1) .nil) fun J =>
+    .let_ (c32 c a b) fun p => .jnz (.var p.1) (.jump J.1 (t, ())) (.jump J.1 (e, ()))
+  fld i64 928 fun ld1 =>
+  .call (as := [i64]) (bs := [i64]) "kitten_max_vars" (.var ld1, ()) fun r2 =>
+  .let_ (tr r2.1) fun x3 => .let_ (c32 .eq (.var x3.1) (.imm 0)) fun x4 =>
+  .jnz (.var x4.1) (.ret (.imm 0, ()))
+  (.let_ (Op.mk (.mul i32) (.var x3.1, .imm 3, ())) fun x6 =>
+  fld i64 432 fun ld8 =>
+  idxS ld8 0 fun x11 => .load i32 (.var x11) fun ld12 => .let_ (zx (.var ld12)) fun x13 =>
+  idxS ld8 1 fun x16 => .load i32 (.var x16) fun ld17 => .let_ (zx (.var ld17)) fun x18 =>
+  .let_ (sx (.imm 32)) fun x19 => .let_ (o64 (.shl i64) (.var x18.1) (.var x19.1)) fun x20 =>
+  .let_ (o64 (.or i64) (.var x13.1) (.var x20.1)) fun x21 =>
+  .let_ (o64 (.add i64) (.var x21.1) (.imm 1)) fun x22 =>
+  idxS ld8 0 fun x25 => .let_ (tr x22.1) fun x26 => .store (.var x26.1) (.var x25)
+  (idxS ld8 1 fun x30 => .let_ (sx (.imm 32)) fun x31 =>
+    .let_ (o64 (.lshr i64) (.var x22.1) (.var x31.1)) fun x32 =>
+    .let_ (tr x32.1) fun x33 => .store (.var x33.1) (.var x30)
+  (idxS ld8 2 fun x37 => .let_ (tr x21.1) fun x38 => .store (.var x38.1) (.var x37)
+  (idxS ld8 3 fun x42 => .let_ (sx (.imm 32)) fun x43 =>
+    .let_ (o64 (.lshr i64) (.var x21.1) (.var x43.1)) fun x44 =>
+    .let_ (tr x44.1) fun x45 => .store (.var x45.1) (.var x42)
+  (idxZ ld8 (.imm 28) fun x49 => .load i32 (.var x49) fun ld50 =>
+  sel .ugt (.var ld50) (.imm 5) (.imm 5) (.var ld50) fun v51 =>
+  .let_ (Op.mk (.shl i32) (.imm 256, .var v51, ())) fun x52 =>
+  .let_ (Op.mk (.shl i32) (.imm 1024, .var v51, ())) fun x53 =>
+  sel .ugt (.var v51) (.imm 0) (.imm 3) (.imm 2) fun v54 =>
+  fld i64 848 fun ld56 => fld i64 864 fun ld58 => fld i64 416 fun ld60 =>
+  fld i64 768 fun ld62 => fld i64 104 fun ld64 => fld i64 120 fun ld66 =>
+  fld i64 112 fun ld68 => fld i64 64 fun ld70 => fld i64 136 fun ld72 =>
+  fld i64 800 fun ld74 => fld i64 816 fun ld76 =>
+  sel .ult (.var x3.1) (.var x52.1) (.var x3.1) (.var x52.1) fun v77 =>
+  sel .ult (.var x6.1) (.var x53.1) (.var x6.1) (.var x53.1) fun v78 =>
+  .call (as := [i64, i32]) (bs := []) "kitten_init" (.var hp, .var x3.1, ()) fun _ =>
+  fld i64 920 fun ld81 => .let_ (Op.mk (.shl i32) (.var x3.1, .imm 1, ())) fun x82 =>
+  .let_ (Op.mk (.add i32) (.imm 1280, .var x82.1, ())) fun x83 =>
+  idxZ ld81 (.var x83.1) fun x86 => idxS x86 25 fun x89 => .store (t := i32) (.imm 0) (.var x89)
+  (fld i64 920 fun ld92 => idxZ ld92 (.imm 1280) fun x95 =>
+  idxS ld8 35 fun x98 => .store (t := i32) (.imm 0) (.var x98)
+  (idxS ld56 0 fun x102 => .store (.var root_v) (.var x102)
+  (idxS x95 0 fun x106 => .store (t := i32) (.imm 4294967295) (.var x106)
+  (idxZ ld58 (.var root_v) fun x110 => .store (t := i32) (.imm 1) (.var x110)
+  (coneJdLoopExpr hp ld8 ld70 ld74 ld76 ld58 ld72 ld56 ld60 ld64 ld66 ld68 x95 x86
+    (.var ld62) x3.1 v54 v77 v78))))))))))
+
+local syntax "cone_unfold1" : tactic
+local macro_rules | `(tactic| cone_unfold1) => `(tactic| first
+  | rw [coneJdLoopExpr.eq_def] | rw [coneExitGu4Expr.eq_def] | rw [coneExitShrinkExpr.eq_def]
+  | rw [coneExitSweptExpr.eq_def] | rw [coneLayerLoopExpr.eq_def] | rw [coneWatchLoopExpr.eq_def]
+  | rw [coneOccWatchBodyExpr.eq_def] | rw [coneOccClauseExpr.eq_def] | rw [coneOccScanExpr.eq_def]
+  | rw [coneOccDropGarbExpr.eq_def] | rw [coneBinWatchBodyExpr.eq_def]
+  | rw [coneBinWatchAdd2Expr.eq_def] | rw [coneBinUnitCallExpr.eq_def]
+  | rw [coneAddClauseBlockExpr.eq_def] | rw [coneOccAddClauseBlockExpr.eq_def]
+  | rw [coneRollbackLoopExpr.eq_def])
+
+private theorem cone_body_eq (hp : Val i64) (root_v : Val i32) :
+    kissat_sweep_add_cone_body Val Cont (hp, root_v, ()) = coneEntryExpr hp root_v := by
+  rw [kissat_sweep_add_cone_body.eq_def, coneEntryExpr.eq_def]
+  repeat (first | cone_p1 | cone_unfold1)
+
 /-- FrameCalc WP soundness proof for `kissat_sweep_add_cone`. -/
 public theorem kissat_sweep_add_cone_wp (Γ : Env)
     (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
@@ -2278,8 +2386,9 @@ public theorem kissat_sweep_add_cone_wp (Γ : Env)
   have hdwatches : DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
       vs0.arena vs0.watch_vec vs0.watch_stk := by
     simpa only [ModeWatchesInv, hdense.dense_nz, ite_false] using hdense.witness.watches
-  unfold Func.wp; rw [kissat_sweep_add_cone_body.eq_def]; sym => fsteps_nogrp; ftactic =>
-  c0_hcall hMaxV; apply cone_kitten_max_vars_use
+  unfold Func.wp; rw [cone_body_eq]; dsimp only [coneEntryExpr]; sym => fsteps_nogrp; ftactic =>
+  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hMaxV
+  apply cone_kitten_max_vars_use
   have hmv_nz : (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32 ≠ 0#32 := by
     intro h0; have h1 := congrArg BitVec.toNat h0; have := hmv_bounds.1
     rw [hmv_eq, hmv_nat, show (0#32 : BitVec 32).toNat = 0 from rfl] at h1; omega
@@ -2320,7 +2429,7 @@ public theorem kissat_sweep_add_cone_wp (Γ : Env)
   clear hm_gu
   rw [cone_arrSet_carve_init h vs_gu0] at hm_gu_full
   sym => fsteps_nogrp; ftactic =>
-  c0_hcall hInit
+  apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hInit
   refine ⟨h, gu0, vs0.scratch_buf,
     ArrSet h [.values, .flags, .tmp_lits, .watch_vec, .repr, .arena, .watch_stk,
       .shrink_stk, .work_stk1, .tarjan_mark] vs_gu0 ⋆ R,
@@ -2373,32 +2482,10 @@ public theorem kissat_sweep_add_cone_wp (Γ : Env)
     rw [hpk_s1] at hpk_s2
     rw [← hpk_tm, ← hpk_ws, ← hpk_g2, ← hpk_s2]
     exact sep_cast hm_d (by simp only [sep_assoc])
-  refine (congrArg (fun e => wp Γ Q X e m_d) (show _ = coneJdLoopExpr hp h.glue_used h.values
-    h.flags h.repr h.tarjan_mark h.tmp_lits h.work_stk1 h.shrink_stk h.watch_vec h.watch_stk
-    h.arena (h.scratch_buf + BitVec.setWidth 64 1280#32 * 4)
-    (h.scratch_buf + BitVec.setWidth 64 (1280#32 + BitVec.setWidth 32 (BitVec.ofNat 64
-      (kittenMaxVars h.scratch_cap.toNat)) <<< 1) * 4)
-    (Arg.var h.max_vars)
-    (BitVec.setWidth 32 (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)))
-    dlim mvC mcC from ?_)).mpr ?_
-  · unfold coneJdLoopExpr coneExitGu4Expr coneExitShrinkExpr coneExitSweptExpr
-      coneLayerLoopExpr coneWatchLoopExpr coneOccWatchBodyExpr coneOccClauseExpr coneOccScanExpr
-      coneOccDropGarbExpr coneBinWatchBodyExpr coneBinWatchAdd2Expr coneBinUnitCallExpr
-      coneAddClauseBlockExpr coneOccAddClauseBlockExpr coneRollbackLoopExpr
-    repeat first | rfl |
-      (refine congr (congrArg Expr.group (funext fun _ => congr (congrArg Blocks.cons
-        (funext fun _ => ?_)) rfl)) rfl) |
-      (refine congr (congrArg Expr.group (funext fun _ => congr (congrArg Blocks.cons
-        (funext fun _ => rfl)) rfl)) (funext fun _ => ?_)) |
-      refine congrArg (Expr.group _) (funext fun _ => ?_) |
-      refine congr (congrArg Blocks.cons (funext fun _ => ?_)) rfl |
-      refine congrArg (Expr.let_ _) (funext fun _ => ?_) |
-      refine congrArg (Expr.load _ _) (funext fun _ => ?_) |
-      refine congrArg (Expr.store _ _) ?_ |
-      refine congrArg (Expr.call _ _) (funext fun _ => ?_) |
-      refine congr (congrArg (Expr.jnz _) rfl) ?_ | refine congrArg (Expr.jnz _ · _) ?_ |
-      refine congrArg (Expr.jnz _ _) ?_
-  · exact cone_jd_loop_wp hAddImp hFwdMark hArenaNext hb hmin hlen0 hdwatches rfl hk_raw rfl
-      (hmv_eq ▸ hmv_nat) hdlim_le hlen1 hro1 hgu1 hsw1 hcone1 hmd_full hQ
+  have hjd := cone_jd_loop_wp (Q := Q) (X := X) (aSwMax := .var h.max_vars)
+    (mvC := mvC) (mcC := mcC) hAddImp hFwdMark hArenaNext hb hmin hlen0 hdwatches rfl hk_raw rfl
+    (hmv_eq ▸ hmv_nat) hdlim_le hlen1 hro1 hgu1 hsw1 hcone1 hmd_full hQ
+  refine Eq.mpr (congrArg (fun e : Expr Val Cont [i64] => wp Γ Q X e m_d) ?_) hjd
+  rw [hk_raw]; rfl
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

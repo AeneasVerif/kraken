@@ -10,10 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_minimize_mark
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_lower_literal
 import LeanQbe.T.Examples.Kissat.Proofs.Minimize.ShrinkBlkHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Minimize.ShrinkBlkLoops
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `kissat_shrink_block` (`Proofs.Minimize.kissat_shrink_block`)

@@ -19,10 +19,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.PartHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.DriverHelpers
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.Bytes
 
 /-! # FrameCalc WP Soundness for `kissat_sweep_variables` (`Proofs.Sweep`) -/
@@ -35,8 +32,9 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
 
 open Std.Sat LeanQbe.T LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense LeanQbe.T.Examples.Kissat.Spec.Kitten
-open LeanQbe.T.Examples.Kissat.Spec.Sweep LeanQbe.T.Examples.Kissat.Src.Sweep LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Kissat.Spec.Sweep LeanQbe.T.Examples.Kissat.Src.Sweep
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
 /-! ## 1. Pure C0 AST Shorthands -/
 
@@ -372,10 +370,52 @@ private def swVarsTopAst (hp budget tlim : Val i64) : Expr Val Cont [i64] :=
 
 end SwVarsAst
 
+private theorem vs_e_let {V L rs ts} {op₁ op₂ : Op V ts} {k₁ k₂ : Tup V ts → Expr V L rs}
+    (ho : op₁ = op₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.let_ op₁ k₁ = Expr.let_ op₂ k₂ := by
+  subst ho; exact congrArg (Expr.let_ op₁) (funext hk)
+private theorem vs_e_load {V L rs t} {a₁ a₂ : Arg V i64} {k₁ k₂ : V t → Expr V L rs}
+    (ha : a₁ = a₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.load t a₁ k₁ = Expr.load t a₂ k₂ := by
+  subst ha; exact congrArg (Expr.load t a₁) (funext hk)
+private theorem vs_e_store {V L rs t} {v₁ v₂ : Arg V t} {a₁ a₂ : Arg V i64}
+    {k₁ k₂ : Expr V L rs} (hv : v₁ = v₂) (ha : a₁ = a₂) (hk : k₁ = k₂) :
+    Expr.store v₁ a₁ k₁ = Expr.store v₂ a₂ k₂ := by subst hv; subst ha; subst hk; rfl
+private theorem vs_e_call {V L rs} (f : Sym) {as bs : List Ty}
+    {a₁ a₂ : Tup (Arg V) as} {k₁ k₂ : Tup V bs → Expr V L rs}
+    (ha : a₁ = a₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.call f a₁ k₁ = Expr.call f a₂ k₂ := by
+  subst ha; exact congrArg (Expr.call f a₁) (funext hk)
+private theorem vs_e_jnz {V L rs} {c₁ c₂ : Arg V Ty.bool} {t₁ t₂ e₁ e₂ : Expr V L rs}
+    (hc : c₁ = c₂) (ht : t₁ = t₂) (he : e₁ = e₂) : Expr.jnz c₁ t₁ e₁ = Expr.jnz c₂ t₂ e₂ := by
+  subst hc; subst ht; subst he; rfl
+private theorem vs_e_grp {V L rs sig} {b₁ b₂ : Tup L sig → Blocks V L rs sig}
+    {k₁ k₂ : Tup L sig → Expr V L rs} (hb : ∀ j, b₁ j = b₂ j) (hk : ∀ j, k₁ j = k₂ j) :
+    Expr.group b₁ k₁ = Expr.group b₂ k₂ := by rw [funext hb, funext hk]
+private theorem vs_e_cons {V L rs ts sig} {h₁ h₂ : Tup V ts → Expr V L rs}
+    {t₁ t₂ : Blocks V L rs sig} (hh : ∀ x, h₁ x = h₂ x) (ht : t₁ = t₂) :
+    Blocks.cons h₁ t₁ = Blocks.cons h₂ t₂ := by rw [funext hh, ht]
+
+local syntax "vs_p1" : tactic
+local macro_rules
+  | `(tactic| vs_p1) => `(tactic| first
+      | refine vs_e_let rfl (fun _ => ?_) | refine vs_e_load rfl (fun _ => ?_)
+      | refine vs_e_store rfl rfl ?_ | refine vs_e_call _ rfl (fun _ => ?_)
+      | refine vs_e_jnz rfl ?_ ?_ | refine vs_e_grp (fun _ => ?_) (fun _ => ?_)
+      | refine vs_e_cons (fun _ => ?_) ?_ | exact rfl)
+local syntax "vs_p4" : tactic
+local macro_rules | `(tactic| vs_p4) => `(tactic|
+  (all_goals try vs_p1); (all_goals try vs_p1); (all_goals try vs_p1); (all_goals try vs_p1))
+local syntax "vs_p16" : tactic
+local macro_rules | `(tactic| vs_p16) => `(tactic| vs_p4; vs_p4; vs_p4; vs_p4)
+local syntax "vs_p64" : tactic
+local macro_rules | `(tactic| vs_p64) => `(tactic| vs_p16; vs_p16; vs_p16; vs_p16)
+
 private theorem swVarsTopAst_rfl (hp budget tlim : BitVec 64) :
     kissat_sweep_variables_body Val Cont (hp, budget, tlim, ()) =
       swVarsTopAst hp budget tlim := by
-  set_option maxRecDepth 8192 in rfl
+  rw [kissat_sweep_variables_body.eq_def]; dsimp only
+  unfold swVarsTopAst swVarsInitSchedAst swVarsLoadSchedAst swVarsCollectAst
+    swVarsMarkIncAst swVarsInitReprAst swVarsMainLoopAst swVarsMainBodyAst
+    swVarsEqSchedAst swVarsPostAst swVarsPostEndAst
+  vs_p64; vs_p64; vs_p64; vs_p64; vs_p64; vs_p64; vs_p64; vs_p64
 
 attribute [irreducible] swVarsPostEndAst swVarsPostAst swVarsEqSchedAst swVarsMainBodyAst
   swVarsMainLoopAst swVarsInitReprAst swVarsMarkIncAst swVarsCollectAst swVarsLoadSchedAst
@@ -759,7 +799,7 @@ private theorem vars_denseProp_wp {Γ Q X F0 F_cur hp h₀ h vs R m}
     wp Γ Q X (Expr.call (as := [i64]) (bs := [.bool]) "kissat_dense_propagate" (Arg.var hp, ()) k)
       m := by
   have hm_c := vars_carve densePropArrs densePropArrs_sub_sweepVars densePropArrs_nodup hm
-  c0_hcall hDP
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hDP
   refine ⟨h, F0.1, F_cur, vs, ArrSet h (sweepVarsArrs.filter (· ∉ densePropArrs)) vs ⋆ R,
     hst.khdr.toBounds.dense, arrLensOk_subset densePropArrs_sub_sweepVars hst.lens,
     hst.dw.witness.toLevel0 hst.dw.cur_level_zero, hst.dw.arena_nodup, hst.dw.dense_nz, hm_c,
@@ -813,10 +853,10 @@ private theorem vars_count_occ_wp {Γ Q X F0 F_cur h vs hp R m}
   have hm' := hm; dsimp only [VarsMem] at hm'
   rw [ArrSet.extract (a := .watch_vec) (by decide),
     ArrSet.extract (a := .watch_stk) (by decide)] at hm'
-  dsimp only [arrAtom] at hm'; c0_hcall hOcc
+  dsimp only [arrAtom] at hm'; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hOcc
   refine ⟨h, vs.watch_vec, vs.watch_stk, _, occCountOk_of_layout hb hlit
     (hlens .watch_vec (by decide)) (hlens .watch_stk (by decide)) (vars_watch_layout dw),
-    by framecalc, fun r => hk r hm⟩
+    by framecalc using hm', fun r => hk r hm⟩
 
 private theorem vars_trc_gu_upd {F0 F_cur hp h₀ h vs} (hst : VarsState F0 F_cur hp h₀ h vs)
     (trc' gu' : List (BitVec 32)) (htrc : trc'.length = 2 * h.max_vars.toNat)
@@ -867,7 +907,7 @@ private theorem vars_schedInner_wp {Γ Q X F0 F_cur hp h₀ h vs R m}
       (Arg.var hp, Arg.var v, ()) k) m := by
   have hm_c := vars_carve sweepScheduleArrs sweepScheduleArrs_sub_sweepVars
     sweepScheduleArrs_nodup hm
-  c0_hcall hSIn
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSIn
   refine ⟨h, vs, ArrSet h (sweepVarsArrs.filter (· ∉ sweepScheduleArrs)) vs ⋆ R,
     hst.khdr.toBounds, arrLensOk_subset sweepScheduleArrs_sub_sweepVars hst.lens,
     hsok, hm_c, fun trc' gu' m' htrc hgu hgu_o hsok' hm' => ?_⟩
@@ -896,7 +936,7 @@ private theorem vars_schedOuter_wp {Γ Q X F0 F_cur hp h₀ h vs nodes R m}
       (Arg.var hp, Arg.var v, ()) k) m := by
   have hm_c := vars_carve sweepScheduleArrs sweepScheduleArrs_sub_sweepVars
     sweepScheduleArrs_nodup hm
-  c0_hcall hSOut
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSOut
   refine ⟨h, vs, nodes, ArrSet h (sweepVarsArrs.filter (· ∉ sweepScheduleArrs)) vs ⋆ R,
     hst.khdr.toBounds, arrLensOk_subset sweepScheduleArrs_sub_sweepVars hst.lens, hs, hnm, hm_c,
     fun trc' gu' m' htrc hgu hgu_o hs' hm' => ?_⟩
@@ -927,7 +967,7 @@ private theorem vars_nextSched_wp {Γ Q X F0 F_cur hp h₀ h vs nodes R m}
       (Arg.var hp, ()) k) m := by
   have hm_c := vars_carve sweepScheduleArrs sweepScheduleArrs_sub_sweepVars
     sweepScheduleArrs_nodup hm
-  c0_hcall hSN
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSN
   refine ⟨h, vs, nodes, ArrSet h (sweepVarsArrs.filter (· ∉ sweepScheduleArrs)) vs ⋆ R,
     hst.khdr.toBounds, arrLensOk_subset sweepScheduleArrs_sub_sweepVars hst.lens, hs, hm_c,
     fun r trc' gu' m' htrc hgu hgu_o hpost hm' => ?_⟩
@@ -958,7 +998,7 @@ private theorem vars_collectCands_wp {Γ Q X F0 F_cur hp h₀ h vs nodes R m}
       (Arg.var hp, ()) k) m := by
   have hm_c := vars_carve sweepCollectCandsArrs sweepCollectCandsArrs_sub_sweepVars
     sweepCollectCandsArrs_nodup hm
-  c0_hcall hC
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hC
   refine ⟨h, vs, ArrSet h (sweepVarsArrs.filter (· ∉ sweepCollectCandsArrs)) vs ⋆ R,
     hst.khdr.toBounds, arrLensOk_subset sweepCollectCandsArrs_sub_sweepVars hst.lens,
     vars_watch_layout hst.dw, hm_c,
@@ -1018,7 +1058,7 @@ private theorem vars_sweepVar_wp {Γ Q X F0 F_cur hp h₀ h vs nodes R m}
     wp Γ Q X (Expr.call (as := [i64, i32, i64]) (bs := [i64]) "kissat_sweep_variable"
       (Arg.var hp, Arg.var v, Arg.var rem_t, ()) k) m := by
   have hm_c := vars_carve sweepVarArrs sweepVarArrs_sub_sweepVars sweepVarArrs_nodup hm
-  c0_hcall hVar
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hVar
   refine ⟨h, F0.1, F_cur, vs, ArrSet h (sweepVarsArrs.filter (· ∉ sweepVarArrs)) vs ⋆ R,
     hst.khdr, hst.dw, arrLensOk_subset sweepVarArrs_sub_sweepVars
     hst.lens, hv, hst.tmk, hrp, hhwm, hm_c,
@@ -1058,7 +1098,7 @@ private theorem vars_congFind_wp {Γ Q X F0 F_cur hp h₀ h vs R m}
     wp Γ Q X (Expr.call (as := [i64, i32]) (bs := [i32]) "kissat_congruence_find"
       (Arg.var h.repr, Arg.var lit, ()) k) m := by
   have hm_rp := vars_ext .repr (by decide) (array _ _) rfl hm
-  c0_hcall hFind
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hFind
   refine ⟨F_cur, 2 * h.cur_vars.toNat, vs.repr,
     Eq (h.At hp) ⋆ ArrSet h (sweepVarsArrs.erase .repr) vs ⋆ R,
     hrp, hlit, sep_cast hm_rp (by ac_rfl), fun rep rp' m' hlen' hrp' _ _ _ hm' => ?_⟩
@@ -1198,7 +1238,7 @@ private theorem vars_post_end_wp {Γ Q X F0 F_cur hp h₀ h vs swept_cnt R m}
           rw [hgu'] at hm'
           exact h_gu_set hst1 29 (by decide) (by decide) 1#32 (sep_cast hm' (by ac_rfl))
   · intro _ hJia
-    refine wp_while_state (ts := [i64]) (α := BitVec 64) (fun x => (x, ()))
+    refine wp_while_record_mem (ts := [i64]) (α := BitVec 64) (fun x => (x, ()))
       (fun iv => h.cur_vars.toNat - iv.toNat)
       (fun iv mp => iv.toNat ≤ h.cur_vars.toNat ∧ mp = m)
       (fun _ hJl => by sym => (fstep; exact hJl 0#64 m ⟨Nat.zero_le _, rfl⟩)) ?_
@@ -1253,7 +1293,7 @@ private theorem vars_post_wp {Γ Q X F0 F_cur hp h₀ h vs nodes swept_cnt R m}
         have htr_len := hst.tr_len
         have hcv_le := hst.khdr.toBounds.dense.cur_vars_le
         have hmx := hst.khdr.toBounds.dense.max_vars_lt; unfold dimacsBound at hmx
-        refine wp_while_state (ts := [i32, i32])
+        refine wp_while_record_mem (ts := [i32, i32])
           (α := BitVec 32 × BitVec 32 × Nat × List (BitVec 32))
           (fun st => (st.1, st.2.1, ())) (fun st => nodes.length - st.2.2.1)
           (fun st mp => st.1.toNat ≤ h.max_vars.toNat + 1 ∧ VarsWalkCur nodes st.2.1 st.2.2.1 ∧
@@ -1357,7 +1397,7 @@ private theorem vars_eq_sched_wp {Γ Q X F0 F_cur hp h₀ h vs neq R R' m} {J_ne
   have hcv := hst.khdr.toBounds.dense.cur_vars_le
   have hmx := hst.khdr.toBounds.dense.max_vars_lt; unfold dimacsBound at hmx
   have hnl := vars_nlits_eq hst
-  refine wp_while_state (ts := [i32]) (α := BitVec 32 × ArrVals) (fun st => (st.1, ()))
+  refine wp_while_record_mem (ts := [i32]) (α := BitVec 32 × ArrVals) (fun st => (st.1, ()))
     (fun st => h.cur_vars.toNat - st.1.toNat)
     (fun st mp => st.1.toNat ≤ h.cur_vars.toNat ∧ VarsState F0 F_cur hp h₀ h st.2 ∧
       VarsHwm h st.2 ∧ CongReprInv F_cur (2 * h.cur_vars.toNat) st.2.repr ∧
@@ -1635,7 +1675,7 @@ private theorem vars_main_loop_wp {Γ Q X F0 F_cur hp h₀ h vs nodes rt0 R m}
       (vars_post_wp ctx hst1 hs1 hm1)
   · intro _ hJp
     let lim := 4 * h.cur_vars.toNat + 64
-    refine wp_while_state (ts := [i64, i64])
+    refine wp_while_record_mem (ts := [i64, i64])
       (α := BitVec 64 × BitVec 64 × FullHdr × ArrVals × List Nat)
       (fun st => (st.1, st.2.1, ()))
       (fun st => (lim - st.2.1.toNat) * (h.cur_vars.toNat + 1) + st.2.2.2.2.length)
@@ -1732,7 +1772,8 @@ private theorem vars_init_repr_wp {Γ Q X F0 F_cur hp h₀ h vs nodes tlim R m}
   have hcv := hst.khdr.toBounds.dense.cur_vars_le
   have hmx := hst.khdr.toBounds.dense.max_vars_lt; unfold dimacsBound at hmx
   sym => fsteps_nogrp; ftactic =>
-    refine wp_while_state (ts := [i64]) (α := BitVec 64 × List (BitVec 32)) (fun st => (st.1, ()))
+    refine wp_while_record_mem (ts := [i64]) (α := BitVec 64 × List (BitVec 32))
+      (fun st => (st.1, ()))
       (fun st => 2 * h.cur_vars.toNat - st.1.toNat)
       (fun st mp => st.1.toNat ≤ 2 * h.cur_vars.toNat ∧ st.2.length = 2 * h.max_vars.toNat ∧
         (∀ j < st.1.toNat, st.2[j]?.getD 0#32 = BitVec.ofNat 32 j) ∧
@@ -1836,7 +1877,7 @@ private theorem vars_mark_inc_wp {Γ Q X F0 F_cur hp h₀ h vs nodes tlim R m}
             have hcur_eq : vs2.glue_used[6]'h6_bd =
                 vs2.glue_used[swpGuFirst]?.getD 0xFFFFFFFF#32 := by
               unfold swpGuFirst; rw [List.getElem?_eq_getElem h6_bd]; rfl
-            refine wp_while_state (ts := [i32]) (α := BitVec 32 × Nat × ArrVals)
+            refine wp_while_record_mem (ts := [i32]) (α := BitVec 32 × Nat × ArrVals)
               (fun st => (st.1, ())) (fun st => nodes.length - st.2.1)
               (fun st mp => VarsWalkCur nodes st.1 st.2.1 ∧ VarsState F0 F_cur hp h₀ h st.2.2 ∧
                 VarsHwm h st.2.2 ∧
@@ -1941,7 +1982,7 @@ private theorem vars_mark_inc_wp {Γ Q X F0 F_cur hp h₀ h vs nodes tlim R m}
             · ftactic => exact ⟨vs, hst, hhwm, hs, hm⟩
       · ftactic => exact ⟨vs, hst, hhwm, hs, hm⟩
   · intro _ hJinc
-    refine wp_while_state (ts := [i64]) (α := BitVec 64) (fun x => (x, ()))
+    refine wp_while_record_mem (ts := [i64]) (α := BitVec 64) (fun x => (x, ()))
       (fun iv => h.cur_vars.toNat - iv.toNat)
       (fun iv mp => iv.toNat ≤ h.cur_vars.toNat ∧ mp = m)
       (fun _ hJl => by sym => (fstep; exact hJl 0#64 m ⟨Nat.zero_le _, rfl⟩)) ?_
@@ -1976,7 +2017,8 @@ private theorem vars_collect_wp {Γ Q X F0 F_cur hp h₀ h vs nodes tlim R m}
   refine vars_collectCands_wp ctx.cands hst hhwm hs hm
     fun nc vs1 m1 hst1 hhwm1 hs1 hnc hlt hnd hfresh hm1 => ?_
   sym => fsteps_nogrp; ftactic =>
-    refine wp_while_state (ts := [i32]) (α := BitVec 32 × ArrVals × List Nat) (fun st => (st.1, ()))
+    refine wp_while_record_mem (ts := [i32]) (α := BitVec 32 × ArrVals × List Nat)
+      (fun st => (st.1, ()))
       (fun st => nc.toNat - st.1.toNat)
       (fun st mp => st.1.toNat ≤ nc.toNat ∧ VarsState F0 F_cur hp h₀ h st.2.1 ∧ VarsHwm h st.2.1 ∧
         st.2.1.work_stk1 = vs1.work_stk1 ∧
@@ -2050,7 +2092,7 @@ private theorem vars_load_sched_wp {Γ Q X F0 F_cur hp h₀ h vs mo tlim slen R 
   have hm_rs : VarsMem hp h vs
       (array (t := i32) (h.arena - BitVec.ofNat 64 (swpSchedBytes h)) sched ⋆ R) m := by
     unfold VarsMem; exact sep_cast hm_sc (by ac_rfl)
-  refine wp_while_state (ts := [i32]) (α := BitVec 32 × ArrVals) (fun st => (st.1, ()))
+  refine wp_while_record_mem (ts := [i32]) (α := BitVec 32 × ArrVals) (fun st => (st.1, ()))
     (fun st => slen.toNat - st.1.toNat)
     (fun st mp => st.1.toNat ≤ slen.toNat ∧ VarsState F0 F_cur hp h₀ h st.2 ∧ VarsHwm h st.2 ∧
       SweepSchedOk h.cur_vars.toNat st.2.glue_used st.2.tarjan_reach ∧
@@ -2221,7 +2263,8 @@ private theorem vars_init_sched_wp {Γ Q X F0 F_cur hp h₀ h vs mo tlim R m}
   have hcv := hst.khdr.toBounds.dense.cur_vars_le
   have hmx := hst.khdr.toBounds.dense.max_vars_lt; unfold dimacsBound at hmx
   sym => fsteps_nogrp; ftactic =>
-    refine wp_while_state (ts := [i64]) (α := BitVec 64 × List (BitVec 32)) (fun st => (st.1, ()))
+    refine wp_while_record_mem (ts := [i64]) (α := BitVec 64 × List (BitVec 32))
+      (fun st => (st.1, ()))
       (fun st => h.cur_vars.toNat - st.1.toNat)
       (fun st mp => st.1.toNat ≤ h.cur_vars.toNat ∧ st.2.length = 2 * h.max_vars.toNat ∧
         (∀ u < st.1.toNat, st.2[u]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 ∧
@@ -2362,23 +2405,13 @@ public theorem kissat_sweep_variables_wp (Γ : Env)
       rw [hgu', hg7, hg6, hg5, hg4, hg3, hg2, hg1, hg0]
     have hgu_len' : gu'.length = 64 := by rw [hgu_eq]; simp only [List.length_set, hgu_len]
     have h23_eq : gu'[swpGuSchedLen]? = vs₀.glue_used[swpGuSchedLen]? := by
-      rw [hgu_eq]; unfold swpGuSchedLen
-      simp only [List.getElem?_set_ne (by decide : 7 ≠ 23),
-        List.getElem?_set_ne (by decide : 6 ≠ 23), List.getElem?_set_ne (by decide : 32 ≠ 23),
-        List.getElem?_set_ne (by decide : 33 ≠ 23), List.getElem?_set_ne (by decide : 4 ≠ 23),
-        List.getElem?_set_ne (by decide : 3 ≠ 23), List.getElem?_set_ne (by decide : 2 ≠ 23),
-        List.getElem?_set_ne (by decide : 1 ≠ 23), List.getElem?_set_ne (by decide : 0 ≠ 23)]
+      rw [hgu_eq]; unfold swpGuSchedLen; flist
     have h33_eq : gu'[swpGuHwm]?.getD 0#32 = 0xFFFFFFFF#32 := by
-      rw [hgu_eq]; unfold swpGuHwm
-      rw [List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide),
-        List.getElem?_set_ne (by decide), List.getElem?_set_self (by simp [hgu_len])]
-      rfl
+      rw [hgu_eq]; unfold swpGuHwm; flist
     have h6_eq : gu'[swpGuFirst]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 := by
-      rw [hgu_eq]; unfold swpGuFirst
-      rw [List.getElem?_set_ne (by decide), List.getElem?_set_self (by simp [hgu_len])]; rfl
+      rw [hgu_eq]; unfold swpGuFirst; flist
     have h7_eq : gu'[swpGuLast]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 := by
-      rw [hgu_eq]; unfold swpGuLast
-      rw [List.getElem?_set_self (by simp [hgu_len])]; rfl
+      rw [hgu_eq]; unfold swpGuLast; flist
     let vs1 := vs₀.set .glue_used gu'
     have hdw1 : SweepDenseInvW F0 F_cur h₀ vs1 := sweepDenseInvW_congr hdw₀ rfl rfl rfl rfl
       hdw₀.cur_level_zero rfl hdw₀.witness.inconsistent_sound
@@ -2398,14 +2431,9 @@ public theorem kissat_sweep_variables_wp (Γ : Env)
     have hm1' : VarsMem hp h₀ vs1 (swpSchedRegion h₀ ⋆ R) _ :=
       vars_arr_reasm .glue_used (by decide) (by decide) gu' (array (t := i32) h₀.glue_used gu') rfl
         hm'
-    have htmk1 : SweepTmkZero h₀.cur_vars.toNat vs1.tarjan_mark := by
-      rw [show vs1.tarjan_mark = vs₀.tarjan_mark from
-        @ArrVals.get_set_ne vs₀ .glue_used .tarjan_mark (by decide) gu']
-      exact htmk₀
+    have htmk1 : SweepTmkZero h₀.cur_vars.toNat vs1.tarjan_mark := htmk₀
     have href1 : arenaClauseRefs vs1.arena h₀.arena_len.toNat =
-        arenaClauseRefs vs₀.arena h₀.arena_len.toNat := by
-      rw [show vs1.arena = vs₀.arena from
-        @ArrVals.get_set_ne vs₀ .glue_used .arena (by decide) gu']
+        arenaClauseRefs vs₀.arena h₀.arena_len.toNat := rfl
     have hslen1 : (vs1.glue_used[swpGuSchedLen]?.getD 0#32).toNat ≤ h₀.max_vars.toNat + 1 := by
       rw [show vs1.glue_used = gu' from @ArrVals.get_set_self vs₀ .glue_used gu', h23_eq]
       exact hslen₀

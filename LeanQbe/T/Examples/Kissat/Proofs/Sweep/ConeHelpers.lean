@@ -20,12 +20,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Trail
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.Arith
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Shared Cone Sub-Block C0 Expressions & FrameCalc WP Proofs (`Proofs.Sweep.ConeHelpers`)
@@ -43,9 +39,8 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
 
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -125,7 +120,8 @@ public theorem cone_call_add_imp_wp {Γ : Env}
   obtain ⟨hcnt0, hsurj0⟩ := hcone.kimp_live rfl
   have hnd_ws := hcone.cone_nodup hb hlen
   rw [cone_arrSet_carve_addImp h vs] at hm
-  c0_hcall hAddImp
+  apply wp_call_of_spec; dsimp only [vals]; simp only [Arg.val_var]
+  apply hAddImp
   refine ⟨h, F_cur, vs, nv, vs.tmp_lits,
     ArrSet h [.values, .flags, .watch_vec, .repr, .arena, .watch_stk,
       .shrink_stk, .tarjan_mark] vs ⋆ R,

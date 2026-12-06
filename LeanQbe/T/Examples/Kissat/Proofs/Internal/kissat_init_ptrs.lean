@@ -7,8 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_ptrs
 public import LeanQbe.T.Examples.Kissat.Src.Internal
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `kissat_init_ptrs` (`Proofs.Internal.kissat_init_ptrs`)
@@ -84,7 +83,7 @@ public theorem kissat_init_ptrs_wp (Γ : Env) :
   refine kissat_init_ptrs_wp_gen Γ hd hp hdr_addr max_v m (Eq (hd.d.At hp) ⋆ R) Q X hmax
     (by framecalc) fun m' hm' => hQ m' ?_
   have hd'd : (initPtrsUpd hd hdr_addr max_v.toNat).d = hd.d := by
-    set_option maxRecDepth 4096 in rfl
+    unfold initPtrsUpd; dsimp only
   rw [hdrAt_eq_dimacs_array64, hd'd]
   framecalc
 

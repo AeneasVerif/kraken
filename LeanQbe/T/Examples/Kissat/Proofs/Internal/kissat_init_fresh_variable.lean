@@ -9,11 +9,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_push_heap
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_fresh_variable
 public import LeanQbe.T.Examples.Kissat.Src.Internal
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.ControlComb
 
 /-!
 # WP Soundness Proof for `kissat_init_fresh_variable` (`Proofs.Internal.kissat_init_fresh_variable`)
@@ -459,7 +456,7 @@ public theorem kissat_init_fresh_variable_wp_gen (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hMark
+      apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hMark
       dsimp only [markAddedLiteralSpec]
       have hle : (fv <<< (1 : Nat)).toNat / 2 ≤ fv.toNat := by
         rw [BitVec.toNat_shiftLeft]
@@ -492,7 +489,7 @@ public theorem kissat_init_fresh_variable_wp_gen (Γ : Env)
             by_cases hc : ((fl.set fv.toNat 1049#32)[(fv <<< 1).toNat / 2]?.getD 0#32 &&&
                 if ¬fv <<< 1 &&& 1#32 = 0#32 then 64#32 else 32#32) = 0#32
             · simp only [hc, ↓reduceIte, extSet64List]
-              rw [List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide)]
+              flist
             · simp only [hc, ↓reduceIte]
           generalize h_gu1_eq :
               (if ((fl.set fv.toNat 1049#32)[(fv <<< 1).toNat / 2]?.getD 0#32 &&&

@@ -8,9 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze_reason_side_
 public import LeanQbe.T.Examples.Kissat.Src.Analyze
 public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!

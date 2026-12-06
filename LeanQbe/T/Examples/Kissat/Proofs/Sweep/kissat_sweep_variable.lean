@@ -18,10 +18,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.DriverHelpers
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-! # FrameCalc WP Proof for `kissat_sweep_variable` -/
 
@@ -33,8 +30,9 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
 
 open Std.Sat LeanQbe.T LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense LeanQbe.T.Examples.Kissat.Spec.Kitten
-open LeanQbe.T.Examples.Kissat.Spec.Sweep LeanQbe.T.Examples.Kissat.Src.Sweep LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Kissat.Spec.Sweep LeanQbe.T.Examples.Kissat.Src.Sweep
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
 /-! ## 1. Pure C0 AST Shorthands -/
 
@@ -326,7 +324,7 @@ private theorem var_tmk_clear_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {h : Fu
     wp Γ Q X (swVarTmkClearAst nv h.work_stk1 h.tarjan_mark cont) m := by
   unfold swVarTmkClearAst
   let St := BitVec 32 × List (BitVec 32)
-  refine wp_while_state (ts := [i32]) (fun st : St => (st.1, ()))
+  refine wp_while_record_mem (ts := [i32]) (fun st : St => (st.1, ()))
     (fun st => nv.toNat - st.1.toNat) (fun (i, tc) mi => i.toNat ≤ nv.toNat ∧
       tc.length = 2 * h.max_vars.toNat ∧ (∀ u < h.cur_vars.toNat, tc[u]?.getD 0#32 ≠ 0#32 →
         ∃ k, i.toNat ≤ k ∧ k < nv.toNat ∧ (ws1[k]?.getD 0#32).toNat = u) ∧
@@ -566,7 +564,7 @@ private theorem var_after_classes_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0
             · ftactic =>
                 rw [ArrSet.carve densePropArrs densePropArrs_sub_sweepVar sweepVarArrs_nodup
                   densePropArrs_nodup] at hm1
-                c0_hcall hDenseProp
+                apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hDenseProp
                 refine ⟨h, F0, F_cur, vs1, _, hb.dense,
                   arrLensOk_subset densePropArrs_sub_sweepVar hlens1,
                   hd1.witness.toLevel0 hd1.cur_level_zero, hd1.arena_nodup, hd1.dense_nz,
@@ -673,7 +671,7 @@ private theorem var_after_units_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 :
   unfold swVarAfterUnitsAst
   rw [ArrSet.carve sweepUnitsArrs sweepUnitsArrs_sub_sweepVar sweepVarArrs_nodup
     sweepUnitsArrs_nodup] at hm
-  c0_hcall hUnits
+  apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hUnits
   refine ⟨h, F0, F_cur, vs, _, hkh, hd.toCoreInvW,
     arrLensOk_subset sweepUnitsArrs_sub_sweepVar hlens, hcone, hhwm, by framecalc,
     fun ur h1 vs1 m1 hfr1 hcv1 hfuel1 hb1 hcore1 hlen1 hout1 har1 hws1 hgu_u _ hcone1 hhwm1
@@ -725,7 +723,7 @@ private theorem var_after_units_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 :
           rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
         rw [ArrSet.carve sweepClassesArrs sweepClassesArrs_sub_sweepVar sweepVarArrs_nodup
           sweepClassesArrs_nodup] at hm1'
-        c0_hcall hClasses
+        apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hClasses
         refine ⟨h1, F0, F_cur, vs1, _, hkh1, hd1,
           arrLensOk_subset sweepClassesArrs_sub_sweepVar hlens1, hcone1,
           hur_tr ▸ hpart1, hrep1, hhwm1, by framecalc,
@@ -805,7 +803,7 @@ private theorem var_sim_unsat_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : C
   rw [sweepVar_carve_scr h2 vs2] at hm2
   sym =>
     fsteps_nogrp; ftactic =>
-      c0_hcall hSaveCore
+      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSaveCore
       refine ⟨ConeModelSet F_cur (sweepKExt L vs2.scratch_buf)
           (kittenStateOfScratch L vs2.scratch_buf).nv.toNat,
         h2, vs2.scratch_buf, _,
@@ -857,7 +855,7 @@ private theorem var_sim_unsat_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : C
         fsteps_nogrp; ftactic =>
           rw [ArrSet.carve sweepApplyCoreArrs sweepApplyCoreArrs_sub_sweepVar sweepVarArrs_nodup
             sweepApplyCoreArrs_nodup] at hm3'
-          c0_hcall hApplyCore
+          apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hApplyCore
           refine ⟨h2, F0, F_cur, vs3, _, hkh2, hd3.toCoreInvW,
             arrLensOk_subset sweepApplyCoreArrs_sub_sweepVar hlens3, hinv3, hkext_lt3, hsub_le,
             by framecalc, fun _ok h4 vs4 m4 hfr4 hcv4 hfuel4 hb4 hcore4 hlen4 hout4 hscr4 _ _
@@ -997,7 +995,7 @@ private theorem var_after_cone_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
             · ftactic =>
                 rw [ArrSet.carve sweepSimArrs sweepSimArrs_sub_sweepVar sweepVarArrs_nodup
                   sweepSimArrs_nodup] at hm'
-                c0_hcall hSim
+                apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSim
                 refine ⟨h, F_cur, vs, _, hkh, arrLensOk_subset sweepSimArrs_sub_sweepVar hlens,
                   hcone, hhwm, by framecalc, fun rbit fuel2 sig2 gu2 scr2 m2 hlen_sig hlen_gu
                     hlen_scr hfuel2 hgu_s _ _ hcone2 hhwm2 huns2 _ hm2 => ?_⟩
@@ -1080,6 +1078,49 @@ private theorem var_after_cone_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
 
 /-! ## 4. Main `kissat_sweep_variable_wp` Theorem -/
 
+private theorem var_e_let {V L rs ts} {op₁ op₂ : Op V ts} {k₁ k₂ : Tup V ts → Expr V L rs}
+    (ho : op₁ = op₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.let_ op₁ k₁ = Expr.let_ op₂ k₂ := by
+  subst ho; exact congrArg (Expr.let_ op₁) (funext hk)
+private theorem var_e_load {V L rs t} {a₁ a₂ : Arg V i64} {k₁ k₂ : V t → Expr V L rs}
+    (ha : a₁ = a₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.load t a₁ k₁ = Expr.load t a₂ k₂ := by
+  subst ha; exact congrArg (Expr.load t a₁) (funext hk)
+private theorem var_e_store {V L rs t} {v₁ v₂ : Arg V t} {a₁ a₂ : Arg V i64}
+    {k₁ k₂ : Expr V L rs} (hv : v₁ = v₂) (ha : a₁ = a₂) (hk : k₁ = k₂) :
+    Expr.store v₁ a₁ k₁ = Expr.store v₂ a₂ k₂ := by subst hv; subst ha; subst hk; rfl
+private theorem var_e_call {V L rs} (f : Sym) {as bs : List Ty}
+    {a₁ a₂ : Tup (Arg V) as} {k₁ k₂ : Tup V bs → Expr V L rs}
+    (ha : a₁ = a₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.call f a₁ k₁ = Expr.call f a₂ k₂ := by
+  subst ha; exact congrArg (Expr.call f a₁) (funext hk)
+private theorem var_e_jnz {V L rs} {c₁ c₂ : Arg V Ty.bool} {t₁ t₂ e₁ e₂ : Expr V L rs}
+    (hc : c₁ = c₂) (ht : t₁ = t₂) (he : e₁ = e₂) : Expr.jnz c₁ t₁ e₁ = Expr.jnz c₂ t₂ e₂ := by
+  subst hc; subst ht; subst he; rfl
+private theorem var_e_grp {V L rs sig} {b₁ b₂ : Tup L sig → Blocks V L rs sig}
+    {k₁ k₂ : Tup L sig → Expr V L rs} (hb : ∀ j, b₁ j = b₂ j) (hk : ∀ j, k₁ j = k₂ j) :
+    Expr.group b₁ k₁ = Expr.group b₂ k₂ := by rw [funext hb, funext hk]
+private theorem var_e_cons {V L rs ts sig} {h₁ h₂ : Tup V ts → Expr V L rs}
+    {t₁ t₂ : Blocks V L rs sig} (hh : ∀ x, h₁ x = h₂ x) (ht : t₁ = t₂) :
+    Blocks.cons h₁ t₁ = Blocks.cons h₂ t₂ := by rw [funext hh, ht]
+
+local syntax "var_p1" : tactic
+local macro_rules
+  | `(tactic| var_p1) => `(tactic| first
+      | refine var_e_let rfl (fun _ => ?_)
+      | refine var_e_load rfl (fun _ => ?_)
+      | refine var_e_store rfl rfl ?_
+      | refine var_e_call _ rfl (fun _ => ?_)
+      | refine var_e_jnz rfl ?_ ?_
+      | refine var_e_grp (fun _ => ?_) (fun _ => ?_)
+      | refine var_e_cons (fun _ => ?_) ?_
+      | exact rfl)
+local syntax "var_p4" : tactic
+local macro_rules | `(tactic| var_p4) => `(tactic|
+  (all_goals try var_p1); (all_goals try var_p1);
+  (all_goals try var_p1); (all_goals try var_p1))
+local syntax "var_p16" : tactic
+local macro_rules | `(tactic| var_p16) => `(tactic| var_p4; var_p4; var_p4; var_p4)
+local syntax "var_p64" : tactic
+local macro_rules | `(tactic| var_p64) => `(tactic| var_p16; var_p16; var_p16; var_p16)
+
 public theorem kissat_sweep_variable_wp (Γ : Env)
     (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
     (hFind : Γ.Has "kissat_congruence_find" congFindSpec)
@@ -1094,9 +1135,12 @@ public theorem kissat_sweep_variable_wp (Γ : Env)
   rintro ⟨hp, root_v, tick_lim, ⟨⟩⟩ m Q X
     ⟨h, F0, F_cur, vs, R, hkh, hd, hlens, hroot, htmk_z, hrep, hhwm, hm, hQ⟩
   refine wp_expr_eq ?_ (e₁ := swVarTopAst hp root_v tick_lim) ?_
-  · unfold swVarTopAst swVarAfterConeAst swVarSimUnsatAst swVarAfterUnitsAst
+  · change swVarTopAst hp root_v tick_lim =
+      kissat_sweep_variable_body Val Cont (hp, root_v, tick_lim, ())
+    rw [kissat_sweep_variable_body.eq_def]
+    unfold swVarTopAst swVarAfterConeAst swVarSimUnsatAst swVarAfterUnitsAst
       swVarAfterClassesAst swVarInconsRet20Ast swVarTmkClearAst
-    set_option maxRecDepth 4096 in rfl
+    var_p64; var_p64; var_p64; var_p64; var_p64; var_p64
   unfold swVarTopAst
   let L := kittenLayoutOfCap h.scratch_cap.toNat
   have hb := hkh.toBounds; have hL := sweep_layout_valid hkh.scr_ge hb.scratch_cap_lt
@@ -1132,7 +1176,7 @@ public theorem kissat_sweep_variable_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hMaxV; dsimp only [kittenMaxVarsSpec]
+      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hMaxV; dsimp only [kittenMaxVarsSpec]
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -1163,7 +1207,7 @@ public theorem kissat_sweep_variable_wp (Γ : Env)
                 kittenHwmClean_set_ticks hL (hscr_len.trans (sweep_layout_scrLen hkh.scr_ge).symm)
                   hhwm 0#32
               rw [sweepVar_carve_repr h vs_t] at hm_t'
-              c0_hcall hFind
+              apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hFind
               refine ⟨F_cur, 2 * h.cur_vars.toNat, vs_t.repr, _, hrep, hrl_lt, by framecalc,
                 fun r0 repr0 m0 hrep0_len hrep0 _ _ _ hm0 => ?_⟩
               let vs0 := vs_t.set .repr repr0
@@ -1196,7 +1240,7 @@ public theorem kissat_sweep_variable_wp (Γ : Env)
                 · ftactic =>
                     rw [ArrSet.carve sweepConeArrs sweepConeArrs_sub_sweepVar sweepVarArrs_nodup
                       sweepConeArrs_nodup] at hm0'
-                    c0_hcall hCone
+                    apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hCone
                     refine ⟨h, F0, F_cur, vs0, _, hb, hkh.scr_ge, hd0,
                       arrLensOk_subset sweepConeArrs_sub_sweepVar hlens0, hroot, htmk0, hhwm0,
                       by framecalc,

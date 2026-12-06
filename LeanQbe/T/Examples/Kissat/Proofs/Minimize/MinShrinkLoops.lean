@@ -8,10 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_minimize_mark
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_block
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_minimize_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.MinShrinkHelpers
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 private theorem ms_get_div2_toNat {xs : List (BitVec 32)} {x : BitVec 32}
     {m : Nat} (hm : x.toNat / 2 = m) (hx : m < xs.length) :
@@ -404,7 +401,7 @@ public theorem minShrink_mark_loop_wp {Γ : Env} {F_cur : List (List Nat)} {h : 
           sym =>
             fsteps_nogrp
             ftactic =>
-              c0_hcall hMm
+              apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hMm
               have hget_bi : bi.tmp[(i_bv * 4#64).toNat / 4]'hi_bd = bi.tmp[i_bv.toNat]'hi_arr := by
                 rw [← Option.some_inj, ← List.getElem?_eq_getElem hi_bd,
                   ← List.getElem?_eq_getElem hi_arr, hi4]
@@ -639,7 +636,7 @@ public theorem minShrink_mk2_loop_wp {Γ : Env} {F_cur : List (List Nat)} {h : F
             sym =>
               fsteps_nogrp
               ftactic =>
-                c0_hcall hDfs
+                apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hDfs
                 have hmlit_eq : bi.tmp[(mk2_bv * 4#64).toNat / 4]'hmk_bd =
                     bi.tmp[mk2_bv.toNat]'hmk_arr := by
                   rw [← Option.some_inj, ← List.getElem?_eq_getElem hmk_bd,
@@ -852,7 +849,7 @@ private theorem minShrink_block_step_wp {Γ : Env} {F_cur : List (List Nat)} {h 
             have hbeg_lvl_rng := hs_lvls beg_bv.toNat hb_ge1 hbeg_lt
             rw [hblvl_eq] at hbeg_lvl_rng
             let h_cur := minShrinkLoopHdr h conf_bv bb
-            c0_hcall hSB
+            apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hSB
             refine ⟨F_cur, h_cur, orig_tlen, vals, bb.mrk, bb.tmp, bb.mclr, lvl, rsns, bb.sstk,
               ws2, bb.wsort, ar, trl, tpos,
               array (t := i32) h.trail_pos tpos ⋆ array (t := i32) h.work_stk1 bb.ws1 ⋆ R,

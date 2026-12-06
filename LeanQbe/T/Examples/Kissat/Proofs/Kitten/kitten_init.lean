@@ -13,11 +13,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1FlipHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Init
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # FrameCalc WP Proof of `kitten_init` (`Proofs.Kitten.kitten_init`)
@@ -37,7 +34,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 open Std.ExtHashMap
 open scoped LeanQbe.T.FC
-open LeanQbe.T LeanQbe.T.C0HeadStep
+open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Src.Kitten
@@ -732,7 +729,8 @@ public theorem kitten_init_full_wp (Γ : Env) (hMaxV : Γ.Has "kitten_max_vars" 
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hMaxV; dsimp only [kittenMaxVarsSpec]
+      apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hMaxV
+      dsimp only [kittenMaxVarsSpec]
       sym =>
         fsteps_nogrp
         · ftactic =>

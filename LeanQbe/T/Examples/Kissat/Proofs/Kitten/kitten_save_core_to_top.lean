@@ -12,10 +12,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Analyze
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2FailCid
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2SaveCore
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # FrameCalc WP Proof of `kitten_save_core_to_top` (`Proofs.Kitten.kitten_save_core_to_top`)
@@ -1087,7 +1085,7 @@ public theorem kitten_save_core_to_top_wp (Γ : Env)
   sym =>
     fstep; fstep
     ftactic =>
-      c0_hcall hMaxV
+      apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hMaxV
       dsimp only [kittenMaxVarsSpec]
       sym =>
         fstep; fstep

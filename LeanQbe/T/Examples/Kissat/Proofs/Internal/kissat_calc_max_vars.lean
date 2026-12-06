@@ -8,9 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_calc_max_vars
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_fixed_bytes
 public import LeanQbe.T.Examples.Kissat.Src.Internal
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `kissat_calc_max_vars` (`Proofs.Internal.kissat_calc_max_vars`)
@@ -43,16 +41,13 @@ public theorem kissat_calc_max_vars_wp (Γ : Env)
         have hfx_lt := fullFixedBytes_lt hmv_sum
         sym =>
           fsteps_nogrp
-          ftactic =>
-            c0_hcall hFixed
-            refine ⟨by rw [hmaxv_eq]; exact hmv_sum, ?_⟩
-            rw [hmaxv_eq]; dsimp only
-            sym =>
-              fsteps_nogrp
-              all_goals ftactic => first
-                | exact Nat.le_refl _ | (unfold dimacsBound; omega) | (rw [← hf0]; exact hfit)
-                | (rw [hmaxv_eq]; exact hmv_sum) | (rw [hmaxv_eq]; omega)
-                | (rw [hmaxv_eq]; bv_omega)
+          fcall! hFixed
+          ftactic => try rw [hmaxv_eq]
+          fsteps_nogrp
+          all_goals ftactic => first
+            | exact Nat.le_refl _ | (unfold dimacsBound; omega) | (rw [← hf0]; exact hfit)
+            | (rw [hmaxv_eq]; exact hmv_sum) | (rw [hmaxv_eq]; omega)
+            | (rw [hmaxv_eq]; bv_omega)
       · intro _ hJ
         sym =>
           fsteps_nogrp

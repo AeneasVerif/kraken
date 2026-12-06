@@ -22,11 +22,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.ClassesHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Sweep.ClassesMerge
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -55,8 +51,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Clause LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Kitten LeanQbe.T.Examples.Kissat.Spec.Sweep
 open LeanQbe.T.Examples.Kissat.Proofs.Dense LeanQbe.T.Examples.Kissat.Proofs.Forward
 open LeanQbe.T.Examples.Kissat.Proofs.Kitten
-open LeanQbe.T.Examples.Kissat.Src.Sweep LeanQbe.T.C0HeadStep LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Kissat.Src.Sweep LeanQbe.T.FC LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
 
 /-! ## 3. Modular C0 AST Shorthands & Exact Structural Correspondence -/
@@ -327,10 +323,54 @@ private def swClsTopAst (hp : Val i64) (nv rbit_in : Val i32) (tlim : Val i64) :
             swA32 (Arg.var nv4.1) (Arg.imm 64) fun steps0 =>
             swClsLoopAst hp tlim k.1 assump.1 k_ext.1 part eqb cone_elim nv rbit_in steps0.1)))
 
+private theorem cls_e_let {V L rs ts} {op₁ op₂ : Op V ts} {k₁ k₂ : Tup V ts → Expr V L rs}
+    (ho : op₁ = op₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.let_ op₁ k₁ = Expr.let_ op₂ k₂ := by
+  subst ho; exact congrArg (Expr.let_ op₁) (funext hk)
+private theorem cls_e_load {V L rs t} {a₁ a₂ : Arg V i64} {k₁ k₂ : V t → Expr V L rs}
+    (ha : a₁ = a₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.load t a₁ k₁ = Expr.load t a₂ k₂ := by
+  subst ha; exact congrArg (Expr.load t a₁) (funext hk)
+private theorem cls_e_store {V L rs t} {v₁ v₂ : Arg V t} {a₁ a₂ : Arg V i64}
+    {k₁ k₂ : Expr V L rs} (hv : v₁ = v₂) (ha : a₁ = a₂) (hk : k₁ = k₂) :
+    Expr.store v₁ a₁ k₁ = Expr.store v₂ a₂ k₂ := by subst hv; subst ha; subst hk; rfl
+private theorem cls_e_call {V L rs} (f : Sym) {as bs : List Ty}
+    {a₁ a₂ : Tup (Arg V) as} {k₁ k₂ : Tup V bs → Expr V L rs}
+    (ha : a₁ = a₂) (hk : ∀ x, k₁ x = k₂ x) : Expr.call f a₁ k₁ = Expr.call f a₂ k₂ := by
+  subst ha; exact congrArg (Expr.call f a₁) (funext hk)
+private theorem cls_e_jnz {V L rs} {c₁ c₂ : Arg V Ty.bool} {t₁ t₂ e₁ e₂ : Expr V L rs}
+    (hc : c₁ = c₂) (ht : t₁ = t₂) (he : e₁ = e₂) : Expr.jnz c₁ t₁ e₁ = Expr.jnz c₂ t₂ e₂ := by
+  subst hc; subst ht; subst he; rfl
+private theorem cls_e_grp {V L rs sig} {b₁ b₂ : Tup L sig → Blocks V L rs sig}
+    {k₁ k₂ : Tup L sig → Expr V L rs} (hb : ∀ j, b₁ j = b₂ j) (hk : ∀ j, k₁ j = k₂ j) :
+    Expr.group b₁ k₁ = Expr.group b₂ k₂ := by rw [funext hb, funext hk]
+private theorem cls_e_cons {V L rs ts sig} {h₁ h₂ : Tup V ts → Expr V L rs}
+    {t₁ t₂ : Blocks V L rs sig} (hh : ∀ x, h₁ x = h₂ x) (ht : t₁ = t₂) :
+    Blocks.cons h₁ t₁ = Blocks.cons h₂ t₂ := by rw [funext hh, ht]
+
+local syntax "cls_p1" : tactic
+local macro_rules
+  | `(tactic| cls_p1) => `(tactic| first
+      | refine cls_e_let rfl (fun _ => ?_)
+      | refine cls_e_load rfl (fun _ => ?_)
+      | refine cls_e_store rfl rfl ?_
+      | refine cls_e_call _ rfl (fun _ => ?_)
+      | refine cls_e_jnz rfl ?_ ?_
+      | refine cls_e_grp (fun _ => ?_) (fun _ => ?_)
+      | refine cls_e_cons (fun _ => ?_) ?_
+      | exact rfl)
+local syntax "cls_p4" : tactic
+local macro_rules | `(tactic| cls_p4) => `(tactic|
+  (all_goals try cls_p1); (all_goals try cls_p1);
+  (all_goals try cls_p1); (all_goals try cls_p1))
+local syntax "cls_p16" : tactic
+local macro_rules | `(tactic| cls_p16) => `(tactic| cls_p4; cls_p4; cls_p4; cls_p4)
+local syntax "cls_p64" : tactic
+local macro_rules | `(tactic| cls_p64) => `(tactic| cls_p16; cls_p16; cls_p16; cls_p16)
+
 private theorem swClsTop_eq (hp : Val i64) (nv rbit_in : Val i32) (tlim : Val i64) :
     kissat_sweep_equivalence_classes_body Val Cont (hp, nv, rbit_in, tlim, ()) =
       swClsTopAst hp nv rbit_in tlim := by
-  set_option maxRecDepth 8192 in rfl
+  rw [kissat_sweep_equivalence_classes_body.eq_def]
+  cls_p64; cls_p64; cls_p64; cls_p64; cls_p64; cls_p64
 
 /-! ## 4. Partition Compaction Proof (`classes_compact_wp`) -/
 
@@ -352,44 +392,44 @@ private theorem classes_compact_end_wp {Γ rs Q X} {part0 : List (BitVec 32)}
       swC32 .ne (Arg.var w) (Arg.imm 0xFFFFFFFF#32) fun cw => Expr.jnz (Arg.var cw.1)
         (swA32 (Arg.var es.1) (Arg.imm 1) fun es1 => Expr.jump Je.1 (Arg.var es1.1, ()))
         (k es.1)) Blocks.nil) fun Je => Expr.jump Je.1 (Arg.var src32, ())) m := by
-  refine wp_while_state_pure (proj := fun es : BitVec 32 => (es, ()))
-    (μ := fun es => part_n - es.toNat)
-    (Inv := fun es => src ≤ es.toNat ∧ es.toNat < part_n ∧
-      ∀ i, src ≤ i → i < es.toNat → part0[i]?.getD 0#32 ≠ 0xFFFFFFFF#32) ?_ ?_
-  · intro Je hJe
-    sym =>
-      fsteps_nogrp
-      ftactic => exact ⟨hsrc_eq ▸ Nat.le_refl _, hsrc_eq ▸ hsrc_lt, fun i h1 h2 => by omega⟩
-  · intro Je es ⟨hse, hep, hne⟩ ih
-    rw [Blocks.get_here]; dsimp only [swLoad32, swOff4, swZ32, swM64, swA64, swC32, swA32]
-    have hpn_le : part_n ≤ 2 * max_vars := hp0.1
-    have hes_bd : es.toNat < part.length := by omega
-    have hes64 : (es.setWidth 64).toNat < part.length := by grind
-    have hlast : part0[part_n - 1]?.getD 0#32 = 0xFFFFFFFF#32 := hp0.2.2.1 (by omega)
-    have htail_es : part[es.toNat] = part0[es.toNat]?.getD 0#32 := by
-      have ht := htail es.toNat hse; rw [List.getElem?_eq_getElem hes_bd] at ht
-      rw [← ht, Option.getD_some]
-    have hes1 : (es + 1).toNat = es.toNat + 1 := by grind
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hlt1 : es.toNat + 1 < part_n := Nat.lt_of_not_ge fun hge => by
-            apply hc
-            rw [htail_es, (show es.toNat = part_n - 1 by omega), hlast]
-          omega
-      · ftactic =>
-          have hne_ff : part0[es.toNat]?.getD 0#32 ≠ 0xFFFFFFFF#32 := by
-            intro hff; apply hc; rw [htail_es, hff]
-          have hlt1 : es.toNat + 1 < part_n :=
-            Nat.lt_of_not_ge fun hge => hne_ff ((show es.toNat = part_n - 1 by omega) ▸ hlast)
-          exact ⟨by omega, by omega, fun i hi1 hi2 => by
-            by_cases hie : i = es.toNat
-            · rcases hie with rfl; exact hne_ff
-            · exact hne i hi1 (by omega)⟩
-      · ftactic =>
-          have hff : part0[es.toNat]?.getD 0#32 = 0xFFFFFFFF#32 := by
-            rw [← htail_es]; exact hc
-          exact hk es hse hep hff hne
+  sym =>
+    fwhile (proj := fun es : BitVec 32 => (es, ()))
+      (μ := fun es => part_n - es.toNat)
+      (inv := fun es => src ≤ es.toNat ∧ es.toNat < part_n ∧
+        ∀ i, src ≤ i → i < es.toNat → part0[i]?.getD 0#32 ≠ 0xFFFFFFFF#32)
+    · fsteps_nogrp
+      ftactic =>
+        exact ⟨hsrc_eq ▸ Nat.le_refl _, hsrc_eq ▸ hsrc_lt, fun i h1 h2 => by omega⟩
+    · ftactic =>
+        rename_i Je es ih hse hep hne
+        have hpn_le : part_n ≤ 2 * max_vars := hp0.1
+        have hes_bd : es.toNat < part.length := by omega
+        have hes64 : (es.setWidth 64).toNat < part.length := by grind
+        have hlast : part0[part_n - 1]?.getD 0#32 = 0xFFFFFFFF#32 := hp0.2.2.1 (by omega)
+        have htail_es : part[es.toNat] = part0[es.toNat]?.getD 0#32 := by
+          have ht := htail es.toNat hse; rw [List.getElem?_eq_getElem hes_bd] at ht
+          rw [← ht, Option.getD_some]
+        have hes1 : (es + 1).toNat = es.toNat + 1 := by grind
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              have hlt1 : es.toNat + 1 < part_n := Nat.lt_of_not_ge fun hge => by
+                apply hc
+                rw [htail_es, (show es.toNat = part_n - 1 by omega), hlast]
+              omega
+          · ftactic =>
+              have hne_ff : part0[es.toNat]?.getD 0#32 ≠ 0xFFFFFFFF#32 := by
+                intro hff; apply hc; rw [htail_es, hff]
+              have hlt1 : es.toNat + 1 < part_n :=
+                Nat.lt_of_not_ge fun hge => hne_ff ((show es.toNat = part_n - 1 by omega) ▸ hlast)
+              exact ⟨by omega, by omega, fun i hi1 hi2 => by
+                by_cases hie : i = es.toNat
+                · rcases hie with rfl; exact hne_ff
+                · exact hne i hi1 (by omega)⟩
+          · ftactic =>
+              have hff : part0[es.toNat]?.getD 0#32 = 0xFFFFFFFF#32 := by
+                rw [← htail_es]; exact hc
+              exact hk es hse hep hff hne
 
 private structure ClassesCompactState (F_cur : List (List Nat)) (h : FullHdr)
     (vs_base : ArrVals) (ks0_nv ks0_mv neq : BitVec 32) (scr part : List (BitVec 32)) : Prop where
@@ -422,7 +462,7 @@ private theorem classes_compact_flip_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
       wp Γ Q X (k (ok, ())) m') :
     wp Γ Q X (.call (as := [i64, i32]) (bs := [.bool]) "kitten_flip_literal"
       (Arg.var hp64, Arg.var lit, ()) k) m := by
-  c0_hcall hFlip
+  refine FC.Head.head_wp_call rfl (hFlip _ _ _ _ ?_)
   refine ⟨ConeModelSet F_cur
       (sweepKExt (kittenLayoutOfCap h.scratch_cap.toNat) vs_base.scratch_buf) ks0_nv.toNat,
     h, scr, array (t := i32) h.sim_sig part ⋆ R_rem,
@@ -521,7 +561,7 @@ private theorem classes_compact_inner_wp {Γ : Env} {rs : List Ty} {Q : Post rs}
   sym =>
     fsteps_nogrp
     ftactic =>
-      refine wp_while_state
+      refine wp_while_record_mem
         (proj := fun st => (st.1, st.2.1, st.2.2.1, ()))
         (μ := fun st => end_src - st.2.2.1.toNat) (Inv := Inv) ?_ ?_
       · intro Jp hJp
@@ -817,7 +857,7 @@ private theorem classes_compact_outer_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       ∃ k < src.toNat, part0[k]?.getD 0#32 ≠ 0xFFFFFFFF#32 ∧
         part[i]?.getD 0#32 = part0[k]?.getD 0#32) ∧
     (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆ array (t := i32) h.sim_sig part ⋆ R_rem) m'
-  refine wp_while_state (proj := fun st => (st.1, st.2.1, ()))
+  refine wp_while_record_mem (proj := fun st => (st.1, st.2.1, ()))
     (μ := fun st => part_n.toNat - st.2.1.toNat) (Inv := Inv) ?_ ?_
   · intro Jo hJo
     sym =>
@@ -2156,7 +2196,7 @@ private theorem classes_main_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       ClassesStateInv F0 F_cur h₀ hp nv vs₀ h' vs' pn nq ∧
       ClassesPtrs h₀ h' vs₀ k assump k_ext ∧
       (Eq (h'.At hp) ⋆ ArrSet h' sweepClassesArrs vs' ⋆ R) m'
-    refine wp_while_state (proj := fun st : LoopSt => (st.1, st.2.1, st.2.2.1, ()))
+    refine wp_while_record_mem (proj := fun st : LoopSt => (st.1, st.2.1, st.2.2.1, ()))
       (μ := fun st : LoopSt => st.2.2.1.toNat) (Inv := Inv) ?_ ?_
     · intro J_lp hJ_lp
       sym =>
@@ -2288,13 +2328,10 @@ public theorem kissat_sweep_equivalence_classes_wp (Γ : Env)
   dsimp only [swA64, swTr32, swC32, swShl32, swA32, swZ32, swM64, swOff4, swM32]
   sym =>
     fsteps_nogrp
+    fcall! hMaxV
+    fstep; fstep; fstep; fstep; fstep
+    fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
     ftactic =>
-      c0_hcall hMaxV
-      dsimp only [kittenMaxVarsSpec]
-      sym =>
-        fstep; fstep; fstep; fstep; fstep
-        fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
-        ftactic =>
                 let L := kittenLayoutOfCap h.scratch_cap.toNat
                 let mv32 : BitVec 32 :=
                   BitVec.setWidth 32 (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat))

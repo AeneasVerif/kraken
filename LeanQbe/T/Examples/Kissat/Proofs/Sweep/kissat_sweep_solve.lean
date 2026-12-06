@@ -11,11 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Trail
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_sweep_solve` (`Proofs.Sweep.kissat_sweep_solve`)
@@ -28,9 +24,8 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
 
 open Std.Sat
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
-open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Kitten
@@ -57,14 +52,14 @@ public theorem kissat_sweep_solve_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hRand
+      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hRand
       refine ⟨h, gu, scr, P, R, hcap, hgu_len, hscr_len, hK0, hnv0, hm, ?_⟩
       intro gu1 scr1 m1; dsimp only
       intro hgu1 hscr1 hgu_other hpre1 hK1 hnv1 htl1 hna1 hass1 hnq1 hm1
       sym =>
         fsteps_nogrp
         ftactic =>
-          c0_hcall hSolve
+          apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSolve
           refine ⟨P, h, scr1, array (t := i32) h.glue_used gu1 ⋆ R,
             ⟨hmin_scr, hcap, hscr1, hK1⟩, sep_cast hm1 (by ac_rfl), ?_⟩
           intro r fuel2 scr2 m2 hpost hm2

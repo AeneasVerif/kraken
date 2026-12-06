@@ -13,11 +13,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Trail
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Views
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # FrameCalc Helpers for `kitten_propagate` (`Proofs.Kitten.K1PropHelpers`)
@@ -35,7 +32,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 open Std Std.ExtHashMap
 open scoped LeanQbe.T.FC
-open LeanQbe.T LeanQbe.T.C0HeadStep
+open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Src.Kitten
@@ -1315,7 +1312,7 @@ public theorem k1_prop_assign_or_call {Γ : Env} {Q : Post [i32]} {X : XPost}
               have hinvP : KittenInv E.cap P ksP :=
                 kittenInv_of_sub hE { hsh with } (kittenClausesOk_cast hcl) hsi.inv.watches
                   { hsi.inv.assign with prop_le := hprop0_le } hsi.inv.reasons
-              c0_hcall hAssign
+              apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hAssign
               refine ⟨E, P, ksP, Rfr, hE, hinvP, kittenTrailSynced_cast hsi.sync, hsi.mv_eq,
                 hlit, hte_lt, hun, fun _ h => absurd h hcid_ne, fun _ h => absurd h hcid_ne,
                 Or.inr ⟨hcid_ok.1, hcid_ok.2.2.1, hcid_ok.2.1⟩, hm_asgn, fun ks' m' hpost hm' => ?_⟩

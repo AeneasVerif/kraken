@@ -7,9 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.DeduceStepHelpers
 public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_deduce_first_uip_clause
 public import LeanQbe.T.Examples.Kissat.Src.Deduce
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
