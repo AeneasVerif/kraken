@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Sem.ValRep
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 public import LeanQbe.T.Logic.ProofKit
 
 /-!
@@ -22,6 +23,13 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 public section
 

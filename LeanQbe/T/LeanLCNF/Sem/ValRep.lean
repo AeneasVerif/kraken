@@ -3,7 +3,8 @@ module
 public import LeanQbe.T.LeanLCNF.Sem.H
 public import LeanQbe.T.LeanLCNF.Sem.P
 public import LeanQbe.T.LeanLCNF.Sem.RcCheck
-public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers.Base
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 public import LeanQbe.T.Logic.ProofKit
 
 /-!
@@ -25,6 +26,13 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 public section
 
@@ -731,8 +739,8 @@ theorem objRep_ctor_not_in_fields {cidx : Nat} {fs : List PVal} {sc : List UInt8
 
 /-! ## 4. `HeapClean`, `Backed`, `RcFrame`, and `RcInv` -/
 
-/-- Full heap-well-formedness bundle required across Perceus steps (`HInv` plus object well-formedness,
-heap closure, worklist capacity, and RC bound). -/
+/-- Full heap-well-formedness bundle required across Perceus steps (`HInv` plus object
+well-formedness, heap closure, worklist capacity, and RC bound). -/
 @[expose] def HInvFull (rt : BitVec 64) (σ : HState) : Prop :=
   HInv rt σ ∧
   (∀ o ∈ σ.objs, o.Wf) ∧

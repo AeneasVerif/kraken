@@ -1,15 +1,20 @@
 module
 
 import LeanQbe.T.LeanLCNF.Sem.H
-import LeanQbe.T.LeanLCNF.Sem.SpecNorm
+import LeanQbe.T.LeanLCNF.Sem.SpecNormEnv
 import LeanQbe.T.LeanLCNF.LcnfC0Demo
-import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 
 namespace LeanQbeTest.T.LcnfSemHTest
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Sem
 
 section

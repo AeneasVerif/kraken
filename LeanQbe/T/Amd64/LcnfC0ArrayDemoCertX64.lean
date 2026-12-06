@@ -36,6 +36,7 @@ namespace LeanQbe.T.Amd64
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.LeanLCNF Kraken
+open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Containers Runtime.Spec.Strings
 
 /-! ## 1. `compile_linked_chunks!` & Compositional `linkRtC0Cert` -/
 

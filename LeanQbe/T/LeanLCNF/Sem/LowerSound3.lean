@@ -1,5 +1,7 @@
 module
 
+public import LeanQbe.T.LeanLCNF.Sem.LowerSound0Bridge
+public import LeanQbe.T.LeanLCNF.Sem.LowerSound2d
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound3a
 
 /-!

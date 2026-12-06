@@ -12,12 +12,12 @@ Section 3a (part 1): 2-limb base-10 arithmetic (`div10Limb`, `bvDiv10Rev`),
 set_option autoImplicit false
 
 public section
-
 namespace LeanQbe.T.LeanLCNF
-
-open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.C0HeadStep LeanQbe.T.ProofUtil
-open Std Std.ExtHashMap
+open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.C0HeadStep LeanQbe.T.ProofUtil Std Std.ExtHashMap
 open scoped LeanQbe.T.ProofUtil
+open Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum Runtime.Spec.Containers Runtime.Spec.Strings
+open Runtime.Proofs.Full Runtime.Proofs.Lib
+open Runtime.Proofs.Strings (rtR2bEnv_sat)
 
 private theorem mem_map_name_ne {s : Sym} {fns : List Fn} (h : s ∉ fns.map Fn.name)
     {fn : Fn} (hmem : fn ∈ fns) : fn.name ≠ s :=
@@ -509,7 +509,7 @@ theorem twoLimb_revFree_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → Prop}
   dsimp only [vals, Arg.val]
   apply rtC0CoreEnv_le_loopRtEnv
   apply rtR2bEnv_le_rtC0CoreEnv
-  apply rtR2bEnv_r2b_str_alloc_cap
+  apply Runtime.Spec.Strings.has_r2b_str_alloc_cap rtR2bEnv_sat
   dsimp only [r2bStrAllocCapSpec, vals, Arg.val]
   rw [ite_eq_left hstr_bounds]
   have hmk_rt : (rtC0Inv rt st3 ⋆ (array64 (tmp + 16#64) [0#64, 0#64] ⋆
@@ -664,7 +664,7 @@ theorem twoLimb_revFree_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → Prop}
       dsimp only [vals, Arg.val]
       apply rtC0CoreEnv_le_loopRtEnv
       apply rtR2bEnv_le_rtC0CoreEnv
-      apply rtR2bEnv_lcnf_free_obj
+      apply Runtime.Spec.Strings.has_lcnf_free_obj Runtime.Proofs.Strings.rtR2bEnv_sat_extern
       dsimp only [lcnfFreeObjSpec, vals, Arg.val]
       have hrevBit : ¬ (rev &&& 1#64 ≠ 0#64) := by
         intro h; apply h
@@ -689,7 +689,7 @@ theorem twoLimb_revFree_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → Prop}
       dsimp only [vals, Arg.val]
       apply rtC0CoreEnv_le_loopRtEnv
       apply rtR2bEnv_le_rtC0CoreEnv
-      apply rtR2bEnv_lcnf_free_obj
+      apply Runtime.Spec.Strings.has_lcnf_free_obj Runtime.Proofs.Strings.rtR2bEnv_sat_extern
       dsimp only [lcnfFreeObjSpec, vals, Arg.val]
       have htmpBit : ¬ (tmp &&& 1#64 ≠ 0#64) := by
         intro h; apply h

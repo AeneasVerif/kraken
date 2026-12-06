@@ -34,10 +34,10 @@ public section
 
 namespace LeanQbe.T.LeanLCNF
 
-open Std Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.C0Step
-open Kraken.Bedrock2.Test
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.C0Step Kraken.Bedrock2.Test Runtime.Spec
+open Runtime.Spec.Rt Runtime.Spec.BigNum Runtime.Spec.Strings Runtime.Proofs.Lib Runtime.Proofs.Full
+open Runtime.Proofs.BigNum (rtR1Env rtR1Env_sat)
+open Runtime.Proofs.Strings (rtR2bEnv rtR2bEnv_sat)
 
 /-! ## 1. Arithmetic, Header, and `DecColdRel` Helpers -/
 
@@ -385,8 +385,8 @@ theorem demo_addNat_wp :
       · have hcond : addNatFastOk a b = false := by
           unfold addNatFastOk; simp [hbit, hov]
         rw [ite_eq_right (by simp [hcond])] at hspec
-        refine wp_call_pred _ (linkRtC0Env_of_r1 (by decide) (rtR1Env_lcnf_nat_slow hspec))
-          ?_
+        refine wp_call_pred _
+          (linkRtC0Env_of_r1 (by decide) (has_lcnf_nat_slow rtR1Env_sat _ _ _ _ hspec)) ?_
         intro ⟨res, ⟨⟩⟩ m' hq
         rw [wp_jump]
         exact hJ (res, ()) m' hq
@@ -399,7 +399,8 @@ theorem demo_addNat_wp :
         have hnb : ((a &&& b &&& 1#64) != 0#64) = false := hslow
         unfold addNatFastOk; simp [hnb]
       rw [ite_eq_right (by simp [hcond])] at hspec
-      refine wp_call_pred _ (linkRtC0Env_of_r1 (by decide) (rtR1Env_lcnf_nat_slow hspec)) ?_
+      refine wp_call_pred _
+        (linkRtC0Env_of_r1 (by decide) (has_lcnf_nat_slow rtR1Env_sat _ _ _ _ hspec)) ?_
       intro ⟨res, ⟨⟩⟩ m' hq
       rw [wp_jump]
       exact hJ (res, ()) m' hq
@@ -426,13 +427,11 @@ theorem demo_addToStr_wp :
   rintro ⟨sum, ⟨⟩⟩ m1 ⟨rfl, rfl⟩
   refine wp_call_pred Q (linkRtC0Env_of_r2b (by decide) ?_) ?_
   · change rtR2bEnv "lcnf_nat_to_str" [i64, i64] [i64] (rt, boxNat (aVal + bVal), ()) m1 Q X
-    refine rtR2bEnv_lcnf_nat_to_str ?_
+    refine has_lcnf_nat_to_str rtR2bEnv_sat _ _ _ _ ?_
     have hsc : (boxNat (aVal + bVal) &&& 1#64) ≠ 0#64 := by
       rw [rt_boxNat_and_one (aVal + bVal) hlt]; decide
     refine ⟨st, aVal + bVal, objs, R, ?_, hwf, hm, ?_⟩
-    · unfold NatInHeap
-      rw [ite_eq_left hsc]
-      unfold boxNat
+    · unfold NatInHeap; rw [ite_eq_left hsc]; unfold boxNat
       rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by omega : 2 * (aVal + bVal) + 1 < 2 ^ 64),
         Nat.shiftRight_eq_div_pow, show (2 ^ 1 : Nat) = 2 by decide]
@@ -516,7 +515,7 @@ theorem demo_fmtSumTagged_wp :
         r = tag ∧
         let objs2 := s2Obj :: objs.map (fun o => if o.addr = tag then rObj else o)
         (rtC0Inv rt st1 ⋆ lcnfHeap objs2 ⋆ R) m2) X := by
-    refine linkRtC0Env_of_r2b (by decide) (rtR2bEnv_lcnf_string_append ?_)
+    refine linkRtC0Env_of_r2b (by decide) (has_lcnf_string_append rtR2bEnv_sat _ _ _ _ ?_)
     refine ⟨st1, tagObj, s2Obj, s2Obj :: objs, R, List.mem_cons_of_mem _ htagMem, htagAddr,
       htagCan, List.mem_cons_self, rfl, hs2Can, ?_,
       sep_cast hm1Heap (by ac_rfl), ?_⟩

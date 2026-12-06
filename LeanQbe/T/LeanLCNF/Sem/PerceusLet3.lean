@@ -1,13 +1,10 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Sem.PerceusLet1
-public import LeanQbe.T.LeanLCNF.Sem.PerceusLet2
 public import LeanQbe.T.LeanLCNF.Sem.PerceusCall
-public import LeanQbe.T.LeanLCNF.Sem.PerceusPrims
-public import LeanQbe.T.LeanLCNF.Sem.PerceusJp1
-public import LeanQbe.T.LeanLCNF.Sem.PerceusJp3
-public import LeanQbe.T.LeanLCNF.Sem.PerceusJp5
-public import LeanQbe.T.Logic.ProofKit
+public import LeanQbe.T.LeanLCNF.Sem.PerceusJp4
+public import LeanQbe.T.LeanLCNF.Sem.PerceusPrims1
+import LeanQbe.T.Logic.ProofKit
 
 /-!
 # Perceus `let_` Step Simulation (`PerceusLet`)
@@ -24,6 +21,12 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 public section
 

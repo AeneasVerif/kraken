@@ -1,6 +1,7 @@
 module
 
-public import LeanQbe.T.LeanLCNF.Sem.PerceusDel
+public import LeanQbe.T.LeanLCNF.Sem.Perceus4
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.Logic.ProofKit
 
 /-!
@@ -17,12 +18,15 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 section MutHelpers
-
-/-- Every `isShared` boolean predicate variable (`p.1` in `ctx.sharedPreds`) has `noRc = true`. -/
-@[expose] public def SharedBoolVars (ctx : RcCtx) : Prop :=
-  ∀ p ∈ ctx.sharedPreds, ∀ vb, ctx.get? p.1 = some vb → vb.noRc = true
 
 /-- Every live exclusive non-scalar non-persistent `.ctor` in `rf.envP` is an even heap pointer
     in `rf.envH`. -/
@@ -49,29 +53,6 @@ section MutHelpers
           envP v.id = some (.ctor cidx fs hscal) ∧
           pscal.length = m.length ∧ hscal.length = m.length ∧ fs.length = sz ∧
           ∀ i, i < m.length → m[i]! = true → pscal[i]? = hscal[i]?
-
-public theorem sharedBoolVars_consumeVar {ctx ctx1 : RcCtx} {x n : Nat}
-    (hnd : (ctx.vars.map RcVar.id).Nodup) (hsbv : SharedBoolVars ctx)
-    (hcons : ctx.consumeVar x n = .ok ctx1) : SharedBoolVars ctx1 := by
-  intro p hp vb hgb
-  have hps : p ∈ ctx.sharedPreds := by
-    have hsp := consumeVar_sharedPreds_sub hcons
-    exact hsp p hp
-  have hflg := consumeVar_preserves_flags hnd hcons p.1
-  rw [hgb] at hflg
-  cases hg0 : ctx.get? p.1 with
-  | none => rw [hg0] at hflg; cases hflg
-  | some vb0 =>
-    rw [hg0] at hflg
-    simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hflg
-    exact hflg.1 ▸ hsbv p hps vb0 hg0
-
-public theorem sharedBoolVars_consumeArg {ctx ctx1 : RcCtx} {y : LcArg}
-    (hnd : (ctx.vars.map RcVar.id).Nodup) (hsbv : SharedBoolVars ctx)
-    (hcons : ctx.consumeArg y = .ok ctx1) : SharedBoolVars ctx1 := by
-  cases y with
-  | erased => simp [RcCtx.consumeArg, pure, Except.pure] at hcons; subst hcons; exact hsbv
-  | var _ => exact sharedBoolVars_consumeVar hnd hsbv hcons
 
 public theorem shadowSmWf_filter {sm : List (Nat × Nat × List Bool)}
     (hsm : ShadowSmWf sm) (x : Nat) : ShadowSmWf (sm.filter (·.1 != x)) := by

@@ -48,6 +48,8 @@ namespace LeanQbe.Claims.Core.Lcnf
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Sem
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 
 public section
 
@@ -178,7 +180,7 @@ theorem lowerModule_moduleOk {m : LcModule} {progTfs : List Frontend.C0.TFlatFn}
 
 /-- All `80` functions of the core LCNF C0 runtime satisfy `ModuleOk` (`ModuleOk_def`). -/
 theorem rtC0CoreMod_moduleOk : ModuleOk rtC0CoreEnv rtC0CoreMod :=
-  LeanQbe.T.LeanLCNF.rtC0CoreMod_moduleOk
+  LeanQbe.T.LeanLCNF.Runtime.Proofs.Full.rtC0CoreMod_moduleOk
 
 end
 

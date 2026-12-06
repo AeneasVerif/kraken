@@ -1,6 +1,5 @@
 module
 
-public import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 public import LeanQbe.T.Logic.Arith
@@ -19,7 +18,8 @@ public section
 
 namespace LeanQbeTest.T.LcnfC0CertCommon
 
-open LeanQbe.T LeanQbe.T.LeanLCNF
+open LeanQbe.T LeanQbe.T.LeanLCNF Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum
+open Runtime.Proofs.Lib
 
 theorem nvBnRtWf_ok : BigNumRtWf nvBnRtBase nvBnRtState nvBnScr nvBnScrLimbs := by
   have hlen : nvBnScrLimbs.length = 32 := List.length_replicate

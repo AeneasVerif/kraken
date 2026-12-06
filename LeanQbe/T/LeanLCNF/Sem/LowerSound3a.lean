@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.LeanLCNF.Sem.LowerSound2d
+public import LeanQbe.T.LeanLCNF.Sem.LowerSound2c
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -19,6 +19,9 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings Runtime.Proofs.Lib
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtCommon
 open LeanQbe.T.Frontend.C0
 open Std.ExtHashMap
 

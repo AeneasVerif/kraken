@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.LeanLCNF.Sem.LowerSound0Bridge
+public import LeanQbe.T.LeanLCNF.Sem.LowerSound0
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
 

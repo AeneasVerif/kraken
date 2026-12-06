@@ -2,10 +2,18 @@ module
 
 public import LeanQbe.T.LeanLCNF.Sem.PerceusJp3
 public import LeanQbe.T.LeanLCNF.Sem.PerceusCall
+public import LeanQbe.T.LeanLCNF.Sem.PerceusMut1
 
 set_option autoImplicit false
 
 namespace LeanQbe.T.LeanLCNF.Sem
+
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 open LeanQbe.T
 
@@ -1002,119 +1010,6 @@ public theorem perm_of_nodup_mem {α : Type} [DecidableEq α] {l1 l2 : List α}
     rw [nodup_count_eq_one h1 ha, nodup_count_eq_one h2 ha2]
   · have ha2 : a ∉ l2 := fun h => ha ((hiff a).mpr h)
     rw [List.count_eq_zero_of_not_mem ha, List.count_eq_zero_of_not_mem ha2]
-
-public theorem sharedBool_applyArgs {ctx ctx1 : RcCtx} {as : List LcArg} {bs : List Bool}
-    (hnd : (ctx.vars.map RcVar.id).Nodup)
-    (hsbv : SharedBoolVars ctx) (hsbp : SharedBoolPreds ctx)
-    (ha : ctx.applyArgs as bs = Except.ok ctx1) :
-    SharedBoolVars ctx1 ∧ SharedBoolPreds ctx1 := by
-  induction as generalizing bs ctx with
-  | nil =>
-    cases bs with
-    | nil => rw [RcCtx.applyArgs.eq_1] at ha; cases ha; exact ⟨hsbv, hsbp⟩
-    | cons =>
-      rw [RcCtx.applyArgs.eq_3 _ _ _ (by intro _ h; cases h)
-        (by intro _ _ _ _ h _; cases h)] at ha
-      cases ha
-  | cons a as' ih =>
-    cases bs with
-    | nil =>
-      rw [RcCtx.applyArgs.eq_3 _ _ _ (by intro h _; cases h)
-        (by intro _ _ _ _ _ h; cases h)] at ha
-      cases ha
-    | cons b bs' =>
-      rw [RcCtx.applyArgs.eq_2] at ha
-      by_cases hb : b = true
-      · simp only [hb, ↓reduceIte] at ha
-        obtain ⟨_, _, ha_tail⟩ := except_bind_ok ha
-        exact ih hnd hsbv hsbp ha_tail
-      · simp only [hb, Bool.false_eq_true, ↓reduceIte] at ha
-        obtain ⟨ctx_s, hcons, ha_tail⟩ := except_bind_ok ha
-        have hnd_s : (ctx_s.vars.map RcVar.id).Nodup := by
-          cases a with
-          | erased => simp [RcCtx.consumeArg] at hcons; cases hcons; exact hnd
-          | var z => exact consumeVar_nodup hnd hcons
-        have hstep : SharedBoolVars ctx_s ∧ SharedBoolPreds ctx_s := by
-          cases a with
-          | erased => simp [RcCtx.consumeArg] at hcons; cases hcons; exact ⟨hsbv, hsbp⟩
-          | var z =>
-            simp only [RcCtx.consumeArg, RcCtx.consumeVar] at hcons
-            cases hgz : ctx.get? z with
-            | none => simp [hgz] at hcons
-            | some vz =>
-              simp only [hgz] at hcons
-              by_cases hskip : (vz.noRc || vz.persistent) = true
-              · simp [hskip] at hcons; cases hcons; exact ⟨hsbv, hsbp⟩
-              · have hnz : ((1 : Nat) == 0) = false := rfl
-                simp only [hskip, Bool.false_eq_true, ↓reduceIte, hnz] at hcons
-                split at hcons
-                · simp at hcons
-                · have hput_sbv : ∀ {vz' : RcVar}, vz'.id = vz.id → vz'.noRc = vz.noRc →
-                      SharedBoolVars (ctx.put vz') ∧ SharedBoolPreds (ctx.put vz') := by
-                    intro vz' hid' hnr'
-                    refine ⟨fun p hp vb hgb => ?_, fun p hp => ?_⟩
-                    · rw [RcCtx.put.eq_1] at hp
-                      rw [RcCtx.put_get? hnd] at hgb
-                      by_cases h1 : (p.1 == vz'.id) = true
-                      · simp only [h1, ↓reduceIte, Option.some.injEq] at hgb
-                        have hpeq : p.1 = z :=
-                          (beq_iff_eq.mp h1).trans (hid'.trans (RcCtx.get?_mem hgz).2)
-                        obtain ⟨vb0, hgb0, hnr0⟩ := hsbp p hp
-                        rw [hpeq, hgz] at hgb0; cases hgb0
-                        rw [← hgb, hnr']; exact hnr0
-                      · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hgb
-                        exact hsbv p hp vb hgb
-                    · rw [RcCtx.put.eq_1] at hp
-                      obtain ⟨vb0, hgb0, hnr0⟩ := hsbp p hp
-                      have hne : p.1 ≠ vz'.id := fun h => by
-                        have hpeq : p.1 = z := h.trans (hid'.trans (RcCtx.get?_mem hgz).2)
-                        rw [hpeq, hgz] at hgb0; cases hgb0; simp [hnr0] at hskip
-                      refine ⟨vb0, ?_, hnr0⟩
-                      rw [RcCtx.put_get? hnd]; simp [beq_false_of_ne hne, hgb0]
-                  split at hcons
-                  · simp only [pure, Except.pure, Except.ok.injEq] at hcons
-                    let vz' : RcVar := {
-                      id := vz.id, ty := vz.ty, noRc := vz.noRc, persistent := vz.persistent,
-                      owned := vz.owned - 1, borrowed := vz.borrowed, parent? := vz.parent?,
-                      excl := if (vz.owned - 1 == 0) = true then false else vz.excl,
-                      resetTok := if (vz.owned - 1 == 0) = true then false else vz.resetTok }
-                    obtain ⟨hsbv_p, hsbp_p⟩ := @hput_sbv vz' rfl rfl
-                    have hnd_p : ((ctx.put vz').vars.map RcVar.id).Nodup := RcCtx.put_nodup hnd vz'
-                    rw [← hcons]
-                    refine ⟨fun p hp vb hgb => ?_, fun p hp => ?_⟩
-                    · have hp_p := (invalidateChildren_live_ty_back _ hnd_p z p.1).2.2.2 p hp
-                      have hmem := RcCtx.get?_mem hgb
-                      obtain ⟨w, hw_mem, hwid, _, hwno, _, _, _, _, _⟩ :=
-                        invalidateChildren_live_back z hmem.1
-                      have hgw := (RcCtx.mem_get?_iff hnd_p).mpr hw_mem
-                      rw [← hwid, hmem.2] at hgw
-                      rw [hwno]; exact hsbv_p p hp_p w hgw
-                    · have hp_p := (invalidateChildren_live_ty_back _ hnd_p z p.1).2.2.2 p hp
-                      obtain ⟨vb0, hgb0, hnr0⟩ := hsbp_p p hp_p
-                      have hmem0 := RcCtx.get?_mem hgb0
-                      have hnd_inv := (invalidateChildren_live_ty_back _ hnd_p z p.1).1
-                      by_cases hpar : (vb0.parent? == some z) = true
-                      · let vb1 : RcVar := {
-                          id := vb0.id, ty := vb0.ty, noRc := vb0.noRc,
-                          persistent := vb0.persistent,
-                          owned := vb0.owned, excl := vb0.excl, resetTok := vb0.resetTok }
-                        have hinv_m : ((ctx.put vz').invalidateChildren z).get? p.1 = some vb1 := by
-                          have hm : vb1 ∈ ((ctx.put vz').invalidateChildren z).vars := by
-                            simp only [RcCtx.invalidateChildren, List.mem_map]
-                            exact ⟨vb0, hmem0.1, by simp [vb1, hpar]⟩
-                          have hg := (RcCtx.mem_get?_iff hnd_inv).mpr hm
-                          rwa [show vb1.id = p.1 from hmem0.2] at hg
-                        exact ⟨vb1, hinv_m, hnr0⟩
-                      · have hinv_m : ((ctx.put vz').invalidateChildren z).get? p.1 = some vb0 := by
-                          have hm : vb0 ∈ ((ctx.put vz').invalidateChildren z).vars := by
-                            simp only [RcCtx.invalidateChildren, List.mem_map]
-                            exact ⟨vb0, hmem0.1, by simp [hpar]⟩
-                          have hg := (RcCtx.mem_get?_iff hnd_inv).mpr hm
-                          rwa [hmem0.2] at hg
-                        exact ⟨vb0, hinv_m, hnr0⟩
-                  · simp only [pure, Except.pure, Except.ok.injEq] at hcons
-                    rw [← hcons]; exact hput_sbv rfl rfl
-        exact ih hnd_s hstep.1 hstep.2 ha_tail
 
 public theorem baseCtx_live_agree_rf {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
     {Jp : PResJEnv} {Jh : HJEnv} {e : JpEntry} {ρP : PValEnv} {as : List LcArg} {ctx1 : RcCtx}

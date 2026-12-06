@@ -1,6 +1,8 @@
 module
 
+public import LeanQbe.T.LeanLCNF.Sem.PerceusLet2
 public import LeanQbe.T.LeanLCNF.Sem.PerceusLet3
+public import LeanQbe.T.LeanLCNF.Sem.PerceusPrims
 
 /-!
 # Perceus Primitive `fap` Step Simulation (`PerceusLetPrim`)
@@ -16,6 +18,12 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 private theorem mem_applyArgsHandles_of_getLast {rf : RcFrame} {as : List LcArg}
     {borrows : List Bool} {y : Nat} {bv : BitVec 64}
