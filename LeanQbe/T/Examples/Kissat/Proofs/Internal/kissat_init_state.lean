@@ -6,9 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_state
 public import LeanQbe.T.Examples.Kissat.Src.Internal
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # WP Soundness Proof for `kissat_init_state` (`Proofs.Internal.kissat_init_state`)
@@ -34,9 +32,8 @@ public theorem kissat_init_state_wp_gen (Γ : Env)
   unfold Func.wp kissat_init_state_body
   sym =>
     fsteps_nogrp
-    ftactic =>
-      c0_hcall hImpl
-      exact hsp
+    fcall! hImpl
+    ftactic => exact hsp
 
 /-- WP soundness proof for `kissat_init_state`. -/
 public theorem kissat_init_state_wp (Γ : Env)

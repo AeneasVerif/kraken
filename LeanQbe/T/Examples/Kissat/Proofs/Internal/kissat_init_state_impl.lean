@@ -18,10 +18,8 @@ public import LeanQbe.T.Examples.Kissat.Src.Internal
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.InitHelpers
 import LeanQbe.T.Logic.Bytes
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -468,7 +466,6 @@ private theorem init_state_post_arenas (Γ : Env)
   c0_hcall hArenas
   refine ⟨_, _, hmax_lt, hdc_lt, hec_lt, hm', ?_⟩
   intro m1 hm1
-  c0_hfast_nogrp
   c0_hcall hInitHdr
   refine ⟨_, _, hm1, ?_⟩
   intro m3 hm3
@@ -505,7 +502,6 @@ private theorem init_state_post_arenas (Γ : Env)
       rfl
     rw [hpt, BitVec.toNat_ofNat, Nat.mod_eq_of_lt
       (Nat.lt_of_le_of_lt (fullMinDepthOf_le _) (by decide))]
-  c0_hfast_nogrp
   c0_hcall hZt1
   refine ⟨_, vals, wvals, lmrk, wvec, repr, tmk, trc, dynArr.wstk, mstk, gu, ll, _,
     hsOk.max_vars_lt, by rw [hmdepth_eq]; exact fullMinDepthOf_le _,
@@ -529,7 +525,6 @@ private theorem init_state_post_arenas (Γ : Env)
        then dynArr.wstk.set 0 0#32 else dynArr.wstk)) ⋆ _) m4 at hm4_z
   have hm4_zt2 := sep_st_for_zt2 hm4_z
   rw [prePart2Arrs_eq] at hm4_zt2
-  c0_hfast_nogrp
   c0_hcall hZt2
   refine ⟨_, mrk, ph, ptgt, pbst, wbst, fl, lvl, rsns, hpa, pos, qp, qn, qs, ftrl,
     fdec, sc_arr, sig_arr, _, hsOk.max_vars_lt,
@@ -556,7 +551,6 @@ private theorem init_state_post_arenas (Γ : Env)
       (BitVec.ofNat 64 mv) max_v fuel).wcap.toNat := by
     split <;> simp [dynArr.ok.2.2.2.2.2.2.2.2.2.1]
   obtain ⟨a', hm_final⟩ := init_state_pack_arrs hwl' hm5_z
-  c0_hfast_nogrp
   exact hOk _ a' j rest m5 hsOk hm_final
 
 /-- Generic WP soundness proof for `kissat_init_state_impl` parameterized over the post-arenas
@@ -613,7 +607,7 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
   unfold Func.wp kissat_init_state_impl_body
   have hav64 : avail.toNat ≤ 2 ^ 64 := Nat.le_of_lt avail.isLt
   obtain ⟨d0, hm0⟩ := sep_st_split_init h1152 hav64 hm
-  run_tac LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000
+  c0_hstraight
   c0_hcall hHdr
   refine ⟨d0, cnfBytes,
     (region (hdr_addr + 32#64) 1120 ⋆ region (hdr_addr + 1152#64) (avail.toNat - 1152) ⋆ R),
@@ -621,14 +615,14 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
   cases hparse : parseHeader cnfBytes with
   | none =>
     intro d' m' hm'
-    c0_hfast_nogrp
+    c0_hsteps_nogrp
     · cases hc
     · exact hFail m' (dimacs_tail_to_region h1152 hav64 d' hm') (fun mv nc rest hp => by
         rw [hparse] at hp; cases hp)
   | some val =>
     rcases val with ⟨mv, nc, rest⟩
     intro j m' hmv_lt hnc_lt hj hdrop hm'
-    c0_hfast_nogrp
+    c0_hsteps_nogrp
     · clear hc
       have hmv_lt' : mv < 268435456 := by unfold dimacsBound at hmv_lt; exact hmv_lt
       have hnc_lt' : nc < 268435456 := by unfold dimacsBound at hnc_lt; exact hnc_lt
@@ -640,16 +634,16 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
       have hld_nc : loadVal m' i64 (hdr_addr + 8#64) = some (BitVec.ofNat 64 nc) := by
         simpa using load_dimacs_nc hm'_f
       refine ⟨BitVec.ofNat 64 mv, hld_mv, ?_⟩
-      run_tac LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000
+      c0_hstraight
       refine ⟨BitVec.ofNat 64 nc, hld_nc, ?_⟩
-      run_tac LeanQbe.T.C0HeadStep.headSteps { unrollGroup := false, splitJnz := false } 10000
+      c0_hstraight
       c0_hcall hFixed
       refine ⟨by rw [hmv_bv]; unfold dimacsBound at hmv_lt ⊢; omega, ?_⟩
       have hf0_lt : fullFixedBytes mv < 2 ^ 64 := by
         have hlt := fullFixedBytes_lt (mx := mv) (by unfold dimacsBound; omega)
         omega
       have hf0_bv : (BitVec.ofNat 64 (fullFixedBytes mv)).toNat = fullFixedBytes mv := by grind
-      c0_hfast_nogrp
+      c0_hsteps_nogrp
       · exact hFail m' (dimacs_tail_to_region h1152 hav64 _ (sep_st_unfocus_hdr hm'_f))
           (fun mv' nc' rest' hp => by grind)
       · exact hFail m' (dimacs_tail_to_region h1152 hav64 _ (sep_st_unfocus_hdr hm'_f))
@@ -674,7 +668,7 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
         have hnc_rem : nc * 40 + 136 ≤ rem.toNat := by omega
         obtain ⟨hd0, hd_eq, hm_hd⟩ :=
           sep_st_dimacs_to_full_hdr (sep_st_unfocus_hdr hm'_f)
-        c0_hfast_nogrp
+        c0_hsteps_nogrp
         refine wp_join_group (ts := [i64]) (fun (dc, ()) md =>
             md = m' ∧ (dc = 4096#64 ∨ dc = 8#64) ∧
             (dc = 4096#64 → 524288 ≤ rem.toNat) ∧ (dc = 8#64 → rem.toNat < 524288))
@@ -688,17 +682,17 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
             unfold dimacsBound at hdc_lt; grind
           have hdb_le : 12 * dc.toNat + 40 ≤ rem.toNat := by
             rcases hdc_or with rfl | rfl <;> grind
-          c0_hfast_nogrp
+          c0_hsteps_nogrp
           c0_hcall hExt
           refine fun ext_cap hec_bnd hec_0 hec_sz => ?_
           have hec_lt : ext_cap.toNat < dimacsBound := by
             unfold dimacsBound; omega
-          c0_hfast_nogrp
+          c0_hsteps_nogrp
           c0_hcall hScr
           refine fun scr_cap hsc_bnd hsc_0 hsc_sz => ?_
           have hsc_lt : scr_cap.toNat < dimacsBound := by
             unfold dimacsBound; omega
-          c0_hfast_nogrp
+          c0_hsteps_nogrp
           refine wp_join_group (ts := [i64, i64, i64])
             (fun (ec, sc, dn, ()) md =>
               md = m' ∧ ec.toNat < dimacsBound ∧ sc.toNat < dimacsBound ∧
@@ -717,7 +711,7 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
             have hdyn_nat : ((dc * 12#64 + ext_cap <<< 2) + scr_cap <<< 2).toNat =
                 12 * dc.toNat + 4 * ext_cap.toNat + 4 * scr_cap.toNat := by
               unfold dimacsBound at hdc_lt hec_lt hsc_lt; grind
-            c0_hfast_nogrp
+            c0_hsteps_nogrp
             · rename_i hlt_rem
               refine wp_join_group (ts := [i64, i64])
                 (fun (sc', dn', ()) md =>
@@ -726,7 +720,7 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
               · rintro _ ⟨sc', dn', ⟨⟩⟩ md ⟨hm_dc2, hsc', hdn'⟩
                 rw [hm_dc2]
                 rw [Blocks.get_here]; dsimp only
-                c0_hfast_nogrp
+                c0_hsteps_nogrp
                 refine wp_join_group (ts := [i64, i64, i64])
                   (fun (ec, sc, dn, ()) md =>
                     md = m' ∧ ec.toNat < dimacsBound ∧ sc.toNat < dimacsBound ∧
@@ -736,10 +730,10 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
                   rcases hinv2 with ⟨hm_dc3, hrest⟩
                   rw [hm_dc3]
                   rw [Blocks.get_here]; dsimp only
-                  c0_hfast_nogrp
+                  c0_hsteps_nogrp
                   exact hJ_out (ec2, sc2, dn2, PUnit.unit) m' ⟨rfl, hrest⟩
                 · intro J_in hJ_in
-                  c0_hfast_nogrp
+                  c0_hsteps_nogrp
                   · exact hJ_in (0#64, 0#64, dc * 12#64, PUnit.unit) m'
                       ⟨rfl, by unfold dimacsBound; decide, by unfold dimacsBound; decide,
                        by simp [hdb_eq], by omega⟩
@@ -748,7 +742,7 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
                       ⟨rfl, by unfold dimacsBound; exact hec_lt,
                         by unfold dimacsBound; exact hsc', hdn', by grind⟩
               · intro J_mid hJ_mid
-                c0_hfast_nogrp
+                c0_hsteps_nogrp
                 · have h8m_lt : (8388608#64 : BitVec 64).toNat < dimacsBound := by
                     unfold dimacsBound; decide
                   have hdn8 : ((dc * 12#64 + ext_cap <<< 2) + (8388608#64 <<< 2)).toNat =
@@ -765,7 +759,7 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
                 m' ⟨rfl, by unfold dimacsBound; exact hec_lt,
                   by unfold dimacsBound; exact hsc_lt, hdyn_nat, by grind⟩
         · intro J_dc hJ_dc
-          c0_hfast_nogrp
+          c0_hsteps_nogrp
           · exact hJ_dc (4096#64, PUnit.unit) m'
               ⟨rfl, Or.inl rfl, (fun _ => by grind), (fun h => by cases h)⟩
           · exact hJ_dc (8#64, PUnit.unit) m'
