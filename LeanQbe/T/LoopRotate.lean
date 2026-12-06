@@ -138,7 +138,6 @@ def isSafeHdrOp : {as rs : List Ty} → OpCode as rs → Bool
   | _, _, .trunc m n => Nat.ble n m
   | _, _, .ofBool _ => true
   | _, _, .addc _ | _, _, .subb _ | _, _, .umulw _ | _, _, .smulw _ => true
-  | _, _, .udiv0 _ | _, _, .sdiv0 _ => true
   | _, _, .mkpair _ _ | _, _, .unpair _ _ => true
   | _, _, .bitcast t u _ => !t.hasFloat && !u.hasFloat
   | _, _, .shufd t _ | _, _, .shufb t | _, _, .alignr t _ | _, _, .blendw t _ =>

@@ -473,10 +473,10 @@ private def lateCfgPrePasses (cfg : OptConfig) (foldAddrDisp : Bool) (as rs : Li
   , FuncPass.when cfg.simplifyGroup
       (fpOf Func.simplifyGroupFast (fun {_} _ => Func.simplifyGroupFast_wf _)
         Func.simplifyGroupFast_spec)
-  , FuncPass.when cfg.deadLoadElim
-      (fpOf Func.deadLoadElim Func.deadLoadElim_wf Func.deadLoadElim_spec)
   , FuncPass.when cfg.assumeElim
       (fpOf Func.assumeElim (fun hf => Func.assumeElim_wf hf) Func.assumeElim_spec)
+  , FuncPass.when cfg.deadLoadElim
+      (fpOf Func.deadLoadElim Func.deadLoadElim_wf Func.deadLoadElim_spec)
   , fpOf Func.fold Func.fold_wf Func.fold_spec
   , FuncPass.when cfg.addrRange
       (fpOf (Func.addrRangeOptWith foldAddrDisp)

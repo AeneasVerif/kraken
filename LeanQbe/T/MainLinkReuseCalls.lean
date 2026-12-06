@@ -1095,11 +1095,11 @@ private def lateCfgPreCallsPasses (allowed : List SigEntry) (exits : List Sym)
   , CallsPass.when cfg.simplifyGroup
       (cpOf Func.simplifyGroupFast (fun {_} _ => Func.simplifyGroupFast_wf _)
         Func.simplifyGroupFast_callsOk)
-  , CallsPass.when cfg.deadLoadElim
-      (cpOf Func.deadLoadElim Func.deadLoadElim_wf Func.deadLoadElim_callsOk)
   , CallsPass.when cfg.assumeElim
       (cpOf Func.assumeElim (fun hf => Func.assumeElim_wf hf)
         (fun _ hc => Func.assumeElim_callsOk hc))
+  , CallsPass.when cfg.deadLoadElim
+      (cpOf Func.deadLoadElim Func.deadLoadElim_wf Func.deadLoadElim_callsOk)
   , cpOf Func.fold Func.fold_wf Func.fold_callsOk
   , CallsPass.when cfg.addrRange
       (cpOf (Func.addrRangeOptWith foldAddrDisp)

@@ -268,8 +268,8 @@ def midStageFlatCore (cfg : OptConfig) (lt : LegalTarget)
       let tf2 := OptFlatValue.foldFlat as' tf2c
       let tf3a := if cfg.ifOpt then OptFlatCfg.ifOptFlat true as' tf2 else tf2
       let tf3b := if cfg.simplifyGroup then simplifyGroupFastFlat as' tf3a else tf3a
-      let tf3c := if cfg.deadLoadElim then OptFlatCfg.deadLoadElimFlat as' tf3b else tf3b
-      let tf3d := if cfg.assumeElim then assumeElimFlat tf3c else tf3c
+      let tf3c := if cfg.assumeElim then assumeElimFlat tf3b else tf3b
+      let tf3d := if cfg.deadLoadElim then OptFlatCfg.deadLoadElimFlat as' tf3c else tf3c
       let tf3e := OptFlatValue.foldFlat as' tf3d
       let tf3f := if cfg.addrRange then addrRangeOptFlatWith lt.foldAddrDisp as' tf3e else tf3e
       let tf3 := if cfg.gvn then OptFlatValue.gvnFlat as' tf3f else tf3f

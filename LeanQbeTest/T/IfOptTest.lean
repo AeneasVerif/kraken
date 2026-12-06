@@ -62,6 +62,8 @@ theorem ifSimp_spec {as rs : List Ty} {Γ : Env} {f : Func as rs} (hf : f.Wf)
 #guard IfOptImpl.isSafeOp (.sdiv 64) == false
 #guard IfOptImpl.isSafeOp (.urem 64) == false
 #guard IfOptImpl.isSafeOp (.srem 64) == false
+#guard IfOptImpl.isSafeOp (.udiv0 64) == false
+#guard IfOptImpl.isSafeOp (.sdiv0 64) == false
 #guard IfOptImpl.isSafeOp (.fptoui .d 64) == false
 #guard IfOptImpl.isSafeOp (.fptosi .d 64) == false
 
@@ -120,6 +122,29 @@ def bswapBadWidthDiamond : Func [.bool, .bits 12] [.bits 12] := fun _ _ (c, x, (
         (.jump J (.var x, ())))
 
 theorem bswapBadWidth_unchanged : Func.ifOpt bswapBadWidthDiamond = bswapBadWidthDiamond := by
+  t_kernel_rfl
+
+/-- Guarded `.udiv0`/`.sdiv0` diamond must NOT speculate to `.select` (arm64/llvm div0 UB). -/
+def udiv0Diamond : Func [.bool, i64, i64] [i64] := fun _ _ (c, x, d, ()) =>
+  .group (sig := [[i64]])
+    (fun _ => .cons (fun (r, ()) => .ret (.var r, ())) .nil)
+    (fun (J, ()) =>
+      .jnz (.var c)
+        (.let_ (op2 (.udiv0 64) (.var x) (.var d)) fun (q, ()) => .jump J (.var q, ()))
+        (.jump J (.imm 0#64, ())))
+
+theorem udiv0Diamond_unchanged : Func.ifOpt udiv0Diamond = udiv0Diamond := by
+  t_kernel_rfl
+
+def sdiv0Diamond : Func [.bool, i64, i64] [i64] := fun _ _ (c, x, d, ()) =>
+  .group (sig := [[i64]])
+    (fun _ => .cons (fun (r, ()) => .ret (.var r, ())) .nil)
+    (fun (J, ()) =>
+      .jnz (.var c)
+        (.let_ (op2 (.sdiv0 64) (.var x) (.var d)) fun (q, ()) => .jump J (.var q, ()))
+        (.jump J (.imm 0#64, ())))
+
+theorem sdiv0Diamond_unchanged : Func.ifOpt sdiv0Diamond = sdiv0Diamond := by
   t_kernel_rfl
 
 def shufdDiamond : Func [.bool, v4i32, i32] [i32] := fun _ _ (c, v, fallback, ()) =>

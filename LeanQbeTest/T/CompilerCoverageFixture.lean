@@ -179,8 +179,9 @@ structure MidTrace (rs : List Ty) where
   let tfPreIfT : TFlat (lt.legalSig rs) := OptFlatValue.foldFlat as' tfAssB
   let tfIfT : TFlat (lt.legalSig rs) := OptFlatCfg.ifOptFlat true as' tfPreIfT
   let tfMidSimp : TFlat (lt.legalSig rs) := simplifyGroupFastFlat as' tfIfT
-  let tfDle : TFlat (lt.legalSig rs) := OptFlatCfg.deadLoadElimFlat as' tfMidSimp
-  let tfPreAr : TFlat (lt.legalSig rs) := OptFlatValue.foldFlat as' (assumeElimFlat tfDle)
+  let tfAss : TFlat (lt.legalSig rs) := assumeElimFlat tfMidSimp
+  let tfDle : TFlat (lt.legalSig rs) := OptFlatCfg.deadLoadElimFlat as' tfAss
+  let tfPreAr : TFlat (lt.legalSig rs) := OptFlatValue.foldFlat as' tfDle
   let tfAr : TFlat (lt.legalSig rs) := addrRangeOptFlat as' tfPreAr
   let tfPreLicm : TFlat (lt.legalSig rs) := OptFlatValue.gvnFlat as' tfAr
   let tfLicm : TFlat (lt.legalSig rs) := licmFlat as' tfPreLicm

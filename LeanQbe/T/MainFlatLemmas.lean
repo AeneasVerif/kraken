@@ -882,12 +882,12 @@ private abbrev midStagesWithCfg (cfg : OptConfig) (foldAddrDisp : Bool)
     OptFlatSimKit.FlatStage.when cfg.simplifyGroup
       (mkFS (simplifyGroupFastFlat as) Func.simplifyGroupFast
         simplifyGroupFastFlat_wfCheck denoteFunc_simplifyGroupFastFlat),
-    OptFlatSimKit.FlatStage.when cfg.deadLoadElim
-      (mkFS (OptFlatCfg.deadLoadElimFlat as) Func.deadLoadElim
-        OptFlatCfg.deadLoadElimFlat_wfCheck OptFlatCfg.denoteFunc_deadLoadElimFlat),
     OptFlatSimKit.FlatStage.when cfg.assumeElim
       (mkFS assumeElimFlat Func.assumeElim
         (fun _ => TFlat.wfCheck_assumeElim) denoteFunc_assumeElimFlat),
+    OptFlatSimKit.FlatStage.when cfg.deadLoadElim
+      (mkFS (OptFlatCfg.deadLoadElimFlat as) Func.deadLoadElim
+        OptFlatCfg.deadLoadElimFlat_wfCheck OptFlatCfg.denoteFunc_deadLoadElimFlat),
     fsFold as rs,
     OptFlatSimKit.FlatStage.when cfg.addrRange
       (mkFS (addrRangeOptFlatWith foldAddrDisp as) (Func.addrRangeOptWith foldAddrDisp)
