@@ -9,6 +9,8 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt.lcnf_free_obj
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -44,7 +46,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 
 local macro "cow_steps" : tactic =>
-  `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_steps))
+  `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; lc_hsteps))
 
 local macro "cow_call" h:term : tactic =>
   `(tactic| refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_))

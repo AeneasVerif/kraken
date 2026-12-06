@@ -14,7 +14,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -46,9 +47,9 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-local macro "r2b_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_steps))
+local macro "r2b_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; lc_hsteps))
 local macro "r2b_call" h:ident : tactic =>
-  `(tactic| (refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_); try c0_let_simp))
+  `(tactic| (refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_); try lc_hstraight))
 
 /-- `Γ`-parametric WP soundness proof for `lcnf_string_mk` against `lcnfStringMkSpec`. -/
 public theorem lcnf_string_mk_wp (Γ : Env)
@@ -125,6 +126,8 @@ public theorem lcnf_string_mk_wp (Γ : Env)
            r2b_call hr2b_utf8_len
            dsimp only [r2bUtf8LenSpec, vals, Tup.map, Arg.val]
            try dsimp only
+           try rw [LeanQbe.T.wp_let]; try dsimp only [LeanQbe.T.Op.wp, LeanQbe.T.OpCode.wp,
+             LeanQbe.T.lift2, LeanQbe.T.Arg.val_var, LeanQbe.T.Arg.val_imm, LeanQbe.T.vals]
            try rw [show (4294967295#64 : BitVec 64) = 4294967295 from rfl]
            rw [hsumEq]
            by_cases hov : 268435415 ≤ (utf8EncodeList (pfx ++ [hd])).length
@@ -138,8 +141,13 @@ public theorem lcnf_string_mk_wp (Γ : Env)
              rw [ite_eq_left hbsGe] at hPost
              r2b_steps
              all_goals first
-               | (exfalso; exact (by assumption : BitVec.ofNat 64 _ < 268435415#64).not_ge hcmpT)
                | exact hPost
+               | (exfalso
+                  try rw [show (4294967295#64 : BitVec 64) = 4294967295 from rfl] at *
+                  try rw [hsumEq] at *
+                  first
+                  | exact (by assumption : ¬ (268435415#64 : BitVec 64) ≤ _) hcmpT
+                  | exact (by assumption : BitVec.ofNat 64 _ < 268435415#64).not_ge hcmpT)
            · have hok : (utf8EncodeList (pfx ++ [hd])).length < strMaxCap := by
                unfold strMaxCap; omega
              have hcmpF : ¬ (268435415#64 : BitVec 64) ≤
@@ -149,7 +157,10 @@ public theorem lcnf_string_mk_wp (Γ : Env)
                omega
              r2b_steps
              all_goals first
-               | (exfalso; exact hcmpF (by assumption))
+               | (exfalso
+                  try rw [show (4294967295#64 : BitVec 64) = 4294967295 from rfl] at *
+                  try rw [hsumEq] at *
+                  exact hcmpF (by assumption))
                | (apply wp_load_of hloadNxt
                   r2b_steps
                   have haddCl : BitVec.ofNat 64 pfx.length + (1 : BitVec 64) =

@@ -5,7 +5,9 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 public import LeanQbe.T.MainCertScc
 public import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0StepRules
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.Rules
 
 /-!
@@ -159,7 +161,7 @@ private theorem wp_treeDecRefExpr_scalar {Γ : Env} {Q : Post [i64]} {X : XPost}
     wp Γ Q X (treeDecRefExpr rt obj cont) m := by
   have hbit : ((obj &&& 1#64) != 0#64) = true := by rw [hsc]; decide
   dsimp only [treeDecRefExpr]
-  c0_let_simp
+  c0_hstraight
   fjoin0 (fun (m' : Mem 64) => m' = m)
   · next m' hm' => subst m'; exact hcont
   · next J hJ =>
@@ -195,14 +197,14 @@ private theorem wp_treeNatAddExpr_fast {Γ : Env} {Q : Post [i64]} {X : XPost} {
     wp Γ Q X (treeNatAddExpr rt a (boxNat bVal) cont) m := by
   obtain ⟨hbit, hult, heq⟩ := tree_boxNat_add_fast hlt
   dsimp only [treeNatAddExpr]
-  c0_let_simp
+  c0_hstraight
   fjoin_state (proj := fun s : BitVec 64 => (s, ()))
     (inv := fun s m' => s = boxNat (aVal + bVal) ∧ m' = m)
   · next s m' h => obtain ⟨rfl, hm'⟩ := h; subst m'; exact hcont
   · next Jsum hJsum =>
     rw [wp_jnz]
     refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var, ha, hbit])⟩
-    c0_let_simp
+    c0_hstraight
     rw [wp_jnz]
     refine ⟨fun h => absurd h (by simp [Arg.val_var, ha, hult]), fun _ => ?_⟩
     rw [wp_jump]
@@ -228,12 +230,12 @@ private theorem wp_treeTagDispatch_leaf {Γ : Env} {Q : Post [i64]} {X : XPost} 
     {nodeBody : Expr Val Cont [i64]} (hq : Q (1#64, ()) m) :
     wp Γ Q X (treeTagDispatchExpr 1#64 nodeBody) m := by
   dsimp only [treeTagDispatchExpr]
-  c0_let_simp
+  c0_hstraight
   fjoin_state (proj := fun tag : BitVec 64 => (tag, ()))
     (inv := fun tag m' => tag = 0#64 ∧ m' = m)
   · next tag m' h =>
     obtain ⟨rfl, rfl⟩ := h
-    c0_let_simp
+    c0_hstraight
     rw [wp_jnz]
     refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var])⟩
     rw [wp_ret]
@@ -241,7 +243,7 @@ private theorem wp_treeTagDispatch_leaf {Γ : Env} {Q : Post [i64]} {X : XPost} 
   · next J hJ =>
     rw [wp_jnz]
     refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var])⟩
-    c0_let_simp
+    c0_hstraight
     exact hJ _ m ⟨by decide, rfl⟩
 
 private theorem wp_treeTagDispatch_node {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
@@ -250,21 +252,21 @@ private theorem wp_treeTagDispatch_node {Γ : Env} {Q : Post [i64]} {X : XPost} 
     (hbody : wp Γ Q X nodeBody m) :
     wp Γ Q X (treeTagDispatchExpr p nodeBody) m := by
   dsimp only [treeTagDispatchExpr]
-  c0_let_simp
+  c0_hstraight
   fjoin_state (proj := fun tag : BitVec 64 => (tag, ()))
     (inv := fun tag m' => tag = 1#64 ∧ m' = m)
   · next tag m' h =>
     obtain ⟨rfl, hm'⟩ := h
     subst m'
-    c0_let_simp
+    c0_hstraight
     rw [wp_jnz]
     refine ⟨fun h => absurd h (by simp [Arg.val_var]), fun _ => hbody⟩
   · next J hJ =>
     rw [wp_jnz]
     refine ⟨fun h => absurd h (by simp [Arg.val_var, hp0]), fun _ => ?_⟩
-    c0_let_simp
+    c0_hstraight
     refine wp_load_of (v := 1#8) (by simpa [Arg.val_var] using hldTag) ?_
-    c0_let_simp
+    c0_hstraight
     exact hJ 1#64 m ⟨rfl, rfl⟩
 
 /-! ## 3. Depth-Indexed Specifications & `BudgetEnv.lfp_wf_mkSccOp` Proofs -/
@@ -362,11 +364,11 @@ private theorem treeSum_step_wp {Γcall : Env} {d : Nat}
     have hsumAll : (v + TreeDemo.treeSum l) + TreeDemo.treeSum r < 2 ^ 63 := by
       rw [hsumDef] at hsum; exact hsum
     refine wp_treeTagDispatch_node hp0 hldTag ?_
-    c0_let_simp
+    c0_hstraight
     refine wp_load_of (v := boxNat v) (by simpa [Arg.val_var] using hldVal) ?_
-    c0_let_simp
+    c0_hstraight
     refine wp_load_of (v := pl) (by simpa [Arg.val_var] using hldL) ?_
-    c0_let_simp
+    c0_hstraight
     refine wp_load_of (v := pr) (by simpa [Arg.val_var] using hldR) ?_
     let PL : Post [i64] := fun s m' => s = (boxNat (TreeDemo.treeSum l), ()) ∧ m' = m
     have hCallL : Γcall treeDemoSumName [i64, i64] [i64] (rt, pl, ()) m PL X :=
@@ -444,9 +446,9 @@ private theorem treeSize_step_wp {Γcall : Env} {d : Nat}
     have hszAll : (1 + TreeDemo.treeSize l) + TreeDemo.treeSize r < 2 ^ 63 := by
       rw [hszDef] at hsz; exact hsz
     refine wp_treeTagDispatch_node hp0 hldTag ?_
-    c0_let_simp
+    c0_hstraight
     refine wp_load_of (v := pl) (by simpa [Arg.val_var] using hldL) ?_
-    c0_let_simp
+    c0_hstraight
     refine wp_load_of (v := pr) (by simpa [Arg.val_var] using hldR) ?_
     let PL : Post [i64] := fun s m' => s = (boxNat (TreeDemo.treeSize l), ()) ∧ m' = m
     have hCallL : Γcall treeDemoSizeName [i64, i64] [i64] (rt, pl, ()) m PL X :=

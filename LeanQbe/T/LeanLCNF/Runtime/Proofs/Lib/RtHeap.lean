@@ -8,9 +8,9 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0StepRules
 import LeanQbe.T.Logic.ProofKit
+import LeanQbe.T.Logic.FrameCalc
 import Kraken.Separation
 
 /-!
@@ -21,11 +21,13 @@ zero `public section`.
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtCommon
 
 open LeanQbe.T
 open LeanQbe.T.C0Step
+open scoped LeanQbe.T.FC
 open Std.ExtHashMap
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
@@ -424,13 +426,14 @@ public theorem lcnfObjMem_load_cloMeta {o : LcnfObj} (ht : o.tag = closureTag)
     {F : Mem 64 → Prop} {m : Mem 64} (hm : (lcnfObjMem o ⋆ F) m) :
     loadVal m i64 (o.addr + 16#64) = some o.cloMeta := by
   unfold lcnfObjMem at hm; rw [ite_eq_left ht] at hm
-  exact loadVal_cell64 (show (cell64 (o.addr + 16#64) o.cloMeta ⋆ _) m by c0_frame)
+  exact loadVal_cell64 (show (cell64 (o.addr + 16#64) o.cloMeta ⋆ _) m by
+    framecalc [-FC.cell64_eq_bytes])
 
 public theorem lcnfObjMem_load_arrSize {o : LcnfObj} (ht : o.tag = arrayTag)
     {F : Mem 64 → Prop} {m : Mem 64} (hm : (lcnfObjMem o ⋆ F) m) :
     loadVal m i64 (o.addr + 8#64) = some (BitVec.ofNat 64 o.fields.length) := by
   unfold lcnfObjMem at hm; rw [ite_eq_right (by rw [ht]; decide), ite_eq_left ht] at hm
-  exact loadVal_cell64 (show (cell64 (o.addr + 8#64) _ ⋆ _) m by c0_frame)
+  exact loadVal_cell64 (show (cell64 (o.addr + 8#64) _ ⋆ _) m by framecalc [-FC.cell64_eq_bytes])
 
 public theorem lcnfObjMem_load_child {o : LcnfObj} (_hwf : o.Wf) {F : Mem 64 → Prop}
     {m : Mem 64} (hm : (lcnfObjMem o ⋆ F) m) {i : Nat} (hi : i < o.childFields.length) :
@@ -439,16 +442,19 @@ public theorem lcnfObjMem_load_child {o : LcnfObj} (_hwf : o.Wf) {F : Mem 64 →
   unfold lcnfObjMem at hm; unfold objFieldsOff; unfold LcnfObj.childFields at hi ⊢
   by_cases hc : o.tag = closureTag
   · simp only [hc, ↓reduceIte, true_or, or_true] at hm hi ⊢
-    exact loadVal_array64 hi (show (array64 (o.addr + 24#64) o.fields ⋆ _) m by c0_frame)
+    exact loadVal_array64 hi (show (array64 (o.addr + 24#64) o.fields ⋆ _) m by
+      framecalc [-FC.cell64_eq_bytes])
   · by_cases ha : o.tag = arrayTag
     · simp only [ha, show arrayTag ≠ closureTag by decide, ↓reduceIte, or_true] at hm hi ⊢
-      exact loadVal_array64 hi (show (array64 (o.addr + 24#64) o.fields ⋆ _) m by c0_frame)
+      exact loadVal_array64 hi (show (array64 (o.addr + 24#64) o.fields ⋆ _) m by
+        framecalc [-FC.cell64_eq_bytes])
     · by_cases hle : o.tag ≤ 244
       · have hsa : o.tag ≠ sarrayTag := by unfold sarrayTag; omega
         have hstr : o.tag ≠ stringTag := by unfold stringTag; omega
         have hmpz : o.tag ≠ mpzTag := by unfold mpzTag; omega
         simp only [hc, ha, hsa, hstr, hmpz, hle, true_or, or_self, ↓reduceIte] at hm hi ⊢
-        exact loadVal_array64 hi (show (array64 (o.addr + 8#64) o.fields ⋆ _) m by c0_frame)
+        exact loadVal_array64 hi (show (array64 (o.addr + 8#64) o.fields ⋆ _) m by
+          framecalc [-FC.cell64_eq_bytes])
       · simp only [hc, ha, hle, or_self, ↓reduceIte] at hi; simp at hi
 
 public theorem lcnfObjMem_store_rc {o : LcnfObj} (rc' : BitVec 32) {F : Mem 64 → Prop}
@@ -464,21 +470,24 @@ public theorem lcnfHeap_load_header {objs : List LcnfObj} {idx : Nat} (hidx : id
     {F : Mem 64 → Prop} {m : Mem 64} (hm : (lcnfHeap objs ⋆ F) m) :
     loadVal m i64 objs[idx].addr = some objs[idx].header := by
   rw [lcnfHeap_focus objs hidx] at hm
-  exact lcnfObjMem_load_header (show (lcnfObjMem objs[idx] ⋆ _) m by c0_frame)
+  exact lcnfObjMem_load_header
+    (show (lcnfObjMem objs[idx] ⋆ _) m by framecalc [-FC.cell64_eq_bytes])
 
 public theorem lcnfHeap_load_cloMeta {objs : List LcnfObj} {idx : Nat} (hidx : idx < objs.length)
     (ht : objs[idx].tag = closureTag) {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (lcnfHeap objs ⋆ F) m) :
     loadVal m i64 (objs[idx].addr + 16#64) = some objs[idx].cloMeta := by
   rw [lcnfHeap_focus objs hidx] at hm
-  exact lcnfObjMem_load_cloMeta ht (show (lcnfObjMem objs[idx] ⋆ _) m by c0_frame)
+  exact lcnfObjMem_load_cloMeta ht
+    (show (lcnfObjMem objs[idx] ⋆ _) m by framecalc [-FC.cell64_eq_bytes])
 
 public theorem lcnfHeap_load_arrSize {objs : List LcnfObj} {idx : Nat} (hidx : idx < objs.length)
     (ht : objs[idx].tag = arrayTag) {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (lcnfHeap objs ⋆ F) m) :
     loadVal m i64 (objs[idx].addr + 8#64) = some (BitVec.ofNat 64 objs[idx].fields.length) := by
   rw [lcnfHeap_focus objs hidx] at hm
-  exact lcnfObjMem_load_arrSize ht (show (lcnfObjMem objs[idx] ⋆ _) m by c0_frame)
+  exact lcnfObjMem_load_arrSize ht
+    (show (lcnfObjMem objs[idx] ⋆ _) m by framecalc [-FC.cell64_eq_bytes])
 
 public theorem lcnfHeap_load_child {objs : List LcnfObj} {idx : Nat} (hidx : idx < objs.length)
     (hwf : objs[idx].Wf) {F : Mem 64 → Prop} {m : Mem 64} (hm : (lcnfHeap objs ⋆ F) m)
@@ -486,7 +495,8 @@ public theorem lcnfHeap_load_child {objs : List LcnfObj} {idx : Nat} (hidx : idx
     loadVal m i64 ((objs[idx].addr + objFieldsOff objs[idx]) + BitVec.ofNat 64 (8 * i)) =
     some (objs[idx].childFields[i]'hi) := by
   rw [lcnfHeap_focus objs hidx] at hm
-  exact lcnfObjMem_load_child hwf (show (lcnfObjMem objs[idx] ⋆ _) m by c0_frame) hi
+  exact lcnfObjMem_load_child hwf
+    (show (lcnfObjMem objs[idx] ⋆ _) m by framecalc [-FC.cell64_eq_bytes]) hi
 
 public theorem lcnfHeap_store_rc {objs : List LcnfObj} {idx : Nat} (hidx : idx < objs.length)
     (rc' : BitVec 32) {F : Mem 64 → Prop} {m : Mem 64} (hm : (lcnfHeap objs ⋆ F) m) :

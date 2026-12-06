@@ -8,7 +8,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0Ffi
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.lcnf_ffi_ba_ptr
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.Basic
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # WP Soundness Proof for `lcnf_ffi_ba_ptr` (`Runtime.Proofs.Ffi.lcnf_ffi_ba_ptr`)
@@ -19,7 +19,6 @@ set_option autoImplicit false
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
 
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi
 
 /-- Canonical `Γ`-parametric WP soundness proof for `lcnf_ffi_ba_ptr`. -/

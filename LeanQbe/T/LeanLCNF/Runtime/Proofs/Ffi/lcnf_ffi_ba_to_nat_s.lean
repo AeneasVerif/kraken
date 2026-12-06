@@ -11,10 +11,10 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi.lcnf_ffi_nat_wrap_ok
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.Basic
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.HeadCore
 
 /-!
 # WP Soundness Proof for `lcnf_ffi_ba_to_nat_s` (`Runtime.Proofs.Ffi.lcnf_ffi_ba_to_nat_s`)
@@ -26,17 +26,15 @@ set_option framecalc.check true
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi
 
 open LeanQbe.T
-open LeanQbe.T.C0HeadStep
 open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Ffi
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-local macro "ffi2_steps" : tactic =>
-  `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_hsteps))
+local macro "ffi2_steps" : tactic => `(tactic| ffi_hsteps)
 local macro "ffi2_call" h:ident : tactic =>
-  `(tactic| (refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_); try c0_let_simp))
+  `(tactic| refine LeanQbe.T.wp_call_of_spec _ _ ($h _ _ _ _ ?_))
 
 /-- Canonical `Γ`-parametric WP soundness proof for `lcnf_ffi_ba_to_nat_s`. -/
 public theorem lcnf_ffi_ba_to_nat_s_wp (Γ : Env)

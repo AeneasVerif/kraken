@@ -5,7 +5,9 @@ public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.Logic.C0StepRules
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 import LeanQbe.T.Logic.Cells
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -346,7 +348,7 @@ theorem demo_addNat_wp :
               (.call "lcnf_nat_slow" (as := [i64, i64, i64, i64]) (bs := [i64])
                 (.var rt, .imm 1#64, .var a, .var b, ()) fun v7 =>
                 .jump Js.1 (.var v7.1, ()))) m
-  c0_let_simp
+  c0_hstraight
   fjoin_state (proj := fun r : BitVec 64 => (r, ())) (inv := fun r m' => Q (r, ()) m')
   · next r m' hq =>
     rw [wp_ret]
@@ -355,7 +357,7 @@ theorem demo_addNat_wp :
     rw [wp_jnz]; dsimp only [Arg.val_var]
     refine ⟨fun hsc => ?_, fun hslow => ?_⟩
     · have hbit : ((a &&& b &&& 1#64) != 0#64) = true := hsc
-      c0_let_simp
+      c0_hstraight
       rw [wp_jnz]; dsimp only [Arg.val_var]
       refine ⟨fun hov => ?_, fun hfast => ?_⟩
       · have hcond : addNatFastOk a b = false := by
@@ -541,7 +543,7 @@ theorem demo_fmtSumTagged_wp :
     exact hq
   · next J hJ =>
     refine wp_load_of (v := 1#32) (by simpa [Arg.val_var] using hloadRc) ?_
-    c0_let_simp
+    c0_hstraight
     rw [wp_jnz]
     refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var])⟩
     have hobjs2_wf : ∀ o ∈ objs2, o.Wf := by

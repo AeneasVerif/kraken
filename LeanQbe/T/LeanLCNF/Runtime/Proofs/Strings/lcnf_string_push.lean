@@ -17,7 +17,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.Logic.C0Step
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -51,7 +52,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-local macro "l4b_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; c0_steps))
+local macro "l4b_steps" : tactic => `(tactic| (try change LeanQbe.T.wp _ _ _ _ _; lc_hsteps))
 local elab "l4b_to_group" : tactic => do
   let _ ← Lean.Elab.Tactic.tryTactic
     (Lean.Elab.Tactic.evalTactic (← `(tactic| change LeanQbe.T.wp _ _ _ _ _)))
@@ -63,7 +64,7 @@ local elab "l4b_to_group" : tactic => do
       st0.restore
       break
     let gs0 ← Lean.Elab.Tactic.getGoals
-    let ok ← Lean.Elab.Tactic.tryTactic (Lean.Elab.Tactic.evalTactic (← `(tactic| c0_step)))
+    let ok ← Lean.Elab.Tactic.tryTactic (Lean.Elab.Tactic.evalTactic (← `(tactic| lc_hcstep)))
     if !ok then
       st0.restore
       break
@@ -449,7 +450,7 @@ public theorem lcnf_string_push_wp (Γ : Env)
   apply wp_load_of (str_load_len hcanon hmS); l4b_steps
   apply wp_load_of (str_load_hdr hcanon hmS); l4b_steps
   refine LeanQbe.T.wp_call_of_spec _ _ (hr2b_utf8_len _ _ _ _ ?_)
-  try c0_let_simp
+  try lc_hstraight
   dsimp only [r2bUtf8LenSpec, vals, Tup.map, Arg.val]
   have hclenLe : clen ≤ 268435415 := Nat.le_trans hclenBnd.2 (by decide)
   have hsz64 : (strPayload sObj).length < 2 ^ 64 := by
@@ -504,9 +505,9 @@ public theorem lcnf_string_push_wp (Γ : Env)
       have hrc1 : sObj.rc = 1#32 := hinp.1
       have hcapOk : newSz + 1 ≤ sObj.cap := hinp.2
       have hmask1 : (sObj.header &&& 4294967295#64) = 1#64 := by rw [hrcEq, hrc1]; rfl
-      c0_let_simp
+      lc_hstraight
       refine LeanQbe.T.wp_unroll_group fun J hJ => ?_
-      try c0_let_simp
+      try lc_hstraight
       l4b_to_group
       try simp only [hnewSzEq']
       refine push_inplace_wp Γ hr2b_utf8_write hcanon hrc1 hnewLt hcapOk hm
@@ -521,10 +522,10 @@ public theorem lcnf_string_push_wp (Γ : Env)
       rcases hPost with ⟨hneg, hpostK⟩
       obtain ⟨hav, hrc1Cap⟩ := hneg hinp
       let newCap := strGrowCap sObj.rc sObj.cap (newSz + 1)
-      c0_let_simp
+      lc_hstraight
       refine LeanQbe.T.wp_unroll_group fun J hJ => ?_
-      try c0_let_simp
-      c0_step
+      try lc_hstraight
+      lc_hcstep
       all_goals
         first
         | (have hcRc : (sObj.header &&& 4294967295#64) = 1#64 := by
@@ -539,9 +540,9 @@ public theorem lcnf_string_push_wp (Γ : Env)
              exact hnotLe
            rw [hnewSzEq', show (1 : BitVec 64) = 1#64 from rfl, hfl]
            apply l4b_wp_jnz_false
-           apply hJ () m; simp only [Blocks.get]; c0_let_simp
+           lc_hstraight
            try simp only [hnewSzEq'])
-        | (apply hJ () m; simp only [Blocks.get]; c0_let_simp
+        | (try lc_hstraight
            try simp only [hnewSzEq'])
       all_goals
         refine wp_join_group
