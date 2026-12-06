@@ -10,6 +10,7 @@ import LeanQbe.T.NvKit.InterpPin
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc
 
 /-!
 # CEC v2 Non-Vacuity Witnesses: NV-0 & Kernel-Verified NV-1 Execution (`Cec.Proofs.FullNv`)
@@ -29,6 +30,7 @@ for `cec_check_bytes` (`0` `public section`, `0` legacy `Proof.*` imports, `<= s
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.FullNv
 
@@ -199,14 +201,7 @@ public theorem nvCexMem_sep :
       bytesMem_eq_At nvProbPtr nvBadProbBs (by rw [hl_p]; decide),
       bytesMem_eq_At nvHintsPtr nvCexHintsBs (by rw [hl_h]; decide)]
     exact hself
-  have heq :
-      ((bytesMem nvWorkPtr nvWorkBs ⋆ bytesMem nvProbPtr nvBadProbBs) ⋆
-        bytesMem nvHintsPtr nvCexHintsBs) =
-      (bytesMem nvProbPtr nvBadProbBs ⋆ bytesMem nvHintsPtr nvCexHintsBs ⋆
-        bytesMem nvWorkPtr nvWorkBs ⋆ (emp : Mem 64 → Prop)) := by
-    rw [Std.ExtHashMap.sep_emp]
-    ac_rfl
-  exact heq ▸ hbm
+  framecalc using hbm
 
 /-- Concrete `Mem 64` non-vacuity witness showing `nvMem` discharges `cec_check_bytes_sound`. -/
 public theorem nv_cec_check_bytes_wp :
