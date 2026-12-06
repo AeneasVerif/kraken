@@ -51,6 +51,7 @@ from lean_imports import (
 TARG_MOD_RE = re.compile(r"^LeanQbe\.T\.(?:Amd64|Arm64)\.Targ(?:Lemmas)?$")
 SPURIOUS_META_MODS: frozenset[str] = frozenset(
     {
+        "LeanQbe.T.PrintC",
         "LeanQbe.T.PrintCpp",
         "LeanQbe.T.PrintQbe",
         "LeanQbe.T.Legal",
