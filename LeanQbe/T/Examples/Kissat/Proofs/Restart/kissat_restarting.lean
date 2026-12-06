@@ -11,9 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_mul
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ilog10
 public import LeanQbe.T.Examples.Kissat.Proofs.Restart.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -28,7 +26,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Restart
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Src.Restart
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Float64
@@ -74,7 +72,9 @@ public theorem kissat_restarting_wp (Γ : Env)
                   sym =>
                     fsteps_nogrp
                     ftactic => (
-                      c0_hcall hIlog
+                      refine wp_call_of_spec _ _ ?_
+                      dsimp only [LeanQbe.T.vals, Arg.val]
+                      apply hIlog
                       intro delta _ _
                       sym =>
                         fsteps_nogrp
@@ -135,17 +135,23 @@ public theorem kissat_restarting_wp (Γ : Env)
                                   exact hQ h.rel_trigger h.restart_limit 0#64 m (Or.inl rfl)
                                     (fun _ => ⟨rfl, rfl⟩) (by rw [restartingHdr_self]; exact hm)
                               · ftactic => (
-                                  c0_hcall hMul
+                                  refine wp_call_of_spec _ _ ?_
+                                  dsimp only [LeanQbe.T.vals, Arg.val]
+                                  apply hMul
                                   intro p1
                                   sym =>
                                     fsteps_nogrp
                                     ftactic => (
-                                      c0_hcall hMul
+                                      refine wp_call_of_spec _ _ ?_
+                                      dsimp only [LeanQbe.T.vals, Arg.val]
+                                      apply hMul
                                       intro lhs
                                       sym =>
                                         fsteps_nogrp
                                         ftactic => (
-                                          c0_hcall hMul
+                                          refine wp_call_of_spec _ _ ?_
+                                          dsimp only [LeanQbe.T.vals, Arg.val]
+                                          apply hMul
                                           intro rhs
                                           sym =>
                                             fsteps_nogrp
@@ -155,7 +161,9 @@ public theorem kissat_restarting_wp (Γ : Env)
                               fsteps_nogrp
                               · ftactic => exact rfl
                               · ftactic => (
-                                  c0_hcall hSub
+                                  refine wp_call_of_spec _ _ ?_
+                                  dsimp only [LeanQbe.T.vals, Arg.val]
+                                  apply hSub
                                   intro d
                                   sym =>
                                     fsteps_nogrp
@@ -165,7 +173,9 @@ public theorem kissat_restarting_wp (Γ : Env)
                         fsteps_nogrp
                         · ftactic => exact rfl
                         · ftactic => (
-                            c0_hcall hSub
+                            refine wp_call_of_spec _ _ ?_
+                            dsimp only [LeanQbe.T.vals, Arg.val]
+                            apply hSub
                             intro d
                             sym =>
                               fsteps_nogrp
@@ -174,7 +184,9 @@ public theorem kissat_restarting_wp (Γ : Env)
                 sym =>
                   fsteps_nogrp
                   · ftactic => (
-                      c0_hcall hMul
+                      refine wp_call_of_spec _ _ ?_
+                      dsimp only [LeanQbe.T.vals, Arg.val]
+                      apply hMul
                       intro p
                       sym =>
                         fsteps_nogrp

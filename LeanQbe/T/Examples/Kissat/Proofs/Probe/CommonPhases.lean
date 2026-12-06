@@ -7,10 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Probe
 public import LeanQbe.T.Examples.Kissat.Proofs.Probe.Calls
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 
@@ -36,7 +33,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Probe
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Config
@@ -394,7 +391,9 @@ public theorem wp_probe_shell (Γ : Env) (F : ProbeExtraFrame)
     sym =>
       fsteps_nogrp
       · ftactic => {
-          c0_hcall deps.probeDt
+          refine wp_call_of_spec _ _ ?_
+          dsimp only [LeanQbe.T.vals, Arg.val]
+          apply deps.probeDt
           refine ⟨h_en, ext_en, vs_en, R, hs_en.m6, hs_en.bounds, hs_en.lens, hm_en, ?_⟩
           rintro ⟨dt, ⟨⟩⟩ h_d ext1 vs_d m1 hm6_1 hv_d hc_d hb_d hl_d hfu_d hpr_d hca_d hm1
           have hs_d : ProbeSpState F0 hp h0 h_d ext1 vs_d :=
@@ -467,13 +466,24 @@ public theorem wp_probe_shell (Γ : Env) (F : ProbeExtraFrame)
                             exact ⟨h_c, ext_c, vs_c, hs_c, hm_c⟩
                           }
                         · ftactic => {
-                            c0_hcall deps.nlogpown; intro _
+                            refine wp_call_of_spec _ _ ?_
+                            dsimp only [LeanQbe.T.vals, Arg.val]
+                            apply deps.nlogpown
+                            intro _
                             sym => fsteps_nogrp; ftactic => {
-                              c0_hcall deps.f64Mul; intro _
+                              refine wp_call_of_spec _ _ ?_
+                              dsimp only [LeanQbe.T.vals, Arg.val]
+                              apply deps.f64Mul
+                              intro _
                               sym => fsteps_nogrp; ftactic => {
-                                c0_hcall deps.f64ToU64; intro _
+                                refine wp_call_of_spec _ _ ?_
+                                dsimp only [LeanQbe.T.vals, Arg.val]
+                                apply deps.f64ToU64
+                                intro _
                                 sym => fsteps_nogrp; ftactic => {
-                                  c0_hcall deps.scaleDeltaProbe
+                                  refine wp_call_of_spec _ _ ?_
+                                  dsimp only [LeanQbe.T.vals, Arg.val]
+                                  apply deps.scaleDeltaProbe
                                   refine ⟨h_c, ext_c, vs_c, R, hs_c.m6, hs_c.bounds, hs_c.lens,
                                     hm_c, ?_⟩
                                   intro d_p

@@ -8,10 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
 public import LeanQbe.T.Examples.Kissat.Src.Clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -34,7 +31,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -264,7 +261,9 @@ public theorem kissat_assign_unit_wp_framed (Γ : Env) (F0 : CNF Nat) (F_cur : L
           have hz : vs1.values[lit.toNat]?.getD 0#8 = 0#8 := by grind
           have hte_lt : h1.trail_end.toNat < h1.cur_vars.toNat :=
             clauseTrailOk_trail_end_lt_of_unassigned htr1 hlt_cv hz
-          c0_hcall hAssign
+          refine wp_call_of_spec _ _ ?_
+          dsimp only [LeanQbe.T.vals, Arg.val]
+          apply hAssign
           refine ⟨h1, vs1, R, hmv1_lt, hcv1_le, hte_lt, hlt_cv, hz, rfl, hst.2.2.2.2.2.2.1,
             hW_ass h1 vs1 hst.2.2.2.2.2.2.2.1, hpack m1 h1 rfl hm1, ?_⟩
           intro flags' qprev' qnext' heap' pos' phases' unass' unfl' qsi' qss' qf' ql' hl' m2
@@ -279,7 +278,9 @@ public theorem kissat_assign_unit_wp_framed (Γ : Env) (F0 : CNF Nat) (F_cur : L
       fsteps_nogrp
       · ftactic =>
           have hne : h.cur_level ≠ 0#64 := by grind
-          c0_hcall hBt
+          refine wp_call_of_spec _ _ ?_
+          dsimp only [LeanQbe.T.vals, Arg.val]
+          apply hBt
           refine ⟨h, vs, R, hok.max_vars_lt, hok.cur_vars_le, hok.trail_end_le, hok.propagated_le,
             hok.cur_level_lt, hne, hok.arr_lens, hW0, rfl,
             by simpa only [FullHdr.At] using hm, ?_⟩

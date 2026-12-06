@@ -11,10 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_init
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -29,7 +26,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Decide
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Src.Decide
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Config
@@ -124,7 +121,9 @@ public theorem kissat_decide_wp_genW2a
   unfold Func.wp kissat_decide_body
   sym =>
     ftactic => (
-      c0_hcall hCore
+      refine wp_call_of_spec _ _ ?_
+      dsimp only [LeanQbe.T.vals, Arg.val]
+      apply hCore
       refine ⟨h, vs, F, array64 (hp - 2304#64) ext ⋆ R, hInv, by framecalc, ?_⟩
       intro r h' vs' F' m1 hret hpost hm1
       sym =>
@@ -197,7 +196,9 @@ public theorem kissat_decide_wp_genW2a
                         rw [Blocks.get_here]
                         sym =>
                           ftactic => (
-                            c0_hcall hDrInit
+                            refine wp_call_of_spec _ _ ?_
+                            dsimp only [LeanQbe.T.vals, Arg.val]
+                            apply hDrInit
                             refine ⟨h', ext, vs', F', R, hgeom, hpost, by framecalc, ?_⟩
                             intro ext1 m3 hgeom1 hi1 hpres1 _ hm3
                             have hlen1 : ext1.length = 288 := hgeom1.len

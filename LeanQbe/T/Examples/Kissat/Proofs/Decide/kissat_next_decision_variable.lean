@@ -9,10 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Decide.kissat_next_decision_variabl
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_pop_heap
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -28,7 +25,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Decide
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Src.Decide
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Heap
@@ -190,7 +187,9 @@ public theorem kissat_next_decision_variable_wp (Γ : Env)
                       · rintro Jpop m2 hm2
                         subst hm2
                         rw [Blocks.get_here]
-                        c0_hcall hPop
+                        refine wp_call_of_spec _ _ ?_
+                        dsimp only [LeanQbe.T.vals, Arg.val]
+                        apply hPop
                         refine ⟨h.set_heap_len hl', hp', ps', vs.score, _,
                           ⟨hcv_lt, hhp' ▸ hhp_le, hps' ▸ hok.pos_le, hok.score_le⟩,
                           by dsimp only [HeapMem]; framecalc, ?_⟩

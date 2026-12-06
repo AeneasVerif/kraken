@@ -11,10 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Decide.kissat_next_decision_variabl
 public import LeanQbe.T.Examples.Kissat.Proofs.Restart.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Restart.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
@@ -30,7 +27,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Restart
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Src.Restart
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -91,7 +88,9 @@ public theorem kissat_restart_wp_framed
   sym =>
     fsteps_nogrp
     ftactic => (
-      c0_hcall hRandLvl
+      refine wp_call_of_spec _ _ ?_
+      dsimp only [LeanQbe.T.vals, Arg.val]
+      apply hRandLvl
       have hrand_ok : RandecOk h1 vs :=
         ⟨Nat.lt_of_le_of_lt hb.cur_vars_le (Nat.lt_trans hmax_lt (by decide)),
          by change 2 * h.cur_vars.toNat ≤ vs.values.length; omega,
@@ -143,7 +142,9 @@ public theorem kissat_restart_wp_framed
                   sym =>
                     fsteps_nogrp
                     ftactic => (
-                      c0_hcall hBack
+                      refine wp_call_of_spec _ _ ?_
+                      dsimp only [LeanQbe.T.vals, Arg.val]
+                      apply hBack
                       have hbok : BacktrackOk F0 F_cur h3 vs3 reuse :=
                         ⟨hb3, fun a ha => hlen3 a (backtrackArrays_sub_restart ha), hw3, hre_le⟩
                       refine ⟨F0, F_cur, h3, vs3, F3, R, hbok, hInv3, hm3', ?_⟩
@@ -291,7 +292,9 @@ public theorem kissat_restart_wp_framed
                         have hle := hlen2 .q_stamp (by decide)
                         change vs2.q_stamp.length = h2.max_vars.toNat at hle
                         rw [hcv2, hle, hmv2]; exact hcv_max }
-                  c0_hcall hNextDec
+                  refine wp_call_of_spec _ _ ?_
+                  dsimp only [LeanQbe.T.vals, Arg.val]
+                  apply hNextDec
                   refine ⟨h2, vs2, F2, R, hnext_ok, hlen2, hInv2, hm2_full, ?_⟩
                   intro h3 vs3 nv3 F3 m2 h23_core h3_ph hlen3 h23_arrs h3_vp hnv3 hInv3 hm3_full
                   sym =>
