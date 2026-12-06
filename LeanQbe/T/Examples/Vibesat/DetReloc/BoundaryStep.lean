@@ -114,14 +114,14 @@ private theorem vibesat_solve_bytes_step_prelude {Γ : Env}
   have hc_lt : cnfBytes.length < 2 ^ 64 := by have := hbuf.in_fit; omega
   have hw_lt : wlen < 2 ^ 64 := by have := hbuf.work_fit; omega
   have hpad0 : alignPad workPtr = 0 := by
-    unfold alignPad; have := hbuf.2.2.1; omega
+    unfold alignPad; have := hbuf.workAlign64; omega
   unfold Func.wp vibesat_solve_bytes_body
   c0_hstraight
   refine wp_jnz_iff (fuel = 0#64) (by simp [Arg.val, beq_iff_eq])
     (fun h => absurd h hfl0) fun _ => ?_
   c0_hstraight
   refine wp_jnz_iff (inPtr = 0#64) (by simp [Arg.val, beq_iff_eq])
-    (fun h => absurd h hbuf.1) fun _ => ?_
+    (fun h => absurd h hbuf.inNe0) fun _ => ?_
   c0_hstraight
   refine wp_jnz_iff (workPtr = 0#64) (by simp [Arg.val, beq_iff_eq])
     (fun h => absurd h hbuf.2.1) fun _ => ?_
@@ -272,7 +272,7 @@ private theorem vibesat_solve_bytes_step_ge1m_prelude {Γ : Env}
     c0_hstraight
     have ⟨hvm_eq, hwb_eq, hwm_eq⟩ :=
       carve_geom_bv64 (workPtr := workPtr) (wlen := wlen)
-        (by have := hbuf.2.2.1; omega) hbuf.work_fit h1m
+        hbuf.workAlign64 hbuf.work_fit h1m
     let vmCtxBv := ((workPtr + BitVec.ofNat 64 wlen) - 32#64) &&& ~~~31#64
     let mem0 := (BitVec.ofNat 64 wlen >>> BitVec.signExtend 64 2#32) &&& ~~~65535#64
     let wasmBytesBv :=
@@ -517,7 +517,7 @@ private theorem step_carve_post_mem_eq {inPtr workPtr : BitVec 64}
       bytes_append_sep_bnd hl3 (by
         simp only [List.length_append, hl4, List.length_drop, hwah_len]; omega),
       bytes_append_sep_bnd hl4 (by rw [List.length_drop, hwah_len]; omega)] at hm_base
-    simp only [bv64_add_ofNat_assoc_bnd,
+    simp only [LeanQbe.T.DetGrind.bv64_add_ofNat_assoc,
       show offW + 16384 + (offV - (offW + 16384)) = offV by omega] at hm_base
     have hr2 : ∀ m_r, bytes (workPtr + BitVec.ofNat 64 offW)
           ((wAfterHdr.drop offW).take 16384) m_r →

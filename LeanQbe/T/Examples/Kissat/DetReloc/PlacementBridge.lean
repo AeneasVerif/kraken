@@ -219,7 +219,7 @@ public theorem solveBytes_iw0_eq
   have hwlt : wlen < 2 ^ 64 := by omega
   have hc_ne : cnfPtr ≠ 0#64 := hbuf.1
   have hw_ne : workPtr ≠ 0#64 := hbuf.2.1
-  have hmod8 : workPtr.toNat % 8 = 0 := by have := hbuf.2.2.1; omega
+  have hmod8 : workPtr.toNat % 8 = 0 := by have := hbuf.workAlign64; omega
   have hlt_c := bv64_ult_sub_allOnes_false cnfPtr (BitVec.ofNat 64 cnfBytes.length)
     (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hclt]; exact hcfit)
   have hlt_w := bv64_ult_sub_allOnes_false workPtr (BitVec.ofNat 64 wlen)
@@ -303,7 +303,7 @@ public theorem solveBytes_eq_of_iw_eq
   have hwlt : wlen < 2 ^ 64 := by omega
   have hc_ne : cnfPtr ≠ 0#64 := hbuf.1
   have hw_ne : workPtr ≠ 0#64 := hbuf.2.1
-  have hmod8 : workPtr.toNat % 8 = 0 := by have := hbuf.2.2.1; omega
+  have hmod8 : workPtr.toNat % 8 = 0 := by have := hbuf.workAlign64; omega
   have hlt_c := bv64_ult_sub_allOnes_false cnfPtr (BitVec.ofNat 64 cnfBytes.length)
     (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hclt]; exact hcfit)
   have hlt_w := bv64_ult_sub_allOnes_false workPtr (BitVec.ofNat 64 wlen)

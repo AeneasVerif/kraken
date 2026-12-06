@@ -9,6 +9,7 @@ public import LeanQbe.T.Det.InlineDet
 public import LeanQbe.T.Examples.Vibesat.DetReloc.Boundary
 public import LeanQbe.T.Examples.Vibesat.Link.Common
 public import LeanQbe.T.Examples.Vibesat.Proofs.Full
+import LeanQbe.T.Det.Frame
 import LeanQbe.T.FlatDirectLemmas
 import LeanQbe.T.MainLemmas
 import Kraken.Mem
@@ -1199,7 +1200,7 @@ theorem vibesat_solve_bytes_ir_det {cfg : WNormConfig} {bs : ByteArray}
     change cnfBytes.At inPtr = m1 at h1; change workInit.At workPtr = m2 at h2
     subst h1; subst h2; exact hu.symm
   subst hm_eq
-  have hfit : cnfBytes.length + workInit.length < 2 ^ 56 := hbuf.2.2.2.2.2
+  have hfit : cnfBytes.length + workInit.length < 2 ^ 56 := hbuf.tot56
   let xMask : In := ⟨(cnfBytes, maskKissatScalars workInit, fuel),
     by rw [maskKissatScalars_length]; exact hfit⟩
   obtain ⟨p₀, hp₀⟩ := hcan xMask

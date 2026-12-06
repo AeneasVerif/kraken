@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Det.RelocLockstep
 public import LeanQbe.T.Det.TargetLift
+import LeanQbe.T.Det.DetTactics
 
 /-!
 # Entry-Wrapper & Boundary-Chaining Relocation Soundness (`RelocBoundary`)
@@ -175,41 +176,29 @@ private theorem evalOp_some_of_checkOp {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
     | copy t =>
       rcases args with ⟨a, ⟨⟩⟩
       dsimp only [checkOpCode] at hchk
-      cases hai : argInfo nv env t a with
-      | none => rw [hai] at hchk; cases hchk
-      | some _ =>
-        dsimp only [evalOp, evalArgs] at he₁ ⊢
-        cases ha1 : evalArg vs₁ a with
-        | none => rw [ha1] at he₁; cases he₁
-        | some a₁ =>
-          obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-          exact ⟨(a₂, ()), by rw [ha2]; rfl⟩
+      peel1 hchk => _vi hai
+      dsimp only [evalOp, evalArgs] at he₁ ⊢
+      peel1 he₁ => _a₁ ha1
+      obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
+      exact ⟨(a₂, ()), by rw [ha2]; rfl⟩
     | not t =>
       cases t with
       | bool =>
         rcases args with ⟨a, ⟨⟩⟩
         dsimp only [checkOpCode] at hchk
-        cases hai : argInfo nv env .bool a with
-        | none => rw [hai] at hchk; cases hchk
-        | some _ =>
-          dsimp only [evalOp, evalArgs] at he₁ ⊢
-          cases ha1 : evalArg vs₁ a with
-          | none => rw [ha1] at he₁; cases he₁
-          | some a₁ =>
-            obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-            exact ⟨(!a₂, ()), by rw [ha2]; rfl⟩
+        peel1 hchk => _vi hai
+        dsimp only [evalOp, evalArgs] at he₁ ⊢
+        peel1 he₁ => _a₁ ha1
+        obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
+        exact ⟨(!a₂, ()), by rw [ha2]; rfl⟩
       | bits n =>
         rcases args with ⟨a, ⟨⟩⟩
         dsimp only [checkOpCode] at hchk
-        cases hai : argInfo nv env (.bits n) a with
-        | none => rw [hai] at hchk; cases hchk
-        | some _ =>
-          dsimp only [evalOp, evalArgs] at he₁ ⊢
-          cases ha1 : evalArg vs₁ a with
-          | none => rw [ha1] at he₁; cases he₁
-          | some a₁ =>
-            obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-            exact ⟨(~~~a₂, ()), by rw [ha2]; simp [OpCode.eval?, lift1]⟩
+        peel1 hchk => _vi hai
+        dsimp only [evalOp, evalArgs] at he₁ ⊢
+        peel1 he₁ => _a₁ ha1
+        obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
+        exact ⟨(~~~a₂, ()), by rw [ha2]; simp [OpCode.eval?, lift1]⟩
       | float _ | pair _ _ =>
         dsimp only [checkOpCode] at hchk; split at hchk
         · next hsc => exact hfall hsc
@@ -217,69 +206,45 @@ private theorem evalOp_some_of_checkOp {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
     | select t =>
       rcases args with ⟨c, a, b, ⟨⟩⟩
       dsimp only [checkOpCode] at hchk
-      cases hci : argInfo nv env .bool c with
-      | none => rw [hci] at hchk; cases hchk
-      | some _ =>
-        cases hai : argInfo nv env t a with
-        | none => rw [hci, hai] at hchk; cases hchk
-        | some _ =>
-          cases hbi : argInfo nv env t b with
-          | none => rw [hci, hai, hbi] at hchk; cases hchk
-          | some _ =>
-            dsimp only [evalOp, evalArgs] at he₁ ⊢
-            cases hc1 : evalArg vs₁ c with
-            | none => rw [hc1] at he₁; cases he₁
-            | some c₁ =>
-              cases ha1 : evalArg vs₁ a with
-              | none => rw [hc1, ha1] at he₁; cases he₁
-              | some a₁ =>
-                cases hb1 : evalArg vs₁ b with
-                | none => rw [hc1, ha1, hb1] at he₁; cases he₁
-                | some b₁ =>
-                  obtain ⟨c₂, hc2⟩ := evalArg_some_of_argInfo henv hci hc1
-                  obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-                  obtain ⟨b₂, hb2⟩ := evalArg_some_of_argInfo henv hbi hb1
-                  exact ⟨(if c₂ then a₂ else b₂, ()), by rw [hc2, ha2, hb2]; rfl⟩
+      peel1 hchk => _vc hci
+      peel1 hchk => _va hai
+      peel1 hchk => _vb hbi
+      dsimp only [evalOp, evalArgs] at he₁ ⊢
+      peel1 he₁ => _c₁ hc1
+      peel1 he₁ => _a₁ ha1
+      peel1 he₁ => _b₁ hb1
+      obtain ⟨c₂, hc2⟩ := evalArg_some_of_argInfo henv hci hc1
+      obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
+      obtain ⟨b₂, hb2⟩ := evalArg_some_of_argInfo henv hbi hb1
+      exact ⟨(if c₂ then a₂ else b₂, ()), by rw [hc2, ha2, hb2]; rfl⟩
     | zext m n =>
       rcases args with ⟨a, ⟨⟩⟩
       dsimp only [checkOpCode] at hchk; split at hchk
       · next hle =>
-        cases hai : argInfo nv env (.bits m) a with
-        | none => rw [hai] at hchk; cases hchk
-        | some _ =>
-          dsimp only [evalOp, evalArgs] at he₁ ⊢
-          cases ha1 : evalArg vs₁ a with
-          | none => rw [ha1] at he₁; cases he₁
-          | some a₁ =>
-            obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-            exact ⟨(a₂.setWidth n, ()), by rw [ha2]; simp [OpCode.eval?, hle]⟩
+        peel1 hchk => _vi hai
+        dsimp only [evalOp, evalArgs] at he₁ ⊢
+        peel1 he₁ => _a₁ ha1
+        obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
+        exact ⟨(a₂.setWidth n, ()), by rw [ha2]; simp [OpCode.eval?, hle]⟩
       · cases hchk
     | trunc m n =>
       rcases args with ⟨a, ⟨⟩⟩
       dsimp only [checkOpCode] at hchk; split at hchk
       · next hle =>
-        cases hai : argInfo nv env (.bits m) a with
-        | none => rw [hai] at hchk; cases hchk
-        | some _ =>
-          dsimp only [evalOp, evalArgs] at he₁ ⊢
-          cases ha1 : evalArg vs₁ a with
-          | none => rw [ha1] at he₁; cases he₁
-          | some a₁ =>
-            obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-            exact ⟨(a₂.setWidth n, ()), by rw [ha2]; simp [OpCode.eval?, hle]⟩
+        peel1 hchk => _vi hai
+        dsimp only [evalOp, evalArgs] at he₁ ⊢
+        peel1 he₁ => _a₁ ha1
+        obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
+        exact ⟨(a₂.setWidth n, ()), by rw [ha2]; simp [OpCode.eval?, hle]⟩
       · cases hchk
     | ofBool n =>
       rcases args with ⟨a, ⟨⟩⟩
       dsimp only [checkOpCode] at hchk
-      cases hai : argInfo nv env .bool a with
-      | none => rw [hai] at hchk; cases hchk
-      | some _ =>
-        dsimp only [evalOp, evalArgs] at he₁ ⊢
-        cases ha1 : evalArg vs₁ a with
-        | none => rw [ha1] at he₁; cases he₁
-        | some a₁ =>
-          obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-          exact ⟨(BitVec.ofNat n a₂.toNat, ()), by rw [ha2]; rfl⟩
+      peel1 hchk => _vi hai
+      dsimp only [evalOp, evalArgs] at he₁ ⊢
+      peel1 he₁ => _a₁ ha1
+      obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
+      exact ⟨(BitVec.ofNat n a₂.toNat, ()), by rw [ha2]; rfl⟩
     | shl t | lshr t | mul t | and t | add t | sub t =>
       all_goals
         cases t with
@@ -310,43 +275,27 @@ private theorem evalOp_some_of_checkOp {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
       | bits n =>
         rcases args with ⟨a, b, ⟨⟩⟩
         dsimp only [checkOpCode] at hchk
-        cases hai : argInfo nv env (.bits n) a with
-        | none => rw [hai] at hchk; cases hchk
-        | some va =>
-          cases hbi : argInfo nv env (.bits n) b with
-          | none => rw [hai, hbi] at hchk; cases hchk
-          | some vb =>
-            dsimp only [evalOp, evalArgs] at he₁ ⊢
-            cases ha1 : evalArg vs₁ a with
-            | none => rw [ha1] at he₁; cases he₁
-            | some a₁ =>
-              cases hb1 : evalArg vs₁ b with
-              | none => rw [ha1, hb1] at he₁; cases he₁
-              | some b₁ =>
-                obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-                obtain ⟨b₂, hb2⟩ := evalArg_some_of_argInfo henv hbi hb1
-                exact ⟨(o.evalBits a₂ b₂, ()), by
-                  rw [ha2, hb2]; simp [OpCode.eval?, Ty.hasFloat, liftCmp]⟩
+        peel1 hchk => va hai
+        peel1 hchk => vb hbi
+        dsimp only [evalOp, evalArgs] at he₁ ⊢
+        peel1 he₁ => _a₁ ha1
+        peel1 he₁ => _b₁ hb1
+        obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
+        obtain ⟨b₂, hb2⟩ := evalArg_some_of_argInfo henv hbi hb1
+        exact ⟨(o.evalBits a₂ b₂, ()), by
+          rw [ha2, hb2]; simp [OpCode.eval?, Ty.hasFloat, liftCmp]⟩
       | bool =>
         rcases args with ⟨a, b, ⟨⟩⟩
         dsimp only [checkOpCode] at hchk
-        cases hai : argInfo nv env .bool a with
-        | none => rw [hai] at hchk; cases hchk
-        | some va =>
-          cases hbi : argInfo nv env .bool b with
-          | none => rw [hai, hbi] at hchk; cases hchk
-          | some vb =>
-            dsimp only [evalOp, evalArgs] at he₁ ⊢
-            cases ha1 : evalArg vs₁ a with
-            | none => rw [ha1] at he₁; cases he₁
-            | some a₁ =>
-              cases hb1 : evalArg vs₁ b with
-              | none => rw [ha1, hb1] at he₁; cases he₁
-              | some b₁ =>
-                obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-                obtain ⟨b₂, hb2⟩ := evalArg_some_of_argInfo henv hbi hb1
-                exact ⟨(o.evalBool a₂ b₂, ()), by
-                  rw [ha2, hb2]; simp [OpCode.eval?, Ty.hasFloat, liftCmp]⟩
+        peel1 hchk => va hai
+        peel1 hchk => vb hbi
+        dsimp only [evalOp, evalArgs] at he₁ ⊢
+        peel1 he₁ => _a₁ ha1
+        peel1 he₁ => _b₁ hb1
+        obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
+        obtain ⟨b₂, hb2⟩ := evalArg_some_of_argInfo henv hbi hb1
+        exact ⟨(o.evalBool a₂ b₂, ()), by
+          rw [ha2, hb2]; simp [OpCode.eval?, Ty.hasFloat, liftCmp]⟩
       | float _ | pair _ _ =>
         dsimp only [checkOpCode] at hchk; split at hchk
         · next hsc => exact hfall hsc
@@ -355,15 +304,11 @@ private theorem evalOp_some_of_checkOp {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
       rcases args with ⟨a, ⟨⟩⟩
       dsimp only [checkOpCode] at hchk; split at hchk
       · next hle =>
-        cases hai : argInfo nv env (.bits m) a with
-        | none => rw [hai] at hchk; cases hchk
-        | some _ =>
-          dsimp only [evalOp, evalArgs] at he₁ ⊢
-          cases ha1 : evalArg vs₁ a with
-          | none => rw [ha1] at he₁; cases he₁
-          | some a₁ =>
-            obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-            exact ⟨(a₂.signExtend n, ()), by rw [ha2]; simp [OpCode.eval?, hle]⟩
+        peel1 hchk => _vi hai
+        dsimp only [evalOp, evalArgs] at he₁ ⊢
+        peel1 he₁ => _a₁ ha1
+        obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
+        exact ⟨(a₂.signExtend n, ()), by rw [ha2]; simp [OpCode.eval?, hle]⟩
       · cases hchk
     | neg _ | or _ | xor _ | ternlog _ _ | ashr _ | rotl _ | rotr _ | fshl _ | fshr _
     | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _ | blend _ _ _
@@ -651,152 +596,120 @@ private theorem entryReloc_flat {cfg : RelocCfg} {sigs : SigLookup} {hints : Blo
   | .let_ op k, ls_chk, ls₁, ls₂, ls_d, nv, env, vs₁, vs₂, hid, hid', m₁, m₂,
       hfr, henv, hm, hchk, hwp => by
       dsimp only [denote] at hwp
-      cases hargs : denoteArgs vs₁ op.args with
-      | none => rw [hargs] at hwp; exact hwp.elim
-      | some dargs =>
-        rw [hargs] at hwp; dsimp only [wp] at hwp
-        rcases OpCode.eval?_of_wp op.code (vals dargs) hwp with ⟨r₁, hev1, hwp_k⟩
-        have hop1 : evalOp vs₁ op = some r₁ := by
-          dsimp only [evalOp]; rw [evalArgs_of_denoteArgs hargs]; exact hev1
-        dsimp only [relocCheckFlatAux] at hchk
-        cases hcop : checkOp cfg nv env op with
-        | none => rw [hcop] at hchk; cases hchk
-        | some vis =>
-          rw [hcop] at hchk; dsimp only at hchk
-          split at hchk
-          · obtain ⟨r₂, hop2⟩ := evalOp_some_of_checkOp henv op hcop hop1
-            obtain ⟨_, henv'⟩ := checkOp_sound_valid hvp henv op hcop hop1 hop2
-            obtain ⟨f1, f2, rv1, m1', rv2, m2', hr1, hr2, hq1, hrv, hm'⟩ :=
-              entryReloc_flat hEnv hvp hcal retKinds Q₁ k hfr henv' hm hchk hwp_k
-            refine ⟨f1 + 1, f2 + 1, rv1, m1', rv2, m2', ?_, ?_, hq1, hrv, hm'⟩
-            · dsimp only [interpFlat]; rw [hop1]; exact hr1
-            · dsimp only [interpFlat]; rw [hop2]; exact hr2
-          · cases hchk
+      peel1 hwp => dargs hargs
+      rcases OpCode.eval?_of_wp op.code (vals dargs) hwp with ⟨r₁, hev1, hwp_k⟩
+      have hop1 : evalOp vs₁ op = some r₁ := by
+        dsimp only [evalOp]; rw [evalArgs_of_denoteArgs hargs]; exact hev1
+      dsimp only [relocCheckFlatAux] at hchk
+      peel1 hchk => vis hcop
+      split at hchk
+      · obtain ⟨r₂, hop2⟩ := evalOp_some_of_checkOp henv op hcop hop1
+        obtain ⟨_, henv'⟩ := checkOp_sound_valid hvp henv op hcop hop1 hop2
+        obtain ⟨f1, f2, rv1, m1', rv2, m2', hr1, hr2, hq1, hrv, hm'⟩ :=
+          entryReloc_flat hEnv hvp hcal retKinds Q₁ k hfr henv' hm hchk hwp_k
+        refine ⟨f1 + 1, f2 + 1, rv1, m1', rv2, m2', ?_, ?_, hq1, hrv, hm'⟩
+        · dsimp only [interpFlat]; rw [hop1]; exact hr1
+        · dsimp only [interpFlat]; rw [hop2]; exact hr2
+      · cases hchk
   | .load t a k, ls_chk, ls₁, ls₂, ls_d, nv, env, vs₁, vs₂, hid, hid', m₁, m₂,
       hfr, henv, hm, hchk, hwp => by
       dsimp only [denote] at hwp
-      cases ha : denoteArg vs₁ a with
-      | none => rw [ha] at hwp; exact hwp.elim
-      | some da =>
-        rw [ha] at hwp; dsimp only [wp] at hwp
-        rcases hwp with ⟨v₁, hl1, hwp_k⟩
-        have ha1 : evalArg vs₁ a = some da.val := evalArg_of_denoteArg ha
-        dsimp only [relocCheckFlatAux] at hchk
-        cases hai : argInfo nv env i64 a with
-        | none => rw [hai] at hchk; cases hchk
-        | some ai =>
-          rw [hai] at hchk; dsimp only at hchk
-          cases hld : checkLoadAddrHdr cfg t ai.kind with
-          | none => rw [hld] at hchk; cases hchk
-          | some resK =>
-            rw [hld] at hchk; simp only [↓reduceIte, Option.map_some] at hchk
-            rw [show applyAddrRef env (argLevel? nv a) none = env by
-              cases argLevel? nv a <;> rfl] at hchk
-            obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-            have ha_rel := (argInfo_sound henv hai ha1 ha2).1
-            obtain ⟨v₂, hl2⟩ := loadVal_hdr_isSome hvp hm hld ha_rel hl1
-            have hv_rel := load_reloc_hdr_sound hvp hm hld ha_rel hl1 hl2
-            have henv' := henv.push_ofKind hv_rel
-            obtain ⟨f1, f2, rv1, m1', rv2, m2', hr1, hr2, hq1, hrv, hm'⟩ :=
-              entryReloc_flat hEnv hvp hcal retKinds Q₁ k hfr henv' hm hchk hwp_k
-            refine ⟨f1 + 1, f2 + 1, rv1, m1', rv2, m2', ?_, ?_, hq1, hrv, hm'⟩
-            · dsimp only [interpFlat]; rw [ha1]; dsimp only; rw [hl1]; exact hr1
-            · dsimp only [interpFlat]; rw [ha2]; dsimp only; rw [hl2]; exact hr2
+      peel1 hwp => da ha
+      rcases hwp with ⟨v₁, hl1, hwp_k⟩
+      have ha1 : evalArg vs₁ a = some da.val := evalArg_of_denoteArg ha
+      dsimp only [relocCheckFlatAux] at hchk
+      peel1 hchk => ai hai
+      simp only [↓reduceIte] at hchk
+      peel1 hchk => resK hld
+      rw [show applyAddrRef env (argLevel? nv a) none = env by
+        cases argLevel? nv a <;> rfl] at hchk
+      obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
+      have ha_rel := (argInfo_sound henv hai ha1 ha2).1
+      obtain ⟨v₂, hl2⟩ := loadVal_hdr_isSome hvp hm hld ha_rel hl1
+      have hv_rel := load_reloc_hdr_sound hvp hm hld ha_rel hl1 hl2
+      have henv' := henv.push_ofKind hv_rel
+      obtain ⟨f1, f2, rv1, m1', rv2, m2', hr1, hr2, hq1, hrv, hm'⟩ :=
+        entryReloc_flat hEnv hvp hcal retKinds Q₁ k hfr henv' hm hchk hwp_k
+      refine ⟨f1 + 1, f2 + 1, rv1, m1', rv2, m2', ?_, ?_, hq1, hrv, hm'⟩
+      · dsimp only [interpFlat]; rw [ha1]; dsimp only; rw [hl1]; exact hr1
+      · dsimp only [interpFlat]; rw [ha2]; dsimp only; rw [hl2]; exact hr2
   | .store (t := t) v a k, ls_chk, ls₁, ls₂, ls_d, nv, env, vs₁, vs₂, hid, hid', m₁, m₂,
       hfr, henv, hm, hchk, hwp => by
       dsimp only [denote] at hwp
-      cases hv : denoteArg vs₁ v with
-      | none => rw [hv] at hwp; exact hwp.elim
-      | some dv =>
-        cases ha : denoteArg vs₁ a with
-        | none => rw [hv, ha] at hwp; exact hwp.elim
-        | some da =>
-          rw [hv, ha] at hwp; dsimp only [wp] at hwp
-          rcases hwp with ⟨⟨i₁, hs1⟩, hwp_k⟩
-          have hv1 := evalArg_of_denoteArg hv
-          have ha1 := evalArg_of_denoteArg ha
-          dsimp only [relocCheckFlatAux] at hchk
-          cases hvi : argInfo nv env t v with
-          | none => rw [hvi] at hchk; cases hchk
-          | some vi =>
-            cases hai : argInfo nv env i64 a with
-            | none => rw [hvi, hai] at hchk; cases hchk
-            | some ai =>
-              rw [hvi, hai] at hchk; dsimp only at hchk
-              cases hst : checkStoreAddrHdr cfg t vi.kind ai.kind with
-              | false => rw [hst] at hchk; cases hchk
-              | true =>
-                rw [hst] at hchk; simp only [↓reduceIte] at hchk
-                rw [show applyAddrRef env (argLevel? nv a) none = env by
-                  cases argLevel? nv a <;> rfl] at hchk
-                obtain ⟨v₂, hv2⟩ := evalArg_some_of_argInfo henv hvi hv1
-                obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
-                have hv_rel := (argInfo_sound henv hvi hv1 hv2).1
-                have ha_rel := (argInfo_sound henv hai ha1 ha2).1
-                obtain ⟨i₂, hs2⟩ := loadInt_hdr_isSome hvp hm hst ha_rel hs1
-                have hm_st := store_reloc_hdr_sound hvp hm hst hv_rel ha_rel hs1 hs2
-                obtain ⟨f1, f2, rv1, m1', rv2, m2', hr1, hr2, hq1, hrv, hm'⟩ :=
-                  entryReloc_flat hEnv hvp hcal retKinds Q₁ k hfr henv hm_st hchk hwp_k
-                refine ⟨f1 + 1, f2 + 1, rv1, m1', rv2, m2', ?_, ?_, hq1, hrv, hm'⟩
-                · dsimp only [interpFlat]; rw [hv1, ha1]; dsimp only; rw [hs1]; exact hr1
-                · dsimp only [interpFlat]; rw [hv2, ha2]; dsimp only; rw [hs2]; exact hr2
+      peel1 hwp => dv hv
+      peel1 hwp => da ha
+      rcases hwp with ⟨⟨i₁, hs1⟩, hwp_k⟩
+      have hv1 := evalArg_of_denoteArg hv
+      have ha1 := evalArg_of_denoteArg ha
+      dsimp only [relocCheckFlatAux] at hchk
+      peel1 hchk => vi hvi
+      peel1 hchk => ai hai
+      simp only [↓reduceIte] at hchk
+      peel_det hchk
+      rw [show applyAddrRef env (argLevel? nv a) none = env by
+        cases argLevel? nv a <;> rfl] at hchk
+      obtain ⟨v₂, hv2⟩ := evalArg_some_of_argInfo henv hvi hv1
+      obtain ⟨a₂, ha2⟩ := evalArg_some_of_argInfo henv hai ha1
+      have hv_rel := (argInfo_sound henv hvi hv1 hv2).1
+      have ha_rel := (argInfo_sound henv hai ha1 ha2).1
+      obtain ⟨i₂, hs2⟩ := loadInt_hdr_isSome hvp hm (by assumption) ha_rel hs1
+      have hm_st := store_reloc_hdr_sound hvp hm (by assumption) hv_rel ha_rel hs1 hs2
+      obtain ⟨f1, f2, rv1, m1', rv2, m2', hr1, hr2, hq1, hrv, hm'⟩ :=
+        entryReloc_flat hEnv hvp hcal retKinds Q₁ k hfr henv hm_st hchk hwp_k
+      refine ⟨f1 + 1, f2 + 1, rv1, m1', rv2, m2', ?_, ?_, hq1, hrv, hm'⟩
+      · dsimp only [interpFlat]; rw [hv1, ha1]; dsimp only; rw [hs1]; exact hr1
+      · dsimp only [interpFlat]; rw [hv2, ha2]; dsimp only; rw [hs2]; exact hr2
   | .call f bs args k, ls_chk, ls₁, ls₂, ls_d, nv, env, vs₁, vs₂, hid, hid', m₁, m₂,
       hfr, henv, hm, hchk, hwp => by
       dsimp only [denote] at hwp
-      cases hargs : denoteArgs vs₁ args with
-      | none => rw [hargs] at hwp; exact hwp.elim
-      | some dargs =>
-        rw [hargs] at hwp; dsimp only [wp] at hwp
-        rcases hwp with ⟨P, E, hΓ, hP, hE⟩
-        have ha1 := evalArgs_of_denoteArgs hargs
-        have hΓ0 := env_ofModule_zero_exit hΓ (fun s ts xs' m' h => hE s ts xs' m' h)
-        dsimp only [relocCheckFlatAux] at hchk
-        cases hsig : sigs f with
-        | none => rw [hsig] at hchk; cases hchk
-        | some sig =>
-          rw [hsig] at hchk; dsimp only at hchk
-          split at hchk
-          · next hcond =>
-            simp only [Bool.and_eq_true, beq_iff_eq] at hcond
-            obtain ⟨vargs₂, ha2⟩ := evalArgs_some_of_checkArgSubtypes henv hcond.2 ha1
-            have hargs_rel := checkArgSubtypes_sound henv hcond.2 ha1 ha2
-            obtain ⟨calleeBody, hlook_e, fc1, res_c1, hrun_c1, hne_c1, hok_c1⟩ :=
-              hEnv f _ bs (vals dargs) m₁ P (fun _ _ _ _ => False) hΓ0
-            cases res_c1 with
-            | outOfFuel => exact False.elim (hne_c1 rfl)
-            | ub => exact False.elim hok_c1
-            | exit _ _ _ => exact False.elim hok_c1
-            | ok rets₁ m_mid₁ =>
-              obtain ⟨body2, hlook2, hstep2⟩ :=
-                hcal f _ bs sig hsig (vals dargs) vargs₂ m₁ m₂ P hΓ0 hargs_rel hm
-              rw [hlook_e, Option.some.injEq] at hlook2; subst hlook2
-              obtain ⟨fc2, rets₂, m_mid₂, hrun_c2, hrets_rel, hm_mid⟩ :=
-                hstep2 fc1 rets₁ m_mid₁ hrun_c1
-              have henv' := RelocEnvRel.pushRKinds henv hrets_rel
-              obtain ⟨fk1, fk2, rv1, m1', rv2, m2', hrk1, hrk2, hq1, hrv, hm'⟩ :=
-                entryReloc_flat hEnv hvp hcal retKinds Q₁ k hfr henv' hm_mid hchk
-                  (hP rets₁ m_mid₁ hok_c1)
-              let F1 := Nat.max fc1 fk1
-              let F2 := Nat.max fc2 fk2
-              have hc1' : interpFlat M F1 [] (pushTup (vals dargs) [])
-                  (reifyFunc calleeBody) m₁ = .ok rets₁ m_mid₁ := by
-                rw [← hrun_c1]
-                exact interpFlat_mono (Nat.le_max_left fc1 fk1) (by rw [hrun_c1]; intro h; cases h)
-              have hk1' : interpFlat M F1 ls₁ (pushTup rets₁ vs₁) k m_mid₁ = .ok rv1 m1' := by
-                rw [← hrk1]
-                exact interpFlat_mono (Nat.le_max_right fc1 fk1) (by rw [hrk1]; intro h; cases h)
-              have hc2' : interpFlat M F2 [] (pushTup vargs₂ [])
-                  (reifyFunc calleeBody) m₂ = .ok rets₂ m_mid₂ := by
-                dsimp only [interpFunc] at hrun_c2
-                rw [← hrun_c2]
-                exact interpFlat_mono (Nat.le_max_left fc2 fk2) (by rw [hrun_c2]; intro h; cases h)
-              have hk2' : interpFlat M F2 ls₂ (pushTup rets₂ vs₂) k m_mid₂ = .ok rv2 m2' := by
-                rw [← hrk2]
-                exact interpFlat_mono (Nat.le_max_right fc2 fk2) (by rw [hrk2]; intro h; cases h)
-              refine ⟨F1 + 1, F2 + 1, rv1, m1', rv2, m2', ?_, ?_, hq1, hrv, hm'⟩
-              · dsimp only [interpFlat]; rw [ha1, hlook_e]; dsimp only; rw [hc1']; exact hk1'
-              · dsimp only [interpFlat]; rw [ha2, hlook_e]; dsimp only; rw [hc2']; exact hk2'
-          · cases hchk
+      peel1 hwp => dargs hargs
+      rcases hwp with ⟨P, E, hΓ, hP, hE⟩
+      have ha1 := evalArgs_of_denoteArgs hargs
+      have hΓ0 := env_ofModule_zero_exit hΓ (fun s ts xs' m' h => hE s ts xs' m' h)
+      dsimp only [relocCheckFlatAux] at hchk
+      peel1 hchk => sig hsig
+      split at hchk
+      · next hcond =>
+        simp only [Bool.and_eq_true, beq_iff_eq] at hcond
+        obtain ⟨vargs₂, ha2⟩ := evalArgs_some_of_checkArgSubtypes henv hcond.2 ha1
+        have hargs_rel := checkArgSubtypes_sound henv hcond.2 ha1 ha2
+        obtain ⟨calleeBody, hlook_e, fc1, res_c1, hrun_c1, hne_c1, hok_c1⟩ :=
+          hEnv f _ bs (vals dargs) m₁ P (fun _ _ _ _ => False) hΓ0
+        cases res_c1 with
+        | outOfFuel => exact False.elim (hne_c1 rfl)
+        | ub => exact False.elim hok_c1
+        | exit _ _ _ => exact False.elim hok_c1
+        | ok rets₁ m_mid₁ =>
+          obtain ⟨body2, hlook2, hstep2⟩ :=
+            hcal f _ bs sig hsig (vals dargs) vargs₂ m₁ m₂ P hΓ0 hargs_rel hm
+          rw [hlook_e, Option.some.injEq] at hlook2; subst hlook2
+          obtain ⟨fc2, rets₂, m_mid₂, hrun_c2, hrets_rel, hm_mid⟩ :=
+            hstep2 fc1 rets₁ m_mid₁ hrun_c1
+          have henv' := RelocEnvRel.pushRKinds henv hrets_rel
+          obtain ⟨fk1, fk2, rv1, m1', rv2, m2', hrk1, hrk2, hq1, hrv, hm'⟩ :=
+            entryReloc_flat hEnv hvp hcal retKinds Q₁ k hfr henv' hm_mid hchk
+              (hP rets₁ m_mid₁ hok_c1)
+          let F1 := Nat.max fc1 fk1
+          let F2 := Nat.max fc2 fk2
+          have hc1' : interpFlat M F1 [] (pushTup (vals dargs) [])
+              (reifyFunc calleeBody) m₁ = .ok rets₁ m_mid₁ := by
+            rw [← hrun_c1]
+            exact interpFlat_mono (Nat.le_max_left fc1 fk1) (by rw [hrun_c1]; intro h; cases h)
+          have hk1' : interpFlat M F1 ls₁ (pushTup rets₁ vs₁) k m_mid₁ = .ok rv1 m1' := by
+            rw [← hrk1]
+            exact interpFlat_mono (Nat.le_max_right fc1 fk1) (by rw [hrk1]; intro h; cases h)
+          have hc2' : interpFlat M F2 [] (pushTup vargs₂ [])
+              (reifyFunc calleeBody) m₂ = .ok rets₂ m_mid₂ := by
+            dsimp only [interpFunc] at hrun_c2
+            rw [← hrun_c2]
+            exact interpFlat_mono (Nat.le_max_left fc2 fk2) (by rw [hrun_c2]; intro h; cases h)
+          have hk2' : interpFlat M F2 ls₂ (pushTup rets₂ vs₂) k m_mid₂ = .ok rv2 m2' := by
+            rw [← hrk2]
+            exact interpFlat_mono (Nat.le_max_right fc2 fk2) (by rw [hrk2]; intro h; cases h)
+          refine ⟨F1 + 1, F2 + 1, rv1, m1', rv2, m2', ?_, ?_, hq1, hrv, hm'⟩
+          · dsimp only [interpFlat]; rw [ha1, hlook_e]; dsimp only; rw [hc1']; exact hk1'
+          · dsimp only [interpFlat]; rw [ha2, hlook_e]; dsimp only; rw [hc2']; exact hk2'
+      · cases hchk
   | .jnz c t e, ls_chk, ls₁, ls₂, ls_d, nv, env, vs₁, vs₂, hid, hid', m₁, m₂,
       hfr, henv, hm, hchk, hwp => by
       dsimp only [denote] at hwp

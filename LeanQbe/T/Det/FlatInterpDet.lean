@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Det.OpDet
+import LeanQbe.T.Det.DetTactics
 import LeanQbe.T.FlatDirectLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WPLemmas
@@ -46,93 +47,7 @@ theorem interpFlat_mono {M : Module} :
     obtain ⟨f₂, rfl⟩ : ∃ f₂, fuel₂ = f₂ + 1 :=
       ⟨fuel₂ - 1, by omega⟩
     have hf : fuel₁ ≤ f₂ := Nat.le_of_succ_le_succ hle
-    cases tf with
-    | let_ op k =>
-      dsimp only [interpFlat] at hne ⊢
-      cases hop : evalOp vs op with
-      | none => rfl
-      | some r =>
-        rw [hop] at hne; dsimp only at hne ⊢
-        exact interpFlat_mono hf hne
-    | load t a k =>
-      dsimp only [interpFlat] at hne ⊢
-      cases ha : evalArg vs a with
-      | none => rfl
-      | some av =>
-        rw [ha] at hne; dsimp only at hne ⊢
-        cases hl : loadVal m t av with
-        | none => rfl
-        | some v =>
-          rw [hl] at hne; dsimp only at hne ⊢
-          exact interpFlat_mono hf hne
-    | store v a k =>
-      dsimp only [interpFlat] at hne ⊢
-      cases hv : evalArg vs v with
-      | none => rfl
-      | some vv =>
-        cases ha : evalArg vs a with
-        | none => rfl
-        | some av =>
-          rw [hv, ha] at hne; dsimp only at hne ⊢
-          cases hl : m.loadInt av _ with
-          | none => rfl
-          | some _ =>
-            rw [hl] at hne; dsimp only at hne ⊢
-            exact interpFlat_mono hf hne
-    | call f bs args k =>
-      dsimp only [interpFlat] at hne ⊢
-      cases ha : evalArgs vs args with
-      | none => rfl
-      | some vargs =>
-        rw [ha] at hne; dsimp only at hne ⊢
-        cases hl : lookupFn M f _ bs with
-        | none => rfl
-        | some calleeBody =>
-          rw [hl] at hne; dsimp only at hne ⊢
-          cases hc : interpFlat M fuel₁ [] (pushTup vargs []) (reifyFunc calleeBody) m with
-          | outOfFuel => rw [hc] at hne; exact False.elim (hne rfl)
-          | ub =>
-            have hc2 := interpFlat_mono hf (by rw [hc]; intro h; cases h)
-            rw [hc2]; dsimp only; rw [hc]
-          | exit sym eargs m' =>
-            have hc2 := interpFlat_mono hf (by rw [hc]; intro h; cases h)
-            rw [hc2]; dsimp only; rw [hc]
-          | ok rets m' =>
-            rw [hc] at hne; dsimp only at hne ⊢
-            have hc2 := interpFlat_mono hf (by rw [hc]; intro h; cases h)
-            rw [hc2, hc]; dsimp only
-            exact interpFlat_mono hf hne
-    | jnz c t e =>
-      dsimp only [interpFlat] at hne ⊢
-      cases hc : evalArg vs c with
-      | none => rfl
-      | some b =>
-        rw [hc] at hne
-        cases b with
-        | true => dsimp only at hne ⊢; exact interpFlat_mono hf hne
-        | false => dsimp only at hne ⊢; exact interpFlat_mono hf hne
-    | jump j args =>
-      dsimp only [interpFlat] at hne ⊢
-      cases ha : evalArgs vs args with
-      | none => rfl
-      | some vargs =>
-        rw [ha] at hne; dsimp only at hne ⊢
-        cases hl : lookupLabel ls j with
-        | none => rfl
-        | some entry =>
-          rcases entry with ⟨ts', b, vs_tgt, ls_tgt⟩
-          rw [hl] at hne; dsimp only at hne ⊢
-          cases hdec : listTyDecEq ts' _ with
-          | isFalse _ => rfl
-          | isTrue _ =>
-            rw [hdec] at hne; dsimp only at hne ⊢
-            exact interpFlat_mono hf hne
-    | ret vs' => rfl
-    | exit f args => rfl
-    | hlt => rfl
-    | group bodies k =>
-      dsimp only [interpFlat] at hne ⊢
-      exact interpFlat_mono hf hne
+    cases tf <;> flat_step_mono hne (interpFlat_mono hf)
 
 theorem interpFunc_mono {M : Module} {fuel₁ fuel₂ : Nat} (hle : fuel₁ ≤ fuel₂)
     {as rs : List Ty} {f : Func as rs} {args : Tup Val as} {m : Mem 64}
@@ -342,50 +257,38 @@ theorem wp_terminates_flat {M : Module} {Γ : Env} (hEnv : EnvTerminates M Γ)
       TerminatesOk M Q X ls_i vs tf m
   | .let_ op k, ls_i, ls_d, vs, m, hrel, hwp => by
     dsimp only [denote] at hwp
-    cases hargs : denoteArgs vs op.args with
-    | none => rw [hargs] at hwp; exact hwp.elim
-    | some dargs =>
-      rw [hargs] at hwp; dsimp only [wp] at hwp
-      rcases OpCode.eval?_of_wp op.code (vals dargs) hwp with ⟨r, heval_op, hwp_k⟩
-      obtain ⟨fuel, res, hrun, hne, hok⟩ :=
-        wp_terminates_flat hEnv Q X k ls_i ls_d (pushTup r vs) m hrel hwp_k
-      refine ⟨fuel + 1, res, ?_, hne, hok⟩
-      have heval : evalOp vs op = some r := by
-        dsimp only [evalOp]
-        rw [evalArgs_of_denoteArgs hargs]
-        exact heval_op
-      dsimp only [interpFlat]
-      rw [heval]
-      exact hrun
+    peel1 hwp => dargs hargs
+    dsimp only [wp] at hwp
+    rcases OpCode.eval?_of_wp op.code (vals dargs) hwp with ⟨r, heval_op, hwp_k⟩
+    obtain ⟨fuel, res, hrun, hne, hok⟩ :=
+      wp_terminates_flat hEnv Q X k ls_i ls_d (pushTup r vs) m hrel hwp_k
+    refine ⟨fuel + 1, res, ?_, hne, hok⟩
+    simp only [interpFlat, evalOp, evalArgs_of_denoteArgs hargs,
+      Option.bind_eq_bind, Option.bind_some, heval_op]
+    exact hrun
   | .load t a k, ls_i, ls_d, vs, m, hrel, hwp => by
     dsimp only [denote] at hwp
-    cases ha : denoteArg vs a with
-    | none => rw [ha] at hwp; exact hwp.elim
-    | some da =>
-      rw [ha] at hwp; dsimp only [wp] at hwp
-      rcases hwp with ⟨v, hload, hwp_k⟩
-      obtain ⟨fuel, res, hrun, hne, hok⟩ :=
-        wp_terminates_flat hEnv Q X k ls_i ls_d (⟨t, v⟩ :: vs) m hrel hwp_k
-      refine ⟨fuel + 1, res, ?_, hne, hok⟩
-      dsimp only [interpFlat]
-      rw [evalArg_of_denoteArg ha]; dsimp only
-      rw [hload]; exact hrun
+    peel1 hwp => da ha
+    dsimp only [wp] at hwp
+    rcases hwp with ⟨v, hload, hwp_k⟩
+    obtain ⟨fuel, res, hrun, hne, hok⟩ :=
+      wp_terminates_flat hEnv Q X k ls_i ls_d (⟨t, v⟩ :: vs) m hrel hwp_k
+    refine ⟨fuel + 1, res, ?_, hne, hok⟩
+    dsimp only [interpFlat]
+    rw [evalArg_of_denoteArg ha]; dsimp only
+    rw [hload]; exact hrun
   | .store v a k, ls_i, ls_d, vs, m, hrel, hwp => by
     dsimp only [denote] at hwp
-    cases hv : denoteArg vs v with
-    | none => rw [hv] at hwp; exact hwp.elim
-    | some dv =>
-      cases ha : denoteArg vs a with
-      | none => rw [hv, ha] at hwp; exact hwp.elim
-      | some da =>
-        rw [hv, ha] at hwp; dsimp only [wp] at hwp
-        rcases hwp with ⟨⟨i, hload_int⟩, hwp_k⟩
-        obtain ⟨fuel, res, hrun, hne, hok⟩ :=
-          wp_terminates_flat hEnv Q X k ls_i ls_d vs (storeMem m _ da.val dv.val) hrel hwp_k
-        refine ⟨fuel + 1, res, ?_, hne, hok⟩
-        dsimp only [interpFlat]
-        rw [evalArg_of_denoteArg hv, evalArg_of_denoteArg ha]; dsimp only
-        rw [hload_int]; exact hrun
+    peel1 hwp => dv hv
+    peel1 hwp => da ha
+    dsimp only [wp] at hwp
+    rcases hwp with ⟨⟨i, hload_int⟩, hwp_k⟩
+    obtain ⟨fuel, res, hrun, hne, hok⟩ :=
+      wp_terminates_flat hEnv Q X k ls_i ls_d vs (storeMem m _ da.val dv.val) hrel hwp_k
+    refine ⟨fuel + 1, res, ?_, hne, hok⟩
+    dsimp only [interpFlat]
+    rw [evalArg_of_denoteArg hv, evalArg_of_denoteArg ha]; dsimp only
+    rw [hload_int]; exact hrun
   | .call f bs args k, ls_i, ls_d, vs, m, hrel, hwp => by
     dsimp only [denote] at hwp
     cases hargs : denoteArgs vs args with
@@ -1187,108 +1090,66 @@ theorem interpFlat_ne_exit {M : Module}
     cases tf with
     | let_ op k =>
       dsimp only [interpFlat] at h
-      cases hop : evalOp vs op with
-      | none => rw [hop] at h; cases h
-      | some r =>
-        rw [hop] at h
-        exact interpFlat_ne_exit hno fuel ls (pushTup r vs) k m htf hls sym eargs m' h
+      peel_det h
+      exact interpFlat_ne_exit hno fuel ls (pushTup _ vs) k m htf hls sym eargs m' h
     | load t a k =>
       dsimp only [interpFlat] at h
-      cases ha : evalArg vs a with
-      | none => rw [ha] at h; cases h
-      | some av =>
-        rw [ha] at h; dsimp only at h
-        cases hv : loadVal m t av with
-        | none => rw [hv] at h; cases h
-        | some v =>
-          rw [hv] at h
-          exact interpFlat_ne_exit hno fuel ls (⟨t, v⟩ :: vs) k m htf hls sym eargs m' h
+      peel_det h
+      exact interpFlat_ne_exit hno fuel ls (⟨t, _⟩ :: vs) k m htf hls sym eargs m' h
     | store v a k =>
       dsimp only [interpFlat] at h
-      cases hv : evalArg vs v with
-      | none => rw [hv] at h; cases h
-      | some vv =>
-        cases ha : evalArg vs a with
-        | none => rw [hv, ha] at h; cases h
-        | some av =>
-          rw [hv, ha] at h; dsimp only at h
-          cases hl : m.loadInt av _ with
-          | none => rw [hl] at h; cases h
-          | some _ =>
-            rw [hl] at h
-            exact interpFlat_ne_exit hno fuel ls vs k (storeMem m _ av vv) htf hls sym eargs m' h
+      peel_det h
+      exact interpFlat_ne_exit hno fuel ls vs k (storeMem m _ _ _) htf hls sym eargs m' h
     | call f bs args k =>
       dsimp only [interpFlat] at h
-      cases ha : evalArgs vs args with
-      | none => rw [ha] at h; cases h
-      | some vargs =>
-        rw [ha] at h; dsimp only at h
-        cases hlk : lookupFn M f _ bs with
-        | none => rw [hlk] at h; cases h
-        | some calleeBody =>
-          rw [hlk] at h; dsimp only at h
-          cases hfind : M.fns.find? (fun fn => fn.name == f && Ty.listBeq fn.as _ &&
-              Ty.listBeq fn.rs bs) with
-          | none =>
-            dsimp only [lookupFn] at hlk
-            rw [hfind] at hlk; cases hlk
-          | some fn =>
-            have hfn_mem : fn ∈ M.fns := List.mem_of_find?_eq_some hfind
-            have hcallee_no : (reifyFunc calleeBody).noExit = true := by
-              dsimp only [lookupFn] at hlk
-              rw [hfind] at hlk; dsimp only at hlk
-              cases h1 : listTyDecEq fn.as _ with
-              | isFalse _ => rw [h1] at hlk; cases hlk
-              | isTrue heq1 =>
-                cases h2 : listTyDecEq fn.rs bs with
-                | isFalse _ => rw [h1, h2] at hlk; cases hlk
-                | isTrue heq2 =>
-                  rw [h1, h2] at hlk; cases hlk
-                  subst heq1; subst heq2
-                  exact hno fn hfn_mem
-            cases hc : interpFlat M fuel [] (pushTup vargs []) (reifyFunc calleeBody) m with
-            | outOfFuel => rw [hc] at h; cases h
-            | ub => rw [hc] at h; cases h
-            | exit sym' eargs' m'' =>
-              exact interpFlat_ne_exit hno fuel [] (pushTup vargs [])
-                (reifyFunc calleeBody) m hcallee_no (fun _ hp => nomatch hp) sym' eargs' m'' hc
-            | ok rets m1 =>
-              rw [hc] at h
-              exact interpFlat_ne_exit hno fuel ls (pushTup rets vs) k m1 htf hls sym eargs m' h
+      peel1 h => vargs ha
+      peel1 h => calleeBody hlk
+      cases hfind : M.fns.find? (fun fn => fn.name == f && Ty.listBeq fn.as _ &&
+          Ty.listBeq fn.rs bs) with
+      | none =>
+        dsimp only [lookupFn] at hlk
+        rw [hfind] at hlk; cases hlk
+      | some fn =>
+        have hfn_mem : fn ∈ M.fns := List.mem_of_find?_eq_some hfind
+        have hcallee_no : (reifyFunc calleeBody).noExit = true := by
+          dsimp only [lookupFn] at hlk
+          rw [hfind] at hlk; dsimp only at hlk
+          peel1 hlk => heq1 _h1
+          peel1 hlk => heq2 _h2
+          cases hlk; subst heq1; subst heq2
+          exact hno fn hfn_mem
+        cases hc : interpFlat M fuel [] (pushTup vargs []) (reifyFunc calleeBody) m with
+        | outOfFuel => rw [hc] at h; cases h
+        | ub => rw [hc] at h; cases h
+        | exit sym' eargs' m'' =>
+          exact interpFlat_ne_exit hno fuel [] (pushTup vargs [])
+            (reifyFunc calleeBody) m hcallee_no (fun _ hp => nomatch hp) sym' eargs' m'' hc
+        | ok rets m1 =>
+          rw [hc] at h
+          exact interpFlat_ne_exit hno fuel ls (pushTup rets vs) k m1 htf hls sym eargs m' h
     | jnz c t e =>
       dsimp only [TFlat.noExit] at htf
       simp only [Bool.and_eq_true] at htf
       dsimp only [interpFlat] at h
-      cases hc : evalArg vs c with
-      | none => rw [hc] at h; cases h
-      | some b =>
-        rw [hc] at h
-        cases b with
-        | true => exact interpFlat_ne_exit hno fuel ls vs t m htf.1 hls sym eargs m' h
-        | false => exact interpFlat_ne_exit hno fuel ls vs e m htf.2 hls sym eargs m' h
+      peel_det h
+      · exact interpFlat_ne_exit hno fuel ls vs e m htf.2 hls sym eargs m' h
+      · exact interpFlat_ne_exit hno fuel ls vs t m htf.1 hls sym eargs m' h
     | jump j args =>
       dsimp only [interpFlat] at h
-      cases ha : evalArgs vs args with
-      | none => rw [ha] at h; cases h
-      | some vargs =>
-        rw [ha] at h; dsimp only at h
-        cases hlk : lookupLabel ls j with
-        | none => rw [hlk] at h; cases h
-        | some entry =>
-          rcases entry with ⟨ts', b, vs_tgt, ls_tgt⟩
-          rw [hlk] at h; dsimp only at h
-          cases hdec : listTyDecEq ts' _ with
-          | isFalse _ => rw [hdec] at h; cases h
-          | isTrue _ =>
-            rw [hdec] at h
-            obtain ⟨hb_no, hls_tgt⟩ := noExit_lookupLabel hls hlk
-            exact interpFlat_ne_exit hno fuel ls_tgt (pushTup _ vs_tgt) b m hb_no hls_tgt
-              sym eargs m' h
+      peel1 h => vargs ha
+      peel1 h => entry hlk
+      rcases entry with ⟨ts', b, vs_tgt, ls_tgt⟩
+      cases hdec : listTyDecEq ts' _ with
+      | isFalse _ => rw [hdec] at h; cases h
+      | isTrue heq =>
+        cases heq
+        rw [hdec] at h; dsimp only at h
+        obtain ⟨hb_no, hls_tgt⟩ := noExit_lookupLabel hls hlk
+        exact interpFlat_ne_exit hno fuel ls_tgt (pushTup vargs vs_tgt) b m hb_no hls_tgt
+          sym eargs m' h
     | ret vs' =>
       dsimp only [interpFlat] at h
-      cases ha : evalArgs vs vs' with
-      | none => rw [ha] at h; cases h
-      | some _ => rw [ha] at h; cases h
+      peel_det h
     | exit _ _ => cases htf
     | hlt => dsimp only [interpFlat] at h; cases h
     | group bodies k =>

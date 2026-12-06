@@ -8,6 +8,7 @@ public import LeanQbe.T.Det.ClaimTypes
 public import LeanQbe.T.Examples.Kissat.DetReloc.InitCarve
 public import LeanQbe.T.Examples.Kissat.DetReloc.PlacementHelpers
 public import LeanQbe.T.Examples.Kissat.DetReloc.DetEnv
+import LeanQbe.T.Det.DetTactics
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 
@@ -201,7 +202,7 @@ private theorem kInPtr_rel {ρ₁ ρ₂ : Placement} (hV₁ : ValidPlacement kis
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
       Nat.mod_eq_of_lt (by omega)]
   refine ⟨⟨by omega, by omega⟩, hshift, ?_, by omega⟩
-  rw [he2, ho2_eq, bv64_add_ofNat_assoc]
+  rw [he2, ho2_eq, LeanQbe.T.DetGrind.bv64_add_ofNat_assoc]
 
 private theorem memRel_bytes_rdata_strip {ρ₁ ρ₂ : Placement} (hvp : ValidPair kissatRelocCfg ρ₁ ρ₂)
     {m₁ m₂ : Mem 64} (hm : MemRel kissatRelocCfg ρ₁ ρ₂ m₁ m₂)

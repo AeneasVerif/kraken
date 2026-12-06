@@ -46,6 +46,12 @@ theorem Placement.base_sub_delta (ρ₁ ρ₂ : Placement) (r : RegionId) :
   simp only [Placement.delta]
   bv_omega
 
+namespace DetGrind
+attribute [scoped grind =]
+  Placement.delta_self Placement.delta_add
+  Placement.base_add_delta Placement.base_sub_delta
+end DetGrind
+
 theorem StructDesc.slotKind_ne_scal_bounds {sd : StructDesc} {q : Nat}
     (h : sd.slotKind q ≠ .scal) : 8 * q + 8 ≤ sd.size := by
   unfold StructDesc.slotKind at h
@@ -483,31 +489,19 @@ theorem exists_grid_avoiding (A K : Nat) (hA : 0 < A) (hKA : K * A < 2 ^ 64)
     rw [hany] at hnbad
     cases hnbad
 
-private theorem bv64_add_neg (x : BitVec 64) : x + -x = 0#64 := by
-  rw [← BitVec.sub_eq_add_neg, BitVec.sub_self]
+private theorem bv64_add_neg (x : BitVec 64) : x + -x = 0#64 := by bv_omega
 
-private theorem bv64_neg_add (x : BitVec 64) : -x + x = 0#64 := by
-  rw [BitVec.add_comm, bv64_add_neg]
+private theorem bv64_neg_add (x : BitVec 64) : -x + x = 0#64 := by bv_omega
 
-private theorem bv64_neg_sub (x y : BitVec 64) : -(x - y) = -x + y := by
-  rw [BitVec.sub_eq_add_neg, BitVec.neg_add, BitVec.sub_eq_add_neg, BitVec.neg_neg]
+private theorem bv64_neg_sub (x y : BitVec 64) : -(x - y) = -x + y := by bv_omega
 
-private theorem bv64_add_sub_cancel (x y : BitVec 64) : (x + y) - y = x := by
-  rw [BitVec.sub_eq_add_neg, BitVec.add_assoc, bv64_add_neg, BitVec.add_zero]
+private theorem bv64_add_sub_cancel (x y : BitVec 64) : (x + y) - y = x := by bv_omega
 
 private theorem bv64_base_shift (b1 b2 o : BitVec 64) :
-    b1 + o + (b2 - b1) = b2 + o := by
-  rw [BitVec.sub_eq_add_neg]
-  calc b1 + o + (b2 + -b1) = (b1 + -b1) + (b2 + o) := by ac_rfl
-    _ = 0#64 + (b2 + o) := by rw [bv64_add_neg]
-    _ = b2 + o := BitVec.zero_add _
+    b1 + o + (b2 - b1) = b2 + o := by bv_omega
 
 private theorem bv64_base_unshift (b1 b2 o : BitVec 64) :
-    b2 + o - (b2 - b1) = b1 + o := by
-  rw [BitVec.sub_eq_add_neg, bv64_neg_sub]
-  calc b2 + o + (-b2 + b1) = (b2 + -b2) + (b1 + o) := by ac_rfl
-    _ = 0#64 + (b1 + o) := by rw [bv64_add_neg]
-    _ = b1 + o := BitVec.zero_add _
+    b2 + o - (b2 - b1) = b1 + o := by bv_omega
 
 private theorem bv64_mod_rearr1 (bm b2 a1 a2 o1 o2 : BitVec 64)
     (h : a1 + o1 + (bm - a2) = b2 + o2) :

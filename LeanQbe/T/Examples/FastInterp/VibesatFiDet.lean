@@ -78,17 +78,6 @@ public theorem hdisj_host_of_inl {topoMod : Module}
     rw [vibesatHostInlMod_names_eq]; exact hmh
   exact hdisj nm hmg hm'
 
-private theorem bytes_join_sep_vf {p : BitVec 64} {xs ys : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hlen : xs.length + ys.length ≤ 2 ^ 64)
-    (hm : (bytes p xs ⋆ bytes (p + BitVec.ofNat 64 xs.length) ys ⋆ R) m) :
-    (bytes p (xs ++ ys) ⋆ R) m := by
-  have happ : Eq ((xs ++ ys).At p) = Eq (xs.At p) ⋆ Eq (ys.At (p + BitVec.ofNat 64 xs.length)) :=
-    Mem.At_append_sep xs ys p hlen
-  unfold bytes at hm ⊢
-  rw [happ]
-  exact sep_cast hm (by ac_rfl)
-
 private theorem vibesatFi_orRun_moduleOk_of {topoMod M : Module}
     (hM : ModuleOk ((vibesatFullEnv topoMod).orRun (vibesatLinkedMod topoMod)) M)
     (hEx : M.exits = []) (hFresh : "vibesat_solve_fi" ∉ M.names)
@@ -447,7 +436,7 @@ public theorem vibesatFi_runFastInterpWith_eq_inner {α : Type} {wm : WModule}
         (bytes 0#64 (bs1.data.toList.take 16) ⋆ bytes (fiPtr2 bs1.size) bs2.data.toList ⋆
           bytes fiInnerInPtr cnf)) m_full' :=
       sep_cast hm_all (by ac_rfl)
-    exact bytes_join_sep_vf (by rw [List.length_replicate, hw_len]; omega)
+    exact bytes_join_sep (by rw [List.length_replicate, hw_len]; omega)
       (by rw [List.length_replicate, ← hw_add]; exact hm_flat)
   have hw_toNat : w.toNat = wNat := by
     unfold w wNat fiInnerWorkPtr fiInnerWorkPtrNat
