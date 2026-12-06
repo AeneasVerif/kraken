@@ -28,12 +28,12 @@ discovery, variable elimination, binary and clause rewriting, sparse collection,
   fun (hp, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ SubstHdrBounds h ∧ ArrLensOk h substArrs vs ∧
-      SubstSparseInv F0 h vs ∧ DenseWatchLargeOk h vs ∧
+      SubstSparseInv F0 h vs ∧ ((h.oom = 0#64 ∨ h.cur_level ≠ 0#64) → DenseWatchLargeOk h vs) ∧
       (SubstM6Mem hp h ext substArrs vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → M6ExtW2aRel ext ext' → SubstHdrFrame h h' → SubstHdrBounds h' →
         ArrLensOk h' substArrs vs' → SubstSparseInv F0 h' vs' →
-        (r = 1#64 → DenseWatchLargeOk h' vs') → h'.cur_level = 0#64 →
+        (r = 1#64 → h'.oom = 0#64 → DenseWatchLargeOk h' vs') → h'.cur_level = 0#64 →
         h'.fuel.toNat ≤ h.fuel.toNat → (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
         vs'.glue_used[23]? = vs.glue_used[23]? →
         (SubstM6Mem hp h' ext' substArrs vs' ⋆ R) m' →

@@ -286,7 +286,7 @@ public theorem ProbeCoreArrsEq.refl (vs : ArrVals) : ProbeCoreArrsEq vs vs := by
         (ProbeMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
         ∀ r h' ext' vs' m',
           M6Geom hp ext' → h.CfgEq h' → ProbeHdrBounds h' → ArrLensOk h' probeArrs vs' →
-            ProbeSparseInv F0 h' vs' → h'.fuel.toNat ≤ h.fuel.toNat →
+            (r ≠ 20#64 → ProbeSparseInv F0 h' vs') → h'.fuel.toNat ≤ h.fuel.toNat →
             (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
             (ProbeMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m'
 

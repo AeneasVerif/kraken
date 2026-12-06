@@ -104,7 +104,7 @@ private theorem tr_red_collect_sort_wp {Γ : Env}
     (_hfr : TransRedLoopFrame h0 h_c) (hb : DenseHdrBounds h_c)
     (hl : ArrLensOk h_c transReductionArrs vs_c)
     (hw : CoreWitnessInv F0 F_cur h_c vs_c)
-    (hwat : DenseWatchLargeOk h_c vs_c)
+    (hwat : h_c.oom = 0#64 → DenseWatchLargeOk h_c vs_c)
     (hcv_eq : h_c.cur_vars = h0.cur_vars)
     (hflg_eq : h_c.flags = h0.flags)
     (hws1_eq : h_c.work_stk1 = h0.work_stk1)
@@ -295,14 +295,14 @@ private theorem tr_call_prio_wp {Γ : Env}
     {R_ctx R : Mem 64 → Prop}
     (hb : DenseHdrBounds h) (hcap : DenseM6CapBounds h)
     (hl : ArrLensOk h transReductionArrs vs) (hw : CoreWitnessInv F0 F_cur h vs)
-    (hwat : DenseWatchLargeOk h vs) (hcl0 : h.cur_level = 0#64) (hdm : h.dense_mode = 0#64)
+    (hwat : h.oom = 0#64 → DenseWatchLargeOk h vs) (hcl0 : h.cur_level = 0#64) (hdm : h.dense_mode = 0#64)
     (hcx : Ctx hp h vs R_ctx)
     (hm : (Eq (h.At hp) ⋆ ArrSet h transReductionArrs vs ⋆ R_ctx ⋆ R) m)
     (hK : ∀ (ok : Bool) (vs' : ArrVals) (R_ctx' : Mem 64 → Prop) (m' : Mem 64),
       vs'.arena = vs.arena → vs'.values = vs.values →
       vs'.flags = vs.flags → vs'.work_stk1 = vs.work_stk1 →
       ArrLensOk h transReductionArrs vs' → CoreWitnessInv F0 F_cur h vs' →
-      DenseWatchLargeOk h vs' → vs'.glue_used[23]? = vs.glue_used[23]? →
+      (h.oom = 0#64 → DenseWatchLargeOk h vs') → vs'.glue_used[23]? = vs.glue_used[23]? →
       Ctx hp h vs' R_ctx' →
       (Eq (h.At hp) ⋆ ArrSet h transReductionArrs vs' ⋆ R_ctx' ⋆ R) m' → wp Γ Q X (k (ok, ())) m') :
     wp Γ Q X (.call (as := [i64]) (bs := [.bool]) "kissat_prioritize_binaries"
@@ -339,7 +339,7 @@ private theorem kissat_transitive_reduction_wp_mode_aux {Γ : Env} {strict : Boo
     {vs0 : ArrVals} {R_ctx0 R : Mem 64 → Prop}
     (hm6 : M6Geom hp ext0) (hb0 : DenseHdrBounds h0) (hcap0 : DenseM6CapBounds h0)
     (hl0 : ArrLensOk h0 transReductionArrs vs0) (hw0 : CoreWitnessInv F0 F_cur h0 vs0)
-    (hwat0 : DenseWatchLargeOk h0 vs0)
+    (hwat0 : h0.oom = 0#64 → DenseWatchLargeOk h0 vs0)
     (hnd0 : ArenaVarsNodup h0.arena_len.toNat vs0.arena)
     (hdm0 : h0.dense_mode = 0#64) (hcx0 : Ctx hp h0 vs0 R_ctx0)
     (hm0 : (Eq (h0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
@@ -350,7 +350,7 @@ private theorem kissat_transitive_reduction_wp_mode_aux {Γ : Env} {strict : Boo
       (strict = true → TransReductionFrame h0 h' ∧
         ArenaPermEq h0.arena_len.toNat vs0.arena vs'.arena ∧ F_cur' = F_cur) →
       DenseHdrBounds h' → ArrLensOk h' transReductionArrs vs' →
-      CoreWitnessInv F0 F_cur' h' vs' → DenseWatchLargeOk h' vs' →
+      CoreWitnessInv F0 F_cur' h' vs' → (h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       vs'.glue_used[23]? = vs0.glue_used[23]? → Ctx hp h' vs' R_ctx' →
@@ -363,7 +363,7 @@ private theorem kissat_transitive_reduction_wp_mode_aux {Γ : Env} {strict : Boo
   refine wp_join0 (fun m_bt => ∃ h_bt vs_bt R_ctx_bt,
     TransReductionFrame h0 h_bt ∧ DenseHdrBounds h_bt ∧ DenseM6CapBounds h_bt ∧
     ArrLensOk h_bt transReductionArrs vs_bt ∧
-    CoreWitnessInv F0 F_cur h_bt vs_bt ∧ DenseWatchLargeOk h_bt vs_bt ∧
+    CoreWitnessInv F0 F_cur h_bt vs_bt ∧ (h_bt.oom = 0#64 → DenseWatchLargeOk h_bt vs_bt) ∧
     ArenaVarsNodup h_bt.arena_len.toNat vs_bt.arena ∧
     ArenaPermEq h0.arena_len.toNat vs0.arena vs_bt.arena ∧
     vs_bt.glue_used[23]? = vs0.glue_used[23]? ∧
@@ -404,8 +404,8 @@ private theorem kissat_transitive_reduction_wp_mode_aux {Γ : Env} {strict : Boo
           have hl_pr := arrLensOk_congr_hdr (transRedHdrStep_cfgEq hstep_pr) hl_bt
           have hw_pr : CoreWitnessInv F0 F_cur h_pr vs_bt :=
             coreWitnessInv_congr_hdr hw_bt rfl rfl rfl rfl rfl rfl fun h => h
-          have hwat_pr : DenseWatchLargeOk h_pr vs_bt :=
-            Proofs.Dense.denseWatchLargeOk_congr hwat_bt rfl rfl rfl rfl rfl rfl rfl
+          have hwat_pr : h_pr.oom = 0#64 → DenseWatchLargeOk h_pr vs_bt := fun hoom' =>
+            Proofs.Dense.denseWatchLargeOk_congr (hwat_bt hoom') rfl rfl rfl rfl rfl rfl rfl
           have hcx_pr := hCtx.hdr_step hstep_pr hcx_bt
           have h_rest_pr : ArrSet h_pr transReductionArrs vs_bt =
               ArrSet h_bt transReductionArrs vs_bt := ArrSet.congr_hdr (by cases h_bt; rfl)
@@ -457,8 +457,8 @@ private theorem kissat_transitive_reduction_wp_mode_aux {Γ : Env} {strict : Boo
                 have hl_cs := arrLensOk_set (arrLensOk_set hl_pb hlen1') hlen2'
                 have hw_cs : CoreWitnessInv F0 F_cur h_pr vs_cs :=
                   coreWitnessInv_congr_arrs hw_pb rfl rfl rfl rfl rfl rfl rfl rfl rfl
-                have hwat_cs : DenseWatchLargeOk h_pr vs_cs :=
-                  Proofs.Dense.denseWatchLargeOk_congr hwat_pb rfl rfl rfl rfl rfl rfl rfl
+                have hwat_cs : h_pr.oom = 0#64 → DenseWatchLargeOk h_pr vs_cs := fun hoom' =>
+                  Proofs.Dense.denseWatchLargeOk_congr (hwat_pb hoom') rfl rfl rfl rfl rfl rfl rfl
                 have hnd_cs : ArenaVarsNodup h_pr.arena_len.toNat vs_cs.arena := hnd_pb
                 have hgu_cs : vs_cs.glue_used[23]? = vs0.glue_used[23]? := hgu_0pb
                 have hcx_cs : Ctx hp h_pr vs_cs R_ctx_pb :=
@@ -486,8 +486,8 @@ private theorem kissat_transitive_reduction_wp_mode_aux {Γ : Env} {strict : Boo
                     have hl_as := arrLensOk_congr_hdr (transRedHdrStep_cfgEq hstep_as) hl_cs
                     have hw_as : CoreWitnessInv F0 F_cur h_as vs_cs :=
                       coreWitnessInv_congr_hdr hw_cs rfl rfl rfl rfl rfl rfl fun h => h
-                    have hwat_as : DenseWatchLargeOk h_as vs_cs :=
-                      Proofs.Dense.denseWatchLargeOk_congr hwat_cs rfl rfl rfl rfl rfl rfl rfl
+                    have hwat_as : h_as.oom = 0#64 → DenseWatchLargeOk h_as vs_cs := fun hoom' =>
+                      Proofs.Dense.denseWatchLargeOk_congr (hwat_cs hoom') rfl rfl rfl rfl rfl rfl rfl
                     have hnd_as : ArenaVarsNodup h_as.arena_len.toNat vs_cs.arena := hnd_cs
                     have hcx_as := hCtx.hdr_step hstep_as hcx_cs
                     have hperm_as : ArenaPermEq h0.arena_len.toNat vs0.arena vs_cs.arena := hperm_pb
@@ -506,7 +506,8 @@ private theorem kissat_transitive_reduction_wp_mode_aux {Γ : Env} {strict : Boo
                         M6Geom hp ext_ex ∧ ExtRel ext0 ext_ex ∧
                         TransRedLoopBase h0 h_ex ∧ DenseHdrBounds h_ex ∧
                         DenseM6CapBounds h_ex ∧ ArrLensOk h_ex transReductionArrs vs_ex ∧
-                        CoreWitnessInv F0 F_cur_ex h_ex vs_ex ∧ DenseWatchLargeOk h_ex vs_ex ∧
+                        CoreWitnessInv F0 F_cur_ex h_ex vs_ex ∧
+                        (h_ex.oom = 0#64 → DenseWatchLargeOk h_ex vs_ex) ∧
                         ArenaVarsNodup h_ex.arena_len.toNat vs_ex.arena ∧
                         (strict = true → F_cur_ex = F_cur ∧ TransRedLoopFrame h0 h_ex ∧
                           ArenaPermEq h0.arena_len.toNat vs0.arena vs_ex.arena) ∧

@@ -50,6 +50,7 @@ collection, returning `1#64` or `20#64` (`F0.Unsat`) while preserving `CoreWitne
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
         (r = 1#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ ArrSet h' elimVarsArrs vs' ⋆ R) m' →
         Q (r, ()) m'
 

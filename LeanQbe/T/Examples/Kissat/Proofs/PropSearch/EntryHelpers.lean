@@ -168,6 +168,52 @@ private theorem searchPropPost_weaken_probing {F0 : CNF Nat} {F_cur : List (List
     no_large_pres := hp0.no_large_pres
     on_2_trail := hp0.on_2_trail }
 
+private theorem searchPropOomPost_noop {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
+    {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
+    (hm6 : M6Geom hp ext) (hb : PropSearchHdrBounds h) (hl : ArrLensOk h propSearchArrs vs)
+    (hw : CoreWitnessInv F0 F_cur h vs) (hnd : ArenaVarsNodup h.arena_len.toNat vs.arena)
+    (hoom : h.oom ≠ 0#64) :
+    SearchPropOomPost F0 F_cur hp h h ext ext vs vs 0#64 :=
+  { m6 := hm6, ext_step := M6ExtStep.refl h ext, hdr := PropSearchHdrPres.refl h
+    bounds := hb, lens := hl, unowned _ _ := rfl, glue_used_23_eq := rfl
+    core := hw, nodup := hnd, arena_perm := arenaPermEq_refl h.arena_len.toNat vs.arena
+    fuel_le := Nat.le_refl _, ret_cases := Or.inl rfl, oom_nz := hoom, r_ne_1 := by decide }
+
+private theorem searchPropOomPost_noop_flush {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
+    (hm6 : M6Geom hp ext) (hb : PropSearchHdrBounds h) (hl : ArrLensOk h propSearchArrs vs)
+    (hw : CoreWitnessInv F0 F_cur h vs) (hnd : ArenaVarsNodup h.arena_len.toNat vs.arena)
+    (hcl0 : h.cur_level = 0#64) (hoom : h.oom ≠ 0#64) :
+    let h' :=
+      (((((h.set_trail_end 0#64).set_propagated 0#64).set_unflushed 0#64).set_confl_ref
+        0xFFFFFFFF#64).set_confl_type 0#64)
+    SearchPropOomPost F0 F_cur hp h h' ext ext vs vs 0#64 :=
+  { m6 := hm6, ext_step := M6ExtStep.refl h ext, hdr := ⟨by cases h; rfl⟩
+    bounds :=
+      { dense :=
+          { max_vars_lt := hb.dense.max_vars_lt, arena_cap_lt := hb.dense.arena_cap_lt
+            wcap_lt := hb.dense.wcap_lt, cur_vars_le := hb.dense.cur_vars_le
+            arena_len_le := hb.dense.arena_len_le, wlen_le := hb.dense.wlen_le
+            trail_end_le := Nat.zero_le _, propagated_le := Nat.le_refl _ }
+        delayed_cap_lt := hb.delayed_cap_lt }
+    lens := arrLensOk_congr_hdr (by cases h; rfl) hl
+    unowned _ _ := rfl, glue_used_23_eq := rfl
+    core := coreWitnessInv_flush_trail_zero hw hcl0
+    nodup := hnd, arena_perm := arenaPermEq_refl h.arena_len.toNat vs.arena
+    fuel_le := Nat.le_refl _, ret_cases := Or.inl rfl, oom_nz := hoom, r_ne_1 := by decide }
+
+private theorem searchPropOomPost_entry_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
+    (hm6 : M6Geom hp ext) (hb : PropSearchHdrBounds h) (hl : ArrLensOk h propSearchArrs vs)
+    (hw : CoreWitnessInv F0 F_cur h vs) (hnd : ArenaVarsNodup h.arena_len.toNat vs.arena)
+    (hoom : h.oom ≠ 0#64) :
+    SearchPropOomPost F0 F_cur hp h h ext ext vs vs 2#64 :=
+  { m6 := hm6, ext_step := M6ExtStep.refl h ext, hdr := PropSearchHdrPres.refl h
+    bounds := hb, lens := hl, unowned _ _ := rfl, glue_used_23_eq := rfl
+    core := hw, nodup := hnd, arena_perm := arenaPermEq_refl h.arena_len.toNat vs.arena
+    fuel_le := Nat.le_refl _, ret_cases := Or.inr (Or.inr rfl)
+    oom_nz := hoom, r_ne_1 := by decide }
+
 /-- Shared FrameCalc WP theorem for `searchEntryExpr`. -/
 public theorem searchEntryExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullHdr} {ext : List (BitVec 64)}
@@ -181,12 +227,14 @@ public theorem searchEntryExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
     (hExtGet : Γ.Has "kissat_ext_get64" extGet64Spec)
     (hExtSet : Γ.Has "kissat_ext_set64" extSet64Spec)
     (hm6 : M6Geom hp ext) (hb : PropSearchHdrBounds h) (hl : ArrLensOk h propSearchArrs vs)
-    (hcw : CoreWitnessInv F0 F_cur h vs) (hwat : DenseWatchLargeOk h vs)
+    (hcw : CoreWitnessInv F0 F_cur h vs) (hwat : h.oom = 0#64 → DenseWatchLargeOk h vs)
     (hnd : ArenaVarsNodup h.arena_len.toNat vs.arena) (hdm : h.dense_mode = 0#64)
     (hm : (PropSearchM6Mem hp h ext vs ⋆ R) m)
     (hQ : ∀ (r : BitVec 64) (hFin : FullHdr) (ext' : List (BitVec 64)) (vsFin : ArrVals)
       (mFin : Mem 64),
-      SearchPropPost true false 0xFFFFFFFF#64 F0 F_cur hp h hFin ext ext' vs vsFin r →
+      (DenseWatchLargeOk h vs →
+        SearchPropPost true false 0xFFFFFFFF#64 F0 F_cur hp h hFin ext ext' vs vsFin r) →
+      (h.oom ≠ 0#64 → SearchPropOomPost F0 F_cur hp h hFin ext ext' vs vsFin r) →
       (PropSearchM6Mem hp hFin ext' vsFin ⋆ R) mFin → Q (r, ()) mFin) :
     wp Γ Q X (searchEntryExpr hp) m := by
   dsimp only [PropSearchM6Mem] at hm
@@ -203,12 +251,14 @@ public theorem searchEntryExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
         | false =>
           obtain ⟨hneg, heq⟩ := hflF rfl
           rw [heq] at hm'
-          refine hQ 0#64 h ext vs m' (searchPropPost_noop hm6 hb hl hcw hwat hnd hge ?_)
+          refine hQ 0#64 h ext vs m'
+            (fun hwat0 => searchPropPost_noop hm6 hb hl hcw hwat0 hnd hge (by
+              rcases hneg with hcl | hun | hpr
+              · exact Or.inr (Or.inl hcl)
+              · exact Or.inr (Or.inr (Or.inl hun))
+              · exact Or.inr (Or.inr (Or.inr hpr))))
+            (fun hnz => searchPropOomPost_noop hm6 hb hl hcw hnd hnz)
             (by framecalc using hm')
-          rcases hneg with hcl | hun | hpr
-          · exact Or.inr (Or.inl hcl)
-          · exact Or.inr (Or.inr (Or.inl hun))
-          · exact Or.inr (Or.inr (Or.inr hpr))
         | true =>
           obtain ⟨hcl0, hun, hpr0, heq⟩ := hflT rfl
           rw [heq] at hm'
@@ -219,25 +269,33 @@ public theorem searchEntryExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
             ArrSet.congr_hdr (by cases h; rfl)
           rw [hcarve] at hm'
           exact hQ 0#64 hFl ext vs m'
-            (searchPropPost_noop_flush hm6 hb hl hcw hwat hnd hge hcl0 hun hpr0)
+            (fun hwat0 => searchPropPost_noop_flush hm6 hb hl hcw hwat0 hnd hge hcl0 hun hpr0)
+            (fun hnz => searchPropOomPost_noop_flush hm6 hb hl hcw hnd hcl0 hnz)
             (by framecalc using hm')
     · ftactic =>
         have hlt : h.propagated.toNat < h.trail_end.toNat := Nat.lt_of_not_le (by assumption)
+        have hoom_nz : h.oom ≠ 0#64 := by assumption
         exact hQ 2#64 h ext vs m
-          (searchPropPost_entry_oom hm6 hb hl hcw hwat hnd hlt (by assumption)) hm
+          (fun hwat0 => searchPropPost_entry_oom hm6 hb hl hcw hwat0 hnd hlt hoom_nz)
+          (fun hnz => searchPropOomPost_entry_oom hm6 hb hl hcw hnd hnz) hm
     · ftactic =>
+        have hoom_z : h.oom = 0#64 := by assumption
         have hpr_nz : h.probing ≠ 0#64 := by assumption
         c0_hcall hIgnoreHot
-        refine ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hl, hcw, hwat, hnd, hdm, hm,
+        refine ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hl, hcw, hwat hoom_z, hnd, hdm, hm,
           fun r h' ext' vs' m' hpost hm'' =>
-            hQ r h' ext' vs' m' (searchPropPost_weaken_probing hpr_nz hpost) hm''⟩
+            hQ r h' ext' vs' m' (fun _ => searchPropPost_weaken_probing hpr_nz hpost)
+              (fun hnz => absurd hoom_z hnz) hm''⟩
     · ftactic =>
+        have hoom_z : h.oom = 0#64 := by assumption
         have hlt : h.propagated.toNat < h.trail_end.toNat := Nat.lt_of_not_le (by assumption)
         have hpr_z : h.probing = 0#64 := by assumption
         exact outerLoopBodyExpr_wp hWm (fun ht => by cases ht)
           hFlushSlow hFlushWatches hPushOvf hDeact (fun _ => hExtGet) (fun _ => hExtSet)
-          (fun _ => rfl) hm6 hb hl hcw hwat hnd hdm hlt
+          (fun _ => rfl) hm6 hb hl hcw (hwat hoom_z) hnd hdm hlt
           (fun _ => hpr_z) rfl rfl (by assumption) (Or.inr rfl)
-          (fun ht => by cases ht) (fun _ => ⟨rfl, rfl⟩) hm hQ
+          (fun ht => by cases ht) (fun _ => ⟨rfl, rfl⟩) hm
+          (fun r hFin ext' vsFin mFin hpost hmFin =>
+            hQ r hFin ext' vsFin mFin (fun _ => hpost) (fun hnz => absurd hoom_z hnz) hmFin)
 
 end LeanQbe.T.Examples.Kissat.Proofs.PropSearch

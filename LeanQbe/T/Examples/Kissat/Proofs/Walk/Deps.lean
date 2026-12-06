@@ -609,8 +609,10 @@ public theorem searchPropagateWalkRunSpec_of_spec {Γ : Env}
     { dense := hb.dense, delayed_cap_lt := by unfold dimacsBound at hdel ⊢; omega }
   refine h (hp, ()) m Q X
     ⟨F0, F_cur, hdr, ext, vs, ArrSet hdr (walkRunArrs.filter (· ∉ propSearchArrs)) vs ⋆ R,
-      hm6, hpsb, fun a ha => hlen a (propSearchArrs_sub_walkRun ha), hcw, hwat, hnd, hdm, hm1, ?_⟩
-  intro r hdr' ext' vs' m' hpost hm'
+      hm6, hpsb, fun a ha => hlen a (propSearchArrs_sub_walkRun ha), hcw, fun _ => hwat,
+      hnd, hdm, hm1, ?_⟩
+  intro r hdr' ext' vs' m' hpost_fn _ hm'
+  have hpost := hpost_fn hwat
   have hun : ∀ a, a ∉ propSearchArrs → vs' a = vs a := hpost.unowned
   have hcfg : hdr.CfgEq hdr' := hpost.hdr.cfg
   have hsc' : hdr'.scratch_cap = hdr.scratch_cap := congrArg FullHdrCfg.scratch_cap hcfg

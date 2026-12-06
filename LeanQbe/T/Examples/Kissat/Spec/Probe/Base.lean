@@ -77,7 +77,7 @@ non-tautological `ArenaVarsNodup`, valid `LastLearnedWf` hints, and `dense_mode 
 structure ProbeSparseInvW (F0 : CNF Nat) (F_cur : List (List Nat))
     (h : FullHdr) (vs : ArrVals) : Prop where
   witness : CoreWitnessInv F0 F_cur h vs
-  watch_ok : DenseWatchLargeOk h vs
+  watch_ok : h.oom = 0#64 → DenseWatchLargeOk h vs
   cur_level_zero : h.cur_level = 0#64
   marks_clear : ProbeMarksZero h vs.mark vs.lit_mark
   arena_nodup : ArenaVarsNodup h.arena_len.toNat vs.arena

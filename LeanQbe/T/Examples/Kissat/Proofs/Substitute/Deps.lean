@@ -767,12 +767,12 @@ public theorem substBacktrackSpec_xfree : Spec.XFree substBacktrackSpec := by xf
   fun (hp, ()) m Q _ =>
     ∃ (F0 : CNF Nat) (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ SubstHdrBounds h ∧ ArrLensOk h substArrs vs ∧
-      SubstSparseInv F0 h vs ∧ DenseWatchLargeOk h vs ∧
+      SubstSparseInv F0 h vs ∧ ((h.oom = 0#64 ∨ h.cur_level ≠ 0#64) → DenseWatchLargeOk h vs) ∧
       (SubstM6Mem hp h ext substArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → ExtRel ext ext' → HFr h h' → SubstHdrBounds h' →
         ArrLensOk h' substArrs vs' → SubstSparseInv F0 h' vs' →
-        (r = 1#64 → DenseWatchLargeOk h' vs') → h'.cur_level = 0#64 →
+        (r = 1#64 → h'.oom = 0#64 → DenseWatchLargeOk h' vs') → h'.cur_level = 0#64 →
         h'.fuel.toNat ≤ h.fuel.toNat → (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
         vs'.glue_used[23]? = vs.glue_used[23]? →
         (SubstM6Mem hp h' ext' substArrs vs' ⋆ F hp h' ⋆ R) m' →
@@ -1199,9 +1199,10 @@ public theorem propSearchSpecWith_of_spec {as : List ArrayFieldTag}
   refine ⟨F0, F_cur, h, ext, vs,
     ArrSet h (as.filter (· ∉ Spec.PropSearch.propSearchArrs)) vs ⋆ R,
     hm6, Spec.PropSearch.PropSearchHdrBounds.ofDenseCaps hb.dense hb.caps,
-    arrLensOk_mono hsub hlen, hw, hwat, _hnd_ar, hdm,
+    arrLensOk_mono hsub hlen, hw, fun _ => hwat, _hnd_ar, hdm,
     by unfold Spec.PropSearch.PropSearchM6Mem; framecalc using hm1, ?_⟩
-  intro r h' ext' vs' m' sp hm'
+  intro r h' ext' vs' m' sp_fn _ hm'
+  have sp := sp_fn hwat
   let vs'' := mergeArrVals Spec.PropSearch.propSearchArrs vs' vs
   have hvs''_eq : vs'' = vs' := mergeArrVals_eq_of_unowned sp.unowned
   have hfr_d := sp.hdr.toDenseHdrFrame
@@ -1310,7 +1311,8 @@ public theorem substFlushTrailSpecWith_of_spec :
   refine ⟨F0, F_cur, h, ext, vs,
     ArrSet h (substArrs.filter (· ∉ Spec.PropSearch.flushTrailArrs)) vs ⋆ R,
     hm6, Spec.PropSearch.PropSearchHdrBounds.ofDenseCaps hb.dense hb.caps,
-    arrLensOk_mono flushTrail_sub_subst hlen, hsp.witness, hwat, hsp.arena_nodup, hsp.dense_zero,
+    arrLensOk_mono flushTrail_sub_subst hlen, hsp.witness, fun _ => hwat, hsp.arena_nodup,
+    hsp.dense_zero,
     by unfold Spec.PropSearch.FlushTrailM6Mem; framecalc using hm1, ?_⟩
   intro r h' ext' vs' m' hm6' hm6r' hfr hb' hlen' hunown hgu hw'_ex _ _ hwat' hnd' hperm'
     hrdom _ hfl' _ _ _ h20 hr0 hr1 hm'
@@ -1330,7 +1332,7 @@ public theorem substFlushTrailSpecWith_of_spec :
   have har_eq : vs''.arena = vs'.arena := hvs''_eq ▸ rfl
   have e_ws : vs''.watch_stk = vs'.watch_stk := hvs''_eq ▸ rfl
   have hwat'' : DenseWatchLargeOk h' vs'' :=
-    denseWatchLargeOk_congr hwat' rfl rfl rfl rfl har_eq e_wv e_ws
+    denseWatchLargeOk_congr (hwat'.1 hwat) rfl rfl rfl rfl har_eq e_wv e_ws
   have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hcfg
   have hlm_eq : vs''.lit_mark = vs.lit_mark := mergeArrVals_not_mem (a := .lit_mark) (by decide)
   have hll_eq : vs''.last_learned = vs.last_learned :=

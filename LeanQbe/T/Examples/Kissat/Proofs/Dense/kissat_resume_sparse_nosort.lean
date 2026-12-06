@@ -371,7 +371,7 @@ public theorem rsn_flush_trail_call
   dsimp only [PropSearch.flushTrailSpec, vals, Arg.val]
   refine ⟨F0, F_cur, h, ext, vs, ArrSet h (resumeSparseArrs.filter (· ∉ flushTrailArrs)) vs ⋆ R,
     hm6g, PropSearchHdrBounds.ofDenseCaps hb hm6c, arrLensOk_mono flushTrailArrs_sub_resume hlen,
-    hw.toCore0, hwat, hnd, hdm, ?_, ?_⟩
+    hw.toCore0, fun _ => hwat, hnd, hdm, ?_, ?_⟩
   · unfold FlushTrailM6Mem; rw [hfilt]; exact sep_cast hm (by ac_rfl)
   · intro fr h' ext' vs' m' hm6g' hm6s' hfp' hb' hlen' hun' hgu' hcw_ex _ _ hwat' hnd' hperm'
       hfr_cases _ hfl' _ _ _ h20 h0 h1 hm'
@@ -413,7 +413,7 @@ public theorem rsn_flush_trail_call
       let hl0 := hcw'.toLevel0 hcl'
       { hl0 with arena := hl0.arena }
     exact hK fr h' ext' vs'' m' hm6g' hm6s'.toW2aRel hfp'.toDenseHdrFrame hb'.dense hlen''
-      ⟨F_cur', hw''⟩ hwat' hnd' hll' (hfp'.dense_mode.trans hdm) hfl' hfr_cases
+      ⟨F_cur', hw''⟩ (hwat'.1 hwat) hnd' hll' (hfp'.dense_mode.trans hdm) hfl' hfr_cases
       (fun h20' => (h20 h20').1) hgu' hm''
 
 /-- Framed WP soundness proof for `kissat_resume_sparse_nosort`. -/

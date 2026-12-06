@@ -10,10 +10,12 @@ public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_rewatch_arena
+public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_sparse_collect_reduce
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_sparse_collect
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_compute_and_set_tier_limits
+public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_dec_clause_count
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_isqrt
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_log10_u64
@@ -383,15 +385,35 @@ public theorem reduce_classify_le :
   refine ⟨h, ext, R, hm6, hm, fun ext' m' hext' hm' => hQ ext' m' ⟨hm6.1, ?_⟩ hm'⟩
   rw [hext']; dsimp only [Spec.Float64.wm4Write]; split <;> simp [hm6.2]
 
+public theorem reduce_decClauseCount_le :
+    Proofs.Reduce.decClauseCountSpec.Le Spec.Limits.decClauseCountSpec := by
+  rintro ⟨hp, hdr, ⟨⟩⟩ m Q X ⟨h, R, hm, hQ⟩
+  refine ⟨h, R, hm, fun m' hm' => ?_⟩
+  unfold Spec.Limits.decClauseCountHdr at hm'
+  split at hm'
+  · exact hQ _ m' (by cases h; rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+      rfl rfl rfl rfl hm'
+  · split at hm'
+    · split at hm'
+      · exact hQ (h.set_num_redundant (h.num_redundant - 1#64)) m' (by cases h; rfl)
+          rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hm'
+      · exact hQ h m' (by cases h; rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+          rfl rfl rfl rfl rfl hm'
+    · split at hm'
+      · exact hQ (h.set_num_irred (h.num_irred - 1#64)) m' (by cases h; rfl)
+          rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hm'
+      · exact hQ h m' (by cases h; rfl) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+          rfl rfl rfl rfl rfl hm'
+
 private theorem reduce_sparseCollectArrs_eq {h : FullHdr} {vs : ArrVals} :
     ArrSet h Proofs.Reduce.sparseCollectArrays vs =
       ArrSet h Spec.Collect.sparseCollectArrs vs := by
   apply ArrSet.perm
   decide
 
-public theorem reduce_sparseCollect_le :
-    Proofs.Reduce.sparseCollectSpec.Le Spec.Collect.sparseCollectSpec := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hl, hrc, hmrk, hm, hQ⟩
+public theorem reduce_sparseCollectReduce_le :
+    Proofs.Reduce.sparseCollectReduceSpec.Le Spec.Collect.sparseCollectReduceSpec := by
+  rintro ⟨hp, _b, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, R, hl, hrc, hmrk, hm, hQ⟩
   have hdb : Spec.Dense.DenseHdrBounds h :=
     { max_vars_lt := hl.max_vars_lt, arena_cap_lt := hl.arena_cap_lt, wcap_lt := hl.wcap_lt
       cur_vars_le := hl.cur_vars_le, arena_len_le := hl.arena_len_le, wlen_le := hl.wlen_le
@@ -452,6 +474,11 @@ public theorem reduce_sparseCollect_le :
      hfr.min_clr_len, hfr.extend_len, h01,
      fun hp0 => let ⟨a, b, c, d, e, f, g, h_, _⟩ := hpos_c hp0; ⟨c, a, b, d, e, f, g, h_⟩,
      hvp, fun hr1 => ⟨(h1 hr1).1, h1u hr1⟩, h2, h3⟩ hm_out
+
+public theorem reduce_sparseCollect_le :
+    Proofs.Reduce.sparseCollectSpec.Le Spec.Collect.sparseCollectSpec := by
+  rintro ⟨hp, ⟨⟩⟩ m Q X hpre
+  exact reduce_sparseCollectReduce_le (hp, false, ()) m Q X hpre
 
 /-! ## 6. `Lucky` Adapters -/
 

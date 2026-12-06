@@ -33,7 +33,7 @@ returning `1#64` or `20#64` (`F0.Unsat`), preserving `M6ExtW2aRel`, `TransReduct
       (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ DenseHdrBounds h ∧ DenseM6CapBounds h ∧
       ArrLensOk h transReductionArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      CoreWitnessInv F0 F_cur h vs ∧ (h.oom = 0#64 → DenseWatchLargeOk h vs) ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧ h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
         ArrSet h transReductionArrs vs ⋆ R) m ∧
@@ -42,7 +42,7 @@ returning `1#64` or `20#64` (`F0.Unsat`), preserving `M6ExtW2aRel`, `TransReduct
         M6Geom hp ext' → M6ExtW2aRel ext ext' →
         TransReductionFrame h h' → DenseHdrBounds h' →
         ArrLensOk h' transReductionArrs vs' →
-        CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
+        CoreWitnessInv F0 F_cur h' vs' → (h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
         ArenaPermEq h.arena_len.toNat vs.arena vs'.arena →
         (r = 1#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →

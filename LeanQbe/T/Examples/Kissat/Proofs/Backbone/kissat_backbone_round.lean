@@ -1446,13 +1446,20 @@ public theorem kissat_backbone_round_wp (Γ : Env)
     (hAnalyze : Γ.Has "kissat_backbone_analyze" backboneAnalyzeSpec)
     (hUnwind : Γ.Has "kissat_backbone_backtrack" backboneBacktrackSpec) :
     ∀ a m Q X, backboneRoundSpec a m Q X →
-      Func.wp Γ kissat_backbone_round_body a m Q X :=
-  fun a m Q X hpre =>
-    kissat_backbone_round_wp_framed Γ backboneEmpFrame backboneEmpFrame_pres
-      (hProp.of_le bbPropRoundSpecWith_le_emp)
-      (hAnalyze.of_le bbAnalyzeRoundSpecWith_le_emp)
-      (hUnwind.of_le bbUnwindRoundSpecWith_le_emp)
-      (fun _ => trivial) (fun _ => trivial)
-      a m Q X (backboneRoundSpec_le_emp a m Q X hpre)
+      Func.wp Γ kissat_backbone_round_body a m Q X := by
+  rintro ⟨hp, cand_n, stop_early, ⟨⟩⟩ m Q X ⟨F_cur, h, ext0, vs, R, hm6, hpre, hm, hQ⟩
+  refine kissat_backbone_round_wp_framed Γ (bbExtFrame ext0) (fun _ => rfl)
+    (hProp.of_le (bbPropRoundSpecWith_le_ext ext0))
+    (hAnalyze.of_le (bbAnalyzeRoundSpecWith_le (bbExtFrame ext0)))
+    (hUnwind.of_le (bbUnwindRoundSpecWith_le (bbExtFrame ext0) (fun _ => rfl)))
+    (fun _ => trivial) (fun _ => trivial)
+    (hp, cand_n, stop_early, ()) m Q X ⟨F_cur, h, vs, R, hpre, trivial, ?_, fun kp' h' vs' m' hpost hm' => ?_⟩
+  · exact sep_bbExtInv_intro hm6 (m6ExtW2aRel_refl ext0) (A := Eq (h.At hp))
+      (R := ArrSet h bbRoundArrs vs ⋆ R) (by framecalc using hm)
+    |> fun h' => sep_cast h' (by ac_rfl)
+  · have hm'_e : ((Eq (h'.At hp) ⋆ ArrSet h' bbRoundArrs vs') ⋆
+        bbExtInv hp ext0 ⋆ R) m' := sep_cast hm' (by ac_rfl)
+    obtain ⟨ext', hm6', hrel', hm''⟩ := sep_bbExtInv_elim hm'_e
+    exact hQ kp' h' ext' vs' m' hm6' hrel' hpost (by framecalc using hm'')
 
 end LeanQbe.T.Examples.Kissat.Proofs.Backbone

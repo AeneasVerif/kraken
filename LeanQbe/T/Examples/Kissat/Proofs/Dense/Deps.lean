@@ -480,12 +480,12 @@ public theorem sortBinaryWatchesSpec_xfree : Spec.XFree sortBinaryWatchesSpec :=
   fun (hp, target_lvl, ()) m Q _ =>
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
       DenseHdrBounds h ∧ ArrLensOk h enterDenseArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      CoreWitnessInv F0 F_cur h vs ∧ (h.oom = 0#64 → DenseWatchLargeOk h vs) ∧
       target_lvl = 0#64 ∧ h.cur_level ≠ 0#64 ∧
       (Eq (h.At hp) ⋆ ArrSet h enterDenseArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         DenseHdrFrame h h' → DenseHdrBounds h' → ArrLensOk h' enterDenseArrs vs' →
-        CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
+        CoreWitnessInv F0 F_cur h' vs' → (h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
         h'.cur_level = 0#64 → h'.dense_mode = h.dense_mode → h'.oom = h.oom →
         h'.fuel = h.fuel → h'.arena_len = h.arena_len →
         vs'.arena = vs.arena → vs'.last_learned = vs.last_learned →
@@ -954,7 +954,7 @@ public theorem searchPropagateCoreSpecWith_of_spec :
       M6Geom hp ext ∧ DenseHdrBounds h ∧ DenseM6CapBounds h ∧
       ArrLensOk h enterDenseArrs vs ∧
       (∃ F_cur, CoreWitnessInv F0 F_cur h vs) ∧
-      DenseWatchLargeOk h vs ∧
+      (h.oom = 0#64 → DenseWatchLargeOk h vs) ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
       (h.dense_mode ≠ 0#64 → h.oom = 0#64) ∧
@@ -967,7 +967,7 @@ public theorem searchPropagateCoreSpecWith_of_spec :
         h'.fuel.toNat ≤ h.fuel.toNat → h'.cur_level = 0#64 →
         (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
         (ok = true → h'.dense_mode ≠ 0#64) → (ok = false → h'.dense_mode = 0#64) →
-        (ok = false → DenseWatchLargeOk h' vs') →
+        (ok = false → h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
         vs'.glue_used[23]? = vs.glue_used[23]? →
         ((∀ l < 2 * h.max_vars.toNat, vs.lit_mark[l]?.getD 0#8 = 0#8) →
           ∀ l < 2 * h'.max_vars.toNat, vs'.lit_mark[l]?.getD 0#8 = 0#8) →
@@ -985,7 +985,7 @@ public theorem searchPropagateCoreSpecWith_of_spec :
       M6Geom hp ext ∧ DenseHdrBounds h ∧ DenseM6CapBounds h ∧
       ArrLensOk h enterDenseArrs vs ∧
       (∃ F_cur, CoreWitnessInv F0 F_cur h vs) ∧
-      DenseWatchLargeOk h vs ∧
+      (h.oom = 0#64 → DenseWatchLargeOk h vs) ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
       (h.dense_mode ≠ 0#64 → h.oom = 0#64) ∧
@@ -998,7 +998,7 @@ public theorem searchPropagateCoreSpecWith_of_spec :
         h'.fuel.toNat ≤ h.fuel.toNat → h'.cur_level = 0#64 →
         (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
         (ok = true → h'.dense_mode ≠ 0#64) → (ok = false → h'.dense_mode = 0#64) →
-        (ok = false → DenseWatchLargeOk h' vs') →
+        (ok = false → h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
         vs'.glue_used[23]? = vs.glue_used[23]? →
         ((∀ l < 2 * h.max_vars.toNat, vs.lit_mark[l]?.getD 0#8 = 0#8) →
           ∀ l < 2 * h'.max_vars.toNat, vs'.lit_mark[l]?.getD 0#8 = 0#8) →
@@ -1167,7 +1167,7 @@ public theorem dense_flushTrail_le_propSearch :
   simp only [denseEmpFrame, sep_emp, sep_assoc] at hm
   refine ⟨F0, F_cur, h, ext, vs, ArrSet h [.last_learned, .scratch_buf, .lit_mark] vs ⋆ R,
     hm6g, Spec.PropSearch.PropSearchHdrBounds.ofDenseCaps hb hm6c,
-    arrLensOk_mono hsub hlen, hw, hwat, hnd, hdm, ?_, ?_⟩
+    arrLensOk_mono hsub hlen, hw, fun _ => hwat, hnd, hdm, ?_, ?_⟩
   · unfold Spec.PropSearch.FlushTrailM6Mem
     exact sep_cast hm (by ac_rfl)
   · intro r h' ext' vs' m' hm6g' hm6s' hfp' hb' hlen' _ hgu' hcw_ex _ _ hwat' hnd' hperm'
@@ -1192,7 +1192,7 @@ public theorem dense_flushTrail_le_propSearch :
         rw [he, expectedArrLen_congr_hdr hfp'.cfg]; exact hlen a ha
     obtain ⟨F_cur', hcw'⟩ := hcw_ex
     have hcw'' : CoreWitnessInv F0 F_cur' h' vs'' := { hcw' with arena := hcw'.arena }
-    have hwat'' : DenseWatchLargeOk h' vs'' := hwat'
+    have hwat'' : DenseWatchLargeOk h' vs'' := hwat'.1 hwat
     have hll' : LastLearnedWf h'.arena_len.toNat vs''.arena vs''.last_learned := by
       change LastLearnedWf h'.arena_len.toNat vs'.arena vs.last_learned
       rw [hfp'.arena_len]; exact arenaPermEq_pres_lastLearned hperm' hll

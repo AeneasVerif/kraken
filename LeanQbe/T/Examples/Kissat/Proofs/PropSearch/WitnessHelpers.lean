@@ -330,7 +330,7 @@ public theorem coreWitnessInv_arena_congr {F0 : CNF Nat} {F_cur : List (List Nat
 public theorem coreWitnessInv_of_backtrack_zero {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs vs' : ArrVals}
     (hb : PropSearchHdrBounds h) (hl : ArrLensOk h flushTrailArrs vs)
-    (hw : CoreWitnessInv F0 F_cur h vs) (hwat : DenseWatchLargeOk h vs)
+    (hw : CoreWitnessInv F0 F_cur h vs) (hwat : h.oom = 0#64 → DenseWatchLargeOk h vs)
     (hnd : ArenaVarsNodup h.arena_len.toNat vs.arena)
     (hinc : h.inconsistent = 0#64) (hcl_nz : h.cur_level ≠ 0#64)
     (har : vs'.arena = vs.arena) (hwv : vs'.watch_vec = vs.watch_vec)
@@ -343,7 +343,9 @@ public theorem coreWitnessInv_of_backtrack_zero {F0 : CNF Nat} {F_cur : List (Li
     (hhdr : h' = backtrackHdrSet h h'.target_assigned h'.best_assigned h'.heap_len
       h'.unassigned h'.q_search_idx h'.q_search_stamp h'.trail_end h'.propagated 0#64) :
     PropSearchHdrBounds h' ∧ CoreWitnessInv F0 F_cur h' vs' ∧
-    DenseWatchLargeOk h' vs' ∧ ArenaVarsNodup h'.arena_len.toNat vs'.arena := by
+    ((DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') ∧
+      (h'.oom = 0#64 → DenseWatchLargeOk h' vs')) ∧
+    ArenaVarsNodup h'.arena_len.toNat vs'.arena := by
   let _ := hinc
   have hte_len : h.trail_end.toNat ≤ vs.trail.length := by
     have htrl : vs.trail.length = h.max_vars.toNat := hl .trail (by decide)
@@ -486,11 +488,14 @@ public theorem coreWitnessInv_of_backtrack_zero {F0 : CNF Nat} {F_cur : List (Li
         exact absurd (hl0_vals _ (by simpa [hcv_eq, hcv] using htl) htt
           (Nat.le_zero.mp hlv)).2 hrsn
       srch_ok := hal ▸ har ▸ hw.srch_ok }
-  have hwat' := denseWatchLargeOk_congr hwat hdm' hcv hal hoom' har hwv hws
+  have hwat_pres : DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs' := fun hdw =>
+    denseWatchLargeOk_congr hdw hdm' hcv hal hoom' har hwv hws
+  have hwat' : h'.oom = 0#64 → DenseWatchLargeOk h' vs' := fun hoom'_z =>
+    hwat_pres (hwat (hoom'.symm.trans hoom'_z))
   have hnd' : ArenaVarsNodup h'.arena_len.toNat vs'.arena := by
     rw [hal, har]; exact hnd
   let _ := hcl_nz
-  exact ⟨hb', hw', hwat', hnd'⟩
+  exact ⟨hb', hw', ⟨hwat_pres, hwat'⟩, hnd'⟩
 
 /-! ## 3. Unit Assignment Witness & Trail Preservation -/
 

@@ -319,7 +319,7 @@ public theorem tr_red_post_wp {Γ : Env}
     (hm6 : M6Geom hp ext_ex) (hrel : ExtRel ext0 ext_ex)
     (hbase : TransRedLoopBase h0 h_ex) (hb : DenseHdrBounds h_ex) (hcap : DenseM6CapBounds h_ex)
     (hl : ArrLensOk h_ex transReductionArrs vs_ex)
-    (hw : CoreWitnessInv F0 F_cur h_ex vs_ex) (hwat : DenseWatchLargeOk h_ex vs_ex)
+    (hw : CoreWitnessInv F0 F_cur h_ex vs_ex) (hwat : h_ex.oom = 0#64 → DenseWatchLargeOk h_ex vs_ex)
     (hnd_ex : ArenaVarsNodup h_ex.arena_len.toNat vs_ex.arena)
     (hstr : strict = true → F_cur = F_cur0 ∧ TransRedLoopFrame h0 h_ex ∧
       ArenaPermEq h0.arena_len.toNat vs0.arena vs_ex.arena)
@@ -332,7 +332,7 @@ public theorem tr_red_post_wp {Γ : Env}
       (strict = true → TransReductionFrame h0 h' ∧
         ArenaPermEq h0.arena_len.toNat vs0.arena vs'.arena ∧ F_cur' = F_cur0) →
       DenseHdrBounds h' → ArrLensOk h' transReductionArrs vs' →
-      CoreWitnessInv F0 F_cur' h' vs' → DenseWatchLargeOk h' vs' →
+      CoreWitnessInv F0 F_cur' h' vs' → (h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       (r = 1#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       vs'.glue_used[23]? = vs_ex.glue_used[23]? →
@@ -342,7 +342,7 @@ public theorem tr_red_post_wp {Γ : Env}
   refine wp_join0 (fun m_df => ∃ h_df vs_df F_cur_df R_ctx_df,
     TransRedLoopBase h0 h_df ∧ DenseHdrBounds h_df ∧ DenseM6CapBounds h_df ∧
     ArrLensOk h_df transReductionArrs vs_df ∧ CoreWitnessInv F0 F_cur_df h_df vs_df ∧
-    DenseWatchLargeOk h_df vs_df ∧ ArenaVarsNodup h_df.arena_len.toNat vs_df.arena ∧
+    (h_df.oom = 0#64 → DenseWatchLargeOk h_df vs_df) ∧ ArenaVarsNodup h_df.arena_len.toNat vs_df.arena ∧
     (strict = true → F_cur_df = F_cur0 ∧ TransRedLoopFrame h0 h_df ∧
       ArenaPermEq h0.arena_len.toNat vs0.arena vs_df.arena) ∧
     vs_df.glue_used[23]? = vs_ex.glue_used[23]? ∧
@@ -357,7 +357,7 @@ public theorem tr_red_post_wp {Γ : Env}
         M6Geom hp ext_o ∧ ExtRel ext0 ext_o ∧
         TransRedLoopBase h0 h_o ∧ DenseHdrBounds h_o ∧
         ArrLensOk h_o transReductionArrs vs_o ∧
-        CoreWitnessInv F0 F_cur_o h_o vs_o ∧ DenseWatchLargeOk h_o vs_o ∧
+        CoreWitnessInv F0 F_cur_o h_o vs_o ∧ (h_o.oom = 0#64 → DenseWatchLargeOk h_o vs_o) ∧
         ArenaVarsNodup h_o.arena_len.toNat vs_o.arena ∧
         (strict = true → F_cur_o = F_cur0 ∧ TransRedLoopFrame h0 h_o ∧
           ArenaPermEq h0.arena_len.toNat vs0.arena vs_o.arena) ∧
@@ -397,8 +397,8 @@ public theorem tr_red_post_wp {Γ : Env}
             arrLensOk_congr_hdr (transRedHdrStep_cfgEq hstep_o) hl_o
           have hw_out : CoreWitnessInv F0 F_cur_o h_out vs_o :=
             coreWitnessInv_congr_hdr hw_o rfl rfl rfl rfl rfl rfl fun h => h
-          have hwat_out : DenseWatchLargeOk h_out vs_o :=
-            Proofs.Dense.denseWatchLargeOk_congr hwat_o rfl rfl rfl rfl rfl rfl rfl
+          have hwat_out : h_out.oom = 0#64 → DenseWatchLargeOk h_out vs_o := fun hoom' =>
+            Proofs.Dense.denseWatchLargeOk_congr (hwat_o hoom') rfl rfl rfl rfl rfl rfl rfl
           have hnd_out : ArenaVarsNodup h_out.arena_len.toNat vs_o.arena := hnd_o
           have hcx_out : Ctx hp h_out vs_o R_ctx_o := hCtx.hdr_step hstep_o hcx_o
           have h_rest_o : ArrSet h_out transReductionArrs vs_o =
@@ -413,7 +413,7 @@ public theorem tr_red_post_wp {Γ : Env}
       have h_df_inv : M6Geom hp ext_ex ∧ ExtRel ext0 ext_ex ∧
           TransRedLoopBase h0 h_df ∧ DenseHdrBounds h_df ∧
           ArrLensOk h_df transReductionArrs vs_df ∧
-          CoreWitnessInv F0 F_cur_df h_df vs_df ∧ DenseWatchLargeOk h_df vs_df ∧
+          CoreWitnessInv F0 F_cur_df h_df vs_df ∧ (h_df.oom = 0#64 → DenseWatchLargeOk h_df vs_df) ∧
           ArenaVarsNodup h_df.arena_len.toNat vs_df.arena ∧
           (strict = true → F_cur_df = F_cur0 ∧ TransRedLoopFrame h0 h_df ∧
             ArenaPermEq h0.arena_len.toNat vs0.arena vs_df.arena) ∧
@@ -433,7 +433,8 @@ public theorem tr_red_post_wp {Γ : Env}
                 M6Geom hp ext_ft ∧ ExtRel ext0 ext_ft ∧
                 TransRedLoopBase h0 h_ft ∧ DenseHdrBounds h_ft ∧
                 ArrLensOk h_ft transReductionArrs vs_ft ∧
-                CoreWitnessInv F0 F_cur_df h_ft vs_ft ∧ DenseWatchLargeOk h_ft vs_ft ∧
+                CoreWitnessInv F0 F_cur_df h_ft vs_ft ∧
+                (h_ft.oom = 0#64 → DenseWatchLargeOk h_ft vs_ft) ∧
                 ArenaVarsNodup h_ft.arena_len.toNat vs_ft.arena ∧
                 (strict = true → F_cur_df = F_cur0 ∧ TransRedLoopFrame h0 h_ft ∧
                   ArenaPermEq h0.arena_len.toNat vs0.arena vs_ft.arena) ∧
@@ -526,13 +527,14 @@ public theorem tr_red_post_wp {Γ : Env}
                 · ftactic =>
                     have hr20 : r_ft = 20#64 := by assumption
                     exact hJs_fl (20#64, ext_ft, h_ft, vs_ft, R_ctx_df) m_ft
-                      ⟨hm6_ft, hrel_ft, hbase_ft, hps_ft.dense, hl_full_ft, hw_ft, hwat_ft,
-                        hnd_ft, hstr_ft, Or.inr rfl, fun _ => (hfl_r20 hr20).1, hgu_out, hcx_ft,
-                        hm_full_ft⟩
+                      ⟨hm6_ft, hrel_ft, hbase_ft, hps_ft.dense, hl_full_ft, hw_ft,
+                        hwat_ft.2, hnd_ft, hstr_ft, Or.inr rfl, fun _ => (hfl_r20 hr20).1,
+                        hgu_out, hcx_ft, hm_full_ft⟩
                 · ftactic =>
                     exact hJs_fl (res, ext_ft, h_ft, vs_ft, R_ctx_df) m_ft
-                      ⟨hm6_ft, hrel_ft, hbase_ft, hps_ft.dense, hl_full_ft, hw_ft, hwat_ft,
-                        hnd_ft, hstr_ft, hres, hu, hgu_out, hcx_ft, hm_full_ft⟩
+                      ⟨hm6_ft, hrel_ft, hbase_ft, hps_ft.dense, hl_full_ft, hw_ft,
+                        hwat_ft.2, hnd_ft, hstr_ft, hres, hu, hgu_out, hcx_ft,
+                        hm_full_ft⟩
         · ftactic => exact hJs (res, ext_ex, h_df, vs_df, F_cur_df, R_ctx_df) m_df h_df_inv
         · ftactic => exact hJs (res, ext_ex, h_df, vs_df, F_cur_df, R_ctx_df) m_df h_df_inv
         · ftactic => exact hJs (res, ext_ex, h_df, vs_df, F_cur_df, R_ctx_df) m_df h_df_inv
@@ -1204,7 +1206,7 @@ public theorem tr_red_loop2_wp {Γ : Env}
     (hbase_s : TransRedLoopBase h0 h_s) (hb_s : DenseHdrBounds h_s)
     (hcap_s : DenseM6CapBounds h_s)
     (hl_s : ArrLensOk h_s transReductionArrs vs_s)
-    (hw_s : CoreWitnessInv F0 F_cur h_s vs_s) (hwat_s : DenseWatchLargeOk h_s vs_s)
+    (hw_s : CoreWitnessInv F0 F_cur h_s vs_s) (hwat_s : h_s.oom = 0#64 → DenseWatchLargeOk h_s vs_s)
     (hnd_s : ArenaVarsNodup h_s.arena_len.toNat vs_s.arena)
     (hstr_s : strict = true → F_cur = F_cur0 ∧ TransRedLoopFrame h0 h_s ∧
       ArenaPermEq h0.arena_len.toNat vs0.arena vs_s.arena)
@@ -1214,7 +1216,7 @@ public theorem tr_red_loop2_wp {Γ : Env}
       M6Geom hp ext' → ExtRel ext0 ext' →
       TransRedLoopBase h0 h' → DenseHdrBounds h' →
       ArrLensOk h' transReductionArrs vs' →
-      CoreWitnessInv F0 F_cur' h' vs' → DenseWatchLargeOk h' vs' →
+      CoreWitnessInv F0 F_cur' h' vs' → (h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
       ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       (strict = true → F_cur' = F_cur0 ∧ TransRedLoopFrame h0 h' ∧
         ArenaPermEq h0.arena_len.toNat vs0.arena vs'.arena) →
@@ -1234,7 +1236,7 @@ public theorem tr_red_loop2_wp {Γ : Env}
       M6Geom hp ext_k ∧ ExtRel ext0 ext_k ∧
       TransRedLoopBase h0 h_k ∧ DenseHdrBounds h_k ∧ DenseM6CapBounds h_k ∧
       ArrLensOk h_k transReductionArrs vs_k ∧
-      CoreWitnessInv F0 F_cur_k h_k vs_k ∧ DenseWatchLargeOk h_k vs_k ∧
+      CoreWitnessInv F0 F_cur_k h_k vs_k ∧ (h_k.oom = 0#64 → DenseWatchLargeOk h_k vs_k) ∧
       ArenaVarsNodup h_k.arena_len.toNat vs_k.arena ∧
       (strict = true → F_cur_k = F_cur0 ∧ TransRedLoopFrame h0 h_k ∧
         ArenaPermEq h0.arena_len.toNat vs0.arena vs_k.arena) ∧
@@ -1268,6 +1270,7 @@ public theorem tr_red_loop2_wp {Γ : Env}
     sym =>
       fsteps_nogrp
       · ftactic =>
+          have hoom0_k : h_k.oom = 0#64 := by assumption
           have hpi_pos : 0 < pi_b.toNat := by
             have h1 : 0#64 < pi_b := by assumption
             bv_omega
@@ -1306,7 +1309,7 @@ public theorem tr_red_loop2_wp {Γ : Env}
                 have hw_f' : CoreWitnessInv F0 F_cur_k h_k vs_f' :=
                   coreWitnessInv_congr_arrs hw_k rfl rfl rfl rfl rfl rfl rfl rfl rfl
                 have hwat_f' : DenseWatchLargeOk h_k vs_f' :=
-                  Proofs.Dense.denseWatchLargeOk_congr hwat_k rfl rfl rfl rfl rfl rfl rfl
+                  Proofs.Dense.denseWatchLargeOk_congr (hwat_k hoom0_k) rfl rfl rfl rfl rfl rfl rfl
                 have hnd_f' : ArenaVarsNodup h_k.arena_len.toNat vs_f'.arena := hnd_k
                 have hcx_f' : Ctx hp h_k vs_f' R_ctx_k := hCtx.set_flags hpk_len hcx_k
                 have hws1_f' : ∀ idx < pn_v,
@@ -1331,7 +1334,8 @@ public theorem tr_red_loop2_wp {Γ : Env}
                   · ftactic =>
                       exact ih (p_dec, h_k, ext_k, vs_f', F_cur_k, R_ctx_k) m_f
                         (by dsimp only; omega)
-                        ⟨by omega, hm6_k, hrel_k, hbase_k, hb_k, hcap_k, hl_f', hw_f', hwat_f',
+                        ⟨by omega, hm6_k, hrel_k, hbase_k, hb_k, hcap_k, hl_f', hw_f',
+                          fun _ => hwat_f',
                           hnd_f', hstr_k, hws1_f', hgu_f', hcx_f', hm_f_full⟩
                   · ftactic =>
                       refine wp_join_state1 (t := i64)
@@ -1379,7 +1383,8 @@ public theorem tr_red_loop2_wp {Γ : Env}
                             ftactic =>
                               exact ih (p_dec, h2, ext2, vs2, F_cur2, R_ctx2) m2
                                 (by dsimp only; omega)
-                                ⟨by omega, hm62, hrel2, hbase2, hb2, hcap2, hl2, hw2, hwat2, hnd2,
+                                ⟨by omega, hm62, hrel2, hbase2, hb2, hcap2, hl2, hw2,
+                                  fun _ => hwat2, hnd2,
                                   hstr2, hws12, hgu2, hcx2, hm2⟩
                         · intro Jcont2 hJcont2
                           dsimp only
@@ -1395,7 +1400,8 @@ public theorem tr_red_loop2_wp {Γ : Env}
                             (fun res ext2 h2 vs2 F_cur2 R_ctx2 m2 hm62 hrel2 hbase2 hb2 _hcap2
                               hl2 hw2 hwat2 hnd2 hstr2 hr2 hu2 hgu2 hcx2 hm2 =>
                               hBrk res p_dec ext2 h2 vs2 F_cur2 R_ctx2 m2 hm62 hrel2 hbase2 hb2
-                                hl2 hw2 hwat2 hnd2 hstr2 hr2 hu2 (hgu2.trans hgu1) hcx2 hm2)
+                                hl2 hw2 (fun _ => hwat2) hnd2 hstr2 hr2 hu2 (hgu2.trans hgu1)
+                                hcx2 hm2)
                             (fun ext2 h2 vs2 F_cur2 R_ctx2 m2 hm62 hrel2 hbase2 hb2 hcap2
                               hl2 hw2 hwat2 hnd2 hstr2 hws12 hgu2 hcx2 hm2 =>
                               hJcont2 (ext2, h2, vs2, F_cur2, R_ctx2) m2
@@ -1409,7 +1415,8 @@ public theorem tr_red_loop2_wp {Γ : Env}
                           (fun res ext' h' vs' F_cur' R_ctx' m' hm6' hrel' hbase' hb' _hcap'
                             hl' hw' hwat' hnd' hstr' hr' hu' hgu' hcx' hm' =>
                             hBrk res p_dec ext' h' vs' F_cur' R_ctx' m' hm6' hrel' hbase' hb'
-                              hl' hw' hwat' hnd' hstr' hr' hu' (hgu'.trans hgu_f') hcx' hm')
+                              hl' hw' (fun _ => hwat') hnd' hstr' hr' hu' (hgu'.trans hgu_f')
+                              hcx' hm')
                           (fun ext' h' vs' F_cur' R_ctx' m' hm6' hrel' hbase' hb' hcap'
                             hl' hw' hwat' hnd' hstr' hws1' hgu' hcx' hm' =>
                             hJstep1 (ext', h', vs', F_cur', R_ctx') m'

@@ -55,7 +55,7 @@ and all `u32[max_v]` tables) matching `kissat_init_ptrs`. -/
 /-- Fixed byte footprint required by `kissat_init_state` (`sizeof(FullHdr) = 1152`,
 `glue_used = 256`, `last_learned = 64`, plus variable tables up to `max_v`). -/
 @[expose] def fullFixedBytes (max_v : Nat) : Nat :=
-  1472 + 3 * valsBytes max_v + 5 * markBytes max_v + 15 * u32FullBytes max_v +
+  1472 + 3 * valsBytes max_v + 5 * markBytes max_v + 16 * u32FullBytes max_v +
     80 * max_v + 8 * fullMinDepthOf max_v
 
 /-- Deterministic unit-only UNSAT trace (unit prefix ending in a unit conflict, valid tail). -/

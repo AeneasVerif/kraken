@@ -51,6 +51,7 @@ returning `1#64` (ok), `2#64` (OOM), or `20#64` (`F0.Unsat`). -/
           cr ∈ arenaClauseRefs vs'.arena h'.arena_len.toNat) →
         (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ ArrSet h' bveCommitArrs vs' ⋆ R) m' →
         Q (r, ()) m'
 

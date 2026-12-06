@@ -547,7 +547,7 @@ public theorem searchFlushTrailSpecWith_of_spec
     ArrSet h (searchArrs.filter (· ∉ Spec.PropSearch.flushTrailArrs)) vs ⋆ swpSchedRegion h ⋆
       F hp h ⋆ R,
     hm6, hpb, arrLensOk_subset flushTrailArrs_subset_searchArrs hl,
-    hw.witness, hw.watch_ok, hw.arena_nodup, hw.dense_zero, hm_carved, ?_⟩
+    hw.witness, fun _ => hw.watch_ok, hw.arena_nodup, hw.dense_zero, hm_carved, ?_⟩
   intro r h' ext' vs' m' hm6' _ hpres hpb' hl' _ hgu23 _ hcw' _ hwat' hnd' hperm hr hcl' hfl'
     _ _ _ h20 _ _ hm'
   let vs'' : ArrVals :=
@@ -604,7 +604,7 @@ public theorem searchFlushTrailSpecWith_of_spec
   have hsp' : SearchSparseInv F0 h' vs'' :=
     ⟨F_cur,
       { witness := coreWitnessInv_congr_flush heq_sub (hcw' hne20)
-        watch_ok := Proofs.Dense.denseWatchLargeOk_congr hwat' rfl rfl rfl rfl har_eq
+        watch_ok := Proofs.Dense.denseWatchLargeOk_congr (hwat'.1 hw.watch_ok) rfl rfl rfl rfl har_eq
           (heq_sub .watch_vec (by decide)) (heq_sub .watch_stk (by decide))
         frame_dec_ok := searchFrameDecOk_of_zero hcl0' vs''.frame_dec
         marks_clear := ⟨fun v hv => by rw [hmk_eq]; exact hw.marks_clear.1 v (hmax ▸ hv),

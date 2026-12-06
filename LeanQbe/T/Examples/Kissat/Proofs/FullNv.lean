@@ -14,7 +14,7 @@ import LeanQbe.T.Logic.MemLemmas
 
 Establishes concrete `Mem 64` UNSAT non-vacuity (`r = 20#64`, `nvM6UnsatCnf.Unsat`, restored
 workspace, `XPost := False`, `<= std3`) for `Src.Search.kissat_solve_bytes_body` inside the
-full `421`-function `fullEnv` / `Src.Full.kissatModule` (`0` `Kissat.Proof.*` imports,
+full `454`-function `fullEnv` / `Src.Full.kissatModule` (`0` `Kissat.Proof.*` imports,
 `0` `public section`).
 -/
 
@@ -31,7 +31,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Full
 open Kraken.Bedrock2.Test
 
 /-- Concrete `8,192 B` `Mem 64` UNSAT non-vacuity (`r = 20#64`, `nvM6UnsatCnf.Unsat`,
-`XPost := False`) for `Src.Search.kissat_solve_bytes_body` inside `fullEnv` (`421` fns). -/
+`XPost := False`) for `Src.Search.kissat_solve_bytes_body` inside `fullEnv` (`454` fns). -/
 public theorem full_unsat_nv :
     Func.wp fullEnv Src.Search.kissat_solve_bytes_body
       (nvM6CnfPtr, BitVec.ofNat 64 nvM6UnsatBytes.length,

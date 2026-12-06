@@ -81,7 +81,7 @@ private structure VivTopInv (F0 : CNF Nat) (hp : BitVec 64) (h0 : FullHdr)
   alen : h.arena_len = h0.arena_len
   refs : arenaClauseRefs vs.arena h.arena_len.toNat =
     arenaClauseRefs vs0.arena h0.arena_len.toNat
-  dw : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h vs
+  dw : (h0.oom = 0#64 → DenseWatchLargeOk h0 vs0) → h.oom = 0#64 → DenseWatchLargeOk h vs
   unowned : ∀ a, a ∉ vivFullArrs → vs a = vs0 a
   gu23 : vs.glue_used[23]? = vs0.glue_used[23]?
 
@@ -117,11 +117,12 @@ private theorem viv_top_bt0_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       (Arg.var hp, Arg.imm 0#64, ()) k) m := by
   refine viv_tier_bt0_call hBt hdb hcb hlen hw hnd hlm hmrk hdm hne0 hm k ?_
   intro h' vs' m' hcfg hdb' hcb' hlen' hw' hnd' hlm' hmrk' hdm' hcl' hprob' hfl' hal' htl' hmcl'
-    hext' _ hdw' har' _ hgu' hun' hm'
+    hext' hoom' hdw' har' _ hgu' hun' hm'
   exact hk h' vs' m'
     ⟨hcfg, hm6, vivM6Rel_refl ext, hdb', hcb', hlen', ⟨F_cur, hw'⟩, hnd', hlm', hmrk',
       hdm', hcl', hprob', by rw [hfl']; exact Nat.le_refl _, htl', hmcl', hext', hal',
-      by rw [hal', har'], hdw', hun', by rw [hgu']⟩ hm'
+      by rw [hal', har'], fun hdw0 hoom_r => hdw' (hdw0 (hoom'.symm ▸ hoom_r)),
+      hun', by rw [hgu']⟩ hm'
 
 private theorem viv_top_of_ext {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {ext0 ext ext' : List (BitVec 64)}
@@ -176,8 +177,8 @@ private theorem viv_top_of_hdr_ext {F0 : CNF Nat} {hp : BitVec 64} {h0 h h' : Fu
     extl := hext.trans hinv.extl
     alen := hal.trans hinv.alen
     refs := by rw [hal]; exact hinv.refs
-    dw := fun hdw0 => viv_denseWatchLargeOk_of_arenaKeep (hinv.dw hdw0) hdm hcv hal
-      (fun ho => hoom.symm.trans ho) rfl rfl (by rw [hal]) (fun _ _ => ⟨rfl, rfl, rfl⟩)
+    dw := fun hdw0 hoom' => viv_denseWatchLargeOk_of_arenaKeep (hinv.dw hdw0 (hoom ▸ hoom'))
+      hdm hcv hal (fun ho => hoom.symm.trans ho) rfl rfl (by rw [hal]) (fun _ _ => ⟨rfl, rfl, rfl⟩)
     unowned := hinv.unowned
     gu23 := hinv.gu23 }
 
@@ -198,7 +199,7 @@ private theorem viv_top_ret_done {F0 : CNF Nat} {hp res : BitVec 64} {h0 h : Ful
       h'.extend_len = h0.extend_len → h'.arena_len = h0.arena_len →
       arenaClauseRefs vs'.arena h'.arena_len.toNat =
         arenaClauseRefs vs0.arena h0.arena_len.toNat →
-      (DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h' vs') →
+      ((h0.oom = 0#64 → DenseWatchLargeOk h0 vs0) → h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
       (∀ a, a ∉ vivFullArrs → vs' a = vs0 a) →
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       vs'.glue_used[23]? = vs0.glue_used[23]? →
@@ -262,7 +263,7 @@ private theorem viv_top_tier_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     {F0 : CNF Nat} {hp tier_mode budget tick_lim : BitVec 64} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (hTier : Γ.Has "kissat_vivify_tier" vivifyTierSpec)
-    (hdw0 : DenseWatchLargeOk h0 vs0)
+    (hdw0 : h0.oom = 0#64 → DenseWatchLargeOk h0 vs0)
     (hinv : VivTopInv F0 hp h0 vs0 ext0 ext h vs)
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m)
     (k : Tup Val [i64] → Expr Val Cont rs)
@@ -416,8 +417,9 @@ private theorem viv_top_flush_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     {F0 : CNF Nat} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
     {ext0 ext : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (hFlush : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec)
-    (hdw0 : DenseWatchLargeOk h0 vs0)
+    (hdw0 : h0.oom = 0#64 → DenseWatchLargeOk h0 vs0)
     (hinv : VivTopInv F0 hp h0 vs0 ext0 ext h vs)
+    (hoom : h.oom = 0#64)
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m)
     (k : Tup Val [i64] → Expr Val Cont rs)
     (hk : ∀ (r : BitVec 64) (ext' : List (BitVec 64)) (h' : FullHdr) (vs' : ArrVals)
@@ -434,7 +436,8 @@ private theorem viv_top_flush_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     ⟨hinv.bounds, by have := hinv.cap.delayed_cap_lt; omega⟩
   refine wp_call_of_spec _ _ (hFlush (hp, ()) m _ X
     ⟨F0, F_cur, h, ext, vs, ArrSet h (vivFullArrs.filter (· ∉ flushTrailArrs)) vs ⋆ R,
-      hinv.m6, hpsb, viv_arrLensOk_subset hsub hinv.lens, hw, hinv.dw hdw0, hinv.nodup, hinv.dm,
+      hinv.m6, hpsb, viv_arrLensOk_subset hsub hinv.lens, hw, fun _ => hinv.dw hdw0 hoom,
+      hinv.nodup, hinv.dm,
       viv_carve_xin hsub vivFullArrs_nodup flushTrailArrs_nodup hm,
       fun r h' ext' vs' m' hm6' hm6s hpres hpsb' hlen_f hun_f hgu_f hcore' _ _ hdw_f hnd' hperm
         hret' hcl_le hfl_le _ _ _ hr20 hr0 hr1 hm' => ?_⟩)
@@ -466,7 +469,7 @@ private theorem viv_top_flush_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       extl := hdf.extend_len.trans hinv.extl
       alen := hpres.arena_len.trans hinv.alen
       refs := by rw [hpres.arena_len, hperm.1]; exact hinv.refs
-      dw := fun _ => hdw_f
+      dw := fun _ hoom' => hdw_f.2 hoom'
       unowned := fun a ha => (hun_f a (fun hs => ha (hsub hs))).trans (hinv.unowned a ha)
       gu23 := hgu_f.trans hinv.gu23 }
   exact hk r ext' h' vs' m' hinv' (fun h20 => (hr20 h20).1)
@@ -476,7 +479,7 @@ private theorem viv_top_tier_budget_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
     {F0 : CNF Nat} {hp tier_mode lim bud : BitVec 64} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (hTier : Γ.Has "kissat_vivify_tier" vivifyTierSpec)
-    (hdw0 : DenseWatchLargeOk h0 vs0)
+    (hdw0 : h0.oom = 0#64 → DenseWatchLargeOk h0 vs0)
     (hinv : VivTopInv F0 hp h0 vs0 ext0 ext h vs)
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m)
     {J : Cont [i64, i64]}
@@ -629,7 +632,7 @@ private theorem viv_top_flush_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F0 : CNF Nat} {hp r4 : BitVec 64} {h0 h11 : FullHdr}
     {vs0 vs10 : ArrVals} {ext0 ext11 : List (BitVec 64)} {R : Mem 64 → Prop} {m11 : Mem 64}
     (hFlushTrail : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec)
-    (hdw0 : DenseWatchLargeOk h0 vs0)
+    (hdw0 : h0.oom = 0#64 → DenseWatchLargeOk h0 vs0)
     (hinv11 : VivTopInv F0 hp h0 vs0 ext0 ext11 h11 vs10)
     (hr4 : r4 = 1#64 ∨ r4 = 2#64 ∨ r4 = 20#64) (hu4 : r4 = 20#64 → F0.Unsat)
     (hm11 : (Eq (h11.At hp) ⋆ array64 (hp - 2304#64) ext11 ⋆ ArrSet h11 vivFullArrs vs10 ⋆ R) m11)
@@ -645,7 +648,7 @@ private theorem viv_top_flush_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       h'.extend_len = h0.extend_len → h'.arena_len = h0.arena_len →
       arenaClauseRefs vs'.arena h'.arena_len.toNat =
         arenaClauseRefs vs0.arena h0.arena_len.toNat →
-      (DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h' vs') →
+      ((h0.oom = 0#64 → DenseWatchLargeOk h0 vs0) → h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
       (∀ a, a ∉ vivFullArrs → vs' a = vs0 a) →
       (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
       vs'.glue_used[23]? = vs0.glue_used[23]? →
@@ -706,7 +709,7 @@ private theorem viv_top_flush_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 rw [Blocks.get_here]
                 exact hJf st mf hst)
               (fun _ hJf2 => by
-                refine viv_top_flush_call hFlushTrail hdw0 hinv11 hm11 _ ?_
+                refine viv_top_flush_call hFlushTrail hdw0 hinv11 (by assumption) hm11 _ ?_
                 intro rft ext12 h12 vs12 m12 hinv12 hu12 hm12
                 sym =>
                   fsteps_nogrp

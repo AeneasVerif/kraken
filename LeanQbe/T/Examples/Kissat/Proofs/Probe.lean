@@ -351,7 +351,7 @@ private theorem flushTrail_implies_with {Γ : Env}
   have hgu : vs''.glue_used = vs'.glue_used := mergeArrVals_mem (a := .glue_used) (by decide)
   exact ⟨F_cur,
     { witness := hw''
-      watch_ok := denseWatchLargeOk_congr hwat' rfl rfl rfl rfl har hwv hws
+      watch_ok := fun hoom' => denseWatchLargeOk_congr (hwat'.2 hoom') rfl rfl rfl rfl har hwv hws
       cur_level_zero := hcl0'
       marks_clear := ⟨fun v hv => by rw [hmk]; exact hspW.marks_clear.1 v (hmax ▸ hv),
         fun l hl => by rw [hlm]; exact hspW.marks_clear.2 l (hmax ▸ hl)⟩
@@ -377,8 +377,8 @@ private theorem resumeSparse_implies_with {Γ : Env}
     ⟨F_cur, hdW.witness.toLevel0 hdW.cur_level_zero⟩,
     hdW.arena_nodup, hdW.last_learned, hdW.dense_nz,
     by simpa only [sep_assoc] using hcarve, ?_⟩
-  intro r h' ext' vs' m' hm6' _ hfr' hd' hl' hw' hnd' hll' hdm0 hwat' _hte_le hfl' hr h20
-    hgu23 _ hm'
+  intro r h' ext' vs' m' hm6' _ hfr' hd' hl' hw' hnd' hll' hdm0 hwat' hfl' hr h20
+    hgu23 hm'
   let vs'' := mergeArrVals resumeSparseArrs vs' vs
   have hm_all : (ProbeMem hp h' ext' vs'' ⋆ probeEmpFrame hp h' ⋆ R) m' := by
     have hm1 := probeMem_merge_sub resumeSparseArrs resumeSparseArrs_subset_probeArrs
@@ -387,7 +387,8 @@ private theorem resumeSparse_implies_with {Γ : Env}
     rw [← probeEmpFrame_ok hp h h' hfr']; simpa only [sep_assoc] using hm1
   exact hQ r h' ext' vs'' m' hm6' hfr'.cfg (probeHdrBounds_of_denseFrame hfr' hd' hb)
     (arrLensOk_merge_sub hfr'.cfg hl' hl)
-    (probeSparseInv_of_resume hfr' hdn hw' hwat' hnd' hll' hdm0 hgu23) hfl' hr h20 hm_all
+    (fun hne => probeSparseInv_of_resume hfr' hdn hw' (hwat' hne) hnd' hll' hdm0 hgu23)
+    hfl' hr h20 hm_all
 
 private theorem transRed_implies_with {Γ : Env}
     (hTr : Γ.Has "kissat_transitive_reduction" transitiveReductionSpec) :

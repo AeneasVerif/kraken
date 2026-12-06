@@ -28,7 +28,7 @@ open LeanQbe.T.Examples.Kissat.Spec
       M6Geom hp ext ∧ DenseHdrBounds h ∧ DenseM6CapBounds h ∧
       ArrLensOk h enterDenseArrs vs ∧
       (∃ F_cur, CoreWitnessInv F0 F_cur h vs) ∧
-      DenseWatchLargeOk h vs ∧
+      (h.oom = 0#64 → DenseWatchLargeOk h vs) ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
       (h.dense_mode ≠ 0#64 → h.oom = 0#64) ∧
@@ -44,7 +44,7 @@ open LeanQbe.T.Examples.Kissat.Spec
         (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
         (ok = true → h'.dense_mode ≠ 0#64) →
         (ok = false → h'.dense_mode = 0#64) →
-        (ok = false → DenseWatchLargeOk h' vs') →
+        (ok = false → h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
         vs'.glue_used[23]? = vs.glue_used[23]? →
         ((∀ l < 2 * h.max_vars.toNat, vs.lit_mark[l]?.getD 0#8 = 0#8) →
           ∀ l < 2 * h'.max_vars.toNat, vs'.lit_mark[l]?.getD 0#8 = 0#8) →

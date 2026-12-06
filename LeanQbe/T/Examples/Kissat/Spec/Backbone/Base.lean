@@ -410,7 +410,7 @@ structure BbTopOk (hp : BitVec 64) (h : FullHdr) (F0 : CNF Nat)
   m6_caps : DenseM6CapBounds h
   arrs_ok : ArrLensOk h bbTopArrs vs
   witness : ∃ F_cur, CoreWitnessInv F0 F_cur h vs
-  watch_ok : DenseWatchLargeOk h vs
+  watch_ok : h.oom = 0#64 → DenseWatchLargeOk h vs
   mrk_zero : ∀ v < h.max_vars.toNat, vs.mark[v]?.getD 0#8 = 0#8
   arena_nodup : ArenaVarsNodup h.arena_len.toNat vs.arena
   last_learned_wf : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned

@@ -50,6 +50,7 @@ BVE rounds, sparse-mode resumption, and `bigbig` classification), returning `1#6
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
         (r = 1#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
+        vs'.glue_used[23]? = vs.glue_used[23]? →
         (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' eliminateArrs vs' ⋆ R) m' →
         Q (r, ()) m'
 

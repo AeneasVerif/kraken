@@ -789,7 +789,7 @@ public theorem probe_substitute_le :
       hb.extend_len_le⟩,
     fun a ha => hlen a (hsub ha),
     ⟨F_cur, ⟨hw.witness, hw.marks_clear.2, hw.arena_nodup, hw.last_learned, hw.dense_zero⟩⟩,
-    hw.watch_ok,
+    (fun h => h.elim hw.watch_ok (fun hne => absurd hw.cur_level_zero hne)),
     by dsimp only [Spec.Substitute.SubstM6Mem]; framecalc using hm1, ?_⟩
   intro r h' ext' vs' m' hg' hw2a hfrm hb' hlen' hsp' hwok' hl0' hfl' hr hunsat hgu23 hm'
   rcases hsp' with ⟨F_cur', hsw'⟩
@@ -822,8 +822,8 @@ public theorem probe_substitute_le :
   have hsp'' : r = 1#64 → Spec.Probe.ProbeSparseInv F0 h' vs'' := fun hr1 =>
     ⟨F_cur', {
       witness := probe_cw_merge (by decide) hsw'.witness
-      watch_ok := by
-        have hw1 := hwok' hr1
+      watch_ok := fun hoom' => by
+        have hw1 := hwok' hr1 hoom'
         unfold Spec.Dense.DenseWatchLargeOk at hw1 ⊢
         rwa [har_eq, hwv_eq, hws_eq]
       cur_level_zero := hl0'
@@ -890,8 +890,8 @@ public theorem probe_backbone_le :
   have hsp'' : Spec.Probe.ProbeSparseInv F0 h' vs'' :=
     ⟨F_cur', {
       witness := probe_cw_merge (by decide) hcw'
-      watch_ok := by
-        have hw1 := tok.watch_ok
+      watch_ok := fun hoom' => by
+        have hw1 := tok.watch_ok hoom'
         unfold Spec.Dense.DenseWatchLargeOk at hw1 ⊢
         rwa [har_eq, hwv_eq, hws_eq]
       cur_level_zero := hl0
@@ -951,8 +951,8 @@ public theorem probe_vivify_le :
     Proofs.Probe.mergeArrVals_mem (by decide : .watch_vec ∈ Spec.Vivify.vivFullArrs)
   have hws_eq : vs''.watch_stk = vs'.watch_stk :=
     Proofs.Probe.mergeArrVals_mem (by decide : .watch_stk ∈ Spec.Vivify.vivFullArrs)
-  have hdw_eq : Spec.Dense.DenseWatchLargeOk h' vs'' := by
-    have hdw1 := hdw' hw.watch_ok
+  have hdw_eq : h'.oom = 0#64 → Spec.Dense.DenseWatchLargeOk h' vs'' := fun hoom' => by
+    have hdw1 := hdw' hw.watch_ok hoom'
     unfold Spec.Dense.DenseWatchLargeOk at hdw1 ⊢
     rwa [har_eq, hwv_eq, hws_eq]
   have hll' : Spec.Dense.LastLearnedWf h'.arena_len.toNat vs''.arena vs''.last_learned := by

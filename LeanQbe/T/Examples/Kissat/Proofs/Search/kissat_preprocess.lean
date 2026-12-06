@@ -280,7 +280,7 @@ private theorem prepPostCompact_wp {Γ : Env}
                 c0_hcall hProbe
                 refine ⟨F0, h4p, ext4, vs4, R, hm64, hb4p, hl4p, hsp4p, hcl4,
                   prepFrame_set_hdr hF h4 h4p rfl (by framecalc),
-                  fun rp hp' extp vsp mp hm6p hcp hbp hlp hflp hrp hp20 hp1 hmp => ?_⟩
+                  fun rp hp' extp vsp mp hm6p hcp hbp hlp hflp hrp hp20 hpinc hp1 hmp => ?_⟩
                 have hc_p := hc4.trans (.of_cfgEq hcp)
                 have hflp_le := Nat.le_trans hflp hfl4
                 unfold SearchPrepMem at hmp
@@ -291,19 +291,18 @@ private theorem prepPostCompact_wp {Γ : Env}
                         (hp20 (by assumption)) hmp
                   · ftactic =>
                       have hr1p : rp = 1#64 := Or.resolve_right hrp (by assumption)
-                      have ⟨hspp, _⟩ := hp1 hr1p
                       exact ret20 hp' extp vsp mp hm6p hc_p hbp hlp hflp_le
-                        (searchSparseInv_inconsistent_unsat hspp (by assumption)) hmp
+                        (hpinc hr1p (by assumption)) hmp
                   · ftactic => exact ret0 hp' extp vsp mp hm6p hc_p hbp hlp hflp_le hmp
                   · ftactic => exact ret0 hp' extp vsp mp hm6p hc_p hbp hlp hflp_le hmp
                   · ftactic =>
                       have hr1p : rp = 1#64 := Or.resolve_right hrp (by assumption)
-                      have ⟨hspp, _⟩ := hp1 hr1p
+                      have ⟨hspp, _⟩ := hp1 hr1p (by assumption)
                       obtain ⟨_, hwp⟩ := hspp
                       exact ret10 hp' extp vsp mp hm6p hc_p hbp hlp hflp_le hwp.extend_len_le hmp
                   · ftactic =>
                       have hr1p : rp = 1#64 := Or.resolve_right hrp (by assumption)
-                      have ⟨hspp, hclp⟩ := hp1 hr1p
+                      have ⟨hspp, hclp⟩ := hp1 hr1p (by assumption)
                       c0_hcall hScale
                       refine ⟨hp', extp, vsp, R, hbp, hlp, hmp, fun e1 => ?_⟩
                       sym =>

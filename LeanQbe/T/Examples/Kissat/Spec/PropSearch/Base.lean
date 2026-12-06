@@ -459,4 +459,24 @@ public structure SearchPropPost (canFlush isBeyond : Bool) (ignore_ref : BitVec 
         (watchOff vs'.watch_vec l) (watchSize vs'.watch_vec l) = []
   on_2_trail : r = 2#64 → PropTrailExt h h' vs vs' ∧ PropTrailRsnsPres h vs vs'
 
+/-- Minimal OOM-exit postcondition of `kissat_search_propagate(h)` when `h.oom ≠ 0#64` (either
+root-noop returning `0` or OOM-bail returning `2`, preserving `h'.oom ≠ 0#64`). -/
+public structure SearchPropOomPost (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
+    (h h' : FullHdr) (ext ext' : List (BitVec 64))
+    (vs vs' : ArrVals) (r : BitVec 64) : Prop where
+  m6 : M6Geom hp ext'
+  ext_step : M6ExtStep h ext ext'
+  hdr : PropSearchHdrPres h h'
+  bounds : PropSearchHdrBounds h'
+  lens : ArrLensOk h' propSearchArrs vs'
+  unowned : ∀ a, a ∉ propSearchArrs → vs' a = vs a
+  glue_used_23_eq : vs'.glue_used[23]? = vs.glue_used[23]?
+  core : CoreWitnessInv F0 F_cur h' vs'
+  nodup : ArenaVarsNodup h'.arena_len.toNat vs'.arena
+  arena_perm : ArenaPermEq h.arena_len.toNat vs.arena vs'.arena
+  fuel_le : h'.fuel.toNat ≤ h.fuel.toNat
+  ret_cases : r = 0#64 ∨ r = 1#64 ∨ r = 2#64
+  oom_nz : h'.oom ≠ 0#64
+  r_ne_1 : r ≠ 1#64
+
 end LeanQbe.T.Examples.Kissat.Spec.PropSearch

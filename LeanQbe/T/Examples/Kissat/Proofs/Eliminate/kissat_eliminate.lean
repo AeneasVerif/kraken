@@ -238,11 +238,11 @@ private theorem elimTop_call_enter {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat
     {bArg : Arg Val .bool}
     (hEnter : Γ.Has "kissat_enter_dense_mode_extended" (enterDenseModeExtendedSpecWith F))
     (hs : ElimTopInv F F0 hp h0 ext0 vs0 R h ext vs m) (hdm0 : h.dense_mode = 0#64)
-    (hwat : DenseWatchLargeOk h vs)
+    (hwat : h.oom = 0#64 → DenseWatchLargeOk h vs)
     (hK : ∀ (ok : Bool) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
       ElimTopInv F F0 hp h0 ext0 vs0 R h' ext' vs' m' →
       (ok = true → h'.dense_mode ≠ 0#64) → (ok = false → h'.dense_mode = 0#64) →
-      (ok = false → DenseWatchLargeOk h' vs') →
+      (ok = false → h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
       wp Γ Q X (k (ok, ())) m') :
     wp Γ Q X (.call (as := [i64, .bool]) "kissat_enter_dense_mode_extended"
       (Arg.var hp, bArg, PUnit.unit) k) m := by
@@ -304,9 +304,9 @@ private theorem elimTop_call_enter {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat
       (mergeArrVals_mem (a := .trail_pos) (by decide))
       (mergeArrVals_mem (a := .frame_trail) (by decide))
       har_eq hwv_eq hws_eq
-  have hwatM : ok = false → DenseWatchLargeOk h' vsM := by
-    intro hof hdm0 l hl
-    rw [har_eq, hwv_eq, hws_eq]; exact hwat' hof hdm0 l hl
+  have hwatM : ok = false → h'.oom = 0#64 → DenseWatchLargeOk h' vsM := by
+    intro hof hoom' hdm0 l hl
+    rw [har_eq, hwv_eq, hws_eq]; exact hwat' hof hoom' hdm0 l hl
   refine hK ok h' ext' vsM m'
     ⟨hmg', m6ExtW2aRel_trans hs.extRel hex', hs.cfg.trans hfr'.cfg, hfr'.cur_vars.trans hs.cur_vars,
      hfr'.min_clr_len.trans hs.min_clr_len, hfr'.delayed_len.trans hs.delayed_len,
@@ -675,7 +675,7 @@ public theorem kissat_eliminate_wp_framed (Γ : Env) (F : ElimExtraFrame) (hF : 
         refine ⟨h0, ext0, ArrSet h0 eliminateArrs vs0 ⋆ R, hs0.geom,
           sep_reassoc_classify.mp hs0.mem, ?_⟩
         refine wp_join_state0 (α := FullHdr)
-          (fun h1 m1 => h1.dense_mode = 0#64 ∧ DenseWatchLargeOk h1 vs0 ∧
+          (fun h1 m1 => h1.dense_mode = 0#64 ∧ (h1.oom = 0#64 → DenseWatchLargeOk h1 vs0) ∧
             ElimTopInv F F0 hp h0 ext0 vs0 R h1 ext0 vs0 m1) ?_ ?_
         · rintro _ h1 m1 ⟨hdm1, hwat1, hs1⟩
           rw [Blocks.get_here]
@@ -911,7 +911,7 @@ public theorem kissat_eliminate_wp_framed (Γ : Env) (F : ElimExtraFrame) (hF : 
                       sym =>
                         fsteps_nogrp
                         ftactic =>
-                          exact elimTop_finish hQ hs2' hdm2 r (fun _ _ => hwat2) hr huns
+                          exact elimTop_finish hQ hs2' hdm2 r (fun _ hoom' => hwat2 hoom') hr huns
                     · intro _ hJr
                       have hm2s := hs2'.mem
                       sym =>
@@ -984,7 +984,7 @@ public theorem kissat_eliminate_wp_framed (Γ : Env) (F : ElimExtraFrame) (hF : 
             fsteps_nogrp
             · ftactic => exact hJ () m rfl
             · ftactic =>
-                exact elimTop_finish hQ hs0 hdm0 1#64 (fun _ _ => hwat0) (Or.inl rfl)
+                exact elimTop_finish hQ hs0 hdm0 1#64 (fun _ => hwat0) (Or.inl rfl)
                   (fun h => by cases h)
 
 /-- Canonical FrameCalc WP soundness proof for `kissat_eliminate`. -/
@@ -1013,7 +1013,7 @@ public theorem kissat_eliminate_wp (Γ : Env)
     (eliminateVariablesSpecWith_emp_of_spec hVars)
     (classifySpecWith_emp_of_spec hCls) hSetWm
     (hp, initial, ()) m Q X
-    ⟨h, F0, ext, vs, R, hmg, hb, hcap, hl, hw, hwat, hlm, hnd, hll, hcl, hdm,
+    ⟨h, F0, ext, vs, R, hmg, hb, hcap, hl, hw, fun _ => hwat, hlm, hnd, hll, hcl, hdm,
       by simpa only [elimEmpFrame, sep_emp] using hm,
       fun r h' ext' vs' m' hmg' hex' hfr' hb' hl' hw' hwat' hlm' hnd' hll' hrdom huns hgu23' hm' =>
         hQ r h' ext' vs' m' hmg' hex' hfr' hb' hl' hw' hwat' hlm' hnd' hll' hrdom huns hgu23'

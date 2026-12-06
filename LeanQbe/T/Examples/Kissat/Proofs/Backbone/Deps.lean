@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Basic
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_add_ticks
 public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_schedule_backbone_candidates
 public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_keep_backbone_candidates
 public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_backtrack
@@ -110,14 +111,14 @@ public theorem m6ExtW2aRel_wm4Write (ext : List (BitVec 64)) (v : BitVec 64) :
   fun (hp, target_lvl, ()) m Q _ =>
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
       DenseHdrBounds h ∧ ArrLensOk h enterDenseArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      CoreWitnessInv F0 F_cur h vs ∧ (h.oom = 0#64 → DenseWatchLargeOk h vs) ∧
       target_lvl = 0#64 ∧ h.cur_level ≠ 0#64 ∧
       h.dense_mode = 0#64 ∧ ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
       (Eq (h.At hp) ⋆ ArrSet h enterDenseArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         BbHdrFrame h h' → DenseHdrBounds h' → ArrLensOk h' enterDenseArrs vs' →
-        CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
+        CoreWitnessInv F0 F_cur h' vs' → (h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
         h'.cur_level = 0#64 → h'.dense_mode = h.dense_mode → h'.probing = h.probing →
         h'.oom = h.oom → h'.fuel = h.fuel → h'.arena_len = h.arena_len →
         vs'.arena = vs.arena → vs'.last_learned = vs.last_learned →
@@ -136,14 +137,14 @@ public theorem bbBacktrackSpec_xfree : Spec.XFree bbBacktrackSpec := by xfree
       (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ DenseHdrBounds h ∧ DenseM6CapBounds h ∧
       ArrLensOk h enterDenseArrs vs ∧ CoreWitnessInv F0 F_cur h vs ∧
-      DenseWatchLargeOk h vs ∧ ArenaVarsNodup h.arena_len.toNat vs.arena ∧
+      (h.oom = 0#64 → DenseWatchLargeOk h vs) ∧ ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
       h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h enterDenseArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals) (m' : Mem 64),
         M6Geom hp ext' → M6ExtW2aRel ext ext' → BbHdrFrame h h' →
         DenseHdrBounds h' → ArrLensOk h' enterDenseArrs vs' →
-        CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
+        CoreWitnessInv F0 F_cur h' vs' → (h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned →
         h'.cur_level = 0#64 → h'.dense_mode = 0#64 → h'.probing = h.probing →
@@ -202,7 +203,7 @@ public theorem bbPrioritizeBinCapSpec_xfree : Spec.XFree bbPrioritizeBinCapSpec 
   fun (hp, lit, ()) m Q _ =>
     ∃ (h : FullHdr) (F0 : CNF Nat) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
       DenseHdrBounds h ∧ ArrLensOk h enterDenseArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      CoreWitnessInv F0 F_cur h vs ∧ (h.oom = 0#64 → DenseWatchLargeOk h vs) ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
       h.cur_level = 0#64 ∧ h.dense_mode = 0#64 ∧
@@ -211,7 +212,7 @@ public theorem bbPrioritizeBinCapSpec_xfree : Spec.XFree bbPrioritizeBinCapSpec 
       (Eq (h.At hp) ⋆ ArrSet h enterDenseArrs vs ⋆ F hp h ⋆ R) m ∧
       ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
         BbHdrFrame h h' → DenseHdrBounds h' → ArrLensOk h' enterDenseArrs vs' →
-        CoreWitnessInv F0 F_cur h' vs' → DenseWatchLargeOk h' vs' →
+        CoreWitnessInv F0 F_cur h' vs' → (h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
         h'.cur_level = 0#64 → h'.dense_mode = 0#64 → h'.probing = h.probing →
         h'.fuel = h.fuel → h'.arena_len = h.arena_len →
         vs'.arena = vs.arena → vs'.last_learned = vs.last_learned →
@@ -224,16 +225,42 @@ public abbrev bbAssignUnitSpec : Spec [i64, i32] [.bool] :=
 
 public theorem bbAssignUnitSpec_xfree : Spec.XFree bbAssignUnitSpec := by xfree
 
-/-- Header-only contract for `kissat_add_ticks(h, ticks)` preserving all solver arrays and M6
-frames (`search_ticks` updated). -/
-@[expose] public def bbAddTicksSpec : Spec [i64, i64] [] :=
-  fun (hp, _ticks, ()) m Q _ =>
-    ∃ (h : FullHdr) (R : Mem 64 → Prop),
-      (Eq (h.At hp) ⋆ R) m ∧
-      ∀ (st' : BitVec 64) (m' : Mem 64),
-        (Eq ((h.set_search_ticks st').At hp) ⋆ R) m' → Q () m'
+/-- Canonical `Spec.Tiers.addTicksSpec` (`M6HdrExt` + `search_ticks`) for `kissat_add_ticks`. -/
+public abbrev bbAddTicksSpec : Spec [i64, i64] [] :=
+  Spec.Tiers.addTicksSpec
 
-public theorem bbAddTicksSpec_xfree : Spec.XFree bbAddTicksSpec := by xfree
+public theorem bbAddTicksSpec_xfree : Spec.XFree bbAddTicksSpec :=
+  Spec.Tiers.addTicksSpec_xfree
+
+/-- Existential `M6HdrExt` invariant threaded through `kissat_backbone_propagate` and
+`kissat_backbone_round` so `kissat_add_ticks` can mutate words `29..31` while preserving
+`M6Geom` and `M6ExtW2aRel ext0 ext`. -/
+@[expose] public def bbExtInv (hp : BitVec 64) (ext0 : List (BitVec 64)) (m : Mem 64) : Prop :=
+  ∃ ext, M6Geom hp ext ∧ M6ExtW2aRel ext0 ext ∧ array64 (hp - 2304#64) ext m
+
+/-- Constant-header `BackboneExtraFrame` packaging `bbExtInv hp ext0`. -/
+public abbrev bbExtFrame (ext0 : List (BitVec 64)) : BackboneExtraFrame :=
+  fun hp _ => bbExtInv hp ext0
+
+public theorem sep_bbExtInv_elim {A R : Mem 64 → Prop} {hp : BitVec 64} {ext0 : List (BitVec 64)}
+    {m : Mem 64} (hm : (A ⋆ bbExtInv hp ext0 ⋆ R) m) :
+    ∃ ext, M6Geom hp ext ∧ M6ExtW2aRel ext0 ext ∧ (A ⋆ array64 (hp - 2304#64) ext ⋆ R) m := by
+  have hm1 : (bbExtInv hp ext0 ⋆ (A ⋆ R)) m := sep_cast hm (by ac_rfl)
+  unfold bbExtInv at hm1
+  obtain ⟨ext, hm2⟩ := sep_ex_l.mp hm1
+  obtain ⟨hm6, hm3⟩ := sep_pure_l.mp hm2
+  obtain ⟨hrel, hm4⟩ := sep_pure_l.mp hm3
+  exact ⟨ext, hm6, hrel, sep_cast hm4 (by ac_rfl)⟩
+
+public theorem sep_bbExtInv_intro {A R : Mem 64 → Prop} {hp : BitVec 64}
+    {ext0 ext : List (BitVec 64)} {m : Mem 64} (hm6 : M6Geom hp ext) (hrel : M6ExtW2aRel ext0 ext)
+    (hm : (A ⋆ array64 (hp - 2304#64) ext ⋆ R) m) :
+    (A ⋆ bbExtInv hp ext0 ⋆ R) m := by
+  have hm1 : (array64 (hp - 2304#64) ext ⋆ (A ⋆ R)) m := sep_cast hm (by ac_rfl)
+  have hm2 : (bbExtInv hp ext0 ⋆ (A ⋆ R)) m := by
+    unfold bbExtInv
+    exact sep_ex_l.mpr ⟨ext, sep_pure_l.mpr ⟨hm6, sep_pure_l.mpr ⟨hrel, hm1⟩⟩⟩
+  exact sep_cast hm2 (by ac_rfl)
 
 /-- Framed `enterDenseArrs` + `M6HdrExt` contract for level-0 `kissat_flush_trail(h)`. -/
 @[expose] public def bbFlushTrailSpecWith (F : BackboneExtraFrame) : Spec [i64] [i64] :=

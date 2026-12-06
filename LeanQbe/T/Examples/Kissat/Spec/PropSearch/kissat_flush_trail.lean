@@ -28,7 +28,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (ext : List (BitVec 64))
       (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ PropSearchHdrBounds h ∧ ArrLensOk h flushTrailArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      CoreWitnessInv F0 F_cur h vs ∧ (h.oom = 0#64 → DenseWatchLargeOk h vs) ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧ h.dense_mode = 0#64 ∧
       (FlushTrailM6Mem hp h ext vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64))
@@ -43,7 +43,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
         (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
         (r ≠ 20#64 → CoreWitnessInv F0 F_cur h' vs') →
         (r = 20#64 → CoreWitnessInv F0 F_cur h' vs') →
-        DenseWatchLargeOk h' vs' →
+        ((DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') ∧
+          (h'.oom = 0#64 → DenseWatchLargeOk h' vs')) →
         ArenaVarsNodup h'.arena_len.toNat vs'.arena →
         ArenaPermEq h.arena_len.toNat vs.arena vs'.arena →
         (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) →

@@ -57,7 +57,7 @@ private abbrev EdArenaRest : List ArrayFieldTag :=
       M6Geom hp ext ∧ DenseHdrBounds h ∧ DenseM6CapBounds h ∧
       ArrLensOk h enterDenseArrs vs ∧
       (∃ F_cur, CoreWitnessInv F0 F_cur h vs) ∧
-      DenseWatchLargeOk h vs ∧
+      (h.oom = 0#64 → DenseWatchLargeOk h vs) ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
       LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned ∧
       (h.dense_mode ≠ 0#64 → h.oom = 0#64) ∧
@@ -70,7 +70,7 @@ private abbrev EdArenaRest : List ArrayFieldTag :=
         h'.fuel.toNat ≤ h.fuel.toNat → h'.cur_level = 0#64 →
         (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
         (ok = true → h'.dense_mode ≠ 0#64) → (ok = false → h'.dense_mode = 0#64) →
-        (ok = false → DenseWatchLargeOk h' vs') →
+        (ok = false → h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
         vs'.glue_used[23]? = vs.glue_used[23]? →
         ((∀ l < 2 * h.max_vars.toNat, vs.lit_mark[l]?.getD 0#8 = 0#8) →
           ∀ l < 2 * h'.max_vars.toNat, vs'.lit_mark[l]?.getD 0#8 = 0#8) →
@@ -567,7 +567,7 @@ private theorem ed_push_loop_wp (Γ : Env)
       h'.fuel.toNat ≤ h.fuel.toNat → h'.cur_level = 0#64 →
       (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
       (ok = true → h'.dense_mode ≠ 0#64) → (ok = false → h'.dense_mode = 0#64) →
-      (ok = false → DenseWatchLargeOk h' vs') →
+      (ok = false → h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
       vs'.glue_used[23]? = vs.glue_used[23]? →
       ((∀ l < 2 * h.max_vars.toNat, vs.lit_mark[l]?.getD 0#8 = 0#8) →
         ∀ l < 2 * h'.max_vars.toNat, vs'.lit_mark[l]?.getD 0#8 = 0#8) →
@@ -656,7 +656,7 @@ private theorem ed_push_loop_wp (Γ : Env)
                   (hHFr.trans (hHFr.trans hfrP1 (hHFr.of_dense (h1 := hP1) (h2 := hP2)
                     ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)) hfrC)
                   hbC hlenC hndC hllC (by rw [hflC]; exact hflP) hl0C ⟨F_cur3, hwC⟩
-                  (fun hf => by cases hf) (fun _ => hdmC) (fun _ => hwatC)
+                  (fun hf => by cases hf) (fun _ => hdmC) (fun _ _ => hwatC)
                   (hguC.trans hguP)
                   (fun hl0 l hl => by rw [hlmC]; exact hlmP hl0 l (hmv_C ▸ hl)) (by framecalc)
     · sym =>
@@ -859,7 +859,7 @@ private theorem ed_connect_loop_wp (Γ : Env)
       h'.fuel.toNat ≤ h.fuel.toNat → h'.cur_level = 0#64 →
       (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
       (ok = true → h'.dense_mode ≠ 0#64) → (ok = false → h'.dense_mode = 0#64) →
-      (ok = false → DenseWatchLargeOk h' vs') →
+      (ok = false → h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
       vs'.glue_used[23]? = vs.glue_used[23]? →
       ((∀ l < 2 * h.max_vars.toNat, vs.lit_mark[l]?.getD 0#8 = 0#8) →
         ∀ l < 2 * h'.max_vars.toNat, vs'.lit_mark[l]?.getD 0#8 = 0#8) →
@@ -1048,7 +1048,7 @@ public theorem kissat_enter_dense_mode_opts_wp_framed (Γ : Env)
   let PreOk (hS : FullHdr) (extS : List (BitVec 64)) (vsS : ArrVals) (mS : Mem 64) : Prop :=
     M6Geom hp extS ∧ ExtRel ext extS ∧ HFr h hS ∧ DenseHdrBounds hS ∧
     DenseM6CapBounds hS ∧ ArrLensOk hS enterDenseArrs vsS ∧
-    (∃ F_curS, CoreWitnessInv F0 F_curS hS vsS) ∧ DenseWatchLargeOk hS vsS ∧
+    (∃ F_curS, CoreWitnessInv F0 F_curS hS vsS) ∧ (hS.oom = 0#64 → DenseWatchLargeOk hS vsS) ∧
     ArenaVarsNodup hS.arena_len.toNat vsS.arena ∧
     LastLearnedWf hS.arena_len.toNat vsS.arena vsS.last_learned ∧
     hS.fuel.toNat ≤ h.fuel.toNat ∧ hS.cur_level = 0#64 ∧
@@ -1074,7 +1074,8 @@ public theorem kissat_enter_dense_mode_opts_wp_framed (Γ : Env)
                 · exact hdm
                 · exact absurd (hoom1 hdm) hoom_ne
               exact hQ false h1 ext vs1 m1 hm6g1 hm6r1 hfr1 hb1 hlen1 hnd1 hll1 hfl1 hl01 hw1
-                (fun hf => by cases hf) (fun _ => hdm_z) (fun _ => hwat1) hgu1 hlm1 hm1
+                (fun hf => by cases hf) (fun _ => hdm_z) (fun _ hoom1' => absurd hoom1' hoom_ne)
+                hgu1 hlm1 hm1
           · ftactic =>
               exact hQ true h1 ext vs1 m1 hm6g1 hm6r1 hfr1 hb1 hlen1 hnd1 hll1 hfl1 hl01 hw1
                 (fun _ => by assumption) (fun hf => by cases hf) (fun hf => by cases hf)
@@ -1083,8 +1084,8 @@ public theorem kissat_enter_dense_mode_opts_wp_framed (Γ : Env)
               have hdm1 : h1.dense_mode = 0#64 := by assumption
               refine wp_call_of_spec _ _ (hFlush _ m1 _ X ?_)
               dsimp only [flushTrailSpecWith, vals, Arg.val]
-              refine ⟨h1, F0, ext, vs1, R, hm6g1, hb1, hm6c1, hlen1, hw1, hwat1, hnd1, hll1, hl01,
-                hdm1, hm1, ?_⟩
+              refine ⟨h1, F0, ext, vs1, R, hm6g1, hb1, hm6c1, hlen1, hw1, hwat1 (by assumption),
+                hnd1, hll1, hl01, hdm1, hm1, ?_⟩
               intro fr1 h2 ext2 vs2 m2 hm6g2 hm6r2 hfr2 hb2 hlen2 hw2 hwat2 hnd2 hll2 hl02 hdm2
                 hfl2 hgu2 hlm2 hm2
               have hfr02 := hHFr.trans hfr1 hfr2
@@ -1099,7 +1100,8 @@ public theorem kissat_enter_dense_mode_opts_wp_framed (Γ : Env)
                 fsteps_nogrp
                 · ftactic =>
                     exact hQ false h2 ext2 vs2 m2 hm6g2 hm6r2 hfr02 hb2 hlen2 hnd2 hll2 hfl02 hl02
-                      hw2 (fun hf => by cases hf) (fun _ => hdm2) (fun _ => hwat2) hgu02 hlm02 hm2
+                      hw2 (fun hf => by cases hf) (fun _ => hdm2) (fun _ _ => hwat2) hgu02 hlm02
+                      hm2
                 · ftactic =>
                     obtain ⟨F_cur2, hw2'⟩ := hw2
                     let DenseReady := EdDenseReady HFr F F0 F_cur2 hp h vs ext2 R

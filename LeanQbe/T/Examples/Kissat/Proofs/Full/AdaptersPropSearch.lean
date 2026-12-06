@@ -195,8 +195,9 @@ private theorem propSearch_core_le {as : List ArrayFieldTag}
     unfold Spec.PropSearch.PropSearchM6Mem; exact sep_cast hm0 (by ac_rfl)
   refine ⟨F0, F_cur, h, ext, vs,
     ArrSet h (as.filter (· ∉ Spec.PropSearch.propSearchArrs)) vs ⋆ R,
-    hm6, hb, arrLensOk_sub hsub hl, hw, hwat, har_nd, hdm, hm1, ?_⟩
-  intro r h' ext' vs_p m' sp hm'
+    hm6, hb, arrLensOk_sub hsub hl, hw, fun _ => hwat, har_nd, hdm, hm1, ?_⟩
+  intro r h' ext' vs_p m' sp_fn _ hm'
+  have sp := sp_fn hwat
   unfold Spec.PropSearch.PropSearchM6Mem at hm'
   have hm2 : ((Eq (h'.At hp) ⋆ ArrSet h' Spec.PropSearch.propSearchArrs vs_p) ⋆
       (ArrSet h (as.filter (· ∉ Spec.PropSearch.propSearchArrs)) vs ⋆
@@ -276,6 +277,93 @@ private theorem propSearch_core_le {as : List ArrayFieldTag}
     sep_cast hm3 (by ac_rfl)
   exact hpost r h' ext' vs' m' sp' hl' hm3_out
 
+private theorem propSearch_core_oom_le {as : List ArrayFieldTag}
+    (hnd : as.Nodup) (hsub : Spec.PropSearch.propSearchArrs ⊆ as)
+    {hp : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullHdr} {ext : List (BitVec 64)}
+    {vs : ArrVals} {R : Mem 64 → Prop}
+    (hm6 : M6Geom hp ext) (hb : Spec.PropSearch.PropSearchHdrBounds h) (hl : ArrLensOk h as vs)
+    (hw : CoreWitnessInv F0 F_cur h vs) (hwat : h.oom = 0#64 → DenseWatchLargeOk h vs)
+    (har_nd : ArenaVarsNodup h.arena_len.toNat vs.arena) (hdm : h.dense_mode = 0#64)
+    (hcl0 : h.cur_level = 0#64)
+    (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h as vs ⋆ R) m)
+    (hpost : ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64))
+      (vs' : ArrVals) (m' : Mem 64),
+      M6Geom hp ext' → Spec.PropSearch.M6ExtStep h ext ext' →
+      Spec.PropSearch.PropSearchHdrPres h h' → Spec.PropSearch.PropSearchHdrBounds h' →
+      ArrLensOk h' as vs' → (∀ a ∉ Spec.PropSearch.propSearchArrs, vs' a = vs a) →
+      vs'.glue_used[23]? = vs.glue_used[23]? → CoreWitnessInv F0 F_cur h' vs' →
+      (h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
+      ArenaVarsNodup h'.arena_len.toNat vs'.arena →
+      ArenaPermEq h.arena_len.toNat vs.arena vs'.arena →
+      h'.fuel.toNat ≤ h.fuel.toNat → (r = 0#64 ∨ r = 1#64 ∨ r = 2#64) →
+      (r = 1#64 → F0.Unsat) →
+      (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' as vs' ⋆ R) m' →
+      Q (r, ()) m') :
+    Spec.PropSearch.searchPropagateSpec (hp, ()) m Q X := by
+  have hm_in : (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ (array64 (hp - 2304#64) ext ⋆ R)) m :=
+    sep_cast hm (by ac_rfl)
+  have hm0 := arrSet_carve_mem hsub hnd propSearchArrs_nodup hp h vs hm_in
+  have hm1 : (Spec.PropSearch.PropSearchM6Mem hp h ext vs ⋆
+      (ArrSet h (as.filter (· ∉ Spec.PropSearch.propSearchArrs)) vs ⋆ R)) m := by
+    unfold Spec.PropSearch.PropSearchM6Mem; exact sep_cast hm0 (by ac_rfl)
+  refine ⟨F0, F_cur, h, ext, vs,
+    ArrSet h (as.filter (· ∉ Spec.PropSearch.propSearchArrs)) vs ⋆ R,
+    hm6, hb, arrLensOk_sub hsub hl, hw, hwat, har_nd, hdm, hm1, ?_⟩
+  intro r h' ext' vs_p m' sp_fn oom_fn hm'
+  unfold Spec.PropSearch.PropSearchM6Mem at hm'
+  have hm2 : ((Eq (h'.At hp) ⋆ ArrSet h' Spec.PropSearch.propSearchArrs vs_p) ⋆
+      (ArrSet h (as.filter (· ∉ Spec.PropSearch.propSearchArrs)) vs ⋆
+        (array64 (hp - 2304#64) ext' ⋆ R))) m' :=
+    sep_cast hm' (by ac_rfl)
+  let vs' := patchArr Spec.PropSearch.propSearchArrs vs_p vs
+  have hun : ∀ a ∉ Spec.PropSearch.propSearchArrs, vs' a = vs a := fun _ ha => patchArr_not_mem ha
+  have hin : ∀ a ∈ Spec.PropSearch.propSearchArrs, vs' a = vs_p a := fun _ ha => patchArr_mem ha
+  have hm_eq : ArrSet h' Spec.PropSearch.propSearchArrs vs' =
+      ArrSet h' Spec.PropSearch.propSearchArrs vs_p :=
+    ArrSet.congr_vals fun a ha => patchArr_mem ha
+  have e_va : vs'.values = vs_p.values := hin .values (by decide)
+  have e_lv : vs'.level = vs_p.level := hin .level (by decide)
+  have e_rs : vs'.reason = vs_p.reason := hin .reason (by decide)
+  have e_tr : vs'.trail = vs_p.trail := hin .trail (by decide)
+  have e_tp : vs'.trail_pos = vs_p.trail_pos := hin .trail_pos (by decide)
+  have e_wv : vs'.watch_vec = vs_p.watch_vec := hin .watch_vec (by decide)
+  have e_ar : vs'.arena = vs_p.arena := hin .arena (by decide)
+  have e_ws : vs'.watch_stk = vs_p.watch_stk := hin .watch_stk (by decide)
+  have e_gu : vs'.glue_used = vs_p.glue_used := hin .glue_used (by decide)
+  by_cases hoom_z : h.oom = 0#64
+  · have sp := sp_fn (hwat hoom_z)
+    have hm3 := arrSet_merge_eq hsub hnd propSearchArrs_nodup hp (h := h) (h' := h')
+      sp.hdr.cfg hun (by rw [hm_eq]; exact hm2)
+    have hl' := arrLensOk_patch sp.hdr.cfg sp.lens hl
+    have e_ft : vs'.frame_trail = vs_p.frame_trail :=
+      (hun .frame_trail (by decide)).trans (sp.unowned .frame_trail (by decide)).symm
+    have hcw' := cw_congr_arrs e_va e_lv e_rs e_tr e_tp e_ft e_wv e_ar e_ws sp.core
+    have hwat' := Proofs.Dense.denseWatchLargeOk_congr sp.watch_ok rfl rfl rfl rfl e_ar e_wv e_ws
+    have huns : r = 1#64 → F0.Unsat := fun hr1 => by
+      have hcf_raw := (sp.on_1 rfl hr1).2.2.1
+      have hcf : Spec.PropSearch.PropConflictOkW F_cur h' vs' :=
+        ⟨hcf_raw.type_ok,
+          fun hc1 => by have := hcf_raw.bin hc1; rwa [e_va],
+          fun hc2 => by have := hcf_raw.large hc2; rwa [e_ar, e_va]⟩
+      exact level0_unsat_of_propConflict hcw' (sp.hdr.cur_level.trans hcl0) hcf
+    exact hpost r h' ext' vs' m' sp.m6 sp.ext_step sp.hdr sp.bounds hl' hun
+      (by rw [e_gu]; exact sp.glue_used_23_eq) hcw' (fun _ => hwat')
+      (by rw [e_ar]; exact sp.nodup) (by rw [e_ar]; exact sp.arena_perm)
+      sp.fuel_le sp.ret_cases huns (sep_cast hm3 (by ac_rfl))
+  · have osp := oom_fn hoom_z
+    have hm3 := arrSet_merge_eq hsub hnd propSearchArrs_nodup hp (h := h) (h' := h')
+      osp.hdr.cfg hun (by rw [hm_eq]; exact hm2)
+    have hl' := arrLensOk_patch osp.hdr.cfg osp.lens hl
+    have e_ft : vs'.frame_trail = vs_p.frame_trail :=
+      (hun .frame_trail (by decide)).trans (osp.unowned .frame_trail (by decide)).symm
+    have hcw' := cw_congr_arrs e_va e_lv e_rs e_tr e_tp e_ft e_wv e_ar e_ws osp.core
+    exact hpost r h' ext' vs' m' osp.m6 osp.ext_step osp.hdr osp.bounds hl' hun
+      (by rw [e_gu]; exact osp.glue_used_23_eq) hcw'
+      (fun h0 => absurd h0 osp.oom_nz) (by rw [e_ar]; exact osp.nodup)
+      (by rw [e_ar]; exact osp.arena_perm) osp.fuel_le osp.ret_cases
+      (fun hr1 => absurd hr1 osp.r_ne_1) (sep_cast hm3 (by ac_rfl))
+
 private theorem flushTrail_core_le {as : List ArrayFieldTag}
     (hnd : as.Nodup) (hsub : Spec.PropSearch.flushTrailArrs ⊆ as)
     {hp : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
@@ -309,7 +397,7 @@ private theorem flushTrail_core_le {as : List ArrayFieldTag}
     unfold Spec.PropSearch.FlushTrailM6Mem; exact sep_cast hm0 (by ac_rfl)
   refine ⟨F0, F_cur, h, ext, vs,
     ArrSet h (as.filter (· ∉ Spec.PropSearch.flushTrailArrs)) vs ⋆ R,
-    hm6, hb, arrLensOk_sub hsub hl, hw, hwat, har_nd, hdm, hm1, ?_⟩
+    hm6, hb, arrLensOk_sub hsub hl, hw, fun _ => hwat, har_nd, hdm, hm1, ?_⟩
   intro r h' ext' vs_f m' hm6' hstep hfp hb' hl_f _ hgu23 hcw_ex _ _ hdw' hnd' hperm hr hcl hfl
     _ _ _ h20 _ h1 hm'
   unfold Spec.PropSearch.FlushTrailM6Mem at hm'
@@ -339,7 +427,7 @@ private theorem flushTrail_core_le {as : List ArrayFieldTag}
     exact ⟨Fc', cw_congr_arrs (hin .values (by decide)) (hin .level (by decide))
       (hin .reason (by decide)) (hin .trail (by decide)) (hin .trail_pos (by decide))
       (hin .frame_trail (by decide)) e_wv e_ar e_ws hw'⟩
-  have hwat' := Proofs.Dense.denseWatchLargeOk_congr hdw' rfl rfl rfl rfl e_ar e_wv e_ws
+  have hwat' := Proofs.Dense.denseWatchLargeOk_congr (hdw'.1 hwat) rfl rfl rfl rfl e_ar e_wv e_ws
   have hm3_out : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' as vs' ⋆ R) m' :=
     sep_cast hm3 (by ac_rfl)
   exact hpost r h' ext' vs' m' hm6' hstep hfp hb' hl' hun hgu23' hcw' hwat'
@@ -663,8 +751,9 @@ public theorem viv_searchProp_le :
   rintro ⟨hp, ⟨⟩⟩ m Q X
     ⟨F0, F_cur, ext, h, vs, R, hm6, hb, hcap, hlen, hw, hdw, har_nd, hdm, hm, hQ⟩
   refine ⟨F0, F_cur, h, ext, vs, R, hm6, propSearchHdrBounds_of_dense hb hcap.delayed_cap_lt,
-    hlen, hw, hdw, har_nd, hdm, hm, ?_⟩
-  intro r h' ext' vs' m' sp hm'
+    hlen, hw, fun _ => hdw, har_nd, hdm, hm, ?_⟩
+  intro r h' ext' vs' m' sp_fn _ hm'
+  have sp := sp_fn hdw
   exact hQ r ext' h' vs' m' (vivPropPost_of_search sp rfl) hm'
 
 /-- `7`: `Backbone` call to `kissat_search_propagate`. -/
@@ -676,29 +765,56 @@ public theorem backbone_bbSearchProp_le :
   have hm_c : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
       ArrSet h enterDenseArrs vs ⋆ R) m :=
     sep_cast hm (by ac_rfl)
-  refine propSearch_core_le (R := R) enterDenseArrs_nodup (by decide) hm6
-    (propSearchHdrBounds_of_dense hb hcap.delayed_cap_lt) hl hw hdw har_nd hdm hm_c ?_
-  intro r h' ext' vs' m' sp hl' hm'
-  have hcfg := sp.hdr.cfg
-  have htmp : h'.tmp_len = h.tmp_len := by rw [sp.hdr.exact_eq]; rfl
-  have hmcl : h'.min_clr_len = h.min_clr_len := by rw [sp.hdr.exact_eq]; rfl
-  have hext_l : h'.extend_len = h.extend_len := by rw [sp.hdr.exact_eq]; rfl
-  have hd_cur : h'.d.cur = h.d.cur := by rw [sp.hdr.exact_eq]; rfl
-  have hd_val : h'.d.val = h.d.val := by rw [sp.hdr.exact_eq]; rfl
+  refine propSearch_core_oom_le (R := R) enterDenseArrs_nodup (by decide) hm6
+    (propSearchHdrBounds_of_dense hb hcap.delayed_cap_lt) hl hw hdw har_nd hdm hcl0 hm_c ?_
+  intro r h' ext' vs' m' hm6' hext' hhdr' hb' hl' hun' hgu23' hcw' hwat' hnd' hperm' hfl'
+    hret' huns' hm'
+  have hcfg := hhdr'.cfg
+  have htmp : h'.tmp_len = h.tmp_len := by rw [hhdr'.exact_eq]; rfl
+  have hmcl : h'.min_clr_len = h.min_clr_len := by rw [hhdr'.exact_eq]; rfl
+  have hext_l : h'.extend_len = h.extend_len := by rw [hhdr'.exact_eq]; rfl
+  have hd_cur : h'.d.cur = h.d.cur := by rw [hhdr'.exact_eq]; rfl
+  have hd_val : h'.d.val = h.d.val := by rw [hhdr'.exact_eq]; rfl
   have hbb : Spec.Backbone.BbHdrFrame h h' :=
-    ⟨hcfg, sp.hdr.cur_vars, htmp, hmcl, hext_l, hd_cur, hd_val⟩
-  have e_ll : vs'.last_learned = vs.last_learned := sp.unowned .last_learned (by decide)
+    ⟨hcfg, hhdr'.cur_vars, htmp, hmcl, hext_l, hd_cur, hd_val⟩
+  have e_ll : vs'.last_learned = vs.last_learned := hun' .last_learned (by decide)
   have hll' : LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned := by
-    rw [sp.hdr.arena_len, e_ll]; exact arenaPermEq_pres_lastLearned sp.arena_perm hll
-  have huns : r = 1#64 → F0.Unsat := fun hr1 =>
-    level0_unsat_of_propConflict sp.core (sp.hdr.cur_level.trans hcl0) (sp.on_1 rfl hr1).2.2.1
+    rw [hhdr'.arena_len, e_ll]; exact arenaPermEq_pres_lastLearned hperm' hll
   have hm'' : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' enterDenseArrs vs' ⋆
       Proofs.Backbone.backboneEmpFrame hp h' ⋆ R) m' := by
     dsimp only [Proofs.Backbone.backboneEmpFrame]; exact sep_cast hm' (by ac_rfl)
-  exact hQ r h' ext' vs' m' sp.m6 sp.ext_step.toW2aRel hbb sp.bounds.dense hl' sp.core
-    sp.watch_ok sp.nodup hll' (sp.hdr.cur_level.trans hcl0) (sp.hdr.dense_mode.trans hdm)
-    sp.hdr.probing sp.fuel_le sp.ret_cases huns (sp.unowned .lit_mark (by decide))
-    sp.glue_used_23_eq hm''
+  exact hQ r h' ext' vs' m' hm6' hext'.toW2aRel hbb hb'.dense hl' hcw' hwat' hnd' hll'
+    (hhdr'.cur_level.trans hcl0) (hhdr'.dense_mode.trans hdm) hhdr'.probing hfl' hret' huns'
+    (hun' .lit_mark (by decide)) hgu23' hm''
+
+/-- `7b`: `Backbone` call to `kissat_flush_trail`. -/
+public theorem backbone_bbFlushTrail_le :
+    Proofs.Backbone.bbFlushTrailSpec.Le Spec.PropSearch.flushTrailSpec := by
+  rintro ⟨hp, ⟨⟩⟩ m Q X
+    ⟨h, F0, ext, vs, R, hm6, hb, hcap, hl, ⟨F_cur, hw⟩, hdw, har_nd, hll, hcl0, hdm, hm, hQ⟩
+  dsimp only [Proofs.Backbone.backboneEmpFrame] at hm
+  have hm_c : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
+      ArrSet h enterDenseArrs vs ⋆ R) m :=
+    sep_cast hm (by ac_rfl)
+  refine flushTrail_core_le (R := R) enterDenseArrs_nodup (by decide) hm6
+    (propSearchHdrBounds_of_dense hb hcap.delayed_cap_lt) hl hw hdw har_nd hdm hm_c ?_
+  intro r h' ext' vs' m' hm6' hstep hfp hb' hl' hun hgu23 hcw_ex hdw' hnd' hperm hret hcl hfl
+    h20 _ hm'
+  have e_ll : vs'.last_learned = vs.last_learned := hun .last_learned (by decide)
+  have hll' : LastLearnedWf h'.arena_len.toNat vs'.arena vs'.last_learned := by
+    rw [hfp.arena_len, e_ll]; exact arenaPermEq_pres_lastLearned hperm hll
+  have hm'' : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ ArrSet h' enterDenseArrs vs' ⋆
+      Proofs.Backbone.backboneEmpFrame hp h' ⋆ R) m' := by
+    dsimp only [Proofs.Backbone.backboneEmpFrame]; exact sep_cast hm' (by ac_rfl)
+  have hcl0' : h'.cur_level = 0#64 := by
+    have : h'.cur_level.toNat = 0 := by rw [hcl0] at hcl; simp at hcl; omega
+    exact BitVec.eq_of_toNat_eq (by simpa using this)
+  have hdf := hfp.toDenseHdrFrame
+  have hbb : Spec.Backbone.BbHdrFrame h h' :=
+    ⟨hdf.cfg, hdf.cur_vars, hdf.tmp_len, hdf.min_clr_len, hdf.extend_len, hdf.d_cur, hdf.d_val⟩
+  exact hQ r h' ext' vs' m' hm6' hstep.toW2aRel hbb hb'.dense hl' hcw_ex hdw'
+    hnd' hll' hcl0' (hfp.dense_mode.trans hdm) hfp.probing hfl hret h20
+    (hun .lit_mark (by decide)) hgu23 hm''
 
 /-- `8`: `Transitive` call to `kissat_search_propagate`. -/
 public theorem transitive_searchPropagate_le :
@@ -776,8 +892,9 @@ public theorem dense_searchPropagate_le :
     unfold Spec.PropSearch.PropSearchM6Mem
     rw [ArrSet.congr_vals hagr, hps_eq]; exact hm
   refine ⟨F0, F_cur, h, ext, vs0, R, hm6, propSearchHdrBounds_of_dense hb hcap.delayed_cap_lt,
-    hl0, hcw, hdw, har_nd, hdm, hm0, ?_⟩
-  intro r h' ext' vs' m' sp hm'
+    hl0, hcw, fun _ => hdw, har_nd, hdm, hm0, ?_⟩
+  intro r h' ext' vs' m' sp_fn _ hm'
+  have sp := sp_fn hdw
   have hret : r = 0#64 ∨ r = 1#64 ∨ r = 2#64 := sp.ret_cases
   have huns : r = 1#64 → F0.Unsat := fun hr1 =>
     level0_unsat_of_propConflict sp.core (sp.hdr.cur_level.trans hw_l0.cur_level_zero)

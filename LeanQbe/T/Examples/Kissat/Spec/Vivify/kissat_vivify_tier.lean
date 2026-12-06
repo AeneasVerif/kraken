@@ -36,7 +36,7 @@ one tier with watermark tick cap while preserving `h->probing` and `M6HdrExt` in
       ArrLensOk h vivFullArrs vs ∧
       CoreWitnessInv F0 F_cur h vs ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
-      DenseWatchLargeOk h vs ∧
+      (h.oom = 0#64 → DenseWatchLargeOk h vs) ∧
       VivLitMarksClear h.max_vars.toNat vs.lit_mark ∧
       VivMrkZero h.max_vars.toNat vs.mark ∧
       h.dense_mode = 0#64 ∧
@@ -63,7 +63,7 @@ one tier with watermark tick cap while preserving `h->probing` and `M6HdrExt` in
         h'.arena_len = h.arena_len →
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
-        (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
+        ((h.oom = 0#64 → DenseWatchLargeOk h vs) → h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
         (∀ a, a ∉ vivFullArrs → vs' a = vs a) →
         vs'.glue_used[23]? = vs.glue_used[23]? →
         (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →

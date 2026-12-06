@@ -312,7 +312,7 @@ private structure BbLoopState (HFr : FullHdr → FullHdr → Prop)
   m6_caps : DenseM6CapBounds h
   arrs_ok : ArrLensOk h bbTopArrs vs
   witness : CoreWitnessInv F0 F_cur h vs
-  watch_ok : DenseWatchLargeOk h vs
+  watch_ok : h.oom = 0#64 → DenseWatchLargeOk h vs
   mrk_zero : ∀ v < h.max_vars.toNat, vs.mark[v]?.getD 0#8 = 0#8
   arena_nodup : ArenaVarsNodup h.arena_len.toNat vs.arena
   last_learned_wf : LastLearnedWf h.arena_len.toNat vs.arena vs.last_learned
@@ -351,7 +351,7 @@ private theorem bb_top_ret {HFr : FullHdr → FullHdr → Prop}
       m6_caps := denseM6CapBounds_of_cfg (h := h) (h' := h') rfl st.m6_caps
       arrs_ok := hpres.2.2.1
       witness := ⟨F_cur, hpres.2.2.2⟩
-      watch_ok := denseWatchLargeOk_congr st.watch_ok rfl rfl rfl rfl rfl rfl rfl
+      watch_ok := fun hoom' => denseWatchLargeOk_congr (st.watch_ok hoom') rfl rfl rfl rfl rfl rfl rfl
       mrk_zero := st.mrk_zero
       arena_nodup := st.arena_nodup
       last_learned_wf := st.last_learned_wf
@@ -385,7 +385,8 @@ private theorem bb_top_hdrUpdate {HFr : FullHdr → FullHdr → Prop}
       m6_caps := denseM6CapBounds_of_cfg hcfg st.m6_caps
       arrs_ok := hp'.2.2.1
       witness := hp'.2.2.2
-      watch_ok := denseWatchLargeOk_congr st.watch_ok hdm hcv hal hoom rfl rfl rfl
+      watch_ok := fun hoom' =>
+        denseWatchLargeOk_congr (st.watch_ok (hoom.symm.trans hoom')) hdm hcv hal hoom rfl rfl rfl
       mrk_zero := fun v hv => st.mrk_zero v (by simpa only [hmv] using hv)
       arena_nodup := by simpa only [hal] using st.arena_nodup
       last_learned_wf := by simpa only [hal] using st.last_learned_wf
@@ -446,7 +447,7 @@ private theorem bb_top_spec_prop {HFr : FullHdr → FullHdr → Prop}
       m6_caps := denseM6CapBounds_of_cfg hfr'.cfg st.m6_caps
       arrs_ok := bb_top_arrLensOk_merge hlen' (arrLensOk_congr_hdr hfr'.cfg st.arrs_ok)
       witness := bb_top_coreWitness_merge hw'
-      watch_ok := denseWatchLargeOk_congr hwat' rfl rfl rfl rfl rfl rfl rfl
+      watch_ok := fun hoom' => denseWatchLargeOk_congr (hwat' hoom') rfl rfl rfl rfl rfl rfl rfl
       mrk_zero := fun v hv => st.mrk_zero v (by simpa only [hmv'] using hv)
       arena_nodup := hnd'
       last_learned_wf := hll'
@@ -515,7 +516,7 @@ private theorem bb_top_spec_assign {HFr : FullHdr → FullHdr → Prop}
       m6_caps := denseM6CapBounds_of_cfg hfr'.cfg st.m6_caps
       arrs_ok := bb_top_arrLensOk_merge hlen' (arrLensOk_congr_hdr hfr'.cfg st.arrs_ok)
       witness := bb_top_coreWitness_merge hw'
-      watch_ok := denseWatchLargeOk_congr hwat' rfl rfl rfl rfl rfl rfl rfl
+      watch_ok := fun hoom' => denseWatchLargeOk_congr (hwat' hoom') rfl rfl rfl rfl rfl rfl rfl
       mrk_zero := fun v hv => st.mrk_zero v (by simpa only [hmv'] using hv)
       arena_nodup := by rw [hal', har']; exact st.arena_nodup
       last_learned_wf := by rw [hal', har', hll']; exact st.last_learned_wf
@@ -566,7 +567,7 @@ private theorem bb_top_spec_backtrack {HFr : FullHdr → FullHdr → Prop}
       m6_caps := denseM6CapBounds_of_cfg hfr1.cfg hok0.m6_caps
       arrs_ok := bb_top_arrLensOk_merge hlen1 (arrLensOk_congr_hdr hfr1.cfg hok0.arrs_ok)
       witness := bb_top_coreWitness_merge hw1
-      watch_ok := denseWatchLargeOk_congr hwat1 rfl rfl rfl rfl rfl rfl rfl
+      watch_ok := fun hoom1 => denseWatchLargeOk_congr (hwat1 hoom1) rfl rfl rfl rfl rfl rfl rfl
       mrk_zero := fun v hv => hok0.mrk_zero v (by simpa only [hmv1] using hv)
       arena_nodup := by rw [hal1, har1]; exact hok0.arena_nodup
       last_learned_wf := by rw [hal1, har1, hll1]; exact hok0.last_learned_wf
@@ -584,6 +585,7 @@ private theorem bb_top_spec_flush {HFr : FullHdr → FullHdr → Prop}
     {Q' : Post [i64]} {X : XPost}
     (hOps : BbHdrFrameOps HFr) (hExt : BbExtRelOps ExtRel)
     (st : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h ext vs)
+    (hoom : h.oom = 0#64)
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h bbTopArrs vs ⋆
       F hp h ⋆ R) m)
     (hK : ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs_ed : ArrVals)
@@ -598,7 +600,7 @@ private theorem bb_top_spec_flush {HFr : FullHdr → FullHdr → Prop}
   dsimp only [bbTopFlushTrailSpecWith]
   refine ⟨h, F0, ext, vs, R,
     st.m6_geom, st.bounds, st.m6_caps, st.arrs_ok,
-    ⟨F_cur, st.witness⟩, st.watch_ok, st.arena_nodup, st.last_learned_wf, st.cur_level_zero,
+    ⟨F_cur, st.witness⟩, st.watch_ok hoom, st.arena_nodup, st.last_learned_wf, st.cur_level_zero,
     st.dense_zero, hm, ?_⟩
   intro r h' ext' vs_ed m' hm6g' hext' hfr' hb' hlen' ⟨F_cur', hw'⟩ hwat' hnd' hll' hcl' hdm'
     hpr' hfu' hdom' huns' hlm' hgu' hm'
@@ -612,7 +614,7 @@ private theorem bb_top_spec_flush {HFr : FullHdr → FullHdr → Prop}
       m6_caps := denseM6CapBounds_of_cfg hfr'.cfg st.m6_caps
       arrs_ok := bb_top_arrLensOk_merge hlen' (arrLensOk_congr_hdr hfr'.cfg st.arrs_ok)
       witness := bb_top_coreWitness_merge hw'
-      watch_ok := denseWatchLargeOk_congr hwat' rfl rfl rfl rfl rfl rfl rfl
+      watch_ok := fun _ => denseWatchLargeOk_congr hwat' rfl rfl rfl rfl rfl rfl rfl
       mrk_zero := fun v hv => st.mrk_zero v (by simpa only [hmv'] using hv)
       arena_nodup := hnd'
       last_learned_wf := hll'
@@ -679,26 +681,27 @@ private theorem bb_top_spec_sched {HFr : FullHdr → FullHdr → Prop}
 private theorem bb_top_roundPost_to_state {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h_s h_n : FullHdr}
-    {ext0 ext_s : List (BitVec 64)} {vs0 vs_s vs_n : ArrVals} {keep_n : BitVec 64}
+    {ext0 ext_s ext_n : List (BitVec 64)} {vs0 vs_s vs_n : ArrVals} {keep_n : BitVec 64}
     {F : BackboneExtraFrame} {R : Mem 64 → Prop} {mn : Mem 64}
-    (hOps : BbHdrFrameOps HFr)
+    (hOps : BbHdrFrameOps HFr) (hExt : BbExtRelOps ExtRel)
     (hst_s : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h_s ext_s vs_s)
+    (hm6_n : M6Geom hp ext_n) (hextr_n : ExtRel ext_s ext_n)
     (hpost_n : BbTopRoundPost F0 F_cur HFr h_s h_n vs_s vs_n keep_n.toNat)
-    (hm_n : (Eq (h_n.At hp) ⋆ ArrSet h_n bbTopArrs vs_n ⋆ F hp h_n ⋆
-      (array64 (hp - 2304#64) ext_s ⋆ R)) mn) :
-    BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h_n ext_s vs_n ∧
+    (hm_n : (Eq (h_n.At hp) ⋆ array64 (hp - 2304#64) ext_n ⋆ ArrSet h_n bbTopArrs vs_n ⋆
+      F hp h_n ⋆ R) mn) :
+    BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h_n ext_n vs_n ∧
     h_n.cur_vars = h_s.cur_vars ∧
-    (Eq (h_n.At hp) ⋆ array64 (hp - 2304#64) ext_s ⋆ ArrSet h_n bbTopArrs vs_n ⋆
+    (Eq (h_n.At hp) ⋆ array64 (hp - 2304#64) ext_n ⋆ ArrSet h_n bbTopArrs vs_n ⋆
       F hp h_n ⋆ R) mn := by
-  have hst_n : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h_n ext_s vs_n :=
-    { m6_geom := hst_s.m6_geom
-      ext_rel := hst_s.ext_rel
+  have hst_n : BbLoopState HFr ExtRel F0 F_cur hp h0 ext0 vs0 h_n ext_n vs_n :=
+    { m6_geom := hm6_n
+      ext_rel := hExt.trans hst_s.ext_rel hextr_n
       hdr_fr := hOps.trans hst_s.hdr_fr hpost_n.hdr_fr
       bounds := hpost_n.bounds
       m6_caps := denseM6CapBounds_of_cfg (hOps.cfg hpost_n.hdr_fr) hst_s.m6_caps
       arrs_ok := hpost_n.arrs_ok
       witness := hpost_n.witness
-      watch_ok := hpost_n.watch_ok
+      watch_ok := fun _ => hpost_n.watch_ok
       mrk_zero := hpost_n.mrk_zero
       arena_nodup := hpost_n.arena_nodup
       last_learned_wf := hpost_n.last_learned_wf
@@ -707,7 +710,7 @@ private theorem bb_top_roundPost_to_state {HFr : FullHdr → FullHdr → Prop}
       fuel_le := by rw [hpost_n.fuel_eq]; exact hst_s.fuel_le
       lit_mark_eq := hpost_n.lit_mark_eq.trans hst_s.lit_mark_eq
       glue_used23_eq := hpost_n.glue_used23_eq.trans hst_s.glue_used23_eq }
-  exact ⟨hst_n, hOps.cur_vars hpost_n.hdr_fr, by framecalc using hm_n⟩
+  exact ⟨hst_n, hOps.cur_vars hpost_n.hdr_fr, hm_n⟩
 
 private theorem bb_top_init_state {HFr : FullHdr → FullHdr → Prop}
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -907,7 +910,7 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
     (hAssign : Γ.Has "kissat_assign_unit" (bbTopAssignUnitSpecWith F))
     (hSched : Γ.Has "kissat_schedule_backbone_candidates" (bbTopSchedSpecWith F FlEq))
     (hKeep : Γ.Has "kissat_keep_backbone_candidates" (bbTopKeepSpecWith F KBnd))
-    (hRound : Γ.Has "kissat_backbone_round" (bbTopRoundSpecWith F HFr))
+    (hRound : Γ.Has "kissat_backbone_round" (bbTopRoundSpecWith F HFr ExtRel))
     (hWm4Get : Γ.Has "kissat_get_watermark4" (bbTopWm4GetSpecWith F))
     (hWm4Set : Γ.Has "kissat_set_watermark4" (bbTopWm4SetSpecWith F ExtRel))
     (hKBnd : ∀ {h : FullHdr} {vs : ArrVals} {cn : BitVec 64},
@@ -1009,8 +1012,9 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                 m6_caps := denseM6CapBounds_of_cfg hfr_w.cfg hst4a.m6_caps
                                 arrs_ok := hl_w
                                 witness := { hw_w with }
-                                watch_ok := denseWatchLargeOk_congr hst4a.watch_ok hdm_w
-                                  hfr_w.cur_vars hal_w hoom_w rfl rfl rfl
+                                watch_ok := fun hoom' =>
+                                  denseWatchLargeOk_congr (hst4a.watch_ok (hoom_w.symm.trans hoom'))
+                                    hdm_w hfr_w.cur_vars hal_w hoom_w rfl rfl rfl
                                 mrk_zero := fun v hv => hst4a.mrk_zero v (hmv_w ▸ hv)
                                 arena_nodup := by simpa only [hal_w] using hst4a.arena_nodup
                                 last_learned_wf := by
@@ -1082,7 +1086,7 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                                 (hFlushTrail _ _ _ _ ?_)
                                               dsimp only [Arg.val, vals]
                                               refine bb_top_spec_flush hOps hExt (R := R)
-                                                hst_k hm_k' ?_
+                                                hst_k (by assumption) hm_k' ?_
                                               intro rf h_f ext_f vs_ed_f mf F_cur' hst_f _
                                                 _hdom_f huns_f hm_f
                                               sym =>
@@ -1110,20 +1114,20 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                             omega
                                           refine wp_call_of_spec _ _ (hRound _ _ _ _ ?_)
                                           dsimp only [bbTopRoundSpecWith, Arg.val, vals]
-                                          refine ⟨F0, F_cur, st.h, st.vs,
-                                            array64 (hp - 2304#64) st.ext ⋆ R,
+                                          refine ⟨F0, F_cur, st.h, st.ext, st.vs, R,
+                                            hst_s.m6_geom,
                                             bb_top_to_roundPre hst_s.bounds hst_s.arrs_ok
                                               hst_s.witness hst_s.cur_level_zero hst_s.dense_zero
                                               hst_s.mrk_zero hcn_s hlt_s,
                                             hst_s.bounds, hst_s.arrs_ok, hst_s.witness,
-                                            hst_s.watch_ok, hst_s.arena_nodup,
+                                            hst_s.watch_ok (by assumption), hst_s.arena_nodup,
                                             hst_s.last_learned_wf,
                                             hst_s.dense_zero, by framecalc, ?_⟩
-                                          intro keep_n h_n vs_n mn hpost_n hm_n
+                                          intro keep_n h_n ext_n vs_n mn hm6_n hextr_n hpost_n hm_n
                                           let vs_nm := vs_n
                                           have hpost_st :=
                                             bb_top_roundPost_to_state (F := F) (R := R)
-                                              (mn := mn) hOps hst_s hpost_n
+                                              (mn := mn) hOps hExt hst_s hm6_n hextr_n hpost_n
                                               (by simpa only [Arg.val] using hm_n)
                                           rcases hpost_st with ⟨hst_n, hcv_n, hm_n'⟩
                                           clear hm_n
@@ -1155,13 +1159,13 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                                         let UiBrkPost : BbAssignSt → Mem 64 →
                                                             Prop := fun ast ma =>
                                                           BbLoopState HFr ExtRel F0 F_cur
-                                                            hp h0 ext0 vs0 ast.h st.ext ast.vs ∧
+                                                            hp h0 ext0 vs0 ast.h ext_n ast.vs ∧
                                                           ast.vs.work_stk1 = vs_nm.work_stk1 ∧
                                                           ast.vs.work_stk2 = vs_nm.work_stk2 ∧
                                                           (ast.res = 1#64 ∨ ast.res = 20#64) ∧
                                                           (ast.res = 20#64 → F0.Unsat) ∧
                                                           (Eq (ast.h.At hp) ⋆
-                                                            array64 (hp - 2304#64) st.ext ⋆
+                                                            array64 (hp - 2304#64) ext_n ⋆
                                                             ArrSet ast.h bbTopArrs ast.vs ⋆
                                                             F hp ast.h ⋆ R) ma
                                                         let UiLpInv : BbAssignSt → Mem 64 → Prop :=
@@ -1187,7 +1191,7 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                                             fsteps_nogrp
                                                             · ftactic =>
                                                                 exact hB ⟨keep_n, ast.res, st.rnd,
-                                                                  ast.h, st.ext, ast.vs⟩ ma
+                                                                  ast.h, ext_n, ast.vs⟩ ma
                                                                   ⟨hst_a,
                                                                     (by rw [hcv_a, ← hcv_n]; exact
                                                                       hpost_n.keep_le),
@@ -1313,7 +1317,7 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                                                 ⟨Nat.zero_le _, rfl, hst_n, rfl,
                                                                   rfl, hdom_s, huns_s, hm_n'⟩
                                                     · ftactic =>
-                                                        exact ⟨st.ext, h_n, vs_nm, hst_n,
+                                                        exact ⟨ext_n, h_n, vs_nm, hst_n,
                                                           hpost_n.keep_le, hpost_n.keep_lt,
                                                           hdom_s, huns_s, hm_n'⟩
                                       all_goals ftactic =>
@@ -1361,7 +1365,7 @@ public theorem kissat_binary_clauses_backbone_wp_framed (Γ : Env) (F : Backbone
     (hAssign : Γ.Has "kissat_assign_unit" (bbTopAssignUnitSpecWith F))
     (hSched : Γ.Has "kissat_schedule_backbone_candidates" (bbTopSchedSpecWith F FlEq))
     (hKeep : Γ.Has "kissat_keep_backbone_candidates" (bbTopKeepSpecWith F KBnd))
-    (hRound : Γ.Has "kissat_backbone_round" (bbTopRoundSpecWith F HFr))
+    (hRound : Γ.Has "kissat_backbone_round" (bbTopRoundSpecWith F HFr ExtRel))
     (hWm4Get : Γ.Has "kissat_get_watermark4" (bbTopWm4GetSpecWith F))
     (hWm4Set : Γ.Has "kissat_set_watermark4" (bbTopWm4SetSpecWith F ExtRel))
     (hKBnd : ∀ {h : FullHdr} {vs : ArrVals} {cn : BitVec 64},

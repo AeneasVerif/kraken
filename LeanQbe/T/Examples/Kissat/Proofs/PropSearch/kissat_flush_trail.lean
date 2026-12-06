@@ -209,7 +209,8 @@ private structure FtBtState (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVe
   bounds : PropSearchHdrBounds h1
   lens : ArrLensOk h1 flushTrailArrs vs1
   core : CoreWitnessInv F0 F_cur h1 vs1
-  watch_ok : DenseWatchLargeOk h1 vs1
+  watch_ok_pres : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h1 vs1
+  watch_ok : h1.oom = 0#64 → DenseWatchLargeOk h1 vs1
   nodup : ArenaVarsNodup h1.arena_len.toNat vs1.arena
   arena_perm : ArenaPermEq h0.arena_len.toNat vs0.arena vs1.arena
   unowned : ∀ a, a ∉ flushTrailArrs → vs1 a = vs0 a
@@ -268,7 +269,7 @@ private theorem flushTrail_bt_call_wp {Γ : Env} {X : XPost}
     {j1 : Cont []}
     (hBt : Γ.Has "kissat_backtrack" backtrackSpec)
     (hm6 : M6Geom hp ext) (hb : PropSearchHdrBounds h0) (hl : ArrLensOk h0 flushTrailArrs vs0)
-    (hw : CoreWitnessInv F0 F_cur h0 vs0) (hwat : DenseWatchLargeOk h0 vs0)
+    (hw : CoreWitnessInv F0 F_cur h0 vs0) (hwat : h0.oom = 0#64 → DenseWatchLargeOk h0 vs0)
     (hnd : ArenaVarsNodup h0.arena_len.toNat vs0.arena) (hdm : h0.dense_mode = 0#64)
     (hinc : h0.inconsistent = 0#64) (hcl_nz : h0.cur_level ≠ 0#64)
     (hm : (FlushTrailM6Mem hp h0 ext vs0 ⋆ R) m)
@@ -335,7 +336,7 @@ private theorem flushTrail_bt_call_wp {Γ : Env} {X : XPost}
       heap := hp'
       pos := ps' }
   have hcfg1 : h0.CfgEq h1 := rfl
-  obtain ⟨hb1, hw1, hwat1, hnd1⟩ :=
+  obtain ⟨hb1, hw1, ⟨hwat1_pres, hwat1⟩, hnd1⟩ :=
     coreWitnessInv_of_backtrack_zero (h' := h1) (vs' := vs1)
       hb hl hw hwat hnd hinc hcl_nz rfl rfl rfl rfl hbt rfl
   have hvals_lvl0 := vals_lvl0_pres_of_bt (h1 := h1) (vs1 := vs1) hb hl hw hbt
@@ -376,6 +377,7 @@ private theorem flushTrail_bt_call_wp {Γ : Env} {X : XPost}
     { bounds := hb1
       lens := hl1
       core := hw1
+      watch_ok_pres := hwat1_pres
       watch_ok := hwat1
       nodup := hnd1
       arena_perm := arenaPermEq_refl h0.arena_len.toNat vs0.arena
@@ -410,7 +412,8 @@ private theorem flushTrail_prop_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (∃ F_cur', CoreWitnessInv F0 F_cur' h' vs') →
       (r ≠ 20#64 → CoreWitnessInv F0 F_cur h' vs') →
       (r = 20#64 → CoreWitnessInv F0 F_cur h' vs') →
-      DenseWatchLargeOk h' vs' → ArenaVarsNodup h'.arena_len.toNat vs'.arena →
+      ((DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h' vs') ∧
+        (h'.oom = 0#64 → DenseWatchLargeOk h' vs')) → ArenaVarsNodup h'.arena_len.toNat vs'.arena →
       ArenaPermEq h0.arena_len.toNat vs0.arena vs'.arena →
       (r = 0#64 ∨ r = 1#64 ∨ r = 20#64) → h'.cur_level.toNat ≤ h0.cur_level.toNat →
       h'.fuel.toNat ≤ h0.fuel.toNat →
@@ -457,8 +460,9 @@ private theorem flushTrail_prop_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     framecalc using hm1
   refine ⟨F0, F_cur, h1, ext, vs1, Rpr, hm6, hbt.bounds,
     fun a ha => hbt.lens a (propSearchArrs_subset_flushTrail ha),
-    hbt.core, hbt.watch_ok, hbt.nodup, hbt.dm0, hm_pr, ?_⟩
-  intro pr h2 ext2 vs2 m2 hpost hm2
+    hbt.core, fun _ => hbt.watch_ok h1_oom0, hbt.nodup, hbt.dm0, hm_pr, ?_⟩
+  intro pr h2 ext2 vs2 m2 hpost_fn _ hm2
+  have hpost := hpost_fn (hbt.watch_ok h1_oom0)
   have hcfg2 : h1.CfgEq h2 := hpost.hdr.cfg
   have h2_cl0 : h2.cur_level = 0#64 := (congrArg FullHdr.cur_level hpost.hdr.exact_eq).trans hbt.cl0
   have h2_dm0 : h2.dense_mode = 0#64 := hpost.hdr.dense_mode.trans hbt.dm0
@@ -552,7 +556,7 @@ private theorem flushTrail_prop_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         exact hQ 20#64 h3 ext2 vs2 _ hpost.m6 hext2
           (flushTrailHdrPres_of_bt_prop hbt.h1_bt_hdr hpost.hdr 1#64)
           h3_bounds h3_lens hun2 hgu23_2 ⟨F_cur, h3_cw⟩ (fun hne => absurd rfl hne)
-          (fun _ => h3_cw) h3_wat hpost.nodup hperm2 (Or.inr (Or.inr rfl))
+          (fun _ => h3_cw) ⟨fun _ => h3_wat, fun _ => h3_wat⟩ hpost.nodup hperm2 (Or.inr (Or.inr rfl))
           (by dsimp only [h3, FullHdr.set_inconsistent]; exact hcl_le2)
           hfuel_le2 hvals_lvl0_2
           (fun hcl0 hinc => ⟨hvals_cl0_2 hcl0 hinc, fun _ => h3_te hcl0 hinc⟩) hdz2
@@ -574,7 +578,7 @@ private theorem flushTrail_prop_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           exact hpost.on_2_trail hpr2
         exact hQ 0#64 h2 ext2 vs2 m2 hpost.m6 hext2 hft_pres2 hpost.bounds hl2 hun2 hgu23_2
           ⟨F_cur, hpost.core⟩ (fun _ => hpost.core) (fun h20 => absurd h20 (by decide))
-          hpost.watch_ok hpost.nodup hperm2 (Or.inl rfl) hcl_le2 hfuel_le2 hvals_lvl0_2
+          ⟨fun _ => hpost.watch_ok, fun _ => hpost.watch_ok⟩ hpost.nodup hperm2 (Or.inl rfl) hcl_le2 hfuel_le2 hvals_lvl0_2
           (fun hcl0 hinc => ⟨hvals_cl0_2 hcl0 hinc, fun _ => htr_cl0 hcl0 hinc⟩) hdz2
           (fun h => by cases h) (fun _ => ⟨h2_cl0, h2_inc0, hpost.on_2 hpr2⟩)
           (fun h => by cases h) hm2'
@@ -631,7 +635,7 @@ public theorem kissat_flush_trail_wp (Γ : Env)
         have hinc_nz : h0.inconsistent ≠ 0#64 := by assumption
         have hf0 : F0.Unsat := hw.ext_sound.2 (hw.inconsistent_sound hinc_nz)
         exact hQ 20#64 h0 ext vs0 m hm6 (M6ExtStep.refl h0 ext) (flushTrailHdrPres_refl h0) hb hl
-          (fun _ _ => rfl) rfl ⟨F_cur, hw⟩ (fun hne => absurd rfl hne) (fun _ => hw) hwat hnd
+          (fun _ _ => rfl) rfl ⟨F_cur, hw⟩ (fun hne => absurd rfl hne) (fun _ => hw) ⟨id, hwat⟩ hnd
           (arenaPermEq_refl h0.arena_len.toNat vs0.arena) (Or.inr (Or.inr rfl))
           (Nat.le_refl _) (Nat.le_refl _)
           (fun hinc0 => absurd hinc0 hinc_nz) (fun _ hinc0 => absurd hinc0 hinc_nz)
@@ -658,7 +662,8 @@ public theorem kissat_flush_trail_wp (Γ : Env)
                   rwa [hid] at h1r
                 exact hQ 0#64 h1 ext vs1 m1 hm6 (M6ExtStep.refl h0 ext) hft_pres hbt.bounds
                   hbt.lens hbt.unowned (congrArg (·[23]?) hbt.gu_eq) ⟨F_cur, hbt.core⟩
-                  (fun _ => hbt.core) (fun h20 => absurd h20 (by decide)) hbt.watch_ok
+                  (fun _ => hbt.core) (fun h20 => absurd h20 (by decide))
+                  ⟨hbt.watch_ok_pres, fun h1_oom0 => absurd h1_oom0 hoom_nz⟩
                   hbt.nodup hbt.arena_perm (Or.inl rfl)
                   (by rw [hbt.cl0]; exact Nat.zero_le _) hbt.fuel_le hbt.vals_lvl0_pres
                   (fun hcl0 _ =>
@@ -707,7 +712,7 @@ public theorem kissat_flush_trail_wp (Γ : Env)
                         have h3_cl0 : h3.cur_level = 0#64 := by cases h2; exact hps.cl0
                         exact hQ 1#64 h3 ext2 vs2 _ hps.m6 hps.ext_step hps.hdr_final h3_bounds
                           h3_lens hps.unowned hps.gu23 ⟨F_cur, h3_cw⟩ (fun _ => h3_cw)
-                          (fun h20 => absurd h20 (by decide)) h3_wat hps.nodup
+                          (fun h20 => absurd h20 (by decide)) ⟨fun _ => h3_wat, fun _ => h3_wat⟩ hps.nodup
                           hps.arena_perm (Or.inr (Or.inl rfl))
                           (by rw [h3_cl0]; exact Nat.zero_le _)
                           hps.fuel_le hps.vals_lvl0_pres
@@ -749,7 +754,7 @@ public theorem kissat_flush_trail_wp (Γ : Env)
                             unowned := hbt.unowned
                             gu23 := congrArg (·[23]?) hbt.gu_eq
                             core := hbt.core
-                            watch_ok := hbt.watch_ok
+                            watch_ok := hbt.watch_ok h1_oom0
                             nodup := hbt.nodup
                             arena_perm := hbt.arena_perm
                             vals_lvl0_pres := hbt.vals_lvl0_pres
@@ -778,6 +783,7 @@ public theorem kissat_flush_trail_wp (Γ : Env)
                   { bounds := hb
                     lens := hl
                     core := hw
+                    watch_ok_pres := id
                     watch_ok := hwat
                     nodup := hnd
                     arena_perm := arenaPermEq_refl h0.arena_len.toNat vs0.arena

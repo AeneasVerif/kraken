@@ -127,7 +127,7 @@ public structure VivTierInv (F0 : CNF Nat) (hp : BitVec 64) (h0 : FullHdr)
   alen : h.arena_len = h0.arena_len
   refs : arenaClauseRefs vs.arena h.arena_len.toNat =
     arenaClauseRefs vs0.arena h0.arena_len.toNat
-  dw : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h vs
+  dw : DenseWatchLargeOk h vs
   unowned : ∀ a, a ∉ vivFullArrs → vs a = vs0 a
   gu23 : vs.glue_used[23]? = vs0.glue_used[23]?
   bn_le : bn.toNat ≤ h.red_cap.toNat
@@ -468,7 +468,7 @@ public theorem viv_tier_of_clause {F0 : CNF Nat} {F_cur : List (List Nat)}
     extl := hext'.trans hinv.extl
     alen := hal'.trans hinv.alen
     refs := harefs.trans hinv.refs
-    dw := fun hdw0 => hdw' (hinv.dw hdw0)
+    dw := hdw' hinv.dw
     unowned := fun a ha => (hun a ha).trans (hinv.unowned a ha)
     gu23 := hgu'.trans hinv.gu23
     bn_le := by rw [hrc]; exact hinv.bn_le
@@ -512,7 +512,7 @@ public theorem viv_tier_of_prop {F0 : CNF Nat} {F_cur : List (List Nat)}
     extl := hvp.hdr.extend_len.trans hinv.extl
     alen := hvp.arena_len.trans hinv.alen
     refs := by rw [hvp.arena_len, hvp.arena_perm.1]; exact hinv.refs
-    dw := fun hdw0 => hvp.watch_ok (hinv.dw hdw0)
+    dw := hvp.watch_ok hinv.dw
     unowned := fun a ha =>
       (hvp.unowned a (fun hs => ha (propSearchArrs_sub_full hs))).trans (hinv.unowned a ha)
     gu23 := hvp.glue_used_23_eq.trans hinv.gu23
@@ -536,7 +536,7 @@ public abbrev VivTierPost (F0 : CNF Nat) (hp : BitVec 64) (h0 : FullHdr)
     h'.extend_len = h0.extend_len → h'.arena_len = h0.arena_len →
     arenaClauseRefs vs'.arena h'.arena_len.toNat =
       arenaClauseRefs vs0.arena h0.arena_len.toNat →
-    (DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h' vs') →
+    ((h0.oom = 0#64 → DenseWatchLargeOk h0 vs0) → h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
     (∀ a, a ∉ vivFullArrs → vs' a = vs0 a) →
     vs'.glue_used[23]? = vs0.glue_used[23]? →
     (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) → (r = 20#64 → F0.Unsat) →
@@ -582,8 +582,9 @@ public theorem viv_tier_set_res_sz_probing {F0 : CNF Nat} {hp : BitVec 64} {h0 h
   have htl' : h'.tmp_len = h.tmp_len := by cases h; rfl
   have hmcl' : h'.min_clr_len = h.min_clr_len := by cases h; rfl
   have hext' : h'.extend_len = h.extend_len := by cases h; rfl
-  have hdw' : DenseWatchLargeOk h0 vs0 → DenseWatchLargeOk h' vs := fun hdw0 =>
-    viv_denseWatchLargeOk_of_arenaKeep (hinv.dw hdw0) hdm' hcv hal (fun ho => by cases h; exact ho)
+  have hdw' : (h0.oom = 0#64 → DenseWatchLargeOk h0 vs0) →
+      h'.oom = 0#64 → DenseWatchLargeOk h' vs := fun _ _ =>
+    viv_denseWatchLargeOk_of_arenaKeep hinv.dw hdm' hcv hal (fun ho => by cases h; exact ho)
       rfl rfl (by rw [hal]) (fun _ _ => ⟨rfl, rfl, rfl⟩)
   rw [ArrSet.congr_hdr hcfg] at hm
   exact hQ res ext h' vs m (hinv.cfg.trans hcfg) hinv.m6 hinv.m6_rel hdb'
@@ -955,7 +956,7 @@ public theorem viv_tier_watch_large_call {Γ : Env} {rs : List Ty} {Q : Post rs}
       nodup := hnd', lm := hpre.lm, mrk := hpre.mrk, dm := hpre.dm, prob := hpre.prob
       fuel := hpre.fuel, tl := hpre.tl, mcl := hpre.mcl, extl := hpre.extl
       alen := hpre.alen, refs := hperm.1.trans hpre.refs
-      dw := fun _ => hdw'
+      dw := hdw'
       unowned := fun a ha => (hun a (fun hs => ha (hsub hs))).trans (hpre.unowned a ha)
       gu23 := hpre.gu23, bn_le := hbn_out
       rr_in := fun k hk => by
@@ -995,7 +996,6 @@ public theorem viv_tier_clause_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (hClause : Γ.Has "kissat_vivify_clause" vivClauseSpec)
     (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs)
-    (hdw0 : DenseWatchLargeOk h0 vs0)
     (hoom : h.oom = 0#64)
     (hcr : cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m)
@@ -1011,7 +1011,7 @@ public theorem viv_tier_clause_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
   have ⟨F_cur, hw⟩ := hinv.core
   refine wp_call_of_spec _ _ (hClause (hp, cref, ()) m _ X
     ⟨F0, F_cur, ext, h, vs, R, hinv.m6, hinv.bounds, hinv.cap, hinv.lens, hw, hinv.fdec,
-      hinv.nodup, hinv.dw hdw0, hinv.lm, hinv.mrk, hinv.dm, hoom, hcr, hm,
+      hinv.nodup, hinv.dw, hinv.lm, hinv.mrk, hinv.dm, hoom, hcr, hm,
       fun r ext' h' vs' m' hcfg hm6' hmrel' hdb' hlen' hw' hfd' hnd' hlm' hmrk' hdm' _ hprob'
         hfl' hal' htl' hmcl' hext' hdw' harefs hrr hun hgu' hret huns hm' => ?_⟩)
   exact hk r ext' h' vs' m'
@@ -1050,7 +1050,7 @@ public theorem viv_tier_set_inconsistent {F0 : CNF Nat} {F_cur : List (List Nat)
     nodup := hinv.nodup, lm := hinv.lm, mrk := hinv.mrk, dm := hinv.dm, prob := hinv.prob
     fuel := hinv.fuel, tl := hinv.tl, mcl := hinv.mcl, extl := hinv.extl, alen := hinv.alen
     refs := hinv.refs
-    dw := fun hdw0 => viv_denseWatchLargeOk_of_arenaKeep (hinv.dw hdw0) rfl rfl rfl
+    dw := viv_denseWatchLargeOk_of_arenaKeep hinv.dw rfl rfl rfl
       (fun ho => ho) rfl rfl rfl (fun _ _ => ⟨rfl, rfl, rfl⟩)
     unowned := hinv.unowned, gu23 := hinv.gu23, bn_le := hinv.bn_le, rr_in := hinv.rr_in }
 
@@ -1059,7 +1059,6 @@ public theorem viv_tier_prop_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     {vs0 vs : ArrVals} {ext0 ext : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (hProp : Γ.Has "kissat_propagate_ignore" vivPropIgnoreSpec)
     (hinv : VivTierInv F0 hp h0 vs0 ext0 bn ext h vs)
-    (hdw0 : DenseWatchLargeOk h0 vs0)
     (hl0 : h.cur_level = 0#64)
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m)
     (k : Tup Val [i64] → Expr Val Cont rs)
@@ -1077,7 +1076,7 @@ public theorem viv_tier_prop_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   refine wp_call_of_spec _ _ (hProp (hp, 0xFFFFFFFF#64, ()) m _ X
     ⟨F0, F_cur, ext, h, vs, ArrSet h (vivFullArrs.filter (· ∉ propSearchArrs)) vs ⋆ R,
       hinv.m6, hinv.bounds, hinv.cap, viv_arrLensOk_subset propSearchArrs_sub_full hinv.lens,
-      hw, hinv.dw hdw0, hinv.nodup, hinv.dm,
+      hw, hinv.dw, hinv.nodup, hinv.dm,
       viv_carve_xin propSearchArrs_sub_full vivFullArrs_nodup propSearchArrs_nodup hm,
       fun r ext' h' vs' m' hvp _ hm' => ?_⟩)
   have hinv' := viv_tier_of_prop hinv hl0 hvp
@@ -1124,7 +1123,7 @@ public theorem viv_tier_of_bt0 {F0 : CNF Nat} {hp bn : BitVec 64} {h0 h h' : Ful
     extl := hext'.trans hinv.extl
     alen := hal'.trans hinv.alen
     refs := by rw [hal', har']; exact hinv.refs
-    dw := fun hdw0 => hdw' (hinv.dw hdw0)
+    dw := hdw' hinv.dw
     unowned := fun a ha => (hun' a ha).trans (hinv.unowned a ha)
     gu23 := by rw [hgu']; exact hinv.gu23
     bn_le := by rw [hrc]; exact hinv.bn_le

@@ -26,12 +26,12 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
-# Closed `421`-Function FrameCalc V2 Certificate & Dual SAT+UNSAT Package (`Proofs.Full`)
+# Closed `454`-Function FrameCalc V2 Certificate & Dual SAT+UNSAT Package (`Proofs.Full`)
 
-Assembles all `421 / 421` functions of `Src.Full.kissatModule` (`408` in `FullLeaf` + `8` in
+Assembles all `454 / 454` functions of `Src.Full.kissatModule` (`441` in `FullLeaf` + `8` in
 `PropSearch` + `5` in `Search`) into `full_moduleOk : ModuleOk fullEnv kissatModule` with
 `0` `Kissat.Proof.*` imports, `0` `public section`, and `<= std3` axioms:
-1. Re-exports `fullLeafFns` (`416` non-`Search` fns), `fullLeafSpecs`, `kissatFns_split`,
+1. Re-exports `fullLeafFns` (`449` non-`Search` fns), `fullLeafSpecs`, `kissatFns_split`,
    `leafTableImpl`, and `leafSat_searchDeps` for `Vibesat.Proofs.Full`.
 2. Closes `full_moduleOk` with dual SAT+UNSAT rows (`Spec.Search.dualSpecs`), exporting both
    `kissatDualPkg : Spec.KissatDualPkg` and `kissatUnsatPkg : Spec.KissatUnsatPkg`.
@@ -52,19 +52,19 @@ open LeanQbe.T.Examples.Kissat.Src.Full
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
-/-! ## 1. `416`-Function Leaf Table & `Search.deps` Exports (for `Vibesat` & `Search`) -/
+/-! ## 1. `449`-Function Leaf Table & `Search.deps` Exports (for `Vibesat` & `Search`) -/
 
-/-- All `40` non-`Search` C0 subsystems (`416` functions = `prePropLeafFns ++ PropSearch ++
+/-- All `40` non-`Search` C0 subsystems (`449` functions = `prePropLeafFns ++ PropSearch ++
 postPropLeafFns`). -/
 @[expose] public def fullLeafFns : List Fn :=
   FullLeaf.prePropLeafFns ++ Src.PropSearch.fns ++ FullLeaf.postPropLeafFns
 
-/-- Exact split of `Src.Full.kissatModule.fns` into `416` leaf functions and `5` `Search` fns. -/
+/-- Exact split of `Src.Full.kissatModule.fns` into `449` leaf functions and `5` `Search` fns. -/
 public theorem kissatFns_split :
     Src.Full.kissatModule.fns = fullLeafFns ++ Src.Search.fns :=
   FullLeaf.kissatFns_split_parts
 
-/-- Combined `416`-row specification table matching `fullLeafFns` 1-to-1. -/
+/-- Combined `449`-row specification table matching `fullLeafFns` 1-to-1. -/
 @[expose] public def fullLeafSpecs : List SpecEntry :=
   FullLeaf.prePropLeafSpecs ++ Spec.PropSearch.specs ++ FullLeaf.postPropLeafSpecs
 
@@ -125,20 +125,24 @@ private theorem propSearchDeps_sat {Γ : Env} (hPre : Γ.Sat FullLeaf.prePropLea
   rcases Env.Sat.append_iff.mp r1 with ⟨r1, _⟩
   rcases Env.Sat.append_iff.mp r1 with ⟨r1, sWatch⟩
   rcases Env.Sat.append_iff.mp r1 with ⟨r1, _⟩
-  rcases Env.Sat.append_iff.mp r1 with ⟨r1, _⟩
+  rcases Env.Sat.append_iff.mp r1 with ⟨r1, sLimits⟩
   rcases Env.Sat.append_iff.mp r1 with ⟨sFloat, _⟩
   intro e he
   simp only [Proofs.PropSearch.deps, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with rfl | rfl | rfl | rfl
+  rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact sWatch _ (by simp [Spec.Watch.specs])
   · exact sFloat _ (by simp [Spec.Float64.specs])
+  · exact sLimits _ (by simp [Spec.Limits.specs])
+  · exact sLimits _ (by simp [Spec.Limits.specs])
   · exact sTiers _ (by simp [Spec.Tiers.specs])
+  · exact sBt _ (by simp [Spec.Backtrack.specs])
   · exact sBt _ (by simp [Spec.Backtrack.specs])
 
 private theorem propSearchBridgeDeps_sat {Γ : Env} (hProp : Γ.Sat Spec.PropSearch.specs) :
     Γ.Sat FullLeaf.propSearchBridgeDeps := by
+  refine Env.Sat.append hProp ?_
   intro e he
-  simp only [FullLeaf.propSearchBridgeDeps, List.mem_cons, List.not_mem_nil, or_false] at he
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) parse_searchPropagate_le
   · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) compact_flushTrail_le
@@ -147,12 +151,12 @@ private theorem propSearchBridgeDeps_sat {Γ : Env} (hProp : Γ.Sat Spec.PropSea
   · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) viv_propIgnore_le
   · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) viv_searchProp_le
   · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) backbone_bbSearchProp_le
+  · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) backbone_bbFlushTrail_le
   · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) transitive_searchPropagate_le
-  · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) dense_flushTrail_le
   · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) dense_searchPropagate_le
   · exact Env.Sat.has_of_le hProp (by simp [Spec.PropSearch.specs]) walk_propBeyond_le
 
-/-- Closed `TableImpl` over all `416` non-`Search` functions (`40` subsystems). -/
+/-- Closed `TableImpl` over all `449` non-`Search` functions (`40` subsystems). -/
 public theorem leafTableImpl (Γ : Env) (hLeaf : Γ.Sat fullLeafSpecs) :
     TableImpl Γ fullLeafFns fullLeafSpecs := by
   have hPre : Γ.Sat FullLeaf.prePropLeafSpecs := hLeaf.left.left
@@ -162,23 +166,26 @@ public theorem leafTableImpl (Γ : Env) (hLeaf : Γ.Sat fullLeafSpecs) :
   have hPs := Proofs.PropSearch.cert Γ (propSearchDeps_sat hPre) hProp
   exact tableImpl_insert_mid preProp_len Proofs.PropSearch.specs_sigs hBase hPs
 
-/-- Discharges all `23` `Proofs.Search.deps` edges directly from `Γ.Sat fullLeafSpecs`. -/
+/-- Discharges all `Proofs.Search.deps` edges directly from `Γ.Sat fullLeafSpecs`. -/
 public theorem leafSat_searchDeps {Γ : Env} (hLeaf : Γ.Sat fullLeafSpecs) :
     Γ.Sat Proofs.Search.deps := by
   have hBase : Γ.Sat FullLeaf.fullLeafSpecs := hLeaf.left.left.append hLeaf.right
+  have hFlush : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec :=
+    Env.Sat.has (e := ⟨"kissat_flush_trail", [i64], [i64], Spec.PropSearch.flushTrailSpec, true⟩)
+      hLeaf.left.right (by simp [Spec.PropSearch.specs]) Spec.PropSearch.flushTrailSpec_xfree
   have hSearchProp : Γ.Has "kissat_search_propagate" Proofs.Search.searchPropagateSpec :=
     Env.Sat.has_of_le (b := true) hLeaf.left.right (by simp [Spec.PropSearch.specs])
       search_searchPropagate_le
-  exact FullLeaf.leafSat_searchDeps hBase hSearchProp
+  exact FullLeaf.leafSat_searchDeps hBase hFlush hSearchProp
 
-/-! ## 2. Closed `421`-Function `ModuleOk` & Dual SAT+UNSAT Package -/
+/-! ## 2. Closed `454`-Function `ModuleOk` & Dual SAT+UNSAT Package -/
 
-/-- Complete `421`-row specification table matching `Src.Full.kissatModule.fns` 1-to-1,
+/-- Complete `454`-row specification table matching `Src.Full.kissatModule.fns` 1-to-1,
 with dual SAT+UNSAT contracts (`Spec.Search.dualSpecs`) at the top level. -/
 @[expose] public def fullSpecs : List SpecEntry :=
   fullLeafSpecs ++ Spec.Search.dualSpecs
 
-/-- Canonical `421`-function host environment for `Src.Full.kissatModule`. -/
+/-- Canonical `454`-function host environment for `Src.Full.kissatModule`. -/
 @[expose] public def fullEnv : Env :=
   Env.ofTable fullSpecs
 
@@ -217,7 +224,7 @@ public theorem fullEnv_noExit :
   fun f _ args m Q X X' h =>
     Env.ofTable_noExit fullSpecs_noExit f.name f.as f.rs args m Q X X' h
 
-/-- Combined `TableImpl` across all `41` `Src.*` modules (`421` functions). -/
+/-- Combined `TableImpl` across all `41` `Src.*` modules (`454` functions). -/
 public theorem fullTableImpl (Γ : Env) (hSat : Γ.Sat fullSpecs) :
     TableImpl Γ kissatModule.fns fullSpecs := by
   have hL : Γ.Sat fullLeafSpecs := hSat.left
@@ -226,7 +233,7 @@ public theorem fullTableImpl (Γ : Env) (hSat : Γ.Sat fullSpecs) :
   exact TableImpl.append_sigs (leafTableImpl Γ hL) fullLeafSpecs_sigs
     (Proofs.Search.dualCert Γ (leafSat_searchDeps hL) hS)
 
-/-- Closed `ModuleOk fullEnv Src.Full.kissatModule` (`421 / 421` functions, `0` `Proof.*`). -/
+/-- Closed `ModuleOk fullEnv Src.Full.kissatModule` (`454 / 454` functions, `0` `Proof.*`). -/
 public theorem full_moduleOk : ModuleOk fullEnv kissatModule :=
   ModuleOk.ofCanonicalTrie kissatModule_checkAcyclicTrie kissatModule_allWf fullSpecs_names
     fullTableImpl
@@ -262,7 +269,7 @@ public theorem fullEnv_solve_bytes_of {a : Tup Val [i64, i64, i64, i64, i64]} {m
     fullEnv "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64] a m Q X :=
   fullEnv_solve_bytes_dual_of (Spec.solveBytesSpec_le_dual a m Q X h)
 
-/-- Canonical dual SAT+UNSAT solver package for all `421` functions of `kissatModule`. -/
+/-- Canonical dual SAT+UNSAT solver package for all `454` functions of `kissatModule`. -/
 @[expose] public def kissatDualPkg : KissatDualPkg where
   mod := kissatModule
   inlPolicy := Src.InlPolicy.kissatInlPolicy
@@ -292,7 +299,7 @@ public theorem fullEnv_solve_bytes_of {a : Tup Val [i64, i64, i64, i64, i64]} {m
 @[expose] public def kissatUnsatPkg : KissatUnsatPkg :=
   kissatDualPkg.toKissatUnsatPkg
 
-/-- Dual SAT+UNSAT arch-free WP soundness for `kissat_solve_bytes` (`421` functions). -/
+/-- Dual SAT+UNSAT arch-free WP soundness for `kissat_solve_bytes` (`454` functions). -/
 public theorem full_solve_bytes_dual_sound
     {cnf_ptr work_ptr fuel : BitVec 64} {cnfBytes : List UInt8}
     {wlen : Nat} {R : Mem 64 → Prop} {m : Mem 64}

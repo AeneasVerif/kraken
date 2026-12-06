@@ -61,7 +61,7 @@ private structure SubstLoopState (HFr : FullHdr → FullHdr → Prop)
   hb : SubstHdrBounds h
   len : ArrLensOk h substArrs vs
   inv : SubstSparseInv F0 h vs
-  wat : DenseWatchLargeOk h vs
+  wat : h.oom = 0#64 → DenseWatchLargeOk h vs
   cl0 : h.cur_level = 0#64
   fuel : h.fuel.toNat ≤ h0.fuel.toNat
   gu : vs.glue_used[23]? = vs0.glue_used[23]?
@@ -212,7 +212,7 @@ private theorem subst_ret_wp {F : SubstExtraFrame} {Γ : Env}
         (m' : Mem 64),
       M6Geom hp ext' → ExtRel ext0 ext' → HFr h0 h' → SubstHdrBounds h' →
       ArrLensOk h' substArrs vs' → SubstSparseInv F0 h' vs' →
-      (r = 1#64 → DenseWatchLargeOk h' vs') → h'.cur_level = 0#64 →
+      (r = 1#64 → h'.oom = 0#64 → DenseWatchLargeOk h' vs') → h'.cur_level = 0#64 →
       h'.fuel.toNat ≤ h0.fuel.toNat → r = 1#64 ∨ r = 20#64 → (r = 20#64 → F0.Unsat) →
       vs'.glue_used[23]? = vs0.glue_used[23]? →
       (SubstM6Mem hp h' ext' substArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m') :
@@ -232,10 +232,11 @@ private theorem subst_ret_wp {F : SubstExtraFrame} {Γ : Env}
         ftactic =>
           rcases hrc with ⟨rfl, hinc⟩ | ⟨rfl, _⟩
           · exact hQ 20#64 hd extd vsd md hsd.m6 hsd.extRel hsd.fr hsd.hb hsd.len hsd.inv
-              (fun _ => hsd.wat) hsd.cl0 hsd.fuel (Or.inr rfl)
+              (fun h => by cases h) hsd.cl0 hsd.fuel (Or.inr rfl)
               (fun _ => subst_exit_unsat hsd.inv hinc) hsd.gu hmd
           · exact hQ 1#64 hd extd vsd md hsd.m6 hsd.extRel hsd.fr hsd.hb hsd.len hsd.inv
-              (fun _ => hsd.wat) hsd.cl0 hsd.fuel (Or.inl rfl) (fun h => by cases h) hsd.gu hmd)
+              (fun _ hoom => hsd.wat hoom) hsd.cl0 hsd.fuel (Or.inl rfl) (fun h => by cases h)
+              hsd.gu hmd)
     (fun _ hJret => by
       sym =>
         fsteps_nogrp
@@ -262,7 +263,7 @@ private theorem subst_post_loop_wp (F : SubstExtraFrame) (hF : SubstExtraFrameOk
         (m' : Mem 64),
       M6Geom hp ext' → ExtRel ext0 ext' → HFr h0 h' → SubstHdrBounds h' →
       ArrLensOk h' substArrs vs' → SubstSparseInv F0 h' vs' →
-      (r = 1#64 → DenseWatchLargeOk h' vs') → h'.cur_level = 0#64 →
+      (r = 1#64 → h'.oom = 0#64 → DenseWatchLargeOk h' vs') → h'.cur_level = 0#64 →
       h'.fuel.toNat ≤ h0.fuel.toNat → r = 1#64 ∨ r = 20#64 → (r = 20#64 → F0.Unsat) →
       vs'.glue_used[23]? = vs0.glue_used[23]? →
       (SubstM6Mem hp h' ext' substArrs vs' ⋆ F hp h' ⋆ R) m' → Q (r, ()) m') :
@@ -294,7 +295,7 @@ private theorem subst_post_loop_wp (F : SubstExtraFrame) (hF : SubstExtraFrameOk
           refine sub_wp_call hFlushTrail ?_
           dsimp only [vals, Arg.val]
           refine ⟨F0, F_cur_c, hc0, extc, vsc, R, hsc.m6, hsc.hb, hsc.len,
-            hspw_c, hsc.wat, hsc.cl0, hmc, ?_⟩
+            hspw_c, hsc.wat (by assumption), hsc.cl0, hmc, ?_⟩
           intro rf hf extf vsf mf hm6f hextf hfrf hbf hlenf hspf hwatf hcl0f
             hflf hguf hmf
           have hm6f_u : (Eq (hf.At hp) ⋆ array64 (hp - 2304#64) extf ⋆
@@ -303,7 +304,7 @@ private theorem subst_post_loop_wp (F : SubstExtraFrame) (hF : SubstExtraFrameOk
           dsimp only [FullHdr.At] at hm6f_u
           have hsf : SubstLoopState HFr ExtRel F0 hp h0 ext0 vs0 hf extf vsf :=
             ⟨hm6f, hExt.trans hsc.extRel hextf, hHFr.trans hsc.fr hfrf,
-             hbf, hlenf, hspf, hwatf, hcl0f, Nat.le_trans hflf hsc.fuel, hguf.trans hsc.gu⟩
+             hbf, hlenf, hspf, fun _ => hwatf, hcl0f, Nat.le_trans hflf hsc.fuel, hguf.trans hsc.gu⟩
           sym =>
             fsteps_nogrp
             · ftactic => exact subst_ret_wp hsf hmf hQ
@@ -335,7 +336,7 @@ private theorem subst_post_loop_wp (F : SubstExtraFrame) (hF : SubstExtraFrameOk
             fsteps_nogrp
             · ftactic =>
                 exact hQ 1#64 hwl extb vswl mwl hsb.m6 hsb.extRel hfr_wl hbwl
-                  hlenwl ⟨F_cur_b, hspwwl⟩ (fun _ => hwatwl) hcl0wl hfl_wl
+                  hlenwl ⟨F_cur_b, hspwwl⟩ (fun _ _ => hwatwl) hcl0wl hfl_wl
                   (Or.inl rfl) (fun h => by cases h) hgu_wl hmwl
             · ftactic =>
                 refine sub_wp_call hGetWm4 ?_
@@ -406,12 +407,12 @@ private theorem subst_post_loop_wp (F : SubstExtraFrame) (hF : SubstExtraFrameOk
                           · ftactic =>
                               have hrp1 : rp = 1#64 := by assumption
                               exact hQ 20#64 hp_out ext_p vsp mp hm6p hext0p hfr0p hbp
-                                hlenp ⟨F_cur_b, hspwp⟩ (fun _ => hwatp) hcl0p hfl0p
+                                hlenp ⟨F_cur_b, hspwp⟩ (fun h => by cases h) hcl0p hfl0p
                                 (Or.inr rfl) (fun _ => hpr1 hrp1) hgup0 hmp
                           · ftactic =>
                               exact ⟨hp_out, ext_p, vsp,
                                 ⟨hm6p, hext0p, hfr0p, hbp, hlenp, ⟨F_cur_b, hspwp⟩,
-                                 hwatp, hcl0p, hfl0p, hgup0⟩, hmp⟩
+                                 fun _ => hwatp, hcl0p, hfl0p, hgup0⟩, hmp⟩
       · ftactic => exact ⟨hb, extb, vsb, hsb, hmb⟩
       · ftactic => exact ⟨hb, extb, vsb, hsb, hmb⟩
       · ftactic => exact ⟨hb, extb, vsb, hsb, hmb⟩
@@ -472,8 +473,8 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
             | glue_used => change (vs0.glue_used.set 34 0#32).length = 64; simp [hgu_len]
             | _ => exact hlen0 _ ha
           have hinv_g := substSparseInv_after_gu34 hinv0
-          have hwat_g : DenseWatchLargeOk h0 vs_g :=
-            denseWatchLargeOk_congr hwat0 rfl rfl rfl rfl rfl rfl rfl
+          have hwat_g : (h0.oom = 0#64 ∨ h0.cur_level ≠ 0#64) → DenseWatchLargeOk h0 vs_g :=
+            fun h => denseWatchLargeOk_congr (hwat0 h) rfl rfl rfl rfl rfl rfl rfl
           have hgu_23 : vs_g.glue_used[23]? = vs0.glue_used[23]? := by
             dsimp only [vs_g]; exact List.getElem?_set_ne (by decide)
           have hm_gu : (SubstM6Mem hp h0 ext1 substArrs vs_g ⋆ F hp h0 ⋆ R) m_gu := by
@@ -504,10 +505,11 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
               fsteps_nogrp
               · ftactic =>
                   exact hQ 1#64 h1 ext1 vs1 m1 hs1.m6 hs1.extRel hs1.fr hs1.hb hs1.len hs1.inv
-                    (fun _ => hs1.wat) hs1.cl0 hs1.fuel (Or.inl rfl) (fun h => by cases h)
-                    hs1.gu hm1
+                    (fun _ hoom => hs1.wat hoom) hs1.cl0 hs1.fuel (Or.inl rfl)
+                    (fun h => by cases h) hs1.gu hm1
               · ftactic =>
                   have hoom1z : h1.oom = 0#64 := by assumption
+                  have hwat1 : DenseWatchLargeOk h1 vs1 := hs1.wat hoom1z
                   refine sub_wp_call hGetWm ?_
                   dsimp only [vals, Arg.val]
                   refine ⟨h1, ext1, vs1, R, by decide, hs1.m6, hs1.hb, hs1.len, hm1, ?_⟩
@@ -517,7 +519,7 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
                       obtain ⟨hi1, _⟩ := hext_w1 hi0
                       rw [hinit_eq hi1]; exact hext_w1 hi0
                   have hs_w1 : SubstLoopState HFr ExtRel F0 hp h0 ext0 vs0 h1 ext1_wm vs1 :=
-                    { hs1 with m6 := hm6_w1, extRel := hext_wm }
+                    { hs1 with m6 := hm6_w1, extRel := hext_wm, wat := fun _ => hwat1 }
                   have hm_w1' : (Eq (h1.At hp) ⋆ array64 (hp - 2304#64) ext1_wm ⋆
                       ArrSet h1 substArrs vs1 ⋆ F hp h1 ⋆ R) m_w1 := by
                     unfold SubstM6Mem at hm_w1; framecalc using hm_w1
@@ -576,7 +578,8 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
                             refine sub_wp_call hTarjan ?_
                             dsimp only [vals, Arg.val]
                             refine ⟨F0, F_cur, hl, vsl, array64 (hp - 2304#64) extl ⋆ R,
-                              hsl.hb, hsl.len, hspw, hsl.wat, hsl.cl0, substM6_focus hml, ?_⟩
+                              hsl.hb, hsl.len, hspw, hsl.wat (by assumption), hsl.cl0,
+                              substM6_focus hml, ?_⟩
                             intro ucnt h2 vs2 m2 hfr2 hb2 hlen2 hspw2 hwat2 hcl02 hfl2 huc_le hus2
                               hrepr2 hnol2_pres hgu2 hm2_f
                             have hfr02 : HFr h0 h2 := hHFr.trans hsl.fr hfr2
@@ -594,7 +597,7 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
                               · ftactic =>
                                   have hinc2 : h2.inconsistent ≠ 0#64 := by assumption
                                   exact hQ 20#64 h2 extl vs2 m2 hsl.m6 hsl.extRel hfr02 hb2 hlen2
-                                    ⟨F_cur, hspw2⟩ (fun _ => hwat2) hcl02 hfl02 (Or.inr rfl)
+                                    ⟨F_cur, hspw2⟩ (fun h => by cases h) hcl02 hfl02 (Or.inr rfl)
                                     (fun _ => hspw2.witness.ext_sound.2
                                       (hspw2.witness.inconsistent_sound hinc2))
                                     hgu02 hm2
@@ -617,7 +620,7 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
                                   have hgu03 := hgu3.trans hgu02
                                   have hs3 : SubstLoopState HFr ExtRel F0 hp h0 ext0 vs0 h3 ext3
                                       vs3 :=
-                                    ⟨hm63, hext03, hfr03, hb3, hlen3, ⟨F_cur, hspw3⟩, hwat3,
+                                    ⟨hm63, hext03, hfr03, hb3, hlen3, ⟨F_cur, hspw3⟩, fun _ => hwat3,
                                      hcl03, hfl03, hgu03⟩
                                   have hnol3 : did_strip = true → ∀ l < 2 * h3.cur_vars.toNat,
                                       Spec.Arena.arenaWatchLargePairs vs3.watch_stk
@@ -628,8 +631,8 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
                                       fsteps_nogrp
                                       ftactic =>
                                         exact hQ 20#64 h3 ext3 vs3 m3 hm63 hext03 hfr03 hb3 hlen3
-                                          ⟨F_cur, hspw3⟩ (fun _ => hwat3) hcl03 hfl03 (Or.inr rfl)
-                                          (fun _ => hfail3 rfl) hgu03 hm3
+                                          ⟨F_cur, hspw3⟩ (fun h => by cases h) hcl03 hfl03
+                                          (Or.inr rfl) (fun _ => hfail3 rfl) hgu03 hm3
                                   · have hm3' : (Eq (h3.At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆
                                         ArrSet h3 substArrs vs3 ⋆ F hp h3 ⋆ R) m3 := by
                                       unfold SubstM6Mem at hm3; framecalc using hm3
@@ -687,8 +690,8 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
                                                         hoom4_nz
                                                     exact ⟨h4, ext4, vs4,
                                                       ⟨hm64, hext04, hfr04, hb4, hlen4,
-                                                       ⟨F_cur, hspw4⟩, hwat4_full, hcl04, hfl04,
-                                                       hgu04⟩,
+                                                       ⟨F_cur, hspw4⟩, fun _ => hwat4_full, hcl04,
+                                                       hfl04, hgu04⟩,
                                                       fun _ hoom4_z => absurd hoom4_z hoom4_nz,
                                                       hm4⟩
                                                 · ftactic =>
@@ -717,8 +720,8 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
                                                     have hs5 : SubstLoopState HFr ExtRel F0 hp h0
                                                         ext0 vs0 h5 ext5 vs5 :=
                                                       ⟨hm65, hext05, hfr05, hb5, hlen5,
-                                                       ⟨F_cur, hspw5⟩, hwat5_full, hcl05, hfl05,
-                                                       hgu05⟩
+                                                       ⟨F_cur, hspw5⟩, fun _ => hwat5_full,
+                                                       hcl05, hfl05, hgu05⟩
                                                     have hm5' : (Eq (h5.At hp) ⋆
                                                         array64 (hp - 2304#64) ext5 ⋆
                                                         ArrSet h5 substArrs vs5 ⋆
@@ -731,7 +734,7 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
                                                         ftactic =>
                                                           exact hQ 20#64 h5 ext5 vs5 m5 hm65
                                                             hext05 hfr05 hb5 hlen5 ⟨F_cur, hspw5⟩
-                                                            (fun _ => hwat5_full) hcl05 hfl05
+                                                            (fun h => by cases h) hcl05 hfl05
                                                             (Or.inr rfl) (fun _ => hfail5 rfl)
                                                             hgu05 hm5
                                                     · sym =>
@@ -837,19 +840,21 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
                   refine sub_wp_call hBacktrack ?_
                   dsimp only [vals, Arg.val]
                   refine ⟨F0, F_cur0, h0, vs_g, array64 (hp - 2304#64) ext1 ⋆ R,
-                    hb0, hlen_g, hspw0, hwat_g, rfl, hcl_ne, substM6_focus hm_gu, ?_⟩
+                    hb0, hlen_g, hspw0, hwat_g (Or.inr hcl_ne), rfl, hcl_ne, substM6_focus hm_gu,
+                    ?_⟩
                   intro h1 vs1 m1 hfr1 hb1 hlen1 hspw1 hwat1 hcl01 hfl1 hgu1 hm1_f
                   sym =>
                     fsteps_nogrp
                     ftactic =>
                       exact ⟨h1, vs1,
-                        ⟨hm6_1, hext01, hfr1, hb1, hlen1, ⟨F_cur0, hspw1⟩, hwat1, hcl01,
+                        ⟨hm6_1, hext01, hfr1, hb1, hlen1, ⟨F_cur0, hspw1⟩, fun _ => hwat1, hcl01,
                          by rw [hfl1]; exact Nat.le_refl _, hgu1.trans hgu_23⟩,
                         substM6_unfocus hm1_f⟩
               · ftactic =>
                   have hcl_z : h0.cur_level = 0#64 := by assumption
                   exact ⟨h0, vs_g,
-                    ⟨hm6_1, hext01, hHFr.refl h0, hb0, hlen_g, hinv_g, hwat_g, hcl_z,
+                    ⟨hm6_1, hext01, hHFr.refl h0, hb0, hlen_g, hinv_g,
+                     fun hoom => hwat_g (Or.inl hoom), hcl_z,
                      Nat.le_refl _, hgu_23⟩, hm_gu⟩
 
 /-- Canonical standalone WP soundness theorem for `kissat_substitute` against

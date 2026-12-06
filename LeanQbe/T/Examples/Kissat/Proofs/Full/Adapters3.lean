@@ -78,6 +78,14 @@ private theorem sep_prep_out {A B C R : Mem 64 → Prop} {m : Mem 64}
     (h : ((A ⋆ C) ⋆ (B ⋆ R)) m) : ((A ⋆ B ⋆ C) ⋆ R) m := by
   rw [← sep_assoc (A ⋆ C) B R, sep_assoc A C B, sep_comm C B, ← sep_assoc A B C] at h; exact h
 
+private theorem sep_prep_swp_in {A B C D R : Mem 64 → Prop} {m : Mem 64}
+    (h : ((A ⋆ B ⋆ C ⋆ D) ⋆ R) m) : ((A ⋆ C) ⋆ (B ⋆ (D ⋆ R))) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem sep_prep_swp_out {A B C D R : Mem 64 → Prop} {m : Mem 64}
+    (h : ((A ⋆ C) ⋆ (B ⋆ (D ⋆ R))) m) : ((A ⋆ B ⋆ C ⋆ D) ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
 private theorem sep_elim_in {A B C1 C2 R : Mem 64 → Prop} {m : Mem 64}
     (h : ((A ⋆ C1) ⋆ (C2 ⋆ (B ⋆ R))) m) : ((A ⋆ B ⋆ C1) ⋆ (C2 ⋆ R)) m := by
   rw [← sep_assoc C2 B R, sep_comm C2 B, sep_assoc B C2 R] at h; exact sep_prep_out h
@@ -134,18 +142,19 @@ private theorem coreWitness_congr_hdr {F0 : CNF Nat} {F_cur : List (List Nat)}
       rw [hcv, hal, hwl, hdm, har, hwv, hws]; exact hw.watches
     cur_level_le := hcl ▸ hte ▸ hw.cur_level_le, trail_lits_lt := hte ▸ hcv ▸ htr ▸ hw.trail_lits_lt
     trail_vars_nodup := hte ▸ htr ▸ hw.trail_vars_nodup, vals_domain := hcv ▸ hva ▸ hw.vals_domain
-    vals_true_iff := hte ▸ hcv ▸ hva ▸ htr ▸ hw.vals_true_iff
-    vals_false_iff := hte ▸ hcv ▸ hva ▸ htr ▸ hw.vals_false_iff
-    lvl_le := hte ▸ hcl ▸ hlv ▸ htr ▸ hw.lvl_le
+    vals_neg_iff := hcv ▸ hva ▸ hw.vals_neg_iff
+    trail_vals_true := hte ▸ hva ▸ htr ▸ hw.trail_vals_true
+    vals_pos_on_trail := hte ▸ hcv ▸ hva ▸ hlv ▸ htr ▸ hw.vals_pos_on_trail
+    vals_lvl_le := hcv ▸ hcl ▸ hva ▸ hlv ▸ hw.vals_lvl_le
     dec_earliest := hte ▸ hlv ▸ hrs ▸ htr ▸ hw.dec_earliest
     levels_inhabited := hcl ▸ hte ▸ hlv ▸ htr ▸ hw.levels_inhabited
-    level0_sound := hte ▸ hlv ▸ htr ▸ hw.level0_sound
+    vals_level0_sound := hcv ▸ hva ▸ hlv ▸ hw.vals_level0_sound
     trail_pos_inv := hte ▸ htp ▸ htr ▸ hw.trail_pos_inv
-    level0_rsn_none := hte ▸ hlv ▸ hrs ▸ htr ▸ hw.level0_rsn_none
+    vals_level0_rsn_none := hcv ▸ hva ▸ hlv ▸ hrs ▸ hw.vals_level0_rsn_none
     frame_trail_lt := hcl ▸ hte ▸ hft ▸ hw.frame_trail_lt
     frame_trail_mono := hcl ▸ hft ▸ hw.frame_trail_mono
     frame_trail_before_lt := hcl ▸ hft ▸ hlv ▸ htr ▸ hw.frame_trail_before_lt
-    reason_inv := by rw [hte, hcv, hal, hrs, htr, hlv, har]; exact hw.reason_inv
+    reason_inv := by rw [hte, hcv, hal, hrs, htr, hlv, har, hva]; exact hw.reason_inv
     reason_lit_mem := by rw [hte, hrs, htr, har]; exact hw.reason_lit_mem
     srch_ok := by rw [hal, har]; exact hw.srch_ok }
 
@@ -164,15 +173,15 @@ public theorem search_sparseCollect_le :
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hsb, hlen, hs, hcl0, hm, hQ⟩
   obtain ⟨F_cur, hw⟩ := hs
   have hsub : Spec.Collect.sparseCollectArrs ⊆ Spec.Search.preprocessArrs := by decide
-  have hm00 := sep_prep_in (by simpa only [Spec.Search.SearchPrepMem] using hm)
+  have hm00 := sep_prep_swp_in (by simpa only [Spec.Search.SearchPrepMem] using hm)
   refine sparseCollect_core_le searchPrepArrs_nodup hsub hsb.dense (searchM6CapBounds hsb)
     hlen (hw.witness.toLevel0 hcl0) hw.arena_nodup hw.dense_zero hm00 ?_
-  intro r h' vs' m' hfr hb' hlen' hl0' hdw' hnd' hll' hdm' hfl' hte' hret h01 h1 h2 h3 hunown hm'
-  have e_ft : vs'.frame_trail = vs.frame_trail := hunown .frame_trail (by decide)
-  have hcw' := hl0'.toCore (by
-    rw [e_ft]; exact Nat.le_trans (hw.witness.frame_trail_lt 0 (Nat.zero_le _)) hte')
+  intro r h' vs' m' hfr hb' hlen' hl0' hdw' hnd' hll' hdm' hfl' hte' hret h01 h1 hvp h1u h2 h3
+    hunown hm'
+  have hcw' := hl0'.toCore0
   have hmv : h'.max_vars = h.max_vars := congrArg Spec.FullHdrCfg.max_vars hfr.cfg
   have hex : h'.extend_cap = h.extend_cap := congrArg Spec.FullHdrCfg.extend_cap hfr.cfg
+  have e_gu : vs'.glue_used = vs.glue_used := hunown .glue_used (by decide)
   have hsb' := searchHdrBounds_of_cfg hfr.cfg hsb hb'
     (by rw [hfr.tmp_len, hmv]; exact hsb.tmp_len_le)
     (by rw [hfr.min_clr_len, hmv]; exact hsb.min_clr_len_le)
@@ -182,9 +191,13 @@ public theorem search_sparseCollect_le :
       marks_clear := marksClear_congr hmv (hunown .mark (by decide))
         (hunown .lit_mark (by decide)) hw.marks_clear
       arena_nodup := hnd', last_learned := hll'
-      extend_len_le := by rw [hfr.extend_len, hex]; exact hw.extend_len_le, dense_zero := hdm' }⟩
+      extend_len_le := by rw [hfr.extend_len, hex]; exact hw.extend_len_le
+      dense_zero := hdm'
+      swp_sched_len_le := by rw [e_gu, hmv]; exact hw.swp_sched_len_le }⟩
+  rw [← swpSchedRegion_cfgEq hfr.cfg] at hm'
   exact hQ r h' ext vs' m' hm6 hfr.cfg hsb' hlen' hs' hfr.cur_vars hl0'.cur_level_zero hfl'
-    hret h01 h1 h2 h3 (sep_prep_out hm')
+    hret h01 (hvp hcl0) (fun hr1 => let ⟨l, hl, hv1, hv0⟩ := h1u hr1; ⟨l, hl, hv1, hv0 hcl0⟩)
+    h2 h3 (sep_prep_swp_out hm')
 
 public theorem search_scaleDeltaProbe_le :
     Proofs.Search.scaleDeltaProbeSpec.Le Spec.Limits.scaleDeltaProbeSpec := by
@@ -201,27 +214,31 @@ public theorem search_probe_le :
     { dense := hsb.dense, caps := searchM6CapBounds hsb, tmp_len_le := hsb.tmp_len_le
       min_clr_len_le := hsb.min_clr_len_le, extend_cap_lt := hsb.extend_cap_lt
       red_cap_lt := hsb.red_cap_lt, extend_len_le := hw.extend_len_le },
-    har_eq ▸ hlen, ⟨F_cur, ⟨hw.witness, hw.watch_ok, hcl0, hw.marks_clear, hw.arena_nodup,
-      hw.last_learned, hw.dense_zero⟩⟩, hm0, ?_⟩
+    har_eq ▸ hlen, ⟨F_cur, ⟨hw.witness, fun _ => hw.watch_ok, hcl0, hw.marks_clear,
+      hw.arena_nodup, hw.last_learned, hw.dense_zero, hw.swp_sched_len_le⟩⟩, hm0, ?_⟩
   intro r h' ext' vs' m' hm6' hcfg hpb' hlen' hfl' hret h20 h1 hm'
   have hsb' := searchHdrBounds_of_cfg hcfg hsb hpb'.dense hpb'.tmp_len_le hpb'.min_clr_len_le
   have hm'' : (Spec.Search.SearchPrepMem hp h' ext' vs' ⋆ R) m' := by
     simpa only [Spec.Search.SearchPrepMem, Spec.Probe.ProbeMem, har_eq] using hm'
-  refine hQ r h' ext' vs' m' hm6' hcfg hsb' (har_eq ▸ hlen') hfl' hret h20 (fun hr1 => ?_) hm''
+  refine hQ r h' ext' vs' m' hm6' hcfg hsb' (har_eq ▸ hlen') hfl' hret h20
+    (fun hr1 hinc => (h1 hr1).choose_spec.witness.ext_sound.2
+      ((h1 hr1).choose_spec.witness.inconsistent_sound hinc))
+    (fun hr1 hoom' => ?_) hm''
   obtain ⟨Fc', hp'⟩ := h1 hr1
   exact ⟨⟨Fc',
-    { witness := hp'.witness, watch_ok := hp'.watch_ok
+    { witness := hp'.witness, watch_ok := hp'.watch_ok hoom'
       frame_dec_ok := Spec.Search.searchFrameDecOk_of_zero hp'.cur_level_zero _
       marks_clear := hp'.marks_clear, arena_nodup := hp'.arena_nodup
       last_learned := hp'.last_learned, extend_len_le := hpb'.extend_len_le
-      dense_zero := hp'.dense_zero }⟩, hp'.cur_level_zero⟩
+      dense_zero := hp'.dense_zero
+      swp_sched_len_le := hp'.swp_sched_len_le }⟩, hp'.cur_level_zero⟩
 
 public theorem search_backtrack_le :
     Proofs.Search.backtrackSpec.Le Spec.Backtrack.backtrackSpec := by
   rintro ⟨hp, tl, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, htl_le, hm6, hsb, hlen, hs, hm, hQ⟩
   obtain ⟨F_cur, hw⟩ := hs
   have hsub : backtrackArrs ⊆ Spec.Search.preprocessArrs := by decide
-  have hm0 := sep_prep_in (by simpa only [Spec.Search.SearchPrepMem] using hm)
+  have hm0 := sep_prep_swp_in (by simpa only [Spec.Search.SearchPrepMem] using hm)
   refine backtrack_cw_le searchPrepArrs_nodup hsub (dimacs2_lt_i31 hsb.dense.max_vars_lt)
     hsb.dense.cur_vars_le hsb.dense.trail_end_le hsb.dense.propagated_le hlen hw.witness hm0 ?_
   intro h' vs' m' bm hlen' hcw' hunown hm'
@@ -235,6 +252,7 @@ public theorem search_backtrack_le :
   have e_ll : vs'.last_learned = vs.last_learned := hunown .last_learned (by decide)
   have hcl_le : h'.cur_level.toNat ≤ h.cur_level.toNat := by
     rw [bm.cl_min]; exact Nat.min_le_left _ _
+  have e_gu : vs'.glue_used = vs.glue_used := hunown .glue_used (by decide)
   have hs' : Spec.Search.SearchSparseInv F0 h' vs' := ⟨F_cur,
     { witness := hcw'
       watch_ok := Proofs.Dense.denseWatchLargeOk_congr hw.watch_ok bm.dm bm.df.cur_vars
@@ -246,9 +264,11 @@ public theorem search_backtrack_le :
       arena_nodup := by rw [har', bm.al]; exact hw.arena_nodup
       last_learned := by rw [har', e_ll, bm.al]; exact hw.last_learned
       extend_len_le := by rw [bm.df.extend_len, hex]; exact hw.extend_len_le
-      dense_zero := by rw [bm.dm]; exact hw.dense_zero }⟩
+      dense_zero := by rw [bm.dm]; exact hw.dense_zero
+      swp_sched_len_le := by rw [e_gu, hmv]; exact hw.swp_sched_len_le }⟩
+  rw [← swpSchedRegion_cfgEq bm.df.cfg] at hm'
   exact hQ h' ext vs' m' hm6 bm.df.cfg hsb' hlen' hs' bm.cl_min bm.fl bm.oom bm.inc
-    (sep_prep_out hm')
+    (sep_prep_swp_out hm')
 
 public theorem search_eliminate_le :
     Proofs.Search.eliminateSpec.Le Spec.Eliminate.eliminateSpec := by
@@ -256,17 +276,18 @@ public theorem search_eliminate_le :
   obtain ⟨F_cur, hw⟩ := hs
   have hsub : Spec.Eliminate.eliminateArrs ⊆ Spec.Search.preprocessArrs := by decide
   have helnd : Spec.Eliminate.eliminateArrs.Nodup := Spec.Eliminate.eliminateArrs_nodup
-  have hm00 := sep_prep_in (by simpa only [Spec.Search.SearchPrepMem] using hm)
+  have hm00 := sep_prep_swp_in (by simpa only [Spec.Search.SearchPrepMem] using hm)
   have hm0 := sep_elim_in (arrSet_carve_mem hsub searchPrepArrs_nodup helnd hp h vs hm00)
   have hem : Spec.Eliminate.ElimM6CapBounds h :=
     { vars := { elim := { scratch_cap_lt := hsb.scratch_cap_lt, extend_cap_lt := hsb.extend_cap_lt
                           extend_len_le := hw.extend_len_le, tmp_len_le := hsb.tmp_len_le }
                 red_cap_lt := hsb.red_cap_lt }, delayed_cap_lt := hsb.delayed_cap_lt }
   refine ⟨h, F0, ext, vs,
-    ArrSet h (Spec.Search.preprocessArrs.filter (· ∉ Spec.Eliminate.eliminateArrs)) vs ⋆ R,
+    ArrSet h (Spec.Search.preprocessArrs.filter (· ∉ Spec.Eliminate.eliminateArrs)) vs ⋆
+      (swpSchedRegion h ⋆ R),
     hm6, hsb.dense, hem, arrLensOk_sub hsub hlen, ⟨F_cur, hw.witness⟩, hw.watch_ok,
     hw.marks_clear.2, hw.arena_nodup, hw.last_learned, hcl0, hw.dense_zero, hm0, ?_⟩
-  intro r h' ext' vs' m' hm6' _ hef hb' hlen' hcwex' hdw' hlm' hnd' hll' hret h20 hm'
+  intro r h' ext' vs' m' hm6' _ hef hb' hlen' hcwex' hdw' hlm' hnd' hll' hret h20 hgu23' hm'
   obtain ⟨F_cur', hcw'⟩ := hcwex'
   let vs'' := patchArr Spec.Eliminate.eliminateArrs vs' vs
   have hm2 := arrSet_merge_mem hsub searchPrepArrs_nodup helnd hp
@@ -278,6 +299,8 @@ public theorem search_eliminate_le :
   have e_ar : vs''.arena = vs'.arena := patchArr_mem (a := .arena) (by decide)
   have e_wv : vs''.watch_vec = vs'.watch_vec := patchArr_mem (a := .watch_vec) (by decide)
   have e_ws : vs''.watch_stk = vs'.watch_stk := patchArr_mem (a := .watch_stk) (by decide)
+  have e_gu : vs''.glue_used[23]? = vs.glue_used[23]? := by
+    rw [show vs''.glue_used = vs'.glue_used from patchArr_mem (a := .glue_used) (by decide), hgu23']
   have hcw'' := coreWitness_congr_hdr rfl rfl rfl rfl rfl rfl rfl
     (patchArr_mem (a := .values) (by decide)) (patchArr_mem (a := .level) (by decide))
     (patchArr_mem (a := .reason) (by decide)) (patchArr_mem (a := .trail) (by decide))
@@ -286,18 +309,24 @@ public theorem search_eliminate_le :
   have e_mk : vs''.mark = vs.mark := patchArr_not_mem (a := .mark) (by decide)
   have e_lm : vs''.lit_mark = vs'.lit_mark := patchArr_mem (a := .lit_mark) (by decide)
   have e_ll : vs''.last_learned = vs'.last_learned := patchArr_mem (a := .last_learned) (by decide)
-  have hs' : Spec.Search.SearchSparseInv F0 h' vs'' := ⟨F_cur',
-    { witness := hcw''
-      watch_ok := Proofs.Dense.denseWatchLargeOk_congr hdw' rfl rfl rfl rfl e_ar e_wv e_ws
-      frame_dec_ok := Spec.Search.searchFrameDecOk_of_zero hef.cur_level_zero _
-      marks_clear :=
-        ⟨by unfold Spec.Search.VarMarksClear at *; rw [e_mk, hmv]; exact hw.marks_clear.1,
-         by unfold Spec.Search.LitMarksClear; rw [e_lm]; exact hlm'⟩
-      arena_nodup := by rw [e_ar]; exact hnd'
-      last_learned := by rw [e_ar, e_ll]; exact hll'
-      extend_len_le := hef.extend_len_le, dense_zero := hef.dense_mode_zero }⟩
-  exact hQ r h' ext' vs'' m' hm6' hef.cfg hsb' hlen'' hs' hef.cur_level_zero hef.fuel_le hret
-    h20 (sep_prep_out hm2)
+  have hcw_incons : h'.inconsistent ≠ 0#64 → F0.Unsat :=
+    fun hinc => hcw''.ext_sound.2 (hcw''.inconsistent_sound hinc)
+  have hs' : r = 1#64 → h'.oom = 0#64 → Spec.Search.SearchSparseInv F0 h' vs'' := fun hr1 hoom =>
+    ⟨F_cur',
+      { witness := hcw''
+        watch_ok := Proofs.Dense.denseWatchLargeOk_congr (hdw' hr1 hoom) rfl rfl rfl rfl
+          e_ar e_wv e_ws
+        frame_dec_ok := Spec.Search.searchFrameDecOk_of_zero hef.cur_level_zero _
+        marks_clear :=
+          ⟨by unfold Spec.Search.VarMarksClear at *; rw [e_mk, hmv]; exact hw.marks_clear.1,
+           by unfold Spec.Search.LitMarksClear; rw [e_lm]; exact hlm'⟩
+        arena_nodup := by rw [e_ar]; exact hnd'
+        last_learned := by rw [e_ar, e_ll]; exact hll'
+        extend_len_le := hef.extend_len_le, dense_zero := hef.dense_mode_zero
+        swp_sched_len_le := by rw [e_gu, hmv]; exact hw.swp_sched_len_le }⟩
+  rw [← swpSchedRegion_cfgEq hef.cfg] at hm2
+  exact hQ r h' ext' vs'' m' hm6' hef.cfg hsb' hlen'' hef.fuel_le hret h20 hcw_incons
+    (fun hr1 hoom => ⟨hs' hr1 hoom, hef.cur_level_zero⟩) (sep_prep_swp_out hm2)
 
 public theorem search_classify_le :
     (Proofs.Search.m6ScalarUpdateSpec []).Le Spec.Internal.kissatClassifySpec := by
@@ -343,11 +372,12 @@ public theorem search_restart_le :
   obtain ⟨F_cur, hw⟩ := hs
   have hsub : Spec.Restart.restartArrs ⊆ Spec.Search.searchArrs := by decide
   have hrnd : Spec.Restart.restartArrs.Nodup := by decide
-  have hm00 := sep_prep_in (by simpa only [Spec.Search.SearchMem] using hm)
+  have hm00 := sep_prep_swp_in (by simpa only [Spec.Search.SearchMem] using hm)
   have hm0 := arrSet_carve_mem hsub searchArrs_nodup hrnd hp h vs hm00
   refine ⟨F0, F_cur, h, vs,
     ArrSet h (Spec.Search.searchArrs.filter (· ∉ Spec.Restart.restartArrs)) vs ⋆
-      (array64 (hp - 2304#64) ext ⋆ R), hsb.dense, arrLensOk_sub hsub hlen, hw.witness, hm0, ?_⟩
+      (array64 (hp - 2304#64) ext ⋆ (swpSchedRegion h ⋆ R)),
+    hsb.dense, arrLensOk_sub hsub hlen, hw.witness, hm0, ?_⟩
   intro h' vs' m' hrpst hm'
   let vs'' := patchArr Spec.Restart.restartArrs vs' vs
   have hcf : h.CfgEq h' := by rw [hrpst.hdr_eq]; rfl
@@ -368,6 +398,9 @@ public theorem search_restart_le :
     (patchArr_mem (a := .frame_dec) (by decide)).trans hrpst.read_only_eq.2.2.1
   have e_ll : vs''.last_learned = vs.last_learned :=
     patchArr_not_mem (a := .last_learned) (by decide)
+  have e_gu : vs''.glue_used[23]? = vs.glue_used[23]? := by
+    rw [show vs''.glue_used = vs'.glue_used from patchArr_mem (a := .glue_used) (by decide)]
+    exact hrpst.gu_pres 23 (by decide)
   have hs' : Spec.Search.SearchSparseInv F0 h' vs'' := ⟨F_cur,
     { witness := coreWitness_patch_unowned hrpst.witness hrpst.unowned_eq
       watch_ok := Proofs.Dense.denseWatchLargeOk_congr hw.watch_ok hdm_eq hcv_eq har_eq hoom_eq
@@ -379,9 +412,11 @@ public theorem search_restart_le :
       arena_nodup := by rw [e_ar, har_eq]; exact hw.arena_nodup
       last_learned := by rw [e_ar, e_ll, har_eq]; exact hw.last_learned
       extend_len_le := by rw [hrpst.hdr_eq]; exact hw.extend_len_le
-      dense_zero := by rw [hrpst.hdr_eq]; exact hw.dense_zero }⟩
+      dense_zero := by rw [hrpst.hdr_eq]; exact hw.dense_zero
+      swp_sched_len_le := by rw [e_gu, hmv]; exact hw.swp_sched_len_le }⟩
+  rw [← swpSchedRegion_cfgEq hcf] at hm2
   exact hQ h' ext vs'' m' hm6 hcf hsb' hlen'' hs' (by rw [hrpst.hdr_eq]; rfl)
-    hrpst.cur_level_le (sep_prep_out hm2)
+    hrpst.cur_level_le (sep_prep_swp_out hm2)
 
 private theorem searchReorderOk {h : Spec.FullHdr} {vs : Spec.ArrVals}
     (hd : Spec.Dense.DenseHdrBounds h) (hl : Spec.Dense.ArrLensOk h Spec.Search.searchArrs vs) :
@@ -407,7 +442,7 @@ private theorem searchReorderOk {h : Spec.FullHdr} {vs : Spec.ArrVals}
   have l_ps := hl .pos (by decide); change vs.pos.length = h.max_vars.toNat at l_ps
   exact
     { cur_vars_lt := by omega, arena_len_lt := by omega, wlen_lt := by omega
-      vals_len := by omega, flags_len := by omega
+      vals_len := by omega, vals_lt := by omega, flags_len := by omega
       arena_ok := { len_le := hal, cap := l_ar, cap_lt := by omega }
       wvec_len := by omega, wstk_len := by omega, wsort_len := by omega
       q_prev_len := by omega, q_next_len := by omega, q_stamp_len := by omega
@@ -420,12 +455,14 @@ public theorem search_reorder_le :
   obtain ⟨F_cur, hw⟩ := hs
   have hsub : Spec.Reorder.reorderArrs ⊆ Spec.Search.searchArrs := by decide
   have hrnd : Spec.Reorder.reorderArrs.Nodup := by decide
-  have hm00 := sep_prep_in (by simpa only [Spec.Search.SearchMem] using hm)
+  have hm00 := sep_prep_swp_in (by simpa only [Spec.Search.SearchMem] using hm)
   have hm0 : (Spec.Reorder.ReorderMem hp h vs ⋆ (ArrSet h (Spec.Search.searchArrs.filter
-      (· ∉ Spec.Reorder.reorderArrs)) vs ⋆ (array64 (hp - 2304#64) ext ⋆ R))) m := by
+      (· ∉ Spec.Reorder.reorderArrs)) vs ⋆ (array64 (hp - 2304#64) ext ⋆
+        (swpSchedRegion h ⋆ R)))) m := by
     unfold Spec.Reorder.ReorderMem; exact arrSet_carve_mem hsub searchArrs_nodup hrnd hp h vs hm00
   refine ⟨h, vs, ArrSet h (Spec.Search.searchArrs.filter (· ∉ Spec.Reorder.reorderArrs)) vs ⋆
-    (array64 (hp - 2304#64) ext ⋆ R), searchReorderOk hsb.dense hlen, hm0, ?_⟩
+    (array64 (hp - 2304#64) ext ⋆ (swpSchedRegion h ⋆ R)), searchReorderOk hsb.dense hlen,
+    hm0, ?_⟩
   intro r h' vs' m' ⟨_, _, _, _, _, _, heq⟩ hap _ hm'
   have hcf : h.CfgEq h' := by rw [heq]; rfl
   let vs'' := patchArr Spec.Reorder.reorderArrs vs' vs
@@ -481,6 +518,7 @@ public theorem search_reorder_le :
   have e_fd : vs''.frame_dec = vs.frame_dec := patchArr_not_mem (a := .frame_dec) (by decide)
   have e_ll : vs''.last_learned = vs.last_learned :=
     patchArr_not_mem (a := .last_learned) (by decide)
+  have e_gu : vs''.glue_used = vs.glue_used := patchArr_not_mem (a := .glue_used) (by decide)
   have hs' : Spec.Search.SearchSparseInv F0 h' vs'' := ⟨F_cur,
     { witness := hcw''
       watch_ok := Proofs.Dense.denseWatchLargeOk_congr hw.watch_ok hdm_eq hcv_eq har_eq hoom_eq
@@ -492,9 +530,11 @@ public theorem search_reorder_le :
       arena_nodup := by rw [e_ar, har_eq]; exact hw.arena_nodup
       last_learned := by rw [e_ar, e_ll, har_eq]; exact hw.last_learned
       extend_len_le := by rw [heq]; exact hw.extend_len_le
-      dense_zero := by rw [heq]; exact hw.dense_zero }⟩
+      dense_zero := by rw [heq]; exact hw.dense_zero
+      swp_sched_len_le := by rw [e_gu, hmv]; exact hw.swp_sched_len_le }⟩
+  rw [← swpSchedRegion_cfgEq hcf] at hm2
   exact hQ r h' ext vs'' m' hm6 hcf hsb' (arrLensOk_patch hcf hlen_sub hlen) hs' hcl_eq hfl_eq
-    (sep_prep_out hm2)
+    (sep_prep_swp_out hm2)
 
 public theorem search_decide_le :
     Proofs.Search.decideSpec.Le Spec.Decide.decideSpec := by
@@ -502,10 +542,11 @@ public theorem search_decide_le :
   obtain ⟨F_cur, hw⟩ := hs
   have hsub : Spec.Decide.decideArrs ⊆ Spec.Search.searchArrs := by decide
   have hdnd : Spec.Decide.decideArrs.Nodup := by decide
-  have hm00 := sep_prep_in (by simpa only [Spec.Search.SearchMem] using hm)
+  have hm00 := sep_prep_swp_in (by simpa only [Spec.Search.SearchMem] using hm)
   have hm0 := sep_elim_in (arrSet_carve_mem hsub searchArrs_nodup hdnd hp h vs hm00)
   refine ⟨F0, F_cur, h, ext, vs,
-    ArrSet h (Spec.Search.searchArrs.filter (· ∉ Spec.Decide.decideArrs)) vs ⋆ R,
+    ArrSet h (Spec.Search.searchArrs.filter (· ∉ Spec.Decide.decideArrs)) vs ⋆
+      (swpSchedRegion h ⋆ R),
     hm6, hsb.dense, arrLensOk_sub hsub hlen, hw.witness, hw.frame_dec_ok, hm0, ?_⟩
   intro r h' ext' vs' m' hm6' hdp _ _ hm'
   let vs'' := patchArr Spec.Decide.decideArrs vs' vs
@@ -520,6 +561,9 @@ public theorem search_decide_le :
   have e_fd : vs''.frame_dec = vs'.frame_dec := patchArr_mem (a := .frame_dec) (by decide)
   have e_ll : vs''.last_learned = vs.last_learned :=
     patchArr_not_mem (a := .last_learned) (by decide)
+  have e_gu : vs''.glue_used[23]? = vs.glue_used[23]? := by
+    rw [show vs''.glue_used = vs'.glue_used from patchArr_mem (a := .glue_used) (by decide)]
+    exact hdp.gu_pres 23 (by decide)
   have hs' : Spec.Search.SearchSparseInv F0 h' vs'' := ⟨F_cur,
     { witness := coreWitness_patch_unowned hdp.witness hdp.unowned_eq
       watch_ok := Proofs.Dense.denseWatchLargeOk_congr hw.watch_ok
@@ -533,9 +577,11 @@ public theorem search_decide_le :
       arena_nodup := by rw [e_ar, har_eq]; exact hw.arena_nodup
       last_learned := by rw [e_ar, e_ll, har_eq]; exact hw.last_learned
       extend_len_le := by rw [hdp.hdr_eq]; exact hw.extend_len_le
-      dense_zero := by rw [hdp.hdr_eq]; exact hw.dense_zero }⟩
+      dense_zero := by rw [hdp.hdr_eq]; exact hw.dense_zero
+      swp_sched_len_le := by rw [e_gu, hmv]; exact hw.swp_sched_len_le }⟩
+  rw [← swpSchedRegion_cfgEq hcf] at hm2
   exact hQ r h' ext' vs'' m' hm6' hcf hsb' (arrLensOk_patch hcf hdp.lens_ok hlen) hs'
-    (by rw [hdp.hdr_eq]; rfl) hdp.ret_cases hdp.on_1 (sep_prep_out hm2)
+    (by rw [hdp.hdr_eq]; rfl) hdp.ret_cases hdp.on_1 (sep_prep_swp_out hm2)
 
 public theorem search_switchMode_le :
     (Proofs.Search.searchM6ScalarSpecWith [] Proofs.Search.empHdrFrame).Le
@@ -544,12 +590,13 @@ public theorem search_switchMode_le :
   obtain ⟨F_cur, hw⟩ := hs
   have hsub : Spec.Restart.switchModeArrs ⊆ Spec.Search.searchArrs := by decide
   have hnd : Spec.Restart.switchModeArrs.Nodup := by decide
-  have hm00 := sep_prep_in (by
+  have hm00 := sep_prep_swp_in (by
     simpa only [Spec.Search.SearchMem, Proofs.Search.empHdrFrame, sep_emp, sep_assoc] using hm)
   have hm0 := sep_elim_in (arrSet_carve_mem hsub searchArrs_nodup hnd hp h vs hm00)
   have hm_in : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
       ArrSet h Spec.Restart.switchModeArrs vs ⋆
-      (ArrSet h (Spec.Search.searchArrs.filter (· ∉ Spec.Restart.switchModeArrs)) vs ⋆ R)) m := by
+      (ArrSet h (Spec.Search.searchArrs.filter (· ∉ Spec.Restart.switchModeArrs)) vs ⋆
+        (swpSchedRegion h ⋆ R))) m := by
     exact sep_cast hm0 (by ac_rfl)
   have hcv_le := hsb.dense.cur_vars_le
   have hmx_lt := hsb.dense.max_vars_lt
@@ -563,14 +610,15 @@ public theorem search_switchMode_le :
       q_stamp_le := (hlen .q_stamp (by decide)).symm ▸ hcv_le
       glue_used_len := hlen .glue_used (by decide) }
   refine ⟨h, ext, vs,
-    ArrSet h (Spec.Search.searchArrs.filter (· ∉ Spec.Restart.switchModeArrs)) vs ⋆ R,
+    ArrSet h (Spec.Search.searchArrs.filter (· ∉ Spec.Restart.switchModeArrs)) vs ⋆
+      (swpSchedRegion h ⋆ R),
     hm6, hsw_ok, hm_in, ?_⟩
   intro h' ext' vs' m' hpst hm'
   have hcf : h.CfgEq h' := by rw [hpst.hdr_eq]; rfl
   let vs'' := patchArr Spec.Restart.switchModeArrs vs' vs
   have hm1 : ((Eq (h'.At hp) ⋆ ArrSet h' Spec.Restart.switchModeArrs vs') ⋆
       (ArrSet h (Spec.Search.searchArrs.filter (· ∉ Spec.Restart.switchModeArrs)) vs ⋆
-        (array64 (hp - 2304#64) ext' ⋆ R))) m' := by
+        (array64 (hp - 2304#64) ext' ⋆ (swpSchedRegion h ⋆ R)))) m' := by
     exact sep_cast hm' (by ac_rfl)
   have hm2 := arrSet_merge_mem hsub searchArrs_nodup hnd hp (h := h) (h' := h') hcf hm1
   have hlen_sub : Spec.Dense.ArrLensOk h' Spec.Restart.switchModeArrs vs' := fun a ha => by
@@ -601,6 +649,9 @@ public theorem search_switchMode_le :
   have e_ws : vs''.watch_stk = vs.watch_stk := patchArr_not_mem (a := .watch_stk) (by decide)
   have e_ll : vs''.last_learned = vs.last_learned :=
     patchArr_not_mem (a := .last_learned) (by decide)
+  have e_gu : vs''.glue_used[23]? = vs.glue_used[23]? := by
+    rw [show vs''.glue_used = vs'.glue_used from patchArr_mem (a := .glue_used) (by decide)]
+    exact hpst.gu_pres 23 (by decide)
   have hmv : h'.max_vars = h.max_vars := congrArg Spec.FullHdrCfg.max_vars hcf
   have hcv' : h'.cur_vars = h.cur_vars := by rw [hpst.hdr_eq]; rfl
   have hal' : h'.arena_len = h.arena_len := by rw [hpst.hdr_eq]; rfl
@@ -633,10 +684,12 @@ public theorem search_switchMode_le :
         rw [e_ar, e_ll, show h'.arena_len = h.arena_len by rw [hpst.hdr_eq]; rfl]
         exact hw.last_learned
       extend_len_le := by rw [hpst.hdr_eq]; exact hw.extend_len_le
-      dense_zero := by rw [hpst.hdr_eq]; exact hw.dense_zero }⟩
+      dense_zero := by rw [hpst.hdr_eq]; exact hw.dense_zero
+      swp_sched_len_le := by rw [e_gu, hmv]; exact hw.swp_sched_len_le }⟩
   have hm_out :
       (Spec.Search.SearchMem hp h' ext' vs'' ⋆ Proofs.Search.empHdrFrame hp h' ⋆ R) m' := by
-    have hm3 := sep_prep_out hm2
+    rw [← swpSchedRegion_cfgEq hcf] at hm2
+    have hm3 := sep_prep_swp_out hm2
     simpa only [Spec.Search.SearchMem, Proofs.Search.empHdrFrame, sep_emp, sep_assoc] using hm3
   exact hQ h' ext' vs'' m' hpst.m6 hvw (by rw [hpst.hdr_eq]; rfl) (by rw [hpst.hdr_eq]; rfl)
     hlen'' hs'' hm_out
@@ -651,11 +704,12 @@ public theorem search_parseDimacsBody_le :
   have hsub : Spec.Parse.parseArrs ⊆ Spec.Search.preprocessArrs := by decide
   have hpnd : Spec.Parse.parseArrs.Nodup := by decide
   have hm00 : ((Eq (h.At hp) ⋆ ArrSet h Spec.Search.preprocessArrs vs) ⋆
-      (array64 (hp - 2304#64) ext ⋆ (bytes cnf_ptr cnfBytes ⋆ R))) m := by
+      (array64 (hp - 2304#64) ext ⋆ (bytes cnf_ptr cnfBytes ⋆ swpSchedRegion h ⋆ R))) m := by
     dsimp only [Spec.Search.SearchPrepMem] at hm; exact sep_cast hm (by ac_rfl)
   have hm0 := arrSet_carve_mem hsub searchPrepArrs_nodup hpnd hp h vs hm00
   have hm_in : (bytes cnf_ptr cnfBytes ⋆ Spec.Parse.ParseM6Mem hp h ext vs ⋆
-      (ArrSet h (Spec.Search.preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆ R)) m := by
+      (ArrSet h (Spec.Search.preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆
+        (swpSchedRegion h ⋆ R))) m := by
     dsimp only [Spec.Parse.ParseM6Mem]; exact sep_cast hm0 (by ac_rfl)
   have hpb : Spec.Parse.ParseHdrBounds h :=
     { dense := hsb.dense, mv_lt := hsb.mv_lt, mv_le_max := by have := hsb.bva_sum; omega
@@ -673,17 +727,20 @@ public theorem search_parseDimacsBody_le :
       arena_len_zero := hal0, oom_zero := hoom0, probing_zero := hprob0
       inconsistent_zero := hinc0, values_zero := hvals0, wvec_zero := hwvec0, sparse := hpsp }
   refine ⟨cnf_ptr, cnfBytes, i0, h, ext, vs,
-    ArrSet h (Spec.Search.preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆ R,
+    ArrSet h (Spec.Search.preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆
+      (swpSchedRegion h ⋆ R),
     hpre, hm_in, ?_⟩
   intro r h' ext' vs' m' hpst hm'
   let vs'' := patchArr Spec.Parse.parseArrs vs' vs
   have hm1 : ((Eq (h'.At hp) ⋆ ArrSet h' Spec.Parse.parseArrs vs') ⋆
       (ArrSet h (Spec.Search.preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆
-        (array64 (hp - 2304#64) ext' ⋆ (bytes cnf_ptr cnfBytes ⋆ R)))) m' := by
+        (array64 (hp - 2304#64) ext' ⋆ (bytes cnf_ptr cnfBytes ⋆ swpSchedRegion h ⋆ R)))) m' := by
     dsimp only [Spec.Parse.ParseM6Mem] at hm'; exact sep_cast hm' (by ac_rfl)
   have hm2 := arrSet_merge_mem hsub searchPrepArrs_nodup hpnd hp (h := h) (h' := h') hpst.cfg hm1
   have hm_out : (bytes cnf_ptr cnfBytes ⋆ Spec.Search.SearchPrepMem hp h' ext' vs'' ⋆ R) m' := by
-    dsimp only [Spec.Search.SearchPrepMem]; exact sep_cast hm2 (by ac_rfl)
+    dsimp only [Spec.Search.SearchPrepMem]
+    rw [← swpSchedRegion_cfgEq hpst.cfg] at hm2
+    exact sep_cast hm2 (by ac_rfl)
   have hmv : h'.max_vars = h.max_vars := congrArg Spec.FullHdrCfg.max_vars hpst.cfg
   have hsb' := searchHdrBounds_of_cfg hpst.cfg hsb hpst.bounds.dense hpst.bounds.tmp_len_le
     (by rw [hpst.min_clr_len, hmv]; exact hsb.min_clr_len_le)
@@ -698,6 +755,9 @@ public theorem search_parseDimacsBody_le :
   have e_mk : vs''.mark = vs'.mark := patchArr_mem (a := .mark) (by decide)
   have e_lm : vs''.lit_mark = vs'.lit_mark := patchArr_mem (a := .lit_mark) (by decide)
   have e_ll : vs''.last_learned = vs'.last_learned := patchArr_mem (a := .last_learned) (by decide)
+  have e_gu : vs''.glue_used[23]? = vs.glue_used[23]? := by
+    rw [show vs''.glue_used = vs'.glue_used from patchArr_mem (a := .glue_used) (by decide),
+      hpst.glue_used23_eq]
   have hcw'' := coreWitness_congr_hdr rfl rfl rfl rfl rfl rfl rfl
     (patchArr_mem (a := .values) (by decide)) (patchArr_mem (a := .level) (by decide))
     (patchArr_mem (a := .reason) (by decide)) (patchArr_mem (a := .trail) (by decide))
@@ -710,7 +770,8 @@ public theorem search_parseDimacsBody_le :
       marks_clear := marksClear_congr rfl e_mk e_lm hw'.marks_clear
       arena_nodup := by rw [e_ar]; exact hw'.arena_nodup
       last_learned := by rw [e_ar, e_ll]; exact hw'.last_learned
-      extend_len_le := hw'.extend_len_le, dense_zero := hw'.dense_zero }⟩, hcl0'⟩
+      extend_len_le := hw'.extend_len_le, dense_zero := hw'.dense_zero
+      swp_sched_len_le := by rw [e_gu, hmv]; exact hw.swp_sched_len_le }⟩, hcl0'⟩
 
 private def initVsOfDynArrs (h : FullHdr)
     (a : Spec.Internal.InitDynArrs h.max_vars.toNat h.arena_cap.toNat h.wcap.toNat
@@ -855,24 +916,31 @@ private theorem init_sparse_inv_empty {h0 : FullHdr} {hp : BitVec 64} {avail : N
       trail_vars_nodup := fun i _ hi => by omega
       vals_domain := fun l _ => by
         left; simp [vs0, initVsOfDynArrs, List.getElem?_replicate]; split <;> rfl
-      vals_true_iff := fun l _ =>
+      vals_neg_iff := fun l _ =>
         ⟨fun h => by
           simp only [vs0, initVsOfDynArrs, List.getElem?_replicate] at h
           split at h <;> exact absurd h (by decide),
-         fun ⟨i, hi, _⟩ => by omega⟩
-      vals_false_iff := fun l _ =>
-        ⟨fun h => by
+         fun h => by
           simp only [vs0, initVsOfDynArrs, List.getElem?_replicate] at h
-          split at h <;> exact absurd h (by decide),
-         fun ⟨i, hi, _⟩ => by omega⟩
-      lvl_le := fun i hi => by omega
+          split at h <;> exact absurd h (by decide)⟩
+      trail_vals_true := fun i hi => by omega
+      vals_pos_on_trail := fun l _ h1 _ => by
+        simp only [vs0, initVsOfDynArrs, List.getElem?_replicate] at h1
+        split at h1 <;> exact absurd h1 (by decide)
+      vals_lvl_le := fun l _ h1 => by
+        simp only [vs0, initVsOfDynArrs, List.getElem?_replicate] at h1
+        split at h1 <;> exact absurd h1 (by decide)
       dec_earliest := fun i _ hi => by omega
       levels_inhabited := fun L h1 hL => by omega
-      level0_sound := fun i hi => by omega
+      vals_level0_sound := fun l _ h1 => by
+        simp only [vs0, initVsOfDynArrs, List.getElem?_replicate] at h1
+        split at h1 <;> exact absurd h1 (by decide)
       trail_pos_inv := fun i hi => by omega
-      level0_rsn_none := fun i hi => by omega
-      frame_trail_lt := fun L _ => by
-        simp [vs0, initVsOfDynArrs, List.getElem?_replicate]; split <;> simp [hte0]
+      vals_level0_rsn_none := fun l _ h1 => by
+        simp only [vs0, initVsOfDynArrs, List.getElem?_replicate] at h1
+        split at h1 <;> exact absurd h1 (by decide)
+      frame_trail_lt := fun L hL => by
+        rw [hcl0] at hL; have hLz : L = 0 := Nat.le_zero.mp hL; subst hLz; simp [hte0]
       frame_trail_mono := fun L1 L2 _ hL2 => by
         simp only [vs0, initVsOfDynArrs, List.getElem?_replicate]
         split <;> split <;> simp
@@ -892,7 +960,11 @@ private theorem init_sparse_inv_empty {h0 : FullHdr} {hp : BitVec 64} {avail : N
         simp only [vs0, initVsOfDynArrs, List.getElem?_replicate]
         split <;> rfl)
       extend_len_le := by rw [hex]; simp
-      dense_zero := hdm }⟩
+      dense_zero := hdm
+      swp_sched_len_le := by
+        have h23 : (List.replicate 64 (0#32 : BitVec 32))[23]? = some 0#32 := rfl
+        change (((List.replicate 64 (0#32 : BitVec 32))[23]?.getD 0#32).toNat ≤ _)
+        rw [h23]; simp }⟩
 
 public theorem search_initWorkspace_le :
     Proofs.Search.initWorkspaceSpec.Le Spec.Internal.kissatInitWorkspaceFullSpec := by
@@ -906,15 +978,35 @@ public theorem search_initWorkspace_le :
     · exact Or.inr fun mv nc rest hp_ => h2 mv nc rest hp_
   · intro h0 ext0 a j rest m' hp hav3456 hext0 hsOk hm'
     let vs0 := initVsOfDynArrs h0 a
-    let Pad := Spec.Internal.initPad h0 (avail.toNat - 2304)
+    let mx0 := h0.max_vars.toNat
+    let used0 := Spec.Internal.fullFixedBytes mx0 + 4 * h0.arena_cap.toNat + 4 * h0.wcap.toNat +
+      12 * h0.delayed_cap.toNat + 4 * h0.red_cap.toNat + 4 * h0.extend_cap.toNat +
+      4 * h0.scratch_cap.toNat
+    let Pad : Mem 64 → Prop :=
+      Spec.Internal.initPadBytes h0 ⋆ Spec.Internal.initPadU32A h0 ⋆
+        Spec.Internal.initPadU32B h0 ⋆ Spec.Internal.initPadU32C h0 ⋆
+        region (h0.scratch_buf + BitVec.ofNat 64 (4 * h0.scratch_cap.toNat))
+          ((avail.toNat - 2304) - used0)
+    have hh := hsOk.header_eq
+    have hpt := hsOk.ptrs_eq
+    have hswp_eq : swpSchedRegion h0 =
+        region (h0.last_learned + 64#64) (Spec.Internal.u32FullBytes mx0) := by
+      unfold swpSchedRegion swpSchedBytes Spec.Internal.u32FullBytes
+      have h1 : h0.arena = (Spec.Internal.initPtrsUpd h0 hp mx0).arena :=
+        congrArg FullHdr.arena hpt.symm
+      have h2 : h0.last_learned = (Spec.Internal.initPtrsUpd h0 hp mx0).last_learned :=
+        congrArg FullHdr.last_learned hpt.symm
+      have har_eq : h0.arena =
+          h0.last_learned + 64#64 +
+            BitVec.ofNat 64 (((4 * (h0.max_vars.toNat + 1) + 7) / 8) * 8) := by
+        rw [h1, h2]; rfl
+      rw [har_eq, BitVec.add_sub_cancel]
     have hhp_ne : hp ≠ 0#64 := by
       have hp_to : hp.toNat = work_base.toNat + 2304 := by grind
       intro hz; rw [hz] at hp_to; simp at hp_to
     have hm60 : M6Geom hp ext0 :=
       { cfg := by change 2304 ≤ (work_base + 2304#64).toNat; grind
         len := hext0 }
-    have hh := hsOk.header_eq
-    have hpt := hsOk.ptrs_eq
     have hcv_eq : h0.cur_vars = h0.d.mv := by rw [← hh]; cases h0; rfl
     have hal_eq : h0.arena_len = 0#64 := by rw [← hh]; rfl
     have hwl_eq : h0.wlen = 1#64 := by rw [← hh]; rfl
@@ -969,7 +1061,7 @@ public theorem search_initWorkspace_le :
            | exact hred | exact hext | exact hsbuf)
     have hreg : ∀ m_body,
         (region hp 1152 ⋆ region (hp - 2304#64) 2304 ⋆
-          Proofs.Search.ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad) m_body →
+          Proofs.Search.ArrRegionSet h0 ArrayFieldTag.all ⋆ swpSchedRegion h0 ⋆ Pad) m_body →
         region work_base avail.toNat m_body := by
       intro m_body hbdy
       have hg : Proofs.Internal.InitGeom h0 hp (avail.toNat - 2304) :=
@@ -979,10 +1071,17 @@ public theorem search_initWorkspace_le :
           hsize := hsOk.hsize, ptrs_eq := hsOk.ptrs_eq, watch_stk_eq := hsOk.watch_stk_eq
           delayed_eq := hsOk.delayed_eq, red_refs_eq := hsOk.red_refs_eq
           extend_stk_eq := hsOk.extend_stk_eq, scratch_buf_eq := hsOk.scratch_buf_eq }
+      have hbdy0 : (region hp 1152 ⋆ region (hp - 2304#64) 2304 ⋆
+          Proofs.Search.ArrRegionSet h0 ArrayFieldTag.all ⋆
+            Spec.Internal.initPad h0 (avail.toNat - 2304)) m_body := by
+        dsimp only [Spec.Internal.initPad, Pad] at hbdy ⊢
+        rw [hswp_eq] at hbdy
+        framecalc using hbdy
       have hbdy1 : ((region hp 1152 ⋆ region work_base 2304) ⋆
-          (Proofs.Search.ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad)) m_body := by
+          (Proofs.Search.ArrRegionSet h0 ArrayFieldTag.all ⋆
+            Spec.Internal.initPad h0 (avail.toNat - 2304))) m_body := by
         have hwb : hp - 2304#64 = work_base := BitVec.add_sub_cancel work_base 2304#64
-        rw [← hwb]; framecalc using hbdy
+        rw [← hwb]; framecalc using hbdy0
       have hm1 : ((region hp 1152 ⋆ region work_base 2304) ⋆
           region (hp + 1152#64) ((avail.toNat - 2304) - 1152)) m_body :=
         sep_mono_r
@@ -1005,11 +1104,14 @@ public theorem search_initWorkspace_le :
       rw [hsp_wb, hsp_hp]
       framecalc using hm1
     have hm_out : (bytes cnf_ptr cnfBytes ⋆ Eq (h0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
-        ArrSet h0 ArrayFieldTag.all vs0 ⋆ Pad ⋆ R) m' := by
+        ArrSet h0 ArrayFieldTag.all vs0 ⋆ swpSchedRegion h0 ⋆ Pad ⋆ R) m' := by
       rw [BitVec.add_sub_cancel]
       have hm1 : ((bytes cnf_ptr cnfBytes ⋆ array64 work_base ext0 ⋆ Eq (h0.At hp)) ⋆
-          (ArrSet h0 ArrayFieldTag.all vs0 ⋆ Pad) ⋆ R) m' :=
+          (ArrSet h0 ArrayFieldTag.all vs0 ⋆ Spec.Internal.initPad h0 (avail.toNat - 2304)) ⋆
+            R) m' :=
         sep_mono_mid (fun _ hx => init_arrs_mem_to_arrSet a hx) hm'
+      dsimp only [Spec.Internal.initPad] at hm1
+      dsimp only [Pad]; rw [hswp_eq]
       framecalc using hm1
     exact hOk h0 ext0 vs0 j rest Pad m' hhp_ne hm60 hsb0 hmd_le hlen0
       (init_sparse_inv_empty hsOk a) hsOk.parse_ok hsOk.j_le hsOk.drop_eq
@@ -1023,25 +1125,27 @@ public theorem search_rephase_le :
   obtain ⟨F_cur, hw⟩ := hs
   have hsub : Spec.Walk.walkArrs ⊆ Spec.Search.searchArrs := by decide
   have hwnd : Spec.Walk.walkArrs.Nodup := Spec.Walk.walkArrs_nodup
-  have hm00 := sep_prep_in (by simpa only [Spec.Search.SearchMem] using hm)
+  have hm00 := sep_prep_swp_in (by simpa only [Spec.Search.SearchMem] using hm)
   have hm0 := arrSet_carve_mem hsub searchArrs_nodup hwnd hp h vs hm00
   have hm_in : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h Spec.Walk.walkArrs vs ⋆
-      (ArrSet h (Spec.Search.searchArrs.filter (· ∉ Spec.Walk.walkArrs)) vs ⋆ R)) m := by
+      (ArrSet h (Spec.Search.searchArrs.filter (· ∉ Spec.Walk.walkArrs)) vs ⋆
+        (swpSchedRegion h ⋆ R))) m := by
     exact sep_cast hm0 (by ac_rfl)
   refine ⟨h, F0, F_cur, ext, vs,
-    ArrSet h (Spec.Search.searchArrs.filter (· ∉ Spec.Walk.walkArrs)) vs ⋆ R,
+    ArrSet h (Spec.Search.searchArrs.filter (· ∉ Spec.Walk.walkArrs)) vs ⋆
+      (swpSchedRegion h ⋆ R),
     hm6, ⟨hsb.dense, hsb.scratch_cap_lt⟩, hsb.delayed_cap_lt, arrLensOk_sub hsub hlen,
     hw.witness, hw.watch_ok, hw.marks_clear.2, hw.arena_nodup, hw.dense_zero, hm_in, ?_⟩
-  intro unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss' ta' ba' oom' fuel'
-    wcnt' rep' rlim' ext' vs' m' h' hm6' hwb' hlen' hunown hcw' hdw' hlm' hnd' hperm _ hcl_le
-    hfl_le hfd_cl hm'
-  let h' := Spec.Walk.rephaseHdr h unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss'
-    ta' ba' oom' fuel' wcnt' rep' rlim'
+  intro unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss' qf' ql' ta' ba' oom' fuel'
+    ctype' cref' c0' c1' st' ag' ni' inc' wcnt' rep' rlim' ext' vs' m' h' hm6' hwb' hlen' hunown
+    hgu23 hcw' hdw' hlm' hnd' hperm _ hcl_le hfl_le hfd_cl hm'
+  let h' := Spec.Walk.rephaseHdr h unass' te' prop' cl' unfl' wlen' wu' nb' hl' qsi' qss' qf' ql'
+    ta' ba' oom' fuel' ctype' cref' c0' c1' st' ag' ni' inc' wcnt' rep' rlim'
   let vs'' := patchArr Spec.Walk.walkArrs vs' vs
   have hcf : h.CfgEq h' := rfl
   have hm1 : ((Eq (h'.At hp) ⋆ ArrSet h' Spec.Walk.walkArrs vs') ⋆
       (ArrSet h (Spec.Search.searchArrs.filter (· ∉ Spec.Walk.walkArrs)) vs ⋆
-        (array64 (hp - 2304#64) ext' ⋆ R))) m' := by
+        (array64 (hp - 2304#64) ext' ⋆ (swpSchedRegion h ⋆ R)))) m' := by
     exact sep_cast hm' (by ac_rfl)
   have hm2 := arrSet_merge_mem hsub searchArrs_nodup hwnd hp (h := h) (h' := h') hcf hm1
   have hlen'' := arrLensOk_patch hcf hlen' hlen
@@ -1057,6 +1161,8 @@ public theorem search_rephase_le :
   have e_lm : vs''.lit_mark = vs'.lit_mark := patchArr_mem (a := .lit_mark) (by decide)
   have e_ll : vs''.last_learned = vs.last_learned :=
     patchArr_not_mem (a := .last_learned) (by decide)
+  have e_gu : vs''.glue_used[23]? = vs.glue_used[23]? := by
+    rw [show vs''.glue_used = vs'.glue_used from patchArr_mem (a := .glue_used) (by decide), hgu23]
   have hs' : Spec.Search.SearchSparseInv F0 h' vs'' := ⟨F_cur,
     { witness := coreWitness_patch_unowned hcw' hunown
       watch_ok := Proofs.Dense.denseWatchLargeOk_congr hdw' rfl rfl rfl rfl e_ar e_wv e_ws
@@ -1079,7 +1185,9 @@ public theorem search_rephase_le :
         rw [hal, hperm.1]
         exact hw.last_learned i hi
       extend_len_le := hw.extend_len_le
-      dense_zero := by change h.dense_mode = 0#64; exact hw.dense_zero }⟩
-  exact hQ h' ext' vs'' m' hm6' hcf hsb' hlen'' hs' hcl_le hfl_le (sep_prep_out hm2)
+      dense_zero := by change h.dense_mode = 0#64; exact hw.dense_zero
+      swp_sched_len_le := by rw [e_gu, hmv]; exact hw.swp_sched_len_le }⟩
+  rw [← swpSchedRegion_cfgEq hcf] at hm2
+  exact hQ h' ext' vs'' m' hm6' hcf hsb' hlen'' hs' hcl_le hfl_le (sep_prep_swp_out hm2)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Full

@@ -28,12 +28,14 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
     ∃ (F0 : CNF Nat) (F_cur : List (List Nat)) (h : FullHdr) (ext : List (BitVec 64))
       (vs : ArrVals) (R : Mem 64 → Prop),
       M6Geom hp ext ∧ PropSearchHdrBounds h ∧ ArrLensOk h propSearchArrs vs ∧
-      CoreWitnessInv F0 F_cur h vs ∧ DenseWatchLargeOk h vs ∧
+      CoreWitnessInv F0 F_cur h vs ∧ (h.oom = 0#64 → DenseWatchLargeOk h vs) ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧ h.dense_mode = 0#64 ∧
       (PropSearchM6Mem hp h ext vs ⋆ R) m ∧
       ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64))
         (vs' : ArrVals) (m' : Mem 64),
-        SearchPropPost true false 0xFFFFFFFF#64 F0 F_cur hp h h' ext ext' vs vs' r →
+        (DenseWatchLargeOk h vs →
+          SearchPropPost true false 0xFFFFFFFF#64 F0 F_cur hp h h' ext ext' vs vs' r) →
+        (h.oom ≠ 0#64 → SearchPropOomPost F0 F_cur hp h h' ext ext' vs vs' r) →
         (PropSearchM6Mem hp h' ext' vs' ⋆ R) m' →
         Q (r, ()) m'
 

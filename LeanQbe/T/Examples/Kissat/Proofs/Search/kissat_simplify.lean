@@ -84,9 +84,13 @@ public theorem kissat_simplify_wp_framed (Γ : Env)
     ftactic =>
       -- Join 1: after `if (do_probe) { ... }`
       refine wp_join0 (fun m2 => ∃ h2 ext2 vs2,
-          SimpInv dp F0 hp h0 h2 ext2 vs2 ∧
+          M6Geom hp ext2 ∧ CompactCfgCompat h0 h2 ∧ SearchHdrBounds h2 ∧
+            ArrLensOk h2 preprocessArrs vs2 ∧ (h2.inconsistent ≠ 0#64 → F0.Unsat) ∧
+            (h2.oom = 0#64 →
+              SearchSparseInv F0 h2 vs2 ∧ (dp = true → h2.cur_level = 0#64)) ∧
+            h2.fuel.toNat ≤ h0.fuel.toNat ∧
             (SearchPrepMem hp h2 ext2 vs2 ⋆ F hp h2 ⋆ R) m2) ?_ ?_
-      · intro _ m2 ⟨h2, ext2, vs2, ⟨hm62, hc2, hb2, hl2, hsp2, hcl2, hfl2⟩, hm2⟩
+      · intro _ m2 ⟨h2, ext2, vs2, hm62, hc2, hb2, hl2, hinc2, hoom2, hfl2, hm2⟩
         have hm2_pre := hm2
         unfold SearchPrepMem at hm2
         sym =>
@@ -98,6 +102,7 @@ public theorem kissat_simplify_wp_framed (Γ : Env)
               exact mkPost 0#64 h2 ext2 vs2 m2 hm62 hc2 hb2 hl2 (.inl rfl) hfl2
                 (fun h => absurd h (by decide)) (fun h => absurd h (by decide)) hm2_pre
           · ftactic =>
+              obtain ⟨hsp2, hcl2⟩ := hoom2 (by assumption)
               -- Join 2: after `if (do_elim && kissat_has_elim_candidates(h)) { ... }`
               refine wp_join0 (fun m3 => ∃ h3 ext3 vs3,
                   M6Geom hp ext3 ∧ CompactCfgCompat h0 h3 ∧ SearchHdrBounds h3 ∧
@@ -180,12 +185,10 @@ public theorem kissat_simplify_wp_framed (Γ : Env)
                                       ⟨hm62, hc2, hb2, hl2, hsp2, fun _ => hcl2z, hfl2⟩, hm_c⟩
                         · ftactic =>
                             exact ⟨h2, ext2, vs2, hm62, hc2, hb2, hl2,
-                              searchSparseInv_inconsistent_unsat hsp2,
-                              fun _ => ⟨hsp2, hcl2⟩, hfl2, hm_c⟩
+                              hinc2, fun _ => ⟨hsp2, hcl2⟩, hfl2, hm_c⟩
                   · ftactic =>
                       exact ⟨h2, ext2, vs2, hm62, hc2, hb2, hl2,
-                        searchSparseInv_inconsistent_unsat hsp2,
-                        fun _ => ⟨hsp2, hcl2⟩, hfl2, hm2_pre⟩
+                        hinc2, fun _ => ⟨hsp2, hcl2⟩, hfl2, hm2_pre⟩
       · intro J1 hJ1
         sym =>
           fsteps_nogrp
@@ -197,7 +200,7 @@ public theorem kissat_simplify_wp_framed (Γ : Env)
               · intro _ m1 ⟨h1, ext1, vs1, ⟨hm61, hc1, hb1, hl1, hsp1, hcl1, hfl1⟩, hm1⟩
                 c0_hcall hProbe
                 refine ⟨F0, h1, ext1, vs1, R, hm61, hb1, hl1, hsp1, hcl1 rfl, hm1,
-                  fun rp hp' extp vsp mp hm6p hcp hbp hlp hflp hrp hp20 hp1 hmp => ?_⟩
+                  fun rp hp' extp vsp mp hm6p hcp hbp hlp hflp hrp hp20 hpinc hp1 hmp => ?_⟩
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
@@ -206,10 +209,9 @@ public theorem kissat_simplify_wp_framed (Γ : Env)
                         (fun _ => hp20 (by assumption)) (fun h => absurd h (by decide)) hmp
                   · ftactic =>
                       have hr1 : rp = 1#64 := Or.resolve_right hrp (by assumption)
-                      have ⟨hspp, hclp⟩ := hp1 hr1
-                      exact ⟨hp', extp, vsp,
-                        ⟨hm6p, hc1.trans (.of_cfgEq hcp), hbp, hlp, hspp, fun _ => hclp,
-                          Nat.le_trans hflp hfl1⟩, hmp⟩
+                      exact ⟨hp', extp, vsp, hm6p, hc1.trans (.of_cfgEq hcp), hbp, hlp,
+                        hpinc hr1, fun hoomp => let ⟨hspp, hclp⟩ := hp1 hr1 hoomp; ⟨hspp, fun _ => hclp⟩,
+                        Nat.le_trans hflp hfl1, hmp⟩
               · intro J1a hJ1a
                 sym =>
                   fsteps_nogrp
@@ -243,8 +245,9 @@ public theorem kissat_simplify_wp_framed (Γ : Env)
                       exact ⟨h0, ext0, vs0,
                         ⟨hm60, .refl h0, hb0, hl0, hsp0, fun _ => hcl0, Nat.le_refl _⟩, hm0⟩
           · ftactic =>
-              exact ⟨h0, ext0, vs0,
-                ⟨hm60, .refl h0, hb0, hl0, hsp0, fun h => by simp_all, Nat.le_refl _⟩, hm0⟩
+              exact ⟨h0, ext0, vs0, hm60, .refl h0, hb0, hl0,
+                searchSparseInv_inconsistent_unsat hsp0, fun _ => ⟨hsp0, fun h => by simp_all⟩,
+                Nat.le_refl _, hm0⟩
 
 /-- WP soundness proof for `kissat_simplify` against `Spec.Search.simplifySpec`. -/
 public theorem kissat_simplify_wp (Γ : Env)

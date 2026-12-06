@@ -36,7 +36,7 @@ multi-tier vivification driver preserving `h->probing` and `M6HdrExt` invariants
       ArrLensOk h vivFullArrs vs ∧
       CoreWitnessInv F0 F_cur h vs ∧
       ArenaVarsNodup h.arena_len.toNat vs.arena ∧
-      DenseWatchLargeOk h vs ∧
+      (h.oom = 0#64 → DenseWatchLargeOk h vs) ∧
       VivLitMarksClear h.max_vars.toNat vs.lit_mark ∧
       VivMrkZero h.max_vars.toNat vs.mark ∧
       h.dense_mode = 0#64 ∧
@@ -62,7 +62,7 @@ multi-tier vivification driver preserving `h->probing` and `M6HdrExt` invariants
         h'.arena_len = h.arena_len →
         arenaClauseRefs vs'.arena h'.arena_len.toNat =
           arenaClauseRefs vs.arena h.arena_len.toNat →
-        (DenseWatchLargeOk h vs → DenseWatchLargeOk h' vs') →
+        ((h.oom = 0#64 → DenseWatchLargeOk h vs) → h'.oom = 0#64 → DenseWatchLargeOk h' vs') →
         (∀ a, a ∉ vivFullArrs → vs' a = vs a) →
         (r = 1#64 ∨ r = 2#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →

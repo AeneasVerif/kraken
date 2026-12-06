@@ -160,7 +160,8 @@ public theorem expectedArrLen_mul_bytes_le {h : FullHdr} (hb : SearchHdrBounds h
         ArrLensOk h' preprocessArrs vs' →
         h'.fuel.toNat ≤ h.fuel.toNat → (r = 1#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
-        (r = 1#64 → SearchSparseInv F0 h' vs' ∧ h'.cur_level = 0#64) →
+        (r = 1#64 → h'.inconsistent ≠ 0#64 → F0.Unsat) →
+        (r = 1#64 → h'.oom = 0#64 → SearchSparseInv F0 h' vs' ∧ h'.cur_level = 0#64) →
         (SearchPrepMem hp h' ext' vs' ⋆ R) m' →
         Q (r, ()) m'
 
@@ -536,7 +537,8 @@ public theorem extraArrFrame_ok
         ArrLensOk h' preprocessArrs vs' →
         h'.fuel.toNat ≤ h.fuel.toNat → (r = 1#64 ∨ r = 20#64) →
         (r = 20#64 → F0.Unsat) →
-        (r = 1#64 → SearchSparseInv F0 h' vs' ∧ h'.cur_level = 0#64) →
+        (r = 1#64 → h'.inconsistent ≠ 0#64 → F0.Unsat) →
+        (r = 1#64 → h'.oom = 0#64 → SearchSparseInv F0 h' vs' ∧ h'.cur_level = 0#64) →
         (SearchPrepMem hp h' ext' vs' ⋆ F hp h' ⋆ R) m' →
         Q (r, ()) m'
 
@@ -958,8 +960,8 @@ public theorem probeSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → P
     (probeSpecWith F).Le probeSpec := by
   rintro ⟨hp, initial, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hcl0, hm, hQ⟩
   refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, hcl0, sep_cast hm (by ac_rfl),
-    fun r h' ext' vs' m' hm6' hc' hb' hl' hfl' hr' h20 h1 hm' => ?_⟩
-  exact hQ r h' ext' vs' m' hm6' hc' hb' hl' hfl' hr' h20 h1
+    fun r h' ext' vs' m' hm6' hc' hb' hl' hfl' hr' h20 hpinc h1 hm' => ?_⟩
+  exact hQ r h' ext' vs' m' hm6' hc' hb' hl' hfl' hr' h20 hpinc h1
     (lift_frame_sep1 (hF hp h h' (.of_cfgEq hc')) hm')
 
 public theorem backtrackSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
