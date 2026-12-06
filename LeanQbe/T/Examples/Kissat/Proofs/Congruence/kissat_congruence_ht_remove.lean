@@ -7,8 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_ht_remove
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -26,7 +25,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -72,100 +71,103 @@ public theorem kissat_congruence_ht_remove_wp (Γ : Env) :
               ftactic => exact ⟨rfl, Nat.zero_le _⟩)
           (fun J1 (hv, i, ()) mi ⟨hmi, hi_le⟩ ih1 => ?_)
         rw [Blocks.get_here]; dsimp only
-        c0_hstep; c0_hsplit
-        · have hi_lt : i.toNat < (tag_arity &&& 0xFFFFFFFF#64).toNat := by
-            have har_lt32 : (tag_arity &&& 0xFFFFFFFF#64).toNat < 2 ^ 32 := by
-              rw [BitVec.toNat_and]
-              exact Nat.lt_of_le_of_lt Nat.and_le_right (by decide)
-            have hc0 : i.toNat < (tag_arity &&& 4294967295#64).toNat % 2 ^ 32 := by
-              assumption
-            rw [Nat.mod_eq_of_lt har_lt32] at hc0
-            exact hc0
-          have hi_tmp : (BitVec.setWidth 64 i).toNat < vs.tmp_lits.length := by
-            rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans i.isLt (by decide))]
-            omega
-          subst mi
-          have hi1 : (i + 1 : BitVec 32).toNat = i.toNat + 1 := by bv_omega
-          sym =>
-            fsteps
-            · ftactic => rw [hi1]; omega
-            · ftactic => exact ⟨rfl, by rw [hi1]; omega⟩
-        · have hslot0 : ((hv &&& (ht_sz - 1#64))).toNat < ht_sz.toNat :=
-            bv64_and_sub_lt hsz_pos
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              refine wp_loop_break_group (rs := []) (brkTs := [i64, i64]) (lpTs := [i64, i64])
-                (fun _ mf => ∃ scr' : List (BitVec 32),
-                  scr'.length = h.scratch_cap.toNat ∧
-                  (∀ idx, idx < ht_off.toNat ∨ ht_off.toNat + ht_sz.toNat ≤ idx →
-                    scr'[idx]? = vs.scratch_buf[idx]?) ∧
-                  (∀ k < ht_sz.toNat,
-                    scr'[ht_off.toNat + k]? = vs.scratch_buf[ht_off.toNat + k]? ∨
-                    scr'[ht_off.toNat + k]? = some 0xFFFFFFFE#32) ∧
-                  (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits vs.tmp_lits ⋆
-                    array (t := i32) h.scratch_buf scr' ⋆ R) mf)
-                (fun rem (slot, probes, ()) mp =>
-                  slot.toNat < ht_sz.toNat ∧ probes.toNat ≤ ht_sz.toNat ∧
-                  ht_sz.toNat - probes.toNat ≤ rem ∧
-                  ∃ scr' : List (BitVec 32),
-                    scr'.length = h.scratch_cap.toNat ∧
-                    (∀ idx, idx < ht_off.toNat ∨ ht_off.toNat + ht_sz.toNat ≤ idx →
-                      scr'[idx]? = vs.scratch_buf[idx]?) ∧
-                    (∀ k < ht_sz.toNat,
-                      scr'[ht_off.toNat + k]? = vs.scratch_buf[ht_off.toNat + k]? ∨
-                      scr'[ht_off.toNat + k]? = some 0xFFFFFFFE#32) ∧
-                    (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits vs.tmp_lits ⋆
-                      array (t := i32) h.scratch_buf scr' ⋆ R) mp)
-                ?_ ?_ ?_
-              · intro _ _ mf ⟨scr', hlen', hout, hin, hmf⟩
-                sym => fsteps; ftactic =>
-                  refine hQ scr' mf hlen' hout hin ?_
-                  have hmf' : (Eq (h.At hp) ⋆ ArrSet h congHtRemoveArrs
-                      (vs.set .scratch_buf scr') ⋆ R) mf := by
-                    simp only [congHtRemoveArrs, ArrSet, ArrSet.sepL, List.map, arrAtom]
-                    exact sep_cast hmf (by ac_rfl)
-                  exact hmf'
-              · intro Bp Lp rem ⟨slot, probes, ⟨⟩⟩ mp hBp hLp
-                  ⟨hslot_lt, hpr_le, hrem, scr', hlen', hout, hin, hmp⟩
-                rw [Blocks.get_here]; dsimp only
-                c0_hstep; c0_hsplit
-                · have hpr_lt : probes.toNat < ht_sz.toNat := by assumption
-                  have hpr1 : (probes + 1#64).toNat = probes.toNat + 1 := by bv_omega
-                  have hslot_nx : (((slot + 1#64) &&& (ht_sz - 1#64))).toNat < ht_sz.toNat :=
-                    bv64_and_sub_lt hsz_pos
-                  have hidx_eq : (ht_off + slot).toNat = ht_off.toNat + slot.toNat := by bv_omega
-                  have hidx_scr : (ht_off + slot).toNat < scr'.length := by omega
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic => exact ⟨scr', hlen', hout, hin, hmp⟩
-                    · ftactic =>
-                        rename_i _ pk hpk _ hmp'
-                        subst pk
-                        refine ⟨scr'.set (ht_off + slot).toNat 0xFFFFFFFE#32,
-                          by simp [hlen'],
-                          fun idx hidx => by
-                            rw [List.getElem?_set_ne (by omega)]; exact hout idx hidx,
-                          fun k hk => by
-                            by_cases hks : k = slot.toNat
-                            · subst hks; right
-                              rw [← hidx_eq, List.getElem?_set_self (by omega)]
-                            · rw [List.getElem?_set_ne (by omega)]; exact hin k hk,
-                          ?_⟩
-                        rw [← hidx_eq] at hmp'
-                        exact sep_cast hmp' (by ac_rfl)
-                    · ftactic =>
-                        exact hLp (ht_sz.toNat - (probes.toNat + 1))
-                          (((slot + 1#64) &&& (ht_sz - 1#64)), probes + 1#64, ()) mp (by omega)
-                          ⟨hslot_nx, by rw [hpr1]; omega, by rw [hpr1]; omega,
-                            scr', hlen', hout, hin, hmp⟩
-                · exact hBp (slot, probes, ()) mp ⟨scr', hlen', hout, hin, hmp⟩
-              · intro _ L _ hL
-                sym =>
-                  fsteps
-                  ftactic =>
-                    exact hL ht_sz.toNat ((hv &&& (ht_sz - 1#64)), 0#64, ()) mi
-                      ⟨hslot0, Nat.zero_le _, Nat.le_refl _, vs.scratch_buf, hscrl,
-                        fun _ _ => rfl, fun _ _ => Or.inl rfl, hmi ▸ hm0_arr⟩
+        sym =>
+          fstep
+          fstep
+          · ftactic =>
+              have hi_lt : i.toNat < (tag_arity &&& 0xFFFFFFFF#64).toNat := by wnf_omega
+              have hi_tmp : (BitVec.setWidth 64 i).toNat < vs.tmp_lits.length := by
+                rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans i.isLt (by decide))]
+                omega
+              subst mi
+              have hi1 : (i + 1 : BitVec 32).toNat = i.toNat + 1 := by bv_omega
+              sym =>
+                fsteps
+                · ftactic => rw [hi1]; omega
+                · ftactic => exact ⟨rfl, by rw [hi1]; omega⟩
+          · ftactic =>
+              have hslot0 : ((hv &&& (ht_sz - 1#64))).toNat < ht_sz.toNat :=
+                bv64_and_sub_lt hsz_pos
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  refine wp_loop_break_group (rs := []) (brkTs := [i64, i64]) (lpTs := [i64, i64])
+                    (fun _ mf => ∃ scr' : List (BitVec 32),
+                      scr'.length = h.scratch_cap.toNat ∧
+                      (∀ idx, idx < ht_off.toNat ∨ ht_off.toNat + ht_sz.toNat ≤ idx →
+                        scr'[idx]? = vs.scratch_buf[idx]?) ∧
+                      (∀ k < ht_sz.toNat,
+                        scr'[ht_off.toNat + k]? = vs.scratch_buf[ht_off.toNat + k]? ∨
+                        scr'[ht_off.toNat + k]? = some 0xFFFFFFFE#32) ∧
+                      (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits vs.tmp_lits ⋆
+                        array (t := i32) h.scratch_buf scr' ⋆ R) mf)
+                    (fun rem (slot, probes, ()) mp =>
+                      slot.toNat < ht_sz.toNat ∧ probes.toNat ≤ ht_sz.toNat ∧
+                      ht_sz.toNat - probes.toNat ≤ rem ∧
+                      ∃ scr' : List (BitVec 32),
+                        scr'.length = h.scratch_cap.toNat ∧
+                        (∀ idx, idx < ht_off.toNat ∨ ht_off.toNat + ht_sz.toNat ≤ idx →
+                          scr'[idx]? = vs.scratch_buf[idx]?) ∧
+                        (∀ k < ht_sz.toNat,
+                          scr'[ht_off.toNat + k]? = vs.scratch_buf[ht_off.toNat + k]? ∨
+                          scr'[ht_off.toNat + k]? = some 0xFFFFFFFE#32) ∧
+                        (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits vs.tmp_lits ⋆
+                          array (t := i32) h.scratch_buf scr' ⋆ R) mp)
+                    ?_ ?_ ?_
+                  · intro _ _ mf ⟨scr', hlen', hout, hin, hmf⟩
+                    sym => fsteps; ftactic =>
+                      refine hQ scr' mf hlen' hout hin ?_
+                      have hmf' : (Eq (h.At hp) ⋆ ArrSet h congHtRemoveArrs
+                          (vs.set .scratch_buf scr') ⋆ R) mf := by
+                        simp only [congHtRemoveArrs, ArrSet, ArrSet.sepL, List.map, arrAtom]
+                        exact sep_cast hmf (by ac_rfl)
+                      exact hmf'
+                  · intro Bp Lp rem ⟨slot, probes, ⟨⟩⟩ mp hBp hLp
+                      ⟨hslot_lt, hpr_le, hrem, scr', hlen', hout, hin, hmp⟩
+                    rw [Blocks.get_here]; dsimp only
+                    sym =>
+                      fstep
+                      fstep
+                      · ftactic =>
+                          have hpr_lt : probes.toNat < ht_sz.toNat := by assumption
+                          have hpr1 : (probes + 1#64).toNat = probes.toNat + 1 := by bv_omega
+                          have hslot_nx :
+                              (((slot + 1#64) &&& (ht_sz - 1#64))).toNat < ht_sz.toNat :=
+                            bv64_and_sub_lt hsz_pos
+                          have hidx_eq : (ht_off + slot).toNat = ht_off.toNat + slot.toNat := by
+                            bv_omega
+                          have hidx_scr : (ht_off + slot).toNat < scr'.length := by omega
+                          sym =>
+                            fsteps_nogrp
+                            · ftactic => exact ⟨scr', hlen', hout, hin, hmp⟩
+                            · ftactic =>
+                                rename_i _ pk hpk _ hmp'
+                                subst pk
+                                refine ⟨scr'.set (ht_off + slot).toNat 0xFFFFFFFE#32,
+                                  by simp [hlen'],
+                                  fun idx hidx => by
+                                    rw [List.getElem?_set_ne (by omega)]; exact hout idx hidx,
+                                  fun k hk => by
+                                    by_cases hks : k = slot.toNat
+                                    · subst hks; right
+                                      rw [← hidx_eq, List.getElem?_set_self (by omega)]
+                                    · rw [List.getElem?_set_ne (by omega)]; exact hin k hk,
+                                  ?_⟩
+                                rw [← hidx_eq] at hmp'
+                                exact sep_cast hmp' (by ac_rfl)
+                            · ftactic =>
+                                exact hLp (ht_sz.toNat - (probes.toNat + 1))
+                                  (((slot + 1#64) &&& (ht_sz - 1#64)), probes + 1#64, ()) mp
+                                  (by omega)
+                                  ⟨hslot_nx, by rw [hpr1]; omega, by rw [hpr1]; omega,
+                                    scr', hlen', hout, hin, hmp⟩
+                      · ftactic => exact hBp (slot, probes, ()) mp ⟨scr', hlen', hout, hin, hmp⟩
+                  · intro _ L _ hL
+                    sym =>
+                      fsteps
+                      ftactic =>
+                        exact hL ht_sz.toNat ((hv &&& (ht_sz - 1#64)), 0#64, ()) mi
+                          ⟨hslot0, Nat.zero_le _, Nat.le_refl _, vs.scratch_buf, hscrl,
+                            fun _ _ => rfl, fun _ _ => Or.inl rfl, hmi ▸ hm0_arr⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence
