@@ -10,7 +10,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import Kraken.Separation
 
 /-!
@@ -26,7 +27,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Poly
 open LeanQbe.T.Examples.Arisca.Src.Poly
@@ -58,23 +58,23 @@ private theorem ar_mcmp_shared_wp (Γ : T.Env) :
           ?_ ?_
         · intro J rem ⟨i, ⟨⟩⟩ m' hrec ⟨hm', hi1, hile, hrem, hpref⟩
           subst hm'
-          c0_hsteps
+          ar_hsteps
           · have hilt : i.toNat ≤ (xs.getD offA 0#32).toNat := by
               rw [getD_eq_getElem xs 0#32 hA0]; simpa using hc
             have hlt_a : offA + i.toNat < xs.length := by have := hA.2; omega
             have hlt_b : offB + i.toNat < xs.length := by have := hB.2; omega
-            try c0_hsteps
+            try ar_hsteps
             · exact wp_load_arr32_idx (base := base) (off := offA) (i := i) rfl hlt_a hm (by
-                try c0_hsteps
+                try ar_hsteps
                 · exact wp_load_arr32_idx (base := base) (off := offB) (i := i) rfl hlt_b hm (by
-                    c0_hsteps
-                    · try c0_hsteps
+                    ar_hsteps
+                    · try ar_hsteps
                       · exact wp_load_arr32_idx (base := base) (off := offA) (i := i) rfl hlt_a
                           hm (by
-                          try c0_hsteps
+                          try ar_hsteps
                           · exact wp_load_arr32_idx (base := base) (off := offB) (i := i) rfl
                               hlt_b hm (by
-                              c0_hsteps
+                              ar_hsteps
                               · exact hQ (-1#32) (fun heq => absurd heq (by decide))
                               · exact hQ 1#32 (fun heq => absurd heq (by decide))))
                     · have hi_eq :
@@ -142,12 +142,12 @@ private theorem ar_mcmp_slice_wp (Γ : T.Env) :
           ?_ ?_
         · intro J rem ⟨i, ⟨⟩⟩ m' hrec ⟨hm', hi1, hile, hrem, hpref⟩
           subst hm'
-          c0_hsteps
+          ar_hsteps
           · have hilt : i.toNat ≤ (ma.getD 0 0#32).toNat := by
               rw [getD_eq_getElem ma 0#32 hA0]; exact hc
             have hlt_a : i.toNat < ma.length := by have := hA.2; omega
             have hlt_b : i.toNat < mb.length := by have := hB.2; omega
-            c0_hsteps
+            ar_hsteps
             · exact hQ (-1#32) (fun heq => absurd heq (by decide))
             · exact hQ 1#32 (fun heq => absurd heq (by decide))
             · have hi_eq : ma.getD i.toNat 0#32 = mb.getD i.toNat 0#32 := by

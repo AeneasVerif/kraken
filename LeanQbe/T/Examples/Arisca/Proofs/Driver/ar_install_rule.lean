@@ -11,7 +11,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver1Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.FrameCalc
@@ -30,7 +31,6 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 open Std
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.FC
@@ -230,7 +230,7 @@ public theorem ar_install_rule_wp (Γ : LeanQbe.T.Env)
       array (t := i32) s.rs_m rsM ⋆ array64 s.rs_l rsL ⋆ array64 s.rs_h rsH ⋆
       array (t := i32) s.rs_pool rsPool ⋆ Rpad) m := by
     dsimp only [Rpad, installRpad]; framecalc
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   refine wp_loop_group (fun rem ⟨cnt, i, ⟨⟩⟩ m' =>
       i.toNat ≤ n.toNat ∧ cnt.toNat ≤ i.toNat ∧ rem = n.toNat - i.toNat ∧
       InstallInv cx s ruleOff ruleN partnerArr rsM rsPool gsy rsL rsH gcl gch Rpad cnt i m')
@@ -243,7 +243,7 @@ public theorem ar_install_rule_wp (Γ : LeanQbe.T.Env)
     have hrs_cap_c : sCur.rs_cap = s.rs_cap := by rw [hsCur]
     have hrs_pcap_c : sCur.rs_pcap = s.rs_pcap := by rw [hsCur]
     have hrs_part_c : sCur.partner = s.partner := by rw [hsCur]
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · have hi_lt : i.toNat < n.toNat := hc; clear hc
       have hip1 := bv32_add1_toNat (by omega : i.toNat + 1 < 2 ^ 32)
       have h5i_sw : (BitVec.setWidth 64 (5 * i) * 4) =
@@ -269,7 +269,7 @@ public theorem ar_install_rule_wp (Γ : LeanQbe.T.Env)
           InstallInv cx s ruleOff ruleN partnerArr rsM rsPool gsy rsL rsH gcl gch Rpad
             cnt' (i + 1) m'')
         (fun _ ⟨cnt', _⟩ m'' hjoin => by
-          c0_hsteps
+          ar_hsteps
           rw [← hip1] at hjoin
           exact hrec (n.toNat - (i + 1).toNat) (cnt', i + 1, ⟨⟩) m'' (by omega)
             ⟨by omega, hjoin.1, rfl, hjoin.2⟩)
@@ -277,7 +277,7 @@ public theorem ar_install_rule_wp (Γ : LeanQbe.T.Env)
           apply wp_call_of_spec
           refine ar_mvanish_univ hMvanish h5i_len h5i_ok.2
             (by rw [hrsn_c]; omega) (by rw [hrsn_c]; exact hPartEx) hmMv fun okVan hokVan => ?_
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           · have hvan : okVan = true := hc
             have hvan_all := hokVan hvan
             rw [hrsn_c] at hvan_all
@@ -293,7 +293,7 @@ public theorem ar_install_rule_wp (Γ : LeanQbe.T.Env)
             simp only [Bool.false_eq_true, ↓reduceIte, BitVec.add_zero]
             rfl
           · have hgsy_idx : 5 * i.toNat < gsy.length := by omega
-            try c0_hsteps_nogrp
+            try ar_hsteps_nogrp
             refine wp_load_arr32 (base := s.gsy) (xs := gsy) (off := 5 * i.toNat) (i := 0)
               (R := arCtxMem cx sCur ⋆ array (t := i32) s.rule_off ruleOff ⋆
                 array (t := i32) s.rule_n ruleN ⋆ array (t := i32) s.partner partnerArr ⋆
@@ -305,7 +305,7 @@ public theorem ar_install_rule_wp (Γ : LeanQbe.T.Env)
               have hmlen_eq : mlen = gsy.getD (5 * i.toNat) 0#32 :=
                 getElem_eq_getD 0#32 hgsy_idx rfl
               have hmlen32 : mlen.toNat + 1 < 2 ^ 32 := by rw [hmlen_eq]; exact h5i_ok.2
-              c0_hsteps_nogrp
+              ar_hsteps_nogrp
               · exact hQ false sCur ruleOff ruleN rsMCur rsLCur rsHCur rsPoolCur m'
                   hsn_cap hspt_cap hsCur rfl rfl hm_l hl_l hh_l hp_l (fun h => by cases h)
                   (install_repack hsCur hm_l hp_l hmCur)
@@ -347,7 +347,7 @@ public theorem ar_install_rule_wp (Γ : LeanQbe.T.Env)
                 have hgl_c : sCur.gcl = s.gcl := by rw [hsCur]
                 have hgh_c : sCur.gch = s.gch := by rw [hsCur]
                 rw [← hrm_c, ← hrl_c, ← hrh_c, ← hrp_c, ← hgl_c, ← hgh_c] at hmCur
-                c0_hsteps_nogrp
+                ar_hsteps_nogrp
                 let rsM1 := rsMCur.set sCur.rs_n.toNat (sCur.rs_ptop.setWidth 32)
                 let rsL1 := rsLCur.set sCur.rs_n.toNat (gcl.getD i.toNat 0#64)
                 let rsH1 := rsHCur.set sCur.rs_n.toNat (gch.getD i.toNat 0#64)
@@ -366,7 +366,7 @@ public theorem ar_install_rule_wp (Γ : LeanQbe.T.Env)
                         array64 s.rs_h rsH1 ⋆ array (t := i32) sCur.rs_pool rsPoolJ ⋆
                         Rpad) mj) ?_ ?_
                 · intro Jj remj ⟨jV, _⟩ mj hrecj ⟨hj_le, _, rsPoolJ, hpj_l, hpj_pre, hpj_cp, hmj⟩
-                  c0_hsteps_nogrp
+                  ar_hsteps_nogrp
                   · have hj_le_m : jV.toNat ≤ mlen.toNat := hc; clear hc
                     have hjp1 := bv32_add1_toNat (by omega : jV.toNat + 1 < 2 ^ 32)
                     have hsrc_lt : 5 * i.toNat + jV.toNat < gsy.length := by
@@ -391,7 +391,7 @@ public theorem ar_install_rule_wp (Γ : LeanQbe.T.Env)
                         array64 s.rs_l rsL1 ⋆ array64 s.rs_h rsH1 ⋆
                         array (t := i32) sCur.rs_pool rsPoolJ ⋆ Rpad)
                       rfl hsrc_lt (by framecalc) ?_
-                    c0_hsteps_nogrp
+                    ar_hsteps_nogrp
                     let rsPoolNext := rsPoolJ.set (sCur.rs_ptop.toNat + jV.toNat)
                       (gsy[5 * i.toNat + jV.toNat]'hsrc_lt)
                     refine hrecj (mlen.toNat + 1 - (jV + 1).toNat) (jV + 1, ⟨⟩) _ (by omega)
@@ -420,7 +420,7 @@ public theorem ar_install_rule_wp (Γ : LeanQbe.T.Env)
                         show (1#64 : BitVec 64).toNat = 1 from rfl,
                         Nat.mod_eq_of_lt (by omega : sCur.rs_ptop.toNat + mlen.toNat < 2 ^ 64),
                         Nat.mod_eq_of_lt (by omega)]
-                    c0_hsteps
+                    ar_hsteps
                     let sNext := { sCur with
                       rs_ptop := sCur.rs_ptop + BitVec.setWidth 64 mlen + 1#64,
                       rs_n := sCur.rs_n + 1 }
@@ -473,7 +473,7 @@ public theorem ar_install_rule_wp (Γ : LeanQbe.T.Env)
                       sCur.rs_ptop + BitVec.setWidth 64 (gsy[5 * i.toNat + 0]'hgsy_idx) + 1
                       from rfl]
                     framecalc
-                · intro Jj hJj; c0_hsteps
+                · intro Jj hJj; ar_hsteps
                   refine hJj (mlen.toNat + 1) (0#32, ⟨⟩) _
                     ⟨Nat.zero_le _, rfl, rsPoolCur, hp_l, fun _ _ => rfl,
                       fun _ hr => absurd hr (Nat.not_lt_zero _), ?_⟩
@@ -492,7 +492,7 @@ public theorem ar_install_rule_wp (Γ : LeanQbe.T.Env)
       have hro_c : sCur.rule_off = s.rule_off := by rw [hsCur]
       have hrn_c : sCur.rule_n = s.rule_n := by rw [hsCur]
       rw [← hro_c, ← hrn_c] at hmCur
-      c0_hsteps
+      ar_hsteps
       let ruleOff' := ruleOff.set o.toNat s.rs_n
       let ruleN' := ruleN.set o.toNat cnt
       have hm_fin : (arCtxMem cx sCur ⋆ array (t := i32) s.rule_off ruleOff' ⋆
@@ -539,7 +539,7 @@ public theorem ar_install_rule_wp (Γ : LeanQbe.T.Env)
       · dsimp only [ruleOff']; rw [d_getD_set_eq ruleOff 0#32 _ (by omega)]; simp
       · dsimp only [ruleN']; rw [d_getD_set_eq ruleN 0#32 _ (by omega)]; simp
       · rw [← hi_eq]; exact hPoly σ hPart
-  · intro J hJ; c0_hsteps
+  · intro J hJ; ar_hsteps
     refine hJ n.toNat (0#32, 0#32, ⟨⟩) m
       ⟨Nat.zero_le _, Nat.le_refl _, Nat.sub_zero _, s, rsM, rsPool, rsL, rsH,
        ?_, rfl, Nat.le_refl _, hrsn_le, hrspt_le, rfl, rfl, rfl, rfl,

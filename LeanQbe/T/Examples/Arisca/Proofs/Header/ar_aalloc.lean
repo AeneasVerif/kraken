@@ -9,8 +9,10 @@ public import LeanQbe.T.Examples.Arisca.Src.Header
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ProofKit
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.C0StepRules
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.Arith
@@ -25,7 +27,6 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Header
 
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
@@ -36,13 +37,13 @@ open LeanQbe.T.Examples.Arisca.Src.Header
 public theorem ar_aalloc_wp (Γ : Env) :
     ∀ xs m Q X, arAallocSpec xs m Q X → Func.wp Γ ar_aalloc_body xs m Q X := by
   rintro ⟨cx, nbytes, ⟨⟩⟩ m Q X ⟨s, R, hwpos, htop, hfit, hm, hQ⟩
-  c0_hstraight
-  c0_hsplit
+  ar_hstraight
+  ar_hsplit
   · exact absurd (by c0_bv_omega [hc] : s.wlen.toNat < s.top.toNat) (by omega)
   · clear hc
-    c0_hstraight
-    c0_hsplit
-    · c0_hstraight; exact hQ 0#64 s m (Or.inl ⟨rfl, rfl, hm⟩)
+    ar_hstraight
+    ar_hsplit
+    · ar_hstraight; exact hQ 0#64 s m (Or.inl ⟨rfl, rfl, hm⟩)
     · have hpad_nat :
           ((8 - (s.top &&& 7)) &&& 7 : BitVec 64).toNat = (8 - s.top.toNat % 8) % 8 := by
         have h1 : (s.top &&& 7 : BitVec 64).toNat = s.top.toNat % 8 := by
@@ -56,14 +57,14 @@ public theorem ar_aalloc_wp (Γ : Env) :
       have hpad_le : (8 - s.top.toNat % 8) % 8 ≤ s.wlen.toNat - s.top.toNat := by
         c0_bv_omega [hc, hpad_nat, htop]
       clear hc
-      c0_hstraight
-      c0_hsplit
-      · c0_hstraight; exact hQ 0#64 s m (Or.inl ⟨rfl, rfl, hm⟩)
+      ar_hstraight
+      ar_hsplit
+      · ar_hstraight; exact hQ 0#64 s m (Or.inl ⟨rfl, rfl, hm⟩)
       · have hfit_bytes :
             (8 - s.top.toNat % 8) % 8 + nbytes.toNat ≤ s.wlen.toNat - s.top.toNat := by
           c0_bv_omega [hc, hpad_nat, htop, hpad_le]
         clear hc
-        c0_hstraight
+        ar_hstraight
         let pad := (8 - s.top.toNat % 8) % 8
         let t := s.top.toNat + pad
         have hsplit1 : region (s.w + s.top) (s.wlen.toNat - s.top.toNat) =
@@ -96,7 +97,7 @@ public theorem ar_aalloc_wp (Γ : Env) :
               (s.wlen.toNat - (t + nbytes.toNat)) ⋆ R) m := by
           rw [htop_eq] at hm
           rw [hsplit1, hsplit2] at hm
-          c0_frame
+          framecalc
         rw [hret_eq]
         exact hQ (s.w + BitVec.ofNat 64 t) { s with top := BitVec.ofNat 64 (t + nbytes.toNat) } m
           (Or.inr ⟨hret_ne, by omega, rfl, rfl, hm''⟩)

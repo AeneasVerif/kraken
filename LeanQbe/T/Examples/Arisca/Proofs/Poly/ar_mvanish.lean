@@ -13,7 +13,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import Kraken.Separation
 
 /-!
@@ -29,7 +30,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Poly
@@ -55,31 +55,31 @@ public theorem ar_mvanish_wp (Γ : T.Env)
           rem = (mArr.getD mOff 0#32).toNat + 1 - i.toNat) ?_ ?_
       · intro J rem ⟨i, ⟨⟩⟩ m' hrec ⟨hm', hi1, hile, hrem⟩
         subst hm'
-        c0_hsteps
+        ar_hsteps
         · have hilt : i.toNat ≤ (mArr.getD mOff 0#32).toNat := by
             rw [getD_eq_getElem mArr 0#32 hM0]; simpa using hc
           have hlt_m : mOff + i.toNat < mArr.length := by have := hM.2; omega
           have hip1 : (i + 1).toNat = i.toNat + 1 := by
             rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl,
               Nat.mod_eq_of_lt (by omega : i.toNat + 1 < 2 ^ 32)]
-          try c0_hsteps
+          try ar_hsteps
           · exact wp_load_arr32_idx (base := mBase) (off := mOff) (i := i) (R := Rm)
               rfl hlt_m (sep_cast hm (by dsimp only [Rm]; ac_rfl)) (by
               let x := mArr[mOff + i.toNat]'hlt_m
-              c0_hsteps
+              ar_hsteps
               · have hvlt : (x >>> (1 : Nat)).toNat < s.n_nets.toNat := hc
-                try c0_hsteps
+                try ar_hsteps
                 · exact wp_load_arr32_idx (base := s.partner) (xs := partnerArr) (off := 0)
                     (i := x >>> (1 : Nat)) (R := Rp) (by dsimp only [x]; simp)
                     (by have := hPart.1; omega)
                     (sep_cast hm (by dsimp only [Rp]; ac_rfl)) (by
-                    c0_hsteps
+                    ar_hsteps
                     · refine wp_call_of_spec _ _ (hHas _ _ _ _
                         ⟨mBase, mArr, mOff, Rm, rfl, hM, hlt32,
                           by dsimp only [Arg.val]; rw [hip1]; omega,
                           by dsimp only [Arg.val]; rw [hip1]; exact Nat.succ_le_succ hilt,
                           sep_cast hm (by dsimp only [Rm]; ac_rfl), fun ok hok _ => ?_⟩)
-                      c0_hsteps
+                      ar_hsteps
                       · refine hQ true (fun _ => ?_)
                         obtain ⟨idx, hlo, hidx_le, hidx_eq⟩ := hok hc
                         have hx_even : x.toNat % 2 = 0 := by

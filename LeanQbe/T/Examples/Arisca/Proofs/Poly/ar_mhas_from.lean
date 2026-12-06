@@ -11,7 +11,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 
 /-!
 # WP Soundness Proof for `ar_mhas_from` (`Arisca.Proofs.Poly.ar_mhas_from`)
@@ -26,7 +27,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Poly
 open LeanQbe.T.Examples.Arisca.Proofs.Lib
@@ -52,7 +52,7 @@ public theorem ar_mhas_from_wp (Γ : T.Env) :
               s.toNat ≤ (xs.getD (off + k) 0#32).toNat))) ?_ ?_
       · intro J rem ⟨lo', hi', ⟨⟩⟩ m' hrec ⟨hm', hlo_lo', hle, hhi_le, hrem, hsort⟩
         subst hm'
-        c0_hsteps
+        ar_hsteps
         · have hlt : lo'.toNat < hi'.toNat := hc
           let mid := lo' + ((hi' - lo') >>> (1 : Nat))
           have hmid_bounds : lo'.toNat ≤ mid.toNat ∧ mid.toNat < hi'.toNat := by
@@ -65,9 +65,9 @@ public theorem ar_mhas_from_wp (Γ : T.Env) :
               dsimp only [mid]; rw [BitVec.toNat_add, hsh, Nat.mod_eq_of_lt hsum]
             omega
           have hlt_mid : off + mid.toNat < xs.length := by have := hM.2; omega
-          try c0_hsteps
+          try ar_hsteps
           · exact wp_load_arr32_idx (base := base) (off := off) (i := mid) rfl hlt_mid hm (by
-              c0_hsteps
+              ar_hsteps
               · have hmid1 : (mid + 1).toNat = mid.toNat + 1 := by
                   rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl,
                     Nat.mod_eq_of_lt (by omega : mid.toNat + 1 < 2 ^ 32)]
@@ -102,15 +102,15 @@ public theorem ar_mhas_from_wp (Γ : T.Env) :
                   omega)
         · have hnot : ¬ lo'.toNat < hi'.toNat := hc
           have hlo_hi : lo'.toNat = hi'.toNat := by omega
-          try c0_hsteps
+          try ar_hsteps
           · exact wp_load_arr32_0 (base := base) (off := off) rfl hM0 hm (by
-              c0_hsteps
+              ar_hsteps
               · have hilt : lo'.toNat ≤ (xs.getD off 0#32).toNat := by
                   rw [getD_eq_getElem xs 0#32 hM0]; exact hc
                 have hlt_m : off + lo'.toNat < xs.length := by have := hM.2; omega
-                try c0_hsteps
+                try ar_hsteps
                 · exact wp_load_arr32_idx (base := base) (off := off) (i := lo') rfl hlt_m hm (by
-                    c0_hsteps
+                    ar_hsteps
                     · refine hQ true (fun _ => ?_) (fun _ h => by cases h)
                       have heqs : xs[off + lo'.toNat]'hlt_m = s := by simpa using ‹_›
                       exact ⟨lo'.toNat, hlo_lo', hilt, by

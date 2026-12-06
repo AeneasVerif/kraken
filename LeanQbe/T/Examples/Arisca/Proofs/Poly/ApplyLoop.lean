@@ -12,7 +12,8 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplySubst
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -34,7 +35,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
@@ -256,7 +256,7 @@ private theorem apply_je_wp (Γ : T.Env)
       JB qnB bB ti mOffBv ptB cl ch rI qnI ptI rlBv rhBv l h Js) mI := by
   dsimp only [applyLoop4JEExpr, applyLoop4InnerExpr, applyLoop4Expr, applyAfterLoop3Expr,
     applyLoop3Expr, applyAfterLoop2Expr, applyLoop2Expr, applyLoop1ExitExpr, applyLoop1Expr]
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let dstPool := if s.pc.toNat = 0 then pool0_1 else pool1_1
   let dstTm := if s.tc.toNat = 0 then tm0_1 else tm1_1
   let srcTs := if s.tc.toNat = 0 then ts0 else ts1
@@ -290,7 +290,7 @@ private theorem apply_je_wp (Γ : T.Env)
     have hr_vqo1 : rI.toNat + 1 < vqOff'.length := by omega
     have hr_rp1 : (rI + 1#32).toNat = rI.toNat + 1 := apply_bv32_add1_lt hr_lt s.cur_nr.isLt
     have hr_vqo1' : (rI + 1#32).toNat < vqOff'.length := by rw [hr_rp1]; exact hr_vqo1
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     let q1 := vqOff'[(rI + 1#32).toNat]'hr_vqo1'
     let q0 := vqOff'[rI.toNat]'hr_vqo0
     have hq1_eq : q1.toNat = (vqOff'.getD (rI.toNat + 1) 0#32).toNat := by
@@ -330,10 +330,10 @@ private theorem apply_je_wp (Γ : T.Env)
               qnJ ptJ (rI + 1#32) mJ)
           ?_ ?_
         · rintro Js3 ⟨qnJ, ptJ, ⟨⟩⟩ mJ hInvJ
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           exact hJs (qnJ, ptJ, ⟨⟩) mJ hInvJ
         · intro Js3 hJs3
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           · have hv : van = true := by c0_bv_omega
             exact hJs3 (qnI, ptI, ⟨⟩) mI (apply_inner_skip_step hr_lt (fun σ hV => by
               dsimp only [termEval]; rw [← hrl_eq, ← hrh_eq]
@@ -342,7 +342,7 @@ private theorem apply_je_wp (Γ : T.Env)
             let mrOffBv := curRm[rI.toNat]'hr_rm
             have hmr_eq : mrOffBv.toNat = (curRm.getD rI.toNat 0#32).toNat := by
               dsimp only [mrOffBv]; rw [getD_eq_getElem curRm 0#32 hr_rm]
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             have hmrSl := hCtx0.hcurSl rI.toNat hr_nr0
             have hmr32 := hCtx0.hcurMr32 rI.toNat hr_nr0
             have hmrSo := hCtx0.hcurSo rI.toNat hr_nr0
@@ -468,7 +468,7 @@ private theorem apply_je_wp (Γ : T.Env)
                 s.pool.getD s.pc.toNat 0#64 + BitVec.ofNat 64 (4 * ptI.toNat) := by
               congr 1; apply BitVec.eq_of_toNat_eq
               simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_comm 4 ptI.toNat]
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             have hpt_step : (ptI + BitVec.setWidth 64 (poolI'[ptI.toNat]'hpt_lt') +
                 1#64).toNat = ptI.toNat + (out'.getD 0 0#32).toNat + 1 := by
               have hlen0' : poolI'[ptI.toNat]'hpt_lt' = out'.getD 0 0#32 := by
@@ -548,14 +548,14 @@ private theorem apply_je_wp (Γ : T.Env)
               ac_rfl
             · rw [← hqm_eq]; framecalc
       · intro Js2 hJs2
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         · exact hJs2 ⟨⟩ mI rfl
         · have hqq_lt : qq.toNat < q1.toNat := by c0_bv_omega
           have hvan_f : van = false := hc
           have hqq_vq : qq.toNat < vq'.length :=
             lt_of_lt_of_le hqq_lt (le_trans hq1_fin (le_trans hCtx0.hqFin_le hCtx0.hvq_len))
           let vqVal := vq'[qq.toNat]'hqq_vq
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           let Rmhas := arCtxMem cx s ⋆
             array (t := i32) s.qm qmI ⋆ array64 s.qs qsI ⋆ array64 s.ql qlI ⋆
             array64 s.qh qhI ⋆ Rloop4
@@ -571,7 +571,7 @@ private theorem apply_je_wp (Γ : T.Env)
               hm_pre_m, hm_32_I, (by decide),
               (by rw [show (1#32 : BitVec 32).toNat = 1 from rfl]; omega),
               h_mhas, fun okV hokV _ => ?_⟩)
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           have hqqp1 : (qq + 1#32).toNat = qq.toNat + 1 := apply_bv32_add1_lt hqq_lt q1.isLt
           refine hrecV (q1.toNat - (qq + 1#32).toNat) (qq + 1#32, okV, ⟨⟩) mI
             (by omega) ⟨rfl, by rw [hqqp1]; omega, by rw [hqqp1]; omega, rfl, ?_⟩
@@ -589,18 +589,18 @@ private theorem apply_je_wp (Γ : T.Env)
             ⟨idx, hidx1, by rw [← hpreI _ hmSl_eq.1.1]; exact hidx_le, hidx_eq'⟩ σ hV
         · exact hJs2 ⟨⟩ mI rfl
     · intro JV hJV
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       exact hJV (q1.toNat - q0.toNat) (q0, false, ⟨⟩) mI
         ⟨rfl, le_refl _, hq0_q1, rfl, fun h => by cases h⟩
   · intro JE hJE
-    c0_hsplit_nobound
+    ar_hsplit_nobound
     · exact hJE ⟨⟩ mI rfl
-    · c0_hsplit_nobound
+    · ar_hsplit_nobound
       · exact hJE ⟨⟩ mI rfl
       · have hl0 : l = 0#64 := by c0_bv_omega
         have hh0 : h = 0#64 := by c0_bv_omega
         subst hl0 hh0
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         exact hJs (qnI, ptI, ⟨⟩) mI (apply_inner_skip_step hr_lt (fun σ hV => by
           dsimp only [termEval]; rw [← hrl_eq, ← hrh_eq]
           have hcz : coeff128 s.modW cl ch *
@@ -684,7 +684,7 @@ private theorem apply_inner_loop_wp (Γ : T.Env)
       JB qnB bB ti mOffBv ptB cl ch) mB := by
   dsimp only [applyLoop4InnerExpr, applyLoop4Expr, applyAfterLoop3Expr, applyLoop3Expr,
     applyAfterLoop2Expr, applyLoop2Expr, applyLoop1ExitExpr, applyLoop1Expr]
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   let dstPool := if s.pc.toNat = 0 then pool0_1 else pool1_1
   let dstTm := if s.tc.toNat = 0 then tm0_1 else tm1_1
   let srcTs := if s.tc.toNat = 0 then ts0 else ts1
@@ -710,7 +710,7 @@ private theorem apply_inner_loop_wp (Γ : T.Env)
         Valid Rloop4 qnB.toNat ptB.toNat mOffBv.toNat cl ch poolB qmB qlB qhB qnI ptI rI mI)
     ?_ ?_
   · rintro JI remR ⟨rI, qnI, ptI, ⟨⟩⟩ mI hrecI ⟨hremR, hInvI⟩
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · have hr_lt : rI.toNat < s.cur_nr.toNat := hc; clear hc
       obtain ⟨_, hqnI_ge, hqnI_le, hptI_ge, hptI_le, poolI, qmI, qsI, qlI, qhI,
         hlI1, hlI2, hlI3, hlI4, hlI5, hpreI, hSlI, hSoI, hSiI, hWI, hSyI, hEvI, hmI⟩ := hInvI
@@ -728,12 +728,12 @@ private theorem apply_inner_loop_wp (Γ : T.Env)
             qnJ ptJ (rI + 1#32) mJ)
         ?_ ?_
       · rintro JJ ⟨qnJ, ptJ, ⟨⟩⟩ mJ hInvJ
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         have hrp1 : (rI + 1#32).toNat = rI.toNat + 1 := apply_bv32_add1_lt hr_lt s.cur_nr.isLt
         exact hrecI (s.cur_nr.toNat - (rI + 1#32).toNat) (rI + 1#32, qnJ, ptJ, ⟨⟩) mJ
           (by omega) ⟨rfl, hInvJ⟩
       · intro JJ hJJ
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         apply wp_load_arr8_u32 (base := s.vq_skip) (xs := vqSkip') (i := rI)
           (R := arCtxMem cx s ⋆ array (t := i32) (s.pool.getD s.pc.toNat 0#64) poolI ⋆
             array (t := i32) s.qm qmI ⋆ array64 s.qs qsI ⋆ array64 s.ql qlI ⋆ array64 s.qh qhI ⋆
@@ -745,7 +745,7 @@ private theorem apply_inner_loop_wp (Γ : T.Env)
             array (t := i32) s.vq_off vqOff' ⋆ array (t := i32) s.vq vq' ⋆ restTQ ⋆ R)
           (hi := hr_skip) (hm := by dsimp only [Rloop4, rest4] at hmI; framecalc using hmI)
         · rfl
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         · let skBv := vqSkip'[rI.toNat]'hr_skip
           have hsk0 : skBv = 0#8 := by dsimp only [skBv]; c0_bv_omega
           clear hc
@@ -759,14 +759,14 @@ private theorem apply_inner_loop_wp (Γ : T.Env)
               array (t := i32) s.partner partnerArr ⋆ array (t := i32) s.cur_rm curRm ⋆
               array64 s.cur_rh curRh ⋆ array (t := i32) s.cur_rp curRp ⋆ rest4 ⋆ R)
             rfl hr_rl (by dsimp only [Rloop4] at hmI; framecalc using hmI) ?_
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           refine wp_load_arr64_idx (i := rI) (base := s.cur_rh) (xs := curRh)
             (R := arCtxMem cx s ⋆ array (t := i32) (s.pool.getD s.pc.toNat 0#64) poolI ⋆
               array (t := i32) s.qm qmI ⋆ array64 s.qs qsI ⋆ array64 s.ql qlI ⋆ array64 s.qh qhI ⋆
               array (t := i32) s.partner partnerArr ⋆ array (t := i32) s.cur_rm curRm ⋆
               array64 s.cur_rl curRl ⋆ array (t := i32) s.cur_rp curRp ⋆ rest4 ⋆ R)
             rfl hr_rh (by dsimp only [Rloop4] at hmI; framecalc using hmI) ?_
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           let rlBv := curRl[rI.toNat]'hr_rl
           let rhBv := curRh[rI.toNat]'hr_rh
           have hrl_eq : rlBv = curRl.getD rI.toNat 0#64 := (getD_eq_getElem curRl 0#64 hr_rl).symm
@@ -781,17 +781,17 @@ private theorem apply_inner_loop_wp (Γ : T.Env)
                     show s.mhi = s0.mhi by conv => lhs; rw [hCtx0.hs1]]
                   exact hmk),
               by framecalc using hmI, fun l h hcmul => ?_⟩)
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           refine wp_join_group (fun ⟨qnJ, ptJ, ⟨⟩⟩ mJ =>
               ApplyInnerInv cx sym s pool0_1 pool1_1 qm qs ql qh curRm curRl curRh curRp
                 Valid Rloop4 qnB.toNat ptB.toNat mOffBv.toNat cl ch poolB qmB qlB qhB
                 qnJ ptJ (rI + 1#32) mJ)
             ?_ ?_
           · rintro Js ⟨qnJ, ptJ, ⟨⟩⟩ mJ hInvJ
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             exact hJJ (qnJ, ptJ, ⟨⟩) mJ hInvJ
           · intro Js hJs
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             exact apply_je_wp (n0 := n0) (JB := JB) (ti := ti) (Q := Q) (X := X) Γ hMhas hMun
               hFoc0 hCtx0 hb_lt hr_lt hqnB_le hspt_le hptB_le hmSl_eq hmSo_eq hmOff_eq hbxM0
               hsk0_d hrl_eq hrh_eq hcmul hInvI' hJs
@@ -799,21 +799,21 @@ private theorem apply_inner_loop_wp (Γ : T.Env)
           have hsk_nz : vqSkip'.getD rI.toNat 0#8 ≠ 0#8 := by
             rw [getD_eq_getElem vqSkip' 0#8 hr_skip]; exact hsk_ne
           have hvan_r := (hCtx0.hVqOk rI.toNat hr_nr0).1 hsk_nz
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           exact hJJ (qnI, ptI, ⟨⟩) mI (apply_inner_skip_step hr_lt (fun σ hV => by
             dsimp only [termEval]; rw [hvan_r σ hV]; simp) hInvI')
     · dsimp only [ApplyInnerInv] at hInvI
       have hr_done : rI.toNat = s.cur_nr.toNat := by
         have := hInvI.1; c0_bv_omega
       obtain rfl : rI = s.cur_nr := BitVec.eq_of_toNat_eq hr_done
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       exact hJB qnI ptI mI (apply_inner_row_done hb_lt hspt_le hqnB_le hptB_le
         hEvB hmOff_eq hcl_eq hch_eq hbxM0
         (by rw [show s.tn = s0.tn by conv => lhs; rw [hCtx0.hs1]]
             exact hCtx0.hinc.1 bB.toNat hb_lt)
         hSyB (by rw [hnout_eq, hnr_eq]; exact hCtx0.hCurR) hInvI)
   · intro JI hJI
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     refine hJI s.cur_nr.toNat (0#32, qnB, ptB, ⟨⟩) mB ⟨rfl, ?_⟩
     dsimp only [ApplyInnerInv]
     exact ⟨Nat.zero_le _, le_refl _, by simp, le_refl _, by simp,
@@ -949,7 +949,7 @@ public theorem apply_outer_loop_wp (Γ : T.Env)
       framecalc using hm0
     rw [hFoc0] at hm'
     dsimp only [Rloop4, rest4]; framecalc using hm'
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   refine wp_loop_group (fun remB ⟨_rB, qnB, ptB, bB, ⟨⟩⟩ mB =>
       remB = nb.toNat - bB.toNat ∧
       ApplyOuterInv cx s tm0_1 tm1_1 pool0_1 pool1_1 tl0 th0 tl1 th1 qm qs ql qh bx curRm curRp
@@ -960,7 +960,7 @@ public theorem apply_outer_loop_wp (Γ : T.Env)
     dsimp only [ApplyOuterInv] at hInvB
     obtain ⟨hb_le, hqnB_le, hspt_le, hptB_le, poolB, qmB, qsB, qlB, qhB,
       hlB1, hlB2, hlB3, hlB4, hlB5, hpreB, hSlB, hSoB, hSiB, hWB, hSyB, hEvB, hmB⟩ := hInvB
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · have hb_lt : bB.toNat < nb.toNat := hc; clear hc
       have hbx_idx : bB.toNat < bx.length := Nat.lt_of_lt_of_le hb_lt hCtx0.hnb_bx
       refine wp_load_arr32_idx (off := 0) (i := bB) (base := s.bx) (xs := bx)
@@ -974,7 +974,7 @@ public theorem apply_outer_loop_wp (Γ : T.Env)
           array (t := i32) s.vq vq' ⋆ array (t := i8) s.vq_skip vqSkip' ⋆ restTQ ⋆ R)
         (by simp) (by simpa using hbx_idx)
         (by dsimp only [Rloop4, rest4] at hmB; framecalc using hmB) ?_
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       let ti := bx[0 + bB.toNat]'(by simpa using hbx_idx)
       have hti_eq : ti.toNat = (bx.getD bB.toNat 0#32).toNat := by
         dsimp only [ti]; simp only [Nat.zero_add]; rw [getD_eq_getElem bx 0#32 hbx_idx]
@@ -997,7 +997,7 @@ public theorem apply_outer_loop_wp (Γ : T.Env)
           array (t := i8) s.vq_skip vqSkip' ⋆ restTQ ⋆ R)
         (by simp [ti]) (by simpa using hti_tm)
         (by dsimp only [Rloop4, rest4] at hmB; framecalc using hmB) ?_
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       let mOffBv := dstTm[0 + ti.toNat]'(by simpa using hti_tm)
       have hmOff_eq : mOffBv.toNat = (dstTm.getD (bx.getD bB.toNat 0#32).toNat 0#32).toNat := by
         dsimp only [mOffBv]; simp only [Nat.zero_add]
@@ -1025,7 +1025,7 @@ public theorem apply_outer_loop_wp (Γ : T.Env)
           array (t := i8) s.vq_skip vqSkip' ⋆ restTQ ⋆ R)
         ?_ hti_tl (by dsimp only [Rloop4, rest4] at hmB; framecalc using hmB) ?_
       · simp only [Arg.val, ti, Nat.zero_add]
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       refine wp_load_arr64_idx (i := ti) (base := s.th.getD s.tc.toNat 0#64) (xs := srcTh)
         (R := arCtxMem cx s ⋆ array (t := i32) (s.pool.getD s.pc.toNat 0#64) poolB ⋆
           array (t := i32) s.qm qmB ⋆ array64 s.qs qsB ⋆ array64 s.ql qlB ⋆ array64 s.qh qhB ⋆
@@ -1038,7 +1038,7 @@ public theorem apply_outer_loop_wp (Γ : T.Env)
           array (t := i8) s.vq_skip vqSkip' ⋆ restTQ ⋆ R)
         ?_ hti_th (by dsimp only [Rloop4, rest4] at hmB; framecalc using hmB) ?_
       · simp only [Arg.val, ti, Nat.zero_add]
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       let cl := srcTl[ti.toNat]'hti_tl
       let ch := srcTh[ti.toNat]'hti_th
       have hcl_eq : cl = srcTl.getD (bx.getD bB.toNat 0#32).toNat 0#64 := by
@@ -1053,12 +1053,12 @@ public theorem apply_outer_loop_wp (Γ : T.Env)
             (by omega) ⟨rfl, hInvJ⟩)
     · have hb_done : bB.toNat = nb.toNat := by c0_bv_omega
       obtain rfl : bB = nb := BitVec.eq_of_toNat_eq hb_done
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       exact apply_outer_exit_wp Γ hMerge hCtx0 hqnB_le hspt_le hptB_le
         hlB1 hlB2 hlB3 hlB4 hlB5 hpreB hSlB hSoB hSiB hWB hSyB hEvB
         (sep_cast hm (by dsimp only [Rloop4, rest4]; ac_rfl)) hOk
   · intro JB hJB
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     refine hJB nb.toNat (s.cur_nr, 0#32, s.ptop, 0#32, ⟨⟩) m0 ?_
     dsimp only [ApplyOuterInv]
     exact ⟨by simp, Nat.zero_le _, by simp, le_refl _, by simp,

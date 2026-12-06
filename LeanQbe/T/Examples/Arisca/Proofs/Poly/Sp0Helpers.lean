@@ -18,7 +18,8 @@ import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -40,7 +41,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
@@ -421,13 +421,13 @@ public theorem sp0_call_addQ_wp (Γ : T.Env)
     dsimp only [Arg.val] at hm'
     framecalc using hm'
   cases ok
-  · refine head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
-    c0_hstraight
+  · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
+    ar_hstraight
     exact hFail (by simpa [hsC, Sp0LoopState] using hpt')
       (by simpa [hsC, Sp0LoopState] using hqn')
       (hp0'.trans hp0_len) (hp1'.trans hp1_len) (hqm'.trans hqm_len) (hqs'.trans hqs_len)
       (hql'.trans hql_len) (hqh'.trans hqh_len) hm_norm
-  · refine head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
+  · refine FC.Head.head_wp_jnz rfl (fun _ => ?_) (fun h => by cases h)
     obtain ⟨hSl', hSorted', hSig', hW', hEv'⟩ := hOkPost rfl
     refine hOk s'.ptop.toNat s'.qn.toNat pool0' pool1' qm' qs' ql' qh' m'
       (by simpa [hsC, Sp0LoopState] using hpt') (by simpa [hsC, Sp0LoopState] using hqn')
@@ -665,7 +665,7 @@ public theorem sp0_merge_exit_ok (Γ : T.Env)
       fun s' tm0' tm1' ts0' tl0' th0' ts1' tl1' th1' ql' qh' ix' ix2' m'
         htc' _ htn' hs' htm0' htm1' hts0' htl0' hth0' hts1' htl1' hth1'
         hql' hqh' hix_swap _ _ _ hSl' hSorted' hSig' hW' _ hEv' hm' => by
-        c0_hsteps
+        ar_hsteps
         have hs'_eq : s' = { s with
             tc := s'.tc, tn := s'.tn, ptop := s'.ptop,
             qn := s'.qn, ix := s'.ix, ix2 := s'.ix2 } := by
@@ -952,7 +952,7 @@ public theorem sp0_k_body_wp (Γ : T.Env)
   have hnin_lt := hBind.in_eq
   have hs_modW : s.modW = s.n_out.toNat := by simp [ArCtxState.modW, hns]
   dsimp only [sp0KBodyExpr]
-  c0_hsteps_nogrp
+  ar_hsteps_nogrp
   · have hik_32 : iV.toNat + kV.toNat < 2 ^ 32 := by
       have := s.n_in.isLt; have := hBind.in_eq; omega
     have hik_toNat : (iV + kV).toNat = iV.toNat + kV.toNat := by
@@ -982,7 +982,7 @@ public theorem sp0_k_body_wp (Γ : T.Env)
     · dsimp only [Arg.val, Sp0LoopState]
       rw [Nat.mul_zero, show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero]
     · simpa using hi_in
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     have hnv_k : (s.n_in >>> 1#32 + kV).toNat = n + kV.toNat := by
       have h1 : (s.n_in >>> 1#32).toNat = n := hn_eq
       rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt (by have := s.n_in.isLt; omega)]
@@ -991,7 +991,7 @@ public theorem sp0_k_body_wp (Γ : T.Env)
     · dsimp only [Arg.val, Sp0LoopState]
       rw [Nat.mul_zero, show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero]
     · simpa using hnv_k_lt
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     apply wp_call_of_spec
     refine hCpow2 _ _ _ _
       ⟨Sp0LoopState s ptK qnK, Rcp2, hMasks,
@@ -1005,11 +1005,11 @@ public theorem sp0_k_body_wp (Γ : T.Env)
       exact hlh0
     let isNeg : Bool :=
       decide (s.spec = 1#32) && (decide (iV.toNat + 1 = n) != decide (kV.toNat + 1 = n))
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     refine wp_join_group (fun (v : Tup Val [.bool]) m' => m' = mK ∧ v.1 = isNeg) ?_ ?_
     · rintro Jb ⟨bNeg, ⟨⟩⟩ mB ⟨hmB, hbNeg⟩; subst mB
       dsimp only at hbNeg; subst hbNeg
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       refine wp_join_group (fun (v : Tup Val [i64, i64]) m' =>
           m' = mK ∧ coeff128 s.modW v.1 v.2.1 =
             if isNeg then BitVec.ofNat s.modW (2 ^ (iV.toNat + kV.toNat))
@@ -1018,7 +1018,7 @@ public theorem sp0_k_body_wp (Γ : T.Env)
         have hlh1' : coeff128 s.modW l1 h1 =
             if isNeg then BitVec.ofNat s.modW (2 ^ (iV.toNat + kV.toNat))
             else -BitVec.ofNat s.modW (2 ^ (iV.toNat + kV.toNat)) := by simpa using hlh1
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         let xa := 2#32 * inNetArr[0 + iV.toNat]'(by simpa using hi_in)
         let xb := 2#32 * inNetArr[0 + (s.n_in >>> 1#32 + kV).toNat]'(by simpa using hnv_k_lt)
         have hxa_eq : xa.toNat = 2 * va := by
@@ -1032,13 +1032,13 @@ public theorem sp0_k_body_wp (Γ : T.Env)
             m' = mK ∧ v.1.toNat = (if 2 * va < 2 * vb then 2 * va else 2 * vb)) ?_ ?_
         · rintro J0 ⟨sy0, ⟨⟩⟩ mS0 ⟨hmS0, hsy0⟩; subst mS0
           have hsy0' : sy0.toNat = if 2 * va < 2 * vb then 2 * va else 2 * vb := by simpa using hsy0
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           refine wp_join_group (fun (v : Tup Val [i32]) m' =>
               m' = mK ∧ v.1.toNat = (if 2 * va < 2 * vb then 2 * vb else 2 * va)) ?_ ?_
           · rintro J1 ⟨sy1, ⟨⟩⟩ mS1 ⟨hmS1, hsy1⟩; subst mS1
             have hsy1' : sy1.toNat =
                 if 2 * va < 2 * vb then 2 * vb else 2 * va := by simpa using hsy1
-            c0_hsteps_nogrp
+            ar_hsteps_nogrp
             refine wp_join_group (fun (v : Tup Val [i32]) m' =>
                 m' = mK ∧ v.1.toNat = (if 2 * va = 2 * vb then 1 else 2)) ?_ ?_
             · rintro J2 ⟨len, ⟨⟩⟩ mL2 ⟨hmL2, hlen⟩; subst mL2
@@ -1057,7 +1057,7 @@ public theorem sp0_k_body_wp (Γ : T.Env)
                 hWK hmK hFail
                 (fun pt' qn' pool0' pool1' qm' qs' ql' qh' m'
                   hpt' hqn' hp0' hp1' hqm' hqs' hql' hqh' hSl' hSorted' hSig' hW' hEv' hm' => by
-                  c0_hsteps
+                  ar_hsteps
                   refine hJJ ⟨⟩ m' ⟨pt', qn', pool0', pool1', qm', qs', ql', qh',
                     hpt', hqn', hp0', hp1', hqm', hqs', hql', hqh', hSl', hSorted', hSig', hW',
                     ?_, hm'⟩
@@ -1067,36 +1067,36 @@ public theorem sp0_k_body_wp (Γ : T.Env)
                   exact sp0_loop2_step_lt hik_lt (by omega) (cSig g ρ bindArr)
                     (decide (s.spec = 1#32)) _ _ _ _ _ va vb (hEvK ρ) (hEv' ρ)
                     (by dsimp only [isNeg] at hlh1'; simpa only [Bool.and_eq_true] using hlh1'))
-            · intro J2 hJ2; c0_hsteps_nogrp
-              · c0_hsteps; refine hJ2 _ _ ⟨rfl, ?_⟩
+            · intro J2 hJ2; ar_hsteps_nogrp
+              · ar_hsteps; refine hJ2 _ _ ⟨rfl, ?_⟩
                 have heq : 2 * va = 2 * vb := by
                   rw [← hxa_eq, ← hxb_eq]; exact congrArg BitVec.toNat hc
                 simp [heq]
-              · c0_hsteps; refine hJ2 _ _ ⟨rfl, ?_⟩
+              · ar_hsteps; refine hJ2 _ _ ⟨rfl, ?_⟩
                 have hne : 2 * va ≠ 2 * vb := by
                   intro h; apply hc; apply BitVec.eq_of_toNat_eq
                   change xa.toNat = xb.toNat; rw [hxa_eq, hxb_eq, h]
                 simp [hne]
-          · intro J1 hJ1; c0_hsteps_nogrp
-            · c0_hsteps; refine hJ1 _ _ ⟨rfl, ?_⟩
+          · intro J1 hJ1; ar_hsteps_nogrp
+            · ar_hsteps; refine hJ1 _ _ ⟨rfl, ?_⟩
               have hlt : 2 * va < 2 * vb := by rw [← hxa_eq, ← hxb_eq]; exact hc
               simp only [hlt, ↓reduceIte]; exact hxb_eq
-            · c0_hsteps; refine hJ1 _ _ ⟨rfl, ?_⟩
+            · ar_hsteps; refine hJ1 _ _ ⟨rfl, ?_⟩
               have hnlt : ¬(2 * va < 2 * vb) := by rw [← hxa_eq, ← hxb_eq]; exact hc
               simp only [hnlt, ↓reduceIte]; exact hxa_eq
-        · intro J0 hJ0; c0_hsteps_nogrp
-          · c0_hsteps; refine hJ0 _ _ ⟨rfl, ?_⟩
+        · intro J0 hJ0; ar_hsteps_nogrp
+          · ar_hsteps; refine hJ0 _ _ ⟨rfl, ?_⟩
             have hlt : 2 * va < 2 * vb := by rw [← hxa_eq, ← hxb_eq]; exact hc
             simp only [hlt, ↓reduceIte]; exact hxa_eq
-          · c0_hsteps; refine hJ0 _ _ ⟨rfl, ?_⟩
+          · ar_hsteps; refine hJ0 _ _ ⟨rfl, ?_⟩
             have hnlt : ¬(2 * va < 2 * vb) := by rw [← hxa_eq, ← hxb_eq]; exact hc
             simp only [hnlt, ↓reduceIte]; exact hxb_eq
-      · intro Jlh hJlh; c0_hsteps_nogrp
-        · c0_hsteps
+      · intro Jlh hJlh; ar_hsteps_nogrp
+        · ar_hsteps
           have his : isNeg = true := hc
           refine hJlh (l0, h0, ⟨⟩) mK ⟨rfl, ?_⟩
           dsimp only; rw [ite_eq_left his, hlh0']
-        · c0_hsteps_nogrp
+        · ar_hsteps_nogrp
           let Rcn2 := array (t := i32) s.bind bindArr ⋆ array (t := i32) s.in_net inNetArr ⋆
             array (t := i32) s.out_ref outRefArr ⋆ array (t := i32) s.partner partnerArr ⋆
             tMem (Sp0LoopState s ptK qnK) tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0K pool1K ⋆
@@ -1105,26 +1105,26 @@ public theorem sp0_k_body_wp (Γ : T.Env)
           refine wp_call_of_spec _ _ (hCneg _ _ _ _
             ⟨Sp0LoopState s ptK qnK, Rcn2, hMasks,
               by dsimp only [Arg.val, Rcn2]; framecalc using hmK, fun l1 h1 hlh1 => ?_⟩)
-          c0_hsteps
+          ar_hsteps
           have hc_neg : isNeg = false := Bool.eq_false_iff.mpr (by simpa using hc)
           have hlh1' : coeff128 s.modW l1 h1 = -coeff128 s.modW l0 h0 := hlh1
           refine hJlh (l1, h1, ⟨⟩) mK ⟨rfl, ?_⟩
           dsimp only; rw [ite_eq_right (by rw [hc_neg]; exact Bool.false_ne_true), hlh1', hlh0']
-    · intro Jb hJb; c0_hsteps_nogrp
-      · c0_hsteps; refine hJb (true, ⟨⟩) mK ⟨rfl, ?_⟩
+    · intro Jb hJb; ar_hsteps_nogrp
+      · ar_hsteps; refine hJb (true, ⟨⟩) mK ⟨rfl, ?_⟩
         dsimp only [isNeg]
         have hsn := sp0_isNeg_eq (spec := s.spec) hn_eq hn_ge1 hi_lt hk_lt
         rw [← hsn]; symm; rw [Bool.and_eq_true, bne_iff_ne]
         refine ⟨decide_eq_true (by simpa [Sp0LoopState] using ‹_›),
           sp0_bool_ofNat_ne_decide beq_iff_eq beq_iff_eq (by
             simpa only [show (1 : BitVec 32) = 1#32 from rfl] using ‹_›)⟩
-      · c0_hsteps; refine hJb (false, ⟨⟩) mK ⟨rfl, ?_⟩
+      · ar_hsteps; refine hJb (false, ⟨⟩) mK ⟨rfl, ?_⟩
         dsimp only [isNeg]
         have hsn := sp0_isNeg_eq (spec := s.spec) hn_eq hn_ge1 hi_lt hk_lt
         rw [← hsn]; symm; rw [Bool.and_eq_false_iff, bne_eq_false_iff_eq]
         right; exact sp0_bool_ofNat_eq_decide beq_iff_eq beq_iff_eq (by
           simpa only [show (1 : BitVec 32) = 1#32 from rfl] using hc)
-      · c0_hsteps; refine hJb (false, ⟨⟩) mK ⟨rfl, ?_⟩
+      · ar_hsteps; refine hJb (false, ⟨⟩) mK ⟨rfl, ?_⟩
         dsimp only [isNeg]
         have hspec_ne : s.spec ≠ 1#32 := by simpa [Sp0LoopState] using hc
         rw [decide_eq_false hspec_ne, Bool.false_and]
@@ -1136,7 +1136,7 @@ public theorem sp0_k_body_wp (Γ : T.Env)
       have hc' : ¬ (iV + kV).toNat < (Sp0LoopState s ptK qnK).n_out.toNat := hc
       simp only [Sp0LoopState, hik_toNat] at hc'
       rw [hs_modW]; exact Nat.not_lt.mp hc'
-    c0_hsteps
+    ar_hsteps
     refine hJJ ⟨⟩ mK ⟨ptK, qnK, pool0K, pool1K, qmK, qsK, qlK, qhK,
       hptK, hqnK, hp0K, hp1K, hqmK, hqsK, hqlK, hqhK, hSlK, hSortedK, hSigK, hWK, ?_, hmK⟩
     intro ρ

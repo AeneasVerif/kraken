@@ -10,7 +10,8 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Poly.RHelpers
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -33,7 +34,6 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca.Spec
@@ -546,7 +546,7 @@ public theorem buildR_pass2_J_wp (Γ : T.Env)
   · rintro Jj remJ ⟨jJ, kJ, fiJ, parJ, ⟨⟩⟩ mJ hrecJ
       ⟨rpoolJ, hjJ1, hjJle, hremJ, hrpoolJ, hkJ, haccJ_le, hfiJ, hfiJ_bd,
         hparJ, hprefJ, haccJ_eq, hmJ⟩
-    c0_hsteps_nogrp
+    ar_hsteps_nogrp
     · have hjJ_le_m : jJ.toNat ≤ mlenBv.toNat := hc
       clear hc
       have hmJ_lt : mOffBv.toNat + jJ.toNat < rsPool.length := by omega
@@ -570,7 +570,7 @@ public theorem buildR_pass2_J_wp (Γ : T.Env)
           array64 s.rh rhS ⋆ array (t := i32) s.rpool rpoolJ ⋆ rrP)
         (by rfl) (by rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]; exact hmJ_lt)
         (by dsimp only [Rro] at hmJ; rw [hrrP] at hmJ; framecalc) ?_
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       let xJ := rsPool[(BitVec.setWidth 64 mOffBv).toNat + jJ.toNat]'(by
         rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]; exact hmJ_lt)
       have hxJ_eq : xJ = rsPool[mOffBv.toNat + jJ.toNat]'hmJ_lt := by
@@ -615,7 +615,7 @@ public theorem buildR_pass2_J_wp (Γ : T.Env)
           have h1 := expandFold_len_le flippedArr S.toNat
             ((symListAt rsPool mOffBv.toNat).take jJ.toNat) [] 0 0
           simp only [List.length_nil, Nat.zero_add, List.length_take] at h1; omega
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         refine wp_join_group (fun (_ : Tup Val []) mK =>
             mK = mJ ∧ ¬ (1 < kJ.toNat ∧ stPrev.1.getLast? = some xP.toNat))
           ?_ ?_
@@ -637,7 +637,7 @@ public theorem buildR_pass2_J_wp (Γ : T.Env)
               Nat.mod_eq_of_lt (by omega : kJ.toNat + 1 < 2 ^ 32)]
           have hk64 : (kJ.setWidth 64).toNat = kJ.toNat := by
             rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           have hmJ' : (arCtxMem cx s ⋆ array (t := i32) s.rm rmS ⋆ array64 s.rl rlS ⋆
               array64 s.rh rhS ⋆
               array (t := i32) s.rpool (rpoolJ.set (rpS.toNat + kJ.toNat) xP) ⋆ Rro) m := by
@@ -664,7 +664,7 @@ public theorem buildR_pass2_J_wp (Γ : T.Env)
               rpS.toNat + 1 + stPrev.1.length from by dsimp only [stPrev]; omega]
             exact hps.2.2.2 p hp
         · intro Jk hJk
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           · obtain ⟨hk1_lt, hidx_k1, hlen_pos⟩ := pass2_J_last_lt rpoolJ rpS.toNat hkJ
               (by omega) ‹1 < kJ.toNat›
             have hlast_eq : (rpoolJ[rpS.toNat + (kJ - 1#32).toNat]'hk1_lt).toNat =
@@ -707,12 +707,12 @@ public theorem buildR_pass2_J_wp (Γ : T.Env)
               (by assumption : ¬ (1#32 < kJ)) (BitVec.lt_def.mpr h)
             exact hJk _ _ ⟨rfl, fun ⟨hk_gt1, _⟩ => hnotlt hk_gt1⟩
       · intro Jp hJp
-        c0_hsteps_nogrp
+        ar_hsteps_nogrp
         · refine wp_load_arr8_idx (base := s.flipped) (i := xJ >>> 1#32) (xs := flippedArr)
             (R := arCtxMem cx s ⋆ array (t := i32) s.rm rmS ⋆ array64 s.rl rlS ⋆
               array64 s.rh rhS ⋆ array (t := i32) s.rpool rpoolJ ⋆ rrFl)
             rfl hxJ_half (by dsimp only [Rro] at hmJ; rw [hrrFl] at hmJ; framecalc) ?_
-          c0_hsteps_nogrp
+          ar_hsteps_nogrp
           · have hfl_cond := flipCond_true_bv flippedArr xJ hxJ_half (by assumption) (by assumption)
             have hfiJ1_nat : (fiJ + 1#32).toNat = fiJ.toNat + 1 := by
               rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,

@@ -8,7 +8,8 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2MainBase
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver0Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
 import LeanQbe.T.Logic.C0StepRules
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
+meta import LeanQbe.T.Examples.Arisca.Proofs.Lib.C0MemTactics
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
@@ -29,7 +30,6 @@ namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
 open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
-open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Arisca
@@ -416,7 +416,7 @@ public theorem wp_store_arr64_abs {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X :
   have ha' : a.val = base + BitVec.ofNat 64 (8 * idx.toNat) := by
     rw [ha]; congr 1; apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_comm idx.toNat 8]
-  exact head_wp_store hv ha' (store_array64 val hi hm) hk
+  exact FC.Head.head_wp_store hv ha' (store_array64 val hi hm) hk
 
 public theorem main_odd_flip_apply (Γ : LeanQbe.T.Env)
     (hApply : ∀ xs m Q X, arApplySpec xs m Q X → Γ "ar_apply" [i64, i32] [.bool] xs m Q X)
@@ -652,7 +652,7 @@ public theorem main_odd_flip_apply (Γ : LeanQbe.T.Env)
         dsimp only [RcurF] at hmB
         rw [show sF.flipped = sB.flipped by rw [hsB]] at hmB
         exact sep_cast hmB (by ac_rfl)
-      c0_hsteps_nogrp
+      ar_hsteps_nogrp
       let flB := flL.set (BitVec.setWidth 64 v).toNat 1#8
       have lflB : flB.length = t.flippedArr.length := by simp [flB, lfl]
       have hsB_s1 : sB = { s1 with
