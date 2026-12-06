@@ -139,6 +139,8 @@ globs = [
   "LeanQbe.T.Arm64.IselCcmp",
   "LeanQbe.T.Arm64.IselCcmpLemmas",
   "LeanQbe.T.Arm64.IselCore",
+  "LeanQbe.T.Arm64.IselExtOps",
+  "LeanQbe.T.Arm64.IselExtOpsLemmas",
   "LeanQbe.T.Arm64.IselFlagHooks",
   "LeanQbe.T.Arm64.IselFlagHooksLemmas",
   "LeanQbe.T.Arm64.IselLemmas1",
