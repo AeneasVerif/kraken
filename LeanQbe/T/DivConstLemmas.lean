@@ -37,8 +37,7 @@ private theorem mod_eq_of_lt_n {n s : Nat} (hs : s < n) :
 
 private theorem two_le_of_is32or64 {n : Nat} (h : ¬(!(n == 32 || n == 64)) = true) :
     2 ≤ n := by
-  simp only [Bool.not_eq_true', Bool.or_eq_false_iff, beq_eq_false_iff_ne] at h
-  by_cases h32 : n = 32 <;> by_cases h64 : n = 64 <;> simp_all
+  by_cases h32 : n = 32 <;> by_cases h64 : n = 64 <;> grind
 
 private theorem one_toNat_of_two_le {n : Nat} (hn : 2 ≤ n) : (1#n : BitVec n).toNat = 1 := by
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.one_lt_two_pow (by omega))]

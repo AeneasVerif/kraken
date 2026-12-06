@@ -158,28 +158,26 @@ private theorem matchMultiBodyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} 
   | .let_ op k, GLocal, env, acc, stores, hwf, htf, hm => by
     rw [wfCheck_let_eq, Bool.and_eq_true] at htf
     dsimp only [matchMultiBodyTail] at hm
-    by_cases hPure : isTotalPureOp op.code = true
-    · rw [ite_eq_left hPure] at hm
-      have hk := htf.2; rw [pushTypes_append] at hk
+    split at hm
+    · have hk := htf.2; rw [pushTypes_append] at hk
       obtain ⟨tail, streams, hEq, hF2, hBody⟩ :=
         matchMultiBodyTail_spec hCtxV k (evalSymOpExt_wf hwf op htf.1) hk hm
       refine ⟨tail, streams, hEq, hF2, fun vsLocal iVal m hEnv hwp => ?_⟩
       rw [denote_let_eq] at hwp
-      cases hda : denoteArgs (vsLocal ++ ⟨_, iVal⟩ :: vsOuter) op.args with
-      | none => rw [hda] at hwp; exact False.elim (wp_hlt_false hwp)
-      | some valArgs =>
-        rw [hda] at hwp; dsimp only [Op.wp] at hwp; rw [wp_let] at hwp
+      split at hwp
+      · next valArgs hda =>
+        rw [wp_let] at hwp
         obtain ⟨res, hP, hm'⟩ := evalSymOpExt_wp hEnv op hda hwp
         rw [pushTup_append_assoc] at hP
         exact hBody (pushTup res vsLocal) iVal m hm' hP
-    · rw [ite_eq_right hPure] at hm; cases hm
+      · exact False.elim (wp_hlt_false hwp)
+    · cases hm
   | .store (t := t_atom) valArg addrArg cont, GLocal, env, acc, stores, hwf, htf, hm => by
     rw [wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true] at htf
     dsimp only [matchMultiBodyTail] at hm
-    by_cases hlen : acc.length ≥ 8
-    · rw [ite_eq_left (by simp [hlen])] at hm; cases hm
-    · rw [ite_eq_right (by simp [hlen])] at hm
-      cases valArg with
+    split at hm
+    · cases hm
+    · cases valArg with
       | var _ => cases hm
       | imm fillAtom =>
         dsimp only at hm
@@ -225,14 +223,14 @@ private theorem matchMultiBodyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} 
                 rw [hdBase] at hdB'; rw [hdOff] at hdO'; cases hdB'; cases hdO'
                 have hAddrEq : addrA.val = sc.ptr (loopVal64 is32 iVal) := hEqAddr
                 exact ⟨hAddrEq ▸ hwp.1, hAddrEq ▸ hwp.2⟩
-            by_cases hChk : checkJump0Inc1Ext is32 env cont = true
-            · rw [ite_eq_left hChk] at hm; cases hm
+            split at hm
+            · next hChk =>
+              cases hm
               refine ⟨[st], [sc], by simp [st], .cons hMatch .nil, ?_⟩
               intro vsLocal iVal m hEnv hwp
               obtain ⟨hOk1, hNext⟩ := stepOne vsLocal iVal m hEnv hwp
               exact ⟨⟨hOk1, trivial⟩, checkJump0Inc1Ext_wp cont hChk hEnv hNext⟩
-            · rw [ite_eq_right hChk] at hm
-              obtain ⟨tail, streams, hEq, hF2, hCont⟩ :=
+            · obtain ⟨tail, streams, hEq, hF2, hCont⟩ :=
                 matchMultiBodyTail_spec hCtxV cont hwf htf.2 hm
               refine ⟨st :: tail, sc :: streams, by simpa [st] using hEq, .cons hMatch hF2, ?_⟩
               intro vsLocal iVal m hEnv hwp

@@ -83,33 +83,15 @@ private theorem bv_ofInt_ofBytes_cons {w : Nat} (b : UInt8) (bs : List UInt8) :
   exact bv_ofNat_cons_shl8 (Int.ofBytes bs).toNat b
 
 private theorem bv_shl_or {w k : Nat} (x y : BitVec w) :
-    (x ||| y) <<< k = (x <<< k) ||| (y <<< k) := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_shiftLeft, BitVec.getLsbD_or, hi, decide_true, Bool.true_and]
-  by_cases hik : i < k
-  · simp [hik]
-  · have hlt : i - k < w := by omega
-    simp [hik, hlt, Bool.and_or_distrib_left]
+    (x ||| y) <<< k = (x <<< k) ||| (y <<< k) := by grind
 
 private theorem bv_shl_shl {w a b : Nat} (x : BitVec w) :
-    (x <<< a) <<< b = x <<< (a + b) := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_shiftLeft, hi, decide_true, Bool.true_and]
-  by_cases h1 : i < b
-  · have h3 : i < a + b := by omega
-    simp [h1, h3]
-  · have h1' : i - b < w := by omega
-    by_cases h2 : i - b < a
-    · have h3 : i < a + b := by omega
-      simp [h1, h1', h2, h3]
-    · have h3 : ¬ i < a + b := by omega
-      simp [h1, h1', h2, h3, show i - b - a = i - (a + b) by omega]
+    (x <<< a) <<< b = x <<< (a + b) := by grind
 
 private theorem bv_ofInt_ofBytes_nil (w : Nat) :
     BitVec.ofInt w (Int.ofBytes []) = 0#w := rfl
 
-private theorem bv_zero_shl {w k : Nat} : (0#w <<< k) = 0#w := by
-  apply BitVec.eq_of_getLsbD_eq; intro i _; simp
+private theorem bv_zero_shl {w k : Nat} : (0#w <<< k) = 0#w := by grind
 
 private theorem bv_or_zero_right {w : Nat} (x : BitVec w) : (x ||| 0#w) = x := BitVec.or_zero
 
@@ -154,8 +136,7 @@ private theorem toBytes_succ_bv {w : Nat} (k : Nat) (v : BitVec w) :
   simp [BitVec.toNat_setWidth]
 
 private theorem bv_ushr_ushr {w a b : Nat} (x : BitVec w) : (x >>> a) >>> b = x >>> (a + b) := by
-  apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul, ← Nat.pow_add]
+  grind
 
 private theorem toBytes_u16_eq (v : BitVec 16) :
     Int.toBytes 2 (v.toNat : Int) =

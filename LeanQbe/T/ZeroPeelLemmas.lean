@@ -93,29 +93,25 @@ private theorem matchAddr_wf {GOuter : List Ty} {s : Sym64} {sh : Nat}
     have check_wf : ∀ p idx : Sym64, SymOuterOk GOuter p → SymOuterOk GOuter idx →
         chk p idx = some res →
         checkArg GOuter i64 res.1 = true ∧ res.2.all (checkArg GOuter i64) = true := by
-      intro p idx hp hidx hc
-      dsimp only [chk] at hc
-      cases hso : symToOuterArg64 p with
-      | none => simp [hso] at hc
-      | some base =>
-        rw [hso] at hc; dsimp only at hc; have hb := symToOuterArg64_wf hp hso
-        by_cases hsh : (sh == 0) = true
-        · rw [ite_eq_left hsh] at hc
-          rcases Option.map_eq_some_iff.mp hc with ⟨off?, hoff, rfl⟩
+      intro p idx hp hidx hc; dsimp only [chk] at hc
+      split at hc
+      · next base hso =>
+        have hb := symToOuterArg64_wf hp hso
+        split at hc
+        · rcases Option.map_eq_some_iff.mp hc with ⟨off?, hoff, rfl⟩
           exact ⟨hb, matchOffLoop_wf hidx hoff⟩
-        · rw [ite_eq_right hsh] at hc
-          cases idx with
-          | shlConst inner s =>
-            dsimp only at hc; by_cases hsEq : (s == sh) = true
-            · rw [ite_eq_left hsEq] at hc
-              rcases Option.map_eq_some_iff.mp hc with ⟨off?, hoff, rfl⟩
-              exact ⟨hb, matchOffLoop_wf (s := inner) hidx hoff⟩
-            · rw [ite_eq_right hsEq] at hc; cases hc
-          | _ => cases hc
+        · split at hc
+          · dsimp only [SymOuterOk] at hidx
+            split at hc
+            · rcases Option.map_eq_some_iff.mp hc with ⟨off?, hoff, rfl⟩
+              exact ⟨hb, matchOffLoop_wf hidx hoff⟩
+            · cases hc
+          · cases hc
+      · cases hc
     change (match chk x y with | some r => some r | none => chk y x) = some res at hm
-    cases hc1 : chk x y with
-    | some r => rw [hc1] at hm; cases hm; exact check_wf x y hs.1 hs.2 hc1
-    | none => rw [hc1] at hm; exact check_wf y x hs.2 hs.1 hm
+    split at hm
+    · cases hm; exact check_wf x y hs.1 hs.2 ‹_›
+    · exact check_wf y x hs.2 hs.1 hm
   | _ => dsimp only [matchAddr] at hm; cases hm
 
 private theorem argToSym64_var (env : Array Sym64) {t : Ty} (idx : K t) :

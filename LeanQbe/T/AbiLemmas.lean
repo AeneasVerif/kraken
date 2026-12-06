@@ -59,8 +59,7 @@ theorem aligned16_sub {sp : BitVec 64} {n : Nat}
     rw [BitVec.toNat_ofNat, Nat.mod_mod_of_dvd n h16, hn]
   have hsp_lt : sp.toNat < 2 ^ 64 := sp.isLt
   have hn_lt : (BitVec.ofNat 64 n).toNat < 2 ^ 64 := BitVec.isLt _
-  rw [BitVec.toNat_sub]
-  omega
+  rw [BitVec.toNat_sub]; omega
 
 theorem aligned16_add {sp : BitVec 64} {n : Nat}
     (hsp : sp.toNat % 16 = 0) (hn : n % 16 = 0) :
@@ -68,8 +67,7 @@ theorem aligned16_add {sp : BitVec 64} {n : Nat}
   have h16 : (16 : Nat) ∣ 2 ^ 64 := by decide
   have hmod : (BitVec.ofNat 64 n).toNat % 16 = 0 := by
     rw [BitVec.toNat_ofNat, Nat.mod_mod_of_dvd n h16, hn]
-  rw [BitVec.toNat_add, Nat.mod_mod_of_dvd _ h16]
-  omega
+  rw [BitVec.toNat_add, Nat.mod_mod_of_dvd _ h16]; omega
 
 theorem aligned16_add8_sub {sp : BitVec 64} {n : Nat}
     (hsp : (sp + 8#64).toNat % 16 = 0) (hn : n % 16 = 8) :
@@ -80,27 +78,19 @@ theorem aligned16_add8_sub {sp : BitVec 64} {n : Nat}
   have hmod : (BitVec.ofNat 64 n).toNat % 16 = 8 := by
     rw [BitVec.toNat_ofNat, Nat.mod_mod_of_dvd n h16, hn]
   rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_mod_of_dvd _ h16] at hsp
-  rw [BitVec.toNat_sub]
-  omega
+  rw [BitVec.toNat_sub]; omega
 
 theorem aligned16_add8_sub_call {sp : BitVec 64} {n : Nat}
     (hsp : (sp + 8#64).toNat % 16 = 0) (hn : n % 16 = 8) :
     (sp - BitVec.ofNat 64 n - BitVec.ofNat 64 8 + 8#64).toNat % 16 = 0 := by
-  have e : sp - BitVec.ofNat 64 n - BitVec.ofNat 64 8 + 8#64 = sp - BitVec.ofNat 64 n :=
-    BitVec.sub_add_cancel _ 8#64
-  rw [e]
-  exact aligned16_add8_sub hsp hn
+  rw [BitVec.sub_add_cancel]; exact aligned16_add8_sub hsp hn
 
 /-! ## 2. `AbiGprHolds` canonicalization from `GprHolds` -/
 
 theorem abiGprHolds_bool_of_gprHolds {w : BitVec 64} {b : Bool} (h : GprHolds w .bool b) :
     AbiGprHolds ((w.setWidth 8).setWidth 64) .bool b := by
-  dsimp only [GprHolds] at h
-  dsimp only [AbiGprHolds]; rw [h]
-  apply BitVec.eq_of_toNat_eq
-  have hb : b.toNat < 2 := by cases b <;> decide
-  simp [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega : b.toNat < 2 ^ 8),
-    Nat.mod_eq_of_lt (by omega : b.toNat < 2 ^ 64)]
+  dsimp only [GprHolds] at h; dsimp only [AbiGprHolds]; rw [h]
+  cases b <;> decide
 
 theorem abiGprHolds_bits_of_gprHolds {n : Nat} {w : BitVec 64} {v : BitVec n}
     (h : GprHolds w (.bits n) v) :

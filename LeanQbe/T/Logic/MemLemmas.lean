@@ -88,8 +88,33 @@ theorem sep_mono_mid {A B B' C : Mem 64 → Prop} {m : Mem 64}
   exact ⟨f12, f3, hu1, hd1, ⟨f1, f2, hu2, hd2, hA, h f2 hB⟩, hC⟩
 
 namespace ProofUtil
-scoped macro "sep_ac" h:term : term => `(sep_cast $h (by ac_rfl))
+scoped macro "sep_ac" h:term : term =>
+  `(sep_cast $h (by
+    repeat (first | rw [Std.ExtHashMap.sep_emp] | rw [Std.ExtHashMap.emp_sep])
+    first | done | ac_rfl))
 end ProofUtil
+
+/-- Tactic proving separation-logic equalities or `Mem 64` goals modulo AC and `emp`. -/
+syntax "sep_ac" (colGt term)? : tactic
+macro_rules
+  | `(tactic| sep_ac) =>
+    `(tactic| first
+      | (repeat (first | rw [Std.ExtHashMap.sep_emp] | rw [Std.ExtHashMap.emp_sep])
+         first | done | ac_rfl)
+      | (exact sep_cast (by assumption) (by
+          repeat (first | rw [Std.ExtHashMap.sep_emp] | rw [Std.ExtHashMap.emp_sep])
+          first | done | ac_rfl)))
+  | `(tactic| sep_ac $h) =>
+    `(tactic| exact sep_cast $h (by
+      repeat (first | rw [Std.ExtHashMap.sep_emp] | rw [Std.ExtHashMap.emp_sep])
+      first | done | ac_rfl))
+
+namespace MemGrind
+attribute [scoped grind =]
+  Std.ExtHashMap.union_eq Std.ExtHashMap.getElem?_union
+  Std.ExtHashMap.mem_union_iff Std.ExtHashMap.get?_eq_getElem?
+  Std.ExtHashMap.inter_eq Std.ExtHashMap.mem_inter_iff
+end MemGrind
 
 /-! ## Helpers for `ofInt` / `setWidth` -/
 
@@ -449,9 +474,7 @@ theorem Mem.storeInt_frame {m M : Mem 64} {F : Mem 64 → Prop} (hM : (Eq m ⋆ 
   · simp only [mem_storeInt_def, mem_storeBytes_def]
     apply ExtHashMap.eq_empty_iff_forall_not_mem.mpr
     intro k hk
-    rw [ExtHashMap.inter_eq, ExtHashMap.mem_inter_iff, ExtHashMap.union_eq,
-      ExtHashMap.mem_union_iff] at hk
-    grind
+    open scoped MemGrind in grind
 
 theorem storeMem_frame {m M : Mem 64} {F : Mem 64 → Prop} (hM : (Eq m ⋆ F) M) {t : Ty}
     {a : BitVec 64} (h : storeOk m t a) (v : Val t) :
