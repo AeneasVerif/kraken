@@ -282,13 +282,42 @@ def finalizeKissatCrossOracle (outDir : System.FilePath)
     s!"CrossOracle: packed {interleaved.size} entries into {shardFiles.length} shards -> {inlDir}"
   return true
 
+/-- Strip `--seg <csv>` / `--seg=<csv>` flags and optionally restrict `segs` to matching names. -/
+def filterKissatSegs (args : List String) (segs : List SegInput) : List SegInput × List String :=
+  let rec go (sel : List String) (kept : List String) : List String → List String × List String
+    | [] => (sel, kept.reverse)
+    | "--seg" :: v :: rest =>
+      let parts := (v.splitOn ",").filter (!·.isEmpty)
+      go (sel ++ parts) kept rest
+    | a :: rest =>
+      if a.startsWith "--seg=" then
+        let v := (a.drop 6).toString
+        let parts := (v.splitOn ",").filter (!·.isEmpty)
+        go (sel ++ parts) kept rest
+      else
+        go sel (a :: kept) rest
+  let (sel, restArgs) := go [] [] args
+  let segs' := if sel.isEmpty then segs else segs.filter fun s => sel.contains s.name
+  (segs', restArgs)
+
+/-- Finalize interleaved `CrossOracleS00..S<NN>.lean` shards in `computeSegPlans` fn order. -/
+def finalizeKissatCrossFromSegs (outDir : System.FilePath) (policy : InlinePolicy)
+    (segs : List SegInput) (baseNs : String := "LeanQbe.T.Examples.Kissat.Build") : IO Unit := do
+  let (_, infos) := computeSegPlans policy segs
+  let fnOrder := (infos.flatMap (·.inlinedFlats)).map (·.name)
+  let ok ← finalizeKissatCrossOracle outDir baseNs fnOrder
+  if !ok then
+    throw (IO.userError s!"kissat-finalize: missing cross_x64.tsv or cross_arm64.tsv in {outDir}")
+
 /-- Parallelized Kissat per-ISA oracle + `CrossPlan` generator (replacing sequential
 `runKissatOracle` with `Task.spawn` + `CrossOracleS00..S<NN>` synthesis). -/
 def runKissatOracleWithCross (cfg : ArchOracleCfg) (args : List String)
     (policy : InlinePolicy) (segs : List SegInput)
     (crossMinM4Size : Nat := 180) : IO Unit := do
+  let (segs, args) := filterKissatSegs args segs
   let nonFlagArgs := args.filter fun a => !a.startsWith "--"
   let freshCross := args.contains "--fresh-cross"
+  let noFinalize := args.contains "--no-finalize"
   let outDir : System.FilePath := nonFlagArgs.headD ".lake/kissat-oracle"
   let baseNs := "LeanQbe.T.Examples.Kissat.Build"
   let archShort := if cfg.archTag == "x64" then "x64" else "arm"
@@ -336,14 +365,15 @@ def runKissatOracleWithCross (cfg : ArchOracleCfg) (args : List String)
     allMetrics := allMetrics ++ rows
   writeCrossTsv (outDir / s!"cross_{cfg.archTag}.tsv") crossRows.toList
   writeIfChanged (outDir / s!"profile_{cfg.archTag}.json") (formatProfileJson allMetrics)
-  let fnOrder := allFlats.map (·.name)
-  let finalized ← finalizeKissatCrossOracle outDir baseNs fnOrder
-  if !finalized then
-    -- Single-arch invocation: pack this arch's `CrossOracle` entries directly so `Oracle/<Arch>`
-    -- has zero unresolved placeholders.
-    let singleEntries := crossRows.toList.map fun (_, nm, ns) => (archShort, nm, ns)
-    let (_, resolved) := packCrossOracleShards singleEntries
-    resolveStagedOracleDir archDir archShort baseNs resolved
+  if !noFinalize then
+    let fnOrder := allFlats.map (·.name)
+    let finalized ← finalizeKissatCrossOracle outDir baseNs fnOrder
+    if !finalized then
+      -- Single-arch invocation: pack this arch's `CrossOracle` entries directly so `Oracle/<Arch>`
+      -- has zero unresolved placeholders.
+      let singleEntries := crossRows.toList.map fun (_, nm, ns) => (archShort, nm, ns)
+      let (_, resolved) := packCrossOracleShards singleEntries
+      resolveStagedOracleDir archDir archShort baseNs resolved
   IO.println <|
     s!"KissatOracle{cfg.archTitle}: wrote {infos.length} oracle files " ++
     s!"({allMetrics.length} fns, {crossRows.size} crossData) -> {outDir}"

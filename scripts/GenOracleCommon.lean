@@ -3,6 +3,7 @@ Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
 import LeanQbeTest.T.SegCertOracleCommon
+import LeanQbeTest.T.SegCertCrossOracle
 import LeanQbeTest.T.DetRelocOracle
 import LeanQbeTest.T.KissatOracleSegs
 import LeanQbe.T.Examples.Kissat.Src.InlPolicy
@@ -48,6 +49,14 @@ def main (args : List String) : IO Unit := do
     writeIfChanged (outDir / "manifest.json") mfJson
     let totalExp := infos.foldl (fun a i => a + i.exportNames.length) 0
     IO.println s!"KissatOracle: wrote {infos.length} plans, {totalExp} exports -> {outDir}"
+  | "kissat-finalize" =>
+    let segsAll := LeanQbeTest.T.KissatOracleSegs.kissatSegSpecs.map fun (nm, sm, fs) =>
+      { name := nm, srcMod := sm, fns := fs }
+    let (segs, restArgs) := filterKissatSegs rest segsAll
+    let nonFlagArgs := restArgs.filter fun a => !a.startsWith "--"
+    let outDir : System.FilePath := nonFlagArgs.headD ".lake/kissat-oracle"
+    finalizeKissatCrossFromSegs outDir
+      LeanQbe.T.Examples.Kissat.Src.InlPolicy.kissatInlPolicy segs
   | "kissat-detreloc" =>
     let outDir : System.FilePath := rest.headD "LeanQbe/T/Examples/Kissat/DetReloc"
     let segs := LeanQbeTest.T.KissatOracleSegs.kissatSegSpecs.map fun (nm, _, fs) => (nm, fs)
