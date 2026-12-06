@@ -7,11 +7,12 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerLargeHelpers
+public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerExprs
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Inner Clause Replacement Scan & Pair-Store Helpers (`Proofs.PropSearch.InnerScan`)
@@ -43,95 +44,9 @@ open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.PropSearch
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Expressions -/
-
-/-- Scans `arena[cbase3 + r]` for `r` in `[rInit, limit)` looking for a non-falsified
-replacement literal (`sext values[lit] >=s 0`). -/
-@[expose] public def innerScanSubExpr (rInit : Arg Val i64) (limit : BitVec 64)
-    (defLit : Arg Val i32) (defOk : Arg Val Ty.bool) (ctx : PropStaticCtx) (cbase3 : BitVec 64)
-    (kBreak : Arg Val i64 → Arg Val i32 → Arg Val Ty.bool → Expr Val Cont [i64]) :
-    Expr Val Cont [i64] :=
-  Expr.group (sig := [[i64]])
-    (fun Jlp =>
-      Blocks.cons
-        (fun b =>
-          let r := b.1
-          cLet (OpCode.cmp CmpOp.ult i64 Ty.bool (by decide)) (Arg.var r, Arg.var limit, ())
-            fun cond =>
-            Expr.jnz (Arg.var cond.1)
-              (cLet (OpCode.add i64) (Arg.var cbase3, Arg.var r, ()) fun lidx =>
-                cLet (OpCode.mul i64) (Arg.var lidx.1, Arg.imm 4, ()) fun loff =>
-                  cLet (OpCode.add i64) (Arg.var ctx.arenaPtr, Arg.var loff.1, ()) fun laddr =>
-                    cLd i32 (Arg.var laddr.1) fun lit =>
-                      cLet (OpCode.zext 32 64) (Arg.var lit, ()) fun lz =>
-                        cLet (OpCode.add i64) (Arg.var ctx.valsPtr, Arg.var lz.1, ()) fun vaddr =>
-                          cLd i8 (Arg.var vaddr.1) fun lv =>
-                            cLet (OpCode.trunc 32 8) (Arg.imm 0, ()) fun z8 =>
-                              cLet (OpCode.sext 8 32) (Arg.var lv, ()) fun slv =>
-                                cLet (OpCode.sext 8 32) (Arg.var z8.1, ()) fun sz8 =>
-                                  cLet (OpCode.cmp CmpOp.sge i32 Ty.bool (by decide))
-                                    (Arg.var slv.1, Arg.var sz8.1, ()) fun nonneg =>
-                                    Expr.jnz (Arg.var nonneg.1)
-                                      (kBreak (Arg.var r) (Arg.var lit) (Arg.imm true))
-                                      (cLet (OpCode.add i64) (Arg.var r, Arg.imm 1, ()) fun r1 =>
-                                        Expr.jump Jlp.1 (Arg.var r1.1, ())))
-              (kBreak (Arg.var r) defLit defOk))
-        Blocks.nil)
-    fun Jlp => Expr.jump Jlp.1 (rInit, ())
-
-/-- Two-pass wraparound scan `[pos64, csz64)` then `[2, pos64)` matching `Src.PropSearch`. -/
-@[expose] public def innerScanWrapExpr (ctx : PropStaticCtx) (cbase3 csz64 pos64 : BitVec 64)
-    (kFound : BitVec 64 → BitVec 32 → Expr Val Cont [i64])
-    (kNotFound : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
-  Expr.group (sig := [[i64, i32, Ty.bool]])
-    (fun _ =>
-      Blocks.cons
-        (fun b1 =>
-          let ri1 := b1.1
-          let repl1 := b1.2.1
-          let found1 := b1.2.2.1
-          Expr.group (sig := [[i64, i32, Ty.bool]])
-            (fun _ =>
-              Blocks.cons
-                (fun b2 =>
-                  let ri := b2.1
-                  let repl := b2.2.1
-                  let found := b2.2.2.1
-                  Expr.jnz (Arg.var found) (kFound ri repl) kNotFound)
-                Blocks.nil)
-            fun J2 =>
-            Expr.jnz (Arg.var found1)
-              (Expr.jump J2.1 (Arg.var ri1, Arg.var repl1, Arg.var found1, ()))
-              (Expr.group (sig := [[i64, i32, Ty.bool]])
-                (fun _ =>
-                  Blocks.cons
-                    (fun b3 =>
-                      Expr.jump J2.1 (Arg.var b3.1, Arg.var b3.2.1, Arg.var b3.2.2.1, ()))
-                    Blocks.nil)
-                fun J3 =>
-                innerScanSubExpr (Arg.imm 2) pos64 (Arg.var repl1) (Arg.var found1) ctx cbase3
-                  fun r l f => Expr.jump J3.1 (r, l, f, ())))
-        Blocks.nil)
-    fun J1 =>
-    innerScanSubExpr (Arg.var pos64) csz64 (Arg.imm 0) (Arg.imm false) ctx cbase3 fun r l f =>
-      Expr.jump J1.1 (r, l, f, ())
-
-/-- Stores `(lit, cref)` at `watch_stk[q..q+1]` and continues `jLp` with `(tk', p2, q + 2)`. -/
-@[expose] public def innerStorePairContExpr (wstkPtr : BitVec 64) (lit cref : BitVec 32)
-    (st : PropInnerState) (tk' p2 : BitVec 64)
-    (jLp : Cont [i64, i64, i64, i64, i64, i64, i64]) : Expr Val Cont [i64] :=
-  cLet (OpCode.mul i64) (Arg.var st.q, Arg.imm 4, ()) fun qoff0 =>
-    cLet (OpCode.add i64) (Arg.var wstkPtr, Arg.var qoff0.1, ()) fun qaddr0 =>
-      cSt i32 (Arg.var lit) (Arg.var qaddr0.1)
-        (cLet (OpCode.add i64) (Arg.var st.q, Arg.imm 1, ()) fun q1 =>
-          cLet (OpCode.mul i64) (Arg.var q1.1, Arg.imm 4, ()) fun qoff1 =>
-            cLet (OpCode.add i64) (Arg.var wstkPtr, Arg.var qoff1.1, ()) fun qaddr1 =>
-              cSt i32 (Arg.var cref) (Arg.var qaddr1.1)
-                (cLet (OpCode.add i64) (Arg.var st.q, Arg.imm 2, ()) fun q2 =>
-                  Expr.jump jLp
-                    (Arg.var st.tend, Arg.var st.unass, Arg.var st.unfl, Arg.var tk',
-                      Arg.var p2, Arg.var q2.1, Arg.var st.di, ())))
 
 /-! ## 2. `ArrSet` Separation Helpers -/
 

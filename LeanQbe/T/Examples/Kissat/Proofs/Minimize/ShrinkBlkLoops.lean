@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_minimize_mark
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_lower_literal
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.ShrinkBlkHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Factored Sub-Expression WP Proofs for `kissat_shrink_block` (`Proofs.Minimize.ShrinkBlkLoops`)
@@ -812,7 +813,7 @@ private theorem shrink_cl_check_wp {Γ : Env} {F_cur : List (List Nat)} {h : Ful
       op_c sl_c false J1) m_c := by
   have hcv := hbds.cv_le
   have hmv31 := hbds.mv_lt
-  have hov_nat : (ot >>> 1).toNat = ot.toNat / 2 := bv32_lshr_1 ot
+  have hov_nat : (ot >>> 1).toNat = ot.toNat / 2 := Common.bv32_shr1_toNat ot
   have hne_lt : ot.toNat < 2 * h.cur_vars.toNat := hot_eq ▸ hq_lt2v
   have hov_lt : (ot >>> 1).toNat < h.cur_vars.toNat := by rw [hov_nat]; omega
   have hov_64 : ((ot >>> 1).setWidth 64).toNat = ot.toNat / 2 := by
@@ -925,7 +926,7 @@ private theorem shrink_cl_check_wp {Γ : Env} {F_cur : List (List Nat)} {h : Ful
                     array (t := i32) h.tmp_lits tmp ⋆
                       array (t := i32) h.trail trl ⋆
                       array (t := i32) h.shrink_stk sstk_c ⋆ R,
-                    bv32_lshr_1 ot,
+                    Common.bv32_shr1_toNat ot,
                     ⟨hbds_c, minDfsHdr_trailInv htr _ _ _,
                       by rw [minDfsHdr_cv, minDfsHdr_cl, minDfsHdr_te,
                           minDfsHdr_al]; exact hinv_c.base.min_inv,

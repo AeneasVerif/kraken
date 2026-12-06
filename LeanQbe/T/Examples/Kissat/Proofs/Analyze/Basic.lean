@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Sweep
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Pure Helpers, Invariants & `ArrSet` Carves for `Proofs.Analyze` (`Proofs.Analyze.Basic`)
@@ -36,58 +37,14 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Spec.Analyze
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Pure `BitVec`, `Nat`, `List` & Arena Helpers -/
-
-public theorem nat_xor1_div2 (l : Nat) : (l ^^^ 1) / 2 = l / 2 :=
-  litVar_litNeg l
-
-public theorem nat_xor1_xor1 (l : Nat) : (l ^^^ 1) ^^^ 1 = l :=
-  litNeg_litNeg l
-
-public theorem litNeg_lt_two_mul {l n : Nat} (h : l < 2 * n) : (l ^^^ 1) < 2 * n := by
-  have h1 : l ^^^ 1 = litNeg l := rfl
-  rw [h1, litNeg_eq]
-  split <;> omega
-
-public theorem bv32_lshr1 (x : BitVec 32) : (x >>> 1#32).toNat = x.toNat / 2 := by
-  have h : x >>> 1#32 = x >>> (1 : Nat) := rfl
-  rw [h, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-
-public theorem bv32_lshr_nat1 (x : BitVec 32) : (x >>> (1 : Nat)).toNat = x.toNat / 2 :=
-  bv32_lshr1 x
-
-public theorem bv32_xor1 (x : BitVec 32) : (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := by
-  simp
-
-public theorem bv32_xor1_div2 (x : BitVec 32) : (x ^^^ 1#32).toNat / 2 = x.toNat / 2 := by
-  rw [bv32_xor1]; exact nat_xor1_div2 x.toNat
-
-public theorem bv32_setWidth64 (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
-
-public theorem bv64_setWidth32 {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
-    (x.setWidth 32).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hx]
-
-public theorem bv64_add1_toNat {x y : BitVec 64} (h : x.toNat < y.toNat) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  have := y.isLt
-  bv_omega
-
-public theorem bv64_sub1_toNat {x : BitVec 64} (h : 0 < x.toNat) :
-    (x - 1#64).toNat = x.toNat - 1 := by
-  bv_omega
 
 public theorem bv32_add1_toNat {x : BitVec 32} {ub : Nat} (hx : x.toNat < ub) (hub : ub < 2 ^ 32) :
     (x + 1#32).toNat = x.toNat + 1 := by
   have : x.toNat + 1 < 2 ^ 32 := by omega
   simp [BitVec.toNat_add, Nat.mod_eq_of_lt this]
-
-public theorem bv32_and_lit_lt (x : BitVec 32) : (x &&& 0x7FFFFFFF#32).toNat < 2 ^ 31 := by
-  rw [BitVec.toNat_and, show (0x7FFFFFFF#32 : BitVec 32).toNat = 2 ^ 31 - 1 from rfl,
-    Nat.and_two_pow_sub_one_eq_mod]
-  exact Nat.mod_lt _ (by decide)
 
 public theorem bv32_lit_ne_ff {l cv : Nat} (hlt : l < 2 * cv) (hcv : cv ≤ 2 ^ 30) :
     BitVec.ofNat 32 l ≠ 0xFFFFFFFF#32 := by
@@ -99,9 +56,6 @@ public theorem bv32_lit_ne_ff {l cv : Nat} (hlt : l < 2 * cv) (hcv : cv ≤ 2 ^ 
   omega
 
 public theorem bv8_zext32_eq0_iff : ∀ x : BitVec 8, x.setWidth 32 = 0#32 ↔ x = 0#8 := by
-  decide
-
-public theorem bv8_sext32_eq0_iff : ∀ x : BitVec 8, x.signExtend 32 = 0#32 ↔ x = 0#8 := by
   decide
 
 public theorem bv8_slt0_neg_iff {x : BitVec 8} (hx : x = 0#8 ∨ x = 1#8 ∨ x = 0xFF#8) :
@@ -119,16 +73,6 @@ public theorem bv8_eq1_of_not_sle0 {x : BitVec 8} (hx : x = 0#8 ∨ x = 1#8 ∨ 
 public theorem bv8_eqff_of_slt0 {x : BitVec 8} (hx : x = 0#8 ∨ x = 1#8 ∨ x = 0xFF#8)
     (h : BitVec.slt (x.signExtend 32) 0#32 = true) : x = 0xFF#8 := by
   rcases hx with rfl | rfl | rfl <;> first | rfl | exact absurd h (by decide)
-
-public theorem idx_mul4_div4 {n : Nat} (hn : 4 * n < 2 ^ 64) :
-    n * (4 % 2 ^ 64) % 2 ^ 64 / 4 = n := by
-  rw [show (4 : Nat) % 2 ^ 64 = 4 from rfl, Nat.mod_eq_of_lt (by omega)]
-  omega
-
-public theorem bv64_mul4_div4 {x : BitVec 64} (hx : 4 * x.toNat < 2 ^ 64) :
-    (x * 4#64).toNat / 4 = x.toNat := by
-  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt (by omega)]
-  omega
 
 public theorem take_succ_forall_pure {α : Type} [Inhabited α] {xs : List α} {P : α → Prop}
     {k : Nat} (hpre : ∀ j < k, P (xs[j]?.getD default))
@@ -244,7 +188,7 @@ public theorem anaMarksCov_push {h : FullHdr} {mrk : List (BitVec 8)} {ws1 : Lis
   unfold dimacsBound at hmv_lt
   have hv32 : v < 2 ^ 32 := by omega
   have hmcl1 : (h.min_clr_len + 1#64).toNat = h.min_clr_len.toNat + 1 :=
-    bv64_add1_toNat hmcl_lt
+    bv64_add1_toNat_lt hmcl_lt
   have hmiss : ∀ i < h.min_clr_len.toNat, (ws1[i]?.getD 0#32).toNat ≠ v := by
     intro i hi heq
     have hm := (hent i hi).2; rw [heq, hun] at hm; exact hm rfl
@@ -331,7 +275,7 @@ public theorem anaMarksCov_pop {h : FullHdr} {mrk : List (BitVec 8)} {ws1 : List
     AnaMarksCov (h.set_min_clr_len mcl') (mrk.set rv 0#8) ws1 := by
   intro mcl' rv
   rcases hcov with ⟨hmcl_le, hnd, hent, hcov_b⟩
-  have hmcl'_eq : mcl'.toNat = h.min_clr_len.toNat - 1 := bv64_sub1_toNat hpos
+  have hmcl'_eq : mcl'.toNat = h.min_clr_len.toNat - 1 := bv64_sub1_toNat_of_pos hpos
   have hmcl'_lt : mcl'.toNat < h.min_clr_len.toNat := by omega
   have hrv_lt : rv < h.cur_vars.toNat := (hent mcl'.toNat hmcl'_lt).1
   have hwlen : h.min_clr_len.toNat ≤ ws1.length := by omega
@@ -528,7 +472,7 @@ public theorem fl_assign0_preserves_failedLitSparse {F0 : CNF Nat} {F_cur : List
     failedLitOtfs_trail_end_lt_of_unassigned hc.toFailedLitOtfsCoreInvW hlt hun
   have hmv_lt := hlen.max_vars_lt; unfold dimacsBound at hmv_lt
   have hcv_le := hlen.cur_vars_le
-  have hte1 : (h.trail_end + 1#64).toNat = h.trail_end.toNat + 1 := bv64_add1_toNat hte_lt
+  have hte1 : (h.trail_end + 1#64).toNat = h.trail_end.toNat + 1 := bv64_add1_toNat_lt hte_lt
   have hnlit_lt : (lit.toNat ^^^ 1) < 2 * h.cur_vars.toNat := litNeg_lt_two_mul hlt
   have hne_lit : lit.toNat ^^^ 1 ≠ lit.toNat := litNeg_ne_self lit.toNat
   have hv_lt : v < h.max_vars.toNat := by omega
@@ -721,7 +665,7 @@ public theorem fl_assign0_preserves_failedLitSparse {F0 : CNF Nat} {F_cur : List
     · subst hie
       have htr : (vs'.trail[h.trail_end.toNat]?.getD 0#32).toNat / 2 = v := by
         simp [vs', List.getElem?_set_self htrl_len, v]
-      rw [htr]; simp [vs', List.getElem?_set_self htp_len, bv64_setWidth32 hte_lt32]
+      rw [htr]; simp [vs', List.getElem?_set_self htp_len, bv64_setWidth32_toNat hte_lt32]
     · have htr : (vs'.trail[i]?.getD 0#32).toNat / 2 = (vs.trail[i]?.getD 0#32).toNat / 2 := by
         simp [vs', List.getElem?_set_ne (Ne.symm hie)]
       rw [htr]; simp only [vs', List.getElem?_set_ne (Ne.symm (hnot_var i (by omega)))]

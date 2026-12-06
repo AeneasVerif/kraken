@@ -185,17 +185,7 @@ public theorem wb_shrink {ws : List (BitVec 32)} {k n cv : Nat}
     (hwb : WsortBounded ws n cv) (hk : k ≤ n) : WsortBounded ws k cv :=
   fun j hj => hwb j (Nat.lt_of_lt_of_le hj hk)
 
-public theorem bv32_setWidth64_toNat (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by
-  grind
-
-public theorem bv64_shl1_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
-    (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
-  grind
-
 public theorem bv64_lshr1_toNat (x : BitVec 64) : (x >>> (1 : Nat)).toNat = x.toNat / 2 := by
-  simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-
-public theorem bv32_lshr1_toNat (x : BitVec 32) : (x >>> (1 : Nat)).toNat = x.toNat / 2 := by
   simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
 /-! ## 3. `ReorderHdrPres`, `ReorderArrsPres` & `ReorderOk` Helpers -/

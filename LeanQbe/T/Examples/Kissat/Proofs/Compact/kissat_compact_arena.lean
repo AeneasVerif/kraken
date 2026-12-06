@@ -13,7 +13,7 @@ public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.ArenaInv
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 

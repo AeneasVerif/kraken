@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Extend.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_unpermute_model` (`Proofs.Extend.kissat_unpermute_model`)
@@ -27,6 +28,7 @@ open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Extend
 open LeanQbe.T.Examples.Kissat.Src.Extend
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 public theorem kissat_unpermute_model_wp (Γ : Env) :
     ∀ xs m Q X, unpermuteModelSpec xs m Q X →
@@ -131,7 +133,7 @@ public theorem kissat_unpermute_model_wp (Γ : Env) :
                             have he2_or1 : ((e2 <<< (1#64).toNat) ||| 1#64).toNat <
                                 vals2.length := by grind [bv64_shl1_or1_toNat]
                             have he2_shl : (e2 <<< (1#64).toNat).toNat < vals2.length := by
-                              grind [bv64_shl1_toNat]
+                              grind [bv64_shl1_lt63_toNat]
                             sym =>
                               fsteps_nogrp
                               ftactic =>

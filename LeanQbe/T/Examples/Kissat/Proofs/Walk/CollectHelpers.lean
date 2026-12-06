@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Clause Collection Helpers (`Proofs.Walk.CollectHelpers`)
@@ -35,6 +36,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Walk
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-- Unfolded separation predicate for `walkCollectArrs` with mutable `arena` & `scratch_buf`. -/
 public abbrev CollectMem (h : FullHdr) (hp : BitVec 64) (vs : ArrVals)

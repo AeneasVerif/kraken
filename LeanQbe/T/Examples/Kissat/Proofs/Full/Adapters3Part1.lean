@@ -36,7 +36,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 
@@ -625,7 +625,7 @@ public theorem lucky_backtrack_le :
           have hlt1 : l ^^^ 1 < 2 * h'.cur_vars.toNat := by
             have hx : l ^^^ 1 = litNeg l := rfl; rw [hx, litNeg_eq]; split <;> omega
           have := hinv.core.vals_lvl_le (l ^^^ 1) hlt1 h1
-          rw [Proofs.Lucky.nat_xor1_div2] at this; omega
+          rw [Proofs.Common.nat_xor1_div2] at this; omega
     refine hQ h' vs' m' rfl rfl rfl rfl hcl_eq hinv.lengths hvals_eq
       (fun hs => hs) (fun hlt => absurd hlt (by omega))
       (fun h0 => Proofs.Lucky.luckyOtfsInvW_toSparse_of_level0 hinv (hcl_eq.trans h0)) rfl ?_

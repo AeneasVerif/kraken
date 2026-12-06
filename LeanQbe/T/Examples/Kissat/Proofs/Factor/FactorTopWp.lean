@@ -14,12 +14,12 @@ public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.FactorTopHelpers
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 
 /-!
 # Phase WP Helpers for `kissat_factor` (`Proofs.Factor.FactorTopWp`)

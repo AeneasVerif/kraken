@@ -20,6 +20,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof of `kissat_learn_clause` (`Proofs.Learn.kissat_learn_clause`)
@@ -46,6 +47,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Src.Learn
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem lc_zext64_lshr1_mul4_div4 (y : BitVec 32) :
     ((y.setWidth 64 >>> (1#32 : BitVec 32).signExtend 64) * 4#64).toNat / 4 = y.toNat / 2 := by

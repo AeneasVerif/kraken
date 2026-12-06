@@ -16,6 +16,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.ElimVarResLoops
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_eliminate_variable`
@@ -48,6 +49,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Eliminate
 open LeanQbe.T.Examples.Kissat.Src.Eliminate
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem ev_two_mul_or_one (n : Nat) : (2 * n) ||| 1 = 2 * n + 1 := by
   apply Nat.eq_of_testBit_eq

@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_binary_on_the_fly_str
 public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_large_on_the_fly_strengthen
 public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_on_the_fly_subsume
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Seed, Loop-Reason, OTFS Semantic Steps & Callee `DedFocusMem` Wrappers
@@ -35,6 +36,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Deduce
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Seed Literal & Binary Seed Semantic Helpers -/
 

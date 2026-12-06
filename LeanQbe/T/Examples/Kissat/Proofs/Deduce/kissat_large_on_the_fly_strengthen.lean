@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Deduce
 import LeanQbe.T.Examples.Kissat.Proofs.Deduce.OtfsLargeLoops2
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 /-!
 # FrameCalc WP Proof of `kissat_large_on_the_fly_strengthen`
 (`Proofs.Deduce.kissat_large_on_the_fly_strengthen`)
@@ -21,11 +22,13 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
-open Std.Sat LeanQbe.T LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
+open Std.Sat LeanQbe.T LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec.Arena LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Deduce LeanQbe.T.Examples.Kissat.Src.Deduce
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 local macro "fs" ppSpace "{" t:tacticSeq "}" : tactic =>
   `(tactic| sym => (fsteps_nogrp; ftactic => $t))
 local macro "fsa" ppSpace "{" t:tacticSeq "}" : tactic =>

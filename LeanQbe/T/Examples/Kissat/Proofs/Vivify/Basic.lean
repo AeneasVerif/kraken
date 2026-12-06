@@ -7,10 +7,12 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
+public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.FrameCalc
@@ -44,6 +46,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Vivify
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Clause
 open LeanQbe.T.Examples.Kissat.Proofs.Forward
@@ -668,7 +671,7 @@ public theorem coreWitnessInv_of_backtrack {F0 : CNF Nat} {F_cur : List (List Na
           · right
             have hm0_le : (vs.level[(vs.trail[m0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
                 target_lvl.toNat := by
-              rw [hm0_eq, Clause.nat_xor1_div2]; omega
+              rw [hm0_eq, Common.nat_xor1_div2]; omega
             obtain ⟨m, hm, hm_eq⟩ := hf_find m0 (by omega) hm0_le
             refine ⟨m, ?_, (hf_elem m hm).trans (hm_eq ▸ hm0_eq), ?_⟩
             · refine Classical.byContradiction (fun hge => ?_)
@@ -678,7 +681,7 @@ public theorem coreWitnessInv_of_backtrack {F0 : CNF Nat} {F_cur : List (List Na
             · have hrlv : (vs.reason[(vs.trail[f_idxs[idx]'(by omega)]?.getD 0#32).toNat / 2]?.getD
                     0xFFFFFFFF#32 &&& 0x7FFFFFFF#32).toNat / 2 =
                     (vs.trail[m0]?.getD 0#32).toNat / 2 := by
-                rw [hm0_eq, Clause.nat_xor1_div2]
+                rw [hm0_eq, Common.nat_xor1_div2]
               rw [hrlv, hw_lvl m0 (by omega), hw_lvl _ hspec.1]
               simp only [hm0_le, hspec.2, ite_true]
               rw [← hrlv]; exact hm0_lv
@@ -704,7 +707,7 @@ public theorem coreWitnessInv_of_backtrack {F0 : CNF Nat} {F_cur : List (List Na
             · right; right
               have hm0_le : (vs.level[(vs.trail[m0]?.getD 0#32).toNat / 2]?.getD 0#32).toNat ≤
                   target_lvl.toNat := by
-                rw [hm0_eq, Clause.nat_xor1_div2]; omega
+                rw [hm0_eq, Common.nat_xor1_div2]; omega
               obtain ⟨m, hm, hm_eq⟩ := hf_find m0 (by omega) hm0_le
               refine ⟨m, ?_, (hf_elem m hm).trans (hm_eq ▸ hm0_eq), ?_⟩
               · refine Classical.byContradiction (fun hge => ?_)
@@ -712,7 +715,7 @@ public theorem coreWitnessInv_of_backtrack {F0 : CNF Nat} {F_cur : List (List Na
                 · omega
                 · have := hf_mono idx m hidx hm hlt_m; omega
               · have hrlv : (vs.trail[m0]?.getD 0#32).toNat / 2 = q / 2 := by
-                  rw [hm0_eq, Clause.nat_xor1_div2]
+                  rw [hm0_eq, Common.nat_xor1_div2]
                 rw [← hrlv, hw_lvl m0 (by omega), hw_lvl _ hspec.1]
                 simp only [hm0_le, hspec.2, ite_true]
                 rw [hrlv]; exact hm0_lv

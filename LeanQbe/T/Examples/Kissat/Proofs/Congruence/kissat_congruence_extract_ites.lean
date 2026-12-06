@@ -20,7 +20,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.ItePhase1
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.ItePhase2
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.ItePhase3
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.ItePhase4
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -52,13 +51,13 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Src.Congruence
-open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
 open LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers2
 open LeanQbe.T.Examples.Kissat.Proofs.Congruence.ItePhase1
 open LeanQbe.T.Examples.Kissat.Proofs.Congruence.ItePhase2
 open LeanQbe.T.Examples.Kissat.Proofs.Congruence.ItePhase3
 open LeanQbe.T.Examples.Kissat.Proofs.Congruence.ItePhase4
+open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 private abbrev phase0Ast (hp : BitVec 64) (g_len g_cap : BitVec 32) (tick_lim : BitVec 64)
     (cont0 : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
@@ -374,7 +373,7 @@ private theorem phase0_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           have hnot : ¬ tick_lim = 0#64 := by assumption
           exact hnot
         have hlim2cv : (h.cur_vars <<< 1).toNat = 2 * h.cur_vars.toNat :=
-          Dense.bv64_shl1_toNat (by omega)
+          LeanQbe.T.bv64_shl1_toNat (by omega)
         refine wp_while_state (ts := [i64])
           (α := BitVec 64 × List (BitVec 32))
           (fun (i, _) => (i, ()))

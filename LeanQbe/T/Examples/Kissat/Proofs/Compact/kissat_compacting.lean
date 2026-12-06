@@ -14,6 +14,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof for `kissat_compacting` (`Proofs.Compact.kissat_compacting`)
@@ -33,6 +34,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Compact
 open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Src.Compact
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private structure CompactingSt (h : FullHdr) where
   act : BitVec 64

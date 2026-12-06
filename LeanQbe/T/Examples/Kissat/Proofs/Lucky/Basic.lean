@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 public import LeanQbe.T.Logic.FrameCalc.Registry
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Pure Helpers, Invariants & Callee Contracts for `Proofs.Lucky` (`Proofs.Lucky.Basic`)
@@ -41,6 +42,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Spec.Analyze
 open LeanQbe.T.Examples.Kissat.Spec.Lucky
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-- `framecalc` definitional equation for `LuckyOrderMem`. -/
 @[framecalc] public theorem luckyOrderMem_eq (hp : BitVec 64) (h : FullHdr)
@@ -59,76 +61,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Lucky
 
 /-! ## 1. Pure BitVec & Literal Arithmetic Helpers -/
 
-public theorem nat_xor1_div2 (l : Nat) : (l ^^^ 1) / 2 = l / 2 :=
-  litVar_litNeg l
-
-public theorem nat_xor1_xor1 (l : Nat) : (l ^^^ 1) ^^^ 1 = l :=
-  litNeg_litNeg l
-
-public theorem bv32_setWidth64_toNat (x : BitVec 32) :
-    (x.setWidth 64).toNat = x.toNat := by
-  grind
-
-public theorem bv64_setWidth32_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
-    (x.setWidth 32).toNat = x.toNat := by
-  grind
-
-public theorem bv64_sub1_toNat {f : BitVec 64} (hf : f ≠ 0#64) :
-    (f - 1#64).toNat = f.toNat - 1 := by
-  grind
-
-public theorem bv64_shl1_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
-    (x <<< 1#64).toNat = 2 * x.toNat := by
-  grind
-
-public theorem bv64_shl1_nat_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
-    (x <<< (1 : Nat)).toNat = 2 * x.toNat :=
-  bv64_shl1_toNat hx
-
-public theorem bv64_shl1_or1_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
-    ((x <<< 1#64) ||| 1#64).toNat = 2 * x.toNat + 1 := by
-  apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind
-
-public theorem bv64_shl1_nat_or1_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
-    ((x <<< (1 : Nat)) ||| 1#64).toNat = 2 * x.toNat + 1 :=
-  bv64_shl1_or1_toNat hx
-
-public theorem bv32_lit_even {v : BitVec 64} (hv : v.toNat < 2 ^ 30) :
-    ((v <<< 1#64).setWidth 32).toNat = 2 * v.toNat := by
-  grind
-
-public theorem bv32_lit_odd {v : BitVec 64} (hv : v.toNat < 2 ^ 30) :
-    (((v <<< 1#64).setWidth 32) ||| 1#32).toNat = 2 * v.toNat + 1 := by
-  apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind
-
-public theorem bv32_xor1_toNat (l : BitVec 32) :
-    (l ^^^ 1#32).toNat = l.toNat ^^^ 1 := by
-  rw [BitVec.toNat_xor]; rfl
-
-public theorem bv32_xor1_div2 (l : BitVec 32) :
-    (l ^^^ 1#32).toNat / 2 = l.toNat / 2 := by
-  rw [bv32_xor1_toNat]
-  exact nat_xor1_div2 l.toNat
-
-public theorem bv8_sext32_eq0_iff : ∀ x : BitVec 8, x.signExtend 32 = 0#32 ↔ x = 0#8 := by
-  decide
-
-public theorem bv32_and_perm_lt (x : BitVec 32) :
-    (x &&& 0x1FFFFFFF#32).toNat < 2 ^ 29 := by
-  grind
-
-public theorem bv32_and_cnt_lt (x : BitVec 32) :
-    (x &&& 0x3FFFFFFF#32).toNat < 2 ^ 30 := by
-  grind
-
-public theorem bv32_and_lit_lt (x : BitVec 32) :
-    (x &&& 0x7FFFFFFF#32).toNat < 2 ^ 31 := by
-  grind
-
-public theorem idx_mul4_div4 {n : Nat} (hn : 4 * n < 2 ^ 64) :
-    n * (4 % 2 ^ 64) % 2 ^ 64 / 4 = n := by
-  grind
-
 public theorem polar_widx_0 {v : BitVec 64} (hv : v.toNat < 2 ^ 30) :
     ((BitVec.setWidth 64 (BitVec.setWidth 32 (v <<< (1 : Nat)))) <<< (1 : Nat)).toNat =
       4 * v.toNat := by
@@ -137,7 +69,7 @@ public theorem polar_widx_0 {v : BitVec 64} (hv : v.toNat < 2 ^ 30) :
 public theorem polar_widx_1 {v : BitVec 64} (hv : v.toNat < 2 ^ 30) :
     ((BitVec.setWidth 64 (BitVec.setWidth 32 ((v <<< (1 : Nat)) ||| 1#64))) <<< (1 : Nat)).toNat =
       4 * v.toNat + 2 := by
-  grind [bv64_shl1_nat_or1_toNat]
+  grind [bv64_shl1_or1_toNat]
 
 /-! ## 2. Small-Footprint Invariant & Length Lemmas -/
 

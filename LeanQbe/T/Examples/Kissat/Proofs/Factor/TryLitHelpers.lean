@@ -12,7 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_filter_row
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_commit
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Deps
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0

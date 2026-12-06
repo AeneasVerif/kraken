@@ -17,7 +17,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.SimplifyHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Vivify.SimplifyHelpers2
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Forward.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto

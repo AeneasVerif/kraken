@@ -54,29 +54,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Bump
         array (t := i32) h.scratch_buf arrs.scratch_buf) :=
   rfl
 
-public theorem bv32_setWidth64_toNat (x : BitVec 32) :
-    (x.setWidth 64).toNat = x.toNat := by
-  grind
-
-public theorem bv64_shl1_toNat {x : BitVec 64} (h : 2 * x.toNat < 2 ^ 64) :
-    (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
-  grind
-
-public theorem bv64_shl1_bv_toNat {x : BitVec 64} (h : 2 * x.toNat < 2 ^ 64) :
-    (x <<< 1#64).toNat = 2 * x.toNat :=
-  bv64_shl1_toNat h
-
-public theorem bv32_ushr1_toNat (x : BitVec 32) : (x >>> 1#32).toNat = x.toNat / 2 := by
-  grind
-
-public theorem bv64_add1_toNat {x y : BitVec 64} (h : x.toNat < y.toNat) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  grind
-
-public theorem bv64_sub1_toNat {x : BitVec 64} (h : 0 < x.toNat) :
-    (x - 1#64).toNat = x.toNat - 1 := by
-  grind
-
 public theorem list_getElem_idx_eq {α : Type _} (xs : List α) {i j : Nat}
     (h : i = j) (hi : i < xs.length) (hj : j < xs.length) :
     xs[i]'hi = xs[j]'hj := by
@@ -307,7 +284,7 @@ public theorem bumpMarksCov_pop {h : FullHdr} {mrk : List (BitVec 8)} {ws1 : Lis
   have hn1_lt : n1 < h.min_clr_len.toNat := by omega
   have hn1_na : n1 < ws1.length := by rw [hws1_len]; omega
   let rv := ws1[n1]'hn1_na
-  have hmcl_m1 : (h.min_clr_len - 1#64).toNat = n1 := bv64_sub1_toNat hgt
+  have hmcl_m1 : (h.min_clr_len - 1#64).toNat = n1 := bv64_sub1_toNat_of_pos hgt
   have hrv_lt : rv.toNat < h.cur_vars.toNat := by
     have h1 := (hcov.2.2.1 n1 hn1_lt).1
     simpa [rv, List.getElem?_eq_getElem hn1_na, Option.getD_some] using h1

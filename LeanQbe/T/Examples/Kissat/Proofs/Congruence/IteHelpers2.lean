@@ -10,7 +10,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extrac
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.GateTheory
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 

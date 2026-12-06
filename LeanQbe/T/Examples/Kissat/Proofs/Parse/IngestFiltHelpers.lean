@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.IngestHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Filter, Clearing & Exit Helpers for `kissat_parse_clause` (`Proofs.Parse.IngestFiltHelpers`)
@@ -407,7 +408,7 @@ public theorem ingest_level0_false_entails_neg {F0 : CNF Nat} {F_cur : List (Lis
     {l : Nat} (hl : l < 2 * h.cur_vars.toNat) (hvf : vs.values[l]?.getD 0#8 = 0xFF#8) :
     (cnfOfClauses F_cur).EntailsClause (cnfClause [l ^^^ 1]) := by
   have hpos : vs.values[l ^^^ 1]?.getD 0#8 = 1#8 := (hw.vals_neg_iff l hl).mp hvf
-  have hlt1 : l ^^^ 1 < 2 * h.cur_vars.toNat := by have := nat_xor1_div2 l; omega
+  have hlt1 : l ^^^ 1 < 2 * h.cur_vars.toNat := by have := Common.nat_xor1_div2 l; omega
   have hlvl0 : (vs.level[(l ^^^ 1) / 2]?.getD 0#32).toNat = 0 := by
     have h1 := hw.vals_lvl_le (l ^^^ 1) hlt1 hpos
     have hcl0n : h.cur_level.toNat = 0 := by rw [hcl0]; rfl

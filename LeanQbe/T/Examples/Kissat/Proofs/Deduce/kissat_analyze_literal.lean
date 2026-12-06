@@ -11,6 +11,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_analyze_literal`
@@ -30,6 +31,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Deduce
 open LeanQbe.T.Examples.Kissat.Src.Deduce
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem anaLit_arrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h anaLitArrs vs =

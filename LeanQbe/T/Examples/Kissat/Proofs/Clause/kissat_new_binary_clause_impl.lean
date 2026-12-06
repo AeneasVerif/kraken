@@ -620,7 +620,7 @@ public theorem kissat_new_binary_clause_impl_wp_framed (Γ : Env)
   have hval_len : vs.values.length = 2 * h.max_vars.toNat := hok.arr_lens .values (by decide)
   have hflg_len : vs.flags.length = h.max_vars.toNat := hok.arr_lens .flags (by decide)
   have hshl1 : (h.cur_vars <<< (1 : Nat)).toNat = 2 * h.cur_vars.toNat :=
-    bv64_shl1_toNat (by omega)
+    bv64_shl1_bv_toNat (by omega)
   rw [ArrSet.carve (h := h) (as := addBinArrs) (vs := vs) [.values, .flags]
     (by decide) addBinArrs_nodup (by decide)] at hm
   dsimp only [FullHdr.At, ArrSet.cons, ArrSet.nil, arrAtom] at hm

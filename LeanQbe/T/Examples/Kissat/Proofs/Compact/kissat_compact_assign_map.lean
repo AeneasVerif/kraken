@@ -10,6 +10,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof for `kissat_compact_assign_map` (`Proofs.Compact.kissat_compact_assign_map`)
@@ -27,6 +28,7 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.A
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Compact
 open LeanQbe.T.Examples.Kissat.Src.Compact
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private structure AssignMapSt (h : FullHdr) (vals : List (BitVec 8))
     (lvl ws1₀ ws2₀ : List (BitVec 32)) where

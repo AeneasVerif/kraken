@@ -13,17 +13,18 @@ public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.WatchFlushHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.WitnessHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerBin
-public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerLargeHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerLoop
-public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.PostOvfTail
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.PostOvfFlushHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.PostOvfHandle
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.PostOvfFlushBase
+public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerState
+public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerExprs
+public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.PostOvfExprs
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Complete `J1`/`J2` Overflow-Flush Loop WP Proofs (`Proofs.PropSearch.PostOvfFlush`)
@@ -58,6 +59,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Backtrack
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.PropSearch
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
 

@@ -12,6 +12,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lucky.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_lucky_polar` (`Proofs.Lucky.kissat_lucky_polar`)
@@ -30,6 +31,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Lucky
 open LeanQbe.T.Examples.Kissat.Src.Lucky
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem polar_watch_loop_wp (Γ : Env) {Q : Tup Val [i64] → Mem 64 → Prop}
     {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
@@ -349,7 +351,7 @@ public theorem kissat_lucky_polar_wp (Γ : Env)
   have hwvec_len := hok.wvec_len
   have hwstk_len := hok.wstk_len
   have hnlits : (h.cur_vars <<< (1 : Nat)).toNat = 2 * h.cur_vars.toNat :=
-    bv64_shl1_nat_toNat (by omega)
+    bv64_shl1_lt63_toNat (by omega)
   unfold Func.wp kissat_lucky_polar_body
   dsimp only [LuckyPolarMem] at hm
   sym =>
@@ -443,14 +445,14 @@ public theorem kissat_lucky_polar_wp (Γ : Env)
                                           (BitVec.setWidth 32
                                             ((v <<< (1 : Nat)) ||| 1#64)) <<<
                                             (1 : Nat) * 4#64).toNat / 4 = 4 * v.toNat + 2 := by
-                                      grind [bv64_shl1_nat_or1_toNat]
+                                      grind [bv64_shl1_or1_toNat]
                                     have hidx1_bv :
                                         ((BitVec.setWidth 64
                                           (BitVec.setWidth 32
                                             ((v <<< (1 : Nat)) ||| 1#64)) <<<
                                             (1 : Nat) + 1#64) * 4#64).toNat / 4 =
                                           4 * v.toNat + 3 := by
-                                      grind [bv64_shl1_nat_or1_toNat]
+                                      grind [bv64_shl1_or1_toNat]
                                     simp only [hidx0_bv, hidx1_bv]
                                     exact polar_watch_loop_wp Γ vals wstk false hnlits (by omega)
                                       (by grind) (by omega) (by framecalc) hW1Done

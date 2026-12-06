@@ -5,8 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Deps
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Tarjan SCC DFS Invariant & Core Transitions (`Proofs.Substitute.TarjanInv`)
@@ -28,7 +28,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Substitute
-open LeanQbe.T.Examples.Kissat.Proofs.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
 
 /-- Pure pigeonhole helper: an injection `f : Fin k → Fin n` missing some `v < n` gives `k < n`. -/
 public theorem tarjan_inj_lt_of_missing {k n v : Nat} (f : Nat → Nat)

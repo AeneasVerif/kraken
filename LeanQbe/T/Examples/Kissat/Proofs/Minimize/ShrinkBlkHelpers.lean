@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Pure Invariants & Step Lemmas for `kissat_shrink_block`
@@ -24,6 +25,7 @@ open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Minimize
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. `minDfsHdrUpd` & `minMarkHdr` Helpers -/
 
@@ -293,7 +295,7 @@ public theorem shrink_step_pre_push8 {F_cur : List (List Nat)} {h : FullHdr}
     rw [hb.mrk_len]; exact le_trans hcv hbds.mrk_len
   have hsstk1_cv : h.cur_vars.toNat ≤ sstk1.length := by
     rw [hb.sstk_len]; exact le_trans hcv hsstk_len
-  have hov_nat : ov.toNat = ot.toNat / 2 := bv32_lshr_1 ot
+  have hov_nat : ov.toNat = ot.toNat / 2 := bv32_shr1_toNat ot
   have hov_lt : ov.toNat < h.cur_vars.toNat := by rw [hov_nat]; omega
   obtain ⟨hab2, hmono2, hmono8⟩ := shrink_set_bit8_monos hmrk1_cv hov_lt
   have hmin2 := minMarkInv_set_bit8 htr hmrk1_cv hb.min_inv hov_lt
@@ -526,7 +528,7 @@ public theorem shrink_init_step {F_cur : List (List Nat)} {h : FullHdr}
   have hmrk1_cv : h.cur_vars.toNat ≤ mrk1.length := by
     rw [hb.mrk_len]; exact le_trans hcv hbds.mrk_len
   have hv_nat : v.toNat = (tmp[k]?.getD 0#32).toNat / 2 := by
-    dsimp only [v]; rw [bv32_lshr_1, List.getElem?_eq_getElem hk_arr, Option.getD_some]
+    dsimp only [v]; rw [bv32_shr1_toNat, List.getElem?_eq_getElem hk_arr, Option.getD_some]
   have hv_lt : v.toNat < h.cur_vars.toNat := by
     rw [hv_nat]; have := (hblk k hbeg_k hk_lt).1; omega
   have hsl_lt : slen < h.cur_vars.toNat := by omega
@@ -621,7 +623,7 @@ public theorem shrink_trail_found {F_cur : List (List Nat)} {h : FullHdr} {vals 
     (lvl[lit.toNat / 2]?.getD 0#32).toNat = blvl.toNat := by
   have hlt2v := htr.trail_lits_lt t_cur ht_te
   have hdiv : (lit >>> 1).toNat = (trl[t_cur]?.getD 0#32).toNat / 2 := by
-    rw [bv32_lshr_1, ← hlit_eq]
+    rw [bv32_shr1_toNat, ← hlit_eq]
   have h8_tc : (mrk1[(trl[t_cur]?.getD 0#32).toNat / 2]?.getD 0#8 &&& 8#8) ≠ 0#8 := by
     rwa [← hdiv]
   have hmn_eq : min (t_in + 1) h.trail_end.toNat = min t_in (h.trail_end.toNat - 1) + 1 := by omega
@@ -862,7 +864,7 @@ public theorem shrink_cl_step_lower_ok {F_cur : List (List Nat)} {h : FullHdr}
     fun _ => ⟨hblk2, hstk2, h8_2, hcnt2, hop2, hopl, ?_⟩⟩
   refine shrink_cov_lift htr ht_te hm2 (fun w hw h8w => by rw [hm8 w hw]; exact h8w) hcov
     hot_eq (Or.inr (Or.inr ?_))
-  exact ⟨m, hm, hmeq, Or.inr (Or.inl (by rwa [← bv32_lshr_1 ot]))⟩
+  exact ⟨m, hm, hmeq, Or.inr (Or.inl (by rwa [← bv32_shr1_toNat ot]))⟩
 
 public theorem shrink_cl_step_fail {h : FullHdr} {vals mrk mrk0 mrk1 mrk2 : List (BitVec 8)}
     {tmp mclr mclr1 mclr2 lvl rsns sstk sstk1 wsort wsort1 wsort2 ar trl : List (BitVec 32)}
@@ -922,7 +924,7 @@ public theorem shrink_cl_step_push {F_cur : List (List Nat)} {h : FullHdr}
   have hcv := hbds.cv_le
   have hmrk1_cv : h.cur_vars.toNat ≤ mrk1.length := by
     rw [hb.mrk_len]; exact le_trans hcv hbds.mrk_len
-  have hov_lt : ov.toNat < h.cur_vars.toNat := by rw [bv32_lshr_1]; omega
+  have hov_lt : ov.toNat < h.cur_vars.toNat := by rw [bv32_shr1_toNat]; omega
   obtain ⟨_, hmono2, hmono8⟩ := shrink_set_bit8_monos hmrk1_cv hov_lt
   obtain ⟨hb2, hblk2, hstk2, h8_2, hcnt2, hop2', hopl', h8ov⟩ := shrink_step_pre_push8
     hbds htr hsstk_len hb hblk_lt hblk hstk h8

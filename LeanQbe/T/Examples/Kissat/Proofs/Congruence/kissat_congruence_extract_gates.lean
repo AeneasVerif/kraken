@@ -20,7 +20,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.ExtractGatesHelpers2
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.ExtractGatesSteps
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.ExtractGatesSteps2
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.ExtractGatesSteps3
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
@@ -50,7 +49,6 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
-open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 private theorem eg_hdr_set_res_sz_id (h : FullHdr) : h.set_res_sz h.res_sz = h := by
   cases h; rfl

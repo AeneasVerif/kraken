@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_vivify_mark_garbage`
@@ -191,7 +192,7 @@ private theorem mg_mark_arena_lift {F0 : CNF Nat} {F_cur : List (List Nat)}
     unfold arenaClauseGarb arenaHdr
     rw [show ar'[cref.toNat]? = some (hdr ||| 0x00080000#32) from
       List.getElem?_set_self hcr0_lt, Option.getD_some]
-    have hbits := (Dense.bv32_or_garb_bits hdr).1
+    have hbits := (Common.bv32_or_garb_bits hdr).1
     simp [hbits]
   have hdisj_full : ∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat, r ≠ cref.toNat →
       arenaClauseGarb ar' r = arenaClauseGarb vs.arena r ∧

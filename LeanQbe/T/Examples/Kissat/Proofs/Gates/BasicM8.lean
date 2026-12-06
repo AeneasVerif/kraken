@@ -69,18 +69,6 @@ public theorem findIfThenElseGateSpec_xfree : findIfThenElseGateSpec.XFree := by
 
 /-! ## 2. Pure BitVec & Indexing Helpers -/
 
-public theorem bv32_setWidth64_toNat (x : BitVec 32) :
-    (x.setWidth 64).toNat = x.toNat := by grind
-
-public theorem bv32_xor1_toNat (x : BitVec 32) :
-    (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := by grind
-
-public theorem nat_xor1_lt {a n : Nat} (ha : a < 2 * n) : a ^^^ 1 < 2 * n := by
-  have hparity : (a ^^^ 1) = if a % 2 = 0 then a + 1 else a - 1 := by
-    apply Nat.eq_of_testBit_eq; intro k; cases k <;> grind
-  rw [hparity]
-  split <;> omega
-
 public theorem bv32_pl_nl_eq (v : BitVec 32) (hv : 2 * v.toNat + 1 < 2 ^ 32) :
     (v <<< (1 : Nat)).toNat = 2 * v.toNat ∧
     ((v <<< (1 : Nat)) ||| 1#32).toNat = 2 * v.toNat + 1 := by

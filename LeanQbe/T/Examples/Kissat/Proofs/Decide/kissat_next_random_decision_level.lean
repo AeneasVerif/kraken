@@ -18,6 +18,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof of `kissat_next_random_decision_level`
@@ -38,6 +39,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Spec.Decide
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem guPres_refl (gu : List (BitVec 32)) : GuPrefixPres gu gu :=
   fun _ _ => rfl
@@ -325,7 +327,7 @@ public theorem kissat_next_random_decision_level_wp_framed
                                                                 h.cur_vars) <<< (1 : Nat)).toNat /
                                                                 1].signExtend 32) = 0#32 := by
                                                               assumption
-                                                            exact bv8_sext32_eq_zero _ hse
+                                                            exact bv8_sext32_eq0_of_eq0 hse
                                                           refine hQ (h1.set_rng_state rng') gu4 idx
                                                             F1 m4a
                                                             (h1_core.trans

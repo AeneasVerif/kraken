@@ -10,7 +10,6 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.ItePhase1
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers2
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -38,7 +37,6 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
-open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers2
 open LeanQbe.T.Examples.Kissat.Proofs.Congruence.ItePhase1
@@ -470,7 +468,7 @@ public theorem phase4_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     change h.max_vars.toNat < 2 * Ref.dimacsBound at hmv_lt
     unfold Ref.dimacsBound at hmv_lt; omega
   have hlim2cv : (h.cur_vars <<< 1).toNat = 2 * h.cur_vars.toNat :=
-    Dense.bv64_shl1_toNat (by omega)
+    LeanQbe.T.bv64_shl1_toNat (by omega)
   rw [ite_arrSet_unfold] at hm3
   dsimp only [phase4Ast]
   sym =>

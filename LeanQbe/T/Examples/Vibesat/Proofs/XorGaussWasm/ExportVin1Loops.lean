@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_wr32
 public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_wr16
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!

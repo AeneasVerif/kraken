@@ -13,7 +13,9 @@ public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.BinsInv
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
+import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
@@ -33,7 +35,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Compact
 
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_shr1_toNat
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -41,6 +43,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Compact
 open LeanQbe.T.Examples.Kissat.Src.Compact
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Loop-Header, `ArrVals`, Frame & Arithmetic Helpers -/
 
@@ -1696,8 +1699,8 @@ private theorem arena_inner_kept_branch {Γ : Env} {Q : Post [i64]} {X : XPost}
         ArenaInnerInv F F_cur ncv hp h old_cv src dst inv lvl rsns_orig rsnsL ws1 wvecL
           wstkL ll wsL arL vals wlL wuL nbL oomL R old_sz hdr olits
           ⟨xs.2.1, xs.2.2.1, xs.2.2.2.1, stI.i + 1#32, by
-            have := bv32_add1_toNat (x := stI.i); omega, by
-            have := bv32_add1_toNat (x := stI.i); omega⟩ mJ) →
+            have := bv32_add1_bv_toNat (x := stI.i); omega, by
+            have := bv32_add1_bv_toNat (x := stI.i); omega⟩ mJ) →
       Js_3 xs mJ) :
     wp Γ Q X
       (Expr.group (sig := [[i32, i32]]) (fun _Js =>
@@ -1847,7 +1850,7 @@ private theorem arena_inner_kept_branch {Γ : Env} {Q : Post [i64]} {X : XPost}
                 rename_i hsgt hpos_hc
                 have hpos_v : vals[lit.toNat]?.getD 0#8 = 1#8 := by
                   have hsgt' : (0#32 : BitVec 32).slt (ld_7.signExtend 32) = true := hsgt
-                  rw [hld7] at hsgt'; exact (Proofs.Dense.bv8_sext32_sgt0_iff hdom_l).mp hsgt'
+                  rw [hld7] at hsgt'; exact (bv8_sext32_sgt0_iff hdom_l).mp hsgt'
                 have hpos_l : 0 < (lvl[lit.toNat / 2]?.getD 0#32).toNat := by
                   have hc0 : 0 < ld_8.toNat := hpos_hc
                   rwa [hld8] at hc0
@@ -1873,7 +1876,7 @@ private theorem arena_inner_kept_branch {Γ : Env} {Q : Post [i64]} {X : XPost}
                 rename_i hsgt hpos_hc
                 have hpos_v : vals[lit.toNat]?.getD 0#8 = 1#8 := by
                   have hsgt' : (0#32 : BitVec 32).slt (ld_7.signExtend 32) = true := hsgt
-                  rw [hld7] at hsgt'; exact (Proofs.Dense.bv8_sext32_sgt0_iff hdom_l).mp hsgt'
+                  rw [hld7] at hsgt'; exact (bv8_sext32_sgt0_iff hdom_l).mp hsgt'
                 have hpos_l : 0 < (lvl[lit.toNat / 2]?.getD 0#32).toNat := by
                   have hc0 : 0 < ld_8.toNat := hpos_hc
                   rwa [hld8] at hc0
@@ -1907,7 +1910,7 @@ private theorem arena_inner_kept_branch {Γ : Env} {Q : Post [i64]} {X : XPost}
             · ftactic =>
                 have hnv : vals[lit.toNat]?.getD 0#8 ≠ 1#8 := by
                   intro hv1
-                  have h1 := (Proofs.Dense.bv8_sext32_sgt0_iff hdom_l).mpr hv1
+                  have h1 := (bv8_sext32_sgt0_iff hdom_l).mpr hv1
                   rw [← hld7, hc] at h1; cases h1
                 refine ⟨rfl, hkeep_fn stI.forced_v lit ?_⟩
                 simp only [hhdr_f, hnv, false_and, ↓reduceIte]
@@ -2208,7 +2211,7 @@ public theorem kissat_compact_arena_inner {Γ : Env} {Q : Post [i64]} {X : XPost
                                         rw [hvals_raw_eq, ← Option.getD_some
                                           (a := vals[lit.toNat]'hlit_vals) (b := 0#8),
                                           ← List.getElem?_eq_getElem hlit_vals] at hslt
-                                        exact (Proofs.Dense.bv8_sext32_slt0_iff hdom_l).mp hslt
+                                        exact (bv8_sext32_slt0_iff hdom_l).mp hslt
                                       have hent_neg : (cnfOfClauses F_cur).EntailsClause
                                           (cnfClause [lit.toNat ^^^ 1]) :=
                                         hfent lit.toNat hlit_lt_cv hff
@@ -2230,7 +2233,7 @@ public theorem kissat_compact_arena_inner {Γ : Env} {Q : Post [i64]} {X : XPost
                                       · exact arena_inner_reason_skip hri htake_succ hl0 hff
                                   · ftactic =>
                                       refine ⟨rfl, fun ⟨_, hff⟩ => by
-                                        have hs0 := (Proofs.Dense.bv8_sext32_slt0_iff hdom_l).mpr
+                                        have hs0 := (bv8_sext32_slt0_iff hdom_l).mpr
                                           hff
                                         rw [List.getElem?_eq_getElem hlit_vals,
                                           Option.getD_some] at hs0
@@ -2260,14 +2263,14 @@ public theorem kissat_compact_arena_inner {Γ : Env} {Q : Post [i64]} {X : XPost
                                   rw [hvals_raw_eq, ← Option.getD_some
                                     (a := vals[lit.toNat]'hlit_vals) (b := 0#8),
                                     ← List.getElem?_eq_getElem hlit_vals] at hsgt
-                                  exact (Proofs.Dense.bv8_sext32_sgt0_iff hdom_l).mp hsgt
+                                  exact (bv8_sext32_sgt0_iff hdom_l).mp hsgt
                                 refine ⟨Nat.le_trans hst_ns hst_hi, arI, harI_len,
                                   hpresI, fun hf => Bool.noConfusion hf, ?_, hmI⟩
                                 exact arena_inner_sat_no_reason hpre_r hal_lt hsrc_lt
                                   (hol_eq ▸ hlit_mem) (Or.inl ⟨hl0, hv1⟩)
                             · ftactic =>
                                 refine ⟨rfl, fun ⟨_, hv1⟩ => by
-                                  have hs0 := (Proofs.Dense.bv8_sext32_sgt0_iff hdom_l).mpr hv1
+                                  have hs0 := (bv8_sext32_sgt0_iff hdom_l).mpr hv1
                                   rw [List.getElem?_eq_getElem hlit_vals, Option.getD_some] at hs0
                                   have hc0 := hc
                                   rw [hvals_raw_eq, hs0] at hc0; cases hc0⟩

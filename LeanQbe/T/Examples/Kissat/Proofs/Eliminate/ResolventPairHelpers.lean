@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Pure Helpers for `kissat_generate_resolvent_pair_lit`
@@ -29,7 +30,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Eliminate.ResolventPair
 open Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat Ref Spec Spec.Dense Spec.Forward Spec.Gates Spec.Limits
-  Spec.Eliminate Src.Eliminate Proofs.Dense Proofs.Forward
+  Spec.Eliminate Src.Eliminate Proofs.Dense Proofs.Forward Proofs.Common
 /-! ## 1. Header, Heap, Frame, and Pure Resolution Helpers -/
 
 public abbrev B8 := BitVec 8

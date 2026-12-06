@@ -44,7 +44,6 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Spec.HdrFrame
 import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 import LeanQbe.T.Examples.Kissat.Spec.Float64.Base
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.SweepClauseHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Forward.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.Basic

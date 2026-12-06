@@ -16,7 +16,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
 public import LeanQbe.T.Examples.Kissat.Src.Factor
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.FactorTopHelpers
@@ -26,6 +25,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_factor` (`Proofs.Factor.kissat_factor`)

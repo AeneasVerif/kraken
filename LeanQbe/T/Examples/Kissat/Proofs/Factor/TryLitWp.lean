@@ -10,7 +10,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_pick_candidate
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_filter_row
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_commit
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_steps_cap
-public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Factor.TryLitHelpers

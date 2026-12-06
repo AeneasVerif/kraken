@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.C0StepTactics
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof for `kissat_compact_variables` (`Proofs.Compact.kissat_compact_variables`)
@@ -26,12 +27,13 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Compact
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Compact
 open LeanQbe.T.Examples.Kissat.Src.Compact
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem vars_tail_if_wp (Γ : Env) (Q : Post [])
     (X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop)
@@ -322,7 +324,7 @@ private theorem vars_loopA_reg_rsn_wp (Γ : Env) (Q : Post [])
               have h_ : lvL[ov.toNat]'hlv_ov_bd = 0#32 :=
                 BitVec.eq_of_toNat_eq (Nat.eq_zero_of_le_zero (Nat.le_of_not_lt hc))
               rwa [← hlv_get]
-          · ftactic => exact ⟨rfl, Or.inl (bv8_sext32_eq0 (by simpa using hc))⟩
+          · ftactic => exact ⟨rfl, Or.inl (bv8_sext32_eq0_of_eq0 (by simpa using hc))⟩
   · intro J2 hJ2
     sym =>
       fsteps_nogrp
@@ -430,7 +432,7 @@ private theorem vars_loopA_reg_rsn_wp (Γ : Env) (Q : Post [])
           have h_ : lvL[ov.toNat]'hlv_ov_bd = 0#32 :=
             BitVec.eq_of_toNat_eq (Nat.eq_zero_of_le_zero (Nat.le_of_not_lt hc))
           rwa [← hlv_get]
-      · ftactic => exact ⟨rfl, Or.inl (bv8_sext32_eq0 (by simpa using hc))⟩
+      · ftactic => exact ⟨rfl, Or.inl (bv8_sext32_eq0_of_eq0 (by simpa using hc))⟩
 
 private theorem vars_reg_pack {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     {vL : List (BitVec 8)} {flL lvL rsnL : List (BitVec 32)}
@@ -585,7 +587,7 @@ private theorem vars_loop2_reg_wp (Γ : Env) (Q : Post [])
   have hov_sc' : ov.toNat < st2.mid.scL.length := by rw [st2.mid.hsc]; have := hL.score; omega
   have hov_qs' : ov.toNat < st2.mid.qsL.length := by rw [st2.mid.hqs]; have := hL.q_stamp; omega
   have hnv_v0 : (st2.nv <<< 1#64).toNat / 1 < st2.mid.valsL.length := by
-    rw [Nat.div_one, bv64_shl1_toNat (by omega), st2.mid.hvals, hL.values]; omega
+    rw [Nat.div_one, bv64_shl1_bv_toNat (by omega), st2.mid.hvals, hL.values]; omega
   have hnv_v1 : ((st2.nv <<< 1#64) ||| 1#64).toNat / 1 < st2.mid.valsL.length := by
     rw [Nat.div_one, vars_shl1_or1 hnv_63, st2.mid.hvals, hL.values]; omega
   have hnv_lv : (st2.nv * 4#64).toNat / 4 < st2.mid.levelL.length := by
@@ -836,7 +838,7 @@ private theorem vars_loop3_wp (Γ : Env) (Q : Post [])
           have hv_63 : st3.v.toNat < 2 ^ 63 := by omega
           obtain ⟨hv4_div, hv4_mod, hv8_div, hv8_mod⟩ := vars_mul48_bd st3.v (by omega)
           have hv_v0 : (st3.v <<< 1#64).toNat / 1 < st3.mid.valsL.length := by
-            rw [Nat.div_one, bv64_shl1_toNat (by omega), st3.mid.hvals, hL.values]; omega
+            rw [Nat.div_one, bv64_shl1_bv_toNat (by omega), st3.mid.hvals, hL.values]; omega
           have hv_v1 : ((st3.v <<< 1#64) ||| 1#64).toNat / 1 < st3.mid.valsL.length := by
             rw [Nat.div_one, vars_shl1_or1 hv_63, st3.mid.hvals, hL.values]; omega
           have hv_fl : (st3.v * 4#64).toNat / 4 < st3.mid.flagsL.length := by
@@ -1290,7 +1292,7 @@ private theorem vars_swp_step_wp (Γ : Env) (Q : Post [])
                         rename_i m_sc sc1 _ hlen_sc hm_sc
                         refine ⟨?_, sc1, hlen_sc.trans hlen,
                           by simpa only [Std.ExtHashMap.sep_assoc] using hm_sc⟩
-                        change (sq + 1#32).toNat ≤ si.toNat + 1; rw [bv32_add1_toNat hsq1_bd]
+                        change (sq + 1#32).toNat ≤ si.toNat + 1; rw [bv32_add1_bv_toNat hsq1_bd]
                         omega
                 · ftactic => exact ⟨by omega, schedL, hlen, hm1⟩
                 · ftactic => exact ⟨by omega, schedL, hlen, hm1⟩
@@ -1382,7 +1384,7 @@ private theorem vars_swp_wp (Γ : Env) (Q : Post [])
                             (st.si.setWidth 64 * 4#64).toNat / 4 < st.schedL.length := by
                           rw [hm4s.1, bv32_setWidth64_toNat, st.hlen]; omega
                         have hsi1_bd : st.si.toNat + 1 < 2 ^ 32 := by omega
-                        have hsi1_nat := bv32_add1_toNat hsi1_bd
+                        have hsi1_nat := bv32_add1_bv_toNat hsi1_bd
                         sym =>
                           fsteps_nogrp
                           ftactic =>

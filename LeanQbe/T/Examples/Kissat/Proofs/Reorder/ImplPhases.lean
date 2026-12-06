@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Modular Phase Proofs for `kissat_reorder_impl` (`Proofs.Reorder.ImplPhases`)
@@ -42,6 +43,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Float64
 open LeanQbe.T.Examples.Kissat.Spec.Heap
 open LeanQbe.T.Examples.Kissat.Spec.Reorder
 open LeanQbe.T.Examples.Kissat.Src.Reorder
+open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_add1_toNat bv64_mul4_div4
 
 /-! ## 1. HOAS Sub-Expression Projectors over `kissat_reorder_impl_body` -/
 
@@ -233,7 +235,7 @@ local macro "reorder_stable_sift" h:ident hp:ident scinc':ident vs0:ident
       rw [Blocks.get_here]
       dsimp only [ReorderFlatMemHdr] at hm1
       have hch_eq : ((root <<< (1 : Nat)) + 1#64).toNat = 2 * root.toNat + 1 := by
-        have hsh := bv64_shl1_toNat (x := root) (by omega)
+        have hsh := bv64_shl1_lt63_toNat (x := root) (by omega)
         bv_omega
       have hrch_eq : ((root <<< (1 : Nat)) + 1#64 + 1#64).toNat = 2 * root.toNat + 2 := by bv_omega
       have hroot_ws : root.toNat < ws1.length := by omega
@@ -299,7 +301,7 @@ local macro "reorder_stable_sift" h:ident hp:ident scinc':ident vs0:ident
                           · ftactic =>
                               have hrch_lt :
                                   ((root <<< (1 : Nat)) + 1#64 + 1#64).toNat < ($bound).toNat := by
-                                have hsh := bv64_shl1_toNat (x := root) (by omega)
+                                have hsh := bv64_shl1_lt63_toNat (x := root) (by omega)
                                 have h1 :
                                     ((root <<< (1 : Nat)).toNat + (1 : BitVec 64).toNat +
                                       (1 : BitVec 64).toNat) % 2 ^ 64 < ($bound).toNat := by
@@ -980,7 +982,7 @@ public theorem reorder_arena_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F : Reo
   have htmk_len := hok.tmk_len
   have htrc_len := hok.trc_len
   have hnlits : (h.cur_vars <<< (1 : Nat)).toNat = 2 * h.cur_vars.toNat :=
-    bv64_shl1_toNat (by omega)
+    bv64_shl1_lt63_toNat (by omega)
   dsimp only [reorderArenaExpr, reorderAfter1Expr, reorderLoop1Expr, kissat_reorder_impl_body,
     eSkipLet, eLet64, eLd64, eJnzT, eJnzE, eGrpBody1, eGrpHead1, Blocks.get,
     ↓reduceDIte]

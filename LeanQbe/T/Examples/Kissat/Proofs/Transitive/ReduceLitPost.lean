@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Proofs.Transitive.ReduceLitInv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 
 /-!
 # Post-Loop Compaction & Unit-Assignment Proof for `kissat_transitive_reduce_literal`

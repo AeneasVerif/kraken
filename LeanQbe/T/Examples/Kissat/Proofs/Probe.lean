@@ -18,10 +18,10 @@ import LeanQbe.T.Examples.Kissat.Proofs.Probe.Calls
 import LeanQbe.T.Examples.Kissat.Proofs.Probe.kissat_probe_delta_ticks
 import LeanQbe.T.Examples.Kissat.Proofs.Probe.kissat_probe
 import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Spec.Config.Base
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 
 /-!
 # Canonical Upward-Only Certificate Hub for `Probe` (`Proofs.Probe`)

@@ -8,12 +8,12 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.TarjanInv
 public import LeanQbe.T.Examples.Kissat.Proofs.Substitute.TarjanSteps
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Substitute.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Inner Tarjan DFS Loop WP Proof (`Proofs.Substitute.TarjanDfsLoop`)
@@ -38,7 +38,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Substitute
-open LeanQbe.T.Examples.Kissat.Proofs.Dense
+open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv64_mul4_div4
 
 /-- Expanded `10`-array heap footprint of `kissat_determine_representatives`. -/
 public abbrev TarjanSccOpen (F : SubstExtraFrame) (hp : BitVec 64) (h0 h : FullHdr)
@@ -560,7 +560,7 @@ private theorem tarjan_dfs_nb_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 Nat.lt_of_le_of_lt hctx.hd3.top_le hr_lt
               have hdsp_lt : dsp.toNat < 2 * h0.cur_vars.toNat :=
                 Nat.lt_of_le_of_lt hctx.hd3.dsp_le htop_lt
-              have hr1 : (rch + 1#32).toNat = rch.toNat + 1 := bv32_add1_toNat (by omega)
+              have hr1 : (rch + 1#32).toNat = rch.toNat + 1 := bv32_add1_bv_toNat (by omega)
               have hr32 : rch + 1#32 = BitVec.ofNat 32 (rch.toNat + 1) :=
                 BitVec.eq_of_toNat_eq (by grind)
               have hdsp1 : (dsp + 1#64).toNat = dsp.toNat + 1 := bv64_add1_toNat (by omega)
@@ -1363,7 +1363,7 @@ public theorem tarjan_dfs_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
                   have hw := getElem_congr_idx (xs := vs3.watch_stk)
                     (by rw [hidx_w]; exact hidx_lt) hidx_lt hidx_w
                   simpa only [hw] using hnz
-                have hp1 : (pos32 + 1#32).toNat = pos32.toNat + 1 := bv32_add1_toNat (by omega)
+                have hp1 : (pos32 + 1#32).toNat = pos32.toNat + 1 := bv32_add1_bv_toNat (by omega)
                 obtain ⟨w0, hw0_eq, hot_lt, hbins_ot, hskip_ok, hslc_b1⟩ :=
                   tarjan_bin_slice_prep hb0 hd3 hdsp_pos hlit_get hpos_get hpos_lt hflag1 hp1
                 have hpk_dp : pk_dp = vs3.wsort.set (dsp.toNat - 1) (pos32 + 1#32) := by

@@ -11,10 +11,10 @@ public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_has_binary
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_has_ternary
 public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.BytesUnaligned
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 
 /-!
 # Shared Pure, Byte-Memory & `SearchPrepMem` Framing Helpers (`Proofs.XorGaussWasm.Basic`)

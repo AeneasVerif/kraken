@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_lucky_scan` (`Proofs.Lucky.kissat_lucky_scan`)
@@ -26,7 +27,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Lucky
 
 open Std.Sat
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -34,6 +35,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Learn
 open LeanQbe.T.Examples.Kissat.Spec.Analyze
 open LeanQbe.T.Examples.Kissat.Spec.Lucky
 open LeanQbe.T.Examples.Kissat.Src.Lucky
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem luckyMem_carve_scan_cfg {hp : BitVec 64} {h0 h : FullHdr}
     (hcfg : h0.CfgEq h) (ext : List (BitVec 64)) (vs : ArrVals) :
@@ -678,7 +680,7 @@ public theorem kissat_lucky_scan_wp_framed (Γ : Env)
                                   simp only [hj_idx_nat, Nat.div_one, ← hv_eq] at h_eq
                                   have h_eq0 : BitVec.signExtend 32
                                       (vs.values[2 * v.toNat]'(by omega)) = 0#32 := h_eq
-                                  rw [bv8_sext32_eq0_iff] at h_eq0
+                                  rw [bv8_sext32_eq0_iff_all] at h_eq0
                                   have h2v_lt : 2 * v.toNat < vs.values.length := by omega
                                   rw [List.getElem?_eq_getElem h2v_lt, Option.getD_some, h_eq0]
                                 have hfl_ne : h.fuel ≠ 0#64 := by assumption
@@ -844,7 +846,7 @@ public theorem kissat_lucky_scan_wp_framed (Γ : Env)
                                     fsteps_nogrp
                                     · ftactic =>
                                         refine ⟨?_, ?_⟩
-                                        · have he := bv32_lit_even hv30
+                                        · have he := bv32_lit_bv_even hv30
                                           simp only [hj_idx_bv]
                                           change (BitVec.setWidth 32 (v <<< 1#64)).toNat / 2 =
                                             v.toNat
@@ -854,7 +856,7 @@ public theorem kissat_lucky_scan_wp_framed (Γ : Env)
                                           framecalc
                                     · ftactic =>
                                         refine ⟨?_, ?_⟩
-                                        · have ho := bv32_lit_odd hv30
+                                        · have ho := bv32_lit_bv_odd hv30
                                           simp only [hj_idx_bv]
                                           change ((BitVec.setWidth 32 (v <<< 1#64)) |||
                                             1#32).toNat / 2 = v.toNat

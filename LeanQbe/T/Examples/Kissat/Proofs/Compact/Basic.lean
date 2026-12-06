@@ -26,34 +26,8 @@ open LeanQbe.T
 
 /-! ## 1. Pure `BitVec` Arithmetic & Indexing Bridges -/
 
-public theorem bv64_add1_toNat {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by grind
-
-public theorem bv64_sub1_toNat {x : BitVec 64} (h : 0 < x.toNat) :
-    (x - 1#64).toNat = x.toNat - 1 := by grind
-
-public theorem bv64_shr1_toNat (x : BitVec 64) : (x >>> 1#64).toNat = x.toNat / 2 := by grind
-
-public theorem bv64_shl1_toNat {x : BitVec 64} (h : 2 * x.toNat < 2 ^ 64) :
-    (x <<< 1#64).toNat = 2 * x.toNat := by grind
-
-public theorem bv64_shl1_add1_toNat {x : BitVec 64} (h : 2 * x.toNat + 1 < 2 ^ 64) :
-    (x <<< 1#64 + 1#64).toNat = 2 * x.toNat + 1 := by grind
-
-public theorem bv64_shl1_add2_toNat {x : BitVec 64} (h : 2 * x.toNat + 2 < 2 ^ 64) :
-    (x <<< 1#64 + 1#64 + 1#64).toNat = 2 * x.toNat + 2 := by grind
-
-public theorem bv32_setWidth64_toNat (x : BitVec 32) :
-    (x.setWidth 64).toNat = x.toNat := by grind
-
-public theorem bv32_ofNat_toNat {n : Nat} (hn : n < 2 ^ 32) :
-    (BitVec.ofNat 32 n).toNat = n := by grind
-
 public theorem bv64_setWidth32_eq_ofNat {x : BitVec 64} (h : x.toNat < 2 ^ 32) :
     x.setWidth 32 = BitVec.ofNat 32 x.toNat := by have _ := h; grind
-
-public theorem bv64_mul4_div4 {k : BitVec 64} (hk : k.toNat < 2 ^ 62) :
-    (k * 4#64).toNat / 4 = k.toNat := by grind
 
 public theorem bv64_mul4_mod4 {k : BitVec 64} (hk : k.toNat < 2 ^ 62) :
     (k * 4#64).toNat % 4 = 0 := by have _ := hk; grind
@@ -92,36 +66,9 @@ public theorem slice_set_lo_pres {α : Type} {ws ws0 : List α} {n dst : Nat} {v
 
 /-! ## 3. Additional `BitVec` & Literal-Unmapping Helpers for `Compact-B` -/
 
-public theorem bv32_add1_toNat {x : BitVec 32} (h : x.toNat + 1 < 2 ^ 32) :
-    (x + 1#32).toNat = x.toNat + 1 := by grind
-
-public theorem bv64_add2_toNat {x : BitVec 64} (h : x.toNat + 2 < 2 ^ 64) :
-    (x + 2#64).toNat = x.toNat + 2 := by grind
-
-public theorem bv64_add3_toNat {x : BitVec 64} (h : x.toNat + 3 < 2 ^ 64) :
-    (x + 3#64).toNat = x.toNat + 3 := by grind
-
-public theorem bv64_add4_toNat {x : BitVec 64} (h : x.toNat + 4 < 2 ^ 64) :
-    (x + 4#64).toNat = x.toNat + 4 := by grind
-
-public theorem bv64_sub_toNat {x y : BitVec 64} (h : y.toNat ≤ x.toNat) :
-    (x - y).toNat = x.toNat - y.toNat :=
-  BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
-
-public theorem bv64_ofNat_toNat {n : Nat} (h : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by grind
-
-public theorem bv32_shr1_toNat (x : BitVec 32) : (x >>> (1 : Nat)).toNat = x.toNat / 2 := by grind
-
 public theorem bv32_shr1_zext_lt {lit : BitVec 32} {n m : Nat}
     (hl : lit.toNat < 2 * n) (hnm : n ≤ m) :
     ((lit >>> (1 : BitVec 32)).setWidth 64).toNat < m := by grind
-
-public theorem bv64_add3_zext_toNat {p : BitVec 64} {j : BitVec 32}
-    (h : p.toNat + 3 + j.toNat < 2 ^ 64) :
-    (p + 3#64 + j.setWidth 64).toNat = p.toNat + 3 + j.toNat := by grind
-
-public theorem bv8_sext32_eq0 {x : BitVec 8} (h : x.signExtend 32 = 0#32) : x = 0#8 := by grind
 
 public theorem bv32_lit_pack {nv : Nat} (hnv : nv < 2 ^ 30) (ot : BitVec 32) :
     ((BitVec.ofNat 32 nv <<< 1#32) ||| (ot &&& 1#32)).toNat = 2 * nv + ot.toNat % 2 := by

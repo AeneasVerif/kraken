@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_forward_connect_subsumer`
@@ -104,7 +105,7 @@ public theorem kissat_forward_connect_subsumer_wp_framed (Γ : Env)
   have hwf := ha.refs_wf cref.toNat href
   have hcr_lt : cref.toNat < ar.length := by omega
   have hcr2_lt : cref.toNat + 2 < ar.length := by omega
-  have hcr_zext : (BitVec.setWidth 64 cref).toNat = cref.toNat := Dense.bv32_setWidth64_toNat cref
+  have hcr_zext : (BitVec.setWidth 64 cref).toNat = cref.toNat := Common.bv32_setWidth64_toNat cref
   have hcr2_n : (BitVec.setWidth 64 cref + 2#64).toNat = cref.toNat + 2 := by grind (instances := 0)
   have hhdr_eq : ar[cref.toNat] = arenaHdr ar cref.toNat := by
     unfold arenaHdr; rw [List.getElem?_eq_getElem hcr_lt, Option.getD_some]

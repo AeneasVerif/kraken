@@ -12,12 +12,10 @@ public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.WatchFlushHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.WitnessHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerBin
-public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerLargeHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerLoop
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.PostOvfTail
 public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.PostOvfFlushHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.PostOvfHandle
+public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.InnerState
+public import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.PostOvfExprs
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper

@@ -86,10 +86,6 @@ public theorem gu_set64_upd {gu : List (BitVec 32)} (hgu : gu.length = 64)
     unfold extSet64List
     rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
 
-public theorem bv64_add1_toNat {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-
 public theorem denseHdrBounds_congr_scratch {h h' : FullHdr} (hb : DenseHdrBounds h)
     (hc : h.CfgEq h') (hcv : h'.cur_vars = h.cur_vars) (hal : h'.arena_len = h.arena_len)
     (hwl : h'.wlen = h.wlen) (hte : h'.trail_end = h.trail_end)

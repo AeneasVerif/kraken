@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_generate_resolvent
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_generate_resolvent_pair_lit
 import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_generate_resolvent_pair`
@@ -33,6 +34,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Forward
 open LeanQbe.T.Examples.Kissat.Spec.Gates
 open LeanQbe.T.Examples.Kissat.Spec.Eliminate
 open LeanQbe.T.Examples.Kissat.Src.Eliminate
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private theorem nat_two_mul_xor_one (n : Nat) : (2 * n) ^^^ 1 = 2 * n + 1 := by
   apply Nat.eq_of_testBit_eq

@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Transitive.kissat_transitive_reduct
 public import LeanQbe.T.Examples.Kissat.Src.Transitive
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 
 /-!
 # Reduction Loop Helpers (`Proofs.Transitive.ReductionHelpers`)

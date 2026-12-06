@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack_without_
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Frame Packing & Loop Invariants for `Proofs.Backtrack`
@@ -32,6 +33,7 @@ open scoped LeanQbe.T.FC ProofUtil
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Heap
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. `FullHdr` Config Preservation & Backtrack Setter Identities -/
 

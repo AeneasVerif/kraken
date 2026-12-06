@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.C0Grind
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Pure, Arena, Watch & Trail Helpers for `Proofs.Clause` (`Proofs.Clause.Basic`)
@@ -38,61 +39,12 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Clause
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 1. Pure BitVec, Literal & Flag Helpers -/
 
-public theorem nat_xor1_div2 (l : Nat) : (l ^^^ 1) / 2 = l / 2 :=
-  litVar_litNeg l
-
-public theorem nat_xor1_xor1 (l : Nat) : (l ^^^ 1) ^^^ 1 = l :=
-  litNeg_litNeg l
-
-public theorem bv32_setWidth64_toNat (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by
-  grind
-
-public theorem bv64_setWidth32_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
-    (x.setWidth 32).toNat = x.toNat := by
-  grind
-
-public theorem bv32_ofNat_toNat {n : Nat} (hn : n < 2 ^ 32) :
-    (BitVec.ofNat 32 n).toNat = n := by
-  grind
-
-public theorem bv64_ofNat_toNat {n : Nat} (hn : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  grind
-
-public theorem bv32_xor1_toNat (x : BitVec 32) : (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := by
-  grind
-
-public theorem bv32_lshr_1 (x : BitVec 32) : (x >>> 1#32).toNat = x.toNat / 2 := by
-  grind
-
 public theorem bv32_shr1_lt {lit : BitVec 32} {nv : Nat} (h : lit.toNat < 2 * nv) :
     (lit >>> 1#32).toNat < nv := by
-  grind
-
-public theorem bv64_shl1_toNat {x : BitVec 64} (h : 2 * x.toNat < 2 ^ 64) :
-    (x <<< 1#64).toNat = 2 * x.toNat :=
-  bv64_shl1_bv_toNat h
-
-public theorem bv8_sext32_sgt0_iff {b : BitVec 8} (hb : b = 0#8 ∨ b = 1#8 ∨ b = 0xFF#8) :
-    ((0#32 : BitVec 32).slt (b.signExtend 32) = true) ↔ b = 1#8 := by
-  rcases hb with rfl | rfl | rfl <;> decide
-
-public theorem bv8_sext32_slt0_iff {b : BitVec 8} (hb : b = 0#8 ∨ b = 1#8 ∨ b = 0xFF#8) :
-    ((b.signExtend 32).slt 0#32 = true) ↔ b = 0xFF#8 := by
-  rcases hb with rfl | rfl | rfl <;> decide
-
-public theorem bv8_dom_zero_of_not_pos_neg {b : BitVec 8}
-    (hb : b = 0#8 ∨ b = 1#8 ∨ b = 0xFF#8)
-    (h1 : ¬ (0#32 : BitVec 32).slt (b.signExtend 32) = true)
-    (h2 : ¬ (b.signExtend 32).slt 0#32 = true) : b = 0#8 := by
-  rcases hb with rfl | rfl | rfl <;> grind
-
-public theorem bv32_lit_lo31_props {l : BitVec 32} (hl : l.toNat < 2 ^ 31) :
-    (l &&& 0x7FFFFFFF#32) = l ∧ ((l &&& 0x7FFFFFFF#32) &&& 0x80000000#32) = 0#32 ∧
-      (l &&& 0x7FFFFFFF#32) ≠ 0xFFFFFFFF#32 := by
   grind
 
 public theorem bv32_tag_bin_props {l : BitVec 32} (hl : l.toNat < 2 ^ 31 - 1) :

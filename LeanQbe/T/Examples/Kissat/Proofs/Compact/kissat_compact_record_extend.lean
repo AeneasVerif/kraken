@@ -10,6 +10,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof for `kissat_compact_record_extend`
@@ -30,6 +31,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec.Compact
 open LeanQbe.T.Examples.Kissat.Src.Compact
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 private def cntFix (vals : List (BitVec 8)) (lvl : List (BitVec 32)) (hi : Nat) : Nat :=
   (List.range hi).countP (fun u =>
@@ -126,7 +128,7 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
                 have hv_lvl : st1.v.toNat < lvl.length := by omega
                 have hv4_div : st1.v.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = st1.v.toNat := by omega
                 have h2v_eq : (st1.v <<< (1 : BitVec 64)).toNat = 2 * st1.v.toNat :=
-                  bv64_shl1_toNat (by omega)
+                  bv64_shl1_bv_toNat (by omega)
                 have h2v_lt : (st1.v <<< (1 : BitVec 64)).toNat < vals.length := by
                   rw [h2v_eq]; omega
                 have hnf1_eq : (st1.nfix + 1#64).toNat = st1.nfix.toNat + 1 :=
@@ -163,7 +165,7 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
                         intro ⟨_, hne⟩
                         rw [List.getElem?_eq_getElem
                           (by omega : 2 * st1.v.toNat < vals.length), Option.getD_some] at hne
-                        exact hne (bv8_sext32_eq0 (by
+                        exact hne (bv8_sext32_eq0_of_eq0 (by
                           simpa only [h2v_eq] using hsext))
                       have := st1.hnf
                       exact hstep1 ⟨st1.nfix, st1.v + 1#64, by rw [hv1_eq]; omega,
@@ -228,7 +230,7 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
                                   st2.v2.toNat := by omega
                               have h2v2_eq :
                                   (st2.v2 <<< (1 : BitVec 64)).toNat = 2 * st2.v2.toNat :=
-                                bv64_shl1_toNat (by omega)
+                                bv64_shl1_bv_toNat (by omega)
                               have h2v2_lt : (st2.v2 <<< (1 : BitVec 64)).toNat < vals.length := by
                                 rw [h2v2_eq]; omega
                               sym =>
@@ -310,7 +312,7 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
                                             rw [List.getElem?_eq_getElem
                                               (by omega : 2 * st2.v2.toNat < vals.length),
                                               Option.getD_some] at hne
-                                            exact hne (bv8_sext32_eq0 (by
+                                            exact hne (bv8_sext32_eq0_of_eq0 (by
                                               simpa only [h2v2_eq] using hsext))
                                           refine ⟨by rw [cntFix_step, ite_eq_right hze2]; omega,
                                             st2.ext2, st2.hext, hm2⟩

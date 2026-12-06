@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.OtfsLargeCore
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 /-!
 # Helpers for `kissat_large_on_the_fly_strengthen` (`Proofs.Deduce.OtfsLargeHelpers`)
 
@@ -26,6 +27,7 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Deduce
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## 4. Additional Pure Watch-Slice, Loop 2 & Tail Context Helpers -/
 

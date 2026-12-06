@@ -14,7 +14,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.FlushBinHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.SweepClauseHelpers
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Witness
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
@@ -140,7 +141,7 @@ private theorem sc_entails_of_filter_core {F0 : CNF Nat} {F_cur : List (List Nat
     match hdrop l hl with
     | Or.inl hmem => Or.inl hmem
     | Or.inr ⟨hlt, h0, hff⟩ => by
-      have hx : litNeg l / 2 = l / 2 := nat_xor1_div2 l
+      have hx : litNeg l / 2 = l / 2 := Common.nat_xor1_div2 l
       have hlt_n : l ^^^ 1 < 2 * h.cur_vars.toNat := by
         change litNeg l < 2 * h.cur_vars.toNat; rw [litNeg_eq]; split <;> omega
       exact Or.inr (hcore.vals_level0_sound _ hlt_n
@@ -534,7 +535,7 @@ private theorem sc_q_keep {hp src dst : BitVec 64} {old_sz : BitVec 32}
     col_arrLensOk_get hlen (a := .arena) (by decide)
   have hnz32 : new_sz < 2 ^ 32 := Nat.lt_of_le_of_lt hnz_le old_sz.isLt
   have hsw : ((BitVec.ofNat 32 new_sz).setWidth 64).toNat = new_sz := by
-    rw [Dense.bv32_setWidth64_toNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnz32]
+    rw [Common.bv32_setWidth64_toNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnz32]
   have hrefs : arenaClauseRefs arL dst.toNat = arenaClauseRefs vs.arena dst.toNat :=
     arenaClauseRefs_congr fun r hr =>
       let hwf := hcore.arena.refs_wf r hr

@@ -21,7 +21,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.VivDecide
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.TierHelpers
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Tiers.kissat_sync_tier_limits
 import LeanQbe.T.Logic.FrameCalc

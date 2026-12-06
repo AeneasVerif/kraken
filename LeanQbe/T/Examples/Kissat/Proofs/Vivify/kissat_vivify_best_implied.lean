@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_vivify_best_implied`
@@ -101,7 +102,7 @@ public theorem kissat_vivify_best_implied_wp (Γ : Env) :
                             ((vs.values[(vs.tmp_lits[i.toNat]'hi_len).toNat]'(by omega)).signExtend
                               32) = true := by
                           simpa [hi_bv] using ‹_›
-                        exact (Clause.bv8_sext32_sgt0_iff hdom_l).mp hlt0
+                        exact (Common.bv8_sext32_sgt0_iff hdom_l).mp hlt0
                       have hv1 : vs.values[(vs.tmp_lits[i.toNat]'hi_len).toNat]?.getD 0#8 =
                           1#8 := by
                         rw [List.getElem?_eq_getElem (by omega), Option.getD_some]; exact hv1_elem

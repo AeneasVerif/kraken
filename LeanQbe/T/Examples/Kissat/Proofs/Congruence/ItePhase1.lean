@@ -10,7 +10,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extrac
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers2
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers
-import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
@@ -212,7 +213,7 @@ private theorem phase1Scan_wp {Γ : Env} {Q : Tup Val [i32] → Mem 64 → Prop}
               List.getElem?_eq_getElem (l := ar) (i := cr64.toNat + 3 + k.toNat) (by omega)
             simpa [lit32, hidx, hget, Option.getD_some] using hlit_lt
           have hlit_val : (BitVec.setWidth 64 lit32).toNat < vals.length := by
-            rw [Dense.bv32_setWidth64_toNat]
+            rw [Common.bv32_setWidth64_toNat]
             omega
           sym =>
             fsteps_nogrp

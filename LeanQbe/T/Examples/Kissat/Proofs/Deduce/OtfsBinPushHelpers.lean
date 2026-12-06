@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.OtfsBinHelpers
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Push-Pair and Watch-Scan Helpers for `kissat_binary_on_the_fly_strengthen`
@@ -27,6 +28,7 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Deduce
+open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 @[expose] public def otfsBin_push_bin_pair_expr (hp : BitVec 64) (f0 f1 b0 b1 : BitVec 32)
     (Jw : Cont []) : Expr Val Cont [.bool] :=
