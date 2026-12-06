@@ -26,6 +26,9 @@ import LeanQbe.T.Amd64.KissatFidelityObjS7
    `AsmV2.lowerDirectives_closed_sound` on `Full.fullCert.code`: the emitted `.text` bytes are
    exactly `assembleX64With rc fullCert.code` and refine the directive program
    (`CodeBlobRefinesProg XedKrakenDecodeRel`).
+3. `fid_x64_obj_sound_aligned`: closed-module (`loopAlign = true`, `relocs = []`) instantiation of
+   `AsmV2.lowerDirectives_closed_sound_aligned` on `Full.fullCert.code`: exposes `DirsNopPadded`
+   and full `CodeBlobRefinesProg XedKrakenDecodeRel` refinement for the loop-aligned `.text` bytes.
 -/
 
 set_option autoImplicit false
@@ -266,5 +269,22 @@ theorem fid_x64_obj_sound (globals : List String) (lm : ElfLoweredModule)
       CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
         Full.fullCert.code layout blob :=
   lowerDirectives_closed_sound globals Full.fullCert.code true lm h hno baseAddr
+
+/-- Closed-module (`loopAlign = true`, `relocs = []`) `.text` soundness of
+`Full.fullCert.code`: exposes `DirsNopPadded` and `CodeBlobRefinesProg XedKrakenDecodeRel`. -/
+theorem fid_x64_obj_sound_aligned (globals : List String) (lm : ElfLoweredModule)
+    (h : lowerDirectives globals Full.fullCert.code true true = .ok lm)
+    (hno : lm.relocs = []) (baseAddr : Int64) :
+    ∃ (rc : RelaxChoices) (dirsAligned : List _root_.Directive),
+      DirsNopPadded Full.fullCert.code dirsAligned ∧
+      assembleX64With rc dirsAligned none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
+      let blob := CodeBlob.mkChecked .x86_64 lm.bytes
+      let layout := mkX64V2Layout rc dirsAligned baseAddr
+      let exe := Kraken.Layout.apply layout dirsAligned
+      (∃ hsmall : exe.sizeBefore dirsAligned.length < 2 ^ 64,
+        @_root_.Host.LabelsUnique (mkX64V2Host dirsAligned layout hsmall)) ∧
+      CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
+        dirsAligned layout blob :=
+  lowerDirectives_closed_sound_aligned globals Full.fullCert.code true lm h hno baseAddr
 
 end LeanQbe.T.Amd64.KissatFidelityObj

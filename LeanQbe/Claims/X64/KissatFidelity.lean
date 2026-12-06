@@ -25,10 +25,11 @@ into a closed SysV x86-64 certificate `fullCert` (`entry stack bound = 1816 B`):
    `run_unsat_php` (`20#64`, `PHP(3,2)`, `¬ UnitUnsatTrace`, `kissat_lucky`), `run_unsat_cdcl`
    (`20#64`, `3v8c`, genuine CDCL: `conflicts = 5`, `decisions = 3`, `learned_lits = 2`,
    `inconsistent = 1`), and `run_sat` (`10#64`, `"p cnf 1 1\n1 0\n"`, `¬ satCnf.Unsat ∧ ∃ α, Sat`).
-4. `fid_x64_emit_eq` & `fid_x64_obj_sound`: `compileModule` on `FEmitData.{fns, hints}` equals
-   `(fullCert.code, fullCert.bounds)`; whenever `lowerDirectives globals fullCert.code false true =
-   .ok lm` with `lm.relocs = []`, `lm.bytes` is `assembleX64With rc fullCert.code` and refines
-   `fullCert.code` under `XedKrakenDecodeRel` (`CodeBlobRefinesProg`).
+4. `fid_x64_emit_eq`, `fid_x64_obj_sound`, & `fid_x64_obj_sound_aligned`: `compileModule` on
+   `FEmitData.{fns, hints}` equals `(fullCert.code, fullCert.bounds)`; whenever `lowerDirectives
+   globals fullCert.code loopAlign true = .ok lm` with `lm.relocs = []`, `lm.bytes` is
+   `assembleX64With rc ...` (`DirsNopPadded` when `loopAlign = true`) refining `fullCert.code`
+   under `XedKrakenDecodeRel` (`CodeBlobRefinesProg`).
 
 ## Trusted Definitions (TCB)
 * DIMACS parser & CNF semantics (`parseDimacs`, `CNF.Unsat`, `CNF.Sat`) (`Kissat.Ref`, `Std.Sat`).
@@ -41,8 +42,9 @@ into a closed SysV x86-64 certificate `fullCert` (`entry stack bound = 1816 B`):
 * **Kraken assembly-level (`step1`), NOT byte-level machine code**: Quantifies over `[hh : Host]`
   directives (`run_*` fix `fullCert.host`). Byte-image/`byteSem` bridges are in `AsmV2.lean` /
   `ByteSem.lean`; `bv_decide_qbe` uses `_leanqbe.bv_solve.ax` outside `fullCert`.
-* **Certified `.o` residual TCB**: `fid_x64_obj_sound` conditions on compiled-Lean `lowerDirectives`
-  (same trust as `#eval`); `emitElf64`, static linker `.text` placement, and `kissat_cli.c` are TCB.
+* **Certified `.o` residual TCB**: `fid_x64_obj_sound{,_aligned}` condition on compiled-Lean
+  `lowerDirectives` (same trust as `#eval`); `emitElf64`, static linker `.text` placement, and
+  `kissat_cli.c` are TCB.
 * Standard Lean kernel axioms (`propext`, `Classical.choice`, `Quot.sound`) enforced via
   `#guard_msgs in #print axioms`.
 -/
@@ -51,30 +53,22 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.X64.KissatFidelity
 
-open Std.Sat
-open Std.ExtHashMap Kraken
-open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.KissatFidelity
+open Std.Sat Std.ExtHashMap Kraken LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.KissatFidelity
 open LeanQbe.T.Amd64.KissatFidelityNvPhp LeanQbe.T.Amd64.KissatFidelityNvCdcl
-open LeanQbe.T.Examples.Kissat.Src.Full
-open LeanQbe.T.Examples.Kissat.Build.Amd64.Full
+open LeanQbe.T.Examples.Kissat.Src.Full LeanQbe.T.Examples.Kissat.Build.Amd64.Full
 open LeanQbe.T.Examples.Kissat.Proofs.Full LeanQbe.T.Examples.Kissat.Proofs.FullNvPhp
-open LeanQbe.T.Examples.Kissat.NvCdcl
-open LeanQbe.T.Examples.Kissat.Spec LeanQbe.T.Examples.Kissat.Spec.Lib
-open LeanQbe.T.Examples.Kissat.Spec.Solver
+open LeanQbe.T.Examples.Kissat.NvCdcl LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Lib LeanQbe.T.Examples.Kissat.Spec.Solver
 open LeanQbe.T.Examples.Kissat.Ref
 
 public section
-
 section KeyDefinitions
-
 /-- `x64Target.Defined h l`: label `l` occurs in `h.prog`. -/
 public theorem x64Target_Defined_def (h : _root_.Host) (l : Sym) :
     x64Target.Defined h l ↔ ∃ k : Nat, h.prog[k]? = some (x64Target.frame.label l) := Iff.rfl
-
 /-- `x64Target.Exit sp n`: caller-freed `n + 8`-byte stack region `[sp - n, sp + 8)`. -/
 public theorem x64Target_Exit_def (sp : BitVec 64) (n : Nat) :
     x64Target.Exit sp n = region (sp - BitVec.ofNat 64 n) (n + 8) := rfl
-
 /-- `x64Target.FnSpec h sym spec n nX`: Kraken assembly-level execution satisfies `spec` on SysV
 entry states with `n`-byte stack + frame `R`, returning via `Q` or exiting cleanly via `X`. -/
 public theorem x64Target_FnSpec_def (h : _root_.Host) (sym : Sym) {as bs : List Ty}
@@ -98,7 +92,6 @@ public theorem x64Target_FnSpec_def (h : _root_.Host) (sym : Sym) {as bs : List 
               (st.data.dmem =⋆ Eq m' ⋆
                 x64Target.Entry (st.data.regs.get64 .rsp) ra' n' ⋆ F ⋆ R)))
           ⟨s, x64Target.mach.labelAddr h sym⟩ := Iff.rfl
-
 /-- Kissat entry postcondition (`SolveBytesPost`): returns `{0, 10, 20}`, return `20#64` implies
 `parseDimacs cnfBytes = some cnf ∧ cnf.Unsat`, and `UnitUnsatForced` guarantees `r = 20#64`. -/
 public theorem SolveBytesPost_def (cnfBytes : List UInt8)
@@ -107,7 +100,6 @@ public theorem SolveBytesPost_def (cnfBytes : List UInt8)
       (r = 0#64 ∨ r = 10#64 ∨ r = 20#64) ∧
       (r = 20#64 → ∃ cnf, parseDimacs cnfBytes = some cnf ∧ cnf.Unsat) ∧
       (UnitUnsatForced cnfBytes cnf_ptr work_ptr fuel wlen → r = 20#64) := Iff.rfl
-
 /-- Top-level `kissat_solve_bytes` contract (`Solver.solveBytesSpec`) unfolds into `SolveBytesPre`,
 `solveBytesMem`, and `SolveBytesPost`. -/
 public theorem solveBytesSpec_def (cnf_ptr cnf_len work_ptr work_len fuel : BitVec 64)
@@ -119,24 +111,19 @@ public theorem solveBytesSpec_def (cnf_ptr cnf_len work_ptr work_len fuel : BitV
         ∀ r m', SolveBytesPost cnfBytes cnf_ptr work_ptr fuel wlen r →
           (solveBytesMem cnf_ptr work_ptr cnfBytes wlen ⋆ R) m' → Q (r, ()) m' := by
   simp only [solveBytesSpec, FnContract.toSpec]
-  exact ⟨fun ⟨⟨cb, wl⟩, R, hp, hm, hq⟩ =>
-      ⟨cb, wl, R, hp, hm, fun r m' hpost hm' => hq (r, ()) () m' hpost hm'⟩,
-    fun ⟨cb, wl, R, hp, hm, hq⟩ =>
-      ⟨(cb, wl), R, hp, hm, fun ⟨r, ()⟩ () m' hpost hm' => hq r m' hpost hm'⟩⟩
-
+  exact ⟨fun ⟨⟨cb, wl⟩, R, hp, hm, hq⟩ => ⟨cb, wl, R, hp, hm, fun r m' p h => hq (r, ()) () m' p h⟩,
+    fun ⟨cb, wl, R, hp, hm, hq⟩ => ⟨(cb, wl), R, hp, hm, fun ⟨r, ()⟩ () m' p h => hq r m' p h⟩⟩
 /-- `fullEnv` at `"kissat_solve_bytes"` accepts `solveBytesSpec`. -/
 public theorem fullEnv_entry_of_solveBytesSpec {a : Tup Val [i64, i64, i64, i64, i64]}
     {m : Mem 64} {Q : Post [i64]} {X : XPost} (h : solveBytesSpec a m Q X) :
     fullEnv "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64] a m Q X :=
   fullEnv_solve_bytes_of h
-
 /-- Dual SAT+UNSAT entry postcondition (`SolveBytesPostDual`): adds `10#64 → ∃ cnf α, Sat`. -/
 public theorem SolveBytesPostDual_def (cnfBytes : List UInt8)
     (cnf_ptr work_ptr fuel : BitVec 64) (wlen : Nat) (r : BitVec 64) :
     SolveBytesPostDual cnfBytes cnf_ptr work_ptr fuel wlen r ↔
       SolveBytesPost cnfBytes cnf_ptr work_ptr fuel wlen r ∧
       (r = 10#64 → ∃ cnf α, parseDimacs cnfBytes = some cnf ∧ cnf.Sat α) := Iff.rfl
-
 /-- Top-level dual `kissat_solve_bytes` contract (`Solver.solveBytesDualSpec`). -/
 public theorem solveBytesDualSpec_def (cnf_ptr cnf_len work_ptr work_len fuel : BitVec 64)
     (m : Mem 64) (Q : Post [i64]) (X : XPost) :
@@ -147,23 +134,18 @@ public theorem solveBytesDualSpec_def (cnf_ptr cnf_len work_ptr work_len fuel : 
         ∀ r m', SolveBytesPostDual cnfBytes cnf_ptr work_ptr fuel wlen r →
           (solveBytesMem cnf_ptr work_ptr cnfBytes wlen ⋆ R) m' → Q (r, ()) m' := by
   simp only [solveBytesDualSpec, FnContract.toSpec]
-  exact ⟨fun ⟨⟨cb, wl⟩, R, hp, hm, hq⟩ =>
-      ⟨cb, wl, R, hp, hm, fun r m' hpost hm' => hq (r, ()) () m' hpost hm'⟩,
-    fun ⟨cb, wl, R, hp, hm, hq⟩ =>
-      ⟨(cb, wl), R, hp, hm, fun ⟨r, ()⟩ () m' hpost hm' => hq r m' hpost hm'⟩⟩
-
+  exact ⟨fun ⟨⟨cb, wl⟩, R, hp, hm, hq⟩ => ⟨cb, wl, R, hp, hm, fun r m' p h => hq (r, ()) () m' p h⟩,
+    fun ⟨cb, wl, R, hp, hm, hq⟩ => ⟨(cb, wl), R, hp, hm, fun ⟨r, ()⟩ () m' p h => hq r m' p h⟩⟩
 /-- `fullEnv` at `"kissat_solve_bytes"` accepts `solveBytesDualSpec`. -/
 public theorem fullEnv_entry_of_solveBytesDualSpec {a : Tup Val [i64, i64, i64, i64, i64]}
     {m : Mem 64} {Q : Post [i64]} {X : XPost} (h : solveBytesDualSpec a m Q X) :
     fullEnv "kissat_solve_bytes" [i64, i64, i64, i64, i64] [i64] a m Q X :=
   fullEnv_solve_bytes_dual_of h
-
 end KeyDefinitions
 
 /-- Exact entry stack bound (`1816` bytes) of `fullCert` for `"kissat_solve_bytes"`. -/
 theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1816 :=
   LeanQbe.T.Amd64.KissatFidelity.entry_bound
-
 /-- Arbitrary-`Host` `FnSpec` for all `454` functions in `kissatModule` (`nX = 0`). -/
 theorem module_fnspec [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Host.prog k₀)
     (hu : Host.LabelsUnique) {f : Fn} (hf : f ∈ kissatModule.fns) :
@@ -294,13 +276,11 @@ theorem run_sat :
 
 section ObjEmit
 open LeanQbe.T.Asm LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Examples.Kissat.Build.Amd64
-
 /-- Kernel `compileModule` equality: computable `FEmitData.{fns, hints}` emit `fullCert.code`. -/
 theorem fid_x64_emit_eq :
     compileModule x64Isa x64LegalTarget x64Target.frame.raBytes [] [] 0
         FEmitData.fns FEmitData.hints = Except.ok (fullCert.code, fullCert.bounds) :=
   LeanQbe.T.Amd64.KissatFidelityObj.fid_x64_emit_eq
-
 /-- Closed-module (`loopAlign = false`, `relocs = []`) ELF `.text` soundness for `fullCert.code`:
 the bytes are `assembleX64With rc fullCert.code` and refine it under `XedKrakenDecodeRel`. -/
 theorem fid_x64_obj_sound (globals : List String) (lm : ElfLoweredModule)
@@ -316,9 +296,23 @@ theorem fid_x64_obj_sound (globals : List String) (lm : ElfLoweredModule)
       CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
         fullCert.code layout blob :=
   LeanQbe.T.Amd64.KissatFidelityObj.fid_x64_obj_sound globals lm h hno baseAddr
-
+/-- Closed-module (`loopAlign = true`, `relocs = []`) ELF `.text` soundness for `fullCert.code`:
+exposes `DirsNopPadded` and `CodeBlobRefinesProg XedKrakenDecodeRel` for the aligned `.text`. -/
+theorem fid_x64_obj_sound_aligned (globals : List String) (lm : ElfLoweredModule)
+    (h : lowerDirectives globals fullCert.code true true = .ok lm)
+    (hno : lm.relocs = []) (baseAddr : Int64) :
+    ∃ (rc : RelaxChoices) (dirsAligned : List _root_.Directive),
+      DirsNopPadded fullCert.code dirsAligned ∧
+      assembleX64With rc dirsAligned none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
+      let blob := CodeBlob.mkChecked .x86_64 lm.bytes
+      let layout := mkX64V2Layout rc dirsAligned baseAddr
+      let exe := Kraken.Layout.apply layout dirsAligned
+      (∃ hsmall : exe.sizeBefore dirsAligned.length < 2 ^ 64,
+        @_root_.Host.LabelsUnique (mkX64V2Host dirsAligned layout hsmall)) ∧
+      CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
+        dirsAligned layout blob :=
+  LeanQbe.T.Amd64.KissatFidelityObj.fid_x64_obj_sound_aligned globals lm h hno baseAddr
 end ObjEmit
-
 end
 
 /-- info: 'LeanQbe.Claims.X64.KissatFidelity.x64Target_Defined_def' depends on axioms:
@@ -378,5 +372,8 @@ end
 /-- info: 'LeanQbe.Claims.X64.KissatFidelity.fid_x64_obj_sound' depends on axioms:
 [propext, Classical.choice, Quot.sound] -/
 #guard_msgs (whitespace := lax) in #print axioms fid_x64_obj_sound
+/-- info: 'LeanQbe.Claims.X64.KissatFidelity.fid_x64_obj_sound_aligned' depends on axioms:
+[propext, Classical.choice, Quot.sound] -/
+#guard_msgs (whitespace := lax) in #print axioms fid_x64_obj_sound_aligned
 
 end LeanQbe.Claims.X64.KissatFidelity

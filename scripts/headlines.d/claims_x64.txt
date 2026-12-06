@@ -36,6 +36,7 @@ LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.unsat_correc
 LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.run_unsat
 LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.fid_x64_emit_eq
 LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.fid_x64_obj_sound
+LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.fid_x64_obj_sound_aligned
 LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.run_unsat_php
 LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.run_unsat_cdcl
 LeanQbe.Claims.X64.KissatFidelity LeanQbe.Claims.X64.KissatFidelity.run_sat

@@ -5,7 +5,7 @@
 # KissatFidelity certs land) on both x64 and arm64 (qemu-aarch64), verifying SAT/UNSAT/UNKNOWN
 # exit codes, DIMACS `v ... 0` models on sat_unit/sat_chain/multi-clause SAT canary,
 # `-n`/`--no-model`, stdin `-`, and guard-page safety. Also smoke-tests the certified
-# `--emit obj-certified` `.o` path (`fid_{x64,arm64}_obj_sound`) on the same canary corpus.
+# `--emit obj-certified` `.o` path (`fid_{x64,arm64}_obj_sound_aligned`) on the same canary corpus.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -124,8 +124,8 @@ run_build_wave \
   "fidobj-arm64" --module KissatFidelity --arch arm64 --emit obj-certified \
     -o "$TMP/kissat-fidobj-arm64"
 for arch in x64 arm64; do
-  grep -q "certified bytes: fid_${arch}_obj_sound" "$TMP/build_fidobj-${arch}.log" || {
-    echo "FAIL: obj-certified ($arch) banner missing 'certified bytes: fid_${arch}_obj_sound'" >&2
+  grep -q "certified bytes: fid_${arch}_obj_sound_aligned" "$TMP/build_fidobj-${arch}.log" || {
+    echo "FAIL: obj-certified ($arch) banner missing 'certified bytes: fid_${arch}_obj_sound_aligned'" >&2
     exit 1
   }
   grep -Eq '^[0-9a-f]{64}  \.text ' "$TMP/kissat-fidobj-${arch}.text.sha256" || {

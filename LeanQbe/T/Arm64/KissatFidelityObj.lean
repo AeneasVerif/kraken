@@ -22,10 +22,11 @@ import LeanQbe.T.Arm64.KissatFidelityObjS7
 1. `fid_arm64_emit_eq`: kernel `compileModule` equality linking computable
    `FEmitData.{fns, hints}` (used by `bench/kissat/build_solver.sh --emit obj-certified`) to
    `(Full.fullCert.code, Full.fullCert.bounds)` (`454` fns, `0` `Proofs.*` imports).
-2. `fid_arm64_obj_sound`: closed-module (`loopAlign = false`, `relocs = []`) instantiation of
-   `AsmV2.lowerDirectives_closed_sound` on `Full.fullCert.code`: the emitted `.text` blob is
-   exactly `assembleArm64 fullCert.code choices` and every directive's bytes are sound
-   (`DirsBytesSound`, grounded in `ArmXmlSpec` + `ArmMatchesKraken`).
+2. `fid_arm64_obj_sound` & `fid_arm64_obj_sound_aligned`: closed-module (`loopAlign = false` /
+   `true`, `relocs = []`) instantiations of `AsmV2.lowerDirectives_closed_sound` on
+   `Full.fullCert.code`: the emitted `.text` blob is exactly `assembleArm64 fullCert.code choices`
+   and every directive's bytes are sound (`DirsBytesSound`, grounded in `ArmXmlSpec` +
+   `ArmMatchesKraken`).
 -/
 
 set_option autoImplicit false
@@ -267,5 +268,22 @@ theorem fid_arm64_obj_sound (globals : List String) (lm : ElfLoweredModule)
       (∀ (s : Nat) (hs : s < lm.blob.poolEntries.length),
         readU64LE lm.blob.bytes (lm.blob.poolStart + 8 * s) = lm.blob.poolEntries[s]) :=
   lowerDirectives_closed_sound globals Full.fullCert.code false true lm h hno
+
+/-- Closed-module (`loopAlign = true`, `relocs = []`) `.text` soundness of
+`Full.fullCert.code`. -/
+theorem fid_arm64_obj_sound_aligned (globals : List String) (lm : ElfLoweredModule)
+    (h : lowerDirectives globals Full.fullCert.code true true = .ok lm)
+    (hno : lm.relocs = []) :
+    ∃ choices : AsmV2.RelaxChoices,
+      assembleArm64 Full.fullCert.code choices = .ok lm.blob ∧
+      lm.blob.bytes.size = lm.blob.poolStart + 8 * lm.blob.poolEntries.length ∧
+      lm.blob.codeEnd % 4 = 0 ∧
+      (lm.blob.poolEntries ≠ [] → lm.blob.poolStart % 8 = 0) ∧
+      (lm.blob.labels.map Prod.fst).Nodup ∧
+      DirsBytesSound choices lm.blob.bytes
+        (lookupLabel lm.blob.labels) (lookupPoolAddr lm.blob) Full.fullCert.code 0 ∧
+      (∀ (s : Nat) (hs : s < lm.blob.poolEntries.length),
+        readU64LE lm.blob.bytes (lm.blob.poolStart + 8 * s) = lm.blob.poolEntries[s]) :=
+  lowerDirectives_closed_sound globals Full.fullCert.code true true lm h hno
 
 end LeanQbe.T.Arm64.KissatFidelityObj

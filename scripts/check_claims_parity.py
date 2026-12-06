@@ -85,6 +85,7 @@ REQUIRED_BOTH_ISA: dict[str, tuple[str, ...]] = {
         "run_sat",
         "fid_ARCH_emit_eq",
         "fid_ARCH_obj_sound",
+        "fid_ARCH_obj_sound_aligned",
     ),
 }
 

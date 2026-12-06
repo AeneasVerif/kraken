@@ -9,8 +9,8 @@
 # `--emit obj-certified` (KissatFidelity only; refuses `--inline-max`/`--debug`/asm flags) skips
 # the `.s` path below: it compiles `Kissat.Build.<Arch>.FEmitData.{fns,hints}` with
 # `compileModule` (= `fullCert.code` by `fid_{x64,arm64}_emit_eq`), lowers it to an ELF64 `.o`
-# with the `<Arch>/AsmV2` emitter (`loopAlign := false`, `bindDefinedGlobalsLocally := true`),
-# asserts `relocs = []` (the premise of `fid_{x64,arm64}_obj_sound`), links `kissat_cli.c`,
+# with the `<Arch>/AsmV2` emitter (`loopAlign := true`, `bindDefinedGlobalsLocally := true`),
+# asserts `relocs = []` (the premise of `fid_{x64,arm64}_obj_sound_aligned`), links `kissat_cli.c`,
 # checks the `.text` bytes occur verbatim in the binary, and writes `<output_bin>.text.sha256`.
 #
 # 1. `lake build`s the solver module `LeanQbe.T.Examples.Kissat.<Module>` and the code generator
@@ -104,7 +104,7 @@ case "$EMIT" in
     [ "$ALLOW_UNCERTIFIED" = 1 ] && obj_refuse "--allow-uncertified"
     case "${MODULE,,}" in
       ''|kissatfidelity|fullfidelity|fidelity|fid|srcfull|src-full) MODULE=KissatFidelity ;;
-      *) obj_refuse "--module $MODULE (only KissatFidelity has fid_${ARCH}_obj_sound)" ;;
+      *) obj_refuse "--module $MODULE (only KissatFidelity has fid_${ARCH}_obj_sound_aligned)" ;;
     esac
     ;;
   *) echo "ERROR: unknown --emit '$EMIT' (expected asm | obj-certified)" >&2; exit 2 ;;
@@ -222,7 +222,7 @@ command -v "$CC" >/dev/null || {
 }
 
 if [ "$EMIT" = obj-certified ]; then
-  OBJ_THM="fid_${ARCH}_obj_sound"
+  OBJ_THM="fid_${ARCH}_obj_sound_aligned"
   EQ_THM="fid_${ARCH}_emit_eq"
   OBJ_LEAN="LeanQbe/T/$ARCH_DIR/KissatFidelityObj.lean"
   for thm in "$OBJ_THM" "$EQ_THM"; do
@@ -246,7 +246,7 @@ if [ "$EMIT" = obj-certified ]; then
   else
     echo "== [1/3] Using prebuilt STAGE_LEAN_PATH=$STAGE_LEAN_PATH (0 lake build) =="
   fi
-  echo "== [2/3] emit $ARCH ELF64 .o for $FEMIT (compileModule; loopAlign=false, relocs=[])"
+  echo "== [2/3] emit $ARCH ELF64 .o for $FEMIT (compileModule; loopAlign=true, relocs=[])"
   cat >"$TMP/EmitObj.lean" <<LEAN
 import $FEMIT
 import LeanQbe.T.$ARCH_DIR.Targ
@@ -262,8 +262,8 @@ def main (args : List String) : IO Unit := do
   let dirs ← match compileModule $ISA $LEGAL $TGT.frame.raBytes [] [] 0 fns FEmitData.hints with
     | .ok (d, _) => pure d
     | .error e => throw (IO.userError s!"compileModule: {e}")
-  -- Exactly the premises of \`$OBJ_THM\`: loopAlign = false, bindLocal = true, relocs = [].
-  let lm ← match AsmV2.lowerDirectives (fns.map (·.name)) dirs false true with
+  -- Exactly the premises of \`$OBJ_THM\`: loopAlign = true, bindLocal = true, relocs = [].
+  let lm ← match AsmV2.lowerDirectives (fns.map (·.name)) dirs true true with
     | .ok lm => pure lm
     | .error e => throw (IO.userError s!"lowerDirectives: {e}")
   unless lm.relocs.isEmpty do
