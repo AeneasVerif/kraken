@@ -186,10 +186,12 @@ public import LeanQbe.T.Amd64.AriscaCertWasmGuestS22
 public import LeanQbe.T.Amd64.AriscaCertWasmGuestS23
 public import LeanQbe.T.Amd64.AriscaCertWasmGuestS24
 public import LeanQbe.T.Amd64.AriscaCertWasmGuestS25
+public import LeanQbe.T.Amd64.AsmV2.CodeImageBridge
 public import LeanQbe.T.Amd64.AsmV2.Codec
 public import LeanQbe.T.Amd64.AsmV2.DecodeEnv
 public import LeanQbe.T.Amd64.AsmV2.DecodeSound
 public import LeanQbe.T.Amd64.AsmV2.ElfLower
+public import LeanQbe.T.Amd64.AsmV2.ElfLowerSound
 public import LeanQbe.T.Amd64.AsmV2.FramingLemmas
 public import LeanQbe.T.Amd64.AsmV2.ImageCheck
 public import LeanQbe.T.Amd64.AsmV2.ImageCheckElab

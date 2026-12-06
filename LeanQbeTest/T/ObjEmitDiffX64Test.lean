@@ -4,6 +4,7 @@ import Lean
 import LeanQbe.T.Asm.Elf64
 import LeanQbe.T.Asm.Ar
 import LeanQbe.T.Amd64.AsmV2.ElfLower
+import LeanQbe.T.Amd64.AsmV2.ElfLowerSound
 import LeanQbe.T.Amd64.Isa
 import LeanQbe.T.Amd64.PrintATTAlign
 import LeanQbe.T.Driver
@@ -14,6 +15,7 @@ meta import Lean
 meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Asm.Ar
 meta import LeanQbe.T.Amd64.AsmV2.ElfLower
+meta import LeanQbe.T.Amd64.AsmV2.ElfLowerSound
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintATTAlign
 meta import LeanQbe.T.Driver
