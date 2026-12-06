@@ -14,11 +14,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.ElimVarTail
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.ElimVarResC0Sat
 public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.ElimVarResLoops
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalc.Std.Join
-import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -40,7 +36,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Eliminate
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -535,7 +531,12 @@ private theorem ev_gates_and_res_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFr
               ⟨hsG, by rw [harG, halG, hal2], halG.trans hal2, hcvG.trans hcv2, hscG.trans hsc2,
                hhiG, hpsG, by simpa [m7NegOff, neg_off, hm8] using hnsG⟩
 
-set_option maxRecDepth 4096 in
+private theorem ev_wp_let_add64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {args : Tup (Arg Val) [i64, i64]} {k : Tup Val [i64] → Expr Val Cont rs}
+    (h : wp Γ Q X (k (args.1.val + args.2.1.val, ())) m) :
+    wp Γ Q X (.let_ (Op.mk (.add i64) args) k) m := by
+  rw [wp_let_add_eq]; exact h
+
 /-- Framing-parametric WP soundness theorem for `kissat_eliminate_variable`. -/
 public theorem kissat_eliminate_variable_wp_framed {Γ : Env} {F : ElimExtraFrame}
     (hF : ElimFrameOk F)
@@ -582,26 +583,40 @@ public theorem kissat_eliminate_variable_wp_framed {Γ : Env} {F : ElimExtraFram
     · exact h0v
     · have := h1.mpr h1v; rw [hval0] at this; cases this
     · have := h2.mp hfv; rw [hval0] at this; cases this
-  unfold Func.wp kissat_eliminate_variable_body
-  dsimp only [vals, Arg.val]
-  sym =>
-   fsteps_nogrp
-   · ftactic =>
-      exact ev_finish_hhi hQ hs0 hhi0 1#64 (Or.inl rfl) (fun h => by cases h)
-   · ftactic =>
-      have hscap_ge : 2048 ≤ h0.scratch_cap.toNat := by
-        have hlt : ¬ h0.scratch_cap.toNat < (2048 : BitVec 64).toNat := by assumption
-        change ¬ h0.scratch_cap.toNat < 2048 at hlt; omega
-      let use_m8 := BitVec.ule 16384#64 h0.scratch_cap
-      refine wp_ternary_u32 use_m8 2001#32 512#32 _ ?_
-      refine wp_ternary_u32 use_m8 2001#32 512#32 _ ?_
-      refine wp_ternary_u32 use_m8 4002#32 1024#32 _ ?_
-      refine wp_ternary_u32 use_m8 4066#32 1040#32 _ ?_
-      refine wp_ternary_u32 use_m8 4130#32 1056#32 _ ?_
-      refine wp_ternary_u32 use_m8 4131#32 1057#32 _ ?_
-      refine wp_ternary_u64_zext use_m8 4192#32 1088#64 _ ?_
-      dsimp only
-      sym =>
+  have h_sc_load :
+      loadVal m i64 (hp + 928#64) = some h0.scratch_cap := by
+    have hm_sc : (Eq (h0.At hp) ⋆
+        (ArrSet h0 elimVarArrs vs0 ⋆ (F hp h0 ⋆ R))) m := by
+      simpa [sep_assoc] using hm0
+    change (bytes hp h0.toBytes ⋆
+      (ArrSet h0 elimVarArrs vs0 ⋆ (F hp h0 ⋆ R))) m at hm_sc
+    rw [FC.bytes_slice hp h0.toBytes 928 8 (by rw [FullHdr.toBytes_length]; decide)
+      (by rw [FullHdr.toBytes_length]; decide), FullHdr.slice_scratch_cap, sep_assoc] at hm_sc
+    exact FC.C0Stepper.loadVal_toBytes_bv_of_sep (n := 64) hm_sc (by decide)
+  rw [Func.wp]
+  refine ev_wp_let_add64 ?_
+  refine wp_load_of (v := h0.scratch_cap)
+    (by dsimp only [Arg.val]; exact h_sc_load) ?_
+  refine wp_let_cmp _ _ _ _ _ _ rfl ?_
+  refine wp_jnz_of (fun _ => ?_) (fun hlt => ?_)
+  · sym =>
+      fsteps_nogrp
+      ftactic => exact ev_finish_hhi hQ hs0 hhi0 1#64 (Or.inl rfl) (fun h => by cases h)
+  · refine wp_let_cmp _ _ _ _ _ _ rfl ?_
+    have hscap_ge : 2048 ≤ h0.scratch_cap.toNat := by
+      have hlt' : ¬ h0.scratch_cap.toNat < 2048 := by
+        simpa [cast_eq, liftCmp, CmpOp.evalBits, BitVec.ult] using hlt
+      omega
+    let use_m8 := BitVec.ule 16384#64 h0.scratch_cap
+    refine wp_ternary_u32 use_m8 2001#32 512#32 _ ?_
+    refine wp_ternary_u32 use_m8 2001#32 512#32 _ ?_
+    refine wp_ternary_u32 use_m8 4002#32 1024#32 _ ?_
+    refine wp_ternary_u32 use_m8 4066#32 1040#32 _ ?_
+    refine wp_ternary_u32 use_m8 4130#32 1056#32 _ ?_
+    refine wp_ternary_u32 use_m8 4131#32 1057#32 _ ?_
+    refine wp_ternary_u64_zext use_m8 4192#32 1088#64 _ ?_
+    dsimp only
+    sym =>
        fsteps_nogrp
        ftactic =>
         have huse_bounds :
