@@ -30,10 +30,10 @@ theorems (`<= std3`):
 3. **CEC v2 & Front-Door** (`cecFi_verified6`, `cecFdFi_verified6`): `rc ∈ {20, 10, 0}`,
    `20 → MiterEquiv` / `FdStepEquiv`, `10 → MiterNonEquiv` / `FdStepSat`.
 4. **Kissat** (`kissatFi_verified6`, `kissatFiDual_verified6`, `kissatFiDual_full_verified6`):
-   parametric over any closed `KissatUnsatPkg` / `KissatDualPkg` plus concrete `422`-fn
+   parametric over any closed `KissatUnsatPkg` / `KissatDualPkg` plus concrete `455`-fn
    `kissatFiMod`; `rc = 20 → CNF.Unsat`, `10 → CNF.Sat` (dual), zero-copy `runFastInterpWith`,
    and `detOutcome` equivalence.
-5. **Bitblast** (`bvFi_verified6`, `bvFi_verified6_pkg`): parametric & concrete `486`-fn
+5. **Bitblast** (`bvFi_verified6`, `bvFi_verified6_pkg`): parametric & concrete `519`-fn
    `kbPlanLinkedMod kissatUnsatPkg`; `rc = 20 → BVProg.Unsat` + trivial-UNSAT liveness.
 6. **Bitblast+Arisca** (`bvAriscaFi_verified6`): parametric over any validated
    `pkg : AriscaWasmGuestPkg`; `rc = 20 → BVProg.Unsat`.
@@ -426,7 +426,7 @@ private theorem fullSpecs_no_kissat_solve_fi :
     !(fullSpecs.map SpecEntry.name).elem "kissat_solve_fi" = true := by
   t_kernel_rfl
 
-/-- Freshness of `"kissat_solve_fi"` in the `421`-function `kissatDualPkg` (without unfolding
+/-- Freshness of `"kissat_solve_fi"` in the `454`-function `kissatDualPkg` (without unfolding
 `kissatModule`). -/
 public theorem kissatDualPkg_fresh_fi : "kissat_solve_fi" ∉ kissatDualPkg.mod.names := by
   intro hm
@@ -437,17 +437,17 @@ public theorem kissatDualPkg_fresh_fi : "kissat_solve_fi" ∉ kissatDualPkg.mod.
   rw [List.elem_eq_true_of_mem hm] at h
   cases h
 
-/-- Concrete `422`-function base-0 Kissat FastInterp module (`421`-fn `kissatModule` +
+/-- Concrete `455`-function base-0 Kissat FastInterp module (`454`-fn `kissatModule` +
 `kissat_solve_fi`). -/
 @[expose] public def kissatFiMod : Module :=
   kissatFiModOfDual kissatDualPkg
 
-/-- Concrete runtime-compiled dual SAT+UNSAT `Verified6` bundle for `422`-fn `kissatFiMod`. -/
+/-- Concrete runtime-compiled dual SAT+UNSAT `Verified6` bundle for `455`-fn `kissatFiMod`. -/
 @[expose] public def kissatFiDual_full_verified6 {prog : Prog}
     (hc : FastInterp.compile kissatFiMod = .ok prog) : Verified6 :=
   kissatFiDual_verified6 kissatDualPkg rfl rfl rfl kissatDualPkg_fresh_fi hc
 
-/-- Concrete dual SAT+UNSAT soundness of `runFastInterpRc` on `422`-fn `kissatFiMod`. -/
+/-- Concrete dual SAT+UNSAT soundness of `runFastInterpRc` on `455`-fn `kissatFiMod`. -/
 public theorem kissatFiDual_full_runFastInterpRc_sound {prog : Prog}
     (hc : FastInterp.compile kissatFiMod = .ok prog)
     (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
@@ -460,7 +460,7 @@ public theorem kissatFiDual_full_runFastInterpRc_sound {prog : Prog}
 
 /-! ## 5. Bitblast (`bvFiModOf (kbPlanLinkedMod pkg)`) -/
 
-/-- `Spec6At` contract for `bvFiModOf (kbPlanLinkedMod pkg)` (`486` fns, parametric in `pkg`). -/
+/-- `Spec6At` contract for `bvFiModOf (kbPlanLinkedMod pkg)` (`519` fns, parametric in `pkg`). -/
 public theorem bvFi_spec6At_pkg (pkg : KissatUnsatPkg)
     (hEntry : pkg.entryFn = "kissat_solve_bytes") (hmod : pkg.mod = kissatModule) :
     Spec6At (bvFiEnvOf (kbPlanLinkedMod pkg) (kbPlanLinkedEnv pkg))

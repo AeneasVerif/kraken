@@ -36,11 +36,11 @@ meta import LeanQbe.T.Notation
 
 Exercises and audits all `Pack64` deliverables (`<= std3`, zero `unsafe`, zero kernel unfolding):
 1. Live `#guard` `checkPacked` + differential `runFastInterpPackedRc == runFastInterpRc` across
-   `lratBytesModule` (`accept=1, reject=0`), `ariscaFiMod` (`2×2` mul `rc=20`), `486`-fn `bvFiModOf`
+   `lratBytesModule` (`accept=1, reject=0`), `ariscaFiMod` (`2×2` mul `rc=20`), `519`-fn `bvFiModOf`
    (`BCONST false -> 20`), and `collatzFiMod` (`(6,8)->1`, `(27,200)->1`, `(27,50)->0`).
 2. Live `#guard` `checkPacked = true` + differential equality on `81`-fn `bignumFiOptMod`
    (`slotAlloc.fuse.pack64`: `self_mul4`, `self_add4`, `self_divmod4_2` + `bn_mul_16`).
-3. Live `#guard` `checkPacked = true` + differential equality on `422`-fn `kissatFiOptDualMod`
+3. Live `#guard` `checkPacked = true` + differential equality on `455`-fn `kissatFiOptDualMod`
    (`slotAlloc.fuse.pack64`: `php_4_3 -> 20` and `r3sat_75_320_sat -> 10` with model re-check),
    plus opaque theorem instantiation `kissatOptDual_pack64_sound` (zero kernel unfolding).
 4. Negative translation-validator `#guard` tests confirming `checkPacked` rejects corrupted
@@ -256,7 +256,7 @@ private theorem bn_pack64_sound {prog : Prog}
     P.fns.size == 81 && checkPacked V.P pp &&
       checkCase 0 a4 b4 && checkCase 1 a4 b4 && checkCase 2 a4 b2
 
-/-! ## 3. Live `422`-Fn Kissat (`kissatFiOptDualMod`) `Pack64` Parity & Opaque Theorem -/
+/-! ## 3. Live `455`-Fn Kissat (`kissatFiOptDualMod`) `Pack64` Parity & Opaque Theorem -/
 
 private theorem ks_pack64_sound {prog : Prog}
     (hc : FastInterp.compile kissatFiOptDualMod = .ok prog)
@@ -295,7 +295,7 @@ private theorem ks_pack64_sound {prog : Prog}
         let rcSatSafe := runFastInterpRc V satBs ByteArray.empty work trivial h2
         let plan := scanSuperOps V.P
         let fusedCount := plan.foldl (fun acc b => if b != 0 then acc + 1 else acc) 0
-        P.fns.size == 422 && checkPacked V.P pp && verifySuperScan V.P plan &&
+        P.fns.size == 455 && checkPacked V.P pp && verifySuperScan V.P plan &&
           verifySuperWords V.P pp.words && fusedCount > 100 && pp.consts.size < 256 * 8 &&
           rcPhpPack == 20 && rcPhpPack == rcPhpSafe &&
           rcSatPack == 10 && rcSatPack == rcSatSafe

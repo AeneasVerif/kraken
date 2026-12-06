@@ -29,13 +29,13 @@ meta import LeanQbe.T.Notation
 
 Exercises and audits all `sd5b-cechybrid-fi` deliverables (`0` ISA imports, `<= std3` axioms):
 1. Lowering, signature, `checkAcyclic`, sizing helpers, `fiSupported`, and `compile` checks on
-   `cec_hyb_check_fi`, `cecHybFiWrapMod`, a strict mock callee, and the full 589-fn closed hybrid
+   `cec_hyb_check_fi`, `cecHybFiWrapMod`, a strict mock callee, and the full 622-fn closed hybrid
    module `cecHybFiClosedModOf dummyQm cecHybPlanLinkedMod` (1 Wasm guest + 587 host + 1 wrapper).
 2. Live base-0 `interpFn` / `interpFlatFast` forwarding, in-place `CecHybDesc` (`6 × u64`) and
    `WasmVmCtx` (`3 × u64`) construction, 64-byte alignment, bounds, null/overflow, `FiHdr.p0`
    (auto-carve vs explicit `wmem_cap`, page-aligned `mem_len`), and `FiHdr.p1` (default vs
    explicit `wasm_fuel`) checks against a strict mock `cec_check_bytes_hybrid`.
-3. End-to-end base-0 execution on real 589-fn `cecHybFiClosedModOf dummyQm cecHybPlanLinkedMod`
+3. End-to-end base-0 execution on real 622-fn `cecHybFiClosedModOf dummyQm cecHybPlanLinkedMod`
    via base-0 `ArenaMem`:
    - Regression: calling raw `cec_check_bytes_hybrid` at `base = 0` (`prob_ptr = 0`) returns
      `0#64` on valid equivalent `nvProbBs` because `cec_init_ctx` trips its `prob_ptr == 0` guard!
@@ -259,7 +259,7 @@ private def runMockCecHybFi (bs1 bs2 : List UInt8) (n : Nat) : Option (BitVec 64
   | .ok (r, ()) _ => r == 0#64
   | _ => false
 
-/-! ## 3. Full 589-Fn Closed Hybrid Module (`dummyGuestPkg` + `cecHybPlanLinkedMod`) & Live Runs -/
+/-! ## 3. Full 622-Fn Closed Hybrid Module (`dummyGuestPkg` + `cecHybPlanLinkedMod`) & Live Runs -/
 
 /-- Minimal valid Wasm 1.0 guest exporting `"arisca_wasm_solve_aig" : (i32, i32, i32) -> (i32)`
 returning status `2` (OOM fallback), mirroring `FastInterpBvAriscaTest`. -/
@@ -341,8 +341,8 @@ private theorem dummyGuestPkg_fresh :
 private def cecHybDummyFiMod : Module :=
   cecHybFiClosedModOf dummyGuestPkg.topoMod cecHybPlanLinkedMod
 
--- Full 589-fn closed hybrid module checks (`1` guest + `587` plan-inlined host + `1` wrapper).
-#guard cecHybDummyFiMod.fns.length == 589
+-- Full 622-fn closed hybrid module checks (`1` guest + `620` plan-inlined host + `1` wrapper).
+#guard cecHybDummyFiMod.fns.length == 622
 #guard cecHybDummyFiMod.externs.isEmpty
 #guard cecHybDummyFiMod.exits.isEmpty
 #guard cecHybDummyFiMod.fiSupported == true

@@ -18,7 +18,7 @@ import LeanQbe.T.Logic.ControlComb
 # CEC v2 & Front-Door FastInterp Base-0 Wrapper Proofs (`FastInterp.CecFiLemmas`)
 
 Proofs for `FastInterp.CecFi` (`0` definitions, `<= std3` axioms, parametric over
-`cecLinkedModOf K`, `cecPlanLinkedMod`, and `cecFdMod` — NEVER unfolds the 523/544-fn modules):
+`cecLinkedModOf K`, `cecPlanLinkedMod`, and `cecFdMod` — NEVER unfolds the 556/577-fn modules):
 1. Structural facts: `cec_check_fi_{sig,wf,callsOk}`, `cec_fd_check_fi_{sig,wf,callsOk}`,
    `cecFiWrapMod_checkAcyclic`, `cecFdFiWrapMod_checkAcyclic`, `fiAlign64Bv_mod8`.
 2. `cec_check_fi_wp`, `cecFiModOf_moduleOk` (parametric over any `K`), `cecPlanFiMod_moduleOk`,
@@ -106,7 +106,7 @@ public theorem cecFdFiModOf_exits (M : Module) : (cecFdFiModOf M).exits = [] := 
 public theorem cecFdFiModOf_entry_mem (M : Module) : cec_fd_check_fi ∈ (cecFdFiModOf M).fns :=
   entry_mem_linkEntry M cec_fd_check_fi cecFdCheckBytesExtern
 
-/-! ## 2. Arithmetic & Name-Freshness Helpers (Opaque Over 523/544-Fn Modules) -/
+/-! ## 2. Arithmetic & Name-Freshness Helpers (Opaque Over 556/577-Fn Modules) -/
 
 private theorem bv64_sub16_ofNat {n : Nat} (h16 : 16 ≤ n) (hlt : n < 2 ^ 64) :
     BitVec.ofNat 64 n - 16#64 = BitVec.ofNat 64 (n - 16) := by
@@ -278,7 +278,7 @@ public theorem cec_check_fi_wp (Γ : Env)
     exact hQ r m' hpost hm'
 
 /-- Parametric closed `ModuleOk` for `cecFiModOf (cecLinkedModOf K)` via `moduleOk_linkEntry`,
-never unfolding `K` or the 523-fn linked module. -/
+never unfolding `K` or the 556-fn linked module. -/
 public theorem cecFiModOf_moduleOk (K : Module)
     (hOk : ModuleOk fullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
     (hSigs : K.fns.map Fn.sig = kissatModule.fns.map Fn.sig) :

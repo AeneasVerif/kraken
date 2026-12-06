@@ -36,7 +36,7 @@ Verifies `LeanQbe.T.FastInterp.ParallelCompile`:
    * `lratBytesModule` (threshold fallback, forced `workers = 4, threshold = 1`, single-worker,
      `workers = 0`, plus live `runFastInterpRc` `accept = 1` / `reject = 0`),
    * `81`-fn `bignumFiMod` + `bignumFiPlan`,
-   * `422`-fn `kissatFiMod` + `kissatFiPlan` (`Prog` bit-identity + `sat3` SAT model re-check +
+   * `455`-fn `kissatFiMod` + `kissatFiPlan` (`Prog` bit-identity + `sat3` SAT model re-check +
      `php(3,2)` UNSAT `rc = 20`);
 3. Single-line `#print axioms` audit (`<= std3`, `0` `unsafe`) on every exported symbol.
 -/
@@ -162,13 +162,13 @@ private def checkSameCompiled (plan? : Option InlPlan) (M : Module)
     checkSameCompiled (some bignumFiPlan) bignumFiMod 8 defaultParThreshold &&
     checkSameCompiled (some bignumFiPlan) bignumFiMod defaultParWorkers defaultParThreshold
 
-/-! ## 3. Differential Equality & Execution: Kissat (`422`-fn `kissatFiMod` + `kissatFiPlan`) -/
+/-! ## 3. Differential Equality & Execution: Kissat (`455`-fn `kissatFiMod` + `kissatFiPlan`) -/
 
 #guard
   let Mser := fiPrepass kissatFiPlan kissatFiMod
   let Mpar := fiPrepassPar kissatFiPlan kissatFiMod defaultParWorkers defaultParThreshold
   let sameMeta :=
-    Mpar.fns.length == 422 &&
+    Mpar.fns.length == 455 &&
     Mpar.fns.length == Mser.fns.length &&
     Mpar.fns.map Fn.name == Mser.fns.map Fn.name
   match hC : compilePar Mpar defaultParWorkers defaultParThreshold,

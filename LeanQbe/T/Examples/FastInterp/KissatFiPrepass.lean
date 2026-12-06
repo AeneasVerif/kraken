@@ -12,10 +12,10 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.Full
 public import LeanQbe.T.Examples.Kissat.Proofs.Full
 
 /-!
-# Verified IR-Prepass Wiring for `422`-Fn Kissat FastInterp (`FastInterp.KissatFiPrepass`)
+# Verified IR-Prepass Wiring for `455`-Fn Kissat FastInterp (`FastInterp.KissatFiPrepass`)
 
 Wires LeanQBE's verified native IR pre-pass (`fiPrepass` / `fiPrepassNoInl`: `Module.inlinePlan`
-+ flat `Fn.opt` + `tailDup` + cleanup) ahead of `FastInterp.compile` for `422`-function dual
++ flat `Fn.opt` + `tailDup` + cleanup) ahead of `FastInterp.compile` for `455`-function dual
 SAT+UNSAT Kissat (`kissatFiMod`), with **zero** kernel unfolding of `kissatFiMod` or `fullPlan`,
 **zero** solver re-proof, and **zero** TCB change (`<= std3`):
 
@@ -88,7 +88,7 @@ public theorem kissatFiOptDual_pkg_runFastInterpRc_sound (P : KissatDualPkg) (pl
   · exact Or.inr (Or.inl (u64_eq_of_bv64_prepass h10'))
   · exact Or.inr (Or.inr (u64_eq_of_bv64_prepass h20'))
 
-/-! ## 2. FI-Tuned Kissat `InlPlan` (`kissatFiPlan`) & Concrete `422`-Fn Kissat -/
+/-! ## 2. FI-Tuned Kissat `InlPlan` (`kissatFiPlan`) & Concrete `455`-Fn Kissat -/
 
 @[expose] public def dedupSyms : List Sym → List Sym → List Sym
   | seen, [] => seen.reverse
@@ -126,7 +126,7 @@ FastInterp winners). -/
 @[expose] public def kissatFiPlan : InlPlan :=
   mergeInlPlan fullPlan kissatFiExtraPlan
 
-/-- Concrete `422`-function base-0 Kissat module optimized by `fiPrepass kissatFiPlan`
+/-- Concrete `455`-function base-0 Kissat module optimized by `fiPrepass kissatFiPlan`
 (`inlinePlan kissatFiPlan` + flat `Fn.opt` + `tailDup` + cleanup). `kissat_solve_fi` is
 preserved as the entry while Kissat internals are inlined per `kissatFiPlan`. -/
 @[expose] public def kissatFiOptDualMod : Module :=
