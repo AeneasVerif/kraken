@@ -1453,18 +1453,18 @@ def fnEpilogue (I : Isa) (h : I.Hints) (E : Ext) : List I.Directive :=
   if isZeroLeaf I h E then [] else (I.frame.epilogue h.totalSlots).1
 
 /-- Combined prologue + callee-save directives (`[]` for a zero-frame leaf). Uses fused
-`pushPrologue?` when both `pushPrologue?` and `popEpilogue?` are provided by `I.frame`. -/
+`enterFn?` when both `enterFn?` and `leaveFn?` are provided by `I.frame` (`E3`). -/
 def fnPrologueSave (I : Isa) (h : I.Hints) (E : Ext) : List I.Directive :=
   if isZeroLeaf I h E then []
-  else match I.frame.pushPrologue?, I.frame.popEpilogue? with
+  else match I.frame.enterFn?, I.frame.leaveFn? with
     | some pro, some _ => (pro h.nslots h.saved).1
     | _, _ => (I.frame.prologue h.totalSlots).1 ++ saveCs I h.nslots h.saved
 
 /-- Combined callee-restore + epilogue directives (`[]` for a zero-frame leaf). Uses fused
-`popEpilogue?` when both `pushPrologue?` and `popEpilogue?` are provided by `I.frame`. -/
+`leaveFn?` when both `enterFn?` and `leaveFn?` are provided by `I.frame` (`E3`). -/
 def fnRestoreEpilogue (I : Isa) (h : I.Hints) (E : Ext) : List I.Directive :=
   if isZeroLeaf I h E then []
-  else match I.frame.pushPrologue?, I.frame.popEpilogue? with
+  else match I.frame.enterFn?, I.frame.leaveFn? with
     | some _, some epi => (epi h.nslots h.saved).1
     | _, _ => restoreCs I h.nslots h.saved ++ (I.frame.epilogue h.totalSlots).1
 

@@ -215,30 +215,46 @@ private def inferFnFrame (fn : Sym) (nonLocal : HashSet Sym) (body : List Direct
         | none => .error s!"function '{fn}': could not infer Arm64 callee-saved slots"
     | _ => .error s!"function '{fn}': unrecognized Arm64 prologue x30 save"
 
-private def armRestoreChunks : Nat → List Reg → List (List Reg × List Directive)
+private def armSaveSteps (fn : Sym) (sz : Nat) :
+    Nat → List Reg → List (List Directive × List String × String)
   | _, [] => []
-  | i, [r] => [([r], armSlotLd r i)]
+  | idx, [r] =>
+    [(armSlotSt idx r, [s!"\t.cfi_offset {cfiReg r}, -{sz - 8 * idx}"],
+      s!"function '{fn}': saveCs mismatch for {cfiReg r} at slot {idx}")]
+  | idx, .reg r1 :: .reg r2 :: rest =>
+    (emitClean (armStpSpXRegIns r1 r2 (8 * idx)),
+      [s!"\t.cfi_offset {cfiReg (.reg r1)}, -{sz - 8 * idx}",
+       s!"\t.cfi_offset {cfiReg (.reg r2)}, -{sz - 8 * (idx + 1)}"],
+      s!"function '{fn}': saveCs mismatch for {cfiReg (.reg r1)} at slot {idx}") ::
+    armSaveSteps fn sz (idx + 2) rest
+  | idx, r :: rest =>
+    (armSlotSt idx r, [s!"\t.cfi_offset {cfiReg r}, -{sz - 8 * idx}"],
+      s!"function '{fn}': saveCs mismatch for {cfiReg r} at slot {idx}") ::
+    armSaveSteps fn sz (idx + 1) rest
+
+private def armRestoreSteps : Nat → List Reg → List (List Directive × List String)
+  | _, [] => []
+  | i, [r] => [(armSlotLd r i, [s!"\t.cfi_restore {cfiReg r}"])]
   | i, .reg r1 :: .reg r2 :: rs =>
-    ([.reg r1, .reg r2], emitClean (armLdpSpXRegIns r1 r2 (8 * i))) ::
-      armRestoreChunks (i + 2) rs
-  | i, r :: rs => ([r], armSlotLd r i) :: armRestoreChunks (i + 1) rs
+    (emitClean (armLdpSpXRegIns r1 r2 (8 * i)),
+      [s!"\t.cfi_restore {cfiReg (.reg r1)}", s!"\t.cfi_restore {cfiReg (.reg r2)}"]) ::
+      armRestoreSteps (i + 2) rs
+  | i, r :: rs => (armSlotLd r i, [s!"\t.cfi_restore {cfiReg r}"]) :: armRestoreSteps (i + 1) rs
 
 private def armCfg (fn : Sym) (nonLocal : HashSet Sym) (loopHdrs : HashSet Sym)
     (loopAlign : Bool) : DebugAsmCfg Directive Reg where
   commentPfx := "//"; p2align? := some "\t.p2align 2"; emitLtorg := true
-  cfaDesc sz := s!"sp+{sz}"; frameSize := armFrameSize; cfaBase sz := sz
-  proSteps fn ns sz :=
+  cfaDesc sz := s!"sp+{sz}"; frameSize := armFrameSize
+  enterSteps fn info sz :=
+    let ns := info.nslots + info.saved.length
     [(emitClean (armSubSpIns sz), [s!"\t.cfi_def_cfa_offset {sz}"],
       s!"function '{fn}': Arm64 prologue sub sp mismatch (totalSlots={ns})"),
      (emitClean (armStSpXRegIns .X30 (8 * ns)), [s!"\t.cfi_offset x30, -{sz - 8 * ns}"],
-      s!"function '{fn}': Arm64 prologue x30 save mismatch (totalSlots={ns})")]
-  nextSave idx rs := match rs with
-    | [] => none | [r] => some ([r], armSlotSt idx r, [])
-    | .reg r1 :: .reg r2 :: rest =>
-      some ([.reg r1, .reg r2], emitClean (armStpSpXRegIns r1 r2 (8 * idx)), rest)
-    | r :: rest => some ([r], armSlotSt idx r, rest)
-  mkRestoreChunks := armRestoreChunks
-  epiSections ns sz :=
+      s!"function '{fn}': Arm64 prologue x30 save mismatch (totalSlots={ns})")] ++
+    armSaveSteps fn sz info.nslots info.saved
+  leaveSteps info sz :=
+    let ns := info.nslots + info.saved.length
+    armRestoreSteps info.nslots info.saved ++
     [(emitClean (armLdSpXRegIns .X30 (8 * ns)), ["\t.cfi_restore x30"]),
      (emitClean (armAddSpIns sz), ["\t.cfi_def_cfa_offset 0"])]
   isTailDir := isTailDir fn nonLocal; printDir d := Print.directive (scrubDir fn nonLocal d)

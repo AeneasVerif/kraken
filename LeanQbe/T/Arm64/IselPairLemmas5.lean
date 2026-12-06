@@ -1097,16 +1097,24 @@ private theorem pairFrameSpec :
       refine lift_local_run hc armRet_nonpair fun hiff hc' _ _ => ?_
       refine armTarget.frameSpec.spec.ret_spec hc' hra hmem fun s' hkg hkv hsp hm => ?_
       exact Eventually.done _ ((hiff _).mpr (hcont s' hkg hkv hsp hm))
-  saveRegs_spec {fn hp k i rs s G post} hfn hbd hns hsp hmem := by
+  enterFn_spec {fn hp k nslots saved s ra G post} hfn hra hsp hnd hcs hbd hmem := by
     cases hfn
-    exact pair_fallsTo_of_arm (armSaveRegs_pureB hbd)
-      (fun {h k' post'} => armTarget.frameSpec.spec.saveRegs_spec rfl hbd hns hsp hmem)
-  restoreRegs_spec {fn hp k i rs s0 s G post} hfn hnd hcs hsp hmem := by
+    cases ra with
+    | mid _ => exact False.elim hra
+    | real a' =>
+      exact pair_fallsTo_of_arm (armEnterFn_pureB hnd hcs)
+        (fun {h k' post'} => armTarget.frameSpec.spec.enterFn_spec rfl hra hsp hnd hcs hbd hmem)
+  leaveFn_spec {fn hp k nslots saved s0 s ra G post} hfn hnd hcs hsp hbd hmem := by
     cases hfn
-    exact pair_fallsTo_of_arm (armRestoreRegs_pureB hnd hcs)
-      (fun {h k' post'} => armTarget.frameSpec.spec.restoreRegs_spec rfl hnd hcs hsp hmem)
-  pushPrologue_spec hfn := by cases hfn
-  popEpilogue_spec hfn := by cases hfn
+    cases ra with
+    | mid _ =>
+      dsimp only [pairFramePreds] at hmem
+      rcases sep_iff.mp hmem with ⟨_, _, _, _, h1, _⟩
+      rcases sep_iff.mp h1 with ⟨_, _, _, _, _, hf⟩
+      exact False.elim hf
+    | real a' =>
+      exact pair_fallsTo_of_arm (armLeaveFn_pureB hnd hcs)
+        (fun {h k' post'} => armTarget.frameSpec.spec.leaveFn_spec rfl hnd hcs hsp hbd hmem)
 
 private theorem pairGprSpec : GprTarget pairMach armGpr armScratch where
   negCond_reads := armTarget.gprSpec.negCond_reads

@@ -76,8 +76,8 @@ theorem x64LabelClean : Rega.LabelClean x64Target.toIsa where
   vstore _ _ _ _ _ h l := x64Vstore_noLab h l
   prologue := x64Prologue_noLab
   epilogue := x64Epilogue_noLab
-  pushPrologue _ nslots saved h l := by cases h; exact x64PushPrologue_noLab nslots saved l
-  popEpilogue _ nslots saved h l := by cases h; exact x64PopEpilogue_noLab nslots saved l
+  enterFn _ nslots saved h l := by cases h; exact x64PushPrologue_noLab nslots saved l
+  leaveFn _ nslots saved h l := by cases h; exact x64PopEpilogue_noLab nslots saved l
   slotSt := x64SlotSt_noLab
   slotLd := x64SlotLd_noLab
   canonAbi := x64CanonAbi_noLab

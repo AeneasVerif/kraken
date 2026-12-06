@@ -162,15 +162,11 @@ structure LabelClean (I : Isa) : Prop where
   (prologue : ∀ n, NoLab I (I.frame.prologue n).1)
   (epilogue : ∀ n, NoLab I (I.frame.epilogue n).1)
   (slotSt : ∀ i r, NoLab I (I.frame.slotSt i r)) (slotLd : ∀ r i, NoLab I (I.frame.slotLd r i))
-  saveRegs : ∀ fn base rs, I.frame.saveRegs? = some fn → NoLab I (fn base rs) :=
+  enterFn : ∀ fn nslots saved,
+    I.frame.enterFn? = some fn → NoLab I (fn nslots saved).1 :=
     by intro _ _ _ h; cases h
-  restoreRegs : ∀ fn base rs, I.frame.restoreRegs? = some fn → NoLab I (fn base rs) :=
-    by intro _ _ _ h; cases h
-  pushPrologue : ∀ fn nslots saved,
-    I.frame.pushPrologue? = some fn → NoLab I (fn nslots saved).1 :=
-    by intro _ _ _ h; cases h
-  popEpilogue : ∀ fn nslots saved,
-    I.frame.popEpilogue? = some fn → NoLab I (fn nslots saved).1 :=
+  leaveFn : ∀ fn nslots saved,
+    I.frame.leaveFn? = some fn → NoLab I (fn nslots saved).1 :=
     by intro _ _ _ h; cases h
   (canonAbi : ∀ t r, NoLab I (I.frame.canonAbi t r).1) (call : ∀ f, NoLab I (I.frame.call f))
   (exitJmp : ∀ f, NoLab I (I.frame.exitJmp f)) (ret : NoLab I I.frame.ret)

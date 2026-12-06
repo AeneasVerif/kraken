@@ -107,20 +107,17 @@ private theorem addrExpr_eval_eq {labels dummy : Kraken.Label → Int64}
     exact ⟨rfl, rfl⟩
   | imm im =>
     rcases im with ⟨imm, idx⟩
-    cases idx with
-    | some _ => simp [normAddrExpr] at h
-    | none =>
-      simp only [normAddrExpr, bind, Option.bind] at h
-      cases hc : normConstExpr imm with
-      | none => rw [hc] at h; cases h
-      | some imm' =>
-        rw [hc] at h
-        dsimp only at h
-        injection h with ha
-        subst ha
-        have hci := @constExpr_interp_eq_of_norm labels dummy p imm imm' hc
-        refine ⟨rfl, ?_⟩
-        simp only [AddrExpr.eval, hci]
+    simp only [normAddrExpr, bind, Option.bind] at h
+    cases hc : normConstExpr imm with
+    | none => rw [hc] at h; cases h
+    | some imm' =>
+      rw [hc] at h
+      dsimp only at h
+      injection h with ha
+      subst ha
+      have hci := @constExpr_interp_eq_of_norm labels dummy p imm imm' hc
+      refine ⟨rfl, ?_⟩
+      simp only [AddrExpr.eval, hci]
 
 private theorem addrExpr_checkSP_eq (s : MachineData) {a a' : AddrExpr} (hb : a'.base = a.base)
     (ok : Unit → Effects) :
@@ -287,6 +284,43 @@ public theorem instr_interp_eq_of_normInstr
     simp only [normInstr, Option.some.injEq] at hnorm
     subst hnorm
     simp only [_root_.Instr.interp, Operation.interp]
+  | ADR dst tgt =>
+    simp only [normInstr, bind, Option.bind] at hnorm
+    cases ht : normBranchTarget off labelsNat tgt with
+    | none => rw [ht] at hnorm; cases hnorm
+    | some tgt' =>
+      rw [ht] at hnorm; dsimp only at hnorm; injection hnorm with hi; subst hi
+      have hbt := @evalBranchTarget_eq base off labelsNat labels dummy hlab tgt tgt' ht
+      have h1 : ∀ (lbls : Kraken.Label → Int64) (e : ConstExpr),
+          (match e with
+           | .int64 imm => BitVec.ofInt 64 (p.lower.toInt + imm.toInt)
+           | _ => BitVec.ofInt 64 (@ConstExpr.interp ⟨lbls⟩ e p).toInt) =
+          (@ConstExpr.evalBranchTarget ⟨lbls⟩ e p).toBitVec := by
+        intro lbls e; cases e with
+        | int64 imm =>
+          simp only [ConstExpr.evalBranchTarget, Int64.toBitVec_add]
+          apply BitVec.eq_of_toNat_eq
+          have hl : p.lower.toBitVec.toInt = p.lower.toInt := rfl
+          have hi : imm.toBitVec.toInt = imm.toInt := rfl
+          simp only [BitVec.toNat_ofInt, BitVec.toNat_add]
+          have h1 := p.lower.toBitVec.isLt
+          have h2 := imm.toBitVec.isLt
+          rw [← hl, ← hi, BitVec.toInt_eq_toNat_cond, BitVec.toInt_eq_toNat_cond]
+          split <;> split <;> omega
+        | _ =>
+          simp only [ConstExpr.evalBranchTarget]
+          change BitVec.ofInt 64 (@ConstExpr.interp ⟨lbls⟩ _ p).toBitVec.toInt = _
+          exact BitVec.ofInt_toInt
+      simp only [_root_.Instr.interp, Operation.interp]
+      congr 1; funext _; congr 1
+      exact (h1 labels tgt).trans ((congrArg Int64.toBitVec hbt).trans (h1 dummy tgt').symm)
+  | ADRP dst tgt =>
+    cases tgt with
+    | int64 i =>
+      simp only [normInstr, Option.some.injEq] at hnorm
+      subst hnorm
+      rfl
+    | _ => simp [normInstr] at hnorm
   | B tgt =>
     simp only [normInstr, bind, Option.bind] at hnorm
     cases ht : normBranchTarget off labelsNat tgt with
@@ -415,7 +449,7 @@ public theorem instr_interp_eq_of_normInstr
   | LDUR _ _ | STUR _ _ | LDURB _ _ | STURB _ _ | LDURSB _ _ | LDURH _ _ | STURH _ _
   | LDURSH _ _ | LDURSW _ _ | LDPSW _ _ _ | ADC _ _ _ | SBC _ _ _ | SMSUBL _ _ _ _
   | UMSUBL _ _ _ _ | BIC_s _ _ _ | EON_s _ _ _ | BICS_s _ _ _ | BFM _ _ _ _ | REV32 _ _
-  | CCMN_reg _ _ _ _ | ADR _ _ | ADRP _ _ =>
+  | CCMN_reg _ _ _ _ =>
     simp [normInstr] at hnorm
 
 /-- Any instruction witnessing `ArmXmlKrakenDecodeRel` at `[off, off + 4)` in a sound image

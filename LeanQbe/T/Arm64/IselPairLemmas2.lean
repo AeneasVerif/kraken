@@ -86,6 +86,20 @@ def pairStep (hp : PairHost) (st : PairState) (post : PairState → Prop) : Prop
   prog := origProg
   addrOf := pairAddrOf
   labelAddr hp l := .real (armMach.labelAddr hp.base l)
+  addrBits
+    | .real a => a.toBitVec
+    | .mid _ => 0#64
+  ofBits bv := .real (Int64.ofBitVec bv)
+  addrValid
+    | .real _ => True
+    | .mid _ => False
+  addrBits_ofBits bv := Int64.toBitVec_ofBitVec bv
+  ofBits_addrBits := fun {a} h => by
+    cases a with
+    | real a' => exact congrArg PairAddr.real (Int64.ofBitVec_toBitVec a')
+    | mid _ => exact False.elim h
+  addrValid_ofBits _ := trivial
+  addrValid_labelAddr _ _ := trivial
   step := pairStep
 
 /-- Lift a base-machine postcondition to `pairMach` (requiring termination at a `.real` address). -/
@@ -1015,6 +1029,9 @@ def pairFramePreds : FramePreds pairMach where
   spOk := armFramePreds.spOk
   Saved sp ra ns m := match ra with
     | .real a => armFramePreds.Saved sp a ns m
+    | .mid _ => False
+  CsFrame sp ra ns savedVals m := match ra with
+    | .real a => armFramePreds.CsFrame sp a ns savedVals m
     | .mid _ => False
 
 end LeanQbe.T.Arm64

@@ -42,6 +42,12 @@ open LeanQbe.T.Asm
 @[expose] def encReg64 (r : Reg64) : BitVec 4 :=
   BitVec.ofNat 4 (reg64Index r)
 
+/-- Encode VEX-addressable `XMM0..XMM15` register into `(hi1, lo3, vvvv4)` (prep for `.avx`/`f64`
+emission lanes; rejects EVEX-only `mm16..mm31`). -/
+@[expose] def encXmmVex? (r : RegMm) : Option (Bool × BitVec 3 × BitVec 4) :=
+  let i := regMmIndex r
+  if i < 16 then some (i >= 8, BitVec.ofNat 3 (i % 8), BitVec.ofNat 4 i) else none
+
 @[expose] def encCond : CondCode → BitVec 4
   | .o => 0#4 | .no => 1#4 | .c => 2#4 | .nc => 3#4
   | .z => 4#4 | .nz => 5#4 | .be => 6#4 | .a => 7#4
@@ -713,6 +719,29 @@ inductive AluKind where | add | or | adc | sbb | and | sub | xor | cmp
     match evalConstInt e with
     | .ok v => some (Int.toBytes n v)
     | .error _ => none
+
+/-- Evaluate a `ConstExpr` allowing symbolic label differences (e.g. `.sub (.label a) (.label b)`
+for jump tables and relative `.word` entries) against resolved label offsets `lookup`. -/
+@[expose] def evalConstIntWithLabels (lookup : String → Option Nat) :
+    ConstExpr → Except String Int
+  | .int64 i => .ok i.toInt
+  | .label sym =>
+    match lookup sym with
+    | some off => .ok (Int.ofNat off)
+    | none => .error s!"undefined label '{sym}' in .word expression"
+  | .add a b => do .ok ((← evalConstIntWithLabels lookup a) + (← evalConstIntWithLabels lookup b))
+  | .sub a b => do .ok ((← evalConstIntWithLabels lookup a) - (← evalConstIntWithLabels lookup b))
+  | _ => .error "unsupported ConstExpr in symbolic .word"
+
+/-- Encode an `n`-byte little-endian `.word` directive (`n ∈ {1, 2, 4, 8}`) supporting symbolic
+label-difference expressions via `lookup`. -/
+@[expose] def evalWordWithLabelsX64 (lookup : String → Option Nat) (n : Nat)
+    (e : ConstExpr) : Except String (List UInt8) :=
+  if n != 1 && n != 2 && n != 4 && n != 8 then
+    .error s!"invalid .word width={n}"
+  else do
+    let v ← evalConstIntWithLabels lookup e
+    .ok (Int.toBytes n v)
 
 @[expose] def isRelBranchInstr : Instr → Option (Bool × CondCode × Except String (Sum String Int))
   | .regular .W64 .W64 (.jcc cc l) =>

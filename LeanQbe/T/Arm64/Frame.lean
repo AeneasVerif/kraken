@@ -185,6 +185,25 @@ def armRestoreRegsIns : Nat → List Reg → List Instr
 def armRestoreRegs (base : Nat) (rs : List Reg) : List Directive :=
   emitClean (armRestoreRegsIns base rs)
 
+/-- Internal instruction stream for fused AAPCS64 function entry (`E3`: prologue + callee saves). -/
+def armEnterFnIns (nslots : Nat) (saved : List Reg) : List Instr :=
+  armPrologueIns (nslots + saved.length) ++ armSaveRegsIns nslots saved
+
+/-- Fused AAPCS64 function entry setup (`E3`): allocates stack, saves `x30`, and saves
+callee-saved registers with `stp` pairing (`maskNone` flags). -/
+def armEnterFn (nslots : Nat) (saved : List Reg) : List Directive × FlagMask :=
+  (emitClean (armEnterFnIns nslots saved), maskNone)
+
+/-- Internal instruction stream for fused AAPCS64 function exit
+(`E3`: callee restores + epilogue). -/
+def armLeaveFnIns (nslots : Nat) (saved : List Reg) : List Instr :=
+  armRestoreRegsIns nslots saved ++ armEpilogueIns (nslots + saved.length)
+
+/-- Fused AAPCS64 function exit teardown (`E3`): restores callee-saved registers with `ldp`
+pairing, reloads `x30`, and deallocates stack (`maskNone` flags). -/
+def armLeaveFn (nslots : Nat) (saved : List Reg) : List Directive × FlagMask :=
+  (emitClean (armLeaveFnIns nslots saved), maskNone)
+
 /-- Internal instruction stream for `armCanonAbiXReg`. -/
 def armCanonAbiXRegIns (t : Ty) (x : XReg) : List Instr :=
   match t with
@@ -282,8 +301,8 @@ def armJmpReg (r : Reg) : List Directive :=
   epilogue := armEpilogue
   slotSt := armSlotSt
   slotLd := armSlotLd
-  saveRegs? := some armSaveRegs
-  restoreRegs? := some armRestoreRegs
+  enterFn? := some armEnterFn
+  leaveFn? := some armLeaveFn
   canonAbi := armCanonAbi
   call sym := emitClean [armCallI sym]
   exitJmp sym := emitClean [armJmpI sym]
@@ -300,5 +319,11 @@ def armJmpReg (r : Reg) : List Directive :=
     cell64 (sp - BitVec.ofNat 64 (armFrameSize ns) + BitVec.ofNat 64 (8 * ns)) ra.toBitVec ⋆
       region (sp - BitVec.ofNat 64 (armFrameSize ns) + BitVec.ofNat 64 (8 * ns) + 8#64)
         (armFrameSize ns - 8 * ns - 8)
+  CsFrame sp ra ns savedVals :=
+    let tot := ns + savedVals.length
+    let base := sp - BitVec.ofNat 64 (armFrameSize tot)
+    cell64 (base + BitVec.ofNat 64 (8 * tot)) ra.toBitVec ⋆
+      region (base + BitVec.ofNat 64 (8 * tot) + 8#64) (armFrameSize tot - 8 * tot - 8) ⋆
+      array64 (base + BitVec.ofNat 64 (8 * ns)) savedVals
 
 end LeanQbe.T.Arm64

@@ -199,6 +199,10 @@ def hostLabel (h : Host) (l : Label) : Int64 :=
   prog h := @Host.prog h
   addrOf h k := @Host.addrOf h k
   labelAddr := hostLabel
+  addrBits a := a.toBitVec
+  ofBits bv := Int64.ofBitVec bv
+  addrBits_ofBits bv := Int64.toBitVec_ofBitVec bv
+  ofBits_addrBits _ := Int64.ofBitVec_toBitVec _
   step := hostStep
 
 private theorem flag_bit_clear {m clob : FlagMask} {b : Nat}

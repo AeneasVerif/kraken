@@ -866,12 +866,42 @@ theorem x64FrameSpec_spec :
     letI := h; x64Prologue_spec hF hmem
   epilogue_spec {h} {_} {_} {_} {_} {_} {_} _ _ hmem :=
     letI := h; x64Epilogue_spec hmem
-  pushPrologue_spec {fn h k nslots saved s ra G post} hfn _ _ _ hsub hF hmem := by
+  enterFn_spec {fn h k nslots saved s ra G post} hfn _ _ _ hsub hF hmem := by
     cases hfn
-    exact x64PushPrologue_spec hsub hF hmem
-  popEpilogue_spec {fn h k nslots saved s₀ s ra G post} hfn hnd hsub _ hF hmem := by
+    refine (x64PushPrologue_spec hsub hF hmem).conseq fun s' ⟨hsp', hm'⟩ _ => ⟨hsp', ?_⟩
+    dsimp only [x64FramePreds, x64Mach]
+    rw [List.length_map, ← List.map_reverse, ← hsp']
+    exact sep_cast hm' (by ac_rfl)
+  leaveFn_spec {fn h k nslots saved s₀ s ra G post} hfn hnd hsub _ hF hmem := by
     cases hfn
-    exact x64PopEpilogue_spec hnd hsub hF hmem
+    have hF' : x64FrameSize (nslots + saved.length) + 8 ≤ 2 ^ 64 := hF
+    have h8 : 8 * (nslots + saved.length) ≤ x64FrameSize (nslots + saved.length) :=
+      x64FrameSize_ge _
+    have h8n : 8 * nslots ≤ x64FrameSize (nslots + saved.length) := by omega
+    have hmem' : s.dmem =⋆
+        cell64 (s.regs.get64 .rsp + BitVec.ofNat 64 (x64FrameSize (nslots + saved.length)))
+          ra.toBitVec ⋆
+        region (s.regs.get64 .rsp + BitVec.ofNat 64 (8 * nslots))
+          (x64FrameSize (nslots + saved.length) - 8 * (nslots + saved.length)) ⋆
+        array64 (s.regs.get64 .rsp + BitVec.ofNat 64 (x64FrameSize (nslots + saved.length)) -
+            BitVec.ofNat 64 (8 * saved.length))
+          (saved.reverse.map s₀.regs.get64) ⋆
+        (region (s.regs.get64 .rsp) (8 * nslots) ⋆ G) := by
+      dsimp only [x64FramePreds, x64Mach] at hmem
+      rw [List.length_map, BitVec.add_sub_cancel, ← List.map_reverse] at hmem
+      exact sep_cast hmem (by ac_rfl)
+    refine (x64PopEpilogue_spec hnd hsub hF hmem').conseq fun s' ⟨hsp', hra', hrest', hm'⟩ _ =>
+      ⟨hsp', hra', hrest', ?_⟩
+    dsimp only [x64FramePreds, x64Mach]
+    have hreg : region (s.regs.get64 .rsp) (x64FrameSize (nslots + saved.length)) =
+        (region (s.regs.get64 .rsp) (8 * nslots) ⋆
+          region (s.regs.get64 .rsp + BitVec.ofNat 64 (8 * nslots))
+            (x64FrameSize (nslots + saved.length) - 8 * nslots)) := by
+      have hsp := region_split (a := s.regs.get64 .rsp) (n1 := 8 * nslots)
+        (n2 := x64FrameSize (nslots + saved.length) - 8 * nslots) (by omega)
+      rwa [Nat.add_sub_of_le h8n] at hsp
+    rw [hreg]
+    exact sep_cast hm' (by ac_rfl)
   slotSt_spec {h} {_} {_} {_} {_} {_} {_} hr _ hmem :=
     letI := h; x64SlotSt_spec hr hmem
   slotLd_spec {h} {_} {_} {_} {_} {_} {_} {_} hrd _ hmem :=

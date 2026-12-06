@@ -407,6 +407,7 @@ public import LeanQbe.T.StepSimp
 public import LeanQbe.T.TailDup
 public import LeanQbe.T.TailDupLemmas
 public import LeanQbe.T.Target
+public import LeanQbe.T.TargetAlong
 public import LeanQbe.T.TargetLemmas
 public import LeanQbe.T.TopoSort
 public import LeanQbe.T.Trie

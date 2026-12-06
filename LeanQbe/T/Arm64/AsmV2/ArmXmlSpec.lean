@@ -31,6 +31,7 @@ inductive FieldName where
   | rd | rn | rm | ra | rt | rt2
   | imm12 | sh | n | immr | imms | imm16 | hw
   | imm26 | imm19 | imm14 | imm7 | imm6 | imm5 | imm3
+  | immlo | immhi
   | b5 | b40 | cond | nzcv | shift | option | sBit
   deriving Repr, BEq, DecidableEq
 
@@ -69,10 +70,11 @@ inductive ArmXmlOp where
   | andImm | orrImm | eorImm | andsImm
   | movn | movz | movk
   | sbfm | ubfm | extr
+  | adr | adrp
   -- Class 2: Branches & system
   | b | bl | bCond | cbz | cbnz | tbz | tbnz | br | blr | ret | nop
   -- Class 3: Loads & stores
-  | ldrLit | ldrswLit | ldp | stp
+  | ldrLit | ldrswLit | ldp | ldpPre | ldpPost | stp | stpPre | stpPost
   | strbPos | ldrbPos | ldrsbPos | strhPos | ldrhPos | ldrshPos
   | strPos | ldrPos | ldrswPos | prfmPos
   | strbReg | ldrbReg | ldrsbReg | strhReg | ldrhReg | ldrshReg
@@ -523,9 +525,9 @@ def grpLoadLit : ArmXmlGroup :=
     ] }
 
 def grpLdStPair : ArmXmlGroup :=
-  { name := "ldstpair_off"
-    grpMask := 0#2 ⧺ 0b1111111#7 ⧺ 0#23
-    grpVal  := 0#2 ⧺ 0b1010010#7 ⧺ 0#23
+  { name := "ldstpair"
+    grpMask := 0#2 ⧺ 0b11111#5 ⧺ 0#25
+    grpVal  := 0#2 ⧺ 0b10100#5 ⧺ 0#25
     rows := [
       { encId := "LDP_32_ldstpair_off", op := .ldp, width := .W32
         fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
@@ -542,7 +544,54 @@ def grpLdStPair : ArmXmlGroup :=
       { encId := "STP_64_ldstpair_off", op := .stp, width := .W64
         fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
         fixedVal  := 0b10#2 ⧺ 0b1010010#7 ⧺ 0#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] },
+      { encId := "LDP_32_ldstpair_post", op := .ldpPost, width := .W32
+        fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fixedVal  := 0b00#2 ⧺ 0b1010001#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] },
+      { encId := "LDP_64_ldstpair_post", op := .ldpPost, width := .W64
+        fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fixedVal  := 0b10#2 ⧺ 0b1010001#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] },
+      { encId := "STP_32_ldstpair_post", op := .stpPost, width := .W32
+        fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fixedVal  := 0b00#2 ⧺ 0b1010001#7 ⧺ 0#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] },
+      { encId := "STP_64_ldstpair_post", op := .stpPost, width := .W64
+        fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fixedVal  := 0b10#2 ⧺ 0b1010001#7 ⧺ 0#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] },
+      { encId := "LDP_32_ldstpair_pre", op := .ldpPre, width := .W32
+        fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fixedVal  := 0b00#2 ⧺ 0b1010011#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] },
+      { encId := "LDP_64_ldstpair_pre", op := .ldpPre, width := .W64
+        fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fixedVal  := 0b10#2 ⧺ 0b1010011#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] },
+      { encId := "STP_32_ldstpair_pre", op := .stpPre, width := .W32
+        fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fixedVal  := 0b00#2 ⧺ 0b1010011#7 ⧺ 0#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] },
+      { encId := "STP_64_ldstpair_pre", op := .stpPre, width := .W64
+        fixedMask := 0b11#2 ⧺ 0b1111111#7 ⧺ 1#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
+        fixedVal  := 0b10#2 ⧺ 0b1010011#7 ⧺ 0#1 ⧺ 0#7 ⧺ 0#5 ⧺ 0#5 ⧺ 0#5
         fields := [⟨.imm7, 15, 7⟩, ⟨.rt2, 10, 5⟩, ⟨.rn, 5, 5⟩, ⟨.rt, 0, 5⟩] }
+    ] }
+
+def grpPcRel : ArmXmlGroup :=
+  { name := "pcreladdr"
+    grpMask := 0#3 ⧺ 0b11111#5 ⧺ 0#24
+    grpVal  := 0#3 ⧺ 0b10000#5 ⧺ 0#24
+    rows := [
+      { encId := "ADR_only_pcreladdr", op := .adr, width := .W64
+        fixedMask := 1#1 ⧺ 0#2 ⧺ 0b11111#5 ⧺ 0#19 ⧺ 0#5
+        fixedVal  := 0#1 ⧺ 0#2 ⧺ 0b10000#5 ⧺ 0#19 ⧺ 0#5
+        fields := [⟨.immlo, 29, 2⟩, ⟨.immhi, 5, 19⟩, ⟨.rd, 0, 5⟩] },
+      { encId := "ADRP_only_pcreladdr", op := .adrp, width := .W64
+        fixedMask := 1#1 ⧺ 0#2 ⧺ 0b11111#5 ⧺ 0#19 ⧺ 0#5
+        fixedVal  := 1#1 ⧺ 0#2 ⧺ 0b10000#5 ⧺ 0#19 ⧺ 0#5
+        fields := [⟨.immlo, 29, 2⟩, ⟨.immhi, 5, 19⟩, ⟨.rd, 0, 5⟩] }
     ] }
 
 def grpLdStPos : ArmXmlGroup :=
@@ -747,14 +796,14 @@ def grpDp3Src : ArmXmlGroup :=
       mkMulh "UMULH_64_dp_3src"    .umulh  6#3
     ] }
 
-/-- All 17 disjoint official Arm `ISA_A64_xml` encoding groups. -/
+/-- All 18 disjoint official Arm `ISA_A64_xml` encoding groups. -/
 def armXmlGroups : List ArmXmlGroup :=
-  [ grpAddSubImm, grpLogImm, grpMoveWide, grpBitfieldExtr, grpBranchSys
+  [ grpAddSubImm, grpLogImm, grpMoveWide, grpBitfieldExtr, grpPcRel, grpBranchSys
   , grpLoadLit, grpLdStPair, grpLdStPos, grpLdStReg
   , grpAddSubReg, grpLogShift, grpAddSubCarry, grpCondCmp, grpCondSel
   , grpDp2Src, grpDp1Src, grpDp3Src ]
 
-/-- Flat table of all 148 official Arm `ISA_A64_xml` `<regdiagram>` rows. -/
+/-- Flat table of all 158 official Arm `ISA_A64_xml` `<regdiagram>` rows. -/
 def armXmlTable : List ArmXmlRow :=
   armXmlGroups.flatMap (·.rows)
 

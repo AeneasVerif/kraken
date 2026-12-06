@@ -333,18 +333,10 @@ def restoreCsList (I : Isa) (base : Nat) : List I.Reg → List I.Directive
   | [] => [] | r :: rs => I.frame.slotLd r base ++ restoreCsList I (base + 1) rs
 
 def saveCs (I : Isa) (base : Nat) (rs : List I.Reg) : List I.Directive :=
-  match rs with
-  | [] => []
-  | _ => match I.frame.saveRegs? with
-    | some fn => fn base rs
-    | none => saveCsList I base rs
+  saveCsList I base rs
 
 def restoreCs (I : Isa) (base : Nat) (rs : List I.Reg) : List I.Directive :=
-  match rs with
-  | [] => []
-  | _ => match I.frame.restoreRegs? with
-    | some fn => fn base rs
-    | none => restoreCsList I base rs
+  restoreCsList I base rs
 
 def recordAddVarImm (defs : Trie DefFact) (x : Nat) (c : BitVec 64) : DefFact :=
   match defs.find? x with
