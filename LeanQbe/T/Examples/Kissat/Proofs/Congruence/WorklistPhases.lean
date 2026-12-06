@@ -15,10 +15,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.WorklistHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 
@@ -43,7 +40,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open Std Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -894,7 +891,8 @@ private theorem wl_ext_rehash_loop_wp (Γ : Env)
                                   clear hm_scr
                                   have htk1 : (tk + 1#64).toNat = tk.toNat + 1 := by
                                     have := Nat.lt_of_lt_of_le htk_lt htlim_le; bv_omega
-                                  c0_hcall hEval
+                                  refine wp_call_of_spec _ _ ?_
+                                  dsimp only [vals, Arg.val]; apply hEval
                                   refine ⟨congAndArityMax, F0, F_cur, hg, vsg, vsg.scratch_buf,
                                     g_len, occ_bkt, bkt_off, tail_off, inq_off, q_off, R,
                                     Nat.le_refl _, hst_g.arr_lens, hst_g.core, hok_g.2.1,

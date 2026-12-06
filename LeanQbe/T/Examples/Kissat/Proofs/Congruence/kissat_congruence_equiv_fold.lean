@@ -17,10 +17,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CoreHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -40,7 +37,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -231,7 +228,7 @@ private theorem ef_mark_tail_step (Γ : Env)
   have hm_mt : (Eq (h.At hp) ⋆ ArrSet h congMarkTrailArrs vs ⋆
       (ArrSet h (congEquivFoldArrs.filter (· ∉ congMarkTrailArrs)) vs ⋆ R)) m := by
     rw [ef_carve_markTrail] at hm; framecalc
-  c0_hcall hMark
+  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hMark
   refine ⟨F_cur, h, vs, _, hst.core.bounds.max_vars_lt, hst.core.bounds.cur_vars_le,
     hst.core.bounds.trail_end_le,
     fun a ha => hst.arr_lens a (congUnitFoldArrs_sub_equivFold (congMarkTrailArrs_sub_unitFold ha)),
@@ -359,7 +356,7 @@ private theorem ef_unit_assign_step (Γ : Env)
                 (ArrSet h (congEquivFoldArrs.filter (· ∉ assignUnitArrs)) vs ⋆ R)) m := by
               rw [ef_carve_assignUnit] at hm
               framecalc
-            c0_hcall hAddUnit
+            refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hAddUnit
             refine ⟨F0, F_cur, h, vs, _,
               cg_assignUnitOk_of_core hst.core.bounds
                 (fun a ha => hst.arr_lens a (assignUnitArrs_sub_equivFold ha)) hst.core.witness,
@@ -387,7 +384,7 @@ private theorem ef_unit_assign_step (Γ : Env)
                       m1 := by
                     rw [ef_carve_unitFold] at hm1_pack
                     framecalc
-                  c0_hcall hUnit
+                  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hUnit
                   refine ⟨F0, F_cur, h1, vs1, _,
                     fun a ha => hst1.arr_lens a (congUnitFoldArrs_sub_equivFold ha),
                     hst1.core, hst1.repr_inv, Or.inl rfl, hm1_uf, ?_⟩
@@ -510,7 +507,7 @@ public theorem kissat_congruence_equiv_fold_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hFind
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hFind
       have hr0_carve : (array (t := i32) h.repr vs.repr ⋆
           (Eq (h.At hp) ⋆ ArrSet h (congEquivFoldArrs.filter (· ∉ [.repr])) vs ⋆ R)) m0 := by
         rw [ef_carve_repr] at hm0; framecalc
@@ -531,7 +528,7 @@ public theorem kissat_congruence_equiv_fold_wp (Γ : Env)
       sym =>
         fsteps_nogrp
         ftactic =>
-          c0_hcall hFind
+          refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hFind
           have hr1_carve : (array (t := i32) h.repr vs1.repr ⋆
               (Eq (h.At hp) ⋆ ArrSet h (congEquivFoldArrs.filter (· ∉ [.repr])) vs1 ⋆ R)) m1 := by
             rw [ef_carve_repr] at hm1_pack; framecalc
@@ -633,7 +630,7 @@ public theorem kissat_congruence_equiv_fold_wp (Γ : Env)
                               (congEquivFoldArrs.filter (· ∉ congMarkTrailArrs)) vsj ⋆ R))
                             m_j := by
                           rw [ef_carve_markTrail] at hmj; framecalc
-                        c0_hcall hMark
+                        refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hMark
                         refine ⟨F_cur, hj, vsj, _, hstj.core.bounds.max_vars_lt,
                           hstj.core.bounds.cur_vars_le, hstj.core.bounds.trail_end_le,
                           fun a ha => hstj.arr_lens a
@@ -741,7 +738,8 @@ public theorem kissat_congruence_equiv_fold_wp (Γ : Env)
                                     (ArrSet h (congEquivFoldArrs.filter (· ∉ congMergeArrs)) vs2 ⋆
                                       R)) m2 := by
                                   rw [ef_carve_merge] at hm2_pack; framecalc
-                                c0_hcall hMerge
+                                refine wp_call_of_spec _ _ ?_
+                                dsimp only [vals, Arg.val]; apply hMerge
                                 have hwm := ef_witness_to_merge hst2.core.witness
                                 refine ⟨F0, F_cur, h, vs2, vs2.arena, _,
                                   hst2.core.bounds,

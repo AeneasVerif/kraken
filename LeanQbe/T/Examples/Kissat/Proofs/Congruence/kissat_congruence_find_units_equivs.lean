@@ -18,10 +18,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.FindUnitsHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -44,7 +41,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Limits
@@ -563,7 +560,7 @@ private theorem fue_p2_sce_wp (Γ : Env)
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          c0_hcall hSort
+                          refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hSort
                           have hmc_tr : (mcnt.setWidth 32).toNat = mcnt.toNat :=
                             Dense.bv64_setWidth32_toNat (by omega)
                           refine ⟨tmp_s, R_sort, by rw [hmc_tr, htmps]; omega, ?_, ?_⟩

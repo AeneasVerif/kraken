@@ -18,10 +18,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateAst
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
@@ -46,7 +43,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open Std Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -581,7 +578,7 @@ private theorem ev_unit_garb_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hUnit
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hUnit
       refine ⟨F0, F_cur, h, vs, _, hlen_uf, hcore_vs, hrepr_vs,
         Or.inr ⟨hok_g.1.hdr.cur_vars ▸ hlit.1, hlit.2⟩, hm_sub, ?_⟩
       intro r h' vs_uf m' hcfg hlen_uf' hdc' hcv' hfl' hal' htl' hmcl' hexl' hdll' hdeq' hrefs'
@@ -700,7 +697,7 @@ private theorem ev_equiv_garb_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hEquiv
+      refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hEquiv
       refine ⟨F0, F_cur, h, vs, g_len, ht_off, ht_sz, _, hlen_ee, hcore_vs, hrepr_vs,
         hok_g.1.hdr.cur_vars ▸ ha, hok_g.1.hdr.cur_vars ▸ hb, heqv,
         Or.inr (Or.inr ⟨o, b, t, i, q, hlay_vs⟩), hm_sub, ?_⟩
@@ -1494,7 +1491,7 @@ private theorem ev_tag1_dedup_wp (Γ : Env)
             have hm_tl := ev_carve_single_heap (a := .tmp_lits) (by decide) hm0
             change (Eq (hi0.At hp) ⋆ array (t := i32) hi0.tmp_lits vsi.tmp_lits ⋆
               (ArrSet hi0 (congEvalGateArrs.filter (· ≠ .tmp_lits)) vsi ⋆ R)) m0 at hm_tl
-            c0_hcall hSort
+            refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hSort
             refine ⟨vsi.tmp_lits, _, by omega, by framecalc using hm_tl, ?_⟩
             intro tmps m1 htl_s hperm htail_s hm1
             have hlt_s : ∀ k < na.toNat, (tmps[k]?.getD 0#32).toNat < 2 * h0.cur_vars.toNat := by

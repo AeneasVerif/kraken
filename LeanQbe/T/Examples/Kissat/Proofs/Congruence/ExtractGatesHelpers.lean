@@ -17,10 +17,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.GateTheory
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.XorExtHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Arena.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Array
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # Helpers & Callee Wrappers for `kissat_congruence_extract_gates`
@@ -38,7 +35,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -1098,7 +1095,7 @@ public theorem eg_call_countBins {Γ : Env}
   have hm_cb : (Eq (h.At hp) ⋆ ArrSet h congCountBinsArrs vs ⋆
       (ArrSet h (congExtractGatesArrs.filter (· ∉ congCountBinsArrs)) vs ⋆ R)) m := by
     rw [eg_carve_countBins] at hm; exact sep_cast hm (by ac_rfl)
-  c0_hcall hCountBins
+  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hCountBins
   refine ⟨h, vs, _, hwb, arrLensOk_mono congCountBinsArrs_sub_extractGates inv.arr_lens,
     hwt_bd, hm_cb, ?_⟩
   intro ws1' m' hws1' hm'
@@ -1140,7 +1137,7 @@ public theorem eg_call_arenaNext {Γ : Env}
       (ArrSet h (congExtractGatesArrs.filter (· ∉ [.arena])) vs ⋆ R)) m := by
     rw [eg_carve_arena] at hm
     exact sep_cast hm (by ac_rfl)
-  c0_hcall hNext
+  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hNext
   exact ⟨h_cur, vs.arena, _, hok, hm_ar, by cases h; exact hcont⟩
 
 public theorem eg_call_extractAnd {Γ : Env}
@@ -1187,7 +1184,7 @@ public theorem eg_call_extractAnd {Γ : Env}
     rw [eg_carve_extractAnd] at hm
     rw [ArrSet.congr_hdr hcfg]
     exact sep_cast hm (by ac_rfl)
-  c0_hcall hExtAnd
+  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hExtAnd
   refine ⟨maxA, F_cur, h_cur, h.arena_len.toNat, vs.arena, vs, _,
     hmaxA, hwb, hcb, hlen_ea, inv.watches, inv.marks_clr, husz3, husz_maxA, husz_cv,
     hg_le, hg_cap, hseq, hlt, hdiff, hent, hm_ea, ?_⟩
@@ -1302,7 +1299,7 @@ public theorem eg_call_tryXorIte {Γ : Env}
     rw [eg_carve_hasClauseK] at hm
     rw [ArrSet.congr_hdr hcfg]
     exact sep_cast hm (by ac_rfl)
-  c0_hcall hTryXorIte
+  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hTryXorIte
   dsimp only [congTryXorIteSpec]
   rw [eg_pack32_lo, eg_pack32_hi, eg_pack64_lo (by omega), eg_pack64_hi (by omega) (by omega)]
   refine ⟨maxA, F0, F_cur, h_cur, vs, _, hmaxA, hmaxA_hi, hdb, hcb, hlen_hk,
@@ -1420,7 +1417,7 @@ public theorem eg_call_extractXorK {Γ : Env}
     rw [eg_carve_extractXorK] at hm
     rw [ArrSet.congr_hdr hcfg]
     exact sep_cast hm (by ac_rfl)
-  c0_hcall hExtractXorK
+  refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hExtractXorK
   dsimp only [congExtractXorKSpec]
   rw [eg_pack32_lo, eg_pack32_hi]
   refine ⟨maxA, F0, F_cur, h_cur, vs, _, hmaxA, hmaxA_hi, hdb, hcb, hlen_xk,
