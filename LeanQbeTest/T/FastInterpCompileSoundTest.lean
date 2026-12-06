@@ -146,6 +146,41 @@ theorem collatz_compile_sound_example :
     rcases compile_sound hc hmem hinterp with ⟨n, hrun⟩
     exact ⟨P, n, m', rfl, compile_wf hc, hrun⟩
 
+private def prefetchNoopFn : Fn :=
+  ⟨"prefetch_noop", [i64, i64], [i64],
+    fun _ _ (a, b, ()) =>
+      .let_ (Op.mk (.prefetch .t0) (.var a, ())) fun _ =>
+      .let_ (Op.mk (.prefetch .t1) (.var b, ())) fun _ =>
+      .let_ (Op.mk (.add i64) (.var a, .var b, ())) fun (s, ()) =>
+      .ret (.var s, ())⟩
+
+private def prefetchNoopModule : Module :=
+  ⟨[prefetchNoopFn], [], []⟩
+
+theorem prefetch_compile_sound_example :
+    ∃ P n m', compile prefetchNoopModule = .ok P ∧
+      Prog.wf P = true ∧
+      P.code.toList.all (fun ins => match ins with | .trap => false | _ => true) = true ∧
+      AVM.run P n (AVM.init P prefetchNoopFn.name
+        (encTup (ts := [i64, i64]) (17#64, 25#64, ())) ∅) =
+        .done (encTup (ts := [i64]) (42#64, ())) m' := by
+  have hok : (compile prefetchNoopModule).isOk = true := by decide
+  cases hc : compile prefetchNoopModule with
+  | error e => rw [hc] at hok; cases hok
+  | ok P =>
+    have hnotrap :
+        P.code.toList.all (fun ins => match ins with | .trap => false | _ => true) = true := by
+      have h : (match compile prefetchNoopModule with
+        | .ok Q => Q.code.toList.all (fun ins => match ins with | .trap => false | _ => true)
+        | .error _ => false) = true := by decide
+      simpa [hc] using h
+    have hchk : checkInterp prefetchNoopModule 50 prefetchNoopFn (17#64, 25#64, ()) ∅
+        (42#64, ()) = true := by decide
+    rcases interpFn_of_check hchk with ⟨m', hinterp, _⟩
+    have hmem : prefetchNoopFn ∈ prefetchNoopModule.fns := List.mem_singleton.mpr rfl
+    rcases compile_sound hc hmem hinterp with ⟨n, hrun⟩
+    exact ⟨P, n, m', rfl, compile_wf hc, hnotrap, hrun⟩
+
 -- Axiom footprint checks (<= std3)
 #print axioms LeanQbe.T.FastInterp.compile_wf
 #print axioms LeanQbe.T.FastInterp.compile_fn_info

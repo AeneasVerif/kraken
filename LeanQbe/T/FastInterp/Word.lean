@@ -76,6 +76,7 @@ def OpCode.wordSupported : {as rs : List Ty} → OpCode as rs → Bool
   | _, _, .udiv0 n => n ≤ 64
   | _, _, .sdiv0 n => n ≤ 64
   | _, _, .bitcast t u _ => t.wordSupported && u.wordSupported
+  | _, _, .prefetch _ => true
   | _, _, _ => false
 
 end LeanQbe.T
@@ -343,6 +344,7 @@ def evalWord : {as rs : List Ty} → OpCode as rs →
     if n ≤ 64 then some (if b == 0 then 0 else sdivWord n a b, ()) else none
   | _, _, .bitcast t u _, (a, ()) =>
     if t.wordSupported && u.wordSupported then some (a, ()) else none
+  | _, _, .prefetch _, (_, ()) => some ()
   | _, _, _, _ => none
 
 end LeanQbe.T.FastInterp
