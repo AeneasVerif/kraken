@@ -5,6 +5,7 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.ZeroPeel
+import LeanQbe.T.OptFlatValue
 
 /-!
 # Tests of `LeanQbe.T.ZeroPeel`
@@ -422,5 +423,380 @@ theorem bigMemsetZero8_zeroPeel_wf : (Func.zeroPeel bigMemsetZero8).Wf :=
 #print axioms LeanQbe.T.ZeroPeelTest.readByteLoop_peel_fast_spec
 #print axioms LeanQbe.T.ZeroPeelTest.memsetZero8_zeroPeel_array_spec
 #print axioms LeanQbe.T.ZeroPeelTest.bigMemsetZero8_zeroPeel_wf
+
+/-! ## 6. Constant-trip full unrolling (`constUnrollSingle`, `1 ≤ trip ≤ 16`) -/
+
+private def countStoresTF {rs : List Ty} : TFlat rs → Nat
+  | .let_ _ k | .load _ _ k | .call _ _ _ k => countStoresTF k
+  | .store _ _ k => 1 + countStoresTF k
+  | .jnz _ t e => countStoresTF t + countStoresTF e
+  | .group bs k => countStoresBs bs + countStoresTF k
+  | _ => 0
+where
+  countStoresBs {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
+    | _, .nil => 0
+    | _, .cons b bs => countStoresTF b + countStoresBs bs
+
+private def countOpsTF {rs : List Ty} (pred : {as rs' : List Ty} → OpCode as rs' → Bool) :
+    TFlat rs → Nat
+  | .let_ op k => (if pred op.code then 1 else 0) + countOpsTF pred k
+  | .load _ _ k | .store _ _ k | .call _ _ _ k => countOpsTF pred k
+  | .jnz _ t e => countOpsTF pred t + countOpsTF pred e
+  | .group bs k => countOpsBs pred bs + countOpsTF pred k
+  | _ => 0
+where
+  countOpsBs {rs : List Ty} (pred : {as rs' : List Ty} → OpCode as rs' → Bool) :
+      {sig : List (List Ty)} → TBlocks rs sig → Nat
+    | _, .nil => 0
+    | _, .cons b bs => countOpsTF pred b + countOpsBs pred bs
+
+def arrStoreBody32 {K : Ty → Type} {KL : List Ty → Type}
+    (isLt : Bool) (bnd : BitVec 32) (v : BitVec 64) (ptr : K i64)
+    (loop : KL [i32]) (st : Tup K [i32]) : Expr K KL [i64] :=
+  let (i, ()) := st
+  .let_ (op2 (.cmp (if isLt then .ult else .ule) i32 .bool rfl) (.var i) (.imm bnd))
+    fun (cond, ()) =>
+    .jnz (.var cond)
+      (.let_ (op1 (.zext 32 64) (.var i)) fun (i64v, ()) =>
+       .let_ (op2 (.shl i64) (.var i64v) (.imm 3)) fun (scaled, ()) =>
+       .let_ (op2 (.add i64) (.var ptr) (.var scaled)) fun (addr, ()) =>
+       .store (t := i64) (.imm v) (.var addr)
+         (.let_ (op2 (.add i32) (.var i) (.imm 1#32)) fun (i', ()) =>
+          .jump loop (.var i', ())))
+      (.ret (.var ptr, ()))
+
+def mkArrStoreLoop32 (isLt : Bool) (initOff bnd : BitVec 32) (addInit : Bool)
+    (v : BitVec 64) : Func [i64] [i64] := fun _ _ (ptr, ()) =>
+  if addInit then
+    .let_ (op2 (.add i32) (.imm initOff) (.imm 1#32)) fun (s0, ()) =>
+      loop1 (ts := [i32]) (arrStoreBody32 isLt bnd v ptr) (fun loop => .jump loop (.var s0, ()))
+  else
+    loop1 (ts := [i32]) (arrStoreBody32 isLt bnd v ptr) (fun loop => .jump loop (.imm initOff, ()))
+
+private def postFoldCopy (as : List Ty) {rs : List Ty} (tf : TFlat rs) : TFlat rs :=
+  OptFlatValue.foldFlat as (OptFlatValue.copyFlat as tf)
+
+private def isZextOrShl : {as rs : List Ty} → OpCode as rs → Bool
+  | _, _, .zext _ _ | _, _, .shl _ => true
+  | _, _, _ => false
+
+private def isOrOrShl : {as rs : List Ty} → OpCode as rs → Bool
+  | _, _, .or _ | _, _, .shl _ => true
+  | _, _, _ => false
+
+/-- 4-trip `i32` `.ult` loop: unrolls to straight-line code (`zpLoops = 0`, 4 stores). -/
+def constLoop4Ult : Func [i64] [i64] := mkArrStoreLoop32 true 0#32 4#32 false 0#64
+/-- 4-trip `i32` `.ule` loop (`0..3`): unrolls to straight-line code (`zpLoops = 0`, 4 stores). -/
+def constLoop4Ule : Func [i64] [i64] := mkArrStoreLoop32 false 0#32 3#32 false 7#64
+
+theorem constLoop4Ult_wf : constLoop4Ult.Wf := by t_wf_reify
+theorem constLoop4Ult_zeroPeel_wf : (Func.zeroPeel constLoop4Ult).Wf :=
+  Func.zeroPeel_wf constLoop4Ult_wf
+theorem constLoop4Ult_zeroPeel_callsOk :
+    ((Func.zeroPeel constLoop4Ult) (fun _ => Unit) (fun _ => Unit)
+      (Tup.units _)).callsOk [] [] := by
+  apply Func.zeroPeel_callsOk constLoop4Ult_wf
+  dsimp only [constLoop4Ult, mkArrStoreLoop32, arrStoreBody32, loop1,
+    Expr.callsOk, Blocks.callsOk]
+  trivial
+theorem constLoop4Ult_zpLoops :
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel constLoop4Ult)) = 0 := by t_kernel_rfl
+theorem constLoop4Ult_stores :
+    countStoresTF (reifyFunc (Func.zeroPeel constLoop4Ult)) = 4 := by t_kernel_rfl
+theorem constLoop4Ult_checkTFlat : Func.checkTFlat (Func.zeroPeel constLoop4Ult) = true := by
+  t_kernel_rfl
+
+theorem constLoop4Ult_spec (Γ : Env) (ptr : BitVec 64) (xs : List (Val (.bits 64)))
+    (hlen : xs.length = 4) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (array ptr xs ⋆ R) m) (X : XPost) :
+    Func.spec Γ constLoop4Ult (ptr, ()) m
+      (fun (r, ()) m' =>
+        r = ptr ∧ ∃ ys : List (Val (.bits 64)),
+          ys.length = 4 ∧ (∀ k < 4, ys[k]? = some 0#64) ∧ (array ptr ys ⋆ R) m')
+      X := by
+  dsimp only [Func.spec, Func.wp, constLoop4Ult, mkArrStoreLoop32, arrStoreBody32]
+  simp only [Bool.false_eq_true, ↓reduceIte]
+  refine wp_loop1 _ _
+    (fun cnt (x : Tup Val [i32]) m' =>
+      x.1.toNat + cnt = 4 ∧
+      ∃ ys : List (Val (.bits 64)),
+        ys.length = 4 ∧ (∀ k < x.1.toNat, ys[k]? = some 0#64) ∧ (array ptr ys ⋆ R) m')
+    ?_ ?_
+  · rintro J cnt ⟨i, ⟨⟩⟩ m' hJ ⟨hsum, ys, hyl, hyz, hmy⟩
+    dsimp only [arrStoreBody32] at hsum hyz ⊢
+    wp_unfold
+    by_cases hlt : i < 4#32
+    · have hc : BitVec.ult i 4#32 = true := BitVec.ult_iff_lt.mpr hlt
+      have hilt : i.toNat < 4 := BitVec.lt_def.mp hlt
+      simp only [hc, true_implies]
+      have hZext : (BitVec.zeroExtend 64 i).toNat = i.toNat := by
+        change (BitVec.setWidth 64 i).toNat = i.toNat
+        rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+      have haddr : ptr + (BitVec.zeroExtend 64 i <<< 3) =
+          ptr + BitVec.ofNat 64 ((Ty.bits 64).bytes * i.toNat) := by
+        congr 1
+        apply BitVec.eq_of_toNat_eq
+        rw [show (Ty.bits 64).bytes = 8 by rfl]
+        simp only [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq]
+        rw [hZext, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+        omega
+      obtain ⟨hok, hm''⟩ := store_array 0#64 (by decide) (by omega : i.toNat < ys.length) hmy
+      refine ⟨⟨haddr ▸ hok, ?_⟩, fun h => False.elim (by cases h)⟩
+      refine hJ (cnt - 1) (i + 1#32, ()) _ (by omega) ?_
+      have h1 : (1#32).toNat = 1 := rfl
+      have hadd : (i + 1#32).toNat = i.toNat + 1 := by
+        rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]
+      refine ⟨by dsimp only; rw [hadd]; omega, ys.set i.toNat 0#64, by simp [hyl], ?_, haddr ▸ hm''⟩
+      intro k hk
+      dsimp only at hk
+      rw [hadd] at hk
+      rw [List.getElem?_set]
+      split
+      · simp [show i.toNat < ys.length by omega]
+      · exact hyz k (by omega)
+    · have hcf : BitVec.ult i 4#32 = false := by
+        rw [Bool.eq_false_iff]; intro h; exact hlt (BitVec.ult_iff_lt.mp h)
+      have hige : 4 ≤ i.toNat := Nat.le_of_not_lt (fun h => hlt (BitVec.lt_def.mpr h))
+      simp only [hcf, false_implies, Bool.false_eq_true, true_implies, true_and]
+      exact ⟨ys, hyl, fun k hk => hyz k (by omega), hmy⟩
+  · intro J hJ
+    wp_unfold
+    refine hJ 4 (0#32, ()) m ⟨by simp, xs, hlen, ?_, hm⟩
+    intro _ hk; simp at hk
+
+theorem constLoop4Ult_zeroPeel_spec (Γ : Env) (ptr : BitVec 64) (xs : List (Val (.bits 64)))
+    (hlen : xs.length = 4) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (array ptr xs ⋆ R) m) (X : XPost) :
+    Func.spec Γ (Func.zeroPeel constLoop4Ult) (ptr, ()) m
+      (fun (r, ()) m' =>
+        r = ptr ∧ ∃ ys : List (Val (.bits 64)),
+          ys.length = 4 ∧ (∀ k < 4, ys[k]? = some 0#64) ∧ (array ptr ys ⋆ R) m')
+      X :=
+  Func.zeroPeel_spec constLoop4Ult_wf {} (constLoop4Ult_spec Γ ptr xs hlen R m hm X)
+
+theorem constLoop4Ule_wf : constLoop4Ule.Wf := by t_wf_reify
+theorem constLoop4Ule_zeroPeel_wf : (Func.zeroPeel constLoop4Ule).Wf :=
+  Func.zeroPeel_wf constLoop4Ule_wf
+theorem constLoop4Ule_zpLoops :
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel constLoop4Ule)) = 0 := by t_kernel_rfl
+theorem constLoop4Ule_stores :
+    countStoresTF (reifyFunc (Func.zeroPeel constLoop4Ule)) = 4 := by t_kernel_rfl
+
+/-- 8-trip `i64` `.ult` loop (`0..7`). -/
+def constLoop8U64 : Func [i64] [i64] := fun _ _ (ptr, ()) =>
+  loop1 (ts := [i64])
+    (fun loop (i, ()) =>
+      .let_ (op2 (.ult i64) (.var i) (.imm 8#64)) fun (cond, ()) =>
+      .jnz (.var cond)
+        (.let_ (op2 (.shl i64) (.var i) (.imm 3)) fun (scaled, ()) =>
+         .let_ (op2 (.add i64) (.var ptr) (.var scaled)) fun (addr, ()) =>
+         .store (t := i64) (.imm 9#64) (.var addr)
+           (.let_ (op2 (.add i64) (.var i) (.imm 1#64)) fun (i', ()) =>
+            .jump loop (.var i', ())))
+        (.ret (.var ptr, ())))
+    (fun loop => .jump loop (.imm 0#64, ()))
+
+theorem constLoop8U64_wf : constLoop8U64.Wf := by t_wf_reify
+theorem constLoop8U64_zeroPeel_wf : (Func.zeroPeel constLoop8U64).Wf :=
+  Func.zeroPeel_wf constLoop8U64_wf
+theorem constLoop8U64_zpLoops :
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel constLoop8U64)) = 0 := by t_kernel_rfl
+theorem constLoop8U64_stores :
+    countStoresTF (reifyFunc (Func.zeroPeel constLoop8U64)) = 8 := by t_kernel_rfl
+theorem constLoop8U64_checkTFlat : Func.checkTFlat (Func.zeroPeel constLoop8U64) = true := by
+  t_kernel_rfl
+
+/-- 16-trip `ar_dzero` shape after `peelFast`: `init = 0 + 1`, `i <u 16` (`15` iterations left). -/
+def arDzeroPeeledShape : Func [i64] [i64] := mkArrStoreLoop32 true 0#32 16#32 true 0#64
+
+theorem arDzeroPeeledShape_wf : arDzeroPeeledShape.Wf := by t_wf_reify
+theorem arDzeroPeeledShape_zeroPeel_wf : (Func.zeroPeel arDzeroPeeledShape).Wf :=
+  Func.zeroPeel_wf arDzeroPeeledShape_wf
+theorem arDzeroPeeledShape_zeroPeel_callsOk :
+    ((Func.zeroPeel arDzeroPeeledShape) (fun _ => Unit) (fun _ => Unit) (Tup.units _)).callsOk
+      [] [] := by
+  apply Func.zeroPeel_callsOk arDzeroPeeledShape_wf
+  dsimp only [arDzeroPeeledShape, mkArrStoreLoop32, arrStoreBody32, loop1,
+    Expr.callsOk, Blocks.callsOk]
+  trivial
+theorem arDzeroPeeledShape_zpLoops :
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel arDzeroPeeledShape)) = 0 := by t_kernel_rfl
+theorem arDzeroPeeledShape_stores :
+    countStoresTF (reifyFunc (Func.zeroPeel arDzeroPeeledShape)) = 15 := by t_kernel_rfl
+theorem arDzeroPeeledShape_folded_no_iv_ops :
+    countOpsTF isZextOrShl (postFoldCopy [i64]
+      (reifyFunc (Func.zeroPeel arDzeroPeeledShape))) = 0 := by t_kernel_rfl
+
+/-- 16-trip `ar_daxpy` shape (`a[i] += s * b[i]` for `i = 0..15`). -/
+def arDaxpyShape : Func [i64, i64, i64] [i64] := fun _ _ (a, b, s, ()) =>
+  loop1 (ts := [i32])
+    (fun loop (i, ()) =>
+      .let_ (op2 (.ult i32) (.var i) (.imm 16#32)) fun (cond, ()) =>
+      .jnz (.var cond)
+        (.let_ (op1 (.zext 32 64) (.var i)) fun (i64v, ()) =>
+         .let_ (op2 (.shl i64) (.var i64v) (.imm 3)) fun (off, ()) =>
+         .let_ (op2 (.add i64) (.var b) (.var off)) fun (pb, ()) =>
+         .load i64 (.var pb) fun bv =>
+         .let_ (op2 (.mul i64) (.var s) (.var bv)) fun (prod, ()) =>
+         .let_ (op2 (.add i64) (.var a) (.var off)) fun (pa, ()) =>
+         .load i64 (.var pa) fun av =>
+         .let_ (op2 (.add i64) (.var av) (.var prod)) fun (sum, ()) =>
+         .store (t := i64) (.var sum) (.var pa)
+           (.let_ (op2 (.add i32) (.var i) (.imm 1#32)) fun (i', ()) =>
+            .jump loop (.var i', ())))
+        (.ret (.var a, ())))
+    (fun loop => .jump loop (.imm 0#32, ()))
+
+theorem arDaxpyShape_wf : arDaxpyShape.Wf := by t_wf_reify
+theorem arDaxpyShape_zeroPeel_wf : (Func.zeroPeel arDaxpyShape).Wf :=
+  Func.zeroPeel_wf arDaxpyShape_wf
+theorem arDaxpyShape_zpLoops :
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel arDaxpyShape)) = 0 := by t_kernel_rfl
+theorem arDaxpyShape_stores :
+    countStoresTF (reifyFunc (Func.zeroPeel arDaxpyShape)) = 16 := by t_kernel_rfl
+theorem arDaxpyShape_folded_no_iv_ops :
+    countOpsTF isZextOrShl (postFoldCopy [i64, i64, i64]
+      (reifyFunc (Func.zeroPeel arDaxpyShape))) = 0 := by t_kernel_rfl
+
+/-- 16-trip `ar_dmul` constant `i | j` folding shape (`c[4 | j] = b[j]`, `0 ≤ j < 16`). -/
+def arDmulOrFoldShape : Func [i64, i64] [i64] := fun _ _ (c, b, ()) =>
+  .let_ (op1 (.copy i32) (.imm 4#32)) fun (ivI, ()) =>
+  loop1 (ts := [i32])
+    (fun loop (j, ()) =>
+      .let_ (op2 (.ult i32) (.var j) (.imm 16#32)) fun (cond, ()) =>
+      .jnz (.var cond)
+        (.let_ (op2 (.or i32) (.var ivI) (.var j)) fun (ij, ()) =>
+         .let_ (op1 (.zext 32 64) (.var ij)) fun (ij64, ()) =>
+         .let_ (op2 (.shl i64) (.var ij64) (.imm 3)) fun (offC, ()) =>
+         .let_ (op2 (.add i64) (.var c) (.var offC)) fun (pc, ()) =>
+         .let_ (op1 (.zext 32 64) (.var j)) fun (j64, ()) =>
+         .let_ (op2 (.shl i64) (.var j64) (.imm 3)) fun (offB, ()) =>
+         .let_ (op2 (.add i64) (.var b) (.var offB)) fun (pb, ()) =>
+         .load i64 (.var pb) fun bv =>
+         .store (t := i64) (.var bv) (.var pc)
+           (.let_ (op2 (.add i32) (.var j) (.imm 1#32)) fun (j', ()) =>
+            .jump loop (.var j', ())))
+        (.ret (.var c, ())))
+    (fun loop => .jump loop (.imm 0#32, ()))
+
+theorem arDmulOrFoldShape_zpLoops :
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel arDmulOrFoldShape)) = 0 := by t_kernel_rfl
+theorem arDmulOrFoldShape_folded_or_shl_zero :
+    countOpsTF isOrOrShl (postFoldCopy [i64, i64]
+      (reifyFunc (Func.zeroPeel arDmulOrFoldShape))) = 0 := by t_kernel_rfl
+
+-- Negative tests: non-constant, >16 trip, 0 trip, ule wrap, >28 body, nested loop, unrollN=0, j0
+def varInitLoop16 : Func [i64, i32] [i64] := fun _ _ (ptr, s0, ()) =>
+  loop1 (ts := [i32])
+    (fun loop (i, ()) =>
+      .let_ (op2 (.ult i32) (.var i) (.imm 16#32)) fun (cond, ()) =>
+      .jnz (.var cond)
+        (.let_ (op1 (.zext 32 64) (.var i)) fun (i64v, ()) =>
+         .let_ (op2 (.shl i64) (.var i64v) (.imm 3)) fun (off, ()) =>
+         .let_ (op2 (.add i64) (.var ptr) (.var off)) fun (addr, ()) =>
+         .store (t := i64) (.imm 0#64) (.var addr)
+           (.let_ (op2 (.add i32) (.var i) (.imm 1#32)) fun (i', ()) =>
+            .jump loop (.var i', ())))
+        (.ret (.var ptr, ())))
+    (fun loop => .jump loop (.var s0, ()))
+
+def constLoop17 : Func [i64] [i64] := mkArrStoreLoop32 true 0#32 17#32 false 0#64
+def constLoop0Trip : Func [i64] [i64] := mkArrStoreLoop32 true 16#32 16#32 false 0#64
+def constLoopUleWrap : Func [i64] [i64] :=
+  mkArrStoreLoop32 false 0xFFFFFFF8#32 0xFFFFFFFF#32 false 0#64
+
+def addChain32 {K : Ty → Type} {KL : List Ty → Type}
+    (n : Nat) (x : K i32) (k : K i32 → Expr K KL [i64]) : Expr K KL [i64] :=
+  match n with
+  | 0 => k x
+  | n + 1 => .let_ (op2 (.add i32) (.var x) (.imm 1#32)) fun (x', ()) => addChain32 n x' k
+
+def constLoopOverBody : Func [i64, i32] [i64] := fun _ _ (ptr, x, ()) =>
+  loop1 (ts := [i32])
+    (fun loop (i, ()) =>
+      .let_ (op2 (.ult i32) (.var i) (.imm 4#32)) fun (cond, ()) =>
+      .jnz (.var cond)
+        (addChain32 25 x fun v =>
+          .let_ (op1 (.zext 32 64) (.var i)) fun (i64v, ()) =>
+          .let_ (op2 (.shl i64) (.var i64v) (.imm 3)) fun (scaled, ()) =>
+          .let_ (op2 (.add i64) (.var ptr) (.var scaled)) fun (addr, ()) =>
+          .store (t := i64) (.imm 0#64) (.var addr)
+            (.let_ (op2 (.add i32) (.var v) (.var i)) fun (vi, ()) =>
+             .store (t := i32) (.var vi) (.var addr)
+               (.let_ (op2 (.add i32) (.var i) (.imm 1#32)) fun (i', ()) =>
+                .jump loop (.var i', ()))))
+        (.ret (.var ptr, ())))
+    (fun loop => .jump loop (.imm 0#32, ()))
+
+def constLoopNested : Func [i64, i64] [i64] := fun _ _ (ptr, n, ()) =>
+  loop1 (ts := [i32])
+    (fun loopO (i, ()) =>
+      .let_ (op2 (.ult i32) (.var i) (.imm 4#32)) fun (cO, ()) =>
+      .jnz (.var cO)
+        (loop1 (ts := [i64])
+          (fun loopI (j, ()) =>
+            .let_ (op2 (.ult i64) (.var j) (.var n)) fun (cI, ()) =>
+            .jnz (.var cI)
+              (.let_ (op2 (.add i64) (.var ptr) (.var j)) fun (a, ()) =>
+               .load (.bits 8) (.var a) fun _ =>
+               .let_ (op2 (.add i64) (.var j) (.imm 1#64)) fun (j', ()) =>
+               .jump loopI (.var j', ()))
+              (.let_ (op2 (.add i32) (.var i) (.imm 1#32)) fun (i', ()) =>
+               .jump loopO (.var i', ())))
+          (fun loopI => .jump loopI (.imm 0#64, ())))
+        (.ret (.var ptr, ())))
+    (fun loopO => .jump loopO (.imm 0#32, ()))
+
+theorem neg_varInit_keeps_loop :
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel varInitLoop16)) > 0 :=
+  of_decide_eq_true (by t_kernel_rfl)
+theorem neg_memsetZero8_keeps_loop :
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel memsetZero8)) = 2 := by decide
+theorem neg_trip17_keeps_loop :
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel constLoop17)) > 0 :=
+  of_decide_eq_true (by t_kernel_rfl)
+theorem neg_trip0_constUnroll_none :
+    (match reifyFunc constLoop0Trip with
+    | .group (sig := [ts0]) (.cons body .nil) k =>
+      (ZeroPeel.constUnrollSingle {} #[] ts0 body k).isNone
+    | _ => false) = true := by t_kernel_rfl
+theorem neg_uleWrap_constUnroll_none :
+    (match reifyFunc constLoopUleWrap with
+    | .group (sig := [ts0]) (.cons body .nil) k =>
+      (ZeroPeel.constUnrollSingle {} #[] ts0 body k).isNone
+    | _ => false) = true := by t_kernel_rfl
+theorem neg_overBudget_constUnroll_none :
+    (match reifyFunc constLoopOverBody with
+    | .group (sig := [ts0]) (.cons body .nil) k =>
+      (ZeroPeel.constUnrollSingle {} #[] ts0 body k).isNone
+    | _ => false) = true := by t_kernel_rfl
+theorem neg_overBudget_keeps_loop :
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel constLoopOverBody)) > 0 :=
+  of_decide_eq_true (by t_kernel_rfl)
+theorem neg_nested_keeps_loop :
+    ZeroPeel.zpLoops (reifyFunc (Func.zeroPeel constLoopNested)) > 0 :=
+  of_decide_eq_true (by t_kernel_rfl)
+theorem neg_unroll0_keeps_loop :
+    ZeroPeel.zpLoops (reifyFunc
+      (Func.zeroPeelWith { unrollN := 0, peelBudget := 0 } constLoop4Ult)) = 1 := by
+  t_kernel_rfl
+theorem neg_falseJ0_constUnroll_none :
+    let body : TFlat [i64] :=
+      .let_ (op2 (.ult i32) (.var 0) (.imm 4#32))
+        (.jnz (.var 0)
+          (.let_ (op2 (.add i32) (.var 1) (.imm 1#32)) (.jump (ts := [i32]) 0 (.var 0, ())))
+          (.jump (ts := [i32]) 0 (.var 1, ())))
+    let k : TFlat [i64] := .jump (ts := [i32]) 0 (.imm 0#32, ())
+    (ZeroPeel.constUnrollSingle {} #[] [i32] body k).isNone = true := by
+  dsimp only
+  t_kernel_rfl
+
+#print axioms LeanQbe.T.ZeroPeelTest.constLoop4Ult_zeroPeel_wf
+#print axioms LeanQbe.T.ZeroPeelTest.constLoop4Ult_zeroPeel_callsOk
+#print axioms LeanQbe.T.ZeroPeelTest.constLoop4Ult_zeroPeel_spec
+#print axioms LeanQbe.T.ZeroPeelTest.arDzeroPeeledShape_zeroPeel_wf
+#print axioms LeanQbe.T.ZeroPeelTest.arDzeroPeeledShape_zeroPeel_callsOk
+#print axioms LeanQbe.T.ZeroPeelTest.arDaxpyShape_zeroPeel_wf
+#print axioms LeanQbe.T.ZeroPeelTest.arDzeroPeeledShape_folded_no_iv_ops
 
 end LeanQbe.T.ZeroPeelTest
