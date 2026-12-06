@@ -20,11 +20,11 @@
 #   CHECK_RDEPS_MAX=<N>
 #       Maximum reverse-dependency closure size allowed for `rdeps` before failing closed
 #       (default: `250`).
-#   LAKE_JOBS=<N>
+#   LAKE_JOBS=<N|auto>
 #       Sets `LEAN_NUM_THREADS=$LAKE_JOBS` for Step 1 `lake build` (defaults to
-#       `${LEAN_NUM_THREADS:-6}` so uncapped runs never spawn `nproc` `lean` workers;
-#       Lake 5.0 controls build concurrency via `LEAN_NUM_THREADS`, as `lake build -j`
-#       does not exist).
+#       `${LEAN_NUM_THREADS:-auto}`: adaptive from idle cores & MemAvailable keeping
+#       >= 32 GiB free; explicit integer `LAKE_JOBS` or `LEAN_NUM_THREADS` is always
+#       respected). Lake 5.0 controls build concurrency via `LEAN_NUM_THREADS`.
 #   CHECK_LOCK_FILE=<path>
 #       Advisory `flock` lockfile serializing heavy Step 1 `lake build` (`full|x64|arm64`)
 #       (default: `/tmp/leanqbe_check_build.lock`). Fast-lane `rdeps` builds use a 2-slot
@@ -63,17 +63,25 @@ cd "$ROOT"
 
 # shellcheck source=scripts/common.sh
 source "$ROOT/scripts/common.sh"
-leanqbe_export_lake_cache
+leanqbe_export_lake_cache "$ROOT"
 
 classify_stdin() {
   python3 -B "$ROOT/scripts/lean_imports.py" classify-stdin
 }
 
 MODE="run"
+CLI_JOBS=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --classify-stdin) MODE="classify_stdin"; shift ;;
     --print-scope) MODE="print_scope"; shift ;;
+    -j|--jobs)
+      [ $# -ge 2 ] && [ -n "$2" ] || { echo "check.sh: $1 requires a non-empty argument" >&2; exit 2; }
+      CLI_JOBS="$2"; shift 2 ;;
+    --jobs=*)
+      CLI_JOBS="${1#--jobs=}"
+      [ -n "$CLI_JOBS" ] || { echo "check.sh: --jobs requires a non-empty argument" >&2; exit 2; }
+      shift ;;
     -h|--help)
       sed -n '2,51p' "${BASH_SOURCE[0]}"
       exit 0 ;;
@@ -90,7 +98,7 @@ fi
 
 BUILD_TIMEOUT="${BUILD_TIMEOUT:-3600}"
 LEAN_TIMEOUT="${LEAN_TIMEOUT:-600}"
-LAKE_JOBS="${LAKE_JOBS:-${LEAN_NUM_THREADS:-6}}"
+LAKE_JOBS="${CLI_JOBS:-${LAKE_JOBS:-${LEAN_NUM_THREADS:-auto}}}"
 USER_CHECK_LOCK_FILE="${CHECK_LOCK_FILE+set}"
 USER_CHECK_MEM_MAX="${CHECK_MEM_MAX+set}"
 CHECK_LOCK_FILE="${CHECK_LOCK_FILE:-/tmp/leanqbe_check_build.lock}"
@@ -297,12 +305,34 @@ else
   TARGETS+=("${SCOPED_TESTS[@]}")
 fi
 
+LAKE_JOBS_WAS_AUTO=0
+if [ "$LAKE_JOBS" = "auto" ]; then
+  LAKE_JOBS_WAS_AUTO=1
+  if [ "$RESOLVED_SCOPE" = "rdeps" ]; then
+    LAKE_JOBS="$(leanqbe_adaptive_jobs 8)"
+  else
+    LAKE_JOBS="$(leanqbe_adaptive_jobs 16)"
+  fi
+fi
+
 ACTIVE_MEM_MAX="$CHECK_MEM_MAX"
 if [ "$RESOLVED_SCOPE" = "rdeps" ] && [ -z "$USER_CHECK_MEM_MAX" ]; then
   ACTIVE_MEM_MAX="$CHECK_FAST_MEM_MAX"
+elif [ -z "$USER_CHECK_MEM_MAX" ] && [ "$LAKE_JOBS_WAS_AUTO" -eq 1 ]; then
+  ACTIVE_MEM_MAX="$(leanqbe_adaptive_mem_gib "$LAKE_JOBS" 48 64)G"
 fi
 
 echo "== 1. build (warnings as errors, LAKE_JOBS=$LAKE_JOBS, MemoryMax=$ACTIVE_MEM_MAX): ${TARGETS[*]}"
+if [ "${LEANQBE_NO_SINGLEFLIGHT:-0}" != "1" ] && leanqbe_targets_need_singleflight "${TARGETS[@]}"; then
+  echo "   single-flight check for heavy cert roots (LAKE_CACHE_DIR=${LAKE_CACHE_DIR:-<default>})"
+  sf_rc=0
+  leanqbe_maybe_singleflight "$ROOT" "$LAKE_JOBS" "$ACTIVE_MEM_MAX" "$BUILD_TIMEOUT" 1 -- "${TARGETS[@]}" \
+    >"$TMP/singleflight.log" 2>&1 || sf_rc=$?
+  [ -s "$TMP/singleflight.log" ] && tail -n 40 "$TMP/singleflight.log"
+  if [ "$sf_rc" -ne 0 ]; then
+    echo "   single-flight holder exited with $sf_rc; running scoped lake build for full diagnostics"
+  fi
+fi
 cgroup_lock_args=()
 if [ "$RESOLVED_SCOPE" = "rdeps" ] && [ -z "$USER_CHECK_LOCK_FILE" ]; then
   cgroup_lock_args=(--fast-lock "$CHECK_FAST_LOCK_PREFIX")

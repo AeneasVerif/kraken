@@ -54,28 +54,46 @@ class TestBuildBounded(unittest.TestCase):
         self.assertEqual(res.returncode, 0, f"bash -n failed: {res.stderr}")
 
     def test_default_args_dry_run(self) -> None:
-        res = _run_build_bounded("--dry-run", "LeanQbeCore")
+        # Adaptive default (`-j auto`): deterministic under overridden host stats.
+        res = _run_build_bounded(
+            "--dry-run",
+            "LeanQbeCore",
+            env={
+                "LEANQBE_TEST_NPROC": "64",
+                "LEANQBE_TEST_LOAD1": "16.0",
+                "LEANQBE_TEST_MEM_AVAIL_MIB": "65536",
+            },
+        )
         self.assertEqual(res.returncode, 0, f"stdout: {res.stdout}\nstderr: {res.stderr}")
         out = res.stdout.strip()
 
-        # Exact command line verification (LEAN_NUM_THREADS=1, no -j on lake build)
+        # 64 GiB avail - 32 GiB reserve = 32 GiB -> 8 jobs, MemoryMax=32G.
         expected = (
+            "timeout 600 systemd-run --user --scope --quiet --slice=leanqbe-builds.slice "
+            "-p MemoryMax=32G -p MemorySwapMax=0 -p OOMPolicy=kill "
+            "env LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true "
+            "LEAN_NUM_THREADS=8 lake build --wfail LeanQbeCore"
+        )
+        self.assertEqual(out, expected)
+
+        # Explicit `-j 1` keeps exact 1-thread / 18G behavior.
+        res_j1 = _run_build_bounded("-j", "1", "--dry-run", "LeanQbeCore")
+        self.assertEqual(res_j1.returncode, 0, res_j1.stderr)
+        expected_j1 = (
             "timeout 600 systemd-run --user --scope --quiet --slice=leanqbe-builds.slice "
             "-p MemoryMax=18G -p MemorySwapMax=0 -p OOMPolicy=kill "
             "env LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true "
             "LEAN_NUM_THREADS=1 lake build --wfail LeanQbeCore"
         )
-        self.assertEqual(out, expected)
+        self.assertEqual(res_j1.stdout.strip(), expected_j1)
 
         # Verify key individual flags and guards
         self.assertIn("timeout 600", out)
         self.assertIn("systemd-run --user --scope --quiet --slice=leanqbe-builds.slice", out)
-        self.assertIn("MemoryMax=18G", out)
         self.assertIn("MemorySwapMax=0", out)
         self.assertIn("OOMPolicy=kill", out)
         self.assertIn("LAKE_ARTIFACT_CACHE=true", out)
         self.assertIn("LAKE_RESTORE_ARTIFACTS=true", out)
-        self.assertIn("LEAN_NUM_THREADS=1", out)
         self.assertIn("lake build --wfail", out)
         self.assertNotIn("lake build -j", out)
         self.assertTrue(out.endswith("LeanQbeCore"))
@@ -327,6 +345,8 @@ class TestBuildBounded(unittest.TestCase):
                 self.assertIn(f"{opt} requires a non-empty argument", res_missing.stderr)
 
     def test_real_smoke_build(self) -> None:
+        if os.environ.get("CHECK_NO_LAKE_TESTS") == "1":
+            self.skipTest("CHECK_NO_LAKE_TESTS=1")
         # Real non---dry-run smoke execution with fine-grained target LeanQbeTest.T.Smoke
         res = _run_build_bounded("-j", "1", "-m", "12G", "LeanQbeTest.T.Smoke")
         self.assertEqual(

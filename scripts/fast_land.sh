@@ -6,22 +6,28 @@ set -uo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: scripts/fast_land.sh [--fast|--skip-tests] [--dry-run] <staging_worktree> <branch_or_commit>
+Usage: scripts/fast_land.sh [--fast|--skip-tests] [--warm-cache|--no-warm-cache] [--dry-run] <staging_worktree> <branch_or_commit>
   --fast, --skip-tests  Run scripts/check.sh only; skip parallel runtime test suites.
+  --warm-cache          Start non-blocking scripts/warm_main_cache.sh after a green landing.
+  --no-warm-cache       Disable post-landing warm_main_cache.sh even if FAST_LAND_WARM_CACHE=1.
   --dry-run             Verify git state and print actions without mutating repo or running checks.
 Env:
   LAND_BRANCH           Target branch name for validation / detached CAS update (default: leanqbe/main)
   CHECK_SCOPE           Passed to scripts/check.sh (default: auto)
   FAST_LAND_RSYNC=1     Opt in to legacy 6-pass rsync of .lake/build (default: Lake artifact cache)
+  FAST_LAND_WARM_CACHE=1 Opt in to non-blocking post-landing scripts/warm_main_cache.sh
 EOF
 }
 
 SKIP_TESTS=0
 DRY_RUN=0
+WARM_CACHE="${FAST_LAND_WARM_CACHE:-0}"
 POSITIONAL=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --fast|--skip-tests) SKIP_TESTS=1; shift ;;
+    --warm-cache) WARM_CACHE=1; shift ;;
+    --no-warm-cache) WARM_CACHE=0; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
     -*) echo "fast_land: unknown option: $1" >&2; usage >&2; exit 2 ;;
@@ -41,8 +47,19 @@ cd "$ROOT" || exit 2
 
 # shellcheck source=scripts/common.sh
 source "$ROOT/scripts/common.sh"
-leanqbe_export_lake_cache
+leanqbe_export_lake_cache "$ROOT"
 leanqbe_register_traps
+
+maybe_warm_main_cache() {
+  [ "$WARM_CACHE" = "1" ] || return 0
+  [ -x "$ROOT/scripts/warm_main_cache.sh" ] || return 0
+  local warm_ref="refs/heads/$LAND_BRANCH"
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "[dry-run] $ROOT/scripts/warm_main_cache.sh --background --ref $warm_ref"
+  else
+    "$ROOT/scripts/warm_main_cache.sh" --background --ref "$warm_ref" || true
+  fi
+}
 
 CHECK_TIMEOUT="${CHECK_TIMEOUT:-3600}"
 TEST_TIMEOUT="${TEST_TIMEOUT:-1800}"
@@ -200,6 +217,7 @@ fi
 
 if [ "$SKIP_TESTS" -eq 1 ]; then
   echo "== fast_land: --fast/--skip-tests set; skipping runtime test suites"
+  maybe_warm_main_cache
   exit 0
 fi
 
@@ -207,11 +225,13 @@ fi
 mapfile -t cmds < <(timeout 30 python3 -B "$ROOT/scripts/select_tests.py" --root "$ROOT" "$MAIN_SHA" "$TARGET_SHA")
 if [ "${#cmds[@]}" -eq 0 ]; then
   echo "== fast_land: proof-only/doc-only diff (0 runtime suites needed) — ALL PASSED"
+  maybe_warm_main_cache
   exit 0
 fi
 
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "[dry-run] selected runtime suites (${#cmds[@]}): ${cmds[*]}"
+  maybe_warm_main_cache
   exit 0
 fi
 
@@ -231,10 +251,14 @@ for c in "${cmds[@]}"; do
 done
 
 if [ "$needs_kissat_warm" -eq 1 ]; then
-  echo "== fast_land: warming extra kissat test imports"
+  warm_jobs="${LAKE_JOBS:-${LEAN_NUM_THREADS:-auto}}"
+  if [ "$warm_jobs" = "auto" ]; then
+    warm_jobs="$(leanqbe_adaptive_jobs 12)"
+  fi
+  echo "== fast_land: warming extra kissat test imports (jobs=$warm_jobs)"
   run_cgroup --mem "${CHECK_MEM_MAX:-48G}" --unit-prefix leanqbe-land \
     --timeout "$CHECK_TIMEOUT" --log "$LOG_DIR/prebuild.log" -- \
-    env "LEAN_NUM_THREADS=${LAKE_JOBS:-${LEAN_NUM_THREADS:-6}}" lake build --wfail \
+    env "LEAN_NUM_THREADS=$warm_jobs" lake build --wfail \
     LeanQbe.T.Examples.Kissat.Solver LeanQbe.T.Examples.Kissat.Plain \
     LeanQbe.T.Examples.Kissat.Src.Full \
     LeanQbe.T.PrintCpp LeanQbe.T.Driver LeanQbe.T.Amd64.Targ LeanQbe.T.Arm64.Targ \
@@ -283,6 +307,7 @@ for i in "${!cmds[@]}"; do
 done
 
 if [ "$fail" -eq 0 ]; then
+  maybe_warm_main_cache
   echo "== fast_land: ALL PASSED"
 else
   echo "== fast_land: FAILED" >&2
