@@ -264,43 +264,138 @@ def tblocksRets {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → N
   | _, .cons b bs => tflatRets b + tblocksRets bs
 end
 
+/-- Decidable boolean equality on `Tup Val ts`. -/
+def tupValBeq : {ts : List Ty} → Tup Val ts → Tup Val ts → Bool
+  | [], (), () => true
+  | t :: _, (a, as), (b, bs) =>
+    (match Val.decEq t a b with | isTrue _ => true | isFalse _ => false) && tupValBeq as bs
+
+/-- Extract all-immediate tuple values `Tup Val ts` from `Tup (Arg V) ts`, returning `none` if
+any element is a `.var`. -/
+def tupImm? {V : Ty → Type} : {ts : List Ty} → Tup (Arg V) ts → Option (Tup Val ts)
+  | [], () => some ()
+  | _ :: _, (.imm c, rest) => (tupImm? rest).map fun r => (c, r)
+  | _ :: _, (.var _, _) => none
+
+/-- Convert `Tup Val ts` into an all-immediate `Tup (Arg V) ts`. -/
+def tupOfImm {V : Ty → Type} : {ts : List Ty} → Tup Val ts → Tup (Arg V) ts
+  | [], () => ()
+  | _ :: _, (c, cs) => (.imm c, tupOfImm cs)
+
+/-- Increment count of constant return tuple `c` in `acc`, preserving first-seen order. -/
+def addRetConst {rs : List Ty} (c : Tup Val rs) :
+    List (Tup Val rs × Nat) → List (Tup Val rs × Nat)
+  | [] => [(c, 1)]
+  | (c', n) :: rest =>
+    if tupValBeq c' c then (c', n + 1) :: rest
+    else (c', n) :: addRetConst c rest
+
 mutual
-/-- Replace all `.ret vs` with `.jump exit_lbl vs` throughout an `Expr`. -/
-def Expr.mergeRets {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (exit_lbl : L rs) : Expr V L rs → Expr V L rs
-  | .let_ op k => .let_ op fun xs => (k xs).mergeRets exit_lbl
-  | .load t a k => .load t a fun v => (k v).mergeRets exit_lbl
-  | .store v a k => .store v a (k.mergeRets exit_lbl)
-  | .call f args k => .call f args fun xs => (k xs).mergeRets exit_lbl
-  | .jnz c t e => .jnz c (t.mergeRets exit_lbl) (e.mergeRets exit_lbl)
+/-- Collect occurrence counts of all-immediate `.ret` tuples inside a `TFlat` AST. -/
+def collectRetConsts {rs : List Ty} :
+    TFlat rs → List (Tup Val rs × Nat) → List (Tup Val rs × Nat)
+  | .let_ _ k, acc | .load _ _ k, acc | .store _ _ k, acc | .call _ _ _ k, acc =>
+    collectRetConsts k acc
+  | .jnz _ t e, acc => collectRetConsts e (collectRetConsts t acc)
+  | .jump _ _, acc | .exit _ _, acc | .hlt, acc => acc
+  | .ret vs, acc =>
+    match tupImm? vs with
+    | some c => addRetConst c acc
+    | none => acc
+  | .group bodies k, acc => collectRetConsts k (collectRetConstsB bodies acc)
+
+/-- Block-list companion of `collectRetConsts`. -/
+def collectRetConstsB {rs : List Ty} :
+    {sig : List (List Ty)} → TBlocks rs sig → List (Tup Val rs × Nat) → List (Tup Val rs × Nat)
+  | _, .nil, acc => acc
+  | _, .cons b bs, acc => collectRetConstsB bs (collectRetConsts b acc)
+end
+
+/-- All-immediate return tuples occurring at `≥ 2` `.ret` sites (empty for void `rs = []`). -/
+def sharedRetConsts {rs : List Ty} (tf : TFlat rs) : List (Tup Val rs) :=
+  if rs.isEmpty then []
+  else (collectRetConsts tf []).filterMap fun (c, n) => if n ≥ 2 then some c else none
+
+/-- Block-parameter signature list for zero-parameter constant-return trampolines. -/
+def constRetSig {rs : List Ty} (consts : List (Tup Val rs)) : List (List Ty) :=
+  consts.map fun _ => []
+
+/-- Build zero-parameter constant-return trampoline blocks `{ jump exit_lbl K }`. -/
+def mkConstRetBlocks {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (exit_lbl : L rs) : (consts : List (Tup Val rs)) → Blocks V L rs (constRetSig consts)
+  | [] => .nil
+  | c :: cs => .cons (fun () => .jump exit_lbl (tupOfImm c)) (mkConstRetBlocks exit_lbl cs)
+
+/-- Lookup the trampoline label for all-immediate return tuple `v`. -/
+def lookupConstLbl {L : List Ty → Type} {rs : List Ty} :
+    (consts : List (Tup Val rs)) → Tup L (constRetSig consts) → Tup Val rs → Option (L [])
+  | [], _, _ => none
+  | c :: cs, (l, ls), v =>
+    if tupValBeq c v then some l else lookupConstLbl cs ls v
+
+mutual
+/-- Replace all `.ret vs` with a jump to a matching shared constant-return trampoline in `cLbls`
+(when `vs` is all-immediate and listed in `consts`) or to `exit_lbl` otherwise. -/
+def Expr.mergeRetsWith {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (exit_lbl : L rs) (consts : List (Tup Val rs))
+    (cLbls : Tup L (constRetSig consts)) : Expr V L rs → Expr V L rs
+  | .let_ op k => .let_ op fun xs => (k xs).mergeRetsWith exit_lbl consts cLbls
+  | .load t a k => .load t a fun v => (k v).mergeRetsWith exit_lbl consts cLbls
+  | .store v a k => .store v a (k.mergeRetsWith exit_lbl consts cLbls)
+  | .call f args k => .call f args fun xs => (k xs).mergeRetsWith exit_lbl consts cLbls
+  | .jnz c t e =>
+    .jnz c (t.mergeRetsWith exit_lbl consts cLbls) (e.mergeRetsWith exit_lbl consts cLbls)
   | .jump j args => .jump j args
-  | .ret vs => .jump exit_lbl vs
+  | .ret vs =>
+    match tupImm? vs with
+    | some v =>
+      match lookupConstLbl consts cLbls v with
+      | some cl => .jump cl ()
+      | none => .jump exit_lbl vs
+    | none => .jump exit_lbl vs
   | .exit f args => .exit f args
   | .hlt => .hlt
   | .group bodies k =>
-    .group (fun Js => (bodies Js).mergeRets exit_lbl)
-      (fun Js => (k Js).mergeRets exit_lbl)
+    .group (fun Js => (bodies Js).mergeRetsWith exit_lbl consts cLbls)
+      (fun Js => (k Js).mergeRetsWith exit_lbl consts cLbls)
+
+/-- Block-list companion of `Expr.mergeRetsWith`. -/
+def Blocks.mergeRetsWith {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (exit_lbl : L rs) (consts : List (Tup Val rs))
+    (cLbls : Tup L (constRetSig consts)) :
+    {sig : List (List Ty)} → Blocks V L rs sig → Blocks V L rs sig
+  | _, .nil => .nil
+  | _, .cons b bs =>
+    .cons (fun xs => (b xs).mergeRetsWith exit_lbl consts cLbls)
+      (bs.mergeRetsWith exit_lbl consts cLbls)
+end
+
+/-- Replace all `.ret vs` with `.jump exit_lbl vs` throughout an `Expr`. -/
+def Expr.mergeRets {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (exit_lbl : L rs) (e : Expr V L rs) : Expr V L rs :=
+  e.mergeRetsWith exit_lbl [] ()
 
 /-- Block-list companion of `Expr.mergeRets`. -/
 def Blocks.mergeRets {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (exit_lbl : L rs) : {sig : List (List Ty)} → Blocks V L rs sig → Blocks V L rs sig
-  | _, .nil => .nil
-  | _, .cons b bs =>
-    .cons (fun xs => (b xs).mergeRets exit_lbl) (bs.mergeRets exit_lbl)
-end
+    (exit_lbl : L rs) {sig : List (List Ty)} (bs : Blocks V L rs sig) : Blocks V L rs sig :=
+  bs.mergeRetsWith exit_lbl [] ()
 
-/-- Unified Epilogue Merging (`Func.mergeRets`): when a function has `≥ 2` `.ret` sites,
-rewrite the body into a single outer `Expr.group` with one shared exit join block
-`exit_blk(ret_vals) -> .ret ret_vals`, replacing every interior `.ret xs` with
-`.jump exit_blk xs`. Single-return (`retCount ≤ 1`) functions bypass rewriting without
-modifying the body. -/
+/-- Unified Epilogue & Constant-Return Trampoline Merging (`Func.mergeRets`): when a function has
+`≥ 2` `.ret` sites, rewrite the body into a single outer `Expr.group` with one shared exit join
+block `exit_blk(ret_vals) -> .ret ret_vals` plus one zero-parameter trampoline block
+`const_blk() -> .jump exit_blk K` for each all-immediate return tuple `K` used at `≥ 2` sites,
+redirecting matching constant returns to their shared trampoline and all other returns to
+`exit_blk`. Single-return (`retCount ≤ 1`) functions bypass rewriting without modifying the body. -/
 def Func.mergeRets {as rs : List Ty} (f : Func as rs) : Func as rs :=
   let tf := reifyFunc f
   if tflatRets tf ≥ 2 then
+    let consts := sharedRetConsts tf
     fun V L params =>
-      .group (sig := [rs])
-        (fun (_, ()) => .cons (fun r_params => .ret (toArgTup r_params)) .nil)
-        (fun (exit_lbl, ()) => (f V L params).mergeRets exit_lbl)
+      .group (sig := rs :: constRetSig consts)
+        (fun (exit_lbl, _) =>
+          .cons (fun r_params => .ret (toArgTup r_params))
+            (mkConstRetBlocks exit_lbl consts))
+        (fun (exit_lbl, cLbls) => (f V L params).mergeRetsWith exit_lbl consts cLbls)
   else f
 
 /-- Pre-`Legal` value-optimization core (`fold → canon → copy → gvn → copy → fold`). -/
@@ -545,10 +640,13 @@ theorem Func.mergeRets_eq {as rs : List Ty} (f : Func as rs) :
     Func.mergeRets f =
       let tf := reifyFunc f
       if tflatRets tf ≥ 2 then
+        let consts := sharedRetConsts tf
         fun V L params =>
-          .group (sig := [rs])
-            (fun (_, ()) => .cons (fun r_params => .ret (toArgTup r_params)) .nil)
-            (fun (exit_lbl, ()) => (f V L params).mergeRets exit_lbl)
+          .group (sig := rs :: constRetSig consts)
+            (fun (exit_lbl, _) =>
+              .cons (fun r_params => .ret (toArgTup r_params))
+                (mkConstRetBlocks exit_lbl consts))
+            (fun (exit_lbl, cLbls) => (f V L params).mergeRetsWith exit_lbl consts cLbls)
       else f :=
   rfl
 

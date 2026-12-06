@@ -40,18 +40,18 @@ private theorem idxArg_add2_self {t : Ty} (d : Nat) :
 
 private theorem arSweep_let_eq {V : Ty → Type} {L : List Ty → Type} {ts rs : List Ty}
     (curD next : Nat) (plan : LoopTree) (op : Op (ARVal V) ts)
-    (k : Tup (ARVal V) ts → Expr (ARVal V) L rs) :
-    addrRangeSweep curD next plan (.let_ op k) =
+    (k : Tup (ARVal V) ts → Expr (ARVal V) L rs) (sameDepth : Bool) :
+    addrRangeSweep curD next plan (.let_ op k) sameDepth =
       let kPlan := plan.step1
       let foldD := plan.foldDisp
-      match op.arStep curD next with
-      | .elim res => addrRangeSweep curD next kPlan (k res)
+      match op.arStep curD next sameDepth with
+      | .elim res => addrRangeSweep curD next kPlan (k res) sameDepth
       | .emit1 op' wrap =>
-        .let_ op' fun xs => addrRangeSweep curD (next + ts.length) kPlan (k (wrap xs))
+        .let_ op' fun xs => addrRangeSweep curD (next + ts.length) kPlan (k (wrap xs)) sameDepth
       | .rangeSubCmp w o x lo width outD =>
         .let_ (op2 (.sub (.bits w)) x (.imm lo)) fun (t, ()) =>
         .let_ (op2 (.cmp o (.bits w)) (.var t) (.imm width)) fun (r, ()) =>
-        addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh r next outD, ()))
+        addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh r next outD, ())) sameDepth
       | .addrShl n isSub base inv iv ivD sh _ disp =>
         .let_ (op2 (.shl (.bits n)) inv (.imm (BitVec.ofNat n sh))) fun (t1, ()) =>
         .let_ (op2 (if isSub then .sub (.bits n) else .add (.bits n)) base (.var t1))
@@ -59,65 +59,76 @@ private theorem arSweep_let_eq {V : Ty → Type} {L : List Ty → Type} {ts rs :
         if disp == 0#n then
           .let_ (op2 (.shl (.bits n)) iv (.imm (BitVec.ofNat n sh))) fun (t3, ()) =>
           .let_ (op2 (.add (.bits n)) (.var t2) (.var t3)) fun (t4, ()) =>
-          addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t4 next ivD, ()))
+          addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t4 next ivD, ())) sameDepth
         else if foldD then
           .let_ (op2 (.add (.bits n)) (.var t2) (.imm disp)) fun (t2d, ()) =>
           .let_ (op2 (.shl (.bits n)) iv (.imm (BitVec.ofNat n sh))) fun (t3, ()) =>
           .let_ (op2 (.add (.bits n)) (.var t2d) (.var t3)) fun (t4, ()) =>
-          addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t4 next ivD, ()))
+          addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t4 next ivD, ())) sameDepth
         else
           .let_ (op2 (.shl (.bits n)) iv (.imm (BitVec.ofNat n sh))) fun (t3, ()) =>
           .let_ (op2 (.add (.bits n)) (.var t2) (.var t3)) fun (t4, ()) =>
           .let_ (op2 (.add (.bits n)) (.var t4) (.imm disp)) fun (t5, ()) =>
-          addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t5 next ivD, ()))
+          addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t5 next ivD, ())) sameDepth
       | .addrPlain n isSub base inv iv invD ivD disp =>
         .let_ (op2 (if isSub then .sub (.bits n) else .add (.bits n)) base inv) fun (t1, ()) =>
         if disp == 0#n then
           .let_ (op2 (.add (.bits n)) (.var t1) iv) fun (t2, ()) =>
           addrRangeSweep curD (next + 1) kPlan
             (k (⟨.var t2, .var next, ivD,
-              { addr? := some (.addVV (.var t1) invD iv ivD 0#n) }⟩, ()))
+              { addr? := some (.addVV (.var t1) invD iv ivD 0#n) }⟩, ())) sameDepth
         else if foldD then
           .let_ (op2 (.add (.bits n)) (.var t1) (.imm disp)) fun (t1d, ()) =>
           .let_ (op2 (.add (.bits n)) (.var t1d) iv) fun (t2, ()) =>
           addrRangeSweep curD (next + 1) kPlan
             (k (⟨.var t2, .var next, ivD,
-              { addr? := some (.addVV (.var t1d) invD iv ivD 0#n) }⟩, ()))
+              { addr? := some (.addVV (.var t1d) invD iv ivD 0#n) }⟩, ())) sameDepth
         else
           .let_ (op2 (.add (.bits n)) (.var t1) iv) fun (t2, ()) =>
           .let_ (op2 (.add (.bits n)) (.var t2) (.imm disp)) fun (t3, ()) =>
           addrRangeSweep curD (next + 1) kPlan
             (k (⟨.var t3, .var next, ivD,
-              { addr? := some (.addVV (.var t1) invD iv ivD disp) }⟩, ())) := by
+              { addr? := some (.addVV (.var t1) invD iv ivD disp) }⟩, ())) sameDepth
+      | .addrAddDisp n base scaled outD disp =>
+        .let_ (op2 (.add (.bits n)) base scaled) fun (t1, ()) =>
+        .let_ (op2 (.add (.bits n)) (.var t1) (.imm disp)) fun (t2, ()) =>
+        addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t2 next outD, ())) sameDepth
+      | .addrShlDisp n base idx outD sh _ disp =>
+        .let_ (op2 (.shl (.bits n)) idx (.imm (BitVec.ofNat n sh))) fun (t0, ()) =>
+        .let_ (op2 (.add (.bits n)) base (.var t0)) fun (t1, ()) =>
+        .let_ (op2 (.add (.bits n)) (.var t1) (.imm disp)) fun (t2, ()) =>
+        addrRangeSweep curD (next + 1) kPlan (k (ARVal.fresh t2 next outD, ())) sameDepth := by
   rw [addrRangeSweep.eq_def]; dsimp only
-  cases op.arStep curD next <;> rfl
+  cases op.arStep curD next sameDepth <;> rfl
 
 private theorem arSweep_jnz_eq {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (curD next : Nat) (plan : LoopTree) (c : Arg (ARVal V) .bool) (t e : Expr (ARVal V) L rs) :
-    addrRangeSweep curD next plan (.jnz c t e) =
+    (curD next : Nat) (plan : LoopTree) (c : Arg (ARVal V) .bool) (t e : Expr (ARVal V) L rs)
+    (sameDepth : Bool) :
+    addrRangeSweep curD next plan (.jnz c t e) sameDepth =
       let (pt, pe) := plan.step2
       match c.arOut with
-      | .imm true => addrRangeSweep curD next pt t
-      | .imm false => addrRangeSweep curD next pe e
-      | .var v => .jnz (.var v) (addrRangeSweep curD next pt t)
-          (addrRangeSweep curD next pe e) := by
+      | .imm true => addrRangeSweep curD next pt t sameDepth
+      | .imm false => addrRangeSweep curD next pe e sameDepth
+      | .var v => .jnz (.var v) (addrRangeSweep curD next pt t sameDepth)
+          (addrRangeSweep curD next pe e sameDepth) := by
   rw [addrRangeSweep.eq_def]; dsimp only
   cases c.arOut with | imm b => cases b <;> rfl | var _ => rfl
 
-private theorem addrRangeSweepFlat_both :
+private theorem addrRangeSweepFlat_both (sameDepth : Bool) :
     (∀ {rs : List Ty} (tf : TFlat rs) {Γ Δ vs ls inD outD inE}
       (s : Nat × Nat × LoopTree),
       CtxTypes Γ vs → CtxTypes Δ ls → CtxLevels ls →
       TrieCtxMatch inD inE vs → tf.wfCheck Γ Δ = true →
-      toTFlat (addrRangeSweep s.1 s.2.1 s.2.2 (denote (ARVal K) KL tf vs ls)) outD ls.length =
-        addrRangeSweepFlat s.1 s.2.1 s.2.2 tf inD inE outD) ∧
+      toTFlat (addrRangeSweep s.1 s.2.1 s.2.2 (denote (ARVal K) KL tf vs ls) sameDepth)
+          outD ls.length =
+        addrRangeSweepFlat s.1 s.2.1 s.2.2 tf inD inE outD sameDepth) ∧
     (∀ {rs : List Ty} {sig : List (List Ty)} (tb : TBlocks rs sig)
       {Γ Δ vs ls inD outD inE} (sb : Nat × Nat × LoopBlocks),
       CtxTypes Γ vs → CtxTypes Δ ls → CtxLevels ls →
       TrieCtxMatch inD inE vs → tb.wfCheck Γ Δ = true →
-      toTBlocks (addrRangeSweepB sb.1 sb.2.1 sb.2.2 (denoteB (ARVal K) KL tb vs ls))
+      toTBlocks (addrRangeSweepB sb.1 sb.2.1 sb.2.2 (denoteB (ARVal K) KL tb vs ls) sameDepth)
           outD ls.length =
-        addrRangeSweepBFlat sb.1 sb.2.1 sb.2.2 tb inD inE outD) := by
+        addrRangeSweepBFlat sb.1 sb.2.1 sb.2.2 tb inD inE outD sameDepth) := by
   refine klSim_mutual ⟨
     fun ⟨curD, next, plan⟩ op k hΓ _ _ hm hwf ih => by
       obtain ⟨ha, hk⟩ := wf_let hwf
@@ -125,7 +136,7 @@ private theorem addrRangeSweepFlat_both :
       rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm op.args ha]
       dsimp only; rw [addrRangeSweepFlat.eq_def, arSweep_let_eq]; dsimp only
       cases hst : ({ code := op.code, args := resolveEnvArgs _ _ op.args } : Op (ARVal K) _).arStep
-          curD next with
+          curD next sameDepth with
       | elim res =>
         dsimp only
         exact ih (curD, next, plan.step1) (ctxTypes_pushTup_rev _ hΓ)
@@ -166,7 +177,18 @@ private theorem addrRangeSweepFlat_both :
               idxArgs, op2, Tup.levels, List.length, idxArg_imm_eq, idxArg_succ_self,
               Nat.zero_add, Nat.add_assoc, show (1 : Nat) + 1 = 2 from rfl]
             t_congr_let (ih (curD, next + 1, plan.step1) (ctxTypes_pushTup_rev _ hΓ)
-              (trieCtxMatch_insertTupEnv hm (ts := [.bits n]) _) hk)),
+              (trieCtxMatch_insertTupEnv hm (ts := [.bits n]) _) hk))
+      | addrAddDisp n base scaled outD' disp =>
+        simp only [applyARStep, toTFlat, idxArgs, op2, Tup.levels, List.length,
+          idxArg_imm_eq, idxArg_succ_self, Nat.zero_add, Nat.add_assoc]
+        t_congr_let (ih (curD, next + 1, plan.step1) (ctxTypes_pushTup_rev _ hΓ)
+          (trieCtxMatch_insertTupEnv hm (ts := [.bits n]) _) hk)
+      | addrShlDisp n base idx outD' sh _ disp =>
+        simp only [applyARStep, toTFlat, idxArgs, op2, Tup.levels, List.length,
+          idxArg_imm_eq, idxArg_succ_self, Nat.zero_add, Nat.add_assoc,
+          show (1 : Nat) + 1 = 2 from rfl]
+        t_congr_let (ih (curD, next + 1, plan.step1) (ctxTypes_pushTup_rev _ hΓ)
+          (trieCtxMatch_insertTupEnv hm (ts := [.bits n]) _) hk),
     fun ⟨curD, next, plan⟩ t a k hΓ _ _ hm hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       simp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hm a ha]
@@ -238,7 +260,7 @@ theorem addrRangeOptFlatWith_eq (foldDisp : Bool) {as rs : List Ty} (tf : TFlat 
   rw [reifyFunc_denoteFunc_eq tf hwf]
   by_cases hw : (AddrRangeOpt.buildAddrPlan foldDisp as.length tf).2 = true
   · simp only [hw, ↓reduceIte]
-    exact (addrRangeSweepFlat_both.1 tf
+    exact ((addrRangeSweepFlat_both foldDisp).1 tf
       (0, as.length, (AddrRangeOpt.buildAddrPlan foldDisp as.length tf).1)
       (CtxTypes.push _ .nil) .nil CtxLevels.nil
       (trieCtxMatch_initEnv (fun x next => ARVal.fresh x next 0) as) hwf).symm

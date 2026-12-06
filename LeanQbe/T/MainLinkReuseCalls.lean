@@ -626,6 +626,12 @@ theorem Func.assumeElim_callsOk {allowed : List SigEntry} {exits : List Sym} {as
     (TFlat.wfCheck_assumeElim (PassFlatKit.reifyFunc_wfCheck hf))]
   exact callsOkTF_assumeElim (reifyFunc f) ((PassFlatKit.callsOkTF_reify_iff hf).2 hc)
 
+private theorem mkConstRetBlocks_callsOk {allowed : List SigEntry} {exits : List Sym}
+    {rs : List Ty} : (consts : List (Tup Val rs)) →
+    (mkConstRetBlocks (V := fun _ => Unit) (L := fun _ => Unit) () consts).callsOk allowed exits
+  | [] => trivial
+  | _ :: cs => ⟨trivial, mkConstRetBlocks_callsOk cs⟩
+
 /-- `Func.mergeRets` preserves `Expr.callsOk`. -/
 theorem Func.mergeRets_callsOk {allowed : List SigEntry} {exits : List Sym} {as rs : List Ty}
     {f : Func as rs}
@@ -633,11 +639,22 @@ theorem Func.mergeRets_callsOk {allowed : List SigEntry} {exits : List Sym} {as 
     ((Func.mergeRets f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
   rw [Func.mergeRets_eq]; dsimp only; split
-  · refine ⟨⟨trivial, trivial⟩, expr_callsOk (Expr.mergeRets ()) hc (fun _ _ ih => ih _)
-      (fun _ _ _ ih => ih) (fun _ _ _ ih => ih) (fun _ _ _ hm ih => ⟨hm, ih _⟩)
-      (fun _ _ _ iht ihe => ⟨iht, ihe⟩) (fun _ _ => trivial) (fun _ => trivial)
-      (fun _ _ hx => hx) trivial (fun _ _ ihb ihk =>
-        ⟨blocks_callsOk_of_get_rw _ fun i => by rw [Blocks.mergeRets_get]; exact ihb i _, ihk⟩)⟩
+  · let consts := sharedRetConsts (reifyFunc f)
+    refine ⟨⟨trivial, mkConstRetBlocks_callsOk consts⟩,
+      expr_callsOk (Expr.mergeRetsWith () consts (Tup.units (constRetSig consts))) hc
+        (fun _ _ ih => ih _)
+        (fun _ _ _ ih => ih) (fun _ _ _ ih => ih) (fun _ _ _ hm ih => ⟨hm, ih _⟩)
+        (fun _ _ _ iht ihe => ⟨iht, ihe⟩) (fun _ _ => trivial)
+        (fun vs => by
+          dsimp only [Expr.mergeRetsWith]
+          cases tupImm? vs with
+          | none => trivial
+          | some v =>
+            dsimp only
+            cases lookupConstLbl consts (Tup.units (constRetSig consts)) v <;> trivial)
+        (fun _ _ hx => hx) trivial (fun _ _ ihb ihk =>
+          ⟨blocks_callsOk_of_get_rw _ fun i => by
+            rw [Blocks.mergeRetsWith_get]; exact ihb i _, ihk⟩)⟩
   · exact hc
 
 /-! ## Group simplification & loop peeling -/
@@ -1101,11 +1118,12 @@ theorem Func.addrRangeOptWith_callsOk (foldDisp : Bool) {allowed : List SigEntry
     ((Func.addrRangeOptWith foldDisp f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
   dsimp only [Func.addrRangeOptWith]; split
-  · refine wf_callsOk4 (fun cd n pl (_ : Unit) e => addrRangeSweep cd n pl e)
+  · refine wf_callsOk4 (fun cd n pl (_ : Unit) e => addrRangeSweep cd n pl e foldDisp)
       (hf (ARVal _) _ _ _ (freshARVals 0 as (Tup.units as) 0) _) 0 as.length _ () hc
       ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
-    all_goals calls_wf4_std addrRangeSweep (rw [addrRangeSweepB_get_eq])
-    · intro _ op _ cd n _ _ ih; unfold addrRangeSweep; cases op.arStep cd n <;> dsimp only <;>
+    all_goals calls_wf4_std addrRangeSweep (rw [addrRangeSweepB_get_eq _ _ foldDisp])
+    · intro _ op _ cd n _ _ ih; unfold addrRangeSweep
+      cases op.arStep cd n foldDisp <;> dsimp only <;>
         repeat' (first | ((try dsimp only [Expr.callsOk]); exact ih _ _ _ _ ()) | split)
     · intro c _ _ _ _ _ _ iht ihe; dsimp only [addrRangeSweep]
       cases c.arOut with
