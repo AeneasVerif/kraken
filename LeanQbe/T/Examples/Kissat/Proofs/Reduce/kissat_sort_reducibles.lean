@@ -8,10 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_sort_reducibles
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reducible_sift
 public import LeanQbe.T.Examples.Kissat.Src.Reduce
 import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -29,7 +26,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Reduce
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Src.Reduce
@@ -799,7 +796,9 @@ private theorem sort_reds_heap_branch {Γ : Env} {hp n : BitVec 64}
       fsteps_nogrp
       · ftactic =>
           have hst_pos : 0 < st.toNat := by bv_omega
-          c0_hcall hSift
+          refine wp_call_of_spec _ _ ?_
+          dsimp only [LeanQbe.T.vals, Arg.val]
+          apply hSift
           refine ⟨ar, rr1, Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf sb ⋆ R,
             by bv_omega, by omega, by omega, redRefsBounded_of_subset hrefs hsub1, by framecalc, ?_⟩
           intro rr2 m2 hlen2 _ hsub2 hm2
@@ -827,7 +826,9 @@ private theorem sort_reds_heap_branch {Γ : Env} {hp n : BitVec 64}
                     redRefsSubset_trans hsub2 hsw.2
                   have hb_sw : RedRefsBounded ar rr_sw ed.toNat := fun k hk =>
                     redRefsBounded_of_subset hrefs hsub_sw k (by omega)
-                  c0_hcall hSift
+                  refine wp_call_of_spec _ _ ?_
+                  dsimp only [LeanQbe.T.vals, Arg.val]
+                  apply hSift
                   refine ⟨ar, rr_sw, Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf sb ⋆ R,
                     Nat.zero_le _, by simp [rr_sw, hlen2]; omega, by omega, hb_sw,
                     by framecalc, ?_⟩

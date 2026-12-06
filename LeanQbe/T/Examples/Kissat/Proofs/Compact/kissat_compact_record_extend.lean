@@ -8,10 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact_record_exten
 public import LeanQbe.T.Examples.Kissat.Src.Compact
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -27,7 +24,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Compact
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Ref
@@ -200,7 +197,7 @@ public theorem kissat_compact_record_extend_wp (Γ : Env) :
                         have hcmp :
                             (st1.nfix + ncv + 1#64).toNat ≤
                               (h.extend_cap - h.extend_len).toNat := by
-                          c0_bound
+                          bv_omega
                         grind (instances := 0)
                       refine wp_while_state
                         (fun st2 : ExtLoop2St h old_cv vals lvl ext0 => (st2.v2, st2.p, ()))

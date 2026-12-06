@@ -5,9 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Transitive.ReduceLitInv
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -26,7 +24,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Transitive
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -510,37 +508,34 @@ private theorem tr_lit_bfs_bin_wp {Γ : Env} {hp : BitVec 64}
                     have hJp_noop : Jp () mk :=
                       hJp (h_w, vs_w) mk ⟨hu_w, hte_w, hte_mono, hts_bin', hm_w⟩
                     rw [litMem_hdr_swap hp hu_w.hdr_eq] at hm_w
-                    c0_hsteps_nogrp
-                    · rw [← litMem_hdr_swap hp hu_w.hdr_eq] at hm_w
-                      have h_mod : (ww &&& 2147483647).toNat % 2 ^ 64 = other.toNat := by
-                        grind (instances := 0)
-                      have hot_z_sxt :
-                          (vs_w.values[other.toNat]'hot_vlen |>.signExtend 32) = 0#32 := by
-                        simpa only [h_mod] using
-                          (by assumption :
-                            BitVec.signExtend 32
-                              vs_w.values[(ww &&& 2147483647).toNat % 2 ^ 64] = _)
-                      have hdom_o := hu_w.vals_domain hw0 hb_l.values_eq hb_l.cur_vars_eq hot_lt_w
-                      have hg_o : vs_w.values[other.toNat]?.getD 0#8 =
-                          vs_w.values[other.toNat]'hot_vlen := by
-                        simp [List.getElem?_eq_getElem hot_vlen]
-                      have hot_z := hg_o ▸
-                        tr_vals_zero_of_domain (hg_o ▸ hdom_o) rfl hot_z_sxt
-                      have hpb := tr_lit_push_bounds hw0 hb_l.values_eq hb_l.trail_end_eq
-                        hb_l.trail_pref hb_l.cur_vars_eq hu_w hot_lt_w hot_z
-                        (entails_pair_trans h_src_ql h_nql_ql)
-                      obtain ⟨hte_lt_w, _, _, _, _, _, ⟨_, _⟩, hpush⟩ := hpb
-                      have hte_lt_bv : h_w.trail_end.toNat < h_l.cur_vars.toNat := hte_lt_w
-                      have hpush_te :
-                          (h_w.set_trail_end (h_w.trail_end + 1#64)).trail_end.toNat =
-                            h_w.trail_end.toNat + 1 := by
-                        change (h_w.trail_end + 1#64).toNat = _; grind (instances := 0)
-                      rw [litMem_hdr_swap hp hu_w.hdr_eq] at hm_w
-                      dsimp only
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          rename_i pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _ _ hm_cur
+                    sym =>
+                      fsteps_nogrp
+                      all_goals ftactic => first
+                        | exact hJp_noop
+                        | (
+                          rw [← litMem_hdr_swap hp hu_w.hdr_eq] at hm_w
+                          rename_i h_sext _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _ _ hm_cur
+                          have hot_z_sxt :
+                              (vs_w.values[other.toNat]'hot_vlen |>.signExtend 32) = 0#32 := by
+                            simpa only [other] using h_sext
+                          have hdom_o :=
+                            hu_w.vals_domain hw0 hb_l.values_eq hb_l.cur_vars_eq hot_lt_w
+                          have hg_o : vs_w.values[other.toNat]?.getD 0#8 =
+                              vs_w.values[other.toNat]'hot_vlen := by
+                            simp [List.getElem?_eq_getElem hot_vlen]
+                          have hot_z := hg_o ▸
+                            tr_vals_zero_of_domain (hg_o ▸ hdom_o) rfl hot_z_sxt
+                          have hpb := tr_lit_push_bounds hw0 hb_l.values_eq hb_l.trail_end_eq
+                            hb_l.trail_pref hb_l.cur_vars_eq hu_w hot_lt_w hot_z
+                            (entails_pair_trans h_src_ql h_nql_ql)
+                          obtain ⟨hte_lt_w, _, _, _, _, _, ⟨_, _⟩, hpush⟩ := hpb
+                          have hmv_lt := hb_l.bounds.max_vars_lt
+                          unfold dimacsBound at hmv_lt
+                          have hcv_le := hb_l.bounds.cur_vars_le
+                          have hpush_te :
+                              (h_w.set_trail_end (h_w.trail_end + 1#64)).trail_end.toNat =
+                                h_w.trail_end.toNat + 1 := by
+                            change (h_w.trail_end + 1#64).toNat = _; bv_omega
                           have hpk2_eq : pk2 = (vs_w.values.set other.toNat 1#8).set
                               (other.toNat ^^^ 1) 0xFF#8 := by
                             rw [hpk2, hpk1]; rfl
@@ -548,10 +543,8 @@ private theorem tr_lit_bfs_bin_wp {Γ : Env} {hp : BitVec 64}
                               (BitVec.ofNat 32 other.toNat) := by
                             rw [hpk3]
                             congr 1
-                            · have hmv_lt := hb_l.bounds.max_vars_lt
-                              unfold dimacsBound at hmv_lt
-                              have := hb_l.bounds.cur_vars_le; bv_omega
-                            · exact BitVec.eq_of_toNat_eq (by grind (instances := 0))
+                            · bv_omega
+                            · exact BitVec.eq_of_toNat_eq (by dsimp only [other]; bv_omega)
                           rw [hpk2_eq, hpk3_eq] at hm_cur
                           exact hJp (_, _) _ ⟨hpush, by rw [hpush_te]; omega,
                             Nat.le_trans hte_mono (by rw [hpush_te]; omega),
@@ -562,8 +555,7 @@ private theorem tr_lit_bfs_bin_wp {Γ : Env} {hp : BitVec 64}
                                 ArrSet.set_of_not_mem (h := h_l) (as := transLitRestArrs)
                                   (vs := vs_w) (a := .values) (by decide)]
                               dsimp only [ArrVals.set]
-                              framecalc⟩
-                    · exact hJp_noop
+                              framecalc⟩)
               · ftactic =>
                   exfalso
                   have hlt_p15 : (ww &&& 2147483647).toNat % 2 ^ 64 < p_15_v.toNat := by

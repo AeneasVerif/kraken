@@ -17,10 +17,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Reduce
 import LeanQbe.T.Examples.Kissat.Proofs.Reduce.InvHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Reduce.CallHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Reduce.ReducePhases
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -40,7 +37,7 @@ open Std.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -184,7 +181,9 @@ private theorem red_fast_fwd_hop_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Lis
             dsimp only [nq32]
             rw [hq_tr, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
               Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-          c0_hcall hNext
+          refine wp_call_of_spec _ _ ?_
+          dsimp only [LeanQbe.T.vals, Arg.val]
+          apply hNext
           refine ⟨h2, vs3.arena,
             array (t := i32) h2.red_refs vs3.red_refs ⋆
               (array64 (hp - 2304#64) ext2 ⋆
@@ -601,7 +600,9 @@ private theorem red_check_compact_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
         sym =>
           fsteps_nogrp
           ftactic =>
-            c0_hcall hCmpNeed
+            refine wp_call_of_spec _ _ ?_
+            dsimp only [LeanQbe.T.vals, Arg.val]
+            apply hCmpNeed
             have hmv_lt : h1.max_vars.toNat < 2 * dimacsBound := by
               have := hst1.invW.lengths.max_vars_lt; omega
             refine ⟨h1, vs1.flags,
@@ -807,7 +808,9 @@ public theorem kissat_reduce_wp (Γ : Env)
                                               sym =>
                                                 fsteps_nogrp
                                                 ftactic =>
-                                                  c0_hcall hNext
+                                                  refine wp_call_of_spec _ _ ?_
+                                                  dsimp only [LeanQbe.T.vals, Arg.val]
+                                                  apply hNext
                                                   refine ⟨hF, vsC.arena,
                                                     array (t := i32) h2.red_refs vsC.red_refs ⋆
                                                       (array64 (hp - 2304#64) ext2 ⋆
@@ -909,7 +912,9 @@ public theorem kissat_reduce_wp (Γ : Env)
                                         dsimp only [nL32]
                                         rw [hpL_tr, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
                                           Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-                                      c0_hcall hNext
+                                      refine wp_call_of_spec _ _ ?_
+                                      dsimp only [LeanQbe.T.vals, Arg.val]
+                                      apply hNext
                                       refine ⟨h2, vs3.arena,
                                         array (t := i32) h2.red_refs vs3.red_refs ⋆
                                           (array64 (hp - 2304#64) ext2 ⋆
