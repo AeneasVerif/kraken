@@ -107,6 +107,9 @@ LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.ariscaX64WasmFull_bounds_len
 LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.ariscaX64WasmFull_bytes_bound_le
 LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.ariscaX64WasmFull_linked_certScc_fnSpec
 LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.ariscaX64WasmFull_bytes_eventually
+LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.ariscaX64WasmGuest_stack_bound
+LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.ariscaX64WasmGuest_linked_fnSpec
+LeanQbe.Claims.X64.Arisca LeanQbe.Claims.X64.Arisca.ariscaX64WasmGuest_bytes_eventually
 # LeanQbe.Claims.X64.LcnfRuntime
 LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.x64Target_Defined_def
 LeanQbe.Claims.X64.LcnfRuntime LeanQbe.Claims.X64.LcnfRuntime.x64Target_FnSpec_def

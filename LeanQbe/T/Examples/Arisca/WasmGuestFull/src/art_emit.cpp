@@ -114,7 +114,7 @@ class LazyCuts {
     std::vector<AigCut>& res;
   };
 
-  ARISCA_NOINLINE void merge_node(const MergeNodeReq& mr) {
+  ARISCA_NOINLINE void merge_cut_pairs(const MergeNodeReq& mr) {
     mr.res.clear();
     const std::size_t oa = static_cast<std::size_t>(off_[mr.a]);
     const std::size_t la = static_cast<std::size_t>(len_[mr.a]);
@@ -155,6 +155,9 @@ class LazyCuts {
         }
       }
     }
+  }
+
+  ARISCA_NOINLINE void commit_merged_cuts(const MergeNodeReq& mr) {
     std::sort(mr.res.begin(), mr.res.end());
     mr.res.erase(std::unique(mr.res.begin(), mr.res.end()), mr.res.end());
     const std::size_t trunc_lim = limit_ > 0U ? limit_ - 1U : 0U;
@@ -171,6 +174,11 @@ class LazyCuts {
     }
     off_[mr.n] = base;
     len_[mr.n] = static_cast<uint32_t>(mr.res.size() + 1U);
+  }
+
+  ARISCA_NOINLINE void merge_node(const MergeNodeReq& mr) {
+    merge_cut_pairs(mr);
+    commit_merged_cuts(mr);
   }
 
   [[nodiscard]] ARISCA_NOINLINE std::span<const AigCut> get(const RawAig& aig, uint32_t root)
@@ -438,76 +446,84 @@ struct PickReq {
   return std::nullopt;
 }
 
-[[nodiscard]] ARISCA_NOINLINE std::vector<AigCut> collect_trial_cuts(
-    const TryGateReq& req,
-    LazyCuts& lazy) {
-  const RawAig& aig = req.aig;
-  const auto inb = req.inb;
-  std::vector<AigCut> trial_cuts;
-  {
-    std::array<uint32_t, 3> in_cut{};
-    std::size_t in_len = 0U;
-    for (uint32_t b : inb) {
-      const uint32_t nd = b >> 1U;
-      if (nd != 0U) {
-        in_cut[in_len++] = nd;
-      }
+ARISCA_NOINLINE void append_3in_merged_cuts(
+    const RawAig& aig,
+    std::span<const uint32_t> inb,
+    LazyCuts& lazy,
+    std::vector<AigCut>& trial_cuts) {
+  for (std::size_t j = 0U; j < 3U; ++j) {
+    const uint32_t nd_j = inb[j] >> 1U;
+    if (nd_j <= aig.n_in) {
+      continue;
     }
-    const auto cut_span = std::span<uint32_t>{in_cut}.first(in_len);
-    std::sort(cut_span.begin(), cut_span.end());
-    in_len = static_cast<std::size_t>(
-        std::unique(cut_span.begin(), cut_span.end()) - cut_span.begin());
-    if (in_len > 0U && in_len <= 6U) {
-      AigCut c{};
-      c.len = static_cast<uint8_t>(in_len);
-      for (std::size_t j = 0; j < in_len; ++j) {
-        c.ids[j] = in_cut[j];
-      }
-      trial_cuts.push_back(c);
-    } else if (in_len == 0U && aig.maxvar() >= 1U) {
-      AigCut c{};
-      c.ids[0] = 1U;
-      c.len = 1U;
-      trial_cuts.push_back(c);
-    }
-  }
-  if (inb.size() == 3U) {
-    for (std::size_t j = 0U; j < 3U; ++j) {
-      const uint32_t nd_j = inb[j] >> 1U;
-      if (nd_j <= aig.n_in) {
+    for (const AigCut& sc : lazy.get(aig, nd_j)) {
+      if (sc.len != 2U) {
         continue;
       }
-      for (const AigCut& sc : lazy.get(aig, nd_j)) {
-        if (sc.len != 2U) {
-          continue;
+      std::array<uint32_t, 4> merged{};
+      merged[0] = sc.ids[0];
+      merged[1] = sc.ids[1];
+      std::size_t mlen = 2U;
+      for (std::size_t k = 0U; k < 3U; ++k) {
+        if (k != j && (inb[k] >> 1U) != 0U) {
+          merged[mlen++] = inb[k] >> 1U;
         }
-        std::array<uint32_t, 4> merged{};
-        merged[0] = sc.ids[0];
-        merged[1] = sc.ids[1];
-        std::size_t mlen = 2U;
-        for (std::size_t k = 0U; k < 3U; ++k) {
-          if (k != j && (inb[k] >> 1U) != 0U) {
-            merged[mlen++] = inb[k] >> 1U;
-          }
+      }
+      const auto mspan = std::span<uint32_t>{merged}.first(mlen);
+      std::sort(mspan.begin(), mspan.end());
+      mlen = static_cast<std::size_t>(
+          std::unique(mspan.begin(), mspan.end()) - mspan.begin());
+      if (mlen > 0U && mlen <= 6U) {
+        AigCut mc{};
+        mc.len = static_cast<uint8_t>(mlen);
+        for (std::size_t mi = 0U; mi < mlen; ++mi) {
+          mc.ids[mi] = merged[mi];
         }
-        const auto mspan = std::span<uint32_t>{merged}.first(mlen);
-        std::sort(mspan.begin(), mspan.end());
-        mlen = static_cast<std::size_t>(
-            std::unique(mspan.begin(), mspan.end()) - mspan.begin());
-        if (mlen > 0U && mlen <= 6U) {
-          AigCut mc{};
-          mc.len = static_cast<uint8_t>(mlen);
-          for (std::size_t mi = 0U; mi < mlen; ++mi) {
-            mc.ids[mi] = merged[mi];
-          }
-          trial_cuts.push_back(mc);
-        }
+        trial_cuts.push_back(mc);
       }
     }
   }
+}
+
+[[nodiscard]] ARISCA_NOINLINE std::vector<AigCut> init_trial_cuts_from_inb(
+    const RawAig& aig,
+    std::span<const uint32_t> inb) {
+  std::vector<AigCut> trial_cuts;
+  std::array<uint32_t, 3> in_cut{};
+  std::size_t in_len = 0U;
+  for (uint32_t b : inb) {
+    const uint32_t nd = b >> 1U;
+    if (nd != 0U) {
+      in_cut[in_len++] = nd;
+    }
+  }
+  const auto cut_span = std::span<uint32_t>{in_cut}.first(in_len);
+  std::sort(cut_span.begin(), cut_span.end());
+  in_len = static_cast<std::size_t>(
+      std::unique(cut_span.begin(), cut_span.end()) - cut_span.begin());
+  if (in_len > 0U && in_len <= 6U) {
+    AigCut c{};
+    c.len = static_cast<uint8_t>(in_len);
+    for (std::size_t j = 0; j < in_len; ++j) {
+      c.ids[j] = in_cut[j];
+    }
+    trial_cuts.push_back(c);
+  } else if (in_len == 0U && aig.maxvar() >= 1U) {
+    AigCut c{};
+    c.ids[0] = 1U;
+    c.len = 1U;
+    trial_cuts.push_back(c);
+  }
+  return trial_cuts;
+}
+
+ARISCA_NOINLINE void append_cand_cuts(
+    const TryGateReq& req,
+    LazyCuts& lazy,
+    std::vector<AigCut>& trial_cuts) {
   for (std::size_t oi = 0; oi < req.nout; ++oi) {
     for (uint32_t c : req.cands[oi]) {
-      for (const AigCut& cut : lazy.get(aig, c >> 1U)) {
+      for (const AigCut& cut : lazy.get(req.aig, c >> 1U)) {
         if (cut.len != 0U) {
           trial_cuts.push_back(cut);
         }
@@ -516,6 +532,16 @@ struct PickReq {
   }
   std::sort(trial_cuts.begin(), trial_cuts.end());
   trial_cuts.erase(std::unique(trial_cuts.begin(), trial_cuts.end()), trial_cuts.end());
+}
+
+[[nodiscard]] ARISCA_NOINLINE std::vector<AigCut> collect_trial_cuts(
+    const TryGateReq& req,
+    LazyCuts& lazy) {
+  std::vector<AigCut> trial_cuts = init_trial_cuts_from_inb(req.aig, req.inb);
+  if (req.inb.size() == 3U) {
+    append_3in_merged_cuts(req.aig, req.inb, lazy, trial_cuts);
+  }
+  append_cand_cuts(req, lazy, trial_cuts);
   return trial_cuts;
 }
 
@@ -787,9 +813,7 @@ struct ArtSimState {
   std::vector<Sig> nsig;
 };
 
-[[nodiscard]] ARISCA_NOINLINE ArtSimState simulate_art_sigs(const ArtEmitCtx& ctx) {
-  const RawAig& aig = ctx.aig;
-  const Circuit& circuit = ctx.circuit;
+[[nodiscard]] ARISCA_NOINLINE std::vector<Sig> eval_aig_sigs(const RawAig& aig) {
   SplitMix64 rng(0x9E3779B97F4A7C15ULL);
   const std::size_t maxvar = static_cast<std::size_t>(aig.maxvar());
   std::vector<Sig> asig(maxvar + 1U, Sig{});
@@ -807,34 +831,45 @@ struct ArtSimState {
     }
     asig[static_cast<std::size_t>(aig.n_in) + 1U + k] = r;
   }
+  return asig;
+}
 
-  ArtSimState st;
+[[nodiscard]] ARISCA_NOINLINE SigMap build_art_sigmap(
+    const RawAig& aig,
+    std::span<const Sig> asig) {
+  SigMap sigmap;
+  const std::size_t maxvar = static_cast<std::size_t>(aig.maxvar());
   const std::size_t n_in = static_cast<std::size_t>(aig.n_in);
   const std::size_t non_pi = 1U + (maxvar > n_in ? maxvar - n_in : 0U);
-  st.sigmap.init(non_pi);
+  sigmap.init(non_pi);
   for (std::size_t v = 0; v <= maxvar; ++v) {
     if (v >= 1U && v <= n_in) {
       continue;
     }
     const Sig& s = asig[v];
     if ((s[0] & 1ULL) == 1ULL) {
-      st.sigmap.push(sig_not(s), 2U * static_cast<uint32_t>(v) + 1U);
+      sigmap.push(sig_not(s), 2U * static_cast<uint32_t>(v) + 1U);
     } else {
-      st.sigmap.push(s, 2U * static_cast<uint32_t>(v));
+      sigmap.push(s, 2U * static_cast<uint32_t>(v));
     }
   }
+  return sigmap;
+}
 
+[[nodiscard]] ARISCA_NOINLINE std::vector<Sig> eval_circuit_nsigs(
+    const Circuit& circuit,
+    std::span<const Sig> asig) {
   const std::size_t nn = circuit.nets().size();
-  st.nsig.assign(nn, Sig{});
+  std::vector<Sig> nsig(nn, Sig{});
   const auto c_inputs = circuit.inputs();
   for (std::size_t i = 0; i < c_inputs.size(); ++i) {
-    st.nsig[c_inputs[i]] = asig[i + 1U];
+    nsig[c_inputs[i]] = asig[i + 1U];
   }
   for (const Node& node : circuit.nodes()) {
     std::array<Sig, 3> ins{};
     const auto node_in = node.inputs();
     for (std::size_t idx = 0; idx < node_in.size(); ++idx) {
-      const Sig& s = st.nsig[node_in[idx].net()];
+      const Sig& s = nsig[node_in[idx].net()];
       ins[idx] = node_in[idx].negative() ? sig_not(s) : s;
     }
     Sig o0{};
@@ -870,12 +905,20 @@ struct ArtSimState {
       }
     }
     const auto node_out = node.outputs();
-    st.nsig[node_out[0]] = o0;
+    nsig[node_out[0]] = o0;
     if (node_out.size() > 1U) {
-      st.nsig[node_out[1]] = o1;
+      nsig[node_out[1]] = o1;
     }
   }
-  return st;
+  return nsig;
+}
+
+[[nodiscard]] ARISCA_NOINLINE ArtSimState simulate_art_sigs(const ArtEmitCtx& ctx) {
+  const std::vector<Sig> asig = eval_aig_sigs(ctx.aig);
+  return ArtSimState{
+      build_art_sigmap(ctx.aig, asig),
+      eval_circuit_nsigs(ctx.circuit, asig),
+  };
 }
 
 struct CandQuery {
@@ -938,6 +981,218 @@ struct ArtBindState {
   std::vector<ExplLeaves> explicit_leaves;
 };
 
+struct BindPassCtx {
+  const RawAig& aig;
+  const Circuit& circuit;
+  const CandQuery& cq;
+  std::span<const uint32_t> pref;
+  LazyCutPair& cuts;
+  std::vector<uint32_t>& forced;
+  ArtBindState& bst;
+  std::array<std::vector<uint32_t>, 2>& cand_buf;
+  std::vector<uint32_t>& alt_buf;
+  std::vector<std::size_t>& root_fails;
+  std::vector<uint8_t>& in_fails;
+  std::vector<std::pair<std::size_t, uint32_t>>& output_repairs;
+  std::vector<std::pair<std::size_t, uint32_t>>& new_forced;
+  std::span<const ExplCutHint> expl_hints;
+  std::span<const std::size_t> expl_hint_idx;
+};
+
+[[nodiscard]] inline std::optional<AigCut> build_hint_cut(
+    const BindPassCtx& bp,
+    std::size_t ni) {
+  const std::size_t hi = bp.expl_hint_idx[ni];
+  if (hi == SIZE_MAX) {
+    return std::nullopt;
+  }
+  const ExplCutHint& eh = bp.expl_hints[hi];
+  AigCut c{};
+  std::size_t len = 0U;
+  for (std::size_t j = 0U; j < eh.len; ++j) {
+    const uint32_t b = bp.bst.bind[eh.leaves[j]];
+    if (b == AR_NONE) {
+      return std::nullopt;
+    }
+    const uint32_t nd = b >> 1U;
+    if (nd != 0U) {
+      c.ids[len++] = nd;
+    }
+  }
+  const auto span = std::span<uint32_t>{c.ids}.first(len);
+  std::sort(span.begin(), span.end());
+  len = static_cast<std::size_t>(std::unique(span.begin(), span.end()) - span.begin());
+  if (len == 0U || len > 6U) {
+    return std::nullopt;
+  }
+  c.len = static_cast<uint8_t>(len);
+  return c;
+}
+
+ARISCA_NOINLINE void bind_art_step_node(BindPassCtx& bp, std::size_t ni) {
+  const Node& node = bp.circuit.nodes()[ni];
+  std::array<uint32_t, 3> inb_arr{};
+  const auto node_in = node.inputs();
+  bool all_inputs_bound = true;
+  for (std::size_t j = 0; j < node_in.size(); ++j) {
+    const uint32_t b = bp.bst.bind[node_in[j].net()];
+    if (b == AR_NONE) {
+      all_inputs_bound = false;
+    }
+    inb_arr[j] = b;
+  }
+
+  const auto outs = node.outputs();
+  std::array<uint32_t, 2> forced_lit{AR_NONE, AR_NONE};
+  std::array<std::span<const uint32_t>, 2> cand_spans{};
+  for (std::size_t oi = 0; oi < outs.size(); ++oi) {
+    const NetId o = outs[oi];
+    if (bp.forced[o] != AR_NONE) {
+      forced_lit[oi] = bp.forced[o];
+      cand_spans[oi] = std::span<const uint32_t>{forced_lit}.subspan(oi, 1U);
+    } else {
+      fill_cand_vec(bp.cq, o, bp.cand_buf[oi]);
+      cand_spans[oi] = bp.cand_buf[oi];
+    }
+  }
+
+  std::array<uint32_t, 2> chosen{AR_NONE, AR_NONE};
+  if (all_inputs_bound) {
+    const TryGateReq greq{
+        bp.aig,
+        node,
+        std::span<const uint32_t>{inb_arr}.first(node_in.size()),
+        cand_spans,
+        outs.size(),
+        build_hint_cut(bp, ni),
+    };
+    if (auto res = try_gate(greq, bp.cuts); res.has_value()) {
+      chosen = res->chosen;
+      if (res->expl_len > 0U) {
+        bp.bst.explicit_leaves[ni] = ExplLeaves{res->expl_lits, res->expl_len};
+      }
+    } else {
+      bp.root_fails.push_back(ni);
+      bp.in_fails[ni] = 1U;
+    }
+  } else {
+    bp.root_fails.push_back(ni);
+    bp.in_fails[ni] = 1U;
+  }
+
+  for (std::size_t oi = 0; oi < outs.size(); ++oi) {
+    bp.bst.bind[outs[oi]] = chosen[oi];
+  }
+}
+
+ARISCA_NOINLINE void bind_art_collect_output_repairs(BindPassCtx& bp) {
+  const Circuit& circuit = bp.circuit;
+  const std::size_t nn = circuit.nets().size();
+  bp.output_repairs.clear();
+  for (std::size_t onet = 0; onet < nn; ++onet) {
+    const uint32_t want_b = bp.pref[onet];
+    if (want_b != AR_NONE && bp.bst.bind[onet] != want_b) {
+      if (const auto dni = circuit.nets_at(onet).driver(); dni.has_value()) {
+        if (bp.in_fails[*dni] == 0U) {
+          bp.root_fails.push_back(*dni);
+          bp.in_fails[*dni] = 1U;
+        }
+        bp.output_repairs.emplace_back(onet, want_b);
+      }
+    }
+  }
+}
+
+ARISCA_NOINLINE void bind_art_forward_pass(BindPassCtx& bp) {
+  const Circuit& circuit = bp.circuit;
+  const auto c_inputs = circuit.inputs();
+  const auto c_nodes = circuit.nodes();
+
+  std::fill(bp.bst.bind.begin(), bp.bst.bind.end(), AR_NONE);
+  if (!bp.bst.bind.empty()) {
+    bp.bst.bind[0] = 0U;
+  }
+  for (std::size_t i = 0; i < c_inputs.size(); ++i) {
+    bp.bst.bind[c_inputs[i]] = 2U * static_cast<uint32_t>(i + 1U);
+  }
+  std::fill(bp.bst.explicit_leaves.begin(), bp.bst.explicit_leaves.end(), ExplLeaves{});
+  bp.root_fails.clear();
+  std::fill(bp.in_fails.begin(), bp.in_fails.end(), 0U);
+
+  for (std::size_t ni = 0; ni < c_nodes.size(); ++ni) {
+    bind_art_step_node(bp, ni);
+  }
+  bind_art_collect_output_repairs(bp);
+}
+
+[[nodiscard]] ARISCA_NOINLINE bool repair_art_failures(BindPassCtx& bp) {
+  const Circuit& circuit = bp.circuit;
+  const auto c_nodes = circuit.nodes();
+  bool progress = !bp.output_repairs.empty();
+  for (const auto& [onet, want_b] : bp.output_repairs) {
+    bp.forced[onet] = want_b;
+  }
+
+  bp.new_forced.clear();
+  for (std::size_t ni : bp.root_fails) {
+    const Node& node = c_nodes[ni];
+    const auto node_in = node.inputs();
+    std::array<uint32_t, 3> inb_arr{};
+    for (std::size_t j = 0; j < node_in.size(); ++j) {
+      inb_arr[j] = bp.bst.bind[node_in[j].net()];
+    }
+    const auto outs = node.outputs();
+    std::array<uint32_t, 2> forced_lit{AR_NONE, AR_NONE};
+    std::array<std::span<const uint32_t>, 2> cand_spans{};
+    for (std::size_t oi = 0; oi < outs.size(); ++oi) {
+      const NetId o = outs[oi];
+      if (bp.forced[o] != AR_NONE) {
+        forced_lit[oi] = bp.forced[o];
+        cand_spans[oi] = std::span<const uint32_t>{forced_lit}.subspan(oi, 1U);
+      } else {
+        fill_cand_vec(bp.cq, o, bp.cand_buf[oi]);
+        cand_spans[oi] = bp.cand_buf[oi];
+      }
+    }
+
+    bool found_alt = false;
+    for (std::size_t j = 0; j < node_in.size() && !found_alt; ++j) {
+      const NetId lnet = node_in[j].net();
+      if (!circuit.nets_at(lnet).driver().has_value()) {
+        continue;
+      }
+      fill_cand_vec(bp.cq, lnet, bp.alt_buf);
+      const uint32_t orig = inb_arr[j];
+      for (uint32_t alt : bp.alt_buf) {
+        if (alt == orig) {
+          continue;
+        }
+        inb_arr[j] = alt;
+        const TryGateReq greq{
+            bp.aig,
+            node,
+            std::span<const uint32_t>{inb_arr}.first(node_in.size()),
+            cand_spans,
+            outs.size(),
+            build_hint_cut(bp, ni),
+        };
+        if (try_gate(greq, bp.cuts).has_value()) {
+          bp.new_forced.emplace_back(lnet, alt);
+          progress = true;
+          found_alt = true;
+          break;
+        }
+      }
+      inb_arr[j] = orig;
+    }
+  }
+
+  for (const auto& [n, l] : bp.new_forced) {
+    bp.forced[n] = l;
+  }
+  return progress;
+}
+
 ARISCA_NOINLINE void bind_art_passes(
     const ArtEmitCtx& ctx,
     const ArtSimState& sim,
@@ -946,21 +1201,12 @@ ARISCA_NOINLINE void bind_art_passes(
   const RawAig& aig = ctx.aig;
   const Circuit& circuit = ctx.circuit;
   const std::size_t nn = circuit.nets().size();
-  const auto c_inputs = circuit.inputs();
   const auto c_nodes = circuit.nodes();
 
   LazyCutPair cuts{LazyCuts(4U, 32U, static_cast<std::size_t>(aig.maxvar())), std::nullopt};
   std::vector<uint32_t> forced(nn, AR_NONE);
   bst.bind.assign(nn, AR_NONE);
   bst.explicit_leaves.assign(c_nodes.size(), ExplLeaves{});
-
-  std::array<std::vector<uint32_t>, 2> cand_buf;
-  std::vector<uint32_t> alt_buf;
-  std::vector<std::size_t> root_fails;
-  std::vector<uint8_t> in_fails(c_nodes.size(), 0U);
-  std::vector<std::pair<std::size_t, uint32_t>> output_repairs;
-  std::vector<std::pair<std::size_t, uint32_t>> new_forced;
-  const CandQuery cq{aig, circuit, sim, pref, forced};
 
   std::vector<std::size_t> expl_hint_idx(c_nodes.size(), SIZE_MAX);
   const auto expl_hints = circuit.expl_cuts();
@@ -969,259 +1215,80 @@ ARISCA_NOINLINE void bind_art_passes(
       expl_hint_idx[expl_hints[hi].node] = hi;
     }
   }
-  const auto build_hint_cut = [&](std::size_t ni) -> std::optional<AigCut> {
-    const std::size_t hi = expl_hint_idx[ni];
-    if (hi == SIZE_MAX) {
-      return std::nullopt;
-    }
-    const ExplCutHint& eh = expl_hints[hi];
-    AigCut c{};
-    std::size_t len = 0U;
-    for (std::size_t j = 0U; j < eh.len; ++j) {
-      const uint32_t b = bst.bind[eh.leaves[j]];
-      if (b == AR_NONE) {
-        return std::nullopt;
-      }
-      const uint32_t nd = b >> 1U;
-      if (nd != 0U) {
-        c.ids[len++] = nd;
-      }
-    }
-    const auto span = std::span<uint32_t>{c.ids}.first(len);
-    std::sort(span.begin(), span.end());
-    len = static_cast<std::size_t>(std::unique(span.begin(), span.end()) - span.begin());
-    if (len == 0U || len > 6U) {
-      return std::nullopt;
-    }
-    c.len = static_cast<uint8_t>(len);
-    return c;
+
+  std::array<std::vector<uint32_t>, 2> cand_buf;
+  std::vector<uint32_t> alt_buf;
+  std::vector<std::size_t> root_fails;
+  std::vector<uint8_t> in_fails(c_nodes.size(), 0U);
+  std::vector<std::pair<std::size_t, uint32_t>> output_repairs;
+  std::vector<std::pair<std::size_t, uint32_t>> new_forced;
+  const CandQuery cq{aig, circuit, sim, pref, forced};
+  BindPassCtx bp{
+      aig,
+      circuit,
+      cq,
+      pref,
+      cuts,
+      forced,
+      bst,
+      cand_buf,
+      alt_buf,
+      root_fails,
+      in_fails,
+      output_repairs,
+      new_forced,
+      expl_hints,
+      expl_hint_idx,
   };
 
   for (int pass = 0; pass < 4; ++pass) {
-    std::fill(bst.bind.begin(), bst.bind.end(), AR_NONE);
-    if (!bst.bind.empty()) {
-      bst.bind[0] = 0U;
-    }
-    for (std::size_t i = 0; i < c_inputs.size(); ++i) {
-      bst.bind[c_inputs[i]] = 2U * static_cast<uint32_t>(i + 1U);
-    }
-    std::fill(bst.explicit_leaves.begin(), bst.explicit_leaves.end(), ExplLeaves{});
-    root_fails.clear();
-    std::fill(in_fails.begin(), in_fails.end(), 0U);
-
-    for (std::size_t ni = 0; ni < c_nodes.size(); ++ni) {
-      const Node& node = c_nodes[ni];
-      std::array<uint32_t, 3> inb_arr{};
-      const auto node_in = node.inputs();
-      bool all_inputs_bound = true;
-      for (std::size_t j = 0; j < node_in.size(); ++j) {
-        const uint32_t b = bst.bind[node_in[j].net()];
-        if (b == AR_NONE) {
-          all_inputs_bound = false;
-        }
-        inb_arr[j] = b;
-      }
-
-      const auto outs = node.outputs();
-      std::array<uint32_t, 2> forced_lit{AR_NONE, AR_NONE};
-      std::array<std::span<const uint32_t>, 2> cand_spans{};
-      for (std::size_t oi = 0; oi < outs.size(); ++oi) {
-        const NetId o = outs[oi];
-        if (forced[o] != AR_NONE) {
-          forced_lit[oi] = forced[o];
-          cand_spans[oi] = std::span<const uint32_t>{forced_lit}.subspan(oi, 1U);
-        } else {
-          fill_cand_vec(cq, o, cand_buf[oi]);
-          cand_spans[oi] = cand_buf[oi];
-        }
-      }
-
-      std::array<uint32_t, 2> chosen{AR_NONE, AR_NONE};
-      if (all_inputs_bound) {
-        const TryGateReq greq{
-            aig,
-            node,
-            std::span<const uint32_t>{inb_arr}.first(node_in.size()),
-            cand_spans,
-            outs.size(),
-            build_hint_cut(ni),
-        };
-        if (auto res = try_gate(greq, cuts); res.has_value()) {
-          chosen = res->chosen;
-          if (res->expl_len > 0U) {
-            bst.explicit_leaves[ni] = ExplLeaves{res->expl_lits, res->expl_len};
-          }
-        } else {
-          root_fails.push_back(ni);
-          in_fails[ni] = 1U;
-        }
-      } else {
-        root_fails.push_back(ni);
-        in_fails[ni] = 1U;
-      }
-
-      for (std::size_t oi = 0; oi < outs.size(); ++oi) {
-        bst.bind[outs[oi]] = chosen[oi];
-      }
-    }
-
-    output_repairs.clear();
-    for (std::size_t onet = 0; onet < nn; ++onet) {
-      const uint32_t want_b = pref[onet];
-      if (want_b != AR_NONE && bst.bind[onet] != want_b) {
-        if (const auto dni = circuit.nets_at(onet).driver(); dni.has_value()) {
-          if (in_fails[*dni] == 0U) {
-            root_fails.push_back(*dni);
-            in_fails[*dni] = 1U;
-          }
-          output_repairs.emplace_back(onet, want_b);
-        }
-      }
-    }
-
+    bind_art_forward_pass(bp);
     if (root_fails.empty() || pass == 3) {
       break;
     }
-
-    bool progress = !output_repairs.empty();
-    for (const auto& [onet, want_b] : output_repairs) {
-      forced[onet] = want_b;
-    }
-
-    new_forced.clear();
-    for (std::size_t ni : root_fails) {
-      const Node& node = c_nodes[ni];
-      const auto node_in = node.inputs();
-      std::array<uint32_t, 3> inb_arr{};
-      for (std::size_t j = 0; j < node_in.size(); ++j) {
-        inb_arr[j] = bst.bind[node_in[j].net()];
-      }
-      const auto outs = node.outputs();
-      std::array<uint32_t, 2> forced_lit{AR_NONE, AR_NONE};
-      std::array<std::span<const uint32_t>, 2> cand_spans{};
-      for (std::size_t oi = 0; oi < outs.size(); ++oi) {
-        const NetId o = outs[oi];
-        if (forced[o] != AR_NONE) {
-          forced_lit[oi] = forced[o];
-          cand_spans[oi] = std::span<const uint32_t>{forced_lit}.subspan(oi, 1U);
-        } else {
-          fill_cand_vec(cq, o, cand_buf[oi]);
-          cand_spans[oi] = cand_buf[oi];
-        }
-      }
-
-      bool found_alt = false;
-      for (std::size_t j = 0; j < node_in.size() && !found_alt; ++j) {
-        const NetId lnet = node_in[j].net();
-        if (!circuit.nets_at(lnet).driver().has_value()) {
-          continue;
-        }
-        fill_cand_vec(cq, lnet, alt_buf);
-        const uint32_t orig = inb_arr[j];
-        for (uint32_t alt : alt_buf) {
-          if (alt == orig) {
-            continue;
-          }
-          inb_arr[j] = alt;
-          const TryGateReq greq{
-              aig,
-              node,
-              std::span<const uint32_t>{inb_arr}.first(node_in.size()),
-              cand_spans,
-              outs.size(),
-              build_hint_cut(ni),
-          };
-          if (try_gate(greq, cuts).has_value()) {
-            new_forced.emplace_back(lnet, alt);
-            progress = true;
-            found_alt = true;
-            break;
-          }
-        }
-        inb_arr[j] = orig;
-      }
-    }
-
-    for (const auto& [n, l] : new_forced) {
-      forced[n] = l;
-    }
-    if (!progress) {
+    if (!repair_art_failures(bp)) {
       break;
     }
   }
 }
 
-ARISCA_NOINLINE std::optional<std::vector<uint8_t>> emit_art(const ArtEmitCtx& ctx) {
-  const RawAig& aig = ctx.aig;
-  const SpecKind spec = ctx.spec;
+struct EncCone {
+  uint32_t root{0};
+  std::vector<uint32_t> vs;
+};
+
+struct EncodedArtPlan {
+  std::vector<EncCone> cones_enc;
+  std::vector<uint32_t> main_ops;
+  std::vector<uint8_t> needed_rule;
+};
+
+[[nodiscard]] ARISCA_NOINLINE bool encode_art_cones(
+    const ArtEmitCtx& ctx,
+    const VarSpace& vs,
+    std::span<const uint32_t> v2n,
+    std::vector<EncCone>& cones_enc) {
   const Circuit& circuit = ctx.circuit;
-  if (static_cast<std::size_t>(aig.n_in) != circuit.inputs().size() ||
-      aig.outs.size() != circuit.outputs().size()) {
-    return std::nullopt;
-  }
-
-  const std::size_t nn = circuit.nets().size();
-  const auto c_inputs = circuit.inputs();
-  const auto c_outputs = circuit.outputs();
-  std::vector<uint32_t> pref(nn, AR_NONE);
-  for (std::size_t j = 0; j < c_outputs.size(); ++j) {
-    const uint32_t raw_out = aig.outs[j];
-    if (spec == SpecKind::Miter && raw_out <= 1U) {
-      continue;
-    }
-    pref[c_outputs[j].net()] = raw_out ^ (c_outputs[j].negative() ? 1U : 0U);
-  }
-
-  ArtBindState bst;
-  {
-    const ArtSimState sim = simulate_art_sigs(ctx);
-    bind_art_passes(ctx, sim, pref, bst);
-  }
-  pref.clear();
-  pref.shrink_to_fit();
-  const auto& bind = bst.bind;
-  const auto& explicit_leaves = bst.explicit_leaves;
-
-  // Map VarId -> NetId and filter needed gates
-  const std::vector<VarId> vars = init_vars(circuit);
-  const VarSpace vs = VarSpace::from_vars(vars);
-  std::vector<uint32_t> v2n(vs.size(), AR_NONE);
-  for (std::size_t net = 0; net < vars.size(); ++net) {
-    v2n[vs.index(vars[net])] = static_cast<uint32_t>(net);
-  }
-
-  auto net_of = [&](VarId v) -> std::optional<uint32_t> {
+  const auto net_of = [&](VarId v) -> std::optional<uint32_t> {
     if (!vs.valid(v)) {
       return std::nullopt;
     }
     const uint32_t n = v2n[vs.index(v)];
-    if (n == AR_NONE) {
-      return std::nullopt;
-    }
-    return n;
+    return n == AR_NONE ? std::nullopt : std::optional<uint32_t>(n);
   };
-  auto has_rule = [&](uint32_t net) -> bool {
-    return circuit.nets_at(static_cast<std::size_t>(net)).driver().has_value();
-  };
-
-  struct EncCone {
-    uint32_t root{0};
-    std::vector<uint32_t> vs;
-  };
-  std::vector<EncCone> cones_enc;
   for (const ArtCone& cone : ctx.art_cones) {
-    auto rnet_res = net_of(cone.root);
+    const auto rnet_res = net_of(cone.root);
     if (!rnet_res.has_value()) {
-      return std::nullopt;
+      return false;
     }
     std::vector<uint32_t> cvs;
     for (VarId v : cone.ops) {
-      auto n_res = net_of(v);
+      const auto n_res = net_of(v);
       if (!n_res.has_value()) {
-        return std::nullopt;
+        return false;
       }
       const uint32_t n = *n_res;
-      if (has_rule(n)) {
+      if (circuit.nets_at(static_cast<std::size_t>(n)).driver().has_value()) {
         cvs.push_back(n);
       }
     }
@@ -1229,53 +1296,72 @@ ARISCA_NOINLINE std::optional<std::vector<uint8_t>> emit_art(const ArtEmitCtx& c
       cones_enc.push_back(EncCone{*rnet_res, std::move(cvs)});
     }
   }
+  return true;
+}
 
-  std::vector<uint32_t> main_ops;
+[[nodiscard]] ARISCA_NOINLINE bool encode_art_ops_and_needed(
+    const ArtEmitCtx& ctx,
+    const VarSpace& vs,
+    std::span<const uint32_t> v2n,
+    EncodedArtPlan& plan) {
+  const Circuit& circuit = ctx.circuit;
+  const std::size_t nn = circuit.nets().size();
   for (const ArtOp& op : ctx.art_ops) {
-    auto n_res = net_of(op.var);
-    if (!n_res.has_value()) {
-      return std::nullopt;
+    if (!vs.valid(op.var)) {
+      return false;
     }
-    const uint32_t n = *n_res;
+    const uint32_t n = v2n[vs.index(op.var)];
+    if (n == AR_NONE) {
+      return false;
+    }
     if (op.kind == ArtOp::Kind::Subst) {
-      if (has_rule(n)) {
-        main_ops.push_back(n << 1U);
+      if (circuit.nets_at(static_cast<std::size_t>(n)).driver().has_value()) {
+        plan.main_ops.push_back(n << 1U);
       }
     } else {
-      main_ops.push_back((n << 1U) | 1U);
+      plan.main_ops.push_back((n << 1U) | 1U);
     }
   }
 
-  std::vector<uint8_t> needed_rule(nn, 0U);
-  for (const EncCone& c : cones_enc) {
-    needed_rule[static_cast<std::size_t>(c.root)] = 1U;
+  plan.needed_rule.assign(nn, 0U);
+  for (const EncCone& c : plan.cones_enc) {
+    plan.needed_rule[static_cast<std::size_t>(c.root)] = 1U;
     for (uint32_t v : c.vs) {
-      needed_rule[static_cast<std::size_t>(v)] = 1U;
+      plan.needed_rule[static_cast<std::size_t>(v)] = 1U;
     }
   }
-  for (uint32_t op : main_ops) {
+  for (uint32_t op : plan.main_ops) {
     if ((op & 1U) == 0U) {
-      needed_rule[static_cast<std::size_t>(op >> 1U)] = 1U;
+      plan.needed_rule[static_cast<std::size_t>(op >> 1U)] = 1U;
     }
   }
+  return true;
+}
 
-  std::vector<uint32_t> out_ref;
-  out_ref.reserve(c_outputs.size());
-  for (std::size_t j = 0; j < c_outputs.size(); ++j) {
-    const uint32_t raw_out = aig.outs[j];
-    if (spec == SpecKind::Miter && raw_out <= 1U) {
-      out_ref.push_back(AR_NONE);
-      continue;
-    }
-    const NetId net = c_outputs[j].net();
-    const uint32_t b = bind[net];
-    const uint32_t r = (static_cast<uint32_t>(net) << 1U) | (c_outputs[j].negative() ? 1U : 0U);
-    if (b == AR_NONE || (b ^ (r & 1U)) != raw_out) {
-      return std::nullopt;
-    }
-    out_ref.push_back(r);
+[[nodiscard]] ARISCA_NOINLINE std::optional<EncodedArtPlan> encode_art_cones_and_ops(
+    const ArtEmitCtx& ctx) {
+  const Circuit& circuit = ctx.circuit;
+  const std::vector<VarId> vars = init_vars(circuit);
+  const VarSpace vs = VarSpace::from_vars(vars);
+  std::vector<uint32_t> v2n(vs.size(), AR_NONE);
+  for (std::size_t net = 0; net < vars.size(); ++net) {
+    v2n[vs.index(vars[net])] = static_cast<uint32_t>(net);
   }
 
+  EncodedArtPlan plan;
+  if (!encode_art_cones(ctx, vs, v2n, plan.cones_enc)) {
+    return std::nullopt;
+  }
+  if (!encode_art_ops_and_needed(ctx, vs, v2n, plan)) {
+    return std::nullopt;
+  }
+  return plan;
+}
+
+[[nodiscard]] ARISCA_NOINLINE std::optional<std::vector<std::size_t>> collect_emitted_nodes(
+    const Circuit& circuit,
+    std::span<const uint32_t> bind,
+    std::span<const uint8_t> needed_rule) {
   std::vector<std::size_t> emitted_nodes;
   const auto c_nodes = circuit.nodes();
   for (std::size_t ni = 0; ni < c_nodes.size(); ++ni) {
@@ -1303,10 +1389,24 @@ ARISCA_NOINLINE std::optional<std::vector<uint8_t>> emit_art(const ArtEmitCtx& c
       return std::nullopt;
     }
   }
+  return emitted_nodes;
+}
 
-  const std::size_t est_words = 10U + bind.size() + c_inputs.size() + out_ref.size() +
-                                emitted_nodes.size() * 6U + cones_enc.size() * 4U +
-                                main_ops.size();
+[[nodiscard]] ARISCA_NOINLINE std::vector<uint8_t> serialize_art_bytes(
+    const ArtEmitCtx& ctx,
+    const ArtBindState& bst,
+    const EncodedArtPlan& plan,
+    std::span<const uint32_t> out_ref,
+    std::span<const std::size_t> emitted_nodes) {
+  const RawAig& aig = ctx.aig;
+  const Circuit& circuit = ctx.circuit;
+  const std::size_t nn = circuit.nets().size();
+  const auto c_inputs = circuit.inputs();
+  const auto c_nodes = circuit.nodes();
+
+  const std::size_t est_words = 10U + bst.bind.size() + c_inputs.size() + out_ref.size() +
+                                emitted_nodes.size() * 6U + plan.cones_enc.size() * 4U +
+                                plan.main_ops.size();
   const auto est_bytes = checked_mul_size(est_words, 4U);
   std::vector<uint8_t> bytes;
   if (est_bytes.has_value()) {
@@ -1315,19 +1415,19 @@ ARISCA_NOINLINE std::optional<std::vector<uint8_t>> emit_art(const ArtEmitCtx& c
   const std::array<uint32_t, 10> hdr = {
       AR_ART_MAGIC,
       1U,
-      spec_kind_as_u32(spec),
+      spec_kind_as_u32(ctx.spec),
       aig.n_in,
       static_cast<uint32_t>(aig.outs.size()),
       static_cast<uint32_t>(nn),
       static_cast<uint32_t>(emitted_nodes.size()),
-      static_cast<uint32_t>(cones_enc.size()),
-      static_cast<uint32_t>(main_ops.size()),
+      static_cast<uint32_t>(plan.cones_enc.size()),
+      static_cast<uint32_t>(plan.main_ops.size()),
       0U,
   };
   for (uint32_t word : hdr) {
     append_u32_le(bytes, word);
   }
-  for (uint32_t b : bind) {
+  for (uint32_t b : bst.bind) {
     append_u32_le(bytes, b);
   }
   for (NetId net : c_inputs) {
@@ -1340,7 +1440,7 @@ ARISCA_NOINLINE std::optional<std::vector<uint8_t>> emit_art(const ArtEmitCtx& c
   for (std::size_t ni : emitted_nodes) {
     const Node& node = c_nodes[ni];
     const uint32_t code = gate_code(node.gate());
-    const uint8_t elen = explicit_leaves[ni].len;
+    const uint8_t elen = bst.explicit_leaves[ni].len;
     append_u32_le(bytes, elen > 0U ? (code | 0x100U) : code);
     for (NetId o : node.outputs()) {
       append_u32_le(bytes, static_cast<uint32_t>(o));
@@ -1351,12 +1451,12 @@ ARISCA_NOINLINE std::optional<std::vector<uint8_t>> emit_art(const ArtEmitCtx& c
     if (elen > 0U) {
       append_u32_le(bytes, static_cast<uint32_t>(elen));
       for (std::size_t li = 0; li < static_cast<std::size_t>(elen); ++li) {
-        append_u32_le(bytes, explicit_leaves[ni].ids[li]);
+        append_u32_le(bytes, bst.explicit_leaves[ni].ids[li]);
       }
     }
   }
 
-  for (const EncCone& c : cones_enc) {
+  for (const EncCone& c : plan.cones_enc) {
     append_u32_le(bytes, c.root);
     append_u32_le(bytes, static_cast<uint32_t>(c.vs.size()));
     for (uint32_t v : c.vs) {
@@ -1364,7 +1464,7 @@ ARISCA_NOINLINE std::optional<std::vector<uint8_t>> emit_art(const ArtEmitCtx& c
     }
   }
 
-  for (uint32_t op : main_ops) {
+  for (uint32_t op : plan.main_ops) {
     append_u32_le(bytes, op);
   }
 
@@ -1374,6 +1474,64 @@ ARISCA_NOINLINE std::optional<std::vector<uint8_t>> emit_art(const ArtEmitCtx& c
   bytes[38U] = static_cast<uint8_t>((total_words >> 16U) & 0xFFU);
   bytes[39U] = static_cast<uint8_t>((total_words >> 24U) & 0xFFU);
   return bytes;
+}
+
+ARISCA_NOINLINE std::optional<std::vector<uint8_t>> emit_art(const ArtEmitCtx& ctx) {
+  const RawAig& aig = ctx.aig;
+  const SpecKind spec = ctx.spec;
+  const Circuit& circuit = ctx.circuit;
+  if (static_cast<std::size_t>(aig.n_in) != circuit.inputs().size() ||
+      aig.outs.size() != circuit.outputs().size()) {
+    return std::nullopt;
+  }
+
+  const std::size_t nn = circuit.nets().size();
+  const auto c_outputs = circuit.outputs();
+  std::vector<uint32_t> pref(nn, AR_NONE);
+  for (std::size_t j = 0; j < c_outputs.size(); ++j) {
+    const uint32_t raw_out = aig.outs[j];
+    if (spec == SpecKind::Miter && raw_out <= 1U) {
+      continue;
+    }
+    pref[c_outputs[j].net()] = raw_out ^ (c_outputs[j].negative() ? 1U : 0U);
+  }
+
+  ArtBindState bst;
+  {
+    const ArtSimState sim = simulate_art_sigs(ctx);
+    bind_art_passes(ctx, sim, pref, bst);
+  }
+  pref.clear();
+  pref.shrink_to_fit();
+
+  const auto plan_opt = encode_art_cones_and_ops(ctx);
+  if (!plan_opt.has_value()) {
+    return std::nullopt;
+  }
+
+  std::vector<uint32_t> out_ref;
+  out_ref.reserve(c_outputs.size());
+  for (std::size_t j = 0; j < c_outputs.size(); ++j) {
+    const uint32_t raw_out = aig.outs[j];
+    if (spec == SpecKind::Miter && raw_out <= 1U) {
+      out_ref.push_back(AR_NONE);
+      continue;
+    }
+    const NetId net = c_outputs[j].net();
+    const uint32_t b = bst.bind[net];
+    const uint32_t r = (static_cast<uint32_t>(net) << 1U) | (c_outputs[j].negative() ? 1U : 0U);
+    if (b == AR_NONE || (b ^ (r & 1U)) != raw_out) {
+      return std::nullopt;
+    }
+    out_ref.push_back(r);
+  }
+
+  const auto emitted_opt = collect_emitted_nodes(circuit, bst.bind, plan_opt->needed_rule);
+  if (!emitted_opt.has_value()) {
+    return std::nullopt;
+  }
+
+  return serialize_art_bytes(ctx, bst, *plan_opt, out_ref, *emitted_opt);
 }
 
 }  // namespace arisca

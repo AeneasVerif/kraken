@@ -562,53 +562,63 @@ __extension__ unsigned __int128 __multi3(
   return (static_cast<unsigned __int128>(hi) << 64U) | static_cast<unsigned __int128>(lo);
 }
 
-void* arisca_wasm_realloc(void* p, std::size_t new_bytes) noexcept {
-  if (!p) {
-    return wasm_alloc_fast(new_bytes);
-  }
-  if (new_bytes == 0U) {
-    wasm_free_fast(p);
-    return nullptr;
-  }
-  if (new_bytes > 0x7FFF0000U) {
-    __builtin_trap();
-  }
-  const uint32_t off = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p));
-  if (off < kHdrBytes) {
-    return wasm_alloc_fast(new_bytes);
-  }
-  const uint32_t blk = off - kHdrBytes;
-  if (blk < g_region_floor || blk >= g_heap_cur) {
-    // Pre-mark allocation: copy to new allocation without freeing pre-mark memory.
-    void* np = wasm_alloc_fast(new_bytes);
-    const uint32_t sf = blk_hdr(blk)->sz_flags;
-    const uint32_t old_payload = (static_cast<int32_t>(sf) < 0)
-                                     ? (16U + (((sf >> 4U) & 15U) << 4U))
-                                     : ((sf & kSizeMask) - kMetaBytes);
-    const std::size_t copy_n = new_bytes < old_payload ? new_bytes : static_cast<std::size_t>(old_payload);
-    ::memcpy(np, p, copy_n);
-    return np;
-  }
+[[gnu::noinline]] void* wasm_realloc_nonregion(void* p, uint32_t blk, std::size_t new_bytes) noexcept {
+  void* np = wasm_alloc(new_bytes);
   const uint32_t sf = blk_hdr(blk)->sz_flags;
-  if (static_cast<int32_t>(sf) < 0) {
-    const uint32_t cls = (sf >> 4U) & 15U;
-    const uint32_t old_payload = 16U + (cls << 4U);
-    if (new_bytes <= old_payload) {
-      return p;
-    }
-    void* np = wasm_alloc_fast(new_bytes);
-    ::memcpy(np, p, old_payload);
-    wasm_free_fast(p);
-    return np;
-  }
+  const uint32_t old_payload = (static_cast<int32_t>(sf) < 0)
+                                   ? (16U + (((sf >> 4U) & 15U) << 4U))
+                                   : ((sf & kSizeMask) - kMetaBytes);
+  const std::size_t copy_n = new_bytes < old_payload ? new_bytes : static_cast<std::size_t>(old_payload);
+  ::memcpy(np, p, copy_n);
+  return np;
+}
 
+[[gnu::noinline]] void* wasm_realloc_small_grow(void* p, uint32_t sf, std::size_t new_bytes) noexcept {
+  const uint32_t cls = (sf >> 4U) & 15U;
+  const uint32_t old_payload = 16U + (cls << 4U);
+  if (new_bytes <= old_payload) {
+    return p;
+  }
+  void* np = wasm_alloc(new_bytes);
+  ::memcpy(np, p, old_payload);
+  wasm_free(p);
+  return np;
+}
+
+[[gnu::noinline]] bool wasm_realloc_coalesce_next(uint32_t blk, uint32_t sz, uint32_t need) noexcept {
+  const uint32_t nxt = blk + sz;
+  if (nxt >= g_heap_cur) {
+    return false;
+  }
+  const uint32_t nsf = blk_hdr(nxt)->sz_flags;
+  if ((nsf & kAllocBit) != 0U) {
+    return false;
+  }
+  const uint32_t nsz = nsf & kSizeMask;
+  if (nsz < kMinBlock || sz + nsz < need) {
+    return false;
+  }
+  bin_unlink(nxt, nsz);
+  const uint32_t comb = sz + nsz;
+  const uint32_t rem = comb - need;
+  if (rem >= kMinBlock) {
+    write_blk_tags(blk, need, true);
+    const uint32_t rem_blk = blk + need;
+    write_blk_tags(rem_blk, rem, false);
+    bin_insert(rem_blk, rem);
+  } else {
+    write_blk_tags(blk, comb, true);
+  }
+  return true;
+}
+
+[[gnu::noinline]] void* wasm_realloc_large_grow(void* p, uint32_t blk, uint32_t sf, std::size_t new_bytes) noexcept {
   const uint32_t sz = sf & kSizeMask;
   const uint32_t payload = align16(static_cast<uint32_t>(new_bytes < 16U ? 16U : new_bytes));
   const uint32_t need = payload + kMetaBytes;
   if (need <= sz) {
     return p;
   }
-  // In-place extension at top of linear memory.
   if (blk + sz == g_heap_cur) {
     const uint32_t extra = need - sz;
     if (g_heap_cur > 0xFFFF0000U - extra) {
@@ -620,32 +630,39 @@ void* arisca_wasm_realloc(void* p, std::size_t new_bytes) noexcept {
     write_blk_tags(blk, need, true);
     return p;
   }
-  // In-place coalescence into adjacent free block.
-  const uint32_t nxt = blk + sz;
-  if (nxt < g_heap_cur) {
-    const uint32_t nsf = blk_hdr(nxt)->sz_flags;
-    if ((nsf & kAllocBit) == 0U) {
-      const uint32_t nsz = nsf & kSizeMask;
-      if (nsz >= kMinBlock && sz + nsz >= need) {
-        bin_unlink(nxt, nsz);
-        const uint32_t comb = sz + nsz;
-        const uint32_t rem = comb - need;
-        if (rem >= kMinBlock) {
-          write_blk_tags(blk, need, true);
-          const uint32_t rem_blk = blk + need;
-          write_blk_tags(rem_blk, rem, false);
-          bin_insert(rem_blk, rem);
-        } else {
-          write_blk_tags(blk, comb, true);
-        }
-        return p;
-      }
-    }
+  if (wasm_realloc_coalesce_next(blk, sz, need)) {
+    return p;
   }
   void* np = wasm_alloc_large(new_bytes);
   ::memcpy(np, p, sz - kMetaBytes);
   wasm_free_large(blk, sf);
   return np;
+}
+
+void* arisca_wasm_realloc(void* p, std::size_t new_bytes) noexcept {
+  if (!p) {
+    return wasm_alloc(new_bytes);
+  }
+  if (new_bytes == 0U) {
+    wasm_free(p);
+    return nullptr;
+  }
+  if (new_bytes > 0x7FFF0000U) {
+    __builtin_trap();
+  }
+  const uint32_t off = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p));
+  if (off < kHdrBytes) {
+    return wasm_alloc(new_bytes);
+  }
+  const uint32_t blk = off - kHdrBytes;
+  if (blk < g_region_floor || blk >= g_heap_cur) {
+    return wasm_realloc_nonregion(p, blk, new_bytes);
+  }
+  const uint32_t sf = blk_hdr(blk)->sz_flags;
+  if (static_cast<int32_t>(sf) < 0) {
+    return wasm_realloc_small_grow(p, sf, new_bytes);
+  }
+  return wasm_realloc_large_grow(p, blk, sf, new_bytes);
 }
 
 // Per-strategy O(1) arena mark/reset hook called by `reduce.cpp`

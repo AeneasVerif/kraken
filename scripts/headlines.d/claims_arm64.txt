@@ -75,6 +75,9 @@ LeanQbe.Claims.Arm64.Arisca LeanQbe.Claims.Arm64.Arisca.ariscaArm64WasmFull_boun
 LeanQbe.Claims.Arm64.Arisca LeanQbe.Claims.Arm64.Arisca.ariscaArm64WasmFull_bytes_bound_le
 LeanQbe.Claims.Arm64.Arisca LeanQbe.Claims.Arm64.Arisca.ariscaArm64WasmFull_linked_certScc_fnSpec
 LeanQbe.Claims.Arm64.Arisca LeanQbe.Claims.Arm64.Arisca.ariscaArm64WasmFull_bytes_eventually
+LeanQbe.Claims.Arm64.Arisca LeanQbe.Claims.Arm64.Arisca.ariscaArm64WasmGuest_stack_bound
+LeanQbe.Claims.Arm64.Arisca LeanQbe.Claims.Arm64.Arisca.ariscaArm64WasmGuest_linked_fnSpec
+LeanQbe.Claims.Arm64.Arisca LeanQbe.Claims.Arm64.Arisca.ariscaArm64WasmGuest_bytes_eventually
 LeanQbe.Claims.Arm64.LcnfRuntime LeanQbe.Claims.Arm64.LcnfRuntime.boxNat_def
 LeanQbe.Claims.Arm64.LcnfRuntime LeanQbe.Claims.Arm64.LcnfRuntime.lcnfAllocRemSpec_def
 LeanQbe.Claims.Arm64.LcnfRuntime LeanQbe.Claims.Arm64.LcnfRuntime.encDeclSpec_def
