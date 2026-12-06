@@ -167,6 +167,15 @@ u64 f64u_sub(u64 a, u64 b) {
   }
   u64 diff = ma - sb;
   if (ea == 0ULL) { return diff >> 3; }
+  if (diff >= (1ULL << 55)) {
+    u64 m = diff >> 3;
+    m = m + (((diff & 7ULL) + (m & 1ULL) > 4ULL) ? 1ULL : 0ULL);
+    u64 ov = (m >= (1ULL << 53)) ? 1ULL : 0ULL;
+    m = m >> ov;
+    u64 exp = dea + ov;
+    if (exp >= 2047ULL) { return 0x7FF0000000000000ULL; }
+    return (exp << 52) | (m & ((1ULL << 52) - 1ULL));
+  }
   return f64u_round_pack(dea, diff);
 }
 
@@ -215,7 +224,15 @@ u64 f64u_mul(u64 a, u64 b) {
     sig55 = (sig55 >> sh) | (lost != 0ULL ? 1ULL : 0ULL);
     return f64u_round_pack(1ULL, sig55);
   }
-  return f64u_round_pack(exp_bias - 1023ULL, sig55);
+  u64 exp = exp_bias - 1023ULL;
+  if (exp >= 2047ULL) { return 0x7FF0000000000000ULL; }
+  u64 m = sig55 >> 3;
+  m = m + (((sig55 & 7ULL) + (m & 1ULL) > 4ULL) ? 1ULL : 0ULL);
+  u64 ov = (m >= (1ULL << 53)) ? 1ULL : 0ULL;
+  m = m >> ov;
+  exp = exp + ov;
+  if (exp >= 2047ULL) { return 0x7FF0000000000000ULL; }
+  return (exp << 52) | (m & ((1ULL << 52) - 1ULL));
 }
 
 u64 f64u_div(u64 a, u64 b) {
@@ -223,20 +240,24 @@ u64 f64u_div(u64 a, u64 b) {
   if (b == 0ULL) { return 0x7FF0000000000000ULL; }
   u64 ea = a >> 52;
   u64 eb = b >> 52;
-  u64 ma = (ea == 0ULL) ? (a & ((1ULL << 52) - 1ULL))
-                        : ((1ULL << 52) | (a & ((1ULL << 52) - 1ULL)));
-  u64 mb = (eb == 0ULL) ? (b & ((1ULL << 52) - 1ULL))
-                        : ((1ULL << 52) | (b & ((1ULL << 52) - 1ULL)));
-  u64 ean = (ea == 0ULL) ? 1ULL : ea;
-  u64 ebn = (eb == 0ULL) ? 1ULL : eb;
+  u64 bit52 = 1ULL << 52;
+  u64 mask52 = bit52 - 1ULL;
+  u64 ma = a & mask52;
+  u64 mb = b & mask52;
+  u64 ean = ea;
+  u64 ebn = eb;
   u64 neg_exp = 0ULL;
-  u64 exp_val = 0ULL;
-  if (ea == 0ULL) {
+  if (ea != 0ULL) {
+    ma = ma | bit52;
+  } else {
     u64 sh = 52ULL - f64u_msb64(ma);
     ma = ma << sh;
-    if (ean >= sh) { ean = ean - sh; } else { neg_exp = sh - ean; ean = 0ULL; }
+    if (1ULL >= sh) { ean = 1ULL - sh; } else { neg_exp = sh - 1ULL; ean = 0ULL; }
   }
-  if (eb == 0ULL) {
+  if (eb != 0ULL) {
+    mb = mb | bit52;
+  } else {
+    ebn = 1ULL;
     u64 sh = 52ULL - f64u_msb64(mb);
     mb = mb << sh;
   // -- local bugfix: (R4 P1-16) handle subnormal divisor exponent sign cleanly in f64u_div.
@@ -263,8 +284,15 @@ u64 f64u_div(u64 a, u64 b) {
     q = (q >> sh) | (lost != 0ULL ? 1ULL : 0ULL);
     return f64u_round_pack(1ULL, q);
   }
-  exp_val = pos - neg;
-  return f64u_round_pack(exp_val, q);
+  u64 exp_val = pos - neg;
+  if (exp_val >= 2047ULL) { return 0x7FF0000000000000ULL; }
+  u64 m = q >> 3;
+  m = m + (((q & 7ULL) + (m & 1ULL) > 4ULL) ? 1ULL : 0ULL);
+  u64 ov = (m >= (bit52 << 1)) ? 1ULL : 0ULL;
+  m = m >> ov;
+  exp_val = exp_val + ov;
+  if (exp_val >= 2047ULL) { return 0x7FF0000000000000ULL; }
+  return (exp_val << 52) | (m & mask52);
 }
 
 u64 f64u_inv_u64(u64 k) {
