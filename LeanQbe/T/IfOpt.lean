@@ -677,10 +677,14 @@ inductive SVal (V : Ty → Type) : Ty → Type
   | .imm c => .imm c
   | .var (.val a _) => a
 
-/-- True iff `code` clobbers CPU condition flags on both x86-64 and Arm64 (another compare,
-carry arithmetic, or an intervening `.select`). -/
+/-- True iff `code` clobbers CPU condition flags on x86-64 (or Arm64): another compare,
+carry arithmetic, `.select`, shifts, bitwise logic, `mul`, `neg`, div/rem, or bit-count ops
+(leaving `add`/`sub` out since they often lower to flag-free `lea`). -/
 @[expose] def isCmpClobberOp {sig rs : List Ty} : OpCode sig rs → Bool
-  | .cmp _ _ _ _ | .addc _ | .subb _ | .select _ => true
+  | .cmp _ _ _ _ | .addc _ | .subb _ | .select _
+  | .shl _ | .lshr _ | .ashr _ | .and _ | .or _ | .xor _
+  | .mul _ | .neg _ | .udiv _ | .sdiv _ | .urem _ | .srem _
+  | .clz _ | .cls _ | .ctz _ | .popcnt _ => true
   | _ => false
 
 /-- Non-recursive `.let_` step for `shouldDeferCmp`. -/
