@@ -1,12 +1,14 @@
 module
 
 import LeanQbe.T.Amd64.AsmV2.ElfLower
+import LeanQbe.T.Amd64.AsmV2.ElfLowerSound
 import LeanQbe.T.Amd64.AsmV2.InstrSound5
 import LeanQbe.T.Amd64.Native.ByteSemInterp
 import LeanQbeTest.T.Common.Fixtures
 import LeanQbeTest.T.Common.AxiomAudit
 meta import Lean
 meta import LeanQbe.T.Amd64.AsmV2.ElfLower
+meta import LeanQbe.T.Amd64.AsmV2.ElfLowerSound
 meta import LeanQbe.T.Amd64.Native.ByteSemInterp
 meta import LeanQbeTest.T.Common.Fixtures
 meta import LeanQbeTest.T.Common.AxiomAudit

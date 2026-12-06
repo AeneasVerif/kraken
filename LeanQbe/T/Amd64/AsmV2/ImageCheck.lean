@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.Native.Image
-public import LeanQbe.T.Amd64.AsmV2.NativeBridge
+public import LeanQbe.T.Amd64.AsmV2.CodeImageBridge
 import LeanQbe.T.Amd64.AsmV2.InstrSound6
 
 /-!

@@ -1,6 +1,7 @@
 module
 
 import LeanQbe.T.Amd64.AsmV2.Sound
+import LeanQbe.T.Amd64.AsmV2.CodeImageBridge
 import LeanQbe.T.Amd64.AsmV2.InstrSound6
 import LeanQbe.T.Asm.Elf64
 import LeanQbeTest.T.Common.Fixtures
@@ -11,6 +12,7 @@ meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Amd64.Targ
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Amd64.AsmV2.Sound
+meta import LeanQbe.T.Amd64.AsmV2.CodeImageBridge
 meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Examples.Kissat.Plain
 meta import LeanQbe.T.Examples.Bitblast.Src.ArtSolver

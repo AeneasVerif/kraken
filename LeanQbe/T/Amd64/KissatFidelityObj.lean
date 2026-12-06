@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Amd64.AsmV2.ElfLower
+public import LeanQbe.T.Amd64.AsmV2.ElfLowerSound
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.FEmitData
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Full
 import LeanQbe.T.Amd64.KissatFidelityObjS0

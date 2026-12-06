@@ -2,8 +2,8 @@ module
 
 import Lean
 import LeanQbe.T.Asm.Elf64
-import LeanQbe.T.Asm.Ar
 import LeanQbe.T.Amd64.AsmV2.ElfLower
+import LeanQbe.T.Amd64.AsmV2.ElfLowerSound
 import LeanQbe.T.Amd64.Isa
 import LeanQbe.T.Amd64.PrintATTAlign
 import LeanQbe.T.Driver
@@ -12,8 +12,8 @@ import LeanQbe.T.Examples.LratBytesProg
 import LeanQbe.T.Examples.Kissat.Plain
 meta import Lean
 meta import LeanQbe.T.Asm.Elf64
-meta import LeanQbe.T.Asm.Ar
 meta import LeanQbe.T.Amd64.AsmV2.ElfLower
+meta import LeanQbe.T.Amd64.AsmV2.ElfLowerSound
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintATTAlign
 meta import LeanQbe.T.Driver
@@ -33,7 +33,6 @@ Verifies Gate G-L0 on x86-64:
    - Byte-exact `.text` vs `llvm-mc` and `GAS` when `loopAlign = false`; when `loopAlign = true`,
      every non-pad byte matches while `10..15`B pads use Option-A two-NOPs (`<= 9`B each) vs
      `llvm-mc`'s single long NOP (`0x66... 0x2e...`)
-   - `Ar.writeSingleObjAr` byte-for-byte parity vs `llvm-ar rcs`
    - Native `clang -fuse-ld=lld` linking + execution (`lrat_bytes`, `callinc`) with `0 TEXTREL` and
      `GNU_STACK RW`
    - Emission timing comparison vs `toATTAligned` + `cc`
@@ -123,16 +122,10 @@ private meta def checkClosedModule (dir : System.FilePath) (stem : String)
     throwError "{stem}: expected 0 relocs, got {lm.relocs.length}"
   if text.size == 0 && !dirs.isEmpty then
     throwError "{stem}: empty text"
-  let arBytes := writeSingleObjAr s!"{stem}.o" elf globals
   let objPath := dir / s!"{stem}.o"
-  let arPath := dir / s!"lib{stem}_pure.a"
   let llvmArPath := dir / s!"lib{stem}_llvm.a"
   IO.FS.writeBinFile objPath elf
-  IO.FS.writeBinFile arPath arBytes
   let _ ← runCmd ["llvm-ar", "rcs", llvmArPath.toString, objPath.toString]
-  let llvmArBytes ← IO.FS.readBinFile llvmArPath
-  if arBytes != llvmArBytes then
-    throwError "{stem}: pure Ar mismatch vs llvm-ar rcs ({arBytes.size} vs {llvmArBytes.size})"
   -- Verify ELF sections, 0 relocs (when closed), STT_FUNC, non-zero size, and STV_HIDDEN
   let relOut ← runCmd ["readelf", "-rW", objPath.toString]
   if expectZeroRelocs && !hasSubstr relOut "no relocations" then
@@ -222,13 +215,13 @@ run_meta do
       let inl := (Module.optInline { fns := fs }).fns
       let (sz, _, _) ← checkClosedModule outDir nm inl entries true zeroRel
       suiteBytes := suiteBytes + sz
-    linkAndRunC outDir "test/lrat_bytes_main.c" (outDir / "liblrat_pure.a")
+    linkAndRunC outDir "test/lrat_bytes_main.c" (outDir / "liblrat_llvm.a")
       "lrat_run" ""
-    linkAndRunC outDir "test/callinc_main.c" (outDir / "libcallinc_pure.a")
+    linkAndRunC outDir "test/callinc_main.c" (outDir / "libcallinc_llvm.a")
       "callinc_run" "callinc(40, 1) = 42 ok"
     IO.println (s!"OK (ObjEmitDiffX64Test): lrat={lratB}B ({lratOur}ms vs {lratRef}ms), " ++
       s!"plain={plainB}B ({plainOur}ms vs {plainRef}ms), " ++
-      s!"{suites.length} progs ({suiteBytes}B), 0 relocs, llvm-mc+llvm-ar exact, lld PASS")
+      s!"{suites.length} progs ({suiteBytes}B), 0 relocs, llvm-mc exact, lld PASS")
   finally
     try IO.FS.removeDirAll outDir catch _ => pure ()
 

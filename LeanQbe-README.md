@@ -149,9 +149,9 @@ proved SSA well-formedness in [ToFlat.lean](LeanQbe/T/Frontend/C0/ToFlat.lean)).
     instructions** (`7,991` default across `16` programs including `KissatPlain` and `LratBytes` +
     `944` `RelaxChoices` NOP-padded instructions).
 - **ELF64 emission (`AsmV2/ElfLower`):** Pure-Lean assemblers emit ELF64 `.o` objects
-  ([Elf64.lean](LeanQbe/T/Asm/Elf64.lean)) and deterministic `.a` archives
-  ([Ar.lean](LeanQbe/T/Asm/Ar.lean)), routing both x86-64 and AArch64 ELF64 emission directly
-  through [Amd64/AsmV2](LeanQbe/Claims/X64/AsmV2.lean) and
+  ([Elf64.lean](LeanQbe/T/Asm/Elf64.lean)) packed into `.a` archives via toolchain `llvm-ar`,
+  routing both x86-64 and AArch64 ELF64 emission directly through
+  [Amd64/AsmV2](LeanQbe/Claims/X64/AsmV2.lean) and
   [Arm64/AsmV2](LeanQbe/Claims/Arm64/AsmV2.lean).
 
 ---

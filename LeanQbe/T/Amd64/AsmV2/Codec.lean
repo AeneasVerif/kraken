@@ -979,4 +979,76 @@ theorem insertPadNops_dirsNopPadded (padNopsBeforeLabel : String → List Nat)
     Except String CodeBlob :=
   assembleX64With .allRel32 prog entry?
 
+/-! ## 6. Pure `ByteArray` & `CodeBlob` Readback Lemmas -/
+
+theorem pushBytes_data_toList (buf : ByteArray) (bs : List UInt8) :
+    (pushBytes buf bs).data.toList = buf.data.toList ++ bs := by
+  induction bs generalizing buf with
+  | nil => simp [pushBytes]
+  | cons b bs ih =>
+    simp only [pushBytes, List.foldl_cons] at ih ⊢
+    rw [ih]
+    have hp : (buf.push b).data.toList = buf.data.toList ++ [b] := by
+      simp [ByteArray.push, Array.toList_push]
+    rw [hp, List.append_assoc]
+    rfl
+
+theorem pushBytes_size (buf : ByteArray) (bs : List UInt8) :
+    (pushBytes buf bs).size = buf.size + bs.length := by
+  have hlen : ∀ a : ByteArray, a.size = a.data.toList.length := by
+    intro a; rw [Array.length_toList]; rfl
+  rw [hlen, hlen, pushBytes_data_toList, List.length_append]
+
+theorem pushBytes_append (buf : ByteArray) (bs₁ bs₂ : List UInt8) :
+    pushBytes (pushBytes buf bs₁) bs₂ = pushBytes buf (bs₁ ++ bs₂) := by
+  simp only [pushBytes, List.foldl_append]
+
+theorem byteArray_toList_extract (bs : ByteArray) (lo hi : Nat) :
+    (bs.extract lo hi).data.toList = (bs.data.toList.drop lo).take (hi - lo) := by
+  apply List.ext_getElem
+  · have h1 : (bs.extract lo hi).data.toList.length = (bs.extract lo hi).size :=
+      Array.length_toList
+    have h2 : bs.data.toList.length = bs.size := Array.length_toList
+    rw [h1, ByteArray.size_extract, List.length_take, List.length_drop, h2]
+    omega
+  · intro i h1 _
+    have h1' : i < (bs.extract lo hi).size := by
+      change i < (bs.extract lo hi).data.size
+      rwa [← Array.length_toList]
+    have hget := ByteArray.getElem_extract h1'
+    change (bs.extract lo hi)[i] = ((bs.data.toList.drop lo).take (hi - lo))[i]
+    rw [hget, List.getElem_take, List.getElem_drop]
+    rfl
+
+theorem pushBytes_extract_exact (acc : ByteArray) (bs tailBytes : List UInt8)
+    {off : Nat} (hoff : acc.size = off) :
+    ((pushBytes acc (bs ++ tailBytes)).extract off (off + bs.length)).data.toList = bs := by
+  have hlen : acc.data.toList.length = off := by
+    rw [Array.length_toList]; exact hoff
+  rw [byteArray_toList_extract, pushBytes_data_toList, ← hlen, List.drop_left,
+    Nat.add_sub_cancel_left, List.take_left]
+
+theorem assembleX64With_mkChecked {rc : RelaxChoices} {prog : Program}
+    {entry? : Option String} {blob : CodeBlob}
+    (h : assembleX64With rc prog entry? = .ok blob) :
+    blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
+    CodeBlob.mkChecked .x86_64 blob.bytes = blob := by
+  unfold assembleX64With at h
+  simp only [bind, Except.bind, pure, Except.pure] at h
+  split at h
+  · contradiction
+  · split at h
+    · contradiction
+    · split at h
+      · contradiction
+      · split at h
+        · contradiction
+        · split at h
+          · contradiction
+          · simp only [Except.ok.injEq] at h
+            subst h
+            exact ⟨rfl, CodeBlob.verifyDigest_mkChecked .x86_64 _,
+              CodeBlob.eq_of_parts (CodeBlob.verifyDigest_mkChecked .x86_64 _)
+                (CodeBlob.verifyDigest_mkChecked .x86_64 _) rfl rfl⟩
+
 end LeanQbe.T.Amd64.AsmV2

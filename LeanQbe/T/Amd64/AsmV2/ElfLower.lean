@@ -1,7 +1,6 @@
 module
 
 public import LeanQbe.T.Amd64.AsmV2.Codec
-public import LeanQbe.T.Amd64.AsmV2.Sound
 public import LeanQbe.T.Amd64.PrintATTAlign
 public import LeanQbe.T.Asm.Elf64
 public import LeanQbe.T.Asm.EmitElf
@@ -11,14 +10,14 @@ import Std.Data.HashSet
 /-!
 # x86-64 `Amd64/AsmV2` ELF64 Relocatable Object Lowering & Emitter (`ElfLower`)
 
-Routes x86-64 ELF64 `ET_REL` `.o` emission directly through `Amd64/AsmV2` (`Codec` + `Sound`)
-and shared `LeanQbe.T.Asm.EmitElf`:
+Routes x86-64 ELF64 `ET_REL` `.o` emission directly through `Amd64/AsmV2.Codec` and shared
+`LeanQbe.T.Asm.EmitElf`:
 1. When `loopAlign = false` and the module has zero external relocations, calls
-   `Codec.assembleX64With` directly so `.text` is verified by `Sound.assembleX64With_refines`
-   (`XedKrakenDecodeRel` over `294` Intel XED blocks).
+   `Codec.assembleX64With` directly (`.text` refinement proved in `ElfLowerSound`).
 2. When `loopAlign = true` and the module has zero external relocations, inserts Option-A
    `<= 9`-byte `.nop` alignment directives via `insertAlignPads` and invokes
-   `Codec.assembleX64With` directly (`lowerDirectives_closed_sound_aligned`).
+   `Codec.assembleX64With` directly (`lowerDirectives_aligned_assemble` /
+   `ElfLowerSound.lowerDirectives_closed_sound_aligned`).
 3. When external relocations exist, layers monotone `relaxLoop`, Option-A `1..15`B `encodeNop`
    (`.p2align 4` entries / `.p2align 5,,12` loop headers), and `R_X86_64_PLT32` / `R_X86_64_PC32`
    relocation recording on top of `Codec`.
@@ -882,10 +881,8 @@ public theorem lowerDirectives_sound (globals : List String) (dirs : List Direct
       subst h
       have hloop : loopAlign = false := by
         cases loopAlign <;> simp at hnoAlign ⊢
-      rcases assembleX64With_refines ha 0 with ⟨_, _, _, _, har, hdig, _, _⟩
       have heq : CodeBlob.mkChecked .x86_64 blob.bytes = blob :=
-        CodeBlob.eq_of_parts (CodeBlob.verifyDigest_mkChecked .x86_64 blob.bytes)
-          hdig har.symm rfl
+        (assembleX64With_mkChecked ha).2.2
       refine ⟨fun _ _ => ⟨{ shortBranches, alignLoopHeaders := false }, heq ▸ ha⟩,
         hloop.symm, fun _ hm => nomatch hm⟩
     · rename_i hAlign
@@ -911,47 +908,16 @@ public theorem lowerDirectives_sound (globals : List String) (dirs : List Direct
       cases ha : itemsList.any LowerAsmItem.isExtReloc <;> simp [ha] at hfast ⊢
     exact hasExt_relocs_nonempty_absurd hAny hsz hl hno
 
-/-- Closed-module (`loopAlign = false`, `lm.relocs = []`) soundness of `lowerDirectives`
-grounded directly in `Amd64/AsmV2.Sound.assembleX64With_refines` (`XedKrakenDecodeRel`
-over `292` verbatim Intel XED blocks). -/
-public theorem lowerDirectives_closed_sound (globals : List String) (dirs : List Directive)
-    (bindLocal : Bool) (lm : ElfLoweredModule)
-    (h : lowerDirectives globals dirs false bindLocal = .ok lm)
-    (hno : lm.relocs = []) (baseAddr : Int64) :
-    ∃ rc : RelaxChoices,
-      assembleX64With rc dirs none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
-      let blob := CodeBlob.mkChecked .x86_64 lm.bytes
-      let layout := mkX64V2Layout rc dirs baseAddr
-      let exe := Kraken.Layout.apply layout dirs
-      (∃ hsmall : exe.sizeBefore dirs.length < 2 ^ 64,
-        @_root_.Host.LabelsUnique (mkX64V2Host dirs layout hsmall)) ∧
-      CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
-        dirs layout blob := by
-  have hs := lowerDirectives_sound globals dirs false bindLocal lm h
-  obtain ⟨rc, ha⟩ := hs.1 rfl hno
-  have href := assembleX64With_refines ha baseAddr
-  rcases href with ⟨effProg, k₀, hpl, _, _, _, hu, hrefProg⟩
-  rcases (placeEntryZero_sound hpl).2 with ⟨rfl, rfl⟩ | ⟨_, hne, _⟩
-  · exact ⟨rc, ha, hu, hrefProg⟩
-  · cases hne
-
-/-- Closed-module (`loopAlign = true`, `lm.relocs = []`) soundness of `lowerDirectives`:
-exposes `DirsNopPadded dirs dirsAligned` (Option-A `1..9`-byte `.nop` pads) and full
-`CodeBlobRefinesProg XedKrakenDecodeRel` refinement for the loop-aligned `.text` bytes. -/
-public theorem lowerDirectives_closed_sound_aligned (globals : List String) (dirs : List Directive)
+/-- Closed-module (`loopAlign = true`, `lm.relocs = []`) assembly identity of `lowerDirectives`:
+exposes `DirsNopPadded dirs dirsAligned` and the `assembleX64With` witness for the aligned `.text`
+bytes (refined to `XedKrakenDecodeRel` in `ElfLowerSound.lowerDirectives_closed_sound_aligned`). -/
+public theorem lowerDirectives_aligned_assemble (globals : List String) (dirs : List Directive)
     (bindLocal : Bool) (lm : ElfLoweredModule)
     (h : lowerDirectives globals dirs true bindLocal = .ok lm)
-    (hno : lm.relocs = []) (baseAddr : Int64) :
+    (hno : lm.relocs = []) :
     ∃ (rc : RelaxChoices) (dirsAligned : List Directive),
       DirsNopPadded dirs dirsAligned ∧
-      assembleX64With rc dirsAligned none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
-      let blob := CodeBlob.mkChecked .x86_64 lm.bytes
-      let layout := mkX64V2Layout rc dirsAligned baseAddr
-      let exe := Kraken.Layout.apply layout dirsAligned
-      (∃ hsmall : exe.sizeBefore dirsAligned.length < 2 ^ 64,
-        @_root_.Host.LabelsUnique (mkX64V2Host dirsAligned layout hsmall)) ∧
-      CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
-        dirsAligned layout blob := by
+      assembleX64With rc dirsAligned none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) := by
   unfold lowerDirectives at h
   simp only [bind, Except.bind, pure, Except.pure] at h
   split at h; · contradiction
@@ -974,15 +940,9 @@ public theorem lowerDirectives_closed_sound_aligned (globals : List String) (dir
       simp only [Except.ok.injEq] at h
       subst h
       have hpad := insertAlignPads_dirsNopPadded _ _ _ _ _ _ hins
-      have href := assembleX64With_refines ha baseAddr
-      rcases href with ⟨effProg, k₀, hpl, _, har, hdig, hu, hrefProg⟩
       have heq : CodeBlob.mkChecked .x86_64 blob.bytes = blob :=
-        CodeBlob.eq_of_parts (CodeBlob.verifyDigest_mkChecked .x86_64 blob.bytes)
-          hdig har.symm rfl
-      rcases (placeEntryZero_sound hpl).2 with ⟨rfl, rfl⟩ | ⟨_, hne, _⟩
-      · exact ⟨{ shortBranches, alignLoopHeaders := false }, _, hpad, heq ▸ ha, hu,
-          heq ▸ hrefProg⟩
-      · cases hne
+        (assembleX64With_mkChecked ha).2.2
+      exact ⟨{ shortBranches, alignLoopHeaders := false }, _, hpad, heq ▸ ha⟩
   · rename_i hfast
     split at h; · contradiction
     rename_i lres hl
