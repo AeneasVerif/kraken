@@ -58,7 +58,8 @@ extension, pair splitting, or elimination (`copy` / self-cast / `bswap i8` / boo
   | _, _, .ofBool n
   | _, _, .addc n | _, _, .subb n | _, _, .umulw n | _, _, .smulw n
   | _, _, .udiv n | _, _, .sdiv n | _, _, .urem n | _, _, .srem n
-  | _, _, .udiv0 n | _, _, .sdiv0 n => isDirectScalarTy lt (.bits n)
+  | _, _, .udiv0 n | _, _, .sdiv0 n | _, _, .urem0 n | _, _, .srem0 n =>
+    isDirectScalarTy lt (.bits n)
   | _, _, .bswap t =>
     match t with
     | .bits n => n != 8 && t.bswapOk && isDirectScalarTy lt (.bits n)

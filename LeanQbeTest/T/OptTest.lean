@@ -659,4 +659,29 @@ theorem hltPrefixedDeadLoad_lateOpt_out :
       .ret (.imm 9#64, ()) := by
   t_kernel_rfl
 
+/-! ## Total `.urem0` / `.srem0` semantics, folding, and speculation guard -/
+
+theorem urem0_zero_eq (a : BitVec 64) :
+    (OpCode.urem0 64).wp (a, 0#64, ()) (fun (r, ()) => r = a) := by
+  simp [OpCode.wp_urem0]
+
+theorem srem0_zero_eq (a : BitVec 64) :
+    (OpCode.srem0 64).wp (a, 0#64, ()) (fun (r, ()) => r = a) := by
+  simp [OpCode.wp_srem0, BitVec.srem_eq]
+  cases a.msb <;> simp
+
+theorem srem0_intMin_neg1 :
+    (OpCode.srem0 64).wp (BitVec.intMin 64, BitVec.allOnes 64, ())
+      (fun (r, ()) => r = 0#64) :=
+  rfl
+
+def srem0GuardProg : Func [i64, i64] [i64] := fun _ _ (a, b, ()) =>
+  .let_ (op2 (.cmp .ne i64) (.var b) (.imm 0#64)) fun (nz, ()) =>
+  .jnz (.var nz)
+    (.let_ (op2 (.srem0 64) (.var a) (.var b)) fun (r, ()) => .ret (.var r, ()))
+    (.ret (.imm 0#64, ()))
+
+theorem srem0Guard_ifOpt_unchanged : Func.ifOpt srem0GuardProg = srem0GuardProg := by
+  t_kernel_rfl
+
 end LeanQbe.T.OptTest

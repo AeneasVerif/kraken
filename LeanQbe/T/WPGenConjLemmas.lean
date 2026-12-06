@@ -137,8 +137,8 @@ theorem OpCode.wp_conj {sig rs : List Ty} (code : OpCode sig rs) (args : Tup Val
   | fcvt f g =>
     rcases args with ⟨a, ⟨⟩⟩
     exact convertFloat_conj f g a hp hq
-  | and _ | or _ | xor _ | umulw _ | smulw _ | udiv0 _ | sdiv0 _ | mkpair _ _
-    | sha256msg1 | sha256msg2 =>
+  | and _ | or _ | xor _ | umulw _ | smulw _ | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _
+    | mkpair _ _ | sha256msg1 | sha256msg2 =>
     rcases args with ⟨a, b, ⟨⟩⟩
     exact ⟨hp, hq⟩
   | add t | sub t | mul t | shl t | lshr t | ashr t | rotl t | rotr t =>

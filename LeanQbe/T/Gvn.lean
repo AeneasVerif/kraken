@@ -170,6 +170,8 @@ def opCodeTag {sig rs : List Ty} : OpCode sig rs → Nat
   | .fcvt _ _ => 64
   | .prefetch .t0 => 65
   | .prefetch .t1 => 66
+  | .urem0 _ => 67
+  | .srem0 _ => 68
 
 /-- 16-bit prime-modulus hash of `(code, args)` for `Trie` indexing (`< 2^16`). -/
 def gvnHash {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (Arg K) sig) : Nat :=

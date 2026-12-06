@@ -1052,7 +1052,6 @@ theorem armOp_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode sig rs
     rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
     have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
     have hdiv := armDivRemOp_wp .udiv pa pb _ hc (dst1_gpr hdsts) hga hgb hpa hpb
-      (fun h => by rcases h with h | h <;> cases h)
     simp only [armDivEval, beq_false_of_ne hwp.1, Bool.false_eq_true, ↓reduceIte] at hdiv
     exact armOp_fallsTo_bits hdiv hwp.2
   | udiv0 n =>
@@ -1061,7 +1060,6 @@ theorem armOp_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode sig rs
     rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
     have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
     have hdiv := armDivRemOp_wp .udiv pa pb _ hc (dst1_gpr hdsts) hga hgb hpa hpb
-      (fun h => by rcases h with h | h <;> cases h)
     have heq : armDivEval .udiv va vb = if vb = 0 then 0 else va / vb := by
       by_cases h : vb = 0 <;> simp [armDivEval, h]
     exact armOp_fallsTo_bits (heq ▸ hdiv) hwp
@@ -1073,7 +1071,6 @@ theorem armOp_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode sig rs
     have hb0 : vb ≠ 0 := by
       simp only [OpCode.wp, sdivDefined, Bool.and_eq_true, bne_iff_ne] at hwp; exact hwp.1.1
     have hdiv := armDivRemOp_wp .sdiv pa pb _ hc (dst1_gpr hdsts) hga hgb hpa hpb
-      (fun h => by rcases h with h | h <;> cases h)
     simp only [armDivEval, beq_false_of_ne hb0, Bool.false_eq_true, ↓reduceIte] at hdiv
     exact armOp_fallsTo_bits hdiv hwp.2
   | sdiv0 n =>
@@ -1082,7 +1079,6 @@ theorem armOp_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode sig rs
     rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
     have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
     have hdiv := armDivRemOp_wp .sdiv pa pb _ hc (dst1_gpr hdsts) hga hgb hpa hpb
-      (fun h => by rcases h with h | h <;> cases h)
     have heq : armDivEval .sdiv va vb = if vb = 0 then 0 else va.sdiv vb := by
       by_cases h : vb = 0 <;> simp [armDivEval, h]
     exact armOp_fallsTo_bits (heq ▸ hdiv) hwp
@@ -1092,16 +1088,28 @@ theorem armOp_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCode sig rs
     rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
     have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
     exact armOp_fallsTo_bits
-      (armDivRemOp_wp .urem pa pb _ hc (dst1_gpr hdsts) hga hgb hpa hpb (fun _ => hwp.1)) hwp.2
+      (armDivRemOp_wp .urem pa pb _ hc (dst1_gpr hdsts) hga hgb hpa hpb) hwp.2
+  | urem0 n =>
+    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
+    all_goals try (dsimp only [armOpIns] at hc; cases hc)
+    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
+    have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
+    exact armOp_fallsTo_bits
+      (armDivRemOp_wp .urem pa pb _ hc (dst1_gpr hdsts) hga hgb hpa hpb) hwp
   | srem n =>
     rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
     all_goals try (dsimp only [armOpIns] at hc; cases hc)
     rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
     have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-    have hb0 : vb ≠ 0 := by
-      simp only [OpCode.wp, sdivDefined, Bool.and_eq_true, bne_iff_ne] at hwp; exact hwp.1.1
     exact armOp_fallsTo_bits
-      (armDivRemOp_wp .srem pa pb _ hc (dst1_gpr hdsts) hga hgb hpa hpb (fun _ => hb0)) hwp.2
+      (armDivRemOp_wp .srem pa pb _ hc (dst1_gpr hdsts) hga hgb hpa hpb) hwp.2
+  | srem0 n =>
+    rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
+    all_goals try (dsimp only [armOpIns] at hc; cases hc)
+    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
+    have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
+    exact armOp_fallsTo_bits
+      (armDivRemOp_wp .srem pa pb _ hc (dst1_gpr hdsts) hga hgb hpa hpb) hwp
   | bswap t =>
     rcases dsts with ⟨⟨r | _⟩ | _ | vr, ⟨⟩⟩ <;> try exact False.elim vr.elim
     all_goals try cases t
@@ -1272,7 +1280,6 @@ theorem armOp_zero32 {h : Host} {k : Nat} {sig : List Ty} {code : OpCode sig [.b
       rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
       have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
       have hdiv := armDivRemOp_wp .udiv pa pb d hc hrd hga hgb hpa hpb
-        (fun h => by rcases h with h | h <;> cases h)
       simp only [armDivEval, beq_false_of_ne hwp.1, Bool.false_eq_true, ↓reduceIte] at hdiv
       exact armOp_zero32_fallsTo hdiv hwp.2
     | udiv0 _ =>
@@ -1280,7 +1287,6 @@ theorem armOp_zero32 {h : Host} {k : Nat} {sig : List Ty} {code : OpCode sig [.b
       rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
       have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
       have hdiv := armDivRemOp_wp .udiv pa pb d hc hrd hga hgb hpa hpb
-        (fun h => by rcases h with h | h <;> cases h)
       have heq : armDivEval .udiv va vb = if vb = 0 then 0 else va / vb := by
         by_cases h : vb = 0 <;> simp [armDivEval, h]
       exact armOp_zero32_fallsTo (heq ▸ hdiv) hwp
@@ -1291,7 +1297,6 @@ theorem armOp_zero32 {h : Host} {k : Nat} {sig : List Ty} {code : OpCode sig [.b
       have hb0 : vb ≠ 0 := by
         simp only [OpCode.wp, sdivDefined, Bool.and_eq_true, bne_iff_ne] at hwp; exact hwp.1.1
       have hdiv := armDivRemOp_wp .sdiv pa pb d hc hrd hga hgb hpa hpb
-        (fun h => by rcases h with h | h <;> cases h)
       simp only [armDivEval, beq_false_of_ne hb0, Bool.false_eq_true, ↓reduceIte] at hdiv
       exact armOp_zero32_fallsTo hdiv hwp.2
     | sdiv0 _ =>
@@ -1299,7 +1304,6 @@ theorem armOp_zero32 {h : Host} {k : Nat} {sig : List Ty} {code : OpCode sig [.b
       rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
       have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
       have hdiv := armDivRemOp_wp .sdiv pa pb d hc hrd hga hgb hpa hpb
-        (fun h => by rcases h with h | h <;> cases h)
       have heq : armDivEval .sdiv va vb = if vb = 0 then 0 else va.sdiv vb := by
         by_cases h : vb = 0 <;> simp [armDivEval, h]
       exact armOp_zero32_fallsTo (heq ▸ hdiv) hwp
@@ -1308,15 +1312,25 @@ theorem armOp_zero32 {h : Host} {k : Nat} {sig : List Ty} {code : OpCode sig [.b
       rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
       have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
       exact armOp_zero32_fallsTo
-        (armDivRemOp_wp .urem pa pb d hc hrd hga hgb hpa hpb (fun _ => hwp.1)) hwp.2
+        (armDivRemOp_wp .urem pa pb d hc hrd hga hgb hpa hpb) hwp.2
+    | urem0 _ =>
+      dsimp only [armOpIns] at hc
+      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
+      have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
+      exact armOp_zero32_fallsTo
+        (armDivRemOp_wp .urem pa pb d hc hrd hga hgb hpa hpb) hwp
     | srem _ =>
       dsimp only [armOpIns] at hc
       rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
       have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
-      have hb0 : vb ≠ 0 := by
-        simp only [OpCode.wp, sdivDefined, Bool.and_eq_true, bne_iff_ne] at hwp; exact hwp.1.1
       exact armOp_zero32_fallsTo
-        (armDivRemOp_wp .srem pa pb d hc hrd hga hgb hpa hpb (fun _ => hb0)) hwp.2
+        (armDivRemOp_wp .srem pa pb d hc hrd hga hgb hpa hpb) hwp.2
+    | srem0 _ =>
+      dsimp only [armOpIns] at hc
+      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases vs with ⟨va, vb, ⟨⟩⟩
+      have ⟨hpa, hpb⟩ := trel2_inv hrel; have ⟨hga, hgb⟩ := arg2_gprs hargs
+      exact armOp_zero32_fallsTo
+        (armDivRemOp_wp .srem pa pb d hc hrd hga hgb hpa hpb) hwp
     | bswap _ =>
       rcases pas with ⟨pa, ⟨⟩⟩; rcases vs with ⟨va, ⟨⟩⟩
       dsimp only [armOpIns] at hc

@@ -472,14 +472,14 @@ private theorem legalOp_direct_heq (lt : LegalTarget) {V : Ty → Type} {L : Lis
   | subb n => exact legalOp_addcSubb_direct_heq lt hrs false n hcode args₁ args₂ hargs hk
   | umulw n => exact legalOp_mulw_direct_heq lt hrs false n hcode args₁ args₂ hargs hk
   | smulw n => exact legalOp_mulw_direct_heq lt hrs true n hcode args₁ args₂ hargs hk
-  | udiv n | sdiv n | urem n | srem n | udiv0 n | sdiv0 n =>
+  | udiv n | sdiv n | urem n | srem n | udiv0 n | sdiv0 n | urem0 n | srem0 n =>
     dsimp only [isDirectLegalOp] at hcode
     obtain ⟨hn, _, hw⟩ := directBits_parts hcode
     have ht := directScalarTy_spec hcode
     obtain ⟨ha, hb⟩ := binary_args_heq ht ht hargs
     rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
     dsimp only at ha hb
-    dsimp only [legalOp]
+    dsimp only [legalOp, legalOpUDiv0Rem0, legalOpSDiv0Rem0]
     have hn0 : (n == 0) = false := beq_false_ne (Nat.ne_of_gt hn)
     have hnw : (n == lt.widenWidth n) = true := beq_iff_eq.mpr hw.symm
     simp only [hn0, Bool.false_eq_true, ↓reduceIte, hnw]

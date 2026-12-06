@@ -289,6 +289,16 @@ theorem head_wp_sdiv0 {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n} {k 
     W (.let_ (Op.mk (.sdiv0 n) (a, b, ())) k) := by
   subst ha hb; simpa only [wp_let_sdiv0_eq] using h
 
+theorem head_wp_urem0 {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n} {k : K1 rs (.bits n)}
+    (ha : a.val = va) (hb : b.val = vb) (h : W (k (va % vb, ()))) :
+    W (.let_ (Op.mk (.urem0 n) (a, b, ())) k) := by
+  subst ha hb; simpa only [wp_let_urem0_eq] using h
+
+theorem head_wp_srem0 {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n} {k : K1 rs (.bits n)}
+    (ha : a.val = va) (hb : b.val = vb) (h : W (k (va.srem vb, ()))) :
+    W (.let_ (Op.mk (.srem0 n) (a, b, ())) k) := by
+  subst ha hb; simpa only [wp_let_srem0_eq] using h
+
 theorem head_wp_addc {n : Nat} {a b : Arg Val (.bits n)} {c : Arg Val .bool} {va vb : BitVec n}
     {vc : Bool} {k : K2 rs (.bits n) .bool} (ha : a.val = va) (hb : b.val = vb) (hc : c.val = vc)
     (h : W (k (va + vb + BitVec.ofNat n vc.toNat,
@@ -365,7 +375,8 @@ export FC.Head (K1 K2 head_strip_le head_wp_copy head_wp_add head_wp_sub head_wp
   head_wp_ofBool head_wp_select head_wp_cmp_bits head_wp_cmp_bool head_wp_cmp_eq
   head_wp_cmp_ne head_wp_cmp_ult head_wp_cmp_ule head_wp_cmp_ugt head_wp_cmp_uge
   head_wp_cmp_slt head_wp_cmp_sle head_wp_cmp_sgt head_wp_cmp_sge head_wp_udiv
-  head_wp_urem head_wp_sdiv head_wp_srem head_wp_udiv0 head_wp_sdiv0 head_wp_addc
+  head_wp_urem head_wp_sdiv head_wp_srem head_wp_udiv0 head_wp_sdiv0
+  head_wp_urem0 head_wp_srem0 head_wp_addc
   head_wp_subb head_wp_umulw head_wp_load head_wp_store head_wp_jnz head_wp_jump
   head_wp_ret head_wp_exit head_wp_call head_wp_call_ret)
 

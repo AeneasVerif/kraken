@@ -303,6 +303,8 @@ def ppOpCode : {sig rs : List Ty} → OpCode sig rs → Tup SV rs → Tup (Arg S
   | _, _, .srem n, (v, _), (a, b, _) => s!"  {v} = ::tqbe::op_srem<{n}>({ppArg a}, {ppArg b});\n"
   | _, _, .udiv0 n, (v, _), (a, b, _) => s!"  {v} = ::tqbe::op_udiv0<{n}>({ppArg a}, {ppArg b});\n"
   | _, _, .sdiv0 n, (v, _), (a, b, _) => s!"  {v} = ::tqbe::op_sdiv0<{n}>({ppArg a}, {ppArg b});\n"
+  | _, _, .urem0 n, (v, _), (a, b, _) => s!"  {v} = ::tqbe::op_urem0<{n}>({ppArg a}, {ppArg b});\n"
+  | _, _, .srem0 n, (v, _), (a, b, _) => s!"  {v} = ::tqbe::op_srem0<{n}>({ppArg a}, {ppArg b});\n"
   | _, _, .mkpair _ _, (v, _), (a, b, _) => s!"  {v} = " ++ "{" ++ s!"{ppArg a}, {ppArg b}" ++ "};\n"
   | _, _, .unpair _ _, (x, y, _), (p, _) =>
     s!"  do " ++ "{ " ++ s!"auto _p = {ppArg p}; {x} = _p.first; {y} = _p.second;" ++ " }" ++ " while (0);\n"

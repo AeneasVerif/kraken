@@ -742,7 +742,7 @@ theorem armOpIns_pure {sig rs} {code : OpCode sig rs} {pas dsts vh ci cl}
         | SP => dsimp only at h; cases h
         | reg _ => dsimp only at h; exact PureIns.bound 10 (armRotOpIns_pure h) (by decide)
     | _ => cases h
-  | udiv _ | udiv0 _ | sdiv _ | sdiv0 _ | urem _ | srem _ =>
+  | udiv _ | udiv0 _ | sdiv _ | sdiv0 _ | urem _ | urem0 _ | srem _ | srem0 _ =>
     rcases dsts with ⟨d, ⟨⟩⟩; cases d with
     | vec v => cases v
     | gpr r => cases r with

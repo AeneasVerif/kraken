@@ -85,7 +85,7 @@ theorem OpCode.wp_isSafeOp_iff {sig rs : List Ty} (code : OpCode sig rs)
     dsimp only [isSafeOp] at hs
     simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at hs
     exact ⟨_, fun P => ⟨fun hw => hw.2.2, fun hp => ⟨hs.1, hs.2, hp⟩⟩⟩
-  | udiv _ | sdiv _ | urem _ | srem _ | udiv0 _ | sdiv0 _
+  | udiv _ | sdiv _ | urem _ | srem _ | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
   | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | prefetch _ =>
     dsimp only [isSafeOp] at hs; cases hs
