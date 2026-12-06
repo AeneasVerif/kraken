@@ -320,6 +320,12 @@ if [ -f "$ROOT/native/check.sh" ]; then
   timeout 30 bash "$ROOT/native/check.sh" --static-only
 fi
 
+# 3e. Pack64VM primary switch-cliff & disasm guard (<1s; gracefully skips `.o` when unbuilt).
+if [ -f "$ROOT/scripts/check_pack64_vm.py" ]; then
+  echo "== preflight: 3e. Pack64VM primary switch-cliff & disasm guard (<1s) =="
+  timeout 30 python3 -B "$ROOT/scripts/check_pack64_vm.py" --root "$ROOT"
+fi
+
 # 4. If any Kissat C0 source changed, run <1s C99 extract + clang syntax/warning check!
 kissat_c0_changed="$({
   if git rev-parse --verify "${BASE}^{commit}" >/dev/null 2>&1; then

@@ -5,8 +5,8 @@
 # long-loop `collatz_sweep`, UnionFind `call`+`inline`, LRAT `nvAccept`+`chain2000`,
 # `81`-fn BigNum 4 kernels, `46`-fn Arisca `mul2`+`u_array_16`, `519`-fn Bitblast
 # `BCONST false`+`mul_dist5`, `557`-fn CEC `nvProb`+`mul5_fraig`), and 18 real
-# `455`-fn Kissat SAT/UNSAT + canary CNFs on a pinned single CPU core (`taskset`)
-# with best-of-R (`--reps`) timing under `timeout` + `systemd-run --user --scope`,
+# `455`-fn Kissat (`454`-fn core) SAT/UNSAT + canary CNFs on a pinned single CPU core
+# (`taskset`) with best-of-R (`--reps`) timing under `timeout` + `systemd-run --user --scope`,
 # asserting exact return-code & checksum agreement with native C (`clang -O3`).
 set -euo pipefail
 
@@ -324,7 +324,7 @@ printf 'cec_mul5_5\t%s\n' \
     --prob "$TMP/wk/cec_mul5_fraig.prob" --hints "$TMP/wk/cec_mul5_fraig.hints" \
     --work-bytes 4194304 --iters 5)" >>"$C_LOG"
 
-# 8. 455-fn Kissat real SAT/UNSAT + canary CNFs (compiled once per batch; C run REPS times for best-of-R)
+# 8. 455-fn Kissat (454-fn core) real SAT/UNSAT + canary CNFs (compiled once per batch; C run REPS times for best-of-R)
 refresh_pin
 run_bounded 300 "${FI_CMD[@]}" kissat --work-mib "$WORK_MIB" --fuel "$FUEL" \
   --check-model "${KISSAT_CNFS[@]}" >>"$FI_LOG"
@@ -472,7 +472,7 @@ print("")
 if ratios_bignum:
     print(fmt_summary(f"BigNum 81-fn ({len(ratios_bignum)} kernels)", ratios_bignum))
 if ratios_kissat:
-    print(fmt_summary(f"Kissat 455-fn ({len(ratios_kissat)} CNFs)", ratios_kissat))
+    print(fmt_summary(f"Kissat 455-fn / 454-fn core ({len(ratios_kissat)} CNFs)", ratios_kissat))
 
 if failures:
     for f in failures:
