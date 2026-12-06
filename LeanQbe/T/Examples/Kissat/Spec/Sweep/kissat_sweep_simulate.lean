@@ -25,7 +25,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
 
 /-- Small-footprint `ArrSet` (`4` arrays: `work_stk1`, `sim_sig`, `glue_used`, `scratch_buf`)
 specification of `kissat_sweep_simulate(h, nv, tick_lim)`. Updates `h.fuel`, `sim_sig`,
-`glue_used[2..3]`, and `scratch_buf`, returning `0xFFFFFFFF#32` only when `F_cur` is unsatisfiable. -/
+`glue_used[2..3]`, and `scratch_buf`, returning `0xFFFFFFFF#32` only when `F_cur` is unsatisfiable.
+-/
 @[expose] def sweepSimSpec : Spec [i64, i32, i64] [i32] :=
   fun (hp, nv, _tick_lim, ()) m Q _ =>
     ∃ (h : FullHdr) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),

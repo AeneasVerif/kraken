@@ -24,9 +24,9 @@ meta import LeanQbe.T.Native.Std3Guard
 # Parity & FrameCalc Certificate Verification for `Vivify` V2 (`KissatVivifyV2SpecTest`)
 
 Verifies:
-1. Full `Spec.Vivify.specs` (`28` fns) table length, signature parity (`specs_sigs`),
+1. Full `Spec.Vivify.specs` (`26` fns) table length, signature parity (`specs_sigs`),
    uniqueness (`specs_nodup`), and non-exiting contracts (`specs_noExit`).
-2. `11` V2 slice (`v2Fns` / `v2Specs`) length and signature parity, plus full `28`-function
+2. `11` V2 slice (`v2Fns` / `v2Specs`) length and signature parity, plus full `26`-function
    `Proofs.Vivify.cert : SegCert Proofs.Vivify.deps Src.Vivify.fns Spec.Vivify.specs`.
 3. Single-line `#print axioms` and `#assert_std3` (`<= std3`) on the `11` V2 `*_wp` proofs and
    `Proofs.Vivify` hub theorems.
@@ -39,10 +39,10 @@ namespace LeanQbeTest.T.KissatVivifyV2SpecTest
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat
 
-/-! ## 1. Table Length, Signature Parity, Uniqueness & `noExit` (`28` Functions) -/
+/-! ## 1. Table Length, Signature Parity, Uniqueness & `noExit` (`26` Functions) -/
 
-theorem vivify_specs_length_28 :
-    Spec.Vivify.specs.length = 28 := rfl
+theorem vivify_specs_length_26 :
+    Spec.Vivify.specs.length = 26 := rfl
 
 theorem vivify_specs_length :
     Spec.Vivify.specs.length = Src.Vivify.fns.length := rfl
@@ -61,17 +61,17 @@ theorem vivify_specs_noExit :
 
 /-- The `11` V2 leaf C0 functions in `Src.Vivify.fns`. -/
 def v2Fns : List Fn :=
-  [ Src.Vivify.fns[3], Src.Vivify.fns[4], Src.Vivify.fns[9],
-    Src.Vivify.fns[13], Src.Vivify.fns[14], Src.Vivify.fns[17],
-    Src.Vivify.fns[18], Src.Vivify.fns[19], Src.Vivify.fns[20],
-    Src.Vivify.fns[26], Src.Vivify.fns[27] ]
+  [ Src.Vivify.fns[2], Src.Vivify.fns[3], Src.Vivify.fns[8],
+    Src.Vivify.fns[12], Src.Vivify.fns[13], Src.Vivify.fns[16],
+    Src.Vivify.fns[17], Src.Vivify.fns[18], Src.Vivify.fns[19],
+    Src.Vivify.fns[24], Src.Vivify.fns[25] ]
 
 /-- The `11` V2 leaf `SpecEntry` rows from `Spec.Vivify.specs`, aligned 1:1 with `v2Fns`. -/
 def v2Specs : List SpecEntry :=
-  [ Spec.Vivify.specs[3], Spec.Vivify.specs[4], Spec.Vivify.specs[9],
-    Spec.Vivify.specs[13], Spec.Vivify.specs[14], Spec.Vivify.specs[17],
-    Spec.Vivify.specs[18], Spec.Vivify.specs[19], Spec.Vivify.specs[20],
-    Spec.Vivify.specs[26], Spec.Vivify.specs[27] ]
+  [ Spec.Vivify.specs[2], Spec.Vivify.specs[3], Spec.Vivify.specs[8],
+    Spec.Vivify.specs[12], Spec.Vivify.specs[13], Spec.Vivify.specs[16],
+    Spec.Vivify.specs[17], Spec.Vivify.specs[18], Spec.Vivify.specs[19],
+    Spec.Vivify.specs[24], Spec.Vivify.specs[25] ]
 
 theorem vivifyV2_specs_length_11 :
     v2Specs.length = 11 := rfl
@@ -79,7 +79,7 @@ theorem vivifyV2_specs_length_11 :
 theorem vivifyV2_specs_sigs :
     v2Specs.map SpecEntry.sig = v2Fns.map Fn.sig := rfl
 
-/-! ## 2. Full `28`-Function Canonical `SegCert` -/
+/-! ## 2. Full `26`-Function Canonical `SegCert` -/
 
 theorem vivify_proofs_cert :
     SegCert Proofs.Vivify.deps Proofs.Vivify.fns Proofs.Vivify.specs :=
@@ -87,7 +87,7 @@ theorem vivify_proofs_cert :
 
 /-! ## 3. Single-Line `#print axioms` (`<= std3`) -/
 
-#print axioms vivify_specs_length_28
+#print axioms vivify_specs_length_26
 #print axioms vivify_specs_length
 #print axioms vivify_specs_sigs
 #print axioms vivify_specs_nodup
@@ -110,7 +110,7 @@ theorem vivify_proofs_cert :
 
 /-! ## 4. `#assert_std3` on V2 Leaves & Hub Theorems -/
 
-#assert_std3 vivify_specs_length_28
+#assert_std3 vivify_specs_length_26
 #assert_std3 vivify_specs_length
 #assert_std3 vivify_specs_sigs
 #assert_std3 vivify_specs_nodup

@@ -65,7 +65,8 @@ private theorem searchMeasure_lt_of_fuel_rel {hs h' : FullHdr}
 private theorem searchMeasure_lt_of_trail_rel {hs h' : FullHdr}
     (hmv : h'.max_vars = hs.max_vars) (hb' : SearchHdrBounds h')
     (hfl : h'.fuel.toNat ≤ hs.fuel.toNat)
-    (hc0 : h'.cur_level ≠ 0#64) (hte : hs.cur_level = 0#64 ∨ hs.trail_end.toNat < h'.trail_end.toNat) :
+    (hc0 : h'.cur_level ≠ 0#64)
+      (hte : hs.cur_level = 0#64 ∨ hs.trail_end.toNat < h'.trail_end.toNat) :
     searchMeasure h' < searchMeasure hs := by
   unfold searchMeasure
   have h1 := hb'.dense.trail_end_le

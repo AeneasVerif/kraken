@@ -21,8 +21,10 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
-/-- Exact `27`-array (`substClausesArrs`) + `M6HdrExt` specification of `kissat_substitute_clauses(h)`:
-scans all non-garbage arena clauses (`sz ≥ 3`), substitutes literals via `repr` and level-0 `values`,
+/-- Exact `27`-array (`substClausesArrs`) + `M6HdrExt` specification of
+`kissat_substitute_clauses(h)`:
+scans all non-garbage arena clauses (`sz ≥ 3`), substitutes literals via `repr` and level-0
+`values`,
 deduplicates and detects tautologies with `lit_mark` (restoring `LitMarkZero`), marks satisfied,
 tautological, or `≤ 2`-literal clauses garbage (recording units and calling
 `kissat_new_binary_clause_raw`), shrinks larger clauses in place, assigns units, and propagates via

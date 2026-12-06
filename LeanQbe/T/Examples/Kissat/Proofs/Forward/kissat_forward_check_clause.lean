@@ -208,7 +208,8 @@ private def CcNoLmOk (F0 : CNF Nat) (F_cur : List (List Nat))
 
 private theorem cc_nolm_to_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals}
-    (hok : CcNoLmOk F0 F_cur h0 refs0 gu23 h vs) (hlm : LitMarksClear h.max_vars.toNat vs.lit_mark) :
+    (hok : CcNoLmOk F0 F_cur h0 refs0 gu23 h vs) (hlm : LitMarksClear h.max_vars.toNat vs.lit_mark)
+      :
     CcStateOk F0 F_cur h0 refs0 gu23 h vs :=
   ⟨hok.1, hok.2.1, hok.2.2.1, hok.2.2.2.1, hlm, hok.2.2.2.2.1, hok.2.2.2.2.2⟩
 
@@ -247,7 +248,8 @@ private theorem cc_mark_garb_nolm_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
 
 private theorem cc_garb_store_nolm_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
-    {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {R : Mem 64 → Prop} {cref hdr sz : BitVec 32}
+    {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {R : Mem 64 → Prop}
+      {cref hdr sz : BitVec 32}
     {m : Mem 64} {Q : Post [Ty.bool]} {X : XPost} {cont : Expr Val Cont [Ty.bool]}
     (hok : CcNoLmOk F0 F_cur h0 refs0 gu23 h vs)
     (href : cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
@@ -280,7 +282,8 @@ private theorem cc_garb_store_nolm_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFr
 
 private theorem cc_garb_store_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
-    {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {R : Mem 64 → Prop} {cref hdr sz : BitVec 32}
+    {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {R : Mem 64 → Prop}
+      {cref hdr sz : BitVec 32}
     {m : Mem 64} {Q : Post [Ty.bool]} {X : XPost} {cont : Expr Val Cont [Ty.bool]}
     (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs)
     (href : cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
@@ -304,7 +307,8 @@ private theorem cc_retire_garb_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameO
     (hMarkRem : Γ.Has "kissat_forward_mark_removed_clause" (forwardMarkRemovedClauseSpecWith F))
     (hDec : Γ.Has "kissat_dec_clause_count" (decClauseCountSpecWith F hF))
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
-    {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {R : Mem 64 → Prop} {cref hdr sz : BitVec 32}
+    {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {R : Mem 64 → Prop}
+      {cref hdr sz : BitVec 32}
     {m : Mem 64} {Q : Post [Ty.bool]} {X : XPost} {cont : Expr Val Cont [Ty.bool]}
     (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs)
     (href : cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
@@ -331,7 +335,8 @@ private theorem cc_retire_unit_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameO
     (hUnit : Γ.Has "kissat_assign_unit" (assignUnitSpecWith F))
     (hFlush : Γ.Has "kissat_dense_flush_units" (denseFlushUnitsSpecWithFwd F))
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
-    {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {R : Mem 64 → Prop} {cref hdr sz lit : BitVec 32}
+    {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {R : Mem 64 → Prop}
+      {cref hdr sz lit : BitVec 32}
     {m : Mem 64} {Q : Post [Ty.bool]} {X : XPost}
     (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs) (hdm0 : h0.dense_mode ≠ 0#64)
     (href : cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
@@ -418,7 +423,8 @@ private def ccV2Nsz2Ast (hp arPtr tmpPtr : BitVec 64) (cref hdr sz : Val i32) :
 
 private theorem cc_nsz2_garb_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
-    {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {R : Mem 64 → Prop} {cref hdr sz b0 b1 : BitVec 32}
+    {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {R : Mem 64 → Prop}
+      {cref hdr sz b0 b1 : BitVec 32}
     {m : Mem 64} {Q : Post [Ty.bool]} {X : XPost}
     (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs)
     (href : cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
@@ -455,7 +461,8 @@ private theorem cc_v2_nsz2_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
     (hMarkAdd : Γ.Has "kissat_mark_added_literal" (markAddedLiteralSpecWith F))
     (hAddBin : Γ.Has "kissat_new_binary_clause" (addBinTopSpecWith F))
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 hf : FullHdr}
-    {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vsf : ArrVals} {R : Mem 64 → Prop} {cref hdr sz : BitVec 32}
+    {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vsf : ArrVals} {R : Mem 64 → Prop}
+      {cref hdr sz : BitVec 32}
     {mf : Mem 64} {Q : Post [Ty.bool]} {X : XPost}
     (hok : CcStateOk F0 F_cur h0 refs0 gu23 hf vsf) (hcv2 : 2 ≤ hf.max_vars.toNat)
     (href : cref.toNat ∈ arenaClauseRefs vsf.arena hf.arena_len.toNat)
@@ -609,7 +616,8 @@ private def ccV2Nsz3Ast (hp arPtr tmpPtr : BitVec 64) (cref hdr sz nsz : Val i32
 private theorem cc_v2_nsz3_wp (Γ : Env) (F : FwdExtraFrame)
     (hMarkAdd : Γ.Has "kissat_mark_added_literal" (markAddedLiteralSpecWith F))
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 hf : FullHdr}
-    {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vsf : ArrVals} {R : Mem 64 → Prop} {cref hdr sz nsz : BitVec 32}
+    {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vsf : ArrVals} {R : Mem 64 → Prop}
+      {cref hdr sz nsz : BitVec 32}
     {mf : Mem 64} {Q : Post [Ty.bool]} {X : XPost}
     (hok : CcStateOk F0 F_cur h0 refs0 gu23 hf vsf)
     (hnsz3 : 3 ≤ nsz.toNat) (hnsz_lt : nsz.toNat < sz.toNat)
@@ -961,7 +969,8 @@ private theorem cc_v2_filter_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk 
     (hMarkAdd : Γ.Has "kissat_mark_added_literal" (markAddedLiteralSpecWith F))
     (hAddBin : Γ.Has "kissat_new_binary_clause" (addBinTopSpecWith F))
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 hf : FullHdr}
-    {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vsf : ArrVals} {R : Mem 64 → Prop} {cref hdr sz drop_f : BitVec 32}
+    {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vsf : ArrVals} {R : Mem 64 → Prop}
+      {cref hdr sz drop_f : BitVec 32}
     {unass : List Nat} {mf : Mem 64} {Q : Post [Ty.bool]} {X : XPost}
     (hok : CcStateOk F0 F_cur h0 refs0 gu23 hf vsf)
     (hsz3 : 3 ≤ sz.toNat) (href : cref.toNat ∈ arenaClauseRefs vsf.arena hf.arena_len.toNat)
@@ -1366,7 +1375,8 @@ private theorem cc_sat_retire_wp_clean (Γ : Env) (F : FwdExtraFrame) (hF : FwdF
     (hMarkRem : Γ.Has "kissat_forward_mark_removed_clause" (forwardMarkRemovedClauseSpecWith F))
     (hDec : Γ.Has "kissat_dec_clause_count" (decClauseCountSpecWith F hF))
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
-    {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {R : Mem 64 → Prop} {cref hdr sz : BitVec 32}
+    {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {R : Mem 64 → Prop}
+      {cref hdr sz : BitVec 32}
     {m : Mem 64} {Q : Post [Ty.bool]} {X : XPost} {cont : Expr Val Cont [Ty.bool]}
     (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs)
     {lm : List (BitVec 8)} (hlm_l : lm.length = 2 * h.max_vars.toNat)
@@ -1512,7 +1522,8 @@ private theorem cc_non_false_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk 
     (hMarkRem : Γ.Has "kissat_forward_mark_removed_clause" (forwardMarkRemovedClauseSpecWith F))
     (hDec : Γ.Has "kissat_dec_clause_count" (decClauseCountSpecWith F hF))
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr}
-    {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {R : Mem 64 → Prop} {cref hdr sz : BitVec 32}
+    {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {R : Mem 64 → Prop}
+      {cref hdr sz : BitVec 32}
     {m : Mem 64} {Q : Post [Ty.bool]} {X : XPost} {Brk : Cont [.bool, i32, i32, i32]}
     (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs) (_hsz3 : 3 ≤ sz.toNat)
     (href : cref.toNat ∈ arenaClauseRefs vs.arena h.arena_len.toNat)

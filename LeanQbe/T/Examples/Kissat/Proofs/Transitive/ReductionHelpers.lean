@@ -319,7 +319,8 @@ public theorem tr_red_post_wp {Γ : Env}
     (hm6 : M6Geom hp ext_ex) (hrel : ExtRel ext0 ext_ex)
     (hbase : TransRedLoopBase h0 h_ex) (hb : DenseHdrBounds h_ex) (hcap : DenseM6CapBounds h_ex)
     (hl : ArrLensOk h_ex transReductionArrs vs_ex)
-    (hw : CoreWitnessInv F0 F_cur h_ex vs_ex) (hwat : h_ex.oom = 0#64 → DenseWatchLargeOk h_ex vs_ex)
+    (hw : CoreWitnessInv F0 F_cur h_ex vs_ex)
+      (hwat : h_ex.oom = 0#64 → DenseWatchLargeOk h_ex vs_ex)
     (hnd_ex : ArenaVarsNodup h_ex.arena_len.toNat vs_ex.arena)
     (hstr : strict = true → F_cur = F_cur0 ∧ TransRedLoopFrame h0 h_ex ∧
       ArenaPermEq h0.arena_len.toNat vs0.arena vs_ex.arena)
@@ -342,7 +343,8 @@ public theorem tr_red_post_wp {Γ : Env}
   refine wp_join0 (fun m_df => ∃ h_df vs_df F_cur_df R_ctx_df,
     TransRedLoopBase h0 h_df ∧ DenseHdrBounds h_df ∧ DenseM6CapBounds h_df ∧
     ArrLensOk h_df transReductionArrs vs_df ∧ CoreWitnessInv F0 F_cur_df h_df vs_df ∧
-    (h_df.oom = 0#64 → DenseWatchLargeOk h_df vs_df) ∧ ArenaVarsNodup h_df.arena_len.toNat vs_df.arena ∧
+    (h_df.oom = 0#64 → DenseWatchLargeOk h_df vs_df) ∧
+      ArenaVarsNodup h_df.arena_len.toNat vs_df.arena ∧
     (strict = true → F_cur_df = F_cur0 ∧ TransRedLoopFrame h0 h_df ∧
       ArenaPermEq h0.arena_len.toNat vs0.arena vs_df.arena) ∧
     vs_df.glue_used[23]? = vs_ex.glue_used[23]? ∧

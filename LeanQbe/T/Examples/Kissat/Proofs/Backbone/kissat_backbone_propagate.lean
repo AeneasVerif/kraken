@@ -588,7 +588,8 @@ private theorem bb_prop_after_step
       have hmt' := sep_bbExtInv_intro
         (addTicksExt_m6Geom (sw := h.switched) (probing := h.probing) (stable := h.stable)
           (ticks := ticks_arg) hm6_c)
-        (m6ExtW2aRel_trans hrel_c (addTicksExt_w2aRel h.switched h.probing h.stable ticks_arg ext_c))
+        (m6ExtW2aRel_trans hrel_c
+          (addTicksExt_w2aRel h.switched h.probing h.stable ticks_arg ext_c))
         hmt
       refine wp_join_state1 (α := BitVec 64) (fun x => x) (fun _ m' => m' = mt) ?_ ?_
       · rintro _ ticks' m' rfl

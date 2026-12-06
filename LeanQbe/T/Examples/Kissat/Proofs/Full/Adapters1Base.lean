@@ -1035,7 +1035,9 @@ public theorem backtrack_reduce_reasons_xfer {F_cur : List (List Nat)}
       · rcases hold with ⟨hot, hent, ⟨hotl, hotv⟩ | ⟨m, hm, htm, hmlv⟩⟩
         · exact ⟨hcv ▸ hot, hent, Or.inl (xfer_lvl0_false hot hotl hotv)⟩
         · obtain ⟨k, hk, htk, hklv⟩ := xfer_ant m hm (by simpa [div2_xor_one, htm] using hmlv)
-          exact ⟨hcv ▸ hot, hent, Or.inr ⟨k, hk, htk.trans htm, by simpa [div2_xor_one, htm] using hklv⟩⟩
+          exact
+            ⟨hcv ▸ hot, hent,
+            Or.inr ⟨k, hk, htk.trans htm, by simpa [div2_xor_one, htm] using hklv⟩⟩
       · exact absurd hb (by assumption)
     · rename_i hb; split at hold
       · exact absurd (by assumption) hb

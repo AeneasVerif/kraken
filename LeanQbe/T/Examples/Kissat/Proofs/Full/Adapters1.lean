@@ -156,7 +156,8 @@ public theorem clause_backtrack_le :
     refine bt_else_core hperm hlen hcv hte (Nat.lt_of_not_le hle)
       ⟨hcok.trail_lits_lt, hcok.trail_vars_nodup, hcok.vals_domain, hcok.vals_neg_iff,
         hcok.trail_vals_true, hcok.vals_pos_on_trail, hcok.vals_lvl_le, hcok.dec_earliest,
-        hcok.levels_inhabited, hcok.vals_level0_sound, hcok.trail_pos_inv, hcok.vals_level0_rsn_none,
+        hcok.levels_inhabited, hcok.vals_level0_sound, hcok.trail_pos_inv,
+          hcok.vals_level0_rsn_none,
         hcok.frame_trail_lt, hcok.frame_trail_mono, hcok.frame_trail_before_lt⟩ hptl hpbl hraw hm'
       fun _ hx hlen' h_unowned htele hprople _ _ hm'' => ?_
     obtain ⟨_, _, _, _, _, _, _, hcl', _⟩ :=
@@ -319,7 +320,8 @@ public theorem learn_newClause_le : Proofs.Learn.newClauseSpec.Le Spec.Clause.ne
         (h' := Spec.Clause.newClauseBinHdr h wlen' wu' nb')
         (sparseWatchesInv_to_dense hwa) hsrch_in hdw_in rfl rfl rfl rfl hpost
       exact hQ r wlen' wu' nb' vs'.flags vs'.watch_vec vs'.watch_stk vs'.wsort vs'.glue_used m'
-        hret ⟨hok'.max_vars_lt, hok'.arena_cap_lt, hok'.wcap_lt, hok'.cur_vars_le, hok'.arena_len_le,
+        hret
+          ⟨hok'.max_vars_lt, hok'.arena_cap_lt, hok'.wcap_lt, hok'.cur_vars_le, hok'.arena_len_le,
           hok'.wlen_le, hok'.arr_lens .flags (by decide), hok'.arr_lens .watch_vec (by decide),
           hareq ▸ (hok'.arr_lens .arena (by decide) : vs'.arena.length = h'.arena_cap.toNat),
           hok'.arr_lens .watch_stk (by decide), hok'.arr_lens .wsort (by decide),
@@ -419,7 +421,8 @@ public theorem learn_assignAtLevel_le :
   · simp only [hcond, ↓reduceIte] at hQ; simp only [not_or, Nat.not_le, Decidable.not_not] at hcond
     rcases hcond with ⟨hlit, hte, h0⟩; let v := lit.toNat / 2
     by_cases hal : alvl = 0#32
-    · refine assignAtLevel_lvl0_core (by decide : Proofs.Learn.assignLvlArrays.Perm assignDeactStdArrs)
+    · refine assignAtLevel_lvl0_core
+        (by decide : Proofs.Learn.assignLvlArrays.Perm assignDeactStdArrs)
         hal hcv hlen.max_vars_lt (hlen.values_len ▸ Nat.mul_le_mul_left 2 hcv)
         (hlen.phases_len ▸ hcv) (hlen.flags_len ▸ hcv) (hlen.level_len ▸ hcv)
         (hlen.reason_len ▸ hcv) (hlen.trail_pos_len ▸ hcv) (Nat.le_of_eq hlen.trail_len.symm)

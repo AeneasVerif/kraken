@@ -61,30 +61,36 @@ public theorem collectSweepHdrFrame_trans {h1 h2 h3 : FullHdr}
 
 public theorem collectSweepHdrFrame_pushWatch (h : FullHdr) (wlen' wu' : BitVec 64) :
     CollectSweepHdrFrame h (pushWatchHdr h wlen' wu') := by
-  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl⟩
 
 public theorem collectSweepHdrFrame_set_wusable (h : FullHdr) (wu' : BitVec 64) :
     CollectSweepHdrFrame h (h.set_wusable wu') := by
-  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl⟩
 
 public theorem collectSweepHdrFrame_set_oom (h : FullHdr) (oom' : BitVec 64) :
     CollectSweepHdrFrame h (h.set_oom oom') := by
-  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl⟩
 
 public theorem collectSweepHdrFrame_set_num_binary (h : FullHdr) (nb' : BitVec 64) :
     CollectSweepHdrFrame h (h.set_num_binary nb') := by
-  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl⟩
 
 public theorem collectSweepHdrFrame_assignLvl0 (h : FullHdr)
     (unass' qsi' qss' qf' ql' hl' : BitVec 64) :
     CollectSweepHdrFrame h (assignHdrLvl0Set h unass' qsi' qss' qf' ql' hl') := by
-  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl⟩
 
 public theorem collectSweepHdrFrame_backtrack (h : FullHdr)
     (ta' ba' hl' unass' qsi' qss' te' prop' tlvl : BitVec 64) :
     CollectSweepHdrFrame h
       (backtrackHdrSet h ta' ba' hl' unass' qsi' qss' te' prop' tlvl) := by
-  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  cases h; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    rfl⟩
 
 public theorem denseHdrBounds_to_watch {h : FullHdr} (hb : DenseHdrBounds h) :
     WatchHdrBounds h :=

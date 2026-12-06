@@ -620,7 +620,8 @@ public theorem kissat_substitute_wp_framed (F : SubstExtraFrame) (hF : SubstExtr
                                   have hgu03 := hgu3.trans hgu02
                                   have hs3 : SubstLoopState HFr ExtRel F0 hp h0 ext0 vs0 h3 ext3
                                       vs3 :=
-                                    ⟨hm63, hext03, hfr03, hb3, hlen3, ⟨F_cur, hspw3⟩, fun _ => hwat3,
+                                    ⟨hm63, hext03, hfr03, hb3, hlen3, ⟨F_cur, hspw3⟩, fun _ =>
+                                      hwat3,
                                      hcl03, hfl03, hgu03⟩
                                   have hnol3 : did_strip = true → ∀ l < 2 * h3.cur_vars.toNat,
                                       Spec.Arena.arenaWatchLargePairs vs3.watch_stk

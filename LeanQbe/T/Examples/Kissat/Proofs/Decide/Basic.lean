@@ -382,7 +382,8 @@ public theorem decide_preserves_coreWitness {F0 : CNF Nat} {F_cur : List (List N
           rw [hpos, hneg]; simp only [↓reduceIte, hneg_ne]
         · by_cases hpos : l = lit.toNat
           · simp only [hpos, ↓reduceIte, hneg_ne]; decide
-          · have hpos1 : l ^^^ 1 ≠ lit.toNat := fun h => hneg (by rw [← h]; exact (litNeg_litNeg l).symm)
+          · have hpos1 : l ^^^ 1 ≠ lit.toNat := fun h =>
+            hneg (by rw [← h]; exact (litNeg_litNeg l).symm)
             have hneg1 : l ^^^ 1 ≠ (lit.toNat ^^^ 1) := fun h => hpos (by
               have := congrArg (· ^^^ 1) h
               change litNeg (litNeg l) = litNeg (litNeg lit.toNat) at this

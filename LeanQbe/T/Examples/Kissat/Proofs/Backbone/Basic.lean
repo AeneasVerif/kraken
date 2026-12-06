@@ -400,7 +400,8 @@ public theorem BbTrailInv.push {F_cur : List (List Nat)} {cur_vars saved0 max_lv
           rcases (litVar_eq_iff l lit.toNat).mp heq with hl1 | hl2
           · have h1' : vals0[lit.toNat]?.getD 0#8 = 1#8 := hl1 ▸ h1
             rw [h0_s0] at h1'; cases h1'
-          · have h1' : vals0[lit.toNat ^^^ 1]?.getD 0#8 = 1#8 := (show l = lit.toNat ^^^ 1 from hl2) ▸ h1
+          · have h1' : vals0[lit.toNat ^^^ 1]?.getD 0#8 = 1#8 :=
+            (show l = lit.toNat ^^^ 1 from hl2) ▸ h1
             rw [h0_not_s0] at h1'; cases h1'
         rw [List.getElem?_set_ne hne_l.symm, List.getElem?_set_ne hne_l.symm]
         exact hbt.lvl_vals0_prefix l hl h1
@@ -656,7 +657,8 @@ public theorem BbRoundTrailOk.to_bbTrailInv {F_cur : List (List Nat)} {cur_vars 
     trl_vals_ok := fun i hi => by
       have hlt := hrt.trl_lits_lt i hi
       have h1 := hrt.trail_vals_true i hi
-      exact ⟨h1, (hrt.vals_neg_iff _ (litNeg_lt_two_mul hlt)).mpr (by simpa [nat_xor1_xor1] using h1)⟩
+      exact
+        ⟨h1, (hrt.vals_neg_iff _ (litNeg_lt_two_mul hlt)).mpr (by simpa [nat_xor1_xor1] using h1)⟩
     vals_dom := hrt.vals_dom
     vals_neg_iff := hrt.vals_neg_iff
     vals_true_new := fun l _ h0 h1 => by rw [h0] at h1; cases h1

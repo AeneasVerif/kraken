@@ -20,6 +20,7 @@ Proves `kissat_generate_resolvent_pair_wp` by delegating
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Eliminate
 

@@ -844,7 +844,8 @@ private theorem newClausePostRet_wp
                                   { vs with flags := fl, glue_used := gu }, h_tl_eq]
                                 simpa only [sep_assoc] using hm_c
                               exact hJm (sz.toNat - (mi + 1#32).toNat) (mi + 1#32, ()) m_l
-                                (by grind) ⟨fl, gu, by grind, rfl, hfl_l, hgu_l, hact, hgu23, hm_pack⟩
+                                (by grind)
+                                  ⟨fl, gu, by grind, rfl, hfl_l, hgu_l, hact, hgu23, hm_pack⟩
                         · rw [ite_eq_right hge]
                           intro m_nxt
                           dsimp only
@@ -891,7 +892,8 @@ private theorem newClausePostRet_wp
                             dsimp [gu']
                             split
                             · unfold extSet64List
-                              rw [List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide)]
+                              rw [List.getElem?_set_ne (by decide),
+                                List.getElem?_set_ne (by decide)]
                               exact hgu23
                             · exact hgu23
                           sym =>
@@ -913,7 +915,8 @@ private theorem newClausePostRet_wp
                                 rw [hun]
                                 simpa only [sep_assoc] using hm_nxt
                               exact hJm (sz.toNat - (mi + 1#32).toNat) (mi + 1#32, ()) m_nxt
-                                (by grind) ⟨fl', gu', by grind, rfl, hfl'_l, hgu'_l, hact', hgu23', hm_pack⟩
+                                (by grind)
+                                  ⟨fl', gu', by grind, rfl, hfl'_l, hgu'_l, hact', hgu23', hm_pack⟩
               · ftactic =>
                   exact hJ () m_l
                     ⟨fl, gu, hfl_l, hgu_l, fun hr => absurd hr (by decide), hact, hgu23, hm_l⟩

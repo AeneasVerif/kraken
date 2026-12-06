@@ -559,7 +559,8 @@ public theorem assignAtLevelSweepSpec_of_spec {Γ : Env}
         simp only [collectAssignLvl0Arrs, collectAssignArrs] at ha
         cases a <;> first | rfl | exact absurd (by decide) ha
       refine arrSet_merge_wrap (vs' := vsSub) (vsM := vsTgt) hc
-        collectAssignLvl0Arrs_sub_sweepClause collectSweepClauseArrs_nodup collectAssignLvl0Arrs_nodup
+        collectAssignLvl0Arrs_sub_sweepClause collectSweepClauseArrs_nodup
+          collectAssignLvl0Arrs_nodup
         (fun a ha => by
           rcases (by simpa [collectAssignLvl0Arrs, collectAssignArrs] using ha :
             a = .values ∨ a = .phases ∨ a = .flags ∨ a = .level ∨ a = .reason ∨ a = .trail ∨
@@ -613,7 +614,8 @@ public theorem assignAtLevelSweepSpec_of_spec {Γ : Env}
         (vs.level.set (lit.toNat / 2) alvl)).set .reason (vs.reason.set (lit.toNat / 2) rsn)).set
         .trail (vs.trail.set h.trail_end.toNat lit)).set .trail_pos
         (vs.trail_pos.set (lit.toNat / 2) (BitVec.ofNat 32 h.trail_end.toNat))
-      let vsSub := ((((((vs.set .values ((vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 255#8)).set
+      let vsSub :=
+        ((((((vs.set .values ((vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 255#8)).set
         .phases (if h.probing = 0#64 then
           vs.phases.set (lit.toNat / 2) (if lit &&& 1#32 = 0#32 then 1#8 else 255#8)
         else vs.phases)).set .flags vs.flags).set .level
@@ -714,7 +716,8 @@ public theorem backtrackSweepSpec_of_spec {Γ : Env}
     refine arrSet_merge_wrap hc collectBacktrackArrs_sub_sweepClause collectSweepClauseArrs_nodup
       collectBacktrackArrs_nodup (fun _ _ => rfl) (fun a ha => (hunw a ha).symm) ?_
     dsimp only [BacktrackMem] at hm'
-    simp only [collectBacktrackArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array, ArrayFieldTag.elemTy,
+    simp only [collectBacktrackArrs, ArrSet.cons, ArrSet.nil, arrAtom_eq_array,
+      ArrayFieldTag.elemTy,
       ArrayFieldTag.ptr, ArrVals.get, ArrVals.set]
     framecalc using hm'
 

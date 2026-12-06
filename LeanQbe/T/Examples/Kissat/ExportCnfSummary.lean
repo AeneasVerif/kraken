@@ -129,10 +129,10 @@ theorem fullM6MemInitExactSpec_def
           vs0.watch_vec = List.replicate (4 * h0.max_vars.toNat) 0#32 →
           (∀ m_body,
             (region hp 1152 ⋆ region (hp - 2304#64) 2304 ⋆
-              ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad) m_body →
+              ArrRegionSet h0 ArrayFieldTag.all ⋆ swpSchedRegion h0 ⋆ Pad) m_body →
             region work_base avail.toNat m_body) →
           (bytes cnf_ptr cnfBytes ⋆ Eq (h0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
-            ArrSet h0 ArrayFieldTag.all vs0 ⋆ Pad ⋆ R) m' →
+            ArrSet h0 ArrayFieldTag.all vs0 ⋆ swpSchedRegion h0 ⋆ Pad ⋆ R) m' →
           Q (hp, ()) m') :=
   Iff.rfl
 

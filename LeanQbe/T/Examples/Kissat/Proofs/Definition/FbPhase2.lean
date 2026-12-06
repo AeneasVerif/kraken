@@ -821,7 +821,8 @@ private theorem fb_phase2_large_branch_wp {Γ : Env} {Q : Post [Ty.bool]} {X : X
                             exact ⟨tmp', gu', scr', rfl, htp', hgu', hscr', hpre', hhwm', hk', hts',
                               hlvl', hnv'.trans hnv1, hnas', hgu23', hm''⟩
                         · ftactic =>
-                            exact hL241 false tmp' gu' scr' m'' htp' hgu' hscr' hpre' hk' hnas' hgu23' hm''
+                            exact hL241 false tmp' gu' scr' m'' htp' hgu' hscr' hpre' hk' hnas'
+                              hgu23' hm''
           · ftactic =>
               exact hL241 ab' tmp' gu1 scr1 m' htp' hgu1 hscr1 hpre1 hk1 hnas1 hgu1_23 hm'_u
       clear hL868_raw

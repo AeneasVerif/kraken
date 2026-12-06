@@ -37,7 +37,8 @@ literal-polarity factoring bit (`FL_FACT_P`/`FL_FACT_N`) in `flags[lit >>> 1]` a
           let fv := fl[v]?.getD 0#32
           let fbit := if (lit &&& 1#32) ≠ 0#32 then 64#32 else 32#32
           let fl' := fl.set v (fv ||| 8#32 ||| fbit)
-          let gu' := if (fv &&& fbit) = 0#32 then extSet64List gu 24 (extGet64Val gu 24 + 1#64) else gu
+          let gu' := if (fv &&& fbit) = 0#32 then extSet64List gu 24 (extGet64Val gu 24 + 1#64) else
+            gu
           (Eq (h.At hp) ⋆ array (t := i32) h.flags fl' ⋆
             array (t := i32) h.glue_used gu' ⋆ R) m' →
           Q () m'

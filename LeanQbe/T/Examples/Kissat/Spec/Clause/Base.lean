@@ -78,7 +78,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 @[expose] noncomputable def addBinHdr (h : FullHdr)
     (te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' : BitVec 64) : FullHdr :=
   ((((((((((((h.set_trail_end te').set_unassigned unass').set_unflushed unfl').set_wlen
-    wlen').set_wusable wu').set_num_binary nb').set_oom oom').set_inconsistent inc').set_q_search_idx
+    wlen').set_wusable wu').set_num_binary nb').set_oom oom').set_inconsistent
+      inc').set_q_search_idx
     qsi').set_q_search_stamp qss').set_q_first qf').set_q_last ql').set_heap_len hl'
 
 /-- Exact `FullHdr` update of `kissat_new_binary_clause_raw`. -/

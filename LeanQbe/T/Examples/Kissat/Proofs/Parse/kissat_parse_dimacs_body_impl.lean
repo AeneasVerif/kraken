@@ -625,7 +625,8 @@ private theorem body_eof_tumble_wp {F : ParseExtraFrame} (_hF : ParseExtraFrameO
     sym =>
       fsteps_nogrp
       ftactic =>
-        exact hQ _ _ _ _ _ (pb_eof_unsat_exit st _ hdim helen' hl_tf hntf) (sep_cast hm_tf (by ac_rfl))
+        exact hQ _ _ _ _ _ (pb_eof_unsat_exit st _ hdim helen' hl_tf hntf)
+          (sep_cast hm_tf (by ac_rfl))
 
 public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
     (hF : ParseExtraFrameOk F) {strict : Bool} {Γ : Env}

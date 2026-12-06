@@ -265,7 +265,8 @@ inductive CongGateInSeq (scr : List (BitVec 32)) (g_len target : Nat) : Nat → 
       CongGateInSeq scr g_len target (g + 2 + congGateStride (scr[g + 1]?.getD 0#32)) →
       CongGateInSeq scr g_len target g
 
-/-- Every non-empty, non-tombstone hash slot in `scr[ht_off ..< ht_off + ht_sz)` points to a valid gate. -/
+/-- Every non-empty, non-tombstone hash slot in `scr[ht_off ..< ht_off + ht_sz)` points to a valid
+gate. -/
 @[expose] def CongHtInv (maxA : Nat) (F_cur : List (List Nat)) (cur_vars : Nat)
     (scr0 scr : List (BitVec 32)) (g_len ht_off ht_sz : Nat) : Prop :=
   ∀ k < ht_sz,

@@ -26,7 +26,8 @@ import LeanQbe.T.Logic.ControlComb
 # WP Soundness Proof for `kissat_vivify_instantiate` (`Proofs.Vivify.kissat_vivify_instantiate`)
 -/
 
-set_option autoImplicit false set_option framecalc.check true
+set_option autoImplicit false
+set_option framecalc.check true
 set_option framecalc.canonAddr true set_option framecalc.normIdx true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
@@ -2445,8 +2446,7 @@ public theorem kissat_vivify_instantiate_wp (Γ : Env)
               have htmp1 : vs1.tmp_lits = vs.tmp_lits := hun1 .tmp_lits (by decide)
               have har1 : vs1.arena = vs.arena := hun1 .arena (by decide)
               have hfd1 : vs1.frame_dec = vs.frame_dec := hun1 .frame_dec (by decide)
-              rw [← ArrSet.congr_hdr r1.cfg] at hm1'
-              have hm2 := inst_view4 hm1'; clear hm1'
+              rw [← ArrSet.congr_hdr r1.cfg] at hm1'; have hm2 := inst_view4 hm1'; clear hm1'
               have hmv1 : h1.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars r1.cfg
               have hcv1 : h1.cur_vars = h.cur_vars := r1.cv
               have hv1 : vs1.values.length = 2 * h.max_vars.toNat := by
@@ -2470,9 +2470,7 @@ public theorem kissat_vivify_instantiate_wp (Γ : Env)
                       r1.lens .frame_trail (by decide)
                     have hfd1_len : vs1.frame_dec.length = h1.max_vars.toNat + 1 :=
                       r1.lens .frame_dec (by decide)
-                    have hf := inst_fold4 hm2
-                    rw [ArrSet.congr_hdr r1.cfg] at hf
-                    clear hm2
+                    have hf := inst_fold4 hm2; rw [ArrSet.congr_hdr r1.cfg] at hf; clear hm2
                     have hidx : (h1.cur_level + 1#64).toNat = h1.cur_level.toNat + 1 := by
                       have := hmx; rw [← hmv1] at this; bv_omega
                     have hlit1 : lit.toNat < 2 * h1.cur_vars.toNat := by rw [hcv1]; exact hlit_lt
@@ -2491,11 +2489,10 @@ public theorem kissat_vivify_instantiate_wp (Γ : Env)
                       show (h1.cur_level + 1, ()).fst = h1.cur_level + 1#64 from rfl,
                       show (hp, cref, sz, ()).fst = hp from rfl,
                       show (hp, cref, sz, ()).snd.fst = cref from rfl]
-                    have H_assign := inst_assign_tail_wp (X := X) hBt hAssign hProp hUnw hBin
+                    exact inst_assign_tail_wp (X := X) hBt hAssign hProp hUnw hBin
                       hMarkAdded hUnreason hBestWatchSlice hPush hQ' r1 hdw hw hsz_ge hcl1' hcl1_le
                       hnl1 hft1 hfd1_len hidx hoom1' hmv1 hcv1 href hng har1 hfd1 hlit_lt hlit1
                       hlit_mem hval0 hlvl0_1 har_sub hfdec_mem0 hhtmp (by omega) (by omega) hf
-                    exact H_assign
           all_goals
             exact hQ' 0#64 ext h vs m r0 (fun _ => hoom0) (Nat.le_refl _) (Or.inl rfl)
               (fun h => absurd h (by decide)) (inst_fold4 hm1)

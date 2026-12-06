@@ -1106,7 +1106,8 @@ public theorem level0WitnessInv_unsat_inconsistent {F0 : CNF Nat} {F_cur : List 
       trail_lits_lt := hw.trail_lits_lt, trail_vars_nodup := hw.trail_vars_nodup
       vals_domain := hw.vals_domain, vals_neg_iff := hw.vals_neg_iff
       trail_vals_true := hw.trail_vals_true, vals_lvl_zero := hw.vals_lvl_zero
-      vals_level0_sound := fun l hl h1 => CNF.entails_clause_trans hent (hw.vals_level0_sound l hl h1)
+      vals_level0_sound := fun l hl h1 =>
+        CNF.entails_clause_trans hent (hw.vals_level0_sound l hl h1)
       trail_pos_inv := hw.trail_pos_inv, vals_level0_rsn_none := hw.vals_level0_rsn_none
       srch_ok := hw.srch_ok }
 

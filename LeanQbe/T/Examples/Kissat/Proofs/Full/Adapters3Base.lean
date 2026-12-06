@@ -258,10 +258,12 @@ public theorem coreWitness_lvl0_of_trail {F0 : CNF Nat} {F_cur : List (List Nat)
       vals_lvl_zero := fun l hl h1 => by
         rw [hlv]; exact Nat.le_zero.mp (hcl0_nat ▸ tok.vals_lvl_le l hl (hva ▸ h1))
       vals_level0_sound := fun l hl h1 =>
-        tok.vals_level0_sound l hl (hva ▸ h1) (Nat.le_zero.mp (hcl0_nat ▸ tok.vals_lvl_le l hl (hva ▸ h1)))
+        tok.vals_level0_sound l hl (hva ▸ h1)
+          (Nat.le_zero.mp (hcl0_nat ▸ tok.vals_lvl_le l hl (hva ▸ h1)))
       trail_pos_inv := htp ▸ htr ▸ tok.trail_pos_inv
       vals_level0_rsn_none := fun l hl h1 => by
-        rw [hrs]; exact tok.vals_level0_rsn_none l hl (hva ▸ h1) (Nat.le_zero.mp (hcl0_nat ▸ tok.vals_lvl_le l hl (hva ▸ h1)))
+        rw [hrs]; exact tok.vals_level0_rsn_none l hl (hva ▸ h1)
+          (Nat.le_zero.mp (hcl0_nat ▸ tok.vals_lvl_le l hl (hva ▸ h1)))
       srch_ok := hsrch }
   exact hl0.toCore0
 
@@ -287,7 +289,8 @@ public theorem assignAtLevel_deact_core_le {as : List ArrayFieldTag}
           ql' = h.q_last ∧ hl' = h.heap_len ∧ qp' = vs.q_prev ∧ qn' = vs.q_next ∧
           hp' = vs.heap ∧ ps' = vs.pos) →
         let h' := (((((((h.set_trail_end (h.trail_end + 1#64)).set_unassigned
-          unass').set_unflushed (if alvl = 0#32 then h.unflushed + 1#64 else h.unflushed)).set_q_search_idx
+          unass').set_unflushed
+            (if alvl = 0#32 then h.unflushed + 1#64 else h.unflushed)).set_q_search_idx
           qsi').set_q_search_stamp qss').set_q_first qf').set_q_last ql').set_heap_len hl'
         let vs' : ArrVals :=
           { vs with
@@ -377,7 +380,8 @@ public theorem assignAtLevel_deact_core_le {as : List ArrayFieldTag}
       simp only [hal, ↓reduceIte] at hact'
       rw [← hh'] at hact'
       exact hact' (by simpa only [vs', v, hal] using hm2)
-    · have hsub7 : assignArrs ⊆ as := fun a ha => hsub ((by decide : assignArrs ⊆ assignDeactArrs) ha)
+    · have hsub7 : assignArrs ⊆ as := fun a ha =>
+      hsub ((by decide : assignArrs ⊆ assignDeactArrs) ha)
       have hm0 := arrSet_carve_mem hsub7 hnd assignArrs_nodup hp h vs hm
       rw [← assignMem_eq_arrSet] at hm0
       refine ⟨h, vs.values, vs.phases, vs.flags, vs.level, vs.reason, vs.trail, vs.trail_pos,

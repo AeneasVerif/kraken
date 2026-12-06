@@ -55,21 +55,37 @@ open LeanQbe.T
 
 /-- Full `16`-row canonical `SpecEntry` table aligned 1:1 with `Src.Kitten.fns`. -/
 @[expose] def allSpecs : List SpecEntry :=
-  [ ⟨"kitten_max_vars",                [i64],                [i64],   kittenMaxVarsSpec,               true⟩
-  , ⟨"kitten_add_ticks",               [i64, i64],           [],      kittenAddTicksSpec,              true⟩
-  , ⟨"kitten_init",                    [i64, i32],           [],      kittenInitFullSpec,              true⟩
-  , ⟨"kitten_watch_clause",            [i64, i32, i32, i32], [],      kittenWatchClauseSpec,           true⟩
-  , ⟨"kitten_assign",                  [i64, i32, i32],      [],      kittenAssignSpec,                true⟩
-  , ⟨"kitten_add_clause",              [i64, i64, i32],      [.bool], kittenAddClauseFullSpec,         true⟩
-  , ⟨"kitten_move_to_front",           [i64, i32],           [],      kittenMoveToFrontSpec,           true⟩
-  , ⟨"kitten_backtrack",               [i64, i32],           [],      kittenBacktrackSpec,             true⟩
-  , ⟨"kitten_propagate",               [i64],                [i32],   kittenPropagateSpec,             true⟩
-  , ⟨"kitten_analyze_clause",          [i64, i32, i32],      [],      kittenAnalyzeClauseSpec,         true⟩
-  , ⟨"kitten_analyze",                 [i64, i32],           [.bool], kittenAnalyzeSpec,               true⟩
-  , ⟨"kitten_record_inconsistent_cid", [i64, i32],           [i32],   kittenRecordInconsistentCidSpec, true⟩
-  , ⟨"kitten_compute_failing_cid",     [i64, i32],           [i32],   kittenComputeFailingCidSpec,     true⟩
-  , ⟨"kitten_save_core_to_top",        [i64, i32],           [i32],   kittenSaveCoreToTopSpec,         true⟩
-  , ⟨"kitten_solve",                   [i64, i64],           [i64],   kittenSolveFullSpec,             true⟩
-  , ⟨"kitten_flip_literal",            [i64, i32],           [.bool], kittenFlipLiteralFullSpec,       true⟩ ]
+  [ ⟨"kitten_max_vars",                [i64],                [i64],   kittenMaxVarsSpec,
+    true⟩
+  , ⟨"kitten_add_ticks",               [i64, i64],           [],      kittenAddTicksSpec,
+    true⟩
+  , ⟨"kitten_init",                    [i64, i32],           [],      kittenInitFullSpec,
+    true⟩
+  , ⟨"kitten_watch_clause",            [i64, i32, i32, i32], [],      kittenWatchClauseSpec,
+    true⟩
+  , ⟨"kitten_assign",                  [i64, i32, i32],      [],      kittenAssignSpec,
+    true⟩
+  , ⟨"kitten_add_clause",              [i64, i64, i32],      [.bool], kittenAddClauseFullSpec,
+    true⟩
+  , ⟨"kitten_move_to_front",           [i64, i32],           [],      kittenMoveToFrontSpec,
+    true⟩
+  , ⟨"kitten_backtrack",               [i64, i32],           [],      kittenBacktrackSpec,
+    true⟩
+  , ⟨"kitten_propagate",               [i64],                [i32],   kittenPropagateSpec,
+    true⟩
+  , ⟨"kitten_analyze_clause",          [i64, i32, i32],      [],      kittenAnalyzeClauseSpec,
+    true⟩
+  , ⟨"kitten_analyze",                 [i64, i32],           [.bool], kittenAnalyzeSpec,
+    true⟩
+  , ⟨"kitten_record_inconsistent_cid", [i64, i32],           [i32],
+    kittenRecordInconsistentCidSpec, true⟩
+  , ⟨"kitten_compute_failing_cid",     [i64, i32],           [i32],   kittenComputeFailingCidSpec,
+    true⟩
+  , ⟨"kitten_save_core_to_top",        [i64, i32],           [i32],   kittenSaveCoreToTopSpec,
+    true⟩
+  , ⟨"kitten_solve",                   [i64, i64],           [i64],   kittenSolveFullSpec,
+    true⟩
+  , ⟨"kitten_flip_literal",            [i64, i32],           [.bool], kittenFlipLiteralFullSpec,
+    true⟩ ]
 
 end LeanQbe.T.Examples.Kissat.Spec.Kitten

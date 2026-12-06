@@ -60,7 +60,8 @@ theorem compactArrs_subset_preprocessArrs : compactArrs ⊆ preprocessArrs := by
 theorem enterDenseArrs_subset_preprocessArrs : enterDenseArrs ⊆ preprocessArrs := by decide
 
 /-- Spatial footprint of `kissat_preprocess` and `kissat_simplify`: `FullHdr`, `2,304`-byte
-`M6HdrExt` prefix, the `39` arrays in `preprocessArrs`, and `[h.arena - swpSchedBytes h .. h.arena)`. -/
+`M6HdrExt` prefix, the `39` arrays in `preprocessArrs`, and `[h.arena - swpSchedBytes h ..
+h.arena)`. -/
 abbrev SearchPrepMem (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
     (vs : ArrVals) : Mem 64 → Prop :=
   Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h preprocessArrs vs ⋆ swpSchedRegion h

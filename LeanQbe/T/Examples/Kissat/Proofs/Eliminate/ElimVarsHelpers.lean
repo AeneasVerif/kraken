@@ -658,7 +658,8 @@ public theorem elimVars_call_flush_connected {Γ : Env} {F : ElimExtraFrame} {F0
   have hguU : vsU.glue_used = vs.glue_used := mergeArrVals_not_mem (a := .glue_used) (by decide)
   exact hK ok h' vsU m'
     ⟨hefr', hb', hcap', hlU, hwU, hlmU, htmkU, hndU, hllU,
-     by rw [hfr'.dense_mode]; exact hs.dense, by rw [hguU]; exact hs.gu23, hmemU⟩ hhiU huns hfr'.fuel
+     by rw [hfr'.dense_mode]; exact hs.dense, by rw [hguU]; exact hs.gu23,
+       hmemU⟩ hhiU huns hfr'.fuel
 
 public theorem elimVars_call_push {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp hlen : BitVec 64} {v : BitVec 32}

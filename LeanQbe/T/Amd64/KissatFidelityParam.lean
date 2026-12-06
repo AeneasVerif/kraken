@@ -11,13 +11,13 @@ import Kraken.Mem
 import Kraken.Separation
 
 /-!
-# KissatFidelity (`Src.Full.kissatModule`, `421` fns) Parameterized SysV x64 Theorems
+# KissatFidelity (`Src.Full.kissatModule`, `454` fns) Parameterized SysV x64 Theorems
 
 Proves full-module `FnSpec`, concrete Kraken x64 `Eventually` UNSAT soundness, non-vacuity,
 and closed-host `run_unsat` parameterized over both raw
 `compileModuleOptInlinePolicy ... = .ok (code, bounds)` and `cert : FidCertX64`
 (exposing both exact `cert.bound` and fixed `2048`-byte stack contracts) over
-`Src.Full.kissatModule` (`421` fns) and `Proofs.Full.fullEnv`.
+`Src.Full.kissatModule` (`454` fns) and `Proofs.Full.fullEnv`.
 Imports zero `Kissat.Full*`, zero `*Cert*`, zero materialized `*Inl*`, and zero `MainCertElab`
 modules (`<= std3`).
 -/

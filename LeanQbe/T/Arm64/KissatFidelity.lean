@@ -14,10 +14,10 @@ import Kraken.Separation
 import LeanQbe.T.FlatLemmas
 
 /-!
-# Materialized AAPCS64 AArch64 Dual SAT+UNSAT Soundness & Non-Vacuity for Kissat 4.0.4 (`421` fns)
-Composes `Build.Arm64.Full.fullCert` with `Proofs.Full.full_moduleOk` (`421` fns, `<= std3`,
+# Materialized AAPCS64 AArch64 Dual SAT+UNSAT Soundness & Non-Vacuity for Kissat 4.0.4 (`454` fns)
+Composes `Build.Arm64.Full.fullCert` with `Proofs.Full.full_moduleOk` (`454` fns, `<= std3`,
 `XPost := False`): whole-module `FnSpec`, entry dual SAT+UNSAT soundness (`20 → Unsat`,
-`10 → ∃ cnf α, Sat`), exact stack bound (`1520` B), and concrete `Mem 64` UNSAT non-vacuity
+`10 → ∃ cnf α, Sat`), exact stack bound (`1600` B), and concrete `Mem 64` UNSAT non-vacuity
 (`run_unsat`, `run_unsat_maxB`).
 -/
 
@@ -29,15 +29,15 @@ open Std Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64 Kraken LeanQbe.T.Examp
 open Ref Src.Full Spec Proofs.Full Build.Arm64.Full
 open Build.Common.CertParamCommon Build.Common.CertParamDual
 
-/-- All `421` signatures in `Src.Full.kissatModule` are fixed by `armLegalTarget.legalSig`. -/
+/-- All `454` signatures in `Src.Full.kissatModule` are fixed by `armLegalTarget.legalSig`. -/
 theorem legalSigAll : LegalSigAll armLegalTarget kissatModule.fns :=
   legalSigAll_of_check (by t_kernel_rfl)
 
-/-- Exact AAPCS64 AArch64 stack bound (`1520` bytes) for `"kissat_solve_bytes"` in `fullCert`. -/
-theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1520 :=
+/-- Exact AAPCS64 AArch64 stack bound (`1600` bytes) for `"kissat_solve_bytes"` in `fullCert`. -/
+theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1600 :=
   (fullCert.bound_eq_chunk (SegChunks.mem_allChunks
     (List.getElem_mem (l := Build.Arm64.Search.cert.chunks) (n := 4) (by decide))
-    (List.mem_of_getElem? (rfl : allSegChunks[118]? = some _))) (by decide)).trans rfl
+    (List.mem_of_getElem? (rfl : allSegChunks[130]? = some _))) (by decide)).trans rfl
 
 private theorem entry_fnSpec (hh : Host) (k₀ : Nat)
     (hc : fullCert.code.IsInfixAt (armTarget.mach.prog hh) k₀) (hu : armTarget.LabelsUnique hh) :
@@ -46,7 +46,7 @@ private theorem entry_fnSpec (hh : Host) (k₀ : Nat)
   (fullCert.fnSpec_noExit_id_inlinePlan hh fullEnv k₀ hc hu full_moduleOk
     fullSolveBytesFn_mem rfl rfl (fullEnv_noExit _ fullSolveBytesFn_mem)).2
 
-/-- Whole-module AAPCS64 AArch64 `Defined` + `FnSpec` for all `421` functions in `kissatModule`. -/
+/-- Whole-module AAPCS64 AArch64 `Defined` + `FnSpec` for all `454` functions in `kissatModule`. -/
 theorem module_fnspec [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Host.prog k₀)
     (hu : Host.LabelsUnique) {f : Fn} (hf : f ∈ kissatModule.fns) :
     armTarget.Defined hh f.name ∧

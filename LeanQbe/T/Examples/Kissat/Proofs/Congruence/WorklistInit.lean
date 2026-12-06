@@ -42,8 +42,6 @@ set_option framecalc.normIdx true
 set_option framecalc.foldPk true
 set_option framecalc.fcall.v2 true
 
-public section
-
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
 open Std Std.Sat
@@ -248,7 +246,7 @@ public theorem wl_mrg_set_mode_pres {h : FullHdr} {F_cur : List (List Nat)}
 
 /-- QBE IR subexpression for the gate-sequence rehash loop inside
 `kissat_congruence_worklist_merge_body`. -/
-@[expose] def wl_mrg_rehashLoopExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public def wl_mrg_rehashLoopExpr {V : Ty → Type} {L : List Ty → Type}
     (hp scrPtr gLen tlim htOffBv htSz : V i64) (ep : V i32) (ctrlOff tkIn : V i64)
     (kExit : Tup V [i64, i64] → Expr V L [i64]) : Expr V L [i64] :=
   .group (fun Js11 =>
@@ -566,7 +564,7 @@ public theorem wl_mrg_rehashLoop_wp (Γ : Env)
 
 /-- QBE IR subexpression for the post-flip grow-50 / rehash-75 phase (`G08`..`G17`) inside
 `kissat_congruence_worklist_merge_body`. -/
-@[expose] def wl_mrg_postFlipRehashExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public def wl_mrg_postFlipRehashExpr {V : Ty → Type} {L : List Ty → Type}
     (hp scrPtr gLen ctrlOff tlim htOffBv htSzIn tkIn rcntIn : V i64) (ep : V i32)
     (kDone : Tup V [i64, i64, i64] → Expr V L [i64]) : Expr V L [i64] :=
   .group (fun _Js6 =>
@@ -1035,7 +1033,7 @@ public theorem wl_mrg_postFlipRehash_wp (Γ : Env)
 
 /-- QBE IR subexpression for re-watching and re-appending a gate node after `eval_gate` inside
 `kissat_congruence_worklist_merge_body`'s bucket traversal loop. -/
-@[expose] def wl_mrg_reappendExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public def wl_mrg_reappendExpr {V : Ty → Type} {L : List Ty → Type}
     (scrPtr valPtr g64 bktOff64 tailOff64 : V i64) (occBkt32 nd32 r32 : V i32)
     (kDone : Expr V L [i64]) : Expr V L [i64] :=
   .let_ ⟨.add i64, (.var g64, (.imm 1, ()))⟩ fun p =>
@@ -1500,7 +1498,7 @@ public theorem wl_mrg_reappend_wp (Γ : Env)
 
 /-- QBE IR subexpression for re-appending a stale bucket node (`ld2 ≠ litP32`) inside
 `wl_mrg_bktLoopExpr`. -/
-@[expose] def wl_mrg_bktStaleExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public def wl_mrg_bktStaleExpr {V : Ty → Type} {L : List Ty → Type}
     (scrPtr bktOff64 tailOff64 : V i64) (bkt32 nd32 : V i32)
     (kNext : Expr V L [i64]) : Expr V L [i64] :=
   .let_ ⟨.zext 32 64, (.var nd32, ())⟩ fun p =>
@@ -1704,7 +1702,7 @@ public theorem wl_mrg_bktStale_wp (Γ : Env)
                   rw [hpkm] at hm_m; framecalc using hm_m
 
 /-- QBE IR subexpression for `eval_gate` + optional reappend inside `wl_mrg_bktLoopExpr`. -/
-@[expose] def wl_mrg_bktEvalExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public def wl_mrg_bktEvalExpr {V : Ty → Type} {L : List Ty → Type}
     (hp scrPtr valPtr g64 htOffBv htSz ctrlOff bktOff64 tailOff64 : V i64)
     (occBkt32 nd32 r32 ep : V i32) (isUnit : V .bool) (tk : V i64)
     (kNext : V i64 → Expr V L [i64]) : Expr V L [i64] :=
@@ -1943,7 +1941,7 @@ public theorem wl_mrg_bktEval_wp (Γ : Env)
 
 /-- QBE IR subexpression for the `while (nd != -1 && !h->inconsistent && ticks < tlim)` bucket
 traversal loop (`G21`) inside `kissat_congruence_worklist_merge_body`. -/
-@[expose] def wl_mrg_bktLoopExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public def wl_mrg_bktLoopExpr {V : Ty → Type} {L : List Ty → Type}
     (hp scrPtr valPtr ctrlOff tlim htOffBv htSz tkIn bktOff64 tailOff64 : V i64)
     (occBkt32 bkt32 litP32 r32 ep bktHead : V i32) (isUnit : V .bool)
     (kExit : Tup V [i64, i32] → Expr V L [i64]) : Expr V L [i64] :=

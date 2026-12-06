@@ -629,7 +629,8 @@ public theorem bbTopBacktrackSpecWith_le_emp :
   rw [hmerge.1] at hm
   refine ⟨h, F0, F_cur, vs, ArrSet h [.mark, .work_stk1, .work_stk2] vs ⋆ R,
     hb, arrLensOk_mono (by decide) hlen, hw, hwat, htl, hne, hdm, hnd, hll, by framecalc,
-    fun h' vs_ed m' hfr hb' hlen' hw' hwat' hcl' hdm' hpr' hoo' hfu' hal' har' hll' hlm' hgu' hm' => ?_⟩
+    fun h' vs_ed m' hfr hb' hlen' hw' hwat' hcl' hdm' hpr' hoo' hfu' hal' har' hll' hlm' hgu' hm' =>
+      ?_⟩
   have hm2 := arrSet_bbTop_enterDense_merge (vs := vs) (vs_ed := vs_ed) hfr.cfg
   refine hQ h' vs_ed m' hfr hb' hlen' hw' hwat' hcl' hdm' hpr' hoo' hfu' hal' har' hll' hlm' hgu' ?_
   rw [hm2.2]; simp only [backboneEmpFrame]; framecalc
@@ -713,9 +714,11 @@ public theorem bbTopAssignUnitSpecWith_le_emp :
   rw [hmerge.1] at hm
   refine ⟨h, F0, F_cur, vs, ArrSet h [.mark, .work_stk1, .work_stk2] vs ⋆ R,
     hb, arrLensOk_mono (by decide) hlen, hw, hwat, hnd, hll, hcl, hdm, hlt, hent, by framecalc,
-    fun ok h' vs_ed m' hfr hb' hlen' hw' hwat' hcl' hdm' hpr' hfu' hal' har' hll' hlm' hgu' huns hm' => ?_⟩
+    fun ok h' vs_ed m' hfr hb' hlen' hw' hwat' hcl' hdm' hpr' hfu' hal' har' hll' hlm' hgu' huns hm'
+      => ?_⟩
   have hm2 := arrSet_bbTop_enterDense_merge (vs := vs) (vs_ed := vs_ed) hfr.cfg
-  refine hQ ok h' vs_ed m' hfr hb' hlen' hw' hwat' hcl' hdm' hpr' hfu' hal' har' hll' hlm' hgu' huns ?_
+  refine hQ ok h' vs_ed m' hfr hb' hlen' hw' hwat' hcl' hdm' hpr' hfu' hal' har' hll' hlm' hgu' huns
+    ?_
   rw [hm2.2]; simp only [backboneEmpFrame]; framecalc
 
 public theorem bbTopSchedSpecWith_le_emp :

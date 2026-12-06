@@ -295,7 +295,8 @@ private theorem tr_call_prio_wp {Γ : Env}
     {R_ctx R : Mem 64 → Prop}
     (hb : DenseHdrBounds h) (hcap : DenseM6CapBounds h)
     (hl : ArrLensOk h transReductionArrs vs) (hw : CoreWitnessInv F0 F_cur h vs)
-    (hwat : h.oom = 0#64 → DenseWatchLargeOk h vs) (hcl0 : h.cur_level = 0#64) (hdm : h.dense_mode = 0#64)
+    (hwat : h.oom = 0#64 → DenseWatchLargeOk h vs) (hcl0 : h.cur_level = 0#64)
+      (hdm : h.dense_mode = 0#64)
     (hcx : Ctx hp h vs R_ctx)
     (hm : (Eq (h.At hp) ⋆ ArrSet h transReductionArrs vs ⋆ R_ctx ⋆ R) m)
     (hK : ∀ (ok : Bool) (vs' : ArrVals) (R_ctx' : Mem 64 → Prop) (m' : Mem 64),
@@ -487,7 +488,8 @@ private theorem kissat_transitive_reduction_wp_mode_aux {Γ : Env} {strict : Boo
                     have hw_as : CoreWitnessInv F0 F_cur h_as vs_cs :=
                       coreWitnessInv_congr_hdr hw_cs rfl rfl rfl rfl rfl rfl fun h => h
                     have hwat_as : h_as.oom = 0#64 → DenseWatchLargeOk h_as vs_cs := fun hoom' =>
-                      Proofs.Dense.denseWatchLargeOk_congr (hwat_cs hoom') rfl rfl rfl rfl rfl rfl rfl
+                      Proofs.Dense.denseWatchLargeOk_congr (hwat_cs hoom') rfl rfl rfl rfl rfl rfl
+                        rfl
                     have hnd_as : ArenaVarsNodup h_as.arena_len.toNat vs_cs.arena := hnd_cs
                     have hcx_as := hCtx.hdr_step hstep_as hcx_cs
                     have hperm_as : ArenaPermEq h0.arena_len.toNat vs0.arena vs_cs.arena := hperm_pb

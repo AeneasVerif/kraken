@@ -351,7 +351,8 @@ private theorem bb_top_ret {HFr : FullHdr → FullHdr → Prop}
       m6_caps := denseM6CapBounds_of_cfg (h := h) (h' := h') rfl st.m6_caps
       arrs_ok := hpres.2.2.1
       witness := ⟨F_cur, hpres.2.2.2⟩
-      watch_ok := fun hoom' => denseWatchLargeOk_congr (st.watch_ok hoom') rfl rfl rfl rfl rfl rfl rfl
+      watch_ok := fun hoom' =>
+        denseWatchLargeOk_congr (st.watch_ok hoom') rfl rfl rfl rfl rfl rfl rfl
       mrk_zero := st.mrk_zero
       arena_nodup := st.arena_nodup
       last_learned_wf := st.last_learned_wf
@@ -929,14 +930,13 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
   · rintro _ m1 ⟨h1, vs1, hst1, hpr1, hm1⟩
     have hset_self : h1.set_probing h0.probing = h1 := by
       rw [← hpr1]; exact bb_set_probing_self h1
+    have hret_e := bb_top_ret hF hOps hst1 (Or.inl rfl) (fun hc => by cases hc)
+      (by simpa only [hset_self] using hm1) hQ
     sym =>
       fsteps_nogrp
-      · ftactic => exact bb_top_ret hF hOps hst1 (Or.inl rfl) (fun hc => by cases hc)
-                     (by simpa only [hset_self] using hm1) hQ
-      · ftactic => exact bb_top_ret hF hOps hst1 (Or.inl rfl) (fun hc => by cases hc)
-                     (by simpa only [hset_self] using hm1) hQ
-      · ftactic => exact bb_top_ret hF hOps hst1 (Or.inl rfl) (fun hc => by cases hc)
-                     (by simpa only [hset_self] using hm1) hQ
+      · ftactic => exact hret_e
+      · ftactic => exact hret_e
+      · ftactic => exact hret_e
       · ftactic =>
           let h1p := h1.set_probing 1#64
           have hst1p := bb_top_hdrUpdate hOps hst1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
@@ -1273,33 +1273,30 @@ private theorem kissat_binary_clauses_backbone_wp_framed_aux (Γ : Env) (F : Bac
                                                                       · ftactic =>
                                                                           have hstep :=
                                                                             bb_top_ui_delayed_step
-                                                                              hOps
-                                                                              hst_a' hui_len
+                                                                              hOps hst_a' hui_len
                                                                           refine hLu ⟨ast.res,
                                                                             ast.ui + 1#64,
                                                                             h_a.set_delayed_len
                                                                               (h_a.delayed_len +
                                                                                 1#64),
                                                                             vs_a'⟩ _
-                                                                            (by
-                                                                              dsimp only
-                                                                              omega)
-                                                                            ⟨by
-                                                                                rw [hstep.2]
+                                                                            (by dsimp only; omega)
+                                                                            ⟨by rw [hstep.2]
                                                                                 omega,
                                                                               hres_eq, hstep.1,
                                                                               hws1_a, hws2_a,
                                                                               hdom_a, huns_a, ?_⟩
                                                                           apply
-                                                                            bb_top_ui_delayed_mem
-                                                                              F hF
+                                                                            bb_top_ui_delayed_mem F
+                                                                            hF
                                                                           framecalc
                                                                       · ftactic =>
                                                                           exact hBu ⟨20#64, ast.ui,
                                                                             h_a, vs_a'⟩ ma'
                                                                             ⟨hst_a', hws1_a, hws2_a,
                                                                               Or.inr rfl,
-                                                                              fun _ => huns_a'
+                                                                              fun _ =>
+                                                                                huns_a'
                                                                                 (by assumption),
                                                                               hm_a'⟩
                                                             · ftactic =>

@@ -21,7 +21,8 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 
-/-- Exact `26`-array (`substBinsArrs`) + `M6HdrExt` specification of `kissat_substitute_binaries(h)`:
+/-- Exact `26`-array (`substBinsArrs`) + `M6HdrExt` specification of
+`kissat_substitute_binaries(h)`:
 rewrites every binary watch slice according to `repr`, trims/defragments watch tails, clears
 `lit_mark`, emits rewritten units via `kissat_assign_unit`, and propagates via
 `kissat_search_propagate`. -/

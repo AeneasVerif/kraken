@@ -556,7 +556,8 @@ private theorem flushTrail_prop_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         exact hQ 20#64 h3 ext2 vs2 _ hpost.m6 hext2
           (flushTrailHdrPres_of_bt_prop hbt.h1_bt_hdr hpost.hdr 1#64)
           h3_bounds h3_lens hun2 hgu23_2 ⟨F_cur, h3_cw⟩ (fun hne => absurd rfl hne)
-          (fun _ => h3_cw) ⟨fun _ => h3_wat, fun _ => h3_wat⟩ hpost.nodup hperm2 (Or.inr (Or.inr rfl))
+          (fun _ => h3_cw) ⟨fun _ => h3_wat, fun _ => h3_wat⟩ hpost.nodup hperm2
+            (Or.inr (Or.inr rfl))
           (by dsimp only [h3, FullHdr.set_inconsistent]; exact hcl_le2)
           hfuel_le2 hvals_lvl0_2
           (fun hcl0 hinc => ⟨hvals_cl0_2 hcl0 hinc, fun _ => h3_te hcl0 hinc⟩) hdz2
@@ -578,7 +579,8 @@ private theorem flushTrail_prop_call_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           exact hpost.on_2_trail hpr2
         exact hQ 0#64 h2 ext2 vs2 m2 hpost.m6 hext2 hft_pres2 hpost.bounds hl2 hun2 hgu23_2
           ⟨F_cur, hpost.core⟩ (fun _ => hpost.core) (fun h20 => absurd h20 (by decide))
-          ⟨fun _ => hpost.watch_ok, fun _ => hpost.watch_ok⟩ hpost.nodup hperm2 (Or.inl rfl) hcl_le2 hfuel_le2 hvals_lvl0_2
+          ⟨fun _ => hpost.watch_ok, fun _ => hpost.watch_ok⟩ hpost.nodup hperm2 (Or.inl rfl) hcl_le2
+            hfuel_le2 hvals_lvl0_2
           (fun hcl0 hinc => ⟨hvals_cl0_2 hcl0 hinc, fun _ => htr_cl0 hcl0 hinc⟩) hdz2
           (fun h => by cases h) (fun _ => ⟨h2_cl0, h2_inc0, hpost.on_2 hpr2⟩)
           (fun h => by cases h) hm2'
@@ -712,7 +714,8 @@ public theorem kissat_flush_trail_wp (Γ : Env)
                         have h3_cl0 : h3.cur_level = 0#64 := by cases h2; exact hps.cl0
                         exact hQ 1#64 h3 ext2 vs2 _ hps.m6 hps.ext_step hps.hdr_final h3_bounds
                           h3_lens hps.unowned hps.gu23 ⟨F_cur, h3_cw⟩ (fun _ => h3_cw)
-                          (fun h20 => absurd h20 (by decide)) ⟨fun _ => h3_wat, fun _ => h3_wat⟩ hps.nodup
+                          (fun h20 => absurd h20 (by decide)) ⟨fun _ => h3_wat, fun _ => h3_wat⟩
+                            hps.nodup
                           hps.arena_perm (Or.inr (Or.inl rfl))
                           (by rw [h3_cl0]; exact Nat.zero_le _)
                           hps.fuel_le hps.vals_lvl0_pres

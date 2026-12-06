@@ -850,7 +850,8 @@ private theorem parse_clause_ge2_exit
     omega
   by_cases h2 : kept = 2
   · simp only [h2, ↓reduceIte]
-    intro r_nc flags' wvec' wstk' wlen' wusable' nb' wsort' gu' m5 hrc hb5 hlens5 hw5 hwat5 hgu_nc hm5
+    intro r_nc flags' wvec' wstk' wlen' wusable' nb' wsort' gu' m5 hrc hb5 hlens5 hw5 hwat5 hgu_nc
+      hm5
     let h5 := ((h''.set_wlen wlen').set_wusable wusable').set_num_binary nb'
     let vs5 : ArrVals :=
       { vs4 with

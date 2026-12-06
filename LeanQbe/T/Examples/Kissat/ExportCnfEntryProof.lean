@@ -234,11 +234,12 @@ private theorem simplify_export_after_mem_init
       intro X1 X2 m' hm'
       dsimp only [SearchPrepMem] at hm'
       have hm'_p : (bytes cnf_ptr cnfBytes ⋆ Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
-          ArrSet h' ArrayFieldTag.all vs_all ⋆ Pad ⋆
+          ArrSet h' ArrayFieldTag.all vs_all ⋆ swpSchedRegion h' ⋆ Pad ⋆
           region work_ptr (fullAlignPad work_ptr) ⋆ (X1 ⋆ X2 ⋆ R)) m' := by
         have hm'_0 : ((ArrSet h' preprocessArrs vs' ⋆
               ArrSet h0 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs0) ⋆
-            (bytes cnf_ptr cnfBytes ⋆ Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ Pad ⋆
+            (bytes cnf_ptr cnfBytes ⋆ Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
+              swpSchedRegion h' ⋆ Pad ⋆
               region work_ptr (fullAlignPad work_ptr) ⋆ (X1 ⋆ X2 ⋆ R))) m' := by
           framecalc using hm'
         have hm'_1 := sep_mono hmerge_arr hm'_0
@@ -248,18 +249,25 @@ private theorem simplify_export_after_mem_init
               BitVec.ofNat 64 fullM6ExtBytes) 1152 ⋆
             region (work_ptr + BitVec.ofNat 64 (fullAlignPad work_ptr) +
               BitVec.ofNat 64 fullM6ExtBytes - 2304#64) 2304 ⋆
-            Proofs.Search.ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad) m_body →
+            Proofs.Search.ArrRegionSet h0 ArrayFieldTag.all ⋆
+            (swpSchedRegion h0 ⋆ Pad)) m_body →
           region (work_ptr + BitVec.ofNat 64 (fullAlignPad work_ptr))
             (wlen - fullAlignPad work_ptr) m_body := fun m_body hb => by
         simpa [fullM6WorkBase, BitVec.toNat_ofNat,
           Nat.mod_eq_of_lt (by unfold fullAlignPad Proofs.Search.alignPad at *; omega :
-            wlen - fullAlignPad work_ptr < 2 ^ 64)] using hreg m_body hb
-      have hrestored := Proofs.Search.restore_work_region_from_hdr (wlen := wlen) (hh := h')
+            wlen - fullAlignPad work_ptr < 2 ^ 64)] using hreg m_body (by framecalc using hb)
+      have hm'_0swp : (bytes cnf_ptr cnfBytes ⋆ Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
+          ArrSet h' ArrayFieldTag.all vs_all ⋆ (swpSchedRegion h0 ⋆ Pad) ⋆
+          region work_ptr (fullAlignPad work_ptr) ⋆ (X1 ⋆ X2 ⋆ R)) m' := by
+        rw [hcmp'.swpSchedRegion_eq] at hm'_p
+        framecalc using hm'_p
+      have hrestored := Proofs.Search.restore_work_region_from_hdr
+        (wlen := wlen) (hh := h') (Pad := swpSchedRegion h0 ⋆ Pad)
         (by omega) (by
           unfold fullM6HdrTotalBytes Proofs.Search.m6HdrTotalBytes fullM6ExtBytes at hw_ge
           unfold fullAlignPad Proofs.Search.alignPad at *
           omega)
-        hmd0 hm6' hcmp' hsb' hlen_all hreg' hm'_p
+        hmd0 hm6' hcmp' hsb' hlen_all hreg' hm'_0swp
       framecalc using hrestored
     refine hQl r m3 (hQ r outBytes written m3 hr3 hwr_lt
       (fun hz => by

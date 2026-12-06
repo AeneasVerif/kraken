@@ -71,7 +71,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
    .extend_stk, .scratch_buf]
 
 /-- Exact `25`-array transitive footprint of `kissat_bve_commit_resolvents`
-(`Dense.denseUnitArrs` + `tmp_lits`, `wsort`, `glue_used`, `work_stk1`, `sim_sig`, `scratch_buf`). -/
+(`Dense.denseUnitArrs` + `tmp_lits`, `wsort`, `glue_used`, `work_stk1`, `sim_sig`, `scratch_buf`).
+-/
 @[expose] def bveCommitArrs : List ArrayFieldTag :=
   denseUnitArrs ++
     [.tmp_lits, .wsort, .glue_used, .work_stk1, .sim_sig, .scratch_buf]

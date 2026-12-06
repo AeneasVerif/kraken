@@ -99,11 +99,11 @@ public theorem run_unsat_cdcl_of_cert
         (T.mach.mem (T.mach.data st) =⋆
           (fun m' => cdclCnf.Unsat ∧
             (bytes nvM6CnfPtr cdclBytes ⋆ region cdclWorkPtr m6NvWorkLen ⋆ emp) m' ∧
-            loadVal m' i64 (cdclHdrPtr + 336#64) = some 4#64 ∧
+            loadVal m' i64 (cdclHdrPtr + 336#64) = some 5#64 ∧
             (∃ dr, loadVal m' i64 (cdclWorkBase + 8#64) = some dr ∧
               (dr &&& 0x00FFFFFFFFFFFFFF#64) = 3#64) ∧
             loadVal m' i64 (cdclHdrPtr + 344#64) = some 2#64 ∧
-            loadVal m' i64 (cdclHdrPtr + 1024#64) = some 0#64) ⋆
+            loadVal m' i64 (cdclHdrPtr + 1024#64) = some 1#64) ⋆
           T.Exit I.sp0 (cert.bound "kissat_solve_bytes") ⋆ emp))
       (T.mach.mkState (I.initState (as := [i64, i64, i64, i64, i64])
         (cert.bound "kissat_solve_bytes") (m6NvPayload cdclBytes)

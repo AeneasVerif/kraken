@@ -494,7 +494,8 @@ public theorem assignAtLevelSpecWith_of_spec {as : List ArrayFieldTag}
           let fbit := if (lit &&& 1#32) ≠ 0#32 then 64#32 else 32#32
           let fl' := vs.flags.set v (fv ||| 8#32 ||| fbit)
           let gu' := if (fv &&& fbit) = 0#32 then
-              Spec.Limits.extSet64List vs.glue_used 24 (Spec.Limits.extGet64Val vs.glue_used 24 + 1#64)
+              Spec.Limits.extSet64List vs.glue_used 24
+                (Spec.Limits.extGet64Val vs.glue_used 24 + 1#64)
             else vs.glue_used
           (Eq (h.At hp) ⋆
             ArrSet h as ((vs.set .flags fl').set .glue_used gu') ⋆ F hp h ⋆ R) m' →

@@ -11,17 +11,17 @@ public import LeanQbe.T.Arm64.KissatFidelityNvCdcl
 **Assurance Level:** **Assembly** (Kraken assembly-level, layout-polymorphic; dual SAT+UNSAT).
 
 ## Plain-English Claim
-1. `entry_bound` & `module_fnspec`: All `421` functions in `Src.Full.kissatModule` compile into
-   `fullCert` (`entry stack = 1520 B`), satisfying `armTarget.Defined` and `armTarget.FnSpec` on
+1. `entry_bound` & `module_fnspec`: All `454` functions in `Src.Full.kissatModule` compile into
+   `fullCert` (`entry stack = 1600 B`), satisfying `armTarget.Defined` and `armTarget.FnSpec` on
    any AArch64 `Host` embedding `fullCert.code`.
 2. `solve_bytes_unsat_arm64` & `unsat_correct`: Executing `kissat_solve_bytes` (`X0..X4`) returns
    `X0 ∈ {0, 10, 20}`, restores `X19..X29`/`SP` and disjoint memory: `X0 = 20#64 → ∃ cnf,
    parseDimacs cnfBytes = some cnf ∧ cnf.Unsat` AND `X0 = 10#64 → ∃ cnf α, parseDimacs cnfBytes =
    some cnf ∧ cnf.Sat α`.
 3. `run_unsat`, `run_unsat_maxB`, `run_unsat_php`, `run_unsat_cdcl`, & `run_sat`: Unconditional
-   Kraken runs on `fullCert.host`: `(x1)∧(¬x1)` (`20#64`, `1520B`/`2048B`), `PHP(3,2)` (`20#64`,
-   `¬ UnitUnsatTrace`, `kissat_lucky`), `3v8c` (`20#64`, CDCL: `conflicts = 4`, `decisions = 3`,
-   `learned_lits = 2`, `inconsistent = 0`), and `run_sat` (`10#64`, `¬ satCnf.Unsat ∧ ∃ α, Sat`).
+   Kraken runs on `fullCert.host`: `(x1)∧(¬x1)` (`20#64`, `1600B`/`2048B`), `PHP(3,2)` (`20#64`,
+   `¬ UnitUnsatTrace`, `kissat_lucky`), `3v8c` (`20#64`, CDCL: `conflicts = 5`, `decisions = 3`,
+   `learned_lits = 2`, `inconsistent = 1`), and `run_sat` (`10#64`, `¬ satCnf.Unsat ∧ ∃ α, Sat`).
 4. `fid_arm64_emit_eq` & `fid_arm64_obj_sound`: `compileModule` on `FEmitData.{fns, hints}` equals
    `(fullCert.code, fullCert.bounds)`; whenever `lowerDirectives globals fullCert.code false true =
    .ok lm` with `lm.relocs = []`, `lm.blob` is `assembleArm64 fullCert.code choices` with
@@ -92,7 +92,7 @@ public theorem armFnSpec_def (h : Host) (sym : Sym) {as bs : List Ty} (spec : Sp
 /-- `armTarget.Exit` denotes the `n`-byte AAPCS64 stack region `[sp - n, sp)`. -/
 public theorem armExit_def (sp : BitVec 64) (n : Nat) :
     armTarget.Exit sp n = region (sp - BitVec.ofNat 64 n) (n + armTarget.frame.raBytes) := rfl
-/-- `fullEnv` is the canonical `421`-function Kissat 4.0.4 specification table. -/
+/-- `fullEnv` is the canonical `454`-function Kissat 4.0.4 specification table. -/
 public theorem fullEnv_def : fullEnv = Env.ofTable fullSpecs := rfl
 /-- Kissat entry postcondition (`SolveBytesPost`): returns `{0, 10, 20}`, `20#64 → Unsat`, NV. -/
 public theorem SolveBytesPost_def (cnfBytes : List UInt8)
@@ -147,8 +147,8 @@ public theorem fullEnv_entry_of_solveBytesDualSpec {a : Tup Val [i64, i64, i64, 
   fullEnv_solve_bytes_dual_of h
 end KeyDefinitions
 
-/-- Exact AAPCS64 Arm64 stack bound (`1520` bytes) for `"kissat_solve_bytes"`. -/
-theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1520 :=
+/-- Exact AAPCS64 Arm64 stack bound (`1600` bytes) for `"kissat_solve_bytes"`. -/
+theorem entry_bound : fullCert.bound "kissat_solve_bytes" = 1600 :=
   LeanQbe.T.Arm64.KissatFidelity.entry_bound
 /-- Whole-module AArch64 `Defined` + `FnSpec` for all functions in `Src.Full.kissatModule`. -/
 theorem module_fnspec [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Host.prog k₀)
@@ -216,7 +216,7 @@ theorem unsat_correct [hh : Host] (k₀ : Nat) (hc : fullCert.code.IsInfixAt Hos
   LeanQbe.T.Arm64.KissatFidelity.unsat_correct k₀ hc hu cnf_ptr work_ptr fuel cnfBytes wlen
     hcfit hwfit s ra R hx0 hx1 hx2 hx3 hx4 hra hsp hmem
 
-/-- Unconditional concrete-host UNSAT execution (`ret0 = 20#64`) at exact bound `1520`. -/
+/-- Unconditional concrete-host UNSAT execution (`ret0 = 20#64`) at exact bound `1600`. -/
 theorem run_unsat :
     Eventually (armTarget.mach.step fullCert.host)
       (fun st => armTarget.mach.pc st = armInit.ra0 ∧
@@ -261,7 +261,7 @@ theorem run_unsat_php :
         (armTarget.mach.labelAddr fullCert.host "kissat_solve_bytes")) :=
   LeanQbe.T.Arm64.KissatFidelityNvPhp.run_unsat_php
 /-- Unconditional concrete-host AAPCS64 `3v8c` genuine-CDCL UNSAT run (`¬ UnitUnsatTrace`,
-`conflicts = 4 ≥ 1`, `decisions = 3 ≥ 1`, `learned_lits = 2 ≥ 1`, `inconsistent = 0`). -/
+`conflicts = 5 ≥ 1`, `decisions = 3 ≥ 1`, `learned_lits = 2 ≥ 1`, `inconsistent = 1`). -/
 theorem run_unsat_cdcl :
     Eventually (armTarget.mach.step fullCert.host)
       (fun st => armTarget.mach.pc st = armInit.ra0 ∧
@@ -269,11 +269,11 @@ theorem run_unsat_cdcl :
         (armTarget.mach.mem (armTarget.mach.data st) =⋆
           (fun m' => cdclCnf.Unsat ∧
             (bytes nvM6CnfPtr cdclBytes ⋆ region cdclWorkPtr m6NvWorkLen ⋆ emp) m' ∧
-            loadVal m' i64 (cdclHdrPtr + 336#64) = some 4#64 ∧
+            loadVal m' i64 (cdclHdrPtr + 336#64) = some 5#64 ∧
             (∃ dr, loadVal m' i64 (cdclWorkBase + 8#64) = some dr ∧
               (dr &&& 0x00FFFFFFFFFFFFFF#64) = 3#64) ∧
             loadVal m' i64 (cdclHdrPtr + 344#64) = some 2#64 ∧
-            loadVal m' i64 (cdclHdrPtr + 1024#64) = some 0#64) ⋆
+            loadVal m' i64 (cdclHdrPtr + 1024#64) = some 1#64) ⋆
           armTarget.Exit armInit.sp0 (fullCert.bound "kissat_solve_bytes") ⋆ emp))
       (armTarget.mach.mkState (armInit.initState (as := [i64, i64, i64, i64, i64])
         (fullCert.bound "kissat_solve_bytes") (m6NvPayload cdclBytes)

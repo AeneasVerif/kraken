@@ -573,7 +573,10 @@ public theorem arrLensOk_ofLucky {h h' : FullHdr} {vs vs' : ArrVals}
           | exact hl.q_next_len | exact hl.q_stamp_len | exact hl.wsort_len
           | exact hl.work_stk1_len | exact hl.work_stk2_len | exact hl.tarjan_mark_len
           | exact hl.tarjan_reach_len | exact hl.score_len | exact hl.glue_used_len
-          | exact hl.last_learned_len | exact hl.delayed_len_arr | exact hl.red_refs_len | exact hl.extend_stk_len
+          | exact hl.last_learned_len
+          | exact hl.delayed_len_arr
+          | exact hl.red_refs_len
+          | exact hl.extend_stk_len
           | exact hl.scratch_buf_len)
   · rw [heq a hm, expectedArrLen_congr_hdr hc a]
     exact hl0 a ha
@@ -793,7 +796,10 @@ public theorem arrLensOk_of_reduce {h h' : FullHdr} {vs vs' : ArrVals}
           | exact hl.phases_best_len | exact hl.walk_best_len | exact hl.heap_len_arr
           | exact hl.pos_len | exact hl.q_prev_len | exact hl.q_next_len | exact hl.q_stamp_len
           | exact hl.wsort_len | exact hl.work_stk1_len | exact hl.work_stk2_len
-          | exact hl.score_len | exact hl.glue_used_len | exact hl.last_learned_len | exact hl.delayed_len_arr
+          | exact hl.score_len
+          | exact hl.glue_used_len
+          | exact hl.last_learned_len
+          | exact hl.delayed_len_arr
           | exact hl.red_refs_len | exact hl.extend_stk_len | exact hl.scratch_buf_len)
   · rw [heq a hm, (reduceCfgCompat_to_compact hc hmv).expectedArrLen_eq a]
     exact hl0 a ha
@@ -877,7 +883,10 @@ public theorem arrLensOk_of_analyze {h h' : FullHdr} {vs vs' : ArrVals}
           | exact hl.pos_len | exact hl.shrink_stk_len | exact hl.q_prev_len
           | exact hl.q_next_len | exact hl.q_stamp_len | exact hl.wsort_len
           | exact hl.work_stk1_len | exact hl.work_stk2_len | exact hl.score_len
-          | exact hl.glue_used_len | exact hl.last_learned_len | exact hl.delayed_len_arr | exact hl.red_refs_len
+          | exact hl.glue_used_len
+          | exact hl.last_learned_len
+          | exact hl.delayed_len_arr
+          | exact hl.red_refs_len
           | exact hl.extend_stk_len | exact hl.scratch_buf_len)
   · rw [heq a hm, expectedArrLen_congr_hdr hc a]
     exact hl0 a ha

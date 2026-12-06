@@ -60,7 +60,8 @@ public def SearchInv (F0 : CNF Nat) (hp : BitVec 64) (h0 h : FullHdr)
     SearchSparseInv F0 h vs
 
 /-- Lexicographic termination measure for `kissat_search`:
-`fuel * (2 * max_vars + 4) + (if cur_level = 0 then max_vars + 2 else 0) + (max_vars + 1 - trail_end)`. -/
+`fuel * (2 * max_vars + 4) + (if cur_level = 0 then max_vars + 2 else 0) + (max_vars + 1 -
+trail_end)`. -/
 @[expose] public def searchMeasure (h : FullHdr) : Nat :=
   h.fuel.toNat * (2 * h.max_vars.toNat + 4) +
     (if h.cur_level = 0#64 then h.max_vars.toNat + 2 else 0) +
@@ -80,7 +81,8 @@ public theorem searchMeasure_lt_of_fuel {h h' : FullHdr} (hc : CompactCfgCompat 
 
 public theorem searchMeasure_lt_of_trail {h h' : FullHdr} (hc : CompactCfgCompat h h')
     (hb' : SearchHdrBounds h') (hfl : h'.fuel.toNat ≤ h.fuel.toNat)
-    (hc0 : h'.cur_level ≠ 0#64) (hte : h.cur_level = 0#64 ∨ h.trail_end.toNat < h'.trail_end.toNat) :
+    (hc0 : h'.cur_level ≠ 0#64) (hte : h.cur_level = 0#64 ∨ h.trail_end.toNat < h'.trail_end.toNat)
+      :
     searchMeasure h' < searchMeasure h := by
   unfold searchMeasure
   have h1 := hb'.dense.trail_end_le
@@ -604,7 +606,8 @@ public theorem searchFlushTrailSpecWith_of_spec
   have hsp' : SearchSparseInv F0 h' vs'' :=
     ⟨F_cur,
       { witness := coreWitnessInv_congr_flush heq_sub (hcw' hne20)
-        watch_ok := Proofs.Dense.denseWatchLargeOk_congr (hwat'.1 hw.watch_ok) rfl rfl rfl rfl har_eq
+        watch_ok := Proofs.Dense.denseWatchLargeOk_congr (hwat'.1 hw.watch_ok) rfl rfl rfl rfl
+          har_eq
           (heq_sub .watch_vec (by decide)) (heq_sub .watch_stk (by decide))
         frame_dec_ok := searchFrameDecOk_of_zero hcl0' vs''.frame_dec
         marks_clear := ⟨fun v hv => by rw [hmk_eq]; exact hw.marks_clear.1 v (hmax ▸ hv),

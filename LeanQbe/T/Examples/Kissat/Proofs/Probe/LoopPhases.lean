@@ -277,7 +277,8 @@ private theorem probeLoop_cong_wp (Γ : Env) (F : ProbeExtraFrame)
                                 · rintro _ ⟨⟩ mr ⟨hr, er, vsr, hsr, hmr⟩
                                   rw [Blocks.get_here]
                                   refine wp_probe_resumeSparse deps.resumeSparse hsr hmr rfl ?_
-                                  intro r_sp h_sp ext_sp vs_sp m_sp hm6_sp hcfg_sp hb_sp hl_sp hfl_sp
+                                  intro r_sp h_sp ext_sp vs_sp m_sp hm6_sp hcfg_sp hb_sp hl_sp
+                                    hfl_sp
                                     _ hr20 hinv_sp hm_sp
                                   have hm_sp' : (Eq (h_sp.At hp) ⋆
                                       array64 (hp - 2304#64) ext_sp ⋆
@@ -293,7 +294,8 @@ private theorem probeLoop_cong_wp (Γ : Env) (F : ProbeExtraFrame)
                                         have hfr := denseHdrFrame_set_probing h_sp h0.probing
                                         have hm_fin := probeMem_set_hdr_of_frame hF hfr hm_s
                                         clear hm_s hm_sp' hm_sp
-                                        exact wp_probe_finish_ret20_setProbing deps.setWm (by decide)
+                                        exact wp_probe_finish_ret20_setProbing deps.setWm
+                                          (by decide)
                                           hQ hm6_sp hcfg_sp hb_sp hl_sp hfl_sp
                                           (hr20 (by assumption)) hm_fin rfl rfl rfl rfl rfl
                                       }
@@ -580,7 +582,8 @@ private theorem probeLoop_sweep_wp (Γ : Env) (F : ProbeExtraFrame)
                       fsteps_nogrp
                       · ftactic => {
                           refine wp_probe_resumeSparse deps.resumeSparse hssw hmsw rfl ?_
-                          intro _ h_sp ext_sp vs_sp m_sp hm6_sp hcfg_sp hb_sp hl_sp hfl_sp _ _ _ hm_sp
+                          intro _ h_sp ext_sp vs_sp m_sp hm6_sp hcfg_sp hb_sp hl_sp hfl_sp _ _ _
+                            hm_sp
                           have hm_sp' : (Eq (h_sp.At hp) ⋆ array64 (hp - 2304#64) ext_sp ⋆
                               ArrSet h_sp probeArrs vs_sp ⋆ swpSchedRegion h_sp ⋆
                               F hp h_sp ⋆ R) m_sp := by
@@ -634,7 +637,8 @@ private theorem probeLoop_sweep_wp (Γ : Env) (F : ProbeExtraFrame)
                                         have hfr := denseHdrFrame_set_probing h_sp h0.probing
                                         have hm_fin := probeMem_set_hdr_of_frame hF hfr hm_s
                                         clear hm_s hm_sp' hm_sp
-                                        exact wp_probe_finish_ret20_setProbing deps.setWm (by decide)
+                                        exact wp_probe_finish_ret20_setProbing deps.setWm
+                                          (by decide)
                                           hQ hm6_sp hcfg_sp hb_sp hl_sp hfl_sp
                                           (hr_sp (by assumption)) hm_fin rfl rfl rfl rfl rfl
                                       }
@@ -1073,7 +1077,8 @@ private theorem probeLoop_factor_wp (Γ : Env) (F : ProbeExtraFrame)
                                                                   probeMem_set_hdr_of_frame hF
                                                                     hfr hm_s
                                                                 clear hm_s hmsp' hmsp
-                                                                exact wp_probe_finish_ret20_setProbing
+                                                                exact
+                                                                  wp_probe_finish_ret20_setProbing
                                                                   deps.setWm (by decide) hQ hm6sp
                                                                   hcfgsp hbsp hlsp hflsp
                                                                   (h20sp (by assumption)) hm_fin

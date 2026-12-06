@@ -1453,7 +1453,8 @@ public theorem kissat_backbone_round_wp (Γ : Env)
     (hAnalyze.of_le (bbAnalyzeRoundSpecWith_le (bbExtFrame ext0)))
     (hUnwind.of_le (bbUnwindRoundSpecWith_le (bbExtFrame ext0) (fun _ => rfl)))
     (fun _ => trivial) (fun _ => trivial)
-    (hp, cand_n, stop_early, ()) m Q X ⟨F_cur, h, vs, R, hpre, trivial, ?_, fun kp' h' vs' m' hpost hm' => ?_⟩
+    (hp, cand_n, stop_early, ()) m Q X
+      ⟨F_cur, h, vs, R, hpre, trivial, ?_, fun kp' h' vs' m' hpost hm' => ?_⟩
   · exact sep_bbExtInv_intro hm6 (m6ExtW2aRel_refl ext0) (A := Eq (h.At hp))
       (R := ArrSet h bbRoundArrs vs ⋆ R) (by framecalc using hm)
     |> fun h' => sep_cast h' (by ac_rfl)

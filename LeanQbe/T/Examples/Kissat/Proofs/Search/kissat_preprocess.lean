@@ -386,7 +386,8 @@ private theorem prepSweep_wp {Γ : Env}
             obtain ⟨Fcs, hws⟩ := hsps
             c0_hcall hProp
             refine ⟨F0, Fcs, hs, exts, vss, R, hm6s, hbs, hls, hws, hms',
-              fun r_p hp_s extp vsp mp hm6p hcfp hbp hlp hwp hcvp hclp hflp _htep hvp_p hrp h0p h1p _
+              fun r_p hp_s extp vsp mp hm6p hcfp hbp hlp hwp hcvp hclp hflp _htep hvp_p hrp h0p h1p
+                _
                 hmp => ?_⟩
             have hcp := hcs.trans (.of_cfgEq hcfp)
             have hclp' := hclp.trans hcls

@@ -291,7 +291,8 @@ public theorem cc_modeWatches_of_dense {F_cur : List (List Nat)} {cv al wl : Nat
 /-! ## 3. State-Transition Helpers (`CcStateOk`) -/
 
 public theorem cc_mark_garb_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {cref : Nat} {hdr : BitVec 32}
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {cref : Nat}
+      {hdr : BitVec 32}
     {ag' fsc' : BitVec 64}
     (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs)
     (href : cref ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
@@ -328,7 +329,8 @@ public theorem cc_mark_garb_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
   exact ⟨hfr', hb', hlen', hw', hlm, hmg.2.2.1 hnd, hmg.1.trans hrefs, hgu23⟩
 
 public theorem cc_set_flags_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {fl' : List (BitVec 32)}
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals}
+      {fl' : List (BitVec 32)}
     (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs) (hfl : fl'.length = h.max_vars.toNat) :
     CcStateOk F0 F_cur h0 refs0 gu23 h { vs with flags := fl' } := by
   obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩ := hok
@@ -342,7 +344,8 @@ public theorem cc_set_flags_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
   exact ⟨hfr, hb, hlen', hw', hlm, hnd, hrefs, hgu23⟩
 
 public theorem cc_set_tmp_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {tmp' : List (BitVec 32)}
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals}
+      {tmp' : List (BitVec 32)}
     (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs) (htmp : tmp'.length = h.max_vars.toNat) :
     CcStateOk F0 F_cur h0 refs0 gu23 h { vs with tmp_lits := tmp' } := by
   obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩ := hok
@@ -356,7 +359,8 @@ public theorem cc_set_tmp_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
   exact ⟨hfr, hb, hlen', hw', hlm, hnd, hrefs, hgu23⟩
 
 public theorem cc_set_fwd_str_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} (fsc' : BitVec 64)
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals}
+      (fsc' : BitVec 64)
     (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs) :
     CcStateOk F0 F_cur h0 refs0 gu23 (h.set_fwd_str_cnt fsc') vs := by
   obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩ := hok
@@ -369,7 +373,8 @@ public theorem cc_set_fwd_str_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
     hlm, hnd, hrefs, hgu23⟩
 
 public theorem cc_set_fwd_sub_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} (fsc' : BitVec 64)
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals}
+      (fsc' : BitVec 64)
     (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs) :
     CcStateOk F0 F_cur h0 refs0 gu23 (h.set_fwd_sub_cnt fsc') vs := by
   obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩ := hok
@@ -395,7 +400,8 @@ public theorem cc_set_inc_unsat_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
     hlm, hnd, hrefs, hgu23⟩, hw.ext_sound.2 huns⟩
 
 public theorem cc_dec_count_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} (chdr : BitVec 32)
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals}
+      (chdr : BitVec 32)
     (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs) :
     CcStateOk F0 F_cur h0 refs0 gu23 (decClauseCountHdr h chdr) vs := by
   obtain ⟨hfr, hb, hlen, hw, hlm, hnd, hrefs, hgu23⟩ := hok
@@ -659,7 +665,8 @@ public theorem cc_flush_post {F0 : CNF Nat} {F_cur : List (List Nat)}
       exact hlen a ha
   have hrefs' : arenaClauseRefs vs'.arena h'.arena_len.toNat = refs0 :=
     hpfr.arena_refs.trans hrefs
-  exact ⟨hfr', hb', hlen', hw', hmv_eq ▸ hlm_eq.symm ▸ hlm, hnd', hrefs', by rw [hgu_eq]; exact hgu23⟩
+  exact
+    ⟨hfr', hb', hlen', hw', hmv_eq ▸ hlm_eq.symm ▸ hlm, hnd', hrefs', by rw [hgu_eq]; exact hgu23⟩
 
 public theorem cc_nsz2_garb_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {cref : Nat}
@@ -864,7 +871,8 @@ public theorem cc_shrink_post {F0 : CNF Nat} {F_cur : List (List Nat)}
   exact ⟨⟨hfr, hb, hlen_vs', hw', hlm, hsh.2.1, hsh.2.2.trans hrefs, hgu23⟩, hhdr_eq', hsz', hng'⟩
 
 public theorem cc_nsz3_sub_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {cref sz : Nat} {hdr : BitVec 32}
+    {h0 h : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs : ArrVals} {cref sz : Nat}
+      {hdr : BitVec 32}
     (hok : CcStateOk F0 F_cur h0 refs0 gu23 h vs)
     (href : cref ∈ arenaClauseRefs vs.arena h.arena_len.toNat)
     (hng : arenaClauseGarb vs.arena cref = false)
@@ -929,7 +937,8 @@ public theorem cc_nsz3_sub_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
   vs.glue_used[23]? = vs_st.glue_used[23]?
 
 public theorem cc_scan_loop_init {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h0 h_st : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs_st : ArrVals} {cref : Nat}
+    {h0 h_st : FullHdr} {refs0 : List Nat} {gu23 : Option (BitVec 32)} {vs_st : ArrVals}
+      {cref : Nat}
     {lm' : List (BitVec 8)} {ant' : BitVec 64}
     (hok : CcStateOk F0 F_cur h0 refs0 gu23 h_st vs_st)
     (hng : arenaClauseGarb vs_st.arena cref = false)

@@ -79,7 +79,8 @@ private theorem cw_congr_arrs {F0 : CNF Nat} {F_cur : List (List Nat)}
     vals_pos_on_trail := hva ▸ hlv ▸ htr ▸ hw.vals_pos_on_trail
     vals_lvl_le := hva ▸ hlv ▸ hw.vals_lvl_le, dec_earliest := htr ▸ hlv ▸ hrs ▸ hw.dec_earliest
     levels_inhabited := htr ▸ hlv ▸ hw.levels_inhabited
-    vals_level0_sound := hva ▸ hlv ▸ hw.vals_level0_sound, trail_pos_inv := htr ▸ htp ▸ hw.trail_pos_inv
+    vals_level0_sound := hva ▸ hlv ▸ hw.vals_level0_sound, trail_pos_inv :=
+      htr ▸ htp ▸ hw.trail_pos_inv
     vals_level0_rsn_none := hva ▸ hlv ▸ hrs ▸ hw.vals_level0_rsn_none
     frame_trail_lt := hft ▸ hw.frame_trail_lt, frame_trail_mono := hft ▸ hw.frame_trail_mono
     frame_trail_before_lt := hft ▸ hlv ▸ htr ▸ hw.frame_trail_before_lt

@@ -549,7 +549,8 @@ private theorem luckyLengthsOk_of_arrLensOk {h h' : FullHdr} {vs vs' : ArrVals}
       tarjan_reach_len := hl' .tarjan_reach (by decide), score_len := hl' .score (by decide)
       glue_used_len := hl' .glue_used (by decide), last_learned_len := hl' .last_learned (by decide)
       delayed_len_arr := hl' .delayed (by decide), red_refs_len := hl' .red_refs (by decide)
-      extend_stk_len := hl' .extend_stk (by decide), scratch_buf_len := hl' .scratch_buf (by decide) } (by rw [hext, hec]; exact hl0.extend_len_le)
+      extend_stk_len := hl' .extend_stk (by decide), scratch_buf_len :=
+        hl' .scratch_buf (by decide) } (by rw [hext, hec]; exact hl0.extend_len_le)
 
 private theorem sublist_mem_absurd {α : Type} {x : α} {l1 l2 : List α}
     (hs : l1.Sublist l2) (hnx : x ∉ l2) {k : Nat} (hk : k < l1.length) (heq : l1[k] = x) : False :=

@@ -34,10 +34,10 @@ open LeanQbe.T.Examples.Kissat.Build.Common.CertParamCommon
 open LeanQbeTest.T.KissatOracleSegs
 
 -- `Src.InlPolicy` configuration & Step-13 OPT-9 Arm B + Tier A/B sanity guards
-example : kissatModule.fns.length = 421 := by t_kernel_rfl
+example : kissatModule.fns.length = 454 := by t_kernel_rfl
 #guard kissatSegSpecs.length == 41
-#guard (kissatSegSpecs.foldl (fun acc s => acc + s.2.2.length) 0) == 421
-example : kissatPgoOverrides.length = 158 := rfl
+#guard (kissatSegSpecs.foldl (fun acc s => acc + s.2.2.length) 0) == 454
+example : kissatPgoOverrides.length = 155 := rfl
 example : kissatInlPolicy.leafMax = 165 := rfl
 example : kissatInlPolicy.singleSiteMax = 0 := rfl
 example : kissatInlPolicy.maxCallerSize = 2800 := rfl

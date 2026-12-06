@@ -517,10 +517,10 @@ theorem fullM6MemInitExactSpec_of {cnf_ptr cend work_base avail fuel : BitVec 64
       vs0.watch_vec = List.replicate (4 * h0.max_vars.toNat) 0#32 →
       (∀ m_body,
         (region hp 1152 ⋆ region (hp - 2304#64) 2304 ⋆
-          Proofs.Search.ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad) m_body →
+          Proofs.Search.ArrRegionSet h0 ArrayFieldTag.all ⋆ swpSchedRegion h0 ⋆ Pad) m_body →
         region work_base avail.toNat m_body) →
       (bytes cnf_ptr cnfBytes ⋆ Eq (h0.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
-        ArrSet h0 ArrayFieldTag.all vs0 ⋆ Pad ⋆ R) m' →
+        ArrSet h0 ArrayFieldTag.all vs0 ⋆ swpSchedRegion h0 ⋆ Pad ⋆ R) m' →
       Q (hp, ()) m') :
     fullM6MemInitExactSpec (cnf_ptr, cend, work_base, avail, fuel, ()) m Q X :=
   ⟨cnfBytes, R, hcend, hcfit, hwfit, hm, hfail, hok⟩
@@ -760,18 +760,19 @@ private theorem coreWitness_congr_hdr {F0 : CNF Nat} {F_cur : List (List Nat)}
       rw [hcv, hal, hwl, hdm, har, hwv, hws]; exact hw.watches
     cur_level_le := hcl ▸ hte ▸ hw.cur_level_le, trail_lits_lt := hte ▸ hcv ▸ htr ▸ hw.trail_lits_lt
     trail_vars_nodup := hte ▸ htr ▸ hw.trail_vars_nodup, vals_domain := hcv ▸ hva ▸ hw.vals_domain
-    vals_true_iff := hte ▸ hcv ▸ hva ▸ htr ▸ hw.vals_true_iff
-    vals_false_iff := hte ▸ hcv ▸ hva ▸ htr ▸ hw.vals_false_iff
-    lvl_le := hte ▸ hcl ▸ hlv ▸ htr ▸ hw.lvl_le
+    vals_neg_iff := hcv ▸ hva ▸ hw.vals_neg_iff
+    trail_vals_true := hte ▸ hva ▸ htr ▸ hw.trail_vals_true
+    vals_pos_on_trail := hcv ▸ hte ▸ hva ▸ hlv ▸ htr ▸ hw.vals_pos_on_trail
+    vals_lvl_le := hcv ▸ hcl ▸ hva ▸ hlv ▸ hw.vals_lvl_le
     dec_earliest := hte ▸ hlv ▸ hrs ▸ htr ▸ hw.dec_earliest
     levels_inhabited := hcl ▸ hte ▸ hlv ▸ htr ▸ hw.levels_inhabited
-    level0_sound := hte ▸ hlv ▸ htr ▸ hw.level0_sound
+    vals_level0_sound := hcv ▸ hva ▸ hlv ▸ hw.vals_level0_sound
     trail_pos_inv := hte ▸ htp ▸ htr ▸ hw.trail_pos_inv
-    level0_rsn_none := hte ▸ hlv ▸ hrs ▸ htr ▸ hw.level0_rsn_none
+    vals_level0_rsn_none := hcv ▸ hva ▸ hlv ▸ hrs ▸ hw.vals_level0_rsn_none
     frame_trail_lt := hcl ▸ hte ▸ hft ▸ hw.frame_trail_lt
     frame_trail_mono := hcl ▸ hft ▸ hw.frame_trail_mono
     frame_trail_before_lt := hcl ▸ hft ▸ hlv ▸ htr ▸ hw.frame_trail_before_lt
-    reason_inv := by rw [hte, hcv, hal, hrs, htr, hlv, har]; exact hw.reason_inv
+    reason_inv := by rw [hte, hcv, hva, hal, hrs, htr, hlv, har]; exact hw.reason_inv
     reason_lit_mem := by rw [hte, hrs, htr, har]; exact hw.reason_lit_mem
     srch_ok := by rw [hal, har]; exact hw.srch_ok }
 
@@ -816,13 +817,13 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
       values_zero := hvals0, wvec_zero := hwvec0, sparse := hpsp }
   have hm00 : ((Eq (h.At hp) ⋆ ArrSet h preprocessArrs vs) ⋆
       (array64 (hp - 2304#64) ext ⋆
-        (bytes cnf_ptr cnfBytes ⋆
+        (bytes cnf_ptr cnfBytes ⋆ swpSchedRegion h ⋆
           exportOutMem outDesc out_ptr (BitVec.ofNat 64 buf.length) 0#64 ⋆
           bytes out_ptr buf ⋆ R))) m := by
     dsimp only [SearchPrepMem] at hm; exact sep_cast hm (by ac_rfl)
   have hm_carve := Proofs.Full.arrSet_carve_mem hsub hpre_nd hpnd hp h vs hm00
   have hm_parse : (bytes cnf_ptr cnfBytes ⋆ Spec.Parse.ParseM6Mem hp h ext vs ⋆
-      (ArrSet h (preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆
+      (ArrSet h (preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆ swpSchedRegion h ⋆
         exportOutMem outDesc out_ptr (BitVec.ofNat 64 buf.length) 0#64 ⋆
         bytes out_ptr buf ⋆ R)) m := by
     dsimp only [Spec.Parse.ParseM6Mem]; exact sep_cast hm_carve (by ac_rfl)
@@ -830,7 +831,7 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
   fsteps_nogrp
   ftactic =>
     refine wp_call_of_spec _ _ (hParse _ _ _ _ ⟨cnf_ptr, cnfBytes, i0, h, ext, vs,
-      ArrSet h (preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆
+      ArrSet h (preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆ swpSchedRegion h ⋆
         exportOutMem outDesc out_ptr (BitVec.ofNat 64 buf.length) 0#64 ⋆
         bytes out_ptr buf ⋆ R,
       hpre_parse, hm_parse, fun pb h1 ext1 vs1_sub m1 hpst hm1 => ?_⟩)
@@ -839,15 +840,16 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
     have hm1_a : ((Eq (h1.At hp) ⋆ ArrSet h1 Spec.Parse.parseArrs vs1_sub) ⋆
         (ArrSet h (preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆
           (array64 (hp - 2304#64) ext1 ⋆
-            (bytes cnf_ptr cnfBytes ⋆
+            (bytes cnf_ptr cnfBytes ⋆ swpSchedRegion h ⋆
               exportOutMem outDesc out_ptr (BitVec.ofNat 64 buf.length) 0#64 ⋆
               bytes out_ptr buf ⋆ R)))) m1 := by
       dsimp only [Spec.Parse.ParseM6Mem] at hm1; exact sep_cast hm1 (by ac_rfl)
     have hm1_merged := Proofs.Full.arrSet_merge_mem hsub hpre_nd hpnd hp hpst.cfg hm1_a
+    have hswp1 : swpSchedRegion h = swpSchedRegion h1 := swpSchedRegion_cfgEq hpst.cfg.symm
     have hm1_full : (bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h1 ext1 vs1 ⋆
         exportOutMem outDesc out_ptr (BitVec.ofNat 64 buf.length) 0#64 ⋆
         bytes out_ptr buf ⋆ R) m1 := by
-      dsimp only [SearchPrepMem]; exact sep_cast hm1_merged (by ac_rfl)
+      dsimp only [SearchPrepMem]; rw [← hswp1]; exact sep_cast hm1_merged (by ac_rfl)
     have hcmp1 : CompactCfgCompat h h1 := CompactCfgCompat.of_cfgEq hpst.cfg
     have hmv1 : h1.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hpst.cfg
     have hsb1 : SearchHdrBounds h1 := searchHdrBounds_of_cfg hpst.cfg hsb hpst.bounds.dense
@@ -919,6 +921,8 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
           Proofs.Full.patchArr_mem (a := .lit_mark) (by decide)
         have e_ll : vs1.last_learned = vs1_sub.last_learned :=
           Proofs.Full.patchArr_mem (a := .last_learned) (by decide)
+        have e_gu : vs1.glue_used = vs1_sub.glue_used :=
+          Proofs.Full.patchArr_mem (a := .glue_used) (by decide)
         have hcw1 := coreWitness_congr_hdr rfl rfl rfl rfl rfl rfl rfl
           (Proofs.Full.patchArr_mem (a := .values) (by decide))
           (Proofs.Full.patchArr_mem (a := .level) (by decide))
@@ -935,7 +939,10 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
             marks_clear := marksClear_congr rfl e_mk e_lm hw1.marks_clear
             arena_nodup := by rw [e_ar]; exact hw1.arena_nodup
             last_learned := by rw [e_ar, e_ll]; exact hw1.last_learned
-            extend_len_le := hw1.extend_len_le, dense_zero := hw1.dense_zero }⟩
+            extend_len_le := hw1.extend_len_le, dense_zero := hw1.dense_zero
+            swp_sched_len_le := by
+              rw [e_gu, hpst.glue_used23_eq, hmv1]
+              exact hw0.swp_sched_len_le }⟩
         refine wp_call_of_spec _ _ (hPre _ _ _ _ ?_)
         dsimp only [vals, Arg.val]
         refine fullM6PreprocessSpec_of
@@ -1003,13 +1010,15 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
             dsimp only [vals, Arg.val]
             refine ⟨hp, shiftDownCnf cnfIn, F_cur2, h2, vs2,
               out_ptr, outDesc + 16#64, 0#64, buf,
-              bytes cnf_ptr cnfBytes ⋆ array64 (hp - 2304#64) ext2 ⋆
+              swpSchedRegion h2 ⋆ bytes cnf_ptr cnfBytes ⋆ array64 (hp - 2304#64) ext2 ⋆
                 cell64 outDesc out_ptr ⋆ cell64 (outDesc + 8#64) (BitVec.ofNat 64 buf.length) ⋆
                 R,
               rfl, hcap, hsb2.dense, hlen2, hw2.witness, by framecalc using hm2,
               fun ok h3 vs3 outBytes written m3 hcfg3 hb3 hlen3 hw3 hl03 hnoop3 _ hinc3 _ _ _ _ _ _
                 hok hwr_lt hok0 hok1 => ?_⟩
             obtain ⟨hh3, _⟩ := hnoop3 hcl2
+            have hswp3 : swpSchedRegion h2 = swpSchedRegion h3 :=
+              congrArg swpSchedRegion hh3.symm
             have hsb3 : SearchHdrBounds h3 := hh3 ▸ hsb2
             have hcmp13 : CompactCfgCompat h h3 := hh3 ▸ hcmp12
             sym =>
@@ -1032,13 +1041,18 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
                   (fun J hJ => by
                     sym =>
                     fsteps_nogrp
-                    · ftactic => exact ⟨0, by decide, Or.inl rfl, by framecalc⟩
+                    · ftactic =>
+                        refine ⟨0, by decide, Or.inl rfl, ?_⟩
+                        try dsimp only [SearchPrepMem]
+                        rw [← hswp3]; framecalc
                     · ftactic =>
                         have hlt_w : buf.length < written := by
                           have hnc : ¬ written % 2 ^ 64 ≤ buf.length % 2 ^ 64 := ‹_›
                           rw [Nat.mod_eq_of_lt hwr_lt, Nat.mod_eq_of_lt hcap] at hnc
                           exact Nat.lt_of_not_ge hnc
-                        exact ⟨written, hwr_lt, Or.inr hlt_w, by framecalc⟩)
+                        refine ⟨written, hwr_lt, Or.inr hlt_w, ?_⟩
+                        try dsimp only [SearchPrepMem]
+                        rw [← hswp3]; framecalc)
             · ftactic =>
                 have hok_eq1 : ok = 1#64 := hok.elim (fun h0 => absurd h0 ‹ok ≠ 0#64›) id
                 obtain ⟨hout_eq, hwr_eq, hwr_le, ⟨cnfOut, hpOut, _, huOut⟩, hm3'⟩ := hok1 hok_eq1
@@ -1059,7 +1073,9 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
                       (fun _ => ⟨hwr_pos, hwr_le, hwr_eq.symm,
                         ⟨cnfIn, cnfOut, hparse_in, hpOut, hu_dim⟩,
                         fun _ => ⟨hout_unsat, cnfIn, hparse_in, hunsat0⟩,
-                        fun h => absurd h (by decide), by framecalc using hm3'⟩)
+                        fun h => absurd h (by decide),
+                        by try dsimp only [SearchPrepMem]
+                           rw [← hswp3]; framecalc using hm3'⟩)
                       (fun hu _ => absurd hu hnot_ut)
                 · ftactic =>
                     exact hQ 1#64 h3 ext2 vs3 outBytes written _ hm6_2 hcmp13 hsb3 hlen3
@@ -1067,7 +1083,8 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
                       (fun _ => ⟨hwr_pos, hwr_le, hwr_eq.symm,
                         ⟨cnfIn, cnfOut, hparse_in, hpOut, hu_dim⟩,
                         fun h => absurd h (by decide), fun h => absurd h (by decide),
-                        by framecalc using hm3'⟩)
+                        by try dsimp only [SearchPrepMem]
+                           rw [← hswp3]; framecalc using hm3'⟩)
                       (fun hu _ => absurd hu hnot_ut)
 
 end

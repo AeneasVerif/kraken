@@ -20,7 +20,8 @@ open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
 open Std.ExtHashMap
 
-/-- Small-footprint specification of `kissat_minimize_literal(h, root_lit, minimizing, lit_in_clause)`:
+/-- Small-footprint specification of `kissat_minimize_literal(h, root_lit, minimizing,
+lit_in_clause)`:
 iterative DFS minimization check for `root_lit`. -/
 @[expose] def kissatMinimizeLiteralSpec : Spec [i64, i32, .bool, .bool] [.bool] :=
   fun (hp, root_lit, _, _, ()) m Q _ =>

@@ -210,7 +210,8 @@ public theorem kissat_simplify_wp_framed (Γ : Env)
                   · ftactic =>
                       have hr1 : rp = 1#64 := Or.resolve_right hrp (by assumption)
                       exact ⟨hp', extp, vsp, hm6p, hc1.trans (.of_cfgEq hcp), hbp, hlp,
-                        hpinc hr1, fun hoomp => let ⟨hspp, hclp⟩ := hp1 hr1 hoomp; ⟨hspp, fun _ => hclp⟩,
+                        hpinc hr1,
+                        fun hoomp => let ⟨hspp, hclp⟩ := hp1 hr1 hoomp; ⟨hspp, fun _ => hclp⟩,
                         Nat.le_trans hflp hfl1, hmp⟩
               · intro J1a hJ1a
                 sym =>
