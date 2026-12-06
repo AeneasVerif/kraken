@@ -84,6 +84,10 @@ public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.IrPrepass
 public import LeanQbe.T.FastInterp.IrPrepassLemmas
 public import LeanQbe.T.FastInterp.LayoutLemmas
+public import LeanQbe.T.FastInterp.LimbKernel
+public import LeanQbe.T.FastInterp.LimbKernelBodyLemmas
+public import LeanQbe.T.FastInterp.LimbKernelLemmas
+public import LeanQbe.T.FastInterp.LimbKernelLoopLemmas
 public import LeanQbe.T.FastInterp.Mem
 public import LeanQbe.T.FastInterp.MemLemmas
 public import LeanQbe.T.FastInterp.OpBridgeLemmas
@@ -96,8 +100,14 @@ public import LeanQbe.T.FastInterp.Pack64VM
 public import LeanQbe.T.FastInterp.ParallelCompile
 public import LeanQbe.T.FastInterp.RelLemmas
 public import LeanQbe.T.FastInterp.SlotAlloc
+public import LeanQbe.T.FastInterp.SlotAllocCopyProp
+public import LeanQbe.T.FastInterp.SlotAllocCopyPropLemmas
+public import LeanQbe.T.FastInterp.SlotAllocFastCertLemmas
 public import LeanQbe.T.FastInterp.SlotAllocLemmas
+public import LeanQbe.T.FastInterp.SlotAllocSpecLemmas
 public import LeanQbe.T.FastInterp.SlotAllocWfLemmas
+public import LeanQbe.T.FastInterp.SuperOpLemmas
+public import LeanQbe.T.FastInterp.SuperOpSpec
 public import LeanQbe.T.FastInterp.VM
 public import LeanQbe.T.FastInterp.VMLemmas
 public import LeanQbe.T.FastInterp.VMSuperLemmas

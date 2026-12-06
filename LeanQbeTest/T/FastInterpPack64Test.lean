@@ -175,7 +175,7 @@ private def trivUnsatProgBytes : List UInt8 :=
         let b1 := runFastInterpPackedRc V pp cnf prfBad 512 trivial hBad
         let wOk := runFastInterpPackedWith V pp cnf prfOk 512 trivial hOk
           fun rc mem' => rc == 1 && mem'.size == cnf.size + prfOk.size + 512
-        let pBadOp := { pp with words := pp.words.set! 0 255 }
+        let pBadOp := { pp with words := pp.words.set! 0 200 }
         let pTrunc := { pp with words := pp.words.extract 0 (pp.words.size - 1) }
         let pBadFn := { pp with fnNames := #[] }
         checkPacked V.P pp && !checkPacked V.P pBadOp && !checkPacked V.P pTrunc &&
@@ -293,54 +293,313 @@ private theorem ks_pack64_sound {prog : Prog}
         let rcPhpSafe := runFastInterpRc V phpBs ByteArray.empty work trivial h1
         let rcSatPack := runFastInterpPackedRc V pp satBs ByteArray.empty work trivial h2
         let rcSatSafe := runFastInterpRc V satBs ByteArray.empty work trivial h2
-        P.fns.size == 422 && checkPacked V.P pp && pp.consts.size < 256 * 8 &&
+        let plan := scanSuperOps V.P
+        let fusedCount := plan.foldl (fun acc b => if b != 0 then acc + 1 else acc) 0
+        P.fns.size == 422 && checkPacked V.P pp && verifySuperScan V.P plan &&
+          verifySuperWords V.P pp.words && fusedCount > 100 && pp.consts.size < 256 * 8 &&
           rcPhpPack == 20 && rcPhpPack == rcPhpSafe &&
           rcSatPack == 10 && rcSatPack == rcSatSafe
       else false
     else false
 
+/-! ## 3b. Negative `verifySuperWords` / `checkPacked` CFG-Safety Test -/
+
+#guard
+  let P : Prog := {
+    code := #[.jmp 1, .movI 0 1, .movI 1 2, .ret 0]
+    fns := #[⟨0, 4, 0, 1, 2⟩]
+    fnNames := #["f"] }
+  let pp := packProg P
+  let plan := scanSuperOps P
+  -- `pc=1` is jump target of `.jmp 1`, `pc=2` is interior (`movI -> movI` is op `43`).
+  -- Fusing `(pc=1, pc=2)` is legal; forging op `43` at `pc=0` (`jmp 1` crossing target `pc=1`)
+  -- or forging op `43` at `pc=2` (`movI -> ret`, wrong component + `.ret`) must be rejected!
+  let pBadCross := { pp with words := pp.words.set! 0 43 }
+  let pBadComp := { pp with words := pp.words.set! (2 * 8) 43 }
+  checkPacked P pp && verifySuperScan P plan && (plan[1]! == 16) &&
+    !checkPacked P pBadCross && !checkPacked P pBadComp &&
+    !verifySuperWords P pBadCross.words && !verifySuperWords P pBadComp.words
+
 /-! ## 4. Single-Line Axiom Audit (`<= std3`) Across `Pack64*` & `Entry` Exports -/
 
+/-- info:
+'LeanQbe.T.FastInterp.checkMeta_code_lt'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.checkMeta_code_lt
+
+/-- info:
+'LeanQbe.T.FastInterp.checkMeta_words_size'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.checkMeta_words_size
+
+/-- info:
+'LeanQbe.T.FastInterp.checkMeta_words_lt'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.checkMeta_words_lt
+
+/-- info:
+'LeanQbe.T.FastInterp.checkMeta_fns_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.checkMeta_fns_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.checkMeta_fnNames_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.checkMeta_fnNames_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.checkPacked_verifySuperWords'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.checkPacked_verifySuperWords
+
+/-- info:
+'LeanQbe.T.FastInterp.checkPacked_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.checkPacked_sound
-#print axioms LeanQbe.T.FastInterp.decodeWord_of_checkPacked
+
+/-- info:
+'LeanQbe.T.FastInterp.decodeWord_of_checkPacked_base'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.decodeWord_of_checkPacked_base
+
+/-- info:
+'LeanQbe.T.FastInterp.decodeBaseWord_of_checkPacked'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.decodeBaseWord_of_checkPacked
+
+/-- info:
+'LeanQbe.T.FastInterp.dec_op0'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.dec_op0
+
+/-- info:
+'LeanQbe.T.FastInterp.dec_op1'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.dec_op1
-#print axioms LeanQbe.T.FastInterp.dec_op29
-#print axioms LeanQbe.T.FastInterp.dec_op34
-#print axioms LeanQbe.T.FastInterp.dec_op36
-#print axioms LeanQbe.T.FastInterp.dec_op37
-#print axioms LeanQbe.T.FastInterp.dec_op41
-#print axioms LeanQbe.T.FastInterp.dec_op46
-#print axioms LeanQbe.T.FastInterp.dec_op48
-#print axioms LeanQbe.T.FastInterp.dec_op52
-#print axioms LeanQbe.T.FastInterp.dec_op65
+
+/-- info:
+'LeanQbe.T.FastInterp.dec_op9'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.dec_op9
+
+/-- info:
+'LeanQbe.T.FastInterp.dec_op11'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.dec_op11
+
+/-- info:
+'LeanQbe.T.FastInterp.dec_op28'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.dec_op28
+
+/-- info:
+'LeanQbe.T.FastInterp.dec_op45'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.dec_op45
+
+/-- info:
+'LeanQbe.T.FastInterp.dec_op68'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.dec_op68
+
+/-- info:
+'LeanQbe.T.FastInterp.dec_op70'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.dec_op70
-#print axioms LeanQbe.T.FastInterp.dec_op79
+
+/-- info:
+'LeanQbe.T.FastInterp.dec_op89'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.dec_op89
+
+/-- info:
+'LeanQbe.T.FastInterp.dec_op107'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.dec_op107
+
+/-- info:
+'LeanQbe.T.FastInterp.stepPacked'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.stepPacked
-#print axioms LeanQbe.T.FastInterp.stepPacked_eq_stepLoop
+
+/-- info:
+'LeanQbe.T.FastInterp.stepPacked_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stepPacked_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.runPackedLoop'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.runPackedLoop
+
+/-- info:
+'LeanQbe.T.FastInterp.runPackedSafe'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.runPackedSafe
+
+/-- info:
+'LeanQbe.T.FastInterp.pack_checkPacked_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.pack_checkPacked_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.runPackedLoop_eq_runSafeLoop'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.runPackedLoop_eq_runSafeLoop
+
+/-- info:
+'LeanQbe.T.FastInterp.runPackedSafe_eq_runSafe'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.runPackedSafe_eq_runSafe
+
+/-- info:
+'LeanQbe.T.FastInterp.runPackedSafe_eq_runSafe_u64'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.runPackedSafe_eq_runSafe_u64
+
+/-- info:
+'LeanQbe.T.FastInterp.runPackedSafe_refines_runSafe'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.runPackedSafe_refines_runSafe
+
+/-- info:
+'LeanQbe.T.FastInterp.runPackedSafe_mem_size'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.runPackedSafe_mem_size
+
+/-- info:
+'LeanQbe.T.FastInterp.Verified6.pack64'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.Verified6.pack64
+
+/-- info:
+'LeanQbe.T.FastInterp.runFastInterpPackedCheckedWith'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.runFastInterpPackedCheckedWith
+
+/-- info:
+'LeanQbe.T.FastInterp.runFastInterpPackedCheckedWith_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.runFastInterpPackedCheckedWith_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.runFastInterpPackedWith'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.runFastInterpPackedWith
+
+/-- info:
+'LeanQbe.T.FastInterp.runFastInterpPackedRc'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.runFastInterpPackedRc
+
+/-- info:
+'LeanQbe.T.FastInterp.runFastInterpPacked'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.runFastInterpPacked
+
+/-- info:
+'LeanQbe.T.FastInterp.runFastInterpPackedWith_eq'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.runFastInterpPackedWith_eq
+
+/-- info:
+'LeanQbe.T.FastInterp.runFastInterpPackedWith_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.runFastInterpPackedWith_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.runFastInterpPackedRc_post'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.runFastInterpPackedRc_post
+
+/-- info:
+'LeanQbe.T.FastInterp.runFastInterpPacked_post'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.runFastInterpPacked_post
+
+/-- info:
+'LeanQbe.T.FastInterp.runFastInterpPacked_eq_expected'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
 #print axioms LeanQbe.T.FastInterp.runFastInterpPacked_eq_expected
 
 end LeanQbeTest.T.FastInterpPack64Test

@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.FastInterp.Instr
 public import LeanQbe.T.FastInterp.Fuse
+public import LeanQbe.T.FastInterp.SlotAllocCopyProp
 
 /-!
 # Verified Bytecode Liveness Slot-Coloring & Copy/`zext` Coalescing (`FastInterp.SlotAlloc`)
@@ -35,278 +36,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.FastInterp
 
-/-! ## 1. Instruction Def/Copy Accessors, Slot Remapping, and Required Slots -/
-
-/-- Extract `(dst, src)` if `ins` is a zero-cost copy instruction (`.mov` or `.zext`). -/
-def isCopyInstr : Instr → Option (Slot × Slot)
-  | .mov d a | .zext d a => some (d, a)
-  | _ => none
-
-/-- Extract the primary destination slot of `ins` (`some i` for `.incjlt`, `none` for `call`/stores
-and pure control flow). -/
-def instrDef0? : Instr → Option Slot
-  | .addM d .. | .subM d .. | .mulM d .. | .negM d .. | .and d .. | .or d .. | .xor d ..
-  | .notM d .. | .shlM d .. | .lshr d .. | .ashr d .. | .rotl d .. | .rotr d ..
-  | .addI d .. | .subI d .. | .mulI d .. | .andI d .. | .orI d .. | .xorI d ..
-  | .shlI d .. | .lshrI d .. | .ashrI d .. | .rotlI d .. | .rotrI d ..
-  | .mov d .. | .movI d .. | .cmp _ d .. | .cmpI _ d .. | .select d ..
-  | .zext d .. | .sext d .. | .trunc d ..
-  | .addc d .. | .subb d .. | .umulw d .. | .smulw d ..
-  | .udiv d .. | .sdiv d .. | .urem d .. | .srem d .. | .udiv0 d .. | .sdiv0 d ..
-  | .clz d .. | .ctz d .. | .popcnt d .. | .bswap d ..
-  | .ld1 d .. | .ld2 d .. | .ld4 d .. | .ld8 d .. | .ldBool d ..
-  | .ld4x d .. | .ld1x d .. | .ld8d d .. | .incjlt d .. =>
-    some d
-  | .st1 .. | .st2 .. | .st4 .. | .st8 .. | .st4x .. | .st1x .. | .st8d ..
-  | .jmp _ | .jnz .. | .call .. | .ret _ | .trap
-  | .jeq .. | .jne .. | .jult .. | .juge ..
-  | .jeqI .. | .jneI .. | .jtst .. | .jntst ..
-  | .jvgt .. | .jvge .. | .jsgt8 .. | .jslt8 .. =>
-    none
-
-/-- Extract the secondary destination slot of a 2-result instruction (`addc`/`subb`/`umulw`/
-`smulw`). -/
-def instrDef1? : Instr → Option Slot
-  | .addc _ d1 .. | .subb _ d1 .. | .umulw _ d1 .. | .smulw _ d1 .. => some d1
-  | _ => none
-
-/-- Extract `(argBase, retBase)` from `.call`, or `(0, 0)` otherwise. -/
-def instrCallBases : Instr → Slot × Slot
-  | .call _ argBase retBase => (argBase, retBase)
-  | _ => (0, 0)
-
-/-- Extract `resBase` from `.ret`, or `0` otherwise. -/
-def instrRetBase : Instr → Slot
-  | .ret resBase => resBase
-  | _ => 0
-
-/-- Rewrite all slot operands of `ins`: source operands via `src`, primary/secondary defs to
-`d0`/`d1`, `.call` bases to `argB`/`retB`, `.ret` base to `resB`, preserving targets and
-immediates. -/
-def remapSlots (src : Slot → Slot) (d0 d1 argB retB resB : Slot) : Instr → Instr
-  | .addM _ a b m => .addM d0 (src a) (src b) m
-  | .subM _ a b m => .subM d0 (src a) (src b) m
-  | .mulM _ a b m => .mulM d0 (src a) (src b) m
-  | .negM _ a m => .negM d0 (src a) m
-  | .and _ a b => .and d0 (src a) (src b)
-  | .or _ a b => .or d0 (src a) (src b)
-  | .xor _ a b => .xor d0 (src a) (src b)
-  | .notM _ a m => .notM d0 (src a) m
-  | .shlM _ a b n m => .shlM d0 (src a) (src b) n m
-  | .lshr _ a b n => .lshr d0 (src a) (src b) n
-  | .ashr _ a b n m => .ashr d0 (src a) (src b) n m
-  | .rotl _ a b n m => .rotl d0 (src a) (src b) n m
-  | .rotr _ a b n m => .rotr d0 (src a) (src b) n m
-  | .addI _ a imm m => .addI d0 (src a) imm m
-  | .subI _ a imm m => .subI d0 (src a) imm m
-  | .mulI _ a imm m => .mulI d0 (src a) imm m
-  | .andI _ a imm => .andI d0 (src a) imm
-  | .orI _ a imm => .orI d0 (src a) imm
-  | .xorI _ a imm => .xorI d0 (src a) imm
-  | .shlI _ a amt m => .shlI d0 (src a) amt m
-  | .lshrI _ a amt => .lshrI d0 (src a) amt
-  | .ashrI _ a amt sh m => .ashrI d0 (src a) amt sh m
-  | .rotlI _ a amt n m => .rotlI d0 (src a) amt n m
-  | .rotrI _ a amt n m => .rotrI d0 (src a) amt n m
-  | .mov _ a => .mov d0 (src a)
-  | .movI _ imm => .movI d0 imm
-  | .cmp o _ a b sh => .cmp o d0 (src a) (src b) sh
-  | .cmpI o _ a imm sh => .cmpI o d0 (src a) imm sh
-  | .select _ c a b => .select d0 (src c) (src a) (src b)
-  | .zext _ a => .zext d0 (src a)
-  | .sext _ a sh m => .sext d0 (src a) sh m
-  | .trunc _ a m => .trunc d0 (src a) m
-  | .addc _ _ a b c n m => .addc d0 d1 (src a) (src b) (src c) n m
-  | .subb _ _ a b c m => .subb d0 d1 (src a) (src b) (src c) m
-  | .umulw _ _ a b n m => .umulw d0 d1 (src a) (src b) n m
-  | .smulw _ _ a b n sh m => .smulw d0 d1 (src a) (src b) n sh m
-  | .udiv _ a b => .udiv d0 (src a) (src b)
-  | .sdiv _ a b sh m => .sdiv d0 (src a) (src b) sh m
-  | .urem _ a b => .urem d0 (src a) (src b)
-  | .srem _ a b sh m => .srem d0 (src a) (src b) sh m
-  | .udiv0 _ a b => .udiv0 d0 (src a) (src b)
-  | .sdiv0 _ a b sh m => .sdiv0 d0 (src a) (src b) sh m
-  | .clz _ a sh => .clz d0 (src a) sh
-  | .ctz _ a n => .ctz d0 (src a) n
-  | .popcnt _ a => .popcnt d0 (src a)
-  | .bswap _ a sh => .bswap d0 (src a) sh
-  | .ld1 _ a m => .ld1 d0 (src a) m
-  | .ld2 _ a m => .ld2 d0 (src a) m
-  | .ld4 _ a m => .ld4 d0 (src a) m
-  | .ld8 _ a m => .ld8 d0 (src a) m
-  | .ldBool _ a => .ldBool d0 (src a)
-  | .st1 v a => .st1 (src v) (src a)
-  | .st2 v a => .st2 (src v) (src a)
-  | .st4 v a => .st4 (src v) (src a)
-  | .st8 v a => .st8 (src v) (src a)
-  | .jmp tgt => .jmp tgt
-  | .jnz c tgt => .jnz (src c) tgt
-  | .call fnIdx _ _ => .call fnIdx argB retB
-  | .ret _ => .ret resB
-  | .trap => .trap
-  | .ld4x _ b i disp m => .ld4x d0 (src b) (src i) disp m
-  | .st4x v b i disp => .st4x (src v) (src b) (src i) disp
-  | .ld1x _ b i disp m => .ld1x d0 (src b) (src i) disp m
-  | .st1x v b i disp => .st1x (src v) (src b) (src i) disp
-  | .ld8d _ b disp m => .ld8d d0 (src b) disp m
-  | .st8d v b disp => .st8d (src v) (src b) disp
-  | .jeq a b tgt => .jeq (src a) (src b) tgt
-  | .jne a b tgt => .jne (src a) (src b) tgt
-  | .jult a b tgt => .jult (src a) (src b) tgt
-  | .juge a b tgt => .juge (src a) (src b) tgt
-  | .jeqI a imm tgt => .jeqI (src a) imm tgt
-  | .jneI a imm tgt => .jneI (src a) imm tgt
-  | .jtst a imm tgt => .jtst (src a) imm tgt
-  | .jntst a imm tgt => .jntst (src a) imm tgt
-  | .jvgt b i tgt => .jvgt (src b) (src i) tgt
-  | .jvge b i tgt => .jvge (src b) (src i) tgt
-  | .jsgt8 a tgt => .jsgt8 (src a) tgt
-  | .jslt8 a tgt => .jslt8 (src a) tgt
-  | .incjlt i lim tgt => .incjlt (src i) (src lim) tgt
-
-/-- Minimum `numSlots` required by a single instruction `ins`. -/
-def slotReqOf (fns : Array FnInfo) (retCount : Nat) : Instr → Nat
-  | .addM d a b _ | .subM d a b _ | .mulM d a b _
-  | .and d a b | .or d a b | .xor d a b
-  | .shlM d a b _ _ | .lshr d a b _ | .ashr d a b _ _
-  | .rotl d a b _ _ | .rotr d a b _ _
-  | .cmp _ d a b _ | .udiv d a b | .sdiv d a b _ _
-  | .urem d a b | .srem d a b _ _ | .udiv0 d a b | .sdiv0 d a b _ _
-  | .ld4x d a b _ _ | .st4x d a b _ | .ld1x d a b _ _ | .st1x d a b _ =>
-    max (d.toNat + 1) (max (a.toNat + 1) (b.toNat + 1))
-  | .negM d a _ | .notM d a _ | .addI d a _ _ | .subI d a _ _ | .mulI d a _ _
-  | .andI d a _ | .orI d a _ | .xorI d a _
-  | .shlI d a _ _ | .lshrI d a _ | .ashrI d a _ _ _
-  | .rotlI d a _ _ _ | .rotrI d a _ _ _
-  | .mov d a | .cmpI _ d a _ _ | .zext d a | .sext d a _ _ | .trunc d a _
-  | .clz d a _ | .ctz d a _ | .popcnt d a | .bswap d a _
-  | .ld1 d a _ | .ld2 d a _ | .ld4 d a _ | .ld8 d a _ | .ldBool d a
-  | .st1 d a | .st2 d a | .st4 d a | .st8 d a
-  | .ld8d d a _ _ | .st8d d a _
-  | .jeq d a _ | .jne d a _ | .jult d a _ | .juge d a _
-  | .jvgt d a _ | .jvge d a _ | .incjlt d a _ =>
-    max (d.toNat + 1) (a.toNat + 1)
-  | .movI d _ | .jnz d _ | .jeqI d _ _ | .jneI d _ _ | .jtst d _ _ | .jntst d _ _
-  | .jsgt8 d _ | .jslt8 d _ =>
-    d.toNat + 1
-  | .select d c a b | .umulw d c a b _ _ | .smulw d c a b _ _ _ =>
-    max (max (d.toNat + 1) (c.toNat + 1)) (max (a.toNat + 1) (b.toNat + 1))
-  | .addc d0 d1 a b c _ _ | .subb d0 d1 a b c _ =>
-    max (max (d0.toNat + 1) (d1.toNat + 1))
-      (max (a.toNat + 1) (max (b.toNat + 1) (c.toNat + 1)))
-  | .jmp _ | .trap => 0
-  | .call fnIdx argBase retBase =>
-    match fns[fnIdx.toNat]? with
-    | none => 0
-    | some callee =>
-      max (argBase.toNat + callee.arity.toNat) (retBase.toNat + callee.retCount.toNat)
-  | .ret resBase => resBase.toNat + retCount
-
 /-! ## 2. Trusted Boolean Validator (`checkFnSlotAlloc`) -/
-
-/-- Check that contiguous source slice `[base, base + count)` maps to `[base', base' + count)`. -/
-def checkSliceMap (row : Array Slot) (base count : Nat) (base' : Slot) : Bool :=
-  count == 0 ||
-    rangeAll 0 count fun i => (row.getD (base + i) 0).toNat == base'.toNat + i
-
-/-- Check extra operand constraints for `incjlt`, 2-result ops, `call`, and `ret`. -/
-def checkExtraOperands (fns : Array FnInfo) (fn : FnInfo) (ins : Instr)
-    (row : Array Slot) (d0 d1 argB resB : Slot) : Bool :=
-  match ins with
-  | .incjlt i lim _ => i == lim || row.getD i.toNat 0 != row.getD lim.toNat 0
-  | .addc sd0 sd1 .. | .subb sd0 sd1 .. | .umulw sd0 sd1 .. | .smulw sd0 sd1 .. =>
-    if sd0 == sd1 then d0 == d1 else d0 != d1
-  | .call fnIdx argBase _ =>
-    match fns[fnIdx.toNat]? with
-    | none => false
-    | some callee => checkSliceMap row argBase.toNat callee.arity.toNat argB
-  | .ret resBase => checkSliceMap row resBase.toNat fn.retCount.toNat resB
-  | _ => true
-
-/-- Check color-map preservation and non-clobbering from `ins` (with `row`) to successor
-`(nextLive, nextRow)`. -/
-def checkSuccMap (fns : Array FnInfo) (ns : Nat) (ins : Instr) (row : Array Slot)
-    (d0 d1 retB : Slot) (nextLive : Array Bool) (nextRow : Array Slot) : Bool :=
-  allBelow ns fun v =>
-    if !(nextLive.getD v false) then true
-    else
-      let cv' := nextRow.getD v 0
-      match instrDef1? ins, instrDef0? ins with
-      | some sd1, some sd0 =>
-        if v == sd1.toNat then cv' == d1
-        else if v == sd0.toNat then cv' == d0
-        else
-          let cv := row.getD v 0
-          cv' == cv && cv != d0 && cv != d1
-      | none, some sd0 =>
-        if v == sd0.toNat then cv' == d0
-        else
-          let cv := row.getD v 0
-          cv' == cv && cv != d0
-      | _, _ =>
-        match ins with
-        | .call fnIdx _ retBase =>
-          match fns[fnIdx.toNat]? with
-          | none => false
-          | some callee =>
-            if inRange retBase.toNat callee.retCount.toNat v then
-              cv'.toNat == retB.toNat + (v - retBase.toNat)
-            else
-              let cv := row.getD v 0
-              cv' == cv && !(inRange retB.toNat callee.retCount.toNat cv.toNat)
-        | _ => cv' == row.getD v 0
-
-/-- Check one kept instruction at local offset `k` against `pre[pcMap[k]]`. -/
-def checkKeptInst (fns : Array FnInfo) (fn fn' : FnInfo) (slice pre : Array Instr)
-    (liveIn : Array (Array Bool)) (cmap : Array (Array Slot)) (pcMap : Array Nat)
-    (k : Nat) : Bool :=
-  let n := slice.size
-  let ns := fn.numSlots.toNat
-  let entry := fn.entry.toNat
-  let ins := slice.getD k .trap
-  let j := pcMap.getD k 0
-  let row := cmap.getD k #[]
-  match pre[j]? with
-  | none => false
-  | some ins' =>
-    let d0 := (instrDef0? ins').getD 0
-    let d1 := (instrDef1? ins').getD 0
-    let (argB, retB) := instrCallBases ins'
-    let resB := instrRetBase ins'
-    ins'.wf fns fn' &&
-    (ins' == remapSlots (fun s => row.getD s.toNat 0) d0 d1 argB retB resB ins) &&
-    checkExtraOperands fns fn ins row d0 d1 argB resB &&
-    (match instrTgt? ins with
-      | none => true
-      | some tgt => entry ≤ tgt.toNat && tgt.toNat - entry < n) &&
-    (if k + 1 < n then (isTerm ins || pcMap.getD (k + 1) 0 == j + 1) else isTerm ins) &&
-    (instrSuccs entry n k ins).all fun s =>
-      s < n && checkSuccMap fns ns ins row d0 d1 retB (liveIn.getD s #[]) (cmap.getD s #[])
-
-/-- Check one local offset `k` (either an eliminated `.mov`/`.zext` copy or a kept instruction). -/
-def checkSlotInst (fns : Array FnInfo) (fn fn' : FnInfo) (slice pre : Array Instr)
-    (liveIn : Array (Array Bool)) (cmap : Array (Array Slot)) (pcMap : Array Nat)
-    (k : Nat) : Bool :=
-  let n := slice.size
-  let ns := fn.numSlots.toNat
-  let ins := slice.getD k .trap
-  let j := pcMap.getD k 0
-  let row := cmap.getD k #[]
-  match isCopyInstr ins with
-  | some (d, a) =>
-    if k + 1 < n && pcMap.getD (k + 1) 0 == j then
-      let nextLive := liveIn.getD (k + 1) #[]
-      let nextRow := cmap.getD (k + 1) #[]
-      let ca := row.getD a.toNat 0
-      allBelow ns fun v =>
-        if !(nextLive.getD v false) then true
-        else
-          let cv' := nextRow.getD v 0
-          if v == d.toNat then cv' == ca else cv' == row.getD v 0
-    else
-      checkKeptInst fns fn fn' slice pre liveIn cmap pcMap k
-  | none =>
-    checkKeptInst fns fn fn' slice pre liveIn cmap pcMap k
 
 /-- Trusted Boolean validator for a per-function slot allocation `(newNumSlots, cmap, pre, pcMap)`.
 Guarantees entry-arg preservation, slot bounds, `Instr.wf`, copy-elimination soundness, and
@@ -801,27 +531,172 @@ structure CoalResult where
   adj : Array (Array Nat)
   hints : Array (Array Nat)
 
-/-- Check conservative Briggs pressure guard when merging two high-degree non-`zext` webs whose
-source stays live. -/
-def briggsOk (adj : Array (Array Nat)) (par : Array Nat) (u v : Nat) : Bool :=
+/-- Check conservative Briggs pressure guard against a target virtual slot limit `kLim`
+when merging two non-`zext` webs whose source stays live. -/
+def briggsOk (adj : Array (Array Nat)) (par : Array Nat) (u v : Nat)
+    (kLim : Nat := 256) : Bool :=
   let au := adj.getD u #[]
   let av := adj.getD v #[]
-  if au.size + av.size < 16 then true
+  if au.size + av.size < kLim then true
   else
     Id.run do
       let mut hi := 0
       for nb in au do
         let r := ufFind par nb
-        if r != u && r != v && (adj.getD r #[]).size ≥ 16 then
+        if r != u && r != v && (adj.getD r #[]).size ≥ kLim then
           hi := hi + 1
       for nb in av do
         let r := ufFind par nb
-        if r != u && r != v && !(hasEdge adj u r) && (adj.getD r #[]).size ≥ 16 then
+        if r != u && r != v && !(hasEdge adj u r) && (adj.getD r #[]).size ≥ kLim then
           hi := hi + 1
-      return hi < 16
+      return hi < kLim
 
-/-- Greedily coalesce weighted `.mov`/`.zext` pairs using small-to-large adjacency merging. -/
-def coalesceWebs (gd : GraphData) : CoalResult :=
+/-- Fuel-bounded offset Union-Find lookup returning `(root, offset)`. -/
+def findSliceOffFuel : Nat → Array Nat → Array Int → Nat → Int → Nat × Int
+  | 0, _, _, cur, acc => (cur, acc)
+  | f + 1, par, off, cur, acc =>
+    let p := par.getD cur cur
+    if p == cur then (cur, acc)
+    else findSliceOffFuel f par off p (acc + off.getD cur 0)
+
+/-- Build initial per-web slice group map, relative offset, member lists, and propagated fixed
+colors from `gd.slices` and `gd.preColor`. -/
+def initSliceGroups (gd : GraphData) :
+    Array Nat × Array Int × Array (Array (Nat × Int)) × Array (Option Nat) := Id.run do
+  let mut sp := Array.range gd.numWebs
+  let mut so : Array Int := Array.replicate gd.numWebs 0
+  for sl in gd.slices do
+    if sl.size ≥ 2 then
+      let w0 := sl.getD 0 0
+      for i in [1 : sl.size] do
+        let wi := sl.getD i 0
+        let (r0, o0) := findSliceOffFuel sp.size sp so w0 0
+        let (ri, oi) := findSliceOffFuel sp.size sp so wi 0
+        let delta : Int := o0 + (i : Int) - oi
+        if r0 != ri then
+          sp := sp.setIfInBounds ri r0
+          so := so.setIfInBounds ri delta
+  let mut wg := Array.replicate gd.numWebs 0
+  let mut wo : Array Int := Array.replicate gd.numWebs 0
+  let mut mems : Array (Array (Nat × Int)) := Array.replicate gd.numWebs #[]
+  for w in [:gd.numWebs] do
+    let (r, o) := findSliceOffFuel sp.size sp so w 0
+    wg := wg.setIfInBounds w r
+    wo := wo.setIfInBounds w o
+    mems := mems.modify r (·.push (w, o))
+  let mut fixedC := gd.preColor
+  for gr in [:gd.numWebs] do
+    let ms := mems.getD gr #[]
+    if ms.size > 1 then
+      let mut minO : Int := (ms.getD 0 (0, 0)).2
+      for (_, o) in ms do if o < minO then minO := o
+      let mut fb : Option Nat := none
+      for (w, o) in ms do
+        if let some pc := gd.preColor.getD w none then
+          let rel := o - minO
+          if (pc : Int) ≥ rel then fb := some ((pc : Int) - rel).toNat
+      if let some b := fb then
+        for (w, o) in ms do
+          fixedC := fixedC.setIfInBounds w (some (b + (o - minO).toNat))
+  return (wg, wo, mems, fixedC)
+
+/-- Check whether coalescing `ru` (group `gu`, offset `ou`) and `rv` (group `gv`, offset `ov`)
+keeps slice offsets consistent, avoids same-offset interference, and avoids fixed-slot clashes.
+Returns `some newFixed` assignments on success, or `none` if unsafe. -/
+def planSliceCoalesce (p : Array Nat) (g : Array (Array Nat))
+    (fixedC : Array (Option Nat)) (mu mv : Array (Nat × Int))
+    (ru rv gu gv : Nat) (ou ov : Int) : Option (Array (Nat × Nat)) :=
+  if gu == gv then
+    match fixedC.getD ru none, fixedC.getD rv none with
+    | some c1, some c2 => if c1 == c2 then some #[] else none
+    | some c1, none =>
+      if (g.getD rv #[]).all (fun nb => fixedC.getD (ufFind p nb) none != some c1) then
+        some #[(ru, c1), (rv, c1)]
+      else none
+    | none, some c2 =>
+      if (g.getD ru #[]).all (fun nb => fixedC.getD (ufFind p nb) none != some c2) then
+        some #[(ru, c2), (rv, c2)]
+      else none
+    | none, none => some #[]
+  else Id.run do
+    let delta : Int := ou - ov
+    let mut minO : Int := 0
+    let mut first := true
+    for (_, o) in mu do if first || o < minO then minO := o; first := false
+    for (_, o) in mv do
+      let o' := o + delta
+      if first || o' < minO then minO := o'; first := false
+    let checkMems := fun (arr : Array (Nat × Int)) (sh : Int) (fb0 : Option Nat) => Id.run do
+      let mut fb1 := fb0
+      let mut good := true
+      for (w, o) in arr do
+        let rw := ufFind p w
+        if let some fc := fixedC.getD rw none then
+          let rel := (o + sh) - minO
+          if (fc : Int) < rel then good := false
+          else
+            let b := ((fc : Int) - rel).toNat
+            match fb1 with
+            | none => fb1 := some b
+            | some b0 => if b0 != b then good := false
+      return (fb1, good)
+    let (fb1, ok1) := checkMems mu 0 none
+    if !ok1 then return none
+    let (fb2, ok2) := checkMems mv delta fb1
+    if !ok2 then return none
+    for (w1, o1) in mu do
+      let r1 := ufFind p w1
+      for (w2, o2) in mv do
+        if o1 == o2 + delta then
+          let r2 := ufFind p w2
+          if r1 != r2 && hasEdge g r1 r2 then return none
+    let mut newFixed : Array (Nat × Nat) := #[]
+    if let some b := fb2 then
+      let checkFixed := fun (arr : Array (Nat × Int)) (sh : Int) => Id.run do
+        let mut acc : Array (Nat × Nat) := #[]
+        for (w, o) in arr do
+          let rw := ufFind p w
+          let cVal := b + ((o + sh) - minO).toNat
+          acc := acc.push (rw, cVal)
+          for nb in g.getD rw #[] do
+            if fixedC.getD (ufFind p nb) none == some cVal then
+              return (false, #[])
+        return (true, acc)
+      let (om1, fx1) := checkFixed mu 0
+      if !om1 then return none
+      let (om2, fx2) := checkFixed mv delta
+      if !om2 then return none
+      newFixed := fx1 ++ fx2
+    return some newFixed
+
+/-- Merge two active union-find roots `a` and `b` using small-to-large adjacency merging. -/
+def uniteWebRoots
+    (st : Array Nat × Array (Option Nat) × Array Nat × Array (Array Nat) × Array (Option Nat))
+    (a b : Nat) :
+    Array Nat × Array (Option Nat) × Array Nat × Array (Array Nat) × Array (Option Nat) :=
+  let (p_, pre_, wts_, g_, fc_) := st
+  let ra := ufFind p_ a
+  let rb := ufFind p_ b
+  if ra == rb then st
+  else Id.run do
+    let (keep, drop) :=
+      if (g_.getD ra #[]).size ≥ (g_.getD rb #[]).size then (ra, rb) else (rb, ra)
+    let p1 := p_.setIfInBounds drop keep
+    let np := match pre_.getD keep none with | some x => some x | none => pre_.getD drop none
+    let nf := match fc_.getD keep none with | some x => some x | none => fc_.getD drop none
+    let mut g1 := g_
+    for nb in g1.getD drop #[] do
+      let rnb := ufFind p1 nb
+      if rnb != keep then g1 := addEdge g1 keep rnb
+    return (p1, pre_.setIfInBounds keep np,
+      wts_.setIfInBounds keep (wts_.getD keep 0 + wts_.getD drop 0),
+      g1, fc_.setIfInBounds keep nf)
+
+/-- Greedily coalesce weighted `.mov`/`.zext` pairs across the 256-slot file, optionally merging
+multi-slot `call`/`ret` slices with offset and fixed-slot consistency. -/
+def coalesceWebsWith (gd : GraphData) (allowMulti allowFixedSlice : Bool)
+    (kLim : Nat) : CoalResult :=
+  let (wGrp0, wOff0, mems0, fixed0) := initSliceGroups gd
   let sorted := gd.copies.qsort fun a b =>
     if a.weight != b.weight then a.weight > b.weight
     else if a.isZext != b.isZext then a.isZext
@@ -832,32 +707,79 @@ def coalesceWebs (gd : GraphData) : CoalResult :=
     let mut wts := gd.webWeight
     let mut g := gd.adj
     let mut h : Array (Array Nat) := Array.replicate gd.numWebs #[]
+    let mut wGrp := wGrp0
+    let mut wOff := wOff0
+    let mut gMems := mems0
+    let mut fixedC := fixed0
     for c in sorted do
       let ru := ufFind p c.wd
       let rv := ufFind p c.wa
       if ru != rv then
-        let multiOk := !(gd.inMultiSlice.getD ru false) && !(gd.inMultiSlice.getD rv false)
+        let gu := wGrp.getD ru ru
+        let ou := wOff.getD ru 0
+        let gv := wGrp.getD rv rv
+        let ov := wOff.getD rv 0
+        let mu := gMems.getD gu #[]
+        let mv := gMems.getD gv #[]
+        let multiOk :=
+          if !allowMulti then
+            !(gd.inMultiSlice.getD ru false) && !(gd.inMultiSlice.getD rv false)
+          else
+            if gu == gv then ou == ov else true
+        let hasPre := (fixedC.getD ru none).isSome || (fixedC.getD rv none).isSome
+        let fixedSliceOk := allowFixedSlice || !(hasPre && (mu.size > 1 || mv.size > 1))
         let preOk := match pre.getD ru none, pre.getD rv none with
           | some p1, some p2 => p1 == p2
           | _, _ => true
         let noInt := !(hasEdge g ru rv)
-        let pressOk := c.isZext || c.deadSrc || briggsOk g p ru rv
-        if multiOk && preOk && noInt && pressOk then
-          let (keep, drop) :=
-            if (g.getD ru #[]).size ≥ (g.getD rv #[]).size then (ru, rv) else (rv, ru)
-          p := p.setIfInBounds drop keep
-          let newPre := match pre.getD keep none with
-            | some x => some x
-            | none => pre.getD drop none
-          pre := pre.setIfInBounds keep newPre
-          wts := wts.setIfInBounds keep (wts.getD keep 0 + wts.getD drop 0)
-          for nb in g.getD drop #[] do
-            let rnb := ufFind p nb
-            if rnb != keep then
-              g := addEdge g keep rnb
-        else if noInt then
-          h := pushAt h ru rv
-          h := pushAt h rv ru
+        let pressOk := c.isZext || c.deadSrc || briggsOk g p ru rv kLim
+        let plan? :=
+          if !multiOk || !fixedSliceOk || !preOk || !noInt || !pressOk then none
+          else planSliceCoalesce p g fixedC mu mv ru rv gu gv ou ov
+        match plan? with
+        | none =>
+          if noInt then
+            h := pushAt h ru rv
+            h := pushAt h rv ru
+        | some newFixed =>
+          for (rw, cVal) in newFixed do
+            fixedC := fixedC.setIfInBounds rw (some cVal)
+          if gu == gv then
+            let (p1, pre1, wts1, g1, fc1) := uniteWebRoots (p, pre, wts, g, fixedC) ru rv
+            p := p1; pre := pre1; wts := wts1; g := g1; fixedC := fc1
+            let keepR := ufFind p ru
+            let dropR := if keepR == ru then rv else ru
+            gMems := gMems.modify gu fun ms =>
+              ms.filter fun x => ufFind p x.1 != dropR || x.1 == keepR
+          else
+            let delta : Int := ou - ov
+            let mut st := (p, pre, wts, g, fixedC)
+            st := uniteWebRoots st ru rv
+            for (w1, o1) in mu do
+              for (w2, o2) in mv do
+                if o1 == o2 + delta then
+                  st := uniteWebRoots st w1 w2
+            let (p1, pre1, wts1, g1, fc1) := st
+            p := p1; pre := pre1; wts := wts1; g := g1; fixedC := fc1
+            let mut merged : Array (Nat × Int) := #[]
+            let mut seen : Array Nat := #[]
+            for (w1, o1) in mu do
+              let rw := ufFind p w1
+              if !seen.contains rw then
+                seen := seen.push rw
+                wGrp := wGrp.setIfInBounds rw gu
+                wOff := wOff.setIfInBounds rw o1
+                merged := merged.push (rw, o1)
+            for (w2, o2) in mv do
+              let rw := ufFind p w2
+              let o2' := o2 + delta
+              if !seen.contains rw then
+                seen := seen.push rw
+                wGrp := wGrp.setIfInBounds rw gu
+                wOff := wOff.setIfInBounds rw o2'
+                merged := merged.push (rw, o2')
+            gMems := gMems.setIfInBounds gu merged
+            gMems := gMems.setIfInBounds gv #[]
     -- Include `incjlt` soft preference hints on non-interfering roots.
     for (u, v) in gd.prefHints do
       let ru := ufFind p u
@@ -880,20 +802,16 @@ def coalesceWebs (gd : GraphData) : CoalResult :=
     return (flatP, pre, wts, flatG, h)
   ⟨par, preC, wt, adj, hints⟩
 
+/-- Greedily coalesce weighted `.mov`/`.zext` pairs using small-to-large adjacency merging. -/
+def coalesceWebs (gd : GraphData) : CoalResult :=
+  coalesceWebsWith gd true true 256
+
 /-- A coloring unit: either a single coalesced web or a contiguous multi-slot slice group. -/
 structure ColorUnit where
   members : Array (Nat × Nat)
   weight : Nat
   deg : Nat
   repId : Nat
-
-/-- Fuel-bounded offset Union-Find lookup returning `(root, offset)`. -/
-def findSliceOffFuel : Nat → Array Nat → Array Int → Nat → Int → Nat × Int
-  | 0, _, _, cur, acc => (cur, acc)
-  | f + 1, par, off, cur, acc =>
-    let p := par.getD cur cur
-    if p == cur then (cur, acc)
-    else findSliceOffFuel f par off p (acc + off.getD cur 0)
 
 /-- Group overlapping multi-slot slices into offset-consistent `ColorUnit`s, returning `none` if
 contradictory slice offsets exist. -/
@@ -952,18 +870,52 @@ def baseValid (cr : CoalResult) (colors : Array (Option Nat))
     (cr.adj.getD w #[]).all fun rnb =>
       colors.getD rnb none != some c
 
-/-- Weighted greedy graph coloring prioritizing unboxed `R16` physical slots `0..15` first. -/
-def colorUnits (gd : GraphData) (cr : CoalResult) (units : Array ColorUnit) :
-    Option (Array Nat) :=
-  let sorted := units.qsort fun a b =>
+/-- Weighted greedy graph coloring with dedicated slots for repeated pure constants
+assigned before non-constant temporaries (`Pass 1.5`) so `pConst` eliminates repeated loads. -/
+def colorUnitsWith (gd : GraphData) (cr : CoalResult) (units : Array ColorUnit)
+    (unitConst : Array (Option UInt64)) (useConstPool preferHintsFirst : Bool) :
+    Option (Array Nat × UInt64) :=
+  let sortedIdx := (Array.range units.size).qsort fun i j =>
+    let a := units.getD i ⟨#[], 0, 0, 0⟩
+    let b := units.getD j ⟨#[], 0, 0, 0⟩
     if a.weight != b.weight then a.weight > b.weight
     else if a.deg != b.deg then a.deg > b.deg
     else a.repId < b.repId
+  let hotConsts : Array UInt64 := Id.run do
+    if !useConstPool then return #[]
+    let mut vals : Array UInt64 := #[]
+    let mut cnts : Array Nat := #[]
+    let mut wts : Array Nat := #[]
+    for idx in [:units.size] do
+      let u := units.getD idx ⟨#[], 0, 0, 0⟩
+      if u.members.size == 1 then
+        if let some c := unitConst.getD idx none then
+          match vals.findIdx? (· == c) with
+          | some k =>
+            cnts := cnts.setIfInBounds k ((cnts.getD k 0) + 1)
+            wts := wts.setIfInBounds k ((wts.getD k 0) + u.weight)
+          | none =>
+            vals := vals.push c
+            cnts := cnts.push 1
+            wts := wts.push u.weight
+    let mut cands : Array (Nat × UInt64) := #[]
+    for i in [:vals.size] do
+      if cnts.getD i 0 ≥ 2 then
+        cands := cands.push (wts.getD i 0, vals.getD i 0)
+    let sc := cands.qsort fun (w1, c1) (w2, c2) => if w1 != w2 then w1 > w2 else c1 < c2
+    let mut out : Array UInt64 := #[]
+    for i in [:min 6 sc.size] do
+      out := out.push (sc.getD i (0, 0)).2
+    return out
   Id.run do
     let mut colors : Array (Option Nat) := Array.replicate gd.numWebs none
+    let mut constSlot : Array (Option UInt64) := Array.replicate 64 none
+    let mut constMask : UInt64 := 0
+    let mut preUsedMask : UInt64 := 0
     let mut ok := true
     -- Pass 1: assign any unit containing a pre-colored entry argument.
-    for u in sorted do
+    for ui in sortedIdx do
+      let u := units.getD ui ⟨#[], 0, 0, 0⟩
       let mut fixedBase : Option Nat := none
       for (w, off) in u.members do
         match cr.preColor.getD w none with
@@ -980,18 +932,61 @@ def colorUnits (gd : GraphData) (cr : CoalResult) (units : Array ColorUnit) :
         if !(baseValid cr colors u.members b) then ok := false
         else
           for (w, off) in u.members do
-            colors := colors.setIfInBounds w (some (b + off))
+            let c := b + off
+            colors := colors.setIfInBounds w (some c)
+            if c < 64 then preUsedMask := preUsedMask ||| (1 <<< UInt64.ofNat c)
       | none => pure ()
     if !ok then return none
-    -- Pass 2: greedily color remaining units in decreasing dynamic-weight order.
-    for u in sorted do
+    let mkMasks (u : ColorUnit) (cs : Array (Option Nat)) : UInt64 × Bool := Id.run do
+      let mut fm : UInt64 := 0
+      let mut hh := false
+      for (w, off) in u.members do
+        for rnb in cr.adj.getD w #[] do
+          match cs.getD rnb none with
+          | some nc =>
+            if nc ≥ off then
+              let fb := nc - off
+              if fb < 64 then fm := fm ||| (1 <<< UInt64.ofNat fb)
+              else hh := true
+          | none => pure ()
+      return (fm, hh)
+    -- Pass 1.5: reserve exclusive low slots for hot repeated `pureConst` units BEFORE Pass 2.
+    if useConstPool && hotConsts.size > 0 then
+      for ui in sortedIdx do
+        let u := units.getD ui ⟨#[], 0, 0, 0⟩
+        let firstW := (u.members.getD 0 (0, 0)).1
+        if u.members.size == 1 && (colors.getD firstW none).isNone then
+          if let some c := unitConst.getD ui none then
+            if hotConsts.contains c then
+              let (fm, hh) := mkMasks u colors
+              let isV (b : Nat) : Bool :=
+                if b < 64 then (fm &&& (1 <<< UInt64.ofNat b)) == 0
+                else if !hh then true
+                else baseValid cr colors u.members b
+              let mut picked : Option Nat := none
+              for b in [:64] do
+                if picked.isNone && constSlot.getD b none == some c && isV b then
+                  picked := some b
+              if picked.isNone then
+                for b in [:64] do
+                  if picked.isNone && (constSlot.getD b none).isNone &&
+                      (preUsedMask &&& (1 <<< UInt64.ofNat b)) == 0 && isV b then
+                    picked := some b
+              if let some b := picked then
+                if b < 64 && (constSlot.getD b none).isNone then
+                  constSlot := constSlot.setIfInBounds b (some c)
+                  constMask := constMask ||| (1 <<< UInt64.ofNat b)
+                for (w, off) in u.members do
+                  colors := colors.setIfInBounds w (some (b + off))
+    -- Pass 2: greedily color remaining non-const / single-use units.
+    for ui in sortedIdx do
+      let u := units.getD ui ⟨#[], 0, 0, 0⟩
       let firstW := (u.members.getD 0 (0, 0)).1
       if (colors.getD firstW none).isNone then
         let mut maxOff := 0
         for (_, off) in u.members do
           if off > maxOff then maxOff := off
         let span := maxOff + 1
-        -- Collect preferred base colors from copy & `incjlt` hints.
         let mut prefs : Array Nat := #[]
         for (w, off) in u.members do
           for hw in cr.hints.getD w #[] do
@@ -1002,40 +997,34 @@ def colorUnits (gd : GraphData) (cr : CoalResult) (units : Array ColorUnit) :
                 let b := hc - off
                 if !prefs.contains b then prefs := prefs.push b
             | none => pure ()
-        -- Fast forbidden-base bitmask for `b < 64` + exact fallback for `b ≥ 64`.
-        let mut forbMask : UInt64 := 0
-        let mut hasHigh := false
-        for (w, off) in u.members do
-          for rnb in cr.adj.getD w #[] do
-            match colors.getD rnb none with
-            | some nc =>
-              if nc ≥ off then
-                let fb := nc - off
-                if fb < 64 then forbMask := forbMask ||| (1 <<< (UInt64.ofNat fb))
-                else hasHigh := true
-            | none => pure ()
+        let (forbMask, hasHigh) := mkMasks u colors
         let isValidB (b : Nat) : Bool :=
           if b < 64 then (forbMask &&& (1 <<< (UInt64.ofNat b))) == 0
           else if !hasHigh then true
           else baseValid cr colors u.members b
+        let noRes (b : Nat) : Bool :=
+          !useConstPool ||
+          u.members.all fun (_, off) =>
+            let s := b + off
+            s ≥ 64 || (constMask &&& (1 <<< UInt64.ofNat s)) == 0
         let pickBase : Option Nat := Id.run do
-          -- 1. Preferred base inside `R16` (`base + span ≤ 16`).
-          for b in prefs do
-            if b + span ≤ 16 && isValidB b then
-              return some b
-          -- 2. Smallest valid base inside `R16`.
+          if preferHintsFirst then
+            for b in prefs do
+              if b + span ≤ 64 && noRes b && isValidB b then return some b
+          else
+            for b in prefs do
+              if b + span ≤ 16 && noRes b && isValidB b then return some b
           for b in [:16] do
-            if b + span ≤ 16 && isValidB b then
-              return some b
-          -- 3. Preferred spill base (`≥ 16`).
+            if b + span ≤ 16 && noRes b && isValidB b then return some b
           for b in prefs do
-            if isValidB b then
-              return some b
-          -- 4. Smallest valid spill base (`0 .. gd.numWebs + span + 16`).
+            if noRes b && isValidB b then return some b
+          for b in [:64] do
+            if noRes b && isValidB b then return some b
+          for b in prefs do
+            if isValidB b then return some b
           let lim := gd.numWebs + span + 16
           for b in [:lim] do
-            if isValidB b then
-              return some b
+            if isValidB b then return some b
           return none
         match pickBase with
         | none => ok := false
@@ -1047,7 +1036,12 @@ def colorUnits (gd : GraphData) (cr : CoalResult) (units : Array ColorUnit) :
     for w in [:gd.numWebs] do
       let rw := cr.par.getD w w
       out := out.setIfInBounds w ((colors.getD rw none).getD 0)
-    return some out
+    return some (out, constMask)
+
+/-- Backwards-compatible wrapper for `colorUnitsWith`. -/
+def colorUnits (gd : GraphData) (cr : CoalResult) (units : Array ColorUnit) :
+    Option (Array Nat) :=
+  (colorUnitsWith gd cr units #[] false false).map (·.1)
 
 /-- Pick the smallest physical slot not appearing in `used` (up to `used.size + 1`). -/
 def firstFreeColor (used : Array Nat) : Nat :=
@@ -1057,6 +1051,312 @@ def firstFreeColor (used : Array Nat) : Nat :=
     | f + 1 => if used.contains c then loop f (c + 1) else c
   loop (used.size + 2) 0
 
+/-- Virtual-level copy/constant folding decision for one instruction. -/
+inductive FoldKind where
+  | keep
+  | dead
+  | skipBr
+  | foldJmp (tgt : UInt32)
+  | foldConst (imm : UInt64)
+  | foldSpec (spec : Instr)
+  deriving BEq, Inhabited
+
+/-- Check whether instruction `ins` specialized by `fk` still dynamically reads virtual slot `u`. -/
+def virtReads (fns : Array FnInfo) (fn : FnInfo) (ins : Instr) (fk : FoldKind)
+    (u : Nat) : Bool :=
+  match fk with
+  | .dead | .skipBr | .foldJmp _ | .foldConst _ => false
+  | .foldSpec spec => !(forEachUse fns fn spec (· != u))
+  | .keep => !(forEachUse fns fn ins (· != u))
+
+/-- Step backward past un-targeted address-mode `Fuse` setup ops (`addI`/`shlI`/`addM`) so
+materialized `.movI` prefixes don't split superinstructions. -/
+def adjustFuseRootSp (slice : Array Instr) (isJumpTgt : Array Bool)
+    (vcSparse : Array (Array (Nat × UInt64))) (sd0 : Nat) (imm : UInt64) (m : Nat) : Nat :=
+  let canBack (p : Nat) : Bool :=
+    p > 0 && !(isJumpTgt.getD p false) &&
+    (spGet (vcSparse.getD (p - 1) #[]) sd0 == some imm) &&
+    match slice.getD (p - 1) .trap with
+    | .addI .. | .shlI .. | .addM .. | .andI .. => true
+    | _ => false
+  match slice.getD m .trap with
+  | .st4 .. | .st1 .. | .st8 .. | .ld4 .. | .ld1 .. | .ld8 .. | .jnz .. =>
+    Id.run do
+      let mut cur := m
+      for _ in [:3] do
+        if canBack cur then cur := cur - 1
+      return cur
+  | _ => m
+
+/-- Untrusted virtual-level analysis: reachability, constants, Fuse-safe specialization, and
+loop-safe `movI` sinking plan. -/
+structure VirtPlan where
+  reach : Array Bool
+  vConst : Array (Array (Option UInt64))
+  foldKind : Array FoldKind
+  sinkStart : Array Bool
+  matBefore : Array (Array (Nat × UInt64))
+
+/-- Compute `VirtPlan` for `(fns, fn, slice, liveIn, pcWeights)` using sparse constant rows. -/
+def analyzeVirtCopyProp (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
+    (liveIn : Array (Array Bool)) (pcWeights : Array Nat) (allowSinking : Bool) : VirtPlan :=
+  let n := slice.size
+  let entry := fn.entry.toNat
+  let (isJumpTgt, isLoopHdr, inDeg) := Id.run do
+    let mut jt := Array.replicate n false
+    let mut lh := Array.replicate n false
+    let mut idg := Array.replicate n 0
+    for k in [:n] do
+      let ins := slice.getD k .trap
+      for s in instrSuccs entry n k ins do
+        if s < n then idg := idg.setIfInBounds s (idg.getD s 0 + 1)
+      if let some tgt := instrTgt? ins then
+        if entry ≤ tgt.toNat then
+          let t := tgt.toNat - entry
+          if t < n then
+            jt := jt.setIfInBounds t true
+            if t ≤ k then lh := lh.setIfInBounds t true
+    return (jt, lh, idg)
+  let (reach, vcSparse) :=
+    if n == 0 then (#[], #[])
+    else Id.run do
+      let mut r := (Array.replicate n false).setIfInBounds 0 true
+      let mut dirty := (Array.replicate n false).setIfInBounds 0 true
+      let mut vc : Array (Array (Nat × UInt64)) := Array.replicate n #[]
+      for _pass in [:64] do
+        let mut anyD := false
+        for k in [:n] do
+          if r.getD k false && dirty.getD k false then
+            dirty := dirty.setIfInBounds k false
+            let ins := slice.getD k .trap
+            let row := vc.getD k #[]
+            let vcf (s : Slot) := spGet row s.toNat
+            let outVC := nextOutVCSp fns row ins
+            let cDir := constBranchDir vcf ins
+            let ss :=
+              if cDir == some true then
+                match instrTgt? ins with | some tgt => [tgt.toNat - entry] | none => []
+              else if cDir == some false then
+                if k + 1 < n then [k + 1] else []
+              else instrSuccs entry n k ins
+            for s in ss do
+              if s < n && s != 0 then
+                let sLive := liveIn.getD s #[]
+                if !(r.getD s false) then
+                  r := r.setIfInBounds s true
+                  dirty := dirty.setIfInBounds s true
+                  anyD := true
+                  vc := vc.setIfInBounds s (outVC.filter fun (v, _) => sLive.getD v false)
+                else
+                  let cur := vc.getD s #[]
+                  vc := vc.setIfInBounds s #[]
+                  let (mVC, c1) := meetVCSp cur outVC sLive
+                  vc := vc.setIfInBounds s mVC
+                  if c1 then
+                    dirty := dirty.setIfInBounds s true
+                    anyD := true
+        if !anyD then break
+      return (r, vc)
+  let foldKind : Array FoldKind := Id.run do
+    let mut fk := Array.replicate n FoldKind.keep
+    for k in [:n] do
+      if !(reach.getD k false) then fk := fk.setIfInBounds k .dead
+      else
+        let ins := slice.getD k .trap
+        let vcf (s : Slot) := spGet (vcSparse.getD k #[]) s.toNat
+        match constBranchDir vcf ins with
+        | some false => fk := fk.setIfInBounds k .skipBr
+        | some true => fk := fk.setIfInBounds k (.foldJmp ((instrTgt? ins).getD 0))
+        | none =>
+          match evalConstInstr vcf ins with
+          | some imm => fk := fk.setIfInBounds k (.foldConst imm)
+          | none =>
+            let noCmpSpec : Bool :=
+              match ins with
+              | .cmp o d _ _ _ =>
+                k + 1 < n && !(isJumpTgt.getD (k + 1) false) &&
+                (o == 2 || o == 3 || o == 4 || o == 5) &&
+                match slice.getD (k + 1) .trap with | .jnz c' _ => c' == d | _ => false
+              | _ => false
+            let spec : FoldKind :=
+              match ins with
+              | .addM d a b m =>
+                if let some imm := vcf b then .foldSpec (.addI d a imm m)
+                else if let some imm := vcf a then .foldSpec (.addI d b imm m)
+                else .keep
+              | .subM d a b m =>
+                if let some imm := vcf b then .foldSpec (.subI d a imm m)
+                else if vcf a == some 0 then .foldSpec (.negM d b m)
+                else .keep
+              | .mulM d a b m =>
+                if let some imm := vcf b then .foldSpec (.mulI d a imm m)
+                else if let some imm := vcf a then .foldSpec (.mulI d b imm m)
+                else .keep
+              | .and d a b =>
+                if let some imm := vcf b then .foldSpec (.andI d a imm)
+                else if let some imm := vcf a then .foldSpec (.andI d b imm)
+                else .keep
+              | .or d a b =>
+                if let some imm := vcf b then .foldSpec (.orI d a imm)
+                else if let some imm := vcf a then .foldSpec (.orI d b imm)
+                else .keep
+              | .xor d a b =>
+                if let some imm := vcf b then .foldSpec (.xorI d a imm)
+                else if let some imm := vcf a then .foldSpec (.xorI d b imm)
+                else .keep
+              | .shlM d a b n m =>
+                if n > 0 then
+                  match vcf b with
+                  | some y =>
+                    let amt := (y % n.toUInt64).toNat
+                    if amt < 64 then .foldSpec (.shlI d a (UInt8.ofNat amt) m) else .keep
+                  | none => .keep
+                else .keep
+              | .lshr d a b n =>
+                if n > 0 then
+                  match vcf b with
+                  | some y =>
+                    let amt := (y % n.toUInt64).toNat
+                    if amt < 64 then .foldSpec (.lshrI d a (UInt8.ofNat amt)) else .keep
+                  | none => .keep
+                else .keep
+              | .cmp o d a b sh =>
+                if !noCmpSpec && o.toNat < 10 && sh.toNat < 64 then
+                  if let some imm := vcf b then .foldSpec (.cmpI o d a imm sh)
+                  else if let some imm := vcf a then
+                    .foldSpec (.cmpI (swapCmpCode o) d b imm sh)
+                  else .keep
+                else .keep
+              | .select d c a b =>
+                match vcf c with
+                | some cv => .foldSpec (.mov d (if cv != 0 then a else b))
+                | none => .keep
+              | .jeq a b tgt =>
+                if let some imm := vcf b then .foldSpec (.jeqI a imm tgt)
+                else if let some imm := vcf a then .foldSpec (.jeqI b imm tgt)
+                else .keep
+              | .jne a b tgt =>
+                if let some imm := vcf b then .foldSpec (.jneI a imm tgt)
+                else if let some imm := vcf a then .foldSpec (.jneI b imm tgt)
+                else .keep
+              | _ => .keep
+            fk := fk.setIfInBounds k spec
+    return fk
+  let (sinkStart, matBefore) := Id.run do
+    let mut ss := Array.replicate n false
+    let mut mb : Array (Array (Nat × UInt64)) := Array.replicate n #[]
+    if !allowSinking then return (ss, mb)
+    for k in [:n] do
+      if let .foldConst imm := foldKind.getD k .keep then
+        let ins := slice.getD k .trap
+        if let some sd0 := instrDef0? ins then
+          if k + 1 < n && (liveIn.getD (k + 1) #[]).getD sd0.toNat false then
+            let kw := pcWeights.getD k 1
+            let mut vis := Array.replicate n false
+            let mut q : Array Nat := #[k + 1]
+            vis := vis.setIfInBounds (k + 1) true
+            let mut qi := 0
+            let mut matPCs : Array Nat := #[]
+            let mut ok := true
+            while qi < q.size && ok do
+              let m := q.getD qi 0
+              qi := qi + 1
+              if !(reach.getD m false) || !((liveIn.getD m #[]).getD sd0.toNat false) then
+                pure ()
+              else if spGet (vcSparse.getD m #[]) sd0.toNat != some imm then
+                ok := false
+              else if virtReads fns fn (slice.getD m .trap) (foldKind.getD m .keep) sd0.toNat then
+                let mr := adjustFuseRootSp slice isJumpTgt vcSparse sd0.toNat imm m
+                if mr ≤ k || pcWeights.getD mr 1 > kw || isLoopHdr.getD mr false ||
+                    inDeg.getD mr 0 > 1 then
+                  ok := false
+                else if !matPCs.contains mr then
+                  matPCs := matPCs.push mr
+              else if isDefSlot fns (slice.getD m .trap) sd0.toNat then
+                pure ()
+              else
+                let mins := slice.getD m .trap
+                let succs : List Nat := match foldKind.getD m .keep with
+                  | .foldJmp tgt => [tgt.toNat - entry]
+                  | .skipBr => if m + 1 < n then [m + 1] else []
+                  | _ => instrSuccs entry n m mins
+                for s in succs do
+                  if s < n && reach.getD s false && (liveIn.getD s #[]).getD sd0.toNat false then
+                    let needMat := pcWeights.getD s 1 > kw || isLoopHdr.getD s false ||
+                      inDeg.getD s 0 > 1 ||
+                      spGet (vcSparse.getD s #[]) sd0.toNat != some imm
+                    if needMat then
+                      let isJmpOnly := succs.length == 1 && match foldKind.getD m .keep with
+                        | .foldJmp _ => true
+                        | _ => match mins with | .jmp _ => true | _ => false
+                      if isJmpOnly && m > k && pcWeights.getD m 1 ≤ kw &&
+                          !(isLoopHdr.getD m false) && inDeg.getD m 0 ≤ 1 then
+                        if !matPCs.contains m then matPCs := matPCs.push m
+                      else ok := false
+                    else if !(vis.getD s false) then
+                      vis := vis.setIfInBounds s true
+                      q := q.push s
+            if ok && !(matPCs.contains (k + 1)) then
+              let mut matW := 0
+              for m in matPCs do matW := matW + pcWeights.getD m 1
+              if matPCs.size == 0 || (matPCs.size == 1 && matW ≤ kw) || matW < kw then
+                ss := ss.setIfInBounds k true
+                for m in matPCs do
+                  let cur := mb.getD m #[]
+                  if !cur.any (fun (v, _) => v == sd0.toNat) then
+                    mb := mb.setIfInBounds m (cur.push (sd0.toNat, imm))
+    return (ss, mb)
+  ⟨reach, #[], foldKind, sinkStart, matBefore⟩
+
+/-- Build `unitConst` annotations (`some c` if a unit's webs are purely defined
+by `foldConst c`). -/
+def computeUnitConsts (fns : Array FnInfo) (slice : Array Instr) (wi : WebInfo) (gd : GraphData)
+    (cr : CoalResult) (units : Array ColorUnit) (vp : VirtPlan) : Array (Option UInt64) :=
+  let n := slice.size
+  let numW := wi.numWebs
+  let webConst : Array (Option UInt64) := Id.run do
+    let mut vals : Array (Option UInt64) := Array.replicate numW none
+    let mut bad := Array.replicate numW false
+    for w in [:numW] do
+      if (gd.preColor.getD w none).isSome || gd.inMultiSlice.getD w false then
+        let rw := cr.par.getD w w
+        bad := bad.setIfInBounds rw true
+    for k in [:n] do
+      if k + 1 < n then
+        let ins := slice.getD k .trap
+        let wrowN := wi.webAt.getD (k + 1) #[]
+        match ins with
+        | .incjlt i _ _ =>
+          let w1 := wrowN.getD i.toNat 0
+          if w1 > 0 then bad := bad.setIfInBounds (cr.par.getD (w1 - 1) (w1 - 1)) true
+        | .call fnIdx _ retBase =>
+          if let some callee := fns[fnIdx.toNat]? then
+            for i in [:callee.retCount.toNat] do
+              let w1 := wrowN.getD (retBase.toNat + i) 0
+              if w1 > 0 then bad := bad.setIfInBounds (cr.par.getD (w1 - 1) (w1 - 1)) true
+        | _ =>
+          if let some sd1 := instrDef1? ins then
+            let w1 := wrowN.getD sd1.toNat 0
+            if w1 > 0 then bad := bad.setIfInBounds (cr.par.getD (w1 - 1) (w1 - 1)) true
+          if let some sd0 := instrDef0? ins then
+            let w1 := wrowN.getD sd0.toNat 0
+            if w1 > 0 then
+              let rw := cr.par.getD (w1 - 1) (w1 - 1)
+              match vp.foldKind.getD k .keep with
+              | .foldConst imm =>
+                match vals.getD rw none with
+                | none => vals := vals.setIfInBounds rw (some imm)
+                | some c0 => if c0 != imm then bad := bad.setIfInBounds rw true
+              | _ => bad := bad.setIfInBounds rw true
+    for w in [:numW] do
+      if bad.getD w false then vals := vals.setIfInBounds w none
+    return vals
+  units.map fun u =>
+    if u.members.size == 1 then
+      let (w, _) := u.members.getD 0 (0, 0)
+      webConst.getD w none
+    else none
+
 /-- Candidate per-function slot-allocation result (before validation). -/
 structure AllocOut where
   newNumSlots : UInt16
@@ -1064,22 +1364,30 @@ structure AllocOut where
   pre : Array Instr
   pcMap : Array Nat
 
-/-- Untrusted per-function slot allocator: computes loop-weighted live-range coloring, eliminates
-coalesced `.mov`/`.zext` copies, emits `pre`/`pcMap`/`cmap`, and shrinks `numSlots`. -/
-def allocFn (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
-    (liveIn : Array (Array Bool)) : Option AllocOut :=
+/-- Inner parameterized slot allocator taking an optional precomputed `VirtPlan`. -/
+def allocFnWithPlan (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
+    (liveIn : Array (Array Bool)) (wi : WebInfo) (gd : GraphData)
+    (vp? : Option VirtPlan) (pcWeights : Array Nat)
+    (useCopyProp useConstPool allowSinking preferHintsFirst : Bool)
+    (allowMulti allowFixedSlice : Bool) (kLim : Nat) : Option AllocOut :=
   let n := slice.size
   let ns := fn.numSlots.toNat
-  let pcWeights := computePcWeights fn.entry.toNat slice
-  let wi := buildWebs fns fn slice liveIn
-  let gd := buildGraph fns fn slice liveIn wi pcWeights
-  let cr := coalesceWebs gd
+  let vp :=
+    if !useCopyProp then ⟨#[], #[], #[], #[], #[]⟩
+    else match vp? with
+      | some p => p
+      | none =>
+        let pw := if pcWeights.size == n then pcWeights else computePcWeights fn.entry.toNat slice
+        analyzeVirtCopyProp fns fn slice liveIn pw allowSinking
+  let cr := coalesceWebsWith gd allowMulti allowFixedSlice kLim
   match buildColorUnits gd cr with
   | none => none
   | some units =>
-    match colorUnits gd cr units with
+    let uConsts := if useCopyProp && useConstPool then
+      computeUnitConsts fns slice wi gd cr units vp else #[]
+    match colorUnitsWith gd cr units uConsts useConstPool preferHintsFirst with
     | none => none
-    | some col =>
+    | some (col, constMask) =>
       let cmap := Id.run do
         let mut cm : Array (Array Slot) := Array.mkEmpty n
         for k in [:n] do
@@ -1093,22 +1401,43 @@ def allocFn (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
           cm := cm.push crow
         return cm
       let (pre, pcMap) := Id.run do
-        let mut out : Array Instr := Array.mkEmpty n
-        let mut pm := Array.replicate n 0
+        let mut pfxChunks : Array (Array Instr) := Array.mkEmpty n
+        let mut bodyChunks : Array (Option Instr) := Array.mkEmpty n
         for k in [:n] do
           let ins := slice.getD k .trap
           let row := cmap.getD k #[]
-          pm := pm.setIfInBounds k out.size
-          let elim := match isCopyInstr ins with
-            | some (d, a) =>
-              if k + 1 < n then
-                let nextLive := liveIn.getD (k + 1) #[]
-                let nextRow := cmap.getD (k + 1) #[]
-                !(nextLive.getD d.toNat false) ||
-                  nextRow.getD d.toNat 0 == row.getD a.toNat 0
-              else false
-            | none => false
-          if !elim then
+          let fk := if useCopyProp then vp.foldKind.getD k .keep else .keep
+          let sinkIt := useCopyProp && vp.sinkStart.getD k false
+          let deadSkip :=
+            match fk with
+            | .dead | .skipBr => true
+            | .foldConst _ =>
+              k + 1 < n && (sinkIt ||
+                match instrDef0? ins with
+                | some sd0 => !((liveIn.getD (k + 1) #[]).getD sd0.toNat false)
+                | none => false)
+            | _ =>
+              match isCopyInstr ins with
+              | some (d, a) =>
+                if k + 1 < n then
+                  let nextLive := liveIn.getD (k + 1) #[]
+                  let nextRow := cmap.getD (k + 1) #[]
+                  !(nextLive.getD d.toNat false) ||
+                    nextRow.getD d.toNat 0 == row.getD a.toNat 0
+                else false
+              | none => false
+          if deadSkip then
+            pfxChunks := pfxChunks.push #[]
+            bodyChunks := bodyChunks.push none
+          else
+            let mut pref : Array Instr := #[]
+            if useCopyProp then
+              let mut seenP : Array Slot := #[]
+              for (v, imm) in vp.matBefore.getD k #[] do
+                let pv := row.getD v 0
+                if !seenP.contains pv then
+                  seenP := seenP.push pv
+                  pref := pref.push (.movI pv imm)
             let liveNextRow := if k + 1 < n then cmap.getD (k + 1) #[] else #[]
             let liveNextVars := if k + 1 < n then wi.liveVars.getD (k + 1) #[] else #[]
             let liveNextB := if k + 1 < n then liveIn.getD (k + 1) #[] else #[]
@@ -1117,13 +1446,23 @@ def allocFn (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
               for v in liveNextVars do
                 if !(isDefSlot fns ins v) then
                   u := u.push (row.getD v 0).toNat
+              if constMask != 0 then
+                for p in [:64] do
+                  if (constMask &&& (1 <<< UInt64.ofNat p)) != 0 then
+                    u := u.push p
               return u
             let mut d0 : Slot := 0
             let mut d1 : Slot := 0
             let mut argB : Slot := 0
             let mut retB : Slot := 0
             let mut resB : Slot := 0
-            match ins with
+            let srcIns : Instr := match fk with
+              | .foldConst imm =>
+                .movI ((instrDef0? ins).getD 0) imm
+              | .foldJmp tgt => .jmp tgt
+              | .foldSpec sp => sp
+              | _ => ins
+            match srcIns with
             | .incjlt i _ _ =>
               d0 := row.getD i.toNat 0
             | .call fnIdx argBase retBase =>
@@ -1146,7 +1485,7 @@ def allocFn (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
             | .ret resBase =>
               resB := if fn.retCount.toNat == 0 then 0 else row.getD resBase.toNat 0
             | _ =>
-              match instrDef1? ins, instrDef0? ins with
+              match instrDef1? srcIns, instrDef0? srcIns with
               | some sd1, some sd0 =>
                 let l0 := liveNextB.getD sd0.toNat false
                 let l1 := liveNextB.getD sd1.toNat false
@@ -1173,9 +1512,70 @@ def allocFn (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
                 else
                   d0 := UInt16.ofNat (firstFreeColor (mkUsedThru ()))
               | _, _ => pure ()
-            let ins' := remapSlots (fun s => row.getD s.toNat 0) d0 d1 argB retB resB ins
-            out := out.push ins'
-        return (out, pm)
+            let ins' := remapSlots (fun s => row.getD s.toNat 0) d0 d1 argB retB resB srcIns
+            pfxChunks := pfxChunks.push pref
+            bodyChunks := bodyChunks.push (some ins')
+        let buildFlat (px : Array (Array Instr)) (bd : Array (Option Instr)) (reach : Array Bool) :
+            Array Instr × Array Nat := Id.run do
+          let mut out : Array Instr := Array.mkEmpty n
+          let mut pm := Array.replicate n 0
+          for k in [:n] do
+            let off := if reach.getD k true then out.size else 0
+            pm := pm.setIfInBounds k off
+            for p in px.getD k #[] do out := out.push p
+            if let some ins' := bd.getD k none then out := out.push ins'
+          return (out, pm)
+        let (out0, pm0) := buildFlat pfxChunks bodyChunks
+          (if useCopyProp then vp.reach else Array.replicate n true)
+        if !useCopyProp || out0.size == 0 then
+          return (out0, pm0)
+        let maxR0 := Id.run do
+          let mut mx := fn.arity.toNat
+          for ins' in out0 do mx := max mx (slotReqOf fns fn.retCount.toNat ins')
+          return max mx 1
+        let fn'0 : FnInfo := { fn with numSlots := UInt16.ofNat maxR0 }
+        let cert0 := computeCopyPropCert fns fn fn'0 slice out0 liveIn cmap pm0
+        let mut pfx1 := pfxChunks
+        let mut bd1 := bodyChunks
+        for k in [:n] do
+          if cert0.reach.getD k false then
+            let pc := cert0.pConst.getD k #[]
+            let pe := cert0.pEq.getD k #[]
+            let curP := pfx1.getD k #[]
+            if curP.size > 0 then
+              let mut filtered : Array Instr := Array.mkEmpty curP.size
+              let mut pcCur := pc
+              for p in curP do
+                match p with
+                | .movI d0 imm =>
+                  if pcCur.getD d0.toNat none != some imm then
+                    filtered := filtered.push p
+                    pcCur := pcCur.setIfInBounds d0.toNat (some imm)
+                | _ => filtered := filtered.push p
+              pfx1 := pfx1.setIfInBounds k filtered
+            if (pfx1.getD k #[]).size == 0 && k + 1 < n then
+              if let some ins' := bd1.getD k none then
+                let origIns := slice.getD k .trap
+                let nextLive := liveIn.getD (k + 1) #[]
+                let nextRow := cmap.getD (k + 1) #[]
+                match ins' with
+                | .movI d0 imm =>
+                  if pc.getD d0.toNat none == some imm then
+                    let dropOk := match instrDef0? origIns with
+                      | some sd0 =>
+                        !(nextLive.getD sd0.toNat false) || nextRow.getD sd0.toNat 0 == d0
+                      | none => false
+                    if dropOk then bd1 := bd1.setIfInBounds k none
+                | .mov d0 ca | .zext d0 ca =>
+                  if d0 == ca || pe.getD d0.toNat none == some ca ||
+                      pe.getD ca.toNat none == some d0 then
+                    let dropOk := match isCopyInstr origIns with
+                      | some (d, _) =>
+                        !(nextLive.getD d.toNat false) || nextRow.getD d.toNat 0 == d0
+                      | none => false
+                    if dropOk then bd1 := bd1.setIfInBounds k none
+                | _ => pure ()
+        return buildFlat pfx1 bd1 cert0.reach
       let maxReq := Id.run do
         let mut mx := fn.arity.toNat
         for k in [:n] do
@@ -1189,6 +1589,50 @@ def allocFn (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
         some ⟨UInt16.ofNat maxReq, cmap, pre, pcMap⟩
       else
         none
+
+/-- Core heuristic slot allocator parameterized by copyprop, const-pool, sinking, multi-slice, and
+Briggs limit flags. -/
+def allocFnWith (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
+    (liveIn : Array (Array Bool)) (wi : WebInfo) (gd : GraphData)
+    (useCopyProp useConstPool allowSinking preferHintsFirst : Bool)
+    (allowMulti allowFixedSlice : Bool) (kLim : Nat) : Option AllocOut :=
+  allocFnWithPlan fns fn slice liveIn wi gd none #[]
+    useCopyProp useConstPool allowSinking preferHintsFirst allowMulti allowFixedSlice kLim
+
+/-- Untrusted per-function slot allocator: computes loop-weighted live-range coloring,
+VM constant-slot reuse, forward copy/constant folding, `movI` sinking, and copy/`zext`
+coalescing across the 256-slot file. Cascades conservatively on validation fallback. -/
+def allocFn (fns : Array FnInfo) (fn : FnInfo) (slice : Array Instr)
+    (liveIn : Array (Array Bool)) : Option AllocOut :=
+  let pcWeights := computePcWeights fn.entry.toNat slice
+  let wi := buildWebs fns fn slice liveIn
+  let gd := buildGraph fns fn slice liveIn wi pcWeights
+  let vpSink := analyzeVirtCopyProp fns fn slice liveIn pcWeights true
+  let tryMode (vp? : Option VirtPlan) (ucp ucpool sink phf am af : Bool)
+      (kLim : Nat) (needPack : Bool) : Option AllocOut :=
+    match allocFnWithPlan fns fn slice liveIn wi gd vp? pcWeights
+        ucp ucpool sink phf am af kLim with
+    | some out =>
+      if (!needPack || out.newNumSlots.toNat < 256) &&
+          checkFnSlotAlloc fns fn out.newNumSlots slice liveIn out.cmap out.pre out.pcMap then
+        some out
+      else none
+    | none => none
+  match tryMode (some vpSink) true true true false true true 256 true with
+  | some out => some out
+  | none =>
+    match tryMode (some vpSink) true false true false true false 256 true with
+    | some out => some out
+    | none =>
+      let vpNoSink := analyzeVirtCopyProp fns fn slice liveIn pcWeights false
+      match tryMode (some vpNoSink) true false false false false false 256 true with
+      | some out => some out
+      | none =>
+        match tryMode none false false false false false false 256 true with
+        | some out => some out
+        | none =>
+          allocFnWithPlan fns fn slice liveIn wi gd none pcWeights
+            false false false false false false 16
 
 /-! ## 4. Whole-Program Validated Pass (`slotAlloc`) -/
 
