@@ -17,8 +17,8 @@ import LeanQbe.T.Logic.ControlComb
 # FrameCalc WP Soundness Proof for `kissat_factor_flush_large`
 (`Proofs.Watch.kissat_factor_flush_large`)
 
-Verifies `Src.Watch.kissat_factor_flush_large_body` against
-`Spec.Watch.factorFlushLargeSpec` (`OPT-B9a`).
+Verifies `Src.Watch.kissat_factor_flush_large_body` against the universal binary-filter
+specification `Spec.Watch.factorFlushLargeSpec`.
 -/
 
 set_option autoImplicit false
@@ -71,124 +71,60 @@ private theorem ffMem_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
   rw [harr]
   simpa only [FfMem, h1, sep_assoc] using hm
 
-private inductive AllBinSliceOk (F_cur : List (List Nat)) (cv : Nat)
-    (wstk : List (BitVec 32)) (lit : Nat) : Nat → Nat → Prop where
-  | empty {p} : AllBinSliceOk F_cur cv wstk lit p 0
-  | bin {p rem w0} :
-      wstk[p]? = some w0 → (w0 &&& 0x80000000#32) ≠ 0#32 → w0 ≠ 0xFFFFFFFF#32 →
-      (w0 &&& 0x7FFFFFFF#32).toNat < 2 * cv →
-      (cnfOfClauses F_cur).EntailsClause (cnfClause [lit, (w0 &&& 0x7FFFFFFF#32).toNat]) →
-      AllBinSliceOk F_cur cv wstk lit (p + 1) rem →
-      AllBinSliceOk F_cur cv wstk lit p (rem + 1)
+private def SliceFilteredFrom (wvec0 wstk0 : List (BitVec 32)) (l : Nat)
+    (wstk : List (BitVec 32)) (off sz : Nat) : Prop :=
+  ∀ k < sz, ∃ w0, wstk[off + k]? = some w0 ∧
+    (w0 &&& 0x80000000#32) ≠ 0#32 ∧ w0 ≠ 0xFFFFFFFF#32 ∧
+    ∃ k0 < watchSize wvec0 l, wstk0[watchOff wvec0 l + k0]? = some w0
 
-private theorem allBinSliceOk_mono {F_cur : List (List Nat)} {cv : Nat}
-    {wstk wstk' : List (BitVec 32)} {lit p rem : Nat}
-    (hw : ∀ k < rem, wstk'[p + k]? = wstk[p + k]?)
-    (h : AllBinSliceOk F_cur cv wstk lit p rem) :
-    AllBinSliceOk F_cur cv wstk' lit p rem := by
-  induction h with
-  | empty => exact .empty
-  | @bin p rem w0 hp hf hne hlt hent _ ih =>
-    exact .bin (by simpa using (hw 0 (by omega)).trans hp) hf hne hlt hent
-      (ih fun k hk => by
-        simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hw (k + 1) (by omega))
+private theorem sliceFilteredFrom_mono {wvec0 wstk0 wstk wstk' : List (BitVec 32)}
+    {l off sz : Nat} (hw : ∀ k < sz, wstk'[off + k]? = wstk[off + k]?)
+    (h : SliceFilteredFrom wvec0 wstk0 l wstk off sz) :
+    SliceFilteredFrom wvec0 wstk0 l wstk' off sz := by
+  intro k hk
+  obtain ⟨w0, h1, h2, h3, h4⟩ := h k hk
+  exact ⟨w0, (hw k hk).trans h1, h2, h3, h4⟩
 
-private theorem allBinSliceOk_snoc {F_cur : List (List Nat)} {cv : Nat}
-    {wstk : List (BitVec 32)} {lit p n : Nat} {w0 : BitVec 32}
-    (h : AllBinSliceOk F_cur cv wstk lit p n)
-    (hp : wstk[p + n]? = some w0) (hf : (w0 &&& 0x80000000#32) ≠ 0#32)
-    (hne : w0 ≠ 0xFFFFFFFF#32) (hlt : (w0 &&& 0x7FFFFFFF#32).toNat < 2 * cv)
-    (hent : (cnfOfClauses F_cur).EntailsClause
-      (cnfClause [lit, (w0 &&& 0x7FFFFFFF#32).toNat])) :
-    AllBinSliceOk F_cur cv wstk lit p (n + 1) := by
-  induction h with
-  | empty => exact .bin (by simpa using hp) hf hne hlt hent .empty
-  | @bin q r w1 hq hf1 hne1 hlt1 hent1 _ ih =>
-    simpa [Nat.add_assoc, Nat.add_comm 1 r] using
-      AllBinSliceOk.bin hq hf1 hne1 hlt1 hent1
-        (ih (by simpa [Nat.add_assoc, Nat.add_comm 1 r] using hp))
+private theorem sliceFilteredFrom_relocate {wvec0 wstk0 wstk wstk' : List (BitVec 32)}
+    {l off off' sz : Nat} (hw : ∀ k < sz, wstk'[off' + k]? = wstk[off + k]?)
+    (h : SliceFilteredFrom wvec0 wstk0 l wstk off sz) :
+    SliceFilteredFrom wvec0 wstk0 l wstk' off' sz := by
+  intro k hk
+  obtain ⟨w0, h1, h2, h3, h4⟩ := h k hk
+  exact ⟨w0, (hw k hk).trans h1, h2, h3, h4⟩
 
-private theorem allBinSliceOk_relocate {F_cur : List (List Nat)} {cv : Nat}
-    {wstk wstk' : List (BitVec 32)} {lit p p' rem : Nat}
-    (hw : ∀ k < rem, wstk'[p' + k]? = wstk[p + k]?)
-    (h : AllBinSliceOk F_cur cv wstk lit p rem) :
-    AllBinSliceOk F_cur cv wstk' lit p' rem := by
-  induction h generalizing p' with
-  | empty => exact .empty
-  | @bin p rem w0 hp hf hne hlt hent _ ih =>
-    exact .bin (by simpa using (hw 0 (by omega)).trans hp) hf hne hlt hent
-      (ih (p' := p' + 1) fun k hk => by
-        simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hw (k + 1) (by omega))
+private theorem sliceFilteredFrom_ne_sentinel {wvec0 wstk0 wstk : List (BitVec 32)}
+    {l off sz : Nat} (h : SliceFilteredFrom wvec0 wstk0 l wstk off sz) :
+    ∀ idx < sz, wstk[off + idx]? ≠ some 0xFFFFFFFF#32 := by
+  intro idx hk
+  obtain ⟨w0, h1, _, hne, _⟩ := h idx hk
+  simpa [h1] using hne
 
-private theorem allBinSliceOk_ne_sentinel {F_cur : List (List Nat)} {cv : Nat}
-    {wstk : List (BitVec 32)} {lit p rem : Nat}
-    (h : AllBinSliceOk F_cur cv wstk lit p rem) :
-    ∀ idx < rem, wstk[p + idx]? ≠ some 0xFFFFFFFF#32 := by
-  induction h with
-  | empty => intro _ hk; omega
-  | @bin p rem w0 hp _ hne _ _ _ ih =>
-    intro idx hk; cases idx with
-    | zero => simpa [hp] using hne
-    | succ k =>
-      have := ih k (by omega)
-      simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using this
-
-private theorem allBinSliceOk_to_dense {F_cur : List (List Nat)} {cv alen : Nat}
-    {ar wstk : List (BitVec 32)} {lit p rem : Nat}
-    (h : AllBinSliceOk F_cur cv wstk lit p rem) :
-    DenseWatchSliceOk F_cur cv alen ar wstk lit p rem := by
-  induction h with
-  | empty => exact .empty
-  | bin hp hf hne hlt hent _ ih => exact .bin hp hf hne hlt hent ih
-
-private theorem allBinSliceOk_to_factor {F_cur : List (List Nat)} {cv alen : Nat}
-    {ar wstk : List (BitVec 32)} {lit p rem : Nat}
-    (h : AllBinSliceOk F_cur cv wstk lit p rem) :
-    FactorWatchSliceOk F_cur cv alen ar wstk lit p rem := by
-  induction h with
-  | empty => exact .empty
-  | bin hp hf hne hlt hent _ ih => exact .bin hp hf hne hlt hent ih
-
-private theorem binFlushSliceOk_mono {F_cur : List (List Nat)} {cv : Nat}
-    {wstk wstk' : List (BitVec 32)} {lit p rem : Nat}
-    (hw : ∀ k < rem, wstk'[p + k]? = wstk[p + k]?)
-    (h : BinFlushSliceOk F_cur cv wstk lit p rem) :
-    BinFlushSliceOk F_cur cv wstk' lit p rem := by
-  induction h with
-  | empty => exact .empty
-  | @bin p rem w0 hp hf hne hlt hent _ ih =>
-    exact .bin (by simpa using (hw 0 (by omega)).trans hp) hf hne hlt hent
-      (ih fun k hk => by
-        simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hw (k + 1) (by omega))
-  | @nonbin p rem w0 hp hf _ ih =>
-    exact .nonbin (by simpa using (hw 0 (by omega)).trans hp) hf
-      (ih fun k hk => by
-        simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using hw (k + 1) (by omega))
-
-private def FfOuterInv (F_cur : List (List Nat)) (cv mx wlen wc : Nat)
+private def FfOuterInv (cv mx wlen wc : Nat) (wvec0 wstk0 : List (BitVec 32))
     (l : Nat) (wvec wstk : List (BitVec 32)) : Prop :=
   l ≤ 2 * cv ∧
   wvec.length = 4 * mx ∧
   wstk.length = wc ∧
   WatchStackLayout cv wlen wvec wstk ∧
-  (∀ j < l, AllBinSliceOk F_cur cv wstk j (watchOff wvec j) (watchSize wvec j)) ∧
+  (∀ j < l, SliceFilteredFrom wvec0 wstk0 j wstk (watchOff wvec j) (watchSize wvec j)) ∧
   (∀ j, l ≤ j → j < 2 * cv →
-    BinFlushSliceOk F_cur cv wstk j (watchOff wvec j) (watchSize wvec j))
+    watchOff wvec j = watchOff wvec0 j ∧ watchSize wvec j = watchSize wvec0 j ∧
+    ∀ k < watchSize wvec0 j, wstk[watchOff wvec0 j + k]? = wstk0[watchOff wvec0 j + k]?)
 
-private theorem ff_step_keep_post {F_cur : List (List Nat)} {cv mx wlen wc : Nat}
-    {l off sz q : Nat} {wvec wstk wstk1 wstk2 : List (BitVec 32)}
+private theorem ff_step_keep_post {cv mx wlen wc l off sz q : Nat}
+    {wvec0 wstk0 wvec wstk wstk1 wstk2 : List (BitVec 32)}
     (hl : l < 2 * cv) (hcv : cv ≤ mx) (hwv : wvec.length = 4 * mx) (hwl2 : wstk2.length = wc)
     (hlay : WatchStackLayout cv wlen wvec wstk)
     (hoff : off = watchOff wvec l) (hsz : sz = watchSize wvec l)
-    (hq_ge : off ≤ q) (hq_le : q ≤ off + sz)
-    (hsz32 : q - off < 2 ^ 32)
+    (hq_ge : off ≤ q) (hq_le : q ≤ off + sz) (hsz32 : q - off < 2 ^ 32)
     (hout1 : ∀ idx, idx < off ∨ off + sz ≤ idx → wstk1[idx]? = wstk[idx]?)
     (hout2 : ∀ idx, idx < q ∨ off + sz ≤ idx → wstk2[idx]? = wstk1[idx]?)
-    (hbin1 : AllBinSliceOk F_cur cv wstk1 l off (q - off))
-    (hall : ∀ j < l, AllBinSliceOk F_cur cv wstk j (watchOff wvec j) (watchSize wvec j))
+    (hfilt1 : SliceFilteredFrom wvec0 wstk0 l wstk1 off (q - off))
+    (hall : ∀ j < l, SliceFilteredFrom wvec0 wstk0 j wstk (watchOff wvec j) (watchSize wvec j))
     (hrem : ∀ j, l ≤ j → j < 2 * cv →
-      BinFlushSliceOk F_cur cv wstk j (watchOff wvec j) (watchSize wvec j)) :
-    FfOuterInv F_cur cv mx wlen wc (l + 1)
+      watchOff wvec j = watchOff wvec0 j ∧ watchSize wvec j = watchSize wvec0 j ∧
+      ∀ k < watchSize wvec0 j, wstk[watchOff wvec0 j + k]? = wstk0[watchOff wvec0 j + k]?) :
+    FfOuterInv cv mx wlen wc wvec0 wstk0 (l + 1)
       (wvec.set (2 * l + 1) (BitVec.ofNat 32 (q - off))) wstk2 := by
   let wvec' := wvec.set (2 * l + 1) (BitVec.ofNat 32 (q - off))
   have hwv1 : 2 * l + 1 < wvec.length := by omega
@@ -199,12 +135,10 @@ private theorem ff_step_keep_post {F_cur : List (List Nat)} {cv mx wlen wc : Nat
     rcases hi with hi | hi
     · exact (hout2 idx (Or.inl (by omega))).trans (hout1 idx (Or.inl hi))
     · exact (hout2 idx (Or.inr hi)).trans (hout1 idx (Or.inr hi))
-  have hbin2 : AllBinSliceOk F_cur cv wstk2 l off (q - off) :=
-    allBinSliceOk_mono (fun k hk => hout2 (off + k) (Or.inl (by omega))) hbin1
+  have hfilt2 : SliceFilteredFrom wvec0 wstk0 l wstk2 off (q - off) :=
+    sliceFilteredFrom_mono (fun k hk => hout2 (off + k) (Or.inl (by omega))) hfilt1
   have hns : ∀ idx < q - off, wstk2[watchOff wvec l + idx]? ≠ some 0xFFFFFFFF#32 := by
-    intro idx hk
-    rw [← hoff]
-    exact allBinSliceOk_ne_sentinel hbin2 idx hk
+    intro idx hk; rw [← hoff]; exact sliceFilteredFrom_ne_sentinel hfilt2 idx hk
   have hlay' := watchStackLayout_shrink_slice hlay hl hwv1
     (by rw [← hsz]; omega) hsz32 hout hns
   have hoff_self : watchOff wvec' l = off := by rw [watchOff_set_size_self, hoff]
@@ -212,51 +146,55 @@ private theorem ff_step_keep_post {F_cur : List (List Nat)} {cv mx wlen wc : Nat
     rw [watchSize_set_size_self hwv1, wt_bv32_ofNat hsz32]
   refine ⟨by omega, by simp [hwv], hwl2, hlay', fun j hj => ?_, fun j hj1 hj2 => ?_⟩
   · by_cases hjl : j = l
-    · subst hjl; rw [hoff_self, hsz_self]; exact hbin2
+    · subst hjl; rw [hoff_self, hsz_self]; exact hfilt2
     · rw [watchOff_set_size_other hjl, watchSize_set_size_other hjl]
       by_cases hj0 : watchSize wvec j = 0
-      · rw [hj0]; exact .empty
+      · intro k hk; omega
       · have hjpos : 0 < watchSize wvec j := Nat.pos_of_ne_zero hj0
         by_cases hl0 : sz = 0
-        · exact allBinSliceOk_mono (fun k _ =>
+        · exact sliceFilteredFrom_mono (fun k _ =>
             hout (watchOff wvec j + k) (by rw [← hoff, ← hsz]; omega)) (hall j (by omega))
         · have hlpos : 0 < watchSize wvec l := by rw [← hsz]; omega
           have hd := hlay.disjoint j l (by omega) hl hjl hjpos hlpos
-          exact allBinSliceOk_mono (fun k hk =>
+          exact sliceFilteredFrom_mono (fun k hk =>
             hout (watchOff wvec j + k) (by
               rcases hd with h1 | h2
               · exact Or.inl (by omega)
               · exact Or.inr (by omega))) (hall j (by omega))
   · have hjl : j ≠ l := by omega
-    rw [watchOff_set_size_other hjl, watchSize_set_size_other hjl]
-    by_cases hj0 : watchSize wvec j = 0
-    · rw [hj0]; exact .empty
-    · have hjpos : 0 < watchSize wvec j := Nat.pos_of_ne_zero hj0
-      by_cases hl0 : sz = 0
-      · exact binFlushSliceOk_mono (fun k _ =>
-          hout (watchOff wvec j + k) (by rw [← hoff, ← hsz]; omega)) (hrem j (by omega) hj2)
-      · have hlpos : 0 < watchSize wvec l := by rw [← hsz]; omega
-        have hd := hlay.disjoint j l (by omega) hl hjl hjpos hlpos
-        exact binFlushSliceOk_mono (fun k hk =>
-          hout (watchOff wvec j + k) (by
-            rcases hd with h1 | h2
-            · exact Or.inl (by omega)
-            · exact Or.inr (by omega))) (hrem j (by omega) hj2)
+    obtain ⟨hj_off, hj_sz, hj_eq⟩ := hrem j (by omega) hj2
+    refine ⟨by rw [watchOff_set_size_other hjl, hj_off],
+      by rw [watchSize_set_size_other hjl, hj_sz], fun k hk => ?_⟩
+    have hjpos : 0 < watchSize wvec j := by omega
+    by_cases hl0 : sz = 0
+    · exact (hout (watchOff wvec0 j + k) (by rw [← hoff, ← hsz]; omega)).trans (hj_eq k hk)
+    · have hlpos : 0 < watchSize wvec l := by rw [← hsz]; omega
+      have hd := hlay.disjoint j l (by omega) hl hjl hjpos hlpos
+      have heq_out : wstk2[watchOff wvec0 j + k]? = wstk[watchOff wvec0 j + k]? :=
+        hout (watchOff wvec0 j + k) (by
+          rw [← hj_off]
+          rcases hd with h1 | h2
+          · exact Or.inl (by omega)
+          · exact Or.inr (by omega))
+      exact heq_out.trans (hj_eq k hk)
 
-private theorem ff_exit_nodefrag {hp : BitVec 64} {h : FullHdr} {F_cur : List (List Nat)}
+private theorem ff_exit_nodefrag {hp : BitVec 64} {h : FullHdr}
     {vs : ArrVals} {R : Mem 64 → Prop} {wvec wstk : List (BitVec 32)} {wu : BitVec 64}
     {m : Mem 64} {Q : Post []}
     (hb : WatchHdrBounds h) (hlen : ArrLensOk h watchPushArrs vs)
-    (hinv : FfOuterInv F_cur h.cur_vars.toNat h.max_vars.toNat h.wlen.toNat h.wcap.toNat
-      (2 * h.cur_vars.toNat) wvec wstk)
+    (hinv : FfOuterInv h.cur_vars.toNat h.max_vars.toNat h.wlen.toNat h.wcap.toNat
+      vs.watch_vec vs.watch_stk (2 * h.cur_vars.toNat) wvec wstk)
     (hm : FfMem hp h wu wvec wstk vs.wsort R m)
     (hQ : ∀ (wvec' wstk' wsort' : List (BitVec 32)) (wlen' wu' : BitVec 64) (m' : Mem 64),
       let h' := factorFlushHdr h wlen' wu'
       let vs' := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
       WatchHdrBounds h' → ArrLensOk h' watchPushArrs vs' →
-      (∀ (alen : Nat) (ar : List (BitVec 32)),
-        DenseWatchesInv F_cur h'.cur_vars.toNat alen h'.wlen.toNat ar wvec' wstk' ∧
-        FactorWatchesInv F_cur h'.cur_vars.toNat alen h'.wlen.toNat ar wvec' wstk') →
+      WatchStackLayout h'.cur_vars.toNat h'.wlen.toNat wvec' wstk' →
+      (∀ l < 2 * h'.cur_vars.toNat, ∀ k < watchSize wvec' l,
+        ∃ w0, wstk'[watchOff wvec' l + k]? = some w0 ∧
+          (w0 &&& 0x80000000#32) ≠ 0#32 ∧ w0 ≠ 0xFFFFFFFF#32 ∧
+          ∃ k0 < watchSize vs.watch_vec l,
+            vs.watch_stk[watchOff vs.watch_vec l + k0]? = some w0) →
       (Eq (h'.At hp) ⋆ ArrSet h' watchPushArrs vs' ⋆ R) m' → Q () m') :
     Q () m := by
   rcases hinv with ⟨_, hwv, hwl, hlay, hall, _⟩
@@ -280,25 +218,26 @@ private theorem ff_exit_nodefrag {hp : BitVec 64} {h : FullHdr} {F_cur : List (L
       (((vs.set .watch_vec wvec).set .watch_stk wstk).set .wsort vs.wsort) ⋆ R) m := by
     have hs : h.set_wlen h.wlen = h := by cases h; simp [FullHdr.set_wlen]
     exact ffMem_to_arrSet (by simpa [hs] using hm)
-  refine hQ wvec wstk vs.wsort h.wlen wu m hb' hlen' (fun alen ar => ⟨?_, ?_⟩) hm'
-  · exact ⟨hlay, fun l hl => allBinSliceOk_to_dense (hall l hl)⟩
-  · exact ⟨hlay, fun l hl => allBinSliceOk_to_factor (hall l hl)⟩
+  exact hQ wvec wstk vs.wsort h.wlen wu m hb' hlen' hlay hall hm'
 
-private theorem ff_exit_defrag {Γ : Env} {hp : BitVec 64} {h : FullHdr} {F_cur : List (List Nat)}
+private theorem ff_exit_defrag {Γ : Env} {hp : BitVec 64} {h : FullHdr}
     {vs : ArrVals} {R : Mem 64 → Prop} {wvec wstk : List (BitVec 32)} {wu : BitVec 64}
     {m : Mem 64} {Q : Post []} {X : XPost}
     (hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec)
     (hb : WatchHdrBounds h) (hlen : ArrLensOk h watchPushArrs vs)
-    (hinv : FfOuterInv F_cur h.cur_vars.toNat h.max_vars.toNat h.wlen.toNat h.wcap.toNat
-      (2 * h.cur_vars.toNat) wvec wstk)
+    (hinv : FfOuterInv h.cur_vars.toNat h.max_vars.toNat h.wlen.toNat h.wcap.toNat
+      vs.watch_vec vs.watch_stk (2 * h.cur_vars.toNat) wvec wstk)
     (hm : FfMem hp h wu wvec wstk vs.wsort R m)
     (hQ : ∀ (wvec' wstk' wsort' : List (BitVec 32)) (wlen' wu' : BitVec 64) (m' : Mem 64),
       let h' := factorFlushHdr h wlen' wu'
       let vs' := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
       WatchHdrBounds h' → ArrLensOk h' watchPushArrs vs' →
-      (∀ (alen : Nat) (ar : List (BitVec 32)),
-        DenseWatchesInv F_cur h'.cur_vars.toNat alen h'.wlen.toNat ar wvec' wstk' ∧
-        FactorWatchesInv F_cur h'.cur_vars.toNat alen h'.wlen.toNat ar wvec' wstk') →
+      WatchStackLayout h'.cur_vars.toNat h'.wlen.toNat wvec' wstk' →
+      (∀ l < 2 * h'.cur_vars.toNat, ∀ k < watchSize wvec' l,
+        ∃ w0, wstk'[watchOff wvec' l + k]? = some w0 ∧
+          (w0 &&& 0x80000000#32) ≠ 0#32 ∧ w0 ≠ 0xFFFFFFFF#32 ∧
+          ∃ k0 < watchSize vs.watch_vec l,
+            vs.watch_stk[watchOff vs.watch_vec l + k0]? = some w0) →
       (Eq (h'.At hp) ⋆ ArrSet h' watchPushArrs vs' ⋆ R) m' → Q () m') :
     Γ "kissat_defrag_vectors" [i64] [] (hp, ()) m (fun () m' => Q () m') X := by
   rcases hinv with ⟨_, hwv, hwl, hlay, hall, _⟩
@@ -333,18 +272,17 @@ private theorem ff_exit_defrag {Γ : Env} {hp : BitVec 64} {h : FullHdr} {F_cur 
   intro hb' hlen' hlay' _ hslice hm'
   rw [hd_eq] at hb' hlen' hlay' hm'
   have hall' : ∀ l < 2 * h.cur_vars.toNat,
-      AllBinSliceOk F_cur h.cur_vars.toNat wstk' l (watchOff wvec' l) (watchSize wvec' l) := by
+      SliceFilteredFrom vs.watch_vec vs.watch_stk l wstk'
+        (watchOff wvec' l) (watchSize wvec' l) := by
     intro l hl
     obtain ⟨hsz_eq, hcont⟩ := hslice l hl
     rw [hsz_eq]
-    exact allBinSliceOk_relocate (fun k hk => hcont k hk) (hall l hl)
+    exact sliceFilteredFrom_relocate (fun k hk => hcont k hk) (hall l hl)
   have hvs_eq : ((vs0.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort' =
       ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort' := by
     cases vs; rfl
   rw [hvs_eq] at hlen' hm'
-  refine hQ wvec' wstk' wsort' wlen' 0#64 m' hb' hlen' (fun alen ar => ⟨?_, ?_⟩) hm'
-  · exact ⟨hlay', fun l hl => allBinSliceOk_to_dense (hall' l hl)⟩
-  · exact ⟨hlay', fun l hl => allBinSliceOk_to_factor (hall' l hl)⟩
+  exact hQ wvec' wstk' wsort' wlen' 0#64 m' hb' hlen' hlay' hall' hm'
 
 /-- FrameCalc WP soundness proof for `kissat_factor_flush_large` against
 `Spec.Watch.factorFlushLargeSpec`. -/
@@ -352,7 +290,7 @@ public theorem kissat_factor_flush_large_wp (Γ : Env)
     (hDefrag : Γ.Has "kissat_defrag_vectors" defragVectorsSpec) :
     ∀ a m Q X, factorFlushLargeSpec a m Q X →
       Func.wp Γ kissat_factor_flush_large_body a m Q X := by
-  rintro ⟨hp, ⟨⟩⟩ m0 Q X ⟨h, F_cur, vs, R, hb, hlen, hbf, hm0, hQ⟩
+  rintro ⟨hp, ⟨⟩⟩ m0 Q X ⟨h, vs, R, hb, hlen, hlay0, hm0, hQ⟩
   have hmem0 := ffMem_of_arrSet hm0
   clear hm0
   have hmx := hb.max_vars_lt; have hwc := hb.wcap_lt; unfold dimacsBound at hmx hwc
@@ -370,15 +308,15 @@ public theorem kissat_factor_flush_large_wp (Γ : Env)
           (fun st => BitVec.ofNat 64 st.1) (fun st => 2 * h.cur_vars.toNat - st.1)
           (fun (l, wvec, wstk, wu) ml =>
             FfMem hp h wu wvec wstk vs.wsort R ml ∧
-            FfOuterInv F_cur h.cur_vars.toNat h.max_vars.toNat h.wlen.toNat h.wcap.toNat
-              l wvec wstk) ?_ ?_
+            FfOuterInv h.cur_vars.toNat h.max_vars.toNat h.wlen.toNat h.wcap.toNat
+              vs.watch_vec vs.watch_stk l wvec wstk) ?_ ?_
         · intro J hJ
           sym =>
             fsteps
             ftactic =>
               exact hJ (0, vs.watch_vec, vs.watch_stk, h.wusable) m0 ⟨hmem0,
-                Nat.zero_le _, hwv, hwl, hbf.layout,
-                fun _ hj => by omega, fun j _ hj => hbf.slices j hj⟩
+                Nat.zero_le _, hwv, hwl, hlay0,
+                fun _ hj => by omega, fun _ _ _ => ⟨rfl, rfl, fun _ _ => rfl⟩⟩
         · intro J ⟨l, wvec, wstk, wu⟩ ml ⟨hml, hinv_l⟩ ih
           rcases hinv_l with ⟨hl_le, hwv_l, hwl_l, hlay_l, hall_l, hrem_l⟩
           rw [Blocks.get_here]
@@ -397,14 +335,15 @@ public theorem kissat_factor_flush_large_wp (Γ : Env)
                 have hsz_eq : sz = wvec[2 * l + 1].toNat := by
                   unfold sz watchSize; rw [List.getElem?_eq_getElem hwv1, Option.getD_some]
                 have hbd_le : off + sz ≤ h.wlen.toNat := hbd
+                obtain ⟨hl_off0, hl_sz0, hl_eq0⟩ := hrem_l l (Nat.le_refl _) hl_lt
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
                       refine wp_join0 (fun m_next =>
                         ∃ wvec' wstk' wu',
                           FfMem hp h wu' wvec' wstk' vs.wsort R m_next ∧
-                          FfOuterInv F_cur h.cur_vars.toNat h.max_vars.toNat h.wlen.toNat
-                            h.wcap.toNat (l + 1) wvec' wstk') ?_ ?_
+                          FfOuterInv h.cur_vars.toNat h.max_vars.toNat h.wlen.toNat h.wcap.toNat
+                            vs.watch_vec vs.watch_stk (l + 1) wvec' wstk') ?_ ?_
                       · intro Js m_next ⟨wvec', wstk', wu', hm_n, hinv_n⟩
                         rw [Blocks.get_here]
                         sym =>
@@ -426,9 +365,8 @@ public theorem kissat_factor_flush_large_wp (Γ : Env)
                                   FfMem hp h wu wvec wstk1 vs.wsort R m1 ∧
                                   off ≤ q ∧ q ≤ p ∧ p ≤ off + sz ∧ wstk1.length = h.wcap.toNat ∧
                                   (∀ idx, idx < off ∨ p ≤ idx → wstk1[idx]? = wstk[idx]?) ∧
-                                  AllBinSliceOk F_cur h.cur_vars.toNat wstk1 l off (q - off) ∧
-                                  BinFlushSliceOk F_cur h.cur_vars.toNat wstk1 l p
-                                    (off + sz - p)) ?_ ?_
+                                  SliceFilteredFrom vs.watch_vec vs.watch_stk l wstk1 off
+                                    (q - off)) ?_ ?_
                               · intro J1 hJ1
                                 sym =>
                                   fsteps
@@ -440,11 +378,9 @@ public theorem kissat_factor_flush_large_wp (Γ : Env)
                                     rw [hoff_bv]
                                     exact hJ1 (off, off, wstk) ml
                                       ⟨hml, Nat.le_refl _, Nat.le_refl _, by omega, hwl_l,
-                                        fun _ _ => rfl, by rw [Nat.sub_self]; exact .empty,
-                                        by rw [show off + sz - off = sz by omega]
-                                           exact hrem_l l (Nat.le_refl _) hl_lt⟩
+                                        fun _ _ => rfl, fun k hk => by omega⟩
                               · intro J1 ⟨p, q, wstk1⟩ m1
-                                    ⟨hm1, hq_ge, hq_le, hp_le, hwl1, hout1, hbin1, hrem1⟩ ih1
+                                    ⟨hm1, hq_ge, hq_le, hp_le, hwl1, hout1, hfilt1⟩ ih1
                                 rw [Blocks.get_here]
                                 dsimp only
                                 sym =>
@@ -453,9 +389,6 @@ public theorem kissat_factor_flush_large_wp (Γ : Env)
                                       have hp_lt : p < off + sz := by
                                         rw [hoff_eq, hsz_eq]; exact ‹p < _ + _›
                                       have hp_w : p < wstk1.length := by omega
-                                      have hrem_pos : 0 < off + sz - p := by omega
-                                      obtain ⟨w0, _, hw0_at, htail, hbin_fn⟩ :=
-                                        binFlushSliceOk_step hrem_pos hrem1
                                       refine wp_join_state1 (t := i64)
                                         (α := Nat × List (BitVec 32))
                                         (fun st => BitVec.ofNat 64 st.1)
@@ -464,9 +397,9 @@ public theorem kissat_factor_flush_large_wp (Γ : Env)
                                           off ≤ q' ∧ q' ≤ p + 1 ∧ wstk'.length = h.wcap.toNat ∧
                                           (∀ idx, idx < off ∨ p + 1 ≤ idx →
                                             wstk'[idx]? = wstk[idx]?) ∧
-                                          AllBinSliceOk F_cur h.cur_vars.toNat wstk' l off
+                                          SliceFilteredFrom vs.watch_vec vs.watch_stk l wstk' off
                                             (q' - off)) ?_ ?_
-                                      · intro _ ⟨q', wstk'⟩ mn ⟨hmn, hq'1, hq'2, hwl', hout', hb'⟩
+                                      · intro _ ⟨q', wstk'⟩ mn ⟨hmn, hq'1, hq'2, hwl', hout', hf'⟩
                                         rw [Blocks.get_here]
                                         dsimp only
                                         sym =>
@@ -474,39 +407,53 @@ public theorem kissat_factor_flush_large_wp (Γ : Env)
                                           ftactic =>
                                             rw [show BitVec.ofNat 64 p + 1 = BitVec.ofNat 64 (p + 1)
                                               from (BitVec.ofNat_add _ _).symm]
-                                            refine ih1 (p + 1, q', wstk') mn (by omega)
-                                              ⟨hmn, hq'1, hq'2, by omega, hwl', hout', hb',
-                                                binFlushSliceOk_mono (fun k hk => ?_)
-                                                  (by simpa [show off + sz - p - 1 =
-                                                      off + sz - (p + 1)
-                                                    by omega] using htail)⟩
-                                            rw [hout' (p + 1 + k) (Or.inr (by omega))]
-                                            exact (hout1 (p + 1 + k) (Or.inr (by omega))).symm
+                                            exact ih1 (p + 1, q', wstk') mn (by omega)
+                                              ⟨hmn, hq'1, hq'2, by omega, hwl', hout', hf'⟩
                                       · intro Jk hJk
                                         sym =>
                                           fsteps_nogrp
                                           · ftactic =>
                                               have hq_w : q < wstk1.length := by omega
-                                              have hw0_eq : wstk1[p]'hp_w = w0 := by
-                                                have := List.getElem?_eq_getElem hp_w
-                                                rw [this] at hw0_at; exact Option.some.inj hw0_at
+                                              let w0 := wstk1[p]'hp_w
                                               have hfl : (w0 &&& 0x80000000#32) ≠ 0#32 := by
-                                                rw [← hw0_eq]; exact ‹_ ≠ 0#32›
-                                              obtain ⟨hne, hlt_o, hent_o⟩ := hbin_fn hfl
-                                              let wstk' := wstk1.set q (wstk1[p]'hp_w)
-                                              have hbin' : AllBinSliceOk F_cur h.cur_vars.toNat
-                                                  wstk' l off (q + 1 - off) := by
-                                                rw [show q + 1 - off = (q - off) + 1 by omega]
-                                                have hpre : AllBinSliceOk F_cur h.cur_vars.toNat
-                                                    wstk' l off (q - off) :=
-                                                  allBinSliceOk_mono (fun k hk => by
-                                                    dsimp only [wstk']
-                                                    exact List.getElem?_set_ne (by omega)) hbin1
-                                                refine allBinSliceOk_snoc hpre ?_
-                                                  hfl hne hlt_o hent_o
-                                                rw [show off + (q - off) = q by omega]
-                                                dsimp only [wstk']
-                                                rw [List.getElem?_set_self hq_w, hw0_eq]
+                                                exact ‹_ ≠ 0#32›
+                                              have hw0_at_wstk : wstk[p]? = some w0 := by
+                                                rw [← hout1 p (Or.inr (Nat.le_refl _))]
+                                                exact List.getElem?_eq_getElem hp_w
+                                              have hne : w0 ≠ 0xFFFFFFFF#32 := by
+                                                intro heq
+                                                have hns := hlay_l.no_sentinel l hl_lt (p - off)
+                                                  (by omega)
+                                                have hidx : watchOff wvec l + (p - off) = p := by
+                                                  change off + (p - off) = p; omega
+                                                rw [hidx, hw0_at_wstk, heq] at hns
+                                                exact hns rfl
+                                              have hw0_orig :
+                                                  vs.watch_stk[watchOff vs.watch_vec l +
+                                                    (p - off)]? = some w0 := by
+                                                have hidx : watchOff vs.watch_vec l + (p - off) =
+                                                    p := by
+                                                  rw [← hl_off0]
+                                                  change off + (p - off) = p; omega
+                                                rw [← hl_eq0 (p - off) (by rw [← hl_sz0]; omega),
+                                                  hidx, hw0_at_wstk]
+                                              let wstk' := wstk1.set q w0
+                                              have hfilt' : SliceFilteredFrom vs.watch_vec
+                                                  vs.watch_stk l wstk' off (q + 1 - off) := by
+                                                intro k hk
+                                                by_cases hkq : k = q - off
+                                                · subst hkq
+                                                  have hidx : off + (q - off) = q := by omega
+                                                  refine ⟨w0, ?_, hfl, hne, p - off,
+                                                    by rw [← hl_sz0]; omega, hw0_orig⟩
+                                                  dsimp only [wstk']
+                                                  rw [hidx, List.getElem?_set_self hq_w]
+                                                · obtain ⟨w1, h1, h2, h3, h4⟩ :=
+                                                    hfilt1 k (by omega)
+                                                  refine ⟨w1, ?_, h2, h3, h4⟩
+                                                  dsimp only [wstk']
+                                                  rw [List.getElem?_set_ne (by omega)]
+                                                  exact h1
                                               have hm_next :=
                                                 ‹(Eq ((h.set_wusable wu).toBytes.At hp) ⋆ _) _›
                                               have hpk_eq := ‹_ = wstk1.set q wstk1[p]›
@@ -525,7 +472,7 @@ public theorem kissat_factor_flush_large_wp (Γ : Env)
                                                       rcases hidx with h1 | h2
                                                       · exact Or.inl h1
                                                       · exact Or.inr (by omega)),
-                                                  hbin'⟩
+                                                  hfilt'⟩
                                           · ftactic =>
                                               exact hJk (q, wstk1) m1
                                                 ⟨hm1, hq_ge, by omega, hwl1,
@@ -533,7 +480,7 @@ public theorem kissat_factor_flush_large_wp (Γ : Env)
                                                     rcases hidx with h1 | h2
                                                     · exact Or.inl h1
                                                     · exact Or.inr (by omega)),
-                                                  hbin1⟩
+                                                  hfilt1⟩
                                   · ftactic =>
                                       have hp_eq : p = off + sz := by
                                         rw [← hoff_eq, ← hsz_eq] at *; omega
@@ -619,21 +566,21 @@ public theorem kissat_factor_flush_large_wp (Γ : Env)
                                                 by simpa only [FfMem, sep_assoc] using hm_next,
                                                 ff_step_keep_post hl_lt hcv hwv_l hwl2 hlay_l
                                                   rfl rfl hq_ge hq_le hsz32 hout1 hout2
-                                                  hbin1 hall_l hrem_l⟩
+                                                  hfilt1 hall_l hrem_l⟩
                           · ftactic =>
                               have hsz0 : sz = 0 := by rw [hsz_eq]; omega
                               refine ⟨wvec, wstk, wu, hml, by omega, hwv_l, hwl_l, hlay_l,
                                 fun j hj => ?_,
                                 fun j hj1 hj2 => hrem_l j (by omega) hj2⟩
                               by_cases hjl : j = l
-                              · subst hjl; change AllBinSliceOk F_cur h.cur_vars.toNat wstk j off sz
-                                rw [hsz0]; exact .empty
+                              · subst hjl; intro k hk; change k < sz at hk; omega
                               · exact hall_l j (by omega)
             · ftactic =>
                 have hl_eq : l = 2 * h.cur_vars.toNat := by omega
                 subst hl_eq
-                have hinv_end : FfOuterInv F_cur h.cur_vars.toNat h.max_vars.toNat
-                    h.wlen.toNat h.wcap.toNat (2 * h.cur_vars.toNat) wvec wstk :=
+                have hinv_end : FfOuterInv h.cur_vars.toNat h.max_vars.toNat
+                    h.wlen.toNat h.wcap.toNat vs.watch_vec vs.watch_stk
+                    (2 * h.cur_vars.toNat) wvec wstk :=
                   ⟨hl_le, hwv_l, hwl_l, hlay_l, hall_l, hrem_l⟩
                 sym =>
                   fsteps_nogrp
@@ -647,8 +594,9 @@ public theorem kissat_factor_flush_large_wp (Γ : Env)
                           · ftactic =>
                               refine LeanQbe.T.wp_call_of_spec _ _ ?_
                               refine ff_exit_defrag hDefrag hb hlen hinv_end hml ?_
-                              intro wvec' wstk' wsort' wlen' wu' m' _ _ hb' hlen' hinv' hm'
-                              have hq := hQ wvec' wstk' wsort' wlen' wu' m' hb' hlen' hinv' hm'
+                              intro wvec' wstk' wsort' wlen' wu' m' _ _ hb' hlen' hlay' hfilt' hm'
+                              have hq :=
+                                hQ wvec' wstk' wsort' wlen' wu' m' hb' hlen' hlay' hfilt' hm'
                               sym => fsteps; exact hJe m' hq
                           · ftactic =>
                               exact ff_exit_nodefrag hb hlen hinv_end hml hQ

@@ -5,23 +5,20 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_propagate_ignore
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_delayed_slow
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_delayed_watches
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_propagate_watch_overflow
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_get_watermark4
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_add_ticks
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_deactivate_variable
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_propagate_ignore_hot
 public import LeanQbe.T.Examples.Kissat.Src.PropSearch
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.EntryHelpers
-import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.OuterHelpers
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_propagate_ignore`
 (`Proofs.PropSearch.kissat_propagate_ignore`)
 
-Verifies `Src.PropSearch.kissat_propagate_ignore_body` against
-`Spec.PropSearch.propagateIgnoreSpec`.
+Trivial forwarding proof: `Src.PropSearch.kissat_propagate_ignore_body` forwards directly
+to `kissat_propagate_ignore_hot`, whose specification `propagateIgnoreHotSpec` is
+definitionally equal to `propagateIgnoreSpec`.
 -/
 
 set_option autoImplicit false
@@ -30,33 +27,18 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.PropSearch
 
 open LeanQbe.T
-open LeanQbe.T.Examples.Kissat.Spec.Float64
-open LeanQbe.T.Examples.Kissat.Spec.Tiers
-open LeanQbe.T.Examples.Kissat.Spec.Backtrack
+open LeanQbe.T.FC
+open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec.PropSearch
 open LeanQbe.T.Examples.Kissat.Src.PropSearch
 
-set_option maxRecDepth 4096 in
-private theorem kissat_propagate_ignore_body_eq (hp ignore_ref : BitVec 64) :
-    @kissat_propagate_ignore_body Val Cont (hp, ignore_ref, ()) =
-      propEntryExpr modeIgnore true (Arg.var ignore_ref) hp := rfl
-
-/-- FrameCalc WP soundness proof for `kissat_propagate_ignore`. -/
+/-- FrameCalc WP soundness proof for `kissat_propagate_ignore` (1-line forwarder to `_hot`). -/
 public theorem kissat_propagate_ignore_wp (Γ : Env)
-    (hWm : Γ.Has "kissat_get_watermark4" getWatermark4Spec)
-    (hAddTicks : Γ.Has "kissat_add_ticks" addTicksSpec)
-    (hFlushSlow : Γ.Has "kissat_flush_delayed_slow" flushDelayedSlowSpec)
-    (hFlushWatches : Γ.Has "kissat_flush_delayed_watches" flushDelayedWatchesSpec)
-    (hPushOvf : Γ.Has "kissat_propagate_watch_overflow" propagateWatchOverflowSpec)
-    (hDeact : Γ.Has "kissat_deactivate_variable" kissatDeactivateVariableSpec) :
+    (hHot : Γ.Has "kissat_propagate_ignore_hot" propagateIgnoreHotSpec) :
     ∀ a m Q X, propagateIgnoreSpec a m Q X →
       Func.wp Γ kissat_propagate_ignore_body a m Q X := by
-  rintro ⟨hp, ignore_ref, ⟨⟩⟩ m Q X
-    ⟨F0, F_cur, h, ext, vs, R, hm6, hb, hl, hcw, hwat, hnd, hdm, hm, hQ⟩
-  unfold Func.wp
-  rw [kissat_propagate_ignore_body_eq]
-  exact propEntryExpr_wp hWm (fun _ => hAddTicks) hFlushSlow hFlushWatches hPushOvf hDeact
-    hm6 hb hl hcw hwat hnd hdm (fun ht => by cases ht) rfl (Or.inl rfl) (fun _ hf => by cases hf)
-    (fun hf => by cases hf) hm hQ
+  rintro ⟨hp, ignore_ref, ⟨⟩⟩ m Q X hPre
+  unfold Func.wp kissat_propagate_ignore_body
+  exact LeanQbe.T.wp_call_of_spec _ _ (hHot (hp, ignore_ref, ()) m Q X hPre)
 
 end LeanQbe.T.Examples.Kissat.Proofs.PropSearch

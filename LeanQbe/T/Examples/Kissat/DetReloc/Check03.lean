@@ -45,7 +45,6 @@ def shard03Hints : Sym → BlockHints
         |>.insert 3 [kDataPtr])
         |>.insert 5 [kDataPtr])
   | "kissat_propagate_ignore_hot" => propLoopHints 0 5 8 11 13
-  | "kissat_propagate_ignore" => propLoopHints 0 5 8 11 13
   | "kissat_search_propagate" => propLoopHints 1 5 9 12 14
   | "kissat_propagate_beyond_conflicts" => propLoopHints 0 5 8 11 13
   | "kissat_sort_reducibles" =>
