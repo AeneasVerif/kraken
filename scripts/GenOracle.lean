@@ -6,34 +6,49 @@ Released under Apache 2.0 license as described in the file LICENSE.
 /-!
 # Unified Offline Build Oracle CLI (`scripts/GenOracle.lean`)
 
-Single entrypoint replacing the 12 per-ISA `*Oracle{X64,Arm64}.lean` CLIs and the
-arch-neutral `scripts/KissatOracle.lean` CLI. Delegates to `scripts/GenOracleX64.lean`
-or `scripts/GenOracleArm64.lean` so `Kraken.X64` and `Kraken.AArch64` stay in isolated
-Lean environments.
+Single entrypoint delegating to `scripts/GenOracleX64.lean` and/or `scripts/GenOracleArm64.lean`
+so `Kraken.X64` and `Kraken.AArch64` stay in isolated Lean environments.
 
 Usage:
-  `lake env lean --run scripts/GenOracle.lean <arch> <target> [<out-path>]`
-  `<arch>`   : `x64` | `arm64` | `common`
-  `<target>` : `arisca` | `bitblast` | `cec` | `cec-art` | `kissat` | `kissat-plain`
-               (for `common`: `kissat` emits arch-neutral plans & exports)
+  `lake env lean --run scripts/GenOracle.lean <arch> <target> [<out-path> ...]`
+  `<arch>`   : `x64` | `arm64` | `both` | `common`
+  `<target>` : `arisca` | `bitblast` | `cec` | `cec-art` | `cec-frontdoor` | `kissat` |
+               `kissat-plain` | `vibesat` | `lcnf-c0`
+               (for `common`: `kissat` | `kissat-detreloc`)
 -/
 
 set_option autoImplicit false
 
 private def usageText : String := String.intercalate "\n"
-  [ "Usage: lake env lean --run scripts/GenOracle.lean <arch> <target> [<out-path>]"
-  , "  <arch>   : x64 | arm64 | common"
-  , "  <target> : arisca | bitblast | cec | cec-art | kissat | kissat-plain"
-  , "             (for common: kissat)"
+  [ "Usage: lake env lean --run scripts/GenOracle.lean <arch> <target> [<out-path> ...]"
+  , "  <arch>   : x64 | arm64 | both | common"
+  , "  <target> : arisca | bitblast | cec | cec-art | cec-frontdoor | kissat |"
+  , "             kissat-plain | vibesat | lcnf-c0"
+  , "             (for common: kissat | kissat-detreloc)"
   , "  Options  : -h, --help" ]
 
 private def validTargets : List String :=
-  ["arisca", "bitblast", "cec", "cec-art", "kissat", "kissat-plain"]
+  [ "arisca", "bitblast", "cec", "cec-art", "cec-frontdoor"
+  , "kissat", "kissat-plain", "vibesat", "lcnf-c0" ]
 
-private def archScript : String → Option String
-  | "x64" | "amd64" | "common" | "neutral" => some "scripts/GenOracleX64.lean"
-  | "arm64" | "aarch64" => some "scripts/GenOracleArm64.lean"
+private def archScripts : String → Option (List String)
+  | "common" | "neutral" => some ["scripts/GenOracleCommon.lean"]
+  | "x64" | "amd64" => some ["scripts/GenOracleX64.lean"]
+  | "arm64" | "aarch64" => some ["scripts/GenOracleArm64.lean"]
+  | "both" => some ["scripts/GenOracleX64.lean", "scripts/GenOracleArm64.lean"]
   | _ => none
+
+private def runLeanScript (script effTarget : String) (tail : List String) : IO Unit := do
+  let hasLeanPath := match (← IO.getEnv "LEAN_PATH") with
+    | some v => !v.isEmpty
+    | none => false
+  let (cmd, cmdArgs) :=
+    if hasLeanPath then ("lean", #["--run", script, effTarget] ++ tail.toArray)
+    else ("lake", #["env", "lean", "--run", script, effTarget] ++ tail.toArray)
+  let child ← IO.Process.spawn { cmd := cmd, args := cmdArgs }
+  let rc ← child.wait
+  if rc != 0 then
+    IO.Process.exit rc.toUInt8
 
 def main (args : List String) : IO Unit := do
   if args.any (fun a => a == "-h" || a == "--help") then
@@ -42,30 +57,25 @@ def main (args : List String) : IO Unit := do
   match args with
   | [] => IO.println usageText
   | [arch] =>
-    if (archScript arch).isSome then
+    if (archScripts arch).isSome then
       throw (IO.userError s!"missing <target> for arch '{arch}'\n{usageText}")
     throw (IO.userError s!"unknown arch '{arch}'\n{usageText}")
   | arch :: target :: tail =>
-    let some script := archScript arch
+    let some scripts := archScripts arch
       | throw (IO.userError s!"unknown arch '{arch}'\n{usageText}")
     let isCommon := arch == "common" || arch == "neutral"
     let effTarget ←
       if isCommon then
         if target == "kissat" then pure "kissat-plans"
+        else if target == "kissat-detreloc" then pure "kissat-detreloc"
         else
-          let msg := s!"unknown common target '{target}' (expected 'kissat')\n{usageText}"
+          let msg :=
+            s!"unknown common target '{target}' (expected 'kissat' or 'kissat-detreloc')\n" ++
+            usageText
           throw (IO.userError msg)
       else
         if !validTargets.contains target then
           throw (IO.userError s!"unknown target '{target}'\n{usageText}")
         pure target
-    let hasLeanPath := match (← IO.getEnv "LEAN_PATH") with
-      | some v => !v.isEmpty
-      | none => false
-    let (cmd, cmdArgs) :=
-      if hasLeanPath then ("lean", #["--run", script, effTarget] ++ tail.toArray)
-      else ("lake", #["env", "lean", "--run", script, effTarget] ++ tail.toArray)
-    let child ← IO.Process.spawn { cmd := cmd, args := cmdArgs }
-    let rc ← child.wait
-    if rc != 0 then
-      IO.Process.exit rc.toUInt8
+    for script in scripts do
+      runLeanScript script effTarget tail

@@ -444,6 +444,72 @@ class GenBuildSegsTest(unittest.TestCase):
                 )
                 self.assertTrue(all(len(ln) <= 100 for ln in def_long.splitlines()))
 
+    def test_tree_groups_emits_checked_seg_groups_and_preserves_all_seg_chunks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            mpath = Path(tmp) / "tree.json"
+            mpath.write_text(
+                json.dumps(
+                    {
+                        "base_ns": "LeanQbeTest.T.ToyTree",
+                        "src_full_mod": "LeanQbeTest.T.ToySrc.Full",
+                        "src_full_mod_sym": "toyMod",
+                        "segs": [
+                            {"name": "S0", "src_mod": "A.S0", "fns": ["f0", "f1"]},
+                            {"name": "S1", "src_mod": "A.S1", "fns": ["f2"], "heavy_fns": ["f2"]},
+                            {"name": "S2", "src_mod": "A.S2", "fns": ["f3"]},
+                            {"name": "S3", "src_mod": "A.S3", "fns": ["f4"]},
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            mf = gbs.load_manifest(
+                REPO_ROOT,
+                mpath,
+                base_ns="unused",
+                src_full_mod="unused",
+                src_full_mod_sym="unused",
+                heavy_threshold=1000,
+                profile_path=None,
+                max_bound=2048,
+                max_dirs=600,
+                chunk_size=1,
+                tree_groups=2,
+            )
+            files = dict(gbs.build_plan(mf, ["amd64", "arm64"]))
+            for arch_dir, layout in (("Amd64", "x64Layout"), ("Arm64", "armLayout")):
+                full = files[f"LeanQbeTest/T/ToyTree/{arch_dir}/Full.lean"]
+                self.assertIn("def allSegChunks :", full)
+                self.assertIn("def group0Seg :", full)
+                self.assertIn("def group1Seg :", full)
+                self.assertIn("def group1ExtIn :", full)
+                self.assertNotIn("def group0ExtIn", full)
+                self.assertIn("LinkedCert.ofCheckedSegGroups allSegGroups", full)
+                self.assertIn(f"checkLinkMeta {layout}", full)
+                self.assertIn("And.intro rfl <| And.intro rfl <| trivial", full)
+                self.assertNotIn("LinkedCert.ofSegs", full)
+                self.assertTrue(all(len(ln) <= 100 for ln in full.splitlines()))
+
+            # Requesting more groups than chunks clamps cleanly to `len(seg_exprs)`.
+            mf_clamped = gbs.load_manifest(
+                REPO_ROOT,
+                mpath,
+                base_ns="unused",
+                src_full_mod="unused",
+                src_full_mod_sym="unused",
+                heavy_threshold=1000,
+                profile_path=None,
+                max_bound=2048,
+                max_dirs=600,
+                chunk_size=1,
+                tree_groups=99,
+            )
+            clamped_full = dict(gbs.build_plan(mf_clamped, ["amd64"]))[
+                "LeanQbeTest/T/ToyTree/Amd64/Full.lean"
+            ]
+            self.assertIn("def group3Seg :", clamped_full)
+            self.assertNotIn("def group4Seg :", clamped_full)
+
     def test_hysteresis_per_seg_threshold_cli_validation_and_idempotent_writes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tdir = Path(tmp)

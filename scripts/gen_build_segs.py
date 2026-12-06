@@ -1221,8 +1221,23 @@ def render_arch_heavy_fn(
     return "\n".join(lines)
 
 
+def _partition_balanced_groups(items: list[str], num_groups: int) -> list[list[str]]:
+    """Split `items` into `min(num_groups, len(items))` contiguous balanced non-empty slices."""
+    if not items or num_groups <= 1:
+        return [items] if items else []
+    eff = min(num_groups, len(items))
+    base, rem = divmod(len(items), eff)
+    groups: list[list[str]] = []
+    pos = 0
+    for idx in range(eff):
+        sz = base + (1 if idx < rem else 0)
+        groups.append(items[pos : pos + sz])
+        pos += sz
+    return groups
+
+
 def render_arch_full(mf: BuildManifest, arch: ArchInfo) -> str:
-    """Render `<Base>/{Amd64,Arm64}/Full.lean` assembling `LinkedCert.ofSegs`."""
+    """Render `<Base>/{Amd64,Arm64}/Full.lean` assembling `ofSegs` or `ofCheckedSegGroups`."""
     ns = f"{mf.base_ns}.{arch.dir_name}.Full"
     inl_full = f"{mf.base_ns}.Inl.Full"
 
@@ -1280,10 +1295,83 @@ def render_arch_full(mf: BuildManifest, arch: ArchInfo) -> str:
     for idx, se in enumerate(seg_exprs):
         comma = "," if idx + 1 < len(seg_exprs) else ""
         lines.append(f"  {se}{comma}")
+    lines.append("]")
+    lines.append("")
+
+    if mf.tree_groups > 0 and seg_exprs:
+        groups = _partition_balanced_groups(seg_exprs, mf.tree_groups)
+        seg_ty = f"SegChunks {arch.targ} {arch.lt} [] 0 {mf.max_bound}"
+        grp_ty = f"CheckedSegGroup {arch.targ} {arch.lt} [] 0 {mf.max_bound}"
+        for g_idx, g_items in enumerate(groups):
+            lines.append(f"@[expose] noncomputable def group{g_idx}Seg : {seg_ty} :=")
+            lines.append("  SegChunks.ofList [")
+            for idx, se in enumerate(g_items):
+                comma = "," if idx + 1 < len(g_items) else ""
+                lines.append(f"    {se}{comma}")
+            lines.append("  ]")
+            lines.append("")
+            if g_idx == 0:
+                ext_expr = "[]"
+            else:
+                prev_ext = "[]" if g_idx == 1 else f"group{g_idx - 1}ExtIn"
+                lines.append(f"@[expose] noncomputable def group{g_idx}ExtIn :")
+                lines.append("    List (SigEntry × Nat) :=")
+                lines.append(f"  chunksNextExt {prev_ext} group{g_idx - 1}Seg.chunks")
+                lines.append("")
+                ext_expr = f"group{g_idx}ExtIn"
+            lines.append(f"private theorem group{g_idx}_ext :")
+            lines.append(f"    checkChunksExt {ext_expr} group{g_idx}Seg.chunks = true := by")
+            lines.append("  t_kernel_rfl")
+            lines.append("")
+
+        lines.append("/-- Two-level `CheckedSegGroup` tree over `allSegChunks`. -/")
+        lines.append("@[expose] noncomputable def allSegGroups :")
+        lines.append(f"    List ({grp_ty}) := [")
+        for g_idx in range(len(groups)):
+            ext_expr = "[]" if g_idx == 0 else f"group{g_idx}ExtIn"
+            comma = "," if g_idx + 1 < len(groups) else ""
+            lines.append(f"  ⟨group{g_idx}Seg, {ext_expr}, group{g_idx}_ext⟩{comma}")
+        lines.append("]")
+        lines.append("")
+        chain_lines = wrap_line(
+            "  ",
+            ["And.intro rfl <|" for _ in range(len(groups))] + ["trivial"],
+            indent="    ",
+        )
+        lines.extend(
+            [
+                "private theorem allSegGroups_chained :",
+                "    CheckedSegGroup.chainedFrom [] allSegGroups :=",
+                *chain_lines,
+                "",
+                "/-- Function-list alignment between `inlMod` and `allSegGroups`. -/",
+                "theorem allSegs_fns_eq :",
+                "    inlMod.fns = SegChunks.allFns (allSegGroups.map (·.seg)) := by",
+                "  unfold inlMod",
+                f"  rw [{inl_full}.inlFns_eq]",
+                "  t_kernel_rfl",
+                "",
+                "/-- Whole-module symbol/size link metadata check across `allSegGroups`. -/",
+                "theorem allSegs_meta :",
+                f"    checkLinkMeta {arch.layout}",
+                "      (SegChunks.allChunks (allSegGroups.map (·.seg))) = true := by",
+                "  t_kernel_rfl",
+                "",
+                "/-- Whole-module verified `LinkedCert` assembled via `ofCheckedSegGroups`. -/",
+                "@[expose] noncomputable def fullCert :",
+                f"    LinkedCert {arch.targ} {arch.layout} {arch.lt} {arch.cl}",
+                f"      inlMod [] [] 0 {mf.max_bound} :=",
+                "  LinkedCert.ofCheckedSegGroups allSegGroups allSegs_fns_eq",
+                "    allSegGroups_chained allSegs_meta",
+                "",
+                f"end {ns}",
+                "",
+            ]
+        )
+        return "\n".join(lines)
+
     lines.extend(
         [
-            "]",
-            "",
             "/-- Function-list alignment between `inlMod` and `allSegChunks`. -/",
             "theorem allSegs_fns_eq :",
             "    inlMod.fns = SegChunks.allFns allSegChunks := by",
