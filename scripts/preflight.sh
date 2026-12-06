@@ -32,24 +32,70 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-echo "== preflight: 1. whitespace & conflict markers =="
+export GIT_OPTIONAL_LOCKS=0
+PREFLIGHT_TMP="$(mktemp -d "${TMPDIR:-/tmp}/preflight.XXXXXX")"
+STEP_NAMES=()
+STEP_HEADERS=()
+STEP_OUTS=()
+STEP_ERRS=()
+STEP_PIDS=()
+
+_cleanup_preflight() {
+  local pid
+  for pid in "${STEP_PIDS[@]:-}"; do
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      pkill -P "$pid" 2>/dev/null || true
+      kill "$pid" 2>/dev/null || true
+    fi
+  done
+  wait 2>/dev/null || true
+  rm -rf "$PREFLIGHT_TMP"
+}
+trap _cleanup_preflight EXIT
+
+HAS_BASE_COMMIT=0
 if git rev-parse --verify "${BASE}^{commit}" >/dev/null 2>&1; then
-  git diff --check "$BASE"
-else
-  git diff --check
+  HAS_BASE_COMMIT=1
 fi
 
-echo "== preflight: 1b. commit-message #[0-9]+ guard (<1s) =="
-if git rev-parse --verify "${BASE}^{commit}" >/dev/null 2>&1; then
+launch_step() {
+  local name="$1"
+  local header="$2"
+  shift 2
+  local idx="${#STEP_NAMES[@]}"
+  local out_f="$PREFLIGHT_TMP/step_${idx}.out"
+  local err_f="$PREFLIGHT_TMP/step_${idx}.err"
+  STEP_NAMES+=("$name")
+  STEP_HEADERS+=("$header")
+  STEP_OUTS+=("$out_f")
+  STEP_ERRS+=("$err_f")
+  ( "$@" ) >"$out_f" 2>"$err_f" &
+  STEP_PIDS+=($!)
+}
+
+step_1_whitespace() {
+  if [ "$HAS_BASE_COMMIT" -eq 1 ]; then
+    git diff --check "$BASE"
+  else
+    git diff --check
+  fi
+}
+
+step_1b_commit_msgs() {
+  if [ "$HAS_BASE_COMMIT" -ne 1 ]; then
+    return 0
+  fi
   timeout 15 python3 -B - "$BASE" <<'PY'
 import re, subprocess, sys
 base = sys.argv[1]
 pat = re.compile(r"(?:^|[^0-9A-Za-z_])#[0-9]+")
 merge_pfx = re.compile(r"^Merge PR #[0-9]+:")
-revs = subprocess.check_output(["git", "rev-list", f"{base}..HEAD"], text=True).split()
+raw = subprocess.check_output(["git", "log", "-z", "--format=%H%n%B", f"{base}..HEAD"], text=True)
 bad = []
-for sha in revs:
-    msg = subprocess.check_output(["git", "log", "-n1", "--format=%B", sha], text=True)
+for rec in raw.split("\0"):
+    if not rec:
+        continue
+    sha, _, msg = rec.partition("\n")
     subj, _, rest = msg.partition("\n")
     cleaned_subj = merge_pfx.sub("", subj, count=1)
     for ln_idx, ln in enumerate([cleaned_subj, *rest.splitlines()], 1):
@@ -62,10 +108,12 @@ if bad:
         print(f"  {b}", file=sys.stderr)
     sys.exit(1)
 PY
-fi
+}
 
-echo "== preflight: 1c. large-file git-history guard (<1s) =="
-timeout 15 python3 -B - "$BASE" "$ROOT" <<'PY'
+step_1c_large_files() {
+  timeout 15 python3 -B - "$BASE" "$ROOT" <<'PY'
+import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -116,19 +164,54 @@ if untracked_res.returncode == 0:
         if raw_b:
             candidates.add(raw_b.decode("utf-8"))
 
-errs: list[str] = []
+root_str = os.fspath(root)
+oversized: list[tuple[str, int, int]] = []
 for rel in sorted(candidates):
-    p = root / rel
-    if not p.is_file():
+    full_str = os.path.join(root_str, rel)
+    if not os.path.isfile(full_str):
         continue
-    new_size = p.stat().st_size
+    new_size = os.path.getsize(full_str)
     limit = LEAN_LIMIT if rel.endswith(".lean") else NON_LEAN_LIMIT
-    old_size: int | None = None
-    if base_ref is not None:
+    if new_size > limit:
+        oversized.append((rel, new_size, limit))
+
+old_sizes: dict[str, int] = {}
+if oversized and base_ref is not None:
+    batch_rels = [rel for rel, _, _ in oversized if "\n" not in rel]
+    nl_rels = [rel for rel, _, _ in oversized if "\n" in rel]
+    for rel in nl_rels:
         sz_res = run_git("cat-file", "-s", f"{base_ref}:{rel}")
         if sz_res.returncode == 0 and sz_res.stdout.strip().isdigit():
-            old_size = int(sz_res.stdout.strip())
-    if new_size > limit and (old_size is None or new_size > old_size):
+            old_sizes[rel] = int(sz_res.stdout.strip())
+    if batch_rels:
+        payload = "\n".join(f"{base_ref}:{rel}" for rel in batch_rels) + "\n"
+        proc = subprocess.run(
+            ["git", "-C", root_str, "cat-file", "--batch-check=%(objecttype) %(objectsize)"],
+            input=payload,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if proc.returncode == 0:
+            lines = proc.stdout.splitlines()
+            for rel, line in zip(batch_rels, lines):
+                parts = line.rsplit(" ", 1)
+                if (
+                    len(parts) == 2
+                    and parts[0] in ("blob", "tree", "commit", "tag")
+                    and parts[1].isdigit()
+                ):
+                    old_sizes[rel] = int(parts[1])
+        else:
+            for rel in batch_rels:
+                sz_res = run_git("cat-file", "-s", f"{base_ref}:{rel}")
+                if sz_res.returncode == 0 and sz_res.stdout.strip().isdigit():
+                    old_sizes[rel] = int(sz_res.stdout.strip())
+
+errs: list[str] = []
+for rel, new_size, limit in oversized:
+    old_size = old_sizes.get(rel)
+    if old_size is None or new_size > old_size:
         kind = ".lean" if rel.endswith(".lean") else "non-.lean"
         old_desc = "new" if old_size is None else f"was {old_size} B"
         errs.append(
@@ -142,147 +225,9 @@ if errs:
         print(f"  {e}", file=sys.stderr)
     sys.exit(1)
 PY
+}
 
-echo "== preflight: 2. firewall & strict hub sync (<1s) =="
-timeout 30 python3 -B scripts/check_firewall.py --root "$ROOT" --require-isa --data-proof --purity-ref
-timeout 30 python3 -B scripts/sync_hubs.py --root "$ROOT" --check --strict
-
-echo "== preflight: 3. changed .lean hygiene (tokens, <2500 LOC, <=450L/decl, <=100c all, tracked imports, @[expose], P0-5) =="
-timeout 30 python3 -B scripts/lean_imports.py preflight-hygiene "$BASE" "$ROOT"
-
-echo "== preflight: 3b. P0-1 TCB diff guard (unsafe) & C0 per-function Spec/Proofs guards (<1s) =="
-timeout 30 python3 -B - "$BASE" "$ROOT" <<'PY'
-import re
-import sys
-from pathlib import Path
-
-base = sys.argv[1]
-root = Path(sys.argv[2]).resolve()
-sys.path.insert(0, str(root / "scripts"))
-from c0_layout import check_changed_file, check_legacy_ratchet  # noqa: E402
-from lean_imports import (  # noqa: E402
-    UNSAFE_ALLOWLIST,
-    is_kraken_path,
-    parse_diff_changed_lines,
-    run_git as _run_git,
-    strip_lean_code,
-)
-
-UNSAFE_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9_'.])unsafe(?![A-Za-z0-9_'])")
-
-
-def run_git(*args: str, text: bool = True):
-    return _run_git(root, *args, text=text)
-
-
-def add_full_file_lines(changed_lines_map: dict[str, set[int]], *git_args: str) -> None:
-    res = run_git(*git_args, text=False)
-    if res.returncode != 0:
-        return
-    for raw_b in res.stdout.split(b"\0"):
-        if not raw_b:
-            continue
-        rel = raw_b.decode("utf-8")
-        if rel not in changed_lines_map:
-            p = root / rel
-            if p.is_file():
-                n_lines = len(p.read_text(encoding="utf-8").splitlines())
-                changed_lines_map[rel] = set(range(1, n_lines + 1))
-
-
-base_ref: str | None = None
-if run_git("rev-parse", "--verify", f"{base}^{{commit}}").returncode == 0:
-    mb = run_git("merge-base", base, "HEAD")
-    base_ref = mb.stdout.strip() if (mb.returncode == 0 and mb.stdout.strip()) else base
-elif run_git("rev-parse", "--verify", "HEAD^{commit}").returncode == 0:
-    base_ref = "HEAD"
-
-changed_lines_map: dict[str, set[int]] = {}
-if base_ref is not None:
-    diff_res = run_git(
-        "-c", "core.quotepath=false",
-        "diff", "-U0", "--no-renames", "--diff-filter=ACMR",
-        "--src-prefix=a/", "--dst-prefix=b/",
-        base_ref, "--", "*.lean",
-    )
-    if diff_res.returncode == 0:
-        changed_lines_map.update(parse_diff_changed_lines(diff_res.stdout))
-    name_res = run_git(
-        "-c", "core.quotepath=false",
-        "diff", "--name-only", "-z", "--no-renames", "--diff-filter=ACMR",
-        base_ref, "--", "*.lean",
-        text=False,
-    )
-    if name_res.returncode == 0:
-        for raw_b in name_res.stdout.split(b"\0"):
-            if raw_b:
-                changed_lines_map.setdefault(raw_b.decode("utf-8"), set())
-else:
-    add_full_file_lines(changed_lines_map, "ls-files", "-z", "--cached", "--", "*.lean")
-
-add_full_file_lines(
-    changed_lines_map, "ls-files", "-z", "--others", "--exclude-standard", "--", "*.lean"
-)
-
-errs: list[str] = []
-cfn_cache: dict[tuple[str, str], frozenset[str] | None] = {}
-for rel in sorted(changed_lines_map):
-    if rel.startswith(("bv_decide_qbe/", "archive/")) or is_kraken_path(rel):
-        continue
-    p = root / rel
-    if not p.is_file():
-        continue
-    changed_lines = changed_lines_map[rel]
-    raw_text = p.read_text(encoding="utf-8")
-    raw_lines = raw_text.splitlines()
-    cleaned_lines = strip_lean_code(raw_text).splitlines()
-    while len(cleaned_lines) < len(raw_lines):
-        cleaned_lines.append("")
-
-    changed_code = [
-        (ln, cleaned_lines[ln - 1].strip())
-        for ln in sorted(changed_lines)
-        if 1 <= ln <= len(cleaned_lines) and cleaned_lines[ln - 1].strip()
-    ]
-    for ln, code in changed_code:
-        if UNSAFE_TOKEN_RE.search(code):
-            if rel == "scripts/AuditAxioms.lean" and "unsafe enableInitializersExecution" in code:
-                continue
-            if rel in UNSAFE_ALLOWLIST:
-                continue
-            errs.append(f"{rel}:{ln}: forbidden TCB token `unsafe` in `{code[:90]}`")
-
-    errs.extend(
-        check_changed_file(
-            rel,
-            raw_text,
-            cleaned_lines,
-            changed_lines,
-            root,
-            raw_lines=raw_lines,
-            cfn_cache=cfn_cache,
-            fail_on_gf_r7=True,
-        )
-    )
-
-errs.extend(check_legacy_ratchet(changed_lines_map, base_ref, root, cfn_cache=cfn_cache))
-
-if errs:
-    print("\n".join(f"FAIL: {e}" for e in errs[:40]), file=sys.stderr)
-    sys.exit(1)
-print(f"preflight P0-1 / Kissat guards: OK ({len(changed_lines_map)} changed .lean file(s))")
-PY
-
-# 3c. README claims & manifest soundness guard (<0.5s; skipped in minimal sandbox tests where the
-# helper script isn't staged into the temporary git worktree).
-if [ -f "$ROOT/scripts/check_readme_claims.py" ]; then
-  echo "== preflight: 3c. README soundness claims & manifest guard (<1s) =="
-  timeout 15 python3 -B "$ROOT/scripts/check_readme_claims.py" --root "$ROOT" --fast
-fi
-
-# 3c2. Static headlines.d/ module-existence & duplicate guard (<0.1s).
-if [ -d "$ROOT/scripts/headlines.d" ]; then
-  echo "== preflight: 3c2. headlines.d/ static module & duplicate guard (<1s) =="
+step_3c2_headlines() {
   timeout 15 python3 -B - "$ROOT" <<'PY'
 import sys
 from pathlib import Path
@@ -296,12 +241,12 @@ if errs:
         print(f"  {e}", file=sys.stderr)
     sys.exit(1)
 PY
-fi
+}
 
-# 3c3. Claims X64/Arm64 parity guard when LeanQbe/Claims/ changes (<0.2s).
-if [ -f "$ROOT/scripts/check_claims_parity.py" ]; then
+step_3c3_claims_parity() {
+  local claims_changed
   claims_changed="$({
-    if git rev-parse --verify "${BASE}^{commit}" >/dev/null 2>&1; then
+    if [ "$HAS_BASE_COMMIT" -eq 1 ]; then
       git diff --name-only "$BASE" -- LeanQbe/Claims/ 2>/dev/null || true
     else
       git diff --name-only HEAD -- LeanQbe/Claims/ 2>/dev/null || true
@@ -312,42 +257,88 @@ if [ -f "$ROOT/scripts/check_claims_parity.py" ]; then
     echo "== preflight: 3c3. LeanQbe/Claims/ X64/Arm64 parity guard (<1s) =="
     timeout 15 python3 -B "$ROOT/scripts/check_claims_parity.py" --root "$ROOT"
   fi
-fi
+}
 
-# 3d. Zero-dep `native/` TCB guard (Init-only, <=40 C lines, 0 `import all LeanQbeNative` repo-wide).
-if [ -f "$ROOT/native/check.sh" ]; then
-  echo "== preflight: 3d. native/ TCB & import-all guard (<1s) =="
-  timeout 30 bash "$ROOT/native/check.sh" --static-only
-fi
+step_4_kissat_c0() {
+  local kissat_c0_changed
+  kissat_c0_changed="$({
+    if [ "$HAS_BASE_COMMIT" -eq 1 ]; then
+      git diff --name-only --diff-filter=ACMR "$BASE" -- LeanQbe/T/Examples/Kissat 2>/dev/null || true
+    else
+      git diff --name-only --diff-filter=ACMR HEAD -- LeanQbe/T/Examples/Kissat 2>/dev/null || true
+    fi
+    git ls-files --others --exclude-standard LeanQbe/T/Examples/Kissat 2>/dev/null || true
+  } | sort -u \
+    | grep -E '^LeanQbe/T/Examples/Kissat/(Src/)?[^/]*\.lean$' \
+    | grep -vE '(Proof|Lemmas|Spec|Arena|Inl|Hub|Bridge|Nv|SatSound)[0-9]*\.lean$' || true)"
 
-# 3e. Pack64VM primary switch-cliff & disasm guard (<1s; gracefully skips `.o` when unbuilt).
-if [ -f "$ROOT/scripts/check_pack64_vm.py" ]; then
-  echo "== preflight: 3e. Pack64VM primary switch-cliff & disasm guard (<1s) =="
-  timeout 30 python3 -B "$ROOT/scripts/check_pack64_vm.py" --root "$ROOT"
-fi
-
-# 4. If any Kissat C0 source changed, run <1s C99 extract + clang syntax/warning check!
-kissat_c0_changed="$({
-  if git rev-parse --verify "${BASE}^{commit}" >/dev/null 2>&1; then
-    git diff --name-only --diff-filter=ACMR "$BASE" 2>/dev/null || true
-  else
-    git diff --name-only --diff-filter=ACMR HEAD 2>/dev/null || true
+  if [ -n "$kissat_c0_changed" ]; then
+    echo "== preflight: 4. Kissat C0-direct C99 syntax & warning fail-fast (<1s) =="
+    local tmp_c="$PREFLIGHT_TMP/preflight-c0.c"
+    local tgt="fidelity"
+    timeout 30 python3 -B bench/kissat/extract_c0_direct.py --target "$tgt" --out "$tmp_c"
+    timeout 30 clang -std=c99 -O2 -fwrapv -fno-strict-aliasing -Wall -Wextra -Werror \
+      -Wno-unused-variable -ILeanQbe/T/Frontend/C0 -fsyntax-only "$tmp_c"
+    echo "preflight C0-direct ($tgt): OK (c0_sha256=$(sha256sum "$tmp_c" | awk '{print $1}'))"
   fi
-  git ls-files --others --exclude-standard LeanQbe/T/Examples/Kissat 2>/dev/null || true
-} | sort -u \
-  | grep -E '^LeanQbe/T/Examples/Kissat/(Src/)?[^/]*\.lean$' \
-  | grep -vE '(Proof|Lemmas|Spec|Arena|Inl|Hub|Bridge|Nv|SatSound)[0-9]*\.lean$' || true)"
+}
 
-if [ -n "$kissat_c0_changed" ]; then
-  echo "== preflight: 4. Kissat C0-direct C99 syntax & warning fail-fast (<1s) =="
-  TMP_C="$(mktemp "${TMPDIR:-/tmp}/preflight-c0.XXXXXX.c")"
-  trap 'rm -f "$TMP_C"' EXIT
-  TGT="fidelity"
-  timeout 30 python3 -B bench/kissat/extract_c0_direct.py --target "$TGT" --out "$TMP_C"
-  timeout 30 clang -std=c99 -O2 -fwrapv -fno-strict-aliasing -Wall -Wextra -Werror \
-    -Wno-unused-variable -ILeanQbe/T/Frontend/C0 -fsyntax-only "$TMP_C"
-  echo "preflight C0-direct ($TGT): OK (c0_sha256=$(sha256sum "$TMP_C" | awk '{print $1}'))"
+launch_step "1" "== preflight: 1. whitespace & conflict markers ==" step_1_whitespace
+launch_step "1b" "== preflight: 1b. commit-message #[0-9]+ guard (<1s) ==" step_1b_commit_msgs
+launch_step "1c" "== preflight: 1c. large-file git-history guard (<1s) ==" step_1c_large_files
+launch_step "2a" "== preflight: 2. firewall & strict hub sync (<1s) ==" \
+  timeout 30 python3 -B scripts/check_firewall.py --root "$ROOT" --require-isa --data-proof --purity-ref
+launch_step "2b" "" \
+  timeout 30 python3 -B scripts/sync_hubs.py --root "$ROOT" --check --strict
+launch_step "3" "== preflight: 3. changed .lean hygiene (tokens, <2500 LOC, <=450L/decl, <=100c all, tracked imports, @[expose], P0-5) ==" \
+  timeout 30 python3 -B scripts/lean_imports.py preflight-hygiene "$BASE" "$ROOT"
+launch_step "3b" "== preflight: 3b. P0-1 TCB diff guard (unsafe) & C0 per-function Spec/Proofs guards (<1s) ==" \
+  timeout 30 python3 -B scripts/lean_imports.py preflight-tcb-c0 "$BASE" "$ROOT"
+
+if [ -f "$ROOT/scripts/check_readme_claims.py" ]; then
+  launch_step "3c" "== preflight: 3c. README soundness claims & manifest guard (<1s) ==" \
+    timeout 15 python3 -B "$ROOT/scripts/check_readme_claims.py" --root "$ROOT" --fast
 fi
+
+if [ -d "$ROOT/scripts/headlines.d" ]; then
+  launch_step "3c2" "== preflight: 3c2. headlines.d/ static module & duplicate guard (<1s) ==" \
+    step_3c2_headlines
+fi
+
+if [ -f "$ROOT/scripts/check_claims_parity.py" ]; then
+  launch_step "3c3" "" step_3c3_claims_parity
+fi
+
+if [ -f "$ROOT/native/check.sh" ]; then
+  launch_step "3d" "== preflight: 3d. native/ TCB & import-all guard (<1s) ==" \
+    timeout 30 bash "$ROOT/native/check.sh" --static-only
+fi
+
+if [ -f "$ROOT/scripts/check_pack64_vm.py" ]; then
+  launch_step "3e" "== preflight: 3e. Pack64VM primary switch-cliff & disasm guard (<1s) ==" \
+    timeout 30 python3 -B "$ROOT/scripts/check_pack64_vm.py" --root "$ROOT"
+fi
+
+launch_step "4" "" step_4_kissat_c0
+
+for i in "${!STEP_PIDS[@]}"; do
+  pid="${STEP_PIDS[$i]}"
+  rc=0
+  wait "$pid" || rc=$?
+  STEP_PIDS[$i]=""
+  if [ -n "${STEP_HEADERS[$i]}" ]; then
+    echo "${STEP_HEADERS[$i]}"
+  fi
+  if [ -s "${STEP_OUTS[$i]}" ]; then
+    cat "${STEP_OUTS[$i]}"
+  fi
+  if [ -s "${STEP_ERRS[$i]}" ]; then
+    cat "${STEP_ERRS[$i]}" >&2
+  fi
+  if [ "$rc" -ne 0 ]; then
+    exit "$rc"
+  fi
+done
 
 if [ "$RUN_KISSAT" -eq 1 ]; then
   echo "== preflight: 5. Kissat dual-arch fast preflight gate =="
