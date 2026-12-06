@@ -108,67 +108,85 @@ def applyARStep {rs : List Ty} (next : Nat) (foldDisp : Bool) {ts : List Ty} (st
             (.let_ (op2 (.add (.bits n)) (.var 0) (.imm disp)) k))
       (mk, next + 1, inDepth + 1,
         insertTupEnv (ts := [.bits n]) inDepth inEnv (v, ()), outDepth + 3)
+  | _, .addrAddDisp n base scaled outD disp =>
+    let v : ARVal K (.bits n) := ARVal.fresh (outDepth + 1) next outD
+    let mk := fun k =>
+      TFlat.let_ (op2 (.add (.bits n)) (idxArg outDepth base) (idxArg outDepth scaled))
+        (.let_ (op2 (.add (.bits n)) (.var 0) (.imm disp)) k)
+    (mk, next + 1, inDepth + 1,
+      insertTupEnv (ts := [.bits n]) inDepth inEnv (v, ()), outDepth + 2)
+  | _, .addrShlDisp n base idx outD sh _ disp =>
+    let v : ARVal K (.bits n) := ARVal.fresh (outDepth + 2) next outD
+    let mk := fun k =>
+      TFlat.let_ (op2 (.shl (.bits n)) (idxArg outDepth idx) (.imm (BitVec.ofNat n sh)))
+        (.let_ (op2 (.add (.bits n)) (idxArg (outDepth + 1) base) (.var 0))
+          (.let_ (op2 (.add (.bits n)) (.var 0) (.imm disp)) k))
+    (mk, next + 1, inDepth + 1,
+      insertTupEnv (ts := [.bits n]) inDepth inEnv (v, ()), outDepth + 3)
 
 mutual
 /-- Native `TFlat` linear sweep matching `addrRangeSweep`. -/
-def addrRangeSweepFlat {rs : List Ty} (curD next : Nat) (plan : LoopTree) :
-    TFlat rs → Nat → Trie ((t : Ty) × ARVal K t) → Nat → TFlat rs
-  | .let_ (ts := ts) op k, inDepth, inEnv, outDepth =>
+def addrRangeSweepFlat {rs : List Ty} (curD next : Nat) (plan : LoopTree)
+    (tf : TFlat rs) (inDepth : Nat) (inEnv : Trie ((t : Ty) × ARVal K t)) (outDepth : Nat)
+    (sameDepth : Bool := false) : TFlat rs :=
+  match tf with
+  | .let_ (ts := ts) op k =>
     let arOp : Op (ARVal K) ts := ⟨op.code, resolveEnvArgs inDepth inEnv op.args⟩
     let (mk, next', inDepth', inEnv', outDepth') :=
-      applyARStep next plan.foldDisp (arOp.arStep curD next) inDepth inEnv outDepth
-    mk (addrRangeSweepFlat curD next' plan.step1 k inDepth' inEnv' outDepth')
-  | .load t a k, inDepth, inEnv, outDepth =>
+      applyARStep next plan.foldDisp (arOp.arStep curD next sameDepth) inDepth inEnv outDepth
+    mk (addrRangeSweepFlat curD next' plan.step1 k inDepth' inEnv' outDepth' sameDepth)
+  | .load t a k =>
     let a' := (resolveEnvArg inDepth inEnv a).arOut
     let inEnv' := inEnv.insert inDepth ⟨t, ARVal.fresh outDepth next curD⟩
     .load t (idxArg outDepth a')
-      (addrRangeSweepFlat curD (next + 1) plan.step1 k (inDepth + 1) inEnv' (outDepth + 1))
-  | .store v a k, inDepth, inEnv, outDepth =>
+      (addrRangeSweepFlat curD (next + 1) plan.step1 k
+        (inDepth + 1) inEnv' (outDepth + 1) sameDepth)
+  | .store v a k =>
     let v' := (resolveEnvArg inDepth inEnv v).arOut
     let a' := (resolveEnvArg inDepth inEnv a).arOut
     .store (idxArg outDepth v') (idxArg outDepth a')
-      (addrRangeSweepFlat curD next plan.step1 k inDepth inEnv outDepth)
-  | .call f bs args k, inDepth, inEnv, outDepth =>
+      (addrRangeSweepFlat curD next plan.step1 k inDepth inEnv outDepth sameDepth)
+  | .call f bs args k =>
     let args' := tupArOut (resolveEnvArgs inDepth inEnv args)
     let wrapped := freshARVals curD bs (Tup.levels bs outDepth) next
     .call f bs (idxArgs outDepth args')
       (addrRangeSweepFlat curD (next + bs.length) plan.step1 k
-        (inDepth + bs.length) (insertTupEnv inDepth inEnv wrapped) (outDepth + bs.length))
-  | .jnz c t e, inDepth, inEnv, outDepth =>
+        (inDepth + bs.length) (insertTupEnv inDepth inEnv wrapped) (outDepth + bs.length) sameDepth)
+  | .jnz c t e =>
     let (pt, pe) := plan.step2
     match (resolveEnvArg inDepth inEnv c).arOut with
-    | .imm true => addrRangeSweepFlat curD next pt t inDepth inEnv outDepth
-    | .imm false => addrRangeSweepFlat curD next pe e inDepth inEnv outDepth
+    | .imm true => addrRangeSweepFlat curD next pt t inDepth inEnv outDepth sameDepth
+    | .imm false => addrRangeSweepFlat curD next pe e inDepth inEnv outDepth sameDepth
     | .var v =>
       .jnz (idxArg outDepth (.var v))
-        (addrRangeSweepFlat curD next pt t inDepth inEnv outDepth)
-        (addrRangeSweepFlat curD next pe e inDepth inEnv outDepth)
-  | .jump j args, inDepth, inEnv, outDepth =>
+        (addrRangeSweepFlat curD next pt t inDepth inEnv outDepth sameDepth)
+        (addrRangeSweepFlat curD next pe e inDepth inEnv outDepth sameDepth)
+  | .jump j args =>
     .jump j (idxArgs outDepth (tupArOut (resolveEnvArgs inDepth inEnv args)))
-  | .ret vs, inDepth, inEnv, outDepth =>
+  | .ret vs =>
     .ret (idxArgs outDepth (tupArOut (resolveEnvArgs inDepth inEnv vs)))
-  | .exit f args, inDepth, inEnv, outDepth =>
+  | .exit f args =>
     .exit f (idxArgs outDepth (tupArOut (resolveEnvArgs inDepth inEnv args)))
-  | .hlt, _, _, _ => .hlt
-  | .group bodies k, inDepth, inEnv, outDepth =>
+  | .hlt => .hlt
+  | .group bodies k =>
     let (bsPlan, kPlan) := plan.stepGroup
     .group
-      (addrRangeSweepBFlat curD next bsPlan bodies inDepth inEnv outDepth)
-      (addrRangeSweepFlat curD next kPlan k inDepth inEnv outDepth)
+      (addrRangeSweepBFlat curD next bsPlan bodies inDepth inEnv outDepth sameDepth)
+      (addrRangeSweepFlat curD next kPlan k inDepth inEnv outDepth sameDepth)
 
 /-- Block-list companion of `addrRangeSweepFlat`. -/
 def addrRangeSweepBFlat {rs : List Ty} (curD next : Nat) (bsPlan : LoopBlocks) :
     {sig : List (List Ty)} → TBlocks rs sig → Nat → Trie ((t : Ty) × ARVal K t) → Nat →
-    TBlocks rs sig
-  | _, .nil, _, _, _ => .nil
-  | _, .cons (ts := ts) b bs, inDepth, inEnv, outDepth =>
+    (sameDepth : Bool := false) → TBlocks rs sig
+  | _, .nil, _, _, _, _ => .nil
+  | _, .cons (ts := ts) b bs, inDepth, inEnv, outDepth, sameDepth =>
     let (isL, ph, pt) := bsPlan.stepCons
     let bd := if isL then curD + 1 else curD
     let wrapped := freshARVals bd ts (Tup.levels ts outDepth) next
     .cons
       (addrRangeSweepFlat bd (next + ts.length) ph b
-        (inDepth + ts.length) (insertTupEnv inDepth inEnv wrapped) (outDepth + ts.length))
-      (addrRangeSweepBFlat curD next pt bs inDepth inEnv outDepth)
+        (inDepth + ts.length) (insertTupEnv inDepth inEnv wrapped) (outDepth + ts.length) sameDepth)
+      (addrRangeSweepBFlat curD next pt bs inDepth inEnv outDepth sameDepth)
 end
 
 /-- Direct `TFlat` loop-aware address reassociation and range-check collapse matching
@@ -178,7 +196,7 @@ def addrRangeOptFlatWith (foldDisp : Bool) (as : List Ty) {rs : List Ty} (tf : T
   let (plan, hasWork) := AddrRangeOpt.buildAddrPlan foldDisp as.length tf
   if hasWork then
     addrRangeSweepFlat 0 as.length plan tf as.length
-      (initEnv (fun x next => ARVal.fresh x next 0) as) as.length
+      (initEnv (fun x next => ARVal.fresh x next 0) as) as.length foldDisp
   else tf
 
 /-- Direct `TFlat` loop-aware address reassociation and range-check collapse matching
