@@ -98,6 +98,7 @@ class TestSelectTests(unittest.TestCase):
                     "LeanQbe.lean",
                     "LeanQbeAmd64.lean",
                     "LeanQbe/T/Examples/Kissat/Proof/Dimacs/Cert.lean",
+                    "LeanQbe/T/Examples/Kissat/Proofs/Watch/wp.lean",
                     "LeanQbe/T/OptLemmas.lean",
                     "LeanQbe/T/Amd64/KissatPlainCert1.lean",
                     "LeanQbeTest/T/Smoke.lean",
@@ -138,7 +139,69 @@ class TestSelectTests(unittest.TestCase):
         )
         self.assertEqual(
             st.select_suites(["LeanQbe/T/Examples/LratBytes.lean"]),
-            ["./test/t_lrat/run.sh", "./tool/test_lrat_check.sh"],
+            ["./test/t_lrat/run.sh", "./tools/lrat/test_lrat_check.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["tools/lrat/lrat_check.rs"]),
+            ["./test/t_lrat/run.sh", "./tools/lrat/test_lrat_check.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["LeanQbe/T/Examples/Cec/Src/Driver.lean"]),
+            ["./test/cec/run_smoke.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["LeanQbe/T/Wasm/Lower.lean"]),
+            ["python3 -B ./test/wasm_spec/run_wast_diff.py"],
+        )
+        self.assertEqual(
+            st.select_suites(["test/wasm_spec/run_wast_diff.py"]),
+            ["python3 -B ./test/wasm_spec/run_wast_diff.py"],
+        )
+        self.assertEqual(
+            st.select_suites(["test/binary_layout/run_arisca_full.sh"]),
+            ["./test/binary_layout/run_arisca_full.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["test/asm_elf64/verify_x64_m0.py"]),
+            ["python3 -B ./test/asm_elf64/verify_x64_m0.py"],
+        )
+        self.assertEqual(
+            st.select_suites(["test/asm_elf64/verify_arm64_m0.py"]),
+            ["python3 -B ./test/asm_elf64/verify_arm64_m0.py"],
+        )
+        self.assertEqual(
+            st.select_suites(["native/LeanQbeNative.lean"]),
+            ["./native/check.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["bv_decide_qbe/BvDecideQbe/Prover.lean"]),
+            ["./bv_decide_qbe/scripts/check.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["tools/cec/test_cec_pair_tools.sh"]),
+            ["./tools/cec/test_cec_pair_tools.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["examples/native_cec/Main.lean"]),
+            ["./examples/native_cec/check.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["examples/native_collatz/Demo.lean"]),
+            ["./scripts/native_ci.sh"],
+        )
+        # Runtime test generators in LeanQbeTest/ must not be silently skipped.
+        self.assertEqual(
+            st.select_suites(["LeanQbeTest/T/C0Test.lean"]),
+            ["./test/c0/run.sh"],
+        )
+        # /Build/ and *Bridge0.lean must not be treated as proof-only.
+        self.assertEqual(
+            st.select_suites(["LeanQbe/T/Examples/Cec/Build/Amd64/Core.lean"]),
+            ["./test/cec/run_smoke.sh"],
+        )
+        self.assertEqual(
+            st.select_suites(["LeanQbe/T/Examples/Cec/Src/ArtBridge.lean"]),
+            ["./test/cec/run_smoke.sh"],
         )
         self.assertEqual(
             st.select_suites(["LeanQbe/T/Amd64/Bignum.lean"]),

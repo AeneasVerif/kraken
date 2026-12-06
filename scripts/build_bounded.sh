@@ -155,26 +155,27 @@ if [ "$ALLOW_BROAD" -eq 0 ]; then
   done
 fi
 
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=scripts/common.sh
+source "$ROOT/scripts/common.sh"
+
 WFAIL_ARGS=()
 if [ "$WFAIL" -eq 1 ]; then
   WFAIL_ARGS=(--wfail)
 fi
 
-cmd=(
-  timeout "$TIMEOUT"
-  systemd-run --user --scope --quiet --slice=leanqbe-builds.slice
-  -p "MemoryMax=$MEM"
-  -p MemorySwapMax=0
-  -p OOMPolicy=kill
-  env
-  LAKE_ARTIFACT_CACHE=true
-  LAKE_RESTORE_ARTIFACTS=true
-  "LEAN_NUM_THREADS=$JOBS"
-  lake
-  build
-  "${WFAIL_ARGS[@]}"
+cgroup_cmd=()
+build_cgroup_cmd cgroup_cmd "$MEM" "" leanqbe-builds.slice -- \
+  env \
+  LAKE_ARTIFACT_CACHE=true \
+  LAKE_RESTORE_ARTIFACTS=true \
+  "LEAN_NUM_THREADS=$JOBS" \
+  lake \
+  build \
+  "${WFAIL_ARGS[@]}" \
   "${TARGETS[@]}"
-)
+
+cmd=(timeout "$TIMEOUT" "${cgroup_cmd[@]}")
 
 if [ "$DRY_RUN" -eq 1 ]; then
   printf '%q' "${cmd[0]}"

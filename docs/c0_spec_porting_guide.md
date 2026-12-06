@@ -355,9 +355,8 @@ import MyProj.Src.MyFile
 import MyProj.Spec.OtherFile.callee_fn         -- ONLY direct callees!
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0        -- C0 cell/array slicing & bridges
-import LeanQbe.T.Logic.FrameCalc.C0Stepper     -- fstep, fsteps, fsteps_nogrp, ftactic =>
-import LeanQbe.T.Logic.C0HeadStep              -- c0_hcall
-import LeanQbe.T.Logic.ControlComb             -- wp_join_group, wp_while_record
+import LeanQbe.T.Logic.FrameCalc.C0Stepper     -- fstep, fsteps, fsteps_nogrp, fcall, ftactic =>
+import LeanQbe.T.Logic.FrameCalcExt            -- optional: c0_subexpr, fwhile, fjoin, flist
 
 set_option autoImplicit false
 -- Enable during development & tests to kernel-check every proof term immediately:

@@ -32,8 +32,10 @@ from lean_imports import (  # noqa: E402
     NS_OPEN_RE,
     SEC_OPEN_RE,
     TOP_DECL_RE,
+    _pop_scope,
     is_kraken_path,
     parse_imports_text,
+    run_git as _git_output,
     strip_lean_code,
 )
 
@@ -255,7 +257,6 @@ LRATBYTES = C0Scope(
     },
     legacy_globs=(
         "LeanQbe/T/Examples/LratBytes.lean",
-        "LeanQbe/T/Examples/LratBytesC0Rules.lean",
         "LeanQbe/T/Examples/LratBytes*Lemmas.lean",
         "LeanQbe/T/Examples/LratBytesSpec.lean",
     ),
@@ -445,17 +446,6 @@ def _is_thin_spec_pair(
     ):
         return True
     return False
-
-
-def _pop_scope(scopes: list[tuple[str, str | None, bool]], end_name: str | None) -> None:
-    if not scopes:
-        return
-    if end_name is not None:
-        for pos in range(len(scopes) - 1, -1, -1):
-            if scopes[pos][1] == end_name:
-                del scopes[pos:]
-                return
-    scopes.pop()
 
 
 def _count_body_lines(cleaned_slice: list[str]) -> int:
@@ -937,15 +927,6 @@ def check_changed_file(
             )
         )
     return errs
-
-
-def _git_output(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["git", "-C", str(root), *args],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
 
 
 def _tracked_set(root: Path) -> set[str] | None:

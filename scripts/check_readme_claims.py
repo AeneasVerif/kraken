@@ -22,6 +22,15 @@ import sys
 from pathlib import Path
 from typing import Any
 
+_SCRIPTS_DIR = Path(__file__).resolve().parent
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from lean_imports import (  # noqa: E402
+    expand_braces as _expand_braces,
+    strip_lean_code as strip_lean_comments_and_strings,
+)
+
 
 MANIFEST_REL_PATH = Path("docs/claims_manifest.json")
 CLAIMS_MAX_LINES = 400
@@ -93,79 +102,6 @@ _EXACT_SINGLE_STACK_RE = re.compile(
 _CLAIMS_BOUND_THEOREM_RE = re.compile(
     r"theorem\s+(\S*(?:entry_bound|bound_eq)\S*)\s*:[^:=]*?=\s*(\d+)", re.S
 )
-
-
-def strip_lean_comments_and_strings(src: str) -> str:
-    """Strip Lean line/block comments and string literals, preserving newline positions."""
-    out: list[str] = []
-    n = len(src)
-    i = 0
-    block_depth = 0
-    in_line_comment = False
-    in_string = False
-
-    while i < n:
-        ch = src[i]
-        nxt = src[i + 1] if i + 1 < n else ""
-
-        if in_line_comment:
-            if ch == "\n":
-                in_line_comment = False
-                out.append("\n")
-            else:
-                out.append(" ")
-            i += 1
-            continue
-
-        if block_depth > 0:
-            if ch == "/" and nxt == "-":
-                block_depth += 1
-                out.append("  ")
-                i += 2
-                continue
-            if ch == "-" and nxt == "/":
-                block_depth -= 1
-                out.append("  ")
-                i += 2
-                continue
-            out.append("\n" if ch == "\n" else " ")
-            i += 1
-            continue
-
-        if in_string:
-            if ch == "\\" and i + 1 < n:
-                out.append("\n" if nxt == "\n" else "  ")
-                i += 2
-                continue
-            if ch == '"':
-                in_string = False
-                out.append(" ")
-                i += 1
-                continue
-            out.append("\n" if ch == "\n" else " ")
-            i += 1
-            continue
-
-        if ch == "-" and nxt == "-":
-            in_line_comment = True
-            out.append("  ")
-            i += 2
-            continue
-        if ch == "/" and nxt == "-":
-            block_depth = 1
-            out.append("  ")
-            i += 2
-            continue
-        if ch == '"':
-            in_string = True
-            out.append(" ")
-            i += 1
-            continue
-
-        out.append(ch)
-        i += 1
-
-    return "".join(out)
 
 
 def _strip_inline_code(line: str) -> str:
@@ -253,19 +189,6 @@ def check_readme_links(root: Path, readme_path: Path, readme_text: str) -> list[
                     f"(missing {rel_part})"
                 )
     return errors
-
-
-def _expand_braces(pattern: str) -> list[str]:
-    """Expand bash-style {a,b} alternatives in a glob pattern."""
-    m = re.search(r"\{([^{}]+)\}", pattern)
-    if not m:
-        return [pattern]
-    prefix = pattern[: m.start()]
-    suffix = pattern[m.end() :]
-    expanded: list[str] = []
-    for alt in m.group(1).split(","):
-        expanded.extend(_expand_braces(prefix + alt + suffix))
-    return expanded
 
 
 def compute_glob_count(root: Path, pattern: str) -> int:

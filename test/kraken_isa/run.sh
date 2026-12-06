@@ -5,6 +5,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
+# shellcheck source=scripts/common.sh
+source "$ROOT/scripts/common.sh"
 
 MODE="${1:-all}"
 ARCH="${2:-}"
@@ -35,9 +37,15 @@ run_tier2() {
     return 1
   fi
   timeout 600 python3 -B test/kraken_isa/tier2/asm_xcheck.py --out "$OUT/tier2"
-  timeout 1800 systemd-run --user --scope --slice=leanqbe-builds.slice -p MemoryMax=20G \
-    env LEAN_NUM_THREADS=4 \
-    lake build --wfail LeanQbeTest.T.KrakenIsaRoundTripX64Test LeanQbeTest.T.KrakenIsaRoundTripArm64Test
+  if [ "${SKIP_BUILD:-0}" != "1" ]; then
+    local -a kisa_cmd=()
+    build_cgroup_cmd kisa_cmd 20G "" leanqbe-builds.slice -- \
+      env LEAN_NUM_THREADS=4 \
+      lake build --wfail LeanQbeTest.T.KrakenIsaRoundTripX64Test LeanQbeTest.T.KrakenIsaRoundTripArm64Test
+    timeout 1800 "${kisa_cmd[@]}"
+  else
+    echo "SKIP_BUILD=1: skipping lake build KrakenIsaRoundTrip{X64,Arm64}Test"
+  fi
 }
 
 case "$MODE" in

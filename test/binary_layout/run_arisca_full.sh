@@ -3,6 +3,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
+# shellcheck source=scripts/common.sh
+source "$ROOT/scripts/common.sh"
 
 TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-arisca-full-layout.XXXXXX")"
 trap 'rm -rf "$TMP_DIR"' EXIT
@@ -10,31 +12,33 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 WASM_DIR="${ARISCA_WASM_DIR:-$TMP_DIR/wasm}"
 REQUIRE_770="${ARISCA_REQUIRE_770:-0}"
 
-RUN_SCOPE=(
-  systemd-run --user --scope --slice=leanqbe-builds.slice
-  -p MemoryMax=24G -p OOMPolicy=kill
-  env LAKE_JOBS=4 LEAN_NUM_THREADS=4
+RUN_SCOPE=()
+build_cgroup_cmd RUN_SCOPE 24G "" leanqbe-builds.slice -- \
+  env LAKE_JOBS=4 LEAN_NUM_THREADS=4 \
   LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true
-)
 
 echo "[1/5] Building BinaryLayout, MainCertBinaryHost, and dual-arch AriscaCertWasmFull..."
-timeout 600 "${RUN_SCOPE[@]}" lake build --wfail \
-  LeanQbe.T.BinaryLayout \
-  LeanQbe.T.BinaryLayoutElab \
-  LeanQbe.T.Amd64.BinaryLayout \
-  LeanQbe.T.Arm64.BinaryLayout \
-  LeanQbe.T.MainCertBinaryHost \
-  LeanQbe.T.Driver \
-  LeanQbe.T.TopoSort \
-  LeanQbe.T.Wasm.Pipeline \
-  LeanQbe.T.Amd64.PrintATTAlign \
-  LeanQbe.T.Amd64.Isa \
-  LeanQbe.T.Arm64.Isa \
-  LeanQbe.T.Amd64.AriscaCertWasmFull \
-  LeanQbe.T.Arm64.AriscaCertWasmFull \
-  LeanQbe.T.Examples.Arisca.WasmFull.Module \
-  Kraken.X64.PrintATT \
-  Kraken.AArch64.Print
+if [ "${SKIP_BUILD:-0}" != "1" ]; then
+  timeout 600 "${RUN_SCOPE[@]}" lake build --wfail \
+    LeanQbe.T.BinaryLayout \
+    LeanQbe.T.BinaryLayoutElab \
+    LeanQbe.T.Amd64.BinaryLayout \
+    LeanQbe.T.Arm64.BinaryLayout \
+    LeanQbe.T.MainCertBinaryHost \
+    LeanQbe.T.Driver \
+    LeanQbe.T.TopoSort \
+    LeanQbe.T.Wasm.Pipeline \
+    LeanQbe.T.Amd64.PrintATTAlign \
+    LeanQbe.T.Amd64.Isa \
+    LeanQbe.T.Arm64.Isa \
+    LeanQbe.T.Amd64.AriscaCertWasmFull \
+    LeanQbe.T.Arm64.AriscaCertWasmFull \
+    LeanQbe.T.Examples.Arisca.WasmFull.Module \
+    Kraken.X64.PrintATT \
+    Kraken.AArch64.Print
+else
+  echo "SKIP_BUILD=1: skipping lake build AriscaCertWasmFull targets"
+fi
 
 echo "[2/5] Building on-demand 0-WASI arisca_certgen_cpp.wasm into $WASM_DIR..."
 WASM_PATH="$WASM_DIR/arisca_certgen_cpp.wasm"

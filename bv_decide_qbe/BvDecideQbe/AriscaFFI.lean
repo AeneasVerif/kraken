@@ -1,6 +1,7 @@
 module
 
 public import Std.Sync.Mutex
+public import BvDecideQbe.FFIUtil
 
 /-!
 # Header-Free Inline FFI Bindings & Reusable `WasmArena` for Verified ARiSCA
@@ -95,12 +96,12 @@ structure AriscaStats where
   deriving Repr, BEq, Inhabited
 
 /-- Allocate an unzeroed scratch `ByteArray` of `n` bytes (lazy page commit). -/
-@[extern c inline "lean_alloc_sarray(1, #1, #1)"]
-opaque allocWorkBuf (n : USize) : ByteArray
+abbrev allocWorkBuf (n : USize) : ByteArray :=
+  BvDecideQbe.FFIUtil.allocWorkBuf n
 
 /-- Return the raw data pointer address of `buf` (for reuse/exclusivity testing). -/
-@[extern c inline "lean_io_result_mk_ok(lean_box_usize((size_t)lean_sarray_cptr(#1)))"]
-opaque byteArrayPtr (buf : @& ByteArray) : IO USize
+abbrev byteArrayPtr (buf : @& ByteArray) : IO USize :=
+  BvDecideQbe.FFIUtil.byteArrayPtr buf
 
 /-- Header-free `@[extern c inline]` call to verified bundled `bv_solve_bytes_arisca`:
 - 3-way pointer alias isolation across `prog` (`#1`), `wmem` (`#2`), and `work` (`#5`).

@@ -1,6 +1,7 @@
 module
 
 public import BvDecideQbe.Config
+import BvDecideQbe.FFIUtil
 import BvDecideQbe.AriscaFFI
 public import Lean.Meta.Basic
 public import Lean.Elab.DeclarationRange
@@ -88,8 +89,8 @@ private def bvAlignPad : Nat := 64
 /-- Allocate an unzeroed scratch workspace (lazy page commit).
 `bvSolveBytesCallRaw` zeroes the 3456 B header (`m6HdrTotalBytes`), and verified
 `bv_solve_bytes` / Kissat initialize all live state under `bvSolveBytesSpec`. -/
-@[extern c inline "lean_alloc_sarray(1, (size_t)#1, (size_t)#1)"]
-private opaque allocWorkBuf (n : UInt64) : ByteArray
+private abbrev allocWorkBuf (n : UInt64) : ByteArray :=
+  BvDecideQbe.FFIUtil.allocWorkBuf n.toUSize
 
 /-- Header-free `@[extern c inline]` call to verified-assembler-linked `bv_solve_bytes` with
 64-byte work alignment, CoW exclusivity (`lean_copy_sarray`), pointer alias isolation, and

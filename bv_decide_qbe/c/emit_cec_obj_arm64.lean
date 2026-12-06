@@ -1,10 +1,7 @@
-module
-
-public import EmitCommon
-public import LeanQbe.T.Arm64.Isa
-public import LeanQbe.T.Arm64.AsmV2.ElfLower
-public import LeanQbe.T.Examples.Cec.Build.Arm64.EmitData
-meta import LeanQbe.T.Examples.Cec.Build.Arm64.EmitData
+import EmitCommon
+import LeanQbe.T.Arm64.Isa
+import LeanQbe.T.Arm64.AsmV2.ElfLower
+import LeanQbe.T.Examples.Cec.Build.Arm64.EmitData
 
 set_option autoImplicit false
 
@@ -22,7 +19,7 @@ private def cecExports : List String :=
     "cec_compute_layout"].all fun nm =>
   LeanQbe.T.Examples.Cec.Build.Arm64.EmitData.fns.any (·.name == nm)
 
-public def main (args : List String) : IO Unit := do
+def main (args : List String) : IO Unit := do
   let [outPath] := args | throw (IO.userError "usage: emit_cec_obj_arm64 <out.o>")
   let fns := LeanQbe.T.Examples.Cec.Build.Arm64.EmitData.fns
   let hints := LeanQbe.T.Examples.Cec.Build.Arm64.EmitData.hints

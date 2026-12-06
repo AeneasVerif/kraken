@@ -2,14 +2,14 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$ROOT/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=../../scripts/common.sh
+source "$REPO_ROOT/scripts/common.sh"
 
-RUN_SCOPE=(
-  systemd-run --user --scope --quiet
-  --slice=leanqbe-builds.slice
-  -p MemoryMax=18G -p MemorySwapMax=0 -p OOMPolicy=kill
+RUN_SCOPE=()
+build_cgroup_cmd RUN_SCOPE 18G "" leanqbe-builds.slice -- \
   env LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true LEAN_NUM_THREADS=1
-)
 
 TOTAL_STEPS=8
 if [ "${BVDQ_SO_AUDIT:-0}" = "1" ]; then

@@ -10,7 +10,6 @@ package native_lrat where
     ⟨`relaxedAutoImplicit, false⟩
   ]
 
-require leanqbe_native from "../../native"
 require LeanQbe from "../.."
 require leanqbe_attest from "../../attest"
 

@@ -3,6 +3,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT"
+# shellcheck source=scripts/common.sh
+source "$ROOT/scripts/common.sh"
 
 OUT_USER="${OUT+set}"
 OUT="${OUT:-$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-tqbe.XXXXXX")}"
@@ -98,25 +100,50 @@ link_arm64() {
   return "$rc"
 }
 
-echo "[3/3] Running stock QBE (x64 & arm64) round-trip tests..."
-pass=0
-for entry in "${CASES[@]}"; do
+TQBE_JOBS="${TQBE_JOBS:-4}"
+echo "[3/3] Running stock QBE (x64 & arm64) round-trip tests (TQBE_JOBS=$TQBE_JOBS)..."
+rm -rf "$OUT/logs"
+mkdir -p "$OUT/logs"
+for idx in "${!CASES[@]}"; do
+  entry="${CASES[$idx]}"
   prog="${entry%%:*}"
   main_c="$ROOT/${entry#*:}"
   ssa="$OUT/$prog.ssa"
+  leanqbe_throttle_jobs "$TQBE_JOBS"
+  (
+    rc=0
+    {
+      echo "  [x64]   $prog"
+      timeout 60 "$QBE" "$ssa" -o "$OUT/$prog.x64.s"
+      timeout 60 cc -O1 -no-pie "$OUT/$prog.x64.s" "$main_c" -o "$OUT/$prog.x64.bin"
+      timeout 30 "$OUT/$prog.x64.bin" >/dev/null
 
-  echo "  [x64]   $prog"
-  timeout 60 "$QBE" "$ssa" -o "$OUT/$prog.x64.s"
-  timeout 60 cc -O1 -no-pie "$OUT/$prog.x64.s" "$main_c" -o "$OUT/$prog.x64.bin"
-  timeout 30 "$OUT/$prog.x64.bin" >/dev/null
-  pass=$((pass + 1))
-
-  echo "  [arm64] $prog"
-  timeout 60 "$QBE" -t arm64 "$ssa" -o "$OUT/$prog.arm64.s"
-  link_arm64 "$OUT/$prog.arm64.s" "$main_c" "$OUT/$prog.arm64.bin" "$OUT/$prog.arm64.ld.err"
-  timeout 30 qemu-aarch64 -L /usr/aarch64-linux-gnu "$OUT/$prog.arm64.bin" >/dev/null
-  pass=$((pass + 1))
+      echo "  [arm64] $prog"
+      timeout 60 "$QBE" -t arm64 "$ssa" -o "$OUT/$prog.arm64.s"
+      link_arm64 "$OUT/$prog.arm64.s" "$main_c" "$OUT/$prog.arm64.bin" "$OUT/$prog.arm64.ld.err"
+      timeout 30 qemu-aarch64 -L /usr/aarch64-linux-gnu "$OUT/$prog.arm64.bin" >/dev/null
+    } >"$OUT/logs/$idx.log" 2>&1 || rc=$?
+    echo "$rc" >"$OUT/logs/$idx.rc"
+  ) &
 done
+wait
+
+pass=0
+failed=0
+for idx in "${!CASES[@]}"; do
+  entry="${CASES[$idx]}"
+  prog="${entry%%:*}"
+  rc="$(cat "$OUT/logs/$idx.rc" 2>/dev/null || echo 1)"
+  if [ "$rc" -ne 0 ]; then
+    echo "FAIL: $prog (rc=$rc)" >&2
+    cat "$OUT/logs/$idx.log" >&2
+    failed=1
+  else
+    cat "$OUT/logs/$idx.log"
+    pass=$((pass + 2))
+  fi
+done
+[ "$failed" -eq 0 ] || exit 1
 
 total=$(( ${#CASES[@]} * 2 ))
 echo "PASS: test/t_qbe/run.sh ($pass/$total QBE x64+arm64 runs passed)"

@@ -77,41 +77,11 @@ if [ "$STATIC_ONLY" -eq 1 ]; then
   exec timeout 60 bash "$ROOT/native/check.sh" --static-only
 fi
 
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-native-ci.XXXXXX")"
-HAD_COLLATZ_MANIFEST=0
-HAD_ONEFILE_MANIFEST=0
-HAD_LRAT_MANIFEST=0
-HAD_LIMBS_MANIFEST=0
-[ -e "$ROOT/examples/native_collatz/lake-manifest.json" ] && HAD_COLLATZ_MANIFEST=1
-[ -e "$ROOT/examples/collatz_onefile/lake-manifest.json" ] && HAD_ONEFILE_MANIFEST=1
-[ -e "$ROOT/examples/native_lrat/lake-manifest.json" ] && HAD_LRAT_MANIFEST=1
-[ -e "$ROOT/examples/native_limbs/lake-manifest.json" ] && HAD_LIMBS_MANIFEST=1
-HAD_WORDLOOP_MANIFEST=0
-HAD_WORDLOOP_QBE_MANIFEST=0
-HAD_REGEX_MANIFEST=0
-[ -e "$ROOT/examples/wordloop/lake-manifest.json" ] && HAD_WORDLOOP_MANIFEST=1
-[ -e "$ROOT/examples/wordloop_qbe/lake-manifest.json" ] && HAD_WORDLOOP_QBE_MANIFEST=1
-[ -e "$ROOT/examples/regex_c0/lake-manifest.json" ] && HAD_REGEX_MANIFEST=1
+# shellcheck source=scripts/common.sh
+source "$ROOT/scripts/common.sh"
 
-cleanup() {
-  rm -rf "$TMP"
-  for pair in \
-      "$HAD_COLLATZ_MANIFEST:examples/native_collatz/lake-manifest.json" \
-      "$HAD_ONEFILE_MANIFEST:examples/collatz_onefile/lake-manifest.json" \
-      "$HAD_LRAT_MANIFEST:examples/native_lrat/lake-manifest.json" \
-      "$HAD_LIMBS_MANIFEST:examples/native_limbs/lake-manifest.json" \
-      "$HAD_WORDLOOP_MANIFEST:examples/wordloop/lake-manifest.json" \
-      "$HAD_WORDLOOP_QBE_MANIFEST:examples/wordloop_qbe/lake-manifest.json" \
-      "$HAD_REGEX_MANIFEST:examples/regex_c0/lake-manifest.json"; do
-    local had="${pair%%:*}"
-    local rel="${pair#*:}"
-    if [ "$had" -eq 0 ] && [ -f "$ROOT/$rel" ] \
-        && ! git -C "$ROOT" ls-files --error-unmatch "$rel" >/dev/null 2>&1; then
-      rm -f "$ROOT/$rel"
-    fi
-  done
-}
-trap cleanup EXIT
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-native-ci.XXXXXX")"
+trap 'rm -rf "$TMP"' EXIT
 
 check_demo_log() {
   local label="$1" log="$2" expect_mode="$3" imgs_key="$4"
@@ -155,22 +125,13 @@ check_onefile_log() {
 }
 
 HAS_SYSTEMD_USER=0
-if [ "${CHECK_NO_SCOPE:-0}" != "1" ] && command -v systemd-run >/dev/null 2>&1 \
-    && systemd-run --user --scope --quiet true >/dev/null 2>&1; then
+if leanqbe_scope_available; then
   HAS_SYSTEMD_USER=1
-  RUN_SCOPE=(
-    systemd-run --user --scope --quiet
-    --slice=leanqbe-builds.slice
-    -p MemoryMax=18G -p MemorySwapMax=0 -p OOMPolicy=kill
-    env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true
-    "LEAN_NUM_THREADS=$JOBS"
-  )
-else
-  RUN_SCOPE=(
-    env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true
-    "LEAN_NUM_THREADS=$JOBS"
-  )
 fi
+RUN_SCOPE=()
+build_cgroup_cmd RUN_SCOPE 18G "" leanqbe-builds.slice -- \
+  env -u LAKE_CACHE_DIR LAKE_ARTIFACT_CACHE=true LAKE_RESTORE_ARTIFACTS=true \
+  "LEAN_NUM_THREADS=$JOBS"
 
 echo "== native_ci: 0. host & Lean 4 toolchain audit =="
 ARCH="$(uname -m)"
@@ -669,6 +630,16 @@ check_onefile_log "wordloop_qbe (host/none)" "$log" "interp"
 (
   cd "$WORDLOOP_DIR"
   env -u LEANQBE_NATIVE_HOST timeout 900 "${RUN_SCOPE[@]}" lake -R build --wfail >/dev/null
+)
+
+echo "== native_ci: 10. native_cec (NativeCecDemo + NativeCecCircuitDemo + NativeCecFdDemo + interp) =="
+LEAN_NUM_THREADS="$JOBS" timeout 900 bash "$ROOT/examples/native_cec/check.sh"
+
+echo "== native_ci: 11. poly_denote (PolyDenote + PolyNorm + Demo) =="
+(
+  cd "$ROOT/examples/poly_denote"
+  timeout 600 "${RUN_SCOPE[@]}" lake -R build --wfail
+  timeout 300 "${RUN_SCOPE[@]}" lake lean PolyNorm/Demo.lean
 )
 
 echo "== native_ci.sh: ALL PASSED ($ARCH, PAGESIZE=$PAGESIZE) =="

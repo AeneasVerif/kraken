@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Build and test `tool/lrat_check.rs` (unit tests, CLI edge cases, differential
+# Build and test `tools/lrat/lrat_check.rs` (unit tests, CLI edge cases, differential
 # check against stock QBE, and a synthetic multi-thousand-clause UNSAT benchmark).
 # All builds and test runs execute under `timeout`.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/lrat-check-test.XXXXXX")"
@@ -23,13 +23,13 @@ timeout 60 "$ROOT/.lake/build/bin/leanqbe" lrat_bytes >"$TMP/lrat_bytes.s"
 timeout 60 cc -c "$TMP/lrat_bytes.s" -o "$TMP/lrat_bytes.o"
 
 timeout 120 rustc --edition 2021 --test -C link-arg="$TMP/lrat_bytes.o" \
-  "$ROOT/tool/lrat_check.rs" -o "$TMP/lrat_check_unit"
+  "$ROOT/tools/lrat/lrat_check.rs" -o "$TMP/lrat_check_unit"
 timeout 60 "$TMP/lrat_check_unit"
 
-timeout 300 "$ROOT/tool/build_lrat_check.sh" --out "$TMP/lrat_check_ours"
-(cd "$TMP" && timeout 300 "$ROOT/tool/build_lrat_check.sh" --out ./rel_lrat_check >/dev/null)
+timeout 300 "$ROOT/tools/lrat/build_lrat_check.sh" --out "$TMP/lrat_check_ours"
+(cd "$TMP" && timeout 300 "$ROOT/tools/lrat/build_lrat_check.sh" --out ./rel_lrat_check >/dev/null)
 test -x "$TMP/rel_lrat_check"
-timeout 300 "$ROOT/tool/build_lrat_check.sh" --qbe --out "$TMP/lrat_check_qbe"
+timeout 300 "$ROOT/tools/lrat/build_lrat_check.sh" --qbe --out "$TMP/lrat_check_qbe"
 
 echo "== 2. CLI integration tests (lean-qbe & stock QBE)"
 timeout 120 python3 - "$TMP/lrat_check_ours" "$TMP/lrat_check_qbe" "$TMP" <<'PY'

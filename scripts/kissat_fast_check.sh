@@ -109,14 +109,14 @@ fmt_elapsed() {
   awk -v s="$start_ns" -v e="$end_ns" 'BEGIN { printf "%.2fs", (e - s) / 1e9 }'
 }
 
+# shellcheck source=scripts/common.sh
+source "$ROOT/scripts/common.sh"
+
 run_bounded() {
-  if command -v systemd-run >/dev/null 2>&1; then
-    timeout "$TIMEOUT_SEC" systemd-run --user --scope \
-      --slice=leanqbe-builds.slice -p MemoryMax=20G -p OOMPolicy=kill \
-      env "LEAN_NUM_THREADS=$JOBS" "$@"
-  else
-    timeout "$TIMEOUT_SEC" env "LEAN_NUM_THREADS=$JOBS" "$@"
-  fi
+  local -a cgroup_cmd=()
+  build_cgroup_cmd cgroup_cmd 20G "" leanqbe-builds.slice -- \
+    env "LEAN_NUM_THREADS=$JOBS" "$@"
+  timeout "$TIMEOUT_SEC" "${cgroup_cmd[@]}"
 }
 
 TOTAL_T0="$(now_ns)"

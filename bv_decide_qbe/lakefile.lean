@@ -207,6 +207,11 @@ target libarisca_qbe : Dynlib := do
   (← buildLeanSharedLibOfStatic (← libarisca_qbe_static.fetch) #[] symFlags).mapM fun path =>
     return { path, name := "arisca_qbe" }
 
+lean_lib BvDecideQbeFFIUtil where
+  roots := #[]
+  globs := #[`BvDecideQbe.FFIUtil]
+  precompileModules := true
+
 lean_lib BvDecideQbeArisca where
   roots := #[]
   globs := #[`BvDecideQbe.AriscaFFI]
@@ -218,26 +223,33 @@ target bvdq_arisca_shared (pkg : NPackage __name__) : Dynlib := do
     | error "bvdq_arisca_shared: library 'BvDecideQbeArisca' not found"
   lib.shared.fetch
 
-lean_exe emit_cec_obj where
-  srcDir := "c"
-  root := if hostArch == "arm64" then `emit_cec_obj_arm64 else `emit_cec_obj_x64
-
-lean_exe emit_cec_obj_arm64 where
-  srcDir := "c"
-  root := `emit_cec_obj_arm64
-
 target cec_obj (pkg : NPackage __name__) : FilePath := do
   let arch := hostArch
-  let exeJob ← emit_cec_obj.fetch
+  let needMods : Array Lean.Name :=
+    #[ `EmitCommon ] ++ if arch == "arm64" then
+       #[ `LeanQbe.T.Examples.Cec.Build.Arm64.EmitData
+        , `LeanQbe.T.Arm64.Isa
+        , `LeanQbe.T.Arm64.AsmV2.ElfLower ]
+     else
+       #[ `LeanQbe.T.Examples.Cec.Build.Amd64.EmitData
+        , `LeanQbe.T.Amd64.Isa
+        , `LeanQbe.T.Amd64.AsmV2.ElfLower ]
+  let modJobs ← needMods.mapM (fetchModuleTransTrace "cec_obj")
+  let scriptJob ← inputTextFile (pkg.dir / "c" / "emit_cec_obj.lean")
+  let archScriptJob ← inputTextFile (pkg.dir / "c" / s!"emit_cec_obj_{arch}.lean")
+  let depJob := (Job.mixArray modJobs).zipWith (fun _ _ => ())
+    (Job.mixArray #[scriptJob, archScriptJob])
   let outFile := pkg.buildDir / "c" / "cec_solver.o"
-  exeJob.mapM fun exePath => do
+  depJob.mapM fun _ => do
     addPlatformTrace
     addPureTrace arch "arch"
     let art ← buildArtifactUnlessUpToDate outFile (build := do
-      createParentDirs outFile
+      let lean ← getLeanInstall; let leanPath ← getAugmentedLeanPath; createParentDirs outFile
       proc {
-        cmd := exePath.toString
-        args := #[outFile.toString]
+        cmd := lean.lean.toString
+        args := #[ "--run", (pkg.dir / "c" / "emit_cec_obj.lean").toString,
+                   "--arch", arch, "--dir", (pkg.dir / "c").toString, outFile.toString ]
+        env := #[("LEAN_PATH", leanPath.toString)]
       }) (ext := "o") (restore := true)
     return art.path
 
