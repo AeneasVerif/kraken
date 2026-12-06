@@ -8,6 +8,8 @@ import LeanQbe.T.Det.Reloc
 import LeanQbe.T.Det.RelocCheck
 import LeanQbe.T.Det.RelocExtend
 import LeanQbe.T.Det.RelocLockstep
+import LeanQbe.T.Det.RelocSlice
+import LeanQbe.T.Det.RelocHintInfer
 import LeanQbe.T.Det.RelocBoundary
 import LeanQbe.T.Examples.Kissat.DetReloc.Cfg
 import LeanQbe.T.Examples.Kissat.DetReloc.All
@@ -321,6 +323,12 @@ theorem initCarve_union_boundary {Γ : Env} {M : Module}
     (kissat_init_ptrs_calleeBoundary hM hext hSpecPtrs hfnPtrs hvp hcarve₁ hcarve₂)
     (kissat_init_arenas_calleeBoundary hM hext hSpecArenas hfnArenas hvp hcarve₁ hcarve₂)
 
+/-- Exercise `slicePart` + `fnsRelocChecked_parts2` and `inferBlockHintsTbl` on synthetic fns. -/
+theorem synth_slicePart_and_infer :
+    fnsRelocChecked synthCfg3 shardSynthTbl
+      (inferHintsForFns synthCfg3 shardSynthTbl shardSynthMod.fns) shardSynthMod.fns = true :=
+  fnsRelocChecked_parts2 (by t_kernel_rfl) (by t_kernel_rfl)
+
 /-! ## 8. Axiom Audit (`<= std3`: `propext`, `Classical.choice`, `Quot.sound`) -/
 
 #print axioms LeanQbe.T.Fn.relocCheck_extendRegions
@@ -330,6 +338,9 @@ theorem initCarve_union_boundary {Γ : Env} {M : Module}
 #print axioms LeanQbe.T.Fn.relocCheckEntry_sound
 #print axioms LeanQbe.T.Fn.relocCheckEntry_cal
 #print axioms LeanQbe.T.detFunc_of_reloc
+#print axioms LeanQbe.T.fnsRelocChecked_of_sliceParts
+#print axioms LeanQbe.T.mem_slicePart_2
+#print axioms LeanQbe.T.findFnByName_mem
 #print axioms LeanQbe.T.Examples.Kissat.DetReloc.kissat_calleeRelocChecked
 #print axioms LeanQbe.T.Examples.Kissat.DetReloc.kissat_calleeRelocChecked_extendRegions
 #print axioms LeanQbe.T.Examples.Kissat.DetReloc.kissat_init_ptrs_calleeBoundary
@@ -339,5 +350,6 @@ theorem initCarve_union_boundary {Γ : Env} {M : Module}
 #print axioms fnEntryDemo_reloc_any_valid
 #print axioms kissat_453_of_454_verified
 #print axioms initCarve_union_boundary
+#print axioms synth_slicePart_and_infer
 
 end LeanQbeTest.T.KissatDetRelocTest

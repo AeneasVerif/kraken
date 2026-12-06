@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Det.RelocLockstep
+public import LeanQbe.T.Det.RelocSlice
 public import LeanQbe.T.Examples.Kissat.DetReloc.Cfg
 public import LeanQbe.T.Examples.Kissat.Src.Reorder
 public import LeanQbe.T.Examples.Kissat.Src.Probe
@@ -35,8 +36,8 @@ def shard12Fns : List Fn := Reorder.fns ++ Probe.fns ++ Walk.fns ++ searchPhaseF
 
 def shard12Hints (_ : Sym) : BlockHints := .empty
 
-abbrev fnSolveBytesSeeded : Fn := Search.fns[3]
-abbrev fnSolveBytes : Fn := Search.fns[4]
+abbrev fnSolveBytesSeeded : Fn := findFnByName Search.fns "kissat_solve_bytes_seeded"
+abbrev fnSolveBytes : Fn := findFnByName Search.fns "kissat_solve_bytes"
 
 end
 
@@ -48,12 +49,14 @@ private theorem s12_probe :
     fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard12Hints Probe.fns = true := by
   t_kernel_rfl
 
-private theorem s12_walk_a :
-    fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard12Hints (Walk.fns.take 7) = true := by
+private theorem s12_walk_0 :
+    fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard12Hints
+      (slicePart 2 0 Walk.fns) = true := by
   t_kernel_rfl
 
-private theorem s12_walk_b :
-    fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard12Hints (Walk.fns.drop 7) = true := by
+private theorem s12_walk_1 :
+    fnsRelocChecked kissatRelocCfg kissatPhaseTbl shard12Hints
+      (slicePart 2 1 Walk.fns) = true := by
   t_kernel_rfl
 
 private theorem s12_search :
@@ -65,7 +68,7 @@ public theorem shard12_relocChecked :
   fnsRelocChecked_append
     (fnsRelocChecked_append
       (fnsRelocChecked_append s12_reorder s12_probe)
-      (fnsRelocChecked_take_drop 7 s12_walk_a s12_walk_b))
+      (fnsRelocChecked_parts2 s12_walk_0 s12_walk_1))
     s12_search
 
 public theorem solve_bytes_seeded_relocCheckEntry :

@@ -603,7 +603,7 @@ public theorem fullEnv_has_init_state_impl :
       List.mem_cons_self)))))))))
     (by unfold kissatInitStateImplSpec; xfree)
 
-public theorem fnMem_initStateImpl' : Src.Internal.fns[9] ∈ kissatModule.fns :=
+public theorem fnMem_initStateImpl' : fnInitStateImpl ∈ kissatModule.fns :=
   fnInitStateImpl_mem
 
 public theorem fullHdr_of_dimacs_range {hdr_addr : BitVec 64} {d : KissatDimacs}

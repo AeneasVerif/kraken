@@ -704,7 +704,9 @@ private theorem vibesat_scalar_fail_sub2_eq
 
 private theorem fnMem_initWorkspace_v {topoMod : Module} :
     fnInitWorkspace ∈ (vibesatLinkedMod topoMod).fns :=
-  kissat40Fns_sub_vibesat (by unfold kissat40Fns; simp [List.getElem_mem])
+  kissat40Fns_sub_vibesat (by
+    unfold kissat40Fns
+    simp [findFnByName_mem (xs := Src.Internal.fns) (name := "kissat_init_workspace") rfl])
 
 public theorem fnMem_parseHeader_v {topoMod : Module} :
     Src.Dimacs.fns[5] ∈ (vibesatLinkedMod topoMod).fns :=
@@ -736,7 +738,9 @@ private theorem vibesat_solve_bytes_wasm_iw0_eq {wm : WModule} {topoMod : Module
   have hiw_v : interpFn (vibesatLinkedMod topoMod) f_iw fnInitWorkspace
       (inPtr, inPtr + BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 ka, fuel, ()) m =
       .ok (0#64, ()) m_iw :=
-    interpFn_kissat40_to_vibesat hnd (by unfold kissat40Fns; simp [List.getElem_mem]) hiw
+    interpFn_kissat40_to_vibesat hnd (by
+      unfold kissat40Fns
+      simp [findFnByName_mem (xs := Src.Internal.fns) (name := "kissat_init_workspace") rfl]) hiw
   have hModOk := runEnv_vibesat_moduleOk hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
     hops_g
   have hfit_c := hbuf.in_fit; have hfit_w := hbuf.work_fit
@@ -843,9 +847,11 @@ private theorem vibesat_solve_bytes_wasm_eq_of_iw_eq {wm : WModule} {topoMod : M
       (inPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 ka, fuel, vmCtx, ())
       m₂ := by
   have hiw1_v := interpFn_kissat40_to_vibesat hnd
-    (by unfold kissat40Fns; simp [List.getElem_mem]) hiw1
+    (by unfold kissat40Fns
+        simp [findFnByName_mem (xs := Src.Internal.fns) (name := "kissat_init_workspace") rfl]) hiw1
   have hiw2_v := interpFn_kissat40_to_vibesat hnd
-    (by unfold kissat40Fns; simp [List.getElem_mem]) hiw2
+    (by unfold kissat40Fns
+        simp [findFnByName_mem (xs := Src.Internal.fns) (name := "kissat_init_workspace") rfl]) hiw2
   have hModOk := runEnv_vibesat_moduleOk hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
     hops_g
   have h2 := hModOk.ofModule.wp_mem (fnVibesatSolveBytesWasm_mem (topoMod := topoMod))
