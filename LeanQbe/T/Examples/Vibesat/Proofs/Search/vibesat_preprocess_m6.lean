@@ -15,10 +15,7 @@ import LeanQbe.T.Examples.Vibesat.Proofs.Search.PrepStages
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Search.CompactCall
 import LeanQbe.T.Examples.Kissat.Proofs.Search.SearchCalls
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
@@ -175,7 +172,7 @@ private theorem vibesat_prep_xg_wp {Γ : Env}
             (.jump Js.fst ()))) :
     wp Γ Q X k_xg m4 := by
   subst hk_eq
-  refine wp_join0 (fun m5 => ∃ h5 ext5 vs5 memLen5,
+  refine FC.Ext.wp_join0 (fun m5 => ∃ h5 ext5 vs5 memLen5,
       PrepInv F0 hp h0 h5 ext5 vs5 ∧ memLen.toNat ≤ memLen5.toNat ∧
         (vmCtx ≠ 0#64 → memLen5.toNat ≤ memCap.toNat) ∧
         (SearchPrepMem hp h5 ext5 vs5 ⋆ wasmOptFrame vmCtx memBase memLen5 memCap R) m5)
@@ -192,12 +189,12 @@ private theorem vibesat_prep_xg_wp {Γ : Env}
           have hvm : vmCtx ≠ 0#64 := by assumption
           have hvm_b : (vmCtx != 0#64) = true := bne_iff_ne.mpr hvm
           have hm_vm := wasmMemInv_unpack hcap4
-            (prepWasm_set_hdr h4 h4 rfl (sep_cast hm4 (by ac_rfl)))
+            (prepWasm_set_hdr (m := m4) h4 h4 rfl (by framecalc using hm4))
           rw [hvm_b] at hm_vm
-          c0_hcall hXg
-          refine ⟨F0, h4, ext4, vs4, memBase, memLen, memCap, R, hvm, hm64, hb4, hl4, hsp4, hcl4,
-            hm_vm, fun r5 h5 ext5 vs5 memLen5 m5 hm65 hcfg5 hb5 hl5 hml5 hr5 hcl5 hfl5 h20_5 h1_5
-              h10_5 hm5 => ?_⟩
+          refine wp_call_of_spec _ _ (hXg (hp, vmCtx, ()) m4 _ X
+            ⟨F0, h4, ext4, vs4, memBase, memLen, memCap, R, hvm, hm64, hb4, hl4, hsp4, hcl4,
+              hm_vm, fun r5 h5 ext5 vs5 memLen5 m5 hm65 hcfg5 hb5 hl5 hml5 hr5 hcl5 hfl5 h20_5 h1_5
+                h10_5 hm5 => ?_⟩)
           have hc5 := hc4.trans (.of_cfgEq hcfg5)
           have hfl5_le := Nat.le_trans hfl5 hfl4
           unfold WasmVmFrame at hm5
@@ -403,32 +400,32 @@ private theorem vibesat_prep_post_prop_wp {Γ : Env}
             · ftactic => rfl
             · ftactic => rfl
     · ftactic =>
-        refine wp_join0 (fun m3 => ∃ h3 ext3 vs3,
+        refine FC.Ext.wp_join0 (fun m3 => ∃ h3 ext3 vs3,
             PrepInv F0 hp h0 h3 ext3 vs3 ∧
               (SearchPrepMem hp h3 ext3 vs3 ⋆
                 wasmOptFrame vmCtx memBase memLen memCap R) m3) ?_ ?_
         · intro _ m3 ⟨h3, ext3, vs3, ⟨hm63, hc3, hb3, hl3, hsp3, hcl3, hfl3⟩, hm3⟩
           have hm3_pre := hm3
           unfold SearchPrepMem at hm3
-          refine wp_join0 (fun m4 => ∃ h4 ext4 vs4,
+          refine FC.Ext.wp_join0 (fun m4 => ∃ h4 ext4 vs4,
               PrepInv F0 hp h0 h4 ext4 vs4 ∧
                 (SearchPrepMem hp h4 ext4 vs4 ⋆
                   wasmOptFrame vmCtx memBase memLen memCap R) m4) ?_ ?_
           · intro _ m4 ⟨h4, ext4, vs4, hinv4, hm4⟩
             exact hk_m4 h4 ext4 vs4 m4 hinv4 hm4
           · intro J4 hJ4
-            refine wp_join0 (fun m' => m' = m3) ?_ ?_
+            refine FC.Ext.wp_join0 (fun m' => m' = m3) ?_ ?_
             · intro _ m' hm'
               subst m'
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    c0_hcall (Env.Has.of_le hCompact (prepCompactSpecWith_of_spec empHdrFrame_ok))
-                    refine ⟨F0, h3, ext3, vs3, wasmOptFrame vmCtx memBase memLen memCap R,
-                      hm63, hb3, hl3, hsp3, ?_,
-                      fun rc hc' extc vsc mc hm6c hcc hbc hlc hrc hflc hc20 hc1 hmc => ?_⟩
-                    · unfold empHdrFrame
-                      exact sep_cast (prepWasm_set_hdr h3 h3 rfl (by framecalc)) (by ac_rfl)
+                    refine wp_call_of_spec _ _ (Env.Has.of_le hCompact
+                      (prepCompactSpecWith_of_spec empHdrFrame_ok) (hp, ()) m3 _ X
+                      ⟨F0, h3, ext3, vs3, wasmOptFrame vmCtx memBase memLen memCap R,
+                        hm63, hb3, hl3, hsp3,
+                        (by unfold empHdrFrame SearchPrepMem; framecalc using hm3),
+                        fun rc hc' extc vsc mc hm6c hcc hbc hlc hrc hflc hc20 hc1 hmc => ?_⟩)
                     · unfold empHdrFrame at hmc
                       rw [sep_emp] at hmc
                       sym =>
@@ -488,11 +485,11 @@ public theorem vibesat_preprocess_m6_wp (Γ : Env)
         exact prepRet0 hQ h0 ext0 vs0 memLen m hm60 (.refl h0) hb0 hl0 (Nat.le_refl _) hcap0
           (Nat.le_refl _) hm0
     · ftactic =>
-        c0_hcall (Env.Has.of_le hLucky (prepLuckySpecWith_of_spec empHdrFrame_ok))
-        refine ⟨F0, h0, ext0, vs0, wasmOptFrame vmCtx memBase memLen memCap R,
-          hm60, hb0, hl0, hsp0, ?_,
-          fun r1 h1 ext1 vs1 m1 hm61 hcfg1 hb1 hl1 hr1 hfl1 h20_1 h02_1 hex1 hm1 => ?_⟩
-        · unfold empHdrFrame; exact sep_cast (prepWasm_set_hdr h0 h0 rfl (by framecalc)) (by ac_rfl)
+        refine wp_call_of_spec _ _ (Env.Has.of_le hLucky (prepLuckySpecWith_of_spec empHdrFrame_ok)
+          (hp, ()) m _ X
+          ⟨F0, h0, ext0, vs0, wasmOptFrame vmCtx memBase memLen memCap R,
+            hm60, hb0, hl0, hsp0, (by unfold empHdrFrame SearchPrepMem; framecalc using hm0),
+            fun r1 h1 ext1 vs1 m1 hm61 hcfg1 hb1 hl1 hr1 hfl1 h20_1 h02_1 hex1 hm1 => ?_⟩)
         · unfold empHdrFrame at hm1
           rw [sep_emp] at hm1
           unfold SearchPrepMem at hm1
@@ -546,13 +543,17 @@ public theorem vibesat_preprocess_m6_wp (Γ : Env)
                 have hsp1s := searchSparseInv_of_view hv1 hsp1
                 have hc1s : CompactCfgCompat h0 h1s := .of_cfgEq hcfg1
                 obtain ⟨F_cur1, hw1s⟩ := hsp1s
-                c0_hcall (Env.Has.of_le hProp (searchPropagateSpecWith_of_spec empHdrFrame_ok))
-                refine ⟨F0, F_cur1, h1s, ext1, vs1, wasmOptFrame vmCtx memBase memLen memCap R,
-                  hm61, hb1s, hl1s, hw1s, ?_,
-                  fun r2 h2 ext2 vs2 m2 hm62 hcfg2 hb2 hl2 hw2 _ hcl2 hfl2 _ _ hr2 h0_2 h1_2 _
-                    hm2 => ?_⟩
-                · unfold empHdrFrame
-                  exact sep_cast (prepWasm_set_hdr h1 h1s rfl (by framecalc)) (by ac_rfl)
+                refine wp_call_of_spec _ _ (Env.Has.of_le hProp
+                  (searchPropagateSpecWith_of_spec empHdrFrame_ok) (hp, ()) _ _ X
+                  ⟨F0, F_cur1, h1s, ext1, vs1, wasmOptFrame vmCtx memBase memLen memCap R,
+                    hm61, hb1s, hl1s, hw1s,
+                    (by
+                      unfold empHdrFrame SearchPrepMem
+                      rw [← ArrSet.congr_hdr (h := h1) (h' := h1s) rfl,
+                        show swpSchedRegion h1s = swpSchedRegion h1 from rfl]
+                      framecalc),
+                    fun r2 h2 ext2 vs2 m2 hm62 hcfg2 hb2 hl2 hw2 _ hcl2 hfl2 _ _ hr2 h0_2 h1_2 _
+                      hm2 => ?_⟩)
                 · unfold empHdrFrame at hm2
                   rw [sep_emp] at hm2
                   have hcl2s : h2.cur_level = 0#64 := hcl2.trans hcl1

@@ -32,44 +32,6 @@ public theorem vg_expected_mask_wp (Γ : Env) :
   dsimp only at hQ
   unfold Func.wp Part1.vg_expected_mask_body
   sym =>
-    fsteps
-    · ftactic =>
-        have hk2 : k = 2#32 := by assumption
-        have hr0 : rhs ≠ 0#32 := by assumption
-        simpa [vgExpectedMask, hk2, hr0] using hQ
-    · ftactic =>
-        have hk2 : k = 2#32 := by assumption
-        have hr0 : rhs = 0#32 := by assumption
-        simpa [vgExpectedMask, hk2, hr0] using hQ
-    · ftactic =>
-        have hk3 : k = 3#32 := by assumption
-        have hr0 : rhs ≠ 0#32 := by assumption
-        simpa [vgExpectedMask, hk3, hr0] using hQ
-    · ftactic =>
-        have hk3 : k = 3#32 := by assumption
-        have hr0 : rhs = 0#32 := by assumption
-        simpa [vgExpectedMask, hk3, hr0] using hQ
-    · ftactic =>
-        have hk4 : k = 4#32 := by assumption
-        have hr0 : rhs ≠ 0#32 := by assumption
-        simpa [vgExpectedMask, hk4, hr0] using hQ
-    · ftactic =>
-        have hk4 : k = 4#32 := by assumption
-        have hr0 : rhs = 0#32 := by assumption
-        simpa [vgExpectedMask, hk4, hr0] using hQ
-    · ftactic =>
-        have hk5 : k = 5#32 := by assumption
-        have hr0 : rhs ≠ 0#32 := by assumption
-        simpa [vgExpectedMask, hk5, hr0] using hQ
-    · ftactic =>
-        have hk5 : k = 5#32 := by assumption
-        have hr0 : rhs = 0#32 := by assumption
-        simpa [vgExpectedMask, hk5, hr0] using hQ
-    · ftactic =>
-        have hne2 : k ≠ 2#32 := by assumption
-        have hne3 : k ≠ 3#32 := by assumption
-        have hne4 : k ≠ 4#32 := by assumption
-        have hne5 : k ≠ 5#32 := by assumption
-        simpa [vgExpectedMask, hne2, hne3, hne4, hne5] using hQ
+    fsteps <;> ftactic => simp_all [vgExpectedMask]
 
 end LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm

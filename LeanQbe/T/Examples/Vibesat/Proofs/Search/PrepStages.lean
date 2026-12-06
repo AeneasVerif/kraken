@@ -12,11 +12,7 @@ public import LeanQbe.T.Examples.Vibesat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Search.CompactCall
 import LeanQbe.T.Examples.Kissat.Proofs.Search.SearchCalls
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -57,7 +53,7 @@ public theorem prepWasm_set_hdr {hp : BitVec 64} (h h' : FullHdr)
     (SearchPrepMem hp h' ext vs ⋆ R) m := by
   unfold SearchPrepMem
   rw [← ArrSet.congr_hdr hc, (CompactCfgCompat.of_cfgEq hc).swpSchedRegion_eq]
-  exact sep_cast hm (by ac_rfl)
+  framecalc
 
 @[expose] public def PrepInv (F0 : CNF Nat) (hp : BitVec 64) (h0 h : FullHdr)
     (ext : List (BitVec 64)) (vs : ArrVals) : Prop :=
@@ -197,10 +193,10 @@ public theorem vibesat_prep_sweep_wp {Γ : Env}
     (hm2 : (SearchPrepMem hp h2 ext2 vs2 ⋆ wasmOptFrame vmCtx memBase memLen memCap R) m2) :
     wp Γ Q X (vibesatPrepSweepExpr hp iu J3) m2 := by
   dsimp only [vibesatPrepSweepExpr]
-  refine wp_join0 (fun ms => PrepInv F0 hp h0 h2 ext2 vs2 ∧
+  refine FC.Ext.wp_join0 (fun ms => PrepInv F0 hp h0 h2 ext2 vs2 ∧
       (SearchPrepMem hp h2 ext2 vs2 ⋆ wasmOptFrame vmCtx memBase memLen memCap R) ms) ?_ ?_
   · intro _ ms ⟨hinv_s, hms⟩
-    refine wp_join0 (fun mb => ∃ hb_s extb vsb,
+    refine FC.Ext.wp_join0 (fun mb => ∃ hb_s extb vsb,
         PrepInv F0 hp h0 hb_s extb vsb ∧
           (SearchPrepMem hp hb_s extb vsb ⋆ wasmOptFrame vmCtx memBase memLen memCap R) mb) ?_ ?_
     · intro _ mb ⟨hb_s, extb, vsb, ⟨hm6b, hcb, hbb, hlb, hspb, hclb, hflb⟩, hmb⟩
@@ -216,78 +212,88 @@ public theorem vibesat_prep_sweep_wp {Γ : Env}
           refine prepWasm_set_hdr hb_s hbf rfl ?_
           framecalc
     · intro Jb hJb
-      refine wp_while_state0
-        (fun st : PrepLoopSt =>
+      fwhile (proj := fun _ : PrepLoopSt => ())
+        (μ := fun st : PrepLoopSt =>
           2 * st.h.cur_vars.toNat - searchAssignedLitCount (2 * st.h.cur_vars.toNat) st.vs.values)
-        (fun st ma => PrepInv F0 hp h0 st.h st.ext st.vs ∧
-          (SearchPrepMem hp st.h st.ext st.vs ⋆
-            wasmOptFrame vmCtx memBase memLen memCap R) ma)
-        (fun Jw hJw => hJw ⟨h2, ext2, vs2⟩ _ ⟨hinv_s, hms⟩)
-        (fun _ ⟨ha, exta, vsa⟩ ma ⟨⟨hm6a, hca, hba, hla, hspa, hcla, hfla⟩, hma⟩ ih => ?_)
-      refine wp_jnz_true rfl ?_
-      c0_hcall hSparse
-      refine ⟨F0, ha, exta, vsa, wasmOptFrame vmCtx memBase memLen memCap R,
-        hm6a, hba, hla, hspa, hcla, hma,
-        fun r_s hs exts vss ms' hm6s hcfs hbs hls hsps hcvs hcls hfls hrs _ hvp_s h1u_s h20s _
-          hms' => ?_⟩
-      have hcs := hca.trans (.of_cfgEq hcfs)
-      have hfls_le := hfls ▸ hfla
-      unfold SearchPrepMem at hms'
-      sym =>
-        fsteps_nogrp
-        · ftactic =>
-            exact prepRet20 hQ hs exts vss memLen ms' hm6s hcs hbs hls (Nat.le_refl _) hcap
-              hfls_le (h20s (by assumption)) hms'
-        · ftactic => exact ⟨hs, exts, vss, ⟨hm6s, hcs, hbs, hls, hsps, hcls, hfls_le⟩, hms'⟩
-        · ftactic =>
-            obtain ⟨Fcs, hws⟩ := hsps
-            c0_hcall hProp
-            refine ⟨F0, Fcs, hs, exts, vss, wasmOptFrame vmCtx memBase memLen memCap R,
-              hm6s, hbs, hls, hws, hms',
-              fun r_p hp_s extp vsp mp hm6p hcfp hbp hlp hwp hcvp hclp hflp _htep hvp_p hrp h0p h1p
-                _ hmp => ?_⟩
-            have hcp := hcs.trans (.of_cfgEq hcfp)
-            have hclp' := hclp.trans hcls
-            have hflp_le := Nat.le_trans hflp hfls_le
-            have hspp : SearchSparseInv F0 hp_s vsp := ⟨Fcs, hwp⟩
-            unfold SearchPrepMem at hmp
+        (inv := fun st : PrepLoopSt => PrepInv F0 hp h0 st.h st.ext st.vs)
+        (mem := fun st : PrepLoopSt => SearchPrepMem hp st.h st.ext st.vs)
+        (R := wasmOptFrame vmCtx memBase memLen memCap R)
+      · rename_i Jw hJw
+        exact hJw ⟨h2, ext2, vs2⟩ _ hinv_s hms
+      · rename_i _Jw st ma hinv_a hma ih
+        rcases st with ⟨ha, exta, vsa⟩
+        rcases hinv_a with ⟨hm6a, hca, hba, hla, hspa, hcla, hfla⟩
+        dsimp only at *
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            refine wp_call_of_spec _ _ (hSparse (hp, ()) ma _ X
+              ⟨F0, ha, exta, vsa, wasmOptFrame vmCtx memBase memLen memCap R,
+                hm6a, hba, hla, hspa, hcla, hma,
+                fun r_s hs exts vss ms' hm6s hcfs hbs hls hsps hcvs hcls hfls hrs _ hvp_s h1u_s h20s
+                  _ hms' => ?_⟩)
+            have hcs := hca.trans (.of_cfgEq hcfs)
+            have hfls_le := hfls ▸ hfla
+            unfold SearchPrepMem at hms'
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  have hconfl := (h1p (by assumption)).2.2
-                  exact prepRet20 hQ hp_s extp vsp memLen mp hm6p hcp hbp hlp (Nat.le_refl _)
-                    hcap hflp_le (level0_unsat_of_conflict hwp hclp' hconfl) hmp
-              · ftactic => exact ⟨hp_s, extp, vsp, ⟨hm6p, hcp, hbp, hlp, hspp, hclp', hflp_le⟩, hmp⟩
-              · ftactic => exact ⟨hp_s, extp, vsp, ⟨hm6p, hcp, hbp, hlp, hspp, hclp', hflp_le⟩, hmp⟩
+                  exact prepRet20 hQ hs exts vss memLen ms' hm6s hcs hbs hls (Nat.le_refl _) hcap
+                    hfls_le (h20s (by assumption)) hms'
               · ftactic =>
-                  have hr1s : r_s = 1#64 := by
-                    rcases hrs with rfl | rfl | rfl | rfl
-                    · exact absurd rfl (by assumption)
-                    · rfl
-                    · exact absurd rfl (by assumption)
-                    · exact absurd rfl (by assumption)
-                  obtain ⟨l_u, hl_u_lt, hv_u1, hv_u0⟩ := h1u_s hr1s
-                  have hcv_p_s : hp_s.cur_vars.toNat = hs.cur_vars.toNat := by rw [hcvp]
-                  have hcv_s_a : hs.cur_vars.toNat = ha.cur_vars.toNat := by rw [hcvs]
-                  have hvp_s' : ∀ l < 2 * hs.cur_vars.toNat,
-                      vsa.values[l]?.getD 0#8 ≠ 0#8 → vss.values[l]? = vsa.values[l]? := by
-                    simpa [hcv_s_a] using hvp_s
-                  have hvp_p' : ∀ l < 2 * hs.cur_vars.toNat,
-                      vss.values[l]?.getD 0#8 ≠ 0#8 → vsp.values[l]? = vss.values[l]? := hvp_p
-                  have hlt_s := searchAssignedLitCount_lt hvp_s' hl_u_lt hv_u0
-                    (by rw [hv_u1]; decide)
-                  have hle_p := searchAssignedLitCount_mono hvp_p'
-                  have hcnt_le := searchAssignedLitCount_le (2 * hp_s.cur_vars.toNat) vsp.values
-                  have hmeas :
-                      2 * hp_s.cur_vars.toNat -
-                          searchAssignedLitCount (2 * hp_s.cur_vars.toNat) vsp.values <
-                        2 * ha.cur_vars.toNat -
-                          searchAssignedLitCount (2 * ha.cur_vars.toNat) vsa.values := by
-                    rw [hcv_p_s] at hcnt_le ⊢
-                    rw [hcv_s_a] at hlt_s hle_p hcnt_le ⊢
-                    omega
-                  exact ih ⟨hp_s, extp, vsp⟩ mp hmeas
-                    ⟨⟨hm6p, hcp, hbp, hlp, hspp, hclp', hflp_le⟩, hmp⟩
+                  exact ⟨hs, exts, vss, ⟨hm6s, hcs, hbs, hls, hsps, hcls, hfls_le⟩, hms'⟩
+              · ftactic =>
+                  obtain ⟨Fcs, hws⟩ := hsps
+                  refine wp_call_of_spec _ _ (hProp (hp, ()) ms' _ X
+                    ⟨F0, Fcs, hs, exts, vss, wasmOptFrame vmCtx memBase memLen memCap R,
+                      hm6s, hbs, hls, hws, hms',
+                      fun r_p hp_s extp vsp mp hm6p hcfp hbp hlp hwp hcvp hclp hflp _htep hvp_p hrp
+                        h0p h1p _ hmp => ?_⟩)
+                  have hcp := hcs.trans (.of_cfgEq hcfp)
+                  have hclp' := hclp.trans hcls
+                  have hflp_le := Nat.le_trans hflp hfls_le
+                  have hspp : SearchSparseInv F0 hp_s vsp := ⟨Fcs, hwp⟩
+                  unfold SearchPrepMem at hmp
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic =>
+                        have hconfl := (h1p (by assumption)).2.2
+                        exact prepRet20 hQ hp_s extp vsp memLen mp hm6p hcp hbp hlp (Nat.le_refl _)
+                          hcap hflp_le (level0_unsat_of_conflict hwp hclp' hconfl) hmp
+                    · ftactic =>
+                        exact ⟨hp_s, extp, vsp, ⟨hm6p, hcp, hbp, hlp, hspp, hclp', hflp_le⟩, hmp⟩
+                    · ftactic =>
+                        exact ⟨hp_s, extp, vsp, ⟨hm6p, hcp, hbp, hlp, hspp, hclp', hflp_le⟩, hmp⟩
+                    · ftactic =>
+                        have hr1s : r_s = 1#64 := by
+                          rcases hrs with rfl | rfl | rfl | rfl
+                          · exact absurd rfl (by assumption)
+                          · rfl
+                          · exact absurd rfl (by assumption)
+                          · exact absurd rfl (by assumption)
+                        obtain ⟨l_u, hl_u_lt, hv_u1, hv_u0⟩ := h1u_s hr1s
+                        have hcv_p_s : hp_s.cur_vars.toNat = hs.cur_vars.toNat := by rw [hcvp]
+                        have hcv_s_a : hs.cur_vars.toNat = ha.cur_vars.toNat := by rw [hcvs]
+                        have hvp_s' : ∀ l < 2 * hs.cur_vars.toNat,
+                            vsa.values[l]?.getD 0#8 ≠ 0#8 → vss.values[l]? = vsa.values[l]? := by
+                          simpa [hcv_s_a] using hvp_s
+                        have hvp_p' : ∀ l < 2 * hs.cur_vars.toNat,
+                            vss.values[l]?.getD 0#8 ≠ 0#8 → vsp.values[l]? = vss.values[l]? := hvp_p
+                        have hlt_s := searchAssignedLitCount_lt hvp_s' hl_u_lt hv_u0
+                          (by rw [hv_u1]; decide)
+                        have hle_p := searchAssignedLitCount_mono hvp_p'
+                        have hcnt_le :=
+                          searchAssignedLitCount_le (2 * hp_s.cur_vars.toNat) vsp.values
+                        have hmeas :
+                            2 * hp_s.cur_vars.toNat -
+                                searchAssignedLitCount (2 * hp_s.cur_vars.toNat) vsp.values <
+                              2 * ha.cur_vars.toNat -
+                                searchAssignedLitCount (2 * ha.cur_vars.toNat) vsa.values := by
+                          rw [hcv_p_s] at hcnt_le ⊢
+                          rw [hcv_s_a] at hlt_s hle_p hcnt_le ⊢
+                          omega
+                        exact ih ⟨hp_s, extp, vsp⟩ mp hmeas
+                          ⟨hm6p, hcp, hbp, hlp, hspp, hclp', hflp_le⟩ hmp
   · intro Js hJs
     obtain ⟨hm62, hc2, hb2, hl2, hsp2, hcl2s, hfl2_le⟩ := hinv2
     unfold SearchPrepMem at hm2
@@ -371,85 +377,84 @@ public theorem vibesat_prep_tail_wp {Γ : Env}
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall hScale
-      refine ⟨h4, array64 (hp - 2304#64) ext4 ⋆ ArrSet h4 preprocessArrs vs4 ⋆
-        swpSchedRegion h4 ⋆ wasmOptFrame vmCtx memBase memLen4 memCap R, ?_, fun d1 => ?_⟩
-      · exact sep_cast hm4 (by ac_rfl)
-      · sym =>
-          fsteps_nogrp
-          ftactic =>
-            c0_hcall hScale
-            refine ⟨h4.set_probe_limit d1,
+      refine wp_call_of_spec _ _ (hScale (hp, 100#64, ()) m4 _ X
+        ⟨h4, array64 (hp - 2304#64) ext4 ⋆ ArrSet h4 preprocessArrs vs4 ⋆
+          swpSchedRegion h4 ⋆ wasmOptFrame vmCtx memBase memLen4 memCap R,
+          by framecalc, fun d1 => ?_⟩)
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          refine wp_call_of_spec _ _ (hScale (hp, 500#64, ()) _ _ X
+            ⟨h4.set_probe_limit d1,
               array64 (hp - 2304#64) ext4 ⋆ ArrSet h4 preprocessArrs vs4 ⋆
                 swpSchedRegion h4 ⋆ wasmOptFrame vmCtx memBase memLen4 memCap R,
-              by framecalc, fun d2 => ?_⟩
-            · let h4p := (h4.set_probe_limit d1).set_elim_limit d2
-              have hv4 : searchView h4p = searchView h4 := rfl
-              have hb4p := searchHdrBounds_of_view hv4 hb4
-              have hl4p := arrLensOk_of_cfgEq rfl hl4
-              have hsp4p := searchSparseInv_of_view hv4 hsp4
+              by framecalc, fun d2 => ?_⟩)
+          let h4p := (h4.set_probe_limit d1).set_elim_limit d2
+          have hv4 : searchView h4p = searchView h4 := rfl
+          have hb4p := searchHdrBounds_of_view hv4 hb4
+          have hl4p := arrLensOk_of_cfgEq rfl hl4
+          have hsp4p := searchSparseInv_of_view hv4 hsp4
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              refine wp_call_of_spec _ _ (hProbe (hp, true, ()) _ _ X
+                ⟨F0, h4p, ext4, vs4, wasmOptFrame vmCtx memBase memLen4 memCap R,
+                  hm64, hb4p, hl4p, hsp4p, hcl4, prepWasm_set_hdr h4 h4p rfl (by framecalc),
+                  fun rp hp' extp vsp mp hm6p hcp hbp hlp hflp hrp hp20 hp1_inc hp1 hmp => ?_⟩)
+              have hc_p := hc4.trans (.of_cfgEq hcp)
+              have hflp_le := Nat.le_trans hflp hfl4
+              unfold SearchPrepMem at hmp
               sym =>
                 fsteps_nogrp
-                ftactic =>
-                  c0_hcall hProbe
-                  refine ⟨F0, h4p, ext4, vs4, wasmOptFrame vmCtx memBase memLen4 memCap R,
-                    hm64, hb4p, hl4p, hsp4p, hcl4, ?_,
-                    fun rp hp' extp vsp mp hm6p hcp hbp hlp hflp hrp hp20 hp1_inc hp1 hmp => ?_⟩
-                  · exact prepWasm_set_hdr h4 h4p rfl (by framecalc)
-                  · have hc_p := hc4.trans (.of_cfgEq hcp)
-                    have hflp_le := Nat.le_trans hflp hfl4
-                    unfold SearchPrepMem at hmp
+                · ftactic =>
+                    exact prepRet20 hQ hp' extp vsp memLen4 mp hm6p hc_p hbp hlp hml4 hcap4
+                      hflp_le (hp20 (by assumption)) hmp
+                · ftactic =>
+                    have hr1p : rp = 1#64 := Or.resolve_right hrp (by assumption)
+                    exact prepRet20 hQ hp' extp vsp memLen4 mp hm6p hc_p hbp hlp hml4 hcap4
+                      hflp_le (hp1_inc hr1p (by assumption)) hmp
+                · ftactic =>
+                    exact prepRet0 hQ hp' extp vsp memLen4 mp hm6p hc_p hbp hlp hml4 hcap4
+                      hflp_le hmp
+                · ftactic =>
+                    exact prepRet0 hQ hp' extp vsp memLen4 mp hm6p hc_p hbp hlp hml4 hcap4
+                      hflp_le hmp
+                · ftactic =>
+                    have hr1p : rp = 1#64 := Or.resolve_right hrp (by assumption)
+                    have ⟨⟨_, hw5⟩, _⟩ := hp1 hr1p (by assumption)
+                    exact prepRet10 hQ hp' extp vsp memLen4 mp hm6p hc_p hbp hlp hml4
+                      hcap4 hflp_le hw5.extend_len_le hmp
+                · ftactic =>
+                    have hr1p : rp = 1#64 := Or.resolve_right hrp (by assumption)
+                    have ⟨hspp, hclp⟩ := hp1 hr1p (by assumption)
+                    refine wp_call_of_spec _ _ (hScale (hp, 100#64, ()) mp _ X
+                      ⟨hp', array64 (hp - 2304#64) extp ⋆
+                        ArrSet hp' preprocessArrs vsp ⋆ swpSchedRegion hp' ⋆
+                        wasmOptFrame vmCtx memBase memLen4 memCap R,
+                        by framecalc, fun e1 => ?_⟩)
                     sym =>
                       fsteps_nogrp
-                      · ftactic =>
-                          exact prepRet20 hQ hp' extp vsp memLen4 mp hm6p hc_p hbp hlp hml4 hcap4
-                            hflp_le (hp20 (by assumption)) hmp
-                      · ftactic =>
-                          have hr1p : rp = 1#64 := Or.resolve_right hrp (by assumption)
-                          exact prepRet20 hQ hp' extp vsp memLen4 mp hm6p hc_p hbp hlp hml4 hcap4
-                            hflp_le (hp1_inc hr1p (by assumption)) hmp
-                      · ftactic =>
-                          exact prepRet0 hQ hp' extp vsp memLen4 mp hm6p hc_p hbp hlp hml4 hcap4
-                            hflp_le hmp
-                      · ftactic =>
-                          exact prepRet0 hQ hp' extp vsp memLen4 mp hm6p hc_p hbp hlp hml4 hcap4
-                            hflp_le hmp
-                      · ftactic =>
-                          have hr1p : rp = 1#64 := Or.resolve_right hrp (by assumption)
-                          have ⟨⟨_, hw5⟩, _⟩ := hp1 hr1p (by assumption)
-                          exact prepRet10 hQ hp' extp vsp memLen4 mp hm6p hc_p hbp hlp hml4
-                            hcap4 hflp_le hw5.extend_len_le hmp
-                      · ftactic =>
-                          have hr1p : rp = 1#64 := Or.resolve_right hrp (by assumption)
-                          have ⟨hspp, hclp⟩ := hp1 hr1p (by assumption)
-                          c0_hcall hScale
-                          refine ⟨hp', array64 (hp - 2304#64) extp ⋆
-                            ArrSet hp' preprocessArrs vsp ⋆ swpSchedRegion hp' ⋆
-                            wasmOptFrame vmCtx memBase memLen4 memCap R, ?_, fun e1 => ?_⟩
-                          · exact sep_cast hmp (by ac_rfl)
-                          · sym =>
-                              fsteps_nogrp
-                              ftactic =>
-                                c0_hcall hScale
-                                refine ⟨hp'.set_probe_limit e1,
-                                  array64 (hp - 2304#64) extp ⋆
-                                    ArrSet hp' preprocessArrs vsp ⋆ swpSchedRegion hp' ⋆
-                                    wasmOptFrame vmCtx memBase memLen4 memCap R,
-                                  by framecalc, fun e2 => ?_⟩
-                                · let h5p := (hp'.set_probe_limit e1).set_elim_limit e2
-                                  have hv5 : searchView h5p = searchView hp' := rfl
-                                  sym =>
-                                    fsteps_nogrp
-                                    ftactic =>
-                                      refine hQ 1#64 h5p extp vsp memLen4 _ hm6p
-                                        (hc_p.trans (.of_cfgEq rfl))
-                                        (searchHdrBounds_of_view hv5 hbp)
-                                        (arrLensOk_of_cfgEq rfl hlp) hml4
-                                        (.inr (.inl rfl)) hflp_le
-                                        (fun x => absurd x (by decide))
-                                        (fun _ => ⟨searchSparseInv_of_view hv5 hspp, hclp⟩)
-                                        (fun x => absurd x (by decide))
-                                        (wasmMemInv_unpack hcap4
-                                          (prepWasm_set_hdr hp' h5p rfl (by framecalc)))
+                      ftactic =>
+                        refine wp_call_of_spec _ _ (hScale (hp, 500#64, ()) _ _ X
+                          ⟨hp'.set_probe_limit e1,
+                            array64 (hp - 2304#64) extp ⋆
+                              ArrSet hp' preprocessArrs vsp ⋆ swpSchedRegion hp' ⋆
+                              wasmOptFrame vmCtx memBase memLen4 memCap R,
+                            by framecalc, fun e2 => ?_⟩)
+                        let h5p := (hp'.set_probe_limit e1).set_elim_limit e2
+                        have hv5 : searchView h5p = searchView hp' := rfl
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            refine hQ 1#64 h5p extp vsp memLen4 _ hm6p
+                              (hc_p.trans (.of_cfgEq rfl))
+                              (searchHdrBounds_of_view hv5 hbp)
+                              (arrLensOk_of_cfgEq rfl hlp) hml4
+                              (.inr (.inl rfl)) hflp_le
+                              (fun x => absurd x (by decide))
+                              (fun _ => ⟨searchSparseInv_of_view hv5 hspp, hclp⟩)
+                              (fun x => absurd x (by decide))
+                              (wasmMemInv_unpack hcap4
+                                (prepWasm_set_hdr hp' h5p rfl (by framecalc)))
 
 end LeanQbe.T.Examples.Vibesat.Proofs.Search

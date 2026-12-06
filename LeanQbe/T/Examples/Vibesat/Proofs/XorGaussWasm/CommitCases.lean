@@ -17,9 +17,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.C0Grind
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
 # Case-Branch & Tail WP Lemmas for `vibesat_commit_vxg1`
@@ -43,7 +41,6 @@ namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.C0Grind
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
@@ -109,7 +106,7 @@ public theorem vg_commit_tail_wp {Γ : Env}
                   Expr.jnz (Arg.var p.fst) (Expr.ret (Arg.imm 0, ()))
                     (Expr.jump Js.fst ())))
             (Expr.jump Js.fst ()))) m := by
-  refine wp_join0 (fun mJ =>
+  refine FC.Ext.wp_join0 (fun mJ =>
       ∃ hJ extJ vsJ, M6Geom hp extJ ∧ h.CfgEq hJ ∧ SearchHdrBounds hJ ∧
         ArrLensOk hJ preprocessArrs vsJ ∧ SearchSparseInvW F0 F_cur hJ vsJ ∧
         hJ.cur_level = 0#64 ∧ hJ.fuel.toNat ≤ h.fuel.toNat ∧
@@ -133,14 +130,13 @@ public theorem vg_commit_tail_wp {Γ : Env}
     sym =>
       fsteps_nogrp
       · ftactic =>
-          c0_hcall hProp
-          refine ⟨F0, F_cur, h, ext, vs, wasmMemBytes memBase wmem ⋆ R,
-            hx.geom, hx.bounds, hx.lens, hx.inv,
-            (by unfold SearchPrepMem FullHdr.At; exact sep_cast hm (by ac_rfl)), ?_⟩
+          refine wp_call_of_spec _ _ (hProp (hp, ()) m _ X
+            ⟨F0, F_cur, h, ext, vs, wasmMemBytes memBase wmem ⋆ R,
+              hx.geom, hx.bounds, hx.lens, hx.inv, (by framecalc), ?_⟩)
           intro r h' ext' vs' m' hm6' hc' hb' hl' hw' _ hcl' hfl' _ _ hr' _ hr1 _ hm'
           have hcl0' : h'.cur_level = 0#64 := hcl'.trans hx.level0
-          have hm'' : (SearchPrepMem hp h' ext' vs' ⋆ wasmMemBytes memBase wmem ⋆ R) m' :=
-            sep_cast hm' (by ac_rfl)
+          have hm'' : (SearchPrepMem hp h' ext' vs' ⋆ wasmMemBytes memBase wmem ⋆ R) m' := by
+            framecalc
           have hm0'' := hm''
           unfold SearchPrepMem FullHdr.At at hm0''
           sym =>
@@ -157,9 +153,9 @@ public theorem vg_commit_tail_wp {Γ : Env}
                   hinc.2.2.2.1 (by rw [hinc.2.2.2.2]; exact hfl') (fun _ => hF0U)
                   (fun hc => absurd hc (by decide)) (fun hc => absurd hc (by decide))
                   (by
-                    try unfold SearchPrepMem FullHdr.At
-                    try rw [← ArrSet.congr_hdr hinc.1]
-                    exact sep_cast ‹_› (by ac_rfl))
+                    rw [← ArrSet.congr_hdr hinc.1,
+                      show swpSchedRegion (h'.set_inconsistent 1#64) = swpSchedRegion h' from rfl]
+                    framecalc)
             · ftactic =>
                 exact hk 0#64 h' ext' vs' m' hm6' hc' hb' hl' (.inl rfl) hcl0' hfl'
                   (fun hc => absurd hc (by decide)) (fun hc => absurd hc (by decide))
@@ -168,11 +164,7 @@ public theorem vg_commit_tail_wp {Γ : Env}
                 exact ⟨h', ext', vs', hm6', hc', hb', hl', hw', hcl0', hfl', hm''⟩
       · ftactic =>
           exact ⟨h, ext, vs, hx.geom, rfl, hx.bounds, hx.lens, hx.inv, hx.level0,
-            Nat.le_refl _, (by
-              have hmU := hm
-              try unfold SearchPrepMem FullHdr.At at hmU
-              try unfold SearchPrepMem FullHdr.At
-              exact sep_cast hmU (by ac_rfl))⟩
+            Nat.le_refl _, (by framecalc)⟩
 
 /-! ## 2. `out_k = 1` Unit Case -/
 
@@ -207,8 +199,8 @@ public theorem vg_commit_case_unit_wp {Γ : Env}
                   (Expr.let_ (Op.mk (.add i64) (Arg.var hp, Arg.imm 1024, ())) fun p =>
                     Expr.store (t := i64) (Arg.imm 1) (Arg.var p.fst)
                       (Expr.ret (Arg.imm 20, ())))) m := by
-  have hmW : (wasmMemBytes memBase wmem ⋆ (SearchPrepMem hp h ext vs ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+  have hmW : (wasmMemBytes memBase wmem ⋆ (SearchPrepMem hp h ext vs ⋆ R)) m := by
+    framecalc
   rw [wp_load]
   refine ⟨rdU32At wmem ovOff, load_wmem_u32_at hOvBnd hw64 hOv hmW, ?_⟩
   have hMaxV : h.max_vars.toNat < 2 * dimacsBound := hx.bounds.dense.max_vars_lt
@@ -232,29 +224,28 @@ public theorem vg_commit_case_unit_wp {Γ : Env}
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall (prep_assignUnit_call_wp hAddU hx (R := wasmMemBytes memBase wmem ⋆ R))
-      · exact hLitLt
-      · exact hEnt
-      · exact sep_cast hm (by ac_rfl)
-      · intro ok h' vs' m' hcfg' hcv' _ hfl' hx' hFalse hm'
-        have hm'' : (SearchPrepMem hp h' ext vs' ⋆ wasmMemBytes memBase wmem ⋆ R) m' :=
-          sep_cast hm' (by ac_rfl)
-        have hm0'' := hm''
-        unfold SearchPrepMem FullHdr.At at hm0''
-        sym =>
-          fsteps_nogrp
-          · ftactic => exact hJ h' vs' m' hcfg' hcv' hfl' hx' hm''
-          · ftactic =>
-              have hOkF : ok = false := by cases ok <;> simp_all
-              have hF0U := (hFalse hOkF).1
-              have hinc := xgHdrInv_set_inconsistent_bounds hx'
-              exact hk20 (h'.set_inconsistent 1#64) ext vs' _ (FullHdr.CfgEq.trans hcfg' hinc.1)
-                hinc.2.1 hinc.2.2.1 hinc.2.2.2.1
-                (by rw [hinc.2.2.2.2, hfl']; exact Nat.le_refl _) hx'.geom hF0U
-                (by
-                  try unfold SearchPrepMem FullHdr.At
-                  try rw [← ArrSet.congr_hdr hinc.1]
-                  exact sep_cast ‹_› (by ac_rfl))
+      refine wp_call_of_spec _ _
+        (prep_assignUnit_call_wp hAddU hx (lit := lit)
+          (R := wasmMemBytes memBase wmem ⋆ R) hLitLt hEnt (by framecalc using hm) ?_)
+      intro ok h' vs' m' hcfg' hcv' _ hfl' hx' hFalse hm'
+      have hm'' : (SearchPrepMem hp h' ext vs' ⋆ wasmMemBytes memBase wmem ⋆ R) m' := by
+        framecalc
+      have hm0'' := hm''
+      unfold SearchPrepMem FullHdr.At at hm0''
+      sym =>
+        fsteps_nogrp
+        · ftactic => exact hJ h' vs' m' hcfg' hcv' hfl' hx' hm''
+        · ftactic =>
+            have hOkF : ok = false := by cases ok <;> simp_all
+            have hF0U := (hFalse hOkF).1
+            have hinc := xgHdrInv_set_inconsistent_bounds hx'
+            exact hk20 (h'.set_inconsistent 1#64) ext vs' _ (FullHdr.CfgEq.trans hcfg' hinc.1)
+              hinc.2.1 hinc.2.2.1 hinc.2.2.2.1
+              (by rw [hinc.2.2.2.2, hfl']; exact Nat.le_refl _) hx'.geom hF0U
+              (by
+                rw [← ArrSet.congr_hdr hinc.1,
+                  show swpSchedRegion (h'.set_inconsistent 1#64) = swpSchedRegion h' from rfl]
+                framecalc)
 
 /-! ## 3. `out_k = 2` Binary-Pair Case -/
 
@@ -291,41 +282,32 @@ private theorem vg_commit_add_bin_step_wp {Γ : Env}
   sym =>
     fsteps_nogrp
     ftactic =>
-      c0_hcall (prep_hasBinary_call_wp hHasB hx (R := wasmMemBytes memBase wmem ⋆ R))
-      · have hmU := hm
-        try unfold SearchPrepMem FullHdr.At at hmU
-        try unfold SearchPrepMem FullHdr.At
-        exact sep_cast hmU (by ac_rfl)
-      · intro ok
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              exact hJ h vs m rfl rfl rfl hx (by
-                have hmU := hm
-                try unfold SearchPrepMem FullHdr.At at hmU
-                try unfold SearchPrepMem FullHdr.At
-                exact sep_cast hmU (by ac_rfl))
-          · ftactic =>
-              c0_hcall (prep_addBin_call_wp hAddB hx (fun _ _ => hEnt)
-                (R := wasmMemBytes memBase wmem ⋆ R))
-              · have hmU := hm
-                try unfold SearchPrepMem FullHdr.At at hmU
-                try unfold SearchPrepMem FullHdr.At
-                exact sep_cast hmU (by ac_rfl)
-              · intro r h' vs' m' hcfg' hcv' hcl' hfl' _ h20 hx' hm'
-                have hm'' : (SearchPrepMem hp h' ext vs' ⋆ wasmMemBytes memBase wmem ⋆ R) m' :=
-                  sep_cast hm' (by ac_rfl)
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      exact hExit 20#64 h' ext vs' m' hcfg' hx'.bounds hx'.lens (.inr rfl) hcl'
-                        (by rw [hfl']; exact Nat.le_refl _) hx'.geom
-                        (fun _ => h20 (by assumption)) hm''
-                  · ftactic =>
-                      exact hExit 0#64 h' ext vs' m' hcfg' hx'.bounds hx'.lens (.inl rfl) hcl'
-                        (by rw [hfl']; exact Nat.le_refl _) hx'.geom
-                        (fun hc => absurd hc (by decide)) hm''
-                  · ftactic => exact hJ h' vs' m' hcfg' hcv' hfl' hx' hm''
+      refine wp_call_of_spec _ _
+        (prep_hasBinary_call_wp hHasB hx (a := la) (b := lb)
+          (R := wasmMemBytes memBase wmem ⋆ R) (by framecalc) ?_)
+      intro ok
+      sym =>
+        fsteps_nogrp
+        · ftactic =>
+            exact hJ h vs m rfl rfl rfl hx (by framecalc)
+        · ftactic =>
+            refine wp_call_of_spec _ _
+              (prep_addBin_call_wp hAddB hx (a := la) (b := lb) (fun _ _ => hEnt)
+                (R := wasmMemBytes memBase wmem ⋆ R) (by framecalc) ?_)
+            intro r h' vs' m' hcfg' hcv' hcl' hfl' _ h20 hx' hm'
+            have hm'' : (SearchPrepMem hp h' ext vs' ⋆ wasmMemBytes memBase wmem ⋆ R) m' := by
+              framecalc
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  exact hExit 20#64 h' ext vs' m' hcfg' hx'.bounds hx'.lens (.inr rfl) hcl'
+                    (by rw [hfl']; exact Nat.le_refl _) hx'.geom
+                    (fun _ => h20 (by assumption)) hm''
+              · ftactic =>
+                  exact hExit 0#64 h' ext vs' m' hcfg' hx'.bounds hx'.lens (.inl rfl) hcl'
+                    (by rw [hfl']; exact Nat.le_refl _) hx'.geom
+                    (fun hc => absurd hc (by decide)) hm''
+              · ftactic => exact hJ h' vs' m' hcfg' hcv' hfl' hx' hm''
 
 public theorem vg_commit_case_bin_wp {Γ : Env}
     (hHasB : Γ.Has "kissat_has_binary" hasBinarySpec)
@@ -400,108 +382,125 @@ public theorem vg_commit_case_bin_wp {Γ : Env}
                     (Arg.var (BitVec.setWidth 32 rhs), Arg.imm 0, ())) fun p =>
                     Expr.jnz (Arg.var p.fst) (Expr.jump Js.fst (Arg.imm 0, ()))
                       (Expr.jump Js.fst (Arg.imm 1, ()))) m := by
-  have hmW : (wasmMemBytes memBase wmem ⋆ (SearchPrepMem hp h ext vs ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+  have hmW : (wasmMemBytes memBase wmem ⋆ (SearchPrepMem hp h ext vs ⋆ R)) m := by
+    framecalc
   rw [wp_load]
   refine ⟨rdU32At wmem ovOff, load_wmem_u32_at (by omega) hw64 hOv hmW, ?_⟩
-  c0_hfast_nogrp
-  have hOv4 : ovAddr + 4 = memBase + BitVec.ofNat 64 (ovOff + 4) := by
-    rw [hOv, BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq; simp [Nat.mod_eq_of_lt (by omega : ovOff + 4 < 2 ^ 64)]
-  rw [wp_load]
-  refine ⟨rdU32At wmem (ovOff + 4), load_wmem_u32_at (by omega) hw64 hOv4 hmW, ?_⟩
-  have hMaxV : h.max_vars.toNat < 2 * dimacsBound := hx.bounds.dense.max_vars_lt
-  have hMaxV' : h.max_vars.toNat < 2 * 2 ^ 28 := by simpa [dimacsBound] using hMaxV
-  have hVarsLe : h.cur_vars.toNat ≤ h.max_vars.toNat := hx.bounds.dense.cur_vars_le
-  have hV0_30 : (rdU32At wmem ovOff).toNat < 2 ^ 30 := by omega
-  have hV1_30 : (rdU32At wmem (ovOff + 4)).toNat < 2 ^ 30 := by omega
-  have hSound := commitStep_outK2_sound hRhs hV0_30 hV1_30 hXs
-  dsimp only at hSound
-  have hv0Bv : BitVec.ofNat 32 (rdU32At wmem ovOff).toNat = rdU32At wmem ovOff :=
-    BitVec.eq_of_toNat_eq (by simp)
-  have hv1Bv : BitVec.ofNat 32 (rdU32At wmem (ovOff + 4)).toNat = rdU32At wmem (ovOff + 4) :=
-    BitVec.eq_of_toNat_eq (by simp)
-  let rBv1 : BitVec 32 := if rhs ≠ 0#8 then 0#32 else 1#32
-  let rBv2 : BitVec 32 := if rhs ≠ 0#8 then 1#32 else 0#32
   sym =>
     fsteps_nogrp
     ftactic =>
-      refine wp_join_group (fun (p_2, ()) m_ => m = m_ ∧ p_2 = rBv1) ?_ fun Js1 hJs1 => ?_
-      · rintro _ ⟨p2, ⟨⟩⟩ m_ ⟨rfl, rfl⟩
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            refine wp_join_group (fun (p_7, ()) m_ => m = m_ ∧ p_7 = rBv2) ?_
-              fun Js2 hJs2 => ?_
-            · rintro _ ⟨p7, ⟨⟩⟩ m_ ⟨rfl, rfl⟩
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  refine wp_join_group (fun _ m1 => ∃ h1 vs1, h.CfgEq h1 ∧
-                      h1.cur_vars = h.cur_vars ∧ h1.fuel = h.fuel ∧
-                      XgHdrInv F0 F_cur hp h1 ext vs1 ∧
-                      (SearchPrepMem hp h1 ext vs1 ⋆ wasmMemBytes memBase wmem ⋆ R) m1) ?_
-                    fun Js3 hJs3 => ?_
-                  · intro _ _ _ ⟨h1, vs1, hcfg1, hcv1, hfl1, hx1, hm1⟩
-                    sym =>
-                      fsteps_nogrp
-                      ftactic =>
-                        refine wp_join_group (fun _ m2 => ∃ h2 vs2, h.CfgEq h2 ∧
-                            h2.cur_vars = h.cur_vars ∧ h2.fuel = h.fuel ∧
-                            XgHdrInv F0 F_cur hp h2 ext vs2 ∧
-                            (SearchPrepMem hp h2 ext vs2 ⋆ wasmMemBytes memBase wmem ⋆ R) m2) ?_
-                          fun Js4 hJs4 => ?_
-                        · intro _ _ m2 ⟨h2, vs2, hcfg2, hcv2, hfl2, hx2, hm2⟩
-                          sym => fsteps_nogrp; ftactic => exact hJ h2 vs2 m2 hcfg2 hcv2 hfl2 hx2 hm2
-                        · have hB2 : (cnfOfClauses F_cur).EntailsClause (cnfClause
-                              [((rdU32At wmem ovOff <<< 1 ||| 1#32).toNat),
-                               ((rdU32At wmem (ovOff + 4) <<< 1 ||| rBv2).toNat)]) := by
-                            simpa [rBv2, hv0Bv, hv1Bv] using hSound.2
-                          exact vg_commit_add_bin_step_wp hHasB hAddB hx1 hB2 hm1
-                            (fun h2 vs2 m2 hcfg12 hcv12 hfl12 hx2 hm2 =>
-                              hJs4 () m2 ⟨h2, vs2, FullHdr.CfgEq.trans hcfg1 hcfg12,
-                                hcv12.trans hcv1, hfl12.trans hfl1, hx2, hm2⟩)
-                            (fun r h2 ext2 vs2 m2 hcfg12 hb2 hl2 hr hcl2 hfl2 hm62 hu2 hm2 =>
-                              hExit r h2 ext2 vs2 m2 (FullHdr.CfgEq.trans hcfg1 hcfg12) hb2 hl2
-                                hr hcl2 (Nat.le_trans hfl2 (by rw [hfl1]; exact Nat.le_refl _))
-                                hm62 hu2 hm2)
-                  · have hB1 : (cnfOfClauses F_cur).EntailsClause (cnfClause
-                        [((rdU32At wmem ovOff <<< 1).toNat),
-                         ((rdU32At wmem (ovOff + 4) <<< 1 ||| rBv1).toNat)]) := by
-                      simpa [rBv1, hv0Bv, hv1Bv, BitVec.or_zero] using hSound.1
-                    exact vg_commit_add_bin_step_wp hHasB hAddB hx hB1 hm
-                      (fun h1 vs1 m1 hcfg1 hcv1 hfl1 hx1 hm1 =>
-                        hJs3 () m1 ⟨h1, vs1, hcfg1, hcv1, hfl1, hx1, hm1⟩)
-                      (fun r h1 ext1 vs1 m1 hcfg1 hb1 hl1 hr hcl1 hfl1 hm61 hu1 hm1 =>
-                        hExit r h1 ext1 vs1 m1 hcfg1 hb1 hl1 hr hcl1 hfl1 hm61 hu1 hm1)
-            · sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    have hbw : (BitVec.setWidth 32 rhs : BitVec 32) ≠ 0#32 := by assumption
-                    have hne8 : rhs ≠ 0#8 := fun h0 => hbw (by rw [h0]; decide)
-                    exact ⟨rfl, by simp [rBv2, hne8]⟩
-                · ftactic =>
-                    have hbw : (BitVec.setWidth 32 rhs : BitVec 32) = 0#32 := by assumption
-                    have hrLt : rhs.toNat < 2 ^ 8 := rhs.isLt
-                    have hto := congrArg BitVec.toNat hbw
-                    simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat] at hto
-                    have h0 : rhs = 0#8 := BitVec.eq_of_toNat_eq (by
-                      rw [Nat.mod_eq_of_lt (by omega : rhs.toNat < 2 ^ 32)] at hto; simp; omega)
-                    exact ⟨rfl, by simp [rBv2, h0]⟩
-      · sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have hbw : (BitVec.setWidth 32 rhs : BitVec 32) ≠ 0#32 := by assumption
-              have hne8 : rhs ≠ 0#8 := fun h0 => hbw (by rw [h0]; decide)
-              exact ⟨rfl, by simp [rBv1, hne8]⟩
-          · ftactic =>
-              have hbw : (BitVec.setWidth 32 rhs : BitVec 32) = 0#32 := by assumption
-              have hrLt : rhs.toNat < 2 ^ 8 := rhs.isLt
-              have hto := congrArg BitVec.toNat hbw
-              simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat] at hto
-              have h0 : rhs = 0#8 := BitVec.eq_of_toNat_eq (by
-                rw [Nat.mod_eq_of_lt (by omega : rhs.toNat < 2 ^ 32)] at hto; simp; omega)
-              exact ⟨rfl, by simp [rBv1, h0]⟩
+      have hOv4 : ovAddr + 4 = memBase + BitVec.ofNat 64 (ovOff + 4) := by
+        rw [hOv, BitVec.add_assoc]; congr 1
+        apply BitVec.eq_of_toNat_eq
+        simp [Nat.mod_eq_of_lt (by omega : ovOff + 4 < 2 ^ 64)]
+      rw [wp_load]
+      refine ⟨rdU32At wmem (ovOff + 4), load_wmem_u32_at (by omega) hw64 hOv4 hmW, ?_⟩
+      have hMaxV : h.max_vars.toNat < 2 * dimacsBound := hx.bounds.dense.max_vars_lt
+      have hMaxV' : h.max_vars.toNat < 2 * 2 ^ 28 := by simpa [dimacsBound] using hMaxV
+      have hVarsLe : h.cur_vars.toNat ≤ h.max_vars.toNat := hx.bounds.dense.cur_vars_le
+      have hV0_30 : (rdU32At wmem ovOff).toNat < 2 ^ 30 := by omega
+      have hV1_30 : (rdU32At wmem (ovOff + 4)).toNat < 2 ^ 30 := by omega
+      have hSound := commitStep_outK2_sound hRhs hV0_30 hV1_30 hXs
+      dsimp only at hSound
+      have hv0Bv : BitVec.ofNat 32 (rdU32At wmem ovOff).toNat = rdU32At wmem ovOff :=
+        BitVec.eq_of_toNat_eq (by simp)
+      have hv1Bv : BitVec.ofNat 32 (rdU32At wmem (ovOff + 4)).toNat =
+          rdU32At wmem (ovOff + 4) :=
+        BitVec.eq_of_toNat_eq (by simp)
+      let rBv1 : BitVec 32 := if rhs ≠ 0#8 then 0#32 else 1#32
+      let rBv2 : BitVec 32 := if rhs ≠ 0#8 then 1#32 else 0#32
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          fjoin (fun xs m_ => m = m_ ∧ xs.fst = rBv1)
+          · rename_i _u xs m_ hInv1
+            rcases xs with ⟨p2, ⟨⟩⟩
+            rcases hInv1 with ⟨rfl, rfl⟩
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                fjoin (fun xs m_ => m = m_ ∧ xs.fst = rBv2)
+                · rename_i _u2 xs2 m_2 hInv2
+                  rcases xs2 with ⟨p7, ⟨⟩⟩
+                  rcases hInv2 with ⟨rfl, rfl⟩
+                  sym =>
+                    fsteps_nogrp
+                    ftactic =>
+                      fjoin (fun _ m1 => ∃ h1 vs1, h.CfgEq h1 ∧
+                          h1.cur_vars = h.cur_vars ∧ h1.fuel = h.fuel ∧
+                          XgHdrInv F0 F_cur hp h1 ext vs1 ∧
+                          (SearchPrepMem hp h1 ext vs1 ⋆
+                            wasmMemBytes memBase wmem ⋆ R) m1)
+                      · rename_i _u3 _xs3 m1 hInv3
+                        rcases hInv3 with ⟨h1, vs1, hcfg1, hcv1, hfl1, hx1, hm1⟩
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            fjoin (fun _ m2 => ∃ h2 vs2, h.CfgEq h2 ∧
+                                h2.cur_vars = h.cur_vars ∧ h2.fuel = h.fuel ∧
+                                XgHdrInv F0 F_cur hp h2 ext vs2 ∧
+                                (SearchPrepMem hp h2 ext vs2 ⋆
+                                  wasmMemBytes memBase wmem ⋆ R) m2)
+                            · rename_i _u4 _xs4 m2 hInv4
+                              rcases hInv4 with ⟨h2, vs2, hcfg2, hcv2, hfl2, hx2, hm2⟩
+                              sym =>
+                                fsteps_nogrp
+                                ftactic => exact hJ h2 vs2 m2 hcfg2 hcv2 hfl2 hx2 hm2
+                            · rename_i Js4 hJs4
+                              have hB2 : (cnfOfClauses F_cur).EntailsClause (cnfClause
+                                  [((rdU32At wmem ovOff <<< 1 ||| 1#32).toNat),
+                                   ((rdU32At wmem (ovOff + 4) <<< 1 ||| rBv2).toNat)]) := by
+                                simpa [rBv2, hv0Bv, hv1Bv] using hSound.2
+                              exact vg_commit_add_bin_step_wp hHasB hAddB hx1 hB2 hm1
+                                (fun h2 vs2 m2 hcfg12 hcv12 hfl12 hx2 hm2 =>
+                                  hJs4 () m2 ⟨h2, vs2, FullHdr.CfgEq.trans hcfg1 hcfg12,
+                                    hcv12.trans hcv1, hfl12.trans hfl1, hx2, hm2⟩)
+                                (fun r h2 ext2 vs2 m2 hcfg12 hb2 hl2 hr hcl2 hfl2 hm62 hu2
+                                    hm2 =>
+                                  hExit r h2 ext2 vs2 m2 (FullHdr.CfgEq.trans hcfg1 hcfg12)
+                                    hb2 hl2 hr hcl2
+                                    (Nat.le_trans hfl2 (by rw [hfl1]; exact Nat.le_refl _))
+                                    hm62 hu2 hm2)
+                      · rename_i Js3 hJs3
+                        have hB1 : (cnfOfClauses F_cur).EntailsClause (cnfClause
+                            [((rdU32At wmem ovOff <<< 1).toNat),
+                             ((rdU32At wmem (ovOff + 4) <<< 1 ||| rBv1).toNat)]) := by
+                          simpa [rBv1, hv0Bv, hv1Bv, BitVec.or_zero] using hSound.1
+                        exact vg_commit_add_bin_step_wp hHasB hAddB hx hB1 hm
+                          (fun h1 vs1 m1 hcfg1 hcv1 hfl1 hx1 hm1 =>
+                            hJs3 () m1 ⟨h1, vs1, hcfg1, hcv1, hfl1, hx1, hm1⟩)
+                          (fun r h1 ext1 vs1 m1 hcfg1 hb1 hl1 hr hcl1 hfl1 hm61 hu1 hm1 =>
+                            hExit r h1 ext1 vs1 m1 hcfg1 hb1 hl1 hr hcl1 hfl1 hm61 hu1 hm1)
+                · sym =>
+                    fsteps_nogrp
+                    · ftactic =>
+                        have hbw : (BitVec.setWidth 32 rhs : BitVec 32) ≠ 0#32 := by assumption
+                        have hne8 : rhs ≠ 0#8 := fun h0 => hbw (by rw [h0]; decide)
+                        exact ⟨rfl, by simp [rBv2, hne8]⟩
+                    · ftactic =>
+                        have hbw : (BitVec.setWidth 32 rhs : BitVec 32) = 0#32 := by assumption
+                        have hrLt : rhs.toNat < 2 ^ 8 := rhs.isLt
+                        have hto := congrArg BitVec.toNat hbw
+                        simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat] at hto
+                        have h0 : rhs = 0#8 := BitVec.eq_of_toNat_eq (by
+                          rw [Nat.mod_eq_of_lt (by omega : rhs.toNat < 2 ^ 32)] at hto
+                          simp; omega)
+                        exact ⟨rfl, by simp [rBv2, h0]⟩
+          · sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  have hbw : (BitVec.setWidth 32 rhs : BitVec 32) ≠ 0#32 := by assumption
+                  have hne8 : rhs ≠ 0#8 := fun h0 => hbw (by rw [h0]; decide)
+                  exact ⟨rfl, by simp [rBv1, hne8]⟩
+              · ftactic =>
+                  have hbw : (BitVec.setWidth 32 rhs : BitVec 32) = 0#32 := by assumption
+                  have hrLt : rhs.toNat < 2 ^ 8 := rhs.isLt
+                  have hto := congrArg BitVec.toNat hbw
+                  simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat] at hto
+                  have h0 : rhs = 0#8 := BitVec.eq_of_toNat_eq (by
+                    rw [Nat.mod_eq_of_lt (by omega : rhs.toNat < 2 ^ 32)] at hto
+                    simp; omega)
+                  exact ⟨rfl, by simp [rBv1, h0]⟩
 
 /-! ## 4. `out_k ∈ {3, 4}` Clause Materialization Loop -/
 
@@ -553,25 +552,26 @@ private theorem vg_commit_write_tmp_loop_wp {Γ : Env}
         ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ swpSchedRegion h ⋆
         wasmMemBytes memBase wmem ⋆ R)) m := by
     rw [searchPrepMem_carve_tmp] at hm
-    exact sep_cast hm (by ac_rfl)
-  refine wp_while_state (ts := [i32])
-    (fun st : List (BitVec 32) × Nat => (BitVec.ofNat 32 st.2, ()))
-    (fun st => outK - st.2)
-    (fun st mCur =>
-      st.2 ≤ outK ∧
-      st.1.length = vs.tmp_lits.length ∧
+    framecalc
+  let St := List (BitVec 32) × Nat
+  fwhile (proj := fun st : St => (BitVec.ofNat 32 st.2, ()))
+    (μ := fun st : St => outK - st.2)
+    (inv := fun st : St =>
+      st.2 ≤ outK ∧ st.1.length = vs.tmp_lits.length ∧
       (∀ j < st.2, st.1[j]?.getD 0#32 =
-        ((BitVec.ofNat 32 (ovs[j]?.getD 0) <<< 1) ||| ((m32 >>> j) &&& 1#32))) ∧
-      (array (t := i32) h.tmp_lits st.1 ⋆
-        (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-          ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ swpSchedRegion h ⋆
-          wasmMemBytes memBase wmem ⋆ R)) mCur) ?_ ?_
-  · intro Jk hJk
+        ((BitVec.ofNat 32 (ovs[j]?.getD 0) <<< 1) ||| ((m32 >>> j) &&& 1#32))))
+    (mem := fun st : St => array (t := i32) h.tmp_lits st.1)
+    (R := Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
+      ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ swpSchedRegion h ⋆
+      wasmMemBytes memBase wmem ⋆ R)
+  · rename_i Jk hJk
     sym =>
       fsteps_nogrp
       ftactic =>
-        exact hJk (vs.tmp_lits, 0) m ⟨Nat.zero_le _, rfl, fun _ h => by omega, hRestInv⟩
-  · rintro Jk ⟨tmpCur, k⟩ mCur ⟨hKLe, hTmpLenCur, hValsCur, hmCur⟩ hRec
+        exact hJk (vs.tmp_lits, 0) m ⟨Nat.zero_le _, rfl, fun _ h => by omega⟩ hRestInv
+  · rename_i Jk st mCur hInv hmCur hRec
+    rcases st with ⟨tmpCur, k⟩
+    rcases hInv with ⟨hKLe, hTmpLenCur, hValsCur⟩
     dsimp only at *
     rw [hOutK32]
     sym =>
@@ -592,8 +592,8 @@ private theorem vg_commit_write_tmp_loop_wp {Γ : Env}
             simp [Nat.mul_comm, Nat.mod_eq_of_lt hk32]
           have hmCurW : (wasmMemBytes memBase wmem ⋆ (array (t := i32) h.tmp_lits tmpCur ⋆
               Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-              ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ swpSchedRegion h ⋆ R)) mCur :=
-            sep_cast hmCur (by ac_rfl)
+              ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ swpSchedRegion h ⋆ R)) mCur := by
+            framecalc
           rw [wp_load]
           refine ⟨rdU32At wmem (ovOff + 4 * k),
             load_wmem_u32_at hOvK4Bnd hw64 hOvKAddr hmCurW, ?_⟩
@@ -647,10 +647,10 @@ private theorem vg_commit_write_tmp_loop_wp {Γ : Env}
                 have hTmpNextEq : tmpNext = l := by
                   rw [hlEq, hkNat, Nat.mod_eq_of_lt (by omega : k < 32)]; rfl
                 rw [hTmpNextEq]
-                exact sep_cast hlMem (by ac_rfl)
+                framecalc
               exact hRec (tmpNext, k + 1) _ (by omega)
-                ⟨by omega, by simp [tmpNext, hTmpLenCur], hValsNext,
-                  hWrap _ _ (by assumption) (by assumption)⟩
+                ⟨by omega, by simp [tmpNext, hTmpLenCur], hValsNext⟩
+                (hWrap _ _ (by assumption) (by assumption))
       · ftactic =>
           have hOutK32Lt : outK < 2 ^ 32 := by omega
           have hk32 : k < 2 ^ 32 := by omega
@@ -660,12 +660,10 @@ private theorem vg_commit_write_tmp_loop_wp {Γ : Env}
           have hkEq : k = outK := by omega
           subst hkEq
           have hEq := commitStep_mask_clause_eq hOvsLen hVars (by omega) hValsCur
-          have hmRestored := searchPrepMem_set_tmp (R := wasmMemBytes memBase wmem ⋆ R)
-            (by unfold FullHdr.At; exact sep_cast hmCur (by ac_rfl))
-          exact hDone tmpCur mCur (hTmpLenCur.trans hTmpLenS) hEq (by
-            try unfold SearchPrepMem FullHdr.At at hmRestored
-            try unfold SearchPrepMem FullHdr.At
-            exact sep_cast hmRestored (by ac_rfl))
+          have hmRestored := searchPrepMem_set_tmp (hp := hp) (h := h) (ext := ext) (vs := vs)
+            (tmp' := tmpCur) (R := wasmMemBytes memBase wmem ⋆ R) (m := mCur)
+            (by unfold FullHdr.At; framecalc using hmCur)
+          exact hDone tmpCur mCur (hTmpLenCur.trans hTmpLenS) hEq (by framecalc using hmRestored)
 
 public theorem vg_commit_case_clause_loop_wp {Γ : Env}
     (hHasTern : Γ.Has "kissat_has_ternary" hasTernarySpec)
@@ -828,18 +826,22 @@ public theorem vg_commit_case_clause_loop_wp {Γ : Env}
     have := pairwise_lt_len_le hPw hVars; rw [hOvsLen] at this; omega
   have hLimVal : limit32 = BitVec.ofNat 32 (2 ^ outK) := by
     rw [hLim32, hOutK32]; rcases hK34 with rfl | rfl <;> decide
-  refine wp_while_state (ts := [i32])
-    (fun st : FullHdr × ArrVals × Nat => (BitVec.ofNat 32 st.2.2, ()))
-    (fun st => 2 ^ outK - st.2.2)
-    (fun st mCur =>
+  let St := FullHdr × ArrVals × Nat
+  fwhile (proj := fun st : St => (BitVec.ofNat 32 st.2.2, ()))
+    (μ := fun st : St => 2 ^ outK - st.2.2)
+    (inv := fun st : St =>
       h.CfgEq st.1 ∧ st.1.cur_vars = h.cur_vars ∧ st.1.fuel = h.fuel ∧
-      st.2.2 ≤ 2 ^ outK ∧ XgHdrInv F0 F_cur hp st.1 ext st.2.1 ∧
-      (SearchPrepMem hp st.1 ext st.2.1 ⋆ wasmMemBytes memBase wmem ⋆ R) mCur) ?_ ?_
-  · intro Jm hJm
+      st.2.2 ≤ 2 ^ outK ∧ XgHdrInv F0 F_cur hp st.1 ext st.2.1)
+    (mem := fun st : St => SearchPrepMem hp st.1 ext st.2.1)
+    (R := wasmMemBytes memBase wmem ⋆ R)
+  · rename_i Jm hJm
     sym =>
       fsteps_nogrp
-      ftactic => exact hJm (h, vs, 0) m ⟨rfl, rfl, rfl, Nat.zero_le _, hx, hm⟩
-  · rintro Jm ⟨hCur, vsCur, mIdx⟩ mCur ⟨hcfgCur, hcvCur, hflCur, hMLe, hxCur, hmCur⟩ hRec
+      ftactic =>
+        exact hJm (h, vs, 0) m ⟨rfl, rfl, rfl, Nat.zero_le _, hx⟩ (by framecalc using hm)
+  · rename_i Jm st mCur hInv hmCur hRec
+    rcases st with ⟨hCur, vsCur, mIdx⟩
+    rcases hInv with ⟨hcfgCur, hcvCur, hflCur, hMLe, hxCur⟩
     dsimp only at *
     rw [hLimVal]
     sym =>
@@ -874,9 +876,9 @@ public theorem vg_commit_case_clause_loop_wp {Γ : Env}
                 have hDecr : 2 ^ outK - (mIdx + 1) < 2 ^ outK - mIdx := by
                   rcases hK34 with rfl | rfl <;> omega
                 exact hRec (hJ, vsJ, mIdx + 1) mJ hDecr
-                  ⟨hcfgJ, hcvJ, hflJ, hm_succ, hxJ, hmJ⟩
+                  ⟨hcfgJ, hcvJ, hflJ, hm_succ, hxJ⟩ (by framecalc using hmJ)
           · intro Js hJs
-            c0_hcall hPop
+            refine wp_call_of_spec _ _ (hPop (BitVec.ofNat 32 mIdx, ()) mCur _ X ?_)
             dsimp only [vgPopcnt32Spec]
             sym =>
               fsteps_nogrp
@@ -918,7 +920,7 @@ public theorem vg_commit_case_clause_loop_wp {Γ : Env}
                     congrArg FullHdrCfg.tmp_lits hcfgCur
                   rw [← hTmpPtr]
                   refine vg_commit_write_tmp_loop_wp hxCur hw64 hOvBnd hOv hK34 hOutK32 hOvsLen
-                    hOvsGet hVarsCur' hTakeCur hmCur ?_
+                    hOvsGet hVarsCur' hTakeCur (by framecalc using hmCur) ?_
                   intro tmp' mTmp hTmpLen' hTmpMap hmTmp
                   let vsTmp := vsCur.set .tmp_lits tmp'
                   have hxTmp : XgHdrInv F0 F_cur hp hCur ext vsTmp :=
@@ -972,22 +974,24 @@ public theorem vg_commit_case_clause_loop_wp {Γ : Env}
                               change (cnfOfClauses F_cur).EntailsClause
                                 (cnfClause ((tmp'.take outK32.toNat).map BitVec.toNat))
                               rw [hLenK, hTmpMap]; exact hEnt
-                            c0_hcall (prep_newClause_call_wp hAddC hxB (by omega) hTakeBnd
-                              hLitsLt hNodup hEntCl (R := wasmMemBytes memBase wmem ⋆ R))
-                            · unfold SearchPrepMem FullHdr.At; exact sep_cast hmB (by ac_rfl)
-                            · intro r h' vs' m' hcfg1' hcv1' hcl1' hfl1' _ hx' hm'
-                              have hm'' : (SearchPrepMem hp h' ext vs' ⋆
-                                  wasmMemBytes memBase wmem ⋆ R) m' := sep_cast hm' (by ac_rfl)
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic =>
-                                    exact hk1 h' ext vs' m' (hcfg1'.trans hcfgCur) hx'.bounds
-                                      hx'.lens hcl1'
-                                      (by rw [hfl1', hflCur]; exact Nat.le_refl _) hx'.geom
-                                      hx'.inv.toSparse hm''
-                                · ftactic =>
-                                    exact hJs3 () m' ⟨h', vs', hcfg1'.trans hcfgCur,
-                                      hcv1'.trans hcvCur, hfl1'.trans hflCur, hx', hm''⟩
+                            refine wp_call_of_spec _ _
+                              (prep_newClause_call_wp hAddC hxB
+                                (len := outK32) (glue := outK32) (red := false)
+                                (by omega) hTakeBnd hLitsLt hNodup hEntCl
+                                (R := wasmMemBytes memBase wmem ⋆ R) (by framecalc) ?_)
+                            intro r h' vs' m' hcfg1' hcv1' hcl1' hfl1' _ hx' hm'
+                            have hm'' : (SearchPrepMem hp h' ext vs' ⋆
+                                wasmMemBytes memBase wmem ⋆ R) m' := by framecalc
+                            sym =>
+                              fsteps_nogrp
+                              · ftactic =>
+                                  exact hk1 h' ext vs' m' (hcfg1'.trans hcfgCur) hx'.bounds
+                                    hx'.lens hcl1'
+                                    (by rw [hfl1', hflCur]; exact Nat.le_refl _) hx'.geom
+                                    hx'.inv.toSparse hm''
+                              · ftactic =>
+                                  exact hJs3 () m' ⟨h', vs', hcfg1'.trans hcfgCur,
+                                    hcv1'.trans hcvCur, hfl1'.trans hflCur, hx', hm''⟩
                   · intro Js2 hJs2
                     sym =>
                       fsteps_nogrp
@@ -1022,44 +1026,40 @@ public theorem vg_commit_case_clause_loop_wp {Γ : Env}
                             change tmp'[0].toNat < _
                             rw [hcvCur]; exact this
                           have hmTmpF : (SearchPrepMem hp hCur ext vsTmp ⋆
-                              wasmMemBytes memBase wmem ⋆ R) mTmp := by
-                            have hU := hmTmp
-                            try unfold SearchPrepMem FullHdr.At at hU
-                            try unfold SearchPrepMem FullHdr.At
-                            exact sep_cast hU (by ac_rfl)
+                              wasmMemBytes memBase wmem ⋆ R) mTmp := by framecalc
                           have hmCarved : (array (t := i32) hCur.tmp_lits vsTmp.tmp_lits ⋆
                               (Eq (hCur.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
                                 ArrSet hCur (preprocessArrs.erase .tmp_lits) vsTmp ⋆
                                 swpSchedRegion hCur ⋆ wasmMemBytes memBase wmem ⋆ R)) mTmp := by
-                            rw [searchPrepMem_carve_tmp] at hmTmpF
-                            exact sep_cast hmTmpF (by ac_rfl)
+                            have hmTmp' := hmTmpF
+                            rw [searchPrepMem_carve_tmp] at hmTmp'
+                            framecalc using hmTmp'
                           sym =>
                             fsteps_nogrp
                             ftactic =>
-                              c0_hcall (prep_hasTernary_call_wp hHasTern hxTmp hla
-                                (R := wasmMemBytes memBase wmem ⋆ R))
-                              · try unfold SearchPrepMem FullHdr.At
-                                exact sep_cast hmTmpF (by ac_rfl)
-                              · intro ok
-                                sym =>
-                                  fsteps_nogrp
-                                  ftactic => exact ⟨hxTmp, hmTmpF⟩
+                              refine wp_call_of_spec _ _
+                                (prep_hasTernary_call_wp hHasTern hxTmp
+                                  (a := vsTmp.tmp_lits[0]) (b := vsTmp.tmp_lits[1])
+                                  (cl := vsTmp.tmp_lits[2]) hla
+                                  (R := wasmMemBytes memBase wmem ⋆ R)
+                                  (by framecalc using hmTmpF) ?_)
+                              intro ok
+                              sym =>
+                                fsteps_nogrp
+                                ftactic => exact ⟨hxTmp, hmTmpF⟩
                       · ftactic =>
                           have hmTmpF : (SearchPrepMem hp hCur ext vsTmp ⋆
-                              wasmMemBytes memBase wmem ⋆ R) mTmp := by
-                            have hU := hmTmp
-                            try unfold SearchPrepMem FullHdr.At at hU
-                            try unfold SearchPrepMem FullHdr.At
-                            exact sep_cast hU (by ac_rfl)
+                              wasmMemBytes memBase wmem ⋆ R) mTmp := by framecalc
                           exact ⟨hxTmp, hmTmpF⟩
               · ftactic =>
-                  exact hJs () mCur ⟨hCur, vsCur, hcfgCur, hcvCur, hflCur, hxCur, hmCur⟩
+                  exact hJs () mCur ⟨hCur, vsCur, hcfgCur, hcvCur, hflCur, hxCur,
+                    by framecalc using hmCur⟩
       · ftactic =>
           have h2k : 2 ^ outK ≤ 16 := by rcases hK34 with rfl | rfl <;> decide
           have hm32 : mIdx < 2 ^ 32 := by omega
           have hk32 : 2 ^ outK < 2 ^ 32 := by omega
           have hNot : ¬ mIdx % 2 ^ 32 < (2 ^ outK) % 2 ^ 32 := by assumption
           rw [Nat.mod_eq_of_lt hm32, Nat.mod_eq_of_lt hk32] at hNot
-          exact hJ hCur vsCur mCur hcfgCur hcvCur hflCur hxCur hmCur
+          exact hJ hCur vsCur mCur hcfgCur hcvCur hflCur hxCur (by framecalc using hmCur)
 
 end LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm

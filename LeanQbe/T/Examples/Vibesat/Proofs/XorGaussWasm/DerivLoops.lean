@@ -10,10 +10,7 @@ public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_clear_marks
 public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 public import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.BytesUnaligned
 
 /-!
@@ -247,7 +244,7 @@ public theorem bytes_merge3_deriv {base : BitVec 64} {b1 b2 b3 : List UInt8}
   change _ = Eq (((b1 ++ b2) ++ b3).At base)
   rw [eq_append_At base (b1 ++ b2) b3 h12, eq_append_At base b1 b2 h1, List.length_append]
   funext m; apply propext
-  exact ⟨fun h => sep_cast h (by ac_rfl), fun h => sep_cast h (by ac_rfl)⟩
+  exact ⟨fun h => by framecalc, fun h => by framecalc⟩
 
 public theorem store_bytes_u32_deriv {base : BitVec 64} {bs : List UInt8} {off : Nat}
     (v : BitVec 32) {R : Mem 64 → Prop} {m : Mem 64}
@@ -336,12 +333,7 @@ public theorem searchPrepMem_load_mrk {hp : BitVec 64} {h : FullHdr} {ext : List
     loadVal m i8 (h.mark + v) = some mrkCur[v.toNat] := by
   have hmk_eq : (vs.set .mark mrkCur).mark = mrkCur := rfl
   rw [searchPrepMem_carve_mark, hmk_eq] at hm
-  have hm1 : (array (t := i8) h.mark mrkCur ⋆
-      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.erase .mark) (vs.set .mark mrkCur) ⋆
-        swpSchedRegion h ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
-  exact c0_load_array8 (xs := mrkCur) hm1 hv
+  exact c0_load_array8 (xs := mrkCur) (by framecalc) hv
 
 public theorem searchPrepMem_store_mrk {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
     {vs : ArrVals} {mrkCur : List (BitVec 8)} {v : BitVec 64} (val : BitVec 8)
@@ -352,12 +344,10 @@ public theorem searchPrepMem_store_mrk {hp : BitVec 64} {h : FullHdr} {ext : Lis
         (storeMem m i8 (h.mark + v) val) := by
   have hmk_eq : (vs.set .mark mrkCur).mark = mrkCur := rfl
   rw [searchPrepMem_carve_mark, hmk_eq] at hm
-  have hm1 : (array (t := i8) h.mark mrkCur ⋆
-      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.erase .mark) (vs.set .mark mrkCur) ⋆
-        swpSchedRegion h ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
-  obtain ⟨hok, hst⟩ := c0_store_array8 (xs := mrkCur) val hm1 hv
+  obtain ⟨hok, hst⟩ := c0_store_array8 (xs := mrkCur) val (by framecalc :
+    (array (t := i8) h.mark mrkCur ⋆ (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
+      ArrSet h (preprocessArrs.erase .mark) (vs.set .mark mrkCur) ⋆
+      swpSchedRegion h ⋆ R)) m) hv
   refine ⟨hok, ?_⟩
   have hnot : ArrayFieldTag.mark ∉ preprocessArrs.erase .mark := by decide
   have hrest : ArrSet h (preprocessArrs.erase .mark) (vs.set .mark mrkCur) =
@@ -366,7 +356,7 @@ public theorem searchPrepMem_store_mrk {hp : BitVec 64} {h : FullHdr} {ext : Lis
     have hne : a ≠ .mark := fun he => hnot (he ▸ ha)
     exact ArrVals.get_set_ne vs hne mrkCur
   rw [hrest] at hst
-  exact searchPrepMem_set_mark (sep_cast hst (by ac_rfl))
+  exact searchPrepMem_set_mark (by framecalc)
 
 public theorem searchPrepMem_load_vals {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
     {vs : ArrVals} {mrkCur : List (BitVec 8)} {i : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
@@ -377,12 +367,7 @@ public theorem searchPrepMem_load_vals {hp : BitVec 64} {h : FullHdr} {ext : Lis
   rw [ArrSet.extract (a := .values) preprocessArrs_has_values] at hm
   have hval : (vs.set .mark mrkCur).values = vs.values := rfl
   simp only [arrAtom, hval] at hm
-  have hm1 : (array (t := i8) h.values vs.values ⋆
-      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.erase .values) (vs.set .mark mrkCur) ⋆
-        swpSchedRegion h ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
-  exact c0_load_array8 (xs := vs.values) hm1 hi
+  exact c0_load_array8 (xs := vs.values) (by framecalc) hi
 
 public theorem vg_clear_marks_deriv_step {Γ : Env}
     (hClr : Γ.Has "vg_clear_marks" vgClearMarksSpec)
@@ -437,11 +422,12 @@ public theorem vg_clear_marks_deriv_step {Γ : Env}
         bytes memBase (wmem.take tqOff) ⋆
         bytes (memBase + BitVec.ofNat 64 (tqOff + 4 * tcnt)) (wmem.drop (tqOff + 4 * tcnt)) ⋆
         R)) m := by
-    rw [searchPrepMem_carve_mark, hrest, hw1] at hm
-    exact sep_cast hm (by ac_rfl)
-  have htcnt64 : (BitVec.ofNat 64 tcnt).toNat = tcnt := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  c0_hcall hClr
+    have hmk_eq : (vs.set .mark mrkCur).mark = mrkCur := rfl
+    rw [searchPrepMem_carve_mark, hmk_eq, hrest, hw1] at hm
+    framecalc
+  have htcnt64 : (BitVec.ofNat 64 tcnt).toNat = tcnt := by bv_omega
+  refine wp_call_of_spec _ _ (hClr (h.mark, memBase + BitVec.ofNat 64 tqOff,
+    BitVec.ofNat 64 tcnt, ()) m _ X ?_)
   refine ⟨mrkCur, u32Slice wmem tqOff tcnt, _, ?_, ?_, ?_, ?_, hmFocus, ?_⟩
   · rw [htcnt64, u32Slice_length]; exact Nat.le_refl _
   · rw [u32Slice_length]; omega
@@ -482,7 +468,7 @@ public theorem vg_clear_marks_deriv_step {Γ : Env}
     subst hmrkEq
     have hmBack : (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase wmem ⋆ R) m' := by
       rw [searchPrepMem_carve_mark, hw1]
-      exact sep_cast hm' (by ac_rfl)
+      framecalc
     sym =>
       fsteps_nogrp
       ftactic => exact hPost wmem m' hwlen hpres0 hmBack
@@ -675,6 +661,16 @@ local macro "mkOp" c:term:arg args:term:arg : term =>
         (afterLoop p_97.fst)) .nil)
     fun Js_3 => .jump Js_3.fst (.var tcntInit, .imm 0#32, ())
 
+private theorem deriv_vg_rd32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {S R : Mem 64 → Prop} {memBase off : BitVec 64} {w : List UInt8} {m' : Mem 64}
+    (hRd : Γ.Has "vg_rd32" vgRd32Spec)
+    (hoff : off.toNat + 4 ≤ w.length) (hw64 : w.length < 2 ^ 64)
+    (hm : (S ⋆ wasmMemBytes memBase w ⋆ R) m')
+    {k : Tup Val [i32] → Expr Val Cont rs}
+    (hk : wp Γ Q X (k (rdU32At w off.toNat, ())) m') :
+    wp Γ Q X (.call (as := [i64, i64]) "vg_rd32" (Arg.var memBase, Arg.var off, ()) k) m' :=
+  wp_call_of_spec _ _ (hRd (memBase, off, ()) m' _ X ⟨w, S ⋆ R, hoff, hw64, by framecalc, hk⟩)
+
 public theorem vg_deriv_toggle_loop_wp {Γ : Env}
     (hRd32 : Γ.Has "vg_rd32" vgRd32Spec)
     (hClr : Γ.Has "vg_clear_marks" vgClearMarksSpec)
@@ -750,279 +746,270 @@ public theorem vg_deriv_toggle_loop_wp {Γ : Env}
         p.2.2[v]?.getD 0#8 = 0#8) ∧
     (∀ v, h.cur_vars.toNat ≤ v → v < h.max_vars.toNat → p.2.2[v]? = vs.mark[v]?) }
   unfold vgDerivToggleLoopExpr
-  refine wp_while_state (α := St)
-    (fun st => (BitVec.ofNat 64 (tcntInit + st.1.1), BitVec.ofNat 32 st.1.1, ()))
-    (fun st => srcK.toNat - st.1.1)
-    (fun st m' => (SearchPrepMem hp h ext (vs.set .mark st.1.2.2) ⋆
-      wasmMemBytes memBase st.1.2.1 ⋆ R) m')
-    ?_ ?_
-  · intro J hJ
-    sym =>
+  fwhile (proj := fun st : St => (BitVec.ofNat 64 (tcntInit + st.1.1), BitVec.ofNat 32 st.1.1, ()))
+    (μ := fun st => srcK.toNat - st.1.1)
+    (inv := fun (_ : St) => True)
+    (mem := fun st => SearchPrepMem hp h ext (vs.set .mark st.1.2.2) ⋆
+      wasmMemBytes memBase st.1.2.1)
+    (R := R)
+  · sym =>
       fsteps_nogrp
-      ftactic =>
-        exact hJ ⟨(0, wmemInit, mrkInit),
-          Nat.zero_le _, by omega, hwlen0, fun _ _ => rfl, hpres0, htqLt0,
-          by simp, hmrkLen, hmrkDom, hmrkZeroOut, hmrkTail⟩ m hm
-  · rintro J ⟨⟨t, wmemCur, mrkCur⟩, htLe, htqBd, hwlenC, hpresTq0, hpresC, htqLtC,
-      hmrkFold, hmrkLenC, hmrkDomC, hmrkZeroC, hmrkTailC⟩ m' hm' ih
-    rw [Blocks.get_here]; dsimp only
+      fjump (st := ⟨(0, wmemInit, mrkInit), Nat.zero_le _, by omega, hwlen0, fun _ _ => rfl, hpres0,
+        htqLt0, by simp, hmrkLen, hmrkDom, hmrkZeroOut, hmrkTail⟩)
+      · ftactic => trivial
+      · ftactic => framecalc
+  · rename St => st
+    rename Mem 64 => m'
+    rcases st with ⟨⟨t, wmemCur, mrkCur⟩, htLe, htqBd, hwlenC, hpresTq0, hpresC, htqLtC,
+      hmrkFold, hmrkLenC, hmrkDomC, hmrkZeroC, hmrkTailC⟩
     dsimp only at htLe htqBd hwlenC hpresTq0 hpresC htqLtC hmrkFold hmrkLenC hmrkDomC
-    dsimp only at hmrkZeroC hmrkTailC hm'
+    dsimp only at hmrkZeroC hmrkTailC
+    have hm'_fold : (SearchPrepMem hp h ext (vs.set .mark mrkCur) ⋆
+        wasmMemBytes memBase wmemCur ⋆ R) m' := by framecalc
     have ht_lt32 : t < 2 ^ 32 := Nat.lt_of_le_of_lt htLe srcK.isLt
     have ht_lt64 : t < 2 ^ 64 := Nat.lt_trans ht_lt32 (by decide)
     have htcnt_lt64 : tcntInit + t < 2 ^ 64 := by omega
-    have hbv_t : (BitVec.ofNat 32 t).toNat = t := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt ht_lt32]
-    have hbv_tcnt : (BitVec.ofNat 64 (tcntInit + t)).toNat = tcntInit + t := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htcnt_lt64]
-    have htqCap_nat : (BitVec.ofNat 64 tqCap).toNat = tqCap := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    have hbv_t : (BitVec.ofNat 32 t).toNat = t := by bv_omega
+    have hbv_tcnt : (BitVec.ofNat 64 (tcntInit + t)).toNat = tcntInit + t := by bv_omega
+    have htqCap_nat : (BitVec.ofNat 64 tqCap).toNat = tqCap := by bv_omega
     sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have ht_lt : t < srcK.toNat := by
-            rw [Nat.mod_eq_of_lt ht_lt32] at hc
-            exact hc
-          have haddr_src : BitVec.ofNat 64 srcVarsOff + (BitVec.ofNat 32 t).setWidth 64 * 4#64 =
-              BitVec.ofNat 64 (srcVarsOff + 4 * t) := by
-            apply BitVec.eq_of_toNat_eq
-            simp [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
-            omega
-          have hm'_fold : (SearchPrepMem hp h ext (vs.set .mark mrkCur) ⋆
-              wasmMemBytes memBase wmemCur ⋆ R) m' := by
-            unfold SearchPrepMem FullHdr.At; exact hm'
-          c0_hcall hRd32
-          refine ⟨wmemCur, SearchPrepMem hp h ext (vs.set .mark mrkCur) ⋆ R,
-            by rw [haddr_src, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega,
-            by omega, sep_cast hm'_fold (by ac_rfl), ?_⟩
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              let v32 := rdU32At wmemCur ((BitVec.ofNat 64 srcVarsOff +
-                (BitVec.ofNat 32 t).setWidth 64 * 4#64).toNat)
-              have hv32_eq : v32 = rdU32At wmemInit (srcVarsOff + 4 * t) := by
-                dsimp only [v32]
-                rw [haddr_src, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-                exact rdU32At_congr fun k hk => hpresTq0 _ (by omega)
-              have hv_lt_cv : v32.toNat < h.cur_vars.toNat := by
-                rw [hv32_eq]; exact hsrcVarsLt t ht_lt
-              have hv_lt_mv : v32.toNat < h.max_vars.toNat := Nat.lt_of_lt_of_le hv_lt_cv hcm
-              refine wp_join_group
-                (fun _ mFail => (SearchPrepMem hp h ext (vs.set .mark mrkCur) ⋆
-                  wasmMemBytes memBase wmemCur ⋆ R) mFail)
-                (fun _ _ mFail hmFail => vg_clear_marks_deriv_step hClr hx hwlenC hpresC
-                  (by omega) (by omega) hmrkLenC hmrkZeroC hmrkTailC htqLtC hmFail hFail)
-                (fun Js hJs => ?_)
-              sym =>
-                fsteps_nogrp
-                · ftactic => exact hm'_fold
-                · ftactic =>
-                    have htcnt_lt_cap : tcntInit + t < tqCap := by
-                      have hc_mod := hc
-                      rw [Nat.mod_eq_of_lt htcnt_lt64, Nat.mod_eq_of_lt (by omega : tqCap < 2 ^ 64)]
-                        at hc_mod
-                      omega
-                    have hv64_lt : (v32.setWidth 64).toNat < mrkCur.length := by
-                      rw [BitVec.toNat_setWidth,
-                        Nat.mod_eq_of_lt (Nat.lt_trans v32.isLt (by decide)), hmrkLenC]
-                      exact hv_lt_mv
-                    have hmMrk : loadVal m' i8 (h.mark + v32.setWidth 64) =
-                        some (mrkCur[v32.toNat]'(by omega)) :=
-                      searchPrepMem_load_mrk (hp := hp) (h := h) (ext := ext) (vs := vs)
-                        (mrkCur := mrkCur) (R := wasmMemBytes memBase wmemCur ⋆ R)
-                        hv64_lt (by unfold SearchPrepMem FullHdr.At; exact sep_cast hm' (by ac_rfl))
-                    have hmDomV : mrkCur[v32.toNat]'(by omega) = 0#8 ∨
-                        mrkCur[v32.toNat]'(by omega) = 1#8 := by
-                      have hd := hmrkDomC v32.toNat hv_lt_cv
-                      rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at hd
-                    have hsgt_false : (BitVec.slt ((BitVec.truncate 8 1#32).setWidth 32)
-                        ((mrkCur[v32.toNat]'(by omega)).setWidth 32)) = false := by
-                      rcases hmDomV with h | h <;> simp [h]
-                    rw [wp_load]
-                    refine ⟨mrkCur[v32.toNat]'(by omega), by simpa [v32] using hmMrk, ?_⟩
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
-                          rw [wp_load]
-                          refine ⟨mrkCur[v32.toNat]'(by omega), by simpa [v32] using hmMrk, ?_⟩
-                          let oldB := mrkCur[v32.toNat]'(by omega)
-                          let newB : BitVec 8 := BitVec.truncate 8 ((oldB.setWidth 32) ^^^ 1#32)
-                          have hnewB_eq : newB = oldB ^^^ 1#8 := by
-                            rcases hmDomV with h | h <;> simp [newB, oldB, h]
-                          sym =>
-                            fsteps_nogrp
-                            ftactic =>
-                              obtain ⟨hst8_ok, hm1⟩ := searchPrepMem_store_mrk
-                                (hp := hp) (h := h) (ext := ext) (vs := vs) (mrkCur := mrkCur)
-                                (v := v32.setWidth 64) (R := wasmMemBytes memBase wmemCur ⋆ R)
-                                newB hv64_lt
-                                (by unfold SearchPrepMem FullHdr.At; exact sep_cast hm' (by ac_rfl))
-                              rw [wp_store]
-                              refine ⟨by simpa [v32, oldB, newB] using hst8_ok, ?_⟩
-                              let m1 := storeMem m' i8 (h.mark + v32.setWidth 64) newB
-                              let mrkNext := mrkCur.set v32.toNat newB
-                              have hm1' : (SearchPrepMem hp h ext (vs.set .mark mrkNext) ⋆
-                                  wasmMemBytes memBase wmemCur ⋆ R) m1 := by
-                                rw [BitVec.toNat_setWidth,
-                                  Nat.mod_eq_of_lt (Nat.lt_trans v32.isLt (by decide))] at hm1
-                                unfold SearchPrepMem FullHdr.At at hm1 ⊢
-                                exact sep_cast hm1 (by ac_rfl)
-                              let tqEntryOff := tqOff + 4 * (tcntInit + t)
-                              have haddr_tq : (memBase + BitVec.ofNat 64 tqOff) +
-                                  BitVec.ofNat 64 (tcntInit + t) * 4#64 =
-                                  memBase + BitVec.ofNat 64 tqEntryOff := by
-                                apply BitVec.eq_of_toNat_eq
-                                simp [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat,
-                                  tqEntryOff]
-                                omega
-                              obtain ⟨hst32_ok, hm2, hwlenN, hpresN1, hpresN2, hrdN⟩ :=
-                                store_bytes_u32_deriv (base := memBase) (bs := wmemCur)
-                                  (off := tqEntryOff) v32
-                                  (R := SearchPrepMem hp h ext (vs.set .mark mrkNext) ⋆ R)
-                                  (by omega) (by omega) (sep_cast hm1' (by ac_rfl))
-                              rw [← haddr_tq] at hst32_ok hm2
-                              sym =>
-                                fsteps_nogrp
-                                ftactic =>
-                                  rw [wp_store]
-                                  refine ⟨by simpa [m1, v32, tqEntryOff, newB, oldB] using
-                                    hst32_ok, ?_⟩
-                                  let m2 := storeMem m1 i32
-                                    ((memBase + BitVec.ofNat 64 tqOff) +
-                                      BitVec.ofNat 64 (tcntInit + t) * 4#64) v32
-                                  let wmemNext := wmemCur.take tqEntryOff ++
-                                    [UInt8.ofNat (v32.toNat % 256),
-                                     UInt8.ofNat ((v32.toNat >>> 8) % 256),
-                                     UInt8.ofNat ((v32.toNat >>> 16) % 256),
-                                     UInt8.ofNat ((v32.toNat >>> 24) % 256)] ++
-                                    wmemCur.drop (tqEntryOff + 4)
-                                  have hm2' : (SearchPrepMem hp h ext (vs.set .mark mrkNext) ⋆
-                                      wasmMemBytes memBase wmemNext ⋆ R) m2 := by
-                                    dsimp only [wmemNext]
-                                    unfold SearchPrepMem FullHdr.At
-                                    exact sep_cast hm2 (by ac_rfl)
-                                  have hrd_wmemNext : rdU32At wmemNext tqEntryOff = v32 := hrdN
-                                  have hwmemPres_lt : ∀ i < tqEntryOff,
-                                      wmemNext[i]? = wmemCur[i]? := hpresN1
-                                  have hpresTq0' : ∀ i < tqOff + 4 * tcntInit,
-                                      wmemNext[i]? = wmemInit[i]? := fun i hi =>
-                                    (hwmemPres_lt i (by omega)).trans (hpresTq0 i hi)
-                                  have hpresC' : ∀ i < roOff + nb, wmemNext[i]? = wmem0[i]? :=
-                                    fun i hi => (hwmemPres_lt i (by omega)).trans (hpresC i hi)
-                                  have htqLt' : ∀ j < tcntInit + (t + 1),
-                                      (rdU32At wmemNext (tqOff + 4 * j)).toNat <
-                                        h.cur_vars.toNat := by
-                                    intro j hj
-                                    by_cases hjeq : j = tcntInit + t
-                                    · subst hjeq
-                                      rw [show tqOff + 4 * (tcntInit + t) = tqEntryOff from rfl,
-                                        hrd_wmemNext]
-                                      exact hv_lt_cv
-                                    · have hjlt : j < tcntInit + t := by omega
-                                      have hrdSame : rdU32At wmemNext (tqOff + 4 * j) =
-                                          rdU32At wmemCur (tqOff + 4 * j) :=
-                                        rdU32At_congr fun k hk => hwmemPres_lt _ (by omega)
-                                      rw [hrdSame]; exact htqLtC j hjlt
-                                  have hsrc_t : srcVars[t]'(by simp [srcVars]; omega) =
-                                      v32.toNat := by
-                                    simp [srcVars, hv32_eq]
-                                  have hmrkFold' : mrkNext =
-                                      List.foldl togFn mrkInit (srcVars.take (t + 1)) := by
-                                    rw [List.take_add_one,
-                                      List.getElem?_eq_getElem (by simp [srcVars]; omega),
-                                      Option.toList_some, List.foldl_append, ← hmrkFold]
-                                    simp [togFn, hsrc_t, mrkNext, newB, hnewB_eq, oldB,
-                                      hmrkLenC, hv_lt_mv]
-                                  have hmrkLen' : mrkNext.length = h.max_vars.toNat := by
-                                    simp [mrkNext, hmrkLenC]
-                                  have hmrkDom' : ∀ v < h.cur_vars.toNat,
-                                      mrkNext[v]?.getD 0#8 = 0#8 ∨
-                                        mrkNext[v]?.getD 0#8 = 1#8 := by
-                                    intro v hv
-                                    by_cases hveq : v = v32.toNat
-                                    · subst hveq
-                                      have hget : mrkNext[v32.toNat]? = some newB := by
-                                        simp [mrkNext,
-                                          List.getElem?_set_self
-                                            (by omega : v32.toNat < mrkCur.length)]
-                                      rw [hget, Option.getD_some, hnewB_eq]
-                                      rcases hmDomV with h0 | h1
-                                      · right; simp [oldB, h0]
-                                      · left; simp [oldB, h1]
-                                    · have hget : mrkNext[v]? = mrkCur[v]? := by
-                                        simp only [mrkNext, List.getElem?_set_ne (Ne.symm hveq)]
-                                      rw [hget]; exact hmrkDomC v hv
-                                  have hmrkZero' : ∀ v < h.cur_vars.toNat,
-                                      (∀ j < tcntInit + (t + 1),
-                                        (rdU32At wmemNext (tqOff + 4 * j)).toNat ≠ v) →
-                                      mrkNext[v]?.getD 0#8 = 0#8 := by
-                                    intro v hv hnot
-                                    have hne : v ≠ v32.toNat := by
-                                      have h := hnot (tcntInit + t) (by omega)
-                                      rw [show tqOff + 4 * (tcntInit + t) = tqEntryOff from rfl,
-                                        hrd_wmemNext] at h
-                                      exact Ne.symm h
-                                    have hget : mrkNext[v]? = mrkCur[v]? := by
-                                      simp only [mrkNext, List.getElem?_set_ne (Ne.symm hne)]
-                                    rw [hget]
-                                    apply hmrkZeroC v hv
-                                    intro j hj
-                                    have hrdSame : rdU32At wmemCur (tqOff + 4 * j) =
-                                        rdU32At wmemNext (tqOff + 4 * j) :=
-                                      (rdU32At_congr fun k hk => hwmemPres_lt _ (by omega)).symm
-                                    rw [hrdSame]
-                                    exact hnot j (by omega)
-                                  have hmrkTail' : ∀ v, h.cur_vars.toNat ≤ v →
-                                      v < h.max_vars.toNat → mrkNext[v]? = vs.mark[v]? := by
-                                    intro v hv1 hv2
-                                    have hne : v ≠ v32.toNat := by omega
-                                    have hget : mrkNext[v]? = mrkCur[v]? := by
-                                      simp only [mrkNext, List.getElem?_set_ne (Ne.symm hne)]
-                                    rw [hget]; exact hmrkTailC v hv1 hv2
-                                  let st' : St := ⟨(t + 1, wmemNext, mrkNext), by omega, by omega,
-                                    hwlenN.trans hwlenC, hpresTq0', hpresC', htqLt', hmrkFold',
-                                    hmrkLen', hmrkDom', hmrkZero', hmrkTail'⟩
-                                  have hlt_meas : srcK.toNat - st'.1.1 < srcK.toNat - t := by
-                                    dsimp [st']; omega
-                                  have htcnt_succ : BitVec.ofNat 64 (tcntInit + t) + 1#64 =
-                                      BitVec.ofNat 64 (tcntInit + (t + 1)) := by
-                                    apply BitVec.eq_of_toNat_eq
-                                    simp [BitVec.toNat_add, BitVec.toNat_ofNat]; try omega
-                                  cases use64Inc
-                                  · simp only [Bool.false_eq_true, ↓reduceIte]
-                                    sym =>
-                                      fsteps_nogrp
-                                      ftactic =>
-                                        have ht_succ : BitVec.ofNat 32 t + 1#32 =
-                                            BitVec.ofNat 32 (t + 1) := by
-                                          apply BitVec.eq_of_toNat_eq
-                                          simp [BitVec.toNat_add, BitVec.toNat_ofNat]; try omega
-                                        simpa [htcnt_succ, ht_succ, m2, m1, v32, oldB, newB, hbv_t]
-                                          using ih st' m2 hlt_meas hm2'
-                                  · simp only [↓reduceIte]
-                                    sym =>
-                                      fsteps_nogrp
-                                      ftactic =>
-                                        have ht_succ : BitVec.setWidth 32
-                                            ((BitVec.ofNat 32 t).setWidth 64 + 1#64) =
-                                            BitVec.ofNat 32 (t + 1) := by
-                                          apply BitVec.eq_of_toNat_eq
-                                          simp [BitVec.toNat_add, BitVec.toNat_setWidth,
-                                            BitVec.toNat_ofNat]; try omega
-                                        simpa [htcnt_succ, ht_succ, m2, m1, v32, oldB, newB, hbv_t]
-                                          using ih st' m2 hlt_meas hm2'
-      · ftactic =>
-          have hge : srcK.toNat ≤ t := by
-            rw [Nat.mod_eq_of_lt ht_lt32] at hc
-            exact Nat.le_of_not_lt hc
-          have ht_eq : t = srcK.toNat := Nat.le_antisymm htLe hge
-          subst ht_eq
-          have htake : srcVars.take srcK.toNat = srcVars :=
-            List.take_of_length_le (by simp [srcVars])
-          rw [htake] at hmrkFold
-          rw [hmrkFold] at hmrkLenC hmrkZeroC hmrkTailC hm'
-          exact hAfter wmemCur m' hwlenC htqBd hpresTq0 hpresC htqLtC hmrkLenC hmrkZeroC
-            hmrkTailC hm'
+        fsteps_nogrp
+        · ftactic =>
+            have ht_lt : t < srcK.toNat := by
+              rw [Nat.mod_eq_of_lt ht_lt32] at hc
+              exact hc
+            have haddr_src : BitVec.ofNat 64 srcVarsOff + (BitVec.ofNat 32 t).setWidth 64 * 4#64 =
+                BitVec.ofNat 64 (srcVarsOff + 4 * t) := by
+              apply BitVec.eq_of_toNat_eq; bv_omega
+            refine deriv_vg_rd32 hRd32
+              (by rw [haddr_src, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
+              (by omega) hm'_fold ?_
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                let v32 := rdU32At wmemCur ((BitVec.ofNat 64 srcVarsOff +
+                  (BitVec.ofNat 32 t).setWidth 64 * 4#64).toNat)
+                have hv32_eq : v32 = rdU32At wmemInit (srcVarsOff + 4 * t) := by
+                  dsimp only [v32]
+                  rw [haddr_src, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                  exact rdU32At_congr fun k hk => hpresTq0 _ (by omega)
+                have hv_lt_cv : v32.toNat < h.cur_vars.toNat := by
+                  rw [hv32_eq]; exact hsrcVarsLt t ht_lt
+                have hv_lt_mv : v32.toNat < h.max_vars.toNat := Nat.lt_of_lt_of_le hv_lt_cv hcm
+                refine FC.Ext.wp_join0
+                  (fun mFail => (SearchPrepMem hp h ext (vs.set .mark mrkCur) ⋆
+                    wasmMemBytes memBase wmemCur ⋆ R) mFail)
+                  (fun _ mFail hmFail => vg_clear_marks_deriv_step hClr hx hwlenC hpresC
+                    (by rw [hwlenC]; exact hwlt0)
+                    (by dsimp only; have := Nat.mul_le_mul_left 4 htqBd; omega)
+                    hmrkLenC hmrkZeroC hmrkTailC htqLtC hmFail hFail)
+                  (fun Js hJs => ?_)
+                sym =>
+                  fsteps_nogrp
+                  · ftactic => exact hm'_fold
+                  · ftactic =>
+                      have htcnt_lt_cap : tcntInit + t < tqCap := by
+                        have hc_mod := hc
+                        rw [Nat.mod_eq_of_lt htcnt_lt64,
+                          Nat.mod_eq_of_lt (by omega : tqCap < 2 ^ 64)] at hc_mod
+                        omega
+                      have hv64_lt : (v32.setWidth 64).toNat < mrkCur.length := by
+                        rw [hmrkLenC]; have := v32.isLt; bv_omega
+                      have hmMrk : loadVal m' i8 (h.mark + v32.setWidth 64) =
+                          some (mrkCur[v32.toNat]'(by omega)) :=
+                        searchPrepMem_load_mrk (hp := hp) (h := h) (ext := ext) (vs := vs)
+                          (mrkCur := mrkCur) (R := wasmMemBytes memBase wmemCur ⋆ R)
+                          hv64_lt (by framecalc using hm'_fold)
+                      have hmDomV : mrkCur[v32.toNat]'(by omega) = 0#8 ∨
+                          mrkCur[v32.toNat]'(by omega) = 1#8 := by
+                        have hd := hmrkDomC v32.toNat hv_lt_cv
+                        rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at hd
+                      have hsgt_false : (BitVec.slt ((BitVec.truncate 8 1#32).setWidth 32)
+                          ((mrkCur[v32.toNat]'(by omega)).setWidth 32)) = false := by
+                        rcases hmDomV with h | h <;> simp [h]
+                      rw [wp_load]
+                      refine ⟨mrkCur[v32.toNat]'(by omega), by simpa [v32] using hmMrk, ?_⟩
+                      sym =>
+                        fsteps_nogrp
+                        · ftactic =>
+                            rw [wp_load]
+                            refine ⟨mrkCur[v32.toNat]'(by omega), by simpa [v32] using hmMrk, ?_⟩
+                            let oldB := mrkCur[v32.toNat]'(by omega)
+                            let newB : BitVec 8 := BitVec.truncate 8 ((oldB.setWidth 32) ^^^ 1#32)
+                            have hnewB_eq : newB = oldB ^^^ 1#8 := by
+                              rcases hmDomV with h | h <;> simp [newB, oldB, h]
+                            sym =>
+                              fsteps_nogrp
+                              ftactic =>
+                                obtain ⟨hst8_ok, hm1⟩ := searchPrepMem_store_mrk
+                                  (hp := hp) (h := h) (ext := ext) (vs := vs) (mrkCur := mrkCur)
+                                  (m := m') (v := v32.setWidth 64)
+                                  (R := wasmMemBytes memBase wmemCur ⋆ R)
+                                  newB hv64_lt (by framecalc using hm'_fold)
+                                rw [wp_store]
+                                refine ⟨by simpa [v32, oldB, newB] using hst8_ok, ?_⟩
+                                let m1 := storeMem m' i8 (h.mark + v32.setWidth 64) newB
+                                let mrkNext := mrkCur.set v32.toNat newB
+                                have hm1' : (SearchPrepMem hp h ext (vs.set .mark mrkNext) ⋆
+                                    wasmMemBytes memBase wmemCur ⋆ R) m1 := by
+                                  rw [BitVec.toNat_setWidth,
+                                    Nat.mod_eq_of_lt (Nat.lt_trans v32.isLt (by decide))] at hm1
+                                  dsimp only [m1]; framecalc
+                                let tqEntryOff := tqOff + 4 * (tcntInit + t)
+                                have haddr_tq : (memBase + BitVec.ofNat 64 tqOff) +
+                                    BitVec.ofNat 64 (tcntInit + t) * 4#64 =
+                                    memBase + BitVec.ofNat 64 tqEntryOff := by
+                                  apply BitVec.eq_of_toNat_eq; bv_omega
+                                obtain ⟨hst32_ok, hm2, hwlenN, hpresN1, hpresN2, hrdN⟩ :=
+                                  store_bytes_u32_deriv (base := memBase) (bs := wmemCur)
+                                    (off := tqEntryOff) v32
+                                    (R := SearchPrepMem hp h ext (vs.set .mark mrkNext) ⋆ R)
+                                    (by omega) (by omega) (m := m1) (by framecalc)
+                                rw [← haddr_tq] at hst32_ok hm2
+                                sym =>
+                                  fsteps_nogrp
+                                  ftactic =>
+                                    rw [wp_store]
+                                    refine ⟨by simpa [m1, v32, tqEntryOff, newB, oldB] using
+                                      hst32_ok, ?_⟩
+                                    let m2 := storeMem m1 i32
+                                      ((memBase + BitVec.ofNat 64 tqOff) +
+                                        BitVec.ofNat 64 (tcntInit + t) * 4#64) v32
+                                    let wmemNext := wmemCur.take tqEntryOff ++
+                                      [UInt8.ofNat (v32.toNat % 256),
+                                       UInt8.ofNat ((v32.toNat >>> 8) % 256),
+                                       UInt8.ofNat ((v32.toNat >>> 16) % 256),
+                                       UInt8.ofNat ((v32.toNat >>> 24) % 256)] ++
+                                      wmemCur.drop (tqEntryOff + 4)
+                                    have hm2' : (SearchPrepMem hp h ext (vs.set .mark mrkNext) ⋆
+                                        wasmMemBytes memBase wmemNext ⋆ R) m2 := by
+                                      dsimp only [m2, wmemNext]; framecalc
+                                    have hrd_wmemNext : rdU32At wmemNext tqEntryOff = v32 := hrdN
+                                    have hwmemPres_lt : ∀ i < tqEntryOff,
+                                        wmemNext[i]? = wmemCur[i]? := hpresN1
+                                    have hpresTq0' : ∀ i < tqOff + 4 * tcntInit,
+                                        wmemNext[i]? = wmemInit[i]? := fun i hi =>
+                                      (hwmemPres_lt i (by omega)).trans (hpresTq0 i hi)
+                                    have hpresC' : ∀ i < roOff + nb, wmemNext[i]? = wmem0[i]? :=
+                                      fun i hi => (hwmemPres_lt i (by omega)).trans (hpresC i hi)
+                                    have htqLt' : ∀ j < tcntInit + (t + 1),
+                                        (rdU32At wmemNext (tqOff + 4 * j)).toNat <
+                                          h.cur_vars.toNat := by
+                                      intro j hj
+                                      by_cases hjeq : j = tcntInit + t
+                                      · subst hjeq
+                                        rw [show tqOff + 4 * (tcntInit + t) = tqEntryOff from rfl,
+                                          hrd_wmemNext]
+                                        exact hv_lt_cv
+                                      · have hjlt : j < tcntInit + t := by omega
+                                        have hrdSame : rdU32At wmemNext (tqOff + 4 * j) =
+                                            rdU32At wmemCur (tqOff + 4 * j) :=
+                                          rdU32At_congr fun k hk => hwmemPres_lt _ (by omega)
+                                        rw [hrdSame]; exact htqLtC j hjlt
+                                    have hsrc_t : srcVars[t]'(by simp [srcVars]; omega) =
+                                        v32.toNat := by
+                                      simp [srcVars, hv32_eq]
+                                    have hmrkFold' : mrkNext =
+                                        List.foldl togFn mrkInit (srcVars.take (t + 1)) := by
+                                      rw [List.take_add_one,
+                                        List.getElem?_eq_getElem (by simp [srcVars]; omega),
+                                        Option.toList_some, List.foldl_append, ← hmrkFold]
+                                      simp [togFn, hsrc_t, mrkNext, newB, hnewB_eq, oldB,
+                                        hmrkLenC, hv_lt_mv]
+                                    have hmrkLen' : mrkNext.length = h.max_vars.toNat := by
+                                      simp [mrkNext, hmrkLenC]
+                                    have hmrkDom' : ∀ v < h.cur_vars.toNat,
+                                        mrkNext[v]?.getD 0#8 = 0#8 ∨
+                                          mrkNext[v]?.getD 0#8 = 1#8 := by
+                                      intro v hv
+                                      by_cases hveq : v = v32.toNat
+                                      · subst hveq
+                                        have hget : mrkNext[v32.toNat]? = some newB := by
+                                          simp [mrkNext,
+                                            List.getElem?_set_self
+                                              (by omega : v32.toNat < mrkCur.length)]
+                                        rw [hget, Option.getD_some, hnewB_eq]
+                                        rcases hmDomV with h0 | h1
+                                        · right; simp [oldB, h0]
+                                        · left; simp [oldB, h1]
+                                      · have hget : mrkNext[v]? = mrkCur[v]? := by
+                                          simp only [mrkNext, List.getElem?_set_ne (Ne.symm hveq)]
+                                        rw [hget]; exact hmrkDomC v hv
+                                    have hmrkZero' : ∀ v < h.cur_vars.toNat,
+                                        (∀ j < tcntInit + (t + 1),
+                                          (rdU32At wmemNext (tqOff + 4 * j)).toNat ≠ v) →
+                                        mrkNext[v]?.getD 0#8 = 0#8 := by
+                                      intro v hv hnot
+                                      have hne : v ≠ v32.toNat := by
+                                        have h := hnot (tcntInit + t) (by omega)
+                                        rw [show tqOff + 4 * (tcntInit + t) = tqEntryOff from rfl,
+                                          hrd_wmemNext] at h
+                                        exact Ne.symm h
+                                      have hget : mrkNext[v]? = mrkCur[v]? := by
+                                        simp only [mrkNext, List.getElem?_set_ne (Ne.symm hne)]
+                                      rw [hget]
+                                      apply hmrkZeroC v hv
+                                      intro j hj
+                                      have hrdSame : rdU32At wmemCur (tqOff + 4 * j) =
+                                          rdU32At wmemNext (tqOff + 4 * j) :=
+                                        (rdU32At_congr fun k hk => hwmemPres_lt _ (by omega)).symm
+                                      rw [hrdSame]
+                                      exact hnot j (by omega)
+                                    have hmrkTail' : ∀ v, h.cur_vars.toNat ≤ v →
+                                        v < h.max_vars.toNat → mrkNext[v]? = vs.mark[v]? := by
+                                      intro v hv1 hv2
+                                      have hne : v ≠ v32.toNat := by omega
+                                      have hget : mrkNext[v]? = mrkCur[v]? := by
+                                        simp only [mrkNext, List.getElem?_set_ne (Ne.symm hne)]
+                                      rw [hget]; exact hmrkTailC v hv1 hv2
+                                    let st' : St := ⟨(t + 1, wmemNext, mrkNext), by omega, by omega,
+                                      hwlenN.trans hwlenC, hpresTq0', hpresC', htqLt', hmrkFold',
+                                      hmrkLen', hmrkDom', hmrkZero', hmrkTail'⟩
+                                    have hlt_meas : srcK.toNat - st'.1.1 < srcK.toNat - t := by
+                                      dsimp [st']; omega
+                                    have htcnt_succ : BitVec.ofNat 64 (tcntInit + t) + 1#64 =
+                                        BitVec.ofNat 64 (tcntInit + (t + 1)) := by
+                                      apply BitVec.eq_of_toNat_eq; bv_omega
+                                    cases use64Inc
+                                    · simp only [Bool.false_eq_true, ↓reduceIte]
+                                      have ht_succ : BitVec.ofNat 32 t + 1#32 =
+                                          BitVec.ofNat 32 (t + 1) := by
+                                        apply BitVec.eq_of_toNat_eq; bv_omega
+                                      sym =>
+                                        fsteps_nogrp
+                                        ftactic =>
+                                          dsimp only [m2, m1, v32, oldB, newB]
+                                          rw [htcnt_succ, ht_succ]
+                                        fjump (st := st')
+                                        · ftactic => exact hlt_meas
+                                        · ftactic => trivial
+                                        · ftactic => exact hm2'
+                                    · simp only [↓reduceIte]
+                                      have ht_succ : BitVec.setWidth 32
+                                          ((BitVec.ofNat 32 t).setWidth 64 + 1#64) =
+                                          BitVec.ofNat 32 (t + 1) := by
+                                        apply BitVec.eq_of_toNat_eq; bv_omega
+                                      sym =>
+                                        fsteps_nogrp
+                                        ftactic =>
+                                          dsimp only [m2, m1, v32, oldB, newB]
+                                          rw [htcnt_succ, ht_succ]
+                                        fjump (st := st')
+                                        · ftactic => exact hlt_meas
+                                        · ftactic => trivial
+                                        · ftactic => exact hm2'
+        · ftactic =>
+            have hge : srcK.toNat ≤ t := by
+              rw [Nat.mod_eq_of_lt ht_lt32] at hc
+              exact Nat.le_of_not_lt hc
+            have ht_eq : t = srcK.toNat := Nat.le_antisymm htLe hge
+            subst ht_eq
+            have htake : srcVars.take srcK.toNat = srcVars :=
+              List.take_of_length_le (by simp [srcVars])
+            rw [htake] at hmrkFold
+            rw [hmrkFold] at hmrkLenC hmrkZeroC hmrkTailC hm'_fold
+            exact hAfter wmemCur m' hwlenC htqBd hpresTq0 hpresC htqLtC hmrkLenC hmrkZeroC
+              hmrkTailC hm'_fold
 
 @[expose] public def vgDerivBaseToggleLoopExpr
     (memBase touchedAddr mrkPtr touchedCap rowOff : Val i64)
@@ -1206,111 +1193,102 @@ public theorem vg_deriv_check_zero_loop_wp {Γ : Env}
   let St : Type := { ti : Nat // ti ≤ tcnt ∧
     ∀ j < ti, mrkCur[(rdU32At wmem (tqOff + 4 * j)).toNat]?.getD 0#8 = 0#8 }
   unfold vgDerivCheckZeroLoopExpr
-  refine wp_while_state1 (α := St) (fun st => BitVec.ofNat 64 st.1)
-    (fun st => tcnt - st.1) (fun _ m' => m' = m) ?_ ?_
-  · intro J hJ
-    sym =>
+  fwhile (proj := fun st : St => (BitVec.ofNat 64 st.1, ()))
+    (μ := fun st => tcnt - st.1)
+    (inv := fun (_ : St) => True)
+  · sym =>
       fsteps_nogrp
-      ftactic => exact hJ ⟨0, Nat.zero_le _, fun _ hj => by omega⟩ m rfl
-  · rintro J ⟨ti, htiLe, htiZero⟩ m' hmEq ih
-    subst m'
-    rw [Blocks.get_here]; dsimp only
+      fjump (st := ⟨0, Nat.zero_le _, fun _ hj => by omega⟩)
+      ftactic => trivial
+  · rename St => st
+    rcases st with ⟨ti, htiLe, htiZero⟩
+    rename_i ih
     have htcnt_lt64 : tcnt < 2 ^ 64 := by omega
     have hti_lt64 : ti < 2 ^ 64 := by omega
     sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hlt : ti < tcnt := by
-            rw [Nat.mod_eq_of_lt hti_lt64, Nat.mod_eq_of_lt htcnt_lt64] at hc
-            exact hc
-          have haddr : (memBase + BitVec.ofNat 64 tqOff) + BitVec.ofNat 64 ti * 4#64 =
-              memBase + BitVec.ofNat 64 (tqOff + 4 * ti) := by
-            apply BitVec.eq_of_toNat_eq
-            simp [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat]
-            omega
-          have hm_fold : (SearchPrepMem hp h ext (vs.set .mark mrkCur) ⋆
-              wasmMemBytes memBase wmem ⋆ R) m := by
-            unfold SearchPrepMem FullHdr.At; exact hm
-          have hld32 : loadVal m i32 ((memBase + BitVec.ofNat 64 tqOff) +
-                BitVec.ofNat 64 ti * 4#64) =
-              some (rdU32At wmem (tqOff + 4 * ti)) :=
-            load_wmem_u32_at (R := SearchPrepMem hp h ext (vs.set .mark mrkCur) ⋆ R)
-              (by omega) (by omega) haddr (sep_cast hm_fold (by ac_rfl))
-          let v32 := rdU32At wmem (tqOff + 4 * ti)
-          have hv_lt_cv : v32.toNat < h.cur_vars.toNat := htqLt ti hlt
-          have hv_lt_mv : v32.toNat < h.max_vars.toNat := Nat.lt_of_lt_of_le hv_lt_cv hcm
-          have hv64_lt : (v32.setWidth 64).toNat < mrkCur.length := by
-            rw [BitVec.toNat_setWidth,
-              Nat.mod_eq_of_lt (Nat.lt_trans v32.isLt (by decide)), hmrkLen]
-            exact hv_lt_mv
-          have hld8 : loadVal m i8 (h.mark + v32.setWidth 64) =
-              some (mrkCur[v32.toNat]'(by omega)) :=
-            searchPrepMem_load_mrk (hp := hp) (h := h) (ext := ext) (vs := vs)
-              (mrkCur := mrkCur) (R := wasmMemBytes memBase wmem ⋆ R)
-              hv64_lt (sep_cast hm_fold (by ac_rfl))
-          rw [wp_load]
-          refine ⟨v32, hld32, ?_⟩
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              rw [wp_load]
-              refine ⟨mrkCur[v32.toNat]'(by omega), by simpa [v32] using hld8, ?_⟩
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    exact vg_clear_marks_deriv_step hClr hx hwlen hpres (by omega) (by omega)
-                      hmrkLen hmrkZeroOut hmrkTail htqLt hm_fold hFail
-                · ftactic =>
-                    have hz_bv : (mrkCur[v32.toNat]'(by omega)).setWidth 32 = 0#32 := by
-                      simpa [v32] using hc
-                    have hz8 : mrkCur[v32.toNat]'(by omega) = 0#8 := by
-                      apply BitVec.eq_of_toNat_eq
-                      have h := congrArg BitVec.toNat hz_bv
-                      simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat] at h
-                      have h8lt : (mrkCur[v32.toNat]'(by omega)).toNat < 2 ^ 32 :=
-                        Nat.lt_trans (BitVec.isLt _) (by decide)
-                      simpa [Nat.mod_eq_of_lt h8lt] using h
-                    have htiZero' : ∀ j < ti + 1,
-                        mrkCur[(rdU32At wmem (tqOff + 4 * j)).toNat]?.getD 0#8 = 0#8 := by
-                      intro j hj
-                      by_cases hjeq : j = ti
-                      · subst j
-                        rw [List.getElem?_eq_getElem (by simpa [v32, hmrkLen] using hv_lt_mv),
-                          Option.getD_some]
-                        exact hz8
-                      · exact htiZero j (by omega)
-                    have hti_succ : BitVec.ofNat 64 ti + 1#64 = BitVec.ofNat 64 (ti + 1) := by
-                      apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, BitVec.toNat_ofNat]
-                    rw [hti_succ]
-                    exact ih ⟨ti + 1, hlt, htiZero'⟩ m (by dsimp; omega) rfl
-      · ftactic =>
-          have hge : tcnt ≤ ti := by
-            rw [Nat.mod_eq_of_lt hti_lt64, Nat.mod_eq_of_lt htcnt_lt64] at hc
-            exact Nat.le_of_not_lt hc
-          have hti_eq : ti = tcnt := Nat.le_antisymm htiLe hge
-          subst ti
-          have hzero_all : ∀ v < h.cur_vars.toNat, mrkCur[v]?.getD 0#8 = 0#8 := by
-            intro v hv
-            by_cases hex : ∃ j < tcnt, (rdU32At wmem (tqOff + 4 * j)).toNat = v
-            · obtain ⟨j, hj, rfl⟩ := hex
-              exact htiZero j hj
-            · exact hmrkZeroOut v hv fun j hj heq => hex ⟨j, hj, heq⟩
-          have hmrk_eq : mrkCur = vs.mark := by
-            apply List.ext_getElem (by omega)
-            intro v hv _
-            have hlt_mv : v < h.max_vars.toNat := by omega
-            have hs0 : vs.mark[v]?.getD 0#8 = 0#8 := hmrk0 v hlt_mv
-            by_cases hcv : v < h.cur_vars.toNat
-            · have hc0 := hzero_all v hcv
-              rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at hc0
-              rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at hs0
-              exact hc0.trans hs0.symm
-            · have htl := hmrkTail v (by omega) hlt_mv
-              rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)] at htl
-              exact Option.some.inj htl
-          have hm_eq : (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase wmem ⋆ R) m := by
-            have hset : vs.set .mark vs.mark = vs := by cases vs; rfl
-            simpa [hmrk_eq, hset] using hm
-          exact hAfter m hmrk_eq hzero_all hm_eq
+        fsteps_nogrp
+        · ftactic =>
+            have hlt : ti < tcnt := by
+              rw [Nat.mod_eq_of_lt hti_lt64, Nat.mod_eq_of_lt htcnt_lt64] at hc
+              exact hc
+            have haddr : (memBase + BitVec.ofNat 64 tqOff) + BitVec.ofNat 64 ti * 4#64 =
+                memBase + BitVec.ofNat 64 (tqOff + 4 * ti) := by
+              apply BitVec.eq_of_toNat_eq; bv_omega
+            have hld32 : loadVal m i32 ((memBase + BitVec.ofNat 64 tqOff) +
+                  BitVec.ofNat 64 ti * 4#64) =
+                some (rdU32At wmem (tqOff + 4 * ti)) :=
+              load_wmem_u32_at (R := SearchPrepMem hp h ext (vs.set .mark mrkCur) ⋆ R)
+                (by omega) (by omega) haddr (m := m) (by framecalc)
+            let v32 := rdU32At wmem (tqOff + 4 * ti)
+            have hv_lt_cv : v32.toNat < h.cur_vars.toNat := htqLt ti hlt
+            have hv_lt_mv : v32.toNat < h.max_vars.toNat := Nat.lt_of_lt_of_le hv_lt_cv hcm
+            have hv64_lt : (v32.setWidth 64).toNat < mrkCur.length := by
+              rw [hmrkLen]; have := v32.isLt; bv_omega
+            have hld8 : loadVal m i8 (h.mark + v32.setWidth 64) =
+                some (mrkCur[v32.toNat]'(by omega)) :=
+              searchPrepMem_load_mrk (hp := hp) (h := h) (ext := ext) (vs := vs)
+                (mrkCur := mrkCur) (R := wasmMemBytes memBase wmem ⋆ R) hv64_lt (m := m)
+                (by framecalc)
+            rw [wp_load]
+            refine ⟨v32, hld32, ?_⟩
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                rw [wp_load]
+                refine ⟨mrkCur[v32.toNat]'(by omega), by simpa [v32] using hld8, ?_⟩
+                sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                      exact vg_clear_marks_deriv_step hClr hx hwlen hpres (by omega) (by omega)
+                        hmrkLen hmrkZeroOut hmrkTail htqLt hm hFail
+                  · ftactic =>
+                      have hz_bv : (mrkCur[v32.toNat]'(by omega)).setWidth 32 = 0#32 := by
+                        simpa [v32] using hc
+                      have hz8 : mrkCur[v32.toNat]'(by omega) = 0#8 := by
+                        apply BitVec.eq_of_toNat_eq
+                        have h := congrArg BitVec.toNat hz_bv
+                        bv_omega
+                      have htiZero' : ∀ j < ti + 1,
+                          mrkCur[(rdU32At wmem (tqOff + 4 * j)).toNat]?.getD 0#8 = 0#8 := by
+                        intro j hj
+                        by_cases hjeq : j = ti
+                        · subst j
+                          rw [List.getElem?_eq_getElem (by simpa [v32, hmrkLen] using hv_lt_mv),
+                            Option.getD_some]
+                          exact hz8
+                        · exact htiZero j (by omega)
+                      have hti_succ : BitVec.ofNat 64 ti + 1#64 = BitVec.ofNat 64 (ti + 1) := by
+                        apply BitVec.eq_of_toNat_eq; bv_omega
+                      dsimp only; rw [hti_succ]
+                      exact ih ⟨ti + 1, hlt, htiZero'⟩ (by dsimp; omega) trivial
+        · ftactic =>
+            have hge : tcnt ≤ ti := by
+              rw [Nat.mod_eq_of_lt hti_lt64, Nat.mod_eq_of_lt htcnt_lt64] at hc
+              exact Nat.le_of_not_lt hc
+            have hti_eq : ti = tcnt := Nat.le_antisymm htiLe hge
+            subst ti
+            have hzero_all : ∀ v < h.cur_vars.toNat, mrkCur[v]?.getD 0#8 = 0#8 := by
+              intro v hv
+              by_cases hex : ∃ j < tcnt, (rdU32At wmem (tqOff + 4 * j)).toNat = v
+              · obtain ⟨j, hj, rfl⟩ := hex
+                exact htiZero j hj
+              · exact hmrkZeroOut v hv fun j hj heq => hex ⟨j, hj, heq⟩
+            have hmrk_eq : mrkCur = vs.mark := by
+              apply List.ext_getElem (by omega)
+              intro v hv _
+              have hlt_mv : v < h.max_vars.toNat := by omega
+              have hs0 : vs.mark[v]?.getD 0#8 = 0#8 := hmrk0 v hlt_mv
+              by_cases hcv : v < h.cur_vars.toNat
+              · have hc0 := hzero_all v hcv
+                rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at hc0
+                rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at hs0
+                exact hc0.trans hs0.symm
+              · have htl := hmrkTail v (by omega) hlt_mv
+                rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)] at htl
+                exact Option.some.inj htl
+            have hm_eq : (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase wmem ⋆ R) m := by
+              have hset : vs.set .mark vs.mark = vs := by cases vs; rfl
+              simpa [hmrk_eq, hset] using hm
+            exact hAfter m hmrk_eq hzero_all hm_eq
 
 end LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm

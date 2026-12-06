@@ -12,6 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_has_ternary
 public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.BytesUnaligned
 import LeanQbe.T.Logic.MemLemmas
 
@@ -35,7 +36,9 @@ namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
+  LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -49,13 +52,15 @@ open Kraken.Bedrock2.Test
 
 /-! ## 1. Pure GF(2) Soundness Bridges -/
 
+fc_unfold SearchPrepMem
+
 public theorem two_mul_xor_one (v : Nat) : (2 * v) ^^^ 1 = 2 * v + 1 := by
   apply Nat.eq_of_testBit_eq
   intro i
   cases i with
   | zero =>
-    rw [Nat.testBit_xor, Nat.testBit_zero, Nat.testBit_zero, Nat.testBit_zero]
-    simp [Nat.mul_mod_right]
+    rw [Nat.testBit_xor, Nat.testBit_zero]
+    simp [Nat.mul_mod_right, Nat.testBit_zero]
   | succ i =>
     rw [Nat.testBit_xor, Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ]
     rw [show (2 * v) / 2 = v by omega, show (2 * v + 1) / 2 = v by omega,
@@ -74,28 +79,17 @@ public theorem litToLiteral_xor_one {l : Nat} :
     | zero =>
       rw [Nat.testBit_xor, Nat.testBit_zero]
       rcases Nat.mod_two_eq_zero_or_one l with h0 | h1
-      · simp only [h0, ↓reduceIte]
-        have : (l + 1) % 2 = 1 := by omega
-        simp [Nat.testBit_zero, this]
-      · simp only [h1, show (1 : Nat) ≠ 0 by decide, ↓reduceIte]
-        have : (l - 1) % 2 = 0 := by omega
-        simp [Nat.testBit_zero, this]
+      · simp [h0, Nat.testBit_zero, show (l + 1) % 2 = 1 by omega]
+      · simp [h1, Nat.testBit_zero, show (l - 1) % 2 = 0 by omega]
     | succ i =>
-      have h1s : (1 : Nat).testBit (i + 1) = false := by
-        rw [Nat.testBit_eq_decide_div_mod_eq, Nat.div_eq_of_lt (by
-          have := Nat.one_le_two_pow (n := i)
-          rw [Nat.pow_succ]; omega)]
-        rfl
-      rw [Nat.testBit_xor, h1s, Bool.xor_false]
+      have h1s : (1 : Nat).testBit (i + 1) = false := by rw [Nat.testBit_succ]; simp
+      rw [Nat.testBit_xor, h1s, Bool.xor_false, Nat.testBit_succ]
       rcases Nat.mod_two_eq_zero_or_one l with h0 | h1
-      · simp only [h0, ↓reduceIte]
-        rw [Nat.testBit_succ, Nat.testBit_succ, show (l + 1) / 2 = l / 2 by omega]
-      · simp only [h1, show (1 : Nat) ≠ 0 by decide, ↓reduceIte]
-        rw [Nat.testBit_succ, Nat.testBit_succ, show (l - 1) / 2 = l / 2 by omega]
+      · simp [h0, Nat.testBit_succ, show (l + 1) / 2 = l / 2 by omega]
+      · simp [h1, Nat.testBit_succ, show (l - 1) / 2 = l / 2 by omega]
   rcases Nat.mod_two_eq_zero_or_one l with h0 | h1
-  · simp [hx, h0, show (l + 1) / 2 = l / 2 by omega,
-      show (l + 1) % 2 = 1 by omega]
-  · simp [hx, h1, show (l - 1) / 2 = l / 2 by omega,
+  · simp [hx, h0, show (l + 1) / 2 = l / 2 by omega, show (l + 1) % 2 = 1 by omega]
+  · simp [hx, h1, show (1 : Nat) ≠ 0 by decide, show (l - 1) / 2 = l / 2 by omega,
       show (l - 1) % 2 = 0 by omega]
 
 /-- Filtering level-0 falsified literals (`vals[l] = 0xFF`) from an entailed arena clause
@@ -135,9 +129,8 @@ public theorem vgExpectedMask_eq_parityMask {k : Nat} (hk3 : 3 ≤ k) (hk5 : k �
     vgExpectedMask (BitVec.ofNat 32 k) (BitVec.ofNat 32 rhs.toNat) =
       parityMask k (rhs != 1#8) := by
   have hr_eq : (rhs != 1#8) = decide (rhs.toNat = 0) := by
-    rcases (show rhs.toNat = 0 ∨ rhs.toNat = 1 by omega) with h0 | h1
-    · have : rhs = 0#8 := BitVec.eq_of_toNat_eq h0; simp [this]
-    · have : rhs = 1#8 := BitVec.eq_of_toNat_eq h1; simp [this]
+    have hr01 : rhs = 0#8 ∨ rhs = 1#8 := by bv_omega
+    rcases hr01 with rfl | rfl <;> rfl
   rw [hr_eq]
   have hdec : ∀ (k0 : Fin 3) (r0 : Fin 2),
       vgExpectedMask (BitVec.ofNat 32 (k0.1 + 3)) (BitVec.ofNat 32 r0.1) =
@@ -168,10 +161,7 @@ public theorem xorVarsSound_of_gotMask {F_cur : List (List Nat)} {k : Nat} (hk2 
   · subst hk2_eq
     match vs, hlen with
     | [v0, v1], _ =>
-      have hr01 : rhs = 0#8 ∨ rhs = 1#8 := by
-        rcases (show rhs.toNat = 0 ∨ rhs.toNat = 1 by omega) with h | h
-        · exact Or.inl (BitVec.eq_of_toNat_eq h)
-        · exact Or.inr (BitVec.eq_of_toNat_eq h)
+      have hr01 : rhs = 0#8 ∨ rhs = 1#8 := by bv_omega
       rcases hr01 with rfl | rfl
       · have hx1 : xorMaskClause [v0, v1] 1 = [2 * v0 + 1, 2 * v1] := by
           simp [xorMaskClause, mkLit, List.range_succ]
@@ -345,14 +335,8 @@ public theorem xorVarsSound_of_mrkToggle {F_cur : List (List Nat)} {mv : Nat}
         cases xorMrkSum m0 α mv <;> cases α v <;> cases xorEvalVars α vs <;> rfl
   intro mrk accRhs hacc hlen hdom hinv
   obtain ⟨hl, hd, hsum⟩ := fold_step srcVars mrk hlen hsrc_lt hdom
-  have ha01 : accRhs = 0#8 ∨ accRhs = 1#8 := by
-    rcases (show accRhs.toNat = 0 ∨ accRhs.toNat = 1 by omega) with h | h
-    · exact Or.inl (BitVec.eq_of_toNat_eq h)
-    · exact Or.inr (BitVec.eq_of_toNat_eq h)
-  have hs01 : srcRhs = 0#8 ∨ srcRhs = 1#8 := by
-    rcases (show srcRhs.toNat = 0 ∨ srcRhs.toNat = 1 by omega) with h | h
-    · exact Or.inl (BitVec.eq_of_toNat_eq h)
-    · exact Or.inr (BitVec.eq_of_toNat_eq h)
+  have ha01 : accRhs = 0#8 ∨ accRhs = 1#8 := by bv_omega
+  have hs01 : srcRhs = 0#8 ∨ srcRhs = 1#8 := by bv_omega
   have hxor_le : (accRhs ^^^ srcRhs).toNat ≤ 1 := by
     rcases ha01 with rfl | rfl <;> rcases hs01 with rfl | rfl <;> decide
   refine ⟨hl, hxor_le, hd, fun α hα => ?_⟩
@@ -471,9 +455,8 @@ public theorem bytes_replace3_gen {base : BitVec 64} {bs ys : List UInt8} {off l
 
 private theorem ofBytes_one_uint8 (b : UInt8) :
     BitVec.ofInt 8 (Int.ofBytes [b]) = BitVec.ofNat 8 b.toNat := by
-  apply BitVec.eq_of_toNat_eq
   have h : Int.ofBytes [b] = (b.toNat : Int) := by simp [Int.ofBytes]
-  rw [h]; simp
+  rw [h]; bv_omega
 
 private theorem toBytes_one_bv8 (v : BitVec 8) :
     Int.toBytes 1 (v.toNat : Int) = [UInt8.ofBitVec v] := by
@@ -482,8 +465,7 @@ private theorem toBytes_one_bv8 (v : BitVec 8) :
   apply UInt8.toBitVec_inj.mp
   apply BitVec.eq_of_toNat_eq
   have hv : v.toNat < 256 := v.isLt
-  simp [Nat.toUInt8]
-  omega
+  simp [Nat.toUInt8]; omega
 
 private theorem toBytes_one_uint8 (b : UInt8) :
     Int.toBytes 1 (b.toNat : Int) = [b] := by
@@ -502,7 +484,7 @@ public theorem loadVal_bytes_u8_bv {base off : BitVec 64} {bs : List UInt8}
       ((Eq ((bs.take off.toNat).At base) ⋆
         Eq ((bs.drop (off.toNat + 1)).At (base + BitVec.ofNat 64 (off.toNat + 1)))) ⋆ R)) m := by
     rw [bytes_split3_gen (len := 1) hoff hlen, h1] at hm
-    exact sep_cast hm (by ac_rfl)
+    framecalc
   have hld := Mem.loadInt_sep _ (base + BitVec.ofNat 64 off.toNat) 1 _ m hm'
     (by simp) (by decide)
   rw [BitVec.ofNat_toNat] at hld
@@ -524,7 +506,7 @@ public theorem store_bytes_u8_bv {base off : BitVec 64} {bs : List UInt8}
         Eq ((bs.drop (off.toNat + 1)).At (base + BitVec.ofNat 64 (off.toNat + 1)))) ⋆ R)) m := by
     rw [bytes_split3_gen (len := 1) hoff hlen, h1] at hm
     rw [toBytes_one_uint8]
-    exact sep_cast hm (by ac_rfl)
+    framecalc
   obtain ⟨hok, hst⟩ := store_toBytes_bits (n := 8) v rfl (by decide) hm'
   have hto : Int.toBytes (Ty.bits 8).bytes (v.toNat : Int) = [UInt8.ofBitVec v] :=
     toBytes_one_bv8 v
@@ -709,7 +691,7 @@ public theorem load_wmem_u16_at {memBase addr : BitVec 64} {wmem : List UInt8} {
         Eq ((wmem.drop (off + 2)).At (memBase + BitVec.ofNat 64 (off + 2)))) ⋆ R)) m := by
     unfold wasmMemBytes at hm
     rw [bytes_split3_gen (len := 2) hoff (by omega), h2] at hm
-    exact sep_cast hm (by ac_rfl)
+    framecalc
   have hld := Mem.loadInt_sep _ (memBase + BitVec.ofNat 64 off) 2 _ m hm' (by simp) (by decide)
   change m.loadInt (memBase + BitVec.ofNat 64 off) i16.bytes =
     some (Int.ofBytes [wmem[off]'(by omega), wmem[off + 1]'(by omega)]) at hld
@@ -752,7 +734,7 @@ public theorem load_wmem_u32_at {memBase addr : BitVec 64} {wmem : List UInt8} {
         Eq ((wmem.drop (off + 4)).At (memBase + BitVec.ofNat 64 (off + 4)))) ⋆ R)) m := by
     unfold wasmMemBytes at hm
     rw [bytes_split3_gen (len := 4) hoff (by omega), h4] at hm
-    exact sep_cast hm (by ac_rfl)
+    framecalc
   have hld := Mem.loadInt_sep _ (memBase + BitVec.ofNat 64 off) 4 _ m hm' (by simp) (by decide)
   change m.loadInt (memBase + BitVec.ofNat 64 off) i32.bytes =
     some (Int.ofBytes [wmem[off]'(by omega), wmem[off + 1]'(by omega),
@@ -846,9 +828,9 @@ public theorem searchPrepMem_carve_arena (hp : BitVec 64) (h : FullHdr)
           ArrSet h (preprocessArrs.erase .arena) vs ⋆ swpSchedRegion h)) := by
   unfold SearchPrepMem
   rw [ArrSet.extract (a := .arena) preprocessArrs_has_arena]
-  simp only [arrAtom]
+  dsimp only [arrAtom, ArrayFieldTag.ptr, ArrVals.get]
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => by framecalc, fun hm => by framecalc⟩
 
 /-- Reframe `SearchPrepMem` to carve out `h.mark` for `vg_clear_marks` / mark toggling. -/
 public theorem searchPrepMem_carve_mark (hp : BitVec 64) (h : FullHdr)
@@ -859,9 +841,9 @@ public theorem searchPrepMem_carve_mark (hp : BitVec 64) (h : FullHdr)
           ArrSet h (preprocessArrs.erase .mark) vs ⋆ swpSchedRegion h)) := by
   unfold SearchPrepMem
   rw [ArrSet.extract (a := .mark) preprocessArrs_has_mark]
-  simp only [arrAtom]
+  dsimp only [arrAtom, ArrayFieldTag.ptr, ArrVals.get]
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => by framecalc, fun hm => by framecalc⟩
 
 /-- Restore `SearchPrepMem` after updating only `vs.mark` to `mrk'`. -/
 public theorem searchPrepMem_set_mark {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
@@ -870,15 +852,10 @@ public theorem searchPrepMem_set_mark {hp : BitVec 64} {h : FullHdr} {ext : List
       (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
         ArrSet h (preprocessArrs.erase .mark) vs ⋆ swpSchedRegion h ⋆ R)) m) :
     (SearchPrepMem hp h ext (vs.set .mark mrk') ⋆ R) m := by
-  have hnot : ArrayFieldTag.mark ∉ preprocessArrs.erase .mark := by decide
   have hrest : ArrSet h (preprocessArrs.erase .mark) vs =
-      ArrSet h (preprocessArrs.erase .mark) (vs.set .mark mrk') := by
-    refine ArrSet.congr_vals fun a ha => ?_
-    have hne : a ≠ .mark := fun he => hnot (he ▸ ha)
-    exact (ArrVals.get_set_ne vs hne mrk').symm
-  have hmk_eq : (vs.set .mark mrk').mark = mrk' := rfl
-  rw [searchPrepMem_carve_mark, hmk_eq, ← hrest]
-  exact sep_cast hm (by ac_rfl)
+      ArrSet h (preprocessArrs.erase .mark) (vs.set .mark mrk') := by arr_congr
+  rw [searchPrepMem_carve_mark, show (vs.set .mark mrk').mark = mrk' from rfl, ← hrest]
+  framecalc
 
 /-- Read-only `kissat_arena_next` invocation under `SearchPrepMem hp h ext vs ⋆ R`. -/
 public theorem prep_arenaNext_call {Γ : Env}
@@ -896,7 +873,7 @@ public theorem prep_arenaNext_call {Γ : Env}
       swpSchedRegion h ⋆ R),
     XgHdrInv.arenaOk hx, ?_, ⟨rfl, rfl⟩⟩
   rw [searchPrepMem_carve_arena] at hm
-  exact sep_cast hm (by ac_rfl)
+  framecalc
 
 /-- Read-only `kissat_arena_next` invocation under `SearchSparseInv` (without `F_cur`). -/
 public theorem prep_arenaNext_call_sparse {Γ : Env}
@@ -920,7 +897,7 @@ public theorem prep_arenaNext_call_sparse {Γ : Env}
       swpSchedRegion h ⋆ R),
     haOk, ?_, ⟨rfl, rfl⟩⟩
   rw [searchPrepMem_carve_arena] at hm
-  exact sep_cast hm (by ac_rfl)
+  framecalc
 
 /-- Read-only `kissat_has_binary` invocation under `SearchPrepMem hp h ext vs ⋆ R`. -/
 public theorem prep_hasBinary_call {Γ : Env}
@@ -938,23 +915,18 @@ public theorem prep_hasBinary_call {Γ : Env}
           (cnfOfClauses F_cur).EntailsClause (cnfClause [a.toNat, b.toNat])) ∧
         m' = m)
       (fun _ _ _ _ => False) := by
-  have hCarve : SearchPrepMem hp h ext vs =
-      (Eq (h.At hp) ⋆ ArrSet h watchBaseArrs vs ⋆
-        (array64 (hp - 2304#64) ext ⋆
-          ArrSet h (preprocessArrs.filter (· ∉ watchBaseArrs)) vs ⋆ swpSchedRegion h)) := by
-    unfold SearchPrepMem
-    rw [ArrSet.carve watchBaseArrs preprocessArrs_has_watchBase preprocessArrs_nodup (by decide)]
-    funext mx; apply propext
-    exact ⟨fun hmx => sep_cast hmx (by ac_rfl), fun hmx => sep_cast hmx (by ac_rfl)⟩
+  have hLens := hx.lens
   refine hBin (hp, a, b, ()) m _ _ ⟨h, F_cur, h.arena_len.toNat, vs.arena, vs,
     (array64 (hp - 2304#64) ext ⋆
       ArrSet h (preprocessArrs.filter (· ∉ watchBaseArrs)) vs ⋆ swpSchedRegion h ⋆ R),
     XgHdrInv.watchHdrBounds hx,
-    (fun tag htag => hx.lens tag (preprocessArrs_has_watchBase htag)),
+    (by arr_lens_sub),
     hx.inv.witness.watches,
     ?_, fun ok hok => ⟨hok, rfl⟩⟩
-  rw [hCarve] at hm
-  exact sep_cast hm (by ac_rfl)
+  unfold SearchPrepMem at hm
+  rw [ArrSet.carve watchBaseArrs preprocessArrs_has_watchBase preprocessArrs_nodup
+    (by decide)] at hm
+  framecalc
 
 /-- Read-only `kissat_has_ternary` invocation under `SearchPrepMem hp h ext vs ⋆ R`. -/
 public theorem prep_hasTernary_call {Γ : Env}
@@ -969,22 +941,17 @@ public theorem prep_hasTernary_call {Γ : Env}
           (cnfOfClauses F_cur).EntailsClause (cnfClause [a.toNat, b.toNat, cl.toNat])) ∧
         m' = m)
       (fun _ _ _ _ => False) := by
-  have hCarve : SearchPrepMem hp h ext vs =
-      (Eq (h.At hp) ⋆ ArrSet h hasTernaryArrs vs ⋆
-        (array64 (hp - 2304#64) ext ⋆
-          ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs ⋆ swpSchedRegion h)) := by
-    unfold SearchPrepMem
-    rw [ArrSet.carve hasTernaryArrs preprocessArrs_has_hasTernary preprocessArrs_nodup (by decide)]
-    funext mx; apply propext
-    exact ⟨fun hmx => sep_cast hmx (by ac_rfl), fun hmx => sep_cast hmx (by ac_rfl)⟩
+  have hLens := hx.lens
   refine hTern (hp, a, b, cl, ()) m _ _ ⟨h, F_cur, vs,
     (array64 (hp - 2304#64) ext ⋆
       ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs ⋆ swpSchedRegion h ⋆ R),
     XgHdrInv.watchArenaBounds hx,
-    (fun tag htag => hx.lens tag (preprocessArrs_has_hasTernary htag)),
+    (by arr_lens_sub),
     hx.inv.witness.arena, hx.inv.arena_nodup, hx.inv.witness.watches,
     XgHdrInv.watchLevel0ValsSound hx, ha, ?_, fun ok hok => ⟨hok, rfl⟩⟩
-  rw [hCarve] at hm
-  exact sep_cast hm (by ac_rfl)
+  unfold SearchPrepMem at hm
+  rw [ArrSet.carve hasTernaryArrs preprocessArrs_has_hasTernary preprocessArrs_nodup
+    (by decide)] at hm
+  framecalc
 
 end LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
