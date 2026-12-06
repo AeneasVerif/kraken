@@ -10,10 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -33,7 +30,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Search
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Compact
@@ -135,7 +132,9 @@ public theorem call_compact_prep {Γ : Env}
     unfold empHdrFrame
     rw [sep_assoc, sep_comm emp R, ← sep_assoc, sep_emp]
     exact hm
-  c0_hcall (hCompact.of_le (prepCompactSpecWith_of_spec empHdrFrame_ok))
+  refine wp_call_of_spec _ _ ?_
+  dsimp only [vals, Arg.val]
+  apply (hCompact.of_le (prepCompactSpecWith_of_spec empHdrFrame_ok))
   exact ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hm0,
     fun r h' ext' vs' m' hm6' hcomp hb' hl' hr hfl h20 h1 hm' =>
       hk r h' ext' vs' m' hm6' hcomp hb' hl' hr hfl h20 h1 (by

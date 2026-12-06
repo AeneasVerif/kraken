@@ -13,13 +13,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Search.SolveBytesHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.C0HeadStep
-import LeanQbe.T.Logic.C0StepRules
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.C0Step
 
 /-!
 # Staged FrameCalc WP Helpers for `kissat_solve_bytes_seeded`
@@ -36,9 +31,9 @@ set_option framecalc.check true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Search
 
 open Std.Sat Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.C0HeadStep LeanQbe.T.C0Step
+open LeanQbe.T
 open LeanQbe.T.FC
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -163,7 +158,9 @@ private theorem seeded_call_preprocess {Γ : Env}
     unfold SearchPrepMem
     rw [hcomp1.swpSchedRegion_eq]
     exact sep_cast hm (by ac_rfl)
-  c0_hcall hPrep
+  refine wp_call_of_spec _ _ ?_
+  dsimp only [vals, Arg.val]
+  apply hPrep
   refine ⟨shiftDownCnf cnf, h1, ext1, vs1, bytes cnf_ptr cnfBytes ⋆ R,
     hm61, hb1, arrLensOk_subset preprocessArrs_subset_all hl1, hsp1, hlvl1, hm_prep, ?_⟩
   intro r h2 ext2 vs2 m2 hm62 hcomp2 hb2 hl2 hr _ h20 h1p h10 hm2
@@ -222,7 +219,9 @@ private theorem seeded_call_search {Γ : Env}
     unfold SearchMem
     rw [hcomp2.swpSchedRegion_eq]
     exact sep_cast hm (by ac_rfl)
-  c0_hcall hSearch
+  refine wp_call_of_spec _ _ ?_
+  dsimp only [vals, Arg.val]
+  apply hSearch
   refine ⟨shiftDownCnf cnf, h2, ext2, vs2, bytes cnf_ptr cnfBytes ⋆ R,
     hm62, hb2, arrLensOk_subset searchArrs_subset_all hl2, hsp2, hlvl2, hm_s, ?_⟩
   intro r h3 ext3 vs3 m3 hm63 hcomp3 hb3 hl3 hr h20 h10 hm3
@@ -541,7 +540,8 @@ public theorem solve_bytes_after_init_dual_wp {Γ : Env}
       (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m'' → Q (r', ()) m'') ∧ True :=
     ⟨hk, trivial⟩
   clear hk
-  c0_hstraight
+  unfold solveBytesAfterInitExpr
+  refine wp_let_cmp _ _ _ _ _ _ rfl ?_
   refine wp_jnz_false ?_ ?_
   · simp only [Arg.val, liftCmp, CmpOp.evalBits]
     exact decide_eq_false hne0
@@ -560,7 +560,9 @@ public theorem solve_bytes_after_init_dual_wp {Γ : Env}
     unfold SearchPrepMem
     dsimp only [hp]
     framecalc using hm'
-  c0_hcall hParseBody
+  refine wp_call_of_spec _ _ ?_
+  dsimp only [vals, Arg.val]
+  apply hParseBody
   refine ⟨h0, ext0, vs0, cnf_ptr, cnfBytes, j, region work_ptr (alignPad work_ptr) ⋆ R,
     rfl, hfit_cnf, hj, hdrop ▸ hph0, hcv0, hdcur0, hlvl0, hte0, hpr0, halen0, hoom0,
     hprob0, hinc0, hvals0, hwvec0, hm60, hb0,
