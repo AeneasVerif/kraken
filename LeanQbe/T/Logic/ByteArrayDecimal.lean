@@ -22,13 +22,13 @@ theorem u64_ext {a b : UInt64} (h : a.toNat = b.toNat) : a = b :=
 
 theorem toString_str (s : String) : toString s = s := rfl
 
-theorem emptyWithCapacity_eq_empty (c : Nat) :
+@[grind =] theorem emptyWithCapacity_eq_empty (c : Nat) :
     ByteArray.emptyWithCapacity c = ByteArray.empty := rfl
 
 theorem ba_eq_of_data_toList {a b : ByteArray} (h : a.data.toList = b.data.toList) : a = b := by
   cases a; cases b; congr 1; exact Array.ext' h
 
-theorem ba_push_data_toList (ba : ByteArray) (b : UInt8) :
+@[grind =] theorem ba_push_data_toList (ba : ByteArray) (b : UInt8) :
     (ba.push b).data.toList = ba.data.toList ++ [b] := by
   cases ba; dsimp only [ByteArray.push]; exact Array.toList_push
 
@@ -54,11 +54,11 @@ theorem ba_push4_eq_append (ba : ByteArray) (a b c d : UInt8) (s : String)
   apply ba_eq_of_data_toList
   simp only [ba_push_data_toList, ByteArray.toList_data_append, h, List.append_assoc]; rfl
 
-theorem toUTF8_append (s t : String) : (s ++ t).toUTF8 = s.toUTF8 ++ t.toUTF8 := by
+@[grind =] theorem toUTF8_append (s t : String) : (s ++ t).toUTF8 = s.toUTF8 ++ t.toUTF8 := by
   rw [String.toUTF8_eq_toByteArray, String.toUTF8_eq_toByteArray,
     String.toUTF8_eq_toByteArray, String.toByteArray_append]
 
-theorem toUTF8_empty : "".toUTF8 = ByteArray.empty := by
+@[grind =] theorem toUTF8_empty : "".toUTF8 = ByteArray.empty := by
   rw [String.toUTF8_eq_toByteArray, String.toByteArray_empty]
 
 theorem toUTF8_concat_l (s1 s2 : String) (r : ByteArray) :
@@ -235,16 +235,16 @@ theorem digitsPow10_succ_right :
     rw [List.cons_append, digitsPow10_succ_right k (m % 10 ^ (k + 2)), hmod_mod,
       Nat.div_div_eq_div_mul, hpow, Nat.mod_mul_right_div_self]
 
-theorem digitChar_0 : Nat.digitChar 0 = '0' := Nat.digitChar_eq_zero.mpr rfl
-theorem digitChar_1 : Nat.digitChar 1 = '1' := Nat.digitChar_eq_one.mpr rfl
-theorem digitChar_2 : Nat.digitChar 2 = '2' := Nat.digitChar_eq_two.mpr rfl
-theorem digitChar_3 : Nat.digitChar 3 = '3' := Nat.digitChar_eq_three.mpr rfl
-theorem digitChar_4 : Nat.digitChar 4 = '4' := Nat.digitChar_eq_four.mpr rfl
-theorem digitChar_5 : Nat.digitChar 5 = '5' := Nat.digitChar_eq_five.mpr rfl
-theorem digitChar_6 : Nat.digitChar 6 = '6' := Nat.digitChar_eq_six.mpr rfl
-theorem digitChar_7 : Nat.digitChar 7 = '7' := Nat.digitChar_eq_seven.mpr rfl
-theorem digitChar_8 : Nat.digitChar 8 = '8' := Nat.digitChar_eq_eight.mpr rfl
-theorem digitChar_9 : Nat.digitChar 9 = '9' := Nat.digitChar_eq_nine.mpr rfl
+@[grind =] theorem digitChar_0 : Nat.digitChar 0 = '0' := Nat.digitChar_eq_zero.mpr rfl
+@[grind =] theorem digitChar_1 : Nat.digitChar 1 = '1' := Nat.digitChar_eq_one.mpr rfl
+@[grind =] theorem digitChar_2 : Nat.digitChar 2 = '2' := Nat.digitChar_eq_two.mpr rfl
+@[grind =] theorem digitChar_3 : Nat.digitChar 3 = '3' := Nat.digitChar_eq_three.mpr rfl
+@[grind =] theorem digitChar_4 : Nat.digitChar 4 = '4' := Nat.digitChar_eq_four.mpr rfl
+@[grind =] theorem digitChar_5 : Nat.digitChar 5 = '5' := Nat.digitChar_eq_five.mpr rfl
+@[grind =] theorem digitChar_6 : Nat.digitChar 6 = '6' := Nat.digitChar_eq_six.mpr rfl
+@[grind =] theorem digitChar_7 : Nat.digitChar 7 = '7' := Nat.digitChar_eq_seven.mpr rfl
+@[grind =] theorem digitChar_8 : Nat.digitChar 8 = '8' := Nat.digitChar_eq_eight.mpr rfl
+@[grind =] theorem digitChar_9 : Nat.digitChar 9 = '9' := Nat.digitChar_eq_nine.mpr rfl
 
 theorem nat_repr_1d (d : Nat) (hd : d < 10) (c : Char) (hc : Nat.digitChar d = c) :
     Nat.repr d = String.singleton c := by rw [Nat.repr_of_lt hd, hc]

@@ -73,10 +73,10 @@ theorem Trie.find?_insertAux {α : Type} : ∀ (fuel : Nat) (t : Trie α) (i j :
           Trie.find?_insertAux fuel _ (m / 2) (k / 2) v hm]
       all_goals exact fun hd => absurd hd (div2_ne hkm (by simp [hm2, hk2]))
 
-@[simp] theorem Trie.find?_empty {α : Type} (i : Nat) :
+@[simp, grind =] theorem Trie.find?_empty {α : Type} (i : Nat) :
     (Trie.empty : Trie α).find? i = none := rfl
 
-theorem Trie.find?_insert {α : Type} (t : Trie α) (i j : Nat) (v : α) :
+@[grind =] theorem Trie.find?_insert {α : Type} (t : Trie α) (i j : Nat) (v : α) :
     (t.insert i v).find? j = if j = i then some v else t.find? j :=
   Trie.find?_insertAux (i + 1) t i j v (Nat.lt_succ_self i)
 
@@ -88,7 +88,7 @@ theorem Trie.find?_insert_ne {α : Type} (t : Trie α) {i j : Nat} (v : α) (h :
     (t.insert i v).find? j = t.find? j := by
   simp [Trie.find?_insert, h]
 
-theorem Trie.find?_erase {α : Type} : ∀ (t : Trie α) (i j : Nat),
+@[grind =] theorem Trie.find?_erase {α : Type} : ∀ (t : Trie α) (i j : Nat),
     (t.erase i).find? j = if j = i then none else t.find? j
   | .empty, _, _ => by split <;> rfl
   | .node _ _ _, 0, j => by cases j <;> simp [Trie.erase, Trie.find?]
@@ -110,11 +110,34 @@ theorem Trie.find?_erase_ne {α : Type} (t : Trie α) {i j : Nat} (h : j ≠ i) 
     (t.erase i).find? j = t.find? j := by
   simp [Trie.find?_erase, h]
 
+@[grind =] theorem Trie.getD_def {α : Type} (t : Trie α) (i : Nat) (d : α) :
+    t.getD i d = (t.find? i).getD d := rfl
+
 @[simp] theorem Trie.getD_empty {α : Type} (i : Nat) (d : α) :
     (Trie.empty : Trie α).getD i d = d := rfl
+
+theorem Trie.getD_insert {α : Type} (t : Trie α) (i j : Nat) (v d : α) :
+    (t.insert i v).getD j d = if j = i then v else t.getD j d := by
+  grind
 
 @[simp] theorem Trie.getD_insert_self {α : Type} (t : Trie α) (i : Nat) (v d : α) :
     (t.insert i v).getD i d = v := by
   simp [Trie.getD]
+
+theorem Trie.getD_insert_ne {α : Type} (t : Trie α) {i j : Nat} (v d : α) (h : j ≠ i) :
+    (t.insert i v).getD j d = t.getD j d := by
+  grind
+
+theorem Trie.getD_erase {α : Type} (t : Trie α) (i j : Nat) (d : α) :
+    (t.erase i).getD j d = if j = i then d else t.getD j d := by
+  grind
+
+@[simp] theorem Trie.getD_erase_self {α : Type} (t : Trie α) (i : Nat) (d : α) :
+    (t.erase i).getD i d = d := by
+  simp [Trie.getD]
+
+theorem Trie.getD_erase_ne {α : Type} (t : Trie α) {i j : Nat} (d : α) (h : j ≠ i) :
+    (t.erase i).getD j d = t.getD j d := by
+  grind
 
 end LeanQbe.T

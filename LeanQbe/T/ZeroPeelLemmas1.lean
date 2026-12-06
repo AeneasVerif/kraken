@@ -5,6 +5,7 @@ public import LeanQbe.T.Wf
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.GroupLfpLemmas
 import LeanQbe.T.WPLemmas
+import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.OptUtilLemmas
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.PassFlatKit
@@ -28,57 +29,57 @@ namespace ZeroPeel
 
 /-! ## Stack, `pushTup`, `wfCheck`, and `shiftTFlat` helpers -/
 
-public theorem denoteArgs_nil_eq {V : Ty → Type} (vs : List ((t : Ty) × V t)) :
+@[grind =] public theorem denoteArgs_nil_eq {V : Ty → Type} (vs : List ((t : Ty) × V t)) :
     denoteArgs vs (ts := []) () = some () := rfl
 
-public theorem denoteArgs_cons_eq {V : Ty → Type} (vs : List ((t : Ty) × V t))
+@[grind =] public theorem denoteArgs_cons_eq {V : Ty → Type} (vs : List ((t : Ty) × V t))
     {t : Ty} {ts : List Ty} (a : Arg K t) (as : Tup (Arg K) ts) :
     denoteArgs vs (ts := t :: ts) (a, as) =
       match denoteArg vs a, denoteArgs vs as with
       | some a', some as' => some (a', as')
       | _, _ => none := rfl
 
-public theorem wfCheck_let_eq {rs ts : List Ty} (G : List Ty) (D : List (List Ty))
+@[grind =] public theorem wfCheck_let_eq {rs ts : List Ty} (G : List Ty) (D : List (List Ty))
     (op : Op K ts) (k : TFlat rs) :
     (TFlat.let_ op k).wfCheck G D = (checkArgs G op.args && k.wfCheck (pushTypes ts G) D) := rfl
 
-public theorem wfCheck_load_eq {rs : List Ty} (G : List Ty) (D : List (List Ty))
+@[grind =] public theorem wfCheck_load_eq {rs : List Ty} (G : List Ty) (D : List (List Ty))
     (t : Ty) (a : Arg K i64) (k : TFlat rs) :
     (TFlat.load t a k).wfCheck G D = (checkArg G i64 a && k.wfCheck (t :: G) D) := rfl
 
-public theorem wfCheck_store_eq {rs : List Ty} (G : List Ty) (D : List (List Ty))
+@[grind =] public theorem wfCheck_store_eq {rs : List Ty} (G : List Ty) (D : List (List Ty))
     {u : Ty} (v : Arg K u) (a : Arg K i64) (k : TFlat rs) :
     (TFlat.store v a k).wfCheck G D =
       (checkArg G u v && checkArg G i64 a && k.wfCheck G D) := rfl
 
-public theorem wfCheck_call_eq {rs as : List Ty} (G : List Ty) (D : List (List Ty))
+@[grind =] public theorem wfCheck_call_eq {rs as : List Ty} (G : List Ty) (D : List (List Ty))
     (f : Sym) (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs) :
     (TFlat.call f bs args k).wfCheck G D =
       (checkArgs G args && k.wfCheck (pushTypes bs G) D) := rfl
 
-public theorem wfCheck_jnz_eq {rs : List Ty} (G : List Ty) (D : List (List Ty))
+@[grind =] public theorem wfCheck_jnz_eq {rs : List Ty} (G : List Ty) (D : List (List Ty))
     (c : Arg K .bool) (t e : TFlat rs) :
     (TFlat.jnz c t e).wfCheck G D =
       (checkArg G .bool c && t.wfCheck G D && e.wfCheck G D) := rfl
 
-public theorem wfCheck_group_eq {rs : List Ty} {sig : List (List Ty)}
+@[grind =] public theorem wfCheck_group_eq {rs : List Ty} {sig : List (List Ty)}
     (G : List Ty) (D : List (List Ty)) (bs : TBlocks rs sig) (k : TFlat rs) :
     (TFlat.group bs k).wfCheck G D =
       (bs.wfCheck G (pushTypes sig D) && k.wfCheck G (pushTypes sig D)) := rfl
 
-public theorem wfCheckB_cons_eq {rs : List Ty} {ts : List Ty} {sig : List (List Ty)}
+@[grind =] public theorem wfCheckB_cons_eq {rs : List Ty} {ts : List Ty} {sig : List (List Ty)}
     (G : List Ty) (D : List (List Ty)) (b : TFlat rs) (bs : TBlocks rs sig) :
     (TBlocks.cons (ts := ts) b bs).wfCheck G D =
       (b.wfCheck (pushTypes ts G) D && bs.wfCheck G D) := rfl
 
-public theorem denote_let_eq (V : Ty → Type) (L : List Ty → Type) {rs ts : List Ty}
+@[grind =] public theorem denote_let_eq (V : Ty → Type) (L : List Ty → Type) {rs ts : List Ty}
     (op : Op K ts) (k : TFlat rs) (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
     denote V L (.let_ op k) vs ls =
       match denoteArgs vs op.args with
       | some args' => .let_ ⟨op.code, args'⟩ (fun res => denote V L k (pushTup res vs) ls)
       | none => .hlt := rfl
 
-public theorem denote_load_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
+@[grind =] public theorem denote_load_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
     (t : Ty) (a : Arg K i64) (k : TFlat rs)
     (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
     denote V L (.load t a k) vs ls =
@@ -86,7 +87,7 @@ public theorem denote_load_eq (V : Ty → Type) (L : List Ty → Type) {rs : Lis
       | some a' => .load t a' (fun v => denote V L k (⟨t, v⟩ :: vs) ls)
       | none => .hlt := rfl
 
-public theorem denote_store_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
+@[grind =] public theorem denote_store_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
     {t : Ty} (v : Arg K t) (a : Arg K i64) (k : TFlat rs)
     (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
     denote V L (.store v a k) vs ls =
@@ -94,7 +95,7 @@ public theorem denote_store_eq (V : Ty → Type) (L : List Ty → Type) {rs : Li
       | some v', some a' => .store v' a' (denote V L k vs ls)
       | _, _ => .hlt := rfl
 
-public theorem denote_call_eq (V : Ty → Type) (L : List Ty → Type) {rs as : List Ty}
+@[grind =] public theorem denote_call_eq (V : Ty → Type) (L : List Ty → Type) {rs as : List Ty}
     (f : Sym) (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs)
     (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
     denote V L (.call f bs args k) vs ls =
@@ -102,7 +103,7 @@ public theorem denote_call_eq (V : Ty → Type) (L : List Ty → Type) {rs as : 
       | some args' => .call f args' (fun (res : Tup V bs) => denote V L k (pushTup res vs) ls)
       | none => .hlt := rfl
 
-public theorem denote_jnz_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
+@[grind =] public theorem denote_jnz_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
     (c : Arg K .bool) (t e : TFlat rs)
     (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
     denote V L (.jnz c t e) vs ls =
@@ -110,41 +111,41 @@ public theorem denote_jnz_eq (V : Ty → Type) (L : List Ty → Type) {rs : List
       | some c' => .jnz c' (denote V L t vs ls) (denote V L e vs ls)
       | none => .hlt := rfl
 
-public theorem denote_group_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
+@[grind =] public theorem denote_group_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
     {sig : List (List Ty)} (bs : TBlocks rs sig) (k : TFlat rs)
     (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
     denote V L (.group bs k) vs ls =
       .group (fun Js => denoteB V L bs vs (pushTup Js ls))
         (fun Js => denote V L k vs (pushTup Js ls)) := rfl
 
-public theorem denoteB_cons_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
+@[grind =] public theorem denoteB_cons_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
     {ts : List Ty} {sig : List (List Ty)} (b : TFlat rs) (bs : TBlocks rs sig)
     (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
     denoteB V L (.cons (ts := ts) b bs) vs ls =
       .cons (fun xs => denote V L b (pushTup xs vs) ls) (denoteB V L bs vs ls) := rfl
 
-public theorem wfCheck_jump_eq {rs ts : List Ty} (G : List Ty) (D : List (List Ty))
+@[grind =] public theorem wfCheck_jump_eq {rs ts : List Ty} (G : List Ty) (D : List (List Ty))
     (j : Nat) (args : Tup (Arg K) ts) :
     (TFlat.jump (rs := rs) j args).wfCheck G D =
       ((match listGet? D j with
         | some ts' => match listTyDecEq ts' ts with | isTrue _ => true | isFalse _ => false
         | none => false) && checkArgs G args) := rfl
 
-public theorem wfCheck_ret_eq {rs : List Ty} (G : List Ty) (D : List (List Ty))
+@[grind =] public theorem wfCheck_ret_eq {rs : List Ty} (G : List Ty) (D : List (List Ty))
     (vs : Tup (Arg K) rs) :
     (TFlat.ret vs).wfCheck G D = checkArgs G vs := rfl
 
-public theorem wfCheck_exit_eq {rs as : List Ty} (G : List Ty) (D : List (List Ty))
+@[grind =] public theorem wfCheck_exit_eq {rs as : List Ty} (G : List Ty) (D : List (List Ty))
     (f : Sym) (args : Tup (Arg K) as) :
     (TFlat.exit (rs := rs) f args).wfCheck G D = checkArgs G args := rfl
 
-public theorem wfCheck_hlt_eq {rs : List Ty} (G : List Ty) (D : List (List Ty)) :
+@[grind =] public theorem wfCheck_hlt_eq {rs : List Ty} (G : List Ty) (D : List (List Ty)) :
     (TFlat.hlt : TFlat rs).wfCheck G D = true := rfl
 
-public theorem wfCheckB_nil_eq {rs : List Ty} (G : List Ty) (D : List (List Ty)) :
+@[grind =] public theorem wfCheckB_nil_eq {rs : List Ty} (G : List Ty) (D : List (List Ty)) :
     (TBlocks.nil : TBlocks rs []).wfCheck G D = true := rfl
 
-public theorem denote_jump_eq (V : Ty → Type) (L : List Ty → Type) {rs ts : List Ty}
+@[grind =] public theorem denote_jump_eq (V : Ty → Type) (L : List Ty → Type) {rs ts : List Ty}
     (j : Nat) (args : Tup (Arg K) ts)
     (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
     denote V L (.jump j args : TFlat rs) vs ls =
@@ -152,44 +153,45 @@ public theorem denote_jump_eq (V : Ty → Type) (L : List Ty → Type) {rs ts : 
       | some l', some args' => .jump l' args'
       | _, _ => .hlt := rfl
 
-public theorem denote_ret_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
+@[grind =] public theorem denote_ret_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
     (vsA : Tup (Arg K) rs)
     (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
     denote V L (.ret vsA) vs ls =
       match denoteArgs vs vsA with | some vs' => .ret vs' | none => .hlt := rfl
 
-public theorem denote_exit_eq (V : Ty → Type) (L : List Ty → Type) {rs as : List Ty}
+@[grind =] public theorem denote_exit_eq (V : Ty → Type) (L : List Ty → Type) {rs as : List Ty}
     (f : Sym) (args : Tup (Arg K) as)
     (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
     denote V L (.exit f args : TFlat rs) vs ls =
       match denoteArgs vs args with | some args' => .exit f args' | none => .hlt := rfl
 
-public theorem denote_hlt_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
+@[grind =] public theorem denote_hlt_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
     (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
     denote V L (.hlt : TFlat rs) vs ls = .hlt := rfl
 
-public theorem denoteB_nil_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
+@[grind =] public theorem denoteB_nil_eq (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
     (vs : List ((t : Ty) × V t)) (ls : List ((ts : List Ty) × L ts)) :
     denoteB V L (.nil : TBlocks rs []) vs ls = .nil := rfl
 
-public theorem pushTypes_nil_eq {α : Type} (G : List α) : pushTypes [] G = G := rfl
+@[grind =] public theorem pushTypes_nil_eq {α : Type} (G : List α) : pushTypes [] G = G := rfl
 
-public theorem pushTypes_cons_eq {α : Type} (t : α) (ts G : List α) :
+@[grind =] public theorem pushTypes_cons_eq {α : Type} (t : α) (ts G : List α) :
     pushTypes (t :: ts) G = pushTypes ts (t :: G) := rfl
 
-public theorem pushTup_nil_eq {α : Type} {f : α → Type} (acc : List ((x : α) × f x)) :
+@[grind =] public theorem pushTup_nil_eq {α : Type} {f : α → Type} (acc : List ((x : α) × f x)) :
     pushTup (f := f) (as := []) () acc = acc := rfl
 
-public theorem pushTup_cons_eq {α : Type} {f : α → Type} {t : α} {ts : List α}
+@[grind =] public theorem pushTup_cons_eq {α : Type} {f : α → Type} {t : α} {ts : List α}
     (x : f t) (xs : Tup f ts) (acc : List ((x : α) × f x)) :
     pushTup (f := f) (as := t :: ts) (x, xs) acc = pushTup xs (⟨t, x⟩ :: acc) := rfl
 
-public theorem listGet?_nil_eq {α : Type} (i : Nat) : listGet? ([] : List α) i = none := rfl
+@[grind =] public theorem listGet?_nil_eq {α : Type} (i : Nat) :
+    listGet? ([] : List α) i = none := rfl
 
-public theorem listGet?_cons_zero_eq {α : Type} (x : α) (xs : List α) :
+@[grind =] public theorem listGet?_cons_zero_eq {α : Type} (x : α) (xs : List α) :
     listGet? (x :: xs) 0 = some x := rfl
 
-public theorem listGet?_cons_succ_eq {α : Type} (x : α) (xs : List α) (i : Nat) :
+@[grind =] public theorem listGet?_cons_succ_eq {α : Type} (x : α) (xs : List α) (i : Nat) :
     listGet? (x :: xs) (i + 1) = listGet? xs i := rfl
 
 public theorem wp_call_eq {Γ : Env} {rs as bs : List Ty} {Q : Post rs} {X : XPost}
@@ -1085,15 +1087,13 @@ private theorem union_assoc (m₁ m₂ m₃ : Mem 64) :
     (m₁.union m₂).union m₃ = m₁.union (m₂.union m₃) := by
   apply Std.ExtHashMap.ext_getElem?
   intro k
-  simp only [Std.ExtHashMap.union_eq, Std.ExtHashMap.getElem?_union]
-  cases m₁[k]? <;> cases m₂[k]? <;> simp
+  open scoped MemGrind in grind
 
 public theorem storeBytes_nil (m : Mem 64) (a : BitVec 64) :
     m.storeBytes a [] = m := by
   apply Std.ExtHashMap.ext_getElem?
   intro k
-  simp [mem_storeBytes_def, list_At_nil_getElem?, Std.ExtHashMap.union_eq,
-    Std.ExtHashMap.getElem?_union]
+  open scoped MemGrind in grind [mem_storeBytes_def, list_At_nil_getElem?]
 
 public theorem storeBytes_append (m : Mem 64) (a : BitVec 64) (bs1 bs2 : List UInt8)
     (hlen : bs1.length + bs2.length ≤ 2 ^ 64) :
@@ -1152,16 +1152,9 @@ public theorem storeOk_iff_forall_mem (m : Mem 64) (t : Ty) (a : BitVec 64) :
 private theorem get?_storeBytes_isSome_of_all_mem (m : Mem 64) (a : BitVec 64) (bs : List UInt8)
     (hmem : ∀ j < bs.length, (m.get? (a + BitVec.ofNat 64 j)).isSome = true) (k : BitVec 64) :
     ((m.storeBytes a bs).get? k).isSome = (m.get? k).isSome := by
-  simp only [mem_storeBytes_def, Std.ExtHashMap.get?_eq_getElem?, Std.ExtHashMap.union_eq,
-    Std.ExtHashMap.getElem?_union]
-  by_cases hkb : k ∈ bs.At a
-  · obtain ⟨j, hj, rfl⟩ := (mem_At_iff bs a k).1 hkb
-    have hm := hmem j hj
-    rw [Std.ExtHashMap.get?_eq_getElem?] at hm
-    cases hk1 : m[a + BitVec.ofNat 64 j]? with
-    | none => simp [hk1] at hm
-    | some v => simp
-  · rw [Std.ExtHashMap.getElem?_eq_none hkb, Option.none_or]
+  open scoped MemGrind in
+  grind [mem_storeBytes_def, mem_At_iff, Std.ExtHashMap.getElem?_eq_none,
+    Std.ExtHashMap.mem_iff_isSome_getElem?]
 
 public theorem storeOk_storeBytes_iff (m : Mem 64) (a : BitVec 64) (bs : List UInt8)
     (hmem : ∀ j < bs.length, (m.get? (a + BitVec.ofNat 64 j)).isSome = true)

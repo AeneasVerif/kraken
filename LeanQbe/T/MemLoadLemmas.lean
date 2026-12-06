@@ -66,10 +66,6 @@ theorem spanDisjoint_sound {off₁ : BitVec 64} {bytes₁ : Nat} {off₂ : BitVe
      rw [hj', hi', Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at htn
      omega)
 
-theorem Trie.getD_insert_ne {α : Type} (t : Trie α) {i j : Nat} (v d : α) (h : j ≠ i) :
-    (t.insert i v).getD j d = t.getD j d := by
-  simp only [Trie.getD, Trie.find?_insert_ne t v h]
-
 /-- Evaluation of an `IdxKey` under valuation `ρ`. -/
 public def IdxKey.eval (ρ : FEnv) : IdxKey → BitVec 64
   | .none => 0#64

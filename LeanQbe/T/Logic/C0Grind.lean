@@ -52,6 +52,21 @@ theorem list_getD_of_length_le {α : Type _} {xs : List α} {i : Nat} {d : α}
 /- `Init.Grind.Homo.BitVec` registers `sle_eq_decide` / `slt_eq_decide` but omits `ule` / `ult`. -/
 attribute [grind hom] BitVec.ult_eq_decide BitVec.ule_eq_decide
 
+attribute [scoped grind =]
+  Nat.and_two_pow_sub_one_eq_mod
+  LeanQbe.T.bv_toNat_and_two_pow_sub_one
+  BitVec.toNat_ofNat BitVec.toNat_setWidth BitVec.truncate_eq_setWidth BitVec.setWidth_setWidth
+
+attribute [scoped grind hom]
+  UInt8.toBitVec_add UInt8.toBitVec_sub UInt8.toBitVec_mul
+  UInt8.toBitVec_and UInt8.toBitVec_or UInt8.toBitVec_xor
+  UInt16.toBitVec_add UInt16.toBitVec_sub UInt16.toBitVec_mul
+  UInt16.toBitVec_and UInt16.toBitVec_or UInt16.toBitVec_xor
+  UInt32.toBitVec_add UInt32.toBitVec_sub UInt32.toBitVec_mul
+  UInt32.toBitVec_and UInt32.toBitVec_or UInt32.toBitVec_xor
+  UInt64.toBitVec_add UInt64.toBitVec_sub UInt64.toBitVec_mul
+  UInt64.toBitVec_and UInt64.toBitVec_or UInt64.toBitVec_xor
+
 /-! ## 2. Pure-Kernel `getLsbD` Helpers for `c0_bv_bit_grind` -/
 
 theorem bv_toNat_lt_of_lt {w : Nat} {x y : BitVec w} (h : x < y) : x.toNat < y.toNat :=

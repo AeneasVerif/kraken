@@ -134,34 +134,17 @@ theorem cmpImplies_bits_sound (o₁ o₂ : CmpOp) (b : Bool) :
     cmpImplies o₁ o₂ = some b →
     ∀ {w : Nat} (x y : BitVec w), CmpOp.evalBits o₁ x y = true → CmpOp.evalBits o₂ x y = b := by
   intro h w x y hxy
-  dsimp only [cmpImplies] at h
-  by_cases heq : (o₁ == o₂) = true
-  · simp only [heq, ↓reduceIte, Option.some.injEq] at h
-    cases h; rw [beq_iff_eq.mp heq] at hxy; exact hxy
-  · simp only [heq, Bool.false_eq_true, ↓reduceIte] at h
-    by_cases hneg : (o₁ == o₂.neg) = true
-    · simp only [hneg, ↓reduceIte, Option.some.injEq] at h; cases h
-      have hne := beq_iff_eq.mp hneg
-      rw [hne, CmpOp.neg_evalBits] at hxy
-      simpa using hxy
-    · simp only [hneg, Bool.false_eq_true, ↓reduceIte] at h
-      cases o₁ <;> cases o₂ <;> dsimp only at h <;> try cases h
-      all_goals
-        simp only [CmpOp.evalBits, BitVec.ult, BitVec.ule, BitVec.slt, BitVec.sle,
-          decide_eq_true_eq, decide_eq_false_iff_not] at hxy ⊢
-        first
-        | (subst hxy; simp)
-        | omega
-        | (intro h'; subst h'; omega)
+  cases o₁ <;> cases o₂ <;> cases b <;>
+    first
+    | (exfalso; revert h; decide)
+    | (simp only [CmpOp.evalBits, BitVec.ult, BitVec.ule, BitVec.slt, BitVec.sle] at hxy ⊢;
+       grind)
 
 theorem cmpImplies_bool_sound (o₁ o₂ : CmpOp) (b : Bool) :
     cmpImplies o₁ o₂ = some b →
     ∀ (x y : Bool), CmpOp.evalBool o₁ x y = true → CmpOp.evalBool o₂ x y = b := by
   intro h x y hxy
-  cases o₁ <;> cases o₂ <;> cases b <;>
-    first
-    | (exfalso; revert h; decide)
-    | (cases x <;> cases y <;> simp_all [CmpOp.evalBool])
+  cases o₁ <;> cases o₂ <;> cases b <;> cases x <;> cases y <;> revert h hxy <;> decide
 
 private theorem uUpper?_sound {n : Nat} {o : CmpOp} {c : BitVec n} {u : Nat}
     (h : uUpper? o c = some u) {x : BitVec n} (hx : CmpOp.evalBits o x c = true) :

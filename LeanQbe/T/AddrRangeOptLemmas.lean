@@ -143,10 +143,8 @@ private theorem arStep_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
            addrRangeSweep curD (b + 1) plan.step1 (k₁' (ARVal.fresh t5 b ivD, ()))) m := by
     intro n isSub base inv iv ivD sh hsh disp k₁' k₂' ih' hw'
     have hsh_mod : (BitVec.ofNat n sh).toNat % n = sh := by
-      have h1 : (BitVec.ofNat n sh).toNat = sh := by
-        rw [BitVec.toNat_ofNat]
-        exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hsh (Nat.le_of_lt Nat.lt_two_pow_self))
-      rw [h1, Nat.mod_eq_of_lt hsh]
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hsh Nat.lt_two_pow_self),
+        Nat.mod_eq_of_lt hsh]
     cases isSub <;> simp only [Bool.false_eq_true, ↓reduceIte] at hw' ⊢
     all_goals
       dsimp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, Ty.hasFloat]
@@ -165,7 +163,8 @@ private theorem arStep_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m
           simp only [↓reduceIte]
           dsimp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, lift2, Ty.hasFloat]
           simp only [Bool.false_eq_true, ↓reduceIte, hsh_mod]
-          rw [BitVec.add_assoc, BitVec.add_comm _ disp, ← BitVec.add_assoc] at hw'
+          have hdisp (x y : BitVec n) : (x + disp) + y = (x + y) + disp := by grind
+          rw [hdisp]
           exact ih' _ _ (b + 1) (fupd ρ b _) (hG.freshOne ivD _) hw'
         | false =>
           simp only [Bool.false_eq_true, ↓reduceIte]

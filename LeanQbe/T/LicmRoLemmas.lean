@@ -50,10 +50,9 @@ theorem EnvRel.insert {G' : Ctx V₁ V₂} {env₁ : VEnv V₁} {env₂ : VEnv V
     (hE : EnvRel G' env₁ env₂) (b : Nat) {t : Ty} {v₁ : V₁ t} {v₂ : V₂ t}
     (hm : ⟨t, v₁, v₂⟩ ∈ G') : EnvRel G' (env₁.insert b ⟨t, v₁⟩) (env₂.insert b ⟨t, v₂⟩) := by
   intro lvl
-  rw [Trie.find?_insert, Trie.find?_insert]
-  split
-  · exact ⟨t, v₁, v₂, rfl, rfl, hm⟩
-  · exact hE lvl
+  by_cases h : lvl = b
+  · subst h; simp only [Trie.find?_insert_self, ORel]; exact ⟨t, v₁, v₂, rfl, rfl, hm⟩
+  · simp only [Trie.find?_insert_ne _ _ h]; exact hE lvl
 
 private theorem envRel_insertTup_aux {G' : Ctx V₁ V₂} :
     {ts : List Ty} → {xs₁ : Tup V₁ ts} → {xs₂ : Tup V₂ ts} →
