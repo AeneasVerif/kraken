@@ -14,8 +14,6 @@ import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Examples.Cec.Proofs.Common.Ctx
 import LeanQbe.T.Examples.Cec.Proofs.Common.Arena
 import LeanQbe.T.Examples.Cec.Proofs.ConeSat.CnfBridge
-import LeanQbe.T.Logic.C0Step
-import LeanQbe.T.Logic.C0HeadStep
 import LeanQbe.T.Logic.ProofKit
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
@@ -195,7 +193,7 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
   sym =>
     fsteps
     tactic =>
-      c0_call hDimacsBytes
+      refine LeanQbe.T.wp_call_of_spec _ _ (hDimacsBytes _ _ _ _ ?_)
       dsimp only [vals, Arg.val]
       refine ⟨s, newW, n2l, l2n, cone,
         (array (t := i32) s.lits_buf lits ⋆ bytesMem s.dimacs_buf dimBs ⋆
@@ -234,7 +232,8 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
                     (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆ R)) m := by
               rw [coneMapMem, cecCtxMem_eq_At]; framecalc using hm_ctx
             clear hm_ctx
-            c0_call hWriteDimacs
+            refine LeanQbe.T.wp_call_of_spec _ _ (hWriteDimacs _ _ _ _ ?_)
+            dsimp only [vals, Arg.val]
             refine ⟨s, newW, n2l, l2n, cone, dimBs, need,
               (array (t := i32) s.lits_buf lits ⋆
                 cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
@@ -246,7 +245,6 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
             sym =>
               fsteps
               tactic =>
-                dsimp only [vals, Arg.val] at hm1 hparse
                 have hm1' : (Eq ((toCecCtx s).toBytes.At s.work_base) ⋆ array64 s.new_aig newW ⋆
                     array (t := i32) s.node_to_local n2l ⋆
                     array (t := i32) s.local_to_node l2n ⋆ array (t := i32) s.cone_buf cone ⋆
@@ -335,7 +333,7 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
                       unfold solveBytesMem
                       framecalc using hm1_bytes
                     clear hm1' hm1_raw
-                    c0_call hSolve
+                    refine LeanQbe.T.wp_call_of_spec _ _ (hSolve _ _ _ _ ?_)
                     dsimp only [vals, Arg.val]
                     refine ⟨(cnfBs, s.work_end.toNat - s.sub_work.toNat), _, ?_, hm1_solve, ?_⟩
                     · refine ⟨congrArg (BitVec.ofNat 64) hc_len.symm, ?_, ?_, ?_⟩
@@ -399,11 +397,11 @@ public theorem cec_cone_refute_kissat_wp (Γ : Env)
                               array (t := i32) s.lits_buf lits ⋆ R)) m2
                         framecalc using hm2'
                       clear hm2 hm1_solve
-                      c0_call hInitKitten
+                      refine LeanQbe.T.wp_call_of_spec _ _ (hInitKitten _ _ _ _ ?_)
+                      dsimp only [vals, Arg.val]
                       refine ⟨s0, dimBs', _, hdim_cap, hdim_fit, hdim'_len, hsubw_le, rfl,
                         hm2_init, ?_⟩
                       intro initOk s' dimBs'' m3 hs' hdim''_len hm3 _ _
-                      dsimp only [vals, Arg.val] at hm3
                       have hs'_eq : s' =
                           { s with
                             kissat_hdr := s'.kissat_hdr,
