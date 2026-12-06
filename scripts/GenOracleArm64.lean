@@ -8,7 +8,6 @@ import LeanQbeTest.T.KissatOracleSegs
 import LeanQbe.T.Main
 import LeanQbe.T.InlinePlan
 import LeanQbe.T.Arm64.Isa
-import LeanQbe.T.Arm64.Targ
 import LeanQbe.T.Examples.Arisca.Src.Module
 import LeanQbe.T.Examples.Arisca.WasmFull.Module
 import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmFull
@@ -24,12 +23,10 @@ import LeanQbe.T.Examples.Kissat.Plain
 import LeanQbe.T.Examples.Kissat.Src.Full
 import LeanQbe.T.Examples.Kissat.Src.Search
 import LeanQbe.T.Examples.Kissat.Src.InlPolicy
-import LeanQbe.T.Examples.Kissat.Build.Inl.Full
 import LeanQbe.T.Examples.Kissat.Build.Oracle.Search
 import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Internal
 import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Kitten
 import LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Search
-import LeanQbe.T.Examples.Vibesat.Link.Common
 import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 import LeanQbe.T.Examples.Vibesat.Src.Search
 import LeanQbe.T.LeanLCNF.LcnfC0Full
@@ -102,9 +99,10 @@ def main (args : List String) : IO Unit := do
       LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Search.hint_kissat_solve_bytes
       LeanQbe.T.Examples.Kissat.Build.Oracle.Arm64.Search.ext_kissat_solve_bytes
   | "cec" =>
+    let plan := policyToInlPlan LeanQbe.T.Examples.Kissat.Src.InlPolicy.kissatInlPolicy
+      LeanQbe.T.Examples.Kissat.Src.Full.kissatModule
     let inlFns :=
-      (LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.inlinePlan
-        LeanQbe.T.Examples.Kissat.Build.Inl.Full.fullPlan).fns
+      (LeanQbe.T.Examples.Kissat.Src.Full.kissatModule.inlinePlan plan).fns
     runCecOracle armCfg rest inlFns
       LeanQbe.T.Examples.Cec.Src.Module.cecCoreFns kSpecs
       LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.Core.allExt
@@ -134,7 +132,8 @@ def main (args : List String) : IO Unit := do
   | "vibesat" =>
     let segs := LeanQbeTest.T.KissatOracleSegs.kissatSegSpecs.map fun (nm, sm, fs) =>
       { name := nm, srcMod := sm, fns := fs }
-    let hostExt := [(LeanQbe.T.Examples.Vibesat.Link.Common.vibesatWasmExtSig, 864)]
+    let extSig := LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm.vibesat_wasm_extern.sig
+    let hostExt := [(extSig, 864)]
     let tailFns :=
       LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm.fns ++
       LeanQbe.T.Examples.Vibesat.Src.Search.fns

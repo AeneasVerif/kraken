@@ -31,6 +31,8 @@ Usage examples:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
+import hashlib
 import json
 import os
 import re
@@ -38,6 +40,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -97,6 +100,53 @@ DOWNSTREAM_TARGETS: tuple[str, ...] = (
     "vibesat",
     "lcnf-c0",
     "kissat-plain",
+)
+
+DOWNSTREAM_WAVES: tuple[tuple[str, ...], ...] = (
+    ("bitblast", "vibesat", "lcnf-c0", "kissat-plain"),
+    ("arisca", "cec"),
+    ("cec-art", "cec-frontdoor"),
+)
+
+ARCH_TO_SCRIPT: dict[str, str] = {
+    "common": "scripts/GenOracleCommon.lean",
+    "x64": "scripts/GenOracleX64.lean",
+    "arm64": "scripts/GenOracleArm64.lean",
+}
+
+ARCH_TO_EXE: dict[str, str] = {
+    "common": "gen_oracle_common",
+    "x64": "gen_oracle_x64",
+    "arm64": "gen_oracle_arm64",
+}
+
+INTERPRETED_BUILD_LIBS: tuple[str, ...] = (
+    "LeanQbeTest.T.SegCertOracleCommon",
+    "LeanQbeTest.T.SegCertCrossOracle",
+    "LeanQbeTest.T.DetRelocOracle",
+    "LeanQbeTest.T.KissatOracleSegs",
+)
+
+KISSAT_DOWNSTREAM_INPUTS: tuple[str, ...] = (
+    "LeanQbe/T/Examples/Kissat/Build/Oracle/Search.lean",
+    "LeanQbe/T/Examples/Kissat/Build/Oracle/Amd64/Internal.lean",
+    "LeanQbe/T/Examples/Kissat/Build/Oracle/Amd64/Kitten.lean",
+    "LeanQbe/T/Examples/Kissat/Build/Oracle/Amd64/Search.lean",
+    "LeanQbe/T/Examples/Kissat/Build/Oracle/Arm64/Internal.lean",
+    "LeanQbe/T/Examples/Kissat/Build/Oracle/Arm64/Kitten.lean",
+    "LeanQbe/T/Examples/Kissat/Build/Oracle/Arm64/Search.lean",
+)
+
+BITBLAST_CORE_OUTPUTS: tuple[str, ...] = (
+    "LeanQbe/T/Examples/Bitblast/Build/Oracle/Amd64/Core.lean",
+    "LeanQbe/T/Examples/Bitblast/Build/Oracle/Arm64/Core.lean",
+)
+
+WAVE2_DOWNSTREAM_INPUTS: tuple[str, ...] = (
+    "LeanQbe/T/Examples/Arisca/Build/Oracle/Amd64/WasmFull.lean",
+    "LeanQbe/T/Examples/Arisca/Build/Oracle/Arm64/WasmFull.lean",
+    "LeanQbe/T/Examples/Cec/Build/Oracle/Amd64/Core.lean",
+    "LeanQbe/T/Examples/Cec/Build/Oracle/Arm64/Core.lean",
 )
 
 FIDELITY_HELPER_THMS: tuple[str, ...] = (
@@ -959,8 +1009,119 @@ def _run_cmd(cmd: list[str], *, cwd: Path, jobs: int, dry_run: bool) -> None:
     if dry_run:
         print(f"  [dry-run] {pretty}")
         return
-    print(f"  [exec] {pretty}")
+    print(f"  [exec] {pretty}", flush=True)
     subprocess.run(cmd, cwd=cwd, env=env, check=True)
+
+
+def _run_parallel_cmds(
+    cmds: list[list[str]], *, cwd: Path, jobs: int, dry_run: bool
+) -> None:
+    """Run independent oracle commands concurrently (up to `max(2, jobs * 2)` processes)."""
+    if not cmds:
+        return
+    if dry_run:
+        for cmd in cmds:
+            print(f"  [dry-run-par] {' '.join(cmd)}")
+        return
+    if len(cmds) == 1:
+        _run_cmd(cmds[0], cwd=cwd, jobs=jobs, dry_run=False)
+        return
+    env = dict(os.environ)
+    env["LEAN_NUM_THREADS"] = str(jobs)
+    max_workers = max(2, min(len(cmds), jobs * 2))
+    first_err: subprocess.CalledProcessError | None = None
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futures = []
+        for cmd in cmds:
+            print(f"  [exec-par] {' '.join(cmd)}", flush=True)
+            futures.append(pool.submit(subprocess.run, cmd, cwd=cwd, env=env, check=True))
+        for fut in futures:
+            try:
+                fut.result()
+            except subprocess.CalledProcessError as err:
+                if first_err is None:
+                    first_err = err
+    if first_err is not None:
+        raise first_err
+
+
+def needed_build_targets(
+    *,
+    want_plans: bool,
+    want_oracle: bool,
+    want_det: bool,
+    want_down: bool,
+    interpreted: bool,
+) -> list[str]:
+    """Return Lake build targets required before running the requested stages."""
+    if not (want_plans or want_oracle or want_det or want_down):
+        return []
+    if interpreted:
+        return list(INTERPRETED_BUILD_LIBS)
+    targets: list[str] = []
+    if want_plans or want_oracle or want_det:
+        targets.append(ARCH_TO_EXE["common"])
+    if want_oracle or want_down:
+        targets.extend([ARCH_TO_EXE["x64"], ARCH_TO_EXE["arm64"]])
+    return targets
+
+
+def _resolve_oracle_cmd(
+    root: Path,
+    arch: str,
+    target: str,
+    *extra: str,
+    interpreted: bool,
+    dry_run: bool,
+) -> list[str]:
+    """Resolve compiled `.lake/build/bin/gen_oracle_*` command or `lake env lean --run`."""
+    exe_rel = f".lake/build/bin/{ARCH_TO_EXE[arch]}"
+    if not interpreted and (dry_run or (root / exe_rel).is_file()):
+        return [exe_rel, target, *extra]
+    return ["lake", "env", "lean", "--run", ARCH_TO_SCRIPT[arch], target, *extra]
+
+
+def _snapshot_sha256s(root: Path, rel_paths: Iterable[str]) -> dict[str, bytes | None]:
+    snaps: dict[str, bytes | None] = {}
+    for rel in rel_paths:
+        p = root / rel
+        snaps[rel] = hashlib.sha256(p.read_bytes()).digest() if p.is_file() else None
+    return snaps
+
+
+def _changed_since_snapshot(root: Path, before: dict[str, bytes | None]) -> list[str]:
+    changed: list[str] = []
+    for rel, old_digest in before.items():
+        p = root / rel
+        cur_digest = hashlib.sha256(p.read_bytes()).digest() if p.is_file() else None
+        if cur_digest != old_digest:
+            changed.append(rel)
+    return changed
+
+
+def _rebuild_downstream_inputs(
+    *,
+    root: Path,
+    jobs: int,
+    dry_run: bool,
+    interpreted: bool,
+    changed_lean_paths: list[str],
+) -> None:
+    """Rebuild downstream generator `.olean`/binaries after upstream oracle files change."""
+    if not changed_lean_paths:
+        return
+    if interpreted:
+        targets = [
+            ".".join(Path(rel).with_suffix("").parts) for rel in changed_lean_paths
+        ]
+    else:
+        targets = [ARCH_TO_EXE["x64"], ARCH_TO_EXE["arm64"]]
+    _run_cmd(
+        ["bash", "scripts/build_bounded.sh", *targets],
+        cwd=root,
+        jobs=jobs,
+        dry_run=dry_run,
+    )
 
 
 def _write_if_changed(dest: Path, content: str, *, dry_run: bool) -> bool:
@@ -1058,6 +1219,7 @@ def run_regeneration(args: argparse.Namespace) -> int:
     stage = args.stage
     dry_run = args.dry_run
     jobs = args.jobs
+    interpreted = bool(getattr(args, "interpreted", False))
 
     want_plans = stage in ("all", "kissat", "kissat-plans")
     want_oracle = stage in ("all", "kissat", "kissat-oracle")
@@ -1066,17 +1228,16 @@ def run_regeneration(args: argparse.Namespace) -> int:
     want_det = stage in ("all", "kissat", "kissat-detreloc")
     want_down = stage in ("all", "downstream")
 
-    need_lean_build = want_plans or want_oracle or want_det or want_down
-    if need_lean_build and not args.skip_build:
+    build_targets = needed_build_targets(
+        want_plans=want_plans,
+        want_oracle=want_oracle,
+        want_det=want_det,
+        want_down=want_down,
+        interpreted=interpreted,
+    )
+    if build_targets and not args.skip_build:
         _run_cmd(
-            [
-                "bash",
-                "scripts/build_bounded.sh",
-                "LeanQbeTest.T.SegCertOracleCommon",
-                "LeanQbeTest.T.SegCertCrossOracle",
-                "LeanQbeTest.T.DetRelocOracle",
-                "LeanQbeTest.T.KissatOracleSegs",
-            ],
+            ["bash", "scripts/build_bounded.sh", *build_targets],
             cwd=root,
             jobs=jobs,
             dry_run=dry_run,
@@ -1090,20 +1251,23 @@ def run_regeneration(args: argparse.Namespace) -> int:
     try:
         stage_dir = Path(args.stage_dir).resolve() if args.stage_dir else Path(tmp_ctx.name)
         kissat_build_dst = out_root / "LeanQbe/T/Examples/Kissat/Build"
+        kissat_in_snap = (
+            _snapshot_sha256s(root, KISSAT_DOWNSTREAM_INPUTS)
+            if (want_plans or want_oracle) and want_down and out_root == root and not dry_run
+            else {}
+        )
 
         if want_plans:
             print("== regen_all_certs: 1. Kissat arch-neutral plans & Exports ==")
             _run_cmd(
-                [
-                    "lake",
-                    "env",
-                    "lean",
-                    "--run",
-                    "scripts/GenOracle.lean",
+                _resolve_oracle_cmd(
+                    root,
                     "common",
-                    "kissat",
+                    "kissat-plans",
                     str(stage_dir),
-                ],
+                    interpreted=interpreted,
+                    dry_run=dry_run,
+                ),
                 cwd=root,
                 jobs=jobs,
                 dry_run=dry_run,
@@ -1132,18 +1296,33 @@ def run_regeneration(args: argparse.Namespace) -> int:
         if want_oracle:
             print("== regen_all_certs: 2. Dual-arch Kissat Oracles + CrossOracleS00..S<NN> ==")
             extra_flags = ["--fresh-cross"] if args.fresh_cross else []
-            _run_cmd(
+            _run_parallel_cmds(
                 [
-                    "lake",
-                    "env",
-                    "lean",
-                    "--run",
-                    "scripts/GenOracle.lean",
-                    "both",
-                    "kissat",
-                    str(stage_dir),
-                    *extra_flags,
+                    _resolve_oracle_cmd(
+                        root,
+                        arch,
+                        "kissat",
+                        str(stage_dir),
+                        *extra_flags,
+                        "--no-finalize",
+                        interpreted=interpreted,
+                        dry_run=dry_run,
+                    )
+                    for arch in ("x64", "arm64")
                 ],
+                cwd=root,
+                jobs=jobs,
+                dry_run=dry_run,
+            )
+            _run_cmd(
+                _resolve_oracle_cmd(
+                    root,
+                    "common",
+                    "kissat-finalize",
+                    str(stage_dir),
+                    interpreted=interpreted,
+                    dry_run=dry_run,
+                ),
                 cwd=root,
                 jobs=jobs,
                 dry_run=dry_run,
@@ -1203,16 +1382,14 @@ def run_regeneration(args: argparse.Namespace) -> int:
             print("== regen_all_certs: 5. Kissat DetReloc (`inferBlockHints` + symbol-keyed) ==")
             det_out = out_root / "LeanQbe/T/Examples/Kissat/DetReloc"
             _run_cmd(
-                [
-                    "lake",
-                    "env",
-                    "lean",
-                    "--run",
-                    "scripts/GenOracle.lean",
+                _resolve_oracle_cmd(
+                    root,
                     "common",
                     "kissat-detreloc",
                     str(det_out),
-                ],
+                    interpreted=interpreted,
+                    dry_run=dry_run,
+                ),
                 cwd=root,
                 jobs=jobs,
                 dry_run=dry_run,
@@ -1220,13 +1397,45 @@ def run_regeneration(args: argparse.Namespace) -> int:
 
         if want_down:
             print("== regen_all_certs: 6. Downstream dual-arch solver & runtime Oracles ==")
-            for tgt in DOWNSTREAM_TARGETS:
-                _run_cmd(
-                    ["lake", "env", "lean", "--run", "scripts/GenOracle.lean", "both", tgt],
-                    cwd=root,
+            if not args.skip_build and kissat_in_snap:
+                _rebuild_downstream_inputs(
+                    root=root,
                     jobs=jobs,
                     dry_run=dry_run,
+                    interpreted=interpreted,
+                    changed_lean_paths=_changed_since_snapshot(root, kissat_in_snap),
                 )
+            wave_inputs: tuple[tuple[str, ...], ...] = (
+                BITBLAST_CORE_OUTPUTS,
+                WAVE2_DOWNSTREAM_INPUTS,
+                (),
+            )
+            for wave_targets, watch_rels in zip(DOWNSTREAM_WAVES, wave_inputs):
+                before_wave = (
+                    _snapshot_sha256s(root, watch_rels)
+                    if watch_rels and not dry_run and not args.skip_build
+                    else {}
+                )
+                cmds = [
+                    _resolve_oracle_cmd(
+                        root,
+                        arch,
+                        tgt,
+                        interpreted=interpreted,
+                        dry_run=dry_run,
+                    )
+                    for tgt in wave_targets
+                    for arch in ("x64", "arm64")
+                ]
+                _run_parallel_cmds(cmds, cwd=root, jobs=jobs, dry_run=dry_run)
+                if before_wave:
+                    _rebuild_downstream_inputs(
+                        root=root,
+                        jobs=jobs,
+                        dry_run=dry_run,
+                        interpreted=interpreted,
+                        changed_lean_paths=_changed_since_snapshot(root, before_wave),
+                    )
 
         sync_script = root / "scripts/sync_hubs.py"
         if (
@@ -1304,7 +1513,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument(
         "--skip-build",
         action="store_true",
-        help="Skip initial build_bounded.sh of SegCertOracleCommon/DetRelocOracle.",
+        help="Skip initial build_bounded.sh of gen_oracle binaries / Lean oracle libs.",
+    )
+    ap.add_argument(
+        "--interpreted",
+        action="store_true",
+        help="Force interpreted `lake env lean --run` instead of compiled `gen_oracle*` binaries.",
     )
     ap.add_argument(
         "--dry-run",

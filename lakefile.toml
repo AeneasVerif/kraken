@@ -255,6 +255,27 @@ supportInterpreter = true
 name = "fastinterp_bench"
 root = "LeanQbe.T.FastInterp.BenchMain"
 
+# Optional compiled offline oracle generator executables (used by `scripts/regen_all_certs.py`).
+[[lean_exe]]
+name = "gen_oracle"
+root = "scripts.GenOracle"
+allowNonModules = true
+
+[[lean_exe]]
+name = "gen_oracle_common"
+root = "scripts.GenOracleCommon"
+allowNonModules = true
+
+[[lean_exe]]
+name = "gen_oracle_x64"
+root = "scripts.GenOracleX64"
+allowNonModules = true
+
+[[lean_exe]]
+name = "gen_oracle_arm64"
+root = "scripts.GenOracleArm64"
+allowNonModules = true
+
 # Kraken (same repository). Not in defaultTargets: build explicitly with
 # `lake build Kraken KrakenAArch64 ...` when needed.
 
