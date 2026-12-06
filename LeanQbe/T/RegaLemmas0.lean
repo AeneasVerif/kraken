@@ -680,22 +680,13 @@ theorem wp_recordDef {G : VCtx} {nv : Nat} {defs : Trie DefFact}
         simp only [recordDef] at hd
         cases b <;> simp [recordRmwBin, RmwOp.isComm] at hd
     | _ => simp [recordDef] at hd
-  | or t =>
+  | or t | xor t =>
     cases t with
     | bits n =>
       rcases args with ⟨a, b, ⟨⟩⟩
       rcases hrel with _ | ⟨h1, _ | ⟨h2, -⟩⟩
       simp only [recordDef] at hd
-      simp only [OpCode.wp_or, vals, lift2] at hwp ⊢
-      exact ⟨hwp, by simp, defOk_rmwBin h1 h2 hlt hd⟩
-    | _ => simp [recordDef] at hd
-  | xor t =>
-    cases t with
-    | bits n =>
-      rcases args with ⟨a, b, ⟨⟩⟩
-      rcases hrel with _ | ⟨h1, _ | ⟨h2, -⟩⟩
-      simp only [recordDef] at hd
-      simp only [OpCode.wp_xor, vals, lift2] at hwp ⊢
+      simp only [OpCode.wp_or, OpCode.wp_xor, vals, lift2] at hwp ⊢
       exact ⟨hwp, by simp, defOk_rmwBin h1 h2 hlt hd⟩
     | _ => simp [recordDef] at hd
   | shl t =>
@@ -906,7 +897,7 @@ theorem wp_recordDef {G : VCtx} {nv : Nat} {defs : Trie DefFact}
             rw [BitVec.setWidth_setWidth_of_le c hn, BitVec.setWidth_eq, BitVec.and_comm]⟩
         | imm _ => simp [recordDef, hbt] at hd
     | _ => simp [recordDef] at hd
-  | sext m n =>
+  | sext m n | zext m n | trunc m n =>
     rcases args with ⟨a, ⟨⟩⟩
     cases a with
     | imm _ => simp [recordDef] at hd
@@ -918,41 +909,8 @@ theorem wp_recordDef {G : VCtx} {nv : Nat} {defs : Trie DefFact}
         cases hd
         rcases hrel with _ | ⟨h1, -⟩
         cases h1 with | var hmx =>
-        simp only [OpCode.wp_sext, vals, Arg.val, Tup.zip, Tup.levels] at hwp ⊢
-        refine ⟨hwp.1, hwp.2, by simp, hc.1.1, hc.1.2, hc.2, fun v hv => ?_⟩
-        cases mem_cons_top hlt hv
-        exact ⟨_, List.mem_cons_of_mem _ hmx, rfl⟩
-      · cases hd
-  | zext m n =>
-    rcases args with ⟨a, ⟨⟩⟩
-    cases a with
-    | imm _ => simp [recordDef] at hd
-    | var x =>
-      simp only [recordDef] at hd
-      split at hd
-      · rename_i hc
-        simp only [Bool.and_eq_true, Nat.blt_eq, Nat.ble_eq] at hc
-        cases hd
-        rcases hrel with _ | ⟨h1, -⟩
-        cases h1 with | var hmx =>
-        simp only [OpCode.wp_zext, vals, Arg.val, Tup.zip, Tup.levels] at hwp ⊢
-        refine ⟨hwp.1, hwp.2, by simp, hc.1.1, hc.1.2, hc.2, fun v hv => ?_⟩
-        cases mem_cons_top hlt hv
-        exact ⟨_, List.mem_cons_of_mem _ hmx, rfl⟩
-      · cases hd
-  | trunc m n =>
-    rcases args with ⟨a, ⟨⟩⟩
-    cases a with
-    | imm _ => simp [recordDef] at hd
-    | var x =>
-      simp only [recordDef] at hd
-      split at hd
-      · rename_i hc
-        simp only [Bool.and_eq_true, Nat.blt_eq, Nat.ble_eq] at hc
-        cases hd
-        rcases hrel with _ | ⟨h1, -⟩
-        cases h1 with | var hmx =>
-        simp only [OpCode.wp_trunc, vals, Arg.val, Tup.zip, Tup.levels] at hwp ⊢
+        simp only [OpCode.wp_sext, OpCode.wp_zext, OpCode.wp_trunc,
+          vals, Arg.val, Tup.zip, Tup.levels] at hwp ⊢
         refine ⟨hwp.1, hwp.2, by simp, hc.1.1, hc.1.2, hc.2, fun v hv => ?_⟩
         cases mem_cons_top hlt hv
         exact ⟨_, List.mem_cons_of_mem _ hmx, rfl⟩
@@ -992,25 +950,14 @@ theorem recordDef_elide_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
   subst hrs
   have hwp' := wp_recordDef hdefs hrel hlt hwp hd
   cases code with
-  | add _ =>
-    simp only [OpCode.wp_add, Ty.hasFloat, Bool.false_eq_true, ite_false] at hwp'
+  | add _ | sub _ | or _ | xor _ | shl _ | lshr _ | ashr _ | copy _ | and _ =>
+    simp only [OpCode.wp_add, OpCode.wp_sub, OpCode.wp_or, OpCode.wp_xor, OpCode.wp_shl,
+      OpCode.wp_lshr, OpCode.wp_ashr, OpCode.wp_copy, OpCode.wp_and,
+      Ty.hasFloat, Bool.false_eq_true, ite_false] at hwp'
     exact ⟨w, rfl, _, hwp'.1, hwp'.2.2⟩
-  | sub _ =>
-    simp only [OpCode.wp_sub, Ty.hasFloat, Bool.false_eq_true, ite_false] at hwp'
-    exact ⟨w, rfl, _, hwp'.1, hwp'.2.2⟩
-  | or _ => simp only [OpCode.wp_or] at hwp'; exact ⟨w, rfl, _, hwp'.1, hwp'.2.2⟩
-  | xor _ => simp only [OpCode.wp_xor] at hwp'; exact ⟨w, rfl, _, hwp'.1, hwp'.2.2⟩
-  | shl _ =>
-    simp only [OpCode.wp_shl, Ty.hasFloat, Bool.false_eq_true, ite_false] at hwp'
-    exact ⟨w, rfl, _, hwp'.1, hwp'.2.2⟩
-  | lshr _ | ashr _ =>
-    simp only [OpCode.wp_lshr, OpCode.wp_ashr, Ty.hasFloat, Bool.false_eq_true, ite_false] at hwp'
-    exact ⟨w, rfl, _, hwp'.1, hwp'.2.2⟩
-  | copy _ => simp only [OpCode.wp_copy] at hwp'; exact ⟨w, rfl, _, hwp'.1, hwp'.2.2⟩
-  | and _ => simp only [OpCode.wp_and] at hwp'; exact ⟨w, rfl, _, hwp'.1, hwp'.2.2⟩
-  | sext _ _ => simp only [OpCode.wp_sext] at hwp'; exact ⟨w, rfl, _, hwp'.2.1, hwp'.2.2.2⟩
-  | zext _ _ => simp only [OpCode.wp_zext] at hwp'; exact ⟨w, rfl, _, hwp'.2.1, hwp'.2.2.2⟩
-  | trunc _ _ => simp only [OpCode.wp_trunc] at hwp'; exact ⟨w, rfl, _, hwp'.2.1, hwp'.2.2.2⟩
+  | sext _ _ | zext _ _ | trunc _ _ =>
+    simp only [OpCode.wp_sext, OpCode.wp_zext, OpCode.wp_trunc] at hwp'
+    exact ⟨w, rfl, _, hwp'.2.1, hwp'.2.2.2⟩
   | neg _ =>
     simp only [OpCode.wp_neg, Ty.hasFloat, Bool.false_eq_true, ite_false] at hwp'
     exact ⟨w, rfl, _, hwp'.1, hwp'.2.2⟩

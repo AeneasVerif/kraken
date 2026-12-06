@@ -1516,67 +1516,46 @@ theorem lowerCcmpChain_labels {h : I.Hints} {E : Ext} {fn : Sym} {rs : List Ty} 
         rw [hpk] at he
         rcases p with ⟨code, st1, br1, ncb, wantTrue, ipRest, ipEx1⟩
         obtain ⟨c0, hr, rfl⟩ := prepend_ok he
-        cases wantTrue with
-        | true =>
-          simp only [ite_true] at hr
-          split at hr
-          · obtain ⟨h1, h2, h3⟩ := lowerCcmpChain_labels _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
-            exact ⟨h1, by omega, fun hcl =>
-              ((h3 hcl).mono fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
-                (ccmpPickArms_clean hcl hpk)⟩
+        have tailWrap : ∀ {cR nvR nlR ipR},
+            finishCcmpTail I fn br1 targetJ fwd (ipExtra + ipEx1)
+              (.ok (cR, nvR, nlR, ipR)) = .ok (c0, nv', nl', ip') →
+            (nv ≤ nvR ∧ nl + 1 ≤ nlR ∧ (LabelClean I → LabOk I (lrange fn (nl + 1) nlR) cR)) →
+            nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') (code ++ c0)) := by
+          intro cR nvR nlR ipR hfin hres
+          simp only [finishCcmpTail, Except.ok.injEq, Prod.mk.injEq] at hfin
+          rcases hfin with ⟨rfl, rfl, rfl, rfl⟩
+          exact ⟨hres.1, by omega, fun hcl =>
+            (((hres.2.2 hcl).pre (hcl.jcc _ _)).mono
+              fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
+              (ccmpPickArms_clean hcl hpk)⟩
+        cases wantTrue <;>
+          simp only [ite_true, Bool.false_eq_true, ite_false] at hr <;>
           · split at hr
-            · rename_i res heq
-              unfold ccmpTailJcc? at heq
-              split at heq
-              · obtain ⟨j', -, hmeq⟩ := Option.map_eq_some_iff.mp heq
-                rw [← hmeq] at hr
-                simp only [Except.ok.injEq, Prod.mk.injEq] at hr
-                rcases hr with ⟨rfl, rfl, rfl, rfl⟩
-                exact ⟨Nat.le_refl _, by omega,
-                  fun hcl => LabOk.clean ((ccmpPickArms_clean hcl hpk).append (hcl.jcc _ _))⟩
-              · cases heq
-            · cases hre : lowerExpr I h E fn eArm nv (nl + 1) ipRest st1 ft fwd fwdTgts with
-              | error _ => rw [hre] at hr; simp [finishCcmpTail] at hr
-              | ok pR =>
-                rcases pR with ⟨cR, nvR, nlR, ipR⟩
-                rw [hre] at hr
-                simp only [finishCcmpTail, Except.ok.injEq, Prod.mk.injEq] at hr
-                rcases hr with ⟨rfl, rfl, rfl, rfl⟩
-                have hres := lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ hre
-                exact ⟨hres.1, by omega, fun hcl =>
-                  (((hres.2.2 hcl).pre (hcl.jcc _ _)).mono
-                    fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
-                    (ccmpPickArms_clean hcl hpk)⟩
-        | false =>
-          simp only [Bool.false_eq_true, ite_false] at hr
-          split at hr
-          · obtain ⟨h1, h2, h3⟩ := lowerCcmpChain_labels _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
-            exact ⟨h1, by omega, fun hcl =>
-              ((h3 hcl).mono fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
-                (ccmpPickArms_clean hcl hpk)⟩
-          · split at hr
-            · rename_i res heq
-              unfold ccmpTailJcc? at heq
-              split at heq
-              · obtain ⟨j', -, hmeq⟩ := Option.map_eq_some_iff.mp heq
-                rw [← hmeq] at hr
-                simp only [Except.ok.injEq, Prod.mk.injEq] at hr
-                rcases hr with ⟨rfl, rfl, rfl, rfl⟩
-                exact ⟨Nat.le_refl _, by omega,
-                  fun hcl => LabOk.clean ((ccmpPickArms_clean hcl hpk).append (hcl.jcc _ _))⟩
-              · cases heq
-            · cases hre : lowerExpr I h E fn t nv (nl + 1) ipRest st1 ft fwd fwdTgts with
-              | error _ => rw [hre] at hr; simp [finishCcmpTail] at hr
-              | ok pR =>
-                rcases pR with ⟨cR, nvR, nlR, ipR⟩
-                rw [hre] at hr
-                simp only [finishCcmpTail, Except.ok.injEq, Prod.mk.injEq] at hr
-                rcases hr with ⟨rfl, rfl, rfl, rfl⟩
-                have hres := lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ hre
-                exact ⟨hres.1, by omega, fun hcl =>
-                  (((hres.2.2 hcl).pre (hcl.jcc _ _)).mono
-                    fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
-                    (ccmpPickArms_clean hcl hpk)⟩
+            · obtain ⟨h1, h2, h3⟩ := lowerCcmpChain_labels _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
+              exact ⟨h1, by omega, fun hcl =>
+                ((h3 hcl).mono fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
+                  (ccmpPickArms_clean hcl hpk)⟩
+            · split at hr
+              · rename_i res heq
+                unfold ccmpTailJcc? at heq; split at heq
+                · obtain ⟨j', -, hmeq⟩ := Option.map_eq_some_iff.mp heq
+                  rw [← hmeq] at hr; simp only [Except.ok.injEq, Prod.mk.injEq] at hr
+                  rcases hr with ⟨rfl, rfl, rfl, rfl⟩
+                  exact ⟨Nat.le_refl _, by omega,
+                    fun hcl => LabOk.clean ((ccmpPickArms_clean hcl hpk).append (hcl.jcc _ _))⟩
+                · cases heq
+              · first
+                | (cases hre : lowerExpr I h E fn eArm nv (nl + 1) ipRest st1 ft fwd fwdTgts
+                     with
+                   | error _ => rw [hre] at hr; simp [finishCcmpTail] at hr
+                   | ok pR =>
+                     rcases pR with ⟨cR, nvR, nlR, ipR⟩; rw [hre] at hr
+                     exact tailWrap hr (lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ hre))
+                | (cases hre : lowerExpr I h E fn t nv (nl + 1) ipRest st1 ft fwd fwdTgts with
+                   | error _ => rw [hre] at hr; simp [finishCcmpTail] at hr
+                   | ok pR =>
+                     rcases pR with ⟨cR, nvR, nlR, ipR⟩; rw [hre] at hr
+                     exact tailWrap hr (lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ hre))
   | .load _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .store _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .call _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
@@ -1607,67 +1586,46 @@ theorem lowerCcmpJnz_labels {h : I.Hints} {E : Ext} {fn : Sym} {rs : List Ty} :
       rw [hpk] at he
       rcases p with ⟨code, st1, br1, ncb, wantTrue, ipRest, ipEx1⟩
       obtain ⟨c0, hr, rfl⟩ := prepend_ok he
-      cases wantTrue with
-      | true =>
-        simp only [ite_true] at hr
-        split at hr
-        · obtain ⟨h1, h2, h3⟩ := lowerCcmpChain_labels _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
-          exact ⟨h1, by omega, fun hcl =>
-            ((h3 hcl).mono fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
-              (ccmpPickArms_clean hcl hpk)⟩
+      have tailWrap : ∀ {cR nvR nlR ipR},
+          finishCcmpTail I fn br1 targetJ fwd (ipExtra + ipEx1)
+            (.ok (cR, nvR, nlR, ipR)) = .ok (c0, nv', nl', ip') →
+          (nv ≤ nvR ∧ nl + 1 ≤ nlR ∧ (LabelClean I → LabOk I (lrange fn (nl + 1) nlR) cR)) →
+          nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') (code ++ c0)) := by
+        intro cR nvR nlR ipR hfin hres
+        simp only [finishCcmpTail, Except.ok.injEq, Prod.mk.injEq] at hfin
+        rcases hfin with ⟨rfl, rfl, rfl, rfl⟩
+        exact ⟨hres.1, by omega, fun hcl =>
+          (((hres.2.2 hcl).pre (hcl.jcc _ _)).mono
+            fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
+            (ccmpPickArms_clean hcl hpk)⟩
+      cases wantTrue <;>
+        simp only [ite_true, Bool.false_eq_true, ite_false] at hr <;>
         · split at hr
-          · rename_i res heq
-            unfold ccmpTailJcc? at heq
-            split at heq
-            · obtain ⟨j', -, hmeq⟩ := Option.map_eq_some_iff.mp heq
-              rw [← hmeq] at hr
-              simp only [Except.ok.injEq, Prod.mk.injEq] at hr
-              rcases hr with ⟨rfl, rfl, rfl, rfl⟩
-              exact ⟨Nat.le_refl _, by omega,
-                fun hcl => LabOk.clean ((ccmpPickArms_clean hcl hpk).append (hcl.jcc _ _))⟩
-            · cases heq
-          · cases hre : lowerExpr I h E fn eArm nv (nl + 1) ipRest st1 ft fwd fwdTgts with
-            | error _ => rw [hre] at hr; simp [finishCcmpTail] at hr
-            | ok pR =>
-              rcases pR with ⟨cR, nvR, nlR, ipR⟩
-              rw [hre] at hr
-              simp only [finishCcmpTail, Except.ok.injEq, Prod.mk.injEq] at hr
-              rcases hr with ⟨rfl, rfl, rfl, rfl⟩
-              have hres := lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ hre
-              exact ⟨hres.1, by omega, fun hcl =>
-                (((hres.2.2 hcl).pre (hcl.jcc _ _)).mono
-                  fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
-                  (ccmpPickArms_clean hcl hpk)⟩
-      | false =>
-        simp only [Bool.false_eq_true, ite_false] at hr
-        split at hr
-        · obtain ⟨h1, h2, h3⟩ := lowerCcmpChain_labels _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
-          exact ⟨h1, by omega, fun hcl =>
-            ((h3 hcl).mono fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
-              (ccmpPickArms_clean hcl hpk)⟩
-        · split at hr
-          · rename_i res heq
-            unfold ccmpTailJcc? at heq
-            split at heq
-            · obtain ⟨j', -, hmeq⟩ := Option.map_eq_some_iff.mp heq
-              rw [← hmeq] at hr
-              simp only [Except.ok.injEq, Prod.mk.injEq] at hr
-              rcases hr with ⟨rfl, rfl, rfl, rfl⟩
-              exact ⟨Nat.le_refl _, by omega,
-                fun hcl => LabOk.clean ((ccmpPickArms_clean hcl hpk).append (hcl.jcc _ _))⟩
-            · cases heq
-          · cases hre : lowerExpr I h E fn t nv (nl + 1) ipRest st1 ft fwd fwdTgts with
-            | error _ => rw [hre] at hr; simp [finishCcmpTail] at hr
-            | ok pR =>
-              rcases pR with ⟨cR, nvR, nlR, ipR⟩
-              rw [hre] at hr
-              simp only [finishCcmpTail, Except.ok.injEq, Prod.mk.injEq] at hr
-              rcases hr with ⟨rfl, rfl, rfl, rfl⟩
-              have hres := lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ hre
-              exact ⟨hres.1, by omega, fun hcl =>
-                (((hres.2.2 hcl).pre (hcl.jcc _ _)).mono
-                  fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
-                  (ccmpPickArms_clean hcl hpk)⟩
+          · obtain ⟨h1, h2, h3⟩ := lowerCcmpChain_labels _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hr
+            exact ⟨h1, by omega, fun hcl =>
+              ((h3 hcl).mono fun l hl => lrange_mono hl (by omega) (Nat.le_refl _)).pre
+                (ccmpPickArms_clean hcl hpk)⟩
+          · split at hr
+            · rename_i res heq
+              unfold ccmpTailJcc? at heq; split at heq
+              · obtain ⟨j', -, hmeq⟩ := Option.map_eq_some_iff.mp heq
+                rw [← hmeq] at hr; simp only [Except.ok.injEq, Prod.mk.injEq] at hr
+                rcases hr with ⟨rfl, rfl, rfl, rfl⟩
+                exact ⟨Nat.le_refl _, by omega,
+                  fun hcl => LabOk.clean ((ccmpPickArms_clean hcl hpk).append (hcl.jcc _ _))⟩
+              · cases heq
+            · first
+              | (cases hre : lowerExpr I h E fn eArm nv (nl + 1) ipRest st1 ft fwd fwdTgts
+                   with
+                 | error _ => rw [hre] at hr; simp [finishCcmpTail] at hr
+                 | ok pR =>
+                   rcases pR with ⟨cR, nvR, nlR, ipR⟩; rw [hre] at hr
+                   exact tailWrap hr (lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ hre))
+              | (cases hre : lowerExpr I h E fn t nv (nl + 1) ipRest st1 ft fwd fwdTgts with
+                 | error _ => rw [hre] at hr; simp [finishCcmpTail] at hr
+                 | ok pR =>
+                   rcases pR with ⟨cR, nvR, nlR, ipR⟩; rw [hre] at hr
+                   exact tailWrap hr (lowerExpr_labels _ _ _ _ _ _ _ _ _ _ _ _ hre))
   | .let_ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .load _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .store _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, he
