@@ -51,10 +51,10 @@ class ExtractC0DirectTest(unittest.TestCase):
     def test_fidelity_and_plain_fn_counts(self):
         fid_fns, _, _, sym = ext.load_fns_for_target(KDIR, "fidelity")
         self.assertEqual(sym, "kissatFns")
-        self.assertEqual(len(fid_fns), 421)
+        self.assertEqual(len(fid_fns), 454)
         src_fns, src_mod, src_ns, src_sym = ext.load_fns_for_target(KDIR, "src-full")
         self.assertEqual((src_mod, src_ns, src_sym), ("Src.Full", "Src.Full", "kissatFns"))
-        self.assertEqual(len(src_fns), 421)
+        self.assertEqual(len(src_fns), 454)
         self.assertEqual(src_fns[0]["name"], "f64u_msb64")
         self.assertEqual(src_fns[-1]["name"], "kissat_solve_bytes")
         plain_fns, _, _, _ = ext.load_fns_for_target(KDIR, "plain")
@@ -78,7 +78,7 @@ class ExtractC0DirectTest(unittest.TestCase):
             self.assertTrue((sdir / "src_Src_Watch.c").is_file())
 
             hdoc = json.loads((sdir / "c0_fn_hashes.json").read_text(encoding="utf-8"))
-            self.assertEqual(hdoc["fn_count"], 421)
+            self.assertEqual(hdoc["fn_count"], 454)
             self.assertEqual(hdoc["tu_count"], info1["tu_count"])
             self.assertIn("kissat_factor_commit", hdoc["functions"])
             self.assertIn("kissat_sort_binary_watches", hdoc["functions"])
