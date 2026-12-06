@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.FastInterp.Kit
+public import LeanQbe.T.FastInterp.Entry
 public import LeanQbe.T.Det.Frame
 public import LeanQbe.T.Det.ClaimTypes
 public import LeanQbe.T.FastInterp.MemLemmas
@@ -13,7 +14,10 @@ public import LeanQbe.T.Logic.Bytes
 public import Kraken.Mem
 public import Kraken.Separation
 import LeanQbe.T.Det.DetTactics
+import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.BytesUnaligned
+import LeanQbe.T.Logic.C0HeadStep
+import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -34,6 +38,8 @@ namespace LeanQbe.T.Examples.FastInterp
 
 open Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.C0HeadStep
+open LeanQbe.T.FastInterp
 open Kraken.Bedrock2.Test
 
 /-! ## 1. `FiHdr` Encode/Decode Round-Trip & `u64` Memory Loads -/
@@ -459,15 +465,17 @@ public theorem fiEntryWrapEnv_has_ext (entry : Fn) (ext : Extern)
       fiEntryWrapEnv entry ext entrySpec extSpec ext.name ext.as ext.rs xs m Q X :=
   fun _ _ _ _ h => Or.inr ⟨rfl, rfl, rfl, h⟩
 
-/-! ## 5. `DetBuffersOk` Validity of Inner Base-0 Placement for Theorem B -/
+/-! ## 5. Parametric `DetPlacementOk` Validity of Inner Base-0 Placement -/
 
 /-- Under `len1 + len2 + outlen < 2^56`, the wrapper's inner placement
-`(16#64, fiInnerWorkPtr len1 len2)` satisfies `DetBuffersOk`. -/
-public theorem fiInnerPlacement_detBuffersOk {len1 len2 outlen : Nat}
+`(16#64, fiInnerWorkPtr len1 len2)` satisfies `DetPlacementOk (DetPlacementSpec.twoBuf 64 mask)`
+for any workspace scalar mask `mask`. -/
+public theorem fiInnerPlacement_twoBuf64_ok {mask : DetScalarMask} {len1 len2 outlen : Nat}
     (h16 : 16 ≤ len1) (hpad : fiInnerWorkPad len1 len2 ≤ outlen)
     (h56 : len1 + len2 + outlen < 2 ^ 56) :
-    DetBuffersOk fiInnerInPtr (fiInnerWorkPtr len1 len2)
-      (len1 - 16) (fiInnerWorkCap len1 len2 outlen) := by
+    DetPlacementOk (DetPlacementSpec.twoBuf 64 mask)
+      [(fiInnerInPtr, len1 - 16),
+       (fiInnerWorkPtr len1 len2, fiInnerWorkCap len1 len2 outlen)] := by
   have hpo : (fiPtrOut len1 len2).toNat = len1 + len2 := by
     unfold fiPtrOut; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hw_nat : (fiInnerWorkPtr len1 len2).toNat = fiAlign64Nat (len1 + len2) := by
@@ -476,7 +484,7 @@ public theorem fiInnerPlacement_detBuffersOk {len1 len2 outlen : Nat}
   have hpad_eq : fiAlign64Nat (len1 + len2) = len1 + len2 + fiInnerWorkPad len1 len2 :=
     fiAlign64Nat_eq_add_pad (len1 + len2)
   have hin16 : fiInnerInPtr.toNat = 16 := rfl
-  refine ⟨by decide, ?_, ?_, ?_, ?_, ?_⟩
+  refine DetPlacementOk.twoBuf64_iff.mpr ⟨by decide, ?_, ?_, ?_, ?_, ?_⟩
   · intro h0; have := congrArg BitVec.toNat h0; rw [hw_nat] at this
     change fiAlign64Nat (len1 + len2) = 0 at this; omega
   · rw [hw_nat]; exact fiAlign64Nat_mod64 _
@@ -496,7 +504,61 @@ public theorem fiInnerPlacement_disjoint {len1 len2 outlen : Nat}
   have hin16 : fiInnerInPtr.toNat = 16 := rfl
   rw [hin16, hw_nat]; omega
 
-/-! ## 6. Shared FastInterp Wrapper & Determinism Bridge Helpers -/
+/-- `DetDisjointPair` corollary for `(fiInnerInPtr, fiInnerWorkPtr len1 len2)`. -/
+public theorem fiInnerPlacement_detDisjointPair {len1 len2 outlen : Nat}
+    (h16 : 16 ≤ len1) (h56 : len1 + len2 + outlen < 2 ^ 56) :
+    DetDisjointPair (fiInnerInPtr, len1 - 16)
+      (fiInnerWorkPtr len1 len2, fiInnerWorkCap len1 len2 outlen) :=
+  .inr (.inr (.inl (fiInnerPlacement_disjoint h16 h56)))
+
+/-- Canonical base-0 memory `(bs1 ++ bs2 ++ zeros n).At 0` decomposes into the inner two-buffer
+heap `((FiHdr.payload bs1).At 16).union ((zeros cap).At w)` separated from the outer
+`FiHdr` + `bs2` + alignment-gap frame (solver-agnostic). -/
+public theorem fiInnerPlacement_twoBuf_frame_split {bs1 bs2 : List UInt8} {n : Nat}
+    (h16 : 16 ≤ bs1.length) (hpad : fiInnerWorkPad bs1.length bs2.length ≤ n)
+    (h56 : bs1.length + bs2.length + n < 2 ^ 56) :
+    let payload := FiHdr.payload bs1
+    let pad := fiInnerWorkPad bs1.length bs2.length
+    let w := fiInnerWorkPtr bs1.length bs2.length
+    let cap := fiInnerWorkCap bs1.length bs2.length n
+    let m_sub := (payload.At fiInnerInPtr).union ((List.replicate cap 0).At w)
+    let F_outer : Mem 64 → Prop :=
+      bytes 0#64 (bs1.take 16) ⋆ bytes (fiPtr2 bs1.length) bs2 ⋆
+        bytes (fiPtrOut bs1.length bs2.length) (List.replicate pad 0)
+    (Eq m_sub ⋆ F_outer) ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64) := by
+  intro payload pad w cap m_sub F_outer
+  have hpo : (fiPtrOut bs1.length bs2.length).toNat = bs1.length + bs2.length := by
+    unfold fiPtrOut; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hm0 : (bytes 0#64 bs1 ⋆ bytes (fiPtr2 bs1.length) bs2 ⋆
+      bytes (fiPtrOut bs1.length bs2.length) (List.replicate n 0))
+      ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64) := by
+    have hs := fiInitMem_split (bs1 := bs1) (bs2 := bs2) (n := n) (by omega)
+    exact (congrFun hs ((fiInitBytes bs1 bs2 n).At 0#64)).mp rfl
+  have hbz := bytes_zeros_align64_split (po := fiPtrOut bs1.length bs2.length) (n := n)
+    (by rw [hpo]; omega) (by rw [hpo]; exact hpad)
+  rw [hpo] at hbz
+  have hm1 : ((bytes fiInnerInPtr payload ⋆ bytes w (List.replicate cap 0)) ⋆ F_outer)
+      ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64) := by
+    rw [bytes_zero_split16 h16 (by omega), hbz] at hm0
+    exact sep_cast hm0 (by dsimp only [F_outer, payload, pad, w, cap, fiInnerInPtr,
+      fiInnerWorkPtr, fiInnerWorkPad, fiInnerWorkCap]; ac_rfl)
+  refine sep_mono (fun x hx => ?_) hm1
+  obtain ⟨a, b, rfl, _, ha, hb⟩ := sep_iff.mp hx
+  rw [ha.symm, hb.symm]
+
+/-- Double-workspace wrap headroom `w + 2 * cap + 2^40 < 2^64` under `len1 + len2 + n < 2^56`. -/
+public theorem fiInnerWorkPtr_twice_cap_fit {len1 len2 n : Nat}
+    (h56 : len1 + len2 + n < 2 ^ 56) :
+    (fiInnerWorkPtr len1 len2).toNat + 2 * fiInnerWorkCap len1 len2 n + 2 ^ 40 < 2 ^ 64 := by
+  have hpo : (fiPtrOut len1 len2).toNat = len1 + len2 := by
+    unfold fiPtrOut; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hw_nat : (fiInnerWorkPtr len1 len2).toNat = fiAlign64Nat (len1 + len2) := by
+    unfold fiInnerWorkPtr; rw [fiAlign64Bv_toNat _ (by rw [hpo]; omega), hpo]
+  have ha := fiAlign64Nat_eq_add_pad (len1 + len2)
+  have hpad_lt : fiAlign64PadNat (len1 + len2) < 64 := fiAlign64PadNat_lt64 _
+  rw [hw_nat]; unfold fiInnerWorkCap; omega
+
+/-! ## 6. Shared Wrapper-Proof & Determinism-Bridge Helpers -/
 
 /-- `BitVec.ofNat 64 n - 16#64 = BitVec.ofNat 64 (n - 16)` whenever `16 ≤ n < 2^64`. -/
 public theorem bv64_sub16_ofNat {n : Nat} (h16 : 16 ≤ n) (hlt : n < 2 ^ 64) :
@@ -521,10 +583,18 @@ public theorem fiCanon_po_n_fit {len1 len2 n : Nat} (hfit : len1 + len2 + n < 2 
     Nat.mod_eq_of_lt (by omega)]
   exact hfit
 
+public theorem fiPtrOut_n_fit {len1 len2 n : Nat} (hfit : len1 + len2 + n < 2 ^ 64) :
+    (fiPtrOut len1 len2).toNat + (BitVec.ofNat 64 n).toNat < 2 ^ 64 :=
+  fiCanon_po_n_fit hfit
+
 /-- Boolean `!xs.elem s` implies list non-membership `s ∉ xs`. -/
 public theorem not_mem_of_elem_false {xs : List String} {s : String} (h : !xs.elem s = true) :
     s ∉ xs := by
   intro hm; rw [List.elem_eq_true_of_mem hm] at h; cases h
+
+public theorem not_mem_of_elem_eq_false {xs : List String} {s : String} (h : !xs.elem s = true) :
+    s ∉ xs :=
+  not_mem_of_elem_false h
 
 /-- Carve a prefix sub-region `wcap.toNat ≤ avail` out of `region w avail`. -/
 public theorem region_carve_split {w wcap : BitVec 64} {avail : Nat}
@@ -545,6 +615,61 @@ public theorem names_eq_of_fnSigs_eq {K M : Module}
     K.fns.map Fn.name = M.fns.map Fn.name := by
   have := congrArg (List.map Prod.fst) hSigs
   simpa [List.map_map, Function.comp_def, Fn.sig] using this
+
+private theorem fiReadU64LEBA_byte_toNat (bs : ByteArray) (off k : Nat) :
+    (if h : off + k < bs.size then (bs[off + k]'h).toUInt64 else 0).toNat =
+      (bs.data.toList[off + k]?.getD 0).toNat := by
+  have hlen : bs.data.toList.length = bs.size := Array.length_toList
+  by_cases h : off + k < bs.size
+  · have hlt : off + k < bs.data.toList.length := by omega
+    simp only [h, ↓reduceDIte, List.getElem?_eq_getElem hlt, Option.getD_some]
+    change (bs[off + k]'h).toNat = (bs.data.toList[off + k]'hlt).toNat
+    rfl
+  · have hge : bs.data.toList.length ≤ off + k := by omega
+    simp only [h, ↓reduceDIte, List.getElem?_eq_none hge, Option.getD_none]
+    rfl
+
+private theorem u64_shl_getLsbD_byte (b : UInt64) (s i : Nat) (hs : s < 64) (hi : i < 64) :
+    (b <<< UInt64.ofNat s).toBitVec.getLsbD i =
+      (decide (s ≤ i) && b.toNat.testBit (i - s)) := by
+  have hs64 : s < 2 ^ 64 := by omega
+  have hto : (UInt64.ofNat s).toNat = s := by
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hs64]
+  change (b <<< UInt64.ofNat s).toNat.testBit i = _
+  rw [UInt64.toNat_shiftLeft, hto, Nat.mod_eq_of_lt hs,
+    Nat.testBit_mod_two_pow, Nat.testBit_shiftLeft]
+  simp only [hi, decide_true, Bool.true_and]
+
+/-- `fiReadU64LEBA` on a `ByteArray` agrees bit-for-bit with `readU64LE` on `bs.data.toList`. -/
+public theorem fiReadU64LEBA_toBitVec (bs : ByteArray) (off : Nat) :
+    (fiReadU64LEBA bs off).toBitVec = readU64LE bs.data.toList off := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  dsimp only [fiReadU64LEBA, readU64LE]
+  simp only [UInt64.toBitVec_or, BitVec.getLsbD_or, BitVec.getLsbD_ofNat, hi, decide_true,
+    Bool.true_and, Nat.testBit_or, Nat.testBit_shiftLeft]
+  have h0 : (if h : off + 0 < bs.size then (bs[off + 0]'h).toUInt64 else 0).toBitVec.getLsbD i =
+      (bs.data.toList[off + 0]?.getD 0).toNat.testBit i :=
+    congrArg (fun n => n.testBit i) (fiReadU64LEBA_byte_toNat bs off 0)
+  have hsh : ∀ (k s : Nat), s < 64 →
+      ((if h : off + k < bs.size then (bs[off + k]'h).toUInt64 else 0) <<<
+        UInt64.ofNat s).toBitVec.getLsbD i =
+      (decide (s ≤ i) && (bs.data.toList[off + k]?.getD 0).toNat.testBit (i - s)) := by
+    intro k s hs
+    rw [u64_shl_getLsbD_byte _ s i hs hi, fiReadU64LEBA_byte_toNat]
+  rw [h0,
+    show (8 : UInt64) = UInt64.ofNat 8 from rfl, hsh 1 8 (by decide),
+    show (16 : UInt64) = UInt64.ofNat 16 from rfl, hsh 2 16 (by decide),
+    show (24 : UInt64) = UInt64.ofNat 24 from rfl, hsh 3 24 (by decide),
+    show (32 : UInt64) = UInt64.ofNat 32 from rfl, hsh 4 32 (by decide),
+    show (40 : UInt64) = UInt64.ofNat 40 from rfl, hsh 5 40 (by decide),
+    show (48 : UInt64) = UInt64.ofNat 48 from rfl, hsh 6 48 (by decide),
+    show (56 : UInt64) = UInt64.ofNat 56 from rfl, hsh 7 56 (by decide)]
+
+public theorem readU64LE_drop_eq (xs : List UInt8) (pad off : Nat) :
+    readU64LE (xs.drop pad) off = readU64LE xs (pad + off) := by
+  unfold readU64LE
+  simp only [List.getElem?_drop, Nat.add_assoc]
 
 /-- Lookup byte `i < bs.length` under `(bytes p bs ⋆ R) m`. -/
 public theorem bytesAt_get?_of_sep {p : BitVec 64} {bs : List UInt8}
@@ -598,5 +723,374 @@ public theorem bytes_join_sep {p : BitVec 64} {xs ys : List UInt8}
   unfold bytes at hm ⊢
   rw [happ]
   exact sep_cast hm (by ac_rfl)
+
+/-! ## 7. Parametric `wrap5Fuel` & `wrap6` WP, `ModuleOk`, and `Spec6At` Combinators -/
+
+/-- Transfer `Func.wp` from `g` to any function `f` satisfying `f = Func.renorm f` and
+`reifyFunc f = reifyFunc g` (both `rfl` on unpacked tuples for C0-elaborated wrappers). -/
+public theorem wp_of_reifyFunc_eq {as rs : List Ty} {Γ : Env} {f g : Func as rs}
+    (hren : f = Func.renorm f) (hg : g.Wf) (hreify : reifyFunc f = reifyFunc g)
+    {xs : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
+    (hwp : Func.wp Γ g xs m Q X) :
+    Func.wp Γ f xs m Q X := by
+  have hren_eq : Func.renorm f = Func.renorm g := congrArg denoteFunc hreify
+  rw [hren, hren_eq]
+  exact Func.renorm_spec hg hwp
+
+public theorem fiWrap5FuelBody_wf (callee : Sym) : (fiWrap5FuelBody callee).Wf := by
+  apply Func.wf_of_reify
+  funext _ _ ⟨_, _, _, _, _, _, ⟨⟩⟩
+  rfl
+
+public theorem fiWrap5FuelFn_wf (entry callee : Sym) : (fiWrap5FuelFn entry callee).Wf :=
+  fiWrap5FuelBody_wf callee
+
+public theorem fiWrap5FuelFn_callsOk (entry callee : Sym) :
+    (fiWrap5FuelFn entry callee).callsOk [(fiWrap5FuelExtern callee).sig] [] := by
+  simp [Fn.callsOk, fiWrap5FuelFn, fiWrap5FuelBody, Expr.callsOk, fiWrap5FuelExtern, Extern.sig]
+
+public theorem fiWrap6Body_wf (callee : Sym) : (fiWrap6Body callee).Wf := by
+  apply Func.wf_of_reify
+  funext _ _ ⟨_, _, _, _, _, _, ⟨⟩⟩
+  rfl
+
+public theorem fiWrap6Fn_wf (entry callee : Sym) : (fiWrap6Fn entry callee).Wf :=
+  fiWrap6Body_wf callee
+
+public theorem fiWrap6Fn_callsOk (entry callee : Sym) :
+    (fiWrap6Fn entry callee).callsOk [(fiWrap6Extern callee).sig] [] := by
+  simp [Fn.callsOk, fiWrap6Fn, fiWrap6Body, Expr.callsOk, fiWrap6Extern, Extern.sig]
+
+/-- Generic pass-through WP for `fiWrap5FuelBody callee`: steps through `len1 < 16`, 64-byte
+alignment `w = (po + 63) & ~63`, `w - po > n`, and `fuel = *(u64 *)p1`, forwarding directly to
+`Γ callee [i64×5] [i64]`. -/
+public theorem fiWrap5FuelBody_wp_pass {callee : Sym} (Γ : Env)
+    (bs1 : List UInt8) (p2 len2 po n : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64)
+    (Q : Post [i64]) (X : XPost)
+    (hbs_lt : bs1.length < 2 ^ 64) (hpo_fit : po.toNat + n.toNat < 2 ^ 64)
+    (hm : (bytes 0#64 bs1 ⋆ region po n.toNat ⋆ R) m)
+    (hEarly : (bs1.length < 16 ∨ n.toNat < fiAlign64PadNat po.toNat) → Q (0#64, ()) m)
+    (hInner : 16 ≤ bs1.length → fiAlign64PadNat po.toNat ≤ n.toNat →
+      Γ callee [i64, i64, i64, i64, i64] [i64]
+        (fiInnerInPtr, BitVec.ofNat 64 (bs1.length - 16), fiAlign64Bv po,
+          BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat), readU64LE bs1 0, ()) m Q X) :
+    Func.wp Γ (fiWrap5FuelBody callee)
+      (0#64, BitVec.ofNat 64 bs1.length, p2, len2, po, n, ()) m Q X := by
+  have hlen1 : (BitVec.ofNat 64 bs1.length).toNat = bs1.length := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbs_lt]
+  unfold Func.wp fiWrap5FuelBody
+  c0_hstraight
+  refine wp_jnz_iff (bs1.length < 16)
+    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, hlen1]; rfl)
+    (fun hlt => by c0_hstraight; exact hEarly (Or.inl hlt)) ?_
+  intro hge16
+  have h16 : 16 ≤ bs1.length := by omega
+  c0_hstraight
+  refine wp_jnz_iff (n.toNat < (fiAlign64Bv po - po).toNat)
+    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq]; rfl)
+    (fun hgt => by
+      c0_hstraight
+      have hbad : n.toNat < fiAlign64PadNat po.toNat := by
+        have hiff := fiAlign64Bv_sub_le_iff hpo_fit; omega
+      exact hEarly (Or.inr hbad)) ?_
+  intro hle_raw
+  have hle : (fiAlign64Bv po - po).toNat ≤ n.toNat := by omega
+  have hpad : fiAlign64PadNat po.toNat ≤ n.toNat := (fiAlign64Bv_sub_le_iff hpo_fit).mp hle
+  have hm_top : (bytes 0#64 bs1 ⋆ (region po n.toNat ⋆ R)) m := sep_cast hm (by ac_rfl)
+  have hld := loadVal_bytes_u64_zero_readU64LE (by omega) (by omega) hm_top
+  refine ⟨readU64LE bs1 0, hld, ?_⟩
+  c0_hstraight
+  have harg_in : (0#64 : BitVec 64) + 16#64 = fiInnerInPtr := rfl
+  have harg_len : BitVec.ofNat 64 bs1.length - 16#64 = BitVec.ofNat 64 (bs1.length - 16) :=
+    bv64_sub16_ofNat h16 hbs_lt
+  have harg_cap : n - (fiAlign64Bv po - po) =
+      BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat) :=
+    bv64_sub_pad_of_le hpo_fit hle
+  refine ⟨Q, X, ?_, fun ⟨r, ⟨⟩⟩ m' hq => by c0_hstraight; exact hq, fun _ _ _ _ h => h⟩
+  dsimp only [Arg.val]
+  change Γ callee [i64, i64, i64, i64, i64] [i64]
+    ((0#64 : BitVec 64) + 16#64, BitVec.ofNat 64 bs1.length - 16#64,
+      fiAlign64Bv po, n - (fiAlign64Bv po - po), readU64LE bs1 0, ()) m Q X
+  rw [harg_in, harg_len, harg_cap]
+  exact hInner h16 hpad
+
+/-- Frame-splitting WP combinator for any C0-elaborated 5-argument fuel-reading wrapper `f` whose
+`reifyFunc` matches `fiWrap5FuelBody callee` (`by rfl`). -/
+public theorem wrap5Fuel_wp_of_reify {callee : Sym}
+    {f : Func [i64, i64, i64, i64, i64, i64] [i64]}
+    (hren : f = Func.renorm f := by funext _ _ ⟨_, _, _, _, _, _, ⟨⟩⟩; rfl)
+    (hreify : reifyFunc f = reifyFunc (fiWrap5FuelBody callee) := by rfl)
+    (Γ : Env)
+    (PostPred : List UInt8 → BitVec 64 → BitVec 64 → BitVec 64 → Prop)
+    (hZero : ∀ bs1 po n,
+      (bs1.length < 16 ∨ n.toNat < fiAlign64PadNat po.toNat) → PostPred bs1 po n 0#64)
+    (hCall : ∀ (bs1 : List UInt8) (po n : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64)
+      (Q : Post [i64]) (X : XPost),
+      16 ≤ bs1.length → bs1.length < 2 ^ 64 →
+      po.toNat + n.toNat < 2 ^ 64 → fiAlign64PadNat po.toNat ≤ n.toNat →
+      (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
+        region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆ R) m →
+      (∀ r m', PostPred bs1 po n r →
+        (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
+          region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆ R) m' → Q (r, ()) m') →
+      Γ callee [i64, i64, i64, i64, i64] [i64]
+        (fiInnerInPtr, BitVec.ofNat 64 (bs1.length - 16), fiAlign64Bv po,
+          BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat), readU64LE bs1 0, ()) m Q X) :
+    ∀ (bs1 : List UInt8) (p2 len2 po n : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64)
+      (Q : Post [i64]) (X : XPost),
+      bs1.length < 2 ^ 64 → po.toNat + n.toNat < 2 ^ 64 →
+      (bytes 0#64 bs1 ⋆ region po n.toNat ⋆ R) m →
+      (∀ r m', PostPred bs1 po n r → (bytes 0#64 bs1 ⋆ region po n.toNat ⋆ R) m' → Q (r, ()) m') →
+      Func.wp Γ f (0#64, BitVec.ofNat 64 bs1.length, p2, len2, po, n, ()) m Q X := by
+  intro bs1 p2 len2 po n R m Q X hbs_lt hpo_fit hm hQ
+  refine wp_of_reifyFunc_eq hren (fiWrap5FuelBody_wf callee) hreify ?_
+  refine fiWrap5FuelBody_wp_pass Γ bs1 p2 len2 po n R m Q X hbs_lt hpo_fit hm
+    (fun hbad => hQ 0#64 m (hZero bs1 po n hbad) hm) ?_
+  intro h16 hpad
+  let Rframe : Mem 64 → Prop :=
+    bytes 0#64 (bs1.take 16) ⋆ region po (fiAlign64PadNat po.toNat) ⋆ R
+  have hmem_eq :
+      (bytes 0#64 bs1 ⋆ region po n.toNat ⋆ R) =
+      (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
+        region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆ Rframe) := by
+    rw [bytes_zero_split16 h16 (by omega), region_align64_split hpo_fit hpad]
+    dsimp only [Rframe, fiInnerInPtr]; ac_rfl
+  exact hCall bs1 po n Rframe m Q X h16 hbs_lt hpo_fit hpad (hmem_eq ▸ hm)
+    (fun r m' hpost hm' => hQ r m' hpost (hmem_eq.symm ▸ hm'))
+
+/-- One-shot `ModuleOk` + `Spec6At` combinator for any 5-argument fuel-reading base-0 wrapper
+`entry` linked onto `M` via `linkEntry`: discharges `entry.Wf`, `callsOk`, `len1 < 16`,
+`fiAlign64`, `loadVal_bytes_u64_zero_readU64LE`, `ModuleOk.link`, and `Spec6At` in one theorem. -/
+public theorem wrap5Fuel_spec6At_of_wp {Γ : Env} {M : Module}
+    {entryNm callee : Sym}
+    {f : Func [i64, i64, i64, i64, i64, i64] [i64]}
+    (hM : ModuleOk Γ M) (hEx : M.exits = [])
+    (hFresh : entryNm ∉ M.names)
+    (hExtMem : (fiWrap5FuelExtern callee).sig ∈ M.sigs)
+    (hCalls : (⟨entryNm, [i64, i64, i64, i64, i64, i64], [i64], f⟩ : Fn).callsOk
+      [(fiWrap5FuelExtern callee).sig] [])
+    (hren : f = Func.renorm f := by funext _ _ ⟨_, _, _, _, _, _, ⟨⟩⟩; rfl)
+    (hreify : reifyFunc f = reifyFunc (fiWrap5FuelBody callee) := by rfl)
+    (Pre : List UInt8 → List UInt8 → Nat → Prop)
+    (PostPred : List UInt8 → BitVec 64 → BitVec 64 → BitVec 64 → Prop)
+    (hZero : ∀ bs1 po n,
+      (bs1.length < 16 ∨ n.toNat < fiAlign64PadNat po.toNat) → PostPred bs1 po n 0#64)
+    (hCall : ∀ (bs1 : List UInt8) (po n : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64)
+      (Q : Post [i64]) (X : XPost),
+      16 ≤ bs1.length → bs1.length < 2 ^ 64 →
+      po.toNat + n.toNat < 2 ^ 64 → fiAlign64PadNat po.toNat ≤ n.toNat →
+      (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
+        region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆ R) m →
+      (∀ r m', PostPred bs1 po n r →
+        (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
+          region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆ R) m' → Q (r, ()) m') →
+      Γ callee [i64, i64, i64, i64, i64] [i64]
+        (fiInnerInPtr, BitVec.ofNat 64 (bs1.length - 16), fiAlign64Bv po,
+          BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat), readU64LE bs1 0, ()) m Q X) :
+    let entry : Fn := ⟨entryNm, [i64, i64, i64, i64, i64, i64], [i64], f⟩
+    let ext := fiWrap5FuelExtern callee
+    ∃ Γ' : Env,
+      ModuleOk Γ' (linkEntry M entry ext) ∧
+      Spec6At Γ' (linkEntry M entry ext) entry Pre
+        (fun bs1 bs2 n rc m' =>
+          PostPred bs1 (fiPtrOut bs1.length bs2.length) (BitVec.ofNat 64 n) rc ∧
+          (bytes 0#64 bs1 ⋆ bytes (fiPtr2 bs1.length) bs2 ⋆
+            region (fiPtrOut bs1.length bs2.length) n) m') := by
+  intro entry ext
+  have hf : f.Wf := hren ▸ Func.renorm_wf f
+  let entrySpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+    fun (p1, len1, _p2, _len2, po, n, ()) m Q _ =>
+      ∃ (bs1 : List UInt8) (R : Mem 64 → Prop),
+        p1 = 0#64 ∧ len1 = BitVec.ofNat 64 bs1.length ∧
+        bs1.length < 2 ^ 64 ∧ po.toNat + n.toNat < 2 ^ 64 ∧
+        (bytes 0#64 bs1 ⋆ region po n.toNat ⋆ R) m ∧
+        ∀ r m', PostPred bs1 po n r →
+          (bytes 0#64 bs1 ⋆ region po n.toNat ⋆ R) m' → Q (r, ()) m'
+  let Γ' := linkEntryEnv M Γ entry ext entrySpec
+  have hOk : ModuleOk Γ' (linkEntry M entry ext) := by
+    refine moduleOk_linkEntry hM hEx hFresh hExtMem hf hCalls ?_
+    rintro ⟨p1, len1, p2, len2, po, n, ⟨⟩⟩ m Q X ⟨bs1, R, rfl, rfl, hbs_lt, hpo_fit, hm, hQ⟩
+    exact wrap5Fuel_wp_of_reify hren hreify _ PostPred hZero
+      (fun bs1' po' n' R' m' Q' X' h16 hbs' hpo' hpad' hm' hQ' =>
+        fiEntryWrapEnv_has_ext entry ext entrySpec _ _ m' Q' X'
+          (hCall bs1' po' n' R' m' Q' X' h16 hbs' hpo' hpad' hm' hQ'))
+      bs1 p2 len2 po n R m Q X hbs_lt hpo_fit hm hQ
+  refine ⟨Γ', hOk, ⟨⟨rfl, rfl⟩, fun bs1 bs2 n _ hfit => ?_⟩⟩
+  have hMem : entry ∈ (linkEntry M entry ext).fns := entry_mem_linkEntry M entry ext
+  have hn : (BitVec.ofNat 64 n).toNat = n := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hm := fiInitMem_to_regions (bs1 := bs1) (bs2 := bs2) (n := n) (by omega)
+  refine hOk.ofModule.wp_mem hMem ⟨List.mem_append_left _ (List.mem_map_of_mem hMem),
+    linkEntryEnv_entry ⟨bs1, bytes (fiPtr2 bs1.length) bs2, rfl, rfl, by omega,
+      fiPtrOut_n_fit hfit, ?_, ?_⟩⟩
+  · rw [hn]; exact sep_cast hm (by ac_rfl)
+  · intro r m' hpost hm'
+    rw [hn] at hm'
+    exact ⟨hpost, sep_cast hm' (by ac_rfl)⟩
+
+/-- Generic pass-through WP for `fiWrap6Body callee`: steps through `len1 < 16`, 64-byte alignment
+`w = (po + 63) & ~63`, and `w - po > n`, forwarding `(16, len1 - 16, p2, len2, w, n - (w - po))`
+to `Γ callee [i64×6] [i64]`. -/
+public theorem fiWrap6Body_wp_pass {callee : Sym} (Γ : Env)
+    (bs1 : List UInt8) (p2 len2 po n : BitVec 64)
+    (hbs_lt : bs1.length < 2 ^ 64) (hpo_fit : po.toNat + n.toNat < 2 ^ 64)
+    (m : Mem 64) (Q : Post [i64]) (X : XPost)
+    (hEarly : (bs1.length < 16 ∨ n.toNat < fiAlign64PadNat po.toNat) → Q (0#64, ()) m)
+    (hInner : 16 ≤ bs1.length → fiAlign64PadNat po.toNat ≤ n.toNat →
+      Γ callee [i64, i64, i64, i64, i64, i64] [i64]
+        (fiInnerInPtr, BitVec.ofNat 64 (bs1.length - 16), p2, len2,
+          fiAlign64Bv po, BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat), ()) m Q X) :
+    Func.wp Γ (fiWrap6Body callee)
+      (0#64, BitVec.ofNat 64 bs1.length, p2, len2, po, n, ()) m Q X := by
+  have hlen1 : (BitVec.ofNat 64 bs1.length).toNat = bs1.length := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbs_lt]
+  unfold Func.wp fiWrap6Body
+  c0_hstraight
+  refine wp_jnz_iff (bs1.length < 16)
+    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, hlen1]; rfl)
+    (fun hlt => by c0_hstraight; exact hEarly (Or.inl hlt)) ?_
+  intro hge16
+  have h16 : 16 ≤ bs1.length := by omega
+  c0_hstraight
+  refine wp_jnz_iff (n.toNat < (fiAlign64Bv po - po).toNat)
+    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq]; rfl)
+    (fun hgt => by
+      c0_hstraight
+      have hbad : n.toNat < fiAlign64PadNat po.toNat := by
+        have hiff := fiAlign64Bv_sub_le_iff hpo_fit; omega
+      exact hEarly (Or.inr hbad)) ?_
+  intro hle_raw
+  have hle : (fiAlign64Bv po - po).toNat ≤ n.toNat := by omega
+  have hpad : fiAlign64PadNat po.toNat ≤ n.toNat := (fiAlign64Bv_sub_le_iff hpo_fit).mp hle
+  have harg_in : (0#64 : BitVec 64) + 16#64 = fiInnerInPtr := rfl
+  have harg_len : BitVec.ofNat 64 bs1.length - 16#64 = BitVec.ofNat 64 (bs1.length - 16) :=
+    bv64_sub16_ofNat h16 hbs_lt
+  have harg_cap : n - (fiAlign64Bv po - po) =
+      BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat) :=
+    bv64_sub_pad_of_le hpo_fit hle
+  refine ⟨Q, X, ?_, fun ⟨r, ⟨⟩⟩ m' hq => by c0_hstraight; exact hq, fun _ _ _ _ h => h⟩
+  dsimp only [Arg.val]
+  change Γ callee [i64, i64, i64, i64, i64, i64] [i64]
+    ((0#64 : BitVec 64) + 16#64, BitVec.ofNat 64 bs1.length - 16#64, p2, len2,
+      fiAlign64Bv po, n - (fiAlign64Bv po - po), ()) m Q X
+  rw [harg_in, harg_len, harg_cap]
+  exact hInner h16 hpad
+
+/-- Frame-splitting WP combinator for any C0-elaborated 6-argument base-0 wrapper `f` whose
+`reifyFunc` matches `fiWrap6Body callee` (`by rfl`). -/
+public theorem wrap6_wp_of_reify {callee : Sym}
+    {f : Func [i64, i64, i64, i64, i64, i64] [i64]}
+    (hren : f = Func.renorm f := by funext _ _ ⟨_, _, _, _, _, _, ⟨⟩⟩; rfl)
+    (hreify : reifyFunc f = reifyFunc (fiWrap6Body callee) := by rfl)
+    (Γ : Env)
+    (PostPred : List UInt8 → List UInt8 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Prop)
+    (hZero : ∀ bs1 bs2 p2 po n,
+      (bs1.length < 16 ∨ n.toNat < fiAlign64PadNat po.toNat) → PostPred bs1 bs2 p2 po n 0#64)
+    (hCall : ∀ (bs1 bs2 : List UInt8) (p2 po n : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64)
+      (Q : Post [i64]) (X : XPost),
+      16 ≤ bs1.length → bs1.length < 2 ^ 64 → bs2.length < 2 ^ 64 →
+      po.toNat + n.toNat < 2 ^ 64 → fiAlign64PadNat po.toNat ≤ n.toNat →
+      (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆ bytes p2 bs2 ⋆
+        region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆ R) m →
+      (∀ r m', PostPred bs1 bs2 p2 po n r →
+        (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆ bytes p2 bs2 ⋆
+          region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆ R) m' → Q (r, ()) m') →
+      Γ callee [i64, i64, i64, i64, i64, i64] [i64]
+        (fiInnerInPtr, BitVec.ofNat 64 (bs1.length - 16), p2, BitVec.ofNat 64 bs2.length,
+          fiAlign64Bv po, BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat), ()) m Q X) :
+    ∀ (bs1 bs2 : List UInt8) (p2 po n : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64)
+      (Q : Post [i64]) (X : XPost),
+      bs1.length < 2 ^ 64 → bs2.length < 2 ^ 64 → po.toNat + n.toNat < 2 ^ 64 →
+      (bytes 0#64 bs1 ⋆ bytes p2 bs2 ⋆ region po n.toNat ⋆ R) m →
+      (∀ r m', PostPred bs1 bs2 p2 po n r →
+        (bytes 0#64 bs1 ⋆ bytes p2 bs2 ⋆ region po n.toNat ⋆ R) m' → Q (r, ()) m') →
+      Func.wp Γ f
+        (0#64, BitVec.ofNat 64 bs1.length, p2, BitVec.ofNat 64 bs2.length, po, n, ()) m Q X := by
+  intro bs1 bs2 p2 po n R m Q X hbs1_lt hbs2_lt hpo_fit hm hQ
+  refine wp_of_reifyFunc_eq hren (fiWrap6Body_wf callee) hreify ?_
+  refine fiWrap6Body_wp_pass Γ bs1 p2 (BitVec.ofNat 64 bs2.length) po n hbs1_lt hpo_fit m Q X
+    (fun hbad => hQ 0#64 m (hZero bs1 bs2 p2 po n hbad) hm) ?_
+  intro h16 hpad
+  let Rframe : Mem 64 → Prop :=
+    bytes 0#64 (bs1.take 16) ⋆ region po (fiAlign64PadNat po.toNat) ⋆ R
+  have hmem_eq :
+      (bytes 0#64 bs1 ⋆ bytes p2 bs2 ⋆ region po n.toNat ⋆ R) =
+      (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆ bytes p2 bs2 ⋆
+        region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆ Rframe) := by
+    rw [bytes_zero_split16 h16 (by omega), region_align64_split hpo_fit hpad]
+    dsimp only [Rframe, fiInnerInPtr]; ac_rfl
+  exact hCall bs1 bs2 p2 po n Rframe m Q X h16 hbs1_lt hbs2_lt hpo_fit hpad (hmem_eq ▸ hm)
+    (fun r m' hpost hm' => hQ r m' hpost (hmem_eq.symm ▸ hm'))
+
+/-- One-shot `ModuleOk` + `Spec6At` combinator for any 6-argument base-0 wrapper `entry` linked
+onto `M` via `linkEntry`. -/
+public theorem wrap6_spec6At_of_wp {Γ : Env} {M : Module}
+    {entryNm callee : Sym}
+    {f : Func [i64, i64, i64, i64, i64, i64] [i64]}
+    (hM : ModuleOk Γ M) (hEx : M.exits = [])
+    (hFresh : entryNm ∉ M.names)
+    (hExtMem : (fiWrap6Extern callee).sig ∈ M.sigs)
+    (hCalls : (⟨entryNm, [i64, i64, i64, i64, i64, i64], [i64], f⟩ : Fn).callsOk
+      [(fiWrap6Extern callee).sig] [])
+    (hren : f = Func.renorm f := by funext _ _ ⟨_, _, _, _, _, _, ⟨⟩⟩; rfl)
+    (hreify : reifyFunc f = reifyFunc (fiWrap6Body callee) := by rfl)
+    (Pre : List UInt8 → List UInt8 → Nat → Prop)
+    (PostPred : List UInt8 → List UInt8 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Prop)
+    (hZero : ∀ bs1 bs2 p2 po n,
+      (bs1.length < 16 ∨ n.toNat < fiAlign64PadNat po.toNat) → PostPred bs1 bs2 p2 po n 0#64)
+    (hCall : ∀ (bs1 bs2 : List UInt8) (p2 po n : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64)
+      (Q : Post [i64]) (X : XPost),
+      16 ≤ bs1.length → bs1.length < 2 ^ 64 → bs2.length < 2 ^ 64 →
+      po.toNat + n.toNat < 2 ^ 64 → fiAlign64PadNat po.toNat ≤ n.toNat →
+      (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆ bytes p2 bs2 ⋆
+        region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆ R) m →
+      (∀ r m', PostPred bs1 bs2 p2 po n r →
+        (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆ bytes p2 bs2 ⋆
+          region (fiAlign64Bv po) (n.toNat - fiAlign64PadNat po.toNat) ⋆ R) m' → Q (r, ()) m') →
+      Γ callee [i64, i64, i64, i64, i64, i64] [i64]
+        (fiInnerInPtr, BitVec.ofNat 64 (bs1.length - 16), p2, BitVec.ofNat 64 bs2.length,
+          fiAlign64Bv po, BitVec.ofNat 64 (n.toNat - fiAlign64PadNat po.toNat), ()) m Q X) :
+    let entry : Fn := ⟨entryNm, [i64, i64, i64, i64, i64, i64], [i64], f⟩
+    let ext := fiWrap6Extern callee
+    ∃ Γ' : Env,
+      ModuleOk Γ' (linkEntry M entry ext) ∧
+      Spec6At Γ' (linkEntry M entry ext) entry Pre
+        (fun bs1 bs2 n rc m' =>
+          PostPred bs1 bs2 (fiPtr2 bs1.length) (fiPtrOut bs1.length bs2.length)
+            (BitVec.ofNat 64 n) rc ∧
+          (bytes 0#64 bs1 ⋆ bytes (fiPtr2 bs1.length) bs2 ⋆
+            region (fiPtrOut bs1.length bs2.length) n) m') := by
+  intro entry ext
+  have hf : f.Wf := hren ▸ Func.renorm_wf f
+  let entrySpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+    fun (p1, len1, p2, len2, po, n, ()) m Q _ =>
+      ∃ (bs1 bs2 : List UInt8) (R : Mem 64 → Prop),
+        p1 = 0#64 ∧ len1 = BitVec.ofNat 64 bs1.length ∧ len2 = BitVec.ofNat 64 bs2.length ∧
+        bs1.length < 2 ^ 64 ∧ bs2.length < 2 ^ 64 ∧ po.toNat + n.toNat < 2 ^ 64 ∧
+        (bytes 0#64 bs1 ⋆ bytes p2 bs2 ⋆ region po n.toNat ⋆ R) m ∧
+        ∀ r m', PostPred bs1 bs2 p2 po n r →
+          (bytes 0#64 bs1 ⋆ bytes p2 bs2 ⋆ region po n.toNat ⋆ R) m' → Q (r, ()) m'
+  let Γ' := linkEntryEnv M Γ entry ext entrySpec
+  have hOk : ModuleOk Γ' (linkEntry M entry ext) := by
+    refine moduleOk_linkEntry hM hEx hFresh hExtMem hf hCalls ?_
+    rintro ⟨p1, len1, p2, len2, po, n, ⟨⟩⟩ m Q X
+      ⟨bs1, bs2, R, rfl, rfl, rfl, hbs1, hbs2, hpo_fit, hm, hQ⟩
+    exact wrap6_wp_of_reify hren hreify _ PostPred hZero
+      (fun bs1' bs2' p2' po' n' R' m' Q' X' h16 hb1 hb2 hpo' hpad' hm' hQ' =>
+        fiEntryWrapEnv_has_ext entry ext entrySpec _ _ m' Q' X'
+          (hCall bs1' bs2' p2' po' n' R' m' Q' X' h16 hb1 hb2 hpo' hpad' hm' hQ'))
+      bs1 bs2 p2 po n R m Q X hbs1 hbs2 hpo_fit hm hQ
+  refine ⟨Γ', hOk, ⟨⟨rfl, rfl⟩, fun bs1 bs2 n _ hfit => ?_⟩⟩
+  have hMem : entry ∈ (linkEntry M entry ext).fns := entry_mem_linkEntry M entry ext
+  have hn : (BitVec.ofNat 64 n).toNat = n := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hm := fiInitMem_to_regions (bs1 := bs1) (bs2 := bs2) (n := n) (by omega)
+  refine hOk.ofModule.wp_mem hMem ⟨List.mem_append_left _ (List.mem_map_of_mem hMem),
+    linkEntryEnv_entry ⟨bs1, bs2, emp, rfl, rfl, rfl, by omega, by omega,
+      fiPtrOut_n_fit hfit, ?_, ?_⟩⟩
+  · rw [hn, Std.ExtHashMap.sep_emp]; exact hm
+  · intro r m' hpost hm'
+    rw [hn, Std.ExtHashMap.sep_emp] at hm'
+    exact ⟨hpost, hm'⟩
 
 end LeanQbe.T.Examples.FastInterp

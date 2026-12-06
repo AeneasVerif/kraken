@@ -1192,4 +1192,626 @@ public theorem runFastInterpPacked_eq_expected (V : Verified6) (pp : PackedProg)
   rw [runFastInterpPackedWith_eq]
   exact runFastInterp_eq_expected V bs1 bs2 n hPre hFit expected hPost
 
+/-! ## 7. Multi-Signature, `out`-Less, and Multi-Entry `Verified (Sig : List Ty)` -/
+
+/-- `MemRefines` holds for any raw `ByteArray` `< USize.size` against `(mem.data.toList).At 0`. -/
+public theorem byteArray_refines_at0 (mem : ByteArray) (hfit : mem.size < USize.size) :
+    MemRefines mem (mem.data.toList.At 0#64) := by
+  have h := initMemRaw_refines mem ByteArray.empty 0 (by simpa using hfit)
+  have hem : initMemRaw mem ByteArray.empty 0 = mem := by
+    apply ByteArray.ext
+    apply Array.toList_inj.mp
+    simpa using initMemRaw_data_toList mem ByteArray.empty 0
+  rw [hem] at h
+  simpa [p1] using h
+
+private theorem encTup_cast_sig {ts Sig : List Ty} (h : ts = Sig) (xs : Tup Val Sig) :
+    encTup (h ▸ xs) = encTup xs := by
+  cases h; rfl
+
+/-- Multi-signature canonical `base = 0` specification package for any argument signature
+`Sig : List Ty` returning `[i64]` over an arbitrary initial byte image `bs.At 0#64` (covering
+`0`-buffer stateless calls with `bs = []`, `out`-less `1`/`2`-buffer calls, and `N`-buffer calls
+without synthetic 6-argument wrappers). -/
+public structure SpecAt (Sig : List Ty) (Γ : Env) (M : Module) (fn : Fn)
+    (Pre : Tup Val Sig → List UInt8 → Prop)
+    (Post : Tup Val Sig → List UInt8 → BitVec 64 → Mem 64 → Prop) : Prop where
+  sig : fn.as = Sig ∧ fn.rs = [i64]
+  wp  : ∀ (args : Tup Val Sig) (bs : List UInt8),
+    Pre args bs → bs.length < 2 ^ 64 →
+    Func.wp (Env.ofModule M Γ) fn.body
+      (sig.1 ▸ args) (bs.At 0#64)
+      (fun r m' => Post args bs (sig.2 ▸ r).1 m')
+      (fun _ _ _ _ => False)
+
+/-- Stateless (`0`-buffer, `bs = []`) specialization of `SpecAt Sig` for pure register-only
+entrypoints `fn : Sig → [i64]`. -/
+@[expose] public def Spec0At (Sig : List Ty) (Γ : Env) (M : Module) (fn : Fn)
+    (Pre : Tup Val Sig → Prop)
+    (Post : Tup Val Sig → BitVec 64 → Mem 64 → Prop) : Prop :=
+  SpecAt Sig Γ M fn
+    (fun args bs => bs = [] ∧ Pre args)
+    (fun args _ rc m' => Post args rc m')
+
+/-- Canonical `out`-less 4-argument `base = 0` IR tuple `(0, len1, len1, len2)` for stateless
+2-buffer functions (such as `RegexC0` `(hayPtr, hayLen, patPtr, patLen)` with `0` workspace). -/
+@[expose] public def canon4Args (len1 len2 : Nat) : Tup Val [i64, i64, i64, i64] :=
+  (p1, p2 len1, p2 len1, BitVec.ofNat 64 len2, ())
+
+/-- `out`-less 2-buffer (`bs1 ++ bs2`) specification package for 4-argument `[i64×4] → [i64]`
+entrypoints without artificial `po`/`outlen` scratch arguments. -/
+public structure Spec4At (Γ : Env) (M : Module) (fn : Fn)
+    (Pre : List UInt8 → List UInt8 → Prop)
+    (Post : List UInt8 → List UInt8 → BitVec 64 → Mem 64 → Prop) : Prop where
+  sig : fn.as = [i64, i64, i64, i64] ∧ fn.rs = [i64]
+  wp  : ∀ bs1 bs2, Pre bs1 bs2 → bs1.length + bs2.length < 2 ^ 64 →
+    Func.wp (Env.ofModule M Γ) fn.body
+      (sig.1 ▸ canon4Args bs1.length bs2.length)
+      ((bs1 ++ bs2).At 0#64)
+      (fun r m' => Post bs1 bs2 (sig.2 ▸ r).1 m')
+      (fun _ _ _ _ => False)
+
+/-- Embed an `out`-less `Spec4At` contract into `SpecAt [i64, i64, i64, i64]`. -/
+public theorem Spec4At.toSpecAt {Γ : Env} {M : Module} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Prop}
+    {Post : List UInt8 → List UInt8 → BitVec 64 → Mem 64 → Prop}
+    (h : Spec4At Γ M fn Pre Post) :
+    SpecAt [i64, i64, i64, i64] Γ M fn
+      (fun args bs => ∃ bs1 bs2, bs = bs1 ++ bs2 ∧
+        args = canon4Args bs1.length bs2.length ∧ Pre bs1 bs2)
+      (fun args bs rc m' => ∀ bs1 bs2,
+        bs = bs1 ++ bs2 → args = canon4Args bs1.length bs2.length →
+        Post bs1 bs2 rc m') where
+  sig := h.sig
+  wp := by
+    rintro _ _ ⟨bs1, bs2, rfl, rfl, hPre⟩ hfit
+    rw [List.length_append] at hfit
+    exact wp_mono
+      (fun r m' hP bs1' bs2' hbs hargs => by
+        have hfit' : bs1'.length + bs2'.length < 2 ^ 64 := by
+          have hl := congrArg List.length hbs
+          rw [List.length_append, List.length_append] at hl; omega
+        have hp2_eq : p2 bs1.length = p2 bs1'.length := congrArg (fun x => x.2.1) hargs
+        have hlen1_eq : bs1.length = bs1'.length := by
+          have ht := congrArg BitVec.toNat hp2_eq
+          unfold p2 at ht
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
+            BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at ht
+          exact ht
+        obtain ⟨rfl, rfl⟩ := List.append_inj hbs hlen1_eq
+        exact hP)
+      (fun _ _ _ _ hx => hx) _ _ (h.wp bs1 bs2 hPre hfit)
+
+/-- Embed any `Spec6At` contract into `SpecAt [i64, i64, i64, i64, i64, i64]`. -/
+public theorem Spec6At.toSpecAt {Γ : Env} {M : Module} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Nat → Prop}
+    {Post : List UInt8 → List UInt8 → Nat → BitVec 64 → Mem 64 → Prop}
+    (h : Spec6At Γ M fn Pre Post) :
+    SpecAt [i64, i64, i64, i64, i64, i64] Γ M fn
+      (fun args bs => ∃ bs1 bs2 n,
+        bs = bs1 ++ bs2 ++ List.replicate n 0 ∧
+        args = canonArgs bs1.length bs2.length n ∧ Pre bs1 bs2 n)
+      (fun args bs rc m' => ∀ bs1 bs2 n,
+        bs = bs1 ++ bs2 ++ List.replicate n 0 →
+        args = canonArgs bs1.length bs2.length n →
+        Post bs1 bs2 n rc m') where
+  sig := h.sig
+  wp := by
+    rintro _ _ ⟨bs1, bs2, n, rfl, rfl, hPre⟩ hfit
+    rw [List.length_append, List.length_append, List.length_replicate] at hfit
+    exact wp_mono
+      (fun r m' hP bs1' bs2' n' hbs hargs => by
+        have hlen_all := congrArg List.length hbs
+        rw [List.length_append, List.length_append, List.length_replicate,
+          List.length_append, List.length_append, List.length_replicate] at hlen_all
+        have hp2_eq : p2 bs1.length = p2 bs1'.length := congrArg (fun x => x.2.1) hargs
+        have hl2_eq : BitVec.ofNat 64 bs2.length = BitVec.ofNat 64 bs2'.length :=
+          congrArg (fun x => x.2.2.2.1) hargs
+        have hlen1_eq : bs1.length = bs1'.length := by
+          have ht := congrArg BitVec.toNat hp2_eq
+          unfold p2 at ht
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
+            BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at ht
+          exact ht
+        have hlen2_eq : bs2.length = bs2'.length := by
+          have ht := congrArg BitVec.toNat hl2_eq
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
+            BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at ht
+          exact ht
+        have hn_eq : n = n' := by omega
+        subst hn_eq
+        obtain ⟨hbs12, _⟩ := List.append_inj hbs (by
+          rw [List.length_append, List.length_append, hlen1_eq, hlen2_eq])
+        obtain ⟨rfl, rfl⟩ := List.append_inj hbs12 hlen1_eq
+        exact hP)
+      (fun _ _ _ _ hx => hx) _ _ (h.wp bs1 bs2 n hPre hfit)
+
+/-- Multi-entry bytecode refinement proposition witnessing that `P` is a well-formed, closed, sound
+compilation (possibly followed by `FastInterp.fuse`) of `M`. -/
+public structure VerifiedModProp (M : Module) (P : Prog) : Prop where
+  wf : Prog.wf P = true
+  closed : P.closed = true
+  fnSpec : ∀ {g : Fn}, g ∈ M.fns →
+    ∃ idx info, P.findFn g.name = some idx ∧ P.fns[idx]? = some info ∧
+      info.arity.toNat = g.as.length
+  compileSound : ∀ {g : Fn} {fuel : Nat} {args : Tup Val g.as} {m : Mem 64}
+    {res : Tup Val g.rs} {m' : Mem 64},
+    g ∈ M.fns → interpFn M fuel g args m = .ok res m' →
+    ∃ steps, AVM.run P steps (AVM.init P g.name (encTup args) m) = .done (encTup res) m'
+
+public theorem VerifiedModProp.ofCompile {M : Module} {P : Prog}
+    (hc : compile M = .ok P) : VerifiedModProp M P where
+  wf := compile_wf hc
+  closed := compile_closed hc
+  fnSpec := by
+    intro g hg
+    rcases compile_fn_info hc hg with
+      ⟨idx, info, _, hpfns, _, hfind, _, _, _, _, _, _, _, _, _, harEq, _, _, _, _⟩
+    exact ⟨idx, info, hfind, hpfns, harEq⟩
+  compileSound := fun hg hrun => compile_sound hc hg hrun
+
+public theorem VerifiedModProp.fuse {M : Module} {P : Prog}
+    (hm : VerifiedModProp M P) : VerifiedModProp M (FastInterp.fuse P) where
+  wf := fuse_wf P hm.wf
+  closed := fuse_closed P hm.closed
+  fnSpec := by
+    intro g hg
+    obtain ⟨idx, info, hfind, hget, har⟩ := hm.fnSpec hg
+    have hs := fuse_fn_spec P g.name hfind hget
+    exact ⟨idx, _, hs.1, hs.2.1, by rw [hs.2.2.1]; exact har⟩
+  compileSound := by
+    intro g fuel args m res m' hg hrun
+    obtain ⟨steps, hrunA⟩ := hm.compileSound hg hrun
+    exact fuse_sound hm.wf hrunA
+
+/-- Multi-entry compiled bytecode module bundle (`<= std3`, zero kernel evaluation of `compile`):
+compiles, fuses, and packs a multi-function `Module` **once** and supports extracting verified
+entrypoints `Verified Sig` at arbitrary signatures `Sig : List Ty` by symbol name. -/
+public structure VerifiedMod where
+  M : Module
+  P : Prog
+  hMod : VerifiedModProp M P
+
+/-- Build a multi-entry `VerifiedMod` from `hc : compile M = .ok P` (`0` kernel unfolding). -/
+@[expose] public def VerifiedMod.ofCompile {M : Module} {P : Prog}
+    (hc : compile M = .ok P) : VerifiedMod :=
+  { M := M, P := P, hMod := VerifiedModProp.ofCompile hc }
+
+/-- Apply a precomputed `P' = FastInterp.fuse VM.P` to a multi-entry `VerifiedMod`. -/
+@[expose] public def VerifiedMod.fuseWith (VM : VerifiedMod) (P' : Prog)
+    (hP : P' = FastInterp.fuse VM.P) : VerifiedMod :=
+  { M := VM.M, P := P', hMod := hP.symm ▸ VerifiedModProp.fuse VM.hMod }
+
+/-- Apply verified superinstruction fusion (`FastInterp.fuse`) once to a `VerifiedMod`. -/
+@[expose] public def VerifiedMod.fuse (VM : VerifiedMod) : VerifiedMod :=
+  VM.fuseWith (FastInterp.fuse VM.P) rfl
+
+/-- Pack `VM.P` once into a `PackedProg` shared across all entrypoints of `VM`. -/
+@[expose] public def VerifiedMod.pack64 (VM : VerifiedMod) : PackedProg :=
+  packProg VM.P
+
+/-- Multi-signature abstract bytecode refinement bundle witnessing that `P` is a well-formed,
+closed, sound compilation (possibly followed by `FastInterp.fuse`) of `M` satisfying `(Pre, Post)`
+at `fn : Sig → [i64]`. -/
+public structure VerifiedProgAt (Sig : List Ty) (M : Module) (P : Prog) (fn : Fn)
+    (Pre : Tup Val Sig → List UInt8 → Prop)
+    (Post : Tup Val Sig → List UInt8 → BitVec 64 → Mem 64 → Prop) : Prop where
+  wf : Prog.wf P = true
+  closed : P.closed = true
+  fnSpec : ∀ {g : Fn}, g ∈ M.fns →
+    ∃ idx info, P.findFn g.name = some idx ∧ P.fns[idx]? = some info ∧
+      info.arity.toNat = g.as.length
+  compileSound : ∀ {g : Fn} {fuel : Nat} {args : Tup Val g.as} {m : Mem 64}
+    {res : Tup Val g.rs} {m' : Mem 64},
+    g ∈ M.fns → interpFn M fuel g args m = .ok res m' →
+    ∃ steps, AVM.run P steps (AVM.init P g.name (encTup args) m) = .done (encTup res) m'
+  avmSpec : ∀ (args : Tup Val Sig) (bs : List UInt8),
+    Pre args bs → bs.length < 2 ^ 64 →
+    ∃ (steps : Nat) (rc : BitVec 64) (m' : Mem 64),
+      AVM.run P steps (AVM.init P fn.name (encTup args) (bs.At 0#64)) =
+        .done [UInt64.ofBitVec rc] m' ∧
+      Post args bs rc m'
+
+/-- Build `VerifiedProgAt Sig` from a shared multi-entry `VerifiedMod` and `SpecAt Sig`. -/
+public theorem VerifiedMod.progAt {Sig : List Ty} {Γ : Env}
+    (VM : VerifiedMod) {fn : Fn}
+    {Pre : Tup Val Sig → List UInt8 → Prop}
+    {Post : Tup Val Sig → List UInt8 → BitVec 64 → Mem 64 → Prop}
+    (hM : ModuleOk Γ VM.M) (hext : VM.M.externs = []) (hfn : fn ∈ VM.M.fns)
+    (hspec : SpecAt Sig Γ VM.M fn Pre Post) :
+    VerifiedProgAt Sig VM.M VM.P fn Pre Post where
+  wf := VM.hMod.wf
+  closed := VM.hMod.closed
+  fnSpec := VM.hMod.fnSpec
+  compileSound := VM.hMod.compileSound
+  avmSpec := by
+    intro args bs hPre hfit64
+    have hwp := hspec.wp args bs hPre hfit64
+    obtain ⟨fuel, res, m', hrun, hpost⟩ := interpFn_terminates_of_wp hM hext hfn hwp
+    have hAVM := VM.hMod.compileSound hfn hrun
+    rw [encTup_cast_sig hspec.sig.1, encTup_ret_i64 hspec.sig.2] at hAVM
+    obtain ⟨steps, hrunAVM⟩ := hAVM
+    exact ⟨steps, (hspec.sig.2 ▸ res).1, m', hrunAVM, hpost⟩
+
+/-- Post-compile superinstruction fusion preserves `VerifiedProgAt Sig` (`<= std3`). -/
+public theorem VerifiedProgAt.fuse {Sig : List Ty} {M : Module} {P : Prog} {fn : Fn}
+    {Pre : Tup Val Sig → List UInt8 → Prop}
+    {Post : Tup Val Sig → List UInt8 → BitVec 64 → Mem 64 → Prop}
+    (hr : VerifiedProgAt Sig M P fn Pre Post) :
+    VerifiedProgAt Sig M (FastInterp.fuse P) fn Pre Post where
+  wf := fuse_wf P hr.wf
+  closed := fuse_closed P hr.closed
+  fnSpec := by
+    intro g hg
+    obtain ⟨idx, info, hfind, hget, har⟩ := hr.fnSpec hg
+    have hs := fuse_fn_spec P g.name hfind hget
+    exact ⟨idx, _, hs.1, hs.2.1, by rw [hs.2.2.1]; exact har⟩
+  compileSound := by
+    intro g fuel args m res m' hg hrun
+    obtain ⟨steps, hrunA⟩ := hr.compileSound hg hrun
+    exact fuse_sound hr.wf hrunA
+  avmSpec := by
+    intro args bs hPre hfit64
+    obtain ⟨steps, rc, m', hrunA, hpost⟩ := hr.avmSpec args bs hPre hfit64
+    obtain ⟨steps', hrunA'⟩ := fuse_sound hr.wf hrunA
+    exact ⟨steps', rc, m', hrunA', hpost⟩
+
+/-- Proof-carrying multi-signature FastInterp bundle (`<= std3`, zero runtime `Nat` fuel)
+parameterized by `Sig : List Ty` (generalizing `Verified6` to arbitrary argument lists, `0`-buffer
+stateless calls, `out`-less `Spec4At` calls, and multi-entry modules). -/
+public structure Verified (Sig : List Ty) where
+  M : Module
+  P : Prog
+  fn : Fn
+  entryIdx : Nat
+  entryInfo : FnInfo
+  Pre : Tup Val Sig → List UInt8 → Prop
+  Post : Tup Val Sig → List UInt8 → BitVec 64 → Mem 64 → Prop
+  hComp : VerifiedProgAt Sig M P fn Pre Post
+  hfn : fn ∈ M.fns
+  hSig : fn.as = Sig ∧ fn.rs = [i64]
+  hFind : P.findFn fn.name = some entryIdx
+  hEntry : P.fns[entryIdx]? = some entryInfo
+  hHalts : ∀ (args : Tup Val Sig) (mem0 : ByteArray),
+    Pre args mem0.data.toList →
+    mem0.size < USize.size →
+    VM.SafeHalts P (initVMState entryInfo (encTup args) mem0)
+  hSound : ∀ (args : Tup Val Sig) (mem0 : ByteArray)
+    (_hPre : Pre args mem0.data.toList)
+    (_hFit : mem0.size < USize.size)
+    (hs : VM.SafeHalts P (initVMState entryInfo (encTup args) mem0)),
+    let s0 := initVMState entryInfo (encTup args) mem0
+    let res := VM.runSafe P s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hs
+    ∃ (rc : UInt64) (m' : Mem 64),
+      res.1 = [rc] ∧ MemRefines res.2 m' ∧
+      Post args mem0.data.toList rc.toBitVec m'
+
+public theorem verifiedMod_findFn (VM : VerifiedMod) {fn : Fn} (hfn : fn ∈ VM.M.fns) :
+    VM.P.findFn fn.name = some ((VM.P.findFn fn.name).getD 0) := by
+  obtain ⟨idx, _, hfind, _⟩ := VM.hMod.fnSpec hfn
+  simp [hfind]
+
+public theorem verifiedMod_entryInfo (VM : VerifiedMod) {fn : Fn} (hfn : fn ∈ VM.M.fns) :
+    let idx := (VM.P.findFn fn.name).getD 0
+    VM.P.fns[idx]? = some (VM.P.fns[idx]?.getD default) := by
+  obtain ⟨idx, info, hfind, hpfns, _⟩ := VM.hMod.fnSpec hfn
+  simp [hfind, hpfns]
+
+private theorem verifiedProgAt_core {Sig : List Ty} {M : Module} {P : Prog} {fn : Fn}
+    {Pre : Tup Val Sig → List UInt8 → Prop}
+    {Post : Tup Val Sig → List UInt8 → BitVec 64 → Mem 64 → Prop}
+    (hr : VerifiedProgAt Sig M P fn Pre Post)
+    (hfn : fn ∈ M.fns) (hSig : fn.as = Sig ∧ fn.rs = [i64])
+    {entryIdx : Nat} {entryInfo : FnInfo}
+    (hFind : P.findFn fn.name = some entryIdx)
+    (hEntry : P.fns[entryIdx]? = some entryInfo)
+    (args : Tup Val Sig) (mem0 : ByteArray)
+    (hPre : Pre args mem0.data.toList)
+    (hFit : mem0.size < USize.size) :
+    ∃ (hs : VM.SafeHalts P (initVMState entryInfo (encTup args) mem0)),
+      let s0 := initVMState entryInfo (encTup args) mem0
+      let res := VM.runSafe P s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hs
+      ∃ (rc : UInt64) (m' : Mem 64),
+        res.1 = [rc] ∧ MemRefines res.2 m' ∧
+        Post args mem0.data.toList rc.toBitVec m' := by
+  have husize : USize.size ≤ 2 ^ 64 := USize.size_le
+  have hl : mem0.data.toList.length = mem0.size := Array.length_toList
+  have hfit64 : mem0.data.toList.length < 2 ^ 64 := by omega
+  obtain ⟨steps, rc, m', hrunAVM, hpost⟩ := hr.avmSpec args mem0.data.toList hPre hfit64
+  obtain ⟨idx', info', hfind', hpfns', harEq⟩ := hr.fnSpec hfn
+  have hidxEq : entryIdx = idx' := Option.some.inj (hFind.symm.trans hfind')
+  subst hidxEq
+  have hinfoEq : entryInfo = info' := Option.some.inj (hEntry.symm.trans hpfns')
+  subst hinfoEq
+  have hargsLen : (encTup args).length ≤ entryInfo.arity.toNat := by
+    rw [encTup_length, harEq, hSig.1]; exact Nat.le_refl _
+  have hmemRef : MemRefines mem0 (mem0.data.toList.At 0#64) := byteArray_refines_at0 mem0 hFit
+  have hRel := stateRel_of_init hr.wf hr.closed hFind hEntry hargsLen hFit hmemRef
+  obtain ⟨hs, hrs, href'⟩ := vm_refines hr.wf hRel hrunAVM
+  refine ⟨hs, UInt64.ofBitVec rc, m', hrs, href', ?_⟩
+  rw [entry_u64_ofBitVec_toBitVec]
+  exact hpost
+
+/-- `SafeHalts` proof obligation from any `VerifiedProgAt Sig` witness. -/
+public theorem verifiedProgAt_halts {Sig : List Ty} {M : Module} {P : Prog} {fn : Fn}
+    {Pre : Tup Val Sig → List UInt8 → Prop}
+    {Post : Tup Val Sig → List UInt8 → BitVec 64 → Mem 64 → Prop}
+    (hr : VerifiedProgAt Sig M P fn Pre Post)
+    (hfn : fn ∈ M.fns) (hSig : fn.as = Sig ∧ fn.rs = [i64])
+    {entryIdx : Nat} {entryInfo : FnInfo}
+    (hFind : P.findFn fn.name = some entryIdx)
+    (hEntry : P.fns[entryIdx]? = some entryInfo) :
+    ∀ (args : Tup Val Sig) (mem0 : ByteArray),
+      Pre args mem0.data.toList →
+      mem0.size < USize.size →
+      VM.SafeHalts P (initVMState entryInfo (encTup args) mem0) :=
+  fun args mem0 hPre hFit =>
+    (verifiedProgAt_core hr hfn hSig hFind hEntry args mem0 hPre hFit).1
+
+/-- End-to-end soundness proof obligation from any `VerifiedProgAt Sig` witness. -/
+public theorem verifiedProgAt_sound {Sig : List Ty} {M : Module} {P : Prog} {fn : Fn}
+    {Pre : Tup Val Sig → List UInt8 → Prop}
+    {Post : Tup Val Sig → List UInt8 → BitVec 64 → Mem 64 → Prop}
+    (hr : VerifiedProgAt Sig M P fn Pre Post)
+    (hfn : fn ∈ M.fns) (hSig : fn.as = Sig ∧ fn.rs = [i64])
+    {entryIdx : Nat} {entryInfo : FnInfo}
+    (hFind : P.findFn fn.name = some entryIdx)
+    (hEntry : P.fns[entryIdx]? = some entryInfo) :
+    ∀ (args : Tup Val Sig) (mem0 : ByteArray)
+      (_hPre : Pre args mem0.data.toList)
+      (_hFit : mem0.size < USize.size)
+      (hs : VM.SafeHalts P (initVMState entryInfo (encTup args) mem0)),
+      let s0 := initVMState entryInfo (encTup args) mem0
+      let res := VM.runSafe P s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hs
+      ∃ (rc : UInt64) (m' : Mem 64),
+        res.1 = [rc] ∧ MemRefines res.2 m' ∧
+        Post args mem0.data.toList rc.toBitVec m' := by
+  intro args mem0 hPre hFit hs
+  obtain ⟨hs0, rc, m', hrs, href, hpost⟩ :=
+    verifiedProgAt_core hr hfn hSig hFind hEntry args mem0 hPre hFit
+  have hirr := runSafe_irrel hs hs0
+  exact ⟨rc, m', (congrArg Prod.fst hirr).trans hrs, (congrArg Prod.snd hirr) ▸ href, hpost⟩
+
+/-- Extract a verified entrypoint `Verified Sig` for `fn` from a shared multi-entry `VerifiedMod`
+without re-running `FastInterp.compile` or `FastInterp.fuse`. -/
+@[expose] public def VerifiedMod.entry {Sig : List Ty} {Γ : Env}
+    (VM : VerifiedMod) {fn : Fn}
+    {Pre : Tup Val Sig → List UInt8 → Prop}
+    {Post : Tup Val Sig → List UInt8 → BitVec 64 → Mem 64 → Prop}
+    (hM : ModuleOk Γ VM.M) (hext : VM.M.externs = []) (hfn : fn ∈ VM.M.fns)
+    (hspec : SpecAt Sig Γ VM.M fn Pre Post) : Verified Sig :=
+  let entryIdx := (VM.P.findFn fn.name).getD 0
+  let entryInfo := VM.P.fns[entryIdx]?.getD default
+  let hFind := verifiedMod_findFn VM hfn
+  let hEntry := verifiedMod_entryInfo VM hfn
+  let hComp := VM.progAt hM hext hfn hspec
+  { M := VM.M
+    P := VM.P
+    fn := fn
+    entryIdx := entryIdx
+    entryInfo := entryInfo
+    Pre := Pre
+    Post := Post
+    hComp := hComp
+    hfn := hfn
+    hSig := hspec.sig
+    hFind := hFind
+    hEntry := hEntry
+    hHalts := verifiedProgAt_halts hComp hfn hspec.sig hFind hEntry
+    hSound := verifiedProgAt_sound hComp hfn hspec.sig hFind hEntry }
+
+/-- Build a multi-signature `Verified Sig` directly from `SpecAt Sig`, `ModuleOk`, and
+`hc : compile M = .ok P` (`0` kernel unfolding of `compile`). -/
+@[expose] public def Verified.ofSpec {Sig : List Ty} {Γ : Env} {M : Module} {fn : Fn}
+    {Pre : Tup Val Sig → List UInt8 → Prop}
+    {Post : Tup Val Sig → List UInt8 → BitVec 64 → Mem 64 → Prop}
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : SpecAt Sig Γ M fn Pre Post)
+    {P : Prog} (hc : compile M = .ok P) : Verified Sig :=
+  (VerifiedMod.ofCompile hc).entry hM hext hfn hspec
+
+/-- Build an `out`-less 2-buffer `Verified [i64, i64, i64, i64]` directly from `Spec4At`. -/
+@[expose] public def Verified.ofSpec4 {Γ : Env} {M : Module} {fn : Fn}
+    {Pre : List UInt8 → List UInt8 → Prop}
+    {Post : List UInt8 → List UInt8 → BitVec 64 → Mem 64 → Prop}
+    (hM : ModuleOk Γ M) (hext : M.externs = []) (hfn : fn ∈ M.fns)
+    (hspec : Spec4At Γ M fn Pre Post)
+    {P : Prog} (hc : compile M = .ok P) : Verified [i64, i64, i64, i64] :=
+  Verified.ofSpec hM hext hfn hspec.toSpecAt hc
+
+/-- Apply a precomputed `P' = FastInterp.fuse V.P` to any `V : Verified Sig`. -/
+@[expose] public def Verified.fuseWith {Sig : List Ty} (V : Verified Sig) (P' : Prog)
+    (hP : P' = FastInterp.fuse V.P) : Verified Sig :=
+  let entryInfo' := P'.fns[V.entryIdx]?.getD default
+  let hComp' := hP.symm ▸ VerifiedProgAt.fuse V.hComp
+  let hFind' := hP.symm ▸ fuse_findFn V.hFind V.hEntry
+  let hEntry' := fuseWith_entryInfo V.hFind V.hEntry hP
+  { M := V.M
+    P := P'
+    fn := V.fn
+    entryIdx := V.entryIdx
+    entryInfo := entryInfo'
+    Pre := V.Pre
+    Post := V.Post
+    hComp := hComp'
+    hfn := V.hfn
+    hSig := V.hSig
+    hFind := hFind'
+    hEntry := hEntry'
+    hHalts := verifiedProgAt_halts hComp' V.hfn V.hSig hFind' hEntry'
+    hSound := verifiedProgAt_sound hComp' V.hfn V.hSig hFind' hEntry' }
+
+/-- Apply verified superinstruction fusion (`FastInterp.fuse`) to any `V : Verified Sig`. -/
+@[expose] public def Verified.fuse {Sig : List Ty} (V : Verified Sig) : Verified Sig :=
+  V.fuseWith (FastInterp.fuse V.P) rfl
+
+/-- Pack `V.P` into a `PackedProg` (`checkPacked` validated at runtime). -/
+@[expose] public def Verified.pack64 {Sig : List Ty} (V : Verified Sig) : PackedProg :=
+  packProg V.P
+
+/-- Execute `V : Verified Sig` at canonical `base = 0` via fuel-free `VM.runSafe` on `mem0`,
+passing `(rc, finalMem)` directly to continuation `k` without copying memory. -/
+@[expose] public def runVerifiedWith {Sig : List Ty} {α : Type} (V : Verified Sig)
+    (args : Tup Val Sig) (mem0 : ByteArray)
+    (hPre : V.Pre args mem0.data.toList)
+    (hFit : mem0.size < USize.size)
+    (k : UInt64 → ByteArray → α) : α :=
+  let s0 := initVMState V.entryInfo (encTup args) mem0
+  let res := VM.runSafe V.P s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount
+    (V.hHalts args mem0 hPre hFit)
+  k (res.1.headD 0) res.2
+
+/-- Return-code-only execution for `V : Verified Sig` on `mem0`. -/
+@[expose] public def runVerifiedRc {Sig : List Ty} (V : Verified Sig)
+    (args : Tup Val Sig) (mem0 : ByteArray)
+    (hPre : V.Pre args mem0.data.toList)
+    (hFit : mem0.size < USize.size) : UInt64 :=
+  runVerifiedWith V args mem0 hPre hFit fun rc _ => rc
+
+/-- Stateless (`0`-buffer, `ByteArray.empty`) return-code runner for `Spec0At` bundles. -/
+@[expose] public def runVerified0Rc {Sig : List Ty} (V : Verified Sig)
+    (args : Tup Val Sig)
+    (hPre : V.Pre args []) : UInt64 :=
+  have h0 : ByteArray.empty.size < USize.size := USize.size_pos
+  runVerifiedRc V args ByteArray.empty (by simpa using hPre) h0
+
+/-- `out`-less 2-buffer (`bs1 ++ bs2`) return-code runner for `Verified.ofSpec4` bundles. -/
+@[expose] public def runVerified4Rc (V : Verified [i64, i64, i64, i64])
+    (bs1 bs2 : ByteArray)
+    (hPre : V.Pre (canon4Args bs1.size bs2.size) (bs1 ++ bs2).data.toList)
+    (hFit : bs1.size + bs2.size < USize.size) : UInt64 :=
+  runVerifiedRc V (canon4Args bs1.size bs2.size) (bs1 ++ bs2) hPre
+    (by rw [ByteArray.size_append]; exact hFit)
+
+/-- End-to-end soundness of `runVerifiedWith` for any signature `Sig : List Ty`. -/
+public theorem runVerifiedWith_sound {Sig : List Ty} {α : Type} (V : Verified Sig)
+    (args : Tup Val Sig) (mem0 : ByteArray)
+    (hPre : V.Pre args mem0.data.toList)
+    (hFit : mem0.size < USize.size)
+    (k : UInt64 → ByteArray → α) :
+    ∃ (rc : UInt64) (mem' : ByteArray) (m' : Mem 64),
+      runVerifiedWith V args mem0 hPre hFit k = k rc mem' ∧
+      mem'.size = mem0.size ∧
+      MemRefines mem' m' ∧
+      V.Post args mem0.data.toList rc.toBitVec m' := by
+  let s0 := initVMState V.entryInfo (encTup args) mem0
+  have hs := V.hHalts args mem0 hPre hFit
+  obtain ⟨rc, m', hrs, href, hpost⟩ := V.hSound args mem0 hPre hFit hs
+  have hsz : (VM.runSafe V.P s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hs).2.size =
+      mem0.size := runSafe_mem_size hs
+  refine ⟨rc, (VM.runSafe V.P s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hs).2, m',
+    ?_, hsz, href, hpost⟩
+  dsimp only [runVerifiedWith]
+  change k ((VM.runSafe V.P s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hs).1.headD 0) _ = _
+  rw [hrs]; rfl
+
+/-- End-to-end postcondition soundness of `runVerifiedRc` for any signature `Sig : List Ty`. -/
+public theorem runVerifiedRc_post {Sig : List Ty} (V : Verified Sig)
+    (args : Tup Val Sig) (mem0 : ByteArray)
+    (hPre : V.Pre args mem0.data.toList)
+    (hFit : mem0.size < USize.size) :
+    ∃ (mem' : ByteArray) (m' : Mem 64),
+      mem'.size = mem0.size ∧
+      MemRefines mem' m' ∧
+      V.Post args mem0.data.toList
+        (runVerifiedRc V args mem0 hPre hFit).toBitVec m' := by
+  obtain ⟨rc, mem', m', heq, hsz, href, hpost⟩ :=
+    runVerifiedWith_sound V args mem0 hPre hFit (fun rc _ => rc)
+  have hrc : runVerifiedRc V args mem0 hPre hFit = rc := heq
+  rw [hrc]
+  exact ⟨mem', m', hsz, href, hpost⟩
+
+/-- Execute `V : Verified Sig` via pre-validated `(pp, hchk)` using `Pack64` for all linear
+memories `< 2^40`. -/
+@[expose] public def runVerifiedPackedCheckedWith {Sig : List Ty} {α : Type}
+    (V : Verified Sig) (pp : PackedProg) (hchk : checkPacked V.P pp = true)
+    (args : Tup Val Sig) (mem0 : ByteArray)
+    (hPre : V.Pre args mem0.data.toList)
+    (hFit : mem0.size < USize.size)
+    (k : UInt64 → ByteArray → α) : α :=
+  let s0 := initVMState V.entryInfo (encTup args) mem0
+  let hs := V.hHalts args mem0 hPre hFit
+  let res :=
+    if _hlt : s0.mem.size.toUInt64 < (0x10000000000 : UInt64) then
+      runPackedSafe V.P pp hchk s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hs
+    else
+      VM.runSafe V.P s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hs
+  k (res.1.headD 0) res.2
+
+/-- Execute `V : Verified Sig` via `Pack64` (`checkPacked V.P pp` validated at runtime, falling
+back safely to `VM.runSafe`). -/
+@[expose] public def runVerifiedPackedWith {Sig : List Ty} {α : Type}
+    (V : Verified Sig) (pp : PackedProg := V.pack64)
+    (args : Tup Val Sig) (mem0 : ByteArray)
+    (hPre : V.Pre args mem0.data.toList)
+    (hFit : mem0.size < USize.size)
+    (k : UInt64 → ByteArray → α) : α :=
+  if hchk : checkPacked V.P pp = true then
+    runVerifiedPackedCheckedWith V pp hchk args mem0 hPre hFit k
+  else
+    runVerifiedWith V args mem0 hPre hFit k
+
+/-- Return-code-only `Pack64` entry point for `V : Verified Sig`. -/
+@[expose] public def runVerifiedPackedRc {Sig : List Ty}
+    (V : Verified Sig) (pp : PackedProg := V.pack64)
+    (args : Tup Val Sig) (mem0 : ByteArray)
+    (hPre : V.Pre args mem0.data.toList)
+    (hFit : mem0.size < USize.size) : UInt64 :=
+  runVerifiedPackedWith V pp args mem0 hPre hFit fun rc _ => rc
+
+/-- Exact observational equivalence between `runVerifiedPackedWith` and `runVerifiedWith`. -/
+public theorem runVerifiedPackedWith_eq {Sig : List Ty} {α : Type}
+    (V : Verified Sig) (pp : PackedProg)
+    (args : Tup Val Sig) (mem0 : ByteArray)
+    (hPre : V.Pre args mem0.data.toList)
+    (hFit : mem0.size < USize.size)
+    (k : UInt64 → ByteArray → α) :
+    runVerifiedPackedWith V pp args mem0 hPre hFit k =
+    runVerifiedWith V args mem0 hPre hFit k := by
+  unfold runVerifiedPackedWith
+  split
+  · next hchk =>
+    unfold runVerifiedPackedCheckedWith runVerifiedWith
+    dsimp only
+    split
+    · next hlt =>
+      let s0 := initVMState V.entryInfo (encTup args) mem0
+      have hp := runPackedSafe_eq_runSafe_u64 V.P pp hchk
+        s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount (V.hHalts args mem0 hPre hFit) hlt
+      rw [hp]
+    · rfl
+  · rfl
+
+/-- End-to-end soundness of `runVerifiedPackedWith` for any signature `Sig : List Ty`. -/
+public theorem runVerifiedPackedWith_sound {Sig : List Ty} {α : Type}
+    (V : Verified Sig) (pp : PackedProg)
+    (args : Tup Val Sig) (mem0 : ByteArray)
+    (hPre : V.Pre args mem0.data.toList)
+    (hFit : mem0.size < USize.size)
+    (k : UInt64 → ByteArray → α) :
+    ∃ (rc : UInt64) (mem' : ByteArray) (m' : Mem 64),
+      runVerifiedPackedWith V pp args mem0 hPre hFit k = k rc mem' ∧
+      mem'.size = mem0.size ∧
+      MemRefines mem' m' ∧
+      V.Post args mem0.data.toList rc.toBitVec m' := by
+  rw [runVerifiedPackedWith_eq]
+  exact runVerifiedWith_sound V args mem0 hPre hFit k
+
+/-- End-to-end postcondition soundness of `runVerifiedPackedRc` for any `Sig : List Ty`. -/
+public theorem runVerifiedPackedRc_post {Sig : List Ty}
+    (V : Verified Sig) (pp : PackedProg)
+    (args : Tup Val Sig) (mem0 : ByteArray)
+    (hPre : V.Pre args mem0.data.toList)
+    (hFit : mem0.size < USize.size) :
+    ∃ (mem' : ByteArray) (m' : Mem 64),
+      mem'.size = mem0.size ∧
+      MemRefines mem' m' ∧
+      V.Post args mem0.data.toList
+        (runVerifiedPackedRc V pp args mem0 hPre hFit).toBitVec m' := by
+  dsimp only [runVerifiedPackedRc]
+  rw [runVerifiedPackedWith_eq]
+  exact runVerifiedRc_post V args mem0 hPre hFit
+
+
+
 end LeanQbe.T.FastInterp

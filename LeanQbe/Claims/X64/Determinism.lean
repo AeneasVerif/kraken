@@ -36,7 +36,7 @@ namespace LeanQbe.Claims.X64.Determinism
 public section
 
 open Kraken LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Amd64.Determinism LeanQbe.T.Wasm
-open LeanQbe.T.Examples.Kissat.Build.Amd64.Full
+open LeanQbe.T.Examples.Kissat.Build.Amd64.Full LeanQbe.T.Examples.Kissat.DetReloc
 open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Build.Amd64
 open LeanQbe.T.Examples.Vibesat.Src.Full
@@ -52,7 +52,7 @@ public theorem DetBuffersOk_def (inPtr workPtr : BitVec 64) (inLen workLen : Nat
       inPtr ≠ 0#64 ∧ workPtr ≠ 0#64 ∧ workPtr.toNat % 64 = 0 ∧
       inPtr.toNat + inLen + workLen + 2 ^ 40 < 2 ^ 64 ∧
       workPtr.toNat + inLen + workLen + 2 ^ 40 < 2 ^ 64 ∧
-      inLen + workLen < 2 ^ 56 := Iff.rfl
+      inLen + workLen < 2 ^ 56 := DetBuffersOk.iff _ _ _ _
 
 /-- SAT model bytes `[valsOff, valsOff + 2 * mv)` extracted from a solver work buffer. -/
 public theorem extractSolverModel_def (workPtr : BitVec 64) (workOut : List UInt8) :

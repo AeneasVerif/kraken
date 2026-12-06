@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Det.ClaimTypes
+public import LeanQbe.T.Examples.Kissat.DetReloc.SolverSpec
 public import LeanQbe.T.Det.Frame
 public import LeanQbe.T.Examples.Kissat.DetReloc.BoundaryCallees
 import Kraken.Mem

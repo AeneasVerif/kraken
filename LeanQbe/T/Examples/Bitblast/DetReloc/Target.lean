@@ -102,7 +102,7 @@ private theorem bvSolveBytes_lt128_eq {progPtr workPtr fuel : BitVec 64}
       (progPtr, BitVec.ofNat 64 progBytes.length, workPtr, BitVec.ofNat 64 workInit.length,
         fuel, ()) m = ((0#64, ()), m) := by
   have hwfit := hbuf.work_fit
-  have halign : 64 ∣ workPtr.toNat := Nat.dvd_of_mod_eq_zero hbuf.2.2.1
+  have halign : 64 ∣ workPtr.toNat := Nat.dvd_of_mod_eq_zero hbuf.work_align
   have hgen : ∀ (nm : Sym) (as rs : List Ty) (bd : Func as rs)
       (has : as = [i64, i64, i64, i64, i64]) (hrs : rs = [i64]),
       (⟨nm, as, rs, bd⟩ : Fn) =
@@ -125,10 +125,10 @@ private theorem bvSolveBytes_lt128_eq {progPtr workPtr fuel : BitVec 64}
       · c0_hstraight; exact ⟨rfl, rfl⟩
       · clear hc; c0_hstraight
         c0_hsplit
-        · exact absurd hc hbuf.1
+        · exact absurd hc hbuf.in_ne
         · clear hc; c0_hstraight
           c0_hsplit
-          · exact absurd hc hbuf.2.1
+          · exact absurd hc hbuf.work_ne
           · clear hc; c0_hstraight
             refine head_wp_jnz rfl
               (fun hc => False.elim
@@ -273,26 +273,8 @@ private theorem bvSolveBytesObs_reloc
 
 private theorem exists_bv_valid_placement {progLen wlen : Nat} (hfit : progLen + wlen < 2 ^ 56) :
     ∃ p : BitVec 64 × BitVec 64,
-      DetBuffersOk p.1 p.2 progLen wlen ∧ DisjointBytes p.1 progLen p.2 wlen := by
-  let progPtr₀ : BitVec 64 := 0x100000#64
-  let workNat := 0x100000 + ((progLen + 63) / 64) * 64
-  let workPtr₀ : BitVec 64 := BitVec.ofNat 64 workNat
-  have hwork_lt : workNat < 2 ^ 64 := by dsimp only [workNat]; omega
-  have hw_nat : workPtr₀.toNat = workNat := by
-    dsimp only [workPtr₀]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hwork_lt]
-  have hwork_ub : workNat ≤ 0x100000 + progLen + 63 := by dsimp only [workNat]; omega
-  have hp_nat : progPtr₀.toNat = 0x100000 := rfl
-  refine ⟨(progPtr₀, workPtr₀), ?_, .inr (.inr (.inl ?_))⟩
-  · refine ⟨by dsimp only [progPtr₀]; decide, ?_, ?_, ?_, ?_, hfit⟩
-    · intro h0
-      have h1 := congrArg BitVec.toNat h0
-      have h2 : (0#64 : BitVec 64).toNat = 0 := rfl
-      have hge : 0x100000 ≤ workNat := Nat.le_add_right _ _
-      rw [hw_nat, h2] at h1; omega
-    · rw [hw_nat]; dsimp only [workNat]; rw [Nat.add_mul_mod_self_right]
-    · rw [hp_nat]; omega
-    · rw [hw_nat]; omega
-  · rw [hw_nat, hp_nat]; dsimp only [workNat]; omega
+      DetBuffersOk p.1 p.2 progLen wlen ∧ DisjointBytes p.1 progLen p.2 wlen :=
+  DetBuffersOk.exists_canon hfit
 
 /-- Pure buffer-address-free Bitblast+Kissat observable via `detFunc_of_reloc`: depends solely on
 `(progBytes, workInit, fuel)`, invariant across all `DetBuffersOk` + `DisjointBytes` pairs. -/
@@ -316,7 +298,7 @@ theorem bv_solve_bytes_pure_det :
     fun pb wi fl =>
       if h : pb.length + wi.length < 2 ^ 56 then F_sub ⟨(pb, wi, fl), h⟩ else (0#64, 0#64, [])
   refine ⟨F, fun progBytes workInit fuel progPtr workPtr hbuf hdj => ?_⟩
-  have hfit := hbuf.2.2.2.2.2
+  have hfit := hbuf.total_lt
   dsimp only [F]
   simp only [hfit, ↓reduceDIte]
   exact hF ⟨(progBytes, workInit, fuel), hfit⟩ (progPtr, workPtr) ⟨hbuf, hdj⟩

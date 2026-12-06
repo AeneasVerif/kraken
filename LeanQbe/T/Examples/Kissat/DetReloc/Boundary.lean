@@ -1284,8 +1284,8 @@ public theorem kissat_solve_bytes_reloc
       exact ⟨wS1, wS2, hwl_s1, hwl_s2, hm_s1, hm_s2, hsc_12, fun hr => absurd hr h10⟩
   · have hw1_lt : wInit₁.length < 3456 := by omega
     have hw2_lt : wInit₂.length < 3456 := by omega
-    have hal1 : workPtr₁.toNat % 8 = 0 := by have := hbuf₁.workAlign64; omega
-    have hal2 : workPtr₂.toNat % 8 = 0 := by have := hbuf₂.workAlign64; omega
+    have hal1 : workPtr₁.toNat % 8 = 0 := by have := hbuf₁.work_align; omega
+    have hal2 : workPtr₂.toNat % 8 = 0 := by have := hbuf₂.work_align; omega
     have hr1 : res₁ = ((0#64, ()), m₁) := kissat_solve_bytes_lt3456_eq hal1 hw1_lt
     have hr2 : res₂ = ((0#64, ()), m₂) := kissat_solve_bytes_lt3456_eq hal2 hw2_lt
     have hdj_1 := bytes_At_inter_empty hbuf₁.in_fit hbuf₁.work_fit hdj₁
