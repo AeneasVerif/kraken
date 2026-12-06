@@ -473,29 +473,41 @@ theorem merge_two_records_to_region (p : BitVec 64) (r1 : Rec1) (r2 : Rec2)
 
 /-! ## 4. Negative error-message checks, mixed-TU filtering, keyword & `_pad0` collision -/
 
-/-- error: c0_record_bytes!: 'BadUnion' is a union (unions are unsupported) -/
+/-- error: c0_record_bytes!: struct 'ZeroFlex': struct 'ZeroFlex' has size 0 -/
 #guard_msgs in
-c0_record_bytes! [BadUnion] "typedef union { u64 a; u32 b; } BadUnion;"
+c0_record_bytes! [ZeroFlex] "typedef struct { u64 xs[]; } ZeroFlex;"
 
-/-- error: c0_record_bytes!: struct 'HasUnion': unsupported union field 'u' -/
+/-- error: c0_record_bytes!: struct 'BadZeroArr': zero-length array field 'xs' is unsupported -/
 #guard_msgs in
-c0_record_bytes! [HasUnion] "typedef struct { union { u64 a; u32 b; } u; } HasUnion;"
+c0_record_bytes! [BadZeroArr] "typedef struct { u64 xs[0]; u32 k; } BadZeroArr;"
 
-/-- error: c0_record_bytes!: struct 'BadArr': unsupported array field 'xs' -/
+/-- error: c0_record_bytes!: struct 'MissingRec': struct 'MissingRec' not found -/
 #guard_msgs in
-c0_record_bytes! [BadArr] "typedef struct { u64 xs[4]; } BadArr;"
+c0_record_bytes! [MissingRec] "typedef struct { u64 a; } PresentRec;"
 
 /-- error: c0_header_record_bytes!: unknown C0 header 'nonexistent.h' -/
 #guard_msgs in
 c0_header_record_bytes! "nonexistent.h"
 
--- Mixed TU without filter: emits `Good` and silently skips `HasArr`.
+-- Mixed TU without filter: emits `OkUnion`, `HasUnion`, `HasArr`, `Good`; skips 0-size `ZeroFlex`.
 c0_record_bytes! "
+typedef struct { u64 xs[]; } ZeroFlex;
+typedef union { u64 a; u32 b; } OkUnion;
+typedef struct { union { u64 a; u32 b; } u; } HasUnion;
 typedef struct { u64 xs[4]; } HasArr;
 typedef struct { u64 k; u32 v; } Good;
 "
 
+example : OkUnion.sizeof = 8 := rfl
+example : HasUnion.sizeof = 8 := rfl
+example : HasArr.sizeof = 32 := rfl
 example : Good.sizeof = 16 := rfl
+
+theorem ok_union_inj {u₁ u₂ : OkUnion} (h : OkUnion.toBytes u₁ = OkUnion.toBytes u₂) : u₁ = u₂ :=
+  OkUnion.toBytes_inj h
+
+theorem has_arr_inj {s₁ s₂ : HasArr} (h : HasArr.toBytes s₁ = HasArr.toBytes s₂) : s₁ = s₂ :=
+  HasArr.toBytes_inj h
 
 theorem good_inj {s₁ s₂ : Good} (h : Good.toBytes s₁ = Good.toBytes s₂) : s₁ = s₂ :=
   Good.toBytes_inj h

@@ -211,6 +211,7 @@ public import LeanQbe.T.Logic.C0Step
 public import LeanQbe.T.Logic.C0StepAttr
 public import LeanQbe.T.Logic.C0StepRules
 public import LeanQbe.T.Logic.C0StepTactics
+public import LeanQbe.T.Logic.C0Switch
 public import LeanQbe.T.Logic.Cells
 public import LeanQbe.T.Logic.ControlComb
 public import LeanQbe.T.Logic.FrameCalc
@@ -243,6 +244,7 @@ public import LeanQbe.T.Logic.FrameCalc.Std.Cell
 public import LeanQbe.T.Logic.FrameCalc.Std.Join
 public import LeanQbe.T.Logic.FrameCalc.Std.List
 public import LeanQbe.T.Logic.FrameCalc.Std.Loop
+public import LeanQbe.T.Logic.FrameCalc.Std.RecordSupport
 public import LeanQbe.T.Logic.FrameCalc.Std.Region
 public import LeanQbe.T.Logic.FrameCalc.Std.Store
 public import LeanQbe.T.Logic.FrameCalc.Steps

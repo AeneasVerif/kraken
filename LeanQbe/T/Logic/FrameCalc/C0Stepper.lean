@@ -80,6 +80,29 @@ theorem loadVal_toBytes_bv_of_sep_eq {n : Nat} {m : Mem 64} {a : BitVec 64} {bs 
   rw [heq] at h
   exact loadVal_toBytes_bv_of_sep h hw
 
+theorem loadVal_float_of_sep {f : Fmt} {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
+    {R : Mem 64 → Prop} (h : (Eq (bs.At a) ⋆ R) m) (hl : bs.length = (Ty.float f).bytes)
+    (hw : (Ty.float f).bytes ≤ 2 ^ 64) :
+    loadVal m (.float f) a = some (BitVec.ofInt f.width (Int.ofBytes bs)) := by
+  unfold loadVal
+  rw [Mem.loadInt_sep bs a _ R m h hl hw]
+  cases f <;> rfl
+
+theorem loadVal_toBytes_float_of_sep {f : Fmt} {m : Mem 64} {a : BitVec 64} {x : BitVec f.width}
+    {R : Mem 64 → Prop} (h : (Eq ((Int.toBytes (Ty.float f).bytes x.toInt).At a) ⋆ R) m)
+    (hw : (Ty.float f).bytes ≤ 2 ^ 64) :
+    loadVal m (.float f) a = some x := by
+  rw [loadVal_float_of_sep h (Int.toBytes_length _ _) hw]
+  exact congrArg some
+    (BitVec.ofInt_ofBytes_toBytes f.width (Ty.float f).bytes (by cases f <;> rfl) x)
+
+theorem loadVal_toBytes_float_of_sep_eq {f : Fmt} {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
+    {x : BitVec f.width} {R : Mem 64 → Prop} (h : (Eq (bs.At a) ⋆ R) m)
+    (heq : bs = Int.toBytes (Ty.float f).bytes x.toInt) (hw : (Ty.float f).bytes ≤ 2 ^ 64) :
+    loadVal m (.float f) a = some x := by
+  rw [heq] at h
+  exact loadVal_toBytes_float_of_sep h hw
+
 theorem storeOk_of_sep {t : Ty} {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} (h : (Eq (bs.At a) ⋆ R) m) (hl : bs.length = t.bytes)
     (hw : t.bytes ≤ 2 ^ 64) : storeOk m t a :=
@@ -93,12 +116,27 @@ theorem storeMem_bits_eq {m : Mem 64} {n k : Nat} {a : BitVec 64} {v : BitVec n}
   simp only [storeMem, toBits]
   rw [hk, BitVec.setWidth_eq]
 
+theorem storeMem_float_eq {m : Mem 64} {f : Fmt} {k : Nat} {a : BitVec 64} {v : BitVec f.width}
+    (hf : f.width = 8 * k) :
+    storeMem m (.float f) a v = Mem.storeInt m a k v.toInt := by
+  have hk : (Ty.float f).bytes = k := by
+    cases f <;> simp only [Fmt.width, Ty.bytes, Ty.size] at hf ⊢ <;> omega
+  simp only [storeMem, toBits]
+  rw [hk, ← hf, BitVec.setWidth_eq]
+
 theorem wp_store_bits_of {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPost) (n k : Nat)
     (v : Arg Val (.bits n)) (a : Arg Val i64) (cont : Expr Val Cont rs) (m : Mem 64)
     (hn : n = 8 * k) (hok : storeOk m (.bits n) a.val)
     (hk : wp Γ Q X cont (Mem.storeInt m a.val k v.val.toInt)) :
     wp Γ Q X (.store v a cont) m :=
   ⟨hok, (storeMem_bits_eq hn) ▸ hk⟩
+
+theorem wp_store_float_of {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPost) (f : Fmt) (k : Nat)
+    (v : Arg Val (.float f)) (a : Arg Val i64) (cont : Expr Val Cont rs) (m : Mem 64)
+    (hf : f.width = 8 * k) (hok : storeOk m (.float f) a.val)
+    (hk : wp Γ Q X cont (Mem.storeInt m a.val k v.val.toInt)) :
+    wp Γ Q X (.store v a cont) m :=
+  ⟨hok, (storeMem_float_eq hf) ▸ hk⟩
 
 theorem normIdx_toNat_shiftLeft_nat {w : Nat} (x : BitVec w) (n : Nat) :
     (x <<< n).toNat = (2 ^ n * x.toNat) % 2 ^ w := by
@@ -284,15 +322,28 @@ private def toBytesBv? (bs : Expr) (n : Nat) (w : Expr) : MetaM (Option Expr) :=
 def stepLoad (wpArgs : Array Expr) (t a k : Expr) (using? : Option Expr) :
     FC.GrindContextM Expr := do
   let (Γ, rs, Q, X, m) := (wpArgs[0]!, wpArgs[1]!, wpArgs[2]!, wpArgs[3]!, wpArgs[5]!)
-  let (addr, n, w) ← FC.withCtx do
+  let (addr, n, w, canonT, isFloat) ← FC.withCtx do
     let t' ← whnfR t
-    unless t'.isAppOfArity ``LeanQbe.T.Ty.bits 1 do
-      throwError "fstep: load of a non-bits type {t}"
+    let (w, canonT, isFloat) ←
+      if t'.isAppOfArity ``LeanQbe.T.Ty.bits 1 then
+        let w := t'.appArg!
+        pure (w, mkApp (mkConst ``LeanQbe.T.Ty.bits) w, false)
+      else if t'.isAppOfArity ``LeanQbe.T.Ty.float 1 then
+        let fmt := t'.appArg!
+        let w := mkApp (mkConst ``LeanQbe.T.Fmt.width) fmt
+        pure (w, mkApp (mkConst ``LeanQbe.T.Ty.float) fmt, true)
+      else
+        throwError "fstep: load of unsupported non-scalar type {t}"
     let addr ← Elab.Tactic.Grind.liftGrindM (argVal a)
-    pure (addr, ← natVal (mkApp (mkConst ``LeanQbe.T.Ty.bytes) t), t'.appArg!)
+    pure (addr, ← natVal (mkApp (mkConst ``LeanQbe.T.Ty.bytes) t), w, canonT, isFloat)
+  let (toBytesEqThm, toBytesThm, rawLoadThm) :=
+    if isFloat then
+      (``loadVal_toBytes_float_of_sep_eq, ``loadVal_toBytes_float_of_sep, ``loadVal_float_of_sep)
+    else
+      (``loadVal_toBytes_bv_of_sep_eq, ``loadVal_toBytes_bv_of_sep, ``loadVal_bits_of_sep)
   let f ← FC.Store.frameAccess m addr (mkNatLit n) using?
   FC.Store.keepOpening f
-  let bytesT := mkApp (mkConst ``LeanQbe.T.Ty.bytes) (mkApp (mkConst ``LeanQbe.T.Ty.bits) w)
+  let bytesT := mkApp (mkConst ``LeanQbe.T.Ty.bytes) canonT
   let hw ← FC.withCtx do
     let u64Bound ← mkAppM ``HPow.hPow #[mkNatLit 2, mkNatLit 64]
     let pf ← mkDecideProof (← mkAppM ``LE.le #[mkNatLit n, u64Bound])
@@ -307,7 +358,7 @@ def stepLoad (wpArgs : Array Expr) (t a k : Expr) (using? : Option Expr) :
           let hToB ← mkCongrArg bs0.appFn! hInt
           let toB' ← mkAppM ``Int.toBytes #[bytesT, ← mkAppM ``BitVec.toInt #[x']]
           let heq' ← mkExpectedTypeHint hToB (← mkEq f.bs toB')
-          let hl ← mkAppM ``loadVal_toBytes_bv_of_sep_eq #[f.hmem, heq', hw]
+          let hl ← mkAppM toBytesEqThm #[f.hmem, heq', hw]
           pure (hl, x')
         | none =>
           let toB ← mkAppM ``Int.toBytes #[bytesT, ← mkAppM ``BitVec.toInt #[x]]
@@ -315,7 +366,7 @@ def stepLoad (wpArgs : Array Expr) (t a k : Expr) (using? : Option Expr) :
           let eqAtom := mkApp2 (mkConst ``Eq [1]) (← inferType m) at_
           let sepE ← mkAppM ``Std.ExtHashMap.sep #[eqAtom, f.R]
           let hmem' ← mkExpectedTypeHint f.hmem (mkApp sepE m)
-          let hl ← mkAppM ``loadVal_toBytes_bv_of_sep #[hmem', hw]
+          let hl ← mkAppM toBytesThm #[hmem', hw]
           pure (hl, x)
       pure (hl, x', false)
     | none =>
@@ -332,14 +383,14 @@ def stepLoad (wpArgs : Array Expr) (t a k : Expr) (using? : Option Expr) :
           | none => pure (x, hmid)
         let toB ← mkAppM ``Int.toBytes #[bytesT, ← mkAppM ``BitVec.toInt #[x']]
         let heq' ← mkExpectedTypeHint hmid' (← mkEq f.bs toB)
-        let hl ← mkAppM ``loadVal_toBytes_bv_of_sep_eq #[f.hmem, heq', hw]
+        let hl ← mkAppM toBytesEqThm #[f.hmem, heq', hw]
         return some (hl, x')
       match whole? with
       | some (hl, x) => pure (hl, x, false)
       | none =>
         let (hl, v) ← FC.withCtx do
           let hlen' ← mkExpectedTypeHint f.hlen (← mkEq (← mkAppM ``List.length #[f.bs]) bytesT)
-          let hl ← mkAppM ``loadVal_bits_of_sep #[f.hmem, hlen', hw]
+          let hl ← mkAppM rawLoadThm #[f.hmem, hlen', hw]
           let some (_, _, rhs) := (← inferType hl).eq? | throwError "fstep: unexpected load lemma"
           pure (hl, rhs.appArg!)
         pure (hl, v, true)
@@ -354,25 +405,30 @@ def stepLoad (wpArgs : Array Expr) (t a k : Expr) (using? : Option Expr) :
     return mkAppN (mkConst ``wp_load_of) #[rs, Γ, Q, X, t, a, k, m, v, hl', cont]
 
 /-- One store step: transport every framing hypothesis about `m` to `m'`. For byte-aligned
-`.bits n` (`n = 8 * k`), `m' := Mem.storeInt m a k v.toInt` and the stored integer is `v.toInt`;
-other types keep `storeMem`. -/
+`.bits n` / `.float f` (`width = 8 * k`), `m' := Mem.storeInt m a k v.toInt` and the stored
+integer is `v.toInt`; other types keep `storeMem`. -/
 def stepStore (wpArgs : Array Expr) (t v a k : Expr) (using? : Option Expr) :
     FC.GrindContextM Expr := do
   let (Γ, rs, Q, X, m) := (wpArgs[0]!, wpArgs[1]!, wpArgs[2]!, wpArgs[3]!, wpArgs[5]!)
-  let (addr, val, n, bitsWidth?) ← FC.withCtx do
+  let (addr, val, n, bvStoreInfo?) ← FC.withCtx do
     let t' ← whnfR t
     let n ← natVal (mkApp (mkConst ``LeanQbe.T.Ty.bytes) t)
-    let bitsWidth? ←
+    let bvStoreInfo? ←
       if t'.isAppOfArity ``LeanQbe.T.Ty.bits 1 then
         let w := t'.appArg!
         let wN ← natVal w
-        pure (if wN == 8 * n then some (w, wN) else none)
+        pure (if wN == 8 * n then some (false, w, w, wN) else none)
+      else if t'.isAppOfArity ``LeanQbe.T.Ty.float 1 then
+        let fmt := t'.appArg!
+        let w := mkApp (mkConst ``LeanQbe.T.Fmt.width) fmt
+        let wN ← natVal w
+        pure (if wN == 8 * n then some (true, fmt, w, wN) else none)
       else pure none
     let addr ← Elab.Tactic.Grind.liftGrindM (argVal a)
     let val ← Elab.Tactic.Grind.liftGrindM (argVal v)
-    pure (addr, val, n, bitsWidth?)
+    pure (addr, val, n, bvStoreInfo?)
   let (newMem, vInt) ← FC.withCtx do
-    if bitsWidth?.isSome then
+    if bvStoreInfo?.isSome then
       let vInt ← mkAppM ``BitVec.toInt #[val]
       let newMem ← mkAppM ``Mem.storeInt #[m, addr, mkNatLit n, vInt]
       pure (newMem, vInt)
@@ -398,15 +454,16 @@ def stepStore (wpArgs : Array Expr) (t v a k : Expr) (using? : Option Expr) :
   FC.withCtx do
     let aVal ← mkAppM ``LeanQbe.T.Arg.val #[a]
     let hok' ← mkExpectedTypeHint hok (← mkAppM ``LeanQbe.T.storeOk #[m, t, aVal])
-    if let some (w, wN) := bitsWidth? then
+    if let some (isFl, argE, wE, wN) := bvStoreInfo? then
       let hn ← mkExpectedTypeHint (← mkEqRefl (mkNatLit wN))
-        (← mkEq w (← mkAppM ``HMul.hMul #[mkNatLit 8, mkNatLit n]))
+        (← mkEq wE (← mkAppM ``HMul.hMul #[mkNatLit 8, mkNatLit n]))
       let hk' ← mkExpectedTypeHint cont (mkApp6 (mkConst ``LeanQbe.T.wp) Γ rs Q X k
         (← mkAppM ``Mem.storeInt
           #[m, aVal, mkNatLit n,
             ← mkAppM ``BitVec.toInt #[← mkAppM ``LeanQbe.T.Arg.val #[v]]]))
-      return mkAppN (mkConst ``wp_store_bits_of)
-        #[rs, Γ, Q, X, w, mkNatLit n, v, a, k, m, hn, hok', hk']
+      let thmNm := if isFl then ``wp_store_float_of else ``wp_store_bits_of
+      return mkAppN (mkConst thmNm)
+        #[rs, Γ, Q, X, argE, mkNatLit n, v, a, k, m, hn, hok', hk']
     else
       return mkAppN (mkConst ``wp_store_of) #[rs, Γ, Q, X, t, v, a, k, m, hok', cont]
 
