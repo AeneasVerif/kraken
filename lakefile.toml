@@ -13,7 +13,7 @@ relaxedAutoImplicit = false
 # so Lake's reverse `Package.findModule?` lookup keeps canonical module ownership on
 # `LeanQbe` and `LeanQbeTest`).
 
-# Non-Kissat generic core + frontends (0 Kissat / Examples modules).
+# Non-Kissat generic core + frontends (0 Kissat / Examples / FastInterp modules).
 [[lean_lib]]
 name = "LeanQbeCore"
 roots = []
@@ -315,17 +315,135 @@ name = "LeanQbeByteArrayLE"
 roots = ["LeanQbe.T.FastInterp.ByteArrayLE"]
 precompileLibrary = true
 
+# Fine-grained FrameCalc and FrameCalcExt libraries (replacing monolithic `.+`
+# wildcard globs so edits to downstream tactics/adapters/subsystems isolate
+# `.shared` rebuild blast radius). Uses `roots = []` so `isBuildableModule` only
+# claims each library's explicit `globs` rather than sibling submodules.
+
 [[lean_lib]]
-name = "LeanQbeFrameCalc"
-roots = ["LeanQbe.T.Logic.FrameCalc"]
-globs = ["LeanQbe.T.Logic.FrameCalc", "LeanQbe.T.Logic.FrameCalc.+"]
+name = "LeanQbeFrameCalcJoinLoop"
+roots = []
+globs = [
+  "LeanQbe.T.Logic.FrameCalc.Std.Join",
+  "LeanQbe.T.Logic.FrameCalc.Std.Loop",
+]
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcEngine"
+roots = []
+globs = [
+  "LeanQbe.T.Logic.FrameCalc.Lemmas",
+  "LeanQbe.T.Logic.FrameCalc.AC",
+  "LeanQbe.T.Logic.FrameCalc.Steps",
+  "LeanQbe.T.Logic.FrameCalc.Registry",
+  "LeanQbe.T.Logic.FrameCalc.FastProp",
+  "LeanQbe.T.Logic.FrameCalc.Session",
+  "LeanQbe.T.Logic.FrameCalc.Heap",
+  "LeanQbe.T.Logic.FrameCalc.Match",
+  "LeanQbe.T.Logic.FrameCalc.Rules",
+  "LeanQbe.T.Logic.FrameCalc.Frame",
+  "LeanQbe.T.Logic.FrameCalc.Repack",
+  "LeanQbe.T.Logic.FrameCalc.Tactic",
+]
 precompileLibrary = true
 
 [[lean_lib]]
+name = "LeanQbeFrameCalcWnf"
+roots = []
+globs = [
+  "LeanQbe.T.Logic.FrameCalc.WnfAttr",
+  "LeanQbe.T.Logic.FrameCalc.WnfTactics",
+]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcStd"
+roots = []
+globs = [
+  "LeanQbe.T.Logic.FrameCalc.Std.Addr",
+  "LeanQbe.T.Logic.FrameCalc.Std.List",
+  "LeanQbe.T.Logic.FrameCalc.Std.AddrCanon",
+  "LeanQbe.T.Logic.FrameCalc.Std.Bytes",
+  "LeanQbe.T.Logic.FrameCalc.Std.Region",
+  "LeanQbe.T.Logic.FrameCalc.Std.Cell",
+  "LeanQbe.T.Logic.FrameCalc.Std.Array",
+  "LeanQbe.T.Logic.FrameCalc.Std.Store",
+  "LeanQbe.T.Logic.FrameCalc.Std",
+]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcStdC0"
+roots = []
+globs = [
+  "LeanQbe.T.Logic.FrameCalc.Std.ArrayView",
+  "LeanQbe.T.Logic.FrameCalc.Std.C0",
+]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcKStep"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalc.KStep"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcHead"
+roots = []
+globs = [
+  "LeanQbe.T.Logic.FrameCalc.HeadRules",
+  "LeanQbe.T.Logic.FrameCalc.HeadOpRules",
+  "LeanQbe.T.Logic.FrameCalc.HeadExpr",
+  "LeanQbe.T.Logic.FrameCalc.HeadLet",
+  "LeanQbe.T.Logic.FrameCalc.HeadCore",
+]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcStepper"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalc.C0Stepper"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalc"
+roots = []
+globs = [
+  "LeanQbe.T.Logic.FrameCalc.FcFields",
+  "LeanQbe.T.Logic.FrameCalc",
+]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtListSimp"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.ListSimp"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtLoop"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.LoopTactic"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtSubExpr"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.SubExpr"]
+precompileLibrary = true
+
+# Aggregate convenience target for all FrameCalcExt split libraries (canonical
+# module ownership lives on the individual precompiled libraries above).
+[[lean_lib]]
 name = "LeanQbeFrameCalcExt"
 roots = []
-globs = ["LeanQbe.T.Logic.FrameCalcExt.+"]
-precompileLibrary = true
+globs = []
+needs = [
+  "LeanQbeFrameCalcExtListSimp",
+  "LeanQbeFrameCalcExtLoop",
+  "LeanQbeFrameCalcExtSubExpr",
+]
+defaultFacets = ["extraDep"]
 
 [[lean_exe]]
 name = "krakenrunner_x64"

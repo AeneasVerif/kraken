@@ -2,8 +2,8 @@
 """Check and generate LeanQbe barrel and subsystem hub modules.
 
 Inspects tracked `.lean` files under `LeanQbe/` and validates or generates the
-11 pure re-export barrel/hub files (`LeanQbe.lean`, `LeanQbeAmd64.lean`,
-`LeanQbeArm64.lean`, `LeanQbeBootstrap0.lean`, and the 7 subsystem `*Hub.lean`
+12 pure re-export barrel/hub files (`LeanQbe.lean`, `LeanQbeAmd64.lean`,
+`LeanQbeArm64.lean`, `LeanQbeBootstrap0.lean`, and the 8 subsystem `*Hub.lean`
 files), respecting the exact arch-isolation partition from `lakefile.toml` and
 `scripts/check.sh`.
 
@@ -82,6 +82,10 @@ HUB_DOCSTRINGS: dict[str, str] = {
     "LeanQbe.T.LeanLCNF.Hub": (
         "/-! Subsystem hub re-exporting LeanLCNF frontend and coverage "
         "modules. -/"
+    ),
+    "LeanQbe.T.FastInterp.Hub": (
+        "/-!\nSubsystem hub re-exporting FastInterp VM, bytecode, compiler, and\n"
+        "verified execution modules (`LeanQbe.T.FastInterp.*`).\n-/"
     ),
     "LeanQbe.T.Examples.Hub": (
         "/-! Subsystem hub re-exporting non-Kissat, non-XED example, LRAT, and "
@@ -366,6 +370,8 @@ def classify_module(mod: str) -> str | None:
         return "LeanQbe.T.Frontend.C0.Hub"
     if mod.startswith("LeanQbe.T.LeanLCNF."):
         return "LeanQbe.T.LeanLCNF.Hub"
+    if mod.startswith("LeanQbe.T.FastInterp."):
+        return "LeanQbe.T.FastInterp.Hub"
     if mod.startswith("LeanQbe.T.Examples.Kissat."):
         return "LeanQbe.T.Examples.Kissat.BaseHub"
     if mod.startswith("LeanQbe.T.Examples."):

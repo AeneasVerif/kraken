@@ -5,6 +5,7 @@ public import LeanQbe.T.Logic.ExtraHub
 public import LeanQbe.T.Wasm.Hub
 public import LeanQbe.T.Frontend.C0.Hub
 public import LeanQbe.T.LeanLCNF.Hub
+public import LeanQbe.T.FastInterp.Hub
 public import LeanQbe.T.Examples.Hub
 public import LeanQbe.T.Examples.Kissat.BaseHub
 

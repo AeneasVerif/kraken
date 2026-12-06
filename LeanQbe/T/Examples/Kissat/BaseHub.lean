@@ -814,6 +814,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Learn.kissat_eagerly_subsume_last
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.kissat_learn_clause
 public import LeanQbe.T.Examples.Kissat.Proofs.Learn.kissat_one_literal_on_conflict_level
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.CertTactics
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
