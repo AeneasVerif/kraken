@@ -39,6 +39,11 @@ inductive WValTy where
   | .i32 => 32
   | .i64 => 64
 
+/-- Byte size of a scalar `WValTy` (`4` or `8`). -/
+@[reducible] def WValTy.bytes : WValTy → Nat
+  | .i32 => 4
+  | .i64 => 8
+
 /-- Default zero `Val t.toTy` for trap/error padding returns. -/
 def WValTy.zeroVal : (t : WValTy) → Val t.toTy
   | .i32 => 0#32
@@ -170,6 +175,8 @@ inductive WInstr where
   | global_get (idx : Nat)
   | load (resTy : WValTy) (width : WMemWidth) (signed : Bool) (arg : WMemArg)
   | store (srcTy : WValTy) (width : WMemWidth) (arg : WMemArg)
+  | aux_load (resTy : WValTy) (arg : WMemArg := {})
+  | aux_store (srcTy : WValTy) (arg : WMemArg := {})
   | memory_size
   | memory_grow
   | memory_copy
@@ -214,12 +221,22 @@ structure WFunc where
   body : List WInstr := []
   deriving Inhabited
 
-/-- Core WebAssembly module (`types`, `funcs`, optional `memory`, immutable `globals`). -/
+/-- Active linear-memory data segment from WebAssembly Section 11 (`memory 0`). -/
+structure WDataSeg where
+  offset : BitVec 32 := 0#32
+  data : ByteArray := ByteArray.empty
+  deriving Inhabited
+
+/-- Core WebAssembly module (`types`, `funcs`, optional `memory`, immutable `globals`, optional
+active `dataSegs`, and optional isolated auxiliary runtime region `auxBytes` + `auxInits`). -/
 structure WModule where
   types : List WFuncTy := []
   funcs : List WFunc := []
   memory : Option WMemSpec := some {}
   globals : List WGlobalDecl := []
+  dataSegs : List WDataSeg := []
+  auxBytes : Nat := 0
+  auxInits : List (UInt32 × WValTy × BitVec 64) := []
   deriving Inhabited
 
 namespace WInstr

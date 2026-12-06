@@ -52,6 +52,7 @@ theorem ba_linked_certScc_fnSpec_gen {T : Target} [PostPairOk T]
     {hcl : Rega.LabelClean T.toIsa} {maxBG maxBH guestBound : Nat}
     {cfg : Wasm.WNormConfig} {bs : ByteArray} {wm : Wasm.WModule} {qm topoMod : Module}
     (hdec : Wasm.decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : Wasm.WFunc} (hwf : wf ∈ wm.funcs)
     (hname : wf.name = "arisca_wasm_solve_aig") (hmem : wm.memory.isSome = true)
@@ -74,7 +75,7 @@ theorem ba_linked_certScc_fnSpec_gen {T : Target} [PostPairOk T]
     T.Defined h "bv_solve_bytes_arisca" ∧
       T.FnSpec h "bv_solve_bytes_arisca" bvSolveBytesAriscaSpec
         (hostCert.bound "bv_solve_bytes_arisca") 0 :=
-  linked_certScc_bv_arisca_fnSpec hdec hsub hwf hname hmem hft hmemTopo guestCert hacyc
+  linked_certScc_bv_arisca_fnSpec hdec haux hsub hwf hname hmem hft hmemTopo guestCert hacyc
     hbound hbound64 hostCert h k_g k_h hc_g hc_h hu h8 h32 h64
 
 /-- Target-generic `BenchAbi` lift of `linked_bv_arisca_unsat_of_fnSpec` projecting directly to

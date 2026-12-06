@@ -226,13 +226,11 @@ theorem arm64_accept_mul2_nonvacuous : letI : Host := ariscaHost
       (ariscaArm64Cert.bound "arisca_check_bytes")) (ariscaArm64Cert.bound "arisca_check_bytes") ⋆
       emp)) ⟨ariscaMul2State0, Labels.label "arisca_check_bytes"⟩ := by
   have hb : ariscaArm64Cert.bound "arisca_check_bytes" = 672 := ariscaArm64_entry_bound
-  have hStack : (arm64BenchAbi.entryFrame ariscaMul2State0 0x1234 672 ⋆ emp) (armInitMem 672 [])
-      := by
-    have hs := armInitMem_entry 672 [] (by decide) (by decide)
-    rw [← eq_nil_At 0x1000#64, emp_sep] at hs
-    exact sep_mono (fun _ he => by
-      dsimp only [Target.Entry, armTarget, armFrameTarget, armFramePreds] at he
-      rw [region_zero, sep_emp] at he; exact he) hs
+  have hStack : (arm64BenchAbi.entryFrame ariscaMul2State0 0x1234 672 ⋆ emp) (armInitMem 672 []) :=
+    by have hs := armInitMem_entry 672 [] (by decide) (by decide)
+       rw [← eq_nil_At 0x1000#64, emp_sep] at hs; exact sep_mono (fun _ he => by dsimp only
+        [Target.Entry, armTarget, armFrameTarget, armFramePreds] at he
+        rw [region_zero, sep_emp] at he; exact he) hs
   have hDisj : (nvMul2Payload.At nvMul2AigPtr).inter (armInitMem 672 []) = ∅ :=
     disjoint_symm (mem_At_inter_empty (stackZeros 672 ++ []) nvMul2Payload
       (0x1000#64 - BitVec.ofNat 64 672) nvMul2AigPtr
@@ -256,8 +254,9 @@ theorem ariscaArm64WasmFull_bytes_bound_le :
   AriscaCertWasmFull.ariscaArm64WasmFull_bytes_bound_le
 /-- Parametric `LinkedCertScc` `FnSpec` composition linking any `.acyc` Wasm guest cert. -/
 theorem ariscaArm64WasmFull_linked_certScc_fnSpec [hh : Host] {maxBG : Nat} {cfg : WNormConfig}
-    {bs : ByteArray} {wm : WModule} {qm topoMod : Module} (hdec : decodeNormalizeAndLowerWasm cfg
-    bs = .ok (wm, qm)) (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns) {wf : WFunc} (hwf : wf ∈ wm.funcs)
+    {bs : ByteArray} {wm : WModule} {qm topoMod : Module}
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm)) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns) {wf : WFunc} (hwf : wf ∈ wm.funcs)
     (hname : wf.name = "arisca_wasm_solve_aig") (hmem : wm.memory.isSome = true) (hft :
     ((wm.types[wf.typeIdx]?).getD {}) = ⟨[.i32, .i32, .i32], [.i32]⟩) (hmemTopo : lowerFn wm wf ∈
     topoMod.fns) (guestCert : LinkedCertScc armTarget armLayout armLegalTarget armLabelClean topoMod
@@ -270,30 +269,31 @@ theorem ariscaArm64WasmFull_linked_certScc_fnSpec [hh : Host] {maxBG : Nat} {cfg
       "arisca_full_solve_and_check_bytes" ∧ armTarget.FnSpec hh "arisca_full_solve_and_check_bytes"
       ariscaFullSolveAndCheckBytesSpec
       (ariscaArm64WasmFullCert.bound "arisca_full_solve_and_check_bytes") 0) :=
-  AriscaCertWasmFull.ariscaArm64WasmFull_linked_certScc_fnSpec hdec hsub hwf hname hmem hft hmemTopo
-    guestCert hacyc hbound k_g k_h hc_g hc_h hu
+  AriscaCertWasmFull.ariscaArm64WasmFull_linked_certScc_fnSpec hdec haux hsub hwf hname hmem hft
+    hmemTopo guestCert hacyc hbound k_g k_h hc_g hc_h hu
 /-- Closed Kraken `Eventually` theorem for `arisca_full_solve_and_check_bytes` over Wasm. -/
 theorem ariscaArm64WasmFull_bytes_eventually [hh : Host] {cfg : WNormConfig} {bs : ByteArray} {wm :
-    WModule} {qm : Module} (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm)) {wf : WFunc}
-    (hwf : wf ∈ wm.funcs) (hname : wf.name = "arisca_wasm_solve_aig") (hmem : wm.memory.isSome =
-    true) (hft : ((wm.types[wf.typeIdx]?).getD {}) = ⟨[.i32, .i32, .i32], [.i32]⟩) (guestChunks :
-    List (Chunk armTarget armLegalTarget [] 0)) (hacyc : ∀ c ∈ guestChunks, ∃ cc, c = .acyc cc)
-    (hsub : ∀ f ∈ sccChunksFns guestChunks, f ∈ qm.fns) (hchkExt : checkSccChunksExt [] guestChunks
-    = true) (hcalls : checkChunksCalls [] [] guestChunks = true) (hnd : ((sccChunksFns
-    guestChunks).map Fn.name).Nodup) {cEntry : Chunk armTarget armLegalTarget [] 0} (hcEntry :
-    cEntry ∈ guestChunks) (hfEntry : lowerFn wm wf ∈ cEntry.fns) (hbound : cEntry.bound
-    "arisca_wasm_solve_aig" ≤ wasmGuestStackBoundArm64) (k_g k_h : Nat) (hc_g : (sccChunksCode
-    guestChunks).IsInfixAt Host.prog k_g) (hc_h : ariscaArm64WasmFullCert.code.IsInfixAt Host.prog
-    k_h) (hu : Host.LabelsUnique) (bytesDescPtr vmCtx fuel workPtr workLen aigPtr aigLen spec :
-    BitVec 64) (aigBytes : List UInt8) (memBase memLen memCap : BitVec 64) (R : Mem 64 → Prop) {m :
-    Mem 64} (haigLen : aigLen.toNat = aigBytes.length) (hmemPre : WasmMemInv true vmCtx memBase
-    memLen memCap (arBytesDescMem bytesDescPtr aigPtr aigLen spec ⋆ bytes aigPtr aigBytes ⋆ region
-    workPtr workLen.toNat ⋆ R) m) (s : MachineData) (ra : Int64) (Rext : Mem 64 → Prop) (hx0 :
-    (s.regs.getXReg .X0).toBitVec = bytesDescPtr) (hx1 : (s.regs.getXReg .X1).toBitVec = vmCtx)
-    (hx2 : (s.regs.getXReg .X2).toBitVec = fuel) (hx3 : (s.regs.getXReg .X3).toBitVec = workPtr)
-    (hx4 : (s.regs.getXReg .X4).toBitVec = workLen) (hra : s.regs.X30 = ra.toUInt64) (hsp :
-    s.regs.SP.toNat % 16 = 0) (hmemS : s.dmem =⋆ Eq m ⋆ region (s.regs.SP.toBitVec - BitVec.ofNat
-    64 (ariscaArm64WasmFullCert.bound "arisca_full_solve_and_check_bytes"))
+    WModule} {qm : Module} (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm)) (haux :
+    wm.auxBytes = 0) {wf : WFunc} (hwf : wf ∈ wm.funcs) (hname : wf.name = "arisca_wasm_solve_aig")
+    (hmem : wm.memory.isSome = true) (hft : ((wm.types[wf.typeIdx]?).getD {}) = ⟨[.i32, .i32,
+    .i32], [.i32]⟩) (guestChunks : List (Chunk armTarget armLegalTarget [] 0)) (hacyc : ∀ c ∈
+    guestChunks, ∃ cc, c = .acyc cc) (hsub : ∀ f ∈ sccChunksFns guestChunks, f ∈ qm.fns) (hchkExt :
+    checkSccChunksExt [] guestChunks = true) (hcalls : checkChunksCalls [] [] guestChunks = true)
+    (hnd : ((sccChunksFns guestChunks).map Fn.name).Nodup) {cEntry : Chunk armTarget armLegalTarget
+    [] 0} (hcEntry : cEntry ∈ guestChunks) (hfEntry : lowerFn wm wf ∈ cEntry.fns) (hbound :
+    cEntry.bound "arisca_wasm_solve_aig" ≤ wasmGuestStackBoundArm64) (k_g k_h : Nat) (hc_g :
+    (sccChunksCode guestChunks).IsInfixAt Host.prog k_g) (hc_h :
+    ariscaArm64WasmFullCert.code.IsInfixAt Host.prog k_h) (hu : Host.LabelsUnique) (bytesDescPtr
+    vmCtx fuel workPtr workLen aigPtr aigLen spec : BitVec 64) (aigBytes : List UInt8) (memBase
+    memLen memCap : BitVec 64) (R : Mem 64 → Prop) {m : Mem 64} (haigLen : aigLen.toNat =
+    aigBytes.length) (hmemPre : WasmMemInv true vmCtx memBase memLen memCap (arBytesDescMem
+    bytesDescPtr aigPtr aigLen spec ⋆ bytes aigPtr aigBytes ⋆ region workPtr workLen.toNat ⋆ R) m)
+    (s : MachineData) (ra : Int64) (Rext : Mem 64 → Prop) (hx0 : (s.regs.getXReg .X0).toBitVec =
+    bytesDescPtr) (hx1 : (s.regs.getXReg .X1).toBitVec = vmCtx) (hx2 : (s.regs.getXReg
+    .X2).toBitVec = fuel) (hx3 : (s.regs.getXReg .X3).toBitVec = workPtr) (hx4 : (s.regs.getXReg
+    .X4).toBitVec = workLen) (hra : s.regs.X30 = ra.toUInt64) (hsp : s.regs.SP.toNat % 16 = 0)
+    (hmemS : s.dmem =⋆ Eq m ⋆ region (s.regs.SP.toBitVec - BitVec.ofNat 64
+    (ariscaArm64WasmFullCert.bound "arisca_full_solve_and_check_bytes"))
     (ariscaArm64WasmFullCert.bound "arisca_full_solve_and_check_bytes") ⋆ Rext) :
     Eventually (step1 Host.exe) (fun st => st.pc = ra ∧ (∀ r ∈ [XReg.X19, .X20, .X21, .X22, .X23,
       .X24, .X25, .X26, .X27, .X28, .X29], st.data.regs.getXReg r = s.regs.getXReg r) ∧
@@ -305,10 +305,10 @@ theorem ariscaArm64WasmFull_bytes_eventually [hh : Host] {cfg : WNormConfig} {bs
       64 (ariscaArm64WasmFullCert.bound "arisca_full_solve_and_check_bytes"))
       (ariscaArm64WasmFullCert.bound "arisca_full_solve_and_check_bytes") ⋆ Rext)) ⟨s, Labels.label
       "arisca_full_solve_and_check_bytes"⟩ :=
-  AriscaCertWasmFull.ariscaArm64WasmFull_bytes_eventually hdec hwf hname hmem hft guestChunks hacyc
-    hsub hchkExt hcalls hnd hcEntry hfEntry hbound k_g k_h hc_g hc_h hu bytesDescPtr vmCtx fuel
-    workPtr workLen aigPtr aigLen spec aigBytes memBase memLen memCap R haigLen hmemPre s ra Rext
-    hx0 hx1 hx2 hx3 hx4 hra hsp hmemS
+  AriscaCertWasmFull.ariscaArm64WasmFull_bytes_eventually hdec haux hwf hname hmem hft guestChunks
+    hacyc hsub hchkExt hcalls hnd hcEntry hfEntry hbound k_g k_h hc_g hc_h hu bytesDescPtr vmCtx
+    fuel workPtr workLen aigPtr aigLen spec aigBytes memBase memLen memCap R haigLen hmemPre s ra
+    Rext hx0 hx1 hx2 hx3 hx4 hra hsp hmemS
 /-- Closed `310`-fn Wasm guest entry stack bound (`5440 B ≤ 30,720 B`) for `guestArm64CertScc`. -/
 theorem ariscaArm64WasmGuest_stack_bound :
     guestArm64CertScc.bound "arisca_wasm_solve_aig" = 5440 := guestArm64_entry_bound_val

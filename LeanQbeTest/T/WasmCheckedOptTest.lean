@@ -335,10 +335,10 @@ theorem checkedOpt_oob_still_traps (Γ : Env) (vmCtx memBase fuel : BitVec 64)
       (vmCtx, fuel, 65528#32, val, ()) mem
       (fun ys m' => ys = (1#32, fuel, 0#32, ()) ∧ m' = mem ∧
         WasmMemInv true vmCtx memBase 65536#64 65536#64 R m') X := by
-  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, checkedOptMod, fnStructAscending,
-    GetElem?.getElem?, List.get?Internal, Option.getD, Option.map, Option.isSome, List.map,
-    List.append, List.cons_append, List.nil_append, WMemSpec.maxBytes, WMemSpec.effectiveMaxPages,
-    WValTy.toTy, ↓reduceIte]
+  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, withAuxBase, checkedOptMod,
+    fnStructAscending, GetElem?.getElem?, List.get?Internal, Option.getD, Option.map,
+    Option.isSome, List.map, List.append, List.cons_append, List.nil_append, WMemSpec.maxBytes,
+    WMemSpec.effectiveMaxPages, WValTy.toTy, beq_self_eq_true, ↓reduceIte]
   rw [wp_load_, arg_var_val]; refine ⟨memBase, loadVal_cell64 hm.focus_base, ?_⟩
   refine emitLoadMemLen_wp (.var vmCtx) rfl hm _ ?_
   refine wp_join_group (fun _ _ => False) (fun _ _ _ h => False.elim h) (fun _ _ => ?_)
@@ -379,10 +379,10 @@ theorem checkedOpt_localSet_oob_traps (Γ : Env) (vmCtx memBase fuel : BitVec 64
       (vmCtx, fuel, 0#32, 65536#32, ()) mem
       (fun ys m' => ys = (1#32, fuel, 0#32, ()) ∧ m' = mem ∧
         WasmMemInv true vmCtx memBase 65536#64 65536#64 R m') X := by
-  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, checkedOptMod,
+  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, withAuxBase, checkedOptMod,
     fnLocalSetInvalidates, GetElem?.getElem?, List.get?Internal, Option.getD, Option.map,
     Option.isSome, List.map, List.append, List.cons_append, List.nil_append, WMemSpec.maxBytes,
-    WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig, ↓reduceIte]
+    WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig, beq_self_eq_true, ↓reduceIte]
   rw [wp_load_, arg_var_val]; refine ⟨memBase, loadVal_cell64 hm.focus_base, ?_⟩
   refine emitLoadMemLen_wp (.var vmCtx) rfl hm _ ?_
   refine wp_join_group (fun _ _ => False) (fun _ _ _ h => False.elim h) (fun _ _ => ?_)
@@ -437,10 +437,10 @@ theorem checkedOpt_stackOrigin_oob_traps (Γ : Env) (vmCtx memBase fuel : BitVec
       (vmCtx, fuel, 65536#32, val, ()) mem
       (fun ys m' => ys = (1#32, fuel, 0#32, ()) ∧ m' = mem ∧
         WasmMemInv true vmCtx memBase 65536#64 65536#64 R m') X := by
-  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, checkedOptMod,
+  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, withAuxBase, checkedOptMod,
     fnStackOriginInvalidate, GetElem?.getElem?, List.get?Internal, Option.getD, Option.map,
     Option.isSome, List.map, List.append, List.cons_append, List.nil_append, WMemSpec.maxBytes,
-    WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig, ↓reduceIte]
+    WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig, beq_self_eq_true, ↓reduceIte]
   rw [wp_load_, arg_var_val]; refine ⟨memBase, loadVal_cell64 hm.focus_base, ?_⟩
   refine emitLoadMemLen_wp (.var vmCtx) rfl hm _ ?_
   refine wp_join_group (fun _ _ => False) (fun _ _ _ h => False.elim h) (fun _ _ => ?_)
@@ -495,10 +495,10 @@ theorem checkedOpt_grow_slowpath_succeeds (Γ : Env) (vmCtx memBase fuel : BitVe
         (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) 131072#64 ⋆
           cell64 (vmCtx + 16#64) 131072#64 ⋆ region memBase 65536 ⋆
           array64 (memBase + 65536#64) (List.replicate 8192 0#64) ⋆ R) m') X := by
-  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, checkedOptMod, fnGrowThenAccess,
-    GetElem?.getElem?, List.get?Internal, Option.getD, Option.map, Option.isSome, List.map,
-    List.append, List.cons_append, List.nil_append, WMemSpec.maxBytes, WMemSpec.effectiveMaxPages,
-    WValTy.toTy, ↓reduceIte]
+  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, withAuxBase, checkedOptMod,
+    fnGrowThenAccess, GetElem?.getElem?, List.get?Internal, Option.getD, Option.map, Option.isSome,
+    List.map, List.append, List.cons_append, List.nil_append, WMemSpec.maxBytes,
+    WMemSpec.effectiveMaxPages, WValTy.toTy, beq_self_eq_true, ↓reduceIte]
   rw [wp_load_, arg_var_val]
   refine ⟨memBase, loadVal_cell64 (R := cell64 (vmCtx + 8#64) 65536#64 ⋆
       cell64 (vmCtx + 16#64) 131072#64 ⋆ region memBase 65536 ⋆
@@ -598,7 +598,14 @@ theorem checkedOpt_grow_slowpath_succeeds (Γ : Env) (vmCtx memBase fuel : BitVe
     refine ⟨fun h => by exfalso; revert h; decide, fun _ => ?_⟩
     wasm_wp_let; wasm_wp_let; simp only [hsh16]; wasm_wp_lets; rw [wp_jnz_]
     refine ⟨fun _ => ?_, fun h => by exfalso; revert h; decide⟩
-    wasm_wp_let; simp only [emitMemGrowLoop]; refine wp_unroll_group fun lPage hlPage => ?_
+    have hHasFuel : ((1#32 : BitVec 32).setWidth 64).ule fuel = true := by
+      simp only [BitVec.ule_eq_decide, decide_eq_true_eq]
+      have : ((1#32 : BitVec 32).setWidth 64).toNat = 1 := by decide
+      omega
+    wasm_wp_let; simp only [emitMemGrowLoop]; wasm_wp_let; rw [wp_jnz_]
+    refine ⟨fun _ => ?_, fun hnf => by
+      exfalso; simp only [arg_var_val, hHasFuel] at hnf; cases hnf⟩
+    refine wp_unroll_group fun lPage hlPage => ?_
     rw [wp_jump_]; apply hlPage (fuel, 1#64, memBase + 65536#64, ()) mem
     dsimp only [Blocks.get_here]; wasm_wp_let; rw [wp_jnz_]
     refine ⟨fun h => by exfalso; revert h; decide, fun _ => ?_⟩
@@ -635,10 +642,10 @@ theorem checkedOpt_localCopy_coalesce_ok (Γ : Env) (vmCtx memBase fuel : BitVec
         WasmMemInv true vmCtx memBase 65536#64 65536#64 R m') X := by
   rcases hm.load_w .w32 (ea := 0) (by decide) with ⟨raw, hraw⟩
   refine ⟨raw, by simpa using hraw, ?_⟩
-  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, checkedOptMod,
+  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, withAuxBase, checkedOptMod,
     fnLocalCopyCoalesce, GetElem?.getElem?, List.get?Internal, Option.getD, Option.map,
     Option.isSome, List.map, List.append, List.cons_append, List.nil_append, WMemSpec.maxBytes,
-    WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig, ↓reduceIte]
+    WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig, beq_self_eq_true, ↓reduceIte]
   rw [wp_load_, arg_var_val]; refine ⟨memBase, loadVal_cell64 hm.focus_base, ?_⟩
   refine emitLoadMemLen_wp (.var vmCtx) rfl hm _ ?_
   refine wp_join_group (fun _ _ => False) (fun _ _ _ h => False.elim h) (fun _ _ => ?_)
@@ -694,10 +701,10 @@ theorem checkedOpt_localCopy_exceeds_oob_traps (Γ : Env) (vmCtx memBase fuel : 
       (vmCtx, fuel, 65532#32, val, ()) mem
       (fun ys m' => ys = (1#32, fuel, 0#32, ()) ∧ m' = mem ∧
         WasmMemInv true vmCtx memBase 65536#64 65536#64 R m') X := by
-  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, checkedOptMod,
+  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, withAuxBase, checkedOptMod,
     fnLocalCopyExceedsBound, GetElem?.getElem?, List.get?Internal, Option.getD, Option.map,
     Option.isSome, List.map, List.append, List.cons_append, List.nil_append, WMemSpec.maxBytes,
-    WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig, ↓reduceIte]
+    WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig, beq_self_eq_true, ↓reduceIte]
   rw [wp_load_, arg_var_val]; refine ⟨memBase, loadVal_cell64 hm.focus_base, ?_⟩
   refine emitLoadMemLen_wp (.var vmCtx) rfl hm _ ?_
   refine wp_join_group (fun _ _ => False) (fun _ _ _ h => False.elim h) (fun _ _ => ?_)
@@ -769,10 +776,10 @@ theorem checkedOpt_localCopy_overwrite_oob_traps (Γ : Env) (vmCtx memBase fuel 
       (vmCtx, fuel, 0#32, 0#32, 65536#32, ()) mem
       (fun ys m' => ys = (1#32, fuel, 0#32, ()) ∧ m' = mem ∧
         WasmMemInv true vmCtx memBase 65536#64 65536#64 R m') X := by
-  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, checkedOptMod,
+  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, withAuxBase, checkedOptMod,
     fnLocalCopyThenOverwrite, GetElem?.getElem?, List.get?Internal, Option.getD, Option.map,
     Option.isSome, List.map, List.append, List.cons_append, List.nil_append, WMemSpec.maxBytes,
-    WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig, ↓reduceIte]
+    WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig, beq_self_eq_true, ↓reduceIte]
   rw [wp_load_, arg_var_val]; refine ⟨memBase, loadVal_cell64 hm.focus_base, ?_⟩
   refine emitLoadMemLen_wp (.var vmCtx) rfl hm _ ?_
   refine wp_join_group (fun _ _ => False) (fun _ _ _ h => False.elim h) (fun _ _ => ?_)
@@ -866,7 +873,7 @@ theorem checkedOptQbe_wf : ∀ fn ∈ checkedOptQbe.fns, fn.Wf :=
 theorem checkedOptQbe_semScc (Γext : Env) :
     ∀ i, Env.le (Env.restrict (WasmSandboxEnv checkedOptMod i) (checkedOptQbe.fns.map Fn.sig))
       (Env.semScc checkedOptQbe Γext) :=
-  lowerModule_semScc checkedOptMod_valid Γext
+  lowerModule_semScc checkedOptMod_valid rfl Γext
 
 theorem checkedOptQbe_preserves_host (Γext : Env) {f : WFunc} (hf : f ∈ checkedOptMod.funcs)
     (vmCtx memBase memLen memCap fuel : BitVec 64)
@@ -880,7 +887,7 @@ theorem checkedOptQbe_preserves_host (Γext : Env) {f : WFunc} (hf : f ∈ check
       (wasmAbiParams ((checkedOptMod.types[f.typeIdx]?).getD {}))
       (wasmAbiResults ((checkedOptMod.types[f.typeIdx]?).getD {}))
       (vmCtx, fuel, args) mem Q X :=
-  wasm_preserves_host_mem checkedOptMod_valid Γext hf vmCtx memBase memLen memCap fuel args
+  wasm_preserves_host_mem checkedOptMod_valid rfl Γext hf vmCtx memBase memLen memCap fuel args
     hmem Q X hpost
 
 #print axioms checkedOpt_oob_still_traps

@@ -703,7 +703,8 @@ public theorem fnMem_fixedBytes_v {topoMod : Module} :
   kissat40Fns_sub_vibesat (by unfold kissat40Fns; simp [List.getElem_mem])
 
 private theorem vibesat_solve_bytes_wasm_iw0_eq {wm : WModule} {topoMod : Module} {wf : WFunc}
-    (hv : validateModule wm = true) (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
+    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -727,8 +728,8 @@ private theorem vibesat_solve_bytes_wasm_iw0_eq {wm : WModule} {topoMod : Module
     interpFn_kissat40_to_vibesat hnd (by
       unfold kissat40Fns
       simp [findFnByName_mem (xs := Src.Internal.fns) (name := "kissat_init_workspace") rfl]) hiw
-  have hModOk := runEnv_vibesat_moduleOk hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
-    hops_g
+  have hModOk := runEnv_vibesat_moduleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry
+    hnd hops_g
   have hfit_c := hbuf.in_fit; have hfit_w := hbuf.work_fit
   have hwp : Func.wp (Env.ofModule (vibesatLinkedMod topoMod) (runEnv (vibesatLinkedMod topoMod)))
       vibesat_solve_bytes_wasm_body
@@ -800,7 +801,7 @@ local macro "unfold_h2" : tactic => `(tactic| repeat (first
   | rw [LeanQbe.T.wp_let_add_eq] at h2 | rw [hf_ty, h_if] at h2 | rw [cast_eq] at h2))
 
 private theorem vibesat_solve_bytes_wasm_eq_of_iw_eq {wm : WModule} {topoMod : Module}
-    {wf : WFunc} (hv : validateModule wm = true)
+    {wf : WFunc} (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
@@ -838,8 +839,8 @@ private theorem vibesat_solve_bytes_wasm_eq_of_iw_eq {wm : WModule} {topoMod : M
   have hiw2_v := interpFn_kissat40_to_vibesat hnd
     (by unfold kissat40Fns
         simp [findFnByName_mem (xs := Src.Internal.fns) (name := "kissat_init_workspace") rfl]) hiw2
-  have hModOk := runEnv_vibesat_moduleOk hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
-    hops_g
+  have hModOk := runEnv_vibesat_moduleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry
+    hnd hops_g
   have h2 := hModOk.ofModule.wp_mem (fnVibesatSolveBytesWasm_mem (topoMod := topoMod))
     (runEnv_vibesat_call_intro
       (P := fun r m' =>
@@ -1057,7 +1058,8 @@ private theorem vibesat_recombine_34 {inPtr workPtr : BitVec 64} {cnfBytes wDrop
   rwa [← happ] at hm_re
 
 private theorem vibesat_wasmMemInv_post_m2 {wm : WModule} {topoMod : Module} {wf : WFunc}
-    (hv : validateModule wm = true) (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
+    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -1103,7 +1105,7 @@ private theorem vibesat_wasmMemInv_post_m2 {wm : WModule} {topoMod : Module} {wf
           (detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytesWasm
             (inPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 ka, fuel, vmCtx, ())
             m₂).2 := by
-  have hFull := vibesatFullModuleOk hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
+  have hFull := vibesatFullModuleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
   have hsb_mem : (⟨"vibesat_solve_bytes_wasm", [i64, i64, i64, i64, i64, i64], [i64],
       vibesatSolveBytesWasmSpec, true⟩ : SpecEntry) ∈ vibesatHostTable :=
     List.mem_append_left _ (List.mem_append_right _ (by simp [Vibesat.Spec.Search.specs]))
@@ -1164,7 +1166,8 @@ private theorem vibesat_wasmMemInv_post_m2 {wm : WModule} {topoMod : Module} {wf
   exact ⟨wOut₂, f_sb2, hw2_len, hm2_out, hrun2⟩
 
 private theorem same_placement_wasm_scalar_eq_aux {wm : WModule} {topoMod : Module} {wf : WFunc}
-    (hv : validateModule wm = true) (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
+    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -1272,10 +1275,10 @@ private theorem same_placement_wasm_scalar_eq_aux {wm : WModule} {topoMod : Modu
     obtain ⟨_, hiw1_full⟩ := interpFlat_frame hdj1_34 hiw1_s
     obtain ⟨_, hiw2_full⟩ := interpFlat_frame hdj2_34 hiw2_s
     rw [← hm1_split] at hiw1_full; rw [← hm2_split] at hiw2_full
-    have hr1 := vibesat_solve_bytes_wasm_iw0_eq hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry
-      hnd hops_g (vmCtx := vmCtx) hbuf_ka hka3456 hfl0 hiw1_full
-    have hr2 := vibesat_solve_bytes_wasm_iw0_eq hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry
-      hnd hops_g (vmCtx := vmCtx) hbuf_ka hka3456 hfl0 hiw2_full
+    have hr1 := vibesat_solve_bytes_wasm_iw0_eq hv haux hsub hacyc hext hexits hwf hnm hmem hty
+      hfEntry hnd hops_g (vmCtx := vmCtx) hbuf_ka hka3456 hfl0 hiw1_full
+    have hr2 := vibesat_solve_bytes_wasm_iw0_eq hv haux hsub hacyc hext hexits hwf hnm hmem hty
+      hfEntry hnd hops_g (vmCtx := vmCtx) hbuf_ka hka3456 hfl0 hiw2_full
     have hniw : ¬((detOutcome kissatModule fnInitWorkspace
         (inPtr, inPtr + BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 ka, fuel, ())
         m₁).1.1 ≠ 0#64) := by
@@ -1346,8 +1349,8 @@ private theorem same_placement_wasm_scalar_eq_aux {wm : WModule} {topoMod : Modu
       obtain ⟨_, hiw1_full⟩ := interpFlat_frame hdj1_34 hiw1_s
       obtain ⟨_, hiw2_full⟩ := interpFlat_frame hdj2_34 hiw2_s
       rw [← hm1_split] at hiw1_full; rw [← hm2_split] at hiw2_full
-      have hdet_eq := vibesat_solve_bytes_wasm_eq_of_iw_eq hv hsub hacyc hext hexits hwf hnm hmem
-        hty hfEntry hnd hops_g hbuf_ka hka3456 hfl0 hrun2 hiw1_full hiw2_full
+      have hdet_eq := vibesat_solve_bytes_wasm_eq_of_iw_eq hv haux hsub hacyc hext hexits hwf hnm
+        hmem hty hfEntry hnd hops_g hbuf_ka hka3456 hfl0 hrun2 hiw1_full hiw2_full
       refine ⟨congrArg Prod.fst hdet_eq, fun _ => congrArg Prod.snd hdet_eq,
         wOut₂, wOut₂, hw2_len, hw2_len, ?_, hm2_out, vibesatScalarBytesEq_refl wOut₂⟩
       rw [congrArg Prod.snd hdet_eq]; exact hm2_out
@@ -1361,7 +1364,8 @@ private theorem list_take_drop_append_eq {α : Type _} {xs ys : List α} {n : Na
       List.nil_append]⟩
 
 public theorem same_placement_wasm_scalar_eq {wm : WModule} {topoMod : Module} {wf : WFunc}
-    (hv : validateModule wm = true) (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
+    (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -1483,9 +1487,9 @@ public theorem same_placement_wasm_scalar_eq {wm : WModule} {topoMod : Module} {
         (by unfold isKissatScalarOff; simp [show ¬(3456 + i < 3456) by omega])
     · rw [List.getElem?_eq_none (by rw [List.length_drop, hc_sub_len]; omega),
         List.getElem?_eq_none (by rw [List.length_drop, hsub_len]; omega)]
-  obtain ⟨wOut₂, f_sb2, hw2_len, hm2_out, hrun2⟩ := vibesat_wasmMemInv_post_m2 hv hsub hacyc hext
-    hexits hwf hnm hmem hty hfEntry hnd hbuf hsh hbuf_ka hm₂_inv
-  exact same_placement_wasm_scalar_eq_aux hv hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
-    hops_g hbuf hdj hka_le hka3456 hbuf_ka hdj_ka hfl0 hsub_len hc_sub_len he_len rfl he_eq
+  obtain ⟨wOut₂, f_sb2, hw2_len, hm2_out, hrun2⟩ := vibesat_wasmMemInv_post_m2 hv haux hsub hacyc
+    hext hexits hwf hnm hmem hty hfEntry hnd hbuf hsh hbuf_ka hm₂_inv
+  exact same_placement_wasm_scalar_eq_aux hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry
+    hnd hops_g hbuf hdj hka_le hka3456 hbuf_ka hdj_ka hfl0 hsub_len hc_sub_len he_len rfl he_eq
     rfl htail_eq2 rfl hm1_split hm2_split hdj1_34 hdj2_34 hw2_len hm2_out hrun2
 end LeanQbe.T.Examples.Vibesat.DetReloc

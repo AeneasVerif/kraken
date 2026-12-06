@@ -130,13 +130,22 @@ class HostRunnerProc:
             raise RuntimeError(f"wasm_host_runner EOF on `{line}`: {err}")
         return resp.strip()
 
-    def load(self, so_path: Path, has_mem: bool, init_pages: int, max_pages: int | None) -> None:
+    def load(
+        self,
+        so_path: Path,
+        has_mem: bool,
+        init_pages: int,
+        max_pages: int | None,
+        aux_bytes: int = 0,
+    ) -> None:
         if has_mem:
             eff_max = min(max_pages if max_pages is not None else 65536, 65536)
             cap_pages = max(init_pages, min(eff_max, max(init_pages + 16, 32)))
         else:
             cap_pages = 0
-        resp = self._cmd(f"LOAD {so_path} {1 if has_mem else 0} {init_pages} {cap_pages}")
+        resp = self._cmd(
+            f"LOAD {so_path} {1 if has_mem else 0} {init_pages} {cap_pages} {aux_bytes}"
+        )
         if resp != "OK":
             raise RuntimeError(f"runner LOAD failed: {resp}")
 
@@ -156,6 +165,20 @@ class HostRunnerProc:
         if parts[0] != "OK":
             raise RuntimeError(f"READ_MEM failed: {resp}")
         return bytes.fromhex(parts[1]) if len(parts) > 1 else b""
+
+    def write_mem(self, offset: int, data: bytes) -> None:
+        for i in range(0, len(data), 4096):
+            chunk = data[i : i + 4096]
+            resp = self._cmd(f"WRITE_MEM {offset + i} {chunk.hex()}")
+            if resp != "OK":
+                raise RuntimeError(f"WRITE_MEM failed: {resp}")
+
+    def write_aux(self, offset: int, data: bytes) -> None:
+        for i in range(0, len(data), 4096):
+            chunk = data[i : i + 4096]
+            resp = self._cmd(f"WRITE_AUX {offset + i} {chunk.hex()}")
+            if resp != "OK":
+                raise RuntimeError(f"WRITE_AUX failed: {resp}")
 
     def free(self) -> None:
         self._cmd("FREE")
@@ -389,20 +412,41 @@ def record_outcome(
             outcomes.append(CheckOutcome(suite, test_id, pipeline, "FAIL", detail))
 
 
+def init_instance_state(runner: HostRunnerProc, so_path: Path, pipe_res: dict[str, Any]) -> None:
+    runner.load(
+        so_path,
+        bool(pipe_res.get("has_mem")),
+        int(pipe_res.get("init_pages", 0)),
+        pipe_res.get("max_pages"),
+        int(pipe_res.get("aux_bytes", 0)),
+    )
+    for seg in pipe_res.get("data_segs", []):
+        data = bytes.fromhex(seg["hex"])
+        if data:
+            runner.write_mem(int(seg["offset"]), data)
+    for init in pipe_res.get("aux_inits", []):
+        off = int(init["offset"])
+        ty = init["ty"]
+        val = int(init["val"])
+        if ty == "i32":
+            raw = (val & 0xFFFFFFFF).to_bytes(4, "little")
+        elif ty == "i64":
+            raw = (val & 0xFFFFFFFFFFFFFFFF).to_bytes(8, "little")
+        else:
+            raise ValueError(f"unsupported aux_init ty {ty!r}")
+        runner.write_aux(off, raw)
+
+
 def eval_negative_plan(
     pl: ModuleRunPlan,
     pipe: str,
     pipe_res: dict[str, Any],
-    oracle_res: dict[str, Any],
+    oracle_res: dict[str, Any] | None,
     outcomes: list[CheckOutcome],
     xfails: dict[tuple[str, str], dict[str, str]],
 ) -> None:
     tid = pl.test_id or pl.mod_id
-    cls = pl.classification
     if pipe == "decode":
-        if not cls["decode_supported"] and pl.expect_kind != "assert_malformed":
-            # e.g., assert_invalid using mutable globals or Sec 11 is Normalize-only if rejected only by Sec 11
-            pass
         accepted = bool(pipe_res.get("decode_ok") and pipe_res.get("validate_ok"))
     else:
         accepted = bool(
@@ -412,7 +456,8 @@ def eval_negative_plan(
         )
 
     if pl.expect_kind == "assert_malformed":
-        assert not oracle_res["compile_ok"], f"V8 oracle accepted assert_malformed {tid}"
+        if oracle_res is not None:
+            assert not oracle_res["compile_ok"], f"V8 oracle accepted assert_malformed {tid}"
         if pipe == "decode":
             rejected_decode = not bool(pipe_res.get("decode_ok"))
             record_outcome(
@@ -426,15 +471,17 @@ def eval_negative_plan(
                 "rejected malformed binary" if rejected_raw else "falsely decoded malformed binary",
             )
     elif pl.expect_kind == "assert_invalid":
-        assert not oracle_res["valid"], f"V8 oracle accepted assert_invalid {tid}"
+        if oracle_res is not None:
+            assert not oracle_res["valid"], f"V8 oracle accepted assert_invalid {tid}"
         record_outcome(
             outcomes, xfails, pl.suite, tid, pipe, not accepted,
             "rejected invalid module" if not accepted else "falsely validated invalid module",
         )
     elif pl.expect_kind == "assert_trap_module":
-        assert oracle_res["compile_ok"] and not oracle_res["instantiate_ok"], (
-            f"V8 oracle did not trap at instantiation for {tid}"
-        )
+        if oracle_res is not None:
+            assert oracle_res["compile_ok"] and not oracle_res["instantiate_ok"], (
+                f"V8 oracle did not trap at instantiation for {tid}"
+            )
         # An uninstantiable module (e.g. OOB data segment) should be rejected at instantiation time
         record_outcome(
             outcomes, xfails, pl.suite, tid, pipe, not accepted,
@@ -446,13 +493,13 @@ def eval_runnable_plan(
     pl: ModuleRunPlan,
     pipe: str,
     pipe_res: dict[str, Any],
-    oracle_res: dict[str, Any],
+    oracle_res: dict[str, Any] | None,
     runner: HostRunnerProc,
     so_dir: Path,
     outcomes: list[CheckOutcome],
     xfails: dict[tuple[str, str], dict[str, str]],
 ) -> None:
-    if not oracle_res["valid"] or not oracle_res["instantiate_ok"]:
+    if oracle_res is not None and (not oracle_res["valid"] or not oracle_res["instantiate_ok"]):
         raise RuntimeError(f"V8 oracle failed runnable module {pl.suite}:{pl.mod_id}: {oracle_res}")
 
     ok_pipe = (
@@ -486,19 +533,14 @@ def eval_runnable_plan(
     asm_path = Path(pipe_res["asm_path"])
     so_path = so_dir / f"{pl.mod_id}_{pipe}.so"
     compile_so(asm_path, so_path)
-    runner.load(
-        so_path,
-        bool(pipe_res.get("has_mem")),
-        int(pipe_res.get("init_pages", 0)),
-        pipe_res.get("max_pages"),
-    )
+    init_instance_state(runner, so_path, pipe_res)
 
     fn_meta = {f["name"]: f for f in pipe_res.get("funcs", [])}
     act_idx = 0
     for tid, cmd in pl.commands:
         if cmd.action is None:
             continue
-        o_act = oracle_res["actions"][act_idx]
+        o_act = oracle_res["actions"][act_idx] if oracle_res is not None else None
         act_idx += 1
         fn_name = cmd.action.export_name
         meta = fn_meta.get(fn_name)
@@ -520,18 +562,21 @@ def eval_runnable_plan(
         if cmd.kind == "invoke":
             continue
         if cmd.kind in ("assert_trap", "assert_exhaustion"):
-            assert o_act["status"] == "trap", f"V8 oracle did not trap on {tid}: {o_act}"
+            if o_act is not None:
+                assert o_act["status"] == "trap", f"V8 oracle did not trap on {tid}: {o_act}"
             passed = status_u32 == 1
             detail = "status=1 trap" if passed else f"expected trap status=1, got status={status_u32}"
             record_outcome(outcomes, xfails, pl.suite, tid, pipe, passed, detail)
             continue
 
-        # assert_return: compare against BOTH .wast expectation and V8 oracle
-        assert o_act["status"] == "ok", f"V8 oracle trapped on {tid}: {o_act}"
-        exp_pairs = [tuple(x) for x in o_act["values"]]
-        assert exp_pairs == [tuple(x) for x in cmd.expected], (
-            f"V8 vs wast expected mismatch on {tid}: {exp_pairs} vs {cmd.expected}"
-        )
+        # assert_return: compare against .wast expectation (and V8 oracle when enabled)
+        exp_pairs = [tuple(x) for x in cmd.expected]
+        if o_act is not None:
+            assert o_act["status"] == "ok", f"V8 oracle trapped on {tid}: {o_act}"
+            v8_pairs = [tuple(x) for x in o_act["values"]]
+            assert v8_pairs == exp_pairs, (
+                f"V8 vs wast expected mismatch on {tid}: {v8_pairs} vs {cmd.expected}"
+            )
         res_tys = meta["results"]
         if status_u32 != 0:
             record_outcome(
@@ -550,10 +595,11 @@ def eval_runnable_plan(
             (ty, _u64_to_signed_str(raw_rets[i], ty)) for i, ty in enumerate(res_tys)
         ]
         passed = got_pairs == exp_pairs
+        oracle_label = "V8" if o_act is not None else "expected"
         detail = (
-            f"matched V8 {got_pairs}"
+            f"matched {oracle_label} {got_pairs}"
             if passed
-            else f"value mismatch: T/Wasm={got_pairs}, V8={exp_pairs}"
+            else f"value mismatch: T/Wasm={got_pairs}, {oracle_label}={exp_pairs}"
         )
         record_outcome(outcomes, xfails, pl.suite, tid, pipe, passed, detail)
 
@@ -566,7 +612,7 @@ def run_oof_atomicity_checks(
     outcomes: list[CheckOutcome],
     xfails: dict[tuple[str, str], dict[str, str]],
 ) -> None:
-    """Exercise GAP-6: BulkLower.lean partial writes on out-of-fuel (status=2)."""
+    """Exercise GAP-6: BulkLower.lean / memory.grow partial writes on out-of-fuel (status=2)."""
     mem_plan = next(
         (p for p in plans if p.suite == "core_memory.wast" and p.classification["decode_supported"]),
         None,
@@ -580,7 +626,7 @@ def run_oof_atomicity_checks(
             continue
         so_path = so_dir / f"{mem_plan.mod_id}_{pipe}_oof.so"
         compile_so(Path(pres["asm_path"]), so_path)
-        runner.load(so_path, True, int(pres["init_pages"]), pres["max_pages"])
+        init_instance_state(runner, so_path, pres)
 
         # 1. memory.fill(dst=2048, val=0x5A, n=16) with fuel=1 (< bulkFuelCost(16) = 2)
         tag, vals = runner.call("mem_fill", 1, [2048, 0x5A, 16])
@@ -608,10 +654,30 @@ def run_oof_atomicity_checks(
             f"status={status_copy}, mem[2080..2096)={mem_copy_bytes.hex()}",
         )
 
+        # 3. memory.grow(delta=2) with fuel=1 (< 2): pre-check OOF traps cleanly without zeroing unexposed pages or updating memLen
+        init_instance_state(runner, so_path, pres)
+        runner.write_mem(65536, b"\xaa" * 16)
+        tag4, vals4 = runner.call("mem_grow", 1, [2])
+        assert tag4 == "OK"
+        status_grow, rem_fuel_grow, _, _, mem_len_grow = vals4
+        post_grow_bytes = runner.read_mem(65536, 16)
+        atomic_grow = (
+            status_grow == 2
+            and rem_fuel_grow == 0
+            and mem_len_grow == 65536
+            and post_grow_bytes == (b"\xaa" * 16)
+        )
+        record_outcome(
+            outcomes, xfails, "oof_atomicity", "gap6_mem_grow_oof_atomic", pipe,
+            atomic_grow,
+            f"status={status_grow}, rem_fuel={rem_fuel_grow}, mem_len={mem_len_grow}, page1={post_grow_bytes.hex()}",
+        )
+
 
 def print_matrix(
     plans: list[ModuleRunPlan],
     outcomes: list[CheckOutcome],
+    use_oracle: bool = True,
 ) -> tuple[int, int, int, int]:
     all_ops = set()
     for pl in plans:
@@ -632,7 +698,8 @@ def print_matrix(
         if oc.status == "UNSUPPORTED":
             unsup_items.append(oc)
 
-    print("=== WebAssembly M0 Differential Conformance Matrix (x86-64 Native + V8 Oracle) ===")
+    oracle_desc = "V8 Oracle" if use_oracle else "Expected .wast Results"
+    print(f"=== WebAssembly M0 Differential Conformance Matrix (x86-64 Native + {oracle_desc}) ===")
     print(f"Opcode coverage (non-delimiter core opcodes): {len(all_ops)}/{len(expected_ops)}"
           + (f" (missing: {missing_ops})" if missing_ops else " (100% of 109 supported instructions with else)"))
     print()
@@ -679,8 +746,16 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--wast", action="append", default=[], help="Specific .wast file(s) to run")
     ap.add_argument("--no-scope", action="store_true", help="Disable systemd-run cgroup wrapper")
+    ap.add_argument("--no-oracle", action="store_true", help="Skip Node.js V8 oracle; check against .wast expected values")
+    ap.add_argument("--require-oracle", action="store_true", help="Fail if Node.js V8 oracle is unavailable")
     ap.add_argument("--json-out", default=None, help="Optional JSON summary output path (outside repo)")
     args = ap.parse_args()
+
+    node_avail = shutil.which("node") is not None
+    if args.require_oracle and not node_avail:
+        print("FAIL: --require-oracle requested, but `node` is not in PATH", file=sys.stderr)
+        return 2
+    use_oracle = (not args.no_oracle) and node_avail
 
     suite_files = (
         [Path(w).resolve() for w in args.wast]
@@ -690,7 +765,7 @@ def main() -> int:
     use_scope = (not args.no_scope) and _systemd_available()
     xfails = load_xfail_map()
     plans = collect_plans(suite_files)
-    oracle_map = run_v8_oracle(plans)
+    oracle_map = run_v8_oracle(plans) if use_oracle else None
 
     outcomes: list[CheckOutcome] = []
     with tempfile.TemporaryDirectory(prefix="leanqbe_wasm_m0_") as td:
@@ -743,15 +818,12 @@ def main() -> int:
                     continue
 
                 lr = lean_res[pl.mod_id]
-                ores = oracle_map[pl.mod_id]
+                ores = oracle_map[pl.mod_id] if oracle_map is not None else None
                 for pipe in ("decode", "normalize"):
                     pres = lr.get(pipe)
                     if pres is None:
                         continue
                     if pl.expect_kind is not None:
-                        # For Normalize-only negative cases (like Sec 11 OOB data), only run Normalize
-                        if pipe == "decode" and pl.expect_kind == "assert_trap_module":
-                            continue
                         eval_negative_plan(pl, pipe, pres, ores, outcomes, xfails)
                     else:
                         eval_runnable_plan(
@@ -762,7 +834,7 @@ def main() -> int:
         finally:
             runner.close()
 
-    n_pass, n_xfail, n_unsup, n_bad = print_matrix(plans, outcomes)
+    n_pass, n_xfail, n_unsup, n_bad = print_matrix(plans, outcomes, use_oracle=use_oracle)
     if args.json_out:
         Path(args.json_out).write_text(
             json.dumps(

@@ -382,6 +382,7 @@ private theorem vibesatHostEnv_elim_disj {topoMod : Module}
 /-- Closed `ModuleOk (vibesatFullEnv topoMod) (vibesatLinkedMod topoMod)` for any validated Wasm
 guest module `topoMod` whose names are disjoint from `vibesatHostFns`. -/
 public theorem vibesatFullModuleOk {wm : WModule} (hv : validateModule wm = true)
+    (haux : wm.auxBytes = 0)
     {topoMod : Module} (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = [])
@@ -392,7 +393,7 @@ public theorem vibesatFullModuleOk {wm : WModule} (hv : validateModule wm = true
     (hfEntry : lowerFn wm wf ∈ topoMod.fns)
     (hnd : ((topoMod.fns ++ vibesatHostFns).map Fn.name).Nodup) :
     ModuleOk (vibesatFullEnv topoMod) (vibesatLinkedMod topoMod) := by
-  have ⟨hModOk_g, hLe_g⟩ := vibesat_wasm_moduleOk_of_acyclic hv topoMod hsub hacyc hext hexits
+  have ⟨hModOk_g, hLe_g⟩ := vibesat_wasm_moduleOk_of_acyclic hv haux topoMod hsub hacyc hext hexits
   have hnd_full := vibesatLinkedMod_namesNodup hnd
   have hnd_app := List.nodup_append.mp (by rwa [List.map_append] at hnd)
   have hwfsig : (lowerFn wm wf).name = "vibesat_wasm_xorgauss" ∧

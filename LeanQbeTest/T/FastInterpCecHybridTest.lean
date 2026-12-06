@@ -320,6 +320,7 @@ private def dummyGuestPkg : AriscaWasmGuestPkg where
   qm := dummyQm
   topoMod := dummyQm
   val_ok := dummy_val_ok
+  aux_zero := rfl
   qm_eq := rfl
   sub_qm := fun _ h => h
   acyclic := dummy_acyclic

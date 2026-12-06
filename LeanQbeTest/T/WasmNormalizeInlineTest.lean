@@ -291,6 +291,15 @@ private def modSizeAndGrowth : RawWModule :=
 
 #guard match normValidateDual {} modSizeAndGrowth with
   | some (wm, st) =>
+    st.expandedSites == 2 &&
+    match wm.funcs[2]? with
+    | some caller =>
+      countWCalls caller.body == 1 && !hasWCallTo 0 caller.body && hasWCallTo 1 caller.body
+    | none => false
+  | none => false
+
+#guard match normValidateDual { isolatedState := false } modSizeAndGrowth with
+  | some (wm, st) =>
     -- `add1` (`3` instrs) is inlined twice, while `too_many_params` (`5 > 4` params) is skipped;
     -- `caller` retains `__init_data` (`call 0`) and spilled `too_many_params` (`call 2`).
     st.expandedSites == 2 &&
@@ -319,6 +328,14 @@ private def modMutI64Callee : RawWModule :=
     globals := [{ ty := .i64, mut_ := true, init := 5#64 }] }
 
 #guard match normValidateDual {} modMutI64Callee with
+  | some (wm, st) =>
+    st.expandedSites == 1 && wm.auxBytes == 8 &&
+    match wm.funcs[1]? with
+    | some run64 => countWCalls run64.body == 0
+    | none => false
+  | none => false
+
+#guard match normValidateDual { isolatedState := false } modMutI64Callee with
   | some (wm, st) =>
     st.expandedSites == 1 &&
     match wm.funcs[2]? with
@@ -359,18 +376,21 @@ def modBinInlineBytes : ByteArray := ⟨#[
 theorem binInline_preserves_host_mem {wm : WModule} {mod : Module}
     (h : decodeNormalizeAndLowerWasm {} modBinInlineBytes = .ok (wm, mod))
     (Γext : Env) {f : WFunc} (hf : f ∈ wm.funcs)
-    (vmCtx memBase memLen memCap fuel : BitVec 64)
+    (vmCtx memBase memLen memCap auxBase fuel : BitVec 64)
     (args : Tup Val (((wm.types[f.typeIdx]?).getD {}).params.map WValTy.toTy))
     {R : Mem 64 → Prop} {mem : Mem 64}
-    (hmem : WasmMemInv wm.memory.isSome vmCtx memBase memLen memCap R mem)
+    (hmem : WasmStateMemInv wm.memory.isSome (decide (0 < wm.auxBytes)) vmCtx memBase memLen
+      memCap auxBase wm.auxBytes R mem)
     (Q : Post (wasmAbiResults ((wm.types[f.typeIdx]?).getD {}))) (X : XPost)
-    (hpost : ∀ ys mem', WasmPost wm.memory.isSome vmCtx memBase memLen memCap fuel
-      ((wm.types[f.typeIdx]?).getD {}).results R ys mem' → Q ys mem') :
+    (hpost : ∀ ys mem', WasmStatePost wm.memory.isSome (decide (0 < wm.auxBytes)) vmCtx memBase
+      memLen memCap auxBase fuel wm.auxBytes ((wm.types[f.typeIdx]?).getD {}).results R ys mem' →
+      Q ys mem') :
     Env.semScc mod Γext f.name
       (wasmAbiParams ((wm.types[f.typeIdx]?).getD {}))
       (wasmAbiResults ((wm.types[f.typeIdx]?).getD {})) (vmCtx, fuel, args) mem Q X := by
   obtain ⟨hv, rfl⟩ := decodeNormalizeAndLowerWasm_ok h
-  exact wasm_preserves_host_mem hv Γext hf vmCtx memBase memLen memCap fuel args hmem Q X hpost
+  exact wasm_preserves_host_mem_state hv Γext hf vmCtx memBase memLen memCap auxBase fuel args
+    hmem Q X hpost
 
 #print axioms binInline_preserves_host_mem
 

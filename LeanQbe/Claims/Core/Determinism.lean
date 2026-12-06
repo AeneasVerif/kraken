@@ -255,7 +255,7 @@ public theorem vibesat_reloc_extendRegions :
 reloc-checked Wasm `XorGauss` guest. -/
 public theorem vibesat_solve_bytes_det_ir {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {qm topoMod : Module} {guestTbl : SigTable} {guestHints : Sym → BlockHints}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
     (hexits : topoMod.exits = []) {wf : WFunc} (hwf : wf ∈ wm.funcs)
@@ -279,8 +279,8 @@ public theorem vibesat_solve_bytes_det_ir {cfg : WNormConfig} {bs : ByteArray}
           (bytes inPtr cnfBytes ⋆ bytes workPtr workOut) res.2 ∧
           vibesatScalarBytesEq workOut obs.2.2 ∧
           (obs.1 = 10#64 → extractSolverModel workPtr workOut = obs.2.1) :=
-  LeanQbe.T.Examples.Vibesat.DetReloc.vibesat_solve_bytes_ir_det hdec hsub hacyc hext hexits hwf
-    hnm hmem hty hfEntry hdisj hGuestEntrySig hGuestReloc
+  LeanQbe.T.Examples.Vibesat.DetReloc.vibesat_solve_bytes_ir_det hdec haux hsub hacyc hext
+    hexits hwf hnm hmem hty hfEntry hdisj hGuestEntrySig hGuestReloc
 
 end
 

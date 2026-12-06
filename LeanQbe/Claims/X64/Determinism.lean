@@ -238,7 +238,7 @@ public theorem bv_solve_bytes_zero_work_det_x64 :
 472-fn `vibesatX64HostCert` + acyclic Wasm guest. -/
 public theorem vibesat_solve_bytes_det_x64 {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {qm topoMod : Module} {guestTbl : SigTable} {guestHints : Sym → BlockHints}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -248,8 +248,7 @@ public theorem vibesat_solve_bytes_det_x64 {maxBG : Nat} {cfg : WNormConfig} {bs
     (hGuestEntrySig : guestTbl.lookup "vibesat_wasm_xorgauss" = some vibesatWasmExtRelocSig)
     (hGuestReloc : fnsRelocChecked vibesatRelocCfg guestTbl guestHints topoMod.fns = true)
     (guestCert : LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean topoMod [] [] 0
-      maxBG [])
-    (hacyc : ∀ c ∈ guestCert.chunks, ∃ cc, c = Chunk.acyc cc)
+      maxBG []) (hacyc : ∀ c ∈ guestCert.chunks, ∃ cc, c = Chunk.acyc cc)
     (hble : guestCert.bound "vibesat_wasm_xorgauss" ≤ vibesatX64GuestBound) :
     ∃ F : List UInt8 → List UInt8 → BitVec 64 → BitVec 64 × List UInt8 × List UInt8,
       ∀ [Host] (k_g k_h : Nat),
@@ -283,14 +282,14 @@ public theorem vibesat_solve_bytes_det_x64 {maxBG : Nat} {cfg : WNormConfig} {bs
                     BitVec.ofNat 64 (vibesatX64HostCert.bound "vibesat_solve_bytes"))
                     (vibesatX64HostCert.bound "vibesat_solve_bytes" + 8) ⋆ R) st.data.dmem)
             ⟨s, Labels.label "vibesat_solve_bytes"⟩ :=
-  LeanQbe.T.Amd64.Determinism.vibesat_solve_bytes_det_x64 hdec hsub hwf hnm hmem hty hfEntry
-    hdisj hGuestEntrySig hGuestReloc guestCert hacyc hble
+  LeanQbe.T.Amd64.Determinism.vibesat_solve_bytes_det_x64 hdec haux hsub hwf hnm hmem hty
+    hfEntry hdisj hGuestEntrySig hGuestReloc guestCert hacyc hble
 
 /-- Zero-initialized work buffer specialization for SysV x86-64 Vibesat. -/
 public theorem vibesat_solve_bytes_zero_work_det_x64 {maxBG : Nat} {cfg : WNormConfig}
     {bs : ByteArray} {wm : WModule} {qm topoMod : Module} {guestTbl : SigTable}
     {guestHints : Sym → BlockHints}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -300,8 +299,7 @@ public theorem vibesat_solve_bytes_zero_work_det_x64 {maxBG : Nat} {cfg : WNormC
     (hGuestEntrySig : guestTbl.lookup "vibesat_wasm_xorgauss" = some vibesatWasmExtRelocSig)
     (hGuestReloc : fnsRelocChecked vibesatRelocCfg guestTbl guestHints topoMod.fns = true)
     (guestCert : LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean topoMod [] [] 0
-      maxBG [])
-    (hacyc : ∀ c ∈ guestCert.chunks, ∃ cc, c = Chunk.acyc cc)
+      maxBG []) (hacyc : ∀ c ∈ guestCert.chunks, ∃ cc, c = Chunk.acyc cc)
     (hble : guestCert.bound "vibesat_wasm_xorgauss" ≤ vibesatX64GuestBound) :
     ∃ F : List UInt8 → Nat → BitVec 64 → BitVec 64 × List UInt8,
       ∀ [Host] (k_g k_h : Nat),
@@ -334,8 +332,8 @@ public theorem vibesat_solve_bytes_zero_work_det_x64 {maxBG : Nat} {cfg : WNormC
                     BitVec.ofNat 64 (vibesatX64HostCert.bound "vibesat_solve_bytes"))
                     (vibesatX64HostCert.bound "vibesat_solve_bytes" + 8) ⋆ R) st.data.dmem)
             ⟨s, Labels.label "vibesat_solve_bytes"⟩ :=
-  LeanQbe.T.Amd64.Determinism.vibesat_solve_bytes_zero_work_det_x64 hdec hsub hwf hnm hmem hty
-    hfEntry hdisj hGuestEntrySig hGuestReloc guestCert hacyc hble
+  LeanQbe.T.Amd64.Determinism.vibesat_solve_bytes_zero_work_det_x64 hdec haux hsub hwf hnm hmem
+    hty hfEntry hdisj hGuestEntrySig hGuestReloc guestCert hacyc hble
 
 end
 

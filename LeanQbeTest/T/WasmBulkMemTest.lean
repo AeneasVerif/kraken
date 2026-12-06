@@ -167,7 +167,7 @@ theorem bm_valid : validateModule bulkMod = true := by decide
 theorem bm_acyclic : bulkQbe.checkAcyclic = true := lowerModule_checkAcyclic bm_valid (by decide)
 theorem bm_wf : ∀ fn ∈ bulkQbe.fns, fn.Wf := lowerModule_wf bulkMod
 theorem bm_modOk : ModuleOk (WasmSandboxEnvAny bulkMod) bulkQbe :=
-  lowerModule_moduleOk bm_valid bm_acyclic
+  lowerModule_moduleOk bm_valid rfl bm_acyclic
 
 theorem bm_wp : ∀ f ∈ bulkQbe.fns, ∀ (xs : Tup Val f.as) (m : Mem 64)
     (Q : Post f.rs) (X : XPost), WasmSandboxEnvAny bulkMod f.name f.as f.rs xs m Q X →
@@ -177,7 +177,7 @@ theorem bm_wp : ∀ f ∈ bulkQbe.fns, ∀ (xs : Tup Val f.as) (m : Mem 64)
 
 theorem bm_semScc (Γext : Env) : ∀ i : Nat,
     ((WasmSandboxEnv bulkMod i).restrict (bulkQbe.fns.map Fn.sig)).le (Env.semScc bulkQbe Γext) :=
-  lowerModule_semScc bm_valid Γext
+  lowerModule_semScc bm_valid rfl Γext
 
 theorem bm_any_monoX (f : Sym) (as bs : List Ty) (xs : Tup Val as) (mem : Mem 64) (Q : Post bs)
     (X X' : XPost) (h : WasmSandboxEnvAny bulkMod f as bs xs mem Q X) :
@@ -1243,9 +1243,10 @@ theorem bm_size_ok (Γ : Env) (vmCtx memBase curLen memCap fuel : BitVec 64)
     Func.wp Γ (lowerFn bulkMod fnSize).body (vmCtx, fuel, ()) mem
       (fun ys m' => ys = (0#32, fuel, (curLen >>> 16).setWidth 32, ()) ∧ m' = mem ∧
         WasmMemInv true vmCtx memBase curLen memCap R m') X := by
-  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, bulkMod, fnSize, GetElem?.getElem?,
-    get?Int_zero, Option.getD, Option.map, Option.isSome, List.map, List.append, List.nil_append,
-    WMemSpec.maxBytes, WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig, ↓reduceIte]
+  simp only [Func.wp, lowerFn, lowerFuncBody, lowerFuncBodyCore, withAuxBase, bulkMod, fnSize,
+    GetElem?.getElem?, get?Int_zero, Option.getD, Option.map, Option.isSome, List.map, List.append,
+    List.nil_append, WMemSpec.maxBytes, WMemSpec.effectiveMaxPages, WValTy.toTy, labelSig,
+    beq_self_eq_true, ↓reduceIte]
   rw [wp_load_]; refine ⟨memBase, loadVal_cell64 hm.focus_base, ?_⟩
   refine emitLoadMemLen_wp (.var vmCtx) rfl hm _ ?_
   refine wp_join_group (fun xs m' => xs = (fuel, (curLen >>> 16).setWidth 32, ()) ∧ m' = mem ∧
@@ -1335,7 +1336,14 @@ theorem bm_grow_ok (Γ : Env) (vmCtx memBase fuel : BitVec 64)
       region memBase 65536 ⋆ array64 (memBase + 65536#64) (List.replicate 8192 0#64) ⋆ R) m')
     (PostQ := PostQ) (by decide) (fun _ _ _ ⟨hf', hr', hm'⟩ => by subst hf' hr'; exact ⟨rfl, hm'⟩)
     (sep_cast hm (by ac_rfl)) (fun h => by exfalso; revert h; decide) fun _ jDone hjDone => ?_
-  simp only [emitMemGrowLoop]; refine wp_unroll_group fun lPage hlPage => ?_
+  have hHasFuel : ((1#32 : BitVec 32).setWidth 64).ule fuel = true := by
+    simp only [BitVec.ule_eq_decide, decide_eq_true_eq]
+    have : ((1#32 : BitVec 32).setWidth 64).toNat = 1 := by decide
+    omega
+  simp only [emitMemGrowLoop]; wasm_wp_let; rw [wp_jnz_]
+  refine ⟨fun _ => ?_, fun hnf => by
+    exfalso; simp only [arg_var_val, hHasFuel] at hnf; cases hnf⟩
+  refine wp_unroll_group fun lPage hlPage => ?_
   rw [wp_jump_]; apply hlPage (fuel, 1#64, memBase + 65536#64, ()) mem
   dsimp only [Blocks.get_here]; wasm_wp_let; rw [wp_jnz_]
   refine ⟨fun h0 => by exfalso; revert h0; decide, fun _ => ?_⟩
@@ -1374,6 +1382,25 @@ theorem bm_grow_fail (Γ : Env) (vmCtx memBase fuel : BitVec 64)
     (fun _ _ _ ⟨hf', hr', hmEq, hm'⟩ => by subst hf'; subst hr'; exact ⟨rfl, hmEq, hm'⟩)
     (sep_cast hm.2 (by ac_rfl)) (fun _ => ⟨rfl, rfl, rfl, hm⟩)
     (fun hok _ _ => by exfalso; revert hok; decide)
+
+/-- Atomic OOF check for `memory.grow (delta := 2#32)` with `fuel := 1#64`: pre-check traps with
+`status = 2#32`, `remFuel = 0#64`, and leaves `mem' = mem` (zero pages zeroed above `memLen`). -/
+theorem bm_grow_oof_atomic (Γ : Env) (vmCtx memBase : BitVec 64)
+    (R : Mem 64 → Prop) (mem : Mem 64) (X : XPost)
+    (hm : WasmMemInv true vmCtx memBase 65536#64 196608#64 R mem) :
+    Func.wp Γ (lowerFn bulkMod fnGrow).body (vmCtx, 1#64, 2#32, ()) mem
+      (fun ys m' => ys = (2#32, 0#64, 0#32, ()) ∧ m' = mem ∧
+        WasmMemInv true vmCtx memBase 65536#64 196608#64 R m') X := by
+  let PostQ : Post (wasmRetSig [.i32]) := fun ys m' => ys = (2#32, 0#64, 0#32, ()) ∧
+    m' = mem ∧ WasmMemInv true vmCtx memBase 65536#64 196608#64 R m'
+  change Func.wp Γ (lowerFn bulkMod fnGrow).body (vmCtx, 1#64, 2#32, ()) mem PostQ X
+  refine fnGrow_wp_step
+    (P := fun _ _ _ => False) (R' := region memBase 196608 ⋆ R) (PostQ := PostQ) (by decide)
+    (fun _ _ _ h => False.elim h) (sep_cast hm.2 (by ac_rfl))
+    (fun hfail => by exfalso; revert hfail; decide) fun _ _ _ => ?_
+  simp only [emitMemGrowLoop]; wasm_wp_let; rw [wp_jnz_]
+  refine ⟨fun hok => by exfalso; revert hok; decide, fun _ => ?_⟩
+  rw [mkTrapExpr, wp_ret_]; exact ⟨rfl, rfl, hm⟩
 
 local macro "wasm_bm_void3_head"
     fnId:ident loopPost:ident jBlk:ident hjBlk:ident
@@ -1713,6 +1740,7 @@ theorem bm_copy_wrap (Γ : Env) (vmCtx memBase memCap fuel : BitVec 64)
 #print axioms bm_size_ok
 #print axioms bm_grow_ok
 #print axioms bm_grow_fail
+#print axioms bm_grow_oof_atomic
 #print axioms bm_fill_ok
 #print axioms bm_copy_fwd
 #print axioms bm_copy_bwd

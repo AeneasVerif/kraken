@@ -34,13 +34,13 @@ theorem wasm_legalSigAll (wm : WModule) {lt : LegalTarget}
   fun f hf => lowerModule_legalSig wm h32 h64 f hf
 
 private theorem wasm_wp_all {wm : WModule} (hvalid : validateModule wm = true)
-    (hacyc : (lowerModule wm).checkAcyclic = true) :
+    (haux : wm.auxBytes = 0) (hacyc : (lowerModule wm).checkAcyclic = true) :
     ∀ f ∈ (lowerModule wm).fns, ∀ (xs : Tup Val f.as) (m : Mem 64)
       (Q : Post f.rs) (X : XPost),
       WasmSandboxEnvAny wm f.name f.as f.rs xs m Q X →
       Func.wp (WasmSandboxEnvAny wm) f.body xs m Q X := by
   have hok : ModuleOk (WasmSandboxEnvAny wm) (lowerModule wm) :=
-    lowerModule_moduleOk hvalid hacyc
+    lowerModule_moduleOk hvalid haux hacyc
   intro f hf
   rcases List.mem_iff_append.mp hf with ⟨pre, post, hsp⟩
   exact (hok.fnsOk pre f post hsp).2.2
@@ -48,19 +48,21 @@ private theorem wasm_wp_all {wm : WModule} (hvalid : validateModule wm = true)
 theorem wasm_fnSpec_noExit {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
     {hcl : Rega.LabelClean T.toIsa} {maxB : Nat} {wm : WModule}
     (cert : LinkedCert T L lt hcl (lowerModule wm) [] [] 0 maxB)
-    (hvalid : validateModule wm = true) (hacyc : (lowerModule wm).checkAcyclic = true)
+    (hvalid : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hacyc : (lowerModule wm).checkAcyclic = true)
     (hleg : LegalSigAll lt (lowerModule wm).fns)
     (h : T.mach.Host) (k₀ : Nat) (hc : cert.code.IsInfixAt (T.mach.prog h) k₀)
     (hu : T.LabelsUnique h) {f : Fn} (hf : f ∈ (lowerModule wm).fns) :
     T.Defined h f.name ∧
       T.FnSpec h f.name (WasmSandboxEnvAny wm f.name f.as f.rs) (cert.bound f.name) 0 :=
   cert.fnSpec_noExit_of_legalSigAll h (WasmSandboxEnvAny wm) k₀ hc hu
-    hacyc (lowerModule_wf wm) hleg (wasm_wp_all hvalid hacyc) hf (fun _ _ _ _ _ x => x)
+    hacyc (lowerModule_wf wm) hleg (wasm_wp_all hvalid haux hacyc) hf (fun _ _ _ _ _ x => x)
 
 theorem wasm_fnSpec_host {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
     {hcl : Rega.LabelClean T.toIsa} {maxB : Nat} {wm : WModule}
     (cert : LinkedCert T L lt hcl (lowerModule wm) [] [] 0 maxB)
-    (hvalid : validateModule wm = true) (hacyc : (lowerModule wm).checkAcyclic = true)
+    (hvalid : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hacyc : (lowerModule wm).checkAcyclic = true)
     (hleg : LegalSigAll lt (lowerModule wm).fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) :
     T.Defined cert.host wf.name ∧
@@ -68,13 +70,14 @@ theorem wasm_fnSpec_host {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : 
         (WasmSandboxEnvAny wm wf.name (lowerFn wm wf).as (lowerFn wm wf).rs)
         (cert.bound wf.name) 0 :=
   cert.fnSpec_host_of_legalSigAll (WasmSandboxEnvAny wm)
-    hacyc (lowerModule_wf wm) hleg (wasm_wp_all hvalid hacyc)
+    hacyc (lowerModule_wf wm) hleg (wasm_wp_all hvalid haux hacyc)
     (List.mem_map.mpr ⟨wf, hwf, rfl⟩) (fun _ _ _ _ _ x => x)
 
 theorem wasm_fnSpec_wf {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : LegalTarget}
     {hcl : Rega.LabelClean T.toIsa} {maxB : Nat} {wm : WModule}
     (cert : LinkedCert T L lt hcl (lowerModule wm) [] [] 0 maxB)
-    (hvalid : validateModule wm = true) (hacyc : (lowerModule wm).checkAcyclic = true)
+    (hvalid : validateModule wm = true) (haux : wm.auxBytes = 0)
+    (hacyc : (lowerModule wm).checkAcyclic = true)
     (hleg : LegalSigAll lt (lowerModule wm).fns)
     (h : T.mach.Host) (k₀ : Nat) (hc : cert.code.IsInfixAt (T.mach.prog h) k₀)
     (hu : T.LabelsUnique h) {wf : WFunc} (hwf : wf ∈ wm.funcs)
@@ -85,7 +88,7 @@ theorem wasm_fnSpec_wf {T : Target} [PostPairOk T] {L : TargetLayout T} {lt : Le
       (WasmSandboxEnvAny wm wf.name
         (wasmAbiParams ⟨params, results⟩) (wasmAbiResults ⟨params, results⟩))
       (cert.bound wf.name) 0 := by
-  have hfn := (wasm_fnSpec_noExit cert hvalid hacyc hleg h k₀ hc hu
+  have hfn := (wasm_fnSpec_noExit cert hvalid haux hacyc hleg h k₀ hc hu
     (List.mem_map.mpr ⟨wf, hwf, rfl⟩)).2
   have hftEq : (wm.types[wf.typeIdx]?).getD {} = ⟨params, results⟩ := by
     cases hft : (wm.types[wf.typeIdx]?).getD {}; simp_all

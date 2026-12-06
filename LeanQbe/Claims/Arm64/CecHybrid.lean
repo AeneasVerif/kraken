@@ -145,7 +145,8 @@ theorem cecHyb_arm64_emit_eq :
 `HybLinked.cecHybCert` with any validated `.wasm` guest `LinkedCertScc`. -/
 theorem cecHyb_arm64_fnSpec [hh : Host] {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {qm topoMod : Module} (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
-    (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns) {wf : WFunc} (hwf : wf ∈ wm.funcs)
+    (haux : wm.auxBytes = 0) (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns) {wf : WFunc}
+    (hwf : wf ∈ wm.funcs)
     (hname : wf.name = "arisca_wasm_solve_aig") (hmem : wm.memory.isSome = true)
     (hft : ((wm.types[wf.typeIdx]?).getD {}) = ⟨[.i32, .i32, .i32], [.i32]⟩)
     (hmemTopo : lowerFn wm wf ∈ topoMod.fns) (guestCert :
@@ -157,13 +158,14 @@ theorem cecHyb_arm64_fnSpec [hh : Host] {maxBG : Nat} {cfg : WNormConfig} {bs : 
     armTarget.Defined hh "cec_check_bytes_hybrid" ∧
       armTarget.FnSpec hh "cec_check_bytes_hybrid" cecCheckBytesHybridSpec
         (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid") 0 :=
-  LeanQbe.T.Arm64.CecHybCert.cecHyb_arm64_fnSpec hdec hsub hwf hname hmem hft hmemTopo
+  LeanQbe.T.Arm64.CecHybCert.cecHyb_arm64_fnSpec hdec haux hsub hwf hname hmem hft hmemTopo
     guestCert hacyc hbound k_g k_h hc_g hc_h hu
 
 /-- Arbitrary-`Host` AAPCS64 Arm64 accept soundness (`X0 = 20#64 → MiterEquiv`) + framing. -/
 theorem cecHyb_arm64_accept_sound [hh : Host] {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {qm topoMod : Module} (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
-    (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns) {wf : WFunc} (hwf : wf ∈ wm.funcs)
+    (haux : wm.auxBytes = 0) (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns) {wf : WFunc}
+    (hwf : wf ∈ wm.funcs)
     (hname : wf.name = "arisca_wasm_solve_aig") (hmem : wm.memory.isSome = true)
     (hft : ((wm.types[wf.typeIdx]?).getD {}) = ⟨[.i32, .i32, .i32], [.i32]⟩)
     (hmemTopo : lowerFn wm wf ∈ topoMod.fns) (guestCert :
@@ -205,7 +207,7 @@ theorem cecHyb_arm64_accept_sound [hh : Host] {maxBG : Nat} {cfg : WNormConfig} 
               BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
             (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid") ⋆ R))
       ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
-  LeanQbe.T.Arm64.CecHybCert.cecHyb_arm64_accept_sound hdec hsub hwf hname hmem hft hmemTopo
+  LeanQbe.T.Arm64.CecHybCert.cecHyb_arm64_accept_sound hdec haux hsub hwf hname hmem hft hmemTopo
     guestCert hacyc hbound k_g k_h hc_g hc_h hu probPtr probLen hintsPtr hintsLen vmCtx hdPtr d
     probBs hintsBs workBs memBase memCap m Rm R s ra hplen hhlen hwlen hm hx0 hx1 hx2 hx3 hx4 hx5
     hra hsp hmemS
@@ -213,7 +215,8 @@ theorem cecHyb_arm64_accept_sound [hh : Host] {maxBG : Nat} {cfg : WNormConfig} 
 /-- Arbitrary-`Host` AAPCS64 Arm64 CEX soundness (`X0 = 10#64 → MiterNonEquiv`) + framing. -/
 theorem cecHyb_arm64_cex_sound [hh : Host] {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {qm topoMod : Module} (hdec : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, qm))
-    (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns) {wf : WFunc} (hwf : wf ∈ wm.funcs)
+    (haux : wm.auxBytes = 0) (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns) {wf : WFunc}
+    (hwf : wf ∈ wm.funcs)
     (hname : wf.name = "arisca_wasm_solve_aig") (hmem : wm.memory.isSome = true)
     (hft : ((wm.types[wf.typeIdx]?).getD {}) = ⟨[.i32, .i32, .i32], [.i32]⟩)
     (hmemTopo : lowerFn wm wf ∈ topoMod.fns) (guestCert :
@@ -255,7 +258,7 @@ theorem cecHyb_arm64_cex_sound [hh : Host] {maxBG : Nat} {cfg : WNormConfig} {bs
               BitVec.ofNat 64 (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid"))
             (HybLinked.cecHybCert.bound "cec_check_bytes_hybrid") ⋆ R))
       ⟨s, Labels.label "cec_check_bytes_hybrid"⟩ :=
-  LeanQbe.T.Arm64.CecHybCert.cecHyb_arm64_cex_sound hdec hsub hwf hname hmem hft hmemTopo
+  LeanQbe.T.Arm64.CecHybCert.cecHyb_arm64_cex_sound hdec haux hsub hwf hname hmem hft hmemTopo
     guestCert hacyc hbound k_g k_h hc_g hc_h hu probPtr probLen hintsPtr hintsLen vmCtx hdPtr d
     probBs hintsBs workBs memBase memCap m Rm R s ra hplen hhlen hwlen hm hx0 hx1 hx2 hx3 hx4 hx5
     hra hsp hmemS

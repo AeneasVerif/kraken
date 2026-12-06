@@ -52,7 +52,7 @@ theorem decodeAndLowerWasm_semScc {bs : ByteArray} {m : WModule} {qm : Module}
   cases hdec : decodeWasmBytes bs <;> simp_all
   split at h <;> simp_all
   obtain ⟨rfl, rfl⟩ := h
-  exact lowerModule_semScc (by assumption) Γext
+  exact lowerModule_semScc (by assumption) (decodeWasmBytes_auxBytes hdec) Γext
 
 /-! ## Normalized Binary Decode + Validate + Lower Bridge -/
 
@@ -81,13 +81,47 @@ theorem decodeNormalizeAndLowerWasm_ok {cfg : WNormConfig} {bs : ByteArray}
   obtain ⟨rfl, rfl⟩ := h
   rfl
 
-/-- Universal `Env.semScc` soundness corollary for normalized WebAssembly binaries. -/
-theorem decodeNormalizeAndLowerWasm_semScc {cfg : WNormConfig} {bs : ByteArray}
+/-- State-general universal `Env.semScc` soundness corollary for normalized WebAssembly binaries
+(supports both `auxBytes = 0` and isolated auxiliary buffer `auxBytes > 0`). -/
+theorem decodeNormalizeAndLowerWasm_state_semScc {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {mod : Module}
     (h : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, mod)) (Γext : Env) :
+    ∀ i, Env.le (Env.restrict (WasmSandboxStateEnv wm i) (mod.fns.map Fn.sig))
+      (Env.semScc mod Γext) := by
+  obtain ⟨hv, rfl⟩ := decodeNormalizeAndLowerWasm_ok h
+  exact lowerModule_state_semScc hv Γext
+
+/-- Universal `Env.semScc` soundness corollary (`auxBytes = 0`) for normalized WebAssembly
+binaries targeting 24-byte `WasmVmCtx` hosts. -/
+theorem decodeNormalizeAndLowerWasm_semScc {cfg : WNormConfig} {bs : ByteArray}
+    {wm : WModule} {mod : Module}
+    (h : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, mod))
+    (haux : wm.auxBytes = 0) (Γext : Env) :
     ∀ i, Env.le (Env.restrict (WasmSandboxEnv wm i) (mod.fns.map Fn.sig))
       (Env.semScc mod Γext) := by
   obtain ⟨hv, rfl⟩ := decodeNormalizeAndLowerWasm_ok h
-  exact lowerModule_semScc hv Γext
+  exact lowerModule_semScc hv haux Γext
+
+/-- Specialization of `decodeNormalizeAndLowerWasm_ok` discharging `wm.auxBytes = 0` when
+`cfg.isolatedState = false`. -/
+theorem decodeNormalizeAndLowerWasm_auxBytes_of_false {cfg : WNormConfig}
+    (hiso : cfg.isolatedState = false) {bs : ByteArray} {wm : WModule} {mod : Module}
+    (h : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, mod)) : wm.auxBytes = 0 := by
+  simp only [decodeNormalizeAndLowerWasm] at h
+  cases hdec : decodeNormalizeWasm cfg bs with
+  | error e => simp [hdec] at h
+  | ok wm' =>
+    simp only [hdec] at h; split at h
+    · simp only [Except.ok.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h; exact decodeNormalizeWasm_auxBytes_of_false hiso hdec
+    · simp at h
+
+/-- Specialization of `decodeNormalizeAndLowerWasm_semScc` when `cfg.isolatedState = false`. -/
+theorem decodeNormalizeAndLowerWasm_semScc_false {cfg : WNormConfig}
+    (hiso : cfg.isolatedState = false) {bs : ByteArray} {wm : WModule} {mod : Module}
+    (h : decodeNormalizeAndLowerWasm cfg bs = .ok (wm, mod)) (Γext : Env) :
+    ∀ i, Env.le (Env.restrict (WasmSandboxEnv wm i) (mod.fns.map Fn.sig))
+      (Env.semScc mod Γext) :=
+  decodeNormalizeAndLowerWasm_semScc h (decodeNormalizeAndLowerWasm_auxBytes_of_false hiso h) Γext
 
 end LeanQbe.T.Wasm

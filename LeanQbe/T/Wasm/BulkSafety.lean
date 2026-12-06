@@ -122,6 +122,11 @@ theorem WasmCalleeEnvOk.mono_fuel {Γ : Env} {funcs : List WFunc} {types : List 
   fun idx c ft hc hft curLen f' args m' hlt hm =>
     h idx c ft hc hft curLen f' args m' (Nat.lt_of_lt_of_le hlt hle) hm
 
+/-- Canonical lexicographic `(depth, fuel)` recursion index decoupling call-stack depth
+(`Prod.fst`) from loop/execution fuel (`Prod.snd`). -/
+@[expose] def wasmLexRecIdx : RecIdx (Nat × Nat) :=
+  lexNatRecIdx Prod.fst
+
 /-! ## Region Separation & BitVec Arithmetic Helpers -/
 
 theorem region_focus_eq (base : BitVec 64) (len ea k : Nat) (hlen : len ≤ 2 ^ 64)
@@ -219,6 +224,78 @@ theorem WasmMemInv.store_len {vmCtx memBase curLen memCap : BitVec 64} {R : Mem 
       WasmMemInv true vmCtx memBase newLen memCap R (storeMem mem T.i64 (vmCtx + 8#64) newLen) := by
   rcases store_cell64 newLen hm.focus_len with ⟨hsok, h8⟩
   exact ⟨hsok, hle, sep_cast h8 (by ac_rfl)⟩
+
+theorem WasmStateMemInv.focus_auxPtr {hasMem : Bool}
+    {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
+    {R : Mem 64 → Prop} {mem : Mem 64}
+    (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem) :
+    (cell64 (vmCtx + 24#64) auxBase ⋆
+      (if hasMem then
+        cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) curLen ⋆
+        cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆
+        region auxBase auxBytes ⋆ R
+      else region auxBase auxBytes ⋆ R)) mem := by
+  cases hasMem <;> simp only [WasmStateMemInv, WasmMemInv, wasmStateFrame, ↓reduceIte,
+      Bool.false_eq_true] at hm ⊢
+  · exact sep_cast hm (by ac_rfl)
+  · exact sep_cast hm.2 (by ac_rfl)
+
+theorem WasmStateMemInv.focus_auxRegion {hasMem : Bool}
+    {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
+    {R : Mem 64 → Prop} {mem : Mem 64}
+    (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem) :
+    (region auxBase auxBytes ⋆
+      (if hasMem then
+        cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) curLen ⋆
+        cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆
+        cell64 (vmCtx + 24#64) auxBase ⋆ R
+      else cell64 (vmCtx + 24#64) auxBase ⋆ R)) mem := by
+  cases hasMem <;> simp only [WasmStateMemInv, WasmMemInv, wasmStateFrame, ↓reduceIte,
+      Bool.false_eq_true] at hm ⊢
+  · exact sep_cast hm (by ac_rfl)
+  · exact sep_cast hm.2 (by ac_rfl)
+
+theorem WasmStateMemInv.load_valTy {hasMem : Bool}
+    {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
+    (haux : auxBytes ≤ 2 ^ 32) {R : Mem 64 → Prop} {mem : Mem 64}
+    (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem)
+    (w : WValTy) {ea : Nat} (hbnd : ea + w.bytes ≤ auxBytes) :
+    ∃ v : Val w.toTy, loadVal mem w.toTy (auxBase + BitVec.ofNat 64 ea) = some v := by
+  have hle : auxBytes ≤ 2 ^ 64 := Nat.le_trans haux (by decide)
+  cases w
+  · exact region_load_w .w32 hle hbnd hm.focus_auxRegion
+  · exact region_load_w .w64 hle hbnd hm.focus_auxRegion
+
+theorem WasmStateMemInv.store_valTy {hasMem : Bool}
+    {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
+    (haux : auxBytes ≤ 2 ^ 32) {R : Mem 64 → Prop} {mem : Mem 64}
+    (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem)
+    (w : WValTy) {ea : Nat} (hbnd : ea + w.bytes ≤ auxBytes) (v : Val w.toTy) :
+    storeOk mem w.toTy (auxBase + BitVec.ofNat 64 ea) ∧
+      WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R
+        (storeMem mem w.toTy (auxBase + BitVec.ofNat 64 ea) v) := by
+  have hle : auxBytes ≤ 2 ^ 64 := Nat.le_trans haux (by decide)
+  cases w
+  · rcases region_store_w .w32 hle hbnd v hm.focus_auxRegion with ⟨hsok, hreg⟩
+    refine ⟨hsok, ?_⟩
+    cases hasMem <;> simp only [WasmStateMemInv, WasmMemInv, wasmStateFrame, ↓reduceIte,
+        Bool.false_eq_true] at hm hreg ⊢
+    · exact sep_cast hreg (by ac_rfl)
+    · exact ⟨hm.1, sep_cast hreg (by ac_rfl)⟩
+  · rcases region_store_w .w64 hle hbnd v hm.focus_auxRegion with ⟨hsok, hreg⟩
+    refine ⟨hsok, ?_⟩
+    cases hasMem <;> simp only [WasmStateMemInv, WasmMemInv, wasmStateFrame, ↓reduceIte,
+        Bool.false_eq_true] at hm hreg ⊢
+    · exact sep_cast hreg (by ac_rfl)
+    · exact ⟨hm.1, sep_cast hreg (by ac_rfl)⟩
+
+theorem auxBounds_toNat {idx32 : BitVec 32} {off32 : UInt32} {bytes auxBytes : Nat}
+    (hb : bytes ≤ 8) (haux : auxBytes ≤ 2 ^ 32)
+    (hule : ((idx32.setWidth 64 + BitVec.ofNat 64 (off32.toNat + bytes)).ule
+      (BitVec.ofNat 64 auxBytes)) = true) :
+    idx32.toNat + off32.toNat + bytes ≤ auxBytes := by
+  have hoff : off32.toNat < 2 ^ 32 := off32.toBitVec.isLt
+  c0_bv_omega
 
 theorem bv32_toNat_setWidth64 (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by c0_bv_omega
 theorem bv32_setWidth64_eq_ofNat (x : BitVec 32) :
@@ -498,6 +575,78 @@ theorem emitLoadMemLen_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   simp only [emitLoadMemLen]; wasm_wp_let; rw [wp_load_]
   exact ⟨curLen, hvc ▸ loadVal_cell64 hm.focus_len, hk⟩
 
+theorem emitLoadAuxBase_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {hasMem : Bool}
+    {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
+    {R : Mem 64 → Prop} {mem : Mem 64}
+    (vc : Arg Val T.i64) (hvc : vc.val = vmCtx)
+    (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem)
+    (k : Arg Val T.i64 → Expr Val Cont rs)
+    (hk : wp Γ Q X (k (.var auxBase)) mem) :
+    wp Γ Q X (emitLoadAuxBase vc k) mem := by
+  simp only [emitLoadAuxBase]; wasm_wp_let; rw [wp_load_]
+  exact ⟨auxBase, hvc ▸ loadVal_cell64 hm.focus_auxPtr, hk⟩
+
+theorem withAuxBase_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {hasMem : Bool}
+    {vmCtx memBase curLen memCap auxBase : BitVec 64} (ctx : WLowerCtx)
+    {R : Mem 64 → Prop} {mem : Mem 64}
+    (vc : Arg Val T.i64) (hvc : vc.val = vmCtx)
+    (hm : WasmStateMemInv hasMem (decide (0 < ctx.auxBytes)) vmCtx memBase curLen memCap
+      auxBase ctx.auxBytes R mem)
+    (k : Arg Val T.i64 → Expr Val Cont rs)
+    (hk : ∀ ab : Arg Val T.i64, (0 < ctx.auxBytes → ab.val = auxBase) → wp Γ Q X (k ab) mem) :
+    wp Γ Q X (withAuxBase ctx vc k) mem := by
+  by_cases h0 : ctx.auxBytes = 0
+  · simp only [withAuxBase, beq_iff_eq, h0, ↓reduceIte]
+    exact hk (.imm 0#64) (fun h => by omega)
+  · have hpos : 0 < ctx.auxBytes := Nat.pos_of_ne_zero h0
+    have hb : (ctx.auxBytes == 0) = false := beq_false_of_ne h0
+    have hdec : decide (0 < ctx.auxBytes) = true := decide_eq_true hpos
+    simp only [withAuxBase, hb, Bool.false_eq_true, ↓reduceIte]
+    exact emitLoadAuxBase_wp vc hvc (hdec ▸ hm) k (hk (.var auxBase) (fun _ => rfl))
+
+theorem emitAuxBounds_wp {Γ : Env} {X : XPost} {hasMem : Bool}
+    {vmCtx memBase memLen0 curLen memCap auxBase fuel0 : BitVec 64}
+    {auxBytes : Nat} (haux : auxBytes ≤ 2 ^ 32) {retTys : List WValTy}
+    (ab f : Arg Val T.i64) (hab : ab.val = auxBase) (hf : f.val.toNat ≤ fuel0.toNat)
+    (hlen0 : memLen0.toNat ≤ curLen.toNat) {R : Mem 64 → Prop} {mem : Mem 64}
+    (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem)
+    (idx : Arg Val T.i32) (arg : WMemArg) (bytes : Nat) (hb : bytes ≤ 8)
+    (k : Arg Val T.i64 → Expr Val Cont (wasmRetSig retTys))
+    (hk : idx.val.toNat + arg.offset.toNat + bytes ≤ auxBytes →
+      wp Γ (WasmStatePost hasMem true vmCtx memBase memLen0 memCap auxBase fuel0 auxBytes
+        retTys R) X
+        (k (.var (auxBase + BitVec.ofNat 64 (idx.val.toNat + arg.offset.toNat)))) mem) :
+    wp Γ (WasmStatePost hasMem true vmCtx memBase memLen0 memCap auxBase fuel0 auxBytes
+      retTys R) X
+      (emitAuxBounds retTys ab f auxBytes idx arg bytes k) mem := by
+  simp only [emitAuxBounds]; wasm_wp_lets; rw [wp_jnz_]
+  refine ⟨fun hin => ?_, fun _ => wp_mkTrapExpr retTys 1#32 (Or.inr (Or.inl rfl)) hf hlen0 hm⟩
+  wasm_wp_lets
+  rw [hab, show auxBase + (idx.val.setWidth 64 + BitVec.ofNat 64 arg.offset.toNat) =
+    auxBase + BitVec.ofNat 64 (idx.val.toNat + arg.offset.toNat) by c0_bv_omega]
+  exact hk (auxBounds_toNat hb haux hin)
+
+theorem wp_wasm_aux_load {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {hasMem : Bool}
+    {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
+    (haux : auxBytes ≤ 2 ^ 32) {R : Mem 64 → Prop} {mem : Mem 64}
+    (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem)
+    (w : WValTy) {ea : Nat} (hbnd : ea + w.bytes ≤ auxBytes)
+    {k : Val w.toTy → Expr Val Cont rs} (hk : ∀ raw : Val w.toTy, wp Γ Q X (k raw) mem) :
+    wp Γ Q X (.load w.toTy (.var (auxBase + BitVec.ofNat 64 ea)) k) mem := by
+  rcases hm.load_valTy haux w hbnd with ⟨raw, hraw⟩; rw [wp_load_]; exact ⟨raw, hraw, hk raw⟩
+
+theorem wp_wasm_aux_store {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {hasMem : Bool}
+    {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
+    (haux : auxBytes ≤ 2 ^ 32) {R : Mem 64 → Prop} {mem : Mem 64}
+    (hm : WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R mem)
+    (w : WValTy) {ea : Nat} (hbnd : ea + w.bytes ≤ auxBytes) (v : Arg Val w.toTy)
+    {k : Expr Val Cont rs}
+    (hk : ∀ m', WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R m' →
+      wp Γ Q X k m') :
+    wp Γ Q X (.store (t := w.toTy) v (.var (auxBase + BitVec.ofNat 64 ea)) k) mem := by
+  rcases hm.store_valTy haux w hbnd v.val with ⟨hsok, hm'⟩
+  rw [wp_store_]; exact ⟨hsok, hk _ hm'⟩
+
 theorem emitMemAddrUnchecked_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {memBase : BitVec 64} (mb : Arg Val T.i64) (hmb : mb.val = memBase)
     (idx : Arg Val T.i32) (arg : WMemArg) (k : Arg Val T.i64 → Expr Val Cont rs) {mem : Mem 64}
@@ -599,6 +748,9 @@ theorem emitMemGrowLoop_wp {Γ : Env} {X : XPost} {retTys : List WValTy}
     wp Γ (WasmPost true vmCtx memBase memLen0 memCap fuel0 retTys R) X
       (emitMemGrowLoop retTys jDone pLen newLen oldPages32 f delta64 startPtr) mem := by
   simp only [emitMemGrowLoop]
+  wasm_wp_lets; rw [wp_jnz_]
+  refine ⟨fun _ => ?_, fun _ =>
+    wp_mkTrapExpr retTys 2#32 (Or.inr (Or.inr rfl)) (Nat.zero_le _) hlen0 hm⟩
   let Inv : BitVec 64 → BitVec 64 → Tup Val [T.i64] → Mem 64 → Prop := fun fHdr pRem st m' =>
     fHdr.toNat ≤ f.val.toNat ∧ pRem.toNat ≤ delta64.val.toNat ∧
       st.1 = memBase + BitVec.ofNat 64 (newLen.val.toNat - pRem.toNat * 65536) ∧
@@ -960,6 +1112,29 @@ theorem emitLoadMemLen_callsOk (allowed : List SigEntry) (exits : List Sym) {rs 
     (k : Arg (fun _ => Unit) T.i64 → Expr (fun _ => Unit) (fun _ => Unit) rs)
     (hk : ∀ ml, (k ml).callsOk allowed exits) :
     (emitLoadMemLen vc k).callsOk allowed exits := hk _
+
+theorem emitLoadAuxBase_callsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty}
+    (vc : Arg (fun _ => Unit) T.i64)
+    (k : Arg (fun _ => Unit) T.i64 → Expr (fun _ => Unit) (fun _ => Unit) rs)
+    (hk : ∀ ab, (k ab).callsOk allowed exits) :
+    (emitLoadAuxBase vc k).callsOk allowed exits := hk _
+
+theorem withAuxBase_callsOk (ctx : WLowerCtx) (allowed : List SigEntry) (exits : List Sym)
+    {rs : List Ty} (vc : Arg (fun _ => Unit) T.i64)
+    (k : Arg (fun _ => Unit) T.i64 → Expr (fun _ => Unit) (fun _ => Unit) rs)
+    (hk : ∀ ab, (k ab).callsOk allowed exits) :
+    (withAuxBase ctx vc k).callsOk allowed exits := by
+  by_cases h0 : ctx.auxBytes == 0
+  · simp only [withAuxBase, h0, ↓reduceIte]; exact hk _
+  · simp only [withAuxBase, h0, Bool.false_eq_true, ↓reduceIte]; exact hk _
+
+theorem emitAuxBounds_callsOk (allowed : List SigEntry) (exits : List Sym) (retTys : List WValTy)
+    (ab f : Arg (fun _ => Unit) T.i64) (auxBytes : Nat) (idx : Arg (fun _ => Unit) T.i32)
+    (arg : WMemArg) (bytes : Nat)
+    (k : Arg (fun _ => Unit) T.i64 → Expr (fun _ => Unit) (fun _ => Unit) (wasmRetSig retTys))
+    (hk : ∀ p, (k p).callsOk allowed exits) :
+    (emitAuxBounds retTys ab f auxBytes idx arg bytes k).callsOk allowed exits := by
+  simp only [emitAuxBounds, mkTrapExpr, Expr.callsOk]; exact ⟨hk _, trivial⟩
 
 theorem emitMemAddrUnchecked_callsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty}
     (mb : Arg (fun _ => Unit) T.i64) (idx : Arg (fun _ => Unit) T.i32) (arg : WMemArg)

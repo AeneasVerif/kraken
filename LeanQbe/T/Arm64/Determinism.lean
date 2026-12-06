@@ -298,7 +298,7 @@ theorem bv_solve_bytes_zero_work_det_arm64 :
 472-fn `vibesatArm64HostCert` composed with any acyclic reloc-checked Wasm `XorGauss` guest. -/
 theorem vibesat_solve_bytes_det_arm64 {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {qm topoMod : Module} {guestTbl : SigTable} {guestHints : Sym → BlockHints}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -347,7 +347,7 @@ theorem vibesat_solve_bytes_det_arm64 {maxBG : Nat} {cfg : WNormConfig} {bs : By
                     (vibesatArm64HostCert.bound "vibesat_solve_bytes") ⋆ R) st.data.dmem)
             ⟨s, Labels.label "vibesat_solve_bytes"⟩ := by
   have hmax : vibesatArm64GuestBound + armTarget.frame.raBytes ≤ 2 ^ 64 := by decide
-  obtain ⟨F, hdet⟩ := vibesat_solve_bytes_det_of_cert hdec hsub hwf hnm hmem hty hfEntry hdisj
+  obtain ⟨F, hdet⟩ := vibesat_solve_bytes_det_of_cert hdec haux hsub hwf hnm hmem hty hfEntry hdisj
     hGuestEntrySig hGuestReloc guestCert hacyc hble hmax vibesatArm64HostCert rfl rfl
   refine ⟨F, fun [hh : Host] k_g k_h hc_g hc_h hu cnfPtr workPtr fuel cnfBytes workInit s ra R
       hbuf hx0 hx1 hx2 hx3 hx4 hsp hmemPre => ?_⟩
@@ -367,7 +367,7 @@ theorem vibesat_solve_bytes_det_arm64 {maxBG : Nat} {cfg : WNormConfig} {bs : By
 AAPCS64 Arm64 Vibesat (`vibesatArm64HostCert` + acyclic Wasm guest). -/
 theorem vibesat_solve_bytes_zero_work_det_arm64 {maxBG : Nat} {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} {qm topoMod : Module} {guestTbl : SigTable} {guestHints : Sym → BlockHints}
-    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm))
+    (hdec : decodeNormalizeAndLowerWasm cfg bs = Except.ok (wm, qm)) (haux : wm.auxBytes = 0)
     (hsub : ∀ f ∈ topoMod.fns, f ∈ qm.fns)
     {wf : WFunc} (hwf : wf ∈ wm.funcs) (hnm : wf.name = "vibesat_wasm_xorgauss")
     (hmem : wm.memory.isSome = true)
@@ -414,7 +414,7 @@ theorem vibesat_solve_bytes_zero_work_det_arm64 {maxBG : Nat} {cfg : WNormConfig
                     BitVec.ofNat 64 (vibesatArm64HostCert.bound "vibesat_solve_bytes"))
                     (vibesatArm64HostCert.bound "vibesat_solve_bytes") ⋆ R) st.data.dmem)
             ⟨s, Labels.label "vibesat_solve_bytes"⟩ := by
-  obtain ⟨F0, hdet⟩ := vibesat_solve_bytes_det_arm64 hdec hsub hwf hnm hmem hty hfEntry hdisj
+  obtain ⟨F0, hdet⟩ := vibesat_solve_bytes_det_arm64 hdec haux hsub hwf hnm hmem hty hfEntry hdisj
     hGuestEntrySig hGuestReloc guestCert hacyc hble
   refine ⟨fun cb wl fl =>
       ((F0 cb (List.replicate wl 0) fl).1, (F0 cb (List.replicate wl 0) fl).2.1),
