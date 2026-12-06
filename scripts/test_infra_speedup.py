@@ -26,7 +26,7 @@ import sync_hubs as sh  # noqa: E402
 
 class TestHubIsolationAndNoLegacy(unittest.TestCase):
     def test_no_legacy_libs_or_imports(self) -> None:
-        self.assertEqual(len(sh.ALL_HUBS), 11)
+        self.assertEqual(len(sh.ALL_HUBS), 12)
         for hub in sh.ALL_HUBS:
             self.assertNotIn("Legacy", hub)
         self.assertFalse((REPO_ROOT / "LeanQbeLegacyTest").exists())
@@ -501,14 +501,27 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
 
     def test_trimmed_hub_classification_and_corehub_separation(self) -> None:
         self.assertEqual(sh.classify_module("LeanQbe.T.Wasm.Ast"), "LeanQbe.T.Wasm.Hub")
+        self.assertEqual(
+            sh.classify_module("LeanQbe.T.FastInterp.ByteArrayLE"),
+            "LeanQbe.T.FastInterp.Hub",
+        )
+        self.assertEqual(
+            sh.classify_module("LeanQbe.T.FastInterp.BenchMain"),
+            "LeanQbe.T.Examples.Hub",
+        )
         for mod in ("LeanQbe.T.Logic.CanonicalEnv",):
             self.assertEqual(sh.classify_module(mod), "LeanQbe.T.Logic.ExtraHub")
-        for hub in ("LeanQbe.T.Wasm.Hub", "LeanQbe.T.Logic.ExtraHub"):
+        for hub in (
+            "LeanQbe.T.Wasm.Hub",
+            "LeanQbe.T.Logic.ExtraHub",
+            "LeanQbe.T.FastInterp.Hub",
+        ):
             self.assertIn(hub, sh.ALL_HUBS)
             self.assertIn(hub, rs.BARRELS)
         core_cl = li.compute_import_closure(["LeanQbe.T.CoreHub"], REPO_ROOT)
         for mod in core_cl:
             self.assertFalse(mod.startswith("LeanQbe.T.Wasm."), mod)
+            self.assertFalse(mod.startswith("LeanQbe.T.FastInterp."), mod)
             self.assertNotIn(
                 mod,
                 {
@@ -623,6 +636,110 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
             [],
             f"FrameCalc transitive dep(s) missing from *FrameCalcDeps (would link LeanQbe/Kraken:shared): {missing}",
         )
+
+    def test_framecalc_globs_split_without_wildcards(self) -> None:
+        data = tomllib.loads((REPO_ROOT / "lakefile.toml").read_text(encoding="utf-8"))
+        lib_list = data.get("lean_lib", [])
+        idx_by_name = {entry["name"]: i for i, entry in enumerate(lib_list)}
+        by_name = {entry["name"]: entry for entry in lib_list}
+
+        for entry in lib_list:
+            for g in entry.get("globs", []):
+                self.assertNotIn(
+                    "FrameCalc.+",
+                    g,
+                    f"{entry['name']} retains monolithic wildcard glob {g}",
+                )
+                self.assertNotIn(
+                    "FrameCalcExt.+",
+                    g,
+                    f"{entry['name']} retains monolithic wildcard glob {g}",
+                )
+
+        fc_libs = [name for name in by_name if name.startswith("LeanQbeFrameCalc") and not name.endswith("Deps")]
+        for name in (
+            "LeanQbeFrameCalcJoinLoop",
+            "LeanQbeFrameCalcEngine",
+            "LeanQbeFrameCalcWnf",
+            "LeanQbeFrameCalcStd",
+            "LeanQbeFrameCalcStdC0",
+            "LeanQbeFrameCalcKStep",
+            "LeanQbeFrameCalcHead",
+            "LeanQbeFrameCalcStepper",
+            "LeanQbeFrameCalc",
+            "LeanQbeFrameCalcExtListSimp",
+            "LeanQbeFrameCalcExtLoop",
+            "LeanQbeFrameCalcExtSubExpr",
+            "LeanQbeFrameCalcExt",
+        ):
+            self.assertIn(name, by_name)
+            self.assertGreater(idx_by_name[name], idx_by_name["LeanQbe"])
+            self.assertGreater(idx_by_name[name], idx_by_name["Kraken"])
+            self.assertEqual(
+                by_name[name].get("roots"),
+                [],
+                f"{name} must set roots = [] so Lake does not swallow sibling submodules",
+            )
+
+        owned: dict[str, str] = {}
+        for name in fc_libs:
+            for g in by_name[name].get("globs", []):
+                self.assertNotIn(g, owned, f"duplicate FrameCalc ownership for {g}: {owned.get(g)} and {name}")
+                owned[g] = name
+
+        all_fc_mods = (
+            ["LeanQbe.T.Logic.FrameCalc"]
+            + [
+                li.rel_path_to_mod(p.relative_to(REPO_ROOT))
+                for p in sorted((REPO_ROOT / "LeanQbe/T/Logic/FrameCalc").rglob("*.lean"))
+            ]
+            + [
+                li.rel_path_to_mod(p.relative_to(REPO_ROOT))
+                for p in sorted((REPO_ROOT / "LeanQbe/T/Logic/FrameCalcExt").rglob("*.lean"))
+            ]
+        )
+        self.assertEqual(sorted(owned), sorted(all_fc_mods))
+        # Leaf isolation checks: editing KStep or any FrameCalcExt module does not taint sibling leaves.
+        self.assertEqual(by_name["LeanQbeFrameCalcKStep"]["globs"], ["LeanQbe.T.Logic.FrameCalc.KStep"])
+        self.assertEqual(by_name["LeanQbeFrameCalcExtListSimp"]["globs"], ["LeanQbe.T.Logic.FrameCalcExt.ListSimp"])
+        self.assertEqual(by_name["LeanQbeFrameCalcExtLoop"]["globs"], ["LeanQbe.T.Logic.FrameCalcExt.LoopTactic"])
+        self.assertEqual(by_name["LeanQbeFrameCalcExtSubExpr"]["globs"], ["LeanQbe.T.Logic.FrameCalcExt.SubExpr"])
+
+    def test_core_and_claims_zero_bytearrayle(self) -> None:
+        data = tomllib.loads((REPO_ROOT / "lakefile.toml").read_text(encoding="utf-8"))
+        by_name = {entry["name"]: entry for entry in data.get("lean_lib", [])}
+        self.assertNotIn("LeanQbe.T.Examples.Hub", by_name["LeanQbeCore"].get("globs", []))
+
+        tracked = sh.list_tracked_lean_modules(REPO_ROOT)
+        cache: dict[str, list[li.ImportStmt]] = {}
+
+        def expand_seeds(entry: dict[str, object]) -> list[str]:
+            items = entry.get("globs")
+            if items is None:
+                items = entry.get("roots", [entry["name"]])
+            seeds: list[str] = []
+            for item in items:
+                s = str(item)
+                if s.endswith(".+"):
+                    pfx = s[:-1]
+                    seeds.extend(m for m in tracked if m.startswith(pfx))
+                else:
+                    seeds.append(s)
+            return seeds
+
+        for lib_name in (
+            "LeanQbeCore",
+            "LeanQbeAmd64Core",
+            "LeanQbeArm64Core",
+            "LeanQbeAmd64",
+            "LeanQbeArm64",
+            "LeanQbeClaimsCore",
+            "LeanQbeClaimsX64",
+            "LeanQbeClaimsArm64",
+        ):
+            cl = li.compute_import_closure(expand_seeds(by_name[lib_name]), REPO_ROOT, import_cache=cache)
+            leaks = sorted(m for m in cl if m.startswith("LeanQbe.T.FastInterp."))
+            self.assertEqual(leaks, [], f"{lib_name} transitively imports FastInterp/ByteArrayLE: {leaks[:5]}")
 
 
 class TestPreflightAndGateParity(unittest.TestCase):

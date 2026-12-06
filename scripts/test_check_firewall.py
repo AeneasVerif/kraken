@@ -654,6 +654,7 @@ class TestModsysFirewalls(unittest.TestCase):
             )
             self.assertFalse(any(v.file == "LeanQbeTest/T/SharedFixture.lean" for v in by_id["M6"].violations))
             self.assertFalse(any(v.file == "LeanQbeTest/T/LeafClean.lean" for v in by_id["M6"].violations))
+            self.assertIn("LeanQbe.T.FastInterp.Hub", cf.BARRELS)
 
             # M1/M2/M4/M5/M6 are strict latches even under --modsys-report-only
             self.assertEqual(cf.main(["--root", str(root), "--modsys-report-only"]), 1)
