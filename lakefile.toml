@@ -363,6 +363,7 @@ globs = [
   "LeanQbe.T.Logic.FrameCalc.Std.Addr",
   "LeanQbe.T.Logic.FrameCalc.Std.List",
   "LeanQbe.T.Logic.FrameCalc.Std.AddrCanon",
+  "LeanQbe.T.Logic.FrameCalc.Std.RecordSupport",
   "LeanQbe.T.Logic.FrameCalc.Std.Bytes",
   "LeanQbe.T.Logic.FrameCalc.Std.Region",
   "LeanQbe.T.Logic.FrameCalc.Std.Cell",
