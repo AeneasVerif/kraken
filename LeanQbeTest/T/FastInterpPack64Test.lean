@@ -178,7 +178,7 @@ private def trivUnsatProgBytes : List UInt8 :=
         let pBadOp := { pp with words := pp.words.set! 0 200 }
         let pTrunc := { pp with words := pp.words.extract 0 (pp.words.size - 1) }
         let pBadFn := { pp with fnNames := #[] }
-        checkPacked V.P pp && !checkPacked V.P pBadOp && !checkPacked V.P pTrunc &&
+        checkPacked V.P pp && pp.dirtyOk && !checkPacked V.P pBadOp && !checkPacked V.P pTrunc &&
           !checkPacked V.P pBadFn && r0 == 1 && r1 == 1 && b0 == 0 && b1 == 0 && wOk
       else false
     else false
@@ -253,7 +253,7 @@ private theorem bn_pack64_sound {prog : Prog}
         let rPack := runFastInterpPacked V pp bs1 b 192 trivial hFit
         rPack == rSafe
       else false
-    P.fns.size == 81 && checkPacked V.P pp &&
+    P.fns.size == 81 && checkPacked V.P pp && pp.dirtyOk && pp.limbs.size == 5 &&
       checkCase 0 a4 b4 && checkCase 1 a4 b4 && checkCase 2 a4 b2
 
 /-! ## 3. Live `455`-Fn Kissat (`kissatFiOptDualMod`) `Pack64` Parity & Opaque Theorem -/
@@ -846,6 +846,37 @@ private theorem fusedJump_safeHalts (v1 : UInt64) (b0 : UInt8) :
           if 0 < x && x < 128 then 2 else 1
         rPack == rSafe && rPack.1 == [exp0 + exp1]
 
+/-! ## 3d. Dirty-Frame Gate, Limb Side-Table Negative Checks & `CallBank` Dirty Reuse -/
+
+#guard
+  -- Uninit-entry read: `arity = 0`, `numSlots = 2`, reads slot `1` before writing it.
+  -- `packProg` must set `dirtyOk = false`, and forging `dirtyOk = true` or a bogus `limbs`
+  -- side-table entry must be rejected by `checkPacked`.
+  let pUninit : Prog := {
+    code := #[.ret 1]
+    fns := #[⟨0, 1, 0, 1, 2⟩]
+    fnNames := #["bad_uninit"] }
+  let ppU := packProg pUninit
+  let ppForgeDirty := { ppU with dirtyOk := true }
+  let ppForgeLimb := { ppU with limbs := #[default] }
+  -- Clean caller + callee exercising dirty recycled `CallBank` frames across repeated calls:
+  -- fn 0 (`main`, 2 slots): call f(10) -> s0, call f(20) -> s1, add s0 s1 -> s0, ret s0.
+  -- fn 1 (`f`, 1 arg, 4 slots): writes dirty non-zero temporaries to slots 1..3, returns a + 7.
+  let pClean : Prog := {
+    code := #[
+      .movI 0 10, .call 1 0 0, .movI 1 20, .call 1 1 1,
+      .addM 0 0 1 0xffffffffffffffff, .ret 0,
+      .movI 1 0xdeadbeef, .movI 2 0xcafebabe, .movI 3 0x12345678,
+      .addI 0 0 7 0xffffffffffffffff, .ret 0]
+    fns := #[⟨0, 6, 0, 1, 2⟩, ⟨6, 5, 1, 1, 4⟩]
+    fnNames := #["main", "f"] }
+  let ppC := packProg pClean
+  let ppCForgeLimb := { ppC with limbs := #[default] }
+  checkPacked pUninit ppU && !ppU.dirtyOk &&
+    !checkPacked pUninit ppForgeDirty && !checkPacked pUninit ppForgeLimb &&
+    checkPacked pClean ppC && ppC.dirtyOk && ppC.limbs.isEmpty &&
+    !checkPacked pClean ppCForgeLimb
+
 /-! ## 4. Single-Line Axiom Audit (`<= std3`) Across `Pack64*` & `Entry` Exports -/
 
 /-- info:
@@ -1017,11 +1048,109 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 #print axioms LeanQbe.T.FastInterp.pack_checkPacked_sound
 
 /-- info:
-'LeanQbe.T.FastInterp.runPackedLoop_eq_runSafeLoop'
+'LeanQbe.T.FastInterp.FrameLiveRel.initDirty_call'
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
-#print axioms LeanQbe.T.FastInterp.runPackedLoop_eq_runSafeLoop
+#print axioms LeanQbe.T.FastInterp.FrameLiveRel.initDirty_call
+
+/-- info:
+'LeanQbe.T.FastInterp.FrameLiveAgree.initDirty_call'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.FrameLiveAgree.initDirty_call
+
+/-- info:
+'LeanQbe.T.FastInterp.CallBank.execCall_spec'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.CallBank.execCall_spec
+
+/-- info:
+'LeanQbe.T.FastInterp.CallBank.execRet_cons'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.CallBank.execRet_cons
+
+/-- info:
+'LeanQbe.T.FastInterp.stepBank_preserves_live'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stepBank_preserves_live
+
+/-- info:
+'LeanQbe.T.FastInterp.stepBank_preserves_packStateRel'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.stepBank_preserves_packStateRel
+
+/-- info:
+'LeanQbe.T.FastInterp.checkLimbSideTable_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.checkLimbSideTable_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.checkMeta_dirtyOk_sound'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.checkMeta_dirtyOk_sound
+
+/-- info:
+'LeanQbe.T.FastInterp.PackedStepRel.of_iter'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.PackedStepRel.of_iter
+
+/-- info:
+'LeanQbe.T.FastInterp.runPackedLoop_refines_runSafeSlow'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.runPackedLoop_refines_runSafeSlow
+
+/-- info:
+'LeanQbe.T.FastInterp.runPackedSafe_refines_runSafeSlow'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.runPackedSafe_refines_runSafeSlow
+
+/-- info:
+'LeanQbe.T.FastInterp.AVMStateLiveRel.of_liveStateRel'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.AVMStateLiveRel.of_liveStateRel
+
+/-- info:
+'LeanQbe.T.FastInterp.execLimbKernelHi_refines_frame'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.execLimbKernelHi_refines_frame
+
+/-- info:
+'LeanQbe.T.FastInterp.limbKernel_hi_avm_equiv'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.limbKernel_hi_avm_equiv
+
+/-- info:
+'LeanQbe.T.FastInterp.limbKernel_packedStepRel_iter'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms LeanQbe.T.FastInterp.limbKernel_packedStepRel_iter
 
 /-- info:
 'LeanQbe.T.FastInterp.runPackedSafe_eq_runSafe'

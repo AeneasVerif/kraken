@@ -64,6 +64,9 @@ public import LeanQbe.T.Driver
 public import LeanQbe.T.FastInterp.AVMFrameLemmas
 public import LeanQbe.T.FastInterp.BenchProfile
 public import LeanQbe.T.FastInterp.ByteArrayLE
+public import LeanQbe.T.FastInterp.CallBank
+public import LeanQbe.T.FastInterp.CallBankLemmas
+public import LeanQbe.T.FastInterp.CallBankLiveLemmas
 public import LeanQbe.T.FastInterp.CleanJmpCfgLemmas
 public import LeanQbe.T.FastInterp.CleanJmpLemmas
 public import LeanQbe.T.FastInterp.CleanJmpThreadLemmas

@@ -50,6 +50,8 @@ HOT_FUNC_PREFIXES = (
 ALLOWED_VM_CALL_SUBSTRS = (
     "VM_execCall",
     "VM_execRet",
+    "CallBank_execCall",
+    "CallBank_execRet",
     "VM_vmMulHi64",
     "stepPackCold",
 )
