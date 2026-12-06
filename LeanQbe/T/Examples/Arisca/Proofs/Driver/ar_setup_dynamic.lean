@@ -16,6 +16,13 @@ import LeanQbe.T.Logic.C0StepAttr
 meta import LeanQbe.T.Logic.C0StepAttr
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+import LeanQbe.T.Logic.FrameCalcExt.ListSimp
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import Kraken.Separation
 
 /-!
@@ -36,64 +43,79 @@ open LeanQbe.T.C0Step
 open LeanQbe.T.C0HeadStep
 open LeanQbe.T.ProofKit
 open LeanQbe.T.ProofUtil
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
+open LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Arisca.Spec
 open LeanQbe.T.Examples.Arisca.Spec.Header
 open LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Examples.Arisca.Proofs.Lib
 open LeanQbe.T.Examples.Arisca.Src.Driver
 
-@[reducible] private def dynIgn : Expr Val Cont [.bool] → Expr Val Cont [.bool]
-  | @Expr.let_ _ _ _ [.bits 64] op k =>
-    match op with
-    | .mk (.mul (.bits 64)) (a, b, ()) => k (a.val * b.val, ())
-    | .mk (.add (.bits 64)) (a, b, ()) => k (a.val + b.val, ())
-    | .mk (.copy (.bits 64)) (a, ()) => k (a.val, ())
-    | _ => k (0#64, ())
-  | @Expr.let_ _ _ _ [.bits 32] _ k => k (0#32, ())
-  | @Expr.let_ _ _ _ [.bool] _ k => k (false, ())
-  | @Expr.load _ _ _ (.bits 64) _ k => k 0#64
-  | @Expr.load _ _ _ (.bits 32) _ k => k 0#32
-  | .store _ _ k => k
-  | e => e
+c0_subexpr! dynT2Expr from ar_setup_dynamic_body at
+  [letSkip 14, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 2, group, body 0,
+   letSkip 1, jnzF, letSkip 3, storeSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 2, storeSkip 1,
+   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
+   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
+   letSkip 5, callSkip 1, storeSkip 1]
 
-@[reducible] private def dynToJnz : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
-  | 0, e => e
-  | _ + 1, e@(.jnz _ _ _) => e
-  | n + 1, e => dynToJnz n (dynIgn e)
+c0_subexpr! dynTailExpr from ar_setup_dynamic_body at
+  [letSkip 14, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 2, group, body 0,
+   letSkip 1, jnzF, letSkip 3, storeSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 2, storeSkip 1,
+   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
+   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
+   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
+   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
+   letSkip 1, storeSkip 1,
+   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
+   letSkip 2, storeSkip 1]
 
-@[reducible] private def dynToGrp : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
-  | 0, e => e
-  | _ + 1, e@(.group _ _) => e
-  | n + 1, e => dynToGrp n (dynIgn e)
-
-@[reducible] private def dynToCall : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
-  | 0, e => e
-  | _ + 1, e@(.call _ _ _) => e
-  | n + 1, e => dynToCall n (dynIgn e)
-
-@[reducible] private def dynSkipCalls : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
-  | 0, e => dynToCall 20 e
-  | n + 1, e => match dynToCall 20 e with
-    | @Expr.call _ _ _ _ _ [.bits 64] _ k => dynSkipCalls n (k (0#64, ()))
-    | e' => e'
-
-@[reducible] private def dynTailAt (n : Nat) (cx cap : Val i64) : Expr Val Cont [.bool] :=
-  match dynToJnz 20 (ar_setup_dynamic_body Val Cont (cx, ())) with
-  | .jnz _ _ e1 =>
-    match dynToJnz 20 e1 with
-    | .jnz _ _ e2 =>
-      match dynToGrp 20 e2 with
-      | .group (sig := [[.bits 64]]) b _ =>
-        match dynToJnz 20 (Blocks.get (b ((fun _ _ => False), ())) .here (cap, ())) with
-        | .jnz _ _ e3 => dynSkipCalls n e3
-        | _ => .ret (Arg.imm false, ())
-      | _ => .ret (Arg.imm false, ())
-    | _ => .ret (Arg.imm false, ())
-  | _ => .ret (Arg.imm false, ())
-
-@[reducible] private def dynTailExpr (cx cap : Val i64) : Expr Val Cont [.bool] :=
-  dynTailAt 14 cx cap
+c0_subexpr! dynChecksExpr from ar_setup_dynamic_body at
+  [letSkip 14, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
+   letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 2, group, body 0,
+   letSkip 1, jnzF, letSkip 3, storeSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 2, storeSkip 1,
+   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
+   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
+   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
+   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
+   letSkip 1, storeSkip 1,
+   letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
+   letSkip 2, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 2, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 2, storeSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
+   letSkip 1, callSkip 1, letSkip 1, storeSkip 1]
 
 private theorem getD_set2_0 {l : List (BitVec 64)} {a b : BitVec 64} (h : l.length = 2) :
     ((l.set 0 a).set 1 b).getD 0 0#64 = a := by
@@ -105,7 +127,6 @@ private theorem getD_set2_1 {l : List (BitVec 64)} {a b : BitVec 64} (h : l.leng
     ((l.set 0 a).set 1 b).getD 1 0#64 = b := by
   rw [List.getD_eq_getElem?_getD, List.getElem?_set_self (by simp [h])]; rfl
 
-set_option maxRecDepth 2048 in
 private theorem dyn_alloc_qr_wp (Γ : T.Env)
     (hAlloc : ∀ xs m Q X, arAallocSpec xs m Q X →
       Γ "ar_aalloc" [i64, i64] [i64] xs m Q X)
@@ -204,7 +225,7 @@ private theorem dyn_alloc_qr_wp (Γ : T.Env)
             rMem s' rm rl rh rm2 rl2 rh2 rpool ⋆
             region (s'.w + s'.top) (s'.wlen.toNat - s'.top.toNat) ⋆ R) m')) →
       Q (ok, ⟨⟩) m') :
-    wp Γ Q X (dynTailExpr cx cap) m := by
+    wp Γ Q X (dynTailExpr cx cap (cap * 12)) m := by
   let t0 := align8 s0.top.toNat
   let a4 := align8 (4 * cap.toNat)
   let a8 := 8 * cap.toNat
@@ -235,7 +256,8 @@ private theorem dyn_alloc_qr_wp (Γ : T.Env)
     tm := (s0.tm.set 0 p5).set 1 p9, ts := (s0.ts.set 0 p6).set 1 p10,
     tl := (s0.tl.set 0 p7).set 1 p11, th := (s0.th.set 0 p8).set 1 p12,
     pcap := cap * 12, pool := (s0.pool.set 0 p13).set 1 p14, qcap := cap.setWidth 32 }
-  conv => arg -2; whnf
+  c0_hsteps_nogrp
+  delta dynTailExpr
   c0_hsteps_nogrp
   c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb14 ht14)
   intro p15 tp15 m15 hb15 ht15 hd15 hm15
@@ -538,7 +560,197 @@ private theorem dyn_alloc_qr_wp (Γ : T.Env)
     (by rw [(hok31.1 hall31).2.2.1]; dsimp only [dynEndTop, t0, a4, a8, ap, avo, avs]; omega)
     ht0_le ht31 (sep_cast hm32' (by ac_rfl))⟩)
 
-set_option maxRecDepth 2048 in
+private theorem dyn_alloc_t2_wp (Γ : T.Env)
+    (hAlloc : ∀ xs m Q X, arAallocSpec xs m Q X →
+      Γ "ar_aalloc" [i64, i64] [i64] xs m Q X)
+    {cx : BitVec 64} {s0 : ArCtxState} {baseTop : Nat} {R : Mem 64 → Prop}
+    {Q : Post [.bool]} {X : XPost}
+    {cap tp9 p1 p2 p3 p4 p5 p6 p7 p8 p9 : BitVec 64} {m : Mem 64}
+    (hlens : ArCtxLengthsOk s0) (hwpos : 0 < s0.w.toNat)
+    (hfit : s0.w.toNat + s0.wlen.toNat < 2 ^ 64)
+    (hcap16 : 16 ≤ cap.toNat) (hcapMax : cap.toNat ≤ 300000000)
+    (hpw_nat : (cap * 12).toNat = 12 * cap.toNat)
+    (h4cap_nat : (4 * cap).toNat = 4 * cap.toNat)
+    (h8cap_nat : (8 * cap).toNat = 8 * cap.toNat)
+    (h4pw_nat : (4 * (cap * 12)).toNat = 4 * (12 * cap.toNat))
+    (h4vo_nat : (4 * cap + 4).toNat = 4 * cap.toNat + 4)
+    (hcap32_nat : (cap.setWidth 32).toNat = cap.toNat)
+    (ht0_le : baseTop ≤ align8 s0.top.toNat)
+    (hfin_bd : dynEndTop s0.top.toNat cap.toNat ≤ s0.wlen.toNat)
+    (hb9 : baseTop ≤ tp9.toNat) (ht9 : tp9.toNat ≤ s0.wlen.toNat)
+    (ha8_al : align8 (8 * cap.toNat) = 8 * cap.toNat)
+    (hap_al : align8 (4 * (12 * cap.toNat)) = 4 * (12 * cap.toNat))
+    (hok9 : ((true && (p1 != 0#64) && (p2 != 0#64) && (p3 != 0#64) && (p4 != 0#64) &&
+        (p5 != 0#64) && (p6 != 0#64) && (p7 != 0#64) && (p8 != 0#64) && (p9 != 0#64)) = true →
+        p9 ≠ 0#64 ∧
+        p9 = s0.w + BitVec.ofNat 64
+          (align8 s0.top.toNat + 2 * align8 (4 * cap.toNat) +
+            5 * (8 * cap.toNat) + 4 * (12 * cap.toNat)) ∧
+        tp9.toNat = tp9.toNat ∧
+        align8 tp9.toNat =
+          align8 s0.top.toNat + 3 * align8 (4 * cap.toNat) +
+            5 * (8 * cap.toNat) + 4 * (12 * cap.toNat)) ∧
+      ((true && (p1 != 0#64) && (p2 != 0#64) && (p3 != 0#64) && (p4 != 0#64) &&
+        (p5 != 0#64) && (p6 != 0#64) && (p7 != 0#64) && (p8 != 0#64) && (p9 != 0#64)) = false →
+        (true && (p1 != 0#64) && (p2 != 0#64) && (p3 != 0#64) && (p4 != 0#64) &&
+        (p5 != 0#64) && (p6 != 0#64) && (p7 != 0#64) && (p8 != 0#64)) = false ∨ p9 = 0#64))
+    (hp9_prev : (true && (p1 != 0#64) && (p2 != 0#64) && (p3 != 0#64) && (p4 != 0#64) &&
+        (p5 != 0#64) && (p6 != 0#64) && (p7 != 0#64) && (p8 != 0#64) && (p9 != 0#64)) = true →
+      let t0 := align8 s0.top.toNat; let a4 := align8 (4 * cap.toNat)
+      let a8 := 8 * cap.toNat; let ap := 4 * (12 * cap.toNat)
+      (p1 = s0.w + BitVec.ofNat 64 t0 ∧ p2 = s0.w + BitVec.ofNat 64 (t0 + a4) ∧
+       p3 = s0.w + BitVec.ofNat 64 (t0 + a4 + a8) ∧
+       p4 = s0.w + BitVec.ofNat 64 (t0 + a4 + 2 * a8)) ∧
+      (p5 = s0.w + BitVec.ofNat 64 (t0 + a4 + 2 * a8 + ap) ∧
+       p6 = s0.w + BitVec.ofNat 64 (t0 + 2 * a4 + 2 * a8 + ap) ∧
+       p7 = s0.w + BitVec.ofNat 64 (t0 + 2 * a4 + 3 * a8 + ap) ∧
+       p8 = s0.w + BitVec.ofNat 64 (t0 + 2 * a4 + 4 * a8 + ap) ∧
+       p9 = s0.w + BitVec.ofNat 64 (t0 + 2 * a4 + 5 * a8 + ap)))
+    (hm : (arCtxMem cx { s0 with
+        top := tp9, rs_cap := cap.setWidth 32, rs_pcap := cap * 12,
+        rs_m := p1, rs_l := p2, rs_h := p3, rs_pool := p4, tcap := cap.setWidth 32,
+        tm := (s0.tm.set 0 p5).set 1 p9, ts := s0.ts.set 0 p6,
+        tl := s0.tl.set 0 p7, th := s0.th.set 0 p8 } ⋆
+      (region (s0.w + BitVec.ofNat 64 baseTop) (tp9.toNat - baseTop) ⋆
+       (region (s0.w + tp9) (s0.wlen.toNat - tp9.toNat) ⋆ R))) m)
+    (hQ : ∀ (ok : Bool) (m' : Mem 64),
+      ((ok = false ∧ ∃ s' : ArCtxState,
+          s'.w = s0.w ∧ s'.wlen = s0.wlen ∧
+          (arCtxMem cx s' ⋆
+            region (s0.w + BitVec.ofNat 64 baseTop) (s0.wlen.toNat - baseTop) ⋆ R) m') ∨
+       (ok = true ∧ ∃ (s' : ArCtxState)
+          (rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64)) (rsPool : List (BitVec 32))
+          (tm0 tm1 : List (BitVec 32)) (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64))
+          (pool0 pool1 qm : List (BitVec 32)) (qs ql qh : List (BitVec 64))
+          (ix ix2 bx vqOff vq : List (BitVec 32)) (vqSkip : List (BitVec 8))
+          (rm : List (BitVec 32)) (rl rh : List (BitVec 64))
+          (rm2 : List (BitVec 32)) (rl2 rh2 : List (BitVec 64))
+          (rpool : List (BitVec 32)),
+          let cap := s'.qcap.toNat
+          let pw := s'.pcap.toNat
+          16 ≤ cap ∧ cap ≤ 300000000 ∧ pw = 12 * cap ∧
+          s'.rs_cap = s'.qcap ∧ s'.tcap = s'.qcap ∧ s'.rcap = s'.qcap ∧
+          s'.rs_pcap = s'.pcap ∧ s'.rpcap = s'.pcap ∧
+          s'.top.toNat ≤ s'.wlen.toNat ∧
+          DynGeom s' s0.top.toNat cap ∧
+          s' = { s0 with
+            top := s'.top, rs_cap := s'.rs_cap, rs_pcap := s'.rs_pcap,
+            tcap := s'.tcap, pcap := s'.pcap, qcap := s'.qcap,
+            rcap := s'.rcap, rpcap := s'.rpcap,
+            rs_m := s'.rs_m, rs_l := s'.rs_l, rs_h := s'.rs_h, rs_pool := s'.rs_pool,
+            tm := s'.tm, ts := s'.ts, tl := s'.tl, th := s'.th, pool := s'.pool,
+            qm := s'.qm, qs := s'.qs, ql := s'.ql, qh := s'.qh,
+            ix := s'.ix, ix2 := s'.ix2, bx := s'.bx,
+            vq_off := s'.vq_off, vq := s'.vq, vq_skip := s'.vq_skip,
+            rm := s'.rm, rl := s'.rl, rh := s'.rh,
+            rm2 := s'.rm2, rl2 := s'.rl2, rh2 := s'.rh2, rpool := s'.rpool } ∧
+          rsM.length = cap ∧ rsL.length = cap ∧ rsH.length = cap ∧ rsPool.length = pw ∧
+          tm0.length = cap ∧ tm1.length = cap ∧
+          ts0.length = cap ∧ tl0.length = cap ∧ th0.length = cap ∧
+          ts1.length = cap ∧ tl1.length = cap ∧ th1.length = cap ∧
+          pool0.length = pw ∧ pool1.length = pw ∧
+          qm.length = cap ∧ qs.length = cap ∧ ql.length = cap ∧ qh.length = cap ∧
+          ix.length = cap ∧ ix2.length = cap ∧ bx.length = cap ∧
+          vqOff.length = cap + 1 ∧ vq.length = pw ∧ vqSkip.length = cap ∧
+          rm.length = cap ∧ rl.length = cap ∧ rh.length = cap ∧
+          rm2.length = cap ∧ rl2.length = cap ∧ rh2.length = cap ∧ rpool.length = pw ∧
+          (arCtxMem cx s' ⋆
+            region (s0.w + BitVec.ofNat 64 baseTop) (align8 s0.top.toNat - baseTop) ⋆
+            rsMem s' rsM rsL rsH rsPool ⋆
+            tMem s' tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
+            qMem s' qm qs ql qh ix ix2 bx vqOff vq vqSkip ⋆
+            rMem s' rm rl rh rm2 rl2 rh2 rpool ⋆
+            region (s'.w + s'.top) (s'.wlen.toNat - s'.top.toNat) ⋆ R) m')) →
+      Q (ok, ⟨⟩) m') :
+    wp Γ Q X (dynT2Expr cx cap (cap * 12)) m := by
+  let t0 := align8 s0.top.toNat
+  let a4 := align8 (4 * cap.toNat)
+  let a8 := 8 * cap.toNat
+  let ap := 4 * (12 * cap.toNat)
+  let s10 : ArCtxState := { s0 with
+    top := tp9, rs_cap := cap.setWidth 32, rs_pcap := cap * 12,
+    rs_m := p1, rs_l := p2, rs_h := p3, rs_pool := p4, tcap := cap.setWidth 32,
+    tm := (s0.tm.set 0 p5).set 1 p9, ts := s0.ts.set 0 p6,
+    tl := s0.tl.set 0 p7, th := s0.th.set 0 p8 }
+  delta dynT2Expr
+  c0_hsteps_nogrp
+  c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb9 ht9)
+  intro p10 tp10 m10 hb10 ht10 hd10 hm10
+  have hok10 := dyn_step_chain hd10 hok9 h8cap_nat (by rw [ha8_al])
+  have hst10 := dyn_store_ts1 p10 hm10
+  refine head_wp_store rfl (by rw [BitVec.add_assoc]; rfl) hst10 fun _ hm10 => ?_
+  let s11 : ArCtxState := { s10 with top := tp10, ts := s10.ts.set 1 p10 }
+  have hm10 : _ := dyn_ctx_bind (s' := s11) rfl hm10
+  try clear hb9 ht9 hd10
+  c0_hsteps_nogrp
+  c0_hcall (dyn_alloc_step Γ hAlloc hm10 hwpos hfit rfl rfl hb10 ht10)
+  intro p11 tp11 m11 hb11 ht11 hd11 hm11
+  have hok11 := dyn_step_chain hd11 hok10 h8cap_nat (by rw [ha8_al])
+  have hst11 := dyn_store_tl1 p11 hm11
+  refine head_wp_store rfl (by rw [BitVec.add_assoc]; rfl) hst11 fun _ hm11 => ?_
+  let s12 : ArCtxState := { s11 with top := tp11, tl := s11.tl.set 1 p11 }
+  have hm11 : _ := dyn_ctx_bind (s' := s12) rfl hm11
+  try clear m10; clear hm10 hb10 ht10 hd11
+  c0_hsteps_nogrp
+  c0_hcall (dyn_alloc_step Γ hAlloc hm11 hwpos hfit rfl rfl hb11 ht11)
+  intro p12 tp12 m12 hb12 ht12 hd12 hm12
+  have hok12 := dyn_step_chain hd12 hok11 h8cap_nat (by rw [ha8_al])
+  have hst12 := dyn_store_th1 p12 hm12
+  refine head_wp_store rfl (by rw [BitVec.add_assoc]; rfl) hst12 fun _ hm12 => ?_
+  let s13a : ArCtxState := { s12 with top := tp12, th := s12.th.set 1 p12 }
+  have hm12 : _ := dyn_ctx_bind (s' := s13a) rfl hm12
+  try clear m11; clear hm11 hb11 ht11 hd12
+  c0_hsteps_nogrp
+  let s13 : ArCtxState := { s13a with pcap := cap * 12 }
+  have hm : _ := dyn_ctx_bind (s' := s13) rfl hm
+  clear hm12
+  c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb12 ht12)
+  intro p13 tp13 m13 hb13 ht13 hd13 hm13
+  have hok13 := dyn_step_chain hd13 hok12 h4pw_nat (by rw [hap_al])
+  have hst13 := dyn_store_pool0 p13 hm13
+  refine head_wp_store rfl (by simp) hst13 fun _ hm13 => ?_
+  let s14 : ArCtxState := { s13 with top := tp13, pool := s13.pool.set 0 p13 }
+  have hm13 : _ := dyn_ctx_bind (s' := s14) rfl hm13
+  try clear m12; clear hb12 ht12 hd13
+  c0_hsteps_nogrp
+  c0_hcall (dyn_alloc_step Γ hAlloc hm13 hwpos hfit rfl rfl hb13 ht13)
+  intro p14 tp14 m14 hb14 ht14 hd14 hm14
+  have hok14 := dyn_step_chain hd14 hok13 h4pw_nat (by rw [hap_al])
+  have hst14 := dyn_store_pool1 p14 hm14
+  refine head_wp_store rfl (by rw [BitVec.add_assoc]; rfl) hst14 fun _ hm14 => ?_
+  let s15a : ArCtxState := { s14 with top := tp14, pool := s14.pool.set 1 p14 }
+  have hm14 : _ := dyn_ctx_bind (s' := s15a) rfl hm14
+  try clear m13; clear hm13 hb13 ht13 hd14
+  c0_hsteps_nogrp
+  let s15 : ArCtxState := { s0 with
+    top := tp14, rs_cap := cap.setWidth 32, rs_pcap := cap * 12,
+    rs_m := p1, rs_l := p2, rs_h := p3, rs_pool := p4, tcap := cap.setWidth 32,
+    tm := (s0.tm.set 0 p5).set 1 p9, ts := (s0.ts.set 0 p6).set 1 p10,
+    tl := (s0.tl.set 0 p7).set 1 p11, th := (s0.th.set 0 p8).set 1 p12,
+    pcap := cap * 12, pool := (s0.pool.set 0 p13).set 1 p14,
+    qcap := cap.setWidth 32 }
+  have hm : _ := dyn_ctx_bind (s' := s15) rfl hm
+  clear hm14
+  change wp Γ Q X (dynTailExpr cx cap (cap * 12)) _
+  refine dyn_alloc_qr_wp Γ hAlloc hlens hwpos hfit hcap16 hcapMax hpw_nat h4cap_nat
+    h8cap_nat h4pw_nat h4vo_nat hcap32_nat ht0_le hfin_bd hb14 ht14 ha8_al hap_al ?_
+    hm hQ
+  intro h14
+  have ha := fun {b1 b2 : Bool} (h : (b1 && b2) = true) =>
+    ((Bool.and_eq_true b1 b2).mp h).1
+  have h13 := ha h14; have h12 := ha h13; have h11 := ha h12; have h10 := ha h11
+  have h9 := ha h10
+  obtain ⟨hp_rs, hp_t0⟩ := hp9_prev h9
+  have hpw64 : ∀ {x : BitVec 64} {a b : Nat},
+      x = s0.w + BitVec.ofNat 64 a → a = b → x = s0.w + BitVec.ofNat 64 b :=
+    fun h hab => hab ▸ h
+  exact ⟨by have := (hok14.1 h14).2.2.2; dsimp only [t0, a4, a8, ap] at *; omega,
+    hp_rs,
+    ⟨hp_t0.1, hp_t0.2.1, hp_t0.2.2.1, hp_t0.2.2.2.1, hp_t0.2.2.2.2,
+     hpw64 (hok10.1 h10).2.1 (by omega), hpw64 (hok11.1 h11).2.1 (by omega),
+     hpw64 (hok12.1 h12).2.1 (by omega), hpw64 (hok13.1 h13).2.1 (by omega),
+     hpw64 (hok14.1 h14).2.1 (by omega)⟩⟩
+
 /-- WP soundness proof for `ar_setup_dynamic` against `arSetupDynamicSpec`. -/
 public theorem ar_setup_dynamic_wp (Γ : T.Env)
     (hAlloc : ∀ xs m Q X, arAallocSpec xs m Q X →
@@ -558,7 +770,7 @@ public theorem ar_setup_dynamic_wp (Γ : T.Env)
       (R := region (s0.w + BitVec.ofNat 64 baseTop) (s0.top.toNat - baseTop) ⋆
         region (s0.w + s0.top) (s0.wlen.toNat - s0.top.toNat) ⋆ R)).mp hm' |>.1
   rw [Func.wp]
-  delta ar_setup_dynamic_body
+  conv => arg 4; whnf
   c0_hsplit_nobound
   · c0_hsteps
     exact hQ false m (Or.inl ⟨rfl, s0, rfl, rfl, dyn_fail_wrap hfit hbase0 htop0 hm⟩)
@@ -685,86 +897,24 @@ public theorem ar_setup_dynamic_wp (Γ : T.Env)
           let s10 : ArCtxState := { s9 with top := tp9, tm := s9.tm.set 1 p9 }
           have hm9 : _ := dyn_ctx_bind (s' := s10) rfl hm9
           try clear m8; clear hm8 hb8 ht8 hd9
-          c0_hsteps_nogrp
-          c0_hcall (dyn_alloc_step Γ hAlloc hm9 hwpos hfit rfl rfl hb9 ht9)
-          intro p10 tp10 m10 hb10 ht10 hd10 hm10
-          have hok10 := dyn_step_chain hd10 hok9 h8cap_nat (by rw [ha8_al])
-          have hst10 := dyn_store_ts1 p10 hm10
-          refine head_wp_store rfl (by rw [BitVec.add_assoc]; rfl) hst10 fun _ hm10 => ?_
-          let s11 : ArCtxState := { s10 with top := tp10, ts := s10.ts.set 1 p10 }
-          have hm10 : _ := dyn_ctx_bind (s' := s11) rfl hm10
-          try clear m9; clear hm9 hb9 ht9 hd10
-          c0_hsteps_nogrp
-          c0_hcall (dyn_alloc_step Γ hAlloc hm10 hwpos hfit rfl rfl hb10 ht10)
-          intro p11 tp11 m11 hb11 ht11 hd11 hm11
-          have hok11 := dyn_step_chain hd11 hok10 h8cap_nat (by rw [ha8_al])
-          have hst11 := dyn_store_tl1 p11 hm11
-          refine head_wp_store rfl (by rw [BitVec.add_assoc]; rfl) hst11 fun _ hm11 => ?_
-          let s12 : ArCtxState := { s11 with top := tp11, tl := s11.tl.set 1 p11 }
-          have hm11 : _ := dyn_ctx_bind (s' := s12) rfl hm11
-          try clear m10; clear hm10 hb10 ht10 hd11
-          c0_hsteps_nogrp
-          c0_hcall (dyn_alloc_step Γ hAlloc hm11 hwpos hfit rfl rfl hb11 ht11)
-          intro p12 tp12 m12 hb12 ht12 hd12 hm12
-          have hok12 := dyn_step_chain hd12 hok11 h8cap_nat (by rw [ha8_al])
-          have hst12 := dyn_store_th1 p12 hm12
-          refine head_wp_store rfl (by rw [BitVec.add_assoc]; rfl) hst12 fun _ hm12 => ?_
-          let s13a : ArCtxState := { s12 with top := tp12, th := s12.th.set 1 p12 }
-          have hm12 : _ := dyn_ctx_bind (s' := s13a) rfl hm12
-          try clear m11; clear hm11 hb11 ht11 hd12
-          c0_hsteps_nogrp
-          let s13 : ArCtxState := { s13a with pcap := cap * 12 }
-          have hm : _ := dyn_ctx_bind (s' := s13) rfl hm
-          clear hm12
-          c0_hcall (dyn_alloc_step Γ hAlloc hm hwpos hfit rfl rfl hb12 ht12)
-          intro p13 tp13 m13 hb13 ht13 hd13 hm13
-          have hok13 := dyn_step_chain hd13 hok12 h4pw_nat (by rw [hap_al])
-          have hst13 := dyn_store_pool0 p13 hm13
-          refine head_wp_store rfl (by simp) hst13 fun _ hm13 => ?_
-          let s14 : ArCtxState := { s13 with top := tp13, pool := s13.pool.set 0 p13 }
-          have hm13 : _ := dyn_ctx_bind (s' := s14) rfl hm13
-          try clear m12; clear hb12 ht12 hd13
-          c0_hsteps_nogrp
-          c0_hcall (dyn_alloc_step Γ hAlloc hm13 hwpos hfit rfl rfl hb13 ht13)
-          intro p14 tp14 m14 hb14 ht14 hd14 hm14
-          have hok14 := dyn_step_chain hd14 hok13 h4pw_nat (by rw [hap_al])
-          have hst14 := dyn_store_pool1 p14 hm14
-          refine head_wp_store rfl (by rw [BitVec.add_assoc]; rfl) hst14 fun _ hm14 => ?_
-          let s15a : ArCtxState := { s14 with top := tp14, pool := s14.pool.set 1 p14 }
-          have hm14 : _ := dyn_ctx_bind (s' := s15a) rfl hm14
-          try clear m13; clear hm13 hb13 ht13 hd14
-          c0_hsteps_nogrp
-          let s15 : ArCtxState := { s0 with
-            top := tp14, rs_cap := cap.setWidth 32, rs_pcap := cap * 12,
-            rs_m := p1, rs_l := p2, rs_h := p3, rs_pool := p4, tcap := cap.setWidth 32,
-            tm := (s0.tm.set 0 p5).set 1 p9, ts := (s0.ts.set 0 p6).set 1 p10,
-            tl := (s0.tl.set 0 p7).set 1 p11, th := (s0.th.set 0 p8).set 1 p12,
-            pcap := cap * 12, pool := (s0.pool.set 0 p13).set 1 p14,
-            qcap := cap.setWidth 32 }
-          have hm : _ := dyn_ctx_bind (s' := s15) rfl hm
-          clear hm14
-          change wp Γ Q X (dynTailExpr cx cap) _
-          refine dyn_alloc_qr_wp Γ hAlloc hlens hwpos hfit hcap16 hcapMax hpw_nat h4cap_nat
-            h8cap_nat h4pw_nat h4vo_nat hcap32_nat ht0_le hfin_bd hb14 ht14 ha8_al hap_al ?_
-            hm hQ
-          intro h14
+          change wp Γ Q X (dynT2Expr cx cap (cap * 12)) _
+          refine dyn_alloc_t2_wp Γ hAlloc hlens hwpos hfit hcap16 hcapMax hpw_nat h4cap_nat
+            h8cap_nat h4pw_nat h4vo_nat hcap32_nat ht0_le hfin_bd hb9 ht9 ha8_al hap_al
+            ⟨fun h => ⟨(hok9.1 h).1, by rw [(hok9.1 h).2.1]; congr 2; omega, rfl,
+              by have := (hok9.1 h).2.2.2; omega⟩, fun h => hok9.2 h⟩ ?_ hm9 hQ
+          intro h9
           have ha := fun {b1 b2 : Bool} (h : (b1 && b2) = true) =>
             ((Bool.and_eq_true b1 b2).mp h).1
-          have h13 := ha h14; have h12 := ha h13; have h11 := ha h12; have h10 := ha h11
-          have h9 := ha h10; have h8 := ha h9; have h7 := ha h8; have h6 := ha h7
-          have h5 := ha h6; have h4 := ha h5; have h3 := ha h4; have h2 := ha h3
-          have h1 := ha h2
+          have h8 := ha h9; have h7 := ha h8; have h6 := ha h7; have h5 := ha h6
+          have h4 := ha h5; have h3 := ha h4; have h2 := ha h3; have h1 := ha h2
           have hpw64 : ∀ {x : BitVec 64} {a b : Nat},
               x = s0.w + BitVec.ofNat 64 a → a = b → x = s0.w + BitVec.ofNat 64 b :=
             fun h hab => hab ▸ h
-          exact ⟨by have := (hok14.1 h14).2.2.2; dsimp only [t0, a4, a8, ap] at *; omega,
-            ⟨hpw64 (hok1.1 h1).2.1 (by omega), hpw64 (hok2.1 h2).2.1 (by omega),
-             hpw64 (hok3.1 h3).2.1 (by omega), hpw64 (hok4.1 h4).2.1 (by omega)⟩,
+          exact ⟨⟨hpw64 (hok1.1 h1).2.1 (by omega), hpw64 (hok2.1 h2).2.1 (by omega),
+              hpw64 (hok3.1 h3).2.1 (by omega), hpw64 (hok4.1 h4).2.1 (by omega)⟩,
             ⟨hpw64 (hok5.1 h5).2.1 (by omega), hpw64 (hok6.1 h6).2.1 (by omega),
-             hpw64 (hok7.1 h7).2.1 (by omega), hpw64 (hok8.1 h8).2.1 (by omega),
-             hpw64 (hok9.1 h9).2.1 (by omega), hpw64 (hok10.1 h10).2.1 (by omega),
-             hpw64 (hok11.1 h11).2.1 (by omega), hpw64 (hok12.1 h12).2.1 (by omega),
-             hpw64 (hok13.1 h13).2.1 (by omega), hpw64 (hok14.1 h14).2.1 (by omega)⟩⟩
+              hpw64 (hok7.1 h7).2.1 (by omega), hpw64 (hok8.1 h8).2.1 (by omega),
+              hpw64 (hok9.1 h9).2.1 (by omega)⟩⟩
       · intro Jcap hJcap
         have hunit : (20 + 4 * 12 + 56 + 8 * 12 + 36 + 4 + 40 + 4 * 12 + 5 + 4 * 12) %
             2 ^ 64 = 401 := by decide

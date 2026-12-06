@@ -260,9 +260,7 @@ theorem chacha20Block_correct (Γ : Env) :
     wp_unfold
     subst hcnt
     have hsub : BitVec.ofNat 32 n - (1 : BitVec 32) = BitVec.ofNat 32 (n - 1) := by
-      apply BitVec.eq_of_toNat_eq
-      rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; simp; omega)]
-      simp; omega
+      bv_omega
     rw [hsub]
     have hrnd' : rfcRounds (n - 1) (rfcInnerBlock ⟨r0, r1, r2, r3⟩) = rfcRounds 10 init := by
       cases n with
@@ -272,11 +270,7 @@ theorem chacha20Block_correct (Γ : Env) :
     · have hne0 : n - 1 ≠ 0 := by
         intro h0; apply hne; rw [h0]; rfl
       exact hL (n - 1) _ m' (by omega) ⟨rfl, by omega, by omega, rfl, hrnd'⟩
-    · have h0 : n - 1 = 0 := by
-        have := congrArg BitVec.toNat heq
-        have h0_val : (0 : BitVec 32).toNat = 0 := rfl
-        rw [BitVec.toNat_ofNat, h0_val] at this
-        omega
+    · have h0 : n - 1 = 0 := by bv_omega
       rw [h0, rfcRounds] at hrnd'
       exact hB _ m' ⟨rfl, hrnd'⟩
   · intro _ L _ hL
