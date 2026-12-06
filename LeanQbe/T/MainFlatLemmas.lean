@@ -477,7 +477,7 @@ theorem denoteFunc_simplifyGroupFastFlat {as rs : List Ty} (tf : TFlat rs)
       Func.simplifyGroupFast (denoteFunc (as := as) tf) := by
   rw [Func.simplifyGroupFast_eq, reifyFunc_denoteFunc_eq tf hwf]
   dsimp only [simplifyGroupFastFlat]
-  by_cases hsg : hasSimpGroup (tflatLoops tf ≤ 1) tf = true
+  by_cases hsg : hasSimpGroup tf = true
   · simp only [hsg, ↓reduceIte]
     rw [OptFlatSimplifyGroup.denoteFunc_simplifyGroupPlanFlat tf hwf]
     exact (Func.renorm_eq_self (Func.simplifyGroupPlan_wf
@@ -492,14 +492,33 @@ theorem simplifyGroupFastFlat_eq {as rs : List Ty} (tf : TFlat rs)
   rw [← denoteFunc_simplifyGroupFastFlat tf hwf,
     reifyFunc_denoteFunc_eq _ (simplifyGroupFastFlat_wfCheck tf hwf)]
 
-/-- `peelFastFlat` preserves `wfCheck`. -/
-theorem peelFastFlat_wfCheck {as rs : List Ty} (tf : TFlat rs) (budget : Nat := 24)
+/-- `peelFastWithFlat` preserves `wfCheck`. -/
+theorem peelFastWithFlat_wfCheck (budget maxSize : Nat) {as rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    (peelFastFlat as tf budget).wfCheck (pushTypes as []) [] = true := by
-  dsimp only [peelFastFlat]
+    (peelFastWithFlat budget maxSize as tf).wfCheck (pushTypes as []) [] = true := by
+  dsimp only [peelFastWithFlat]
   split
   · exact OptFlatPeel.peelFlat_wfCheck tf budget hwf
   · exact hwf
+
+/-- `denoteFunc (peelFastWithFlat budget maxSize as tf) =
+Func.peelFastWith budget maxSize (denoteFunc tf)` under `wfCheck = true`. -/
+theorem denoteFunc_peelFastWithFlat (budget maxSize : Nat) {as rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    denoteFunc (as := as) (peelFastWithFlat budget maxSize as tf) =
+      Func.peelFastWith budget maxSize (denoteFunc (as := as) tf) := by
+  rw [Func.peelFastWith_eq budget maxSize, reifyFunc_denoteFunc_eq tf hwf]
+  dsimp only [peelFastWithFlat]
+  split
+  · rw [OptFlatPeel.denoteFunc_peelFlat tf budget hwf]
+    exact (Func.renorm_eq_self (Func.peel_wf (Func.wf_of_denote tf rfl) budget)).symm
+  · rfl
+
+/-- `peelFastFlat` preserves `wfCheck`. -/
+theorem peelFastFlat_wfCheck {as rs : List Ty} (tf : TFlat rs) (budget : Nat := 24)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    (peelFastFlat as tf budget).wfCheck (pushTypes as []) [] = true :=
+  peelFastWithFlat_wfCheck budget 40 tf hwf
 
 /-- `denoteFunc (peelFastFlat as tf budget) = Func.peelFast (denoteFunc tf) budget` under
 `wfCheck = true`. -/
@@ -507,12 +526,8 @@ theorem denoteFunc_peelFastFlat {as rs : List Ty} (tf : TFlat rs) (budget : Nat 
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
     denoteFunc (as := as) (peelFastFlat as tf budget) =
       Func.peelFast (denoteFunc (as := as) tf) budget := by
-  rw [Func.peelFast_eq _ budget, reifyFunc_denoteFunc_eq tf hwf]
-  dsimp only [peelFastFlat]
-  split
-  · rw [OptFlatPeel.denoteFunc_peelFlat tf budget hwf]
-    exact (Func.renorm_eq_self (Func.peel_wf (Func.wf_of_denote tf rfl) budget)).symm
-  · rfl
+  rw [Func.peelFast_def _ budget]
+  exact denoteFunc_peelFastWithFlat budget 40 tf hwf
 
 /-- `peelFastFlat as tf budget = reifyFunc (Func.peelFast (denoteFunc tf) budget)`. -/
 theorem peelFastFlat_eq {as rs : List Ty} (tf : TFlat rs) (budget : Nat := 24)
@@ -520,6 +535,31 @@ theorem peelFastFlat_eq {as rs : List Ty} (tf : TFlat rs) (budget : Nat := 24)
     peelFastFlat as tf budget = reifyFunc (Func.peelFast (denoteFunc (as := as) tf) budget) := by
   rw [← denoteFunc_peelFastFlat tf budget hwf,
     reifyFunc_denoteFunc_eq _ (peelFastFlat_wfCheck tf budget hwf)]
+
+/-- `dcePFlatCfg` preserves `wfCheck`. -/
+theorem dcePFlatCfg_wfCheck (cfg : OptConfig) (as : List Ty) {rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    (dcePFlatCfg cfg as tf).wfCheck (pushTypes as []) [] = true := by
+  dsimp only [dcePFlatCfg]
+  split
+  · exact OptFlatCfg.dcePWithFlat_wfCheck true false _ tf hwf
+  · exact hwf
+
+/-- `denoteFunc (dcePFlatCfg cfg as tf)` matches config-gated multi-round `Func.dceP`. -/
+theorem denoteFunc_dcePFlatCfg (cfg : OptConfig) (as : List Ty) {rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    denoteFunc (as := as) (dcePFlatCfg cfg as tf) =
+      if cfg.dceP then
+        let rds :=
+          if cfg.skipLeafLoopPasses && !hasAnyGroup (reifyFunc (denoteFunc (as := as) tf)) then 0
+          else cfg.dcePRounds
+        Func.dceP (denoteFunc (as := as) tf) rds
+      else denoteFunc (as := as) tf := by
+  rw [reifyFunc_denoteFunc_eq tf hwf]
+  dsimp only [dcePFlatCfg]
+  cases cfg.dceP
+  · rfl
+  · exact OptFlatCfg.denoteFunc_dcePWithFlat true false _ tf hwf
 
 local macro "delegate_flat_pass" flat:ident phoas:ident
     twf:ident tden:ident teq:ident swf:ident sden:ident seq:ident : command => `(
@@ -556,18 +596,18 @@ delegate_flat_pass_cfg loopRotateFlat Func.loopRotate
   OptFlatLoop.loopRotateFlat_wfCheck OptFlatLoop.denoteFunc_loopRotateFlat
   OptFlatLoop.loopRotateFlat_eq
 
-private theorem wfCheck_zeroPeel24 {as rs : List Ty} (tf : TFlat rs)
+private theorem wfCheck_zeroPeelCfg (zcfg : ZeroPeelConfig) {as rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    (TFlat.zeroPeelWith { peelBudget := 24 } tf).wfCheck (pushTypes as []) [] = true :=
-  TFlat.wfCheck_zeroPeelWith { peelBudget := 24 } hwf
+    (TFlat.zeroPeelWith zcfg tf).wfCheck (pushTypes as []) [] = true :=
+  TFlat.wfCheck_zeroPeelWith zcfg hwf
 
-private theorem denoteFunc_zeroPeel24 {as rs : List Ty} (tf : TFlat rs)
+private theorem denoteFunc_zeroPeelCfg (zcfg : ZeroPeelConfig) {as rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    denoteFunc (as := as) (TFlat.zeroPeelWith { peelBudget := 24 } tf) =
-      Func.zeroPeelWith { peelBudget := 24 } (denoteFunc (as := as) tf) := by
+    denoteFunc (as := as) (TFlat.zeroPeelWith zcfg tf) =
+      Func.zeroPeelWith zcfg (denoteFunc (as := as) tf) := by
   dsimp only [TFlat.zeroPeelWith, Func.zeroPeelWith]
   rw [reifyFunc_denoteFunc_eq tf hwf, hwf, Bool.true_and]
-  by_cases hsz : ZeroPeel.zpSize tf < ({ peelBudget := 24 } : ZeroPeelConfig).maxFnSize
+  by_cases hsz : ZeroPeel.zpSize tf < zcfg.maxFnSize
   · simp [hsz]
   · simp [hsz]
 
@@ -662,119 +702,6 @@ delegate_flat_pass_cfg tailDupFlat Func.tailDup TailDup.TailDupConfig, {},
 
 section PipelineProofs
 
-private theorem denoteFunc_licmPureFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs)
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    denoteFunc (as := as) (OptFlatLoop.licmPureFlat as tf) =
-      Func.licmPure (denoteFunc (as := as) tf) :=
-  OptFlatSimKit.denoteFunc_of_flat_eq Func.licmPure_wf tf hwf
-    (OptFlatLoop.licmPureFlat_eq tf hwf)
-
-theorem lateTailCleanFlatWith_wfCheck
-    (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
-    (as : List Ty) {rs : List Ty} (tf : TFlat rs)
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    (lateTailCleanFlatWith p34? as tf).wfCheck (pushTypes as []) [] = true := by
-  dsimp only [lateTailCleanFlatWith]
-  split
-  · have h1 := OptFlatValue.gvnFlat_wfCheck tf hwf
-    have h2 := OptFlatMem.memLoadFlat_wfCheck _ h1
-    have h3 := OptFlatLoop.licmPureFlat_wfCheck _ h2
-    have h4 := OptFlatValue.foldFlat_wfCheck _ h3
-    split
-    · have h5 := OptFlatPathCond.pathCondOptFlatWith_wfCheck p34? _ h4
-      have h6 := OptFlatValue.foldFlat_wfCheck _ h5
-      exact OptFlatCfg.dcePFlat_wfCheck _ h6
-    · exact OptFlatCfg.dcePFlat_wfCheck _ h4
-  · exact hwf
-
-theorem lateTailCleanFlat_wfCheck (as : List Ty) {rs : List Ty} (tf : TFlat rs)
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    (lateTailCleanFlat as tf).wfCheck (pushTypes as []) [] = true :=
-  lateTailCleanFlatWith_wfCheck none as tf hwf
-
-theorem denoteFunc_lateTailCleanFlatWith
-    (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
-    (as : List Ty) {rs : List Ty} (tf : TFlat rs)
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    denoteFunc (as := as) (lateTailCleanFlatWith p34? as tf) =
-      Func.lateTailCleanWith p34? (denoteFunc (as := as) tf) := by
-  have hBody : Func.lateTailCleanWith p34? (denoteFunc (as := as) tf) =
-      (let tf0 := reifyFunc (denoteFunc (as := as) tf)
-       if tflatLoops tf0 > 0 || tflatSize tf0 ≥ 32 then
-         let f1 := Func.fold (Func.licmPure (Func.memLoad (Func.gvn (denoteFunc tf0))))
-         let f2 :=
-           if tflatLoops tf0 > 0 && tflatSize tf0 ≥ 400 then
-             Func.fold (Func.pathCondOptWith p34? f1)
-           else f1
-         Func.renorm (Func.dceP f2)
-       else
-         denoteFunc tf0) := by
-    cases p34? with
-    | none =>
-      rw [show Func.lateTailCleanWith none (denoteFunc (as := as) tf) =
-        Func.lateTailClean (denoteFunc (as := as) tf) by unfold Func.lateTailCleanWith; rfl]
-      rw [Func.lateTailClean_eq]
-      dsimp only
-      split <;> try rfl
-      split <;> try rfl
-      rw [pathCondOptWith_none]
-    | some p34 => unfold Func.lateTailCleanWith; rfl
-  rw [hBody, reifyFunc_denoteFunc_eq tf hwf]
-  dsimp only [lateTailCleanFlatWith]
-  by_cases hg : (tflatLoops tf > 0 || tflatSize tf ≥ 32) = true
-  · simp only [hg, ↓reduceIte]
-    have h1 := OptFlatValue.gvnFlat_wfCheck tf hwf
-    have d1 := OptFlatValue.denoteFunc_gvnFlat tf hwf
-    have h2 := OptFlatMem.memLoadFlat_wfCheck _ h1
-    have d2 := OptFlatMem.denoteFunc_memLoadFlat _ h1
-    have h3 := OptFlatLoop.licmPureFlat_wfCheck _ h2
-    have d3 := denoteFunc_licmPureFlat as _ h2
-    have h4 := OptFlatValue.foldFlat_wfCheck _ h3
-    have d4 := OptFlatValue.denoteFunc_foldFlat _ h3
-    by_cases hp : (tflatLoops tf > 0 && tflatSize tf ≥ 400) = true
-    · simp only [hp, ↓reduceIte]
-      have h5 := OptFlatPathCond.pathCondOptFlatWith_wfCheck p34? _ h4
-      have d5 := OptFlatPathCond.denoteFunc_pathCondOptFlatWith p34? _ h4
-      have h6 := OptFlatValue.foldFlat_wfCheck _ h5
-      have d6 := OptFlatValue.denoteFunc_foldFlat _ h5
-      have d7 := OptFlatCfg.denoteFunc_dcePFlat _ h6
-      have hEq : Func.dceP (Func.fold (Func.pathCondOptWith p34? (Func.fold (Func.licmPure
-          (Func.memLoad (Func.gvn (denoteFunc (as := as) tf))))))) =
-          denoteFunc (as := as) (OptFlatCfg.dcePFlat as (OptFlatValue.foldFlat as
-            (OptFlatPathCond.pathCondOptFlatWith p34? as (OptFlatValue.foldFlat as
-              (OptFlatLoop.licmPureFlat as (OptFlatMem.memLoadFlat as
-                (OptFlatValue.gvnFlat as tf))))))) := by
-        rw [d7, d6, d5, d4, d3, d2, d1]
-      rw [hEq]
-      exact (Func.renorm_eq_self (Func.wf_of_denote _ rfl)).symm
-    · simp only [hp, Bool.false_eq_true, ↓reduceIte]
-      have d5 := OptFlatCfg.denoteFunc_dcePFlat _ h4
-      have hEq : Func.dceP (Func.fold (Func.licmPure (Func.memLoad
-          (Func.gvn (denoteFunc (as := as) tf))))) =
-          denoteFunc (as := as) (OptFlatCfg.dcePFlat as (OptFlatValue.foldFlat as
-            (OptFlatLoop.licmPureFlat as (OptFlatMem.memLoadFlat as
-              (OptFlatValue.gvnFlat as tf))))) := by
-        rw [d5, d4, d3, d2, d1]
-      rw [hEq]
-      exact (Func.renorm_eq_self (Func.wf_of_denote _ rfl)).symm
-  · simp only [hg, Bool.false_eq_true, ↓reduceIte]
-
-theorem denoteFunc_lateTailCleanFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs)
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    denoteFunc (as := as) (lateTailCleanFlat as tf) =
-      Func.lateTailClean (denoteFunc (as := as) tf) := by
-  have h := denoteFunc_lateTailCleanFlatWith none as tf hwf
-  rwa [show Func.lateTailCleanWith none (denoteFunc (as := as) tf) =
-    (denoteFunc (as := as) tf).lateTailClean by unfold Func.lateTailCleanWith; rfl] at h
-
-attribute [local irreducible]
-  OptFlatValue.foldFlat OptFlatValue.copyFlat OptFlatValue.canonFlat OptFlatValue.gvnFlat
-  OptFlatMem.memLoadFlat OptFlatMem.assumeBitsFlat OptFlatMem.divConstFlat
-  OptFlatCfg.dcePFlat OptFlatCfg.deadLoadElimFlat OptFlatCfg.ifOptFlat
-  simplifyGroupFastFlat peelFastFlat licmFlat loopRotateFlat TFlat.zeroPeelWith
-  legalFlat addrRangeOptFlatWith addrRangeOptFlat condThreadLateOptFlat
-  condThreadLateOptFlatWith tailDupFlat lateTailCleanFlat lateTailCleanFlatWith
-
 private abbrev mkFS {as rs : List Ty} (flat : TFlat rs → TFlat rs) (phoas : Func as rs → Func as rs)
     (wf : ∀ tf, tf.wfCheck (pushTypes as []) [] = true →
       (flat tf).wfCheck (pushTypes as []) [] = true)
@@ -798,99 +725,267 @@ private abbrev fsGvn (as rs : List Ty) : OptFlatSimKit.FlatStage as rs :=
   mkFS (OptFlatValue.gvnFlat as) Func.gvn
     OptFlatValue.gvnFlat_wfCheck OptFlatValue.denoteFunc_gvnFlat
 
-private abbrev fsDceP (as rs : List Ty) : OptFlatSimKit.FlatStage as rs :=
-  mkFS (OptFlatCfg.dcePFlat as) Func.dceP OptFlatCfg.dcePFlat_wfCheck OptFlatCfg.denoteFunc_dcePFlat
+private abbrev fsDcePCfg (cfg : OptConfig) (as rs : List Ty) : OptFlatSimKit.FlatStage as rs :=
+  mkFS (dcePFlatCfg cfg as)
+    (fun f =>
+      if cfg.dceP then
+        let rds :=
+          if cfg.skipLeafLoopPasses && !hasAnyGroup (reifyFunc f) then 0 else cfg.dcePRounds
+        Func.dceP f rds
+      else f)
+    (dcePFlatCfg_wfCheck cfg as) (denoteFunc_dcePFlatCfg cfg as)
 
-private abbrev earlyStages (as rs : List Ty) : List (OptFlatSimKit.FlatStage as rs) :=
+private theorem denoteFunc_licmPureFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    denoteFunc (as := as) (OptFlatLoop.licmPureFlat as tf) =
+      Func.licmPure (denoteFunc (as := as) tf) :=
+  OptFlatSimKit.denoteFunc_of_flat_eq Func.licmPure_wf tf hwf
+    (OptFlatLoop.licmPureFlat_eq tf hwf)
+
+private abbrev lateTailCleanStages (cfg : OptConfig)
+    (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    (loops size : Nat) (hasG : Bool) (as rs : List Ty) : List (OptFlatSimKit.FlatStage as rs) :=
+  [ OptFlatSimKit.FlatStage.when cfg.gvn (fsGvn as rs)
+  , OptFlatSimKit.FlatStage.when cfg.memLoad
+      (mkFS (OptFlatMem.memLoadFlat as) Func.memLoad
+        OptFlatMem.memLoadFlat_wfCheck OptFlatMem.denoteFunc_memLoadFlat)
+  , OptFlatSimKit.FlatStage.when (cfg.licm && (!cfg.skipLeafLoopPasses || hasG))
+      (mkFS (OptFlatLoop.licmPureFlat as) Func.licmPure
+        OptFlatLoop.licmPureFlat_wfCheck (denoteFunc_licmPureFlat as))
+  , fsFold as rs
+  , OptFlatSimKit.FlatStage.when (cfg.pathCond && loops > 0 && size ≥ cfg.pathCondMinSize)
+      (mkFS (fun t => OptFlatValue.foldFlat as (OptFlatPathCond.pathCondOptFlatWith p34? as t))
+        (fun g => Func.fold (Func.pathCondOptWith p34? g))
+        (fun t h => OptFlatValue.foldFlat_wfCheck _
+          (OptFlatPathCond.pathCondOptFlatWith_wfCheck p34? t h))
+        (fun t h => by
+          rw [OptFlatValue.denoteFunc_foldFlat _
+            (OptFlatPathCond.pathCondOptFlatWith_wfCheck p34? t h),
+            OptFlatPathCond.denoteFunc_pathCondOptFlatWith p34? t h]))
+  , OptFlatSimKit.FlatStage.when cfg.dceP
+      (mkFS
+        (OptFlatCfg.dcePWithFlat true false
+          (if cfg.skipLeafLoopPasses && !hasG then 0 else cfg.dcePRounds) as)
+        (Func.dceP · (if cfg.skipLeafLoopPasses && !hasG then 0 else cfg.dcePRounds))
+        (OptFlatCfg.dcePWithFlat_wfCheck true false _)
+        (OptFlatCfg.denoteFunc_dcePWithFlat true false _)) ]
+
+theorem lateTailCleanFlatWithCfg_wfCheck (cfg : OptConfig)
+    (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    (as : List Ty) {rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    (lateTailCleanFlatWithCfg cfg p34? as tf).wfCheck (pushTypes as []) [] = true := by
+  dsimp only [lateTailCleanFlatWithCfg]
+  split
+  · exact OptFlatSimKit.FlatStage.run_wfCheck
+      (lateTailCleanStages cfg p34? (tflatLoops tf) (tflatSize tf) (hasAnyGroup tf) as rs) tf hwf
+  · exact hwf
+
+theorem denoteFunc_lateTailCleanFlatWithCfg (cfg : OptConfig)
+    (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    (as : List Ty) {rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    denoteFunc (as := as) (lateTailCleanFlatWithCfg cfg p34? as tf) =
+      Func.lateTailCleanWithCfg cfg p34? (denoteFunc (as := as) tf) := by
+  rw [Func.lateTailCleanWithCfg_eq, reifyFunc_denoteFunc_eq tf hwf]
+  dsimp only [lateTailCleanFlatWithCfg]
+  by_cases hg : (tflatLoops tf > 0 || tflatSize tf ≥ cfg.lateTailMinSize) = true
+  · simp only [hg, ↓reduceIte]
+    let st := lateTailCleanStages cfg p34? (tflatLoops tf) (tflatSize tf) (hasAnyGroup tf) as rs
+    have hrun := OptFlatSimKit.FlatStage.run_denoteFunc st tf hwf
+    have hEq : OptFlatSimKit.FlatStage.runPhoas st (denoteFunc (as := as) tf) =
+        denoteFunc (as := as) (OptFlatSimKit.FlatStage.run st tf) := hrun.symm
+    change denoteFunc (as := as) (OptFlatSimKit.FlatStage.run st tf) =
+      Func.renorm (OptFlatSimKit.FlatStage.runPhoas st (denoteFunc (as := as) tf))
+    rw [hEq]
+    exact (Func.renorm_eq_self (Func.wf_of_denote _ rfl)).symm
+  · simp only [hg, Bool.false_eq_true, ↓reduceIte]
+
+theorem lateTailCleanFlatWith_wfCheck
+    (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    (as : List Ty) {rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    (lateTailCleanFlatWith p34? as tf).wfCheck (pushTypes as []) [] = true :=
+  lateTailCleanFlatWithCfg_wfCheck {} p34? as tf hwf
+
+theorem denoteFunc_lateTailCleanFlatWith
+    (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    (as : List Ty) {rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    denoteFunc (as := as) (lateTailCleanFlatWith p34? as tf) =
+      Func.lateTailCleanWith p34? (denoteFunc (as := as) tf) := by
+  rw [Func.lateTailCleanWith_eq]
+  exact denoteFunc_lateTailCleanFlatWithCfg {} p34? as tf hwf
+
+theorem lateTailCleanFlat_wfCheck (as : List Ty) {rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    (lateTailCleanFlat as tf).wfCheck (pushTypes as []) [] = true :=
+  lateTailCleanFlatWith_wfCheck none as tf hwf
+
+theorem denoteFunc_lateTailCleanFlat (as : List Ty) {rs : List Ty} (tf : TFlat rs)
+    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+    denoteFunc (as := as) (lateTailCleanFlat as tf) =
+      Func.lateTailClean (denoteFunc (as := as) tf) := by
+  rw [Func.lateTailClean_eq]
+  exact denoteFunc_lateTailCleanFlatWithCfg {} none as tf hwf
+
+attribute [local irreducible]
+  OptFlatValue.foldFlat OptFlatValue.copyFlat OptFlatValue.canonFlat OptFlatValue.gvnFlat
+  OptFlatMem.memLoadFlat OptFlatMem.assumeBitsFlat OptFlatMem.divConstFlat
+  OptFlatCfg.dcePFlat OptFlatCfg.deadLoadElimFlat OptFlatCfg.ifOptFlat
+  simplifyGroupFastFlat peelFastWithFlat peelFastFlat dcePFlatCfg licmFlat loopRotateFlat
+  TFlat.zeroPeelWith legalFlat addrRangeOptFlatWith addrRangeOptFlat condThreadLateOptFlat
+  condThreadLateOptFlatWith tailDupFlat lateTailCleanFlat lateTailCleanFlatWith
+  lateTailCleanFlatWithCfg
+
+private abbrev earlyStagesWith (cfg : OptConfig) (as rs : List Ty) :
+    List (OptFlatSimKit.FlatStage as rs) :=
   [ fsFold as rs, fsCanon as rs, fsCopy as rs, fsGvn as rs, fsCopy as rs, fsFold as rs,
-    mkFS (OptFlatCfg.ifOptFlat false as) (Func.ifOptWith false)
-      (OptFlatCfg.ifOptFlat_wfCheck false) OptFlatCfg.denoteFunc_ifOptFlat_false,
-    mkFS (simplifyGroupFastFlat as) Func.simplifyGroupFast
-      simplifyGroupFastFlat_wfCheck denoteFunc_simplifyGroupFastFlat,
-    mkFS (peelFastFlat as · 24) (Func.peelFast · 24)
-      (peelFastFlat_wfCheck · 24) (denoteFunc_peelFastFlat · 24),
-    mkFS (TFlat.zeroPeelWith { peelBudget := 24 }) (Func.zeroPeelWith { peelBudget := 24 })
-      wfCheck_zeroPeel24 denoteFunc_zeroPeel24,
-    fsCopy as rs, fsFold as rs, fsDceP as rs ]
+    OptFlatSimKit.FlatStage.whenPred
+      (fun t => cfg.ifOpt && (!cfg.skipLeafLoopPasses || hasAnyGroup t))
+      (mkFS (OptFlatCfg.ifOptFlat false as) (Func.ifOptWith false)
+        (OptFlatCfg.ifOptFlat_wfCheck false) OptFlatCfg.denoteFunc_ifOptFlat_false),
+    OptFlatSimKit.FlatStage.when cfg.simplifyGroup
+      (mkFS (simplifyGroupFastFlat as) Func.simplifyGroupFast
+        simplifyGroupFastFlat_wfCheck denoteFunc_simplifyGroupFastFlat),
+    OptFlatSimKit.FlatStage.when cfg.peel
+      (mkFS (peelFastWithFlat cfg.peelBudget cfg.peelMaxSize as)
+        (Func.peelFastWith cfg.peelBudget cfg.peelMaxSize)
+        (peelFastWithFlat_wfCheck cfg.peelBudget cfg.peelMaxSize)
+        (denoteFunc_peelFastWithFlat cfg.peelBudget cfg.peelMaxSize)),
+    OptFlatSimKit.FlatStage.whenPred
+      (fun t => cfg.zeroPeel && (!cfg.skipLeafLoopPasses || hasAnyGroup t))
+      (mkFS (TFlat.zeroPeelWith { peelBudget := cfg.zeroPeelBudget })
+        (Func.zeroPeelWith { peelBudget := cfg.zeroPeelBudget })
+        (wfCheck_zeroPeelCfg _) (denoteFunc_zeroPeelCfg _)),
+    fsCopy as rs, fsFold as rs, fsDcePCfg cfg as rs ]
 
-private abbrev midStagesWith (foldAddrDisp : Bool)
+private abbrev midStagesWithCfg (cfg : OptConfig) (foldAddrDisp : Bool)
     (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) (as rs : List Ty) :
     List (OptFlatSimKit.FlatStage as rs) :=
   [ fsFold as rs, fsCanon as rs,
-    mkFS (OptFlatMem.divConstFlat as) Func.divConst
-      OptFlatMem.divConstFlat_wfCheck OptFlatMem.denoteFunc_divConstFlat,
+    OptFlatSimKit.FlatStage.when cfg.divConst
+      (mkFS (OptFlatMem.divConstFlat as) Func.divConst
+        OptFlatMem.divConstFlat_wfCheck OptFlatMem.denoteFunc_divConstFlat),
     fsCopy as rs,
-    mkFS (OptFlatMem.memLoadFlat as) Func.memLoad
-      OptFlatMem.memLoadFlat_wfCheck OptFlatMem.denoteFunc_memLoadFlat,
-    fsGvn as rs,
-    mkFS (OptFlatMem.assumeBitsFlat as) Func.assumeBits
-      OptFlatMem.assumeBitsFlat_wfCheck OptFlatMem.denoteFunc_assumeBitsFlat,
+    OptFlatSimKit.FlatStage.when cfg.memLoad
+      (mkFS (OptFlatMem.memLoadFlat as) Func.memLoad
+        OptFlatMem.memLoadFlat_wfCheck OptFlatMem.denoteFunc_memLoadFlat),
+    OptFlatSimKit.FlatStage.when cfg.gvn (fsGvn as rs),
+    OptFlatSimKit.FlatStage.when cfg.assumeBits
+      (mkFS (OptFlatMem.assumeBitsFlat as) Func.assumeBits
+        OptFlatMem.assumeBitsFlat_wfCheck OptFlatMem.denoteFunc_assumeBitsFlat),
     fsFold as rs,
-    mkFS (OptFlatCfg.ifOptFlat true as) (Func.ifOptWith true)
-      (OptFlatCfg.ifOptFlat_wfCheck true) OptFlatCfg.denoteFunc_ifOptFlat_true,
-    mkFS (simplifyGroupFastFlat as) Func.simplifyGroupFast
-      simplifyGroupFastFlat_wfCheck denoteFunc_simplifyGroupFastFlat,
-    mkFS (OptFlatCfg.deadLoadElimFlat as) Func.deadLoadElim
-      OptFlatCfg.deadLoadElimFlat_wfCheck OptFlatCfg.denoteFunc_deadLoadElimFlat,
-    mkFS assumeElimFlat Func.assumeElim
-      (fun _ => TFlat.wfCheck_assumeElim) denoteFunc_assumeElimFlat,
+    OptFlatSimKit.FlatStage.when cfg.ifOpt
+      (mkFS (OptFlatCfg.ifOptFlat true as) (Func.ifOptWith true)
+        (OptFlatCfg.ifOptFlat_wfCheck true) OptFlatCfg.denoteFunc_ifOptFlat_true),
+    OptFlatSimKit.FlatStage.when cfg.simplifyGroup
+      (mkFS (simplifyGroupFastFlat as) Func.simplifyGroupFast
+        simplifyGroupFastFlat_wfCheck denoteFunc_simplifyGroupFastFlat),
+    OptFlatSimKit.FlatStage.when cfg.deadLoadElim
+      (mkFS (OptFlatCfg.deadLoadElimFlat as) Func.deadLoadElim
+        OptFlatCfg.deadLoadElimFlat_wfCheck OptFlatCfg.denoteFunc_deadLoadElimFlat),
+    OptFlatSimKit.FlatStage.when cfg.assumeElim
+      (mkFS assumeElimFlat Func.assumeElim
+        (fun _ => TFlat.wfCheck_assumeElim) denoteFunc_assumeElimFlat),
     fsFold as rs,
-    mkFS (addrRangeOptFlatWith foldAddrDisp as) (Func.addrRangeOptWith foldAddrDisp)
-      (addrRangeOptFlatWith_wfCheck foldAddrDisp as)
-      (denoteFunc_addrRangeOptFlatWith foldAddrDisp as),
-    fsGvn as rs,
-    mkFS (licmFlat as) Func.licm (licmFlat_wfCheck as) (denoteFunc_licmFlat as),
-    fsDceP as rs,
-    mkFS (loopRotateFlat as · LoopRotate.defaultRotConfig)
-      (Func.loopRotate · LoopRotate.defaultRotConfig)
-      (loopRotateFlat_wfCheck as · LoopRotate.defaultRotConfig)
-      (denoteFunc_loopRotateFlat as · LoopRotate.defaultRotConfig),
-    mkFS (condThreadLateOptFlatWith p12? as) (Func.condThreadLateOptWith p12?)
-      (condThreadLateOptFlatWith_wfCheck p12? as) (denoteFunc_condThreadLateOptFlatWith p12? as),
-    fsFold as rs, fsDceP as rs,
-    mkFS (tailDupFlat as · {}) (Func.tailDup · {})
-      (tailDupFlat_wfCheck as · {}) (denoteFunc_tailDupFlat as · {}),
-    mkFS (lateTailCleanFlatWith p34? as) (Func.lateTailCleanWith p34?)
-      (lateTailCleanFlatWith_wfCheck p34? as) (denoteFunc_lateTailCleanFlatWith p34? as),
-    mkFS mergeRetsFlat Func.mergeRets (fun _ => TFlat.wfCheck_mergeRets) denoteFunc_mergeRetsFlat ]
+    OptFlatSimKit.FlatStage.when cfg.addrRange
+      (mkFS (addrRangeOptFlatWith foldAddrDisp as) (Func.addrRangeOptWith foldAddrDisp)
+        (addrRangeOptFlatWith_wfCheck foldAddrDisp as)
+        (denoteFunc_addrRangeOptFlatWith foldAddrDisp as)),
+    OptFlatSimKit.FlatStage.when cfg.gvn (fsGvn as rs),
+    OptFlatSimKit.FlatStage.whenPred
+      (fun t => cfg.licm && (!cfg.skipLeafLoopPasses || hasAnyGroup t))
+      (mkFS (licmFlat as) Func.licm (licmFlat_wfCheck as) (denoteFunc_licmFlat as)),
+    fsDcePCfg cfg as rs,
+    OptFlatSimKit.FlatStage.whenPred
+      (fun t => cfg.loopRotate && (!cfg.skipLeafLoopPasses || 0 < tflatLoops t))
+      (mkFS (loopRotateFlat as · LoopRotate.defaultRotConfig)
+        (Func.loopRotate · LoopRotate.defaultRotConfig)
+        (loopRotateFlat_wfCheck as · LoopRotate.defaultRotConfig)
+        (denoteFunc_loopRotateFlat as · LoopRotate.defaultRotConfig)),
+    OptFlatSimKit.FlatStage.when cfg.condThread
+      (mkFS (condThreadLateOptFlatWith p12? as) (Func.condThreadLateOptWith p12?)
+        (condThreadLateOptFlatWith_wfCheck p12? as) (denoteFunc_condThreadLateOptFlatWith p12? as)),
+    fsFold as rs, fsDcePCfg cfg as rs,
+    OptFlatSimKit.FlatStage.whenPred
+      (fun t => cfg.tailDup && (!cfg.skipLeafLoopPasses || hasAnyGroup t))
+      (mkFS (tailDupFlat as · {}) (Func.tailDup · {})
+        (tailDupFlat_wfCheck as · {}) (denoteFunc_tailDupFlat as · {})),
+    mkFS (lateTailCleanFlatWithCfg cfg p34? as) (Func.lateTailCleanWithCfg cfg p34?)
+      (lateTailCleanFlatWithCfg_wfCheck cfg p34? as)
+      (denoteFunc_lateTailCleanFlatWithCfg cfg p34? as),
+    OptFlatSimKit.FlatStage.when cfg.mergeRets
+      (mkFS mergeRetsFlat Func.mergeRets (fun _ => TFlat.wfCheck_mergeRets)
+        denoteFunc_mergeRetsFlat) ]
+
+/-- `earlyOptFlatWith` preserves `TFlatFn.wfCheck`. -/
+theorem earlyOptFlatWith_wfCheck (cfg : OptConfig) (f : TFlatFn) (hwf : f.wfCheck = true) :
+    (earlyOptFlatWith cfg f).wfCheck = true := by
+  dsimp only [earlyOptFlatWith, TFlatFn.wfCheck]
+  by_cases he : cfg.enableEarly = true
+  · simp only [he, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    exact OptFlatSimKit.FlatStage.run_wfCheck (earlyStagesWith cfg f.as f.rs) f.body hwf
+  · simp only [he, Bool.not_false, ↓reduceIte]
+    exact hwf
+
+/-- `(earlyOptFlatWith cfg f).toFn = f.toFn.earlyOptWith cfg` whenever `f.wfCheck = true`. -/
+theorem earlyOptFlatWith_toFn (cfg : OptConfig) (f : TFlatFn) (hwf : f.wfCheck = true) :
+    (earlyOptFlatWith cfg f).toFn = f.toFn.earlyOptWith cfg := by
+  dsimp only [TFlatFn.toFn, Fn.earlyOptWith, earlyOptFlatWith]
+  rw [Func.earlyOptWith_eq]
+  by_cases he : cfg.enableEarly = true
+  · simp only [he, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    rw [Func.earlyCore_eq]
+    refine congrArg (Fn.mk f.name f.as f.rs) ?_
+    let st := earlyStagesWith cfg f.as f.rs
+    have hrun := OptFlatSimKit.FlatStage.run_denoteFunc st f.body hwf
+    change denoteFunc (as := f.as) (OptFlatSimKit.FlatStage.run st f.body) =
+      Func.renorm (OptFlatSimKit.FlatStage.runPhoas st (denoteFunc (as := f.as) f.body))
+    rw [← hrun]
+    exact (Func.renorm_eq_self (Func.wf_of_denote _ rfl)).symm
+  · simp only [he, Bool.not_false, ↓reduceIte]
+    refine congrArg (Fn.mk f.name f.as f.rs) ?_
+    exact (Func.renorm_eq_self (Func.wf_of_denote f.body rfl)).symm
 
 /-- `earlyOptFlat` preserves `TFlatFn.wfCheck`. -/
-theorem earlyOptFlat_wfCheck (f : TFlatFn) (_hwf : f.wfCheck = true) :
-    (earlyOptFlat f).wfCheck = true := by
-  dsimp only [earlyOptFlat, TFlatFn.wfCheck]
-  exact OptFlatSimKit.FlatStage.run_wfCheck (earlyStages f.as f.rs) f.body _hwf
+theorem earlyOptFlat_wfCheck (f : TFlatFn) (hwf : f.wfCheck = true) :
+    (earlyOptFlat f).wfCheck = true :=
+  earlyOptFlatWith_wfCheck {} f hwf
 
 /-- `(earlyOptFlat f).toFn = f.toFn.earlyOpt` whenever `f.wfCheck = true`. -/
-theorem earlyOptFlat_toFn (f : TFlatFn) (_hwf : f.wfCheck = true) :
+theorem earlyOptFlat_toFn (f : TFlatFn) (hwf : f.wfCheck = true) :
     (earlyOptFlat f).toFn = f.toFn.earlyOpt := by
-  dsimp only [TFlatFn.toFn, Fn.earlyOpt, earlyOptFlat]
-  rw [Func.earlyOpt_eq, Func.earlyCore_eq]
-  refine congrArg (Fn.mk f.name f.as f.rs) ?_
-  change denoteFunc (as := f.as) (OptFlatSimKit.FlatStage.run (earlyStages f.as f.rs) f.body) = _
-  rw [OptFlatSimKit.FlatStage.run_denoteFunc (earlyStages f.as f.rs) f.body _hwf]
-  exact (Func.renorm_eq_self (Func.dceP_wf (Func.fold_wf (Func.copy_wf
-    (Func.zeroPeelWith_wf _ (Func.peelFast_wf _ 24)))))).symm
+  dsimp only [earlyOptFlat, Fn.earlyOpt]
+  rw [Func.earlyOpt_eq]
+  exact earlyOptFlatWith_toFn {} f hwf
 
-private theorem midStageFlatPlans_wfCheck (lt : LegalTarget)
+/-- `midStageFlatCore` preserves `TFlatFn.wfCheck`. -/
+theorem midStageFlatCore_wfCheck (cfg : OptConfig) (lt : LegalTarget)
     (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
     (ef : TFlatFn) (hwf : ef.wfCheck = true) :
-    (midStageFlatPlans lt p12? p34? ef).wfCheck = true := by
+    (midStageFlatCore cfg lt p12? p34? ef).wfCheck = true := by
   let as' := lt.legalSig ef.as
   let tf0 := legalFlat lt (as := ef.as) ef.body
   have h0 : tf0.wfCheck (pushTypes as' []) [] = true := by
     dsimp only [tf0]
     rw [legalFlat_eq lt ef.body hwf]
     exact wfCheck_reifyBridge (Func.legal_wf lt (Func.wf_of_denote ef.body rfl))
-  dsimp only [midStageFlatPlans, TFlatFn.wfCheck]
-  exact OptFlatSimKit.FlatStage.run_wfCheck
-    (midStagesWith lt.foldAddrDisp p12? p34? as' (lt.legalSig ef.rs)) tf0 h0
+  dsimp only [midStageFlatCore, TFlatFn.wfCheck]
+  by_cases hl : cfg.enableLate = true
+  · simp only [hl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    exact OptFlatSimKit.FlatStage.run_wfCheck
+      (midStagesWithCfg cfg lt.foldAddrDisp p12? p34? as' (lt.legalSig ef.rs)) tf0 h0
+  · simp only [hl, Bool.not_false, ↓reduceIte]
+    exact h0
 
-private theorem midStageFlatPlans_toFn (lt : LegalTarget)
+/-- `(midStageFlatCore cfg lt p12? p34? ef).toFn` matches `Fn.midStageWithCfg cfg lt p12? p34?`. -/
+theorem midStageFlatCore_toFn (cfg : OptConfig) (lt : LegalTarget)
     (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
     (ef : TFlatFn) (hwf : ef.wfCheck = true) :
-    (midStageFlatPlans lt p12? p34? ef).toFn =
+    (midStageFlatCore cfg lt p12? p34? ef).toFn =
       ⟨ef.name, lt.legalSig ef.as, lt.legalSig ef.rs,
-        (Fn.midStageWith lt p12? p34? ef.toFn).body⟩ := by
+        (Fn.midStageWithCfg cfg lt p12? p34? ef.toFn).body⟩ := by
   let as' := lt.legalSig ef.as
   let tf0 := legalFlat lt (as := ef.as) ef.body
   have h0 : tf0.wfCheck (pushTypes as' []) [] = true := by
@@ -901,91 +996,123 @@ private theorem midStageFlatPlans_toFn (lt : LegalTarget)
     dsimp only [tf0]
     rw [legalFlat_eq lt ef.body hwf]
     exact Func.renorm_eq_self (Func.legal_wf lt (Func.wf_of_denote ef.body rfl))
-  dsimp only [TFlatFn.toFn, midStageFlatPlans]
-  refine congrArg (Fn.mk ef.name as' (lt.legalSig ef.rs)) ?_
-  rw [Fn.midStageWith_eq]
-  dsimp only [TFlatFn.toFn]
-  have hwfLeg : (Func.legal lt (denoteFunc (as := ef.as) ef.body)).Wf :=
-    Func.legal_wf lt (Func.wf_of_denote (as := ef.as) ef.body rfl)
-  have hwf1 := Func.lateCorePre_wf hwfLeg
-  have hwf2 := Func.lateCorePost_wf hwf1
-  have hwf3 := Func.lateCfgPreWith_wf lt.foldAddrDisp hwf2
-  have hwf4 := Func.lateLoopRotate_wf hwf3
-  have hwf5 := Func.lateCondThreadWith_wf p12? p34? hwf4
-  have hLateCT : ∀ {rs : List Ty} (g : Func as' rs),
-      Func.lateCondThreadWith p12? p34? g =
-        Func.mergeRets (Func.lateTailCleanWith p34? (Func.tailDup (Func.dceP (Func.fold
-          (Func.condThreadLateOptWith p12? g))))) := by
-    intro rs g
-    cases p12? <;> cases p34?
-    · rw [show Func.lateCondThreadWith none none g = g.lateCondThread by
-        unfold Func.lateCondThreadWith; rfl,
-        show Func.condThreadLateOptWith none g = g.condThreadLateOpt by
-          dsimp only [Func.condThreadLateOptWith],
-        show Func.lateTailCleanWith none (Func.fold g.condThreadLateOpt).dceP.tailDup =
-          Func.lateTailClean (Func.fold g.condThreadLateOpt).dceP.tailDup by
-          unfold Func.lateTailCleanWith; rfl]
-      exact Func.lateCondThread_eq g
-    all_goals
-      unfold Func.lateCondThreadWith
-      rfl
-  rw [Func.renorm_eq_self hwf1, Func.renorm_eq_self hwf2, Func.renorm_eq_self hwf3,
-    Func.renorm_eq_self hwf4, Func.renorm_eq_self hwf5,
-    hLateCT, Func.lateLoopRotate_eq, Func.lateCfgPost_eq,
-    Func.lateCfgPreWith_eq, Func.lateCorePost_eq, Func.lateCorePre_eq]
-  change denoteFunc (as := as')
-    (OptFlatSimKit.FlatStage.run (midStagesWith lt.foldAddrDisp p12? p34? as' (lt.legalSig ef.rs))
-      tf0) = _
-  rw [OptFlatSimKit.FlatStage.run_denoteFunc
-    (midStagesWith lt.foldAddrDisp p12? p34? as' (lt.legalSig ef.rs)) tf0 h0, d0]
-  dsimp only [OptFlatSimKit.FlatStage.runPhoas, List.foldl]
-  rfl
+  dsimp only [TFlatFn.toFn, midStageFlatCore]
+  rw [Fn.midStageWithCfg_eq]
+  by_cases hl : cfg.enableLate = true
+  · simp only [hl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    refine congrArg (Fn.mk ef.name as' (lt.legalSig ef.rs)) ?_
+    have hwfLeg : (Func.legal lt (denoteFunc (as := ef.as) ef.body)).Wf :=
+      Func.legal_wf lt (Func.wf_of_denote (as := ef.as) ef.body rfl)
+    have hwf1 := Func.lateCorePreWith_wf cfg hwfLeg
+    have hwf2 := Func.lateCorePostWith_wf cfg hwf1
+    have hwf3 := Func.lateCfgPreWithCfg_wf cfg lt.foldAddrDisp hwf2
+    have hwf4 := Func.lateLoopRotateWith_wf cfg hwf3
+    have hwf5 := Func.lateCondThreadWithCfg_wf cfg p12? p34? hwf4
+    rw [Func.renorm_eq_self hwf1, Func.renorm_eq_self hwf2, Func.renorm_eq_self hwf3,
+      Func.renorm_eq_self hwf4, Func.renorm_eq_self hwf5,
+      Func.lateCondThreadWithCfg_eq, Func.lateLoopRotateWith_eq, Func.lateCfgPostWith_eq,
+      Func.lateCfgPreWithCfg_eq, Func.lateCorePostWith_eq, Func.lateCorePreWith_eq]
+    let st := midStagesWithCfg cfg lt.foldAddrDisp p12? p34? as' (lt.legalSig ef.rs)
+    change denoteFunc (as := as') (OptFlatSimKit.FlatStage.run st tf0) = _
+    rw [OptFlatSimKit.FlatStage.run_denoteFunc st tf0 h0, d0]
+    dsimp only [OptFlatSimKit.FlatStage.runPhoas, List.foldl]
+    rfl
+  · simp only [hl, Bool.not_false, ↓reduceIte]
+    refine congrArg (Fn.mk ef.name as' (lt.legalSig ef.rs)) ?_
+    rw [d0]
+    exact (Func.renorm_eq_self (Func.legal_wf lt (Func.wf_of_denote ef.body rfl))).symm
+
+/-- `midStageFlatWithCfg` preserves `TFlatFn.wfCheck`. -/
+theorem midStageFlatWithCfg_wfCheck (cfg : OptConfig) (lt : LegalTarget) (cd : List Nat)
+    (ef : TFlatFn) (hwf : ef.wfCheck = true) :
+    (midStageFlatWithCfg cfg lt cd ef).wfCheck = true := by
+  dsimp only [midStageFlatWithCfg]
+  split
+  · exact midStageFlatCore_wfCheck cfg lt none none ef hwf
+  · cases CondThreadOpt.decodeCrossPlans cd with
+    | none => exact midStageFlatCore_wfCheck cfg lt none none ef hwf
+    | some p => exact midStageFlatCore_wfCheck cfg lt (some (p.1, p.2.1)) p.2.2 ef hwf
+
+/-- `(midStageFlatWithCfg cfg lt cd ef).toFn = Fn.midFromEarlyWithCfg cfg lt cd ef.toFn`
+whenever `ef.wfCheck = true`. -/
+theorem midStageFlatWithCfg_toFn (cfg : OptConfig) (lt : LegalTarget) (cd : List Nat)
+    (ef : TFlatFn) (hwf : ef.wfCheck = true) :
+    (midStageFlatWithCfg cfg lt cd ef).toFn = Fn.midFromEarlyWithCfg cfg lt cd ef.toFn := by
+  dsimp only [midStageFlatWithCfg, Fn.midFromEarlyWithCfg]
+  split
+  · exact midStageFlatCore_toFn cfg lt none none ef hwf
+  · cases CondThreadOpt.decodeCrossPlans cd with
+    | none => exact midStageFlatCore_toFn cfg lt none none ef hwf
+    | some p => exact midStageFlatCore_toFn cfg lt (some (p.1, p.2.1)) p.2.2 ef hwf
+
+private theorem midStageWithCfg_default_eq (lt : LegalTarget)
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan)) (ef : Fn) :
+    (Fn.midStageWithCfg {} lt p12? p34? ef).body = (Fn.midStageWith lt p12? p34? ef).body := by
+  rw [Fn.midStageWithCfg_eq, Fn.midStageWith_eq]
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  rw [Func.lateCorePre_def, Func.lateCorePost_def, Func.lateCfgPreWith_eq,
+    Func.lateLoopRotate_eq, Func.lateCondThreadWith_eq]
 
 /-- `midStageFlat` preserves `TFlatFn.wfCheck`. -/
 theorem midStageFlat_wfCheck (lt : LegalTarget) (ef : TFlatFn) (hwf : ef.wfCheck = true) :
     (midStageFlat lt ef).wfCheck = true :=
-  midStageFlatPlans_wfCheck lt none none ef hwf
+  midStageFlatCore_wfCheck {} lt none none ef hwf
 
 /-- `(midStageFlat lt ef).toFn = Fn.midFromEarly lt ef.toFn` whenever `ef.wfCheck = true`. -/
 theorem midStageFlat_toFn (lt : LegalTarget) (ef : TFlatFn) (hwf : ef.wfCheck = true) :
     (midStageFlat lt ef).toFn = Fn.midFromEarly lt ef.toFn := by
-  have h := midStageFlatPlans_toFn lt none none ef hwf
-  rwa [show (Fn.midStageWith lt none none ef.toFn).body = (Fn.midStage lt ef.toFn).body from
-    congrArg MidBody.body (by unfold Fn.midStageWith; rfl)] at h
+  dsimp only [midStageFlat, Fn.midFromEarly]
+  rw [midStageFlatCore_toFn {} lt none none ef hwf, midStageWithCfg_default_eq]
+  refine congrArg (Fn.mk ef.name (lt.legalSig ef.as) (lt.legalSig ef.rs)) ?_
+  rw [Fn.midStageWith_eq, Fn.midStage_eq, Func.lateCondThreadWith_eq, Func.lateCondThread_eq]
 
 /-- `midStageFlatWith` preserves `TFlatFn.wfCheck`. -/
 theorem midStageFlatWith_wfCheck (lt : LegalTarget) (cd : List Nat) (ef : TFlatFn)
     (hwf : ef.wfCheck = true) :
-    (midStageFlatWith lt cd ef).wfCheck = true := by
-  dsimp only [midStageFlatWith]
-  split
-  · exact midStageFlat_wfCheck lt ef hwf
-  · split
-    · exact midStageFlat_wfCheck lt ef hwf
-    · rename_i p1 p2 p34? _
-      exact midStageFlatPlans_wfCheck lt (some (p1, p2)) p34? ef hwf
+    (midStageFlatWith lt cd ef).wfCheck = true :=
+  midStageFlatWithCfg_wfCheck {} lt cd ef hwf
 
 /-- `(midStageFlatWith lt cd ef).toFn = Fn.midFromEarlyWith lt cd ef.toFn` whenever
 `ef.wfCheck = true`. -/
 theorem midStageFlatWith_toFn (lt : LegalTarget) (cd : List Nat) (ef : TFlatFn)
     (hwf : ef.wfCheck = true) :
     (midStageFlatWith lt cd ef).toFn = Fn.midFromEarlyWith lt cd ef.toFn := by
-  dsimp only [midStageFlatWith, Fn.midFromEarlyWith]
-  by_cases hcdEmpty : cd.isEmpty
-  · simp only [hcdEmpty, ↓reduceIte]
-    exact midStageFlat_toFn lt ef hwf
-  · simp only [hcdEmpty, Bool.false_eq_true, ↓reduceIte]
-    cases hdec : CondThreadOpt.decodeCrossPlans cd with
+  dsimp only [midStageFlatWith, midStageFlatWithCfg, Fn.midFromEarlyWith]
+  simp only [Bool.not_true, Bool.false_or]
+  split
+  · exact midStageFlat_toFn lt ef hwf
+  · cases CondThreadOpt.decodeCrossPlans cd with
     | none => exact midStageFlat_toFn lt ef hwf
     | some p =>
       rcases p with ⟨p1, p2, p34?⟩
-      exact midStageFlatPlans_toFn lt (some (p1, p2)) p34? ef hwf
+      rw [midStageFlatCore_toFn {} lt (some (p1, p2)) p34? ef hwf, midStageWithCfg_default_eq]
+      rfl
 
 end PipelineProofs
 
 section EndToEnd
 
-attribute [local irreducible] earlyOptFlat midStageFlat midStageFlatWith
+attribute [local irreducible]
+  earlyOptFlatWith earlyOptFlat midStageFlatCore midStageFlatWithCfg midStageFlat midStageFlatWith
+
+/-- `compileFlatFnWithCfg cfg I lt h f = compileFnWithCfg cfg I lt h f.toFn` whenever
+`f.wfCheck = true`. -/
+theorem compileFlatFnWithCfg_eq_compileFnWithCfg (cfg : OptConfig) (I : Isa) (lt : LegalTarget)
+    (h : I.Hints) (f : TFlatFn) (hwf : f.wfCheck = true) :
+    compileFlatFnWithCfg cfg I lt h f = compileFnWithCfg cfg I lt h f.toFn := by
+  dsimp only [compileFlatFnWithCfg, lowerFlatFnPost, compileFnWithCfg, compileFnWithMid,
+    Fn.midWithCfg]
+  rw [hwf]
+  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  have heowf := earlyOptFlatWith_wfCheck cfg f hwf
+  have heoto := earlyOptFlatWith_toFn cfg f hwf
+  have hmwf := midStageFlatWithCfg_wfCheck cfg lt h.crossData (earlyOptFlatWith cfg f) heowf
+  have hmto := midStageFlatWithCfg_toFn cfg lt h.crossData (earlyOptFlatWith cfg f) heowf
+  rw [← heoto, ← hmto, TFlat.ext_eq_fn_ext _ hmwf,
+    Rega.lowerFlatFn_eq_lowerFn I h
+      (Fn.ext (midStageFlatWithCfg cfg lt h.crossData (earlyOptFlatWith cfg f)).toFn)
+      (midStageFlatWithCfg cfg lt h.crossData (earlyOptFlatWith cfg f)) hmwf]
+  rfl
 
 /-- `compileFlatFn I lt h f = compileFn I lt h f.toFn` whenever `f.wfCheck = true`. -/
 theorem compileFlatFn_eq_compileFn (I : Isa) (lt : LegalTarget) (h : I.Hints)
@@ -1002,6 +1129,76 @@ theorem compileFlatFn_eq_compileFn (I : Isa) (lt : LegalTarget) (h : I.Hints)
     Rega.lowerFlatFn_eq_lowerFn I h (Fn.ext (midStageFlat lt (earlyOptFlat f)).toFn)
       (midStageFlat lt (earlyOptFlat f)) hmwf]
   rfl
+
+/-- Any successful `compileModuleFlatWithCfg` run implies the exact same output on
+`compileModuleWithCfg` over `fs.map TFlatFn.toFn` (`std3` axioms only). -/
+theorem compileModuleWithCfg_of_compileModuleFlatWithCfg (cfg : OptConfig) (I : Isa)
+    (lt : LegalTarget) (raBytes : Nat) :
+    ∀ (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+      (fs : List TFlatFn) (hs : List I.Hints)
+      (code : List I.Directive) (bounds : List (Sym × Nat)),
+      compileModuleFlatWithCfg cfg I lt raBytes extCallees exits nX fs hs = .ok (code, bounds) →
+      compileModuleWithCfg cfg I lt raBytes extCallees exits nX (fs.map TFlatFn.toFn) hs =
+        .ok (code, bounds)
+  | _, _, _, [], [], _, _, h => h
+  | _, _, _, [], _ :: _, _, _, h => by
+    dsimp only [compileModuleFlatWithCfg] at h; cases h
+  | _, _, _, _ :: _, [], _, _, h => by
+    dsimp only [compileModuleFlatWithCfg] at h; cases h
+  | extCallees, exits, nX, f :: fs, h :: hs, code, bounds, hok => by
+    dsimp only [compileModuleFlatWithCfg] at hok
+    cases hwf : f.wfCheck
+    · simp only [hwf, Bool.not_false, ↓reduceIte] at hok; cases hok
+    · simp only [hwf, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hok
+      have heowf := earlyOptFlatWith_wfCheck cfg f hwf
+      have heoto := earlyOptFlatWith_toFn cfg f hwf
+      have hsupp_eq : (f.toFn.earlyOptWith cfg).body.supportsSource lt =
+          (earlyOptFlatWith cfg f).supportsSource lt := by
+        rw [← heoto]
+        exact TFlatFn.supportsSource_eq lt (earlyOptFlatWith cfg f) heowf
+      cases hsup : (earlyOptFlatWith cfg f).supportsSource lt
+      · simp only [hsup, Bool.false_eq_true, ↓reduceIte] at hok; cases hok
+      · simp only [hsup, ↓reduceIte] at hok
+        have hmwf :=
+          midStageFlatWithCfg_wfCheck cfg lt h.crossData (earlyOptFlatWith cfg f) heowf
+        have hmto :=
+          midStageFlatWithCfg_toFn cfg lt h.crossData (earlyOptFlatWith cfg f) heowf
+        let ef := earlyOptFlatWith cfg f
+        let mf := midStageFlatWithCfg cfg lt h.crossData ef
+        have hext : TFlat.ext mf.body =
+            Fn.ext (Fn.midFromEarlyWithCfg cfg lt h.crossData (f.toFn.earlyOptWith cfg)) := by
+          rw [TFlat.ext_eq_fn_ext mf hmwf, hmto, heoto]
+        have hlow : Rega.lowerFlatFn I h (TFlat.ext mf.body) mf =
+            Rega.lowerFn I h
+              (Fn.ext (Fn.midFromEarlyWithCfg cfg lt h.crossData (f.toFn.earlyOptWith cfg)))
+              (Fn.midFromEarlyWithCfg cfg lt h.crossData (f.toFn.earlyOptWith cfg)) := by
+          rw [hext]
+          have h1 := Rega.lowerFlatFn_eq_lowerFn I h
+            (Fn.ext (Fn.midFromEarlyWithCfg cfg lt h.crossData (f.toFn.earlyOptWith cfg))) mf hmwf
+          rwa [hmto, heoto] at h1
+        have hsig : (mf.name, mf.as, mf.rs) =
+            (Fn.midFromEarlyWithCfg cfg lt h.crossData (f.toFn.earlyOptWith cfg)).sig := by
+          have h1 : mf.toFn =
+              Fn.midFromEarlyWithCfg cfg lt h.crossData (f.toFn.earlyOptWith cfg) := by
+            rw [hmto, heoto]
+          exact congrArg Fn.sig h1
+        dsimp only [List.map, compileModuleWithCfg]
+        simp only [hsupp_eq, hsup, ↓reduceIte]
+        rw [← hlow, ← hext]
+        split at hok
+        · rename_i c b hlowOk hcbOk
+          split at hok
+          · rename_i cs bs hrest
+            rw [hlowOk, hcbOk]
+            dsimp only
+            rw [← hsig]
+            have ih := compileModuleWithCfg_of_compileModuleFlatWithCfg cfg I lt raBytes
+              (((mf.name, mf.as, mf.rs), b) :: extCallees) exits nX fs hs cs bs hrest
+            rw [ih]
+            exact hok
+          · simp at hok
+        · cases hok
+        · cases hok
 
 /-- Any successful `compileModuleFlat` run implies the exact same output on `compileModule` over
 `fs.map TFlatFn.toFn` (`std3` axioms only). -/

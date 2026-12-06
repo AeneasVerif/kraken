@@ -796,30 +796,13 @@ end
 
 /-! ## 4. Shared Preservation & Congruence Corollaries -/
 
-local macro "mem_pass_corollaries" flat:term "," phoas:term "," phoasWf:term ","
-    eqThm:ident "," wfThm:ident "," denoteThm:ident "," toFnThm:ident : command => `(
-  theorem $wfThm {as rs : List Ty} (tf : TFlat rs)
-      (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-      ($flat as tf).wfCheck (pushTypes as []) [] = true :=
-    wfCheck_of_flat_eq (fun hf => $phoasWf hf) tf hwf ($eqThm tf hwf)
-
-  theorem $denoteThm {as rs : List Ty} (tf : TFlat rs)
-      (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-      denoteFunc (as := as) ($flat as tf) = $phoas (denoteFunc (as := as) tf) :=
-    denoteFunc_of_flat_eq (fun hf => $phoasWf hf) tf hwf ($eqThm tf hwf)
-
-  theorem $toFnThm (f : TFlatFn) (hwf : f.wfCheck = true) :
-      reifyFunc ($phoas f.toFn.body) = $flat f.as f.body :=
-    ($eqThm f.body hwf).symm
-)
-
 public section
 
-mem_pass_corollaries memLoadFlat, Func.memLoad, Func.memLoad_wf,
+flat_pass_corollaries_tofn memLoadFlat, Func.memLoad, Func.memLoad_wf,
   memLoadFlat_eq, memLoadFlat_wfCheck, denoteFunc_memLoadFlat, memLoadFlat_toFn
-mem_pass_corollaries assumeBitsFlat, Func.assumeBits, Func.assumeBits_wf,
+flat_pass_corollaries_tofn assumeBitsFlat, Func.assumeBits, Func.assumeBits_wf,
   assumeBitsFlat_eq, assumeBitsFlat_wfCheck, denoteFunc_assumeBitsFlat, assumeBitsFlat_toFn
-mem_pass_corollaries divConstFlat, Func.divConst, Func.divConst_wf,
+flat_pass_corollaries_tofn divConstFlat, Func.divConst, Func.divConst_wf,
   divConstFlat_eq, divConstFlat_wfCheck, denoteFunc_divConstFlat, divConstFlat_toFn
 
 end

@@ -142,45 +142,37 @@ replacement literal, and dispatches to `innerReplDelExpr` or `innerNoReplExpr`. 
     (kConflLarge : BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont [i64])
     (kOvf : BitVec 64 → BitVec 64 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 64 →
       Expr Val Cont [i64]) : Expr Val Cont [i64] :=
+  cLet (OpCode.add i64) (Arg.var st.p, Arg.imm 1, ()) fun p1 =>
+  cLet (OpCode.mul i64) (Arg.var p1.1, Arg.imm 4, ()) fun p1off =>
+  cLet (OpCode.add i64) (Arg.var wstkPtr, Arg.var p1off.1, ()) fun p1addr =>
+  cLd i32 (Arg.var p1addr.1) fun cref =>
+  cLet (OpCode.zext 32 64) (Arg.var cref, ()) fun pfcr64 =>
+  cLet (OpCode.mul i64) (Arg.var pfcr64.1, Arg.imm 4, ()) fun pfcroff =>
+  cLet (OpCode.add i64) (Arg.var ctx.arenaPtr, Arg.var pfcroff.1, ()) fun pfcraddr =>
+  cLet (OpCode.prefetch .t1) (Arg.var pfcraddr.1, ()) fun _ =>
+  cLet (OpCode.add i64) (Arg.var st.p, Arg.imm 2, ()) fun p2 =>
   cLet (OpCode.zext 32 64) (Arg.var w0, ()) fun w0_64 =>
-    cLet (OpCode.add i64) (Arg.var ctx.valsPtr, Arg.var w0_64.1, ()) fun wvaddr =>
-      cLd i8 (Arg.var wvaddr.1) fun wv =>
-        cLet (OpCode.trunc 32 8) (Arg.imm 0, ()) fun z8 =>
-          cLet (OpCode.sext 8 32) (Arg.var wv, ()) fun swv =>
-            cLet (OpCode.sext 8 32) (Arg.var z8.1, ()) fun sz8 =>
-              cLet (OpCode.cmp CmpOp.sgt i32 Ty.bool (by decide))
-                (Arg.var swv.1, Arg.var sz8.1, ()) fun wsgt =>
-                Expr.jnz (Arg.var wsgt.1)
-                  (cLet (OpCode.add i64) (Arg.var st.p, Arg.imm 1, ()) fun p1 =>
-                    cLet (OpCode.mul i64) (Arg.var p1.1, Arg.imm 4, ()) fun p1off =>
-                      cLet (OpCode.add i64) (Arg.var wstkPtr, Arg.var p1off.1, ()) fun p1addr =>
-                        cLd i32 (Arg.var p1addr.1) fun cref =>
-                          cLet (OpCode.add i64) (Arg.var st.p, Arg.imm 2, ()) fun p2 =>
-                            innerStorePairContExpr wstkPtr w0 cref st st.ticks p2.1 jLp)
-                  (cLet (OpCode.add i64) (Arg.var st.p, Arg.imm 1, ()) fun p1 =>
-                    cLet (OpCode.mul i64) (Arg.var p1.1, Arg.imm 4, ()) fun p1off =>
-                      cLet (OpCode.add i64) (Arg.var wstkPtr, Arg.var p1off.1, ()) fun p1addr =>
-                        cLd i32 (Arg.var p1addr.1) fun cref =>
-                          cLet (OpCode.add i64) (Arg.var st.p, Arg.imm 2, ()) fun p2 =>
-                            cLet (OpCode.add i64) (Arg.var st.ticks, Arg.imm 1, ()) fun tk1 =>
-                              cLet (OpCode.zext 32 64) (Arg.var cref, ()) fun cr64 =>
-                                cLet (OpCode.mul i64) (Arg.var cr64.1, Arg.imm 4, ()) fun croff =>
-                                  cLet (OpCode.add i64) (Arg.var ctx.arenaPtr, Arg.var croff.1, ())
-                                    fun craddr =>
-                                    cLd i32 (Arg.var craddr.1) fun hdrWord =>
-                                      cLet (OpCode.and i32) (Arg.var hdrWord, Arg.imm 524288, ())
-                                        fun gb =>
-                                        cLet (OpCode.cmp CmpOp.ne i32 Ty.bool (by decide))
-                                          (Arg.var gb.1, Arg.imm 0, ()) fun cgarb =>
-                                          Expr.jnz (Arg.var cgarb.1)
-                                            (Expr.jump jLp
-                                              (Arg.var st.tend, Arg.var st.unass, Arg.var st.unfl,
-                                                Arg.var tk1.1, Arg.var p2.1, Arg.var st.q,
-                                                Arg.var st.di, ()))
-                                            (innerLargeNonGarbExpr dynProb hasReplSelf
-                                              hasIgnoreCheck stopOnConfl ignoreArg ctx wstkPtr
-                                              notLit32 w0 cref nl_lvl p2.1 tk1.1 st jLp kConflLarge
-                                              kOvf))
+  cLet (OpCode.add i64) (Arg.var ctx.valsPtr, Arg.var w0_64.1, ()) fun wvaddr =>
+  cLd i8 (Arg.var wvaddr.1) fun wv =>
+  cLet (OpCode.trunc 32 8) (Arg.imm 0, ()) fun z8 =>
+  cLet (OpCode.sext 8 32) (Arg.var wv, ()) fun swv =>
+  cLet (OpCode.sext 8 32) (Arg.var z8.1, ()) fun sz8 =>
+  cLet (OpCode.cmp CmpOp.sgt i32 Ty.bool (by decide)) (Arg.var swv.1, Arg.var sz8.1, ()) fun wsgt =>
+  Expr.jnz (Arg.var wsgt.1)
+    (innerStorePairContExpr wstkPtr w0 cref st st.ticks p2.1 jLp)
+    (cLet (OpCode.add i64) (Arg.var st.ticks, Arg.imm 1, ()) fun tk1 =>
+     cLet (OpCode.zext 32 64) (Arg.var cref, ()) fun cr64 =>
+     cLet (OpCode.mul i64) (Arg.var cr64.1, Arg.imm 4, ()) fun croff =>
+     cLet (OpCode.add i64) (Arg.var ctx.arenaPtr, Arg.var croff.1, ()) fun craddr =>
+     cLd i32 (Arg.var craddr.1) fun hdrWord =>
+     cLet (OpCode.and i32) (Arg.var hdrWord, Arg.imm 524288, ()) fun gb =>
+     cLet (OpCode.cmp CmpOp.ne i32 Ty.bool (by decide)) (Arg.var gb.1, Arg.imm 0, ()) fun cgarb =>
+     Expr.jnz (Arg.var cgarb.1)
+       (Expr.jump jLp
+         (Arg.var st.tend, Arg.var st.unass, Arg.var st.unfl,
+           Arg.var tk1.1, Arg.var p2.1, Arg.var st.q, Arg.var st.di, ()))
+       (innerLargeNonGarbExpr dynProb hasReplSelf hasIgnoreCheck stopOnConfl ignoreArg ctx
+         wstkPtr notLit32 w0 cref nl_lvl p2.1 tk1.1 st jLp kConflLarge kOvf))
 
 /-- Full `J4` inner watch-list scan loop over `[st0.p, end_v)`. -/
 @[expose] public def innerLoopExpr (dynProb hasReplSelf hasIgnoreCheck stopOnConfl : Bool)

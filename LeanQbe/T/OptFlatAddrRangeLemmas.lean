@@ -245,18 +245,9 @@ theorem addrRangeOptFlatWith_eq (foldDisp : Bool) {as rs : List Ty} (tf : TFlat 
   · simp only [hw, Bool.false_eq_true, ↓reduceIte]
     exact (reifyFunc_denoteFunc_eq tf hwf).symm
 
-theorem denoteFunc_addrRangeOptFlatWith (foldDisp : Bool) {as rs : List Ty} (tf : TFlat rs)
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    denoteFunc (as := as) (addrRangeOptFlatWith foldDisp as tf) =
-      Func.addrRangeOptWith foldDisp (denoteFunc (as := as) tf) :=
-  denoteFunc_of_flat_eq (Func.addrRangeOptWith_wf foldDisp) tf hwf
-    (addrRangeOptFlatWith_eq foldDisp tf hwf)
-
-theorem addrRangeOptFlatWith_wfCheck (foldDisp : Bool) {as rs : List Ty} (tf : TFlat rs)
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    (addrRangeOptFlatWith foldDisp as tf).wfCheck (pushTypes as []) [] = true :=
-  wfCheck_of_flat_eq (Func.addrRangeOptWith_wf foldDisp) tf hwf
-    (addrRangeOptFlatWith_eq foldDisp tf hwf)
+flat_pass_corollaries_pre foldDisp : Bool,
+  addrRangeOptFlatWith, Func.addrRangeOptWith, Func.addrRangeOptWith_wf,
+  addrRangeOptFlatWith_eq, denoteFunc_addrRangeOptFlatWith, addrRangeOptFlatWith_wfCheck
 
 theorem addrRangeOptFlat_eq {as rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :

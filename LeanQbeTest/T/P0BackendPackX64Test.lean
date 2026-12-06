@@ -226,12 +226,6 @@ private meta def isXorlZero (ln : String) : Bool :=
     | [r1, r2] => r1 == r2
     | _ => false
 
-private meta def hasAnyGroup {rs : List Ty} : TFlat rs → Bool
-  | .group .. => true
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => hasAnyGroup k
-  | .jnz _ t e => hasAnyGroup t || hasAnyGroup e
-  | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
-
 -- Rank 1: `fnSpillCmpOneArm` spills and folds directly into `cmp`/`add`/`xor ...(%rsp)`
 #guard
   let h := Fn.computeHints x64Target.toIsa x64LegalTarget fnSpillCmpOneArm
@@ -249,7 +243,7 @@ private meta def hasAnyGroup {rs : List Ty} : TFlat rs → Bool
 #guard
   let tf := reifyFunc fnBigSplice.body
   let tf' := reifyFunc (Func.simplifyGroupPlan fnBigSplice.body)
-  hasSimpGroup false tf && !hasAnyGroup tf'
+  hasSimpGroup tf && !hasAnyGroup tf'
 
 -- Rank 3: `fnZeroShuffle` emits `xorl` (`>= 4`) across `.call`/`.jump`/`.ret` and ZERO `mov $0, %r`
 #guard

@@ -212,6 +212,40 @@ structure FlatStage (as rs : List Ty) where
   denote_eq : ∀ tf, tf.wfCheck (pushTypes as []) [] = true →
     denoteFunc (as := as) (flat tf) = phoas (denoteFunc (as := as) tf)
 
+@[expose] def FlatStage.id (as rs : List Ty) : FlatStage as rs where
+  flat := _root_.id
+  phoas := _root_.id
+  wf _ hwf := hwf
+  denote_eq _ _ := rfl
+
+@[expose] def FlatStage.when {as rs : List Ty} (en : Bool) (st : FlatStage as rs) :
+    FlatStage as rs where
+  flat tf := if en then st.flat tf else tf
+  phoas f := if en then st.phoas f else f
+  wf tf hwf := by
+    cases en
+    · exact hwf
+    · exact st.wf tf hwf
+  denote_eq tf hwf := by
+    cases en
+    · rfl
+    · exact st.denote_eq tf hwf
+
+@[expose] def FlatStage.whenPred {as rs : List Ty} (pred : TFlat rs → Bool)
+    (st : FlatStage as rs) : FlatStage as rs where
+  flat tf := if pred tf then st.flat tf else tf
+  phoas f := if pred (reifyFunc f) then st.phoas f else f
+  wf tf hwf := by
+    by_cases hp : pred tf = true
+    · simp only [hp, ↓reduceIte]; exact st.wf tf hwf
+    · simp only [hp, Bool.false_eq_true, ↓reduceIte]; exact hwf
+  denote_eq tf hwf := by
+    have hr : reifyFunc (denoteFunc (as := as) tf) = tf := reifyFunc_denoteFunc_eq tf hwf
+    rw [hr]
+    by_cases hp : pred tf = true
+    · simp only [hp, ↓reduceIte]; exact st.denote_eq tf hwf
+    · simp only [hp, Bool.false_eq_true, ↓reduceIte]
+
 @[expose] def FlatStage.ofEq {as rs : List Ty}
     (flat : TFlat rs → TFlat rs) (phoas : Func as rs → Func as rs)
     (heq : ∀ tf, tf.wfCheck (pushTypes as []) [] = true →
@@ -333,6 +367,97 @@ macro "t_plan_rw_exit" eq1:Lean.Parser.Tactic.rwRule ","
   `(fun plan _ args hΓ _ hmV _ hwf => by
     dsimp only [denote]; rw [denoteArgs_eq_some_resolveEnvArgs hΓ hmV args hwf]; dsimp only
     cases plan <;> rw [$eq1, $eq2] <;> rfl)
+
+/-- Generate `denoteFunc_*`, `*_wfCheck`, and `*_toFn` (`reifyFunc` roundtrip) from `*_eq`. -/
+macro "flat_pass_corollaries_tofn" flat:term "," phoas:term "," phoasWf:term ","
+    eqThm:ident "," wfThm:ident "," denoteThm:ident "," toFnThm:ident : command => `(
+  theorem $wfThm {as rs : List Ty} (tf : TFlat rs)
+      (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+      ($flat as tf).wfCheck (pushTypes as []) [] = true :=
+    LeanQbe.T.OptFlatSimKit.wfCheck_of_flat_eq
+      (fun hf => $phoasWf hf) tf hwf ($eqThm tf hwf)
+
+  theorem $denoteThm {as rs : List Ty} (tf : TFlat rs)
+      (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+      denoteFunc (as := as) ($flat as tf) = $phoas (denoteFunc (as := as) tf) :=
+    LeanQbe.T.OptFlatSimKit.denoteFunc_of_flat_eq
+      (fun hf => $phoasWf hf) tf hwf ($eqThm tf hwf)
+
+  theorem $toFnThm (f : TFlatFn) (hwf : f.wfCheck = true) :
+      reifyFunc ($phoas f.toFn.body) = $flat f.as f.body :=
+    ($eqThm f.body hwf).symm
+)
+
+/-- Generate `denoteFunc_*` and `*_wfCheck` from a unary leading-parameter `*_eq` theorem. -/
+macro "flat_pass_corollaries_pre" p:ident ":" pTy:term ","
+    flat:term "," phoas:term "," phoasWf:term ","
+    eqThm:ident "," denoteThm:ident "," wfThm:ident : command => `(
+  theorem $denoteThm ($p : $pTy) {as rs : List Ty} (tf : TFlat rs)
+      (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+      denoteFunc (as := as) ($flat $p as tf) = $phoas $p (denoteFunc (as := as) tf) :=
+    LeanQbe.T.OptFlatSimKit.denoteFunc_of_flat_eq
+      (fun hf => $phoasWf $p hf) tf hwf ($eqThm $p tf hwf)
+
+  theorem $wfThm ($p : $pTy) {as rs : List Ty} (tf : TFlat rs)
+      (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+      ($flat $p as tf).wfCheck (pushTypes as []) [] = true :=
+    LeanQbe.T.OptFlatSimKit.wfCheck_of_flat_eq
+      (fun hf => $phoasWf $p hf) tf hwf ($eqThm $p tf hwf)
+)
+
+/-- Generate `denoteFunc_*`, `*_wfCheck`, `*Fn_toFn`, and `*Fn_wfCheck` for a unary
+leading-parameter pass. -/
+macro "flat_pass_corollaries_pre_fn" p:ident ":" pTy:term ","
+    flat:term "," phoas:term "," phoasWf:term ","
+    eqThm:ident "," denoteThm:ident "," wfThm:ident ","
+    fnFlat:term "," fnToFnThm:ident "," fnWfThm:ident : command => `(
+  flat_pass_corollaries_pre $p : $pTy, $flat, $phoas, $phoasWf, $eqThm, $denoteThm, $wfThm
+
+  theorem $fnToFnThm ($p : $pTy) (f : TFlatFn) (hwf : f.wfCheck = true) :
+      ($fnFlat $p f).toFn = ⟨f.name, f.as, f.rs, $phoas $p f.toFn.body⟩ :=
+    LeanQbe.T.OptFlatSimKit.fn_toFn_of_denoteFunc
+      (flatBody := fun as _ tf => $flat $p as tf)
+      (phoas := fun g => $phoas $p g)
+      (fun tf h => $denoteThm $p tf h) f hwf
+
+  theorem $fnWfThm ($p : $pTy) (f : TFlatFn) (hwf : f.wfCheck = true) :
+      ($fnFlat $p f).wfCheck = true :=
+    $wfThm $p f.body hwf
+)
+
+/-- Generate `denoteFunc_*`, `*_wfCheck`, `*Fn_toFn`, and `*Fn_wfCheck` for a trailing-parameter
+pass `(p : pTy := pDef)`. -/
+macro "flat_pass_corollaries_tail" p:ident ":" pTy:term ":=" pDef:term ","
+    flat:term "," phoas:term "," phoasWf:term ","
+    eqThm:ident "," denoteThm:ident "," wfThm:ident ","
+    fnFlat:term "," fnToFnThm:ident "," fnWfThm:ident : command => `(
+  theorem $denoteThm {as rs : List Ty} (tf : TFlat rs) ($p : $pTy := $pDef)
+      (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+      denoteFunc (as := as) ($flat as tf $p) = $phoas (denoteFunc (as := as) tf) $p :=
+    LeanQbe.T.OptFlatSimKit.denoteFunc_of_flat_eq
+      (flat := fun tf => $flat as tf $p)
+      (phoas := fun g => $phoas g $p)
+      (fun hf => $phoasWf hf $p) tf hwf ($eqThm tf $p hwf)
+
+  theorem $wfThm {as rs : List Ty} (tf : TFlat rs) ($p : $pTy := $pDef)
+      (hwf : tf.wfCheck (pushTypes as []) [] = true) :
+      ($flat as tf $p).wfCheck (pushTypes as []) [] = true :=
+    LeanQbe.T.OptFlatSimKit.wfCheck_of_flat_eq
+      (flat := fun tf => $flat as tf $p)
+      (phoas := fun g => $phoas g $p)
+      (fun hf => $phoasWf hf $p) tf hwf ($eqThm tf $p hwf)
+
+  theorem $fnToFnThm (f : TFlatFn) ($p : $pTy := $pDef) (hwf : f.wfCheck = true) :
+      ($fnFlat f $p).toFn = ⟨f.name, f.as, f.rs, $phoas f.toFn.body $p⟩ :=
+    LeanQbe.T.OptFlatSimKit.fn_toFn_of_denoteFunc
+      (flatBody := fun as _ tf => $flat as tf $p)
+      (phoas := fun g => $phoas g $p)
+      (fun tf h => $denoteThm tf $p h) f hwf
+
+  theorem $fnWfThm (f : TFlatFn) ($p : $pTy := $pDef) (hwf : f.wfCheck = true) :
+      ($fnFlat f $p).wfCheck = true :=
+    $wfThm f.body $p hwf
+)
 
 /-! ## 3. `(W, KL)` Forward-Pass Simulation Combinators -/
 

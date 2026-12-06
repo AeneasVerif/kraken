@@ -1227,11 +1227,10 @@ theorem ifOptFlat_true_eq {as rs : List Ty} (tf : TFlat rs)
     ifOptFlat true as tf = reifyFunc (Func.ifOptBits (denoteFunc (as := as) tf)) :=
   ifOptFlat_eq true tf hwf
 
-theorem denoteFunc_ifOptFlat (bitsOnly : Bool) {as rs : List Ty} (tf : TFlat rs)
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    denoteFunc (as := as) (ifOptFlat bitsOnly as tf) =
-      Func.ifOptWith bitsOnly (denoteFunc (as := as) tf) :=
-  denoteFunc_of_flat_eq (Func.ifOptWith_wf bitsOnly) tf hwf (ifOptFlat_eq bitsOnly tf hwf)
+flat_pass_corollaries_pre_fn bitsOnly : Bool,
+  ifOptFlat, Func.ifOptWith, Func.ifOptWith_wf,
+  ifOptFlat_eq, denoteFunc_ifOptFlat, ifOptFlat_wfCheck,
+  ifOptFlatFn, ifOptFlatFn_toFn, ifOptFlatFn_wfCheck
 
 theorem denoteFunc_ifOptFlat_false {as rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
@@ -1242,23 +1241,6 @@ theorem denoteFunc_ifOptFlat_true {as rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
     denoteFunc (as := as) (ifOptFlat true as tf) = Func.ifOptBits (denoteFunc (as := as) tf) :=
   denoteFunc_ifOptFlat true tf hwf
-
-theorem ifOptFlat_wfCheck (bitsOnly : Bool) {as rs : List Ty} (tf : TFlat rs)
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    (ifOptFlat bitsOnly as tf).wfCheck (pushTypes as []) [] = true :=
-  wfCheck_of_flat_eq (Func.ifOptWith_wf bitsOnly) tf hwf (ifOptFlat_eq bitsOnly tf hwf)
-
-theorem ifOptFlatFn_toFn (bitsOnly : Bool) (f : TFlatFn) (hwf : f.wfCheck = true) :
-    (ifOptFlatFn bitsOnly f).toFn =
-      ⟨f.name, f.as, f.rs, Func.ifOptWith bitsOnly f.toFn.body⟩ :=
-  fn_toFn_of_denoteFunc
-    (flatBody := fun as _ tf => ifOptFlat bitsOnly as tf)
-    (phoas := fun g => Func.ifOptWith bitsOnly g)
-    (fun tf h => denoteFunc_ifOptFlat bitsOnly tf h) f hwf
-
-theorem ifOptFlatFn_wfCheck (bitsOnly : Bool) (f : TFlatFn) (hwf : f.wfCheck = true) :
-    (ifOptFlatFn bitsOnly f).wfCheck = true :=
-  ifOptFlat_wfCheck bitsOnly f.body hwf
 
 end
 

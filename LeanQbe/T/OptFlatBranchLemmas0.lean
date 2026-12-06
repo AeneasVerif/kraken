@@ -407,31 +407,10 @@ theorem tailDupFlat_eq {as rs : List Ty} (tf : TFlat rs) (cfg : TailDupConfig :=
     tailDupFlat as tf cfg = reifyFunc (Func.tailDup (denoteFunc (as := as) tf) cfg) :=
   tailDupLoopFlat_eq cfg cfg.maxIters tf hwf
 
-/-- `denoteFunc (tailDupFlat as tf cfg) = Func.tailDup (denoteFunc tf) cfg` under
-`wfCheck = true`. -/
-theorem denoteFunc_tailDupFlat {as rs : List Ty} (tf : TFlat rs) (cfg : TailDupConfig := {})
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    denoteFunc (as := as) (tailDupFlat as tf cfg) =
-      Func.tailDup (denoteFunc (as := as) tf) cfg :=
-  denoteFunc_of_flat_eq (fun hf => Func.tailDup_wf hf cfg) tf hwf (tailDupFlat_eq tf cfg hwf)
-
-/-- `tailDupFlat` preserves `wfCheck`. -/
-theorem tailDupFlat_wfCheck {as rs : List Ty} (tf : TFlat rs) (cfg : TailDupConfig := {})
-    (hwf : tf.wfCheck (pushTypes as []) [] = true) :
-    (tailDupFlat as tf cfg).wfCheck (pushTypes as []) [] = true :=
-  wfCheck_of_flat_eq (fun hf => Func.tailDup_wf hf cfg) tf hwf (tailDupFlat_eq tf cfg hwf)
-
-/-- `(tailDupFlatFn f cfg).toFn = ⟨f.name, f.as, f.rs, Func.tailDup f.toFn.body cfg⟩` under
-`wfCheck = true`. -/
-theorem tailDupFlatFn_toFn (f : TFlatFn) (cfg : TailDupConfig := {}) (hwf : f.wfCheck = true) :
-    (tailDupFlatFn f cfg).toFn = ⟨f.name, f.as, f.rs, Func.tailDup f.toFn.body cfg⟩ :=
-  fn_toFn_of_denoteFunc (flatBody := fun as _ tf => tailDupFlat as tf cfg)
-    (fun tf h => denoteFunc_tailDupFlat tf cfg h) f hwf
-
-/-- `tailDupFlatFn` preserves `TFlatFn.wfCheck`. -/
-theorem tailDupFlatFn_wfCheck (f : TFlatFn) (cfg : TailDupConfig := {}) (hwf : f.wfCheck = true) :
-    (tailDupFlatFn f cfg).wfCheck = true :=
-  tailDupFlat_wfCheck f.body cfg hwf
+flat_pass_corollaries_tail cfg : TailDupConfig := {},
+  tailDupFlat, Func.tailDup, Func.tailDup_wf,
+  tailDupFlat_eq, denoteFunc_tailDupFlat, tailDupFlat_wfCheck,
+  tailDupFlatFn, tailDupFlatFn_toFn, tailDupFlatFn_wfCheck
 
 end OptFlatBranch
 end LeanQbe.T

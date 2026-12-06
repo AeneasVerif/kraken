@@ -102,43 +102,152 @@ def tblocksLoops {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → 
   | _, .cons b bs => tflatLoops b + tblocksLoops bs
 end
 
-mutual
-/-- True iff `tf` contains an eliminable single-block acyclic join group (gating
-`simplifyGroupFast` so non-join functions bypass the pass until gate removal). -/
-def hasSimpGroup (allowSmall : Bool) {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => hasSimpGroup allowSmall k
-  | .jnz _ t e => hasSimpGroup allowSmall t || hasSimpGroup allowSmall e
+/-! ## Optimization Configuration & Structural Gate Predicates -/
+
+/-- Pass-gating and profitability configuration for staged mid-end pipelines (`Func.earlyOptWith`,
+`Func.lateOptWithCfg`, `Main.compile*WithCfg`, `MainFlat`, and CLI `--opt-flags`).
+Defaults (`{}`) select `-O2` with `dcePRounds := 0` (preserving precomputed oracle parity) and
+flat-leaf loop/group pass skipping; `OptConfig.o3` (`-O3`) or `--opt-flags=dce-rounds=2` enables
+multi-round `dcePWithFlat` fixpoint iteration. -/
+structure OptConfig where
+  /-- Enable pre-`Legal` optimization (`Func.earlyOptWith`). `false` matches `-O0`. -/
+  enableEarly : Bool := true
+  /-- Enable post-`Legal` optimization (`Func.lateOptWithCfg` / `midStage`). `false` matches
+  `-O0` (`Legal` + `Rega` only). -/
+  enableLate : Bool := true
+  /-- Skip loop/group-only passes (`ifOpt`, `zeroPeel`, `tailDup`, `licm`, `licmPure`,
+  `loopRotate`, extra `dceP` rounds) when `!hasAnyGroup` or `tflatLoops == 0`. -/
+  skipLeafLoopPasses : Bool := true
+  /-- Enable diamond if-conversion (`ifOpt` / `ifOptBits`). -/
+  ifOpt : Bool := true
+  /-- Enable join-group simplification (`simplifyGroupFast`). -/
+  simplifyGroup : Bool := true
+  /-- Enable bounded 1-iteration loop peeling (`peelFastWith`). -/
+  peel : Bool := true
+  /-- Maximum `tflatSize` eligible for `peelFastWith`. -/
+  peelMaxSize : Nat := 40
+  /-- Peeling budget passed to `Func.peel`. -/
+  peelBudget : Nat := 24
+  /-- Enable constant-fill widening and 1st-iteration peeling (`zeroPeelWith`). -/
+  zeroPeel : Bool := true
+  /-- Peeling budget passed to `Func.zeroPeelWith`. -/
+  zeroPeelBudget : Nat := 24
+  /-- Number of extra `dceP` fixpoint rounds (`dcePWith true false dcePRounds`, default `0`;
+  set `≥ 1` via `OptConfig.o3` or `--opt-flags=dce-rounds=2` for join-to-join dead-param chains). -/
+  dcePRounds : Nat := 0
+  /-- Enable dead-binding and dead-group-parameter elimination (`dceP`). -/
+  dceP : Bool := true
+  /-- Enable constant division strength reduction (`divConst`). -/
+  divConst : Bool := true
+  /-- Enable store-to-load / dominating load forwarding (`memLoad`). -/
+  memLoad : Bool := true
+  /-- Enable `.bits` assumption bit-propagation (`assumeBits`). -/
+  assumeBits : Bool := true
+  /-- Enable unreachable assumption elimination (`assumeElim`). -/
+  assumeElim : Bool := true
+  /-- Enable dead-load elimination (`deadLoadElim`). -/
+  deadLoadElim : Bool := true
+  /-- Enable loop address reassociation and range-check collapse (`addrRangeOpt`). -/
+  addrRange : Bool := true
+  /-- Enable global value numbering (`gvn`). -/
+  gvn : Bool := true
+  /-- Enable loop-invariant code motion and read-only load hoisting (`licm` / `licmPure`). -/
+  licm : Bool := true
+  /-- Enable CFG loop rotation (`loopRotate`). -/
+  loopRotate : Bool := true
+  /-- Minimum `tflatSize` threshold for `lateTailClean` when `tflatLoops == 0`. -/
+  lateTailMinSize : Nat := 32
+  /-- Enable dominating path-condition optimization (`pathCondOpt`). -/
+  pathCond : Bool := true
+  /-- Minimum `tflatSize` threshold for `pathCondOpt` inside `lateTailClean`. -/
+  pathCondMinSize : Nat := 400
+  /-- Enable branch conditional threading (`condThreadLateOpt`). -/
+  condThread : Bool := true
+  /-- Enable small-block tail duplication (`tailDup`). -/
+  tailDup : Bool := true
+  /-- Enable duplicate-epilogue merging (`mergeRets`). -/
+  mergeRets : Bool := true
+  deriving DecidableEq, Repr, Inhabited
+
+namespace OptConfig
+
+/-- `-O0` configuration: disables pre- and post-`Legal` optimization passes (`Legal` + `Rega`
+only). -/
+def o0 : OptConfig :=
+  { enableEarly := false
+  , enableLate := false
+  , dcePRounds := 0 }
+
+/-- `-O1` configuration: fast cleanup passes without heavy peeling, rotation, path-condition, or
+tail-duplication passes. -/
+def o1 : OptConfig :=
+  { peel := false
+  , zeroPeel := false
+  , loopRotate := false
+  , pathCond := false
+  , tailDup := false
+  , dcePRounds := 1 }
+
+/-- Default `-O2` configuration (`{}`). -/
+def o2 : OptConfig := {}
+
+/-- `-O3` configuration: `-O2` plus multi-round `dcePWithFlat` (`dcePRounds := 2`) for
+join-to-join dead-parameter chains. -/
+def o3 : OptConfig := { dcePRounds := 2 }
+
+end OptConfig
+
+/-- True iff `tf` contains any `.group` node (`false` on loop-free flat leaf functions). -/
+def hasAnyGroup {rs : List Ty} : TFlat rs → Bool
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => hasAnyGroup k
+  | .jnz _ t e => hasAnyGroup t || hasAnyGroup e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
+  | .group .. => true
+
+mutual
+/-- True iff `tf` contains an eliminable `.group` candidate (an empty `.nil` group, an
+acyclic single-block join group with `0` uses, tail-jump continuation, or single-use splice, or
+a nested candidate inside a multi-block group). -/
+def hasSimpGroup {rs : List Ty} : TFlat rs → Bool
+  | .let_ _ k | .load _ _ k | .store _ _ k | .call _ _ _ k => hasSimpGroup k
+  | .jnz _ t e => hasSimpGroup t || hasSimpGroup e
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
+  | .group (sig := []) .nil _ => true
   | .group (sig := [_]) (.cons b .nil) k =>
     let tailJump := match k with | .jump 0 _ => true | _ => false
     let acyc := tflatJumps 0 b == 0
     let jc := tflatJumps 0 k
     (acyc && (jc == 0 || tailJump || jc == 1)) ||
-      hasSimpGroup allowSmall b || hasSimpGroup allowSmall k
-  | .group (sig := _) bodies k => hasSimpGroupB allowSmall bodies || hasSimpGroup allowSmall k
+      hasSimpGroup b || hasSimpGroup k
+  | .group (sig := _) bodies k => hasSimpGroupB bodies || hasSimpGroup k
 
 /-- Block-list companion of `hasSimpGroup`. -/
-def hasSimpGroupB (allowSmall : Bool) {rs : List Ty} :
-    {sig : List (List Ty)} → TBlocks rs sig → Bool
+def hasSimpGroupB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool
   | _, .nil => false
-  | _, .cons b bs => hasSimpGroup allowSmall b || hasSimpGroupB allowSmall bs
+  | _, .cons b bs => hasSimpGroup b || hasSimpGroupB bs
 end
 
-/-- Renormalize and run `Func.simplifyGroupPlan` (with trailing `Func.renorm`) only when an
-acyclic join candidate is present (gating single-use non-tail joins to `≤ 1` loop fns). -/
+/-- Renormalize and run `Func.simplifyGroupPlan` (with trailing `Func.renorm`) only when a join
+candidate is present. -/
 def Func.simplifyGroupFast {as rs : List Ty} (f : Func as rs) : Func as rs :=
   let tf := reifyFunc f
-  if hasSimpGroup (tflatLoops tf ≤ 1) tf then
+  if hasSimpGroup tf then
     Func.renorm (Func.simplifyGroupPlan (denoteFunc tf))
   else denoteFunc tf
 
 /-- Renormalize and apply bounded loop peeling (`Func.peel`) only to compact single-loop
-functions (`≤ 1` loop and `≤ 40` AST nodes), avoiding `O(N)` code expansion across multi-loop
-parsers. -/
-def Func.peelFast {as rs : List Ty} (f : Func as rs) (budget : Nat := 24) : Func as rs :=
+functions (`1` loop and `≤ maxSize` AST nodes), skipping `0`-loop flat leaf functions and
+multi-loop functions. -/
+def Func.peelFastWith (budget maxSize : Nat) {as rs : List Ty} (f : Func as rs) : Func as rs :=
   let tf := reifyFunc f
-  if tflatLoops tf ≤ 1 && tflatSize tf ≤ 40 then Func.renorm (Func.peel (denoteFunc tf) budget)
+  if 0 < tflatLoops tf && tflatLoops tf ≤ 1 && tflatSize tf ≤ maxSize then
+    Func.renorm (Func.peel (denoteFunc tf) budget)
   else denoteFunc tf
+
+/-- Renormalize and apply bounded loop peeling (`Func.peel`) to compact single-loop functions
+(`1` loop and `≤ 40` AST nodes). -/
+def Func.peelFast {as rs : List Ty} (f : Func as rs) (budget : Nat := 24) : Func as rs :=
+  Func.peelFastWith budget 40 f
 
 mutual
 /-- Count `.ret` sites inside a `TFlat` AST. -/
@@ -198,85 +307,167 @@ def Func.mergeRets {as rs : List Ty} (f : Func as rs) : Func as rs :=
 def Func.earlyCore {as rs : List Ty} (f : Func as rs) : Func as rs :=
   Func.fold (Func.copy (Func.gvn (Func.copy (Func.canon (Func.fold f)))))
 
+/-- Pre-`Legal` mid-end (`Func.earlyOptWith`) parameterized by `OptConfig`. -/
+def Func.earlyOptWith (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) : Func as rs :=
+  if !cfg.enableEarly then Func.renorm f
+  else
+    let f0 := Func.earlyCore f
+    let f1 :=
+      if cfg.ifOpt && (!cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc f0)) then
+        Func.ifOpt f0
+      else f0
+    let f2 := if cfg.simplifyGroup then Func.simplifyGroupFast f1 else f1
+    let f3 := if cfg.peel then Func.peelFastWith cfg.peelBudget cfg.peelMaxSize f2 else f2
+    let f4 :=
+      if cfg.zeroPeel && (!cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc f3)) then
+        Func.zeroPeelWith { peelBudget := cfg.zeroPeelBudget } f3
+      else f3
+    let f5 := Func.fold (Func.copy f4)
+    let f6 :=
+      if cfg.dceP then
+        let rds :=
+          if cfg.skipLeafLoopPasses && !hasAnyGroup (reifyFunc f5) then 0 else cfg.dcePRounds
+        Func.dceP f5 rds
+      else f5
+    Func.renorm f6
+
 /-- Pre-`Legal` mid-end (`earlyOpt`): simplify source/inlined bodies, peel compact single-loop
 functions, widen constant-fill loops / peel small single-iter loops (`ZeroPeel`), clean `.copy`
-bindings, and keep PHOAS closures flat via `Func.renorm` for `Legal`. -/
+bindings and multi-round dead join parameters, and keep PHOAS closures flat via `Func.renorm`
+for `Legal`. -/
 def Func.earlyOpt {as rs : List Ty} (f : Func as rs) : Func as rs :=
-  Func.renorm (Func.dceP (Func.fold (Func.copy (Func.zeroPeelWith { peelBudget := 24 }
-    (Func.peelFast (Func.simplifyGroupFast (Func.ifOpt (Func.earlyCore f))) 24)))))
+  Func.earlyOptWith {} f
+
+/-- Post-`Legal` pre-`renorm` value core parameterized by `OptConfig`. -/
+def Func.lateCorePreWith (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) : Func as rs :=
+  let f1 := Func.canon (Func.fold f)
+  let f2 := if cfg.divConst then Func.divConst f1 else f1
+  Func.copy f2
 
 /-- Post-`Legal` pre-`renorm` value core (`fold → canon → divConst → copy`). -/
 def Func.lateCorePre {as rs : List Ty} (f : Func as rs) : Func as rs :=
-  Func.copy (Func.divConst (Func.canon (Func.fold f)))
+  Func.lateCorePreWith {} f
+
+/-- Post-`Legal` post-`renorm` memory/known-bits core parameterized by `OptConfig`. -/
+def Func.lateCorePostWith (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) : Func as rs :=
+  let f1 := if cfg.memLoad then Func.memLoad f else f
+  let f2 := if cfg.gvn then Func.gvn f1 else f1
+  let f3 := if cfg.assumeBits then Func.assumeBits f2 else f2
+  Func.fold f3
 
 /-- Post-`Legal` post-`renorm` memory/known-bits core (`memLoad → gvn → assumeBits → fold`). -/
 def Func.lateCorePost {as rs : List Ty} (f : Func as rs) : Func as rs :=
-  Func.fold (Func.assumeBits (Func.gvn (Func.memLoad f)))
+  Func.lateCorePostWith {} f
 
 /-- Post-`Legal` value/memory optimization core (`fold → canon → divConst → copy → renorm →
 memLoad → gvn → assumeBits → fold`). -/
 def Func.lateCore {as rs : List Ty} (f : Func as rs) : Func as rs :=
   Func.lateCorePost (Func.renorm (Func.lateCorePre f))
 
+/-- Target- and config-parameterized post-`Legal` CFG/cleanup pre-`licm` core. -/
+def Func.lateCfgPreWithCfg (cfg : OptConfig) (foldAddrDisp : Bool) {as rs : List Ty}
+    (f : Func as rs) : Func as rs :=
+  let f1 := if cfg.ifOpt then Func.ifOptBits f else f
+  let f2 := if cfg.simplifyGroup then Func.simplifyGroupFast f1 else f1
+  let f3 := if cfg.deadLoadElim then Func.deadLoadElim f2 else f2
+  let f4 := if cfg.assumeElim then Func.assumeElim f3 else f3
+  let f5 := Func.fold f4
+  let f6 := if cfg.addrRange then Func.addrRangeOptWith foldAddrDisp f5 else f5
+  if cfg.gvn then Func.gvn f6 else f6
+
 /-- Target-parameterized post-`Legal` CFG/cleanup pre-`licm` core (`ifOptBits →
 simplifyGroupFast → deadLoadElim → assumeElim → fold → addrRangeOptWith foldAddrDisp → gvn`). -/
 def Func.lateCfgPreWith (foldAddrDisp : Bool) {as rs : List Ty} (f : Func as rs) : Func as rs :=
-  Func.gvn (Func.addrRangeOptWith foldAddrDisp (Func.fold (Func.assumeElim (Func.deadLoadElim
-    (Func.simplifyGroupFast (Func.ifOptBits f))))))
+  Func.lateCfgPreWithCfg {} foldAddrDisp f
 
 /-- Post-`Legal` CFG/cleanup pre-`licm` core (`ifOptBits → simplifyGroupFast → deadLoadElim →
 assumeElim → fold → addrRangeOpt → gvn`). -/
 def Func.lateCfgPre {as rs : List Ty} (f : Func as rs) : Func as rs :=
   Func.lateCfgPreWith false f
 
+/-- Config-parameterized post-`Legal` CFG/cleanup post-`licm` core (`licm → dceP`). -/
+def Func.lateCfgPostWith (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) : Func as rs :=
+  let f1 :=
+    if cfg.licm && (!cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc f)) then
+      Func.licm f
+    else f
+  if cfg.dceP then
+    let rds := if cfg.skipLeafLoopPasses && !hasAnyGroup (reifyFunc f1) then 0 else cfg.dcePRounds
+    Func.dceP f1 rds
+  else f1
+
 /-- Post-`Legal` CFG/cleanup post-`licm` core (`licm → dceP`). -/
 def Func.lateCfgPost {as rs : List Ty} (f : Func as rs) : Func as rs :=
-  Func.dceP (Func.licm f)
+  Func.lateCfgPostWith {} f
+
+/-- Config-parameterized post-`Legal` tail (`licm → dceP → loopRotate`) before branch threading. -/
+def Func.lateLoopRotateWith (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) : Func as rs :=
+  let f1 := Func.lateCfgPostWith cfg f
+  if cfg.loopRotate && (!cfg.skipLeafLoopPasses || 0 < tflatLoops (reifyFunc f1)) then
+    Func.loopRotate f1
+  else f1
 
 /-- Post-`Legal` tail (`licm → dceP → loopRotate`) prior to conditional branch threading. -/
 def Func.lateLoopRotate {as rs : List Ty} (f : Func as rs) : Func as rs :=
-  Func.loopRotate (Func.lateCfgPost f)
+  Func.lateLoopRotateWith {} f
 
-/-- Post-`tailDup` cleanup (`gvn → memLoad → licmPure → fold [→ pathCondOpt → fold] → dceP`) for
-functions with loops or `tflatSize ≥ 32`, reclaiming redundant expressions/loads (and dominating
-conditions on large looped functions `tflatSize ≥ 400`) exposed by rotation/duplication while
-leaving tiny acyclic helpers untouched. -/
-def Func.lateTailClean {as rs : List Ty} (f : Func as rs) : Func as rs :=
+/-- Config- and plan-parameterized post-`tailDup` cleanup (`gvn → memLoad → licmPure → fold [→
+pathCondOptWith p34? → fold] → dceP`) when looping or `tflatSize ≥ cfg.lateTailMinSize`. -/
+def Func.lateTailCleanWithCfg (cfg : OptConfig)
+    (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {as rs : List Ty} (f : Func as rs) : Func as rs :=
   let tf := reifyFunc f
-  if tflatLoops tf > 0 || tflatSize tf ≥ 32 then
-    let f1 := Func.fold (Func.licmPure (Func.memLoad (Func.gvn (denoteFunc tf))))
-    let f2 :=
-      if tflatLoops tf > 0 && tflatSize tf ≥ 400 then Func.fold (Func.pathCondOpt f1)
-      else f1
-    Func.renorm (Func.dceP f2)
+  let loops := tflatLoops tf
+  if loops > 0 || tflatSize tf ≥ cfg.lateTailMinSize then
+    let f0 := denoteFunc tf
+    let f1 := if cfg.gvn then Func.gvn f0 else f0
+    let f2 := if cfg.memLoad then Func.memLoad f1 else f1
+    let f3 :=
+      if cfg.licm && (!cfg.skipLeafLoopPasses || hasAnyGroup tf) then Func.licmPure f2 else f2
+    let f4 := Func.fold f3
+    let f5 :=
+      if cfg.pathCond && loops > 0 && tflatSize tf ≥ cfg.pathCondMinSize then
+        Func.fold (Func.pathCondOptWith p34? f4)
+      else f4
+    let f6 :=
+      if cfg.dceP then
+        let rds := if cfg.skipLeafLoopPasses && !hasAnyGroup tf then 0 else cfg.dcePRounds
+        Func.dceP f5 rds
+      else f5
+    Func.renorm f6
   else
     denoteFunc tf
-
-/-- Post-`Legal` branch-threading, cleanup, tail-duplication, post-`tailDup` cleanup, and
-shared-epilogue merge tail
-(`condThreadLateOpt → fold → dceP → tailDup → lateTailClean → mergeRets`). -/
-def Func.lateCondThread {as rs : List Ty} (f : Func as rs) : Func as rs :=
-  Func.mergeRets (Func.lateTailClean (Func.tailDup (Func.dceP (Func.fold
-    (Func.condThreadLateOpt f)))))
 
 /-- `Func.lateTailClean` parameterized by an optional precomputed `(p3, p4)` `CrossPlan` pair.
 When `p34? = none`, reduces definitionally to `Func.lateTailClean f`. -/
 def Func.lateTailCleanWith
     (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
     {as rs : List Ty} (f : Func as rs) : Func as rs :=
-  match p34? with
-  | none => Func.lateTailClean f
-  | some p34 =>
-    let tf := reifyFunc f
-    if tflatLoops tf > 0 || tflatSize tf ≥ 32 then
-      let f1 := Func.fold (Func.licmPure (Func.memLoad (Func.gvn (denoteFunc tf))))
-      let f2 :=
-        if tflatLoops tf > 0 && tflatSize tf ≥ 400 then
-          Func.fold (Func.pathCondOptWith (some p34) f1)
-        else f1
-      Func.renorm (Func.dceP f2)
-    else
-      denoteFunc tf
+  Func.lateTailCleanWithCfg {} p34? f
+
+/-- Post-`tailDup` cleanup (`gvn → memLoad → licmPure → fold [→ pathCondOpt → fold] → dceP`) for
+functions with loops or `tflatSize ≥ 32`. -/
+def Func.lateTailClean {as rs : List Ty} (f : Func as rs) : Func as rs :=
+  Func.lateTailCleanWith none f
+
+/-- Config- and plan-parameterized branch-threading, cleanup, tail-duplication, post-`tailDup`
+cleanup, and shared-epilogue merge tail. -/
+def Func.lateCondThreadWithCfg (cfg : OptConfig)
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {as rs : List Ty} (f : Func as rs) : Func as rs :=
+  let f1 := if cfg.condThread then Func.condThreadLateOptWith p12? f else f
+  let f2 := Func.fold f1
+  let f3 :=
+    if cfg.dceP then
+      let rds := if cfg.skipLeafLoopPasses && !hasAnyGroup (reifyFunc f2) then 0 else cfg.dcePRounds
+      Func.dceP f2 rds
+    else f2
+  let f4 :=
+    if cfg.tailDup && (!cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc f3)) then
+      Func.tailDup f3
+    else f3
+  let f5 := Func.lateTailCleanWithCfg cfg p34? f4
+  if cfg.mergeRets then Func.mergeRets f5 else f5
 
 /-- `Func.lateCondThread` parameterized by optional precomputed `CrossPlan` pairs `p12?`
 (before `tailDup`) and `p34?` (inside `lateTailClean`). Reduces definitionally to
@@ -284,11 +475,12 @@ def Func.lateTailCleanWith
 def Func.lateCondThreadWith
     (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
     {as rs : List Ty} (f : Func as rs) : Func as rs :=
-  match p12?, p34? with
-  | none, none => Func.lateCondThread f
-  | _, _ =>
-    Func.mergeRets (Func.lateTailCleanWith p34? (Func.tailDup (Func.dceP (Func.fold
-      (Func.condThreadLateOptWith p12? f)))))
+  Func.lateCondThreadWithCfg {} p12? p34? f
+
+/-- Post-`Legal` branch-threading, cleanup, tail-duplication, post-`tailDup` cleanup, and
+shared-epilogue merge tail. -/
+def Func.lateCondThread {as rs : List Ty} (f : Func as rs) : Func as rs :=
+  Func.lateCondThreadWith none none f
 
 /-- Post-`Legal` CFG/cleanup core (`renorm → ifOptBits → simplifyGroupFast → deadLoadElim →
 assumeElim → fold → addrRangeOpt → gvn → renorm → licm → dceP`). -/
@@ -303,17 +495,42 @@ structure OptStageBody (as rs : List Ty) where
   let tf := reifyFunc f
   ⟨denoteFunc tf⟩
 
+@[noinline] def lateOptStageWith (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) :
+    OptStageBody as rs :=
+  if !cfg.enableLate then renormOptStage f
+  else
+    let s0 := renormOptStage (Func.lateCorePreWith cfg f)
+    let s1 := renormOptStage (Func.lateCorePostWith cfg s0.body)
+    let s2 := renormOptStage (Func.lateCfgPreWithCfg cfg false s1.body)
+    let s3 := renormOptStage (Func.lateCfgPostWith cfg s2.body)
+    let s4 :=
+      renormOptStage
+        (if cfg.loopRotate && (!cfg.skipLeafLoopPasses || 0 < tflatLoops (reifyFunc s3.body)) then
+          Func.loopRotate s3.body
+        else s3.body)
+    let s5 := renormOptStage (if cfg.condThread then Func.condThreadLateOpt s4.body else s4.body)
+    let f6a := Func.fold s5.body
+    let f6 :=
+      if cfg.dceP then
+        let rds :=
+          if cfg.skipLeafLoopPasses && !hasAnyGroup (reifyFunc f6a) then 0 else cfg.dcePRounds
+        Func.dceP f6a rds
+      else f6a
+    let s6 := renormOptStage f6
+    let s7 :=
+      renormOptStage
+        (if cfg.tailDup && (!cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc s6.body)) then
+          Func.tailDup s6.body
+        else s6.body)
+    let s8 := renormOptStage (Func.lateTailCleanWithCfg cfg none s7.body)
+    renormOptStage (if cfg.mergeRets then Func.mergeRets s8.body else s8.body)
+
+/-- Post-`Legal` mid-end (`lateOptWithCfg`) parameterized by `OptConfig`. -/
+def Func.lateOptWithCfg (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) : Func as rs :=
+  (lateOptStageWith cfg f).body
+
 @[noinline] def lateOptStage {as rs : List Ty} (f : Func as rs) : OptStageBody as rs :=
-  let s0 := renormOptStage (Func.lateCorePre f)
-  let s1 := renormOptStage (Func.lateCorePost s0.body)
-  let s2 := renormOptStage (Func.lateCfgPre s1.body)
-  let s3 := renormOptStage (Func.lateCfgPost s2.body)
-  let s4 := renormOptStage (Func.lateLoopRotate s3.body)
-  let s5 := renormOptStage (Func.condThreadLateOpt s4.body)
-  let s6 := renormOptStage (Func.dceP (Func.fold s5.body))
-  let s7 := renormOptStage (Func.tailDup s6.body)
-  let s8 := renormOptStage (Func.lateTailClean s7.body)
-  renormOptStage (Func.mergeRets s8.body)
+  lateOptStageWith {} f
 
 /-- Post-`Legal` mid-end (`lateOpt`): strength-reduce constant division, forward memory loads,
 run machine-width `.bits` if-conversion (`ifOptBits`), clean up dead loads/blocks, reassociate
@@ -338,15 +555,28 @@ theorem Func.mergeRets_eq {as rs : List Ty} (f : Func as rs) :
 theorem Func.simplifyGroupFast_eq {as rs : List Ty} (f : Func as rs) :
     Func.simplifyGroupFast f =
       let tf := reifyFunc f
-      if hasSimpGroup (tflatLoops tf ≤ 1) tf then
+      if hasSimpGroup tf then
         Func.renorm (Func.simplifyGroupPlan (denoteFunc tf))
       else denoteFunc tf :=
+  rfl
+
+theorem Func.peelFastWith_eq (budget maxSize : Nat) {as rs : List Ty} (f : Func as rs) :
+    Func.peelFastWith budget maxSize f =
+      let tf := reifyFunc f
+      if 0 < tflatLoops tf && tflatLoops tf ≤ 1 && tflatSize tf ≤ maxSize then
+        Func.renorm (Func.peel (denoteFunc tf) budget)
+      else denoteFunc tf :=
+  rfl
+
+theorem Func.peelFast_def {as rs : List Ty} (f : Func as rs) (budget : Nat := 24) :
+    Func.peelFast f budget = Func.peelFastWith budget 40 f :=
   rfl
 
 theorem Func.peelFast_eq {as rs : List Ty} (f : Func as rs) (budget : Nat := 24) :
     Func.peelFast f budget =
       let tf := reifyFunc f
-      if tflatLoops tf ≤ 1 && tflatSize tf ≤ 40 then Func.renorm (Func.peel (denoteFunc tf) budget)
+      if 0 < tflatLoops tf && tflatLoops tf ≤ 1 && tflatSize tf ≤ 40 then
+        Func.renorm (Func.peel (denoteFunc tf) budget)
       else denoteFunc tf :=
   rfl
 
@@ -355,14 +585,60 @@ theorem Func.earlyCore_eq {as rs : List Ty} (f : Func as rs) :
       Func.fold (Func.copy (Func.gvn (Func.copy (Func.canon (Func.fold f))))) :=
   rfl
 
+theorem Func.earlyOptWith_eq (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) :
+    Func.earlyOptWith cfg f =
+      if !cfg.enableEarly then Func.renorm f
+      else
+        let f0 := Func.earlyCore f
+        let f1 :=
+          if cfg.ifOpt && (!cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc f0)) then
+            Func.ifOpt f0
+          else f0
+        let f2 := if cfg.simplifyGroup then Func.simplifyGroupFast f1 else f1
+        let f3 := if cfg.peel then Func.peelFastWith cfg.peelBudget cfg.peelMaxSize f2 else f2
+        let f4 :=
+          if cfg.zeroPeel && (!cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc f3)) then
+            Func.zeroPeelWith { peelBudget := cfg.zeroPeelBudget } f3
+          else f3
+        let f5 := Func.fold (Func.copy f4)
+        let f6 :=
+          if cfg.dceP then
+            let rds :=
+              if cfg.skipLeafLoopPasses && !hasAnyGroup (reifyFunc f5) then 0 else cfg.dcePRounds
+            Func.dceP f5 rds
+          else f5
+        Func.renorm f6 :=
+  rfl
+
 theorem Func.earlyOpt_eq {as rs : List Ty} (f : Func as rs) :
-    Func.earlyOpt f =
-      Func.renorm (Func.dceP (Func.fold (Func.copy (Func.zeroPeelWith { peelBudget := 24 }
-        (Func.peelFast (Func.simplifyGroupFast (Func.ifOpt (Func.earlyCore f))) 24))))) :=
+    Func.earlyOpt f = Func.earlyOptWith {} f :=
+  rfl
+
+theorem Func.lateCorePreWith_eq (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) :
+    Func.lateCorePreWith cfg f =
+      let f1 := Func.canon (Func.fold f)
+      let f2 := if cfg.divConst then Func.divConst f1 else f1
+      Func.copy f2 :=
+  rfl
+
+theorem Func.lateCorePre_def {as rs : List Ty} (f : Func as rs) :
+    Func.lateCorePre f = Func.lateCorePreWith {} f :=
   rfl
 
 theorem Func.lateCorePre_eq {as rs : List Ty} (f : Func as rs) :
     Func.lateCorePre f = Func.copy (Func.divConst (Func.canon (Func.fold f))) :=
+  rfl
+
+theorem Func.lateCorePostWith_eq (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) :
+    Func.lateCorePostWith cfg f =
+      let f1 := if cfg.memLoad then Func.memLoad f else f
+      let f2 := if cfg.gvn then Func.gvn f1 else f1
+      let f3 := if cfg.assumeBits then Func.assumeBits f2 else f2
+      Func.fold f3 :=
+  rfl
+
+theorem Func.lateCorePost_def {as rs : List Ty} (f : Func as rs) :
+    Func.lateCorePost f = Func.lateCorePostWith {} f :=
   rfl
 
 theorem Func.lateCorePost_eq {as rs : List Ty} (f : Func as rs) :
@@ -375,43 +651,120 @@ theorem Func.lateCore_eq {as rs : List Ty} (f : Func as rs) :
         (Func.divConst (Func.canon (Func.fold f)))))))) :=
   rfl
 
+theorem Func.lateCfgPreWithCfg_eq (cfg : OptConfig) (foldAddrDisp : Bool)
+    {as rs : List Ty} (f : Func as rs) :
+    Func.lateCfgPreWithCfg cfg foldAddrDisp f =
+      let f1 := if cfg.ifOpt then Func.ifOptBits f else f
+      let f2 := if cfg.simplifyGroup then Func.simplifyGroupFast f1 else f1
+      let f3 := if cfg.deadLoadElim then Func.deadLoadElim f2 else f2
+      let f4 := if cfg.assumeElim then Func.assumeElim f3 else f3
+      let f5 := Func.fold f4
+      let f6 := if cfg.addrRange then Func.addrRangeOptWith foldAddrDisp f5 else f5
+      if cfg.gvn then Func.gvn f6 else f6 :=
+  rfl
+
 theorem Func.lateCfgPreWith_eq (foldAddrDisp : Bool) {as rs : List Ty} (f : Func as rs) :
-    Func.lateCfgPreWith foldAddrDisp f =
-      Func.gvn (Func.addrRangeOptWith foldAddrDisp (Func.fold (Func.assumeElim (Func.deadLoadElim
-        (Func.simplifyGroupFast (Func.ifOptBits f)))))) :=
+    Func.lateCfgPreWith foldAddrDisp f = Func.lateCfgPreWithCfg {} foldAddrDisp f :=
   rfl
 
 theorem Func.lateCfgPre_eq {as rs : List Ty} (f : Func as rs) :
-    Func.lateCfgPre f =
-      Func.gvn (Func.addrRangeOpt (Func.fold (Func.assumeElim (Func.deadLoadElim
-        (Func.simplifyGroupFast (Func.ifOptBits f)))))) :=
+    Func.lateCfgPre f = Func.lateCfgPreWith false f :=
+  rfl
+
+theorem Func.lateCfgPostWith_eq (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) :
+    Func.lateCfgPostWith cfg f =
+      let f1 :=
+        if cfg.licm && (!cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc f)) then
+          Func.licm f
+        else f
+      if cfg.dceP then
+        let rds :=
+          if cfg.skipLeafLoopPasses && !hasAnyGroup (reifyFunc f1) then 0 else cfg.dcePRounds
+        Func.dceP f1 rds
+      else f1 :=
   rfl
 
 theorem Func.lateCfgPost_eq {as rs : List Ty} (f : Func as rs) :
-    Func.lateCfgPost f = Func.dceP (Func.licm f) :=
+    Func.lateCfgPost f = Func.lateCfgPostWith {} f :=
+  rfl
+
+theorem Func.lateLoopRotateWith_eq (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) :
+    Func.lateLoopRotateWith cfg f =
+      let f1 := Func.lateCfgPostWith cfg f
+      if cfg.loopRotate && (!cfg.skipLeafLoopPasses || 0 < tflatLoops (reifyFunc f1)) then
+        Func.loopRotate f1
+      else f1 :=
   rfl
 
 theorem Func.lateLoopRotate_eq {as rs : List Ty} (f : Func as rs) :
-    Func.lateLoopRotate f = Func.loopRotate (Func.lateCfgPost f) :=
+    Func.lateLoopRotate f = Func.lateLoopRotateWith {} f :=
   rfl
 
-theorem Func.lateTailClean_eq {as rs : List Ty} (f : Func as rs) :
-    Func.lateTailClean f =
+theorem Func.lateTailCleanWithCfg_eq (cfg : OptConfig)
+    (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {as rs : List Ty} (f : Func as rs) :
+    Func.lateTailCleanWithCfg cfg p34? f =
       (let tf := reifyFunc f
-       if tflatLoops tf > 0 || tflatSize tf ≥ 32 then
-         let f1 := Func.fold (Func.licmPure (Func.memLoad (Func.gvn (denoteFunc tf))))
-         let f2 :=
-           if tflatLoops tf > 0 && tflatSize tf ≥ 400 then Func.fold (Func.pathCondOpt f1)
-           else f1
-         Func.renorm (Func.dceP f2)
+       let loops := tflatLoops tf
+       if loops > 0 || tflatSize tf ≥ cfg.lateTailMinSize then
+         let f0 := denoteFunc tf
+         let f1 := if cfg.gvn then Func.gvn f0 else f0
+         let f2 := if cfg.memLoad then Func.memLoad f1 else f1
+         let f3 :=
+           if cfg.licm && (!cfg.skipLeafLoopPasses || hasAnyGroup tf) then Func.licmPure f2 else f2
+         let f4 := Func.fold f3
+         let f5 :=
+           if cfg.pathCond && loops > 0 && tflatSize tf ≥ cfg.pathCondMinSize then
+             Func.fold (Func.pathCondOptWith p34? f4)
+           else f4
+         let f6 :=
+           if cfg.dceP then
+             let rds := if cfg.skipLeafLoopPasses && !hasAnyGroup tf then 0 else cfg.dcePRounds
+             Func.dceP f5 rds
+           else f5
+         Func.renorm f6
        else
          denoteFunc tf) :=
   rfl
 
+theorem Func.lateTailCleanWith_eq
+    (p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {as rs : List Ty} (f : Func as rs) :
+    Func.lateTailCleanWith p34? f = Func.lateTailCleanWithCfg {} p34? f :=
+  rfl
+
+theorem Func.lateTailClean_eq {as rs : List Ty} (f : Func as rs) :
+    Func.lateTailClean f = Func.lateTailCleanWithCfg {} none f :=
+  rfl
+
+theorem Func.lateCondThreadWithCfg_eq (cfg : OptConfig)
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {as rs : List Ty} (f : Func as rs) :
+    Func.lateCondThreadWithCfg cfg p12? p34? f =
+      let f1 := if cfg.condThread then Func.condThreadLateOptWith p12? f else f
+      let f2 := Func.fold f1
+      let f3 :=
+        if cfg.dceP then
+          let rds :=
+            if cfg.skipLeafLoopPasses && !hasAnyGroup (reifyFunc f2) then 0 else cfg.dcePRounds
+          Func.dceP f2 rds
+        else f2
+      let f4 :=
+        if cfg.tailDup && (!cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc f3)) then
+          Func.tailDup f3
+        else f3
+      let f5 := Func.lateTailCleanWithCfg cfg p34? f4
+      if cfg.mergeRets then Func.mergeRets f5 else f5 :=
+  rfl
+
+theorem Func.lateCondThreadWith_eq
+    (p12? p34? : Option (CondThreadOpt.CrossPlan × CondThreadOpt.CrossPlan))
+    {as rs : List Ty} (f : Func as rs) :
+    Func.lateCondThreadWith p12? p34? f = Func.lateCondThreadWithCfg {} p12? p34? f :=
+  rfl
+
 theorem Func.lateCondThread_eq {as rs : List Ty} (f : Func as rs) :
-    Func.lateCondThread f =
-      Func.mergeRets (Func.lateTailClean (Func.tailDup (Func.dceP (Func.fold
-        (Func.condThreadLateOpt f))))) :=
+    Func.lateCondThread f = Func.lateCondThreadWithCfg {} none none f :=
   rfl
 
 theorem Func.lateCfg_def {as rs : List Ty} (f : Func as rs) :
@@ -420,26 +773,53 @@ theorem Func.lateCfg_def {as rs : List Ty} (f : Func as rs) :
 
 theorem Func.lateCfg_eq {as rs : List Ty} (f : Func as rs) :
     Func.lateCfg f =
-      Func.dceP (Func.licm (Func.renorm (Func.gvn (Func.addrRangeOpt (Func.fold (Func.assumeElim
-        (Func.deadLoadElim (Func.simplifyGroupFast (Func.ifOptBits (Func.renorm f)))))))))) :=
+      Func.lateCfgPostWith {} (Func.renorm (Func.lateCfgPreWithCfg {} false (Func.renorm f))) :=
   rfl
 
-theorem Func.lateOpt_eq {as rs : List Ty} (f : Func as rs) :
-    Func.lateOpt f =
-      Func.renorm (Func.mergeRets (Func.renorm (Func.lateTailClean (Func.renorm (Func.tailDup
-        (Func.renorm (Func.dceP (Func.fold (Func.renorm (Func.condThreadLateOpt
-          (Func.renorm (Func.lateLoopRotate (Func.renorm (Func.lateCfgPost
-            (Func.renorm (Func.lateCfgPre (Func.renorm (Func.lateCorePost
-              (Func.renorm (Func.lateCorePre f)))))))))))))))))))) := by
-  dsimp only [Func.lateOpt, lateOptStage, renormOptStage, Func.renorm]
+theorem Func.lateOptWithCfg_eq (cfg : OptConfig) {as rs : List Ty} (f : Func as rs) :
+    Func.lateOptWithCfg cfg f =
+      if !cfg.enableLate then Func.renorm f
+      else
+        let s0 := Func.renorm (Func.lateCorePreWith cfg f)
+        let s1 := Func.renorm (Func.lateCorePostWith cfg s0)
+        let s2 := Func.renorm (Func.lateCfgPreWithCfg cfg false s1)
+        let s3 := Func.renorm (Func.lateCfgPostWith cfg s2)
+        let s4 := Func.renorm
+          (if cfg.loopRotate && (!cfg.skipLeafLoopPasses || 0 < tflatLoops (reifyFunc s3)) then
+            Func.loopRotate s3
+          else s3)
+        let s5 := Func.renorm (if cfg.condThread then Func.condThreadLateOpt s4 else s4)
+        let f6a := Func.fold s5
+        let f6 :=
+          if cfg.dceP then
+            let rds :=
+              if cfg.skipLeafLoopPasses && !hasAnyGroup (reifyFunc f6a) then 0 else cfg.dcePRounds
+            Func.dceP f6a rds
+          else f6a
+        let s6 := Func.renorm f6
+        let s7 := Func.renorm
+          (if cfg.tailDup && (!cfg.skipLeafLoopPasses || hasAnyGroup (reifyFunc s6)) then
+            Func.tailDup s6
+          else s6)
+        let s8 := Func.renorm (Func.lateTailCleanWithCfg cfg none s7)
+        Func.renorm (if cfg.mergeRets then Func.mergeRets s8 else s8) := by
+  dsimp only [Func.lateOptWithCfg, lateOptStageWith, renormOptStage, Func.renorm]
+  cases cfg.enableLate <;> rfl
 
-attribute [irreducible] Func.mergeRets Func.simplifyGroupFast Func.peelFast
-attribute [irreducible] Func.earlyCore Func.earlyOpt
-attribute [irreducible] Func.lateCorePre Func.lateCorePost Func.lateCore
-attribute [irreducible] Func.lateCfgPreWith Func.lateCfgPre Func.lateCfgPost
-attribute [irreducible] Func.lateLoopRotate Func.lateTailClean Func.lateCondThread
-attribute [irreducible] Func.lateTailCleanWith Func.lateCondThreadWith
-attribute [irreducible] Func.lateCfg Func.lateOpt
+theorem Func.lateOpt_eq {as rs : List Ty} (f : Func as rs) :
+    Func.lateOpt f = Func.lateOptWithCfg {} f := by
+  dsimp only [Func.lateOpt, lateOptStage, Func.lateOptWithCfg]
+
+attribute [irreducible] Func.mergeRets Func.simplifyGroupFast Func.peelFastWith Func.peelFast
+attribute [irreducible] Func.earlyCore Func.earlyOptWith Func.earlyOpt
+attribute [irreducible] Func.lateCorePreWith Func.lateCorePre
+attribute [irreducible] Func.lateCorePostWith Func.lateCorePost Func.lateCore
+attribute [irreducible] Func.lateCfgPreWithCfg Func.lateCfgPreWith Func.lateCfgPre
+attribute [irreducible] Func.lateCfgPostWith Func.lateCfgPost
+attribute [irreducible] Func.lateLoopRotateWith Func.lateLoopRotate
+attribute [irreducible] Func.lateTailCleanWithCfg Func.lateTailCleanWith Func.lateTailClean
+attribute [irreducible] Func.lateCondThreadWithCfg Func.lateCondThreadWith Func.lateCondThread
+attribute [irreducible] Func.lateCfg Func.lateOptWithCfg Func.lateOpt
 
 /-- Renormalize a named function's body to flat canonical AST form once, preserving metadata. -/
 def Fn.renorm (fn : Fn) : Fn :=

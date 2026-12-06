@@ -180,6 +180,7 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
       prop = prop + 1ULL;
       continue;
     }
+    c0_prefetch0(wstk + off);
     ticks = ticks + 1ULL + ((sz + 31ULL) >> 5ULL);
     u32 nl_lvl = lvl[not_lit >> 1];
     u64 p = off;
@@ -237,16 +238,15 @@ u64 kissat_propagate_ignore_hot(FullHdr *h, u64 ignore_ref) {
           tend = tend + 1ULL;
           continue;
         }
+        u32 cref = wstk[p + 1ULL];
+        c0_prefetch1(ar + (u64)cref);
+        p = p + 2ULL;
         if (vals[w0] > (i8)0) {
-          u32 cref0 = wstk[p + 1ULL];
-          p = p + 2ULL;
           wstk[q] = w0;
-          wstk[q + 1ULL] = cref0;
+          wstk[q + 1ULL] = cref;
           q = q + 2ULL;
           continue;
         }
-        u32 cref = wstk[p + 1ULL];
-        p = p + 2ULL;
         ticks = ticks + 1ULL;
         u32 chdr = ar[cref];
         if ((chdr & PH_GARB) != 0u) { continue; }
@@ -512,6 +512,7 @@ u64 kissat_propagate_ignore(FullHdr *h, u64 ignore_ref) {
       prop = prop + 1ULL;
       continue;
     }
+    c0_prefetch0(wstk + off);
     ticks = ticks + 1ULL + ((sz + 31ULL) >> 5ULL);
     u32 nl_lvl = lvl[not_lit >> 1];
     u64 p = off;
@@ -569,16 +570,15 @@ u64 kissat_propagate_ignore(FullHdr *h, u64 ignore_ref) {
           tend = tend + 1ULL;
           continue;
         }
+        u32 cref = wstk[p + 1ULL];
+        c0_prefetch1(ar + (u64)cref);
+        p = p + 2ULL;
         if (vals[w0] > (i8)0) {
-          u32 cref0 = wstk[p + 1ULL];
-          p = p + 2ULL;
           wstk[q] = w0;
-          wstk[q + 1ULL] = cref0;
+          wstk[q + 1ULL] = cref;
           q = q + 2ULL;
           continue;
         }
-        u32 cref = wstk[p + 1ULL];
-        p = p + 2ULL;
         ticks = ticks + 1ULL;
         u32 chdr = ar[cref];
         if ((chdr & PH_GARB) != 0u) { continue; }
@@ -851,6 +851,7 @@ u64 kissat_search_propagate(FullHdr *h) {
       prop = prop + 1ULL;
       continue;
     }
+    c0_prefetch0(wstk + off);
     ticks = ticks + 1ULL + ((sz + 31ULL) >> 5ULL);
     u32 nl_lvl = lvl[not_lit >> 1];
     u64 p = off;
@@ -906,16 +907,15 @@ u64 kissat_search_propagate(FullHdr *h) {
           tend = tend + 1ULL;
           continue;
         }
+        u32 cref = wstk[p + 1ULL];
+        c0_prefetch1(ar + (u64)cref);
+        p = p + 2ULL;
         if (vals[w0] > (i8)0) {
-          u32 cref0 = wstk[p + 1ULL];
-          p = p + 2ULL;
           wstk[q] = w0;
-          wstk[q + 1ULL] = cref0;
+          wstk[q + 1ULL] = cref;
           q = q + 2ULL;
           continue;
         }
-        u32 cref = wstk[p + 1ULL];
-        p = p + 2ULL;
         ticks = ticks + 1ULL;
         u32 chdr = ar[cref];
         if ((chdr & PH_GARB) != 0u) { continue; }
@@ -1198,6 +1198,7 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
       prop = prop + 1ULL;
       continue;
     }
+    c0_prefetch0(wstk + off);
     ticks = ticks + 1ULL + ((sz + 31ULL) >> 5ULL);
     u32 nl_lvl = lvl[not_lit >> 1];
     u64 p = off;
@@ -1249,16 +1250,15 @@ u64 kissat_propagate_beyond_conflicts(FullHdr *h) {
           tend = tend + 1ULL;
           continue;
         }
+        u32 cref = wstk[p + 1ULL];
+        c0_prefetch1(ar + (u64)cref);
+        p = p + 2ULL;
         if (vals[w0] > (i8)0) {
-          u32 cref0 = wstk[p + 1ULL];
-          p = p + 2ULL;
           wstk[q] = w0;
-          wstk[q + 1ULL] = cref0;
+          wstk[q + 1ULL] = cref;
           q = q + 2ULL;
           continue;
         }
-        u32 cref = wstk[p + 1ULL];
-        p = p + 2ULL;
         ticks = ticks + 1ULL;
         u32 chdr = ar[cref];
         if ((chdr & PH_GARB) != 0u) { continue; }
