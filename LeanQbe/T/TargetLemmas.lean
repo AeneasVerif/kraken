@@ -422,4 +422,97 @@ theorem leaveFn_spec (ft : FrameTarget M f condReads) :
 
 end FrameTarget
 
+/-! ## 3. Shared BitVec Flag Bridges (`sub` zero, carry/no-borrow, and signed `(N != V)`) -/
+
+private theorem int_add_emod_self (d m : Int) : (d + m) % m = d % m := by
+  rw [Int.add_emod, Int.emod_self, Int.add_zero, Int.emod_emod]
+
+/-- Relates `d.bmod m` negative/overflow XOR to `d < 0` when `-(2 * H) < d < 2 * H` and
+`m = 2 * H` (`H > 0`). Shared by x86-64 `SF != OF` and AArch64 `N != V` subtraction proofs. -/
+theorem bmod_two_pow_slt_iff (m : Nat) (H : Int) (hm : (m : Int) = 2 * H) (hpos : 0 < H)
+    (d : Int) (hd1 : -(2 * H) < d) (hd2 : d < 2 * H) :
+    (decide (d.bmod m < 0) != (d.bmod m != d)) = decide (d < 0) := by
+  have hpow2 : ((m : Int) + 1) / 2 = H := by omega
+  have hbmod : d.bmod m =
+      if d < -H then d + 2 * H else if H ≤ d then d - 2 * H else d := by
+    rw [Int.bmod_def, hpow2, hm]
+    by_cases hlt : d < -H
+    · have hmod : d % (2 * H) = d + 2 * H := by
+        rw [← int_add_emod_self d (2 * H)]
+        exact Int.emod_eq_of_lt (by omega) (by omega)
+      simp only [hlt, ↓reduceIte, hmod]
+      split <;> first | rfl | (exfalso; omega)
+    · by_cases hge : H ≤ d
+      · have hmod : d % (2 * H) = d := Int.emod_eq_of_lt (by omega) (by omega)
+        simp only [hlt, hge, ↓reduceIte, hmod]
+        split <;> first | rfl | (exfalso; omega)
+      · by_cases h0 : 0 ≤ d
+        · have hmod : d % (2 * H) = d := Int.emod_eq_of_lt h0 (by omega)
+          simp only [hlt, hge, ↓reduceIte, hmod]
+          split <;> first | rfl | (exfalso; omega)
+        · have hmod : d % (2 * H) = d + 2 * H := by
+            rw [← int_add_emod_self d (2 * H)]
+            exact Int.emod_eq_of_lt (by omega) (by omega)
+          simp only [hlt, hge, ↓reduceIte, hmod]
+          split <;> first | (exfalso; omega) | omega
+  rw [hbmod]
+  by_cases hlt : d < -H
+  · have hn0 : ¬ (d + 2 * H < 0) := by omega
+    have hne : d + 2 * H ≠ d := by omega
+    simp only [hlt, ↓reduceIte, hn0, decide_false, Bool.false_bne]
+    simpa [show d < 0 by omega] using hne
+  · by_cases hge : H ≤ d
+    · have hn0 : d - 2 * H < 0 := by omega
+      have hne : d - 2 * H ≠ d := by omega
+      simp only [hlt, hge, ↓reduceIte, hn0, decide_true, Bool.true_bne]
+      simpa [show ¬ d < 0 by omega] using hne
+    · simp only [hlt, hge, ↓reduceIte, bne_self_eq_false, Bool.bne_false]
+
+/-- Width-polymorphic signed comparison flag bridge (`n > 0`):
+`((x - y).msb != ((x - y).toInt != x.toInt - y.toInt)) = x.slt y`. -/
+theorem bitvec_sub_slt_iff {n : Nat} (hn : 0 < n) (x y : BitVec n) :
+    ((x - y).msb != ((x - y).toInt != x.toInt - y.toInt)) = x.slt y := by
+  rw [BitVec.msb_eq_toInt, BitVec.toInt_sub, BitVec.slt]
+  have hn1 : n = (n - 1) + 1 := (Nat.sub_add_cancel hn).symm
+  have h2pow : ((2 ^ n : Nat) : Int) = 2 * ((2 ^ (n - 1) : Nat) : Int) := by
+    have hnat : 2 ^ n = 2 * 2 ^ (n - 1) := by
+      calc 2 ^ n = 2 ^ ((n - 1) + 1) := congrArg (2 ^ ·) hn1
+        _ = 2 * 2 ^ (n - 1) := by rw [Nat.pow_succ, Nat.mul_comm]
+    omega
+  have hpos : (0 : Int) < ((2 ^ (n - 1) : Nat) : Int) := by
+    exact_mod_cast Nat.pow_pos (a := 2) (n := n - 1) (by decide)
+  have hx1 := @BitVec.le_toInt n x; have hx2 := @BitVec.toInt_lt n x
+  have hy1 := @BitVec.le_toInt n y; have hy2 := @BitVec.toInt_lt n y
+  have hpowInt : ((2 ^ (n - 1) : Nat) : Int) = (2 : Int) ^ (n - 1) := by norm_cast
+  rw [← hpowInt] at hx1 hx2 hy1 hy2
+  have heq := bmod_two_pow_slt_iff (2 ^ n) ((2 ^ (n - 1) : Nat) : Int) h2pow hpos
+    (x.toInt - y.toInt) (by omega) (by omega)
+  by_cases hlt : x.toInt < y.toInt
+  · have hlt' : x.toInt - y.toInt < 0 := by omega
+    simpa [hlt, hlt'] using heq
+  · have hlt' : ¬ x.toInt - y.toInt < 0 := by omega
+    simpa [hlt, hlt'] using heq
+
+/-- Zero-flag bridge for `x - y == 0#n`. -/
+theorem bitvec_sub_eq_zero_iff {n : Nat} (x y : BitVec n) :
+    (x - y == 0#n) = decide (x = y) := by
+  rw [Bool.eq_iff_iff, beq_iff_eq, decide_eq_true_eq]
+  exact ⟨fun h => by rw [← BitVec.sub_add_cancel x y, h, BitVec.zero_add],
+    fun h => by subst h; exact BitVec.sub_self x⟩
+
+/-- Carry / no-borrow bridge for subtraction: `(x - y).toNat == x.toNat - y.toNat` in `Int`
+equals `!x.ult y`. -/
+theorem bitvec_sub_noBorrow_iff {n : Nat} (x y : BitVec n) :
+    (((x - y).toNat : Int) == (x.toNat : Int) - (y.toNat : Int)) = !x.ult y := by
+  have hx := x.isLt; have hy := y.isLt
+  by_cases hyx : y.toNat ≤ x.toNat
+  · have hmod : (x - y).toNat = x.toNat - y.toNat :=
+      BitVec.toNat_sub_of_le (BitVec.le_def.mpr hyx)
+    have hnult : x.ult y = false := decide_eq_false (by omega)
+    simp [hmod, Int.ofNat_sub hyx, hnult]
+  · have hult : x.ult y = true := decide_eq_true (by omega)
+    rw [BitVec.toNat_sub, Nat.mod_eq_of_lt (by omega), hult]
+    simp only [Bool.not_true, beq_eq_false_iff_ne, ne_eq]
+    omega
+
 end LeanQbe.T

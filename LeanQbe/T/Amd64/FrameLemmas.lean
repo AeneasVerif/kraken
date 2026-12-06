@@ -4,6 +4,7 @@ public import LeanQbe.T.Amd64.Frame
 public import LeanQbe.T.AbiLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.KStep
+import LeanQbe.T.Amd64.IselStepRules
 import Kraken.X64.Parser
 
 /-!
@@ -16,14 +17,13 @@ All frame and slot proofs hold unconditionally up to `frameSize ns + 8 ≤ 2 ^ 6
 -/
 
 set_option autoImplicit false
-set_option framecalc.check false
 
 public section
 
 namespace LeanQbe.T.Amd64
 
 open Std Std.ExtHashMap
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.Amd64.IselStep
 
 /-! ## 1. Frame size arithmetic and address helpers -/
 
@@ -182,80 +182,89 @@ private theorem x64PopD_fallsTo (r : Reg64) (v : BitVec 64) {R : Mem 64 → Prop
 
 private theorem bv64_sub_add_left (x : BitVec 64) (a b : Nat) :
     x - BitVec.ofNat 64 (a + b) + BitVec.ofNat 64 a = x - BitVec.ofNat 64 b := by
-  rw [BitVec.ofNat_add, BitVec.add_comm (BitVec.ofNat 64 a), ← BitVec.sub_sub,
-    BitVec.sub_add_cancel]
+  bv_omega
 
 private theorem bv64_sub_sub_ofNat (x : BitVec 64) (a b : Nat) :
     x - BitVec.ofNat 64 a - BitVec.ofNat 64 b = x - BitVec.ofNat 64 (a + b) := by
-  rw [BitVec.ofNat_add, BitVec.sub_sub]
+  bv_omega
 
 private theorem bv64_add_add_ofNat (x : BitVec 64) (a b : Nat) :
     x + BitVec.ofNat 64 a + BitVec.ofNat 64 b = x + BitVec.ofNat 64 (a + b) := by
-  rw [BitVec.ofNat_add, BitVec.add_assoc]
+  bv_omega
+
+private theorem x64SpRem_wp_core [Host] (rem : Nat) (s : MachineData)
+    (ins1 insR10 : Instr) (newRspD newRspR10 : BitVec 64)
+    (h1 : Directive.FallsTo (.instr ins1) s (fun s' =>
+      s'.regs = s.regs.set64 .rsp newRspD ∧ s'.zmms = s.zmms ∧ s'.dmem = s.dmem))
+    (hR10 : Directive.FallsTo (.instr insR10)
+      { s with regs := s.regs.set64 .r10 (BitVec.ofNat 64 rem) }
+      (fun s' =>
+        s'.regs = ({ s with regs := s.regs.set64 .r10 (BitVec.ofNat 64 rem) }).regs.set64
+          .rsp newRspR10 ∧
+        s'.zmms = s.zmms ∧ s'.dmem = s.dmem))
+    (hEq : x64FitsImm31 rem = true → newRspD = newRspR10) :
+    Program.wp (emitClean (if rem == 0 then [] else if x64FitsImm31 rem then [ins1]
+        else [x64MoviI .r10 (BitVec.ofNat 64 rem), insR10]))
+      (fun s' => s'.regs.get64 .rsp = (if rem == 0 then s.regs.get64 .rsp else newRspR10) ∧
+        (∀ r, r ≠ .rsp → r ≠ .r10 → s'.regs.get64 r = s.regs.get64 r) ∧
+        s'.zmms = s.zmms ∧ s'.dmem = s.dmem) (fun _ _ => False) s := by
+  by_cases h0 : (rem == 0) = true
+  · simp only [h0, ↓reduceIte, emitClean, List.map_nil]
+    exact _root_.Program.wp_nil ⟨rfl, fun _ _ _ => rfl, rfl, rfl⟩
+  · simp only [h0, Bool.false_eq_true, ↓reduceIte, emitClean_ite]
+    split
+    · next hfit =>
+      refine Program.wp.mono (Directive.FallsTo.wp h1) ?_
+      rintro s' ⟨hregs, hzmms, hdmem⟩
+      refine ⟨by rw [hregs, Reg64s.get64_set64_same, hEq hfit], fun r hr _ => ?_, hzmms, hdmem⟩
+      rw [hregs, Reg64s.get64_set64_of_ne _ _ _ _ hr.symm]
+    · simp only [emitClean_cons, emitClean_nil, x64MoviI]
+      isel_steps
+      refine Program.wp.mono (Directive.FallsTo.wp hR10) ?_
+      rintro s' ⟨hregs, hzmms, hdmem⟩
+      refine ⟨by rw [hregs, Reg64s.get64_set64_same], fun r hr1 hr2 => ?_, hzmms, hdmem⟩
+      rw [hregs, Reg64s.get64_set64_of_ne _ _ _ _ hr1.symm,
+        Reg64s.get64_set64_of_ne _ _ _ _ hr2.symm]
 
 private theorem x64SubSpRem_wp [Host] (rem : Nat) (s : MachineData) :
     Program.wp (emitClean (x64SubSpRemIns rem))
       (fun s' => s'.regs.get64 .rsp = s.regs.get64 .rsp - BitVec.ofNat 64 rem ∧
         (∀ r, r ≠ .rsp → r ≠ .r10 → s'.regs.get64 r = s.regs.get64 r) ∧
         s'.zmms = s.zmms ∧ s'.dmem = s.dmem) (fun _ _ => False) s := by
-  dsimp only [x64SubSpRemIns]
-  by_cases h0 : (rem == 0) = true
-  · have hrem0 : rem = 0 := by simpa using h0
-    subst hrem0
-    simp only [beq_self_eq_true, ↓reduceIte, emitClean, List.map_nil]
-    exact _root_.Program.wp_nil ⟨by simp, fun _ _ _ => rfl, rfl, rfl⟩
-  · simp only [h0, Bool.false_eq_true, ↓reduceIte, emitClean_ite]
-    split
-    · refine Program.wp.mono (Directive.FallsTo.wp (x64SubSpD_fallsTo (Int64.ofNat rem) s)) ?_
-      rintro s' ⟨hregs, hzmms, hdmem⟩
-      refine ⟨by rw [hregs, Reg64s.get64_set64_same]; rfl, fun r hr _ => ?_, hzmms, hdmem⟩
-      rw [hregs, Reg64s.get64_set64_of_ne _ _ _ _ hr.symm]
-    · refine Program.wp.cons
-        (Directive.FallsTo.wp (x64MoviD_fallsTo .r10 (BitVec.ofNat 64 rem) s)) ?_
-      rintro s₁ rfl
-      refine Program.wp.mono
-        (Directive.FallsTo.wp (x64SubSpR10_fallsTo { s with regs := s.regs.set64 .r10 _ })) ?_
-      rintro s' ⟨hregs, hzmms, hdmem⟩
-      have hrsp1 : (s.regs.set64 .r10 (BitVec.ofNat 64 rem)).get64 .rsp = s.regs.get64 .rsp :=
-        Reg64s.get64_set64_of_ne _ _ _ _ (by decide)
-      have hr10 : (s.regs.set64 .r10 (BitVec.ofNat 64 rem)).get64 .r10 = BitVec.ofNat 64 rem :=
-        Reg64s.get64_set64_same _ _ _
-      refine ⟨by rw [hregs, Reg64s.get64_set64_same, hrsp1, hr10], fun r hr1 hr2 => ?_,
-        hzmms, hdmem⟩
-      rw [hregs, Reg64s.get64_set64_of_ne _ _ _ _ hr1.symm,
-        Reg64s.get64_set64_of_ne _ _ _ _ hr2.symm]
+  have hc := x64SpRem_wp_core rem s (x64SubSpI (Int64.ofNat rem))
+    (insI (.sub (.reg (q .rsp)) (.reg (q .r10))))
+    (s.regs.get64 .rsp - (Int64.ofNat rem).toBitVec) (s.regs.get64 .rsp - BitVec.ofNat 64 rem)
+    (x64SubSpD_fallsTo (Int64.ofNat rem) s)
+    (by
+      intro _ p next jmp P hk
+      exact x64SubSpR10_fallsTo { s with regs := s.regs.set64 .r10 (BitVec.ofNat 64 rem) }
+        p next jmp P (fun s' hs' => hk s' (by
+          simpa [Reg64s.get64_set64_same,
+            Reg64s.get64_set64_of_ne _ _ _ _ (by decide : Reg64.rsp ≠ .r10)] using hs')))
+    (fun _ => rfl)
+  by_cases h0 : rem = 0
+  · subst h0; simpa [x64SubSpRemIns] using hc
+  · simpa [x64SubSpRemIns, h0] using hc
 
 private theorem x64AddSpRem_wp [Host] (rem : Nat) (s : MachineData) :
     Program.wp (emitClean (x64AddSpRemIns rem))
       (fun s' => s'.regs.get64 .rsp = s.regs.get64 .rsp + BitVec.ofNat 64 rem ∧
         (∀ r, r ≠ .rsp → r ≠ .r10 → s'.regs.get64 r = s.regs.get64 r) ∧
         s'.zmms = s.zmms ∧ s'.dmem = s.dmem) (fun _ _ => False) s := by
-  dsimp only [x64AddSpRemIns]
-  by_cases h0 : (rem == 0) = true
-  · have hrem0 : rem = 0 := by simpa using h0
-    subst hrem0
-    simp only [beq_self_eq_true, ↓reduceIte, emitClean, List.map_nil]
-    exact _root_.Program.wp_nil ⟨by simp, fun _ _ _ => rfl, rfl, rfl⟩
-  · simp only [h0, Bool.false_eq_true, ↓reduceIte, emitClean_ite]
-    split
-    · refine Program.wp.mono (Directive.FallsTo.wp (x64AddSpD_fallsTo (Int64.ofNat rem) s)) ?_
-      rintro s' ⟨hregs, hzmms, hdmem⟩
-      refine ⟨by rw [hregs, Reg64s.get64_set64_same]; rfl, fun r hr _ => ?_, hzmms, hdmem⟩
-      rw [hregs, Reg64s.get64_set64_of_ne _ _ _ _ hr.symm]
-    · refine Program.wp.cons
-        (Directive.FallsTo.wp (x64MoviD_fallsTo .r10 (BitVec.ofNat 64 rem) s)) ?_
-      rintro s₁ rfl
-      refine Program.wp.mono
-        (Directive.FallsTo.wp (x64AddSpR10_fallsTo { s with regs := s.regs.set64 .r10 _ })) ?_
-      rintro s' ⟨hregs, hzmms, hdmem⟩
-      have hrsp1 : (s.regs.set64 .r10 (BitVec.ofNat 64 rem)).get64 .rsp = s.regs.get64 .rsp :=
-        Reg64s.get64_set64_of_ne _ _ _ _ (by decide)
-      have hr10 : (s.regs.set64 .r10 (BitVec.ofNat 64 rem)).get64 .r10 = BitVec.ofNat 64 rem :=
-        Reg64s.get64_set64_same _ _ _
-      refine ⟨by rw [hregs, Reg64s.get64_set64_same, hrsp1, hr10], fun r hr1 hr2 => ?_,
-        hzmms, hdmem⟩
-      rw [hregs, Reg64s.get64_set64_of_ne _ _ _ _ hr1.symm,
-        Reg64s.get64_set64_of_ne _ _ _ _ hr2.symm]
+  have hc := x64SpRem_wp_core rem s (x64AddSpI (Int64.ofNat rem))
+    (insI (.add (.reg (q .rsp)) (.reg (q .r10))))
+    (s.regs.get64 .rsp + (Int64.ofNat rem).toBitVec) (s.regs.get64 .rsp + BitVec.ofNat 64 rem)
+    (x64AddSpD_fallsTo (Int64.ofNat rem) s)
+    (by
+      intro _ p next jmp P hk
+      exact x64AddSpR10_fallsTo { s with regs := s.regs.set64 .r10 (BitVec.ofNat 64 rem) }
+        p next jmp P (fun s' hs' => hk s' (by
+          simpa [Reg64s.get64_set64_same,
+            Reg64s.get64_set64_of_ne _ _ _ _ (by decide : Reg64.rsp ≠ .r10)] using hs')))
+    (fun _ => rfl)
+  by_cases h0 : rem = 0
+  · subst h0; simpa [x64AddSpRemIns] using hc
+  · simpa [x64AddSpRemIns, h0] using hc
 
 private theorem x64PushList_wp [Host] :
     ∀ (rs : List Reg64) (s : MachineData) (R : Mem 64 → Prop),

@@ -156,6 +156,9 @@ theorem x64V2Host_label_eq_addrOf_of_unique (prog : _root_.Program) (layout : _r
   letI : _root_.Host := mkX64V2Host prog layout hsmall
   exact _root_.Host.label_eq_addrOf_of_unique hu hk
 
+attribute [scoped grind =] pushBytes_data_toList pushBytes_size pushBytes_append
+  byteArray_toList_extract
+
 /-! ## 2. Pass-1 Label Uniqueness & Dual-Pass Alignment -/
 
 private theorem pass1Aux_preserves_not_mem (rc : RelaxChoices) :

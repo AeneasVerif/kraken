@@ -75,7 +75,12 @@ theorem PureIns.append {m n : Nat} {a b : List Instr}
   · exact ha.2 x h
   · exact hb.2 x h
 
-theorem PureIns.emitClean {n : Nat} {is : List Instr} (h : PureIns n is) (hn : n < 2 ^ 64) :
+theorem PureIns.of_bound {m n : Nat} {is : List Instr} (h : PureIns m is) (hmn : m ≤ n) :
+    PureIns n is :=
+  ⟨Nat.le_trans h.1 hmn, h.2⟩
+
+theorem PureIns.emitClean {n : Nat} {is : List Instr} (h : PureIns n is)
+    (hn : n < 2 ^ 64 := by decide) :
     PureB (emitClean is) := by
   dsimp only [PureIns] at h
   refine ⟨?_, fun d hd => ?_⟩
@@ -85,11 +90,30 @@ theorem PureIns.emitClean {n : Nat} {is : List Instr} (h : PureIns n is) (hn : n
 
 theorem PureB.of_emitCleanPair {α : Type} {f : Option (List Instr × α)} {n : Nat}
     {c : List Directive} {cl : α} (hres : emitCleanPair f = some (c, cl))
-    (hf : ∀ ci cl', f = some (ci, cl') → PureIns n ci) (hn : n < 2 ^ 64) : PureB c := by
+    (hf : ∀ ci cl', f = some (ci, cl') → PureIns n ci)
+    (hn : n < 2 ^ 64 := by decide) : PureB c := by
   dsimp only [emitCleanPair] at hres
   rcases Option.map_eq_some_iff.mp hres with ⟨⟨ci, cl'⟩, hsome, hpair⟩
   cases hpair
   exact (hf ci cl' hsome).emitClean hn
+
+theorem PureB.of_map3 {α β : Type} {f : Option (List Instr × α × β)} {n : Nat}
+    {c : List Directive} {a : α} {b : β}
+    (h : f.map (fun (ci, x, y) => (emitClean ci, x, y)) = some (c, a, b))
+    (hf : ∀ ci x y, f = some (ci, x, y) → PureIns n ci) (hn : n < 2 ^ 64 := by decide) :
+    PureB c := by
+  rcases Option.map_eq_some_iff.mp h with ⟨⟨ci, x, y⟩, h1, h2⟩
+  simp only [Prod.mk.injEq] at h2; rcases h2 with ⟨rfl, _⟩
+  exact (hf ci x y h1).emitClean hn
+
+theorem PureB.of_map4 {α β γ : Type} {f : Option (List Instr × α × β × γ)} {n : Nat}
+    {c : List Directive} {a : α} {b : β} {g : γ}
+    (h : f.map (fun (ci, x, y, z) => (emitClean ci, x, y, z)) = some (c, a, b, g))
+    (hf : ∀ ci x y z, f = some (ci, x, y, z) → PureIns n ci)
+    (hn : n < 2 ^ 64 := by decide) : PureB c := by
+  rcases Option.map_eq_some_iff.mp h with ⟨⟨ci, x, y, z⟩, h1, h2⟩
+  simp only [Prod.mk.injEq] at h2; rcases h2 with ⟨rfl, _⟩
+  exact (hf ci x y z h1).emitClean hn
 
 /-! ## 2. Atomic Pure-Instruction and Address Lemmas -/
 
@@ -154,21 +178,10 @@ theorem armCmpImmIns?_pure {m : Nat} {w : RegWidth} {rx : XReg} {imm : BitVec m}
 
 theorem armMovImmI_pure (d : XReg) (c : BitVec 64) : PureIns 2 (armMovImmI d c) := by
   dsimp only [armMovImmI]
-  split
-  · exact (PureIns.single rfl).mono (by omega)
-  · split
-    · exact (PureIns.single rfl).mono (by omega)
-    · split
-      · exact (PureIns.single rfl).mono (by omega)
-      · split
-        · exact (PureIns.single rfl).mono (by omega)
-        · split
-          · exact (PureIns.single rfl).mono (by omega)
-          · split
-            · exact PureIns.two rfl rfl
-            · split
-              · exact PureIns.two rfl rfl
-              · exact (PureIns.single rfl).mono (by omega)
+  repeat' (first
+    | exact (PureIns.single rfl).mono (by omega)
+    | exact PureIns.two rfl rfl
+    | split)
 
 theorem armMovImmScr_pure (scr : List (Reg × BitVec 64)) (tmp : XReg) (c64 : BitVec 64) :
     PureIns 2 (armMovImmScr scr tmp c64).1 := by
@@ -186,12 +199,21 @@ theorem armArgInScr_pure {scr : List (Reg × BitVec 64)} {tmp : XReg} {n : Nat}
   | gpr r => cases r with | SP => cases h | reg _ => cases h; exact PureIns.nil
   | imm c => cases h; exact armMovImmScr_pure scr tmp (c.setWidth 64)
 
+theorem armArgInScr_pure_fst {scr : List (Reg × BitVec 64)} {tmp : XReg} {n : Nat}
+    {pa : PArg Reg Empty ArmCond (.bits n)} {p : List Instr × XReg × List (Reg × BitVec 64)}
+    (h : armArgInScr scr tmp pa = some p) : PureIns 2 p.1 := by
+  rcases p with ⟨_, _, _⟩; exact armArgInScr_pure h
+
 theorem armArgInIns_pure {n : Nat} {tmp : XReg}
     {pa : PArg Reg Empty ArmCond (.bits n)} {is : List Instr} {x : XReg}
     (h : armArgInIns tmp pa = some (is, x)) : PureIns 2 is := by
-  dsimp only [armArgInIns] at h
-  rcases Option.map_eq_some_iff.mp h with ⟨⟨ci, r', scr'⟩, h1, h2⟩
+  rcases Option.map_eq_some_iff.mp h with ⟨⟨_, _, _⟩, h1, h2⟩
   cases h2; exact armArgInScr_pure h1
+
+theorem armArgInIns_pure_fst {n : Nat} {tmp : XReg}
+    {pa : PArg Reg Empty ArmCond (.bits n)} {p : List Instr × XReg}
+    (h : armArgInIns tmp pa = some p) : PureIns 2 p.1 := by
+  rcases p with ⟨_, _⟩; exact armArgInIns_pure h
 
 theorem armBoolArgInIns_pure {tmp : XReg} {pa : PArg Reg Empty ArmCond .bool}
     {is : List Instr} {x : XReg} (h : armBoolArgInIns tmp pa = some (is, x)) : PureIns 2 is := by
@@ -199,7 +221,37 @@ theorem armBoolArgInIns_pure {tmp : XReg} {pa : PArg Reg Empty ArmCond .bool}
   | vec v => exact v.elim
   | gpr r => cases r with | SP => cases h | reg _ => cases h; exact PureIns.nil
   | imm b => cases h; exact armMovImmI_pure tmp (BitVec.ofNat 64 b.toNat)
-  | flag c => cases h; exact (PureIns.single rfl).mono (by omega)
+  | flag _ => cases h; exact (PureIns.single rfl).mono (by omega)
+
+theorem armBoolArgInIns_pure_fst {tmp : XReg} {pa : PArg Reg Empty ArmCond .bool}
+    {p : List Instr × XReg} (h : armBoolArgInIns tmp pa = some p) : PureIns 2 p.1 := by
+  rcases p with ⟨_, _⟩; exact armBoolArgInIns_pure h
+
+theorem armCset64I_pure (d : XReg) (c : ArmCond) :
+    isPureInstr (armCset64I d c) = true := rfl
+
+theorem armExt32I_pure (signed : Bool) (w : Nat) (d s : XReg) :
+    isPureInstr (armExt32I signed w d s) = true := by
+  dsimp only [armExt32I]
+  repeat (first | rfl | (split <;> try (cases signed <;> rfl)))
+
+theorem armBinDirI_pure (k : ArmBinK) (w : RegWidth) (d ra rb : XReg) :
+    isPureInstr (armBinDirI k w d ra rb) = true := by
+  cases k <;> rfl
+
+theorem armLogicImmDirI_pure {k : ArmBinK} {w : RegWidth} {d ra : XReg} {imm : Int64}
+    {ins : Instr} (h : armLogicImmDirI k w d ra imm = some ins) : isPureInstr ins = true := by
+  cases k with
+  | and | or | xor => cases h; rfl
+  | add | sub | mul => cases h
+
+private theorem armCcmpImm5?_pure {m : Nat} {w : RegWidth} {rx : XReg} {cb : BitVec m}
+    {nzcv : Nat} {cond : ArmCond} {ins : Instr}
+    (h : armCcmpImm5? w rx cb nzcv cond = some ins) : isPureInstr ins = true := by
+  dsimp only [armCcmpImm5?] at h
+  split at h
+  · cases h; rfl
+  · split at h <;> cases h; rfl
 
 private theorem armSetupIdxDispAddrScr_pure (scr : List (Reg × BitVec 64))
     (sa : Option (ScrAddr Reg)) (zextIdx : Bool) (scale : Nat) (rb ri : XReg)
@@ -298,115 +350,136 @@ theorem armStoreDirI_pure {t : Ty} {s : XRegOrXzr} {addr : AddrExpr} {ins : Inst
     split at h <;> cases h <;> simp [isPureInstr, isPureOp, ha]
   | _ => cases h
 
-private theorem armLoadSextDirI_pure {m : Nat} {d : XReg} {addr : AddrExpr} {ins : Instr}
+theorem armLoadSextDirI_pure {m : Nat} {d : XReg} {addr : AddrExpr} {ins : Instr}
     (ha : isPureAddrExpr addr = true) (h : armLoadSextDirI m d addr = some ins) :
     isPureInstr ins = true := by
   dsimp only [armLoadSextDirI] at h
   split at h <;> cases h <;> simp [isPureInstr, isPureOp, isPureAddrOrLit, ha]
 
+/-! ### `pure_instr` / `pure_ins_raw` / `pure_ins` Automation -/
+
+theorem empty_elim_pure {P : Prop} (e : Empty) : P := e.elim
+
+theorem ex_peel_pure {α : Type _} {P : α → Prop} {Q : Prop}
+    (h : ∃ x, P x) (hk : ∀ x, P x → Q) : Q :=
+  let ⟨x, hx⟩ := h; hk x hx
+
+theorem and_peel_pure {A B Q : Prop} (h : A ∧ B) (hk : A → B → Q) : Q :=
+  hk h.1 h.2
+
+syntax "pure_instr" : tactic
+macro_rules
+  | `(tactic| pure_instr) => `(tactic| (
+      first
+      | rfl
+      | assumption
+      | exact armCset64I_pure _ _
+      | exact armExt32I_pure _ _ _ _
+      | exact armBinDirI_pure _ _ _ _ _
+      | (apply armAddSubImmI?_pure; assumption)
+      | (apply armAddSubImmFlagsI?_pure; assumption)
+      | (apply armLogicImmDirI_pure; assumption)
+      | (apply armLoadDirI_pure <;> assumption)
+      | (apply armStoreDirI_pure <;> assumption)
+      | (apply armLoadSextDirI_pure <;> assumption)
+      | (apply armCcmpImm5?_pure; assumption)
+      | (generalize armWidthOf _ = rw; cases rw <;> rfl)
+      | (split <;> pure_instr)))
+
+syntax "pure_ins_raw" : tactic
+macro_rules
+  | `(tactic| pure_ins_raw) => `(tactic| (
+      first
+      | exact PureIns.nil (n := 0)
+      | exact armMovImmI_pure _ _
+      | exact armMovImmScr_pure _ _ _
+      | (apply armArgInIns_pure; assumption)
+      | (apply armArgInIns_pure_fst; assumption)
+      | (apply armArgInScr_pure; assumption)
+      | (apply armArgInScr_pure_fst; assumption)
+      | (apply armBoolArgInIns_pure; assumption)
+      | (apply armBoolArgInIns_pure_fst; assumption)
+      | (apply armCmpImmIns?_pure; assumption)
+      | assumption
+      | (apply PureIns.single; pure_instr)
+      | (apply PureIns.cons; pure_instr; pure_ins_raw)
+      | (apply PureIns.append <;> pure_ins_raw)))
+
+syntax "pure_ins" (colGt ident)? : tactic
+macro_rules
+  | `(tactic| pure_ins) => `(tactic| (
+      try dsimp only [Prod.fst, Prod.snd] at *
+      first
+      | (apply empty_elim_pure; assumption)
+      | contradiction
+      | (apply PureIns.of_bound; pure_ins_raw; omega)
+      | (split <;> pure_ins)))
+  | `(tactic| pure_ins $h:ident) => `(tactic| (
+      try dsimp only [Prod.fst, Prod.snd] at *
+      repeat' (first
+        | (apply empty_elim_pure; assumption)
+        | contradiction
+        | (apply PureIns.of_bound; pure_ins_raw; omega)
+        | (subst $h; pure_ins)
+        | (apply ex_peel_pure $h; intro _ $h)
+        | (apply and_peel_pure $h; intro h_eq $h; try subst h_eq)
+        | (simp only [Bind.bind, Option.bind, Option.bind_eq_some_iff, Option.map_eq_some_iff,
+             Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at $h:ident)
+        | (split at $h:ident)
+        | (split <;> pure_ins $h:ident))))
+
 private theorem armStoreValInScr_pure {scr : List (Reg × BitVec 64)} {t : Ty}
     {pa : PArg Reg Empty ArmCond t} {is : List Instr} {rx : XRegOrXzr}
     {scr' : List (Reg × BitVec 64)} (h : armStoreValInScr scr t pa = some (is, rx, scr')) :
     PureIns 2 is := by
-  cases t with
-  | bool =>
-    cases pa with
-    | vec v => exact v.elim
-    | gpr r =>
-      cases r with
-      | reg _ => cases h; exact PureIns.nil
-      | SP => cases h; exact (PureIns.single rfl).mono (by omega)
-    | imm b =>
-      cases b with
-      | false => cases h; exact PureIns.nil
-      | true => cases h; exact armMovImmScr_pure scr .X17 1#64
-    | flag c => cases h; exact (PureIns.single rfl).mono (by omega)
-  | bits n =>
-    cases pa with
-    | vec v => exact v.elim
-    | gpr r =>
-      cases r with
-      | reg _ => cases h; exact PureIns.nil
-      | SP => cases h; exact (PureIns.single rfl).mono (by omega)
-    | imm c =>
-      dsimp only [armStoreValInScr] at h
-      by_cases hz : (c == 0#n) = true
-      · simp only [hz, ↓reduceIte, Option.some.injEq] at h; cases h; exact PureIns.nil
-      · simp only [hz, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h
-        cases h; exact armMovImmScr_pure scr .X17 (c.setWidth 64)
-  | _ => cases h
+  cases t <;> try exact absurd h (by simp)
+  all_goals cases pa <;> try (apply empty_elim_pure; assumption)
+  all_goals try cases ‹Reg›
+  all_goals try cases ‹Bool›
+  all_goals dsimp only [armStoreValInScr] at h <;> pure_ins h
 
 /-! ## 3. `FrameIsa` `PureB` & `NonPair` -/
 
 private theorem armStSpXRegIns_pure (r : XReg) (o : Nat) : PureIns 2 (armStSpXRegIns r o) := by
-  dsimp only [armStSpXRegIns]
-  split
-  · exact (PureIns.single rfl).mono (by omega)
-  · exact PureIns.two rfl rfl
+  dsimp only [armStSpXRegIns]; pure_ins
 
 private theorem armLdSpXRegIns_pure (r : XReg) (o : Nat) : PureIns 2 (armLdSpXRegIns r o) := by
-  dsimp only [armLdSpXRegIns]
-  split
-  · exact (PureIns.single rfl).mono (by omega)
-  · exact PureIns.two rfl rfl
+  dsimp only [armLdSpXRegIns]; pure_ins
+
+macro_rules
+  | `(tactic| pure_ins_raw) => `(tactic| (
+      first | exact armStSpXRegIns_pure _ _ | exact armLdSpXRegIns_pure _ _))
 
 theorem armPrologue_pureB (ns : Nat) : PureB (armFrame.prologue ns).1 := by
-  refine PureIns.emitClean (n := 4) ?_ (by decide)
-  dsimp only [armFrame, armPrologue, armPrologueIns, armSubSpIns]
-  refine PureIns.append ?_ (armStSpXRegIns_pure .X30 (8 * ns))
-  split
-  · exact (PureIns.single rfl).mono (by omega)
-  · exact PureIns.two rfl rfl
+  refine PureIns.emitClean (n := 4) ?_
+  dsimp only [armFrame, armPrologue, armPrologueIns, armSubSpIns]; pure_ins
 
 theorem armEpilogue_pureB (ns : Nat) : PureB (armFrame.epilogue ns).1 := by
-  refine PureIns.emitClean (n := 4) ?_ (by decide)
-  dsimp only [armFrame, armEpilogue, armEpilogueIns, armAddSpIns]
-  split
-  · exact PureIns.mono (n := 4) (by omega)
-      ((armLdSpXRegIns_pure .X30 (8 * ns)).append (PureIns.single rfl))
-  · exact (armLdSpXRegIns_pure .X30 (8 * ns)).append (PureIns.two rfl rfl)
+  refine PureIns.emitClean (n := 4) ?_
+  dsimp only [armFrame, armEpilogue, armEpilogueIns, armAddSpIns]; pure_ins
 
 private theorem armSlotStIns_pure (i : Nat) (r : Reg) : PureIns 3 (armSlotStIns i r) := by
-  cases r with
-  | reg x => exact (armStSpXRegIns_pure x (8 * i)).mono (by omega)
-  | SP => exact (PureIns.single rfl).append (armStSpXRegIns_pure .X17 (8 * i))
+  cases r <;> dsimp only [armSlotStIns] <;> pure_ins
 
 private theorem armSlotLdIns_pure (r : Reg) (i : Nat) : PureIns 3 (armSlotLdIns r i) := by
-  cases r with
-  | reg x => exact (armLdSpXRegIns_pure x (8 * i)).mono (by omega)
-  | SP => exact (armLdSpXRegIns_pure .X17 (8 * i)).append (PureIns.single rfl)
+  cases r <;> dsimp only [armSlotLdIns] <;> pure_ins
 
 theorem armSlotSt_pureB (i : Nat) (r : Reg) : PureB (armFrame.slotSt i r) :=
-  (armSlotStIns_pure i r).emitClean (by decide)
+  (armSlotStIns_pure i r).emitClean
 
 theorem armSlotLd_pureB (rd : Reg) (i : Nat) : PureB (armFrame.slotLd rd i) :=
-  (armSlotLdIns_pure rd i).emitClean (by decide)
+  (armSlotLdIns_pure rd i).emitClean
 
 theorem armCanonAbi_pureB (t : Ty) (r : Reg) : PureB (armFrame.canonAbi t r).1 := by
   have hx : ∀ x, PureIns 1 (armCanonAbiXRegIns t x) := fun x => by
-    cases t with
-    | bool => exact PureIns.single rfl
-    | bits n =>
-      dsimp only [armCanonAbiXRegIns]
-      split
-      · exact PureIns.single rfl
-      · split
-        · exact PureIns.single rfl
-        · split <;> first | exact PureIns.single rfl | exact PureIns.nil
-    | _ => exact PureIns.nil
-  refine PureIns.emitClean (n := 3) ?_ (by decide)
-  cases r with
-  | reg x => exact (hx x).mono (by omega)
-  | SP =>
-    dsimp only [armCanonAbiIns]
-    cases t with
-    | bool => exact (PureIns.single rfl).append ((hx .X16).append (PureIns.single rfl))
-    | bits n =>
-      by_cases hn : (n == 8 || n == 16 || n == 32) = true
-      · simp only [hn, ↓reduceIte]
-        exact (PureIns.single rfl).append ((hx .X16).append (PureIns.single rfl))
-      · simp only [hn, Bool.false_eq_true, ↓reduceIte]; exact PureIns.nil
-    | _ => exact PureIns.nil
+    cases t <;> (try dsimp only [armCanonAbiXRegIns]) <;> pure_ins
+  have h3 : PureIns 3 (armCanonAbiIns t r) := by
+    cases r with
+    | reg x => exact (hx x).mono (by omega)
+    | SP =>
+      have hx16 := hx .X16
+      cases t <;> (try dsimp only [armCanonAbiIns]) <;> pure_ins
+  exact h3.emitClean
 
 private theorem armSaveRegsIns_pure :
     ∀ (rs : List Reg) (i : Nat), PureIns (3 * rs.length) (armSaveRegsIns i rs)
@@ -518,53 +591,29 @@ theorem armRet_nonpair : NonPair armFrame.ret :=
 /-! ## 4. `GprIsa` & `GprTargetExt` `PureB` and `NonPair` -/
 
 theorem armClearFlags_pureB : PureB armClearFlags :=
-  (PureIns.single rfl).emitClean (by decide)
+  (PureIns.single rfl).emitClean
 
 theorem armMov_pureB (rd rs : Reg) : PureB (armMov rd rs) := by
-  refine PureIns.emitClean (n := 1) ?_ (by decide)
-  cases rd <;> cases rs <;> exact PureIns.single rfl
+  refine PureIns.emitClean (n := 1) ?_
+  cases rd <;> cases rs <;> dsimp only [armMovIns] <;> pure_ins
 
 theorem armMovi_pureB (rd : Reg) (c : BitVec 64) : PureB (armMovi rd c) := by
-  refine PureIns.emitClean (n := 3) ?_ (by decide)
-  cases rd with
-  | reg d => exact (armMovImmI_pure d c).mono (by omega)
-  | SP => exact (armMovImmI_pure .X16 c).append (PureIns.single rfl)
+  refine PureIns.emitClean (n := 3) ?_; cases rd <;> dsimp only [armMoviIns] <;> pure_ins
 
 theorem armSetcc_pureB (rd : Reg) (c : ArmCond) : PureB (armSetcc rd c) := by
-  refine PureIns.emitClean (n := 2) ?_ (by decide)
-  cases rd with
-  | reg d => exact (PureIns.single rfl).mono (by omega)
-  | SP => exact PureIns.two rfl rfl
+  refine PureIns.emitClean (n := 2) ?_; cases rd <;> dsimp only [armSetccIns] <;> pure_ins
 
 private theorem armLoadSextTailIns_pure {k m : Nat} {rd : Reg} {setup : List Instr}
     {addr : AddrExpr} {ci : List Instr} {cl : FlagMask} (ha : isPureAddrExpr addr = true)
     (hs : PureIns k setup)
     (h : armLoadSextTailIns m rd setup addr = some (ci, cl)) : PureIns (k + 2) ci := by
-  cases rd with
-  | reg d =>
-    dsimp only [armLoadSextTailIns] at h
-    rcases Option.bind_eq_some_iff.mp h with ⟨dir, hd, hsome⟩
-    cases hsome; exact (hs.append (PureIns.single (armLoadSextDirI_pure ha hd))).mono (by omega)
-  | SP =>
-    dsimp only [armLoadSextTailIns] at h
-    rcases Option.bind_eq_some_iff.mp h with ⟨dir, hd, hsome⟩
-    cases hsome
-    exact hs.append (PureIns.two (armLoadSextDirI_pure ha hd) rfl)
+  cases rd <;> dsimp only [armLoadSextTailIns] at h <;> pure_ins h
 
 private theorem armLoadTailIns_pure {k : Nat} {t : Ty} {rd : Reg} {setup : List Instr}
     {addr : AddrExpr} {ci : List Instr} {cl : FlagMask} (ha : isPureAddrExpr addr = true)
     (hs : PureIns k setup) (h : armLoadTailIns t rd setup addr = some (ci, cl)) :
     PureIns (k + 2) ci := by
-  cases rd with
-  | reg d =>
-    dsimp only [armLoadTailIns] at h
-    rcases Option.bind_eq_some_iff.mp h with ⟨dir, hd, hsome⟩
-    cases hsome; exact (hs.append (PureIns.single (armLoadDirI_pure ha hd))).mono (by omega)
-  | SP =>
-    dsimp only [armLoadTailIns] at h
-    rcases Option.bind_eq_some_iff.mp h with ⟨dir, hd, hsome⟩
-    cases hsome
-    exact hs.append (PureIns.two (armLoadDirI_pure ha hd) rfl)
+  cases rd <;> dsimp only [armLoadTailIns] at h <;> pure_ins h
 
 private theorem armLoadSextAddrScrIns_pure {scr : List (Reg × BitVec 64)}
     {sa : Option (ScrAddr Reg)} {m n : Nat} {rd : Reg} {a : AddrArg Reg}
@@ -575,23 +624,20 @@ private theorem armLoadSextAddrScrIns_pure {scr : List (Reg × BitVec 64)}
   split at h; · cases h
   rcases Option.bind_eq_some_iff.mp h with ⟨scale, _, h⟩
   split at h; · cases h
-  rcases Option.bind_eq_some_iff.mp h with ⟨⟨ci', cl'⟩, htail, hsome⟩
+  rcases Option.bind_eq_some_iff.mp h with ⟨⟨_, _⟩, htail, hsome⟩
   cases hsome
   have hsa := armSetupAddrScr2_pure scr sa scale a
   exact armLoadSextTailIns_pure hsa.2 hsa.1 htail
 
 theorem armLoadSextAddrScr_pureB {scr sa m n rd a c cl s' sa'}
-    (h : armLoadSextAddrScr scr sa m n rd a = some (c, cl, s', sa')) : PureB c := by
-  dsimp only [armLoadSextAddrScr] at h
-  rcases Option.map_eq_some_iff.mp h with ⟨⟨ci, cl', s'', sa''⟩, h1, h2⟩
-  cases h2; exact (armLoadSextAddrScrIns_pure h1).emitClean (by decide)
+    (h : armLoadSextAddrScr scr sa m n rd a = some (c, cl, s', sa')) : PureB c :=
+  PureB.of_map4 h fun _ _ _ _ => armLoadSextAddrScrIns_pure
 
 theorem armLoadSext_pureB {m n rd a c cl}
     (h : armLoadSext m n rd a = some (c, cl)) : PureB c :=
-  PureB.of_emitCleanPair h (fun _ _ hm => by
-    dsimp only [armLoadSextIns] at hm
-    rcases Option.map_eq_some_iff.mp hm with ⟨⟨ci, cl', _, _⟩, h1, h2⟩
-    cases h2; exact armLoadSextAddrScrIns_pure h1) (by decide)
+  PureB.of_emitCleanPair h fun _ _ hm => by
+    rcases Option.map_eq_some_iff.mp hm with ⟨⟨_, _, _, _⟩, h1, h2⟩
+    cases h2; exact armLoadSextAddrScrIns_pure h1
 
 private theorem armLoadSextZextIdxAddrScrIns_pure {scr : List (Reg × BitVec 64)}
     {sa : Option (ScrAddr Reg)} {m n : Nat} {rd base idx : Reg} {sc : AddrScale} {disp : Int64}
@@ -600,151 +646,131 @@ private theorem armLoadSextZextIdxAddrScrIns_pure {scr : List (Reg × BitVec 64)
     PureIns 3 ci := by
   dsimp only [armLoadSextZextIdxAddrScrIns] at h
   split at h; · cases h
-  rcases Option.bind_eq_some_iff.mp h with ⟨scale, _, h⟩
-  rcases Option.bind_eq_some_iff.mp h with ⟨⟨setup, addr, scr1, sa1⟩, hset, h⟩
-  rcases Option.bind_eq_some_iff.mp h with ⟨⟨ci', cl'⟩, htail, hsome⟩
+  rcases Option.bind_eq_some_iff.mp h with ⟨_, _, h⟩
+  rcases Option.bind_eq_some_iff.mp h with ⟨⟨_, _, _, _⟩, hset, h⟩
+  rcases Option.bind_eq_some_iff.mp h with ⟨⟨_, _⟩, htail, hsome⟩
   cases hsome
   have hsa := armSetupAddrZextScr2_pure hset
   exact armLoadSextTailIns_pure hsa.2 hsa.1 htail
 
 theorem armLoadSextZextIdxAddrScr_pureB {scr sa m n rd base idx sc disp c cl s' sa'}
     (h : armLoadSextZextIdxAddrScr scr sa m n rd base idx sc disp = some (c, cl, s', sa')) :
-    PureB c := by
-  dsimp only [armLoadSextZextIdxAddrScr] at h
-  rcases Option.map_eq_some_iff.mp h with ⟨⟨ci, cl', s'', sa''⟩, h1, h2⟩
-  cases h2; exact (armLoadSextZextIdxAddrScrIns_pure h1).emitClean (by decide)
+    PureB c :=
+  PureB.of_map4 h fun _ _ _ _ => armLoadSextZextIdxAddrScrIns_pure
 
 theorem armLoadSextZextIdx_pureB {m n rd base idx sc disp c cl}
     (h : armLoadSextZextIdx m n rd base idx sc disp = some (c, cl)) : PureB c :=
-  PureB.of_emitCleanPair h (fun _ _ hm => by
-    dsimp only [armLoadSextZextIdxIns] at hm
-    rcases Option.map_eq_some_iff.mp hm with ⟨⟨ci, cl', _, _⟩, h1, h2⟩
-    cases h2; exact armLoadSextZextIdxAddrScrIns_pure h1) (by decide)
+  PureB.of_emitCleanPair h fun _ _ hm => by
+    rcases Option.map_eq_some_iff.mp hm with ⟨⟨_, _, _, _⟩, h1, h2⟩
+    cases h2; exact armLoadSextZextIdxAddrScrIns_pure h1
 
 private theorem armLoadAddrScrIns_pure {scr sa t rd a ci cl s' sa'}
     (h : armLoadAddrScrIns scr sa t rd a = some (ci, cl, s', sa')) : PureIns 5 ci := by
   dsimp only [armLoadAddrScrIns] at h
   rcases Option.bind_eq_some_iff.mp h with ⟨scale, _, h⟩
   split at h; · cases h
-  rcases Option.bind_eq_some_iff.mp h with ⟨⟨ci', cl'⟩, htail, hsome⟩
+  rcases Option.bind_eq_some_iff.mp h with ⟨⟨_, _⟩, htail, hsome⟩
   cases hsome
   have hsa := armSetupAddrScr2_pure scr sa scale a
   exact armLoadTailIns_pure hsa.2 hsa.1 htail
 
 theorem armLoadAddrScr_pureB {scr sa t rd a c cl s' sa'}
-    (h : armLoadAddrScr scr sa t rd a = some (c, cl, s', sa')) : PureB c := by
-  dsimp only [armLoadAddrScr] at h
-  rcases Option.map_eq_some_iff.mp h with ⟨⟨ci, cl', s'', sa''⟩, h1, h2⟩
-  cases h2; exact (armLoadAddrScrIns_pure h1).emitClean (by decide)
+    (h : armLoadAddrScr scr sa t rd a = some (c, cl, s', sa')) : PureB c :=
+  PureB.of_map4 h fun _ _ _ _ => armLoadAddrScrIns_pure
 
 theorem armLoadScr_pureB {scr t rd a c cl s'}
-    (h : armLoadScr scr t rd a = some (c, cl, s')) : PureB c := by
-  dsimp only [armLoadScr, armLoadScrIns] at h
-  rcases Option.map_eq_some_iff.mp h with ⟨⟨ci, cl', s''⟩, hm, h2⟩
-  rcases Option.map_eq_some_iff.mp hm with ⟨⟨ci', cl'', s''', sa'''⟩, h1, h3⟩
-  cases h2; cases h3; exact (armLoadAddrScrIns_pure h1).emitClean (by decide)
+    (h : armLoadScr scr t rd a = some (c, cl, s')) : PureB c :=
+  PureB.of_map3 h fun _ _ _ hm => by
+    rcases Option.map_eq_some_iff.mp hm with ⟨⟨_, _, _, _⟩, h1, h2⟩
+    cases h2; exact armLoadAddrScrIns_pure h1
 
 theorem armLoad_pureB {t rd a c cl} (h : armLoad t rd a = some (c, cl)) : PureB c :=
-  PureB.of_emitCleanPair h (fun _ _ hm => by
-    dsimp only [armLoadIns] at hm
-    rcases Option.map_eq_some_iff.mp hm with ⟨⟨ci, cl', _, _⟩, h1, h2⟩
-    cases h2; exact armLoadAddrScrIns_pure h1) (by decide)
+  PureB.of_emitCleanPair h fun _ _ hm => by
+    rcases Option.map_eq_some_iff.mp hm with ⟨⟨_, _, _, _⟩, h1, h2⟩
+    cases h2; exact armLoadAddrScrIns_pure h1
 
 private theorem armLoadZextIdxAddrScrIns_pure {scr sa t rd base idx sc disp ci cl s' sa'}
     (h : armLoadZextIdxAddrScrIns scr sa t rd base idx sc disp = some (ci, cl, s', sa')) :
     PureIns 3 ci := by
   dsimp only [armLoadZextIdxAddrScrIns] at h
-  rcases Option.bind_eq_some_iff.mp h with ⟨scale, _, h⟩
-  rcases Option.bind_eq_some_iff.mp h with ⟨⟨setup, addr, scr1, sa1⟩, hset, h⟩
-  rcases Option.bind_eq_some_iff.mp h with ⟨⟨ci', cl'⟩, htail, hsome⟩
+  rcases Option.bind_eq_some_iff.mp h with ⟨_, _, h⟩
+  rcases Option.bind_eq_some_iff.mp h with ⟨⟨_, _, _, _⟩, hset, h⟩
+  rcases Option.bind_eq_some_iff.mp h with ⟨⟨_, _⟩, htail, hsome⟩
   cases hsome
   have hsa := armSetupAddrZextScr2_pure hset
   exact armLoadTailIns_pure hsa.2 hsa.1 htail
 
 theorem armLoadZextIdxAddrScr_pureB {scr sa t rd base idx sc disp c cl s' sa'}
-    (h : armLoadZextIdxAddrScr scr sa t rd base idx sc disp = some (c, cl, s', sa')) : PureB c := by
-  dsimp only [armLoadZextIdxAddrScr] at h
-  rcases Option.map_eq_some_iff.mp h with ⟨⟨ci, cl', s'', sa''⟩, h1, h2⟩
-  cases h2; exact (armLoadZextIdxAddrScrIns_pure h1).emitClean (by decide)
+    (h : armLoadZextIdxAddrScr scr sa t rd base idx sc disp = some (c, cl, s', sa')) :
+    PureB c :=
+  PureB.of_map4 h fun _ _ _ _ => armLoadZextIdxAddrScrIns_pure
 
 theorem armLoadZextIdxScr_pureB {scr t rd base idx sc disp c cl s'}
-    (h : armLoadZextIdxScr scr t rd base idx sc disp = some (c, cl, s')) : PureB c := by
-  dsimp only [armLoadZextIdxScr, armLoadZextIdxScrIns] at h
-  rcases Option.map_eq_some_iff.mp h with ⟨⟨ci, cl', s''⟩, hm, h2⟩
-  rcases Option.map_eq_some_iff.mp hm with ⟨⟨ci', cl'', s''', sa'''⟩, h1, h3⟩
-  cases h2; cases h3; exact (armLoadZextIdxAddrScrIns_pure h1).emitClean (by decide)
+    (h : armLoadZextIdxScr scr t rd base idx sc disp = some (c, cl, s')) : PureB c :=
+  PureB.of_map3 h fun _ _ _ hm => by
+    rcases Option.map_eq_some_iff.mp hm with ⟨⟨_, _, _, _⟩, h1, h2⟩
+    cases h2; exact armLoadZextIdxAddrScrIns_pure h1
 
 theorem armLoadZextIdx_pureB {t rd base idx sc disp c cl}
     (h : armLoadZextIdx t rd base idx sc disp = some (c, cl)) : PureB c :=
-  PureB.of_emitCleanPair h (fun _ _ hm => by
-    dsimp only [armLoadZextIdxIns] at hm
-    rcases Option.map_eq_some_iff.mp hm with ⟨⟨ci, cl', _, _⟩, h1, h2⟩
-    cases h2; exact armLoadZextIdxAddrScrIns_pure h1) (by decide)
+  PureB.of_emitCleanPair h fun _ _ hm => by
+    rcases Option.map_eq_some_iff.mp hm with ⟨⟨_, _, _, _⟩, h1, h2⟩
+    cases h2; exact armLoadZextIdxAddrScrIns_pure h1
 
 private theorem armStoreAddrScrIns_pure {scr sa t pa a ci cl s' sa'}
     (h : armStoreAddrScrIns scr sa t pa a = some (ci, cl, s', sa')) : PureIns 6 ci := by
   dsimp only [armStoreAddrScrIns] at h
   rcases Option.bind_eq_some_iff.mp h with ⟨scale, _, h⟩
   split at h; · cases h
-  rcases Option.bind_eq_some_iff.mp h with ⟨⟨vs, rx, scr1⟩, hval, h⟩
-  rcases Option.bind_eq_some_iff.mp h with ⟨dir, hd, hsome⟩
-  cases hsome
+  rcases Option.bind_eq_some_iff.mp h with ⟨⟨_, _, scr1⟩, hval, h⟩
+  rcases Option.bind_eq_some_iff.mp h with ⟨_, hd, hsome⟩
   have hv := armStoreValInScr_pure hval
-  have ha := armSetupAddrScr2_pure scr1 sa scale a
-  exact ((hv.append ha.1).append (PureIns.single (armStoreDirI_pure ha.2 hd))).mono (by omega)
+  have ⟨ha1, ha2⟩ := armSetupAddrScr2_pure scr1 sa scale a
+  pure_ins hsome
 
 theorem armStoreAddrScr_pureB {scr sa t pa a c cl s' sa'}
-    (h : armStoreAddrScr scr sa t pa a = some (c, cl, s', sa')) : PureB c := by
-  dsimp only [armStoreAddrScr] at h
-  rcases Option.map_eq_some_iff.mp h with ⟨⟨ci, cl', s'', sa''⟩, h1, h2⟩
-  cases h2; exact (armStoreAddrScrIns_pure h1).emitClean (by decide)
+    (h : armStoreAddrScr scr sa t pa a = some (c, cl, s', sa')) : PureB c :=
+  PureB.of_map4 h fun _ _ _ _ => armStoreAddrScrIns_pure
 
 theorem armStoreScr_pureB {scr t pa a c cl s'}
-    (h : armStoreScr scr t pa a = some (c, cl, s')) : PureB c := by
-  dsimp only [armStoreScr, armStoreScrIns] at h
-  rcases Option.map_eq_some_iff.mp h with ⟨⟨ci, cl', s''⟩, hm, h2⟩
-  rcases Option.map_eq_some_iff.mp hm with ⟨⟨ci', cl'', s''', sa'''⟩, h1, h3⟩
-  cases h2; cases h3; exact (armStoreAddrScrIns_pure h1).emitClean (by decide)
+    (h : armStoreScr scr t pa a = some (c, cl, s')) : PureB c :=
+  PureB.of_map3 h fun _ _ _ hm => by
+    rcases Option.map_eq_some_iff.mp hm with ⟨⟨_, _, _, _⟩, h1, h2⟩
+    cases h2; exact armStoreAddrScrIns_pure h1
 
 theorem armStore_pureB {t pa a c cl} (h : armStore t pa a = some (c, cl)) : PureB c :=
-  PureB.of_emitCleanPair h (fun _ _ hm => by
-    dsimp only [armStoreIns] at hm
-    rcases Option.map_eq_some_iff.mp hm with ⟨⟨ci, cl', _, _⟩, h1, h2⟩
-    cases h2; exact armStoreAddrScrIns_pure h1) (by decide)
+  PureB.of_emitCleanPair h fun _ _ hm => by
+    rcases Option.map_eq_some_iff.mp hm with ⟨⟨_, _, _, _⟩, h1, h2⟩
+    cases h2; exact armStoreAddrScrIns_pure h1
 
 private theorem armStoreZextIdxAddrScrIns_pure {scr sa t pa base idx sc disp ci cl s' sa'}
     (h : armStoreZextIdxAddrScrIns scr sa t pa base idx sc disp = some (ci, cl, s', sa')) :
     PureIns 4 ci := by
   dsimp only [armStoreZextIdxAddrScrIns] at h
-  rcases Option.bind_eq_some_iff.mp h with ⟨scale, _, h⟩
-  rcases Option.bind_eq_some_iff.mp h with ⟨⟨setup, addr, scr1, sa1⟩, hset, h⟩
-  rcases Option.bind_eq_some_iff.mp h with ⟨⟨vs, rx, scr2⟩, hval, h⟩
-  rcases Option.bind_eq_some_iff.mp h with ⟨dir, hd, hsome⟩
-  cases hsome
-  have ha := armSetupAddrZextScr2_pure hset
+  rcases Option.bind_eq_some_iff.mp h with ⟨_, _, h⟩
+  rcases Option.bind_eq_some_iff.mp h with ⟨⟨_, _, _, _⟩, hset, h⟩
+  rcases Option.bind_eq_some_iff.mp h with ⟨⟨_, _, _⟩, hval, h⟩
+  rcases Option.bind_eq_some_iff.mp h with ⟨_, hd, hsome⟩
+  have ⟨ha1, ha2⟩ := armSetupAddrZextScr2_pure hset
   have hv := armStoreValInScr_pure hval
-  exact ((hv.append ha.1).append (PureIns.single (armStoreDirI_pure ha.2 hd))).mono (by omega)
+  pure_ins hsome
 
 theorem armStoreZextIdxAddrScr_pureB {scr sa t pa base idx sc disp c cl s' sa'}
     (h : armStoreZextIdxAddrScr scr sa t pa base idx sc disp = some (c, cl, s', sa')) :
-    PureB c := by
-  dsimp only [armStoreZextIdxAddrScr] at h
-  rcases Option.map_eq_some_iff.mp h with ⟨⟨ci, cl', s'', sa''⟩, h1, h2⟩
-  cases h2; exact (armStoreZextIdxAddrScrIns_pure h1).emitClean (by decide)
+    PureB c :=
+  PureB.of_map4 h fun _ _ _ _ => armStoreZextIdxAddrScrIns_pure
 
 theorem armStoreZextIdxScr_pureB {scr t pa base idx sc disp c cl s'}
-    (h : armStoreZextIdxScr scr t pa base idx sc disp = some (c, cl, s')) : PureB c := by
-  dsimp only [armStoreZextIdxScr, armStoreZextIdxScrIns] at h
-  rcases Option.map_eq_some_iff.mp h with ⟨⟨ci, cl', s''⟩, hm, h2⟩
-  rcases Option.map_eq_some_iff.mp hm with ⟨⟨ci', cl'', s''', sa'''⟩, h1, h3⟩
-  cases h2; cases h3; exact (armStoreZextIdxAddrScrIns_pure h1).emitClean (by decide)
+    (h : armStoreZextIdxScr scr t pa base idx sc disp = some (c, cl, s')) : PureB c :=
+  PureB.of_map3 h fun _ _ _ hm => by
+    rcases Option.map_eq_some_iff.mp hm with ⟨⟨_, _, _, _⟩, h1, h2⟩
+    cases h2; exact armStoreZextIdxAddrScrIns_pure h1
 
 theorem armStoreZextIdx_pureB {t pa base idx sc disp c cl}
     (h : armStoreZextIdx t pa base idx sc disp = some (c, cl)) : PureB c :=
-  PureB.of_emitCleanPair h (fun _ _ hm => by
-    dsimp only [armStoreZextIdxIns] at hm
-    rcases Option.map_eq_some_iff.mp hm with ⟨⟨ci, cl', _, _⟩, h1, h2⟩
-    cases h2; exact armStoreZextIdxAddrScrIns_pure h1) (by decide)
+  PureB.of_emitCleanPair h fun _ _ hm => by
+    rcases Option.map_eq_some_iff.mp hm with ⟨⟨_, _, _, _⟩, h1, h2⟩
+    cases h2; exact armStoreZextIdxAddrScrIns_pure h1
 
 /-! ### Helper Bounds for Arithmetic, Logic, Shift, Compare, Select, and LEA -/
 
@@ -752,178 +778,24 @@ private theorem PureIns.pad {m : Nat} (n : Nat) {is : List Instr}
     (h : PureIns m is) (hmn : m ≤ n := by omega) : PureIns n is :=
   PureIns.mono hmn h
 
-theorem armBinDirI_pure (k : ArmBinK) (w : RegWidth) (d ra rb : XReg) :
-    isPureInstr (armBinDirI k w d ra rb) = true := by
-  cases k <;> rfl
-
-theorem armLogicImmDirI_pure {k : ArmBinK} {w : RegWidth} {d ra : XReg} {imm : Int64}
-    {ins : Instr} (h : armLogicImmDirI k w d ra imm = some ins) : isPureInstr ins = true := by
-  cases k with
-  | and | or | xor => cases h; rfl
-  | add | sub | mul => cases h
-
 private theorem armMulRegImmScrIns_pure (scr : List (Reg × BitVec 64)) {n : Nat}
     (w : RegWidth) (d r : XReg) (imm : BitVec n) :
     PureIns 3 (armMulRegImmScrIns scr w d r imm).1 := by
-  dsimp only [armMulRegImmScrIns]
-  split
-  · exact PureIns.pad 3 (armMovImmI_pure d 0#64)
-  · split
-    · exact PureIns.pad 3 (PureIns.single rfl)
-    · split
-      · split
-        · exact PureIns.pad 3 (PureIns.single rfl)
-        · exact PureIns.pad 3 (PureIns.single rfl)
-      · split
-        · exact PureIns.pad 3 (PureIns.single rfl)
-        · exact PureIns.append (armMovImmScr_pure scr .X17 (imm.setWidth 64))
-            (PureIns.single (armBinDirI_pure .mul w d r .X17))
+  dsimp only [armMulRegImmScrIns]; pure_ins
 
-private theorem armBinFallback_pure {scr : List (Reg × BitVec 64)} {k : ArmBinK}
-    {w : RegWidth} {n : Nat} {d : XReg} {pa pb : PArg Reg Empty ArmCond (.bits n)}
-    {ci : List Instr} {cl : FlagMask} {scr' : List (Reg × BitVec 64)}
-    (h : (do let (ca, ra, scr1) ← armArgInScr scr .X16 pa
-             let (cb, rb, scr2) ← armArgInScr scr1 .X17 pb
-             some (ca ++ cb ++ [armBinDirI k w d ra rb], maskNone, scr2)) =
-         some (ci, cl, scr')) : PureIns 5 ci := by
-  rcases Option.bind_eq_some_iff.mp h with ⟨⟨ca, ra, scr1⟩, h1, h⟩
-  rcases Option.bind_eq_some_iff.mp h with ⟨⟨cb, rb, scr2⟩, h2, hsome⟩
-  cases hsome
-  exact ((armArgInScr_pure h1).append (armArgInScr_pure h2)).append
-    (PureIns.single (armBinDirI_pure k w d ra rb))
-
-private theorem armBinArg1Imm_pure {scr : List (Reg × BitVec 64)} {k : ArmBinK}
-    {w : RegWidth} {n : Nat} {d ra : XReg} {tmp : XReg} {p : PArg Reg Empty ArmCond (.bits n)}
-    {ci : List Instr} {cl : FlagMask} {scr' : List (Reg × BitVec 64)}
-    (h : (do let (cb', rb, scr') ← armArgInScr scr tmp p
-             some (cb' ++ [armBinDirI k w d ra rb], maskNone, scr')) = some (ci, cl, scr')) :
-    PureIns 5 ci := by
-  rcases Option.bind_eq_some_iff.mp h with ⟨⟨cb', rb, scr''⟩, h1, h2⟩
-  cases h2
-  exact PureIns.pad 5 ((armArgInScr_pure h1).append (PureIns.single (armBinDirI_pure k w d ra rb)))
-
-private theorem armBinArg2Imm_pure {scr : List (Reg × BitVec 64)} {k : ArmBinK}
-    {w : RegWidth} {n : Nat} {d rb : XReg} {tmp : XReg} {p : PArg Reg Empty ArmCond (.bits n)}
-    {ci : List Instr} {cl : FlagMask} {scr' : List (Reg × BitVec 64)}
-    (h : (do let (ca', ra, scr') ← armArgInScr scr tmp p
-             some (ca' ++ [armBinDirI k w d ra rb], maskNone, scr')) = some (ci, cl, scr')) :
-    PureIns 5 ci := by
-  rcases Option.bind_eq_some_iff.mp h with ⟨⟨ca', ra, scr''⟩, h1, h2⟩
-  cases h2
-  exact PureIns.pad 5 ((armArgInScr_pure h1).append (PureIns.single (armBinDirI_pure k w d ra rb)))
-
-private theorem armBinLogicImmR_pure {scr : List (Reg × BitVec 64)} {k : ArmBinK}
-    {w : RegWidth} {n : Nat} {d ra : XReg} {cb : BitVec n}
-    {ci : List Instr} {cl : FlagMask} {scr' : List (Reg × BitVec 64)}
-    (h : (let c64 := cb.setWidth 64
-          if armIsValidLogicalImm w c64 then do
-            let dir ← armLogicImmDirI k w d ra (Int64.ofBitVec c64)
-            some ([dir], maskNone, scr)
-          else if (n == 8 || n == 16) && armIsValidLogicalImm .W32 (cb.signExtend 64) then do
-            let dir ← armLogicImmDirI k .W32 d ra (Int64.ofBitVec (cb.signExtend 64))
-            some ([dir], maskNone, scr)
-          else do
-            let (cb', rb, scr') ← armArgInScr scr .X17 (.imm cb)
-            some (cb' ++ [armBinDirI k w d ra rb], maskNone, scr')) = some (ci, cl, scr')) :
-    PureIns 5 ci := by
-  dsimp only at h
-  split at h
-  · rcases Option.bind_eq_some_iff.mp h with ⟨dir, hd, hs⟩; cases hs
-    exact PureIns.pad 5 (PureIns.single (armLogicImmDirI_pure hd))
-  · split at h
-    · rcases Option.bind_eq_some_iff.mp h with ⟨dir, hd, hs⟩; cases hs
-      exact PureIns.pad 5 (PureIns.single (armLogicImmDirI_pure hd))
-    · exact armBinArg1Imm_pure h
-
-private theorem armBinLogicImmL_pure {scr : List (Reg × BitVec 64)} {k : ArmBinK}
-    {w : RegWidth} {n : Nat} {d rb : XReg} {ca : BitVec n}
-    {ci : List Instr} {cl : FlagMask} {scr' : List (Reg × BitVec 64)}
-    (h : (let c64 := ca.setWidth 64
-          if armIsValidLogicalImm w c64 then do
-            let dir ← armLogicImmDirI k w d rb (Int64.ofBitVec c64)
-            some ([dir], maskNone, scr)
-          else if (n == 8 || n == 16) && armIsValidLogicalImm .W32 (ca.signExtend 64) then do
-            let dir ← armLogicImmDirI k .W32 d rb (Int64.ofBitVec (ca.signExtend 64))
-            some ([dir], maskNone, scr)
-          else do
-            let (ca', ra, scr') ← armArgInScr scr .X16 (.imm ca)
-            some (ca' ++ [armBinDirI k w d ra rb], maskNone, scr')) = some (ci, cl, scr')) :
-    PureIns 5 ci := by
-  dsimp only at h
-  split at h
-  · rcases Option.bind_eq_some_iff.mp h with ⟨dir, hd, hs⟩; cases hs
-    exact PureIns.pad 5 (PureIns.single (armLogicImmDirI_pure hd))
-  · split at h
-    · rcases Option.bind_eq_some_iff.mp h with ⟨dir, hd, hs⟩; cases hs
-      exact PureIns.pad 5 (PureIns.single (armLogicImmDirI_pure hd))
-    · exact armBinArg2Imm_pure h
-
-private theorem armBinAddSubImmR_pure {scr : List (Reg × BitVec 64)} {isSub : Bool} {k : ArmBinK}
-    {w : RegWidth} {n : Nat} {d ra tmp : XReg} {cb : BitVec n}
-    {p : PArg Reg Empty ArmCond (.bits n)}
-    {ci : List Instr} {cl : FlagMask} {scr' : List (Reg × BitVec 64)}
-    (h : (match armAddSubImmI? isSub w d ra cb with
-          | some dir => some ([dir], maskNone, scr)
-          | none => do
-            let (cb', rb, scr') ← armArgInScr scr tmp p
-            some (cb' ++ [armBinDirI k w d ra rb], maskNone, scr')) = some (ci, cl, scr')) :
-    PureIns 5 ci := by
-  cases hm : armAddSubImmI? isSub w d ra cb with
-  | some dir =>
-    rw [hm] at h; cases h; exact PureIns.pad 5 (PureIns.single (armAddSubImmI?_pure hm))
-  | none => rw [hm] at h; exact armBinArg1Imm_pure h
-
-private theorem armBinAddSubImmL_pure {scr : List (Reg × BitVec 64)} {isSub : Bool} {k : ArmBinK}
-    {w : RegWidth} {n : Nat} {d rb tmp : XReg} {ca : BitVec n}
-    {p : PArg Reg Empty ArmCond (.bits n)}
-    {ci : List Instr} {cl : FlagMask} {scr' : List (Reg × BitVec 64)}
-    (h : (match armAddSubImmI? isSub w d rb ca with
-          | some dir => some ([dir], maskNone, scr)
-          | none => do
-            let (ca', ra, scr') ← armArgInScr scr tmp p
-            some (ca' ++ [armBinDirI k w d ra rb], maskNone, scr')) = some (ci, cl, scr')) :
-    PureIns 5 ci := by
-  cases hm : armAddSubImmI? isSub w d rb ca with
-  | some dir =>
-    rw [hm] at h; cases h; exact PureIns.pad 5 (PureIns.single (armAddSubImmI?_pure hm))
-  | none => rw [hm] at h; exact armBinArg2Imm_pure h
-
-private theorem armBinSubZeroL_pure {scr : List (Reg × BitVec 64)} {w : RegWidth} {n : Nat}
-    {d rb : XReg} {ca : BitVec n}
-    {ci : List Instr} {cl : FlagMask} {scr' : List (Reg × BitVec 64)}
-    (h : (if ca == 0#n then
-            some ([armIselInsI (.SUB_s (zr d w) (xzr w) (sh rb))], maskNone, scr)
-          else if ca == ~~~0#n then
-            some ([armIselInsI (.ORN_s (zr d w) (xzr w) (sh rb))], maskNone, scr)
-          else do
-            let (ca', ra, scr') ← armArgInScr scr .X16 (.imm ca)
-            some (ca' ++ [armBinDirI .sub w d ra rb], maskNone, scr')) = some (ci, cl, scr')) :
-    PureIns 5 ci := by
-  split at h
-  · cases h; exact PureIns.pad 5 (PureIns.single rfl)
-  · split at h
-    · cases h; exact PureIns.pad 5 (PureIns.single rfl)
-    · exact armBinArg2Imm_pure h
+macro_rules
+  | `(tactic| pure_ins_raw) => `(tactic| exact armMulRegImmScrIns_pure _ _ _ _ _)
 
 theorem armBinOpScrIns_pure {scr : List (Reg × BitVec 64)} {k : ArmBinK} {n : Nat}
     {pa pb : PArg Reg Empty ArmCond (.bits n)} {d : XReg}
     {ci : List Instr} {cl : FlagMask} {scr' : List (Reg × BitVec 64)}
     (h : armBinOpScrIns scr k n pa pb d = some (ci, cl, scr')) : PureIns 5 ci := by
   dsimp only [armBinOpScrIns] at h
-  split at h
-  · cases h
-  · cases k <;> cases pa <;> cases pb <;> try exact ‹Empty›.elim
-    all_goals try cases ‹Reg›
-    all_goals try cases ‹Reg›
-    all_goals try exact armBinFallback_pure h
-    all_goals
-      first
-      | exact armBinLogicImmR_pure h
-      | exact armBinLogicImmL_pure h
-      | exact armBinAddSubImmR_pure h
-      | exact armBinAddSubImmL_pure h
-      | exact armBinSubZeroL_pure h
-      | (cases h; exact PureIns.pad 5 (armMulRegImmScrIns_pure _ _ _ _ _))
+  split at h; · cases h
+  cases k <;> cases pa <;> cases pb <;> try (apply empty_elim_pure; assumption)
+  all_goals try cases ‹Reg›
+  all_goals try cases ‹Reg›
+  all_goals pure_ins h
 
 theorem NonPair.of_emitClean {is : List Instr} (hne : is ≠ [])
     (hnp : ∀ i ∈ is, pairCand? (.instr i) = none) : NonPair (emitClean is) := by
@@ -1035,331 +907,66 @@ theorem armCmpFinish_pure {cmpIns : Instr} {c : ArmCond}
     {pd : PDst Reg Empty ArmCond .bool} {ci : List Instr} {cl : FlagMask}
     (hc : isPureInstr cmpIns = true) (h : armCmpFinish cmpIns c pd = some (ci, cl)) :
     PureIns 3 ci := by
-  dsimp only [armCmpFinish] at h
-  cases pd with
-  | vec v => exact v.elim
-  | flag f =>
-    dsimp only at h
-    by_cases hf : (f == c) = true
-    · simp only [hf, ↓reduceIte, Option.some.injEq] at h
-      cases h; exact PureIns.pad 3 (PureIns.single hc)
-    · simp only [hf, Bool.false_eq_true, ↓reduceIte] at h; cases h
-  | gpr r =>
-    cases r with
-    | reg d => cases h; exact PureIns.pad 3 (PureIns.two hc rfl)
-    | SP => cases h
+  dsimp only [armCmpFinish] at h; cases pd <;> try cases ‹Reg›
+  all_goals pure_ins h
 
 private theorem armShiftedCmp?_pureB {o w ra rb sh n lhsShift pd c cl}
-    (h : armShiftedCmp? o w ra rb sh n lhsShift pd = some (c, cl)) : PureB c := by
-  dsimp only [armShiftedCmp?] at h
-  rcases Option.map_eq_some_iff.mp h with ⟨⟨ci, cl'⟩, h1, h2⟩
-  cases h2
-  dsimp only [armShiftedCmpIns] at h1
-  by_cases hn : (!n.blt w) = true
-  · simp only [hn, ↓reduceIte] at h1; cases h1
-  · simp only [hn, Bool.false_eq_true, ↓reduceIte] at h1
-    cases hw : armShiftWidth? w with
-    | none => simp [hw] at h1
-    | some rw =>
-      cases ha : armRegX? ra with
-      | none => simp [hw, ha] at h1
-      | some a =>
-        cases hb : armRegX? rb with
-        | none => simp [hw, ha, hb] at h1
-        | some b =>
-          simp only [hw, ha, hb] at h1
-          cases lhsShift
-          · exact (armCmpFinish_pure (by cases sh <;> rfl) h1).emitClean (by decide)
-          · exact (armCmpFinish_pure (by cases sh <;> rfl) h1).emitClean (by decide)
+    (h : armShiftedCmp? o w ra rb sh n lhsShift pd = some (c, cl)) : PureB c :=
+  PureB.of_emitCleanPair h fun _ _ h1 => by
+    dsimp only [armShiftedCmpIns] at h1
+    split at h1; · cases h1
+    cases hw : armShiftWidth? w <;> rw [hw] at h1; · cases h1
+    cases ha : armRegX? ra <;> rw [ha] at h1; · cases h1
+    cases hb : armRegX? rb <;> rw [hb] at h1; · cases h1
+    cases lhsShift <;> exact armCmpFinish_pure (by cases sh <;> rfl) h1
 
 theorem armShiftCmp_pureB {o w ra rb sh n lhsShift pd c cl}
-    (h : armShiftCmp o w ra rb sh n lhsShift pd = some (c, cl)) : PureB c := by
-  dsimp only [armShiftCmp] at h
-  exact armShiftedCmp?_pureB h
-
-private theorem armCcmpImm5?_pure {m : Nat} {w : RegWidth} {rx : XReg} {cb : BitVec m}
-    {nzcv : Nat} {cond : ArmCond} {ins : Instr}
-    (h : armCcmpImm5? w rx cb nzcv cond = some ins) : isPureInstr ins = true := by
-  dsimp only [armCcmpImm5?] at h
-  by_cases h1 : (cb.toNat.blt 32) = true
-  · simp only [h1, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
-  · simp only [h1, Bool.false_eq_true, ↓reduceIte] at h
-    by_cases h2 : (cb != 0#m && (-cb).toNat.blt 32) = true
-    · simp only [h2, ↓reduceIte, Option.some.injEq] at h; subst h; rfl
-    · simp only [h2, Bool.false_eq_true, ↓reduceIte] at h; cases h
+    (h : armShiftCmp o w ra rb sh n lhsShift pd = some (c, cl)) : PureB c :=
+  armShiftedCmp?_pureB h
 
 theorem armCcmp_pureB {prevCond isOr co n pa pb dstCond c cl}
     (h : armCcmp prevCond isOr co n pa pb = some (dstCond, c, cl)) : PureB c := by
-  dsimp only [armCcmp] at h
-  rcases Option.map_eq_some_iff.mp h with ⟨⟨dst', ci, cl'⟩, h1, h2⟩
-  cases h2
-  dsimp only [armCcmpIns] at h1
-  by_cases hn : (n == 32 || n == 64) = true
-  · simp only [hn, Bool.not_true] at h1
-    cases pa with
-    | vec v => exact v.elim
-    | imm ca =>
-      cases pb with
-      | vec v => exact v.elim
-      | imm _ => cases h1
-      | gpr r =>
-        cases r with
-        | SP => cases h1
-        | reg ry =>
-          dsimp only at h1
-          cases hci : armCcmpImm5? (armWidthOf n) ry ca
-              (if isOr then armNzcvTrue (armCmpCond co.swap) else armNzcvFalse (armCmpCond co.swap))
-              (if isOr then armNegCond prevCond else prevCond) with
-          | some ins =>
-            simp only [hci, Option.map_some] at h1
-            rcases h1 with ⟨_, rfl, _⟩
-            exact (PureIns.single (armCcmpImm5?_pure hci)).emitClean (by decide)
-          | none => simp only [hci, Option.map_none] at h1; cases h1
-    | gpr ra =>
-      cases ra with
-      | SP =>
-        cases pb with
-        | vec v => exact v.elim
-        | gpr r => cases r <;> cases h1
-        | imm _ => cases h1
-      | reg rx =>
-        cases pb with
-        | vec v => exact v.elim
-        | gpr rb =>
-          cases rb with
-          | SP => cases h1
-          | reg ry =>
-            simp only at h1
-            rcases h1 with ⟨_, rfl, _⟩
-            exact (PureIns.single rfl).emitClean (by decide)
-        | imm cb =>
-          dsimp only at h1
-          cases hci : armCcmpImm5? (armWidthOf n) rx cb
-              (if isOr then armNzcvTrue (armCmpCond co) else armNzcvFalse (armCmpCond co))
-              (if isOr then armNegCond prevCond else prevCond) with
-          | some ins =>
-            simp only [hci, Option.map_some] at h1
-            rcases h1 with ⟨_, rfl, _⟩
-            exact (PureIns.single (armCcmpImm5?_pure hci)).emitClean (by decide)
-          | none => simp only [hci, Option.map_none] at h1; cases h1
-  · simp only [hn, Bool.not_false, ↓reduceIte] at h1; cases h1
+  rcases Option.map_eq_some_iff.mp h with ⟨⟨_, ci, _⟩, h1, h2⟩
+  cases h2; refine PureIns.emitClean (n := 1) ?_
+  dsimp only [armCcmpIns] at h1; split at h1; · cases h1
+  cases pa <;> cases pb <;> try (apply empty_elim_pure; assumption)
+  all_goals try cases ‹Reg›
+  all_goals try cases ‹Reg›
+  all_goals pure_ins h1
 
 theorem armSelectNeg_pureB {n pc rx negFirst rd c cl}
-    (h : armSelectNeg n pc rx negFirst rd = some (c, cl)) : PureB c := by
-  dsimp only [armSelectNeg] at h
-  rcases Option.map_eq_some_iff.mp h with ⟨⟨ci, cl'⟩, h1, h2⟩
-  cases h2
-  dsimp only [armSelectNegIns] at h1
-  split at h1
-  · cases h1
-  · cases rx with
-    | SP => cases h1
-    | reg x =>
-      cases rd with
-      | SP => cases h1
-      | reg d =>
-        dsimp only at h1
-        cases pc with
-        | vec v => exact v.elim
-        | flag f => cases h1; exact (PureIns.single rfl).emitClean (by decide)
-        | gpr r =>
-          cases r with
-          | SP => cases h1
-          | reg _ => cases h1; exact (PureIns.two rfl rfl).emitClean (by decide)
-        | imm b =>
-          cases b <;> cases negFirst <;> dsimp only at h1 <;> cases h1 <;>
-            exact (PureIns.single rfl).emitClean (by decide)
+    (h : armSelectNeg n pc rx negFirst rd = some (c, cl)) : PureB c :=
+  PureB.of_emitCleanPair h (n := 2) fun _ _ h1 => by
+    dsimp only [armSelectNegIns] at h1; split at h1; · cases h1
+    cases rx <;> cases rd <;> cases pc <;> try (apply empty_elim_pure; assumption)
+    all_goals try cases ‹Reg›
+    all_goals try cases ‹Bool› <;> cases negFirst
+    all_goals pure_ins h1
 
 theorem armMulHi_pureB {isSigned n pa pb rd c cl}
-    (h : armMulHi isSigned n pa pb rd = some (c, cl)) : PureB c := by
-  dsimp only [armMulHi] at h
-  rcases Option.map_eq_some_iff.mp h with ⟨⟨ci, cl'⟩, h1, h2⟩
-  cases h2
-  dsimp only [armMulHiIns] at h1
-  split at h1
-  · cases h1
-  · cases rd with
-    | SP => cases h1
-    | reg d =>
-      dsimp only at h1
-      cases ha : armArgInIns .X16 pa with
-      | none => simp [ha] at h1
-      | some pa' =>
-        rcases pa' with ⟨ca, ra⟩
-        simp only [ha] at h1
-        cases hb : armArgInIns .X17 pb with
-        | none => simp [hb] at h1
-        | some p =>
-          rcases p with ⟨cb, rb⟩
-          simp only [hb] at h1
-          by_cases hn32 : (n == 32) = true
-          · simp only [hn32, ↓reduceIte] at h1; cases h1
-            refine (PureIns.mono (n := 6) (by omega)
-              (((armArgInIns_pure ha).append (armArgInIns_pure hb)).append
-                (PureIns.two ?_ rfl))).emitClean (by decide)
-            cases isSigned <;> rfl
-          · simp only [hn32, Bool.false_eq_true, ↓reduceIte] at h1; cases h1
-            refine (PureIns.mono (n := 6) (by omega)
-              (((armArgInIns_pure ha).append (armArgInIns_pure hb)).append
-                (PureIns.single ?_))).emitClean (by decide)
-            cases isSigned <;> rfl
-
-theorem armExt32I_pure (signed : Bool) (w : Nat) (d s : XReg) :
-    isPureInstr (armExt32I signed w d s) = true := by
-  dsimp only [armExt32I]
-  repeat (first | rfl | (split <;> try (cases signed <;> rfl)))
-
-private theorem armMovImmI_append5 {d : XReg} {c : BitVec 64} {rest : List Instr}
-    (hr : PureIns 5 rest) : PureIns 7 (armMovImmI d c ++ rest) :=
-  (armMovImmI_pure d c).append hr
+    (h : armMulHi isSigned n pa pb rd = some (c, cl)) : PureB c :=
+  PureB.of_emitCleanPair h (n := 6) fun _ _ h1 => by
+    dsimp only [armMulHiIns] at h1; split at h1; · cases h1
+    cases rd <;> cases isSigned <;> pure_ins h1
 
 theorem armTestDirectIns_pure {w : Nat} {pa pb : PArg Reg Empty ArmCond (.bits w)}
     {ci : List Instr} (h : armTestDirectIns w pa pb = some ci) : PureIns 7 ci := by
   dsimp only [armTestDirectIns] at h
-  by_cases hw : (w == 32 || w == 64) = true
-  · simp only [hw, ↓reduceIte] at h
-    cases pa with
-    | vec v => exact v.elim
-    | imm ca =>
-      cases pb with
-      | vec v => exact v.elim
-      | gpr r2 =>
-        cases r2 with
-        | SP => cases h
-        | reg ry =>
-          dsimp only at h
-          repeat (first | split at h | (cases h; first
-            | (refine PureIns.bound 7 (PureIns.single rfl) ?_; omega)
-            | (refine PureIns.bound 7 ((armMovImmI_pure .X17 _).append (PureIns.single rfl)) ?_
-               omega)))
-      | imm cb =>
-        cases h
-        refine PureIns.bound 7
-          (((armMovImmI_pure .X16 _).append (armMovImmI_pure .X17 _)).append
-            (PureIns.single ?_)) ?_
-        · rfl
-        · decide
-    | gpr ra =>
-      cases ra with
-      | SP => cases h
-      | reg rx =>
-        cases pb with
-        | vec v => exact v.elim
-        | gpr r2 =>
-          cases r2 with
-          | SP => cases h
-          | reg ry => cases h; refine PureIns.bound 7 (PureIns.single rfl) ?_; omega
-        | imm cb =>
-          dsimp only at h
-          repeat (first | split at h | (cases h; first
-            | (refine PureIns.bound 7 (PureIns.single rfl) ?_; omega)
-            | (refine PureIns.bound 7 ((armMovImmI_pure .X17 _).append (PureIns.single rfl)) ?_
-               omega)))
-  · simp only [hw, Bool.false_eq_true, ↓reduceIte] at h
-    cases pa with
-    | vec v => exact v.elim
-    | imm ca =>
-      cases pb with
-      | vec v => exact v.elim
-      | gpr r2 =>
-        cases r2 with
-        | SP => cases h
-        | reg ry =>
-          dsimp only at h
-          repeat (first | split at h | (cases h; first
-            | (refine PureIns.bound 7 (PureIns.single ?_) (by decide); rfl)
-            | (refine PureIns.bound 7 (PureIns.two (armExt32I_pure false w .X16 ry) ?_)
-                (by decide); rfl)
-            | (refine armMovImmI_append5 ⟨by simp, fun i hi => ?_⟩
-               simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
-               rcases hi with rfl | rfl | rfl <;>
-                 first | exact armExt32I_pure false w _ _ | rfl)))
-      | imm cb =>
-        cases h
-        refine PureIns.bound 7
-          (((armMovImmI_pure .X16 _).append (armMovImmI_pure .X17 _)).append
-            (PureIns.single ?_)) ?_
-        · rfl
-        · decide
-    | gpr ra =>
-      cases ra with
-      | SP => cases h
-      | reg rx =>
-        cases pb with
-        | vec v => exact v.elim
-        | gpr r2 =>
-          cases r2 with
-          | SP => cases h
-          | reg ry =>
-            cases h
-            refine PureIns.bound 7 (⟨by simp, fun i hi => by
-              simp at hi; rcases hi with rfl | rfl | rfl <;>
-                first | exact armExt32I_pure false w _ _ | rfl⟩ : PureIns 3 _) ?_
-            omega
-        | imm cb =>
-          dsimp only at h
-          repeat (first | split at h | (cases h; first
-            | (refine PureIns.bound 7 (PureIns.single ?_) (by decide); rfl)
-            | (refine PureIns.bound 7 (PureIns.two (armExt32I_pure false w .X16 rx) ?_)
-                (by decide); rfl)
-            | (refine armMovImmI_append5 ⟨by simp, fun i hi => ?_⟩
-               simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
-               rcases hi with rfl | rfl | rfl <;>
-                 first | exact armExt32I_pure false w _ _ | rfl)))
+  split at h <;> cases pa <;> cases pb <;> try (apply empty_elim_pure; assumption)
+  all_goals try cases ‹Reg›
+  all_goals try cases ‹Reg›
+  all_goals pure_ins h
+
+macro_rules
+  | `(tactic| pure_ins_raw) => `(tactic| (apply armTestDirectIns_pure; assumption))
 
 theorem armTestOp_pureB {w neg pa pb pd c cl}
-    (h : armTestOp w neg pa pb pd = some (c, cl)) : PureB c := by
-  dsimp only [armTestOp] at h
-  rcases Option.map_eq_some_iff.mp h with ⟨⟨ci, cl'⟩, ht, h2⟩
-  cases h2
-  dsimp only [armTestOpIns] at ht
-  by_cases hw : (![8, 16, 32, 64].contains w) = true
-  · simp only [hw, ↓reduceIte] at ht; cases ht
-  · simp only [hw, Bool.false_eq_true, ↓reduceIte] at ht
-    cases pd with
-    | vec v => exact v.elim
-    | flag f =>
-      dsimp only at ht
-      by_cases hf : (f == if neg then .ne else .eq) = true
-      · simp only [hf, ↓reduceIte] at ht
-        rcases Option.bind_eq_some_iff.mp ht with ⟨tst, htd, hs⟩
-        cases hs
-        exact (armTestDirectIns_pure htd).emitClean (by decide)
-      · simp only [hf, Bool.false_eq_true, ↓reduceIte] at ht; cases ht
-    | gpr r =>
-      cases r with
-      | SP =>
-        cases pa <;> cases pb <;> try exact ‹Empty›.elim
-        all_goals dsimp only at ht
-        all_goals try exact absurd ht (by simp)
-        all_goals
-          first
-          | (cases ht
-             refine PureIns.emitClean (PureIns.bound 9
-               ((armMovImmI_pure .X16 _).append (PureIns.single rfl)) ?_) (by decide)
-             omega)
-          | (rcases Option.bind_eq_some_iff.mp ht with ⟨tst, htd, hs⟩; cases hs
-             refine (PureIns.append (armTestDirectIns_pure htd)
-               (PureIns.two ?_ ?_)).emitClean (by decide) <;> rfl)
-      | reg d =>
-        have hdirect : (do let tst ← armTestDirectIns w pa pb
-                           some (tst ++ [armCset64I d (if neg then .ne else .eq)], maskNZCV)) =
-            some (ci, cl) → PureB (emitClean ci) := by
-          intro hd
-          rcases Option.bind_eq_some_iff.mp hd with ⟨tst, htd, hs⟩
-          cases hs
-          refine PureIns.emitClean (PureIns.bound 9
-            ((armTestDirectIns_pure htd).append (PureIns.single ?_)) (by decide)) (by decide)
-          rfl
-        cases pa with
-        | vec v => exact v.elim
-        | gpr _ => exact hdirect ht
-        | imm ca =>
-          cases pb with
-          | vec v => exact v.elim
-          | gpr _ => exact hdirect ht
-          | imm cb =>
-            cases ht
-            exact (PureIns.bound 9 (armMovImmI_pure d _) (by decide)).emitClean (by decide)
+    (h : armTestOp w neg pa pb pd = some (c, cl)) : PureB c :=
+  PureB.of_emitCleanPair h (n := 9) fun _ _ ht => by
+    dsimp only [armTestOpIns] at ht; split at ht; · cases ht
+    cases pd <;> try cases ‹Reg›
+    all_goals try (apply empty_elim_pure; assumption)
+    all_goals cases pa <;> cases pb <;> try (apply empty_elim_pure; assumption)
+    all_goals pure_ins ht
 
 end LeanQbe.T.Arm64

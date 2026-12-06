@@ -213,34 +213,34 @@ theorem getLsbD_ofLanes {w c : Nat} (f : Nat → BitVec c) (hpos : 0 < c) (hdvd 
     rw [hk, Nat.mul_comm c k] at hi; exact hi
   simp [hlt]
 
-theorem RegZmms.get512_set512_same (s : RegZmms) (r : RegMm) (v : BitVec 512) :
+@[simp, grind =] theorem RegZmms.get512_set512_same (s : RegZmms) (r : RegMm) (v : BitVec 512) :
     (s.set512 r v).get512 r = v := by
   cases r <;> rfl
 
-theorem RegZmms.get512_set512_of_ne (s : RegZmms) {r r' : RegMm} (h : r ≠ r')
+@[simp, grind =] theorem RegZmms.get512_set512_of_ne (s : RegZmms) {r r' : RegMm} (h : r ≠ r')
     (v : BitVec 512) : (s.set512 r v).get512 r' = s.get512 r' := by
   cases r <;> cases r' <;> first | rfl | exact absurd rfl h
 
-theorem RegZmms.get512_set512 (s : RegZmms) (r r' : RegMm) (v : BitVec 512) :
+@[grind =] theorem RegZmms.get512_set512 (s : RegZmms) (r r' : RegMm) (v : BitVec 512) :
     (s.set512 r v).get512 r' = if r = r' then v else s.get512 r' := by
   split
   · subst r'; exact RegZmms.get512_set512_same s r v
   · exact RegZmms.get512_set512_of_ne s ‹_› v
 
-theorem RegZmms.get_eq_setWidth (s : RegZmms) {aw : AvxWidth} (r : AvxReg aw) :
+@[grind =] theorem RegZmms.get_eq_setWidth (s : RegZmms) {aw : AvxWidth} (r : AvxReg aw) :
     s.get r = (s.get512 r.base).setWidth aw.bits := by
   simp only [RegZmms.get, take_eq_setWidth]
 
-theorem RegZmms.set_eq (s : RegZmms) {aw : AvxWidth} (r : AvxReg aw) (v : aw.type) :
+@[grind =] theorem RegZmms.set_eq (s : RegZmms) {aw : AvxWidth} (r : AvxReg aw) (v : aw.type) :
     s.set r v = s.set512 r.base (v.setWidth 512) := by
   cases r <;> simp [RegZmms.set, AvxReg.base, BitVec.setWidth_eq]
 
-@[simp] theorem RegZmms.get512_set_same (s : RegZmms) {aw : AvxWidth} (r : AvxReg aw)
+@[simp, grind =] theorem RegZmms.get512_set_same (s : RegZmms) {aw : AvxWidth} (r : AvxReg aw)
     (v : aw.type) :
     (s.set r v).get512 r.base = v.setWidth 512 := by
   rw [RegZmms.set_eq, RegZmms.get512_set512_same]
 
-@[simp] theorem RegZmms.get512_set_xmm_same (s : RegZmms) (r : RegMm) (v : BitVec 128) :
+@[simp, grind =] theorem RegZmms.get512_set_xmm_same (s : RegZmms) (r : RegMm) (v : BitVec 128) :
     (s.set (.xmm r) v).get512 r = v.setWidth 512 :=
   RegZmms.get512_set_same s (.xmm r) v
 
@@ -250,11 +250,12 @@ theorem RegZmms.set_eq (s : RegZmms) {aw : AvxWidth} (r : AvxReg aw) (v : aw.typ
   have h := RegZmms.get512_set_same s (x64AvxRegOf w r) v
   cases w <;> exact h
 
-theorem RegZmms.get512_set_of_ne (s : RegZmms) {aw : AvxWidth} {r : AvxReg aw} {r' : RegMm}
+@[grind =] theorem RegZmms.get512_set_of_ne (s : RegZmms)
+    {aw : AvxWidth} {r : AvxReg aw} {r' : RegMm}
     (h : r.base ≠ r') (v : aw.type) : (s.set r v).get512 r' = s.get512 r' := by
   rw [RegZmms.set_eq, RegZmms.get512_set512_of_ne _ h]
 
-theorem RegZmms.get512_set_xmm_of_ne (s : RegZmms) {r r' : RegMm} (h : r ≠ r')
+@[grind =] theorem RegZmms.get512_set_xmm_of_ne (s : RegZmms) {r r' : RegMm} (h : r ≠ r')
     (v : BitVec 128) : (s.set (.xmm r) v).get512 r' = s.get512 r' :=
   RegZmms.get512_set_of_ne s (r := .xmm r) h v
 
@@ -263,11 +264,12 @@ theorem RegZmms.get512_set_avx_of_ne (s : RegZmms) (w : SlotWidth) {r r' : RegMm
   apply RegZmms.get512_set_of_ne
   cases w <;> exact h
 
-@[simp] theorem RegZmms.get512_setLegacy_xmm (s : RegZmms) (r : RegMm) (v : BitVec 128) :
+@[simp, grind =] theorem RegZmms.get512_setLegacy_xmm (s : RegZmms) (r : RegMm) (v : BitVec 128) :
     (s.setLegacy (.xmm r) v).get512 r = (s.get512 r).replaceLow v := by
   simp [RegZmms.setLegacy, RegZmms.get512_set512_same]
 
-theorem RegZmms.get512_setLegacy_of_ne (s : RegZmms) {aw : AvxWidth} {r : AvxReg aw} {r' : RegMm}
+@[grind =] theorem RegZmms.get512_setLegacy_of_ne (s : RegZmms)
+    {aw : AvxWidth} {r : AvxReg aw} {r' : RegMm}
     (h : r.base ≠ r') (v : aw.type) : (s.setLegacy r v).get512 r' = s.get512 r' := by
   cases r <;> simp only [RegZmms.setLegacy, AvxReg.base] at h ⊢ <;>
     exact RegZmms.get512_set512_of_ne _ h _

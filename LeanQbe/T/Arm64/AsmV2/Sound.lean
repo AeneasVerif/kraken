@@ -17,6 +17,17 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64.AsmV2
 
+local syntax "slots_fit!" (ppSpace term)? : tactic
+local macro_rules
+  | `(tactic| slots_fit! $hf:term) => `(tactic| (rw [$hf:term]; slots_fit!))
+  | `(tactic| slots_fit!) =>
+    `(tactic| repeat' (first
+      | exact SlotsFit.nil
+      | refine SlotsFit.cons rfl (by first
+          | assumption | exact BitVec.isLt _ | exact regZrCode_lt32 _ | exact regSpCode_lt32 _
+          | exact immShiftCode_lt2 _ | exact shiftTypeCode_lt4 _ | exact extendTypeCode_lt8 _
+          | exact condCode_lt16 _ | decide | (dsimp only; omega)) ?_))
+
 /-! ## 4. Direct Per-Instruction Soundness (`encodeInstr_sound`) -/
 
 private theorem selectAddSubE_sound {immOp extOp : ArmXmlOp}
@@ -39,12 +50,7 @@ private theorem selectAddSubE_sound {immOp extOp : ArmXmlOp}
       simp only [hu] at h
       have ⟨hlt, v, hv, hveq⟩ := resolveUImm_sound hu
       rcases himm w with ⟨r, hf, hop, hw, hfields, hcond⟩
-      have hdec := emitRow_decode_ok hf h
-        (by
-          rw [hfields]
-          exact SlotsFit.cons rfl (immShiftCode_lt2 _)
-            (.cons rfl (hlt) (.cons rfl (hrn) (.cons rfl (hrd) .nil))))
-        (by simp [hcond, evalCond])
+      have hdec := emitRow_decode_ok hf h (by slots_fit! hfields) (by simp [hcond, evalCond])
       exact ⟨_, hdec, hw, by simp [FieldEnv.fget], by simp [FieldEnv.fget], hop,
         by simp [FieldEnv.fget], v, hv, by simpa [FieldEnv.fget] using hveq⟩
   | ext er =>
@@ -58,12 +64,7 @@ private theorem selectAddSubE_sound {immOp extOp : ArmXmlOp}
         · exact regWidth_eq_of_beq hq
       rcases hext w with ⟨r, hf, hop, hw, hfields, hcond⟩
       have ha4 := extendAmtCode_le4 er.ext.amount
-      have hdec := emitRow_decode_ok hf h
-        (by
-          rw [hfields]
-          exact SlotsFit.cons rfl (regZrCode_lt32 _)
-            (.cons rfl (extendTypeCode_lt8 _) (.cons rfl (by dsimp only; omega)
-            (.cons rfl (hrn) (.cons rfl (hrd) .nil)))))
+      have hdec := emitRow_decode_ok hf h (by slots_fit! hfields)
         (by simp [hcond, evalCond, FieldEnv.fget]; omega)
       exact ⟨_, hdec, hw, by simp [FieldEnv.fget], by simp [FieldEnv.fget], hop, hweq,
         by simp [FieldEnv.fget], by simp [FieldEnv.fget], by simp [FieldEnv.fget]⟩
@@ -95,11 +96,7 @@ private theorem selectLogImm_sound (op : ArmXmlOp)
         have hdb := decodeBitMask_encodeLogicalImm .W32 _ n immr imms he
         have hn0 := encodeLogicalImm_w32_n_zero _ n immr imms he; subst hn0
         rcases hrow32 with ⟨r, hf, hop, hw, hfields, hcond⟩
-        have hdec := emitRow_decode_ok hf h
-          (by
-            rw [hfields]
-            exact SlotsFit.cons rfl (immr.isLt)
-              (.cons rfl (imms.isLt) (.cons rfl (hrn) (.cons rfl (hrd) .nil))))
+        have hdec := emitRow_decode_ok hf h (by slots_fit! hfields)
           (by simp [hcond, evalCond, FieldEnv.fget, BitVec.ofNat_toNat, hdb])
         exact ⟨_, hdec, hop, hw, by simp [FieldEnv.fget], by simp [FieldEnv.fget],
           v, hc, by simpa [FieldEnv.fget, BitVec.ofNat_toNat] using hdb⟩
@@ -110,12 +107,7 @@ private theorem selectLogImm_sound (op : ArmXmlOp)
         rcases triple with ⟨n, immr, imms⟩; simp only [he] at h
         have hdb := decodeBitMask_encodeLogicalImm .W64 _ n immr imms he
         rcases hrow64 with ⟨r, hf, hop, hw, hfields, hcond⟩
-        have hdec := emitRow_decode_ok hf h
-          (by
-            rw [hfields]
-            exact SlotsFit.cons rfl (n.isLt)
-              (.cons rfl (immr.isLt) (.cons rfl (imms.isLt)
-              (.cons rfl (hrn) (.cons rfl (hrd) .nil)))))
+        have hdec := emitRow_decode_ok hf h (by slots_fit! hfields)
           (by simp [hcond, evalCond, FieldEnv.fget, BitVec.ofNat_toNat, hdb])
         exact ⟨_, hdec, hop, hw, by simp [FieldEnv.fget], by simp [FieldEnv.fget],
           v, hc, by simpa [FieldEnv.fget, BitVec.ofNat_toNat] using hdb⟩
@@ -167,13 +159,7 @@ private theorem selectShiftReg_sound {op : ArmXmlOp} {allowRor : Bool}
             exact ha_nat
           · have hw64 : (RegWidth.W64 == RegWidth.W32) = false := rfl
             simp only [hw64, Bool.false_eq_true, ↓reduceIte, evalCond]
-      have hdec := emitRow_decode_ok hf h
-        (by
-          rw [hfields]
-          exact SlotsFit.cons rfl (shiftTypeCode_lt4 _)
-            (.cons rfl (regZrCode_lt32 _) (.cons rfl (by dsimp only; omega)
-            (.cons rfl (regZrCode_lt32 _) (.cons rfl (regZrCode_lt32 _) .nil)))))
-        hcondOk
+      have hdec := emitRow_decode_ok hf h (by slots_fit! hfields) hcondOk
       exact ⟨_, hdec, hop, hw, hnoror,
         by simp only [FieldEnv.fget, ↓reduceIte, reduceCtorEq],
         by simp only [FieldEnv.fget, ↓reduceIte, reduceCtorEq],
@@ -231,12 +217,7 @@ private theorem selectMemScalar_sound (posOp regOp : ArmXmlOp) (w : RegWidth) (s
           have hdiv : off.toNat / scale < 4096 := by
             have hmul : off.toNat ≤ 4095 * scale := by omega
             exact Nat.lt_succ_of_le ((Nat.div_le_iff_le_mul_add_pred hscale).mpr (by omega))
-          have hdec := emitRow_decode_ok hf h
-            (by
-              rw [hfields]
-              exact SlotsFit.cons rfl (hdiv)
-                (.cons rfl (regSpCode_lt32 _) (.cons rfl (hrt) .nil)))
-            (by simp [hcond, evalCond])
+          have hdec := emitRow_decode_ok hf h (by slots_fit! hfields) (by simp [hcond, evalCond])
           have hrec : off = Int.ofNat (off.toNat / scale * scale) := by
             simp only [Int.ofNat_eq_natCast] at hmod ⊢
             have hoffN : (off.toNat : Int) = off := by omega
@@ -263,12 +244,7 @@ private theorem selectMemScalar_sound (posOp regOp : ArmXmlOp) (w : RegWidth) (s
         have ⟨hs2, hsMatch⟩ := encodeMemSBit_sound hs
         have ⟨hopt8, hoptOk⟩ := memExtendTypeCode_mem re.ext.type
         rcases hreg with ⟨r, hf, hop, hw, hfields, hcond⟩
-        have hdec := emitRow_decode_ok hf h
-          (by
-            rw [hfields]
-            exact SlotsFit.cons rfl (regZrCode_lt32 _)
-              (.cons rfl (hopt8) (.cons rfl (hs2)
-              (.cons rfl (regSpCode_lt32 _) (.cons rfl (hrt) .nil)))))
+        have hdec := emitRow_decode_ok hf h (by slots_fit! hfields)
           (by simpa [hcond, evalCond, FieldEnv.fget] using hoptOk)
         exact ⟨_, hdec, hw, by simp [FieldEnv.fget], Or.inr ⟨hop, by simp [FieldEnv.fget],
           re.reg, re.ext, rfl, hweq, by simp [FieldEnv.fget], by simp [FieldEnv.fget],
@@ -328,12 +304,7 @@ private theorem selectPairMem_sound {offOp preOp postOp : ArmXmlOp}
           · rename_i imm7 hchk
             have ⟨hlt, hse⟩ := checkSignedBits_sound (by omega) hchk
             rcases hrowIdx with ⟨r, hf, hop, hw, hfields, hcond⟩
-            have hdec := emitRow_decode_ok hf h'
-              (by
-                rw [hfields]
-                exact SlotsFit.cons rfl (hlt)
-                  (.cons rfl (regZrCode_lt32 _)
-                  (.cons rfl (regSpCode_lt32 _) (.cons rfl (regZrCode_lt32 _) .nil))))
+            have hdec := emitRow_decode_ok hf h' (by slots_fit! hfields)
               (by simp [hcond, evalCond])
             have hmul : off = signedPairDelta (if w == .W64 then 8 else 4) imm7 := by
               unfold signedPairDelta; rw [hse, ← hscEq]
@@ -417,21 +388,11 @@ private theorem selectMovWide_sound (op : ArmXmlOp)
     have hsh := movShiftCode_lt sh
     cases w
     · rcases h32 with ⟨r, hf, hop, hw, hfields, hcond⟩
-      have hdec := emitRow_decode_ok hf h
-        (by
-          rw [hfields]
-          exact SlotsFit.cons rfl (hsh)
-            (.cons rfl (hlt) (.cons rfl (regZrCode_lt32 _) .nil)))
-        (by simp [hcond, evalCond])
+      have hdec := emitRow_decode_ok hf h (by slots_fit! hfields) (by simp [hcond, evalCond])
       exact ⟨_, hdec, hop, hw, by simp [FieldEnv.fget], by simp [FieldEnv.fget],
         v, hv, by simpa [FieldEnv.fget] using hveq⟩
     · rcases h64 with ⟨r, hf, hop, hw, hfields, hcond⟩
-      have hdec := emitRow_decode_ok hf h
-        (by
-          rw [hfields]
-          exact SlotsFit.cons rfl (hsh)
-            (.cons rfl (hlt) (.cons rfl (regZrCode_lt32 _) .nil)))
-        (by simp [hcond, evalCond])
+      have hdec := emitRow_decode_ok hf h (by slots_fit! hfields) (by simp [hcond, evalCond])
       exact ⟨_, hdec, hop, hw, by simp [FieldEnv.fget], by simp [FieldEnv.fget],
         v, hv, by simpa [FieldEnv.fget] using hveq⟩
 
@@ -455,12 +416,7 @@ private theorem selectBitfield_sound {op : ArmXmlOp}
     simp only [Bool.or_eq_true, decide_eq_true_eq] at hrg
     have hwb : w.bits ≤ 64 := by cases w <;> decide
     rcases hrow w with ⟨r, hf, hop, hw, hfields, hcond⟩
-    have hdec := emitRow_decode_ok hf h
-      (by
-        rw [hfields]
-        exact SlotsFit.cons rfl (by dsimp only; omega)
-          (.cons rfl (by dsimp only; omega)
-          (.cons rfl (regZrCode_lt32 _) (.cons rfl (regZrCode_lt32 _) .nil))))
+    have hdec := emitRow_decode_ok hf h (by slots_fit! hfields)
       (by
         rw [hcond]
         cases w
@@ -501,13 +457,7 @@ private theorem selectTbz_sound (op : ArmXmlOp)
       simp only [ht] at h
       have ⟨hlt, hm⟩ := resolveTarget_sound (by omega) hLbl ht
       rcases hrow with ⟨r, hf, hop, _, hfields, hcond⟩
-      have hdec := emitRow_decode_ok hf h
-        (by
-          rw [hfields]
-          exact SlotsFit.cons rfl (by dsimp only; omega)
-            (.cons rfl (by dsimp only; omega)
-              (.cons rfl hlt (.cons rfl (regZrCode_lt32 _) .nil))))
-        (by simp [hcond, evalCond])
+      have hdec := emitRow_decode_ok hf h (by slots_fit! hfields) (by simp [hcond, evalCond])
       exact ⟨_, hdec, hop, hlt64,
         fun hw => by subst hw; simp [RegWidth.bits, MemWidth.bits] at hrg; omega,
         by simp [FieldEnv.fget]; omega, by simp [FieldEnv.fget],
@@ -523,12 +473,7 @@ private theorem selectDp3Reg_sound {op : ArmXmlOp}
       dec.op = op ∧ dec.width = w ∧ dec.vals.fget .rd = regZrCode rd ∧
       dec.vals.fget .rn = regZrCode rn ∧ dec.vals.fget .rm = regZrCode rm := by
   rcases hrow w with ⟨r, hf, hop, hw, hfields, hcond⟩
-  have hdec := emitRow_decode_ok hf h
-    (by
-      rw [hfields]
-      exact SlotsFit.cons rfl (regZrCode_lt32 _)
-        (.cons rfl (regZrCode_lt32 _) (.cons rfl (regZrCode_lt32 _) .nil)))
-    (by simp [hcond, evalCond])
+  have hdec := emitRow_decode_ok hf h (by slots_fit! hfields) (by simp [hcond, evalCond])
   exact ⟨_, hdec, hop, hw, by simp [FieldEnv.fget], by simp [FieldEnv.fget],
     by simp [FieldEnv.fget]⟩
 
@@ -543,13 +488,7 @@ private theorem selectCondSel_sound {op : ArmXmlOp}
       dec.vals.fget .rn = regZrCode rn ∧ dec.vals.fget .rm = regZrCode rm ∧
       dec.vals.fget .cond = condCode cc := by
   rcases hrow w with ⟨r, hf, hop, hw, hfields, hcond⟩
-  have hdec := emitRow_decode_ok hf h
-    (by
-      rw [hfields]
-      exact SlotsFit.cons rfl (regZrCode_lt32 _)
-        (.cons rfl (condCode_lt16 _)
-        (.cons rfl (regZrCode_lt32 _) (.cons rfl (regZrCode_lt32 _) .nil))))
-    (by simp [hcond, evalCond])
+  have hdec := emitRow_decode_ok hf h (by slots_fit! hfields) (by simp [hcond, evalCond])
   exact ⟨_, hdec, hop, hw, by simp [FieldEnv.fget], by simp [FieldEnv.fget],
     by simp [FieldEnv.fget], by simp [FieldEnv.fget]⟩
 
@@ -562,12 +501,7 @@ private theorem selectDp1Reg_sound {op : ArmXmlOp}
       dec.op = op ∧ dec.width = w ∧ dec.vals.fget .rd = regZrCode rd ∧
       dec.vals.fget .rn = regZrCode rn := by
   rcases hrow w with ⟨r, hf, hop, hw, hfields, hcond⟩
-  have hdec := emitRow_decode_ok hf h
-    (by
-      rw [hfields]
-      exact SlotsFit.cons rfl (regZrCode_lt32 _)
-        (.cons rfl (regZrCode_lt32 _) .nil))
-    (by simp [hcond, evalCond])
+  have hdec := emitRow_decode_ok hf h (by slots_fit! hfields) (by simp [hcond, evalCond])
   exact ⟨_, hdec, hop, hw, by simp [FieldEnv.fget], by simp [FieldEnv.fget]⟩
 
 private theorem selectDp4Reg_sound (op : ArmXmlOp) (w : RegWidth)
@@ -582,13 +516,7 @@ private theorem selectDp4Reg_sound (op : ArmXmlOp) (w : RegWidth)
       dec.vals.fget .rn = regZrCode rn ∧ dec.vals.fget .rm = regZrCode rm ∧
       dec.vals.fget .ra = regZrCode ra := by
   rcases hrow with ⟨r, hf, hop, hw, hfields, hcond⟩
-  have hdec := emitRow_decode_ok hf h
-    (by
-      rw [hfields]
-      exact SlotsFit.cons rfl (regZrCode_lt32 _)
-        (.cons rfl (regZrCode_lt32 _)
-        (.cons rfl (regZrCode_lt32 _) (.cons rfl (regZrCode_lt32 _) .nil))))
-    (by simp [hcond, evalCond])
+  have hdec := emitRow_decode_ok hf h (by slots_fit! hfields) (by simp [hcond, evalCond])
   exact ⟨_, hdec, hop, hw, by simp [FieldEnv.fget], by simp [FieldEnv.fget],
     by simp [FieldEnv.fget], by simp [FieldEnv.fget]⟩
 
@@ -663,18 +591,13 @@ public theorem encodeInstr_sound
         cases w
         · simp [RegWidth.bits, MemWidth.bits] at hrg
           have hw32 : (RegWidth.W32 == RegWidth.W32) = true := rfl
-          have hdec := emitRow_decode_ok (r := _) rfl hsel
-            (SlotsFit.cons rfl (regZrCode_lt32 _) (.cons rfl (by dsimp only; omega)
-              (.cons rfl (regZrCode_lt32 _) (.cons rfl (regZrCode_lt32 _) .nil))))
+          have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!)
             (by simp [mkExtr, hw32, evalCond, FieldEnv.fget]; omega)
           exact ⟨_, hdec, rfl, rfl, by simp [FieldEnv.fget], by simp [FieldEnv.fget],
             by simp [FieldEnv.fget], by simp [FieldEnv.fget],
             by simp [RegWidth.bits, MemWidth.bits]; omega⟩
         · simp [RegWidth.bits, MemWidth.bits] at hrg
-          have hdec := emitRow_decode_ok (r := _) rfl hsel
-            (SlotsFit.cons rfl (regZrCode_lt32 _) (.cons rfl (by dsimp only; omega)
-              (.cons rfl (regZrCode_lt32 _) (.cons rfl (regZrCode_lt32 _) .nil))))
-            rfl
+          have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
           exact ⟨_, hdec, rfl, rfl, by simp [FieldEnv.fget], by simp [FieldEnv.fget],
             by simp [FieldEnv.fget], by simp [FieldEnv.fget],
             by simp [RegWidth.bits, MemWidth.bits]; omega⟩
@@ -709,8 +632,7 @@ public theorem encodeInstr_sound
       | ok imm26 =>
         simp only [ht] at hsel
         have ⟨hlt, hm⟩ := resolveTarget_sound (by omega) hLbl ht
-        have hdec := emitRow_decode_ok (r := _) rfl hsel
-          (SlotsFit.cons rfl (hlt) .nil) rfl
+        have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
         exact ⟨_, hdec, rfl, by simpa [FieldEnv.fget] using hm⟩
     | BL tgt =>
       simp only [selectEncoding, bind, Except.bind] at hsel
@@ -719,8 +641,7 @@ public theorem encodeInstr_sound
       | ok imm26 =>
         simp only [ht] at hsel
         have ⟨hlt, hm⟩ := resolveTarget_sound (by omega) hLbl ht
-        have hdec := emitRow_decode_ok (r := _) rfl hsel
-          (SlotsFit.cons rfl (hlt) .nil) rfl
+        have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
         exact ⟨_, hdec, rfl, by simpa [FieldEnv.fget] using hm⟩
     | B_cond cc tgt =>
       simp only [selectEncoding, bind, Except.bind] at hsel
@@ -729,8 +650,7 @@ public theorem encodeInstr_sound
       | ok imm19 =>
         simp only [ht] at hsel
         have ⟨hlt, hm⟩ := resolveTarget_sound (by omega) hLbl ht
-        have hdec := emitRow_decode_ok (r := _) rfl hsel
-          (SlotsFit.cons rfl (hlt) (.cons rfl (condCode_lt16 _) .nil)) rfl
+        have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
         exact ⟨_, hdec, rfl, by simp [FieldEnv.fget], by simpa [FieldEnv.fget] using hm⟩
     | CBZ rt tgt =>
       simp only [selectEncoding, bind, Except.bind] at hsel
@@ -740,8 +660,7 @@ public theorem encodeInstr_sound
         simp only [ht] at hsel
         have ⟨hlt, hm⟩ := resolveTarget_sound (by omega) hLbl ht
         cases w <;> (
-          have hdec := emitRow_decode_ok (r := _) rfl hsel
-            (SlotsFit.cons rfl (hlt) (.cons rfl (regZrCode_lt32 _) .nil)) rfl
+          have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
           exact ⟨_, hdec, rfl, rfl, by simp [FieldEnv.fget], by simpa [FieldEnv.fget] using hm⟩)
     | CBNZ rt tgt =>
       simp only [selectEncoding, bind, Except.bind] at hsel
@@ -751,8 +670,7 @@ public theorem encodeInstr_sound
         simp only [ht] at hsel
         have ⟨hlt, hm⟩ := resolveTarget_sound (by omega) hLbl ht
         cases w <;> (
-          have hdec := emitRow_decode_ok (r := _) rfl hsel
-            (SlotsFit.cons rfl (hlt) (.cons rfl (regZrCode_lt32 _) .nil)) rfl
+          have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
           exact ⟨_, hdec, rfl, rfl, by simp [FieldEnv.fget], by simpa [FieldEnv.fget] using hm⟩)
     | TBZ rt bit tgt =>
       refine selectTbz_sound .tbz ⟨_, rfl, rfl, rfl, rfl, rfl⟩ hLbl hsel
@@ -760,8 +678,7 @@ public theorem encodeInstr_sound
       refine selectTbz_sound .tbnz ⟨_, rfl, rfl, rfl, rfl, rfl⟩ hLbl hsel
     | BR rn | BLR rn | RET rn =>
       simp only [selectEncoding] at hsel
-      have hdec := emitRow_decode_ok (r := _) rfl hsel
-        (SlotsFit.cons rfl (regZrCode_lt32 _) .nil) rfl
+      have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
       exact ⟨_, hdec, rfl, by simp [FieldEnv.fget]⟩
     | NOP =>
       simp only [selectEncoding] at hsel
@@ -782,8 +699,7 @@ public theorem encodeInstr_sound
           simp only [ht] at hsel
           have ⟨hlt, hm⟩ := resolveLitTarget_sound hLbl hPool ht
           cases w <;> (
-            have hdec := emitRow_decode_ok (r := _) rfl hsel
-              (SlotsFit.cons rfl (hlt) (.cons rfl (regZrCode_lt32 _) .nil)) rfl
+            have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
             exact ⟨_, hdec, rfl, rfl, by simp [FieldEnv.fget], by simpa [FieldEnv.fget] using hm⟩)
     | STR rt a =>
       refine selectMemScalar_sound .strPos .strReg w w.bytes
@@ -841,8 +757,7 @@ public theorem encodeInstr_sound
         | ok imm19 =>
           simp only [ht] at hsel
           have ⟨hlt, hm⟩ := resolveLitTarget_sound hLbl hPool ht
-          have hdec := emitRow_decode_ok (r := _) rfl hsel
-            (SlotsFit.cons rfl (hlt) (.cons rfl (regZrCode_lt32 _) .nil)) rfl
+          have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
           exact ⟨_, hdec, rfl, rfl, by simp [FieldEnv.fget], by simpa [FieldEnv.fget] using hm⟩
     | ADD_s rd rn sr | ADDS_s rd rn sr | SUB_s rd rn sr | SUBS_s rd rn sr
     | AND_s rd rn sr | ORR_s rd rn sr | ORN_s rd rn sr | EOR_s rd rn sr | ANDS_s rd rn sr =>
@@ -856,9 +771,7 @@ public theorem encodeInstr_sound
       · contradiction
       · rename_i hrg
         cases w <;> (
-          have hdec := emitRow_decode_ok (r := _) rfl hsel
-            (SlotsFit.cons rfl (regZrCode_lt32 _) (.cons rfl (condCode_lt16 _)
-              (.cons rfl (regZrCode_lt32 _) (.cons rfl (by dsimp only; omega) .nil)))) rfl
+          have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
           exact ⟨_, hdec, rfl, rfl, by simp [FieldEnv.fget], by simp [FieldEnv.fget],
             by simp [FieldEnv.fget], by simp [FieldEnv.fget], by omega⟩)
     | CCMP_imm rn imm5 nzcv cc | CCMN_imm rn imm5 nzcv cc =>
@@ -868,9 +781,7 @@ public theorem encodeInstr_sound
       · rename_i hrg
         simp only [Bool.or_eq_true, decide_eq_true_eq] at hrg
         cases w <;> (
-          have hdec := emitRow_decode_ok (r := _) rfl hsel
-            (SlotsFit.cons rfl (by dsimp only; omega) (.cons rfl (condCode_lt16 _)
-              (.cons rfl (regZrCode_lt32 _) (.cons rfl (by dsimp only; omega) .nil)))) rfl
+          have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
           exact ⟨_, hdec, rfl, rfl, by simp [FieldEnv.fget], by simp [FieldEnv.fget],
             by simp [FieldEnv.fget], by simp [FieldEnv.fget], by omega, by omega⟩)
     | CSEL rd rn rm cc | CSINC rd rn rm cc | CSINV rd rn rm cc | CSNEG rd rn rm cc =>
@@ -887,9 +798,7 @@ public theorem encodeInstr_sound
       refine selectDp4Reg_sound .umaddl .W64 ⟨_, rfl, rfl, rfl, rfl, rfl⟩ hsel
     | SMULH rd rn rm | UMULH rd rn rm =>
       simp only [selectEncoding] at hsel
-      have hdec := emitRow_decode_ok (r := _) rfl hsel
-        (SlotsFit.cons rfl (regZrCode_lt32 _)
-          (.cons rfl (regZrCode_lt32 _) (.cons rfl (regZrCode_lt32 _) .nil))) rfl
+      have hdec := emitRow_decode_ok (r := _) rfl hsel (by slots_fit!) rfl
       exact ⟨_, hdec, rfl, rfl, by simp [FieldEnv.fget], by simp [FieldEnv.fget],
         by simp [FieldEnv.fget]⟩
     | _ => simp [selectEncoding] at hsel

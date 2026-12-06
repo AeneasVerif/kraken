@@ -37,11 +37,7 @@ open LeanQbe.T
 private theorem addr_add_bytes_disjoint {sc : Nat} (hpos : 0 < sc) (hbound : 2 * sc < 2 ^ 64)
     (a : BitVec 64) {i j : Nat} (hi : i < sc) (hj : j < sc) :
     a + BitVec.ofNat 64 (sc + i) ≠ a + BitVec.ofNat 64 j := by
-  intro heq
-  have hsub := congrArg (fun x => (x - a).toNat) heq
-  simp only [BitVec.add_comm a, BitVec.add_sub_cancel, BitVec.toNat_ofNat] at hsub
-  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hsub
-  omega
+  bv_omega
 
 private theorem mem_not_mem_At_shift (a : BitVec 64) (bs : List UInt8)
     {sc j : Nat} (hbs : bs.length = sc) (hpos : 0 < sc) (hbound : 2 * sc < 2 ^ 64)

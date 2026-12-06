@@ -663,6 +663,35 @@ private theorem tblocksBytes_pos {rs : List Ty} {sig : List (List Ty)} (bs : TBl
     0 < (tblocksBytes bs).length := by
   cases bs <;> simp [tblocksBytes]
 
+private meta def mkCodecHypLoc (nm : Lean.Name) :
+    Lean.TSyntax [`Lean.Parser.Tactic.locationWildcard, `Lean.Parser.Tactic.locationHyp] :=
+  ⟨Lean.Syntax.node .none ``Lean.Parser.Tactic.locationHyp
+    #[Lean.Syntax.node .none `null #[(Lean.mkIdent nm).raw]]⟩
+
+local syntax "codec_tag " num " in " ident : tactic
+macro_rules
+  | `(tactic| codec_tag $n:num in $unfoldNm:ident) => do
+    let locHle := mkCodecHypLoc `hle
+    let hbaId := Lean.mkIdent `hba
+    let baId := Lean.mkIdent `ba
+    let prefId := Lean.mkIdent `pref
+    let sufId := Lean.mkIdent `suf
+    `(tactic| (
+      unfold $unfoldNm:ident at $hbaId ⊢
+      try (unfold $unfoldNm:ident at $locHle
+           simp only [List.length_cons, List.length_append] at $locHle)
+      rw [decodes_byte_seq $n _ $baId $prefId $sufId $hbaId]; dsimp only
+      rw [u8_toNat_ofNat_lt (by decide)]; simp only))
+
+local syntax "codec_field " ident " := " ident " with " term ", " term : tactic
+macro_rules
+  | `(tactic| codec_field $hnew:ident := $hprev:ident with $dec:term, $val:term) => do
+    let baId := Lean.mkIdent `ba
+    let sufId := Lean.mkIdent `suf
+    `(tactic| (
+      let $hnew:ident := hba_shift $hprev
+      rw [decodes_seq $dec $val _ $baId _ $sufId $hnew]; dsimp only))
+
 mutual
 private theorem decodeTFlatFuel_spec :
     ∀ (fuel : Nat) {rs : List Ty} (tf : TFlat rs) (ba : ByteArray) (pref suf : List UInt8),
@@ -675,71 +704,45 @@ private theorem decodeTFlatFuel_spec :
     unfold decodeTFlatFuel
     cases tf with
     | let_ op k =>
-      unfold tflatBytes at hba hle ⊢
-      rw [decodes_byte_seq 0 _ ba pref suf hba]; dsimp only
-      rw [u8_toNat_ofNat_lt (by decide)]; simp only
-      let h1 := hba_shift hba
-      rw [decodes_seq decodeOp_decodes ⟨_, op⟩ _ ba _ suf h1]; dsimp only
-      simp only [List.length_cons, List.length_append] at hle
+      codec_tag 0 in tflatBytes
+      codec_field h1 := hba with decodeOp_decodes, ⟨_, op⟩
       have h2 := decodeTFlatFuel_spec fuel k ba ((pref ++ [UInt8.ofNat 0]) ++ opSigmaBytes ⟨_, op⟩)
         suf (by omega) (hba_shift h1)
       rw [h2]
       simp only [bind, Option.bind, opSigmaBytes, List.length_append, List.length_singleton,
         Nat.add_assoc]
     | load t a k =>
-      unfold tflatBytes at hba hle ⊢
-      rw [decodes_byte_seq 1 _ ba pref suf hba]; dsimp only
-      rw [u8_toNat_ofNat_lt (by decide)]; simp only
-      let h1 := hba_shift hba
-      rw [decodes_seq decodeTy_decodes t _ ba _ suf h1]; dsimp only
-      let h2 := hba_shift h1
-      rw [decodes_seq (decodeArg_decodes i64) a _ ba _ suf h2]; dsimp only
-      simp only [List.length_cons, List.length_append] at hle
+      codec_tag 1 in tflatBytes
+      codec_field h1 := hba with decodeTy_decodes, t
+      codec_field h2 := h1 with decodeArg_decodes i64, a
       have h3 := decodeTFlatFuel_spec fuel k ba
         (((pref ++ [UInt8.ofNat 1]) ++ tyBytes t) ++ argBytes a) suf (by omega) (hba_shift h2)
       rw [h3]
       simp only [bind, Option.bind, List.length_append, List.length_singleton, Nat.add_assoc]
     | @store t v a k =>
-      unfold tflatBytes at hba hle ⊢
-      rw [decodes_byte_seq 2 _ ba pref suf hba]; dsimp only
-      rw [u8_toNat_ofNat_lt (by decide)]; simp only
-      let h1 := hba_shift hba
-      rw [decodes_seq decodeTy_decodes t _ ba _ suf h1]; dsimp only
-      let h2 := hba_shift h1
-      rw [decodes_seq (decodeArg_decodes t) v _ ba _ suf h2]; dsimp only
-      let h3 := hba_shift h2
-      rw [decodes_seq (decodeArg_decodes i64) a _ ba _ suf h3]; dsimp only
-      simp only [List.length_cons, List.length_append] at hle
+      codec_tag 2 in tflatBytes
+      codec_field h1 := hba with decodeTy_decodes, t
+      codec_field h2 := h1 with decodeArg_decodes t, v
+      codec_field h3 := h2 with decodeArg_decodes i64, a
       have h4 := decodeTFlatFuel_spec fuel k ba
         ((((pref ++ [UInt8.ofNat 2]) ++ tyBytes t) ++ argBytes v) ++ argBytes a)
         suf (by omega) (hba_shift h3)
       rw [h4]
       simp only [bind, Option.bind, List.length_append, List.length_singleton, Nat.add_assoc]
     | @call f as bs args k =>
-      unfold tflatBytes at hba hle ⊢
-      rw [decodes_byte_seq 3 _ ba pref suf hba]; dsimp only
-      rw [u8_toNat_ofNat_lt (by decide)]; simp only
-      let h1 := hba_shift hba
-      rw [decodes_seq decodeSym_decodes f _ ba _ suf h1]; dsimp only
-      let h2 := hba_shift h1
-      rw [decodes_seq decodeTyList_decodes as _ ba _ suf h2]; dsimp only
-      let h3 := hba_shift h2
-      rw [decodes_seq decodeTyList_decodes bs _ ba _ suf h3]; dsimp only
-      let h4 := hba_shift h3
-      rw [decodes_seq (decodeArgs_decodes as) args _ ba _ suf h4]; dsimp only
-      simp only [List.length_cons, List.length_append] at hle
+      codec_tag 3 in tflatBytes
+      codec_field h1 := hba with decodeSym_decodes, f
+      codec_field h2 := h1 with decodeTyList_decodes, as
+      codec_field h3 := h2 with decodeTyList_decodes, bs
+      codec_field h4 := h3 with decodeArgs_decodes as, args
       have h5 := decodeTFlatFuel_spec fuel k ba
         (((((pref ++ [UInt8.ofNat 3]) ++ symBytes f) ++ tyListBytes as) ++
           tyListBytes bs) ++ argsBytes args) suf (by omega) (hba_shift h4)
       rw [h5]
       simp only [bind, Option.bind, List.length_append, List.length_singleton, Nat.add_assoc]
     | jnz c t e =>
-      unfold tflatBytes at hba hle ⊢
-      rw [decodes_byte_seq 4 _ ba pref suf hba]; dsimp only
-      rw [u8_toNat_ofNat_lt (by decide)]; simp only
-      let h1 := hba_shift hba
-      rw [decodes_seq (decodeArg_decodes .bool) c _ ba _ suf h1]; dsimp only
-      simp only [List.length_cons, List.length_append] at hle
+      codec_tag 4 in tflatBytes
+      codec_field h1 := hba with decodeArg_decodes .bool, c
       let h2 := hba_shift h1
       have ht : ba.data.toList = ((pref ++ [UInt8.ofNat 4]) ++ argBytes c) ++ tflatBytes t ++
           (tflatBytes e ++ suf) := by simpa [List.append_assoc] using h2
@@ -752,38 +755,25 @@ private theorem decodeTFlatFuel_spec :
       rw [h4]
       simp only [List.length_append, List.length_singleton, Nat.add_assoc]
     | @jump ts j args =>
-      unfold tflatBytes at hba ⊢
-      rw [decodes_byte_seq 5 _ ba pref suf hba]; dsimp only
-      rw [u8_toNat_ofNat_lt (by decide)]; simp only
-      let h1 := hba_shift hba
-      rw [decodes_seq decodeTyList_decodes ts _ ba _ suf h1]; dsimp only
-      let h2 := hba_shift h1
-      rw [decodes_seq decodeVarNat_decodes j _ ba _ suf h2]; dsimp only
+      codec_tag 5 in tflatBytes
+      codec_field h1 := hba with decodeTyList_decodes, ts
+      codec_field h2 := h1 with decodeVarNat_decodes, j
       rw [decodes_tail (decodeArgs_decodes ts) args ba _ suf (hba_shift h2)]
       simp only [bind, Option.bind, List.length_append, List.length_singleton, Nat.add_assoc]
     | ret vs =>
-      unfold tflatBytes at hba ⊢
-      rw [decodes_byte_seq 6 _ ba pref suf hba]; dsimp only
-      rw [u8_toNat_ofNat_lt (by decide)]; simp only
+      codec_tag 6 in tflatBytes
       rw [decodes_tail (decodeArgs_decodes rs) vs ba _ suf (hba_shift hba)]
       simp only [bind, Option.bind, List.length_append, List.length_singleton, Nat.add_assoc]
     | @exit f as args =>
-      unfold tflatBytes at hba ⊢
-      rw [decodes_byte_seq 7 _ ba pref suf hba]; dsimp only
-      rw [u8_toNat_ofNat_lt (by decide)]; simp only
-      let h1 := hba_shift hba
-      rw [decodes_seq decodeSym_decodes f _ ba _ suf h1]; dsimp only
-      let h2 := hba_shift h1
-      rw [decodes_seq decodeTyList_decodes as _ ba _ suf h2]; dsimp only
+      codec_tag 7 in tflatBytes
+      codec_field h1 := hba with decodeSym_decodes, f
+      codec_field h2 := h1 with decodeTyList_decodes, as
       rw [decodes_tail (decodeArgs_decodes as) args ba _ suf (hba_shift h2)]
       simp only [bind, Option.bind, List.length_append, List.length_singleton, Nat.add_assoc]
     | hlt =>
       unfold tflatBytes at hba ⊢; rw [readByte_eq hba]; rfl
     | group bodies k =>
-      unfold tflatBytes at hba hle ⊢
-      rw [decodes_byte_seq 9 _ ba pref suf hba]; dsimp only
-      rw [u8_toNat_ofNat_lt (by decide)]; simp only
-      simp only [List.length_cons, List.length_append] at hle
+      codec_tag 9 in tflatBytes
       let h1 := hba_shift hba
       have hb : ba.data.toList = (pref ++ [UInt8.ofNat 9]) ++ tblocksBytes bodies ++
           (tflatBytes k ++ suf) := by simpa [List.append_assoc] using h1
@@ -809,12 +799,8 @@ private theorem decodeTBlocksFuel_spec :
     cases bs with
     | nil => unfold tblocksBytes at hba ⊢; rw [readByte_eq hba]; rfl
     | @cons ts sig' b rest =>
-      unfold tblocksBytes at hba hle ⊢
-      rw [decodes_byte_seq 1 _ ba pref suf hba]; dsimp only
-      rw [u8_toNat_ofNat_lt (by decide)]; simp only
-      let h1 := hba_shift hba
-      rw [decodes_seq decodeTyList_decodes ts _ ba _ suf h1]; dsimp only
-      simp only [List.length_cons, List.length_append] at hle
+      codec_tag 1 in tblocksBytes
+      codec_field h1 := hba with decodeTyList_decodes, ts
       let h2 := hba_shift h1
       have hb : ba.data.toList = ((pref ++ [UInt8.ofNat 1]) ++ tyListBytes ts) ++
           tflatBytes b ++ (tblocksBytes rest ++ suf) := by simpa [List.append_assoc] using h2

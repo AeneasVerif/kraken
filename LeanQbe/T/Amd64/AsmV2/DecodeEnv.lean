@@ -91,6 +91,9 @@ theorem hmatch_opcodes {p : EncPacket} {isOne isRel : Bool} {d : XedFormDesc}
     (h : PacketMatchesDesc p isOne isRel d = true) : p.opcodes = d.key.opcodes := by
   simp only [PacketMatchesDesc, Bool.and_eq_true, beq_iff_eq] at h; exact h.1.1.1.1.1.2
 
+attribute [scoped grind =] FieldEnv.get_set_iff FieldEnv.get_set_eq FieldEnv.get_set_ne
+  FieldEnv.get_empty
+
 theorem hmatch_srm {p : EncPacket} {isOne isRel : Bool} {d : XedFormDesc}
     (h : PacketMatchesDesc p isOne isRel d = true) : p.srm?.map Prod.fst = d.key.srmBase? := by
   simp only [PacketMatchesDesc, Bool.and_eq_true, beq_iff_eq] at h; exact h.1.1.1.1.2
