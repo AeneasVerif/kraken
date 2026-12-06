@@ -84,7 +84,7 @@ HUB_DOCSTRINGS: dict[str, str] = {
         "modules. -/"
     ),
     "LeanQbe.T.Examples.Hub": (
-        "/-! Subsystem hub re-exporting non-Kissat example, LRAT, and "
+        "/-! Subsystem hub re-exporting non-Kissat, non-XED example, LRAT, and "
         "benchmark program modules. -/"
     ),
     "LeanQbe.T.Examples.Kissat.BaseHub": (
@@ -172,6 +172,11 @@ def verify_lakefile(
     if missing:
         return [f"lakefile.toml missing [[lean_lib]] target(s): {', '.join(missing)}"]
     errors: list[str] = []
+    if tracked and any(m.startswith("LeanQbe.T.Examples.Xed.") for m in tracked):
+        if "LeanQbeXed" not in entries:
+            errors.append("lakefile.toml missing [[lean_lib]] target: LeanQbeXed")
+        elif "LeanQbeXed" in data.get("defaultTargets", []):
+            errors.append("lakefile.toml LeanQbeXed must not be in defaultTargets")
     if tracked:
         for lib_name, pfx in (
             ("LeanQbeAmd64Core", "LeanQbe.T.Amd64."),
@@ -263,6 +268,8 @@ def classify_module(mod: str) -> str | None:
     if mod in SUBSYSTEM_HUBS:
         return None
     if mod.startswith("LeanQbe.Claims."):
+        return None
+    if mod.startswith("LeanQbe.T.Examples.Xed."):
         return None
     if mod in EXAMPLE_EXE_MODULES:
         return "LeanQbe.T.Examples.Hub"

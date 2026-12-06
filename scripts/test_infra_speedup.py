@@ -460,8 +460,9 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
             ["LeanQbe", "LeanQbeAmd64", "LeanQbeArm64", "leanqbe", "leanqbe-arm64"],
         )
         libs = {entry["name"] for entry in data.get("lean_lib", [])}
-        for name in ("LeanQbeCore", "LeanQbeAmd64Core", "LeanQbeArm64Core"):
+        for name in ("LeanQbeCore", "LeanQbeAmd64Core", "LeanQbeArm64Core", "LeanQbeXed"):
             self.assertIn(name, libs)
+        self.assertNotIn("LeanQbeXed", data["defaultTargets"])
         for retired in (
             "LeanQbeCoreTest",
             "LeanQbeLegacyAmd64",
@@ -472,6 +473,14 @@ class TestP1DecouplingAndHubs(unittest.TestCase):
         exes = {entry["name"]: entry for entry in data.get("lean_exe", [])}
         self.assertIn("audit_axioms", exes)
         self.assertEqual(exes["audit_axioms"]["root"], "scripts.AuditAxioms")
+
+    def test_xed_detached_from_examples_hub(self) -> None:
+        self.assertIsNone(sh.classify_module("LeanQbe.T.Examples.Xed.Summary"))
+        _, imps = li.parse_imports(REPO_ROOT / "LeanQbe/T/Examples/Hub.lean")
+        xed_imps = [i.module for i in imps if "Examples.Xed" in i.module]
+        self.assertEqual(xed_imps, [])
+        hub_cl = li.compute_import_closure(["LeanQbe.T.Examples.Hub"], REPO_ROOT)
+        self.assertEqual([m for m in hub_cl if "Examples.Xed" in m], [])
 
     def test_framecalc_precompile_closure_self_contained(self) -> None:
         data = tomllib.loads((REPO_ROOT / "lakefile.toml").read_text(encoding="utf-8"))
