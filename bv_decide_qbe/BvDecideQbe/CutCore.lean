@@ -86,9 +86,20 @@ structure DefInfo where
 
 structure DefGraph where
   defs : Std.HashMap FVarId DefInfo
+  boolDefs : Std.HashMap FVarId DefInfo := {}
   topoOrder : Array FVarId
+  allTopoOrder : Array FVarId := #[]
   depth : Std.HashMap FVarId Nat
   sideHyps : Array FVarId
+  deriving Inhabited
+
+/-- Recognized `BitVec.ofBoolListLE [a_0, ..., a_{w-1}]` word over distinct free `Bool` atoms
+for Mechanism C (`T2b`) `Bool`-atom pruning and word reconstruction. -/
+structure BoolWordGroup where
+  wordExpr : Expr
+  bsExpr : Expr
+  bitFVars : Array FVarId
+  width : Nat
   deriving Inhabited
 
 def collectExprFVars (e : Expr) : Array FVarId :=
@@ -128,19 +139,22 @@ def liftTargetLets (mvarId : MVarId) : MetaM MVarId := do
     | none => break
   return cur
 
-/-- Extract a cycle-free pre-inlining definition DAG from `LCtx` (`let`-bindings and
-`h : x = e` / `h : e = x` `BitVec` equalities), keeping all remaining `Prop` hypotheses in
-`sideHyps` so cone-relevant side conditions are never dropped. -/
+/-- Extract a cycle-free pre-inlining definition DAG from `LCtx` (`BitVec` and `Bool`
+`let`-bindings plus `h : x = e` / `h : e = x` equalities), keeping all remaining `Prop`
+hypotheses in `sideHyps` so cone-relevant side conditions are never dropped while `Bool`
+gate wires do not cause exponential random-simulation rejection. -/
 def extractDefGraph (mvarId : MVarId) : MetaM DefGraph :=
   mvarId.withContext do
     let lctx ← getLCtx
     let mut rawDefs : Std.HashMap FVarId DefInfo := {}
+    let mut isBoolVar : Std.HashSet FVarId := {}
     let mut defHypSet : Std.HashSet FVarId := {}
     let mut orderedVars : Array FVarId := #[]
     for ldecl in lctx do
       if ldecl.isImplementationDetail then continue
       if let some val := ldecl.value? then
-        if let some w ← getBitVecWidth? ldecl.type then
+        let declTy := (← instantiateMVars ldecl.type).consumeMData
+        if let some w ← getBitVecWidth? declTy then
           let val ← instantiateMVars val
           if !exprContainsFVar val ldecl.fvarId then
             rawDefs := rawDefs.insert ldecl.fvarId {
@@ -152,39 +166,82 @@ def extractDefGraph (mvarId : MVarId) : MetaM DefGraph :=
               hypFVarId? := none
             }
             orderedVars := orderedVars.push ldecl.fvarId
+        else if declTy.isConstOf ``Bool then
+          let val ← instantiateMVars val
+          if !exprContainsFVar val ldecl.fvarId then
+            rawDefs := rawDefs.insert ldecl.fvarId {
+              fvarId := ldecl.fvarId
+              width := 1
+              rhs := val
+              eqProof := ← mkEqRefl (mkFVar ldecl.fvarId)
+              isLet := true
+              hypFVarId? := none
+            }
+            isBoolVar := isBoolVar.insert ldecl.fvarId
+            orderedVars := orderedVars.push ldecl.fvarId
     for ldecl in lctx do
       if ldecl.isImplementationDetail || ldecl.value?.isSome then continue
       let ty := (← instantiateMVars ldecl.type).consumeMData
       let some (eqTy, a, b) := ty.eq? | continue
-      let some w ← getBitVecWidth? eqTy | continue
+      let eqTy := eqTy.consumeMData
       let a := a.consumeMData
       let b := b.consumeMData
-      if let .fvar fv := a then
-        if !rawDefs.contains fv && !exprContainsFVar b fv then
-          rawDefs := rawDefs.insert fv {
-            fvarId := fv
-            width := w
-            rhs := b
-            eqProof := mkFVar ldecl.fvarId
-            isLet := false
-            hypFVarId? := some ldecl.fvarId
-          }
-          defHypSet := defHypSet.insert ldecl.fvarId
-          orderedVars := orderedVars.push fv
-          continue
-      if let .fvar fv := b then
-        if !rawDefs.contains fv && !exprContainsFVar a fv then
-          let symmPrf ← mkEqSymm (mkFVar ldecl.fvarId)
-          rawDefs := rawDefs.insert fv {
-            fvarId := fv
-            width := w
-            rhs := a
-            eqProof := symmPrf
-            isLet := false
-            hypFVarId? := some ldecl.fvarId
-          }
-          defHypSet := defHypSet.insert ldecl.fvarId
-          orderedVars := orderedVars.push fv
+      if let some w ← getBitVecWidth? eqTy then
+        if let .fvar fv := a then
+          if !rawDefs.contains fv && !exprContainsFVar b fv then
+            rawDefs := rawDefs.insert fv {
+              fvarId := fv
+              width := w
+              rhs := b
+              eqProof := mkFVar ldecl.fvarId
+              isLet := false
+              hypFVarId? := some ldecl.fvarId
+            }
+            defHypSet := defHypSet.insert ldecl.fvarId
+            orderedVars := orderedVars.push fv
+            continue
+        if let .fvar fv := b then
+          if !rawDefs.contains fv && !exprContainsFVar a fv then
+            let symmPrf ← mkEqSymm (mkFVar ldecl.fvarId)
+            rawDefs := rawDefs.insert fv {
+              fvarId := fv
+              width := w
+              rhs := a
+              eqProof := symmPrf
+              isLet := false
+              hypFVarId? := some ldecl.fvarId
+            }
+            defHypSet := defHypSet.insert ldecl.fvarId
+            orderedVars := orderedVars.push fv
+      else if eqTy.isConstOf ``Bool then
+        if let .fvar fv := a then
+          if !rawDefs.contains fv && !exprContainsFVar b fv then
+            rawDefs := rawDefs.insert fv {
+              fvarId := fv
+              width := 1
+              rhs := b
+              eqProof := mkFVar ldecl.fvarId
+              isLet := false
+              hypFVarId? := some ldecl.fvarId
+            }
+            isBoolVar := isBoolVar.insert fv
+            defHypSet := defHypSet.insert ldecl.fvarId
+            orderedVars := orderedVars.push fv
+            continue
+        if let .fvar fv := b then
+          if !rawDefs.contains fv && !exprContainsFVar a fv then
+            let symmPrf ← mkEqSymm (mkFVar ldecl.fvarId)
+            rawDefs := rawDefs.insert fv {
+              fvarId := fv
+              width := 1
+              rhs := a
+              eqProof := symmPrf
+              isLet := false
+              hypFVarId? := some ldecl.fvarId
+            }
+            isBoolVar := isBoolVar.insert fv
+            defHypSet := defHypSet.insert ldecl.fvarId
+            orderedVars := orderedVars.push fv
     -- Topologically sort `rawDefs`, dropping any back-edge that would form a cycle.
     let stateRef ← IO.mkRef ({} : Std.HashMap FVarId Nat) -- 1 = visiting, 2 = done
     let droppedRef ← IO.mkRef ({} : Std.HashSet FVarId)
@@ -225,20 +282,33 @@ def extractDefGraph (mvarId : MVarId) : MetaM DefGraph :=
         topoRef.modify (·.push fv)
     for fv in orderedVars do
       dfs (orderedVars.size + 1) fv
-    let topo ← topoRef.get
+    let allTopo ← topoRef.get
     let depthMap ← depthRef.get
     let finalDefHypSet ← defHypRef.get
     let mut cleanDefs : Std.HashMap FVarId DefInfo := {}
-    for fv in topo do
+    let mut cleanBoolDefs : Std.HashMap FVarId DefInfo := {}
+    let mut bvTopo : Array FVarId := #[]
+    for fv in allTopo do
       if let some info := rawDefs.get? fv then
-        cleanDefs := cleanDefs.insert fv info
+        if isBoolVar.contains fv then
+          cleanBoolDefs := cleanBoolDefs.insert fv info
+        else
+          cleanDefs := cleanDefs.insert fv info
+          bvTopo := bvTopo.push fv
     let mut sideHyps : Array FVarId := #[]
     for ldecl in lctx do
       if ldecl.isImplementationDetail || ldecl.value?.isSome then continue
       if finalDefHypSet.contains ldecl.fvarId then continue
       if ← isProp ldecl.type then
         sideHyps := sideHyps.push ldecl.fvarId
-    return { defs := cleanDefs, topoOrder := topo, depth := depthMap, sideHyps := sideHyps }
+    return {
+      defs := cleanDefs
+      boolDefs := cleanBoolDefs
+      topoOrder := bvTopo
+      allTopoOrder := allTopo
+      depth := depthMap
+      sideHyps := sideHyps
+    }
 
 def collectConeVars (g : DefGraph) (root : Expr) : Std.HashSet FVarId := Id.run do
   let mut stack := collectExprFVars root
@@ -252,7 +322,90 @@ def collectConeVars (g : DefGraph) (root : Expr) : Std.HashSet FVarId := Id.run 
       for d in collectExprFVars info.rhs do
         if !visited.contains d then
           stack := stack.push d
+    else if let some info := g.boolDefs.get? fv then
+      for d in collectExprFVars info.rhs do
+        if !visited.contains d then
+          stack := stack.push d
   return visited
+
+/-- Parse a concrete `List Bool` spine (`[]` / `b :: bs`) into its element expressions. -/
+partial def extractBoolListElems? (e : Expr) : Option (Array Expr) :=
+  go e #[]
+where
+  go (cur : Expr) (acc : Array Expr) : Option (Array Expr) :=
+    match cur.consumeMData with
+    | .app (.const ``List.nil _) ty =>
+      if ty.consumeMData.isConstOf ``Bool then some acc else none
+    | .app (.app (.app (.const ``List.cons _) ty) hd) tl =>
+      if ty.consumeMData.isConstOf ``Bool then go tl (acc.push hd) else none
+    | _ => none
+
+/-- Scan `roots` for disjoint `BitVec.ofBoolListLE [a_0, ..., a_{w-1}]` word constructions over
+distinct free `Bool` variables (`w ≥ 2`, `ldecl.value?.isNone`), enabling Mechanism C (`T2b`)
+`Bool`-atom pruning and word-variable reconstruction. -/
+def extractBoolWordGroups (roots : Array Expr) : MetaM (Array BoolWordGroup) := do
+  let lctx ← getLCtx
+  let mut visited : Std.HashSet Sym.ExprPtr := {}
+  let mut usedBits : Std.HashSet FVarId := {}
+  let mut groups : Array BoolWordGroup := #[]
+  let mut stack := roots
+  while !stack.isEmpty do
+    let cur := stack.back!.consumeMData
+    stack := stack.pop
+    if visited.contains ⟨cur⟩ then continue
+    visited := visited.insert ⟨cur⟩
+    if let .app fn bsExpr := cur then
+      if fn.consumeMData.isConstOf ``BitVec.ofBoolListLE then
+        if let some elems := extractBoolListElems? bsExpr then
+          if elems.size ≥ 2 && elems.size ≤ 256 then
+            let mut fvs : Array FVarId := Array.emptyWithCapacity elems.size
+            let mut localSeen : Std.HashSet FVarId := {}
+            let mut ok := true
+            for el in elems do
+              match el.consumeMData with
+              | .fvar fv =>
+                if usedBits.contains fv || localSeen.contains fv then
+                  ok := false
+                  break
+                match lctx.find? fv with
+                | some ldecl =>
+                  let ty := (← instantiateMVars ldecl.type).consumeMData
+                  if ldecl.value?.isSome || !ty.isConstOf ``Bool then
+                    ok := false
+                    break
+                  localSeen := localSeen.insert fv
+                  fvs := fvs.push fv
+                | none =>
+                  ok := false
+                  break
+              | _ =>
+                ok := false
+                break
+            if ok then
+              for fv in fvs do
+                usedBits := usedBits.insert fv
+              groups := groups.push {
+                wordExpr := cur
+                bsExpr := bsExpr
+                bitFVars := fvs
+                width := fvs.size
+              }
+              continue
+    match cur with
+    | .app f a =>
+      stack := stack.push a
+      stack := stack.push f
+    | .proj _ _ b =>
+      stack := stack.push b
+    | .lam _ d b _ | .forallE _ d b _ =>
+      stack := stack.push d
+      stack := stack.push b
+    | .letE _ t v b _ =>
+      stack := stack.push t
+      stack := stack.push v
+      stack := stack.push b
+    | _ => pure ()
+  return groups
 
 /-! ## 3. Fast 64-Bit Corner + Random Simulation Engine -/
 
@@ -274,6 +427,8 @@ private inductive SimBvOp where
   | signExtend (inner : Nat)
   | replicate (n inner : Nat)
   | ite (condNode thenNode elseNode : Nat)
+  | ofBool (bNode : Nat)
+  | ofBoolListLE (bitNodes : Array Nat)
 
 private inductive SimBoolOp where
   | bvar (slot : Nat)
@@ -497,6 +652,24 @@ private partial def reflectSimBvCore (g : DefGraph) (e : Expr) : SimBuildM (Opti
     let some wf ← simNodeWidth? fi | return none
     if wt != wf then return none
     addSimNode (.bv wt (.ite ci ti fi))
+  | BitVec.ofBool b =>
+    let some bi ← reflectSimBool g b | return none
+    addSimNode (.bv 1 (.ofBool bi))
+  | BitVec.ofBoolListLE bsExpr =>
+    let some elems := extractBoolListElems? bsExpr | return none
+    let mut bNodes : Array Nat := Array.emptyWithCapacity elems.size
+    for el in elems do
+      let some bi ← reflectSimBool g el | return none
+      bNodes := bNodes.push bi
+    addSimNode (.bv elems.size (.ofBoolListLE bNodes))
+  | BitVec.ofBoolListBE bsExpr =>
+    let some elems := extractBoolListElems? bsExpr | return none
+    let rev := elems.reverse
+    let mut bNodes : Array Nat := Array.emptyWithCapacity rev.size
+    for el in rev do
+      let some bi ← reflectSimBool g el | return none
+      bNodes := bNodes.push bi
+    addSimNode (.bv rev.size (.ofBoolListLE bNodes))
   | _ => return none
 
 private partial def reflectSimBin (g : DefGraph) (op : BVBinOp) (a b : Expr) :
@@ -541,8 +714,13 @@ private partial def reflectSimBoolCore (g : DefGraph) (e : Expr) : SimBuildM (Op
   if let some b := getBoolLit? e then
     return ← addSimNode (.bool (.bconst b))
   if let .fvar fv := e then
-    let ty := (← instantiateMVars (← fv.getDecl).type).consumeMData
+    if let some info := g.boolDefs.get? fv then
+      return ← reflectSimBool g info.rhs
+    let decl ← fv.getDecl
+    let ty := (← instantiateMVars decl.type).consumeMData
     if ty.isConstOf ``Bool then
+      if let some val := decl.value? then
+        return ← reflectSimBool g (← instantiateMVars val)
       return ← getOrAddBoolVar fv
     return none
   match_expr e with
@@ -616,6 +794,17 @@ private partial def reflectSimBoolCore (g : DefGraph) (e : Expr) : SimBuildM (Op
       let some ai ← reflectSimBool g a | return none
       let some bi ← reflectSimBool g b | return none
       addSimNode (.bool (.beq ai bi))
+    else
+      return none
+  | bne ty _ a b =>
+    if (← getBitVecWidth? ty).isSome then
+      let some ai ← reflectSimBv g a | return none
+      let some bi ← reflectSimBv g b | return none
+      addSimNode (.bool (.bvNe ai bi))
+    else if ty.consumeMData.isConstOf ``Bool then
+      let some ai ← reflectSimBool g a | return none
+      let some bi ← reflectSimBool g b | return none
+      addSimNode (.bool (.xor ai bi))
     else
       return none
   | LT.lt ty _ a b =>
@@ -745,6 +934,16 @@ private def evalSimDag (nodes : Array SimNode) (bvInputs : Array BVExpr.PackedBi
             | _ => 0#w
           | .ite c t f =>
             if vals[c]!.asBool then vals[t]!.asBv w else vals[f]!.asBv w
+          | .ofBool b =>
+            BitVec.ofNat w (if vals[b]!.asBool then 1 else 0)
+          | .ofBoolListLE bs =>
+            let vNat : Nat := Id.run do
+              let mut acc : Nat := 0
+              for h : i in [0:bs.size] do
+                if vals[bs[i]]!.asBool then
+                  acc := acc ||| (1 <<< i)
+              return acc
+            BitVec.ofNat w vNat
         .bv w res
       | .bool op =>
         let res : Bool := match op with
@@ -882,12 +1081,151 @@ private def hashSignature (vals : Array Nat) : UInt64 := Id.run do
     h := (h ^^^ v.toUInt64) * 0x100000001b3
   return h
 
-/-- Discover same-width candidate cut pairs `(g, t)` via 64-bit corner + random simulation.
-Bails out cleanly (returning empty candidates) if opaque atoms are encountered or the goal
-has too few nodes to benefit from slicing. -/
+private structure SubtermCand where
+  expr : Expr
+  width : Nat
+  depth : Nat
+  leafCount : Nat
+
+private def mergeLeavesCap5 (a b : Array FVarId) : Array FVarId := Id.run do
+  let mut out := a
+  for fv in b do
+    if out.size >= 5 then break
+    if !out.contains fv then
+      out := out.push fv
+  return out
+
+private def directBvArgExprs (e : Expr) : Array Expr :=
+  match_expr e with
+  | HAdd.hAdd _ _ _ _ a b => #[a, b]
+  | Add.add _ _ a b => #[a, b]
+  | BitVec.add _ a b => #[a, b]
+  | HSub.hSub _ _ _ _ a b => #[a, b]
+  | Sub.sub _ _ a b => #[a, b]
+  | BitVec.sub _ a b => #[a, b]
+  | HMul.hMul _ _ _ _ a b => #[a, b]
+  | Mul.mul _ _ a b => #[a, b]
+  | BitVec.mul _ a b => #[a, b]
+  | HAnd.hAnd _ _ _ _ a b => #[a, b]
+  | AndOp.and _ _ a b => #[a, b]
+  | BitVec.and _ a b => #[a, b]
+  | HOr.hOr _ _ _ _ a b => #[a, b]
+  | OrOp.or _ _ a b => #[a, b]
+  | BitVec.or _ a b => #[a, b]
+  | HXor.hXor _ _ _ _ a b => #[a, b]
+  | XorOp.xor _ _ a b => #[a, b]
+  | BitVec.xor _ a b => #[a, b]
+  | Neg.neg _ _ a => #[a]
+  | BitVec.neg _ a => #[a]
+  | Complement.complement _ _ a => #[a]
+  | BitVec.not _ a => #[a]
+  | BitVec.reverse _ a => #[a]
+  | BitVec.rotateLeft _ a _ => #[a]
+  | BitVec.rotateRight _ a _ => #[a]
+  | BitVec.sshiftRight _ a _ => #[a]
+  | BitVec.sshiftRight' _ _ a s => #[a, s]
+  | HShiftLeft.hShiftLeft _ _ _ _ a s => #[a, s]
+  | BitVec.shiftLeft _ a _ => #[a]
+  | HShiftRight.hShiftRight _ _ _ _ a s => #[a, s]
+  | BitVec.ushiftRight _ a _ => #[a]
+  | HAppend.hAppend _ _ _ _ a b => #[a, b]
+  | BitVec.append _ _ a b => #[a, b]
+  | BitVec.extractLsb' _ _ _ a => #[a]
+  | BitVec.extractLsb _ _ _ a => #[a]
+  | BitVec.zeroExtend _ _ a => #[a]
+  | BitVec.truncate _ _ a => #[a]
+  | BitVec.setWidth _ _ a => #[a]
+  | BitVec.setWidth' _ _ _ a => #[a]
+  | BitVec.signExtend _ _ a => #[a]
+  | BitVec.replicate _ _ a => #[a]
+  | ite _ c _ t f => #[c, t, f]
+  | cond _ c t f => #[c, t, f]
+  | _ => #[]
+
+/-- Collect unnamed compound `BitVec` subterms (`w ≥ 4`, prioritizing `k ≤ 4` / `L=4` cuts)
+inside `root` for simulation-guided unnamed cut discovery (`T2c`). -/
+private partial def collectUnnamedBvSubterms (g : DefGraph) (root : Expr)
+    (maxCands : Nat := 72) : MetaM (Array SubtermCand) := do
+  let rootClean := root.consumeMData
+  let memo ← IO.mkRef ({} : Std.HashMap Sym.ExprPtr (Nat × Nat × Array FVarId))
+  let outRef ← IO.mkRef (#[] : Array SubtermCand)
+  let seenOut ← IO.mkRef ({} : Std.HashSet Expr)
+  let rec visit (fuel : Nat) (raw : Expr) : MetaM (Nat × Nat × Array FVarId) := do
+    let .succ fuel' := fuel | return (1, 0, #[])
+    let e := raw.consumeMData
+    if let some hit := (← memo.get).get? ⟨e⟩ then
+      return hit
+    if (getBitVecLit? e).isSome || (getBoolLit? e).isSome then
+      let r := (1, 0, #[])
+      memo.modify (·.insert ⟨e⟩ r)
+      return r
+    if let .fvar fv := e then
+      let r ←
+        if let some info := g.defs.get? fv then
+          visit fuel' info.rhs
+        else if let some info := g.boolDefs.get? fv then
+          visit fuel' info.rhs
+        else
+          pure (1, 0, #[fv])
+      memo.modify (·.insert ⟨e⟩ r)
+      return r
+    let args := directBvArgExprs e
+    if args.isEmpty then
+      let fvs := collectExprFVars e
+      let capped := if fvs.size <= 5 then fvs else fvs.extract 0 5
+      let r := (1, 0, capped)
+      memo.modify (·.insert ⟨e⟩ r)
+      return r
+    let mut astSz := 1
+    let mut maxD := 0
+    let mut leaves : Array FVarId := #[]
+    for a in args do
+      let (csz, cd, cl) ← visit fuel' a
+      astSz := astSz + csz
+      maxD := max maxD cd
+      leaves := mergeLeavesCap5 leaves cl
+    let d := maxD + 1
+    let r := (astSz, d, leaves)
+    memo.modify (·.insert ⟨e⟩ r)
+    if e != rootClean && !e.hasLooseBVars && astSz >= 3 && leaves.size >= 1 then
+      if leaves.size <= 4 || astSz >= 5 then
+        if !(← seenOut.get).contains e && (← outRef.get).size < maxCands * 2 then
+          if let some w ← try getBitVecWidth? (← inferType e) catch _ => pure none then
+            if w >= 4 then
+              seenOut.modify (·.insert e)
+              outRef.modify (·.push {
+                expr := e
+                width := w
+                depth := d
+                leafCount := leaves.size
+              })
+    return r
+  discard <| visit 512 rootClean
+  let rawOut ← outRef.get
+  let sorted := rawOut.qsort fun a b =>
+    let aL4 := a.leafCount <= 4
+    let bL4 := b.leafCount <= 4
+    if aL4 != bL4 then aL4
+    else if a.depth != b.depth then a.depth < b.depth
+    else a.leafCount < b.leafCount
+  return if sorted.size <= maxCands then sorted else sorted.extract 0 maxCands
+
+private def compSignature (w : Nat) (sig : Array Nat) : Array Nat :=
+  let mask := (1 <<< w) - 1
+  sig.map fun v => mask - v
+
+private def negSignature (w : Nat) (sig : Array Nat) : Array Nat :=
+  let modVal := 1 <<< w
+  sig.map fun v => if v == 0 then 0 else modVal - v
+
+/-- Discover same-width candidate cut pairs `(g, t)` via 64-bit corner + random simulation,
+covering both named `DefGraph` bindings and unnamed `k ≤ 4` (`L=4`) / compound subterms
+(exact `e₁ = e₂`, complement `e₁ = ~~~e₂`, and negation `e₁ = -e₂`). -/
 def discoverCandidateCuts (g : DefGraph) (lhs rhs : Expr) :
     MetaM DiscoveryResult := do
-  if g.defs.size < 2 then
+  let leftSubs ← collectUnnamedBvSubterms g lhs
+  let rightSubs ← collectUnnamedBvSubterms g rhs
+  if g.defs.size < 2 && (leftSubs.isEmpty || rightSubs.isEmpty) then
     return { candidates := #[], probableCex := false }
   let leftCone := collectConeVars g lhs
   let rightCone := collectConeVars g rhs
@@ -898,18 +1236,19 @@ def discoverCandidateCuts (g : DefGraph) (lhs rhs : Expr) :
     if rightCone.contains fv then rightVars := rightVars.push fv
   -- Also include primary inputs appearing in `leftCone`/`rightCone` for alias cuts like `u0 = x0`.
   for fv in leftCone do
-    if !g.defs.contains fv then
+    if !g.defs.contains fv && !g.boolDefs.contains fv then
       leftVars := leftVars.push fv
   for fv in rightCone do
-    if !g.defs.contains fv then
+    if !g.defs.contains fv && !g.boolDefs.contains fv then
       rightVars := rightVars.push fv
-  if leftVars.isEmpty || rightVars.isEmpty then
+  if (leftVars.isEmpty || rightVars.isEmpty) && (leftSubs.isEmpty || rightSubs.isEmpty) then
     return { candidates := #[], probableCex := false }
 
-  let ((rootPair?, sideNodes, allSideReflected, leftNodes, rightNodes), simSt) ←
+  let ((rootPair?, sideNodes, allSideReflected, leftNodes, rightNodes, lSubNodes, rSubNodes),
+       simSt) ←
     (do
-      let some lhsNode ← reflectSimBv g lhs | return (none, #[], false, #[], #[])
-      let some rhsNode ← reflectSimBv g rhs | return (none, #[], false, #[], #[])
+      let some lhsNode ← reflectSimBv g lhs | return (none, #[], false, #[], #[], #[], #[])
+      let some rhsNode ← reflectSimBv g rhs | return (none, #[], false, #[], #[], #[], #[])
       let mut sNodes : Array Nat := #[]
       let mut allOk := true
       for sh in g.sideHyps do
@@ -928,7 +1267,15 @@ def discoverCandidateCuts (g : DefGraph) (lhs rhs : Expr) :
         if let some ni ← reflectSimBv g (mkFVar fv) then
           if let some w ← simNodeWidth? ni then
             rNodes := rNodes.push (fv, w, ni)
-      return (some (lhsNode, rhsNode), sNodes, allOk, lNodes, rNodes)
+      let mut lsNodes : Array (SubtermCand × Nat) := #[]
+      for sc in leftSubs do
+        if let some ni ← reflectSimBv g sc.expr then
+          lsNodes := lsNodes.push (sc, ni)
+      let mut rsNodes : Array (SubtermCand × Nat) := #[]
+      for sc in rightSubs do
+        if let some ni ← reflectSimBv g sc.expr then
+          rsNodes := rsNodes.push (sc, ni)
+      return (some (lhsNode, rhsNode), sNodes, allOk, lNodes, rNodes, lsNodes, rsNodes)
     ).run {}
 
   let some (lhsNode, rhsNode) := rootPair?
@@ -1040,6 +1387,54 @@ def discoverCandidateCuts (g : DefGraph) (lhs rhs : Expr) :
           orderIdx := orderIdx
         }
         orderIdx := orderIdx + 1
+
+  -- Unnamed subterm cut pairing (`T2c` `k ≤ 4` / `L=4` + Mechanism A exact/complement/negation)
+  if candidates.isEmpty && !lSubNodes.isEmpty && !rSubNodes.isEmpty then
+    let mut subBuckets : Std.HashMap (Nat × UInt64) (Array (SubtermCand × Array Nat)) := {}
+    for (lsc, ni) in lSubNodes do
+      let sig := mkSig ni
+      let key := (lsc.width, hashSignature sig)
+      let cur := subBuckets.getD key #[]
+      subBuckets := subBuckets.insert key (cur.push (lsc, sig))
+    let mut matchedRSub : Std.HashSet Expr := {}
+    for (rsc, rni) in rSubNodes do
+      if candidates.size >= 16 then break
+      if matchedRSub.contains rsc.expr then continue
+      let w := rsc.width
+      let rsig := mkSig rni
+      -- Try exact (`l = r`), complement (`~~~l = r`), and negation (`-l = r`).
+      let mut variants : Array (Array Nat × (Expr → MetaM Expr)) :=
+        #[(rsig, fun le => pure le)]
+      if w <= 256 then
+        variants := variants.push (compSignature w rsig, fun le =>
+          mkAppM ``Complement.complement #[le])
+        variants := variants.push (negSignature w rsig, fun le =>
+          mkAppM ``Neg.neg #[le])
+      for (targetSig, wrapLhs) in variants do
+        if matchedRSub.contains rsc.expr then break
+        let key := (w, hashSignature targetSig)
+        let some lEntries := subBuckets.get? key | continue
+        let mut best? : Option SubtermCand := none
+        for (lsc, lsig) in lEntries do
+          if lsig != targetSig then continue
+          if lsc.expr == rsc.expr then continue
+          match best? with
+          | none => best? := some lsc
+          | some prev => if lsc.depth < prev.depth then best? := some lsc
+        if let some lsc := best? then
+          let wrappedLhs ← wrapLhs lsc.expr
+          if wrappedLhs != rsc.expr &&
+              !(wrappedLhs == lhs.consumeMData && rsc.expr == rhs.consumeMData) then
+            matchedRSub := matchedRSub.insert rsc.expr
+            candidates := candidates.push {
+              lhs := wrappedLhs
+              rhs := rsc.expr
+              width := w
+              maxDepth := max lsc.depth rsc.depth
+              sumDepth := lsc.depth + rsc.depth
+              orderIdx := orderIdx
+            }
+            orderIdx := orderIdx + 1
 
   let sorted := candidates.qsort fun a b =>
     if a.maxDepth != b.maxDepth then a.maxDepth < b.maxDepth

@@ -41,12 +41,17 @@ open Lean.Meta.Tactic.BVDecide
 open Std.Sat
 open Std.Tactic.BVDecide
 
-private def bvProgUnsatOfWordsName : Name :=
-  `LeanQbe.T.Examples.Bitblast.Ref.BVProg.unsat_of_bv_solve_words
+private def bvProgUnsatOfPackedName : Name :=
+  `BvDecideQbe.unsat_of_bv_solve_packed
 
 register_option bv_decide_qbe.mode : String := {
   defValue := "enhanced"
   descr := "Preset mode for `bv_decide_qbe`: \"enhanced\" (default) or \"upstream\"."
+}
+
+register_option bv_decide_qbe.autoAcNf : Bool := {
+  defValue := false
+  descr := "Auto-enable `acNf` on plain `bv_decide_qbe` goals containing `BitVec` `*`."
 }
 
 register_option bv_decide_qbe.arisca : Bool := {
@@ -108,9 +113,9 @@ def throwCounterExample {α : Type} (cex : CounterExample) : MetaM α :=
     let err ← explainCounterExampleQuality cex
     throwError (← addMessageContextFull err)
 
-/-- Add `_expr_def` (`Lean.addDecl` only, NO `compileDecl`), commit `witness.addAxiom`,
-prove `BVProg.parseWords witness.words = some _expr_def` by pure kernel `Eq.refl`,
-and close via `BVProg.unsat_of_bv_solve_words` + `satExpr.proveFalse`. -/
+/-- Add `_expr_def` (`Lean.addDecl` only, NO `compileDecl`), commit `witness.addAxiomWithPacked`
+over 2 `Nat` literals `(wordCount, packed)`, prove `parsePackedWords wc pk = some _expr_def` by
+pure kernel `Eq.refl`, and close via `unsat_of_bv_solve_packed` + `satExpr.proveFalse`. -/
 def mkUnsatProof (reflectionResult : ReflectionResult) (witness : UnsatWitness)
     (axiomDeclRange? : Option Syntax := none) : ReifyM (Name × Name × Expr) := do
   let expr ← instantiateMVars reflectionResult.satExpr.expr
@@ -130,16 +135,17 @@ def mkUnsatProof (reflectionResult : ReflectionResult) (witness : UnsatWitness)
       hints := .abbrev
       safety := .safe
     }
-  let (auxAxiomName, wsExpr) ← witness.addAxiomWithWsExpr axiomDeclRange?
+  let (auxAxiomName, wcExpr, pkExpr) ← witness.addAxiomWithPacked axiomDeclRange?
   let bvLogTy := mkConst ``BVLogicalExpr
   let optBvLogTy := mkApp (mkConst ``Option [0]) bvLogTy
   let reflectedExpr := mkConst exprDefName
   let someExpr := mkApp2 (mkConst ``Option.some [0]) bvLogTy reflectedExpr
   let hparse := mkApp2 (mkConst ``Eq.refl [1]) optBvLogTy someExpr
-  let unsatPrf := mkApp4 (mkConst bvProgUnsatOfWordsName)
-    wsExpr reflectedExpr (mkConst auxAxiomName) hparse
+  let unsatPrf := mkApp5 (mkConst bvProgUnsatOfPackedName)
+    wcExpr pkExpr reflectedExpr (mkConst auxAxiomName) hparse
   let falsePrf ←
-    withTraceNode `Meta.Tactic.sat (fun _ => return "Kernel-checking BVProg.parseWords") do
+    withTraceNode `Meta.Tactic.sat
+        (fun _ => return "Kernel-checking FastParse.parsePackedWords") do
       reflectionResult.satExpr.proveFalse unsatPrf
   return (auxAxiomName, exprDefName, falsePrf)
 

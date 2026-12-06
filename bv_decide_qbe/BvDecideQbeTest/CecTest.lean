@@ -118,13 +118,16 @@ private def runMetaGoal (prop : Expr) (qbeCtx : QbeContext) :
     let x : BVExpr w := .var 0
     let y : BVExpr w := .var 1
     let lhs := BVExpr.bin x .add y
-    let rhs := if bug then BVExpr.bin (BVExpr.bin y .add x) .add (.const (BitVec.ofNat w 1))
-               else BVExpr.bin y .add x
+    let csa := BVExpr.bin (BVExpr.bin x .xor y) .add
+      (BVExpr.shiftLeft (BVExpr.bin x .and y) (.const (BitVec.ofNat w 1)))
+    let rhs := if bug then BVExpr.bin csa .add (.const (BitVec.ofNat w 1)) else csa
     BVLogicalExpr.not (.literal (.bin lhs .eq rhs))
   let e16 := mkAddPair 16 false
   let some enc16 := encodeForProver e16 | throwError "encode 16 failed"
   let prob16 := encodeBVExprToCec2 e16 enc16.varTable enc16.atomBase enc16.stats.totalAtomBits
   let hints16 := produceCec2Hints prob16
+  assertTrue s!"produceCec2Hints 16 uses OP_EQUIV_SIM cuts (nSimMerged={hints16.nSimMerged})"
+    (hints16.nSimMerged > 0)
   let (st1, _, _) ← checkCecBytesWithStats prob16.bytes hints16.bytes
     (estimateCecWorkBytes prob16.nPi prob16.gates.size prob16.outs.size)
   assertTrue "direct CecFFI accept 16" (st1 == .accept)
@@ -133,6 +136,8 @@ private def runMetaGoal (prop : Expr) (qbeCtx : QbeContext) :
   let some enc32 := encodeForProver e32 | throwError "encode 32 failed"
   let prob32 := encodeBVExprToCec2 e32 enc32.varTable enc32.atomBase enc32.stats.totalAtomBits
   let hints32 := produceCec2Hints prob32
+  assertTrue s!"produceCec2Hints 32 uses OP_EQUIV_SIM cuts (nSimMerged={hints32.nSimMerged})"
+    (hints32.nSimMerged > 0)
   let (st2, _, _) ← checkCecBytesWithStats prob32.bytes hints32.bytes
     (estimateCecWorkBytes prob32.nPi prob32.gates.size prob32.outs.size)
   assertTrue "direct CecFFI accept 32" (st2 == .accept)

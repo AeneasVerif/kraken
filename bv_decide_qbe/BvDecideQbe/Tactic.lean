@@ -3,6 +3,7 @@ module
 public import Std.Tactic.BVDecide
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
 public import BvDecideQbe.Config
+public import BvDecideQbe.FastParse
 public import BvDecideQbe.NormalizeTheorems
 public import BvDecideQbe.Syntax
 public import BvDecideQbePlugin
@@ -27,10 +28,10 @@ namespace BvDecideQbe
 
 open LeanQbe.T.Examples.Bitblast.Ref
 
-/-- Verify `FFI.lean` & `Prover.lean` name constants match `BVProg`. -/
+/-- Verify `FFI.lean` & `Prover.lean` name constants match `BVProg` and `FastParse`. -/
 example : ``BVProg.wordsToBytesLE = `LeanQbe.T.Examples.Bitblast.Ref.BVProg.wordsToBytesLE := rfl
 example : ``BVProg.parse = `LeanQbe.T.Examples.Bitblast.Ref.BVProg.parse := rfl
-example : ``BVProg.unsat_of_bv_solve_words =
-    `LeanQbe.T.Examples.Bitblast.Ref.BVProg.unsat_of_bv_solve_words := rfl
+example : ``BvDecideQbe.unpackWordsLinear = `BvDecideQbe.unpackWordsLinear := rfl
+example : ``BvDecideQbe.unsat_of_bv_solve_packed = `BvDecideQbe.unsat_of_bv_solve_packed := rfl
 
 end BvDecideQbe

@@ -31,6 +31,8 @@ def cehOpStrash : UInt32 := 1
 def cehOpEquivSat : UInt32 := 2
 def cehOpOutputSat : UInt32 := 4
 def cehOpCexPi : UInt32 := 5
+def cehOpEquivSim : UInt32 := 6
+def cecSimMaxCut : Nat := 12
 
 /-- Hint-generation output: packed `CEH2` byte buffer plus optional `OP_CEX_PI` PI word assignment
 (`1`-based bit `pi - 1` packed LSB-first into `UInt32` words) and diagnostic stats. -/
@@ -38,6 +40,7 @@ structure CecHintOutput where
   bytes : ByteArray
   cexWords? : Option (Array UInt32) := none
   nMerged : Nat := 0
+  nSimMerged : Nat := 0
   nOps : Nat := 0
   deriving Inhabited
 
@@ -323,6 +326,146 @@ private def WAig.extractSingleCone (g : WAig) (root : UInt32) : Array UInt32 :=
       arr := arr.push x
     return arr.qsort (· < ·)
 
+@[inline] private def simCutWord64 (j chunk : Nat) : UInt64 :=
+  if j == 0 then 0xAAAAAAAAAAAAAAAA
+  else if j == 1 then 0xCCCCCCCCCCCCCCCC
+  else if j == 2 then 0xF0F0F0F0F0F0F0F0
+  else if j == 3 then 0xFF00FF00FF00FF00
+  else if j == 4 then 0xFFFF0000FFFF0000
+  else if j == 5 then 0xFFFFFFFF00000000
+  else if ((chunk >>> (j - 6)) &&& 1) != 0 then 0xFFFFFFFFFFFFFFFF
+  else 0
+
+private def sortedInsertUnique (arr : Array UInt32) (v : UInt32) : Array UInt32 := Id.run do
+  for x in arr do
+    if x == v then return arr
+  return (arr.push v).qsort (· < ·)
+
+/-- Extract a bounded `(cutNodes, coneNodes, purePi)` pair for `OP_EQUIV_SIM` (`k ≤ maxCut ≤ 12`),
+matching `cec_sim_cut.hpp` (`extract_sim_cut_once`) and `Cec.Src.ConeSim` invariants. -/
+private def WAig.extractSimCutOnce (g : WAig) (lhs rhs : UInt32) (maxCut : Nat)
+    (maxCone : Nat := 192) (freezeShared : Bool := true) :
+    Option (Array UInt32 × Array UInt32 × Bool) := Id.run do
+  let nLen32 := g.nLen.toUInt32
+  let nPi32 := g.nPi.toUInt32
+  let mut sideMap : Std.HashMap UInt32 UInt8 := Std.HashMap.emptyWithCapacity 64
+  let mut frontier : Array UInt32 := #[]
+  let d0 := lhs >>> 1
+  if d0 > 0 && d0 < nLen32 then
+    sideMap := sideMap.insert d0 1
+    frontier := sortedInsertUnique frontier d0
+  let d1 := rhs >>> 1
+  if d1 > 0 && d1 < nLen32 then
+    let prev := sideMap.getD d1 0
+    sideMap := sideMap.insert d1 (prev ||| 2)
+    if prev == 0 then
+      frontier := sortedInsertUnique frontier d1
+  let mut expanded : Array UInt32 := #[]
+  while true do
+    if frontier.size > 64 || expanded.size >= maxCone then
+      return none
+    let mut pick? : Option Nat := none
+    let mut idx := frontier.size
+    while idx > 0 do
+      idx := idx - 1
+      let nd := frontier[idx]!
+      if nd <= nPi32 then
+        break
+      if !freezeShared || sideMap.getD nd 0 != 3 then
+        pick? := some idx
+        break
+    let some pick := pick? | break
+    let nd := frontier[pick]!
+    let side := sideMap.getD nd 0
+    frontier := frontier.eraseIdxIfInBounds pick
+    expanded := expanded.push nd
+    let (l0, l1) := g.gates.getD (nd.toNat - (g.nPi + 1)) (0, 0)
+    for cNd in #[l0 >>> 1, l1 >>> 1] do
+      if cNd > 0 && cNd < nLen32 then
+        let prev := sideMap.getD cNd 0
+        sideMap := sideMap.insert cNd (prev ||| side)
+        if prev == 0 then
+          frontier := sortedInsertUnique frontier cNd
+  if frontier.size > maxCut || frontier.size > cecSimMaxCut then
+    return none
+  let nv := 1 + frontier.size + expanded.size
+  if nv > g.nLen || nv > 256 then
+    return none
+  let nChunks := if frontier.size <= 6 then 1 else 1 <<< (frontier.size - 6)
+  if expanded.size * nChunks > 16384 then
+    return none
+  let cone := expanded.reverse
+  let purePi := frontier.isEmpty || frontier.back! <= nPi32
+  return some (frontier, cone, purePi)
+
+private inductive SimCutOut where
+  | unknown
+  | proved (cut cone : Array UInt32)
+  | cexPi (ws : Array UInt32)
+
+/-- Exhaustive 64-bit truth-table cut prover (`L=4` fast path first, escalating to `k ≤ 12`),
+matching `cec_check_equiv_sim` (`OP_EQUIV_SIM = 6`) bit-for-bit. -/
+private def verifyEquivSim (g : WAig) (lhs rhs : UInt32) (maxCut : Nat := cecSimMaxCut) :
+    SimCutOut := Id.run do
+  let capCut := min maxCut cecSimMaxCut
+  if capCut == 0 then return .unknown
+  -- Prioritize general `L = 4` cuts (`1` chunk, tiny cone) before wider `k ≤ 12` cuts.
+  let tiers : Array (Nat × Nat × Bool) :=
+    if capCut <= 4 then #[(capCut, 64, true), (capCut, 64, false)]
+    else #[(4, 64, true), (4, 64, false), (capCut, 192, true), (capCut, 192, false)]
+  for (cutLim, coneLim, freezeShared) in tiers do
+    if let some (cut, cone, purePi) := g.extractSimCutOnce lhs rhs cutLim coneLim freezeShared then
+      let nCut := cut.size
+      let nCone := cone.size
+      let mut n2l : Std.HashMap UInt32 Nat := Std.HashMap.emptyWithCapacity (1 + nCut + nCone)
+      n2l := n2l.insert 0 0
+      for h : j in [:nCut] do
+        n2l := n2l.insert cut[j] (1 + j)
+      for h : i in [:nCone] do
+        n2l := n2l.insert cone[i] (1 + nCut + i)
+      if n2l.contains (lhs >>> 1) && n2l.contains (rhs >>> 1) then
+        let ml : UInt64 := if (lhs &&& 1) != 0 then 0xFFFFFFFFFFFFFFFF else 0
+        let mr : UInt64 := if (rhs &&& 1) != 0 then 0xFFFFFFFFFFFFFFFF else 0
+        let nChunks := if nCut <= 6 then 1 else 1 <<< (nCut - 6)
+        let mut allEq := true
+        let mut cexChunk : Nat := 0
+        let mut cexDiff : UInt64 := 0
+        for c in [:nChunks] do
+          let mut vals : Array UInt64 := Array.emptyWithCapacity (1 + nCut + nCone)
+          vals := vals.push 0
+          for j in [:nCut] do
+            vals := vals.push (simCutWord64 j c)
+          for h : i in [:nCone] do
+            let nd := cone[i]
+            let (l0, l1) := g.gates.getD (nd.toNat - (g.nPi + 1)) (0, 0)
+            let m0 : UInt64 := if (l0 &&& 1) != 0 then 0xFFFFFFFFFFFFFFFF else 0
+            let m1 : UInt64 := if (l1 &&& 1) != 0 then 0xFFFFFFFFFFFFFFFF else 0
+            let v0 := vals[n2l.getD (l0 >>> 1) 0]! ^^^ m0
+            let v1 := vals[n2l.getD (l1 >>> 1) 0]! ^^^ m1
+            vals := vals.push (v0 &&& v1)
+          let vl := vals[n2l.getD (lhs >>> 1) 0]! ^^^ ml
+          let vr := vals[n2l.getD (rhs >>> 1) 0]! ^^^ mr
+          let diff := vl ^^^ vr
+          if diff != 0 then
+            allEq := false
+            cexChunk := c
+            cexDiff := diff
+            break
+        if allEq then
+          return .proved cut cone
+        else if purePi then
+          let bit := firstSetBit64 cexDiff
+          let nWords := max 1 ((g.nPi + 31) / 32)
+          let mut ws := Array.replicate nWords (0 : UInt32)
+          for h : j in [:nCut] do
+            let nd := cut[j]
+            if nd >= 1 && nd.toNat <= g.nPi then
+              if ((simCutWord64 j cexChunk >>> bit.toUInt64) &&& 1) != 0 then
+                let k := nd.toNat - 1
+                ws := ws.set! (k >>> 5) ((ws.getD (k >>> 5) 0) ||| (1 <<< (k &&& 31).toUInt32))
+          return .cexPi ws
+  return .unknown
+
 private inductive DpllRes where
   | unsat
   | sat (model : Array (UInt32 × Bool))
@@ -605,6 +748,7 @@ def produceCec2Hints (prob : CecProbData) (maxTotalConeWork : Nat := 1000000) : 
         sigMap := sigMap.insert key ((2 * i).toUInt32 ^^^ pol)
     let mut cur := nPi + 1
     let mut mergedCount := 0
+    let mut simMergedCount := 0
     let mut totalWork := 0
     let mut satFails : Std.HashMap UInt32 Nat := {}
     for h : gIdx in [:gates.size] do
@@ -625,32 +769,47 @@ def produceCec2Hints (prob : CecProbData) (maxTotalConeWork : Nat := 1000000) : 
       if totalWork < maxTotalConeWork then
         if let some rw := rOpt then
           if rw != tw && satFails.getD (rw >>> 1) 0 < 4 then
-            if let some cone1 := waig.extractConeBounded tw rw true 512 then
-              totalWork := totalWork + cone1.size + 1
-              let mut st := dpllRefute waig cone1 tw rw 400
-              let mut cone := cone1
-              if let .sat _ := st then
-                if let some cone2 := waig.extractConeBounded tw rw false 512 then
-                  totalWork := totalWork + cone2.size + 1
-                  cone := cone2
-                  st := dpllRefute waig cone2 tw rw 400
-                else
-                  st := .unknown
-              match st with
-              | .unsat =>
-                if cur < g + 1 then
-                  ops := ops.push (cehOpStrash, #[(g + 1).toUInt32])
-                  cur := g + 1
-                ops := ops.push (cehOpEquivSat,
-                  #[g.toUInt32, rw, 0, cone.size.toUInt32] ++ cone)
-                subst := subst.set! g rw
-                merged := true
-                mergedCount := mergedCount + 1
-              | .sat _ =>
-                satFails := satFails.insert (rw >>> 1) (satFails.getD (rw >>> 1) 0 + 1)
-              | .unknown => pure ()
-            else
-              totalWork := totalWork + 64
+            match verifyEquivSim waig tw rw cecSimMaxCut with
+            | .proved cut cone =>
+              totalWork := totalWork + cut.size + cone.size + 1
+              if cur < g + 1 then
+                ops := ops.push (cehOpStrash, #[(g + 1).toUInt32])
+                cur := g + 1
+              ops := ops.push (cehOpEquivSim,
+                #[g.toUInt32, rw, 0, cut.size.toUInt32, cone.size.toUInt32] ++ cut ++ cone)
+              subst := subst.set! g rw
+              merged := true
+              mergedCount := mergedCount + 1
+              simMergedCount := simMergedCount + 1
+            | .cexPi _ =>
+              satFails := satFails.insert (rw >>> 1) (satFails.getD (rw >>> 1) 0 + 1)
+            | .unknown =>
+              if let some cone1 := waig.extractConeBounded tw rw true 512 then
+                totalWork := totalWork + cone1.size + 1
+                let mut st := dpllRefute waig cone1 tw rw 400
+                let mut cone := cone1
+                if let .sat _ := st then
+                  if let some cone2 := waig.extractConeBounded tw rw false 512 then
+                    totalWork := totalWork + cone2.size + 1
+                    cone := cone2
+                    st := dpllRefute waig cone2 tw rw 400
+                  else
+                    st := .unknown
+                match st with
+                | .unsat =>
+                  if cur < g + 1 then
+                    ops := ops.push (cehOpStrash, #[(g + 1).toUInt32])
+                    cur := g + 1
+                  ops := ops.push (cehOpEquivSat,
+                    #[g.toUInt32, rw, 0, cone.size.toUInt32] ++ cone)
+                  subst := subst.set! g rw
+                  merged := true
+                  mergedCount := mergedCount + 1
+                | .sat _ =>
+                  satFails := satFails.insert (rw >>> 1) (satFails.getD (rw >>> 1) 0 + 1)
+                | .unknown => pure ()
+              else
+                totalWork := totalWork + 64
       if !merged then
         if !sigMap.contains key then
           sigMap := sigMap.insert key (tw ^^^ sgPol)
@@ -667,7 +826,8 @@ def produceCec2Hints (prob : CecProbData) (maxTotalConeWork : Nat := 1000000) : 
     if acc == 0 then
       ops := ops.push (cehOpOutputSat, #[0])
       return {
-        bytes := encodeCeh2 ops, cexWords? := none, nMerged := mergedCount, nOps := ops.size
+        bytes := encodeCeh2 ops, cexWords? := none,
+        nMerged := mergedCount, nSimMerged := simMergedCount, nOps := ops.size
       }
     let outCone := waig.extractSingleCone acc
     if outCone.size <= 32768 then
@@ -691,6 +851,9 @@ def produceCec2Hints (prob : CecProbData) (maxTotalConeWork : Nat := 1000000) : 
           let bytes := encodeCeh2 #[(cehOpCexPi, #[ws.size.toUInt32] ++ ws)]
           return { bytes := bytes, cexWords? := some ws, nMerged := 0, nOps := 1 }
     ops := ops.push (cehOpOutputSat, #[outCone.size.toUInt32] ++ outCone)
-    return { bytes := encodeCeh2 ops, cexWords? := none, nMerged := mergedCount, nOps := ops.size }
+    return {
+      bytes := encodeCeh2 ops, cexWords? := none,
+      nMerged := mergedCount, nSimMerged := simMergedCount, nOps := ops.size
+    }
 
 end BvDecideQbe
