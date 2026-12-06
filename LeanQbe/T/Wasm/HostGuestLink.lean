@@ -220,12 +220,20 @@ theorem wasmSandboxEnv_le_semChunks {T : Target} {lt : LegalTarget}
       refine hih g as bs xs m Q X ⟨?_, hsp⟩
       dsimp only [sccChunksFns, Chunk.fns] at hmem
       simp only [List.map_append, List.mem_append] at hmem ⊢
-      rcases hmem with (h1 | h2) | h3
-      · exact Or.inr (Or.inl h1)
-      · exact Or.inl h2
-      · exact Or.inr (Or.inr h3)
+      grind
 
 /-! ## 3. Generic `LinkedCertScc` Guest + `LinkedCert` Host Composition -/
+
+private theorem sccChunksFns_mem {T : Target} {lt : LegalTarget} {exits : List Sym} {nX : Nat}
+    {cs : List (Chunk T lt exits nX)} {f : Fn} :
+    f ∈ sccChunksFns cs ↔ ∃ c ∈ cs, f ∈ c.fns := by
+  induction cs with
+  | nil => simp [sccChunksFns]
+  | cons c rest ih =>
+    dsimp only [sccChunksFns]
+    simp only [List.mem_append, List.mem_cons, ih]
+    exact ⟨fun | .inl h => ⟨c, .inl rfl, h⟩ | .inr ⟨c', hc', hf'⟩ => ⟨c', .inr hc', hf'⟩,
+      fun | ⟨_, .inl rfl, hf⟩ => .inl hf | ⟨c', .inr hc', hf⟩ => .inr ⟨c', hc', hf⟩⟩
 
 private theorem env_cast_sig {Γ : Env} {nm : Sym} {as as' bs bs' : List Ty}
     (ha : as' = as) (hb : bs' = bs) {xs : Tup Val as'} {m : Mem 64} {Q : Post bs'} {X : XPost}
@@ -260,20 +268,7 @@ theorem linked_certScc_wasmGuest_fnSpec
   have hnd : ((sccChunksFns guestCert.chunks).map Fn.name).Nodup :=
     (List.nodup_append.mp hp.2.2.2.2.1).1
   have hmemScc : lowerFn wm wf ∈ sccChunksFns guestCert.chunks := guestCert.fns_eq ▸ hmemTopo
-  have hex : ∃ c ∈ guestCert.chunks, lowerFn wm wf ∈ c.fns := by
-    have aux : ∀ (cs : List (Chunk T lt [] 0)),
-        lowerFn wm wf ∈ sccChunksFns cs → ∃ c ∈ cs, lowerFn wm wf ∈ c.fns := by
-      intro cs hcs
-      induction cs with
-      | nil => simp [sccChunksFns] at hcs
-      | cons c rest ih =>
-        dsimp only [sccChunksFns] at hcs
-        rcases List.mem_append.mp hcs with h1 | h2
-        · exact ⟨c, List.mem_cons_self, h1⟩
-        · obtain ⟨c', hc', hf'⟩ := ih h2
-          exact ⟨c', List.mem_cons_of_mem _ hc', hf'⟩
-    exact aux guestCert.chunks hmemScc
-  obtain ⟨cEntry, hcEntry, hfEntry⟩ := hex
+  obtain ⟨cEntry, hcEntry, hfEntry⟩ := sccChunksFns_mem.mp hmemScc
   have hbeq : guestCert.bound guestName = cEntry.bound guestName := by
     have hnmMem : guestName ∈ cEntry.fns.map Fn.name := by
       rw [← hname]; exact List.mem_map_of_mem hfEntry
@@ -286,19 +281,10 @@ theorem linked_certScc_wasmGuest_fnSpec
     lowerModule_wf wm f (hsubW f hf)
   have hsuppQ : ∀ f ∈ sccChunksFns guestCert.chunks,
       (f.earlyOpt).body.supportsSource lt = true := by
-    have aux : ∀ (cs : List (Chunk T lt [] 0)),
-        (∀ c ∈ cs, ∃ cc, c = .acyc cc) →
-        ∀ f ∈ sccChunksFns cs, (f.earlyOpt).body.supportsSource lt = true := by
-      intro cs hcs f hf
-      induction cs with
-      | nil => simp [sccChunksFns] at hf
-      | cons c rest ih =>
-        obtain ⟨cc, rfl⟩ := hcs c List.mem_cons_self
-        dsimp only [sccChunksFns, Chunk.fns] at hf
-        rcases List.mem_append.mp hf with h1 | h2
-        · exact cc.compiled.supportsSource f h1
-        · exact ih (fun c' hc' => hcs c' (List.mem_cons_of_mem _ hc')) h2
-    exact aux guestCert.chunks hacyc
+    intro f hf
+    obtain ⟨c, hc, hf'⟩ := sccChunksFns_mem.mp hf
+    obtain ⟨cc, rfl⟩ := hacyc c hc
+    exact cc.compiled.supportsSource f hf'
   have hnd' :
       ((sccChunksFns guestCert.chunks).map Fn.name ++ ([] : List SigEntry).map Prod.fst).Nodup :=
     by simpa only [List.map_nil, List.append_nil] using hnd
