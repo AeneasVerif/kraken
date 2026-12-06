@@ -71,6 +71,14 @@ meta def isLdrX30Dir : Directive → Bool
   | .instr ⟨.W64, .LDR (.low (.reg .X30) .W64) _⟩ => true
   | _ => false
 
+meta def isStpPreSpDir : Directive → Bool
+  | .instr ⟨.W64, .STP _ _ ⟨.low .SP .W64, .imm ⟨_, some .Pre⟩⟩⟩ => true
+  | _ => false
+
+meta def isLdpPostSpDir : Directive → Bool
+  | .instr ⟨.W64, .LDP _ _ ⟨.low .SP .W64, .imm ⟨_, some .Post⟩⟩⟩ => true
+  | _ => false
+
 meta def probeFn : Fn := tqbe $probe(%x:l, %y:l) -> l {
   %z =l add %x, %y
   ret %z
@@ -142,30 +150,32 @@ meta def effFrameFn (f : Fn) : Nat :=
 #guard
   let ds := codeOf [evenodd, sumto] (hintsOf [evenodd, sumto])
   countDirs isSubSpDir ds == 0 && countDirs isAddSpDir ds == 0 &&
-    countDirs isStrX30Dir ds == 0 && countDirs isLdrX30Dir ds == 0
+    countDirs isStrX30Dir ds == 0 && countDirs isLdrX30Dir ds == 0 &&
+    countDirs isStpPreSpDir ds == 0 && countDirs isLdpPostSpDir ds == 0
 
 #guard
   let ds := codeOf [check] (hintsOf [check]) ["fail"]
   countDirs isSubSpDir ds == 0 && countDirs isAddSpDir ds == 0 &&
-    countDirs isStrX30Dir ds == 0 && countDirs isLdrX30Dir ds == 0
+    countDirs isStrX30Dir ds == 0 && countDirs isLdrX30Dir ds == 0 &&
+    countDirs isStpPreSpDir ds == 0 && countDirs isLdpPostSpDir ds == 0
 
--- Zero-slot non-leaf keeps its 16-byte frame and X30 save/restore.
+-- Zero-slot non-leaf keeps its 16-byte frame via pre/post-index `stp`/`ldp`.
 #guard !isZeroLeafFn callZeroFn
 #guard effFrameFn callZeroFn == 16
 #guard chk [probeFn, callZeroFn]
 #guard
   let ds := codeOf [probeFn, callZeroFn] (hintsOf [probeFn, callZeroFn])
-  countDirs isSubSpDir ds == 1 && countDirs isAddSpDir ds == 1 &&
-    countDirs isStrX30Dir ds == 1 && countDirs isLdrX30Dir ds == 1
+  countDirs isSubSpDir ds == 0 && countDirs isAddSpDir ds == 0 &&
+    countDirs isStpPreSpDir ds == 1 && countDirs isLdpPostSpDir ds == 1
 
--- Leaf with non-zero saved regs or slots keeps its frame.
+-- Leaf with non-zero saved regs or slots keeps its frame (`stp x19, x30, [sp, #-16]!`).
 #guard
   let hSaved : armTarget.toIsa.Hints :=
     { Fn.computeHints armTarget.toIsa armLegalTarget simpleFn with saved := [.reg .X19] }
   let ds := codeOf [simpleFn] [hSaved]
   checkCompile armTarget armLayout armLegalTarget [] [] 0 [simpleFn] [hSaved] 2048 &&
-    countDirs isSubSpDir ds == 1 && countDirs isAddSpDir ds == 1 &&
-    countDirs isStrX30Dir ds == 1 && countDirs isLdrX30Dir ds == 1
+    countDirs isSubSpDir ds == 0 && countDirs isAddSpDir ds == 0 &&
+    countDirs isStpPreSpDir ds == 1 && countDirs isLdpPostSpDir ds == 1
 
 -- `Arm64.Litmus` zero-frame leaf bounds drop to `0`.
 #guard Arm64.Litmus.evenoddCompiled.bound "evenodd" == 0
