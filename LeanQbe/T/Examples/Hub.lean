@@ -532,6 +532,9 @@ public import LeanQbe.T.Examples.Cec.Build.Flat
 public import LeanQbe.T.Examples.Cec.Build.FlatArt
 public import LeanQbe.T.Examples.Cec.Build.FrontDoorFlat
 public import LeanQbe.T.Examples.Cec.Build.HybHelpers
+public import LeanQbe.T.Examples.Cec.BvAigBridge
+public import LeanQbe.T.Examples.Cec.BvAigOps
+public import LeanQbe.T.Examples.Cec.BvFraigVerify
 public import LeanQbe.T.Examples.Cec.FrontDoor.Build.CertCommon
 public import LeanQbe.T.Examples.Cec.FrontDoor.Link
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Common
@@ -690,7 +693,9 @@ public import LeanQbe.T.Examples.Cec.Seq.Aiger
 public import LeanQbe.T.Examples.Cec.Seq.Aiger19
 public import LeanQbe.T.Examples.Cec.Seq.Aiger19Arisca
 public import LeanQbe.T.Examples.Cec.Seq.AigerBmc
+public import LeanQbe.T.Examples.Cec.Seq.AigerEncode
 public import LeanQbe.T.Examples.Cec.Seq.AigerMiter
+public import LeanQbe.T.Examples.Cec.Seq.AigerUnify
 public import LeanQbe.T.Examples.Cec.Seq.Compose
 public import LeanQbe.T.Examples.Cec.Seq.FieldCompose
 public import LeanQbe.T.Examples.Cec.Seq.KInduction

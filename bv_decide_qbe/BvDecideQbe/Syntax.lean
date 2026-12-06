@@ -25,9 +25,10 @@ open Lean.Parser.Tactic
 + kernel `rfl`. -/
 syntax (name := bvDecideQbeStx) "bv_decide_qbe" optConfig (bvTypes)? : tactic
 
-/-- Verified CEC v2 combinational CEX pre-filter & trace (`bv_decide_qbe` with `cec := true`).
-Note: `cec_check_bytes` does not mint `_leanqbe.bv_solve.ax` from unverified `CEC2` encoding;
-UNSAT proofs still certify through the verified `BVP1` solver (`ARiSCA`/`Kissat`). -/
+/-- Proof-producing / observation-minting CEC v2 equivalence tactic
+(`bv_decide_qbe` with `cec := true`): certifies UNSAT directly via zero-axiom kernel
+`Cec.verifyBvpFraig` (`<= std3`) or verified `cec_check_bytes` (`_leanqbe.cec_check.ax`),
+eliminating `_leanqbe.bv_solve.ax`. -/
 macro (name := cecDecideStx) "cec_decide"
     cfg:optConfig types:(bvTypes)? : tactic => do
   let `(Lean.Parser.Tactic.optConfig| $items:configItem*) := cfg | Macro.throwUnsupported

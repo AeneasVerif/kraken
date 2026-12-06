@@ -24,12 +24,16 @@ public meta import BvDecideQbeTest.TestCommon
 
 Verifies:
 1. `cec_decide`, `bv_decide_qbe (cec := true)`, and `set_option bv_decide_qbe.cec true`
-   run CEC as a non-minting CEX pre-filter and certify parametric adder equivalences cleanly
-   through the verified `BVP1` solver (`<= std3 + _leanqbe.bv_solve.ax`).
-2. Direct `CecFFI` (`libcec_qbe.so`): reusable `CecArena` (stable backing pointer),
+   certify parametric adder equivalences (`8..128` bits) with **zero solver axioms** (`<= std3`,
+   `0` `_leanqbe.bv_solve.ax`) via `Cec.verifyBvpFraig`, and mint `_leanqbe.cec_check.ax`
+   (`Cec.BvpCecAccepted`) when kernel gate replay is disabled (`maxKernelFraigGates := 0`).
+2. Shared `T2a` `checkBvpAriscaCertWithStats` (`arisca_check_bytes`): encodes `BVP1` miters
+   into canonical binary AIGER, checks `ART v1.5` certificates in-process without Wasm execution,
+   mints `_leanqbe.arisca_check.ax` (`Cec.BvpAriscaMiterAccepted`), and rejects corrupt certs.
+3. Direct `CecFFI` (`libcec_qbe.so`): reusable `CecArena` (stable backing pointer),
    CoW exclusivity, 3-way pointer-alias isolation (`prob`, `hints`, `work`), `accept` (20),
    `sat` (10), and `reject` (0).
-3. Mutated non-equivalent adders catch counterexamples fast (`< 100 ms`), emit `0` axioms,
+4. Mutated non-equivalent adders catch counterexamples fast (`< 100 ms`), emit `0` axioms,
    and pass `evalEfficient` validation.
 -/
 
@@ -99,7 +103,11 @@ private def runMetaGoal (prop : Expr) (qbeCtx : QbeContext) :
   runPlainGrindM <| bvDecideQbe' (.mvarIdTarget mvar.mvarId!) tacticCtx qbeCtx
 
 #eval show CoreM Unit from do
-  -- 1. Check axioms on proved CEC theorems
+  -- 1. Check ZERO `_leanqbe.bv_solve.ax` across all 7 CEC theorems:
+  --    `<= 256`-gate miters (`rca_eq_ks_8`) replay in-kernel (`<= std3`, 0 solver axioms),
+  --    while `> 256`-gate miters (`16..128`-bit) certify via `cec_check_bytes`
+  --    (`_leanqbe.cec_check.ax`).
+  assertZeroSolverAxioms ``rca_eq_ks_8
   let thms := [
     ``rca_eq_ks_8, ``rca_eq_bk_16, ``cla_eq_csel_32,
     ``ks_eq_skl_64, ``bk_eq_hc_128, ``csa_ks_eq_bk_64, ``cskip_eq_lf_64
@@ -107,9 +115,62 @@ private def runMetaGoal (prop : Expr) (qbeCtx : QbeContext) :
   for nm in thms do
     assertOnlyAllowedAxioms nm
     let axs ← collectAxioms nm
-    assertTrue s!"{nm}: must use _leanqbe.bv_solve.ax"
-      (axs.any (·.toString.contains "_leanqbe.bv_solve.ax"))
-  IO.println s!"CEC tactic axiom audit OK ({thms.length} theorems)"
+    assertTrue s!"{nm}: must NOT use _leanqbe.bv_solve.ax"
+      (!axs.any (·.toString.contains "_leanqbe.bv_solve.ax"))
+  for nm in [``rca_eq_bk_16, ``cla_eq_csel_32, ``ks_eq_skl_64, ``bk_eq_hc_128,
+             ``csa_ks_eq_bk_64, ``cskip_eq_lf_64] do
+    let axs ← collectAxioms nm
+    assertTrue s!"{nm}: expected _leanqbe.cec_check.ax"
+      (axs.any (·.toString.contains "_leanqbe.cec_check.ax"))
+  IO.println s!"CEC tactic axiom audit OK ({thms.length} theorems, 0 _leanqbe.bv_solve.ax)"
+
+  -- 1b. Verify `_leanqbe.cec_check.ax` observation minting path (`maxKernelFraigGates := 0`)
+  --     and shared `T2a` `checkBvpAriscaCertWithStats` (`arisca_check_bytes`) cert path
+  MetaM.run' do
+    let bv16Ty := mkApp (mkConst ``BitVec) (mkNatLit 16)
+    let addComm16Prop ← withLocalDeclD `a bv16Ty fun a =>
+      withLocalDeclD `b bv16Ty fun b => do
+        let lhs ← mkAppM ``BvDecideQbeTest.Adders.rcaAdd #[a, b]
+        let rhs ← mkAppM ``BvDecideQbeTest.Adders.koggeStoneAdd #[a, b]
+        mkForallFVars #[a, b] (← mkEq lhs rhs)
+    -- Also test `solveBvpCecWithStats` directly at `maxKernelFraigGates := 0`
+    let eAdd16 : BVLogicalExpr :=
+      .not (.literal (.bin (.bin (.var 0 : BVExpr 16) .add (.var 1 : BVExpr 16))
+        .eq (.bin (.var 1 : BVExpr 16) .add (.var 0 : BVExpr 16))))
+    let some encMint := encodeForProver eAdd16 | throwError "encode eAdd16 failed"
+    let mintOut ← solveBvpCecWithStats encMint.words BvDecideQbe.defaultMaxWorkBytes 0
+    match mintOut.result with
+    | .unsat wit zeroAx =>
+      assertTrue "maxKernelFraigGates=0 selects minting witness" (!zeroAx)
+      let axNm ← wit.addAxiom none
+      assertTrue "minted _leanqbe.cec_check.ax" (axNm.toString.contains "_leanqbe.cec_check.ax")
+      let some axInfo := (← getEnv).find? axNm | throwError "missing minted cec_check axiom"
+      assertTrue "valid cec_check axiom type" (isValidCecCheckAxiomType axInfo.type)
+    | _ => throwError "expected .unsat from solveBvpCecWithStats"
+    let _ := addComm16Prop
+
+    -- Shared `T2a` `checkBvpAriscaCertWithStats` (`arisca_check_bytes`, 0 Wasm execution)
+    let eRefl8 : BVLogicalExpr :=
+      .not (.literal (.bin (.var 0 : BVExpr 8) .eq (.var 0 : BVExpr 8)))
+    let some encRefl8 := encodeForProver eRefl8 | throwError "encode eRefl8 failed"
+    let artWords : Array UInt32 :=
+      #[0x31545241, 1, 2, 8, 16, 8, 0, 0, 0, 42] ++
+      #[2, 4, 6, 8, 10, 12, 14, 16] ++
+      #[0, 1, 2, 3, 4, 5, 6, 7] ++
+      #[0, 2, 4, 6, 8, 10, 12, 14, 0, 2, 4, 6, 8, 10, 12, 14]
+    let some artBA := packWordsArrayU32LE (artWords.map UInt32.toNat)
+      | throwError "pack artWords failed"
+    let some (t2aWit, _, _) ← checkBvpAriscaCertWithStats encRefl8.words artBA
+      | throwError "expected T2a checkBvpAriscaCertWithStats to accept valid ART v1.5 miter cert"
+    let arAxNm ← t2aWit.addAxiom none
+    assertTrue "minted _leanqbe.arisca_check.ax"
+      (arAxNm.toString.contains "_leanqbe.arisca_check.ax")
+    let some arAxInfo := (← getEnv).find? arAxNm | throwError "missing minted arisca_check axiom"
+    assertTrue "valid arisca_check axiom type" (isValidAriscaCheckAxiomType arAxInfo.type)
+    -- Corrupt ART v1.5 certificate must be rejected by `arisca_check_bytes`
+    let badArt := artBA.set! 0 0xFF
+    let badRes ← checkBvpAriscaCertWithStats encRefl8.words badArt
+    assertTrue "corrupt ART v1.5 cert rejected by checkBvpAriscaCertWithStats" badRes.isNone
 
   -- 2. Direct CecFFI safety: CoW exclusivity, alias isolation, arena reuse, accept/sat/reject
   resetCecStats

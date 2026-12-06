@@ -40,18 +40,26 @@ def assertZeroSolverAxioms (thmName : Name) : CoreM Unit := do
     if !stdAxioms.contains ax then
       throwError "expected 0 solver axioms (<= std3) in {thmName}, found {ax}"
 
-/-- Assert `thmName` depends only on `stdAxioms` and well-typed `_leanqbe.bv_solve.ax`s. -/
+/-- Assert `thmName` depends only on `stdAxioms` and well-typed `_leanqbe.{bv_solve,cec_check,arisca_check}.ax`s. -/
 def assertOnlyAllowedAxioms (thmName : Name) : CoreM Unit := do
   let axs ← collectAxioms thmName
   let env ← getEnv
   for ax in axs do
     if !stdAxioms.contains ax then
-      if !ax.toString.contains "_leanqbe.bv_solve.ax" then
-        throwError "unexpected axiom {ax} in {thmName}"
+      let s := ax.toString
       let some axInfo := env.find? ax
         | throwError "missing axiom info for {ax} in {thmName}"
-      assertTrue s!"{ax}: valid bv_solve axiom type shape"
-        (isValidBvSolveAxiomType axInfo.type)
+      if s.contains "_leanqbe.bv_solve.ax" then
+        assertTrue s!"{ax}: valid bv_solve axiom type shape"
+          (isValidBvSolveAxiomType axInfo.type)
+      else if s.contains "_leanqbe.cec_check.ax" then
+        assertTrue s!"{ax}: valid cec_check axiom type shape"
+          (isValidCecCheckAxiomType axInfo.type)
+      else if s.contains "_leanqbe.arisca_check.ax" then
+        assertTrue s!"{ax}: valid arisca_check axiom type shape"
+          (isValidAriscaCheckAxiomType axInfo.type)
+      else
+        throwError "unexpected axiom {ax} in {thmName}"
 
 /-- Import `modName` and execute `core` as the standalone test binary entrypoint. -/
 def runCoreMain (modName : Name) (fileName : String) (core : CoreM Unit) : IO Unit := do
