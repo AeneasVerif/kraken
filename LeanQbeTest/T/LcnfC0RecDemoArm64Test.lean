@@ -25,6 +25,7 @@ section
 namespace LeanQbeTest.T.LcnfC0RecDemoArm64Test
 
 open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Arm64
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 #eval show Lean.CoreM Unit from do
   let mods := (← Lean.getEnv).allImportedModuleNames

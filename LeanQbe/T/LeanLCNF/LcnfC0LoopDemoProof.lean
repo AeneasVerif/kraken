@@ -12,11 +12,10 @@ concrete `loopRtMem_ok`, and `fact25_str_spec`.
 set_option autoImplicit false
 
 public section
-
 namespace LeanQbe.T.LeanLCNF
-
-open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.C0HeadStep LeanQbe.T.ProofUtil
-open Std Std.ExtHashMap
+open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.C0HeadStep LeanQbe.T.ProofUtil Std Std.ExtHashMap
+open Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum Runtime.Spec.Containers Runtime.Spec.Strings
+open Runtime.Proofs.Full Runtime.Proofs.Lib
 open scoped LeanQbe.T.ProofUtil
 
 private theorem natDigitsRev_len_le_of_lt_pow10 :
@@ -129,10 +128,10 @@ theorem factStr_wp (xs : Tup Val [i64, i64]) (m : Mem 64) (Q : Post [i64]) (X : 
         simpa [RtC0State.PreservesMeta, RtC0State.PreservesMeta] using hpr1
       refine loopRtEnv_le_factLoopEnv_of_mem (by decide) _ _ _ _ _ _
         (rtC0CoreEnv_le_loopRtEnv _ _ _ _ _ _ _
-        (rtR2bEnv_le_rtC0CoreEnv _ _ _ _ _ _ _ (rtR2bEnv_lcnf_nat_to_str
+        (Runtime.Spec.Strings.has_lcnf_nat_to_str rtC0CoreEnv_sat_strings _ _ _ _
           ⟨st', resVal, [], _,
             (by rw [NatInHeap, ite_eq_left hresAnd]; exact hushr),
-            (fun _ ho => by cases ho), hm1_rt, ?_⟩)))
+            (fun _ ho => by cases ho), hm1_rt, ?_⟩))
       split
       · refine ⟨Or.inr hstrRem, fun s st2 m2 hs0 hs8 hpr2 hrem2 hcan2 hm2 => ?_⟩
         exact hk s st2 [] scrLimbs' m2 hs0 hs8 (hpr1b.trans hpr2) (Nat.le_trans hrem2 hrem1)

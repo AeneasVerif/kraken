@@ -35,6 +35,8 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers Runtime.Spec.Strings Runtime.Proofs.Full
 
 /-! ## 1. Lean Value Encoding `PEnc` and Pure Specifications -/
 

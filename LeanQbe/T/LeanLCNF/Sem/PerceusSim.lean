@@ -7,6 +7,7 @@ public import LeanQbe.T.LeanLCNF.Sem.PerceusDel
 public import LeanQbe.T.LeanLCNF.Sem.PerceusMut
 public import LeanQbe.T.LeanLCNF.Sem.PerceusJp
 public import LeanQbe.T.LeanLCNF.Sem.PerceusLet
+public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 
 /-!
 # Perceus Tier-P → Tier-H Soundness (`perceus_sound`)
@@ -25,6 +26,12 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 section Helpers
 

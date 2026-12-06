@@ -44,7 +44,9 @@ set_option autoImplicit false
 namespace LeanQbe.Claims.Arm64.LcnfRuntime
 
 open Kraken LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.LeanLCNF.Sem LeanQbe.T.Arm64
-open LeanQbe.T.LeanLCNF.Runtime.Spec LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec LeanQbe.T.LeanLCNF.Runtime.Spec.Rt Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 open LeanQbe.T.LeanLCNF.E2EDemos LeanQbe.T.Arm64.LcnfC0E2ECertArm64
 
 public section

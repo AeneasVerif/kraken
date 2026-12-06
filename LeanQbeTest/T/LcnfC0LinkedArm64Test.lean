@@ -4,7 +4,6 @@ import LeanQbe.T.Arm64.LcnfC0FullCertArm64
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.LeanLCNF.LcnfC0DemoProof
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Bedrock2.Phoas
 import LeanQbeTest.T.Common.AxiomAudit
 import LeanQbeTest.T.LcnfC0SlabArm64Common
 meta import Lean
@@ -40,6 +39,8 @@ namespace LeanQbeTest.T.LcnfC0LinkedArm64Test
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.Arm64 Kraken
+open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings Runtime.Proofs.Full Runtime.Proofs.Lib
 open LeanQbeTest.T.Common.AxiomAudit LeanQbeTest.T.LcnfC0SlabArm64Common
 
 /-! ## 1. Architecture Isolation & Program Compilation + Linking -/

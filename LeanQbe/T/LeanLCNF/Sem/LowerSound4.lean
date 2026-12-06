@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound3b
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 
 /-!
 # Module & Recursive-SCC Lowering Soundness (`LowerSound4.lean`)
@@ -20,6 +21,7 @@ namespace LeanQbe.T.LeanLCNF.Sem
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Proofs.Full Runtime.Proofs.Lib
 
 private theorem rtCoreCallSigs_subset_rtC0CoreMod_sigs :
     rtCoreCallSigs.all (fun s => decide (s ∈ rtC0CoreMod.fns.map Fn.sig)) = true := by

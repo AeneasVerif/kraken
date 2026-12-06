@@ -1,5 +1,6 @@
 module
 
+public import LeanQbe.T.LeanLCNF.Sem.LowerSound3
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound3Cases
 
 /-!

@@ -11,10 +11,7 @@
   "LeanQbe/T/Examples/LratBytesRupLemmas.lean": 55,
   "LeanQbe/T/Examples/LratBytesSpec.lean": 23,
   "LeanQbe/T/LeanLCNF/LcnfC0ArrayDemoProof.lean": 976,
-  "LeanQbe/T/LeanLCNF/LcnfC0BigNumSpec.lean": 294,
-  "LeanQbe/T/LeanLCNF/LcnfC0ContainersSpec.lean": 216,
   "LeanQbe/T/LeanLCNF/LcnfC0DemoProof.lean": 848,
-  "LeanQbe/T/LeanLCNF/LcnfC0FfiSpec.lean": 160,
   "LeanQbe/T/LeanLCNF/LcnfC0LoopDemoProof.lean": 520,
   "LeanQbe/T/LeanLCNF/LcnfC0LoopDemoProof0.lean": 396,
   "LeanQbe/T/LeanLCNF/LcnfC0LoopDemoProof1.lean": 808,
@@ -23,7 +20,5 @@
   "LeanQbe/T/LeanLCNF/LcnfC0LoopDemoProof4.lean": 951,
   "LeanQbe/T/LeanLCNF/LcnfC0MutRecDemoProof.lean": 874,
   "LeanQbe/T/LeanLCNF/LcnfC0RecDemoProof.lean": 535,
-  "LeanQbe/T/LeanLCNF/LcnfC0RtSpec.lean": 127,
-  "LeanQbe/T/LeanLCNF/LcnfC0StringsSpec.lean": 280,
   "LeanQbe/T/LeanLCNF/LcnfC0TreeDemoProof.lean": 892
 }

@@ -1,11 +1,7 @@
 module
 
-public import LeanQbe.T.LeanLCNF.Sem.PerceusCall
-public import LeanQbe.T.LeanLCNF.Sem.Perceus4
-public import LeanQbe.T.LeanLCNF.Sem.PerceusPrims
-public import LeanQbe.T.LeanLCNF.Sem.PerceusJp4
-public import LeanQbe.T.LeanLCNF.Sem.PerceusMut
-public import LeanQbe.T.LeanLCNF.Sem.PerceusDec
+public import LeanQbe.T.LeanLCNF.Sem.PerceusMut1
+public import LeanQbe.T.LeanLCNF.Sem.PerceusPrims1
 import LeanQbe.T.Logic.ProofKit
 
 /-!
@@ -22,6 +18,12 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 section BitAndValRepHelpers
 

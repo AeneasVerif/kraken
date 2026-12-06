@@ -12,14 +12,10 @@ public import LeanQbe.T.LeanLCNF.LExprSem
 public import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemo
 public import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemoProof
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
-public import LeanQbe.T.LeanLCNF.LcnfC0BigNumMath
-public import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
 public import LeanQbe.T.LeanLCNF.LcnfC0Containers
-public import LeanQbe.T.LeanLCNF.LcnfC0ContainersSpec
 public import LeanQbe.T.LeanLCNF.LcnfC0Demo
 public import LeanQbe.T.LeanLCNF.LcnfC0DemoProof
 public import LeanQbe.T.LeanLCNF.LcnfC0Ffi
-public import LeanQbe.T.LeanLCNF.LcnfC0FfiSpec
 public import LeanQbe.T.LeanLCNF.LcnfC0Full
 public import LeanQbe.T.LeanLCNF.LcnfC0FullFlat
 public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
@@ -35,9 +31,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0MutRecDemoProof
 public import LeanQbe.T.LeanLCNF.LcnfC0RecDemo
 public import LeanQbe.T.LeanLCNF.LcnfC0RecDemoProof
 public import LeanQbe.T.LeanLCNF.LcnfC0Rt
-public import LeanQbe.T.LeanLCNF.LcnfC0RtSpec
 public import LeanQbe.T.LeanLCNF.LcnfC0Strings
-public import LeanQbe.T.LeanLCNF.LcnfC0StringsSpec
 public import LeanQbe.T.LeanLCNF.LcnfC0TreeDemo
 public import LeanQbe.T.LeanLCNF.LcnfC0TreeDemoProof
 public import LeanQbe.T.LeanLCNF.Lower
@@ -334,6 +328,7 @@ public import LeanQbe.T.LeanLCNF.Sem.PerceusPrims1
 public import LeanQbe.T.LeanLCNF.Sem.PerceusSim
 public import LeanQbe.T.LeanLCNF.Sem.RcCheck
 public import LeanQbe.T.LeanLCNF.Sem.SpecNorm
+public import LeanQbe.T.LeanLCNF.Sem.SpecNormEnv
 public import LeanQbe.T.LeanLCNF.Sem.Tactic
 public import LeanQbe.T.LeanLCNF.Sem.ValRep
 

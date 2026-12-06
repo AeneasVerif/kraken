@@ -22,9 +22,11 @@ public section
 
 namespace LeanQbe.T.LeanLCNF
 
-open Std Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.C0Step
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.C0Step Runtime.Spec.Rt Runtime.Spec.Containers
+open Runtime.Spec Runtime.Spec.Strings Runtime.Proofs Runtime.Proofs.Containers Runtime.Proofs.Lib
+private theorem ofR2 {Γ nm as rs xs m Q X} {sp : Spec as rs} (hs : rtR2Env.Has nm sp)
+    (h : sp xs m Q X) (hm : nm ∈ rtCoreFnNames := by decide) :
+    linkRtC0Env Γ nm as rs xs m Q X := linkRtC0Env_of_r2 hm (hs xs m Q X h)
 
 /-! ## 1. Pure Functional Identities & BitVec / Heap Helpers -/
 
@@ -453,7 +455,7 @@ theorem arrayDemo_arrayPushSetGet_wp :
       st1.PreservesMeta st ∧ st1.rem ≤ st.rem ∧
       ArrCanon (mkArrObj p 1#32 4 []) ∧
       (rtC0Inv rt st1 ⋆ lcnfObjMem (mkArrObj p 1#32 4 []) ⋆ R) m1
-  refine arr_wp_call P0 (linkRtC0Env_of_r2 (by decide) (rtR2Env_lcnf_array_mk_empty ?_)) ?_
+  refine arr_wp_call P0 (ofR2 (has_lcnf_array_mk_empty rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var, Arg.val_imm]
     dsimp only [lcnfArrayMkEmptySpec]
     have hc4 : (if (9#64 &&& 1#64) ≠ 0#64 then (9#64 >>> 1).toNat else 0) = 4 := by decide
@@ -465,7 +467,7 @@ theorem arrayDemo_arrayPushSetGet_wp :
   let P1 : Post [i64] := fun (r, ()) m2 =>
     r = p ∧ ArrCanon (mkArrObj p 1#32 4 [boxNat aVal]) ∧
     (rtC0Inv rt st1 ⋆ lcnfObjMem (mkArrObj p 1#32 4 [boxNat aVal]) ⋆ R) m2
-  refine arr_wp_call P1 (linkRtC0Env_of_r2 (by decide) (rtR2Env_lcnf_array_push ?_)) ?_
+  refine arr_wp_call P1 (ofR2 (has_lcnf_array_push rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var]
     refine ⟨st1, mkArrObj p 1#32 4 [], [], R, rfl, hcan0, (fun _ h => nomatch h),
       by simp only [lcnfHeap]; exact sep_cast hm1 (by ac_rfl),
@@ -484,7 +486,7 @@ theorem arrayDemo_arrayPushSetGet_wp :
   let arr2 := mkArrObj p 1#32 4 [boxNat aVal, boxNat bVal]
   let P2 : Post [i64] := fun (r, ()) m3 =>
     r = p ∧ ArrCanon arr2 ∧ (rtC0Inv rt st1 ⋆ lcnfObjMem arr2 ⋆ R) m3
-  refine arr_wp_call P2 (linkRtC0Env_of_r2 (by decide) (rtR2Env_lcnf_array_push ?_)) ?_
+  refine arr_wp_call P2 (ofR2 (has_lcnf_array_push rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var]
     refine ⟨st1, mkArrObj p 1#32 4 [boxNat aVal], [], R, rfl, hcan1, (fun _ h => nomatch h),
       by simp only [lcnfHeap]; exact sep_cast hm2 (by ac_rfl),
@@ -506,7 +508,7 @@ theorem arrayDemo_arrayPushSetGet_wp :
   let P3 : Post [i64] := fun (r, ()) m4 =>
     r = p ∧ ∃ st4 : RtC0State, st4.PreservesMeta st1 ∧ st4.rem ≤ st1.rem ∧
       (rtC0Inv rt st4 ⋆ lcnfObjMem arr3 ⋆ R) m4
-  refine arr_wp_call P3 (linkRtC0Env_of_r2 (by decide) (rtR2Env_lcnf_array_set ?_)) ?_
+  refine arr_wp_call P3 (ofR2 (has_lcnf_array_set rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var, Arg.val_imm]
     have hpNotIn : arr2.addr ∉ arr2.fields := by
       simp only [arr2, mkArrObj, List.mem_cons, List.not_mem_nil, or_false, not_or]
@@ -558,9 +560,8 @@ theorem arrayDemo_arrayPushSetGet_wp :
         (.call "lcnf_array_get" (as := [i64, i64, i64, i64, i64]) (bs := [i64])
           (.var rt, .imm 1#64, .var p, .imm idx, .imm 0#64, ()) k) m0 := by
     intro idx idxNat val m0 k hsc hshr hi hval hv1 hm0 hcont
-    let PG : Post [i64] := fun (v, ()) m' =>
-      v = val ∧ (rtC0Inv rt st4 ⋆ lcnfObjMem arr3 ⋆ R) m'
-    refine arr_wp_call PG (linkRtC0Env_of_r2 (by decide) (rtR2Env_lcnf_array_get ?_))
+    let PG : Post [i64] := fun (v, ()) m' => v = val ∧ (rtC0Inv rt st4 ⋆ lcnfObjMem arr3 ⋆ R) m'
+    refine arr_wp_call PG (ofR2 (has_lcnf_array_get rtR2Env_sat) ?_)
       (fun ⟨v, ⟨⟩⟩ m' ⟨hv, hm'⟩ => hv ▸ hcont m' hm')
     simp only [vals_nil, vals_cons, Arg.val_var, Arg.val_imm]
     refine ⟨arr3, [arr3], rtC0Inv rt st4 ⋆ R, List.mem_cons_self, rfl, hcan3,
@@ -592,7 +593,7 @@ theorem arrayDemo_arrayPushSetGet_wp :
   have hldRc : loadVal m6 i32 arr3.addr = some 1#32 :=
     lcnfObjMem_arr_load_rc1 (R := rtC0Inv rt st4 ⋆ R) (sep_cast hm6 (by ac_rfl))
   refine wp_arrDecObjExpr_free_singleton (obj := arr3)
-    (fun _ _ h => linkRtC0Env_of_rt (by decide) (rtC0CoreEnv_lcnf_dec_ref_cold h))
+    (fun _ _ h => linkRtC0Env_of_rt (by decide) (Full.rtC0CoreEnv_lcnf_dec_ref_cold h))
     hp8 rfl hcan3.wf
     (fun f hf => by
       have hcf3 : arr3.childFields = [boxNat cVal, boxNat bVal] := by
@@ -646,7 +647,7 @@ theorem arrayDemo_baPushSetGet_wp :
       st1.PreservesMeta st ∧ st1.rem ≤ st.rem ∧
       BaCanon (mkBaObj p 1#32 capVal []) ∧
       (rtC0Inv rt st1 ⋆ lcnfObjMem (mkBaObj p 1#32 capVal []) ⋆ R) m1
-  refine arr_wp_call P0 (linkRtC0Env_of_r2 (by decide) (rtR2Env_lcnf_ba_mk_empty ?_)) ?_
+  refine arr_wp_call P0 (ofR2 (has_lcnf_ba_mk_empty rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var]
     dsimp only [lcnfBaMkEmptySpec]
     rw [hcapUnbox, ite_eq_left hcapMax]
@@ -657,7 +658,7 @@ theorem arrayDemo_baPushSetGet_wp :
   let P1 : Post [i64] := fun (r, ()) m2 =>
     r = p ∧ BaCanon (mkBaObj p 1#32 capVal [⟨a⟩]) ∧
     (rtC0Inv rt st1 ⋆ lcnfObjMem (mkBaObj p 1#32 capVal [⟨a⟩]) ⋆ R) m2
-  refine arr_wp_call P1 (linkRtC0Env_of_r2 (by decide) (rtR2Env_lcnf_ba_push ?_)) ?_
+  refine arr_wp_call P1 (ofR2 (has_lcnf_ba_push rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var]
     refine ⟨st1, mkBaObj p 1#32 capVal [], R, rfl, hcan0, hm1, ?_⟩
     rw [ite_eq_right (by dsimp [mkBaObj]; omega)]
@@ -675,7 +676,7 @@ theorem arrayDemo_baPushSetGet_wp :
   let P2 : Post [i64] := fun (r, ()) m3 =>
     r = p ∧ BaCanon (mkBaObj p 1#32 capVal [⟨a⟩, ⟨b⟩]) ∧
     (rtC0Inv rt st1 ⋆ lcnfObjMem (mkBaObj p 1#32 capVal [⟨a⟩, ⟨b⟩]) ⋆ R) m3
-  refine arr_wp_call P2 (linkRtC0Env_of_r2 (by decide) (rtR2Env_lcnf_ba_push ?_)) ?_
+  refine arr_wp_call P2 (ofR2 (has_lcnf_ba_push rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var]
     refine ⟨st1, mkBaObj p 1#32 capVal [⟨a⟩], R, rfl, hcan1, hm2, ?_⟩
     rw [ite_eq_right (by dsimp [mkBaObj]; omega)]
@@ -693,7 +694,7 @@ theorem arrayDemo_baPushSetGet_wp :
   let ba3 := mkBaObj p 1#32 capVal [⟨c⟩, ⟨b⟩]
   let P3 : Post [i64] := fun (r, ()) m4 =>
     r = p ∧ BaCanon ba3 ∧ (rtC0Inv rt st1 ⋆ lcnfObjMem ba3 ⋆ R) m4
-  refine arr_wp_call P3 (linkRtC0Env_of_r2 (by decide) (rtR2Env_lcnf_ba_set ?_)) ?_
+  refine arr_wp_call P3 (ofR2 (has_lcnf_ba_set rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var, Arg.val_imm]
     refine ⟨st1, mkBaObj p 1#32 capVal [⟨a⟩, ⟨b⟩], R, rfl, hcan2, hm3, ?_⟩
     have hi0 : (if (0#64 : BitVec 64) ≠ 0#64 then (1#64 : BitVec 64).toNat
@@ -708,14 +709,14 @@ theorem arrayDemo_baPushSetGet_wp :
   rintro ⟨r3, ⟨⟩⟩ m4 ⟨hr3, hcan3, hm4⟩; subst r3
   -- Step 5: `lcnf_ba_get(rt, p, 1#64, 0#64)` → `c`
   let P4 : Post [i64] := fun (v, ()) m5 => v = BitVec.ofNat 64 (⟨c⟩ : UInt8).toNat ∧ m5 = m4
-  refine arr_wp_call P4 (linkRtC0Env_of_r2 (by decide) (rtR2Env_lcnf_ba_get ?_)) ?_
+  refine arr_wp_call P4 (ofR2 (has_lcnf_ba_get rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var, Arg.val_imm]
     refine ⟨ba3, rtC0Inv rt st1 ⋆ R, rfl, hcan3, sep_cast hm4 (by ac_rfl), ?_⟩
     exact ⟨by unfold baGetVal; rfl, rfl⟩
   rintro ⟨g0, ⟨⟩⟩ m5 ⟨rfl, hm5⟩; subst m5; c0_let_simp
   -- Step 6: `lcnf_ba_get(rt, p, 3#64, 0#64)` → `b`
   let P5 : Post [i64] := fun (v, ()) m6 => v = BitVec.ofNat 64 (⟨b⟩ : UInt8).toNat ∧ m6 = m4
-  refine arr_wp_call P5 (linkRtC0Env_of_r2 (by decide) (rtR2Env_lcnf_ba_get ?_)) ?_
+  refine arr_wp_call P5 (ofR2 (has_lcnf_ba_get rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var, Arg.val_imm]
     refine ⟨ba3, rtC0Inv rt st1 ⋆ R, rfl, hcan3, sep_cast hm4 (by ac_rfl), ?_⟩
     exact ⟨by unfold baGetVal; rfl, rfl⟩
@@ -725,7 +726,7 @@ theorem arrayDemo_baPushSetGet_wp :
   have hldRc : loadVal m4 i32 ba3.addr = some 1#32 :=
     lcnfObjMem_ba_load_rc1 (R := rtC0Inv rt st1 ⋆ R) (sep_cast hm4 (by ac_rfl))
   refine wp_arrDecObjExpr_free_singleton (obj := ba3)
-    (fun _ _ h => linkRtC0Env_of_rt (by decide) (rtC0CoreEnv_lcnf_dec_ref_cold h))
+    (fun _ _ h => linkRtC0Env_of_rt (by decide) (Full.rtC0CoreEnv_lcnf_dec_ref_cold h))
     hp8 rfl hcan3.wf
     (fun f hf => by simp [ba3, mkBaObj, LcnfObj.childFields, sarrayTag, closureTag, arrayTag] at hf)
     hwc1 hldRc hm4 ?_
@@ -734,8 +735,7 @@ theorem arrayDemo_baPushSetGet_wp :
   have hsum : (ArrayDemo.baPushSetGet capVal ⟨a⟩ ⟨b⟩ ⟨c⟩).toBitVec = c + b := by
     rw [baPushSetGet_eq]; rfl
   rw [setWidth8_ofNat64 ⟨c⟩, setWidth8_ofNat64 ⟨b⟩]
-  change Q (c + b, ()) m7
-  rw [← hsum]
+  change Q (c + b, ()) m7; rw [← hsum]
   exact hk st2 m7 (hpr1.trans hpr2) (by omega) hm7
 
 theorem arrayDemo_baCowSetGet_wp :
@@ -766,7 +766,7 @@ theorem arrayDemo_baCowSetGet_wp :
       st1.PreservesMeta st ∧ st1.rem ≤ st.rem ∧
       let rObj := mkBaObj r 1#32 baObj.cap (⟨v⟩ :: b1 :: rest)
       BaCanon rObj ∧ (rtC0Inv rt st1 ⋆ lcnfObjMem rObj ⋆ oldKeep ⋆ R) m1
-  refine arr_wp_call P1 (linkRtC0Env_of_r2 (by decide) (rtR2Env_lcnf_ba_set ?_)) ?_
+  refine arr_wp_call P1 (ofR2 (has_lcnf_ba_set rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var, Arg.val_imm]
     refine ⟨st, baObj, R, hbaAddr, hbaCan, hm, ?_⟩
     have hi0 : (if (0#64 : BitVec 64) ≠ 0#64 then (1#64 : BitVec 64).toNat
@@ -783,14 +783,14 @@ theorem arrayDemo_baCowSetGet_wp :
   let rObj := mkBaObj r 1#32 baObj.cap (⟨v⟩ :: b1 :: rest)
   -- Step 2: `lcnf_ba_get(rt, r, 1#64, 0#64)` → `v`
   let P2 : Post [i64] := fun (w, ()) m2 => w = BitVec.ofNat 64 (⟨v⟩ : UInt8).toNat ∧ m2 = m1
-  refine arr_wp_call P2 (linkRtC0Env_of_r2 (by decide) (rtR2Env_lcnf_ba_get ?_)) ?_
+  refine arr_wp_call P2 (ofR2 (has_lcnf_ba_get rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var, Arg.val_imm]
     refine ⟨rObj, rtC0Inv rt st1 ⋆ oldKeep ⋆ R, rfl, hrCan, sep_cast hm1 (by ac_rfl), ?_⟩
     exact ⟨by unfold baGetVal; rfl, rfl⟩
   rintro ⟨g0, ⟨⟩⟩ m2 ⟨rfl, hm2⟩; subst m2; c0_let_simp
   -- Step 3: `lcnf_ba_get(rt, r, 3#64, 0#64)` → `b1`
   let P3 : Post [i64] := fun (w, ()) m3 => w = BitVec.ofNat 64 b1.toNat ∧ m3 = m1
-  refine arr_wp_call P3 (linkRtC0Env_of_r2 (by decide) (rtR2Env_lcnf_ba_get ?_)) ?_
+  refine arr_wp_call P3 (ofR2 (has_lcnf_ba_get rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var, Arg.val_imm]
     refine ⟨rObj, rtC0Inv rt st1 ⋆ oldKeep ⋆ R, rfl, hrCan, sep_cast hm1 (by ac_rfl), ?_⟩
     exact ⟨by unfold baGetVal; rfl, rfl⟩
@@ -800,7 +800,7 @@ theorem arrayDemo_baCowSetGet_wp :
   have hldRc : loadVal m1 i32 rObj.addr = some 1#32 :=
     lcnfObjMem_ba_load_rc1 (R := rtC0Inv rt st1 ⋆ oldKeep ⋆ R) (sep_cast hm1 (by ac_rfl))
   refine wp_arrDecObjExpr_free_singleton (obj := rObj) (R := oldKeep ⋆ R)
-    (fun _ _ h => linkRtC0Env_of_rt (by decide) (rtC0CoreEnv_lcnf_dec_ref_cold h))
+    (fun _ _ h => linkRtC0Env_of_rt (by decide) (Full.rtC0CoreEnv_lcnf_dec_ref_cold h))
     hr8 rfl hrCan.wf
     (fun f hf => by
       simp [rObj, mkBaObj, LcnfObj.childFields, sarrayTag, closureTag, arrayTag] at hf)

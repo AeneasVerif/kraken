@@ -1,6 +1,7 @@
 module
 
-public import LeanQbe.T.LeanLCNF.Sem.PerceusMut
+public import LeanQbe.T.LeanLCNF.Sem.PerceusInc
+public import LeanQbe.T.LeanLCNF.Sem.PerceusMut1
 public import LeanQbe.T.LeanLCNF.Sem.PerceusPrims1
 import LeanQbe.T.Logic.ProofKit
 
@@ -19,64 +20,14 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 section DecStep
-
-/-- Every `sharedPreds` entry `(b, tgt)` has `b` present in `ctx` with `noRc = true`. -/
-@[expose] public def SharedBoolPreds (ctx : RcCtx) : Prop :=
-  ∀ p ∈ ctx.sharedPreds, ∃ vb, ctx.get? p.1 = some vb ∧ vb.noRc = true
-
-public theorem sharedBoolPreds_vars {ctx : RcCtx} (h : SharedBoolPreds ctx) :
-    SharedBoolVars ctx := by
-  intro p hp vb hgb
-  obtain ⟨vb0, hgb0, hno0⟩ := h p hp
-  rw [hgb0] at hgb; cases hgb; exact hno0
-
-public theorem sharedBoolPreds_init (ps : List LcParam) :
-    SharedBoolPreds (({ vars := [], sharedPreds := [] } : RcCtx).bindParams ps) := by
-  have hsp : ∀ ctx : RcCtx, ctx.sharedPreds = [] →
-      (ctx.bindParams ps).sharedPreds = [] := by
-    intro ctx hc
-    induction ps generalizing ctx with
-    | nil => exact hc
-    | cons p ps ih =>
-      simp only [RcCtx.bindParams, List.foldl_cons]
-      refine ih _ ?_
-      cases p.borrow <;> simp [RcCtx.bindBorrowed, RcCtx.bindOwned, RcCtx.put, hc]
-  intro p hp
-  rw [hsp _ rfl] at hp; cases hp
-
-public theorem sharedBoolPreds_consumeVar {ctx ctx1 : RcCtx} {x n : Nat}
-    (hnd : (ctx.vars.map RcVar.id).Nodup) (hsbp : SharedBoolPreds ctx)
-    (hcons : ctx.consumeVar x n = .ok ctx1) : SharedBoolPreds ctx1 := by
-  intro p hp
-  have hp0 := consumeVar_sharedPreds_sub hcons p hp
-  obtain ⟨vb, hgb, hno⟩ := hsbp p hp0
-  have hflg := consumeVar_preserves_flags hnd hcons p.1
-  cases hg1 : ctx1.get? p.1 with
-  | none => rw [hgb, hg1] at hflg; cases hflg
-  | some vb1 =>
-    rw [hgb, hg1] at hflg
-    simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hflg
-    exact ⟨vb1, rfl, hflg.1.trans hno⟩
-
-public theorem sharedBoolPreds_consumeArg {ctx ctx1 : RcCtx} {y : LcArg}
-    (hnd : (ctx.vars.map RcVar.id).Nodup) (hsbp : SharedBoolPreds ctx)
-    (hcons : ctx.consumeArg y = .ok ctx1) : SharedBoolPreds ctx1 := by
-  cases y with
-  | erased => simp [RcCtx.consumeArg, pure, Except.pure] at hcons; subst hcons; exact hsbp
-  | var yid => exact sharedBoolPreds_consumeVar hnd hsbp hcons
-
-public theorem sharedBoolPreds_put_fresh {ctx : RcCtx}
-    (hnd : (ctx.vars.map RcVar.id).Nodup) (hsbp : SharedBoolPreds ctx)
-    {v : RcVar} (hsp_ne : ∀ p ∈ ctx.sharedPreds, p.1 ≠ v.id) :
-    SharedBoolPreds (ctx.put v) := by
-  intro p hp
-  have hp0 : p ∈ ctx.sharedPreds := by simpa [RcCtx.put] using hp
-  obtain ⟨vb, hgb, hno⟩ := hsbp p hp0
-  refine ⟨vb, ?_, hno⟩
-  rw [RcCtx.put_get? hnd, beq_false_of_ne (hsp_ne p hp0)]
-  exact hgb
 
 /-- Any `isTaggedPVal` non-scalar `ValRep` evaluates to an odd `BitVec 64` word. -/
 public theorem isTaggedPVal_odd {ty : LcTy} {pv : PVal} {bv : BitVec 64} {objs : List LcnfObj}

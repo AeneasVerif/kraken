@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0MutRecDemo
-public import LeanQbe.T.LeanLCNF.LcnfC0StringsSpec
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 public import LeanQbe.T.MainCertScc
 public import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.C0Step
@@ -35,9 +35,8 @@ public section
 
 namespace LeanQbe.T.LeanLCNF
 
-open Std Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.C0Step
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.C0Step
+open Runtime.Spec Runtime.Spec.Strings
 
 /-! ## 1. Tagged-Scalar Helpers & Mutual `Rose` / `Forest` Heap Predicates -/
 

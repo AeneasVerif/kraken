@@ -1,7 +1,7 @@
 module
 
-public import LeanQbe.T.LeanLCNF.Sem.LowerSound3
-public import LeanQbe.T.LeanLCNF.Sem.LowerSound1b
+public import LeanQbe.T.LeanLCNF.Sem.LowerSound2d
+public import LeanQbe.T.LeanLCNF.Sem.LowerSound1c
 
 /-!
 # Case Dispatch & Monotonicity Helpers for `lowerCode` (`Lower1.lean`)
@@ -20,6 +20,7 @@ namespace LeanQbe.T.LeanLCNF.Sem
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Proofs.Lib
 
 /-! ## §1. Monotonicity & Structural Utilities -/
 

@@ -1,10 +1,6 @@
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Full
-public import LeanQbe.T.LeanLCNF.LcnfC0RtSpec
-public import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
-public import LeanQbe.T.LeanLCNF.LcnfC0ContainersSpec
-public import LeanQbe.T.LeanLCNF.LcnfC0StringsSpec
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 public import LeanQbe.T.MainCertProof
 public import LeanQbe.T.AbiLemmas
@@ -34,6 +30,12 @@ public section
 namespace LeanQbe.T.LeanLCNF
 
 open LeanQbe.T
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Lib
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum (rtR1Env)
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers (rtR2Env)
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings (rtR2bEnv)
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 
 /-! ## 1. Linked Module Shape, Well-Formedness, & Signature Legality -/
 
@@ -188,21 +190,21 @@ theorem rtR1Env_le_rtC0CoreEnv :
     ∀ f as bs xs m Q X, rtR1Env f as bs xs m Q X → rtC0CoreEnv f as bs xs m Q X :=
   env_ofTable_le_of_sat
     (Env.Sat.append rtC0CoreEnv_sat_bignum rtC0CoreEnv_sat_r1_externs :
-      rtC0CoreEnv.Sat rtR1SpecEntries)
+      rtC0CoreEnv.Sat Runtime.Spec.BigNum.allSpecs)
 
 /-- Every R2 contract in `rtR2Env` implies its corresponding contract in `rtC0CoreEnv`. -/
 theorem rtR2Env_le_rtC0CoreEnv :
     ∀ f as bs xs m Q X, rtR2Env f as bs xs m Q X → rtC0CoreEnv f as bs xs m Q X :=
   env_ofTable_le_of_sat
     (Env.Sat.append rtC0CoreEnv_sat_containers rtC0CoreEnv_sat_r2_externs :
-      rtC0CoreEnv.Sat rtR2SpecEntries)
+      rtC0CoreEnv.Sat Runtime.Spec.Containers.allSpecs)
 
 /-- Every R2b contract in `rtR2bEnv` implies its corresponding contract in `rtC0CoreEnv`. -/
 theorem rtR2bEnv_le_rtC0CoreEnv :
     ∀ f as bs xs m Q X, rtR2bEnv f as bs xs m Q X → rtC0CoreEnv f as bs xs m Q X :=
   env_ofTable_le_of_sat
     (Env.Sat.append rtC0CoreEnv_sat_strings rtC0CoreEnv_sat_r2b_externs :
-      rtC0CoreEnv.Sat rtR2bSpecEntries)
+      rtC0CoreEnv.Sat Runtime.Spec.Strings.allSpecs)
 
 theorem linkRtC0Env_of_rt {progEnv : Env} {nm : Sym}
     (hmem : nm ∈ rtCoreFnNames := by decide)

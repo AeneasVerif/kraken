@@ -1,6 +1,8 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound2
+public import LeanQbe.T.LeanLCNF.Sem.LowerSound1c
+import LeanQbe.T.LeanLCNF.Sem.SpecNormEnv
 
 /-!
 # Tier-H `UIntN.*` / `USize.*` Primitive Lowering Soundness (`LowerSound2b`)
@@ -17,6 +19,8 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.BigNum Runtime.Spec.Strings
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Full Runtime.Proofs.Lib
 open LeanQbe.T.Frontend.C0
 open Std.ExtHashMap
 

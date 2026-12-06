@@ -15,12 +15,12 @@ set_option autoImplicit false
 set_option framecalc.check false
 
 public section
-
 namespace LeanQbe.T.LeanLCNF
-
-open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.C0HeadStep LeanQbe.T.ProofUtil
-open Std Std.ExtHashMap
+open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.C0HeadStep LeanQbe.T.ProofUtil Std Std.ExtHashMap
 open scoped LeanQbe.T.ProofUtil LeanQbe.T.FC
+open Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum Runtime.Spec.Containers Runtime.Spec.Strings
+open Runtime.Proofs.Full Runtime.Proofs.Lib
+open Runtime.Proofs.BigNum (rtR1Env rtR1Env_sat)
 
 /-! ## 2. Strengthened Runtime Arithmetic / Alloc Specs & `loopRtEnv` -/
 @[expose] def mpzZeroObj (p : BitVec 64) (n' : Nat) : LcnfObj :=
@@ -414,7 +414,7 @@ theorem bn_nat_from_limbs_rem_wp (xs : Tup Val [i64, i64, i64]) (m : Mem 64)
   apply wp_call_step
   dsimp only [vals, Arg.val]
   apply rtR1Env_le_loopRtEnv
-  apply rtR1Env_bn_trim
+  apply Runtime.Spec.BigNum.has_bn_trim rtR1Env_sat
   refine ⟨bufXs, rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R, hn_len, sep_ac hm, ?_⟩
   t_wp_unfold
   refine ⟨fun hc0 => ?_, fun hcn0 => ?_⟩
@@ -452,7 +452,7 @@ theorem bn_nat_from_limbs_rem_wp (xs : Tup Val [i64, i64, i64]) (m : Mem 64)
       apply wp_call_step
       dsimp only [vals, Arg.val]
       apply rtR1Env_le_loopRtEnv
-      apply rtR1Env_bn_copy
+      apply Runtime.Spec.BigNum.has_bn_copy rtR1Env_sat
       refine ⟨List.replicate tn 0#64, bufXs,
         rtC0Inv rt st' ⋆ cell64 p obj0.header ⋆ cell64 (p + 8#64) obj0.mpzMeta ⋆
           lcnfHeap objs ⋆ R,
@@ -579,12 +579,12 @@ theorem lcnf_nat_mul_arith_wp (xs : Tup Val [i64, i64, i64, i64]) (m : Mem 64)
   apply wp_call_step
   dsimp only [vals, Arg.val]
   apply rtR1Env_le_loopRtEnv
-  apply rtR1Env_bn_nat_len
+  apply Runtime.Spec.BigNum.has_bn_nat_len rtR1Env_sat
   refine ⟨aVal, objs, bigNumRtInv rt st scr scrLimbs ⋆ R, ha, sep_ac hm, ?_⟩
   apply wp_call_step
   dsimp only [vals, Arg.val]
   apply rtR1Env_le_loopRtEnv
-  apply rtR1Env_bn_nat_len
+  apply Runtime.Spec.BigNum.has_bn_nat_len rtR1Env_sat
   refine ⟨bVal, objs, bigNumRtInv rt st scr scrLimbs ⋆ R, hb, sep_ac hm, ?_⟩
   refine wp_join_group (Γ := loopRtEnv) (fun () _ => False) (fun _ _ _ hf => hf.elim) ?_
   intro J hJ
@@ -623,7 +623,7 @@ theorem lcnf_nat_mul_arith_wp (xs : Tup Val [i64, i64, i64, i64]) (m : Mem 64)
     apply wp_call_step
     dsimp only [vals, Arg.val]
     apply rtR1Env_le_loopRtEnv
-    apply rtR1Env_bn_require_scratch
+    apply Runtime.Spec.BigNum.has_bn_require_scratch rtR1Env_sat
     refine ⟨scr, BitVec.ofNat 64 scrLimbs.length,
       rtC0Inv rt st ⋆ array64 scr scrLimbs ⋆ lcnfHeap objs ⋆ R,
       hscr0, by erw [hneed_bv, hneed_nat, hcap_nat]; exact hscr_cap, ?_, ?_⟩
@@ -657,7 +657,7 @@ theorem lcnf_nat_mul_arith_wp (xs : Tup Val [i64, i64, i64, i64]) (m : Mem 64)
     apply wp_call_step
     dsimp only [vals, Arg.val]
     apply rtR1Env_le_loopRtEnv
-    apply rtR1Env_bn_load_nat
+    apply Runtime.Spec.BigNum.has_bn_load_nat rtR1Env_sat
     refine ⟨aVal, objs, aXs0,
       rtC0Inv rt st ⋆ cell64 (rt + 33672#64) scr ⋆
         cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
@@ -669,7 +669,7 @@ theorem lcnf_nat_mul_arith_wp (xs : Tup Val [i64, i64, i64, i64]) (m : Mem 64)
     apply wp_call_step
     dsimp only [vals, Arg.val]
     apply rtR1Env_le_loopRtEnv
-    apply rtR1Env_bn_load_nat
+    apply Runtime.Spec.BigNum.has_bn_load_nat rtR1Env_sat
     rw [hoffB]
     refine ⟨bVal, objs, bXs0,
       rtC0Inv rt st ⋆ cell64 (rt + 33672#64) scr ⋆
@@ -715,7 +715,7 @@ theorem lcnf_nat_mul_arith_wp (xs : Tup Val [i64, i64, i64, i64]) (m : Mem 64)
     apply wp_call_step
     dsimp only [vals, Arg.val]
     apply rtR1Env_le_loopRtEnv
-    apply rtR1Env_bn_mul
+    apply Runtime.Spec.BigNum.has_bn_mul rtR1Env_sat
     have hlimA : limbsVal (aXs1.take (BitVec.ofNat 64 na).toNat) = aVal := by
       rwa [hna_bv]
     have hlimB : limbsVal (bXs1.take (BitVec.ofNat 64 nb).toNat) = bVal := by

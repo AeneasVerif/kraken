@@ -45,6 +45,7 @@ open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.LeanLCNF LeanQbe.T.LeanLCNF.Sem
 open LeanQbe.T.LeanLCNF.Runtime.Spec LeanQbe.T.LeanLCNF.Runtime.Ref
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 
 public section
 

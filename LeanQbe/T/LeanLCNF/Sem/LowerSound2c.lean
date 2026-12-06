@@ -1,10 +1,9 @@
 module
 
-public import LeanQbe.T.LeanLCNF.Sem.LowerSound2a
-public import LeanQbe.T.LeanLCNF.Sem.LowerSound2b
+public import LeanQbe.T.LeanLCNF.Sem.LowerSound2
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.LeanLCNF.Sem.SpecNorm
+import LeanQbe.T.LeanLCNF.Sem.SpecNormEnv
 
 /-!
 # Tier-H `String.*` and `ByteArray.*` Lowering Soundness (`LowerSound2c`)
@@ -22,6 +21,9 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings Runtime.Proofs.Full Runtime.Proofs.Lib
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtCommon
 open LeanQbe.T.Frontend.C0
 open Std.ExtHashMap
 
@@ -290,7 +292,8 @@ private theorem stringAppend_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {r
   have hsig : ("lcnf_string_append", [i64, i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
   refine rtCall1_wp hrun hrt hnrt (by simp [hs1Id, hs2Id])
     (evalRtArgs_cons hs1Ev (evalRtArgs_cons hs2Ev (evalRtArgs_nil ρ)))
-    (hΓ.rt hsig (rtR2bEnv_le_rtC0CoreEnv _ _ _ _ _ _ _ (rtR2bEnv_lcnf_string_append hspec)))
+    (hΓ.rt hsig
+      (Runtime.Spec.Strings.has_lcnf_string_append rtC0CoreEnv_sat_strings _ _ _ _ hspec))
     (fun _ _ _ _ h => h) ?_
   intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
   have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv
@@ -355,7 +358,8 @@ private theorem stringCmpOp_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs
   refine rtCall1_wp hrun hrt hnrt hids
     (evalRtArgs_cons (evalRtArg_imm64 ρ code)
       (evalRtArgs_cons hs1Ev (evalRtArgs_cons hs2Ev (evalRtArgs_nil ρ))))
-    (hΓ.rt hsig (rtR2bEnv_le_rtC0CoreEnv _ _ _ _ _ _ _ (rtR2bEnv_lcnf_string_cmp_op hspec)))
+    (hΓ.rt hsig
+      (Runtime.Spec.Strings.has_lcnf_string_cmp_op rtC0CoreEnv_sat_strings _ _ _ _ hspec))
     (fun _ _ _ _ hf => False.elim hf) ?_
   intro ret m' hP r ek ρ' nr hnr hek hr hagr hrEv
   dsimp only [P] at hP
@@ -652,7 +656,8 @@ private theorem baGet_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : Lis
   refine rtCall1_wp hrun hrt hnrt hids
     (evalRtArgs_cons hbaEv (evalRtArgs_cons hidxEv
       (evalRtArgs_cons (evalRtArg_imm64 ρ 0) (evalRtArgs_nil ρ))))
-    (hΓ.rt hsig (rtR2Env_le_rtC0CoreEnv _ _ _ _ _ _ _ (rtR2Env_lcnf_ba_get hspec)))
+    (hΓ.rt hsig
+      (Runtime.Spec.Containers.has_lcnf_ba_get rtC0CoreEnv_sat_containers _ _ _ _ hspec))
     (fun _ _ _ _ hf => False.elim hf) ?_
   intro ret m' hP r ek ρ' nr hnr hek hr hagr hrEv
   dsimp only [P] at hP
@@ -737,7 +742,8 @@ private theorem baPush_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : Li
   have hsig : ("lcnf_ba_push", [i64, i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
   refine rtCall1_wp hrun hrt hnrt (by simp [hbaId, hbId])
     (evalRtArgs_cons hbaEv (evalRtArgs_cons hbEv (evalRtArgs_nil ρ)))
-    (hΓ.rt hsig (rtR2Env_le_rtC0CoreEnv _ _ _ _ _ _ _ (rtR2Env_lcnf_ba_push hspec)))
+    (hΓ.rt hsig
+      (Runtime.Spec.Containers.has_lcnf_ba_push rtC0CoreEnv_sat_containers _ _ _ _ hspec))
     (fun _ _ _ _ h => h) ?_
   intro ret m' ⟨σ', hinv', hm'', hK⟩ r ek ρ' nr hnr hek hr hagr hrEv
   have hrEv' : LArg.eval ρ' i64 r = some ret := by simpa [BitVec.setWidth_eq] using hrEv

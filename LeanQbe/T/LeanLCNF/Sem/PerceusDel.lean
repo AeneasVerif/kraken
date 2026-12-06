@@ -1,6 +1,7 @@
 module
 
-public import LeanQbe.T.LeanLCNF.Sem.PerceusInc
+public import LeanQbe.T.LeanLCNF.Sem.Perceus4
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.Logic.ProofKit
 
 /-!
@@ -13,6 +14,13 @@ LCNF P-tier → H-tier Perceus soundness proof (`L4b`).
 namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 section DelStep
 

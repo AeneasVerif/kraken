@@ -12,12 +12,12 @@ Section 3a (part 2): `twoLimb_divLimb_wp`, `twoLimb_divJoin_wp`,
 set_option autoImplicit false
 
 public section
-
 namespace LeanQbe.T.LeanLCNF
-
-open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.C0HeadStep LeanQbe.T.ProofUtil
-open Std Std.ExtHashMap
+open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.C0HeadStep LeanQbe.T.ProofUtil Std Std.ExtHashMap
 open scoped LeanQbe.T.ProofUtil
+open Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum Runtime.Spec.Containers Runtime.Spec.Strings
+open Runtime.Proofs.Full Runtime.Proofs.Lib
+open Runtime.Proofs.Strings (rtR2bEnv_sat)
 
 private theorem wp_let_udiv10 {Γ : Env} {Q : Post [i64]} {X : XPost} {x : BitVec 64}
     {k : Tup Val [i64] → Expr Val Cont [i64]} {m : Mem 64} :
@@ -624,7 +624,7 @@ theorem lcnf_nat_to_str_two_limb_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
     dsimp only [vals, Arg.val]
     apply rtC0CoreEnv_le_loopRtEnv
     apply rtR2bEnv_le_rtC0CoreEnv
-    apply rtR2bEnv_r2b_alloc_mpz
+    apply Runtime.Spec.Strings.has_r2b_alloc_mpz rtR2bEnv_sat
     dsimp only [r2bAllocMpzSpec, vals, Arg.val]
     rw [ite_eq_left (by decide : (2#64 : BitVec 64).toNat ≤ (2#64 : BitVec 64).toNat ∧
       (2#64 : BitVec 64).toNat ≤ 33554429)]
@@ -716,7 +716,7 @@ theorem lcnf_nat_to_str_two_limb_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
         dsimp only [vals, Arg.val]
         apply rtC0CoreEnv_le_loopRtEnv
         apply rtR2bEnv_le_rtC0CoreEnv
-        apply rtR2bEnv_r2_dec_obj
+        apply Runtime.Spec.Strings.has_r2_dec_obj Runtime.Proofs.Strings.rtR2bEnv_sat_extern
         dsimp only [r2DecObjSpec, vals, Arg.val]
         have hnoNull : ¬ (n = 0#64 ∨ n &&& 1#64 ≠ 0#64) := by
           intro h
@@ -740,7 +740,7 @@ theorem lcnf_nat_to_str_two_limb_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
         dsimp only [vals, Arg.val]
         apply rtC0CoreEnv_le_loopRtEnv
         apply rtR2bEnv_le_rtC0CoreEnv
-        apply rtR2bEnv_r2_alloc_sarray
+        apply Runtime.Spec.Strings.has_r2_alloc_sarray Runtime.Proofs.Strings.rtR2bEnv_sat_extern
         dsimp only [r2AllocSarraySpec, vals, Arg.val]
         have h40le : (0 : BitVec 64).toNat ≤ (20 * 2#64 : BitVec 64).toNat ∧
             (20 * 2#64 : BitVec 64).toNat ≤ baMaxCap := by dsimp only [baMaxCap]; decide

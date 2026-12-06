@@ -1,6 +1,6 @@
 module
 
-public import LeanQbe.T.LeanLCNF.Sem.Perceus3
+public import LeanQbe.T.LeanLCNF.Sem.Perceus1
 
 /-!
 # Perceus Tier-P → Tier-H Soundness: Nat & UInt Primitive Simulations (`PerceusPrims1`)
@@ -15,6 +15,12 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 /-! ## 1. BitVec, String, `splitDot` & `HDecN` Helpers -/
 

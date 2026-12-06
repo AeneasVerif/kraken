@@ -13,11 +13,11 @@ Section 3b (part 1): `TFlat` WP step lemmas, factorial arithmetic, `rtC0CoreMod_
 set_option autoImplicit false
 
 public section
-
 namespace LeanQbe.T.LeanLCNF
 
 open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.C0Step LeanQbe.T.C0HeadStep LeanQbe.T.ProofUtil
-open Std Std.ExtHashMap
+open Std Std.ExtHashMap Runtime.Spec Runtime.Spec.Rt Runtime.Spec.Strings
+open Runtime.Spec.BigNum Runtime.Spec.Containers Runtime.Proofs.Full Runtime.Proofs.Lib
 open scoped LeanQbe.T.ProofUtil
 
 /-! ## 3b. `FactLoop` WP (`factAcc`, `factStr`), Runtime Lift, `ModuleOk`, and `loopRtMem` -/

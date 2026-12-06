@@ -32,6 +32,7 @@ namespace LeanQbe.T.Amd64
 
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.LeanLCNF Kraken
+open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Strings Runtime.Proofs.Lib
 
 compile_linked_chunks! factLoopX64ProgCert x64Target x64Layout x64LegalTarget x64LabelClean
   (lcnfProgMod factLoopTfs) 1 (ext := rtC0CoreAllExt) (exits := rtExitSyms) (nX := 64)

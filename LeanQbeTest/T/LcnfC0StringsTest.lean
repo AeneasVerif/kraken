@@ -1,7 +1,6 @@
 module
 
 import LeanQbe.T.LeanLCNF.LcnfC0Strings
-import LeanQbe.T.LeanLCNF.LcnfC0StringsSpec
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 import LeanQbe.T.LeanLCNF.Lower
@@ -9,7 +8,6 @@ import LeanQbe.T.FlatInterp
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 meta import LeanQbe.T.LeanLCNF.LcnfC0Strings
-meta import LeanQbe.T.LeanLCNF.LcnfC0StringsSpec
 meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings
 meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 meta import LeanQbe.T.LeanLCNF.Lower
@@ -37,6 +35,9 @@ namespace LeanQbeTest.T.LcnfC0StringsTest
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Rt Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings Runtime.Proofs.Strings
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Full Runtime.Proofs.Lib
 
 /-- Combined R0 + R2 + R2b module for standalone concrete interpreter execution (R2b calls R2's
 `r2_*` RC/memcpy/alloc helpers). -/

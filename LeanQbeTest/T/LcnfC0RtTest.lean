@@ -1,13 +1,11 @@
 module
 
 import LeanQbe.T.LeanLCNF.LcnfC0Rt
-import LeanQbe.T.LeanLCNF.LcnfC0RtSpec
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.PrintQbe
 meta import LeanQbe.T.LeanLCNF.LcnfC0Rt
-meta import LeanQbe.T.LeanLCNF.LcnfC0RtSpec
 meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.PrintCpp
@@ -35,6 +33,7 @@ namespace LeanQbeTest.T.LcnfC0RtTest
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Rt Runtime.Proofs.Rt Runtime.Proofs.Lib
 
 #guard rtR0Mod.checkAcyclic
 #guard rtR0Mod.fns.length == 5

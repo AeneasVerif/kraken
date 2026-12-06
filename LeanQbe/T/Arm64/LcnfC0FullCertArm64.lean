@@ -17,9 +17,6 @@ public import LeanQbe.T.Arm64.LcnfC0FullCertArm64FnNatToStr
 public import LeanQbe.T.Arm64.LcnfC0FullCertArm64Bounds
 public import LeanQbe.T.LeanLCNF.LcnfC0FullFlat
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
-public import LeanQbe.T.LeanLCNF.LcnfC0RtSpec
-public import LeanQbe.T.LeanLCNF.LcnfC0BigNumSpec
-public import LeanQbe.T.LeanLCNF.LcnfC0StringsSpec
 public import LeanQbe.T.MainCertSeg
 public import LeanQbe.T.MainCertProof
 public import LeanQbe.T.AbiLemmas
@@ -41,7 +38,9 @@ public section
 
 namespace LeanQbe.T.Arm64
 
-open LeanQbe.T LeanQbe.T.LeanLCNF
+open LeanQbe.T LeanQbe.T.LeanLCNF LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 
 /-! ## 1. `LinkedCert.ofSegs` Assembly (`rtC0CoreArm64Cert`) -/
 
