@@ -23,9 +23,11 @@ SUITE_ORDER: tuple[str, ...] = (
     "./test/run.sh",
     "./test/arm64/run.sh",
     "./test/c0/run.sh",
+    "./test/c0/run_fuzz_ubsan.sh",
     "./test/lcnf/run.sh",
     "./test/bootstrap0/run_stage_c_native.sh",
     "./test/cpp/run.sh",
+    "./test/c/run.sh",
     "./test/t_qbe/run.sh",
     "./test/t_lrat/run.sh",
     "./tools/lrat/test_lrat_check.sh",
@@ -70,6 +72,7 @@ TEST_TREE_RE = re.compile(
 
 RUNTIME_TEST_GEN_SUITES: dict[str, str] = {
     "LeanQbeTest/T/C0Test.lean": "./test/c0/run.sh",
+    "LeanQbeTest/T/PrintCTest.lean": "./test/c/run.sh",
     "LeanQbeTest/T/PrintCppTest.lean": "./test/cpp/run.sh",
     "LeanQbeTest/T/LratBytesTest.lean": "./test/t_lrat/run.sh",
 }
@@ -151,7 +154,9 @@ def select_suites(
                 continue
 
         # Subsystem routing
-        if f.startswith(("LeanQbe/T/Frontend/C0/", "LeanQbe/T/Frontend/C0.lean", "test/c0/")):
+        if f == "test/c0/run_fuzz_ubsan.sh" or f.startswith("test/c0/fuzz/"):
+            selected.add("./test/c0/run_fuzz_ubsan.sh")
+        elif f.startswith(("LeanQbe/T/Frontend/C0/", "LeanQbe/T/Frontend/C0.lean", "test/c0/")):
             selected.add("./test/c0/run.sh")
         elif f.startswith(("LeanQbe/T/LeanLCNF/", "test/lcnf/")):
             selected.add("./test/lcnf/run.sh")
@@ -223,6 +228,11 @@ def select_suites(
                 selected.add("./test/kissat/run.sh")
             else:
                 selected.add("bash ./bench/kissat/build_c0_direct.sh --asan")
+        elif (
+            f in ("LeanQbe/T/PrintC.lean", "LeanQbe/T/Runtime/tqbe_rt.h")
+            or f.startswith("test/c/")
+        ):
+            selected.update({"./test/c/run.sh", "./test/c0/run.sh", "./test/c0/run_fuzz_ubsan.sh"})
         elif f in ("LeanQbe/T/PrintCpp.lean",) or f.startswith(("LeanQbe/T/Runtime/", "test/cpp/")):
             selected.update({"./test/cpp/run.sh", "./test/t_lrat/run.sh"})
         elif f == "LeanQbe/T/PrintQbe.lean" or f.startswith("test/t_qbe/"):

@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Examples.Programs
 public import LeanQbe.T.Main
 public import LeanQbe.T.MainFlat
+public import LeanQbe.T.PrintC
 public import LeanQbe.T.PrintQbe
 public import LeanQbe.T.Spill
 
@@ -79,45 +80,76 @@ def compileFns (I : Isa) (lt : LegalTarget) :
 inductive EmitMode where
   | asm
   | obj
+  | c99
+  | header
   deriving DecidableEq
 
 /-- Parsed CLI action for `LeanQbe.T.Driver`. -/
 inductive CliAction where
   | list
   | il (name : String)
-  | compile (mode : EmitMode) (out? : Option String) (name : String)
+  | compile (mode : EmitMode) (out? headerOut? symPfx? : Option String) (name : String)
 
-def parseCliArgsAux (tool : String) (mode : EmitMode) (out? prog? : Option String) :
-    List String → Except String CliAction
+def parseCliArgsAux (tool : String) (mode : EmitMode)
+    (out? hdr? pfx? prog? : Option String) : List String → Except String CliAction
   | [] =>
     match prog? with
     | none =>
-      .error s!"usage: {tool} [--emit=asm|--emit=obj] [-o <out>] <program> | --il <p> | --list"
+      .error (s!"usage: {tool} [--emit=asm|--emit=obj|--emit=c99|--emit=h] "
+        ++ "[-o <out>] [--header <out.h>] [--sym-prefix <pfx>] <program> | --il <p> | --list")
     | some name =>
       if mode == .obj && out?.isNone then
         .error s!"{tool}: --emit=obj requires -o <out.o>"
       else
-        .ok (.compile mode out? name)
-  | "--emit=asm" :: xs => parseCliArgsAux tool .asm out? prog? xs
-  | "--emit=obj" :: xs => parseCliArgsAux tool .obj out? prog? xs
-  | "--emit" :: "asm" :: xs => parseCliArgsAux tool .asm out? prog? xs
-  | "--emit" :: "obj" :: xs => parseCliArgsAux tool .obj out? prog? xs
+        .ok (.compile mode out? hdr? pfx? name)
+  | "--emit=asm" :: xs => parseCliArgsAux tool .asm out? hdr? pfx? prog? xs
+  | "--emit=obj" :: xs => parseCliArgsAux tool .obj out? hdr? pfx? prog? xs
+  | "--emit=c99" :: xs => parseCliArgsAux tool .c99 out? hdr? pfx? prog? xs
+  | "--emit=h" :: xs => parseCliArgsAux tool .header out? hdr? pfx? prog? xs
+  | "--emit=header" :: xs => parseCliArgsAux tool .header out? hdr? pfx? prog? xs
+  | "--emit" :: "asm" :: xs => parseCliArgsAux tool .asm out? hdr? pfx? prog? xs
+  | "--emit" :: "obj" :: xs => parseCliArgsAux tool .obj out? hdr? pfx? prog? xs
+  | "--emit" :: "c99" :: xs => parseCliArgsAux tool .c99 out? hdr? pfx? prog? xs
+  | "--emit" :: "h" :: xs => parseCliArgsAux tool .header out? hdr? pfx? prog? xs
+  | "--emit" :: "header" :: xs => parseCliArgsAux tool .header out? hdr? pfx? prog? xs
   | "-o" :: path :: xs =>
     if out?.isSome then .error s!"{tool}: duplicate -o flag"
-    else parseCliArgsAux tool mode (some path) prog? xs
+    else parseCliArgsAux tool mode (some path) hdr? pfx? prog? xs
   | ["-o"] => .error s!"{tool}: -o requires an output path"
+  | "--header" :: path :: xs =>
+    if hdr?.isSome then .error s!"{tool}: duplicate --header flag"
+    else parseCliArgsAux tool mode out? (some path) pfx? prog? xs
+  | ["--header"] => .error s!"{tool}: --header requires an output path"
+  | "--sym-prefix" :: pfx :: xs =>
+    if pfx?.isSome then .error s!"{tool}: duplicate --sym-prefix flag"
+    else parseCliArgsAux tool mode out? hdr? (some pfx) prog? xs
+  | ["--sym-prefix"] => .error s!"{tool}: --sym-prefix requires a prefix string"
   | flag :: xs =>
-    if flag.startsWith "-" then .error s!"{tool}: unknown option '{flag}'"
+    if flag.startsWith "--header=" then
+      if hdr?.isSome then .error s!"{tool}: duplicate --header flag"
+      else parseCliArgsAux tool mode out? (some (String.ofList (flag.toList.drop 9))) pfx? prog? xs
+    else if flag.startsWith "--sym-prefix=" then
+      if pfx?.isSome then .error s!"{tool}: duplicate --sym-prefix flag"
+      else
+        let pfx := String.ofList (flag.toList.drop 13)
+        parseCliArgsAux tool mode out? hdr? (some pfx) prog? xs
+    else if flag.startsWith "-" then .error s!"{tool}: unknown option '{flag}'"
     else if prog?.isSome then .error s!"{tool}: unexpected extra program argument '{flag}'"
-    else parseCliArgsAux tool mode out? (some flag) xs
+    else parseCliArgsAux tool mode out? hdr? pfx? (some flag) xs
 
 def parseCliArgs (tool : String) : List String → Except String CliAction
   | ["--list"] => .ok .list
   | ["--il", name] => .ok (.il name)
-  | rest => parseCliArgsAux tool .asm none none rest
+  | rest => parseCliArgsAux tool .asm none none none none rest
+
+def writeTextOut (out? : Option String) (text : String) : IO Unit :=
+  match out? with
+  | some path => IO.FS.writeFile path text
+  | none => IO.print text
 
 /-- Run the target-generic CLI with an optional ELF64 `.o` emitter callback (`--emit=obj`).
-Supported modes: `--list`, `--il <program>`, and `[--emit=asm|--emit=obj] [-o <out>] <program>`. -/
+Supported modes: `--list`, `--il <program>`, and
+`[--emit=asm|--emit=obj|--emit=c99|--emit=h] [-o <out>] [--header <out.h>] <program>`. -/
 def mainWithObj (tool : String) (I : Isa) (lt : LegalTarget)
     (printCode : List I.Directive → String)
     (emitObj : List String → List I.Directive → Except String ByteArray)
@@ -132,7 +164,7 @@ def mainWithObj (tool : String) (I : Isa) (lt : LegalTarget)
     pure 0
   | .ok (.il name) =>
     runProgram tool name fun fs => (· ++ "\n") <$> PrintQbe.fns fs
-  | .ok (.compile .asm out? name) =>
+  | .ok (.compile .asm out? _ _ name) =>
     match programs.lookup name with
     | none => do
       IO.eprintln s!"{tool}: unknown program {name} (try --list)"
@@ -141,14 +173,12 @@ def mainWithObj (tool : String) (I : Isa) (lt : LegalTarget)
       let fs' := (Module.optInline { fns := fs }).fns
       match emitAsm printCode fs' <$> compileFns I lt fs' with
       | .ok out => do
-        match out? with
-        | some path => IO.FS.writeFile path out
-        | none => IO.print out
+        writeTextOut out? out
         pure 0
       | .error e => do
         IO.eprintln s!"{tool}: {e}"
         pure 1
-  | .ok (.compile .obj out? name) =>
+  | .ok (.compile .obj out? _ _ name) =>
     match programs.lookup name, out? with
     | none, _ => do
       IO.eprintln s!"{tool}: unknown program {name} (try --list)"
@@ -169,6 +199,40 @@ def mainWithObj (tool : String) (I : Isa) (lt : LegalTarget)
     | some _, none => do
       IO.eprintln s!"{tool}: --emit=obj requires -o <out.o>"
       pure 2
+  | .ok (.compile .c99 out? hdr? pfx? name) =>
+    match programs.lookup name with
+    | none => do
+      IO.eprintln s!"{tool}: unknown program {name} (try --list)"
+      pure 2
+    | some fs =>
+      let pfx := pfx?.getD ""
+      let res := do
+        let csrc ← PrintC.ppModulePrefixed pfx fs
+        let hsrc? ← hdr?.mapM fun _ => PrintC.ppHeaderPrefixed pfx fs
+        pure (csrc, hsrc?)
+      match res with
+      | .ok (csrc, hsrc?) => do
+        if let (some hpath, some hsrc) := (hdr?, hsrc?) then
+          IO.FS.writeFile hpath hsrc
+        writeTextOut out? csrc
+        pure 0
+      | .error e => do
+        IO.eprintln s!"{tool}: {e}"
+        pure 1
+  | .ok (.compile .header out? hdr? pfx? name) =>
+    match programs.lookup name with
+    | none => do
+      IO.eprintln s!"{tool}: unknown program {name} (try --list)"
+      pure 2
+    | some fs =>
+      let pfx := pfx?.getD ""
+      match PrintC.ppHeaderPrefixed pfx fs with
+      | .ok hsrc => do
+        writeTextOut (out?.orElse fun _ => hdr?) hsrc
+        pure 0
+      | .error e => do
+        IO.eprintln s!"{tool}: {e}"
+        pure 1
 
 /-- Run the target-generic CLI: `--list`, `--il <program>`, or `<program>`. -/
 def main (tool : String) (I : Isa) (lt : LegalTarget)

@@ -6,9 +6,11 @@
 #   test/run.sh              x64 litmus tests: leanqbe and stock QBE
 #   test/arm64/run.sh        AArch64 litmus tests under qemu: leanqbe-arm64 and stock QBE
 #   test/cpp/run.sh          C++20 PrintCpp differential and trap-default tests
+#   test/c/run.sh            C99 & .h PrintC UBSan/ASan, Rule-A6 trap-default, C++20 ABI tests
 #   tools/lrat/test_lrat_check.sh  lrat_check: unit, command-line and differential tests
 #   bench/run.sh             benchmark table; every row must print the C baseline's result hashes
 #   test/c0/run.sh           C0 frontend layout, C99/C++20 differential & 111 probe tests
+#   test/c0/run_fuzz_ubsan.sh  C0<->C99 strict-UBSan, libFuzzer/cov gate, Kissat V2 & XED checks
 #   test/t_lrat/run.sh       typed-IR LRAT bytes checker C++20 differential & ASan/UBSan tests
 #   test/t_bignum/run.sh     typed-IR bignum x64 + AArch64 native differential tests
 #   test/t_chacha/run.sh     typed-IR ChaCha20 x64 + AArch64 RFC 8439 & differential tests
@@ -25,16 +27,16 @@
 #   bv_decide_qbe/scripts/check.sh  bv_decide_qbe tactic & native .so checks
 #   examples/native_cec/check.sh  native_cec example build & verification
 #
-# Runs scripts/check.sh first, then runs the remaining twenty-one scripts (sequentially when
+# Runs scripts/check.sh first, then runs the remaining twenty-three scripts (sequentially when
 # ALL_JOBS=1, or up to ALL_JOBS in parallel when ALL_JOBS > 1, each with isolated OUT and
 # shared read-only QBE). Prints one line per script (`PASS` or `FAIL`) and exits 0 iff all
-# twenty-two passed.
+# twenty-four passed.
 #
-# There is no timeout here: the twenty-two scripts run their commands under `timeout`. For one bound on
+# There is no timeout here: the twenty-four scripts run their commands under `timeout`. For one bound on
 # the whole run, put all.sh under an outer `timeout`, as with the scripts themselves.
 #
 # Environment knobs:
-#   ALL_JOBS=1|4|...   Parallel jobs for the 21 post-check test suites (default: 1).
+#   ALL_JOBS=1|4|...   Parallel jobs for the 23 post-check test suites (default: 1).
 #   SKIP_CHECK=1       Skip running scripts/check.sh first (e.g. if caller just ran it).
 #   SKIP_BUILD=1       Forwarded to test scripts (set automatically when check.sh succeeds).
 #   QBE, QBE_SRC, CC_AARCH64, BUILD_TIMEOUT, ...
@@ -55,9 +57,11 @@ TEST_SCRIPTS=(
   test/run.sh
   test/arm64/run.sh
   test/cpp/run.sh
+  test/c/run.sh
   tools/lrat/test_lrat_check.sh
   bench/run.sh
   test/c0/run.sh
+  test/c0/run_fuzz_ubsan.sh
   test/t_lrat/run.sh
   test/t_bignum/run.sh
   test/t_chacha/run.sh

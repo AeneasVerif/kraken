@@ -1,47 +1,129 @@
 #!/usr/bin/env bash
-# C0 frontend layout parity, C0/C99/C++20 compilation, and differential test suite.
-# Writes all generated C++ headers, object files, and binaries strictly under /tmp/.
+# C0 frontend layout parity, PrintC (C99) + PrintCpp (C++20) differential & strict-UBSan suite.
+# Set C0_STRICT_UB=1 to compile reference C without -fwrapv/-fno-strict-aliasing under
+# -fsanitize=undefined,address,signed-integer-overflow,shift -fno-sanitize-recover=all.
+# Writes all generated headers, sources, objects, and binaries strictly under /tmp/.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
+OUT_USER="${OUT+set}"
 OUT="${OUT:-$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-c0.XXXXXX")}"
-mkdir -p "$OUT/logs"
-echo "outputs in $OUT"
+cleanup() {
+  if [ -z "$OUT_USER" ]; then
+    rm -rf "$OUT"
+  fi
+}
+trap cleanup EXIT
+mkdir -p "$OUT/logs" "$OUT/bin"
+echo "outputs in $OUT (C0_STRICT_UB=${C0_STRICT_UB:-0})"
 
-echo "== 1. build C0 frontend & C0Test, generate C++20 headers into $OUT =="
-if [ "${SKIP_BUILD:-0}" != "1" ]; then
-  timeout 300 lake build --wfail LeanQbe.T.Frontend.C0 LeanQbeTest.T.C0Test
-else
-  echo "SKIP_BUILD=1: skipping lake build LeanQbe.T.Frontend.C0 LeanQbeTest.T.C0Test"
+# Discover clang (PATH or elan toolchain) and ensure <stddef.h> + sanitizer support are probed.
+RAW_CLANG="$(command -v clang || true)"
+if [ -z "$RAW_CLANG" ]; then
+  TOOLCHAIN_CLANG="$HOME/.elan/toolchains/leanprover--lean4-nightly---nightly-2026-11-08/bin/clang"
+  if [ -x "$TOOLCHAIN_CLANG" ]; then
+    RAW_CLANG="$TOOLCHAIN_CLANG"
+  fi
 fi
-timeout 120 lake env lean --run LeanQbeTest/T/C0Test.lean "$OUT"
+GCC_INC_DIR="$(gcc -print-file-name=include 2>/dev/null || true)"
+HAS_CLANG=0
+CLANG_HAS_FULL_SAN=0
+CLANG_HAS_TRAP_SAN=0
+if [ -n "$RAW_CLANG" ]; then
+  HAS_CLANG=1
+  if ! echo '#include <stddef.h>' | "$RAW_CLANG" -x c - -fsyntax-only >/dev/null 2>&1 \
+      && [ -n "$GCC_INC_DIR" ] && [ -d "$GCC_INC_DIR" ]; then
+    cat > "$OUT/bin/clang" <<EOF
+#!/usr/bin/env bash
+exec "$RAW_CLANG" -isystem "$GCC_INC_DIR" "\$@"
+EOF
+    chmod +x "$OUT/bin/clang"
+    export PATH="$OUT/bin:$PATH"
+  elif ! command -v clang >/dev/null 2>&1; then
+    ln -sf "$RAW_CLANG" "$OUT/bin/clang"
+    export PATH="$OUT/bin:$PATH"
+  fi
+  if echo 'int main(void){return 0;}' | clang -x c - \
+      -fsanitize=undefined,address,signed-integer-overflow,shift -fno-sanitize-recover=all \
+      -o "$OUT/probe_clang_san" >/dev/null 2>&1; then
+    CLANG_HAS_FULL_SAN=1
+    rm -f "$OUT/probe_clang_san"
+  elif echo 'int main(void){return 0;}' | clang -x c - \
+      -fsanitize=undefined,signed-integer-overflow,shift -fsanitize-trap=all \
+      -o "$OUT/probe_clang_trap" >/dev/null 2>&1; then
+    CLANG_HAS_TRAP_SAN=1
+    rm -f "$OUT/probe_clang_trap"
+  fi
+fi
 
-C99_FLAGS="-std=c99 -O2 -fwrapv -fno-strict-aliasing -Wall -Wextra -Werror"
-C11_FLAGS="-std=c11 -O2 -fwrapv -fno-strict-aliasing -Wall -Wextra -Werror"
+HAS_CLANGXX_SAN=0
+if command -v clang++ >/dev/null 2>&1; then
+  if echo 'int main(){return 0;}' | clang++ -x c++ - -fsanitize=undefined,address \
+      -o "$OUT/probe_clangxx" >/dev/null 2>&1; then
+    HAS_CLANGXX_SAN=1
+    rm -f "$OUT/probe_clangxx"
+  fi
+fi
+
+STRICT_UB="${C0_STRICT_UB:-0}"
+STRICT_SAN_FLAGS="-fsanitize=undefined,address,signed-integer-overflow,shift -fno-sanitize-recover=all"
+CLANG_STRICT_SAN_FLAGS=""
+if [ "$CLANG_HAS_FULL_SAN" -eq 1 ]; then
+  CLANG_STRICT_SAN_FLAGS="$STRICT_SAN_FLAGS"
+elif [ "$CLANG_HAS_TRAP_SAN" -eq 1 ]; then
+  CLANG_STRICT_SAN_FLAGS="-fsanitize=undefined,signed-integer-overflow,shift -fsanitize-trap=all"
+fi
+
+if [ "$STRICT_UB" = "1" ]; then
+  C99_FLAGS="-std=c99 -O2 -Wall -Wextra -Werror"
+  C11_FLAGS="-std=c11 -O2 -Wall -Wextra -Werror"
+  GCC_REF_SAN="$STRICT_SAN_FLAGS"
+  CLANG_REF_SAN="$CLANG_STRICT_SAN_FLAGS"
+else
+  C99_FLAGS="-std=c99 -O2 -fwrapv -fno-strict-aliasing -Wall -Wextra -Werror"
+  C11_FLAGS="-std=c11 -O2 -fwrapv -fno-strict-aliasing -Wall -Wextra -Werror"
+  GCC_REF_SAN=""
+  CLANG_REF_SAN="$CLANG_STRICT_SAN_FLAGS"
+fi
+
 CPP_INC="-I$ROOT/LeanQbe/T/Runtime -I$ROOT/LeanQbe/T/Frontend/C0 -I$ROOT/test/c0 -I$OUT"
 CPP_FLAGS="-std=c++20 -O2 -Wall -Wextra -Werror $CPP_INC"
 
+echo "== 1. build C0 frontend, PrintC & C0Test, generate C++20 + C99 suites into $OUT =="
+if [ "${SKIP_BUILD:-0}" != "1" ]; then
+  timeout 600 lake build --wfail LeanQbe.T.Frontend.C0 LeanQbe.T.PrintC LeanQbeTest.T.C0Test
+else
+  echo "SKIP_BUILD=1: skipping lake build LeanQbe.T.Frontend.C0 LeanQbe.T.PrintC LeanQbeTest.T.C0Test"
+fi
+timeout 120 lake env lean --run LeanQbeTest/T/C0Test.lean "$OUT"
+
 run_v1_d2() {
-  echo "== 2. (V1) compile & run C99/C11 layout parity checks (gcc + clang ASan/UBSan) =="
+  echo "== 2. (V1) compile & run C99/C11 layout parity checks (gcc + clang strict/UBSan) =="
   (
-    timeout 60 gcc $C99_FLAGS "$ROOT/test/c0/test_layout_check.c" -o "$OUT/layout_gcc_c99"
-    timeout 60 "$OUT/layout_gcc_c99"
+    timeout 60 gcc $C99_FLAGS $GCC_REF_SAN "$ROOT/test/c0/test_layout_check.c" \
+      -o "$OUT/layout_gcc_c99"
+    ASAN_OPTIONS="detect_leaks=0" timeout 60 "$OUT/layout_gcc_c99"
   ) &
   local p1=$!
   (
-    timeout 60 gcc $C11_FLAGS "$ROOT/test/c0/test_layout_check.c" -o "$OUT/layout_gcc_c11"
-    timeout 60 "$OUT/layout_gcc_c11"
+    timeout 60 gcc $C11_FLAGS $GCC_REF_SAN "$ROOT/test/c0/test_layout_check.c" \
+      -o "$OUT/layout_gcc_c11"
+    ASAN_OPTIONS="detect_leaks=0" timeout 60 "$OUT/layout_gcc_c11"
   ) &
   local p2=$!
-  (
-    timeout 60 clang $C99_FLAGS -fsanitize=undefined,address \
-      "$ROOT/test/c0/test_layout_check.c" -o "$OUT/layout_clang"
-    timeout 60 "$OUT/layout_clang"
-  ) &
-  local p3=$!
-  wait "$p1"; wait "$p2"; wait "$p3"
+  local p3=""
+  if [ "$HAS_CLANG" -eq 1 ]; then
+    (
+      timeout 60 clang $C99_FLAGS $CLANG_REF_SAN "$ROOT/test/c0/test_layout_check.c" \
+        -o "$OUT/layout_clang"
+      ASAN_OPTIONS="detect_leaks=0" timeout 60 "$OUT/layout_clang"
+    ) &
+    p3=$!
+  fi
+  wait "$p1"; wait "$p2"
+  if [ -n "$p3" ]; then wait "$p3"; fi
 
   cat > "$OUT/d2_main.cpp" <<'EOF'
 #include "c0.h"
@@ -50,35 +132,167 @@ int main() { return run_d2_tests(); }
 EOF
 
   echo "== 3. (D2) compile native C99 fixtures & run C++20 differential suite =="
-  echo "   (gcc+g++ and clang+clang++ ASan/UBSan)"
   run_d2_pair() {
-    local CC="$1" CXX="$2" EXTRA="$3"
+    local TAG="$1" CC="$2" CXX="$3" CC_EXTRA="$4" CXX_EXTRA="$5"
     local src_pids=()
-    echo "--- [$CC / $CXX ${EXTRA:-O2}] ---"
+    echo "--- [$TAG: $CC / $CXX ${CXX_EXTRA:-O2}] ---"
     for src in test_layout.c proplit.c lean_rc.c v4_sum_pos64.c extra_cf.c; do
-      timeout 60 "$CC" $C99_FLAGS $EXTRA -c "$ROOT/test/c0/$src" -o "$OUT/${src%.c}.$CC.o" &
+      timeout 60 "$CC" $C99_FLAGS $CC_EXTRA -I"$ROOT/LeanQbe/T/Frontend/C0" \
+        -c "$ROOT/test/c0/$src" -o "$OUT/${src%.c}.$TAG.o" &
       src_pids+=($!)
     done
     for pid in "${src_pids[@]}"; do wait "$pid"; done
-    timeout 60 "$CXX" $CPP_FLAGS $EXTRA \
+    timeout 60 "$CXX" $CPP_FLAGS $CXX_EXTRA \
       "$OUT/d2_main.cpp" \
-      "$OUT/test_layout.$CC.o" \
-      "$OUT/proplit.$CC.o" \
-      "$OUT/lean_rc.$CC.o" \
-      "$OUT/v4_sum_pos64.$CC.o" \
-      "$OUT/extra_cf.$CC.o" \
-      -o "$OUT/d2_runner_$CXX"
-    timeout 60 "$OUT/d2_runner_$CXX"
+      "$OUT/test_layout.$TAG.o" \
+      "$OUT/proplit.$TAG.o" \
+      "$OUT/lean_rc.$TAG.o" \
+      "$OUT/v4_sum_pos64.$TAG.o" \
+      "$OUT/extra_cf.$TAG.o" \
+      -o "$OUT/d2_runner_$TAG"
+    ASAN_OPTIONS="detect_leaks=0" timeout 60 "$OUT/d2_runner_$TAG"
   }
-  run_d2_pair gcc g++ "" >"$OUT/logs/d2_gcc.log" 2>&1 &
+  run_d2_pair gcc_base gcc g++ "$GCC_REF_SAN" "$GCC_REF_SAN" >"$OUT/logs/d2_gcc.log" 2>&1 &
   local pd1=$!
-  run_d2_pair clang clang++ "-fsanitize=undefined,address" >"$OUT/logs/d2_clang.log" 2>&1 &
+  if [ "$HAS_CLANGXX_SAN" -eq 1 ]; then
+    run_d2_pair clang_san clang clang++ "$STRICT_SAN_FLAGS" "$STRICT_SAN_FLAGS" \
+      >"$OUT/logs/d2_san.log" 2>&1 &
+  else
+    run_d2_pair gpp_san gcc g++ "$STRICT_SAN_FLAGS" "$STRICT_SAN_FLAGS" \
+      >"$OUT/logs/d2_san.log" 2>&1 &
+  fi
   local pd2=$!
+
+  echo "== 3b. (PrintC + XED ILD) pure-C99 strict-UBSan/ASan differential check =="
+  (
+    cat > "$OUT/d2_printc_main.c" <<'EOF'
+#include "c0.h"
+#include "c0_layout_printc.h"
+#include "c0_proplit_printc.h"
+#include "c0_leanrc_printc.h"
+#include "c0_v4_printc.h"
+#include "c0_extra_printc.h"
+#include "c0_xedild_printc.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Native C99 declarations */
+uint32_t pack_watch_bin(uint32_t lit, bool bin);
+void set_clause_bits(void *c, uint32_t glue, bool garbage, uint32_t used);
+uint32_t read_clause_header_word(void *c);
+uint64_t read_lean_header_word(void *o);
+void *lean_box(uint64_t n);
+uint64_t lean_unbox(void *o);
+void lean_inc(void *o);
+void lean_dec(void *o);
+uint32_t analyze_goto_demo(uint32_t *buf, uint32_t n, uint32_t limit);
+typedef struct { uint32_t _0; uint32_t _1; } nat_u32_pair_t;
+nat_u32_pair_t divmod_u32(uint32_t a, uint32_t b);
+int32_t find_guarded(int32_t *arr, uint64_t n, int32_t target);
+uint64_t sum_pos64(int64_t *arr, uint64_t n);
+uint32_t test_intrinsics(uint32_t x32, uint64_t x64, double d);
+typedef struct { uint32_t _0; uint32_t _1; uint32_t _2; } nat_u32_t3_t;
+nat_u32_t3_t test_switch_loops(uint32_t mode, uint32_t n);
+uint32_t xed_ild_decode_len(const uint8_t *buf, uint64_t cap);
+
+static uint64_t g_nat_freed = 0ULL;
+static uint64_t g_pc_freed = 0ULL;
+void c0_free_obj(void *o) { g_nat_freed ^= (uint64_t)(uintptr_t)o; }
+void pc_c0_free_obj(uint64_t o) { g_pc_freed ^= o; }
+
+#define PC_ASSERT(c) do { if (!(c)) { fprintf(stderr, "PrintC diff fail L%d\n", __LINE__); abort(); } } while (0)
+
+int main(void) {
+  PC_ASSERT(pack_watch_bin(0x12345u, true) == pc_pack_watch_bin(0x12345u, true));
+  PC_ASSERT(pack_watch_bin(0u, false) == pc_pack_watch_bin(0u, false));
+
+  uint64_t c1[2] = {0}, c2[2] = {0};
+  set_clause_bits(c1, 77u, true, 19u);
+  pc_set_clause_bits((uint64_t)(uintptr_t)c2, 77u, true, 19u);
+  PC_ASSERT(memcmp(c1, c2, 16) == 0);
+  PC_ASSERT(read_clause_header_word(c1) == pc_read_clause_header_word((uint64_t)(uintptr_t)c2));
+
+  uint32_t demo[5] = {3u, 0u, 7u, 100u, 2u};
+  PC_ASSERT(analyze_goto_demo(demo, 5u, 50u) ==
+            pc_analyze_goto_demo((uint64_t)(uintptr_t)demo, 5u, 50u));
+
+  nat_u32_pair_t dm1 = divmod_u32(1000u, 7u);
+  tqbe_ret_u32_u32_t dm2 = pc_divmod_u32(1000u, 7u);
+  PC_ASSERT(dm1._0 == dm2._0 && dm1._1 == dm2._1);
+
+  int32_t arr[4] = {-5, 12, 42, 99};
+  PC_ASSERT((uint32_t)find_guarded(arr, 4ULL, 42) ==
+            pc_find_guarded((uint64_t)(uintptr_t)arr, 4ULL, 42u));
+
+  int64_t sarr[5] = {-10, 25, 0, -3, 17};
+  PC_ASSERT(sum_pos64(sarr, 5ULL) == pc_sum_pos64((uint64_t)(uintptr_t)sarr, 5ULL));
+
+  PC_ASSERT(test_intrinsics(0x12345678u, 0x9ABCDEF012345678ULL, 42.5) ==
+            pc_test_intrinsics(0x12345678u, 0x9ABCDEF012345678ULL, 42.5));
+
+  for (uint32_t m = 0u; m < 12u; ++m) {
+    nat_u32_t3_t s1 = test_switch_loops(m, 9u);
+    tqbe_ret_u32_u32_u32_t s2 = pc_test_switch_loops(m, 9u);
+    PC_ASSERT(s1._0 == s2._0 && s1._1 == s2._1 && s1._2 == s2._2);
+  }
+
+  /* All 16 Intel XED v2026.08.23 live instruction vectors from XedDbD1Test.lean */
+  static const struct { uint8_t bytes[15]; uint32_t cap; uint32_t exp_len; } xed_vecs[16] = {
+    {{0x90}, 1, 1},
+    {{0xC3}, 1, 1},
+    {{0x48, 0x89, 0xD8}, 3, 3},
+    {{0x48, 0x01, 0xF8}, 3, 3},
+    {{0x48, 0x83, 0xC0, 0x01}, 4, 4},
+    {{0x48, 0xB8, 1, 2, 3, 4, 5, 6, 7, 8}, 10, 10},
+    {{0x48, 0x0F, 0xAF, 0xC3}, 4, 4},
+    {{0x0F, 0xB6, 0xC1}, 3, 3},
+    {{0x48, 0x8D, 0x44, 0x8C, 0x10}, 5, 5},
+    {{0x48, 0x8B, 0x05, 0x78, 0x56, 0x34, 0x12}, 7, 7},
+    {{0xEB, 0x04}, 2, 2},
+    {{0xE8, 0x10, 0x00, 0x00, 0x00}, 5, 5},
+    {{0x0F, 0x84, 0x20, 0x00, 0x00, 0x00}, 6, 6},
+    {{0xC4, 0xE2, 0xE9, 0xF7, 0xC3}, 5, 5},
+    {{0xC4, 0xE3, 0xFB, 0xF0, 0xC3, 0x07}, 6, 6},
+    {{0xC5, 0xF8, 0x77}, 3, 3},
+  };
+  for (size_t i = 0; i < 16; ++i) {
+    uint32_t nl = xed_ild_decode_len(xed_vecs[i].bytes, xed_vecs[i].cap);
+    uint32_t pl = pc_xed_ild_decode_len((uint64_t)(uintptr_t)xed_vecs[i].bytes, xed_vecs[i].cap);
+    PC_ASSERT(nl == xed_vecs[i].exp_len && pl == xed_vecs[i].exp_len);
+    if (xed_vecs[i].cap > 1) {
+      uint32_t tn = xed_ild_decode_len(xed_vecs[i].bytes, xed_vecs[i].cap - 1);
+      uint32_t tp = pc_xed_ild_decode_len((uint64_t)(uintptr_t)xed_vecs[i].bytes, xed_vecs[i].cap - 1);
+      PC_ASSERT(tn == 0u && tp == 0u);
+    }
+  }
+  printf("D2 PrintC + XED ILD strict C99 UBSan/ASan checks passed.\n");
+  return 0;
+}
+EOF
+    STRICT_C99_PC="-std=c99 -O2 -Wall -Wextra -Werror -Wpedantic $STRICT_SAN_FLAGS"
+    for pc in c0_layout c0_proplit c0_leanrc c0_v4 c0_extra c0_xedild; do
+      timeout 60 gcc $STRICT_C99_PC -I"$ROOT/LeanQbe/T/Runtime" -I"$OUT" \
+        -c "$OUT/${pc}_printc.c" -o "$OUT/${pc}_printc.o"
+    done
+    for nat in test_layout.c proplit.c lean_rc.c v4_sum_pos64.c extra_cf.c xed_ild_probe.c; do
+      timeout 60 gcc -std=c99 -O2 -Wall -Wextra -Werror $STRICT_SAN_FLAGS \
+        -I"$ROOT/LeanQbe/T/Frontend/C0" -c "$ROOT/test/c0/$nat" -o "$OUT/${nat%.c}.strict.o"
+    done
+    timeout 60 gcc -std=c99 -O2 -Wall -Wextra -Werror $STRICT_SAN_FLAGS \
+      -I"$ROOT/LeanQbe/T/Frontend/C0" -I"$OUT" "$OUT/d2_printc_main.c" \
+      "$OUT"/c0_*_printc.o "$OUT"/*.strict.o -lm -o "$OUT/d2_printc_runner"
+    ASAN_OPTIONS="detect_leaks=0" timeout 60 "$OUT/d2_printc_runner"
+  ) >"$OUT/logs/d2_printc.log" 2>&1 &
+  local pd3=$!
+
   local d2_fail=0
   wait "$pd1" || d2_fail=1
   wait "$pd2" || d2_fail=1
+  wait "$pd3" || d2_fail=1
   cat "$OUT/logs/d2_gcc.log"
-  cat "$OUT/logs/d2_clang.log"
+  cat "$OUT/logs/d2_san.log"
+  cat "$OUT/logs/d2_printc.log"
   return "$d2_fail"
 }
 
@@ -112,28 +326,38 @@ EOF
   timeout 60 lake env lean --run "$OUT/neg_diag.lean"
 }
 
-echo "== 2-5. running Steps 2+3 (V1+D2) and Step 5 (neg_diag) concurrently with Step 4 (111 probes + PCH) =="
+echo "== 2-5. running Steps 2+3 (V1+D2+PrintC) and Step 5 concurrently with Step 4 (111 probes) =="
 run_v1_d2 >"$OUT/logs/v1_d2.log" 2>&1 &
 pid_v1_d2=$!
 run_neg_diag >"$OUT/logs/neg_diag.log" 2>&1 &
 pid_neg_diag=$!
 
-# Precompile tqbe_rt.hpp once for g++ (.gch) and clang++ ASan/UBSan (.pch) in parallel with Step 4.
-# Symlink tqbe_rt.hpp into $OUT so g++'s `#pragma once` matches `$OUT/tqbe_rt.hpp.gch` when
-# `<probe>.hpp` re-includes `"tqbe_rt.hpp"`. (Step 3 puts `-I$ROOT/LeanQbe/T/Runtime` before `-I$OUT`.)
+# Precompile tqbe_rt.hpp for g++ (.gch) and tqbe_rt.h for gcc strict-UBSan (.gch).
 ln -sf "$ROOT/LeanQbe/T/Runtime/tqbe_rt.hpp" "$OUT/tqbe_rt.hpp"
 timeout 60 g++ -std=c++20 -O2 -w -DTQBE_CATCH_UB=1 -I"$ROOT/LeanQbe/T/Runtime" -x c++-header \
   "$OUT/tqbe_rt.hpp" -o "$OUT/tqbe_rt.hpp.gch" >"$OUT/logs/pch_gpp.log" 2>&1 &
 pid_gch=$!
-timeout 60 clang++ -std=c++20 -O2 -w -fsanitize=undefined,address -DTQBE_CATCH_UB=1 -x c++-header \
-  "$ROOT/LeanQbe/T/Runtime/tqbe_rt.hpp" -o "$OUT/tqbe_rt.hpp.pch" >"$OUT/logs/pch_clang.log" 2>&1 &
-pid_pch=$!
+pid_pch=""
+if [ "$HAS_CLANGXX_SAN" -eq 1 ]; then
+  timeout 60 clang++ -std=c++20 -O2 -w -fsanitize=undefined,address -DTQBE_CATCH_UB=1 \
+    -x c++-header "$ROOT/LeanQbe/T/Runtime/tqbe_rt.hpp" -o "$OUT/tqbe_rt.hpp.pch" \
+    >"$OUT/logs/pch_clang.log" 2>&1 &
+  pid_pch=$!
+fi
 
 step4_rc=0
-timeout 300 python3 -B - "$ROOT" "$OUT" "$pid_gch" "$pid_pch" >"$OUT/logs/probes.log" 2>&1 <<'PY' || step4_rc=$?
+timeout 360 python3 -B - "$ROOT" "$OUT" "$pid_gch" "${pid_pch:-0}" \
+  "$STRICT_UB" "$HAS_CLANG" "$CLANG_HAS_FULL_SAN" "$CLANG_HAS_TRAP_SAN" "$HAS_CLANGXX_SAN" \
+  >"$OUT/logs/probes.log" 2>&1 <<'PY' || step4_rc=$?
 import concurrent.futures, glob, os, re, struct, subprocess, sys, time
 
 ROOT, OUT = sys.argv[1], sys.argv[2]
+STRICT_UB = sys.argv[5] == "1"
+HAS_CLANG = sys.argv[6] == "1"
+CLANG_HAS_FULL_SAN = sys.argv[7] == "1"
+CLANG_HAS_TRAP_SAN = sys.argv[8] == "1"
+HAS_CLANGXX_SAN = sys.argv[9] == "1"
+
 PDIR = os.path.join(OUT, "probes")
 os.makedirs(PDIR, exist_ok=True)
 WIDTH = {
@@ -142,7 +366,6 @@ WIDTH = {
     "bool": 1, "f64": 64,
 }
 
-# Expected frontend rejections (negative tests for excluded/unsupported C constructs)
 EXPECTED_REJ = {
     "x_goto_inner_label", "x_regloop", "y_arrparam", "z_floatsuf",
 }
@@ -151,12 +374,25 @@ NOT_REJ = {
     "rej_empty_ret", "rej_for_comma", "rej_ifelse_all_ret_loop", "rej_sizeof_var",
     "rej_void_cast",
 }
-# N8/N10 probes: lowered matches C99/IEEE-754 clang (differs only on gcc 40-bit bf extension
-# or gcc -O2 NaN bug)
+# N8/N10 probes: lowered matches C99/IEEE-754 clang (differs on gcc 40-bit bf extension / -O2 NaN)
 USE_CLANG_REF = {"bf1", "bf_promo", "bf_signed", "y_float"}
-# Probes whose buffer dump embeds process-local pointer addresses (compare return values;
-# pointer parity covered in D2)
+# Probes whose buffer dump embeds process-local pointer addresses
 PTR_IN_BUF = {"x_list", "x_ptrptr"}
+# Probes that explicitly test C0 two's-complement wrapping on inputs that are C99 signed/shift UB
+# (e.g. INT_MIN * -1, -INT_MIN, 1 << 31, u16 * u16 int-promotion overflow, u8 << 24 sign shift).
+# Under C0_STRICT_UB=1 we assert strict UBSan catches all 7 without -fwrapv AND verify PrintC
+# (compiled WITHOUT -fwrapv under strict UBSan) matches C0's wrapping reference!
+WRAPV_INTENTIONAL = {"divmod", "lit", "mem1", "misc_ops", "promo", "shift", "x_misc2"}
+
+STRICT_SAN = [
+    "-fsanitize=undefined,address,signed-integer-overflow,shift",
+    "-fno-sanitize-recover=all",
+]
+CLANG_SAN = (
+    STRICT_SAN if CLANG_HAS_FULL_SAN else
+    (["-fsanitize=undefined,signed-integer-overflow,shift", "-fsanitize-trap=all"]
+     if CLANG_HAS_TRAP_SAN else [])
+)
 
 def parse_specs(path):
     specs = []
@@ -195,19 +431,23 @@ def scalar_u(ty, v):
         return struct.unpack("<Q", struct.pack("<d", float(eval(v))))[0]
     return eval(v) & ((1 << WIDTH[ty]) - 1)
 
-def gen_driver(name, specs, cpp):
+def gen_driver(name, specs, mode):
+    # mode in ("nat", "cpp", "printc")
     L = []
-    if cpp:
-        # TQBE_CATCH_UB=1 is passed via -DTQBE_CATCH_UB=1 so precompiled tqbe_rt.hpp (.gch/.pch)
-        # is valid as the first header before any macro definitions.
+    if mode == "cpp":
         L += [
             '#include "tqbe_rt.hpp"',
             f'#include "{name}.hpp"', "#include <tuple>",
         ]
+    elif mode == "printc":
+        L += [
+            f'#include "{ROOT}/LeanQbe/T/Frontend/C0/c0.h"',
+            f'#include "{name}_printc.c"',
+        ]
     else:
         L += [f'#include "{ROOT}/test/c0/probes/{name}.c"']
     L += ["#include <stdio.h>", "#include <stdlib.h>", "#include <string.h>", "#include <stdint.h>"]
-    if cpp:
+    if mode == "cpp":
         L += [
             "template<size_t N> static unsigned long long val(::tqbe::bits<N> b){ "
             "return b.data; }",
@@ -228,7 +468,7 @@ def gen_driver(name, specs, cpp):
             L.append(f"  {{ printf(\"%d {fn} ->\", {idx});")
             idx += 1
             args, bufs = [], []
-            if cpp:
+            if mode == "cpp":
                 L.append("  ::tqbe::Mem mem;")
             for k, (ty, v) in enumerate(zip(ats, vals)):
                 if ty == "p":
@@ -241,14 +481,16 @@ def gen_driver(name, specs, cpp):
                         f"memcpy(b{k}, i{k}, {n});"
                     )
                     bufs.append((k, n))
-                    if cpp:
+                    if mode == "cpp":
                         L.append(f"  mem.map_bytes((uint64_t)(uintptr_t)b{k}, b{k}, {n});")
                         args.append(f"::tqbe::bits<64>((uint64_t)(uintptr_t)b{k} + {off})")
+                    elif mode == "printc":
+                        args.append(f"((uint64_t)(uintptr_t)(b{k} + {off}))")
                     else:
                         args.append(f"(void*)(b{k} + {off})")
                 else:
                     u = scalar_u(ty, v)
-                    if cpp:
+                    if mode == "cpp":
                         if ty == "bool":
                             val_str = "true" if u else "false"
                         elif ty == "f64":
@@ -256,6 +498,17 @@ def gen_driver(name, specs, cpp):
                         else:
                             val_str = f"::tqbe::bits<{WIDTH[ty]}>({u}ULL)"
                         args.append(val_str)
+                    elif mode == "printc":
+                        if ty == "f64":
+                            L.append(
+                                f"  double d{k}; {{ uint64_t t = {u}ULL; "
+                                f"memcpy(&d{k}, &t, 8); }}"
+                            )
+                            args.append(f"d{k}")
+                        elif ty == "bool":
+                            args.append("true" if u else "false")
+                        else:
+                            args.append(f"(uint{WIDTH[ty]}_t){u}ULL")
                     else:
                         if ty == "f64":
                             L.append(
@@ -267,7 +520,7 @@ def gen_driver(name, specs, cpp):
                             args.append("true" if u else "false")
                         else:
                             args.append(f"({ty}){u}ULL")
-            if cpp:
+            if mode == "cpp":
                 cpp_kw = {
                     "alignas", "alignof", "and", "and_eq", "asm", "auto", "bitand", "bitor",
                     "bool", "break", "case", "catch", "char", "char8_t", "char16_t", "char32_t",
@@ -300,7 +553,8 @@ def gen_driver(name, specs, cpp):
                     "printf(\" EXIT(%s)\", e.target.c_str()); }"
                 )
             else:
-                call = f"{fn}({', '.join(args)})"
+                callee = f"pc_{fn}" if mode == "printc" else fn
+                call = f"{callee}({', '.join(args)})"
                 if not rets:
                     L.append(f"  {call};")
                 elif len(rets) == 1:
@@ -316,21 +570,33 @@ def gen_driver(name, specs, cpp):
                             f"printf(\" %llx\", (unsigned long long)r); }}"
                         )
                     else:
+                        cty = f"uint{WIDTH[rt]}_t" if mode == "printc" else rt
                         L.append(
-                            f"  {{ {rt} r = {call}; "
+                            f"  {{ {cty} r = {call}; "
                             f"printf(\" %llx\", (unsigned long long)(u{WIDTH[rt]})r); }}"
                         )
                 else:
                     L.append(f"  {{ __typeof__({call}) r = {call};")
                     for j, rt in enumerate(rets):
-                        cast = (
-                            "(unsigned long long)" if rt == "bool"
-                            else f"(unsigned long long)(u{WIDTH[rt]})"
-                        )
-                        L.append(f"    printf(\" %llx\", {cast}r._{j});")
+                        if rt == "f64":
+                            L.append(
+                                f"    {{ uint64_t t; memcpy(&t, &r._{j}, 8); "
+                                f"printf(\" %llx\", (unsigned long long)t); }}"
+                            )
+                        else:
+                            cast = (
+                                "(unsigned long long)" if rt == "bool"
+                                else f"(unsigned long long)(u{WIDTH[rt]})"
+                            )
+                            L.append(f"    printf(\" %llx\", {cast}r._{j});")
                     L.append("  }")
                 for k, n in bufs:
-                    L.append(f"  dump(\"b{k}\", b{k}, {n});")
+                    L.append(f"  dump(\"b{k}\", b{k}, {n}); " + f"free(b{k});")
+                if not bufs:
+                    pass
+            if mode == "cpp":
+                for k, _ in bufs:
+                    L.append(f"  free(b{k});")
             L.append("  printf(\"\\n\"); }")
     L.append("  return 0; }")
     return "\n".join(L) + "\n", idx
@@ -340,28 +606,33 @@ names = [os.path.basename(p)[:-2] for p in probe_paths]
 assert len(names) == 111, f"expected 111 probes, got {len(names)}"
 
 lean = """import LeanQbe.T.Frontend.C0
+import LeanQbe.T.PrintC
 import LeanQbe.T.PrintCpp
 open LeanQbe.T LeanQbe.T.Frontend.C0
-def emitNs (path ns : String) (fns : List Fn) : IO Unit := do
-  match PrintCpp.buildSymMap fns with
-  | .error e => throw (IO.userError e)
-  | .ok symMap =>
+def emitBoth (hpp cpath ns : String) (fns : List Fn) : IO Unit := do
+  match PrintCpp.buildSymMap fns, PrintC.ppModulePrefixed "pc_" fns with
+  | .error e, _ => throw (IO.userError e)
+  | _, .error e => throw (IO.userError e)
+  | .ok symMap, .ok csrc =>
     let decls := String.join (fns.map (PrintCpp.ppFnDecl symMap))
     let defs := String.intercalate "\\n" (fns.map (PrintCpp.ppFn symMap))
-    IO.FS.writeFile path (
+    IO.FS.writeFile hpp (
       "#pragma once\\n#include \\"tqbe_rt.hpp\\"\\nnamespace " ++ ns ++ " {\\n"
       ++ decls ++ "\\n" ++ defs ++ "\\n}\\n")
+    IO.FS.writeFile cpath csrc
 """
 linemap = {}
 for n in names:
     hpp = os.path.join(PDIR, f"{n}.hpp")
-    if os.path.exists(hpp):
-        os.remove(hpp)
+    cpath = os.path.join(PDIR, f"{n}_printc.c")
+    for p in (hpp, cpath):
+        if os.path.exists(p):
+            os.remove(p)
     ln = lean.count("\n") + 1
     lean += (
         f'namespace P_{n}\n'
         f'c0_file! p "{ROOT}/test/c0/probes/{n}.c"\n'
-        f'#eval emitNs "{hpp}" "c0p_{n}" p_fns\n'
+        f'#eval emitBoth "{hpp}" "{cpath}" "c0p_{n}" p_fns\n'
         f'end P_{n}\n'
     )
     linemap[ln + 1] = n
@@ -386,11 +657,12 @@ for ln in (r.stdout + r.stderr).split("\n"):
     else:
         cur = None
 
-# Ensure background PCH/GCH builds have completed before launching C++ probe compiles.
 gch_path = os.path.join(OUT, "tqbe_rt.hpp.gch")
 pch_path = os.path.join(OUT, "tqbe_rt.hpp.pch")
 for pid_str in (sys.argv[3], sys.argv[4]):
     pid = int(pid_str)
+    if pid <= 0:
+        continue
     while os.path.exists(f"/proc/{pid}"):
         try:
             with open(f"/proc/{pid}/stat") as fh:
@@ -403,79 +675,162 @@ for pid_str in (sys.argv[3], sys.argv[4]):
 use_gch = os.path.isfile(gch_path)
 use_pch = os.path.isfile(pch_path)
 rt_dir = os.path.join(ROOT, "LeanQbe/T/Runtime")
+san_env = dict(os.environ, ASAN_OPTIONS="detect_leaks=0", UBSAN_OPTIONS="print_stacktrace=0")
+
+def compare_lines(n, tag, total, nat_lines, cand_lines):
+    if len(cand_lines) != total:
+        return f"FAIL {n} ({tag}) line count mismatch ({len(cand_lines)} vs {total})"
+    for i, (la, lb) in enumerate(zip(nat_lines, cand_lines)):
+        if n == "call_order" and any(x in la for x in ("k1 ", "k1n ", "k3c ")):
+            continue
+        if n in PTR_IN_BUF:
+            ra, rb = la.split(" b0=")[0], lb.split(" b0=")[0]
+            if ra != rb:
+                return f"FAIL {n} ({tag}) case {i} return mismatch:\n  nat: {la}\n  got: {lb}"
+        elif la != lb:
+            return f"FAIL {n} ({tag}) case {i} mismatch:\n  nat: {la}\n  got: {lb}"
+    return None
 
 def check_one(n):
     hpp = os.path.join(PDIR, f"{n}.hpp")
+    cpath = os.path.join(PDIR, f"{n}_printc.c")
     is_rej = (n.startswith("rej_") and n not in NOT_REJ) or n in EXPECTED_REJ
     if is_rej:
         if os.path.exists(hpp) or n not in errs:
             return f"FAIL {n}: expected rejection, got accepted (err={errs.get(n)})"
-        return ("REJ", 0)
-    if not os.path.exists(hpp):
+        return ("REJ", 0, 0)
+    if not os.path.exists(hpp) or not os.path.exists(cpath):
         return f"FAIL {n}: unexpectedly rejected: {errs.get(n, '(no message)')}"
     specs = parse_specs(os.path.join(ROOT, "test/c0/probes", f"{n}.c"))
-    nat_src, total = gen_driver(n, specs, cpp=False)
-    low_src, _ = gen_driver(n, specs, cpp=True)
-    open(os.path.join(PDIR, f"{n}_nat.c"), "w").write(nat_src)
-    open(os.path.join(PDIR, f"{n}_low.cpp"), "w").write(low_src)
-    cc = "clang" if n in USE_CLANG_REF else "gcc"
+    nat_src, total = gen_driver(n, specs, mode="nat")
+    low_src, _ = gen_driver(n, specs, mode="cpp")
+    pc_src, _ = gen_driver(n, specs, mode="printc")
+    nat_c = os.path.join(PDIR, f"{n}_nat.c")
+    low_cpp = os.path.join(PDIR, f"{n}_low.cpp")
+    pc_c = os.path.join(PDIR, f"{n}_pc_drv.c")
+    open(nat_c, "w").write(nat_src)
+    open(low_cpp, "w").write(low_src)
+    open(pc_c, "w").write(pc_src)
+
+    use_clang = (n in USE_CLANG_REF) and HAS_CLANG
+    cc = "clang" if use_clang else "gcc"
     inc = ["-I", os.path.join(ROOT, "LeanQbe/T/Frontend/C0")]
-    c1 = subprocess.run(
-        ["timeout", "60", cc, "-std=c99", "-O2", "-fwrapv", "-fno-strict-aliasing", "-w"]
-        + inc + [os.path.join(PDIR, f"{n}_nat.c"), "-o", os.path.join(PDIR, f"{n}_nat")],
-        capture_output=True, text=True,
-    )
-    if c1.returncode != 0:
-        return f"FAIL {n} native {cc} compile: {c1.stderr[:500]}"
-    rn = subprocess.run(
-        ["timeout", "10", os.path.join(PDIR, f"{n}_nat")],
-        capture_output=True, text=True,
-    )
-    if rn.returncode != 0:
-        return f"FAIL {n} native run rc={rn.returncode}"
+    wrap_caught = 0
+
+    if STRICT_UB:
+        strict_cc_san = CLANG_SAN if use_clang else STRICT_SAN
+        nat_strict_bin = os.path.join(PDIR, f"{n}_nat_strict")
+        cs = subprocess.run(
+            ["timeout", "60", cc, "-std=c99", "-O2", "-w"] + strict_cc_san
+            + inc + [nat_c, "-lm", "-o", nat_strict_bin],
+            capture_output=True, text=True,
+        )
+        if cs.returncode != 0:
+            return f"FAIL {n} strict native {cc} compile: {cs.stderr[:500]}"
+        rs = subprocess.run(
+            ["timeout", "10", nat_strict_bin], capture_output=True, text=True, env=san_env,
+        )
+        if n in WRAPV_INTENTIONAL:
+            if rs.returncode == 0:
+                return (
+                    f"FAIL {n}: expected strict C99 UBSan to catch wrapv UB, "
+                    "but exited 0 without -fwrapv"
+                )
+            wrap_caught = 1
+            # Reference output for C0's two's-complement wrapv spec:
+            nat_bin = os.path.join(PDIR, f"{n}_nat")
+            cw = subprocess.run(
+                ["timeout", "60", cc, "-std=c99", "-O2", "-fwrapv", "-w"]
+                + inc + [nat_c, "-lm", "-o", nat_bin],
+                capture_output=True, text=True,
+            )
+            if cw.returncode != 0:
+                return f"FAIL {n} wrapv ref {cc} compile: {cw.stderr[:500]}"
+            rn = subprocess.run(
+                ["timeout", "10", nat_bin], capture_output=True, text=True, env=san_env,
+            )
+            if rn.returncode != 0:
+                return f"FAIL {n} wrapv ref run rc={rn.returncode}"
+        else:
+            if rs.returncode != 0:
+                return (
+                    f"FAIL {n}: strict C99 UBSan/ASan hit (rc={rs.returncode}): "
+                    f"{rs.stderr[:400]}"
+                )
+            rn = rs
+    else:
+        nat_bin = os.path.join(PDIR, f"{n}_nat")
+        c1 = subprocess.run(
+            ["timeout", "60", cc, "-std=c99", "-O2", "-fwrapv", "-fno-strict-aliasing", "-w"]
+            + inc + [nat_c, "-lm", "-o", nat_bin],
+            capture_output=True, text=True,
+        )
+        if c1.returncode != 0:
+            return f"FAIL {n} native {cc} compile: {c1.stderr[:500]}"
+        rn = subprocess.run(
+            ["timeout", "10", nat_bin], capture_output=True, text=True, env=san_env,
+        )
+        if rn.returncode != 0:
+            return f"FAIL {n} native run rc={rn.returncode}"
+
     nat_lines = rn.stdout.strip().split("\n") if rn.stdout.strip() else []
     if len(nat_lines) != total:
         return f"FAIL {n} native line count mismatch ({len(nat_lines)} vs {total})"
+
+    # PrintC leg: ALWAYS compiled WITHOUT -fwrapv/-fno-strict-aliasing under strict C99 UBSan/ASan!
+    pc_bin = os.path.join(PDIR, f"{n}_printc_bin")
+    cpc = subprocess.run(
+        ["timeout", "60", "gcc", "-std=c99", "-O2", "-w"] + STRICT_SAN
+        + ["-I", rt_dir, "-I", PDIR, pc_c, "-lm", "-o", pc_bin],
+        capture_output=True, text=True,
+    )
+    if cpc.returncode != 0:
+        return f"FAIL {n} PrintC strict C99 compile: {cpc.stderr[:500]}"
+    rpc = subprocess.run(
+        ["timeout", "10", pc_bin], capture_output=True, text=True, env=san_env,
+    )
+    if rpc.returncode != 0:
+        return f"FAIL {n} PrintC strict C99 run rc={rpc.returncode}: {rpc.stderr[:300]}"
+    pc_lines = rpc.stdout.strip().split("\n") if rpc.stdout.strip() else []
+    err_pc = compare_lines(n, "PrintC-strict-UBSan", total, nat_lines, pc_lines)
+    if err_pc:
+        return err_pc
+
+    # PrintCpp C++20 legs
     gpp_flags = (["-I", OUT] if use_gch else []) + ["-I", rt_dir]
-    clang_flags = (["-include-pch", pch_path] if use_pch else []) + ["-I", rt_dir]
-    for cxx, extra, inc_flags in [
-        ("g++", [], gpp_flags),
-        ("clang++", ["-fsanitize=undefined,address"], clang_flags),
-    ]:
-        binp = os.path.join(PDIR, f"{n}_{cxx}")
+    cxx_legs = [("g++", "gpp", [], gpp_flags)]
+    if HAS_CLANGXX_SAN:
+        clang_flags = (["-include-pch", pch_path] if use_pch else []) + ["-I", rt_dir]
+        cxx_legs.append(("clang++", "clangxx_san", STRICT_SAN, clang_flags))
+    else:
+        cxx_legs.append(("g++", "gpp_san", STRICT_SAN, gpp_flags))
+
+    for cxx, tag, extra, inc_flags in cxx_legs:
+        binp = os.path.join(PDIR, f"{n}_{tag}")
         c2 = subprocess.run(
             ["timeout", "60", cxx, "-std=c++20", "-O2", "-w", "-DTQBE_CATCH_UB=1"] + extra
-            + inc_flags + ["-I", PDIR, os.path.join(PDIR, f"{n}_low.cpp"), "-o", binp],
+            + inc_flags + ["-I", PDIR, low_cpp, "-o", binp],
             capture_output=True, text=True,
         )
         if c2.returncode != 0:
-            return f"FAIL {n} lowered {cxx} compile: {c2.stderr[:500]}"
+            return f"FAIL {n} lowered {tag} compile: {c2.stderr[:500]}"
         rl = subprocess.run(
-            ["timeout", "10", binp],
-            capture_output=True, text=True,
-            env=dict(os.environ, ASAN_OPTIONS="detect_leaks=0"),
+            ["timeout", "10", binp], capture_output=True, text=True, env=san_env,
         )
         if rl.returncode != 0:
-            return f"FAIL {n} lowered {cxx} run rc={rl.returncode}: {rl.stderr[:300]}"
+            return f"FAIL {n} lowered {tag} run rc={rl.returncode}: {rl.stderr[:300]}"
         low_lines = rl.stdout.strip().split("\n") if rl.stdout.strip() else []
-        if len(low_lines) != total:
-            return f"FAIL {n} {cxx} line count mismatch ({len(low_lines)} vs {total})"
-        for i, (la, lb) in enumerate(zip(nat_lines, low_lines)):
-            if n == "call_order" and any(x in la for x in ("k1 ", "k1n ", "k3c ")):
-                continue
-            if n in PTR_IN_BUF:
-                ra, rb = la.split(" b0=")[0], lb.split(" b0=")[0]
-                if ra != rb:
-                    return f"FAIL {n} ({cxx}) case {i} return mismatch:\n  nat: {la}\n  low: {lb}"
-            elif la != lb:
-                return f"FAIL {n} ({cxx}) case {i} mismatch ({cc}):\n  nat: {la}\n  low: {lb}"
+        err_cpp = compare_lines(n, tag, total, nat_lines, low_lines)
+        if err_cpp:
+            return err_cpp
+
     checked = sum(
         1 for la in nat_lines
         if not (n == "call_order" and any(x in la for x in ("k1 ", "k1n ", "k3c ")))
     )
-    return ("PASS", checked)
+    return ("PASS", checked, wrap_caught)
 
-failures, rej_cnt, pass_cnt, case_cnt = [], 0, 0, 0
+failures, rej_cnt, pass_cnt, case_cnt, wrap_cnt = [], 0, 0, 0, 0
 with concurrent.futures.ThreadPoolExecutor(16) as ex:
     for res in ex.map(check_one, names):
         if isinstance(res, str):
@@ -485,14 +840,25 @@ with concurrent.futures.ThreadPoolExecutor(16) as ex:
         else:
             pass_cnt += 1
             case_cnt += res[1]
+            wrap_cnt += res[2]
 
 for f in failures:
     print(f, file=sys.stderr)
 if failures:
     sys.exit(1)
+if STRICT_UB and wrap_cnt != len(WRAPV_INTENTIONAL):
+    print(
+        f"FAIL: expected {len(WRAPV_INTENTIONAL)} intentional wrapv UB catches, got {wrap_cnt}",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+mode_desc = (
+    f"C0_STRICT_UB=1 ({pass_cnt - wrap_cnt} strict-clean + {wrap_cnt} wrapv-UB caught)"
+    if STRICT_UB else "default"
+)
 print(
-    f"Regression probes passed (g++ + clang++ ASan/UBSan): {pass_cnt} matched "
-    f"({case_cnt} cases), {rej_cnt} rejected as expected."
+    f"Regression probes passed [PrintC strict-UBSan + PrintCpp ASan/UBSan, {mode_desc}]: "
+    f"{pass_cnt} matched ({case_cnt} cases), {rej_cnt} rejected as expected."
 )
 PY
 
@@ -502,13 +868,13 @@ if ! wait "$pid_gch"; then
   cat "$OUT/logs/pch_gpp.log" >&2 || true
   fail=1
 fi
-if ! wait "$pid_pch"; then
+if [ -n "$pid_pch" ] && ! wait "$pid_pch"; then
   echo "FAIL: clang++ precompiled header build failed:" >&2
   cat "$OUT/logs/pch_clang.log" >&2 || true
   fail=1
 fi
 if ! wait "$pid_v1_d2"; then
-  echo "FAIL: Steps 2-3 (V1 + D2) failed:" >&2
+  echo "FAIL: Steps 2-3 (V1 + D2 + PrintC) failed:" >&2
   fail=1
 fi
 cat "$OUT/logs/v1_d2.log"
